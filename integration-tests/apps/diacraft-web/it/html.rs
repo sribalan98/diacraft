@@ -5,7 +5,7 @@ use diacraft_browser::page::{CANVAS_ID, LOADING_ID};
 use diacraft_ui_egui::theme::Tokens;
 use egui::Color32;
 
-use crate::read;
+use crate::{read, web_sources};
 
 /// Names of other apps and of the suite's other products, lowercase: none may arrive in a file copied from a
 /// sibling (an app id, a link, an icon name, a title).
@@ -80,19 +80,10 @@ fn the_page_loads_nothing_from_elsewhere_and_holds_no_script() {
 
 #[test]
 fn no_file_of_the_web_app_names_another_app() {
-    for file in [
-        "index.html",
-        "page.css",
-        "diacraft.webmanifest",
-        "Trunk.toml",
-        "Cargo.toml",
-        "src/lib.rs",
-        "src/main.rs",
-        "src/page.rs",
-        "src/web.rs",
-        "src/web_page.rs",
-    ] {
-        let text = read(file).to_lowercase();
+    let pages = ["index.html", "page.css", "diacraft.webmanifest", "Trunk.toml", "Cargo.toml"].map(|file| (file.to_owned(), read(file)));
+    let sources = web_sources().into_iter().map(|(path, text)| (path.display().to_string(), text));
+    for (file, text) in pages.into_iter().chain(sources) {
+        let text = text.to_lowercase();
         for name in OTHER_NAMES {
             assert!(!text.contains(name), "{file} contains `{name}`");
         }

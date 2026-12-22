@@ -1,17 +1,13 @@
-//! Re-Layout Page, Auto Space and the page breaks in the window: Design > Layout > Re-Layout Page and More Layout Options, Home > Arrange > Position > Auto Space,
-//! Auto Align & Space (and Auto Align, the last item of Align), Spacing Options, Avoid Page Breaks and Move off Page Breaks, and View > Show > Page Breaks.
+//! Re-Layout Page, Auto Space and the page breaks in the window: Design > Layout > Re-Layout Page and More Layout Options, Home > Arrange >
+//! Position > Auto Space, Auto Align & Space (and Auto Align, the last item of Align), Spacing Options, Avoid Page Breaks and Move off Page
+//! Breaks, and View > Show > Page Breaks.
 //!
-//! The window is thin: every control sends the engine's command (`page.relayout`, `shape.autospace`, `shape.autoalign`, `shape.autoalign_space`, `page.spacing`, `page.avoid_page_breaks`,
-//! `shape.move_off_page_breaks`, `page_breaks.set`) for the shapes selected on the page on view, or for the whole page when none is (`window_scope`), and shows what the engine answers.
-//!
-//! * **The gallery** has the headings Flowchart (four tiles: top to bottom, bottom to top, left to right, right to left), Hierarchy (four), Compact Tree (four of the eight: the
-//!   others are in the dialog) , Radial and Circular, then More Layout Options. **Each tile is a picture of the layout it makes**, drawn from the engine's own layout of a small
-//!   sample diagram (`diacraft_layout`), so a tile cannot show a placement the command does not make. **The page shows the layout while the pointer rests on a tile** (`gallery_preview.rs`), on a copy of the drawing; the tile's tooltip is its name.
-//! * **The Configure Layout dialog** has Style, Direction (for a flowchart, a hierarchy and a compact tree), Alignment (for a hierarchy), Spacing in inches, the connectors'
-//!   Style and Appearance, the boxes **Apply routing style to connectors** and **Enlarge page to fit drawing**, **Apply settings to** Selection (greyed when nothing is selected) or
-//!   Current page, a **Preview** (the picture of the chosen style), and Apply, OK and Cancel. It works on a draft: nothing is sent until Apply or OK.
-//! * **Spacing Options** is a small dialog of two boxes, the horizontal and the vertical space between shapes in inches (the page's `AvenueSizeX` and `AvenueSizeY`).
-//! * **Page Breaks** is a box of the View tab: dashed lines across the page where it passes the printer paper (`canvas.rs`), from the engine's `page.breaks`.
+//! `docs/commands/diagrams.md`, "The layout in the window", gives the gallery, the Configure Layout dialog, Spacing Options and the page
+//! breaks. The window is thin: every control sends the engine's command (`page.relayout`, `shape.autospace`, `shape.autoalign`,
+//! `shape.autoalign_space`, `page.spacing`, `page.avoid_page_breaks`, `shape.move_off_page_breaks`, `page_breaks.set`) for the shapes
+//! selected on the page on view, or for the whole page when none is (`window_scope`), and shows what the engine answers. A tile's picture
+//! is the engine's own layout of a small sample diagram (`diacraft_layout`), and the page shows the layout while the pointer rests on a
+//! tile (`ribbon/gallery_preview.rs`).
 
 use diacraft_engine::draw::relayout::{Current, current, page_breaks};
 use diacraft_i18n::{nc_, tc};
@@ -20,12 +16,12 @@ use egui::{Context, CornerRadius, Id, Key, Modifiers, Painter, Pos2, Rect, RichT
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::format::OnView;
+use crate::features::format::OnView;
 use crate::help::ScreenTips as _;
-use crate::i18n::ribbon_label;
 use crate::ribbon::controls::{Cx, chosen};
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::i18n::ribbon_label;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// The headings of the gallery and their tiles.
 pub const GALLERY: [(&str, &[Tile]); 5] = [
@@ -70,8 +66,10 @@ pub(crate) const WIDTH: f32 = COLUMNS as f32 * TILE.x + (COLUMNS as f32 - 1.0) *
 /// The kinds and what each takes, in the order of the dialog's Style list.
 const KINDS: [(&str, &str); 5] =
     [("flowchart", "Flowchart"), ("hierarchy", "Hierarchy"), ("compact_tree", "Compact Tree"), ("radial", "Radial"), ("circular", "Circular")];
+
 const FLOWS: [(&str, &str); 4] =
     [("top_to_bottom", "Top to bottom"), ("bottom_to_top", "Bottom to top"), ("left_to_right", "Left to right"), ("right_to_left", "Right to left")];
+
 const OUTLINES: [(&str, &str); 8] = [
     ("down_right", "Down, then right"),
     ("right_down", "Right, then down"),
@@ -82,6 +80,7 @@ const OUTLINES: [(&str, &str); 8] = [
     ("left_down", "Left, then down"),
     ("down_left", "Down, then left"),
 ];
+
 const ALIGNS: [(&str, &str); 3] = [("start", "Left or top"), ("center", "Center or middle"), ("end", "Right or bottom")];
 
 /// The most break lines one axis draws: a page too large for a print is refused by the engine, and this keeps a frame short whatever it says.
@@ -94,6 +93,7 @@ pub struct Tile {
     pub direction: Option<&'static str>,
     pub name: &'static str,
 }
+
 // ---- the Configure Layout dialog ------------------------------------------------------------------------------------------------
 
 /// Which shapes the dialog's Apply works on.
@@ -104,7 +104,7 @@ pub enum Apply {
 }
 
 /// The Configure Layout dialog while it is open: a draft of what the page's layout cells say.
-pub struct RelayoutDialog {
+pub(crate) struct RelayoutDialog {
     pub(crate) style: String,
     pub(crate) direction: String,
     pub(crate) alignment: String,
@@ -118,7 +118,7 @@ pub struct RelayoutDialog {
 }
 
 /// The Spacing Options dialog while it is open.
-pub struct SpacingDialog {
+pub(crate) struct SpacingDialog {
     pub(crate) horizontal: String,
     pub(crate) vertical: String,
     /// The box **Use same spacing for both**: while it is ticked the vertical space takes the horizontal one's and its box is greyed.
@@ -126,18 +126,17 @@ pub struct SpacingDialog {
     error: Option<String>,
 }
 
-/// The places of the page breaks along x and along y, in paper inches.
-pub type BreakLines = (Vec<f64>, Vec<f64>);
-
 /// What the window keeps for this feature.
 #[derive(Default)]
-pub struct RelayoutState {
+pub(crate) struct RelayoutState {
     pub dialog: Option<RelayoutDialog>,
     pub spacing: Option<SpacingDialog>,
     /// The breaks last read: the revision, the page and the lines, in paper inches.
     pub breaks: Option<(u64, u32, Option<BreakLines>)>,
 }
 
+/// The places of the page breaks along x and along y, in paper inches.
+pub(crate) type BreakLines = (Vec<f64>, Vec<f64>);
 
 // ---- what the window works on --------------------------------------------------------------------------------------------------
 
@@ -328,12 +327,12 @@ impl DiacraftApp {
 
 impl DiacraftApp {
     /// The style the Configure Layout dialog has now (`None`: it is closed). For the window state, tests and agents.
-    pub fn relayout_dialog_style(&self) -> Option<String> {
+    pub(crate) fn relayout_dialog_style(&self) -> Option<String> {
         self.ui.relayout.dialog.as_ref().map(|d| d.style.clone())
     }
 
     /// Whether the Spacing Options dialog is open.
-    pub fn spacing_dialog_open(&self) -> bool {
+    pub(crate) fn spacing_dialog_open(&self) -> bool {
         self.ui.relayout.spacing.is_some()
     }
 
@@ -513,7 +512,7 @@ impl DiacraftApp {
                 ui.add_space(4.0);
             }
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "relayout", None);
+                crate::window::widgets::dialog_help(ui, "relayout", None);
                 for (label, key) in [("OK", "relayout.ok"), ("Cancel", "relayout.cancel"), ("Apply", "relayout.apply")] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect, true));
@@ -527,13 +526,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
-        for (name, rect, enabled) in seen {
-            self.note(name, rect, enabled);
-        }
-                cancel = true;
-            }
-            if !typing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -541,7 +534,7 @@ impl DiacraftApp {
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                 cancel = true;
             }
-            if !typing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+            if !typing && crate::window::widgets::take_default_enter(ctx) {
                 ok = true;
             }
         }
@@ -602,7 +595,7 @@ impl DiacraftApp {
                 ui.add_space(4.0);
             }
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "spacing", None);
+                crate::window::widgets::dialog_help(ui, "spacing", None);
                 for (label, key, primary) in [("OK", "spacing.ok", true), ("Cancel", "spacing.cancel", false)] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect, true));
@@ -612,9 +605,15 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
+        for (name, rect, enabled) in seen {
+            self.note(name, rect, enabled);
+        }
         if !egui::Popup::is_any_open(ctx) {
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+                cancel = true;
+            }
+            if !typing && crate::window::widgets::take_default_enter(ctx) {
                 ok = true;
             }
         }
@@ -731,6 +730,7 @@ fn tile_key(tile: &Tile) -> String {
         None => tile.style.to_owned(),
     }
 }
+
 /// A row of choices: each a button that is selected when `value` holds its name; a press sets it. Each is known by `<key>.<name>`.
 fn choices(ui: &mut Ui, key: &str, value: &mut String, list: &[(&str, &str)], enabled: bool, seen: &mut Vec<(String, Rect, bool)>, t: &Tokens) {
     ui.horizontal_wrapped(|ui| {
@@ -861,4 +861,3 @@ pub(crate) fn paint_page_breaks(
     }
     drawn
 }
-

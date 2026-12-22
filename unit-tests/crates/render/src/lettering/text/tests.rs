@@ -1,3 +1,5 @@
+use super::*;
+use crate::cells::read::eval_ctx;
 use diacraft_doc::Document;
 
 fn build(parts: Vec<TextPart>, max_chars: usize) -> (Vec<Run>, Vec<usize>, bool) {
@@ -23,6 +25,7 @@ fn fragmented_text_builds_runs_only_for_the_visible_prefix() {
     assert!(cut);
 }
 
+/// The sizes asked take their row's runs, the first entry of a row winning, as a scan of the list found it.
 #[test]
 fn a_size_asked_for_a_row_is_taken_by_its_runs_and_the_first_entry_of_a_row_wins() {
     let doc = Document::new_blank();

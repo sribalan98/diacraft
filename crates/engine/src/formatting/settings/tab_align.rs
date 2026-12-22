@@ -1,3 +1,5 @@
+//! How text sits on a tab stop (`Alignment<j>`).
+
 /// How text sits on a tab stop (`Alignment<j>`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TabAlign {
@@ -34,6 +36,7 @@ impl TabAlign {
     }
 
     /// What an `Alignment<j>` holds: 0 left, 1 centred, 2 right, and 3 and above decimal.
+    #[expect(clippy::cast_possible_truncation, reason = "a tab alignment cell is rounded to a whole number")]
     pub fn from_cell(n: f64) -> TabAlign {
         match n.round() as i64 {
             1 => TabAlign::Center,

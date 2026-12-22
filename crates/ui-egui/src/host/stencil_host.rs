@@ -1,27 +1,20 @@
-//! The stencil files the browser fetches (of the stencils-on-demand design).
+//! The stencil files the browser fetches.
 //!
-//! A built-in stencil outside the basic set is a `.diacraft-stencil` file beside the app. The desktop reads it from disk, synchronously, when a master of it is needed, and never waits. **The
-//! browser cannot wait in a command**, so the engine's store (`diacraft_engine::stencil::store`, [`Provider::Fetched`]) answers `not_loaded` to a command that needs a master of a stencil whose
-//! file has not come, changes nothing, and notes the request. This module is the window's side of that:
-//!
-//! * [`StencilHost`] is the page's side, as [`crate::AssetHost`] is for the artwork: one slot for each stencil (waiting, ready or failed in words), and every call returns at once. At most four
-//!   fetches run at once in the page; the others wait in order ([`MOST_AT_ONCE`]).
-//! * **Each frame** the window ([`DiacraftApp::poll_stencil_files`]) tells the host what the store noted, hands the engine what the host has fetched ([`diacraft_engine::stencil::store::supply`]:
-//!   the size and the SHA-256 are the index's before a byte is parsed) or the words of what went wrong ([`diacraft_engine::stencil::store::fail`]), and runs again the command that waited.
-//! * **A command that answers `not_loaded` waits** ([`Waiting`]): the window keeps its id and parameters, says "Loading Arrow Shapes…" in the status bar, and runs it again when the stencil is
-//!   ready. If the stencil fails, the status bar gives the failure and nothing changes. A drawing that changed meanwhile, or another one, drops the command.
-//! * **The Shapes window** shows the stencil's title at once, with "Loading…" where its tiles will be, and a failure as one sentence with **Try Again** and **Close** (`shapes_window.rs`).
-//!   A bundled stencil (the crops, the electrical clip art) has no masters in the index, so the engine **awaits** it (`stencils().awaited()`): a drawing that lists one, or a person
-//!   who opens one, has it listed at once, and it is opened in its place when its file is here.
-//! * **A drop a person made that waits** ([`PersonDrop`]) is followed when it is made, as a drop that did not wait: its preview outline, its selection and its dialog.
-//! * **A new drawing from a template, and a file whose reading needs a stencil, wait for every file they need** with a card and Cancel (`stencil_wait.rs`), in place of running
-//!   the command again for one stencil at a time.
-//! * **The drawing's prefetch**: after a drawing opens, the files of its stencils (its list, or the stencils its masters came from) are asked for **one at a time, and only while
-//!   fewer than [`MOST_AT_ONCE`] files are on their way**, so a tile, a search result or a command that needs a file never waits behind them ([`DiacraftApp::prefetch_stencils_of_drawing`]).
-//!
-//! A window with no host (the desktop, a test) has nothing to wait for: its engine reads the files itself, and the store never notes a request.
+//! The browser cannot wait in a command, so the engine's store ([`store::Provider::Fetched`]) answers `not_loaded` to a command that needs a master
+//! of a stencil whose file has not come, changes nothing, and notes the request; `docs/commands/stencils.md`, "In the browser", and
+//! `docs/commands/file.md` (`File > New` in the browser) say what the window then does. [`StencilHost`] is the page's side, as
+//! [`crate::AssetHost`] is for the artwork, and every call returns at once. Each frame [`DiacraftApp::poll_stencil_files`] tells the host
+//! what the store noted, hands the engine what the host has fetched, and runs again the command that waited ([`Waiting`]). The Shapes window
+//! (`stencils/shapes_window.rs`) and the wait for a template's files (`stencils/stencil_wait.rs`) show the files on their way, and
+//! the drawing's prefetch asks for its files at the lowest priority. A window with no host reads the files itself.
 
-use std::collections::VecDeque;
+mod fetching;
+mod person_drop;
+
+pub use fetching::Fetching;
+
+pub(crate) use person_drop::PersonDrop;
+
 use std::sync::Arc;
 
 use diacraft_engine::EngineError;
@@ -69,8 +62,8 @@ pub(crate) struct Waiting {
     pub params: Value,
     /// The stencil it waits for.
     pub stencil: String,
-    /// The drawing it was run on and its revision then: a command is not run on another drawing, or on this one after it changed.
-    drawing: u32,
+    /// The drawing's generation and its revision when it was run: a command is not run on another drawing, or on this one after it changed.
+    generation: u64,
     revision: u64,
     /// How many times it has been run again.
     reruns: u8,
@@ -78,14 +71,6 @@ pub(crate) struct Waiting {
     person: Option<PersonDrop>,
 }
 
-    fn page(self) -> u32 {
-    in_flight: Vec<&'static str>,
-    pub(crate) gathering: Option<crate::stencil_wait::Gathering>,
-    prefetch: VecDeque<&'static str>,
-    prefetching: Option<&'static str>,
-    pub fn is_waiting(&self) -> bool {
-        self.waiting.is_some() || self.gathering.is_some()
-    }
 impl DiacraftApp {
     /// Gives the window the page's side of the stencil files ([`StencilHost`]). With one, a command that needs a file that has not come waits for it, the Shapes window shows a stencil that
     /// is on its way, and the files the engine notes are fetched. Without one (the desktop, a test) the engine reads the files itself.
@@ -205,7 +190,7 @@ impl DiacraftApp {
     /// The command that waits runs again when its stencil is ready; when the stencil failed the status bar says why, and the command is dropped.
     fn run_waiting_command(&mut self, ctx: &Context) {
         let Some(waiting) = self.ui.stencil_files.waiting.clone() else { return };
-        let changed = self.drawing_number != waiting.drawing || self.session.revision() != waiting.revision;
+        let changed = self.ui.generation != waiting.generation || self.session.revision() != waiting.revision;
         match store::load_state(&waiting.stencil) {
             LoadState::Ready if changed => {
                 self.ui.stencil_files.waiting = None;
@@ -246,6 +231,7 @@ impl DiacraftApp {
     }
 
     /// The drop a person made, which waited and has now been made: followed as one that did not wait. A person who has gone to another page since is left on it.
+    /// Its preview outline, its selection and its dialog follow.
     fn follow_drop(&mut self, ctx: &Context, drop: PersonDrop, params: &Value, answer: &Value) {
         if self.current_page() != Some(drop.page()) {
             return;
@@ -294,7 +280,7 @@ impl DiacraftApp {
             id: id.to_owned(),
             params: params.clone(),
             stencil: stencil.clone(),
-            drawing: self.drawing_number,
+            generation: self.ui.generation,
             revision: self.session.revision(),
             reruns,
             person: self.ui.stencil_files.person_drop.take(),
@@ -340,8 +326,6 @@ impl DiacraftApp {
 }
 
 /// What the status bar says while a command waits for the stencil `title`.
-pub fn loading_words(title: &str) -> String {
+pub(crate) fn loading_words(title: &str) -> String {
     format!("Loading {title}…")
-}
-
 }

@@ -1,3 +1,11 @@
+//! Kani proof of the veil that stands for a bevel's light over a picture (`veil`), for **every** [`Light`], NaN and the infinities included: none
+//! exactly when its alpha rounds to 0, else black for a share below 1 and white above it. `bevel/kani_proofs.rs` proves the light itself.
+
+use diacraft_color::Rgba;
+
+use super::*;
+use crate::painting::effects::bevel::veil;
+
 /// `veil` for **every** light, NaN and the infinities included: no veil exactly when the share is NaN or its alpha rounds to 0 (the share within half a step of 255 of 1);
 /// a veil is never clear, and it is black for a share below 1 and white above it; a share of 0 or less is opaque black, and one of 2 or more opaque white.
 #[kani::proof]

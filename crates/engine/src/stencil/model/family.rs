@@ -1,4 +1,4 @@
-//! The families of built-in stencils (`docs/editing-commands.md`, "Stencil families").
+//! The families of built-in stencils (`docs/commands/stencils.md`, "Stencil families").
 //!
 //! A **family** is the registration one batch of stencils writes in a module of its own: its stencils, the display names of what it adds, its series of identities, what it knows of its masters
 //! ([`Catalog`]), the old and imported names ([`Alias`]), its search words and its finisher. The catalogue reads every family ([`FAMILIES`]) after the stencils of the first batches, and a family
@@ -7,34 +7,43 @@
 //!
 //! **A stencil that lists another's masters** names its listing in [`Member`]s (`StencilSpec::members`): the definition, its identity and the one master a drawing holds stay the home stencil's, and
 //! what differs in this stencil is a [`Context`], applied to the instance a drop from this stencil makes.
-#![allow(dead_code, reason = "the vocabulary the families of 0.2.6 are written in: a part of it is used when the family that needs it lands")]
+
+mod alias;
+mod context;
+mod member;
 
 use diacraft_doc::{Document, Shape};
 
-use super::meta::{Catalog, Sizes, Units};
-use super::{Folder, MasterSpec, StencilSpec, family_flowchart, family_general};
+use crate::draw::Problem;
+
+pub(crate) use alias::Alias;
+
+pub(crate) use member::Member;
+
+use crate::stencil::meta::{Catalog, Units};
+use crate::stencil::{Folder, MasterSpec, StencilSpec, family_flowchart, family_general};
 #[cfg(feature = "stencil-tables")]
-use super::{
+use crate::stencil::{
     family_business_org, family_business_process, family_business_visual, family_cloud, family_drawing_aids, family_engineering_electrical,
     family_engineering_process, family_extras, family_galleries, family_garden, family_icons, family_infographics, family_kubernetes,
     family_maps_building, family_maps_services, family_maps_site, family_network, family_residential, family_schedule, family_software_icons,
     family_software_notation, family_software_systems, family_wireframe, family_workflow,
 };
-use crate::draw::Problem;
+pub(crate) use context::Context;
 
 /// Every family a program without the tables has: what the basic set needs of two.
 #[cfg(not(feature = "stencil-tables"))]
-pub(super) static FAMILIES: &[&Family] = &[&family_flowchart::FAMILY, &family_general::FAMILY];
+pub(in crate::stencil) static FAMILIES: &[&Family] = &[&family_flowchart::FAMILY, &family_general::FAMILY];
 
 /// Every family, in the order their stencils are listed. **A new family** is a module of its own that exports `FAMILY`, its `mod` line in `stencil.rs` and its entry here, both under
 /// the feature `stencil-tables`.
 #[cfg(feature = "stencil-tables")]
-pub(super) static FAMILIES: &[&Family] = &[
+pub(in crate::stencil) static FAMILIES: &[&Family] = &[
     &family_flowchart::FAMILY,
     &family_workflow::FAMILY,
     &family_extras::FAMILY,
     &family_general::FAMILY,
-    &super::embellishments::FAMILY,
+    &crate::stencil::embellishments::FAMILY,
     &family_business_process::FAMILY,
     &family_business_org::FAMILY,
     &family_software_systems::FAMILY,
@@ -58,10 +67,6 @@ pub(super) static FAMILIES: &[&Family] = &[
     &family_garden::FAMILY,
     &family_residential::FAMILY,
 ];
-/// One master of a stencil's listing ([`StencilSpec::members`]): a master of its own or one another stencil defines.
-    /// What no source says of the master in this stencil.
-    pub unknown: &'static [&'static str],
-    pub(crate) const NONE: Context = Context { layers: None, sizes: None, unknown: &[], instance: None };
 
 /// A group a rule builds where a drop of a master would place the master (beside): `shape.drop` of the master places no shape of it, but the group
 /// `build` makes, which has no master. The window draws such a master's tile from its own figure and never builds the group for it, and a sweep that drops every master passes it
@@ -89,7 +94,7 @@ pub(crate) struct Built {
 pub(crate) struct Family {
     /// The family's stencils, listed after the stencils of the first batches, in the order of [`FAMILIES`] and then of this list. They are closed in a new session ([`StencilSpec::closed`]).
     pub stencils: &'static [StencilSpec],
-    /// `(stencil id, display name)` of the stencils of the family: a child table of the one names API (`names.rs`, [`super::names::in_table`]).
+    /// `(stencil id, display name)` of the stencils of the family: a child table of the one names API (`names.rs`, [`crate::stencil::names::in_table`]).
     pub stencil_names: &'static [(&'static str, &'static str)],
     /// `(master id, display name)` of the masters the family adds, new masters of a stencil of the first batches included.
     pub master_names: &'static [(&'static str, &'static str)],
@@ -99,6 +104,7 @@ pub(crate) struct Family {
     /// The More Shapes folders the family adds, each a [`Folder`] of its own with a parent where it stands inside one (`tree.rs` holds those of the first batches).
     pub folders: &'static [&'static Folder],
     /// `(stencil id, series)` of each new stencil: the first number of its masters' identities.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the families' tests"))]
     pub series: &'static [(&'static str, u16)],
     /// What is known of masters, by identity `(series, ordinal)`, of any stencil (a master of the first batches included).
     pub catalog: &'static [((u16, u16), &'static Catalog)],
@@ -115,15 +121,12 @@ pub(crate) struct Family {
     pub built: &'static [(&'static str, &'static BuiltGroup)],
 }
 
-fn no_words(_: &str) -> &'static str {
-    ""
-}
 /// Builds a rule's group on `page` of `doc`, centred at (`x`, `y`) in the drawing's units, with `k` drawing units to a paper inch, every shape's `ID` above `above` and above every
 /// `ID` on the page. A refusal leaves the document as it was (the caller edits a copy).
 pub(crate) type BuildGroup = fn(doc: &mut Document, page: u32, at: (f64, f64), k: f64, above: u32) -> Result<Built, Problem>;
+
 /// The finisher of a family (see [`Family::finish`]) and the local changes of a membership ([`Context::instance`]).
 pub(crate) type ShapeChange = fn(&MasterSpec, Units, &mut Shape);
-
 
 impl Family {
     /// A family that registers nothing: the base of a family's table.
@@ -142,4 +145,6 @@ impl Family {
     };
 }
 
+fn no_words(_: &str) -> &'static str {
+    ""
 }

@@ -18,6 +18,7 @@ fn the_theme_of_an_rgb_colour_is_read_and_shown_as_the_reference_showed_it() {
     }
     assert_eq!(shown(191, 64, 64), Rgb(253, 0, 0));
     assert_eq!(shown(191, 159, 64), Rgb(253, 190, 0));
+    // The first sixteen rows of the generator, as the owner checked them: each base, and the colour it shows (rows 4 and 6 give 63 where the reference read 64).
     let rows = [
         ((191, 64, 64), (253, 0, 0)),
         ((191, 159, 64), (253, 190, 0)),
@@ -106,6 +107,7 @@ fn the_formulas_of_the_assignments_are_one_if_for_each_in_table_order_and_the_ol
     // A field the shape lacks gives no chain.
     assert_eq!(fill_chain(&[item("{Status}", vec![on("On", "#00ff00")])], &fields, "RGB(1,2,3)"), None);
     // An expression's value is read from its row, as a number or a text.
+    let chain = fill_chain(&[item("A+1", vec![on("On", "#00ff00"), on("5", "Theme(RGB(191, 64, 64))")])], &fields, "RGB(1,2,3)").expect("a chain");
     assert_eq!(
         chain,
         "IF(STRSAME(User.DiaCraftDgValue1,\"On\"),RGB(0,255,0),IF(IF(NOT(ISERRVALUE(User.DiaCraftDgValue1+0)),User.DiaCraftDgValue1=5,STRSAME(User.DiaCraftDgValue1,\"5\")),RGB(253,0,0),RGB(1,2,3)))"

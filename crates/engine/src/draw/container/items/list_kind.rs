@@ -1,3 +1,5 @@
+//! What kind of list a shape is.
+
 /// What kind of list a shape is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ListKind {
@@ -22,4 +24,3 @@ impl ListKind {
         }
     }
 }
-

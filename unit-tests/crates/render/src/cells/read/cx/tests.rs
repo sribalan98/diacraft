@@ -1,3 +1,9 @@
+use std::sync::Arc;
+
+use diacraft_doc::{Cell, Owner, ShapeRef};
+use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
+
+use super::super::eval_ctx;
 use super::*;
 
 /// `n` shapes that each hold `RGB(1,2,3)` as a formula and no value in their fill.

@@ -6,7 +6,7 @@ mod designs;
 
 use serde_json::{Value as Json, json};
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, press, run_command};
 
 fn drop_at(w: &mut Window, master: &str, x: f64, y: f64) -> u32 {
@@ -120,8 +120,8 @@ fn the_container_format_tab_sends_the_engines_commands_for_the_container_selecte
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// (observed that the reference's frame offers no way to change its lock, census; owner ruling, 2026-12-06,
-/// Q-LOCKFRAME (a)): the window's Lock Container is refused for a cross-functional flowchart's frame in the engine's words and is greyed while the frame is selected beside a container of ours,
+/// Observed that the reference's frame offers no way to change its lock: the window's Lock Container is refused for a cross-functional
+/// flowchart's frame in the engine's words and is greyed while the frame is selected beside a container of ours,
 /// which brings the tab (the frame brings none); it is live for a lane.
 #[test]
 fn lock_container_is_greyed_for_a_cross_functional_flowcharts_frame_and_live_for_a_lane() {
@@ -250,14 +250,14 @@ fn a_container_moved_by_a_key_leaves_a_member_a_guard_holds_and_the_status_bar_s
     };
     let (rect_x, begin_x) = (pin(&w, a, "PinX"), pin(&w, line, "BeginX"));
     select(&mut w, &[c]);
-    crate::editing::key(&mut w, egui::Key::ArrowRight, egui::Modifiers::SHIFT);
+    crate::edit::text::editing::key(&mut w, egui::Key::ArrowRight, egui::Modifiers::SHIFT);
     assert!(pin(&w, a, "PinX") > rect_x, "the free member went with its container");
     assert_eq!(pin(&w, line, "BeginX"), begin_x, "the guarded one stayed");
     let notice = w.state().notice().unwrap_or_default().to_owned();
     assert!(notice.contains(&format!("shape {line} ")) && notice.contains("GUARD") && notice.contains("left where it was"), "{notice}");
 }
 
-/// Seed, census: a legend's lists and its field container hold `User.msvSDContainerNoRibbon` TRUE and bring no
+/// A legend's lists and its field container hold `User.msvSDContainerNoRibbon` TRUE and bring no
 /// tab; a container of ours, which holds no such row, does.
 #[test]
 fn a_selected_legend_container_brings_no_container_format_tab_and_a_plain_container_does() {
@@ -277,7 +277,7 @@ fn a_selected_legend_container_brings_no_container_format_tab_and_a_plain_contai
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Census: a cross-functional flowchart's frame and lane, a BPMN pool and its lane bring no tab; the window's commands act on them all the same, and a container of ours
+/// A cross-functional flowchart's frame and lane, a BPMN pool and its lane bring no tab; the window's commands act on them all the same, and a container of ours
 /// brings the tab.
 #[test]
 fn a_selected_flowchart_frame_lane_and_bpmn_pool_bring_no_container_format_tab_and_the_commands_act() {
@@ -318,7 +318,7 @@ fn a_selected_flowchart_frame_lane_and_bpmn_pool_bring_no_container_format_tab_a
 #[test]
 #[ignore = "writes pictures of the Container Format tab to CFTAB_WINDOW_DUMP, for a person to look at"]
 fn a_look_at_the_container_format_tab() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("CFTAB_WINDOW_DUMP").expect("CFTAB_WINDOW_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();

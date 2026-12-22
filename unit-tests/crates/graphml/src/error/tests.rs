@@ -10,7 +10,7 @@ fn a_place_is_a_line_and_a_character_of_it() {
 
 #[test]
 fn a_byte_order_mark_is_no_part_of_the_line() {
-    assert_eq!(place("\u{feff}<a>".as_bytes(), 3), (1, 4));
+    assert_eq!(place("\u{feff}<a>".as_bytes(), 6), (1, 4));
 }
 
 /// The parser names the element that does not end, and a refusal stays short when that name is long.

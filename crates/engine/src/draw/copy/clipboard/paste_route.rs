@@ -1,3 +1,6 @@
+//! How a copy came to the page: by Paste, by Duplicate, or by a move or copy to another page.
+
+/// How a copy came to the page: by Paste, by Duplicate, or by a move or copy to another page. A paste joins a classifier list by its box alone, a duplicate by the band below it too.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PasteRoute {
     Paste,
@@ -11,3 +14,7 @@ pub enum PasteRoute {
 
 impl PasteRoute {
     /// Whether the copies come by a transfer to another page.
+    pub(super) fn transfers(self) -> bool {
+        matches!(self, PasteRoute::Transfer { .. })
+    }
+}

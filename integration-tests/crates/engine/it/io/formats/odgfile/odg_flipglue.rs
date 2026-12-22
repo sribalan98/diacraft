@@ -1,9 +1,8 @@
 //! New flipped shapes saved to an `.odg` through the commands, against what LibreOffice 26.8.2.2 draws of the file (a black box: hand-written flat drawings
 //! converted to SVG with its own profile; the rules are in the odg crate's `read_flipglue.rs`).
 //!
-//! - **A new connector that crosses another** has line jumps in the session (an `ArcTo` hop), which the writer refused ("a new connector whose route is not a path the writer
-//!   writes"): connectors glued to a flipped triangle cross often, so 10 of 12 such drawings were refused. The file's path has no place for a hop, and LibreOffice draws
-//!   none: the path is now the route's corners, and the session's rows come back from DiaCraft's own data.
+//! - **A new connector that crosses another** has line jumps in the session (an `ArcTo` hop). The file's path has no place for a hop, and LibreOffice draws
+//!   none: the path is the route's corners, and the session's rows come back from DiaCraft's own data.
 //! - **Its end** names the glue point LibreOffice puts where the session has the end: beside exactly one flip LibreOffice's points 1 and 3 are the frame's right and left
 //!   as drawn, which are the model's rows 1 and 3, not 3 and 1.
 //! - **The text of a new shape with `FlipY`** is written with its own half turn (`draw:text-rotate-angle="180"`), which LibreOffice adds to the half turn it gives the
@@ -13,11 +12,13 @@ use diacraft_doc::{Document, Shape};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, content_of, open_drawing};
-use crate::odg_file::{assert_saves_again_as_no_edit, save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, open_drawing};
 
 const PAGE_H: f64 = 29.7 / 2.54;
+
+const FLIPS: [&str; 4] = ["", "h", "v", "hv"];
 
 /// The frame of a custom shape's element: its size, the turn of its `draw:transform`, and its map (y down) from a frame point to the page; its mirrors.
 struct Written {
@@ -28,6 +29,8 @@ struct Written {
     mirror: (bool, bool),
 }
 
+impl Written {
+    /// LibreOffice's picture of the frame point (`u`, `v`) (y down from the frame's top left): the transform, then each mirror across the page's line through the centre.
     fn picture(&self, (u, v): (f64, f64)) -> (f64, f64) {
         let (s, c) = self.turn.sin_cos();
         let at = |u: f64, v: f64| (self.t.0 + u * c + v * s, self.t.1 - u * s + v * c);
@@ -127,11 +130,8 @@ fn same_turn(got: f64, want: f64, what: &str) {
     assert!(d.min(360.0 - d) < 1e-6, "{what}: {got} degrees against {want}");
 }
 
-const FLIPS: [&str; 4] = ["", "h", "v", "hv"];
-
-/// Bug 5 (and the glue of bug 2 on the writer's side): four straight connectors from four small squares to points 0 to 3 of a new triangle, and of a new rectangle (whose
-/// points are the four side middles), flipped and turned; where they cross the session gives them line jumps. **Every save is made** (on main 10 of the 12 triangles were
-/// refused), each connector's path in the file is lines only, a connector to the rectangle names the glue point LibreOffice draws where the session has the end, the drawing
+/// Four straight connectors from four small squares to points 0 to 3 of a new triangle, and of a new rectangle (whose
+/// points are the four side middles), flipped and turned; where they cross the session gives them line jumps. **Every save is made**, each connector's path in the file is lines only, a connector to the rectangle names the glue point LibreOffice draws where the session has the end, the drawing
 /// reopens with the session's routes, and a second save is no edit. (The right triangle's own points are not the four side middles, which the writer does not write: the
 /// ends of its connectors are left to the rows' own task.)
 #[test]
@@ -229,9 +229,8 @@ fn flipglue_the_text_of_a_new_vertically_flipped_shape_is_written_to_read_as_the
     }
 }
 
-/// Bug 2 on the writer's side, alone: a new connector from a square on the right to point 3 (the model's right side's middle) and one from a square on the left to point 1 of
-/// a new rectangle mirrored once, turned or not, end where LibreOffice ends them. The writer named the other side (point 1 for row 3): LibreOffice drew each across the
-/// rectangle, its width off.
+/// A new connector from a square on the right to point 3 (the model's right side's middle) and one from a square on the left to point 1 of
+/// a new rectangle mirrored once, turned or not, end where LibreOffice ends them.
 #[test]
 fn flipglue_a_new_connector_to_a_side_of_a_new_shape_flipped_once_names_the_point_libreoffice_puts_there() {
     for flips in ["h", "v", "", "hv"] {

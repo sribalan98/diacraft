@@ -1,6 +1,11 @@
+//! The help map.
+
 use std::collections::HashSet;
 
 use crate::inline::valid_id;
+use crate::{Code, MAX_MAP_ROWS, Problem, report};
+
+use super::{Place, rows, unescape};
 
 /// Where a place's help is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -87,4 +92,3 @@ fn map_row(line: usize, columns: &[&str]) -> Result<MapRow, (Code, String)> {
     };
     Ok(MapRow { place: parsed, target, line })
 }
-

@@ -9,8 +9,8 @@ use diacraft_container::zip::{Archive, ArchiveWriter, Copied, Method, copy_accou
 use diacraft_container::{Limits, Work, XmlLimits};
 use proptest::prelude::*;
 
-use crate::stream;
-use crate::zipbuild::{Item, Opts, build_with, extra_record};
+use crate::support::zipbuild::{Item, Opts, build_with, extra_record};
+use crate::zip::stream;
 
 const CLASSES: &[&str] = &[
     "not_zip",

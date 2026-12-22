@@ -1,21 +1,12 @@
-//! **The properties of a style the model holds whole, in the form ODF 1.4 takes**.
+//! The properties of a style the model holds whole, written in the form ODF 1.4 takes.
 //!
-//! The styles the `.odg` reader keeps whole are written whole ([`super::document`]): the automatic styles of the graphic, paragraph and text families that nothing names, the
-//! default styles, and the styles of the other families. A file labelled 1.0 or 1.1 passes the schema of its own version, which takes any attribute on a style's properties, and the part
-//! written is labelled 1.4, whose schema does not. The full gate's schema check found two classes in what a visit wrote of such styles: `text:enable-numbering` on the paragraph properties of a style
-//! no paragraph names, and a weight no version of the list has (`fo:font-weight="250"`). **A style a paragraph or a run names is written with the same treatment** (`write/text/model.rs`: the
-//! attribute rides in `diacraft:older-enable-numbering`), and this module gives it to the styles written whole, on their `style:paragraph-properties` and `style:text-properties`:
+//! The styles the `.odg` reader keeps whole ([`super::document`]) go into a part labelled 1.4, whose schema refuses what a file of 1.0 or 1.1 may
+//! hold on a style's properties (`text:enable-numbering` on paragraph properties, `fo:font-weight="250"`). [`in_1_4_form`] gives their
+//! `style:paragraph-properties` and `style:text-properties` the treatment a style a paragraph or a run names gets (`text_model.rs`), and the reader
+//! puts each value back where it stood (`read/kept/odfdoc.rs`).
 //!
-//! * an attribute of the standard's own namespaces other than `fo` and `style` that the schemas of 1.2 and 1.4 have no place for ([`crate::ext::odf14::refused_on_properties`]) **moves into the
-//!   attribute of DiaCraft's own that carries it**, where it has one (`text:enable-numbering`), in the place it stood, and is **left out and counted** where it has none;
-//! * a weight, a slant or a variant that 1.4 lists no value for ([`crate::ext::odf14::form_14`]) is written as the value it lists nearest, and **the value it had rides in an attribute of
-//!   DiaCraft's own at the end of the same element** (`diacraft:older-font-weight`, [`crate::ext::odf14::listed`]).
-//!
-//! The reader puts each back where it stood (`read::odfdoc`), so a model read from the file written is the one read from the file visited. The attribute of DiaCraft's own is declared on the
-//! properties element when nothing in force binds its prefix to DiaCraft's namespace.
-//!
-//! **Cost.** One step for each child of the style and one for each attribute of each properties element, charged before the walk (the style was bounded and charged when it was copied,
-//! [`super::document`]'s `tree`); nothing is copied but the values of the attributes that change.
+//! One step is charged for each child of the style and each attribute of a properties element, before the walk; only the values that change are
+//! copied.
 
 use std::collections::HashSet;
 
@@ -23,7 +14,7 @@ use diacraft_container::xml::{El, Node};
 
 use crate::ext::names::PREFIX;
 use crate::ext::odf14;
-use crate::write::kept::{Bindings, declare_into, declared_by};
+use crate::write::markup::kept::{Bindings, declare_into, declared_by};
 use crate::write::{WriteError, WriteWork};
 
 /// What an attribute of a properties element becomes.
@@ -75,9 +66,17 @@ fn change_of(name: &str, value: &str, holder: &str, scope: &Scope<'_>) -> Option
     }
 }
 
-/// The properties elements of the style `style` (written whole, in a container where `outer` bindings are in force) in the form ODF 1.4 takes, as the [module documentation](self) says. The
-/// number of attributes left out, or whose value could not be carried, because no version of the schema has a place for them and no carrier is made for them or the carrier's prefix means
-/// another namespace there; the save is marked as one that writes a form of an earlier version in 1.4's when a value was changed or moved (`WriteWork::forms_1_4`).
+/// The properties elements of the style `style` (written whole, in a container where `outer` bindings are in force) in the form ODF 1.4 takes. The
+/// number of attributes left out, or whose value could not be carried, because no version of the schema has a place for them and no carrier is made
+/// for them or the carrier's prefix means another namespace there; the save is marked as one that writes a form of an earlier version in 1.4's when a
+/// value was changed or moved (`WriteWork::forms_1_4`).
+///
+/// An attribute of the standard's own namespaces other than `fo` and `style` that the schemas of 1.2 and 1.4 have no place for
+/// ([`crate::ext::odf14::refused_on_properties`]) moves into the attribute of DiaCraft's own that carries it, where it has one
+/// (`text:enable-numbering`), in the place it stood, and is left out and counted where it has none. A weight, a slant or a variant 1.4 lists no value
+/// for ([`crate::ext::odf14::form_14`]) is written as the value it lists nearest, and the value it had rides in an attribute of DiaCraft's own at the
+/// end of the same element (`diacraft:older-font-weight`, [`crate::ext::odf14::listed`]). The attribute of DiaCraft's own is declared on the
+/// properties element when nothing in force binds its prefix to DiaCraft's namespace.
 pub(super) fn in_1_4_form(style: &mut El, outer: &Bindings, work: &mut WriteWork) -> Result<usize, WriteError> {
     work.charge_steps(style.children.len())?;
     let mut style_own = Bindings::new();
@@ -160,9 +159,5 @@ fn properties_in_1_4_form(props: &mut El, holder: &str, style_own: &Bindings, ou
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let mut s =
-            style("style:paragraph-properties", &[("fo:text-align", "center"), ("text:enable-numbering", "false"), ("fo:margin-left", "1cm")]);
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/model/forms/tests.rs"]
+mod tests;

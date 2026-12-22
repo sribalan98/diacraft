@@ -1,16 +1,36 @@
+//! What a read that is running has reserved of the budget: all that was left of it when the read began, held until the reservation is dropped.
+
+use super::handle::Handle;
+use super::{Hold, Taken};
+use std::sync::Mutex;
+use std::time::Duration;
+
+/// The room a read that must not wait is given beside a read that holds the budget ([`reserve_read_brief`](crate::io::disk::memory::reserve_read_brief)): what the reader keeps back from its pool for a list that grows
 /// ([`diacraft_vsdx::cost::GROWTH_BYTES`], 64 MiB) and 128 MiB for the file, the package and the model.
 pub const SLICE_BYTES: u64 = diacraft_vsdx::cost::GROWTH_BYTES + (128 << 20);
+
+/// What a read that is running has reserved of the budget: all that was left of it when the read began, held until the reservation is dropped. See the module.
+#[derive(Debug)]
+pub struct Reservation {
+    pub(super) hold: Hold,
+    /// What the process held and had reserved when the reservation was made (the reservations of other reads included), before this one.
+    pub(super) beside: u64,
+    /// The part of that which reads that were running had reserved.
+    pub(super) beside_reads: u64,
+}
 
 impl Reservation {
     fn taken(ledger: Handle, taken: Taken) -> Reservation {
         Reservation { hold: Hold { ledger, kind: taken.kind, bytes: Mutex::new(taken.bytes) }, beside: taken.beside, beside_reads: taken.reads }
     }
 
+    pub(super) fn waiting(ledger: impl Into<Handle>, budget: u64, wait: Duration) -> Reservation {
         let ledger = ledger.into();
         let taken = ledger.reserve(budget, wait, 0);
         Reservation::taken(ledger, taken)
     }
 
+    pub(super) fn brief(ledger: impl Into<Handle>, budget: u64) -> Reservation {
         let ledger = ledger.into();
         let taken = ledger.reserve(budget, Duration::ZERO, SLICE_BYTES);
         Reservation::taken(ledger, taken)
@@ -42,3 +62,5 @@ impl Reservation {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/disk/memory/reservation/fixtures.rs"]
+mod fixtures;

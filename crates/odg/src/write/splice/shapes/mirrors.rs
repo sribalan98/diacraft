@@ -10,14 +10,14 @@
 
 use diacraft_doc::{RawAttrs, RawElement};
 
-use super::scan::DRAW_URI;
+use super::super::super::markup::scan::DRAW_URI;
 use crate::read::text_turn_beside_flips;
-use crate::read::units::{angle_degrees, boolean};
+use crate::read::values::units::{angle_degrees, boolean};
+
 /// The words of the refusal of a text on a shape whose geometry is a fontwork: the reader reads no text from it (the shape is a foreign object on its frame), so
 /// a text written would be read back as none. The save into a file refuses the same text on an object frame (`own::WORDS_FRAME_TEXT`).
 pub(crate) const WORDS_OBJECT_TEXT: &str =
     "a text on a shape whose geometry is a fontwork (the file's readers read no text from such a shape, so the text would be lost)";
-
 
 /// The value of the attribute `local` of the drawing namespace on the element: under the prefix of the element's own name (the attribute is in the namespace the element is in), and,
 /// for a name with none, under a prefix the element declares for the namespace, or `draw`, the conventional one.
@@ -158,5 +158,5 @@ fn degrees(turn: f64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/shapes/mirrors/tests.rs"]
+mod tests;

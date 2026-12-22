@@ -1,7 +1,7 @@
 //! The vectors for the plain shapes, pages and text: the cells, formulas and
 //! units the reader writes, cell by cell. Are custom shapes, glue and connectors.
 
-use crate::drawing::{Drawing, cell, close, cm, formula, num, only, page, row_cell, row_type, rows, settings, text, unit};
+use crate::support::drawing::{Drawing, cell, close, cm, formula, num, only, page, row_cell, row_type, rows, settings, text, unit};
 
 #[test]
 fn odg_reader_defaults_rectangle_frame_cells() {

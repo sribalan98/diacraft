@@ -1,10 +1,10 @@
-//! The stencil files the web build fetches (of the stencils-on-demand design): what the page decides without a browser (the address, the queue of at most four
+//! The stencil files the web build fetches: what the page decides without a browser (the address, the queue of at most four
 //! fetches, the check against the engine's index), and what the browser shell is held to (relative addresses, the fetch's bounds, the hosts of the window).
 
 use diacraft_browser::stencils::{self, MOST_AT_ONCE, Queue, STENCIL_DIR, address, is_stencil_file, verdict};
 use diacraft_engine::stencil::store::{self, Provider, Want, Why, with_provider};
 
-use crate::read;
+use crate::{module, read};
 
 fn want(id: &'static str) -> Want {
     Want {
@@ -137,24 +137,24 @@ fn every_stencil_file_the_index_names_can_be_fetched_by_the_page() {
     assert_eq!(names.len(), wants.len(), "no two stencils share a file");
 }
 
-/// The browser's fetch of a stencil never leaves the page's folder, fetches nothing from any other site, and is read in bounded pieces: what the source of `web_stencils.rs` says.
+/// The browser's fetch of a stencil never leaves the page's folder, fetches nothing from any other site, and is read in bounded pieces: what the source of `stencils/web.rs` says.
 #[test]
 fn the_browsers_fetch_is_relative_to_the_page_and_bounded() {
-    let source = read("src/web_stencils.rs");
+    let source = module("src/stencils/web");
     assert!(source.contains("fetch_with_str(&format!(\"./{address}\"))"), "the address is relative to the page's folder");
     for forbidden in ["http://", "https://", "//example", "no-cors", "mode:", "credentials"] {
-        assert!(!source.contains(forbidden), "web_stencils.rs holds {forbidden:?}");
+        assert!(!source.contains(forbidden), "stencils/web.rs holds {forbidden:?}");
     }
     // Room asked for before the first byte, one more byte than the index says refused, the size and the digest held to the index, at most four at once.
     for needed in ["try_reserve_exact(expected)", ".filter(|to| *to <= expected)", "stencils::verdict(want, bytes.len(), digest)", "start_what_may()"]
     {
-        assert!(source.contains(needed), "web_stencils.rs has no `{needed}`");
+        assert!(source.contains(needed), "stencils/web.rs has no `{needed}`");
     }
     // Every failure is the engine's words, never a panic: the shell may not unwrap.
     assert!(!source.contains(".unwrap(") && !source.contains(".expect(") && !source.contains("panic!"));
     // The page makes the window with its stencil host.
-    assert!(read("src/web.rs").contains("crate::web_stencils::WebStencils"), "the shell gives the window the page's stencil host");
-    assert!(read("src/page.rs").contains("with_stencil_host(stencils)"));
+    assert!(module("src/web").contains("crate::stencils::web::WebStencils"), "the shell gives the window the page's stencil host");
+    assert!(module("src/page").contains("with_stencil_host(stencils)"));
     // The page's content security policy keeps fetching from its own site only.
     assert!(read("_headers").contains("connect-src 'self';"));
 }

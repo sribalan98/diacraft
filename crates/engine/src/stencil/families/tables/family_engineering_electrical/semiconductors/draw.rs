@@ -12,6 +12,8 @@ pub(in crate::stencil) enum Arrow {
     In,
     Out,
     Row(&'static str, &'static str, &'static str),
+}
+
 /// The diode's sizes on its line: its half length along and its half height across.
 fn sizes(c: &Cv, f: &F) -> (f64, f64) {
     let a = (f.half * 0.3).min(c.across(f) * 0.6);
@@ -228,8 +230,6 @@ pub(in crate::stencil) fn junction(c: &mut Cv) {
     let out = c.not_is("Channel", "P-Type");
     c.fs_when(&out, &f, &[(f.half - len, 0.0), (f.half, half), (f.half, -half)]);
     parts::envelope(c, (c.w * 0.52, c.h * 0.5), c.w.min(c.h) * 0.4);
-}
-
 }
 
 /// A field-effect transistor with an insulated gate: the gate lead from `gate` to the gate line, the channel (broken for enhancement, solid for depletion, as the Type row

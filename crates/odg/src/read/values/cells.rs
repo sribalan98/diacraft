@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
+use crate::read::cost;
 use diacraft_doc::{Cell, FormulaSlot, Value};
 use diacraft_formula::Formula;
 
@@ -24,7 +25,7 @@ pub(crate) const SHORT_TEXT: usize = 64;
 const MOST_FORM_BYTES: usize = 256;
 
 /// Distinct formula texts kept for sharing. The reader's own formulas number a few dozen; shares (`Width*0.25`) add one per distinct share.
-const MOST_FORMS: usize = 4096;
+pub(crate) const MOST_FORMS: usize = 4096;
 
 /// The bytes of the model one node of a parsed formula stands for. The formula crate measured a tree at 72 bytes a node for the arguments of
 /// a call and 128 for a name with a qualifier (`MAX_NODES` in its docs); the larger is charged for every node, so that a tree is never
@@ -34,8 +35,8 @@ pub(crate) const FORMULA_NODE_BYTES: usize = 128;
 /// The formulas parsed so far, by text, and what the trees parsed since the last charge cost.
 ///
 /// **Every tree is charged.** A formula's text and its parse are what a cell holds, and the parse is several times the text (a sum of
-/// numbers is 25 times, a name with a qualifier 40 times), so a charge by the text's length undercharged it by a factor of eight (the
-/// A 3 KB file of repeated closes of one long formula aborted the process). A tree is charged by its node count
+/// numbers is 25 times, a name with a qualifier 40 times), so a charge by the text's length undercharges it by a factor of eight (a 3 KB
+/// file of repeated closes of one long formula would abort the process). A tree is charged by its node count
 /// ([`FORMULA_NODE_BYTES`] each) and the text it keeps, when it is parsed; a text shared with an earlier cell is parsed once and charged
 /// once. The charge is taken with the next items the reader takes (`Reader::take_items`, through [`Forms::settle`]): the cell is stored in
 /// the model after the row that holds it is charged, so a tree the document cannot afford is dropped before it is stored.
@@ -70,7 +71,7 @@ impl Forms {
         let kept = self.parsed.len() < MOST_FORMS && source.len() <= MOST_FORM_BYTES;
         // The text is held by the formula, and again as the key of a shared one.
         // As text, at nine eighths of its length.
-        let text = super::cost::text(if kept { source.len().saturating_mul(2) } else { source.len() });
+        let text = cost::text(if kept { source.len().saturating_mul(2) } else { source.len() });
         self.unpaid_bytes = self.unpaid_bytes.saturating_add(text).saturating_add(nodes.saturating_mul(FORMULA_NODE_BYTES));
         self.unpaid_nodes = self.unpaid_nodes.saturating_add(nodes as u64);
         if kept {
@@ -209,8 +210,5 @@ pub(crate) fn round9(n: f64) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-        assert!(
-            matches!(&cell.formula, FormulaSlot::Local(f) if matches!(&f.ast, Err(e) if e.kind == diacraft_formula::ParseErrorKind::TooManyNodes))
-        );
-}
+#[path = "../../../../../unit-tests/crates/odg/src/read/values/cells/tests.rs"]
+mod tests;

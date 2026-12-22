@@ -12,5 +12,5 @@ pub fn splitmix64(x: u64) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/doc/src/splitmix/tests.rs"]
+mod tests;

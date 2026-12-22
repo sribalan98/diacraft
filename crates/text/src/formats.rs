@@ -5,8 +5,15 @@
 //! [`Note::BadNumber`](crate::Note::BadNumber), since a drawing that holds one is damaged, and no file does (the census's values
 //! are all finite).
 
-use crate::limits::{MAX_LENGTH, MAX_NAME_CHARS};
-use crate::model::{BlockFormat, CharFormat, ParaFormat, Rgba, style};
+mod block_style;
+mod para_style;
+mod run_style;
+mod sanitizer;
+
+pub(crate) use block_style::BlockStyle;
+pub(crate) use para_style::{Align, ParaStyle, TabAlign};
+pub(crate) use run_style::{Decor, RunStyle, short};
+pub(crate) use sanitizer::Sanitizer;
 
 /// Does a face name say that no face is named: empty, or the number 0?
 pub(crate) fn no_name(name: &str) -> bool {
@@ -19,5 +26,4 @@ pub(crate) fn no_name(name: &str) -> bool {
 pub(crate) fn japanese_or_korean(lang: &str) -> bool {
     let primary = lang.split(['-', '_']).next().unwrap_or_default();
     ["ja", "jpn", "ko", "kor"].iter().any(|tag| primary.eq_ignore_ascii_case(tag))
-}
 }

@@ -1,6 +1,7 @@
 use super::*;
 
 /// A 2 by 2 icon of 32-bit pixels: red, green over blue, white with alpha 0, 128, 255, 255 (rows from the bottom in the file).
+pub(super) fn ico_32() -> Vec<u8> {
     let mut dib = Vec::new();
     for n in [40_u32, 2, 4, 0x0020_0001, 0, 0, 0, 0, 0, 0] {
         dib.extend_from_slice(&n.to_le_bytes());
@@ -16,6 +17,9 @@ use super::*;
     out.extend_from_slice(&dib);
     out
 }
+
+/// A 4 by 4 PNG of one colour.
+pub(super) fn png_4x4(rgba: [u8; 4]) -> Vec<u8> {
     let mut out = Vec::new();
     let mut encoder = ::png::Encoder::new(&mut out, 4, 4);
     encoder.set_color(::png::ColorType::Rgba);
@@ -26,6 +30,7 @@ use super::*;
     out
 }
 
+#[test]
 fn the_larger_picture_of_an_icon_is_the_one_read() {
     // Two entries: a 2 by 2 bitmap and a 4 by 4 PNG; the PNG is larger.
     let small = ico_32();
@@ -74,4 +79,3 @@ fn hostile_bytes_are_none_and_never_a_panic() {
     far[18..22].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(decode("ico", &far).is_none());
 }
-

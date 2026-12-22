@@ -11,12 +11,12 @@ use diacraft_doc::{Cell, CellName, Document, Row, Value};
 use kurbo::Shape as _;
 use serde_json::json;
 
-use crate::shapeops::{
+use crate::draw::shapeops::shapeops::{
     Build, Pt, assert_near, assert_points, assert_unchanged, at, built, doc, error_of, flag_of, ids, line, local, near, num, pose_map, rect,
     row_types, section_count, session_with, top,
 };
-use crate::shapeops_cases::{Dir, cells_of, has_id, id_of, instance, text_of};
-use crate::shapeops_join::{in_order_or_reverse, section_on_page};
+use crate::draw::shapeops::shapeops_cases::{Dir, cells_of, has_id, id_of, instance, text_of};
+use crate::draw::shapeops::shapeops_join::{in_order_or_reverse, section_on_page};
 use crate::{blank_session, run, snapshot};
 
 fn red() -> Cell {

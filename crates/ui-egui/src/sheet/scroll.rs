@@ -1,4 +1,4 @@
-//! The sheet's own scroll (design 6): the lines on view and the scroll bar, which are **not an `egui::ScrollArea`** that holds every line.
+//! The sheet's own scroll: the lines on view and the scroll bar, which are **not an `egui::ScrollArea`** that holds every line.
 //!
 //! A section of 31,273 rows is 31,273 lines, and a sheet may list a million: an `f32` loses whole points past 16,777,216, and a million lines of 22 points are 22 million. So the
 //! position is two integers, **the line at the top and how far into it the view is, in sixteenths of a point**, and the scroll bar maps its thumb to a line number with `f64`.
@@ -9,10 +9,10 @@
 
 use egui::{Id, Rect, Response, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
-use crate::theme::Tokens;
+use crate::window::theme::Tokens;
 
 /// How many of the units of the integer scroll make a point: sixteenths of a point.
-pub const SIXTEENTHS: u32 = 16;
+pub(crate) const SIXTEENTHS: u32 = 16;
 
 /// The least a scroll bar's thumb is long, in points, so that it can be taken.
 const THUMB_MIN: f32 = 24.0;
@@ -45,12 +45,12 @@ impl Scroll {
     }
 
     /// The position as a number of lines, with the part of one.
-    pub fn as_lines(self, line_h: u32) -> f64 {
+    pub(crate) fn as_lines(self, line_h: u32) -> f64 {
         self.first as f64 + f64::from(self.offset) / f64::from(line_h.max(1))
     }
 
     /// The scroll at `lines` lines from the top, kept between 0 and `max_first`. A position that is not a number is the top.
-    pub fn from_lines(lines: f64, line_h: u32, max_first: u64) -> Scroll {
+    pub(crate) fn from_lines(lines: f64, line_h: u32, max_first: u64) -> Scroll {
         if !lines.is_finite() || lines <= 0.0 {
             return Scroll::default();
         }
@@ -64,7 +64,7 @@ impl Scroll {
 
 /// The lines on view: from `first`, the view `height` tall, `offset` of its first line above its top edge, a line `line_h` tall; all in sixteenths of a point. → `(start, end)`,
 /// the lines from `start` up to but not counting `end`: at most `total` and never more than the lines that fit, with the partly seen ones at the top and the bottom.
-pub fn visible_lines(first: u64, offset: u32, height: u32, line_h: u32, total: u64) -> (u64, u64) {
+pub(crate) fn visible_lines(first: u64, offset: u32, height: u32, line_h: u32, total: u64) -> (u64, u64) {
     let start = first.min(total);
     let line_h = u64::from(line_h.max(1));
     let fit = (u64::from(height) + u64::from(offset)).div_ceil(line_h);
@@ -72,7 +72,7 @@ pub fn visible_lines(first: u64, offset: u32, height: u32, line_h: u32, total: u
 }
 
 /// The most the top line of a list of `total` lines can be, when `page` lines show: the last page ends at the bottom.
-pub fn max_first(total: u64, page: u64) -> u64 {
+pub(crate) fn max_first(total: u64, page: u64) -> u64 {
     total.saturating_sub(page)
 }
 
@@ -93,7 +93,6 @@ pub fn thumb(track: f32, total: f64, page: f64, pos: f64) -> (f32, f32) {
 /// A scroll bar in `track`, vertical or horizontal, for a list of `total` units of which `page` show, now at `pos`. → where it is after this frame's press, drag or wheel, in the same
 /// units. The thumb is dragged by its travel, a press in the track above or below it moves a page, and the wheel moves `wheel` units for a point of delta (the caller says it, as the
 /// list knows what its unit is). **The bar is named for assistive technology** and draws nothing when everything shows.
-#[allow(clippy::too_many_arguments)]
 pub fn scroll_bar(ui: &mut Ui, id: Id, track: Rect, vertical: bool, list: (f64, f64, f64), name: &str, t: &Tokens) -> (f64, Response) {
     let (total, page, pos) = list;
     let along = if vertical { track.height() } else { track.width() };
@@ -130,5 +129,5 @@ pub fn scroll_bar(ui: &mut Ui, id: Id, track: Rect, vertical: bool, list: (f64, 
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/sheet/scroll/tests.rs"]
+mod tests;

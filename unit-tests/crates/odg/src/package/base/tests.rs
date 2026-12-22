@@ -3,6 +3,7 @@ use crate::package::Package;
 use crate::{Limits, copy_unchanged, read, sniff};
 
 fn letter() -> BaseLayout {
+    BaseLayout { variant: Variant::Template, width: 11.0, height: 8.5, margins: [0.0; 4], landscape: true, stated: true }
 }
 
 fn package() -> Vec<u8> {
@@ -32,6 +33,7 @@ fn the_package_is_what_the_package_rules_ask_of_a_new_drawing() {
         let package = Package::read(&bytes, &Limits::default()).unwrap();
         assert_eq!(package.media_type(), Some(variant.media_type()));
         assert!(package.mimetype_regular() && package.warnings().is_empty(), "{:?}", package.warnings());
+        let rows: Vec<(&str, Option<&str>)> = package.manifest().entries.iter().map(|e| (e.full_path.as_str(), e.media_type.as_deref())).collect();
         assert_eq!(
             rows,
             [
@@ -82,6 +84,16 @@ fn the_layout_states_the_orientation_only_when_asked() {
     assert_eq!(cell(BaseLayout { stated: false, ..letter() }), None);
     assert_eq!(cell(letter()), Some(2.0));
     assert_eq!(cell(BaseLayout { width: 8.5, height: 11.0, landscape: false, ..letter() }), Some(1.0));
+}
+
+/// The layout holds the page's print margins, and they read back.
+#[test]
+fn the_margins_are_written_and_read_back() {
+    let bytes = compose_base(&BaseLayout { margins: [0.25, 0.5, 0.75, 1.0], ..letter() }).unwrap();
+    let (doc, _) = read(&bytes, &Limits::default()).unwrap();
+    let page = doc.pages.get(0).unwrap();
+    let number = |name: &str| page.sheet.cell(name).and_then(|c| c.value.as_ref()?.number()).unwrap();
+    assert_eq!(["PageLeftMargin", "PageRightMargin", "PageTopMargin", "PageBottomMargin"].map(number), [0.25, 0.5, 0.75, 1.0]);
 }
 
 /// A page with no size is no page: a size that is not above 0 or not finite is refused in words, and nothing is made.

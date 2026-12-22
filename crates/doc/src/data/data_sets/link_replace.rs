@@ -1,3 +1,5 @@
+//! What linking a row to a shape that is linked to another row of the set already does.
+
 /// What linking a row to a shape that is linked to another row of the set already does. The numbers are Never 0, Always 1, Prompt 2.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LinkReplace {
@@ -36,4 +38,3 @@ impl LinkReplace {
         LinkReplace::ALL.into_iter().find(|r| r.word() == word)
     }
 }
-

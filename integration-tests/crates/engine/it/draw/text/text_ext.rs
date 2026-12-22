@@ -2,9 +2,9 @@
 //!
 //! The data is **the file's paragraphs, in the file's order**: what each `text:p` named, held beside the characters it had (`OdfParagraph`). An edit of one
 //! paragraph, or a newline typed before another, leaves that list as the file made it, since the splice writer keeps an untouched paragraph's style and bytes
-//! (the native design §3.3), and matches the file's paragraphs to the text's by content when it saves
-//! (`crates/odg/src/write/runs.rs`, `plan`: a test of the `odg` crate holds that). Each of the three edits of a text carries the slot forward: before this fix each
-//! built `Text { parts, ..Default::default() }` and every held style was gone at the first keystroke.
+//! And matches the file's paragraphs to the text's by content when it saves
+//! (`crates/odg/src/write/paragraphs/runs.rs`, `plan`: a test of the `odg` crate holds that). Each of the three edits of a text carries the slot
+//! forward: no edit builds `Text { parts, ..Default::default() }`, which would lose every held style at the first keystroke.
 
 use std::sync::Arc;
 

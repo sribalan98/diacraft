@@ -13,7 +13,7 @@ use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButto
 use egui_kittest::kittest::{By, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, key, type_text};
+use crate::edit::text::editing::{drag_tile_to, edit_window, key, type_text};
 use crate::support::{Rest, TempDir, Window, click, drag, elements_named, input, move_to, run_command};
 
 /// Basic Shapes' default Quick Shapes, the eight above the reference's divider.
@@ -27,6 +27,7 @@ const LOOKS: [([f32; 2], f32, &str); 5] = [
     ([1280.0, 560.0], 1.0, "dark"),
     ([1600.0, 900.0], 1.5, "light"),
 ];
+
 fn window() -> Window {
     edit_window([1280.0, 900.0])
 }
@@ -286,7 +287,7 @@ fn clearing_the_words_clears_the_search_and_the_stencil_before_it_is_shown_again
     run_command(&mut w, "shapes.search", json!({"text": ""}));
 }
 
-/// Census, owner ruling (a): the results are no stencil among the others. Putting another stencil on view (a command, More Shapes opening one, a template
+/// The results are no stencil among the others. Putting another stencil on view (a command, More Shapes opening one, a template
 /// that opens others) ends the search; nothing leaves the results in the title list or lets a stencil be on view beside them.
 #[test]
 fn another_stencil_put_on_view_ends_the_search_and_the_results_have_no_title_row() {
@@ -350,7 +351,7 @@ fn the_open_stencils_headings_come_first_whichever_stencils_are_open() {
 /// A stencil file of a master for each of `names`, written in `dir` and opened in the window.
 fn open_stencil_of(w: &mut Window, dir: &TempDir, file: &str, names: &[String]) {
     let path = dir.file(file);
-    std::fs::write(&path, crate::stencil_files::masters_named(names)).unwrap();
+    std::fs::write(&path, crate::stencils::stencil_files::masters_named(names)).unwrap();
     run_command(w, "stencil.open", json!({"path": path.to_str().unwrap()}));
 }
 
@@ -579,7 +580,7 @@ fn title_rows(w: &Window) -> Vec<String> {
     rows.into_iter().map(|(n, ..)| n.trim_start_matches("shapes.stencil.").to_owned()).collect()
 }
 
-/// Census, owner ruling (a): while a search is on, the results stand where the title list and the open stencil's tiles stood. No title row (the open
+/// While a search is on, the results stand where the title list and the open stencil's tiles stood. No title row (the open
 /// stencil's, Quick Shapes', or a Search Results one) is drawn, nor the divider that sizes the list; a stencil is on view only as the heading of its results.
 #[test]
 fn a_search_takes_the_place_of_the_stencil_list_and_shows_no_title_row() {
@@ -632,7 +633,7 @@ fn stop_search_brings_back_the_same_title_rows_and_the_same_stencil() {
     }
 }
 
-/// Census: a shape dragged out of the results is one shape on the page, the results stay on view, and its stencil gains no title row, during the search or after Stop search.
+/// A shape dragged out of the results is one shape on the page, the results stay on view, and its stencil gains no title row, during the search or after Stop search.
 #[test]
 fn a_drop_from_the_results_keeps_them_on_view_and_adds_no_title_row() {
     let mut w = window();
@@ -653,7 +654,7 @@ fn a_drop_from_the_results_keeps_them_on_view_and_adds_no_title_row() {
 #[test]
 #[ignore = "writes pictures of the Shapes window to SEARCHVIEW_SHOTS, for a person to look at"]
 fn a_look_at_the_search_view() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("SEARCHVIEW_SHOTS").expect("SEARCHVIEW_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     for (tag, size) in [("wide", [1280.0_f32, 900.0]), ("narrow", [640.0, 520.0])] {
@@ -750,7 +751,7 @@ fn an_empty_group_shows_its_hint_and_reset_stencil_gives_the_stencil_its_own_bac
     assert!(w.state().element("shapes.quickHint").is_some(), "Drop Quick Shapes here");
     assert_eq!(tile_names(&w).len(), 58);
     // Reset Stencil, on the stencil title's menu.
-    crate::stencil_files::title_menu(&mut w, "Basic Shapes", "reset");
+    crate::stencils::stencil_files::title_menu(&mut w, "Basic Shapes", "reset");
     assert_eq!(quick_names(&mut w, "basic"), BASIC_QUICK);
     assert!(w.state().element("shapes.quickHint").is_none());
 }
@@ -1005,7 +1006,6 @@ fn scroll_a_tile_under_the_divider(w: &mut Window) -> Pos2 {
         under.unwrap_or_else(|| panic!("no tile stands across the divider ({edge}) after the scroll: {:?}", elements_named(w, "shapes.tile")));
     Pos2::new(under.center().x, edge)
 }
-
 
 /// The area the tiles are drawn and clipped in begins where the box ends: nothing of a tile can reach the box's edge.
 #[test]

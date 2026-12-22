@@ -1,21 +1,16 @@
-//! Giving a copy the `ID`s of its own in the formulas that name shapes.
+//! Giving a copy the `ID`s of its own in the formulas that name shapes (`docs/commands/clipboard.md` "Formulas in a copy").
 //!
-//! A copy has new `ID`s, and a formula in a copy that names a shape that was copied with it must name the copy: a connector's
-//! `PAR(PNT(Sheet.4!Connections.X1,...))`, its `BegTrigger` `_XFTRIGGER(Sheet.4!EventXFMod)`, a cell that reads `Sheet.4!Width`.
-//! (ours; `Sheet.<id>` reaches a shape of the page by its `ID`): every `Sheet.<id>!` in the formula of a cell of a
-//! copy, whose `<id>` is the `ID` of a shape copied, becomes `Sheet.<new>!`. **So does `<stem>.<id>!` where it names a shape copied that has no name of its own**, an instance read by
-//! its master's stem and its `ID` (`Disc.7!`): the copy has the `ID` of its own, and the text would read the original ([`remap_instances`]). Otherwise no formula text is changed in a name: a reference by name
-//! (`Process!Width`) is a reference to a peer by `NameU` and is kept as it is, so it goes on naming what it named (the first peer of that name); a
-//! `Sheet.<id>` that follows another qualifier (`Pages[Site-2]!Sheet.9!EndY`) is on another page and is kept; and text inside a string or a quoted
-//! name is not a reference. The rest of the formula is kept character for character. A reference to a shape not copied stays with the original on
-//! the page the shapes were copied from; **on another page** it would reach whatever shape has that `ID` there, so such a cell is made the
-//! constant of its cached value: the formula goes (a `GUARD` with it) and so does the cached error, and a cell with no cached value is left as it is.
+//! Every `Sheet.<id>!` in a copy's formula whose `<id>` is a shape copied becomes `Sheet.<new>!`, and so does a `<stem>.<id>!` that names a shape
+//! copied with no name of its own ([`remap_instances`]). A reference by name, a `Sheet.<id>` after another qualifier and text in a string or a quoted
+//! name are kept, as is the rest of the formula, character for character. On another page a reference to a shape not copied would reach another shape
+//! So that cell is made the constant of its cached value, its `GUARD` and cached error going with the formula; a cell with no cached value is
+//! left as it is.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, FormulaSlot, Sheet};
-use diacraft_formula::Qualifier;
+use diacraft_formula::{Qualifier, ends_degrees_literal};
 use diacraft_sort::SharedSort as _;
 
 /// The longest `ID` in digits (`u32::MAX` has ten).
@@ -42,8 +37,16 @@ pub(crate) fn sheet_refs(source: &str) -> Vec<(usize, usize, u32)> {
     let (mut i, mut in_text, mut in_name) = (0_usize, false, false);
     while let Some(&b) = bytes.get(i) {
         match b {
-            b'"' if !in_name => in_text = !in_text,
-            b'\'' if !in_text => in_name = !in_name,
+            b'"' if !in_name => {
+                if in_text || !ends_degrees_literal(bytes, i) {
+                    in_text = !in_text;
+                }
+            }
+            b'\'' if !in_text => {
+                if in_name || !ends_degrees_literal(bytes, i) {
+                    in_name = !in_name;
+                }
+            }
             b'S' | b's' if !in_text && !in_name && starts_qualifier(bytes, i) => {
                 let digits_at = i + "Sheet.".len();
                 if bytes.get(i..digits_at).is_some_and(|word| word.eq_ignore_ascii_case(b"sheet.")) {
@@ -179,7 +182,7 @@ pub(crate) fn cells(sheet: &Sheet) -> Vec<(CellAddr, &Cell)> {
 }
 
 /// A sheet with these cells replaced, found by their addresses; the same sheet (one more reference to it) when there are none.
-pub(super) fn with_cells(sheet: &Arc<Sheet>, changed: Vec<(CellAddr, Cell)>) -> Arc<Sheet> {
+pub(in crate::draw) fn with_cells(sheet: &Arc<Sheet>, changed: Vec<(CellAddr, Cell)>) -> Arc<Sheet> {
     if changed.is_empty() {
         return Arc::clone(sheet);
     }
@@ -198,7 +201,7 @@ pub(super) fn with_cells(sheet: &Arc<Sheet>, changed: Vec<(CellAddr, Cell)>) -> 
 /// for ever, and on the end of a connector would make a reroute skip the connector), its value, unit and the rest kept. `None` for a cell
 /// with **no cached value** (a malformed cell): it has nothing to be a constant of, and an empty cell would read as 0, so its formula is
 /// kept.
-pub(super) fn frozen(cell: &Cell) -> Option<Cell> {
+pub(in crate::draw) fn frozen(cell: &Cell) -> Option<Cell> {
     cell.value.as_ref()?;
     Some(Cell { formula: FormulaSlot::Absent, error: None, ..cell.clone() })
 }
@@ -272,7 +275,5 @@ pub(crate) fn renamed(name: &str, old: u32, new: u32) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/copy/remap/tests.rs"]
+mod tests;

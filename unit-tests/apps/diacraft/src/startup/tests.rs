@@ -28,6 +28,7 @@ fn the_creator_returns_while_a_slow_scan_is_still_going() {
     measure::set_measure_fonts(None);
 }
 
+/// V16 (and -2): the desktop's start gives the drawing the browser's does, `start_session`'s: one `file.new` with no parameters, nothing to save.
 #[test]
 fn the_desktops_start_gives_the_shared_blank_drawing() {
     let started = start(begin_with(FontDb::empty));

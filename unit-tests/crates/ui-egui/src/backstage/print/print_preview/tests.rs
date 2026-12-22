@@ -1,3 +1,7 @@
+use diacraft_testkit::build::{DocBuilder, PageBuilder};
+
+use super::*;
+
 /// A newer request stops the sheet being drawn. One for the same sheet at a later moment does not: a sheet that takes longer to draw than its clock takes to move would
 /// never be shown. It is drawn to its end and shown, and stays on view while the one that tells the new moment is drawn.
 #[test]

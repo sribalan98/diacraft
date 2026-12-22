@@ -1,20 +1,13 @@
-//! Quotes round a shape's name that a formula does not need are dropped when the formula is entered (owner ruling Q-NAMEQUOTES (a), 2026-12-06; the
-//! reference shows `='Step.3'!Width`, typed, as `=Step.3!Width`, census answer).
+//! Quotes round a shape's name that a formula does not need are dropped when the formula is entered (`docs/commands/sheet.md` "Quotes
+//! round a name").
 //!
-//! A name in single quotes that begins a sheet qualifier (`'X'!`, `'X'.7!`) is written `X` when all of these hold:
+//! A name in single quotes that begins a sheet qualifier (`'X'!`, `'X'.7!`) is written bare only when the parser reads it bare as that one name, it
+//! is no reserved word, function or section, it reads the same shape without the quotes on the sheet written, and the whole formula keeps its
+//! references. Only an entry is rewritten (`sheet.set_cell`, `sheet.set_cells`: [`crate::draw::sheet::apply_entered`]); a formula read from a file or
+//! written by a command is kept as it is.
 //!
-//! * the parser reads `X` bare as that one name: letters, digits, underscores and the other characters a name may hold without quotes, among them the point
-//!   and the space (`Step.3`, `Big disc`, `Big disc.8`), with no space at either end, and, where it is the whole qualifier, no number after it;
-//! * the word is not one that means something of its own (`Sheet`, `Pages`, `Masters`, `Styles`, `ThePage`, `TheDoc`, `TRUE`, `FALSE`) and names no function and no section;
-//! * on the sheet whose cell is written, the reference with the quotes reads a shape and without them reads the same shape, as the evaluator finds them;
-//! * the whole formula without them still has the references it had: a name with spaces runs back to the start of the formula or the last operator, so a word operator or another
-//!   word before it would make it part of the name (`Width GT 'Big disc'!Width`), and then every quote stays.
-//!
-//! Every other character of the formula stays as typed. **Only an entry is rewritten**: `sheet.set_cell` and `sheet.set_cells`, which the ShapeSheet window and its formula bar send
-//! ([`super::sheet::apply_entered`]). A formula read from a file is kept as the file holds it, and so is one a command writes of itself.
-//!
-//! **Cost.** A text with no `'` and `!` is not read again. One locator serves all the writes of a call, so the names of a level are listed once. Its work is bounded by a budget of
-//! its own, past which the quotes stay: an entry is never refused for them.
+//! A text with no `'` and `!` is not read again, and one locator serves all the writes of a call. The work has a budget of its own, past which the
+//! quotes stay: an entry is never refused for them.
 
 use std::collections::HashSet;
 use std::sync::{Arc, OnceLock};
@@ -31,22 +24,20 @@ const WORDS: [&str; 8] = ["Sheet", "Pages", "Masters", "Styles", "ThePage", "The
 /// A cell every sheet can be asked for: only the sheet a reference finds is looked at.
 const ANY_CELL: &str = "Width";
 
-/// The context a call's entries are read in.
-pub(super) fn context() -> EvalCtx {
 /// The reader of the entries of one call.
-pub(super) struct Entered<'d, 'c> {
+pub(in crate::draw) struct Entered<'d, 'c> {
     locator: Locator<'d, 'c>,
 }
 
 impl<'d, 'c> Entered<'d, 'c> {
     /// A reader of entries into the cells of `doc`, as it is before the call writes.
-    pub(super) fn new(doc: &'d Document, ctx: &'c mut EvalCtx) -> Entered<'d, 'c> {
+    pub(in crate::draw) fn new(doc: &'d Document, ctx: &'c mut EvalCtx) -> Entered<'d, 'c> {
         Entered { locator: Locator::new(doc, ctx) }
     }
 
     /// The formula `typed` into a cell of `sheet` as it is kept: with the quotes it does not need dropped. `nodes_left` is what the call has left of its parts of
     /// formulas once `typed` is counted: a name without its quotes may be two parts where it was one, and the quotes stay where the formula then no longer fits.
-    pub(super) fn formula(&mut self, sheet: &SheetRef, typed: Arc<Formula>, nodes_left: &mut usize) -> Arc<Formula> {
+    pub(in crate::draw) fn formula(&mut self, sheet: &SheetRef, typed: Arc<Formula>, nodes_left: &mut usize) -> Arc<Formula> {
         let Some(text) = self.text(sheet, &typed.source) else { return typed };
         let room = nodes_left.saturating_add(typed.node_count());
         let bare = parse_with_budget(&text, room);
@@ -110,6 +101,8 @@ impl<'d, 'c> Entered<'d, 'c> {
     }
 }
 
+/// The context a call's entries are read in.
+pub(in crate::draw) fn context() -> EvalCtx {
     EvalCtx::new(EvalOptions::default(), Budget::default())
 }
 
@@ -151,7 +144,5 @@ fn reserved(word: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data/entry_names/tests.rs"]
+mod tests;

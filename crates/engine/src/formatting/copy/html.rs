@@ -123,9 +123,10 @@ pub(super) fn write(rich: &Rich, most: usize) -> Option<String> {
     Some(out.text)
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/formatting/copy/html/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/formatting/copy/html/kani_proofs.rs"]
+mod kani_proofs;

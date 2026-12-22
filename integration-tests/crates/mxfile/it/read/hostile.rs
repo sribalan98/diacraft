@@ -5,10 +5,11 @@
 use std::time::{Duration, Instant};
 
 use diacraft_container::inflate::CHUNK;
+use diacraft_doc::MAX_SHAPES_PER_PAGE;
 use diacraft_mxfile::cells::{Graph, Role};
 use diacraft_mxfile::decode::{self, Fail, Step};
 use diacraft_mxfile::file::{self, PageSource};
-use diacraft_mxfile::limits::{MAX_FILE_BYTES, MAX_FILE_TEXT, MAX_PAGE_TEXT};
+use diacraft_mxfile::limits::{MAX_FILE_BYTES, MAX_FILE_TEXT, MAX_PAGE_ELEMENTS, MAX_PAGE_ITEMS, MAX_PAGE_TEXT};
 use diacraft_mxfile::{DrawioError, ErrorKind, Limits, ReadWork, Reading, Report, read, read_counted};
 use diacraft_testkit::mxfile as enc;
 
@@ -254,7 +255,7 @@ fn pages_that_are_each_under_the_floor_of_the_ratio_are_held_to_the_sum_of_all_o
     assert_eq!(work.inflated, 3 * MIB as u64 + 1, "the fourth page had no room: one byte of it was made, and refused");
     // And at the real cap: 256 pages are read, and the 257th is refused. The budget of work is raised for this one: a file at the cap of its text costs about 4 steps a byte (the
     // Base64, the inflate, the URI step, the clean and the parse each walk it once), a little over a billion, and the default budget of a billion refuses it a few pages short of the
-    // text cap, in words and with the work it did counted. Sets that number from the measures, and this test with it.
+    // text cap, in words and with the work it did counted. The budget sets that number from the measures, and this test with it.
     let (class, work) = counted(file(pages).as_bytes(), limits());
     assert_eq!(class, "drawio_too_complex", "the default budget of work is the nearer cap of the two, for now");
     assert!(work.total() <= limits().max_read_work && work.pages < pages as u64, "{work:?}");
@@ -366,7 +367,7 @@ fn layer_children(g: &Graph) -> usize {
 
 /// A graph holds the invariants of the tree (the fuzz target's law), and every cell is reached or left out.
 fn sound(g: &Graph, limits: &Limits) {
-    if let Err(why) = crate::fuzz::law::read::tree_holds(g, limits) {
+    if let Err(why) = crate::read::fuzz::law::read::tree_holds(g, limits) {
         panic!("the tree is broken: {why}");
     }
 }
@@ -640,7 +641,7 @@ fn cells_json_child() {
 /// Runs the child's `scenario` under `ulimit -v limit_kib`: whether it ended well, and what it printed.
 fn run_json_child(scenario: &str, limit_kib: u64) -> (bool, String) {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact hostile::cells_json_child --ignored --nocapture --test-threads=1");
+    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact read::hostile::cells_json_child --ignored --nocapture --test-threads=1");
     let out = std::process::Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(JSON_SCENARIO, scenario).output().expect("run /bin/sh");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
     if !out.status.success() {
@@ -809,17 +810,35 @@ fn timed_deep_nesting_and_the_sum_of_many_pages() {
 }
 
 #[test]
-#[ignore = "timed, and about a gigabyte: a plain page of six million items, run by hand with /usr/bin/time"]
+#[ignore = "timed, and about a gigabyte: a plain page of a million cells, two million elements and six million items, run by hand with /usr/bin/time"]
 fn timed_a_page_at_its_item_cap_and_one_past_it() {
-    // 6,000,000 items: the `diagram` and its `name`, `mxGraphModel` and `root` are four, and the rest are empty elements.
-    let page = |k: usize| format!("<mxfile><diagram name=\"p\"><mxGraphModel><root>{}</root></mxGraphModel></diagram></mxfile>", "<a/>".repeat(k));
+    // One page at the caps of its items, its elements and its cells together: a page of elements alone meets the cap of the cells at a sixth of its items. Every element of the
+    // `root` is a cell, `inner` of them hold an element, and `fill` instructions, which are items and no elements, make up the rest. The items are those and four: the `diagram`
+    // and its `name`, `mxGraphModel` and `root`, of which the last two are elements of the page.
+    let page = |cells: usize, inner: usize, fill: usize| {
+        let (nested, plain, fill) = ("<a><b/></a>".repeat(inner), "<a/>".repeat(cells - inner), "<?x i?>".repeat(fill));
+        format!("<mxfile><diagram name=\"p\"><mxGraphModel><root>{nested}{plain}{fill}</root></mxGraphModel></diagram></mxfile>")
+    };
+    let cells = MAX_SHAPES_PER_PAGE;
+    let inner = MAX_PAGE_ELEMENTS - 2 - cells;
+    let fill = MAX_PAGE_ITEMS - 4 - cells - inner;
     let yard = yardstick();
-    for (k, want) in [(5_999_996, "read"), (5_999_997, "drawio_too_complex")] {
-        let file = page(k);
+    // The three caps refuse in one class, so the words say which of them did. Each page past a cap is at the two others.
+    for (case, (cells, inner, fill), want) in [
+        ("a page at its caps", (cells, inner, fill), None),
+        ("an item more", (cells, inner, fill + 1), Some("more than 6000000 items")),
+        ("an element more", (cells, inner + 1, fill - 1), Some("more than 2000000 elements")),
+        ("a cell more", (cells + 1, inner - 1, fill), Some("1000001 cells, more than the 1000000")),
+    ] {
+        let file = page(cells, inner, fill);
+        let mut work = ReadWork::default();
         let start = Instant::now();
-        let (class, work) = counted(file.as_bytes(), limits());
-        within(&format!("{k} elements"), start.elapsed(), work.total().max(file.len() as u64), yard);
-        assert_eq!(class, want);
+        let refusal = read_counted(file.as_bytes(), limits(), &mut work).err();
+        within(case, start.elapsed(), work.total().max(file.len() as u64), yard);
+        assert_eq!(refusal.as_ref().map(|e| e.class), want.map(|_| "drawio_too_complex"), "{case}: {refusal:?}");
+        if let (Some(e), Some(words)) = (&refusal, want) {
+            assert!(e.words.contains(words), "{case}: {}", e.words);
+        }
     }
 }
 

@@ -6,11 +6,12 @@ use std::ffi::OsStr;
 use std::path::PathBuf;
 
 use xtask::ci::Outcome;
-use xtask::kani::{
-    DEFAULT_JOBS, HARNESS_FILE, HARNESS_TIMEOUT, Proof, Proved, Report, RunResult, Step, VERSION, alone_command, check_with, codegen_command,
-    find_crates, gate, installed_version, is_declared, judge, list_command, machine_unavailable, parse_jobs, prove_command, prove_crate,
-    prove_crates, prove_with, read_list, read_report, setup_dir, summary, unavailable, undeclared,
+use xtask::code::kani::{
+    DEFAULT_JOBS, HARNESS_TIMEOUT, MIN_CRATES, PAGE, Proof, Proved, Report, RunResult, Step, VERSION, alone_command, check_page, check_table,
+    check_with, codegen_command, gate, installed_version, judge, list_command, machine_unavailable, parse_jobs, prove_command, prove_crate,
+    prove_crates, prove_with, read_list, read_report, setup_dir, summary, unavailable, write_page, write_table,
 };
+
 // --- Kani's set-up, which the version probe would otherwise run ---
 
 /// What `cargo kani --version` prints on a machine where Kani is set up.
@@ -46,7 +47,7 @@ Thread 0:
 VERIFICATION RESULT:
  ** 1 of 9 failed
 Failed Checks: assertion failed: x < 1
- File: \"crates/calc/src/kani_proofs.rs\", line 7, in kani_proofs::alpha
+ File: \"kani-tests/crates/calc/src/lib/kani_proofs.rs\", line 7, in kani_proofs::alpha
 
 VERIFICATION:- FAILED
 Verification Time: 0.1s
@@ -122,12 +123,13 @@ const BETA: &str = "kani_proofs::beta";
 const GAMMA: &str = "kani_proofs::gamma";
 const DELTA: &str = "kani_proofs::delta";
 
+const TABLE: &str = "| Crate | Harnesses |\n| --- | ---: |\n| crates/a | 2 |\n| crates/b | 1 |\n| **Total** | **3** |";
 
 // --- Kani's version ---
 
 #[test]
 fn the_version_is_the_one_the_proofs_are_written_for() {
-    assert_eq!(VERSION, "0.68.0", "the CI install line in docs/development.md says the same");
+    assert_eq!(VERSION, "0.68.0", "the install line in docs/proofs.md says the same");
 }
 
 #[test]
@@ -222,76 +224,7 @@ fn the_step_skips_without_kani_and_does_not_compile_anything() {
 fn the_step_runs_the_compile_with_kani_and_passes_on_what_it_says() {
     assert_eq!(gate(None, || Ok(Outcome::Ok)), Ok(Outcome::Ok));
     assert_eq!(gate(None, || Err("crates/x: does not compile".into())), Err("crates/x: does not compile".to_string()));
-    assert_eq!(
-        gate(None, || Ok(Outcome::Skipped("no crate has a src/kani_proofs.rs".into()))),
-        Ok(Outcome::Skipped("no crate has a src/kani_proofs.rs".into()))
-    );
-}
-
-// --- finding the crates ---
-
-#[test]
-fn the_crates_are_the_ones_with_a_harness_file_in_src() {
-    let files: Vec<String> = [
-        "crates/units/src/kani_proofs.rs",
-        "crates/calc/src/lib.rs",
-        "crates/calc/src/kani_proofs.rs",
-        "crates/geom/tests/kani_proofs.rs",
-        "crates/geom/src/kani_proofs/mod.rs",
-        "docs/kani_proofs.rs",
-        "xtask/src/kani.rs",
-    ]
-    .map(String::from)
-    .to_vec();
-    assert_eq!(find_crates(&files), ["crates/calc", "crates/units"], "sorted; only `src/kani_proofs.rs` counts");
-}
-
-#[test]
-fn the_harness_module_must_be_declared_behind_cfg_kani() {
-    assert!(is_declared("mod a;\n\n#[cfg(kani)]\nmod kani_proofs;\n\npub use a::B;\n"));
-    assert!(is_declared("#[cfg(kani)]\n\n  mod kani_proofs;"), "a blank line between is fine");
-    assert!(!is_declared("mod kani_proofs;\n"), "without the attribute every ordinary build compiles it and fails on `kani`");
-    assert!(!is_declared("#[cfg(test)]\nmod kani_proofs;\n"));
-    assert!(!is_declared("#[cfg(kani)]\nmod other;\nmod kani_proofs;\n"), "the attribute belongs to the next item");
-    assert!(!is_declared("// #[cfg(kani)] mod kani_proofs;\n"));
-    assert!(!is_declared(""));
-}
-
-#[test]
-fn a_crate_that_does_not_declare_its_harnesses_is_named() {
-    let crates = ["crates/a", "crates/b", "crates/c"].map(String::from).to_vec();
-    let read = |path: &str| match path {
-        "crates/a/src/lib.rs" => Some("#[cfg(kani)]\nmod kani_proofs;\n".to_string()),
-        "crates/b/src/lib.rs" => Some("mod kani_proofs;\n".to_string()),
-        _ => None,
-    };
-    assert_eq!(undeclared(&crates, read), ["crates/b", "crates/c"], "a crate with no readable lib.rs counts as undeclared");
-}
-
-/// A binary crate has no `lib.rs`: its `main.rs` may declare the harness file instead (for `half_of` of `apps/diacraft-cli`), and `cargo kani`
-/// proves the harnesses of a binary target as it does a library's. The `main.rs` needs the attribute as a `lib.rs` does.
-    let crates = ["apps/bin", "apps/both", "apps/main-bad", "apps/lib-bad"].map(String::from).to_vec();
-    let read = |path: &str| match path {
-        "apps/bin/src/main.rs" => Some("mod args;\n#[cfg(kani)]\nmod kani_proofs;\n".to_string()),
-        "apps/both/src/lib.rs" => Some("pub mod a;\n".to_string()),
-        "apps/both/src/main.rs" => Some("#[cfg(kani)]\nmod kani_proofs;\n".to_string()),
-        "apps/main-bad/src/main.rs" => Some("mod kani_proofs;\n".to_string()),
-        "apps/lib-bad/src/lib.rs" => Some("#[cfg(test)]\nmod kani_proofs;\n".to_string()),
-        _ => None,
-    };
-    assert_eq!(undeclared(&crates, read), ["apps/main-bad", "apps/lib-bad"], "a main.rs is read as a lib.rs is");
-}
-
-/// The repository's own harness files are all declared, and the three crates of the first proofs are among them.
-#[test]
-fn every_harness_file_of_the_repository_is_declared() {
-    let root = xtask::root();
-    let crates = find_crates(&xtask::repo_files(&root).unwrap());
-    for expected in ["crates/calc", "crates/geom", "crates/units"] {
-        assert!(crates.iter().any(|c| c == expected), "{expected} has no {HARNESS_FILE}: {crates:?}");
-    }
-    let missing = undeclared(&crates, |p| std::fs::read_to_string(root.join(p)).ok());
-    assert!(missing.is_empty(), "declared nowhere: {missing:?}");
+    assert_eq!(gate(None, || Ok(Outcome::Skipped("no crate has a Kani harness".into()))), Ok(Outcome::Skipped("no crate has a Kani harness".into())));
 }
 
 // --- the commands ---
@@ -427,20 +360,6 @@ fn every_problem_of_a_run_is_in_the_one_error() {
     assert!(err.contains("kani_proofs::alpha") && err.contains("timed out") && err.contains("kani_proofs::vacuous"), "{err}");
 }
 
-/// A harness file in a scratch repository is found through the same list `repo_files` gives the other gates.
-#[test]
-fn a_harness_file_in_a_repository_is_found_and_checked_for_its_declaration() {
-    let dir = crate::git_repo("kani");
-    dir.write("crates/a/Cargo.toml", "[package]\nname = \"a\"\n");
-    dir.write("crates/a/src/lib.rs", "#[cfg(kani)]\nmod kani_proofs;\n");
-    dir.write("crates/a/src/kani_proofs.rs", "");
-    dir.write("crates/b/src/lib.rs", "mod kani_proofs;\n");
-    dir.write("crates/b/src/kani_proofs.rs", "");
-    let crates = find_crates(&xtask::repo_files(dir.path()).unwrap());
-    assert_eq!(crates, ["crates/a", "crates/b"]);
-    assert_eq!(undeclared(&crates, |p| std::fs::read_to_string(dir.path().join(p)).ok()), ["crates/b"]);
-}
-
 // --- the runs, through a runner ---
 
 /// A scratch repository with the crates `declared` (a harness file the crate's `lib.rs` declares) and `undeclared` (one it does not).
@@ -539,7 +458,7 @@ fn a_proof_run_with_no_harness_file_in_the_repository_is_skipped() {
     let repo = crate::git_repo("kani-prove-none");
     repo.write("crates/a/src/lib.rs", "");
     let (result, calls) = prove_through(None, repo.path(), |_| Ok((true, PROVED.to_string())));
-    assert_eq!(result, Ok(Outcome::Skipped("no crate has a src/kani_proofs.rs".into())));
+    assert_eq!(result, Ok(Outcome::Skipped("no crate has a Kani harness".into())));
     assert!(calls.is_empty());
 }
 
@@ -550,8 +469,7 @@ fn a_harness_file_that_is_not_declared_refuses_the_proof_run_before_anything_is_
     let repo = repo_with_harnesses("kani-prove-undeclared", &["a"], &["b"]);
     let (result, calls) = prove_through(None, repo.path(), |_| Ok((true, PROVED.to_string())));
     let err = result.unwrap_err();
-    assert!(err.starts_with("crates/b: has a src/kani_proofs.rs that neither src/lib.rs nor src/main.rs declares"), "{err}");
-    assert!(err.contains("#[cfg(kani)]") && err.contains("mod kani_proofs;"), "the fix is in the message: {err}");
+    assert!(err.starts_with("crates/b/src/lib.rs: `mod kani_proofs` is not under `#[cfg(kani)]`"), "{err}");
     assert!(!err.contains("crates/a"), "a crate that declares its file is not named: {err}");
     assert!(calls.is_empty(), "no crate is proved when one is undeclared: {calls:?}");
 }
@@ -601,7 +519,7 @@ fn the_step_skips_when_no_crate_has_a_harness_file() {
     let repo = crate::git_repo("kani-check-none");
     repo.write("crates/a/src/lib.rs", "");
     let (result, calls) = check_through(None, repo.path(), |_| Ok(()));
-    assert_eq!(result, Ok(Outcome::Skipped("no crate has a src/kani_proofs.rs".into())));
+    assert_eq!(result, Ok(Outcome::Skipped("no crate has a Kani harness".into())));
     assert!(calls.is_empty());
 }
 
@@ -610,7 +528,7 @@ fn a_harness_file_that_is_not_declared_fails_the_step_before_anything_is_compile
     let repo = repo_with_harnesses("kani-check-undeclared", &["a"], &["b"]);
     let (result, calls) = check_through(None, repo.path(), |_| Ok(()));
     let err = result.unwrap_err();
-    assert!(err.starts_with("crates/b: has a src/kani_proofs.rs that neither src/lib.rs nor src/main.rs declares"), "{err}");
+    assert!(err.starts_with("crates/b/src/lib.rs: `mod kani_proofs` is not under `#[cfg(kani)]`"), "{err}");
     assert!(calls.is_empty(), "{calls:?}");
 }
 
@@ -871,7 +789,140 @@ fn the_list_is_read_from_kanis_table_and_the_runs_commands_are_what_they_say() {
     assert_eq!(read_list(&list_of(&[])), Vec::<String>::new());
     assert_eq!(read_list("Standard Harnesses (#[kani::proof]):\nNo standard harnesses were found.\n"), Vec::<String>::new());
     assert_eq!(read_list(""), Vec::<String>::new());
-    assert_eq!(args_of(&list_command("crates/calc")), ["kani", "--manifest-path", "crates/calc/Cargo.toml", "list"]);
+    assert_eq!(args_of(&list_command("crates/calc")), ["kani", "-p", "diacraft-calc", "--manifest-path", "Cargo.toml", "list"]);
     let args = args_of(&alone_command("crates/calc", ALPHA));
     assert_eq!(args[..args.len() - 3], args_of(&prove_command("crates/calc", 1)), "the same run as the crate's, with one job");
+}
+
+/// `cargo kani list` takes its unstable features from its own options only, so those a crate's manifest turns on go on its command line.
+/// Container's harnesses stub functions, and its list failed without `-Z stubbing`.
+#[test]
+fn the_list_passes_the_unstable_features_of_the_crates_manifest() {
+    let dir = crate::TempDir::new("kani-list-flags");
+    dir.write(
+        "Cargo.toml",
+        "[package]\nname = \"x\"\n\n[package.metadata.kani.flags]\nunstable = [\"stubbing\", \"unstable-options\"]\ncbmc-args = [\"--unwindset\", \"memcmp.0:12\"]\n\n[package.metadata.kani.unstable]\nfunction-contracts = true\nc-ffi = false\nstubbing = true\n",
+    );
+    let path = dir.path().to_str().expect("a UTF-8 path");
+    let expected =
+        ["kani", "-p", "x", "--manifest-path", "Cargo.toml", "list", "-Z", "stubbing", "-Z", "unstable-options", "-Z", "function-contracts"];
+    assert_eq!(args_of(&list_command(path)), expected);
+}
+
+/// The repository's own crates, as their manifests have it today: container turns stubbing on, units turns nothing on.
+#[test]
+fn the_list_of_a_crate_of_the_repository_follows_its_manifest() {
+    assert_eq!(
+        args_of(&list_command("crates/container")),
+        ["kani", "-p", "diacraft-container", "--manifest-path", "Cargo.toml", "list", "-Z", "stubbing"]
+    );
+    assert_eq!(args_of(&list_command("crates/units")), ["kani", "-p", "diacraft-units", "--manifest-path", "Cargo.toml", "list"]);
+}
+
+/// `cargo kani` puts the `[package.metadata.kani.flags]` of the manifest it is given on its command line, and `list` refuses a `cbmc-args` among
+/// them ("unexpected argument '--cbmc-args' found"). The odg crate's manifest has one, so its list names the crate with `-p` from the workspace's
+/// manifest, which has no such flags, and not by the crate's own.
+#[test]
+fn the_list_of_a_crate_whose_manifest_gives_cbmc_args_is_not_pointed_at_that_manifest() {
+    let args = args_of(&list_command("crates/odg"));
+    assert_eq!(args, ["kani", "-p", "diacraft-odg", "--manifest-path", "Cargo.toml", "list", "-Z", "stubbing", "-Z", "unstable-options"]);
+}
+
+/// A manifest that is missing or does not read adds nothing: `cargo kani` then says what is wrong with it.
+#[test]
+fn a_manifest_that_does_not_read_adds_no_flag_to_the_list() {
+    let dir = crate::TempDir::new("kani-list-broken");
+    dir.write("Cargo.toml", "[package\n");
+    let path = dir.path().to_str().expect("a UTF-8 path");
+    assert_eq!(args_of(&list_command(path)).last().map(String::as_str), Some("list"));
+    let none = dir.path().join("missing");
+    assert_eq!(args_of(&list_command(none.to_str().expect("a UTF-8 path"))).last().map(String::as_str), Some("list"));
+}
+
+// --- the harness table written into a page ---
+
+/// A scratch repository with two crates: `crates/a` has two proofs and `crates/b` has one.
+fn table_repo(tag: &str) -> crate::TempDir {
+    let repo = crate::git_repo(tag);
+    repo.write("crates/a/src/lib.rs", "#[cfg(kani)]\nmod kani_proofs;\n");
+    repo.write("crates/a/src/kani_proofs.rs", "#[kani::proof]\nfn one() {}\n#[kani::proof]\nfn two() {}\n");
+    repo.write("crates/b/src/lib.rs", "#[cfg(kani)]\nmod kani_proofs;\n");
+    repo.write("crates/b/src/kani_proofs.rs", "#[kani::proof]\nfn one() {}\n");
+    repo
+}
+
+#[test]
+fn write_table_replaces_only_what_lies_between_the_markers() {
+    let repo = table_repo("kani-table-write");
+    let page = repo.path().join("proofs.md");
+    repo.write("proofs.md", "# Proofs\n\nBefore.\n\n<!-- generated: proofs -->\nold text\n<!-- end generated -->\n\nAfter.\n");
+    assert_eq!(write_table(repo.path(), &page), Ok(()));
+    let expected = format!("# Proofs\n\nBefore.\n\n<!-- generated: proofs -->\n{TABLE}\n<!-- end generated -->\n\nAfter.\n");
+    assert_eq!(std::fs::read_to_string(&page).unwrap(), expected);
+    assert_eq!(check_table(repo.path(), &page), Ok(()));
+    assert_eq!(write_table(repo.path(), &page), Ok(()));
+    assert_eq!(std::fs::read_to_string(&page).unwrap(), expected, "writing again leaves the page as it was");
+}
+
+#[test]
+fn a_page_that_lacks_a_marker_fails_with_an_error_naming_it() {
+    let repo = table_repo("kani-table-markers");
+    let page = repo.path().join("proofs.md");
+    repo.write("proofs.md", "# Proofs\n\nNo markers here.\n");
+    let err = write_table(repo.path(), &page).unwrap_err();
+    assert!(err.contains(&page.display().to_string()) && err.contains("<!-- generated: proofs -->"), "{err}");
+    repo.write("proofs.md", "<!-- generated: proofs -->\nno end marker\n");
+    let err = check_table(repo.path(), &page).unwrap_err();
+    assert!(err.contains(&page.display().to_string()) && err.contains("<!-- end generated -->"), "{err}");
+}
+
+#[test]
+fn check_table_fails_when_a_count_in_the_table_differs() {
+    let repo = table_repo("kani-table-check");
+    let page = repo.path().join("proofs.md");
+    repo.write("proofs.md", "<!-- generated: proofs -->\n<!-- end generated -->\n");
+    assert_eq!(write_table(repo.path(), &page), Ok(()));
+    assert_eq!(check_table(repo.path(), &page), Ok(()));
+    let text = std::fs::read_to_string(&page).unwrap();
+    let changed = text.replace("| crates/a | 2 |", "| crates/a | 9 |");
+    assert_ne!(changed, text);
+    repo.write("proofs.md", &changed);
+    let err = check_table(repo.path(), &page).unwrap_err();
+    assert!(err.contains(&page.display().to_string()), "{err}");
+    let changed = text.replace("| **Total** | **3** |", "| **Total** | **4** |");
+    assert_ne!(changed, text);
+    repo.write("proofs.md", &changed);
+    let err = check_table(repo.path(), &page).unwrap_err();
+    assert!(err.contains(&page.display().to_string()), "{err}");
+}
+
+/// The page modes write and check `docs/proofs.md` under the root, and refuse a scan that found fewer crates than the floor.
+#[test]
+fn the_page_modes_refuse_a_scan_below_its_floor() {
+    let repo = table_repo("kani-page-floor");
+    repo.write(PAGE, "# Proofs\n\n<!-- generated: proofs -->\n<!-- end generated -->\n");
+    assert_eq!(write_page(repo.path(), 2), Ok(()));
+    assert_eq!(
+        std::fs::read_to_string(repo.path().join(PAGE)).unwrap(),
+        format!("# Proofs\n\n<!-- generated: proofs -->\n{TABLE}\n<!-- end generated -->\n")
+    );
+    assert_eq!(check_page(repo.path(), 2), Ok(()));
+    for err in [check_page(repo.path(), 3).unwrap_err(), write_page(repo.path(), 3).unwrap_err()] {
+        assert!(err.contains("2 crates") && err.contains("3"), "{err}");
+    }
+}
+
+/// The page check names the command that writes the table when a count is stale.
+#[test]
+fn the_page_check_names_kani_list_write_when_the_table_is_stale() {
+    let repo = table_repo("kani-page-stale");
+    repo.write(PAGE, &format!("<!-- generated: proofs -->\n{}\n<!-- end generated -->\n", TABLE.replace("| crates/b | 1 |", "| crates/b | 5 |")));
+    let err = check_page(repo.path(), 2).unwrap_err();
+    assert!(err.contains("`cargo xtask kani --list --write`") && err.contains("proofs.md"), "{err}");
+}
+
+/// The proofs page holds the harness table of today's tree, which finds at least the floor of crates.
+#[test]
+fn the_proofs_page_holds_todays_harness_table() {
+    assert_eq!(check_page(&xtask::root(), MIN_CRATES), Ok(()));
 }

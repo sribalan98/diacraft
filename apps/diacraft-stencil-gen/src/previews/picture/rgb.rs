@@ -1,3 +1,5 @@
+//! Opaque pixels, as `[r, g, b]`, rows from the top.
+
 /// Opaque pixels, as `[r, g, b]`, rows from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Rgb {
@@ -43,3 +45,7 @@ impl Rgb {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/apps/diacraft-stencil-gen/src/previews/picture/rgb/tests.rs"]
+mod tests;

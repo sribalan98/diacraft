@@ -66,6 +66,7 @@ fn a_model_the_memory_left_cannot_hold_is_refused_in_words() {
 
 /// What is charged for a drawing before it is made is at least what the model is counted to hold, for the shapes, the pools, the connectors, their texts and their paths.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test drawing's charged and held byte counts are small, exact in f64")]
 fn the_charge_is_at_least_what_the_drawing_holds() {
     let repeat = |count: usize, one: &dyn Fn(usize) -> String| (0..count).map(one).collect::<String>();
     let word = "word ".repeat(400);

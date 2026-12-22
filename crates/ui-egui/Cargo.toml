@@ -6,6 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft egui interface: the window, its theme tokens and the control channel's side of it"
 publish = false
+autotests = false
+
+[features]
+# The window's seams for the tests of this crate and of the apps (`test_support`, and the `seams` module beside a file whose private
+# state one reads). Never part of the app.
+test-support = []
 
 [lints]
 workspace = true
@@ -21,7 +27,7 @@ diacraft-engine = { workspace = true }
 diacraft-clipboard = { workspace = true }
 # The PNG of a copy inside its HTML, as a data URI (`system_clipboard/picture.rs`).
 base64 = { workspace = true }
-# A reference as a formula spells it (`Geometry1.X2`) names a cell of a sheet: the ShapeSheet window selects one by it (`sheet/mod.rs`, `window.sheetSelect`).
+# A reference as a formula spells it (`Geometry1.X2`) names a cell of a sheet: the ShapeSheet window selects one by it (`sheet.rs`, `window.sheetSelect`).
 diacraft-calc = { workspace = true }
 # What the page paints of a `Geometry` section (`SectionFlags::paint`, the renderer's own rule): the pointer's scene marks the paths a picture of a shape is drawn from with it (`edit/scene.rs`).
 diacraft-geom = { workspace = true }
@@ -69,18 +75,23 @@ eframe = { workspace = true, features = ["wgpu"] }
 tiff = { workspace = true }
 
 [dev-dependencies]
+# This crate's own tests read the seams behind `test-support`, so they turn it on, whichever package is tested.
+diacraft-ui-egui = { workspace = true, features = ["test-support"] }
 # The synthetic built-in catalogue of thousands of masters and the counts of the catalogue's work (`stencil::synthetic`), for the tests of the Shapes window over it.
 diacraft-engine = { workspace = true, features = ["test-support"] }
+# The host's controls and the list's pinned time zone, for the tests that open a profile and a recent list in memory.
+diacraft-prefs = { workspace = true, features = ["test-support"] }
 # The counts of the work the model does (`work`), which the test of what reading a page costs reads: a count does not move with the load on the
 # machine, as a time does.
 diacraft-doc = { workspace = true, features = ["test-support"] }
-# Faces of known names, for the tests of the face the Font box names when the scan of the machine's faces ends (`tests/it/formatting.rs`): no face of the
+# Faces of known names, for the tests of the face the Font box names when the scan of the machine's faces ends (`integration-tests/crates/ui-egui/it/features/format/formatting.rs`): no face of the
 # machine is relied on.
 diacraft-fonts = { workspace = true, features = ["test-support"] }
 diacraft-testkit = { workspace = true }
-# Dictionaries made in the test and given to the spelling engine as bytes (`tests/it/proof_marks.rs`), so that no test reads the system's.
+diacraft-testkit-base = { workspace = true }
+# Dictionaries made in the test and given to the spelling engine as bytes (`integration-tests/crates/ui-egui/it/features/proof/proof_marks.rs`), so that no test reads the system's.
 diacraft-proof = { workspace = true }
-# Packages the tests read back (the parts of a saved file: `tests/it/macros_card.rs`, `tests/it/text_edit.rs`), and the manifest of a `.diacraft` they change.
+# Packages the tests read back (the parts of a saved file: `integration-tests/crates/ui-egui/it/files/macros_card.rs`, `integration-tests/crates/ui-egui/it/edit/text/text_edit.rs`), and the manifest of a `.diacraft` they change.
 diacraft-opc = { workspace = true }
 diacraft-container = { workspace = true }
 # egui_kittest's `eframe` feature drives `eframe::App`s through `run_native_ext`, which eframe builds only
@@ -90,3 +101,7 @@ eframe = { workspace = true, features = ["wgpu"] }
 # `eframe`: drives an `eframe::App` frame by frame. No `wgpu` or `snapshot`: the harness then renders
 # nothing and never completes a screenshot request, which is how the tests see a window with no frame presented.
 egui_kittest = { workspace = true, features = ["eframe"] }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/ui-egui/it/main.rs"

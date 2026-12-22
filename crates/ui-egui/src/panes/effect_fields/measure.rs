@@ -1,5 +1,12 @@
+//! What a field's number is.
+
+use diacraft_units::Unit;
+
+use crate::panes::measure::{number_text, parse_angle, parse_length};
+
 /// What a field's number is.
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::panes) enum Measure {
     /// A share, shown as percent.
     Percent,
     /// A length on the paper in points.
@@ -9,6 +16,7 @@
 }
 
 impl Measure {
+    pub(in crate::panes) fn shown(self, value: f64) -> String {
         match self {
             Measure::Percent => format!("{}%", number_text(value)),
             Measure::Points => format!("{} pt", number_text(value)),
@@ -17,6 +25,7 @@ impl Measure {
     }
 
     /// The number a person typed, in the field's unit. Any finite number: the engine holds it to the range of the cell.
+    pub(in crate::panes) fn typed(self, text: &str, label: &str) -> Result<f64, String> {
         match self {
             Measure::Percent => text
                 .trim()
@@ -37,4 +46,3 @@ impl Measure {
         }
     }
 }
-

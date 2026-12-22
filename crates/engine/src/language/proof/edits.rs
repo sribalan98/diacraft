@@ -1,9 +1,13 @@
-//! The edits of the Spelling command: Change, Change All, Delete and Delete All (design 7.5).
+//! The edits of the Spelling command: Change, Change All, Delete and Delete All.
 //!
 //! A position is a range of a shape's editable characters, and the call names the word it expects there: a text that changed under it is refused and nothing is written.
 //! Change All and Delete All search the text of the walk's scope (`scope.rs`) for whole words, not the spelling, so a word in capitals that is never a stop is changed too;
 //! each replacement takes the case of what it replaces. Both are one pass over the drawing and one write per shape, and are refused whole past their caps: the length of each
 //! changed text and of all of them together is counted before any of it is made, and every occurrence shares one of three spellings of the replacement.
+
+mod caps;
+
+pub(crate) use caps::Caps;
 
 use std::sync::Arc;
 
@@ -394,4 +398,5 @@ pub(crate) fn delete_all(doc: &mut Document, document: &Tag, word: &str, watches
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/language/proof/edits/tests.rs"]
 mod tests;

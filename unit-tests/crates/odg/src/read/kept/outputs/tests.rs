@@ -68,6 +68,7 @@ fn a_handle_changed_or_removed_is_another_outline() {
 /// A path is read by its `svg:d` and a polygon by its `draw:points`, and each by its view box; the other's attribute is no part of the outline.
 #[test]
 fn a_path_is_read_by_its_d_and_a_polygon_by_its_points() {
+    let shape = |d: &str, points: &str, view_box: &str| format!(r#"<draw:path {HEAD} svg:d="{d}" draw:points="{points}" svg:viewBox="{view_box}"/>"#);
     let path = |d: &str, points: &str, view_box: &str| fp(&shape(d, points, view_box), OutlineKind::Path);
     let points = |d: &str, points: &str, view_box: &str| fp(&shape(d, points, view_box), OutlineKind::Points);
     let base = ("M 0 0", "0,0 1,1", "0 0 9 9");
@@ -111,6 +112,7 @@ fn a_custom_shape_with_no_geometry_has_no_outline_and_the_elements_looked_at_are
     assert_eq!(cost("", r#"<draw:handle draw:a="1" draw:b="2" draw:c="3"/>"#) - cost("", "<draw:other/>"), 3, "and each of three is");
 }
 
+/// The bytes a custom outline hashes are charged before they are: the path, the view box, the type, the modifiers, each equation's text and
 /// each attribute of a handle, at one item for [`ITEM_BYTES`] bytes.
 #[test]
 fn the_bytes_a_custom_outline_hashes_are_charged_before_they_are() {

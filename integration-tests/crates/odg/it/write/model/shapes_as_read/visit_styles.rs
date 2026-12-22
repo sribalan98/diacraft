@@ -11,8 +11,8 @@ use diacraft_doc::{Cell, CellAddr, Document, RowKey, Value};
 use diacraft_odg::{Limits, WriteOptions, compare_content, read, write_with};
 use diacraft_sheetxml::model::{Budget, MemBlobs, decode, encode};
 
-use crate::drawing::Drawing;
-use crate::flat::Flat;
+use crate::package::flat::Flat;
+use crate::support::drawing::Drawing;
 
 /// The parts a visit is judged by.
 const DRAWING_PARTS: [&str; 2] = ["content.xml", "styles.xml"];
@@ -24,16 +24,20 @@ pub(crate) const GR1: &str =
 
 const UNUSED_GRAPHIC: &str =
     r##"<style:style style:name="gr9" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#00ff00"/></style:style>"##;
+
 const UNUSED_PARAGRAPH: &str =
     r#"<style:style style:name="P9" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style>"#;
+
 const UNUSED_TEXT: &str = r##"<style:style style:name="T9" style:family="text"><style:text-properties fo:color="#ff0000"/></style:style>"##;
 
+// ------------------------------------------------------------------------------------------------------------------------------------------------ a text's formatting in a graphic style
 
 /// A graphic style that states text and paragraph properties and no graphic ones: the formatting of a text no run or paragraph style states.
 const TEXT_ONLY: &str = r##"<style:style style:name="grT" style:family="graphic"><style:paragraph-properties fo:text-align="center"/><style:text-properties fo:font-size="14pt" fo:font-weight="bold" fo:color="#336699"/></style:style>"##;
 
 /// The one difference a rectangle with no characters has after the visit: a `style:graphic-properties` element that holds DiaCraft's data (the rows the shape has beside the standard ones).
 const CARRIED: [&str; 1] = ["content.xml /document-content[0]/automatic-styles[0]/style#0/graphic-properties[0] Element"];
+
 /// The model through the whole-model codec, as a `.diacraft` file holds it.
 pub(crate) fn through_codec(doc: &Document) -> Document {
     let mut blobs = MemBlobs::new();
@@ -231,7 +235,7 @@ fn a_style_with_no_name_comes_back_unnamed() {
             .auto(r#"<style:style style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style><style:style style:family="text"><style:text-properties fo:font-size="9pt"/></style:style>"#)
             .page(&rect("")),
     );
-    // A common style with no name (closed before this task: its test is kept).
+    // A common style with no name.
     let written = assert_same(
         "a common graphic style",
         &Drawing::a4()
@@ -243,7 +247,7 @@ fn a_style_with_no_name_comes_back_unnamed() {
 
 #[test]
 fn a_master_page_with_no_name_comes_back_unnamed_and_a_reference_to_it_stays_a_reference() {
-    // A master page nothing names (closed before this task: its test is kept).
+    // A master page nothing names.
     let mut unnamed = Drawing::a4().page(&rect(""));
     unnamed.masters.push_str(r#"<style:master-page style:page-layout-name="PM1"/>"#);
     assert_same("a master page no page names", &unnamed);
@@ -260,7 +264,7 @@ fn a_master_page_with_no_name_comes_back_unnamed_and_a_reference_to_it_stays_a_r
 
 #[test]
 fn a_graphic_style_of_attributes_no_cell_reads_comes_back() {
-    // Closed before this task: the style is written, and its test is kept.
+    // The style is written.
     assert_same(
         "an automatic style",
         &Drawing::a4().auto(r#"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:textarea-horizontal-align="justify"/></style:style>"#).page(&rect("gr1")),
@@ -275,9 +279,8 @@ fn a_graphic_style_of_attributes_no_cell_reads_comes_back() {
     );
 }
 
-/// The text half of the class (handed, which closed it: the cause was `held_style` in `write/text/model.rs`, which returned no style when a run's or a paragraph's cells and
-/// held values write nothing, and with it the span and the style name): a run or a paragraph whose automatic style holds only attributes no cell reads (`fo:language`, `fo:orphans`) comes back as
-/// it was. `visit_text.rs` has the rest of the class.
+/// The text half of the class (`write/model/text_model.rs`): a run or a paragraph whose automatic style holds only attributes no cell reads (`fo:language`, `fo:orphans`)
+/// comes back as it was. `visit_text.rs` has the rest of the class.
 #[test]
 fn a_text_style_of_attributes_no_cell_reads_comes_back() {
     assert_same(
@@ -420,8 +423,8 @@ fn the_second_automatic_style_of_a_name_is_written_under_the_name_it_had() {
 // ------------------------------------------------------------------------------------------------------------------------------------------------ class 2: kept style data
 
 /// A graphic automatic style's kept data beyond the attributes of its graphic properties in the five namespaces (its own attributes, its paragraph and text properties, its other children,
-/// the children of its graphic properties, an attribute in another namespace) comes back where it stood. The writer of the style is `new_style_with` (`write/styles.rs`), which the caller that
-/// knows the style's name hands the style's kept data to (`remainder_of` in `write/shapes/asread.rs`). Written back by that task: this test was red on its base.
+/// the children of its graphic properties, an attribute in another namespace) comes back where it stood. The writer of the style is `new_style_with` (`write/styling/styles.rs`), which the caller that
+/// knows the style's name hands the style's kept data to (`remainder_of` in `write/model/shapes_as_read.rs`).
 #[test]
 fn the_kept_data_of_a_graphic_style_comes_back_where_it_stood() {
     let loext = |mut d: Drawing| {
@@ -458,10 +461,10 @@ fn the_kept_data_of_a_graphic_style_comes_back_where_it_stood() {
     }
 }
 
-/// **Handed to ** (`read/styles.rs`, which the style stream owns): `style:writing-mode` in the paragraph properties of a graphic style is a property the reader's table maps
-/// (`P::WritingMode`) and then keeps in no cell and no held value, so the attribute is lost on the way in and no writer can give it back. Red on the base and on this branch.
+/// **Handed on** (`read/styling/styles.rs`, which the style stream owns): `style:writing-mode` in the paragraph properties of a graphic style is a property the reader's table maps
+/// (`P::WritingMode`) and then keeps in no cell and no held value, so the attribute is lost on the way in and no writer can give it back.
 #[test]
-#[ignore = "The reader maps style:writing-mode of a graphic style's paragraph properties and keeps it nowhere"]
+#[ignore = "the reader maps style:writing-mode of a graphic style's paragraph properties and keeps it nowhere"]
 fn the_writing_mode_of_the_paragraph_properties_of_a_graphic_style_comes_back() {
     assert_same(
         "paragraph properties",
@@ -474,7 +477,7 @@ fn the_writing_mode_of_the_paragraph_properties_of_a_graphic_style_comes_back() 
 /// **Not closed here**: a style that underlines or strikes says its `type` where the file stated the style alone (the cells write both). The group `Style` is held by its spelling (class 5);
 /// the groups `Underline` and `Strike` hold the attributes *beyond* the cells, so the absence of a `type` has no place to be held.
 #[test]
-#[ignore = "The underline's and the strike-through's type has no place to be held absent"]
+#[ignore = "the underline's and the strike-through's type has no place to be held absent"]
 fn an_underlined_style_that_says_no_type_comes_back() {
     for text_properties in [r#"style:text-underline-style="solid""#, r#"style:text-line-through-style="solid""#] {
         assert_same(
@@ -487,12 +490,10 @@ fn an_underlined_style_that_says_no_type_comes_back() {
     }
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------: a text's formatting in a graphic style
 /// A rectangle of the style `grT` holding `body`.
 fn text_rect(body: &str) -> String {
     format!(r#"<draw:rect draw:style-name="grT" svg:x="2cm" svg:y="3cm" svg:width="4cm" svg:height="2cm">{body}</draw:rect>"#)
 }
-
 
 #[test]
 fn foreign_style_property_elements_keep_their_attributes_and_children() {

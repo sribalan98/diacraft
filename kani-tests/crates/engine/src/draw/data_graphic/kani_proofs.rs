@@ -29,6 +29,7 @@ macro_rules! ends_of {
 
 ends_of!(a_share_of_the_range_15_to_150_is_0_below_and_1_above, 15.0, 150.0);
 ends_of!(a_share_of_a_range_of_large_ends_is_0_below_and_1_above, -1.0e300, 1.0e300);
+
 /// Whether three numbers make no range: one of them is not finite, the maximum is not above the minimum, or the span between them is too large for a number.
 fn no_range(value: f64, min: f64, max: f64) -> bool {
     !value.is_finite() || !min.is_finite() || !max.is_finite() || max <= min || !(max - min).is_finite()
@@ -56,4 +57,3 @@ fn a_share_is_a_number_from_0_to_1() {
     }
     kani::cover!(share_of(value, min, max).is_some_and(|s| (s > 0.0) & (s < 1.0)), "a share inside");
 }
-

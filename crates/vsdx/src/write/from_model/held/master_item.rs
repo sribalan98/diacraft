@@ -1,3 +1,16 @@
+//! A master as an item of the model writer: its place and its master.
+
+use std::sync::Arc;
+
+use diacraft_doc::Master;
+
+use crate::write::CT_MASTER;
+
+use super::{Body, Content, Item};
+
+pub(super) struct MasterItem<'a> {
+    pub(super) at: usize,
+    pub(super) master: &'a Arc<Master>,
 }
 
 impl<'a> Item<'a> for MasterItem<'a> {
@@ -23,4 +36,3 @@ impl<'a> Item<'a> for MasterItem<'a> {
         self.master.part_name.is_some() || !self.master.shapes.is_empty() || !self.master.connects.is_empty()
     }
 }
-

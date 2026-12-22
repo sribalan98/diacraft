@@ -94,4 +94,5 @@ pub(crate) fn decode_utf16(units: &[u16]) -> Vec<char> {
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/bytes/kani_k3.rs"]
 mod kani_k3;

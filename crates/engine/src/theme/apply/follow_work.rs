@@ -1,3 +1,6 @@
+//! What the passes that make shapes follow a page's theme did on this thread, counted so a test holds their cost without a clock.
+
+thread_local! {
     static FOLLOW_WORK: std::cell::Cell<FollowWork> = const { std::cell::Cell::new(FollowWork { page_walks: 0, shapes_planned: 0, master_walks: 0 }) };
 }
 
@@ -22,6 +25,7 @@ pub fn reset_follow_work() {
     FOLLOW_WORK.with(|c| c.set(FollowWork::default()));
 }
 
+pub(super) fn note_follow(walks: u64, planned: usize) {
     FOLLOW_WORK.with(|c| {
         let was = c.get();
         c.set(FollowWork {
@@ -32,6 +36,7 @@ pub fn reset_follow_work() {
     });
 }
 
+pub(super) fn note_master_walk() {
     FOLLOW_WORK.with(|c| {
         let was = c.get();
         c.set(FollowWork { master_walks: was.master_walks.saturating_add(1), ..was });

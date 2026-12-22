@@ -1,90 +1,61 @@
 //! Snapping: where a shape, or a point, that is being dropped, moved, resized or glued comes to rest.
 //!
-//! [`snap`] is a pure function of the document, a [`SnapPage`] (what a snap reads of a page once), the document's [`SnapSettings`], the
-//! zoom, and what is being moved: a point or a box, and the `ID`s of the shapes that move with it. It gives the distance to add, and what each
-//! axis snapped to ([`Snapped`]). The commands (`shape.drop`, `shape.move`, `shape.resize`, `connector.add`, `connector.reconnect`) and the
-//! window's drags call the same function, so they cannot disagree. Everything is in **paper inches**, y up, the unit of both; the page's cells
-//! (in drawing units) are divided once, in `grid` and `page`.
+//! [`snap`] is a pure function of the document, a [`SnapPage`] (what a snap reads of a page once), the document's [`SnapSettings`], the zoom and what
+//! moves: a point or a box, and the `ID`s of the shapes that move with it. It gives the distance to add and what each axis snapped to ([`Snapped`]).
+//! Every length is in paper inches, y up; the page's cells, in drawing units, are divided once, in `grid` and `page`.
 //!
-//! **The targets**, from the document's settings (`settings`; snap on or off, choice of snap targets, dynamic grid):
-//!
-//! * snap to the **grid** and the **ruler's subdivisions** (`grid`): lines at the origin plus multiples of a pitch that follows the zoom and the
-//!   drawing's scale; **guides** (`page`): the page's guide shapes, lines and points (a point takes a shape's centre, handles and connection points on both axes at once);
-//!   the **alignment boxes** of other shapes (their edges and middles) and, with the
-//!   **dynamic grid**, also the page margins and the spacing between shapes (a gap equal to another gap); and the **intersections** of shape geometry;
-//! * glue (for the end of a connector): a **connection point**, a **vertex**, a **handle** (a corner or the middle of a side of a shape's box), a
-//!   point on the **outline** (geometry), or a guide.
-//!
-//! **Strength** (snap strength): a target pulls from as many screen pixels as its [`Strength`] says
-//! (the document's own, six numbers from 0 to 999, `settings`), and where several pull, the kind that stands first wins over a nearer one that stands later: connection points, vertices,
-//! handles, intersections, extension points, guides, outlines, extension lines, the alignment boxes and margins and spacings, the grid, the ruler (ours). **A strength is how far its
-//! kind reaches and never where it stands in that order.** **The grid and the ruler pull from
-//! their own strengths** (5 and 4 pixels at first): a line farther than that from the shape leaves it where the pointer put it. (Before a change they pulled
-//! from any distance, the nearest line, and the alignment, margins and spacings pulled from 6 pixels: they are the Extensions slider's, 13 at first, R81.)
-//!
-//! **`InhibitSnap`**: a page with it 1 snaps to its ruler and grid and to nothing else of the page (guides, other
-//! shapes, spacing); glue to a connection point is not a snap and stays (ours).
-//!
-//! **Cost.** The grid, the ruler and the guides cost arithmetic. The targets that are other shapes use [`SnapPage::shapes`], an index of the page made
-//! once (bounded: [`index::MAX_INDEXED`] shapes), and a query looks at the shapes near the subject, at most [`MAX_CANDIDATES`], whatever the page holds.
-//! The counts are in the result ([`Snapped::examined`], [`Snapped::candidates`]) for the tests that hold a cost to a number.
-//!
-//! **Glue to guides** ([`hold`]): a box being placed that is pulled to a guide on an axis, with the Glue switch and glue to guides on, is held
-//! to it, and a box placed on a guide point is held to it on both axes: the result names each guide it is held to ([`Snapped::holds`]), and the commands
-//! write the hold ([`hold::hold_shapes`]), so a shape follows its guide by recalculation. A point (a connector's end) is not held.
-//!
-//! **Shape extension lines** ([`extend`]): a place (a drawing tool's, or the end of a line that is dragged) is pulled along the lines that run out from the shapes the pointer went
-//! over ([`Extras::hovered`]), worked out beside the page's targets (`offers.rs`).
-//!
-//! **Not done**: snapping to the shapes of a background page, the members of a group (a group is one box), and layers' own snap settings (`docs/gaps.md`).
+//! The rules are `docs/commands/page.md`, "Snapping" and "Guides": the targets,
+//! strength and order, `InhibitSnap`,
+//! cost, glue to guides ([`hold`]) and extension lines ([`extend`]). Not done: a background page's shapes, a group's
+//! members (a group is one box) and layers' own snap settings (`docs/gaps.md` F16).
 
-mod adapter;
 pub mod angles;
 pub mod dropped;
-#[cfg(test)]
-mod equal;
 pub mod extend;
-pub(crate) mod geometry;
-mod grid;
 pub mod guides;
 pub mod hold;
 pub mod index;
 pub mod label;
-mod members;
-mod offers;
-#[cfg(test)]
-mod oracle;
-#[cfg(test)]
-mod turned_cost;
-mod page;
 pub mod reads;
-mod rooms;
 pub mod settings;
 pub mod subject;
 
-use diacraft_doc::Document;
+mod adapter;
+mod anchor;
+pub(crate) mod geometry;
+mod glue;
+mod grid;
+mod hit;
+mod members;
+mod offers;
+mod page;
+mod rooms;
+mod target;
 
+pub use anchor::Anchor;
 pub use angles::{Angles, MAX_ANGLES, NotAngles};
 pub use dropped::{DropMaster, DropPreview, drop_copy, drop_preview, dropped_points, dropped_points_of_file, size_on_paper};
 pub use extend::Extension;
 pub use extend::hover::{Hovered, Looked, MAX_HOVERED, Over, hover};
-pub(crate) use geometry::{Budget, Purpose, outline_for};
 pub use geometry::{
     MAX_BOX_MEMBERS, MAX_BUILD_ELEMENTS, MAX_BUILD_POINTS, MAX_BUILD_WORK, MAX_CONSTRUCTOR_BYTES, OutlineWork, PAGE_BUILD_BYTES, PAGE_BUILD_ELEMENTS,
     PAGE_BUILD_POINTS, PAGE_BUILD_WORK,
 };
+pub use glue::Glue;
 pub use grid::{Axis, GridCells, GridLook, Ladder, Marks};
+pub use hit::Hit;
 pub use hold::Hold;
 pub use index::{P, Rect, ShapeIndex};
 pub use page::{GuideLine, GuidePoint, MAX_GUIDES, Margins, SlantedGuide, SnapPage};
 pub use reads::{Counts, Kind, MAX_KEPT_BYTES, PageReads, counts, make_ready, reset_counts};
-pub use settings::{
-    Home, OPTIONS, OptionDef, STRENGTH_MAX, STRENGTHS, SnapSettings, Strength, StrengthDef, Word, WordChange, blank_drawing, strength_pixels,
-};
-pub use subject::{
-    BoxAt, EachBounds, MAX_OWN_SHAPES, MAX_SNAPPED_SHAPES, SubjectBounds, bounds_each, bounds_of, box_of, frame_of_shapes, is_square, moved_edges,
-    own_points, own_points_each, pin_of, resized_by, snap_resize, snap_resize_ext, snap_resize_set, snaps_in_its_own_axes,
-};
+pub use settings::{Home, OPTIONS, OptionDef, STRENGTH_MAX, STRENGTHS, SnapSettings, Strength, StrengthDef, Word, blank_drawing, strength_pixels};
+pub use subject::{BoxAt, MAX_OWN_SHAPES, MAX_SNAPPED_SHAPES, SubjectBounds, bounds_of, box_of, frame_of_shapes, is_square, own_points, pin_of};
+pub use subject::{resized_by, snap_resize, snap_resize_ext, snap_resize_set, snaps_in_its_own_axes};
+pub use target::Target;
+
+use diacraft_doc::Document;
+pub(crate) use geometry::{Budget, Purpose, outline_for};
+pub(crate) use subject::{bounds_each, own_points_each};
 
 /// The most shapes near a subject that a snap looks into.
 pub const MAX_CANDIDATES: usize = 64;
@@ -108,13 +79,11 @@ pub const MAX_PIECES: usize = 96;
 pub const ALIGN_REACH: f64 = 2.0;
 
 /// How far from a box, in paper inches, the shapes whose gaps it matches may be: the neighbour, and the one beyond it.
-pub const SPACING_REACH: f64 = 4.0;
+const SPACING_REACH: f64 = 4.0;
 
 /// The screen points per paper inch when none is given: 100% zoom (`ui-egui` `POINTS_PER_INCH`).
 pub const DEFAULT_ZOOM: f64 = 96.0;
 
-/// Whether a snap takes `zoom`, the screen points to a paper inch: a finite number above 0 **at which the strongest pull ([`STRENGTH_MAX`] points) is a distance on the page**. Below about
-/// 5.6E-306 points to an inch the pull in inches is past the largest number, and an alignment, whose reach is at least a pull ([`alignment_reach`]), reached nothing: the
 /// The most target points one query weighs, the most straight pieces of outline it tests, the shapes whose outlines it reads, the rows of a `Connection`
 /// section it reads (a section with more is skipped whole), the places of the moving shapes it pulls, and the pairs of outlines whose crossings it works out.
 /// Each is a cap on work: a query that meets one is `truncated`.
@@ -127,8 +96,7 @@ pub const MAX_CONNECTION_ROWS: usize = 256;
 /// master and the styles and charged before any is merged; a shape whose section the query cannot pay for is read by its box only, and the query is `truncated`).
 pub const MAX_CONNECTION_ROWS_PER_QUERY: usize = 1_024;
 pub const MAX_OWN_POINTS: usize = 32;
-pub const MAX_PATH_PAIRS: usize = 64;
-
+const MAX_PATH_PAIRS: usize = 64;
 
 /// What is being moved.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -226,7 +194,7 @@ pub struct Snapped {
     /// The guides a box being placed is held to: a hit on a guide, for [`Use::Place`] of a box, with the Glue switch and glue to
     /// guides on. At most one for each axis; the commands write them with [`hold::hold_shapes`].
     pub holds: Vec<Hold>,
-    /// What to draw, from where the box lands (rows 5 and 8 of the design): every line it lies on, every equal gap, the places it meets, each with whether it was
+    /// What to draw, from where the box lands: every line it lies on, every equal gap, the places it meets, each with whether it was
     /// snapped to (`hit`). The window and `snap.marks` of the commands read these.
     pub marks: Vec<SnapMark>,
     /// For a resize that keeps the proportions: the box the dragged one comes to, which the snap and the ratio together decide (the edges' own changes are not
@@ -329,6 +297,8 @@ impl Snapped {
     }
 }
 
+/// Whether a snap takes `zoom`, the screen points to a paper inch: a finite number above 0 **at which the strongest pull ([`STRENGTH_MAX`] points) is a distance on the page**. Below about
+/// 5.6E-306 points to an inch the pull in inches is past the largest number, and an alignment, whose reach is at least a pull (`alignment_reach`), reached nothing: the
 /// commands refuse such a zoom in words, and a query given one takes [`DEFAULT_ZOOM`], as for a zoom that is no number.
 pub fn takes_zoom(zoom: f64) -> bool {
     zoom.is_finite() && zoom > 0.0 && (f64::from(STRENGTH_MAX) / zoom).is_finite()
@@ -340,6 +310,7 @@ pub(crate) fn alignment_reach(strength: &Strength, zoom: f64, overhang: f64) -> 
     let pull = f64::from(strength.points.max(strength.geometry).max(strength.guides)) / zoom;
     ALIGN_REACH.max(pull) + overhang
 }
+
 /// The step the rotation handle snaps to, in degrees, by how far the pointer is from the pin in screen points (ours): the inventory says
 /// only that the further the pointer from the shape, the finer the steps, so they are 15 degrees near the shape, 5 further out, 1 further, and a tenth past that.
 pub fn rotation_step(points_from_pin: f64) -> f64 {
@@ -373,12 +344,22 @@ pub fn snap(doc: &Document, page: &SnapPage, settings: &SnapSettings, query: &Qu
 }
 
 #[cfg(test)]
-mod zoom_tests {
-    use super::*;
+#[path = "../../../unit-tests/crates/engine/src/snap/equal.rs"]
+mod equal;
 
-    /// Below the least zoom a snap takes, the reach of an alignment was no number (an infinity, which `craft_snap::Reach::Document` reads as no reach), so nothing
-    /// lined up; from it up the reach is a distance for the strongest pulls. Such a zoom is now refused by the commands and stands for the default in a query.
-}
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/snap/oracle.rs"]
+mod oracle;
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/snap/turned_cost.rs"]
+mod turned_cost;
+
 // The object snaps live in `craft-snap` now: this file is the oracle's (`oracle.rs`) and nothing else's.
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/snap/osnap.rs"]
 mod osnap;
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/snap/zoom_tests.rs"]
+mod zoom_tests;

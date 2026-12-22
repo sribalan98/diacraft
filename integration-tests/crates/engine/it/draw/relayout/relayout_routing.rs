@@ -5,10 +5,10 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::{PathStyle, connector_style};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::relayout::{join, page_cell, us_page};
-use crate::route_around::number_or_zero;
-use crate::route_settings::put_page;
+use crate::draw::relayout::relayout::{join, page_cell, us_page};
+use crate::draw::route::route_around::number_or_zero;
+use crate::draw::route::route_settings::put_page;
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{run, snapshot};
 
 /// The two cells a connector holds of its own when the style is its own.

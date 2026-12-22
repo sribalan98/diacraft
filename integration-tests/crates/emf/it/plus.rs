@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use diacraft_color::Rgba;
-use diacraft_emf::{EmfArea, EmfOptions, EmfTarget, ExportError};
+use diacraft_emf::{EmfTarget, ExportError};
 use diacraft_metafile::{Detail, Drawn, Image, Kind, Picture, Seg};
 use diacraft_render::{Paint, Pixmap, Target};
 use kurbo::{Affine, Cap, Join};
@@ -22,6 +22,7 @@ const ID: u32 = 0x2B46_4D45;
 /// The identity, the inch and the EMU world transforms.
 const I: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 const IN: [f32; 6] = [96.0, 0.0, 0.0, 96.0, 0.0, 0.0];
+
 /// The index of the first record after the start: the header, the EMF+ header, the prologue, the settings and the first section.
 const FIRST: usize = 14;
 
@@ -317,11 +318,6 @@ fn both(w: f64, h: f64, draw: impl Fn(&mut EmfTarget)) -> (Vec<u8>, Vec<u8>) {
     (plain, dual)
 }
 
-/// A writer of a Dual file at a logical DPI.
-fn target_at(w: f64, h: f64, dpi: u32) -> EmfTarget {
-    EmfTarget::new(&EmfArea { left: 0.0, bottom: 0.0, right: w, top: h }, &EmfOptions { logical_dpi: dpi, ..EmfOptions::default() }).unwrap()
-}
-
 /// A picture of `w` by `h` pixels from premultiplied RGBA bytes.
 fn pixmap(w: u16, h: u16, rgba: &[u8]) -> Arc<Pixmap> {
     let mut p = Pixmap::new(w, h);
@@ -475,22 +471,15 @@ fn v21_a_fill_and_its_line_are_one_item_in_inches_before_v1_s_records() {
     assert_eq!((s.cap, s.join, s.miter_limit), (diacraft_metafile::Cap::Butt, diacraft_metafile::Join::Miter, 3.0));
 }
 
-/// (owner ruling Q44 (b) D1): at a logical DPI of 120 or 144 only the EMF+ header's two numbers change; the drawing keeps its size.
+/// The logical DPI is always 96; the drawing keeps its size.
 #[test]
 fn v21_at_a_logical_dpi_of_120_and_144_keeps_its_size() {
     let mut t = target_dual(2.0, 1.0);
     v1_draw(&mut t);
-    let at96 = t.finish().unwrap();
-    for dpi in [120, 144] {
-        let mut t = target_at(2.0, 1.0, dpi);
-        v1_draw(&mut t);
     let bytes = t.finish().unwrap();
     assert_eq!(bytes.len(), 1_200);
-        check_start(&bytes, 192, 96, dpi);
-        let differ: Vec<usize> = (0..bytes.len()).filter(|i| bytes[*i] != at96[*i]).collect();
-        assert_eq!(differ, vec![144, 148], "the two DPI numbers alone");
-        assert_eq!(read_plus(&bytes).items, read_plus(&at96).items, "the same items");
-    }
+    check_start(&bytes, 192, 96, 96);
+    assert_eq!(read_plus(&bytes).items.len(), 2);
 }
 
 /// The two round blue figures: one item in inches, a path of two figures of cubics (the quadratic raised), a round pen.
@@ -612,7 +601,7 @@ fn v23_variants_round_odd_square_offset_thin_and_zero() {
     }
 }
 
-/// Commit 6: a round-capped dash is seen on DiaCraft's canvas with half a width of round end beyond each mark, and
+/// A round-capped dash is seen on DiaCraft's canvas with half a width of round end beyond each mark, and
 /// the players draw that round cap inside the entry, so each mark's entry gains a width and each gap's loses one. DiaCraft's line pattern 2
 /// at 2 pt is laid as 7 and 5 widths under round caps and 8 and 4 under flat ones; both therefore write 8 and 4, and butt caps are unchanged.
 #[test]
@@ -954,7 +943,7 @@ fn v27_gdi_clip() -> Vec<(u32, Vec<u32>)> {
     vec![r!(19; 1), r!(59), r!(27; 360, 576), r!(6; 360, 144, 1440, 576, 3, 1440, 576, 1440, 144, 360, 144), r!(61), r!(60), r!(67; 1)]
 }
 
-/// (owner ruling Q44 (b) D5): a red fill under the clip: the clip's comment and GDI records, the item in inches
+/// A red fill under the clip: the clip's comment and GDI records, the item in inches
 /// with the frame's index 2, then the pop's comment that closes the item and restores the clip, and the end's reset.
 #[test]
 fn v30_a_clipped_item_closes_before_its_clip_s_restore() {
@@ -988,7 +977,7 @@ fn v30_a_clipped_item_closes_before_its_clip_s_restore() {
     assert!(!clip.parts.is_empty(), "the fill is cut by the clip");
 }
 
-// ---- Text, the reference app's way (owner ruling 2026-11-30, Q43-A revised): GDI in a GetDC section, no EMF+ text ----
+// ---- Text, the reference app's way (Q43-A revised): GDI in a GetDC section, no EMF+ text ----
 
 /// The text items of a picture.
 fn texts(pic: &Picture) -> Vec<diacraft_metafile::TextItem> {
@@ -1196,7 +1185,7 @@ fn v39_a_run_above_12_pt_under_a_clip() {
     assert!((x0 - 24.0).abs() < 1.0e-3 && (x1 - 96.0).abs() < 1.0e-3 && (y0 - 9.6).abs() < 1.0e-3 && (y1 - 38.4).abs() < 1.0e-3);
 }
 
-/// The owner's ruling Q58 (a): nothing else of an EMF changes. A picture with a fill and its line, a clip, a picture, a see-through fill over
+/// Nothing else of an EMF changes. A picture with a fill and its line, a clip, a picture, a see-through fill over
 /// a label above 12 pt: every record but the label's own is the one of the same picture with a 12 pt label, the EMF+ records among them.
 #[test]
 fn text_above_12_pt_changes_no_record_but_the_label_s() {

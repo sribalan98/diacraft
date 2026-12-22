@@ -163,6 +163,7 @@ fn section(spec: &MasterSpec, short: &str, fig: &mut Figure) {
 }
 
 /// A revision cloud: scallops along the box's four sides, outlined, not filled.
+#[expect(clippy::cast_precision_loss, reason = "ACROSS is 8 and UP is 5, both exact in f64")]
 fn cloud(fig: &mut Figure) {
     const ACROSS: usize = 8;
     const UP: usize = 5;

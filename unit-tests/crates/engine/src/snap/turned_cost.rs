@@ -1,15 +1,14 @@
-//! Test-only: what a turned subject costs (row 3; spec, design "Cost bounds and hostile inputs"). Counted, never timed: the work the library reports for a
-//! query (`Work`: bucket entries visited, gathers, steps of bisection) on pages of 5,000 turned shapes, beside the same page with every shape square to the page, and on the
-//! crafted pages that were the cost of an earlier snap: many own lines at one place, directions a hair apart, nearly parallel directions.
-
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! Test-only: what a turned subject costs (spec, design "Cost bounds and hostile inputs"). Counted, never timed: the work the library
+//! reports for a query (`Work`: bucket entries visited, gathers, steps of bisection) on pages of 5,000 turned shapes, beside the same page with every
+//! shape square to the page, and on pages crafted to cost a snap much: many own lines at one place, directions a hair apart, nearly parallel
+//! directions.
 
 use craft_snap as cs;
 use diacraft_doc::Document;
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 
-use super::adapter::LAST;
 use super::{Extras, OwnFrame, Query, Rect, SnapPage, SnapSettings, Snapped, Subject, Use, snap_ext};
+use crate::tally::snap::last_recorded;
 
 const THIRTY: f64 = std::f64::consts::PI / 6.0;
 
@@ -58,7 +57,7 @@ fn ask_on(doc: &Document, page: &SnapPage, at: (f64, f64), radians: f64) -> (Sna
     let frame = OwnFrame { centre: at, width: 1.0, height: 0.5, angle: radians };
     let query = Query { subject: Subject::Box(round(&frame)), using: Use::Place, moving: &[], zoom: 96.0, own_points: &[] };
     let out = snap_ext(doc, page, &s, &query, Extras { frame: Some(frame), ..Extras::default() });
-    (out, LAST.with(|l| l.borrow().clone()).unwrap().work)
+    (out, last_recorded().unwrap().work)
 }
 
 #[test]

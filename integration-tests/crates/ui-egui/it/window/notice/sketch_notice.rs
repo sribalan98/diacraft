@@ -1,8 +1,8 @@
-//! What `document.sketch` says of the shapes that keep their own sketch setting is in the status bar ((d)).
+//! What `document.sketch` says of the shapes that keep their own sketch setting is in the status bar.
 
 use serde_json::json;
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Window, run_command};
 
 /// A rectangle on page 1 that holds `SketchEnabled` of its own.

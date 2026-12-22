@@ -1,3 +1,7 @@
+//! What a save said.
+
+use std::fmt;
+
 /// What a save said.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SaveNote {
@@ -28,9 +32,14 @@ pub enum SaveNote {
     /// **A turned 3-D scene whose fit LibreOffice makes is not predicted** (a perspective scene with no `dr3d:vrp`, an extrusion with a back scale, a scene in a scene, a solid or an outline the writer
     /// cannot read) **is written with its turn in the upright box of the turned frame** (the bullet on objects written again, item 5): LibreOffice may draw it stretched.
     SceneTurnApproximate { page: usize, shape: u32 },
+    /// Outlines of new shapes were written as rectangles because a file that held them all as paths could not be read back: a reader keeps at most [`Limits::max_items`](crate::limits::Limits::max_items) items, and each point of a
     /// path is a row and two cells of its model. The shapes get their real outlines in the order of the pages until the room is used, and the ones after it are written as rectangles
     /// with their outlines in DiaCraft's data; each has its [`SaveNote::OutlineApproximated`], and this one note says how many they are.
     OutlinesOverBudget { shapes: usize },
+    /// **The memory a save may hold did not hold the read that tells where the file puts the parts of the groups this save wrote**, so the file has no record of their places (`member-positions`). A part
+    /// that another program moves inside the box of its group is then not told from one it left alone, and DiaCraft's formula puts it back. One note for the save.
+    MemberPlacesNotRecorded,
+    /// A new shape's line is drawn with a master as its pattern (`LinePattern` 254): the file holds a solid line in the line's colour for programs other than
     /// DiaCraft, and the pattern rides in DiaCraft's data, which DiaCraft reads.
     LinePatternSolid { page: usize, shape: u32 },
     /// Shapes of a page whose own style carries a DiaCraft id that an earlier shape carries too, which is what a LibreOffice copy and paste, or a
@@ -44,6 +53,7 @@ pub enum SaveNote {
     /// A group's own frame is not kept: it is not the box of its members (a size it was held to by `LockCalcWH` after a member moved out or turned, a margin, or a pin set
     /// away from the middle), and a `draw:g` has no frame of its own, so the save wrote the group as its members and the file reads the group back as their box.
     /// **One note for each such group, new or already in the file** (a group of the file that a save changed something under, whose frame the model
+    /// has held to a size), in the order the page holds them. `glued` are the connectors glued to the group itself (the first [`MOST_GLUED_NAMED`](crate::write::MOST_GLUED_NAMED), in the order of their
     /// `ID`s) and `glued_total` how many there are: a connection point of the group moves to the box, and a connector's end stays where it was in the file.
     GroupFrameNotKept { page: usize, shape: u32, glued: Vec<u32>, glued_total: usize },
     /// The model holds ODF data of the document that a save from the model alone does not write yet: fill images (a package entry the definition's bytes make, which has no manifest row here),
@@ -69,10 +79,14 @@ pub enum SaveNote {
     /// qualified name, a value XML cannot hold, a prefix nothing binds, or one the writer has for another namespace. The rest of what such a style kept is written, each attribute where it was.
     /// One note for the save, with how many.
     StyleAttributesNotWritten { attributes: usize },
+    /// The drawing holds data of the VSDX format that an `.odg` has no place for, and the file carries it: on the shapes' own styles, in DiaCraft's document
     /// file and in the entries of its own folder. `classes` are the kinds of it, in plain words; `document_level` says that some of it is in the document file and the folder, which a program that
     /// edits the drawing may keep or drop **whole** (the manifest's row of the folder keeps it through a LibreOffice save, but what is kept is judged against the drawing it now sits in, and an item
     /// that no longer matches is dropped); `macros` and `objects` say that a macro project or embedded objects ride as bytes.
     Carried { classes: Vec<&'static str>, document_level: bool, macros: bool, objects: bool },
+    /// The caller chose to leave out the macro project of the other format ([`WriteOptions::drop_macros`](crate::write::WriteOptions::drop_macros)): the number of its parts that were left out of the file.
+    MacroProjectLeftOut { parts: usize },
+}
 
 impl SaveNote {
     /// A word for a harness to compare.
@@ -88,6 +102,7 @@ impl SaveNote {
             SaveNote::ObjectStandIn { .. } => "object_stand_in",
             SaveNote::SceneTurnApproximate { .. } => "scene_turn_approximate",
             SaveNote::OutlinesOverBudget { .. } => "outlines_over_budget",
+            SaveNote::MemberPlacesNotRecorded => "member_places_not_recorded",
             SaveNote::LinePatternSolid { .. } => "line_pattern_solid",
             SaveNote::DuplicateIds { .. } => "duplicate_ids",
             SaveNote::FieldWritten { .. } => "field_written",
@@ -105,6 +120,7 @@ impl SaveNote {
 
 impl fmt::Display for SaveNote {
     /// Words and numbers, never a name from the file.
+    #[expect(clippy::too_many_lines, reason = "message table: one arm per message")]
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             SaveNote::SignatureStale => write!(f, "the drawing is signed and was changed, so the signature no longer matches it"),
@@ -145,8 +161,13 @@ impl fmt::Display for SaveNote {
             }
             SaveNote::OutlinesOverBudget { shapes } => write!(
                 f,
+                "{shapes} {} written as {} for programs other than DiaCraft, which keeps its own outlines: with every outline as a path, the file takes more memory than DiaCraft gives to a save or to an open",
                 if *shapes == 1 { "outline is" } else { "outlines are" },
                 if *shapes == 1 { "a rectangle" } else { "rectangles" }
+            ),
+            SaveNote::MemberPlacesNotRecorded => write!(
+                f,
+                "the places of the parts of grouped shapes were not recorded, because checking them takes more memory than a save may hold: the drawing is saved whole, but if another program moves a part inside its group, DiaCraft may put the part back"
             ),
             SaveNote::LinePatternSolid { page, shape } => write!(
                 f,
@@ -270,4 +291,3 @@ impl fmt::Display for SaveNote {
         }
     }
 }
-

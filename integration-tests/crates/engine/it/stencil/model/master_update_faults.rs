@@ -11,12 +11,14 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, id_of};
-use crate::hyperlinks::edit_shape;
-use crate::master_window::{cell_of, drawing, glue_of, member, members_of};
-use crate::native_common::Dir;
-use crate::sheet_cross_pages::session_of;
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::master_window::master_window::{cell_of, drawing, glue_of, member, members_of};
+use crate::sheetview::sheet_cross_pages::session_of;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
+
+const RING: &str = "{00000000-0000-0000-0000-000000000001}";
 
 /// The message of a refusal in words, with the session left exactly as it was.
 fn refused(s: &mut Session, command: &str, params: Value) -> String {
@@ -202,8 +204,6 @@ fn names_of(s: &Session, id: &str) -> (Option<String>, Option<String>) {
     let master = doc(s).masters.iter().find(|m| m.unique_id.as_deref() == Some(id)).expect("the master");
     (master.name.as_deref().map(str::to_owned), master.name_u.as_deref().map(str::to_owned))
 }
-
-const RING: &str = "{00000000-0000-0000-0000-000000000001}";
 
 /// A master with no `NameU` that a `USE` finds by its `Name` is renamed, and the `USE` finds it still: its old `Name` is its `NameU` from then on, one undo gives both names back, and the
 /// `USE` finds it after a save as a `.vsdx` and a reopening. Catches a `USE` that finds nothing after the rename, a rename that leaves the `NameU` empty, and one undo that leaves a name.

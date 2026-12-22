@@ -1,10 +1,10 @@
 //! The contract other tasks declare against: which shape a declaration reaches and which dialog a drop asks for.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use serde_json::{Value, json};
 
+use super::own::probes::declared_row_of;
 use super::testing::declare;
-use super::{Behaviour, Dialog, RowBehaviour, declared_row_of, drop_dialog};
+use super::{Behaviour, Dialog, RowBehaviour, drop_dialog};
 use crate::Session;
 use crate::stencil::synthetic;
 

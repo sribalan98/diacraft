@@ -1,20 +1,10 @@
 //! Pasted diagram XML: the cells another diagram editor copies as text,
-//! read by the reader of its files (`diacraft_mxfile`) into a drawing of their own, finished as an opened file is (`drawiofile::finish`), and taken as a copy of that
-//! drawing's first page in the shapes format of the clipboard, so that a paste brings them as it brings another drawing's.
+//! read by the reader of its files (`diacraft_mxfile`) into a drawing of their own, finished as an opened file is (`drawiofile::finish`), and taken
+//! as a copy of that drawing's first page in the shapes format of the clipboard, so that a paste brings them as it brings another drawing's.
 //!
-//! Our rule. *What is claimed.* Text whose first characters are a model's root, in one of three forms: the model percent-encoded as a URI component
-//! (`%3CmxGraphModel` or `%3Cmxfile`, either case of the hexadecimal digits, after white space), the model's XML itself (its root `mxGraphModel`, `mxfile` or
-//! `diagram` after an XML declaration, comments and white space, as the reader's sniff finds it), and HTML whose text, as it reads, is either of those. Nothing else
-//! is claimed: text that only looks like XML (another root, a library of shapes, an SVG) is the text it is, and HTML that is not a diagram is HTML.
-//!
-//! Our rule. *Refusal.* A claimed text that the reader will not read (XML that does not parse, an encoding broken in its `%` escapes, a model past a
-//! budget) is **refused, and the paste ends there**: it is never pasted as the text it was. A model that is no diagram after all (the reader's
-//! `NotMine`) is the text it is. A diagram with no shapes is nothing to paste.
-//!
-//! Our rule. *Budgets.* At most [`MAX_DRAWIO_BYTES`] of text, before it is decoded; the decoding of the `%` escapes is one pass whose output is never
-//! longer than its input; the reader's caps on XML depth (64 elements) and cells (the most a copy holds, [`MAX_COPY_SHAPES`](crate::draw::MAX_COPY_SHAPES)), and a
-//! budget of work in proportion to the bytes ([`WORK_PER_BYTE`]); its model within the memory a brief read may take. Only the first page is pasted; the others are
-//! read within the same budgets and named in a note.
+//! What is claimed ([`claim`]), what is refused and the budgets ([`limits_for`], [`MAX_DRAWIO_BYTES`], [`WORK_PER_BYTE`]) are in
+//! `docs/commands/clipboard.md`. Only the first page is pasted; the others are read within the same
+//! budgets and named in a note.
 
 use diacraft_mxfile::{DrawioError, ErrorKind, Limits, Read as Drawing};
 
@@ -26,7 +16,7 @@ pub const MAX_DRAWIO_BYTES: usize = 16 * 1024 * 1024;
 
 /// The reader's steps of work a paste may take for each byte of its text: a model costs about four a byte (`diacraft_mxfile::limits::MAX_READ_WORK`), and twice
 /// that leaves room for a compressed page, whose bytes inflate to more.
-pub const WORK_PER_BYTE: u64 = 8;
+const WORK_PER_BYTE: u64 = 8;
 
 /// The fewest steps of work a paste of a short text may take.
 const MIN_WORK: u64 = 1_000_000;
@@ -118,5 +108,5 @@ pub(super) fn read(text: &str, form: Form) -> Result<Option<Read>, String> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/external/drawio/tests.rs"]
+mod tests;

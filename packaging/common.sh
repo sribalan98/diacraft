@@ -189,7 +189,7 @@ programs_arch() { # programs_arch linux|windows DIR
 
 # What a Linux download says of the CPU it is for, from the architecture (x86_64 or arm64): `cpu` (Intel or AMD, or ARM), `glibc` (the oldest C library the programs run
 # on) and `distros` (distributions that have one that new). The release workflow builds both CPUs on the oldest Ubuntu image GitHub offers for each (22.04, and
-# 22.04-arm), so that they run on any Linux with glibc 2.35 (release.yml, `linux`; the owner, 2026-11-24: ARM64 matches x64). The .deb's dependency on the C library, the .rpm's (rpm reads the version of every symbol from the programs) and
+# 22.04-arm), so that they run on any Linux with glibc 2.35 (release.yml, `linux`: ARM64 matches x64). The .deb's dependency on the C library, the .rpm's (rpm reads the version of every symbol from the programs) and
 # the README say it.
 linux_cpu_words() { # linux_cpu_words ARCH
     case $1 in

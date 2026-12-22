@@ -1,30 +1,36 @@
 //! The Behavior dialog's Placement tab as cells: how a shape is laid out and routed round (`shape.behavior`, `shape.set_behavior`).
 //!
-//! **What the choices write**:
+//! Each box is a cell:
+//! the placement behavior is `ObjType` 0, 1 or 4, and Do not move during placement is flag 1 of `ShapeFixedCode`, each with the
+//! other flags kept; then `ShapePermeablePlace`, `ShapePlowCode`, `ShapePermeableX` and `ShapePermeableY`. The tab's box "Do not allow other shapes
+//! to move this shape away on drop" has no word here, and its cell is kept.
 //!
-//! * **Placement behavior** is the shape's `ObjType`: *Let the application decide* is 0 (the shape is placeable once a connector is glued to it), *Lay out and route around* 1 (always
-//!   placeable) and *Do not lay out and route around* 4 (neither: it outranks 1 and 2). The write keeps every flag outside 1, 2 and 4 the shape holds (a group's 8 among them: values add up).
-//! * **Do not move during placement** is flag 1 of `ShapeFixedCode`, the other flags kept (2, 4, 32, 64 and 128 are not this box's). The Placement tab's other box that
-//!   `ShapeFixedCode` holds, "Do not allow other shapes to move this shape away on drop", has no word here yet; the cell is kept as it is.
-//! * **Allow other shapes to be placed on top** is `ShapePermeablePlace`; **Move other shapes away on drop** is `ShapePlowCode`: 0 as the page, 1 plow no shapes, 2 plow every shape.
-//! * **Route through horizontally and vertically** are `ShapePermeableX` and `ShapePermeableY`.
-//!
-//! A cell that already reads what is asked is not written, a cell is written locally (so that a master's value is overridden), and a call that writes nothing is no undo step.
-//! **`shape.set_behavior` routes nothing** (ours): it is a setting, as `connector.reroute` is; a route that goes round a shape that stops being an obstacle, or
-//! through one that starts to be, is made again when something asks (a change of the shape or of a connector). Only a two-dimensional shape has these choices:
-//! a connector, a line or a guide named is refused in words.
+//! A cell that reads what is asked is not written, a cell is written locally, and a call that writes nothing is no undo step. Setting a behavior
+//! routes nothing (`docs/commands/connectors.md`, "What a route goes round"). Only a two-dimensional shape has
+//! these choices: a connector, a line or a guide is refused in words.
+
+pub mod double_click;
+
+pub mod controls;
+
+pub mod actions;
+
+pub(super) mod behavior_tab;
+mod placement;
+mod plow;
+
+pub use placement::Placement;
+pub use plow::Plow;
 
 use diacraft_doc::{CellAddr, CellEdit, Document, Owner, ShapeRef, ShapeType, SheetRef, Value};
 
-use super::behavior_tab::{self, Field};
-use super::obstacle::{self, HiddenLayers, NEITHER, PLACEABLE, ROUTABLE, flags_of, obj_kind, read_candidate};
+use self::behavior_tab::Field;
+use super::obstacle::{self, HiddenLayers, NEITHER, PLACEABLE, ROUTABLE, flags_of, read_candidate};
 use super::read::Reader;
 use super::{Problem, scan, write_cells};
 
-    pub const fn of_flags(flags: u8) -> Placement {
 /// `ShapeFixedCode` flag 1: layout leaves the shape where it is.
 const DO_NOT_MOVE: u8 = 1;
-
 
 /// What a shape holds of the Placement tab's boxes, and whether a route goes round it now.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,7 +48,7 @@ pub struct Behavior {
     pub plow: Plow,
     /// Why a route does not go round the shape, or `None` when it is an obstacle now (a connector is glued to a shape that decides, and the layers, are counted).
     pub why_not: Option<&'static str>,
-    /// What the shape reads of the Behavior tab's boxes (`draw/behavior_tab.rs`).
+    /// What the shape reads of the Behavior tab's boxes (`draw/behavior/behavior_tab.rs`).
     pub tab: behavior_tab::Values,
     /// The boxes of the Behavior tab that fit the shape: the others are greyed.
     pub fits: Vec<Field>,
@@ -57,7 +63,7 @@ pub struct BehaviorChange {
     pub do_not_move: Option<bool>,
     pub allow_on_top: Option<bool>,
     pub plow: Option<Plow>,
-    /// The Behavior tab's boxes (`draw/behavior_tab.rs`).
+    /// The Behavior tab's boxes (`draw/behavior/behavior_tab.rs`).
     pub tab: behavior_tab::Change,
 }
 
@@ -77,7 +83,7 @@ impl BehaviorChange {
 }
 
 /// The Placement tab's values for the shapes `ids` of page `page`, in the order asked (each once), with whether each is an obstacle now. A shape that is not on the page is an error.
-pub fn shape_behavior(doc: &Document, page: u32, ids: &[u32]) -> Result<Vec<Behavior>, Problem> {
+pub(crate) fn shape_behavior(doc: &Document, page: u32, ids: &[u32]) -> Result<Vec<Behavior>, Problem> {
     let wanted = scan::distinct(ids);
     let (_, found) = scan::named(doc, page, &wanted)?;
     let at: std::collections::HashMap<u32, ShapeRef> = found.into_iter().collect();
@@ -178,7 +184,7 @@ fn tab_refusal(reader: &Reader<'_>, id: u32, at: &ShapeRef, change: &BehaviorCha
     change.tab.fields().find(|field| !field.fits(kind)).map(|field| behavior_tab::refuse(id, kind, field))
 }
 
-/// Sets the Placement tab's boxes of the shapes `ids` of page `page`, written locally, each only where it differs from what the shape reads, and routes nothing
+/// Sets the Placement tab's boxes of the shapes `ids` of page `page`, written locally, each only where it differs from what the shape reads, and routes nothing.
 /// → how many shapes were written. A shape that is not on the page, a connector, a line or a guide is an error and nothing changes (all or nothing).
 pub fn set_behavior(doc: &mut Document, page: u32, ids: &[u32], change: &BehaviorChange) -> Result<usize, Problem> {
     let (_, found) = scan::named(doc, page, ids)?;
@@ -208,13 +214,5 @@ pub fn set_behavior(doc: &mut Document, page: u32, ids: &[u32], change: &Behavio
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::super::{NODES_WALKED, page_mut};
-        NODES_WALKED.with(|c| c.set(0));
-        assert!(NODES_WALKED.with(std::cell::Cell::get) <= 30_000, "one walk of the page to write the shapes");
-        assert_eq!(diacraft_doc::work::finds_visited(), 0, "no search for a shape by its ID");
-        NODES_WALKED.with(|c| c.set(0));
-        assert!(NODES_WALKED.with(std::cell::Cell::get) <= 30_000, "one walk of the page to read them");
-}
+#[path = "../../../../unit-tests/crates/engine/src/draw/behavior/tests.rs"]
+mod tests;

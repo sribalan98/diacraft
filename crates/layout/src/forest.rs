@@ -28,6 +28,8 @@ pub(crate) struct Forest {
     pub roots: Vec<u32>,
     /// Every shape, each after its parent (breadth first, one root after another).
     pub order: Vec<u32>,
+}
+
 impl Csr {
     /// The list of shape `v`: empty for one that is not there.
     pub(crate) fn row(&self, v: usize) -> &[u32] {
@@ -79,6 +81,7 @@ pub(crate) fn clean_edges(edges: &[(u32, u32)]) -> Vec<(u32, u32)> {
 
 /// The shapes in the order they read on the page: by their place along the flow, then across it, then their number.
 pub(crate) fn reading_order(items: &[Item]) -> Vec<u32> {
+    #[expect(clippy::cast_possible_truncation, reason = "a layout holds at most MAX_NODES shapes")]
     let mut order: Vec<u32> = (0..items.len() as u32).collect();
     order.shared_sort_by(|&a, &b| {
         let (x, y) = (&items[a as usize], &items[b as usize]);
@@ -88,6 +91,7 @@ pub(crate) fn reading_order(items: &[Item]) -> Vec<u32> {
 }
 
 /// The separate parts of the graph, each a list of shape numbers in order, and the parts in the order their first shapes read on the page.
+#[expect(clippy::cast_possible_truncation, reason = "a layout holds at most MAX_NODES shapes")]
 pub(crate) fn components(items: &[Item], edges: &[(u32, u32)]) -> Vec<Vec<u32>> {
     let n = items.len();
     let mut parent: Vec<u32> = (0..n as u32).collect();
@@ -129,8 +133,6 @@ fn find(parent: &mut [u32], mut v: u32) -> u32 {
         parent[v as usize] = up;
         v = up;
     }
-}
-
 }
 
 /// The tree of the shapes of `items` joined by `edges` (no shape joined to itself and none twice): a shape that no connector points at is a root, and so is, when the

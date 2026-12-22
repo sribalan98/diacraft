@@ -9,6 +9,19 @@
 //! the tab stops and the default stop distance in paper inches; the spacing between letters, the space before and after a paragraph, an exact line
 //! height, a bullet's size in points and the margins in points; the scale, the transparency, a line spacing and a bullet size as a percentage.
 
+mod bullet_size;
+mod position;
+mod tab_align;
+mod tab_slots;
+
+pub use bullet_size::BulletSize;
+
+pub use tab_slots::TabSlots;
+
+pub use tab_align::TabAlign;
+
+pub use position::Position;
+
 use std::collections::HashSet;
 
 use diacraft_doc::{CellAddr, Document, Resolver, RowKey, SectionKey, ShapeRef, SheetRef, TextPart, lang};
@@ -21,17 +34,19 @@ use crate::draw::{Problem, shown_parts};
 /// The most stops a `Tabs` row holds (`j` is at most 59).
 pub const MAX_TAB_STOPS: usize = 60;
 /// The range of the Character tab's Scale, in percent (Learn's 1 to 600).
-pub const MIN_SCALE_PERCENT: f64 = 1.0;
-pub const MAX_SCALE_PERCENT: f64 = 600.0;
+pub(crate) const MIN_SCALE_PERCENT: f64 = 1.0;
+pub(crate) const MAX_SCALE_PERCENT: f64 = 600.0;
 /// The most the Character tab's By takes either way, in points.
-pub const MAX_SPACING_POINTS: f64 = 1584.0;
+pub(crate) const MAX_SPACING_POINTS: f64 = 1584.0;
 /// The most a paper length of the dialog may be, in inches (an indent, a stop, a text position, a margin, a space): past any page.
-pub const MAX_TEXT_INCHES: f64 = 100.0;
+pub(crate) const MAX_TEXT_INCHES: f64 = 100.0;
 /// The most a percentage of a line spacing or of a bullet's size may be.
-pub const MAX_SHARE_PERCENT: f64 = 1000.0;
+pub(crate) const MAX_SHARE_PERCENT: f64 = 1000.0;
 /// The most characters a custom bullet holds (ours: the box takes a few characters).
 pub const MAX_BULLET_CHARS: usize = 32;
 
+/// The block's margin cells, in the order of [`TextSettings::margins`].
+pub(crate) const MARGIN_CELLS: [&str; 4] = ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"];
 
 /// One tab stop: its place from the edge of the block in paper inches, and how text sits on it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -82,9 +97,6 @@ pub struct TextSettings {
     pub margins: [f64; 4],
 }
 
-/// The block's margin cells, in the order of [`TextSettings::margins`].
-pub const MARGIN_CELLS: [&str; 4] = ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"];
-
 impl LineSpacing {
     /// The value `SpLine` holds.
     pub fn cell(self) -> f64 {
@@ -117,16 +129,13 @@ impl LineSpacing {
         }
     }
 }
-    fn check(self) -> Result<(), Problem> {
-    }
-}
 
 /// Whether two stops are one place with one alignment.
 pub(crate) fn same_stop(a: &TabStop, b: &TabStop) -> bool {
     a.align == b.align && same_place(a.position, b.position)
 }
 
-/// **The slot law** (census answers (c)): the stops a shape holding `own` is to hold when the
+/// **The slot law**: the stops a shape holding `own` is to hold when the
 /// dialog's list changed from `slots.from` to `slots.to`, all in order of place. The stops of each list are numbered from the left, slot 1, slot 2 and so on. The shape **takes `to`'s stop in each slot
 /// where `to` differs from `from`, or has a stop `from` had not; loses the stop of each slot past `to`'s end that `from` had; and keeps its own stop in every other slot.** The stops are then in order of
 /// their place, and a stop written takes the place of one the shape kept at that place (ours: no place holds two stops). Never more stops than the longest of the three lists.
@@ -256,8 +265,8 @@ fn rows_at(parts: &[TextPart], at: usize) -> (u32, u32, u32) {
 }
 
 /// What the shapes `ids` of a page hold for the Text dialog, in the order named. **For a group, every box but the tab stops is its first member with no members of its own**
-/// **the tab stops (`tabs`) are the group's own** (census answer): those of its own
-/// text at the character `at`, or at its first, none when it holds no `Tabs` row. The other boxes of the dialog wait for the census to measure them on a group.
+/// **the tab stops (`tabs`) are the group's own**: those of its own
+/// text at the character `at`, or at its first, none when it holds no `Tabs` row. The other boxes of the dialog are not yet measured on a group.
 /// With `at`, the run, paragraph and stops in force at that character of each shape's text; else its first ones.
 pub fn text_settings(doc: &Document, page: u32, ids: &[u32], at: Option<usize>) -> Result<Vec<TextSettings>, Problem> {
     let mut ctx = eval_ctx();
@@ -295,6 +304,7 @@ fn rows_of(r: &Reader<'_, '_>, doc: &Document, at: &ShapeRef, start: Option<usiz
     }
 }
 
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the bullet number is clamped to 0 to 255")]
 fn settings_of(r: &Reader<'_, '_>, doc: &Document, at: &ShapeRef, id: u32, start: Option<usize>, language: &lang::Tag) -> TextSettings {
     let sheet = SheetRef::Shape(at.clone());
     let (run, para, tabs) = rows_of(r, doc, at, start);
@@ -330,5 +340,5 @@ fn settings_of(r: &Reader<'_, '_>, doc: &Document, at: &ShapeRef, id: u32, start
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/engine/src/formatting/settings/tests.rs"]
+mod tests;

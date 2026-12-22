@@ -2,6 +2,9 @@
 //! `stencil.list`, `stencil.open`, `stencil.quick`, `stencil.search`, `shape.drop`, `shape.actions`, `shape.run_action`, `edit.undo` and the saves. The
 //! inventory, the units and every master's M20 vectors are held to the numbers the spec gives (`kubernetes_icons/vectors.rs`),
 //! never to DiaCraft's own tables.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+
+mod vectors;
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef};
 use diacraft_engine::Session;
@@ -10,9 +13,7 @@ use diacraft_engine::stencil::work;
 use serde_json::{Value, json};
 
 use crate::snapshot;
-use crate::stencil_open::Dir;
-
-mod vectors;
+use crate::stencil::store::stencil_open::Dir;
 use vectors::{MENUS, ORDER, POINTS, SIZES, WORDS};
 
 const STENCIL: &str = "kubernetes";
@@ -161,6 +162,7 @@ fn search_finds_each_master_by_its_name_its_import_key_and_a_word_of_its_own_whi
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the stencil's masters are a small count, exact in f64")]
 fn ku_v2_a_drawing_that_names_the_reference_master_drops_diacrafts() {
     let mut s = blank("metric");
     for (n, (_, id, name, reference)) in ORDER.iter().enumerate() {
@@ -175,6 +177,7 @@ fn ku_v2_a_drawing_that_names_the_reference_master_drops_diacrafts() {
 // ----: the units ------------------------------------------------------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the stencil's masters are a small count, exact in f64")]
 fn ku_r5_with_no_us_file_known_each_master_drops_at_its_metric_size_in_a_us_drawing_too() {
     for units in ["us", "metric"] {
         let mut s = blank(units);
@@ -226,6 +229,7 @@ fn m20_each_master_drops_at_its_size_with_its_four_points_and_its_one_menu_item_
 // ---- the group: -----------------------------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the stencil's masters are a small count, exact in f64")]
 fn each_master_is_a_group_of_two_members_with_the_locks_the_rows_and_no_typed_words_on_drop() {
     let mut s = blank("metric");
     for (n, (_, id, name, _)) in ORDER.iter().enumerate() {
@@ -368,6 +372,7 @@ fn seen(doc: &Document, p: u32, id: u32) -> Seen {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the four sample masters are small, exact in f64")]
 fn a_dropped_icon_reopens_from_diacraft_vsdx_and_odg_in_both_forms() {
     for ext in ["diacraft", "vsdx", "odg"] {
         let mut s = blank("metric");

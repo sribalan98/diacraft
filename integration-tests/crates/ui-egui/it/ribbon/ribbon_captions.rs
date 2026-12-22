@@ -10,7 +10,7 @@ use diacraft_ui_egui::theme::size;
 use egui::{Rect, Shape, vec2};
 use serde_json::json;
 
-use crate::stencils::{Textures, paint, save_png};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, drawing_window, elements_named, run_command};
 
 /// The height of the test window: tall enough for the ShapeSheet window under the drawing.

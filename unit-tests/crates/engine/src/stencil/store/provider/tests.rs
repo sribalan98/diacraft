@@ -1,3 +1,6 @@
+use std::path::PathBuf;
+
+use super::super::tests::Folder;
 
 #[test]
 fn the_folders_are_looked_for_in_the_order_of_the_design() {
@@ -31,4 +34,3 @@ fn the_first_folder_that_exists_is_read_and_with_none_the_one_of_the_installatio
     std::fs::create_dir_all(&named).unwrap();
     assert_eq!(super::find_folder(Some(named.as_os_str()), Some(&program)), named, "the variable's comes before all");
 }
-

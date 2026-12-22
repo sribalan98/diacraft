@@ -1,23 +1,13 @@
 //! The font database: which face draws a name.
 //!
-//! [`FontDb::pick`] always answers. A name the machine has gets its own face. A name it lacks gets the stand-in for that name,
-//! then the default stand-in for its kind of face, then a bundled face, so text is never left undrawn.
-//! At each step the faces are searched in this order: those the caller added, the craft-fonts faces built into the binary,
-//! the machine's, and the bundled faces last (Ubuntu Light, Hack and, on a desktop build, the handwriting face,
-//! [`HANDWRITING_FAMILY`](crate::HANDWRITING_FAMILY)). Nothing here is ever a Microsoft face's metrics from memory: see
-//! [`standin`](crate::standin).
+//! [`FontDb::pick`] always answers: a name the machine has gets its face, else the name's stand-in, the default stand-in for its kind, then a bundled face, so
+//! that text is never left undrawn. Each step searches the caller's faces, the craft-fonts faces, the machine's, then the
+//! bundled ones; no Microsoft face's metrics come from memory ([`standin`](crate::standin)).
 //!
-//! The database is built once and shared. A face is parsed the first time it is wanted, behind a `OnceLock`, so lookups take `&self`
-//! and the database is `Send + Sync`. A file that can't be read, or a font whose tables are damaged, is skipped for good the first
-//! time it is tried, with one log line; it never fails a lookup.
-//!
-//! **What a search for a fallback costs and keeps.** [`FontDb::covering_checked`] reads each face's `cmap` table once (not the
-//! whole file) into a list of ranges, so it holds a few kilobytes a face and loads nothing but the face it finds. It looks at faces
-//! in one fixed order that does not depend on what is loaded, so a text lays out the same in any session. A database holds at most
-//! 1 GiB of whole font files (for the faces it draws with) and has read at most 512 MiB of `cmap` tables; past either, a search
-//! says it was cut short ([`Cover::Cut`]) and does not remember that as an answer. A face the `cmap` finds is loaded before it is the
-//! answer, and one that holds pictures of glyphs (a colour emoji face) is the answer only where its outlines for the characters put ink on
-//! the page ([`Face::draws`]). [`FontDb::explain_cover`] walks the same search face by face and says what it made of each, for a diagnostic.
+//! The database is built once and shared: a face is parsed the first time it is wanted, behind a `OnceLock`, so lookups take `&self` and the database is
+//! `Send + Sync`. A file that can't be read, or a damaged font, is skipped for good the first time it is tried, with one log line; it never fails a lookup.
+//! **A search for a fallback** ([`FontDb::covering_checked`]) reads each face's `cmap` once, in one fixed order, so that a text lays out the same in any session;
+//! past the database's budgets it says it was cut short ([`Cover::Cut`]) and keeps no answer. [`FontDb::explain_cover`] walks the same search for a diagnostic.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -81,8 +71,8 @@ pub struct FontDb {
     order: Vec<usize>,
     bundled_sans: Option<usize>,
     bundled_mono: Option<usize>,
-    budgets: Budgets,
-    searches: AtomicUsize,
+    pub(crate) budgets: Budgets,
+    pub(crate) searches: AtomicUsize,
     /// Searches that ended with an answer: the entry found, or that none has the characters. A search that was cut short is not here.
     cover_cache: Mutex<HashMap<Vec<char>, Option<usize>>>,
 }
@@ -173,9 +163,6 @@ impl FontDb {
         FontDb::build(entries)
     }
 
-    /// As [`FontDb::with_font_dirs`] with a time of its own for the scan, for tests that cannot wait for eight seconds.
-    #[cfg(all(feature = "test-support", not(target_arch = "wasm32")))]
-    #[doc(hidden)]
     /// The craft-fonts faces, then the bundled ones: Ubuntu Light, Hack and, except on `wasm32`, the handwriting face. A face whose
     /// bytes don't parse is dropped with a log line.
     fn built_in() -> Vec<Entry> {
@@ -189,7 +176,7 @@ impl FontDb {
         }
         // DejaVu Sans after the two typefaces, which stay the stand-ins of a name nothing else answers (the first bundled sans that is
         // not Hack is the default of its class: Ubuntu Light), and the handwriting face last.
-        let faces = [epaint_default_fonts::UBUNTU_LIGHT, epaint_default_fonts::HACK_REGULAR].into_iter().chain(DEJAVU_SANS_FACES);
+        let faces = [epaint_default_fonts::ubuntu_light(), epaint_default_fonts::hack_regular()].into_iter().chain(DEJAVU_SANS_FACES);
         for bytes in faces.chain(HANDWRITING_FACE) {
             entries.extend(entries_from_bytes(FontBytes::Static(bytes), Origin::Bundled).0);
         }
@@ -250,16 +237,10 @@ impl FontDb {
         AddReport { added, rejected }
     }
 
-    #[cfg(feature = "test-support")]
-    #[doc(hidden)]
-    #[cfg(feature = "test-support")]
-    #[doc(hidden)]
-
     /// Bytes of whole font files the database holds in memory now: the faces drawn with, each file once. At most 1 GiB.
     pub fn held_bytes(&self) -> u64 {
         self.budgets.held()
     }
-
 
     /// The number of faces catalogued.
     pub fn face_count(&self) -> usize {
@@ -499,6 +480,7 @@ impl FontDb {
         self.entries.iter().find(|e| e.loaded().is_some_and(|f| f.id() == face.id())).and_then(Entry::file)
     }
 }
+
 /// Characters that never decide which face draws a cluster: spaces, controls, joiners and variation selectors.
 pub fn is_ignorable(c: char) -> bool {
     c.is_whitespace()
@@ -506,3 +488,6 @@ pub fn is_ignorable(c: char) -> bool {
         || matches!(c as u32, 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x2069 | 0xFE00..=0xFE0F | 0xFEFF | 0xE0100..=0xE01EF)
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/fonts/src/db/seams.rs"]
+mod seams;

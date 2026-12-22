@@ -8,13 +8,13 @@ use diacraft_doc::{Document, Shape, ShapeList, Text, TextPart};
 use diacraft_odg::package::Package;
 use diacraft_odg::{Form, Limits, OriginalPackage, ReadReport, WriteError, WriteOptions, Written, read, write_with};
 
-use crate::carry::{repack, written};
-use crate::drawing::Drawing;
-use crate::flat::Flat;
-use crate::model_write::blank;
-use crate::write_core::{part, set_num};
-use crate::write_groups::{group, member};
-use crate::write_new::{push_shape, rectangle};
+use crate::ext::carry::{repack, written};
+use crate::package::flat::Flat;
+use crate::support::drawing::Drawing;
+use crate::write::model::document::model_write::blank;
+use crate::write::plan::write_core::{part, set_num};
+use crate::write::shapes::write_groups::{group, member};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 /// A marker of master shape `master_shape`: no shape of the drawing, no cell, no text.
 fn marker(master_shape: u32) -> Shape {
@@ -321,7 +321,7 @@ fn v155_a_member_moved_in_a_save_into_the_file_keeps_the_markers() {
     let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
     let g = Arc::make_mut(page.shapes.get_mut(0).unwrap());
     let m = Arc::make_mut(g.children.get_mut(0).unwrap());
-    set_num(m, "PinY", crate::drawing::cm(1.5));
+    set_num(m, "PinY", crate::support::drawing::cm(1.5));
     let made = save_into(&bytes, &doc);
     let (back, _) = read_back(&made.bytes);
     assert_eq!(members_of(&back), [(11, Some(6), false), (u32::MAX, Some(7), true), (12, Some(8), false)]);

@@ -1,9 +1,8 @@
 //! Structural sharing on a large document: what one cell write copies, and what an undo history of them costs.
 //!
-//! The case is the owner's: a drawing of 10,000 shapes (`design` section 6, performance targets), measured the review's way: with
-//! connects on the page, masters with shapes and connects, and a list of styles at the cap, since a fixture with none of them hid a copy
-//! of each. The tests count what is shared, with `Arc::ptr_eq`, and what the lookups of a write built, and so do not depend on the speed of
-//! the machine: none of them is held to a time.
+//! The case: a drawing of 10,000 shapes, with connects on the page, masters with shapes and connects, and a list of styles at the cap, since a
+//! fixture with none of them hid a copy of each. The tests count what is shared, with `Arc::ptr_eq`, and what the lookups of a write built, and so do
+//! not depend on the speed of the machine: none of them is held to a time.
 
 use diacraft_doc::{
     Cell, CellAddr, CellEdit, CellWrite, Connect, Document, FormulaSlot, MAX_STYLES, Master, Owner, Page, Shape, ShapeList, ShapeRef, SheetRef,
@@ -18,7 +17,7 @@ fn connect(i: u32) -> Connect {
     Connect { from_sheet: i, to_sheet: i + 1, from_part: Some(9), to_part: Some(100), ..Connect::default() }
 }
 
-/// A document the review's way: one page of `SHAPES` shapes of 40 cells each (a formula among every five) **with 10,000 connects**, 99 other
+/// A document: one page of `SHAPES` shapes of 40 cells each (a formula among every five) **with 10,000 connects**, 99 other
 /// small pages, **2,000 masters of 5 shapes and 10 connects each**, and **`MAX_STYLES` styles**.
 fn big() -> Document {
     let mut doc = DocBuilder::new().build();
@@ -75,7 +74,7 @@ fn one_cell_write_on_ten_thousand_shapes_copies_one_shape_one_chunk_and_the_list
     write_one(&mut after, at, "2");
 
     // Documents: every page but the one written to, every master and every style is the very same allocation, and so are the lists that
-    // hold them: a write copies not one pointer of the 65,536 styles or the 2,000 masters (the review's first round: it copied both lists).
+    // hold them: a write copies not one pointer of the 65,536 styles or the 2,000 masters.
     assert!(!Arc::ptr_eq(after.pages.get(0).unwrap(), before.pages.get(0).unwrap()));
     assert!(after.pages.iter().zip(&before.pages).skip(1).all(|(a, b)| Arc::ptr_eq(a, b)), "the other 99 pages are shared");
     assert!(after.masters.iter().zip(&before.masters).all(|(a, b)| Arc::ptr_eq(a, b)));
@@ -206,8 +205,8 @@ fn what_one_write_copies_is_counted_and_independent_of_the_size_of_the_document(
 
 #[test]
 fn writes_to_the_members_of_an_instance_of_a_big_master_are_batched_not_rebuilt() {
-    // The review: a member write that reaches the master step rebuilt the whole map of the master's shapes, 476 µs at 10,000 master shapes
-    // and 13 ms at 100,000, and the commit writes one cell per member. A batch builds it once.
+    // A batch builds the master map once: a member write that reaches the master step would rebuild the whole map of the master's shapes for each
+    // cell, 476 µs at 10,000 master shapes and 13 ms at 100,000, and the commit writes one cell per member.
     let n: u32 = 20_000;
     let mut group = Shape::new(1);
     group.children = (0..n).map(|c| Arc::new(Shape::new(c + 2))).collect();
@@ -270,9 +269,9 @@ fn the_list_of_shapes_copies_chunks_not_shapes_when_a_shape_is_added_or_removed(
 
 #[test]
 fn a_huge_title_and_page_name_are_shared_by_the_copy_an_edit_makes_and_not_copied() {
-    // The review: `title`, `Page.name` and `Page.name_u` were `String`s. A reader may hand over 16 MiB of each (the limit on a page name is
-    // for the write that sets one), and every undo step of an edit to that page copied them: 16 MB a step, 16 GB over 1,000. They are now
-    // `Arc<str>`, and the test counts what is shared: the same allocation in the document and in the step that kept it.
+    // `title`, `Page.name` and `Page.name_u` are `Arc<str>`: a reader may hand over 16 MiB of each (the limit on a page name is
+    // for the write that sets one), and with a `String` every undo step of an edit to that page would copy them, 16 MB a step and 16 GB over 1,000.
+    // The test counts what is shared: the same allocation in the document and in the step that kept it.
     let big_text = || "x".repeat(16 * 1024 * 1024);
     let mut doc = DocBuilder::new().build();
     doc.title = big_text().into();

@@ -1,5 +1,31 @@
+//! Owner-local text labels that move with their owner.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use diacraft_calc::Budget;
+use diacraft_doc::{Document, MAX_SHAPE_DEPTH, Shape, ShapeRef, SheetRef};
+
+use crate::draw::Problem;
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+use crate::draw::scan;
+
+/// What the connections of the page say of the owners whose labels move: the sheets to look at, each owner's ends, and the owners with a connection the pin is not on.
+struct References {
+    wanted: HashSet<u32>,
+    endpoints: BTreeMap<(u32, bool), Option<u32>>,
+    uncertain: HashSet<u32>,
+}
+
+struct PathMoves<'a> {
+    moves: BTreeMap<&'a [u32], Option<P>>,
+    depths: BTreeSet<usize>,
+    levels: u64,
+}
+
+impl<'a> PathMoves<'a> {
+    fn of(paths: &'a [(u32, ShapeRef, P)]) -> PathMoves<'a> {
+        let mut moves: BTreeMap<&'a [u32], Option<P>> = BTreeMap::new();
         for (_, at, delta) in paths {
             if *delta != (0., 0.) {
                 moves.entry(at.path.as_slice()).and_modify(|d| *d = None).or_insert(Some(*delta));
@@ -7,11 +33,21 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
         }
         let depths: BTreeSet<usize> = moves.keys().map(|path| path.len()).collect();
         let levels = u64::from(moves.len().max(1).ilog2()) + 1;
+        PathMoves { moves, depths, levels }
+    }
+
+    fn total(&self, at: &ShapeRef, work: &mut u64) -> Result<Option<P>, Problem> {
         if at.path.len() > MAX_SHAPE_DEPTH {
             return Ok(None);
         }
         let mut delta = (0., 0.);
         // Only prefixes at depths that actually moved can contribute a translation.
+        for &n in self.depths.range(..=at.path.len()) {
+            *work = work.checked_sub(n as u64 * self.levels * 8).ok_or_else(|| Problem::failed("too many label movement references"))?;
+            let Some(prefix) = at.path.get(..n) else {
+                return Ok(None);
+            };
+            if let Some(d) = self.moves.get(prefix) {
                 let Some(d) = d else {
                     return Ok(None);
                 };
@@ -20,9 +56,13 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
             }
         }
         Ok(Some(delta))
+    }
+}
+
 // Owner-local text pins already receive the owner's translation through PAR. Writing
 // them as well would detach the label. Generic formulas and explicit label-only moves
 // keep their existing write semantics.
+pub(super) fn co_moved_labels(doc: &Document, page: u32, paths: &[(u32, ShapeRef, P)]) -> Result<HashSet<usize>, Problem> {
     let mut work = Budget::DEFAULT_STEPS;
     let mut candidates = Vec::new();
     for (i, (_, at, _)) in paths.iter().enumerate() {
@@ -36,6 +76,9 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
         return Ok(HashSet::new());
     }
     let owner_ids: HashSet<u32> = candidates.iter().map(|(_, id)| *id).collect();
+    let References { wanted, endpoints, uncertain } = label_references(doc, page, &owner_ids, &mut work)?;
+    let owners = scan::find_named(doc, page, &wanted)?;
+    let moves = PathMoves::of(paths);
     let mut carried = HashSet::new();
     let reader = Reader::new(doc);
     let same = |a: P, b: P| (a.0 - b.0).abs() < 1e-9 && (a.1 - b.1).abs() < 1e-9;
@@ -46,6 +89,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
         let Some((_, label, _)) = paths.get(i) else {
             continue;
         };
+        let (Some(owner_delta), Some(label_delta)) = (moves.total(owner, &mut work)?, moves.total(label, &mut work)?) else {
             continue;
         };
         let follows = if reader.is_one_d(&SheetRef::Shape(owner.clone())) {
@@ -58,6 +102,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
                     None => Some(owner_delta),
                     Some(Some(target)) => {
                         if let Some(target) = owners.get(target) {
+                            moves.total(target, &mut work)?
                         } else {
                             None
                         }
@@ -77,11 +122,13 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
     Ok(carried)
 }
 
+fn label_references(doc: &Document, page: u32, owner_ids: &HashSet<u32>, work: &mut u64) -> Result<References, Problem> {
     let mut wanted = owner_ids.clone();
     let mut endpoints = BTreeMap::new();
     let mut uncertain = HashSet::new();
     if let Some(p) = doc.page(page) {
         for connection in p.connects.iter() {
+            *work = work.checked_sub(1).ok_or_else(|| Problem::failed("too many label movement references"))?;
             if !owner_ids.contains(&connection.from_sheet) {
                 continue;
             }
@@ -104,6 +151,9 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
                 .or_insert(Some(connection.to_sheet));
         }
     }
+    Ok(References { wanted, endpoints, uncertain })
+}
+
 // Recognize only small, paired owner-local geometry points, not arbitrary scalar
 // references to an owner's pin. Every AST node is charged and the walk is iterative.
 fn local_label_owner(shape: &Shape, work: &mut u64) -> Result<Option<u32>, Problem> {
@@ -116,6 +166,7 @@ fn local_label_owner(shape: &Shape, work: &mut u64) -> Result<Option<u32>, Probl
         if cell.formula.text()?.len() > 2048 {
             return None;
         }
+        super::super::lift::parent_coordinate_point(&cell.formula, key)
     });
     let [Some(x), Some(y)] = points else {
         return Ok(None);
@@ -183,4 +234,3 @@ fn local_label_owner(shape: &Shape, work: &mut u64) -> Result<Option<u32>, Probl
     }
     Ok(if x == y { owner } else { None })
 }
-

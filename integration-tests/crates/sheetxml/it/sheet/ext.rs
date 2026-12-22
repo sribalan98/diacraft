@@ -4,11 +4,11 @@
 use diacraft_container::xml::{El, write_element};
 use diacraft_doc::{Cell, CellName, RowKey, SectionKey, Sheet, Value};
 use diacraft_sheetxml::build::{prefix_row, prefix_section, sheet_only_el, with_prefix, with_prefix_sheet};
-use diacraft_sheetxml::patch::{patch_sheet_children, patch_sheet_children_prefixed, patch_sheet_only, patch_sheet_only_prefixed};
+use diacraft_sheetxml::patch::{patch_sheet_children, patch_sheet_only};
+use diacraft_sheetxml::test_support::{patch_sheet_children_prefixed, patch_sheet_only_prefixed};
 use diacraft_sheetxml::{PatchError, Scope, sheet_delta};
 
-use super::{BIG, EXT, Ext, Main, parse, read_el, read_with};
-
+use crate::{BIG, EXT, Ext, Main, parse, read_el, read_with};
 
 /// A sheet with every kind of kept unknown node the codec puts back: an unknown element among the cells and sections, one in no namespace that
 /// is called like a codec element but has no name, and a child inside a cell.
@@ -38,6 +38,7 @@ fn text_of(el: &El) -> String {
     write_element(&mut out, el).unwrap();
     String::from_utf8(out).unwrap()
 }
+
 #[test]
 fn a_prefix_for_a_sheet_goes_on_the_codecs_elements_and_leaves_every_kept_unknown_node_as_it_was() {
     let sheet = read_with::<Main>(WITH_UNKNOWN, BIG).unwrap().sheet;
@@ -279,7 +280,7 @@ fn two_sections_of_one_key_are_compared_in_order_and_a_row_with_no_key_is_always
     assert_eq!(d.sections[0].rows.len(), 1);
 }
 
-/// The bytes a kept element costs (the review, MEDIUM): every name, attribute, text, comment and instruction of it, all the way down, and the walk is
+/// The bytes a kept element costs: every name, attribute, text, comment and instruction of it, all the way down, and the walk is
 /// no recursion.
 #[test]
 fn the_bytes_of_an_element_are_those_of_every_name_attribute_and_text_in_it() {

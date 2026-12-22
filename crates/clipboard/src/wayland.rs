@@ -4,15 +4,22 @@
 //! clipboard; it is gone when the program ends. The compositor decides the order it lists the formats in (the crate offers them in no order). GNOME's compositor
 //! has no data-control protocol, so there is no client there.
 
+mod asking;
+mod session;
+mod waiting;
+
+use asking::Asking;
+use session::Session;
 use std::fs::File;
 use std::os::fd::OwnedFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, mpsc};
 use std::time::Instant;
+use waiting::Waiting;
 
 use wl_clipboard_rs::copy::{MimeSource, MimeType as CopyType, Options, Source};
-use wl_clipboard_rs::paste::{self, ClipboardType, MimeType as PasteType, Seat};
+use wl_clipboard_rs::paste;
 
 use crate::pipe::read_capped;
 use crate::service::OPEN_BUDGET;
@@ -22,9 +29,6 @@ use crate::{
     backend::{make_all, only_named},
 };
 
-#[cfg(test)]
-mod tests;
-
 /// What a read asks of the compositor, so that a test puts one that never answers in its place.
 trait Compositor: Send + Sync {
     /// The names the clipboard lists.
@@ -33,21 +37,6 @@ trait Compositor: Send + Sync {
     fn contents(&self, mime: &str) -> Result<OwnedFd, paste::Error>;
 }
 
-/// The compositor of the session.
-struct Session;
-struct Asking {
-    compositor: Arc<dyn Compositor>,
-    waiting: Arc<AtomicBool>,
-}
-struct Waiting(Arc<AtomicBool>);
-impl Asking {
-    #[cfg(test)]
-    fn new(compositor: Arc<dyn Compositor>) -> Asking {
-        Asking { compositor, waiting: Arc::default() }
-    }
-
-    /// What `call` gives of the compositor, by `deadline`.
-    fn ask<T: Send + 'static>(&self, deadline: Instant, call: impl FnOnce(&dyn Compositor) -> T + Send + 'static) -> Result<T, ClipboardError> {
 /// A client of the compositor's clipboard.
 pub struct Wayland {
     /// While the thread serving our copy runs: `false` once another program took the clipboard.
@@ -155,6 +144,7 @@ impl Backend for Wayland {
         Ok(self.held.as_ref().is_some_and(|alive| alive.load(Ordering::SeqCst)))
     }
 }
+
 /// What a paste error says when there is nothing to paste.
 fn nothing(why: &paste::Error) -> bool {
     matches!(why, paste::Error::NoSeats | paste::Error::ClipboardEmpty | paste::Error::NoMimeType)
@@ -172,3 +162,6 @@ fn listed(asking: &Asking, deadline: Instant) -> Result<Vec<String>, ClipboardEr
     }
 }
 
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/clipboard/src/wayland/tests.rs"]
+mod tests;

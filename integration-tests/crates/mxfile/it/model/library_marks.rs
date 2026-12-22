@@ -8,13 +8,44 @@ use std::sync::Arc;
 use diacraft_doc::Shape;
 use diacraft_mxfile::{Limits, Read, read};
 
+const VECTORS: &str = include_str!("library_marks.tsv");
+
 const MASTER: &str = "library_master";
 const POINTS: &str = "library_master_points";
 const TEXT: &str = "library_master_text";
 
+// ------------------------------------------------------------------------------------------------------------------------------------------------ draw.io's BPMN and C4 libraries
 
 /// The `User` row of a BPMN or C4 shape that keeps values of its style for the save.
 const KEPT: &str = "drawio_library_values";
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+fn mark_cases(case: &str) -> Vec<(&'static str, &'static str, &'static str)> {
+    diacraft_testkit_base::tsv::rows(VECTORS)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| (leak(r.get("first")), leak(r.get("second")), leak(r.get("third"))))
+        .collect()
+}
+
+fn pair_cases(case: &str) -> Vec<(&'static str, Option<&'static str>)> {
+    diacraft_testkit_base::tsv::rows(VECTORS)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| (leak(r.get("first")), r.option("second").map(leak)))
+        .collect()
+}
+
+fn three_cases(case: &str) -> Vec<(&'static str, &'static str, Option<&'static str>)> {
+    diacraft_testkit_base::tsv::rows(VECTORS)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| (leak(r.get("first")), leak(r.get("second")), r.option("third").map(leak)))
+        .collect()
+}
 
 fn model(cells: &str) -> String {
     format!(
@@ -70,15 +101,7 @@ fn a_library_shape_with_a_row_is_marked_for_its_master_and_counted_as_drawn_not_
 
 #[test]
 fn the_marks_say_how_many_rows_the_style_gave_the_shape_and_where_its_label_is() {
-    for (style, points, text) in [
-        ("shape=mxgraph.flowchart.annotation_1;points=[[0,0.5],[1,0.5]];", "2", "inside"),
-        ("shape=mxgraph.flowchart.annotation_1;points=[];", "0", "inside"),
-        ("shape=mxgraph.flowchart.annotation_1;connectable=0;", "0", "inside"),
-        ("shape=mxgraph.flowchart.annotation_2;labelPosition=right;", "standard", "own"),
-        ("shape=mxgraph.flowchart.annotation_2;verticalLabelPosition=bottom;", "standard", "own"),
-        ("shape=mxgraph.flowchart.annotation_1;horizontal=0;", "standard", "own"),
-        ("shape=mxgraph.flowchart.annotation_1;labelPosition=center;verticalLabelPosition=middle;", "standard", "inside"),
-    ] {
+    for (style, points, text) in mark_cases("the_marks_say_how_many_rows_the_style_gave_the_shape_and_where_its_label_is") {
         let read = read_cells(&vtx("a", "1", style, 0.0, 0.0));
         let user = user(&top(&read)[0]);
         assert_eq!(user.get(POINTS).map(String::as_str), Some(points), "{style}");
@@ -137,7 +160,7 @@ fn a_file_with_no_stand_in_has_neither_class() {
     assert!(!read.report.warnings.contains_key("drawio_library_shape_drawn"));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------: the rest of the flowchart library
+// ------------------------------------------------------------------------------------------------------------------------------------------------ the rest of the flowchart library
 
 /// The `Geometry` sections of a shape, each as the types of its rows.
 fn rows_of(shape: &Shape) -> Vec<Vec<String>> {
@@ -215,31 +238,13 @@ fn a_connector_end_on_a_figure_lies_on_the_ellipse() {
 /// is marked, and one with none, or one turned by `direction`, is not.
 #[test]
 fn dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose() {
-    let cases: [(&str, Option<&str>); 16] = [
-        ("shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=0;direction=north;", Some("arrows.up")),
-        ("shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=0;flipH=1;", Some("arrows.right")),
-        ("shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=0;direction=west;", Some("arrows.left")),
-        ("shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=15;direction=south;", None),
-        ("shape=mxgraph.arrows2.arrow;dy=0;dx=30;notch=30;", Some("chevron")),
-        ("shape=mxgraph.arrows2.arrow;dy=0;dx=10;notch=0;", None),
-        ("shape=mxgraph.arrows2.calloutArrow;", None),
-        ("shape=mxgraph.arrows2.arrow;", Some("arrows.right")),
-        // A value written twice is the last one, and `none` takes it away, so that draw.io's own applies.
-        ("shape=mxgraph.arrows2.arrow;notch=30;notch=0;", Some("arrows.right")),
-        ("shape=mxgraph.arrows2.arrow;dy=0;notch=30;dy=none;", Some("arrows.notched")),
-        ("shape=mxgraph.arrows2.twoWayArrow;direction=south;", Some("arrows.up-down")),
-        ("shape=mxgraph.arrows2.quadArrow;direction=west;", Some("arrows.four-way")),
-        ("shape=mxgraph.arrows2.stripedArrow;direction=north;", None),
-        ("shape=mxgraph.basic.star;", Some("decorative.star-5")),
-        ("shape=mxgraph.basic.document;", None),
-        ("shape=mxgraph.basic.rect;direction=south;", None),
-    ];
+    let cases = pair_cases("dlib_v11_the_reader_marks_a_block_arrow_for_the_master_its_values_choose");
     let cells: String =
         cases.iter().enumerate().map(|(i, (style, _))| vtx(&format!("c{i}"), "1", style, f64::from(u32::try_from(i).unwrap()) * 60.0, 0.0)).collect();
     let read = read_cells(&cells);
     let shapes = top(&read);
     assert_eq!(shapes.len(), cases.len());
-    for (shape, (style, master)) in shapes.iter().zip(cases) {
+    for (shape, &(style, master)) in shapes.iter().zip(&cases) {
         assert_eq!(user(shape).get(MASTER).map(String::as_str), master, "{style}");
     }
     let drawn = cases.iter().filter(|(_, m)| m.is_some()).count();
@@ -263,19 +268,11 @@ fn dlib_r22_the_notched_and_the_striped_arrow_are_marked_for_the_line_masters() 
     assert_eq!(marked, [Some("arrows.notched".to_owned()), Some("arrows.striped".to_owned())]);
 }
 
-/// M-KEEP, as the owner ruled on 2026-12-11: a block arrow that stays a box keeps what its style gave `direction`, `dy` and `notch`, in that order, when a save can write it. No other
+/// M-KEEP: a block arrow that stays a box keeps what its style gave `direction`, `dy` and `notch`, in that order, when a save can write it. No other
 /// shape does, and neither does an arrow that has a master.
 #[test]
 fn a_block_arrow_that_stays_a_box_keeps_its_direction_shaft_and_notch() {
-    let cases: [(&str, Option<&str>); 7] = [
-        ("shape=mxgraph.arrows2.arrow;dy=0;dx=10;notch=0;", Some("dy=0;notch=0")),
-        ("shape=mxgraph.arrows2.arrow;notch=15;dy=0.6;direction=south;", Some("direction=south;dy=0.6;notch=15")),
-        ("shape=mxgraph.arrows2.calloutArrow;direction=west;", Some("direction=west")),
-        ("shape=mxgraph.arrows2.calloutArrow;", None),
-        ("shape=mxgraph.arrows2.arrow;dy=deep;notch=1e999;direction=up;", None),
-        ("shape=mxgraph.arrows2.arrow;direction=north;", None),
-        ("shape=mxgraph.basic.document;direction=south;dy=3;", None),
-    ];
+    let cases = pair_cases("a_block_arrow_that_stays_a_box_keeps_its_direction_shaft_and_notch");
     let cells: String = cases
         .iter()
         .enumerate()
@@ -284,27 +281,16 @@ fn a_block_arrow_that_stays_a_box_keeps_its_direction_shaft_and_notch() {
     let read = read_cells(&cells);
     let shapes = top(&read);
     assert_eq!(shapes.len(), cases.len());
-    for (shape, (style, kept)) in shapes.iter().zip(cases) {
+    for (shape, &(style, kept)) in shapes.iter().zip(&cases) {
         assert_eq!(user(shape).get("drawio_arrow_values").map(String::as_str), kept, "{style}");
     }
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------: draw.io's BPMN and C4 libraries
 /// The reader marks a BPMN or C4 cell for the master its values choose, counts it as drawn, and keeps beside it only the values the save could not say
 /// without them. `outline=none` is a value, not a key taken away.
 #[test]
 fn dlib_v12_the_reader_marks_bpmn_and_c4_cells_for_their_masters() {
-    let cases: [(&str, &str, Option<&str>); 9] = [
-        ("shape=mxgraph.bpmn.event;outline=end;symbol=terminate2;", "bpmn.end-event", None),
-        ("shape=mxgraph.bpmn.event;outline=catching;symbol=timer;", "bpmn.intermediate-event", Some("outline=catching")),
-        ("shape=mxgraph.bpmn.gateway2;outline=none;symbol=none;gwType=exclusive;", "bpmn.gateway", None),
-        ("shape=mxgraph.bpmn.shape;outline=none;symbol=parallelGw;", "bpmn.gateway", Some("symbol=parallelGw")),
-        ("shape=mxgraph.bpmn.task2;", "bpmn.task", None),
-        ("shape=mxgraph.bpmn.task;bpmnShapeType=none;", "bpmn.task", None),
-        ("shape=mxgraph.bpmn.task;bpmnShapeType=subprocess;", "bpmn.sub-process", None),
-        ("shape=mxgraph.bpmn.data2;", "bpmn.data-object", None),
-        ("shape=mxgraph.c4.person2;", "c4.person", None),
-    ];
+    let cases = three_cases("dlib_v12_the_reader_marks_bpmn_and_c4_cells_for_their_masters");
     let cells: String = cases
         .iter()
         .enumerate()
@@ -313,7 +299,7 @@ fn dlib_v12_the_reader_marks_bpmn_and_c4_cells_for_their_masters() {
     let read = read_cells(&cells);
     let shapes = top(&read);
     assert_eq!(shapes.len(), cases.len());
-    for (shape, (style, master, kept)) in shapes.iter().zip(cases) {
+    for (shape, &(style, master, kept)) in shapes.iter().zip(&cases) {
         assert_eq!(user(shape).get(MASTER).map(String::as_str), Some(master), "{style}");
         assert_eq!(user(shape).get(KEPT).map(String::as_str), kept, "{style}");
     }
@@ -321,18 +307,10 @@ fn dlib_v12_the_reader_marks_bpmn_and_c4_cells_for_their_masters() {
     assert_eq!(count(&read, "drawio_shape_approximated").0, 0);
 }
 
-/// The owner's ruling (b): a BPMN or C4 cell that stays a box keeps the values that drew it, in the order a save writes them; no other library's box does.
+/// A BPMN or C4 cell that stays a box keeps the values that drew it, in the order a save writes them; no other library's box does.
 #[test]
 fn a_bpmn_or_c4_box_keeps_the_values_that_drew_it() {
-    let cases: [(&str, Option<&str>); 7] = [
-        ("shape=mxgraph.bpmn.task;bpmnShapeType=transaction;taskMarker=user;", Some("bpmnShapeType=transaction;taskMarker=user")),
-        ("shape=mxgraph.bpmn.shape;symbol=message;outline=none;", Some("outline=none;symbol=message")),
-        ("shape=mxgraph.bpmn.gateway2;gwType=parallel;direction=south;", Some("direction=south;gwType=parallel")),
-        ("shape=mxgraph.c4.person2;direction=north;", Some("direction=north")),
-        ("shape=mxgraph.bpmn.conversation2;", None),
-        ("shape=mxgraph.bpmn.event;outline=a b;direction=up;", None),
-        ("shape=mxgraph.office.thing;outline=end;direction=north;", None),
-    ];
+    let cases = pair_cases("a_bpmn_or_c4_box_keeps_the_values_that_drew_it");
     let cells: String = cases
         .iter()
         .enumerate()
@@ -341,7 +319,7 @@ fn a_bpmn_or_c4_box_keeps_the_values_that_drew_it() {
     let read = read_cells(&cells);
     let shapes = top(&read);
     assert_eq!(shapes.len(), cases.len());
-    for (shape, (style, kept)) in shapes.iter().zip(cases) {
+    for (shape, &(style, kept)) in shapes.iter().zip(&cases) {
         assert_eq!(user(shape).get(MASTER), None, "{style}: a box");
         assert_eq!(user(shape).get(KEPT).map(String::as_str), kept, "{style}");
     }

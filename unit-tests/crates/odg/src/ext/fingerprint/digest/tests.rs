@@ -1,3 +1,8 @@
+use super::super::*;
+use crate::ext::fingerprint::fixtures::fnv1a;
+use crate::ext::fingerprint::tests::cell;
+use crate::ext::fingerprint::tests::custom;
+use diacraft_doc::Value;
 
 /// The published test vectors of FNV-1a over 64 bits (the algorithm the file's bytes mean).
 #[test]
@@ -39,6 +44,8 @@ fn a_cell_is_hashed_as_a_whole_number_a_lower_case_text_a_formula_or_none() {
     assert_ne!(cell_fp("EndArrow", Some(&four)), cell_fp("EndArrow", None), "present against absent");
     assert_ne!(cell_fp("EndArrow", Some(&four)), cell_fp("BeginArrow", Some(&four)), "the name is part of it");
     assert_ne!(cell_fp("EndArrow", Some(&four)), cell_fp("EndArrow", Some(&cell(Value::from_number(5.0).unwrap()))));
+    assert_eq!(cell_fp("FillForegnd", Some(&cell(Value::from_text("#FF0000")))), cell_fp("FillForegnd", Some(&cell(Value::from_text("#ff0000")))));
+    assert_ne!(cell_fp("FillForegnd", Some(&cell(Value::from_text("#ff0000")))), cell_fp("FillForegnd", Some(&cell(Value::from_text("#ff0001")))));
     let formula = Cell::with_formula("THEMEVAL(\"AccentColor1\")", Some(Value::from_text("#4472c4")));
     assert_ne!(cell_fp("FillForegnd", Some(&formula)), cell_fp("FillForegnd", None));
     // A whole number is its integer up to a quadrillion (one under it, whole), and a number at it or past it is a decimal: the two are told apart by the digest.
@@ -53,4 +60,3 @@ fn a_cell_is_hashed_as_a_whole_number_a_lower_case_text_a_formula_or_none() {
     inches.unit = Some("IN".into());
     assert_eq!(cell_fp("EndArrow", Some(&inches)), cell_fp("EndArrow", Some(&four)));
 }
-

@@ -1,9 +1,12 @@
+//! A non-negative number as up to fifteen decimal digits: the value is `0.d1d2d3...
 
 use diacraft_units::{Quantity, Unit, parse_unit};
 use jiff::civil::{DateTime, Weekday};
 
-use crate::store::serial_to_datetime;
-use crate::value::CellError;
+use crate::eval::values::store::serial_to_datetime;
+use crate::eval::values::value::CellError;
+
+use super::{Cast, Dst, Holes, Locale, Piece, Printer, Tok, code_picture, holes, is_ch, pieces, short};
 
 /// The longest picture worked. A project rule: a picture is a few tokens, and a file cannot make one cost more than this.
 const MAX_PICTURE_CHARS: usize = 4096;
@@ -12,6 +15,7 @@ const MAX_DENOMINATOR_DIGITS: usize = 5;
 /// The field picture codes whose picture is a cast and a format (the table): they carry a `<,dst>` prefix of their own.
 const SIGNIFICANT_DIGITS: usize = 15;
 
+const BAD: PictureFailure = PictureFailure::Error(CellError::Value);
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Dates.
@@ -37,15 +41,32 @@ pub(crate) enum PictureFailure {
     Unsupported,
 }
 
-const BAD: PictureFailure = PictureFailure::Error(CellError::Value);
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Family {
+    Text,
+    Numeric,
+    Date,
+    Literal,
+}
+
 // ---------------------------------------------------------------------------------------------------------------------------------
 // Numbers: the fifteen-digit decimal form that rounding is judged on.
 
 /// A non-negative number as up to fifteen decimal digits: the value is `0.d1d2d3... * 10^pow`. Zero has no digits.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Dec {
+pub(super) struct Dec {
     digits: Vec<u8>,
     pow: i32,
+}
+
+/// Where a fraction picture's prefix ends and its denominator runs, with the denominator kind it asks for.
+struct FractionShape {
+    prefix_end: usize,
+    den_end: usize,
+    has_whole: bool,
+    fixed: Option<u64>,
+    simplify: bool,
+    max_den: u64,
 }
 
 impl Dec {
@@ -63,16 +84,14 @@ impl Dec {
         }
         Dec { digits, pow: e + 1 }
     }
-
     fn is_zero(&self) -> bool {
         self.digits.is_empty()
     }
-
     fn digit(&self, i: i32) -> u8 {
         usize::try_from(i).ok().and_then(|i| self.digits.get(i)).copied().unwrap_or(0)
     }
-
     /// Rounded half away from zero to `places` places after the point (a negative count rounds to tens and beyond).
+    #[expect(clippy::cast_sign_loss, reason = "the kept digit count is non-negative")]
     fn round(&self, places: i32) -> Dec {
         let keep = self.pow.saturating_add(places);
         if keep < 0 {
@@ -103,18 +122,16 @@ impl Dec {
         }
         if d.is_empty() { Dec { digits: d, pow: 0 } } else { Dec { digits: d, pow } }
     }
-
     /// The whole part's digits, with no leading zero; empty for a value below 1.
     fn int_digits(&self) -> String {
         (0..self.pow.max(0)).map(|i| char::from(b'0' + self.digit(i))).collect()
     }
-
     /// The first `places` digits after the point.
+    #[expect(clippy::cast_possible_truncation, reason = "a picture holds at most 4096 characters")]
     fn dec_digits(&self, places: usize) -> Vec<u8> {
         (0..places as i32).map(|j| self.digit(self.pow + j)).collect()
     }
 }
-
 
 /// A unit given as a string in a cast: `None` for the empty string, `$` and `NOCAST` (no cast), and an error for a name no unit has. A
 /// compound unit (`FEET/INCH`) is not supported.
@@ -157,18 +174,6 @@ fn scan(picture: &str) -> Vec<Tok> {
     out
 }
 
-fn is_ch(t: &Tok, c: char) -> bool {
-    matches!(t, Tok::Ch(x) if *x == c)
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Family {
-    Text,
-    Numeric,
-    Date,
-    Literal,
-}
-
 fn family(toks: &[Tok]) -> Family {
     let has = |f: &dyn Fn(char) -> bool| toks.iter().any(|t| matches!(t, Tok::Ch(c) if f(*c)));
     if has(&|c| c == '@') {
@@ -186,7 +191,7 @@ fn family(toks: &[Tok]) -> Family {
 fn split_prefix(picture: &str) -> Result<Option<(String, String, &str)>, PictureFailure> {
     let Some(rest) = picture.strip_prefix('<') else { return Ok(None) };
     let Some(end) = rest.find('>') else { return Err(BAD) };
-    let (inside, after) = (&rest[..end], &rest[end + 1..]);
+    let (inside, after) = (rest.get(..end).ok_or(BAD)?, rest.get(end + 1..).ok_or(BAD)?);
     let (src, dst) = inside.split_once(',').unwrap_or((inside, ""));
     Ok(Some((src.trim().to_owned(), dst.trim().to_owned(), after)))
 }
@@ -292,7 +297,7 @@ pub(crate) fn format(subject: &Subject, picture: &str, cast: Cast, locale: Local
     // An Office date picture in `{{ }}` is read by the same date tokens.
     let trimmed = working.trim();
     if trimmed.len() >= 4 && trimmed.starts_with("{{") && trimmed.ends_with("}}") {
-        working = trimmed[2..trimmed.len() - 2].to_owned();
+        working = trimmed.get(2..trimmed.len() - 2).unwrap_or(&working).to_owned();
     }
     if working.is_empty() {
         return Ok(String::new());
@@ -302,8 +307,8 @@ pub(crate) fn format(subject: &Subject, picture: &str, cast: Cast, locale: Local
     match (fam, subject) {
         (Family::Literal, _) => Ok(literal(&toks)),
         (Family::Text, Subject::Text(s)) => string_picture(s, &toks),
-        (Family::Text, Subject::Number(q)) => string_picture(&crate::convert::number_to_text(*q), &toks),
-        (Family::Text, Subject::Date(d)) => string_picture(&crate::store::serial_to_iso(*d).unwrap_or_default(), &toks),
+        (Family::Text, Subject::Number(q)) => string_picture(&crate::eval::calls::convert::number_to_text(*q), &toks),
+        (Family::Text, Subject::Date(d)) => string_picture(&crate::eval::values::store::serial_to_iso(*d).unwrap_or_default(), &toks),
         // A string under a numeric or date picture comes back unchanged.
         (Family::Numeric | Family::Date, Subject::Text(s)) => Ok(s.clone()),
         (Family::Numeric, Subject::Number(q)) => numeric(*q, &toks, cast, locale),
@@ -418,13 +423,6 @@ fn dec_text(digits: &[u8], dec_holes: &[char]) -> String {
     digits.iter().take(n).map(|d| char::from(b'0' + d)).collect()
 }
 
-struct Printer<'a> {
-    locale: Locale,
-    unit: Option<Unit>,
-    negative: bool,
-    out: String,
-    holes: &'a Holes,
-    fn run(&mut self, pieces: &[Piece], int: &str, dec: &str, int_done: &mut bool, point_done: &mut bool) {
 /// Prints the fraction digits after `run` has done the whole part: the fraction digits go right after the mark, so `run` is given the
 /// text; this lays them in.
 fn lay_fraction(pieces: &[Piece], printer: &mut Printer<'_>, int: &str, dec: &str) {
@@ -443,8 +441,9 @@ fn lay_fraction(pieces: &[Piece], printer: &mut Printer<'_>, int: &str, dec: &st
         }
     }
 }
-
 /// A scientific mantissa and exponent for a value that does not fit a fixed picture: the digits, with the mark.
+// The digit count is below 4096.
+#[expect(clippy::cast_possible_truncation, reason = "the digit count is below 4096")]
 fn fallback(d: &Dec, places: usize, large: bool, holes: &Holes) -> (String, i32) {
     // Small values keep `places` significant digits; large ones `places` decimals.
     let sig = if large { places + 1 } else { places };
@@ -458,7 +457,7 @@ fn fallback(d: &Dec, places: usize, large: bool, holes: &Holes) -> (String, i32)
     let mantissa = if tail_text.is_empty() && holes.dec.iter().all(|c| *c == '#') { first.to_string() } else { format!("{first}.{tail_text}") };
     (mantissa, exp)
 }
-
+#[expect(clippy::cast_possible_truncation, reason = "a picture holds at most 4096 characters")]
 fn numeric(q: Quantity, toks: &[Tok], cast: Cast, locale: Locale) -> Result<String, PictureFailure> {
     let (x, unit) = cast_number(q, cast)?;
     if !x.is_finite() {
@@ -560,9 +559,95 @@ fn gcd(a: u64, b: u64) -> u64 {
     }
     a
 }
-
 /// The fraction `n/d` with `d <= max` nearest to `x`, a smaller denominator winning a tie: gaps are judged on the 15-digit form.
+// The value is below 2^64 and denominators below 1e5.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "value below 2^64, denominators below 1e5")]
 fn nearest(x: f64, max_den: u64) -> (u64, u64) {
+    if max_den <= 1 {
+        return (x.round() as u64, 1);
+    }
+    if x.is_nan() || x <= 0.0 {
+        return (0, 1);
+    }
+    if x >= 18_446_744_073_709_551_616.0 {
+        return (u64::MAX, 1);
+    }
+    if x < 0.5 / max_den as f64 {
+        return (0, 1);
+    }
+    let whole = x.floor();
+    let frac = x - whole;
+    if frac == 0.0 {
+        return (whole as u64, 1);
+    }
+    let Some((num, den)) = fractional_parts(frac) else { return (0, 1) };
+    let ((lo_num, lo_den), (hi_num, hi_den)) = fractional_bounds(num, den, max_den);
+    let k = whole as u128;
+    let (lo_num, lo_den) = ((k * lo_den + lo_num) as u64, lo_den as u64);
+    let (hi_num, hi_den) = ((k * hi_den + hi_num) as u64, hi_den as u64);
+    let gap_lo = (x - lo_num as f64 / lo_den as f64).abs();
+    let gap_hi = (x - hi_num as f64 / hi_den as f64).abs();
+    if lo_den == hi_den {
+        if gap_hi <= gap_lo { (hi_num, hi_den) } else { (lo_num, lo_den) }
+    } else if lo_den < hi_den {
+        if gap_hi < gap_lo - 1e-12 { (hi_num, hi_den) } else { (lo_num, lo_den) }
+    } else if gap_lo < gap_hi - 1e-12 {
+        (lo_num, lo_den)
+    } else {
+        (hi_num, hi_den)
+    }
+}
+
+/// The exact fraction of the fractional part `f` in `(0, 1)`, reduced to an odd numerator over a power of two.
+fn fractional_parts(f: f64) -> Option<(u128, u128)> {
+    let bits = f.to_bits();
+    let exponent = ((bits >> 52) & 0x7ff) as i32;
+    let mantissa = bits & ((1u64 << 52) - 1);
+    let (significand, exp) = if exponent == 0 { (mantissa, -1074) } else { (mantissa | (1u64 << 52), exponent - 1023 - 52) };
+    let trailing = significand.trailing_zeros();
+    let significand = significand >> trailing;
+    let shift = -exp - trailing as i32;
+    if !(0..128).contains(&shift) {
+        return None;
+    }
+    Some((u128::from(significand), 1u128 << shift))
+}
+
+/// The closest fractions below and above `num/den` with denominators at most `max_den`, by an accelerated Stern-Brocot walk.
+fn fractional_bounds(num: u128, den: u128, max_den: u64) -> ((u128, u128), (u128, u128)) {
+    let max = u128::from(max_den);
+    let (mut a, mut b, mut c, mut d) = (0u128, 1u128, 1u128, 1u128);
+    while b + d <= max {
+        let mediant_num = a + c;
+        let mediant_den = b + d;
+        let below = den * mediant_num;
+        let above = num * mediant_den;
+        if below == above {
+            return ((mediant_num, mediant_den), (mediant_num, mediant_den));
+        }
+        if below < above {
+            let left = num * b - den * a;
+            let right = den * c - num * d;
+            let steps = (left / right).max(1).min((max - b) / d);
+            a += steps * c;
+            b += steps * d;
+            if num * b == den * a {
+                return ((a, b), (a, b));
+            }
+        } else {
+            let right = den * c - num * d;
+            let left = num * b - den * a;
+            let steps = ((right - 1) / left).max(1).min((max - d) / b);
+            c += steps * a;
+            d += steps * b;
+        }
+    }
+    ((a, b), (c, d))
+}
+
+// Allows five denominator digits.
+#[expect(clippy::cast_possible_truncation, reason = "a denominator has at most five digits")]
+fn fraction_shape(toks: &[Tok]) -> Result<FractionShape, PictureFailure> {
     let Some(slash) = toks.iter().position(|t| is_ch(t, '/')) else { return Err(BAD) };
     let placeholder = |t: &Tok| matches!(t, Tok::Ch('#' | '0'));
     // The numerator's placeholders end at the slash; a space and more placeholders before them are the whole part.
@@ -600,20 +685,25 @@ fn nearest(x: f64, max_den: u64) -> (u64, u64) {
     let fixed: Option<u64> = den_digits.parse().ok().filter(|n: &u64| *n > 0 && *n <= 1_000_000);
     let simplify = hashes > 0 && fixed.is_some();
     let max_den = if hashes > 0 && fixed.is_none() { 10u64.pow(hashes.min(MAX_DENOMINATOR_DIGITS) as u32) - 1 } else { 0 };
+    Ok(FractionShape { prefix_end, den_end, has_whole: whole_start.is_some(), fixed, simplify, max_den })
+}
+
+// Holds the denominator to 1,000,000.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "the denominator is held to 1,000,000")]
+fn format_fraction(x: f64, unit: Option<Unit>, toks: &[Tok], locale: Locale, shape: &FractionShape) -> String {
     let magnitude = Dec::of(x);
     let abs = if magnitude.is_zero() { 0.0 } else { x.abs() };
-    let has_whole = whole_start.is_some();
-    let (whole, frac) = if has_whole { (abs.trunc(), abs - abs.trunc()) } else { (0.0, abs) };
-    let (mut n, mut d) = match fixed {
+    let (whole, frac) = if shape.has_whole { (abs.trunc(), abs - abs.trunc()) } else { (0.0, abs) };
+    let (mut n, mut d) = match shape.fixed {
         Some(den) => ((frac * den as f64).round() as u64, den),
-        None => nearest(frac, max_den.max(1)),
+        None => nearest(frac, shape.max_den.max(1)),
     };
     let mut whole_n = whole as u64;
-    if has_whole && n >= d {
+    if shape.has_whole && n >= d {
         whole_n += n / d;
         n %= d;
     }
-    if simplify && n > 0 {
+    if shape.simplify && n > 0 {
         let g = gcd(n, d);
         n /= g;
         d /= g;
@@ -623,7 +713,7 @@ fn nearest(x: f64, max_den: u64) -> (u64, u64) {
     if negative {
         body.push('-');
     }
-    if has_whole {
+    if shape.has_whole {
         match (whole_n, n) {
             (0, 0) => body.push('0'),
             (0, _) => body.push_str(&format!("{n}/{d}")),
@@ -635,19 +725,21 @@ fn nearest(x: f64, max_den: u64) -> (u64, u64) {
     } else {
         body.push_str(&format!("{n}/{d}"));
     }
-    let ps_before = pieces(toks.get(..prefix_end).unwrap_or(&[]));
-    let ps_after = pieces(toks.get(den_end..).unwrap_or(&[]));
+    let ps_before = pieces(toks.get(..shape.prefix_end).unwrap_or(&[]));
+    let ps_after = pieces(toks.get(shape.den_end..).unwrap_or(&[]));
     let holes_none = Holes { int: Vec::new(), dec: Vec::new(), grouped: false };
     let mut printer = Printer { locale, unit, negative: false, out: String::new(), holes: &holes_none };
     let (mut a, mut b) = (true, true);
     printer.run(&ps_before, "", "", &mut a, &mut b);
     printer.out.push_str(&body);
     printer.run(&ps_after, "", "", &mut a, &mut b);
-    Ok(printer.out)
-}
+    printer.out
 }
 
 fn fraction(x: f64, unit: Option<Unit>, toks: &[Tok], locale: Locale) -> Result<String, PictureFailure> {
+    let shape = fraction_shape(toks)?;
+    Ok(format_fraction(x, unit, toks, locale, &shape))
+}
 
 fn weekday_name(w: Weekday) -> &'static str {
     match w {
@@ -677,6 +769,8 @@ fn month_name(dt: DateTime) -> &'static str {
     usize::from(dt.month().unsigned_abs()).checked_sub(1).and_then(|i| MONTHS.get(i)).copied().unwrap_or("")
 }
 
+// Rounds a valid serial's seconds.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a valid serial's seconds are rounded")]
 fn date_picture(serial: f64, toks: &[Tok], locale: Locale) -> Result<String, PictureFailure> {
     let _ = locale;
     let dt = serial_to_datetime(serial).ok_or(BAD)?;
@@ -687,11 +781,30 @@ fn date_picture(serial: f64, toks: &[Tok], locale: Locale) -> Result<String, Pic
     let largest = ['w', 'd', 'h', 'm', 's'].into_iter().find(|u| elapsed_units.contains(u));
     let mut i = 0;
     while let Some(t) = toks.get(i) {
-        let run = |c: char| toks.iter().skip(i).take_while(|t| is_ch(t, c)).count();
-        match t {
-            Tok::Lit(s) => out.push_str(s),
-            Tok::Ch('[') => {
-                if let Some((l, n)) = bracket_at(toks, i) {
+        let consumed = match t {
+            Tok::Ch('[') => date_elapsed(&mut out, toks, i, total_seconds, largest),
+            Tok::Ch('d' | 'D' | 'w') => date_day_or_weekday(&mut out, dt, toks, i),
+            Tok::Ch('M') => date_month(&mut out, dt, toks, i),
+            Tok::Ch('y' | 'Y') => date_year(&mut out, dt, toks, i),
+            Tok::Ch('h' | 'H' | 'm' | 's') => date_clock(&mut out, dt, toks, i),
+            Tok::Ch('t') => date_am_pm(&mut out, dt, toks, i),
+            Tok::Ch('a' | 'A') if am_pm_at(toks, i) => date_am_pm(&mut out, dt, toks, i),
+            _ => date_literal(&mut out, dt, t),
+        };
+        i += consumed;
+    }
+    Ok(out)
+}
+
+fn run_of(toks: &[Tok], i: usize, c: char) -> usize {
+    toks.iter().skip(i).take_while(|t| is_ch(t, c)).count()
+}
+
+fn date_elapsed(out: &mut String, toks: &[Tok], i: usize, total_seconds: u64, largest: Option<char>) -> usize {
+    let Some((l, n)) = bracket_at(toks, i) else {
+        out.push('[');
+        return 1;
+    };
     let value = match l {
         // Weeks are the largest unit there is, so they always take the whole amount.
         'w' => total_seconds / 604_800,
@@ -705,19 +818,12 @@ fn date_picture(serial: f64, toks: &[Tok], locale: Locale) -> Result<String, Pic
         _ => total_seconds % 60,
     };
     out.push_str(&if n == 2 { format!("{value:02}") } else { value.to_string() });
-                    i += n + 2;
-                    continue;
-                }
-                out.push('[');
-            }
-            Tok::Ch('d' | 'D') => {
+    n + 2
+}
+
+fn date_day_or_weekday(out: &mut String, dt: DateTime, toks: &[Tok], i: usize) -> usize {
+    if matches!(toks.get(i), Some(Tok::Ch('d' | 'D'))) {
         let n = toks.iter().skip(i).take_while(|t| matches!(t, Tok::Ch('d' | 'D'))).count();
-                date_day(&mut out, dt, n);
-                i += n;
-                continue;
-            }
-            Tok::Ch('w') => {
-                let n = run('w');
         match n {
             1 => out.push_str(&dt.day().to_string()),
             2 => out.push_str(&two(dt.day())),
@@ -726,13 +832,16 @@ fn date_picture(serial: f64, toks: &[Tok], locale: Locale) -> Result<String, Pic
             5 => out.push_str(&format!("{}/{}/{}", dt.month(), dt.day(), dt.year())),
             _ => out.push_str(&long_date(dt)),
         }
-}
+        n
+    } else {
+        let n = run_of(toks, i, 'w');
         out.push_str(&if n >= 2 { weekday_name(dt.weekday()).to_owned() } else { short(weekday_name(dt.weekday())) });
-                i += n;
-                continue;
-            }
-            Tok::Ch('M') => {
-                let n = run('M');
+        n
+    }
+}
+
+fn date_month(out: &mut String, dt: DateTime, toks: &[Tok], i: usize) -> usize {
+    let n = run_of(toks, i, 'M');
     let name = month_name(dt);
     out.push_str(&match n {
         1 => dt.month().to_string(),
@@ -740,42 +849,44 @@ fn date_picture(serial: f64, toks: &[Tok], locale: Locale) -> Result<String, Pic
         3 => short(name),
         _ => name.to_owned(),
     });
-                i += n;
-                continue;
-            }
-            Tok::Ch('y' | 'Y') => {
+    n
+}
+
+fn date_year(out: &mut String, dt: DateTime, toks: &[Tok], i: usize) -> usize {
     let n = toks.iter().skip(i).take_while(|t| matches!(t, Tok::Ch('y' | 'Y'))).count();
     let year = dt.year();
     out.push_str(&if n >= 3 { format!("{year}") } else { two(year.rem_euclid(100)) });
-                i += n;
-                continue;
-            }
-            Tok::Ch('h') => {
-                let n = run('h');
+    n
+}
+
+fn date_clock(out: &mut String, dt: DateTime, toks: &[Tok], i: usize) -> usize {
+    match toks.get(i) {
+        Some(Tok::Ch('h')) => {
+            let n = run_of(toks, i, 'h');
             out.push_str(&if n >= 2 { two(hour12(dt.hour())) } else { hour12(dt.hour()).to_string() });
-                i += n;
-                continue;
-            }
-            Tok::Ch('H') => {
-                let n = run('H');
+            n
+        }
+        Some(Tok::Ch('H')) => {
+            let n = run_of(toks, i, 'H');
             out.push_str(&if n >= 2 { two(dt.hour()) } else { dt.hour().to_string() });
-                i += n;
-                continue;
-            }
-            Tok::Ch('m') => {
-                let n = run('m');
+            n
+        }
+        Some(Tok::Ch('m')) => {
+            let n = run_of(toks, i, 'm');
             out.push_str(&if n >= 2 { two(dt.minute()) } else { dt.minute().to_string() });
-                i += n;
-                continue;
-            }
-            Tok::Ch('s') => {
-                let n = run('s');
+            n
+        }
+        _ => {
+            let n = run_of(toks, i, 's');
             out.push_str(&if n >= 2 { two(dt.second()) } else { dt.second().to_string() });
-                i += n;
-                continue;
-            }
-            Tok::Ch('t') => {
-                let n = run('t');
+            n
+        }
+    }
+}
+
+fn date_am_pm(out: &mut String, dt: DateTime, toks: &[Tok], i: usize) -> usize {
+    if matches!(toks.get(i), Some(Tok::Ch('t'))) {
+        let n = run_of(toks, i, 't');
         let am = dt.hour() < 12;
         out.push_str(match (n >= 2, am) {
             (true, true) => "AM",
@@ -783,14 +894,16 @@ fn date_picture(serial: f64, toks: &[Tok], locale: Locale) -> Result<String, Pic
             (false, true) => "A",
             (false, false) => "P",
         });
-                i += n;
-                continue;
-            }
-            Tok::Ch('a' | 'A') if am_pm_at(toks, i) => {
+        n
+    } else {
         out.push_str(if dt.hour() < 12 { "AM" } else { "PM" });
-                i += 5;
-                continue;
-            }
+        5
+    }
+}
+
+fn date_literal(out: &mut String, dt: DateTime, t: &Tok) -> usize {
+    match t {
+        Tok::Lit(s) => out.push_str(s),
         Tok::Ch('c') => {
             out.push_str(&format!("{}/{}/{}", dt.month(), dt.day(), dt.year()));
             if dt.hour() != 0 || dt.minute() != 0 || dt.second() != 0 {
@@ -806,11 +919,8 @@ fn date_picture(serial: f64, toks: &[Tok], locale: Locale) -> Result<String, Pic
         Tok::Ch('T') => out.push_str(&time_part(dt)),
         Tok::Ch(c) => out.push(*c),
     }
-        i += 1;
-    }
-    Ok(out)
+    1
 }
-
 /// `[h]`, `[mm]` and the like at `i`: the letter in lower case and how many times it is written (one or two).
 fn bracket_at(toks: &[Tok], i: usize) -> Option<(char, usize)> {
     if !toks.get(i).is_some_and(|t| is_ch(t, '[')) {
@@ -824,20 +934,18 @@ fn bracket_at(toks: &[Tok], i: usize) -> Option<(char, usize)> {
     let n = toks.iter().skip(i + 1).take_while(|t| matches!(t, Tok::Ch(x) if x.to_ascii_lowercase() == letter)).count();
     ((1..=2).contains(&n) && toks.get(i + 1 + n).is_some_and(|t| is_ch(t, ']'))).then_some((letter, n))
 }
-
 /// `am/pm` in any letter case, written as five tokens.
 fn am_pm_at(toks: &[Tok], i: usize) -> bool {
     let word: String = toks.iter().skip(i).take(5).filter_map(|t| if let Tok::Ch(c) = t { Some(c.to_ascii_lowercase()) } else { None }).collect();
     word == "am/pm"
 }
-
 fn time_part(dt: DateTime) -> String {
     format!("{}:{:02}:{:02} {}", hour12(dt.hour()), dt.minute(), dt.second(), if dt.hour() < 12 { "AM" } else { "PM" })
 }
-
 fn long_date(dt: DateTime) -> String {
     let month = month_name(dt);
     format!("{}, {month} {:02}, {}", weekday_name(dt.weekday()), dt.day(), dt.year())
 }
-
-fn date_day(out: &mut String, dt: DateTime, n: usize) {
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/calc/src/functions/picture/dec/tests.rs"]
+mod tests;

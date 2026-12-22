@@ -3,41 +3,35 @@
 //! `shape.run_action`, `shapedata.list`, `shape.resize` and the saves. Each spec's inventory (SV1), units (SV2) and every master's M20 vectors are checked against the numbers the
 //! specs give (`engineering_electrical/vectors.rs`), never against DiaCraft's own tables.
 
+mod vectors;
+
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use diacraft_doc::{Document, Owner};
 use diacraft_engine::Session;
 use diacraft_engine::draw::{connection_points, shape_frame};
 use serde_json::{Value, json};
 
-use crate::stencil_meta::every_item;
+use crate::stencil::model::stencil_meta::every_item;
+use vectors::{Place, VECTORS, Want};
 
-mod vectors;
-use vectors::{VECTORS, Want};
+const TABLE: &str = include_str!("engineering_electrical.tsv");
 
 /// The stencils, their titles and the counts of their masters shown and hidden (each spec's).
-const STENCILS: [(&str, &str, usize, usize); 20] = [
-    ("ee-fundamental-items", "Fundamental Items", 56, 1),
-    ("ee-fundamental-items-classic", "Fundamental Items (Classic)", 50, 0),
-    ("ee-semiconductors", "Semiconductors and Electron Tubes", 30, 0),
-    ("ee-semiconductors-classic", "Semiconductors and Electron Tubes (Classic)", 27, 0),
-    ("ee-switches-relays", "Switches and Relays", 50, 0),
-    ("ee-switches-relays-classic", "Switches and Relays (Classic)", 50, 0),
-    ("ee-transmission-paths", "Transmission Paths", 25, 0),
-    ("ee-transmission-paths-classic", "Transmission Paths (Classic)", 25, 0),
-    ("ee-qualifying-symbols", "Qualifying Symbols", 25, 0),
-    ("ee-qualifying-symbols-classic", "Qualifying Symbols (Classic)", 25, 0),
-    ("ee-ic-components", "Integrated Circuit Components", 35, 0),
-    ("ee-composite-assemblies", "Composite Assemblies", 28, 0),
-    ("ee-analog-digital-logic", "Analog and Digital Logic", 26, 0),
-    ("ee-maintenance-symbols", "Maintenance Symbols", 13, 0),
-    ("ee-maps-charts", "Maps and Charts", 36, 0),
-    ("ee-rotating-mechanical", "Rotating Equipment and Mechanical Functions", 19, 0),
-    ("ee-telecom", "Telecom Switch and Peripheral Equipment", 28, 0),
-    ("ee-terminals-connectors", "Terminals and Connectors", 28, 0),
-    ("ee-transformers-windings", "Transformers and Windings", 21, 0),
-    ("ee-vhf-uhf-shf", "VHF-UHF-SHF", 32, 0),
-];
+static STENCILS: LazyLock<Vec<(&'static str, &'static str, usize, usize)>> = LazyLock::new(|| {
+    rows("stencils", 20)
+        .iter()
+        .map(|row| {
+            (
+                leak(row.get("stencil")),
+                leak(row.get("title")),
+                usize::try_from(row.i64("shown")).unwrap(),
+                usize::try_from(row.i64("hidden")).unwrap(),
+            )
+        })
+        .collect()
+});
 
 /// The one hidden master: the junction the connector tool places.
 const HIDDEN: &str = "ee-fundamental-items.autojunction";
@@ -45,43 +39,23 @@ const HIDDEN: &str = "ee-fundamental-items.autojunction";
 // ---- SV2: the units ---------------------------------------------------------------------------------------------------------------------
 
 /// The masters whose US size a spec records (M5, the public sample census), in inches.
-const US_SIZES: [(&str, f64, f64); 30] = [
-    ("ee-fundamental-items.resistor", 0.25, 0.1),
-    ("ee-fundamental-items.capacitor", 0.5, 0.25),
-    ("ee-fundamental-items.inductor", 0.5, 0.0625),
-    ("ee-fundamental-items.dc-source", 0.5208, 0.5208),
-    ("ee-fundamental-items.battery", 0.25, 0.25),
-    ("ee-fundamental-items.ground", 0.5, 0.25),
-    ("ee-fundamental-items.chassis", 0.5, 0.25),
-    ("ee-fundamental-items.antenna", 0.5, 0.25),
-    ("ee-semiconductors.bipolar", 0.5, 0.5),
-    ("ee-switches-relays.relay-contacts", 0.5208, 0.5208),
-    ("ee-switches-relays.fuse", 0.25, 0.125),
-    ("ee-switches-relays.pilot-light", 0.5208, 0.5208),
-    ("ee-transmission-paths.bus-width", 0.5208, 0.5208),
-    ("ee-transmission-paths.3-line-bus", 0.5208, 0.125),
-    ("ee-transmission-paths.4-line-bus", 0.5208, 0.2953),
-    ("ee-transmission-paths.8-line-bus", 0.5208, 1.0),
-    ("ee-ic-components.4x-building-block-top", 0.625, 0.5),
-    ("ee-ic-components.1x-building-block-base", 0.625, 0.125),
-    ("ee-ic-components.ground", 0.5, 0.0),
-    ("ee-ic-components.mux-2", 0.75, 0.75),
-    ("ee-ic-components.mux-4", 0.75, 1.0),
-    ("ee-analog-digital-logic.logic-gate-1", 0.5, 0.375),
-    ("ee-analog-digital-logic.logic-gate-2", 0.5, 0.25),
-    ("ee-analog-digital-logic.inverter", 0.1875, 0.1875),
-    ("ee-analog-digital-logic.buffer", 0.1875, 0.1875),
-    ("ee-analog-digital-logic.flip-flop", 0.3125, 0.375),
-    ("ee-analog-digital-logic.digital-symbol", 0.0469, 0.0469),
-    ("ee-terminals-connectors.terminal-board", 0.1875, 0.375),
-    ("ee-terminals-connectors.m-f-contact", 0.25, 0.0),
-    ("ee-terminals-connectors.m-f-contact-2", 0.25, 0.0),
-];
+static US_SIZES: LazyLock<Vec<(&'static str, f64, f64)>> =
+    LazyLock::new(|| rows("us_sizes", 30).iter().map(|row| (leak(row.get("stencil")), row.f64("width"), row.f64("height"))).collect());
 
 // ---- no standard's name -----------------------------------------------------------------------------------------------------------------
 
 /// The names of standards no shipped word may hold, as whole words in any letter case.
 const STANDARDS: [&str; 4] = ["iec", "ieee", "ansi", "iso"];
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 fn run(s: &mut Session, command: &str, params: Value) -> Value {
     s.execute(command, &params).unwrap_or_else(|e| panic!("{command} {params}: {e}"))
@@ -168,9 +142,10 @@ fn spec_order(stencil: &str) -> Vec<&'static str> {
 
 #[test]
 fn sv1_each_stencil_lists_the_specs_masters_in_order_with_the_junction_left_out() {
+    assert_eq!(STENCILS.len(), 20);
     let mut s = blank("metric");
     let listed = run(&mut s, "stencil.list", json!({}));
-    for (stencil, title, shown, hidden) in STENCILS {
+    for (stencil, title, shown, hidden) in STENCILS.iter().copied() {
         let entry = listed["available"].as_array().unwrap().iter().find(|e| e["id"] == stencil).unwrap_or_else(|| panic!("{stencil}: {listed}"));
         assert_eq!(entry["name"], title, "{stencil}");
         let path: Vec<&str> = entry["category_path"].as_array().unwrap().iter().filter_map(|f| f["name"].as_str()).collect();
@@ -192,8 +167,9 @@ fn sv1_each_stencil_lists_the_specs_masters_in_order_with_the_junction_left_out(
 
 #[test]
 fn sv1_search_finds_each_master_by_its_name() {
+    assert_eq!(STENCILS.len(), 20);
     let mut s = blank("metric");
-    for (stencil, _, _, _) in STENCILS {
+    for (stencil, _, _, _) in STENCILS.iter().copied() {
         let opened = opened(&mut s, stencil);
         for m in opened["masters"].as_array().unwrap() {
             let (id, name) = (m["id"].as_str().unwrap(), m["name"].as_str().unwrap());
@@ -259,17 +235,8 @@ fn dropped_name(s: &mut Session, stencil: Option<&str>, key: &str) -> String {
 fn sv1_a_drawing_that_names_the_reference_master_finds_diacrafts_and_the_renames_are_import_keys() {
     let mut s = blank("metric");
     // Spacing made regular, abbreviations written out, a dash closed up: the reference's name drops DiaCraft's master.
-    for (stencil, key, name) in [
-        ("ee-qualifying-symbols", "3-phase  delta 1", "3-phase delta 1"),
-        ("ee-qualifying-symbols-classic", " 6-phase  fork", "6-phase fork"),
-        ("ee-ic-components", "2 - 4 decoder", "2-4 decoder"),
-        ("ee-composite-assemblies", "Fire ext. actuator", "Fire extinguisher actuator"),
-        ("ee-maps-charts", "Radio  station 1", "Radio station 1"),
-        ("ee-transformers-windings", "Pot. trans. 3 windings", "Potential transformer 3 windings"),
-        ("ee-transformers-windings", "1-phase induction volt. reg.", "1-phase induction voltage regulator"),
-        ("ee-transmission-paths-classic", "Junction/ crossing", "Junction/crossing"),
-        ("ee-fundamental-items", "Resistor", "Resistor"),
-    ] {
+    for row in rows("renamed", 9) {
+        let (stencil, key, name) = (row.get("stencil"), row.get("key"), row.get("name"));
         assert_eq!(dropped_name(&mut s, Some(stencil), key), name, "{key}");
     }
     // The maker's word is an import key only: a drop finds the master, a search and a listing never show the word.
@@ -283,13 +250,8 @@ fn sv1_a_drawing_that_names_the_reference_master_finds_diacrafts_and_the_renames
 
 #[test]
 fn a_classic_stencil_holds_its_own_masters_at_their_own_sizes_and_takes_its_reference_title() {
-    for (classic, current) in [
-        ("ee-fundamental-items-classic", "ee-fundamental-items"),
-        ("ee-semiconductors-classic", "ee-semiconductors"),
-        ("ee-switches-relays-classic", "ee-switches-relays"),
-        ("ee-transmission-paths-classic", "ee-transmission-paths"),
-        ("ee-qualifying-symbols-classic", "ee-qualifying-symbols"),
-    ] {
+    for row in rows("classic", 5) {
+        let (classic, current) = (row.get("stencil"), row.get("current"));
         let mut s = blank("metric");
         let classic_masters = ids(&opened(&mut s, classic)["masters"]);
         let current_masters = ids(&opened(&mut s, current)["masters"]);
@@ -354,7 +316,9 @@ fn dropped_size(doc: &Document, p: u32, id: u32, one_d: bool) -> (f64, f64) {
 
 #[test]
 fn sv2_a_us_drawing_drops_the_recorded_us_sizes_and_the_metric_size_elsewhere() {
-    for (stencil, _, _, _) in STENCILS {
+    assert_eq!(STENCILS.len(), 20);
+    assert_eq!(US_SIZES.len(), 30);
+    for (stencil, _, _, _) in STENCILS.iter().copied() {
         for master in spec_order(stencil) {
             let us = US_SIZES.iter().find(|(m, _, _)| *m == master).map(|(_, w, h)| (*w, *h));
             let metric = metric_size(master);
@@ -396,10 +360,7 @@ fn check_master(master: &str, wants: &[(&str, Want)]) -> Vec<String> {
                 let (got, _) = dropped_size(&doc, p, id, true);
                 (!near(got, l, 6e-4)).then(|| format!("{got:.4} in long"))
             }
-            Want::Points(n, places, more) => {
-                let points = connection_points(&doc, p, id);
-                // The spec's places are fractions of the shape's own width and height, so they are read in its own frame: a turned drop turns its points on the page.
-                let (w, h) = (cell(&doc, p, id, "Width").unwrap_or(0.0), cell(&doc, p, id, "Height").unwrap_or(0.0));
+            Want::Points(n, places, more) => check_points(&doc, p, id, n, places, more),
             Want::Data(labels) => {
                 let listed = run(&mut s, "shapedata.list", json!({ "id": id, "hidden": true }));
                 let got: Vec<&str> = listed["fields"].as_array().unwrap().iter().filter_map(|f| f["label"].as_str()).collect();
@@ -436,10 +397,16 @@ fn check_master(master: &str, wants: &[(&str, Want)]) -> Vec<String> {
     bad
 }
 
+/// The count and places of a master's connection points, with the way each faces, checked against one vector: what is wrong, if anything.
+fn check_points(doc: &Document, p: u32, id: u32, n: usize, places: &[Place], more: bool) -> Option<String> {
+    let near = |a: f64, b: f64, slack: f64| (a - b).abs() <= slack;
+    let points = connection_points(doc, p, id);
+    // The spec's places are fractions of the shape's own width and height, so they are read in its own frame: a turned drop turns its points on the page.
+    let (w, h) = (cell(doc, p, id, "Width").unwrap_or(0.0), cell(doc, p, id, "Height").unwrap_or(0.0));
     let share = |k: usize| {
         let row = || diacraft_doc::RowKey::Ix(u32::try_from(k).unwrap());
-                    let x = row_cell(&doc, p, id, "Connection", row(), "X").unwrap_or(f64::NAN);
-                    let y = row_cell(&doc, p, id, "Connection", row(), "Y").unwrap_or(f64::NAN);
+        let x = row_cell(doc, p, id, "Connection", row(), "X").unwrap_or(f64::NAN);
+        let y = row_cell(doc, p, id, "Connection", row(), "Y").unwrap_or(f64::NAN);
         (if w == 0.0 { 0.0 } else { x / w }, if h == 0.0 { 0.0 } else { y / h })
     };
     if points.len() != n {
@@ -456,8 +423,8 @@ fn check_master(master: &str, wants: &[(&str, Want)]) -> Vec<String> {
                 break;
             }
             if let Some(dir) = facing {
-                            let dx = row_cell(&doc, p, id, "Connection", rows.clone(), "DirX").unwrap_or(0.0);
-                            let dy = row_cell(&doc, p, id, "Connection", rows, "DirY").unwrap_or(0.0);
+                let dx = row_cell(doc, p, id, "Connection", rows.clone(), "DirX").unwrap_or(0.0);
+                let dy = row_cell(doc, p, id, "Connection", rows, "DirY").unwrap_or(0.0);
                 let (gx, gy) = unit((dx, dy));
                 let (wx, wy) = unit(*dir);
                 if !(near(gx, wx, 1e-3) && near(gy, wy, 1e-3)) {
@@ -469,6 +436,7 @@ fn check_master(master: &str, wants: &[(&str, Want)]) -> Vec<String> {
         wrong
     }
 }
+
 /// Runs every vector of the stencils `which` and gathers what is wrong.
 fn vectors_of(which: &[&str]) {
     let mut by_master: BTreeMap<&str, Vec<(&str, Want)>> = BTreeMap::new();
@@ -542,7 +510,8 @@ fn names_a_standard(text: &str) -> Option<&'static str> {
 fn no_listing_tooltip_or_search_answer_of_the_family_names_a_standard_or_claims_conformance() {
     let mut s = blank("metric");
     let listed = run(&mut s, "stencil.list", json!({}));
-    for (stencil, _, _, _) in STENCILS {
+    assert_eq!(STENCILS.len(), 20);
+    for (stencil, _, _, _) in STENCILS.iter().copied() {
         let entry = listed["available"].as_array().unwrap().iter().find(|e| e["id"] == stencil).unwrap();
         assert_eq!(names_a_standard(&entry.to_string()), None, "{stencil}: {entry}");
         let opened = opened(&mut s, stencil);
@@ -571,7 +540,8 @@ fn steps_of(s: &Session) -> usize {
 
 #[test]
 fn a_drop_is_one_undo_step_and_a_menu_item_with_no_known_effect_changes_nothing() {
-    for (stencil, _, _, _) in STENCILS {
+    assert_eq!(STENCILS.len(), 20);
+    for (stencil, _, _, _) in STENCILS.iter().copied() {
         for master in spec_order(stencil) {
             let mut s = blank("metric");
             let before = steps_of(&s);
@@ -598,7 +568,8 @@ fn a_drop_is_one_undo_step_and_a_menu_item_with_no_known_effect_changes_nothing(
 fn the_first_master_and_a_group_of_each_stencil_save_and_reopen_as_diacraft_vsdx_and_odg() {
     let dir = std::env::temp_dir().join(format!("b13-saves-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    for (stencil, _, _, _) in STENCILS {
+    assert_eq!(STENCILS.len(), 20);
+    for (stencil, _, _, _) in STENCILS.iter().copied() {
         let order = spec_order(stencil);
         for master in [order[0], order[order.len() / 2], order[order.len() - 1]] {
             for ext in ["diacraft", "vsdx", "odg"] {
@@ -651,7 +622,7 @@ fn the_electrical_templates_are_listed_and_open_their_stencils() {
 
 // ---- the text block's least size -------------------------------------------------------------------------------------------------------
 
-/// CodeRabbit s8-27 #7: a part's text block is at least half an inch wide however narrow the part is made, not only as it drops.
+/// A part's text block is at least half an inch wide however narrow the part is made, not only as it drops.
 #[test]
 fn a_halved_part_keeps_its_text_block_half_an_inch_wide() {
     let mut s = blank("us");

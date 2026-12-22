@@ -6,8 +6,8 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Page, Shape, ShapeList, ShapeType, SharedVec};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::write_core::num_of;
-use crate::write_new::rectangle;
+use crate::write::plan::write_core::num_of;
+use crate::write::shapes::write_new::rectangle;
 
 fn cell(value: f64) -> Cell {
     Cell::read(None, Some(&value.to_string()), Some("IN"), None, &mut 1_000)

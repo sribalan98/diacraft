@@ -9,11 +9,16 @@ The Data tab is about the data shapes hold: bringing it in from a file, showing 
 
 ## Create from Data and External Data {#import}
 
-[Quick Import](ctl:QuickDataLinkDataToShapes) brings a workbook or a text file into the drawing in one step, and [Custom Import](ctl:DataLinkDataToShapes) lets you choose the sheet, the columns and the rows. See [Import data from a file](topic:import-data). [Refresh All](ctl:RefreshMenu) reads the files of the data sets again and updates the linked shapes: see [Refresh data from its file](topic:refresh-data). **Create** is not available yet: DiaCraft does not build a drawing from data or read a database. A script or an agent can [refresh a data set](topic:data-sets#refresh) from its file too. You can also type the data into shapes yourself: see [Keep data in a shape](topic:shape-data). To build an organization chart from a list of people, use the **Organization Chart Wizard** in File, New, which reads a file of employees: see [Start a drawing from a template](topic:start-from-template#template-setup).
+- [Quick Import](ctl:QuickDataLinkDataToShapes) brings a workbook or a text file into the drawing in one step.
+- [Custom Import](ctl:DataLinkDataToShapes) lets you choose the sheet, the columns and the rows. See [Import data from a file](topic:import-data).
+- [Refresh All](ctl:RefreshMenu) reads the files of the data sets again and updates the linked shapes: see [Refresh data from its file](topic:refresh-data). A script or an agent can [refresh a data set](topic:data-sets#refresh) from its file too.
+- **Create** is greyed, and its tip says "Not available yet": DiaCraft does not build a drawing from data or read a database.
+
+You can also type the data into shapes yourself: see [Keep data in a shape](topic:shape-data). To build an organization chart from a list of people, use the **Organization Chart Wizard** in File, New. It reads a file of employees: see [Start a drawing from a template](topic:start-from-template#template-setup).
 
 ## Data Graphics {#data-graphics}
 
-[Data Graphics](ctl:DataGraphicCalloutsGallery) puts a graphic under the shapes selected: one of 16 styles, five of which show a field of the shape and change as the field changes. **No Data Graphic** takes it off. It is greyed while the page has no shapes. See [Show a shape's data as a graphic](topic:data-graphics).
+[Data Graphics](ctl:DataGraphicCalloutsGallery) puts a graphic under the shapes selected, in one of 16 styles. Five of the styles show a field of the shape and change as the field changes. **No Data Graphic** takes it off. It is greyed while the page has no shapes. See [Show a shape's data as a graphic](topic:data-graphics).
 
 [Position](ctl:DataGraphicPosition) moves the item of the field you chose in [Data Graphic Fields](ctl:DataOptionsPane) on the shapes selected, and [Configure](ctl:DataGraphicsConfigure) opens its settings in the **Edit Item** dialog. Both are greyed while no shape is selected. See [Change a field's item](topic:data-graphics#configure).
 
@@ -23,7 +28,7 @@ The Data tab is about the data shapes hold: bringing it in from a file, showing 
 
 - With nothing selected, it spaces the shapes that connectors join, and loose shapes stay where they are. A gap up to four times the spacing closes to the spacing, and a wider gap is kept.
 - With shapes selected that no connector joins, every gap between them closes to the spacing.
-- With a joined shape selected, it works on that shape's whole chain: the gaps next to the shapes you selected close, and the rest of the chain moves along with them.
+- With a joined shape selected, it works on that shape's whole chain. The gaps next to the shapes you selected close, and the rest of the chain moves along with them.
 - The shapes keep their rows and columns: the first column and the top row stay where they are.
 - A data graphic counts as part of its shape, so graphics do not run into the next shape.
 
@@ -50,4 +55,9 @@ A page with no data graphic of your own has nothing for a legend to show, and In
 
 ## Advanced Data Linking {#linking}
 
-[Link Data](ctl:DataAutomaticallyLink) links the rows of a data set to shapes by what the shapes say: see [Link shapes to rows of data](topic:link-data). It is greyed until the drawing holds a data set: to make one, see [Import data from a file](topic:import-data). [Advanced Data Graphics](ctl:DataGraphicsGallery) opens the data graphics gallery above three rows. **Create New Data Graphic...** and **Edit Data Graphic...** open the dialog that makes or changes a data graphic of your own: see [Edit or make a data graphic of your own](topic:edit-data-graphic). **Apply after Linking Data to Shapes** is a check mark: while it is on, a shape you link to a row of data gets a data graphic.
+[Link Data](ctl:DataAutomaticallyLink) links the rows of a data set to shapes by what the shapes say: see [Link shapes to rows of data](topic:link-data). It is greyed until the drawing holds a data set: to make one, see [Import data from a file](topic:import-data).
+
+[Advanced Data Graphics](ctl:DataGraphicsGallery) opens the data graphics gallery above three rows:
+
+- **Create New Data Graphic...** and **Edit Data Graphic...** open the dialog that makes or changes a data graphic of your own. See [Edit or make a data graphic of your own](topic:edit-data-graphic).
+- **Apply after Linking Data to Shapes** is a check mark. While it is on, a shape you link to a row of data gets a data graphic.

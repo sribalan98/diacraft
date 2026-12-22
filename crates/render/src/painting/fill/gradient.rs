@@ -1,7 +1,18 @@
+//! Gradients.
+//!
+//! A gradient is laid over a **box**: the extents of the shape's fillable paths in the gradient's frame, the shape's frame when it
+//! turns with the shape (`RotateGradientWithShape` 1) and the page's when not. Linear (direction 0) is laid out in the
+//! box's unit square (`linear_rate`). Radial (1 to 7) is the distance in shares of the box from the origin of the table over the distance to
+//! the farthest corner, so its bands are ellipses on a box that is not square. Rectangular (8 to 12) is stepped in nested rectangles, as the
+//! rasteriser has no such gradient, and along the path (13) paints as direction 10 (the fallback). Colours blend as the straight RGB
+//! bytes and alpha, not premultiplied.
 
 use diacraft_color::Rgba;
 use kurbo::{Affine, Point, Rect, Vec2};
 
+use crate::cells::style::{GRADIENT_ANGLE_SIGN, GradientSpec, Stop};
+use crate::frames::limits::RECT_GRADIENT_BANDS;
+use crate::painting::target::{Gradient, GradientKind, GradientStop, Paint};
 
 /// The side of a box, as a share of the other, under which it has no unit square to lay a linear gradient out in: a straight line's box, whose height is
 /// 0 or only rounding noise.
@@ -59,6 +70,13 @@ pub(crate) fn colour_at(stops: &[Stop], t: f64) -> Rgba {
 fn with_stops(kind: GradientKind, stops: &[Stop]) -> Gradient {
     Gradient { kind, stops: stops.iter().map(|s| GradientStop { offset: s.pos, color: s.color }).collect() }
 }
+
+/// How `t` of a linear gradient at `angle` grows along x and y of a box `w` by `h`, per unit of the frame (x right, y up)
+/// `t = 0.5 + (u - 0.5) cos a + SIGN (v - 0.5) sin a`, with `u` and `v` shares of the box from its lower left, so the bands lean with a box
+/// that is not square; `SIGN` is [`GRADIENT_ANGLE_SIGN`](crate::cells::style::GRADIENT_ANGLE_SIGN). When `square_bands` (another program's gradient
+/// from an `.odg`, `odf_gradient.rs`) the bands are square to the angle and reach from corner to corner:
+/// `t = 0.5 + (p - centre) . d / (W|cos a| + H|sin a|)`. A box with no extent one way (a straight line's stroke) runs the stops along the
+/// other way, over its length. `None` for a box with no extent either way, and where the numbers do not make a gradient.
 fn linear_rate(angle: f64, w: f64, h: f64, square_bands: bool) -> Option<Vec2> {
     let (cos, sin) = (angle.cos(), GRADIENT_ANGLE_SIGN * angle.sin());
     let rate = if !square_bands && w.min(h) > w.max(h) * NO_EXTENT {
@@ -119,3 +137,5 @@ pub(crate) fn build(spec: &GradientSpec, frame_box: Rect, frame_to_paper: Affine
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/painting/fill/gradient/tests.rs"]
+mod tests;

@@ -1,3 +1,9 @@
+//! The words Ignore All put aside for the open drawing.
+
+use std::collections::HashSet;
+
+use super::{DictError, MAX_DICT_WORDS, check_word, word_key};
+
 /// The words Ignore All put aside for the open drawing. It is not saved, and another drawing starts with an empty one.
 #[derive(Debug, Default)]
 pub struct IgnoreList {
@@ -41,3 +47,4 @@ impl IgnoreList {
     pub fn clear(&mut self) {
         self.keys.clear();
     }
+}

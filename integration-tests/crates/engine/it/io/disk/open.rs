@@ -1,5 +1,5 @@
 //! `file.open`: a VSDX package built in code (`diacraft-testkit`), opened from disk through the command. Every way it can fail leaves the
-//! open document as it was (the M2 plan's Review Focus 5).
+//! open document as it was.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -373,7 +373,7 @@ fn a_socket_is_refused_as_not_a_file_without_being_opened() {
 }
 
 /// A package that makes the reader warn more than the open lists, under an extension that is not its type: the open lists 20 warnings, **the extension's note first** and the
-/// reader's after it (it listed 21 when the note was put in after the cap), and the count is the whole (the review item 4).
+/// reader's after it, and the count is the whole.
 #[test]
 fn an_open_lists_twenty_warnings_with_the_extension_note_first_and_counts_them_all() {
     let dir = Dir::new();

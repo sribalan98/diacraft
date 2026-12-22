@@ -46,20 +46,30 @@ A drawing can have other documents open beside it: a stencil you are editing, or
 - `document.activate` makes a document the active one, as clicking its window does. Nothing is changed in either document, and there is no undo step. A stencil has no page to show, so it is never made active.
 - `document.run` runs one command in a document and puts the active document back when it ends. The step the command makes is in that document's undo steps. `document.run` of `edit.undo` takes back that document's last step.
 
-A command that fails inside `document.run` leaves every document as it was. The command may not open, close or switch documents: `document.activate`, `document.run`, `file.new`, `file.open` and the commands that open, close or save a master window or a stencil are refused in words. A stencil you are editing is made with `stencil.new` or `stencil.edit`, saved with `stencil.save` or `stencil.save_as`, and closed with `stencil.close`: each takes the stencil's id. Inside a stencil, `file.save`, `file.save_as` and the commands that add, copy, move or delete pages are refused, and the reason names the stencil commands.
+A command that fails inside `document.run` leaves every document as it was. The command may not open, close or switch documents. `document.activate`, `document.run`, `file.new`, `file.open` and the commands that open, close or save a master window or a stencil are refused in words.
 
-A master window has one page, and it is saved with its drawing. While a master window is the active document, `file.save`, `file.save_as` and the commands that add, copy, move or delete pages are refused with the reason. `file.new` and `file.open` are refused while any master window is open, whichever document is active. At most 8 master windows are open at once, and an undo history of a document other than the drawing keeps its last 200 steps.
+A stencil you are editing is made with `stencil.new` or `stencil.edit`, saved with `stencil.save` or `stencil.save_as`, and closed with `stencil.close`: each takes the stencil's id. Inside a stencil, `file.save`, `file.save_as` and the commands that add, copy, move or delete pages are refused, and the reason names the stencil commands.
+
+A master window has one page, and it is saved with its drawing. While a master window is the active document, `file.save`, `file.save_as` and the commands that add, copy, move or delete pages are refused with the reason.
+
+`file.new` and `file.open` are refused while a master window of the drawing is open, whichever document is active, and while the active document is a master window of a stencil. `window.recent` with `action: open` is refused in the same way.
+
+At most 8 master windows are open at once, and an undo history of a document other than the drawing keeps its last 200 steps.
 
 What you copy in one document you can paste in another: the clipboard goes with you when you switch.
 
 ## Keep its files to your folders {#folders}
 
-With no limits, the agent's commands can open and save any file you can. To keep them to folders you choose, add these arguments after `--headless`, each followed by a folder:
+With no limits, the agent's commands can open and save any file you can, except one on a network share or a device path. The agent reaches a share only when you give a folder that lies on it; what you do yourself reaches it as usual.
+
+To keep the agent's files to folders you choose, add these arguments after `--headless`, each followed by a folder:
 
 - `--automation-read-root` for the files it may open: drawings, stencils, templates and pictures.
 - `--automation-write-root` for the files it may save, export and print to.
 
-Once you give one of them, a kind you leave out grants nothing: a read folder alone lets the agent open files and never save one. A path outside the folders is refused in words, and the server tells the client which folders it has. For an agent working in the window, give the same arguments to `diacraft` after `--control 7997` instead.
+Once you give one of them, a kind you leave out grants nothing: a read folder alone lets the agent open files and never save one. A path outside the folders is refused in words, and the server tells the client which folders it has.
+
+For an agent working in the window, give the same arguments to `diacraft` after `--control 7997` instead.
 
 > Run an agent with no folders only when you trust it with all your files. The control channel has no password: turn it on only while an agent drives the window.
 

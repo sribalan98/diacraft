@@ -1,4 +1,4 @@
-//! The shape data sets of a drawing ride in an `.odg`, in an item of DiaCraft's document file, since OpenDocument has no place for them
+//! The shape data sets of a drawing ride in an `.odg`, in an item of DiaCraft's document file, since OpenDocument has no place for them.
 //! Every element and attribute of comes back, so a VSDX file saved as an `.odg` and back writes the part it had.
 
 use std::sync::Arc;
@@ -6,8 +6,8 @@ use std::sync::Arc;
 use diacraft_doc::{Document, RawAttrs, SetField, ShapeDataSet, ShapeDataSets};
 use diacraft_odg::{Limits, OriginalPackage, ReadReport, WriteOptions, Written, read, write_with};
 
-use crate::carry::written;
-use crate::model_write::blank;
+use crate::ext::carry::written;
+use crate::write::model::document::model_write::blank;
 
 fn field(row: &str, kind: &str, lang: &str) -> SetField {
     SetField::new(row, |cell| match cell {

@@ -1,3 +1,6 @@
+//! The keys of a style as they are set, piece by piece, in the order of [`Key`].
+
+use super::{Key, Spec, Ty, Val, colour, keys, named};
 
 /// What a value of a key, read as the key reads it, comes to.
 enum Typed {
@@ -9,10 +12,18 @@ enum Typed {
     Set(Val),
 }
 
+/// The keys of a style as they are set, piece by piece, in the order of [`Key`].
+pub(super) struct Resolver {
+    pub(super) vals: Vec<(Key, Val)>,
+    /// The keys that had a bad value, each once, in the order they were met.
+    pub(super) bad: Vec<Key>,
+    pub(super) seen_bad: [bool; Key::COUNT],
+    pub(super) max_number: f64,
 }
 
 impl Resolver {
     /// Sets `key` to `value` as the key reads it, or takes it away.
+    pub(super) fn set(&mut self, key: Key, value: &str, text: Val) {
         let new = match typed(key, value, text, self.max_number) {
             Typed::Remove => None,
             Typed::Set(val) => Some(val),
@@ -39,12 +50,14 @@ impl Resolver {
     }
 
     /// A pair of the stylesheet's, whose value is a text of its own.
+    pub(super) fn set_static(&mut self, key: &str, value: &'static str) {
         if let Some(key) = Key::from_name(key) {
             self.set(key, value, Val::Static(value));
         }
     }
 
     /// The pairs of a named style: those of the style it extends, then its own.
+    pub(super) fn apply_named(&mut self, style: &named::Named) {
         let base = style.extends.and_then(named::find).map_or(&[][..], |base| base.pairs);
         for (key, value) in base.iter().chain(style.pairs) {
             self.set_static(key, value);
@@ -68,4 +81,3 @@ fn typed(key: Key, value: &str, text: Val, max: f64) -> Typed {
         Ty::OneOf(_) => Typed::Bad(None),
     }
 }
-

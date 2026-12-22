@@ -1,43 +1,48 @@
-//! What a shape's own automatic style carries of tier 2, as a value: the cells, sections and text the reader would not rebuild from the shape's native
-//! markup, and the few fields of the shape that are no cell (the last row of "Styles"; the proposal), with the encoding
-//! of each in the attributes of [`super::names`] and the inverse.
+//! What a shape's own automatic style carries of tier 2, as a value ([`Tier2`]): the cells, sections and text the reader would not rebuild from the
+//! shape's native markup, and the few fields of the shape that are no cell, with their encoding in the attributes of [`super::names`] ([`encode`])
+//! and the inverse ([`decode`], [`apply`]).
 //!
-//! **The fragments.** A group of cells, one section and a text are each one attribute whose value is XML text: a `Sheet` element holding `Cell`
-//! elements (`cells`), a `Sheet` holding one `Section` (`s-...`), or a `Text` element. They are the elements the codec of the ShapeSheet writes and
-//! reads (`diacraft-sheetxml`), in no namespace, so that everything a sheet keeps of a cell, a row and a section (a formula, a value, a unit, an error,
-//! attributes, the content of a cell, the unknown nodes of a section) is carried by the code that carries it in a drawing of the other format. The
-//! text is escaped once more as the value of an attribute, which LibreOffice keeps exactly.
+//! **The fragments** are XML text: a `Sheet` of `Cell` elements (`cells`), a `Sheet` of one `Section` (`s-...`) or a `Text`, in no namespace, written
+//! and read by the ShapeSheet codec (`diacraft-sheetxml`), so that whatever a sheet keeps of a cell, a row and a section rides. LibreOffice
+//! keeps the escaped value exactly.
 //!
-//! **Costs.** Every fragment is charged by its bytes before it is parsed, parsed within the container's caps for a tree, read by a sheet reader whose
-//! budgets are the document's own (cells and items are taken from the reader's totals afterwards, by what the sheet reader spent), and never kept
-//! longer than the shape that holds it.
+//! **Costs.** A fragment is charged by its bytes before it is parsed, parsed within the container's caps for a tree, read by a sheet reader whose
+//! budgets are the document's own, and never kept longer than the shape that holds it.
+mod bare;
+mod glue;
+mod read_state;
+mod tier2;
 
 use std::sync::Arc;
 
 use diacraft_container::xml::{El, Node};
 use diacraft_doc::{CellName, Cells, RawNode, Section, SectionKey, ShapeType, Sheet, Text, TextPart};
 use diacraft_sheetxml::passthrough::{canonical_u32, raw_element};
-use diacraft_sheetxml::{Caps, Cx, Scope, SheetReader, Vocabulary, Warnings};
+use diacraft_sheetxml::{Cx, Scope};
 
 use super::names::{self, Gone};
 use crate::error::OdgError;
 use crate::read::Reader;
+pub(crate) use bare::Bare;
+pub(crate) use glue::Glue;
+pub(crate) use read_state::ReadState;
+pub(crate) use tier2::Tier2;
 
 /// The most one attribute of the extension may hold, in bytes: a section is refused past it by the writer (the reader reads what a file holds up to
 /// the container's cap for an attribute, a megabyte).
 pub(crate) const MOST_ITEM_BYTES: usize = 512 * 1024;
 
 /// The most attributes of the extension one style is read with: a section each, a fingerprint for each section (tier 3 fingerprints the `Geometry` sections, a
-/// subset of them), and the fixed names (the sixteen of and the text's, the names', the master link's and the eleven cells' fingerprints).
+/// subset of them), and the fixed names (sixteen, and the text's, the names', the master link's and the eleven cells' fingerprints).
 pub(crate) const MOST_ATTRIBUTES: usize = 2 * diacraft_doc::MAX_SECTIONS_PER_SHEET + 32;
 
 /// The most glue a segment has: one for each end.
 const MOST_GLUE: usize = 2;
 
-/// One end glued to a connector or a line (Q-CG1): the markup cannot say such glue, so the end is written free and its `Connect` row is carried in DiaCraft's data. The row is
-    fn token(&self) -> String {
-    fn parse(token: &str) -> Option<Glue> {
-            || self.gone.iter().any(|g| matches!(g, super::names::Gone::Section(k) if Tier2::TEXT_ROWS.contains(&k.name.as_str())))
+/// The state the attribute families of [`decode`] read into.
+struct Decode<'a, 'r> {
+    r: &'a mut Reader<'r>,
+    t: Tier2,
 }
 
 // ------------------------------------------------------------------------------------------------------------------ writing
@@ -172,7 +177,7 @@ fn parse_fragment(r: &mut Reader<'_>, text: &str) -> Result<Option<El>, OdgError
 /// Reads a `Sheet` fragment through the document's sheet reader and charges the reader's totals for what it spent: its cells, its items, and **the bytes it priced the
 /// model it made at** beyond what the fragment's text paid. The text alone was the charge before, and a cell's formula is not its text: counted, a cell of a
 /// formula of 5,000 arguments kept 280 KB for the 10 KB of its text, and was charged a ninth of what the law of the memory tests asks
-/// (`tests/it/memory_counted.rs`). The sheet reader prices what it makes as the VSDX reader does (the strings, the nodes of a formula's tree, with its margin).
+/// (`integration-tests/crates/odg/it/read/memory_counted.rs`). The sheet reader prices what it makes as the VSDX reader does (the strings, the nodes of a formula's tree, with its margin).
 fn read_sheet_fragment(r: &mut Reader<'_>, text: &str) -> Result<Option<Sheet>, OdgError> {
     let Some(el) = parse_fragment(r, text)? else { return Ok(None) };
     if el.name != "Sheet" {
@@ -270,17 +275,39 @@ fn read_record(r: &mut Reader<'_>, value: &str) -> Result<Option<String>, OdgErr
 /// that does not read is a warning and is left out, never an error (a file that was edited by hand, or by a newer DiaCraft, is read as far as it
 /// can be). An error is only a cap passed.
 pub(crate) fn decode(r: &mut Reader<'_>, pairs: &[(String, String)]) -> Result<Tier2, OdgError> {
-    let mut t = Tier2::default();
-    let number = |v: &str| canonical_u32(v);
+    let mut state = Decode { r, t: Tier2::default() };
     for (local, value) in pairs {
-        match local.as_str() {
-            names::ID => t.id = number(value),
-            names::NAME => t.name = Some(value.clone()),
-            names::NAME_U => t.name_u = Some(value.clone()),
-            names::MASTER => t.master = number(value),
-            names::MASTER_SHAPE => t.master_shape = number(value),
+        if identity(&mut state, local, value)? {
+            continue;
+        }
+        if fragments(&mut state, local, value)? {
+            continue;
+        }
+        if glue_and_gone(&mut state, local, value)? {
+            continue;
+        }
+        if fingerprints(&mut state, local, value)? {
+            continue;
+        }
+        if sections(&mut state, local, value)? {
+            continue;
+        }
+        state.r.keep("diacraft_attribute");
+    }
+    Ok(state.t)
+}
+
+/// Identity and the shape's own fields: `id`, `name`, `name-u`, `master`, `master-shape`, `type`, the member positions and the inherited extrusion.
+fn identity(state: &mut Decode<'_, '_>, local: &str, value: &str) -> Result<bool, OdgError> {
+    let Decode { r, t } = state;
+    match local {
+        names::ID => t.id = canonical_u32(value),
+        names::NAME => t.name = Some(value.to_owned()),
+        names::NAME_U => t.name_u = Some(value.to_owned()),
+        names::MASTER => t.master = canonical_u32(value),
+        names::MASTER_SHAPE => t.master_shape = canonical_u32(value),
         // Only a guide is carried: any other kind is a kind the reader gives from the markup, and is left out with a warning.
-            names::TYPE => match value.as_str() {
+        names::TYPE => match value {
             "Guide" => t.kind = Some(ShapeType::Guide),
             _ => r.warn("diacraft_tier2_unreadable", || "a shape's DiaCraft type is not one this build reads, and is left out".to_owned()),
         },
@@ -288,11 +315,20 @@ pub(crate) fn decode(r: &mut Reader<'_>, pairs: &[(String, String)]) -> Result<T
             // The recognised encoding is bounded. A malformed or newer record supplies no position evidence.
             if value.len() <= 256 {
                 r.take_bytes(value.len())?;
-                    t.member_positions = Some(value.clone());
-                }
+                t.member_positions = Some(value.to_owned());
             }
-            // Read as it is, and judged by the reader of the shape (`read::extrude`).
+        }
+        // Read as it is, and judged by the reader of the shape (`read::elements::extrude`).
         names::INHERITED_EXTRUSION => t.inherited_extrusion = read_record(r, value)?,
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The fragments: the cells, the text, the VSDX data, the foreign data and the kept markup.
+fn fragments(state: &mut Decode<'_, '_>, local: &str, value: &str) -> Result<bool, OdgError> {
+    let Decode { r, t } = state;
+    match local {
         names::CELLS => match read_sheet_fragment(r, value)? {
             Some(sheet) => {
                 for (name, cell) in sheet.cells {
@@ -326,6 +362,15 @@ pub(crate) fn decode(r: &mut Reader<'_>, pairs: &[(String, String)]) -> Result<T
                 }
             }
         }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The glue and the gone tokens: the ends the element cannot say, and what the reader rebuilt and the model does not have.
+fn glue_and_gone(state: &mut Decode<'_, '_>, local: &str, value: &str) -> Result<bool, OdgError> {
+    let Decode { r, t } = state;
+    match local {
         // The glue of an end the element cannot say: at most one for each end, and a token that reads as none is left out with a warning.
         names::CONNECTS => {
             for token in value.split_ascii_whitespace().take(MOST_GLUE) {
@@ -349,26 +394,33 @@ pub(crate) fn decode(r: &mut Reader<'_>, pairs: &[(String, String)]) -> Result<T
                 }
             }
         }
-            // A fingerprint of tier 3 is read as it is, and judged by the reader of the shape (`tier3::judge`): decoding says nothing of it.
-            other if super::fingerprint::Key::parse(other).is_some() => {
-                r.take_items(1)?;
-                t.fps.insert(other.to_owned(), value.clone());
-            }
-            other => match names::section_of_attr(other) {
-                Some(key) => match read_sheet_fragment(r, value)? {
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+/// The fingerprints of tier 3: read as they are, and judged by the reader of the shape (`tier3::judge`): decoding says nothing of them.
+fn fingerprints(state: &mut Decode<'_, '_>, local: &str, value: &str) -> Result<bool, OdgError> {
+    if super::fingerprint::Key::parse(local).is_none() {
+        return Ok(false);
+    }
+    state.r.take_items(1)?;
+    state.t.fps.insert(local.to_owned(), value.to_owned());
+    Ok(true)
+}
+
+/// The sections, each named by its attribute's local name and holding the section its name says.
+fn sections(state: &mut Decode<'_, '_>, local: &str, value: &str) -> Result<bool, OdgError> {
+    let Some(key) = names::section_of_attr(local) else { return Ok(false) };
+    let Decode { r, t } = state;
+    match read_sheet_fragment(r, value)? {
         Some(sheet) => match sheet.sections.into_iter().find(|s| s.name == key.name && s.ix == key.ix) {
             Some(section) => t.sections.push(section),
-                        None => {
-                            r.warn("diacraft_tier2_unreadable", || "a shape's DiaCraft section holds another section than its name says".to_owned())
-                        }
+            None => r.warn("diacraft_tier2_unreadable", || "a shape's DiaCraft section holds another section than its name says".to_owned()),
         },
         None => r.warn("diacraft_tier2_unreadable", || "a shape's DiaCraft section does not read, and is left out".to_owned()),
-                },
-                None => r.keep("diacraft_attribute"),
-            },
-        }
     }
-    Ok(t)
+    Ok(true)
 }
 
 // ------------------------------------------------------------------------------------------------------------------ applying
@@ -480,14 +532,5 @@ pub(crate) fn apply(t: Tier2, shape: &mut diacraft_doc::Shape, sheet: &mut Sheet
 }
 
 #[cfg(test)]
-mod tests {
-    /// The bytes of a fragment are charged before it is parsed, in the writer's decode too (P1): the reader of a style charges the
-        let gone = vec![
-            Gone::Section(SectionKey::new("S1", None)),
-            Gone::Section(SectionKey::new("S4", None)),
-            Gone::Section(SectionKey::new("Nothing", None)),
-        ];
-        assert!(!Bare.reads(Some(super::names::URN)));
-    }
-    fn glue(begin: bool, to_sheet: u32) -> Glue {
-}
+#[path = "../../../../unit-tests/crates/odg/src/ext/payload/tests.rs"]
+mod tests;

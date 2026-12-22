@@ -1,3 +1,18 @@
+//! The cells a conversion gives, by where they go.
+
+use super::super::styles::{File, Kind, P, Tab};
+use super::super::texts::StyleTexts;
+use super::super::typed::{LineHeight, Size, Spacing, Typed};
+use crate::error::OdgError;
+use crate::read::Reader;
+use crate::read::styling::props::Base;
+use crate::read::styling::props::Own;
+use crate::read::styling::props::View;
+use crate::read::values::cells;
+use diacraft_doc::Cell;
+use diacraft_fonts::script::FontSlot;
+use std::rc::Rc;
+
 /// The cells a conversion gives, by where they go.
 #[derive(Default, Debug)]
 pub(crate) struct Out {
@@ -17,6 +32,18 @@ pub(crate) struct Out {
     /// The arrow cells (`BeginArrow`, `EndArrow`) whose marker is not one of DiaCraft's own, so that the cell holds the stand-in 4: tier 3 tells such a marker from
     /// DiaCraft's own number 4, which the cell holds too.
     pub other_ends: Vec<&'static str>,
+}
+
+/// What the character cells are made from: the style texts, the view, the properties the conversion owns, the size, the base values, the
+/// script type of the letters and the cells' output.
+pub(crate) struct CharacterInput<'a, 'b, 'o> {
+    pub(crate) texts: &'b mut StyleTexts<'a>,
+    pub(crate) view: &'b View<'a>,
+    pub(crate) own: Own<'o>,
+    pub(crate) size: Option<f64>,
+    pub(crate) base: &'b Base,
+    pub(crate) slot: FontSlot,
+    pub(crate) out: &'b mut Out,
 }
 
 impl Out {
@@ -134,6 +161,20 @@ pub(crate) fn language_of(r: &mut Reader, view: &View<'_>, slot: FontSlot) -> Op
 
 /// The character cells. `slot` is the script type of the run's letters, whose triplet its `LangID` is read from ([`script_type_of`]): the Latin one for a style sheet, which has no
 /// letters.
+pub(crate) fn character<'a>(r: &mut Reader, input: CharacterInput<'a, '_, '_>) -> Result<(), OdgError> {
+    let CharacterInput { texts, view, own, size, base, slot, out } = input;
+    font_size(r, view, own, size, out);
+    style_bits(r, view, own, base, out);
+    underline_strike_overline(r, view, own, out);
+    case_and_position(r, view, own, out);
+    colour_spacing_scale(r, view, own, out);
+    language_cell(r, view, own, slot, out)?;
+    font_names(r, view, own, texts, out)?;
+    Ok(())
+}
+
+/// The font size, when it is the conversion's own.
+fn font_size(r: &mut Reader, view: &View<'_>, own: Own<'_>, size: Option<f64>, out: &mut Out) {
     let k = Kind::Text;
     if own(k, P::FontSize)
         && let Some(size) = size
@@ -144,6 +185,11 @@ pub(crate) fn language_of(r: &mut Reader, view: &View<'_>, slot: FontSlot) -> Op
         };
         out.character.push(("Size", cells::length(size, unit)));
     }
+}
+
+/// The `Style` bits, when any of their properties is the conversion's own.
+fn style_bits(r: &mut Reader, view: &View<'_>, own: Own<'_>, base: &Base, out: &mut Out) {
+    let k = Kind::Text;
     let bits = [P::FontWeight, P::FontStyle, P::UnderlineStyle, P::UnderlineType, P::FontVariant, P::FontWeightComplex, P::FontStyleComplex];
     if bits.iter().any(|p| own(k, *p)) {
         let mut style = base.style_bits;
@@ -162,6 +208,11 @@ pub(crate) fn language_of(r: &mut Reader, view: &View<'_>, slot: FontSlot) -> Op
         set(32, view.value(r, k, P::FontStyleComplex).map(|s| matches!(s, "italic" | "oblique")));
         out.character.push(("Style", cells::plain(f64::from(style))));
     }
+}
+
+/// The underline, line-through and overline cells.
+fn underline_strike_overline(r: &mut Reader, view: &View<'_>, own: Own<'_>, out: &mut Out) {
+    let k = Kind::Text;
     if own(k, P::UnderlineStyle) || own(k, P::UnderlineType) {
         let on = view.value(r, k, P::UnderlineStyle).is_some_and(|s| s != "none");
         let double = view.value(r, k, P::UnderlineType) == Some("double");
@@ -177,6 +228,11 @@ pub(crate) fn language_of(r: &mut Reader, view: &View<'_>, slot: FontSlot) -> Op
         let on = view.value(r, k, P::OverlineStyle).is_some_and(|s| s != "none");
         out.character.push(("Overline", cells::plain(if on { 1.0 } else { 0.0 })));
     }
+}
+
+/// The case and position cells.
+fn case_and_position(r: &mut Reader, view: &View<'_>, own: Own<'_>, out: &mut Out) {
+    let k = Kind::Text;
     if own(k, P::TextTransform) {
         match view.value(r, k, P::TextTransform) {
             Some("uppercase") => out.character.push(("Case", cells::plain(1.0))),
@@ -197,6 +253,11 @@ pub(crate) fn language_of(r: &mut Reader, view: &View<'_>, slot: FontSlot) -> Op
             None => r.keep("property_value"),
         }
     }
+}
+
+/// The colour, letter spacing and scale cells.
+fn colour_spacing_scale(r: &mut Reader, view: &View<'_>, own: Own<'_>, out: &mut Out) {
+    let k = Kind::Text;
     if own(k, P::Color)
         && let Some(c) = view.colour(r, k, P::Color)
     {
@@ -216,6 +277,11 @@ pub(crate) fn language_of(r: &mut Reader, view: &View<'_>, slot: FontSlot) -> Op
     {
         out.character.push(("FontScale", cells::plain(p / 100.0)));
     }
+}
+
+/// The language cell: a cell when any of the twelve attributes is the conversion's own, whichever triplet it is in, since the type the run's letters belong to picks the triplet.
+fn language_cell(r: &mut Reader, view: &View<'_>, own: Own<'_>, slot: FontSlot, out: &mut Out) -> Result<(), OdgError> {
+    let k = Kind::Text;
     if [FontSlot::Latin, FontSlot::Asian, FontSlot::Complex].into_iter().any(|s| P::triplet(s).into_iter().any(|p| own(k, p)))
         && let Some(tag) = language_of(r, view, slot)
     {
@@ -223,6 +289,12 @@ pub(crate) fn language_of(r: &mut Reader, view: &View<'_>, slot: FontSlot) -> Op
         let cell = if tag.len() <= cells::SHORT_TEXT { cells::text(&tag) } else { Cell::constant(r.shared_value(&tag)?) };
         out.character.push(("LangID", cell));
     }
+    Ok(())
+}
+
+/// The three font name cells.
+fn font_names<'a>(r: &mut Reader, view: &View<'a>, own: Own<'_>, texts: &mut StyleTexts<'a>, out: &mut Out) -> Result<(), OdgError> {
+    let k = Kind::Text;
     for (name, family, cell) in [
         (P::FontName, P::FontFamily, "Font"),
         (P::FontNameAsian, P::FontFamilyAsian, "AsianFont"),
@@ -262,4 +334,3 @@ pub(crate) fn bold(text: &str) -> Option<bool> {
         _ => None,
     }
 }
-

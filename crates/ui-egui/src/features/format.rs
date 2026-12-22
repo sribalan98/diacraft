@@ -1,35 +1,21 @@
 //! Formatting from the window: what the selection looks like, for the controls of the Home tab, and the window's commands that format it.
 //!
-//! **The controls show the selection's state** (`shape.formatting`, `docs/editing-commands.md`): [`FormatView`] holds what the cells of each
-//! selected shape resolve to, read once for each revision of the drawing and each selection, and a control asks it whether the shapes agree.
-//! The engine answers for each shape; it has no summary for a selection of several, so **what a mixed selection shows is the window's rule,
-//! ** (ours): a control that shows a value shows it when every shape has it and shows nothing when they differ (a blank Font box, a
-//! bar with a slash through it); a toggle is pressed when every shape has it, half pressed when some do, and a press on a toggle that is not
-//! pressed in full turns it on for every shape.
-//!
-//! **A text box that is open reads its own characters** (gap U19 closed): with a box open the Font group shows what the characters selected in
-//! it are, or the run before the caret when nothing is selected, as `shape.formatting` answers with `start` and `end`: each
-//! property is the one value its runs share or mixed. A toggle is pressed, not pressed or half pressed (mixed); the Font and Size boxes show the value
-//! or nothing; the Font Color bar shows the colour or the slash; and a press on a mixed toggle turns it on (again).
-//!
-//! **With nothing selected the controls are the next shape's**: a press of a Font, Paragraph or Shape Styles control sends
-//! `document.next_format`, one undo step named after the control, which sets what the next shapes drawn take (to 3, `formatting/next.rs` in the engine); a shape already on the
-//! page is not changed. The Font and Paragraph controls show the next shape (`document.next_formatting`, the look of the shape the Rectangle tool would draw on the page on view): the Font
-//! Size box 12 in a new drawing, Bold pressed after Bold. The Fill and Line bars and the Format Shape pane show the selection only, as before.
-//!
-//! **Every change is a command** (`docs/editing-commands.md`). The window's `format.*` commands act on the selection and send one engine
-//! command, `shape.format` or `text.format`, with the ids and the page; Fill and Line colours, weights, dashes and line ends go the first
-//! way, and fonts, sizes, styles, colours and alignment the second. **A text box that is open**: `format.text` and the commands
-//! built on it send what was typed first, send `text.format` with `start` and `end` for the characters selected in the box (a caret and no
-//! selection formats the whole text, as the inventory has it: "the whole block when only clicked"), and open the box again with the same
-//! selection, so that the person goes on typing.
+//! `docs/commands/format.md`, "Formatting from the window" and "Formatting with nothing selected", gives the rules: for what a
+//! selection of several shows, for a text box that is open, to 3.
+//! `FormatView` holds what the cells of each selected shape resolve to (`shape.formatting`), read once for each revision and selection, and
+//! a control asks it whether the shapes agree. With nothing selected the Font and Paragraph controls show the next shape and send
+//! `document.next_format`. Every change is a command: the window's `format.*` commands send
+//! `shape.format` or `text.format` with the ids and the page, and with a text box open first send what was typed.
+
+mod format_state;
+
+pub(crate) use format_state::FormatState;
 
 use diacraft_engine::formatting::{Align, Case, Direction, MAX_SIZE_POINTS, RangeLook, Rgb, ShapeLook, VAlign, look_of, look_of_range};
 use diacraft_engine::{EngineError, Result, shown};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::font_list::FontList;
 use crate::ribbon::spec::Press;
 
 /// What a command that acts on the selection says when the shapes selected are not on the page on view (`selection_target`).
@@ -38,15 +24,13 @@ pub(crate) const SELECTION_ELSEWHERE: &str =
 
 /// The most shapes of a selection whose formatting the controls read: a selection of the whole of a large page is summarised by its first
 /// shapes, so that choosing it does not hold a frame for the time the engine takes to read thousands of shapes.
-pub const MAX_LOOKED_AT: usize = 1_000;
+pub(crate) const MAX_LOOKED_AT: usize = 1_000;
 
 /// The sizes the Size box lists and the Increase and Decrease buttons step through, in points. **Our rule (no specification gives the
 /// steps)**: a step goes to the next size of the list above the size of the shape selected first (below, for Decrease), and the same size goes
 /// to every shape selected. Past the list the step is a point down, to 1, and 12 points up, to the most a size can be.
-pub const FONT_SIZES: &[f64] = &[6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0, 36.0, 40.0, 48.0, 60.0, 72.0];
+pub(crate) const FONT_SIZES: &[f64] = &[6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0, 36.0, 40.0, 48.0, 60.0, 72.0];
 
-/// The size a step from `current` gives, in points.
-pub fn step_size(current: f64, up: bool) -> f64 {
 /// The selection as the page on view has it (`DiacraftApp::selection_on_view`).
 pub(crate) enum OnView {
     /// No document is open.
@@ -80,7 +64,7 @@ pub enum Pressed {
 }
 
 /// The formatting of the selected shapes at one revision of the drawing.
-pub struct FormatView {
+pub(crate) struct FormatView {
     /// The drawing's generation and revision, the page, the shapes and **whether the faces of the machine were in hand** (`fonts_ready`) it was read for, and Apply Theme to New Shapes,
     /// which changes the next shape's look and no revision.
     key: (u64, u64, u32, Vec<u32>, bool, bool),
@@ -188,7 +172,7 @@ impl DiacraftApp {
     }
 
     /// What the selected shapes are formatted as, as the last frame read it. `None` with nothing selected.
-    pub fn format_view(&self) -> Option<&FormatView> {
+    pub(crate) fn format_view(&self) -> Option<&FormatView> {
         self.ui.format.view.as_ref().filter(|view| !view.looks.is_empty())
     }
 
@@ -253,7 +237,7 @@ impl DiacraftApp {
     }
 
     /// The line colours of the selection.
-    pub fn line_mix(&self) -> Mix<Option<Rgb>> {
+    pub(crate) fn line_mix(&self) -> Mix<Option<Rgb>> {
         self.format_view().map_or(Mix::Nothing, |v| v.mix(|l| l.line))
     }
 
@@ -287,47 +271,47 @@ impl DiacraftApp {
     }
 
     /// The dash pattern, begin arrow and end arrow numbers of the selection.
-    pub fn pattern_mix(&self) -> Mix<u32> {
+    pub(crate) fn pattern_mix(&self) -> Mix<u32> {
         self.format_view().map_or(Mix::Nothing, |v| v.mix(|l| l.pattern))
     }
 
-    pub fn begin_arrow_mix(&self) -> Mix<u32> {
+    pub(crate) fn begin_arrow_mix(&self) -> Mix<u32> {
         self.format_view().map_or(Mix::Nothing, |v| v.mix(|l| l.begin_arrow))
     }
 
-    pub fn end_arrow_mix(&self) -> Mix<u32> {
+    pub(crate) fn end_arrow_mix(&self) -> Mix<u32> {
         self.format_view().map_or(Mix::Nothing, |v| v.mix(|l| l.end_arrow))
     }
 
     /// The id of DiaCraft's dash style the shapes selected agree on: `One(None)` where none of them wears one.
-    pub fn dash_style_mix(&self) -> Mix<Option<&'static str>> {
+    pub(crate) fn dash_style_mix(&self) -> Mix<Option<&'static str>> {
         self.format_view().map_or(Mix::Nothing, |v| v.mix(|l| l.dash_style))
     }
 
     /// The id of DiaCraft's line end at the start of the lines selected: `One(None)` where none of them wears one there.
-    pub fn begin_marker_mix(&self) -> Mix<Option<&'static str>> {
+    pub(crate) fn begin_marker_mix(&self) -> Mix<Option<&'static str>> {
         self.format_view().map_or(Mix::Nothing, |v| v.mix(|l| l.begin_marker))
     }
 
     /// As [`DiacraftApp::begin_marker_mix`], at the end of the lines.
-    pub fn end_marker_mix(&self) -> Mix<Option<&'static str>> {
+    pub(crate) fn end_marker_mix(&self) -> Mix<Option<&'static str>> {
         self.format_view().map_or(Mix::Nothing, |v| v.mix(|l| l.end_marker))
     }
 
     /// The size class of the line end at the start (`BeginArrowSize`, 0 to 6) the shapes selected agree on.
-    pub fn begin_arrow_size_mix(&self) -> Mix<u32> {
+    pub(crate) fn begin_arrow_size_mix(&self) -> Mix<u32> {
         self.format_view().map_or(Mix::Nothing, |v| v.mix(|l| l.begin_arrow_size))
     }
 
     /// The size class of the line end at the end (`EndArrowSize`, 0 to 6) the shapes selected agree on.
-    pub fn end_arrow_size_mix(&self) -> Mix<u32> {
+    pub(crate) fn end_arrow_size_mix(&self) -> Mix<u32> {
         self.format_view().map_or(Mix::Nothing, |v| v.mix(|l| l.end_arrow_size))
     }
 
     // ---------------------------------------------------------------------------------------------------- the commands
 
-    /// The shapes selected as the page on view has them: **the selection counts only when it was made on the page on view** (for the commands, 74 for
-    /// the panes, the review). A shape's `ID` is the page's own, so a page that holds shapes 1 and 2 as well as the page the selection was made on
+    /// The shapes selected as the page on view has them: **the selection counts only when it was made on the page on view**.
+    /// A shape's `ID` is the page's own, so a page that holds shapes 1 and 2 as well as the page the selection was made on
     /// has its shapes formatted, turned, cut or united by a command that took the page on view, and a pane that shows the page on view's shape 1 for a selection
     /// of another page's takes a value typed in it for the wrong shape: `edit.select {ids: [1, 2]}`, `page.select {id: 2}` and a command, served in one frame by
     /// the control channel, did the first, and a pane drawn in that frame shows the second page's values. A person cannot reach it (the next frame drops a
@@ -507,6 +491,8 @@ impl DiacraftApp {
     }
 }
 
+/// The size a step from `current` gives, in points.
+pub(crate) fn step_size(current: f64, up: bool) -> f64 {
     let at = if current.is_finite() { (current * 100.0).round() / 100.0 } else { 12.0 };
     let stepped = if up {
         FONT_SIZES.iter().copied().find(|s| *s > at + 0.005).unwrap_or(at + 12.0)
@@ -535,13 +521,6 @@ fn fonts_ready() -> bool {
     diacraft_engine::measure::measure_fonts_now().is_some()
 }
 
-pub struct FormatState {
-    view: Option<FormatView>,
-    /// With nothing selected, what the next shape drawn takes (`DiacraftApp::refresh_next_view`).
-    next: Option<FormatView>,
-    range: Option<(RangeKey, RangeLook)>,
-    /// The machine's font families, found on a thread of their own the first time the Font box opens.
-    pub fonts: FontList,
 /// A weight in thousandths of a point, for comparing weights that were stored as inches.
 pub(crate) fn thousandths(points: f64) -> i64 {
     (points * 1000.0).round() as i64
@@ -582,6 +561,5 @@ fn range_pressed(range: &RangeLook, press: Press) -> Option<Pressed> {
 }
 
 #[cfg(test)]
-mod tests {
-    #[allow(clippy::unwrap_used)]
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/features/format/tests.rs"]
+mod tests;

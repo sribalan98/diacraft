@@ -1,3 +1,11 @@
+//! For as long as it lives, the routings made on this thread use the scenes of the session it was made for.
+
+use std::sync::Arc;
+
+use diacraft_doc::Document;
+
+use super::{CURRENT, Current, KeptScenes};
+
 /// For as long as it lives, the routings made on this thread use the scenes of the session it was made for. One inside another (a command that runs a command) leaves the outer one's in place
 /// when it ends.
 pub(crate) struct InUse {
@@ -5,6 +13,7 @@ pub(crate) struct InUse {
 }
 
 impl InUse {
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the scene's tests"))]
     pub(crate) fn enter(kept: &KeptScenes) -> InUse {
         InUse { previous: CURRENT.with(|current| current.replace(Some((Arc::clone(&kept.0), None)))) }
     }
@@ -23,4 +32,3 @@ impl Drop for InUse {
         CURRENT.with(|current| *current.borrow_mut() = previous);
     }
 }
-

@@ -1,15 +1,12 @@
-//! The input and the properties of the fuzz target `mxfile_label`: bytes become a label, plain or HTML, and the reader of labels is held to its contract on them. It is a
-//! file that the target (`fuzz_targets/mxfile_label.rs`) and the reader's own tests (`crates/mxfile/tests/it/label_fuzz.rs`) both include by path, so that the tests hold a seed corpus
-//! and random inputs to the same law the fuzzer holds the bytes to, and replay on it the inputs the target crashed on. It uses nothing of the crate's library but the reader.
+//! The input and the properties of the fuzz target `mxfile_label`: bytes become a label, plain or HTML, and the reader of labels is held to its contract on them.
 //!
-//! **The input.** The first byte picks what the rest is: 0, an HTML label, the bytes read as text (as a lossy decoding makes of them); 1, a plain label; 2, an HTML label made of
-//! pieces (tags, references, styles, white space and what a hostile label is made of) that the bytes choose, so that the fuzzer reaches the walk and not only the tokenizer; 3 and 4, the
-//! same two with the caps of the read made small by the first bytes (the label's, the depth's, the work's) and a font size of any bit pattern; 5, the same pieces with `math` on and a cell named.
+//! The target (`fuzz_targets/mxfile_label.rs`) and the reader's tests (`integration-tests/crates/mxfile/it/html/label_fuzz.rs`) both include this file by path,
+//! so that the tests hold a seed corpus and random inputs to the same law and replay the inputs the target crashed on. It uses no more of the crate than the reader.
 //!
-//! **The properties.** The reader never panics and never hangs; the steps it counts never pass the budget it was given, whether it reads or refuses, and are at most 40 for each byte of
-//! label it read (the look ahead of a stray `&` is the dearest, 35); a refusal is `drawio_too_complex`; what it gives is the same the second time, with the same report; no run
-//! is empty and no two runs of a paragraph are alike; no character a run holds is one the clean takes out; a size is finite and above 0 and a paragraph count is at most the label's length
-//! (and its text at most three times it: a break is three bytes for one, or for the four of `<br>`); and a label is cut to the cap with the cut counted.
+//! **The properties.** The reader never panics and never hangs; the steps it counts never pass its budget, whether it reads or refuses, and are at most 40 for
+//! each byte it read (the look ahead of a stray `&` is the dearest, 35); a refusal is `drawio_too_complex`; it gives the same twice, report and all; no run is
+//! empty and no two runs of a paragraph are alike; no character is one the clean takes out; a size is finite and above 0; a paragraph count is at most the
+//! label's length, and its text at most three times it (a break is three bytes for one, or for the four of `<br>`); a label is cut to the cap, the cut counted.
 
 use diacraft_mxfile::decode::keep_char;
 use diacraft_mxfile::html::{Label, Link, Options, read_html, read_plain, warn};
@@ -129,7 +126,7 @@ fn text_of(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
 
-/// The most bytes a recipe makes: a flood past it is the hostile tests' (`tests/it/label_hostile.rs`), and a fuzz run is the faster for the cap.
+/// The most bytes a recipe makes: a flood past it is the hostile tests' (`integration-tests/crates/mxfile/it/html/label_hostile.rs`), and a fuzz run is the faster for the cap.
 const RECIPE_MAX: usize = 256 << 10;
 
 /// A label made of the pieces `bytes` choose, one piece for each byte, and a byte of 0xF0 and above repeats the piece before it a number of times, so that a flood is reachable.
@@ -247,7 +244,10 @@ fn small<'a>(bytes: &'a [u8], cell: &'a str) -> (Options<'a>, Limits, &'a [u8]) 
     (Options { font_px, math: size % 2 == 0, cell }, limits, rest)
 }
 
-/// The contract of the reader on `data`; panics when it breaks it.
+/// The contract of the reader on `data`; panics when it breaks it. The first byte picks what the rest is: 0, an HTML label, the bytes read as text (as a lossy
+/// decoding makes of them); 1, a plain label; 2, an HTML label made of the pieces that the bytes choose, so that the fuzzer reaches the walk and not only the
+/// tokenizer; 3 and 4, the same two with the caps of the read (the label's, the depth's, the work's) made small by the first bytes and a font size of any bit
+/// pattern; 5, the same pieces with `math` on and a cell named.
 pub fn check(data: &[u8]) {
     let (mode, body) = data.split_first().map_or((0, &[][..]), |(m, b)| (*m, b));
     let limits = Limits::default();

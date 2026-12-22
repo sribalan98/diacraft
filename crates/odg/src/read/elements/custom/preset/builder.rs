@@ -1,5 +1,8 @@
+//! The path builder the preset generators draw with ([`Pb`]), and the pieces several presets share: corners, arrows, stars, regular polygons,
+//! connection sites and handles.
+
 use super::catalog::{FillMode, Geometry, Handle, SubPath};
-use super::{Arc, BezPath, Point, Rect, Vec2};
+use super::{Arc, BezPath, Point, Vec2};
 
 // ---------- path builder ----------
 
@@ -108,23 +111,23 @@ impl Pb {
 }
 
 pub(super) fn fill(p: BezPath) -> SubPath {
-    SubPath { path: p, fill: FillMode::Norm, stroke: true, even_odd: false }
+    SubPath { path: p, fill: FillMode::Norm, stroke: true }
 }
 
 pub(super) fn fill_eo(p: BezPath) -> SubPath {
-    SubPath { path: p, fill: FillMode::Norm, stroke: true, even_odd: true }
+    SubPath { path: p, fill: FillMode::Norm, stroke: true }
 }
 
 pub(super) fn shade(p: BezPath, m: FillMode) -> SubPath {
-    SubPath { path: p, fill: m, stroke: true, even_odd: false }
+    SubPath { path: p, fill: m, stroke: true }
 }
 
 pub(super) fn stroke_only(p: BezPath) -> SubPath {
-    SubPath { path: p, fill: FillMode::None, stroke: true, even_odd: false }
+    SubPath { path: p, fill: FillMode::None, stroke: true }
 }
 
 pub(super) fn fill_only(p: BezPath) -> SubPath {
-    SubPath { path: p, fill: FillMode::Norm, stroke: false, even_odd: false }
+    SubPath { path: p, fill: FillMode::Norm, stroke: false }
 }
 
 /// Parametric angle on an rx×ry ellipse for a visual angle `deg` (file angles are visual).
@@ -133,6 +136,7 @@ pub(super) fn vis(deg: f64, rx: f64, ry: f64) -> f64 {
     (rx * t.sin()).atan2(ry * t.cos()).to_degrees()
 }
 
+#[expect(clippy::cast_precision_loss, reason = "a regular preset polygon has 5 to 12 points, exact in f64")]
 pub(super) fn polygon_regular(n: usize, w: f64, h: f64, phase: f64) -> Vec<(f64, f64)> {
     let pts: Vec<(f64, f64)> = (0..n)
         .map(|i| {
@@ -160,6 +164,7 @@ fn normalize(pts: &[(f64, f64)], w: f64, h: f64) -> Vec<(f64, f64)> {
 /// An n-pointed star as ECMA-376 draws it: points on an ellipse around (hc, vc · vf) with radii
 /// half the box stretched by the preset's `hf` / `vf` (so a five-pointed star fills its box and
 /// looks regular in a square), the inner corners `inner` of the way out.
+#[expect(clippy::cast_precision_loss, reason = "a preset star has 4 to 32 points and at most 64 corners, exact in f64")]
 pub(super) fn star(n: usize, w: f64, h: f64, inner: f64) -> Vec<(f64, f64)> {
     let (hf, vf) = match n {
         5 => (1.05146, 1.10557),
@@ -176,27 +181,6 @@ pub(super) fn star(n: usize, w: f64, h: f64, inner: f64) -> Vec<(f64, f64)> {
         pts.push((w / 2.0 + r * rx * a.cos(), cy + r * ry * a.sin()));
     }
     pts
-}
-
-/// The text rectangle ECMA-376's presetShapeDefinitions give a star (`inner` is the adjust value
-/// over 50000), where known: star4's is the square inside its inner points, star5's spans the
-/// inner pentagon from its upper side points to its bottom inner point.
-pub(super) fn star_text_rect(n: usize, w: f64, h: f64, inner: f64) -> Option<Rect> {
-    let (hc, vc) = (w / 2.0, h / 2.0);
-    match n {
-        4 => {
-            let (dx, dy) = (hc * inner * 45f64.to_radians().cos(), vc * inner * 45f64.to_radians().sin());
-            Some(Rect::new(hc - dx, vc - dy, hc + dx, vc + dy))
-        }
-        5 => {
-            let (swd2, shd2, svc) = (hc * 1.05146, vc * 1.10557, vc * 1.10557);
-            let (iwd2, ihd2) = (swd2 * inner, shd2 * inner);
-            let sdx1 = iwd2 * 18f64.to_radians().cos();
-            let sdy1 = ihd2 * 54f64.to_radians().sin();
-            Some(Rect::new(hc - sdx1, svc - sdy1, hc + sdx1, svc + ihd2))
-        }
-        _ => None,
-    }
 }
 
 /// A rectangle with each corner (TL, TR, BR, BL) square, rounded or snipped.
@@ -288,10 +272,7 @@ pub(super) fn arrow(d: Dir, w: f64, h: f64, a1: f64, a2: f64) -> Geometry {
     let y2 = t / 2.0 + t * a1 / 2.0;
     let pts = [(0.0, y1), (l - dx, y1), (l - dx, 0.0), (l, t / 2.0), (l - dx, t), (l - dx, y2), (0.0, y2)];
     let pts = orient(d, w, h, &pts);
-    let tr = orient(d, w, h, &[(0.0, y1), (l - dx + dx * (y1 / (t / 2.0).max(1e-9)), y2)]);
-    let mut text = Rect::from_points(tr[0], tr[1]);
-    text = text.abs();
-    let mut g = Geometry { paths: vec![fill(Pb::new().poly(&pts).take())], text_rect: text, handles: vec![], sites: mid_sites(w, h) };
+    let mut g = Geometry { paths: vec![fill(Pb::new().poly(&pts).take())], handles: vec![], sites: mid_sites(w, h) };
     // handle 0: shaft thickness on the head base; handle 1: head length.
     let o = orient(d, w, h, &[(l - dx, t / 2.0), (l, t / 2.0)]);
     let (o0, o1) = (Point::new(o[0].0, o[0].1), Point::new(o[1].0, o[1].1));
@@ -316,8 +297,7 @@ pub(super) fn double_arrow(vertical: bool, w: f64, h: f64, a1: f64, a2: f64) -> 
     let y2 = t / 2.0 + t * a1 / 2.0;
     let pts = [(0.0, t / 2.0), (dx, 0.0), (dx, y1), (l - dx, y1), (l - dx, 0.0), (l, t / 2.0), (l - dx, t), (l - dx, y2), (dx, y2), (dx, t)];
     let pts = orient(if vertical { Dir::Down } else { Dir::Right }, w, h, &pts);
-    let r = if vertical { Rect::new(y1, dx, y2, h - dx) } else { Rect::new(dx, y1, w - dx, y2) };
-    Geometry { paths: vec![fill(Pb::new().poly(&pts).take())], text_rect: r, handles: vec![], sites: mid_sites(w, h) }
+    Geometry { paths: vec![fill(Pb::new().poly(&pts).take())], handles: vec![], sites: mid_sites(w, h) }
 }
 
 /// Points given in 21600ths of the box (as ECMA-376 defines many fixed shapes), scaled to it.
@@ -325,8 +305,8 @@ pub(super) fn spec_pts(pts: &[(i32, i32)], w: f64, h: f64) -> Vec<(f64, f64)> {
     pts.iter().map(|(x, y)| (w * *x as f64 / 21600.0, h * *y as f64 / 21600.0)).collect()
 }
 
-pub(super) fn simple(path: BezPath, text: Rect, w: f64, h: f64) -> Geometry {
-    Geometry { paths: vec![fill(path)], text_rect: text, handles: vec![], sites: mid_sites(w, h) }
+pub(super) fn simple(path: BezPath, w: f64, h: f64) -> Geometry {
+    Geometry { paths: vec![fill(path)], handles: vec![], sites: mid_sites(w, h) }
 }
 
 pub(super) fn ellipse_sites(w: f64, h: f64) -> Vec<Point> {

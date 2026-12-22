@@ -1,3 +1,12 @@
+use super::*;
+
+fn on() {
+    use_on_this_thread(true);
+    clear();
+}
+
+/// How the entry under `path` is read.
+fn keep_of(path: &Path) -> Option<Keep> {
     STORE.with(|store| store.borrow().files.get(path).map(|e| e.keep))
 }
 

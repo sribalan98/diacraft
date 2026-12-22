@@ -1,3 +1,6 @@
+//! Why a package's `mimetype` is not what R2 asks of it.
+
+/// Why a package's `mimetype` is not what R2 asks of it. A package with any of these is read, with one [`Warning::MimetypeIrregular`](crate::Warning::MimetypeIrregular).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MimetypeFault {
     /// There is no `mimetype` entry.
@@ -27,4 +30,3 @@ impl MimetypeFault {
         }
     }
 }
-

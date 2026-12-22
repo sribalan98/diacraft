@@ -11,10 +11,10 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, cell_u, shape_with};
 use serde_json::{Value as Json, json};
 
-use crate::edit::doc;
-use crate::hyperlinks::edit_shape;
-use crate::odg_build::Dir;
-use crate::shapedata::{cell, define, fields, refused, set, shape, value_of, with_rows};
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::data::shapedata::{cell, define, fields, refused, set, shape, value_of, with_rows};
+use crate::draw::shapes::edit::doc;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 /// The rows of the vector, each a row of a file's `Property` section as the spec gives its form; the row's name says which.
@@ -53,6 +53,7 @@ const FORMS: &[(&str, &str)] = &[
 
 /// Every cell of every row of the shape's own `Property` section as the model holds it: the row's name, and each cell's name, formula, value and unit, in the order of the rows.
 type Held = Vec<(String, Vec<(String, Option<String>, Option<String>, Option<String>)>)>;
+
 /// The vector: one shape (ID 1) whose `Property` section holds every row of [`FORMS`], each labelled by its name.
 fn forms_vsdx() -> Vec<u8> {
     let rows: String = FORMS.iter().map(|(name, cells)| format!(r#"<Row N="{name}"><Cell N="Label" V="{name}"/>{cells}</Row>"#)).collect();
@@ -74,7 +75,6 @@ fn the_shape(s: &Session) -> (u32, ShapeRef) {
     let page = d.pages.iter().find(|p| !p.background).unwrap().id;
     (page, d.find_shape(Owner::Page(page), 1).unwrap())
 }
-
 
 fn held(s: &Session) -> Held {
     let (_, at) = the_shape(s);

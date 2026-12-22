@@ -1,3 +1,7 @@
+//! What a save writes of a shape's outline.
+
+use crate::write::elements::own::GeoEdit;
+
 /// What a save writes of a shape's outline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum OutlineWrite {
@@ -24,3 +28,6 @@ impl OutlineWrite {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/elements/own/outline_write/tests.rs"]
+mod tests;

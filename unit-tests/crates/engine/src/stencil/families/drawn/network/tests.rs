@@ -1,7 +1,8 @@
 //! Network Devices and Computers and Devices: DiaCraft's own masters of the two stencils, their glyphs inside their icon boxes, their labels and Shape Data, the
-//! backbone's points, the Comm-link, the Quick Shapes, the search words and the template. The catalogue's invariants (`stencil/catalogue_tests.rs`) and the five per-stencil checks
-//! (`tests/it/stencils2_network.rs`, `stencils2_computers.rs`) run on every master beside these.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! backbone's points, the Comm-link, the Quick Shapes, the search words and the template. The catalogue's invariants and the five per-stencil checks
+//! (`integration-tests/crates/engine/it/stencil/families/stencils2_network.rs`, `stencils2_computers.rs`) run on every master beside these.
+
+use std::sync::LazyLock;
 
 use diacraft_doc::{Document, Owner, Resolver, SectionKey, SheetRef};
 use kurbo::Shape;
@@ -11,9 +12,36 @@ use super::glyphs;
 use crate::stencil::{MasterSpec, More, Outline, computers, kit};
 use crate::{Session, draw};
 
+const TABLE: &str = include_str!("tests.tsv");
+
+static OWN: LazyLock<Vec<OwnRow>> = LazyLock::new(|| {
+    rows("own", 4)
+        .iter()
+        .map(|row| {
+            (
+                leak(row.get("master")),
+                leak(row.get("name")),
+                row.f64("width"),
+                row.f64("height"),
+                usize::try_from(row.i64("points")).unwrap(),
+                u16::try_from(row.i64("series")).unwrap(),
+            )
+        })
+        .collect()
+});
 
 /// DiaCraft's own Storage of Computers and Monitors, which stays: as in [`OWN`].
 const STORAGE: (&str, &str, f64, f64, usize, u16) = ("computers.storage", "Storage", 0.9, 0.8, 4, 15);
+
+static EQUIPMENT: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("equipment", 9).iter().map(|row| (leak(row.get("row")), leak(row.get("label")))).collect());
+
+static NETWORKED: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("networked", 8).iter().map(|row| (leak(row.get("row")), leak(row.get("label")))).collect());
+
+// ---- what is drawn over what ---------------------------------------------------------------------------------------------------------
+
+const PPI: f64 = 200.0;
 
 /// The printer glyph on its own, as a master of the glyph's own size: the stencils' printers draw it in parts of their figures.
 static PRINTER_GLYPH: MasterSpec = MasterSpec {
@@ -26,15 +54,21 @@ static PRINTER_GLYPH: MasterSpec = MasterSpec {
     points: &[],
     more: &More::NONE,
 };
+
 // ---- what the first batches made --------------------------------------------------------------------------------------------------------
 
 /// DiaCraft's own four masters of the network stencil, which the spec keeps: id, name, width, height (inches), how many connection points, and the identity.
-const OWN: [(&str, &str, f64, f64, usize, u16); 4] = [
-    ("network.cloud", "Cloud", 1.4, 0.9, 4, 4),
-    ("network.load-balancer", "Load Balancer", 1.0, 0.6, 4, 6),
-    ("network.internet", "Internet", 0.9, 0.9, 8, 8),
-    ("network.link", "Network Link", 1.5, 0.0, 0, 12),
-];
+type OwnRow = (&'static str, &'static str, f64, f64, usize, u16);
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 /// Every master of the two stencils with the stencil's id.
 fn all() -> Vec<(&'static str, &'static MasterSpec)> {
@@ -53,6 +87,9 @@ fn master(id: &str) -> &'static MasterSpec {
 
 /// Asserts that the masters are there, so that a test that loops over them is not a loop over nothing: the spec's 32 and DiaCraft's four, the spec's 12 and Storage.
 fn all_present() {
+    assert_eq!(OWN.len(), 4);
+    assert_eq!(EQUIPMENT.len(), 9);
+    assert_eq!(NETWORKED.len(), 8);
     assert_eq!((super::MASTERS.len(), computers::MASTERS.len()), (36, 13), "the stencils hold their masters");
     assert_eq!(devices().len(), 4, "three own devices of the network and Storage");
 }
@@ -86,6 +123,7 @@ fn put(s: &mut Session, id: &str, (x, y): (f64, f64)) -> u32 {
 
 #[test]
 fn diacrafts_own_masters_of_the_two_stencils_keep_their_identities_sizes_and_points() {
+    assert_eq!(OWN.len(), 4);
     let own = OWN.iter().map(|m| (17, m)).chain(std::iter::once((18, &STORAGE)));
     for (series, &(id, name, w, h, points, at)) in own {
         let m = master(id);
@@ -113,7 +151,11 @@ fn the_two_lines_are_a_fixed_zigzag_that_glues_and_a_right_angle_connector_with_
     assert_eq!(zigzag.look().map(|l| l.numbers()), Some((0, 0, 1)), "no ends, solid");
     let link = master("network.link");
     assert!(link.is_connector() && !link.is_fixed_1d(), "the Network Link is an ordinary connector");
-    assert_eq!(link.look().map(|l| (l.numbers(), l.route)), Some(((0, 0, 1), super::super::Route::RightAngle)), "no ends, solid, right-angle route");
+    assert_eq!(
+        link.look().map(|l| (l.numbers(), l.route)),
+        Some(((0, 0, 1), crate::stencil::Route::RightAngle)),
+        "no ends, solid, right-angle route"
+    );
     // A drop of the link has the route style 1 (right angle) and the zigzag keeps its marker-less drop.
     let (doc, page, id) = dropped(link);
     let sheet = SheetRef::Shape(doc.find_shape(Owner::Page(page), id).unwrap());
@@ -318,32 +360,10 @@ fn every_devices_label_starts_as_its_kind_below_the_figure_and_flowing_down_from
     }
 }
 
-const EQUIPMENT: [(&str, &str); 9] = [
-    ("Manufacturer", "Manufacturer"),
-    ("ProductNumber", "Product Number"),
-    ("PartNumber", "Part Number"),
-    ("ProductDescription", "Product Description"),
-    ("AssetNumber", "Asset Number"),
-    ("SerialNumber", "Serial Number"),
-    ("Location", "Location"),
-    ("Building", "Building"),
-    ("Room", "Room"),
-];
-const NETWORKED: [(&str, &str); 8] = [
-    ("NetworkName", "Network Name"),
-    ("IPAddress", "IP Address"),
-    ("SubnetMask", "Subnet Mask"),
-    ("MACAddress", "MAC Address"),
-    ("AdminInterface", "Admin Interface"),
-    ("NumberofPorts", "Number of Ports"),
-    ("CommunityString", "Community String"),
-    ("NetworkDescription", "Network Description"),
-];
-
 /// The rows says each of DiaCraft's own devices holds, in order, as (row, label): the equipment and network groups.
 fn wanted_rows() -> Vec<(&'static str, &'static str)> {
-    let mut rows: Vec<(&str, &str)> = EQUIPMENT.to_vec();
-    rows.extend(NETWORKED);
+    let mut rows: Vec<(&'static str, &'static str)> = EQUIPMENT.iter().copied().collect();
+    rows.extend(NETWORKED.iter().copied());
     rows
 }
 
@@ -424,32 +444,14 @@ fn every_master_has_search_words_and_c32s_names_find_their_masters() {
     }
     let mut s = session();
     // The names of the inventory's sample list (C32), and the master that serves each. A name finds its master, and a name that is one master's alone finds only it.
-    let by_name: [(&str, &str, bool); 17] = [
-        ("Server", "network.server", false),
-        ("Database server", "servers.database-server", false),
-        ("Ethernet", "network.ethernet", false),
-        ("PC", "computers.pc", false),
-        ("Router", "network.router", false),
-        ("Firewall", "network.firewall", false),
-        ("Printer", "network.printer", false),
-        ("Web server", "servers.web-server", false),
-        ("Application server", "servers.application-server", false),
-        ("Cloud", "network.cloud", false),
-        ("Laptop", "computers.laptop", false),
-        ("Switch", "network.switch", false),
-        ("File server", "servers.file-server", false),
-        ("Mail server", "servers.mail-server", false),
-        ("Print server", "servers.print-server", false),
-        ("Wireless access point", "network.wireless-access-point", true),
-        ("Comm-link", "network.comm-link", true),
-    ];
-    for (name, id, only) in by_name {
+    for row in rows("search", 17) {
+        let (name, target, only) = (row.get("word"), row.get("target"), row.bool("only"));
         let hits = found(&mut s, name);
-        assert!(hits.iter().any(|h| h == id), "`{name}` does not find {id}: {hits:?}");
+        assert!(hits.iter().any(|h| h == target), "`{name}` does not find {target}: {hits:?}");
         if only {
             // Alone among the network's own stencils: the Extras connectors have two masters of the comm-link name too.
             let own: Vec<&str> = hits.iter().map(String::as_str).filter(|h| h.starts_with("network.") || h.starts_with("computers.")).collect();
-            assert_eq!(own, [id], "`{name}` finds {id} alone");
+            assert_eq!(own, [target], "`{name}` finds {target} alone");
         }
     }
 }
@@ -503,10 +505,6 @@ fn the_outer_crossing_of_two_circles_is_the_one_farther_from_the_cloud() {
     assert_eq!(glyphs::outer_intersection((0.0, 0.0, f64::NAN), (1.0, 0.0, 1.0), (0.0, 0.0)), None, "a number that is no number crosses nothing");
 }
 
-// ---- what is drawn over what ---------------------------------------------------------------------------------------------------------
-
-const PPI: f64 = 200.0;
-
 /// The page drawn at 200 pixels to the inch, on its own (no paper).
 fn render(doc: &Document, page: u32) -> diacraft_render::Rendered {
     let view = diacraft_render::View::fit_page(doc, page, PPI).unwrap();
@@ -516,6 +514,7 @@ fn render(doc: &Document, page: u32) -> diacraft_render::Rendered {
 }
 
 /// Whether there is ink within two pixels of a place on the page (inches from the left and bottom edges).
+#[expect(clippy::cast_possible_truncation, reason = "a place on the page at 200 pixels to the inch is a few thousand pixels, within i64")]
 fn ink_near(r: &diacraft_render::Rendered, height: f64, (x, y): (f64, f64)) -> bool {
     let (col, row) = ((x * PPI) as i64, ((height - y) * PPI) as i64);
     (-2..=2).any(|dy| {

@@ -34,17 +34,19 @@ DiaCraft asks about unsaved changes before it opens another drawing, starts a ne
 
 If the save fails, or the browser gives no answer in 30 seconds, DiaCraft says so. Your drawing stays open with its changes, and you can save it again.
 
-A save that DiaCraft has given up on writes nothing. If your browser asks about the file, for example *Save changes to ...?*, and you answer only after DiaCraft has said the save did not finish, the file stays as it was. A download that your browser has already started cannot be called back.
+A save that DiaCraft has given up on writes nothing. Your browser may ask about the file, for example *Save changes to ...?*. If you answer only after DiaCraft has said the save did not finish, the file stays as it was. A download that your browser has already started cannot be called back.
 
 When you save a `.drawio` diagram you opened under the name of its own file, DiaCraft asks first: *Use the name ... again?* The browser may keep both files under that name, or replace the one you opened, and DiaCraft cannot tell which. Choose **Use this name** or **Cancel**.
 
 ## Export and print {#export}
 
-[Export](cmd:file.export) and printing to a PDF hand the file over the same way: written where you choose, or downloaded. See [Export a page as a picture or a PDF](topic:export-a-picture) and [Print a drawing](topic:print-a-drawing).
+[Export](cmd:file.export) and printing to a PDF hand the file over the same way: written where you choose, or downloaded. See [Export a drawing](topic:export-a-drawing) and [Print a drawing](topic:print-a-drawing).
 
 ## My Shapes {#my-shapes}
 
-In DiaCraft 0.2.8 the window has no My Shapes menu: it comes in DiaCraft 0.3.1. The stencils you keep in My Shapes are saved in the browser's own storage for this site, as text, up to 2 MiB. Your settings have 1 MiB of their own beside them. A stencil that would take My Shapes past 2 MiB is not saved, and DiaCraft says so. Nothing is sent anywhere.
+The window's My Shapes rows are greyed: commands reach My Shapes, as [My Shapes](topic:my-shapes) says. The stencils you keep in My Shapes are saved in the browser's own storage for this site, as text, up to 2 MiB.
+
+Your settings have 1 MiB of their own beside them. A stencil that would take My Shapes past 2 MiB is not saved, and DiaCraft says so. Nothing is sent anywhere.
 
 Clearing this site's data in your browser removes your stencils. To keep a copy, choose [Save Stencil As](cmd:stencil.save_as) with a file name, and your browser downloads the file. See [My Shapes](topic:my-shapes).
 
@@ -58,6 +60,8 @@ A drawing in the page is lost when you close or reload the tab without saving it
 
 ## A window of its own {#own-window}
 
-In a browser tab, the browser keeps some keys for itself. Some browsers can give DiaCraft a window of its own, where DiaCraft gets those keys. On the File view's Home page, under **In a window of its own**, choose [Open in Its Own Window](cmd:app.ownWindow). Where your browser does not offer it, the button is greyed, and its tip says how to do it in your browser.
+In a browser tab, the browser keeps some keys for itself. Some browsers can give DiaCraft a window of its own, where DiaCraft gets those keys.
+
+On the File view's Home page, under **In a window of its own**, choose [Open in Its Own Window](cmd:app.ownWindow). Where your browser does not offer it, the button is greyed, and its tip says how to do it in your browser.
 
 Your settings and your My Shapes stencils are kept in the browser's own storage for this site. See also [Troubleshooting](topic:troubleshooting#keys).

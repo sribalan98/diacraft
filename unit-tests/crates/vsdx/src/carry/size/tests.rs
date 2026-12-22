@@ -27,6 +27,7 @@ fn the_paragraphs_of_a_text_are_sized_with_their_runs_levels_and_values() {
         style: OdfTextStyle {
             name: None,
             stamp: None,
+            held: vec![HeldStyleValue { group: diacraft_doc::TextGroup::Size, stamp: None, attrs: Default::default(), kept: Default::default() }; 2],
         },
         characters: None,
         runs: vec![OdfRun { from: 0, to: 1, style: OdfTextStyle::default(), element: None }; 3],

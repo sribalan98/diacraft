@@ -1,47 +1,37 @@
-//! The family of the classic Network stencils (`/`): Network and Peripherals (the `network` stencil of the first batches, renamed and grown),
-//! Computers and Monitors (`computers`, the same), their 3-D files, Network Symbols, Network Locations, Servers, Detailed Network Diagram and Rack Mounted Servers with their 3-D files,
-//! Rack-mounted Equipment, Free-standing Rack Equipment, Network Room Elements and LDAP Objects: 299 masters in 18 stencils, the new ones in series 500 to 515.
+//! The family of the classic Network stencils (`/`): Network and Peripherals (`network`), Computers and Monitors (`computers`),
+//! their 3-D files, Network Symbols, Network Locations, Servers, Detailed Network Diagram and Rack Mounted Servers with their 3-D files, Rack-mounted
+//! Equipment, Free-standing Rack Equipment, Network Room Elements and LDAP Objects: 299 masters in 18 stencils, the new ones in series 500 to 515.
 //!
-//! Every figure is DiaCraft's own geometry, written in code from the words of its spec (M18) and drawn by this family's finisher on B02's figure pen
-//! (`family_general::figure`). The observed facts are generated into [`facts`], the descriptors into [`masters`] and the catalogue's tables into [`tables`]; the pictures are
-//! [`pictures`], drawn with the kit of [`kit`]; the rack is [`rack`], the directory entries [`ldap`] and the backbones' arms [`arms`].
-//!
-//! * Our rule: a picture master the specs record as a group of members whose sizes they leave out (M4) is **one shape of several `Geometry` sections**: the body takes
-//!   the fill, the details are strokes. One shape keeps its text its own (a group's text is refused by the `.odg` writer), keeps the theme on every part, and is one selection. The legend,
-//!   whose members hold words, is a group.
-//! * **NET-3D-1** (ours): a master of a 3-D file is the 2-D picture of the same subject on the front face of one shared isometric block, drawn by code ([`kit::block`]).
-//! * Our rule: a text that sits below the picture keeps the place the spec records for its block, at least twice the picture's width (the recorded block, eight points wide,
-//!   holds no word) and, below a small picture, two inches wide and two lines high at the master's own size; its words start at the block's top and run down, so that a label never
-//!   covers the picture. Every length of the block is a share of the box.
-//! * Our rule: a master has a US and a metric variant where its spec records both sizes; elsewhere one identity drops at the metric size on every page.
-//! * Our rule: a master of Computers and Devices that the specs move to another stencil is gone from there, and neither its old id nor its old
-//!   name finds a replacement (no compatibility with older DiaCraft before 1.0.0). A drawing that holds it has its own copy.
+//! Every figure is DiaCraft's own geometry, written in code from its spec's words (M18) and drawn by the family's finisher on the General family's
+//! figure pen (`family_general::figure`). The observed facts are generated into [`facts`], the descriptors into [`masters`] and the catalogue's
+//! tables into [`tables`]; the pictures are [`pictures`], drawn with [`kit`]; the rack is [`rack`], the directory entries [`ldap`] and the backbones'
+//! arms [`arms`]. The rules are (M4: a picture master is one shape of several `Geometry` sections, and the
+//! legend a group), NET-3D-1 ([`kit::block`]).
 
 mod arms;
-pub(super) mod facts;
+pub(in crate::stencil) mod facts;
 mod kit;
 mod ldap;
-pub(super) mod masters;
+pub(in crate::stencil) mod masters;
 mod pictures;
 mod rack;
-pub(super) mod tables;
-#[cfg(test)]
-mod tests;
+pub(in crate::stencil) mod tables;
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, RowKey, Shape, Sheet, Value};
 
-use super::family::{Alias, Family};
-use super::family_general::figure::{self, Facts, Pen};
-use super::look::{ConnectorLook, LineEnd, Route};
-use super::meta::{self, Units};
-use super::{MasterSpec, Outline, StencilSpec, names, number_text, tree};
+use crate::stencil::family::{Alias, Family};
+use crate::stencil::family_general::figure::{self, Facts, Pen};
+use crate::stencil::look::{ConnectorLook, LineEnd, Route};
+use crate::stencil::meta::{self, Units};
+use crate::stencil::{MasterSpec, Outline, StencilSpec, names, number_text, tree};
 
 /// The placeholder outline of a figure: the finisher writes the geometry.
 pub(in crate::stencil) const FIGURE: Outline = Outline::Polygon(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
 /// The Dynamic connector of every file: no ends, a solid line, the page's route (M12 `ShapeRouteStyle` 0).
 pub(in crate::stencil) const DYNAMIC: ConnectorLook = ConnectorLook::plain(LineEnd::None, LineEnd::None);
+
 /// The Directory connector of LDAP Objects: no ends, in a right-angle route (LD M18).
 pub(in crate::stencil) const RIGHT_ANGLE: ConnectorLook =
     ConnectorLook { route: Route::RightAngle, ..ConnectorLook::plain(LineEnd::None, LineEnd::None) };
@@ -177,14 +167,10 @@ static STENCILS: [StencilSpec; 16] = [
 /// The reference names of the two all-in-one computers of the 3-D file, which differ from DiaCraft's: import keys only, since an id-alias resolves a drawing's master and is no search word.
 static ALIASES: [Alias; 2] = [Alias::id("iMac", "computers-3d.all-in-one-computer"), Alias::id("New iMac", "computers-3d.all-in-one-computer-2")];
 
-/// A length cell of `inches` with every digit, showing `unit`.
-#[allow(dead_code, reason = "the rack's rows use it")]
-fn length_cell(inches: f64, unit: &str) -> Cell {
-    let value = Value::from_number(inches).unwrap_or_else(|| Value::from_text(&number_text(inches)));
-    Cell::constant(value).with_unit(unit)
 /// The least width of a label below the picture, in inches at the master's own size.
 const LABEL_WIDTH_IN: f64 = 2.0;
 
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &STENCIL_NAMES,
     master_names: &tables::MASTER_NAMES,
@@ -213,6 +199,7 @@ const LABEL_WIDTH_IN: f64 = 2.0;
     finish: Some(finish),
     ..Family::EMPTY
 };
+
 /// A `User` value the specs record (M12): a number, a length in millimetres on the master's paper, a truth value, a text, or a GUID (written as DiaCraft's own).
 #[derive(Clone, Copy, Debug)]
 pub(in crate::stencil) enum UserKind {
@@ -244,21 +231,9 @@ pub(in crate::stencil) struct Style {
     /// A colour the spec gives as `#RRGGBB`; a colour index follows the theme and is not written.
     pub fill_fore: Option<&'static str>,
     pub fill_back: Option<&'static str>,
-    /// The `Rounding` the spec records (the dimension lines'), which the family does not write: a constant length would not follow the drop scale, and the lines are straight.
-    #[allow(dead_code, reason = "a transcription of the spec")]
-    pub rounding_in: f64,
 }
 
-/// A one-dimensional master's line (M5): its length, its angle from the x axis and the height its `Height` cell reads, in inches.
-#[allow(dead_code, reason = "a transcription of the spec, which the family's tests hold the built lines to")]
-#[derive(Clone, Copy, Debug)]
-pub(in crate::stencil) struct Line {
-    pub len_mm: f64,
-    pub angle: f64,
-    pub height_in: f64,
-}
-
-/// What the family draws besides the facts of B02's form: the stencil, the text, the Shape Data's hidden rows, sort keys and formats, the `User` rows, the look and the line.
+/// What the family draws besides the facts of B02's form: the stencil, the text, the Shape Data's hidden rows and formats, the `User` rows, the look and the line.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::stencil) struct Extra {
     pub stencil: &'static str,
@@ -266,21 +241,13 @@ pub(in crate::stencil) struct Extra {
     pub connector: bool,
     pub text: TextFacts,
     pub hidden_rows: &'static [&'static str],
-    /// The sort keys M10 records, which does not write.
-    #[allow(dead_code, reason = "a transcription of the spec, kept beside the rows it names")]
-    pub sort_keys: &'static [(&'static str, &'static str)],
     pub formats: &'static [(&'static str, &'static str)],
     pub user: &'static [(&'static str, UserKind)],
     pub style: Style,
-    /// `ObjType` (M12), which the dress writes (`tables.rs`); the family's tests read it here.
-    #[allow(dead_code, reason = "the dress writes it; the tests read it")]
-    pub obj_type: Option<u8>,
     pub glue_type: Option<u8>,
-    pub line: Option<Line>,
+    pub line: bool,
     /// The backbone's arms: the first handles of the `Control` section.
     pub arms: u8,
-}
-
 }
 
 /// Whether a fresh drop of `spec` keeps a solid fill of its own: a piece of the rack's equipment, a front panel whose ends are its lower corners.
@@ -292,13 +259,6 @@ pub(in crate::stencil) fn drops_filled(spec: &MasterSpec) -> bool {
 pub(in crate::stencil) fn facts_of(id: &str) -> Option<(&'static Facts, &'static Extra)> {
     let at = facts::FACTS.iter().position(|f| f.id == id)?;
     Some((facts::FACTS.get(at)?, facts::EXTRA.get(at)?))
-}
-
-/// The places (from 0) of the handles of the master `id` that are arms, as the family's tables have them: for the test that holds the hooks' table to them.
-#[cfg(test)]
-#[cfg(test)]
-pub(super) fn own_ids() -> impl Iterator<Item = &'static str> {
-    facts::FACTS.iter().map(|f| f.id)
 }
 
 /// Writes a cell of a master being built. The names are the builder's own, so the model refuses none.
@@ -374,7 +334,7 @@ fn style_cells(extra: &Extra, pen: &mut Pen) {
     if extra.stencil == "rack-equipment" && shaded {
         pen.number("FillPattern", 1.0);
         pen.set("FillForegnd", Cell::with_formula("RGB(224,224,224)", None));
-    } else if extra.line.is_none() || extra.stencil == "rack-equipment" {
+    } else if !extra.line || extra.stencil == "rack-equipment" {
         pen.number("FillPattern", if shaded { 1.0 } else { f64::from(style.fill_pattern) });
         if style.fill_pattern > 1 && !shaded {
             for (name, colour) in [("FillForegnd", style.fill_fore), ("FillBkgnd", style.fill_back)] {
@@ -415,7 +375,10 @@ fn user_cells(spec: &MasterSpec, units: Units, extra: &Extra, sheet: &mut Sheet)
             UserKind::Number(n) => Cell::constant(Value::from_number(*n).unwrap_or_else(|| Value::from_text("0"))),
             UserKind::Mm(mm) => {
                 let inches = spec.master_scale(units).drawing_of(mm / 25.4);
-                Cell::with_formula(&format!("{}*{}", number_text(inches), super::group_master::drop_factor(super::group_master::Factor::Shape)), None)
+                Cell::with_formula(
+                    &format!("{}*{}", number_text(inches), crate::stencil::group_master::drop_factor(crate::stencil::group_master::Factor::Shape)),
+                    None,
+                )
                 .with_unit("MM")
             }
             UserKind::Flag(on) => Cell::with_formula(if *on { "TRUE" } else { "FALSE" }, None).with_unit("BOOL"),
@@ -497,4 +460,10 @@ fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     }
 }
 
-pub(super) static FAMILY: Family = Family {
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_network/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_network/fixtures.rs"]
+pub(in crate::stencil) mod fixtures;

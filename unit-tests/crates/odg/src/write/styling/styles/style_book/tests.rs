@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn the_references_scan_charges_the_bytes_of_each_start_tag_it_reads_and_none_for_an_end_tag() {

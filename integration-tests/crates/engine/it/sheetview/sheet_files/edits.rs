@@ -1,3 +1,14 @@
+//! The chained edit table and the whole list of edit tables.
+
+use serde_json::json;
+
+use super::{
+    CONNECTS, DOC, DOCUMENT, DS, Edit, M1, MASTER5, MR5, Native, P1, P2, PAGE1, PAGES, PS1, R10, R11, R12, R13, R14, R40, SH11, SH14, SH40, ST3,
+    STYLE3, add_row, add_section, at, cell_edits, delete_row, edit, row_edits, section_edits, set,
+};
+
+/// Several commands, one save; and an edit undone.
+pub(super) fn chained_edits() -> Vec<Edit> {
     use Native::{Document, Master, Page};
     vec![
         edit("a chain: rows, cells, a delete and a section, one save", &[SH11], vec![at(P1, &[R11, R12, CONNECTS])], &[Page(0)], |s| {
@@ -39,10 +50,10 @@
     ]
 }
 
+pub(super) fn all_edits() -> Vec<Edit> {
     let mut all = cell_edits();
     all.extend(row_edits());
     all.extend(section_edits());
     all.extend(chained_edits());
     all
 }
-

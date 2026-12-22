@@ -1,12 +1,16 @@
 //! How a graph is laid out, and what of the whole graph is not drawn.
 
+mod file_layout;
+
+pub use file_layout::FileLayout;
+
 use super::known::{Object, note_subgraphs, note_unread};
 use super::measure;
 use super::node::place;
 use crate::graph::{Attributes, Graph};
 use crate::limits::MAX_INCHES;
 use crate::notes::{Notes, class};
-use crate::value::{Bounds, Point, boolean, bounds, leading_number};
+use crate::value::{boolean, bounds, leading_number};
 
 /// Points in an inch.
 const PER_INCH: f64 = 72.0;
@@ -40,13 +44,6 @@ pub enum Routes {
     RightAngle,
     /// Not at all: the edges are there and do not show.
     Hidden,
-}
-    bounds: Bounds,
-    /// The space round the graph, across and up and down, in points.
-    pad: (f64, f64),
-    /// The centre of each node, in the order of the graph's nodes.
-    places: Vec<Point>,
-}
 }
 
 #[derive(Clone, Debug, PartialEq)]

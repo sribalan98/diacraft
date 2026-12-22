@@ -1,9 +1,13 @@
+//! Panics put into a frame's drawing (`fault.rs`): a shape whose drawing panics costs that shape and not the page.
 
 use diacraft_color::Rgba;
 use diacraft_doc::{Document, RowKey};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
 use kurbo::{Affine, BezPath, Rect, Shape as _};
 
+use crate::fault::{At, Holding, arm, arm_band, arm_share, disarm, disarm_band, disarm_share};
+use crate::painting::canvas::Canvas;
+use crate::painting::target::{Paint, Target};
 use crate::{Parallel, Rendered, Renderer, SkipKind, View};
 
 const PPI: f64 = 50.0;
@@ -54,6 +58,14 @@ fn plain_page_of_three() -> Document {
     let mut page = PageBuilder::new().cell("PageWidth", "4").cell("PageHeight", "4").cell("PageScale", "1").cell("DrawingScale", "1");
     for (id, x, rgb) in [(1, 0.5, "#FF0000"), (2, 1.75, "#0000FF"), (3, 3.0, "#00FF00")] {
         let mut sb = ShapeBuilder::new(id)
+            .cell("PinX", &x.to_string())
+            .cell("PinY", "1")
+            .cell("Width", "1")
+            .cell("Height", "1")
+            .cell("LocPinX", "0")
+            .cell("LocPinY", "0")
+            .cell("Angle", "0")
+            .cell("FillForegnd", rgb)
             .cell("FillPattern", "1")
             .cell("LinePattern", "0");
         let outline = [("MoveTo", 0.0, 0.0), ("LineTo", 1.0, 0.0), ("LineTo", 1.0, 1.0), ("LineTo", 0.0, 1.0), ("LineTo", 0.0, 0.0)];
@@ -207,6 +219,7 @@ fn rewinding_a_canvas_closes_the_clips_and_layers_a_cut_short_drawing_left_open(
 
 #[test]
 fn a_panics_words_are_kept_whatever_it_carried() {
+    use crate::frames::frame::panic_message;
     let caught = |f: fn()| std::panic::catch_unwind(f).unwrap_err();
     assert_eq!(panic_message(caught(|| panic!("a plain str")).as_ref()), "a plain str");
     assert_eq!(panic_message(caught(|| panic!("{}", "formatted".to_owned())).as_ref()), "formatted");
@@ -231,6 +244,7 @@ fn a_panic_in_one_band_is_an_error_the_frame_is_cut_short_as_by_the_guard_and_th
     renderer.set_parallel(Parallel::eager(4));
     // 200 rows on 4 threads: four bands of 50 rows made 64 (a band has at least 64), so there are four; the band that starts at row 64 is the
     // second from the top.
+    assert!(crate::frames::par::split_rows(200, 4).iter().any(|&(first, _)| first == 64), "{:?}", crate::frames::par::split_rows(200, 4));
     arm_band(203, 64);
     let r = renderer.render(&doc, 1, &view);
     disarm_band();

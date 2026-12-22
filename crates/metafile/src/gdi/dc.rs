@@ -1,3 +1,16 @@
+//! The state a device context saves.
+
+use std::rc::Rc;
+
+use crate::clip::{self, Clip};
+use crate::geom::P;
+use crate::xf::Xf;
+
+use super::{BLACK, Brush, FontObj, Pen, WHITE, default_font, default_pen};
+
+/// `MM_*` map modes.
+pub(crate) const MM_TEXT: u32 = 1;
+
 /// The state a device context saves.
 #[derive(Clone)]
 pub(crate) struct Dc {
@@ -53,4 +66,3 @@ impl Dc {
         }
     }
 }
-

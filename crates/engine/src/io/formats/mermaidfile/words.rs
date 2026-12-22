@@ -54,4 +54,5 @@ pub(crate) fn opened(name: &str) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/mermaidfile/words/tests.rs"]
 mod tests;

@@ -1,4 +1,4 @@
-//! The oracle's scores and `commit`'s kind check, case by case (items 3 and 4): the places where a changed comparison, a
+//! The oracle's scores and `commit`'s kind check, case by case: the places where a changed comparison, a
 //! dropped name or a dropped field changed a score and no test said so.
 
 use std::sync::Arc;
@@ -60,6 +60,8 @@ fn the_atan2_allowances_are_atan2s_and_each_check_of_them_counts() {
     assert!(!agrees("ATAN2(1E-7,-1)", "-3.1415926", None), "x is not small, and 1E-7 is not zero");
 }
 
+fn diff(cell: &str) -> Difference {
+    Difference {
         sheet: "page:1".into(),
         cell: cell.into(),
         place: SheetPlace::Page(1),
@@ -73,7 +75,10 @@ fn the_atan2_allowances_are_atan2s_and_each_check_of_them_counts() {
         actual: Some("2".into()),
         actual_class: Some(ValueClass::Number),
         actual_error: None,
-    };
+    }
+}
+
+fn report_a() -> RecalcReport {
     let mut a = RecalcReport {
         agreed: 1,
         differed: vec![diff("a")],
@@ -108,6 +113,10 @@ fn the_atan2_allowances_are_atan2s_and_each_check_of_them_counts() {
     };
     a.document_date_checks.fit = 14;
     a.document_date_checks.not_fit = 15;
+    a
+}
+
+fn report_b() -> RecalcReport {
     let mut b = RecalcReport {
         agreed: 100,
         differed: vec![diff("b")],
@@ -152,10 +161,14 @@ fn the_atan2_allowances_are_atan2s_and_each_check_of_them_counts() {
     };
     b.document_date_checks.fit = 1400;
     b.document_date_checks.not_fit = 1500;
+    b
+}
+
 #[test]
 fn a_merged_report_is_the_sum_of_every_count_of_both() {
     // `RecalcReport::merge` sums a source's files; it dropped no field in the first round, and nothing said that it would not.
-    let diff = |cell: &str| Difference {
+    let mut a = report_a();
+    let b = report_b();
     a.merge(b);
     assert_eq!((a.agreed, a.differed_unlisted, a.cells, a.unreached), (101, 202, 1212, 1313));
     assert_eq!(a.differed.iter().map(|d| d.cell.as_str()).collect::<Vec<_>>(), ["a", "b"]);

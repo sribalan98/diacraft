@@ -11,7 +11,8 @@ use diacraft_ui_egui::{DiacraftApp, ExportPicker, FilePicker};
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, edit_window_with, key, type_text};
+use crate::edit::text::editing::{edit_window, edit_window_with, key, type_text};
+use crate::support::{Rest, TempDir, Window, click, press, run_command};
 
 /// The window on B, with A saved at `a`.
 struct World {
@@ -35,6 +36,7 @@ fn id_of(answer: &Value) -> u32 {
 fn run(w: &mut Window, id: &str, params: Value) -> Value {
     w.state_mut().execute(id, &params).unwrap_or_else(|e| panic!("{id} {params}: {e}"))
 }
+
 fn world() -> World {
     world_with(|app| app)
 }
@@ -202,6 +204,62 @@ fn compare_again_sees_a_later_edit_and_a_filter_hides_its_lines() {
     let _ = (world.triangle, world.connector);
 }
 
+/// Close while a comparison runs ends it for the window: its answer does not open the pane again.
+#[test]
+fn close_while_a_comparison_runs_leaves_the_pane_closed() {
+    let mut world = world();
+    let a = world.a.clone();
+    run(&mut world.w, "window.compareDrawings", json!({"other": a}));
+    // The frame that starts the comparison on its thread.
+    world.w.step();
+    run(&mut world.w, "window.compareDrawings", json!({"close": true}));
+    world.w.rest();
+    assert!(!world.w.state().pane_open(diacraft_ui_egui::Pane::Compare), "the answer opened the pane that was closed: {}", state(&world.w));
+}
+
+/// Cancel in the dialog while the comparison of its OK runs ends it for the window: its answer opens no pane. A comparison the dialog did not ask for goes on.
+#[test]
+fn cancel_while_the_comparison_of_ok_runs_leaves_the_pane_closed() {
+    let mut world = world();
+    open_dialog(&mut world.w);
+    press(&mut world.w, "compare.other");
+    type_text(&mut world.w, &world.a.clone());
+    let ok = world.w.state().element("compare.ok").expect("OK is drawn").rect.center();
+    click(&mut world.w, ok);
+    // The frame that starts the comparison is the one that takes the key.
+    key(&mut world.w, Key::Escape, Modifiers::NONE);
+    assert!(state(&world.w).is_null(), "the answer opened the pane after Cancel: {}", state(&world.w));
+    assert!(!world.w.state().pane_open(diacraft_ui_egui::Pane::Compare));
+    // Compare Again runs, and the dialog is opened and cancelled over it: the pane has the new answer.
+    let a = world.a.clone();
+    run_command(&mut world.w, "window.compareDrawings", json!({"other": a}));
+    world.w.rest();
+    let before = state(&world.w)["run"]["total"].as_u64().unwrap();
+    run(&mut world.w, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 8.0, "y": 8.0}));
+    run(&mut world.w, "window.compareDrawings", json!({"again": true}));
+    run(&mut world.w, "window.compareDrawings", json!({}));
+    key(&mut world.w, Key::Escape, Modifiers::NONE);
+    let st = state(&world.w);
+    assert!(st["dialog"].is_null() && st["run"]["total"].as_u64().unwrap() > before, "{st}");
+}
+
+/// Close while Save Results compares again: the file is written and said, and the pane stays closed.
+#[test]
+fn close_while_the_results_are_saved_writes_the_file_and_leaves_the_pane_closed() {
+    let mut world = world();
+    let a = world.a.clone();
+    run_command(&mut world.w, "window.compareDrawings", json!({"other": a}));
+    world.w.rest();
+    let target = world._dir.file("changes.csv");
+    run(&mut world.w, "window.compareDrawings", json!({"results": target.to_str().unwrap()}));
+    world.w.step();
+    run(&mut world.w, "window.compareDrawings", json!({"close": true}));
+    world.w.rest();
+    assert!(target.exists(), "the results were asked for");
+    assert!(world.w.state().notice().is_some_and(|said| said.contains("Saved changes.csv")), "{:?}", world.w.state().notice());
+    assert!(!world.w.state().pane_open(diacraft_ui_egui::Pane::Compare), "the answer opened the pane that was closed: {}", state(&world.w));
+}
+
 /// Cancel, Escape and a path that is no drawing: nothing is compared, and the dialog says why.
 #[test]
 fn cancel_and_escape_compare_nothing_and_a_missing_file_is_told_in_the_dialog() {
@@ -300,6 +358,35 @@ fn the_command_refuses_what_it_cannot_do_in_words() {
     assert!(e.contains(".csv"), "{e}");
 }
 
+/// Save Results has a file dialog of its own, and one file dialog is open at a time: Open waits until it is closed.
+#[test]
+fn open_waits_while_the_chooser_of_save_results_is_up() {
+    let (shown, up) = std::sync::mpsc::channel();
+    let (close, closed) = std::sync::mpsc::channel::<()>();
+    let closed = std::sync::Mutex::new(closed);
+    let results: ExportPicker = Arc::new(move |_| {
+        shown.send(()).unwrap();
+        // Up until the test closes it, or for 20 s, so that a failing test ends.
+        closed.lock().unwrap().recv_timeout(std::time::Duration::from_secs(20)).ok();
+        None
+    });
+    let other: FilePicker = Arc::new(|| None);
+    let open: FilePicker = Arc::new(|| None);
+    let mut world = world_with(|app| app.with_compare_pickers(other, results).with_file_picker(open));
+    let a = world.a.clone();
+    run_command(&mut world.w, "window.compareDrawings", json!({"other": a}));
+    world.w.rest();
+    assert!(world.w.state().can_pick_file(), "no file dialog is open yet");
+    press(&mut world.w, "compare.save");
+    world.w.rest_holding();
+    up.recv_timeout(std::time::Duration::from_secs(20)).expect("the chooser of Save Results is up");
+    let open_can_be_used = world.w.state().can_pick_file();
+    close.send(()).unwrap();
+    world.w.rest();
+    assert!(!open_can_be_used, "Open shows a second file dialog while the chooser of Save Results is up");
+    assert!(world.w.state().can_pick_file(), "Open works again once the chooser is closed");
+}
+
 /// In the window: Save Results is the comparison again with `results`, which writes the items of the pane as a CSV file and leaves the pane as it was.
 #[test]
 fn save_results_writes_the_items_of_the_pane_as_csv_and_keeps_the_pane() {
@@ -369,7 +456,7 @@ fn v11_the_org_chart_compare_lists_the_positions_that_changed() {
 #[test]
 #[ignore = "writes pictures of Compare Drawings to COMPARE_DUMP, for a person to look at"]
 fn a_look_at_compare_drawings() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("COMPARE_DUMP").expect("COMPARE_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();

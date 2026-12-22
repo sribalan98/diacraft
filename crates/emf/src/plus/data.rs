@@ -1,3 +1,5 @@
+//! The data of one EMF+ record or object, little-endian.
+
 /// The data of one EMF+ record or object, little-endian.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Data(pub(crate) Vec<u8>);

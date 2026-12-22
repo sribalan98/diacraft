@@ -1,4 +1,4 @@
-//! Design › Backgrounds › Background Color (`page.design_background_color`; vector V9;  `docs/editing-commands.md`, "Page designs").
+//! Design › Backgrounds › Background Color (`page.design_background_color`; vector V9;  `docs/commands/themes.md`, "Page designs").
 //! A pick writes the colour into the **ground** of the page's background design: a solid ground's fill becomes the colour, a
 //! gradient ground's first ink becomes it and its second stays, a theme swatch writes what writes, and `default` gives back the design's own ink. Through `Session::execute`, as
 //! the control channel, the CLI and MCP call it.
@@ -213,7 +213,7 @@ fn a_theme_pick_follows_a_theme_change_and_a_fixed_colour_does_not() {
     assert_eq!(check_session(&s), Ok(()));
 }
 
-/// R25 (census F340): with no background design on the page, the command is refused in words that say so, and nothing changes; the same with a border alone, and with a design
+/// With no background design on the page, the command is refused in words that say so, and nothing changes; the same with a border alone, and with a design
 /// whose ground is left out over the drawing's own background page.
 #[test]
 fn a_page_with_no_background_design_or_no_ground_is_refused_in_words() {
@@ -267,7 +267,7 @@ fn a_tile_chosen_after_a_pick_gives_the_design_its_own_ground_again() {
     assert_eq!(fill(&s, back, ground(&s, back)), "#336699");
 }
 
-/// Which pages (provisional until the census answers): a pick for one page of two that share a design page copies it first, so the other keeps its ground;
+/// Which pages (provisional): a pick for one page of two that share a design page copies it first, so the other keeps its ground;
 /// a pick on the design page's own tab changes it for all.
 #[test]
 fn a_pick_for_one_page_of_two_that_share_a_design_page_copies_it_first() {
@@ -297,7 +297,7 @@ fn a_pick_for_one_page_of_two_that_share_a_design_page_copies_it_first() {
 /// The ground's colour is a cell, so a `.diacraft` and a VSDX save keep it.
 #[test]
 fn a_save_keeps_the_colour_picked() {
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     let mut s = blank_session();
     let back = design(&mut s, "estuary-wash", 1);
     run(&mut s, COMMAND, json!({"color": "#336699"}));

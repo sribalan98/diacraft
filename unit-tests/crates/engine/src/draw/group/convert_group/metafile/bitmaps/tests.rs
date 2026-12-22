@@ -56,6 +56,7 @@ fn a_size_a_header_says_is_counted_before_anything_is_decoded() {
 }
 
 /// A grey TIFF of 100 by 80 pixels. With `lies`, its directory says 1 by 1 first, in tags the header reader takes, and the true size in tags only the decoder takes.
+#[expect(clippy::cast_possible_truncation, reason = "the test TIFF's tag count is a small number below u16 and u32")]
 fn tiff(lies: bool) -> Vec<u8> {
     const SHORT: u16 = 3;
     const LONG: u16 = 4;

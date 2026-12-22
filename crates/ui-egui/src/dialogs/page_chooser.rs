@@ -1,21 +1,12 @@
-//! The Page dialog (and its follow-up): every page of the drawing in one column, in the drawing's order (the
-//! order of the page tabs: the foreground pages, then the background pages), to choose one from. Presentation Mode's right-click **Go To › Page...** opens it
-//! (`presentation.rs`). It is a chooser and nothing more: what the page taken is for is its opener's ([`Outcome`]), so that Shift+F4's Page dialog
-//! (not built) can open the same one.
+//! The Page dialog: every page of the drawing in one column, in the order of the page tabs, to choose one from.
 //!
-//! **Observed** (the census, 2026-11-29, PQ10 and PQ11 answered): one column of every page in the drawing's order, each row marked by its kind and by whether it is the page shown;
-//! the first row selected as the dialog opens; **OK inactive while the row selected is the page shown**, and active otherwise; End selects the last row; OK, Enter and a
-//! double-click take the row selected; Cancel and one Esc close the dialog and take nothing (a second Esc is the opener's: in Presentation Mode it leaves the mode). The title is
-//! "Page", and Tab's order is the list, Help, OK and Cancel, and back to the list, with OK passed over while it is inactive.
-//! **DiaCraft's reading and proposals:** the list is one stop of Tab's order, and the arrows move the selection inside it; Enter presses the button that has the focus (Cancel cancels, Help does
-//! nothing) and, anywhere else, takes the page selected. Each row's marks are drawn from theme tokens, a dot for the page shown and a sheet,
-//! or two stacked sheets for a background page, and its screen-reader name says the same ("Page-2, page, shown"); Up, Down, Home and End move the selection; the dialog opens
-//! with its first row selected every time (the census saw the first row selected on every opening it sampled); a double-click on the page shown takes nothing, as OK does
-//! not. **Help is quiet** but still takes Tab's focus in that order: the window has no Help pane yet (the release lead's ruling of 2026-11-29, a DiaCraft difference);
-//! `help/map.tsv` names the topic the pane will open.
-//!
-//! The list is read from the drawing on every frame, so a page a program adds, renames or deletes while the dialog is open is shown as it is; the selection follows its
-//! page, and moves to the first row when its page is gone. The dialog writes nothing in the drawing, and no command opens it: programmatic calls never open dialogs.
+//! Presentation Mode's Go To › Page... opens it (`canvas/presentation.rs`). It is a chooser and nothing more: what the page taken is for is
+//! its opener's ([`Outcome`]), so that Shift+F4's Page dialog can open the same one. The first row is selected as
+//! it opens, and OK is inactive while the row selected is the page shown. Tab's order is the list, Help, OK and Cancel, with OK passed over
+//! while it is inactive; the list is one stop, and the arrows, Home and End move the selection inside it. Enter presses the button that has
+//! the focus, and anywhere else takes the page selected. The list is read from the drawing on every frame, so a page a program adds, renames
+//! or deletes is shown as it is, and the selection follows its page or moves to the first row. The dialog writes nothing in the drawing, and
+//! no command opens it. `docs/commands/window.md`, "Presentation Mode", gives the rules.
 
 use diacraft_engine::doc::Document;
 use diacraft_engine::shown;
@@ -26,7 +17,7 @@ use egui::{
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The most characters of a page's name a row shows: a file may hold a name of 255.
 const NAME_CHARS: usize = 64;
@@ -173,7 +164,7 @@ impl DiacraftApp {
             let ok_rect = Rect::from_min_size(row.min, size);
             let cancel_rect = Rect::from_min_size(pos2(ok_rect.right() + gap, row.top()), size);
             let help_rect = Rect::from_min_size(pos2(cancel_rect.right() + gap, row.top()), size);
-            // The census's Tab order is the list, Help, OK, Cancel, so Help is built first although it is drawn last. It opens the dialog's help topic in the Help pane
+            // The reference's Tab order is the list, Help, OK, Cancel, so Help is built first although it is drawn last. It opens the dialog's help topic in the Help pane
             // And the dialog stays open.
             let help = place_button(ui, help_rect, true, egui::Button::new(RichText::new("Help").font(theme::font(size::LABEL))));
             seen.push(("pageDialog.help".to_owned(), help.rect, true));
@@ -195,7 +186,7 @@ impl DiacraftApp {
                 outcome = Outcome::Cancel;
             }
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -246,11 +237,11 @@ fn spoken(name: &str, background: bool, is_shown: bool) -> String {
     if is_shown { format!("{name}, {kind}, shown") } else { format!("{name}, {kind}") }
 }
 
-/// The drawing's pages in the order of the list: the order of the page tabs, the foreground pages and then the background pages, each in the drawing's order. The census
-/// saw the drawing's order with the background page last (End selected it); DiaCraft's model keeps background pages first, so the tabs' order is the one a
-/// person knows the drawing by.
+/// The drawing's pages in the order of the list: the order of the page tabs, the foreground pages and then the background pages, each in the drawing's order.
+/// The reference has the drawing's order with the background page last (End selected it); DiaCraft's model keeps background pages first, so the tabs' order
+/// is the one a person knows the drawing by.
 fn entries_of(doc: &Document) -> Vec<Entry> {
-    crate::page_tabs::tab_order(doc)
+    crate::window::page_tabs::tab_order(doc)
         .into_iter()
         .take(LIST_PAGES)
         .map(|(id, name)| Entry { id, name: shown(name, NAME_CHARS), background: doc.page(id).is_some_and(|p| p.background) })
@@ -374,5 +365,5 @@ fn paint_row(painter: Painter, t: &Tokens, rect: Rect, entry: &Entry, on: bool, 
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/dialogs/page_chooser/tests.rs"]
+mod tests;

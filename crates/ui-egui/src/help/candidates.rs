@@ -1,4 +1,4 @@
-//! What the title bar's search box can list (design §5.1): every ribbon control that does something, on
+//! What the title bar's search box can list: every ribbon control that does something, on
 //! any tab (a hidden or a contextual one too), with the rows of its menus and the dialog launchers, and every registered command no control reaches that a person can run
 //! with nothing typed. A control with no command, a query, a command that needs a value and a command for programs alone are not listed. The list is made once.
 
@@ -148,7 +148,7 @@ fn commands(reached: &HashSet<&'static str>, labels: &HashSet<String>) -> (Vec<C
     for (id, label, menu, params) in engine.chain(window) {
         let file = FILE_COMMANDS.contains(&id);
         // An engine command the window runs in its own way (Copy, Group, Reverse Ends) is the window's.
-        let stood_in = crate::shortcuts::ENGINE_KEYS_FOR_THE_WINDOW.iter().any(|(engine, ..)| *engine == id);
+        let stood_in = crate::commands::shortcuts::ENGINE_KEYS_FOR_THE_WINDOW.iter().any(|(engine, ..)| *engine == id);
         if menu.is_empty() || NOT_LISTED.contains(&id) || stood_in || reached.contains(id) || !(file || runnable(params)) {
             continue;
         }
@@ -190,7 +190,5 @@ pub(crate) fn find(id: &str) -> Option<(usize, &'static Candidate)> {
 }
 
 #[cfg(test)]
-mod tests {
-        for id in
-            ["page.rename", "document.inspect", "file.status", "template.list", "edit.copy", "edit.paste", "shape.group", "connector.reverse_ends"]
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/help/candidates/tests.rs"]
+mod tests;

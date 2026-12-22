@@ -1,3 +1,13 @@
+//! Seams for the tests of this crate and the crates above: the font database with its own scan time, byte limits and range limit.
+
+use std::path::PathBuf;
+
+use super::FontDb;
+use crate::catalog::{Budgets, MAX_ENTRIES, Origin};
+
+impl FontDb {
+    /// As [`FontDb::with_font_dirs`] with a time of its own for the scan, for tests that cannot wait for eight seconds.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn with_font_dirs_for(dirs: &[PathBuf], scan_time: std::time::Duration) -> FontDb {
         let mut entries = FontDb::built_in();
         crate::system::scan_for(dirs, Origin::System, MAX_ENTRIES, &mut entries, scan_time);
@@ -16,3 +26,4 @@
         self.budgets = std::mem::take(&mut self.budgets).with_ranges_cap(ranges);
         self
     }
+}

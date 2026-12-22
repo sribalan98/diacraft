@@ -1,9 +1,13 @@
+use super::super::*;
+use super::*;
+
 /// `n` sections named `S0` to `S{n-1}`, each with a row of one cell valued `value`.
 fn sections_of(n: usize, value: f64) -> Vec<std::sync::Arc<diacraft_doc::Section>> {
     (0..n)
         .map(|k| {
             let mut s = diacraft_doc::Section::new(&format!("S{k}"), None);
             let mut row = diacraft_doc::Row { name: Some(std::sync::Arc::from("r")), ..diacraft_doc::Row::default() };
+            row.cells.insert(diacraft_doc::CellName::new("Value"), diacraft_doc::Cell::constant(diacraft_doc::Value::from_number(value).unwrap()));
             s.rows.push(std::sync::Arc::new(row));
             std::sync::Arc::new(s)
         })
@@ -75,4 +79,3 @@ fn the_sections_of_two_lists_are_told_apart_by_an_index_and_every_turn_is_charge
     section_delta_into(&twice, &one, &mut delta, &mut 0);
     assert_eq!(delta.sections.len(), 1, "the first of the key is the one compared, and it is not the same");
 }
-

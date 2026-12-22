@@ -1,18 +1,23 @@
-//! The readers of the cells of the open drawing's page, kept from one edit to the next.
+//! The readers of the cells of the open drawing's page, kept from one edit to the next (`docs/recalculation.md`, "The reader index").
 //!
-//! To say which cells an edit reaches, `calc` needs the cells that read a cell through another sheet. Found by asking every formula of the page, that was
-//! most of what an edit cost on a page of twelve thousand shapes. `calc` keeps the answer in a [`ReaderIndex`] and puts right what an edit replaced
-//! (`diacraft_calc::commit_changed_across`, which also goes after the cells of other pages that name a cell that changed); the index belongs to **the session** and is given to every commit the session's editing commands make, which are
-//! made deep in those commands, where a document is held and no session (as the faces text is measured in are, `measure.rs`). A session enters its index
-//! for the time an edit runs ([`InUse`], taken by `Session::edit_if` around the command's closure and the refit that follows), and
-//! [`commit_changed`] is the one call the commands make: it uses the index of the session that is editing, and with none (a call outside an edit, a
-//! document no session holds) it works as it did before, with an index that lives for the commit.
+//! `calc` keeps in a [`ReaderIndex`] the cells that read a cell through another sheet, and puts right what an edit replaced. The index belongs to
+//! **the session**, and is given to the commits its editing commands make deep in those commands, where a document is held and no session: a session
+//! enters its index for the time an edit runs ([`InUse`], taken by `Session::edit_if`), and [`commit_changed`] is the one call the commands make.
+//! With no session editing, an index lives for the commit.
 //!
-//! **Nothing depends on the index being right.** `calc` finds what an edit replaced by what is different from the page the index was made for (by pointer, so
-//! what an edit did not write costs nothing), whatever happened between: an undo, a redo, a command that failed and was put back, a file opened over the
-//! drawing, another thread's session. An index that is for another page is made again. **What it holds is counted**: [`KeptIndex::held_bytes`] is in the
-//! session's hold on the process's ledger ([`crate::memory::Hold`]), so that a read of a file leaves room for it, and the index is let go of when the
-//! drawing is replaced.
+//! **Nothing depends on the index being right**: `calc` finds what an edit replaced by pointer, against the page the index was made for. **What it
+//! holds is counted**: [`KeptIndex::held_bytes`] is in the session's hold on the process's ledger ([`crate::memory::Hold`]), and the index is let go
+//! of when the drawing is replaced.
+
+mod every_page;
+mod in_use;
+mod kept_index;
+
+pub(crate) use every_page::EveryPage;
+
+pub(crate) use in_use::InUse;
+
+pub(crate) use kept_index::KeptIndex;
 
 use std::cell::{Cell, RefCell};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -20,7 +25,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use diacraft_calc::{Budget, Changes, CommitReport, EvalOptions, ReaderIndex, changes_between_with, commit_changed_across};
 use diacraft_doc::{CellAddr, Document, SheetRef};
 
-pub(crate) struct KeptIndex(Arc<Mutex<ReaderIndex>>);
 thread_local! {
     /// The index of the session that is editing on this thread, while it is.
     static CURRENT: RefCell<Option<Arc<Mutex<ReaderIndex>>>> = const { RefCell::new(None) };
@@ -34,10 +38,6 @@ thread_local! {
 thread_local! {
     /// Whether the call that is making the commits on this thread works every page of the document out whole.
     static EVERY_PAGE: Cell<bool> = const { Cell::new(false) };
-}
-
-/// For as long as it lives, the whole-page commits made on this thread say that **every page of the document is worked out the same way in the call** ([`Changes::other_pages_worked`]):
-    entered: bool,
 }
 
 /// For as long as it lives, the commits made on this thread draw on **one budget of steps, `total`: the budget of one call**. Each commit is given what is left and takes
@@ -146,5 +146,5 @@ pub(crate) fn changes_between(before: &Document, after: &Document, page: u32) ->
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/engine/src/session/calc_index/tests.rs"]
+mod tests;

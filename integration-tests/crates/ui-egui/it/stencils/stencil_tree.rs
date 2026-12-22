@@ -8,7 +8,7 @@ use diacraft_ui_egui::DiacraftApp;
 use egui::{Key, Modifiers, Rect, pos2, vec2};
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, edit_window_with, key, shape_ids};
+use crate::edit::text::editing::{drag_tile_to, edit_window, edit_window_with, key, shape_ids};
 use crate::support::{Rest, TempDir, Window, click, elements_named, move_to, run_command};
 
 const SIZE: [f32; 2] = [1280.0, 900.0];
@@ -79,7 +79,7 @@ fn shown_stencil(w: &Window) -> Value {
 }
 
 fn titles(w: &mut Window) -> Vec<String> {
-    crate::stencil_files::rows(w)
+    crate::stencils::stencil_files::rows(w)
 }
 
 /// A folder of a descriptor.
@@ -526,7 +526,7 @@ fn a_stencil_four_folders_deep_marks_every_level_and_the_marks_follow_the_list()
 #[test]
 fn a_stencil_file_the_title_order_and_quick_shapes_are_as_before() {
     let dir = TempDir::new("tree-file");
-    let path = crate::stencil_files::write_stencil(&dir, "Parts.vssx");
+    let path = crate::stencils::stencil_files::write_stencil(&dir, "Parts.vssx");
     let mut w = edit_window(SIZE);
     run_command(&mut w, "shapes.openStencil", json!({"path": path.to_str().unwrap()}));
     let before = titles(&mut w);
@@ -695,7 +695,7 @@ fn a_stencil_opened_into_the_room_a_closed_one_left_scrolls_nothing() {
 #[test]
 #[ignore = "writes pictures of the strip's menu to STRIPMENU_SHOTS, for a person to look at"]
 fn a_look_at_the_minimised_strips_menu() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("STRIPMENU_SHOTS").expect("STRIPMENU_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     for (tag, size) in [("wide", [1280.0_f32, 900.0]), ("narrow", [640.0, 520.0])] {
@@ -775,7 +775,7 @@ fn opening_the_menus_over_thousands_of_masters_looks_none_up() {
         if list.contains_rect(row) {
             break;
         }
-        // The wheel over the list itself: its first rows scroll out of view as it turns (the Building Plan holds more stencils and B12).
+        // The wheel over the list itself: its first rows scroll out of view as it turns (the Building Plan holds more stencils).
         move_to(&mut w, list.center());
         w.input_mut().events.push(egui::Event::MouseWheel {
             unit: egui::MouseWheelUnit::Point,
@@ -882,7 +882,7 @@ fn a_tile_of_a_member_drops_with_its_stencil_and_a_long_id_is_not_cut() {
 #[test]
 #[ignore = "writes pictures of More Shapes to MORE_SHAPES_DUMP, for a person to look at"]
 fn a_look_at_more_shapes() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("MORE_SHAPES_DUMP").expect("MORE_SHAPES_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();

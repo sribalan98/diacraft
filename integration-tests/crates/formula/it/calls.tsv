@@ -1,0 +1,28 @@
+case	src	kind	calls
+a_call_with_a_bad_list_is_an_error	F(1,2	ExpectedArgumentSeparator	
+a_call_with_a_bad_list_is_an_error	F(1 2)	ExpectedArgumentSeparator	
+a_call_with_a_bad_list_is_an_error	F(1,2))	ExpectedOperator	
+a_call_with_a_bad_list_is_an_error	F((1)	ExpectedArgumentSeparator	
+a_call_with_a_bad_list_is_an_error	F(1,*)	ExpectedOperand	
+a_call_with_a_bad_list_is_an_error	F(+)	ExpectedOperand	
+a_call_with_a_bad_list_is_an_error	F(	UnexpectedEnd	
+a_call_with_a_bad_list_is_an_error	F(1,	UnexpectedEnd	
+a_call_with_a_bad_list_is_an_error	1(2)	ExpectedOperator	
+a_call_with_a_bad_list_is_an_error	F(1)(2)	ExpectedOperator	
+a_call_with_a_bad_list_is_an_error	(F)(2)	ExpectedOperator	
+a_call_with_a_bad_list_is_an_error	"F"(2)	ExpectedOperator	
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	THEMEVAL()		true
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	themeval("FillColor")		true
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	THEMEGUARD(THEMEVAL("AccentColor"))		true
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	MSOTINT(THEMEVAL("Dark",RGB(0,0,0)),45)		true
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	IF(Prop.External,1,THEMEVAL())		true
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	-THEMEVAL()		true
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	THEMEVAL()%		true
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	1+THEMEVAL()*2		true
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	LISTSHEETREF(THEMEVAL())!Width		true
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	Sheet.1!THEMEVAL()		true
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	THEMEVALUE()		false
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	THEMEVAL		false
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	"THEMEVAL()"		false
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	RGB(1,2,3)		false
+a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case	Width*0.5		false

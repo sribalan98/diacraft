@@ -1,0 +1,163 @@
+case	text	number	flag	bold	italic	underline	strike	name	expected	fill	gradient	stroke	kind	r	g	b	a
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	12	12.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	0	0.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	-0	0.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1e3	1000.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1E3	1000.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1e+3	1000.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1e-2	0.01															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	 2	2.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	2 	2.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	\t2\n	2.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	+3	3.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	.5	0.5															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	5.	5.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	+.5e1	5.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	-12.25	-12.25															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	0.000	0.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	007	7.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	10000000	10000000.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	-10000000	-10000000.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1e7	10000000.0															
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	0x2																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	0X2																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	0x																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	0b11																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	0o7																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1e																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1e+																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	e5																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	.																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	+																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	-																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	--1																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	+-1																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1.2.3																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1,5																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1 2																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1_000																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	Infinity																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	-Infinity																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	NaN																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	inf																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	nan																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1e999																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	-1e999																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	10000001																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	-10000001																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1e8																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1e308																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	99999999999999999999999999999999																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	１																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	١																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text																	
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	   																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	abc																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	1px																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	12%																
+s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text	true																
+s_r5_a_number_is_a_number_through_a_style_and_a_text_is_a_bad_value	0x2																
+s_r5_a_number_is_a_number_through_a_style_and_a_text_is_a_bad_value	1e3	1000.0															
+s_r5_a_number_is_a_number_through_a_style_and_a_text_is_a_bad_value	-0	0.0															
+s_r5_a_number_is_a_number_through_a_style_and_a_text_is_a_bad_value	 2	2.0															
+s_r5_a_number_is_a_number_through_a_style_and_a_text_is_a_bad_value	2	2.0															
+s_r5_a_number_is_a_number_through_a_style_and_a_text_is_a_bad_value	Infinity																
+s_r5_a_number_is_a_number_through_a_style_and_a_text_is_a_bad_value	NaN																
+s_r5_a_number_is_a_number_through_a_style_and_a_text_is_a_bad_value	1e999																
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	1		true														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	2		true														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	-1		true														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	0.5		true														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	1e300		true														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	true		true														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	0		false														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	-0		false														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	0.0		false														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	0e5		false														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	false		false														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	yes		false														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	TRUE		false														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	True		false														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	true 		false														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else			false														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	1e999		false														
+s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else	0x1		false														
+s_r22_the_font_style_bits_are_one_two_four_and_eight_whatever_the_others_are	0			false	false	false	false										
+s_r22_the_font_style_bits_are_one_two_four_and_eight_whatever_the_others_are	1			true	false	false	false										
+s_r22_the_font_style_bits_are_one_two_four_and_eight_whatever_the_others_are	5			true	false	true	false										
+s_r22_the_font_style_bits_are_one_two_four_and_eight_whatever_the_others_are	15			true	true	true	true										
+s_r22_the_font_style_bits_are_one_two_four_and_eight_whatever_the_others_are	1.9			true	false	false	false										
+s_r22_the_font_style_bits_are_one_two_four_and_eight_whatever_the_others_are	-1			false	false	false	false										
+s_r22_the_font_style_bits_are_one_two_four_and_eight_whatever_the_others_are	16			false	false	false	false										
+s_r8_every_named_style_adds_what_the_table_says								text	align=left;verticalAlign=top								
+s_r8_every_named_style_adds_what_the_table_says								edgeLabel	align=left;fontSize=11;labelBackgroundColor=default;verticalAlign=top								
+s_r8_every_named_style_adds_what_the_table_says								label	align=left;fontStyle=1;imageHeight=42;imageWidth=42;rounded=1;spacing=2;spacingLeft=52;verticalAlign=middle								
+s_r8_every_named_style_adds_what_the_table_says								icon	align=center;fontStyle=0;imageAlign=center;imageHeight=48;imageWidth=48;labelBackgroundColor=default;rounded=1;spacing=0;spacingLeft=0;spacingTop=6;verticalAlign=top;verticalLabelPosition=bottom								
+s_r8_every_named_style_adds_what_the_table_says								swimlane	fontSize=12;fontStyle=1;shape=swimlane;startSize=23								
+s_r8_every_named_style_adds_what_the_table_says								group	verticalAlign=top								
+s_r8_every_named_style_adds_what_the_table_says								ellipse	perimeter=ellipsePerimeter;shape=ellipse								
+s_r8_every_named_style_adds_what_the_table_says								rhombus	perimeter=rhombusPerimeter;shape=rhombus								
+s_r8_every_named_style_adds_what_the_table_says								triangle	perimeter=trianglePerimeter;shape=triangle								
+s_r8_every_named_style_adds_what_the_table_says								line	labelBackgroundColor=default;shape=line;spacingTop=8;strokeWidth=4;verticalAlign=top								
+s_r8_every_named_style_adds_what_the_table_says								image	labelBackgroundColor=default;shape=image;verticalAlign=top;verticalLabelPosition=bottom								
+s_r8_every_named_style_adds_what_the_table_says								roundImage	labelBackgroundColor=default;perimeter=ellipsePerimeter;shape=image;verticalAlign=top;verticalLabelPosition=bottom								
+s_r8_every_named_style_adds_what_the_table_says								rhombusImage	labelBackgroundColor=default;perimeter=rhombusPerimeter;shape=image;verticalAlign=top;verticalLabelPosition=bottom								
+s_r8_every_named_style_adds_what_the_table_says								arrow	fillColor=default;shape=arrow								
+s_r8_every_named_style_adds_what_the_table_says								fancy	glass=1;shadow=1								
+s_r8_every_named_style_adds_what_the_table_says_colours								gray		#F5F5F5	#B3B3B3	#666666					
+s_r8_every_named_style_adds_what_the_table_says_colours								blue		#DAE8FC	#7EA6E0	#6C8EBF					
+s_r8_every_named_style_adds_what_the_table_says_colours								green		#D5E8D4	#97D077	#82B366					
+s_r8_every_named_style_adds_what_the_table_says_colours								turquoise		#D5E8D4	#67AB9F	#6A9153					
+s_r8_every_named_style_adds_what_the_table_says_colours								yellow		#FFF2CC	#FFD966	#D6B656					
+s_r8_every_named_style_adds_what_the_table_says_colours								orange		#FFCD28	#FFA500	#D79B00					
+s_r8_every_named_style_adds_what_the_table_says_colours								red		#F8CECC	#EA6B66	#B85450					
+s_r8_every_named_style_adds_what_the_table_says_colours								pink		#E6D0DE	#B5739D	#996185					
+s_r8_every_named_style_adds_what_the_table_says_colours								purple		#E1D5E7	#8C6C9C	#9673A6					
+s_r17_every_form_of_a_colour	#f00												colour	255	0	0	255
+s_r17_every_form_of_a_colour	#F00												colour	255	0	0	255
+s_r17_every_form_of_a_colour	#ff0000												colour	255	0	0	255
+s_r17_every_form_of_a_colour	#FF0000												colour	255	0	0	255
+s_r17_every_form_of_a_colour	#123456												colour	18	52	86	255
+s_r17_every_form_of_a_colour	#fff												colour	255	255	255	255
+s_r17_every_form_of_a_colour	#abc												colour	170	187	204	255
+s_r17_every_form_of_a_colour	#ff000080												colour	255	0	0	128
+s_r17_every_form_of_a_colour	#f008												colour	255	0	0	136
+s_r17_every_form_of_a_colour	rgb(255, 0, 0)												colour	255	0	0	255
+s_r17_every_form_of_a_colour	rgb(255,0,0)												colour	255	0	0	255
+s_r17_every_form_of_a_colour	RGB(255 0 0)												colour	255	0	0	255
+s_r17_every_form_of_a_colour	rgb( 1 , 2 , 3 )												colour	1	2	3	255
+s_r17_every_form_of_a_colour	rgb(100%, 0%, 50%)												colour	255	0	128	255
+s_r17_every_form_of_a_colour	rgb(300, -5, 0)												colour	255	0	0	255
+s_r17_every_form_of_a_colour	rgb(1.4, 1.6, 0.5)												colour	1	2	1	255
+s_r17_every_form_of_a_colour	rgba(255, 0, 0, 0.5)												colour	255	0	0	128
+s_r17_every_form_of_a_colour	rgba(255, 0, 0, 50%)												colour	255	0	0	128
+s_r17_every_form_of_a_colour	rgb(255 0 0 / 50%)												colour	255	0	0	128
+s_r17_every_form_of_a_colour	rgba(0,0,0,2)												colour	0	0	0	255
+s_r17_every_form_of_a_colour	rgba(0,0,0,-1)												colour	0	0	0	0
+s_r17_every_form_of_a_colour	hsl(0, 100%, 50%)												colour	255	0	0	255
+s_r17_every_form_of_a_colour	hsl(120, 100%, 50%)												colour	0	255	0	255
+s_r17_every_form_of_a_colour	hsl(240deg 100% 50%)												colour	0	0	255	255
+s_r17_every_form_of_a_colour	hsl(0.5turn, 100%, 50%)												colour	0	255	255	255
+s_r17_every_form_of_a_colour	hsl(-120, 100%, 50%)												colour	0	0	255	255
+s_r17_every_form_of_a_colour	hsl(480, 100%, 50%)												colour	0	255	0	255
+s_r17_every_form_of_a_colour	hsl(0, 0%, 100%)												colour	255	255	255	255
+s_r17_every_form_of_a_colour	hsl(0, 0%, 0%)												colour	0	0	0	255
+s_r17_every_form_of_a_colour	hsla(0, 100%, 50%, 0.25)												colour	255	0	0	64
+s_r17_every_form_of_a_colour	red												colour	255	0	0	255
+s_r17_every_form_of_a_colour	Red												colour	255	0	0	255
+s_r17_every_form_of_a_colour	RED												colour	255	0	0	255
+s_r17_every_form_of_a_colour	cornflowerblue												colour	100	149	237	255
+s_r17_every_form_of_a_colour	rebeccapurple												colour	102	51	153	255
+s_r17_every_form_of_a_colour	transparent												colour	0	0	0	0
+s_r17_every_form_of_a_colour	light-dark(#7EA6E0,#FF0000)												colour	126	166	224	255
+s_r17_every_form_of_a_colour	light-dark(rgb(1, 2, 3), rgb(4, 5, 6))												colour	1	2	3	255
+s_r17_every_form_of_a_colour	light-dark( #fff , #000 )												colour	255	255	255	255
+s_r17_every_form_of_a_colour	LIGHT-DARK(red,blue)												colour	255	0	0	255
+s_r17_every_form_of_a_colour	light-dark(default,#000)												default				
+s_r17_every_form_of_a_colour	light-dark(inherit,#000)												inherit				
+s_r17_every_form_of_a_colour	default												default				
+s_r17_every_form_of_a_colour	inherit												inherit				
+s_r17_every_form_of_a_colour	fillColor												fill				
+s_r17_every_form_of_a_colour	strokeColor												stroke				
+s_r17_every_form_of_a_colour	parentFillColor												parentFill				
+s_r17_every_form_of_a_colour	parentStrokeColor												parentStroke				

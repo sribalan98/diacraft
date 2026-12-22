@@ -11,4 +11,5 @@ pub fn is_right_to_left(tag: &Tag) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/doc/src/lang/direction/tests.rs"]
 mod tests;

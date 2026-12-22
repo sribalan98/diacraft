@@ -1,48 +1,33 @@
 //! DiaCraft SVG export: a page of a document written as an SVG file.
 //!
-//! [`export_page`] draws a page through the same walk the window uses (`diacraft_render`), onto a writer that implements the renderer's
-//! `Target`, so the file shows what the window shows and the list of what was left out or drawn by a stand-in is the window's too
-//! ([`Exported::skipped`]).
-//!
-//! **What the file holds.** Every fill and outline is a `<path>` in CSS pixels (96 to the inch by default) with the page's transform applied.
-//! Gradients are `linearGradient` and `radialGradient`, clips are `clipPath`, a blurred shadow is a group with a Gaussian blur filter, a
-//! picture is an `<image>` with a PNG in a data URI, and the paper is a white rectangle (`SvgOptions::paper`).
-//!
-//! **Text is text where the font allows it** (`text.rs`): a run whose letters are one glyph each is a `<text>` element naming the face, with
-//! the x of every letter, so a viewer that has the face draws what we laid out and the letters can be selected and searched. Anything else
-//! (ligatures, joined and right-to-left scripts, a letter the face lacks) is outlines, and counted as `TextAsOutlines`. A bold or italic the
-//! face lacks, which the renderer makes up, stays text that asks for weight 700 and italic. [`TextMode::AsOutlines`] writes every letter as outlines, for a file that must look the same on any machine.
-//!
-//! **Alt text.** The file says what the SVG standard says it with. A shape that is drawn is a `<g>` whose first child is a `<title>` holding the shape's alt text title
-//! and next a `<desc>` holding its description, written as they are and escaped, and holding the shape's drawing and its members' (a group's `<g>` holds its members'). A shape with no alt text at all
-//! has its name as the `<title>` and no `<desc>`, and one with no name writes no group. The root `<svg>` has the page's title as its `<title>` when the page has one (else the export's title option),
-//! and the page's description as its `<desc>`. A title or description of white space only is never written. An export of the same page with no alt text and no names is the file it was.
-//!
-//! **Not in the file:** the grid, rulers, guides and selection, and shapes of a layer that is hidden.
-//!
-//! **A web page** (`html.rs`): [`export_html`] writes pages as inline SVG in one self-contained `.html` file, with the links the caller checked and the rows of the shape
-//! data it read. A page's picture there is this writer's own, with its ids prefixed and its shapes' links around them; an SVG file written without a prefix is what it always was.
-//!
-//! **Hostile input.** A drawing is as hostile as the file it came from. The walk bounds the shapes, rows, glyphs and time (the export's
-//! limits, `diacraft_render::export::export_limits`), every path is checked against the coordinates a file may hold before it is written, a
-//! path that reaches far past the page is cut to it (straight sides) or left out and counted, and the file is held to
-//! [`diacraft_render::export::MAX_EXPORT_BYTES`].
+//! [`export_page`] draws a page through the same walk the window uses (`diacraft_render`) onto the renderer's `Target`, so the file shows what the window shows,
+//! with the window's list of what was left out ([`Exported::skipped`]). Fills and outlines are `<path>`s in CSS pixels, gradients, clips and blurs are SVG's own,
+//! pictures PNG data URIs and the paper a white rectangle; the grid, rulers, guides, selection and a hidden layer's shapes are left out. [`export_html`] writes
+//! pages as inline SVG in one `.html` file. **Text is text where the font allows it** (`text.rs`), else outlines ([`TextMode::AsOutlines`] for all).
+//! **Alt text**: a drawn shape is a `<g>` whose `<title>` and `<desc>` hold its alt text, or its name alone, and the root's hold the page's title
+//! and description; text of white space alone is never written, and a shape with neither alt text nor a name writes no group.
+//! **Hostile input.** The walk bounds shapes, rows, glyphs and time; every path is checked against the coordinates a file may hold, and cut or left out far past
+//! the page; and the file is held to [`diacraft_render::export::MAX_EXPORT_BYTES`].
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the reader casts bounded colour channels and font weights"
+)]
 
-mod html;
-#[cfg(kani)]
-mod kani_proofs;
-mod num;
 pub mod read;
 pub mod shapes;
+
+mod html;
+mod num;
 mod target;
 mod text;
 
 pub use diacraft_render::export::{ExportError, Exported, TextMode};
 pub use html::{
     CONTENT_POLICY, DataRow, DataValue, HtmlExported, HtmlLinks, HtmlOptions, HtmlPage, MAX_CELL_CHARS, PageLink, allowed_href, export_html,
-    merge_skipped,
 };
 
 use diacraft_color::Rgba;
@@ -126,3 +111,7 @@ fn write(
     }
     Ok(Exported { bytes: svg.into_bytes(), width, height, skipped })
 }
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/svg/src/lib/kani_proofs.rs"]
+mod kani_proofs;

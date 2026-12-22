@@ -1,4 +1,4 @@
-//! The topic index (design section 4.3): the order of what a query matched, its cap and the words it holds.
+//! The topic index: the order of what a query matched, its cap and the words it holds.
 
 use diacraft_help::fold::Casing;
 use diacraft_help::index::{IndexTopic, MatchField, TopicIndex};
@@ -160,4 +160,12 @@ fn characters_of_a_language_with_no_spaces_are_found_from_any_of_them() {
     let index = build(&[jp]);
     assert_eq!(found(&index, "図形"), [(0, MatchField::Title)]);
     assert_eq!(found(&index, "結合"), [(0, MatchField::Title)]);
+}
+
+#[test]
+fn a_merged_topics_id_finds_the_topic_that_lists_it() {
+    let src = "---\nid: b\ntitle: Alpha\nsummary: S.\nkeywords: k\nsite: no\naliases: comments-pane\n---\nText.\n";
+    let index = build(&[parse(src).unwrap().topic, topic("c", "Beta", "S.", "k", "Text.\n")]);
+    assert_eq!(found(&index, "comments pane"), [(0, MatchField::Keywords)]);
+    assert_eq!(found(&index, "comments-pane"), [(0, MatchField::Keywords)]);
 }

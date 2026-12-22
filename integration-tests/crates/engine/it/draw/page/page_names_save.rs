@@ -7,7 +7,7 @@ use diacraft_doc::Document;
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, open_bytes_in, open_drawing, read_back, rect};
+use crate::support::odg_build::{Dir, Drawing, open_bytes_in, open_drawing, read_back, rect};
 use crate::{blank_session, check_session, page_names, run};
 
 const SAID: &str = "given a new name in the file";
@@ -135,7 +135,7 @@ fn a_cell_that_names_a_page_the_save_renamed_names_its_new_name_keeps_its_value_
     let dropped = run(&mut s, "shape.drop", json!({ "master": "rectangle", "page": 1, "x": 4.0, "y": 2.0 }));
     let id = u32::try_from(dropped["id"].as_u64().unwrap()).unwrap();
     run(&mut s, "sheet.set_cell", json!({"page": 1, "id": id, "cell": "Width", "formula": "Pages[page1]!PageWidth*0+1"}));
-    let before = crate::page_readers::full(&mut s, 1, id, "Width");
+    let before = crate::draw::page::page_readers::full(&mut s, 1, id, "Width");
     assert_eq!(before["error"], serde_json::Value::Null, "the name finds the page: {before}");
     let out = run(&mut s, "file.save_as", json!({ "path": dir.path("out.vsdx") }));
     let words = said(&out);
@@ -148,11 +148,11 @@ fn a_cell_that_names_a_page_the_save_renamed_names_its_new_name_keeps_its_value_
     let mut reopened = Session::isolated();
     reopened.execute("file.open", &json!({ "path": dir.path("out.vsdx") })).unwrap();
     for (what, session) in [("the file", &mut reopened), ("the drawing the save left", &mut s)] {
-        let after = crate::page_readers::full(session, 1, id, "Width");
+        let after = crate::draw::page::page_readers::full(session, 1, id, "Width");
         assert_eq!(after["error"], serde_json::Value::Null, "{what}: no `#REF!` for the page the save renamed: {after}");
         assert_eq!(after["value"], before["value"], "{what}: the value is kept");
         assert_eq!(after["formula"], json!("Pages[Page-1]!PageWidth*0+1"), "{what}: the formula names the page by its new name");
-        crate::sheet_cross_pages::settled(session.document().unwrap());
+        crate::sheetview::sheet_cross_pages::settled(session.document().unwrap());
     }
 }
 

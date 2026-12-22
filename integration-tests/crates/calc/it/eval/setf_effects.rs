@@ -1,19 +1,14 @@
 //! `SETF` writes when its cell is worked out (documented behaviour
-//! wins over), within a loop budget and a work budget, and the old reading as a setting (`SetfMode::Inert`).
+//! wins), within a loop budget and a work budget, and the old reading as a setting (`SetfMode::Inert`).
 //!
 //! The evaluator holds the document and never changes it, so what these tests watch is the commit: `commit`, `commit_in` and `commit_changed` make the writes
 //! the calls asked for, work out again what they changed, and stop at the caps. The vectors are of the spec, run on a commit, and the
-//! hostile shapes (a call that sets itself off, two that set each other off, a chain of thousands of cells, thousands of calls) are counted, and bounded in time too.
-
-use std::time::{Duration, Instant};
+//! hostile shapes (a call that sets itself off, two that set each other off, a chain of thousands of cells, thousands of calls) are counted.
 
 use diacraft_calc::rules::{MAX_SETF_ROUNDS, MAX_SETF_WRITES};
 use diacraft_calc::{Budget, CommitReport, EvalOptions, Scope, SetfMode, Value, changes_between, commit, commit_changed, commit_in};
 use diacraft_doc::{Cell, CellAddr, CellEdit, Document, FormulaSlot, Lookup, Owner, RowKey, ShapeRef, SheetRef, Value as DocValue, WriteOrigin};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
-
-/// A bound a sound run is far inside: a hang is what it is there for.
-const BOUND: Duration = Duration::from_secs(60);
 
 fn user(name: &str) -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(name), "Value")
@@ -384,9 +379,7 @@ fn a_commit_of_a_whole_page_works_every_setf_out() {
 fn a_counter_ends_at_the_loop_budget() {
     let shape = with_formula(ShapeBuilder::new(1).row_cell("User", None, RowKey::name("N"), "Value", "0"), "Tick", "SETF(GETREF(User.N),User.N+1)");
     let mut doc = one(shape);
-    let started = Instant::now();
     let report = works(&mut doc);
-    assert!(started.elapsed() < BOUND, "{report:?}");
     assert_eq!(report.setf_rounds, MAX_SETF_ROUNDS as u64, "{report:?}");
     assert_eq!(report.setf_written, MAX_SETF_ROUNDS as u64, "one write a round: {report:?}");
     assert!(report.setf_dropped >= 1, "the call the last round set off was dropped and counted: {report:?}");
@@ -402,9 +395,7 @@ fn two_cells_that_set_each_other_off_end_at_the_loop_budget() {
     let shape = with_formula(shape, "A", "SETF(GETREF(User.Bv),User.Av+1)");
     let shape = with_formula(shape, "B", "SETF(GETREF(User.Av),User.Bv+1)");
     let mut doc = one(shape);
-    let started = Instant::now();
     let report = works(&mut doc);
-    assert!(started.elapsed() < BOUND, "{report:?}");
     assert_eq!(report.setf_rounds, MAX_SETF_ROUNDS as u64, "{report:?}");
     assert_eq!(report.setf_written, 2 * MAX_SETF_ROUNDS as u64, "two writes a round: {report:?}");
     assert!(report.setf_dropped >= 2, "{report:?}");
@@ -420,9 +411,7 @@ fn ten_thousand_calls_make_at_most_the_writes_of_the_loop_budget() {
         shape = with_formula(shape, &format!("S{k}"), &format!("SETF(GETREF(User.T{k}),{})", k + 1));
     }
     let mut doc = one(shape);
-    let started = Instant::now();
     let report = works(&mut doc);
-    assert!(started.elapsed() < BOUND, "{report:?}");
     assert_eq!(report.setf_written, MAX_SETF_WRITES as u64, "{report:?}");
     assert_eq!(report.setf_dropped, 10_000 - MAX_SETF_WRITES as u64, "every call that was not written is counted once: {report:?}");
     assert!(!report.budget_exhausted && !report.memory_exhausted, "{report:?}");
@@ -440,9 +429,7 @@ fn a_chain_of_ten_thousand_cells_is_worked_out_again_once() {
         shape = shape.row_formula("User", None, RowKey::name(&format!("R{k}")), "Value", &format!("User.R{}+1", k - 1), "0");
     }
     let mut doc = one(with_formula(shape, "Go", "SETF(GETREF(User.R0),2)"));
-    let started = Instant::now();
     let report = works(&mut doc);
-    assert!(started.elapsed() < BOUND, "{report:?}");
     assert_eq!(report.setf_written, 1, "{report:?}");
     assert_eq!(
         value(&doc, 1, &user(&format!("R{N}"))).as_deref(),

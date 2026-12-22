@@ -17,6 +17,7 @@ const SHELLS: [&str; 5] = ["bash", "zsh", "fish", "powershell", "elvish"];
 
 /// Every command of the program, and the options each takes (the options every command takes are in [`EVERY_COMMAND`]).
 const COMMANDS: [&str; 11] = ["mcp", "run", "commands", "oracle", "export", "report", "convert", "roundtrip", "compare", "completions", "man"];
+
 const OPTIONS: &[(&str, &[&str])] = &[
     ("mcp", &["--headless", "--connect", "--bundled-fonts"]),
     ("run", &["--cmd", "--params", "--commands", "--bundled-fonts"]),
@@ -29,6 +30,7 @@ const OPTIONS: &[(&str, &[&str])] = &[
     ("completions", &["--program"]),
     ("man", &["--list"]),
 ];
+
 const EVERY_COMMAND: [&str; 3] = ["--color", "--help", "--version"];
 
 /// The shells whose scripts carry the values an option takes and the command ids: clap_complete writes none of them into Elvish's, and PowerShell's gets them from a block added after.
@@ -557,7 +559,7 @@ fn two_dashes_end_the_options_of_every_command() {
 #[cfg(unix)]
 mod terminal {
     use super::*;
-    use crate::pty::in_terminal;
+    use crate::term::pty::in_terminal;
 
     #[test]
     fn at_a_terminal_the_help_is_coloured() {

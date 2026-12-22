@@ -10,9 +10,11 @@ use diacraft_sheetxml::model::cost::{ATTR_BYTES, MODEL_CELLS_INNER_BYTES, MODEL_
 use diacraft_sheetxml::model::{Budget, MemBlobs, URN, decode_page};
 use diacraft_sheetxml::price::ORDER_ENTRY_BYTES;
 
-use super::model_util::native_limits;
+use crate::model::model_util::native_limits;
 
 const HUGE: u64 = 1 << 40;
+
+const CHILD: &str = "SHEETXML_CELLS_CHILD";
 
 #[test]
 fn the_nodes_of_a_map_of_cells_built_from_sorted_pairs_are_counted_by_leaves_and_inner_nodes() {
@@ -85,8 +87,6 @@ fn each_cell_of_a_place_is_charged_its_own_price_and_the_nodes_it_adds_to_the_ma
     }
 }
 
-const CHILD: &str = "SHEETXML_CELLS_CHILD";
-
 #[test]
 #[ignore = "run by the test below in a process of its own"]
 fn cells_child() {
@@ -118,7 +118,7 @@ fn a_map_of_cells_built_the_way_the_decoder_builds_it_costs_no_more_than_it_is_c
     let exe = std::env::current_exe().unwrap();
     for n in [1usize, 2, 5, 11, 12, 23, 24, 100, 144, 1000, 4096] {
         let out = Command::new(&exe)
-            .args(["--exact", "model_sparse::cells_child", "--ignored", "--nocapture", "--test-threads=1"])
+            .args(["--exact", "model::cost::model_sparse::cells_child", "--ignored", "--nocapture", "--test-threads=1"])
             .env(CHILD, n.to_string())
             .output()
             .unwrap();

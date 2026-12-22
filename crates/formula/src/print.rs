@@ -20,6 +20,7 @@ const ATOM: u8 = 8;
 const EXPONENT_FROM: f64 = 1e16;
 /// Below this size, too.
 const EXPONENT_BELOW: f64 = 1e-5;
+
 pub(crate) fn print(expr: &Expr) -> String {
     let mut out = String::new();
     expression(&mut out, expr, 0, 1);
@@ -94,7 +95,6 @@ fn binary(out: &mut String, op: BinaryOp, a: &Expr, b: &Expr, depth: usize) {
     out.push(' ');
     expression(out, b, tight + 1, depth + 1);
 }
-
 
 /// A number as text that reads back exactly: the shortest digits that parse to the same double, in full between 1e-5 and 1e16
 /// and with an exponent beyond. One a literal cannot hold (not finite) gives 0.

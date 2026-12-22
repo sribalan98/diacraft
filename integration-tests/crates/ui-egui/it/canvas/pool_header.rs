@@ -1,7 +1,7 @@
 //! A BPMN pool's name, in the strip down its left side, is laid out alike in the window and in an export, and alike on
 //! every machine. The window draws the page with the renderer an export uses (`canvas/picture.rs`), so with the same faces the two break the
 //! name at the same place (a word wider than the line breaks inside itself). The BPMN
-//! Diagram template's theme, Inkstone, names DejaVu Sans, which every build now carries (owner ruling of 2026-12-09): the name is set in
+//! Diagram template's theme, Inkstone, names DejaVu Sans, which every build carries: the name is set in
 //! it whether or not the machine has the face, so "Customer" in bold 12 pt (0.903 inch) breaks in a pool 0.9 inch high (a line of 0.789
 //! inch) and fits in one 1.25 inch high, with the bundled faces as with the machine's.
 //!
@@ -18,8 +18,8 @@ use diacraft_ui_egui::DiacraftApp;
 use diacraft_ui_egui::render_worker::{MakeDrawer, bundled_drawer, system_drawer};
 use serde_json::json;
 
-use crate::editing::at;
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::at;
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, TempDir, Window, run_command};
 
 /// The pool's name: one word, which a strip of 0.9 inch holds in some faces and not in others.
@@ -50,6 +50,8 @@ struct Pool {
 struct Ink {
     lines: usize,
     across: f64,
+}
+
 fn number(session: &mut Session, id: u32, formula: &str) -> f64 {
     let answer = session.execute("sheet.evaluate", &json!({"id": id, "page": 1, "formula": formula})).expect("a formula of the frame");
     answer["value"].as_f64().unwrap_or_else(|| panic!("`{formula}` is a number: {answer}"))
@@ -75,8 +77,6 @@ fn pool(height: f64, font: Option<&str>) -> Pool {
     let height = number(&mut session, frame, "Height");
     let strip = number(&mut session, frame, "TxtHeight");
     Pool { session, frame, left, bottom, height, strip }
-}
-
 }
 
 /// Reads the ink of the strip in a picture: `dark(x, y)` says whether the pixel is ink, `xs` and `ys` are the pixels across the strip (and [`AROUND`] beyond)

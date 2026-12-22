@@ -1,5 +1,6 @@
-//! Ruler & Grid: `page.ruler_grid_settings` and `page.ruler_grid`, the commands behind the dialog that View, Show's launcher opens
-//! The rules are in `draw/ruler_grid.rs` and `docs/editing-commands.md`, "Ruler & Grid
+//! Ruler & Grid: `page.ruler_grid_settings` and `page.ruler_grid`, the commands behind the dialog that View, Show's launcher opens.
+//! The rules are in `draw/page/ruler_grid.rs` and `docs/commands/page.md`,
+//! "Ruler & Grid".
 //!
 //! Every length is in **paper inches**, as in the other editing commands; the page's cells hold drawing inches and the commands turn them at their edge
 //! (`draw::units_per_inch`). A page is named by `page`; left out, it is the first page that is not a background. The window's dialog sends `page.ruler_grid`
@@ -7,14 +8,14 @@
 
 use serde_json::{Value, json};
 
-use super::params::{optional_number, optional_whole};
-use super::{CommandSpec, has_document, optional_text};
 use crate::Session;
+use crate::cmd::params::{optional_number, page_or_first};
+use crate::cmd::{CommandSpec, has_document, optional_text};
 use crate::draw::ruler_grid::{AxisChange, AxisSettings, GridKind, LengthField, RulerGrid, Subdivisions, ruler_grid, set_ruler_grid};
 use crate::draw::units_per_inch;
-use crate::error::{Result, bad, failed};
+use crate::error::{Result, bad};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "page.ruler_grid_settings",
@@ -30,33 +31,23 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Ruler & Grid",
             ["View", "Show"],
             None,
-            "grid_x: text, optional, fine, normal, coarse or fixed, the horizontal Grid spacing (XGridDensity 8, 4, 2 or 0): fine, normal and coarse change the lines with the zoom, \
-             fixed keeps them the Minimum spacing apart at every zoom; \
-             grid_y: text, optional, the vertical Grid spacing (YGridDensity); \
-             min_spacing_x: number, optional, paper inches, 0 or more, the horizontal Minimum spacing (XGridSpacing), the least gap between the lines along x and for a fixed grid the gap, which must then be more than 0; \
-             min_spacing_y: number, optional, the vertical Minimum spacing (YGridSpacing); \
-             grid_origin_x: number, optional, paper inches from the page's left edge, the horizontal Grid origin (XGridOrigin), where the grid starts along x; \
-             grid_origin_y: number, optional, paper inches up from the page's bottom edge, the vertical Grid origin (YGridOrigin); \
-             subdivisions_x: text, optional, fine, normal or coarse, the ticks of the top ruler (XRulerDensity 32, 16 or 8); \
-             subdivisions_y: text, optional, the ticks of the left ruler (YRulerDensity); \
-             ruler_zero_x: number, optional, paper inches from the page's left edge, where the top ruler reads 0 (XRulerOrigin); \
-             ruler_zero_y: number, optional, paper inches up from the page's bottom edge, where the left ruler reads 0 (YRulerOrigin); \
-             page: whole number, optional, the id of the page (default: the first page that is not a background). \
-             Give at least one value. A cell that holds the value given already is left as it is, and the others are written as one undo step",
+            "grid_x: text, optional, fine, normal, coarse or fixed, the horizontal Grid spacing (XGridDensity 8, 4, 2 or 0). With fine, \
+             normal and coarse the lines change with the zoom, and fixed keeps them the Minimum spacing apart at every zoom; grid_y: \
+             text, optional, the vertical Grid spacing (YGridDensity); min_spacing_x: number, optional, paper inches, 0 or more. It is \
+             the horizontal Minimum spacing (XGridSpacing), the least gap between the lines along x, and for a fixed grid the gap, \
+             which must then be more than 0; min_spacing_y: number, optional. The vertical Minimum spacing (YGridSpacing); \
+             grid_origin_x: number, optional, paper inches from the page's left edge. It is the horizontal Grid origin (XGridOrigin), \
+             where the grid starts along x; grid_origin_y: number, optional, paper inches up from the page's bottom edge, the vertical \
+             Grid origin (YGridOrigin); subdivisions_x: text, optional, fine, normal or coarse. It sets the ticks of the top ruler \
+             (XRulerDensity 32, 16 or 8); subdivisions_y: text, optional, the ticks of the left ruler (YRulerDensity); ruler_zero_x: \
+             number, optional, paper inches from the page's left edge. It is where the top ruler reads 0 (XRulerOrigin); ruler_zero_y: \
+             number, optional, paper inches up from the page's bottom edge, where the left ruler reads 0 (YRulerOrigin); page: whole \
+             number, optional. The id of the page (default: the first page that is not a background). Give at least one value. A cell \
+             that holds the value given already is left as it is, and the others are written as one undo step",
             has_document,
             set
         ),
     ]
-}
-
-/// The page a call names, or the first that is not a background.
-fn target_page(s: &Session, p: &Value, cmd: &str) -> Result<u32> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-    match optional_whole(p, "page", cmd)? {
-        Some(id) if doc.page(id).is_some() => Ok(id),
-        Some(id) => Err(bad(cmd, format!("there is no page {id}"))),
-        None => doc.first_foreground_page().map(|page| page.id).ok_or_else(|| bad(cmd, "the document has no pages")),
-    }
 }
 
 /// The key of a length field on an axis, as a call names it.
@@ -96,8 +87,8 @@ fn settings_json(page: u32, now: &RulerGrid, k: f64) -> Value {
 /// page reads its cells, lengths in paper inches; `unit` is the `U` code of the page's drawing unit, the unit the dialog shows lengths in.
 fn settings(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.ruler_grid_settings";
-    let page = target_page(s, p, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let page = page_or_first(s, p, ID)?;
+    let doc = s.document_or(ID)?;
     let now = ruler_grid(doc, page).map_err(|e| e.into_engine(ID))?;
     Ok(settings_json(page, &now, units_per_inch(doc, page)))
 }
@@ -138,8 +129,8 @@ fn axis_change(p: &Value, axis: &str, k: f64) -> Result<AxisChange> {
 /// Sets the fields given → the settings after, as `page.ruler_grid_settings`, and `written`: how many cells were written. A call that changes nothing is no undo step.
 fn set(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.ruler_grid";
-    let page = target_page(s, p, ID)?;
-    let k = units_per_inch(s.document().ok_or_else(|| failed(ID, "no document open"))?, page);
+    let page = page_or_first(s, p, ID)?;
+    let k = units_per_inch(s.document_or(ID)?, page);
     let (x, y) = (axis_change(p, "x", k)?, axis_change(p, "y", k)?);
     if x.is_empty() && y.is_empty() {
         return Err(bad(

@@ -4,6 +4,11 @@
 //! The window reads the engine session and changes it only by running commands. Every frame runs under the
 //! panic guard, so a bug that panics while drawing costs one frame and shows an error, not the app.
 
+mod execute;
+mod window_buttons;
+
+pub use window_buttons::WindowButtons;
+
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,13 +18,13 @@ use diacraft_engine::{EngineError, Session, guard, shown};
 use egui::{CursorIcon, Margin, Pos2, Rect, ResizeDirection, Role, Sense, Stroke, Ui, Vec2, ViewportCommand, WidgetInfo};
 use serde_json::Value;
 
-use crate::control::{ControlInbox, DEFAULT_SCREENSHOT_TIMEOUT, Shot};
-use crate::file_open::Opening;
+use crate::files::file_open::Opening;
+use crate::files::save::Saving;
 use crate::help::ScreenTips as _;
-use crate::save::Saving;
+use crate::host::control::{ControlInbox, DEFAULT_SCREENSHOT_TIMEOUT, Shot};
 use crate::state::UiState;
-use crate::theme::Tokens;
-use crate::title_bar::APP_NAME;
+use crate::window::theme::Tokens;
+use crate::window::title_bar::APP_NAME;
 
 /// The height of the title bar's row, in points.
 pub(crate) const TOP_BAR_ROW_HEIGHT: f32 = 32.0;
@@ -76,18 +81,18 @@ pub struct Element {
 pub struct DiacraftApp {
     pub(crate) session: Session,
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) recovery: crate::recovery::Recovery,
-    pub(crate) artwork: crate::branding::Artwork,
+    pub(crate) recovery: crate::files::recovery::Recovery,
+    pub(crate) artwork: crate::window::branding::Artwork,
     /// Where the artwork and the licence list come from: the host of the browser, which fetches them, or (with none) the program itself (`asset_host.rs`).
-    pub(crate) assets: crate::asset_host::Source,
+    pub(crate) assets: crate::host::asset_host::Source,
     /// The page's side of the stencil files the browser fetches (`stencil_host.rs`); `None` where the engine reads them itself.
-    pub(crate) stencil_host: Option<Arc<dyn crate::stencil_host::StencilHost>>,
+    pub(crate) stencil_host: Option<Arc<dyn crate::host::stencil_host::StencilHost>>,
     /// The list of licences, made when its window first opens (`licenses.rs`).
-    pub(crate) licence_list: crate::licenses::Listing,
+    pub(crate) licence_list: crate::window::licenses::Listing,
     /// The git release and the year the splash and About panel say (`splash.rs`): what the application handed the engine, until a test gives its own.
     pub(crate) build: diacraft_engine::build_info::BuildInfo,
     /// The time the window's own logic reads (`clock.rs`): the machine's, or a test's that stands still until it is advanced.
-    pub(crate) clock: crate::clock::Clock,
+    pub(crate) clock: crate::window::clock::Clock,
     /// Where the locale of dates is read from, which says on what day the date picker's weeks begin (`date_picker.rs`): the system's, until a test gives its own.
     pub(crate) date_locale: diacraft_engine::prefs::LocaleSource,
     /// Opening files: the dialog, the thread that reads, the message about a file that would not open.
@@ -95,11 +100,11 @@ pub struct DiacraftApp {
     /// Saving, and the question about unsaved changes.
     pub(crate) saving: Saving,
     /// Exporting a page as a picture.
-    pub(crate) exporting: crate::export::Exporting,
+    pub(crate) exporting: crate::files::export::Exporting,
     /// Files in a window with no file system and no threads (the browser): the host, the card that names a file, what is being handed over (`file_host.rs`).
-    pub(crate) hosting: crate::file_host::Hosting,
+    pub(crate) hosting: crate::host::file_host::Hosting,
     /// The page of the browser the window is in: its host, and what the window asked of it (`page_host.rs`).
-    pub(crate) page: crate::page_host::Page,
+    pub(crate) page: crate::host::page_host::Page,
     pub(crate) control: Option<ControlInbox>,
     /// The folders the control channel's requests may read and write (`--automation-read-root`, `--automation-write-root`; `diacraft_engine::file_access`): `None`, anywhere
     /// the person can. What the person does in the window is never confined by them.
@@ -107,7 +112,7 @@ pub struct DiacraftApp {
     /// `window.followLink` may open an address (`--automation-open-links`, set by [`DiacraftApp::with_automation_open_links`] at the start and by nothing else).
     pub(crate) automation_open_links: bool,
     /// The status bar's notice, with its kind and when it was first shown (`notice.rs`).
-    pub(crate) notice: Option<crate::notice::Notice>,
+    pub(crate) notice: Option<crate::window::notice::Notice>,
     pub(crate) frames: u64,
     pub(crate) ui_panics: u64,
     pub(crate) screenshot: Option<Shot>,
@@ -118,7 +123,7 @@ pub struct DiacraftApp {
     /// Whether the window's fonts have been handed to egui (on the first pass).
     fonts_installed: bool,
     /// Optional interface faces prepared off the UI thread and installed once.
-    interface_fonts: Option<crate::fonts::Preparation>,
+    interface_fonts: Option<crate::window::fonts::Preparation>,
     window_buttons: Option<WindowButtons>,
     pub(crate) title_bar_double_click: fn(bool) -> Option<ViewportCommand>,
     probe: RefCell<Option<Probe>>,
@@ -136,17 +141,17 @@ pub struct DiacraftApp {
     /// Input events from the control channel, handed to egui at the start of the next frame.
     pub(crate) synthetic: Vec<egui::Event>,
     /// The host's system clipboard (`system_clipboard.rs`), which takes a copy as one item in several formats; `None` in a browser and in a test.
-    pub(crate) system_clipboard: Option<Box<dyn crate::system_clipboard::SystemClipboard>>,
+    pub(crate) system_clipboard: Option<Box<dyn crate::host::system_clipboard::SystemClipboard>>,
     /// The copy and the paste on their way to and from the system clipboard, and how its keys arrive (`system_clipboard/window.rs`).
-    pub(crate) board: crate::system_clipboard::Board,
+    pub(crate) board: crate::host::system_clipboard::Board,
     /// The system's bin, when the host gave the window one, and a file on its way there (`system_bin.rs`).
-    pub(crate) binning: crate::system_bin::Binning,
+    pub(crate) binning: crate::host::system_bin::Binning,
     /// The list of recent drawings' menu and its number (`recent_menu.rs`).
-    pub(crate) recent_menu: crate::recent_menu::RecentMenu,
+    pub(crate) recent_menu: crate::backstage::recent_menu::RecentMenu,
     /// A request of the control channel is being answered: what it asks is a program's, as the input it hands over is (`synthetic_frame`).
     pub(crate) in_control_request: bool,
     /// The person's settings, when the program that made the window opened them (`prefs_host.rs`): saved after a quiet period and when the window closes.
-    pub(crate) prefs: Option<crate::prefs_host::Profile<crate::prefs_host::WindowPrefs>>,
+    pub(crate) prefs: Option<crate::host::prefs_host::Profile<crate::host::prefs_host::WindowPrefs>>,
     /// The list of recent drawings (`recent.rs`): none unless the program that made the window opened one (the desktop app does; the browser version keeps none).
     pub(crate) recent: diacraft_engine::prefs::RecentStore,
     /// The files of My Shapes the program gave the window, kept so that a new session the window opens a file in has them too.
@@ -169,19 +174,19 @@ impl DiacraftApp {
         let mut app = DiacraftApp {
             session,
             #[cfg(not(target_arch = "wasm32"))]
-            recovery: crate::recovery::Recovery::default(),
-            artwork: crate::branding::Artwork::default(),
-            assets: crate::asset_host::Source::default(),
+            recovery: crate::files::recovery::Recovery::default(),
+            artwork: crate::window::branding::Artwork::default(),
+            assets: crate::host::asset_host::Source::default(),
             stencil_host: None,
-            licence_list: crate::licenses::Listing::default(),
+            licence_list: crate::window::licenses::Listing::default(),
             build: diacraft_engine::build_info::get(),
-            clock: crate::clock::Clock::real(),
+            clock: crate::window::clock::Clock::real(),
             date_locale: diacraft_engine::prefs::LocaleSource::System,
             opening: Opening::default(),
             saving: Saving::default(),
-            exporting: crate::export::Exporting::default(),
-            hosting: crate::file_host::Hosting::default(),
-            page: crate::page_host::Page::default(),
+            exporting: crate::files::export::Exporting::default(),
+            hosting: crate::host::file_host::Hosting::default(),
+            page: crate::host::page_host::Page::default(),
             control,
             automation_roots: None,
             automation_open_links: false,
@@ -260,9 +265,9 @@ impl DiacraftApp {
 
     /// [`DiacraftApp::execute`] of one command, at any depth.
     fn execute_one(&mut self, id: &str, params: &Value) -> diacraft_engine::Result<Value> {
-        // An Undo of a command that closed the text editor opens it again (`edit/reopen.rs`): what is open is read before it is sent.
+        // An Undo of a command that closed the text editor opens it again (`edit/typing/reopen.rs`): what is open is read before it is sent.
         let closed = self.editor_closed_by(id);
-        // A label being typed is sent before a command changes the drawing or the page on view (of the M3 review). Copy and Cut of characters selected
+        // A label being typed is sent before a command changes the drawing or the page on view. Copy and Cut of characters selected
         // in the box are the box's own.
         if crate::commands::ends_text_edit(id) && !self.acts_on_the_box_text(id) {
             self.commit_pending_text();
@@ -274,37 +279,8 @@ impl DiacraftApp {
             Some(result) => result,
             None => self.session.execute(id, params),
         };
-            // So does what a doubling or a halving of connection points did (`edit/conn_edges.rs`).
-        }
-        if let Ok(value) = &result
-            && let Some(dropped) = value.get("setf_dropped").and_then(Value::as_u64)
-        {
-        if let (Ok(_), Some(growth)) = (&result, growth) {
-            self.settle_growth(growth);
-        }
-        if let Err(EngineError::Internal { cmd, msg }) = &result {
-        if let (Ok(value), true) = (&result, id == "file.new") {
-        if let (Ok(value), "edit.undo") = (&result, id) {
-            self.select_after_undo(value);
-        }
+        self.after_command(id, params, &result, growth);
         self.editor_stepped(result.is_ok(), editor_step);
-        if let (Ok(value), "shape.drop" | "connector.add" | "connector.style") = (&result, id)
-        if let (Ok(value), "shape.move" | "shape.move_by") = (&result, id)
-        if let Ok(value) = &result
-            && value.get("locked").is_some_and(Value::is_array)
-        // The shapes that keep their own sketch setting when the drawing is switched, in the engine's words (`hand-drawn.md` (d)).
-        if let (Ok(value), "document.sketch") = (&result, id)
-        if let Ok(value) = &result {
-            self.note_follow(value);
-        }
-        match (&result, id) {
-            (Ok(value), "stencil.open") => self.noted_stencil_open(params, value),
-            (Ok(_), "stencil.close") => self.noted_stencil_close(params),
-            // The Quick Shapes of a stencil changed (by the window, a program or a batch): the list that holds them is read again.
-            (Ok(_), "stencil.add_quick" | "stencil.remove_quick" | "stencil.reset") => self.ui.stencils.forget_list(),
-            _ => {}
-        if let (Ok(value), "page.duplicate") = (&result, id)
-        if let (Ok(value), true) = (&result, id == "file.open") {
         result
     }
 
@@ -341,7 +317,6 @@ impl DiacraftApp {
         self.ui.views.clear();
         self.ui.pictures.reset();
         self.ui.print.began_another_drawing();
-        self.forget_page_setup();
         self.ui.backstage = None;
         self.edit_reset();
         self.clear_drawing_notice();
@@ -353,14 +328,8 @@ impl DiacraftApp {
         self.showed_drawings_window_settings();
     }
 
-    pub fn with_clock(mut self, clock: crate::clock::Clock) -> DiacraftApp {
-    pub fn with_date_locale(mut self, source: diacraft_engine::prefs::LocaleSource) -> DiacraftApp {
-        self.date_locale = source;
-        self
-    }
-
     /// The clock the window reads the time from.
-    pub fn clock(&self) -> &crate::clock::Clock {
+    pub fn clock(&self) -> &crate::window::clock::Clock {
         &self.clock
     }
 
@@ -394,26 +363,6 @@ impl DiacraftApp {
         self
     }
 
-    /// Draws the pictures of a theme preview with `make`'s drawer on the calling thread, at once, and makes its copies there too. For tests, which then read the pixels of the preview.
-    pub fn with_inline_theme_preview(mut self, make: crate::render_worker::MakeDrawer) -> DiacraftApp {
-        self.ui.theme_preview.pictures = crate::canvas::picture::Pictures::inline(make);
-        self.ui.theme_preview.make_inline();
-        self
-    }
-
-    pub fn with_inline_pictures(mut self, make: crate::render_worker::MakeDrawer) -> DiacraftApp {
-        // The view in front draws with `make`; a view opened later draws in the bundled faces, on the calling thread as well.
-        self.set_picture_source(crate::canvas::picture::PictureSource::given(make, true));
-        // A theme preview is drawn the same way, in the bundled faces.
-        self.ui.theme_preview.pictures = crate::canvas::picture::Pictures::inline(crate::render_worker::bundled_drawer());
-        self.ui.print.preview = crate::print_preview::Preview::inline_bundled();
-        self.ui.print.fonts = crate::print::PrintFonts::Bundled;
-    pub fn with_snap_reader(mut self, reader: crate::snap_reader::SnapReader) -> DiacraftApp {
-        self.ui.edit.set_reader(reader);
-        self
-    }
-
-    /// Whether a reader of pages was given by [`DiacraftApp::with_snap_reader`], and not the window's own.
     /// Sets all the text of the window in `fonts`, the one set of faces the application found at its start: the page's pictures, the sheets of
     /// the Print view, a print, and the list of the Font box. The application gives the same faces to the engine
     /// (`diacraft_engine::measure::start_system_fonts` does both), so that a block sized by a commit is drawn in the faces it was sized in.
@@ -424,35 +373,28 @@ impl DiacraftApp {
     /// Web builds keep the initial bundled/craft-fonts interface faces.
     pub fn with_fonts(mut self, fonts: diacraft_engine::measure::SharedFonts) -> DiacraftApp {
         let interface = fonts.clone();
-        self.interface_fonts = crate::fonts::Preparation::start(move || crate::fonts::font_definitions_with(&interface.get()));
+        self.interface_fonts = crate::window::fonts::Preparation::start(move || crate::window::fonts::font_definitions_with(&interface.get()));
         self.set_picture_source(crate::canvas::picture::PictureSource::shared(fonts.clone()));
-        self.ui.theme_preview.pictures = crate::canvas::picture::Pictures::threaded(crate::render_worker::shared_drawer(fonts.clone()));
-        self.ui.print.preview = crate::print_preview::Preview::threaded_with(crate::render_worker::shared_drawer(fonts.clone()));
-        self.ui.print.fonts = crate::print::PrintFonts::Shared(fonts.clone());
-        self.ui.format.fonts = crate::font_list::FontList::with_scan(crate::font_list::shared_scan(fonts.clone()));
+        self.ui.theme_preview.pictures = crate::canvas::picture::Pictures::threaded(crate::canvas::render_worker::shared_drawer(fonts.clone()));
+        self.ui.print.preview =
+            crate::backstage::print::print_preview::Preview::threaded_with(crate::canvas::render_worker::shared_drawer(fonts.clone()));
+        self.ui.print.fonts = crate::backstage::print::PrintFonts::Shared(fonts.clone());
+        self.ui.format.fonts = crate::window::font_list::FontList::with_scan(crate::window::font_list::shared_scan(fonts.clone()));
         self.ui.format.shared = Some(fonts);
-        self
-    }
-
-    pub fn with_font_watch(mut self, fonts: diacraft_engine::measure::SharedFonts) -> DiacraftApp {
-    pub fn with_threaded_theme_preview(mut self, make: crate::render_worker::MakeDrawer) -> DiacraftApp {
-        self.ui.theme_preview.pictures = crate::canvas::picture::Pictures::threaded(make);
-    pub fn with_preview_hold(mut self, hold: std::sync::Arc<crate::preview_worker::PreviewHold>) -> DiacraftApp {
-    pub fn with_threaded_pictures(mut self, make: crate::render_worker::MakeDrawer) -> DiacraftApp {
-        self.set_picture_source(crate::canvas::picture::PictureSource::given(make, false));
         self
     }
 
     /// Draws the pages of every view with the drawers `make` gives, one for each worker that starts: a view's picture worker starts when it first has a picture to draw, and starts
     /// again after the view was hidden. With `inline` the drawers run on the calling thread, at once. For tests that open several views and want to say when each picture comes.
-    pub fn with_view_drawers(mut self, make: impl Fn() -> crate::render_worker::MakeDrawer + Send + Sync + 'static, inline: bool) -> DiacraftApp {
+    pub fn with_view_drawers(
+        mut self,
+        make: impl Fn() -> crate::canvas::render_worker::MakeDrawer + Send + Sync + 'static,
+        inline: bool,
+    ) -> DiacraftApp {
         self.set_picture_source(crate::canvas::picture::PictureSource::custom(make, inline));
         self
     }
 
-    /// Finds the font families of the Font box with `scan`, on its thread, in place of reading the machine's fonts. For tests.
-    pub fn with_font_scan(mut self, scan: crate::font_list::Scan) -> DiacraftApp {
-        self.ui.format.fonts = crate::font_list::FontList::with_scan(scan);
     /// While the scan of the machine's faces goes (`with_fonts`, `with_font_watch`), a frame is asked for every tenth of a second, so that the face the Font box
     /// names is read again when the scan ends (the format view's key holds whether the faces are in hand, `format.rs`). It asks for nothing once they are.
     pub(crate) fn watch_fonts(&mut self, ctx: &egui::Context) {
@@ -471,7 +413,6 @@ impl DiacraftApp {
             }
         }
     }
-
 
     /// Whether the app draws the window frame.
     pub(crate) fn has_window_buttons(&self) -> bool {
@@ -533,11 +474,6 @@ impl DiacraftApp {
         }
     }
 
-    /// its own ([`Session::panics_caught`]).
-    pub fn ui_panics(&self) -> u64 {
-        self.ui_panics
-    }
-
     /// Whether `app.quit` has been asked for: the window is about to close, or has been told to.
     pub fn quit_requested(&self) -> bool {
         self.quit_at.is_some() || self.quit_sent
@@ -556,7 +492,6 @@ impl DiacraftApp {
         }
         self.synthetic.drain(..n).collect()
     }
-
 
     /// The controls the last frame drew, by name.
     pub fn elements(&self) -> &[Element] {
@@ -661,7 +596,7 @@ impl DiacraftApp {
         // A new drawing or a file that waits for stencils' files in the browser: the card, over the File view or the drawing (`stencil_wait.rs`). First, so that its Escape is
         // its own and does not close the File view under it.
         self.gathering_card(&ui.ctx().clone(), tokens);
-        // A data set made since the last frame (an import) opens the External Data window on its tab (`external_data/mod.rs`).
+        // A data set made since the last frame (an import) opens the External Data window on its tab (`panes/external_data.rs`).
         self.external_data_follow_imports();
         self.title_bar(ui, tokens);
         if let Some(page) = self.ui.backstage {
@@ -669,7 +604,7 @@ impl DiacraftApp {
         } else {
             // The list of recent drawings is read again the next time the File view opens (`recent.rs`).
             self.ui.recent_read = false;
-            // The ShapeSheet's controls in the ribbon ask what the selection allows: the sheet is read before they do (`sheet/mod.rs`).
+            // The ShapeSheet's controls in the ribbon ask what the selection allows: the sheet is read before they do (`sheet.rs`).
             self.sheet_prepare();
             self.ribbon_panel(ui);
             // The formula bar, directly under the ribbon body while a ShapeSheet is open (`sheet/area.rs`).
@@ -710,7 +645,7 @@ impl DiacraftApp {
     fn sync_with_desktop(&mut self, ctx: &egui::Context) {
         if self.applied_theme != Some(self.ui.theme) {
             self.applied_theme = Some(self.ui.theme);
-            crate::theme::apply(ctx, self.ui.theme);
+            crate::window::theme::apply(ctx, self.ui.theme);
         }
         let title = self.window_title();
         if self.sent_title.as_deref() != Some(title.as_str()) {
@@ -736,7 +671,7 @@ impl DiacraftApp {
         // What the tips of this frame may show (`help/tips.rs`).
         self.apply_tip_rules(ctx);
         // A key press that typed a character (AltGr's) is the text's: out of the frame before any key, field or text box reads it (`shortcuts.rs`).
-        crate::shortcuts::let_typed_text_win(ctx);
+        crate::commands::shortcuts::let_typed_text_win(ctx);
         if self.presenting() {
             self.draw_presenting_frame(ui, ctx, tokens);
             return;
@@ -756,7 +691,7 @@ impl DiacraftApp {
         self.run_context_help_key(ctx);
         // The ShapeSheet's keys while it has the focus: before the shortcuts and the drawing's keys, which then stand aside (`sheet/keys.rs`).
         self.run_sheet_keys(ctx);
-        // The Help pane's keys while it has the keyboard, before the shortcuts and the drawing's keys (`help/mod.rs`).
+        // The Help pane's keys while it has the keyboard, before the shortcuts and the drawing's keys (`help.rs`).
         self.run_help_keys(ctx);
         // Escape gives the keyboard of the External Data window's grid back to the drawing (`external_data/grid.rs`).
         self.run_external_data_keys(ctx);
@@ -815,9 +750,9 @@ impl eframe::App for DiacraftApp {
             // Native optional faces are loaded and validated by with_fonts' worker. Browser inputs
             // are compile-time bundled bytes only; there is no filesystem or native worker there.
             let definitions = if cfg!(target_arch = "wasm32") {
-                crate::fonts::font_definitions_with(&diacraft_fonts::FontDb::bundled())
+                crate::window::fonts::font_definitions_with(&diacraft_fonts::FontDb::bundled())
             } else {
-                crate::fonts::font_definitions()
+                crate::window::fonts::font_definitions()
             };
             ctx.set_fonts(definitions);
         }
@@ -841,8 +776,8 @@ impl eframe::App for DiacraftApp {
             app.advance_dictionary(ctx);
             app.advance_fetched_dictionaries(ctx);
             app.advance_catalog(ctx);
-            // After every dialog's answer has been taken: the log says which file dialog opened or closed.
-            app.log_file_dialog();
+            // After every dialog's answer has been taken: the choosers nobody waits for, and the log of which file dialog opened or closed.
+            app.advance_file_dialogs();
             // After what a click asked: a web address waits for the window's activation token (`link_open.rs`).
             app.advance_activation(ctx, frame);
             app.advance_prefs(ctx);
@@ -881,7 +816,7 @@ impl eframe::App for DiacraftApp {
         self.guarded(ctx, "keytips", |app| app.keytips_input(ctx, &mut raw_input.events));
         // The mini toolbar's Tab and arrow keys (`mini_toolbar.rs`), before the vertex editor's, which would take Tab too.
         self.guarded(ctx, "mini toolbar", |app| app.mini_input(ctx, &mut raw_input.events));
-        // The vertex editor's keys (Tab, the arrows and Insert while the Pencil shows marks) are the window's too, before egui moves its focus with them (`edit/points.rs`).
+        // The vertex editor's keys (Tab, the arrows and Insert while the Pencil shows marks) are the window's too, before egui moves its focus with them (`edit/drawing/points.rs`).
         self.guarded(ctx, "points", |app| app.points_input(ctx, &mut raw_input.events));
         if !self.synthetic.is_empty() {
             ctx.request_repaint();
@@ -892,10 +827,14 @@ impl eframe::App for DiacraftApp {
         self.frames += 1;
         let ctx = ui.ctx().clone();
         let tokens = Tokens::for_theme(ctx.theme());
-        // A frame that was handed the control channel's input is drawn under the roots: what that input does is a request's (gaps A2 and A5).
-        let roots = if self.synthetic_frame { self.automation_roots.clone() } else { None };
+        // A frame that was handed the control channel's input is drawn as automation, under the roots when there are any: what that input does is a request's (gaps A2 and A5).
+        let (synthetic, roots) = (self.synthetic_frame, self.automation_roots.clone());
         self.guarded(&ctx, "window", |app| {
-            file_access::confine(roots.as_ref(), || app.draw_frame(ui, &ctx, tokens));
+            if synthetic {
+                file_access::confine_automation(roots.as_ref(), || app.draw_frame(ui, &ctx, tokens));
+            } else {
+                app.draw_frame(ui, &ctx, tokens);
+            }
             // What the pointer selected, or a page it went to, forgets the click on empty paper.
             app.forget_stale_click();
         });
@@ -1006,9 +945,9 @@ pub(crate) fn window_button(ui: &mut Ui, button: WindowButton, t: Tokens) {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::panic)]
+#[path = "../../../unit-tests/crates/ui-egui/src/app/tests.rs"]
+mod tests;
 
-        app.interface_fonts.as_mut().unwrap().finish_for_test().unwrap();
-        window.state_mut().interface_fonts.as_mut().unwrap().finish_for_test().unwrap();
-}
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/ui-egui/src/app/seams.rs"]
+mod seams;

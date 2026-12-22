@@ -1,14 +1,16 @@
-//! The Organization Chart in the window: the Org Chart tab that shows while the drawing holds an org chart, and the window command that sends
-//! its controls to the engine.
+//! The Organization Chart in the window: the Org Chart tab that shows while the drawing holds an org chart, and
+//! the window command that sends its controls to the engine.
 //!
-//! **The window holds no chart state of its own.** What the tab shows is read from the engine with `orgchart.info` for the page on view and the shapes selected, once for each revision of
-//! the drawing, page and selection ([`DiacraftApp::refresh_org_view`]); and every press is a command of the engine (`orgchart.layout`, `orgchart.relayout`, `orgchart.arrange`,
-//! `orgchart.change_style`, `orgchart.picture_set`, `orgchart.picture_delete`, `orgchart.picture_hide`) sent by the window command `window.orgChartDo`, which adds what only the window knows:
-//! the page on view and the position selected, and the chooser a picture file is picked with (the one Insert, Pictures uses, `insert_picture.rs`). The Card Styles gallery is `org_style_ui.rs`, and Change Style, the families' gallery, `org_family_ui.rs`.
-//!
-//! **A position may be a group**: the first click on it selects the group and a second click the member under the pointer (`SelectMode` 1, census G2;
-//! `edit/gesture.rs`), and **a member selected stands for its position**: the tab takes the `position_id` `orgchart.info` gives each shape selected, so its controls work on the
-//! position with the group or any member of it selected, and a group and its member selected together are one position.
+//! The window holds no chart state of its own: what the tab shows is read with `orgchart.info` for the page on view and the shapes selected,
+//! once for each revision, page and selection ([`DiacraftApp::refresh_org_view`]), and every press is an `orgchart.*` command of the engine
+//! sent by `window.orgChartDo` (`docs/commands/window.md`), which adds the page on view, the position selected and the chooser a picture
+//! file is picked with (Insert, Pictures uses it: `insert/picture.rs`). The Card Styles gallery is `org/style.rs`, and Change Style `org/family.rs`.
+//! A position may be a group: a first click selects the group and a second the member under the pointer (`SelectMode` 1,
+//! `edit/drags/gesture.rs`), and a member selected stands for its position (`orgchart.info`'s `position_id`).
+
+pub(crate) mod family;
+pub(crate) mod import;
+pub(crate) mod style;
 
 use std::path::Path;
 
@@ -17,6 +19,7 @@ use diacraft_engine::draw::relayout::org_family;
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
+use crate::commands::optional_text;
 
 /// The most shapes the tab asks the engine about at once.
 const MAX_ASKED: usize = 1_024;
@@ -36,7 +39,7 @@ pub(crate) struct Facts {
 
 /// What the Org Chart tab shows.
 #[derive(Debug, Default)]
-pub struct OrgView {
+pub(crate) struct OrgView {
     /// The drawing's generation and revision, the page and the selection this was read for: a session that is opened starts its revision again, so the revision alone
     /// would match what was read for the drawing it replaced.
     key: Option<(u64, u64, u32, Vec<u32>)>,
@@ -225,11 +228,10 @@ impl DiacraftApp {
 
     /// `window.orgChartDo` from a map of parameters.
     pub(crate) fn org_window_command(&mut self, p: &Map<String, Value>) -> diacraft_engine::Result<()> {
-        let text = |key: &str| p.get(key).and_then(Value::as_str);
-        let op = text("op").ok_or_else(|| {
+        let op = optional_text("window.orgChartDo", p, "op")?.ok_or_else(|| {
             refused("window.orgChartDo", "missing `op`: layout, relayout, style, family, arrange, picture, picture_delete or picture_hide")
         })?;
-        self.org_do(op, text("value"), text("path"))
+        self.org_do(op, optional_text("window.orgChartDo", p, "value")?, optional_text("window.orgChartDo", p, "path")?)
     }
 
     /// Insert Picture and Change Picture on the position `id`: the file at `path` with one, else the chooser (shown by the next frame), whose answer goes to `orgchart.picture_set`.
@@ -263,8 +265,8 @@ impl DiacraftApp {
         };
         Ok(answer)
     }
-fn refused(cmd: &str, msg: &str) -> EngineError {
-    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.to_owned() }
 }
 
+fn refused(cmd: &str, msg: &str) -> EngineError {
+    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.to_owned() }
 }

@@ -1,5 +1,12 @@
 //! Helpers: a writer of an area, the records of a file, and the reader's picture.
 
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "test vectors write EMF record fields and use known small sizes and finite coordinates"
+)]
+
 use diacraft_emf::{EmfArea, EmfOptions, EmfTarget};
 use diacraft_metafile::{Detail, Picture};
 use kurbo::{BezPath, Cap, Join, Stroke};
@@ -7,8 +14,21 @@ use kurbo::{BezPath, Cap, Join, Stroke};
 /// A record whose fields are all 32-bit words: its type and the words, negative ones as `i32`.
 #[macro_export]
 macro_rules! r {
-    ($ty:expr) => { ($ty as u32, Vec::<u32>::new()) };
-    ($ty:expr; $($w:expr),* $(,)?) => { ($ty as u32, vec![$(($w) as i64 as i32 as u32),*]) };
+    ($ty:expr) => {{
+        let rec = ($ty as u32, Vec::<u32>::new());
+        rec
+    }};
+    ($ty:expr; $($w:expr),* $(,)?) => {{
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "test EMF record fields are 32-bit words"
+        )]
+        let rec = ($ty as u32, vec![$(($w) as i64 as i32 as u32),*]);
+        rec
+    }};
+}
+
 /// One record: its type and its bytes after the type and size.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Rec {
@@ -87,8 +107,6 @@ pub fn records(bytes: &[u8]) -> Vec<Rec> {
     }
     assert_eq!(at, bytes.len());
     out
-}
-
 }
 
 /// The records after the header and the prologue, as types and words.

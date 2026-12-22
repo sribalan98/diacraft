@@ -2,6 +2,9 @@
 //! piece, and pieces set one below another at the same x become the lines of one label. A piece set anywhere else becomes a label of its
 //! own. The letters keep the font's own spacing, so a label stays one that can be typed in.
 
+mod ask;
+mod gathered;
+
 use diacraft_container::xml::{El, Node};
 use kurbo::{Affine, Point, Rect, Vec2};
 
@@ -12,25 +15,14 @@ use super::scene::{Alt, Colour, GroupItem, Ink, Item, Letters, Run, TextItem, Te
 use super::style::{Anchor, Baseline, PaintSpec, Style};
 use super::values::lengths;
 use super::walk::{Context, Placed, Walker};
+use ask::Ask;
+use gathered::Gathered;
 
 /// The most positions one list of an `x`, `y`, `dx` or `dy` attribute may hold.
 const MAX_POSITIONS: usize = 100_000;
 /// The line height of a label of one line, in sizes (`SpLine` -1.2).
 pub(super) const LINE: f64 = 1.2;
 
-struct Ask {
-    x: Option<f64>,
-    y: Option<f64>,
-    /// A move of 0 is one an element asks for: it takes the place of one asked around it.
-    dx: Option<f64>,
-    dy: Option<f64>,
-    /// The last of the `x` list, and whether it had more than one.
-    last: Option<(f64, bool)>,
-}
-
-impl Ask {
-    fn moves(&self) -> bool {
-    fn then(self, inner: Ask) -> Ask {
 /// A run as the walk finds it, in user units.
 struct Found {
     text: String,
@@ -43,17 +35,6 @@ struct Piece {
     runs: Vec<Found>,
 }
 
-struct Gathered {
-    pieces: Vec<Piece>,
-    pending: Ask,
-    /// The last letter was white space, so that more of it collapses.
-    after_space: bool,
-    /// The runs of letters met, shown or not, so that a span can say whether it held any.
-    runs_met: u64,
-}
-
-impl Gathered {
-    fn push(&mut self, text: String, style: &Style) {
 /// A block of lines being put together, in the element's user units.
 struct Block {
     x: f64,
@@ -423,4 +404,5 @@ fn trim_end(pieces: &mut Vec<Piece>) {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/svg/src/read/text/tests.rs"]
 mod tests;

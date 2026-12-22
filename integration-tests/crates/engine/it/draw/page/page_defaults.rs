@@ -7,8 +7,8 @@
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape};
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::native_common::Dir;
 use crate::{bad_params_msg, blank_session, page_names, run};
 
 /// A drawing whose model lists the background page `VBackground-1` (id 2) first, then `Page-1` (id 1).
@@ -49,7 +49,7 @@ fn an_export_with_no_page_draws_the_first_page_that_is_not_a_background() {
 fn a_picture_inserted_with_no_page_goes_on_the_first_page_that_is_not_a_background() {
     let dir = Dir::new();
     let mut s = with_a_background_page_first();
-    let path = dir.write("logo.png", &crate::pictures::real_png(96, 48));
+    let path = dir.write("logo.png", &crate::draw::pictures::pictures::real_png(96, 48));
     let made = run(&mut s, "insert.picture", json!({ "path": path }));
     assert_eq!(made["page"], 1);
     assert_eq!(doc(&s).page(1).unwrap().shapes.len(), 1, "on Page-1");
@@ -79,7 +79,7 @@ fn a_paste_whose_source_page_is_gone_goes_on_the_first_page_that_is_not_a_backgr
     let a = drop_shape(&mut s, "rectangle", 3.0, 4.0);
     // The shape is copied from page 3, which is then taken out: the paste has no page to go back to.
     let moved = run(&mut s, "shape.drop", json!({"master": "ellipse", "page": 3, "x": 4.0, "y": 4.0}));
-    let on_second = crate::edit::id_of(&moved);
+    let on_second = crate::draw::shapes::edit::id_of(&moved);
     run(&mut s, "edit.copy", json!({"ids": [on_second], "page": 3}));
     run(&mut s, "page.delete", json!({"id": 3}));
     let pasted = run(&mut s, "edit.paste", json!({}));
@@ -100,13 +100,13 @@ fn a_command_about_shapes_with_none_found_falls_back_to_the_first_page_that_is_n
 fn a_shape_id_both_a_background_page_and_another_page_have_is_looked_for_on_the_pages_that_are_not_backgrounds_first() {
     let mut s = with_a_background_page_first();
     // Shape 1 of each page: the `ID` is the page's own.
-    let on_page = crate::edit::id_of(&run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 3.0, "y": 3.0})));
-    let on_background = crate::edit::id_of(&run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 2, "x": 3.0, "y": 3.0})));
+    let on_page = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 3.0, "y": 3.0})));
+    let on_background = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 2, "x": 3.0, "y": 3.0})));
     assert_eq!((on_page, on_background), (1, 1));
     let told = run(&mut s, "shape.behavior", json!({"ids": [1]}));
     assert_eq!(told["page"], 1, "the page a person works on, and not the background page the model lists first");
     // A shape only a background page holds is found there all the same.
-    let only = crate::edit::id_of(&run(&mut s, "shape.drop", json!({"master": "ellipse", "page": 2, "x": 5.0, "y": 5.0})));
+    let only = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.drop", json!({"master": "ellipse", "page": 2, "x": 5.0, "y": 5.0})));
     assert_eq!(only, 2);
     assert_eq!(run(&mut s, "shape.behavior", json!({"ids": [2]}))["page"], 2);
 }

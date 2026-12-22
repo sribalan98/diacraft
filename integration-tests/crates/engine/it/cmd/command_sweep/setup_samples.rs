@@ -1,10 +1,22 @@
+//! The samples and setups of the every-command sweeps: the undoable commands and what each command needs on a document first.
+
+use diacraft_engine::Session;
+use diacraft_engine::draw::actions::{Behaviour, RowBehaviour, testing};
+use serde_json::{Value, json};
+
+use super::setup_for;
+use crate::run;
+use crate::session_with_history;
+
 /// A picture file for the sweep of `insert.picture`: a PNG of 8 by 8 pixels, written once to a name of this process's own.
 fn sweep_picture() -> String {
     let path = std::env::temp_dir().join(format!("diacraft-engine-sweep-{}.png", std::process::id()));
+    std::fs::write(&path, crate::draw::pictures::pictures::real_png(8, 8)).unwrap();
     path.to_str().unwrap().to_owned()
 }
 
 /// An SVG file for the sweep of `shape.convert_to_group`, written once to a name of this process's own.
+pub(super) fn sweep_svg() -> String {
     let path = std::env::temp_dir().join(format!("diacraft-engine-sweep-{}.svg", std::process::id()));
     std::fs::write(&path, diacraft_testkit::picture::SVG_SHAPES).unwrap();
     path.to_str().unwrap().to_owned()
@@ -12,6 +24,7 @@ fn sweep_picture() -> String {
 
 /// Commands that change the document through history, each with params that must succeed and change
 /// something.
+#[expect(clippy::too_many_lines, reason = "table of test cases: one row per undoable command")]
 pub(crate) fn undoable_samples() -> Vec<(&'static str, Value)> {
     vec![
         ("spelling.change", json!({"id": 1, "start": 0, "end": 3, "word": "teh", "to": "the"})),
@@ -302,6 +315,7 @@ pub(crate) fn undoable_samples() -> Vec<(&'static str, Value)> {
 /// An org chart: an Executive (shape 1), a Manager dropped on it and so linked (shape 5, connector 9), another Manager apart (shape 10), and the first pulled out of line so that a layout
 /// has something to move; the picture commands that take a picture away or hide it start from one on shape 5. Each position is a group of the band, the name member the band holds and
 /// the frame, which take the three `ID`s after its own.
+pub(super) fn org_chart_setup(id: &str) -> Vec<(&'static str, Value)> {
     let mut setup = vec![
         ("shape.drop", json!({"master": "orgchart.executive", "page": 1, "x": 4, "y": 8})),
         ("shape.drop", json!({"master": "orgchart.manager", "page": 1, "x": 4, "y": 8})),
@@ -315,6 +329,7 @@ pub(crate) fn undoable_samples() -> Vec<(&'static str, Value)> {
 }
 
 /// The commands that must have run before a sample: the editing commands need shapes. Two shapes (1 and 2) and a connector between them (3).
+/// What the ShapeSheet's commands start from: a cell to write, a section to add: the shape alone (shape 1); a row to add or delete, a section to delete: the
 /// shape with a Scratch section of one row. A data graphic's commands start from theirs ([`data_graphic_setup`]); `None` for any other command.
 fn sheet_setup(id: &str) -> Option<Vec<(&'static str, Value)>> {
     let shape = ("shape.drop", json!({"master": "rectangle", "page": 1, "x": 2, "y": 2}));
@@ -412,6 +427,7 @@ fn design_setup(id: &str) -> Option<Vec<(&'static str, Value)>> {
 }
 
 /// What a container's, a swimlane's and a callout's commands start from. `None` for any other command.
+pub(super) fn structure_setup(id: &str) -> Option<Vec<(&'static str, Value)>> {
     // A container to work on (the shape 1, empty, in the middle of the page); `container.fit` and `container.attach_edge` need a member of it (the shape 2); `container.add_member`
     // needs a shape lying over a container that holds nothing (the shapes 1 and 2).
     if id == "container.add_member" {
@@ -447,6 +463,8 @@ fn design_setup(id: &str) -> Option<Vec<(&'static str, Value)>> {
     }
     // A callout to tie and untie: the two shapes and a callout tied to nothing (shape 3).
     if matches!(id, "callout.attach" | "callout.detach") {
+        return Some(vec![
+            ("shape.drop", json!({"master": "rectangle", "page": 1, "x": 2, "y": 2})),
             ("shape.drop", json!({"master": "ellipse", "page": 1, "x": 6, "y": 4})),
             ("callout.insert", json!({"x": 5, "y": 7})),
         ]);
@@ -471,11 +489,14 @@ fn callout_fields_setup(id: &str) -> Option<Vec<(&'static str, Value)>> {
     })
 }
 
+pub(super) fn early_setup(id: &str) -> Option<Vec<(&'static str, Value)>> {
     if let Some(setup) = design_setup(id).or_else(|| callout_fields_setup(id)).or_else(|| data_set_setup(id)) {
         return Some(setup);
     }
     // A text for the Spelling command to change: a repeated misspelling in shape 1.
     if id.starts_with("spelling.") {
+        return Some(vec![
+            ("shape.drop", json!({"master": "rectangle", "page": 1, "x": 2, "y": 2})),
             ("shape.set_text", json!({"id": 1, "text": "teh teh"})),
         ]);
     }
@@ -514,6 +535,7 @@ fn data_set_setup(id: &str) -> Option<Vec<(&'static str, Value)>> {
 }
 
 /// Distribute needs three shapes that count, and the connector between the first two is not one: a third shape is 4.
+pub(super) fn third_shape_for(id: &str) -> Option<(&'static str, Value)> {
     (id == "shape.distribute").then(|| ("shape.drop", json!({"master": "rectangle", "page": 1, "x": 9, "y": 6})))
 }
 
@@ -532,6 +554,8 @@ pub(crate) fn set_up(s: &mut Session, id: &str) {
     }
 }
 
+pub(super) fn rich_session() -> Session {
     let mut s = session_with_history();
     run(&mut s, "edit.undo", json!({}));
     s
+}

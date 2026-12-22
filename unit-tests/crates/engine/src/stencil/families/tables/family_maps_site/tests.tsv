@@ -1,0 +1,53 @@
+case	stencil	title	folder	current	count	namesake	own	master	what	reference	row	want	denominator	value
+stencils	metro-shapes	Metro Shapes	Map											
+stencils	irrigation	Irrigation	Building Plan											
+stencils	road-shapes	Road Shapes	Map											
+stencils	parking-roads	Parking and Roads	Building Plan											
+stencils	vehicles	Vehicles	Building Plan											
+stencils	site-accessories	Site Accessories	Building Plan											
+stencils	planting	Planting	Building Plan											
+stencils	garden-accessories	Garden Accessories	Building Plan											
+stencils	sport-fields-recreation	Sport Fields and Recreation	Building Plan											
+stencils	points-of-interest	Points of Interest	Building Plan											
+stencils	landmark-shapes	Landmark Shapes	Map											
+stencils	recreation-shapes	Recreation Shapes	Map											
+stencils	transportation-shapes	Transportation Shapes	Map											
+stencils	directional-map-3d	Directional Map Shapes 3D	Map											
+classics				parking-roads	20	Parking strip 1	Driveway beveled							
+classics				vehicles	27	Compact car	Box van							
+classics				site-accessories	26	Dumpster	Bollard line							
+classics				planting	30	Conifer tree A	Decid. tree D							
+classics				garden-accessories	17	Wood fence	Brick pathway							
+classics				sport-fields-recreation	19	Tennis court	Diving board							
+classics				points-of-interest	53	Toilets	Legend							
+gaps								points-of-interest.telephone	size on a template page					
+renames								points-of-interest.wireless-internet		WiFi				
+renames								irrigation.backflow-preventer		Backflow preventor				
+renames								planting.conifer-tree-a		Conifer tree  A				
+renames								transportation-shapes.smart-road-1		Smart road  1				
+renames								transportation-shapes.smart-road-distance		Smart road  (distance)				
+road											ThinRoad	1.5875		
+road											ThickRoad	4.7625		
+road											StandardRoad	3.175		
+smart											Motorway	10.0		
+smart											DualCarriageway	9.0		
+smart											SecondaryRoute	6.0		
+smart											NarrowRoadStreet	5.0		
+smart											PrimaryRoute	7.5		
+paper												20.0	1.0	
+paper												4.0	5.0	
+paper												20.0	100.0	
+drawing													100.0	3048.0
+drawing													200.0	3048.0
+drawing													1.0	30.48
+save	road-shapes							road-shapes.curve-1						
+save	metro-shapes							metro-shapes.station						
+save	points-of-interest							points-of-interest.information						
+save	planting							planting.decid-tree-a						
+save	parking-roads							parking-roads.parking-stall-1						
+save	directional-map-3d							directional-map-3d.block-1						
+save	landmark-shapes							landmark-shapes.school						
+save	garden-accessories-classic							garden-accessories-classic.brick-pathway						
+undo	road-shapes							road-shapes.road-square						
+undo	vehicles							vehicles.compact-car						
+undo	transportation-shapes							transportation-shapes.smart-road-1						

@@ -1,4 +1,4 @@
-//! The review: the caps on what a document file holds, and what it may not say.
+//! The caps on what a document file holds, and what it may not say.
 //!
 //! * The masters: the reader refuses the master past the most a document holds (`MAX_MASTERS`) **before it reads it**; the model's own check at the end of a read
 //!   (`Document::check_limits`) is the backstop that says the same in the same words, so no result tells the two apart, and a mutation that moves the early check
@@ -11,7 +11,7 @@
 
 use diacraft_odg::{Limits, read, read_partial};
 
-use crate::docfile_cost::{file_of, package_with};
+use crate::ext::docfile_cost::{file_of, package_with};
 
 const MAX_MASTERS: usize = diacraft_doc::MAX_MASTERS;
 /// The most themes a document file holds (the VSDX reader keeps the same number).
@@ -71,7 +71,7 @@ fn a_page_cell_in_a_document_file_is_ignored_and_an_untouched_save_is_no_edit() 
         let width = doc.pages.get(0).and_then(|p| p.sheet.cell("PageWidth")).and_then(|c| c.value.as_ref()).and_then(|v| v.number());
         assert_eq!(width, Some(layout_width), "{what}: the page is the layout's");
         assert!(doc.sheet.cell("PageWidth").is_none(), "{what}: and the document's sheet has none");
-        let saved = crate::write_core::real(&doc, &bytes, &report.index).unwrap();
+        let saved = crate::write::plan::write_core::real(&doc, &bytes, &report.index).unwrap();
         assert!(!saved.edited && saved.bytes == bytes, "{what}: an untouched save is no edit");
     }
     // A cell that is not a page cell is read, as it was.
@@ -79,6 +79,6 @@ fn a_page_cell_in_a_document_file_is_ignored_and_an_untouched_save_is_no_edit() 
         package_with(&file_of(r#"<diacraft:page name="page1"><diacraft:sheet><diacraft:Cell N="Tag" V="t"/></diacraft:sheet></diacraft:page>"#));
     let (doc, report) = read(&bytes, &Limits::default()).unwrap();
     assert!(doc.pages.get(0).and_then(|p| p.sheet.cell("Tag")).is_some(), "another cell of a page entry is read");
-    let saved = crate::write_core::real(&doc, &bytes, &report.index).unwrap();
+    let saved = crate::write::plan::write_core::real(&doc, &bytes, &report.index).unwrap();
     assert!(!saved.edited && saved.bytes == bytes, "and an untouched save of it is no edit either");
 }

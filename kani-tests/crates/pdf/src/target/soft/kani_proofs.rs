@@ -1,5 +1,5 @@
-//! Kani harnesses for the greys of a soft mask, a premultiplied grey laid over another ([`over`]) and a gradient's stops made opaque greys ([`for_mask`]), and for the size of
-//! the picture of a blur ([`Grid::covering`]) against what the walk counts for it ([`most_samples_covering`]).
+//! Kani harnesses for the greys of a soft mask, a premultiplied grey laid over another ([`over`]) and the paints [`for_mask`] leaves as they are, and
+//! for what the walk counts of a blur's samples ([`most_samples_covering`]) against the size of its picture ([`Grid::covering`]).
 //!
 //! **Not proved here:** the count of a box with two sides or four free at once ran past 300 s, so each side is free in a harness of its own.
 
@@ -9,7 +9,8 @@ use super::*;
 
 /// A side the harnesses of any box stay within: past it a width times a height may have no finite `f64`. The code's quotient by an infinite width is 0, which is right, but
 /// the checker reports every division by an infinity as one with no answer.
-const FAR: f64 = 1.0e150;
+pub(super) const FAR: f64 = 1.0e150;
+
 /// [`over`] for **every** grey, alpha and grey under it (2^24 inputs). A grey no larger than its alpha, as a premultiplied one is, gives the grey plus the nearest whole
 /// number to `under * (255 - a) / 255`, which is never past 255, so nothing is cut. Any other grey gives that sum held at 255.
 #[kani::proof]
@@ -73,13 +74,11 @@ fn a_plain_colour_and_a_gradient_over_nothing_are_left_as_they_are() {
 // ---- The samples of a blur's picture ----
 
 /// Any root at all, from 0 up: less than is known of `f64::sqrt`, so what holds with it holds with the real one.
-fn any_root(x: f64) -> f64 {
+pub(super) fn any_root(x: f64) -> f64 {
     assert!(x >= 0.0);
     let root: f64 = kani::any();
     kani::assume(root >= 0.0);
     root
-}
-
 }
 
 /// The walk's count is no fewer than the samples of the picture, in a box an inch high.

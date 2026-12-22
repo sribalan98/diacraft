@@ -1,6 +1,6 @@
 //! A paste of shapes that came from another drawing: what they refer to outside themselves is brought into this drawing or taken off.
 //!
-//! Our rule. *Masters* are matched as a stencil's are (`stencil/bring.rs`): the drawing's own master that is the same is used, and a
+//! Our rule. *Masters* are matched as a stencil's are (`stencil/store/bring.rs`): the drawing's own master that is the same is used, and a
 //! master it lacks is added under an `ID` of its own, with the styles, colours, faces and pictures it uses; a pattern master named only by `USE()` is the
 //! drawing's master of that name when it has one. *Styles* are found by name and definition, else added under a free `ID`; *colours* by colour, else added
 //! under a free number; *faces* by name. *Layers* are matched by name: a shape joins the drawing's layer of the same name, made with its settings when there is
@@ -19,12 +19,6 @@ use super::{Contents, Entry, Foreign, each_shape};
 use crate::draw::pictures::{self, MAX_DRAWING_MEDIA_BYTES};
 use crate::draw::{Problem, data_graphic, layers, remap};
 use crate::stencil::{bring_carried, bring_shapes};
-
-// How many pictures this thread compared byte for byte: what the test of that cost counts.
-#[cfg(test)]
-thread_local! {
-    static PICTURE_COMPARES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
 
 /// What a paste of another drawing's shapes uses in place of the copy's entries.
 pub(super) struct Adopted {
@@ -73,8 +67,7 @@ impl Pictures {
             list.hashed.entry(self.hasher.hash_one(&held.bytes[..])).or_default().push(held);
         }
         let found = list.hashed.get(&self.hasher.hash_one(&media.bytes[..]))?.iter().find(|held| {
-            #[cfg(test)]
-            PICTURE_COMPARES.with(|c| c.set(c.get().saturating_add(1)));
+            crate::tally::draw::picture_compared();
             held.bytes == media.bytes
         });
         found.map(Arc::clone)
@@ -391,15 +384,5 @@ pub(super) fn adopt(doc: &mut Document, page: u32, c: &Contents, foreign: &Forei
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let before = layers::TABLE_READS.with(std::cell::Cell::get);
-        let pasted = paste_shapes(&mut dest, 1, &clip, Placement::Offset(0.0, 0.0), 0, PasteRoute::Paste).unwrap();
-        let reads = layers::TABLE_READS.with(std::cell::Cell::get) - before;
-                let media =
-                    Arc::new(Media { part: Arc::from(format!("media/p{n}.bin")), content_type: Arc::from("image/png"), bytes: Arc::from(bytes) });
-        PICTURE_COMPARES.with(|c| c.set(0));
-        paste_shapes(&mut dest, 1, &clip, Placement::Offset(0.0, 0.0), 0, PasteRoute::Paste).unwrap();
-        let compared = PICTURE_COMPARES.with(std::cell::Cell::get);
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/copy/clipboard/adopt/tests.rs"]
+mod tests;

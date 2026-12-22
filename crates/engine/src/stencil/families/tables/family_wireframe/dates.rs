@@ -11,11 +11,11 @@ const MONTH_ITEMS: &str = "01-January;02-February;03-March;04-April;05-May;06-Ju
 
 /// The items of the Begin week on row.
 const DAY_ITEMS: &str = "Monday;Tuesday;Wednesday;Thursday;Friday;Saturday;Sunday";
+
 /// The items of the Language row: DiaCraft's own languages, English first.
 pub(in crate::stencil) fn language_items() -> String {
     LANGUAGES.iter().map(|(name, ..)| *name).collect::<Vec<_>>().join(";")
 }
-
 
 /// The month names of every language, twelve to a language, in the order of [`LANGUAGES`].
 pub(in crate::stencil) fn month_names_list() -> String {

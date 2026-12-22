@@ -16,7 +16,7 @@ use diacraft_render::{Paint, Pixmap, Rendered, Renderer, Target, View};
 use diacraft_testkit::build::ShapeBuilder;
 use kurbo::{Affine, BezPath, PathEl, Rect, Shape as _, Stroke};
 
-use crate::support::*;
+use crate::{painting::picture::pictures, support::*};
 
 /// One point in paper inches.
 const PT: f64 = 1.0 / 72.0;
@@ -98,6 +98,7 @@ const R1_CORNERS_100: [Corners; 6] = [
 
 /// One of the screen's pixels everywhere, its stated accuracy, and the repeat exact: what a reading is held to unless a test says otherwise.
 const SCREEN_PIXEL: Slack = Slack { lengths: 1.0, upper_right: 1.0, closure_scan: 1.0, repeat: 0.05 };
+
 /// A target that keeps the strokes and the fills it is told, on a 4 inch page at `ppi` pixels to the inch, with a minimum stroke it names.
 struct Probe {
     to_px: Affine,
@@ -602,7 +603,7 @@ fn the_shadow_of_a_thin_line_is_as_wide_as_the_line() {
 fn the_placeholder_of_a_picture_that_is_not_drawn_is_stroked_a_pixel_wide_at_least() {
     // A hundredth of an inch is half a pixel at 50 to the inch.
     let noise: Vec<u8> = (0..300u32).map(|i| (i * 7 + 3) as u8).collect();
-    let doc = one_page(vec![crate::pictures::picture(1.0, 1.0, 2.0, 2.0, crate::pictures::foreign("Bitmap", "image/png", noise))]);
+    let doc = one_page(vec![pictures::picture(1.0, 1.0, 2.0, 2.0, crate::painting::picture::pictures::foreign("Bitmap", "image/png", noise))]);
     let pixels = Probe::draw_loose(&doc, 50.0, 1.0).widths();
     assert!(pixels.len() >= 2 && pixels.iter().all(|w| near(*w, 0.02)), "{pixels:?}");
     let file = Probe::draw_loose(&doc, 50.0, 0.0).widths();
@@ -995,6 +996,7 @@ fn halves(scan: &[(f64, f64)]) -> Vec<(f64, bool)> {
 fn first_after(found: &[(f64, bool)], from: f64, rising: bool) -> f64 {
     found.iter().find(|(s, r)| *s > from && *r == rising).map_or(f64::NAN, |(s, _)| *s)
 }
+
 fn last_before(found: &[(f64, bool)], to: f64, rising: bool) -> f64 {
     found.iter().rev().find(|(s, r)| *s < to && *r == rising).map_or(f64::NAN, |(s, _)| *s)
 }
@@ -1066,7 +1068,6 @@ fn cadence_by_the_specs(screen: Screen, cap: u32) -> Cadence {
         cycles: vec![period],
     }
 }
-
 
 fn check_cadence_against(found: &Cadence, expected: &Cadence, slack: Slack, at: &str) {
     let t = slack.lengths;

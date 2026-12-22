@@ -1,25 +1,25 @@
 //! The Reflection, Glow and Soft Edges sections of the Format Shape pane's Effects tab.
-//! Each has **Presets** (so far its "No ..." tile alone: no tile ships until its values are measured), Glow has **Color**, and every number is a **field**
-//! in the units of over a **spinner**: a button that takes one off, a slider over the range of the cell, and a button that adds one.
 //!
-//! **Every control works on a shape with no effect** (a field of an effect that is off writes its cell and nothing else), so the fields show what the cells hold,
-//! whether or not the effect shows (`EffectFields`). With several shapes selected a field whose values differ is blank, no tile is marked and the spinner's buttons are quiet
-//! (there is no value to step from); a value typed then writes all of them.
-//!
-//! **A typed number past its range is held to it** by the engine, which is the one place the ranges are applied; the field then shows what was written. A text that is no
-//! number is refused in words. **A slider shows its value on the page as it is dragged and is one undo step**, and it sends nothing by only being shown:
-//! its value is clamped and rounded to a whole number only when a person moves it.
+//! Each has Presets (its "No ..." tile alone until the reference's values are measured), Glow has Color, and every number is a field in
+//! the units over a spinner. Every control works on a shape with no effect, so a field shows what its cell holds
+//! (`EffectFields`). With several shapes a field whose values differ is blank, no tile is marked and the spinner's buttons are quiet, and a
+//! value typed writes all of them. The engine holds a typed number to its range, and the field then shows what was written; a text
+//! that is no number is refused in words. A slider is shown on the page while dragged and is one undo step, and it is clamped
+//! and rounded only when a person moves it.
+
+mod measure;
+
+pub(super) use measure::Measure;
 
 use diacraft_engine::formatting::{EffectFields, GLOW_MAX_POINTS, REFLECTION_MAX_POINTS, Rgb, SOFT_EDGES_MAX_POINTS};
-use diacraft_units::Unit;
 use egui::{Ui, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::format::Mix;
-use crate::measure::{number_text, parse_angle, parse_length};
+use crate::features::format::Mix;
 use crate::panes::fields::{Field, LABEL_W, Target};
-use crate::theme::{self, Tokens, size};
+use crate::panes::format_fx::ChoiceList;
+use crate::window::theme::{self, Tokens, size};
 
 /// How much a press of a spinner's button adds or takes off, in the field's unit (**ours**: the specification gives no step for these fields).
 const STEP: f64 = 1.0;
@@ -102,9 +102,6 @@ pub(super) enum Effect {
     SoftEdges,
 }
 
-pub(super) enum Measure {
-    pub(super) fn shown(self, value: f64) -> String {
-    pub(super) fn typed(self, text: &str, label: &str) -> Result<f64, String> {
 /// A field of a section.
 struct Row {
     label: &'static str,
@@ -118,6 +115,16 @@ struct Row {
     /// The most the cell takes, in the field's unit (the least is 0).
     most: f64,
     read: fn(&EffectFields) -> f64,
+}
+
+/// One of a spinner's two buttons: the effect and row it steps, its words, the shared value, the step and whether the field works.
+struct SpinButton<'a> {
+    effect: Effect,
+    row: &'a Row,
+    words: (&'a str, &'a str),
+    one: Option<f64>,
+    delta: f64,
+    selected: bool,
 }
 
 impl Effect {
@@ -211,7 +218,11 @@ impl DiacraftApp {
             _ => None,
         };
         let items = [(effect.none_name().to_owned(), json!({"preset": "none"}))];
-        self.choice_list(ui, t, "Presets", effect.presets_name(), shown, &items, effect.command(), selected);
+        self.choice_list(
+            ui,
+            t,
+            ChoiceList { label: "Presets", name: effect.presets_name(), shown, items: &items, command: effect.command(), enabled: selected },
+        );
     }
 
     /// A field of `effect` over its spinner.
@@ -226,15 +237,15 @@ impl DiacraftApp {
         self.pane_field(ui, t, Field { label: row.label, name: row.name, shown, enabled: selected, why_not: Some("Nothing is selected"), target });
         ui.horizontal(|ui| {
             ui.add_space(LABEL_W + ui.spacing().item_spacing.x);
-            self.spinner_button(ui, effect, row, ("down", "Decrease"), one, -STEP, selected);
+            self.spinner_button(ui, SpinButton { effect, row, words: ("down", "Decrease"), one, delta: -STEP, selected });
             self.effect_slider(ui, t, effect, row, one, selected);
-            self.spinner_button(ui, effect, row, ("up", "Increase"), one, STEP, selected);
+            self.spinner_button(ui, SpinButton { effect, row, words: ("up", "Increase"), one, delta: STEP, selected });
         });
     }
 
     /// One of a spinner's two buttons: `delta` added to the value every shape has, held to the range. Quiet at the end of the range and while the shapes differ.
-    #[allow(clippy::too_many_arguments)]
-    fn spinner_button(&mut self, ui: &mut Ui, effect: Effect, row: &Row, words: (&str, &str), one: Option<f64>, delta: f64, selected: bool) {
+    fn spinner_button(&mut self, ui: &mut Ui, button: SpinButton<'_>) {
+        let SpinButton { effect, row, words, one, delta, selected } = button;
         let (part, verb) = words;
         let next = one.map(|value| (((value + delta) * 1.0e4).round() / 1.0e4).clamp(0.0, row.most));
         let ok = selected && next.zip(one).is_some_and(|(next, now)| (next - now) * delta > 0.0);
@@ -273,12 +284,12 @@ impl DiacraftApp {
             self.slider_send(&resp, &name, effect.command(), &json!({ (row.key): value }));
         }
     }
+}
+
 /// What a value typed in an effect's field sends: the engine's command and its parameters, or why not. `None` for a name that is no such field.
 pub(super) fn typed_effect(name: &str, text: &str) -> Option<Result<(&'static str, Value), String>> {
     Effect::ALL.into_iter().find_map(|effect| {
         let row = effect.rows().iter().find(|row| row.name == name)?;
         Some(row.measure.typed(text, row.label).map(|value| (effect.engine(), json!({ (row.key): value }))))
     })
-}
-
 }

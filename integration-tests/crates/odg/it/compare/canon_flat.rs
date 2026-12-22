@@ -1,23 +1,49 @@
-//! A flat `.fodg` against a package, and against another flat file (`diacraft_odg::compare_content`; the design's section 4.3, "`.fodg`"): both sides are put
+//! A flat `.fodg` against a package, and against another flat file (`diacraft_odg::compare_content`): both sides are put
 //! into the one flat document a drawing says (`canon.rs`, "A flat `.fodg` against a package"), and every rule of the package check holds in it.
 //! The packages and the flat files are built in code from the same pieces (`drawing.rs`, `flat.rs`), laid out as a writer lays a flat file out.
 
 use diacraft_container::canon::Found;
 use diacraft_odg::{Limits, OdgError, Work, compare_content, compare_content_counted};
 
-use crate::build::{DRAWING, TEMPLATE, package, replace};
-use crate::canon::{at, diff, differs, graphic, only, paragraph, same, shape_with};
-use crate::drawing::{Drawing, meta, meta_with, settings};
-use crate::flat::{Flat, MIME, base64_lines, frame, picture};
+use crate::compare::canon::{at, diff, differs, graphic, only, paragraph, same, shape_with};
+use crate::package::flat::{Flat, MIME, base64_lines, frame, picture};
+use crate::support::build::{DRAWING, TEMPLATE, package, replace};
+use crate::support::drawing::{Drawing, meta, meta_with, settings};
+
+// -------------------------------------------------------------------------------------------------------------------------------- pictures
+
+const LINES: &str = "\n      ";
+
 const HREF: &str = r#"<draw:image xlink:href="Pictures/a.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>"#;
 
-/// What the converter writes beside the picture it puts inline, and what a package's picture takes before the comparison (ruling Call 23): the media type the manifest
+/// What the converter writes beside the picture it puts inline, and what a package's picture takes before the comparison: the media type the manifest
 /// gives `Pictures/a.png`.
 const IMAGE_MIME: &str = " draw:mime-type=\"image/png\"";
 
+/// The steps, the bytes and the items of seven comparisons: a flat file against its package, the same with a picture each, a flat file against
+/// itself, a package against itself, a child that binds a prefix itself, a picture with no data against itself and against an empty entry. The first,
+/// second, fifth and seventh are of two files that are not byte for byte one.
+///
+/// What those four rows count in steps, beside the walk of the two documents:
+///
+/// - the children of the joined containers, which the join looks at for a name;
+/// - on each side, each element of the six that the rule of empty containers looks at (`holds_nothing`: a few steps, as far as the first thing it
+///   holds);
+/// - the container of automatic styles, weighed and matched by its content: a step for each element of the document's one container, and in the bytes
+///   the content of each style written out once;
+/// - the walk of the references between the definitions and the copies of a class: a step for each definition and reference;
+/// - the generator in `meta.xml`, which counts as nothing and is still asked whether it breaks a constraint of XML Namespaces 1.0 (a part that does
+///   is bytes): a step for it and for each of its attributes, on each side.
+///
+/// A package against itself counts the look each side takes at `meta.xml` and `settings.xml` to tell whether either is an empty part, and each row of
+/// the two manifests and each entry of the two packages, for the rows that name nothing. The flat rows count a step for the look at an
+/// `office:settings` under the root.
+///
+/// The bytes hold the media type a package's picture is given, which the flat file of the row holds as well, and DiaCraft's namespace
+/// (`urn:app.diacraft:extension`) for each time it stands in what is read: once, three times and four times. The versions are not compared, so their
+/// bytes are not counted.
 const PINNED: [(u64, u64, u64); 7] =
     [(932, 10504, 301), (1042, 14042, 327), (219, 8841, 148), (134, 7131, 112), (948, 10550, 307), (243, 9540, 160), (1041, 11267, 322)];
-
 
 /// A drawing with something in each part: common and automatic styles, a font face, a page layout, a master page, a shape with text, `meta.xml`, `settings.xml`.
 fn rich() -> Drawing {
@@ -148,8 +174,8 @@ fn the_media_type_is_compared_and_the_version_counts_as_nothing() {
     let template_package = package(TEMPLATE, d.files());
     only(&differs(&flat.bytes(), &template_package), Found::Value);
     same(template_flat.as_bytes(), &template_package);
-    // The version counts as nothing: the flat file's own against the parts', and parts that state two versions (compared both, a
-    // `Value` each, before the ruling).
+    // The version counts as nothing: the flat file's own against the parts', and parts that state two versions (an earlier check compared both, a
+    // `Value` each, before this rule).
     let mut other = flat.clone();
     other.root = other.root.replace("office:version=\"1.3\"", "office:version=\"1.4\"");
     same(&other.bytes(), &d.bytes());
@@ -315,10 +341,6 @@ fn a_prefix_means_in_the_flat_file_what_it_meant_in_its_part() {
     same(&flat("urn:two", "urn:one"), &pkg);
 }
 
-// -------------------------------------------------------------------------------------------------------------------------------- pictures
-
-const LINES: &str = "\n      ";
-
 fn with_picture(picture_in: &str) -> Drawing {
     let mut d = rich();
     d.pages = d.pages.replace("</draw:page>", &format!("{}</draw:page>", frame(picture_in)));
@@ -431,7 +453,7 @@ fn a_fill_image_and_a_linked_picture_and_the_mime_type() {
     };
     same(Flat::of(&linked("x.png")).bytes().as_slice(), &linked("x.png").bytes());
     only(&differs(Flat::of(&linked("x.png")).bytes().as_slice(), &linked("y.png").bytes()), Found::Value);
-    // `draw:mime-type` is content (ruling Call 23): a package's picture named by an href takes the media type the converter writes for it (here the manifest's, `image/png`),
+    // `draw:mime-type` is content: a package's picture named by an href takes the media type the converter writes for it (here the manifest's, `image/png`),
     // so a flat file with that type is the same, one with none is a difference of an attribute, and one with another type a difference of a value.
     let with_mime = with_picture(&inline_form(&picture(300), 72, IMAGE_MIME));
     same(Flat::of(&with_mime).bytes().as_slice(), &with_picture(HREF).bytes());
@@ -796,22 +818,6 @@ fn the_counts_of_small_flat_comparisons_are_pinned() {
     assert_eq!(got, PINNED);
 }
 
-/// (the steps of the first, second and fifth rows grew by 12 for the children of the joined containers that the join now looks at for a name, and the bytes of
-/// the picture rows by what a package's picture is given: its media type, which the flat file of the row holds as well.: the first, second, fifth and seventh
-/// rows grew by 36, the look the rule of empty containers takes at each element of the six that stands in a document (`holds_nothing`: a few steps, as far as the first
-/// thing it holds), on each side; the rows that are byte for byte one file are not compared and did not change.)
-/// A flat file against its package, the same with a picture each, a flat file against itself, a package against itself, a child that binds a prefix itself,
-/// a picture with no data against itself and against an empty entry.
-/// (a package against itself grew by 80 steps and 38 events, the look each side takes at `meta.xml` and `settings.xml` to tell whether either is an empty part;  the flat rows by a step, the look at an `office:settings` under the root, and lost 9 bytes, the three versions no longer compared.)
-/// (the same rows grew by 40 steps more: the walk of the references between the definitions and the copies of a class, a step for each definition and reference.
-/// The first, second, fifth and seventh rows grew by 64 steps and about 800 bytes: the container of automatic styles is weighed and matched by its content, a step for each
-/// element of the document's one container and the content of each style written out once; and the fixture's `meta.xml` holds a title beside its generator, which counts as nothing.)
-/// (the first, second, fifth and seventh rows grew by 2 steps, the look at the generator, which counts as nothing and is still asked whether it breaks a constraint of
-/// XML Namespaces 1.0 (a part that does is bytes): a step for it and for each of its attributes, on each side.)
-///
-/// **APPID moved the byte counts** (the steps and the items did not): the documents of these rows name DiaCraft's namespace, which is 14 bytes shorter than the one before
-/// (`urn:app.diacraft:extension` for `urn:io.github.one_bit.diacraft:extension`), once in each flat file and in the parts of each package, so that a count fell by 14 for each
-/// time the namespace stands in what it reads (14, 14, 42, 56, 14, 42 and 14: once, three times and four times).
 #[test]
 fn a_comment_in_the_root_of_a_part_costs_the_comparison_nothing() {
     // A comment is no content, so it is not carried to the joined root: not its step, and not its bytes.
@@ -910,7 +916,7 @@ fn a_package_that_states_no_version_is_the_flat_file_that_states_none() {
     let mut f = Flat::of(&d);
     f.root = f.root.replace(version, "");
     same(&f.bytes(), &pkg);
-    // The flat file that states one is the same document: the version counts as nothing (found the attribute on one side before it).
+    // The flat file that states one is the same document: the version counts as nothing (the attribute stands on one side alone).
     same(&Flat::of(&d).bytes(), &pkg);
 }
 

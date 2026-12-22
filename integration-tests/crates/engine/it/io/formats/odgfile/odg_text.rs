@@ -1,12 +1,12 @@
 //! Editing the text of a shape of an `.odg` through the commands: typing across formatted runs, formatting part of a label, adding and removing a paragraph
-//! (the writer refused each of these before: retext). Each is saved, reopened and
+//! (retext). Each is saved, reopened and
 //! compared with the session, and saved again as no edit.
 
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_drawing, part_of, rect};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four, refused, save, save_loose, text};
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four, refused, save, save_loose, text};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_drawing, part_of, rect};
 
 /// What `shape.formatting` says of the characters `start..end` of a shape of the session's drawing, as the fields a person sees.
 fn formatting(s: &mut diacraft_engine::Session, name: &str, start: usize, end: usize) -> Value {
@@ -82,7 +82,7 @@ fn a_paragraph_added_and_a_paragraph_removed_are_saved_and_read_back() {
 }
 
 /// A colour and a font a person chose (`RGB(r,g,b)` in a row of the model, and a new name in the document's table of faces) are saved: the colour as an
-/// attribute of a text style, the font as a `style:font-face` declaration beside it (the review).
+/// attribute of a text style, the font as a `style:font-face` declaration beside it.
 #[test]
 fn a_text_colour_and_a_font_a_person_chose_are_saved_and_read_back() {
     let dir = Dir::new();
@@ -118,7 +118,7 @@ fn a_text_colour_and_a_font_a_person_chose_are_saved_and_read_back() {
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// A numbered list of two items, the engine's sequence of the review: a paragraph typed at the end, formatted, and saved. The paragraph is
+/// A numbered list of two items: a paragraph typed at the end, formatted, and saved. The paragraph is
 /// written after the list and not inside it, where the reader and LibreOffice would not read it; the file read again has the text the session has.
 #[test]
 fn a_paragraph_typed_after_a_numbered_list_and_formatted_is_saved_outside_the_list() {
@@ -147,9 +147,9 @@ fn a_paragraph_typed_after_a_numbered_list_and_formatted_is_saved_outside_the_li
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// The same list, two lines typed at the end and only the first formatted (the re-review): the first has a row of its own and goes after
-/// the list, the second has the row of the list's items, which would put it inside the list and ahead of the first. The two lines read alike, so the file read
-/// back had the same text with the paragraphs swapped, and the save said nothing. They are written in the order the session has them.
+/// The same list, two lines typed at the end and only the first formatted: the first has a row of its own and goes after
+/// the list, the second has the row of the list's items, which would put it inside the list and ahead of the first. The two lines read alike, so the
+/// text would not show them swapped: they are written in the order the session has them.
 #[test]
 fn two_paragraphs_typed_after_a_numbered_list_and_the_first_formatted_are_saved_in_order() {
     let list = concat!(
@@ -199,7 +199,7 @@ fn colour_values(part: &str) -> Vec<String> {
 }
 
 /// A run formatted without a colour is written with the colour the engine copies from the palette (black, the first of it): the attribute is `#000000`, as the
-/// schema's colour is, and not `000000` (the re-review, parked 8: `Rgba::hex` gives no hash). Every colour attribute of the parts the save
+/// schema's colour is, and not `000000` (`Rgba::hex` gives no hash). Every colour attribute of the parts the save
 /// wrote is of that form, with a colour a person chose too.
 #[test]
 fn a_run_formatted_with_the_default_colour_is_saved_with_a_valid_colour() {
@@ -228,7 +228,7 @@ fn a_run_formatted_with_the_default_colour_is_saved_with_a_valid_colour() {
 }
 
 /// Text formatting on a shape that holds no text has no run to be written on, and the file would not hold it (the reader makes no row of a paragraph with no
-/// character): the save is refused in words, and not saved as no edit (the review).
+/// character): the save is refused in words, and not saved as no edit.
 #[test]
 fn text_formatting_on_a_shape_with_no_text_is_refused_in_words() {
     let dir = Dir::new();
@@ -241,8 +241,7 @@ fn text_formatting_on_a_shape_with_no_text_is_refused_in_words() {
 }
 
 /// The characters of a formatted run deleted leave its row in the sheet, with nothing to use it (the engine does not take a row out): the save is made, and
-/// what it writes reads back as the session's text. A refusal of such a row would make a person's italics-then-delete unsaveable (the re-review fix
-/// round 1, parked 7).
+/// what it writes reads back as the session's text. A refusal of such a row would make a person's italics-then-delete unsaveable.
 #[test]
 fn a_formatted_run_that_was_deleted_leaves_a_row_the_save_does_not_refuse() {
     let dir = Dir::new();

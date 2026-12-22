@@ -4,6 +4,13 @@
 //!
 //! These run under `proptest` with a fixed budget of cases; a failure prints the input that made it.
 
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the test's record sizes and values are small and fit the field"
+)]
+
 use diacraft_metafile::limits::{MAX_CLIP_PARTS, MAX_CLIP_POINTS};
 use diacraft_metafile::{Drawn, Paint, Picture, Placement, Seg, parse};
 use proptest::prelude::*;

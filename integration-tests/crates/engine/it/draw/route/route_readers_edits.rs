@@ -7,7 +7,7 @@ use diacraft_doc::Document;
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, geometry, id_of, num};
+use crate::draw::shapes::edit::{doc, drop_shape, geometry, id_of, num};
 use crate::{check_session, run};
 
 /// What the edits above cost on a page where nothing reads a route, as `(what, commits, steps)` of `diacraft_calc::work`: measured on the code before readers of a route were worked out.
@@ -20,6 +20,7 @@ const COST_BEFORE: [(&str, u64, u64); 7] = [
     ("a leg moved by hand", 0, 0),
     ("a reset", 1, 0),
 ];
+
 /// A at (3, 4) and B at (9, 6) joined right to left (a right-angle route of three legs); shapes `C` (2, 9) and `D` (12, 1) to reconnect to.
 struct Pair {
     s: Session,
@@ -157,8 +158,8 @@ fn an_edit_on_a_page_where_nothing_reads_a_route_makes_the_commits_it_made() {
         eprintln!("{what}: {commits} commits of {steps} steps (before readers of a route were worked out: {commits_before} of {steps_before})");
         assert_eq!(commits, commits_before, "{what} makes the commits it made");
         // A commit for the readers of a route that finds none is not counted. It is the one that brings the index of what reads what up to date with the rows just written (as
-        // `Affected::new` does first), which the next edit's own commit did before, so the steps of the commits counted are no more than they were, and a few fewer.
-        // (And one step more for the commit the cross-page work of adds to what a commit looks at: a move took 670 on the merged code.)
+        // `Affected::new` does first), which the next edit's own commit would do otherwise, so the steps of the commits counted are no more than they
+        // were, and a few fewer. (And one step more for what a commit looks at on other pages.)
         assert!(steps <= steps_before + 1, "{what} takes {steps} steps of the commits counted, it took {steps_before}");
     }
 }
@@ -209,4 +210,3 @@ fn the_readers_of_many_routes_are_worked_out_in_step_with_the_routes_and_in_at_m
     }
     assert!(steps_of[1] < 3 * steps_of[0], "30 routes took {} steps and 60 took {}", steps_of[0], steps_of[1]);
 }
-

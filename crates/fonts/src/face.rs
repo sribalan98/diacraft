@@ -6,20 +6,30 @@
 //! goes through `skrifa` and `harfrust`, which bounds-check what they read, and a face whose tables won't parse is never made:
 //! [`Face::new`] returns `None`.
 
+mod font_bytes;
+mod outline;
+mod path_pen;
+mod shape_params;
+
+pub use outline::Outline;
+pub use shape_params::ShapeParams;
+
+pub(crate) use font_bytes::FontBytes;
+use path_pen::PathPen;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use harfrust::{Buffer, Direction, Feature, Language, Script, ShapeOptions, ShaperFont, Tag};
-use kurbo::{BezPath, CubicBez, Line, ParamCurve, ParamCurveArea, ParamCurveDeriv, PathEl, PathSeg, Point, QuadBez, Shape as _, Vec2};
+use kurbo::BezPath;
+use skrifa::font::Kind;
 use skrifa::font::attribute::Style;
 use skrifa::font::name::NameId;
-use skrifa::font::{Blob, Kind};
 use skrifa::raw::tables::name::{Encoding, Name, NameRecord, NameString, language_id_to_bcp47};
 use skrifa::raw::types::F48Dot16;
 use skrifa::raw::{FontData, TableProvider};
-use skrifa::{DrawMemory, Font, GlyphId, PathSink, ScalerFont};
+use skrifa::{DrawMemory, Font, GlyphId, ScalerFont};
 
-use crate::script::{ScriptTag, default_language};
+use crate::script::default_language;
 
 /// The longest family or style name kept from a face's name table, in characters. A hostile font may hold a megabyte.
 const MAX_NAME_CHARS: usize = 256;
@@ -31,7 +41,6 @@ const MAX_NAME_CHARS: usize = 256;
 /// that only decides between the first of the records and one that names no language, in a font that has no English name.
 const LANGUAGE_TAG_PREFIX: usize = 6;
 
-    fn get(&self) -> &[u8] {
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 /// The tables that hold pictures of glyphs, which the renderer does not draw: bitmaps and colour layers ([`Face::has_pictures`]).
@@ -41,6 +50,8 @@ const PICTURE_TABLES: [[u8; 4]; 5] = [*b"sbix", *b"CBDT", *b"EBDT", *b"COLR", *b
 /// as 1000 (what HarfBuzz does), so the em the face measures by and the em the shaper and the reader's own metrics use would differ.
 const UPEM_RANGE: std::ops::RangeInclusive<u16> = 16..=16_384;
 
+/// The most table tags [`Face::table_tags`] lists. The directory's count is 16 bits; no real font has more than a few dozen.
+pub(crate) const MAX_LISTED_TABLES: usize = 512;
 
 /// The recommended size and offset of raised or lowered letters, as shares of the em, from the `OS/2` table.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -340,13 +351,6 @@ impl Face {
         got
     }
 
-    #[cfg(feature = "test-support")]
-    #[doc(hidden)]
-    #[cfg(feature = "test-support")]
-    #[doc(hidden)]
-        let lookup: Arc<dyn Fn(Tag) -> Option<Blob> + Send + Sync> = {
-                Some(Blob::Shared(Arc::new(Slice { file: file.clone(), range })))
-
     fn font(&self) -> Option<&Font> {
         self.0.font.as_ref()
     }
@@ -411,7 +415,7 @@ impl Face {
         !self.has_pictures() || self.outline_glyph(self.glyph_for(c)).has_ink()
     }
 
-    /// The tags of the tables the face's directory lists, in its order (at most [`MAX_LISTED_TABLES`]), such as `glyf` and `sbix`: for a
+    /// The tags of the tables the face's directory lists, in its order (at most `MAX_LISTED_TABLES`), such as `glyf` and `sbix`: for a
     /// diagnostic of what a face holds. Empty for the face with nothing in it, or a directory that cannot be read.
     pub fn table_tags(&self) -> Vec<String> {
         if self.0.null {
@@ -529,19 +533,6 @@ impl Face {
     }
 }
 
-/// The most table tags [`Face::table_tags`] lists. The directory's count is 16 bits; no real font has more than a few dozen.
-pub const MAX_LISTED_TABLES: usize = 512;
-impl Outline {
-    /// Does the outline put ink on the page: is it drawn, with at least one contour that encloses an area ([`MIN_INK_AREA`]) or that a
-    /// nonzero fill paints though its signed area is none ([`winds_round_a_place`]: a bow-tie's two lobes turn opposite ways)? A colour emoji
-/// answers `false`. The path's own bounds hold its length ([`MAX_PATH_ELEMENTS`]) and its points ([`MAX_COORD`]), so the sums are finite.
-struct PathPen {
-    path: BezPath,
-    spoiled: bool,
-}
-
-impl PathPen {
-    fn new() -> PathPen {
 impl std::fmt::Debug for Face {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Face({} {})", self.0.family, self.0.style)
@@ -699,3 +690,6 @@ pub(crate) fn declared_style(font: &Font, style: &str) -> (u16, bool) {
     (weight.clamp(1.0, 1000.0) as u16, italic)
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/fonts/src/face/seams.rs"]
+mod seams;

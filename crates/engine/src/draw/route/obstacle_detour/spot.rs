@@ -71,4 +71,5 @@ fn is_clear(field: &mut Field<'_, '_>, at: P, size: P) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/route/obstacle_detour/spot/tests.rs"]
 mod tests;

@@ -1,3 +1,5 @@
+//! How a container follows its members' boxes.
+
 /// How a container follows its members' boxes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Resize {
@@ -41,4 +43,3 @@ impl Resize {
         [Resize::None, Resize::Expand, Resize::Fit].into_iter().find(|r| r.word() == word)
     }
 }
-

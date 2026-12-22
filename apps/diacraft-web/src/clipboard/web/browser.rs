@@ -1,3 +1,16 @@
+//! The browser's asynchronous clipboard.
+
+use js_sys::{Array, Object, Reflect};
+use wasm_bindgen::{JsCast as _, JsValue};
+
+use crate::clipboard::{AsyncClipboard, MAX_TYPES};
+use crate::files::web::{call_async, describe};
+use crate::page::web::property;
+
+use super::{BrowserItem, async_clipboard, has_function, window};
+
+/// The browser's asynchronous clipboard.
+pub(super) struct Browser;
 
 impl AsyncClipboard for Browser {
     type Item = BrowserItem;
@@ -33,4 +46,3 @@ impl AsyncClipboard for Browser {
         Ok(Some(BrowserItem { item, types }))
     }
 }
-

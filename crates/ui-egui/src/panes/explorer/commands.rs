@@ -1,17 +1,14 @@
 //! The window commands of Drawing Explorer: fold a folder, pick a shape, and open a row's name box.
 
+use diacraft_engine::Result;
 use diacraft_engine::doc::{Owner, ShapeType};
-use diacraft_engine::{EngineError, Result};
 use serde_json::json;
 
 use super::Branch;
 use super::rename::Naming;
 use super::tree::Node;
 use crate::app::DiacraftApp;
-
-fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.into() }
-}
+use crate::commands::bad;
 
 impl DiacraftApp {
     /// `window.explorerBranch`: folds or unfolds a branch of the tree, a page, its Shapes or Layers folder, a group or a group's Shapes folder; without `open` it is toggled.

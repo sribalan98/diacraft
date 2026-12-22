@@ -1,15 +1,14 @@
-//! The Proofing page of the Options dialog (design 9.6): what the spelling check skips and flags, the custom dictionaries and
+//! The Proofing page of the Options dialog: what the spelling check skips and flags, the custom dictionaries and
 //! checking as you type. OK sends one `proofing.options` with the settings that were changed.
 
 use diacraft_i18n::tl;
 use egui::{RichText, Ui};
 use serde_json::{Map, Value, json};
 
-use super::{OptionsDialog, check_row};
+use super::{OptionsDialog, check_row, row};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-
+use crate::window::theme::{self, Tokens, size};
 
 /// The settings in the order of the page: the first five are of correcting spelling, the last two of checking as you type.
 const SETTINGS: [Setting; 7] = [
@@ -21,6 +20,7 @@ const SETTINGS: [Setting; 7] = [
     Setting { key: "check_as_you_type", label: || tl!("Check spelling as you type") },
     Setting { key: "hide_errors", label: || tl!("Hide spelling errors") },
 ];
+
 const MAIN_ONLY: usize = 4;
 const AS_YOU_TYPE: usize = 5;
 
@@ -29,6 +29,7 @@ struct Setting {
     key: &'static str,
     label: fn() -> &'static str,
 }
+
 /// What the page shows, and what it showed when the dialog opened.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct ProofingDraft {
@@ -91,11 +92,7 @@ pub(super) fn proofing_page(ui: &mut Ui, t: &Tokens, dialog: &mut OptionsDialog,
     check_row(
         ui,
         t,
-        tl!("Check grammar (DiaCraft)"),
-        false,
-        false,
-        "options.proofing.grammar".to_owned(),
-        tl!("Grammar checking comes in DiaCraft 0.3.1."),
+        row(tl!("Check grammar (DiaCraft)"), false, false, "options.proofing.grammar".to_owned(), tl!("Grammar checking comes in DiaCraft 0.3.1.")),
         seen,
     );
 }
@@ -108,7 +105,7 @@ fn group(ui: &mut Ui, t: &Tokens, words: &str) {
 fn box_row(ui: &mut Ui, t: &Tokens, draft: &mut ProofingDraft, n: usize, works: bool, seen: &mut Vec<(String, egui::Rect, bool)>) {
     let Some((setting, on)) = SETTINGS.get(n).zip(draft.now.get_mut(n)) else { return };
     let quiet = if n == AS_YOU_TYPE + 1 { tl!("Turn on Check spelling as you type first.") } else { "" };
-    if check_row(ui, t, (setting.label)(), *on, works, format!("options.proofing.{}", setting.key), quiet, seen) {
+    if check_row(ui, t, row((setting.label)(), *on, works, format!("options.proofing.{}", setting.key), quiet), seen) {
         *on = !*on;
     }
 }

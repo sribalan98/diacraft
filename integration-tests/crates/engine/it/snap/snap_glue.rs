@@ -1,4 +1,4 @@
-//! Glue to guides (in `docs/editing-commands.md`): a shape pulled to a guide by a move, a resize, a drop or a
+//! Glue to guides (in `docs/commands/page.md`): a shape pulled to a guide by a move, a resize, a drop or a
 //! place is held to it by the cells give, with the `Connect` rows, and follows the guide when it
 //! moves or turns by recalculation. The numbers are the vectors' where one fits.
 //!
@@ -470,7 +470,7 @@ fn deleting_a_held_shape_takes_its_rows_and_frees_the_guide() {
 
 #[test]
 fn deleting_a_guide_a_shape_is_held_to_releases_the_shape_where_it_is_and_one_undo_brings_the_hold_back() {
-    // Census, addendum: the guide goes with no prompt and the shape stays; as `shape.delete` of the guide does it.
+    // The guide goes with no prompt and the shape stays; as `shape.delete` of the guide does it.
     let (mut s, g, id) = held_by_its_left_edge();
     let (x, y) = (value(&s, id, "PinX"), value(&s, id, "PinY"));
     assert_eq!(rows_from(&s, id).len(), 1);
@@ -706,6 +706,8 @@ fn our_glue_is_saved_in_the_forms_of_the_spec_and_follows_its_guide_when_reopene
     assert_eq!(check_session(&t), Ok(()));
 }
 
+// ---------------------------------------------------------------------------------------------------------------------- guides and release
+
 /// Whether every leg of a route is level or upright.
 fn square_legs(points: &[(f64, f64)]) -> bool {
     points.windows(2).all(|w| (w[0].0 - w[1].0).abs() < 1e-6 || (w[0].1 - w[1].1).abs() < 1e-6)
@@ -742,7 +744,7 @@ fn a_guide_moved_or_turned_routes_again_the_connectors_glued_to_the_shapes_it_ca
     let b = id_of(&run(&mut s, "shape.drop", json!({"master": "legacy.rectangle", "page": 1, "x": 9.0, "y": 6.0})));
     let c = id_of(&run(&mut s, "connector.add", json!({"from": {"id": a, "point": 3}, "to": {"id": b, "point": 1}})));
     let check = |s: &Session, what: &str| {
-        let points = crate::edit::route(s.document().unwrap(), c);
+        let points = crate::draw::shapes::edit::route(s.document().unwrap(), c);
         let a_right = (value(s, a, "PinX") + 0.75, value(s, a, "PinY"));
         assert!(square_legs(&points), "{what}: a slanted leg in {points:?}");
         assert!(near_p(points[0], a_right), "{what}: begins at {:?}, A's point is at {a_right:?}", points[0]);
@@ -768,8 +770,8 @@ fn a_guide_moved_places_again_an_end_glued_to_the_whole_of_a_shape_it_carries() 
     // The file of `edit_foreign.rs`: connector 21 joins the whole of box C (12, at (2, 7), 2 by 1, connection points on its sides) to the whole of the blob
     // D (13, at (8, 7)) with `_WALKGLUE`, which calc cannot work out, so the engine places its ends. C is held by its left edge to a guide at 1, and the
     // guide is moved to 0.5: C follows, the end glued to its whole is placed again at the point nearest D's end, and the route is made again.
-    let dir = crate::edit_foreign::Dir::new();
-    let mut s = crate::edit_foreign::opened(&dir);
+    let dir = crate::draw::shapes::edit_foreign::Dir::new();
+    let mut s = crate::draw::shapes::edit_foreign::opened(&dir);
     run(
         &mut s,
         "snap.set",
@@ -780,15 +782,15 @@ fn a_guide_moved_places_again_an_end_glued_to_the_whole_of_a_shape_it_carries() 
     assert_eq!(out["snap"]["held"], json!([12]), "{out}");
     run(&mut s, "guide.move", json!({"id": g, "at": 0.5}));
     let d = s.document().unwrap();
-    let (c, dd) = (crate::edit_foreign::pin(d, 12), crate::edit_foreign::pin(d, 13));
+    let (c, dd) = (crate::draw::shapes::edit_foreign::pin(d, 12), crate::draw::shapes::edit_foreign::pin(d, 13));
     assert!(near_p(c, (1.5, 7.0)), "{c:?}");
-    let d_end = crate::edit_foreign::box_nearest(dd, 2.0, 1.0, c);
+    let d_end = crate::draw::shapes::edit_foreign::box_nearest(dd, 2.0, 1.0, c);
     let dist = |p: &(f64, f64)| (p.0 - d_end.0).hypot(p.1 - d_end.1);
-    let c_end = (0..4).map(|ix| crate::edit_foreign::point_of(c.0, c.1, ix)).min_by(|p, q| dist(p).total_cmp(&dist(q))).unwrap();
-    let (begin, end) = crate::edit_foreign::end_of(d, 21);
+    let c_end = (0..4).map(|ix| crate::draw::shapes::edit_foreign::point_of(c.0, c.1, ix)).min_by(|p, q| dist(p).total_cmp(&dist(q))).unwrap();
+    let (begin, end) = crate::draw::shapes::edit_foreign::end_of(d, 21);
     assert!(near_p(begin, c_end) && near_p(end, d_end), "{begin:?} {end:?}, not {c_end:?} {d_end:?}");
-    let points = crate::edit::route(d, 21);
-    assert!(crate::edit_foreign::is_clean(&points) && near_p(points[0], begin) && near_p(points[points.len() - 1], end), "{points:?}");
+    let points = crate::draw::shapes::edit::route(d, 21);
+    assert!(crate::draw::shapes::edit_foreign::is_clean(&points) && near_p(points[0], begin) && near_p(points[points.len() - 1], end), "{points:?}");
     assert_eq!(check_session(&s), Ok(()));
 }
 
@@ -1062,6 +1064,8 @@ fn a_resize_by_both_edges_alike_keeps_a_middle_on_its_guide_held() {
     assert!(near(value(&s, id, "PinX"), 4.0) && near(value(&s, id, "Width"), 3.0));
 }
 
+// ---------------------------------------------------------------------------------------------------------------------- nudges and crossings
+
 #[test]
 fn a_nudge_along_the_guide_writes_the_glued_pin_back_on_its_line_and_keeps_the_hold() {
     // The arrow key's nudge is `shape.move {dx: 0, dy: step}` with no `snap`, and it writes `PinX` back where it was. The left edge is still on
@@ -1083,7 +1087,7 @@ fn a_nudge_along_the_guide_writes_the_glued_pin_back_on_its_line_and_keeps_the_h
 
 #[test]
 fn a_crossing_written_on_one_axis_is_released_whole_and_one_written_back_on_both_lines_is_kept() {
-    // N3 of the re-review: held at the crossing of an upright guide at 3 and a level guide at 1 by its left and bottom edges, a write of x alone off the
+    // Held at the crossing of an upright guide at 3 and a level guide at 1 by its left and bottom edges, a write of x alone off the
     // upright guide releases both holds; it does not become a hold to the level guide alone. A nudge along neither guide (written back on both lines)
     // keeps the crossing.
     let (mut s, g, id) = held_by_its_left_edge();
@@ -1101,7 +1105,7 @@ fn a_crossing_written_on_one_axis_is_released_whole_and_one_written_back_on_both
 
 #[test]
 fn a_half_turned_shape_whose_pin_is_off_its_middle_is_released() {
-    // The re-review's probe: held by its left edge, its pin moved to its bottom-left corner (the left edge stays on the guide: the hold is
+    // Held by its left edge, its pin moved to its bottom-left corner (the left edge stays on the guide: the hold is
     // written again), then turned a half turn about that pin: its box is now x 1 to 3, its right edge on the guide, which `AlignLeft` and `FromPart` 1
     // would not say. It is released, and stays where the turn put it.
     let (mut s, g, id) = held_by_its_left_edge();
@@ -1120,7 +1124,7 @@ fn a_half_turned_shape_whose_pin_is_off_its_middle_is_released() {
 
 #[test]
 fn deleting_a_guide_freezes_every_alignment_cell_that_names_it_whatever_its_formula() {
-    // The re-review: a cell `GUARD(INTERSECTX(Sheet.7!...))` (box 1, with its row) and one `INTERSECTX(Sheet.7!...)+0` (box 2, no row) name guide 7; deleted
+    // A cell `GUARD(INTERSECTX(Sheet.7!...))` (box 1, with its row) and one `INTERSECTX(Sheet.7!...)+0` (box 2, no row) name guide 7; deleted
     // as a guide or as a shape, the guide leaves no formula naming it, the guard going with the formula, and the boxes stay where they are.
     let size = r#"<Cell N="Width" V="2"/><Cell N="Height" V="1"/><Cell N="LocPinX" V="1"/><Cell N="LocPinY" V="0.5"/>"#;
     let guide_cells = r#"<Cell N="PinX" V="3"/><Cell N="PinY" V="0"/><Cell N="Width" V="0"/><Cell N="Height" V="0"/><Cell N="LocPinX" V="0"/><Cell N="LocPinY" V="0"/><Cell N="Angle" V="1.5707963267949"/><Section N="Geometry" IX="0"><Cell N="NoFill" V="1"/><Row T="InfiniteLine" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/><Cell N="A" V="1"/><Cell N="B" V="0"/></Row></Section>"#;
@@ -1165,7 +1169,7 @@ fn a_half_turned_shape_pinned_in_the_middle_of_its_width_only_is_released() {
 
 #[test]
 fn a_box_whose_alignment_cell_names_its_guide_in_any_formula_is_frozen_when_released() {
-    // F4 of the mutants: an alignment cell names guide 7 whatever call is round the guide's, also when its formula does not begin with it: box 3 `0+INTERSECTX(...)`
+    // An alignment cell names guide 7 whatever call is round the guide's, also when its formula does not begin with it: box 3 `0+INTERSECTX(...)`
     // with its row, box 4 `1*INTERSECTX(...)` with none. A move without snap releases each, and the cell is left holding its value with no formula.
     let size = r#"<Cell N="Width" V="2"/><Cell N="Height" V="1"/><Cell N="LocPinX" V="1"/><Cell N="LocPinY" V="0.5"/>"#;
     let guide_cells = r#"<Cell N="PinX" V="3"/><Cell N="PinY" V="0"/><Cell N="Width" V="0"/><Cell N="Height" V="0"/><Cell N="LocPinX" V="0"/><Cell N="LocPinY" V="0"/><Cell N="Angle" V="1.5707963267949"/><Section N="Geometry" IX="0"><Cell N="NoFill" V="1"/><Row T="InfiniteLine" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/><Cell N="A" V="1"/><Cell N="B" V="0"/></Row></Section>"#;
@@ -1194,7 +1198,7 @@ fn a_box_whose_alignment_cell_names_its_guide_in_any_formula_is_frozen_when_rele
 
 #[test]
 fn a_page_that_grows_keeps_the_holds_to_turned_guides() {
-    // For guides turned after the glue (of the mutants): the release pass would take a pin written by the carrying off its
+    // For guides turned after the glue: the release pass would take a pin written by the carrying off its
     // guide's line, as a turned guide has no line along an axis, so `shift_holds` leaves the crossing out of the carrying and writes the one-guide hold
     // at its place moved by the shift. A: held by its middle to a level guide through (0, 0) turned to 45 degrees (at (1, 1)). B: held at the crossing of
     // an upright guide at 5 turned to 120 degrees and a level guide at 6.
@@ -1228,7 +1232,7 @@ fn a_page_that_grows_keeps_the_holds_to_turned_guides() {
 
 #[test]
 fn a_nudge_releases_a_shape_held_to_a_turned_guide_even_with_its_edge_at_the_guide_s_pin() {
-    // The line is a guide's that lies along the axis (U7 of the mutants): a file's box held by its left edge to a guide through (3, 0) at 60 degrees,
+    // A guide's line that lies along the axis: a file's box held by its left edge to a guide through (3, 0) at 60 degrees,
     // at a place whose square line passes through the guide's pin, so `AlignLeft` is 3, the guide's `PinX`. A nudge up writes `PinX` back where it was, but
     // the edge leaves the slanted line: released, where the nudge put it.
     let size = r#"<Cell N="Width" V="2"/><Cell N="Height" V="1"/><Cell N="LocPinX" V="1"/><Cell N="LocPinY" V="0.5"/>"#;

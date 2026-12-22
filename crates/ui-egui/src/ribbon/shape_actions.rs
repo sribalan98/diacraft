@@ -13,9 +13,9 @@ use serde_json::{Value, json};
 use super::controls::{self, Cx, Side};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::icons;
-use crate::theme::{self, size};
-use crate::widgets::{self, label_colour, menu_scroll, paint_button_bg, text_width};
+use crate::window::icons;
+use crate::window::theme::{self, size};
+use crate::window::widgets::{self, label_colour, menu_scroll, paint_button_bg, text_width};
 
 /// The most items a menu draws: `shape.actions` reads at most 256 rows.
 const MAX_ITEMS: usize = 256;
@@ -233,14 +233,14 @@ fn run(app: &mut DiacraftApp, page: u32, id: u32, row: &str) {
     let answer = match app.execute("shape.run_action", &json!({"page": page, "id": id, "row": row})) {
         Ok(answer) => answer,
         Err(e) => {
-            app.set_notice(&crate::shape_data::words(&e));
+            app.set_notice(&crate::dialogs::shape_data::words(&e));
             return;
         }
     };
     match answer.get("opens").and_then(Value::as_str) {
         Some("shape_data") => {
             if let Err(e) = app.execute("window.pane", &json!({"pane": "shape_data", "shown": true})) {
-                app.set_notice(&crate::shape_data::words(&e));
+                app.set_notice(&crate::dialogs::shape_data::words(&e));
             }
         }
         Some(_) => {

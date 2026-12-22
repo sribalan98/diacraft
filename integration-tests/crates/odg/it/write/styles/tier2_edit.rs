@@ -7,12 +7,12 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Row, Section, SectionKey, Text, TextPart, Value};
 
-use crate::drawing::Drawing;
-use crate::write_core::{custom, move_by, open, open_bytes, part, real, shape_mut};
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{custom, move_by, open, open_bytes, part, real, shape_mut};
+use crate::write::shapes::write_new::{push_shape, rectangle};
+
 const DARK: &str = "RGB(25,25,25)";
 const RED: &str = "RGB(200,30,30)";
-
 
 fn cell(formula: Option<&str>, value: &str) -> Cell {
     Cell::read(formula, Some(value), None, None, &mut 1_000)
@@ -214,7 +214,7 @@ fn rows_whose_words_another_program_changed_after_a_retext_are_stale() {
     for (words, another) in [("one and a half", "typed elsewhere, and longer than it was"), ("four", "5")] {
         let saved = retyped(&first, id, vec![chars(words)]);
         assert_eq!(words_and_colours(&saved).1, vec![Some(DARK.to_owned())], "{words}: the rows are the shape's after DiaCraft's retext");
-        let changed = crate::carry::repack(&saved, "content.xml", |xml| {
+        let changed = crate::ext::carry::repack(&saved, "content.xml", |xml| {
             assert!(xml.contains(&format!(">{words}<")), "{xml}");
             xml.replace(&format!(">{words}<"), &format!(">{another}<"))
         });
@@ -224,7 +224,7 @@ fn rows_whose_words_another_program_changed_after_a_retext_are_stale() {
     }
 }
 
-/// A group's own data is the document file's, keyed by the page and the group's name and number (writes it): a cell added to a group
+/// A group's own data is the document file's, keyed by the page and the group's name and number: a cell added to a group
 /// is carried in a `group` entry and read back with the group, a move of the group is written, the same file saved again is no edit, and a cell taken away takes the
 /// entry (and the file) away. A change to a group's **name** is not written: the entry is found by the name, so a rename is refused in words and never dropped.
 #[test]

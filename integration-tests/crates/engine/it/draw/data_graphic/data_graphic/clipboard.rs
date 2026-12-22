@@ -3,7 +3,7 @@
 use serde_json::json;
 
 use super::{apply_to, close, drawn_share, graphics, host, num};
-use crate::clip_shapes::{fragment_of, paste_from};
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
 use crate::{blank_session, check_session, run, snapshot};
 
 const GAUGE: &str = "estuary-gauge";

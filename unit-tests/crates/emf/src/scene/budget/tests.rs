@@ -1,3 +1,12 @@
+use super::*;
+use craft_geom::FillRule;
+use craft_pathops::BoolOp;
+use diacraft_color::Rgba;
+use kurbo::{Rect, Shape as _};
+
+use crate::limits::{MAX_CUT_WORK, MAX_CUTS, MAX_SCENE_VISITS};
+use crate::scene::tests::{a_run, a_shape, square, under_all};
+use crate::scene::{Scene, Under};
 
 #[test]
 fn a_fill_is_cut_over_the_layers_top_first() {
@@ -89,4 +98,3 @@ fn a_run_found_partly_covered_is_tested_again_only_when_a_cover_is_added() {
     assert_eq!(under_all(&mut s), 0);
     assert_eq!(s.redrawn, 2);
 }
-

@@ -1,41 +1,17 @@
-//! The model a model writer is given for a drawing of the other format (harvested from the shelved the `across/onto.rs`, which re-based the drawing on a blank package and emptied its
-//! `raw` and `passthrough`; the model writers now take the whole model and route what the target cannot say, so this only does what the target needs of the drawing that the model cannot hold).
+//! The copy of the drawing a model writer is given for a drawing of the other format ([`given`], [`Given`]): the model writers take the whole model
+//! and route what the target cannot say, so this only does what the target needs that the model cannot hold. The drawing the person has is never
+//! changed here; a save that adopts the model the file reads as gives it the same cells (`super::adopts_by_working_file`).
 //!
-//! * **`drop_objects`**: the objects of the other format are left out, and what is left of their shapes is the picture they show ([`super::hold::without_objects`]).
-//! * **The glue formulas of an end glued to the whole of a shape**. The VSDX application rebuilds glue from the formulas of the end cells when it loads a file and drops a `Connect`
-//!   row whose end cells hold none, so a save to VSDX **gives the model** the `_WALKGLUE` formulas and the trigger of each such end that holds plain places ([`crate::draw::walkglue::dress_shape`]) **on a
-//!   connector of DiaCraft's alone** (the route marker: "only DiaCraft's ends"). An `.odg` reader gives a whole-shape end plain places and the marker, and so
-//!   does the draw.io reader, whose connectors a paste brings into a VSDX drawing. **A file's own connector, with no marker, keeps the ends the other program wrote** on this route as on every other: a person who glues an end again
-//!   has the formulas written with the glue, which is their edit. The drawing the person has is not changed here either.
-//!   A save into a VSDX file that writes it again gives the same cells to the drawing itself (`cmd/file.rs`).
-//! * **The cells that make a connector of DiaCraft's one the VSDX application routes** ([`crate::draw::routable`]): `ObjType` 2 and `GlueType` 2. The application routes
-//!   again only a one-dimensional shape whose `ObjType` holds the routable flag, so a save to VSDX **gives them to each connector of
-//!   DiaCraft's** (the route marker) **that lacks them**, such as one an `.odg` reader read. A file's own shapes, and a connector whose `ObjType` says something already,
-//!   are left as they are. A Save As of a drawing from a VSDX file gives the same cells to the drawing itself ([`for_splice`]).
-//! * **The field rows of a VSDX file** ([`super::fields`]): the `.odg` reader makes a field row of the `Value` cell alone, an older build made a field with an empty `Format`, and a program that
-//!   reads the file takes a field with no picture for one that shows nothing and a text with no unit for a number it cannot read. A save to VSDX **gives the model** the `Type` of the field's kind, the `Format`
-//!   of and `STR` on a text (and `DATE` on a date), where a row has none: the drawing the person has is not changed, and the `.odg` reader and the splice comparisons are not touched. **A
-//!   drawing whose units are not DiaCraft's to state keeps its field rows whole, as read**: the package of another program is given no `Type`, `Format` or unit (owner, 2026-12-08).
-//! * **The text rows of a VSDX file** ([`super::text_rows`]): a reader of the file takes a cell that a `Character` or `Paragraph` row past the first lacks from the
-//!   master's row of its `IX` alone, and reads 0 where there is none, so a `FontScale` of 0 piles a run's letters on one another. A save to VSDX **gives the model** each cell of such a row that it lacks
-//!   and takes from nowhere else, with the value the drawing reads for it: the rows of an `.odg` (a paragraph that states no alignment is left-aligned, and the held styles stand beside the rows) and
-//!   of an older build, and **no row of a VSDX file of another program** (a file's own rows are written as read). The drawing the person has is not changed.
-//! * **The picture box of a picture an `.odg` held** (the concern 2: "the `Img` cells are written as for a new picture"). The `.odg` reader
-//!   gives a picture frame no `ImgOffsetX`, `ImgOffsetY`, `ImgWidth` or `ImgHeight`, since the frame is the picture; a `Foreign` shape of a VSDX file draws its picture in the box those four
-//!   cells say, and **LibreOffice draws a `Foreign` shape only with them** (measured: the first run of its files converted to empty pages). So a save to VSDX **gives the model those
-//!   cells** for each shape that shows a picture and came from an `.odg`: the picture fills the shape (`ImgWidth` is `Width*1`, `ImgHeight` is `Height*1`, the offsets are 0). The drawing the person
-//!   has is not changed; the copy the writer is given has them, and a save that adopts the model the file reads as (`Session::adopt_saved`) gives the drawing them.
-//! * **The text of the `User` and `Field` rows of a VSDX file** (`diacraft_vsdx::string_units`): no `Type` cell says the `Value` of such a row is a string, so the unit alone does, and the program that opens the
-//!   file takes a text with none for a value of the wrong type and says so for each cell. An `.odg` reader's rows hold their text with none, and so can the rows of another drawing from no VSDX
-//!   package. A save to VSDX **gives the model** `STR` on the `Value` of each such row that holds a text (`diacraft_doc::Cell::lacks_untyped_string_unit`), whatever made it, and on no other cell (a `Property`
-//!   row's `Value` is typed by its `Type`, and the cells of a text kind carry no unit in the files of the program that opens them): the drawing the person has is not changed, and a save that adopts the model the file
-//!   reads as ([`super::adopts_by_working_file`]) gives the drawing the units. **Only for a drawing whose units are DiaCraft's to state** (`diacraft_doc::units_are_ours_to_state`: it came from no VSDX package, or from one whose extended
-//!   properties name DiaCraft): the package of another program is written as it was read, and so is a `Field` row whose `Type` says its value is no string (a date field).
-//! * **No style link of an instance that is its master's**. The `.odg` reader gives each shape the links its automatic style's parent names, so an instance whose
-//!   master's shape links the `Theme` style (a theme links the masters' shapes, and an `.odg` carries the masters in DiaCraft's document file) comes back linked to it itself. The VSDX application reads an
-//!   instance's own link before its master's cells of that family, and so reads the style's `THEMEVAL()` for the line ends, the pattern and the fill the master holds. A save to VSDX **takes off the copy each
-//!   link of a shape read from an `.odg` that is the link of the master's shape it stands for** (no link counting as the root's), which says nothing in DiaCraft: a shape with no link of its own follows
-//!   its master shape's (step 3). A link that is not the master's, and every shape of another origin, are left as they are.
+//! * `drop_objects` leaves the other format's objects out, each shape showing its picture (`super::hold`). A save to VSDX gives an end glued to the
+//!   whole of a shape its glue formulas (`docs/commands/connectors.md`) and a connector the cells that make it routable
+//!   On connectors of DiaCraft's alone; [`for_splice`] does the same for a save into a VSDX file.
+//! * It gives the field rows (`super::fields`), the text rows (`super::text_rows`, `docs/commands/file.md`) and the unit of a `User`
+//!   or `Field` text of a drawing whose units are DiaCraft's to state, the picture box of a picture an `.odg` held
+//!   And no style link of an `.odg` instance that is its master's.
+
+mod splice;
+
+pub(crate) use splice::Splice;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -84,7 +60,10 @@ fn from_odg(shape: &Shape) -> bool {
     shape.ext.get().is_some_and(|data| data.odf != OdfShape::default())
 }
 
-/// A shape that shows a picture it held as an `.odg` frame and has no picture box: it gets the four cells that make the picture fill the shape. `None` for any other shape.
+/// A shape that shows a picture it held as an `.odg` frame and has no picture box: it gets the four cells that make the picture fill the shape
+/// (`ImgWidth` `Width*1`, `ImgHeight` `Height*1`, the offsets 0). The `.odg` reader gives a frame none, since the
+/// frame is the picture, and a `Foreign` shape of a VSDX file draws its picture in the box they say: LibreOffice draws one only with them. `None` for
+/// any other shape.
 fn boxed(shape: &Shape) -> Option<Shape> {
     let odf = from_odg(shape);
     let picture = shape.foreign.as_ref().is_some_and(|f| f.picture.is_some());
@@ -147,14 +126,15 @@ pub(crate) fn given(doc: &Document, target: Format, options: Options) -> Result<
         if with.is_some() {
             out.doc = with;
         }
-        // The field rows that lack what the file needs: an `.odg`'s, an older build's and another program's.
+        // The field rows that lack what the file needs: an `.odg`'s, or those of a file of DiaCraft's own (another program's VSDX rows are left
+        // whole).
         let base = out.doc.as_ref().unwrap_or(doc);
         let (fielded, with) = super::fields::fit(base, &mut steps)?;
         out.fielded = fielded;
         if with.is_some() {
             out.doc = with;
         }
-        // The text rows past the first that hold some of their cells: an `.odg`'s and an older build's.
+        // The text rows past the first that hold some of their cells: those of a drawing that came from no VSDX package.
         let base = out.doc.as_ref().unwrap_or(doc);
         let (texts, with) = super::text_rows::fit(base, &mut steps)?;
         out.texts = texts;
@@ -179,20 +159,22 @@ pub(crate) fn given(doc: &Document, target: Format, options: Options) -> Result<
 }
 
 /// The drawing a save into a VSDX file writes again, with what its connectors of DiaCraft's lack of what the application needs; `None` when nothing is lacked, or no page is written again. A Save As
-/// (`save_as`), and a Save after a change (`changed`), give each whole-shape end that holds plain places its glue formulas ([`dress_whole_glue`]). **A Save As** also gives each connector
-/// that lacks them `ObjType` and `GlueType` ([`dress_routable`]); a Save into the file gives neither.
-pub(crate) fn for_splice(doc: &Document, save_as: bool, changed: bool) -> Result<Option<Document>, &'static str> {
+/// ([`Splice::SaveAs`]), and a Save after a change ([`Splice::SaveChanged`]), give each whole-shape end that holds plain places its glue formulas ([`dress_whole_glue`]). **A Save As**
+/// also gives each connector that lacks them `ObjType` and `GlueType` ([`dress_routable`]); a Save into the file gives neither.
+pub(crate) fn for_splice(doc: &Document, splice: Splice) -> Result<Option<Document>, &'static str> {
     let mut steps = 0u64;
-    let glued = if save_as || changed { dress_whole_glue(doc, &mut steps)?.1 } else { None };
-    if !save_as {
+    let glued = if splice.glues() { dress_whole_glue(doc, &mut steps)?.1 } else { None };
+    if !splice.routes() {
         return Ok(glued);
     }
     let routed = dress_routable(glued.as_ref().unwrap_or(doc), &mut steps)?.1;
     Ok(routed.or(glued))
 }
 
-/// The drawing with the cells that make a connector one the VSDX application routes given to each connector of DiaCraft's that lacks them ([`crate::draw::routable::lack_of`], read through
-/// inheritance), and how many it gave them to; `None` when there are none (and then the count is 0). One walk of each page finds them, and the copy shares everything it does not change.
+/// The drawing with the cells that make a connector one the VSDX application routes given to each connector of DiaCraft's that lacks them
+/// ([`crate::draw::routable::lack_of`], read through inheritance), and how many it gave them to; `None` when there are none (and then the count is
+/// 0). The application routes again only a one-dimensional shape whose `ObjType` holds the routable flag,
+/// and a connector the `.odg` reader read has none. One walk of each page finds them, and the copy shares everything it does not change.
 fn dress_routable(doc: &Document, steps: &mut u64) -> Result<(u64, Option<Document>), &'static str> {
     let reader = Reader::new(doc);
     let mut out: Option<Document> = None;
@@ -227,8 +209,13 @@ fn own_links(shape: &Shape, theirs: Links) -> Option<Links> {
     (kept != own).then_some(kept)
 }
 
-/// The drawing with no style link of a shape read from an `.odg` that is the link of the master's shape it stands for (the module documentation), and how many shapes lost one;
-/// `None` when there are none (and then the count is 0). One walk of each page finds them, each shape counted against `steps`, and the copy shares everything it does not change.
+/// The drawing with no style link of a shape read from an `.odg` that is the link of the master's shape it stands for, and how many
+/// shapes lost one; `None` when there are none (and then the count is 0). The `.odg` reader gives each shape the links its automatic style's parent
+/// names, so an instance whose master's shape links the `Theme` style comes back linked to it itself, and the VSDX application reads an instance's
+/// own link before its master's cells of that family: it would read the style's `THEMEVAL()` for the line ends, the pattern and
+/// the fill the master holds. Such a link says nothing in DiaCraft, where a shape with no link of its own follows its master shape's
+/// (step 3). One walk of each page finds them, each shape counted against `steps`, and the copy shares everything it does not
+/// change.
 fn without_masters_links(doc: &Document, steps: &mut u64) -> Result<(u64, Option<Document>), &'static str> {
     let res = Resolver::new(doc);
     let mut out: Option<Document> = None;
@@ -326,8 +313,10 @@ fn ours_among(reader: &Reader<'_>, page: &Page, ends: &HashMap<u32, [Option<u32>
     Ok(ours)
 }
 
-/// The drawing with the glue formulas given to the ends glued to the whole of a shape that hold plain places ([`crate::draw::walkglue::dress_shape`]), **on the connectors of DiaCraft's alone**
-/// (a file's own whole-shape ends are what the other program wrote, on every save route), and how many shapes it gave them to; `None` when there are none (and then the count is 0).
+/// The drawing with the glue formulas given to the ends glued to the whole of a shape that hold plain places
+/// ([`crate::draw::walkglue::dress_shape`]), **on the connectors of DiaCraft's alone**, the ones that hold the route marker, and how many shapes it
+/// gave them to; `None` when there are none (and then the count is 0). The `.odg` and draw.io readers give such a connector the marker and a
+/// whole-shape end plain places. A file's own whole-shape ends are what the other program wrote, on every save route.
 /// The copy shares everything it does not change.
 fn dress_whole_glue(doc: &Document, steps: &mut u64) -> Result<(u64, Option<Document>), &'static str> {
     let reader = Reader::new(doc);
@@ -381,7 +370,5 @@ pub(crate) fn left_out_words(given: &Given) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/across/onto/tests.rs"]
+mod tests;

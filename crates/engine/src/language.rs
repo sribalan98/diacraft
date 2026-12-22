@@ -4,7 +4,9 @@
 //! * [`held`] reads what a drawing holds of languages and of kinds of text, once a revision.
 //! * [`list`] lists the languages a person can pick, the person's own first.
 //!
-//! The commands are in `cmd/language.rs`, and the language of a run in `formatting/language.rs`.
+//! The commands are in `cmd/text/language.rs`, and the language of a run in `formatting/language.rs`.
+
+pub mod proof;
 
 mod drawing;
 mod held;

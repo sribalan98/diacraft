@@ -1,3 +1,5 @@
+use super::*;
+
 /// The factor and a length are written with all their digits, the factor as a plain value with no unit and no formula.
 #[test]
 fn the_factor_is_a_plain_value_with_all_its_digits_and_a_length_has_the_unit() {
@@ -9,4 +11,3 @@ fn the_factor_is_a_plain_value_with_all_its_digits_and_a_length_has_the_unit() {
     assert_eq!(width.unit.as_deref(), Some("IN"));
     assert_eq!(width.value.as_ref().and_then(Value::number), Some(r * 3.0));
 }
-

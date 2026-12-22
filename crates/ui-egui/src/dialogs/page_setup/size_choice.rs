@@ -97,4 +97,5 @@ pub(super) fn family_opening(group: &str) -> Option<&'static SizePreset> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/dialogs/page_setup/size_choice/tests.rs"]
 mod tests;

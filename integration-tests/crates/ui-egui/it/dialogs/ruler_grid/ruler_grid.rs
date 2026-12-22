@@ -11,8 +11,8 @@ use diacraft_ui_egui::canvas::page_drawing::page_settings;
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, key, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{edit_window, key, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, elements_named, press, run_command};
 
 const FIELDS: [&str; 5] = ["grid", "min_spacing", "grid_origin", "subdivisions", "ruler_zero"];
@@ -278,7 +278,7 @@ fn the_page_command_never_opens_the_dialog() {
 #[test]
 #[ignore = "writes pictures of the dialog to RULER_GRID_DUMP, for a person to look at"]
 fn a_look_at_the_dialog() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     use diacraft_ui_egui::DiacraftApp;
     use diacraft_ui_egui::render_worker::bundled_drawer;
 

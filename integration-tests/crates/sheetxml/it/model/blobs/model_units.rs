@@ -5,45 +5,22 @@ use std::sync::Arc;
 use diacraft_container::Limits;
 use diacraft_container::xml::{El, parse_with};
 use diacraft_doc::{DocError, Document, ForeignData, Held, HeldGroup, Master, Media, Page, Passthrough, RawAttrs, Shape, ShapeList, Stamp};
-use diacraft_sheetxml::model::escape::{ATTR_MAX_BYTES, base64_decode, f64_text, parse_f64};
+use diacraft_sheetxml::model::escape::{ATTR_MAX_BYTES, base64_decode};
 use diacraft_sheetxml::model::{
     BlobId, BlobSink, BlobSource, Budget, CodecError, DecodeNote, MemBlobs, URN, blob_extension, blob_path, decode, decode_held, decode_master,
     decode_page, encode, encode_held, encode_master, encode_page,
 };
+use diacraft_sheetxml::test_support::{f64_text, parse_f64};
 
-use super::model_util::*;
+use crate::model::model_util::*;
+
+const HUGE: u64 = 1 << 40;
+const TABLE: &str = include_str!("model_units.tsv");
 
 #[test]
 fn a_blob_is_stored_under_an_extension_from_a_fixed_list() {
-    let table = [
-        ("image/png", "png"),
-        ("image/jpeg", "jpg"),
-        ("image/jpg", "jpg"),
-        ("image/gif", "gif"),
-        ("image/bmp", "bmp"),
-        ("image/tiff", "tif"),
-        ("image/webp", "webp"),
-        ("image/svg+xml", "svg"),
-        ("image/x-emf", "emf"),
-        ("image/emf", "emf"),
-        ("image/x-wmf", "wmf"),
-        ("image/wmf", "wmf"),
-        ("application/pdf", "pdf"),
-        ("application/zip", "zip"),
-        ("application/xml", "xml"),
-        ("text/xml", "xml"),
-        ("application/vnd.example+xml", "xml"),
-        // Case and parameters do not matter, and what is not on the list is `bin`, whatever it says.
-        ("IMAGE/PNG", "png"),
-        ("  image/png ; charset=x", "png"),
-        ("application/xmlx", "bin"),
-        ("text/xmlx", "bin"),
-        ("application/vnd.example+xmlx", "bin"),
-        ("application/octet-stream", "bin"),
-        ("", "bin"),
-        ("../../etc/passwd", "bin"),
-    ];
-    for (media_type, extension) in table {
+    for row in diacraft_testkit_base::tsv::rows(TABLE) {
+        let (media_type, extension) = (row.get("media_type"), row.get("extension"));
         assert_eq!(blob_extension(media_type), extension, "{media_type:?}");
     }
     assert_eq!(blob_path(BlobId(7), "image/png"), "blobs/7.png");
@@ -111,8 +88,6 @@ fn part_xml(root: &str, inner: &str) -> El {
 fn open() -> Budget {
     Budget::for_open(&Limits::default())
 }
-
-const HUGE: u64 = 1 << 40;
 
 fn big() -> Budget {
     Budget::new(HUGE, HUGE, HUGE)
@@ -249,26 +224,22 @@ fn a_formula_past_the_formula_crates_own_cap_is_kept_as_text_and_a_tight_budget_
 
 #[test]
 fn a_formula_the_budget_cannot_afford_is_not_parsed_past_what_it_could_pay_for() {
-    // 100,000 nodes against a budget of 80: refused after about 80 nodes, so far faster than the parse of the whole formula.
+    // 100,000 nodes against a budget of 80: refused at the node budget it gives the parse, far below a whole parse's counted nodes.
     let text = format!("SUM({}1)", "1,".repeat(100_000));
-    let best = |f: &dyn Fn()| {
-        (0..5)
-            .map(|_| {
-                let start = std::time::Instant::now();
-                f();
-                start.elapsed().as_secs_f64()
-            })
-            .fold(f64::MAX, f64::min)
-    };
-    let whole = best(&|| {
-        let _ = diacraft_formula::parse_with_budget(&text, usize::MAX);
-    });
+    let whole = diacraft_formula::parse_with_budget(&text, usize::MAX);
+    assert!(whole.is_parsed(), "the whole formula parses");
+    let whole_nodes = whole.node_count();
     let page = page_with_formula(&text);
-    let refused = best(&|| {
-        let mut budget = Budget::new(HUGE, 80 * 128, HUGE);
-        assert!(decode_page(&page, &MemBlobs::new(), &mut budget, &mut Vec::new()).is_err());
-    });
-    assert!(refused * 5.0 < whole, "refusing took {refused:.6} s against {whole:.6} s for the whole parse");
+    let mut budget = Budget::new(HUGE, 80 * diacraft_sheetxml::model::FORMULA_NODE_BYTES, HUGE);
+    let before = budget.bytes;
+    let out = decode_page(&page, &MemBlobs::new(), &mut budget, &mut Vec::new());
+    assert!(out.is_err(), "a formula of 100,000 nodes is refused");
+    assert!(budget.bytes <= before, "a refusal charges no more than the budget had");
+    let allowed_nodes = budget.bytes / diacraft_sheetxml::model::FORMULA_NODE_BYTES;
+    assert!(
+        allowed_nodes * 5 < whole_nodes as u64,
+        "the refusal could parse at most {allowed_nodes} nodes, against {whole_nodes} of the whole formula"
+    );
 }
 
 fn lists_of(inner: &str) -> Result<diacraft_sheetxml::model::PartLists, CodecError> {

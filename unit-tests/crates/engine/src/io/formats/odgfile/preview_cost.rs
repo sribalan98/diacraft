@@ -1,12 +1,11 @@
 //! Timed: what the picture of the first page costs a save of a hostile drawing, against a plain yardstick (a page of twenty thousand boxes, which the
-//! preview's work draws whole), and that a save of it is the same file on two runs. The hostile drawings are those a clock once bounded: the same long text
+//! preview's work draws whole), and that a save of it is the same file on two runs. The hostile drawings are those a clock would bound: the same long text
 //! in hundreds of shapes, one big picture that decodes to 64 million pixels shown by a page of shapes, twenty distinct big pictures, and a metafile of fifty
 //! thousand items shown by a page of shapes. Each preview is cut by its work (or a metafile's cap of items), and never by a time.
 //!
 //! Timed, so it is `#[ignore]`d: run by hand, alone, on a quiet machine (`cargo test -p diacraft-engine --lib odgfile::preview_cost -- --ignored --nocapture
 //! --test-threads=1`). It prints the machine's load beside its figures. **It holds each save to [`MOST_TIMES`] the yardstick's save, and each preview to
 //! [`MOST_TIMES`] the yardstick's preview, in the CPU time of the process** (all its threads).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::print_stdout)]
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -27,6 +26,7 @@ const SHAPES: usize = 20_000;
 const MOST_TIMES: f64 = 6.0;
 
 /// The CPU time the process has used, all its threads, user and system, in seconds (`/proc/self/stat`, in hundredths).
+#[expect(clippy::cast_precision_loss, reason = "the process's CPU ticks are a small count, exact in f64")]
 fn cpu() -> f64 {
     let stat = std::fs::read_to_string("/proc/self/stat").unwrap_or_default();
     let fields: Vec<&str> = stat.rsplit(')').next().unwrap_or("").split_whitespace().collect();
@@ -65,7 +65,7 @@ fn record(t: u32, fields: &[u8]) -> Vec<u8> {
     while !body.len().is_multiple_of(4) {
         body.push(0);
     }
-    let mut out = [t, 8 + body.len() as u32].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+    let mut out = [t, 8 + u32::try_from(body.len()).unwrap()].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
     out.extend(body);
     out
 }
@@ -84,7 +84,7 @@ fn emf_of_rects(count: i32) -> Vec<u8> {
         body.extend(record(43, &le32(&[k % 200, k / 200, k % 200 + 3, k / 200 + 3])));
     }
     body.extend(record(14, &le32(&[0, 16, 20])));
-    let total = 108 + body.len() as i32;
+    let total = 108 + i32::try_from(body.len()).unwrap();
     let mut header = le32(&[0, 0, 79, 39, 0, 0, 2000, 1000, 0x464D_4520, 0x10000, total, 3]);
     header.extend([8u8, 0, 0, 0]);
     header.extend(le32(&[0, 0, 0, 320, 160, 80, 40, 0, 0, 0, 80_000, 40_000]));
@@ -126,7 +126,7 @@ fn picture(s: &mut Session, page: u32, name: &str, bytes: &[u8], width: f64) -> 
 }
 
 #[test]
-#[ignore]
+#[ignore = "a timing, run by hand, alone, on a quiet machine"]
 fn a_save_of_a_hostile_drawing_costs_a_small_constant_of_a_plain_one_and_is_the_same_file_on_two_runs() {
     let long = "The quick brown fox jumps over the lazy dog. ".repeat(360);
     let big = grey_png(8_000, 90);

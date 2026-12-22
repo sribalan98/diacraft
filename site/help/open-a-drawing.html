@@ -79,11 +79,20 @@
             <li>In the dialog, choose the file and then <strong>Open</strong>.</li>
           </ol>
           <p>Open (Ctrl+F12, or ⌘F12 on a Mac) shows the Open dialog at once, without the Open page. Open a recent drawing says more about the Open page and its list.</p>
-          <p>If the drawing you have open has unsaved changes, DiaCraft asks about them once you have chosen a file: <strong>Save</strong>, <strong>Don't Save</strong> or <strong>Cancel</strong>. Cancel keeps your drawing as it was, and nothing is opened. The file you open then takes the place of the drawing in the window. In the browser version, the file opens after the browser has written the file you saved or started its download: see <a href="/help/files-in-the-browser.html#save">Files in the browser version</a>.</p>
+          <p>If the drawing you have open has unsaved changes, DiaCraft asks about them once you have chosen a file: <strong>Save</strong>, <strong>Don't Save</strong> or <strong>Cancel</strong>. Cancel keeps your drawing as it was, and nothing is opened. DiaCraft also asks about each master window of the drawing that has changes.</p>
+          <p>The file you open then takes the place of the drawing in the window, and the stencils you are editing stay open: see <a href="/help/save-a-drawing.html#unsaved">Unsaved changes</a>. In the browser version, the file opens after the browser has written the file you saved or started its download. See <a href="/help/files-in-the-browser.html#save">Files in the browser version</a>.</p>
         </section>
         <section id="types">
           <h2>The types DiaCraft opens</h2>
-          <p>The Open dialog lists DiaCraft's own files first, then the VSDX and OpenDocument types, then <code>.drawio</code> and <code>.dio</code> diagrams, then SVG pictures, then Excalidraw scenes, then DOT graphs, then GraphML graphs, then BPMN process models, then Mermaid flowcharts, then the legacy XML types (<code>.vdx</code>, <code>.vsx</code> and <code>.vtx</code>), and last <strong>All files</strong>.</p>
+          <p>The Open dialog lists the types in this order:</p>
+          <ol>
+            <li>DiaCraft's own files;</li>
+            <li>the VSDX and OpenDocument types;</li>
+            <li><code>.drawio</code> and <code>.dio</code> diagrams, then SVG pictures, then Excalidraw scenes;</li>
+            <li>DOT graphs, GraphML graphs, BPMN process models and Mermaid flowcharts;</li>
+            <li>the legacy XML types, <code>.vdx</code>, <code>.vsx</code> and <code>.vtx</code>;</li>
+            <li><strong>All files</strong>.</li>
+          </ol>
           <div class="table-scroll" tabindex="0" role="group" aria-label="The types DiaCraft opens">
             <table>
               <thead>
@@ -91,22 +100,29 @@
               </thead>
               <tbody>
                 <tr><th scope="row">A drawing: <code>.diacraft</code>, <code>.vsdx</code>, <code>.vsdm</code>, <code>.odg</code> or <code>.fodg</code></th><td>The drawing itself. Save writes it back to the same file, in its own type.</td></tr>
-                <tr><th scope="row">A template: <code>.diacraft-template</code>, <code>.vstx</code>, <code>.vstm</code> or <code>.otg</code></th><td>A new drawing made from the template, with no file yet. The template is not changed.</td></tr>
+                <tr><th scope="row">A template: <code>.diacraft-template</code>, <code>.vstx</code>, <code>.vstm</code> or <code>.otg</code></th><td>A new drawing made from the template, with no file. The template is not changed.</td></tr>
                 <tr><th scope="row">A stencil: <code>.diacraft-stencil</code>, <code>.vssx</code> or <code>.vssm</code></th><td>The stencil file itself. To use its shapes in a drawing, open it in the Shapes window instead.</td></tr>
                 <tr><th scope="row">A diagram: <code>.drawio</code>, <code>.dio</code>, <code>.drawio.svg</code> or <code>.drawio.png</code></th><td>A new drawing, with a card that says what was left out.</td></tr>
                 <tr><th scope="row">An SVG picture: <code>.svg</code> or <code>.svgz</code></th><td>A new drawing with the picture in the middle of its page.</td></tr>
-                <tr><th scope="row">An Excalidraw scene: <code>.excalidraw</code> or <code>.json</code></th><td>A new drawing of editable shapes, with a card that says what was approximated or left out. See Open an Excalidraw drawing.</td></tr>
-                <tr><th scope="row">A DOT graph: <code>.dot</code> or <code>.gv</code></th><td>A new drawing of editable shapes and glued connectors, with a card that says what was approximated or left out. See Open a DOT graph.</td></tr>
-                <tr><th scope="row">A GraphML graph: <code>.graphml</code></th><td>A new drawing of editable shapes, containers and glued connectors, with a card that says what was approximated or left out. See Open a GraphML file.</td></tr>
-                <tr><th scope="row">A BPMN 2.0 process model: <code>.bpmn</code></th><td>A new drawing of BPMN shapes, pools and glued connectors, with a card that says what was approximated or left out. See Open a BPMN model.</td></tr>
-                <tr><th scope="row">A Mermaid flowchart: <code>.mmd</code> or <code>.mermaid</code></th><td>A new drawing of editable shapes and glued connectors, with a card that says what was approximated or left out. See Open or paste a Mermaid flowchart.</td></tr>
+                <tr><th scope="row">An Excalidraw scene: <code>.excalidraw</code> or <code>.json</code></th><td>A new drawing of editable shapes, with a card. See Open an Excalidraw drawing.</td></tr>
+                <tr><th scope="row">A DOT graph: <code>.dot</code> or <code>.gv</code></th><td>A new drawing of editable shapes and glued connectors, with a card. See DOT graphs.</td></tr>
+                <tr><th scope="row">A GraphML graph: <code>.graphml</code></th><td>A new drawing of editable shapes, containers and glued connectors, with a card. See GraphML files.</td></tr>
+                <tr><th scope="row">A BPMN 2.0 process model: <code>.bpmn</code></th><td>A new drawing of BPMN shapes, pools and glued connectors, with a card. See BPMN models.</td></tr>
+                <tr><th scope="row">A Mermaid flowchart: <code>.mmd</code> or <code>.mermaid</code></th><td>A new drawing of editable shapes and glued connectors, with a card. See Mermaid flowcharts.</td></tr>
                 <tr><th scope="row">A legacy XML drawing or template: <code>.vdx</code> or <code>.vtx</code></th><td>A new drawing, with a card that says what was left out. See <a href="#legacy-xml">Open a legacy XML drawing</a>.</td></tr>
-                <tr><th scope="row">A legacy XML stencil: <code>.vsx</code></th><td>A new stencil with no file yet, with the same card.</td></tr>
+                <tr><th scope="row">A legacy XML stencil: <code>.vsx</code></th><td>A new stencil with no file, with the same card.</td></tr>
               </tbody>
             </table>
           </div>
-          <p>DiaCraft reads what is in a file, not its name. A drawing whose name ends in another type still opens as what it is, so a file that the dialog does not list can be opened from <strong>All files</strong>. DOT graphs, GraphML graphs, BPMN models and Mermaid flowcharts are the exceptions: their names end in <code>.dot</code> or <code>.gv</code>, in <code>.graphml</code>, in <code>.bpmn</code>, and in <code>.mmd</code> or <code>.mermaid</code>. A file that is no drawing is refused in words.</p>
-          <p>See <a href="/help/diacraft-files.html">DiaCraft's own files</a>, <a href="/help/vsdx-files.html">VSDX drawings, stencils and templates</a>, <a href="/help/opendocument-drawings.html">OpenDocument drawings</a>, Open a .drawio diagram, Open an Excalidraw drawing, Open a DOT graph, Open a GraphML file, Open a BPMN model, Open or paste a Mermaid flowchart, <a href="/help/make-a-template.html">Make and change a template</a> and <a href="/help/stencil-files.html">Open and use stencil files</a>.</p>
+          <p>The card over a new drawing says what was approximated or left out.</p>
+          <p>DiaCraft reads what is in a file, not its name. A drawing whose name ends in another type still opens as what it is, so a file that the dialog does not list can be opened from <strong>All files</strong>. A file that is no drawing is refused in words.</p>
+          <p>DOT graphs, GraphML graphs, BPMN models and Mermaid flowcharts are the exceptions: their names must end in <code>.dot</code> or <code>.gv</code>, <code>.graphml</code>, <code>.bpmn</code>, or <code>.mmd</code> or <code>.mermaid</code>.</p>
+          <p>See also:</p>
+          <ul>
+            <li><a href="/help/diacraft-files.html">DiaCraft's own files</a>, <a href="/help/vsdx-files.html">VSDX drawings, stencils and templates</a> and <a href="/help/opendocument-drawings.html">OpenDocument drawings</a>;</li>
+            <li>Open a .drawio diagram, Open an Excalidraw drawing and Open a DOT, GraphML, BPMN or Mermaid file;</li>
+            <li><a href="/help/make-a-template.html">Make and change a template</a> and <a href="/help/stencil-files.html">Open and use stencil files</a>.</li>
+          </ul>
         </section>
         <section id="legacy-xml">
           <h2>Open a legacy XML drawing</h2>
@@ -121,21 +137,29 @@
         </section>
         <section id="drop">
           <h2>Drop a file on the window</h2>
-          <p>In the desktop app, you can also drag a file from your file manager and drop it on the window. A drawing, a template, a stencil file or a diagram opens as it does from the Open dialog, after the same question about unsaved changes. A picture, a plain SVG drawing among them, is placed on the page on view instead, as one step you can undo: see Add pictures and SVG drawings. A picture that holds a diagram opens as the diagram.</p>
+          <p>In the desktop app, you can also drag a file from your file manager and drop it on the window. A drawing, a template, a stencil file or a diagram opens as it does from the Open dialog, after the same question about unsaved changes.</p>
+          <p>A picture, a plain SVG drawing among them, is placed on the page on view instead, as one step you can undo: see Add pictures and SVG drawings. A picture that holds a diagram opens as the diagram.</p>
           <p>In the browser version, drop the file on the page. See <a href="/help/files-in-the-browser.html">Files in the browser version</a>.</p>
         </section>
         <section id="reading">
           <h2>While a file is read</h2>
-          <p>A large file takes a moment to read. A card says <strong>Opening</strong> and the file's name, and after two seconds how long it has taken. Your drawing stays in the window until the new one is ready. <strong>Cancel</strong>, or Esc (⎋ on a Mac), stops waiting and keeps your drawing. If there is too little memory to open the file, DiaCraft says so and keeps the drawing you had open.</p>
+          <p>A large file takes a moment to read. A card says <strong>Opening</strong> and the file's name, and after two seconds how long it has taken. Your drawing stays in the window until the new one is ready.</p>
+          <p><strong>Cancel</strong>, or Esc (⎋ on a Mac), stops waiting and keeps your drawing. If there is too little memory to open the file, DiaCraft says so and keeps the drawing you had open.</p>
         </section>
         <section id="refused">
           <h2>When a file does not open</h2>
-          <p>DiaCraft says in a message why it did not open a file, and the drawing you had open stays open. The message names the cause: the file is not there, you may not read it, it is no drawing DiaCraft opens, it was made by a newer DiaCraft, or it is damaged or too big to open safely. Troubleshooting says what to do for each.</p>
+          <p>DiaCraft says in a message why it did not open a file, and the drawing you had open stays open. The message names the cause:</p>
+          <ul>
+            <li>the file is not there, or you may not read it;</li>
+            <li>it is no drawing DiaCraft opens, or it was made by a newer DiaCraft;</li>
+            <li>it is damaged or too big to open safely.</li>
+          </ul>
+          <p>Troubleshooting says what to do for each.</p>
           <p>When DiaCraft opens a file but cannot show all of it exactly as the file says, a small mark with a number appears in the status bar. Click it for the notes. See Troubleshooting.</p>
         </section>
         <section id="copy">
           <h2>Open a copy</h2>
-          <p>To start a new drawing from a file without touching the file, right-click it on the list of recent drawings and choose <strong>Open a copy</strong>. The copy has no file until you save it. See Manage the list of recent drawings.</p>
+          <p>To start a new drawing from a file without touching the file, right-click it on the list of recent drawings and choose <strong>Open a copy</strong>. The copy has no file until you save it. See Open a recent drawing.</p>
         </section>
         <section id="programs">
           <h2>From a program</h2>

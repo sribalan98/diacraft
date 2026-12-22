@@ -9,11 +9,11 @@
 
 use std::sync::Arc;
 
-use super::Builder;
-use super::pages::Bounds;
-use crate::cells::{Cell, CellId, Graph, Role};
 use crate::error::DrawioError;
-use crate::geom::{Pt, Rect, clamp_px};
+use crate::model::Builder;
+use crate::model::drawing::pages::Bounds;
+use crate::read::cells::{Cell, CellId, Graph, Role};
+use crate::read::geom::{Pt, Rect, clamp_px};
 use crate::report::{Reading, Unit};
 use crate::style::{CellKind, Paints, Parent, Style};
 
@@ -23,46 +23,46 @@ const NO_PLACE: Place = Place {
     id: 0,
     group: 0,
     layer: 0,
-    shown: false,
+    hidden: false,
     frame: Pt { x: 0.0, y: 0.0 },
 };
+
 /// Where a cell is: what the second pass builds a shape from.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Place {
+pub(in crate::model) struct Place {
     /// The cell's box on the page, in px (a connector, a label and a layer have none).
-    pub(super) rect: Rect,
+    pub(in crate::model) rect: Rect,
     /// `rotation`, degrees clockwise.
-    pub(super) rotation: f64,
+    pub(in crate::model) rotation: f64,
     /// The shape's `ID`: from 1, in drawing order. 0 for a cell that is no shape.
-    pub(super) id: u32,
+    pub(in crate::model) id: u32,
     /// The group whose frame the shape is measured in: its cell's index plus one, or 0 for the page.
-    pub(super) group: u32,
+    pub(in crate::model) group: u32,
     /// The row of the layer the shape is on, from 0.
-    pub(super) layer: u32,
-    /// The cell is shown whatever its `visible` says: it is a child of a container that was folded, which opens expanded.
-    pub(super) shown: bool,
+    pub(in crate::model) layer: u32,
+    /// The cell is hidden by its own `visible="0"` or by a hidden ancestor, unless it is a child of a container that opened expanded.
+    pub(in crate::model) hidden: bool,
     /// Where the origin of a connector's own geometry is on the page, with the move of a container that opened expanded (its waypoints and free ends are measured from it); the page's
     /// origin for any other cell.
-    pub(super) frame: Pt,
+    pub(in crate::model) frame: Pt,
 }
 
-
 /// What the first pass found.
-pub(super) struct Walk {
+pub(in crate::model) struct Walk {
     /// The cells it visited, parents first, in drawing order.
-    pub(super) order: Vec<CellId>,
+    pub(in crate::model) order: Vec<CellId>,
     /// Each cell's place, by index.
-    pub(super) places: Vec<Place>,
+    pub(in crate::model) places: Vec<Place>,
     /// Each shape's resolved style, by index (the layers' are the layers' own).
-    pub(super) styles: Vec<Option<Arc<Style>>>,
+    pub(in crate::model) styles: Vec<Option<Arc<Style>>>,
     /// Each shape's colours, by index.
-    pub(super) paints: Vec<Paints>,
+    pub(in crate::model) paints: Vec<Paints>,
     /// The extent of the drawing.
-    pub(super) bounds: Bounds,
+    pub(in crate::model) bounds: Bounds,
     /// How many ids were given: the last one.
-    pub(super) ids: u32,
+    pub(in crate::model) ids: u32,
     /// The connectors that are the page's own (not below another connector), in drawing order: the connector pass makes them.
-    pub(super) connectors: Vec<CellId>,
+    pub(in crate::model) connectors: Vec<CellId>,
 }
 
 /// A cell waiting on the stack, with what its parent hands it.
@@ -76,15 +76,16 @@ struct Entry {
     layer: u32,
     /// The parent is a collapsed container: the cell is shown.
     shown: bool,
-    /// The cell is below a connector (a label, or whatever is inside one): a later task makes it, and this one only gives it its id.
+    /// The parent is hidden: the cell is hidden with it.
+    hidden: bool,
+    /// The cell is below a connector (a label, or whatever is inside one): the connector pass makes it (or leaves it out and counts it), and this walk only gives it
+    /// its id.
     edge: bool,
 }
 
-/// A vector of `n` copies of `value`, with its room reserved so that no allocation aborts.
-pub(super) fn filled<T: Clone>(n: usize, value: T) -> Result<Vec<T>, DrawioError> {
 impl Builder {
     /// The colours of `cell` against its parent's: a layer's children and a cell with no resolved parent have `default` for the keywords that name the parent.
-    pub(super) fn paints_of(graph: &Graph, cell: &Cell, style: &Style, paints: &[Paints]) -> Paints {
+    pub(in crate::model) fn paints_of(graph: &Graph, cell: &Cell, style: &Style, paints: &[Paints]) -> Paints {
         let parent = cell.parent.and_then(|p| graph.cell(p).map(|c| (p, c)));
         match parent {
             Some((p, c)) if matches!(c.role, Role::Shape | Role::Port | Role::Neither) => match paints.get(p.index()) {
@@ -96,7 +97,7 @@ impl Builder {
     }
 
     /// The first pass over a page: ids, styles, boxes and the extent, charging each cell.
-    pub(super) fn walk(&mut self, reading: &mut Reading<'_>, graph: &Graph) -> Result<Walk, DrawioError> {
+    pub(in crate::model) fn walk(&mut self, reading: &mut Reading<'_>, graph: &Graph) -> Result<Walk, DrawioError> {
         let n = graph.len();
         let mut walk = Walk {
             order: Vec::new(),
@@ -116,6 +117,7 @@ impl Builder {
                 group: 0,
                 layer: u32::try_from(layer).unwrap_or(u32::MAX),
                 shown: false,
+                hidden: false,
                 edge: false,
             });
         }
@@ -123,6 +125,7 @@ impl Builder {
             reading.charge(Unit::ModelCells, 1)?;
             let Some(cell) = graph.cell(entry.cell) else { continue };
             let i = entry.cell.index();
+            let hidden = hidden_within(&entry, cell);
             let (group, shift) = match cell.role {
                 Role::Root | Role::Dropped => continue,
                 Role::Layer => (entry.group, entry.shift),
@@ -141,7 +144,7 @@ impl Builder {
             let edge = entry.edge || matches!(cell.role, Role::Connector | Role::Label);
             let shown = cell.collapsed && matches!(cell.role, Role::Shape);
             for child in graph.children(entry.cell).iter().rev() {
-                stack.push(Entry { cell: *child, shift, group, layer: entry.layer, shown, edge });
+                stack.push(Entry { cell: *child, shift, group, layer: entry.layer, shown, hidden, edge });
             }
         }
         Ok(walk)
@@ -161,7 +164,8 @@ impl Builder {
         let paints = Self::paints_of(graph, cell, &style, &walk.paints);
         let (rect, child_shift) = effective(cell, e.shift);
         walk.ids = walk.ids.saturating_add(1);
-        let place = Place { rect, rotation: style.rotation(), id: walk.ids, group: e.group, layer: e.layer, shown: e.shown, ..NO_PLACE };
+        let place =
+            Place { rect, rotation: style.rotation(), id: walk.ids, group: e.group, layer: e.layer, hidden: hidden_within(e, cell), ..NO_PLACE };
         walk.bounds.turned(rect, place.rotation);
         if let Some(slot) = walk.places.get_mut(i) {
             *slot = place;
@@ -203,7 +207,7 @@ impl Builder {
         walk.ids = walk.ids.saturating_add(1);
         let frame = moved(cell.frame, e.shift);
         let own = cell.role == Role::Connector && !e.edge;
-        let place = Place { id: walk.ids, group: if own { e.group } else { 0 }, layer: e.layer, shown: e.shown, frame, ..NO_PLACE };
+        let place = Place { id: walk.ids, group: if own { e.group } else { 0 }, layer: e.layer, hidden: hidden_within(e, cell), frame, ..NO_PLACE };
         if let Some(slot) = walk.places.get_mut(i) {
             *slot = place;
         }
@@ -222,6 +226,18 @@ impl Builder {
         }
         Ok(())
     }
+}
+
+/// Whether `cell` is hidden by its own `visible="0"` or its parent's, unless it is a child of a container that opened expanded; a layer's own visibility is its row's.
+fn hidden_within(entry: &Entry, cell: &Cell) -> bool {
+    match cell.role {
+        Role::Root | Role::Dropped | Role::Layer => entry.hidden,
+        _ => entry.hidden || (!cell.visible && !entry.shown),
+    }
+}
+
+/// A vector of `n` copies of `value`, with its room reserved so that no allocation aborts.
+pub(in crate::model) fn filled<T: Clone>(n: usize, value: T) -> Result<Vec<T>, DrawioError> {
     let mut v = Vec::new();
     v.try_reserve_exact(n).map_err(|_| DrawioError::out_of_memory())?;
     v.resize(n, value);
@@ -244,6 +260,4 @@ fn effective(cell: &Cell, shift: Pt) -> (Rect, Pt) {
     let origin = Pt { x: clamp_px(corner.x + alt.x), y: clamp_px(corner.y + alt.y) };
     let rect = Rect { x: origin.x, y: origin.y, width: alt.width, height: alt.height };
     (rect, Pt { x: clamp_px(shift.x + origin.x - at.x), y: clamp_px(shift.y + origin.y - at.y) })
-}
-
 }

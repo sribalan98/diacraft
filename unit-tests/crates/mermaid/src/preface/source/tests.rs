@@ -1,3 +1,5 @@
+use super::Source;
+use crate::error::Refusal;
 
 #[test]
 fn what_is_opened_and_not_closed_is_refused_where_it_opens() {
@@ -15,3 +17,4 @@ fn a_refusal_names_the_line_of_the_text_as_it_was_given() {
         assert_eq!(source.placed(Refusal::syntax(at, "x")).line, Some(line), "{at}");
     }
     assert_eq!(source.placed(Refusal::too_large(0, "x".to_owned())).line, None, "a limit is the whole text's");
+}

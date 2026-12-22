@@ -1,15 +1,11 @@
-//! What the engine works out for the `.odg` writer beyond the flattened shapes: the shapes whose text is hidden and the glue ids of the groups' side connection points.
+//! What the engine works out for the `.odg` writer beyond the flattened shapes: the shapes whose text is hidden and the glue
+//! ids of the groups' side connection points ([`sides_of_rows`]).
 //!
-//! The writer reads the model's cells as they are, and the cells that matter here are most often a master's: a classifier's keyword line holds `HideText` as the master's formula
-//! `NOT(Sheet.5!User.StereoType)`, and its connection rows are the master's, `X` and `Y` as formulas of the group's size. The engine evaluates them for each shape ([`LookReader`], the renderer's
-//! own reading) and hands the writer only the answers (`diacraft_odg::WriteOptions::hidden_text` and `group_sides`).
-//!
-//! * **Hidden text**: a shape that holds words (its own, or its master's) whose `HideText` works out to a number that is not 0.
-//! * **A group's side ids**: an upright, unflipped group whose connection rows 0 to 3 are the middles of its four sides, one on each, in another order than DiaCraft's own
-//!   basic shapes (top, left, bottom, right). LibreOffice numbers the four standard points of a group 0 top, 1 right, 2 bottom, 3 left, so the id a connector end names for row *r* is
-//!   the side row *r* is on, and not the fixed map of the row's number. The ids of the four rows, in the order of the rows, are what [`sides_of_rows`] gives.
-//!
-//! Every shape visited and every cell worked out is a step of the flattening's own [`Work`].
+//! The writer reads the model's cells as they are, and the cells that matter here are most often a master's: a classifier's keyword line holds
+//! `HideText` as the master's formula `NOT(Sheet.5!User.StereoType)`, and its connection rows are the master's, `X` and `Y` as formulas of the
+//! group's size. The engine evaluates them for each shape ([`LookReader`], the renderer's own reading) and hands the writer only the answers
+//! (`diacraft_odg::WriteOptions::hidden_text` and `group_sides`). Hidden text is words (the shape's own or its master's) whose `HideText` works out
+//! to a number that is not 0. Every shape visited and every cell worked out is a step of the flattening's own [`Work`].
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -20,6 +16,7 @@ use super::{DrawReader, Flattener, LookReader, MAX_SHAPE_DEPTH, PageBasis, Work}
 
 /// How far a row's share of its side may be from where a side's middle is.
 const TOLERANCE: f64 = 1e-6;
+
 /// The two answers of a walk of the drawing.
 #[derive(Default)]
 pub(super) struct Walked {
@@ -50,7 +47,6 @@ impl Flattener<'_, '_, '_> {
         Ok(sides_of_rows((width, height), rows))
     }
 }
-
 
 /// The standard glue id LibreOffice gives the point at the shares (`x`, `y`) of a box whose bottom left corner is (0, 0): 0 the middle of the top, 1 of the right, 2 of the bottom, 3 of the left.
 /// `None` for a point that is none of the four middles.
@@ -146,5 +142,5 @@ pub(super) fn walk<'d, 'c>(
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../../../unit-tests/crates/engine/src/io/formats/odgfile/flatten/walk/tests.rs"]
+mod tests;

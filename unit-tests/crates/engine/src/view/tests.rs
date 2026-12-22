@@ -218,6 +218,7 @@ fn a_target_with_other_settings_is_given_them_and_nothing_else_changes() {
     assert!(other.set_diacraft_child("elsewhere", Some(&[("k", "v")])));
     let carried = carry_settings(Arc::new(other), &HeldSettings::of(&plain));
     assert!(
+        carried.diacraft_child("elsewhere").is_some() && carried.diacraft_child("snap").is_none() && carried.diacraft_child("autoconnect").is_none()
     );
 }
 
@@ -243,6 +244,7 @@ fn a_drawing_with_no_part_takes_the_part_away_and_holds_nothing_when_nothing_els
     let mut package = Document::new_blank();
     package.vsdx = Some(Arc::new(held));
     let carried = carry_windows_part(Arc::new(package), None);
+    assert!(carried.vsdx.as_deref().is_some_and(|held| held.windows.is_none() && held.props_rest.len() == 1), "what else the package holds stays");
 }
 
 // ---- the Page Breaks box ----

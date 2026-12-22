@@ -1,3 +1,8 @@
+//! What a call changes of a page's routing: each setting that is set.
+
+use super::{Appearance, Overlap, Separate};
+use crate::draw::style::RouteStyle;
+
 /// A pair of lengths along x and along y, each given or left alone, in drawing units.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pair {
@@ -22,3 +27,11 @@ pub struct RoutingChange {
 
 impl RoutingChange {
     /// Whether it changes nothing: no setting is set.
+    pub(crate) fn is_empty(&self) -> bool {
+        *self == RoutingChange::default()
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/route/routing/routing_change/tests.rs"]
+mod tests;

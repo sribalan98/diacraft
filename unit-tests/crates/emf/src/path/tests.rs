@@ -133,6 +133,7 @@ fn fixed_bytes_start_at_the_least_point_wind_the_largest_clockwise_and_sort_by_f
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's polygon area is far below 2^53")]
 fn an_outline_is_flattened_rounded_and_capped() {
     let mut p = BezPath::new();
     p.move_to((0.4, 0.4));

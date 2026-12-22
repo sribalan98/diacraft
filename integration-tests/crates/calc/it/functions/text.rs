@@ -5,11 +5,14 @@
 
 use std::sync::Arc;
 
+use diacraft_calc::CellError::Value as Bad;
 use diacraft_calc::{EvalCtx, Evaluator};
 use diacraft_doc::{RowKey, TextPart};
 use diacraft_testkit::build::ShapeBuilder;
 
 use crate::{E, check_table, check_table_on, eval, eval_on, mismatch, probe};
+
+const TABLE: &str = include_str!("text.tsv");
 
 /// The date of the spec's 7 March 2031 at 16:05:09.
 const AT: &str = "(DATE(2031,3,7)+TIME(16,5,9))";
@@ -32,6 +35,31 @@ fn check_formats(rows: &[(&str, &str, &str, &str)]) {
     assert!(failures.is_empty(), "{} of {} vectors failed:\n{}", failures.len(), rows.len(), failures.join("\n"));
 }
 
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn vectors(case: &str) -> Vec<(&'static str, &'static str, E)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "n" => E::N(r.f64("number")),
+                "b" => E::B(r.bool("text")),
+                "t" => E::T(leak(r.get("text"))),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                other => panic!("text.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
+}
+
+#[test]
+fn all_vectors() {
+    check_table(&vectors("all_vectors"));
 }
 
 #[test]
@@ -53,6 +81,7 @@ fn all_the_locale_of_marks() {
 
 #[test]
 fn picture_basics() {
+    check_table(&vectors("picture_basics"));
 }
 
 #[test]
@@ -62,19 +91,78 @@ fn a_date_under_a_numeric_picture_is_the_general_date() {
 
 #[test]
 fn scientific_pictures() {
+    check_table(&vectors("scientific_pictures"));
 }
 
 #[test]
 fn rounding_is_half_away_from_zero_on_the_decimal_form() {
+    check_table(&vectors("rounding_is_half_away_from_zero_on_the_decimal_form"));
 }
 
 #[test]
 fn a_value_that_rounds_to_zero_prints_scientific() {
+    check_table(&vectors("a_value_that_rounds_to_zero_prints_scientific"));
+}
+
+#[test]
+fn fractions() {
+    check_table(&vectors("fractions"));
+}
+
+#[test]
+fn unit_labels() {
+    check_table(&vectors("unit_labels"));
+}
+
+#[test]
+fn text_pictures() {
+    check_table(&vectors("text_pictures"));
+}
+
+#[test]
+fn date_pictures() {
+    check_table(&vectors("date_pictures"));
+}
+
+#[test]
+fn casts() {
+    check_table(&vectors("casts"));
+}
+
+#[test]
+fn field_pictures() {
+    check_table(&vectors("field_pictures"));
+}
+
+#[test]
+fn characters() {
+    check_table(&vectors("characters"));
+}
+
+#[test]
+fn find_left_right_mid() {
+    check_table(&vectors("find_left_right_mid"));
 }
 
 #[test]
 fn lengths_count_utf16_units() {
     // The project rule: a character above U+FFFF is two units; a cut between its halves is U+FFFD and never a crash.
+    check_table(&vectors("lengths_count_utf16_units"));
+}
+
+#[test]
+fn lists() {
+    check_table(&vectors("lists"));
+}
+
+#[test]
+fn case_and_equality() {
+    check_table(&vectors("case_and_equality"));
+}
+
+#[test]
+fn editing_strings() {
+    check_table(&vectors("editing_strings"));
 }
 
 #[test]
@@ -109,6 +197,7 @@ fn shape_text() {
 
 #[test]
 fn a_field_in_the_text_is_unsupported_unless_fields_are_left_out() {
+    // Asks for a field's own row through its own picture (`FIG`). That expansion is not worked: the
     // call is unsupported and the saved value stands, where it was once `Kite` or empty. With flag 2 the fields are left out, and the rest
     // is the text (`ab`).
     let with_field = |s: ShapeBuilder| {

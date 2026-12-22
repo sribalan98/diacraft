@@ -1,3 +1,7 @@
+//! The one fix an issue offers (`process.issues`' `fix`).
+
+use serde_json::Value;
+
 /// The one fix an issue offers (`process.issues`' `fix`).
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct FixView {
@@ -8,6 +12,7 @@ pub(crate) struct FixView {
 
 impl FixView {
     /// The button's words.
+    pub(super) fn words(&self) -> &'static str {
         match self.action.as_str() {
             "delete_connector" => "Delete Connector",
             "select_both" => "Select Both",
@@ -16,3 +21,6 @@ impl FixView {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/panes/issues/fix_view/tests.rs"]
+mod tests;

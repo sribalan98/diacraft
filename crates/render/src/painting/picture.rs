@@ -1,23 +1,16 @@
 //! Pictures: `Foreign` shapes, decoded from the bytes of their part and drawn clipped to their frame.
 //!
-//! * **The decoder is chosen from the bytes**, not the label: a part typed GIF may hold PNG, and one typed EMF may hold WMF.
-//! * **Where.** The box runs from (`ImgOffsetX`, `ImgOffsetY`) by `ImgWidth` and `ImgHeight` in the shape's own coordinates, so it moves,
-//!   turns and flips with the shape; the whole image is stretched to it, and its first row is along the upper edge.
-//! * **Clip.** The picture is cut to the frame, or to the section `ClippingPath` names.
-//! * **Zero.** A box or a frame of no size draws nothing and says nothing.
-//! * **Metafiles** (EMF, EMF+, WMF) are read by `diacraft-metafile` to a display list and drawn by `metafile.rs`; one whose header no reader
-//!   takes is a placeholder and says so.
-//! * **Ink.** A shape marked as ink draws its fallback picture, or nothing with a warning.
-//! * **Hostile bytes.** Dimensions are read from the header and checked before any pixel is allocated; a picture past the limits is a
-//!   placeholder; a decoder that panics is caught and the picture is a placeholder.
-//! * **A PNG that stops after its pixels.** A part that holds every chunk of its pixel data is drawn although it stops before its `IEND`
-//!   chunk (`with_png_end`). One that stops in its pixel data, or whose pixel data is short or damaged, is a placeholder: no pixel is
-//!   made up. The part's bytes are not changed.
-//! * **A BMP** is read by `bmp.rs`: the fourth byte of a 32-bit pixel is alpha, by the owner's ruling.
-//! * **SVG and WebP** are not decoded here: the PNG stand-in the drawing holds for the picture is drawn (`diacraft_doc::standin`),
-//!   and a picture with none is a placeholder.
-//!
-//! The adjustments (`Brightness`, `Contrast`, `Gamma`, `Blur`, `Sharpen`, `Denoise`, `Transparency`) are not applied.
+//! The decoder is chosen from the bytes ([`sniff`]). The image is stretched to its box, which moves, turns and flips with the shape, and cut
+//! to the frame or to `ClippingPath`; a box or a frame of no size draws nothing and says nothing. Metafiles are
+//! drawn by `metafile.rs`, BMPs read by `bmp.rs`, and a PNG that stops after its pixels is drawn (`with_png_end`). SVG and WebP are not
+//! decoded: the PNG stand-in the drawing holds is drawn (`diacraft_doc::standin`). A shape marked as ink draws its fallback picture, or
+//! nothing with a warning. Bytes are hostile: dimensions are checked before any pixel is allocated, and a picture past the limits, one
+//! with no stand-in, a header no reader takes and a decoder that panics are each a placeholder that says so. The adjustments
+//! (`Brightness`, `Contrast`, `Gamma`, `Blur`, `Sharpen`, `Denoise`, `Transparency`) are not applied.
+
+pub(crate) mod bmp;
+pub(crate) mod metafile;
+pub(crate) mod placeholder;
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -31,23 +24,24 @@ use kurbo::{Affine, BezPath, Rect, Shape as _};
 use vello_cpu::Pixmap;
 use vello_cpu::color::PremulRgba8;
 
-pub(crate) use crate::bmp::decode_bmp;
-use crate::frame::{Frame, ShapeCtx};
-use crate::geometry::ShapeGeometry;
-use crate::limits::{BYTES_PER_WORK, MAX_PICTURE_BYTES, MAX_PICTURE_PIXELS, MAX_PICTURE_SIDE, PIXELS_PER_WORK};
-use crate::metafile::{DecodeRoom, MetaPicture};
-use crate::read::Cx;
-use crate::skips::SkipKind;
-use crate::target::{Paint, Refused, Target};
+use crate::cells::geometry::ShapeGeometry;
+use crate::cells::read::Cx;
+use crate::frames::frame::{Frame, ShapeCtx};
+use crate::frames::limits::{BYTES_PER_WORK, MAX_PICTURE_BYTES, MAX_PICTURE_PIXELS, MAX_PICTURE_SIDE, PIXELS_PER_WORK};
+use crate::frames::skips::SkipKind;
+pub(crate) use crate::painting::picture::bmp::decode_bmp;
+use crate::painting::picture::metafile::{DecodeRoom, MetaPicture};
+use crate::painting::target::{Paint, Refused, Target};
+
 /// The pale grey a placeholder box is filled with (a picture that is not drawn, an object that cannot be: `placeholder.rs`).
 pub(crate) const PLACEHOLDER_FILL: Rgba = Rgba::rgb(232, 232, 232);
-
+/// The most pictures kept.
 const MAX_KEPT_PICTURES: usize = 64;
+/// The most bytes kept: pixels decoded, and the parts' own bytes that the entries keep alive.
 const MAX_KEPT_BYTES: u64 = 512 * 1024 * 1024;
 
 /// The chunk a PNG ends with: no data, the type `IEND`, its CRC.
 const PNG_END: [u8; 12] = [0, 0, 0, 0, b'I', b'E', b'N', b'D', 0xAE, 0x42, 0x60, 0x82];
-
 
 /// The decoders' guess from the first bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,10 +77,9 @@ pub(crate) struct Pictures {
     max_bytes: u64,
     /// Images decoded to pixels since the cache was made, however many frames it took and whatever was let go since: the pictures that
     /// are rasters and the bitmaps of metafile pictures. A count of work done, for a test or a status line to compare from frame to frame.
-    decoded: u64,
+    pub(crate) decoded: u64,
 }
 
-/// The most pictures kept, and the most bytes: pixels decoded, and the parts' own bytes that the entries keep alive.
 /// An image decoded to straight 8-bit RGBA.
 pub(crate) struct Raw {
     pub(crate) width: u32,
@@ -99,7 +92,6 @@ impl Pictures {
         Pictures { map: HashMap::new(), held: 0, max_pictures, max_bytes, decoded: 0 }
     }
 
-
     /// Whether the decoded picture of `media` is kept: finding it costs no decode.
     pub(crate) fn holds(&self, media: &Arc<Media>) -> bool {
         self.map.contains_key(&(Arc::as_ptr(media) as usize))
@@ -109,12 +101,6 @@ impl Pictures {
     pub(crate) fn clear(&mut self) {
         self.map.clear();
         self.held = 0;
-    }
-
-    /// How many pictures are kept.
-    #[cfg(test)]
-    fn len(&self) -> usize {
-        self.map.len()
     }
 
     /// What an entry holds: the bytes of its part, which it keeps alive whatever it decoded to (an EMF, a part of no picture format and a
@@ -196,7 +182,7 @@ impl<T: Target> Frame<'_, '_, '_, T> {
         let ink = foreign.attr("ForeignType") == Some("Ink");
         let Some(media) = &foreign.picture else {
             // An object that names what it is is drawn as a labelled box by `placeholder.rs`, which says so: a second word about a missing picture is not needed.
-            if !ink && crate::placeholder::label_of(cx, sc).is_some() {
+            if !ink && crate::painting::picture::placeholder::label_of(cx, sc).is_some() {
                 return;
             }
             let kind = if ink { SkipKind::InkNoPicture } else { SkipKind::NoPicture };
@@ -299,6 +285,10 @@ impl Default for Pictures {
     fn default() -> Pictures {
         Pictures::with_limits(MAX_KEPT_PICTURES, MAX_KEPT_BYTES)
     }
+}
+
+/// The format `bytes` hold, from their first bytes and not from the part's label: a part typed GIF may hold PNG, and one typed EMF
+/// may hold WMF.
 pub(crate) fn sniff(bytes: &[u8]) -> Format {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G']) {
         Format::Png
@@ -320,8 +310,6 @@ pub(crate) fn sniff(bytes: &[u8]) -> Format {
     } else {
         Format::Unknown
     }
-}
-
 }
 
 /// The work of decoding a part of `bytes`, counted before it is decoded: a raster by the pixels its header gives (a header past what a picture decodes
@@ -374,7 +362,7 @@ pub fn pixels_decode(bytes: &[u8], size: (u32, u32)) -> bool {
 /// An EMF or WMF, by the metafile crate's own reading of the bytes, kept with its bitmaps decoded. A header it refuses is
 /// the placeholder's; a bug in either is caught and is the placeholder too.
 fn decode_metafile(bytes: &[u8], room: &mut DecodeRoom) -> Decoded {
-    match catch_unwind(AssertUnwindSafe(|| diacraft_metafile::parse(bytes).map(|pic| crate::metafile::MetaPicture::new(pic, room)))) {
+    match catch_unwind(AssertUnwindSafe(|| diacraft_metafile::parse(bytes).map(|pic| metafile::MetaPicture::new(pic, room)))) {
         Ok(Ok(meta)) => Decoded::Meta(Arc::new(meta)),
         Ok(Err(_)) | Err(_) => Decoded::Metafile,
     }
@@ -402,7 +390,8 @@ pub(crate) fn check_size(width: u32, height: u32) -> Result<(), String> {
 /// `bytes` with an end chunk put where they stop, when they hold pixel data and stop after a whole chunk with less than the next chunk's
 /// length and type (eight bytes) to follow. The decoder reads that far past the pixel data before it gives the last of it, so without them a
 /// file that holds every pixel does not decode. What is put in holds no data, and the decoder checks the chunks that are there as before:
-/// pixel data that is short or damaged is still refused. Any other bytes are given back as they are.
+/// pixel data that is short or damaged is still refused, and the picture is a placeholder: no pixel is made up. Any other bytes are given
+/// back as they are, and the part's bytes are not changed.
 fn with_png_end(bytes: &[u8]) -> Cow<'_, [u8]> {
     // The chunks follow the signature of eight bytes. Each is its length, its type, that many bytes of data and a CRC, so each step is
     // twelve bytes or more.
@@ -509,8 +498,8 @@ pub(crate) fn pixmap_of(width: u32, height: u32, rgba: &[u8]) -> Decoded {
             let (mut r, mut g, mut b, mut a, mut n) = (0u64, 0u64, 0u64, 0u64, 0u64);
             for y in ny * factor..((ny + 1) * factor).min(h) {
                 for x in nx * factor..((nx + 1) * factor).min(w) {
-                    let i = (y * w + x) * 4;
-                    let (pr, pg, pb, pa) = (u64::from(rgba[i]), u64::from(rgba[i + 1]), u64::from(rgba[i + 2]), u64::from(rgba[i + 3]));
+                    let Some(&[pr, pg, pb, pa]) = rgba.as_chunks::<4>().0.get(y * w + x) else { continue };
+                    let (pr, pg, pb, pa) = (u64::from(pr), u64::from(pg), u64::from(pb), u64::from(pa));
                     // Averaged premultiplied, so a transparent pixel adds no colour.
                     (r, g, b, a, n) = (r + pr * pa, g + pg * pa, b + pb * pa, a + pa, n + 1);
                 }
@@ -587,7 +576,7 @@ fn frame_and_box(cx: &Cx<'_, '_>, sc: &ShapeCtx<'_>, geom: &ShapeGeometry) -> Op
     let (w, h) = (cx.num(&sc.sheet, "Width"), cx.num(&sc.sheet, "Height"));
     let (iw, ih) = (cx.num(&sc.sheet, "ImgWidth"), cx.num(&sc.sheet, "ImgHeight"));
     let (ox, oy) = (cx.num(&sc.sheet, "ImgOffsetX"), cx.num(&sc.sheet, "ImgOffsetY"));
-    if !(w > 0.0 && h > 0.0 && iw > 0.0 && ih > 0.0 && [w, h, iw, ih, ox, oy].iter().all(|n| n.is_finite())) {
+    if !(w > 0.0 && h > 0.0 && iw > 0.0 && ih > 0.0 && w.is_finite() && h.is_finite() && (ox + iw).is_finite() && (oy + ih).is_finite()) {
         return None;
     }
     let clip = clipping_path(cx.text_at(&sc.sheet, &diacraft_doc::CellAddr::direct("ClippingPath")).as_deref(), geom)
@@ -608,22 +597,9 @@ fn clipping_path(name: Option<&str>, geom: &ShapeGeometry) -> Option<BezPath> {
 }
 
 #[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod tests {
-    use super::*;
-        for _ in 0..crate::metafile::MAX_DECODING_FRAMES {
-}
+#[path = "../../../../unit-tests/crates/render/src/painting/picture/tests.rs"]
+mod tests;
 
 #[cfg(all(test, target_os = "linux"))]
-mod metadata_memory_tests {
-    #![allow(clippy::unwrap_used)] // Test helpers must fail when the required process metrics are unavailable.
-    fn peak_kib() -> u64 {
-    }
-                "picture::metadata_memory_tests::unused_png_profile_does_not_expand_in_the_renderer",
-                "--nocapture",
-                "--test-threads=1",
-            ])
-            .env(INPUT, "1")
-        assert!(result.status.success(), "{}\n{}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr));
-    }
-}
+#[path = "../../../../unit-tests/crates/render/src/painting/picture/metadata_memory_tests.rs"]
+mod metadata_memory_tests;

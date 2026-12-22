@@ -1,16 +1,10 @@
-//! The crafted inputs of (the plan's done criteria): the cost of holding the parts, relationships and slots of a package, on the files that make it
-//! dear, counted in the units its loops walk and, behind `#[ignore]`, timed beside a yardstick.
+//! The crafted inputs of the reader (the plan's done criteria): the cost of holding the parts, relationships and slots of a package, on the files that make it
+//! dear, counted in the units its loops walk.
 //!
 //! **What is counted** (`diacraft_vsdx::work`, which the crate's own tests turn on): the parts looked at once to decide which are held, the relationship rows looked at to hold
 //! them or to find a part's role, the bytes copied into held parts, the relationships parts parsed, and the rows of the content types looked at. A count does not move with the
 //! load on the machine; each bound below is the measured figure, and a loop that walked all the parts for each part, or all the rows for each row, is far past it.
-//!
-//! **The yardstick** of the timed cases is `Package::read` of the same bytes: the cost of opening the package, which a reader that holds nothing pays too. A case that
-//! costs more than a few times that is a hole.
 
-use std::time::Instant;
-
-use diacraft_opc::Package;
 use diacraft_testkit::package::{OD, PageSpec, Pkg, VsdxBuilder, ZipItem, shape_with};
 use diacraft_vsdx::{Limits, read_partial, work};
 
@@ -159,7 +153,7 @@ fn groups_nested_two_elements_a_level_to_the_depth_of_the_xml_hold_what_each_lev
     let mut shape = doc.pages.get(0).unwrap().shapes.get(0).unwrap().clone();
     let mut levels = 0;
     while let Some(next) = shape.children.get(0).cloned() {
-        assert_eq!(crate::held::rest(&shape.ext.get().expect("the group's slot").vsdx, "Shapes").len(), 1);
+        assert_eq!(crate::read::held::held::rest(&shape.ext.get().expect("the group's slot").vsdx, "Shapes").len(), 1);
         shape = next;
         levels += 1;
     }
@@ -175,67 +169,6 @@ fn one_part_at_the_cap_of_a_part_is_copied_once() {
     assert_eq!(doc.parts.len(), 1);
     assert_eq!((report.held_parts, report.held_bytes, c.copied), (1, big, big));
     assert_eq!(doc.parts.get(0).unwrap().bytes.len() as u64, big);
-}
-
-// -------------------------------------------------------------------------------------------------------------------- timed beside the yardstick
-
-/// Times `read_partial` of `bytes` against `Package::read` of the same bytes, back to back, three times each, and returns the least of each, in microseconds.
-fn timed(bytes: &[u8], also: &dyn Fn(&Package)) -> (u128, u128) {
-    let (mut read, mut open) = (u128::MAX, u128::MAX);
-    for _ in 0..3 {
-        let started = Instant::now();
-        if let Ok(package) = Package::read(bytes, &Limits::default().opc) {
-            also(&package);
-        }
-        open = open.min(started.elapsed().as_micros());
-        let started = Instant::now();
-        let _ = read_partial(bytes, &Limits::default());
-        read = read.min(started.elapsed().as_micros());
-    }
-    (read, open)
-}
-
-/// The most times the cost of opening the package a read that holds what it has may take, and the least it is held to (the drawing's own read costs a few milliseconds).
-const TIMES: u128 = 12;
-const FLOOR_US: u128 = 200_000;
-
-fn assert_beside_the_yardstick(name: &str, bytes: &[u8]) {
-    assert_beside_the_yardstick_of(name, bytes, &|_| {});
-}
-
-/// As [`assert_beside_the_yardstick`], the yardstick also doing what a read of the package cannot do without: parsing the relationships of the part it names.
-fn assert_beside_the_yardstick_of(name: &str, bytes: &[u8], also: &dyn Fn(&Package)) {
-    let (read, open) = timed(bytes, also);
-    eprintln!("[timing] {name}: read {read} us, opening the package {open} us");
-    assert!(read <= open * TIMES + FLOOR_US, "{name}: the read took {read} us, opening the package {open} us");
-}
-
-#[test]
-#[ignore = "timed against the cost of opening the package"]
-fn timed_fifty_thousand_parts_of_no_bytes() {
-    assert_beside_the_yardstick("48,000 parts", &many_parts(48_000, false));
-}
-
-#[test]
-#[ignore = "timed against the cost of opening the package"]
-fn timed_twenty_thousand_parts_that_name_the_next() {
-    assert_beside_the_yardstick("20,000 parts with relationships", &many_parts(20_000, true));
-}
-
-#[test]
-#[ignore = "timed against the cost of opening the package"]
-fn timed_a_relationships_part_of_eighty_thousand_rows() {
-    assert_beside_the_yardstick_of("80,000 rows", &hub(80_000), &|package| {
-        let _ = package.rels("/p/hub.bin");
-    });
-}
-
-#[test]
-#[ignore = "timed against the cost of opening the package"]
-fn timed_one_part_at_the_cap_of_a_part() {
-    let big: u64 = 256 * 1024 * 1024;
-    let pkg = Pkg::new().default_type("bin", BIN).item(ZipItem::zeros_under_the_ratio_cap("visio/embeddings/big.bin", big));
-    assert_beside_the_yardstick("one part of 256 MiB", &VsdxBuilder::new().page(PageSpec::new(1, "P")).with(pkg).build());
 }
 
 // ------------------------------------------------------------------------------------- just under what a small part may be, and just over

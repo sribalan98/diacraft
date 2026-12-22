@@ -1,4 +1,4 @@
-//! In the window: Review > Reports > Shape Reports opens DiaCraft's Reports dialog over its ten reports, on Inventory; Run opens the Run Report step,
+//! Shape Reports in the window: Review > Reports > Shape Reports opens DiaCraft's Reports dialog over its ten reports, on Inventory; Run opens the Run Report step,
 //! whose OK with Table on the page places the chosen report's table on the page on view as one undo step and selects it, and with CSV file writes the report as a CSV file
 //! A report that matches nothing says so in the step and changes nothing; Close and Escape change nothing. A drop of a report master's tile places the
 //! table at the drop point, or says in the status bar that nothing matched.
@@ -12,10 +12,14 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, edit_window_with, key, shape_ids};
-use crate::effects_pane::type_in;
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{drag_tile_to, edit_window, edit_window_with, key, shape_ids};
+use crate::panes::effects_pane::type_in;
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, TempDir, Window, fast_window_with, press, run_command};
+
+// --------------------------------------------------------------------------------------------------------------------------------- the Run Report step
+
+const BOM: &str = "\u{feff}";
 
 const ASSET_HEADER: &str =
     "Text,Name,Department,Asset number,Serial number,Manufacturer,Product number,Product description,Purchase date,Base elevation";
@@ -171,14 +175,11 @@ fn a_drop_of_a_report_master_tile_places_the_table_or_says_nothing_matched() {
     assert_eq!(after.len(), before.len() + 1, "the table alone: notice {:?}, journal {journal:?}", w.state().notice());
     assert_eq!(undo_steps(&w), steps + 1);
     let table = *after.last().unwrap();
-    let frame = crate::editing::frame_of(&w, table);
+    let frame = crate::edit::text::editing::frame_of(&w, table);
     let centre = (frame.0 + frame.2 / 2.0, frame.1 + frame.3 / 2.0);
     assert!((centre.0 - 6.0).abs() < 0.3 && (centre.1 - 4.0).abs() < 0.3, "at the drop point: {centre:?}");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------- the Run Report step
-
-const BOM: &str = "\u{feff}";
 fn run_state(w: &Window) -> Value {
     w.state().window_state()["shapeReportsRun"].clone()
 }
@@ -481,7 +482,7 @@ fn the_step_is_drawn_with_table_csv_browse_and_its_message() {
     picture(&w, &textures, "run-report-nothing-matched.png");
 }
 
-/// With the step: its help button and F1 name the Reports dialog's tab `run` and open the topic's CSV section; on the list they name the dialog.
+/// In the step, its help button and F1 name the Reports dialog's tab `run` and open the topic's CSV section; on the list they name the dialog.
 #[test]
 fn help_in_the_step_opens_the_csv_section_and_on_the_list_the_topic() {
     let (_held, mut w) = window_with_fixtures();

@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft ShapeSheet formulas: a parser and a printer for the formula language, without evaluation"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -14,4 +15,9 @@ workspace = true
 diacraft-units = { workspace = true }
 
 [dev-dependencies]
+diacraft-testkit-base = { workspace = true }
 proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/formula/it/main.rs"

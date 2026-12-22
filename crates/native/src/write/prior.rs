@@ -1,5 +1,29 @@
+//! The package a write copies from: its bytes and directory, and the names of its entries.
+
+use std::collections::HashMap;
+
+use diacraft_container::zip::{Archive, Entry, Method};
+
+use crate::decoded::{Decoded, EntryRecord, ExtraRecord};
+
+use super::Wanted;
+
+/// The package a write copies from: its bytes and directory, and the names of its entries.
+pub(super) struct Prior<'p> {
+    pub(super) bytes: &'p [u8],
+    pub(super) archive: Archive<'p>,
+    pub(super) index: HashMap<String, usize>,
+    pub(super) decoded: &'p Decoded,
+    /// The decoded page parts by the address of the model object, and the masters.
+    pub(super) pages: HashMap<usize, usize>,
+    pub(super) masters: HashMap<usize, usize>,
+    /// The parts of unknown roles it remembers, by name.
+    pub(super) extras: HashMap<&'p str, &'p ExtraRecord>,
+}
+
 impl Prior<'_> {
     /// The index of the entry `record` describes, when the previous package holds it as it was read: the same name, size and checksum.
+    pub(super) fn verified(&self, record: &EntryRecord) -> Option<usize> {
         let index = *self.index.get(&record.name)?;
         let entry = self.archive.entries().get(index)?;
         (entry.crc == record.crc && entry.size == record.size).then_some(index)
@@ -8,6 +32,7 @@ impl Prior<'_> {
     /// The index of the entry `record` describes **when it can be copied into this writer's package as it is**: the previous package holds it as it was read, **its headers are
     /// exactly the ones this writer writes** ([`headers_are_ours`]: a copy keeps them byte for byte, so another tool's date, extra fields, comment and attributes would come
     /// into a file the format says has none, 2.1), and its method is the wanted one (2.2, 2.6).
+    pub(super) fn copyable(&self, record: &EntryRecord, wanted: Wanted) -> Option<usize> {
         let index = self.verified(record)?;
         let method = headers_are_ours(self.bytes, self.archive.entries().get(index)?)?;
         match (wanted, method) {
@@ -17,6 +42,7 @@ impl Prior<'_> {
     }
 
     /// The method the previous package holds the entry `record` describes in, when it holds it as it was read.
+    pub(super) fn method_of(&self, record: &EntryRecord) -> Option<Method> {
         self.archive.entries().get(self.verified(record)?)?.compression()
     }
 }
@@ -58,3 +84,4 @@ fn headers_are_ours(bytes: &[u8], entry: &Entry) -> Option<Method> {
     want.extend_from_slice(name);
     let local = bytes.get(entry.local_offset..entry.data_offset)?;
     (local == want.as_slice() && entry.row_extra_and_comment(bytes) == Some((&[][..], &[][..]))).then_some(method)
+}

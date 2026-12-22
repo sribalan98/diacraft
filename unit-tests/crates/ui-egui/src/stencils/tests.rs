@@ -1,3 +1,6 @@
+use super::*;
+
+#[test]
 fn a_stencil_file_is_listed_with_its_ids_for_a_drop_its_icons_and_without_its_hidden_masters() {
     let list = json!({"stencils": [
         {"id": "basic", "name": "Basic Shapes", "builtin": true, "masters": [{"id": "rectangle", "name": "Rectangle", "width": 1.0, "height": 1.0, "hidden": false, "icon": null}]},
@@ -52,6 +55,7 @@ fn the_engines_own_stencils_are_listed_with_their_masters() {
     }
 }
 
+#[test]
 fn a_master_is_drawn_from_its_own_outline_and_a_diamond_from_its_four_corners() {
     let diamond = stencils_master("Diamond");
     let figure = figure_of(&diamond).expect("the engine has a diamond");
@@ -90,6 +94,7 @@ fn a_master_is_drawn_from_its_own_outline_and_a_diamond_from_its_four_corners() 
 fn batch_previews_keep_concavity_open_store_and_connector_direction() {
     let all = builtin();
     let master = |id: &str| all.iter().flat_map(|s| &s.masters).find(|m| m.id == id).unwrap();
+    // The first batch's level Data Flow with its solid arrowhead (a later revision slants the shipped one and gives it end 13): a test-only legacy master.
     let _legacy = diacraft_engine::stencil::synthetic::legacy::install();
     let shipped = master("gane-sarson.data-flow");
     let flow = &MasterInfo {
@@ -162,6 +167,8 @@ fn every_one_dimensional_master_the_engine_has_is_drawn_with_the_marks_its_list_
     assert!(seen >= 1, "the Data Flow is one");
 }
 
+/// A page with `count` rectangles grouped, and the group's `ID`.
+pub(super) fn grouped(count: usize) -> (Session, u32, u32) {
     let mut session = Session::new();
     session.execute("file.new", &json!({})).unwrap();
     let page = session.document().unwrap().pages.iter().next().unwrap().id;
@@ -212,9 +219,11 @@ fn a_white_fill_with_no_line_is_drawn_only_over_a_colour_or_alone() {
     }
 }
 
+pub(super) fn stencils_master(name: &str) -> MasterInfo {
     builtin().into_iter().flat_map(|s| s.masters).find(|m| m.name == name).unwrap()
 }
 
+pub(super) fn listed(id: &str, name: &str, masters: &[(&str, &str)], file: bool) -> serde_json::Value {
     json!({"id": id, "name": name, "builtin": !file, "masters": masters.iter().map(|(i, n)| json!({"id": i, "name": n, "width": 1.0, "height": 1.0})).collect::<Vec<_>>()})
 }
 

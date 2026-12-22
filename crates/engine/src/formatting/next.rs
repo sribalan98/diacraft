@@ -1,25 +1,13 @@
-//! The formatting the next shapes drawn take (the census's F388 and F390; owner ruling Q31, 2026-11-29).
+//! The formatting the next shapes drawn take: with nothing selected, the Font, Paragraph and Shape Styles controls set it,
+//! each press one undo step named after the control, and a shape already on the page is not changed.
 //!
-//! **What a press does with nothing selected**: the Font, Paragraph and Shape Styles controls set what the next shapes drawn take, each press one undo step named after the control,
-//! and a shape already on the page is not changed. Which cells hold it the census did not see, so the design is ours:
-//!
-//! * **Our rule: the place.** The formatting is a DiaCraft-owned default style: **ShapeSheet cells held in DiaCraft's own data**, the child [`NEXT_SHAPE_CHILD`] of the `Data`
-//!   element, written as a sheet is written (`Cell` elements with `N`, `V`, `U`, `E` and `F`, and `Section` elements of `Row`s of them), in DiaCraft's
-//!   namespace. It holds only what was set: direct cells (the fill, the line, the vertical alignment) and the cells of the rows of the sections a format writes ([`SECTIONS`]: `Character`
-//!   row 0, `Paragraph` row 0, the `User` row of a dash style, the stops of a gradient), at most [`MAX_NEXT_CELLS`]. **It is no style sheet of the drawing** (lead's ruling, 2026-11-29: other
-//!   programs must not list it among the drawing's styles), and **no shape is linked to it**: a shape drawn takes a copy of its cells, so a later press never changes a shape already drawn.
-//!   It travels with the drawing as DiaCraft's data does: `.diacraft` holds the whole model, a VSDX file holds it in DiaCraft's solution part, and an `.odg` file in DiaCraft's extension. A
-//!   cell the data holds that is not of that list (another section, a frame cell, an event) is not read.
-//! * **Our rule: what a press writes.** The press is made on a **probe**: the shape the Rectangle tool would draw now, on a page of a copy of the drawing that has the page's sheet and
-//!   background (so its theme and its scale) and no shape, with the page's theme put on it as a drawn shape takes it and the next shape's cells. The format commands' own code
-//!   (`format_shapes`, `format_text`) formats the probe, and each cell of the probe that the format changed or added is written into the data. So a press with nothing selected writes exactly
-//!   what the same press writes on a shape, a toggle reads what the next shape has, a step of the size or the indent goes from it, and a face or a line end's master the press needs is added to
-//!   the drawing as the press on a shape adds it.
-//! * **Our rule, provisional: which shapes take it.** A shape drawn with a tool of Drawing Tools (Rectangle, Ellipse, Line, Freeform, Arc and Pencil: `shape.draw`) takes the cells,
-//!   in the step that draws it, after the page's theme. A shape dropped from a stencil, pasted, inserted, or made by the Text, Connector or Text Block tool does not: the census drew a
-//!   rectangle, and whether a dropped shape takes it is still being checked (census). A path carried on with `continue` is not a new shape and takes nothing.
-//! * **What the controls show with nothing selected** is the probe's look ([`next_shape_look`]): the Font Size box shows 12 in a new drawing and 18 after 18 is set, and Bold shows pressed after
-//!   Bold.
+//! `docs/commands/format.md`, "Formatting with nothing selected", states the design, which is ours. A DiaCraft-owned default style
+//! held as ShapeSheet cells in DiaCraft's own data, the child [`NEXT_SHAPE_CHILD`] of the `Data` element, with only
+//! the direct cells and the rows of [`SECTIONS`] a format writes, at most [`MAX_NEXT_CELLS`]; it is no style sheet of the drawing, and a shape drawn
+//! takes a copy of its cells. A press formats a probe, the shape the Rectangle tool would draw now on a copy of the page, with the
+//! format commands' own code (`format_shapes`, `format_text`), and writes each cell the probe changed or added. A shape drawn with
+//! a tool of Drawing Tools (`shape.draw`) takes the cells in the step that draws it, after the page's theme. The controls show the probe's look
+//! ([`next_shape_look`]).
 
 use std::sync::Arc;
 
@@ -31,10 +19,10 @@ use crate::draw::pen::{self, Settings, Tool};
 use crate::draw::{Problem, require_shape, shape_mut};
 
 /// The child of DiaCraft's data that holds the next shape's cells.
-pub const NEXT_SHAPE_CHILD: &str = "next_shape";
+pub(crate) const NEXT_SHAPE_CHILD: &str = "next_shape";
 
 /// The most cells the next shape holds. The controls write a few dozen; a press that would pass this is refused in words, and a file's data is read up to it.
-pub const MAX_NEXT_CELLS: usize = 512;
+pub(crate) const MAX_NEXT_CELLS: usize = 512;
 
 /// The most formula nodes the read of the next shape's cells may parse, for all of them.
 const FORMULA_BUDGET: usize = 65_536;
@@ -46,7 +34,7 @@ const MOST_ELEMENTS: usize = 4 * MAX_NEXT_CELLS;
 /// gradient whose transparency is set, the tab stops a paragraph has).
 const SECTIONS: &[&str] = &["Character", "Paragraph", "User", "FillGradient", "LineGradient", "Tabs"];
 
-/// The cells of a drawn shape's frame and text block (`stencil/drawn.rs`), which no format writes: never taken from the probe or given to a shape.
+/// The cells of a drawn shape's frame and text block (`stencil/model/drawn.rs`), which no format writes: never taken from the probe or given to a shape.
 const FRAME_CELLS: &[&str] = &[
     "PinX",
     "PinY",
@@ -256,7 +244,7 @@ fn next_nodes(sheet: &Sheet) -> Vec<RawNode> {
 }
 
 /// What the next shape holds, as the writes that put it on a shape: at most [`MAX_NEXT_CELLS`]. Nothing where the drawing has none.
-pub fn next_cells(doc: &Document) -> Vec<(CellAddr, Cell)> {
+pub(crate) fn next_cells(doc: &Document) -> Vec<(CellAddr, Cell)> {
     held_cells(&next_sheet(doc), MAX_NEXT_CELLS)
 }
 
@@ -325,7 +313,7 @@ fn changed_cells(before: &Sheet, after: &Sheet) -> Vec<(CellAddr, Cell)> {
 /// Sets what the next shapes drawn take: `shape` and `text` are put on the probe of `page` as `shape.format` and `text.format` put them on a shape, and what they
 /// changed is written into DiaCraft's data. → whether the drawing changed: a press that changes nothing on the probe (Bold on a next shape that is bold) writes nothing. `follow` is
 /// Apply Theme to New Shapes, as [`next_shape_look`] takes it.
-pub fn format_next_shape(doc: &mut Document, page: u32, shape: &ShapeFormat, text: &TextFormat, follow: bool) -> Result<bool, Problem> {
+pub(crate) fn format_next_shape(doc: &mut Document, page: u32, shape: &ShapeFormat, text: &TextFormat, follow: bool) -> Result<bool, Problem> {
     let (mut copy, probe_page, id) = probe(doc, page, follow)?;
     let before = sheet_of(&copy, probe_page, id)?;
     if *shape != ShapeFormat::default() {
@@ -358,5 +346,5 @@ pub fn format_next_shape(doc: &mut Document, page: u32, shape: &ShapeFormat, tex
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/engine/src/formatting/next/tests.rs"]
+mod tests;

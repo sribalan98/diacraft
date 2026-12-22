@@ -11,17 +11,15 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, Section, Shape, Value};
 
-use super::super::{Units, length, length_formula, number_text, plain, put, row};
+use crate::stencil::{Units, length, length_formula, number_text, plain, put, row};
 
 /// The layer a drop of a gallery style puts its container on (M14).
-pub const LAYER: &str = "Container";
+pub(crate) const LAYER: &str = "Container";
 
 /// The size an empty container of a gallery style is made at in a metric drawing, in inches: 75 by 50 mm, to the nine places a drawing's cells hold, with an even last place so that a half of
 /// it is held exactly too.
 const METRIC_SIZE: (f64, f64) = (2.952_755_906, 1.968_503_938);
 
-/// The size an empty container of a gallery style is made at in a drawing of `units`, in inches: 75 by 50 mm, or 3 by 2 in.
-pub const fn size(units: Units) -> (f64, f64) {
 const TOP_FIRST: [(f64, f64); 12] = [
     (0.25, 1.0),
     (0.5, 1.0),
@@ -36,6 +34,7 @@ const TOP_FIRST: [(f64, f64); 12] = [
     (0.0, 0.5),
     (0.0, 0.75),
 ];
+
 const LEFT_FIRST: [(f64, f64); 12] = [
     (0.0, 0.25),
     (0.0, 0.5),
@@ -69,9 +68,6 @@ const REFERENCES: [Reference; 14] = [
     style("underline", "Intersection", (3.0, 0.125), 12.0, true),
 ];
 
-/// The reference of the gallery style `id`; `None` for a design or the phase style.
-pub fn of(id: &str) -> Option<&'static Reference> {
-
 /// The order of the twelve points: the spec's `1 (0.25, 1)` first, round clockwise, or its `1 (0, 0.25)` first, side by side.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Order {
@@ -81,7 +77,7 @@ enum Order {
 
 /// What a gallery style takes from its reference style.
 #[derive(Clone, Copy, Debug)]
-pub struct Reference {
+pub(crate) struct Reference {
     /// DiaCraft's style id.
     pub style: &'static str,
     /// The reference's universal name, the key a drawing's container of that style is recognised by; never shown.
@@ -99,7 +95,7 @@ pub struct Reference {
 
 impl Reference {
     /// The margin round the members in a drawing of `units`, in inches of paper.
-    pub fn margin_inches(&self, units: Units) -> f64 {
+    pub(crate) fn margin_inches(&self, units: Units) -> f64 {
         match units {
             Units::Metric => self.margin_mm / 25.4,
             Units::Us => self.margin_us,
@@ -155,25 +151,30 @@ impl Reference {
             }
         }
     }
+}
+
+/// The size an empty container of a gallery style is made at in a drawing of `units`, in inches: 75 by 50 mm, or 3 by 2 in.
+pub(crate) const fn size(units: Units) -> (f64, f64) {
     match units {
         Units::Metric => METRIC_SIZE,
         Units::Us => (3.0, 2.0),
     }
 }
+
 const fn style(style: &'static str, name: &'static str, (margin_mm, margin_us): (f64, f64), text_pt: f64, order_top: bool) -> Reference {
     let (sides_pt, ends_pt) = if text_pt > 11.0 { (6.0, 4.0) } else { (4.0, 4.0) };
     Reference { style, name, margin_mm, margin_us, text_pt, sides_pt, ends_pt, order: if order_top { Order::TopFirst } else { Order::LeftFirst } }
 }
 
+/// The reference of the gallery style `id`; `None` for a design or the phase style.
+pub(crate) fn of(id: &str) -> Option<&'static Reference> {
     REFERENCES.iter().find(|r| r.style == id)
 }
 
 /// The style nearest to the reference style of a master of this universal name, if it is one. A drawing that holds two masters of a name numbers the second (`Plain.14`).
-pub fn nearest_style(master: &str) -> Option<&'static str> {
+pub(crate) fn nearest_style(master: &str) -> Option<&'static str> {
     let name = unnumbered(master);
     REFERENCES.iter().find(|r| r.name.eq_ignore_ascii_case(name)).map(|r| r.style)
-}
-
 }
 
 /// `name` without the `.<digits>` a drawing numbers a second master of a name with.

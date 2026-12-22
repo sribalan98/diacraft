@@ -94,7 +94,7 @@
         </section>
         <section id="refused">
           <h2>When a change cannot be saved</h2>
-          <p>Some changes cannot be written into an OpenDocument file yet. Then Save writes nothing, a message names the change that cannot be written, and your drawing keeps all its changes. Choose one way out:</p>
+          <p>Some changes cannot be written into an OpenDocument file. Then Save writes nothing, a message names the change that cannot be written, and your drawing keeps all its changes. Choose one way out:</p>
           <ol>
             <li>Undo that change with Undo (Ctrl+Z, or ⌘Z on a Mac), then save again, or</li>
             <li>Save the drawing with Save As as a <code>.diacraft</code> file, which keeps every change.</li>
@@ -103,7 +103,8 @@
         </section>
         <section id="flat">
           <h2>Flat drawings</h2>
-          <p>A <code>.fodg</code> holds the drawing in one XML file. Save writes your changes back into that file, as a flat file, whatever it is called. Save As does not offer the flat type: it writes a <code>.diacraft</code> file, an <code>.odg</code> or <code>.otg</code> package, a diagram or a VSDX type, and leaves the <code>.fodg</code> as it was.</p>
+          <p>A <code>.fodg</code> holds the drawing in one XML file. Save writes your changes back into that file, as a flat file, whatever it is called.</p>
+          <p>Save As does not offer the flat type. It writes a <code>.diacraft</code> file, an <code>.odg</code> or <code>.otg</code> package, a diagram or a VSDX type, and leaves the <code>.fodg</code> as it was.</p>
         </section>
         <section id="templates">
           <h2>Templates</h2>
@@ -111,7 +112,8 @@
         </section>
         <section id="other-programs">
           <h2>Another program's save</h2>
-          <p>After you save a drawing as an <code>.odg</code>, a message may say that it holds behaviour that another program's save of the file would drop, such as shapes with formulas that read other shapes, or shapes with data rows. DiaCraft keeps them in the file, but another program that saves the file can drop them, give the shapes new numbers and route the connectors again. Keep a <code>.diacraft</code> copy of a drawing that other people edit elsewhere.</p>
+          <p>After you save a drawing as an <code>.odg</code>, a message may say that it holds behaviour that another program's save would drop. Examples are shapes with formulas that read other shapes, or shapes with data rows.</p>
+          <p>DiaCraft keeps them in the file. Another program that saves the file can drop them, give the shapes new numbers and route the connectors again. Keep a <code>.diacraft</code> copy of a drawing that other people edit elsewhere.</p>
           <p>A drawing that came from a VSDX file or a <code>.diacraft</code> file is written as a whole new <code>.odg</code>. What it holds that an OpenDocument drawing has no place for is kept inside the file in DiaCraft's own way, and a card says so after the save. See <a href="/help/save-across-formats.html">Save in another format</a>.</p>
         </section>
         <section id="signatures">

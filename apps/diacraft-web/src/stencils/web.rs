@@ -1,4 +1,4 @@
-//! The browser's side of the stencil files: fetching a stencil's file from `stencils/` beside the app when the window asks for it. It exists on `wasm32` only, and is, with `web_assets.rs`,
+//! The browser's side of the stencil files: fetching a stencil's file from `stencils/` beside the app when the window asks for it. It exists on `wasm32` only, and is, with `assets/web.rs`,
 //! a place that touches the browser. `stencils.rs` holds what does not need a browser (the address, the queue of at most four fetches, the check against the engine's index).
 //!
 //! **Same origin, and nothing else.** The address is relative to the page's folder (`stencils::address`), so the page's content security policy keeps `connect-src 'self'`, and the request sends
@@ -19,10 +19,12 @@ use js_sys::{Reflect, Uint8Array};
 use wasm_bindgen::{JsCast as _, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
+use crate::files::web::{call, call_async, describe};
 use crate::stencils::{self, Queue};
-use crate::web_files::{call, call_async, describe};
+
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
+}
 
 /// Where one stencil's file stands in the page.
 enum Slot {
@@ -160,7 +162,7 @@ async fn fetch(want: &Want) -> Result<Arc<[u8]>, Why> {
         let Some(room) = bytes.get_mut(at..to) else { return Err(Why::OtherVersion) };
         piece.copy_to(room);
     }
-    let digest = match crate::web_assets::digest(&window, &bytes).await {
+    let digest = match crate::assets::web::digest(&window, &bytes).await {
         Ok(found) => found,
         // The browser has the means and they failed: the download is not vouched for.
         Err(words) => return Err(Why::Unreadable(format!("its file could not be checked ({words})"))),

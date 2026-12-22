@@ -1,12 +1,13 @@
-//! The namespace that builds made before the first public release wrote, `urn:io.github.one_bit.diacraft:extension`, is **not DiaCraft's** (the owner's ruling of
-//! 2026-12-05: no compatibility with older DiaCraft before 1.0.0). Data in it is another program's: it is not read, and a save that changes nothing leaves it as it was.
+//! The namespace that builds made before the first public release wrote, `urn:io.github.one_bit.diacraft:extension`, is **not DiaCraft's** (no
+//! compatibility with older DiaCraft before 1.0.0). Data in it is another program's: it is not read, and a save that changes nothing leaves it as it
+//! was.
 
 use diacraft_doc::SnapWords;
 use diacraft_odg::{Limits, OriginalPackage, WriteOptions, read, write_with};
 
-use crate::docfile_cost::package_with;
-use crate::flat::Flat;
-use crate::write_core::{drawing_of, open_bytes};
+use crate::ext::docfile_cost::package_with;
+use crate::package::flat::Flat;
+use crate::write::plan::write_core::{drawing_of, open_bytes};
 
 const OLD: &str = "urn:io.github.one_bit.diacraft:extension";
 

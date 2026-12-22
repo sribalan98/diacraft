@@ -1,3 +1,4 @@
+use super::*;
 
 /// Texts that are a version, each with its three numbers.
 const VERSIONS: &[(&str, (u32, u32, u32))] = &[
@@ -93,6 +94,8 @@ fn a_version_is_three_numbers() {
     assert!(version_of(env!("CARGO_PKG_VERSION")).is_some(), "the build's own version reads");
     assert!(version_of("0.2.10") > version_of("0.2.9"), "numbers compare as numbers");
 }
+
+#[test]
 fn a_version_is_read_by_its_runs_dots_and_tail() {
     for (text, numbers) in VERSIONS {
         assert_eq!(version_of(text), Some(*numbers), "{text:?}");

@@ -1,3 +1,5 @@
+//! Read delimited text: the records of a CSV, a TSV or a text file with any one delimiter, as rows of cells of the first record's width.
+
 use crate::{Cell, Error, MAX_CELLS, MAX_COLUMNS, MAX_FIELD_CHARS, MAX_ROWS};
 
 /// The most bytes a delimited cell holds: a field of [`MAX_FIELD_CHARS`] four-byte characters, with room for the quotes a writer adds.
@@ -147,5 +149,5 @@ fn push(s: &mut String, ch: char) -> Result<(), Error> {
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../kani-tests/crates/data/src/delimited/kani_proofs.rs"]
+mod kani_proofs;

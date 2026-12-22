@@ -1,3 +1,18 @@
+//! Relationship ids in the markup a shape keeps whole: a `ForeignData` on a shape whose `Type` is not `Foreign` is not read
+//! but kept (`Shape::passthrough`), and its `Rel` still names a row of the part the shape is in.
+//!
+//! A part a save makes for a page that had none (`page_rows.rs`: a copy of a page) must have that row, or the copy shows nothing, so every
+//! relationship id in a shape's kept markup gets its row ([`ids_of`]). A relationship id is an attribute whose local name is `id` and whose prefix is
+//! bound to the relationships namespace where it is written ([`is_rel_id`]): by the nearest declaration of the prefix on the way down from the root of
+//! the part, as the page keeps it, and for `r` with none by the root the writer makes, which binds `r` to it (`model::root_attrs`). The spelling is
+//! the file's. The declarations in force are a chain of [`Frame`]s that share what the model holds, so the walk's stack holds one pointer for each
+//! element waiting; every element, attribute and declaration looked at and every entry copied is counted (`work::kept_steps`, `work::kept_entries_copied`).
+
+mod found;
+mod frame;
+
+use found::Found;
+pub(super) use frame::Frame;
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -12,6 +27,11 @@ use crate::ns::NS_REL;
 /// written as they are.
 pub(super) const MAX_IDS_PER_NODE: usize = 16;
 
+/// What a prefix is bound to.
+enum Bound<'a> {
+    To(&'a str),
+    /// No declaration of it is among the [`MAX_LOOKUP`](crate::write::foreign::page_rows::kept::frame::MAX_LOOKUP) innermost.
+    Undeclared,
 }
 
 /// A relationship id of a shape's kept markup: the place of the node it is in among the shape's kept nodes, and the id, as the model holds it.
@@ -160,3 +180,5 @@ fn rename_in(el: &RawElement, renames: &HashMap<Arc<str>, Arc<str>>, parent: &Rc
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/vsdx/src/write/foreign/page_rows/kept/tests.rs"]
+mod tests;

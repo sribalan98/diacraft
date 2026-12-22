@@ -1,3 +1,6 @@
+//! Which sections are open, and the one to bring into view the next time the tab is drawn.
+
+use super::FillLineSection;
 
 /// Which sections are open, and the one to bring into view the next time the tab is drawn.
 #[derive(Clone, Copy, Debug)]
@@ -22,9 +25,12 @@ impl FillLineFolds {
     }
 
     pub(crate) fn is_open(&self, section: FillLineSection) -> bool {
+        self.open.get(section.place()).copied().unwrap_or(false)
+    }
+}
+
 impl Default for FillLineFolds {
     fn default() -> Self {
         FillLineFolds { open: [true; FillLineSection::ALL.len()], reveal: None }
     }
 }
-

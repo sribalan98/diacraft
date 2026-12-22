@@ -58,6 +58,12 @@ fn a_refusal_is_said_without_the_commands_name() {
 }
 
 #[test]
+fn a_refusal_past_the_steps_is_said_as_any_other_refusal_is() {
+    let past = EngineError::PastSteps { cmd: "sheet.set_cell".to_owned(), msg: "the page is too large to recalculate".to_owned() };
+    assert_eq!(refusal_words(&past), "the page is too large to recalculate");
+}
+
+#[test]
 fn a_change_of_the_text_takes_the_fault_and_the_refusal_away() {
     let mut edit = EditState::new(Sel::Header { section: "A".to_owned() }, "Width".to_owned(), "length".to_owned(), "1/".to_owned(), true);
     edit.dirty = false;

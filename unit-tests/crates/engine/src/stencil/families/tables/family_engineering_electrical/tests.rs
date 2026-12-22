@@ -1,24 +1,23 @@
 //! The electrical engineering family held to `/`: each master as the catalogue builds it, every formula a number, every fill closed,
 //! its points, handles, locks and `User` rows where its spec records them (M7, M8, M9, M12), its look drawn by its own builder, and no word of it naming a standard.
 //! `facts.rs` is a transcription of those fields and the drawing code reads them separately, so a place the drawing computes and the table says is a real check; the vectors
-//! of each spec's M20 are checked through the commands in `tests/it/engineering_electrical.rs`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! of each spec's M20 are checked through the commands in `integration-tests/crates/engine/it/stencil/families/engineering_electrical.rs`.
+
+mod product;
 
 use std::collections::BTreeMap;
 
-use super::all;
+use super::fixtures::all;
 use super::look::{Class, Ee};
 use crate::stencil::family_general::figure::harness_tests::{self as harness, Built};
 use crate::stencil::family_general::figure::leaving;
 
-mod product;
 /// The most `Geometry` sections a Shapes window tile draws of one sheet that are shown, out of the first it looks at.
 const TILE_SECTIONS: usize = 8;
 const TILE_LOOKED_AT: usize = 64;
 
 /// The names of standards no shipped word may hold, as whole words in any letter case.
 const STANDARDS: [&str; 4] = ["iec", "ieee", "ansi", "iso"];
-
 
 /// Runs `check` over every master the family draws, built for a page of either units, and gathers what is wrong.
 fn every(check: impl Fn(&Ee, &mut Built) -> Vec<String>) -> Vec<String> {
@@ -234,7 +233,7 @@ fn no_name_search_word_tip_or_title_of_the_family_names_a_standard() {
             bad.push(format!("{id}: its title {title:?}"));
         }
     }
-    let help = include_str!("../../../../../help/topics/shapes/electrical-diagrams.md");
+    let help = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../help/topics/shapes/electrical-diagrams.md"));
     if names_a_standard(help) {
         bad.push("the help topic names a standard".to_owned());
     }

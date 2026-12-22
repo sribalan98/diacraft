@@ -1,3 +1,15 @@
+//! Saving across the VSDX and OpenDocument formats: a drawing read from a VSDX file saved as an `.odg` or an `.otg`, and one read from an `.odg`
+//! saved as one of the six VSDX types, each by the model writer of the target. **Nothing is stripped**: the model holds each format's data tagged
+//! with its format, each writer writes its own, and what the target cannot say rides in its carrier. The rules are in `docs/commands/file.md`
+//! and `docs/design/native-format.md` "Saving to a VSDX or OpenDocument file".
+//!
+//! * `hold` finds the macro project and the embedded objects a person may leave out ([`Options`]: options, never requirements), and `dropped` keeps
+//!   them out of every later save into the file a Save As wrote. `onto` makes the copy a model writer is given, with `fields`, `text_rows` and
+//!   `natively`; `classes` and [`note`] name what the file carries.
+//! * After a save across to VSDX the drawing becomes the model the file reads as when that holds everything the drawing did (`adopts`,
+//!   `adopts_by_working_file`); otherwise it is kept as it is, and a later save into the file says in words what it cannot write.
+
+pub mod note;
 
 pub(crate) mod classes;
 pub(crate) mod connector_text;
@@ -44,6 +56,7 @@ impl Options {
 /// `signatures` is how many digital signatures the file holds that no longer match it.
 pub(crate) fn carried_into_vsdx(doc: &diacraft_doc::Document, writer: diacraft_vsdx::Carried, signatures: u32) -> Result<Carried, &'static str> {
     let rides = writer.items > 0 || writer.parts > 0;
+    let mut found = if rides { classes::into_vsdx(doc, &writer)? } else { classes::Classes::default() };
     if rides && found.is_empty() {
         found.catch_all();
     }
@@ -69,6 +82,12 @@ pub(crate) fn carried_into_odg(doc: &diacraft_doc::Document, notes: &[diacraft_o
     Carried { classes: words, document_level, macros, objects, signatures_stale: signatures }
 }
 
+/// **A save across to a VSDX type refuses what a save of the drawing as an `.odg` refuses**, for a drawing that holds the data of an `.odg` (it was
+/// read from one, or from a `.diacraft` file made of one): **the `.odg` model writer's own rule** (`diacraft_odg::model_refusal`), which that writer
+/// calls too, so the two cannot drift. Without it the crossing (`.odg` to `.diacraft` to VSDX to `.diacraft` to `.odg`) would finish where the plain
+/// visit refuses (65 trips measured), and lose frames, pictures, tables, objects and paragraphs with no word. A VSDX drawing (one that holds no
+/// `.odg`'s data) is no crossing of this kind and is not judged here: its pictures are the VSDX writer's to write. → the words of the refusal, with
+/// the way out.
 pub(crate) fn crossing_refusal(doc: &diacraft_doc::Document) -> Option<String> {
     let holds_odf = doc.ext.get().is_some_and(|data| data.odf != diacraft_doc::OdfDoc::default());
     if !holds_odf {
@@ -151,3 +170,5 @@ pub(crate) fn style_link_words(doc: &diacraft_doc::Document) -> Result<Option<St
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/io/across/tests.rs"]
+mod tests;

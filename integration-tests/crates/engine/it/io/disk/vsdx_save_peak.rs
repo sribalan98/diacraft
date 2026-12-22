@@ -1,18 +1,7 @@
-//! The re-review's item 5: **the peak of the save of a `.vsdx` that the reader made.** The writer makes the file and then **reads it back** to check it, which holds
-//! a second copy of the drawing beside the first: at 70,000 shapes over three pages that is 2.7 GiB, and at 76,000 it is more than the 3,000,000 KiB a process has. The save refuses a drawing
-//! whose peak would pass it, in words, before it makes anything; a drawing of what fits is saved. Each case runs in a child under `ulimit -v 3000000`.
-//!
-//! **Priced a node of a map of cells at the law of the memory tests** (the bytes asked for, an eighth of them for mimalloc's size classes and 24: 1,344 bytes
-//! where glibc's chunk was 1,168), and a shape of these holds nine such nodes, so the save's estimate of the drawing and its copy is about a tenth higher: the most it saves is 69,000
-//! shapes over three pages (2,650 MiB of address space at the peak), and 70,000 are refused (an estimate of 2,891 MiB against the 2,883 a save may hold), where 76,000 were saved before.
-//!
-//! **Counted the tree of each formula in that estimate** (128 bytes a node, as an open is charged): a shape of these holds twelve formulas, and the count of 69,000 of them rose
-//! by about 200 MiB, to 1,283. The estimate is the sum of the drawing and its copy and 350 MiB, fitted to the peaks measured again (20,000 shapes: 981 MiB; 40,000: 1,641; 50,000: 2,005; 58,000:
-//! 2,389), so the most it saves is 68,000 shapes (2,877 MiB against the 2,883) and 69,000 are refused: the trees were in the factor of 8/7 that went.
-//!
-//! **The reader charges a shape of this kind at least what the engine's count gives it** (a cell of the first leaf, a node of cells at the law's figure, which is about 4 percent
-//! more than it charged), so that a drawing of 80,000 of them, which the reader admitted and the save refused, is refused where it is opened, in words (`too_much_memory`), and a drawing of 69,000
-//! is the one the reader reads and the save refuses.
+//! **The peak of the save of a `.vsdx` that the reader made.** The writer makes the file and then **reads it back** to check it, which holds a second
+//! copy of the drawing beside the first: at 70,000 shapes over three pages that is 2.7 GiB, and at 76,000 more than the 3,000,000 KiB a process has.
+//! The save refuses a drawing whose peak would pass it, in words, before it makes anything; a drawing of what fits is saved. Each case runs in a
+//! child under `ulimit -v 3000000`. [`vsdx_save_peak_child`] holds how the estimate is priced.
 #[cfg(target_os = "linux")]
 use std::process::Command;
 use std::time::Instant;
@@ -20,16 +9,18 @@ use std::time::Instant;
 use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 
 const SCENARIO: &str = "ENGINE_VSDX_SAVE_PEAK_SHAPES";
 
 /// The most shapes over three pages a save admits (the save's estimate of the drawing and its copy against the address space, in the figures of the engine's count).
 const SAVED_AT_MOST: usize = 68_000;
 
-/// The shapes over three pages the reader admits at the least: a drawing of this many is read, and the save is what refuses it (the reader admitted 80,000 of them, and charges
-/// a shape of this kind at least what the engine's count gives it now, about 4 percent more, which refuses 80,000).
+/// The shapes over three pages the reader admits at the least: a drawing of this many is read, and the save is what refuses it (the reader charges
+/// a shape of this kind at least what the engine's count gives it, about 4 percent more, which refuses 80,000).
 const READ_AT_LEAST: usize = 69_000;
+
+const BESIDE: &str = "ENGINE_VSDX_BESIDE";
 
 /// A line of `/proc/self/status`, in kibibytes.
 fn status_kib(key: &str) -> u64 {
@@ -61,6 +52,13 @@ fn shape(i: usize) -> String {
     )
 }
 
+/// **A node of a map of cells is priced at the law of the memory tests** (the bytes asked for, an eighth of them for mimalloc's size classes and 24:
+/// 1,344 bytes), and a shape of these holds nine such nodes, so the save's estimate is about a tenth higher. **The tree of each formula is counted**
+/// (128 bytes a node, as an open is charged): a shape of these holds twelve formulas, and the estimate is the sum of the drawing and its copy and 350
+/// MiB, fitted to the peaks measured (20,000 shapes: 981 MiB; 40,000: 1,641; 50,000: 2,005; 58,000: 2,389), so the most it saves is 68,000 shapes
+/// (2,877 MiB against the 2,883) and 69,000 are refused. **The reader charges a shape of this kind at least what the engine's count gives it** (about
+/// 4 percent more than it would otherwise), so a drawing of 80,000 is refused where it is opened (`too_much_memory`), and one of 69,000 is read and
+/// its save refused.
 #[test]
 #[ignore = "run by the tests below under `ulimit -v`; alone it needs the number of shapes in the environment"]
 fn vsdx_save_peak_child() {
@@ -112,7 +110,7 @@ fn vsdx_save_peak_child() {
 #[cfg(target_os = "linux")]
 fn run(shapes: usize) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact vsdx_save_peak::vsdx_save_peak_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact io::disk::vsdx_save_peak::vsdx_save_peak_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, shapes.to_string()).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("peak: no abort"), "{shapes}: {text}");
@@ -138,8 +136,6 @@ fn a_vsdx_of_sixty_nine_thousand_shapes_is_read_and_refused_in_words_at_the_save
 fn a_vsdx_of_eighty_thousand_shapes_is_refused_in_words_at_the_save_and_does_not_run_out_of_address_space() {
     run(80_000);
 }
-
-const BESIDE: &str = "ENGINE_VSDX_BESIDE";
 
 /// The `.vsdx` of `n` shapes over three pages, written to `dir` as `name`.
 fn vsdx_file(dir: &Dir, name: &str, n: usize) -> String {
@@ -185,7 +181,7 @@ fn vsdx_beside_child() {
 #[cfg(target_os = "linux")]
 fn run_beside(a: usize, c: usize) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact vsdx_save_peak::vsdx_beside_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact io::disk::vsdx_save_peak::vsdx_beside_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(BESIDE, format!("{a}:{c}")).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("beside: no abort"), "{a}:{c}: {text}");
@@ -202,6 +198,6 @@ fn a_vsdx_of_forty_thousand_shapes_opens_beside_a_session_that_saved_a_drawing_o
 #[test]
 #[cfg(target_os = "linux")]
 fn a_vsdx_of_twenty_thousand_shapes_opens_beside_a_session_that_saved_a_drawing_of_sixty_seven_thousand() {
-    // 70,000 before a change, and 68,000 before a change, whose save the estimate now refuses (see the module's documentation).
+    // With the formula trees counted and the reader's charge, a save of 68,000 is refused and 67,000 fits (see the module's documentation).
     run_beside(67_000, 20_000);
 }

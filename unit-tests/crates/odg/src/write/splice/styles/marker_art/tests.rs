@@ -2,12 +2,20 @@
 //! the pieces of R29, which are the oracle: a point is in a mark when it is in any of the pieces, and the path must fill alike by the even-odd and the
 //! nonzero rule.
 
-use super::*;
+use super::super::super::styles::marker_art::*;
+
+const TABLE: &str = include_str!("tests.tsv");
+
 /// The band classes the table is made at.
 const PINNED_BANDS: [u32; 11] = [1, 5, 10, 23, 30, 45, 60, 66, 75, 90, 99];
 
-
 type F = (f64, f64);
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
 
 /// The subpaths of a path of `M`, `L`, `C` and `Z`, curves flattened into 40 lines each.
 fn parse(d: &str) -> Vec<Vec<F>> {
@@ -124,15 +132,8 @@ fn odg_styles_a_band_wider_than_the_inradius_leaves_the_whole_triangle() {
 fn odg_styles_a_crossbar_is_united_with_the_spine_that_puts_the_top_of_the_box_on_the_vertex() {
     let b = built(24, 23);
     assert_eq!(b.view_box, "0 0 1500 1615");
-    for (x, y, filled) in [
-        (750.0, 700.0, true),
-        (300.0, 1500.0, true),
-        (300.0, 700.0, false),
-        (300.0, 1350.0, false),
-        (640.0, 5.0, true),
-        (630.0, 5.0, false),
-        (870.0, 5.0, false),
-    ] {
+    for row in rows("crossbar", 7) {
+        let (x, y, filled) = (row.f64("x"), row.f64("y"), row.bool("want"));
         assert_eq!(fills(&b, x, y), filled, "({x}, {y})");
     }
     // The bar spans y 1385 to 1615 and the spine x 635 to 865 from y 0: one contour, a T upside down.
@@ -274,7 +275,7 @@ fn every_marker_is_within_its_bounds_with_whole_numbers_and_the_spread_of_its_nu
             let size = view(&b);
             assert_eq!((size[0], size[1]), (0, 0), "{n}/{band}");
             // The width is the number's spread, in thousandths.
-            let spread = crate::read::props::spread(n).unwrap();
+            let spread = crate::read::styling::props::spread(n).unwrap();
             assert_eq!(size[2], (spread * 1000.0).round() as i64, "number {n} band {band}: {}", b.view_box);
             assert!(b.d.len() <= MOST_PATH_BYTES, "{n}/{band}: {} bytes", b.d.len());
             // Every number of the path is a whole number within the box.
@@ -486,7 +487,7 @@ fn zz_write_the_pinned_table() {
 #[test]
 fn the_box_and_the_area_of_every_number_at_eleven_band_classes_are_the_pinned_ones() {
     let lines = pinned_lines();
-    let pinned: Vec<&str> = include_str!("pinned.txt").lines().collect();
+    let pinned: Vec<&str> = include_str!("../../../../../../../../crates/odg/src/write/marker_art/pinned.txt").lines().collect();
     assert_eq!(lines.len(), pinned.len());
     for (got, want) in lines.iter().zip(&pinned) {
         assert_eq!(got, want);
@@ -675,34 +676,16 @@ fn a_point_is_inside_a_polygon_by_its_winding_and_on_its_edge_counts() {
     assert!(!inside(&u, (3, 4)));
     // A point level with corners of the polygon (the rule for a corner on the ray is the same on both sides of it): a diamond's middle row, a notched hexagon's.
     let diamond = [(0, 0), (4, 4), (0, 8), (-4, 4)];
-    for (at, want) in [
-        ((1, 4), true),
-        ((-1, 4), true),
-        ((0, 4), true),
-        ((3, 4), true),
-        ((5, 4), false),
-        ((-5, 4), false),
-        ((2, 0), false),
-        ((2, 8), false),
-        ((1, 1), true),
-    ] {
+    for row in rows("diamond", 9) {
+        let (at, want) = ((row.i64("x"), row.i64("y")), row.bool("want"));
         assert_eq!(inside(&diamond, at), want, "{at:?}");
         let mut flipped = diamond.to_vec();
         flipped.reverse();
         assert_eq!(inside(&flipped, at), want, "{at:?} the other way");
     }
     let hex = [(0, 0), (6, 0), (8, 3), (6, 6), (0, 6), (-2, 3)];
-    for (at, want) in [
-        ((1, 3), true),
-        ((7, 3), true),
-        ((-1, 3), true),
-        ((9, 3), false),
-        ((-3, 3), false),
-        ((3, 3), true),
-        ((3, 0), true),
-        ((3, 7), false),
-        ((3, -1), false),
-    ] {
+    for row in rows("hex", 9) {
+        let (at, want) = ((row.i64("x"), row.i64("y")), row.bool("want"));
         assert_eq!(inside(&hex, at), want, "{at:?}");
     }
     // The same polygon running the other way has winding -1 and is inside as well.
@@ -955,54 +938,8 @@ fn a_disc_is_four_cubic_curves_and_a_polygon_a_run_of_lines_moved_to_the_corner(
 #[test]
 fn each_number_is_the_list_of_pieces_gives_it() {
     // The pieces of each number at band 0.23: bars, spines, discs, bands and solid forms, counted.
-    let counts: [(u32, usize); 45] = [
-        (1, 2),
-        (2, 1),
-        (3, 2),
-        (4, 1),
-        (5, 1),
-        (6, 1),
-        (7, 2),
-        (8, 1),
-        (9, 2),
-        (10, 1),
-        (11, 1),
-        (12, 2),
-        (13, 1),
-        (14, 1),
-        (15, 1),
-        (16, 1),
-        (17, 1),
-        (18, 1),
-        (19, 1),
-        (20, 1),
-        (21, 1),
-        (22, 1),
-        (23, 2),
-        (24, 2),
-        (25, 3),
-        (26, 4),
-        (27, 2),
-        (28, 4),
-        (29, 2),
-        (30, 3),
-        (31, 3),
-        (32, 4),
-        (33, 5),
-        (34, 2),
-        (35, 3),
-        (36, 4),
-        (37, 5),
-        (38, 2),
-        (39, 2),
-        (40, 2),
-        (41, 1),
-        (42, 1),
-        (43, 3),
-        (44, 3),
-        (45, 5),
-    ];
-    for (n, count) in counts {
+    for row in rows("counts", 45) {
+        let (n, count) = (u32::try_from(row.i64("n")).unwrap(), usize::try_from(row.i64("count")).unwrap());
         assert_eq!(pieces(n, 0.23).unwrap().len(), count, "number {n}");
     }
     assert!(pieces(0, 0.23).is_none() && pieces(46, 0.23).is_none() && pieces(254, 0.23).is_none());

@@ -1,22 +1,19 @@
-//! Insert Legend: a legend of the data graphics the page shows,
-//! built from the parts of the hidden stencil `data-legend` (`stencil/family_galleries.rs`).
+//! Insert Legend: a legend of the data graphics a page shows, built from the parts of the hidden stencil `data-legend`
+//! (`stencil/families/drawn/family_galleries.rs`).
 //!
-//! * One **outer list** holds one **field container** for each field an item of a definition in use on the page shows, in the order the fields first
-//!   appear in those definitions (a definition is in use when a shape of the page names it, the shapes in the order of the page). A field container holds the field's name as its heading and an
-//!   **inner list** of its entries. The parts are shapes of the page's own list: the lists and the containers hold their members by their `Relationships` cells, as any list and container does
-//!   (`draw/container`), so a part may be selected, edited, moved and deleted as the specification says. A field that only a Data Bar shows still has its container and its inner list, with no entry.
-//! * Our rule, **provisional** until the reference's entries are read: census ask 4. A **Color by Value** item gives a swatch of each assignment's colour, labelled by the
-//!   assignment's value, or for a range by `<bottom> to <top>`. An **Icon Set** item gives an icon entry for each rule that is not [Not Used], labelled by the rule's operator and its operands,
-//!   such as `greater than 50` and `between 10 and 20`. A **Text** item gives a text entry labelled by its style. A **Data Bar** gives none. The DiaCraft designs, which a definition does not hold,
-//!   are not in a legend.
-//! * Our rule: the lists of the legend stencil are laid out by no rule of the program that the specification gives, and the layout of a list of anything but lanes is built here. The
-//!   field containers lie side by side (Horizontal) or one under the next (Vertical) with no space between, as `User.msvSDListDirection` of the outer list says (0 or 2); the containers
-//!   are as tall (Horizontal) or as wide (Vertical) as the biggest. A container keeps the margin and the heading band the stencil gives, its inner list fills what is left, and the entries lie in the
-//!   inner list one under the next with the spacing the stencil gives, each as wide as the list. The layout is made once, when the legend is inserted: **a legend is static** and later edits
-//!   of its parts are no layout again.
-//! * Our rule: the specification does not say where a legend goes. It stands to the right of everything the page holds, its top at the top of that, and the page grows to take it in
-//!   when it has Auto Size on. A second legend stands to the right of the first.
-//! * At most [`MAX_FIELDS`] field containers and [`MAX_ENTRIES`] entries; a page that shows more is refused in words.
+//! The rules are in `docs/commands/data.md`, "Data graphic legend": the parts, the entries, the layout, made
+//! once when the legend is inserted, the place and the bounds, [`MAX_FIELDS`] and [`MAX_ENTRIES`].
+//! The parts are shapes of the page's own list, tied by their `Relationships` cells as any list and container is
+//! (`draw/container`), and the outer list's `User.msvSDListDirection` says which way the field containers lie.
+
+mod box4;
+mod direction;
+mod mark;
+
+pub use direction::Direction;
+
+use self::box4::Box4;
+use self::mark::Mark;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -52,7 +49,7 @@ const LABEL_ROW: &str = "msvDGLegendText";
 const DIRECTION_ROW: &str = "msvSDListDirection";
 /// The `User` row that says which part of the legend a shape is.
 const ROLE_ROW: &str = "msvDGLegendShapeType";
-/// The title of the outer list (census ask 4).
+/// The title of the outer list.
 const TITLE: &str = "Legend";
 /// The role of the entry a Data Bar gives and the value its sample shows (DiaCraft's own: the reference's role of it is not read).
 const BAR_ROLE: &str = "DataBarItem";
@@ -78,9 +75,6 @@ const LABEL_PAD: f64 = 0.08;
 const HEADING_LETTER: f64 = 0.088;
 const HEADING_PAD: f64 = 0.12;
 
-    fn list_direction(self) -> &'static str {
-enum Mark {
-    fn master(&self) -> &'static str {
 /// One entry of a legend, as the page's data graphics ask for it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct EntryPlan {
@@ -95,6 +89,7 @@ struct FieldPlan {
     entries: Vec<EntryPlan>,
 }
 
+// ---- the layout ---------------------------------------------------------------------------------------------------------------
 
 /// What one field of a legend needs: the width its heading needs, and the width and height of each entry, in drawing units.
 #[derive(Clone, Debug, PartialEq)]
@@ -209,7 +204,7 @@ fn rule_label(rule: &Rule) -> String {
     clean(&said)
 }
 
-/// The entries one item gives.
+/// The entries one item gives (DiaCraft's own until the reference's entries are read).
 fn entries_of(item: &Item) -> Vec<EntryPlan> {
     match item.kind {
         ItemType::ColorByValue => item
@@ -246,7 +241,7 @@ fn plan_of(doc: &Document, page: u32) -> Result<Vec<FieldPlan>, Problem> {
             continue;
         }
         let Some(held) = definition::find(doc, &host.definition) else { continue };
-        // The Color by Value items come first, then the others in the order of the list: the census read a field of a Color by Value item (Status) before the field of the icon set and the bar made after it.
+        // The Color by Value items come first, then the others in the order of the list: the reference shows a field of a Color by Value item (Status) before the field of the icon set and the bar made after it.
         let mut items: Vec<&Item> = held.items.iter().collect();
         items.sort_by_key(|item| item.kind != ItemType::ColorByValue);
         for item in items {
@@ -277,19 +272,6 @@ fn plan_of(doc: &Document, page: u32) -> Result<Vec<FieldPlan>, Problem> {
     Ok(wanted)
 }
 
-// ---- the layout ---------------------------------------------------------------------------------------------------------------
-struct Box4 {
-    left: f64,
-    bottom: f64,
-    width: f64,
-    height: f64,
-}
-
-impl Box4 {
-    fn top(self) -> f64 {
-        self.bottom + self.height
-    }
-}
 /// The size in drawing units of the room a field's container needs: its width and its height.
 fn natural_of(need: &Need, k: f64) -> (f64, f64) {
     let (margin, band, spacing) = (MARGIN * k, BAND * k, SPACING * k);
@@ -638,25 +620,9 @@ pub(crate) fn insert(doc: &mut Document, page: u32, direction: Direction, above:
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data_graphic/legend/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-    //! The room a field of a legend needs.
-    //!
-    //! * `natural_of`: the room of a field's container is finite, holds the narrowest list and its margins, the heading band and the margins, and each entry with the margins
-    //!   round it; a field of no entry gets the empty list. The sizes are whole sixty-fourths of an inch picked from short lists by a symbolic index, at 1, 96 and 25.4
-    //!   drawing units to the inch, and a field has 0 to 3 entries.
-    //!
-    //! Out of reach: `lay_out`. Its harnesses, one for each direction, each number of drawing units to the inch (1 and 96) and each axis, over two fields
-    //! of 0 to 2 entries of picked sizes, ran CBMC out of memory (20 GB) in its propositional reduction, and so did their one smaller retry (1 or 2 entries of two sizes,
-    //! one place for the corner); they are in commit 93c45bcc2. An exact model of the sums in binary64 finds that two edges that meet, worked out by different sums, can
-    //! differ by a few units in the last place, as the band (0.295 in) and the spacing (1.5 mm) are not sums of powers of two (a finding).
-    //!
-    //! By reading: `entry_width` is never below `natural` (`natural.max(whole)`, and `max` gives `natural` when `whole` is NaN); `clean` turns every control character into
-    //! a space and keeps at most [`MAX_LABEL_CHARS`] characters (`take`).
-    use super::*;
-}
+#[path = "../../../../../kani-tests/crates/engine/src/draw/data_graphic/legend/kani_proofs.rs"]
+mod kani_proofs;

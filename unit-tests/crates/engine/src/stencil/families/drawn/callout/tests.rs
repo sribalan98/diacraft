@@ -27,6 +27,7 @@ fn every_look_draws_at_least_one_path_and_every_row_is_a_move_a_line_an_arc_or_a
         let figure = paths(look);
         assert!(!figure.is_empty(), "{}", style.id);
         for path in figure {
+            assert!(matches!(path.rows.first(), Some(G::Move(..) | G::Ellipse { .. })), "{}: a path begins with a move or is an ellipse", style.id);
         }
     }
 }
@@ -46,6 +47,7 @@ fn a_callout_has_the_tip_in_row_one_its_figure_in_geometry_and_its_role_in_user(
         assert!(drawn.iter().all(|s| s.sheet.sections.iter().any(|s| s.name.as_str() == "Geometry")), "{}", style.id);
         // The members take the `ID`s after the callout's, each its own.
         let ids: Vec<u32> = shape.children.iter().map(|c| c.id).collect();
+        assert_eq!(ids, (8..8 + u32::try_from(ids.len()).unwrap()).collect::<Vec<_>>(), "{}", style.id);
         // The words are on the callout, or on the member on top of a design that is a group.
         let holder = shape.children.iter().next_back().map_or(&shape, |c| &**c);
         assert_eq!(holder.text.as_ref().map(|t| t.parts.len()), Some(1), "{}", style.id);

@@ -1,21 +1,22 @@
 //! Several shapes resized and turned as one, and a group resized: `shape.resize` with `ids`, a group by its own box,
 //! `shape.rotate` with `by` and `about` for a set, and the protection locks that leave a shape alone.
 //!
-//! Numbers are paper inches on pages of the default scale. The expected places are worked out from the shapes' own corners on the page, before the command, by the rule the
-//! module documentation of `draw/scale.rs` gives: every place goes through the stretch that takes the old joint box to the new one.
+//! Numbers are paper inches on pages of the default scale. The expected places are worked out from the shapes' own corners on the page, before the
+//! command, by `docs/commands/shapes.md`, `draw/place/scale.rs`: every place goes through the stretch that takes the old joint box to
+//! the new one.
 
 use diacraft_doc::{CellAddr, CellEdit, Document, Owner, SheetRef, Value, WriteOrigin};
 use diacraft_engine::draw::{connection_points, shape_corners};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::group_geometry::{four, group};
+use crate::draw::group::group_geometry::{four, group};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
 use crate::{blank_session, check_session, run, snapshot};
 
-type P = (f64, f64);
-
 const TOL: f64 = 1.0e-7;
+
+type P = (f64, f64);
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < TOL
@@ -341,7 +342,7 @@ fn a_set_turns_about_the_point_it_is_given() {
 
 #[test]
 fn a_shape_locked_against_sizing_is_left_alone_and_the_others_are_resized() {
-    // A shape is left alone when both its size locks are set, or one of them with `LockAspect`; one lock alone sizes it along its other axis (`resize_locks.rs`).
+    // A shape is left alone when both its size locks are set, or one of them with `LockAspect` ; one lock alone sizes it along its other axis (`resize_locks.rs`).
     let mut s = blank_session();
     let (a, b, c) = (drop_shape(&mut s, "rectangle", 2.0, 2.0), drop_shape(&mut s, "rectangle", 6.0, 2.0), drop_shape(&mut s, "ellipse", 4.0, 5.0));
     set_cell(&mut s, b, "LockWidth", "1");
@@ -529,7 +530,7 @@ fn a_connector_inside_a_group_is_routed_again_when_the_group_is_resized() {
     let (x0, y0, x1, y1) = joint(doc(&s), &[g]);
     run(&mut s, "shape.resize", json!({"id": g, "x": x0, "y": y0, "width": 1.7 * (x1 - x0), "height": 2.3 * (y1 - y0)}));
     let d = doc(&s);
-    let route = crate::edit::route(d, c);
+    let route = crate::draw::shapes::edit::route(d, c);
     let (begin, end) = ((num(d, c, "BeginX"), num(d, c, "BeginY")), (num(d, c, "EndX"), num(d, c, "EndY")));
     assert!(near_p(route[0], begin), "the route begins at {:?}, the connector at {begin:?}", route[0]);
     assert!(near_p(*route.last().unwrap(), end), "the route ends at {:?}, the connector at {end:?}", route.last());
@@ -545,7 +546,7 @@ fn fractions(d: &Document, id: u32, of: u32) -> Vec<P> {
 }
 
 /// Our rule: `shape.size` takes a group as one shape, as `shape.resize` does. The group keeps its pin, and its members follow
-/// the stretch of its frame, so each stays at the same place in its box. It said "a group cannot be resized yet" before, and the Size & Position window drew Width and Height quiet for one.
+/// the stretch of its frame, so each stays at the same place in its box.
 #[test]
 fn shape_size_sizes_a_group_and_its_members_follow() {
     let mut s = four();

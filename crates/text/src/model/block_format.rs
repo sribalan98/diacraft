@@ -1,3 +1,6 @@
+//! The cells of `Text Block Format`, and the block's height.
+
+use crate::model::Rgba;
 
 /// The cells of `Text Block Format`, and the block's height.
 #[derive(Clone, Debug, PartialEq)]
@@ -35,4 +38,3 @@ impl Default for BlockFormat {
         }
     }
 }
-

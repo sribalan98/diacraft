@@ -1,18 +1,12 @@
 //! What a read is charged for the model it builds is at least what the model keeps, **counted**, for each kind of thing a file can repeat.
+//! `memory_price.rs` holds the charge of whole reads to the growth of the process's peak resident size, which is no measure of the model: it misses a
+//! vector's room that nothing has touched, and moves with the platform's allocator (a page's connects kept 118 bytes each and the process grew by 52
+//! to 98 of them, by the machine).
 //!
-//! `memory_price.rs` holds the charge of whole reads to the growth of the process's peak resident size, which is no measure of the model: it misses
-//! a vector's room that nothing has touched, and moves with the platform's allocator (a page's connects kept 118 bytes each and the process grew by 52 to 98 of them,
-//! by the machine). Here **the binary's allocator counts** (`GLOBAL` in `main.rs`): a child reads a file of `n` units of a kind and a file of none, keeps each
-//! document until it is counted (the report is let go first: it is not the model), and prints the bytes and the allocations the document holds as the allocator was
-//! asked for them, and what the read charged (`Stats::memory_bytes`, the pool's charge when the read is done, with the held parts' bytes). **The law is that the
-//! charge of the units covers the bytes they keep, an eighth of them for the size classes of the app's allocator ([`CLASS_SHARE`], mimalloc)
-//! and, for each allocation, the most glibc adds to one** ([`BLOCK_BYTES`]): the difference of the two files,
-//! so that what both hold (the document, the page, the indexes) is not in it. The whole of each file is held to the same law too, and so is a file that holds one
-//! of everything (the fuzz seed).
-//!
-//! Each count is one more than a power of two: a vector that grows by doubling then has room for twice what it holds, the most a read leaves it. The count is
-//! 16,385 where the model's caps allow it, and under them where they do not (4,096 cells in a sheet, 8,192 sections, 4,096 colours, 1,000 pages, 256 themes).
-//! A kind whose units are equal would be shared by the reader, so each unit is its own unless the kind is about what is shared.
+//! Here **the binary's allocator counts** (`GLOBAL` in `main.rs`): a child reads a file of `n` units of a kind and a file of none ([`count_read`]).
+//! **The law is that the charge of the units covers the bytes they keep, an eighth of them for the size classes of the app's allocator
+//! ([`CLASS_SHARE`], mimalloc) and, for each allocation, the most glibc adds to one** ([`BLOCK_BYTES`]), over the difference of the two files
+//! ([`check`]); the whole of each file is held to the same law too, and so is a file that holds one of everything (the fuzz seed).
 
 #[cfg(target_os = "linux")]
 use std::process::Command;
@@ -92,11 +86,13 @@ kinds! {
     a_cell_of_a_long_formula_is_charged_what_it_keeps: "formula_long", 2_049;
     a_long_text_run_is_charged_what_it_keeps: "text_long", 257;
     a_long_kept_text_is_charged_what_it_keeps: "kept_long", 17;
+}
+
 /// The kind and the count a child reads, as `kind:n`.
 const KIND: &str = "DIACRAFT_VSDX_COUNTED_KIND";
 
 /// The most the system's allocator (glibc's) adds to an allocation, in bytes: a request of `n` bytes is a chunk of `n` and 8, rounded up to 16 and never under 32
-/// (`diacraft_sheetxml::model::cost::chunk`), so at most 24 bytes more for a request of 8 bytes or more (the figure). A large allocation is mapped on
+/// (`diacraft_sheetxml::model::cost::chunk`), so at most 24 bytes more for a request of 8 bytes or more. A large allocation is mapped on
 /// its own and rounded up to a page, at most 4 KiB once, which the charges of the thousands of units it holds cover.
 #[cfg(target_os = "linux")]
 pub(crate) const BLOCK_BYTES: u64 = 24;
@@ -127,12 +123,13 @@ struct Counted {
 
 #[cfg(target_os = "linux")]
 impl Counted {
-    /// **The law** (widened by to the allocator the app ships with): what the allocators give the document, its bytes, an eighth of them
+    /// **The law** (widened to the allocator the app ships with): what the allocators give the document, its bytes, an eighth of them
     /// for mimalloc's size classes and, for each allocation, the most glibc adds to one.
     fn need(&self) -> u64 {
         self.kept.saturating_add(self.kept / CLASS_SHARE).saturating_add(self.blocks.saturating_mul(BLOCK_BYTES))
     }
 }
+
 fn many(n: usize, f: impl Fn(usize) -> String) -> String {
     (0..n).map(f).collect()
 }
@@ -203,51 +200,182 @@ fn listed_cells(n: usize, cells: usize) -> Vec<u8> {
 /// The file of `n` units of `kind`. A kind and its count of nothing is the file the units are measured against.
 pub(crate) fn file_of(kind: &str, n: usize) -> Vec<u8> {
     match kind {
+        "shape" => file_of_shape(n),
+        "shape_named" => file_of_shape_named(n),
+        "shape_cell" => file_of_shape_cell(n),
+        "shape_attrs" => file_of_shape_attrs(n),
+        "shape_data" => file_of_shape_data(n),
+        "group" => file_of_group(n),
+        "instance" => file_of_instance(n),
+        "cell" => file_of_cell(n),
+        "cell_listed" => file_of_cell_listed(n),
+        "cell_listed_11" => file_of_cell_listed_11(n),
+        "cell_listed_12" => file_of_cell_listed_12(n),
+        "cell_valued" => file_of_cell_valued(n),
+        "cell_formula" => file_of_cell_formula(n),
+        "cell_attrs" => file_of_cell_attrs(n),
+        "cell_text" => file_of_cell_text(n),
+        "cell_markup" => file_of_cell_markup(n),
+        "row" => file_of_row(n),
+        "row_cells" => file_of_row_cells(n),
+        "section" => file_of_section(n),
+        "section_geometry" => file_of_section_geometry(n),
+        "connect" => file_of_connect(n),
+        "connect_kept" => file_of_connect_kept(n),
+        "text" => file_of_text(n),
+        "text_parts" => file_of_text_parts(n),
+        "unknown" => file_of_unknown(n),
+        "unknown_tree" => file_of_unknown_tree(n),
+        "unknown_chain" => file_of_unknown_chain(n),
+        "document_unknown" => file_of_document_unknown(n),
+        "style" => file_of_style(n),
+        "master" => file_of_master(n),
+        "master_part" => file_of_master_part(n),
+        "page" => file_of_page(n),
+        "page_row" => file_of_page_row(n),
+        "pages_sharing_part" => file_of_pages_sharing_part(n),
+        "seed" => file_of_seed(n),
+        "color" => file_of_color(n),
+        "color_kept" => file_of_color_kept(n),
+        "face" => file_of_face(n),
+        "foreign" => file_of_foreign(n),
+        "picture" => file_of_picture(n),
+        "held_part" => file_of_held_part(n),
+        "held_rel" => file_of_held_rel(n),
+        "content_type" => file_of_content_type(n),
+        "custom_prop" => file_of_custom_prop(n),
+        "master_icon" => file_of_master_icon(n),
+        "master_rel_kept" => file_of_master_rel_kept(n),
+        "page_row_kept" => file_of_page_row_kept(n),
+        "page_root_kept" => file_of_page_root_kept(n),
+        "section_kept" => file_of_section_kept(n),
+        "row_kept" => file_of_row_kept(n),
+        "text_kept" => file_of_text_kept(n),
+        "shape_order" => file_of_shape_order(n),
+        "style_kept" => file_of_style_kept(n),
+        "windows" => file_of_windows(n),
+        "app_kept" => file_of_app_kept(n),
+        "formula_long" => file_of_formula_long(n),
+        "text_long" => file_of_text_long(n),
+        "kept_long" => file_of_kept_long(n),
+        "theme" => file_of_theme(n),
+        other => panic!("no kind {other}"),
+    }
+}
+
 // Shapes with nothing in them share one empty sheet: what a shape costs on its own.
-        "shape" => page_of(&many(n, |i| format!("<Shape ID=\"{i}\"/>"))),
-        "shape_named" => page_of(&many(n, |i| shape_with(i as u32, &format!(" Type=\"Shape\" Name=\"Box{i}\" NameU=\"Box{i}\""), ""))),
+fn file_of_shape(n: usize) -> Vec<u8> {
+    page_of(&many(n, |i| format!("<Shape ID=\"{i}\"/>")))
+}
+
+fn file_of_shape_named(n: usize) -> Vec<u8> {
+    page_of(&many(n, |i| shape_with(i as u32, &format!(" Type=\"Shape\" Name=\"Box{i}\" NameU=\"Box{i}\""), "")))
+}
+
 // A shape whose sheet holds one cell of its own: the sheet, and the map of its cells at its first leaf.
-        "shape_cell" => page_of(&many(n, |i| shape(i as u32, &cell("PinX", &i.to_string())))),
-        "shape_attrs" => page_of(&many(n, |i| format!("<Shape ID=\"{i}\" zz=\"{i}\" yy=\"y\"/>"))),
-        "shape_data" => page_of(&many(n, |i| shape(i as u32, &format!("<Data1>datum {i}</Data1>")))),
-        "group" => page_of(&many(n, |i| {
-            format!("<Shape ID=\"{}\" Type=\"Group\"><Shapes><Shape ID=\"{}\"/></Shapes></Shape>", 2 * i + 1, 2 * i + 2)
-        })),
-        "instance" => {
+fn file_of_shape_cell(n: usize) -> Vec<u8> {
+    page_of(&many(n, |i| shape(i as u32, &cell("PinX", &i.to_string()))))
+}
+
+fn file_of_shape_attrs(n: usize) -> Vec<u8> {
+    page_of(&many(n, |i| format!("<Shape ID=\"{i}\" zz=\"{i}\" yy=\"y\"/>")))
+}
+
+fn file_of_shape_data(n: usize) -> Vec<u8> {
+    page_of(&many(n, |i| shape(i as u32, &format!("<Data1>datum {i}</Data1>"))))
+}
+
+fn file_of_group(n: usize) -> Vec<u8> {
+    page_of(&many(n, |i| format!("<Shape ID=\"{}\" Type=\"Group\"><Shapes><Shape ID=\"{}\"/></Shapes></Shape>", 2 * i + 1, 2 * i + 2)))
+}
+
+fn file_of_instance(n: usize) -> Vec<u8> {
     let master = MasterSpec::new(1, "M").shapes(&shape(1, &cell("Width", "1")));
     VsdxBuilder::new().master(master).page(PageSpec::new(1, "P").shapes(&many(n, |i| shape_with(i as u32 + 100, " Master=\"1\"", "")))).build()
 }
-        "cell" => one_shape(&many(n, |i| cell(&format!("C{i}"), &i.to_string()))),
+
+fn file_of_cell(n: usize) -> Vec<u8> {
+    one_shape(&many(n, |i| cell(&format!("C{i}"), &i.to_string())))
+}
+
 // Cells the catalogue names, a value each: no allocation for the name. Several shapes, each its own (a value of its own).
-        "cell_listed" => listed_cells(n, 8),
+fn file_of_cell_listed(n: usize) -> Vec<u8> {
+    listed_cells(n, 8)
+}
+
 // A place of eleven cells (the first leaf of its map, full) and of twelve (the leaf has split): where the engine's count of the cells beside the nodes is
 // nearest the charge.
-        "cell_listed_11" => listed_cells(n, 11),
-        "cell_listed_12" => listed_cells(n, 12),
-        "cell_valued" => one_shape(&many(n, |i| format!("<Cell N=\"C{i}\" V=\"{i}\" U=\"IN\" F=\"Width*{i}\"/>"))),
-        "cell_formula" => one_shape(&many(n, |i| format!("<Cell N=\"C{i}\" V=\"1\" F=\"(Width+Height)*(PinX-PinY)+{i}\"/>"))),
-        "cell_attrs" => one_shape(&many(n, |i| format!("<Cell N=\"C{i}\" V=\"{i}\" a=\"aaaa\" b=\"bbbbbbbb\" c=\"c\"/>"))),
-        "cell_text" => one_shape(&many(n, |i| format!("<Cell N=\"C{i}\" V=\"1\">some text of the cell {i}</Cell>"))),
-        "cell_markup" => one_shape(&many(n, |i| format!("<Cell N=\"C{i}\" V=\"1\"><RefBy ID=\"{i}\" Del=\"1\"/><?NewValue V?></Cell>"))),
-        "row" => one_shape(&format!("<Section N=\"User\">{}</Section>", many(n, |i| format!("<Row N=\"r{i}\"/>")))),
-        "row_cells" => one_shape(&format!(
+fn file_of_cell_listed_11(n: usize) -> Vec<u8> {
+    listed_cells(n, 11)
+}
+
+fn file_of_cell_listed_12(n: usize) -> Vec<u8> {
+    listed_cells(n, 12)
+}
+
+fn file_of_cell_valued(n: usize) -> Vec<u8> {
+    one_shape(&many(n, |i| format!("<Cell N=\"C{i}\" V=\"{i}\" U=\"IN\" F=\"Width*{i}\"/>")))
+}
+
+fn file_of_cell_formula(n: usize) -> Vec<u8> {
+    one_shape(&many(n, |i| format!("<Cell N=\"C{i}\" V=\"1\" F=\"(Width+Height)*(PinX-PinY)+{i}\"/>")))
+}
+
+fn file_of_cell_attrs(n: usize) -> Vec<u8> {
+    one_shape(&many(n, |i| format!("<Cell N=\"C{i}\" V=\"{i}\" a=\"aaaa\" b=\"bbbbbbbb\" c=\"c\"/>")))
+}
+
+fn file_of_cell_text(n: usize) -> Vec<u8> {
+    one_shape(&many(n, |i| format!("<Cell N=\"C{i}\" V=\"1\">some text of the cell {i}</Cell>")))
+}
+
+fn file_of_cell_markup(n: usize) -> Vec<u8> {
+    one_shape(&many(n, |i| format!("<Cell N=\"C{i}\" V=\"1\"><RefBy ID=\"{i}\" Del=\"1\"/><?NewValue V?></Cell>")))
+}
+
+fn file_of_row(n: usize) -> Vec<u8> {
+    one_shape(&format!("<Section N=\"User\">{}</Section>", many(n, |i| format!("<Row N=\"r{i}\"/>"))))
+}
+
+fn file_of_row_cells(n: usize) -> Vec<u8> {
+    one_shape(&format!(
         "<Section N=\"Geometry\" IX=\"0\">{}</Section>",
         many(n, |i| format!("<Row T=\"LineTo\" IX=\"{i}\"><Cell N=\"X\" V=\"{i}\" U=\"IN\"/><Cell N=\"Y\" V=\"1\"/></Row>"))
-        )),
-        "section" => one_shape(&many(n, |i| format!("<Section N=\"S{i}\"/>"))),
-        "section_geometry" => one_shape(&many(n, |i| format!("<Section N=\"Geometry\" IX=\"{i}\"><Cell N=\"NoFill\" V=\"{i}\"/></Section>"))),
-        "connect" => VsdxBuilder::new()
+    ))
+}
+
+fn file_of_section(n: usize) -> Vec<u8> {
+    one_shape(&many(n, |i| format!("<Section N=\"S{i}\"/>")))
+}
+
+fn file_of_section_geometry(n: usize) -> Vec<u8> {
+    one_shape(&many(n, |i| format!("<Section N=\"Geometry\" IX=\"{i}\"><Cell N=\"NoFill\" V=\"{i}\"/></Section>")))
+}
+
+fn file_of_connect(n: usize) -> Vec<u8> {
+    VsdxBuilder::new()
         .page(PageSpec::new(1, "P").shapes(&shape(1, "")).connects(&many(n, |i| {
             format!("<Connect FromSheet=\"{i}\" FromCell=\"BeginX\" FromPart=\"9\" ToSheet=\"1\" ToCell=\"PinX\" ToPart=\"3\"/>")
         })))
-            .build(),
-        "connect_kept" => VsdxBuilder::new()
-            .page(PageSpec::new(1, "P").shapes(&shape(1, "")).connects(&many(n, |i| {
-                format!("<Connect FromSheet=\"0{i}\" FromCell=\"BeginX\" ToSheet=\"1\" ToCell=\"PinX\" k=\"v{i}\"/>")
-            })))
-            .build(),
-        "text" => page_of(&many(n, |i| shape(i as u32, &format!("<Text><cp IX=\"0\"/>Hello world {i}</Text>")))),
-        "text_parts" => one_shape(&format!(
+        .build()
+}
+
+fn file_of_connect_kept(n: usize) -> Vec<u8> {
+    VsdxBuilder::new()
+        .page(
+            PageSpec::new(1, "P")
+                .shapes(&shape(1, ""))
+                .connects(&many(n, |i| format!("<Connect FromSheet=\"0{i}\" FromCell=\"BeginX\" ToSheet=\"1\" ToCell=\"PinX\" k=\"v{i}\"/>"))),
+        )
+        .build()
+}
+
+fn file_of_text(n: usize) -> Vec<u8> {
+    page_of(&many(n, |i| shape(i as u32, &format!("<Text><cp IX=\"0\"/>Hello world {i}</Text>"))))
+}
+
+fn file_of_text_parts(n: usize) -> Vec<u8> {
+    one_shape(&format!(
         "<Text>{}</Text>",
         many(n, |i| match i % 4 {
             0 => format!("<cp IX=\"{i}\"/>"),
@@ -255,53 +383,96 @@ pub(crate) fn file_of(kind: &str, n: usize) -> Vec<u8> {
             2 => format!("<fld IX=\"{i}\">F{i}</fld>"),
             _ => format!("<pp IX=\"{i}\"/>"),
         })
-        )),
-        "unknown" => one_shape(&many(n, |_| "<z/>".to_owned())),
-        "unknown_tree" => one_shape(&many(n, |i| format!("<zz a=\"{i}\"><y>text</y></zz>"))),
+    ))
+}
+
+fn file_of_unknown(n: usize) -> Vec<u8> {
+    one_shape(&many(n, |_| "<z/>".to_owned()))
+}
+
+fn file_of_unknown_tree(n: usize) -> Vec<u8> {
+    one_shape(&many(n, |i| format!("<zz a=\"{i}\"><y>text</y></zz>")))
+}
+
 // Elements in elements four deep, one child each, no attribute: the engine counts the list of children of each at the room a list made by pushes has.
-        "unknown_chain" => one_shape(&many(n, |_| "<zz><yy><xx><ww>t</ww></xx></yy></zz>".to_owned())),
-        "document_unknown" => VsdxBuilder::new().document_extra(&many(n, |_| "<z/>".to_owned())).build(),
-        "style" => VsdxBuilder::new()
+fn file_of_unknown_chain(n: usize) -> Vec<u8> {
+    one_shape(&many(n, |_| "<zz><yy><xx><ww>t</ww></xx></yy></zz>".to_owned()))
+}
+
+fn file_of_document_unknown(n: usize) -> Vec<u8> {
+    VsdxBuilder::new().document_extra(&many(n, |_| "<z/>".to_owned())).build()
+}
+
+fn file_of_style(n: usize) -> Vec<u8> {
+    VsdxBuilder::new()
         .more_styles(&many(n, |i| {
             format!(
                 "<StyleSheet ID=\"{}\" Name=\"S{i}\" NameU=\"S{i}\" LineStyle=\"0\" FillStyle=\"0\" TextStyle=\"0\"><Cell N=\"LineWeight\" V=\"0.0{i}\"/></StyleSheet>",
                 i + 1
             )
         }))
-            .build(),
-        "master" => masters_index(n),
-        "master_part" => {
+        .build()
+}
+
+fn file_of_master(n: usize) -> Vec<u8> {
+    masters_index(n)
+}
+
+fn file_of_master_part(n: usize) -> Vec<u8> {
     let mut b = VsdxBuilder::new();
     for i in 0..n {
         b = b.master(MasterSpec::new(i as u32 + 1, &format!("M{i}")).shapes(&shape(1, &cell("Width", &i.to_string()))));
     }
     b.build()
 }
-        "page" => {
+
+fn file_of_page(n: usize) -> Vec<u8> {
     let mut b = VsdxBuilder::new();
     for i in 0..n {
         b = b.page(PageSpec::new(i as u32 + 1, &format!("P{i}")).shapes(&shape(1, &cell("Width", &i.to_string()))));
     }
     b.build()
 }
-        "page_row" => {
+
+fn file_of_page_row(n: usize) -> Vec<u8> {
     let mut b = VsdxBuilder::new();
     for i in 0..n {
         b = b.page(PageSpec::new(i as u32 + 1, &format!("P{i}")).without_part());
     }
     b.build()
 }
-        "pages_sharing_part" => super::timing::pages_sharing_one_part(n, 4),
+
+fn file_of_pages_sharing_part(n: usize) -> Vec<u8> {
+    crate::read::reader::timing::pages_sharing_one_part(n, 4)
+}
+
 // One of everything a file can hold: the units are the whole file.
-        "seed" => super::fuzz::seed_package().build(),
-        "color" => VsdxBuilder::new().colors(&many(n, |i| format!("<ColorEntry IX=\"{}\" RGB=\"#{:06X}\"/>", i + 24, i))).build(),
-        "color_kept" => VsdxBuilder::new().colors(&many(n, |i| format!("<ColorEntry IX=\"{}\" RGB=\"#{:06X}\" Z=\"{i}\"/>", i + 24, i))).build(),
-        "face" => VsdxBuilder::new().face_names(&many(n, |i| format!("<FaceName NameU=\"Face {i}\" Panose=\"{i}\"/>"))).build(),
+fn file_of_seed(_n: usize) -> Vec<u8> {
+    crate::read::reader::fuzz::seed_package().build()
+}
+
+fn file_of_color(n: usize) -> Vec<u8> {
+    VsdxBuilder::new().colors(&many(n, |i| format!("<ColorEntry IX=\"{}\" RGB=\"#{:06X}\"/>", i + 24, i))).build()
+}
+
+fn file_of_color_kept(n: usize) -> Vec<u8> {
+    VsdxBuilder::new().colors(&many(n, |i| format!("<ColorEntry IX=\"{}\" RGB=\"#{:06X}\" Z=\"{i}\"/>", i + 24, i))).build()
+}
+
+fn file_of_face(n: usize) -> Vec<u8> {
+    VsdxBuilder::new().face_names(&many(n, |i| format!("<FaceName NameU=\"Face {i}\" Panose=\"{i}\"/>"))).build()
+}
+
 // Shapes that show a picture the package does not have: the foreign data, and no picture.
-        "foreign" => page_of(&many(n, |i| {
-            format!("<Shape ID=\"{i}\" Type=\"Foreign\"><ForeignData ForeignType=\"Bitmap\" CompressionType=\"PNG\"><Rel r:id=\"rId{i}\"/></ForeignData></Shape>")
-        })),
-        "picture" => {
+fn file_of_foreign(n: usize) -> Vec<u8> {
+    page_of(&many(n, |i| {
+        format!(
+            "<Shape ID=\"{i}\" Type=\"Foreign\"><ForeignData ForeignType=\"Bitmap\" CompressionType=\"PNG\"><Rel r:id=\"rId{i}\"/></ForeignData></Shape>"
+        )
+    }))
+}
+
+fn file_of_picture(n: usize) -> Vec<u8> {
     let mut page = PageSpec::new(1, "P").shapes(&many(n, |k| picture_shape(k + 1)));
     let mut pkg = Pkg::new();
     for k in 1..=n {
@@ -310,63 +481,96 @@ pub(crate) fn file_of(kind: &str, n: usize) -> Vec<u8> {
     }
     VsdxBuilder::new().page(page).with(pkg).build()
 }
+
 // Parts that no field of the model rebuilds: held as parts of the document, with their bytes.
-        "held_part" => {
+fn file_of_held_part(n: usize) -> Vec<u8> {
     let mut pkg = Pkg::new();
     for k in 0..n {
         pkg = pkg.part(&format!("/custom/item{k}.bin"), "application/octet-stream", format!("part {k}").into_bytes());
     }
     VsdxBuilder::new().with(pkg).build()
 }
+
 // Relationships of a page that no field of the model says: held rows.
-        "held_rel" => {
+fn file_of_held_rel(n: usize) -> Vec<u8> {
     let mut page = PageSpec::new(1, "P").shapes(&shape(1, ""));
     for k in 0..n {
         page = page.rel(&format!("rId{}", k + 10), "urn:filler", &format!("x{k}.bin"));
     }
     VsdxBuilder::new().page(page).build()
 }
+
 // `Default` rows for extensions no part has: held rows.
-        "content_type" => {
+fn file_of_content_type(n: usize) -> Vec<u8> {
     let mut pkg = Pkg::new();
     for k in 0..n {
         pkg = pkg.default_type(&format!("e{k}"), &format!("application/x-{k}"));
     }
     VsdxBuilder::new().with(pkg).build()
 }
-        "custom_prop" => VsdxBuilder::new().with(custom_props(n)).build(),
-        "master_icon" => masters_index_of(n, |i| format!("<Master ID=\"{i}\" NameU=\"M{i}\"><Rel r:id=\"rId1\"/><Icon>AAAA{i}</Icon></Master>")),
+
+fn file_of_custom_prop(n: usize) -> Vec<u8> {
+    VsdxBuilder::new().with(custom_props(n)).build()
+}
+
+fn file_of_master_icon(n: usize) -> Vec<u8> {
+    masters_index_of(n, |i| format!("<Master ID=\"{i}\" NameU=\"M{i}\"><Rel r:id=\"rId1\"/><Icon>AAAA{i}</Icon></Master>"))
+}
+
 // A `Rel` that holds an attribute besides its id: held in the master's slot.
-        "master_rel_kept" => masters_index_of(n, |i| format!("<Master ID=\"{i}\" NameU=\"M{i}\"><Rel r:id=\"rId1\" zz=\"{i}\"/></Master>")),
-        "page_row_kept" => {
+fn file_of_master_rel_kept(n: usize) -> Vec<u8> {
+    masters_index_of(n, |i| format!("<Master ID=\"{i}\" NameU=\"M{i}\"><Rel r:id=\"rId1\" zz=\"{i}\"/></Master>"))
+}
+
+fn file_of_page_row_kept(n: usize) -> Vec<u8> {
     let mut b = VsdxBuilder::new();
     for i in 0..n {
         b = b.page(PageSpec::new(i as u32 + 1, &format!("P{i}")).attrs(&format!(" zz=\"{i}\"")).without_part());
     }
     b.build()
 }
+
 // A page part whose root has an attribute no field reads: held in the part's list, and in the slot of the page that names it.
-        "page_root_kept" => {
-            let mut b = VsdxBuilder::new();
-            for i in 0..n {
-                let part = format!("<PageContents xmlns=\"{NS_2012}\" zz=\"{i}\"><Shapes>{}</Shapes></PageContents>", shape(1, &cell("Width", &i.to_string())));
+fn file_of_page_root_kept(n: usize) -> Vec<u8> {
+    let mut b = VsdxBuilder::new();
+    for i in 0..n {
+        let part =
+            format!("<PageContents xmlns=\"{NS_2012}\" zz=\"{i}\"><Shapes>{}</Shapes></PageContents>", shape(1, &cell("Width", &i.to_string())));
         b = b.page(PageSpec::new(i as u32 + 1, &format!("P{i}")).part(&part));
     }
     b.build()
 }
-        "section_kept" => one_shape(&many(n, |i| format!("<Section N=\"Geometry\" IX=\"{i}\" Z=\"zz{i}\"/>"))),
-        "row_kept" => one_shape(&format!(
+
+fn file_of_section_kept(n: usize) -> Vec<u8> {
+    one_shape(&many(n, |i| format!("<Section N=\"Geometry\" IX=\"{i}\" Z=\"zz{i}\"/>")))
+}
+
+fn file_of_row_kept(n: usize) -> Vec<u8> {
+    one_shape(&format!(
         "<Section N=\"Geometry\" IX=\"0\">{}</Section>",
         many(n, |i| format!("<Row T=\"LineTo\" IX=\"{i}\" LocalName=\"l{i}\" q=\"{i}\"/>"))
-        )),
+    ))
+}
+
 // A text that holds an element that is no marker: kept whole.
-        "text_kept" => page_of(&many(n, |i| shape(i as u32, &format!("<Text>x<b>{i}</b></Text>")))),
+fn file_of_text_kept(n: usize) -> Vec<u8> {
+    page_of(&many(n, |i| shape(i as u32, &format!("<Text>x<b>{i}</b></Text>"))))
+}
+
 // Kept nodes in a shape's element and in its sheet's, one between the other's: the order they came in is held.
-        "shape_order" => page_of(&many(n, |i| shape(i as u32, &format!("<zz/>{}<yy/>", cell("PinX", &i.to_string()))))),
-        "style_kept" => VsdxBuilder::new()
-            .more_styles(&many(n, |i| format!("<StyleSheet ID=\"{}\" NameU=\"S{i}\"><zz/><Cell N=\"LineWeight\" V=\"0.0{i}\"/><yy/></StyleSheet>", i + 1)))
-            .build(),
-        "windows" => {
+fn file_of_shape_order(n: usize) -> Vec<u8> {
+    page_of(&many(n, |i| shape(i as u32, &format!("<zz/>{}<yy/>", cell("PinX", &i.to_string())))))
+}
+
+fn file_of_style_kept(n: usize) -> Vec<u8> {
+    VsdxBuilder::new()
+        .more_styles(&many(n, |i| {
+            format!("<StyleSheet ID=\"{}\" NameU=\"S{i}\"><zz/><Cell N=\"LineWeight\" V=\"0.0{i}\"/><yy/></StyleSheet>", i + 1)
+        }))
+        .build()
+}
+
+fn file_of_windows(n: usize) -> Vec<u8> {
     let windows = many(n, |i| format!("<Window ID=\"{i}\" WindowType=\"Drawing\" ViewScale=\"1\"/>"));
     let xml = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?><Windows xmlns=\"{NS_2012}\">{windows}</Windows>");
     let pkg = Pkg::new().part("/visio/windows.xml", "application/vnd.ms-visio.windows+xml", xml).rel(
@@ -377,8 +581,9 @@ pub(crate) fn file_of(kind: &str, n: usize) -> Vec<u8> {
     );
     VsdxBuilder::new().with(pkg).build()
 }
+
 // The elements of `docProps/app.xml` that no field reads: held.
-        "app_kept" => {
+fn file_of_app_kept(n: usize) -> Vec<u8> {
     let rest = many(n, |i| format!("<Extra{}>v{i}</Extra{}>", i % 7, i % 7));
     VsdxBuilder::new()
         .app(&format!(
@@ -386,11 +591,21 @@ pub(crate) fn file_of(kind: &str, n: usize) -> Vec<u8> {
         ))
         .build()
 }
+
 // Kinds made mostly of long text: a formula's tree holds its string again beside the source.
-        "formula_long" => one_shape(&many(n, |i| format!("<Cell N=\"C{i}\" V=\"1\" F=\"&quot;{}&quot;\"/>", long_text(10 * 1024 - 2, i)))),
-        "text_long" => page_of(&many(n, |i| shape(i as u32, &format!("<Text>{}</Text>", long_text(64 * 1024, i))))),
-        "kept_long" => page_of(&many(n, |i| shape(i as u32, &format!("<zz>{}</zz>", long_text(1024 * 1024, i))))),
-        "theme" => {
+fn file_of_formula_long(n: usize) -> Vec<u8> {
+    one_shape(&many(n, |i| format!("<Cell N=\"C{i}\" V=\"1\" F=\"&quot;{}&quot;\"/>", long_text(10 * 1024 - 2, i))))
+}
+
+fn file_of_text_long(n: usize) -> Vec<u8> {
+    page_of(&many(n, |i| shape(i as u32, &format!("<Text>{}</Text>", long_text(64 * 1024, i)))))
+}
+
+fn file_of_kept_long(n: usize) -> Vec<u8> {
+    page_of(&many(n, |i| shape(i as u32, &format!("<zz>{}</zz>", long_text(1024 * 1024, i)))))
+}
+
+fn file_of_theme(n: usize) -> Vec<u8> {
     let mut b = VsdxBuilder::new();
     for k in 0..n {
         let theme = format!("<a:theme xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" name=\"T{k}\"><a:themeElements/></a:theme>");
@@ -398,12 +613,10 @@ pub(crate) fn file_of(kind: &str, n: usize) -> Vec<u8> {
     }
     b.build()
 }
-        other => panic!("no kind {other}"),
-    }
-}
-
 
 /// Reads `bytes` and counts what the document keeps, and what the engine counts it at (`held_bytes_of`, made once the allocator has been asked: its own sets are not the model's).
+/// Each document is kept until it is counted (the report is let go first: it is not the model); the bytes and the allocations are those the allocator
+/// was asked for, and the charge is `Stats::memory_bytes`, the pool's charge when the read is done, with the held parts' bytes.
 fn count_read(bytes: &[u8]) -> (bool, i128, i128, u64, u64) {
     let signed = |n: usize| i128::try_from(n).unwrap_or(i128::MAX);
     let region = Region::new(crate::GLOBAL);
@@ -439,7 +652,7 @@ fn counted_child() {
 }
 
 /// Writes the files of the kinds named in `DIACRAFT_VSDX_COUNTED_SAVE` (`kind:n,...`) to the folder `DIACRAFT_VSDX_COUNTED_DIR`, each as `<kind>-0.vsdx` and
-/// `<kind>-<n>.vsdx`, so that a read of them can be counted by hand under another allocator (the report of counts them under mimalloc, the allocator
+/// `<kind>-<n>.vsdx`, so that a read of them can be counted by hand under another allocator (the report of the counted memory tests counts them under mimalloc, the allocator
 /// of the app and the command line).
 #[test]
 #[ignore = "a probe, run by hand"]
@@ -459,7 +672,7 @@ fn save_counted_inputs() {
 fn measure(kind: &str, n: usize) -> (Counted, Counted) {
     let exe = std::env::current_exe().unwrap();
     let out = Command::new(exe)
-        .args(["--exact", "memory_counted::counted_child", "--ignored", "--nocapture", "--test-threads=1"])
+        .args(["--exact", "read::cost::memory_counted::counted_child", "--ignored", "--nocapture", "--test-threads=1"])
         .env(KIND, format!("{kind}:{n}"))
         .output()
         .unwrap();
@@ -482,6 +695,10 @@ fn measure(kind: &str, n: usize) -> (Counted, Counted) {
 /// counts the model at** (`held_bytes_of`), for the units and for the whole file, at `n` and at 129 where `n` is more: the ledger holds the charge for as long as the drawing is
 /// open and the engine's edits grow the count it is held to, so a charge under the count lets in a drawing the engine's own count refuses. (A page of shapes of eight cells was
 /// charged 6 to 7 percent under it at 129 shapes: the engine counts each cell beside the node of its map, and the read priced the node alone.)
+/// The difference of the two files, so that what both hold (the document, the page, the indexes) is not in it. Each count is one more than a power of
+/// two: a vector that grows by doubling then has room for twice what it holds, the most a read leaves it. The count is 16,385 where the model's caps
+/// allow it, and under them where they do not (4,096 cells in a sheet, 8,192 sections, 4,096 colours, 1,000 pages, 256 themes). A kind whose units
+/// are equal would be shared by the reader, so each unit is its own unless the kind is about what is shared.
 #[cfg(target_os = "linux")]
 fn check(kind: &str, n: usize) {
     let (base, full) = measure(kind, n);
@@ -584,6 +801,4 @@ fn a_file_of_one_of_everything_is_charged_what_it_keeps() {
 #[cfg(target_os = "linux")]
 fn a_file_of_nothing_is_charged_what_it_keeps() {
     check_whole("shape");
-}
-
 }

@@ -1,3 +1,13 @@
+//! Kani proof harnesses of the VSDX crate: the numbers of the comments part (`comments::number`). Run with `cargo xtask kani` (`docs/proofs.md`).
+//! Harnesses of private functions sit beside them: `theme/entries`, `carry/write`, `write/from_model` and `write/foreign`.
+//!
+//! **Not proved here**, by the traps of `docs/proofs.md`: `object_number`, `greatest_number`, `may_be_id`, `local` and `carry::content_type_of`
+//! (`rsplit` and `split_once`: 176 to 192 s a length for a media type); the carrier's names, `odf_entry_name_ok` (of every case of `meta.xml`,
+//! `settings.xml` and `meta.xml/`, out of 20 GB), `native_entry_name_ok`, `odf_macro_name`, `odf_role_of` and `is_blob_target` (the string trap);
+//! `inline_bytes` (a `RawElement`); `picture_content_type`; `without_object`, `Embeddings::natively`, `Ids::fresh`, `row_of`, `gone_row`,
+//! `Frame::bound`, `Found::look`, `style_keys`, `shapes_with_data`, `carry::read::copy_cost` and `Reader::spend` (maps, sets, caches);
+//! `read_back_failed` (`to_string`); `ahead::reservation` and the counters of `Ahead` (a state behind a lock); `holds::rels_of`'s `left`. The unit
+//! tests and the carrier's integration tests hold them.
 
 /// A byte of a comment part's number by its kind: a digit, a plus, a minus, a space or a letter.
 fn number_byte(kind: u8, digit: u8) -> u8 {
@@ -16,6 +26,8 @@ fn comment_number_law<const N: usize>(bytes: [u8; N]) -> Option<u32> {
     let digits = bytes.iter().all(u8::is_ascii_digit);
     let mut value: u64 = 0;
     for b in bytes {
+        value = value.saturating_mul(10).saturating_add(u64::from(b.wrapping_sub(b'0')));
+    }
     let got = crate::comments::number(text);
     if digits && value <= u64::from(u32::MAX) {
         assert!(got.map(u64::from) == Some(value));

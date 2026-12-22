@@ -5,7 +5,7 @@ use diacraft_sheetxml::model::cost::push_bytes;
 use diacraft_sheetxml::price::{self, FORMULA_BYTES, FORMULA_NODE_BYTES, PLACED_BYTES, arc_str, cell_node_bytes};
 use diacraft_sheetxml::{LimitKind, SheetReader};
 
-use super::{BIG, Main, parse, read, read_el, read_with};
+use crate::{BIG, Main, parse, read, read_el, read_with};
 
 /// The charge of a price with the margin.
 fn taken(n: u64) -> u64 {

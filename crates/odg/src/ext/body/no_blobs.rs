@@ -1,3 +1,8 @@
+//! A sink and source for a sheet, which holds no picture.
+
+use diacraft_sheetxml::model::{BlobId, BlobSink, BlobSource, CodecError};
+use std::sync::Arc;
+
 /// A sink and source for a sheet, which holds no picture.
 pub(crate) struct NoBlobs;
 
@@ -12,4 +17,3 @@ impl BlobSource for NoBlobs {
         None
     }
 }
-

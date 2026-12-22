@@ -18,9 +18,9 @@ use egui::{Event, Key, Modifiers, Rect, vec2};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window_with, key, key_without_waiting};
-use crate::fixture;
-use crate::saving::{ctrl, ctrl_shift};
+use crate::edit::text::editing::{edit_window_with, key, key_without_waiting};
+use crate::files::fixture;
+use crate::files::saving::{ctrl, ctrl_shift};
 use crate::support::{Rest, TempDir, Window, call, controlled_with, press, run_command, send};
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the diagrams
@@ -32,6 +32,7 @@ const RIGHT_ANGLE: &str = "edgeStyle=orthogonalEdgeStyle;";
 
 /// What the Save dialog was asked, each time it was.
 type Asked = Arc<Mutex<Vec<SaveRequest>>>;
+
 /// A shape `id` with `style`, at (`x`, `y`) in px, `w` by `h`. **It has no label**: the text of a diagram is read by a later task of the import (until it merges the card says how many
 /// labels are left out), and what these tests hold must not move when it does.
 fn vtx(id: &str, style: &str, x: f64, y: f64, w: f64, h: f64) -> String {
@@ -89,7 +90,6 @@ fn long_card() -> Vec<u8> {
     .concat();
     mxfile(&[plain_page("Page-1", &cells)]).into_bytes()
 }
-
 
 /// A Save dialog that remembers what it was asked and answers `answer` (`None`: the person cancels).
 fn save_picker(answer: Option<PathBuf>, asked: &Asked) -> SavePicker {

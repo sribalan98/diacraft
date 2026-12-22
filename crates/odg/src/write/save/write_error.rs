@@ -1,3 +1,9 @@
+//! Why a drawing was not saved.
+
+use crate::OdgError;
+use crate::write::PAST_A_LIMIT;
+use diacraft_container::ContainerError;
+use std::fmt;
 
 /// Why a drawing was not saved. Nothing was written. A message holds words, numbers and part names that are package structure, never the
 /// content of the drawing.
@@ -17,6 +23,7 @@ pub enum WriteError {
     Thumbnail(&'static str),
     /// The bytes written do not read back as planned.
     SelfCheck(String),
+    /// The package cannot state the media type that was asked for ([`WriteOptions::variant`](crate::write::WriteOptions::variant)): its manifest has no root entry to put it in, or a
     /// root entry with no media type to change.
     MediaType(&'static str),
     /// A part of the other formats that the drawing carries cannot be carried in the file: its name is not one a package of its format can hold, or it is past the cap of an entry, or the
@@ -71,6 +78,7 @@ impl fmt::Display for WriteError {
             }
             WriteError::FlatGroup { page, page_nth, name, nth } => {
                 // The names are the file's: cut, and escaped, so that the sentence stays whole and no control character reaches a log or a dialog.
+                let shown = |text: &str| crate::error::shown_escaped(text).escape_debug().to_string();
                 let page_place = if *page_nth > 1 { format!(" (the page numbered {page_nth} of that name)") } else { String::new() };
                 let group = match (name.is_empty(), *nth > 1) {
                     (true, _) => format!("the group with no name numbered {nth}"),
@@ -88,4 +96,3 @@ impl fmt::Display for WriteError {
 }
 
 impl std::error::Error for WriteError {}
-

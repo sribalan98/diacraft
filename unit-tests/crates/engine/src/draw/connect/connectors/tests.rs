@@ -6,6 +6,7 @@ use super::*;
 /// CodeRabbit s6-18 #17: the side that faces a way is the side whose outward normal points that way, not the side whose middle lies furthest that way. A long box
 /// turned by 30 degrees has the middle of an end further up the page than the middle of its top, and still faces up with its top.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the four sides are numbered from 0 to 3, below u32")]
 fn the_side_that_faces_a_way_is_chosen_by_its_normal_and_not_by_where_its_middle_lies() {
     let turned = ShapeBuilder::new(1)
         .cell("PinX", "10")

@@ -8,11 +8,12 @@ use std::sync::Arc;
 
 use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, VsdxBuilder, shape};
+use diacraft_testkit_base::base64::base64;
 use diacraft_ui_egui::FilePicker;
 use egui::Key;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window_with, key, shape_ids};
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, key, shape_ids};
 use crate::support::{Rest, TempDir, Window, click, elements_named, run_command};
 
 /// The content type of a stencil.
@@ -52,23 +53,6 @@ fn triangle_cells(w: f64, h: f64) -> String {
         px = w / 2.0,
         py = h / 2.0
     )
-}
-
-/// Base64 text, as a file keeps an icon.
-fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0_u32, |n, (i, b)| n | (u32::from(*b) << (16 - 8 * i)));
-        for i in 0..4 {
-            if i <= chunk.len() {
-                out.push(char::from(ALPHABET[((n >> (18 - 6 * i)) & 63) as usize]));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 /// A 2 by 2 icon of 32-bit pixels, in an ICO file: four solid colours.
@@ -330,13 +314,13 @@ fn a_tile_of_a_stencil_file_drops_its_shape_and_the_drop_is_one_undo_step() {
     assert_eq!(w.state().selection(), ids.as_slice(), "and selected");
     let doc = w.state().session().document().unwrap();
     assert_eq!(doc.masters.iter().filter_map(|m| m.name.as_deref()).collect::<Vec<_>>(), ["Box"], "the drawing took the master with it");
-    let (x, y, width, height) = crate::editing::frame_of(&w, ids[0]);
+    let (x, y, width, height) = crate::edit::text::editing::frame_of(&w, ids[0]);
     assert!((width - 2.0).abs() < 1e-9 && (height - 1.0).abs() < 1e-9, "the master's size: {width} by {height}");
     assert!((x + width / 2.0 - 4.0).abs() < 1e-6 && (y + height / 2.0 - 4.0).abs() < 1e-6, "centred where it was dropped");
     // A click on a tile selects its master, and Ctrl+Enter drops it too.
     hit(&mut w, "shapes.tile.Triangle");
     assert_eq!(shape_ids(&w).len(), 1, "a click places nothing");
-    key(&mut w, Key::Enter, crate::saving::ctrl());
+    key(&mut w, Key::Enter, crate::files::saving::ctrl());
     assert_eq!(shape_ids(&w).len(), 2);
     run_command(&mut w, "edit.undo", json!({}));
     run_command(&mut w, "edit.undo", json!({}));
@@ -491,7 +475,7 @@ fn the_stencils_are_kept_when_a_drawing_is_read_from_a_file() {
     // Show the first of the two, then lose the second's file.
     click_title(&mut w, "Mine");
     std::fs::remove_file(&other).unwrap();
-    key(&mut w, Key::F12, crate::saving::ctrl());
+    key(&mut w, Key::F12, crate::files::saving::ctrl());
     w.rest();
     assert_eq!(w.state().window_title(), "plan.vsdx - DiaCraft", "the drawing was read");
     assert_eq!(opened_ids(&w), ["file-1"], "the stencil whose file is still there was opened again");
@@ -532,7 +516,7 @@ fn a_stencil_opened_through_a_link_to_its_folder_is_kept_when_a_drawing_is_read(
     assert_eq!(opened_ids(&w), ["file-1"]);
     click_title(&mut w, "Mine");
     for read in 1..=2 {
-        key(&mut w, Key::F12, crate::saving::ctrl());
+        key(&mut w, Key::F12, crate::files::saving::ctrl());
         w.rest();
         assert_eq!(w.state().window_title(), "plan.vsdx - DiaCraft", "read {read}: the drawing was read");
         assert_eq!(opened_ids(&w), ["file-1"], "read {read}: the stencil was opened again");
@@ -602,7 +586,7 @@ fn scratch_child(mode: &str) -> String {
     std::fs::write(&path, if mode == "past" { many_masters(6_000) } else { stencil_bytes() }).unwrap();
     let exe = std::env::current_exe().unwrap();
     let out = std::process::Command::new(exe)
-        .args(["--exact", "stencil_files::a_stencil_asked_for_while_a_file_is_read_child", "--ignored", "--nocapture", "--test-threads=1"])
+        .args(["--exact", "stencils::stencil_files::a_stencil_asked_for_while_a_file_is_read_child", "--ignored", "--nocapture", "--test-threads=1"])
         .env(SCRATCH_CHILD, &path)
         .env(SCRATCH_MODE, mode)
         .output()
@@ -612,7 +596,7 @@ fn scratch_child(mode: &str) -> String {
     stdout
 }
 
-/// **The tiles of a stencil file are drawn from the model the window holds, whatever room a read leaves** (before it): the session that draws them takes
+/// **The tiles of a stencil file are drawn from the model the window holds, whatever room a read leaves**: the session that draws them takes
 /// the window's model, so the file is not read again, and a read that holds the budget with the room a stencil may read taken beside it refuses nothing. The tile was a box for the frame
 /// and was drawn when the read had ended, when a second read of the file was refused.
 #[test]

@@ -7,7 +7,7 @@ use diacraft_doc::Document;
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, geometry, id_of, num};
+use crate::draw::shapes::edit::{doc, drop_shape, geometry, id_of, num};
 use crate::{check_session, run};
 
 /// A at (3, 4) and B at (9, 6) joined right to left: a right-angle route of three legs. `middle` is a small shape whose pin is the second row's point of the route, `last` one whose pin is
@@ -35,6 +35,8 @@ impl Tied {
     fn rows(&self) -> usize {
         geometry(doc(&self.s), self.c).len()
     }
+}
+
 /// The cells of the shapes `ids` that a full evaluation of the drawing changes, as `shape cell saved actual`.
 fn stale(d: &Document, ids: &[u32]) -> Vec<String> {
     let report = recalc_all_with(d, &Budget::default(), EvalOptions::default());
@@ -62,8 +64,6 @@ fn tied() -> Tied {
     run(&mut s, "sheet.add_row", json!({"id": c, "page": 1, "section": "User", "name": "Tip"}));
     run(&mut s, "sheet.set_cell", json!({"id": c, "page": 1, "cell": "User.Tip.Value", "formula": "Geometry1.X3"}));
     Tied { s, a, b, c, middle, last, beyond }
-}
-
 }
 
 #[test]

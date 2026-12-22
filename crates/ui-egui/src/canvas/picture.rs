@@ -1,20 +1,25 @@
 //! The picture of the page on view: what is asked of the render worker, what is kept, and what is shown meanwhile.
 //!
-//! The drawing area asks for the part of the page it shows, and a margin round it, as one image at the screen's pixel density. The
-//! image is kept with the part of the page (in inches) it covers, so it can be laid over the page again under any later view:
-//! while a new picture is being drawn the last one stays on the screen, moved and scaled to where the page is now. A pan or a zoom
-//! that leaves the part wanted inside the image asks for nothing. While the view is moving the worker draws within a short frame
-//! time ([`MOVING_FRAME_TIME`]), and once it has been still for [`REST_AFTER`] the picture is drawn again within the full limits.
-//!
-//! Which page, which revision of the document and which document (the **generation**: it changes whenever a file or a new drawing
-//! replaces the old one) an image was drawn for are kept with it, and an image is shown only for the page and the document it is of.
-//! The grid and the rulers are not in the image: neither is page content.
-//!
-//! **A picture at rest that left shapes or labels out for want of time** (the renderer's frame budget, or its budget for laying out text)
-//! is asked for again, a bounded number of times ([`MAX_REASKS`]) and with more time each: the text laid out the first time is kept by the
-//! renderer, so the next picture reaches further. It is asked again only while the picture before it left fewer out than the one before
-//! that, and only once the view is still. A newer request stops a picture in progress (`render_worker.rs`).
+//! The drawing area asks for the part of the page it shows and a margin round it ([`MARGIN`]), as one image at the screen's pixel
+//! density, kept with the part of the page it covers in inches: while a new picture is drawn the last one stays on the screen, moved and
+//! scaled to where the page is now, and a pan or a zoom that stays inside the image asks for nothing. While the view moves the worker
+//! draws within a short frame time (`MOVING_FRAME_TIME`); once the view has been still for [`REST_AFTER`] the picture is drawn again
+//! within the full limits. An image is kept with its page, its revision and its document (the generation, which changes whenever a file
+//! or a new drawing replaces the old one), and is shown only for the page and the document it is of. A picture at rest that left shapes
+//! or labels out for want of time is asked for again (`MAX_REASKS`). The grid and the rulers are not in the image: neither is page
+//! content.
 
+mod coverage;
+mod page_image;
+mod pending;
+mod source;
+mod want;
+
+pub use coverage::Coverage;
+pub use page_image::PageImage;
+pub use want::{MAX_SIDE_PX, Want};
+
+use pending::Pending;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
@@ -22,13 +27,10 @@ use std::time::Duration;
 use diacraft_engine::Session;
 use diacraft_engine::doc::Document;
 use diacraft_render::{Limits, Rendered, SkipKind, Skipped, View};
-use egui::{Context, Rect, TextureHandle, TextureOptions, pos2, vec2};
+use egui::{Context, Rect, TextureOptions, vec2};
 use kurbo::Affine;
 
-use crate::render_worker::{Done, Job, MakeDrawer, RenderWorker, bundled_drawer};
-
-mod source;
-
+use crate::canvas::render_worker::{Done, Job, MakeDrawer, RenderWorker, bundled_drawer};
 pub(crate) use source::PictureSource;
 
 /// How far past the drawing area the image reaches on each side, as a share of the area: a small pan stays inside it.
@@ -42,13 +44,14 @@ pub const REST_AFTER: Duration = Duration::from_millis(150);
 
 /// The frame time and the text time of a picture drawn while the view moves. A project rule: a short frame draws what it can, and the
 /// picture at rest completes it.
-pub const MOVING_FRAME_TIME: Duration = Duration::from_millis(120);
-pub const MOVING_TEXT_TIME: Duration = Duration::from_millis(40);
+pub(crate) const MOVING_FRAME_TIME: Duration = Duration::from_millis(120);
+pub(crate) const MOVING_TEXT_TIME: Duration = Duration::from_millis(40);
 
 /// How many times a picture at rest that ran out of time is asked for again. Each asks for twice the time of the one before
 /// ([`limits_for`]), so the three pictures together take at most seven times the renderer's defaults (about 10 s of a worker thread that
-/// a newer request stops at once).
-pub const MAX_REASKS: u8 = 2;
+/// a newer request stops at once). The text laid out the first time is kept by the renderer, so the next picture reaches further; a
+/// picture is asked again only once the view is still, and only while the one before it left fewer out than the one before that.
+pub(crate) const MAX_REASKS: u8 = 2;
 
 /// The frame time of a picture drawn on the window's own thread, where a slow frame is a frozen window (the web).
 const INLINE_FRAME_TIME: Duration = Duration::from_millis(200);
@@ -60,10 +63,9 @@ const FAILURE_BACKOFF: Duration = Duration::from_secs(1);
 const MAX_PENDING: usize = 8;
 
 /// What the page says when the drawing of it failed and no picture came: the renderer met a bug and the frame is lost.
-pub const LOST_FRAME: &str = "This page could not be drawn. DiaCraft met an internal problem while drawing it. \
+pub(crate) const LOST_FRAME: &str = "This page could not be drawn. DiaCraft met an internal problem while drawing it. \
     Your drawing is not changed. Please report this bug.";
 
-    pub fn side_limit(&self) -> f32 {
 /// The image to ask for and the part of the page it covers.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plan {
@@ -119,8 +121,6 @@ struct Ask {
     attempt: u8,
     /// Whether it makes the pictures still being drawn pointless: no picture on its way serves the view it is for.
     supersedes: bool,
-}
-
 }
 
 impl Pictures {
@@ -211,7 +211,7 @@ impl Pictures {
 
     /// The caught panics (a frame lost whole, a shape lost) since the last call: the window adds them to the panics it reports, so that a
     /// check of `ui.inspect` sees a page that failed to draw.
-    pub fn take_panics(&mut self) -> u64 {
+    pub(crate) fn take_panics(&mut self) -> u64 {
         std::mem::take(&mut self.unreported)
     }
 
@@ -231,7 +231,7 @@ impl Pictures {
 
     /// [`Pictures::update`] for a document that is not the session's: the copy a theme preview draws (`theme_preview.rs`). `revision` says which version of it this is: a picture of
     /// another revision is drawn again, and one that arrives late for an older revision does not replace a newer one.
-    pub fn update_doc(&mut self, ctx: &Context, doc: &Document, revision: u64, want: &Want, now: Duration) -> Option<String> {
+    pub(crate) fn update_doc(&mut self, ctx: &Context, doc: &Document, revision: u64, want: &Want, now: Duration) -> Option<String> {
         self.now = now;
         let mut failure = self.receive(ctx);
         if !has_content(doc, want.page) {
@@ -479,6 +479,8 @@ impl Default for Pictures {
     fn default() -> Pictures {
         Pictures::new()
     }
+}
+
 fn finite_rect(r: Rect) -> bool {
     r.min.x.is_finite() && r.min.y.is_finite() && r.max.x.is_finite() && r.max.y.is_finite()
 }
@@ -528,21 +530,6 @@ pub fn plan(want: &Want) -> Option<Plan> {
     Some(Plan { width: width as u32, height: height as u32, to_px, covers, needed: needed_in })
 }
 
-    texture: TextureHandle,
-/// A request sent and not yet answered.
-struct Pending {
-    serial: u64,
-    page: u32,
-    revision: u64,
-    generation: u64,
-    px_per_inch: f64,
-    covers: Coverage,
-    rough: bool,
-    attempt: u8,
-}
-
-impl Pending {
-    fn serves(&self, page: u32, generation: u64, revision: u64, px_per_inch: f64, needed: &Coverage) -> bool {
 /// Whether a picture of `page`, `generation` and `revision` at `px_per_inch`, covering `covers`, serves what is wanted.
 fn serves(page: u32, generation: u64, revision: u64, ppi: f64, covers: &Coverage, wanted: (u32, u64, u64, f64), needed: &Coverage) -> bool {
     let (w_page, w_generation, w_revision, w_ppi) = wanted;
@@ -580,9 +567,5 @@ pub fn has_content(doc: &Document, id: u32) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-            for (width, height, ppp) in
-                [(2200.0, 800.0, 1.0), (1000.0, 1000.0, 1.5), (3000.0, 3000.0, 1.0), (800.0, 600.0, 2.0), (1700.0, 700.0, 1.0)]
-            {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/canvas/picture/tests.rs"]
+mod tests;

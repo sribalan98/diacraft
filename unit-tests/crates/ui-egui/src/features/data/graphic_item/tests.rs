@@ -7,6 +7,7 @@ fn the_styles_offered_are_the_ones_built_and_the_one_an_item_has() {
     assert_eq!(offered_styles(ItemType::IconSet, "Boxes").len(), 18);
     assert!(offered_styles(ItemType::ColorByValue, "").is_empty());
 }
+
 #[test]
 fn a_data_bar_shows_a_default_label_in_brackets_and_a_further_field_by_its_label() {
     assert_eq!(detail_shown(ItemType::DataBar, "Label", "Default"), "[Default]");

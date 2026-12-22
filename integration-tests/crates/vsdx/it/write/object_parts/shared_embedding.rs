@@ -12,21 +12,21 @@ use diacraft_opc::name::{fold, is_rels_part, rels_source};
 use diacraft_testkit::package::{CT_PAGE, CT_PAGES, MasterSpec, NS_2012, NS_R, OD, PageSpec, Pkg, VIS, VsdxBuilder, cell, shape};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, Written, write_with};
 
-use crate::model_writer::{CT_OLE, DOC, NOW, package};
 use crate::read_ok;
+use crate::write::model::model_writer::{CT_OLE, DOC, NOW, package};
 
 const SHARED: &str = "/visio/embeddings/shared.bin";
 const OLE_SHAPE: &str = r#"<Shape ID="1" Type="Foreign"><ForeignData ForeignType="Object" ObjectType="2"><Rel r:id="rId2"/></ForeignData></Shape>"#;
-
-fn ole() -> String {
-    format!("{OD}oleObject")
-}
 
 /// Which writer.
 #[derive(Clone, Copy, Debug)]
 enum Path {
     Model,
     Splice,
+}
+
+fn ole() -> String {
+    format!("{OD}oleObject")
 }
 
 fn save(doc: &Document, original: &[u8], path: Path) -> Written {
@@ -220,7 +220,7 @@ fn an_object_of_a_part_three_pages_name_stays_when_one_page_is_taken_out_and_ano
     }
     // The model writer: the last page edited, so that it is a part of its own, and the first taken out.
     let (mut doc, _) = read_ok(&bytes);
-    crate::model_writer::page_cell(&mut doc, 3, 0, "PinX", "5");
+    crate::write::model::model_writer::page_cell(&mut doc, 3, 0, "PinX", "5");
     doc.pages.remove(0).unwrap();
     assert_kept(&save(&doc, &bytes, Path::Model), Path::Model, "one page edited and one taken out");
 }

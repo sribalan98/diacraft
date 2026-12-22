@@ -1,3 +1,6 @@
+use super::*;
+
+pub(super) fn edge(number: u32, kind: EdgeKind, path: &[(f64, f64)], adds: u32, newest: Option<u8>) -> EdgeInfo {
     EdgeInfo {
         edge: number,
         kind,
@@ -16,6 +19,7 @@
     }
 }
 
+pub(super) fn shape(id: u32, edges: Vec<EdgeInfo>) -> ShapeEdges {
     let can_double = edges.iter().any(|e| e.adds > 0);
     let can_halve = edges.iter().any(|e| e.newest.is_some());
     ShapeEdges { id, refused: None, edges, other: Vec::new(), points: 4, can_double, can_halve, truncated: false }
@@ -50,6 +54,7 @@ fn a_closed_edge_is_joined_last_to_first() {
     // The side from the last place back to the first is part of the edge.
     assert_eq!(nearest_edge(&[ring], (0.5, 0.5), 0.01), Some((2, 0)));
 }
+
 #[test]
 fn a_call_names_an_action_and_a_target_in_words() {
     let parse = |v: Value| request_of(v.as_object().unwrap());

@@ -1,3 +1,9 @@
+//! The answer of a comparison.
+
+use serde_json::{Value, json};
+
+use super::{Counts, Item, Kind};
+
 /// The answer of a comparison.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Answer {
@@ -37,4 +43,3 @@ impl Answer {
         })
     }
 }
-

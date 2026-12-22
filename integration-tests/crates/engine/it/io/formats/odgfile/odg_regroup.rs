@@ -4,9 +4,9 @@
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_bytes_in, open_drawing, part_of, rect, rect_on};
-use crate::odg_file::{assert_saves_again_as_no_edit, four, refused, save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, four, refused, save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_bytes_in, open_drawing, part_of, rect, rect_on};
 
 /// The element of the shape named `name` in `content`, from its start tag to its end tag.
 #[track_caller]
@@ -289,7 +289,7 @@ fn a_mirrored_shape_added_to_a_flipped_group_keeps_its_element_and_its_glue() {
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// The first of the old refusal cases, now a round trip: two of `four()`'s shapes grouped, then taken apart again, each save a save that reads back as the session has it.
+/// Two of `four()`'s shapes grouped, then taken apart again, each save a save that reads back as the session has it.
 #[test]
 fn shapes_of_the_file_are_grouped_and_taken_apart_in_saves_of_their_own() {
     let dir = Dir::new();
@@ -729,7 +729,7 @@ fn a_group_made_before_a_group_with_no_name_leaves_its_entry_the_first_of_no_nam
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// The names (the owner's ruling (a)): the entry of a group with no name follows it when a regroup moves its place among the groups of no name.
+/// The names: the entry of a group with no name follows it when a regroup moves its place among the groups of no name.
 #[test]
 fn the_entry_of_a_group_with_no_name_follows_it_when_a_group_before_it_is_taken_apart() {
     let first = format!("<draw:g>{}{}</draw:g>", rect("m", (2.0, 12.0, 2.0, 2.0), ""), rect("n", (5.0, 12.0, 2.0, 2.0), ""));
@@ -746,7 +746,7 @@ fn the_entry_of_a_group_with_no_name_follows_it_when_a_group_before_it_is_taken_
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// `bytes` with the `draw:name` of the group called `name` taken out, and its entry keyed by its place as number `nth` of the groups of no name. The entry no longer says that the standard
+/// `bytes` with the `draw:name` of the group called `name` taken out, and its entry keyed by its place as number `nth` of the groups of no name. The entry does not say that the standard
 /// connection points are gone, which a save says only of a group with a name.
 fn rewritten(bytes: &[u8], name: &str, nth: u32) -> Vec<u8> {
     let package = diacraft_odg::Package::read(bytes, &diacraft_odg::Limits::default()).unwrap();
@@ -776,7 +776,7 @@ fn rewritten(bytes: &[u8], name: &str, nth: u32) -> Vec<u8> {
             (n.to_owned(), data)
         })
         .collect();
-    crate::odg_build::package(crate::odg_build::DRAWING, files)
+    crate::support::odg_build::package(crate::support::odg_build::DRAWING, files)
 }
 
 /// A file object grouped: the last sentence (the frame's element moves into the new `draw:g` byte for byte) is in `odg_objects_kept.rs`.

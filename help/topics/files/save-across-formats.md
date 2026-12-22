@@ -14,7 +14,7 @@ A drawing can be saved as another type than the one it came in. [Save As](cmd:fi
 | Any drawing or template | `.diacraft`, `.diacraft-template`, `.odg`, `.otg`, `.drawio`, `.drawio.svg`, `.drawio.png`, `.vsdx`, `.vsdm`, `.vssx`, `.vssm`, `.vstx` and `.vstm`, its own type first |
 | A stencil | `.diacraft-stencil`, `.vssx` and `.vssm`, its own type first |
 
-A flat `.fodg` is never offered: Save writes a `.fodg` back as one, and Save As writes another type. Pictures and PDF files are made by Export, not by Save As: see [Export a page as a picture or a PDF](topic:export-a-picture).
+A flat `.fodg` is never offered: Save writes a `.fodg` back as one, and Save As writes another type. Pictures and PDF files are made by Export, not by Save As: see [Export a drawing](topic:export-a-drawing).
 
 After Save As, the new file is the drawing's own: Save writes to it, in its type, from then on. The file the drawing came from stays as it was.
 
@@ -33,7 +33,9 @@ After a save into another format, a card over the drawing may say what the file 
 - that the file carries a macro project or embedded objects that other programs may not show;
 - how many digital signatures in the file no longer match it.
 
-DiaCraft also reads the new file back and compares it with the drawing. When a part differs, the card says which kinds of things differ and how many. Some things are written as the values a formula worked out, where the type has no place for the formula, and the card lists those under *Written as values the file format holds*. If DiaCraft could not read the file back, the card says that the file was written but not checked, and why.
+DiaCraft also reads the new file back and compares it with the drawing. When a part differs, the card says which kinds of things differ and how many.
+
+Where the type has no place for a formula, the value it worked out is written instead. The card lists those under *Written as values the file format holds*. If DiaCraft could not read the file back, the card says that the file was written but not checked, and why.
 
 The card does not stop the save: the file is written before the card shows. Read it, and close it with its button. The next save replaces it, and New or Open takes it away.
 

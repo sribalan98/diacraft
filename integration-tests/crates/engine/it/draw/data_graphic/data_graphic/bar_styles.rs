@@ -7,7 +7,7 @@ use diacraft_engine::draw::data_graphic::definition;
 use serde_json::{Value as Json, json};
 
 use super::{doc, num, shape, shown_text, user_of, value};
-use crate::edit::drop_shape;
+use crate::draw::shapes::edit::drop_shape;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The row a member of a data graphic says it is one by.
@@ -38,156 +38,26 @@ const SEVERAL: [&str; 5] = ["Multi-bar graph", "People rating", "Stacked bar 1",
 /// The styles whose size is a Callout Height; the others have a Callout Width.
 const BY_HEIGHT: [&str; 4] = ["Progress circle", "Thermometer", "Multi-bar graph", "Stacked bar 2"];
 
-type Rows = &'static [(&'static str, &'static str)];
+const TABLE: &str = include_str!("bar_styles.tsv");
 
 /// The Details of each style, in the order listed, as the model holds them. The measurement read `[Default]` where the model says `Default` and `8pt` where it says `8 pt`.
-fn reading(style: &str) -> Rows {
-    const PROGRESS: Rows = &[
-        ("Minimum Value", "0"),
-        ("Maximum Value", "100"),
-        ("Value Position", "Interior"),
-        ("Value Format", ""),
-        ("Value Font Size", "8 pt"),
-        ("Label Position", "Top"),
-        ("Label", "Default"),
-        ("Label Font Size", "8 pt"),
-        ("Callout Offset", "None"),
-        ("Callout Width", "0"),
-    ];
-    const BAR_1: Rows = &[
-        ("Minimum Value", "0"),
-        ("Maximum Value", "100"),
-        ("Value Format", ""),
-        ("Value Font Size", "8 pt"),
-        ("Label", "Default"),
-        ("Label Font Size", "8 pt"),
-        ("Callout Offset", "None"),
-        ("Callout Width", "0"),
-        ("Value Position", "Interior"),
-        ("Label Position", "Top"),
-    ];
-    const BAR_2: Rows = &[
-        ("Minimum Value", "0"),
-        ("Maximum Value", "100"),
-        ("Value Format", ""),
-        ("Value Font Size", "14 pt"),
-        ("Label", "Default"),
-        ("Label Font Size", "6 pt"),
-        ("Value Position", "Left"),
-        ("Label Position", "Left"),
-        ("Callout Offset", "None"),
-        ("Callout Width", "0"),
-    ];
-    const BAR_3: Rows = &[
-        ("Minimum Value", "0"),
-        ("Maximum Value", "100"),
-        ("Value Format", ""),
-        ("Value Font Size", "6 pt"),
-        ("Label", "Default"),
-        ("Label Font Size", "6 pt"),
-        ("Callout Offset", "None"),
-        ("Callout Width", "0"),
-        ("Value Position", "Interior"),
-        ("Label Position", "Left"),
-    ];
-    const BAR_4: Rows = &[
-        ("Minimum Value", "0"),
-        ("Maximum Value", "100"),
-        ("Value Format", ""),
-        ("Value Font Size", "8 pt"),
-        ("Label", "Default"),
-        ("Label Font Size", "8 pt"),
-        ("Callout Offset", "None"),
-        ("Callout Width", "0"),
-        ("Label Position", "Top"),
-        ("Value Position", "Not Shown"),
-    ];
-    const CIRCLE: Rows = &[
-        ("Minimum Value", "0"),
-        ("Maximum Value", "100"),
-        ("Value Format", ""),
-        ("Value Font Size", "8 pt"),
-        ("Label", "Default"),
-        ("Label Font Size", "8 pt"),
-        ("Label Position", "Bottom"),
-        ("Value Position", "Right"),
-        ("Callout Offset", "None"),
-        ("Callout Height", "0"),
-    ];
-    const PEOPLE: Rows = &[
-        ("Value Format", ""),
-        ("Value Font Size", "8 pt"),
-        ("Label Font Size", "8 pt"),
-        ("Callout Offset", "None"),
-        ("Label 1", "Default"),
-        ("Field 2", "[Not used]"),
-        ("Label 2", "Default"),
-        ("Field 3", "[Not used]"),
-        ("Label 3", "Default"),
-        ("Field 4", "[Not used]"),
-        ("Label 4", "Default"),
-        ("Field 5", "[Not used]"),
-        ("Label 5", "Default"),
-        ("Value Position", "Interior"),
-        ("Label Position", "Not Shown"),
-        ("Callout Width", "0"),
-    ];
-    const THERMOMETER: Rows = &[
-        ("Value Format", ""),
-        ("Value Font Size", "8 pt"),
-        ("Label Font Size", "8 pt"),
-        ("Label 1", "Default"),
-        ("Field 2", "[Not used]"),
-        ("Label 2", "Default"),
-        ("Field 3", "[Not used]"),
-        ("Label 3", "Default"),
-        ("Field 4", "[Not used]"),
-        ("Label 4", "Default"),
-        ("Field 5", "[Not used]"),
-        ("Label 5", "Default"),
-        ("Value Position", "Interior"),
-        ("Label Position", "Not Shown"),
-        ("Callout Offset", "None"),
-        ("Callout Height", "0"),
-    ];
-    const STARS: Rows = &[
-        ("Minimum Value", "0"),
-        ("Maximum Value", "100"),
-        ("Value Format", ""),
-        ("Value Font Size", "8 pt"),
-        ("Label", "Default"),
-        ("Label Font Size", "8 pt"),
-        ("Callout Offset", "None"),
-        ("Callout Width", "0"),
-        ("Value Position", "Not Shown"),
-        ("Label Position", "Top"),
-    ];
-    const GRAPH: Rows = &[
-        ("Minimum Value", "0"),
-        ("Maximum Value", "100"),
-        ("Label 1", "Default"),
-        ("Field 2", "[Not used]"),
-        ("Label 2", "Default"),
-        ("Field 3", "[Not used]"),
-        ("Label 3", "Default"),
-        ("Field 4", "[Not used]"),
-        ("Label 4", "Default"),
-        ("Field 5", "[Not used]"),
-        ("Label 5", "Default"),
-    ];
-    match style {
-        "Progress bar" => PROGRESS,
-        "Data bar 1" | "Speedometer" => BAR_1,
-        "Data bar 2" => BAR_2,
-        "Data bar 3" => BAR_3,
-        "Data bar 4" => BAR_4,
-        "Progress circle" => CIRCLE,
-        "Star rating" => STARS,
-        "Multi-bar graph" => GRAPH,
-        "People rating" | "Stacked bar 1" => PEOPLE,
-        "Thermometer" | "Stacked bar 2" => THERMOMETER,
+fn reading(style: &str) -> Vec<(String, String)> {
+    let (case, count) = match style {
+        "Progress bar" => ("progress", 10),
+        "Data bar 1" | "Speedometer" => ("bar_1", 10),
+        "Data bar 2" => ("bar_2", 10),
+        "Data bar 3" => ("bar_3", 10),
+        "Data bar 4" => ("bar_4", 10),
+        "Progress circle" => ("circle", 10),
+        "Star rating" => ("stars", 10),
+        "Multi-bar graph" => ("graph", 18),
+        "People rating" | "Stacked bar 1" => ("people", 16),
+        "Thermometer" | "Stacked bar 2" => ("thermometer", 16),
         other => panic!("no reading of {other}"),
-    }
+    };
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.iter().map(|row| (row.get("detail").to_owned(), row.get("value").to_owned())).collect()
 }
 
 /// A rectangle with the number fields Progress, Cost and Load, 21, 42 and 63.
@@ -318,8 +188,7 @@ fn each_data_bar_style_lists_the_details_read_of_it_in_order() {
         let held = definition::find(doc(&s), "Bars").unwrap();
         let item = held.items.last().unwrap();
         assert_eq!(item.style, style);
-        let got: Vec<(&str, &str)> = item.details.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
-        assert_eq!(got, reading(style), "{style}");
+        assert_eq!(item.details, reading(style), "{style}");
     }
 }
 
@@ -431,7 +300,7 @@ fn a_data_bar_whose_ends_are_not_a_range_is_refused_for_every_style() {
     host(&mut s);
     run(&mut s, "data_graphic.define", json!({"name": "Bars", "items": []}));
     let before = snapshot(&s);
-    let with_ends: Vec<&str> = STYLES.into_iter().filter(|st| reading(st).iter().any(|(name, _)| *name == "Minimum Value")).collect();
+    let with_ends: Vec<&str> = STYLES.into_iter().filter(|st| reading(st).iter().any(|(name, _)| name.as_str() == "Minimum Value")).collect();
     assert_eq!(with_ends.len(), 9, "every style with one value, and Multi-bar graph: {with_ends:?}");
     for style in with_ends {
         let item = bar(style, json!({"Minimum Value": "50", "Maximum Value": "50"}));

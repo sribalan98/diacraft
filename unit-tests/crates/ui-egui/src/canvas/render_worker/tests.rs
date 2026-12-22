@@ -53,6 +53,7 @@ impl Drawer for Spinning {
     }
 }
 
+pub(super) fn job(serial: u64) -> Job {
     let doc = DocBuilder::new().page(1, PageBuilder::new()).build();
     Job {
         serial,
@@ -65,6 +66,7 @@ impl Drawer for Spinning {
         sheet: None,
     }
 }
+
 /// The window finds one database and every renderer it starts draws in that one: a shared drawer holds the very `Arc` the faces give (a
 /// copy of the database would not count as a holder), and reads nothing from the machine.
 #[test]
@@ -135,6 +137,7 @@ fn flaky(panic_on: &[usize]) -> (MakeDrawer, Arc<AtomicUsize>) {
     (Box::new(move || Box::new(Flaky { calls: made, panic_on })), calls)
 }
 
+/// A panic in drawing on the worker is an error in the answer, and the thread draws the next job.
 #[test]
 fn a_panic_in_drawing_is_an_error_in_the_answer_and_the_thread_draws_on() {
     let (make, calls) = flaky(&[0]);
@@ -206,6 +209,8 @@ fn the_real_drawer_leaves_the_page_clear_where_nothing_is_drawn() {
     assert!(done.rgba_premul.iter().all(|b| *b == 0), "a page with no shapes is clear, not white");
 }
 
+/// A view does not wait behind a job in progress, which may take up to 1.5 s. The job in progress is told to stop the moment a newer one is asked
+/// for, and the newer one is drawn at once.
 #[test]
 fn a_newer_request_stops_the_job_in_progress_and_is_drawn_at_once() {
     let started = Arc::new(AtomicUsize::new(0));
@@ -283,6 +288,7 @@ fn clearing_the_caches_reaches_the_drawer_and_drops_the_jobs_asked_for_before_it
     }
     let (cleared, drawn) = (Arc::new(AtomicUsize::new(0)), Arc::new(Mutex::new(Vec::new())));
     let (c, d) = (Arc::clone(&cleared), Arc::clone(&drawn));
+    let mut worker = RenderWorker::spawn(egui::Context::default(), Box::new(move || Box::new(Counting { cleared: c, drawn: d }))).expect("a thread");
     worker.submit(job(1));
     std::thread::sleep(Duration::from_millis(30));
     // Job 2 waits behind job 1, then the old document goes, then job 3 is of the new one.
@@ -313,6 +319,8 @@ fn a_thread_worker_is_not_inline_and_an_inline_one_is() {
     assert!(RenderWorker::inline(make).is_inline());
 }
 
+/// Making the egui image of a picture of 24 million pixels (4,899 by 4,899) and counting its lit pixels happens on the worker's thread, not on the
+/// window's. `cargo test -p diacraft-ui-egui --lib -- --ignored --nocapture`.
 #[test]
 #[ignore = "prints a time"]
 fn what_a_picture_of_24_million_pixels_costs_to_turn_into_an_image() {

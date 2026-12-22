@@ -8,9 +8,9 @@ use std::sync::Arc;
 use diacraft_doc::Document;
 use diacraft_odg::{Form, Limits, OriginalPackage, WriteError, WriteOptions, Written, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::flat::Flat;
-use crate::write_core::{Open, num_of, open_bytes, set_num, shape_mut};
+use crate::package::flat::Flat;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, num_of, open_bytes, set_num, shape_mut};
 
 const GR1: &str =
     r##"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000"/></style:style>"##;

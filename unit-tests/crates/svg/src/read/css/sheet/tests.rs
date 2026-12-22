@@ -1,3 +1,7 @@
+use super::*;
+use crate::read::css::tests::{TREE, declared};
+
+#[test]
 fn comments_and_at_rules_are_passed_over_and_the_media_and_import_ones_noted() {
     let mut sheet = Sheet::default();
     sheet.add("/* {fill:red} */ @import url(x.css); @media print { rect { fill: red } } @font-face { x: y } rect { fill: blue }").unwrap();
@@ -30,3 +34,4 @@ fn rules_and_declarations_are_capped() {
     assert!(matches!(sheet.add(&format!("{many}b{{fill:red}}")), Err(ReadError::TooLarge { what: "style rules", .. })));
     assert!(matches!(declarations(&"x:1;".repeat(MAX_DECLARATIONS + 1)), Err(ReadError::TooLarge { .. })));
     assert_eq!(declarations("fill:url('a;b') !IMPORTANT; stroke : red").unwrap().len(), 2);
+}

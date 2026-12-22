@@ -1,15 +1,17 @@
 //! Saving flat drawings, `.fodg`: the unedited save is the input; an edited one splices
 //! into the one document, as the package writer splices `content.xml` and `styles.xml`, with DiaCraft's generator in `office:meta` and its extension last.
 
+mod kind;
+
 use std::sync::Arc;
 
 use diacraft_doc::{RawAttrs, RawElement, RawNode};
 use diacraft_odg::{Limits, OriginalPackage, ShapeIndex, Variant, WriteError, WriteOptions, Written, read, sniff, write_with};
 
-use crate::drawing::Drawing;
-use crate::flat::{Flat, MIME, utf16le};
-use crate::write_core::{Open, custom, drawing_of, full_meta, move_by, open_bytes};
-use crate::write_new::{push_shape, rectangle};
+use crate::package::flat::{Flat, MIME, utf16le};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, custom, drawing_of, full_meta, move_by, open_bytes};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 /// The writer with its default options.
 pub fn save(doc: &diacraft_doc::Document, bytes: &[u8], index: &ShapeIndex) -> Result<Written, WriteError> {
@@ -328,7 +330,7 @@ fn odg_package_an_index_goes_with_the_bytes_it_was_made_for() {
     let err = save(&o.doc, &o.bytes, &saved.index).expect_err("an index for other bytes");
     assert_eq!(err.class(), "write_mismatch");
     // The same for a package asked for as a flat document.
-    let package = crate::build::package(crate::build::DRAWING, drawing_of(3).files());
+    let package = crate::support::build::package(crate::support::build::DRAWING, drawing_of(3).files());
     let mut p = open_bytes(package);
     move_by(&mut p.doc, 0, 2, 1.0, 0.0);
     let flat_options = WriteOptions { form: Some(diacraft_odg::Form::Flat), ..WriteOptions::default() };
@@ -349,7 +351,7 @@ fn odg_package_what_the_model_grew_by_and_the_marker_of_a_line_end_go_to_the_doc
     let mut o = open_bytes(three().bytes());
     let text = "a long text ".repeat(2_000);
     let shape = o.doc.pages.get(0).unwrap().shapes.get(0).map(|s| s.id).unwrap();
-    crate::write_core::shape_mut(&mut o.doc, 0, shape).text =
+    crate::write::plan::write_core::shape_mut(&mut o.doc, 0, shape).text =
         Some(Arc::new(diacraft_doc::Text { parts: vec![diacraft_doc::TextPart::Chars(Arc::from(text.as_str()))], ..Default::default() }));
     let mut work = diacraft_odg::WriteWork::default();
     let saved = diacraft_odg::write_counted(&o.doc, Some(&OriginalPackage { bytes: &o.bytes, index: &o.index }), &WriteOptions::default(), &mut work)
@@ -359,9 +361,9 @@ fn odg_package_what_the_model_grew_by_and_the_marker_of_a_line_end_go_to_the_doc
     // A line end: the marker is in `office:styles` (made by the second pass from what the first named), and the style names it.
     let mut o = open_bytes(three().bytes());
     let id = o.index.next_id(0).unwrap();
-    let mut connector = crate::write_new::connector(id, (1.0, 1.0, 6.0, 2.0));
+    let mut connector = crate::write::shapes::write_new::connector(id, (1.0, 1.0, 6.0, 2.0));
     for (name, v) in [("EndArrow", 13.0), ("EndArrowSize", 2.0), ("LineWeight", 0.02)] {
-        crate::write_core::set_num_new(&mut connector, name, v);
+        crate::write::plan::write_core::set_num_new(&mut connector, name, v);
     }
     push_shape(&mut o.doc, connector);
     let text = text_of(&save(&o.doc, &o.bytes, &o.index).unwrap().bytes);
@@ -421,7 +423,7 @@ fn odg_package_a_move_needs_no_container_of_styles_where_none_can_be_made() {
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("a move needs no styles: {e}"));
     assert!(saved.edited && !text_of(&saved.bytes).contains("automatic-styles"));
     let mut o = open_bytes(flat.bytes());
-    let sheet = Arc::make_mut(&mut crate::write_core::shape_mut(&mut o.doc, 0, 2).sheet);
+    let sheet = Arc::make_mut(&mut crate::write::plan::write_core::shape_mut(&mut o.doc, 0, 2).sheet);
     sheet.cells.insert(diacraft_doc::CellName::new("FillForegnd"), diacraft_doc::Cell::constant(diacraft_doc::Value::from_text("#336699")));
     let err = save(&o.doc, &o.bytes, &o.index).expect_err("a restyle needs a container of styles, and none can be made before this body");
     assert_eq!(err.class(), "write_unsupported", "{err}");
@@ -436,16 +438,16 @@ fn odg_package_a_font_the_document_does_not_declare_is_declared_at_the_place_of_
     let declared = "<style:font-face style:name=\"Nowhere\" svg:font-family=\"'Nowhere'\"/>";
     let saved_with = |flat: &Flat| {
         let mut o = open_bytes(flat.bytes());
-        let id = crate::write_runs::id_of(&o.doc);
+        let id = crate::write::text::write_runs::id_of(&o.doc);
         {
-            let sheet = Arc::make_mut(&mut crate::write_core::shape_mut(&mut o.doc, 0, id).sheet);
+            let sheet = Arc::make_mut(&mut crate::write::plan::write_core::shape_mut(&mut o.doc, 0, id).sheet);
             let mut section = Section::new("Character", None);
             let mut row = Row { ix: Some(1), ..Row::default() };
             row.cells.insert(CellName::new("Font"), Cell::constant(Value::from_text("Nowhere")));
             section.rows.push(Arc::new(row));
             sheet.sections.push(Arc::new(section));
         }
-        crate::write_runs::set_parts(&mut o, vec![TextPart::Cp(1), crate::write_runs::chars("face")]);
+        crate::write::text::write_runs::set_parts(&mut o, vec![TextPart::Cp(1), crate::write::text::write_runs::chars("face")]);
         Arc::make_mut(&mut o.doc.fonts).push(diacraft_doc::FaceName {
             name_u: Arc::from("Nowhere"),
             raw: Default::default(),
@@ -459,7 +461,7 @@ fn odg_package_a_font_the_document_does_not_declare_is_declared_at_the_place_of_
         assert!(after.contains("style:font-name=\"Nowhere\""), "a text style names it: {after}");
         after
     };
-    let d = Drawing::a4().page(&crate::write_runs::shape("x", "1cm", "<text:p>plain</text:p>"));
+    let d = Drawing::a4().page(&crate::write::text::write_runs::shape("x", "1cm", "<text:p>plain</text:p>"));
     // The element is there with no face, or as an empty element.
     for empty in ["<office:font-face-decls></office:font-face-decls>", "<office:font-face-decls/>"] {
         let mut flat = Flat::of(&d);
@@ -516,10 +518,11 @@ fn odg_package_children_out_of_order_stay_where_they_are() {
 /// edited.
 #[test]
 fn odg_package_pictures_and_objects_keep_their_bytes_through_an_edit() {
-    let png = crate::flat::picture(120);
-    let data = crate::flat::base64_lines(&png, 40, "\n    ");
-    let inline =
-        crate::flat::frame(&format!("<draw:image draw:mime-type=\"image/png\"><office:binary-data>{data}</office:binary-data></draw:image>"));
+    let png = crate::package::flat::picture(120);
+    let data = crate::package::flat::base64_lines(&png, 40, "\n    ");
+    let inline = crate::package::flat::frame(&format!(
+        "<draw:image draw:mime-type=\"image/png\"><office:binary-data>{data}</office:binary-data></draw:image>"
+    ));
     let linked = "<draw:frame draw:name=\"link\" svg:x=\"9cm\" svg:y=\"2cm\" svg:width=\"3cm\" svg:height=\"2cm\"><draw:image xlink:href=\"Pictures/../pic%201.png\" xlink:type=\"simple\"/></draw:frame>";
     let both = "<draw:frame draw:name=\"both\" svg:x=\"13cm\" svg:y=\"2cm\" svg:width=\"3cm\" svg:height=\"2cm\"><draw:image xlink:href=\"x.png\"><office:binary-data>iVBORw0K</office:binary-data></draw:image></draw:frame>";
     let object = format!(
@@ -563,7 +566,7 @@ fn save_as(doc: &diacraft_doc::Document, bytes: &[u8], index: &ShapeIndex, varia
     write_with(doc, Some(&OriginalPackage { bytes, index }), &WriteOptions { variant: Some(variant), ..WriteOptions::default() })
 }
 
-/// The rule for a flat template: it reads as a template, saves as one, and saves as a drawing (and a drawing as a template) by changing the
+/// R3 and the rule for a flat template: it reads as a template, saves as one, and saves as a drawing (and a drawing as a template) by changing the
 /// root's media type and nothing else; asking for a kind always states it.
 #[test]
 fn odg_package_a_flat_template_is_saved_as_a_template_or_as_a_drawing() {
@@ -573,22 +576,15 @@ fn odg_package_a_flat_template_is_saved_as_a_template_or_as_a_drawing() {
     assert_ne!(template.text(), drawing.text());
     let o = open_bytes(template.bytes());
     assert_eq!(read(&o.bytes, &Limits::default()).unwrap().1.variant, Some(Variant::Template));
-    // Saved as the kind it is, asked or not: the bytes.
-    // As a drawing: only the root's media type changes, and the drawing it gives is the drawing the template was made from, byte for byte.
-    // The other way.
-    // An edit and a change of kind in one save: the move, the generator and the kind, and a template stays a template through an edit.
-    // A root that says nothing, or says something this crate does not know, is given the kind asked for, even when the model is not edited.
-    // The attribute is written under a prefix the root binds to the office namespace: the root's own, else another it declares; with none, refused in words.
-    let office = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
-    let bare = |root: String, close: &str| {
-    };
-    let no_mime = drawing.root.replace(&format!(" office:mimetype=\"{MIME}\""), "");
-    // The root's own prefix, `o`, with the media type left out.
-    let own = bare(no_mime.replacen("<office:document", &format!("<o:document xmlns:o=\"{office}\""), 1), "</o:document>");
-    // The default namespace on the root and another prefix declared on it: written under that.
-    let default = bare(no_mime.replacen("<office:document", &format!("<document xmlns=\"{office}\" xmlns:oo=\"{office}\""), 1), "</document>");
-    // No prefix at all for the attribute: refused in words, and the model is not touched.
-    let none = bare(format!("<document xmlns=\"{office}\" xmlns:style=\"urn:oasis:names:tc:opendocument:xmlns:style:1.0\" xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\" xmlns:draw=\"urn:oasis:names:tc:opendocument:xmlns:drawing:1.0\" xmlns:svg=\"urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0\" xmlns:fo=\"urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0\">"), "</document>")
+    kind::saved_as_the_kind_it_is(&o);
+    kind::saved_as_a_drawing_changes_only_the_root_media_type(&o, &drawing);
+    kind::saved_as_a_template_changes_only_the_root_media_type(&drawing, &template);
+    kind::an_edit_and_a_kind_change_in_one_save(&template);
+    kind::a_root_without_or_with_an_unknown_media_type_is_given_the_kind_asked(&drawing);
+    let (office, no_mime) = kind::office_namespace_and_root_without_media_type(&drawing);
+    kind::own_prefix_with_the_media_type_left_out(&drawing, office, &no_mime);
+    kind::default_namespace_and_another_prefix(&drawing, office, &no_mime);
+    kind::no_prefix_is_refused_in_words_and_the_model_is_not_touched(&drawing, office);
 }
 
 /// A second save through the index the first gave, asking the same kind, is no edit and the same bytes.
@@ -643,7 +639,7 @@ fn odg_package_a_new_picture_is_written_inline() {
         lines.len() >= 2 && lines.iter().rev().skip(1).all(|l| l.len() == 72) && lines.last().is_some_and(|l| !l.is_empty() && l.len() <= 72),
         "{lines:?}"
     );
-    assert_eq!(data, crate::flat::base64_lines(&png, 72, "\n"));
+    assert_eq!(data, crate::package::flat::base64_lines(&png, 72, "\n"));
     // It reads back as the picture, as a Bitmap.
     let (doc, report) = read(&saved.bytes, &Limits::default()).unwrap();
     let picture =
@@ -658,14 +654,14 @@ fn odg_package_a_new_picture_is_written_inline() {
     let err = save(&o.doc, &o.bytes, &o.index).expect_err("refused");
     assert_eq!(err.class(), "write_unsupported");
     // A package gets no inline picture from this save: it names a new entry (`write_picture.rs`), and nothing of the picture is told as left out.
-    let package = crate::build::package(crate::build::DRAWING, Drawing::a4().page(&custom("s1", "1cm")).files());
+    let package = crate::support::build::package(crate::support::build::DRAWING, Drawing::a4().page(&custom("s1", "1cm")).files());
     let mut o = open_bytes(package);
     let id = o.index.next_id(0).unwrap();
     push_shape(&mut o.doc, picture_shape(id, "Picture.1", (2.0, 8.0, 4.0, 3.0), &png));
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
     assert!(saved.notes.is_empty(), "{:?}", saved.notes);
-    assert!(!crate::write_core::part(&saved.bytes, "content.xml").contains("binary-data"), "a package holds no inline picture");
-    assert_eq!(crate::write_core::part_bytes(&saved.bytes, "Pictures/image1.png"), png);
+    assert!(!crate::write::plan::write_core::part(&saved.bytes, "content.xml").contains("binary-data"), "a package holds no inline picture");
+    assert_eq!(crate::write::plan::write_core::part_bytes(&saved.bytes, "Pictures/image1.png"), png);
 }
 
 /// The text a flat save writes for one new picture shape made by `make` (with a new connector glued to it when `glued`), or the error that refuses it.
@@ -680,8 +676,8 @@ fn picture_saved(version: Option<&str>, glued: bool, make: &dyn Fn(&mut diacraft
     make(&mut shape);
     push_shape(&mut o.doc, shape);
     if glued {
-        push_shape(&mut o.doc, crate::write_new::connector(id + 1, (1.0, 1.0, 6.0, 2.0)));
-        crate::write_new::glue(&mut o.doc, id + 1, true, id, 1);
+        push_shape(&mut o.doc, crate::write::shapes::write_new::connector(id + 1, (1.0, 1.0, 6.0, 2.0)));
+        crate::write::shapes::write_new::glue(&mut o.doc, id + 1, true, id, 1);
     }
     let saved = save(&o.doc, &o.bytes, &o.index)?;
     Ok((text_of(&saved.bytes), saved))
@@ -855,12 +851,13 @@ fn write_flat_files_for_libreoffice() {
     let put = |name: &str, bytes: &[u8]| std::fs::write(dir.join(name), bytes).unwrap();
     let text_shape = |name: &str, x: &str, word: &str| custom(name, x).replace("<text:p/>", &format!("<text:p>{word}</text:p>"));
     // A package with a picture, saved as a flat document.
-    let picture =
-        crate::flat::frame("<draw:image xlink:href=\"Pictures/a.png\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>");
+    let picture = crate::package::flat::frame(
+        "<draw:image xlink:href=\"Pictures/a.png\" xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"/>",
+    );
     let mut d = Drawing::a4().page(&format!("{}{}{picture}", text_shape("s1", "1cm", "one"), text_shape("s2", "6cm", "two")));
     d.meta = Some(full_meta());
     d.files.push(("Pictures/a.png".to_owned(), small_png()));
-    let package = crate::build::package(crate::build::DRAWING, d.files());
+    let package = crate::support::build::package(crate::support::build::DRAWING, d.files());
     let o = open_bytes(package);
     let flat = write_with(
         &o.doc,

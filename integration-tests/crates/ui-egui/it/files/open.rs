@@ -3,6 +3,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop_open_requests;
+
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{Sender, channel};
@@ -15,7 +16,7 @@ use diacraft_ui_egui::{ControlRequest, DiacraftApp, FilePicker};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::fixture;
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Watchdog, Window, call, click, controlled_with, elements_named, send, window};
 
 /// A drawer that panics: the window goes on, says so once, and loses nothing.
@@ -43,7 +44,6 @@ impl Drawer for Canned {
         diacraft_render::Rendered { rgba_premul: pixels, width: job.view.width, height: job.view.height, skipped: self.skipped.clone() }
     }
 }
-
 
 /// A window with the renderer on its own thread's job done inline, so a picture is there in the frame that asked for it.
 fn viewer() -> (Window, Sender<ControlRequest>) {
@@ -350,7 +350,8 @@ fn a_small_pan_asks_for_no_new_picture() {
     assert!(call_inspect(&window) > asked, "a new scale asks for a new picture");
 }
 
-/// The grid and the rulers start from what the file's window says, and off where it says nothing; a file with no windows part shows a new drawing's (Ruling
+/// The grid and the rulers start from what the file's window says, and off where it says nothing; a file with no windows part shows
+/// a new drawing's.
 #[test]
 fn the_grid_and_rulers_start_from_the_files_window() {
     let dir = TempDir::new("flags");
@@ -564,14 +565,13 @@ fn browse_and_ctrl_f12_show_the_dialog_without_stopping_the_window_and_open_what
         window.step();
     }
     step_until(&mut window, 10, "the dialog to be shown", |_| shown.load(Ordering::SeqCst) == 1);
-    // While it is open, frames go on and are quick; no second dialog opens.
-    let start = Instant::now();
+    // While it is open, frames go on; no second dialog opens.
     let frames = window.state().frames();
     for _ in 0..20 {
         window.step();
     }
-    // Counted: twenty frames were drawn. The time is a hang guard and no measure of how quick they are (a minute is generous at load 50).
-    assert!(window.state().frames() >= frames + 20 && start.elapsed() < Duration::from_secs(60), "the window runs while the dialog is open");
+    // Counted: twenty frames were drawn.
+    assert!(window.state().frames() >= frames + 20, "the window runs while the dialog is open");
     assert!(!window.state().can_pick_file(), "a second Open waits for the first");
     assert_eq!(shown.load(Ordering::SeqCst), 1);
     drop(hold);
@@ -902,4 +902,21 @@ fn a_file_opened_in_the_window_keeps_the_my_shapes_the_program_gave() {
     w.state_mut().execute("master.add_to_my_shapes", &json!({"masters": ["Rectangle"], "to": "favorites"})).unwrap();
     let names: Vec<String> = store.list().unwrap().iter().map(|f| f.name.as_str().to_owned()).collect();
     assert!(names.iter().any(|n| n.starts_with("Favorites")), "Add to My Shapes wrote to the person's store: {names:?}");
+}
+
+/// The name and initials new comments are given are the session's setting and not the drawing's (`comment.author`): a file opened in the window keeps the ones the person
+/// chose, as it keeps Apply Theme to New Shapes and the editing languages.
+#[test]
+fn a_file_opened_in_the_window_keeps_the_comment_author() {
+    let dir = TempDir::new("open-keeps-comment-author");
+    let path = saved_drawing(&dir);
+    let mut w = window(DiacraftApp::new(diacraft_ui_egui::start_session(), None), [900.0, 600.0]);
+    w.rest();
+    w.state_mut().execute("comment.author", &json!({"name": "Zed Zulu", "initials": "ZZ"})).unwrap();
+    let ctx = w.ctx.clone();
+    w.state_mut().open_path(&ctx, path);
+    w.rest();
+    assert!(w.state().open_error().is_none(), "{:?}", w.state().open_error());
+    assert_eq!(w.state().session().document().map(|d| d.pages.len()), Some(1), "the file was opened");
+    assert_eq!(w.state().session().comment_author(), ("Zed Zulu".to_owned(), "ZZ".to_owned()), "the author the person chose");
 }

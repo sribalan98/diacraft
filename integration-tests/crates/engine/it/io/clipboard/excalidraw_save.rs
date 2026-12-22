@@ -4,7 +4,7 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_scenejson::Limits;
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, PINNED};
+use crate::support::native_common::{Dir, PINNED};
 use crate::{blank_session, run};
 
 fn parsed(bytes: &[u8]) -> Value {
@@ -281,7 +281,7 @@ fn a_page_past_a_budget_of_the_reader_is_refused_and_nothing_is_written() {
     let path = dir.write("there.excalidraw", b"as it was");
     let page = first_page(&s);
     let small = || Limits { max_elements: 10, ..Limits::default() };
-    diacraft_engine::file::with_scene_limits(small(), || {
+    diacraft_engine::file::seams::with_scene_limits(small(), || {
         for (cmd, params) in
             [("file.save_as", json!({"path": path})), ("file.export", json!({"path": path})), ("edit.copy_page_excalidraw", json!({"page": page}))]
         {
@@ -293,7 +293,8 @@ fn a_page_past_a_budget_of_the_reader_is_refused_and_nothing_is_written() {
     assert!(s.path().is_none() && dir.files().len() == 1);
     // What fits by every count may be more than the reader has memory for: it is read back before it is written.
     let little = Limits { max_live_bytes: 20_000, ..Limits::default() };
-    let refused = diacraft_engine::file::with_scene_limits(little, || s.execute("file.save_as", &json!({"path": path}))).unwrap_err().to_string();
+    let refused =
+        diacraft_engine::file::seams::with_scene_limits(little, || s.execute("file.save_as", &json!({"path": path}))).unwrap_err().to_string();
     assert!(refused.contains("this page is too big to save safely (scenejson_out_of_memory): "), "{refused}");
     assert_eq!(dir.read("there.excalidraw"), b"as it was");
 }

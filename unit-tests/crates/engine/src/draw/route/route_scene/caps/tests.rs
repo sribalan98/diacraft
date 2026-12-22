@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use diacraft_doc::{Document, Shape};
 
-use super::build::{add, glue, group, line, ours, page, placeable, remove, shift};
-use super::oracle::assert_matches;
-use super::{assert_same, plenty};
-use crate::draw::route_scene::{Caps, LegsState, MAX_SCENE_LINES, MAX_SCENE_ROUTE_ROWS, MAX_SCENE_ROWS_EACH, MAX_SCENE_SHAPES, Scene};
+use crate::draw::route_scene::caps::{MAX_SCENE_LINES, MAX_SCENE_ROUTE_ROWS, MAX_SCENE_ROWS_EACH};
+use crate::draw::route_scene::tests::build::{add, glue, group, line, ours, page, placeable, remove, shift};
+use crate::draw::route_scene::tests::oracle::assert_matches;
+use crate::draw::route_scene::tests::{assert_same, plenty};
+use crate::draw::route_scene::{Caps, LegsState, MAX_SCENE_SHAPES, Scene};
 
 fn small(shapes: usize, route_rows: usize, rows_each: usize, connect_rows: usize) -> Caps {
     Caps { shapes, lines: MAX_SCENE_LINES, route_rows, rows_each, connect_rows, ..Caps::default() }
@@ -20,6 +21,7 @@ fn copy_of(doc: &Document, id: u32, new: u32) -> Arc<Shape> {
 }
 
 /// A route of `rows` rows along y = `y`: `rows` points, every one on the line.
+#[expect(clippy::cast_precision_loss, reason = "the route's row index is below its small row count, exact in f64")]
 fn long_route(id: u32, y: f64, rows: usize) -> diacraft_testkit::build::ShapeBuilder {
     let points: Vec<(f64, f64)> = (0..rows).map(|k| (k as f64 * 0.001, y)).collect();
     ours(line(id, &points))
@@ -116,6 +118,7 @@ fn the_shape_cap_moves_with_the_edits_and_a_scene_put_right_stays_the_one_read_w
 
 /// A page whose 10,001st top-level shape in page order is a placeable box across a connector's way: the scene did not read it, and says once that the page was read in part.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "MAX_SCENE_SHAPES is the scene's shape cap of 10,000, below u32")]
 fn the_10001st_shape_is_not_read_and_the_page_says_so_once() {
     let mut shapes: Vec<_> =
         (1..=MAX_SCENE_SHAPES as u32).map(|k| placeable(k, (f64::from(k % 100) * 3.0, f64::from(k / 100) * 3.0, 1.0, 1.0))).collect();
@@ -265,5 +268,4 @@ fn a_shape_past_the_cap_that_did_not_change_is_not_looked_at_again() {
     scene.put_right(&doc, 1, &mut plenty());
     assert_eq!((scene.reads().shapes - before.shapes, scene.reads().peeks - before.peeks), (0, 1));
     assert_same(&scene, &Scene::read_with(&doc, 1, caps), "past the cap");
-}
 }

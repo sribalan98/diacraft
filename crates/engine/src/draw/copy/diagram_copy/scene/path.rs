@@ -123,7 +123,7 @@ pub(super) fn figures(steps: &[Step], scale: f64) -> Vec<Figure> {
     out
 }
 
-fn end_of(step: &Step) -> Option<Point> {
+pub(in crate::draw::copy::diagram_copy) fn end_of(step: &Step) -> Option<Point> {
     match *step {
         Step::Move(p) | Step::Line(p) | Step::Quad(_, p) | Step::Cubic(_, _, p) | Step::Arc { to: p, .. } => Some(p),
         Step::Close => None,
@@ -146,6 +146,7 @@ pub(super) fn points(figure: &Figure, to_px: Affine, most: usize) -> (Vec<[f64; 
 
 /// How near its curves a path can stay with no more cuts than a few times `most`: [`NEAR`], and further for one of curves so large that the cuts at that would not end. Worked out from the
 /// control points, before any is cut: a curve is cut into at most `sqrt(m / near) + 1` pieces for the largest second difference `m` of its control points. `None` for numbers past use.
+#[expect(clippy::cast_precision_loss, reason = "most is at most MOST_POINTS (20,000), exact in f64")]
 fn nearest(path: &BezPath, most: usize) -> Option<f64> {
     let bend = |a: Point, b: Point, c: Point| (a.x - 2.0 * b.x + c.x).hypot(a.y - 2.0 * b.y + c.y);
     let (mut pen, mut roots) = (Point::ORIGIN, 0.0_f64);
@@ -254,4 +255,5 @@ fn thinned(points: &[[f64; 2]], near: f64) -> Vec<[f64; 2]> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/draw/copy/diagram_copy/scene/path/tests.rs"]
 mod tests;

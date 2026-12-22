@@ -3,8 +3,8 @@
 //! Tests may unwrap and panic: a failing assertion is the point of a test. Vectors are those of
 //! the `-V` items, named in the comments
 //! so a row says where it comes from. A vector that asks for a value (`-3^2` is 9) is checked here as the shape that gives the
-//! value (`(-3)^2`): the value is `calc`'s (Task 6).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! value (`(-3)^2`): the value is `calc`'s.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
 
 mod bare_names;
@@ -17,6 +17,7 @@ mod limits;
 mod literals;
 mod names;
 mod page_refs;
+mod page_refs_after_literals;
 mod print;
 mod props;
 mod refs;

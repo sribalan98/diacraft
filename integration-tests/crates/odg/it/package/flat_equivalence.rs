@@ -7,11 +7,11 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, ShapeType, Text, TextPart, Value};
 use diacraft_odg::{Limits, ShapeIndex, read};
 
-use crate::drawing::{Drawing, cm};
-use crate::flat::Flat;
-use crate::flat_write::save;
-use crate::write_core::{custom, move_by, open_bytes, shape_mut};
-use crate::write_new::{push_shape, rectangle};
+use crate::package::flat::Flat;
+use crate::package::flat_write::save;
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{custom, move_by, open_bytes, shape_mut};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 /// The model with each picture said to come from one place (a package part and inline data are one picture).
 fn named_alike(mut doc: Document) -> Document {
@@ -29,7 +29,7 @@ fn named_alike(mut doc: Document) -> Document {
             }
         }
     }
-    crate::drawing::without_package(&doc)
+    crate::support::drawing::without_package(&doc)
 }
 
 /// The drawing's model after `edit` and a save, read back, as a package and as a flat document.
@@ -40,7 +40,7 @@ fn both(d: &Drawing, edit: &dyn Fn(&mut Document, &ShapeIndex)) -> (Document, Do
         let saved = save(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("the save: {} ({e})", e.class()));
         assert!(saved.edited);
         let (back, _) = read(&saved.bytes, &Limits::default()).unwrap_or_else(|e| panic!("the save does not read: {} ({e})", e.class()));
-        crate::flat_write::second_save_is_no_edit(&o.doc, &saved);
+        crate::package::flat_write::second_save_is_no_edit(&o.doc, &saved);
         named_alike(back)
     };
     (go(d.bytes()), go(Flat::of(d).bytes()))
@@ -198,7 +198,7 @@ fn a_new_connector_with_line_ends_reads_back_as_one_model() {
     d.common.push_str("<draw:stroke-dash draw:name=\"D\"/>");
     same(&d, "a new connector with an arrow", &|doc, index| {
         let id = index.next_id(0).unwrap();
-        let mut connector = crate::write_new::connector(id, (1.0, 1.0, 6.0, 2.0));
+        let mut connector = crate::write::shapes::write_new::connector(id, (1.0, 1.0, 6.0, 2.0));
         let sheet = Arc::make_mut(&mut connector.sheet);
         for (name, v) in [("EndArrow", 13.0), ("EndArrowSize", 2.0), ("BeginArrow", 0.0), ("LineWeight", 0.02)] {
             sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_number(v).unwrap()));
@@ -218,15 +218,15 @@ fn a_save_with_no_marker_to_write_makes_no_office_styles() {
     set_page_cell(&mut o.doc, 0, "PageHeight", cm(21.0));
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
     assert!(saved.edited);
-    let text = crate::flat_write::text_of(&saved.bytes);
+    let text = crate::package::flat_write::text_of(&saved.bytes);
     assert!(text.contains("21") && !text.contains("office:styles"), "{text}");
     // With a marker to write, the element is made: the other side of the same condition.
     let mut o = open_bytes(flat.bytes());
     let id = o.index.next_id(0).unwrap();
-    let mut connector = crate::write_new::connector(id, (1.0, 1.0, 6.0, 2.0));
-    crate::write_core::set_num_new(&mut connector, "EndArrow", 13.0);
+    let mut connector = crate::write::shapes::write_new::connector(id, (1.0, 1.0, 6.0, 2.0));
+    crate::write::plan::write_core::set_num_new(&mut connector, "EndArrow", 13.0);
     push_shape(&mut o.doc, connector);
     set_page_cell(&mut o.doc, 0, "PageHeight", cm(21.0));
-    let text = crate::flat_write::text_of(&save(&o.doc, &o.bytes, &o.index).unwrap().bytes);
+    let text = crate::package::flat_write::text_of(&save(&o.doc, &o.bytes, &o.index).unwrap().bytes);
     assert!(text.contains("<office:styles>"), "{text}");
 }

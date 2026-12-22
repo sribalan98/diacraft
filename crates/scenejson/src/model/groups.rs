@@ -12,6 +12,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
+
 struct Group {
     parent: Option<usize>,
     seen: bool,
@@ -23,15 +24,29 @@ struct Group {
     count: usize,
     name: String,
 }
+
 pub(super) struct GroupPlan {
     groups: Vec<Group>,
     members: Vec<Vec<usize>>,
     first_id: u32,
 }
+
+struct Frame {
+    index: usize,
+    children: ShapeList,
+}
+
 pub(super) fn plan(scene: &Scene, world_bounds: &[Option<Bounds>], b: &mut Budget<'_>) -> Result<GroupPlan, ImportError> {
+    let (mut groups, mut members) = chains(scene, world_bounds, b)?;
+    check_cycles(&groups, b)?;
+    mark_gaps(&mut groups, b)?;
+    settle(&mut groups, &mut members, b)?;
+    note_flattened(&groups, b)?;
     let first_id = u32::try_from(scene.elements.len()).map_err(|_| ImportError::limit())?.checked_add(1).ok_or_else(ImportError::limit)?;
     Ok(GroupPlan { groups, members, first_id })
 }
+
+fn chains(scene: &Scene, world_bounds: &[Option<Bounds>], b: &mut Budget<'_>) -> Result<(Vec<Group>, Vec<Vec<usize>>), ImportError> {
     let mut ids = BTreeMap::<String, usize>::new();
     let mut groups = Vec::<Group>::new();
     let mut members = Vec::new();
@@ -102,13 +117,20 @@ pub(super) fn plan(scene: &Scene, world_bounds: &[Option<Bounds>], b: &mut Budge
             order = order.checked_add(1).ok_or_else(ImportError::limit)?;
         }
     }
-    check_cycles(&groups, b)?;
-    for group in &mut groups {
+    Ok((groups, members))
+}
+
+fn mark_gaps(groups: &mut [Group], b: &mut Budget<'_>) -> Result<(), ImportError> {
+    for group in groups {
         b.charge(1, 0)?;
         if group.count > 0 && group.last.checked_sub(group.first).and_then(|n| n.checked_add(1)) != Some(group.count) {
             group.broken = true;
         }
     }
+    Ok(())
+}
+
+fn settle(groups: &mut [Group], members: &mut [Vec<usize>], b: &mut Budget<'_>) -> Result<(), ImportError> {
     // Removing a conflicting ancestor can expose conflicting parents below it.
     // Each changing pass removes a level; the source depth bounds the number of passes.
     b.charge(1, u64::try_from(groups.len()).map_err(|_| ImportError::limit())?.checked_mul(32).ok_or_else(ImportError::limit)?)?;
@@ -118,7 +140,7 @@ pub(super) fn plan(scene: &Scene, world_bounds: &[Option<Bounds>], b: &mut Budge
         b.charge(u64::try_from(groups.len()).map_err(|_| ImportError::limit())?, 0)?;
         parents.fill(None);
         let mut changed = false;
-        for chain in &mut members {
+        for chain in members.iter_mut() {
             b.charge(u64::try_from(chain.len()).map_err(|_| ImportError::limit())?, 0)?;
             chain.retain(|i| groups.get(*i).is_some_and(|g| !g.broken));
             for (at, &index) in chain.iter().enumerate() {
@@ -148,11 +170,18 @@ pub(super) fn plan(scene: &Scene, world_bounds: &[Option<Bounds>], b: &mut Budge
     if !stable {
         return Err(ImportError::limit());
     }
-    for group in &groups {
+    Ok(())
+}
+
+fn note_flattened(groups: &[Group], b: &mut Budget<'_>) -> Result<(), ImportError> {
+    for group in groups {
         if group.broken && group.count > 0 {
             b.note("group_flattened", &group.name)?;
         }
     }
+    Ok(())
+}
+
 fn check_cycles(groups: &[Group], b: &mut Budget<'_>) -> Result<(), ImportError> {
     b.charge(
         u64::try_from(groups.len()).map_err(|_| ImportError::limit())?,
@@ -218,10 +247,7 @@ fn check_cycles(groups: &[Group], b: &mut Budget<'_>) -> Result<(), ImportError>
     }
     Ok(())
 }
-struct Frame {
-    index: usize,
-    children: ShapeList,
-}
+
 pub(super) fn assemble(shapes: Vec<Shape>, plan: GroupPlan, place: &PageTransform, b: &mut Budget<'_>) -> Result<ShapeList, ImportError> {
     if shapes.len() != plan.members.len() {
         return Err(ImportError::malformed());
@@ -246,11 +272,13 @@ pub(super) fn assemble(shapes: Vec<Shape>, plan: GroupPlan, place: &PageTransfor
     }
     Ok(output)
 }
+
 fn origin(plan: &GroupPlan, index: usize, place: &PageTransform) -> Result<(Point, f64, f64), ImportError> {
     let bounds = plan.groups.get(index).and_then(|g| g.bounds).ok_or_else(ImportError::malformed)?;
     let origin = place.map(Point { x: bounds.min.x, y: bounds.max.y })?;
     Ok((origin, (bounds.max.x - bounds.min.x).max(1.) / 96., (bounds.max.y - bounds.min.y).max(1.) / 96.))
 }
+
 fn insert(
     mut shape: Shape,
     stack: &mut [Frame],
@@ -280,6 +308,7 @@ fn insert(
     }
     Ok(())
 }
+
 fn close(stack: &mut Vec<Frame>, out: &mut ShapeList, plan: &GroupPlan, place: &PageTransform, b: &mut Budget<'_>) -> Result<(), ImportError> {
     let frame = stack.pop().ok_or_else(ImportError::malformed)?;
     b.model(8192)?;

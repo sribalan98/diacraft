@@ -40,4 +40,5 @@ fn page(name: &str) -> Result<String, String> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/apps/diacraft-cli/src/man/tests.rs"]
 mod tests;

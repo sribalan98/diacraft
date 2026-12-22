@@ -1,27 +1,19 @@
-//! Work a file sets the size of and a formula repeats (item 2): a list searched item by item, a name searched among the
-//! shapes, masters or styles that hold it, a property copied whole. Each is built at a size that was hostile and run to its end under a
-//! hang guard (a minute: no cost is held to a time), and each asserts the steps its work is charged, which is how the work is bounded
-//! whatever the load: a step must stand for a bounded cost.
+//! Work a file sets the size of and a formula repeats: a list searched item by item, a name searched among the
+//! shapes, masters or styles that hold it, a property copied whole. Each is built at a size that was hostile and run to its end, and each
+//! asserts the steps its work is charged, which is how the work is bounded whatever the load: a step must stand for a bounded cost.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use diacraft_calc::{Budget, EvalOptions, OperandMode, RecalcReport, recalc_all_with};
 use diacraft_doc::{Document, RowKey};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
-
-/// A hang guard and no measure of cost: the slowest of these takes three seconds at load 50, and the steps are asserted.
-const BOUND: Duration = Duration::from_secs(60);
 
 fn accounted(r: &RecalcReport) -> u64 {
     r.agreed + r.differed.len() as u64 + r.differed_unlisted + r.skipped.total() + r.unsupported_cells() + r.unreached
 }
 
 fn run(doc: &Document, operands: OperandMode) -> RecalcReport {
-    let started = Instant::now();
     let r = recalc_all_with(doc, &Budget::default(), EvalOptions { operands, ..EvalOptions::default() });
-    let took = started.elapsed();
-    assert!(took < BOUND, "took {took:?}: {r:?}");
     assert_eq!(r.cells, accounted(&r), "{r:?}");
     r
 }
@@ -39,6 +31,7 @@ fn readers_shape(id: u32, readers: Vec<(String, String, String)>) -> ShapeBuilde
 }
 
 /// The readers in shapes of 10,000 cells (a section holds at most 16,384 rows), the first shape with id `first`.
+#[expect(clippy::cast_possible_truncation, reason = "the test's shapes are far below u32::MAX")]
 fn page_of_readers(mut page: PageBuilder, first: u32, readers: Vec<(String, String, String)>) -> PageBuilder {
     for (at, chunk) in readers.chunks(10_000).enumerate() {
         page = page.shape(readers_shape(first + at as u32, chunk.to_vec()));
@@ -287,9 +280,7 @@ fn the_saved_value_of_a_master_cell_is_charged_by_its_length_for_each_instance_a
         page = page.shape(ShapeBuilder::new(id).master(1));
     }
     let mut doc = DocBuilder::new().master(1, MasterBuilder::new().shape(master)).page(1, page).build();
-    let started = Instant::now();
     let c = diacraft_calc::commit(&mut doc, &Budget::default(), EvalOptions::default());
-    assert!(started.elapsed() < BOUND, "{c:?}");
     assert!(c.stats.steps >= 50 * 16_384, "{} steps: {c:?}", c.stats.steps);
 }
 

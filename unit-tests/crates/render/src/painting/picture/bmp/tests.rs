@@ -3,7 +3,7 @@
 //! the premultiplied pixels are what the renderer holds (`to_pixmap`).
 
 use super::*;
-use crate::picture::{Decoded, to_pixmap};
+use crate::painting::picture::{Decoded, to_pixmap};
 
 /// 70 bytes.
 const BMP_V1: [u8; 70] = [

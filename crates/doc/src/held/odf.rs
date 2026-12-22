@@ -1,3 +1,26 @@
+//! ODF's held values and kept data: what an `.odg` holds that no cell means exactly (`docs/design/native-format.md`, "Where a construct goes").
+//!
+//! **Held values** ([`Held`]) keep a construct exactly beside the stand-in cells that can only approximate it: an ODF hatch is a fill pattern in the
+//! cells and the hatch's own definition here. Each value has a stamp of its own over the cells names for it ([`HeldGroup`]
+//! only groups values), and a writer of ODF uses the value **while its stamp still matches**, else writes from the cells as for a new shape: a held
+//! value never overrides a cell. An edit does not drop a held value, which an undo may need; it is stale until the cells come back.
+//!
+//! Everything here is **ODF's**: filled by the `.odg` reader, written by the `.odg` writer, and carried by the VSDX writer, which cannot say it
+//! (`docs/architecture.md`, "The document model", lists what the reader keeps). The words of each slot are held as the reader gives them; the items'
+//! docs say how it spells them ([`KeptStyle::family`], [`OdfStyle::unmapped`], [`OdfShape::units`]).
+
+mod held_group;
+mod text_group;
+
+pub use held_group::HeldGroup;
+pub use text_group::TextGroup;
+
+use std::sync::Arc;
+
+use crate::held::stamp::{Stamp, stamp_all, stamp_cells, stamp_sections};
+use crate::parts::package::Kept;
+use crate::sheet::Sheet;
+use crate::sheet::raw::{Passthrough, RawAttrs, RawElement, local_name};
 
 /// The most held definitions of one family a document holds: 65,536. A project rule (the native format's global constraints); checked at the door by
 /// [`crate::Document::check_limits`].
@@ -16,6 +39,13 @@ pub const FILL_STYLE_SECTIONS: [&str; 1] = ["FillGradient"];
 /// paragraph that is more than 100 lists deep).
 pub const MAX_LIST_LEVELS: usize = 256;
 
+/// A held value: the attributes (and the child elements) of one value of a group exactly as the file had them, and the stamp of the cells it stands
+/// beside.
+///
+/// A value that rests on cells and on sections has the one stamp [`crate::stamp_all`] makes of both. A value of the Geometry group that is the kept
+/// `draw:enhanced-geometry` holds nothing but its stamp, the element itself staying in the shape's `kept` markup, and a plain shape's outline is an
+/// element of the shape's own name holding the outline's attributes. The `.odg` reader copies a value from the shape's own element or automatic
+/// style, and never lifts it out of the kept markup.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Held {
     /// The group it belongs to: a grouping only, since each value has a stamp of its own.
@@ -65,6 +95,10 @@ pub struct Definition {
 /// kept whole by family and name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeptStyle {
+    /// Its family, as the `.odg` reader writes it: `<container>:<kind>`. The container is `common` (`office:styles`), `auto` (an
+    /// `office:automatic-styles` of either part, `styles.xml`'s first) or `master` (a master page of `office:master-styles` that holds no shape, kept
+    /// whole). The kind is the `style:family` of a `style:style` or a `style:default-style`, or else the element's local name (`list-style`,
+    /// `page-layout`, `master-page`, ...). A default style's name is empty.
     pub family: Arc<str>,
     /// Its `style:name`.
     pub name: Arc<str>,
@@ -129,13 +163,18 @@ pub struct OdfStyle {
     pub parent: Option<Arc<str>>,
     /// `style:family`.
     pub family: Option<Arc<str>>,
+    /// The properties of the style that no cell reads, exactly, keyed `<properties element>/<attribute>` as written
+    /// (`style:graphic-properties/draw:fill-hatch-name`).
     pub unmapped: RawAttrs,
     /// The unit each length attribute of the style was written in.
     pub units: RawAttrs,
     /// The values the style gives that its cells only approximate (a hatch, a gradient or a picture for a fill, a dash or a marker DiaCraft did not write, a shadow, the text
+    /// area's justification and padding and writing mode, a tab stop), each exactly as the file wrote it, with the stamp of the cells of the style it stands beside:
     /// **the same values, held in the same way, as a shape's own automatic style gives the shape** ([`OdfShape::held`]), for a common style a shape names.
     pub held: Vec<Held>,
     /// The values the style's paragraph and text properties give that its `Paragraph` and `Character` cells (row 0) only approximate (an alignment spelled `start`, a line
+    /// spacing, an underline's colour and a style other than `solid`, a lowercase transform, a position in percent), each exactly as the file wrote it, with its own stamp:
+    /// the values [`OdfTextStyle::held`] holds for a paragraph or a run that names an automatic style, for a common style.
     pub text_held: Vec<HeldStyleValue>,
 }
 
@@ -148,6 +187,8 @@ pub struct OdfShape {
     pub style_name: Option<Arc<str>>,
     /// The shape's held values, one for each group at the most.
     pub held: Vec<Held>,
+    /// The unit each length attribute of the shape was written in (`px`, `cm`), **only where no cell spells it**, as in every other `units` list. A
+    /// cell's own unit is the unit of the length it was read from, so a list holds another unit than the cell's, or `px`, which a cell has none for.
     pub units: RawAttrs,
 }
 
@@ -167,6 +208,7 @@ pub struct OdfRow {
 /// on. It is no member of a [`HeldGroup`]: paragraph and run styles are held by name, not in the groups; its group is a [`TextGroup`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeldStyleValue {
+    /// The group of cells the value rests on: the stamp is [`crate::held::stamp::stamp_text_group`] of the row for it.
     pub group: TextGroup,
     /// The stamp of the cells this value stands beside, as the reader set them: the value is good while the row's stamp for its group is this. `None` for a
     /// value that is not stamped.
@@ -185,6 +227,7 @@ pub struct OdfTextStyle {
     /// The `style:name` the `text:p` or `text:span` names. `None` is "named none", which is held too: with a `stamp`, the paragraph or run names none
     /// while its row holds the cells it was read with.
     pub name: Option<Arc<str>>,
+    /// The stamp of the paragraph's or the run's row, as read, by [`crate::held::stamp::stamp_text_row`]: the splice writer's key of the row (each cell's value text and
     /// unit verbatim, and not the row's `IX`, which the engine numbers anew when it formats part of a text). The name is written while the row is as read, and
     /// otherwise a style of the row's mapped attributes is.
     pub stamp: Option<Stamp>,
@@ -241,6 +284,8 @@ pub struct OdfParagraph {
 /// A text's ODF data (`Text.ext.odf`): what the paragraphs and runs of its markup named, held **per paragraph and per run**, and what its markup held that
 /// no other field here does. **It is the file's, and an edit of the text carries it forward**: the paragraphs are the file's, in its order, and the writer
 /// matches them to the text's by content when it saves (`write/runs.rs`, `plan`), so an edit of one paragraph, or a newline typed before another, leaves the
+/// held styles of the rest as they were. A text made new starts with none. They are held here and not on the rows, since paragraphs and runs
+/// that resolve alike share one row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OdfText {
     /// What the text's markup holds that no other field here does.
@@ -249,6 +294,7 @@ pub struct OdfText {
     /// content.
     pub paragraphs: Vec<OdfParagraph>,
 }
+
 /// The stamp the `.odg` reader sets beside a held fill's style, as the cells and rows of `sheet` are now: equal to the held value's while they are as read.
 pub fn fill_style_stamp(sheet: &Sheet) -> Stamp {
     stamp_all(&[stamp_cells(sheet, &FILL_STYLE_CELLS), stamp_sections(sheet, &FILL_STYLE_SECTIONS)])
@@ -259,3 +305,5 @@ pub fn fill_style_stamp(sheet: &Sheet) -> Stamp {
 pub fn held_fill_attr<'h>(held: &'h [Held], local: &str) -> Option<(&'h Held, &'h str)> {
     held.iter()
         .filter(|h| h.group == HeldGroup::Fill)
+        .find_map(|h| h.attrs.iter().find(|(name, _)| local_name(name) == local).map(|(_, value)| (h, value)))
+}

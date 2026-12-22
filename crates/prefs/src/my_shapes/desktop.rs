@@ -1,12 +1,15 @@
 //! My Shapes as a folder of the person's disk, written through `craft-atomic`.
 
+mod my_shapes_options;
+
+pub use my_shapes_options::MyShapesOptions;
+
 use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use craft_atomic::WriteOptions;
-use craft_settings::{Location, Probe};
 
 use super::folder::{MyShapesPlace, MyShapesRule, my_shapes_dir};
 use super::{KeptIn, MAX_LISTED, MemoryStore, MyShapesError, MyShapesFile, MyShapesName, MyShapesStore, order};
@@ -29,6 +32,8 @@ pub struct MyShapesReport {
     pub rule: String,
     /// What to tell the person once: set only when My Shapes could not be given a folder where it was expected.
     pub notice: Option<String>,
+}
+
 impl DesktopStore {
     /// The store whose files are in `dir`.
     pub fn new(dir: PathBuf) -> DesktopStore {
@@ -88,7 +93,7 @@ impl MyShapesStore for DesktopStore {
 
     fn write(&self, name: &MyShapesName, bytes: &[u8]) -> Result<(), MyShapesError> {
         fs::create_dir_all(&self.dir).map_err(|e| failure("the My Shapes folder could not be made", &e))?;
-        WriteOptions::default().atomic_write(&self.path(name), bytes).map_err(|e| failure("the file could not be written", &e))
+        crate::written(WriteOptions::default().atomic_write(&self.path(name), bytes)).map_err(|e| failure("the file could not be written", &e))
     }
 
     fn kept_in(&self) -> KeptIn {
@@ -103,8 +108,6 @@ impl MyShapesStore for DesktopStore {
 /// Words for a disk error that name no path.
 fn failure(what: &str, e: &std::io::Error) -> MyShapesError {
     MyShapesError::Failed(format!("{what} ({})", e.kind()))
-}
-
 }
 
 /// Opens My Shapes as this process's environment names it: the folder `DIACRAFT_CONFIG_DIR` or portable mode name, else the Documents folder, and a store in memory under

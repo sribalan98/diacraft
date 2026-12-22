@@ -1,6 +1,6 @@
 //! Size & Position: the commands the window's fields send beyond `shape.move`, `shape.rotate` and `connector.reconnect`: the pin
 //! position of shapes, one size for several shapes, a line's ends and length, and a query for what the fields show. The rules are in
-//! `draw/placement.rs`, `draw/line_ends.rs` and `docs/editing-commands.md`, and
+//! `draw/place/placement.rs`, `draw/place/line_ends.rs` and `docs/commands/shapes.md`, and
 //! `shape.place` (`draw/place.rs`): the X and Y fields, an absolute place for the pins of many shapes at once.
 //!
 //! Lengths are paper inches on the page, as the other editing commands have them, and angles are degrees counterclockwise; the cells hold the page's
@@ -8,17 +8,17 @@
 
 use serde_json::{Map, Value, json};
 
-use super::params::{optional_number, optional_whole, required_ids, required_number, units_per_inch};
-use super::shape::{add_snap, hold};
-use super::snap_params::{self, Ask};
-use super::{CommandSpec, has_document, required_text, required_u32};
 use crate::Session;
+use crate::cmd::params::{optional_number, page_scale, required_ids, required_number, required_number_of, target_page, units_per_inch};
+use crate::cmd::shape::{add_snap, hold};
+use crate::cmd::snap_params::{self, Ask};
+use crate::cmd::{CommandSpec, has_document, required_text, required_u32};
 use crate::draw::{self, LineEnd, PinAt, Place, ShapePlacement, Which};
-use crate::error::{Result, bad, failed, shown};
+use crate::error::{Result, bad, shown};
 use crate::snap::{MAX_OWN_POINTS, OwnFrame, Rect, Snapped, Subject, Use};
 use crate::undo_label;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "shape.place",
@@ -26,10 +26,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Home", "Arrange"],
             None,
             "ids: array of whole numbers, the shapes whose pin goes to the place (a member of a group is placed on the page, not in its group's frame), up to 4096 of them; \
-             x: number, optional, inches from the page's left edge to the pin; \
+             x: number, optional. Inches from the page's left edge to the pin; \
              y: number, optional, inches from the page's bottom edge to the pin (give x, y or both, and an axis left out does not move); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes); \
-             snap: true or {zoom, scaling, view}, optional, snap the box of the shapes where they land by the document's Snap & Glue settings (at most 512 shapes, see shape.drop), \
+             page: whole number, optional. The id of the page (default: the first page holding all the shapes); \
+             snap: true or {zoom, scaling, view}, optional. Snap the box of the shapes where they land by the document's Snap & Glue settings (at most 512 shapes, see shape.drop), \
              and the pull is added to the place of every shape. A place that the move locks hold to nothing fails in the words that say why",
             has_document,
             place
@@ -39,11 +39,11 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Set Pin Position",
             ["Home", "Arrange"],
             None,
-            "ids: array of whole numbers, the shapes whose pin moves; \
-             at: text or object, where the pin goes in the shape's own frame, before its turn and flips: one of top-left, top-center, top-right, middle-left, center, \
-             middle-right, bottom-left, bottom-center or bottom-right (held as a formula of the size, so the pin keeps its place on the box when the shape is resized), \
-             or {x, y} in inches from the corner at (0, 0) of the shape's own frame (held as a value), and the shape stays where it is on the page while its pin position follows; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the shapes whose pin moves; at: text or object, where the pin goes in the shape's own frame, before \
+             its turn and flips. It is one of top-left, top-center, top-right, middle-left, center, middle-right, bottom-left, bottom-center \
+             or bottom-right (held as a formula of the size, so the pin keeps its place on the box when the shape is resized). Or it is {x, \
+             y} in inches from the corner at (0, 0) of the shape's own frame (held as a value). The shape stays where it is on the page while \
+             its pin position follows; page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             pin
         ),
@@ -52,12 +52,12 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Set Size",
             ["Home", "Arrange"],
             None,
-            "ids: array of whole numbers, the shapes that are given the size, each keeping its pin; \
-             width: number, optional, more than 0, inches along each shape's own x axis; \
-             height: number, optional, more than 0, inches along each shape's own y axis (give width, height or both). A shape with LockWidth or LockHeight keeps that length, one with LockAspect alone \
-             takes the factor of the length given on both axes, a shape the locks leave nothing to change is passed over, the answer lists under locked the shapes a lock held, with says, the words of why, \
-             and a call that sizes nothing for the locks fails in those words; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the shapes that are given the size, each keeping its pin; width: number, optional, more than \
+             0. Inches along each shape's own x axis; height: number, optional, more than 0, inches along each shape's own y axis \
+             (give width, height or both). A shape with LockWidth or LockHeight keeps that length, and one with LockAspect alone takes \
+             the factor of the length given on both axes. A shape the locks leave nothing to change is passed over, and the answer \
+             lists under locked the shapes a lock held, with says, the words of why. A call that sizes nothing for the locks fails in \
+             those words; page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             size
         ),
@@ -67,7 +67,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Home", "Arrange"],
             None,
             "id: whole number, the line or connector; end: text, begin or end; \
-             x: number, optional, inches from the page's left edge to the place the end goes; \
+             x: number, optional. Inches from the page's left edge to the place the end goes; \
              y: number, optional, inches from the page's bottom edge (give x, y or both: a coordinate left out keeps its place). An end whose LockBegin or LockEnd is set, \
              and either end of a line whose LockWidth is set, is not moved: refused in words; \
              page: whole number, optional, the id of the page (default: the first page with the shape)",
@@ -79,9 +79,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Set Line Length",
             ["Home", "Arrange"],
             None,
-            "id: whole number, the line or connector; length: number, more than 0, inches between its ends, which keep their direction: the end that is not glued moves, \
+            "id: whole number, the line or connector; length: number, more than 0, inches between its ends, which keep their direction. The end that is not glued moves, \
              and is not moved when its LockBegin or LockEnd, or the line's LockWidth, is set (refused in words); \
-             page: whole number, optional, the id of the page (default: the first page with the shape)",
+             page: whole number, optional. The id of the page (default: the first page with the shape)",
             has_document,
             set_length
         ),
@@ -97,18 +97,6 @@ pub(super) fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-/// The page the command works on: the one named, or the first that holds every shape named (one walk of a page for all of them).
-fn target_page(s: &Session, p: &Value, ids: &[u32], cmd: &str) -> Result<u32> {
-    let named = optional_whole(p, "page", cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-    draw::page_holding(doc, named, ids).ok_or_else(|| bad(cmd, "the document has no pages"))
-}
-
-/// The drawing units to a paper inch on a page.
-fn scale(s: &Session, page: u32) -> f64 {
-    s.document().map_or(1.0, |doc| units_per_inch(doc, page))
-}
-
 /// Where the pin goes: a place by its name, or `{x, y}` (inches, turned into drawing units by `k`).
 fn pin_at(p: &Value, cmd: &str, k: f64) -> Result<PinAt> {
     let names = Place::ALL.iter().map(|place| place.name()).collect::<Vec<_>>().join(", ");
@@ -121,8 +109,7 @@ fn pin_at(p: &Value, cmd: &str, k: f64) -> Result<PinAt> {
             if let Some(unknown) = map.keys().find(|key| !matches!(key.as_str(), "x" | "y")) {
                 return Err(bad(cmd, format!("`at` has an unknown key `{}`; it takes x and y", shown(unknown))));
             }
-            let point = Value::Object(map.clone());
-            Ok(PinAt::Local((required_number(&point, "x", cmd)? * k, required_number(&point, "y", cmd)? * k)))
+            Ok(PinAt::Local((required_number_of(map.get("x"), "x", cmd)? * k, required_number_of(map.get("y"), "y", cmd)? * k)))
         }
         Some(_) => Err(bad(cmd, format!("`at` must be a place of the box ({names}) or an object {{x, y}}"))),
     }
@@ -151,7 +138,7 @@ fn place(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(ID, "give `x`, `y` or both"));
     }
     let page = target_page(s, p, &ids, ID)?;
-    let k = scale(s, page);
+    let k = page_scale(s, page);
     let snapped = match (snap_params::parse(p, ID, snap_params::Words::PLACE)?, s.document()) {
         (Some(ask), Some(doc)) => {
             if ids.len() > snap_params::MAX_SNAPPED_SHAPES {
@@ -174,15 +161,15 @@ fn place(s: &mut Session, p: &Value) -> Result<Value> {
         }
         // The shapes whose own edge the snap put on a guide are held to it; an axis left out does not move, and is held only where the
         // shape's edge is on the guide already. A shape its locks left where it was is not held to one.
-        let free = super::shape::moving_ids(&ids, &placed.locked);
+        let free = crate::cmd::shape::moving_ids(&ids, &placed.locked);
         let mut held = snapped.map(|sn| hold(doc, page, &free, sn)).transpose().map_err(|problem| problem.into_engine(ID))?;
-        let changed = placed.moved > 0 || held.as_ref().is_some_and(super::shape::Held::wrote);
-        super::protect::held_whole(ID, changed, &placed.locked)?;
+        let changed = placed.moved > 0 || held.as_ref().is_some_and(crate::cmd::shape::Held::wrote);
+        crate::cmd::protect::held_whole(ID, changed, &placed.locked)?;
         if let Some(h) = held.as_mut() {
             h.changed = changed;
         }
         let mut out = json!({ "page": page, "moved": placed.moved, "unplaced": placed.unplaced });
-        super::shape::note_move_locks(&placed.locked, &mut out);
+        crate::cmd::shape::note_move_locks(&placed.locked, &mut out);
         Ok(((out, held), changed))
     })?;
     add_snap(&mut out, held.as_ref());
@@ -238,7 +225,7 @@ fn pin(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.pin";
     let ids = required_ids(p, "ids", ID)?;
     let page = target_page(s, p, &ids, ID)?;
-    let at = pin_at(p, ID, scale(s, page))?;
+    let at = pin_at(p, ID, page_scale(s, page))?;
     // The shapes draw where they did, so the page is not asked to grow (Auto Size is for a shape put or moved past the edge).
     s.edit_if("Set pin position", |doc| {
         let pinned = draw::pin_shapes(doc, page, &ids, at).map_err(|problem| problem.into_engine(ID))?;
@@ -252,16 +239,16 @@ fn size(s: &mut Session, p: &Value) -> Result<Value> {
     let ids = required_ids(p, "ids", ID)?;
     let (width, height) = (optional_number(p, "width", ID)?, optional_number(p, "height", ID)?);
     let page = target_page(s, p, &ids, ID)?;
-    let k = scale(s, page);
+    let k = page_scale(s, page);
     s.edit_if(undo_label::SET_SIZE, |doc| {
         // A size lock keeps an axis or the proportions, or passes the shape over, and the answer says which.
         let done = draw::size_shapes(doc, page, &ids, width.map(|w| w * k), height.map(|h| h * k)).map_err(|problem| problem.into_engine(ID))?;
         if done.sized > 0 {
-            // A page with Auto Size on grows to take in a shape that is bigger (`draw/page_fit.rs`), in the same undo step.
+            // A page with Auto Size on grows to take in a shape that is bigger (`draw/page/page_fit.rs`), in the same undo step.
             draw::fit_page(doc, page, &ids).map_err(|problem| problem.into_engine(ID))?;
         }
         let mut out = json!({ "page": page, "sized": done.sized });
-        super::protect::note(&done.held, "sized as asked", &mut out);
+        crate::cmd::protect::note(&done.held, "sized as asked", &mut out);
         Ok((out, done.sized > 0))
     })
 }
@@ -277,7 +264,7 @@ fn set_end(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let (x, y) = (optional_number(p, "x", ID)?, optional_number(p, "y", ID)?);
     let page = target_page(s, p, &[id], ID)?;
-    let k = scale(s, page);
+    let k = page_scale(s, page);
     s.edit_if("Set line end", |doc| {
         let changed = draw::set_end(doc, page, id, which, x.map(|v| v * k), y.map(|v| v * k)).map_err(|problem| problem.into_engine(ID))?;
         if changed {
@@ -293,7 +280,7 @@ fn set_length(s: &mut Session, p: &Value) -> Result<Value> {
     let id = required_u32(p, "id", ID)?;
     let length = required_number(p, "length", ID)?;
     let page = target_page(s, p, &[id], ID)?;
-    let k = scale(s, page);
+    let k = page_scale(s, page);
     s.edit_if("Set line length", |doc| {
         let changed = draw::set_length(doc, page, id, length * k).map_err(|problem| problem.into_engine(ID))?;
         if changed {
@@ -333,12 +320,12 @@ fn placement_json(p: &ShapePlacement, k: f64) -> Value {
 }
 
 /// What the Size & Position window shows of shapes → `{page, units_per_inch, shapes: [..]}`, one entry for each shape named, in the order named: see
-/// in `docs/editing-commands.md`.
+/// in `docs/commands/shapes.md`.
 fn placement(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.placement";
     let ids = required_ids(p, "ids", ID)?;
     let page = target_page(s, p, &ids, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let k = units_per_inch(doc, page);
     let shapes = draw::placements(doc, page, &ids).map_err(|problem| problem.into_engine(ID))?;
     Ok(json!({ "page": page, "units_per_inch": k, "shapes": shapes.iter().map(|shape| placement_json(shape, k)).collect::<Vec<_>>() }))

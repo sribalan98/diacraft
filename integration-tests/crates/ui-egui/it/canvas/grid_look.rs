@@ -13,13 +13,14 @@ use egui::epaint::{ClippedPrimitive, Primitive, Vertex};
 use egui::{Color32, Key, Modifiers, Shape, TextureId};
 use serde_json::json;
 
-use crate::editing::{drag_with, edit_window, key};
+use crate::edit::text::editing::{drag_with, edit_window, key};
 use crate::support::{Rest, Window, run_command};
 
 /// The sequence: the grays of one major of ten, from the major.
 const TEN: [f32; 10] = [218.0, 240.0, 233.0, 240.0, 233.0, 228.0, 233.0, 240.0, 233.0, 240.0];
 /// The five-line sequence measured.
 const FIVE: [f32; 5] = [218.0, 233.0, 228.0, 233.0, 228.0];
+
 /// One line found along a row: its first device pixel, how many it covers, how far it darkens the white paper in all (255 less its gray, summed), and
 /// where its middle is (device px).
 #[derive(Clone, Copy, Debug)]
@@ -158,7 +159,6 @@ fn the_grid_has_four_grays_in_both_themes() {
         assert_eq!(grays, [218, 228, 233, 240, 240].map(Color32::from_gray), "the majors, the three levels of subdivision, and a fifth level");
     }
 }
-
 
 /// Checks the lines found against a pitch and a sequence of grays from the major at x = 0: every line one or two device pixels, darkening the paper
 /// by its gray's share (within 3 levels in all), `pitch` inches apart.

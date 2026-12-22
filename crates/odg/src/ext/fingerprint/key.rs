@@ -1,5 +1,24 @@
+//! What a fingerprint is of: one tier-2 item, by the attribute that carries it (`fp-` and the key).
+
+use super::names;
+use diacraft_doc::SectionKey;
+
 /// The prefix of the attribute that holds an item's fingerprint: `fp-` and the item's key.
 pub(crate) const PREFIX: &str = "fp-";
+
+const TEXT: &str = "text";
+
+const FORMAT: &str = "format";
+
+const VSDX: &str = "vsdx";
+
+const FOREIGN: &str = "foreign";
+
+const NAME: &str = "name";
+
+const MASTER: &str = "master";
+
+const CELL: &str = "c-";
 
 /// What a fingerprint is of: one tier-2 item, by the attribute that carries it (`fp-` and the key).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -58,3 +77,6 @@ impl Key {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/ext/fingerprint/key/tests.rs"]
+mod tests;

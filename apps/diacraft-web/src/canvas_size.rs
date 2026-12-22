@@ -1,14 +1,16 @@
 //! The size the canvas's backing store must have, decided without a browser.
 //!
-//! **What went wrong.** The web runner sizes the canvas from the `devicePixelContentBoxSize` of the entry its `ResizeObserver` is given, which is the size of the canvas in device pixels,
-//! and takes the size of the window in points to be the canvas's width in pixels over `window.devicePixelRatio`. A browser that reports that box in CSS pixels where the ratio is more than 1
-//! breaks the second step: Chrome's device emulation does (`Emulation.setDeviceMetricsOverride` with a `deviceScaleFactor`: DevTools' device mode, Lighthouse's mobile runs, and the
-//! test tools that set a device scale factor). A 1200 by 700 page at a ratio of 2 got a canvas of 1200 by 700 pixels, and so a window of 600 by 350 points, drawn at twice the size it should be. A real Chrome with a real scale factor of 1.5, 2 or 3 reports the box right (measured with
-//! `--force-device-scale-factor`), and so does Firefox 160 (with `layout.css.devPixelsPerPx`), so what people see on a hi-DPI screen was never affected; what the emulation shows is, and a person who tries the app on a phone in a desktop browser's device mode would see it broken.
+//! The web runner sizes the canvas from the `devicePixelContentBoxSize` its `ResizeObserver` reports, and takes the window's size in points
+//! to be that over `window.devicePixelRatio`. Chrome's device emulation (DevTools' device mode, Lighthouse's mobile runs, test tools that set
+//! a device scale factor) reports that box in CSS pixels where the ratio is over 1, so a 1200 by 700 page at a ratio of 2 got a window of 600
+//! by 350 points, drawn twice too big. A real scale factor is reported right (measured in Chrome and Firefox), so only the emulation shows it.
 //!
-//! **What this holds.** The canvas is laid out to the size of the page (`page.css`), so its size in CSS pixels times the ratio is its size in device pixels, whatever the browser's box says.
-//! [`correction`] compares the two and, when they differ by more than the browser's own rounding ([`TOLERANCE`]), says what the pixels of the canvas must be. `web_canvas.rs` applies it
-//! before every frame, so a browser that reports the box right never meets it, and one that does not gets the right canvas on the frame it was wrong.
+//! The canvas is laid out to the page's size (`page.css`), so its CSS size times the ratio is its size in device pixels. [`correction`]
+//! compares the two and, past the browser's own rounding ([`TOLERANCE`]), says what the canvas's pixels must be. `web.rs` beside it applies
+//! that before every frame, so a browser that reports the box right never meets it.
+
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod web;
 
 /// The most pixels the canvas is given on a side: past what any graphics surface takes, so that a size the browser makes up (a page of a million CSS pixels) cannot ask for more than a surface can
 /// have. The largest surface of the common GPUs is 16,384 pixels.

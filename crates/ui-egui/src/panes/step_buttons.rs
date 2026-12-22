@@ -5,7 +5,7 @@ use egui::{Ui, vec2};
 
 use crate::app::DiacraftApp;
 use crate::panes::fields::LABEL_W;
-use crate::theme::{self, size};
+use crate::window::theme::{self, size};
 
 /// The way a button steps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,4 +49,5 @@ pub(crate) fn room(percent: f64) -> (bool, bool) {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/panes/step_buttons/tests.rs"]
 mod tests;

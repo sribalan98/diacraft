@@ -1,3 +1,23 @@
+//! The phases of turning a snap answer into hits, holds and marks.
+
+use craft_snap as cs;
+
+use super::super::super::{Anchor, Axis, Glue, Hit, Query, Snapped, Subject, Target};
+use super::super::{Rect, page_axis, target_of};
+use super::{Call, along, anchor_at, anchor_of, other, own_hit, subject_rect};
+
+impl Call<'_> {
+    /// A resize of a shape with a frame of its own is told in its own axes.
+    pub(super) fn map_turned_resize(&self, query: &Query<'_>, res: &cs::Snapped, out: &mut Snapped) -> bool {
+        if matches!(query.subject, Subject::Edges(..)) && self.subject_frame().is_some() {
+            self.map_turned_edges(query, res, out);
+            return true;
+        }
+        false
+    }
+
+    /// How far the subject moved on an axis; for a resize the movement of each side, from the box it comes to.
+    pub(super) fn map_hits(&self, query: &Query<'_>, res: &cs::Snapped, gluing: bool, out: &mut Snapped) -> (f64, f64) {
         let mut dx = 0.0;
         let mut dy = 0.0;
         for h in &res.hits {
@@ -7,11 +27,31 @@
                 continue;
             }
             let anchor = anchor_of(h.side, &query.subject);
+            if h.direction.is_some() {
+                if let Some((axis, d)) = self.line_hit(query, res, h, target, anchor, out) {
+                    match axis {
+                        Axis::X => dx = d,
+                        Axis::Y => dy = d,
+                    }
+                }
+            } else if let Some((x, y)) = place_hit(res, h, target, gluing, out) {
+                dx = x;
+                dy = y;
+            }
+        }
+        (dx, dy)
+    }
+
+    fn line_hit(&self, query: &Query<'_>, res: &cs::Snapped, h: &cs::Hit, target: Target, anchor: Anchor, out: &mut Snapped) -> Option<(Axis, f64)> {
+        let direction = h.direction?;
         let Some(axis) = page_axis(direction) else {
             // A line along no page axis: a side of the turned subject's own, lined up with the like side of a shape turned alike or with a slanted guide parallel to it.
             if let Some(frame) = self.subject_frame() {
                 out.hits.push(own_hit(target, h, direction, &frame, res, &query.subject));
             }
+            return None;
+        };
+        let d = finite(moved_by(&query.subject, res, axis, anchor));
         let line = anchor_at(&query.subject, axis, anchor) + d;
         let mut hit = Hit {
             target,
@@ -26,6 +66,14 @@
             gap: None,
             extension: None,
         };
+        self.mark_hit(query, res, target, axis, d, &mut hit);
+        out.hits.push(hit);
+        Some((axis, d))
+    }
+
+    fn mark_hit(&self, query: &Query<'_>, res: &cs::Snapped, target: Target, axis: Axis, d: f64, hit: &mut Hit) {
+        let (doc, page, policy) = (self.doc, self.page, self.policy);
+        let region = subject_rect(&query.subject);
         match target {
             Target::Alignment => {
                 // How far the line reaches along its own length: the subject's extent across, as it was dragged, and the shape's.
@@ -71,6 +119,12 @@
             }
             _ => {}
         }
+    }
+
+    /// A size match: for each width or height the box was pulled to, the side that moved is the one the resize moves on that axis (one, on each axis, in a query).
+    pub(super) fn map_sizes(&self, query: &Query<'_>, res: &cs::Snapped, out: &mut Snapped, dx: &mut f64, dy: &mut f64) {
+        let Subject::Edges(r, e) = query.subject else { return };
+        let after = res.frame.map(|f| f.bounds());
         for m in &res.marks {
             let cs::Mark::Size { value, side, matched, hit: true, .. } = m else { continue };
             let axis = if (side.p0.y - side.p1.y).abs() <= (side.p0.x - side.p1.x).abs() { Axis::X } else { Axis::Y };
@@ -91,6 +145,7 @@
                     finite((then.0 + then.1) / 2.0 - (now.0 + now.1) / 2.0)
                 }
                 (Anchor::Middle, None) => 0.0,
+                _ => finite(moved_by(&query.subject, res, axis, anchor)),
             };
             let line = anchor_at(&query.subject, axis, anchor) + d;
             out.hits.push(Hit {
@@ -107,8 +162,28 @@
                 extension: None,
             });
             match axis {
+                Axis::X => *dx = d,
+                Axis::Y => *dy = d,
+            }
+        }
+    }
+
+    /// A turned subject is moved by the library's correction, which a line along one of its own sides makes along that line's normal: both numbers are the move.
+    pub(super) fn map_turned_delta(&self, res: &cs::Snapped, dx: &mut f64, dy: &mut f64) {
+        if self.subject_frame().is_some() {
+            (*dx, *dy) = (finite(res.delta.x), finite(res.delta.y));
+        }
+    }
+}
+
+fn place_hit(res: &cs::Snapped, h: &cs::Hit, target: Target, gluing: bool, out: &mut Snapped) -> Option<(f64, f64)> {
+    // A place: it pulled both axes at once.
+    let at = res.marks.iter().find_map(|m| match m {
         cs::Mark::Place { at, kind, id, number, hit: true } if *kind == h.kind && *id == h.id && *number == h.number => Some(*at),
         _ => None,
+    })?;
+    let dx = finite(res.delta.x);
+    let dy = finite(res.delta.y);
     let shape = h.id.and_then(|i| u32::try_from(i.0).ok());
     let point = h.number.filter(|_| target == Target::ConnectionPoint);
     out.hits.push(Hit {
@@ -133,6 +208,16 @@
             _ => None,
         };
     }
+    Some((dx, dy))
+}
+
+fn finite(v: f64) -> f64 {
+    if v.is_finite() { v } else { 0.0 }
+}
+
+fn moved_by(subject: &Subject, res: &cs::Snapped, axis: Axis, anchor: Anchor) -> f64 {
+    let after = res.frame.map(|f| f.bounds());
+    match (subject, after) {
         (Subject::Edges(r, _), Some(f)) => match (axis, anchor) {
             (Axis::X, Anchor::Low) => f.x0 - r.x0,
             (Axis::X, _) => f.x1 - r.x1,
@@ -144,3 +229,4 @@
             Axis::Y => res.delta.y,
         },
     }
+}

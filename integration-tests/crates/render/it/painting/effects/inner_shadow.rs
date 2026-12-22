@@ -5,7 +5,10 @@ use diacraft_render::limits::MAX_SILHOUETTE_ELEMENTS;
 use diacraft_render::{Parallel, Renderer, SkipKind};
 use diacraft_testkit::build::ShapeBuilder;
 
-use crate::effects::{alpha_at, bare, bare_with, doc, greys_of, in_points, near, of_many_pieces, one, previewed, pt, rows, same_pixels, soft};
+use crate::painting::effects::effects::{
+    alpha_at, bare, bare_with, doc, drawn_at_1500_and_left_out_at_1700, greys_of, in_points, near, near_page_square, of_many_pieces, one, previewed,
+    pt, rows, same_pixels, soft,
+};
 use crate::support::*;
 
 /// An inner shadow in `colour`, its offsets in points right and down.
@@ -162,6 +165,14 @@ fn an_inner_shadow_blur_past_the_spread_bound_is_drawn_narrower_and_said_so() {
     let pic = one(inner(white_square(), "#000000", 4.0, 4.0).cell("ShapeShdwBlur", "10"));
     assert_eq!(rows(&pic), [(SkipKind::ShadowInner, 1)]);
     assert!(at(&pic, 1.0, 36.0)[0] < 245, "it is drawn, narrower: {:?}", at(&pic, 1.0, 36.0));
+}
+
+#[test]
+fn an_inner_shadow_whose_making_holds_more_than_a_frames_soft_layers_is_left_out_and_said_so() {
+    // A blur of 2.25 pt reaches 106 pixels at 1,700 to the inch.
+    let white = || near_page_square().cell("FillForegnd", "#FFFFFF");
+    let shaded = || inner(white(), "#000000", 4.0, 4.0).cell("ShapeShdwBlur", &in_points(2.25));
+    drawn_at_1500_and_left_out_at_1700(shaded, white, SkipKind::ShadowInner);
 }
 
 #[test]

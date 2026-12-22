@@ -1,15 +1,12 @@
 //! What the model holds of the two formats beyond its own fields (the types): the `ext` slot of each object, the parts, relationships and
 //! content-type rows of a package, the custom properties, and each ODF type with its held values, as the elements of `vocab.rs` and back.
 //!
-//! **The slot** ([`Ext`]) is one `ext` child of its object. It holds an `odf` element (the object's ODF data, which the owner's type says how to write)
-//! and a `vsdx` element (the VSDX elements the object had no slot for, a `rest` for each, by its key), and nothing when the slot holds only defaults.
-//! **What a newer build wrote** (`ext.native`) is not in the `ext` element: it is the object's own unknown attributes and child elements, back where they
-//! were, written as the XML they were read as (the names with the declarations they use), so that a newer build reads them as its own. A slot's
-//! `native` content that no known child follows is written after them; one that follows `n` known children is written after `n` of them.
-//!
-//! **A record with no slot** (a colour entry, a part, a relationship, a content-type row, a custom property, a definition, a held value) keeps its unknown
-//! content in the native slot of its owner (the document, or the shape or row that holds the value), as a kept element named `kind[key]` (NP7). The
-//! record takes it back when it is written; one whose record is gone is dropped.
+//! **The slot** ([`Ext`]) is one `ext` child of its object: an `odf` element (the object's ODF data, which the owner's type says how to write) and
+//! a `vsdx` element (a `rest` for each VSDX element the object had no slot for, by its key), and nothing when the slot holds only defaults.
+//! **What a newer build wrote** (`ext.native`) is not in the `ext` element: it goes back on the object as the XML it was read as, with the
+//! declarations its names use, each node after as many known children as it followed, so that a newer build reads it as its own. **A record
+//! with no slot** (a colour entry, a part, a relationship, a content-type row, a custom property, a definition, a held value) keeps it in its
+//! owner's native slot as a kept element named `kind[key]`; the record takes it back when it is written, and one whose record is gone is dropped.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -29,11 +26,10 @@ use super::kept::Rest;
 use super::stamp::Stamp;
 use super::vocab::{at, el};
 use super::{CodecError, PREFIX};
-use crate::ns::Scope;
-
-/// The name a record's unknown content is kept under in its owner's native slot: `kind[key]` (NP7). An XML name has no `[`, so the name tells such an entry
+use crate::sheet::ns::Scope;
 
 const FORMATS: [(&str, Format); 3] = [("vsdx", Format::Vsdx), ("odf", Format::Odf), ("native", Format::Native)];
+
 const ROLES: [(&str, PartRole); 11] = [
     ("thumbnail", PartRole::Thumbnail),
     ("macro-project", PartRole::MacroProject),
@@ -47,6 +43,7 @@ const ROLES: [(&str, PartRole); 11] = [
     ("font", PartRole::Font),
     ("other", PartRole::Other),
 ];
+
 const GROUPS: [(&str, HeldGroup); 8] = [
     ("fill", HeldGroup::Fill),
     ("line", HeldGroup::Line),
@@ -57,6 +54,7 @@ const GROUPS: [(&str, HeldGroup); 8] = [
     ("glue", HeldGroup::Glue),
     ("geometry", HeldGroup::Geometry),
 ];
+
 const FAMILIES: [(&str, DefFamily); 6] = [
     ("marker", DefFamily::Marker),
     ("gradient", DefFamily::Gradient),
@@ -66,6 +64,9 @@ const FAMILIES: [(&str, DefFamily); 6] = [
     ("fill-image", DefFamily::FillImage),
 ];
 
+/// How many values of each group a list has held so far, for the ordinal that keys the next one's unknown content (`docs/diacraft-format.md` 5.3).
+///
+/// A record is keyed by what it is, never by its position, when it has an identity of its own: a shape by its ID, a row by its name or `IX`, a part by its
 /// name. Several held values of one group have none, and the model allows them (an `OdfShape` holds a list), so the key of a value is its group and its
 /// **ordinal within its owner's list of that group**: `held[fill.0]` and `held[fill.1]` are two values, and each keeps what a newer build wrote on it. The same
 /// holds for the other lists with no identity: the paragraphs of a text, the runs of a paragraph (keyed by their ordinals) and the held values of a style.
@@ -75,9 +76,6 @@ pub(super) struct Ordinals(HashMap<&'static str, usize>);
 /// The unknown content of records, by key, for the records of one owner to take back as they are written.
 pub(super) type Keyed<'k> = HashMap<&'k str, &'k RawElement>;
 
-/// How many values of each group a list has held so far, for the ordinal that keys the next one's unknown content (Call 24).
-///
-/// NP7 keys a record by what it is ("never its position") when it has an identity of its own: a shape by its ID, a row by its name or `IX`, a part by its
 impl Ordinals {
     /// The ordinal of the next value of `group`, which is then counted.
     pub(super) fn next(&mut self, group: &'static str) -> usize {
@@ -86,7 +84,6 @@ impl Ordinals {
         *count = count.saturating_add(1);
         ordinal
     }
-}
 }
 
 // ---------------------------------------------------------------------------------------------------------------------- encoding
@@ -270,7 +267,8 @@ impl Encoder<'_> {
 
     /// What a newer build wrote on this object and this build does not know, back where it was: the attributes after the ones the codec wrote, and each node
     /// after as many of the object's known child elements as it followed. Called last, when every known child is in place. A keyed entry (the unknown content of
-    /// a record, NP7) is not written here: the record takes it.
+    /// a record) is not written here: the record takes it. A known child that is not written again (a theme whose bytes are lost, a second `sheet`, a default
+    /// `props`) closes up the place, so the first write moves such a node and a second write gives the bytes of the first.
     pub(super) fn native_end(&mut self, e: &mut El, native: Option<&Kept>) -> Result<(), CodecError> {
         self.native_attrs_end(e, native)?;
         self.native_nodes_end(e, native)
@@ -594,7 +592,7 @@ impl Encoder<'_> {
     }
 
     /// A text's ODF data: what its markup kept, and its paragraphs by ordinal. The unknown content of a record with no slot is kept under its kind and a
-    /// key made of the ordinals (`paragraph[p]`, `run[p.r]`, `text-style[p]` or `text-style[p.r]`, `held-style[p.group.n]` or `held-style[p.r.group.n]`, where `n` is the ordinal of the value among those of its group in its style: Call 24, see [`Ordinals`]).
+    /// key made of the ordinals (`paragraph[p]`, `run[p.r]`, `text-style[p]` or `text-style[p.r]`, `held-style[p.group.n]` or `held-style[p.r.group.n]`, where `n` is the ordinal of the value among those of its group in its style; see [`Ordinals`]).
     pub(super) fn odf_text(&mut self, t: &OdfText, o: &mut El, keyed: &mut Keyed<'_>) -> Result<(), CodecError> {
         let OdfText { kept, paragraphs } = t;
         self.kept_into(o, kept)?;
@@ -1421,6 +1419,7 @@ impl Dec<'_> {
     }
 }
 
+/// The name a record's unknown content is kept under in its owner's native slot: `kind[key]`. An XML name has no `[`, so the name tells such an entry
 /// from an unknown element of the owner's own.
 pub(super) fn keyed_name(kind: &str, key: &str) -> String {
     format!("{kind}[{key}]")
@@ -1448,6 +1447,8 @@ fn word_of<T: Copy + PartialEq>(table: &[(&'static str, T)], value: T) -> &'stat
 
 fn value_of<T: Copy>(table: &[(&'static str, T)], word: &str) -> Option<T> {
     table.iter().find(|(w, _)| *w == word).map(|(_, v)| *v)
-#[cfg(test)]
-mod tests {
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/ext/tests.rs"]
+mod tests;

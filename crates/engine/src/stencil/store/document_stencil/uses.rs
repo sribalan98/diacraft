@@ -1,3 +1,14 @@
+//! Who uses each master of a drawing, from one walk.
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
+
+use diacraft_doc::{Document, MAX_SHAPE_DEPTH, Master, Shape, ShapeList};
+
+use crate::draw::data_graphic;
+
+use super::{Called, Use, Walk};
+
 /// The most shapes of pages and masters one walk looks at. A drawing past it is counted no further, and a delete says so.
 pub(crate) const MAX_SCANNED_SHAPES: usize = 4_000_000;
 
@@ -8,6 +19,10 @@ pub(crate) struct Uses {
     /// Whether the walk stopped at [`MAX_SCANNED_SHAPES`]: the counts are then short.
     cut: bool,
     /// The stems formulas read a shape by (`Disc.7!`), and whether there were too many to keep.
+    pub(super) stems: HashSet<String>,
+    pub(super) stems_full: bool,
+}
+
 /// Who names a master.
 #[derive(Clone, Copy)]
 enum Namer {
@@ -72,6 +87,13 @@ impl Uses {
     /// Counts the shapes of `list` and below, iteratively and no deeper than a shape may be. `own` is the master the shapes are part of, which they do not use. → whether the walk ended before the cap.
     fn walk_list(&mut self, list: &ShapeList, own: Option<u32>, walk: &mut Walk<'_>) -> bool {
         let mut stack: Vec<(&ShapeList, usize)> = vec![(list, 0)];
+        while let Some(frame) = stack.last_mut() {
+            let (list, at) = *frame;
+            let Some(shape) = list.get(at) else {
+                stack.pop();
+                continue;
+            };
+            frame.1 = at.saturating_add(1);
             if shape.del {
                 continue;
             }
@@ -137,3 +159,5 @@ fn top_shapes<'a>(lists: impl Iterator<Item = &'a ShapeList>) -> Vec<Arc<Shape>>
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/store/document_stencil/uses/tests.rs"]
+mod tests;

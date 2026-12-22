@@ -3,10 +3,10 @@
 
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, Section, Sheet, Text, TextPart, Value, root_text};
+use diacraft_doc::{Cell, Row, Section, Sheet, Text, TextPart, Value, root_text};
 use kurbo::{Affine, Point, Vec2};
 
-use super::cells::{colour, length, number, put, row};
+use super::cells::colour;
 use super::{Builder, Built, Pose, ROOT_LINKS, turn};
 use crate::read::error::ReadError;
 use crate::read::scene::{Run, TextItem};
@@ -112,6 +112,8 @@ impl Builder<'_> {
         shape.text = Some(Arc::new(text));
         Ok(Built { shape, corners: pose.corners() })
     }
+}
+
 fn char_key(run: &Run) -> CharKey {
     CharKey {
         family: run.family.clone(),
@@ -153,18 +155,18 @@ fn block_cells(builder: &mut Builder<'_>, sheet: &mut Sheet, width: f64, height:
         ("TxtLocPinY", m.formula("TxtHeight*0.5", height * 0.5)),
         ("TxtWidth", m.formula("Width*1", width)),
         ("TxtHeight", m.formula("Height*1", height)),
-        ("TxtAngle", number(0.0)),
+        ("TxtAngle", Cell::number(0.0)),
     ];
     for (name, cell) in cells {
-        put(&mut sheet.cells, name, cell);
+        sheet.cells.put(name, cell);
     }
     for name in ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"] {
-        put(&mut sheet.cells, name, length(0.0));
+        sheet.cells.put(name, Cell::inches(0.0));
     }
     for name in
         ["VerticalAlign", "TextBkgnd", "FillPattern", "LinePattern", "ShdwPattern", "FillGradientEnabled", "LineGradientEnabled", "ResizeMode"]
     {
-        put(&mut sheet.cells, name, number(0.0));
+        sheet.cells.put(name, Cell::number(0.0));
     }
 }
 
@@ -183,7 +185,7 @@ fn keep_lines(builder: &mut Builder<'_>, sheet: &mut Sheet, width: f64, side: f6
         ("TxtWidth", m.formula("MAX(Width*1,TEXTWIDTH(TheText))", width)),
     ];
     for (name, cell) in cells {
-        put(&mut sheet.cells, name, cell);
+        sheet.cells.put(name, cell);
     }
 }
 
@@ -191,12 +193,12 @@ fn keep_lines(builder: &mut Builder<'_>, sheet: &mut Sheet, width: f64, side: f6
 fn box_path() -> Section {
     let mut section = Section::new("Geometry", Some(0));
     for (name, value) in [("NoFill", 0.0), ("NoLine", 0.0), ("NoShow", 0.0), ("NoSnap", 0.0)] {
-        put(&mut section.cells, name, number(value));
+        section.cells.put(name, Cell::number(value));
     }
     for (ix, (kind, x, y)) in
         (1u32..).zip([("RelMoveTo", 0.0, 0.0), ("RelLineTo", 1.0, 0.0), ("RelLineTo", 1.0, 1.0), ("RelLineTo", 0.0, 1.0), ("RelLineTo", 0.0, 0.0)])
     {
-        section.rows.push(row(ix, Some(kind), vec![("X", number(x)), ("Y", number(y))]));
+        section.rows.push(Row::indexed(ix, Some(kind), vec![("X", Cell::number(x)), ("Y", Cell::number(y))]));
     }
     section
 }
@@ -208,23 +210,23 @@ fn text_row(ix: u32, section: &str, own: Vec<(&str, Cell)>) -> Arc<diacraft_doc:
         .filter(|c| ix > 0 && c.section == Some(section) && !own.iter().any(|(name, _)| *name == c.name))
         .map(|c| (c.name, Cell::constant(Value::from_text(c.value))))
         .collect();
-    row(ix, None, own.into_iter().chain(rest).collect())
+    Row::indexed(ix, None, own.into_iter().chain(rest).collect())
 }
 
 fn character_section(keys: &[CharKey]) -> Section {
     let mut section = Section::new("Character", None);
     for (ix, k) in (0u32..).zip(keys) {
-        let size = number(f64::from_bits(k.size)).with_unit("PT");
+        let size = Cell::number(f64::from_bits(k.size)).with_unit("PT");
         let rgb = diacraft_color::Rgba { r: k.colour[0], g: k.colour[1], b: k.colour[2], a: 255 };
         let mut cells = vec![
             ("Size", size),
-            ("Style", number(f64::from(k.style))),
+            ("Style", Cell::number(f64::from(k.style))),
             ("Color", colour(rgb)),
-            ("ColorTrans", number(f64::from_bits(k.trans))),
-            ("Strikethru", number(if k.strike { 1.0 } else { 0.0 })),
+            ("ColorTrans", Cell::number(f64::from_bits(k.trans))),
+            ("Strikethru", Cell::number(if k.strike { 1.0 } else { 0.0 })),
         ];
         if let Some(family) = &k.family {
-            cells.push(("Font", super::cells::text(family)));
+            cells.push(("Font", Cell::text_constant(family)));
         }
         section.rows.push(text_row(ix, "Character", cells));
     }
@@ -235,10 +237,10 @@ fn paragraph_section(keys: &[ParaKey]) -> Section {
     let mut section = Section::new("Paragraph", None);
     for (ix, k) in (0u32..).zip(keys) {
         let spacing = f64::from_bits(k.spacing);
-        let spacing = if spacing < 0.0 { number(spacing) } else { length(spacing) };
-        let mut cells = vec![("HorzAlign", number(f64::from(k.align))), ("SpLine", spacing)];
+        let spacing = if spacing < 0.0 { Cell::number(spacing) } else { Cell::inches(spacing) };
+        let mut cells = vec![("HorzAlign", Cell::number(f64::from(k.align))), ("SpLine", spacing)];
         if k.right_to_left {
-            cells.push(("Flags", number(1.0)));
+            cells.push(("Flags", Cell::number(1.0)));
         }
         section.rows.push(text_row(ix, "Paragraph", cells));
     }
@@ -276,6 +278,4 @@ fn parts(runs: &[Vec<(u32, &str)>], paragraphs: &[u32], many_chars: bool, many_p
     }
     flush(&mut buffer, &mut out);
     out
-}
-
 }

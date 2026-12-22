@@ -121,6 +121,7 @@ fn counting_builds_counts_the_index_and_the_targets_a_query_made() {
     assert_eq!((crate::work::work().index_built_here, crate::work::work().targets_built_here), (0, 0), "a page made ready builds nothing");
 }
 
+/// What a page is ready for after each answer: the kinds of one landing stay together, an answer that comes twice is one
 /// entry, and the answer for other shapes takes the others away (the engine holds the one set it built last).
 #[test]
 fn a_page_is_ready_for_the_kinds_of_the_shapes_of_the_last_answer_each_once() {

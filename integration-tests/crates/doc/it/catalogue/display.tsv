@@ -1,0 +1,29 @@
+case	name	value
+r12_first	Shape Transform	Width Height Angle PinX PinY LocPinX LocPinY FlipX FlipY ResizeMode
+r12_first	Geometry	NoFill NoLine NoShow NoSnap NoQuickDrag X Y A B C D E
+r12_first	Shape Data	Label Prompt Type Format Value SortKey Invisible Verify LangID Calendar
+r12_first	User-defined Cells	Value Prompt
+r12_first	Controls	X Y XDyn YDyn XCon YCon CanGlue Prompt
+r12_first	Actions	Action Menu TagName ButtonFace SortKey Checked Disabled ReadOnly Invisible BeginGroup FlyoutChild
+r12_first	Text Fields	Format Value Calendar ObjectKind
+section_rows	Geometry	shape
+section_rows	Connection Points	shape
+section_rows	Controls	shape
+section_rows	Scratch	everywhere
+section_rows	Shape Data	everywhere
+section_rows	User-defined Cells	everywhere
+section_rows	Hyperlinks	everywhere
+section_rows	Actions	everywhere
+section_rows	Action Tag	everywhere
+spelling	ActionTag	SmartTags
+spelling	Character	Char
+spelling	Connection	Connections
+spelling	Control	Controls
+spelling	Field	Fields
+spelling	FillGradient	FillGradientStops
+spelling	Layer	Layers
+spelling	LineGradient	LineGradientStops
+spelling	Paragraph	Para
+spelling	Property	Prop
+spelling	Scratch	Scratch
+spelling	User	User

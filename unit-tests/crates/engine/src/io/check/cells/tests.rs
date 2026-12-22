@@ -31,6 +31,7 @@ fn a_number_is_one_value_in_any_form_and_a_colour_in_any_spelling() {
 
 /// A document whose colour table holds `IX` 30 twice (the first is the one `Document::color` finds), `IX` 31 with an `RGB` that is no colour, and `IX` 32; and whose font table holds `Arial` with
 /// `ID` 5, `Noto Sans` with `ID` 5 again, and `Mono` with no `ID`.
+pub(super) fn tabled() -> Document {
     let mut doc = Document::new_blank();
     doc.colors = std::sync::Arc::new(vec![
         diacraft_doc::ColorEntry { ix: 30, rgb: "#102030".into() },
@@ -62,6 +63,7 @@ fn a_colour_table_answers_what_the_document_does_for_every_index() {
     assert_eq!(colour_of(None, "30"), None, "past the palette a text names a colour only through a table");
     assert_eq!(colour_of(None, "2"), colour_of(Some(&table), "2"), "the palette needs no table");
 }
+
 #[test]
 fn a_comparison_reads_a_table_only_for_a_text_that_is_a_number_the_table_could_answer() {
     let none = Needs::default();

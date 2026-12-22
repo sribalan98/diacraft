@@ -1,6 +1,4 @@
-//! Kani proofs of group K7 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
-//!
-//! What the writer of a stencil counts and leaves out:
+//! Kani proofs of what the writer of a stencil counts and leaves out:
 //! - **`rows`** of a path is one row for each segment and [`ARC_ROWS`] for each `arc`, the count the reader's own harness holds `model::stencil`'s `Figure::rows` to (its
 //!   commands and these segments are the same six kinds, numbered alike in both harnesses), so the writer counts the rows the reader counts for the same commands, and
 //!   its check against `MAX_STENCIL_ROWS` is the reader's; an ellipse is one row.

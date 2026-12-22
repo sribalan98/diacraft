@@ -8,23 +8,23 @@ use diacraft_ui_egui::{ExportPicker, SavePicker};
 use egui::{Key, Modifiers, ViewportCommand, ViewportEvent, ViewportId};
 use serde_json::json;
 
-use crate::editing::{click_at, drag_tile_to, drag_with, edit_window_with, frame_of, key, shape_ids, three_shapes};
-use crate::fixture;
-use crate::saving::{ctrl, ctrl_shift};
+use crate::edit::text::editing::{click_at, drag_tile_to, drag_with, edit_window_with, frame_of, key, shape_ids, three_shapes};
+use crate::edit::text::text_edit::{labelled_window, page_xml};
+use crate::files::fixture;
+use crate::files::saving::{ctrl, ctrl_shift};
 use crate::support::{Rest, TempDir, Window, click, commands, press, run_command};
-use crate::text_edit::{labelled_window, page_xml};
-
-fn save_picker(path: PathBuf) -> SavePicker {
 
 const PRECIOUS: &[u8] = b"a file that is already here and must not be replaced without asking";
 const CHANGED: &[u8] = b"changed by something else since the drawing was opened";
 
+pub(crate) fn save_picker(path: PathBuf) -> SavePicker {
     Arc::new(move |_| Some(path.clone()))
 }
 
 fn export_picker(path: PathBuf) -> ExportPicker {
     Arc::new(move |_| Some(path.clone()))
 }
+
 // ---- M2: a file type the window added names a file that is there -------------------------------------------------------------------------
 
 /// The Save dialog returned `plan` and checked that `plan` is free; the window makes it `plan.vsdx`, which is there. Cancel leaves it; Replace
@@ -314,7 +314,7 @@ fn a_question_takes_the_keys_and_the_pointer_from_everything_under_it() {
     let selection = w.state().selection().to_vec();
     // The ellipse (and the diamond beside the card) are clear of the card in the middle of the window.
     let card = w.state().element("prompt.dont_save").unwrap().rect;
-    let ellipse = crate::editing::at(&w, 5.0, 3.0);
+    let ellipse = crate::edit::text::editing::at(&w, 5.0, 3.0);
     assert!(ellipse.y > card.bottom() + 40.0, "the ellipse {ellipse:?} is under the card {card:?}");
     let centre = |w: &Window, id| {
         let (x, y, width, height) = frame_of(w, id);

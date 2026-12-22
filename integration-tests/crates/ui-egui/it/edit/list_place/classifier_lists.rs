@@ -1,19 +1,19 @@
-//! In the window: the insertion bar of a classifier list while a Member or a Separator is dragged, the Resize List handle, the header
+//! Classifier lists in the window: the insertion bar of a classifier list while a Member or a Separator is dragged, the Resize List handle, the header
 //! items of the right-click menu, selection and no Container Format tab for a classifier. The pointer is given to egui as a person's would be;
 //! what is checked is the drawing the commands changed and what the window drew. Lengths are paper millimetres on a page at 1:1, so a Class is 65 by 26.7785 mm.
 
 use diacraft_engine::draw::container::ListPlace;
 use diacraft_engine::draw::shape_frame;
 use diacraft_ui_egui::edit::autoconnect::ARROWS_DELAY;
-use diacraft_ui_egui::edit::list_place as bar_cost;
+use diacraft_ui_egui::edit::list_place::seams as bar_cost;
 use diacraft_ui_egui::theme::Tokens;
 use egui::accesskit::{Role, Toggled};
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, Shape};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::autoconnect::arrow;
-use crate::editing::{at, edit_window, frame_of, hold, key, shape_ids};
+use crate::edit::autoconnect::autoconnect::arrow;
+use crate::edit::text::editing::{at, edit_window, frame_of, hold, key, shape_ids};
 use crate::support::{Rest, Window, button, click, elements_named, move_to, run_command};
 
 const MM: f64 = 1.0 / 25.4;
@@ -497,7 +497,8 @@ fn the_resize_list_handle_widens_the_class_and_its_items_in_one_step() {
     assert_eq!(last_undo(&w).as_deref(), Some("Modify Control"));
 }
 
-/// M8: the handle's tip says "Resize List" (the row's `Prompt`, which writes in `stencil/uml_class.rs`): the window shows what the row holds.
+/// M8: the handle's tip says "Resize List" (the row's `Prompt`, written in `stencil/families/drawn/uml/uml_class.rs`): the
+/// window shows what the row holds.
 #[test]
 fn the_resize_list_handle_s_tip_is_resize_list() {
     let mut w = list_window();
@@ -568,7 +569,7 @@ fn the_header_items_show_on_the_menu_with_their_ticks_and_run() {
     }
 }
 
-// ---- shapes that never join ---------------------------------------------------------------------------------------------------------------
+// ---- shapes that never join ---------------------------------------------------------------------------------------------------------------------------
 
 /// Writes `User.msvShapeCategories` of the shape `id` as a person would in the ShapeSheet.
 fn name_categories(w: &mut Window, id: u32, words: &str) {
@@ -716,7 +717,7 @@ fn a_selected_classifier_brings_no_container_format_tab_and_a_container_does() {
 #[test]
 #[ignore = "writes pictures of the classifier lists to LIST_WINDOW_DUMP, for a person to look at"]
 fn a_look_at_the_classifier_lists() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("LIST_WINDOW_DUMP").expect("LIST_WINDOW_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();
@@ -785,7 +786,7 @@ fn a_look_at_the_classifier_lists() {
     }
 }
 
-/// Census: a copy of a classifier's Member pasted after a click on empty paper goes to the click and stays free, tied to no list.
+/// A copy of a classifier's Member pasted after a click on empty paper goes to the click and stays free, tied to no list.
 #[test]
 fn a_member_pasted_after_a_click_on_empty_paper_goes_to_the_click_and_stays_free() {
     let mut w = list_window();
@@ -804,7 +805,7 @@ fn a_member_pasted_after_a_click_on_empty_paper_goes_to_the_click_and_stays_free
     assert!((x + width / 2.0 - AWAY.0).abs() < 0.02 && (y + height / 2.0 - (AWAY.1 - 2.0)).abs() < 0.02, "at the click: {x} {y} {width} {height}");
 }
 
-// ---- Crow's Foot's entities -------------------------------------------------------------------------------------------
+// ---- Crow's Foot's entities -----------------------------------------------------------------------------------------------------------
 
 /// The window of [`list_window`] with the Crow's Foot stencil on view.
 fn entity_window() -> Window {
@@ -853,7 +854,7 @@ fn an_attribute_tile_dropped_on_an_entity_joins_its_list_and_the_entity_grows() 
 #[test]
 #[ignore = "writes pictures of Crow's Foot entities to CROWSFOOT_DUMP, for a person to look at"]
 fn a_look_at_crows_foot_entities() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     const NINE: &str = "id: Integer\nname: Text\nemail: Text\nstreet: Text\ncity: Text\ncountry: Text\nphone: Text\njoined: Date\nstatus: Text";
     let dir = std::path::PathBuf::from(std::env::var_os("CROWSFOOT_DUMP").expect("CROWSFOOT_DUMP names the folder to write to"));
     let textures = Textures::default();

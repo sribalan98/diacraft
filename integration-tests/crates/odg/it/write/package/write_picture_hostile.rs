@@ -9,11 +9,11 @@ use diacraft_doc::Document;
 use diacraft_odg::{Limits, WriteWork, read};
 use proptest::prelude::*;
 
-use crate::drawing::Drawing;
-use crate::flat_write::small_png;
-use crate::write_core::{custom, open_bytes};
-use crate::write_new::push_shape;
-use crate::write_picture::{PNG_HEAD, entry_names, manifest_rows, named, noise, picture, pictures_of, save, shown, three};
+use crate::package::flat_write::small_png;
+use crate::support::drawing::Drawing;
+use crate::write::package::write_picture::{PNG_HEAD, entry_names, manifest_rows, named, noise, picture, pictures_of, save, shown, three};
+use crate::write::plan::write_core::{custom, open_bytes};
+use crate::write::shapes::write_new::push_shape;
 
 /// The counts of a save that a picture's cost shows in: the looks in the sets of names, the bytes looked at and copied, the attributes written and the shapes compared.
 fn counts(work: &WriteWork) -> [u64; 5] {
@@ -186,7 +186,7 @@ proptest! {
         // The file opened again, a shape moved: every entry is still there and read as before.
         let mut o2 = open_bytes(saved.bytes.clone());
         let s1 = named(&o2.doc, "s1").id;
-        crate::write_core::move_by(&mut o2.doc, 0, s1, 1.0, 0.0);
+        crate::write::plan::write_core::move_by(&mut o2.doc, 0, s1, 1.0, 0.0);
         let third = save(&o2.doc, &o2.bytes, &o2.index).unwrap();
         prop_assert_eq!(pictures_of(&third.bytes), pictures_of(&saved.bytes));
     }

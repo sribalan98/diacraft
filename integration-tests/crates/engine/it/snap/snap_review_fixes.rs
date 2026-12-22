@@ -1,5 +1,5 @@
-//! The fix round of the full review. Each test names the review's finding (M2, M4, M5, L6 to L9, mutants) and the spec rule or vector it pins;
-//! each fails on the commit the review was made of (b8b136b), and passes now. The settings are the spec's "Settings for vectors" (see `snap_adoption.rs`).
+//! Each test pins a fault the snap must not have, with the spec rule or vector that says so; the settings are the spec's "Settings for vectors" (see
+//! `snap_adoption.rs`).
 
 use diacraft_doc::{Document, RowKey};
 use diacraft_engine::Session;
@@ -51,7 +51,7 @@ pub fn ask(doc: &Document, s: &SnapSettings, r: Rect, own: &[(f64, f64)], zoom: 
     snap(doc, &page, s, &Query { subject: Subject::Box(r), using: Use::Place, moving: &[], zoom, own_points: own })
 }
 
-// ---------------------------------------------------------------------------------------------------------------- M2, the call's budgets are for its distinct shapes
+// ---------------------------------------------------------------------------------------------------------------- the call's budgets are for its distinct shapes
 
 /// `n` plain shapes round a 1 inch box, in the reach of a pull at 96 points to an inch and at 5.5.
 pub fn shapes_round_a_box(n: u32) -> (Document, Rect) {
@@ -70,8 +70,8 @@ fn twelve_round_a_box() -> (Document, Rect) {
 
 #[test]
 fn m2_twelve_shapes_and_three_own_points_are_no_cut_of_the_outline_budget_which_is_sixteen_shapes_a_call() {
-    // The review's case (12 shapes, 3 own points, zoom 5.5): the box's own points make the call ask the library twice (the outlines apart), and each query counted the
-    // same twelve shapes against the call's sixteen, so the call said `truncated` and lost the outline snaps; the old function read the twelve once.
+    // A case of 12 shapes, 3 own points, zoom 5.5: the box's own points make the call ask the library twice (the outlines apart), and each query counts the
+    // same twelve shapes against the call's sixteen, so counting each query alone makes the call say `truncated` and lose the outline snaps; the call counts distinct shapes.
     let (doc, r) = twelve_round_a_box();
     for zoom in [96.0, 5.5] {
         for own in [vec![], vec![(8.5, 8.5), (8.7, 8.7), (9.0, 9.0)]] {
@@ -191,7 +191,7 @@ pub fn big_master_page(n: u32, rows: u32) -> (MasterBuilder, PageBuilder) {
     (MasterBuilder::new().shape(master_shape), page)
 }
 
-// ---------------------------------------------------------------------------------------------------------------- M4, a spent page budget is said in the result
+// ---------------------------------------------------------------------------------------------------------------- a spent page budget is said in the result
 
 /// `n` turned instances of a master of 256 rows (131,072 points: the page's whole budget at 512 of them), then the stock ellipse turned 30 degrees at (200, 200).
 pub fn budget_spent_by(n: u32) -> (Document, u32) {
@@ -204,8 +204,8 @@ pub fn budget_spent_by(n: u32) -> (Document, u32) {
 
 #[test]
 fn a_turned_target_the_page_budget_could_not_pay_for_is_said_in_the_result() {
-    // The review's page: 512 turned instances of 256 rows spend the page's 131,072 points (65,536 at the 16 times it was before a change, and 256 of them), and the turned ellipse
-    // after them keeps the box round its corners, which was silent (`snap.at` gave no snap and `truncated: false`). With 511 the ellipse is paid for, and nothing is cut.
+    // A page of 512 turned instances of 256 rows spends the page's 131,072 points, and the turned ellipse after them keeps the box round its corners, which must
+    // be said in the result (`snap.at` gives no snap and `truncated: false` when the cut is silent). With 511 the ellipse is paid for, and nothing is cut.
     let (spent, _) = budget_spent_by(512);
     assert!(ask(&spent, &vector_settings(), BESIDE_THE_ELLIPSE, &[], 96.0).truncated);
     let (paid, _) = budget_spent_by(511);
@@ -214,7 +214,7 @@ fn a_turned_target_the_page_budget_could_not_pay_for_is_said_in_the_result() {
 
 #[test]
 fn a_page_of_five_thousand_turned_shapes_none_of_which_the_budget_can_pay_for_says_so() {
-    // The review's second page: 5,000 turned instances of a master of 4,000 rows (a section over the cap of rows): every one falls back to its corners.
+    // A second page: 5,000 turned instances of a master of 4,000 rows (a section over the cap of rows): every one falls back to its corners.
     let (master, page) = big_master_page(5_000, 4_000);
     let doc = DocBuilder::new().master(1, master).page(1, page).build();
     assert!(ask(&doc, &vector_settings(), BESIDE_THE_ELLIPSE, &[], 96.0).truncated);

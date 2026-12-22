@@ -1,16 +1,13 @@
 //! The currency codes: 192 entries, an ID and a code of three capital letters.
 //!
 //! The table is data and nothing here evaluates. The parser asks it which three letters after a number make a currency literal
-//! And the evaluator of `CY` (Task 6 of M2) asks it which ID or code is valid and which code an ID stands for, so
+//! And the evaluator of `CY` asks it which ID or code is valid and which code an ID stands for, so
 //! `CY(1,126)` is `1.0000ERN`.
 //!
-//! **Where it differs from the reference page.** The rule follows MS-VSDX, and the page differs in one pair: the page
-//! has 126 `TPE` and 127 `ERN`, and this table has 126 `ERN` and 127 `TPE`. Only a numeric ID of 126 or 127 can tell them
-//! apart; a code finds the same entry in either. To flip it, swap the two entries and the test.
-//!
-//! **What is not in it.** ID -1 (MS-VSDX's "undefined", which has no code), the IDs 2 to 9 and 51 to 55 (in neither of the spec's
-//! tables), and a code in any case but capitals. A literal does not ignore case; a string that does folds it before it
-//! asks, with `to_ascii_uppercase`.
+//! **Where it differs from the reference page.** The rule follows MS-VSDX: the page has 126 `TPE` and 127 `ERN`, and this table has 126 `ERN` and
+//! 127 `TPE`. Only a numeric ID of 126 or 127 tells them apart. To flip it, swap the two entries and the test. **Not in it:** ID -1 (MS-VSDX's
+//! "undefined", which has no code), the IDs 2 to 9 and 51 to 55 (in neither of the spec's tables), and a code in any case but capitals: a literal does not
+//! ignore case, and a string that does folds it before it asks, with `to_ascii_uppercase`.
 
 /// The 192 entries, in ID order: 0, 1, 10 to 50 and 56 to 204. IDs rise and codes are distinct, which the tests hold.
 #[rustfmt::skip]

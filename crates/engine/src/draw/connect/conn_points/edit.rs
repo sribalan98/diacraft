@@ -1,4 +1,4 @@
-//! The edit: doubling and halving the connection points of the shapes a call names (design §3 to §9).
+//! The edit: doubling and halving the connection points of the shapes a call names.
 //!
 //! **Two steps, read and then write.** [`prepare`] reads every shape the call names and works out, for each, what the call would do: the points a doubling makes (their places,
 //! formulas, ways out and rows), the points a halving takes and the glue it keeps; every budget is charged there, and a call that can change nothing is refused in words. Only then
@@ -7,6 +7,8 @@
 //!
 //! **A shape that cannot be changed is told, not refused as a call**: a group, a line, a connector, a shape on a locked layer, a shape past a cap of its own. The call
 //! is refused only when no shape is changed, with every reason.
+
+pub(super) use crate::draw::conn_refs::which_of;
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -138,15 +140,6 @@ struct Connectors {
     found: Named,
 }
 
-/// Which end a `Connect` row is of, by the cell it names.
-pub(super) fn which_of(from_cell: Option<&str>) -> Option<Which> {
-    match from_cell {
-        Some("BeginX" | "BeginY") => Some(Which::Begin),
-        Some("EndX" | "EndY") => Some(Which::End),
-        _ => None,
-    }
-}
-
 /// A `Connect` row to a point of a shape, in the page's order.
 #[derive(Clone, Copy, Debug)]
 struct GluedEnd {
@@ -174,6 +167,8 @@ struct Prepared {
     jobs: Vec<Job>,
     scale_note: Option<String>,
     work: super::OutlineWork,
+}
+
 impl Glue {
     fn of(doc: &Document, page: u32, shapes: &HashSet<u32>) -> Glue {
         let mut glue = Glue::default();
@@ -716,8 +711,6 @@ fn plan_halve(q: &Query<'_>, loaded: &Loaded, targets: &Targets, connectors: &Co
         follow: 0,
     };
     Ok((change, Outcome::Changed(Box::new(job))))
-}
-
 }
 
 /// The words of a call that changes nothing: every reason (§8.1).

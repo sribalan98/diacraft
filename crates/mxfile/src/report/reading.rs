@@ -1,6 +1,10 @@
+//! A read in progress: the limits it is held to, the report it makes, and the budgets it spends.
+
+use super::{CASE_CHARS, Cap, NAME_CHARS, Report};
 use crate::error::{DrawioError, shown};
 use crate::limits::Limits;
 
+/// A unit of work: what a loop of the reader walks. A task that adds a loop adds its unit here and a field to [`ReadWork`](crate::report::ReadWork).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unit {
     /// A byte the sniff looked at.
@@ -66,6 +70,7 @@ impl<'l> Reading<'l> {
         }
     }
 
+    /// Charges `n` units of `unit` to the work of the read: kept, and counted in [`Report::work`](crate::report::Report::work), when the sum of every unit stays within [`Limits::max_read_work`](crate::limits::Limits::max_read_work);
     /// refused as `drawio_too_complex` when it does not, and then nothing is counted.
     pub fn charge(&mut self, unit: Unit, n: u64) -> Result<(), DrawioError> {
         if !self.spent.charge(n) {
@@ -110,6 +115,7 @@ impl<'l> Reading<'l> {
     }
 
     /// Notes a warning of `class` with a case that is made (and so escaped and cut) only when the class has room for it: the notes of a page of a million cells cost a count each
+    /// and the first [`MAX_CASES`](crate::limits::MAX_CASES) cases. `case` gives the finished text, as [`page_case`](crate::report::page_case) makes it.
     pub(crate) fn note_lazy(&mut self, class: &'static str, case: impl FnOnce() -> String) {
         let max = self.limits.max_cases;
         let noted = self.report.warnings.entry(class).or_default();
@@ -120,6 +126,7 @@ impl<'l> Reading<'l> {
     }
 
     /// Notes a warning of `class` for a page, with the case `<name>: step <n> (<what>)`.
+    pub(crate) fn note_step(&mut self, class: &'static str, page: &str, step: crate::read::decode::Step) {
         let max = self.limits.max_cases;
         let case = format!("{}: step {} ({})", shown(page, NAME_CHARS), step.number(), step.words());
         let noted = self.report.warnings.entry(class).or_default();
@@ -139,4 +146,3 @@ impl<'l> Reading<'l> {
         self.file_text.charge(n)
     }
 }
-

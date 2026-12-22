@@ -1,3 +1,6 @@
+//! Why the data cannot be read or changed.
+
+use super::{MAX_DATA_BYTES, MAX_KEY_BYTES, MAX_QUICK_PER_STENCIL, MAX_QUICK_STENCILS};
 
 /// Why the data cannot be read or changed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,4 +36,3 @@ impl Problem {
         }
     }
 }
-

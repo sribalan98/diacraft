@@ -12,7 +12,7 @@ pub(crate) const OWN: &[(&str, Opener)] = &[
     ("callout_fields", DiacraftApp::open_callout_fields),
     // A site map node's Modify Shape Text... opens the box where its words are typed.
     ("shape_text", DiacraftApp::start_text),
-    // The Schedule stencils' Calendar, Gantt Chart and Timeline dialogs (`schedule_dialogs.rs`).
+    // The Schedule stencils' Calendar, Gantt Chart and Timeline dialogs (`schedule.rs`).
     ("calendar", DiacraftApp::open_schedule_dialog),
     ("gantt_chart", DiacraftApp::open_schedule_dialog),
     ("timeline", DiacraftApp::open_schedule_dialog),
@@ -20,8 +20,8 @@ pub(crate) const OWN: &[(&str, Opener)] = &[
     ("hyperlinks", DiacraftApp::open_links_of),
     // A position's Arrange Subordinates... and Change Picture....
     ("org_arrange", DiacraftApp::open_org_arrange),
-    ("org_picture", DiacraftApp::open_org_picture),
-    // A plant's Repeat Plants... opens the card of its block (`garden_dialogs.rs`).
+    ("org_picture", |app, _page, id| app.open_org_picture(id)),
+    // A plant's Repeat Plants... opens the card of its block (`garden.rs`).
     (diacraft_engine::draw::garden::REPEAT_PLANTS_DIALOG, DiacraftApp::open_repeat_plants),
 ];
 
@@ -33,7 +33,7 @@ impl DiacraftApp {
     pub(crate) fn open_links_of(&mut self, _page: u32, id: u32) {
         self.select(&[id]);
         if let Err(e) = self.open_links() {
-            self.set_notice(&crate::shape_data::words(&e));
+            self.set_notice(&crate::dialogs::shape_data::words(&e));
         }
     }
 
@@ -58,7 +58,7 @@ impl DiacraftApp {
             Dialog::LineEnds => {
                 self.select(&[id]);
                 if let Err(e) = self.execute("format.options", &json!({})) {
-                    self.set_notice(&crate::shape_data::words(&e));
+                    self.set_notice(&crate::dialogs::shape_data::words(&e));
                 }
             }
             Dialog::Own(name) => {
@@ -71,5 +71,5 @@ impl DiacraftApp {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/dialogs/drop/tests.rs"]
+mod tests;

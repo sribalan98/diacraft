@@ -79,5 +79,5 @@ fn body(version: &str, release: &str, system: &str, language: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/help/feedback/tests.rs"]
+mod tests;

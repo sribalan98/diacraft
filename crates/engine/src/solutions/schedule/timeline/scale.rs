@@ -1,3 +1,8 @@
+//! The time scales of a timeline, with the codes `User.TimeScale` holds (ours; the masters' M12 read 5 for months).
+
+use super::super::dates;
+use jiff::civil::Date;
+
 /// The time scales of a timeline, with the codes `User.TimeScale` holds (ours; the masters' M12 read 5 for months).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Scale {
@@ -35,10 +40,12 @@ impl Scale {
         Scale::ALL.into_iter().find(|s| s.word().eq_ignore_ascii_case(word.trim()))
     }
 
+    pub(super) fn of_code(n: f64) -> Option<Scale> {
         Scale::ALL.into_iter().find(|s| (f64::from(s.code()) - n).abs() < 0.5)
     }
 
     /// The first day of the first unit after `date`, for weeks that begin on `first` and a fiscal year that begins in the month `fiscal`.
+    pub(super) fn next(self, date: Date, first: u8, fiscal: u32) -> Option<Date> {
         match self {
             Scale::Days => dates::add_days(date, 1),
             Scale::Weeks => dates::week_start(date, first).and_then(|d| dates::add_days(d, 7)),

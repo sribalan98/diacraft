@@ -2,15 +2,15 @@
 
 use diacraft_opc::xml::{El, Node};
 
-use super::build;
-use super::parts::Tree;
 use crate::ns::NS_REL;
+use crate::write::trees::build;
+use crate::write::trees::parts::Tree;
 
 /// Adds to the root of the index `tree` the row of the solution `name`, whose relationship is `rel_id`.
 ///
 /// The `Rel` names the relationship by the prefix of an attribute `xmlns:` of the root that binds the relationships namespace, which is what reaches a new row. A prefix declared on another row
 /// does not reach it, so a root with none is given one, `r` or the first of `r1`, `r2` and so on that binds nothing else.
-pub(super) fn add_row(tree: &mut Tree, name: &str, rel_id: String) {
+pub(in crate::write) fn add_row(tree: &mut Tree, name: &str, rel_id: String) {
     let prefix = bound_prefix(&tree.root).unwrap_or_else(|| {
         let free = std::iter::once("r".to_owned())
             .chain((1..).map(|n: u32| format!("r{n}")))

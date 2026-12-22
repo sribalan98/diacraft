@@ -12,23 +12,25 @@ use std::collections::HashSet;
 
 use diacraft_doc::{Cell, CellAddr, RowKey, SectionKey, Shape, Value};
 
-use super::VALUE_ROW;
-use super::definition::{Item, Operand, OperandKind, RULES, rule_rows};
-use super::host::{braced, field_named};
-use super::icon_rule::{self, Arg, PageRule, Side};
-use super::saved::ICON_NUMBER_ROW;
+use crate::draw::data_graphic::VALUE_ROW;
+use crate::draw::data_graphic::definition::{Item, Operand, OperandKind, RULES, rule_rows};
+use crate::draw::data_graphic::host::{braced, field_named};
+use crate::draw::data_graphic::icon_rule::{self, Arg, PageRule, Side};
+use crate::draw::data_graphic::saved::ICON_NUMBER_ROW;
 use crate::draw::shapedata::{Field, Kind};
 use crate::draw::{Problem, fields};
 use crate::schedule::dates;
 use crate::stencil::MasterSpec;
 
+/// What decides how the rules of a page member compare its field: what the field is.
+pub(in crate::draw::data_graphic) struct Basis {
     pub side: Side,
     /// The field is a percentage, held as a share of one and compared in percent.
     pub percent: bool,
 }
 
 /// The master of the `icon-sets` stencil that the style `name` is; `None` for a set that is not built (Icon set 1 to 4).
-pub(super) fn master_of(style: &str) -> Option<&'static MasterSpec> {
+pub(in crate::draw::data_graphic) fn master_of(style: &str) -> Option<&'static MasterSpec> {
     let id = format!("icon-sets.{}", style.to_ascii_lowercase().replace(' ', "-"));
     crate::stencil::find_master(&id).filter(|m| m.id == id)
 }
@@ -38,18 +40,18 @@ fn row_of(master: &MasterSpec) -> &'static str {
     if master.id == "icon-sets.filled-circles" { "DataIcon" } else { "DisplayIcon" }
 }
 
-pub(super) fn row_cell(row: &str) -> CellAddr {
+pub(in crate::draw::data_graphic) fn row_cell(row: &str) -> CellAddr {
     CellAddr::in_row("Property", None, RowKey::name(row), "Value")
 }
 
 /// Makes the Display Icon row (Data Icon on Filled circles) of `shape`, one of the shapes the set's master draws, follow the `msvCalloutIconNumber` of the shape `top` that holds them:
 /// the number plus one, and none (0) for a number outside the set's five. A shape without the row is left as it is.
-pub(super) fn follow_number(shape: &mut Shape, set: &MasterSpec, top: u32, icon: usize) -> Result<(), Problem> {
+pub(in crate::draw::data_graphic) fn follow_number(shape: &mut Shape, set: &MasterSpec, top: u32, icon: usize) -> Result<(), Problem> {
     follow_row(shape, row_of(set), top, icon)
 }
 
 /// [`follow_number`] for the row `row`, which a set of DiaCraft's own (`own_sets`) names too.
-pub(super) fn follow_row(shape: &mut Shape, row: &str, top: u32, icon: usize) -> Result<(), Problem> {
+pub(in crate::draw::data_graphic) fn follow_row(shape: &mut Shape, row: &str, top: u32, icon: usize) -> Result<(), Problem> {
     let holds = shape.sheet.section(&SectionKey::new("Property", None)).is_some_and(|s| s.row(&RowKey::name(row)).is_some());
     if !holds {
         return Ok(());
@@ -69,7 +71,7 @@ fn operand_row(n: usize, rule: usize, which: usize) -> String {
 }
 
 /// The `User` rows, each with its formula, that work out the operands of item `n` (counted from 1) that are formulas: an expression, or another field of the shape.
-pub(super) fn operand_rows(item: &Item, n: usize, listed: &[Field]) -> Vec<(String, String)> {
+pub(in crate::draw::data_graphic) fn operand_rows(item: &Item, n: usize, listed: &[Field]) -> Vec<(String, String)> {
     let mut rows = Vec::new();
     for (rule, r) in item.rules.iter().zip(1_usize..) {
         for (which, operand) in [&rule.first, &rule.second].into_iter().enumerate() {
@@ -93,10 +95,8 @@ pub(super) fn operand_rows(item: &Item, n: usize, listed: &[Field]) -> Vec<(Stri
     rows
 }
 
-/// What decides how the rules of a page member compare its field: what the field is.
-pub(super) struct Basis {
 /// The basis of the item whose field is `field`; `None` is an expression's, whose value is told when the formula is worked out.
-pub(super) fn basis(field: Option<&Field>) -> Basis {
+pub(in crate::draw::data_graphic) fn basis(field: Option<&Field>) -> Basis {
     let Some(field) = field else { return Basis { side: Side::Dynamic, percent: false } };
     let side = match field.kind {
         _ if !field.known => Side::Number,
@@ -127,7 +127,15 @@ fn arg_of(operand: Option<&Operand>, host: u32, row: &str, wanted: &HashSet<Stri
 
 /// The `User` rows, each with its cell, that a page member of the icon set item `n` (counted from 1) of the shape `host` holds of its own: its `visDGField` row `suffix`, which reads
 /// the value `source` gives, and `msvCalloutIconNumber`, the IF chain of the rules over that row.
-pub(super) fn member_rows(host: u32, n: usize, item: &Item, source: &str, basis: &Basis, listed: &[Field], suffix: u32) -> Vec<(String, Cell)> {
+pub(in crate::draw::data_graphic) fn member_rows(
+    host: u32,
+    n: usize,
+    item: &Item,
+    source: &str,
+    basis: &Basis,
+    listed: &[Field],
+    suffix: u32,
+) -> Vec<(String, Cell)> {
     let field_row = format!("visDGField{suffix:X}");
     let wanted: HashSet<String> = operand_rows(item, n, listed).into_iter().map(|(row, _)| row).collect();
     let rules: Vec<PageRule> = item

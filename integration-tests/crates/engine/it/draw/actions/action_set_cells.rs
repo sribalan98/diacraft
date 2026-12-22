@@ -1,5 +1,5 @@
 //! The menu commands of a file's shape that set cells, and its submenus (vectors),
-//! through `shape.actions` and `shape.run_action`. What one formula asks for is `crates/calc/tests/it/action_calls.rs`; which formulas run and how the rows make a menu are the unit tests of
+//! through `shape.actions` and `shape.run_action`. What one formula asks for is `integration-tests/crates/calc/it/functions/action_calls.rs`; which formulas run and how the rows make a menu are the unit tests of
 //! `draw/actions`.
 
 use diacraft_doc::{Document, RowKey};
@@ -7,7 +7,7 @@ use diacraft_engine::Session;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::stencil_open::Dir;
+use crate::stencil::store::stencil_open::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// A shape 2 by 1 in at (4, 4) with `User.n` 3 and the menu rows `rows`: the name of each, which is its text too, and its formula.

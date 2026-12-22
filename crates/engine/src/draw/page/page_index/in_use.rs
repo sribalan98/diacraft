@@ -1,3 +1,9 @@
+//! For as long as it lives, the questions asked on this thread are answered by the index of the session it was made for.
+
+use std::sync::{Arc, Mutex};
+
+use super::{CURRENT, KeptPageIndex, PageIndex};
+
 /// For as long as it lives, the questions asked on this thread are answered by the index of the session it was made for. One inside another (a command that runs a command) leaves the
 /// outer one's in place when it ends.
 pub(crate) struct InUse {
@@ -16,4 +22,3 @@ impl Drop for InUse {
         CURRENT.with(|current| *current.borrow_mut() = previous);
     }
 }
-

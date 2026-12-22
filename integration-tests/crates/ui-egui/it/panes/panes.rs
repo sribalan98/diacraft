@@ -8,9 +8,9 @@ use diacraft_engine::Session;
 use diacraft_ui_egui::DiacraftApp;
 use diacraft_ui_egui::render_worker::bundled_drawer;
 
-use crate::editing::{click_at, drag_tile_to, drag_with, edit_window, frame_of, key, shape_ids, type_text};
-use crate::fixture;
-use crate::saving::ctrl;
+use crate::edit::text::editing::{click_at, drag_tile_to, drag_with, edit_window, frame_of, key, shape_ids, type_text};
+use crate::files::fixture;
+use crate::files::saving::ctrl;
 use crate::support::{Rest, TempDir, Window, click, drag, elements_named, fast_window, press, run_command};
 use std::sync::{Arc, Mutex};
 
@@ -825,7 +825,7 @@ fn the_tabs_and_moves_of_the_dock_are_commands_and_refuse_a_pane_that_is_not_ope
     assert!(w.state_mut().execute("window.paneTab", &json!({"pane": "nothing"})).is_err());
 }
 
-// ---- leaving a field (H1, H2 of the review) ---------------------------------------------------------------------------------
+// ---- leaving a field ---------------------------------------------------------------------------------------------------------
 
 /// Gives the field `name` the focus and types `text` in it, with no Enter: the field is let go of in the way the test goes on to do.
 fn type_only(w: &mut Window, name: &str, text: &str) {
@@ -1113,7 +1113,7 @@ fn range_look(w: &mut Window, a: usize, b: usize) -> Value {
 #[test]
 fn the_text_dialog_formats_the_characters_selected_in_the_open_box() {
     let dir = TempDir::new("dialog-range");
-    let (mut w, _) = crate::text_edit::labelled_window(&dir, |app| app);
+    let (mut w, _) = crate::edit::text::text_edit::labelled_window(&dir, |app| app);
     select_chars(&mut w, 2, 4);
     let before_outside = range_look(&mut w, 0, 2);
     let revision = w.state().session().revision();
@@ -1130,7 +1130,7 @@ fn the_text_dialog_formats_the_characters_selected_in_the_open_box() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// ----: the keys of the last frame, finishing before the File view acts, a box that follows the drawing -------------------------
+// ---- the keys of the last frame, finishing before the File view acts, a box that follows the drawing -------------------------
 
 /// A key event, pressed or released, and no frame.
 fn push_key(w: &mut Window, key: Key, pressed: bool) {
@@ -1194,7 +1194,7 @@ fn a_value_typed_then_a_click_on_save_is_in_the_saved_file() {
     let dir = TempDir::new("typed-then-save");
     let path = dir.file("saved.vsdx");
     let asked = Arc::new(Mutex::new(Vec::new()));
-    let mut w = crate::saving::window_with_save(&path, &asked);
+    let mut w = crate::files::saving::window_with_save(&path, &asked);
     drag_tile_to(&mut w, "Rectangle", 4.0, 5.0);
     let id = shape_ids(&w)[0];
     open(&mut w, "size_position");
@@ -1216,7 +1216,7 @@ fn a_value_typed_then_a_click_on_file_and_save_is_in_the_saved_file() {
     let dir = TempDir::new("typed-file-save");
     let path = dir.file("saved.vsdx");
     let asked = Arc::new(Mutex::new(Vec::new()));
-    let mut w = crate::saving::window_with_save(&path, &asked);
+    let mut w = crate::files::saving::window_with_save(&path, &asked);
     drag_tile_to(&mut w, "Rectangle", 4.0, 5.0);
     let id = shape_ids(&w)[0];
     open(&mut w, "size_position");
@@ -1369,7 +1369,7 @@ fn the_title_of_a_shape_with_only_a_nameu_is_that_name() {
     w.get_by_label("Size & Position - Only name");
 }
 
-// ----: a click just outside a box ------------------------------------------------------------------------------------------------
+// ---- a click just outside a box ------------------------------------------------------------------------------------------------
 
 /// A click within egui's interact radius of a box (a few points outside it) is a click on the box: it keeps the focus, and so does its edit, so what is typed
 /// next is not wiped by the frame that finds a focused box with no edit.

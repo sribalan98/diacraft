@@ -43,6 +43,7 @@ pub(in crate::stencil) enum Part {
 
 /// One stroke from `a` to `b`, each a pair of formulas.
 type Stroke = [(String, String); 2];
+
 impl Part {
     fn has_rows(self) -> bool {
         matches!(self, Part::Complete | Part::Matrix | Part::RowsAndColumns | Part::RowBlock | Part::ColumnBlock | Part::RowLabels)
@@ -103,7 +104,6 @@ fn put_user(sheet: &mut Sheet, rows: Vec<(&'static str, String)>) {
         }
     }
 }
-
 
 /// The rules of the part, in the member's frame (the group's box).
 fn strokes(part: Part) -> Vec<Stroke> {

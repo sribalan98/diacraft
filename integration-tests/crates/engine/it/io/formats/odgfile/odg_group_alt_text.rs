@@ -1,13 +1,14 @@
-//! The gate's GATEBAE6-GROUP-ALTTEXT: a group of an `.odg` with no name that has a title and a description (`svg:title` and `svg:desc`, which reads as the rows
-//! `visAltText` and `visAltDescription` of the group) is saved to `.odg` again after a visit through `.diacraft` or through a VSDX file, and the title and the description come back. They were
-//! refused in words ("a group with no name that is unique among the page's groups is given data of its own"): the model has the rows as data of the group, and a group of the file that no program
-//! named has no key to find its entry by. Each vector is the plain visit: `file.open`, then `file.save_as`, one leg a session.
+//! A group of an `.odg` with no name that has a title and a description (`svg:title` and `svg:desc`, which the rows
+//! `visAltText` and `visAltDescription` of the group hold) is saved to `.odg` again after a visit through `.diacraft` or through a VSDX file, and the title and the description come back.
+//! The model has the rows as data of the group, and a group of the file that no program named has no key to find its entry by: its title and description stay the file's own. Each vector is the plain visit: `file.open`, then `file.save_as`, one leg a session.
 
 use serde_json::json;
 
-use crate::native_common::{Dir, opened};
-use crate::odg_build::{Drawing, part_of};
-use crate::save_check_misses::leg;
+use crate::io::check::save_check_misses::leg;
+use crate::support::native_common::{Dir, opened};
+use crate::support::odg_build::{Drawing, part_of};
+
+const TITLE: &str = "<svg:title>Pump group</svg:title>";
 
 /// The group's markup: `name` (an attribute or none), its `title` element when there is one, its description, then two rectangles, the first with `member` inside it.
 fn group(name: &str, title: &str, member: &str) -> String {
@@ -22,8 +23,6 @@ fn group(name: &str, title: &str, member: &str) -> String {
         member = member
     )
 }
-
-const TITLE: &str = "<svg:title>Pump group</svg:title>";
 
 /// The visit `a` to `b` to `c`, each leg a session of its own; `c` is the last file's text of `content.xml`.
 fn visit(source: &[u8], a: &str, b: &str, c: &str) -> String {

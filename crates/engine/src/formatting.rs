@@ -1,34 +1,15 @@
-//! The core of the format commands: the fill, line and text cells a person's formatting writes, and the resolved look the window's
-//! controls show.
+//! The core of the format commands: the fill, line and text cells a person's formatting writes, and the resolved look the window's controls show.
 //!
-//! * [`format_shapes`]: the Fill and Line cells (`shape.format`).
-//! * [`format_text`]: the Character and Paragraph rows and the text block's `VerticalAlign` (`text.format`); a range of characters splits runs
-//!   with their formatting kept (`runs.rs`).
-//! * [`look`]: what a shape's cells resolve to, for display (`shape.formatting`).
-//!
-//! **What a formatting command writes** is a local cell on the shape (an instance holds what differs), the way a file holds it:
-//! a colour is `F="RGB(r,g,b)"` with `V="#rrggbb"` in lower case; a number is a value with no
-//! formula. A cell that was a formula (`THEMEVAL()`, `THEMEGUARD(...)`) becomes the value, as any write from the drawing window replaces the
-//! formula of a cell that is not guarded, and the theme is not changed. A `GUARD` cell is an error, and nothing
-//! changes. A cell that already holds what would be written is not written, so a call that changes nothing is no undo step.
-//!
-//! **Recalculation** follows: the cells written, and what reads them, are worked out again (`calc::commit_changed` with exactly the
-//! cells written), not the page. Nothing here moves a shape, so no connector is routed again.
-//!
-//! **Groups** (ours): a group is formatted through its members. Every shape without members inside the shapes named, to any
-//! depth, is formatted, and the cells of the group itself are left alone: a group draws nothing of its own. **A member that draws no line or no fill keeps it so**
-//! (ours): a colour, a pattern, a gradient or a Quick Style put on a group does not make solid the pattern of a member reached through it that reads 0 (the box of a
-//! name, the frame of a text), where the same put on the member by its `ID` does. **A member filled with its own line colour** (the formula `LineColor`: the dark markers
-//! of the notation stencils) **is left by the fill settings** (ours), and follows the line colour the group is given. Both are [`targets_reached`]'s `through_group`.
-//! **A data graphic's members are not the shape's**: a format given to a shape that holds them passes them over, and a shape whose members all draw its data graphic is formatted
-//! itself, as the shape it was. A member is formatted when it is named itself.
-//! **A group one of whose members to be formatted is
-//! on a locked layer is refused in words** (a shape on a locked layer is not edited, and the specifications say nothing of a group whose
-//! member is on one), each member judged by its own list. **A member whose `LockFromGroupFormat` is on is passed over by a format given to a group it is in**, with
-//! what it holds, and formatted when it is named itself; a shape named whose `LockFormat` is on is passed over by the command
-//! (`cmd/protect.rs`), while a member reached through a group follows only `LockFromGroupFormat` (the project rule).
-//! **Tab stops are the exception** (census answer): a whole list of them goes to the group named **and to every shape inside it,
-//! at every depth**, the groups and the shapes with no words included ([`tab_targets`]), and `text.settings` answers a group's stops from the group itself.
+//! [`format_shapes`] writes the Fill and Line cells (`shape.format`), [`format_text`] the Character and Paragraph rows and the text block's
+//! `VerticalAlign` (`text.format`; a range splits runs, `runs.rs`), and [`look_of`] reads what the cells resolve to
+//! (`shape.formatting`). `docs/commands/format.md` states the rules: "What a formatting command writes" (a local cell, as a file holds it; a recalculation),
+//! "Groups"
+//! and "Tab stops". A group's format refuses in words a
+//! member on a locked layer and passes over a member whose `LockFromGroupFormat` is on;
+//! a shape named whose `LockFormat` is on is passed over by the command (`cmd/shape/protect.rs`), while a member reached through a group follows
+//! only `LockFromGroupFormat`.
+
+pub mod line_styles;
 
 mod copy;
 mod editor;
@@ -38,71 +19,60 @@ mod fx;
 mod fx_read;
 mod language;
 mod look;
+mod new;
 mod next;
 mod quick;
+mod rgb;
 mod runs;
 mod settings;
 mod shape_cells;
 mod sketch;
-#[cfg(test)]
-mod tests;
 mod text;
 mod theme_link;
-#[cfg(test)]
-mod unsaved_tests;
 
+pub use copy::{TextOffers, copy_offers, copy_offers_in};
+pub use editor::{EditorParagraph, MAX_EDITOR_PARAGRAPHS, editor_paragraphs};
+pub use effects::{GradientFormat, GradientKind, GradientLook, GradientTarget, MAX_GRADIENT_STOPS, SHADOW_PRESETS, ShadowFormat, ShadowLook};
+pub use effects::{StopFormat, StopLook, format_gradient, format_shadow, shadow_preset};
+pub use fx::material_word;
+pub use fx::{ANGLE_MAX_DEGREES, BEVEL_MAX_POINTS, GLOW_MAX_POINTS, GROUND_MAX_POINTS, PERSPECTIVE_MAX_DEGREES, REFLECTION_MAX_POINTS};
+pub use fx::{Rotation3dFormat, SOFT_EDGES_MAX_POINTS, bevel_type, bevel_word, format_rotation_3d, lighting_type, lighting_word, material_type};
 pub use fx_read::{BevelLook, EffectFields, EffectLooks, GlowLook, ReflectionLook, Rotation3dLook};
 pub use language::{LanguageRead, MAX_RUNS_READ, Said, Unchecked, read_language};
 pub use look::{Align, Case, Direction, FxLook, Indent, Mixed, RangeLook, ShapeLook, VAlign, look_of, look_of_in, look_of_range, look_of_range_in};
+pub use next::next_shape_look;
+pub use quick::{QuickLook, QuickStyle, QuickTile, SHADOW_CELLS, format_quick_style, quick_tiles};
+pub use rgb::Rgb;
+pub use settings::{BulletSize, LineSpacing, MAX_BULLET_CHARS, MAX_TAB_STOPS, Position, TabAlign, TabSlots, TabStop, TextSettings, text_settings};
+pub use shape_cells::{Paint, ShapeFormat, format_shapes};
+pub use sketch::{SketchHeld, SketchLook};
+pub use text::{MAX_SIZE_POINTS, TextFormat, TextPaint, format_text};
+pub use theme_link::{THEME_NUMBER_CELLS, THEME_NUMBER_MAX, ThemeLink, ThemedEffect};
+
+pub(crate) use effects::{SHADOW_MAX_BLUR_POINTS, SHADOW_MAX_POINTS, SHADOW_SIZE_RANGE};
+pub(crate) use fx::{BevelFormat, GlowFormat, ReflectionFormat, SoftEdgesFormat, bevel_words, format_bevel, format_glow, format_reflection};
+pub(crate) use fx::{format_soft_edges, glow_preset, lighting_words, material_words, reflection_preset, rotation_3d_preset, soft_edges_preset};
+pub(crate) use new::{New, number_text};
+use new::{keeps_none, resolved_number};
+pub(crate) use next::{format_next_shape, next_cells};
+pub(crate) use shape_cells::parse_paint;
+pub(crate) use sketch::{SKETCH_MAX_AMOUNT, SKETCH_MAX_SEED, SketchFormat, SketchFromStyle, format_sketch};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
+pub(crate) use text::MAX_BULLET;
 
 use diacraft_calc::{Budget, Changes};
-use diacraft_doc::{
-    Cell, CellAddr, CellEdit, CellName, Document, FormulaSlot, Lookup, MAX_SHAPE_DEPTH, RowKey, SectionKey, ShapeRef, SheetRef, Value,
-};
+use diacraft_doc::{Cell, CellAddr, CellEdit, CellName, Document, FormulaSlot, Lookup, MAX_SHAPE_DEPTH, RowKey, SectionKey, ShapeRef, SheetRef};
 
 use crate::calc_index::commit_changed;
 use crate::draw::data_graphic::is_member;
 use crate::draw::{Problem, require_shape, shape_mut, write_cells};
-
-pub use copy::{MAX_COPY_ROWS, MAX_RICH_BYTES, TextOffers, copy_offers, copy_offers_in};
-pub use editor::{EditorParagraph, MAX_EDITOR_PARAGRAPHS, editor_paragraphs};
-pub use effects::{
-    GradientFormat, GradientKind, GradientLook, GradientTarget, MAX_GRADIENT_STOPS, SHADOW_MAX_BLUR_POINTS, SHADOW_MAX_POINTS, SHADOW_PRESETS,
-    SHADOW_SIZE_RANGE, ShadowFormat, ShadowLook, StopFormat, StopLook, format_gradient, format_shadow, shadow_preset,
-};
-pub use fx::{
-    ANGLE_MAX_DEGREES, BEVEL_MAX_POINTS, BEVEL_TILES, BevelFormat, BevelTile, GLOW_MAX_POINTS, GLOW_TILES, GROUND_MAX_POINTS, GlowFormat,
-    PERSPECTIVE_MAX_DEGREES, REFLECTION_MAX_POINTS, REFLECTION_TILES, ROTATION_3D_TILES, ReflectionFormat, Rotation3dFormat, SOFT_EDGES_MAX_POINTS,
-    SOFT_EDGES_TILES, SoftEdgesFormat, bevel_tile, bevel_type, bevel_word, bevel_words, format_bevel, format_glow, format_reflection,
-    format_rotation_3d, format_soft_edges, glow_preset, lighting_type, lighting_word, lighting_words, material_type, material_word, material_words,
-    reflection_preset, rotation_3d_preset, soft_edges_preset,
-};
 /// The resolved reading of cells the window's controls use, for the `.odg` save to flatten a new shape by (`odgfile/flatten.rs`).
 pub(crate) use fx_read::lighting_angle;
 pub(crate) use look::{Reader as LookReader, Val as LookVal, eval_ctx as look_eval_ctx};
 pub(crate) use next::take_next_format;
-pub use next::{MAX_NEXT_CELLS, NEXT_SHAPE_CHILD, format_next_shape, next_cells, next_shape_look};
-pub use quick::{MAX_QUICK_SHAPES, QuickLook, QuickStyle, QuickTile, SHADOW_CELLS, format_quick_style, quick_tiles};
-pub use settings::{
-    BulletSize, LineSpacing, MARGIN_CELLS, MAX_BULLET_CHARS, MAX_SCALE_PERCENT, MAX_SHARE_PERCENT, MAX_SPACING_POINTS, MAX_TAB_STOPS,
-    MAX_TEXT_INCHES, MIN_SCALE_PERCENT, Position, TabAlign, TabSlots, TabStop, TextSettings, text_settings,
-};
-pub use shape_cells::{Paint, ShapeFormat, format_shapes, parse_paint};
+pub(crate) use runs::Kind;
 pub(crate) use shape_cells::{paint_first_ink, share};
-pub use sketch::{
-    SKETCH_MAX_AMOUNT, SKETCH_MAX_SEED, SKETCH_MAX_WEIGHT_POINTS, SketchFormat, SketchFromStyle, SketchHeld, SketchLook, format_sketch,
-};
-pub use text::{MAX_BULLET, MAX_SIZE_POINTS, TextFormat, TextPaint, format_text};
-pub use theme_link::{THEME_NUMBER_CELLS, THEME_NUMBER_MAX, ThemeLink, ThemedEffect};
-/// For the Kani harnesses of the crate (`crate::kani_proofs`).
-#[cfg(kani)]
-pub(crate) use {
-    effects::radians_within_turn,
-    look::SMALL_CAPS_BIT,
-    text::{INDENT_STEP, MAX_INDENT, indent_to},
-};
 
 /// Most shapes one command formats, groups opened: a group of ten thousand members is one command, and a hundred thousand is not.
 pub const MAX_TARGETS: usize = 20_000;
@@ -112,14 +82,11 @@ pub const MAX_TARGETS: usize = 20_000;
 pub const MAX_PICK_SHAPES: usize = crate::theme::MAX_FOLLOWED_SHAPES;
 
 /// Most face names the font table holds when a command adds one: real files hold up to a few hundred, so this is generous.
-pub const MAX_FACE_NAMES: usize = 4_096;
-        New::Value(Value::from_number(n).map_or_else(|| "0".to_owned(), |v| v.text().to_owned()))
-        New::Unitless(Value::from_number(n).map_or_else(|| "0".to_owned(), |v| v.text().to_owned()))
+const MAX_FACE_NAMES: usize = 4_096;
 
 /// Most shapes one command may look at to find the shapes it formats, a group's own node counted as well as its members: shapes named twice, or
 /// one inside a group that is named too, are looked at again, so the count is of what is looked at and not of what is kept.
-pub const MAX_VISITED: usize = 4 * MAX_TARGETS;
-
+const MAX_VISITED: usize = 4 * MAX_TARGETS;
 
 /// A row of a section of a shape, to be made or made again as these cells and no others.
 pub(crate) struct RowSet {
@@ -185,6 +152,8 @@ enum Reach {
     WithWords,
     /// **Every shape**, groups and shapes with no words among them ([`tab_targets`]).
     Every,
+}
+
 impl Edits {
     /// Starts the writes for another shape.
     pub(crate) fn begin(&mut self) {
@@ -201,7 +170,7 @@ impl Edits {
         self.begin();
     }
 
-    /// Plans the cell at `addr` of `sheet`, which the sheet holds itself, to be **taken out**, so that the sheet reads what its master or a style gives there
+    /// Plans the cell at `addr` of `sheet`, which the sheet holds itself, to be **taken out**, so that the sheet reads what its master or a style gives there.
     /// A cell planned before for this shape is no write now (the later wish wins); a sheet that holds no cell there plans nothing. → whether a cell is planned
     /// to be taken out now.
     pub(crate) fn remove(&mut self, doc: &Document, sheet: &SheetRef, addr: CellAddr) -> bool {
@@ -261,8 +230,7 @@ impl Edits {
     /// Plans the row `ix` of a section of a shape to hold exactly `cells`: what the row holds now is replaced, and a cell it holds that `cells` do
     /// not is taken out.
     pub(crate) fn set_row(&mut self, sheet: &SheetRef, section: &'static str, ix: u32, cells: BTreeMap<CellName, Cell>) {
-        #[cfg(test)]
-        counts::ROWS_SET.with(|c| c.set(c.get() + 1));
+        crate::tally::core::row_set();
         self.rows.push(RowSet { sheet: sheet.clone(), section, ix, cells, state: RowState::Text });
     }
 
@@ -444,8 +412,7 @@ fn remove_rows(doc: &mut Document, page: u32, sheet: &SheetRef, section: &'stati
     if !any {
         return Ok(());
     }
-    #[cfg(test)]
-    counts::SECTION_PASSES.with(|c| c.set(c.get() + 1));
+    crate::tally::core::section_pass();
     let shape = shape_mut(doc, page, &at.path).ok_or_else(|| Problem::failed("the shape went away"))?;
     let mut counted = shape.counted_sheet();
     counted.section_mut(&key)?.retain_rows(|row| !goes(row));
@@ -465,15 +432,14 @@ fn recalculate(doc: &mut Document, page: u32, changed: Vec<(SheetRef, CellAddr)>
     let changes = Changes { cells: changed, ..Changes::default() };
     let report = commit_changed(doc, &Budget::default(), crate::measure::eval_options(), page, &changes);
     if report.budget_exhausted || report.memory_exhausted {
-        return Err(Problem::failed("the page is too large to recalculate"));
+        return Err(Problem::past_steps());
     }
     Ok(())
-}
 }
 
 /// The shapes a command formats for the shapes `ids` on a page: each without members, found inside the shapes named to any depth, once
 /// In the order the shapes are named. A shape that is not on the page is refused. **The shapes named are found in one walk of the page** that stops at the last of
-/// them (`draw::find_named`), where a search for each by `Document::find_shape` walked the page from the top for each: 4,096 names on a page of 30,000 shapes were 58 million visits
+/// them (`draw::find_named`), where a search for each by `Document::find_shape` walked the page from the top for each: 4,096 names on a page of 30,000 shapes were 58 million visits.
 /// An `ID` named more than once is walked once;
 /// a shape named and also inside a named group is looked at twice, and every shape looked at is charged to one budget, [`MAX_VISITED`], for
 /// the whole call, so that a list of names cannot make the walk cost the names times the size of what they hold.
@@ -488,7 +454,7 @@ pub(crate) fn text_targets(doc: &Document, page: u32, ids: &[u32]) -> Result<Vec
     Ok(walk_targets(doc, page, ids, Reach::WithWords)?.into_iter().map(|target| target.at).collect())
 }
 
-/// The shapes a whole list of tab stops goes to for the shapes `ids` of a page (ours; census answer):
+/// The shapes a whole list of tab stops goes to for the shapes `ids` of a page (ours):
 /// **every shape inside the shapes named, at every depth, the groups and the shapes with no words among them, and the shapes named themselves**, each once, in the order the shapes are
 /// named and each group before its members. A group holds a `Tabs` row of its own as a shape does, and the dialog gives its list to the group and to everything in it. The limits of
 /// [`targets`] hold: a member with `LockFromGroupFormat` is passed over with what it holds, and a member on a locked layer refuses the walk.
@@ -615,27 +581,10 @@ pub(crate) fn fill_is_line(reader: &look::Reader<'_, '_>, sheet: &SheetRef, thro
             .is_some_and(|formula| formula.trim().eq_ignore_ascii_case("LineColor"))
 }
 
-/// Counts of what the commands do, for the unit tests of this module (a count is a bound that does not depend on the speed of the machine).
 #[cfg(test)]
-pub(crate) mod counts {
-    use std::cell::Cell;
+#[path = "../../../unit-tests/crates/engine/src/formatting/tests.rs"]
+mod tests;
 
-    use super::runs::Kind;
-
-    thread_local! {
-        /// The passes over a section's rows that took rows out.
-        pub(crate) static SECTION_PASSES: Cell<usize> = const { Cell::new(0) };
-        /// The rows planned whole by `Edits::set_row`.
-        pub(crate) static ROWS_SET: Cell<usize> = const { Cell::new(0) };
-        /// The rows of `Character` and of `Paragraph` whose cells were read for a range (`shape.formatting` with `start` and `end`).
-        pub(crate) static RUN_ROWS_READ: Cell<usize> = const { Cell::new(0) };
-        pub(crate) static PARA_ROWS_READ: Cell<usize> = const { Cell::new(0) };
-        /// The parts of a text visited by the reading of a range, for runs and for paragraphs.
-        pub(crate) static RUN_PARTS_SCANNED: Cell<usize> = const { Cell::new(0) };
-        pub(crate) static PARA_PARTS_SCANNED: Cell<usize> = const { Cell::new(0) };
-        /// The times a default face was asked of the font database (`face.rs`).
-        pub(crate) static DEFAULTS_LOOKED_UP: Cell<usize> = const { Cell::new(0) };
-    }
-
-    pub(crate) fn reset() {
-}
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/formatting/unsaved_tests.rs"]
+mod unsaved_tests;

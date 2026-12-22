@@ -8,7 +8,7 @@
 use diacraft_odg::{Limits, OriginalPackage, WriteOptions, read_partial, write_with};
 use proptest::prelude::*;
 
-use crate::drawing::Drawing;
+use crate::support::drawing::Drawing;
 
 /// `xml` as the value of an attribute.
 fn value(xml: &str) -> String {
@@ -30,10 +30,10 @@ fn drawing(attrs: &str) -> Vec<u8> {
 
 /// A saved drawing that has a document file, with the file's text replaced by `text`.
 fn with_file(text: &str) -> Vec<u8> {
-    let mut o = crate::write_core::open(&Drawing::a4().page(&crate::write_core::custom("s1", "1cm")));
+    let mut o = crate::write::plan::write_core::open(&Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm")));
     o.doc.masters.push(std::sync::Arc::new(diacraft_doc::Master { id: 1, ..diacraft_doc::Master::default() }));
-    let saved = crate::write_core::real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("not saved: {e}"));
-    crate::docfile::rebuild(
+    let saved = crate::write::plan::write_core::real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("not saved: {e}"));
+    crate::ext::docfile::rebuild(
         &saved.bytes,
         |name, b| Some(if name == "DiaCraft/document.xml" { text.as_bytes().to_vec() } else { b.to_vec() }),
         |m| m.to_owned(),
@@ -43,7 +43,7 @@ fn with_file(text: &str) -> Vec<u8> {
 /// `bytes` with the name in the local header of `entry` overwritten by `noise`, as far as it goes (the length of the name is the row's, so that every offset stands).
 fn damaged(bytes: &[u8], entry: &str, noise: &[u8]) -> Vec<u8> {
     let mut out = bytes.to_vec();
-    if let Some(range) = crate::local_name::local_name_range(bytes, entry) {
+    if let Some(range) = crate::package::local_name::local_name_range(bytes, entry) {
         for (at, byte) in range.zip(noise) {
             if let Some(slot) = out.get_mut(at) {
                 *slot = *byte;
@@ -59,7 +59,7 @@ fn check(bytes: &[u8]) {
     let (result, report) = read_partial(bytes, &limits);
     let doc = match result {
         Err(e) => {
-            assert!(crate::read_fuzz::CLASSES.contains(&e.class()), "an unknown class: {e:?}");
+            assert!(crate::read::read_fuzz::CLASSES.contains(&e.class()), "an unknown class: {e:?}");
             let _shown = e.to_string();
             return;
         }
@@ -78,7 +78,7 @@ fn check(bytes: &[u8]) {
         }
     };
     assert!(!saved.edited, "a model that was read and not touched is no edit");
-    crate::local_name::unedited_save_is_the_file_or_its_copy(bytes, &saved.bytes, &limits);
+    crate::package::local_name::unedited_save_is_the_file_or_its_copy(bytes, &saved.bytes, &limits);
     // One shape moved: saved, or refused in words, and what was saved reads again.
     let mut moved = doc.clone();
     if let Some(page) = moved.pages.get_mut(0) {

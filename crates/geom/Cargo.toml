@@ -6,13 +6,24 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft geometry: the rows of a ShapeSheet Geometry section built into paths on kurbo"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
+
+[features]
+# The section and row a `Geometry` reference names, for the tests that read them. Never part of a program.
+test-support = []
 
 [dependencies]
 kurbo = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]
+# This crate's own tests read through `test-support`, so they turn it on, whichever package is tested.
+diacraft-geom = { workspace = true, features = ["test-support"] }
 proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/geom/it/main.rs"

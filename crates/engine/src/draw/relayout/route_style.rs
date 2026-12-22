@@ -56,4 +56,5 @@ fn of_selection(wire: &Wire, named: &HashSet<u32>) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/relayout/route_style/tests.rs"]
 mod tests;

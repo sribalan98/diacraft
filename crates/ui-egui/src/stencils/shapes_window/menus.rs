@@ -8,12 +8,12 @@ use egui::{CornerRadius, Painter, Pos2, Rect, Response, Sense, Stroke, Ui, pos2,
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::inner_window::Window;
 use crate::state::StripList;
 use crate::stencils::tree::{self, Folder, Offered};
 use crate::stencils::{AvailableStencil, Kind, StencilInfo};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::inner_window::Window;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The rounding of a row of the window's lists.
 pub(super) const ROUND: CornerRadius = CornerRadius::same(6);
@@ -68,6 +68,8 @@ pub(super) enum TitleChoice {
     Reset,
     Float,
     Close,
+}
+
 impl MoreChoice {
     /// Whether the menu stays open after the choice: a stencil's row opens or closes it and leaves More Shapes and its submenus open; Open Stencil, which asks
     /// for a file, and a title row of the strip's menu, which shows a stencil, close it.
@@ -428,6 +430,4 @@ pub(super) fn chevron_right(painter: &Painter, c: Pos2, s: f32, colour: egui::Co
 fn line(ui: &mut Ui, t: &Tokens) {
     let (r, _) = ui.allocate_exact_size(vec2(ui.available_width(), 7.0), Sense::hover());
     ui.painter().hline(r.left() + 6.0..=r.right() - 6.0, r.center().y, Stroke::new(1.0, t.separator));
-}
-
 }

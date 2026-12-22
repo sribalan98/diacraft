@@ -1,10 +1,10 @@
 //! The glue of an end to a connector's added row is written to `.drawio` as a fixed end on the target's edge
-//! (as built it), which draw.io draws where DiaCraft has it, and reads back as glue to a row added there.
+//! Which draw.io draws where DiaCraft has it, and reads back as glue to a row added there.
 
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::odg_build::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 #[test]

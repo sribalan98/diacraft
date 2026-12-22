@@ -1,15 +1,17 @@
 //! The store over a [`PrefsHost`]: `config.toml` as text in a place that is not a folder, for the browser and for tests.
 //!
 //! It does what craft-settings' store does for a file, on the TOML helpers craft-settings offers on every target: the text is parsed with its comments, read section by section so that
-//! one that does not fit resets alone, brought up to the current schema, and saved by merging the values into the document that was read, so that comments and keys this build does not
-//! know stay. A text that does not parse is kept aside and the defaults are used; a text from a newer build is shown and never written over. **There is no quiet period before a save**:
-//! storage in a browser is written at once and is atomic, so a change is written at the next tick. A write that fails is tried again after a wait that doubles.
+//! one that does not fit resets alone, and brought up to the current schema. A save merges what this run changed into the text as it is then, three ways, against the document last read
+//! or written, so that comments, keys this build does not know and what another tab changed stay; an option both changed takes this run's value. A text that is not read (too big,
+//! too many top-level keys, not TOML) is kept aside before anything is written over it and the defaults are used; a text from a newer build is shown and never written over.
+//! **There is no quiet period before a save**: storage in a browser is written at once and is atomic, so a change is written at the next tick. A write that fails is tried again after
+//! a wait that doubles.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use craft_settings::SectionError;
-use craft_settings::document::{self, deserialize_sections, merge_into, set_schema_version};
+use craft_settings::document::{self, deserialize_sections, merge_changes, merge_into, set_schema_version};
 use craft_settings::migrate::{self, Upgrade};
 use toml_edit::DocumentMut;
 use web_time::Instant;
@@ -40,10 +42,15 @@ pub(super) enum Saved {
 
 pub(super) struct HostStore<T: Prefs> {
     host: Arc<dyn PrefsHost>,
+    /// The document of the text as last read or written, brought up to the current schema: a save writes the values into it.
     doc: DocumentMut,
+    /// The document this run's changes are counted from: the text as last read or written, before any migration run here, or, when opening wrote nothing, what opening made of it.
+    base: DocumentMut,
     value: T,
     /// The text as last read or written: compared by content, so another program's change is seen.
     seen: Option<String>,
+    /// The text that was kept aside and is not yet written over, so that it is kept once.
+    kept: Option<String>,
     read_only: Option<String>,
     dirty: bool,
     /// The host held text when the store was opened.
@@ -55,11 +62,15 @@ pub(super) struct HostStore<T: Prefs> {
 impl<T: Prefs> HostStore<T> {
     /// Reads the host's text. Never fails: what is wrong comes back as sentences for the person.
     pub(super) fn open(host: Arc<dyn PrefsHost>) -> (HostStore<T>, Vec<String>) {
+        let new = document::new_document(T::SCHEMA_VERSION);
         let mut store = HostStore {
             host,
-            doc: document::new_document(T::SCHEMA_VERSION),
+            // Defaults that do not serialize leave the base empty, which makes every key this run's, as craft-settings does.
+            base: written_into(&new, &T::default()).unwrap_or_default(),
+            doc: new,
             value: T::default(),
             seen: None,
+            kept: None,
             read_only: None,
             dirty: false,
             stored: false,
@@ -75,15 +86,12 @@ impl<T: Prefs> HostStore<T> {
             Ok(None) => {}
             Ok(Some(text)) => {
                 store.stored = true;
-                if text.len() > MAX_CONFIG_BYTES {
-                    notes.push(format!(
-                        "the settings are {} bytes, more than the {MAX_CONFIG_BYTES} bytes settings may take; they were not read and the defaults are in use",
-                        text.len()
-                    ));
-                } else if let Some(keys) = too_many_keys(&text) {
-                    notes.push(format!("{}; they were not read and the defaults are in use", many_keys_note("the settings have", keys)));
-                } else {
-                    store.load(text, &mut notes);
+                match unread(&text) {
+                    Some(why) => notes.push(match store.keep(&format!("{why}; they were not read"), &text) {
+                        Ok(kept) => format!("{why}; they were not read, {kept}, and the defaults are in use"),
+                        Err(said) => said,
+                    }),
+                    None => store.load(text, &mut notes),
                 }
             }
         }
@@ -94,14 +102,15 @@ impl<T: Prefs> HostStore<T> {
         let mut doc = match document::parse(&text) {
             Ok(doc) => doc,
             Err(_) => {
-                let kept = match self.host.keep_broken(&text) {
-                    Ok(place) => format!("a copy is kept in {place}"),
-                    Err(e) => format!("it could not be kept ({e})"),
-                };
-                notes.push(format!("the settings are not valid TOML; {kept}, and the defaults are in use"));
+                let what = "the settings are not valid TOML";
+                notes.push(match self.keep(what, &text) {
+                    Ok(kept) => format!("{what}; {kept}, and the defaults are in use"),
+                    Err(said) => said,
+                });
                 return;
             }
         };
+        let base = doc.clone();
         match migrate::upgrade::<T>(&mut doc) {
             Ok(Upgrade::Current) => {}
             Ok(Upgrade::Migrated { .. }) => self.dirty = true,
@@ -120,7 +129,24 @@ impl<T: Prefs> HostStore<T> {
             self.value = value;
         }
         self.doc = doc;
+        self.base = base;
         self.seen = Some(text);
+    }
+
+    /// Keeps `text`, which is not read, where a person can find it, before a save writes over it: where it is kept, in words. When it cannot be kept at all the store is read-only for
+    /// the run, so that no save writes over the only copy, and the error is the sentence that says so, `what` being why the text is not read.
+    fn keep(&mut self, what: &str, text: &str) -> Result<String, String> {
+        match self.host.keep_broken(text) {
+            Ok(place) => {
+                self.kept = Some(text.to_owned());
+                Ok(format!("a copy is kept in {place}"))
+            }
+            Err(e) => {
+                let why = format!("{what}, and a copy could not be kept ({e}); the settings of this run are kept in memory only");
+                self.read_only = Some(why.clone());
+                Err(why)
+            }
+        }
     }
 
     fn newer(&mut self, file: u32, notes: &mut Vec<String>) {
@@ -149,6 +175,10 @@ impl<T: Prefs> HostStore<T> {
     /// host that is a browser's storage holds nothing of a person who has set nothing.
     pub(super) fn settle(&mut self) {
         self.dirty = false;
+        // What opening changed is nobody's change: a save merges what is changed after it. A value that cannot be written as TOML keeps the base, and the save says why.
+        if let Ok(base) = written_into(&self.doc, &self.value) {
+            self.base = base;
+        }
     }
 
     pub(super) fn read_only(&self) -> Option<&str> {
@@ -200,33 +230,53 @@ impl<T: Prefs> HostStore<T> {
         if let Some(why) = &self.read_only {
             return Err(PrefsError::ReadOnly(why.clone()));
         }
-        self.adopt_what_another_program_wrote()?;
-        merge_into(&mut self.doc, &self.value).map_err(|e| PrefsError::Io(format!("the settings cannot be written as TOML: {e}")))?;
-        set_schema_version(&mut self.doc, T::SCHEMA_VERSION);
-        let text = document::render(&self.doc);
+        let theirs = self.what_another_program_wrote()?;
+        let ours = written_into(&self.doc, &self.value)?;
+        let merged = theirs.map(|mut theirs| {
+            merge_changes::<T>(&self.base, &ours, &mut theirs);
+            theirs
+        });
+        let text = document::render(merged.as_ref().unwrap_or(&ours));
         if text.len() > MAX_CONFIG_BYTES {
             return Err(PrefsError::Refused(format!(
                 "the settings would be more than {MAX_CONFIG_BYTES} bytes, which is more than settings may take"
             )));
         }
         self.host.write_config(&text)?;
+        match merged {
+            Some(merged) => {
+                // As craft-settings does on the desktop: the value is what was written, so that the next save does not write this run's old values over the other's keys. A
+                // value that does not fit reads as its default.
+                self.value = deserialize_sections::<T>(&merged).0;
+                self.doc = merged;
+            }
+            None => self.doc = ours,
+        }
+        self.base = self.doc.clone();
         self.seen = Some(text);
+        self.kept = None;
         self.dirty = false;
         self.failures = 0;
         self.retry_at = None;
         Ok(())
     }
 
-    /// If the text is not what this store last saw, another program (another tab) changed it: its keys and comments are kept, and this store's values win on the keys it knows.
-    fn adopt_what_another_program_wrote(&mut self) -> Result<(), PrefsError> {
-        let Some(text) = self.host.read_config()? else { return Ok(()) };
-        if self.seen.as_deref() == Some(text.as_str()) || text.trim().is_empty() || text.len() > MAX_CONFIG_BYTES || too_many_keys(&text).is_some() {
-            return Ok(());
+    /// The document of the text when another program (another tab) wrote it since this store last read or wrote it, for a save to merge this run's changes into; `None` when there is
+    /// nothing to merge. A text that is not read is kept aside first. A text of a newer build, one that cannot be brought up to date, or one that is not read and cannot be kept is
+    /// left as it is and the store is read-only.
+    fn what_another_program_wrote(&mut self) -> Result<Option<DocumentMut>, PrefsError> {
+        let Some(text) = self.host.read_config()? else { return Ok(None) };
+        if self.seen.as_deref() == Some(text.as_str()) || text.trim().is_empty() {
+            return Ok(None);
         }
-        let Ok(mut doc) = document::parse(&text) else {
-            // Kept where a person can find it; whether it could be is no reason to lose the change being saved.
-            let _ = self.host.keep_broken(&text);
-            return Ok(());
+        let parsed = if unread(&text).is_some() { None } else { document::parse(&text).ok() };
+        let Some(mut doc) = parsed else {
+            if self.kept.as_deref() != Some(text.as_str())
+                && let Err(said) = self.keep("the settings another program wrote are not read", &text)
+            {
+                return Err(PrefsError::ReadOnly(said));
+            }
+            return Ok(None);
         };
         match migrate::upgrade::<T>(&mut doc) {
             Ok(Upgrade::Newer { file }) => {
@@ -238,12 +288,28 @@ impl<T: Prefs> HostStore<T> {
                 self.read_only = Some(e.to_string());
                 Err(PrefsError::ReadOnly(e.to_string()))
             }
-            Ok(_) => {
-                self.doc = doc;
-                Ok(())
-            }
+            Ok(_) => Ok(Some(doc)),
         }
     }
+}
+
+/// `doc` with `value` written into it, at the current schema.
+fn written_into<T: Prefs>(doc: &DocumentMut, value: &T) -> Result<DocumentMut, PrefsError> {
+    let mut doc = doc.clone();
+    merge_into(&mut doc, value).map_err(|e| PrefsError::Io(format!("the settings cannot be written as TOML: {e}")))?;
+    set_schema_version(&mut doc, T::SCHEMA_VERSION);
+    Ok(doc)
+}
+
+/// Why `text` is not read, when it is not: it is too big, or has too many top-level keys.
+fn unread(text: &str) -> Option<String> {
+    if text.len() > MAX_CONFIG_BYTES {
+        Some(format!("the settings are {} bytes, more than the {MAX_CONFIG_BYTES} bytes settings may take", text.len()))
+    } else {
+        too_many_keys(text).map(|keys| many_keys_note("the settings have", keys))
+    }
+}
+
 /// The wait after `failures` failed writes in a row: 1 s, 2 s, 4 s, up to 30 s.
 pub(super) fn retry_delay(failures: u32) -> Duration {
     let doublings = failures.saturating_sub(1).min(16);
@@ -279,6 +345,4 @@ pub(super) fn recover_sections<T: Prefs>(value: &T, errors: &[SectionError], sou
         notes.push(format!("{target} of {source} does not fit ({}); {defaults}", shown(&error.message, 160)));
     }
     value
-}
-
 }

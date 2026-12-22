@@ -1,31 +1,22 @@
-//! The Options dialog: File, Options, **Customize Ribbon**, and in it the box that turns the Developer tab on.
+//! The Options dialog: File, Options, its list of ten sections and the pages behind them.
 //!
-//! "the Developer tab is hidden until turned on under File, Options, Customize Ribbon": the
-//! Options dialog has a list of ten sections (General, Proofing, Save, Language, Accessibility, Advanced, Customize Ribbon, Quick Access Toolbar, Add-ins,
-//! Trust Center), and its Main Tabs list orders the tabs as they sit on the row, with Developer unticked. **The Developer tab is off in a new window**, and
-//! until this dialog the only way to turn it on was the window command `window.developer` (the control channel): the Operations menu is on it.
-//!
-//! **What works, and what is drawn quiet.** General, Proofing, Language, Advanced and Customize Ribbon are the five sections with anything behind them, and **Save** is a sixth on the desktop (one row, AutoRecover's, in
-//! `options_dialog/save.rs`), so they are the sections that are not quiet and that a click chooses; the other four (five in the browser) are listed and say in a tooltip that they are not available yet. **Language** (`options_dialog/language.rs`) holds the display language and the regional format. **General holds the first rows of its page**, under the group User Interface options:
-//! the **ScreenTip style** (Show feature descriptions in ScreenTips, Don't show feature descriptions in ScreenTips, Don't show ScreenTips; `help/tips.rs`) and **Collapse the Search box by default**; both are kept with the person's settings. In Customize Ribbon's Main Tabs list the Developer tab's box is the one that can be
-//! changed; the other tabs are ticked, because they always show, and quiet, because the window cannot hide them yet. **Advanced holds one box**, under the group Editing options:
-//! "Select shapes partially within area" (off at first, and the window's own, not saved); the rest of that page is not built.
-//! Under the group Display it holds "Show Shapes window ScreenTips" (saved with the settings), "Show other ScreenTips" and "Show shortcut keys in ScreenTips"
-//! (saved with the settings) and, after the number of recent drawings, "Show New screen
-//! on launch" (off at first, saved with the settings, and it takes effect at the next start). **On a Mac desktop alone** it then holds "Show KeyTips with" (keyboard shortcuts
-//!): Off, Option or Shift+Option, off at first and saved with the settings. Last, under the group General (**ours:** names the page only), it holds
-//! "Run in developer mode": off at first, saved with the settings, and no part of a drawing. It is not the Developer tab's box of Customize Ribbon.
-//! **OK sends one `window.developer`** when the Developer box was changed, one `window.recoveryInterval` when the Save page's choice was, one `window.screentipStyle` when the style was, one `window.selectPartially`, `window.shapesTips`, `window.otherTips`,
-//! `window.tipKeys`, `window.collapseSearch`, `window.newScreenOnLaunch`, `window.developerMode`, `window.displayLanguage` and `window.regionalFormat` each when its box or row was, one `window.macKeyTips` when the Mac's choice was, and nothing when none was; Cancel and Escape send nothing. The dialog opens from the File view's Options (the File view closes behind it, as the Office
-//! apps' does) and from `window.options`.
-//!
-//! **The minimum distance between doubled connection points** is a box on the Advanced page, under Editing options: a length with a unit, in millimetres
-//! at first (3 mm, the owner's default), refused in words outside 0.254 mm to 50.8 mm (0.01 in to 2 in); OK sends one `window.connectionMinGap` when it was changed, and a distance that is refused keeps the dialog open.
-//! **The distance is saved** with the person's settings (`InterfacePrefs::connection_min_gap`), so the next window starts with it.
-//!
-//! **The window setting is not saved** (a tab shown is the window's, as the View tab's toggles are: `state.rs`); a new window starts with the tab off. The
-//! captions are ours, from the words of no source read gives the dialog's own. **Ours:** the dialog's layout, and that the other tabs are listed
-//! at all (R32 says only that the Options dialog's list orders the tabs as the row does).
+//! General, Proofing, Language, Advanced and Customize Ribbon have pages, and Save is a sixth on the desktop (`options_dialog/save.rs`);
+//! the other sections are listed quiet, with a tooltip that says they are not available yet. Customize Ribbon's Main Tabs list is where
+//! the Developer tab is turned on: its box is the one that can change, and the other tabs are ticked and
+//! quiet. What each page holds, with the spec row of each box, is on the function that draws it. OK sends one window command for each
+//! choice that was changed, and Cancel and Escape send none. The commands, which settings are saved, and what of the dialog is ours are
+//! in `docs/commands/window.md` (`window.options`, and "Options: language and the ribbon").
+
+mod apply;
+mod language;
+mod options_tab;
+mod proofing;
+#[cfg(not(target_arch = "wasm32"))]
+mod save;
+
+pub(crate) use options_tab::OptionsTab;
+
+use apply::{StoredOptions, TypedOptions, TypedRefusal, send_option_commands, store_options, typed_options};
 
 use egui::{Context, CornerRadius, Id, Key, Modifiers, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
 use serde_json::json;
@@ -37,14 +28,9 @@ use diacraft_units::Unit;
 use crate::app::DiacraftApp;
 use crate::help::ScreenTipStyle;
 use crate::help::ScreenTips as _;
-use crate::measure::{length_text, parse_length};
+use crate::panes::measure::{length_text, parse_length};
 use crate::ribbon::keytips::MacKeyTips;
-use crate::theme::{self, Tokens, size};
-
-mod language;
-mod proofing;
-#[cfg(not(target_arch = "wasm32"))]
-mod save;
+use crate::window::theme::{self, Tokens, size};
 
 /// The sections of the dialog's list, in the order. An English name is the section's key; [`section_caption`] gives the name the dialog shows.
 pub const SECTIONS: [&str; 10] = [
@@ -78,15 +64,15 @@ const LIST_W: f32 = 150.0;
 
 /// The height of a row of a list, in points.
 const ROW_H: f32 = 24.0;
+
 /// The longest text the box of the number of recent drawings takes, in characters.
 const RECENT_CHARS: usize = 8;
 
 /// The longest text the box of the minimum distance takes, in characters.
 const MIN_GAP_CHARS: usize = 32;
 
-
 /// The Options dialog while it is open.
-pub struct OptionsDialog {
+pub(crate) struct OptionsDialog {
     tab: OptionsTab,
     /// Whether the Developer tab was on when the dialog opened.
     start: bool,
@@ -143,6 +129,15 @@ struct Pressed {
     cancel: bool,
 }
 
+/// One check box row: its words, whether it is ticked, whether a press can change it, its test key and its quiet tooltip.
+struct CheckRow<'a> {
+    label: &'a str,
+    on: bool,
+    works: bool,
+    key: String,
+    quiet: &'a str,
+}
+
 impl OptionsDialog {
     /// The window commands OK sends for the tip settings and the search box: one for each that was changed.
     fn tip_changes(&self) -> Vec<(&'static str, serde_json::Value)> {
@@ -161,8 +156,6 @@ impl OptionsDialog {
         }
         out
     }
-
-/// What a press in the dialog chose, taken after the card is drawn.
 }
 
 impl DiacraftApp {
@@ -175,7 +168,6 @@ impl DiacraftApp {
     pub fn options_dialog_shows_tips(&self) -> Option<bool> {
         self.ui.options_dialog.as_ref().map(|d| d.tips)
     }
-
 
     /// Opens the dialog on `tab`, with the boxes as the window has them. One that is open keeps what was chosen. The File view closes behind it.
     pub(crate) fn open_options_dialog(&mut self, tab: OptionsTab) {
@@ -237,37 +229,32 @@ impl DiacraftApp {
         self.forget_half_dictionary();
     }
 
-    /// OK: one `window.developer` if the Developer box was changed, one `window.selectPartially` if the Advanced box was and one `window.connectionMinGap` if the distance was, and the dialog closes. **A
-    /// distance that is no length in the range keeps the dialog open** with the words under the box, and sends nothing.
+    /// OK: the dialog closes and sends one command for each choice that was changed, as the `window.options` params doc lists them (`UI_COMMANDS` in `commands.rs`).
+    /// When a box refuses what was typed (no value, or one out of its range), **the dialog stays open** on that box's page with the words under the box, and nothing is sent.
     fn apply_options_dialog(&mut self) {
         let Some((start, now, partial_start, partial)) = self.ui.options_dialog.as_ref().map(|d| (d.start, d.developer, d.partial_start, d.partial))
         else {
             return;
         };
-        let typed = self.ui.options_dialog.as_ref().filter(|d| d.min_gap.trim() != d.min_gap_start.trim()).map(|d| parse_min_gap(&d.min_gap));
-        let gap = match typed {
-            Some(Err(words)) => {
+        let typed = match self.ui.options_dialog.as_ref().map(typed_options) {
+            Some(Ok(typed)) => typed,
+            Some(Err(TypedRefusal::Gap(words))) => {
                 if let Some(dialog) = self.ui.options_dialog.as_mut() {
                     dialog.error = Some(words);
                     dialog.tab = OptionsTab::Advanced;
                 }
                 return;
             }
-            Some(Ok(inches)) => Some(inches),
-            None => None,
-        };
-        let typed = self.ui.options_dialog.as_ref().filter(|d| d.recent.trim() != d.recent_start.trim()).map(|d| parse_recent_count(&d.recent));
-        let recent = match typed {
-            Some(Err(words)) => {
+            Some(Err(TypedRefusal::Recent(words))) => {
                 if let Some(dialog) = self.ui.options_dialog.as_mut() {
                     dialog.recent_error = Some(words);
                     dialog.tab = OptionsTab::Advanced;
                 }
                 return;
             }
-            Some(Ok(count)) => Some(count),
-            None => None,
+            None => return,
         };
+        let TypedOptions { gap, recent } = typed;
         #[cfg(not(target_arch = "wasm32"))]
         let recovery = self.recovery_choice();
         #[cfg(not(target_arch = "wasm32"))]
@@ -284,51 +271,8 @@ impl DiacraftApp {
         self.close_options_dialog();
         #[cfg(not(target_arch = "wasm32"))]
         self.send_recovery_choice(recovery);
-        for (command, params) in proofing_change.into_iter().chain(language_changes).chain(tip_changes) {
-            if let Err(e) = self.execute(command, &params) {
-                self.set_notice(&e.to_string());
-            }
-        }
-        if let Some(choice) = mac_keytips
-            && let Err(e) = self.execute("window.macKeyTips", &json!({"key": choice.word()}))
-        {
-            self.set_notice(&e.to_string());
-        }
-        if let Some(count) = recent
-            && let Err(e) = self.execute("window.recentNumber", &json!({"count": count}))
-        {
-            self.set_notice(&e.to_string());
-        }
-        if let Some(shown) = tips
-            && let Err(e) = self.execute("window.shapesTips", &json!({"shown": shown}))
-        {
-            self.set_notice(&e.to_string());
-        }
-        if let Some(on) = new_screen
-            && let Err(e) = self.execute("window.newScreenOnLaunch", &json!({"on": on}))
-        {
-            self.set_notice(&e.to_string());
-        }
-        if let Some(on) = developer_mode
-            && let Err(e) = self.execute("window.developerMode", &json!({"on": on}))
-        {
-            self.set_notice(&e.to_string());
-        }
-        if start != now
-            && let Err(e) = self.execute("window.developer", &json!({"on": now}))
-        {
-            self.set_notice(&e.to_string());
-        }
-        if partial_start != partial
-            && let Err(e) = self.execute("window.selectPartially", &json!({"on": partial}))
-        {
-            self.set_notice(&e.to_string());
-        }
-        if let Some(inches) = gap
-            && let Err(e) = self.execute("window.connectionMinGap", &json!({"inches": inches}))
-        {
-            self.set_notice(&e.to_string());
-        }
+        send_option_commands(self, proofing_change, language_changes, tip_changes);
+        store_options(self, StoredOptions { mac_keytips, recent, tips, new_screen, developer_mode, start, now, partial_start, partial, gap });
     }
 
     pub(crate) fn options_dialog(&mut self, ctx: &Context, t: Tokens) {
@@ -366,7 +310,7 @@ impl DiacraftApp {
                 });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "options", Some(dialog.tab.name()));
+                crate::window::widgets::dialog_help(ui, "options", Some(dialog.tab.name()));
                 for (label, key, ok) in [(tl!("OK"), "options.ok", true), (tl!("Cancel"), "options.cancel", false)] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect, true));
@@ -376,7 +320,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -411,7 +355,6 @@ impl DiacraftApp {
 fn section_caption(name: &str) -> &str {
     diacraft_i18n::text(name)
 }
-pub enum OptionsTab {
 
 /// The list of sections beside the page of the one open, or the page alone in a narrow window.
 fn body(ui: &mut Ui, t: &Tokens, dialog: &mut OptionsDialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
@@ -501,7 +444,7 @@ fn general_page(ui: &mut Ui, t: &Tokens, dialog: &mut OptionsDialog, seen: &mut 
         seen.push((format!("options.screentip.{}", choice.word()), radio.rect, true));
     }
     ui.add_space(6.0);
-    if check_row(ui, t, "Collapse the Search box by default", dialog.collapse, true, "options.collapseSearch".to_owned(), "", seen) {
+    if check_row(ui, t, row("Collapse the Search box by default", dialog.collapse, true, "options.collapseSearch".to_owned(), ""), seen) {
         dialog.collapse = !dialog.collapse;
     }
     ui.add_space(8.0);
@@ -510,32 +453,36 @@ fn general_page(ui: &mut Ui, t: &Tokens, dialog: &mut OptionsDialog, seen: &mut 
     seen.push(("options.note".to_owned(), said.rect, true));
 }
 
-/// The page of Advanced: the group Editing options, with the one box that works.
+/// The page of Advanced: under Editing options, "Select shapes partially within area" (off at first, the
+/// window's own and not saved) and the minimum distance between doubled connection points; under
+/// Display, the three ScreenTip boxes, the number of recent drawings, "Show New
+/// screen on launch" and, on a Mac desktop alone, "Show KeyTips with"; under General, "Run in developer mode".
+/// **Ours:** the General group, as R27 names the page only. The rest of the page is not built.
 fn advanced_page(ui: &mut Ui, t: &Tokens, dialog: &mut OptionsDialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
     ui.label(RichText::new(tl!("Advanced")).font(theme::font(size::TAB)).color(t.text));
     ui.add_space(4.0);
     ui.label(RichText::new("Editing options").font(theme::font(size::LABEL)).color(t.text_dim));
     ui.spacing_mut().item_spacing.y = 2.0;
-    if check_row(ui, t, "Select shapes partially within area", dialog.partial, true, "options.partial".to_owned(), "", seen) {
+    if check_row(ui, t, row("Select shapes partially within area", dialog.partial, true, "options.partial".to_owned(), ""), seen) {
         dialog.partial = !dialog.partial;
     }
     ui.add_space(6.0);
     min_gap_row(ui, t, dialog, seen);
     ui.add_space(8.0);
     ui.label(RichText::new("Display").font(theme::font(size::LABEL)).color(t.text_dim));
-    if check_row(ui, t, "Show Shapes window ScreenTips", dialog.tips, true, "options.shapesTips".to_owned(), "", seen) {
+    if check_row(ui, t, row("Show Shapes window ScreenTips", dialog.tips, true, "options.shapesTips".to_owned(), ""), seen) {
         dialog.tips = !dialog.tips;
     }
-    if check_row(ui, t, "Show other ScreenTips", dialog.other_tips, true, "options.otherTips".to_owned(), "", seen) {
+    if check_row(ui, t, row("Show other ScreenTips", dialog.other_tips, true, "options.otherTips".to_owned(), ""), seen) {
         dialog.other_tips = !dialog.other_tips;
     }
-    if check_row(ui, t, "Show shortcut keys in ScreenTips", dialog.tip_keys, true, "options.tipKeys".to_owned(), "", seen) {
+    if check_row(ui, t, row("Show shortcut keys in ScreenTips", dialog.tip_keys, true, "options.tipKeys".to_owned(), ""), seen) {
         dialog.tip_keys = !dialog.tip_keys;
     }
     ui.add_space(6.0);
     recent_count_row(ui, t, dialog, seen);
     ui.add_space(6.0);
-    if check_row(ui, t, "Show New screen on launch", dialog.new_screen, true, "options.newScreen".to_owned(), "", seen) {
+    if check_row(ui, t, row("Show New screen on launch", dialog.new_screen, true, "options.newScreen".to_owned(), ""), seen) {
         dialog.new_screen = !dialog.new_screen;
     }
     let mut mac_words = "";
@@ -546,7 +493,7 @@ fn advanced_page(ui: &mut Ui, t: &Tokens, dialog: &mut OptionsDialog, seen: &mut
     }
     ui.add_space(8.0);
     ui.label(RichText::new("General").font(theme::font(size::LABEL)).color(t.text_dim));
-    if check_row(ui, t, "Run in developer mode", dialog.developer_mode, true, "options.developerMode".to_owned(), "", seen) {
+    if check_row(ui, t, row("Run in developer mode", dialog.developer_mode, true, "options.developerMode".to_owned(), ""), seen) {
         dialog.developer_mode = !dialog.developer_mode;
     }
     ui.add_space(8.0);
@@ -572,7 +519,7 @@ fn mac_keytips_row(ui: &mut Ui, t: &Tokens, now: &mut MacKeyTips, seen: &mut Vec
 }
 
 /// The row "Show this number of Recent Documents": a box that takes a whole number from 0 to 50, with **Less** and **More** beside it, which take one off and add
-/// one, and the words that refused what was typed. **Ours:** the buttons' look (a minus and a plus); the census saw Less and More beside the box.
+/// one, and the words that refused what was typed. **Ours:** the buttons' look (a minus and a plus); the reference shows Less and More beside the box.
 fn recent_count_row(ui: &mut Ui, t: &Tokens, dialog: &mut OptionsDialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
     const CAPTION: &str = "Show this number of Recent Documents";
     // The box and its two buttons are one piece, which goes under the caption in a dialog too narrow for both in one row.
@@ -588,7 +535,7 @@ fn recent_count_row(ui: &mut Ui, t: &Tokens, dialog: &mut OptionsDialog, seen: &
                 dialog.recent_error = None;
             }
             let now = parse_recent_count(&dialog.recent).ok();
-            let most = crate::recent_menu::MOST_RECENT_COUNT;
+            let most = crate::backstage::recent_menu::MOST_RECENT_COUNT;
             for (glyph, name, key, step) in [("-", "Less", "options.recentCount.less", -1_i64), ("+", "More", "options.recentCount.more", 1)] {
                 let next = now.map(|n| i64::from(n) + step).filter(|n| (0..=i64::from(most)).contains(n));
                 let button =
@@ -613,7 +560,7 @@ fn recent_count_row(ui: &mut Ui, t: &Tokens, dialog: &mut OptionsDialog, seen: &
 /// The number the box of recent drawings holds: a whole number of digits, of which the box keeps **the longest run of leading digits whose value is 50 at most** (999
 /// gives 9, as observed; 51 gives 5 and 120 gives 12, ours until RQ6 answers), else the words that say what the box takes.
 fn parse_recent_count(text: &str) -> Result<u32, String> {
-    let most = crate::recent_menu::MOST_RECENT_COUNT;
+    let most = crate::backstage::recent_menu::MOST_RECENT_COUNT;
     let typed = text.trim();
     let words = || format!("Type a whole number from 0 to {most}.");
     if typed.is_empty() || !typed.bytes().all(|b| b.is_ascii_digit()) {
@@ -676,7 +623,7 @@ fn ribbon_page(ui: &mut Ui, t: &Tokens, dialog: &mut OptionsDialog, seen: &mut V
         let working = tab.label == "Developer";
         let on = if working { dialog.developer } else { true };
         let quiet = format!("{} always shows: the window cannot hide it yet", tab.label);
-        if check_row(ui, t, tab.label, on, working, format!("options.tab.{}", tab.label), &quiet, seen) {
+        if check_row(ui, t, row(tab.label, on, working, format!("options.tab.{}", tab.label), &quiet), seen) {
             dialog.developer = !dialog.developer;
         }
     }
@@ -686,35 +633,20 @@ fn ribbon_page(ui: &mut Ui, t: &Tokens, dialog: &mut OptionsDialog, seen: &mut V
     seen.push(("options.note".to_owned(), said.rect, true));
 }
 
+/// One check box row to draw.
+fn row<'a>(label: &'a str, on: bool, works: bool, key: String, quiet: &'a str) -> CheckRow<'a> {
+    CheckRow { label, on, works, key, quiet }
+}
+
 /// A check box row for `label`, known to tests as `key`: ticked or not, and whether a press can change it (when it cannot, `quiet` is its tooltip). → whether it was pressed.
-#[allow(clippy::too_many_arguments)]
-fn check_row(
-    ui: &mut Ui,
-    t: &Tokens,
-    label: &str,
-    on: bool,
-    works: bool,
-    key: String,
-    quiet: &str,
-    seen: &mut Vec<(String, egui::Rect, bool)>,
-) -> bool {
+fn check_row(ui: &mut Ui, t: &Tokens, row: CheckRow<'_>, seen: &mut Vec<(String, egui::Rect, bool)>) -> bool {
     let width = ui.available_width().max(60.0);
-    check_row_width(ui, t, label, on, works, key, quiet, seen, width)
+    check_row_width(ui, t, row, width, seen)
 }
 
 /// [`check_row`] over a row of `width` points, for a check box that has others of its row beside it (the Save page's).
-#[expect(clippy::too_many_arguments, reason = "the arguments of check_row and the row's width, which only this row gives")]
-fn check_row_width(
-    ui: &mut Ui,
-    t: &Tokens,
-    label: &str,
-    on: bool,
-    works: bool,
-    key: String,
-    quiet: &str,
-    seen: &mut Vec<(String, egui::Rect, bool)>,
-    width: f32,
-) -> bool {
+fn check_row_width(ui: &mut Ui, t: &Tokens, row: CheckRow<'_>, width: f32, seen: &mut Vec<(String, egui::Rect, bool)>) -> bool {
+    let CheckRow { label, on, works, key, quiet } = row;
     let (rect, resp) = ui.allocate_exact_size(vec2(width, ROW_H), if works { Sense::click() } else { Sense::hover() });
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, works, on, label));
     let painter = ui.painter_at(rect);
@@ -744,6 +676,9 @@ fn check_row_width(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/options_dialog/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/options_dialog/seams.rs"]
+mod seams;

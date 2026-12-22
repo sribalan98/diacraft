@@ -1,23 +1,22 @@
-//! Connectors: one-dimensional shapes glued at their ends, with a right-angle route.
+//! Connectors: one-dimensional shapes glued at their ends, with a right-angle route (`docs/commands/connectors.md`, "What a connector holds" and
+//! "Glue").
 //!
-//! **A connector** (and the formulas the specification prints as the ones written on creation)
-//! is a shape with no master and these cells: `BeginX`, `BeginY`, `EndX` and `EndY`; `Width` the distance between
-//! the ends; `Angle` the direction from the begin to the end; `PinX` and `PinY` the middle between them; `LocPinX` half the
-//! width; `Height` 0. So the begin is at (0, `LocPinY`) of its own frame and the end at (`Width`, `LocPinY`), and a point of the page
-//! reaches the frame by [`Pose::down`].
-//!
-//! **Glue**: an end glued to connection point `n` (counting from 1 in formulas, from 0 as
-//! `IX`) of shape `S` has the formula `PAR(PNT(Sheet.S!Connections.Xn,Sheet.S!Connections.Yn))` in both its cells, and a `Connect` row
-//! (`FromPart` 9 for the begin and 12 for the end, `ToPart` 100 plus `IX`). A recalculation then moves the end with the shape. **A shape with no connection point** has none to glue to, and the end is
-//! glued to the whole of it instead (`ToPart` 3, `ToCell` `PinX`, as a file's whole-shape glue is, the `_WALKGLUE` formulas in the end cells and a trigger that names the shape, as a file's
-//! are: `walkglue.rs`): [`EndGlue::Whole`], placed on the shape's box by `glue.rs`, when the connector is made and again whenever the shape changes.
-//!
-//! **The route** is `Geometry` rows of constants in the connector's frame ([`route`]), worked out by [`plan_route`] and written by
-//! [`write_planned`] after each recalculation. The marker `User.DiaCraftRoute` says a connector is ours; a connector read from a file has none, and is routed again only when
-//! a command moves one of its glued ends and its route is not fixed ([`super::reroute`]).
-//!
-//! **A connector the VSDX application routes too** ([`super::routable`]): a connector is made with `ObjType` 2 and `GlueType` 2 of its own; routing one again writes neither.
+//! A connector made here has no master and the cells the specification prints for a new one,
+//! with `ObjType` 2 and `GlueType` 2 of its own. Its begin is at (0, `LocPinY`) of its own frame and its end
+//! at (`Width`, `LocPinY`); a point of the page reaches the frame by [`Pose::down`]. An end glued to a point holds `PAR(PNT(...))` in both its cells
+//! and has a `Connect` row; one glued to a shape with no point is glued to the whole of it
+//! ([`EndGlue::Whole`]; `walkglue.rs`; `glue.rs`). The route is `Geometry` rows of constants, worked out by
+//! [`plan_route`] and written by [`write_planned`] after each recalculation; a connector of a file, with no `User.DiaCraftRoute`, is routed again
+//! only when a command moves a glued end and its route is not fixed.
 
+mod end_glue;
+mod planned;
+mod which;
+
+pub use end_glue::EndGlue;
+pub use which::Which;
+
+pub(crate) use planned::Planned;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -27,30 +26,26 @@ use diacraft_doc::{
 };
 use diacraft_geom::GeomRow;
 
-use super::read::{GluedPoints, Pose, Reader};
-use super::reroute::{MAX_CROSSING_POINT_ROWS, MAX_CROSSING_ROWS, Reroute, ToRoute};
-use super::route::{Axis, Dir, P, Turn, zleg_end};
-use super::route_clear;
-use super::rows;
-use super::rows::cubic;
-use super::settle::{has_error, settle};
-use super::shapes::page_stats;
-use super::style::{self, PathStyle};
-use super::{Problem, checked, page_mut, require_page, require_shape, shape_mut, write_cells};
+use crate::draw::read::{GluedPoints, Pose, Reader};
+use crate::draw::reroute::{MAX_CROSSING_POINT_ROWS, MAX_CROSSING_ROWS, Reroute, ToRoute};
+use crate::draw::route::{Axis, Dir, P, Turn, distance_squared, zleg_end};
+use crate::draw::route_clear;
+use crate::draw::rows;
+use crate::draw::rows::cubic;
+use crate::draw::settle::{has_error, settle};
+use crate::draw::shapes::page_stats;
+use crate::draw::style::{self, PathStyle};
+use crate::draw::{Problem, checked, page_mut, require_page, require_shape, shape_mut, write_cells};
 use crate::stencil::number_text;
 
 /// How many connection points of a shape are looked at when a connector picks the nearest.
 const MAX_CANDIDATES: usize = 256;
 
 /// The `ToPart` of a connection point's row: 100 plus its `IX`.
-pub(super) const TO_PART_BASE: u32 = 100;
+pub(in crate::draw) const TO_PART_BASE: u32 = 100;
 
 /// The cells a moved frame writes ([`frame_writes`]).
 const FRAME_CELLS: [&str; 9] = ["BeginX", "BeginY", "EndX", "EndY", "PinX", "PinY", "Width", "LocPinX", "Angle"];
-
-impl Planned {
-    /// The cells of the connector's frame that [`write_planned`] writes for new ends: what reads them is worked out after.
-    pub(super) fn along(self, reader: &Reader<'_>, page: u32, corners: Vec<P>) -> Option<Planned> {
 
 /// Where one end of a connector goes.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -65,21 +60,6 @@ pub enum End {
     Along { id: u32, x: f64, y: f64 },
 }
 
-    pub(super) fn x_cell(self) -> &'static str {
-        match self {
-            Which::Begin => "BeginX",
-            Which::End => "EndX",
-        }
-    }
-
-    pub(super) fn y_cell(self) -> &'static str {
-    fn part_code(self) -> u32 {
-        match self {
-            Which::Begin => 9,
-            Which::End => 12,
-        }
-    }
-}
 /// What an edit of a connector made: its `ID`, and where each end is glued, if it is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ConnectorInfo {
@@ -112,13 +92,13 @@ pub(crate) struct ImportedEnd {
 /// What [`reglue_all`] did: how many connectors were glued again, and how many were left as they are because a shape they go to has no connection points to glue to, its layers allow
 /// no glue, or its points are past what the call reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) struct Reglued {
+pub(in crate::draw) struct Reglued {
     pub glued: usize,
     pub skipped: usize,
 }
 
 /// A connector to glue again by [`reglue_all`]: where it is, and the shapes its begin and its end go to.
-pub(super) struct Reglue {
+pub(in crate::draw) struct Reglue {
     pub id: u32,
     pub at: ShapeRef,
     pub from: u32,
@@ -138,12 +118,12 @@ struct Held {
 
 /// What a route needs to know of one end of a connector: the way it leaves, whether it is glued to a point that faces no way and stands on
 /// its shape's box, and the box of the shape it is glued to (in the frame of the connector's parent, where the end cells are).
-pub(super) struct EndFacts {
-    pub(super) dir: Option<Dir>,
-    pub(super) outline_point: bool,
-    pub(super) quad: Option<route_clear::Quad>,
+pub(in crate::draw) struct EndFacts {
+    pub(in crate::draw) dir: Option<Dir>,
+    pub(in crate::draw) outline_point: bool,
+    pub(in crate::draw) quad: Option<route_clear::Quad>,
     /// The end is glued to the whole of its shape (`ToPart` 3): a way past other shapes may leave from the middle of any side of the shape's box (item 5).
-    pub(super) whole: bool,
+    pub(in crate::draw) whole: bool,
 }
 
 /// A route written: its points on the page, and the pose of the connector that carries it.
@@ -189,6 +169,8 @@ impl Held {
         let own = self.by_connector.get(&connector).map_or(0, |held| held.iter().filter(|key| **key == (shape, index)).count());
         self.count.get(&(shape, index)).is_some_and(|n| (*n as usize) > own)
     }
+}
+
 /// The connection points of shape `id` that a connector other than `except` is glued to.
 fn taken_points(doc: &Document, page: u32, id: u32, except: Option<u32>) -> HashSet<u32> {
     let Some(p) = doc.page(page) else { return HashSet::new() };
@@ -208,8 +190,8 @@ fn candidates(reader: &Reader<'_>, page: u32, end: &End, except: Option<u32>, ot
         End::Along { id, x, y } => {
             let at = reader.find(page, id).ok_or_else(|| Problem::bad(format!("page {page} has no shape {id}")))?;
             // A shape whose layers allow no glue is glued to by no new end, a place on it too.
-            if let Some(layer) = super::layers::glue_barred(reader.worked(), page, &at) {
-                return Err(Problem::bad(super::layers::glue_words(id, &layer)));
+            if let Some(layer) = crate::draw::layers::glue_barred(reader.worked(), page, &at) {
+                return Err(Problem::bad(crate::draw::layers::glue_words(id, &layer)));
             }
             along_anchors(reader, page, (id, &at), Some((checked("x", x)?, checked("y", y)?)), except)
         }
@@ -217,10 +199,10 @@ fn candidates(reader: &Reader<'_>, page: u32, end: &End, except: Option<u32>, ot
 }
 
 /// The one anchor of a place on the connector or line `shape.0` (at `shape.1`), nearest `toward` on its path: the connection point it has there, or the row to be added for it
-/// ([`super::connector_glue::spot`]).
+/// ([`crate::draw::connector_glue::spot`]).
 fn along_anchors(reader: &Reader<'_>, page: u32, shape: (u32, &ShapeRef), toward: Option<P>, except: Option<u32>) -> Result<Vec<Anchor>, Problem> {
     let (id, at) = shape;
-    let spot = super::connector_glue::spot(reader, page, id, at, toward, except)?;
+    let spot = crate::draw::connector_glue::spot(reader, page, id, at, toward, except)?;
     // The index of a row that is not there yet is made when it is added ([`with_row`]).
     let index = spot.index.unwrap_or(u32::MAX);
     Ok(vec![Anchor {
@@ -236,7 +218,7 @@ fn along_anchors(reader: &Reader<'_>, page: u32, shape: (u32, &ShapeRef), toward
 /// of an inch is taken) and the glue names it.
 fn with_row(doc: &mut Document, page: u32, anchor: Anchor) -> Result<Anchor, Problem> {
     let (Some(local), Some(EndGlue::Point { shape, .. })) = (anchor.new_row, anchor.glue) else { return Ok(anchor) };
-    let index = super::connector_glue::point_at(doc, page, shape, anchor.at, local)?;
+    let index = crate::draw::connector_glue::point_at(doc, page, shape, anchor.at, local)?;
     Ok(Anchor { glue: Some(EndGlue::Point { shape, index }), new_row: None, ..anchor })
 }
 
@@ -262,7 +244,7 @@ fn whole_anchor(reader: &Reader<'_>, id: u32, at: &ShapeRef, aim: Option<P>) -> 
     let middle = ((corners[0].0 + corners[2].0) / 2.0, (corners[0].1 + corners[2].1) / 2.0);
     let toward = aim.unwrap_or(middle);
     let no_box = || Problem::failed(format!("shape {id} has no box to glue to"));
-    let (place, out) = super::glue::whole_place(reader, at, toward).ok_or_else(no_box)?;
+    let (place, out) = crate::draw::glue::whole_place(reader, at, toward).ok_or_else(no_box)?;
     if !(place.0.is_finite() && place.1.is_finite()) {
         return Err(no_box());
     }
@@ -282,8 +264,8 @@ fn shape_anchors(
 ) -> Result<Vec<Anchor>, Problem> {
     let (id, at) = shape;
     // A shape whose layers allow no glue is glued to by no new end: refused in words, whatever else the end asks.
-    if let Some(layer) = super::layers::glue_barred(reader.worked(), page, at) {
-        return Err(Problem::bad(super::layers::glue_words(id, &layer)));
+    if let Some(layer) = crate::draw::layers::glue_barred(reader.worked(), page, at) {
+        return Err(Problem::bad(crate::draw::layers::glue_words(id, &layer)));
     }
     let points = reader.connection_points(at);
     if points.is_empty() {
@@ -297,24 +279,21 @@ fn shape_anchors(
         }
         return Ok(vec![whole_anchor(reader, id, at, aim(reader, page, other))?]);
     }
-    let mut anchors = points.iter().take(MAX_CANDIDATES).map(|p| Anchor {
+    let anchor = |p: &crate::draw::read::ConnectionPoint| Anchor {
         glue: Some(EndGlue::Point { shape: id, index: p.index }),
         at: (p.x, p.y),
         side: Dir::from_vector(p.dir_x, p.dir_y),
         taken: taken.contains(&p.index),
         new_row: None,
-    });
+    };
     match point {
-        None => Ok(anchors.collect()),
-        Some(wanted) => anchors
-            .find(|a| matches!(a.glue, Some(EndGlue::Point { index, .. }) if index == wanted))
-            .map(|a| vec![a])
+        None => Ok(points.iter().take(MAX_CANDIDATES).map(anchor).collect()),
+        Some(wanted) => points
+            .iter()
+            .find(|p| p.index == wanted)
+            .map(|p| vec![anchor(p)])
             .ok_or_else(|| Problem::bad(format!("shape {id} has no connection point {wanted}"))),
     }
-}
-
-fn distance_squared(a: P, b: P) -> f64 {
-    (a.0 - b.0).powi(2) + (a.1 - b.1).powi(2)
 }
 
 /// The nearest pair, one from each list: the first of equals. Two ends on one shape do not take the same point while there is a choice.
@@ -364,7 +343,7 @@ fn glue_formula(target: u32, index: u32) -> String {
     format!("PAR(PNT(Sheet.{target}!Connections.X{n},Sheet.{target}!Connections.Y{n}))")
 }
 
-pub(super) fn length(n: f64) -> Cell {
+pub(in crate::draw) fn length(n: f64) -> Cell {
     Cell::constant(Value::from_text(&number_text(n))).with_unit("IN")
 }
 
@@ -390,9 +369,9 @@ fn end_cells(which: Which, anchor: &Anchor) -> (Cell, Cell) {
             let formula = glue_formula(shape, index);
             (formula_cell(&formula, anchor.at.0), formula_cell(&formula, anchor.at.1))
         }
-        Some(EndGlue::Whole { .. }) => (super::walkglue::end_cell(which, anchor.at.0), super::walkglue::end_cell(which, anchor.at.1)),
+        Some(EndGlue::Whole { .. }) => (crate::draw::walkglue::end_cell(which, anchor.at.0), crate::draw::walkglue::end_cell(which, anchor.at.1)),
         // A free end keeps every digit of the place given: nine places moved a link's ends, and so its length, by up to a billionth of an inch, which a drawing scale beyond eight shows.
-        None => (super::drop_scale::exact_length(anchor.at.0), super::drop_scale::exact_length(anchor.at.1)),
+        None => (crate::draw::drop_scale::exact_length(anchor.at.0), crate::draw::drop_scale::exact_length(anchor.at.1)),
     }
 }
 
@@ -432,7 +411,7 @@ fn connector_shape(id: u32, begin: &Anchor, end: &Anchor) -> Shape {
     // The trigger of an end glued to the whole of a shape names the shape: the application keeps the glue of such an end only with it.
     for (which, anchor) in [(Which::Begin, begin), (Which::End, end)] {
         if let Some(EndGlue::Whole { shape }) = anchor.glue {
-            put(cells, super::walkglue::trigger_name(which), super::walkglue::trigger_cell(shape));
+            put(cells, crate::draw::walkglue::trigger_name(which), crate::draw::walkglue::trigger_cell(shape));
         }
     }
     let width = distance_squared(begin.at, end.at).sqrt();
@@ -448,16 +427,16 @@ fn connector_shape(id: u32, begin: &Anchor, end: &Anchor) -> Shape {
     put(cells, "TxtHeight", formula_cell("Height*1", 0.0));
     // A solid arrowhead at the end (line end 4 of the numbered set) and nothing at the begin.
     put(cells, "EndArrow", Cell::constant(Value::from_text("4")));
-    // **No Fill** (ours, the owner's ruling of 2026-11-26): the inside of a hollow line end takes the shape's fill, and a connector that DiaCraft makes is see-through until a
+    // **No Fill** (ours): the inside of a hollow line end takes the shape's fill, and a connector that DiaCraft makes is see-through until a
     // person picks a fill colour. The cell is the shape's own, so that the root style's solid white (which shapes need) and a theme's connector fill are left as they are. A one-dimensional master
     // carries the same cell (`ConnectorLook`), and its instance inherits it (`drop_connector` takes this one out).
     put(cells, "FillPattern", Cell::constant(Value::from_text("0")));
     // **A connector the VSDX application routes** (`routable.rs`): `ObjType` 2, the routable flag that makes a one-dimensional shape a connector to it,
     // and `GlueType` 2, dynamic glue allowed. Without them the application left the route as it was when a shape it was glued to moved.
-    for (name, cell) in super::routable::new_cells() {
+    for (name, cell) in crate::draw::routable::new_cells() {
         put(cells, name, cell);
     }
-    // **A connector DiaCraft makes may be split** by a shape dropped on it (the owner's ruling of 2026-11-30): its own `ShapeSplittable` 1, as a
+    // **A connector DiaCraft makes may be split** by a shape dropped on it: its own `ShapeSplittable` 1, as a
     // connector master holds it, so that a drawing saved from DiaCraft splits wherever it is opened (`connector_split.rs`).
     put(cells, "ShapeSplittable", Cell::constant(Value::from_text("1")));
     // The marker of a route that is ours to rewrite.
@@ -478,7 +457,7 @@ fn connector_shape(id: u32, begin: &Anchor, end: &Anchor) -> Shape {
 fn connect_row(from: u32, which: Which, glue: EndGlue) -> Connect {
     let (to, to_cell, to_part) = match glue {
         EndGlue::Point { shape, index } => (shape, format!("Connections.X{}", u64::from(index) + 1), TO_PART_BASE.saturating_add(index)),
-        EndGlue::Whole { shape } => (shape, "PinX".to_owned(), super::glue::WHOLE_SHAPE),
+        EndGlue::Whole { shape } => (shape, "PinX".to_owned(), crate::draw::glue::WHOLE_SHAPE),
     };
     Connect {
         from_sheet: from,
@@ -509,7 +488,7 @@ pub(crate) fn imported_line(id: u32, begin: (Option<EndGlue>, P), end: (Option<E
 }
 
 /// Makes the `Connect` rows of one end of a connector what `glue` says: none for a free end, one for a glued one.
-pub(super) fn set_glue(doc: &mut Document, page: u32, id: u32, which: Which, glue: Option<EndGlue>) -> Result<(), Problem> {
+pub(in crate::draw) fn set_glue(doc: &mut Document, page: u32, id: u32, which: Which, glue: Option<EndGlue>) -> Result<(), Problem> {
     let p = page_mut(doc, page).ok_or_else(|| Problem::failed("the page went away"))?;
     let is_this_end = |c: &Connect| c.from_sheet == id && matches!(c.from_cell.as_deref(), Some(n) if n == which.x_cell() || n == which.y_cell());
     let mut list: Vec<Connect> = p.connects.iter().filter(|c| !is_this_end(c)).cloned().collect();
@@ -517,10 +496,10 @@ pub(super) fn set_glue(doc: &mut Document, page: u32, id: u32, which: Which, glu
         list.push(connect_row(id, which, glue));
     }
     p.connects = Connects::from_vec(list);
-    // Owner, 2026-11-25: a shape a connector is glued to is placeable, so a route goes round it: a shape that reads none of `ObjType`'s 1, 2 and 4 gets a local 1, in
+    // A shape a connector is glued to is placeable, so a route goes round it: a shape that reads none of `ObjType`'s 1, 2 and 4 gets a local 1, in
     // the same undo step as the glue.
     if let Some(glue) = glue {
-        super::obstacle::make_placeable(doc, page, glue.shape())?;
+        crate::draw::obstacle::make_placeable(doc, page, glue.shape())?;
     }
     Ok(())
 }
@@ -531,8 +510,8 @@ pub fn add_connector(doc: &mut Document, page: u32, from: &End, to: &End) -> Res
     add_connector_above(doc, page, from, to, 0)
 }
 
-/// [`add_connector`] with an `ID` above `above` as well as above every `ID` on the page ([`super::drop_shape_above`] says why).
-pub fn add_connector_above(doc: &mut Document, page: u32, from: &End, to: &End, above: u32) -> Result<ConnectorInfo, Problem> {
+/// [`add_connector`] with an `ID` above `above` as well as above every `ID` on the page ([`crate::draw::drop_shape_above`] says why).
+pub(crate) fn add_connector_above(doc: &mut Document, page: u32, from: &End, to: &End, above: u32) -> Result<ConnectorInfo, Problem> {
     let before = doc.clone();
     let info = attach_connector_above(doc, page, from, to, above)?;
     settle(doc, &before, page, &[info.id], &[])?;
@@ -547,7 +526,7 @@ pub fn attach_connector(doc: &mut Document, page: u32, from: &End, to: &End) -> 
 }
 
 /// [`attach_connector`] with an `ID` above `above` as well as above every `ID` on the page.
-pub fn attach_connector_above(doc: &mut Document, page: u32, from: &End, to: &End, above: u32) -> Result<ConnectorInfo, Problem> {
+pub(crate) fn attach_connector_above(doc: &mut Document, page: u32, from: &End, to: &End, above: u32) -> Result<ConnectorInfo, Problem> {
     require_page(doc, page)?;
     let (begin, end) = {
         let reader = Reader::new(doc);
@@ -576,7 +555,7 @@ pub fn attach_connector_above(doc: &mut Document, page: u32, from: &End, to: &En
         .map(|(which, _)| which)
         .collect();
     if !whole.is_empty() {
-        super::glue::place_new_ends(doc, page, id, &whole)?;
+        crate::draw::glue::place_new_ends(doc, page, id, &whole)?;
     }
     Ok(ConnectorInfo { id, begin: begin.glue, end: end.glue })
 }
@@ -591,7 +570,7 @@ pub(crate) fn glue_place(doc: &Document, page: u32, id: u32, point: u32) -> Resu
 }
 
 /// Moves one end of a connector to `target`: glued to a shape, at the point named or the one nearest the other end, or free at a place.
-pub fn reconnect_connector(doc: &mut Document, page: u32, id: u32, which: Which, target: &End) -> Result<ConnectorInfo, Problem> {
+pub(crate) fn reconnect_connector(doc: &mut Document, page: u32, id: u32, which: Which, target: &End) -> Result<ConnectorInfo, Problem> {
     let before = doc.clone();
     reconnect_unsettled(doc, page, id, which, target)?;
     settle(doc, &before, page, &[id], &[])?;
@@ -600,14 +579,14 @@ pub fn reconnect_connector(doc: &mut Document, page: u32, id: u32, which: Which,
 
 /// [`reconnect_connector`] without the recalculation and the route: the end is glued where the shapes are as the cells hold them, and the caller settles once for all the
 /// ends it moved (Change Shape glues the ends whose connection point the new master lacks).
-pub(super) fn reconnect_unsettled(doc: &mut Document, page: u32, id: u32, which: Which, target: &End) -> Result<(), Problem> {
+pub(in crate::draw) fn reconnect_unsettled(doc: &mut Document, page: u32, id: u32, which: Which, target: &End) -> Result<(), Problem> {
     let at = require_shape(doc, page, id)?;
     // A line that takes glue of another line's end (a cause on a cause-and-effect diagram's spine) holds the end on its own line, at the point nearest where the end is.
     if let End::Shape { id: line, point: None } = *target
-        && super::line_glue::takes_glue(doc, page, line)
+        && crate::draw::line_glue::takes_glue(doc, page, line)
         && Reader::new(doc).is_one_d(&SheetRef::Shape(at.clone()))
     {
-        return super::line_glue::glue(doc, page, id, which, line);
+        return crate::draw::line_glue::glue(doc, page, id, which, line);
     }
     let sheet = SheetRef::Shape(at);
     let (anchor, hand_edited) = {
@@ -615,7 +594,7 @@ pub(super) fn reconnect_unsettled(doc: &mut Document, page: u32, id: u32, which:
         if !reader.is_one_d(&sheet) {
             return Err(Problem::bad(format!("shape {id} is not a connector")));
         }
-        let hand_edited = (reader.number(&sheet, "ConFixedCode") - super::hand::HAND_EDITED).abs() < 0.5;
+        let hand_edited = (reader.number(&sheet, "ConFixedCode") - crate::draw::hand::HAND_EDITED).abs() < 0.5;
         let (other_x, other_y) = match which {
             Which::Begin => ("EndX", "EndY"),
             Which::End => ("BeginX", "BeginY"),
@@ -662,7 +641,7 @@ fn place_other_whole_end(doc: &mut Document, page: u32, id: u32, changed: Which)
         Which::End => (Which::Begin, glued.begin),
     };
     if matches!(glue, Some(EndGlue::Whole { .. })) {
-        super::glue::place_new_ends(doc, page, id, &[other])?;
+        crate::draw::glue::place_new_ends(doc, page, id, &[other])?;
     }
     Ok(())
 }
@@ -670,20 +649,20 @@ fn place_other_whole_end(doc: &mut Document, page: u32, id: u32, changed: Which)
 /// Glues the end `which` of connector `id` to the whole of shape `shape`, whatever connection points it has: the walking glue formulas, their trigger and the
 /// `Connect` row of an end glued to a shape with none, placed on its box facing the connector's other end. A shape whose layers allow no glue
 /// is refused, and a path edited by hand is undone. The caller settles.
-pub(super) fn glue_whole_unsettled(doc: &mut Document, page: u32, id: u32, which: Which, shape: u32) -> Result<(), Problem> {
+pub(in crate::draw) fn glue_whole_unsettled(doc: &mut Document, page: u32, id: u32, which: Which, shape: u32) -> Result<(), Problem> {
     let sheet = SheetRef::Shape(require_shape(doc, page, id)?);
     let (anchor, hand_edited) = {
         let reader = Reader::new(doc);
         let at = reader.find(page, shape).ok_or_else(|| Problem::bad(format!("page {page} has no shape {shape}")))?;
-        if let Some(layer) = super::layers::glue_barred(reader.worked(), page, &at) {
-            return Err(Problem::bad(super::layers::glue_words(shape, &layer)));
+        if let Some(layer) = crate::draw::layers::glue_barred(reader.worked(), page, &at) {
+            return Err(Problem::bad(crate::draw::layers::glue_words(shape, &layer)));
         }
         let (x_cell, y_cell) = match which {
             Which::Begin => ("EndX", "EndY"),
             Which::End => ("BeginX", "BeginY"),
         };
         let other = End::Point { x: reader.number(&sheet, x_cell), y: reader.number(&sheet, y_cell) };
-        let hand_edited = (reader.number(&sheet, "ConFixedCode") - super::hand::HAND_EDITED).abs() < 0.5;
+        let hand_edited = (reader.number(&sheet, "ConFixedCode") - crate::draw::hand::HAND_EDITED).abs() < 0.5;
         (whole_anchor(&reader, shape, &at, aim(&reader, page, &other))?, hand_edited)
     };
     write_end(doc, page, sheet, id, which, &anchor, hand_edited)?;
@@ -694,7 +673,7 @@ pub(super) fn glue_whole_unsettled(doc: &mut Document, page: u32, id: u32, which
 /// Glues the end `which` of connector `id` as `glue` says, at `at` (drawing units on the page), with the cells and the `Connect` row that [`reconnect_unsettled`] writes for an end glued
 /// that way, and lets it go free at `at` for `None`: for a caller that gives one connector's glue to another just as it was, a point as a point and the whole of a shape as the whole
 /// of it (a split, `connector_split.rs`). The caller settles.
-pub(super) fn glue_end_as(doc: &mut Document, page: u32, id: u32, which: Which, glue: Option<EndGlue>, at: P) -> Result<(), Problem> {
+pub(in crate::draw) fn glue_end_as(doc: &mut Document, page: u32, id: u32, which: Which, glue: Option<EndGlue>, at: P) -> Result<(), Problem> {
     let sheet = SheetRef::Shape(require_shape(doc, page, id)?);
     write_end(doc, page, sheet, id, which, &Anchor { glue, at, side: None, taken: false, new_row: None }, false)
 }
@@ -709,7 +688,11 @@ fn write_end(doc: &mut Document, page: u32, sheet: SheetRef, id: u32, which: Whi
     ];
     // An end glued to the whole of a shape names it in its trigger. An end let go of, or glued to a point, leaves its trigger as it is, as the connectors of a file do.
     if let Some(EndGlue::Whole { shape }) = anchor.glue {
-        writes.push((sheet.clone(), CellAddr::direct(super::walkglue::trigger_name(which)), CellEdit::Cell(super::walkglue::trigger_cell(shape))));
+        writes.push((
+            sheet.clone(),
+            CellAddr::direct(crate::draw::walkglue::trigger_name(which)),
+            CellEdit::Cell(crate::draw::walkglue::trigger_cell(shape)),
+        ));
     }
     // A connector whose path was edited by hand and is glued to another shape takes the route of its new ends: the hand edit is undone.
     if hand_edited {
@@ -720,11 +703,9 @@ fn write_end(doc: &mut Document, page: u32, sheet: SheetRef, id: u32, which: Whi
     // An end glued to the whole of a shape is put where the engine's rule says, as a new connector's is: only this end here (a caller that moves one end of a connector puts
     // the other end after it, `place_other_whole_end`).
     if matches!(anchor.glue, Some(EndGlue::Whole { .. })) {
-        super::glue::place_new_ends(doc, page, id, &[which])?;
+        crate::draw::glue::place_new_ends(doc, page, id, &[which])?;
     }
     Ok(())
-}
-
 }
 
 /// The anchors of a shape's connection points for [`reglue_all`], made once for the call: `None` for a shape that has none to glue to, whose layers allow no glue, or whose points are
@@ -740,7 +721,7 @@ fn reglue_anchors(
     if let Some(done) = made.get(&id) {
         return done.clone();
     }
-    let barred = super::layers::glue_barred(reader.worked(), page, at).is_some();
+    let barred = crate::draw::layers::glue_barred(reader.worked(), page, at).is_some();
     let anchors: Option<Vec<Anchor>> = if barred {
         None
     } else {
@@ -812,7 +793,7 @@ fn at_middle(reader: &Reader<'_>, at: &ShapeRef, anchors: &[Anchor], side: Dir) 
     let facing = |p: &P| {
         let out = (p.0 - centre.0, p.1 - centre.1);
         let length = out.0.hypot(out.1);
-        if length > 0.0 { super::route::dot(out, way) / length } else { 0.0 }
+        if length > 0.0 { crate::draw::route::dot(out, way) / length } else { 0.0 }
     };
     let target = [middle(c0, c1), middle(c1, c2), middle(c2, c3), middle(c3, c0)].into_iter().max_by(|p, q| facing(p).total_cmp(&facing(q)))?;
     let size = distance_squared(c0, c2).sqrt();
@@ -832,12 +813,12 @@ fn at_middle(reader: &Reader<'_>, at: &ShapeRef, anchors: &[Anchor], side: Dir) 
 /// [`MAX_CROSSING_POINT_ROWS`] rows for all of them ([`GluedPoints`], as the routing reads them), and a shape past that is skipped and counted, not read. The points the connectors hold
 /// are indexed by shape and by connector ([`Held`]), so giving a connector other points touches its own and nothing else. One rebuild of the rows and one batch of cell writes put the
 /// result in.
-pub(super) fn reglue_all(doc: &mut Document, page: u32, plans: &[Reglue]) -> Result<Reglued, Problem> {
+pub(in crate::draw) fn reglue_all(doc: &mut Document, page: u32, plans: &[Reglue]) -> Result<Reglued, Problem> {
     if plans.is_empty() {
         return Ok(Reglued::default());
     }
     let ids: HashSet<u32> = plans.iter().flat_map(|p| [p.from, p.to]).collect();
-    let found = super::scan::scan(doc, page, &ids)?.found;
+    let found = crate::draw::scan::scan(doc, page, &ids)?.found;
     let mut held = Held::of_rows(doc, page);
     let mut out = Reglued::default();
     let mut chosen: Vec<Chosen<'_>> = Vec::new();
@@ -872,7 +853,7 @@ pub(super) fn reglue_all(doc: &mut Document, page: u32, plans: &[Reglue]) -> Res
             }
             let Some((begin, end)) = nearest_pair(&a, &b) else { continue };
             let (begin, end) = (spread(begin, &a, true, end.at), spread(end, &b, true, begin.at));
-            let hand_edited = (reader.number(&SheetRef::Shape(plan.at.clone()), "ConFixedCode") - super::hand::HAND_EDITED).abs() < 0.5;
+            let hand_edited = (reader.number(&SheetRef::Shape(plan.at.clone()), "ConFixedCode") - crate::draw::hand::HAND_EDITED).abs() < 0.5;
             let ends = [Some(begin), Some(end)];
             held.release(plan.id);
             for anchor in ends.iter().flatten() {
@@ -892,13 +873,13 @@ pub(super) fn reglue_all(doc: &mut Document, page: u32, plans: &[Reglue]) -> Res
     let targets: BTreeSet<u32> =
         chosen.iter().flat_map(|(_, ends, _)| ends.iter().flatten()).filter_map(|anchor| anchor.glue).map(EndGlue::shape).collect();
     let at: Vec<ShapeRef> = targets.iter().filter_map(|id| found.get(id).cloned()).collect();
-    super::obstacle::make_all_placeable(doc, &at)?;
+    crate::draw::obstacle::make_all_placeable(doc, &at)?;
     Ok(out)
 }
 
 /// Lets go of one end of connector `id`: it stays where it is, as a free end (the two cells hold the place as constants), and the `Connect` rows of the end are gone.
 /// For a caller that settles once for all the ends it moved.
-pub(super) fn release_end(doc: &mut Document, page: u32, id: u32, which: Which) -> Result<(), Problem> {
+pub(in crate::draw) fn release_end(doc: &mut Document, page: u32, id: u32, which: Which) -> Result<(), Problem> {
     let at = require_shape(doc, page, id)?;
     let sheet = SheetRef::Shape(at);
     let place = {
@@ -921,14 +902,12 @@ pub fn connector_info(doc: &Document, page: u32, id: u32) -> ConnectorInfo {
 /// What a `Connect` row's `ToPart` says an end is glued to, on shape `shape`: the whole of it (`ToPart` 3), the connection point whose `IX` is the part less 100, or nothing a
 /// connector's end is glued to by (any other part: a guide's, say).
 fn glue_of_part(shape: u32, part: u32) -> Option<EndGlue> {
-    if part == super::glue::WHOLE_SHAPE {
+    if part == crate::draw::glue::WHOLE_SHAPE {
         return Some(EndGlue::Whole { shape });
     }
     Some(EndGlue::Point { shape, index: part.checked_sub(TO_PART_BASE)? })
 }
 
-/// Decode every `ToPart` against the wire values. Re-encoding each returned point index must fit and recover the original part.
-#[cfg(kani)]
 /// Where the ends of connector `id` are glued, from the page's `Connect` rows: a connection point (`ToPart` 100 plus its `IX`) or the whole of a shape (`ToPart` 3).
 fn info(doc: &Document, page: u32, id: u32) -> ConnectorInfo {
     let glue_of = |which: Which| {
@@ -945,40 +924,32 @@ fn info(doc: &Document, page: u32, id: u32) -> ConnectorInfo {
 /// Where the middle leg of a Z of a connector on page `page`, whose ends are `from` and `to`, crosses: only where both
 /// ends are glued to points that face no way and stand on their boxes. The leg is half the page's space between shapes out of one end,
 /// along y for a level leg and along x for an upright one, and [`zleg_end`] picks the end from the two boxes. `None` keeps the middle
-/// ([`super::route::route`] also keeps it where the ends are too near for the turn, and gives a turn to no other shape of route).
+/// (`crate::draw::route::route` also keeps it where the ends are too near for the turn, and gives a turn to no other shape of route).
 fn z_turn(reader: &Reader<'_>, page: u32, from: &EndFacts, to: &EndFacts) -> Option<Turn> {
     if !(from.outline_point && to.outline_point) {
         return None;
     }
     let (way, begin_box, end_box) = (from.dir?, from.quad.as_ref()?, to.quad.as_ref()?);
-    let (avenue_x, avenue_y) = super::routing::avenue_for_routes(reader, page);
+    let (avenue_x, avenue_y) = crate::draw::routing::avenue_for_routes(reader, page);
     let (avenue, across) = if way.horizontal() { (avenue_x, Axis::Y) } else { (avenue_y, Axis::X) };
     Some(Turn { distance: avenue / 2.0, near: zleg_end(begin_box, end_box, across) })
 }
 
-/// A route worked out for connector `id` and not written yet ([`plan_route`]): where the connector is, its new rows and the rows its master gives it, the route
-    rows: Vec<Arc<Row>>,
-    inherited: Option<Vec<u32>>,
-    pub(crate) routed: Routed,
-    reset_code: Option<SheetRef>,
-    hold: Option<SheetRef>,
-    frame: Option<(SheetRef, [P; 2])>,
-}
 /// Works out the route of connector `id`, at `at`, from where its ends are now: the `Geometry` section 0 rows it is to have (the caller has decided that it is to be
-/// routed, [`super::reroute`]), **written by [`write_planned`]**, so that the routes of every connector an edit moved are worked out on one reading of the page
+/// routed, [`crate::draw::reroute`]), **written by [`write_planned`]**, so that the routes of every connector an edit moved are worked out on one reading of the page
 /// (a route reads the connector, the page's cells and the shapes its ends are glued to, which the routes of the others do not write). The glue of the
 /// ends, the shapes they are glued to and those shapes' points come from `index` and `located`, read once for the call. An end whose glue did not work out (an `E` on
 /// the cell) is an error for a connector of ours, which the edit that caused it takes back, and leaves a connector of a file alone (`None`), whose saved cells are not
 /// ours to refuse an edit for. A connector of ours that holds `ConFixedCode` 3 is taken back to 0 (a route made again is no longer as a hand edit left it)
 /// unless `next.check`: the route was made because a leg crossed a shape it is glued to, which is what 3 as a setting, on crossover, says to do.
-pub(super) fn plan_route(
+pub(in crate::draw) fn plan_route(
     reader: &Reader<'_>,
     page: u32,
     next: &ToRoute,
     at: &ShapeRef,
-    index: &mut super::reroute::EndIndex,
-    located: &super::scan::Located,
-    detours: Option<&mut super::obstacle_detour::ObstacleRouting<'_>>,
+    index: &mut crate::draw::reroute::EndIndex,
+    located: &crate::draw::scan::Located,
+    detours: Option<&mut crate::draw::obstacle_detour::ObstacleRouting<'_>>,
 ) -> Result<Option<Planned>, Problem> {
     let id = next.id;
     let sheet = SheetRef::Shape(at.clone());
@@ -1004,11 +975,11 @@ pub(super) fn plan_route(
             } else {
                 route_clear::route_clear(begin, from.dir, end, to.dir, from.quad.as_ref(), to.quad.as_ref(), z_turn(reader, page, &from, &to))
             };
-            let asked = super::obstacle_detour::Asked { id, style, path: &first, ends: [&from, &to], glued: index.targets(id), at };
+            let asked = crate::draw::obstacle_detour::Asked { id, style, path: &first, ends: [&from, &to], glued: index.targets(id), at };
             match detours.map(|detours| detours.try_route(reader, page, &asked)) {
-                Some(super::obstacle_detour::Second::Past(way)) => (way.corners.clone(), Some(way), false),
+                Some(crate::draw::obstacle_detour::Second::Past(way)) => (way.corners.clone(), Some(way), false),
                 // Out of work and refused give the first try, and are said.
-                Some(super::obstacle_detour::Second::GivenUp(_)) => (first, None, true),
+                Some(crate::draw::obstacle_detour::Second::GivenUp(_)) => (first, None, true),
                 _ => (first, None, false),
             }
         }
@@ -1032,7 +1003,7 @@ pub(super) fn plan_route(
         _ => rows::polyline(&local),
     };
     // A connector of ours that a command routes again is no longer as a hand edit left it.
-    let hand_edited = ours && !next.check && (reader.number(&sheet, "ConFixedCode") - super::hand::HAND_EDITED).abs() < 0.5;
+    let hand_edited = ours && !next.check && (reader.number(&sheet, "ConFixedCode") - crate::draw::hand::HAND_EDITED).abs() < 0.5;
     let hold = (style == PathStyle::Straight && points.len() > 2).then(|| sheet.clone());
     Ok(Some(Planned {
         id,
@@ -1081,7 +1052,7 @@ fn frame_writes(sheet: &SheetRef, begin: P, end: P) -> Vec<(SheetRef, CellWrite)
 
 /// The corners of a curved connector's route from its `MoveTo` and `NURBSTo` rows, in the frame of its parent: the vertices [`rows::curve`] made the cubic from, read back
 /// through [`cubic::route_of`]. `None` for rows that are not that pair of a degree-3 curve with weight 1, or whose control points are not the cubic of a route.
-pub(super) fn curved_route(reader: &Reader<'_>, sheet: &SheetRef, pose: &Pose) -> Option<Vec<P>> {
+pub(in crate::draw) fn curved_route(reader: &Reader<'_>, sheet: &SheetRef, pose: &Pose) -> Option<Vec<P>> {
     let section = SectionKey::new("Geometry", Some(0));
     let effective = reader.resolver().effective_rows_within(sheet, &section, MAX_CROSSING_ROWS).and_then(Result::ok)?;
     let [first, second] = effective.as_slice() else { return None };
@@ -1104,7 +1075,7 @@ pub(super) fn curved_route(reader: &Reader<'_>, sheet: &SheetRef, pose: &Pose) -
     (points.len() >= 2 && points.iter().all(|p| p.0.is_finite() && p.1.is_finite())).then_some(points)
 }
 
-/// The route of connector `id`, at `at`, **followed square** to its ends: `corners` are the corners on the page that [`super::hand::follow_ends`] made, and the rows
+/// The route of connector `id`, at `at`, **followed square** to its ends: `corners` are the corners on the page that [`crate::draw::hand::follow_ends`] made, and the rows
 /// are those corners in the connector's frame as it is now, constants with the last row's `X` as `Width*1` (as writes a route, so that the end of the route stays on the end
 /// of the connector), drawn as the cubic of for a curved connector. The setting stays: a route followed is no hand edit undone, so `ConFixedCode` is not written.
 /// Written by [`write_planned`] with the routes of the others. `None` for a connector whose end cells hold an error (a connector of a file whose saved cells are not ours to refuse an
@@ -1163,7 +1134,7 @@ pub(crate) fn write_planned(doc: &mut Document, page: u32, plans: &mut [Planned]
 
 /// The `IX` of the `Geometry` section 0 rows a connector gets from its master: a route with fewer rows has to take the others away, or they
 /// would stay in the merge. `None` when the connector's master has no such section.
-pub(super) fn inherited_rows(reader: &Reader<'_>, at: &ShapeRef) -> Option<Vec<u32>> {
+pub(in crate::draw) fn inherited_rows(reader: &Reader<'_>, at: &ShapeRef) -> Option<Vec<u32>> {
     let step = reader.resolver().master_step(at).ok().flatten()?;
     let rows = reader.resolver().effective_rows(&SheetRef::Shape(step.shape), &SectionKey::new("Geometry", Some(0)))?;
     Some(rows.iter().filter_map(|row| if let RowKey::Ix(ix) = row.key { Some(ix) } else { None }).collect())
@@ -1178,7 +1149,7 @@ fn route_flags(section: &mut Section) {
 
 /// The rows a route's section holds: the rows, and a deleted row for each row the master gives the connector that the route does not use, so that
 /// it does not stay in the merge.
-pub(super) fn route_section_rows(rows: Vec<Arc<Row>>, inherited: &Option<Vec<u32>>) -> Vec<Arc<Row>> {
+pub(in crate::draw) fn route_section_rows(rows: Vec<Arc<Row>>, inherited: &Option<Vec<u32>>) -> Vec<Arc<Row>> {
     let count = rows.len();
     let mut out = rows;
     for ix in inherited.iter().flatten() {
@@ -1192,12 +1163,18 @@ pub(super) fn route_section_rows(rows: Vec<Arc<Row>>, inherited: &Option<Vec<u32
 /// Puts the route in the connector's `Geometry` section 0: the rows are replaced, and the section's own cells (its flags) are kept as the connector
 /// has them, or inherits them. A section nobody holds is made, with the flags of an open, unfilled line. The rows the master gives the connector
 /// and the route does not use are deleted here, so that they do not stay in the merge.
-pub(super) fn write_route(doc: &mut Document, page: u32, path: &[u32], rows: Vec<Arc<Row>>, inherited: &Option<Vec<u32>>) -> Result<(), Problem> {
+pub(in crate::draw) fn write_route(
+    doc: &mut Document,
+    page: u32,
+    path: &[u32],
+    rows: Vec<Arc<Row>>,
+    inherited: &Option<Vec<u32>>,
+) -> Result<(), Problem> {
     write_section(doc, page, path, Some(0), rows, inherited)
 }
 
 /// [`write_route`] for the `Geometry` section `ix`: Reverse Ends writes every section of a shape's path (`reverse.rs`).
-pub(super) fn write_section(
+pub(in crate::draw) fn write_section(
     doc: &mut Document,
     page: u32,
     path: &[u32],
@@ -1241,7 +1218,9 @@ pub(super) fn write_section(
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/connect/connectors/tests.rs"]
+mod tests;
 
-}
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/connect/connectors/kani_proofs.rs"]
+mod kani_proofs;

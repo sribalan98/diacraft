@@ -1,6 +1,7 @@
 //! Arrange by: the order the grid shows the rows of a data set in. The drawing holds the sort (`data.view`), which is no undo step, and
 //! `window.externalDataArrange` chooses it, as the row menu's Arrange by will.
 //!
+//! **How values compare** (ours: what the reference does is not read): by the column's type, so that numbers, dates, durations and amounts of money compare as numbers and
 //! false comes before true, and texts without regard to case. A value that is no value of its column's type comes after those that are, as a text. A blank cell comes last
 //! whichever way the rows run, and rows with equal values keep the order of the data set.
 
@@ -22,6 +23,8 @@ enum Key {
 
 impl DiacraftApp {
     /// `window.externalDataArrange {column?, set?}`: arranges the rows of the data set `set` (the tab in front with none) by the column of identity `column`, or puts them
+    /// back in the data set's own order with none. Choosing the column the rows are arranged by turns them the other way (provisional: the reference's way is not
+    /// read).
     pub(crate) fn external_data_arrange(&mut self, set: Option<u32>, column: Option<&str>) -> diacraft_engine::Result<()> {
         const ID: &str = "window.externalDataArrange";
         let Some(set) = set.or_else(|| self.external_data_front()) else {
@@ -75,3 +78,10 @@ pub(super) fn order_of(set: &DataSet, sort: Option<&Sort>) -> Vec<usize> {
     places
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/panes/external_data/sort/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/ui-egui/src/panes/external_data/sort/kani_proofs.rs"]
+mod kani_proofs;

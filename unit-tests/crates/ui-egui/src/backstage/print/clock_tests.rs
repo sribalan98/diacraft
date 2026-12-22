@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::PageRange;
 use crate::app::DiacraftApp;
-use crate::print_preview::Preview;
+use crate::backstage::print::print_preview::Preview;
 
 /// 09:05:00 UTC on 2026-12-12, in seconds since 1970: no zone is within a minute of midnight then.
 const MOMENT: i64 = 1_797_066_300;
@@ -66,6 +66,8 @@ impl Slow {
     fn requested(&self) -> u64 {
         self.app.ui.print.preview.requested
     }
+}
+
 /// The Print view of a new drawing with `header` at the left of its header, at rest at [`MOMENT`]. Sheets are drawn inside the frame that asks for them and
 /// taken in by the next.
 fn print_view(header: &str) -> Harness<'static, DiacraftApp> {
@@ -145,8 +147,6 @@ fn clock_ticks_keep_the_completed_sheet_visible_and_do_not_restart_a_pending_ren
 
     app.ui.print.choices.range = PageRange::Current;
     assert_eq!(request(&mut app, 3), None, "a different print scope cannot reuse the sheet");
-}
-
 }
 
 /// The rule `print_preview.rs` tests on `want` alone, with the plan made for each frame.

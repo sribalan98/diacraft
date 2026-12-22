@@ -1,3 +1,9 @@
+//! The largest figures of the XML trees the reader parsed, for the report.
+
+use diacraft_opc::xml::El;
+
+use super::tree_figures::TreeFigures;
+
 /// The largest figures of the XML trees the reader parsed, for the report.
 #[derive(Default, Clone, Copy)]
 pub(crate) struct XmlMetrics {
@@ -24,3 +30,6 @@ impl XmlMetrics {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/vsdx/src/read/unheld/xml_metrics/tests.rs"]
+mod tests;

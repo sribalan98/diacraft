@@ -25,6 +25,23 @@ pub(crate) const PRESENTATION: &str = "urn:oasis:names:tc:opendocument:xmlns:pre
 /// The namespace the prefix `xml` is bound to without a declaration (XML Namespaces 1.0, section 3).
 pub(crate) const XML: &str = "http://www.w3.org/XML/1998/namespace";
 
+/// The `draw` namespace (ODF Part 3): drawing shapes and pages.
+pub(crate) const DRAW: &str = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
+/// The `text` namespace (ODF Part 3): text and paragraphs.
+pub(crate) const TEXT: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
+/// The `meta` namespace (ODF Part 3): document metadata.
+pub(crate) const META: &str = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
+/// Dublin Core: the metadata elements both formats say.
+pub(crate) const DC: &str = "http://purl.org/dc/elements/1.1/";
+/// The `svg` namespace (ODF compatible): SVG-compatible attributes and titles.
+pub(crate) const SVG: &str = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
+/// The `fo` namespace (ODF's XSL-FO-compatible properties).
+pub(crate) const FO: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
+/// The `style` namespace (ODF): styles and style properties.
+pub(crate) const STYLE: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
+/// The `dr3d` namespace (ODF): three-dimensional scenes.
+pub(crate) const DR3D: &str = "urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0";
+
 /// The bindings in scope at one point of a walk: each prefix (`""` for the default namespace) to the stack of URIs bound to it, the
 /// innermost last. An empty URI unbinds.
 #[derive(Default)]
@@ -102,11 +119,11 @@ impl<'t> Scopes<'t> {
 /// A name as written, split at its first colon: `(prefix, local)`, with `""` for no prefix.
 fn split(name: &str) -> (&str, &str) {
     name.split_once(':').unwrap_or(("", name))
+}
+
 /// Whether an attribute written `key` declares a namespace.
 pub(crate) fn is_declaration(key: &str) -> bool {
     key == "xmlns" || key.starts_with("xmlns:")
-}
-
 }
 
 /// Walks `root` and every element in it in document order, with the bindings in scope at each, and calls `visit` with the element, its

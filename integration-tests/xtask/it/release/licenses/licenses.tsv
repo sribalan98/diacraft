@@ -1,0 +1,29 @@
+case	name	text	place	want
+id_class	GPL-2.0-only			GPL-family
+id_class	LGPL-2.1-or-later			LGPL-family
+id_class	AGPL-3.0			AGPL-family
+id_class	MIT			MIT
+standard	BSD-2-Clause			BSD-2-Clause
+standard	BSD-3-Clause			BSD-3-Clause
+standard	ISC			ISC
+standard	Zlib			Zlib
+standard	BSL-1.0			BSL-1.0
+discovery	LICENSE-MIT	own mit		
+discovery	NOTICE	own notice		
+discovery	licenses/MIT.txt	licences folder		
+discovery	c_src/lib/LICENSE	nested c		
+discovery	src/copying.rs	not a licence		
+discovery	tests/data/LICENSE	in the tests		
+discovery	unit-tests/data/LICENSE	in the unit tests		
+discovery	integration-tests/data/LICENSE	in the integration tests		
+discovery	kani-tests/data/LICENSE	in the Kani tests		
+discovery	docs/LICENSE	in the docs		
+discovery	target/LICENSE	in a build folder		
+discovery	README.md	not a licence		
+found_own	LICENSE-MIT		Own	
+found_own	NOTICE		Own	
+found_own	licenses/MIT.txt		Own	
+found_own	c_src/lib/LICENSE		Nested	
+found_above	LICENSE-APACHE		Own	
+found_above	LICENSE-MIT		Above	
+found_above	NOTICE		Above	

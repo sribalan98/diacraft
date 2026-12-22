@@ -1,21 +1,26 @@
 //! What the browser's file handling decides without touching the browser: which names a chooser offers, how a file is read in pieces, what a download is called and what type it is, and the
-//! words a refused file is told in. It builds for every target, so the tests run it on the desktop; `web_files` (on `wasm32` only) is the part that meets the browser and uses all of this.
+//! words a refused file is told in. It builds for every target, so the tests run it on the desktop; `files/web.rs` (on `wasm32` only) is the part that meets the browser and uses all of this.
 //!
 //! The rules of what a file may be (the budgets, the refusals) are the engine's: [`diacraft_engine::memfs::admit`] judges a file from its size **before a byte of it is read**, with the rule `file.open`
 //! applies, so a file the engine would refuse is refused here at once and the page never makes room for it (a WebAssembly memory only grows).
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod web;
+
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
 
 use diacraft_engine::OpenProblem;
 use diacraft_engine::shown;
+use diacraft_ui_egui::kinds::{
+    DATA_FILE_EXTENSIONS, DATA_TEXT_EXTENSIONS, DATA_WORKBOOK_EXTENSIONS, DICTIONARY_EXTENSIONS_WEB, EMPLOYEE_TABLE_EXTENSIONS, OPEN_GROUPS,
+    PICTURE_EXTENSIONS, STENCIL_EXTENSIONS,
+};
 use diacraft_ui_egui::{Want, refusal_text};
 
 /// The size of the pieces a file is read in: a piece is copied from the browser's own memory into the page's, so the browser holds this much of a file twice at most, and the page can draw a frame
 /// between two pieces.
 pub const CHUNK_BYTES: u64 = 8 << 20;
-
-/// The most files one drop takes: the first opens, the others are told. A drop of a thousand files makes no thousand reads.
-pub const MAX_DROPPED: usize = 8;
 
 /// The most handles to chosen files the page keeps for writing in place: a handle is small, and each is of a file the person chose.
 pub const MAX_HANDLES: usize = 16;
@@ -23,41 +28,9 @@ pub const MAX_HANDLES: usize = 16;
 /// The longest extension (with its dot) a browser's file chooser accepts in its list of types: a longer one makes the whole request fail.
 const MAX_ACCEPT_EXTENSION: usize = 16;
 
-/// The extensions of DiaCraft's own files, of VSDX and OpenDocument drawings, stencils and templates, and of draw.io diagrams (`.drawio` and `.dio`, as the desktop's Open dialog
-/// lists them), and the SVG types, which open as a new drawing holding one picture, scene JSON (`.excalidraw` and `.json`), DOT graphs (`.dot` and `.gv`), GraphML graphs (`.graphml`), BPMN process models (`.bpmn`), Mermaid flowcharts (`.mmd` and `.mermaid`) and the legacy XML drawing format (`.vdx`, `.vsx` and `.vtx`): what `file.open` takes (a test holds this to the engine's own list).
-const DRAWING_EXTENSIONS: [&str; 27] = [
-    "diacraft",
-    "diacraft-template",
-    "diacraft-stencil",
-    "vsdx",
-    "vsdm",
-    "vssx",
-    "vssm",
-    "vstx",
-    "vstm",
-    "odg",
-    "otg",
-    "fodg",
-    "drawio",
-    "dio",
-    "svg",
-    "svgz",
-    "excalidraw",
-    "json",
-    "dot",
-    "gv",
-    "graphml",
-    "bpmn",
-    "mmd",
-    "mermaid",
-    "vdx",
-    "vsx",
-    "vtx",
-];
-const STENCIL_EXTENSIONS: [&str; 3] = ["diacraft-stencil", "vssx", "vssm"];
-
-/// The extensions of the pictures `insert.picture` takes (the engine tells a picture by its bytes: these are the usual names).
-const PICTURE_EXTENSIONS: [&str; 11] = ["png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "emf", "wmf", "svg", "svgz"];
+/// The extensions `file.open` takes, as the desktop's Open dialog lists them: the groups of [`OPEN_GROUPS`], one after another (a test holds this to the engine's own list).
+static DRAWING_EXTENSIONS: LazyLock<Vec<&'static str>> =
+    LazyLock::new(|| OPEN_GROUPS.iter().flat_map(|(_, extensions)| extensions.iter().copied()).collect());
 
 /// Which hand-over of each file is the newest. The window gives up on a save the browser does not answer, and the person saves again: the first may still be writing then, and must not end after
 /// the second and leave the older drawing in the file. Each hand-over takes a turn, and one that has lost its turn does not finish its write.
@@ -108,11 +81,11 @@ pub fn extensions(want: Want) -> &'static [&'static str] {
         Want::Drawing => &DRAWING_EXTENSIONS,
         Want::Stencil => &STENCIL_EXTENSIONS,
         Want::Picture => &PICTURE_EXTENSIONS,
-        Want::EmployeeTable => &["csv", "tsv", "txt", "xlsx"],
-        Want::DataWorkbook => &["xlsx", "xlsm"],
-        Want::DataText => &["csv", "tsv", "txt"],
-        Want::DataFile => &["xlsx", "xlsm", "csv", "tsv", "txt"],
-        Want::Dictionary => &["dic", "aff", "zip", "oxt"],
+        Want::EmployeeTable => &EMPLOYEE_TABLE_EXTENSIONS,
+        Want::DataWorkbook => &DATA_WORKBOOK_EXTENSIONS,
+        Want::DataText => &DATA_TEXT_EXTENSIONS,
+        Want::DataFile => &DATA_FILE_EXTENSIONS,
+        Want::Dictionary => &DICTIONARY_EXTENSIONS_WEB,
     }
 }
 
@@ -220,6 +193,5 @@ pub fn download_name(path: &std::path::Path) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    /// The browser's Open accepts draw.io diagrams as the desktop's dialog lists them: `.drawio` and `.dio`, and no `.xml` (owner, 2026-11-26: `file.open` reads
-}
+#[path = "../../../unit-tests/apps/diacraft-web/src/files/tests.rs"]
+mod tests;

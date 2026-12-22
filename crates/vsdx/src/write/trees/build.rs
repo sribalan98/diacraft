@@ -1,20 +1,18 @@
-//! The model as a tree: the inverse of what the reader does, for elements that are new.
+//! The model as a tree, for elements that are new: the inverse of what the reader does.
 //!
-//! **The attribute lists are the inverse of the reader's.** `shape_attrs`, `page_attrs` and the rest give, for an element of the model, the
-//! attributes the reader would have read it from: the typed fields as text, and the attributes kept in `raw`, **where `raw` wins** (an `ID`
-//! of `007` is kept in `raw` as it was, and the typed field holds the number; `passthrough.rs`). The patcher uses the same lists to see which
-//! attribute of an element the model changed, so a reader and a writer cannot disagree about what an attribute is.
-//!
-//! **The sheet's half is `diacraft-sheetxml`'s** (`build.rs` there): the cell, row, section and sheet elements and their attributes,
-//! the unknown nodes put back among them, and the builder of an attribute list. What is this crate's is the elements around a sheet.
-//!
-//! **Order.** New elements are written in the order of R18: `Cell`, `Section`, `Text`, `Data`, `ForeignData`, `Shapes`; cells in the
-//! model are kept by name, so they come out in the order of their names. Unknown nodes (the model's `Passthrough`) are put back after as
-//! many of the typed children as they followed (`Placed::after`). Attributes come typed first, in the order of the schema, then the rest of
-//! `raw` in the order it was read.
-//!
-//! **Cells are written as the strings held**: `V` is the text of the value, `F` the text of the formula or its marker, `U` and `E`
-//! verbatim. Nothing is parsed and printed again.
+//! The attribute lists (`shape_attrs`, `page_attrs` and the rest) give, for an element of the model, the attributes the reader would have read it
+//! from: the typed fields as text in the order of the schema, then the rest of `raw` in the order it was read, **where `raw` wins** (an `ID` of `007`
+//! is kept in `raw` as it was, and the typed field holds the number). The patcher uses the same lists to see which attribute the model changed, so a
+//! reader and a writer cannot disagree about what an attribute is. New elements are written in the order of R18 (`Cell`, `Section`, `Text`, `Data`,
+//! `ForeignData`, `Shapes`), cells by name, and unknown nodes after as many typed children as they followed (`Placed::after`). Cells are written as
+//! the strings held: nothing is parsed and printed again. The sheet's own elements are `diacraft-sheetxml`'s (`build.rs` there).
+
+mod foreign_r;
+mod part_room;
+
+pub(in crate::write) use foreign_r::ForeignR;
+pub(in crate::write) use part_room::PartRoom;
+use part_room::ROOM;
 
 use diacraft_doc::{
     ColorEntry, Connect, Connects, Ext, FaceName, ForeignData, Kept, MAX_SHAPE_DEPTH, Master, OdfDoc, Page, Passthrough, RawNode, Shape, ShapeList,
@@ -22,30 +20,19 @@ use diacraft_doc::{
 };
 use diacraft_opc::xml::{El, Node};
 use diacraft_sheetxml::build::{AttrBuilder, flag, sheet_is_empty, sheet_nodes, sheet_only_el, text, weave};
-pub(super) use diacraft_sheetxml::build::{Attrs, element, with_prefix};
+pub(in crate::write) use diacraft_sheetxml::build::{Attrs, element, with_prefix};
 
-use super::WriteError;
-use crate::limits::Limits;
+use super::parts::Tree;
+use crate::ns::Scope;
 use crate::passthrough::node_to_tree;
+use crate::write::{R, WriteError};
 
 thread_local! {
     static FOREIGN_R: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
-pub(super) struct ForeignR {
-    pub(super) fn enter(kept: Option<&Kept>) -> ForeignR {
-    pub(super) fn enter_foreign(foreign: bool) -> ForeignR {
-    pub(super) fn active() -> bool {
 
 // ------------------------------------------------------------------------------------------------------------------------ the room of a part
 
-struct Room {
-    items: usize,
-    bytes: u64,
-}
-
-thread_local! {
-    static ROOM: std::cell::RefCell<Option<Room>> = const { std::cell::RefCell::new(None) };
-}
 /// The attributes of a `Rel` the writer makes: its relationship id, and `r` declared for it in a part whose root binds `r` elsewhere ([`ForeignR`]), unless what it
 /// keeps declares it.
 fn rel_attrs(id: &str, kept: Option<&Kept>) -> Attrs {
@@ -56,10 +43,6 @@ fn rel_attrs(id: &str, kept: Option<&Kept>) -> Attrs {
     attrs
 }
 
-/// The room of the part that is being made, until it is dropped (and then the room of the part that was being made before it, if any: a part is made inside another's save).
-pub(super) struct PartRoom {
-    outer: Option<Room>,
-    pub(super) fn enter(items: usize, bytes: u64) -> PartRoom {
 /// Takes `items` items and `bytes` bytes from the room of the part being made: an error in words when it has not so much. Nothing is counted when no part is being made.
 fn take_room(items: usize, bytes: u64) -> Result<(), WriteError> {
     ROOM.with(|r| {
@@ -116,20 +99,20 @@ fn raw_tally(start: Vec<&RawNode>) -> (usize, u64) {
 
 /// Takes from the room of the part what the kept content of an element will make, **before it is made**: a model that carries a large tree of unknown XML (kept from a file for the
 /// save) in each of many shapes is refused at the shape that passes the part's caps, and the tree is not converted for it.
-pub(super) fn take_kept(kept: &[&Passthrough]) -> Result<(), WriteError> {
+pub(in crate::write) fn take_kept(kept: &[&Passthrough]) -> Result<(), WriteError> {
     let (items, bytes) = kept_tally(kept);
     take_room(items, bytes)
 }
 
 /// Takes from the room of the part what the element `el`, kept whole (`windows.xml`, the DiaCraft data), will make as a tree, **before it is made**.
-pub(super) fn take_raw(el: &diacraft_doc::RawElement) -> Result<(), WriteError> {
+pub(in crate::write) fn take_raw(el: &diacraft_doc::RawElement) -> Result<(), WriteError> {
     let (items, bytes) = raw_tally(el.children.iter().collect());
     let own = el.attrs.iter().fold(2 * el.name.len() as u64 + 5, |sum, (k, v)| sum.saturating_add((k.len() + v.len() + 4) as u64));
     take_room(items.saturating_add(1).saturating_add(el.attrs.len()), bytes.saturating_add(own))
 }
 
 /// Takes from the room of the part what the properties of a custom properties part will make (each an element of its attributes and of the element that holds its value), **before any is made**.
-pub(super) fn take_properties(list: &[&diacraft_doc::CustomProp]) -> Result<(), WriteError> {
+pub(in crate::write) fn take_properties(list: &[&diacraft_doc::CustomProp]) -> Result<(), WriteError> {
     let (mut items, mut bytes) = (0usize, 0u64);
     for prop in list {
         // The `property`, the element of its value and the text in it, and the attributes (the name among them).
@@ -146,13 +129,13 @@ fn take_kept_attrs(kept: &Kept) -> Result<(), WriteError> {
 }
 
 /// Takes from the room of the part everything `kept` will make, its attributes and its nodes, before it is made.
-pub(super) fn charge_kept(kept: &Kept) -> Result<(), WriteError> {
+pub(in crate::write) fn charge_kept(kept: &Kept) -> Result<(), WriteError> {
     take_kept(&[&kept.kept])?;
     take_kept_attrs(kept)
 }
 
 /// The items and the bytes (as written, near enough: the escapes are not counted) of `nodes` and everything under them. A stack of its own: nothing recurses on depth.
-pub(super) fn tally(nodes: &[Node]) -> (usize, u64) {
+pub(in crate::write) fn tally(nodes: &[Node]) -> (usize, u64) {
     let (mut items, mut bytes) = (0usize, 0u64);
     let mut stack: Vec<&Node> = nodes.iter().collect();
     while let Some(node) = stack.pop() {
@@ -178,20 +161,49 @@ pub(super) fn tally(nodes: &[Node]) -> (usize, u64) {
     (items, bytes)
 }
 
+/// Parses the held part `name` with the root `root_local`, charging the part's tree to the room of the part (returned so it lives as long as the tree): `bytes` is the
+/// part's bytes, or `None` with the refusal `missing`. A part whose root is another is refused in the words of its kind.
+pub(in crate::write) fn open_tree(name: &str, bytes: Option<&[u8]>, root_local: &str, missing: &'static str) -> R<(Tree, PartRoom)> {
+    let bytes = bytes.ok_or(WriteError::Mismatch(missing))?;
+    let held_bytes = bytes.len() as u64;
+    let tree = Tree::parse(name, bytes)?;
+    // The part holds what the file has of it, and what the shapes made new add is held to what is left of what a read takes of one part.
+    let room = PartRoom::enter(tally(&tree.root.children).0, held_bytes);
+    let sc = Scope::empty().enter(&tree.root);
+    if !sc.is(&tree.root, root_local) {
+        let refusal = match root_local {
+            "Pages" => "the pages part has another root",
+            "Masters" => "the masters part has another root",
+            "VisioDocument" => "the document part has another root",
+            _ => "a page or master part has another root",
+        };
+        return Err(WriteError::Mismatch(refusal));
+    }
+    Ok((tree, room))
+}
+
+/// The bytes of a written part when a read takes a part of their size: `cap` is the cap of the part and `words` the refusal.
+pub(in crate::write) fn within(bytes: Vec<u8>, cap: u64, words: &'static str) -> R<Vec<u8>> {
+    if bytes.len() as u64 > cap {
+        return Err(WriteError::Limit(words));
+    }
+    Ok(bytes)
+}
+
 // ------------------------------------------------------------------------------------------------------------------ the slots of VSDX
 
 /// What the VSDX side of the slot `ext` holds under `key`, the `n`th time the key comes (a colour entry's key comes again for an `IX` a hostile table uses twice).
-pub(super) fn rest_nth<'a, T: Default + Clone + PartialEq>(ext: &'a Ext<T>, key: &str, n: usize) -> Option<&'a Kept> {
+pub(in crate::write) fn rest_nth<'a, T: Default + Clone + PartialEq>(ext: &'a Ext<T>, key: &str, n: usize) -> Option<&'a Kept> {
     ext.get()?.vsdx.0.iter().filter(|(k, _)| &**k == key).map(|(_, kept)| kept).nth(n)
 }
 
 /// What the VSDX side of the slot `ext` holds under `key`.
-pub(super) fn rest_of<'a, T: Default + Clone + PartialEq>(ext: &'a Ext<T>, key: &str) -> Option<&'a Kept> {
+pub(in crate::write) fn rest_of<'a, T: Default + Clone + PartialEq>(ext: &'a Ext<T>, key: &str) -> Option<&'a Kept> {
     rest_nth(ext, key, 0)
 }
 
 /// `attrs`, and then the attributes of `kept` that `attrs` does not name: what an element holds that no field says comes after the fields' own, as everywhere (`AttrBuilder`).
-pub(super) fn with_kept_attrs(mut attrs: Attrs, kept: Option<&Kept>) -> Attrs {
+pub(in crate::write) fn with_kept_attrs(mut attrs: Attrs, kept: Option<&Kept>) -> Attrs {
     if let Some(kept) = kept {
         for (name, value) in kept.raw.iter() {
             if !attrs.iter().any(|(n, _)| n == name) {
@@ -204,14 +216,14 @@ pub(super) fn with_kept_attrs(mut attrs: Attrs, kept: Option<&Kept>) -> Attrs {
 
 /// An element whose attributes and children are the fields' (`attrs` and `typed`) and what `kept` holds beside them: its attributes after the fields', and each node of it after as
 /// many of the typed children as it came after. **What `kept` makes is taken from the room of the part before it is made**, as the kept content of a shape is.
-pub(super) fn element_with_kept(name: &str, attrs: Attrs, typed: Vec<Node>, kept: Option<&Kept>) -> Result<El, WriteError> {
+pub(in crate::write) fn element_with_kept(name: &str, attrs: Attrs, typed: Vec<Node>, kept: Option<&Kept>) -> Result<El, WriteError> {
     let Some(kept) = kept else { return Ok(element(name, attrs, typed)) };
     charge_kept(kept)?;
     Ok(element(name, with_kept_attrs(attrs, Some(kept)), weave(typed, &[&kept.kept])))
 }
 
 /// Takes from the room of the part what the kept content of `kept` will make, **before it is made** (the writers of the property parts, whose elements are made beside the part's own).
-pub(super) fn take_kept_for(kept: Option<&Kept>) -> Result<(), WriteError> {
+pub(in crate::write) fn take_kept_for(kept: Option<&Kept>) -> Result<(), WriteError> {
     match kept {
         Some(kept) => take_kept(&[&kept.kept]),
         None => Ok(()),
@@ -227,7 +239,7 @@ fn weave_kept(typed: Vec<Node>, own: &Passthrough, sheet: &diacraft_doc::Sheet, 
 }
 
 /// A `Shape`'s attributes.
-pub(super) fn shape_attrs(s: &Shape) -> Attrs {
+pub(in crate::write) fn shape_attrs(s: &Shape) -> Attrs {
     let raws = [&s.raw, &s.sheet.raw];
     let mut b = AttrBuilder::new(&raws);
     b.typed("ID", Some(s.id.to_string()));
@@ -242,7 +254,7 @@ pub(super) fn shape_attrs(s: &Shape) -> Attrs {
 }
 
 /// A `StyleSheet`'s attributes.
-pub(super) fn style_attrs(s: &Style) -> Attrs {
+pub(in crate::write) fn style_attrs(s: &Style) -> Attrs {
     let raws = [&s.raw, &s.sheet.raw];
     let mut b = AttrBuilder::new(&raws);
     b.typed("ID", Some(s.id.to_string()));
@@ -253,7 +265,7 @@ pub(super) fn style_attrs(s: &Style) -> Attrs {
 }
 
 /// A `Page` row's attributes.
-pub(super) fn page_attrs(p: &Page) -> Attrs {
+pub(in crate::write) fn page_attrs(p: &Page) -> Attrs {
     let raws = [&p.raw];
     let mut b = AttrBuilder::new(&raws);
     b.typed("ID", Some(p.id.to_string()));
@@ -271,7 +283,7 @@ fn name_as_read_without_one(p: &Page) -> bool {
 }
 
 /// A `Master` row's attributes.
-pub(super) fn master_attrs(m: &Master) -> Attrs {
+pub(in crate::write) fn master_attrs(m: &Master) -> Attrs {
     let raws = [&m.raw];
     let mut b = AttrBuilder::new(&raws);
     b.typed("ID", Some(m.id.to_string()));
@@ -283,7 +295,7 @@ pub(super) fn master_attrs(m: &Master) -> Attrs {
 }
 
 /// A `Connect`'s attributes.
-pub(super) fn connect_attrs(c: &Connect) -> Attrs {
+pub(in crate::write) fn connect_attrs(c: &Connect) -> Attrs {
     let raws = [&c.raw];
     let mut b = AttrBuilder::new(&raws);
     b.typed("FromSheet", Some(c.from_sheet.to_string()));
@@ -298,7 +310,7 @@ pub(super) fn connect_attrs(c: &Connect) -> Attrs {
 // ------------------------------------------------------------------------------------------------------------------ elements
 
 /// The pieces of a shape's text as nodes.
-pub(super) fn text_children(t: &Text) -> Vec<Node> {
+pub(in crate::write) fn text_children(t: &Text) -> Vec<Node> {
     t.parts.iter().filter_map(text_part).collect()
 }
 
@@ -316,7 +328,7 @@ fn text_part(part: &TextPart) -> Option<Node> {
 }
 
 /// A shape's `Text` element.
-pub(super) fn text_el(t: &Text) -> El {
+pub(in crate::write) fn text_el(t: &Text) -> El {
     // What the element holds beside its parts is its attributes (its comments, text and children are the parts).
     element("Text", with_kept_attrs(Vec::new(), rest_of(&t.ext, "Text")), text_children(t))
 }
@@ -339,7 +351,7 @@ fn foreign_el(f: &ForeignData) -> Result<El, WriteError> {
 
 /// A shape, with its members, as an element. `depth` is how many shapes are above it; past the model's cap of nesting it is an error and
 /// not a recursion.
-pub(super) fn shape_el(s: &Shape, depth: usize) -> Result<El, WriteError> {
+pub(in crate::write) fn shape_el(s: &Shape, depth: usize) -> Result<El, WriteError> {
     if depth >= MAX_SHAPE_DEPTH {
         return Err(WriteError::Limit("levels of nested shapes"));
     }
@@ -375,12 +387,12 @@ pub(super) fn shape_el(s: &Shape, depth: usize) -> Result<El, WriteError> {
 }
 
 /// A list of shapes as a `Shapes` element.
-pub(super) fn shapes_el(list: &ShapeList, depth: usize) -> Result<El, WriteError> {
+pub(in crate::write) fn shapes_el(list: &ShapeList, depth: usize) -> Result<El, WriteError> {
     shapes_el_with(list, depth, None)
 }
 
 /// A list of shapes as a `Shapes` element, with what the element holds beside its shapes (`kept`: its attributes, and the comments and elements between them).
-pub(super) fn shapes_el_with(list: &ShapeList, depth: usize, kept: Option<&Kept>) -> Result<El, WriteError> {
+pub(in crate::write) fn shapes_el_with(list: &ShapeList, depth: usize, kept: Option<&Kept>) -> Result<El, WriteError> {
     let mut children = Vec::with_capacity(list.len());
     for shape in list.iter() {
         children.push(Node::El(shape_el(shape, depth)?));
@@ -389,19 +401,19 @@ pub(super) fn shapes_el_with(list: &ShapeList, depth: usize, kept: Option<&Kept>
 }
 
 /// A `Connect` row.
-pub(super) fn connect_el(c: &Connect) -> El {
+pub(in crate::write) fn connect_el(c: &Connect) -> El {
     // What the row holds beside its attributes is its children and comments, all before any typed child (a row has none).
     let children = rest_of(&c.ext, "Connect").map_or_else(Vec::new, |kept| weave(Vec::new(), &[&kept.kept]));
     element("Connect", connect_attrs(c), children)
 }
 
 /// A `Connects` element.
-pub(super) fn connects_el(connects: &Connects) -> El {
+pub(in crate::write) fn connects_el(connects: &Connects) -> El {
     element("Connects", Vec::new(), connects.iter().map(|c| Node::El(connect_el(c))).collect())
 }
 
 /// A `Connects` element with what it holds beside its rows (`kept`), the content of the rows' own slots charged to the room of the part before it is made.
-pub(super) fn connects_el_with(connects: &Connects, kept: Option<&Kept>) -> Result<El, WriteError> {
+pub(in crate::write) fn connects_el_with(connects: &Connects, kept: Option<&Kept>) -> Result<El, WriteError> {
     let mut children = Vec::with_capacity(connects.len());
     for connect in connects.iter() {
         if let Some(rest) = rest_of(&connect.ext, "Connect") {
@@ -413,22 +425,22 @@ pub(super) fn connects_el_with(connects: &Connects, kept: Option<&Kept>) -> Resu
 }
 
 /// The `Rel` element that names a relationship: `<Rel r:id="rId1"/>`.
-pub(super) fn rel_el(id: &str) -> El {
+pub(in crate::write) fn rel_el(id: &str) -> El {
     element("Rel", rel_attrs(id, None), vec![])
 }
 
 /// The `Rel` element of a row, a picture or a part, with what it holds beside its relationship id (`kept`).
-pub(super) fn rel_el_with(id: &str, kept: Option<&Kept>) -> Result<El, WriteError> {
+pub(in crate::write) fn rel_el_with(id: &str, kept: Option<&Kept>) -> Result<El, WriteError> {
     element_with_kept("Rel", rel_attrs(id, kept), Vec::new(), kept)
 }
 
 /// A `Page` row of the pages index; `rel` is the `r:id` of its relationship to the page part, when it has a part.
-pub(super) fn page_row_el(p: &Page, rel: Option<&str>) -> Result<El, WriteError> {
+pub(in crate::write) fn page_row_el(p: &Page, rel: Option<&str>) -> Result<El, WriteError> {
     page_row_el_with(p, rel, false)
 }
 
 /// A `Page` row of the pages index; `sheet` says the `PageSheet` is written whatever it holds (every page of a file has one: an empty one is the file's, and the model cannot tell it from none).
-pub(super) fn page_row_el_with(p: &Page, rel: Option<&str>, sheet: bool) -> Result<El, WriteError> {
+pub(in crate::write) fn page_row_el_with(p: &Page, rel: Option<&str>, sheet: bool) -> Result<El, WriteError> {
     take_kept(&[&p.passthrough])?;
     let mut typed = Vec::new();
     if sheet || !sheet_is_empty(&p.sheet) {
@@ -444,12 +456,12 @@ pub(super) fn page_row_el_with(p: &Page, rel: Option<&str>, sheet: bool) -> Resu
 }
 
 /// A `Master` row of the masters index.
-pub(super) fn master_row_el(m: &Master, rel: Option<&str>) -> Result<El, WriteError> {
+pub(in crate::write) fn master_row_el(m: &Master, rel: Option<&str>) -> Result<El, WriteError> {
     master_row_el_with(m, rel, false)
 }
 
 /// A `Master` row of the masters index; `sheet` as for [`page_row_el_with`].
-pub(super) fn master_row_el_with(m: &Master, rel: Option<&str>, sheet: bool) -> Result<El, WriteError> {
+pub(in crate::write) fn master_row_el_with(m: &Master, rel: Option<&str>, sheet: bool) -> Result<El, WriteError> {
     take_kept(&[&m.passthrough])?;
     let mut typed = Vec::new();
     if sheet || !sheet_is_empty(&m.sheet) {
@@ -468,7 +480,7 @@ pub(super) fn master_row_el_with(m: &Master, rel: Option<&str>, sheet: bool) -> 
 }
 
 /// A `StyleSheet`.
-pub(super) fn style_el(s: &Style) -> Result<El, WriteError> {
+pub(in crate::write) fn style_el(s: &Style) -> Result<El, WriteError> {
     take_kept(&[&s.passthrough, &s.sheet.passthrough])?;
     let typed = sheet_nodes(&s.sheet);
     let attrs = style_attrs(s);
@@ -480,7 +492,7 @@ pub(super) fn style_el(s: &Style) -> Result<El, WriteError> {
 
 /// The `Colors` element with what the document's slot holds of it: its own attributes and children (`Colors`), and what each entry holds beside its `IX` and `RGB` (`ColorEntry/<IX>`:
 /// an `IX` that is not the text of its number is the entry's own attribute, which wins).
-pub(super) fn colors_el_ext(colors: &[ColorEntry], ext: &Ext<OdfDoc>) -> Result<El, WriteError> {
+pub(in crate::write) fn colors_el_ext(colors: &[ColorEntry], ext: &Ext<OdfDoc>) -> Result<El, WriteError> {
     let mut seen: std::collections::HashMap<u32, usize> = std::collections::HashMap::new();
     let mut rows = Vec::with_capacity(colors.len());
     for c in colors {
@@ -503,7 +515,7 @@ pub(super) fn colors_el_ext(colors: &[ColorEntry], ext: &Ext<OdfDoc>) -> Result<
 }
 
 /// The `FaceNames` element.
-pub(super) fn fonts_el(fonts: &[FaceName]) -> El {
+pub(in crate::write) fn fonts_el(fonts: &[FaceName]) -> El {
     let rows = fonts.iter().map(|f| Node::El(face_el(f))).collect();
     element("FaceNames", Vec::new(), rows)
 }
@@ -517,7 +529,7 @@ fn face_el(f: &FaceName) -> El {
 }
 
 /// The `FaceNames` element with what the document's slot holds of it (`FaceNames`).
-pub(super) fn fonts_el_ext(fonts: &[FaceName], ext: &Ext<OdfDoc>) -> Result<El, WriteError> {
+pub(in crate::write) fn fonts_el_ext(fonts: &[FaceName], ext: &Ext<OdfDoc>) -> Result<El, WriteError> {
     let mut rows = Vec::with_capacity(fonts.len());
     for face in fonts {
         if let Some(rest) = rest_of(&face.ext, "FaceName") {
@@ -529,15 +541,10 @@ pub(super) fn fonts_el_ext(fonts: &[FaceName], ext: &Ext<OdfDoc>) -> Result<El, 
 }
 
 /// The `StyleSheets` element: the styles, and what the document's slot holds of it (`StyleSheets`).
-pub(super) fn styles_el_ext(styles: &[&Style], ext: &Ext<OdfDoc>) -> Result<El, WriteError> {
+pub(in crate::write) fn styles_el_ext(styles: &[&Style], ext: &Ext<OdfDoc>) -> Result<El, WriteError> {
     let mut rows = Vec::with_capacity(styles.len());
     for style in styles {
         rows.push(Node::El(style_el(style)?));
     }
     element_with_kept("StyleSheets", Vec::new(), rows, rest_of(ext, "StyleSheets"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
 }

@@ -6,11 +6,11 @@
 
 use egui::Pos2;
 
-use super::geom::{self, P};
-use super::select_look::Combined;
-use super::{Cx, HIT_REACH, Tool};
 use crate::app::DiacraftApp;
-use crate::touch;
+use crate::canvas::touch;
+use crate::edit::geom::{self, P};
+use crate::edit::overlay::select_look::Combined;
+use crate::edit::{Cx, HIT_REACH, Tool};
 
 /// What a finger's tap on the page does.
 #[derive(Debug, PartialEq)]
@@ -67,7 +67,7 @@ impl DiacraftApp {
     }
 
     /// The AutoConnect arrow that shows within a finger's reach of `at`, with the shape it is on and the middle of what a press takes.
-    pub(crate) fn finger_arrow(&self, cx: &Cx, at: Pos2) -> Option<((u32, super::autoconnect::Side), Pos2)> {
+    pub(crate) fn finger_arrow(&self, cx: &Cx, at: Pos2) -> Option<((u32, crate::edit::connectors::autoconnect::Side), Pos2)> {
         let arrows = self.auto_arrow_hits(cx);
         nearest(at, arrows.into_iter().map(|(arrow, middle)| (middle, arrow)))
     }
@@ -125,7 +125,7 @@ impl DiacraftApp {
                     && item.resizable()
                 {
                     let (lo, hi) = basis.local_box();
-                    let size = f64::from(crate::theme::select::HANDLE);
+                    let size = f64::from(crate::window::theme::select::HANDLE);
                     let handles = geom::visible_handles(lo, hi, cx.view.scale(), size).into_iter().filter(|h| item.takes_handle(*h));
                     at.extend(handles.map(|h| cx.screen_at(basis.to_page(h.at(lo, hi)))));
                 }

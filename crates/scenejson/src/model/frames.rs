@@ -1,10 +1,13 @@
 //! Frame boundaries use ordinary cells; grouping never changes source draw order.
 use crate::{ErrorKind, ImportError, paint::is_frame, scene::Scene, work::Budget};
 use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) struct FramePlan(Vec<(String, Vec<usize>)>);
+
 fn invalid(words: &str) -> ImportError {
     ImportError::new(ErrorKind::InvalidReference, "scenejson_frame_invalid", words)
 }
-pub(super) struct FramePlan(Vec<(String, Vec<usize>)>);
+
 pub(super) fn plan(scene: &Scene, b: &mut Budget<'_>) -> Result<FramePlan, ImportError> {
     let mut frames = BTreeMap::new();
     let mut positions = BTreeMap::new();
@@ -82,6 +85,7 @@ pub(super) fn plan(scene: &Scene, b: &mut Budget<'_>) -> Result<FramePlan, Impor
     }
     Ok(FramePlan(groups))
 }
+
 pub(super) fn apply(scene: &mut Scene, plan: FramePlan, b: &mut Budget<'_>) -> Result<(), ImportError> {
     for (name, members) in plan.0 {
         for i in members {

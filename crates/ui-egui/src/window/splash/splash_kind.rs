@@ -1,3 +1,5 @@
+//! How the panel came: at the start of the window, with a timer, or from About, with none.
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SplashKind {
     Start,

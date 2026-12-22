@@ -20,13 +20,13 @@ pub(in crate::snap) struct Round {
 
 impl Round {
     /// The circle of `radius` about `centre`.
-    pub fn circle(centre: Point, radius: f64) -> Round {
+    pub(crate) fn circle(centre: Point, radius: f64) -> Round {
         Round { centre, u: Vec2::new(radius, 0.0), v: Vec2::new(0.0, radius) }
     }
 
     /// The ellipse carried by `map`, whose half-diameters go with its straight part; `None` when it is no ellipse any more (a half-diameter of nothing, or the two along one
     /// line) or a number of it is not finite.
-    pub fn carried(&self, map: Affine) -> Option<Round> {
+    pub(super) fn carried(&self, map: Affine) -> Option<Round> {
         let [a, b, c, d, ..] = map.as_coeffs();
         let turn = |w: Vec2| Vec2::new(a * w.x + c * w.y, b * w.x + d * w.y);
         let carried = Round { centre: map * self.centre, u: turn(self.u), v: turn(self.v) };
@@ -36,17 +36,17 @@ impl Round {
     }
 
     /// The point at `t`.
-    pub fn at(&self, t: f64) -> Point {
+    pub(crate) fn at(&self, t: f64) -> Point {
         self.centre + self.u * t.cos() + self.v * t.sin()
     }
 
     /// Which way the point moves at `t`, and how fast.
-    pub fn heading(&self, t: f64) -> Vec2 {
+    pub(super) fn heading(&self, t: f64) -> Vec2 {
         self.v * t.cos() - self.u * t.sin()
     }
 
     /// Where the ellipse comes nearest to `p`.
-    pub fn nearest(&self, p: Point) -> f64 {
+    pub(crate) fn nearest(&self, p: Point) -> f64 {
         let far = |t: f64| (self.at(t) - p).hypot2();
         let step = TAU / f64::from(TRIED);
         let best = (0..TRIED).map(|i| f64::from(i) * step).min_by(|a, b| far(*a).total_cmp(&far(*b))).unwrap_or(0.0);
@@ -59,7 +59,7 @@ impl Round {
     }
 
     /// Where the line of the points `x` with `normal · x = offset` crosses the ellipse: twice, once (where it touches) or not at all.
-    pub fn crossed_by(&self, normal: Vec2, offset: f64) -> Vec<f64> {
+    pub(crate) fn crossed_by(&self, normal: Vec2, offset: f64) -> Vec<f64> {
         let (a, b) = (normal.dot(self.u), normal.dot(self.v));
         let reach = a.hypot(b);
         let share = (offset - normal.dot(self.centre.to_vec2())) / reach;

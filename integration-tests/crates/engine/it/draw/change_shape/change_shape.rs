@@ -7,7 +7,7 @@ use diacraft_engine::draw::connection_points;
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, geometry, id_of, num};
+use crate::draw::shapes::edit::{doc, drop_shape, geometry, id_of, num};
 use crate::{blank_session, check_session, run, snapshot};
 
 const TOL: f64 = 1.0e-6;
@@ -130,7 +130,7 @@ fn the_new_shape_is_drawn_as_the_new_master_draws_it_where_the_old_one_was() {
     assert_eq!(master_name(d, a).as_deref(), Some("Ellipse"));
     // The ellipse is one `Ellipse` row; the old rectangle's five rows are not there.
     assert_eq!(geometry(d, a).iter().map(|r| r.0.as_str()).collect::<Vec<_>>(), ["Ellipse"]);
-    // At its master's size, it takes the Ellipse master's, and keeps its pin (R31 (c), census answer (a)).
+    // At its master's size, it takes the Ellipse master's, and keeps its pin (R31 (c)).
     let ellipse = diacraft_engine::stencil::find_master("ellipse").unwrap();
     assert_near("PinX", num(d, a, "PinX"), 4.0);
     assert_near("PinY", num(d, a, "PinY"), 3.0);
@@ -162,7 +162,7 @@ fn several_shapes_are_changed_in_one_undo_step_and_a_second_change_of_the_same_m
     let c = drop_shape(&mut s, "rectangle", 8.0, 2.0);
     let steps = s.history().unwrap().undo_len();
     let r = run(&mut s, "shape.change", json!({"ids": [a, b, c], "master": "hexagon"}));
-    // Each takes a new ID, in the order named ((a)).
+    // Each takes a new ID, in the order named.
     let (a, b, c) = (now_of(&r, a), now_of(&r, b), now_of(&r, c));
     assert_eq!(r["changed"], json!([a, b, c]), "{r}");
     assert_eq!(s.history().unwrap().undo_len(), steps + 1);

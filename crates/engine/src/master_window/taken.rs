@@ -1,4 +1,4 @@
-//! What the members an Update takes away take with them. A member that goes is a shape that goes, so it goes the way a deleted shape goes (`draw/forget.rs`): the connectors glued to it keep their
+//! What the members an Update takes away take with them. A member that goes is a shape that goes, so it goes the way a deleted shape goes (`draw/shapes/forget.rs`): the connectors glued to it keep their
 //! place and their end is a plain point, its comments and its links to data go, what is held to it is released, no `Connect` row names it, and the callouts and the data graphics
 //! that show it go too. All of it is done before the instances' members are written, in the step of the Update.
 

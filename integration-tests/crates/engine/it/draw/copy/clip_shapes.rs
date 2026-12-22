@@ -14,9 +14,9 @@ use diacraft_native::fragment;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
 use serde_json::{Value as Json, json};
 
-use crate::across::png;
-use crate::edit::{doc, drop_shape, id_of, num, paste_step};
-use crate::edit_foreign::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num, paste_step};
+use crate::draw::shapes::edit_foreign::Dir;
+use crate::io::across::across::png;
 use crate::{Snapshot, blank_session, run, snapshot};
 
 const TOL: f64 = 1.0e-6;
@@ -125,14 +125,14 @@ fn assert_unchanged(s: &Session, before: &Snapshot, what: &str) {
 }
 
 /// The bytes the destination's clipboard is given: what `edit.copy` took, in the shapes format.
-pub(super) fn fragment_of(s: &Session) -> Vec<u8> {
+pub(crate) fn fragment_of(s: &Session) -> Vec<u8> {
     let made = s.clipboard_fragment().expect("the copy can be written").expect("the clipboard holds shapes");
     assert_eq!(made.not_carried, None);
     made.fragment
 }
 
 /// Hands `bytes` to the session as what the system clipboard holds, then pastes → the answer of `edit.paste`.
-pub(super) fn paste_from(s: &mut Session, bytes: &[u8]) -> Json {
+pub(crate) fn paste_from(s: &mut Session, bytes: &[u8]) -> Json {
     s.receive_clipboard(ClipboardOffer::Shapes(bytes)).expect("the shapes are read");
     run(s, "edit.paste", json!({}))
 }
@@ -589,7 +589,7 @@ fn a_copy_comes_with_the_system_clipboard_into_a_new_drawing() {
 }
 
 /// A copy the shapes format cannot carry (an embedded object only its drawing's file keeps) goes to the system clipboard as a marker of that copy: the session
-/// pastes it as before, and another program is told it stayed.
+/// pastes it, and another program is told it stayed.
 #[test]
 fn a_copy_that_cannot_leave_stays_with_its_program_and_is_pasted_there() {
     let object = ForeignData {
@@ -715,7 +715,7 @@ fn named_by_use() -> Document {
     d
 }
 
-/// A master that only a `USE` names, by a `UniqueID` in braces or by a name and in any letter case, goes with the copy, and so do the masters it names the same way
+/// A master that only a `USE` names, by a `UniqueID` in braces or by a name and in any letter case, goes with the copy, and so do the masters it names the same way.
 /// A master nothing names stays behind.
 #[test]
 fn a_master_only_a_use_names_goes_with_the_copy_in_any_letter_case() {

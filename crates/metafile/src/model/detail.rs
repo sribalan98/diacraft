@@ -1,3 +1,4 @@
+//! Why a picture was not drawn in full, in the order the report names the first of them.
 
 /// Why a picture was not drawn in full, in the order the report names the first of them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -35,4 +36,3 @@ impl Detail {
         }
     }
 }
-

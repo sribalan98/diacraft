@@ -133,6 +133,7 @@ fn a_spelling_a_file_kept_does_not_outlive_the_change_it_is_the_attribute_of() {
     Arc::make_mut(doc.pages.get_mut(0).unwrap()).raw.push("Background", "true");
     Arc::make_mut(doc.pages.get_mut(1).unwrap()).raw.push("ViewScale", "1.5");
     assert!(set_background(&mut doc, 1, None).unwrap());
+    assert_eq!(raw_of(&doc, 1), [("ViewScale".to_owned(), "1.5".to_owned())], "the spelling went with the assignment, the rest of the row stayed");
     // A page that stops being a background takes its `Background` spelling with it, and lets go of the pages that named it.
     Arc::make_mut(doc.pages.get_mut(2).unwrap()).back_page = Some(9);
     let done = set_page_type(&mut doc, 9, false).unwrap();

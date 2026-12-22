@@ -63,7 +63,7 @@ fn the_format_commands_on_a_page_of_500_shapes_and_300_connectors() {
     let one = ids[(5 * COLUMNS + 4) as usize];
     let colour = |round: u32| if round.is_multiple_of(2) { "#3C78D8" } else { "#D83C78" };
 
-    // What a format used to cost if it had worked out the page: every formula of the page, in steps, on the same page.
+    // What a format would cost if it worked out the page: every formula of the page, in steps, on the same page.
     let mut copy = s.document().unwrap().clone();
     let report =
         diacraft_calc::commit_in(&mut copy, &diacraft_calc::Budget::default(), diacraft_calc::EvalOptions::default(), diacraft_calc::Scope::Page(1));

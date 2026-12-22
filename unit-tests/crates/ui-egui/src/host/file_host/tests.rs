@@ -41,6 +41,7 @@ fn request() -> SaveRequest {
         kinds: vec![
             SaveKind { label: "DiaCraft drawing (.diacraft)", extension: "diacraft" },
             SaveKind { label: "OpenDocument drawing (.odg)", extension: "odg" },
+            crate::files::save_kinds::kind_of("vsdx").unwrap(),
         ],
         directory: None,
     }

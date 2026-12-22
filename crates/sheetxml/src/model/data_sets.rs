@@ -6,30 +6,29 @@
 //! rows as base64.
 //!
 //! **An attribute the reader asks for is written even when its text is empty** (a file may give a column an empty label, which is the label it then has).
-//!
 //! **A row is one element**, its values one text ([`pack_cells`]), so that a table of thousands of rows costs thousands of items and not one for each value. A decode is charged before anything is
 //! built: the element and its attributes, the bytes of each text, the room of a row's values by their number, and the counts against the model's caps before a record is made.
 
-use std::sync::Arc;
-
+mod decode;
+mod encode;
 mod markup;
 
 use diacraft_container::xml::El;
 use diacraft_doc::Passthrough;
 use diacraft_doc::data_sets::{
-    Cell, Column, ColumnType, Conflict, ConflictKind, Connection, DataSet, DataSetError, DataSetParts, DataSets, FileRecord, Key, Link, LinkReplace,
-    LinkRule, LinkTarget, MAX_DATA_COLUMNS, MAX_DATA_ROWS, MAX_DATA_SETS, MAX_LINK_RULES, ReadOnly, Row, SetsRecord, Sort, Source, SourceKind,
+    Cell, Column, ColumnType, Conflict, ConflictKind, Connection, DataSet, DataSetError, DataSetParts, DataSets, FileRecord, Link, LinkRule,
+    LinkTarget, MAX_DATA_COLUMNS, MAX_DATA_CONNECTIONS, MAX_DATA_ROWS, MAX_DATA_SETS, MAX_LINK_RULES, Row, SetsRecord, Sort, Source, SourceKind,
     WindowState,
 };
+use std::sync::Arc;
 
 use super::decode::{Dec, Ours, limit};
 use super::encode::{Encoder, NoSink};
-use super::escape::{base64_decode, base64_encode};
 use super::ext::Keyed;
 use super::kept::Rest;
 use super::vocab::{at, el};
 use super::{CodecError, PREFIX, URN};
-use crate::ns::Scope;
+use crate::sheet::ns::Scope;
 
 /// The most conflicts and the most links of one data set a decode reads: past this a file is refused before they are kept. The links are held to the model's own cap for a row besides.
 const MAX_LINKS_PER_SET: usize = 1 << 20;
@@ -45,8 +44,6 @@ struct SetRead {
     from_file: bool,
     columns: Vec<Column>,
     rules: Vec<LinkRule>,
-}
-
 }
 
 impl Encoder<'_> {
@@ -109,7 +106,7 @@ impl Encoder<'_> {
 
     fn data_set_el(&mut self, set: &DataSet, keyed: &mut Keyed<'_>) -> Result<El, CodecError> {
         let record = set.file_record();
-                let text = base64_encode(bytes);
+        let mut e = self.data_set_attrs(set, record)?;
         self.take_keyed(&mut e, keyed, "data-set", &set.id().to_string())?;
         if let Some(source) = set.source() {
             let c = self.data_source_el(source)?;
@@ -119,13 +116,9 @@ impl Encoder<'_> {
             let c = self.data_connection_el(connection)?;
             self.add(&mut e, c)?;
         }
+        let columns = self.data_columns_el(set, record)?;
         self.add(&mut e, columns)?;
-            self.add(&mut e, r)?;
-            self.add(&mut e, l)?;
-            self.add(&mut e, c)?;
-            self.add(&mut e, r)?;
-            self.add(&mut e, m)?;
-        }
+        self.data_rows_links_into(&mut e, set, record)?;
         Ok(e)
     }
 
@@ -248,8 +241,8 @@ impl Dec<'_> {
         self.children(e, sc, None, |d, child, local, csc| {
             match local {
                 el::DATA_CONNECTION => {
-                    if unused.len() >= MAX_DATA_SETS {
-                        return Err(limit("connections no data set names", MAX_DATA_SETS));
+                    if unused.len() >= MAX_DATA_CONNECTIONS {
+                        return Err(limit("connections no data set names", MAX_DATA_CONNECTIONS));
                     }
                     unused.push(Arc::new(d.data_connection(child, csc)?));
                 }
@@ -305,8 +298,10 @@ impl Dec<'_> {
     fn data_set(&mut self, e: &El, sc: &Scope<Ours>) -> Result<DataSet, CodecError> {
         let mut read = SetRead::default();
         read.parts.next_row_id = 1;
+        let (id, key, attrs) = self.data_set_fields(e, sc, &mut read)?;
         let Some(id) = id else { return Err(self.bad("a data set with no number")) };
-                el::DATA_COLUMNS => d.data_columns(child, csc, &mut read)?,
+        let rest = self.data_set_children(e, sc, id, &mut read, attrs)?;
+        self.data_set_built(read, id, key, rest)
     }
 
     /// The `data-source` element.
@@ -541,6 +536,9 @@ impl Dec<'_> {
             _ => return Err(self.bad("a Link Data rule that compares with nothing known")),
         };
         Ok(LinkRule { column, target })
+    }
+}
+
 /// The values of a row as one text: the values in order with a tab between them; a backslash and a tab inside a value are written `\\` and `\t`, and a blank cell `\0`. A row has at least one
 /// value, so the empty text is one value that is the empty text.
 pub fn pack_cells<'a>(cells: impl IntoIterator<Item = Option<&'a str>>) -> String {
@@ -613,6 +611,8 @@ fn read_tab_list(text: &str) -> Option<Vec<u32>> {
         out.push(piece.parse::<u32>().ok()?);
     }
     Some(out)
+}
+
 /// What a refusal of a data set says: the cap that was passed, or what is wrong.
 fn refusal(dec: &Dec<'_>, error: &DataSetError) -> CodecError {
     match error {
@@ -630,9 +630,6 @@ fn refusal(dec: &Dec<'_>, error: &DataSetError) -> CodecError {
         DataSetError::DuplicateLink => dec.bad("a shape linked twice"),
         DataSetError::TooManyRules => limit("Link Data rules of a data set", MAX_LINK_RULES),
         _ => dec.bad("a data set that is not valid"),
-    }
-}
-
     }
 }
 

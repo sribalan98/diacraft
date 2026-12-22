@@ -1,29 +1,30 @@
-//! The splice: a part's bytes with a list of edits applied, every other byte copied as it was (the design's "Saving": a save splices only the changed elements into the source bytes and never writes a whole part again).
+//! The splice: a part's bytes with a list of edits applied, every other byte copied as it was (the design's "Saving": a save never writes a whole part again).
 //!
-//! An edit replaces the bytes from `start` to `end` of the source with text, takes them out, or puts text at a place; a **move** takes a
-//! *unit* (an element and the white space before it) out where it is and puts it where it goes, carrying every edit made inside it. The edits
-//! are applied in one sweep of the source in order of place: each byte is looked at once, and copied once, so **the work is linear in the part**
-//! and in the text the edits add, and it does not depend on where the edits are: an edit at the start of a part costs the part's length to
-//! copy after it, and an edit at its end costs the same. Each copy is counted ([`WriteWork::bytes_copied`]) and charged against
-//! [`Limits::max_write_bytes`] before it is made.
-//!
-//! **What an edit may not do**: overlap another (two edits that change the same byte are a fault of the caller, and refuse the save), or reach
-//! outside the source. The edits made inside a unit that is moved belong to its payload and may lie inside the place it is taken out of. The
-//! sweep of a payload is recursive for a moved unit inside a moved unit, which is no deeper than the elements nest.
+//! An edit replaces the bytes from `start` to `end` of the source with text, takes them out, or puts text at a place; a **move** takes a *unit* (an
+//! element and the white space before it) out where it is and puts it where it goes, carrying every edit made inside it. The edits are applied in one
+//! sweep in order of place: each byte is looked at once and copied once, so **the work is linear in the part** and in the text the edits add,
+//! wherever the edits are. Each copy is counted ([`WriteWork::bytes_copied`]) and charged against [`Limits::max_write_bytes`] before it is made. Two
+//! edits that change the same byte, or one that reaches outside the source, are a fault of the caller and refuse the save. The edits made inside a
+//! moved unit belong to its payload and may lie inside the place it is taken out of; a moved unit inside a moved unit is swept recursively, no deeper
+//! than the elements nest.
+
+pub(crate) mod attrs;
+pub(crate) mod count;
+pub(crate) mod package;
+pub(crate) mod shapes;
+pub(crate) mod styles;
+mod sweep;
+pub(crate) mod unique;
 
 use std::collections::HashSet;
 
 use super::{WriteError, WriteWork};
 use crate::limits::Limits;
-use crate::read::names::Ns;
-use crate::write::own::static_local;
+use crate::read::values::names::Ns;
+use crate::write::elements::own::static_local;
 use diacraft_sort::SharedSort as _;
-
-// Refuse one edit admission on the calling test's thread without exhausting the allocator.
-#[cfg(test)]
-std::thread_local! {
-    pub(super) static REFUSE_NEXT_EDIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
+use sweep::Sweep;
+pub(crate) use sweep::{WORDS_XML_CHAR, has_bad_char};
 
 /// The words of a refusal of a text with a carriage return: a reader takes a literal one for a line feed and a referenced one for white space, so
 /// neither is the character the text had.
@@ -82,8 +83,7 @@ impl<'a> Splicer<'a> {
     }
 
     fn reserve_edit(&mut self) -> bool {
-        #[cfg(test)]
-        if REFUSE_NEXT_EDIT.replace(false) {
+        if crate::fault::refuse_next_edit() {
             return false;
         }
         self.edits.try_reserve(1).is_ok()
@@ -220,22 +220,17 @@ impl<'a> Splicer<'a> {
     }
 }
 
-/// One pass over the source, or over a unit of it.
-struct Sweep<'a> {
-    source: &'a [u8],
-    edits: &'a [Edit],
-    units: &'a [(usize, usize)],
-    limits: &'a Limits,
-    fn run(&self, lo: usize, hi: usize, inside: bool, depth: usize, out: &mut Vec<u8>, work: &mut WriteWork) -> Result<(), WriteError> {
+/// Whether a text can be written in a file: it holds no character XML 1.0 does not allow, and no carriage return.
+pub(crate) fn writable_text(text: &str) -> Result<(), &'static str> {
     if has_bad_char(text) {
-                        return Err(WriteError::Unsupported(WORDS_XML_CHAR));
-                    }
+        return Err(WORDS_XML_CHAR);
+    }
+    if text.contains('\r') {
+        return Err(WORDS_CARRIAGE_RETURN);
+    }
     Ok(())
 }
 
-/// The words of a refusal of a name or text that holds a character XML 1.0 does not allow (such a character was written as it
-/// was, and the file no longer opened).
-pub(crate) const WORDS_XML_CHAR: &str = "a name or text with a character XML 1.0 does not allow (a control character other than tab, line feed and carriage return, or U+FFFE or U+FFFF): the file would not open";
 /// What a character of an attribute value is written as in `quote`'s quotes, when it is not itself.
 pub(crate) fn escaped(c: char, quote: u8) -> Option<&'static str> {
     match c {
@@ -301,6 +296,5 @@ pub(crate) fn escaped_len(text: &str, quote: u8) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-        REFUSE_NEXT_EDIT.set(true);
-}
+#[path = "../../../../unit-tests/crates/odg/src/write/splice/tests.rs"]
+mod tests;

@@ -6,8 +6,8 @@ use diacraft_engine::draw::shape_corners;
 use egui::{CursorIcon, Pos2, Vec2, vec2};
 use serde_json::json;
 
-use crate::editing::{at, click_at, frame_of};
-use crate::selection_look::{AROUND_TWO, handles, hold_net, three};
+use crate::edit::select_look::selection_look::{AROUND_TWO, handles, hold_net, three};
+use crate::edit::text::editing::{at, click_at, frame_of};
 use crate::support::{Rest, Window, button, move_to, run_command};
 
 type P = (f64, f64);
@@ -245,7 +245,7 @@ fn escape_in_the_middle_of_a_drag_of_the_combined_box_sends_nothing() {
     }
     w.step();
     assert!(w.state().drag_preview().is_some_and(|d| d.sized.is_some()), "the drag is on");
-    crate::editing::key(&mut w, egui::Key::Escape, egui::Modifiers::NONE);
+    crate::edit::text::editing::key(&mut w, egui::Key::Escape, egui::Modifiers::NONE);
     assert!(w.state().drag_preview().is_none(), "the drag is dropped");
     button(&mut w, corner + vec2(150.0, -50.0), false);
     w.rest();

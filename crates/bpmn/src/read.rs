@@ -3,6 +3,7 @@
 //! Nothing is followed while reading: a reference is kept as the id it names, with whether it names this file, and looked up once everything is read.
 
 mod diagram;
+mod documentation;
 mod flows;
 mod nodes;
 mod process;
@@ -19,6 +20,8 @@ use crate::names::{Names, Space};
 use crate::notes::class;
 use crate::raw::{Owner, Raw, Ref};
 use crate::text::Gathered;
+
+pub(crate) use documentation::Documentation;
 
 /// The elements that draw nothing and hold nothing a person misses.
 const PLUMBING: [&str; 27] = [
@@ -51,13 +54,6 @@ const PLUMBING: [&str; 27] = [
     "outgoing",
 ];
 
-    gathered: Gathered,
-    is_first: bool,
-}
-
-impl Documentation {
-    fn new() -> Documentation {
-    fn add(&mut self, el: &El) {
 pub(crate) struct Reader<'a> {
     names: Names<'a>,
     /// The namespace the file's own elements are named in.
@@ -183,14 +179,14 @@ impl<'a> Reader<'a> {
         if crate::text::says_something(el) {
             self.raw.notes.add(class::EXPRESSION_NOT_KEPT, &if word.is_empty() { id.to_owned() } else { crate::notes::case(id, word) });
         }
+    }
+}
+
 /// Whether the attribute `name` of `el` says yes, or `usual` when it says nothing that is one or the other.
 fn flag(el: &El, name: &str, usual: bool) -> bool {
     match el.attr(name).map(str::trim) {
         Some("true" | "1") => true,
         Some("false" | "0") => false,
         _ => usual,
-    }
-}
-
     }
 }

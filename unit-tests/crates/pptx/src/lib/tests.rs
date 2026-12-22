@@ -1,13 +1,24 @@
 use diacraft_opc::xml::{El, parse};
 use diacraft_opc::{Limits, Package};
 
+use super::*;
+
+const LETTER: (f64, f64) = (11.0, 8.5);
+
+pub(super) fn slide<'a>(title: &'a str, png: &'a [u8]) -> Slide<'a> {
     Slide { title, description: title, size: LETTER, hidden: false, png }
 }
 
+pub(super) fn read(bytes: &[u8]) -> Package {
+    Package::read(bytes, &Limits::default()).unwrap()
+}
+
+pub(super) fn tree(package: &Package, part: &str) -> El {
     parse(package.part(part).unwrap()).unwrap()
 }
 
 /// Every element of a tree, the root first.
+pub(super) fn all(root: &El) -> Vec<&El> {
     let mut found = vec![root];
     let mut at = 0;
     while let Some(el) = found.get(at).copied() {
@@ -17,6 +28,7 @@ use diacraft_opc::{Limits, Package};
     found
 }
 
+pub(super) fn four_slides() -> Vec<u8> {
     let custom = vec![CustomProperty { name: "Plot", kind: Some(CustomKind::Text), value: "12 b" }];
     let mut deck = Deck::new(4, &Properties { title: "Plan", custom, ..Properties::default() }).unwrap();
     for (title, hidden) in [("Ground", false), ("Empty", false), ("Draft", true), ("First", false)] {

@@ -9,7 +9,7 @@ use diacraft_doc::{CellAddr, Document, Owner, Resolver, SheetRef};
 use diacraft_engine::draw::{Pose, connection_points};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, geometry, id_of, num, route};
+use crate::draw::shapes::edit::{doc, drop_shape, geometry, id_of, num, route};
 use crate::{blank_session, check_session, run};
 
 type P = (f64, f64);

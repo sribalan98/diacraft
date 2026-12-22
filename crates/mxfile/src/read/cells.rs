@@ -1,26 +1,30 @@
-//! The cells of a page (the design's §1.9): the flat list of a page's `root` read into a [`Graph`] of [`Cell`]s with
-//! their roles, depths, repaired parents and boxes on the page, by **one walk** that visits each cell once.
+//! The cells of a page: the flat list of a page's `root` read into a [`Graph`] of [`Cell`]s with their roles, depths, repaired parents and boxes on the page.
 //!
-//! A cell is any element child of the page's `root`: a plain `mxCell`, or a wrapper (`UserObject`, `object` or any other element) whose attributes are the cell's user
-//! object and whose first `mxCell` child carries the rest. The list is flat, and each cell names its parent. This module makes it a tree, the way draw.io's own decoder repairs
-//! a malformed one: a cell with no parent, a parent that is not in the page, a parent that is itself or in a cycle of parents, or a chain that is too deep, is moved to the
-//! end of the first layer, in document order, and counted; a repeated id is kept under a new id of the reader's; a cell that no layer holds when the page has none is left out.
+//! A cell is any element child of the page's `root`: a plain `mxCell`, or a wrapper whose attributes are its user object and whose first `mxCell`
+//! child carries the rest. Each cell names its parent, and the list is made a tree the way draw.io's own decoder repairs it: a cell with no parent, a
+//! parent not in the page, a cycle or a chain too deep is moved to the end of the first layer and counted, and a repeated id is kept under a new id of the reader's.
 //!
-//! **One linear walk** (the design's amendment of R24): the parents are followed once, by an explicit stack, each cell unvisited, on the path or done, never by a walk of each cell's
-//! parents with a step cap, which is quadratic on a chain of a million. Every pass charges the cells it visits to the read's work before it runs ([`Unit::Cells`]); nothing recurses.
-//!
-//! **The passes**, each charged `n` cells but the lists (`2n`): the ids (the first cell with an id owns it; a repeat gets `<id>~2`, `<id>~3`, probing past ids the file has, once
-//! for each string), the parents and the ends, the cycles (cut at each cell of a cycle), the root and the orphans, the levels from the root down (cutting a chain at the depth cap),
-//! and the lists of children and the places. **A cell's place is the sum of its own and its ancestors'**, held within the cap at each step.
+//! **One linear walk**: the parents are followed once, by an explicit stack, each cell unvisited, on the path or done, never by a walk of each cell's parents
+//! with a step cap, which is quadratic on a chain of a million. Each pass charges the cells it visits ([`Unit::Cells`]) before it runs, and nothing recurses.
+//! **A cell's place is the sum of its own and its ancestors'**, held within the cap at each step.
 
+mod cell_id;
+mod forest;
+mod graph;
+mod page_reading;
+
+pub use cell_id::CellId;
+pub use graph::Graph;
+
+use forest::Forest;
+pub(crate) use page_reading::PageReading;
 use std::collections::HashMap;
 
 use diacraft_container::xml::{El, Node};
 
-use crate::decode::warn as file_warn;
 use crate::error::{DrawioError, shown};
-use crate::geom::{Geometry, Pt, Rect, clamp_to, page_box, parse_px};
-use crate::report::{Reading, Unit, page_case};
+use crate::read::geom::{Geometry, Pt, Rect, page_box};
+use crate::report::Unit;
 
 /// The class words of the warnings of the cells (the ones that are new say what they count).
 pub mod warn {
@@ -50,20 +54,6 @@ pub mod warn {
     pub const TOO_MANY_PROPERTIES: &str = "drawio_too_many_properties";
 }
 
-/// A cell's place in the page's cell list: the index into [`Graph::cells`], from 0, in document order.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct CellId(u32);
-
-impl CellId {
-    /// The index into [`Graph::cells`].
-    pub fn index(self) -> usize {
-        self.0 as usize
-    }
-
-    fn at(i: usize) -> Option<CellId> {
-        u32::try_from(i).ok().map(CellId)
-    }
-}
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ the one walk
 
 /// No cell: the end of a list, and a cell with no parent.
@@ -74,7 +64,6 @@ const NORMAL: u8 = 0;
 const MISSING: u8 = 1;
 const CYCLE: u8 = 2;
 const DEEP: u8 = 3;
-
 
 /// What a cell is, after the repairs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -167,6 +156,7 @@ pub struct Cell {
     pub rect: Option<Rect>,
 }
 
+// ------------------------------------------------------------------------------------------------------------------------------------------------------------ reading a page
 
 /// What a cell names by id, held until the ids are known.
 #[derive(Default)]
@@ -200,6 +190,8 @@ struct Parent {
     role: Role,
     origin: Pt,
     size: (f64, f64),
+}
+
 impl Cell {
     /// Where the origin of this cell's children lies on the page: its own top-left corner when it has a box, else the origin its own geometry is measured from.
     pub fn origin(&self) -> Pt {
@@ -231,10 +223,6 @@ impl Cell {
     }
 }
 
-    child_start: Vec<u32>,
-    child_list: Vec<CellId>,
-    ids: HashMap<String, CellId>,
-// ------------------------------------------------------------------------------------------------------------------------------------------------------------ reading a page
 /// The attributes of a wrapper: `id` and `label` are the cell's, `tooltip`, `link`, `linkTarget`, `tags` and `placeholders` are the user object's own, every other one is a
 /// property, in the order written.
 fn wrapper_of(attrs: Vec<(String, String)>) -> Wrapper {
@@ -452,31 +440,6 @@ fn at(i: usize) -> u32 {
     u32::try_from(i).unwrap_or(NONE)
 }
 
-/// The forest of a page: who is whose parent after the ids are known, and what the walk found.
-struct Forest {
-    /// How each cell came to be an orphan or moved ([`MISSING`], [`CYCLE`], [`DEEP`]).
-    how: Vec<u8>,
-    /// The first child of each cell and the next sibling of each cell, in document order, of the parents after the cuts.
-    first: Vec<u32>,
-    level: Vec<u32>,
-    /// The cells reached, each after its parent.
-    order: Vec<u32>,
-}
-
-impl Forest {
-    fn new(parent: Vec<u32>) -> Forest {
-    fn parent_of(&self, i: usize) -> Option<usize> {
-    fn cut_cycles(&mut self) {
-    fn pick_root(&self, cells: &[Cell]) -> Option<usize> {
-    fn link_children(&mut self) {
-    fn walk(&mut self, root: usize, orphans: &[usize], cap: u32) {
-    fn reached(&self, i: usize) -> bool {
-    fn moved(&self, i: usize) -> bool {
-    fn final_parent(&self, i: usize, layer: Option<usize>) -> Option<usize> {
-        if self.moved(i) { layer } else { self.parent_of(i) }
-    }
-}
-
 /// The ids of the cells: the first cell with an id owns it, and the later cells with it, in document order, are returned to be given new ones.
 fn index_ids(cells: &[Cell]) -> (HashMap<String, CellId>, Vec<usize>) {
     let mut ids: HashMap<String, CellId> = HashMap::new();
@@ -558,8 +521,6 @@ fn count_repairs(cells: &[Cell], forest: &Forest, pr: &mut PageReading<'_, '_>) 
             pr.note(warn::VERTEX_AND_EDGE, &c.id);
         }
     }
-}
-
 }
 
 /// The parent of cell `i` as the places need it: a moved cell hangs from the first layer, whose origin is the page's and which has no box, wherever it was walked.

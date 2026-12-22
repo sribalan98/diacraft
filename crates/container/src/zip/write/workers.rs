@@ -1,7 +1,11 @@
+//! How many threads [`ArchiveWriter::add_many`](crate::zip::ArchiveWriter::add_many) may use, and how many bytes of compression it may have in flight at once.
+
+/// How many threads [`ArchiveWriter::add_many`](crate::zip::ArchiveWriter::add_many) may use, and how many bytes of compression it may have in flight at once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Workers {
     /// The most threads: 1 is the single-threaded path, which makes no thread.
     pub threads: usize,
+    /// The most bytes in flight, counted as [`Add`](crate::zip::Add) charges an entry: an entry charged more than this is made when nothing else is in flight.
     pub window: usize,
 }
 
@@ -17,4 +21,3 @@ impl Workers {
         Workers { threads, window: Workers::WINDOW }
     }
 }
-

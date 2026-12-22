@@ -6,8 +6,8 @@ use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
 use super::{doc, num, rows, shape, shown_text, txt, user_of, value};
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The row a member of a data graphic says it is one by.
@@ -37,6 +37,7 @@ const SETS: [&str; 14] = [
 const OFFSET_US: f64 = 0.125;
 /// How far a Callout Offset moves its item on a metric drawing, in inches: 3 mm.
 const OFFSET_METRIC: f64 = 3.0 / 25.4;
+
 fn undo_steps(s: &Session) -> usize {
     snapshot(s).undo_steps
 }
@@ -127,6 +128,7 @@ fn user_number(s: &Session, id: u32, row: &str) -> f64 {
 }
 
 /// The icon an icon set member shows (0 to 5), by its Display Icon row (Data Icon on Filled circles), as the master worked it out.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "an icon index is a small non-negative whole number")]
 fn icon_of(s: &Session, host: u32) -> u32 {
     let member = only_member(s, host);
     let row = if doc(s).master(member.master.unwrap()).unwrap().name.as_deref() == Some("Filled circles") { "DataIcon" } else { "DisplayIcon" };
@@ -377,7 +379,6 @@ fn a_text_callouts_border_fill_and_width_follow_its_details() {
     close(wide(&mut s, Some("3 in")), 3.0, "inches, said");
     check_session(&s).unwrap();
 }
-
 
 /// A drawing whose page is metric: its scale is 1 mm to 1 mm.
 fn metric_session() -> Session {

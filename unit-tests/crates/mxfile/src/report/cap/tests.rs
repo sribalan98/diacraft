@@ -28,4 +28,3 @@ fn a_cap_never_wraps() {
     let mut none = Cap::new(0);
     assert!(none.charge(0) && !none.charge(1));
 }
-

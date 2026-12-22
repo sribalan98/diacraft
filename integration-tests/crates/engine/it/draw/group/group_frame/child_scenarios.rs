@@ -1,5 +1,14 @@
 use diacraft_engine::History;
 use diacraft_engine::Session;
+use serde_json::json;
+
+use super::{PAGE, chains_drawing, change_group, give_a_connection_point, id_named, made, open_big_group};
+use crate::run;
+use crate::support::odg_build::Dir;
+
+/// A group of 5,000 rectangles, one member moved past the group's left edge again and again, each move rewriting every member. The
+/// history holds what its budget says and no more, and the undo past it is refused in words.
+pub(super) fn history_or_unbounded(scenario: &str, moves: usize) -> String {
     let (_dir, mut s) = open_big_group(5_000);
     let doc = s.document().unwrap();
     let (m0, m1) = (id_named(doc, "m0"), id_named(doc, "m1"));
@@ -31,6 +40,9 @@ use diacraft_engine::Session;
     }
     format!("moves={moves} steps_kept={steps} bytes_held={held}")
 }
+
+/// The scan's first finding: a group with 100,000 rows of its own geometry and a member moved out. The group is left before a row is read, and said.
+pub(super) fn own_rows() -> String {
     let (_dir, mut s) = open_big_group(1_000);
     let (m0, group) = (id_named(s.document().unwrap(), "m0"), id_named(s.document().unwrap(), "G"));
     change_group(&mut s, group, |shape| {
@@ -55,6 +67,9 @@ use diacraft_engine::Session;
     assert!(why.contains("it has 100004 rows of its own"), "{why}");
     format!("left=1 why={why}")
 }
+
+/// The scan's second finding: a page of thousands of groups, three deep, a member of each moved in one command: some are refitted, the rest are said.
+pub(super) fn many_groups() -> String {
     let dir = Dir::new();
     let path = dir.write("a.odg", &chains_drawing(3_000));
     let mut s = Session::isolated();
@@ -71,6 +86,13 @@ use diacraft_engine::Session;
     assert_eq!(listed + unlisted, 834 + 500 * 3, "{answer}");
     format!("left={} move_ms={took}", listed + unlisted)
 }
+
+/// The scan's third finding: 5,000 connectors glued to one group whose frame a member's move changes: the most are routed again, the others are said.
+pub(super) fn connectors() -> String {
+    let (_dir, mut s) = open_big_group(2);
+    let (m0, group, far) = (id_named(s.document().unwrap(), "m0"), id_named(s.document().unwrap(), "G"), id_named(s.document().unwrap(), "far"));
+    give_a_connection_point(&mut s, group);
+    let wire = made(&run(&mut s, "connector.add", json!({ "from": { "id": far, "point": 1 }, "to": { "id": group, "point": 0 }, "page": PAGE })));
     s.edit("many connectors", |doc| {
         let page = doc.pages.get_mut(0).map(std::sync::Arc::make_mut).expect("a first page");
         let original = page.shapes.iter().find(|x| x.id == wire).cloned().expect("the connector");

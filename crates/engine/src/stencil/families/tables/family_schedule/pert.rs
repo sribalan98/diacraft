@@ -22,6 +22,7 @@ fn name_band(centre: (f64, f64), size: (f64, f64)) -> Member {
 }
 
 /// Draws the master `facts` names.
+#[expect(clippy::cast_precision_loss, reason = "the PERT box has three bands, exact in f64")]
 pub(super) fn draw(facts: &'static Facts, _: &'static Extra, fig: &mut Figure) {
     let kind = facts.id.strip_prefix("pert.").unwrap_or(facts.id);
     let third = 1.0 / 3.0;

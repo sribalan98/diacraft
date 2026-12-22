@@ -1,11 +1,29 @@
+//! A selector, the compound on the right first; each flag says whether the compound before it must be the child (true) or a descendant of the next one.
+
+use std::collections::HashMap;
+
+use diacraft_container::xml::El;
+
+use crate::read::css::{Budget, Compound, is_ident};
+use crate::read::error::ReadError;
+
 /// The most compounds of one selector.
 const MAX_COMPOUNDS: usize = 16;
+
 /// A selector, the compound on the right first; each flag says whether the compound before it must be the child (true) or a descendant of
 /// the next one.
 #[derive(Debug)]
+pub(super) struct Selector {
+    pub(super) parts: Vec<(Compound, bool)>,
+    /// (ids, classes and attributes and states, types).
+    pub(super) specificity: (u32, u32, u32),
+}
+
+type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
 
 impl Selector {
     /// `None` for a selector this cascade does not support.
+    pub(super) fn parse(s: &str) -> Option<Selector> {
         // Compounds left to right; `links[i]` joins compounds i and i + 1 (true = child).
         let mut comps: Vec<Compound> = Vec::new();
         let mut links: Vec<bool> = Vec::new();
@@ -53,6 +71,7 @@ impl Selector {
     }
 
     /// Whether the selector picks the last element of `path` (the outermost first). Each compound tried is charged to `work`, by its cost.
+    pub(super) fn matches(&self, path: &[&El], work: &mut Budget) -> Result<bool, ReadError> {
         let mut memo = HashMap::new();
         self.go(0, path.len(), path, work, &mut memo)
     }

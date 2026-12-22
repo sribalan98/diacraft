@@ -2,7 +2,7 @@
 //!
 //! A paragraph whose `Flags` is 1 stands against the right of the text block when its alignment is 0 and against the left when it is 2, inside the block's margins, the start indent
 //! on its right and the stop indent on its left, the first word of a line is the rightmost, and the caret keeps to the screen: Left and Right move it visually, Home and End go to
-//! the first and the last character of the row. The rows are laid out as the drawing lays them out, a paragraph that reads left to right by its own
+//! the first and the last character of the row. The rows are laid out as the drawing lays them out (the in-place editor), a paragraph that reads left to right by its own
 //! alignment too.
 //!
 //! The faces of egui's own galley, whose letters are never seen, are Hack and Ubuntu Light, which carry no Hebrew and no Arabic, so every window here is given a face that has the
@@ -17,7 +17,7 @@ use diacraft_ui_egui::fonts::{font_definitions, strong_family};
 use egui::{Event, FontData, FontFamily, FontId, Key, Modifiers, Pos2, Rect};
 use serde_json::json;
 
-use crate::editing::{click_at, edit_window, edit_window_with, key};
+use crate::edit::text::editing::{click_at, edit_window, edit_window_with, key};
 use crate::support::{Rest, Window, click, move_to, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -31,6 +31,8 @@ const LETTERS: &str = "\u{5D0}\u{5D1}\u{5D2}\u{5D3}\u{5D4}\u{5D5}\u{5D6}\u{5D7}\
 
 /// The advance of every letter of the face the tests give the window, in thousandths of an em.
 const ADVANCE: u16 = 600;
+
+const RTL: Para = Para { flags: Some(1), align: None, ind_left: None, ind_right: None };
 
 /// The cells a paragraph of the shape is given.
 #[derive(Clone, Copy, Default)]
@@ -137,8 +139,6 @@ fn room(w: &mut Window) -> (f32, f32) {
 fn selected(w: &Window) -> (usize, usize) {
     w.state().edited_text_selection().expect("the box has been drawn")
 }
-
-const RTL: Para = Para { flags: Some(1), align: None, ind_left: None, ind_right: None };
 
 // ---- direction and alignment ---------------------------------------------------------------------------------------------------------
 

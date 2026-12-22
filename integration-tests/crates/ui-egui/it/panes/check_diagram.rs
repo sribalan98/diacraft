@@ -6,7 +6,7 @@ use diacraft_ui_egui::Pane;
 use egui::{Event, Modifiers, Pos2};
 use serde_json::{Value, json};
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, move_to, press, run_command};
 
 const CHECK: &str = "ribbon.Process.DiagramCheckMenu";
@@ -324,7 +324,7 @@ fn a_rule_set_turned_off_leaves_no_active_set_so_the_check_imports_the_diacraft_
 #[test]
 #[ignore = "writes pictures of the Issues pane to CHECK_DIAGRAM_DUMP, for a person to look at"]
 fn a_look_at_the_issues_pane() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("CHECK_DIAGRAM_DUMP").expect("CHECK_DIAGRAM_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();

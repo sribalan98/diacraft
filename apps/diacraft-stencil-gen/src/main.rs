@@ -1,10 +1,12 @@
-//! `diacraft-stencil-gen --out <DIR>`: writes the pre-built stencil files (of the stencils-on-demand design) and the table of them into a folder, the stencil index into
-//! its folder `index`, and the list of the modules a shipped program leaves out (`builders.txt`), which `cargo xtask site --web` holds the web module to. Run by `cargo xtask stencils`, which copies the index into `crates/engine/stencil-index/`. It is no program of a person's and is never shipped.
+//! `diacraft-stencil-gen --out <DIR>`: writes the pre-built stencil files and the table of them into a folder, the stencil index into
+//! its folder `index`, the list of the modules a shipped program leaves out (`builders.txt`), which `cargo xtask site --web` holds the web module to, and what `docs/stencils.md`
+//! says that only the engine knows ([`facts`]). Run by `cargo xtask stencils`, which copies the index into `crates/engine/stencil-index/`. It is no program of a person's and is never shipped.
 //!
 //! `diacraft-stencil-gen previews ...`: draws the pictures of the templates on the New screen from their recipes ([`previews`]), run by `cargo xtask previews`.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+mod facts;
 mod output;
 mod previews;
 
@@ -36,6 +38,7 @@ fn generate(dir: &Path, stencil_ids: &[&str], index_ids: &[&str]) -> Result<outp
     let text = |id: &str| index::write::stencil_text(id, written.facts.get(id), parts.get(id).map_or(&[][..], Vec::as_slice));
     output::write_index(&dir.join(output::INDEX_FOLDER), index_ids, &index::write::order_text()?, text)?;
     output::write_builders(dir)?;
+    facts::write(dir)?;
     Ok(written)
 }
 
@@ -65,7 +68,5 @@ fn main() -> ExitCode {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-}
+#[path = "../../../unit-tests/apps/diacraft-stencil-gen/src/main/tests.rs"]
+mod tests;

@@ -23,6 +23,8 @@ const DIED: i32 = 42;
 /// The build the fixture's marks name.
 const BUILD: &str = "9.8.7";
 
+const LAST: &str = "The last start of DiaCraft did not finish: it ended before its window was ready";
+
 struct Folder(PathBuf);
 
 /// What a fixture that ran to its end said.
@@ -109,7 +111,6 @@ impl Drop for Live {
     }
 }
 
-const LAST: &str = "The last start of DiaCraft did not finish: it ended before its window was ready";
 /// Draws `n` frames of `ctx`, with nothing in them.
 fn frames(ctx: &egui::Context, n: usize) {
     for _ in 0..n {
@@ -159,7 +160,6 @@ fn start(role: &str, folder: &Folder) -> Said {
     let out = fixture(role, folder).output().unwrap();
     Said { code: out.status.code(), text: String::from_utf8(out.stdout).unwrap() }
 }
-
 
 #[test]
 fn a_start_that_died_before_its_window_was_ready_is_reported_by_the_next_and_once() {

@@ -1,15 +1,13 @@
-//! The door sweep of the `.diacraft` reader: deterministic hostile files in every `cargo test` run, each on a thread of its own with a wall-clock budget.
-//!
-//! Four seeds are what the engine writes (the whole-model codec's output, with the kinds of held data the formats it came from leave): from a small VSDX drawing, from one with a
-//! little of everything, from one whose styles and masters inherit, and from an `.odg` drawing. Every class of the testkit's catalogue is applied (see `vsdx`'s `door.rs` for the
-//! list and for what a mutant that the reader lets in goes through). Loops of styles and masters, formulas that read each other and a chain of shapes are made in the codec's own
-//! XML (the cells of the ShapeSheet under the prefix of DiaCraft's namespace), and a mutant of a package's `state.xml`, `manifest.xml` or `document.xml` reaches the reader
-//! with right checksums.
-//!
-//! Before the engine meets a mutant, the reader reads it on its own and the container's counts of the read are held (`held_to_its_counts`): linear in the file (a scan for the end
-//! record of at most 65,536 places, no more rows than the file has room for, no more bytes of names than the file holds).
-//!
-//! `DIACRAFT_DOOR_CASES=5000` looks further; `DIACRAFT_DOOR_CASE=17 DIACRAFT_DOOR_DUMP=1` replays one case and keeps its file. `docs/development.md`, "Hostile-file sweeps".
+//! The door sweep of the `.diacraft` reader: deterministic hostile files in every `cargo test` run, each on a thread of its own with a wall-clock
+//! budget. Four seeds are what the engine writes (the whole-model codec's output, with the kinds of held data the formats it came from leave): from a
+//! small VSDX drawing, from one with a little of everything, from one whose styles and masters inherit, and from an `.odg` drawing. Every class of
+//! the testkit's catalogue is applied (see `vsdx`'s `door.rs` for the list and for what a mutant that the reader lets in goes through). Loops of
+//! styles and masters, formulas that read each other and a chain of shapes are made in the codec's own XML (the cells of the ShapeSheet under the
+//! prefix of DiaCraft's namespace), and a mutant of a package's `state.xml`, `manifest.xml` or `document.xml` reaches the reader with right
+//! checksums. Before the engine meets a mutant, the reader reads it on its own and the container's counts of the read are held
+//! (`held_to_its_counts`): linear in the file (a scan for the end record of at most 65,536 places, no more rows than the file has room for, no more
+//! bytes of names than the file holds). `DIACRAFT_DOOR_CASES=5000` looks further; `DIACRAFT_DOOR_CASE=17 DIACRAFT_DOOR_DUMP=1` replays one case and
+//! keeps its file. `docs/testing.md`, "Hostile-file sweeps".
 
 use std::sync::Arc;
 

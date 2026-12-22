@@ -1,3 +1,6 @@
+use std::sync::Arc;
+
+use super::*;
 
 // ---- a text inherited from a master ------------------------------------------------------------------------------------------------------
 
@@ -58,6 +61,7 @@ fn a_date_with_no_picture_and_a_value_with_no_text_say_nothing() {
     // A picture that is not one is no text, not a panic.
     assert_eq!(field_text(&text("x"), &"0".repeat(5_000), None), None);
 }
+
 fn addr(ix: u32, cell: &str) -> diacraft_doc::CellAddr {
     diacraft_doc::CellAddr::in_row("Field", None, RowKey::Ix(ix), cell)
 }
@@ -85,6 +89,7 @@ fn instance(parts: Vec<TextPart>, rows: &[(u32, &str, &str, &str, &str)], own: V
 fn shown_on(doc: &Document) -> Vec<String> {
     let res = Resolver::new(doc);
     let at = doc.find_shape(Owner::Page(1), 10).expect("the instance");
+    let parts = res.master_step(&at).ok().flatten().and_then(|step| res.shape(&step.shape)).and_then(|m| m.text.clone()).expect("the master's text");
     inherited_parts(&res, &at, &parts.parts)
         .iter()
         .filter_map(|p| match p {

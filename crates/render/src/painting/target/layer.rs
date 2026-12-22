@@ -1,3 +1,12 @@
+//! A masked layer ([`Target::push_mask`](crate::painting::target::Target::push_mask)): what a glow, soft edges, a reflection and an inner shadow are drawn in.
+
+use kurbo::{Affine, Rect};
+
+use crate::frames::limits::COORD_LIMIT_PX;
+
+use super::LayerPixels;
+
+/// A masked layer ([`Target::push_mask`](crate::painting::target::Target::push_mask)): what a glow, soft edges, a reflection and an inner shadow are drawn in.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Layer {
     /// The part of the paper, in paper inches, the layer can paint in.
@@ -37,4 +46,3 @@ impl Layer {
         Some(LayerPixels { x: x0 as i32, y: y0 as i32, width: (x1 - x0) as u32, height: (y1 - y0) as u32 })
     }
 }
-

@@ -185,9 +185,9 @@ impl Reader<'_> {
             _ => true,
         }
     }
+}
+
 /// An element that holds only text.
 const fn leaf(name: &'static str) -> Carried {
     Carried { name, attributes: &[], children: &[] }
-}
-
 }

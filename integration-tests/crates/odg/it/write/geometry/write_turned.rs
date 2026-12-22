@@ -1,4 +1,4 @@
-//! Item 3: a new shape that is turned or flipped is written, where it was
+//! A new shape that is turned or flipped is written, where it was
 //! refused ("a new shape that is turned or flipped (written with a later task)").
 //!
 //! A turned shape is `svg:width`, `svg:height` and `draw:transform="rotate (<radians>) translate (<x> <y>)"` with no `svg:x` or `svg:y`, as LibreOffice writes it; a
@@ -10,15 +10,16 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Shape, Value};
 use diacraft_odg::WriteError;
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Open, custom, open, part, real};
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Open, custom, open, part, real};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 /// The shape a case writes, saved, and what the file holds of it.
 struct Case {
     saved: diacraft_odg::Written,
     open: Open,
     shape: Shape,
+}
 
 fn page() -> Open {
     open(&Drawing::a4().page(&custom("s1", "1cm")))
@@ -68,7 +69,6 @@ fn element(content: &str) -> String {
     let start = content.rfind("<draw:custom-shape ").expect("a custom shape");
     let end = content[start..].find("</draw:custom-shape>").unwrap();
     content[start..start + end].to_owned()
-}
 }
 
 fn save(mut shape: Shape, set: impl Fn(&mut Shape)) -> Case {

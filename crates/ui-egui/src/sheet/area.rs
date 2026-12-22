@@ -1,4 +1,4 @@
-//! The sheet area and the bar under the ribbon (design 5.2, 5.3).
+//! The sheet area and the bar under the ribbon.
 //!
 //! The area is **docked with the drawing**: **below** it by default, taking 45% of the middle band's height with a splitter between them (the drawing keeps at
 //! least 120 points and the sheet 160), **beside** it at the right (left of the task panes), or **filling** the band, with a tab for the drawing's page at the left of the sheet tabs to
@@ -16,12 +16,13 @@ use super::view::Sel;
 use super::{Dock, gone_words};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
 
 /// The height of the footer, in points.
 const FOOTER_H: f32 = 22.0;
 
+/// The least the sheet is tall, and the least the drawing keeps, in points.
 const SHEET_MIN: f32 = 160.0;
 const DRAWING_MIN: f32 = 120.0;
 
@@ -32,8 +33,6 @@ const NARROW_BAND: f32 = 640.0;
 /// The drawing's rulers and page tabs sit in the band as well: the room the drawing keeps is that and its least.
 const DRAWING_FRAME: f32 = 22.0 + 28.0;
 
-/// The dock that is drawn for the one chosen, in a band `band_width` points wide: Beside is shown as Below in a narrow band.
-pub fn dock_for(chosen: Dock, band_width: f32) -> Dock {
 /// What the presses in the list asked for in a frame.
 struct GridActs {
     select: Option<Sel>,
@@ -47,7 +46,6 @@ impl GridActs {
     }
 }
 
-/// The least the sheet is tall, and the least the drawing keeps, in points (design 5.2).
 impl DiacraftApp {
     /// The page the drawing area shows, by its name: the drawing's tab in Fill.
     fn sheet_drawing_name(&mut self) -> String {
@@ -254,7 +252,7 @@ impl DiacraftApp {
         }
     }
 
-    /// The words of a sheet whose object is gone, and a button that closes its tab (design 5.1).
+    /// The words of a sheet whose object is gone, and a button that closes its tab.
     fn sheet_gone(&mut self, ui: &mut Ui, t: &Tokens, list: Rect, notes: &mut Vec<Note>) {
         let words = self.ui.sheet.tabs.get(self.ui.sheet.active).map_or("", |tab| gone_words(&tab.place));
         let centre = list.center();
@@ -346,26 +344,29 @@ impl DiacraftApp {
     }
 }
 
+/// The dock that is drawn for the one chosen, in a band `band_width` points wide: Beside is shown as Below in a narrow band.
+pub(crate) fn dock_for(chosen: Dock, band_width: f32) -> Dock {
     if chosen == Dock::Beside && band_width < NARROW_BAND { Dock::Below } else { chosen }
 }
 
 /// The height the sheet is given at first in a band `band` points tall, and the most it may be given: 45% of the band and no less than 160 points, and the drawing keeps 120.
-pub fn below_sizes(band: f32) -> (f32, f32) {
+pub(crate) fn below_sizes(band: f32) -> (f32, f32) {
     let band = if band.is_finite() { band.max(0.0) } else { 0.0 };
     let most = (band - DRAWING_MIN - DRAWING_FRAME).max(SHEET_MIN);
     ((band * SHARE).clamp(SHEET_MIN, most), most)
 }
 
 /// The width the sheet is given at first beside the drawing in a band `band` wide, and the most it may be given.
-pub fn beside_sizes(band: f32) -> (f32, f32) {
+pub(crate) fn beside_sizes(band: f32) -> (f32, f32) {
     let band = if band.is_finite() { band.max(0.0) } else { 0.0 };
     let most = (band - 240.0).max(320.0);
     ((band * SHARE).clamp(320.0, most), most)
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/sheet/area/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/ui-egui/src/sheet/area/kani_k23.rs"]
 mod kani_k23;

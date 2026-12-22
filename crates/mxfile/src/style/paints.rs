@@ -1,3 +1,7 @@
+//! The colours of a cell, resolved (S-R17): `None` is no colour (no fill, no line, no text colour).
+
+use super::{Colour, Key};
+
 /// The colours of a cell, resolved (S-R17): `None` is no colour (no fill, no line, no text colour).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Paints {
@@ -32,4 +36,3 @@ impl Paints {
         }
     }
 }
-

@@ -1,25 +1,21 @@
 //! `diacraft-cli export`: one page of a drawing as a PNG, an SVG or a PDF, or every page as one web page (`.html`) or one presentation (`.pptx`).
 //!
-//! **The drawing is read as `file.open` reads it** (`diacraft_engine::file::read_drawing_stamped`, then the reader of the format), so a file that cannot
-//! be opened is the same error in words, with the kind of trouble and never the path. **The page is drawn as the window draws it**, through
-//! `diacraft_render`'s walk, so what the export leaves out or draws by a stand-in is the window's own list, printed.
+//! The drawing is read as `file.open` reads it (`diacraft_engine::file::read_drawing_stamped`, then the format's reader), so a file that
+//! cannot be opened gives the same words, with the kind of trouble and never the path. The page is drawn through `diacraft_render`'s walk,
+//! as the window draws it, so what the export leaves out or draws by a stand-in is the window's own list.
 //!
-//! **Where it writes.** Exactly where `--out` says: this command line has no granted folders (the automation roots of gaps A2 are `mcp`'s and the
-//! control channel's: they keep the engine's `file.export` and the MCP tools, which write for a client that was not the one who typed the path, to the folders a person grants). The file is written whole
-//! or not at all (`craft_atomic`: a temporary file beside it, then a rename), so a failure leaves any file that was there as it was, and
-//! `--out` is never the drawing itself.
-//!
-//! **An Excalidraw scene** (`.excalidraw`, `.excalidraw.png`, `.excalidraw.svg`) is one page, written by the engine's `file.export`; after its line the sentences of what the file could not keep go to
-//! standard error, one a line, in the engine's words.
-//!
-//! **`convert` to a picture type, a scene or a presentation** goes through this path: [`make`] is the read, the draw and the write, and `convert` adds the type of the drawing to the line.
+//! The file goes exactly where `--out` says, whole or not at all (`craft_atomic`), and never over the drawing. The command line has no granted
+//! folders: the automation roots guard `mcp` and the control channel, whose clients did not type the path. An Excalidraw scene is one page,
+//! written by the engine's `file.export`. A `convert` to a picture, a scene or a presentation comes through [`make`].
 
 use std::path::Path;
 
 use craft_atomic::atomic_write;
 use diacraft_color::Rgba;
+use diacraft_doc::{Document, Page};
 use diacraft_engine::drawiofile::written::{self, Written};
 use diacraft_engine::file::{package_file_cap, read_drawing_stamped};
+use diacraft_engine::import::Imported;
 use diacraft_engine::presentation;
 use diacraft_engine::shown;
 use diacraft_engine::webpage::{self, Failure as Failure_, Pick, Request};
@@ -58,49 +54,59 @@ pub fn make(args: &ExportArgs) -> Result<(Value, Option<String>), Failure> {
     let limits = Limits::default();
     let (bytes, _) = read_drawing_stamped(Path::new(&args.file), package_file_cap(&limits))
         .map_err(|e| Failure::Message(format!("cannot read the drawing: {e}")))?;
+    let (mut doc, input, imported_notes) = read_drawing(&bytes, &args.file, &limits)?;
     drop(bytes);
     // An SVG or WebP picture is drawn through the PNG that stands for it, which a session makes at its open.
     diacraft_engine::draw_stand_ins(&mut doc);
     // A web page is every page, not one: its own path.
     if args.format == Format::Html {
-        refuse_the_drawing_itself(&args.file, &args.out)?;
-        return make_web_page(args, &doc).map(|mut line| {
+        return make_web_page_answer(args, &doc, input, imported_notes);
+    }
+    if args.format == Format::Pptx {
+        return make_presentation_answer(args, &doc, input, imported_notes);
+    }
+    let (page, exported) = render_picture(args, &doc)?;
+    let line = write_picture_line(args, page, &exported, imported_notes)?;
+    Ok((line, input))
+}
+
+/// The file's own bytes decide, as for `file.open`, and in its order: a `.diacraft` file is read by its own reader (within what the process leaves of the memory budget), then an
+/// OpenDocument drawing, then a draw.io file (finished as `file.open` finishes it), then a scene JSON file and a legacy XML drawing (finished the same way), then an SVG or SVGZ (the new drawing `file.open` makes of it), then a DOT graph, then a GraphML graph, then a BPMN process model, then a Mermaid flowchart, then a VSDX package.
+fn read_drawing(bytes: &[u8], file: &str, limits: &Limits) -> Result<(Document, Option<String>, Option<Imported>), Failure> {
     let cannot = |e: &dyn std::fmt::Display| Failure::Message(format!("cannot open the drawing: {}", shown(&e.to_string(), MOST_SHOWN)));
-    // The file's own bytes decide, as for `file.open`, and in its order: a `.diacraft` file is read by its own reader (within what the process leaves of the memory budget), then an
-    // OpenDocument drawing, then a draw.io file (finished as `file.open` finishes it), then a scene JSON file and a legacy XML drawing (finished the same way), then an SVG or SVGZ (the new drawing `file.open` makes of it), then a DOT graph, then a GraphML graph, then a BPMN process model, then a Mermaid flowchart, then a VSDX package.
-    let name = Path::new(&args.file).file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let name = Path::new(file).file_name().and_then(|n| n.to_str()).unwrap_or_default();
     let mut imported_notes = None;
-    let (mut doc, input) = if diacraft_engine::nativefile::sniff(&bytes).is_some() {
+    let (doc, input) = if diacraft_engine::nativefile::sniff(bytes).is_some() {
         let limits = diacraft_engine::nativefile::Limits::beside(diacraft_engine::memory::held());
-        let read = diacraft_engine::nativefile::read_native(&bytes, &limits).map_err(|e| cannot(&e))?;
+        let read = diacraft_engine::nativefile::read_native(bytes, &limits).map_err(|e| cannot(&e))?;
         (read.doc, Some(diacraft_engine::nativefile::variant_word(read.opened.kind)))
-    } else if diacraft_odg::sniff(&bytes).is_some() {
-        let (doc, _report) = diacraft_engine::odgfile::read_odg(&bytes, &diacraft_odg::Limits::default()).map_err(|e| cannot(&e))?;
+    } else if diacraft_odg::sniff(bytes).is_some() {
+        let (doc, _report) = diacraft_engine::odgfile::read_odg(bytes, &diacraft_odg::Limits::default()).map_err(|e| cannot(&e))?;
         (doc, Some("odg"))
-    } else if let Some((doc, _imported)) = diacraft_engine::drawiofile::read_unattended(&bytes, name).map_err(|e| cannot(&e))? {
+    } else if let Some((doc, _imported)) = diacraft_engine::drawiofile::read_unattended(bytes, name).map_err(|e| cannot(&e))? {
         (doc, Some("drawio"))
-    } else if let Some((doc, imported)) = diacraft_engine::scenejsonfile::read_unattended(&bytes, name).map_err(|e| cannot(&e))? {
+    } else if let Some((doc, imported)) = diacraft_engine::scenejsonfile::read_unattended(bytes, name).map_err(|e| cannot(&e))? {
         imported_notes = Some(imported.without_cases());
         (doc, Some("excalidraw"))
-    } else if let Some((doc, imported)) = diacraft_engine::legacyxmlfile::read_unattended(&bytes, name).map_err(|e| cannot(&e))? {
+    } else if let Some((doc, imported)) = diacraft_engine::legacyxmlfile::read_unattended(bytes, name).map_err(|e| cannot(&e))? {
         imported_notes = Some(imported.without_cases());
         (doc, Some(diacraft_engine::legacyxmlfile::variant_of(name)))
-    } else if let Some(doc) = diacraft_engine::svgfile::read_unattended(&bytes, name).map_err(|e| cannot(&e))? {
+    } else if let Some(doc) = diacraft_engine::svgfile::read_unattended(bytes, name).map_err(|e| cannot(&e))? {
         (doc, Some("svg"))
-    } else if let Some((doc, imported)) = diacraft_engine::dotfile::read_unattended(&bytes, name).map_err(|e| cannot(&e))? {
+    } else if let Some((doc, imported)) = diacraft_engine::dotfile::read_unattended(bytes, name).map_err(|e| cannot(&e))? {
         imported_notes = Some(imported.without_cases());
         (doc, Some("dot"))
-    } else if let Some((doc, imported)) = diacraft_engine::graphmlfile::read_unattended(&bytes, name).map_err(|e| cannot(&e))? {
+    } else if let Some((doc, imported)) = diacraft_engine::graphmlfile::read_unattended(bytes, name).map_err(|e| cannot(&e))? {
         imported_notes = Some(imported.without_cases());
         (doc, Some("graphml"))
-    } else if let Some((doc, imported)) = diacraft_engine::bpmnfile::read_unattended(&bytes, name).map_err(|e| cannot(&e))? {
+    } else if let Some((doc, imported)) = diacraft_engine::bpmnfile::read_unattended(bytes, name).map_err(|e| cannot(&e))? {
         imported_notes = Some(imported.without_cases());
         (doc, Some("bpmn"))
-    } else if let Some((doc, imported)) = diacraft_engine::mermaidfile::read_unattended(&bytes, name).map_err(|e| cannot(&e))? {
+    } else if let Some((doc, imported)) = diacraft_engine::mermaidfile::read_unattended(bytes, name).map_err(|e| cannot(&e))? {
         imported_notes = Some(imported.without_cases());
         (doc, Some("mermaid"))
     } else {
-        let (doc, report) = diacraft_vsdx::read(&bytes, &limits).map_err(|e| {
+        let (doc, report) = diacraft_vsdx::read(bytes, limits).map_err(|e| {
             let extension = Path::new(name).extension().and_then(|extension| extension.to_str());
             match diacraft_engine::legacyxmlfile::no_xml_words(e.class(), extension) {
                 Some(words) => cannot(&words),
@@ -109,20 +115,41 @@ pub fn make(args: &ExportArgs) -> Result<(Value, Option<String>), Failure> {
         })?;
         (doc, report.variant.map(|variant| variant.extension()))
     };
+    Ok((doc, input.map(str::to_owned), imported_notes))
+}
+
+/// The web page of `doc`, with what the open left out when it was imported.
+fn make_web_page_answer(
+    args: &ExportArgs,
+    doc: &Document,
+    input: Option<String>,
+    imported_notes: Option<Imported>,
+) -> Result<(Value, Option<String>), Failure> {
+    refuse_the_drawing_itself(&args.file, &args.out)?;
+    let mut line = make_web_page(args, doc)?;
     if let Some(imported) = &imported_notes {
         line["imported"] = imported.to_json();
     }
-            (line, input.map(str::to_owned))
-        });
-    }
-    if args.format == Format::Pptx {
-        refuse_the_drawing_itself(&args.file, &args.out)?;
-        let mut line = make_presentation(args, &doc)?;
+    Ok((line, input))
+}
+
+/// The presentation of `doc`, with what the open left out when it was imported.
+fn make_presentation_answer(
+    args: &ExportArgs,
+    doc: &Document,
+    input: Option<String>,
+    imported_notes: Option<Imported>,
+) -> Result<(Value, Option<String>), Failure> {
+    refuse_the_drawing_itself(&args.file, &args.out)?;
+    let mut line = make_presentation(args, doc)?;
     if let Some(imported) = &imported_notes {
         line["imported"] = imported.to_json();
     }
-        return Ok((line, input.map(str::to_owned)));
-    }
+    Ok((line, input))
+}
+
+/// The page `--page` picks, and its picture drawn in the format asked for.
+fn render_picture<'a>(args: &ExportArgs, doc: &'a Document) -> Result<(&'a Page, Exported), Failure> {
     let count = doc.pages.len();
     // `--page N` is the page's number (public issue #19): the foreground pages first, in the order the file lists them, then the background pages, as the tabs show them and
     // `document.inspect` lists them. A file lists its background pages first, so the place in the file's list would draw the frame for `--page 1`. A page not asked for is page 1, the first
@@ -141,16 +168,20 @@ pub fn make(args: &ExportArgs) -> Result<(Value, Option<String>), Failure> {
     // A PNG is drawn on the machine's cores less one (`DIACRAFT_THREADS` says otherwise); the picture is the same bytes at any count.
     renderer.set_parallel(Parallel::with_threads(default_threads()));
     let made: Result<Exported, ExportError> = match args.format {
-        Format::Png => export_png(&mut renderer, &doc, page.id, args.dpi.unwrap_or(DEFAULT_DPI)),
-        Format::Svg => diacraft_svg::export_page(&mut renderer, &doc, page.id, &SvgOptions { paper, text, title, ..SvgOptions::default() }),
-        Format::Pdf => diacraft_pdf::export_page(&mut renderer, &doc, page.id, &PdfOptions { paper, text, title, ..PdfOptions::default() }),
-        // A web page and a presentation are made above, each by its own path: every page, not one.
-        Format::Html | Format::Pptx => Err(ExportError::Encode("this type is not the picture of one page".to_owned())),
-        Format::Excalidraw(_) => return scene(args),
+        Format::Png => export_png(&mut renderer, doc, page.id, args.dpi.unwrap_or(DEFAULT_DPI)),
+        Format::Svg => diacraft_svg::export_page(&mut renderer, doc, page.id, &SvgOptions { paper, text, title, ..SvgOptions::default() }),
+        Format::Pdf => diacraft_pdf::export_page(&mut renderer, doc, page.id, &PdfOptions { paper, text, title, ..PdfOptions::default() }),
+        // A web page, a presentation and a scene are made by their own paths: every page, not one.
+        Format::Html | Format::Pptx | Format::Excalidraw(_) => Err(ExportError::Encode("this type is not the picture of one page".to_owned())),
     };
     let exported = made.map_err(|e| Failure::Message(e.to_string()))?;
-    atomic_write(Path::new(&args.out), &exported.bytes).map_err(|e| Failure::Message(format!("cannot write the file: {}", describe(&e))))?;
+    Ok((page, exported))
+}
 
+/// Writes the picture `exported` of `page` and returns its line.
+fn write_picture_line(args: &ExportArgs, page: &Page, exported: &Exported, imported_notes: Option<Imported>) -> Result<Value, Failure> {
+    diacraft_engine::prefs::written(atomic_write(Path::new(&args.out), &exported.bytes))
+        .map_err(|e| Failure::Message(format!("cannot write the file: {}", describe(&e))))?;
     let skipped: Vec<Value> =
         exported.skipped.iter().map(|s| json!({"kind": format!("{:?}", s.kind), "count": s.count, "first": shown(&s.first, MOST_SHOWN)})).collect();
     let mut line = json!({
@@ -165,7 +196,7 @@ pub fn make(args: &ExportArgs) -> Result<(Value, Option<String>), Failure> {
     if let Some(imported) = imported_notes {
         line["imported"] = imported.to_json();
     }
-    Ok((line, input.map(str::to_owned)))
+    Ok(line)
 }
 
 /// One page as an Excalidraw scene, alone or inside its picture (`--out x.excalidraw`, `.excalidraw.png`, `.excalidraw.svg`): the engine's own `file.open` and `file.export`, whose answer the line
@@ -220,8 +251,10 @@ fn make_web_page(args: &ExportArgs, doc: &diacraft_doc::Document) -> Result<Valu
     // The faces `main` read once for the run, as the pictures draw in them.
     let mut renderer = Renderer::with_shared_fonts(diacraft_engine::measure::renderer_fonts());
     renderer.set_parallel(Parallel::with_threads(default_threads()));
-    let made = webpage::make(doc, &mut renderer, &Request { pick, title: &title, details: true, text }).map_err(said)?;
-    atomic_write(Path::new(&args.out), &made.bytes).map_err(|e| Failure::Message(format!("cannot write the file: {}", describe(&e))))?;
+    let made =
+        webpage::make(doc, &mut renderer, &Request { pick, title: &title, details: true, text, max_time: webpage::MAX_EXPORT_TIME }).map_err(said)?;
+    diacraft_engine::prefs::written(atomic_write(Path::new(&args.out), &made.bytes))
+        .map_err(|e| Failure::Message(format!("cannot write the file: {}", describe(&e))))?;
     let pages: Vec<Value> = made.pages.iter().map(|(id, name)| json!({"id": id, "name": shown(name, MOST_SHOWN)})).collect();
     let skipped: Vec<Value> =
         made.skipped.iter().map(|s| json!({"kind": format!("{:?}", s.kind), "count": s.count, "first": shown(&s.first, MOST_SHOWN)})).collect();
@@ -244,9 +277,14 @@ fn make_presentation(args: &ExportArgs, doc: &diacraft_doc::Document) -> Result<
     let mut renderer = Renderer::with_shared_fonts(diacraft_engine::measure::renderer_fonts());
     renderer.set_parallel(Parallel::with_threads(default_threads()));
     // The clock of a session, which `SOURCE_DATE_EPOCH` sets as it does for a save.
-    let request = presentation::Request { pick: one.as_ref().map_or(Pick::All, |id| Pick::Only(id)), at: crate::new_session().now() };
+    let request = presentation::Request {
+        pick: one.as_ref().map_or(Pick::All, |id| Pick::Only(id)),
+        at: crate::new_session().now(),
+        max_time: webpage::MAX_EXPORT_TIME,
+    };
     let made = presentation::make(doc, &mut renderer, &request).map_err(said)?;
-    atomic_write(Path::new(&args.out), &made.bytes).map_err(|e| Failure::Message(format!("cannot write the file: {}", describe(&e))))?;
+    diacraft_engine::prefs::written(atomic_write(Path::new(&args.out), &made.bytes))
+        .map_err(|e| Failure::Message(format!("cannot write the file: {}", describe(&e))))?;
     Ok(made.answer(&args.out))
 }
 

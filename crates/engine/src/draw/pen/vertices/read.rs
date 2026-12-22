@@ -1,14 +1,20 @@
 //! Reading the geometry of one shape for an edit of its points: the sections and rows in the shape's own frame, where each row ends, what each cell holds that an edit would
 //! overwrite (a `GUARD`, or a formula of another cell), and why the shape, a section or a row may not be edited at all.
 
+mod sec;
+mod vr;
+
+pub(crate) use sec::Sec;
+pub(crate) use vr::Vr;
+
 use diacraft_doc::{CellAddr, Document, EffectiveRow, FormulaSlot, Resolved, RowKey, ShapeRef, SheetRef};
 use diacraft_formula::Expr;
 use diacraft_geom::GeomRow;
 use kurbo::{Affine, Point, Size};
 
-use crate::draw::pen::edit::{MAX_CONTINUED_ROWS, end_of};
+use crate::draw::pen::edit::MAX_CONTINUED_ROWS;
 use crate::draw::protect::{CLEAR_LOCK, name_of};
-use crate::draw::shapeops::{CRow, MAX_SECTIONS_PER_SHAPE, carry, why_not};
+use crate::draw::shapeops::{MAX_SECTIONS_PER_SHAPE, carry, why_not};
 use crate::draw::{Pose, Problem, Reader, require_shape, units_per_inch};
 
 /// The most rows of one shape an edit reads or lists: the cap.
@@ -53,6 +59,8 @@ enum Read {
     Infinite,
     /// A row the renderer leaves out, or one keyed by name.
     Unreadable,
+}
+
 impl Model {
     pub(crate) fn size(&self) -> Size {
         Size::new(self.size.0, self.size.1)
@@ -283,8 +291,6 @@ fn tied_cells(row: &EffectiveRow<'_>, section: u32, first: u32) -> Vec<&'static 
             })
         })
         .collect()
-}
-
 }
 
 /// A row as the shape's own frame has it. `first` is the `IX` of the first row of its section, when the row is not that one.

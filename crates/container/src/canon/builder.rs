@@ -1,10 +1,34 @@
+//! The builder of one side's canonical tree: the namespaces in force, the qualified values expanded so far and the names a reference may name.
+
+mod plain;
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+
+use crate::limits::XML_DEPTH_CEILING;
+use crate::work::Work;
+use crate::xml::{El, Node, XmlError};
+
+use super::names;
+use super::{
+    Ctx, Hash, Item, KeyFold, KeyedEl, MAX_QUALIFIED_BYTES, Name, Para, Placed, QKind, QName, QUIET, RUN_CLOSE, RUN_OPEN, Refusal, Rules, Txt, Val,
+    XML_NAMESPACE, attribute_breaks, element_name_breaks, is_space, read_number,
+};
+
 /// The OpenDocument text namespace, whose `text:s` and `text:c` the paragraph rule reads.
 pub const ODF_TEXT_NAMESPACE: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
+
 /// Opens a name or a prefix in a value that nothing in scope binds.
 const UNBOUND: char = '\u{3}';
 
 /// An element in its canonical form: names expanded, attributes sorted, text joined and normalised, keyed children set apart and sorted.
 #[derive(Debug)]
+pub(super) struct Canon<'a> {
+    pub(super) name: QName<'a>,
+    pub(super) attrs: Vec<CAttr<'a>>,
+    pub(super) items: Vec<Item<'a>>,
+    pub(super) keyed: Vec<KeyedEl<'a>>,
+    pub(super) hash: u64,
 }
 
 /// What a child of an element is before it is built.
@@ -14,16 +38,24 @@ enum Seg<'a> {
     Pi(&'a str, &'a str),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct CAttr<'a> {
+    pub(super) name: QName<'a>,
+    pub(super) val: Val<'a>,
+    /// Counts as nothing when only the second document has it ([`Rules::ignored_when_extra`]): not in the hash that aligns the children.
+    pub(super) quiet: bool,
 }
 
 /// How the children of one parent are placed ([`Rules::placed`]): the entry, and which children it reads.
 #[derive(Clone, Copy)]
+pub(super) struct Placing<'r> {
     rule: &'r Placed,
     mode: Mode,
 }
 
 /// Which children of a parent have the place they leave out read ([`Placed`]).
 #[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Mode {
     /// Every child of the name (a kind in [`Placed::always`]).
     Always,
     /// Only a child that has no name ([`Placed::named_by`]): any other kind.
@@ -32,22 +64,35 @@ enum Seg<'a> {
 
 /// An element that is about to have its children built: its name, and how they are placed.
 #[derive(Clone, Copy)]
+pub(super) struct Parent<'r, 'a> {
+    name: QName<'a>,
+    placing: Option<Placing<'r>>,
+}
+
+pub(super) struct Builder<'r, 'a, 'w> {
     rules: &'r Rules,
     /// Prefix (empty for the default namespace) to the URIs it is bound to, innermost last.
     scopes: HashMap<&'a str, Vec<&'a str>>,
     /// Bytes the qualified values have expanded to so far, on this side of this part ([`MAX_QUALIFIED_BYTES`]).
+    pub(super) qualified: u64,
+    pub(super) work: &'w mut Work,
     /// What [`Rules::free_names`] found for this side: the children of the container, built, and the definitions a reference may name ([`names`]). None: every name as written.
     naming: Option<names::Naming<'a>>,
     /// How many elements of [`FreeNames::scopes`] the walk is inside: a reference there is not read.
     frozen: usize,
     /// Whether an element the walk read breaks a constraint of XML Namespaces 1.0 ([`element_breaks`]): the part is then not one the rules can read, and is compared as bytes.
+    pub(super) breaks: bool,
+}
+type Children<'a> = (Vec<Item<'a>>, Vec<KeyedEl<'a>>);
 
 impl<'r, 'a, 'w> Builder<'r, 'a, 'w> {
     /// A builder with every name as written.
+    pub(super) fn new(rules: &'r Rules, work: &'w mut Work) -> Builder<'r, 'a, 'w> {
         Builder { rules, scopes: HashMap::new(), qualified: 0, work, naming: None, frozen: 0, breaks: false }
     }
 
     /// A builder that reads names as `naming` says ([`names::resolve`]), the qualified values it already expanded counted, and what the definitions it built broke known.
+    pub(super) fn with_naming(rules: &'r Rules, work: &'w mut Work, naming: Option<names::Naming<'a>>) -> Builder<'r, 'a, 'w> {
         let qualified = naming.as_ref().map_or(0, |n| n.qualified);
         let breaks = naming.as_ref().is_some_and(|n| n.breaks);
         Builder { rules, scopes: HashMap::new(), qualified, work, naming, frozen: 0, breaks }
@@ -55,6 +100,7 @@ impl<'r, 'a, 'w> Builder<'r, 'a, 'w> {
 
     /// Binds what `el` declares for the walk of its content, and gives the prefixes it bound, for [`Builder::unbind`]. Notes whether `el` breaks a constraint of XML
     /// Namespaces 1.0 ([`element_breaks`]), in the same pass over its attributes.
+    pub(super) fn bind(&mut self, el: &'a El) -> Vec<&'a str> {
         let mut bound = Vec::new();
         self.breaks |= element_name_breaks(&el.name);
         for (k, v) in &el.attrs {
@@ -67,6 +113,7 @@ impl<'r, 'a, 'w> Builder<'r, 'a, 'w> {
         bound
     }
 
+    pub(super) fn unbind(&mut self, bound: Vec<&'a str>) {
         for prefix in bound {
             if let Some(stack) = self.scopes.get_mut(prefix) {
                 stack.pop();
@@ -74,6 +121,11 @@ impl<'r, 'a, 'w> Builder<'r, 'a, 'w> {
         }
     }
 
+    pub(super) fn steps(&mut self, n: usize) {
+        Work::add(&mut self.work.canon_steps, n);
+    }
+
+    pub(super) fn bytes(&mut self, n: usize) {
         Work::add(&mut self.work.canon_bytes, n);
     }
 
@@ -82,6 +134,7 @@ impl<'r, 'a, 'w> Builder<'r, 'a, 'w> {
     }
 
     /// The expanded name of the element `el`, read through its own declarations first, then the ones in force where it stands.
+    pub(super) fn expand_with(&self, el: &'a El, name: &'a str) -> QName<'a> {
         self.expand_in(&[el], name)
     }
 
@@ -113,6 +166,7 @@ impl<'r, 'a, 'w> Builder<'r, 'a, 'w> {
     }
 
     /// The expanded name of an element or an attribute written `name`.
+    pub(super) fn expand(&self, name: &'a str, attribute: bool) -> QName<'a> {
         match name.split_once(':') {
             None if attribute => QName { ns: "", local: name },
             None => QName { ns: self.lookup("").unwrap_or(""), local: name },
@@ -194,6 +248,7 @@ impl<'r, 'a, 'w> Builder<'r, 'a, 'w> {
                 continue;
             }
             let name = self.expand(k, true);
+            // An attribute the format says counts as nothing (such as `office:version`) is no part of what the element is compared by.
             if self.rules.ignored_attributes.iter().any(|n| name.is(n)) {
                 continue;
             }
@@ -228,6 +283,7 @@ impl<'r, 'a, 'w> Builder<'r, 'a, 'w> {
     }
 
     /// `el` in its canonical form. `depth` is the element's own depth, and the tree the parser gave is never past the ceiling.
+    pub(super) fn build(&mut self, el: &'a El, ctx: Ctx, depth: usize) -> Result<Canon<'a>, Refusal> {
         if depth > XML_DEPTH_CEILING {
             return Err(XmlError::TooDeep { limit: XML_DEPTH_CEILING }.into());
         }
@@ -283,6 +339,7 @@ impl<'r, 'a, 'w> Builder<'r, 'a, 'w> {
         out
     }
 
+    fn children(&mut self, el: &'a El, name: QName<'a>, ctx: Ctx, depth: usize) -> Result<Children<'a>, Refusal> {
         let para = self.rules.paragraphs.iter().any(|n| name.is(n));
         let inner = Ctx { in_para: ctx.in_para || para };
         let segs = self.segments(el);
@@ -377,6 +434,7 @@ impl<'r, 'a, 'w> Builder<'r, 'a, 'w> {
     /// A comment is no content. Read on the tree the parser gave, so a child that the rule itself leaves out still counts as a child: only a container
     /// that was written empty is one. Counted by what it looks at: it stops at the first thing that is content, so an element that holds a great deal costs
     /// a few steps, and one that holds nothing but a great deal of white space costs what that is.
+    pub(super) fn holds_nothing(&mut self, e: &'a El, name: QName<'a>) -> bool {
         let (mut empty, mut looked, mut text) = (true, 1usize, 0usize);
         for (key, _) in &e.attrs {
             looked = looked.saturating_add(1);
@@ -397,6 +455,7 @@ impl<'r, 'a, 'w> Builder<'r, 'a, 'w> {
                             break;
                         }
                     }
+                    // A child that counts as nothing under this parent holds nothing (the rule's generator), read through the declarations of `e` and of the document.
                     Node::El(child) if self.is_ignored_in(name, child, e) => {}
                     Node::El(_) | Node::Pi { .. } => {
                         empty = false;
@@ -506,6 +565,10 @@ impl<'r, 'a, 'w> Builder<'r, 'a, 'w> {
     }
 }
 
+fn is_blank(s: &str) -> bool {
+    s.chars().all(is_space)
+}
+
 /// The prefix the attribute `key` declares (`""` for the default namespace, `xmlns`), or none for an attribute that is no declaration. `xmlns:` with nothing after the colon
 /// declares `""` too, as every reader of ours reads it; it is no name XML Namespaces 1.0 allows ([`attribute_breaks`]).
 fn declared_prefix(key: &str) -> Option<&str> {
@@ -598,6 +661,7 @@ fn with_attr<'a>(c: Canon<'a>, attr: CAttr<'a>) -> Canon<'a> {
 }
 
 /// The element with its hash.
+pub(super) fn seal<'a>(name: QName<'a>, attrs: Vec<CAttr<'a>>, items: Vec<Item<'a>>, keyed: Vec<KeyedEl<'a>>) -> Canon<'a> {
     let mut h = Hash::new(b'E');
     h.str(name.ns);
     h.str(name.local);
@@ -619,4 +683,3 @@ fn with_attr<'a>(c: Canon<'a>, attr: CAttr<'a>) -> Canon<'a> {
     }
     Canon { name, attrs, items, keyed, hash: h.finish() }
 }
-

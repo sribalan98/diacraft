@@ -1,7 +1,14 @@
+//! The map from a shape's own frame (drawing units) to the page (paper inches): an affine map, the shape's and its groups' poses and the drawing scale in one.
+
+use crate::draw::route::P;
+
 /// The map from a shape's own frame (drawing units) to the page (paper inches): an affine map, the shape's and its groups' poses and the drawing scale in one.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct LocalFrame {
     /// The page place of the frame's (0, 0), and where its x and y unit vectors go, in paper inches.
+    pub(super) origin: P,
+    pub(super) ex: P,
+    pub(super) ey: P,
 }
 
 impl LocalFrame {
@@ -23,3 +30,6 @@ impl LocalFrame {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/behavior/controls/local_frame/tests.rs"]
+mod tests;

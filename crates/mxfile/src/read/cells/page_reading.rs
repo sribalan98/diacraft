@@ -1,3 +1,9 @@
+//! A page being read: the read it belongs to, the page's name for the cases of its warnings, and the two warnings that count every cell of the page in one.
+
+use super::warn;
+use crate::read::decode::warn as file_warn;
+use crate::read::geom::{clamp_to, parse_px};
+use crate::report::{Reading, page_case};
 
 /// A page being read: the read it belongs to, the page's name for the cases of its warnings, and the two warnings that count every cell of the page in one.
 pub(crate) struct PageReading<'a, 'l> {

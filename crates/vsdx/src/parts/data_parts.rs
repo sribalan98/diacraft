@@ -1,15 +1,12 @@
 //! The forms of a package's data parts: what a connection says of the file a data set
-//! came from, and the ADO rowset that holds its rows. `read/data_sets.rs` reads the parts into [`diacraft_doc::data_sets`], and `write/data_sets.rs` writes them from it.
+//! came from, and the ADO rowset that holds its rows ([`Rowset`]). `read/data_sets.rs` reads the parts into [`diacraft_doc::data_sets`], and `write/beside_pages/data_sets.rs` writes them from it.
 //!
 //! **Opening a file never connects to, queries or reads what a connection names, and a connection string is never logged**: everything here reads text of the file and no
 //! other file. Every name and value is hostile: the counts are capped before they are kept, and nothing indexes by a number the file gave.
-//!
 //! * **A workbook's connection** is an OLE DB connection whose extended properties say `Excel`; its command selects one worksheet (a name that ends in `$`), range (the sheet, `$` and the
 //!   cells) or named range, in backquotes or brackets. A command of any other form makes the data set read only.
 //! * **A text file's connection** is one whose extended properties say `text`: the data source is the folder and the command's table the file's name, with the last point of the name
 //!   written as `#`. `FileName` names the file only when it is no connection file (`.odc`) and the data source and the table do not say otherwise.
-//! * **The rows** are an ADO persisted rowset: a schema with an `AttributeType` for each column, the first being the row's number (`c0`), and a `z:row` for each row with an attribute for each
-//!   value it has. A blank value is no attribute.
 
 use std::collections::{HashMap, HashSet};
 
@@ -56,6 +53,11 @@ pub(crate) struct Written {
     pub command: String,
 }
 
+// ------------------------------------------------------------------------------------------------------------ the rows
+
+/// A rowset as read: the heading of each column but the row number's, and the rows. The part is an ADO persisted rowset: a schema with an
+/// `AttributeType` for each column, the first being the row's number (`c0`), and a `z:row` for each row with an attribute for each value it has. A blank
+/// value is no attribute.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Rowset {
     pub headings: Vec<String>,
@@ -426,9 +428,6 @@ pub(crate) fn connection_still_says(connection: &Connection, command: Option<&st
     })
 }
 
-// ------------------------------------------------------------------------------------------------------------ the rows
-
-/// A rowset as read: the heading of each column but the row number's, and the rows.
 /// The rowset of a part's tree: `None` for a tree that is no rowset this reader takes (no schema, no row number column, a column or a row too many, or data that is not rows). The values are the
 /// attributes' texts; a value the row has no attribute for is blank.
 pub(crate) fn read_rowset(root: &El) -> Option<Rowset> {
@@ -497,8 +496,6 @@ pub(crate) fn read_rowset(root: &El) -> Option<Rowset> {
     Some(Rowset { headings, rows })
 }
 
-/// The rowset of the bytes of a part, for the fuzzer: what [`read_rowset`] makes of them within the default XML limits.
-#[cfg(feature = "test-support")]
 /// `text` with every character XML cannot hold made a space, and whether any was.
 pub(crate) fn xml_text(text: &str) -> (String, bool) {
     if first_bad_char(text).is_none() {
@@ -640,8 +637,9 @@ pub(crate) fn rowset_root(set: &DataSet) -> (El, bool) {
 }
 
 #[cfg(test)]
-mod tests {
-        for (file, table) in
-            [("costs.csv", "costs#csv"), ("a.b.csv", "a.b#csv"), ("a#b.csv", "a#b#csv"), ("x.tar.gz", "x.tar#gz"), ("costs", "costs")]
-        {
-}
+#[path = "../../../../unit-tests/crates/vsdx/src/parts/data_parts/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/vsdx/src/parts/data_parts/seams.rs"]
+pub(crate) mod seams;

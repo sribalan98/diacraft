@@ -1,81 +1,47 @@
-//! The part of SVG the icon importer reads from a **filled set**: an icon a drawing program saved as filled and stroked shapes of a
-//! few colours, with words for its label.
-//!
-//! **What is read.** The root `svg` and its `viewBox`; `g` and `a` (an `a` that links nowhere) as groups; `path`, `rect`, `circle` and `ellipse`, each
-//! filled, stroked or both; `text` and its `tspan` lines as labels; `transform` (`matrix`, `translate`, `scale`, `rotate`, `skewX`, `skewY`) on any of
-//! them; the paint of each, from presentation attributes and the `style` attribute: a colour of the list's `paints` (a colour of its `alike` list is
-//! drawn as the colour it names), `fill-rule`, a stroke's width, dashes, ends, joins and miter limit, and an opacity, a `display` or a `visibility`
-//! that shows a part whole or hides it. The editor's own markup (a `metadata` element, a `sodipodi:namedview`, attributes in the `inkscape:` and
-//! `sodipodi:` namespaces, an empty `defs`) is passed over, and so is a style property that changes nothing the importer draws (a font family, a
-//! line height, `marker: none`). **Everything else is refused in words**: another element or attribute, a gradient or a pattern, a clip or a mask, a
-//! part drawn half see-through, a colour the list does not name, a stroke under a transform that stretches one way more than the other, a label that
-//! is turned or holds no plain words.
-//!
-//! **What is made.** The picture as the list's `paints` stack it: for each paint, from the bottom one up, the area the picture shows in it as closed
-//! outlines. The bottom paint is the area all its parts cover; each paint above is the area where it is the last thing painted, so that the areas,
-//! laid one on another in the list's order, are the picture as the file paints it, whatever order it paints them in. A stroke is its outline (its
-//! dashes, ends and joins included), so every area is filled. The areas are worked out by `craft_pathops` on a box whose longer side is 1,000 units,
-//! and written as shares of the view box, y up, as the outline reader writes them. A label is its words, where their line starts or has its middle or
-//! end, its size and its paint.
-//!
-//! The input is hostile: its bytes, its XML nodes, its depth, its parts, the elements of their paths and of their dashes, and the outlines and rows of
-//! every area are capped, and no input makes the reader panic, loop or recurse past its depth.
+//! What the walk has read so far.
 
-use craft_pathops::{FillRule, try_boolean_n, try_outline_stroke};
+use super::{Anchor, EDITOR_NAMESPACES, Label, Paint, Rgb, SVG_NAMESPACE, XML_NAMESPACE, clip, colour, dashes, hex, length};
+use crate::generators::icons::filled::own::Own;
+use crate::generators::icons::filled::paints::Paints;
+use crate::generators::icons::filled::style::Style;
+use crate::generators::icons::svg;
+use crate::generators::icons::svg::{Pt, Run, Seg};
+use craft_geom::{FillRule, PathData};
+use craft_pathops::try_outline_stroke;
 use kurbo::{Affine, BezPath, Cap, Join, PathEl, Point};
 
-use super::svg::{self, Pt, Run, Seg};
 /// The deepest an element may be.
 const MAX_DEPTH: usize = 16;
+
 /// The most parts a file paints (a fill and a stroke are a part each), and the most labels.
 pub const MAX_PAINTS: usize = 64;
+
 pub const MAX_LABELS: usize = 4;
+
 /// The most characters of one label.
 pub const MAX_LABEL_CHARS: usize = 32;
+
 /// The most path elements of all the parts of a file before they are combined, the dashes of the strokes included.
 const MAX_ELEMENTS: usize = 4_096;
+
 /// The most outlines of the area of one paint, and the most rows they take (a run's first point counted with its segments).
 pub const MAX_CONTOURS: usize = 64;
+
 pub const MAX_LAYER_ROWS: usize = 400;
+
 /// The largest number of the linear part of a transform, and the smallest area it may leave of a unit square.
 const MAX_SCALE: f64 = 1.0e4;
+
 const MIN_AREA: f64 = 1.0e-9;
+
 /// How far two numbers of a transform may be and still be one (a share of its scale).
 const SAME_SCALE: f64 = 1.0e-6;
+
 /// The magic number of a quarter circle drawn as one cubic curve.
 const KAPPA: f64 = 0.552_284_749_830_793_4;
 
 /// How far a label advances per character, in ems: enough to keep a `tspan` without a position after the one before it.
 const LABEL_ADVANCE: f64 = 0.6;
-
-/// A colour: red, green and blue.
-pub type Rgb = [u8; 3];
-
-/// One icon of a filled set, read.
-    fn layer_of(&self, colour: Rgb) -> Option<usize> {
-struct Style {
-    fill: Paint,
-    fill_shown: bool,
-    fill_rule: FillRule,
-    stroke: Paint,
-    stroke_shown: bool,
-    stroke_width: f64,
-    dashes: Vec<f64>,
-    dash_offset: f64,
-    cap: Cap,
-    join: Join,
-    miter: f64,
-    visible: bool,
-    font_size: f64,
-    bold: bool,
-    anchor: Anchor,
-struct Own {
-    hidden_by_display: bool,
-    hidden_by_opacity: bool,
-    fn hidden(self) -> bool {
-        self.hidden_by_display || self.hidden_by_opacity
-    }
-}
 
 /// The properties that change nothing the importer draws, with the values they may have (`None`: any value).
 const PASSED_OVER: &[(&str, Option<&[&str]>)] = &[
@@ -132,24 +98,24 @@ const READ: [&str; 17] = [
 ];
 
 /// A part to combine: its outline in work units, the rule that says its inside, and the paint it is drawn in.
-struct Part {
-    path: BezPath,
-    rule: FillRule,
-    layer: usize,
+pub(super) struct Part {
+    pub(super) path: BezPath,
+    pub(super) rule: FillRule,
+    pub(super) layer: usize,
 }
 
 /// What the walk has read so far.
-struct Reader<'a> {
-    paints: &'a Paints,
+pub(super) struct Reader<'a> {
+    pub(super) paints: &'a Paints,
     /// The view box's width and height in work units: its longer side is [`WORK_SIDE`].
-    work: (f64, f64),
-    parts: Vec<Part>,
-    labels: Vec<Label>,
-    elements: usize,
+    pub(super) work: (f64, f64),
+    pub(super) parts: Vec<Part>,
+    pub(super) labels: Vec<Label>,
+    pub(super) elements: usize,
 }
 
 /// The attributes of one element: what it sets of the style, its transform, and its geometry numbers.
-struct Attributes<'a> {
+pub(super) struct Attributes<'a> {
     style: Style,
     own: Own,
     transform: Affine,
@@ -167,7 +133,7 @@ impl Reader<'_> {
     }
 
     /// The attributes of `node`, of which `geometry` names the numbers it may have, on the style `inherited`.
-    fn attributes<'n>(&self, node: roxmltree::Node<'n, '_>, inherited: &Style, geometry: &[&str]) -> Result<Attributes<'n>, String> {
+    pub(super) fn attributes<'n>(&self, node: roxmltree::Node<'n, '_>, inherited: &Style, geometry: &[&str]) -> Result<Attributes<'n>, String> {
         let mut style = inherited.clone();
         let mut own = Own::default();
         let mut transform_at = Affine::IDENTITY;
@@ -202,7 +168,7 @@ impl Reader<'_> {
     }
 
     /// Reads the elements inside `node`, drawn with `style` and placed by `place` (from their units to work units), `depth` deep.
-    fn children(&mut self, node: roxmltree::Node<'_, '_>, style: &Style, place: Affine, depth: usize) -> Result<(), String> {
+    pub(super) fn children(&mut self, node: roxmltree::Node<'_, '_>, style: &Style, place: Affine, depth: usize) -> Result<(), String> {
         if depth > MAX_DEPTH {
             return Err(format!("elements nested more than {MAX_DEPTH} deep are not read"));
         }
@@ -282,9 +248,8 @@ impl Reader<'_> {
                 out
             };
             self.spend(spine.elements().len())?;
-            let region = try_outline_stroke(&spine, style.stroke_width * scale, style.cap, style.join, style.miter)
-                .map_err(|e| format!("a stroke could not be outlined: {e}"))?;
-            self.add(region, FillRule::NonZero, c)?;
+            let region = try_outline_stroke(&PathData::from_bezpath(&spine), style.stroke_width * scale, style.cap, style.join, style.miter);
+            self.add(region.map_err(|e| format!("a stroke could not be outlined: {e}"))?.to_bezpath(), FillRule::NonZero, c)?;
         }
         Ok(())
     }
@@ -390,7 +355,7 @@ impl Reader<'_> {
 
 impl Reader<'_> {
     /// The closed outlines of an area, as shares of the view box: each ends exactly where it starts.
-    fn contours(&self, area: &BezPath, colour: Rgb) -> Result<Vec<Run>, String> {
+    pub(super) fn contours(&self, area: &BezPath, colour: Rgb) -> Result<Vec<Run>, String> {
         let too_many = || format!("the area painted #{} is more than {MAX_CONTOURS} outlines or {MAX_LAYER_ROWS} rows", hex(colour));
         let far = || format!("the area painted #{} reaches far outside the view box", hex(colour));
         let mut runs: Vec<Run> = Vec::new();
@@ -436,6 +401,8 @@ impl Reader<'_> {
         }
         Ok(runs)
     }
+}
+
 /// An opacity, which must show a part whole (1) or not at all (0).
 fn whole(text: &str, name: &str) -> Result<bool, String> {
     match svg::plain_number(text.trim()) {
@@ -729,10 +696,6 @@ fn rounded_rect(x: f64, y: f64, w: f64, h: f64, rx: f64, ry: f64) -> BezPath {
     out.curve_to((x, y + ry - ky), (x + rx - kx, y), (x + rx, y));
     out.close_path();
     out
-}
-
-    let inputs: Vec<(&BezPath, FillRule)> = reader.parts.iter().map(|p| (&p.path, p.rule)).collect();
-        let area = try_boolean_n(&inputs, shows).map_err(|e| format!("the parts painted #{} could not be combined: {e}", hex(*colour)))?;
 }
 
 /// A run that ends exactly where it starts: its last point is the start where it is within a hair of it, and a line goes back where it is not.

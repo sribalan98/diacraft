@@ -1,4 +1,4 @@
-//! **Save As, Save and Export of draw.io files**: every page of the drawing, written from the model by `draw::save_drawio`
+//! **Save As, Save and Export of draw.io files**: every page of the drawing, written from the model by `draw::save_drawio_within`
 //! (the mapping, M-OUT), with the summary of what the file cannot hold in the answer's `written`.
 //!
 //! The routing is `cmd/file.rs`'s (`save_path`: a `.drawio` or `.dio` name is [`super::SavePath::DrawioModel`] for every working file, and a stencil is refused). Here is what else is refused,
@@ -40,8 +40,8 @@ pub(super) struct Asked {
 
 /// **The first half of a save as a draw.io file**, as the other makers of `make_save` are: the file made in memory, which writes no file and changes no session.
 ///
-/// A drawing that holds a macro project is made only when the caller says to leave it out, and every later save into the file it wrote leaves it out as that Save As did
-/// While the drawing keeps it. An embedded object is written as its picture, so `drop_objects` changes nothing. A Save keeps the form of the file.
+/// A drawing that holds a macro project is made only when the caller says to leave it out, and every later save into the file it wrote leaves it out as that Save As does
+/// while the drawing keeps it. An embedded object is written as its picture, so `drop_objects` changes nothing. A Save keeps the form of the file.
 pub(super) fn make(s: &Session, cmd: &str, path: &Path, target: PathBuf, asked: Asked) -> Result<Made> {
     let crate::session::SaveInputs { doc, source, .. } = s.save_inputs().ok_or_else(|| failed(cmd, "no document open"))?;
     let own = source.as_ref().filter(|f| !asked.by_extension && f.format() == Some(FileFormat::Drawio));
@@ -107,8 +107,8 @@ pub(super) fn export(s: &Session, cmd: &str, p: &Value, path: &Path, target: &Pa
             return Err(bad(cmd, format!("`{key}` is for a picture: a .drawio file holds the drawing and not a picture of it")));
         }
     }
-    refuse_a_stencil(s, cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    refuse_a_stencil(s, cmd, Why::StencilToDrawio)?;
+    let doc = s.document_or(cmd)?;
     let mut saved = file_of(cmd, doc, compressed)?;
     write_copy(cmd, doc, &mut saved, path, target)?;
     Ok(json!({
@@ -132,7 +132,7 @@ pub(super) fn export_image(
     image: DrawioImage,
     drawn: &Drawn<'_>,
 ) -> Result<Value> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let mut saved = image_of(cmd, doc, compressed, image, &drawn.exported.bytes)?;
     write_copy(cmd, doc, &mut saved, path, target)?;
     Ok(json!({
@@ -149,8 +149,8 @@ pub(super) fn export_image(
 }
 
 /// A stencil is not saved as a diagram, in a picture or not.
-pub(super) fn refuse_a_stencil(s: &Session, cmd: &str) -> Result<()> {
-    if s.is_stencil() { Err(refused_save(cmd, Why::StencilToDrawio, true)) } else { Ok(()) }
+pub(super) fn refuse_a_stencil(s: &Session, cmd: &str, why: Why) -> Result<()> {
+    if s.is_stencil() { Err(refused_save(cmd, why, true)) } else { Ok(()) }
 }
 
 /// The end of an export: the summary says what was left out, a macro project among it, and names the file, which is then written.

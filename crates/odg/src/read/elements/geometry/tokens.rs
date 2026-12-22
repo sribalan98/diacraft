@@ -1,3 +1,9 @@
+//! A reader of SVG path data's tokens.
+
+use crate::read::elements::geometry::Malformed;
+
+/// A reader of SVG path data's tokens. **The writer reads a path with this one too** (`write/splice/shapes/route.rs`, `shifted`): what the reader
+/// reads as a path the writer reads as one, and a path the reader refuses the writer leaves as it is.
 pub(crate) struct Tokens<'a> {
     bytes: &'a [u8],
     /// Where the next token begins: the bytes before it are read.
@@ -79,3 +85,8 @@ impl<'a> Tokens<'a> {
         }
     }
 
+    pub(super) fn done(&mut self) -> bool {
+        self.skip();
+        self.at >= self.bytes.len()
+    }
+}

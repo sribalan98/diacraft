@@ -11,10 +11,10 @@ use diacraft_container::xml::{El, Node};
 use diacraft_doc::{Document, RawNode, Shape, TextPart};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::model_safe::schema_errors;
-use crate::write_core::{open, part};
-use crate::write_splice_flip::{drawing, id_of, shape_named};
-use crate::write_splice_flip2::{row, with_rows};
+use crate::write::model::plan::model_safe::schema_errors;
+use crate::write::plan::write_core::{open, part};
+use crate::write::plan::write_splice_flip::{drawing, id_of, shape_named};
+use crate::write::plan::write_splice_flip2::{row, with_rows};
 
 /// The attributes of ODF's namespaces a `draw:custom-shape` takes.
 const ATTRIBUTES: [&str; 23] = [
@@ -71,6 +71,8 @@ enum Edit {
     Nothing,
     /// An outline drawn on it: a callout or a scene whose `Geometry` section is no longer none cannot be written as its element.
     Outline,
+}
+
 fn standard(name: &str) -> bool {
     name.split_once(':').is_none_or(|(prefix, _)| STANDARD.contains(&prefix))
 }
@@ -128,8 +130,6 @@ fn copied(doc: &Document, what: &str) -> (Document, Held) {
     let (back, _) = read(&written.bytes, &Limits::default()).unwrap_or_else(|e| panic!("{what} did not read: {e}"));
     let found = held(shape_named(&back, "Q"));
     (back, found)
-}
-
 }
 
 /// The copy of the drawing that holds `shape` (edited first by `edit`), and the copy of that copy: both give `attributes`, `elements` among the kept elements, and `words`.

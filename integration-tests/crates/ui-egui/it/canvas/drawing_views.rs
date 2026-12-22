@@ -9,9 +9,9 @@ use egui::{Event, Key, KeyboardShortcut, Modifiers, PointerButton, pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{at, edit_window, frame_of, hold, key, type_text};
-use crate::keytips::{WIDE, alt_tap, linux_window, typed};
-use crate::saving::{ctrl, ctrl_shift};
+use crate::edit::text::editing::{at, edit_window, frame_of, hold, key, type_text};
+use crate::files::saving::{ctrl, ctrl_shift};
+use crate::ribbon::keytips::{WIDE, alt_tap, linux_window, typed};
 use crate::support::{Rest, Window, click, drawing_window, elements_named, input, move_to, press, run_command};
 
 const SIZE: [f32; 2] = [900.0, 600.0];
@@ -308,7 +308,8 @@ fn the_keys_step_through_the_views_in_the_order_they_were_opened() {
     assert_eq!(active(&w), 1);
     key(&mut w, Key::Tab, ctrl_shift());
     assert_eq!(active(&w), 3, "with Shift it goes back, and wraps round the other end");
-    use diacraft_ui_egui::shortcuts::{bound_keys, kept_by_browser, shortcut_of};
+    use diacraft_ui_egui::shortcuts::seams::bound_keys;
+    use diacraft_ui_egui::shortcuts::{kept_by_browser, shortcut_of};
     let mac = |key: Key, shift: bool| KeyboardShortcut::new(if shift { Modifiers::COMMAND | Modifiers::SHIFT } else { Modifiers::COMMAND }, key);
     assert_eq!(shortcut_of(OperatingSystem::Mac, "window.nextView", false), Some(mac(Key::F6, false)));
     assert_eq!(shortcut_of(OperatingSystem::Mac, "window.previousView", false), Some(mac(Key::F6, true)));
@@ -546,7 +547,7 @@ fn a_magnifier_drag_that_moves_the_page_is_taken_back_when_another_window_comes_
 }
 
 /// A window of `size` points that paints its frames into `textures`, with frames a quarter of a second apart: a tab scrolled into view in a narrow row needs a few of them.
-fn look_window(size: [f32; 2], textures: &crate::stencils::Textures) -> Window {
+fn look_window(size: [f32; 2], textures: &crate::stencils::stencils::Textures) -> Window {
     let app = diacraft_ui_egui::DiacraftApp::new(diacraft_testkit::fixtures::landscape_session(), None)
         .with_inline_pictures(diacraft_ui_egui::render_worker::bundled_drawer())
         .with_clock(diacraft_ui_egui::clock::Clock::manual())
@@ -561,7 +562,7 @@ fn look_window(size: [f32; 2], textures: &crate::stencils::Textures) -> Window {
 #[test]
 #[ignore = "writes pictures of the row of tabs to VIEWS_SHOTS, for a person to look at"]
 fn a_look_at_the_row_of_tabs() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("VIEWS_SHOTS").expect("VIEWS_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     for (width, height) in [(900.0_f32, 600.0_f32), (390.0, 700.0)] {

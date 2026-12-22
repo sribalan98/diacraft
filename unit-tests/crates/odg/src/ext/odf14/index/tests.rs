@@ -1,3 +1,4 @@
+use super::super::*;
 
 fn el(name: &str, attrs: &[(&str, &str)], children: Vec<RawNode>) -> RawNode {
     RawNode::Element(RawElement { name: Arc::from(name), attrs: RawAttrs::from_pairs(attrs.iter().copied()), children })
@@ -6,6 +7,7 @@ fn el(name: &str, attrs: &[(&str, &str)], children: Vec<RawNode>) -> RawNode {
 /// A list style of two levels: `name` for the list style, and the widths of the two levels.
 fn list(name: Option<&str>, widths: [&str; 2]) -> RawNode {
     let level = |n: &str, w: &str| {
+        el("text:list-level-style-bullet", &[("text:level", n)], vec![el("style:list-level-properties", &[("text:min-label-width", w)], Vec::new())])
     };
     let attrs: Vec<(&str, &str)> = name.map(|n| vec![("style:name", n)]).unwrap_or_default();
     el("text:list-style", &attrs, vec![level("1", widths[0]), level("2", widths[1])])
@@ -131,4 +133,3 @@ fn an_index_keeps_the_first_of_each_record_and_only_properties_1_4_refuses() {
     index.label("L".to_owned(), "1".to_owned(), "-2cm".to_owned());
     assert_eq!(index.labels.get(&("L".to_owned(), "1".to_owned())).map(String::as_str), Some("-1cm"));
 }
-

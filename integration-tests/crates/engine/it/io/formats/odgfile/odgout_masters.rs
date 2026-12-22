@@ -10,9 +10,9 @@ use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape_with};
 use diacraft_testkit::theme::ThemeXml;
 use serde_json::json;
 
-use crate::native_common::{Dir, pinned};
 use crate::run;
-use crate::stencil_open::{STENCIL_COLORS, STENCIL_STYLES, decision_master, line_master, process_master};
+use crate::stencil::store::stencil_open::{STENCIL_COLORS, STENCIL_STYLES, decision_master, line_master, process_master};
+use crate::support::native_common::{Dir, pinned};
 
 const CORE_HEAD: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">";
 
@@ -206,7 +206,7 @@ fn texts_and_data() -> Vec<u8> {
             r#"<Text><cp IX="0"/>master text</Text>"#
         ),
         LOOK,
-        crate::stencil_open::box_cells(1.5, 0.8)
+        crate::stencil::store::stencil_open::box_cells(1.5, 0.8)
     );
     let master = shape_with(5, "", &master);
     let page = format!(
@@ -223,7 +223,7 @@ fn texts_and_data() -> Vec<u8> {
 
 /// A master whose text block is `block`: the cells of the block, as formulas of the shape's size.
 fn master_with_a_text_block(block: &str) -> Vec<u8> {
-    let inner = format!("{}{block}<Text>label</Text>", crate::stencil_open::box_cells(1.5, 0.8));
+    let inner = format!("{}{block}<Text>label</Text>", crate::stencil::store::stencil_open::box_cells(1.5, 0.8));
     let page = shape_with(10, r#" Master="1""#, r#"<Cell N="PinX" V="3"/><Cell N="PinY" V="4"/>"#);
     base()
         .master(MasterSpec::new(1, "Label").shapes(&shape_with(5, "", &inner)))
@@ -288,7 +288,7 @@ fn roomy_group(master: bool) -> Vec<u8> {
     }
 }
 
-/// The drawings a save as an `.odg` still refuses, each with the words it says: the second column is a part of them.
+/// The drawings a save as an `.odg` refuses, each with the words it says: the second column is a part of them.
 fn refused_vectors() -> Vec<(&'static str, Vec<u8>, &'static str)> {
     vec![(
         "styles with a NameU only",
@@ -463,7 +463,7 @@ fn core_fields_an_application_leaves_empty_do_not_refuse_the_save() {
     let odg = diacraft_odg::read(&dir.read("b.odg"), &diacraft_odg::Limits::default()).unwrap().0;
     let (was, now) = (&*first.props, &*odg.props);
     // The modified time is the Save As's.
-    let saved_at: Option<std::sync::Arc<str>> = Some(crate::native_common::PINNED_ISO.into());
+    let saved_at: Option<std::sync::Arc<str>> = Some(crate::support::native_common::PINNED_ISO.into());
     assert_eq!(
         (&now.subject, &now.keywords, &now.description, &now.creator, &now.created, &now.modified, &now.category),
         (&was.subject, &was.keywords, &was.description, &was.creator, &was.created, &saved_at, &was.category)
@@ -520,7 +520,7 @@ fn chars_of(shape: &Shape) -> String {
 fn an_instance_is_written_with_the_text_and_the_formatting_its_master_gives_it() {
     let dir = Dir::new();
     let odg = odg_of(&texts_and_data(), &dir);
-    let content = crate::odg_build::content_of(&odg);
+    let content = crate::support::odg_build::content_of(&odg);
     assert!(content.contains("master text"), "the instance that holds no text shows its master's: {content}");
     assert!(content.contains("own text"), "{content}");
     // The file read again: the instance holds the text, and the size and colour of the master's row.
@@ -566,7 +566,7 @@ fn an_instance_holds_the_text_block_its_master_gives_it_when_it_is_not_the_whole
 fn an_instance_of_a_picture_master_is_written_as_the_picture() {
     let dir = Dir::new();
     let odg = odg_of(&picture_master(), &dir);
-    let content = crate::odg_build::content_of(&odg);
+    let content = crate::support::odg_build::content_of(&odg);
     assert!(content.contains("<draw:image"), "the instance shows its master's picture: {content}");
     let read = diacraft_odg::read(&odg, &diacraft_odg::Limits::default()).unwrap().0;
     let shape = shape_of(&read, 10);
@@ -626,7 +626,7 @@ fn same_value(a: &str, b: &str) -> bool {
 fn assert_schema_valid(odg: &[u8], dir: &Dir, what: &str) {
     let Ok(rng) = std::env::var("ODF_SCHEMA_RNG") else { return };
     for part in ["content.xml", "styles.xml", "meta.xml"] {
-        let text = crate::odg_build::part_of(odg, part);
+        let text = crate::support::odg_build::part_of(odg, part);
         let mut root = diacraft_container::xml::parse(text.as_bytes()).unwrap();
         strip_extensions(&mut root);
         let file = dir.path(&format!("schema-{part}"));
@@ -689,8 +689,8 @@ fn every_kind_of_master_is_written_as_an_odg_drawn_as_it_was_and_comes_back() {
 }
 
 /// **A group whose frame is larger than the box of its members** (a group of a master, or of the page) is written as its members: a `draw:g` has no frame of its own. **DiaCraft's document
-/// file keeps the frame** (until then the save said the frame was not kept, and the file read the group back as the box of its members): the save says nothing of it, the
-/// check finds no geometry changed, and the file reads back with the group's frame. Other programs read the group as its members, which the markup places on the page as before.
+/// file keeps the frame**: the save says nothing of it, the check finds no geometry changed, and the file reads back with the group's frame. Other
+/// programs read the group as its members, which the markup places on the page as they are.
 #[test]
 fn a_group_whose_frame_is_larger_than_its_members_keeps_it_in_diacrafts_data_and_the_save_says_nothing() {
     for (name, bytes) in [("a group of a master", roomy_group(true)), ("a group of the page", roomy_group(false))] {
@@ -706,7 +706,7 @@ fn a_group_whose_frame_is_larger_than_its_members_keeps_it_in_diacrafts_data_and
         let named: Vec<&str> = classes.iter().filter_map(|c| c["class"].as_str()).collect();
         assert!(!named.contains(&"geometry"), "{name}: the check finds no geometry changed: {out}");
         // The markup holds the group as its two members, each where it is on the page.
-        let content = crate::odg_build::content_of(&dir.read("b.odg"));
+        let content = crate::support::odg_build::content_of(&dir.read("b.odg"));
         let group = content.split("<draw:g").nth(1).unwrap_or_else(|| panic!("{name}: a draw:g: {content}"));
         let tags: Vec<&str> = group.split("<draw:custom-shape ").skip(1).filter_map(|r| r.split('>').next()).collect();
         assert_eq!(tags.len(), 2, "{name}: the members: {content}");
@@ -789,10 +789,9 @@ fn group_connections(doc: &Document) -> Vec<bool> {
     out
 }
 
-/// **A group with no connection points comes back from an `.odg` with none** (the full gate on `786463e8`): the `.odg` reader gives every shape it reads the four standard
+/// **A group with no connection points comes back from an `.odg` with none**: the `.odg` reader gives every shape it reads the four standard
 /// connection points, groups included, and a `draw:g` has no style to say that it has none, as another shape's style does: the group's entry in DiaCraft's document
-/// file says it. Before, a group of a VSDX drawing (an instance of a group master, a group of the page, a group in a group) and a group made in DiaCraft were read back from the `.odg` with
-/// four connection points they did not have, and the check after the save named them ("4 connections differ"). Now the file read back gives each group none, the check names no connection,
+/// file says it. The file read back gives each group none, the check names no connection,
 /// and the file, opened, edited and saved into, keeps it so.
 #[test]
 fn a_group_with_no_connection_points_comes_back_from_an_odg_with_none() {
@@ -810,7 +809,7 @@ fn a_group_with_no_connection_points_comes_back_from_an_odg_with_none() {
         let named: Vec<&str> = out["checked"]["classes"].as_array().unwrap().iter().filter_map(|c| c["class"].as_str()).collect();
         assert!(!named.contains(&"connections"), "{name}: the check names no connection: {out}");
         assert_eq!(group_connections(&opened_doc(&dir, "b.odg")), want, "{name}: the groups read back from the .odg");
-        // The `.odg` opened, edited and saved into: no refusal, and the groups still have none.
+        // The `.odg` opened, edited and saved into: no refusal, and the groups have none.
         let mut s = open_in(&dir, "b.odg");
         let first = s.document().unwrap().pages.iter().next().unwrap().shapes.iter().next().unwrap().id;
         run(&mut s, "shape.move", json!({ "ids": [first], "dx": 0.5, "dy": 0.0 }));
@@ -820,8 +819,8 @@ fn a_group_with_no_connection_points_comes_back_from_an_odg_with_none() {
     // A group made in DiaCraft holds no connection points, and the `.odg` gives it none.
     let dir = Dir::new();
     let mut s = pinned();
-    let a = crate::edit::drop_shape(&mut s, "rectangle", 2.0, 2.0);
-    let b = crate::edit::drop_shape(&mut s, "rectangle", 4.0, 2.0);
+    let a = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 2.0, 2.0);
+    let b = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 4.0, 2.0);
     run(&mut s, "shape.group", json!({ "ids": [a, b] }));
     let want = group_connections(s.document().unwrap());
     assert_eq!(want, [false], "a group made in DiaCraft has no connection points");
@@ -831,8 +830,7 @@ fn a_group_with_no_connection_points_comes_back_from_an_odg_with_none() {
 
 /// **A connector with no connection points comes back from an `.odg` with none, and in the route it was drawn in**: the reader gives a connector the four standard connection
 /// points too, so its style says it has none; and the `.odg` writer writes the route a connector is drawn in (here the right angles the page gives one that holds no route cells
-/// of its own) as `draw:type`, which reads back as `ShapeRouteStyle` 1 and `ConLineRouteExt` 1 on the connector: the same route. Before, the check after the save named both ("4 connections
-/// differ", "1 shape differs"), behind the group master's failure in the same test.
+/// of its own) as `draw:type`, which reads back as `ShapeRouteStyle` 1 and `ConLineRouteExt` 1 on the connector: the same route.
 #[test]
 fn a_connector_with_no_connection_points_comes_back_from_an_odg_with_none_in_its_route() {
     let dir = Dir::new();
@@ -854,18 +852,16 @@ fn a_connector_with_no_connection_points_comes_back_from_an_odg_with_none_in_its
     );
 }
 
-/// **Rectangles joined by connectors, saved as an `.odg`, lose nothing** (from the control): the check after the save names no class for two rectangles joined by a
-/// straight connector, or by one routed with right angles, as `connector.add` makes them. Before, every such connector was named for its connection points (the reader's four), its route
-/// (said on it), its line end (the size it is drawn with, 2, said on it), the formulas and values of its label (its text block's default formulas, and the label the engine writes for a
-/// connector with no text) and its outline (`NoFill`, which is now carried); and the connector read back holds no connection points and its outline's `NoFill`.
+/// **Rectangles joined by connectors, saved as an `.odg`, lose nothing**: the check after the save names no class for two rectangles joined by a
+/// straight connector, or by one routed with right angles, as `connector.add` makes them; and the connector read back holds no connection points and its outline's `NoFill`.
 #[test]
 fn rectangles_joined_by_connectors_saved_as_an_odg_lose_nothing() {
     for (name, to) in [("straight", (5.0, 2.0)), ("with right angles", (5.0, 5.0))] {
         let dir = Dir::new();
         let mut s = pinned();
-        let a = crate::edit::drop_shape(&mut s, "rectangle", 2.0, 2.0);
-        let b = crate::edit::drop_shape(&mut s, "rectangle", to.0, to.1);
-        let c = crate::edit::id_of(&run(&mut s, "connector.add", json!({ "from": { "id": a }, "to": { "id": b } })));
+        let a = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 2.0, 2.0);
+        let b = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", to.0, to.1);
+        let c = crate::draw::shapes::edit::id_of(&run(&mut s, "connector.add", json!({ "from": { "id": a }, "to": { "id": b } })));
         let out = save_as(&mut s, &dir.path("b.odg")).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(out["checked"]["classes"], json!([]), "{name}: the check names nothing: {out}");
         let back = shape_of(&opened_doc(&dir, "b.odg"), c);
@@ -879,7 +875,7 @@ fn rectangles_joined_by_connectors_saved_as_an_odg_lose_nothing() {
     }
 }
 
-/// **What a save still refuses is said in words, and nothing is written** (the counts of the report): each drawing below is refused with the words that name the cause, by the plain writer
+/// **What a save refuses is said in words, and nothing is written**: each drawing below is refused with the words that name the cause, by the plain writer
 /// and the same through a `.diacraft` file.
 #[test]
 fn what_a_save_as_an_odg_still_refuses_is_said_in_words_and_nothing_is_written() {
@@ -908,7 +904,7 @@ fn crossing_counts() {
         match trip_with_result(bytes, &dir) {
             Ok(_) => {
                 crossed += 1;
-                let content = crate::odg_build::content_of(&dir.read("b.odg"));
+                let content = crate::support::odg_build::content_of(&dir.read("b.odg"));
                 println!(
                     "COUNT crossed: {name} (the instances text in the .odg: {}, the picture: {})",
                     content.contains("master text"),
@@ -957,7 +953,7 @@ fn many(count: u32, plain: bool) -> Vec<u8> {
         if plain {
             let inner = format!(
                 r##"<Cell N="PinX" V="{x}"/><Cell N="PinY" V="{y}"/><Cell N="FillForegnd" V="#00aa00"/>{}"##,
-                crate::stencil_open::box_cells(1.5, 0.8)
+                crate::stencil::store::stencil_open::box_cells(1.5, 0.8)
             );
             page.push_str(&shape_with(
                 k + 10,
@@ -1075,7 +1071,7 @@ fn measured(name: &str, bytes: &[u8]) {
         ),
         Ok(_) => {
             let begin = std::time::Instant::now();
-            let r = save_as(&mut s, &dir.path("b.odg")).map(|v| v["bytes"].as_u64().unwrap_or(0) as usize);
+            let r = save_as(&mut s, &dir.path("b.odg")).map(|v| usize::try_from(v["bytes"].as_u64().unwrap_or(0)).unwrap());
             println!(
                 "SCALE {name}: {} bytes; open {:.2}s; save {:.2}s {:?}",
                 bytes.len(),
@@ -1094,7 +1090,7 @@ fn heavy_text(rows: u32, count: u32) -> Vec<u8> {
         section.push_str(&format!(r#"<Row IX="{ix}"><Cell N="Size" V="0.{}"/></Row>"#, 1 + ix % 8));
     }
     section.push_str("</Section>");
-    let master = format!("{}{section}<Text><cp IX=\"0\"/>heavy</Text>", crate::stencil_open::box_cells(1.5, 0.8));
+    let master = format!("{}{section}<Text><cp IX=\"0\"/>heavy</Text>", crate::stencil::store::stencil_open::box_cells(1.5, 0.8));
     let mut page = String::new();
     for k in 0..count {
         page.push_str(&shape_with(

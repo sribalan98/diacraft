@@ -8,10 +8,13 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Shape};
 use diacraft_odg::WriteError;
 
-use crate::drawing::Drawing;
-use crate::write_core::{Case, Saver, echo_control, num_of, open, open_bytes, part, real, shape_mut};
-use crate::write_markers::{arrowed, attr, base, markers, points, set};
-use crate::write_new::push_shape;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Case, Saver, echo_control, num_of, open, open_bytes, part, real, shape_mut};
+use crate::write::shapes::write_new::push_shape;
+use crate::write::splice::write_markers::{arrowed, attr, base, markers, points, set};
+
+const UNBANDED: [u32; 10] = [2, 4, 5, 6, 8, 10, 11, 13, 39, 42];
+
 const CASES: [Case; 9] = [
     ("v32", case_32),
     ("v33", case_33),
@@ -36,7 +39,6 @@ pub(crate) const TWO_STYLES: &str = concat!(
     r#"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:marker-end="DiaCraft_20_end_20_14_20_t23" draw:marker-end-width="6.54pt" svg:stroke-width="0.75pt" draw:stroke="solid"/></style:style>"#,
     r#"<style:style style:name="gr2" style:family="graphic"><style:graphic-properties draw:marker-end="DiaCraft_20_end_20_14_20_t44" draw:marker-end-width="9.04pt" svg:stroke-width="2pt" draw:stroke="solid"/></style:style>"#
 );
-
 
 /// A new connector with an end of `number` and `size` at `weight` points, saved onto an empty page.
 fn saved_end(save: &Saver, number: f64, size: f64, weight: f64) -> Vec<u8> {
@@ -66,8 +68,6 @@ fn band_class(class: usize, weight: f64) -> u32 {
     let w = if weight > 0.0 { weight } else { 0.25 };
     ((100.0 * w / (base + weight)).round() as i64).clamp(1, 99) as u32
 }
-
-const UNBANDED: [u32; 10] = [2, 4, 5, 6, 8, 10, 11, 13, 39, 42];
 
 /// `EndArrow` 16, size 2, 0.75 pt: S 3.27 pt, band class 23, the marker named for it with its display name, 6.54 pt wide, not centred, drawn as the outer
 /// triangle and the hole against it; read back as 16 and 2, and a second save is no edit.
@@ -338,7 +338,7 @@ fn a_weight_edit_that_no_marker_can_be_as_wide_as_is_refused_in_words_and_not_dr
 }
 
 /// A drawing of two lines whose style `gr1` has the stroke width `weight` (a length as the file writes it) and no line end.
-fn heavy_lines(weight: &str) -> crate::write_core::Open {
+fn heavy_lines(weight: &str) -> crate::write::plan::write_core::Open {
     let style = format!(
         r#"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties svg:stroke-width="{weight}" draw:stroke="solid"/></style:style>"#
     );
@@ -454,11 +454,11 @@ pub(crate) fn two_connectors() -> String {
         .collect()
 }
 
-fn two_lines(common: &str) -> crate::write_core::Open {
+fn two_lines(common: &str) -> crate::write::plan::write_core::Open {
     open(&Drawing::a4().common(common).auto(TWO_STYLES).page(&two_connectors()))
 }
 
-fn delete_second(o: &mut crate::write_core::Open) {
+fn delete_second(o: &mut crate::write::plan::write_core::Open) {
     Arc::make_mut(o.doc.pages.get_mut(0).unwrap()).shapes.remove(1);
 }
 
@@ -593,7 +593,7 @@ fn a_weight_edit_names_the_marker_of_the_new_band_class_and_takes_out_the_one_no
 
 /// A drawing of one connector for each of 45 numbers, 7 size classes and the weights `weights`, each with the number at both ends: begin at the class and end at
 /// the class counted from the other side (6 less it).
-fn every_end(weights: &[f64]) -> (crate::write_core::Open, Vec<(u32, usize, f64)>) {
+fn every_end(weights: &[f64]) -> (crate::write::plan::write_core::Open, Vec<(u32, usize, f64)>) {
     let mut o = open(&base());
     let first = o.index.next_id(0).unwrap();
     let mut made = Vec::new();
@@ -762,7 +762,7 @@ fn a_drawing_whose_every_line_is_deleted_takes_out_all_3475_markers_in_counted_w
                 let shape = if with_ends {
                     arrowed(first + made, None, Some((f64::from(n), 2.0)), weight)
                 } else {
-                    let mut c = crate::write_new::connector(first + made, (1.0, 10.0, 8.0, 12.0));
+                    let mut c = crate::write::shapes::write_new::connector(first + made, (1.0, 10.0, 8.0, 12.0));
                     set(&mut c, "LineWeight", weight / 72.0);
                     c
                 };

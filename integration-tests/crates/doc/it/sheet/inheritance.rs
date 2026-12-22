@@ -1,7 +1,7 @@
 //! Where a cell's formula and value come from. Each test names the vector it runs and the
 //! wrong answer that vector exists to catch; the mutation runs in the task report flip each rule and show these fail.
 //!
-//! Evaluation is `calc`'s (Task 6): a vector that asks for a computed number (the 3, the 9.4) is run here as far as the
+//! Evaluation is `calc`'s: a vector that asks for a computed number (the 3, the 9.4) is run here as far as the
 //! model goes, which is the cell to evaluate, the sheet to evaluate it on and the sheet `Sheet.N` rebinds to.
 
 use diacraft_doc::{

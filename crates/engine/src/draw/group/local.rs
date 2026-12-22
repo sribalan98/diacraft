@@ -1,30 +1,12 @@
-//! A member that is an instance carries its master's geometry itself.
+//! A member that is an instance carries its master's geometry itself: when an instance becomes a member of a group
+//! (`shape.group`), and when the members of a dropped group master are listed. The rule and the sample counts are in
+//! `docs/commands/shapes.md`, "Members made from a master".
 //!
-//! A shape nested in a group that holds `Master` is in 172 files from 51 sources, and in the files measured the
-//! application's own pages hold a local `Geometry` section on 94% of such shapes. An instance made by a drop holds **only what differs** (its pin),
-//! which is right for a shape on the page and not what the files hold for a member. So when an instance becomes a member of a group
-//! (`shape.group`), and when the members of a dropped group master are listed, the shape is given a local copy of every
-//! `Geometry` section it has once its master is put together with it: the sections by `IX`, the rows by `IX` with their `T`,
-//! the cells of each. **How a cell is held** follows what the files hold on instances (`Inh` on 507,641 cells, a
-//! local formula on 34,533): a cell whose master has a formula is `F="Inh"` with the result it has on this shape as
-//! its `V` (the formula is not copied: R26, and a formula that names `Sheet.<id>` is bound by the instance); a cell whose master holds a plain
-//! value is a local constant. So the shape draws as it did, and goes on drawing the same when it is resized, since an `Inh` cell is worked out again
-//! on the shape.
-//!
-//! **What this makes of a later edit of the master.** The shape now has the rows and the constants of its own: a row the master gains or loses, and a
-//! number in a master's cell that holds no formula, no longer reach it. A formula of the master still does (the cell inherits it).
-//!
-//! **Only what is missing is written.** A section, row or cell the shape holds already (an override, a row it hides with `Del`, a row of its own) is left
-//! exactly as it is, and a section or row the shape hides is not brought back. The result is therefore the merge R29 describes, written out: the effective
-//! rows are unchanged, and a reader that does not know the master has all of them. Cells outside `Geometry` are not touched (the specifications give no count
-//! of them on nested instances; the cells a size change makes local are `calc`'s).
-//!
-//! **An instance that loses its master** (Convert to Group of an instance breaks the link, [`unlink_master`]) is given everything its master gave it, not the geometry alone, each
-//! formula of the master as its own, so that it draws and sizes as it did.
-//!
-//! **Work is bounded.** A shape's copy costs its master's sections, rows and cells, so one command is charged for all of them before any is written,
-//! and refused in words past [`MAX_LOCALISED_WORK`] (the largest `Geometry` section the sample-file run found holds 31,273 rows; a drawing with thousands of
-//! such shapes is the case the cap is for). Plans are made a chunk of shapes at a time, so what is held beside the document is bounded too.
+//! The shape is given a local copy of every `Geometry` section it has once its master is put together with it, each cell held
+//! as the files hold one on an instance. Only what is missing is
+//! written, so the effective rows are unchanged. An instance that loses its master ([`unlink_master`]: Convert to Group of an instance breaks the
+//! link) is given everything its master gave it, each formula of the master as its own. A command is charged for all of its copies
+//! before any is written, and refused in words past [`MAX_LOCALISED_WORK`].
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -34,12 +16,12 @@ use diacraft_doc::{
     Sheet, SheetRef, Source,
 };
 
-use super::remap::{rewrite_refs, sheet_refs};
-use super::{Problem, shape_mut};
+use crate::draw::remap::{rewrite_refs, sheet_refs};
+use crate::draw::{Problem, shape_mut};
 
 /// The most sections, rows and cells one command may copy into shapes, counted over the master's `Geometry` and what the shapes hold already: one
 /// million (about 40,000 shapes of 25 each).
-pub const MAX_LOCALISED_WORK: usize = 1_000_000;
+pub(crate) const MAX_LOCALISED_WORK: usize = 1_000_000;
 
 /// How much work is planned before it is written: what is held beside the document at one time.
 const CHUNK: usize = 50_000;
@@ -268,7 +250,7 @@ pub(crate) fn charge_all(doc: &Document, shapes: &[ShapeRef]) -> Result<(), Prob
     Ok(())
 }
 
-/// Gives each shape of `shapes` (on `page`) that is an instance, or stands for a shape of a master, a local copy of the `Geometry` it inherits
+/// Gives each shape of `shapes` (on `page`) that is an instance, or stands for a shape of a master, a local copy of the `Geometry` it inherits.
 /// A shape that inherits none is left alone. → how many shapes were written to. All or nothing as far as the caller goes: the
 /// caller edits a copy of the document, and the work is charged before anything is written ([`charge_all`]).
 pub(crate) fn localise_geometry(doc: &mut Document, page: u32, shapes: &[ShapeRef]) -> Result<usize, Problem> {
@@ -453,7 +435,5 @@ pub(crate) fn below(doc: &Document, at: &ShapeRef) -> Vec<ShapeRef> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/group/local/tests.rs"]
+mod tests;

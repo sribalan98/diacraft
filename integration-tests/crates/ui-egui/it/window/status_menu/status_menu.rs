@@ -1,15 +1,12 @@
-//! The Customize Status Bar menu: a right click anywhere on the status bar opens it, it lists
-//! fifteen items in the census's order, each ticked or clear and with its value at the right where it has one, and a click on an
-//! item turns it and shows or hides its part, the menu staying open until Escape or a click outside it. The choice is one of the
-//! person's settings: it is no step of the drawing, and it outlives the window.
-//!
-//! R16 also gives the bar's parts: Switch Windows and Presentation Mode are the only view buttons, left of the zoom controls; the Switch
-//! Windows button opens a menu of the open drawing windows (one window today); a Pan & Zoom Window button, drawn while its item is
-//! ticked, opens and closes the pane; a 1-D shape selected reads its Length and Angle; and the language text names the language
-//! gives.
-//!
-//! Every window here keeps its settings in memory or in a scratch folder (`Location::Dir`, what `DIACRAFT_CONFIG_DIR` names for the program): nothing
-//! reads or writes the real settings.
+//! The Customize Status Bar menu: a right click anywhere on the status bar opens it, it
+//! lists fifteen items in the reference's order, each ticked or clear and with its value at the right where it has one, and a
+//! click on an item turns it and shows or hides its part, the menu staying open until Escape or a click outside it. The choice
+//! is one of the person's settings: it is no step of the drawing, and it outlives the window. R16 also gives the bar's parts: Switch
+//! Windows and Presentation Mode are the only view buttons, left of the zoom controls; the Switch Windows button opens a menu of the open drawing
+//! windows (DiaCraft has one window); a Pan & Zoom Window button, drawn while its item is ticked, opens and closes the pane; a 1-D
+//! shape selected reads its Length and Angle; and the language text names the language gives. Every window
+//! here keeps its settings in memory or in a scratch folder (`Location::Dir`, what `DIACRAFT_CONFIG_DIR` names for the program): nothing reads or
+//! writes the real settings.
 
 use std::path::Path;
 use std::time::Duration;
@@ -25,10 +22,10 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, key, shape_ids};
+use crate::edit::text::editing::{drag_tile_to, edit_window, key, shape_ids};
 use crate::support::{Rest, TempDir, Window, click, drawing_window, elements_named, fast_window, move_to, run_command, window};
 
-/// The menu's items in the census's order: the key the settings and `window.statusBar` use, the name the menu shows, and whether
+/// The menu's items in their order: the key the settings and `window.statusBar` use, the name the menu shows, and whether
 /// a first run ticks it (every one but Pan & Zoom Window).
 const ITEMS: [(&str, &str, bool); 15] = [
     ("page_number", "Page Number", true),
@@ -139,7 +136,7 @@ fn window_on(dir: &Path) -> Window {
     w
 }
 
-/// The rows of the open menu: each item is there and live, in the census's order from the top, ticked as on a first run.
+/// The rows of the open menu: each item is there and live, in order from the top, ticked as on a first run.
 fn assert_rows_in_order(w: &Window) {
     let mut last = f32::NEG_INFINITY;
     for (key, label, first) in ITEMS {
@@ -171,7 +168,7 @@ fn assert_values(w: &Window) {
     }
 }
 
-/// A right click on the bar opens Customize Status Bar with the fifteen items in the census's order, the values it
+/// A right click on the bar opens Customize Status Bar with the fifteen items in their order, the values it
 /// shows, and on a new window every item ticked but Pan & Zoom Window.
 #[test]
 fn the_menu_lists_the_fifteen_items_in_order_with_their_states_on_a_new_window() {
@@ -266,7 +263,7 @@ fn the_menu_stays_open_after_a_choice_until_escape_or_a_click_outside() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// V14 (the owner's ruling): Permissions and Upload Status are live and ticked on a first run; a click clears or ticks
+/// Permissions and Upload Status are live and ticked on a first run; a click clears or ticks
 /// the one clicked, and the bar's parts stay as they were, for DiaCraft has nothing to show for either.
 #[test]
 fn permissions_and_upload_status_are_ticked_and_cleared_and_show_nothing_on_the_bar() {
@@ -603,7 +600,7 @@ fn while_text_is_edited_the_language_is_the_run_at_the_caret() {
     key(&mut w, Key::Escape, Modifiers::NONE);
 }
 
-/// V17 (the owner's ruling): a run in no language (`x-none`, `zxx`) reads the drawing's language, with its shape
+/// A run in no language (`x-none`, `zxx`) reads the drawing's language, with its shape
 /// selected and with its text selected in the editor.
 #[test]
 fn text_in_no_language_reads_the_drawings_language() {
@@ -663,7 +660,7 @@ fn a_line_selected_reads_its_length_and_angle_in_place_of_width_and_height() {
 #[test]
 #[ignore = "writes pictures of the status bar and its menu to STATUS_MENU_DUMP, for a person to look at"]
 fn a_look_at_the_status_menu() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("STATUS_MENU_DUMP").expect("STATUS_MENU_DUMP names the folder to write to"));
     for (ppp, scale) in [(1.0_f32, "100"), (1.25, "125")] {
         for theme in ["light", "dark"] {

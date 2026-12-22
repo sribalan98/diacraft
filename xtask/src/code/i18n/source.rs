@@ -3,6 +3,16 @@
 //! The scanner knows just enough of Rust to say where a literal is: the call or macro it is an argument of, which argument it is,
 //! and the field it is the value of. It never panics on a text that is not Rust.
 
+mod literal;
+mod reader;
+mod test_items;
+
+pub use literal::Literal;
+
+use crate::code::kani::find;
+use reader::Reader;
+use test_items::TestItems;
+
 /// A bracket the literal is inside: who it belongs to and which argument of it the literal is in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Call {
@@ -16,9 +26,18 @@ pub struct Call {
 
 /// What the scanner sees of the text.
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Token {
     Ident(String),
     Punct(char),
     Text { text: String, line: usize },
+}
+
+/// A file that a module behind `#[cfg(test)]` or `#[cfg(kani)]` may load.
+pub struct TestModule {
+    /// From the root, with `/` separators.
+    pub file: String,
+    /// Whether a `#[path]` names it.
+    pub by_path: bool,
 }
 
 /// The literals of `source`.
@@ -84,9 +103,22 @@ fn field_before(tokens: &[Token], at: usize) -> Option<String> {
     (!matches!(before(tokens, at, 3), Some(Token::Punct(':')))).then(|| name.clone())
 }
 
+/// The files of the modules that `source`, the file at `file`, declares behind `#[cfg(test)]` or `#[cfg(kani)]`, with or without a `#[path]`, or
+/// inside an inline module behind them: they are test code. A module with no `#[path]` may be in either of the two files rustc looks for.
+pub fn test_modules(file: &str, source: &str) -> Vec<TestModule> {
+    find::parse(source)
+        .modules
+        .iter()
+        .filter(|module| (module.cfg_test || module.cfg_kani) && !module.inline)
+        .flat_map(|module| {
+            let by_path = module.path.is_some();
+            find::targets(file, module).into_iter().flatten().map(move |file| TestModule { file, by_path })
+        })
+        .collect()
 }
 
 /// The tokens of `source` with its comments left out, and the `// i18n:` notes with the line each is on.
+pub(crate) fn tokens(source: &str) -> (Vec<Token>, Vec<(usize, String)>) {
     let mut reader = Reader { rest: source, line: 1 };
     let mut tokens = Vec::new();
     let mut notes = Vec::new();
@@ -120,4 +152,3 @@ fn field_before(tokens: &[Token], at: usize) -> Option<String> {
     }
     (tokens, notes)
 }
-

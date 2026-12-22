@@ -1,6 +1,11 @@
+//! What the Shapes window remembers.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::Receiver;
+
+use crate::files::file_open::FilePicker;
 use crate::stencils::cache::{Figures, Icons};
 use crate::stencils::{AvailableStencil, Scratch, StencilInfo};
 
@@ -37,6 +42,8 @@ pub struct StencilState {
     /// from the file again: the session that draws it takes the model the window's session holds.
     /// With the scope each was opened in (`diacraft_engine::file_access`): a stencil a request opened is read again under that request's roots, and one the person opened under none.
     pub files: Vec<(String, PathBuf, diacraft_engine::file_access::ScopeHandle)>,
+    /// The sessions the figures of stencils are drawn in, by the stencil's id (`None`: it could not be opened). Each holds its stencil's model, shared with the window's session (a bundled one or a stencil file),
+    /// so they are let go when the stencils opened change or a drawing replaces the old one (`StencilState::forget_scratch`).
     pub scratch: HashMap<String, Option<Scratch>>,
     /// The bundled stencils (by id) that the window's session does not hold, whose bytes were read for their tiles while a read held the budget and were refused room: **not asked for again until
     /// no read holds the budget** (a stencil past the room it is given beside a read that runs was parsed on the window's thread for every tile in every frame).
@@ -63,12 +70,14 @@ pub struct StencilState {
     /// The order the person gave the stencils in the title list (`stencils/stack.rs`); empty while they have given none. The window's own: no
     /// drawing and no stencil file holds it.
     pub order: Vec<String>,
+    /// The order of More Shapes' stencils taken when the menu opened (`stencils::tree::Tree::order`): while the menu stays open after a choice its rows keep their places.
     /// `None` while it is closed. The window's own, never kept.
     pub more_order: Option<Vec<String>>,
     /// The list of open stencils at the top of the minimised strip's More Shapes menu, as the menu opened and as the last frame drew it (`StripList`). `None` while the menu is closed.
     /// The window's own, never kept.
     pub strip_list: Option<StripList>,
     /// The pane's own look and keyboard (`shapes_window.rs`).
+    pub pane: crate::stencils::shapes_window::PaneState,
 }
 
 /// What the minimised strip's menu remembers of its list of open stencils while it is open. The list keeps the height it had when the menu opened, as far as its rows reach, so that the
@@ -96,6 +105,7 @@ pub struct Zones {
 
 impl StencilState {
     /// Forgets the list that was read, so that the next frame reads it again: a new drawing has the stencils its template opened.
+    pub(crate) fn forget_list(&mut self) {
         if !self.fixed {
             self.list = None;
             self.listed_for.clear();
@@ -103,6 +113,7 @@ impl StencilState {
     }
 
     /// Forgets what was read of the stencils opened, so that the next frame reads it again.
+    pub(crate) fn forget_opened(&mut self) {
         if !self.fixed {
             self.list = None;
             self.listed_for.clear();
@@ -114,7 +125,9 @@ impl StencilState {
 
     /// Lets go of the sessions the figures of stencils are drawn in, and of what was put off for them: a drawing that replaced the old one has closed stencils they hold the models of, and a
     /// session made for a figure asked for later takes the model the window has then. The figures read stay: a master does not change.
+    pub(crate) fn forget_scratch(&mut self) {
         self.scratch.clear();
         self.deferred.clear();
         self.unreadable.clear();
     }
+}

@@ -50,7 +50,7 @@ fn a_name_and_an_id_reach_a_shape_of_that_name_as_before() {
 
 #[test]
 fn a_shapes_whole_name_is_read_before_a_name_and_an_id() {
-    // R67 (census answer): the shape named "Door.7" wins over "Door" of `ID` 7, whatever its own `ID`.
+    // The shape named "Door.7" wins over "Door" of `ID` 7, whatever its own `ID`.
     check(&|| vec![named(7, "Door", "4"), named(12, "Door.7", "6")], &[("Door.7!Width", E::Any(6.0)), ("'Door.7'!Width", E::Any(6.0))]);
 }
 

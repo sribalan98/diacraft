@@ -1,6 +1,6 @@
 //! The host of a profile that has no file system of its own to reach: the text of `config.toml` and the files beside it, behind one trait.
 //!
-//! The browser's `localStorage` is one (`apps/diacraft-web/src/web_prefs.rs`), and [`MemoryHost`] is the one tests use and a run with no profile keeps its words in. The desktop
+//! The browser's `localStorage` is one (`apps/diacraft-web/src/prefs/web.rs`), and [`MemoryHost`] is the one tests use and a run with no profile keeps its words in. The desktop
 //! does not use a host for `config.toml`: craft-settings owns that file, with its recovery and its backup (`disk.rs`), and a host serves the files beside it ([`FileHost`]).
 
 use std::collections::BTreeMap;
@@ -25,11 +25,11 @@ pub trait PrefsHost: FileHost {
 }
 
 #[derive(Default)]
-struct State {
-    config: Option<String>,
+pub(crate) struct State {
+    pub(crate) config: Option<String>,
     broken: Vec<String>,
-    files: BTreeMap<FileName, Vec<u8>>,
-    refuse: Option<String>,
+    pub(crate) files: BTreeMap<FileName, Vec<u8>>,
+    pub(crate) refuse: Option<String>,
 }
 
 /// A host in memory: nothing outside the process is read or written.
@@ -39,7 +39,7 @@ pub struct MemoryHost {
 }
 
 impl MemoryHost {
-    fn state(&self) -> MutexGuard<'_, State> {
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         // A panic while the lock was held leaves plain data behind it, which is still data.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -68,8 +68,6 @@ impl MemoryHost {
     /// The bytes of `file`, if there is one.
     pub fn file(&self, file: &FileName) -> Option<Vec<u8>> {
         self.state().files.get(file).cloned()
-    }
-
     }
 }
 

@@ -11,9 +11,9 @@ use std::path::PathBuf;
 
 use diacraft_odg::{Limits, read};
 
-use crate::write_core::{num_of, open, real};
-use crate::write_markers::{arrowed, base};
-use crate::write_new::push_shape;
+use crate::write::plan::write_core::{num_of, open, real};
+use crate::write::shapes::write_new::push_shape;
+use crate::write::splice::write_markers::{arrowed, base};
 
 fn folder() -> PathBuf {
     PathBuf::from(std::env::var("ODG_LE_DIR").expect("set ODG_LE_DIR to an empty folder"))
@@ -53,10 +53,10 @@ fn lo_ends_write() {
     for k in 0..45usize {
         let (column, row) = (k / 15, k % 15);
         let (x, y) = (1.5 + 7.0 * column as f64, 1.5 + 1.9 * row as f64);
-        let mut c = crate::write_new::connector(first + k as u32, (x, y, x + 5.0, y));
-        crate::write_markers::set(&mut c, "LineWeight", 3.0 / 72.0);
-        crate::write_markers::set(&mut c, "EndArrow", (k + 1) as f64);
-        crate::write_markers::set(&mut c, "EndArrowSize", 5.0);
+        let mut c = crate::write::shapes::write_new::connector(first + k as u32, (x, y, x + 5.0, y));
+        crate::write::splice::write_markers::set(&mut c, "LineWeight", 3.0 / 72.0);
+        crate::write::splice::write_markers::set(&mut c, "EndArrow", (k + 1) as f64);
+        crate::write::splice::write_markers::set(&mut c, "EndArrowSize", 5.0);
         push_shape(&mut o.doc, c);
     }
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap();
@@ -103,12 +103,11 @@ fn lo_ends_read() {
     }
 }
 
-/// A timing probe for the review, not part of the suite (the suite counts work and never asserts time): the worst drawing the markers allow, every one of the 3,475
-/// there are, saved beside a yardstick (the same number of lines with no line end) in the same window, then read back.
+/// A counted probe, not part of the suite: the worst drawing the markers allow, every one of the 3,475 there are, saved beside a yardstick (the
+/// same number of lines with no line end), then read back.
 #[test]
-#[ignore = "a timing probe, run by hand with --no-capture"]
+#[ignore = "a counted probe, run by hand with --no-capture"]
 fn lo_ends_time_the_worst_drawing_beside_its_yardstick() {
-    use std::time::Instant;
     let unbanded = [2u32, 4, 5, 6, 8, 10, 11, 13, 39, 42];
     let build = |with_ends: bool| {
         let mut o = open(&base());
@@ -121,8 +120,8 @@ fn lo_ends_time_the_worst_drawing_beside_its_yardstick() {
                 let shape = if with_ends {
                     arrowed(first + made, None, Some((f64::from(n), 2.0)), weight)
                 } else {
-                    let mut c = crate::write_new::connector(first + made, (1.0, 10.0, 8.0, 12.0));
-                    crate::write_markers::set(&mut c, "LineWeight", weight / 72.0);
+                    let mut c = crate::write::shapes::write_new::connector(first + made, (1.0, 10.0, 8.0, 12.0));
+                    crate::write::splice::write_markers::set(&mut c, "LineWeight", weight / 72.0);
                     c
                 };
                 push_shape(&mut o.doc, shape);
@@ -131,24 +130,28 @@ fn lo_ends_time_the_worst_drawing_beside_its_yardstick() {
         }
         o
     };
-    for round in 0..3 {
     let plain = build(false);
     let ends = build(true);
-        let t = Instant::now();
     let saved_plain = real(&plain.doc, &plain.bytes, &plain.index).unwrap();
-        let yardstick = t.elapsed();
-        let t = Instant::now();
     let saved = real(&ends.doc, &ends.bytes, &ends.index).unwrap();
-        let worst = t.elapsed();
-        let t = Instant::now();
     let back = read(&saved.bytes, &Limits::default()).unwrap();
-        let reading = t.elapsed();
     println!(
-            "round {round}: 3,475 lines with no end saved in {yardstick:?} ({} bytes); with every marker in {worst:?} ({} bytes, {} steps of art); read back in {reading:?} ({} shapes)",
+        "3,475 lines with no end: {} bytes, {} steps; with every marker: {} bytes, {} steps, {} steps of art; read back: {} shapes, {} items",
         saved_plain.bytes.len(),
+        saved_plain.work.steps_used(),
         saved.bytes.len(),
+        saved.work.steps_used(),
         saved.work.marker_art_steps,
-            back.0.pages.get(0).unwrap().shapes.len()
-        );
-    }
+        back.0.pages.get(0).unwrap().shapes.len(),
+        back.1.work.items
+    );
+    assert!(saved.work.marker_art_steps > 0, "the marker art is counted");
+    assert!(
+        saved.work.steps_used() <= 8 * saved_plain.work.steps_used() + 10_000,
+        "{} steps against the yardstick's {}",
+        saved.work.steps_used(),
+        saved_plain.work.steps_used()
+    );
+    assert_eq!(back.0.pages.get(0).unwrap().shapes.len(), 3_475);
+    assert!(back.1.work.items > 0);
 }

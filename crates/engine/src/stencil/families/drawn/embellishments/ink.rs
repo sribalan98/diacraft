@@ -1,5 +1,12 @@
+//! The manifest's inks that the ornaments paint with.
+
+use diacraft_doc::{Cell, Value};
+
+use crate::formatting::Rgb;
+
 /// The manifest's inks that the ornaments paint with.
 #[derive(Clone, Copy)]
+pub(super) enum Ink {
     Paper,
     Black,
     Teal,
@@ -20,8 +27,8 @@ impl Ink {
     }
 
     /// The cell that holds it: the call and its value, as a formatting command writes a colour.
+    pub(super) fn cell(self) -> Cell {
         let rgb = self.rgb();
         Cell::with_formula(&rgb.formula(), Some(Value::from_text(&rgb.hex())))
     }
 }
-

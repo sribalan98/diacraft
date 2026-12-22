@@ -7,8 +7,6 @@ use super::arrange::FLOWING;
 use crate::draw::container::{BAND_INCHES, DEFAULT_MARGIN_INCHES};
 use crate::graphpage::node::{Place, grid};
 
-type P = (f64, f64);
-
 /// The nodes beside each other, and the edges between them: level 0 is the page's, and level `n` is that of the members of node `n - 1`.
 struct Levels {
     members: Vec<Vec<usize>>,
@@ -25,6 +23,8 @@ struct Spot {
     /// How many groups it is inside.
     depth: usize,
 }
+
+type P = (f64, f64);
 
 impl Levels {
     fn of(graph: &Graph) -> Levels {
@@ -111,4 +111,5 @@ fn bounds(centres: &[P], sizes: &[P]) -> [P; 2] {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/graphmlfile/nest/tests.rs"]
 mod tests;

@@ -1,3 +1,17 @@
+//! A part collected as a tree, for a caller that holds every part ([`Encoder::page_part`](crate::model::encode::Encoder::page_part)).
+
+use diacraft_container::xml::{El, Node};
+
+use super::{CodecError, PartSink};
+
+/// A part collected as a tree, for a caller that holds every part ([`Encoder::page_part`](crate::model::encode::Encoder::page_part)).
+#[derive(Default)]
+pub(in crate::model) struct TreeSink {
+    root: Option<El>,
+}
+
+impl TreeSink {
+    pub(in crate::model) fn into_tree(self) -> Result<El, CodecError> {
         self.root.ok_or_else(|| CodecError::malformed("document", "a part with no root"))
     }
 }

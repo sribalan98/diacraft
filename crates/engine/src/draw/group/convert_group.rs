@@ -1,31 +1,16 @@
 //! Convert to Group: pictures and plain shapes become groups of editable shapes.
 //!
-//! **What it makes.** Each SVG picture named is read by the reader a paste uses (`diacraft_svg::read`) and replaced by one new group holding the shapes it made, in the SVG's order, its groups kept as
-//! groups inside. The reader's viewport is laid on the picture's image box (`ImgOffsetX`, `ImgOffsetY`, `ImgWidth`, `ImgHeight`), stretched on each axis as the stand-in stretches the SVG, so that every
-//! shape stands where the picture showed it; line weights and text sizes are scaled by the smaller of the two axes' scales. The group's frame is the picture's, so a turned or flipped picture gives a
-//! group turned or flipped the same way. A cropped picture gives the whole of its SVG, and a note says that what the crop hid shows again. The shapes are brought into the drawing as a paste brings
-//! another drawing's. An EMF, EMF+ or WMF picture is converted the same way, by the bytes and not by its type, from the display list the page draws it from
-//! (`convert_group/metafile.rs`), its frame in the place of the SVG's viewport. An object is converted by the picture it shows: the object itself goes, and a note says so.
-//!
-//! **What the picture carried goes to the group**: its place in the stacking order, its layers, its Shape Data, user and hyperlink rows, its tooltip, text and protection cells, and
-//! what reached it by its `ID` reaches the group, as for Change Shape (`change_ids.rs`): the glue of connectors, the formulas that named it, the ties of containers, lists and callouts and the anchors
-//! of comments.
-//!
-//! **A plain shape** ((B); what the reference application does with a rectangle, with two and with a line): a shape that is no picture, group or guide,
-//! is in no group, comes from no master and is no connector becomes a group that holds no members, in place: its kind changes and nothing else of it, so it has the same `ID`, name, place in the
-//! stacking order, cells, geometry, text and style. A line stays one-dimensional, with its two ends. Several named become as many groups, each of its own, in the one step. The reference was read only
-//! for these and for an instance of a master: the others stay refused in words that name them until it is read for them. A plain shape named with a picture of an SVG is left as it is.
-//!
-//! **An instance of a master** ((B): the reference application asks first, since converting it breaks its link to its master) is converted only when the call says so with
-//! `break_master`: it is given what its master gave it ([`super::local::unlink_master`]), loses the link and becomes a group as a plain shape does. Without it the shape is left, in words that say so.
-//! The window asks the person and then says so ([`breaks_a_master`]).
-//!
-//! **Left as it is**: a shape that is no picture of those kinds, a picture on a locked layer, one with `LockDelete` and one inside a group whose `LockGroup` is on, each with the words of
-//! why. A call that converts nothing is refused in the words of the first. An SVG with content that has no editable form, and a picture its reader will not read, refuses the whole call; what a
-//! metafile holds that shapes cannot show is counted in the notes.
-//!
-//! **What it costs.** At most [`MAX_PICTURES`] pictures and [`MAX_BYTES`] of their files in one call; the shapes and path segments of all of them together are held to the reader's budgets for one read
-//! (10,000 shapes and 100,000 segments), and nothing is written until every picture has been read.
+//! The rules are in `docs/commands/shapes.md`, "Convert to Group". An SVG picture is read by the
+//! reader a paste uses (`diacraft_svg::read`) and its shapes are brought in as a paste brings another drawing's; a metafile is
+//! converted from the display list the page draws it from (`convert_group/metafile.rs`); what reached the picture by its `ID` reaches the group, as
+//! for Change Shape (`change_ids.rs`); an instance of a master is converted only with `break_master` (`crate::draw::local::unlink_master`,
+//! [`breaks_a_master`]). At most [`MAX_PICTURES`] pictures and [`MAX_BYTES`] of their files go in one call, their shapes and segments held to the
+//! reader's budgets for one read, and nothing is written until every picture has been read.
+
+mod metafile;
+mod object;
+mod phases;
+mod spent;
 
 use std::sync::Arc;
 
@@ -33,27 +18,23 @@ use diacraft_calc::Changes;
 use diacraft_doc::cells_of;
 use diacraft_doc::standin::Original;
 use diacraft_doc::{
-    Cell, CellAddr, Document, Links, MAX_SHAPES_PER_PAGE, Resolver, Row, RowKey, Section, SectionKey, Shape, ShapeList, ShapeRef, ShapeType, Sheet,
-    SheetRef, Source, Value,
+    Cell, CellAddr, Document, Links, Resolver, Row, RowKey, Section, SectionKey, Shape, ShapeList, ShapeRef, ShapeType, Sheet, SheetRef, Source,
+    Value,
 };
 use diacraft_svg::read::{Limits, ReadError, Selection, Stretch, read as read_svg, read_stretched};
 
-use super::change::kept_cell;
-use super::change_ids::{self, Move};
-use super::connector_split::is_connector;
-use super::group::{MAX_GROUP_DEPTH, levels};
-use super::layers::{self, Locks};
-use super::local::unlink_master;
-use super::protect::{self, Lock, Passed, Why, passed_words};
-use super::read::Reader;
-use super::scan::Named;
-use super::settle::{commit, settle};
-use super::worked::Worked;
-use super::{Problem, require_page, shape_mut};
+use crate::draw::change::kept_cell;
+use crate::draw::connector_split::is_connector;
+use crate::draw::layers::{self, Locks};
+use crate::draw::local::unlink_master;
+use crate::draw::protect::{self, Lock, Passed, Why, passed_words};
+use crate::draw::read::Reader;
+use crate::draw::scan::Named;
+use crate::draw::settle::commit;
+use crate::draw::worked::Worked;
+use crate::draw::{Problem, require_page, shape_mut};
 use metafile::Notes;
-
-mod metafile;
-mod object;
+use spent::Spent;
 
 /// The most pictures one call converts.
 pub const MAX_PICTURES: usize = 1_024;
@@ -258,7 +239,7 @@ fn format_words(media: &diacraft_doc::Media) -> String {
     if diacraft_doc::standin::is_webp(&media.bytes) {
         return "a WebP".to_owned();
     }
-    match super::pictures::inspect(&media.bytes).map(|info| info.format.word().to_ascii_uppercase()) {
+    match crate::draw::pictures::inspect(&media.bytes).map(|info| info.format.word().to_ascii_uppercase()) {
         // "an EMF" is read letter by letter; the others begin with a consonant sound.
         Ok(word) if word == "EMF" => format!("an {word}"),
         Ok(word) => format!("a {word}"),
@@ -334,7 +315,7 @@ fn kinds_of(doc: &Document, page: u32, ids: &[u32]) -> Result<Vec<(u32, ShapeRef
 /// Whether Convert to Group of the shapes `ids` of `page` with `break_master` would break one of them from its master, which the window asks the person about first. Never with a
 /// picture that converts among them, since the call then converts pictures; and no for shapes that cannot be looked at, which the command refuses in its own words.
 pub fn breaks_a_master(doc: &Document, page: u32, ids: &[u32]) -> bool {
-    let ids = super::scan::distinct(ids);
+    let ids = crate::draw::scan::distinct(ids);
     if ids.len() > MAX_PICTURES {
         return false;
     }
@@ -365,15 +346,6 @@ fn unconverted(name: &str, why: &str) -> Problem {
     Problem::failed(format!("the picture {name} cannot be converted: {why}"))
 }
 
-struct Spent {
-    bytes: u64,
-    shapes: u64,
-    segments: u64,
-    metafiles: metafile::Budget,
-}
-
-impl Spent {
-    fn check(&self) -> Result<(), Problem> {
 /// The number of a cell of the picture, 0 when it holds none.
 fn number(reader: &Reader<'_>, at: &ShapeRef, name: &str) -> f64 {
     reader.number(&SheetRef::Shape(at.clone()), name)
@@ -403,7 +375,7 @@ fn read_one(doc: &Document, page: u32, id: u32, at: ShapeRef, wanted: &Wanted, s
     }
     let cropped = offset.0 < -SAME || offset.1 < -SAME || offset.0 + image.0 > width + SAME || offset.1 + image.1 > height + SAME;
     // Drawing units to a paper inch: line weights and text are on paper, and the box is in drawing units.
-    let place = Place { image, per_inch: super::units_per_inch(doc, page) };
+    let place = Place { image, per_inch: crate::draw::units_per_inch(doc, page) };
     let made = match wanted.form {
         Form::Svg => svg_shapes(media, &name, place, spent)?,
         Form::Metafile => metafile::read(&media.bytes, place, spent).map_err(|why| match why {
@@ -517,7 +489,7 @@ fn offset_members(members: &mut [Arc<Shape>], offset: (f64, f64)) -> Result<(), 
         for (name, by) in [("PinX", offset.0), ("PinY", offset.1)] {
             let held = sheet.cell(name).cloned().ok_or_else(|| Problem::failed("a shape of the picture has no pin"))?;
             let at = held.value.as_ref().and_then(Value::number).ok_or_else(|| Problem::failed("a shape of the picture has no pin"))?;
-            let moved = super::checked(name, at + by)?;
+            let moved = crate::draw::checked(name, at + by)?;
             let mut cell = Cell::constant(Value::from_text(&crate::stencil::number_text(moved)));
             cell.unit.clone_from(&held.unit);
             sheet.set_cell(&CellAddr::direct(name), cell)?;
@@ -539,7 +511,7 @@ fn frame_changes(doc: &Document, groups: &[ShapeRef]) -> Vec<(SheetRef, CellAddr
 /// refusal leaves the document as it was (the caller edits a copy). `break_master` lets an instance of a master be converted, losing its link.
 pub fn convert_to_group(doc: &mut Document, page: u32, ids: &[u32], above: u32, break_master: bool) -> Result<Outcome, Problem> {
     require_page(doc, page)?;
-    let ids = super::scan::distinct(ids);
+    let ids = crate::draw::scan::distinct(ids);
     if ids.is_empty() {
         return Err(Problem::bad("`ids` must name a shape at least"));
     }
@@ -548,30 +520,14 @@ pub fn convert_to_group(doc: &mut Document, page: u32, ids: &[u32], above: u32, 
     }
     let mut outcome = Outcome::default();
     let kinds = kinds_of(doc, page, &ids)?;
-    // With a picture that converts named, the call converts pictures; with none, plain shapes.
-    let pictures = kinds.iter().any(|(_, _, kind)| matches!(kind, Kind::Picture(_)));
-    let mut wanted: Vec<(u32, ShapeRef, Wanted)> = Vec::new();
-        convert_plain(doc, page, &plain, &mut outcome)?;
+    let pictures = phases::pictures_named(&kinds);
+    let Some(wanted) = phases::collect_wanted(doc, page, kinds, pictures, break_master, &mut outcome)? else {
         return Ok(outcome);
-        let (highest, count) = super::page_stats(doc, page).ok_or_else(|| Problem::failed("the page went away"))?;
-        let group_id = highest.max(floor).checked_add(1).ok_or_else(|| Problem::failed("no shape ids are left on the page"))?;
-        let copy = super::copy_shapes(&read.made.document, read.made.page, &read.made.ids)?;
-        let clip = super::Clipboard::from_fragment(&fragment, &limits)?;
-        let first = group_id.checked_add(1).ok_or_else(|| Problem::failed("no shape ids are left on the page"))?;
-        let mut brought = super::clipboard::bring_shapes(doc, page, &clip, first)?;
+    };
+    phases::convert_pictures(doc, page, wanted, above, &mut outcome)?;
     Ok(outcome)
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let mut picture = ShapeBuilder::new(100)
-            .named("Picture", "Picture")
-            .cell("PinX", "2.5")
-            .cell("PinY", "2.5")
-            .cell("Width", "5")
-            .cell("Height", "5")
-            .foreign(ForeignData {
-            });
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/group/convert_group/tests.rs"]
+mod tests;

@@ -1,3 +1,34 @@
+//! The atoms the protocol names.
+
+use crate::ClipboardError;
+use crate::x11::port::{Atom, XPort};
+
+/// The atoms the protocol names.
+pub(super) struct Atoms {
+    pub(super) clipboard: Atom,
+    pub(super) manager: Atom,
+    pub(super) targets: Atom,
+    pub(super) timestamp: Atom,
+    pub(super) multiple: Atom,
+    pub(super) save_targets: Atom,
+    pub(super) incr: Atom,
+    pub(super) atom: Atom,
+    pub(super) atom_pair: Atom,
+    pub(super) integer: Atom,
+    pub(super) null: Atom,
+    pub(super) utf8: Atom,
+    pub(super) string: Atom,
+    pub(super) text: Atom,
+    /// The property of ours whose change tells the server's time.
+    pub(super) clock: Atom,
+    /// The properties of ours that answers arrive in, in turn: a late answer to an old request cannot be taken for the new one.
+    pub(super) answers: [Atom; 2],
+    /// The property of ours that lists what a clipboard manager is to save.
+    pub(super) save: Atom,
+}
+
+impl Atoms {
+    pub(super) fn new(port: &mut impl XPort) -> Result<Atoms, ClipboardError> {
         Ok(Atoms {
             clipboard: port.atom("CLIPBOARD")?,
             manager: port.atom("CLIPBOARD_MANAGER")?,
@@ -19,4 +50,3 @@
         })
     }
 }
-

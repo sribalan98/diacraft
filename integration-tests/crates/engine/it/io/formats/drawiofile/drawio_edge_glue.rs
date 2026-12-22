@@ -11,13 +11,17 @@ use diacraft_testkit::build::ShapeBuilder;
 use diacraft_testkit::mxfile::{mxfile, plain_page};
 use serde_json::json;
 
-use crate::drawio_save_shapes::{attr, boxed, cell as written_cell, flag, key_of, letter, lines, one_page, reopen, save, style_of};
-use crate::native_common::Dir;
+use crate::io::formats::drawiofile::drawio_save_shapes::{
+    attr, boxed, cell as written_cell, flag, key_of, letter, lines, one_page, reopen, save, style_of,
+};
+use crate::support::native_common::Dir;
 use crate::{blank_session, run, snapshot};
 
 /// The middle of its own path, as the added row of a floating end holds it.
 const MIDDLE_X: &str = "PNTX(POINTALONGPATH(Geometry1.Path,0.5))";
 const MIDDLE_Y: &str = "PNTY(POINTALONGPATH(Geometry1.Path,0.5))";
+
+const THROUGH: [(f64, f64); 2] = [(200.0, 25.0), (200.0, 125.0)];
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the files
 
@@ -74,8 +78,6 @@ fn v47_cells(style: &str, through: &[(f64, f64)]) -> String {
         onto("e2", style, "e1", (50.0, 300.0))
     )
 }
-
-const THROUGH: [(f64, f64); 2] = [(200.0, 25.0), (200.0, 125.0)];
 
 /// A session that has opened the page of `cells`, and the folder it was written in.
 pub(crate) fn opened(cells: &str) -> (Session, Dir) {

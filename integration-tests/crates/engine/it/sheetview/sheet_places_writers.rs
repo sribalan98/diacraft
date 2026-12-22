@@ -1,22 +1,21 @@
-//! **Every writer keeps the place of the unknown nodes**, not only the row and section commands of `sheet_places.rs`.
-//!
-//! An unknown node (a foreign element, a comment) is kept as the count of typed children that stood before it (`Placed::after`), and a model writer puts it back after that many.
-//! Whoever puts a cell, a row or a section in, or takes one out, moves the count, or the node is written one place off in the file a model writer makes (a `.diacraft` file saved as
-//! a VSDX file). This file holds the cases of the writers that make a cell, a row or a section as a side effect (the cell commands `sheet.set_cell` and `sheet.set_cells` on an instance
-//! and on a shape, the writers of Shape Data, Hyperlinks, the text's formatting and the layers, and the doubling and halving of connection points, which write a section whole),
-//! each on a drawing whose sheets hold nodes among the cells, the rows and the sections.
-//!
-//! An outline lists the children of a shape (or of a page's sheet) in order: a cell as `c:Name`, a section as `Name[its rows and its unknown nodes]`, a row by its `K` (`new` for a
-//! row the command made) with its own cells and nodes in braces when it holds a node, an unknown element as `?Name`, a comment as `#text` and the text as `Text`. A model writer writes
-//! the cells of an element in the order they were read in, with a new one where puts it, so the cells of the drawing are written in the order of their names here.
+//! **Every writer keeps the place of the unknown nodes**, not only the row and section commands of `sheet_places.rs`. An unknown node (a foreign
+//! element, a comment) is kept as the count of typed children that stood before it (`Placed::after`), and a model writer puts it back after that
+//! many. Whoever puts a cell, a row or a section in, or takes one out, moves the count, or the node is written one place off in the file a model
+//! writer makes (a `.diacraft` file saved as a VSDX file). This file holds the cases of the writers that make a cell, a row or a section as a side
+//! effect (the cell commands `sheet.set_cell` and `sheet.set_cells` on an instance and on a shape, the writers of Shape Data, Hyperlinks, the text's
+//! formatting and the layers, and the doubling and halving of connection points, which write a section whole), each on a drawing whose sheets hold
+//! nodes among the cells, the rows and the sections. An outline lists the children of a shape (or of a page's sheet) in order: a cell as `c:Name`, a
+//! section as `Name[its rows and its unknown nodes]`, a row by its `K` (`new` for a row the command made) with its own cells and nodes in braces when
+//! it holds a node, an unknown element as `?Name`, a comment as `#text` and the text as `Text`. A model writer writes the cells of an element in the
+//! order they were read in, with a new one where puts it, so the cells of the drawing are written in the order of their names here.
 
 use diacraft_container::xml::{El, Node};
 use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::odg_build::Dir;
-use crate::sheet_files_world::parts_of;
+use crate::support::odg_build::Dir;
+use crate::support::sheet_files_world::parts_of;
 
 const X: &str = r#"xmlns:x="urn:test:unknown""#;
 
@@ -282,6 +281,15 @@ fn cases() -> Vec<Case> {
     let mut case = |name: &'static str, steps: usize, run: fn(&mut Session), subject: Subject, splice: bool, expect: &[&str]| {
         list.push(Case { name, run, steps, subject, expect: words(expect), splice });
     };
+    instance_cell_commands(&mut case);
+    out_of_order_rows_copy(&mut case);
+    shape_cell_commands(&mut case);
+    section_and_row_writers(&mut case);
+    connection_point_writes(&mut case);
+    list
+}
+
+fn instance_cell_commands(case: &mut impl FnMut(&'static str, usize, fn(&mut Session), Subject, bool, &[&str])) {
     // ---- the cell commands, on an instance: a cell written into a row or a section its master gives makes the row and the section the instance holds.
     case(
         "an instance: a cell of a row its master gives makes the row after the rows it holds",
@@ -333,8 +341,11 @@ fn cases() -> Vec<Case> {
         false,
         &["c:PinX", "?AfterPinX4", "c:PinY", "c:Angle", "Scratch[?Lead4,i1,new,?Note4]", "User[new]", "?Tail4"],
     );
+}
+
+fn out_of_order_rows_copy(case: &mut impl FnMut(&'static str, usize, fn(&mut Session), Subject, bool, &[&str])) {
     // ---- a copy into an instance of a section whose own rows are out of order (a file another program wrote lists the rows of a section by descending numbers): the rows are
-    // put in order whole, and **each node stays with the row it followed** (it used to keep its count and stand after another row).
+    // put in order whole, and **each node stays with the row it followed** (rather than keeping its count and standing after another row).
     case(
         "an instance whose own rows are out of order: an insert in the middle of what it inherits copies the master's rows and puts the rows in order, the nodes with their rows",
         1,
@@ -343,6 +354,9 @@ fn cases() -> Vec<Case> {
         false,
         &["c:PinX", "Scratch[?Lead6,new,new,d1,?Note6,d2,?Mid6]"],
     );
+}
+
+fn shape_cell_commands(case: &mut impl FnMut(&'static str, usize, fn(&mut Session), Subject, bool, &[&str])) {
     // ---- the cell commands, on a shape that holds the cells: a cell it did not hold goes among them, and a cell a row did not hold goes among the row's.
     case(
         "a shape: a cell that sorts before the first",
@@ -418,7 +432,15 @@ fn cases() -> Vec<Case> {
             "?Foreign",
         ],
     );
+}
+
+fn section_and_row_writers(case: &mut impl FnMut(&'static str, usize, fn(&mut Session), Subject, bool, &[&str])) {
     // ---- the writers that go through a section or a row of their own.
+    shape_data_and_hyperlink_writers(case);
+    text_format_and_layer_writers(case);
+}
+
+fn shape_data_and_hyperlink_writers(case: &mut impl FnMut(&'static str, usize, fn(&mut Session), Subject, bool, &[&str])) {
     case(
         "shapedata.define: a row left out goes with its node, a row put in goes ahead of the node that trailed the rows",
         1,
@@ -496,6 +518,9 @@ fn cases() -> Vec<Case> {
             "?Foreign",
         ],
     );
+}
+
+fn text_format_and_layer_writers(case: &mut impl FnMut(&'static str, usize, fn(&mut Session), Subject, bool, &[&str])) {
     case(
         "text.format of a part of the text: the rows it makes go ahead of the node that trailed the rows",
         1,
@@ -528,6 +553,9 @@ fn cases() -> Vec<Case> {
         true,
         &["c:PageWidth", "?AfterPageWidth", "Layer[?L0,l0,?L1,?L2,l2,?L3]"],
     );
+}
+
+fn connection_point_writes(case: &mut impl FnMut(&'static str, usize, fn(&mut Session), Subject, bool, &[&str])) {
     // ---- the connection points: a doubling or a halving writes the shape's own Connection section whole.
     case(
         "shape.connection_points: the new points of a doubling go ahead of the node that trailed the last point",
@@ -573,7 +601,6 @@ fn cases() -> Vec<Case> {
         false,
         &["c:PinX", "c:PinY", "Connection[?L0,i0{c:X,c:Y,c:DirX,c:DirY,c:Type,c:Prompt,?InI0},new,new,new,?L1]", "User[new]"],
     );
-    list
 }
 
 /// The instance's own points are the points its master gave, formulas and values kept, they follow the shape's size when it changes, and an undo of the

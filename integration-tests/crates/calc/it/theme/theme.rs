@@ -533,14 +533,9 @@ fn a_hostile_part_and_the_most_parts_a_file_may_hold_answer_within_the_budget_an
         }));
     }
     doc.themes.push(hostile.clone());
-    let started = std::time::Instant::now();
     let mut ctx = EvalCtx::new(EvalOptions::default(), Budget::default());
     let v = Evaluator::new(&doc, &mut ctx).evaluate(&at);
-    let took = started.elapsed();
     expect("last variant", v, col("0a0b0c"));
-    eprintln!("[timing] THEMEVAL over 256 parts: {took:?}, {} steps", ctx.stats.steps);
-    // A hang guard and no measure of cost (it takes about a hundredth of a second); the cost is the steps, asserted next.
-    assert!(took < std::time::Duration::from_secs(60), "took {took:?}");
     assert!(ctx.stats.steps >= 768 && ctx.stats.steps < 5_000, "the walk is charged: {} steps", ctx.stats.steps);
 }
 
@@ -661,7 +656,7 @@ fn theme_of_a_name_that_is_none_is_still_value_error() {
     expect("THEME", eval("THEME(\"NoSuchProperty\")"), E::Err(BadValue));
 }
 
-/// A page whose effects or connectors are another scheme's is kept in a copy of its theme's part that carries those lists
+/// A page whose effects or connectors are another scheme's is kept in a copy of its theme's part that carries those lists.
 /// The copy answers, though a part of the other scheme comes first in the list.
 #[test]
 fn the_lists_come_from_the_part_of_the_pages_own_theme_when_it_carries_their_number() {

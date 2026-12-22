@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn the_roots_values_are_the_same_lengths_in_both_units() {
@@ -25,4 +26,3 @@ fn the_unit_shown_follows_the_unit_of_the_scale_on_paper() {
         assert_eq!(Shown::of(unit), want, "`{unit}`");
     }
 }
-

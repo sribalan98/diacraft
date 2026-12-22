@@ -1,8 +1,10 @@
-//! Part A: the findings of the narrow re-review (26776f5), each with a test written to fail on that commit.
+//! What a save passes, an open takes: the depth of a part, the instructions and the comments no writer can write, and what a kept node is charged,
+//! each with a test.
 //!
-//! * **Depth.** `encode_for_save` passed parts that an open at `open_limits()` refused for depth (the open kept the container's default of 200 levels, and a
-//!   part of 200 nested shapes is 205 levels deep).
-//! * **A processing instruction no writer can write.** The reader takes `<??>` and `<?1a d?>`; the decoder kept it, and the save could not write it.
+//! * **Depth.** What `encode_for_save` passes opens at `open_limits()`, whose depth is the container's ceiling: the container's default of 200 levels
+//!   would refuse a part of 200 nested shapes, which is 205 levels deep.
+//! * **A processing instruction no writer can write.** The reader takes `<??>` and `<?1a d?>`; the decoder drops it, since the save could not write
+//!   it.
 use std::sync::Arc;
 
 use diacraft_container::limits::XML_DEPTH_CEILING;
@@ -13,7 +15,7 @@ use diacraft_sheetxml::model::{
     Budget, CodecError, DecodeNote, MemBlobs, URN, check_decodes, decode, decode_page, encode_for_save, open_limits, part_lists, preflight,
 };
 
-use super::model_util::native_limits;
+use crate::model::model_util::native_limits;
 
 const HUGE: u64 = 1 << 40;
 
@@ -296,7 +298,7 @@ fn the_encoder_refuses_in_words_an_instruction_it_cannot_write_and_takes_one_it_
 
 #[test]
 fn the_instruction_the_fuzzer_found_decodes_and_saves() {
-    // `crash-pi-empty-target.bin` of the re-review: a master part with an empty-target instruction in an unknown element.
+    // `crash-pi-empty-target.bin`: a master part with an empty-target instruction in an unknown element.
     let part = format!("<master xmlns=\"{URN}\" id=\"7\"><shape><zz><??></zz></shape></master>");
     let document = format!("<document xmlns=\"{URN}\"><master-ref id=\"7\" part=\"masters/master7.xml\"/></document>");
     let (document, master) = (parse(&document), parse(&part));

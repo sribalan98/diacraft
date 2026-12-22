@@ -1,7 +1,10 @@
+use super::super::super::styles::pages::*;
 
 #[test]
 fn a_plan_says_where_the_edit_goes_and_a_split_names_its_copies() {
     let split = Split { master: "Default_2".into(), display: "Default 2".into(), layout: "PM2".into() };
+    let plan =
+        PagePlan { scan_page: Some(1), made_page: 1, master: "Default".into(), layout: "PM1".into(), split: Some(split.clone()), ops: Vec::new() };
     assert_eq!(plan.split.as_ref(), Some(&split));
     assert_eq!(refuse("x"), WriteError::Unsupported("x"));
 }
@@ -14,6 +17,7 @@ fn named(name: &str) -> ScanPage {
 /// each is the next free name in its prefix.
 #[test]
 fn the_name_of_a_copy_of_a_master_page_is_the_lowest_number_from_2_in_no_name_and_each_copy_goes_on() {
+    let mut scan = super::super::super::super::markup::scan::Scan::default();
     for name in ["Default", "Default_2", "Default_4", "Other_3"] {
         scan.pages.push(named(name));
     }
@@ -31,6 +35,7 @@ fn the_name_of_a_copy_of_a_master_page_is_the_lowest_number_from_2_in_no_name_an
     let other = namer.copy("Other", &ScanPage { name: Some("Other".into()), ..ScanPage::default() }, &mut work).unwrap();
     assert_eq!((other.master.as_str(), other.display.as_str()), ("Other_2", "Other 2"));
     // A copy whose name a master page already has, under no number the names found hold, is refused.
+    let mut scan = super::super::super::super::markup::scan::Scan::default();
     scan.pages.push(named("Default"));
     let mut namer = Namer::of(&scan, &mut work).unwrap();
     namer.taken.insert("Default_2".to_owned());

@@ -225,7 +225,7 @@ pub fn engine_door(bytes: &[u8], extension: &str, round: usize) -> Outcome {
 }
 
 /// The file the engine's `file.save` writes after the first shape of the first page is moved (as the sweep's own edit is): the bytes, to look into. `Err` is the words of the step that
-/// failed, a refusal included: the save of a drawing the reader let in is made, or refused in words, and never made damaged (looks at what it made).
+/// failed, a refusal included: the save of a drawing the reader let in is made, or refused in words, and never made damaged.
 pub fn engine_move_and_save(bytes: &[u8], extension: &str) -> Result<Vec<u8>, String> {
     let _memory = Memory::on();
     let mut session = open_in_new_session(bytes, extension).map_err(|o| format!("the file does not open: {o:?}"))?;
@@ -236,7 +236,7 @@ pub fn engine_move_and_save(bytes: &[u8], extension: &str) -> Result<Vec<u8>, St
     memfs::take(&own).ok_or_else(|| "it said it wrote the file and no file is there".to_owned())
 }
 
-/// The door of a reader the engine does not open yet: `parse` is the reader; the drawing it makes is written as a `.diacraft` file and that goes through [`engine_door`].
+/// The door of a reader the engine does not open: `parse` is the reader; the drawing it makes is written as a `.diacraft` file and that goes through [`engine_door`].
 pub fn document_door(parse: &dyn Fn(&[u8]) -> Result<Document, String>, bytes: &[u8], round: usize) -> Outcome {
     let doc = match parse(bytes) {
         Ok(doc) => doc,

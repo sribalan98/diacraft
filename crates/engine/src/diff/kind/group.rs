@@ -1,3 +1,4 @@
+//! The group of the Compare pane's filters a kind is shown under.
 
 /// The groups, in the order the pane lists them.
 pub const GROUPS: [Group; 8] =
@@ -15,6 +16,7 @@ pub enum Group {
     Connections,
     Other,
 }
+
 impl Group {
     /// The stable id of the group.
     pub fn id(self) -> &'static str {
@@ -43,3 +45,4 @@ impl Group {
             Group::Other => "Other",
         }
     }
+}

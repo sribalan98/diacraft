@@ -102,7 +102,7 @@ fn nothing_scored_is_no_figure() {
 
 #[test]
 fn refused_files_never_vanish_and_a_mean_of_the_rest_says_how_few_they_are() {
-    // The review's I5: three of four refused gave `files: 1, by_file: 1.0`. Now the aggregate says four reports, three refused, one scored.
+    // Three of four refused: the aggregate says four reports, three refused, one scored, not `files: 1, by_file: 1.0`.
     let a = aggregated(
         &[
             read_report("aa", Some("a/a"), 1, 1, 0, 0, 0),
@@ -135,7 +135,7 @@ fn a_score_over_one_easy_cell_has_its_coverage_beside_it() {
 
 #[test]
 fn one_file_in_two_sources_counts_once() {
-    // The review's I5: one hash in two sources counted twice. It is one file, kept under the lesser source name whatever order the lines come.
+    // One hash in two sources counts once: it is one file, kept under the lesser source name whatever order the lines come.
     let one = read_report("ab", Some("z/z"), 5, 10, 0, 0, 0);
     let two = read_report("ab", Some("a/a"), 5, 10, 0, 0, 0);
     for reports in [[one.clone(), two.clone()], [two, one]] {

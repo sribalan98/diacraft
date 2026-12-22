@@ -1,15 +1,15 @@
 //! What the held values cost (the crafted inputs of the plan): **65,536 named definitions in each family**, **shapes that each hold all eight groups**, and **a style
-//! attribute of one MiB that every group of every shape inherits**. Each has a counted cost test (the work is linear, and the figures are exact), and a timed run beside a yardstick
-//! of plain content of the same size (`--ignored`, printed, never asserted: a test asserts no time). The two that must hold in a child process, under `ulimit -v 3000000`, are
+//! attribute of one MiB that every group of every shape inherits**. Each has a counted cost test (the work is linear, and the figures are exact), and a counted run beside a yardstick
+//! of plain content of the same size (`--ignored`, printed). The two that must hold in a child process, under `ulimit -v 3000000`, are
 //! **refused and not aborted** (a million shapes) and **read within the address space** (the definitions and the one-MiB attribute).
 
-use std::process::Command;
 use std::sync::Arc;
 
 use diacraft_doc::{DefFamily, HeldGroup, MAX_DEFINITIONS};
 use diacraft_odg::{Limits, read, read_partial};
+use diacraft_testkit_base::cost;
 
-use crate::drawing::Drawing;
+use crate::support::drawing::Drawing;
 
 const SCENARIO: &str = "ODFTAG2_COST_SCENARIO";
 
@@ -163,26 +163,6 @@ fn a_one_mebibyte_attribute_of_a_style_is_shared_by_every_group_of_every_shape()
     assert!(lists.windows(2).all(|w| Arc::ptr_eq(&w[0], &w[1])), "the 300 shapes hold one list behind their pointers");
 }
 
-fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
-    let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact held_cost::child --ignored --nocapture --test-threads=1");
-    let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
-    if !out.status.success() {
-        eprintln!("child `{scenario}` under {limit_kib} KiB ended with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
-    }
-    (out.status.success(), stdout)
-}
-
-/// A line of `/proc/self/status`, in kibibytes.
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|r| r.trim_start_matches(':').split_whitespace().next().and_then(|x| x.parse().ok()))
-        .unwrap_or(0)
-}
-
 /// The scenarios of the child processes, each under `ulimit -v 3000000`: they end in an error or a document, never an abort.
 #[test]
 #[ignore = "run by the tests of this file in a child process"]
@@ -195,13 +175,13 @@ fn child() {
             let (result, _) = read_partial(&bytes, &Limits::default());
             let class = result.err().map(|e| e.class()).unwrap_or("read");
             assert!(matches!(class, "too_many_items" | "xml_too_complex" | "too_much_xml"), "{class}");
-            println!("\nRESULT a_million_shapes class={class} VmHWM={}KiB", status_kib("VmHWM"));
+            println!("\nRESULT a_million_shapes class={class} VmHWM={}KiB", cost::status_kib("VmHWM").unwrap_or(0));
         }
         // The definitions at the cap, in every family, and the one-MiB attribute with 20,000 shapes that inherit it: read within the address space.
         "definitions_at_the_cap" => {
             let (doc, report) = Drawing::a4().common(&definitions(MAX_DEFINITIONS)).page("").read();
             assert_eq!(doc.ext.get().map(|d| d.odf.definitions.len()), Some(6 * MAX_DEFINITIONS));
-            println!("\nRESULT definitions_at_the_cap items={} VmHWM={}KiB", report.work.items, status_kib("VmHWM"));
+            println!("\nRESULT definitions_at_the_cap items={} VmHWM={}KiB", report.work.items, cost::status_kib("VmHWM").unwrap_or(0));
         }
         "one_mebibyte_attribute" => {
             let mib = "x".repeat(1 << 20);
@@ -213,7 +193,7 @@ fn child() {
                 .collect();
             let (doc, report) = Drawing::a4().auto(&style).page(&body).read();
             assert_eq!(doc.pages.get(0).map(|p| p.shapes.len()), Some(20_000));
-            println!("\nRESULT one_mebibyte_attribute items={} VmHWM={}KiB", report.work.items, status_kib("VmHWM"));
+            println!("\nRESULT one_mebibyte_attribute items={} VmHWM={}KiB", report.work.items, cost::status_kib("VmHWM").unwrap_or(0));
         }
         // A text of a million paragraphs, each with a span, in one shape: the paragraphs are charged as they are read.
         "a_million_paragraphs" => {
@@ -224,7 +204,7 @@ fn child() {
             let styles = r##"<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="start"/></style:style><style:style style:name="T1" style:family="text"><style:text-properties fo:text-transform="lowercase"/></style:style>"##;
             let (result, report) = read_partial(&Drawing::a4().auto(styles).page(&shape).bytes(), &Limits::default());
             let class = result.err().map(|e| e.class()).unwrap_or("read");
-            println!("\nRESULT a_million_paragraphs class={class} items={} VmHWM={}KiB", report.work.items, status_kib("VmHWM"));
+            println!("\nRESULT a_million_paragraphs class={class} items={} VmHWM={}KiB", report.work.items, cost::status_kib("VmHWM").unwrap_or(0));
         }
         other => panic!("no scenario {other}"),
     }
@@ -236,7 +216,7 @@ fn child() {
     ignore = "macOS cannot limit a process's address space (`ulimit -v` fails there), and this test runs its child under that limit"
 )]
 fn a_million_shapes_that_each_hold_all_the_groups_are_refused_and_do_not_abort() {
-    let (ended_well, stdout) = run_child("a_million_shapes", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("read::held::held_cost::child", SCENARIO, "a_million_shapes", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
     assert!(stdout.contains("RESULT a_million_shapes class="), "{stdout}");
 }
@@ -247,7 +227,7 @@ fn a_million_shapes_that_each_hold_all_the_groups_are_refused_and_do_not_abort()
     ignore = "macOS cannot limit a process's address space (`ulimit -v` fails there), and this test runs its child under that limit"
 )]
 fn a_text_of_a_million_paragraphs_is_read_or_refused_within_the_address_space() {
-    let (ended_well, stdout) = run_child("a_million_paragraphs", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("read::held::held_cost::child", SCENARIO, "a_million_paragraphs", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
     assert!(stdout.contains("RESULT a_million_paragraphs class="), "{stdout}");
 }
@@ -274,7 +254,7 @@ fn the_paragraphs_of_a_text_cost_the_same_each() {
     ignore = "macOS cannot limit a process's address space (`ulimit -v` fails there), and this test runs its child under that limit"
 )]
 fn the_definitions_of_every_family_at_the_cap_are_read_within_the_address_space() {
-    let (ended_well, stdout) = run_child("definitions_at_the_cap", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("read::held::held_cost::child", SCENARIO, "definitions_at_the_cap", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
@@ -284,34 +264,41 @@ fn the_definitions_of_every_family_at_the_cap_are_read_within_the_address_space(
     ignore = "macOS cannot limit a process's address space (`ulimit -v` fails there), and this test runs its child under that limit"
 )]
 fn a_one_mebibyte_attribute_inherited_by_twenty_thousand_shapes_is_read_within_the_address_space() {
-    let (ended_well, stdout) = run_child("one_mebibyte_attribute", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("read::held::held_cost::child", SCENARIO, "one_mebibyte_attribute", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
-/// By hand, not part of the suite (a measure, **a test asserts no time**): each of the three inputs read beside a yardstick of plain content of the same size (the same number of
-/// elements and bytes that the reader counts and does not keep: filler among the master styles for the definitions, plain rectangles for the shapes). Run with
-/// `--ignored --nocapture`.
+/// By hand, not part of the suite (a measure): each of the two crafted inputs read beside a yardstick of plain content of the same size (the same number of elements and bytes
+/// that the reader counts and does not keep: filler among the master styles for the definitions, plain rectangles for the shapes). Run with `--ignored --nocapture`.
 #[test]
 #[ignore = "a measurement, run by hand"]
 fn timed_beside_a_yardstick() {
-    let time = |what: &str, bytes: &[u8]| {
-        let start = std::time::Instant::now();
+    let counted = |what: &str, bytes: &[u8]| {
         let (result, report) = read_partial(bytes, &Limits::default());
         println!(
-            "TIMED {what}: {:?} ({}), items {}",
-            start.elapsed(),
+            "COUNTED {what}: {} ({}), items {}, elements {}, attributes {}",
+            bytes.len(),
             result.err().map_or("read".to_owned(), |e| e.class().to_owned()),
-            report.work.items
+            report.work.items,
+            report.work.elements,
+            report.work.attributes
         );
+        (report.work.items, report.work.elements)
     };
     // 65,536 definitions in each family, against the same number of elements of an unknown vocabulary among the master styles (counted, not kept).
     let mut yard = Drawing::a4();
     yard.ns.push_str(r#" xmlns:x="urn:example:filler""#);
     yard.masters.push_str(&definitions(MAX_DEFINITIONS).replace("draw:", "x:"));
-    time("definitions (6 x 65,536)", &Drawing::a4().common(&definitions(MAX_DEFINITIONS)).page("").bytes());
-    time("yardstick of the same elements", &yard.page("").bytes());
+    let (case, yard) = (
+        counted("definitions (6 x 65,536)", &Drawing::a4().common(&definitions(MAX_DEFINITIONS)).page("").bytes()),
+        counted("yardstick of the same elements", &yard.page("").bytes()),
+    );
+    assert!(case.0 <= 8 * yard.0 + 1_000 && case.1 <= 8 * yard.1 + 1_000, "definitions: {case:?} against {yard:?}");
     // 150,000 shapes that each hold all the groups, against the same number of plain rectangles.
-    time("150,000 shapes of all the groups", &shapes(150_000).bytes());
     let plain: String = (0..150_000).map(|k| format!(r##"<draw:rect svg:x="{}mm" svg:width="1cm" svg:height="1cm"/>"##, k % 1_000)).collect();
-    time("150,000 plain rectangles", &Drawing::a4().page(&plain).bytes());
+    let (case, yard) = (
+        counted("150,000 shapes of all the groups", &shapes(150_000).bytes()),
+        counted("150,000 plain rectangles", &Drawing::a4().page(&plain).bytes()),
+    );
+    assert!(case.0 <= 8 * yard.0 + 1_000 && case.1 <= 8 * yard.1 + 1_000, "shapes: {case:?} against {yard:?}");
 }

@@ -1,4 +1,4 @@
-//! Custom dictionaries and Ignore All (design 6.2): which run a dictionary serves, the form a word is matched by, and the caps.
+//! Custom dictionaries and Ignore All: which run a dictionary serves, the form a word is matched by, and the caps.
 
 use diacraft_proof::dicts::{
     CustomDictionaries, DictError, Dictionary, IgnoreList, MAX_DICT_FILE, MAX_DICT_WORDS, MAX_DICTIONARIES, read, serves, word_key, write,

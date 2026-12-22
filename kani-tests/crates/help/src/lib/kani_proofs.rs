@@ -1,5 +1,5 @@
 //! Kani proof harnesses for the help crate: the row Up and Down reach in the list of the Help pane's search (`nav::next_row`). Run with
-//! `cargo xtask kani` (`docs/development.md`, Proofs).
+//! `cargo xtask kani` (`docs/proofs.md`, "Run them").
 
 use crate::nav::next_row;
 

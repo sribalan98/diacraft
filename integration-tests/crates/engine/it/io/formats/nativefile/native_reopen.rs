@@ -1,14 +1,14 @@
-//! Reopen equivalence (the design's section 10): a save in the session equals, byte for byte, the same save after a `.diacraft` save and a reopen in a new session, so that
+//! Reopen equivalence: a save in the session equals, byte for byte, the same save after a `.diacraft` save and a reopen in a new session, so that
 //! the bytes a session happened to read never change what it writes. The clock is pinned, since a model writer's modified time comes from the caller.
 //!
 //! A hand mutant that decides bookkeeping by `!s.is_dirty()` in place of the stamp comparison (`Session::content_unchanged`) must fail
-//! `an_edit_made_before_the_save_is_an_edit_to_the_foreign_file_after_the_reopen`, and, since the VSDX model writer is wired,
+//! `an_edit_made_before_the_save_is_an_edit_to_the_foreign_file_after_the_reopen`, and, the VSDX model writer being wired,
 //! `the_stamp_not_the_dirty_flag_decides_the_bookkeeping` and `a_vsdx_save_from_the_model_equals_the_same_after_a_reopen`.
 
 use serde_json::json;
 
-use crate::edit::drop_shape;
-use crate::native_common::{Dir, PINNED, made, opened, pinned, status, vsdx_drawing};
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::{Dir, PINNED, made, opened, pinned, status, vsdx_drawing};
 use crate::{blank_session, run};
 
 /// Saves the drawing in `first` as `one.<ext>`, opens that in a session of its own and saves it as `two.<ext>`: the same bytes. The session of the reopen saves again over its own file
@@ -135,7 +135,7 @@ fn thumbnailed() -> Vec<u8> {
 fn the_stamp_not_the_dirty_flag_decides_the_bookkeeping() {
     // The plan's test: a VSDX file with a thumbnail goes Save As `.diacraft`, opens in a new session (clean, whatever was done before) and goes Save As `.vsdx`. The
     // thumbnail is kept and `Application` is the file's while the drawing is the one the file held; after an edit and its undo the same holds; after an edit the thumbnail goes and the
-    // application is DiaCraft (the design's 4.4).
+    // application is DiaCraft.
     let dir = Dir::new();
     let source = thumbnailed();
     assert_eq!(bookkeeping_of(&source), (true, Some("Some Writer".to_owned())));
@@ -184,14 +184,14 @@ fn a_vsdx_save_from_the_model_equals_the_same_after_a_reopen() {
     }
 }
 
-/// **An `.odg` written from the model equals the same after a reopen** (the design's 4.1: the path depends only on the working file, so a drawing writes the same file whether or
+/// **An `.odg` written from the model equals the same after a reopen**: the path depends only on the working file, so a drawing writes the same file whether or
 /// not it was reopened). A blank drawing, one a person made, each built-in template's drawing (which holds the VSDX skeleton the writer is given a copy without) and a drawing read from an
 /// `.odg`, saved as `.odg` from the session, and after a `.diacraft` save and a reopen in a session of its own: the same bytes, with the clock pinned.
 #[test]
 fn an_odg_save_from_the_model_equals_the_same_after_a_reopen() {
     let dir = Dir::new();
     let mut from_odg = pinned();
-    run(&mut from_odg, "file.open", json!({ "path": dir.write("o.odg", &crate::odg_build::Drawing::new().page("").bytes()) }));
+    run(&mut from_odg, "file.open", json!({ "path": dir.write("o.odg", &crate::support::odg_build::Drawing::new().page("").bytes()) }));
     let mut made_one = pinned();
     made(&mut made_one);
     let mut cases = vec![("a blank drawing".to_owned(), pinned()), ("a made drawing".to_owned(), made_one), ("an .odg".to_owned(), from_odg)];
@@ -212,7 +212,7 @@ fn an_odg_save_from_the_model_equals_the_same_after_a_reopen() {
     }
 }
 
-// ----------------------------------------------------------------------------------------: what a visit through `.diacraft` keeps
+// ---------------------------------------------------------------------------------------- what a visit through `.diacraft` keeps
 
 fn package_of(bytes: &[u8]) -> diacraft_opc::Package {
     diacraft_opc::Package::read(bytes, &diacraft_opc::Limits::default()).unwrap()
@@ -267,7 +267,7 @@ fn a_visit_through_diacraft_gives_no_font_table_to_a_file_that_had_none_and_keep
     let mut t = opened(&dir.path("x.diacraft"));
     run(&mut t, "file.save_as", json!({ "path": dir.path("b.vsdx") }));
     let written = dir.read("b.vsdx");
-    crate::native_common::same_but_for_the_save_time(&source, &written);
+    crate::support::native_common::same_but_for_the_save_time(&source, &written);
     assert!(!part_text(&written, "/visio/document.xml").contains("FaceNames"), "{}", part_text(&written, "/visio/document.xml"));
     // After an edit, the rows the model does not explain are made from it: the page uses no master and has no background page.
     let mut w = opened(&dir.path("x.diacraft"));
@@ -301,7 +301,7 @@ fn template_with_bookkeeping() -> Vec<u8> {
 
 #[test]
 fn a_template_opened_as_itself_and_visited_through_diacraft_keeps_its_thumbnail_and_its_application() {
-    // The design's 4.4 for the template types: the template file itself (`edit_template`) is read from a foreign file, so its content stamp is made, and an unedited visit writes the
+    // The template types: the template file itself (`edit_template`) is read from a foreign file, so its content stamp is made, and an unedited visit writes the
     // thumbnail and `Application` as they were read, and `modified` as the time of the Save As back. (A template opened as a new drawing is a new drawing, with no stamp:
     // its first foreign save is a new file's.)
     let dir = Dir::new();
@@ -318,7 +318,7 @@ fn a_template_opened_as_itself_and_visited_through_diacraft_keeps_its_thumbnail_
     assert_eq!(bookkeeping_of(&written), (true, Some("Some Writer".to_owned())), "the thumbnail and the application are the file's");
     let core = part_text(&written, "/docProps/core.xml");
     assert!(core.contains(">2030-03-17T17:46:40Z</dcterms:modified>"), "the time of the Save As: {core}");
-    crate::native_common::same_but_for_the_save_time(&source, &written);
+    crate::support::native_common::same_but_for_the_save_time(&source, &written);
     // An edit is an edited save: the thumbnail goes, and the time is the save's.
     let mut e = pinned();
     run(&mut e, "file.open", json!({ "path": dir.path("x.diacraft-template"), "edit_template": true }));

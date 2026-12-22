@@ -1,5 +1,9 @@
+use super::*;
+
+pub(super) fn grid(spaces: u32) -> Grid {
     Grid { id: 1, left: 0.0, bottom: 0.0, width: WIDTH, height: FIXED_HEIGHT + ROW_PITCH * f64::from(spaces / 2), spaces }
 }
+
 #[test]
 fn a_pin_is_aimed_within_half_a_pitch_and_at_the_nearest() {
     let g = [grid(12)];
@@ -36,4 +40,3 @@ fn a_name_is_cut_and_cleaned() {
     assert_eq!(cut_name(&"x".repeat(500)).chars().count(), MAX_NAME_CHARS);
     assert_eq!(cut_name("\u{1}\u{2}"), "");
 }
-

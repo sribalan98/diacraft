@@ -1,11 +1,32 @@
+//! What reads the figures of `background` and `foreground`, with the paints that follow them.
+
+use diacraft_container::xml::El;
 use diacraft_doc::{MAX_ROWS_PER_SECTION, MAX_SECTIONS_PER_SHEET};
 
+use super::{Command, Figure, MOST_OUT, P, Painted, number};
 
 /// The most Geometry sections a stencil may make: what a sheet holds less a room for the shape's other sections.
 pub(crate) const MAX_FIGURES: usize = MAX_SECTIONS_PER_SHEET - 64;
 
 /// The most rows a stencil may make, over all its sections: what a section holds.
 pub(crate) const MAX_STENCIL_ROWS: usize = MAX_ROWS_PER_SECTION;
+
+/// What reads the figures of `background` and `foreground`, with the paints that follow them. Where the specification is silent it chooses: a `roundrect` has
+/// its corners as arcs, not the shape's `Rounding`, which would round every other figure of the stencil too; `arcsize` is a percent of the shorter side, 15
+/// when 0 or missing, and the corner is at most half of it; the commands of a `path` before its first `move` draw nothing, as an SVG path with no `M` draws
+/// nothing; and a number that is none is 0, as a missing attribute is.
+#[derive(Default)]
+pub(super) struct Machine {
+    pub(super) w: f64,
+    pub(super) h: f64,
+    pub(super) figures: Vec<Painted>,
+    /// The figure no paint has taken yet, and whether it is `background`'s.
+    pub(super) waiting: Option<(Figure, bool)>,
+    /// Whether the last figure is in `figures` already, for a second paint of it.
+    pub(super) painted: bool,
+    pub(super) dropped: bool,
+    pub(super) rows: usize,
+    pub(super) too_large: bool,
 }
 
 impl Machine {
@@ -73,6 +94,7 @@ impl Machine {
     }
 
     /// Puts a figure among those painted, if the model has room for it.
+    pub(super) fn push(&mut self, figure: Figure, fill: bool, line: bool) {
         self.rows = self.rows.saturating_add(figure.rows());
         if self.figures.len() >= MAX_FIGURES || self.rows > MAX_STENCIL_ROWS {
             self.too_large = true;
@@ -82,6 +104,7 @@ impl Machine {
     }
 
     /// One element of `background` or `foreground`.
+    pub(super) fn element(&mut self, el: &El, background: bool) {
         match el.name.as_str() {
             "path" | "rect" | "roundrect" | "ellipse" => {
                 // A figure of `background` that `foreground` replaces before a paint is drawn with `fillstroke` (M-STENCIL).
@@ -113,4 +136,3 @@ impl Machine {
         }
     }
 }
-

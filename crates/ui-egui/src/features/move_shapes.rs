@@ -8,9 +8,12 @@
 //! **Apply** makes the move with the dialog still open. **OK** after an Apply with nothing changed only closes, since the move is made already; after a change it moves again. **Cancel** closes
 //! and takes nothing back (Undo does).
 
+mod draft;
+
+use draft::Draft;
+
 use diacraft_engine::draw::ruler_grid::ruler_grid;
 use diacraft_engine::draw::units_per_inch;
-use diacraft_engine::lengths::short_name;
 use diacraft_engine::stencil::Units;
 use diacraft_i18n::tl;
 use diacraft_units::Unit;
@@ -18,9 +21,9 @@ use egui::{Context, Id, Key, Modifiers, Rect, RichText, Ui, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::measure::{length_text, parse_angle, parse_length};
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::panes::measure::{parse_angle, parse_length};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// The most characters a field takes: a length with its unit, or a short sum.
 const FIELD_CHARS: usize = 32;
@@ -28,20 +31,8 @@ const FIELD_CHARS: usize = 32;
 /// How wide a field is, in points.
 const FIELD_W: f32 = 110.0;
 
-const START_UP_US: f64 = 0.5;
-const START_ACROSS_METRIC: f64 = 25.0 / 25.4;
-const START_UP_METRIC: f64 = 12.5 / 25.4;
-struct Draft {
-    /// Distance/Angle, else Horizontal/Vertical.
-    polar: bool,
-    x: String,
-    y: String,
-    distance: String,
-    angle: String,
-    duplicate: bool,
-    fn starting(polar: bool, unit: Unit, metric: bool) -> Self {
 /// The dialog while it is open.
-pub struct MoveDialog {
+pub(crate) struct MoveDialog {
     /// The unit the page's lengths are typed and shown in.
     unit: Unit,
     /// Drawing inches to a paper inch: the command takes paper inches.
@@ -77,7 +68,7 @@ impl MoveDialog {
 
 impl DiacraftApp {
     /// What the Move Shapes dialog holds (`None`: it is closed). For the window state, tests and agents.
-    pub fn move_dialog_state(&self) -> Option<Value> {
+    pub(crate) fn move_dialog_state(&self) -> Option<Value> {
         self.ui.move_shapes.as_ref().map(|d| {
             json!({
                 "mode": if d.draft.polar { "distance_angle" } else { "horizontal_vertical" },
@@ -113,12 +104,12 @@ impl DiacraftApp {
 
     /// Sends one `shape.move_by` of the selection with what the fields hold → whether it was made. A refusal stays in the dialog, which stays.
     fn send_move(&mut self) -> bool {
-        let target = self.selection_target("arrange.move_shapes").map_err(|e| crate::shape_data::words(&e));
+        let target = self.selection_target("arrange.move_shapes").map_err(|e| crate::dialogs::shape_data::words(&e));
         let Some(d) = self.ui.move_shapes.as_ref() else { return false };
         let sent = target.and_then(|(page, ids)| d.params(&ids, page).map(|params| (page, ids, params)));
         let answer = sent.and_then(|(page, ids, params)| {
             self.commit_pending_text();
-            self.execute("shape.move_by", &params).map(|_| (page, ids)).map_err(|e| crate::shape_data::words(&e))
+            self.execute("shape.move_by", &params).map(|_| (page, ids)).map_err(|e| crate::dialogs::shape_data::words(&e))
         });
         match answer {
             Ok((page, ids)) => {
@@ -186,7 +177,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -194,7 +185,7 @@ impl DiacraftApp {
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                 cancel = true;
             }
-            if !typing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+            if !typing && crate::window::widgets::take_default_enter(ctx) {
                 ok = true;
             }
         }
@@ -241,4 +232,5 @@ fn direction(ui: &mut Ui, t: &Tokens, d: &mut MoveDialog, seen: &mut Vec<(String
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/features/move_shapes/tests.rs"]
 mod tests;

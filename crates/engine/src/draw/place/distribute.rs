@@ -1,6 +1,6 @@
 //! Distribute: three or more shapes spaced evenly along one axis between the outermost two.
 //!
-//! * A shape is measured by the box Align measures ([`super::arrange`]'s: its box carried through its pose and its groups', and for a connector
+//! * A shape is measured by the box Align measures ([`crate::draw::arrange`]'s: its box carried through its pose and its groups', and for a connector
 //!   the box of its ends). For an edge or a middle the shapes are put in order by that coordinate, **the first and the last stay**, and the others take equal steps between. For equal gaps
 //!   the order is by the middles, the first and the last stay, and the gap is what is left between them less the sizes of the others, shared out; it may be below zero, and the shapes then
 //!   overlap by equal amounts. Ties keep the page's drawing order. Only the one coordinate changes. **Down the page the measuring runs from the top**: the first shape is the highest, the edge
@@ -9,24 +9,26 @@
 //!   not counted and not moved. Fewer than three that count is refused in words.
 //! * A shape goes no further than its move locks let it, and those the locks held are listed; the others are placed as if it had moved.
 
+mod guided;
+mod layout;
+
+pub(crate) use guided::distribute_with_guides;
+
 use diacraft_doc::{Document, ShapeType};
 
-use super::arrange::{Rect, SAME_PLACE, Target, glued_ends, outermost, page_points, targets};
-use super::read::Reader;
-use super::route::P;
-use super::shapes::{ShapesMoved, move_each_held};
-use super::{Problem, checked};
-
-mod guided;
-
-pub use guided::{Guided, distribute_with_guides};
+use crate::draw::arrange::{Rect, Target, glued_ends, outermost, page_points, targets};
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+use crate::draw::shapes::{ShapesMoved, move_each_held};
+use crate::draw::{Problem, checked};
+pub(in crate::draw) use layout::Layout;
 
 /// The fewest shapes a distribution takes.
 pub const LEAST: usize = 3;
 
 /// The way along which shapes are spread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Along {
+pub(crate) enum Along {
     /// Across the page, left to right: the shapes move along `x`.
     Horizontal,
     /// Down the page, top to bottom: the shapes move along `y`.
@@ -35,7 +37,7 @@ pub enum Along {
 
 /// What stays even between the shapes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Way {
+pub(crate) enum Way {
     /// The gaps between neighbouring boxes.
     Spacing,
     /// The edge of the lower coordinate in the way of measuring: the left edges across the page, the top edges down it.
@@ -48,19 +50,23 @@ pub enum Way {
 
 /// A shape's extent along the axis of a distribution, in drawing units. Across the page the axis is `x`; down it the axis is `y` turned over, so that `low` is the top edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Span {
-    pub(super) id: u32,
-    pub(super) low: f64,
-    pub(super) high: f64,
+pub(in crate::draw) struct Span {
+    pub(in crate::draw) id: u32,
+    pub(in crate::draw) low: f64,
+    pub(in crate::draw) high: f64,
     /// Where the shape is in the page's drawing order among the shapes that take part: ties in the key keep it.
-    pub(super) rank: usize,
+    pub(in crate::draw) rank: usize,
 }
 
 /// The shapes that take part in a distribution, each with its extent along the axis.
-pub(super) struct Taking {
-    pub(super) spans: Vec<Span>,
+pub(in crate::draw) struct Taking {
+    pub(in crate::draw) spans: Vec<Span>,
 }
 
+/// What a distribution did: how many shapes moved, which the locks held, and the layout the shapes were meant to take.
+pub(in crate::draw) struct Done {
+    pub(in crate::draw) moved: ShapesMoved,
+    pub(in crate::draw) layout: Layout,
 }
 
 impl Span {
@@ -82,16 +88,9 @@ impl Span {
     }
 }
 
-pub(super) struct Layout {
-    pub(super) order: Vec<Span>,
-    /// The line of each shape of `order` once placed, in drawing units.
-    pub(super) keys: Vec<f64>,
-    /// The sizes of the boxes before each shape of `order` added up: all 0 along the edges, where the sizes do not count.
-    pub(super) before: Vec<f64>,
-}
-
 /// The order and the places of `spans` for `way`: `None` when there are fewer than [`LEAST`] or a number is not finite.
-pub(super) fn layout(spans: &[Span], way: Way) -> Option<Layout> {
+#[expect(clippy::cast_precision_loss, reason = "a page holds at most MAX_SHAPES_PER_PAGE shapes, exact in f64")]
+pub(in crate::draw) fn layout(spans: &[Span], way: Way) -> Option<Layout> {
     let n = spans.len();
     if n < LEAST || spans.iter().any(|s| !(s.low.is_finite() && s.high.is_finite())) {
         return None;
@@ -125,9 +124,8 @@ pub(super) fn layout(spans: &[Span], way: Way) -> Option<Layout> {
     keys.iter().chain(before.iter()).all(|v| v.is_finite()).then_some(Layout { order, keys, before })
 }
 
-    fn shifts(&self, way: Way) -> Vec<(u32, f64)> {
 /// The shapes `ids` that take part in a distribution along `along`, each with its extent on the page. Refused in words when there are fewer than [`LEAST`].
-pub(super) fn taking(doc: &Document, page: u32, ids: &[u32], along: Along) -> Result<Taking, Problem> {
+pub(in crate::draw) fn taking(doc: &Document, page: u32, ids: &[u32], along: Along) -> Result<Taking, Problem> {
     let reader = Reader::new(doc);
     let all = targets(doc, &reader, page, ids)?;
     let named = all.len();
@@ -166,14 +164,8 @@ pub fn distribute_count(doc: &Document, page: u32, ids: &[u32]) -> usize {
     targets(doc, &reader, page, ids).map_or(0, |all| outermost(all).into_iter().filter(|t| counts(doc, page, t)).count())
 }
 
-/// What a distribution did: how many shapes moved, which the locks held, and the layout the shapes were meant to take.
-pub(super) struct Done {
-    pub(super) moved: ShapesMoved,
-    pub(super) layout: Layout,
-}
-
 /// Spreads the shapes along `along` by `way` and moves them; nothing is touched when every shape is in place.
-pub(super) fn spread(doc: &mut Document, page: u32, ids: &[u32], along: Along, way: Way) -> Result<Done, Problem> {
+pub(in crate::draw) fn spread(doc: &mut Document, page: u32, ids: &[u32], along: Along, way: Way) -> Result<Done, Problem> {
     let spans = taking(doc, page, ids, along)?.spans;
     let layout = layout(&spans, way).ok_or_else(|| Problem::failed("the shapes' boxes are not numbers"))?;
     let mut moves: Vec<(u32, P)> = Vec::new();
@@ -186,9 +178,10 @@ pub(super) fn spread(doc: &mut Document, page: u32, ids: &[u32], along: Along, w
 }
 
 /// Distributes the shapes `ids` of a page along `along` by `way`. → what moved, and the shapes the move locks held.
-pub fn distribute_shapes(doc: &mut Document, page: u32, ids: &[u32], along: Along, way: Way) -> Result<ShapesMoved, Problem> {
+pub(crate) fn distribute_shapes(doc: &mut Document, page: u32, ids: &[u32], along: Along, way: Way) -> Result<ShapesMoved, Problem> {
     spread(doc, page, ids, along, way).map(|done| done.moved)
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/place/distribute/tests.rs"]
 mod tests;

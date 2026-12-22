@@ -1,3 +1,8 @@
+//! The figures of the documents lately judged, and the check the last of them is within.
+
+use super::Verdict;
+use diacraft_doc::Document;
+use diacraft_sheetxml::model::SaveFigures;
 use std::collections::VecDeque;
 use std::sync::{Arc, Weak};
 
@@ -8,6 +13,7 @@ const KEPT: usize = 64;
 #[derive(Debug, Default)]
 pub(crate) struct Judgements {
     kept: VecDeque<(Weak<Document>, SaveFigures)>,
+    pub(super) checked: Option<(Weak<Document>, SaveFigures)>,
 }
 
 impl Judgements {
@@ -15,6 +21,7 @@ impl Judgements {
         self.kept.iter().rev().find(|(held, _)| is(held, doc)).map(|(_, figures)| *figures)
     }
 
+    pub(super) fn checked(&self, doc: &Arc<Document>) -> Option<SaveFigures> {
         self.checked.as_ref().filter(|(held, _)| is(held, doc)).map(|(_, figures)| *figures)
     }
 
@@ -46,3 +53,4 @@ impl Judgements {
 
 fn is(held: &Weak<Document>, doc: &Arc<Document>) -> bool {
     std::ptr::eq(held.as_ptr(), Arc::as_ptr(doc))
+}

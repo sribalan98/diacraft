@@ -1,8 +1,17 @@
+use super::super::*;
+use crate::ext::docfile::tests::constant;
+use crate::ext::docfile::tests::document;
+use crate::ext::docfile::tests::native_page;
+use crate::ext::docfile::tests::sheet_with;
+use crate::write::Structure;
+use diacraft_doc::Page;
 
 /// What the reader rebuilt is bookkeeping: two reports are equal whatever it was.
 #[test]
 fn what_the_reader_rebuilt_is_no_part_of_what_two_reads_are_compared_by() {
     let one = Native::default();
+    let other = Native { sheet: sheet_with(&[("A", "1")]), pages: vec![native_page(4, sheet_with(&[]))], styles: Vec::new(), ..Native::default() };
+    assert_eq!(one, other);
 }
 
 /// The markup after a save has the model's value of each cell of the page's layout, a cell the model lacks taken out and one it has put in, and the
@@ -62,3 +71,4 @@ fn a_page_added_is_read_with_the_documents_layer_rows_and_the_other_sections_of_
     native.new_page_layers = Some(section("Layer", false));
     let after = native.after(&doc, &structure, &crate::write::Entries::default());
     assert_eq!(after.pages[1].sheet.sections, vec![section("User", false), section("Layer", false)]);
+}

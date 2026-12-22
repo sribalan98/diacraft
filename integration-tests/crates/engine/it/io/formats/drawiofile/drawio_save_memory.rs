@@ -5,8 +5,8 @@ use diacraft_engine::Session;
 use diacraft_mxfile::{Limits, count};
 use serde_json::json;
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
 
 #[test]
 fn a_drawing_of_30000_shapes_is_saved_as_drawio_under_the_default_budget() {
@@ -35,7 +35,7 @@ fn a_drawing_of_30000_shapes_is_saved_as_drawio_under_the_default_budget() {
 
     let counted = count(&std::fs::read(&out).unwrap(), &Limits::default()).expect("the reader takes the file");
     let (kept, charged) = (counted.kept_bytes, counted.report.model_bytes);
-    // The drawing is a large one for the reader, more than half of its budget of 1 GiB (about 600 MB 806 MB before), and the count of it keeps little of that.
+    // The drawing is a large one for the reader, more than half of its budget of 1 GiB (about 600 MB), and the count of it keeps little of that.
     assert!(charged > 500 << 20, "{charged} bytes of model");
     assert!(kept < charged / 5, "{kept} kept of {charged}");
 }

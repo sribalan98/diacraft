@@ -6,12 +6,17 @@
 //! constructor with plain numbers, `U` `NURBS`), except the last row's `X` of a route that was edited by hand, which follows `Width` as the last row of
 //! a file's fixed route does (`edit_foreign.rs`).
 
+pub(in crate::draw) mod cubic;
+
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Row, Value};
 
+use crate::draw::route::P;
+use crate::stencil::number_text;
 
 /// The unit of the cell `A` of an `ArcTo` jump row in the files (drawing units).
+pub(in crate::draw) const BOW_UNIT: &str = "DL";
 
 /// One segment of a path. The pen starts at the first, a [`Seg::Move`].
 #[derive(Clone, Debug, PartialEq)]
@@ -30,13 +35,20 @@ pub(crate) enum Seg {
     Spline { to: P, via: Vec<P> },
 }
 
+pub(in crate::draw) fn length(n: f64) -> Cell {
     Cell::constant(Value::from_text(&number_text(n))).with_unit("IN")
 }
 
+pub(in crate::draw) fn plain(n: f64) -> Cell {
+    Cell::constant(Value::from_text(&number_text(n)))
+}
+
+pub(in crate::draw) fn put(row: &mut Row, name: &str, cell: Cell) {
     row.cells.insert(CellName::new(name), cell);
 }
 
 /// The `POLYLINE(1, 1, x1, y1, ...)` text: lengths in the shape's own units and not shares of its box.
+pub(in crate::draw) fn polyline_text(via: &[P]) -> String {
     let mut text = String::from("POLYLINE(1,1");
     for p in via {
         text.push(',');
@@ -127,3 +139,5 @@ pub(crate) fn curve_through(control: &[P]) -> Vec<Seg> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/rows/tests.rs"]
+mod tests;

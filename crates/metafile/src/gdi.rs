@@ -3,6 +3,10 @@
 //!
 //! The record readers (`emf.rs`, `wmf.rs`) decode a record's bytes and call these methods; nothing here reads bytes.
 
+mod dc;
+
+pub(crate) use dc::Dc;
+
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -13,14 +17,13 @@ use crate::limits::{MAX_CLIP_POINTS, MAX_OBJECT_SLOTS};
 use crate::model::{Cap, Detail, Drawn, Fill, Font, HAlign, Join, Paint, PathItem, Placement, Stroke, TextItem, VAlign};
 use crate::xf::Xf;
 
-/// `MM_*` map modes.
-pub(crate) const MM_TEXT: u32 = 1;
 pub(crate) const MM_ISOTROPIC: u32 = 7;
 pub(crate) const MM_ANISOTROPIC: u32 = 8;
 
 pub(crate) const WHITE: [u8; 4] = [255, 255, 255, 255];
 pub(crate) const BLACK: [u8; 4] = [0, 0, 0, 255];
-
+const ETO_OPAQUE: u32 = 0x2; // the rectangle is filled with the background colour first
+const ETO_CLIPPED: u32 = 0x4; // the text is cut by the rectangle
 #[derive(Clone, Debug)]
 pub(crate) enum PenStyle {
     Solid,
@@ -115,6 +118,7 @@ pub(crate) struct TextOut<'a> {
     pub rect: Option<[f64; 4]>,
     pub options: u32,
 }
+
 impl Gdi {
     pub fn new(surface: Surface, handles: usize, dpi_y: f64) -> Gdi {
         Gdi {
@@ -558,12 +562,16 @@ impl Gdi {
         self.shape(cv, &geom::subpaths(pts, counts, close), close, true, "a poly-polygon");
     }
 
-    pub fn move_to(&mut self, p: P) {
+    pub fn move_to(&mut self, cv: &mut Canvas, p: P) {
+        if self.building.is_some() && !cv.budget.points(1) {
+            return;
+        }
         self.dc.pos = p;
         if self.building.is_some() {
             let q = self.to_frame().apply(p);
             if let Some(path) = self.building.as_mut() {
                 path.push(Op::M(q));
+                crate::work::bracket_points_held(path.len());
             }
         }
     }
@@ -752,10 +760,9 @@ impl Gdi {
         };
         let background = (self.dc.bk_mode == 2).then_some(self.dc.bk_color);
         let clip = self.text_clip(cv, rect, options);
-        if options & 0x2 != 0
+        if options & ETO_OPAQUE != 0
             && let Some(r) = rect
         {
-            // ETO_OPAQUE: the rectangle is filled with the background colour first.
             let ops = geom::transformed(&geom::rect(r[0], r[1], r[2], r[3]), &xf);
             if let Some(path) = clip::path_of(&ops) {
                 let item = PathItem { path, fill: Some(Fill { paint: Paint::Solid(self.dc.bk_color), even_odd: false }), stroke: None };
@@ -771,7 +778,7 @@ impl Gdi {
             basis,
             placement,
             v_align,
-            background: if options & 0x2 != 0 { None } else { background },
+            background: if options & ETO_OPAQUE != 0 { None } else { background },
         };
         // The characters (and their positions) a text item keeps are charged as points: a file of long strings is held in full.
         cv.emit(&clip, Drawn::Text(Box::new(item)), chars.len() as u64);
@@ -780,7 +787,7 @@ impl Gdi {
 
     /// The clip a text run is cut by: the clip, and the record's rectangle under `ETO_CLIPPED`.
     fn text_clip(&mut self, cv: &mut Canvas, rect: Option<[f64; 4]>, options: u32) -> Clip {
-        let Some(r) = rect.filter(|_| options & 0x4 != 0) else { return self.clip() };
+        let Some(r) = rect.filter(|_| options & ETO_CLIPPED != 0) else { return self.clip() };
         let Some(n) = clip::region_of_rects(&[r], &self.to_frame()) else { return self.clip() };
         if !cv.budget.work(self.dc.effective.points().saturating_add(n.points()).saturating_add(1)) {
             return clip::nothing();
@@ -829,6 +836,10 @@ pub(crate) fn default_font() -> Rc<FontObj> {
     })
 }
 
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/metafile/src/gdi/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/gdi/kani_k5.rs"]
 mod kani_k5;

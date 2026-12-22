@@ -54,16 +54,6 @@ struct Place<'p> {
     name: &'p str,
 }
 
-impl Place<'_> {
-    fn addr(&self) -> CellAddr {
-        match (self.at.section, self.at.row) {
-            (None, _) => CellAddr::direct(self.name),
-            (Some((section, ix)), None) => CellAddr::in_section(section, ix, self.name),
-            (Some((section, ix)), Some(row)) => CellAddr::in_row(section, ix, row.clone(), self.name),
-        }
-    }
-}
-
 /// What a cell reads as on one side.
 struct Look<'d> {
     value: Option<&'d str>,
@@ -107,7 +97,7 @@ impl<'d> Walk<'d> {
     where
         'd: 'a,
     {
-        let addr = place.addr();
+        let addr = CellAddr::at(place.at.section, place.at.row, place.name);
         let one = |side: &super::Side<'d>, sheet: &SheetRef, own: Option<&'a Cell>| -> Result<Look<'a>, Stop> {
             let value = own.and_then(|c| c.value.as_ref()).map(|v| v.text());
             let formula = own.and_then(own_formula);
@@ -437,6 +427,9 @@ impl<'d> Walk<'d> {
             change.was = Some(was.join(", "));
             change.now = Some(now.join(", "));
         }
+    }
+}
+
 /// The cells directly under a sheet that give a shape its place, size and turn: always judged by value, derived or not.
 fn is_frame(name: &str) -> bool {
     matches!(name, "PinX" | "PinY" | "Width" | "Height" | "Angle" | "FlipX" | "FlipY" | "BeginX" | "BeginY" | "EndX" | "EndY")
@@ -551,9 +544,6 @@ fn kind_for(mode: Mode, section: Option<&str>, name: &str) -> Kind {
         Mode::Style => Kind::Styles,
         Mode::Master => Kind::Masters,
         Mode::Layer => Kind::LayerList,
-    }
-}
-
     }
 }
 

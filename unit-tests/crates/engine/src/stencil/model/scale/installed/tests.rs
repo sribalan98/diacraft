@@ -1,3 +1,12 @@
+use diacraft_doc::Resolver;
+use serde_json::json;
+
+use super::super::tests::{
+    MM, assert_mm, cell, drop_master, install_fixture, master_scale, metric_page, near, number, on_template, page_of, paper_mm, run, size_mm,
+};
+use crate::Session;
+use crate::stencil::{Units, find_master};
+
 /// Whether shape `id` holds a cell `name` of its own.
 fn holds(s: &Session, id: u32, name: &str) -> bool {
     let doc = s.document().unwrap();
@@ -169,4 +178,3 @@ fn text_size_and_line_weight_stay_on_paper() {
     let (blank, plan) = (read(metric_page(1.0)), read(on_template("space_plan", Units::Metric)));
     assert_eq!(blank, plan);
 }
-

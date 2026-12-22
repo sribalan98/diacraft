@@ -1,5 +1,15 @@
+//! Writes the part of a page that a picture covers as an EMF, drawn within the limits the caller gives.
+
+use diacraft_doc::Document;
+use diacraft_render::export::{ExportError, Exported, draw_page_within};
+use diacraft_render::{Limits, Renderer};
+
+use crate::emf_area::EmfArea;
+use crate::emf_options::EmfOptions;
+use crate::target::EmfTarget;
 
 /// The words of a picture that draws nothing, which is no EMF: see [`is_nothing_drawn`].
+pub(super) const NOTHING_DRAWN: &str = "nothing is drawn, so there is no EMF picture";
 
 /// Whether `e` says the picture draws nothing (no painting record between the prologue and the end), rather than that it failed.
 pub fn is_nothing_drawn(e: &ExportError) -> bool {
@@ -28,4 +38,3 @@ pub fn export_area(
     let bytes = target.finish()?;
     Ok(Exported { bytes, width, height, skipped })
 }
-

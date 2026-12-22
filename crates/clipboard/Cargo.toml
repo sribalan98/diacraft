@@ -7,9 +7,14 @@ repository.workspace = true
 rust-version.workspace = true
 description = "The system clipboard for desktop programs: one item in several formats, made on request where the system allows it, read with a size cap and a time limit, on Windows, macOS, X11 and Wayland"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
+
+[features]
+# What the tests alone use: whether a waiting request is overdue, and a wait of their own at a service's end. Never part of a program.
+test-support = []
 
 # Standalone (layer 0): no workspace crate at all, and no app type in the API, so that the crate can move to craft-libs as the shared engine the other craft apps need.
 # Every platform call comes from a published crate behind a safe API; this crate forbids `unsafe`.
@@ -37,5 +42,11 @@ objc2-app-kit = { workspace = true }
 objc2-foundation = { workspace = true }
 
 [dev-dependencies]
-# The fuzz target's law on random bytes (`tests/it/fuzzed.rs`).
+# This crate's own tests use what `test-support` holds, so they turn it on, whichever package is tested.
+diacraft-clipboard = { workspace = true, features = ["test-support"] }
+# The fuzz target's law on random bytes (`integration-tests/crates/clipboard/it/fuzzed.rs`).
 proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/clipboard/it/main.rs"

@@ -9,9 +9,9 @@ use diacraft_doc::{Master, RawAttrs};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::native_common::Dir;
-use crate::stencil_open::with_stencil;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::stencil::store::stencil_open::with_stencil;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 // ------------------------------------------------------------------------------------------------------------------------------- the drawing
@@ -159,7 +159,7 @@ fn a_hidden_master_a_cell_uses_as_a_pattern_is_listed() {
     assert_eq!(unused, ["Box", "Star"], "a hidden line end that nothing uses is not listed");
     let dropped = run(&mut s, "shape.drop", json!({"stencil": "document", "master": "Box", "page": 1, "x": 2, "y": 2}));
     let line = u32::try_from(dropped["id"].as_u64().unwrap()).unwrap();
-    crate::hyperlinks::edit_shape(&mut s, line, |shape| {
+    crate::draw::data::hyperlinks::edit_shape(&mut s, line, |shape| {
         let sheet = Arc::make_mut(&mut shape.sheet);
         let cell = diacraft_doc::Cell::with_formula("USE(\"Ring\")", diacraft_doc::Value::from_number(254.0));
         sheet.cells.insert("EndArrow".into(), cell);
@@ -457,7 +457,7 @@ fn a_master_a_cell_names_or_a_shape_of_another_page_uses_is_in_use() {
     assert_eq!(refused(&mut s, "master.delete", json!({"masters": ["Star"]})), "Star is used by 1 shape in this drawing: delete them first");
 
     let line = drop_shape(&mut s, "rectangle", 2.0, 2.0);
-    crate::hyperlinks::edit_shape(&mut s, line, |shape| {
+    crate::draw::data::hyperlinks::edit_shape(&mut s, line, |shape| {
         let sheet = Arc::make_mut(&mut shape.sheet);
         let cell = diacraft_doc::Cell::with_formula("USE(\"Ring\")", diacraft_doc::Value::from_number(254.0));
         sheet.cells.insert("LinePattern".into(), cell);

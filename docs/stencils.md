@@ -1,6 +1,7 @@
 # Stencils
 
-DiaCraft's built-in catalogue has 275 stencils with 6,883 masters, listed here as More Shapes groups them.
+<!-- generated: stencils list -->
+DiaCraft has 275 built-in stencils with 6,883 masters, and the 95 templates of File, New. Another 97 masters do not show in a stencil, such as parts and forms that come with another master and masters kept so older drawings open. The stencils are listed here as More Shapes groups them.
 
 ## Business
 
@@ -40,7 +41,7 @@ DiaCraft's built-in catalogue has 275 stencils with 6,883 masters, listed here a
 ### Organization Chart
 
 - Compact - Organization Chart Shapes
-- Outline - Organization Chart Shapes (the Organization Chart Shapes, now the Outline family)
+- Outline - Organization Chart Shapes
 - Raised - Organization Chart Shapes
 - Round - Organization Chart Shapes
 - Shaded - Organization Chart Shapes
@@ -349,6 +350,7 @@ DiaCraft's built-in catalogue has 275 stencils with 6,883 masters, listed here a
 - Web Media
 - Web Navigation
 - Web Text and Annotations
+<!-- end generated -->
 
 ## Templates and checks
 
@@ -361,13 +363,13 @@ DiaCraft's built-in catalogue has 275 stencils with 6,883 masters, listed here a
 
 ## Counts
 
-The 6,883 masters are the ones the Shapes window lists. 51 more are hidden: the masters new drawings hold as shapes of their own, which are the eight workflow masters, the 38 Web Site Map link forms, the four Electrical and Telecom masters of the US file that a drop by id gives, and the electrical AutoJunction.
+The 6,883 masters are the ones the Shapes window lists. Among the hidden masters are those new drawings hold as shapes of their own: the eight workflow masters, the 38 Web Site Map link forms, the four Electrical and Telecom masters of the US file that a drop by id gives, and the electrical AutoJunction.
 
 The counts leave out:
 
-- the hidden parts that come only with another master's drop: the flowchart and UML Activity stencils' structure parts and connectors, Entity Relationship's two, the Drill-down stencil's five, the Gantt Chart's four, and the six legend parts of the hidden data-legend stencil, which Insert Legend places;
+- the hidden parts that come only with another master's drop: the flowchart and UML Activity stencils' structure parts and connectors, Entity Relationship's two, the Drill-down stencil's four, the Gantt Chart's four, and the six legend parts of the hidden data-legend stencil, which Insert Legend places;
 - the seven forms one Timeline shape takes;
-- the hidden masters kept only so that old drawings resolve, such as Crow's Foot's folded Entity with Keys and the 14 moved Computers and Monitors masters;
+- the hidden masters kept only so that old drawings resolve, such as Crow's Foot's folded Entity with Keys;
 - the twelve garden fill-pattern tiles, which the fill pattern list offers.
 
 | Stencils | Masters |

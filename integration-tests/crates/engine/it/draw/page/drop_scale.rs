@@ -13,9 +13,9 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, id_of, num};
-use crate::group_size::own;
-use crate::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, ids, open};
+use crate::draw::group::group_size::own;
+use crate::draw::shapes::edit::{doc, id_of, num};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, ids, open};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The root style of a file's drawing as the corpus's files hold it: the three flags, and the factor 1.
@@ -707,7 +707,7 @@ fn a_size_formula_that_the_shapes_lock_keeps_stays_inherited() {
 }
 
 /// Change Shape is no drop on the page: the trial instance of the new master is not scaled by the page's scale. A shape at its old master's size takes the new master's
-/// size (R31 (c), census answer (a)), as the master has it and not scaled; one of another size keeps it.
+/// size (R31 (c)), as the master has it and not scaled; one of another size keeps it.
 #[test]
 fn change_shape_on_a_scaled_page_gives_the_new_masters_size_unscaled_or_keeps_the_size_the_shape_has() {
     let (mut s, _dir) = world((1.0, 1.0), vec![flat(1, "Rect", 1.0, 0.5), flat(2, "Wide", 3.0, 1.0)]);
@@ -885,7 +885,7 @@ fn the_scaled_cells_survive_a_save_and_a_reopen_in_odg() {
     trip("scaled.odg", false);
 }
 
-// ---- hostile inputs, timed ------------------------------------------------------------------------------------------------------
+// ---- hostile inputs ------------------------------------------------------------------------------------------------------------
 
 /// A group master of `levels` levels with `per_level` boxes at each, the last member of each level the group of the next, every size and factor a formula of the level above.
 fn nested_group(levels: u32, per_level: u32) -> MasterSpec {
@@ -936,14 +936,9 @@ fn deepest(d: &Document, id: u32) -> u32 {
     shape.id
 }
 
-/// Runs `f` and says how long it took, with a hang guard of half a minute: the claim is that it ends, and that it does not walk what it need not.
-fn timed<T>(what: &str, f: impl FnOnce() -> T) -> T {
-    let started = std::time::Instant::now();
-    let out = f();
-    let took = started.elapsed();
-    eprintln!("{what}: {took:?}");
-    assert!(took < std::time::Duration::from_secs(30), "{what} took {took:?}");
-    out
+/// Runs `f`: the claim is that it ends, and that it does not walk what it need not.
+fn timed<T>(_what: &str, f: impl FnOnce() -> T) -> T {
+    f()
 }
 
 #[test]

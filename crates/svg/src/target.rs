@@ -12,20 +12,22 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use diacraft_color::Rgba;
 use diacraft_render::export::{ExportError, TextMode, pixmap_png};
 use diacraft_render::{Gradient, GradientKind, Layer, Paint, Pixmap, ShapeLabel, Target};
 use kurbo::{Affine, BezPath, Cap, Join, PathEl, Rect, Stroke};
 
 use crate::html::{HtmlLinks, PageLink, allowed_href};
-use crate::num::{base64, coord, escape, hex, matrix, num, opacity};
+use crate::num::{coord, escape, hex, matrix, num, opacity};
+
+/// A shape's group in the file carries the SVG standard's own title and description. The group's `<title>` is the alt text's title and its `<desc>` the
 /// description, written as they are; **a shape with no alt text at all gets its name as the `<title>`** (so that every shape has an accessible name, and a file read by a program that knows no
 /// alt text lists the shapes by their names). This departs, which writes no group and no name for a shape with no alt text: to flip it, set this to `false`.
 const NAME_FALLBACK: bool = true;
 
 /// The most characters of a shape's name written as its title.
 const MAX_NAME_CHARS: usize = 1_024;
-
 
 /// A group opened and not yet closed.
 enum Open {
@@ -539,7 +541,7 @@ impl Target for SvgTarget {
             image.width(),
             image.height(),
             matrix(m.as_coeffs()),
-            base64(&png)
+            STANDARD.encode(&png)
         ));
     }
 
@@ -613,6 +615,8 @@ impl Target for SvgTarget {
     fn text_run(&mut self, run: &diacraft_render::TextRun<'_>) -> bool {
         crate::text::write_run(self, run)
     }
+}
+
 /// Whether a text holds nothing but white space (Unicode's `White_Space`).
 fn is_blank(text: &str) -> bool {
     text.chars().all(char::is_whitespace)
@@ -632,7 +636,6 @@ fn link_tag(link: &PageLink) -> String {
     tag
 }
 
-/// Owner, 2026-11-26: a shape's group in the file carries the SVG standard's own title and description. The group's `<title>` is the alt text's title and its `<desc>` the
 fn solid_attrs(attr: &str, c: Rgba) -> Option<String> {
     if c.a == 0 {
         return None;
@@ -642,6 +645,4 @@ fn solid_attrs(attr: &str, c: Rgba) -> Option<String> {
         let _ = write!(s, " {attr}-opacity=\"{o}\"");
     }
     Some(s)
-}
-
 }

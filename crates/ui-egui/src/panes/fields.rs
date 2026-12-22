@@ -1,37 +1,31 @@
-//! The number and text fields of the panes: what is shown while a field is not being typed in, what is typed, and when a value is let go of.
+//! The number and text fields of the panes: what a field shows while it is not typed in, what is typed, and when the value is let go of.
 //!
-//! **A field sends its value once**, when the person presses Enter or leaves it with the pointer or Tab ("typing a value sends one
-//! command on Enter or leaving the field"), and only if something was typed in it and the text differs from what the field shows. Esc leaves the old value
-//! in it. A field the selection does not agree on (several shapes) shows nothing; one that cannot be changed is drawn quiet and takes no keys.
-//!
-//! **The value goes to the shapes the field was showing, not to what is selected when it is let go of.** A press on the page changes the selection before
-//! the field lets go of the focus, and a press on another field takes the focus before the first one lets go. So each field keeps its own [`Edit`]: the
-//! page and the shape ids it showed when it took the focus, the text, and whether anything was typed. **The text is copied from the box whenever it changes,
-//! focused or not**: the keys of a frame that ends in Enter are all in it.
-//!
-//! **An edit is finished at the top of the frame, before the title bar, the ribbon or the File view act** ([`DiacraftApp::flush_edits`], called by `ui`):
-//! when its box has lost the focus, and when a click lands anywhere but in the box (the click ends the edit, now, so that a Save, an Undo or an Open that
-//! the same click makes finds the value in the drawing). It sends to the shapes it recorded, or sends nothing when nothing was typed (**a box that was only
-//! passed through, by Tab or a click, never sends**: a value that is not the person's must not undo what the ribbon, Undo or a drag on the page changed
-//! meanwhile). A drawing that replaces the open one drops the edits that wait ([`DiacraftApp::forget_edits`]). **A box that nothing was typed in follows the
-//! drawing**: it shows the new value whenever the drawing changes, with the whole text selected again, and takes the shapes now selected for its target.
+//! A field sends its value once, on Enter or when the pointer or Tab leaves it, only if something was typed and
+//! the text differs from what it shows; Esc keeps the old value. It sends to the shapes it showed when it took the focus, not to what is
+//! selected when it lets go: a press on the page or on another field moves the selection or the focus first. So each field keeps its own
+//! [`Edit`], and the text is copied from the box whenever it changes, focused or not. [`DiacraftApp::flush_edits`] finishes the edits at the
+//! top of the frame, before the title bar, the ribbon or the File view act, so that a Save, an Undo or an Open of the same click finds the value
+//! in the drawing. A box that was only passed through never sends, so that it cannot undo what the ribbon, Undo or a drag changed meanwhile,
+//! and it follows the drawing, with its whole text selected again. A field the selection does not agree on shows nothing.
 
+mod box_look;
+mod field_state;
+
+pub(crate) use field_state::FieldState;
+
+pub(crate) use box_look::BoxLook;
 use egui::text::{CCursor, CCursorRange};
 use egui::{Id, Key, Rect, Ui, vec2};
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::measure::MAX_CHARS;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The width of the labels in front of the boxes of a pane, in points.
-pub const LABEL_W: f32 = 80.0;
+pub(crate) const LABEL_W: f32 = 80.0;
 
 /// The most lines a label of the Shape Data window takes before it ends in an ellipsis.
 const LABEL_LINES: usize = 3;
-
-/// [`label_column`] for a label of any length, which the fields of a shape have (the owner's ruling of 2026-12-08): it breaks at spaces onto more lines in the same
-/// column, [`LABEL_LINES`] at most, and then ends in an ellipsis. The tip of the field holds the whole label.
 
 /// The shapes a field shows: what a value typed in it is sent to.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -78,13 +72,6 @@ pub struct Refusal {
     ids: Vec<u32>,
 }
 
-pub struct FieldState {
-    edits: Vec<Edit>,
-    took_escape: bool,
-    /// What each field showed in this frame so far, and in the last: `pane_field_text` answers from the last, as `elements` does.
-    now: Vec<(String, String)>,
-    last: Vec<(String, String)>,
-
 /// What a field shows and whether it works.
 pub struct Field<'a> {
     /// The label in front of it, and its name in `ui.elements` (`pane.size.x`).
@@ -99,6 +86,26 @@ pub struct Field<'a> {
     pub target: Option<Target<'a>>,
 }
 
+/// A box of a pane and its row: its field, tip, look and the room left for a button after it.
+pub(crate) struct BoxRow<'a> {
+    pub(crate) field: Field<'a>,
+    pub(crate) tip: Option<&'a str>,
+    pub(crate) look: BoxLook<'a>,
+    pub(crate) room: f32,
+}
+
+/// One box being drawn: its row's values read out, and the text it shows while nothing was typed.
+#[derive(Clone, Copy)]
+struct BoxFace<'a> {
+    label: &'a str,
+    name: &'a str,
+    shown_text: &'a str,
+    enabled: bool,
+    why_not: Option<&'a str>,
+    target: Option<Target<'a>>,
+    tip: Option<&'a str>,
+    look: BoxLook<'a>,
+    room: f32,
 }
 
 impl DiacraftApp {
@@ -115,37 +122,55 @@ impl DiacraftApp {
     /// [`DiacraftApp::pane_field_tip`] for a box that is not the common one-line number box: several lines, ghost text, its own limit, its label above (`look`). **Everything else is
     /// the same machinery**: the value is sent when the box lets go of the focus, by [`DiacraftApp::flush_edits`], to the shapes the box showed.
     pub(crate) fn pane_box(&mut self, ui: &mut Ui, t: &Tokens, field: Field<'_>, tip: Option<&str>, look: BoxLook<'_>) {
-        self.pane_box_then(ui, t, field, tip, look, 0.0, |_, _, _| {});
+        self.pane_box_then(ui, t, BoxRow { field, tip, look, room: 0.0 }, |_, _, _| {});
     }
 
     /// [`DiacraftApp::pane_box`] with something more in the box's row, which `after` draws at the right of the box with the box's own response: the button of the date picker. The box
     /// leaves `room` points of the row for it.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn pane_box_then(
-        &mut self,
-        ui: &mut Ui,
-        t: &Tokens,
-        field: Field<'_>,
-        tip: Option<&str>,
-        look: BoxLook<'_>,
-        room: f32,
-        after: impl FnOnce(&mut DiacraftApp, &mut Ui, &egui::Response),
-    ) {
+    pub(crate) fn pane_box_then(&mut self, ui: &mut Ui, t: &Tokens, row: BoxRow<'_>, after: impl FnOnce(&mut DiacraftApp, &mut Ui, &egui::Response)) {
+        let BoxRow { field, tip, look, room } = row;
         let Field { label, name, shown, enabled, why_not, target } = field;
         let shown_text = shown.unwrap_or_default();
-        let id = Id::unique(("pane_field", name));
+        let face = BoxFace { label, name, shown_text: &shown_text, enabled, why_not, target, tip, look, room };
         // Read before the box is added: the box takes the key for itself when it has the focus.
+        let (escape, held) = self.pane_box_before(ui, name);
+        // A box nothing was typed in follows the drawing.
+        let mut buffer = Self::pane_box_buffer(held, &shown_text);
+        ui.horizontal(|ui| {
+            let out = self.pane_box_draw(ui, t, &face, &mut buffer, after);
+            self.pane_box_focus(ui, &out, &face);
+            self.pane_box_edit(ui, &out, &face, &buffer, escape);
         });
         if let Some(refusal) = &self.ui.panes.fields.error
             && refusal.field == name
         {
             ui.add(egui::Label::new(egui::RichText::new(&refusal.words).font(theme::font(size::LABEL - 1.0)).color(t.notice_text)).wrap());
         }
+    }
+
+    /// Read before the box is added: the box takes the key for itself when it has the focus. → whether Escape was pressed, and the text of a typed edit.
+    fn pane_box_before(&self, ui: &Ui, name: &str) -> (bool, Option<String>) {
         let escape = ui.input(|i| i.key_pressed(Key::Escape));
         let held = self.ui.panes.fields.edits.iter().find(|e| e.name == name && e.typed).map(|e| e.text.clone());
-        // A box nothing was typed in follows the drawing.
-        let mut buffer = held.unwrap_or_else(|| shown_text.clone());
-        ui.horizontal(|ui| {
+        (escape, held)
+    }
+
+    /// A box nothing was typed in follows the drawing.
+    fn pane_box_buffer(held: Option<String>, shown_text: &str) -> String {
+        held.unwrap_or_else(|| shown_text.to_owned())
+    }
+
+    /// Draws the label, the box, its tips and what follows it in the row. → the box's response.
+    fn pane_box_draw(
+        &mut self,
+        ui: &mut Ui,
+        t: &Tokens,
+        face: &BoxFace<'_>,
+        buffer: &mut String,
+        after: impl FnOnce(&mut DiacraftApp, &mut Ui, &egui::Response),
+    ) -> egui::Response {
+        let BoxFace { label, name, enabled, why_not, tip, look, room, .. } = *face;
+        let id = Id::unique(("pane_field", name));
         if !look.stacked {
             if look.label_lines {
                 label_column_lines(ui, t, label, enabled);
@@ -155,8 +180,8 @@ impl DiacraftApp {
         }
         let width = if look.stacked { ui.available_width() } else { (ui.available_width() - 6.0 - room).clamp(60.0, 170.0) };
         let edit = match look.rows {
-                Some(rows) => egui::TextEdit::multiline(&mut buffer).desired_rows(rows),
-                None => egui::TextEdit::singleline(&mut buffer),
+            Some(rows) => egui::TextEdit::multiline(buffer).desired_rows(rows),
+            None => egui::TextEdit::singleline(buffer),
         };
         let edit = edit
             .id(id)
@@ -175,7 +200,7 @@ impl DiacraftApp {
         let role = if look.rows.is_some() { egui::Role::MultilineTextInput } else { egui::Role::TextInput };
         out.widget_info(|| egui::WidgetInfo::labeled(role, enabled, label));
         self.note(name.to_owned(), out.rect, enabled);
-            self.note_shown(name, &buffer);
+        self.note_shown(name, buffer.as_str());
         let out = match why_not.filter(|_| !enabled) {
             Some(why) => out.disabled_screen_tip(why),
             None => out,
@@ -190,48 +215,60 @@ impl DiacraftApp {
             out.request_focus();
         }
         after(self, ui, &out);
-            // A box that has the focus has an edit: one that took the focus now, and one whose edit was finished or dropped while the box kept the focus (a click
-            // that egui did not count as leaving it, a drawing that replaced the open one).
+        out
+    }
+
+    /// A box that has the focus has an edit: one that took the focus now, and one whose edit was finished or dropped while the box kept the focus (a click
+    /// that egui did not count as leaving it, a drawing that replaced the open one).
+    fn pane_box_focus(&mut self, ui: &Ui, out: &egui::Response, face: &BoxFace<'_>) {
+        let name = face.name;
+        let id = Id::unique(("pane_field", name));
         let has_edit = self.ui.panes.fields.edits.iter().any(|e| e.name == name);
         if out.gained_focus() || (out.has_focus() && !has_edit) {
             if out.gained_focus() {
-                    select_all(ui.ctx(), id, shown_text.chars().count());
-                }
-                let (page, ids) = target.map_or((0, Vec::new()), |t| (t.page, t.ids.to_vec()));
+                select_all(ui.ctx(), id, face.shown_text.chars().count());
+            }
+            let (page, ids) = face.target.map_or((0, Vec::new()), |t| (t.page, t.ids.to_vec()));
             let edits = &mut self.ui.panes.fields.edits;
             edits.retain(|e| e.name != name);
             edits.push(Edit {
                 name: name.to_owned(),
                 id,
                 rect: out.rect,
-                    text: shown_text.clone(),
-                    current: shown_text.clone(),
+                text: face.shown_text.to_owned(),
+                current: face.shown_text.to_owned(),
                 typed: false,
                 left: false,
                 page,
                 ids,
             });
         }
+    }
+
+    /// Updates the box's edit: what was typed, the drawing's new value, and whether the box has the focus.
+    fn pane_box_edit(&mut self, ui: &mut Ui, out: &egui::Response, face: &BoxFace<'_>, buffer: &str, escape: bool) {
+        let name = face.name;
+        let id = Id::unique(("pane_field", name));
         let Some(edit) = self.ui.panes.fields.edits.iter_mut().find(|e| e.name == name) else { return };
         edit.rect = out.rect;
         if out.changed() {
             // Everything typed up to now, in whatever frame the box lets go of the focus in.
             edit.typed = true;
-                edit.text = buffer.clone();
-            }
-            let same_shapes = target.is_some_and(|t| t.page == edit.page && t.ids == edit.ids.as_slice());
-            if out.has_focus() && !edit.typed && (edit.current != shown_text || !same_shapes) {
+            edit.text = buffer.to_owned();
+        }
+        let same_shapes = face.target.is_some_and(|t| t.page == edit.page && t.ids == edit.ids.as_slice());
+        if out.has_focus() && !edit.typed && (edit.current != face.shown_text || !same_shapes) {
             // Nothing typed and the drawing changed under the box (a command, Undo, a drag, a Tab from a field that sent): it shows the new value with
             // all of it selected, and is for the shapes that are shown now.
-                edit.current = shown_text.clone();
-                edit.text = shown_text.clone();
-                if let Some(t) = target {
+            edit.current = face.shown_text.to_owned();
+            edit.text = face.shown_text.to_owned();
+            if let Some(t) = face.target {
                 edit.page = t.page;
                 edit.ids = t.ids.to_vec();
             }
-                select_all(ui.ctx(), id, shown_text.chars().count());
+            select_all(ui.ctx(), id, face.shown_text.chars().count());
         } else if same_shapes {
-                edit.current = shown_text.clone();
+            edit.current = face.shown_text.to_owned();
         }
         if out.has_focus() {
             edit.left = false;
@@ -351,7 +388,7 @@ impl DiacraftApp {
     pub fn pane_field_refusal(&self, name: &str) -> Option<&str> {
         self.ui.panes.fields.error.as_ref().filter(|r| r.field == name).map(|r| r.words.as_str())
     }
-
+}
 
 /// A label in a column of the width every label of a pane has, so that the boxes, swatches and drop-downs of a pane line up.
 pub(crate) fn label_column(ui: &mut Ui, t: &Tokens, label: &str, enabled: bool) {
@@ -360,6 +397,9 @@ pub(crate) fn label_column(ui: &mut Ui, t: &Tokens, label: &str, enabled: bool) 
         ui.label(egui::RichText::new(label).font(theme::font(size::LABEL)).color(if enabled { t.text } else { t.text_disabled }));
     });
 }
+
+/// [`label_column`] for a label of any length, which the fields of a shape have: it breaks at spaces onto more lines in the
+/// same column, [`LABEL_LINES`] at most, and then ends in an ellipsis. The tip of the field holds the whole label.
 pub(crate) fn label_column_lines(ui: &mut Ui, t: &Tokens, label: &str, enabled: bool) {
     ui.allocate_ui_with_layout(vec2(LABEL_W, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.set_min_size(vec2(LABEL_W, 22.0));
@@ -371,7 +411,6 @@ pub(crate) fn label_column_lines(ui: &mut Ui, t: &Tokens, label: &str, enabled: 
     });
 }
 
-    /// The label in front breaks onto more lines ([`label_column_lines`]).
 /// Selects the whole of the text of the box `id`, which holds `chars` characters.
 fn select_all(ctx: &egui::Context, id: Id, chars: usize) {
     let mut state = egui::text_edit::TextEditState::load(ctx, id).unwrap_or_default();

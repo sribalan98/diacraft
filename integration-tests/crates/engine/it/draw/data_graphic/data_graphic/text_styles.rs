@@ -8,8 +8,8 @@ use diacraft_engine::draw::data_graphic::definition;
 use serde_json::{Value as Json, json};
 
 use super::{doc, num, rows, shape, shown_text, user_of};
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 const SHOW: (&str, &str) = ("Show Value", "Yes");
@@ -82,6 +82,7 @@ const NAMED: [&str; 5] = ["Bubble callout", "Oval callout", "Text callout", "Tex
 /// Three styles with a setting of their own changed, the rest as they start: what a drawing of every Text style is made from.
 const CHANGED: [(&str, &str, &str); 3] =
     [("Bubble callout", "Fill Type", "None"), ("Circle callout", "Value Length", "3"), ("Heading 1", "Vertical Offset", "Down")];
+
 /// A Details list: each row's caption and the value a new item has.
 type List = &'static [(&'static str, &'static str)];
 
@@ -419,7 +420,6 @@ fn a_heading_style_is_a_heading_in_the_drawing_and_the_others_are_text_callouts(
         assert!(!top.children.is_empty(), "{style}: its master holds the drawing");
     }
 }
-
 
 /// The list of a style as it starts, with the one change of `CHANGED` for it.
 fn expected(style: &str, list: &[(&str, &str)]) -> Vec<(String, String)> {

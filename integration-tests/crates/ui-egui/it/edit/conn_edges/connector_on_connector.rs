@@ -1,18 +1,21 @@
-//! The end of a connector let go on another connector's line glues to a point added there (the project rule until census
-//!): the mark shows before the release, a connection point within reach still wins, and with Glue to Connection points off nothing glues. The drawing is boxes of a file with no
+//! The end of a connector let go on another connector's line glues to a point added there: the mark
+//! shows before the release, a connection point within reach still wins, and with Glue to Connection points off nothing glues. The drawing is boxes of a file with no
 //! `Connection` section, 2 by 1 inches, their lower left corners at (2, 6), (7, 6) and (7, 2), and the connector the tool makes from the first to the second, level along y = 6.5.
 
 use serde_json::json;
 
-use crate::editing::{drag_with, shape_ids};
-use crate::guides::press_and_drag;
+use crate::edit::guides::guides::press_and_drag;
+use crate::edit::text::editing::{drag_with, shape_ids};
 use crate::support::{Rest, TempDir, Window, button, run_command};
 
 fn boxes_window(dir: &TempDir) -> Window {
-    let shapes =
-        [crate::fixture::boxed(1, 2.0, 6.0, 2.0, 1.0), crate::fixture::boxed(2, 7.0, 6.0, 2.0, 1.0), crate::fixture::boxed(3, 7.0, 2.0, 2.0, 1.0)]
+    let shapes = [
+        crate::files::fixture::boxed(1, 2.0, 6.0, 2.0, 1.0),
+        crate::files::fixture::boxed(2, 7.0, 6.0, 2.0, 1.0),
+        crate::files::fixture::boxed(3, 7.0, 2.0, 2.0, 1.0),
+    ]
     .concat();
-    let path = crate::fixture::write(dir.path(), "on-connector.vsdx", &crate::fixture::page_with(&shapes));
+    let path = crate::files::fixture::write(dir.path(), "on-connector.vsdx", &crate::files::fixture::page_with(&shapes));
     let mut session = diacraft_engine::Session::new();
     session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
     let mut w = crate::support::fast_window(
@@ -59,7 +62,7 @@ fn the_connector_tool_let_go_on_a_connectors_line_glues_to_a_point_added_there_a
     run_command(&mut w, "tool.connector", json!({}));
     w.rest();
     // From the lower box to a place on the line, the button held to read the preview and the mark.
-    let (from, to) = (crate::editing::at(&w, 8.0, 2.5), crate::editing::at(&w, 5.5, 6.52));
+    let (from, to) = (crate::edit::text::editing::at(&w, 8.0, 2.5), crate::edit::text::editing::at(&w, 5.5, 6.52));
     press_and_drag(&mut w, from, to);
     let preview = w.state().drag_preview().expect("the drag is on");
     let end = preview.end.expect("the end is shown");
@@ -158,7 +161,7 @@ fn the_connector_tool_let_go_on_a_line_the_line_tool_drew_glues_to_a_point_added
     run_command(&mut w, "tool.connector", json!({}));
     w.rest();
     // From the lower box to a place a little off the line, the button held to read the preview and the mark.
-    let (from, to) = (crate::editing::at(&w, 8.0, 2.5), crate::editing::at(&w, 4.0, 4.02));
+    let (from, to) = (crate::edit::text::editing::at(&w, 8.0, 2.5), crate::edit::text::editing::at(&w, 4.0, 4.02));
     press_and_drag(&mut w, from, to);
     let preview = w.state().drag_preview().expect("the drag is on");
     let end = preview.end.expect("the end is shown");

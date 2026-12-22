@@ -13,6 +13,7 @@ fn a_reason_starts_with_a_capital() {
     assert_eq!(capitalised("nothing is selected"), "Nothing is selected");
     assert_eq!(capitalised(""), "");
 }
+
 #[test]
 fn a_none_row_of_the_map_ends_the_search_and_a_place_with_no_row_goes_on() {
     let map = diacraft_help::embedded().map();

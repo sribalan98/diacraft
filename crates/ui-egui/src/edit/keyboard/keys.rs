@@ -7,12 +7,15 @@
 use egui::{Context, Event, Key, Modifiers};
 use serde_json::json;
 
-use super::{Cx, Tool, inch};
 use crate::app::DiacraftApp;
+use crate::edit::{Cx, Tool, inch};
 
 /// The arrow keys and the way each moves a shape: (key, x, y), y up.
 const ARROWS: [(Key, f64, f64); 4] =
     [(Key::ArrowLeft, -1.0, 0.0), (Key::ArrowRight, 1.0, 0.0), (Key::ArrowUp, 0.0, 1.0), (Key::ArrowDown, 0.0, -1.0)];
+
+/// The most presses of the arrow keys one frame acts on: more than a key that repeats gives while a slow frame waits, and a bound on what one frame does.
+const MAX_ARROW_PRESSES: usize = 64;
 
 impl DiacraftApp {
     /// The stable identity of a gallery drag, without exposing the edit state to panels.
@@ -98,13 +101,9 @@ impl DiacraftApp {
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::F2)) {
             self.edit_selected_text(None);
         }
-        for (key, x, y) in ARROWS {
-            // Shift first: a key pressed with Shift also matches the plain key.
-            if ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, key)) {
-                self.nudge(page, (x, y), true);
-            } else if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
-                self.nudge(page, (x, y), false);
-            }
+        // Each press is one move and one undo step, also when several come in one frame, as a program that sends keys gives them or a slow frame collects them.
+        for (way, fine) in arrow_presses(ctx) {
+            self.nudge(page, way, fine);
         }
         if let Some(typed) = typed_text(ctx) {
             self.edit_selected_text(Some(typed));
@@ -130,7 +129,7 @@ impl DiacraftApp {
         // The pin that shows goes with every Escape (`pin.rs`).
         self.ui.edit.pin.hide();
         // What a drawing tool's extension lines ran out from goes with every Escape (`extend.rs`).
-        self.ui.edit.extend = super::extend::Extend::default();
+        self.ui.edit.extend = crate::edit::drags::extend::Extend::default();
         // AutoConnect's flyout is the innermost thing that can be open: it goes first.
         if self.ui.edit.auto.close_flyout() {
             return;
@@ -202,7 +201,7 @@ impl DiacraftApp {
     /// The selected shapes that go when moved: not a connector whose ends are both glued.
     fn selection_that_moves(&self) -> Vec<u32> {
         let Some(scene) = &self.ui.edit.scene else { return Vec::new() };
-        self.ui.edit.selection.iter().copied().filter(|id| scene.get(*id).is_some_and(super::scene::Item::moves_by_itself)).collect()
+        self.ui.edit.selection.iter().copied().filter(|id| scene.get(*id).is_some_and(crate::edit::scene::Item::moves_by_itself)).collect()
     }
 
     /// Delete: removes the selected shapes and the connectors glued to them (it removes the selection
@@ -253,13 +252,59 @@ impl DiacraftApp {
     }
 }
 
+/// The Alt and Alt+Shift presses of the arrow keys in the frame in the order they came, taken from the input: the key and whether Shift was held. Those past
+/// [`MAX_ARROW_PRESSES`] are taken too, and dropped.
+pub(in crate::edit) fn alt_arrow_presses(ctx: &Context) -> Vec<(Key, bool)> {
+    ctx.input_mut(|input| {
+        let mut presses = Vec::new();
+        input.events.retain(|event| {
+            let Event::Key { key, pressed: true, modifiers, .. } = event else { return true };
+            if !ARROWS.iter().any(|(arrow, ..)| arrow == key) {
+                return true;
+            }
+            // Shift first: a key pressed with Shift also matches the plain one.
+            let fine = modifiers.matches_logically(Modifiers::ALT | Modifiers::SHIFT);
+            if !fine && !modifiers.matches_logically(Modifiers::ALT) {
+                return true;
+            }
+            if presses.len() < MAX_ARROW_PRESSES {
+                presses.push((*key, fine));
+            }
+            false
+        });
+        presses
+    })
+}
+
+/// The arrow presses of the frame in the order they came, taken from the input: the way of each (x, y, y up) and whether Shift was held. Those past
+/// [`MAX_ARROW_PRESSES`] are taken too, and dropped.
+fn arrow_presses(ctx: &Context) -> Vec<((f64, f64), bool)> {
+    ctx.input_mut(|input| {
+        let mut presses = Vec::new();
+        input.events.retain(|event| {
+            let Event::Key { key, pressed: true, modifiers, .. } = event else { return true };
+            let Some(&(_, x, y)) = ARROWS.iter().find(|(arrow, ..)| arrow == key) else { return true };
+            // Shift first: a key pressed with Shift also matches the plain key.
+            let fine = modifiers.matches_logically(Modifiers::SHIFT);
+            if !fine && !modifiers.matches_logically(Modifiers::NONE) {
+                return true;
+            }
+            if presses.len() < MAX_ARROW_PRESSES {
+                presses.push(((x, y), fine));
+            }
+            false
+        });
+        presses
+    })
+}
+
 /// The text typed this frame that should start editing a shape's text: printable characters that a person typed ([`crate::shortcuts::types_text`]): with no Ctrl or Alt held, **with AltGr** (€, @, ł, ś:
 /// Ctrl and Alt together off a Mac) and, on a Mac, with Option (å); not the text a Ctrl or Command chord leaves behind.
 fn typed_text(ctx: &Context) -> Option<String> {
     // Before the input is borrowed: `Context::os` reads the context, which `input` holds.
     let os = ctx.os();
     ctx.input(|i| {
-        if !crate::shortcuts::types_text(os, &i.modifiers) {
+        if !crate::commands::shortcuts::types_text(os, &i.modifiers) {
             return None;
         }
         i.events.iter().find_map(|e| match e {

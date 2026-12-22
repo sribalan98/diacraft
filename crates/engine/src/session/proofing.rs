@@ -60,7 +60,6 @@ impl Session {
         self.proofing_mut().sources().register(&tag, aff, dic).map_err(|e| e.to_string())
     }
 
-
     /// Ignore, for an open editor: the check passes over the word at the characters `start..end` of the text of shape `id` of page `page` of `doc` (the drawing as it will be
     /// once what the editor holds is sent) for as long as the drawing is open, and [`Session::check_editor_text`] leaves it out. Nothing is saved or written into the drawing.
     /// Whether the place is new; `Err` says in words why a word cannot be passed over.
@@ -101,7 +100,7 @@ impl Session {
         proofing
     }
 
-    /// The open drawing and the check's state together, with the language a run with none of its own is in (design 5.1). `None` with no drawing open.
+    /// The open drawing and the check's state together, with the language a run with none of its own is in. `None` with no drawing open.
     pub(crate) fn with_proofing<T>(&mut self, run: impl FnOnce(&Document, &Tag, &mut Proofing) -> T) -> Option<T> {
         let drawing = self.documents;
         let preferred = self.preferred_language().cloned();
@@ -112,3 +111,7 @@ impl Session {
         Some(run(doc, &language, proofing))
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/engine/src/session/proofing/seams.rs"]
+mod seams;

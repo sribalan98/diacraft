@@ -29,10 +29,10 @@ impl Drop for Scratch {
         // A scratch folder that cannot be removed is left for the system's own clean-up of its temporary folder.
         let _ = std::fs::remove_dir_all(&self.0);
     }
-fn have(tool: &str) -> bool {
-    Command::new(tool).arg("-v").output().is_ok()
 }
 
+fn have(tool: &str) -> bool {
+    Command::new(tool).arg("-v").output().is_ok()
 }
 
 fn label(id: u32, y: f64, text: &str) -> ShapeBuilder {

@@ -6,9 +6,9 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::connection_points;
 use serde_json::{Value as Json, json};
 
-use crate::draw_tools::{first_page, flag, kinds, local, near, near_p, num_of, num0, on_page};
-use crate::edit::{doc, id_of};
-use crate::native_common::{Dir, opened};
+use crate::draw::pen::draw_tools::{first_page, flag, kinds, local, near, near_p, num_of, num0, on_page};
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::support::native_common::{Dir, opened};
 use crate::{blank_session, check_session, run, snapshot};
 
 const END_CELLS: [&str; 4] = ["BeginX", "BeginY", "EndX", "EndY"];

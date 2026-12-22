@@ -2,11 +2,23 @@
 //!
 //! Each function takes and gives documents by their ids as `document.list` says them (`stencil:file-1`, `master:1`).
 
-use diacraft_doc::Document;
+#[path = "test_support/actions.rs"]
+pub mod actions;
+#[path = "test_support/catalogue_shipped.rs"]
+pub mod catalogue_shipped;
+#[path = "test_support/catalogue_work.rs"]
+pub mod catalogue_work;
+#[path = "test_support/follow.rs"]
+pub mod follow;
+#[path = "test_support/scale.rs"]
+pub mod scale;
+#[path = "test_support/synthetic.rs"]
+pub mod synthetic;
 
 use crate::Session;
 use crate::error::{Result, bad, failed};
 use crate::session::{DocId, SideKind, SideSpec, State};
+use diacraft_doc::Document;
 
 const CMD: &str = "test_support";
 
@@ -64,9 +76,12 @@ pub fn is_open(session: &Session, id: &str) -> Result<bool> {
 /// reach of a test, and what a refusal at them says is held to a lower figure.
 pub fn set_master_update_caps(session: &mut Session, instances: usize, member_changes: usize) {
     session.set_master_update_caps(crate::master_window::UpdateCaps { instances, member_changes });
+}
+
 /// Whether a drop of the built-in master `id` builds more than the master draws: a calendar's cells, a Gantt chart's parts. A test that holds a master's tile to what a drop
 /// draws on the page passes them over, as it passes over the Swimlane's structure.
 pub fn builds_on_drop(id: &str) -> bool {
+    matches!(crate::solutions::schedule::calendar::Kind::of(id), Some(kind) if !matches!(kind, crate::solutions::schedule::calendar::Kind::Appointment | crate::solutions::schedule::calendar::Kind::Event))
         || id == "gantt.gantt-chart-frame"
         // A wireframe bar or list fills itself with its items, a task list with its tasks, and UML Class, Interface and Enumeration
         // and Crow's Foot's entities make their items.

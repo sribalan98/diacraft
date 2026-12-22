@@ -1,9 +1,11 @@
+//! The tabs of the dialog: the sections that have something behind them.
 
 /// The section the dialog opens on.
 const WORKING: &str = "Customize Ribbon";
 
 /// The tabs of the dialog: the sections that have something behind them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum OptionsTab {
     General,
     Proofing,
     /// AutoRecover's row; the browser writes no recovery copies and has no such page.
@@ -42,3 +44,7 @@ impl OptionsTab {
         OptionsTab::ALL.iter().copied().find(|t| t.name().eq_ignore_ascii_case(name.trim()))
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/backstage/options_dialog/options_tab/tests.rs"]
+mod tests;

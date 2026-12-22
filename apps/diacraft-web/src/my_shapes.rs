@@ -1,7 +1,7 @@
 //! My Shapes in the browser: `localStorage` as the files of the stencils a person keeps, held to a budget of their own beside the settings'.
 //!
 //! Each file is a key `diacraft.myshapes/<name>` whose value is the file's bytes in base64, because a browser's storage holds text. [`BrowserStore`] is the [`MyShapesStore`] over any
-//! [`Storage`]; `web_prefs.rs` (`wasm32` only) is the browser's own, and the tests give a map. **A browser gives an origin about 5 MB for everything**, so My Shapes takes at most
+//! [`Storage`]; `prefs/web.rs` (`wasm32` only) is the browser's own, and the tests give a map. **A browser gives an origin about 5 MB for everything**, so My Shapes takes at most
 //! [`MY_SHAPES_BYTES`] of it (key names and values, counted over its own keys), and a write past that is refused in words with nothing written. The settings' keys are counted apart
 //! (`prefs.rs`). Nothing here reads a key that is not My Shapes' or sends anything anywhere.
 
@@ -112,6 +112,8 @@ impl<S: Storage> MyShapesStore for BrowserStore<S> {
     fn kept_in(&self) -> KeptIn {
         KeptIn::Browser
     }
+}
+
 /// The key a file has in the storage.
 pub fn key_of(name: &MyShapesName) -> String {
     format!("{KEY_PREFIX}{}", name.as_str())
@@ -126,6 +128,4 @@ pub fn decoded_len(encoded: &str) -> usize {
 /// The characters base64 gives `bytes` bytes: four for every three, rounded up, or `None` when that is more than a count can hold.
 pub fn encoded_len(bytes: usize) -> Option<usize> {
     bytes.div_ceil(3).checked_mul(4)
-}
-
 }

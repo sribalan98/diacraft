@@ -2,12 +2,12 @@
 
 use serde_json::{Value, json};
 
-use super::{CommandSpec, always};
+use crate::cmd::{CommandSpec, always};
 use crate::error::{Result, internal};
 use crate::sample::{self, SAMPLES};
 use crate::{Session, stencil};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![cmd!(query "sample.list", "Sample Diagrams", ["File", "New"], None, "none", always, list)]
 }
 

@@ -1,3 +1,4 @@
+use super::*;
 
 /// The Three Point rig lights a face turned square to the viewer by 0.88 and one tilted toward its upper left key by more, one away by less.
 #[test]
@@ -28,4 +29,3 @@ fn every_rig_and_material_lights_every_face_with_a_number() {
         }
     }
 }
-

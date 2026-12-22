@@ -1,24 +1,24 @@
 //! `shape.connection_edges`: the edges of a shape's outline, the connection points on each, and what a doubling of each would make under the minimum
-//! distance between points. A query: it changes nothing and is no undo step. The rules are in `draw/conn_points` and
-//! `docs/editing-commands.md`, "Connection points: double and halve (CPDOUBLE)".
+//! distance between points. A query: it changes nothing and is no undo step. The rules are in `draw/connect/conn_points` and
+//! `docs/commands/draw.md`, "Connection points".
 //!
 //! Lengths are paper inches on the page, as every `shape.*` command takes them; `units_per_inch` in the answer is the factor to the page's drawing units.
 
 use serde_json::{Map, Value, json};
 
-use super::params::{optional_number, optional_whole, page_for, required_ids};
-use super::{CommandSpec, has_document, optional_text};
 use crate::Session;
+use crate::cmd::params::{optional_number, optional_whole, page_for, required_ids};
+use crate::cmd::{CommandSpec, has_document, optional_text};
 use crate::draw::conn_points::{
     Action, Answer, DEFAULT_MIN_GAP, EdgeChange, EdgeInfo, EdgeKind, EdgeSkipped, EdgesAnswer, EndReglued, MAX_MIN_GAP, MIN_MIN_GAP, Request,
     ShapeChange, ShapeEdges, change_points, query_edges,
 };
-use crate::error::{Result, bad, failed, shown};
+use crate::error::{Result, bad, shown};
 
 /// The reach of an `at` that gives none: five screen points at full size, in inches (5/72).
 const DEFAULT_REACH: f64 = 5.0 / 72.0;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "shape.connection_edges",
@@ -27,8 +27,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             "id: whole number, the shape (give id or ids, not both); \
              ids: array of whole numbers, at most 4096, the shapes to describe, an ID named twice told once; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes); \
-             min_gap: number, optional, paper inches, the least distance between points that a doubling keeps, from 0.01 to 2 (default 3 mm, 0.11811)",
+             page: whole number, optional. The id of the page (default: the first page holding all the shapes); \
+             min_gap: number, optional, paper inches. The least distance between points that a doubling keeps, from 0.01 to 2 (default 3 mm, 0.11811)",
             has_document,
             edges
         ),
@@ -37,15 +37,15 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Double or Halve Connection Points",
             ["Home", "Tools"],
             None,
-            "id: whole number, the shape (give id or ids, not both); \
-             ids: array of whole numbers, at most 4096, the shapes to change in one undo step, an ID named twice counted once; \
-             action: text, double (a new point at the middle of every portion of the edge, from one point to the next and from each end of an open edge to the point nearest it, every old point staying) \
-             or halve (takes away the points of the newest doubling of the edge, never an original point); \
-             edge: whole number, optional, with one shape only, the edge as shape.connection_edges numbers it (without edge or at every edge of every shape is changed); \
-             at: object {x, y}, optional, a place on the page in inches, the edge of the shapes named nearest it within reach is the one changed and when none is that near every edge is, not with edge; \
-             reach: number, optional, with at, inches, more than 0 (default 5/72, five screen points at full size); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes); \
-             min_gap: number, optional, paper inches, the least distance between points a doubling keeps, from 0.01 to 2 (default 3 mm, 0.11811)",
+            "id: whole number, the shape (give id or ids, not both); ids: array of whole numbers, at most 4096, the shapes to change in one undo \
+             step, an ID named twice counted once; action: text, double or halve. With double a point is added at the middle of every portion of \
+             the edge, from one point to the next and from each end of an open edge to the point nearest it, every old point staying. With halve \
+             the points of the newest doubling of the edge are taken away, never an original point; edge: whole number, optional, with one shape \
+             only. It is the edge as shape.connection_edges numbers it (without edge or at every edge of every shape is changed); at: object {x, \
+             y}, optional, a place on the page in inches, not with edge. The edge of the shapes named nearest it within reach is the one changed, \
+             and when none is that near every edge is; reach: number, optional, with at. It is in inches, more than 0 (default 5/72, five screen \
+             points at full size); page: whole number, optional. The id of the page (default: the first page holding all the shapes); min_gap: \
+             number, optional, paper inches. The least distance between points a doubling keeps, from 0.01 to 2 (default 3 mm, 0.11811)",
             has_document,
             points
         ),
@@ -64,7 +64,7 @@ fn named(p: &Value, cmd: &str) -> Result<Vec<u32>> {
 }
 
 /// The minimum distance the call asks for, in paper inches: a number from [`MIN_MIN_GAP`] to [`MAX_MIN_GAP`], else [`DEFAULT_MIN_GAP`].
-pub(super) fn min_gap_of(p: &Value, cmd: &str) -> Result<f64> {
+pub(in crate::cmd) fn min_gap_of(p: &Value, cmd: &str) -> Result<f64> {
     match optional_number(p, "min_gap", cmd)? {
         None => Ok(DEFAULT_MIN_GAP),
         Some(gap) if (MIN_MIN_GAP..=MAX_MIN_GAP).contains(&gap) => Ok(gap),
@@ -132,14 +132,14 @@ fn answer_json(answer: &EdgesAnswer) -> Value {
     Value::Object(out)
 }
 
-/// The edges of the shapes named and the points on each → `{page, min_gap, units_per_inch, scale_note, shapes: [..]}`: see in
-/// `docs/editing-commands.md`.
+/// The edges of the shapes named and the points on each → `{page, min_gap, units_per_inch, scale_note, shapes: [..]}`: see
+/// `docs/commands/draw.md`, "Connection points".
 fn edges(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.connection_edges";
     let ids = named(p, ID)?;
     let min_gap = min_gap_of(p, ID)?;
     let named_page = optional_whole(p, "page", ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let page = page_for(doc, named_page, &ids, ID)?;
     let answer = query_edges(doc, page, &ids, min_gap).map_err(|problem| problem.into_engine(ID))?;
     Ok(answer_json(&answer))
@@ -228,14 +228,14 @@ fn points_json(answer: &Answer) -> Value {
 }
 
 /// Doubles or halves the connection points of the shapes → `{page, action, changed, min_gap, scale_note, shapes: [{id, edges: [{edge, kind, before, after, generation}],
-/// skipped_edges: [{edge, gap, min_gap}], points_before, points_after, skipped}], reglued: [{connector, end, shape, from, to}], renumbered}`: see in
-/// `docs/editing-commands.md`. One undo step, labelled "Double connection points" or "Halve connection points"; a call that changes nothing is refused in words.
+/// skipped_edges: [{edge, gap, min_gap}], points_before, points_after, skipped}], reglued: [{connector, end, shape, from, to}], renumbered}`: see
+/// `docs/commands/draw.md`, "Connection points". One undo step, labelled "Double connection points" or "Halve connection points"; a call that changes nothing is refused in words.
 fn points(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.connection_points";
     let request = request_of(p, ID)?;
     let named_page = optional_whole(p, "page", ID)?;
     let page = {
-        let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+        let doc = s.document_or(ID)?;
         page_for(doc, named_page, &request.ids, ID)?
     };
     let label = match request.action {

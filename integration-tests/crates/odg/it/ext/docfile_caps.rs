@@ -1,4 +1,4 @@
-//! The security review of `ext/body.rs` and `ext/docfile.rs` (MEDIUM): every string a document file puts into the model is charged to the reader's
+//! The security review of `ext/body.rs` and `ext/docfile.rs`: every string a document file puts into the model is charged to the reader's
 //! byte budget before it is copied, the same point the `data1` branch charges it.
 //!
 //! Each case is a document file whose bytes are almost all in one branch: a field's text, a comment, an instruction, a note, a connection's cell names, a
@@ -13,8 +13,8 @@ use diacraft_doc::{
 };
 use diacraft_odg::{Limits, ReadReport, read};
 
-use crate::drawing::{Drawing, as_text};
-use crate::write_core::{custom, open, real};
+use crate::support::drawing::{Drawing, as_text};
+use crate::write::plan::write_core::{custom, open, real};
 
 /// A string of a megabyte less than the most one attribute holds, which no cap of the XML parser refuses.
 const BIG_ATTR: usize = 1_000_000;
@@ -245,7 +245,7 @@ fn element_of(text: usize, attrs: usize) -> RawElement {
     RawElement { name: Arc::from("x"), attrs: raw, children: vec![RawNode::Text(Arc::from(filler(text)))] }
 }
 
-/// What a subtree kept whole costs (the review, MEDIUM): its bytes, charged before it is copied, as the items they stand for, on top of its nodes.
+/// What a subtree kept whole costs (a review finding): its bytes, charged before it is copied, as the items they stand for, on top of its nodes.
 #[test]
 fn a_subtree_kept_whole_is_charged_by_the_bytes_of_its_names_values_and_texts() {
     // The document's own data.
@@ -300,11 +300,11 @@ fn the_items_a_kept_subtree_costs_are_linear_in_its_bytes() {
 fn the_size_of_the_document_file_is_charged_whatever_is_in_it() {
     const N: usize = 1 << 20;
     let bytes = saved(|doc| doc.masters.push(Arc::new(master_of(|_| {}))));
-    let file = crate::write_core::part(&bytes, "DiaCraft/document.xml");
+    let file = crate::write::plan::write_core::part(&bytes, "DiaCraft/document.xml");
     let junk = |n: usize| {
         let patched = file.replace("</diacraft:document>", &format!("<diacraft:future>{}</diacraft:future></diacraft:document>", filler(n)));
         assert_ne!(patched, file);
-        crate::docfile::rebuild(
+        crate::ext::docfile::rebuild(
             &bytes,
             |name, b| Some(if name == "DiaCraft/document.xml" { patched.clone().into_bytes() } else { b.to_vec() }),
             |m| m.to_owned(),

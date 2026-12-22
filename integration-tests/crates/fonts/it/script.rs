@@ -1,7 +1,8 @@
 //! Which face a character reads.
 
 use diacraft_fonts::FontSlot;
-use diacraft_fonts::script::{needs_shaping, script_of, script_ranges, slot_of, slot_of_script};
+use diacraft_fonts::script::{needs_shaping, script_of, slot_of, slot_of_script};
+use diacraft_fonts::test_support::script_ranges;
 
 #[test]
 fn east_asian_letters_read_the_asian_face() {

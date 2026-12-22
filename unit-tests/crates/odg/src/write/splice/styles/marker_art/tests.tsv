@@ -1,0 +1,71 @@
+case	x	y	want	n	count
+crossbar	750.0	700.0	true		
+crossbar	300.0	1500.0	true		
+crossbar	300.0	700.0	false		
+crossbar	300.0	1350.0	false		
+crossbar	640.0	5.0	true		
+crossbar	630.0	5.0	false		
+crossbar	870.0	5.0	false		
+diamond	1	4	true		
+diamond	-1	4	true		
+diamond	0	4	true		
+diamond	3	4	true		
+diamond	5	4	false		
+diamond	-5	4	false		
+diamond	2	0	false		
+diamond	2	8	false		
+diamond	1	1	true		
+hex	1	3	true		
+hex	7	3	true		
+hex	-1	3	true		
+hex	9	3	false		
+hex	-3	3	false		
+hex	3	3	true		
+hex	3	0	true		
+hex	3	7	false		
+hex	3	-1	false		
+counts				1	2
+counts				2	1
+counts				3	2
+counts				4	1
+counts				5	1
+counts				6	1
+counts				7	2
+counts				8	1
+counts				9	2
+counts				10	1
+counts				11	1
+counts				12	2
+counts				13	1
+counts				14	1
+counts				15	1
+counts				16	1
+counts				17	1
+counts				18	1
+counts				19	1
+counts				20	1
+counts				21	1
+counts				22	1
+counts				23	2
+counts				24	2
+counts				25	3
+counts				26	4
+counts				27	2
+counts				28	4
+counts				29	2
+counts				30	3
+counts				31	3
+counts				32	4
+counts				33	5
+counts				34	2
+counts				35	3
+counts				36	4
+counts				37	5
+counts				38	2
+counts				39	2
+counts				40	2
+counts				41	1
+counts				42	1
+counts				43	3
+counts				44	3
+counts				45	5

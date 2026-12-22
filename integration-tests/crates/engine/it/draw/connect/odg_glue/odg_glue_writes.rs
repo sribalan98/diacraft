@@ -11,11 +11,13 @@ use diacraft_doc::{Document, Shape};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, content_of, open_drawing, read_back};
-use crate::odg_file::{assert_saves_again_as_no_edit, save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, open_drawing, read_back};
 
 const PAGE_H: f64 = 29.7 / 2.54;
+
+const FLIPS: [&str; 4] = ["", "h", "v", "hv"];
 
 /// The frame of a custom shape's element: its size, the turn of its `draw:transform`, and its map (y down) from a frame point to the page; its mirrors.
 struct Written {
@@ -89,8 +91,6 @@ fn written(element: &str) -> Written {
     Written { w, h, turn, t, mirror }
 }
 
-impl Written {
-    /// LibreOffice's picture of the frame point (`u`, `v`) (y down from the frame's top left): the transform, then each mirror across the page's line through the centre
 /// A shape of the master `master` dropped with its centre at (3, 8) inches, 1 by 0.5, flipped as `flips` says (`h`, `v`, in that order) and turned `angle` degrees: its `ID`.
 fn dropped(s: &mut Session, master: &str, flips: &str, angle: f64) -> u64 {
     let t = run(s, "shape.drop", json!({ "master": master, "page": 0, "x": 3.0, "y": 8.0 }))["id"].as_u64().unwrap();
@@ -104,8 +104,6 @@ fn dropped(s: &mut Session, master: &str, flips: &str, angle: f64) -> u64 {
     }
     t
 }
-
-const FLIPS: [&str; 4] = ["", "h", "v", "hv"];
 
 /// Bug 4: straight connectors from four small squares to the connection points 0 to 3 of a new right triangle, in each flip state and turned 0, 30 and 135 degrees, end in
 /// LibreOffice where they end in the session: the triangle's points are written as its geometry's own glue points, its style says so, and each connector names the point
@@ -210,7 +208,7 @@ fn gluef2_a_move_of_a_shape_whose_translation_has_no_unit_writes_it_in_that_form
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// The first concern: LibreOffice places a `draw:glue-point` in the page's axes from the box the shape takes up on the page, and a polygon's standard points
+/// LibreOffice places a `draw:glue-point` in the page's axes from the box the shape takes up on the page, and a polygon's standard points
 /// on the box of its outline, so after a turn the file does not say (and which the writer cannot write the inverse of yet) the points are elsewhere than the model's rows,
 /// which turn with the shape. A turn of such a shape of the file **that a connector is glued to at such a point** is refused in words; a turn of a shape glued only at the
 /// standard points of a custom shape, and a resize, are saved. (A flip of a shape of the file is refused already.)
@@ -249,7 +247,7 @@ fn gluef2_a_turn_of_a_file_shape_glued_at_a_point_libreoffice_places_on_its_box_
         } else {
             // The turn is saved, and the glue point the file gave it, written again for the turn, comes back.
             let said = result.unwrap_or_else(|e| panic!("{what}: {e:?}"));
-            crate::odg_file::assert_clean(&said, what);
+            crate::io::formats::odgfile::odg_file::assert_clean(&said, what);
         }
     }
     // A resize of the custom shape glued at its draw:glue-point is saved: the row is a formula of the size, as LibreOffice's point is a share of the box.

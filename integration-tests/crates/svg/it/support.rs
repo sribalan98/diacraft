@@ -91,7 +91,6 @@ pub fn rect(id: u32, x: f64, y: f64, w: f64, h: f64) -> ShapeBuilder {
 }
 
 /// A cell on the `Geometry` section 0 itself (`NoFill`, `NoLine`, `NoShow`).
-#[allow(dead_code)]
 pub fn geom_flag(sb: ShapeBuilder, name: &str, value: &str) -> ShapeBuilder {
     sb.set(CellAddr::in_section("Geometry", Some(0), name), Cell::constant(Value::from_text(value)))
 }

@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn the_number_of_recent_drawings_keeps_the_leading_digits_up_to_50() {
     assert_eq!(parse_recent_count("0"), Ok(0));

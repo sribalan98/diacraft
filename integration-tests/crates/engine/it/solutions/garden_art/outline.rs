@@ -8,10 +8,12 @@
 //! fill and does not close the ring, and a hole cannot be in another member than its outer outline (the odd-crossings rule is over one shape's sections). So a hole is
 //! joined to its outline by a **bridge**, a segment walked out and back, which adds no area. The bridge lies inside the filled part: a reader that draws a thin line along a
 //! bridge draws it in the fill's own colour (a PDF viewer drew bridges that crossed holes as hairlines; with them inside the fill it does not).
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::sync::Arc;
 
-use craft_pathops::{FillRule, try_unite_all_with};
+use craft_geom::{FillRule, PathData};
+use craft_pathops::try_unite_all_with;
 use diacraft_doc::{Cell, CellName, Master, Row, Section, Shape, Value};
 use kurbo::{BezPath, PathEl, Point};
 
@@ -58,6 +60,8 @@ struct Bridge {
     hole_at: usize,
     to: usize,
     to_at: usize,
+}
+
 /// A closed ring of points in the shares of the box; the first point is not repeated at the end.
 pub type Ring = Vec<(f64, f64)>;
 
@@ -158,10 +162,10 @@ fn unite(rings: &[&Ring]) -> Result<Vec<Ring>, String> {
         // One polygon alone is its own union.
         return Ok(vec![(*one).clone()]);
     }
-    let paths: Vec<BezPath> = rings.iter().map(|r| path_of(r)).collect();
-    let refs: Vec<(&BezPath, FillRule)> = paths.iter().map(|p| (p, FillRule::EvenOdd)).collect();
+    let paths: Vec<PathData> = rings.iter().map(|r| PathData::from_bezpath(&path_of(r))).collect();
+    let refs: Vec<(&PathData, FillRule)> = paths.iter().map(|p| (p, FillRule::EvenOdd)).collect();
     let united = try_unite_all_with(&refs, UNION_PRECISION).map_err(|e| format!("the union: {e}"))?;
-    rings_of(&united)
+    rings_of(&united.to_bezpath())
 }
 
 /// A number of a share at four decimals, as the file holds it.
@@ -287,11 +291,13 @@ pub fn sections_of(area: &Area) -> Vec<Arc<Section>> {
         .collect()
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "a share of the box lies in 0 to 1, so its ten-thousandths fit i64")]
 fn units(ring: &Ring) -> Vec<Point4> {
     let factor = 10_f64.powi(DECIMALS);
     ring.iter().map(|(x, y)| ((x * factor).round() as i64, (y * factor).round() as i64)).collect()
 }
 
+#[expect(clippy::cast_precision_loss, reason = "a share in ten-thousandths is a small coordinate, exact in f64")]
 fn shares(path: &[Point4]) -> Ring {
     let factor = 10_f64.powi(DECIMALS);
     path.iter().map(|(x, y)| (*x as f64 / factor, *y as f64 / factor)).collect()
@@ -344,8 +350,6 @@ fn bridge_fits(rings: &[Vec<Point4>], p: Point4, q: Point4) -> bool {
     }
     let middle = (p.0 + q.0, p.1 + q.1);
     rings.iter().filter(|ring| contains_doubled(ring, middle)).count() % 2 == 1
-}
-
 }
 
 /// The shortest bridge from ring `hole` to ring `to` that runs inside the fill and is shorter than `than`.

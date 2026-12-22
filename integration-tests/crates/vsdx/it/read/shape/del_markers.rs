@@ -9,8 +9,8 @@ use diacraft_opc::{Limits as OpcLimits, Package};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder};
 use diacraft_vsdx::{OriginalBytes, write_with};
 
-use crate::model_writer::{model_write, options, visit};
 use crate::read_ok;
+use crate::write::model::model_writer::{model_write, options, visit};
 
 pub(crate) const MARKER_ID: u32 = u32::MAX;
 pub(crate) const MARKER_7: &str = r#"<Shape ID="4294967295" MasterShape="7" Del="1"/>"#;

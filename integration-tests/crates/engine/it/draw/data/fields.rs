@@ -1,7 +1,7 @@
 //! Fields and characters in a shape's text (`text.insert_field`, `text.field_choices`, `text.field_sample`, `text.update_fields`, `text.insert`), through `Session::execute` as
 //! the control channel, the CLI and MCP call them. A field is a `fld` of the text and a row of the shape's `Field` section;
 //! lists the categories and maps each field to its function. The decisions the specs leave open are in
-//! `docs/editing-commands.md`, "Fields".
+//! `docs/commands/clipboard.md`, "Fields".
 
 use std::sync::Arc;
 
@@ -10,8 +10,8 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::text_view;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::hyperlinks::edit_shape;
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 /// 2026-01-01T00:00:00Z.
@@ -469,7 +469,7 @@ fn text_insert_is_refused_in_words_and_changes_nothing() {
     let _ = bad_params_msg;
 }
 
-// ---- the cost of working fields out (the review's third round, third finding) -------------------------------------------------------------------------------------------------
+// ---- the cost of working fields out -------------------------------------------------------------------------------------------------
 
 /// A shape holding `count` fields, numbered from 0, each showing `stale`; with `rows`, each has a `Field` row whose `Value` is the formula given (and the value 1) and whose `Format` is the picture
 /// given (none when it is empty).
@@ -625,7 +625,7 @@ fn a_refresh_that_stops_at_its_budget_settles_the_rows_it_wrote() {
     );
     let bytes =
         VsdxBuilder::new().master(MasterSpec::new(1, "Tag").shapes(&shape(5, &master))).page(PageSpec::new(1, "Page-1").shapes(&instance)).build();
-    let dir = crate::stencil_open::Dir::new();
+    let dir = crate::stencil::store::stencil_open::Dir::new();
     let path = dir.write("budget.vsdx", &bytes);
     let mut s = diacraft_engine::Session::isolated();
     run(&mut s, "file.open", json!({"path": path}));

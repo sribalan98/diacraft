@@ -1,7 +1,7 @@
-//! The fixes took over from the earlier rulings: a dash matched by DiaCraft's name before its runs, and
+//! The fixes taken over from the earlier rulings: a dash matched by DiaCraft's name before its runs, and
 //! a text row 0 that holds what the style chain resolves to.
 
-use crate::drawing::{Drawing, cell, close, num, only};
+use crate::support::drawing::{Drawing, cell, close, num, only};
 use diacraft_doc::TextPart;
 
 fn rect(style: &str, inner: &str) -> String {
@@ -90,10 +90,10 @@ fn odg_styles_a_paragraph_whose_size_comes_from_its_automatic_style_s_common_par
         .page(&rect("", r#"<text:p text:style-name="PA">ab</text:p><text:p text:style-name="PB">cd</text:p>"#))
         .read();
     let shape = only(&doc);
-    let size = |row: u32| crate::drawing::row_cell(shape, "Character", None, row, "Size");
+    let size = |row: u32| crate::support::drawing::row_cell(shape, "Character", None, row, "Size");
     close(num(size(0)), 14.0 / 72.0);
     close(num(size(1)), 10.0 / 72.0);
-    assert!(crate::drawing::row_cell(shape, "Character", None, 2, "Size").is_none(), "two sets, two rows");
+    assert!(crate::support::drawing::row_cell(shape, "Character", None, 2, "Size").is_none(), "two sets, two rows");
     assert_eq!(markers(shape), ["cp0", "'ab\n'", "cp1", "'cd'"]);
 }
 
@@ -111,5 +111,5 @@ fn odg_styles_text_with_no_style_of_its_own_has_no_marker_and_a_style_equal_to_t
     // The colour is not the shape's: row 0 holds it, and the paragraph's text is opened by a marker.
     assert_eq!(markers(only(&doc)), ["cp0", "'ab'"]);
     let shape = only(&doc);
-    assert_eq!(crate::drawing::text(crate::drawing::row_cell(shape, "Character", None, 0, "Color")), "#112233");
+    assert_eq!(crate::support::drawing::text(crate::support::drawing::row_cell(shape, "Character", None, 0, "Color")), "#112233");
 }

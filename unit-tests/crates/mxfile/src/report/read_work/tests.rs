@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn the_total_of_the_work_is_the_sum_of_its_units_and_saturates() {
     let work = ReadWork {

@@ -135,6 +135,8 @@ impl<'a> Reader<'a> {
         }
         Ok(())
     }
+}
+
 /// The coordinate the attribute `name` holds, `None` when it is no number or too far away.
 fn coordinate(el: &El, name: &str) -> Option<f64> {
     let value: f64 = el.attr(name)?.trim().parse().ok()?;
@@ -148,6 +150,4 @@ fn point(el: &El) -> Option<Point> {
 fn bounds(el: &El) -> RawBounds {
     let of = |name: &str| coordinate(el, name);
     RawBounds { x: of("x"), y: of("y"), width: of("width"), height: of("height") }
-}
-
 }

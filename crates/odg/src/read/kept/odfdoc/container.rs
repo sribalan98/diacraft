@@ -1,3 +1,7 @@
+//! Which container of styles an element is in.
+
+use crate::read::styling::styles::File;
+
 /// Which container of styles an element is in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Container {
@@ -20,6 +24,7 @@ impl Container {
         if common { Container::Common } else { Container::Auto }
     }
 
+    pub(super) fn word(self) -> &'static str {
         match self {
             Container::Common => "common",
             Container::Auto => "auto",
@@ -29,4 +34,3 @@ impl Container {
         }
     }
 }
-

@@ -1,111 +1,61 @@
-//! Reading a drawing into the ShapeSheet model.
+//! Reading a drawing into the ShapeSheet model: [`read()`], the
+//! [`Reader`] its steps share, and what each piece of the model costs it ([`cost`]).
 //!
-//! # The order of a read
+//! A read takes the package, then `meta.xml` and `settings.xml`, `styles.xml` and `content.xml`, each tree parsed once and dropped before the next is
+//! parsed; [`read()`] gives the order. A part that is not XML the container accepts, or whose root is not its fixed one,
+//! refuses the file.
 //!
-//! 1. **The package** (`Package::read_kept`): the archive and the manifest, with the trees of `content.xml` and `styles.xml` left to
-//!    the steps that convert them, each parsed once (`Package::parse_tree`, which looks it through for macros as `Package::read` does), so
-//!    that a read never holds both. Whatever the package refuses is the answer. A package with no `content.xml` is `no_drawing_content`.
-//!    **Every file is inflated**, each other file charged to the media budget before it is inflated, so that the model can keep it (step 6).
-//! 2. **`meta.xml` and `settings.xml`**, small parts parsed here under [`Limits::max_small_part_bytes`]: the generator, and the drawing scale
-//!    And what the model keeps of them (`keep.rs`: the title and the properties, the fields kept whole, the settings tree).
-//! 3. **`styles.xml`**, its tree parsed now: the font faces, the common and default styles and their dashes, markers,
-//!    gradients and list styles, its automatic styles and page layouts, the layer set, and the master pages. Then the root style (the default
-//!    styles over DiaCraft's new-drawing root), the style sheets, and the background pages of the master pages
-//!    that hold shapes. The tree is dropped. Each style's property values are parsed once, as the style is read
-//!    (`typed.rs`), and the names it holds (a dash, a gradient, a marker, the styles its DiaCraft links name) are looked up once, when the
-//!    part that holds the style has been read (`StyleSet::resolve`): a run, a paragraph, a list item or a shape that shows the style reads
-//!    what was found, whatever the length of the strings the style holds.
-//! 4. **`content.xml`**, its tree parsed likewise: its font faces and automatic styles, then each `draw:page` with its shapes. The tree is
-//!    dropped.
-//!
-//! **The `.odg` data of the model**: beside the cells, the reader fills the `odf` slots with what no cell reads and with what cells only approximate: the
-//! document's named definitions, layer set and other style elements (`odfdoc.rs`), a style sheet's own data (`styles.rs`), a page's master page and layout (`pages.rs`), and a
-//! shape's held values with their stamps, units and style name, a glue point on its row, a picture's attributes and a text's paragraphs (`held.rs`, `text.rs`). Each is charged
-//! before it is made, and a style's values are made once and shared by every shape that names it.
-//! 5. **The document**: pages in document order with `ID`s 0, 1, 2, ..., the background pages after them, the styles, and the
-//!    [`ShapeIndex`], checked once more against the model's caps.
-//! 6. **What the model keeps beside the drawing** (`keep.rs`): the font faces, the roots of the parts, `mimetype`, the manifest's rows, and every package entry no
-//!    field reads as a part of the model, its bytes the package's own. Each is charged before it is made.
-//!
-//! A part that is not XML the container accepts, or whose root is not its fixed one, refuses the file. Every cap is checked before what
-//! it counts is stored; nothing is truncated. What the model has no slot for is counted in the report (`kept`) and stays in the file's
-//! bytes, which the caller keeps.
+//! Every cap is checked before what it counts is stored; nothing is truncated. What the model has no slot for is counted in the report (`kept`) and
+//! stays in the file's bytes, which the caller keeps.
 
-mod alt;
-pub(crate) mod cells;
-pub(crate) mod comments;
-mod connectors;
-mod custom;
-mod equations;
-mod extrude;
-mod flat;
-pub(crate) mod geometry;
-mod gradient;
-mod held;
-pub(crate) use self::held::{
+pub(crate) mod document;
+#[path = "read/drawing/steps.rs"]
+mod drawing;
+pub(crate) mod elements;
+pub(crate) mod kept;
+pub(crate) mod styling;
+pub(crate) mod values;
+
+pub use elements::shapes::TEXT_OBJECT_ROW;
+
+pub(crate) use self::kept::held::{
     EXTRUSION as EXTRUSION_HELD, EXTRUSION_PARTS as EXTRUSION_PARTS_HELD, EXTRUSION_RECORD as EXTRUSION_RECORD_HELD, End as HeldEnd,
     Value as HeldValue,
 };
-mod keep;
-pub(crate) mod layers;
-mod links;
-pub(crate) mod names;
-mod odfdoc;
-mod onto;
-mod outputs;
-mod pages;
-pub(crate) use pages::{FileMasters, LayoutSize, MasterInfo};
-mod preset;
-pub(crate) mod props;
-pub(crate) mod readback;
-mod shapes;
-pub use shapes::TEXT_OBJECT_ROW;
-mod sheets;
-mod spelled;
-mod styles;
-mod text;
-mod texts;
-mod typed;
-pub(crate) mod units;
-mod unread;
-
+pub(crate) use document::pages::{FileMasters, LayoutSize, MasterInfo};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use diacraft_container::xml::{self, El};
 use diacraft_doc::{Document, Value};
 
-use crate::error::{LimitKind, Missing, OdgError};
-use crate::index::ShapeIndex;
+use crate::error::{LimitKind, OdgError};
 use crate::limits::Limits;
 use crate::package::Package;
-use crate::report::{ReadReport, shown};
-use styles::Tab;
+use crate::report::ReadReport;
+use styling::styles::Tab;
 
-pub(crate) use connectors::glue_formula;
-pub(crate) use connectors::{Boxed, Place};
-pub(crate) use connectors::{Placed, glue_row_beside};
-/// For the Kani harnesses of the crate (`crate::kani_proofs`).
-#[cfg(kani)]
-pub(crate) use connectors::{glue_row, own_glue_row};
-pub(crate) use custom::reads_no_glue_points;
-pub(crate) use shapes::MemberOutput;
-pub(crate) use shapes::text_turn_beside_flips;
-pub(crate) use shapes::{Affine, FrameRead, frame_read, transform_map, turn_beside_mirrors};
-pub(crate) use shapes::{Kindof, glue_box};
-pub(crate) use shapes::{is_dimension_line, is_scene};
-pub(crate) use spelled::size_is_positive;
-pub(crate) use styles::mirrors_said;
-pub(crate) use styles::reads as reads_text_attribute;
+pub(crate) use elements::connectors::glue_formula;
+pub(crate) use elements::connectors::{Boxed, Place};
+pub(crate) use elements::connectors::{Placed, glue_row_beside};
+pub(crate) use elements::custom::reads_no_glue_points;
+pub(crate) use elements::shapes::MemberOutput;
+pub(crate) use elements::shapes::text_turn_beside_flips;
+pub(crate) use elements::shapes::{Affine, FrameRead, frame_read, transform_map, turn_beside_mirrors};
+pub(crate) use elements::shapes::{Kindof, glue_box};
+pub(crate) use elements::shapes::{is_dimension_line, is_scene};
+pub(crate) use kept::spelled::size_is_positive;
+pub(crate) use styling::styles::mirrors_said;
+pub(crate) use styling::styles::reads as reads_text_attribute;
 
 /// The items a cell costs the document's total ([`Limits::max_items`]): what the VSDX reader charges for the same cell's markup (a `Cell`
 /// element and its `N`, `V` and `U` attributes, four XML items). At [`ITEM_BYTES`] an item that is 256 bytes: a cell's entry in its map
 /// (its name and the cell, 104 bytes) in a node at least half full, and its value's text.
 pub(crate) const ITEMS_PER_CELL: usize = 4;
 
-/// The bytes of the model's memory one item stands for, where a thing is charged by its size (text, names, rows, shapes):
-/// see `limits.rs` for what the item cap then bounds.
-pub(crate) const ITEM_BYTES: usize = 64;
+/// The bytes of the model's memory one item stands for, where a thing is charged by its size (text, names, rows, shapes); see `limits.rs`.
+#[expect(clippy::cast_possible_truncation, reason = "the figure is 64, which fits usize on every target")]
+pub(crate) const ITEM_BYTES: usize = crate::MODEL_ITEM_BYTES as usize;
 
 /// What the model's parts cost in items ([`ITEM_BYTES`] each), from the sizes of their own types: a map of cells allocates a node of eleven
 /// entries for its first cell (the standard library's `BTreeMap` node holds eleven), and each part behind an `Arc` carries two counts.
@@ -132,8 +82,8 @@ pub(crate) mod cost {
     pub(crate) const EXT_SHAPE: usize = (ARC + size_of::<diacraft_doc::ExtData<diacraft_doc::OdfShape>>()).div_ceil(ITEM_BYTES);
     /// The extension slot of a page that holds `.odg` data (`Page::ext`).
     pub(crate) const EXT_PAGE: usize = (ARC + size_of::<diacraft_doc::ExtData<diacraft_doc::OdfPage>>()).div_ceil(ITEM_BYTES);
-    /// A common style sheet beside its cells, rows and extension slot (charged where they are made): the style in the list and its sheet behind an `Arc`. It was one item; a
-    /// sheet's cells then held one pointer more (the order they are written in), and a style that holds a fill was charged 0.998 of the law.
+    /// A common style sheet beside its cells, rows and extension slot (charged where they are made): the style in the list and its sheet behind an `Arc`, two items, since a
+    /// sheet's cells hold one pointer more (the order they are written in), and a style that holds a fill would otherwise be charged 0.998 of the law.
     pub(crate) const STYLE_SHEET: usize = 2;
     /// The extension slot of a style sheet that holds `.odg` data (`Style::ext`).
     pub(crate) const EXT_STYLE: usize = (ARC + size_of::<diacraft_doc::ExtData<diacraft_doc::OdfStyle>>()).div_ceil(ITEM_BYTES);
@@ -160,16 +110,16 @@ pub(crate) mod cost {
         (ARC + size_of::<Shape>()).div_ceil(ITEM_BYTES) + (ARC + size_of::<Sheet>()).div_ceil(ITEM_BYTES) + NODE.div_ceil(ITEM_BYTES);
 
     /// What text of `n` bytes is charged, in bytes: **nine eighths of its length, rounded up**, the eighth that the law of the memory tests holds
-    /// for the size classes of the app's allocator beside what the model keeps (`diacraft_sheetxml::model::cost::text_bytes`, the codec's). Text charged by its length
-    /// alone fell short of the law by it on a kind made mostly of text: a paragraph of 64 KiB was charged 0.991 of what the law asks, a kept text of 1 MiB 0.894.
+    /// for the size classes of the app's allocator beside what the model keeps (`diacraft_sheetxml::model::cost::text_bytes`, the codec's). Charged
+    /// by its length alone, text would fall short of the law: a paragraph of 64 KiB would pay 0.991 of what it asks, a kept text of 1 MiB 0.894.
     pub(crate) const fn text(n: usize) -> usize {
         n.saturating_add(n.div_ceil(8))
     }
 
     // ---- what a kind keeps, by the law of the memory tests ----------------------------------------------------------------------------------------------
 
-    /// What the allocators give an allocation of `n` bytes **by the law the memory tests hold a model to** (`tests/it/memory_counted.rs`; widened by
-    /// to the allocator the app ships with): the bytes, an eighth of them for the size classes of mimalloc, and the most glibc adds to one (24).
+    /// What the allocators give an allocation of `n` bytes **by the law the memory tests hold a model to** (`integration-tests/crates/odg/it/read/memory_counted.rs`; for the allocator the app ships with):
+    /// the bytes, an eighth of them for the size classes of mimalloc, and the most glibc adds to one (24).
     pub(crate) const fn held(n: usize) -> usize {
         n.saturating_add(n / 8).saturating_add(24)
     }
@@ -181,7 +131,7 @@ pub(crate) mod cost {
         room.saturating_add(room / 8)
     }
 
-    /// The items that pay for `need` bytes (counted by [`held`] and [`slot`]) **a quarter above**, in whole items: the rule the memory prices are raised by when a
+    /// The items that pay for `need` bytes (counted by [`held`](kept::held) and [`slot`]) **a quarter above**, in whole items: the rule the memory prices are raised by when a
     /// count finds one short.
     pub(crate) const fn priced(need: usize) -> usize {
         need.saturating_add(need / 4).div_ceil(ITEM_BYTES)
@@ -189,8 +139,8 @@ pub(crate) mod cost {
 
     /// A page, beside its cells, its attributes and its extension slot (charged where they are made): the page and its sheet, each behind an `Arc`, its two names and
     /// the names of its master page and layout (`Arc<str>`s, whose bytes are charged where they are read), its place in the document's list of pages and its place in
-    /// the index of the read ([`crate::index::PageShapes`], which the engine holds beside the model). Counted, an empty page kept 3,016 bytes in 20
-    /// allocations and was charged 44 items: 2,816 bytes, where the law asks 3,875.
+    /// the index of the read ([`crate::index::PageShapes`], which the engine holds beside the model). Counted on 2026-11-22, an empty page kept 3,016
+    /// bytes in 20 allocations, for which the law asks 3,875 (44 items, 2,816 bytes, were too few).
     pub(crate) const PAGE: usize = priced(
         held(ARC + size_of::<diacraft_doc::Page>())
             + held(ARC + size_of::<Sheet>())
@@ -200,18 +150,18 @@ pub(crate) mod cost {
     );
 
     /// A part of a text (`Text::parts`: a run of characters, a marker, a field) beside the bytes of its characters: its place in the list of parts, which grows by
-    /// doubling, and the `Arc<str>` of a run of characters. It was one item; counted, a paragraph of a span (a run of characters, a marker and a run of
-    /// characters more) kept 640 bytes in 3 allocations and was charged 10 items, where the law asks 792.
+    /// doubling, and the `Arc<str>` of a run of characters. Counted on 2026-11-22, a paragraph of a span (a run of characters, a marker and a run of
+    /// characters more) kept 640 bytes in 3 allocations, for which the law asks 792 (10 items were too few).
     pub(crate) const TEXT_PART: usize = priced(slot(size_of::<diacraft_doc::TextPart>()) + held(ARC));
 
     /// A node of markup kept whole in a list of kept nodes (`Passthrough`), beside the items of the markup itself (`shapes::element_cost`): its place in the list,
-    /// which grows by doubling. It was not charged; counted, a kept hyperlink's wrapper round a rectangle kept 752 bytes in 17 allocations and was
-    /// charged 18 items, where the law asks 1,254.
+    /// which grows by doubling. Counted on 2026-11-22, a kept hyperlink's wrapper round a rectangle kept 752 bytes in 17 allocations, for which the
+    /// law asks 1,254 (18 items, with no charge for the place, were too few).
     pub(crate) const KEPT_SLOT: usize = priced(slot(size_of::<diacraft_doc::Placed>()));
 
     /// The marker section `User.DiaCraftRoute` of a connector, beside its one cell: the section and its row behind their `Arc`s, the list of its rows (room for four at
-    /// the first), the row's node of cells, its name and its place in the sheet's list of sections. It was charged a section and a row (24 items); counted
-    /// A connector kept 9,616 bytes in 49 allocations and was charged 187 items, where the law asks 11,995.
+    /// the first), the row's node of cells, its name and its place in the sheet's list of sections. Counted on 2026-11-22, a connector kept 9,616
+    /// bytes in 49 allocations, for which the law asks 11,995 (187 items were too few).
     pub(crate) const ROUTE_MARKER: usize = priced(
         held(ARC + size_of::<Section>())
             + held(4 * size_of::<std::sync::Arc<Row>>())
@@ -232,12 +182,11 @@ pub(crate) mod cost {
         priced(held(ARC + size_of::<Section>()) + held(4 * size_of::<std::sync::Arc<Row>>()) + slot(size_of::<std::sync::Arc<Section>>()));
 
     /// A `Connect` row of a connector's glued end: its place in the page's list of connects, which grows by doubling, and its two cell names (`BeginX` or `EndX`,
-    /// and `PinX` or `Connections.X<n>`, at most 24 bytes each). It was four items; counted, a glued connector's two ends kept 400 bytes in 4
-    /// allocations and were charged 8 items, where the law asks 546.
+    /// and `PinX` or `Connections.X<n>`, at most 24 bytes each). Counted on 2026-11-22, a glued connector's two ends kept 400 bytes in 4 allocations,
+    /// for which the law asks 546 (8 items were too few).
     pub(crate) const CONNECT: usize = priced(slot(size_of::<diacraft_doc::Connect>()) + 2 * held(ARC + 24));
 }
 
-/// Reads the drawing in `bytes` within `limits`. See the module documentation.
 /// Everything one read keeps: the caps and what is left of each, the report, and the formulas parsed so far.
 pub(crate) struct Reader<'l> {
     pub limits: &'l Limits,
@@ -250,14 +199,14 @@ pub(crate) struct Reader<'l> {
     pub media_left: u64,
     /// What is left of the bytes DiaCraft's entries of one file may hold (`ext::items::MAX_CARRIED_BYTES`).
     pub(crate) carried_left: u64,
-    pub forms: cells::Forms,
+    pub forms: values::cells::Forms,
     /// Each style's text shown in cells, by a hash of the text, so that two places holding equal texts share one value
-    /// ([`Reader::shared_value`]); the values by where their text is held are in each [`texts::StyleTexts`].
+    /// ([`Reader::shared_value`]); the values by where their text is held are in each [`styling::texts::StyleTexts`].
     style_texts_by_hash: HashMap<u64, Vec<Value>>,
     /// Each style's tab stops, by a hash of the stops, so that two styles holding equal stops share one list ([`Reader::shared_tabs`]).
     tab_lists_by_hash: HashMap<u64, Vec<Rc<[Tab]>>>,
-    /// Debug builds: the address of the text of each value `shared_value` made longer than [`cells::SHORT_TEXT`], the only long texts a
-    /// cell of a text row may hold (`text::key_of` names such a value by where it is held, which is sound only for a value that stays put
+    /// Debug builds: the address of the text of each value `shared_value` made longer than [`values::cells::SHORT_TEXT`], the only long texts a
+    /// cell of a text row may hold (`elements::text::key_of` names such a value by where it is held, which is sound only for a value that stays put
     /// for the whole read).
     #[cfg(debug_assertions)]
     shared_long: HashSet<usize>,
@@ -283,11 +232,11 @@ pub(crate) struct Reader<'l> {
     /// holds no row, `None` while no page has been read without a layer set of its own.
     document_layers: Option<Option<std::sync::Arc<diacraft_doc::Section>>>,
     /// The font faces the two parts' `office:font-face-decls` declared, held as the document's font table (`keep.rs`).
-    pub(crate) faces: keep::Faces,
+    pub(crate) faces: kept::keep::Faces,
     /// What the document's containers hold that no field reads (`unread.rs`).
-    pub(crate) unread: unread::Unread,
+    pub(crate) unread: kept::unread::Unread,
     /// The comments the pages' annotations gave, and what they have taken of the model's caps so far (`comments.rs`).
-    pub(crate) gather: comments::Gather,
+    pub(crate) gather: document::comments::Gather,
 }
 
 /// Page source and ordinal of the member to measure, or of its group when the group's box can have changed.
@@ -305,7 +254,7 @@ impl<'l> Reader<'l> {
             text_left: limits.max_text_bytes,
             media_left: limits.max_media_bytes,
             carried_left: crate::ext::items::MAX_CARRIED_BYTES,
-            forms: cells::Forms::with_budget(limits.max_items.saturating_mul(ITEM_BYTES) / cells::FORMULA_NODE_BYTES),
+            forms: values::cells::Forms::with_budget(limits.max_items.saturating_mul(ITEM_BYTES) / values::cells::FORMULA_NODE_BYTES),
             style_texts_by_hash: HashMap::new(),
             tab_lists_by_hash: HashMap::new(),
             #[cfg(debug_assertions)]
@@ -315,7 +264,7 @@ impl<'l> Reader<'l> {
             ext: crate::ext::payload::ReadState::new(diacraft_sheetxml::Caps {
                 cells: limits.max_cells,
                 items: limits.max_items,
-                formula_nodes: limits.max_items.saturating_mul(ITEM_BYTES) / cells::FORMULA_NODE_BYTES,
+                formula_nodes: limits.max_items.saturating_mul(ITEM_BYTES) / values::cells::FORMULA_NODE_BYTES,
             }),
             groups: crate::ext::docfile::Groups::default(),
             marks: crate::ext::docfile::MasterMarks::default(),
@@ -324,9 +273,9 @@ impl<'l> Reader<'l> {
             master_copies: Vec::new(),
             repeated: HashSet::new(),
             document_layers: None,
-            faces: keep::Faces::default(),
-            unread: unread::Unread::default(),
-            gather: comments::Gather::default(),
+            faces: kept::keep::Faces::default(),
+            unread: kept::unread::Unread::default(),
+            gather: document::comments::Gather::default(),
         }
     }
 
@@ -392,18 +341,12 @@ impl<'l> Reader<'l> {
     /// Whether `name` is a style name not yet warned of as naming no style; it is noted, as a hash and not a copy, so that names nothing
     /// holds cost eight bytes each however long they are (two names of one hash share one warning).
     pub(crate) fn first_missing(&mut self, name: &str) -> bool {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = std::hash::DefaultHasher::new();
-        name.hash(&mut hasher);
-        self.missing.insert(hasher.finish())
+        self.missing.insert(name_hash(name))
     }
 
     /// Whether `name` is a style name not yet warned of as held twice by a container; noted as a hash, as [`Reader::first_missing`] notes its names.
     pub(crate) fn first_repeated(&mut self, name: &str) -> bool {
-        use std::hash::{Hash, Hasher};
-        let mut hasher = std::hash::DefaultHasher::new();
-        name.hash(&mut hasher);
-        self.repeated.insert(hasher.finish())
+        self.repeated.insert(name_hash(name))
     }
 
     /// One more thing of `kind` kept without a cell or a slot in the model.
@@ -421,7 +364,7 @@ impl<'l> Reader<'l> {
     /// formulas in its own data, and the connection an end of a connector makes is written as the file's glue (and read back as a record of the file's); a pin glued by `LOCTOPAR` has
     /// no ODF glue, so the open works it out again from the formulas, as a VSDX or a `.diacraft` open does ([`diacraft_doc::formula_glue`]). A file no DiaCraft wrote holds no such
     /// formula and gets no record. Each record is charged as a `Connect` row the file holds is, before it is kept, and a page's records are charged before the next page's are made: a page makes no more of
-    /// them than the items left pay for and one (CodeRabbit s3-05 #2).
+    /// them than the items left pay for and one.
     fn derive_glue(&mut self, doc: &mut Document) -> Result<(), OdgError> {
         let res = diacraft_doc::Resolver::new(doc);
         let mut found = Vec::new();
@@ -473,7 +416,7 @@ impl<'l> Reader<'l> {
 
     /// The one value a style's text is shown by (a font's family, a bullet's characters), made when the text is first shown: it is hashed
     /// once, an equal text held in another place gives the value it already has, and a new one is charged by its bytes before it is made.
-    /// [`texts::StyleTexts::value`] finds it again by where the text is held, so that a family named by many styles is one copy and not one
+    /// [`styling::texts::StyleTexts::value`] finds it again by where the text is held, so that a family named by many styles is one copy and not one
     /// for each conversion.
     fn shared_value(&mut self, text: &str) -> Result<Value, OdgError> {
         let hash = {
@@ -490,7 +433,7 @@ impl<'l> Reader<'l> {
                 self.take_bytes(text.len())?;
                 let value = Value::from_text(text);
                 #[cfg(debug_assertions)]
-                if text.len() > cells::SHORT_TEXT {
+                if text.len() > values::cells::SHORT_TEXT {
                     self.shared_long.insert(value.text().as_ptr() as usize);
                 }
                 self.style_texts_by_hash.entry(hash).or_default().push(value.clone());
@@ -499,7 +442,7 @@ impl<'l> Reader<'l> {
         }
     }
 
-    /// Debug builds: asserts that `text`, a cell's text longer than [`cells::SHORT_TEXT`], is a value [`Reader::shared_value`] made, which
+    /// Debug builds: asserts that `text`, a cell's text longer than [`values::cells::SHORT_TEXT`], is a value [`Reader::shared_value`] made, which
     /// the reader holds for the whole read, so that the address a row's key names it by is never freed and never taken by another text. A
     /// new kind of cell that holds a long text of any other making fails here, in every test that reads one.
     #[cfg(debug_assertions)]
@@ -513,8 +456,8 @@ impl<'l> Reader<'l> {
 
     /// The one list a style's tab stops are shared as, made when the style is read: a list equal to one an earlier style holds is that list,
     /// found by a hash of its stops and then by comparing them, so equal lists are one list and two lists that are not the same list are
-    /// different ones. A shape-style pair then compares the lists it shows by identity (`sheets::same_tabs`) and reads no stop, however many
-    /// stops (up to `styles::MOST_TABS`) the styles hold; the walk is made here, for each style read, and its stops are counted
+    /// different ones. A shape-style pair then compares the lists it shows by identity (`styling::sheets::same_tabs`) and reads no stop, however many
+    /// stops (up to `styling::styles::MOST_TABS`) the styles hold; the walk is made here, for each style read, and its stops are counted
     /// ([`crate::ReadWork::tab_stops_walked`]).
     pub(crate) fn shared_tabs(&mut self, tabs: Vec<Tab>) -> Rc<[Tab]> {
         let hash = tab_hash(&tabs);
@@ -662,137 +605,24 @@ impl<'l> Reader<'l> {
     }
 
     /// A length read in `px`: warns once per document.
-    pub(crate) fn saw_px(&mut self, length: units::Length) {
-        if length.unit == units::LenUnit::Px {
+    pub(crate) fn saw_px(&mut self, length: values::units::Length) {
+        if length.unit == values::units::LenUnit::Px {
             self.warn_once("length_in_px", || "a length is written in px, which is read as 1/96 inch".to_owned());
         }
     }
 
     /// The whole read (steps 1 to 5).
     fn read_drawing(&mut self, bytes: &[u8]) -> Result<Document, OdgError> {
-        // A flat drawing is one XML document, read as the package that holds the same elements (`read/flat.rs`).
+        // A flat drawing is one XML document, read as the package that holds the same elements (`read/document/flat.rs`).
         if crate::Form::of(bytes) == crate::Form::Flat {
             return self.read_flat(bytes);
         }
-        let package = Package::read_kept(bytes, self.limits, &mut work);
-        self.report.work.package = work;
-        let mut package = package?;
-        self.report.variant = package.variant();
-        self.report.signed = package.signed();
-        for w in package.warnings() {
-            let words = w.to_string();
-            self.warn(w.class(), || words);
-            let first = package.damaged().first().map(|name| shown(name)).unwrap_or_default();
-            self.warn_counted("part_not_kept", damaged as u64, || {
-        // Step 2. What the read keeps of the document's own parts (`keep.rs`): `meta.xml` into fields, `settings.xml` whole, and the roots.
-        let mut held = keep::Held::default();
-        if let Some(meta) = self.small_part(&package, "meta.xml")? {
-            self.report.generator = pages::generator(self, &meta)?;
-            held.meta = keep::meta(self, &meta)?;
-            if held.meta.is_some() {
-                held.root(self, "meta.xml", &meta.attrs)?;
-            }
-        }
-        let scale = match self.small_part(&package, "settings.xml")? {
-            Some(settings) => {
-                let scale = pages::scale(self, &settings)?;
-                held.settings = Some(keep::settings(self, &settings)?);
-                held.root(self, "settings.xml", &settings.attrs)?;
-                scale
-            }
-            None => None,
-        };
-        let mut file = crate::ext::docfile::parse(self, &package)?;
-        if let Some(root) = &file {
-            self.groups = crate::ext::docfile::read_groups(self, root)?;
-            self.marks = crate::ext::docfile::master_marks(self, root)?;
-        }
-        // Step 3. The common styles are all `styles.xml`'s, so the style sheets are complete before the content part is read.
-        let mut set = styles::StyleSet::default();
-        let mut res = styles::Resolver::default();
-        // Shared by the master pages' shapes and the pages': the shared sections and the pictures.
-        let mut shared = shapes::Shared::default();
-        let styles_tree = self.tree(&mut package, "styles.xml");
-        let (sheets, masters) = match styles_tree {
-            None => (sheets::build(self, &mut set, &mut res)?, Vec::new()),
-                held.root(self, "styles.xml", &tree.attrs)?;
-                let masters = pages::read_styles_part(self, &mut names, &tree, &mut set, None)?;
-                // The part is read, so every dash, gradient and marker a name may mean is known: the names are looked up, once.
-                set.resolve(self, 0);
-                let sheets = sheets::build(self, &mut set, &mut res)?;
-                let out = {
-                    let mut cx = shapes::Cx {
-                        set: &set,
-                        res: &mut res,
-                        sheets: &sheets,
-                        package: Some(&package),
-                        file: styles::File::Styles,
-                        styles: HashMap::new(),
-                        shared: &mut shared,
-                        texts: texts::StyleTexts::of(&set),
-                        legacy: crate::write::is_legacy(names.attrs(&tree).peek(names::Ns::Office, "version")),
-                    };
-                    pages::read_master_pages(self, &mut names, &masters, &mut cx, scale.as_ref())?
-                set.hold_unused(self, &mut names, &tree, styles::File::Styles, None)?;
-                names.leave(mark);
-                (sheets, out)
-            }
-        };
-        // Step 4.
-        let tree = match self.tree(&mut package, "content.xml") {
-        self.report.macros = package.has_macros();
-        held.root(self, "content.xml", &tree.attrs)?;
-        self.report.office_version = names.attrs(&tree).peek(names::Ns::Office, "version").map(shown);
-        let first = set.list.len();
-        pages::read_content_styles(self, &mut names, &tree, &mut set)?;
-        set.resolve(self, first);
-        res.prepare(self, &set);
-        let pages = {
-            let mut cx = shapes::Cx {
-                set: &set,
-                res: &mut res,
-                sheets: &sheets,
-                package: Some(&package),
-                file: styles::File::Content,
-                styles: HashMap::new(),
-                shared: &mut shared,
-                texts: texts::StyleTexts::of(&set),
-                legacy: crate::write::is_legacy(names.attrs(&tree).peek(names::Ns::Office, "version")),
-            };
-            pages::read_content_pages(self, &mut names, &tree, &mut cx, &masters, scale.as_ref(), None)?
-        set.hold_unused(self, &mut names, &tree, styles::File::Content, None)?;
-        names.leave(mark);
-        drop(tree);
-        // Step 5.
-        let mut doc = Document::empty();
-        let mut index = ShapeIndex::default();
-        pages::assemble(self, &mut doc, &mut index, pages, masters)?;
-        doc.styles = diacraft_doc::SharedVec::from_vec(sheets.into_styles());
-        self.report.stats.styles = doc.styles.len();
-        // The document's own ODF data: the definitions, the layer set and the style elements kept whole.
-        let fill_entries = odfdoc::finish(self, &mut doc, std::mem::take(&mut set.doc), Some(&package))?;
-        // DiaCraft's document file, over what the markup gave.
-        if self.groups.unclaimed() > 0 {
-            self.warn("diacraft_group_unknown", || {
-                "DiaCraft's document file holds data for a page the drawing does not have by that name".to_owned()
-            });
-        }
-        if self.groups.left_over() > 0 {
-            self.warn("diacraft_group_unclaimed", || {
-        self.report.native = crate::ext::docfile::apply(self, &mut doc, file.as_mut(), Some(&package))?;
-        self.report.native.new_page_layers = match self.document_layers.take() {
-                layers::layer_rows(self, &mut bare, set.layers.as_deref())?;
-        // The pages' annotations are the document's comments, now that every page has its `ID`.
-        comments::finish(self, &mut doc)?;
-        // Tier 3: the links to a master that went stale keep the shapes' own copies of what the master gave them.
-        links::keep_copies(self, &mut doc, &index)?;
-        keep::apply(self, &mut doc, held, Some(&package), &pictures)?;
-        // The document's own items and its parts', now that its title and properties are read.
-        if let Some(root) = &file {
-            crate::ext::items::read_late(self, &mut doc, root, Some(&package))?;
-        }
-        self.report.index = index;
-        Ok(doc)
+        let mut drawing = drawing::open_package(self, bytes)?;
+        drawing::read_meta(self, &mut drawing)?;
+        drawing::read_docfile(self, &mut drawing)?;
+        drawing::read_styles(self, &mut drawing)?;
+        drawing::read_content(self, &mut drawing)?;
+        drawing::assemble(self, &mut drawing)
     }
 
     /// The tree of `name`, one of the package's two tree parts, parsed now and counted.
@@ -824,25 +654,26 @@ impl<'l> Reader<'l> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use std::cell::Cell;
-    use std::rc::Rc;
-
-    thread_local! {
-        /// Test hook: every list of tab stops hashes to 0, so that lists found by the same hash are told apart by comparing them alone.
-        pub(super) static COLLIDE: Cell<bool> = const { Cell::new(false) };
-    }
-    use super::Reader;
-    use super::styles::Tab;
-    use super::units::{LenUnit, Length};
-    use crate::limits::Limits;
-
-    /// `warn_counted` counts every warning it is given, names a class once whatever the count, and names no class once the report holds its most entries (a
-    /// drawing of 100,000 stale items has one line of words).
-        COLLIDE.with(|c| c.set(true));
-        COLLIDE.with(|c| c.set(false));
-}
+/// Reads the drawing in `bytes` within `limits`, in this order:
+///
+/// 1. **The package** (`Package::read_kept`): the archive and the manifest. A package with no `content.xml` is `no_drawing_content`.
+///    Every other file is inflated, each charged to the media budget before it is inflated, so that the model can keep it (step 6).
+/// 2. **`meta.xml` and `settings.xml`**, under [`Limits::max_small_part_bytes`]: the generator, the drawing scale, and what the
+///    model keeps of them.
+/// 3. **`styles.xml`**: the font faces, the common and default styles with their dashes, markers, gradients and list styles, the automatic styles and
+///    page layouts, the layer set and the master pages; then the root style, the style sheets and the background pages
+///    of the master pages that hold shapes. Each style's values are parsed once, as the style is read, and the names it holds
+///    are looked up once, when its part has been read (`StyleSet::resolve`).
+/// 4. **`content.xml`**: its font faces and automatic styles, then each `draw:page` with its shapes. Beside the cells, the reader fills the model's
+///    `odf` slots with what no cell reads and what cells only approximate, each charged before it is made; a style's values are made once and shared
+///    by every shape that names it.
+/// 5. **The document**: the pages in document order with `ID`s 0, 1, 2, ..., the background pages after them, the styles and the [`ShapeIndex`](crate::ShapeIndex),
+///    checked once more against the model's caps.
+/// 6. **What the model keeps beside the drawing** (`read/kept/keep.rs`): the font faces, the roots of the parts, `mimetype`, the manifest's rows, and
+///    every package entry that no field reads, its bytes the package's own.
+///
+/// The trees of `styles.xml` and `content.xml` are each parsed once (`Package::parse_tree`, which looks them through for macros as [`Package::read`]
+/// does) and dropped after their step, so that a read never holds both.
 pub fn read(bytes: &[u8], limits: &Limits) -> Result<(Document, ReadReport), OdgError> {
     let (result, report) = read_partial(bytes, limits);
     result.map(|doc| (doc, report))
@@ -865,6 +696,7 @@ pub fn read_partial(bytes: &[u8], limits: &Limits) -> (Result<Document, OdgError
         },
         Err(e) => (Err(e), report),
     }
+}
 
 /// Measure selected native outputs after all markup edits, using the normal reader's coordinates and limits. Gives, beside the outputs or the refusal, the bytes the read inflated.
 pub(crate) fn member_outputs(bytes: &[u8], limits: &Limits, wanted: MemberSelection) -> (Result<Vec<MemberOutput>, OdgError>, u64) {
@@ -875,6 +707,10 @@ pub(crate) fn member_outputs(bytes: &[u8], limits: &Limits, wanted: MemberSelect
     (result.map(|()| r.member_outputs.take().map(|(_, positions)| positions).unwrap_or_default()), inflated)
 }
 
+fn name_hash(name: &str) -> u64 {
+    let mut hasher = std::hash::DefaultHasher::new();
+    std::hash::Hash::hash(name, &mut hasher);
+    std::hash::Hasher::finish(&hasher)
 }
 
 /// The hash a list of tab stops is found by (`Reader::shared_tabs`): its length, and each stop's position, unit and alignment. Every field
@@ -882,8 +718,7 @@ pub(crate) fn member_outputs(bytes: &[u8], limits: &Limits, wanted: MemberSelect
 /// the lists, which is what makes the list shared by identity the list that was asked for.
 fn tab_hash(tabs: &[Tab]) -> u64 {
     use std::hash::{Hash, Hasher};
-    #[cfg(test)]
-    if tests::COLLIDE.with(std::cell::Cell::get) {
+    if crate::fault::collide() {
         return 0;
     }
     let mut hasher = std::hash::DefaultHasher::new();
@@ -896,3 +731,7 @@ fn tab_hash(tabs: &[Tab]) -> u64 {
     }
     hasher.finish()
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/odg/src/read/tests.rs"]
+mod tests;

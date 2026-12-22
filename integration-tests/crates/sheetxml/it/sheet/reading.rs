@@ -5,7 +5,7 @@ use std::sync::Arc;
 use diacraft_doc::{FormulaSlot, RawNode, RowKey, SectionKey};
 use diacraft_sheetxml::LimitKind;
 
-use super::{BIG, Ext, Main, parse, read, read_in, read_with};
+use crate::{BIG, Ext, Main, parse, read, read_in, read_with};
 
 #[test]
 fn a_cell_is_read_as_the_strings_the_file_gave() {
@@ -95,7 +95,7 @@ fn a_cell_without_a_name_and_a_second_cell_of_one_name_are_kept_as_unknown_eleme
 fn unknown_children_are_kept_where_they_stood_and_a_foreign_element_is_never_a_cell() {
     let r = read(&format!(
         r#"<PageSheet xmlns="{}" xmlns:x="urn:other"><Cell N="A"/><Trigger N="t"/><x:Cell N="B"/><!--note--><Cell N="C"/>tail</PageSheet>"#,
-        super::MAIN
+        crate::MAIN
     ));
     assert_eq!(r.sheet.cells.keys().map(|k| k.as_str()).collect::<Vec<_>>(), ["A", "C"]);
     // `after` is the number of typed children before the node: the trigger, the foreign cell and the comment followed one cell, the text two.
@@ -256,7 +256,7 @@ fn the_same_input_gives_the_same_sheet_and_the_same_charges_in_any_vocabulary_th
     let body = r#"<Cell N="A" V="1" F="B+1"/><Section N="User"><Row N="r"><Cell N="Value" V="x"/></Row></Section><Trigger N="t"/>"#;
     let main = read_with::<Main>(&format!("<PageSheet>{body}</PageSheet>"), BIG).unwrap();
     // The namespace is declared above the sheet, so that the sheet has no attribute of its own for it.
-    let ext = read_in::<Ext>(&format!(r#"<w xmlns="{}"><PageSheet>{body}</PageSheet></w>"#, super::EXT), BIG).unwrap();
+    let ext = read_in::<Ext>(&format!(r#"<w xmlns="{}"><PageSheet>{body}</PageSheet></w>"#, crate::EXT), BIG).unwrap();
     assert_eq!(main.sheet, ext.sheet);
     assert_eq!(main.reader.stats(), ext.reader.stats());
 }

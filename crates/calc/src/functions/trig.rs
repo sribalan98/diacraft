@@ -3,16 +3,15 @@
 //! An angle is radians inside, and a number with no angle unit is radians in all but `RAD`. Nothing is snapped
 //! The cosine of 90 degrees is the very small number a double gives.
 
-use std::f64::consts::{PI, TAU};
+use std::f64::consts::PI;
 
 use diacraft_units::{Measure, Quantity, Unit};
 
+use crate::eval::calls::registry::{FnDef, Slots, eager};
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Evaluator, Site};
+use crate::functions::math::wrap_turn;
 use crate::maths;
-use crate::registry::{FnDef, eager};
-use crate::value::{CellError, Value};
-
-type Slots<'a> = &'a [Option<Value>];
 
 pub(crate) static DEFS: &[FnDef] = &[
     eager("ACOS", 1, 1, acos),
@@ -114,11 +113,9 @@ fn atan2(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value
 fn ang360(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     match ev.arg_double(site, slots, 0) {
         Ok(q) => {
-            let mut r = q.stored - TAU * (q.stored / TAU).floor();
-            // A tiny negative value rounds up to exactly 2 pi, which is outside the range.
-            if r >= TAU || r.is_nan() {
-                r = 0.0;
-            }
+            let turned = wrap_turn(q.stored);
+            // An angle that is not finite has no turn count and is 0.
+            let r = if turned.is_nan() { 0.0 } else { turned };
             let unit = if q.unit.measure() == Measure::Angle { q.unit } else { Unit::AngleDefault };
             Value::Number(Quantity::new(r, unit))
         }

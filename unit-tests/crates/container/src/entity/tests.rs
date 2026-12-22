@@ -8,6 +8,7 @@ fn the_six_names_and_numbers_are_read() {
 
 #[test]
 fn another_name_a_missing_semicolon_and_a_long_body_stay_as_written() {
+    for text in ["&copy;", "&hellip;", "&amp", "&amp ;", "&;", "&#;", "&#x;", "&#xZZ;", "&#12a;", "&", "&&", "a & b", "&AmP;", "&NBSP;", "&APOS;"] {
         assert_eq!(unescape(text), text, "{text}");
     }
     let long = format!("&#{};", "0".repeat(40));

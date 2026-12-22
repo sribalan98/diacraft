@@ -7,11 +7,11 @@
 
 use diacraft_doc::{Cell, CellAddr, RowKey, Sheet, Value};
 
-use super::super::family_general::figure::Pen;
 use super::kit::{Fr, arc, oval, poly, rect, run, strokes};
 use super::pictures::{Mark, badge};
 use super::put;
 use crate::stencil::MasterSpec;
+use crate::stencil::family_general::figure::Pen;
 
 /// The object class of the LDAP standards that the master `local` stands for, or `""`.
 pub(in crate::stencil) fn object_class(local: &str) -> &'static str {
@@ -58,6 +58,7 @@ fn person(p: &mut Pen, f: Fr) {
 }
 
 /// Draws the badge of the entry `local`, round or square as its look says (M18), over the whole box.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(super) fn draw(local: &str, p: &mut Pen) {
     let f = Fr::new(0.0, 0.0, 1.0, 1.0);
     let inner = Fr::new(0.15, 0.15, 0.85, 0.85);
@@ -144,3 +145,7 @@ pub(super) fn draw(local: &str, p: &mut Pen) {
         _ => p.path(rect(f, 0.0, 0.0, 1.0, 1.0)),
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_network/ldap/tests.rs"]
+mod tests;

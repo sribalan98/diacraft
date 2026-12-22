@@ -1,22 +1,12 @@
 //! The vocabulary: every element and attribute the codec writes, in one table, with the default the decoder assumes when one is absent.
 //!
-//! **Frozen from the switch**: after it the names and defaults here do not change; later work may only add names that are
-//! optional. The public spec, `docs/diacraft-format.md`, copies [`ELEMENTS`], and tests that the two agree.
-//!
-//! **How to read it.** Every element is in `urn:app.diacraft:extension`; the names below are local names. An attribute with a
-//! `default` is not written when the field holds it and is read as it when absent; one with none is optional, and absent means the field is
-//! `None`; one that is **required** (`AttrDef::required`) has no default, is always written, and an element without it is refused (the table
-//! said otherwise of twelve of them, and a test now holds the decoder to it for every attribute). These hold for every text attribute `x`:
-//!
-//! * `x-b64` holds the same text in base64 (standard alphabet, padded) when the text has a character XML 1.0 forbids;
-//! * a child element `s` with `n="x"` holds the text as its own text (with `b64="1"` for base64) when it is longer than
-//!   [`super::escape::ATTR_MAX_BYTES`] bytes.
-//!
-//! The same attributes name a field of an element in both places: a decoder reads `x`, `x-b64` or `s n="x"`, whichever is there. Within a part of
-//! this table (the document part, a page part, a master part) the local names are unique, so that an element's meaning never depends on where it stands, but for
-//! `page-ref` and `master-ref`, which only the document part holds. **Unique within each kind of part, not over every part a package has**: the package's own
-//! manifest part, which this table does not hold, uses the names `manifest` and `part` for elements of its own.
-
+//! **Frozen**: the names and defaults here do not change, and a later version may only add names that are optional (`docs/diacraft-format.md`
+//! 5.5). The public spec copies [`ELEMENTS`] (3.18), and a test holds the two together. The names are local names in `urn:app.diacraft:extension`.
+//! An attribute with a `default` is not written when the field holds it and is read as it when absent; one with none is optional, and absent is
+//! `None`; a **required** one (`AttrDef::required`) is always written, and a test holds the decoder to refuse every element without it. A text
+//! attribute `x` is written as `x-b64` (base64) when it holds a character XML 1.0 forbids, and as a child `s` with `n="x"` when it is longer than
+//! [`super::escape::ATTR_MAX_BYTES`]; a decoder reads any of the three (3.1). Within one kind of part a local name is unique, but for `page-ref`
+//! and `master-ref`, so that an element's meaning never depends on where it stands; the package manifest has `manifest` and `part` of its own.
 
 /// The local names of the elements.
 pub mod el {
@@ -32,7 +22,7 @@ pub mod el {
     pub const STYLE: &str = "style";
     pub const THEME: &str = "theme";
     pub const SOLUTION: &str = "solution";
-    pub const SHAPE_DATA_SETS: &str = "shape-data-sets";
+    pub(crate) const SHAPE_DATA_SETS: &str = "shape-data-sets";
     pub const SHEET: &str = "sheet";
     pub const SAME: &str = "same";
     pub const CELL: &str = "Cell";
@@ -65,31 +55,31 @@ pub mod el {
     pub const MANIFEST: &str = "manifest";
     pub const VSDX_HELD: &str = "vsdx-held";
     pub const CONTENT_TYPE: &str = "content-type";
-    pub const PROPS_REST: &str = "props-rest";
+    pub(crate) const PROPS_REST: &str = "props-rest";
     pub const WINDOWS: &str = "windows";
     pub const CUSTOM: &str = "custom";
-    pub const COMMENT_LIST: &str = "comment-list";
-    pub const COMMENT_AUTHOR: &str = "comment-author";
-    pub const COMMENT_ENTRY: &str = "comment-entry";
+    pub(crate) const COMMENT_LIST: &str = "comment-list";
+    pub(crate) const COMMENT_AUTHOR: &str = "comment-author";
+    pub(crate) const COMMENT_ENTRY: &str = "comment-entry";
     pub const VALIDATION: &str = "validation";
-    pub const RULE_SET: &str = "rule-set";
+    pub(crate) const RULE_SET: &str = "rule-set";
     pub const RULE: &str = "rule";
     pub const ISSUE: &str = "issue";
-    pub const DATA_RECORDSETS: &str = "data-recordsets";
-    pub const DATA_CONNECTIONS: &str = "data-connections";
-    pub const DATA_CONNECTION: &str = "data-connection";
-    pub const DATA_SORT: &str = "data-sort";
-    pub const DATA_SET: &str = "data-set";
-    pub const DATA_SOURCE: &str = "data-source";
-    pub const DATA_KEPT: &str = "data-kept";
-    pub const DATA_LEFT_OUT: &str = "data-left-out";
-    pub const DATA_COLUMNS: &str = "data-columns";
-    pub const DATA_COLUMN: &str = "data-column";
-    pub const DATA_ROW: &str = "data-row";
-    pub const DATA_LINK: &str = "data-link";
-    pub const DATA_CONFLICT: &str = "data-conflict";
-    pub const DATA_RULE: &str = "data-rule";
-    pub const DATA_MARKUP: &str = "data-markup";
+    pub(crate) const DATA_RECORDSETS: &str = "data-recordsets";
+    pub(crate) const DATA_CONNECTIONS: &str = "data-connections";
+    pub(crate) const DATA_CONNECTION: &str = "data-connection";
+    pub(crate) const DATA_SORT: &str = "data-sort";
+    pub(crate) const DATA_SET: &str = "data-set";
+    pub(crate) const DATA_SOURCE: &str = "data-source";
+    pub(crate) const DATA_KEPT: &str = "data-kept";
+    pub(crate) const DATA_LEFT_OUT: &str = "data-left-out";
+    pub(crate) const DATA_COLUMNS: &str = "data-columns";
+    pub(crate) const DATA_COLUMN: &str = "data-column";
+    pub(crate) const DATA_ROW: &str = "data-row";
+    pub(crate) const DATA_LINK: &str = "data-link";
+    pub(crate) const DATA_CONFLICT: &str = "data-conflict";
+    pub(crate) const DATA_RULE: &str = "data-rule";
+    pub(crate) const DATA_MARKUP: &str = "data-markup";
     pub const ODF_ROOT: &str = "root";
     pub const MANIFEST_ROW: &str = "manifest-row";
     pub const META: &str = "meta";
@@ -97,11 +87,11 @@ pub mod el {
     pub const DEFINITION: &str = "definition";
     pub const LAYER: &str = "layer";
     pub const KEPT_STYLE: &str = "kept-style";
-    pub const MASTER_PAGE_ATTRS: &str = "master-page-attrs";
-    pub const LAYOUT_PROPS: &str = "layout-props";
-    pub const DRAWING_PAGE_STYLE: &str = "drawing-page-style";
+    pub(crate) const MASTER_PAGE_ATTRS: &str = "master-page-attrs";
+    pub(crate) const LAYOUT_PROPS: &str = "layout-props";
+    pub(crate) const DRAWING_PAGE_STYLE: &str = "drawing-page-style";
     pub const UNITS: &str = "units";
-    pub const UNMAPPED: &str = "unmapped";
+    pub(crate) const UNMAPPED: &str = "unmapped";
     pub const HELD: &str = "held";
     pub const ODF_RAW: &str = "odf-raw";
     pub const PARAGRAPH: &str = "paragraph";
@@ -130,13 +120,13 @@ pub mod at {
     pub const IX: &str = "ix";
     pub const RGB: &str = "rgb";
     pub const BACKGROUND: &str = "background";
-    pub const BACK_PAGE: &str = "back-page";
-    pub const REL_ID: &str = "rel-id";
-    pub const UNIQUE_ID: &str = "unique-id";
+    pub(crate) const BACK_PAGE: &str = "back-page";
+    pub(crate) const REL_ID: &str = "rel-id";
+    pub(crate) const UNIQUE_ID: &str = "unique-id";
     pub const PATTERN_FLAGS: &str = "pattern-flags";
     pub const ICON: &str = "icon";
     pub const TYPE: &str = "type";
-    pub const TYPE_OTHER: &str = "type-other";
+    pub(crate) const TYPE_OTHER: &str = "type-other";
     pub const MASTER: &str = "master";
     pub const MASTER_SHAPE: &str = "master-shape";
     pub const DEL: &str = "del";
@@ -144,46 +134,46 @@ pub mod at {
     pub const DATA2: &str = "data2";
     pub const DATA3: &str = "data3";
     pub const TEXT: &str = "text";
-    pub const FROM_SHEET: &str = "from-sheet";
-    pub const FROM_CELL: &str = "from-cell";
-    pub const FROM_PART: &str = "from-part";
-    pub const TO_SHEET: &str = "to-sheet";
+    pub(crate) const FROM_SHEET: &str = "from-sheet";
+    pub(crate) const FROM_CELL: &str = "from-cell";
+    pub(crate) const FROM_PART: &str = "from-part";
+    pub(crate) const TO_SHEET: &str = "to-sheet";
     pub const TO_CELL: &str = "to-cell";
     pub const TO_PART: &str = "to-part";
     pub const DEF: &str = "def";
     pub const FP: &str = "fp";
     pub const OF: &str = "of";
-    pub const LINE_STYLE: &str = "LineStyle";
-    pub const FILL_STYLE: &str = "FillStyle";
+    pub(crate) const LINE_STYLE: &str = "LineStyle";
+    pub(crate) const FILL_STYLE: &str = "FillStyle";
     pub const TEXT_STYLE: &str = "TextStyle";
     pub const N: &str = "N";
     pub const V: &str = "V";
     pub const F: &str = "F";
-    pub const FL: &str = "FL";
+    pub(crate) const FL: &str = "FL";
     pub const U: &str = "U";
     pub const E: &str = "E";
-    pub const SECTION_IX: &str = "IX";
-    pub const SECTION_DEL: &str = "Del";
-    pub const ROW_T: &str = "T";
-    pub const LOCAL_NAME: &str = "LocalName";
+    pub(crate) const SECTION_IX: &str = "IX";
+    pub(crate) const SECTION_DEL: &str = "Del";
+    pub(crate) const ROW_T: &str = "T";
+    pub(crate) const LOCAL_NAME: &str = "LocalName";
     pub const VALUE: &str = "value";
     pub const AFTER: &str = "after";
     pub const TARGET: &str = "target";
     pub const B64: &str = "b64";
-    pub const N_LONG: &str = "n";
+    pub(crate) const N_LONG: &str = "n";
     pub const SUBJECT: &str = "subject";
     pub const CREATOR: &str = "creator";
-    pub const LAST_MODIFIED_BY: &str = "last-modified-by";
+    pub(crate) const LAST_MODIFIED_BY: &str = "last-modified-by";
     pub const KEYWORDS: &str = "keywords";
     pub const DESCRIPTION: &str = "description";
     pub const CATEGORY: &str = "category";
     pub const COMPANY: &str = "company";
     pub const MANAGER: &str = "manager";
-    pub const HYPERLINK_BASE: &str = "hyperlink-base";
-    pub const APP_VERSION: &str = "app-version";
+    pub(crate) const HYPERLINK_BASE: &str = "hyperlink-base";
+    pub(crate) const APP_VERSION: &str = "app-version";
     pub const CREATED: &str = "created";
     pub const MODIFIED: &str = "modified";
-    pub const LAST_PRINTED: &str = "last-printed";
+    pub(crate) const LAST_PRINTED: &str = "last-printed";
     pub const LANGUAGE: &str = "language";
     pub const KEY: &str = "key";
     pub const FORMAT: &str = "format";
@@ -192,80 +182,79 @@ pub mod at {
     pub const KIND: &str = "kind";
     pub const EXTERNAL: &str = "external";
     pub const EXTENSION: &str = "extension";
-    pub const CONTENT_TYPE: &str = "content-type";
-    pub const VALUE_TYPE: &str = "value-type";
+    pub(crate) const CONTENT_TYPE: &str = "content-type";
+    pub(crate) const VALUE_TYPE: &str = "value-type";
     pub const FAMILY: &str = "family";
     pub const GROUP: &str = "group";
     pub const MIMETYPE: &str = "mimetype";
     pub const MASTER_PAGE: &str = "master-page";
     pub const LAYOUT: &str = "layout";
-    pub const DISPLAY_NAME: &str = "display-name";
+    pub(crate) const DISPLAY_NAME: &str = "display-name";
     pub const PARENT: &str = "parent";
     pub const STYLE_NAME: &str = "style-name";
     pub const PART_NAME: &str = "part-name";
     pub const CHARACTERS: &str = "characters";
     pub const FROM: &str = "from";
     pub const TO: &str = "to";
-    pub const SHOW_TAGS: &str = "show-tags";
+    pub(crate) const SHOW_TAGS: &str = "show-tags";
     pub const INITIALS: &str = "initials";
-    pub const PAGE_ID: &str = "page";
+    pub(crate) const PAGE_ID: &str = "page";
     pub const SHAPE_ID: &str = "shape";
     pub const AUTHOR: &str = "author";
     pub const DATE: &str = "date";
-    pub const EDIT_DATE: &str = "edit-date";
+    pub(crate) const EDIT_DATE: &str = "edit-date";
     pub const DONE: &str = "done";
     pub const PROPS: &str = "props";
-    pub const LAST_VALIDATED: &str = "last-validated";
-    pub const SHOW_IGNORED: &str = "show-ignored";
+    pub(crate) const LAST_VALIDATED: &str = "last-validated";
+    pub(crate) const SHOW_IGNORED: &str = "show-ignored";
     pub const ENABLED: &str = "enabled";
     pub const HIDDEN: &str = "hidden";
     pub const IGNORED: &str = "ignored";
     pub const FILTER: &str = "filter";
-    pub const TEST: &str = "test";
-    pub const RULE_SET_ID: &str = "rule-set";
-    pub const RULE_ID: &str = "rule";
+    pub(crate) const TEST: &str = "test";
+    pub(crate) const RULE_SET_ID: &str = "rule-set";
+    pub(crate) const RULE_ID: &str = "rule";
     pub const NEXT_ID: &str = "next-id";
     pub const TABS: &str = "tabs";
     pub const ACTIVE: &str = "active";
-    pub const FROM_FILE: &str = "from-file";
-    pub const REFRESH_ON_OPEN: &str = "refresh-on-open";
+    pub(crate) const FROM_FILE: &str = "from-file";
+    pub(crate) const REFRESH_ON_OPEN: &str = "refresh-on-open";
     pub const SET: &str = "set";
     pub const COLUMN: &str = "column";
-    pub const DESCENDING: &str = "descending";
+    pub(crate) const DESCENDING: &str = "descending";
     pub const NEXT_ROW: &str = "next-row";
     pub const INTERVAL: &str = "interval";
-    pub const OVERWRITE: &str = "overwrite";
-    pub const NO_CONFLICT_WINDOW: &str = "no-conflict-window";
-    pub const REPLACE_LINKS: &str = "replace-links";
+    pub(crate) const OVERWRITE: &str = "overwrite";
+    pub(crate) const NO_CONFLICT_WINDOW: &str = "no-conflict-window";
+    pub(crate) const REPLACE_LINKS: &str = "replace-links";
     pub const OPTIONS: &str = "options";
-    pub const REFRESHED: &str = "refreshed";
+    pub(crate) const REFRESHED: &str = "refreshed";
     pub const READ_ONLY: &str = "read-only";
     pub const COMMAND: &str = "command";
     pub const ROWSET: &str = "rowset";
     pub const SELECTION: &str = "selection";
     pub const NAMED: &str = "named";
-    pub const NO_HEADERS: &str = "no-headers";
-    pub const DELIMITER: &str = "delimiter";
-    pub const ENCODING: &str = "encoding";
-    pub const SOME_COLUMNS: &str = "some-columns";
+    pub(crate) const NO_HEADERS: &str = "no-headers";
+    pub(crate) const DELIMITER: &str = "delimiter";
+    pub(crate) const ENCODING: &str = "encoding";
+    pub(crate) const SOME_COLUMNS: &str = "some-columns";
     pub const FIELD: &str = "field";
     pub const LABEL: &str = "label";
     pub const ORDER: &str = "order";
     pub const WIDTH: &str = "width";
-    pub const COLUMN_TYPE: &str = "column-type";
+    pub(crate) const COLUMN_TYPE: &str = "column-type";
     pub const UNIT: &str = "unit";
-    pub const CURRENCY: &str = "currency";
+    pub(crate) const CURRENCY: &str = "currency";
     pub const CALENDAR: &str = "calendar";
     pub const HYPERLINK: &str = "hyperlink";
     pub const CELLS: &str = "cells";
-    pub const ROW_REF: &str = "row";
+    pub(crate) const ROW_REF: &str = "row";
     pub const RECORD: &str = "record";
     pub const UNREAD: &str = "unread";
-    pub const SETS_UNREAD: &str = "sets-unread";
-    pub const REPEATED: &str = "repeated";
+    pub(crate) const SETS_UNREAD: &str = "sets-unread";
+    pub(crate) const REPEATED: &str = "repeated";
     /// The suffix of a text attribute whose text is base64.
-    pub const B64_SUFFIX: &str = "-b64";
-}
+    pub(crate) const B64_SUFFIX: &str = "-b64";
 }
 
 const ROOT: &[&str] = &["part root"];
@@ -1196,19 +1185,25 @@ pub struct ElDef {
 const fn text(name: &'static str, default: Option<&'static str>, about: &'static str) -> AttrDef {
     AttrDef { name, kind: Kind::Text, default, required: false, about }
 }
+
 const fn u32_(name: &'static str, default: Option<&'static str>, about: &'static str) -> AttrDef {
     AttrDef { name, kind: Kind::U32, default, required: false, about }
 }
+
 const fn flag(name: &'static str, about: &'static str) -> AttrDef {
     AttrDef { name, kind: Kind::Flag, default: Some("0"), required: false, about }
 }
+
 /// A text attribute the decoder refuses an element without.
 const fn required_text(name: &'static str, about: &'static str) -> AttrDef {
     AttrDef { name, kind: Kind::Text, default: None, required: true, about }
 }
+
 /// An attribute of another kind that the decoder refuses an element without.
 const fn required(name: &'static str, kind: Kind, about: &'static str) -> AttrDef {
     AttrDef { name, kind, default: None, required: true, about }
+}
+
 /// The definition of the element called `local`.
 pub fn element(local: &str) -> Option<&'static ElDef> {
     ELEMENTS.iter().find(|e| e.name == local)
@@ -1222,6 +1217,7 @@ pub fn attribute(local: &str, name: &str) -> Option<&'static AttrDef> {
 }
 
 /// 1 or 0 (`true` and `false` are read); any other text is no setting.
+pub(crate) fn setting(text: &str) -> Option<bool> {
     match text {
         "1" | "true" => Some(true),
         "0" | "false" => Some(false),

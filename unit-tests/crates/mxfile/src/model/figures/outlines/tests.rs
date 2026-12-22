@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn a_quarter_turn_maps_the_corners_of_the_box_where_the_page_turns_them() {
     // Clockwise on the page: the top-left corner goes to the top-right.

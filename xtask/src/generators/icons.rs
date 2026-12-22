@@ -1,21 +1,11 @@
-//! `cargo xtask icons`: the offline importer of outline icons into editable master data.
+//! `cargo xtask icons`: the offline importer of icon files into the data the engine builds its icon masters from.
 //!
-//! Each folder of `assets/icons/` holds a **pinned list** (`manifest.toml`), the set's licence text and the icon files it lists, as they are at one release
-//! of the set: the list names the release and its commit and gives a SHA-256 of every file. The importer reads nothing else and never touches a network.
-//! It reads every file, checks every digest and reads every icon ([`svg`]) **before it writes anything**, so a changed input, an icon outside the list,
-//! a brand mark, a construct it does not read or a file past a budget stops the whole import and leaves the last output as it was. The output is Rust data
-//! (one `IconDef` of the engine's `iconset` module for each icon, in the order of the list): the same inputs give the same bytes, whatever the machine.
-//! `--check` writes nothing and fails when the committed output is not those bytes.
+//! Each folder of `assets/icons/` holds a pinned list: one release of the set, its commit and a SHA-256 of every file. The importer reads nothing
+//! else and never touches a network. It reads every file, checks every digest and reads every icon before it writes anything, so a fault stops the
+//! whole import and leaves the last output as it was. The same inputs give the same bytes, whatever the machine, so `--check` can say that the
+//! committed output is not those bytes.
 //!
-//! **Two outputs from one list.** The list's `output` is the **published** data the engine builds masters from: one `static` definition for each listed file,
-//! named after it (`outline/dice-5.svg` is `DICE_5`), and a list of them all (the list's `constant`). A file is listed once and has one definition, so the
-//! stencils that show the same icon refer to that one definition, each master with its own id, name, size and metadata. The optional `examples` (ids of
-//! the list) are written again as a slice to `examples_output`, for the tests that read the examples alone.
-//!
-//! **Two styles of set.** An `outline` set (Tabler Icons) is read by [`svg`]: stroked outlines of one weight, an `IconDef` for each file.
-//! A `filled` set (the Kubernetes icon set) is read by [`filled`]: shapes filled and stroked in the few colours its list's `paints`
-//! name, and labels in words, as a `FilledIcon` for each icon that holds its labelled form (the file of `labeled/`) and, where the list names one, its
-//! unlabelled form (the file of `unlabeled/`). A filled set may be under Apache-2.0 as well as MIT or ISC.
+//! An outline set is read by [`svg`] and a filled set by [`filled`]. docs/architecture.md, "Icons", says what is made and what is refused.
 
 pub mod filled;
 pub mod svg;
@@ -51,9 +41,10 @@ const UNLABELED: &str = "unlabeled";
 /// How a set's icons are drawn, and so which reader reads them.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Style {
-    /// Stroked outlines of one weight, in `outline/` ([`svg`]).
+    /// Stroked outlines of one weight, in `outline/` ([`svg`]), such as Tabler Icons: an `IconDef` for each file.
     Outline,
-    /// Filled and stroked shapes of a few colours, and labels, in `labeled/` and `unlabeled/` ([`filled`]).
+    /// Filled and stroked shapes of a few colours, and labels, in `labeled/` and `unlabeled/` ([`filled`]), such as the Kubernetes icon set: a
+    /// `FilledIcon` for each icon, with its labelled form and, where the list names one, its unlabelled form.
     Filled,
 }
 
@@ -272,10 +263,10 @@ fn is_slug(s: &str) -> bool {
     made_of(s, 64, |b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
-/// A path of the list that stays inside the root and names a Rust file in a crate.
+/// A path of the list that stays inside the root and names a Rust file in a crate, or in a crate's tests under `integration-tests/`.
 fn is_output(path: &str) -> bool {
     let inside = Path::new(path).components().all(|c| matches!(c, Component::Normal(_)));
-    inside && path.starts_with("crates/") && path.ends_with(".rs")
+    inside && path.strip_prefix("integration-tests/").unwrap_or(path).starts_with("crates/") && path.ends_with(".rs")
 }
 
 /// The parts of a path, so that two spellings of one path (`crates//a.rs` and `crates/a.rs`) are the same path.
@@ -314,12 +305,9 @@ fn read_set(table: &toml::Table) -> Result<Set, String> {
         ],
     )?;
     let owned = |key: &str| text(table, key).map(str::to_owned);
-    let style = match text(table, "style")? {
-        "filled" => Style::Filled,
-        _ => Style::Outline,
-    };
+    let style = text(table, "style")?;
     let set = Set {
-        style,
+        style: if style == "filled" { Style::Filled } else { Style::Outline },
         id: owned("id")?,
         name: owned("name")?,
         release: owned("release")?,
@@ -334,33 +322,35 @@ fn read_set(table: &toml::Table) -> Result<Set, String> {
         examples: examples(table)?,
         examples_output: table.get("examples_output").map(|_| owned("examples_output")).transpose()?,
         examples_constant: table.get("examples_constant").map(|_| owned("examples_constant")).transpose()?,
-        paints: paints(table, style)?,
+        paints: paints(table, if style == "filled" { Style::Filled } else { Style::Outline })?,
         trademark: table.get("trademark").map(|_| owned("trademark")).transpose()?,
     };
+    set_problems(&set, style)?;
+    Ok(set)
+}
+
+fn set_problems(set: &Set, style: &str) -> Result<(), String> {
     let constant_name =
         |c: &str| made_of(c, 64, |b| b.is_ascii_uppercase() || b.is_ascii_digit() || b == b'_') && c.starts_with(|c: char| c.is_ascii_uppercase());
     let examples_given = !set.examples.is_empty() || set.examples_output.is_some() || set.examples_constant.is_some();
-    let licensed = match style {
+    let licensed = match set.style {
         Style::Outline => set.license == "MIT" || set.license == "ISC",
         Style::Filled => ["MIT", "ISC", "Apache-2.0"].contains(&set.license.as_str()),
     };
     let problems = [
-        (
-            !matches!(text(table, "style")?, "outline" | "filled"),
-            "`style` must be `outline` or `filled`: the importer reads outline icons and filled ones",
-        ),
+        (!matches!(style, "outline" | "filled"), "`style` must be `outline` or `filled`: the importer reads outline icons and filled ones"),
         (!is_slug(&set.id), "`id` must be lower case letters, digits and hyphens"),
         (!made_of(&set.commit, 40, |b| b.is_ascii_hexdigit()) || set.commit.len() != 40, "`commit` must be a full commit hash"),
-        (!licensed && style == Style::Outline, "`license` must be MIT or ISC, the licences the rules of the icon sets allow"),
+        (!licensed && set.style == Style::Outline, "`license` must be MIT or ISC, the licences the rules of the icon sets allow"),
         (!licensed, "`license` must be MIT, ISC or Apache-2.0, the licences the rules of the icon sets allow"),
-        (style == Style::Filled && set.examples_output.is_some(), "a filled set has no `examples`"),
-        (style == Style::Outline && set.trademark.is_some(), "an outline set has no `trademark`"),
+        (set.style == Style::Filled && set.examples_output.is_some(), "a filled set has no `examples`"),
+        (set.style == Style::Outline && set.trademark.is_some(), "an outline set has no `trademark`"),
         (
             !made_of(&set.license_file, 64, |b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') || set.license_file.starts_with('.'),
             "`license_file` must be a file name",
         ),
         (!is_digest(&set.license_sha256), "`license_sha256` must be 64 hexadecimal digits"),
-        (!is_output(&set.output), "`output` must be a `.rs` file under `crates/`"),
+        (!is_output(&set.output) || !set.output.starts_with("crates/"), "`output` must be a `.rs` file under `crates/`"),
         (!constant_name(&set.constant), "`constant` must be an upper case name"),
         (!(set.size > 0.0 && set.size <= MAX_SIZE), "`size_in` must be above 0 and at most 100 inches"),
         (
@@ -369,14 +359,11 @@ fn read_set(table: &toml::Table) -> Result<Set, String> {
         ),
         (
             set.examples_output.as_deref().is_some_and(|o| !is_output(o) || normalised(o) == normalised(&set.output)),
-            "`examples_output` must be a `.rs` file under `crates/` other than `output`",
+            "`examples_output` must be a `.rs` file under `crates/` or `integration-tests/crates/` other than `output`",
         ),
         (set.examples_constant.as_deref().is_some_and(|c| !constant_name(c)), "`examples_constant` must be an upper case name"),
     ];
-    match problems.iter().find(|(wrong, _)| *wrong) {
-        Some((_, problem)) => Err((*problem).to_owned()),
-        None => Ok(set),
-    }
+    problems.iter().find(|(wrong, _)| *wrong).map_or(Ok(()), |(_, problem)| Err((*problem).to_owned()))
 }
 
 /// A filled set's `paints` (the colours an icon may paint, from the bottom one up) and `alike` (pairs of a colour and the paint it is drawn as). An outline set
@@ -462,7 +449,11 @@ fn read_entry(set: &str, style: Style, value: &toml::Value) -> Result<Entry, Str
     Ok(entry)
 }
 
-/// One set: its list, licence and icons read and checked, as the text of its outputs: the published data, then the examples if the list names them.
+/// One set: its list, licence and icons read and checked, as the text of its outputs.
+///
+/// The first output is the published data: one definition for each listed file, named after it, and a list of them all (the list's `constant`). The
+/// stencils that show the same icon refer to its one definition. The list may name `examples`, ids written again as a slice to `examples_output` for
+/// the tests that read the examples alone.
 fn import_set(root: &Path, folder: &str) -> Result<Vec<(String, String, usize)>, String> {
     let manifest = read_file(root, &format!("{folder}/{MANIFEST}"), MAX_MANIFEST_BYTES)?;
     let manifest = std::str::from_utf8(&manifest).map_err(|_| "the list is not UTF-8".to_owned())?;
@@ -513,7 +504,7 @@ fn import_set(root: &Path, folder: &str) -> Result<Vec<(String, String, usize)>,
             return Err(format!("the output would be larger than {MAX_OUTPUT_BYTES} bytes"));
         }
     }
-    let _ = writeln!(published, "/// The icons of the pinned list, in its order.\npub static {}: [&IconDef; {}] = [", set.constant, entries.len());
+    let _ = writeln!(published, "{}pub static {}: [&IconDef; {}] = [", svg::LIST_HEAD, set.constant, entries.len());
     for name in &statics {
         let _ = writeln!(published, "    &{name},");
     }
@@ -694,7 +685,7 @@ fn import_filled(root: &Path, folder: &str, set: &Set, entries: &[Entry], static
             return Err(format!("the output would be larger than {MAX_OUTPUT_BYTES} bytes"));
         }
     }
-    let _ = writeln!(published, "/// The icons of the pinned list, in its order.\npub static {}: [&FilledIcon; {}] = [", set.constant, entries.len());
+    let _ = writeln!(published, "{}pub static {}: [&FilledIcon; {}] = [", svg::LIST_HEAD, set.constant, entries.len());
     for name in statics {
         let _ = writeln!(published, "    &{name},");
     }

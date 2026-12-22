@@ -38,6 +38,9 @@ fn values_are_escaped_and_what_xml_cannot_hold_is_left_out() {
 
 #[test]
 fn numbers_are_finite_hundredths() {
+    for (n, text) in
+        [(0.0, "0"), (-0.001, "0"), (1.5, "1.5"), (2.0 / 3.0, "0.67"), (-12.345, "-12.35"), (f64::NAN, "0"), (f64::INFINITY, "0"), (1e6, "1000000")]
+    {
         assert_eq!(number(n), text, "{n}");
     }
 }

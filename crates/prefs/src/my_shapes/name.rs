@@ -1,5 +1,9 @@
 //! The name of a file of My Shapes: a plain file name that cannot leave its folder.
 
+mod name_error;
+
+pub use name_error::{NAME_WORDS, NameError};
+
 use std::fmt;
 
 /// The longest name, in bytes.
@@ -82,10 +86,10 @@ impl fmt::Display for MyShapesName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
+}
+
 /// The type `name` ends in, with its dot as [`TYPES`] spells it, whatever the case it is written in.
 fn type_of(name: &str) -> Option<&'static str> {
     let lower = name.to_ascii_lowercase();
     TYPES.iter().copied().find(|t| lower.ends_with(t))
-}
-
 }

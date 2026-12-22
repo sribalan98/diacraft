@@ -11,8 +11,8 @@ use diacraft_ui_egui::{FilePicker, SavePicker};
 use egui::Key;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window_with, key, key_without_waiting, shape_ids};
-use crate::saving::{ctrl, ctrl_shift};
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, key, key_without_waiting, shape_ids};
+use crate::files::saving::{ctrl, ctrl_shift};
 use crate::support::{Rest, TempDir, Window, press, run_command};
 
 /// A flat drawing of one rectangle, `A`: one `office:document` with the media type on its root and the children in the order the standard gives.
@@ -150,7 +150,7 @@ fn window_with_picker(file: &Path, picker: SavePicker) -> Window {
     w
 }
 
-/// Greyed it out with a note: Save As is usable for a drawing that came from a flat file, as for any other. The File view's entry is
+/// Save As is usable for a drawing that came from a flat file, as for any other. The File view's entry is
 /// enabled with no note, the key asks for a name with the `.odg` the drawing is saved as first and `.fodg` never among the kinds, and the answer writes an `.odg` package, with the flat
 /// file as it was; the window is the new file's.
 #[test]
@@ -247,7 +247,7 @@ fn odg_package_a_second_save_as_key_while_the_dialog_is_open_asks_for_no_second_
     use std::time::Duration;
     let dir = TempDir::new("fodg-two-dialogs");
     let file = dir.file("plan.odg");
-    std::fs::write(&file, crate::saving::small_odg()).unwrap();
+    std::fs::write(&file, crate::files::saving::small_odg()).unwrap();
     let answer = dir.file("other.odg");
     let asked = Arc::new(Mutex::new(Vec::new()));
     let (release, gate) = channel::<()>();

@@ -6,9 +6,9 @@ use diacraft_engine::Session;
 use serde_json::{Value, json};
 
 use super::{number_of, rows};
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
-use crate::shapedata::{refused, value_of};
+use crate::draw::data::shapedata::{refused, value_of};
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
 
 /// `text` imported as `people.csv` with the rows `filter` kept and the key the import suggests; the id of the data set.

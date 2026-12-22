@@ -1,8 +1,16 @@
+//! The choice of cells during a walk.
+
 use diacraft_doc::{CellAddr, SheetRef};
 use diacraft_units::{Quantity, Unit};
 
+use crate::eval::reading::cells::{CellEval, CellKey};
+use crate::eval::values::value::{CellError, Rgb, Value};
+
+use super::{SaltClass, SaltPolicy};
 
 /// The most values the plan of a report holds: at one in a thousand that is a file of 20 million agreeing cells, ten times the most the reader keeps.
+pub(crate) const MAX_PLANNED: usize = 20_000;
+
 /// The longest text or list a salted value is made from. A value past it is not salted.
 const MAX_SALTED_ITEMS: usize = 4096;
 
@@ -161,3 +169,4 @@ fn wrong_value(computed: &Value, saved: &Value) -> Option<(Value, SaltClass)> {
         }
         Value::Sheet(_) | Value::Set(_) | Value::Error(_) | Value::Unsupported(_) => return None,
     })
+}

@@ -1,22 +1,21 @@
-//! **Another program's gradient, read from an `.odg` or a `.fodg`, is drawn by DiaCraft as LibreOffice draws it**, and its cells come
-//! back from a `.diacraft` file and a VSDX file as they were read.
-//!
-//! The bug: the reader's stand-in rows named their cells `Color` and `Position`, where the renderer, the engine and a VSDX file read `GradientStopColor` and `GradientStopPosition`
-//! And set no angle, so every such gradient was drawn as the root's grey ramp from the top (measured a red-to-blue `.fodg` exported grey).
-//!
-//! The matrix is one shape for each layout (linear, axial, radial, ellipsoid, square, rectangular), with and without LibreOffice's `loext:gradient-stop` children, a border, intensities,
-//! centres at a corner and an edge, and no centre. What LibreOffice 26.8.2.2 draws at 25 places inside each shape was measured once on this very drawing (a black box: its own profile, a copy
-//! of the file, exported to PNG; `lo_draws_the_matrix`, ignored, prints the table) and is the oracle of [`another_program_s_gradients_are_drawn_as_libreoffice_draws_them`]. The tolerances
-//! are the (the report's table): a mean of 5 of 255 for a linear or axial gradient, and up to 28 for a layout with a centre, where DiaCraft's ellipse or rectangle bands are the box's
-//! scaled and LibreOffice's are a circle or keep the gap between their sides.
+//! **Another program's gradient, read from an `.odg` or a `.fodg`, is drawn by DiaCraft as LibreOffice draws it**,
+//! and its cells come back from a `.diacraft` file and a VSDX file as they were read. The reader's stand-in rows name their cells
+//! `GradientStopColor` and `GradientStopPosition` (the names the renderer, the engine and a VSDX file read), and
+//! set the angle, so every such gradient is drawn with its own colours and direction rather than as the root's grey ramp from the top. The matrix is
+//! one shape for each layout (linear, axial, radial, ellipsoid, square, rectangular), with and without LibreOffice's `loext:gradient-stop` children,
+//! a border, intensities, centres at a corner and an edge, and no centre. What LibreOffice 26.8.2.2 draws at 25 places inside each shape was measured
+//! once on this very drawing (a black box: its own profile, a copy of the file, exported to PNG; `lo_draws_the_matrix`, ignored, prints the table)
+//! and is the oracle of [`another_program_s_gradients_are_drawn_as_libreoffice_draws_them`]. The tolerances are the report's table: a mean of 5 of
+//! 255 for a linear or axial gradient, and up to 28 for a layout with a centre, where DiaCraft's ellipse or rectangle bands are the box's scaled and
+//! LibreOffice's are a circle or keep the gap between their sides.
 
 use diacraft_doc::{Document, SectionKey, Shape};
 use diacraft_engine::Session;
 use diacraft_render::{Renderer, View};
 use serde_json::json;
 
-use crate::odg_build::{DRAWING, Dir, Drawing, open_bytes_in};
 use crate::run;
+use crate::support::odg_build::{DRAWING, Dir, Drawing, open_bytes_in};
 
 const LOEXT: &str = "urn:org:documentfoundation:names:experimental:office:xmlns:loext:1.0";
 
@@ -104,7 +103,6 @@ const BOX: (f64, f64, f64, f64) = (2.0, 2.0, 7.62, 2.54);
 const WIDE: &str = "DiaCraft_20_gradient_20_0_20_184_20_ff0000p146_20_0000ffp854";
 const SQUARE: &str = "DiaCraft_20_gradient_20_0_20_450_20_ff0000p146_20_0000ffp854";
 
-/// The file DiaCraft writes for a 3 by 1 box reads back as the same cells, drawn as before in the unit box; and with
 /// A picture: its width, height and the colour at a pixel.
 struct Picture {
     width: usize,
@@ -117,6 +115,12 @@ type GradientCells = (Vec<(String, String, Option<String>)>, Vec<Option<(String,
 
 impl Picture {
     /// The colour at (`x`, `y`) centimetres from the top left of an A4 page.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "the picture's dimensions are small and a point on the page is clamped to its last pixel"
+    )]
     fn at(&self, (x, y): (f64, f64)) -> [u8; 3] {
         let px = ((x / 21.0 * self.width as f64) as usize).min(self.width - 1);
         let py = ((y / 29.7 * self.height as f64) as usize).min(self.height - 1);
@@ -177,6 +181,7 @@ fn cases() -> Vec<(String, f64)> {
 }
 
 /// The frame of the shape at `at`, in centimetres from the page's top left: four columns of 4 by 2.5 cm.
+#[expect(clippy::cast_precision_loss, reason = "the test's seventeen cases are a small index, exact in f64")]
 fn frame(at: usize) -> (f64, f64, f64, f64) {
     (1.5 + 4.6 * (at % 4) as f64, 1.5 + 3.4 * (at / 4) as f64, 4.0, 2.5)
 }
@@ -190,7 +195,7 @@ fn matrix() -> Drawing {
         d.auto.push_str(&format!(
             r#"<style:style style:name="f{at}" style:family="graphic"><style:graphic-properties draw:stroke="none" draw:fill="gradient" draw:fill-gradient-name="G{at}"/></style:style>"#
         ));
-        shapes.push_str(&crate::odg_build::rect_on(&format!("f{at}"), &format!("s{at}"), frame(at), ""));
+        shapes.push_str(&crate::support::odg_build::rect_on(&format!("f{at}"), &format!("s{at}"), frame(at), ""));
     }
     d.page(&shapes)
 }
@@ -242,12 +247,14 @@ fn difference(a: [u8; 3], b: [u8; 3]) -> f64 {
     a.iter().zip(&b).map(|(x, y)| (f64::from(*x) - f64::from(*y)).abs()).sum::<f64>() / 3.0
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits so its channels are low bytes")]
 fn hex_of(text: &str) -> [u8; 3] {
     let n = u32::from_str_radix(text, 16).expect("a colour of the table");
     [(n >> 16) as u8, (n >> 8) as u8, n as u8]
 }
 
 /// The mean and the largest difference of each shape of `picture` from LibreOffice's.
+#[expect(clippy::cast_precision_loss, reason = "the test's 25 sampled places are exact in f64")]
 fn scores(picture: &Picture) -> Vec<(f64, f64)> {
     (0..cases().len())
         .map(|at| {
@@ -273,14 +280,14 @@ fn another_program_s_gradients_are_drawn_as_libreoffice_draws_them() {
     }
 }
 
-/// The probe that found the bug, made again by hand: a page of 10 cm, a rectangle of 8 by 5 cm at (1, 2.5) filling with a linear gradient from red to blue, from the top down. DiaCraft
-/// exported it as a grey ramp.
+/// The probe, made by hand: a page of 10 cm, a rectangle of 8 by 5 cm at (1, 2.5) filling with a linear gradient from red to blue, from the top down. DiaCraft
+/// draws it red at the top and blue at the bottom.
 #[test]
 fn the_red_to_blue_gradient_measured_grey_is_red_at_the_top_and_blue_at_the_bottom() {
     let fodg = format!(
         r##"<?xml version="1.0" encoding="UTF-8"?>
 <office:document {ns} office:version="1.4" office:mimetype="{DRAWING}"><office:styles><draw:gradient draw:name="G" draw:style="linear" draw:start-color="#ff0000" draw:end-color="#0000ff" draw:angle="0" draw:border="0%"/></office:styles><office:automatic-styles><style:page-layout style:name="PM1"><style:page-layout-properties fo:margin-top="0cm" fo:margin-bottom="0cm" fo:margin-left="0cm" fo:margin-right="0cm" fo:page-width="10.0cm" fo:page-height="10.0cm" style:print-orientation="portrait"/></style:page-layout><style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:stroke="none" draw:fill="gradient" draw:fill-gradient-name="G"/></style:style></office:automatic-styles><office:master-styles><style:master-page style:name="Default" style:page-layout-name="PM1"/></office:master-styles><office:body><office:drawing><draw:page draw:name="page1" draw:master-page-name="Default"><draw:rect draw:style-name="gr1" draw:layer="layout" svg:width="8.0cm" svg:height="5.0cm" svg:x="1.0cm" svg:y="2.5cm"/></draw:page></office:drawing></office:body></office:document>"##,
-        ns = crate::odg_build::NS
+        ns = crate::support::odg_build::NS
     );
     let dir = Dir::new();
     let mut s = open_bytes_in(&dir, "a0.fodg", fodg.as_bytes());
@@ -373,6 +380,7 @@ fn in_box(picture: &Picture, u: f64, v: f64) -> [u8; 3] {
 }
 
 /// The colour `t` of the way from red to blue.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "t is a share from 0 to 1, so each channel rounds to 0 to 255")]
 fn red_to_blue(t: f64) -> [u8; 3] {
     [(255.0 * (1.0 - t)).round() as u8, 0, (255.0 * t).round() as u8]
 }
@@ -394,7 +402,7 @@ fn one_box(definition: &str, name: &str, from_a_common_style: bool) -> Drawing {
     } else {
         d.auto.push_str(&format!(r#"<style:style style:name="f0" style:family="graphic">{fill}</style:style>"#));
     }
-    d.page(&crate::odg_build::rect_on("f0", "s0", BOX, ""))
+    d.page(&crate::support::odg_build::rect_on("f0", "s0", BOX, ""))
 }
 
 /// Another program's linear gradient from red to blue at `draw:angle` 45 (the cell's 45 degrees).
@@ -408,7 +416,7 @@ fn only_shape(s: &Session) -> (u32, u32) {
     (page.shapes.iter().next().unwrap().id, page.id)
 }
 
-/// The owner's ruling (a): another program's linear gradient keeps LibreOffice's bands, square to the angle,
+/// Another program's linear gradient keeps LibreOffice's bands, square to the angle,
 /// while its cells are as read: on the 3 by 1 box at 45 degrees, t 0.375 at the middle of the top edge and 0.125 at the left edge's. Setting the angle
 /// brings it to the unit box: t 0.25 at the middle of the top edge at 30 degrees.
 #[test]
@@ -463,6 +471,7 @@ fn r36_the_look_of_another_program_s_gradient_stays_through_a_save_as() {
 }
 
 /// A new drawing with a rectangle for each of `sizes` (inches), filled red to blue at 45 degrees.
+#[expect(clippy::cast_precision_loss, reason = "the test's box list is a small count, exact in f64")]
 fn diacraft_boxes(sizes: &[(f64, f64)]) -> Session {
     let mut s = crate::blank_session();
     let page = s.document().unwrap().pages.get(0).unwrap().id;
@@ -496,6 +505,7 @@ fn named_by_styles(path: &str) -> Vec<String> {
         .collect()
 }
 
+/// The file DiaCraft writes for a 3 by 1 box reads back as the same cells, drawn the same way in the unit box; and with
 /// DiaCraft's data lost, the definition read as a stand-in is drawn by the page metric, which makes the same picture.
 #[test]
 fn fx_box_1_the_file_reads_back_as_drawn_with_diacraft_s_data_and_without_it() {
@@ -524,6 +534,7 @@ fn fx_box_1_the_file_reads_back_as_drawn_with_diacraft_s_data_and_without_it() {
 /// A box that changes: a resize that gives another name writes it and takes the old definition out, one that keeps the name
 /// writes nothing for the fill, and a style two shapes name is cloned for the one resized.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's boxes are a small index, exact in f64")]
 fn fx_box_1_a_resize_renames_the_definition_only_when_its_proportions_change() {
     let dir = Dir::new();
     let path = dir.path("resized.odg");
@@ -598,6 +609,7 @@ fn diacraft_s_own_diagonal_gradient_reads_back_from_an_odg_with_the_same_look() 
 /// [`places`] are printed as the table [`LIBREOFFICE`] holds, with each shape's difference from DiaCraft's picture of the same file.
 #[test]
 #[ignore = "a black-box check against LibreOffice 26.8.2.2, run by hand with ODG_FX_F1_DIR set to an empty folder"]
+#[expect(clippy::cast_precision_loss, reason = "the test's 25 sampled places are exact in f64")]
 fn lo_draws_the_matrix() {
     let folder = std::path::PathBuf::from(std::env::var("ODG_FX_F1_DIR").expect("set ODG_FX_F1_DIR to an empty folder"));
     std::fs::create_dir_all(&folder).unwrap();

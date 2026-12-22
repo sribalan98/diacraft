@@ -1,3 +1,8 @@
+use super::*;
+
+/// The side middles in the order the reader gives every shape (top, left, bottom, right) and four listed glue points, as the vector lists them.
+const MIDDLES: [(f64, f64); 4] = [(0.5, 1.0), (0.0, 0.5), (0.5, 0.0), (1.0, 0.5)];
+
 /// What the writer writes natively of a new shape's style cells: the edit, the attributes it comes to, and the names of the cells written. **A cell the
 /// writer cannot say as a style attribute is left out and is tier 2** (a formula, a pattern of 2 or more, a colour in capitals, a cell no attribute stands
 /// for), and so is every cell of the group it is written with (the four margins, the line ends) when one of them cannot be written.
@@ -96,6 +101,7 @@ fn a_style_cell_a_new_shape_cannot_write_takes_with_it_only_the_cells_of_its_gro
 /// anything else is not those: each part of a direction's cell by itself.
 #[test]
 fn the_four_side_middles_are_the_rows_with_their_shares_and_directions_and_nothing_else() {
+    let sheet = four_row_sheet;
     assert!(standard_connection(&sheet(&|_, _| {})), "with the directions and the type");
     assert!(
         standard_connection(&sheet(&|_, r| {
@@ -105,6 +111,7 @@ fn the_four_side_middles_are_the_rows_with_their_shares_and_directions_and_nothi
         })),
         "the shares alone"
     );
+    for (what, sheet) in broken_four_row_sheets() {
         assert!(!standard_connection(&sheet), "{what}");
     }
     assert!(!standard_connection(&Sheet::default()), "no connection section");
@@ -115,6 +122,12 @@ fn the_four_side_middles_are_the_rows_with_their_shares_and_directions_and_nothi
     assert!(!standard_connection(&three), "three rows");
 }
 
+fn connection_cell(formula: Option<&str>, value: &str) -> diacraft_doc::Cell {
+    diacraft_doc::Cell::read(formula, Some(value), None, None, &mut 1_000)
+}
+
+/// The sheet of four rows, each given by `edit` (the row's number and the row to change).
+fn four_row_sheet(edit: &dyn Fn(usize, &mut diacraft_doc::Row)) -> Sheet {
     type Share<'a> = (Option<&'a str>, &'a str);
     let shares: [(Share<'_>, Share<'_>); 4] = [
         ((Some("Width*0.5"), "1"), (Some("Height"), "2")),
@@ -126,12 +139,41 @@ fn the_four_side_middles_are_the_rows_with_their_shares_and_directions_and_nothi
     let mut section = diacraft_doc::Section::new("Connection", None);
     for (at, ((x, y), (dx, dy))) in shares.iter().zip(directions).enumerate() {
         let mut row = diacraft_doc::Row::default();
+        row.cells.insert(diacraft_doc::CellName::new("X"), connection_cell(x.0, x.1));
+        row.cells.insert(diacraft_doc::CellName::new("Y"), connection_cell(y.0, y.1));
+        row.cells.insert(diacraft_doc::CellName::new("DirX"), connection_cell(None, &dx.to_string()));
+        row.cells.insert(diacraft_doc::CellName::new("DirY"), connection_cell(None, &dy.to_string()));
+        row.cells.insert(diacraft_doc::CellName::new("Type"), connection_cell(None, "0"));
         edit(at, &mut row);
         section.rows.push(std::sync::Arc::new(row));
     }
     let mut sheet = Sheet::default();
     sheet.sections.push(std::sync::Arc::new(section));
     sheet
+}
+
+fn put_connection_cell(row: &mut diacraft_doc::Row, name: &str, c: diacraft_doc::Cell) {
+    drop(row.cells.insert(diacraft_doc::CellName::new(name), c));
+}
+
+fn broken_four_row_sheets() -> Vec<(&'static str, Sheet)> {
+    let sheet = four_row_sheet;
+    let mut extra = connection_cell(None, "0");
+    extra.extra = Some(std::sync::Arc::new(diacraft_doc::CellExtra { text: Some(std::sync::Arc::from("t")), ..diacraft_doc::CellExtra::default() }));
+    vec![
+        (
+            "a direction with a formula",
+            sheet(&|at, r| {
+                if at == 0 {
+                    put_connection_cell(r, "DirY", connection_cell(Some("1*1"), "1"))
+                }
+            }),
+        ),
+        (
+            "a direction with content",
+            sheet(&|at, r| {
+                if at == 1 {
+                    put_connection_cell(r, "DirY", {
                         let mut c = extra.clone();
                         c.value = Some(diacraft_doc::Value::from_text("0"));
                         c
@@ -143,6 +185,7 @@ fn the_four_side_middles_are_the_rows_with_their_shares_and_directions_and_nothi
             "a direction of another value in x",
             sheet(&|at, r| {
                 if at == 3 {
+                    put_connection_cell(r, "DirX", connection_cell(None, "-1"))
                 }
             }),
         ),
@@ -150,6 +193,45 @@ fn the_four_side_middles_are_the_rows_with_their_shares_and_directions_and_nothi
             "a direction of another value in y",
             sheet(&|at, r| {
                 if at == 0 {
+                    put_connection_cell(r, "DirY", connection_cell(None, "-1"))
+                }
+            }),
+        ),
+        (
+            "a type that is not 0",
+            sheet(&|at, r| {
+                if at == 2 {
+                    put_connection_cell(r, "Type", connection_cell(None, "1"))
+                }
+            }),
+        ),
+        (
+            "a type with a formula",
+            sheet(&|at, r| {
+                if at == 2 {
+                    put_connection_cell(r, "Type", connection_cell(Some("0*1"), "0"))
+                }
+            }),
+        ),
+        (
+            "a cell the reader does not give",
+            sheet(&|at, r| {
+                if at == 1 {
+                    put_connection_cell(r, "Foo", connection_cell(None, "0"))
+                }
+            }),
+        ),
+        (
+            "a share that is another",
+            sheet(&|at, r| {
+                if at == 3 {
+                    put_connection_cell(r, "Y", connection_cell(Some("Height*0.25"), "0.5"))
+                }
+            }),
+        ),
+    ]
+}
+
 /// The outline the reader gives a line is one section numbered 0 of a move to the origin and a line along the frame, and each part of that by itself is what
 /// makes another outline not one.
 #[test]
@@ -178,6 +260,7 @@ fn the_outline_of_a_line_is_one_section_of_a_move_to_the_origin_and_a_line_along
             sheet_of(vec![(Some(0), vec![start(), row("LineTo", &[("X", Some("Width*2"), "1"), ("Y", None, "0")])])]),
         ),
         ("an end off the frame in y", sheet_of(vec![(Some(0), vec![start(), row("LineTo", &[("X", Some("Width*1"), "1"), ("Y", None, "1")])])])),
+        ("a cell more in the start", sheet_of(vec![(Some(0), vec![row("MoveTo", &[("X", None, "0"), ("Y", None, "0"), ("Z", None, "0")]), end()])])),
         (
             "a cell more in the end",
             sheet_of(vec![(Some(0), vec![start(), row("LineTo", &[("X", Some("Width*1"), "1"), ("Y", None, "0"), ("Z", None, "0")])])]),
@@ -235,10 +318,12 @@ fn the_rows_of_a_drawn_line_are_the_line_between_its_ends_and_each_part_of_them_
 #[test]
 fn a_new_picture_is_a_foreign_shape_that_holds_a_picture_and_nothing_else_is() {
     let media = || {
+        std::sync::Arc::new(diacraft_doc::Media { part: "p".into(), content_type: "image/png".into(), bytes: std::sync::Arc::from(&b"\x89PNG"[..]) })
     };
     let with = |kind: diacraft_doc::ShapeType, picture: Option<std::sync::Arc<diacraft_doc::Media>>| {
         let mut shape = diacraft_doc::Shape::new(1);
         shape.kind = kind;
+        shape.foreign = picture.map(|p| std::sync::Arc::new(diacraft_doc::ForeignData { picture: Some(p), ..diacraft_doc::ForeignData::default() }));
         shape
     };
     assert!(is_new_picture(&with(diacraft_doc::ShapeType::Foreign, Some(media()))));

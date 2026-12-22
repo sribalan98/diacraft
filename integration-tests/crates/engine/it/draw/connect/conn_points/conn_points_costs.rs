@@ -1,4 +1,4 @@
-//! What a call and the points it makes cost, counted (design §4.2, §9). No test asserts elapsed time: they count the units the loops walk
+//! What a call and the points it makes cost, counted. No test asserts elapsed time: they count the units the loops walk
 //! (arc calls, rows written, formulas scanned, ends renumbered, calc's steps), and the timed ones are behind `#[ignore]` beside a yardstick.
 //!
 //! The costliest shape the caps allow, by calc's steps for a resize, and the numbers the report quotes, are printed by `measured_costs` (`cargo test -- --ignored --nocapture`).
@@ -11,9 +11,9 @@ use diacraft_engine::draw::conn_points::{
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use serde_json::json;
 
-use crate::conn_points::{act, circle, params, places, refused};
-use crate::conn_points_edges::{at, base, long_spline, page_of, point, rectangle, row, session_with, zigzag};
-use crate::edit::{doc, drop_shape};
+use crate::draw::connect::conn_points::conn_points::{act, circle, params, places, refused};
+use crate::draw::connect::conn_points::conn_points_edges::{at, base, long_spline, page_of, point, rectangle, row, session_with, zigzag};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, check_session, run};
 
 /// What calc spends when the cell `cell` of shape `id` becomes `value`, as a commit counts it: its steps and the formula cells it worked out (a commit that is not a session's
@@ -145,7 +145,10 @@ fn the_arc_calls_of_a_doubling_are_the_reading_and_one_place_for_each_new_point(
     // query counts it); each of the four new points is placed by one more.
     let mut s = blank_session();
     let id = drop_shape(&mut s, "legacy.ellipse", 3.0, 2.0);
-    let n = run(&mut s, "shape.connection_edges", json!({"id": id}))["shapes"][0]["edges"][0]["steps"].as_u64().unwrap() as usize;
+    let n = run(&mut s, "shape.connection_edges", json!({"id": id}))["shapes"][0]["edges"][0]["steps"]
+        .as_u64()
+        .and_then(|n| usize::try_from(n).ok())
+        .unwrap();
     let mut d: Document = doc(&s).clone();
     let answer = change_points(&mut d, 1, &request(&[id], Action::Double)).unwrap();
     assert_eq!(answer.work.arc_calls, n + 4 * (n + 1) + 4, "{n} pieces");
@@ -155,7 +158,7 @@ fn the_arc_calls_of_a_doubling_are_the_reading_and_one_place_for_each_new_point(
 #[test]
 fn a_call_on_two_hundred_and_fifty_eight_shapes_of_127_points_is_refused_for_the_rows_it_would_write() {
     // 258 shapes of 127 points on one open edge each double to 255: 258 * 255 rows is past the 65,536 a call writes. Refused in words, nothing written.
-    let shapes: Vec<ShapeBuilder> = (1..=258).map(|id| crate::conn_points::crowded(id, 127)).collect();
+    let shapes: Vec<ShapeBuilder> = (1..=258).map(|id| crate::draw::connect::conn_points::conn_points::crowded(id, 127)).collect();
     let built = page_of(shapes);
     let mut d = built.clone();
     let ids: Vec<u32> = (1..=258).collect();

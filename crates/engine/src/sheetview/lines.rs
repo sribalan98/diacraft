@@ -1,8 +1,14 @@
-//! A window of lines and their resolved cells (design 6).
+//! A window of lines and their resolved cells.
 //!
 //! [`read_lines`] gives the lines `from` to `from + count` of an [`Outline`], each with the cells it shows resolved, in the order of its section's columns, and **nothing else is
 //! resolved**: a scroll that brings k new lines on view resolves at most k times the columns of cells, a frame that brings none resolves none. The answer is cut when the text it
-//! holds passes [`MAX_ANSWER_BYTES`](super::MAX_ANSWER_BYTES), and always gives its first line.
+//! holds passes [`MAX_ANSWER_BYTES`], and always gives its first line.
+
+mod line_kind;
+mod row_view;
+
+pub use line_kind::LineKind;
+pub use row_view::RowView;
 
 use std::collections::HashMap;
 
@@ -158,7 +164,5 @@ pub fn read_lines(res: &Resolver<'_>, sheet: &SheetRef, outline: &Outline, from:
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/engine/src/sheetview/lines/tests.rs"]
+mod tests;

@@ -2,6 +2,8 @@
 //! control requests reach to the folders granted, and does not keep the person to them. Every request that reads a file or writes one is tried: the engine's commands through
 //! `engine.execute`, the window's own (`window.insertPicture`, `shapes.openStencil`, `print.start`), `ui.screenshot`, and the files read on a thread of their own.
 
+mod later_frames;
+
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -13,8 +15,8 @@ use diacraft_ui_egui::{ControlRequest, DiacraftApp};
 use egui::{Color32, ColorImage, ViewportCommand};
 use serde_json::{Value, json};
 
-use crate::fixture;
-use crate::stencil_files::write_stencil;
+use crate::files::fixture;
+use crate::stencils::stencil_files::write_stencil;
 use crate::support::{Rest, TempDir, Window, call, commands, controlled_with, send};
 
 /// A folder with `read`, `write` and `outside`, a drawing, a stencil and a picture in each, and the roots over the first two.
@@ -271,6 +273,45 @@ fn a_print_to_a_pdf_a_program_names_is_kept_to_the_write_roots_on_its_thread_too
     assert!(world.exists("write", "print.pdf"), "inside a write root it is written: {said}");
 }
 
+/// Steps the window until the comparison a request asked for has ended.
+fn wait_for_the_comparison(window: &mut Window) {
+    window.step();
+    let started = Instant::now();
+    while window.state().comparing_now() {
+        window.step();
+        assert!(started.elapsed() < Duration::from_secs(30), "the comparison did not end in 30 s");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// A comparison starts in the frame after the request that asked for it, on a thread of its own: the file it reads is kept to the read roots of the request.
+#[test]
+fn a_comparison_a_program_asks_for_reads_the_other_drawing_only_inside_a_read_root() {
+    let world = World::new();
+    let (mut window, tx) = world.window();
+    execute(&mut window, &tx, "file.new", json!({})).unwrap();
+    // Refused at once or by the comparison: either way the file is not read.
+    execute(&mut window, &tx, "window.compareDrawings", json!({"other": world.p("outside", "drawing.diacraft")})).ok();
+    wait_for_the_comparison(&mut window);
+    let said = window.state().window_state()["compareDrawings"].clone();
+    assert!(said["run"].is_null(), "a program compared the drawing with a file outside the read roots: {said}");
+}
+
+/// The results of a comparison are a file written, and a program has them written only inside a write root.
+#[test]
+fn the_results_of_a_comparison_a_program_asks_for_are_written_only_inside_a_write_root() {
+    let world = World::new();
+    let (mut window, tx) = world.window();
+    execute(&mut window, &tx, "file.new", json!({})).unwrap();
+    execute(&mut window, &tx, "window.compareDrawings", json!({"other": world.p("read", "drawing.diacraft")})).unwrap();
+    wait_for_the_comparison(&mut window);
+    let said = window.state().window_state()["compareDrawings"].clone();
+    assert!(said["run"].is_object(), "a drawing inside a read root is compared: {said}");
+    execute(&mut window, &tx, "window.compareDrawings", json!({"results": world.p("outside", "results.csv")})).ok();
+    wait_for_the_comparison(&mut window);
+    assert!(!world.exists("outside", "results.csv"), "a program wrote the results outside the write roots");
+}
+
 fn capture_request(window: &mut Window) -> egui::ScreenshotCallback {
     for _ in 0..20 {
         window.step();
@@ -375,6 +416,49 @@ fn a_link_in_a_root_that_leads_out_is_not_followed_by_the_channel() {
 
 // ---- input sent through the channel, and what is answered later (the second security review) -------------------------------------------------------
 
+/// A drawing in the read root with two data sets of `outside/costs.csv`, both to be read again each minute and last read long ago; the file has one row more since.
+fn drawing_with_data_outside(world: &World) -> (String, [u64; 2]) {
+    let costs = world.dir.file("outside").join("costs.csv");
+    std::fs::write(&costs, "ID,Name\n1,Ann\n2,Bo\n").unwrap();
+    let mut session = Session::new();
+    session.execute("file.new", &json!({})).unwrap();
+    let sets = [(); 2].map(|()| {
+        let answer = session.execute("data.import", &json!({"kind": "csv", "path": costs.to_str().unwrap(), "key": ["ID"]})).unwrap();
+        answer["set"].as_u64().unwrap()
+    });
+    for set in sets {
+        session.execute("data.configure_refresh", &json!({"set": set, "interval": 1})).unwrap();
+        session
+            .edit("test: a data set last read long ago", |doc| {
+                let id = u32::try_from(set).unwrap();
+                Arc::make_mut(&mut doc.data_sets).get_mut(id).unwrap().settings_mut().time_refreshed = Some(Arc::from("2020-01-01T00:00:00"));
+                Ok(())
+            })
+            .unwrap();
+    }
+    let drawing = world.p("read", "linked.diacraft");
+    session.execute("file.save_as", &json!({"path": drawing})).unwrap();
+    std::fs::write(&costs, "ID,Name\n1,Ann\n2,Bo\n3,Secret\n").unwrap();
+    (drawing, sets)
+}
+
+/// The refresh by the clock reads the files the person said yes to. A yes a program gave for a file outside the read roots is refused, and is no yes for the clock.
+#[test]
+fn a_file_a_program_was_refused_is_not_read_by_the_refresh_by_the_clock() {
+    let world = World::new();
+    let (drawing, [first, second]) = drawing_with_data_outside(&world);
+    let (mut window, tx) = world.window();
+    execute(&mut window, &tx, "file.open", json!({"path": drawing})).unwrap();
+    let refused = execute(&mut window, &tx, "data.refresh", json!({"sets": [first], "trust": [first]})).unwrap();
+    assert!(refused.to_string().contains("automation"), "the read a program asks for is refused: {refused}");
+    let total = |window: &mut Window, set: u64| execute(window, &tx, "data.rows", json!({"set": set})).unwrap()["total"].clone();
+    assert_eq!(total(&mut window, first), json!(2));
+    window.advance(Duration::from_secs(60));
+    window.rest();
+    window.rest();
+    assert_eq!(total(&mut window, second), json!(2), "the clock read a file outside the read roots, by the yes of a program that was refused it");
+}
+
 /// The person opens `path` in the window, the way a dialog's answer does: on a thread that has no roots.
 fn open_as_the_person(window: &mut Window, path: PathBuf) {
     let ctx = window.ctx.clone();
@@ -391,7 +475,7 @@ fn frames(window: &mut Window, n: usize) {
 }
 
 /// Hands the input the channel queued to the window a frame at a time, as the desktop app's `raw_input_hook` does, until none is left.
-fn pump(window: &mut Window) {
+pub(crate) fn pump(window: &mut Window) {
     for _ in 0..40 {
         let events = window.state_mut().next_input_frame();
         let idle = events.is_empty();
@@ -431,6 +515,34 @@ fn a_save_shortcut_sent_through_the_channel_is_kept_to_the_write_roots() {
     crate::support::click(&mut window, pos);
     frames(&mut window, 10);
     assert_ne!(std::fs::read(world.dir.file("outside").join("drawing.diacraft")).unwrap(), before, "the person's own Save is not kept to the roots");
+}
+
+/// Quick Import reads the file in the frames after Done was pressed: a Done the channel pressed is kept to the read roots in those frames too.
+#[test]
+fn a_quick_import_pressed_through_the_channel_reads_only_inside_a_read_root() {
+    let world = World::new();
+    for folder in ["read", "outside"] {
+        std::fs::write(world.dir.file(folder).join("costs.csv"), "ID,Name\n1,Ann\n2,Bo\n").unwrap();
+    }
+    let (mut window, tx) = world.window();
+    execute(&mut window, &tx, "file.new", json!({})).unwrap();
+    let import = |window: &mut Window, folder: &str| -> Value {
+        execute(window, &tx, "window.quickImport", json!({})).unwrap();
+        window.rest();
+        call(window, &tx, "ui.click", json!({"element": "data.quick.file"})).unwrap();
+        pump(window);
+        call(window, &tx, "ui.text", json!({"text": world.p(folder, "costs.csv")})).unwrap();
+        pump(window);
+        call(window, &tx, "ui.click", json!({"element": "data.quick.done"})).unwrap();
+        pump(window);
+        window.state().window_state()["quickImport"].clone()
+    };
+    let said = import(&mut window, "outside");
+    let sets = execute(&mut window, &tx, "data.sets", json!({})).unwrap();
+    assert_eq!(sets["sets"].as_array().map(Vec::len), Some(0), "a program imported a file outside the read roots: {said}");
+    let said = import(&mut window, "read");
+    let sets = execute(&mut window, &tx, "data.sets", json!({})).unwrap();
+    assert_eq!(sets["sets"].as_array().map(Vec::len), Some(1), "a file inside a read root is imported: {said}");
 }
 
 /// A question the person raised and a program answers: the answer is the program's, and is kept.
@@ -542,6 +654,29 @@ fn a_card_the_person_raises_later_does_not_loosen_the_roots_of_one_the_channel_r
     assert!(said.contains("automation"), "{said}");
 }
 
+/// The question before a data file is read, raised by a request and answered Read by the person: the file is read under the roots of the request.
+#[test]
+fn the_question_of_a_refresh_a_program_asked_for_keeps_its_roots_when_the_person_answers_it() {
+    let world = World::new();
+    let costs = world.dir.file("outside").join("costs.csv");
+    std::fs::write(&costs, "ID,Name\n1,Ann\n2,Bo\n").unwrap();
+    let mut session = Session::new();
+    session.execute("file.new", &json!({})).unwrap();
+    let set = session.execute("data.import", &json!({"kind": "csv", "path": costs.to_str().unwrap(), "key": ["ID"]})).unwrap()["set"].clone();
+    session.execute("file.save_as", &json!({"path": world.p("read", "asked.diacraft")})).unwrap();
+    std::fs::write(&costs, "ID,Name\n1,Ann\n2,Bo\n3,Secret\n").unwrap();
+    let (mut window, tx) = world.window();
+    execute(&mut window, &tx, "file.open", json!({"path": world.p("read", "asked.diacraft")})).unwrap();
+    let asked = execute(&mut window, &tx, "window.refreshAll", json!({})).unwrap();
+    assert_eq!(asked["asked"], json!(true), "{asked}");
+    window.rest();
+    let read = centre_of(&window, "refresh_trust.read");
+    crate::support::click(&mut window, read);
+    window.rest();
+    let total = execute(&mut window, &tx, "data.rows", json!({"set": set})).unwrap()["total"].clone();
+    assert_eq!(total, json!(2), "the answer read a file outside the roots the question was raised under");
+}
+
 /// A screenshot is written a frame after it was asked for: the file is judged again then, under the request's roots.
 #[cfg(unix)]
 #[test]
@@ -627,4 +762,90 @@ fn the_tiles_of_a_stencil_a_request_opened_are_drawn_from_its_model_and_its_path
     window.rest();
     assert_eq!(window.state().tile_art(Some("file-1"), "2"), Some("outline"), "drawn from the master the window read, and the link was not followed");
     assert_eq!(window.state().ui_panics(), 0);
+}
+
+/// With no folder granted a program is still not let onto a network share or a device, and the person at the window is not kept from one. Unix only, where `//dir` names a local
+/// folder, so that the window can open, save and ask about a share's name without a network.
+#[cfg(unix)]
+#[test]
+fn with_no_roots_a_program_is_refused_a_share_and_the_person_is_not() {
+    let world = World::new();
+    let (mut window, tx) = controlled_with(|app: DiacraftApp| app);
+    let share = |folder: &str, name: &str| format!("/{}", world.p(folder, name));
+    let file = world.dir.file("outside").join("drawing.diacraft");
+    // The person opens a drawing by a share's name, and saves it there.
+    open_as_the_person(&mut window, PathBuf::from(share("outside", "drawing.diacraft")));
+    window.state_mut().execute("page.add", &json!({"name": "Edited"})).unwrap();
+    window.state_mut().execute("file.save", &json!({})).unwrap();
+    execute(&mut window, &tx, "page.add", json!({"name": "Again"})).unwrap();
+    let before = std::fs::read(&file).unwrap();
+    // A save by a key the program sends is a frame of automation, and a save it asks for is a request: neither writes to the share.
+    call(&mut window, &tx, "ui.key", json!({"key": "S", "ctrl": true})).unwrap();
+    pump(&mut window);
+    assert_eq!(std::fs::read(&file).unwrap(), before, "the key a program sent saved onto the share");
+    let refused = |answer: Result<Value, String>| {
+        let error = answer.unwrap_err();
+        assert!(error.contains("network share"), "{error}");
+    };
+    refused(execute(&mut window, &tx, "file.save", json!({})));
+    refused(execute(&mut window, &tx, "file.open", json!({"path": share("read", "drawing.diacraft")})));
+    refused(execute(&mut window, &tx, "stencil.open", json!({"path": share("read", "stencil.vssx")})));
+    refused(call(&mut window, &tx, "ui.screenshot", json!({"path": share("write", "shot.png")})));
+    assert!(!world.exists("write", "shot.png"));
+    assert_eq!(std::fs::read(&file).unwrap(), before);
+    // The person still does, on the same window.
+    open_as_the_person(&mut window, PathBuf::from(share("read", "drawing.diacraft")));
+    assert_eq!(window.state().ui_panics(), 0);
+}
+
+/// The name of a report's file typed and accepted through the channel is judged by the roots first: whether a file is there, outside every root, is not told.
+#[test]
+fn the_report_step_does_not_tell_a_program_whether_a_file_outside_the_roots_is_there() {
+    let world = World::new();
+    std::fs::write(world.dir.file("outside").join("there.csv"), b"the person's own file").unwrap();
+    let (mut window, tx) = world.window();
+    execute(&mut window, &tx, "file.new", json!({})).unwrap();
+    execute(&mut window, &tx, "window.shapeReports", json!({})).unwrap();
+    window.rest();
+    let mut said = Vec::new();
+    for element in ["reports.run", "runreport.format.csv"] {
+        call(&mut window, &tx, "ui.click", json!({"element": element})).unwrap();
+        pump(&mut window);
+        window.rest();
+    }
+    for name in ["there.csv", "absent.csv"] {
+        call(&mut window, &tx, "ui.click", json!({"element": "runreport.path"})).unwrap();
+        call(&mut window, &tx, "ui.key", json!({"key": "A", "ctrl": true})).unwrap();
+        call(&mut window, &tx, "ui.text", json!({"text": world.p("outside", name)})).unwrap();
+        pump(&mut window);
+        call(&mut window, &tx, "ui.click", json!({"element": "runreport.ok"})).unwrap();
+        pump(&mut window);
+        said.push(window.state().window_state()["shapeReportsRun"]["message"].as_str().unwrap_or_default().replace(name, "NAME"));
+    }
+    assert!(said.iter().all(|words| words.contains("automation")), "the words tell the file that is there from the one that is not: {said:?}");
+}
+
+/// Whether a path outside the roots leads to the drawing's own file is not told either: the path is judged before the disk is asked where it leads.
+#[cfg(unix)]
+#[test]
+fn printing_to_a_link_outside_the_roots_does_not_tell_a_program_that_it_leads_to_the_drawing() {
+    let world = World::new();
+    std::os::unix::fs::symlink(world.p("read", "drawing.diacraft"), world.dir.file("outside").join("link.pdf")).unwrap();
+    let (mut window, tx) = world.window();
+    execute(&mut window, &tx, "file.open", json!({"path": world.p("read", "drawing.diacraft")})).unwrap();
+    pump(&mut window);
+    execute(&mut window, &tx, "window.backstage", json!({"page": "Print"})).unwrap();
+    execute(&mut window, &tx, "print.set", json!({"printer": "pdf"})).unwrap();
+    execute(&mut window, &tx, "print.start", json!({"path": world.p("outside", "link.pdf")})).unwrap();
+    let started = Instant::now();
+    let said = loop {
+        window.step();
+        let last = window.state().window_state()["print"]["last"].as_str().map(str::to_owned);
+        if let Some(words) = window.state().open_error().map(str::to_owned).or(last) {
+            break words;
+        }
+        assert!(started.elapsed() < Duration::from_secs(30), "the print said nothing");
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    assert!(said.contains("automation") && !said.contains("own file"), "{said}");
 }

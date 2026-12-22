@@ -10,7 +10,7 @@ use diacraft_doc::{Document, Passthrough, RawAttrs, RawElement, RawNode};
 use diacraft_sheetxml::model::{pack_cells, unpack_cells};
 use proptest::prelude::*;
 
-use super::model_util::{pack, round_trip};
+use crate::model::model_util::{pack, round_trip, unpack};
 
 fn element(name: &str) -> RawNode {
     RawNode::Element(RawElement { name: Arc::from(name), attrs: RawAttrs::from_pairs([("A", "1")]), children: Vec::new() })
@@ -193,6 +193,19 @@ fn a_drawing_whose_data_sets_are_all_removed_keeps_the_next_number() {
     }
     Arc::make_mut(&mut doc.data_sets).set_file_record(None);
     assert_eq!(round_trip(&doc).data_sets.next_id(), 9);
+}
+
+#[test]
+fn a_drawing_that_keeps_more_unused_connections_than_it_may_hold_data_sets_comes_back() {
+    // The VSDX reader keeps up to 1,024 data connections, and those no data set names stay in the drawing's record: what the encoder writes, the decoder must read.
+    let mut doc = drawing();
+    let sets = Arc::make_mut(&mut doc.data_sets);
+    let mut record = sets.file_record().cloned().unwrap();
+    record.unused_connections = (100..165).map(connection).collect();
+    sets.set_file_record(Some(record));
+    let back = unpack(&pack(&doc));
+    assert!(back.is_ok(), "a drawing with 65 unused connections does not read back: {:?}", back.as_ref().err());
+    assert_eq!(back.unwrap().0.data_sets, doc.data_sets);
 }
 
 #[test]

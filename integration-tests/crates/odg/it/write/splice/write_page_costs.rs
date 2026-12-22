@@ -11,9 +11,9 @@ use diacraft_doc::{Page, SharedVec};
 use diacraft_odg::Limits;
 use diacraft_odg::{OriginalPackage, WriteError, WriteOptions, WriteWork, Written, read, write_counted};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, open};
-use crate::write_page_ops::{ids, names, pages_of};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, open};
+use crate::write::splice::write_page_ops::{ids, names, pages_of};
 
 /// A drawing of `n` empty pages `p0` to `p<n-1>`.
 fn many_pages(n: usize) -> Open {

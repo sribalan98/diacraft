@@ -15,15 +15,16 @@ use diacraft_engine::draw::relayout::org_group::{self, Part};
 use diacraft_engine::draw::text_view;
 use serde_json::{Value, json};
 
-use crate::edit::id_of;
-use crate::odg_build::{Dir, content_of, open_drawing};
-use crate::odg_file::{four, save};
-use crate::org_groups::group_position;
+use crate::draw::relayout::org_groups::group_position;
+use crate::draw::shapes::edit::id_of;
+use crate::io::formats::odgfile::odg_file::{four, save};
 use crate::run;
-use crate::stencils2_support::reopened;
+use crate::stencil::families::stencils2_support::reopened;
+use crate::support::odg_build::{Dir, content_of, open_drawing};
+
+/// The name member's Protection cells (the masters have them): `LockMoveX`, `LockMoveY`, `LockRotate` and `LockTextEdit`.
 const NAME_LOCKS: [&str; 4] = ["LockMoveX", "LockMoveY", "LockRotate", "LockTextEdit"];
 
-/// Sets the four Protection cells of the shape `id` at any depth to 1 (the fixture holds none until the masters gain them), as a master of the family will.
 /// The `ID`s of the fixture's chart: the group position, its band (a nested group), the name member in the band, and the report.
 struct Chart {
     group: u32,
@@ -31,7 +32,6 @@ struct Chart {
     name: u32,
     report: u32,
 }
-
 
 /// A session that has opened `path`.
 fn opened(path: &str) -> Session {
@@ -63,7 +63,7 @@ fn data(s: &mut Session, id: u32) -> Value {
     listed["fields"].as_array().unwrap().iter().map(|f| json!([f["row"], f["value"]])).collect()
 }
 
-/// **A group of new shapes with a text of its own saves into an `.odg` and reads back with it** (the review refused it in words, since the face was not written).
+/// **A group of new shapes with a text of its own saves into an `.odg` and reads back with it**.
 #[test]
 fn a_group_of_new_shapes_saves_its_text_into_an_odg_and_reads_it_back() {
     let dir = Dir::new();
@@ -116,7 +116,7 @@ fn rectangle() -> Section {
 }
 
 /// The group's title as its words alone: the field of its `Field` row whose value is `Prop.Title`, the group's own or its master's, after the `Character` row the group's text gives that field
-/// (the fixture's position held the name in row 0 and the title in row 1; after the revision, holds the title alone, in row 0).
+/// (the fixture's position held the name in row 0 and the title in row 1; the master's holds the title alone, in row 0).
 fn title_field(d: &Document, g: &Shape) -> Vec<TextPart> {
     let master = g.master.and_then(|id| d.master(id)).and_then(|m| m.shapes.iter().next().cloned());
     let row = |s: &Shape| {
@@ -135,7 +135,7 @@ fn title_field(d: &Document, g: &Shape) -> Vec<TextPart> {
     cp.map(TextPart::Cp).into_iter().chain([TextPart::Fld { ix, text: Arc::from("Chief") }]).collect()
 }
 
-/// The fixture's position in **Belt's pattern** (the design's revision of 2026-11-30, census CM9): its data holds a name and a title; the group's own words are the title
+/// The fixture's position in **Belt's pattern**: its data holds a name and a title; the group's own words are the title
 /// alone, the field `Prop.Title`; its `look` member is the band, a nested group that draws its own figure and holds the `name` member, whose words are the field `Sheet.<group>!Prop.Name`; the
 /// picture is on the `frame` member (it takes the `ForeignData` and `Type` `Foreign`); and a report is dropped onto it (linked to it by a connector glued to the
 /// group).
@@ -256,8 +256,7 @@ fn facts(s: &mut Session, c: &Chart) -> Value {
     })
 }
 
-/// **The fixture's group position in Belt's pattern, styled and with a picture on its frame member, saves as `.odg` and reads back whole** (and the design's revision of
-/// 2026-11-30): the title on the group, written in the group's face and nowhere else; the name on the member nested in the band, written as that member's text; each field shown as its text
+/// **The fixture's group position in Belt's pattern, styled and with a picture on its frame member, saves as `.odg` and reads back whole**: the title on the group, written in the group's face and nowhere else; the name on the member nested in the band, written as that member's text; each field shown as its text
 /// in the file, with the save's warning, and a field again for DiaCraft (the name's formula naming the group); the band, a nested group, keeping its own figure (its own face, at depth 2);
 /// the data, the parts, the frame, the picture member written as a `draw:frame` holding a `draw:image`, and the connector glued to the group. So by Save As (the model writer) and by a save
 /// into that file after an edit.
@@ -281,7 +280,7 @@ fn a_group_position_saves_as_odg_with_its_words_data_parts_picture_and_glue() {
     let path = dir.path("chart.odg");
     let saved = run(&mut s, "file.save_as", json!({ "path": path }));
     // The check after a save finds nothing lost but formulas: the style family poses the frame member by formulas of the group's size (`Sheet.<group>!Width*k`),
-    // and a member's own place is written as its value (the ruling), so those two are named, and nothing else.
+    // and a member's own place is written as its value, so those two are named, and nothing else.
     assert_eq!(saved["checked"]["done"].as_bool(), Some(true), "{saved}");
     let classes = saved["checked"]["classes"].as_array().unwrap();
     assert!(classes.iter().all(|c| c["class"] == "formulas" && c["count"] == 2), "{saved}");
@@ -353,8 +352,8 @@ fn own_formula(s: &Session, id: u32, name: &str) -> Option<String> {
     doc.shape(&at).unwrap().sheet.cell(name).and_then(|c| c.formula.text().map(str::to_owned))
 }
 
-/// **A member's own formula of its place rides through an `.odg` when its group keeps its frame** (the families pose a position's frame and name by formulas of the
-/// group's size, `Sheet.<group>!Width*0.5`, and the check named 30 lost on a chart of five): a group with words of its own is written with a face on its frame, which the file gives it back on, so
+/// **A member's own formula of its place rides through an `.odg` when its group keeps its frame**: the families pose a position's frame and name by formulas of the
+/// group's size, `Sheet.<group>!Width*0.5`: a group with words of its own is written with a face on its frame, which the file gives it back on, so
 /// its member's `PinX` that names the group comes back with its formula and the check names nothing lost. **A group with no face is read back as the box of its members**, the session's frame as
 /// well, so its members' formulas come back too.
 #[test]
@@ -383,13 +382,13 @@ fn a_members_own_formula_of_its_place_rides_through_an_odg_when_its_group_keeps_
             .map(|c| c["count"].as_u64().unwrap())
             .sum::<u64>();
         let back = opened(&dir.path("formula.odg"));
-        // A group with no face is read back as the box of its members, and a group with a face on the face's frame: the session's frame either way, so the formula comes back ((a)).
+        // A group with no face is read back as the box of its members, and a group with a face on the face's frame: the session's frame either way, so the formula comes back.
         assert_eq!(lost, 0, "words {words}: nothing lost: {saved}");
         assert_eq!(own_formula(&back, a, "PinX"), Some(formula), "words {words}: the member's formula comes back");
     }
 }
 
-// ---- delta 2: the 0 × 0 picture member and its crop ---------------------------------------------
+// ---- the 0 × 0 picture member and its crop ---------------------------------------------
 
 /// A PNG of `w` by `h` pixels, one flat grey: enough for a picture whose aspect the crop cells are worked out from.
 fn png_of(w: u32, h: u32) -> Vec<u8> {
@@ -447,7 +446,7 @@ fn frame_state(s: &Session, group: u32) -> Value {
     })
 }
 
-/// **A position whose picture is hidden saves as `.odg` and reads back hidden, its picture kept, by both writers** (delta 2): Hide writes the
+/// **A position whose picture is hidden saves as `.odg` and reads back hidden, its picture kept, by both writers**: Hide writes the
 /// group's flag and the master's `IF`s leave the picture member 0 × 0 at the card's left edge (PinX 0, PinY half the 0.875 in card), its `ForeignData` still on it. LibreOffice
 /// draws a shown picture stretched to its frame, its writer putting no `fo:clip`: a known look difference, not tested here.
 #[test]
@@ -474,7 +473,7 @@ fn an_org_positions_hidden_picture_member_rides_through_an_odg_on_both_writer_pa
     assert_eq!(frame_state(&back, group), want, "the file writer keeps the hidden member");
 }
 
-/// **A position whose picture was deleted saves as `.odg` and reads back the same way, by both writers** (delta 2): Delete takes the
+/// **A position whose picture was deleted saves as `.odg` and reads back the same way, by both writers**: Delete takes the
 /// `ForeignData` away and its `Type` back to `Shape`, writes the group's flag 1, and leaves the member 0 × 0 at the card's left edge with its `Geometry` hidden.
 #[test]
 fn an_org_positions_deleted_picture_member_rides_through_an_odg_on_both_writer_paths() {
@@ -504,7 +503,7 @@ fn an_org_positions_deleted_picture_member_rides_through_an_odg_on_both_writer_p
     assert_eq!(frame_state(&back, group), want, "the file writer keeps the deleted member");
 }
 
-/// **The crop cells ride through an `.odg` as DiaCraft's own data** (delta 2): `ImgWidth`, `ImgHeight`, `ImgOffsetX` and `ImgOffsetY` say how the
+/// **The crop cells ride through an `.odg` as DiaCraft's own data**: `ImgWidth`, `ImgHeight`, `ImgOffsetX` and `ImgOffsetY` say how the
 /// picture fills the frame's shorter side and is cropped, and no markup of an `.odg` says them, so they are in DiaCraft's own data and read back equal. LibreOffice draws a shown
 /// picture stretched to its frame, its writer putting no `fo:clip`: a known look difference, not tested here.
 #[test]
@@ -539,7 +538,7 @@ fn family_row(s: &Session, page: u32) -> Option<String> {
     }
 }
 
-/// **The page's family row rides through both `.odg` save paths** (the "the page family row ... survive[s] both `.odg` save paths"): a family chosen with
+/// **The page's family row rides through both `.odg` save paths** ("the page family row ... survive[s] both `.odg` save paths"): a family chosen with
 /// `orgchart.change_family` is the page's `User.DiaCraftOrgFamily` row, and the model writer and a save into an opened file each write it into DiaCraft's document file and read it back,
 /// so `orgchart.info` names the same family and `chosen` before and after the round trip.
 #[test]
@@ -584,7 +583,7 @@ fn the_org_charts_family_row_saves_into_an_odg_and_reads_back_on_both_paths() {
     assert_eq!((info["family"].as_str(), info["chosen"].as_bool()), (Some("tab"), Some(true)), "{info}");
 }
 
-/// The name member's Protection cells (the masters gain them): `LockMoveX`, `LockMoveY`, `LockRotate` and `LockTextEdit`.
+/// Sets the four Protection cells of the shape `id` at any depth to 1, as a master of the family does.
 fn lock_the_name(s: &mut Session, id: u32) {
     s.edit("test: the name member's Protection cells", move |d| {
         let at = d.find_shape(Owner::Page(1), id).expect("the name member");
@@ -611,7 +610,7 @@ fn protection(s: &Session, id: u32) -> [f64; 4] {
     NAME_LOCKS.map(|name| sheet.cell(name).and_then(|c| c.value.as_ref()?.number()).unwrap_or(f64::NAN))
 }
 
-/// **The name member's Protection cells ride through both `.odg` save paths** (the "the name member's Protection cells survive both `.odg` save paths"):
+/// **The name member's Protection cells ride through both `.odg` save paths** ("the name member's Protection cells survive both `.odg` save paths"):
 /// the four locks are the member's own cells, and the model writer and a save into an opened file each carry them in DiaCraft's data and read them back.
 #[test]
 fn the_org_charts_name_member_protection_cells_save_into_an_odg_and_read_back_on_both_paths() {

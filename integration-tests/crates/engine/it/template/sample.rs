@@ -91,7 +91,7 @@ fn first_page(s: &Session) -> u32 {
     s.document().unwrap().first_foreground_page().unwrap().id
 }
 
-/// The people of the organization chart report as the chart says, and the floor plan is a plan in metres at 1:50 whatever the region ((a)).
+/// The people of the organization chart report as the chart says, and the floor plan is a plan in metres at 1:50 whatever the region.
 #[test]
 fn the_samples_hold_what_they_describe() {
     let mut s = new_sample("organization_chart", None);
@@ -115,7 +115,7 @@ fn boxes(s: &mut Session) -> BTreeMap<u32, [f64; 4]> {
     ids.into_iter().map(|id| (id, ["PinX", "PinY", "Width", "Height"].map(|cell| inches(s, page, Some(id), cell)))).collect()
 }
 
-/// A: a sample opens in the person's region and its layout is the same in both, each script setting its own sizes.
+/// A sample opens in the person's region and its layout is the same in both, each script setting its own sizes.
 #[test]
 fn a_sample_is_laid_out_the_same_in_metric_and_us_units() {
     for (id, ..) in SAMPLES {
@@ -175,7 +175,7 @@ fn file_new_takes_a_sample_alone_and_names_the_samples_it_has() {
 /// A sample drawing saves as any new drawing does and comes back with its shapes.
 #[test]
 fn a_sample_saves_and_reopens_with_its_shapes() {
-    let dir = crate::stencil_open::Dir::new();
+    let dir = crate::stencil::store::stencil_open::Dir::new();
     for (id, _, shapes) in SAMPLES {
         let mut s = new_sample(id, None);
         let path = dir.path(&format!("{id}.diacraft"));

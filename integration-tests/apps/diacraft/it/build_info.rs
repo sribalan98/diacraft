@@ -2,7 +2,8 @@
 //! three `build.rs` (this app's, the command line's and the web app's) compile. Nothing it does may fail a build, and git itself is not run: the functions take
 //! what git said as text.
 
-#[path = "../../build_info.rs"]
+#[expect(dead_code, reason = "the build scripts call emit and variable; these tests call the rest")]
+#[path = "../../../../apps/diacraft/build_info.rs"]
 mod under_test;
 
 use std::collections::HashMap;
@@ -66,7 +67,6 @@ impl Drop for Repo {
     }
 }
 
-/// The two cases of against real git, in a repository made for the test (the tags are made there and nowhere else): a version newer than the last tag, and the tag of the
 fn sources() -> Sources {
     Sources::default()
 }
@@ -304,6 +304,7 @@ fn the_workspace_version_decides_what_a_describe_text_comes_to() {
     assert_eq!(resolve(&no_good).0, "v0.1.0-1-gabc1234");
 }
 
+/// The two cases of a version against real git, in a repository made for the test (the tags are made there and nowhere else): a version newer than the last tag, and the tag of the
 /// version itself.
 #[test]
 fn a_build_before_the_tag_of_its_version_is_a_dev_build_and_the_tag_itself_is_the_version() {

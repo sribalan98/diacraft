@@ -1,22 +1,22 @@
-//! Naming a sheet (design 7.1): the params every `sheet.*` command takes, and the object a window's tab holds.
+//! Naming a sheet (`docs/commands/sheet.md` "The sheet"): the params every `sheet.*` command takes, and the object a window's tab
+//! holds.
 //!
-//! | Params | The sheet |
-//! |---|---|
-//! | `id`, and `page` optional | The shape with that `ID`: on `page`, else on the first page that holds it (a group's member too) |
-//! | `page` alone | The page's sheet |
-//! | `master` and `id` | The shape with that `ID` in the master |
-//! | `master` alone | The master's page sheet |
-//! | `style` | The style's sheet |
-//! | `document: true` | The document's sheet |
+//! `id` with `page` optional is that shape, on `page` or else the first page that holds it (a group's member too); `page` alone its page sheet;
+//! `master` with `id` that master's shape, and `master` alone its page sheet; `style` the style's sheet; `document: true` the document's. Any other
+//! mix is refused in the words of [`ONE_SHEET`].
 //!
-//! Any other mix is refused in the words of [`ONE_SHEET`]. A [`Place`] holds the sheet **by owner and `ID`, never by a path**: a structural edit changes paths, so a window that
-//! keeps a place asks [`Place::sheet`] again at each revision, and an object that has gone is `None`.
+//! A [`Place`] holds the sheet **by owner and `ID`, never by a path**: a structural edit changes paths, so a window that keeps a place asks
+//! [`Place::sheet`] again at each revision, and an object that has gone is `None`.
 
-use diacraft_doc::{Document, Owner, ShapeRef, SheetKind, SheetRef};
-use serde_json::{Map, Value, json};
+mod place;
 
-/// The words of a refusal of a bad mix of sheet params (design 7.1).
-pub const ONE_SHEET: &str = "give one sheet: id (with page), page, master (with id), style or document";
+pub use place::Place;
+
+use diacraft_doc::{Document, Owner, ShapeRef};
+use serde_json::Value;
+
+/// The words of a refusal of a bad mix of sheet params.
+pub(crate) const ONE_SHEET: &str = "give one sheet: id (with page), page, master (with id), style or document";
 
 /// The sheet a call names, **before the document is asked**: what the five keys of say and nothing more. A batch of writes parses each write's keys with
 /// [`Target::from_params`] and finds all its shapes in one walk of each page, where [`Place::from_params`] asks the document for one sheet.
@@ -73,17 +73,12 @@ impl Target {
     }
 }
 
-    /// The title of a tab (design 5.3): the shape's `Name`, else `NameU`, else `Sheet.<id>`, and the page (`Process.4, Page-1`); the page's name; `Document`; the style's name
-        let clip = |text: &str| super::text::cut(text, TITLE_CHARS).0;
 /// A whole number `p` gives for `key`, if it gives one.
 fn whole(p: &Value, key: &str) -> Result<Option<u32>, String> {
     match p.get(key) {
         None | Some(Value::Null) => Ok(None),
         Some(v) => {
             v.as_u64().and_then(|n| u32::try_from(n).ok()).map(Some).ok_or_else(|| format!("`{key}` must be a whole number from 0 to {}", u32::MAX))
-        }
-    }
-}
         }
     }
 }
@@ -109,12 +104,5 @@ fn on_a_page(doc: &Document, id: u32, page: Option<u32>) -> Result<Place, String
             .find(|p| live(doc, Owner::Page(p.id), id).is_some())
             .map(|p| Place::Shape { owner: Owner::Page(p.id), id })
             .ok_or_else(|| format!("no page has a shape {id}")),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
     }
 }

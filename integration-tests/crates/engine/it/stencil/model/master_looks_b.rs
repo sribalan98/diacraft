@@ -17,6 +17,7 @@ const PLAYERS: [&str; 4] = [
     "wireframe-mobile-media.audio-player",
     "wireframe-mobile-media.video-player",
 ];
+
 /// A row of a `Geometry` section, in the dropped shape's frame (`c` and `d` are the arc's angle and ratio).
 #[derive(Clone, Debug)]
 pub(crate) struct Row {
@@ -605,7 +606,7 @@ fn cylinder_depth(master: &str) -> f64 {
 fn the_cylinder_of_the_database_pictogram_is_as_deep_as_a_share_of_its_own_box() {
     let depth = cylinder_depth("web-site-map.database");
     assert!((depth - 0.24).abs() < 1.0e-4, "{depth}");
-    // A cylinder over the whole box is as before.
+    // A cylinder over the whole box has depth 0.3.
     let whole = cylinder_depth("enterprise-application.datastore");
     assert!((whole - 0.3).abs() < 1.0e-4, "{whole}");
 }
@@ -627,7 +628,6 @@ fn the_hidden_tabs_of_the_double_tab_bar_draw_nothing_outside_the_bar() {
         }
     }
 }
-
 
 #[test]
 fn a_player_draws_its_knob_at_the_end_of_the_progress_fill() {

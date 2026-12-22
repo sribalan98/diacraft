@@ -11,11 +11,9 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of, num, route};
-use crate::edit_foreign::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num, route};
+use crate::draw::shapes::edit_foreign::Dir;
 use crate::{Snapshot, blank_session, check_session, run, snapshot};
-
-pub(crate) type P = (f64, f64);
 
 /// How near two numbers are the same: a cell holds nine places.
 const TOL: f64 = 1.0e-8;
@@ -32,6 +30,8 @@ const THIRTY: &str = r#"<Cell N="Angle" V="0.5235987755983" U="DEG" F="30 deg"/>
 /// A fixed-seed xorshift, so a failure repeats.
 struct Rng(u64);
 
+pub(crate) type P = (f64, f64);
+
 impl Rng {
     fn next(&mut self) -> u64 {
         self.0 ^= self.0 << 13;
@@ -45,12 +45,12 @@ impl Rng {
     }
 
     fn coord(&mut self) -> f64 {
-        (self.below(1_000) as f64) / 100.0
+        f64::from(u32::try_from(self.below(1_000)).unwrap()) / 100.0
     }
 
     /// A shape id: one that is there, most of the time, and a number that may not be, some of it.
     fn id(&mut self, live: &[u32]) -> u64 {
-        if live.is_empty() || self.below(7) == 0 { 1 + self.below(30) } else { u64::from(live[self.below(live.len() as u64) as usize]) }
+        if live.is_empty() || self.below(7) == 0 { 1 + self.below(30) } else { live[usize::try_from(self.below(live.len() as u64)).unwrap()].into() }
     }
 }
 
@@ -1015,7 +1015,7 @@ fn random_command(r: &mut Rng, live: &[u32], lines: &[u32]) -> (&'static str, Js
     let which = if r.below(2) == 0 { "begin" } else { "end" };
     match r.below(16) {
         0..=2 => {
-            let master = ["rectangle", "ellipse", "hexagon", "circle"][r.below(4) as usize];
+            let master = ["rectangle", "ellipse", "hexagon", "circle"][usize::try_from(r.below(4)).unwrap()];
             ("shape.drop", json!({"master": master, "page": 1, "x": r.coord(), "y": r.coord()}))
         }
         3 => ("shape.move", json!({"ids": ids, "dx": r.coord() - 5.0, "dy": r.coord() - 5.0})),
@@ -1025,11 +1025,11 @@ fn random_command(r: &mut Rng, live: &[u32], lines: &[u32]) -> (&'static str, Js
             let to = if r.below(2) == 0 { json!({"x": r.coord(), "y": r.coord()}) } else { json!({"id": r.id(live)}) };
             ("connector.add", json!({"from": from, "to": to}))
         }
-        6 => ("shape.rotate", json!({"ids": ids, "by": (r.below(721) as f64) - 360.0})),
+        6 => ("shape.rotate", json!({"ids": ids, "by": f64::from(u32::try_from(r.below(721)).unwrap()) - 360.0})),
         7 => ("shape.flip", json!({"ids": ids, "axis": if r.below(2) == 0 { "horizontal" } else { "vertical" }})),
         8 | 9 => {
             let at = ["top-left", "top-center", "top-right", "middle-left", "center", "middle-right", "bottom-left", "bottom-center", "bottom-right"]
-                [r.below(9) as usize];
+                [usize::try_from(r.below(9)).unwrap()];
             (
                 "shape.pin",
                 if r.below(4) == 0 { json!({"ids": ids, "at": {"x": r.coord() / 5.0, "y": r.coord() / 5.0}}) } else { json!({"ids": ids, "at": at}) },
@@ -1050,7 +1050,7 @@ fn glued_ends_are_on_their_points(d: &Document) -> Result<(), String> {
         let (x, y) = (num(d, c.from_sheet, x_cell), num(d, c.from_sheet, y_cell));
         if part == 3 {
             let corners = diacraft_engine::draw::shape_corners(d, 1, c.to_sheet).ok_or("a whole-shape glue to a shape with no box")?;
-            if !crate::connect_whole::on_box(corners, (x, y)) {
+            if !crate::draw::connect::connectors::connect_whole::on_box(corners, (x, y)) {
                 return Err(format!("{x_cell} of {} is ({x}, {y}), which is not on the box {corners:?} of shape {}", c.from_sheet, c.to_sheet));
             }
             continue;

@@ -35,6 +35,7 @@ fn a_closed_run_takes_the_fill_and_an_open_one_does_not() {
     let open = Run { start: p(0.0, 0.0), segs: vec![Seg::Line(p(2.0, 0.0)), Seg::Line(p(2.0, 1.0))] };
     let closed = Run { start: p(0.0, 0.0), segs: vec![Seg::Line(p(2.0, 0.0)), Seg::Line(p(2.0, 1.0)), Seg::Line(p(0.0, 0.0))] };
     let piece = piece_of_runs(&[open, closed]).unwrap().unwrap();
+    let no_fill = |k: usize| piece.sections.get(k).and_then(|s| s.cells.get("NoFill")).and_then(|c| c.value.as_ref()).map(|v| v.text().to_owned());
     assert_eq!((no_fill(0).as_deref(), no_fill(1).as_deref()), (Some("1"), Some("0")), "R11");
 }
 
@@ -51,6 +52,7 @@ fn a_box_is_a_corner_and_two_sides_that_are_numbers() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the run index is within MAX_SECTIONS_PER_SHEET, exact in f64")]
 fn a_piece_of_more_runs_than_a_shape_holds_sections_is_refused_in_words() {
     let runs: Vec<Run> = (0..=MAX_SECTIONS_PER_SHEET).map(|k| Run { start: p(k as f64, 0.0), segs: vec![Seg::Line(p(k as f64, 1.0))] }).collect();
     let Err(error) = piece_of_runs(&runs) else { panic!("refused") };
@@ -104,15 +106,49 @@ fn page_of_circles(n: u32) -> Document {
 }
 
 #[test]
+fn a_section_that_takes_a_free_number_stands_in_the_order_of_the_numbers() {
+    // `Geometry` sections are numbered upward in a sheet: a drawing that lists them otherwise is warned of when it is opened.
+    let mut doc = page_of_circles(1);
+    let shape = shape_mut(&mut doc, 1, &[0]).unwrap();
+    for ix in [1, 2] {
+        Arc::make_mut(&mut shape.sheet).sections.push(Arc::new(Section::new("Geometry", Some(ix))));
+    }
+    let at = ShapeRef { owner: Owner::Page(1), path: vec![0] };
+    replace_geometry(&mut doc, 1, &at, &BTreeSet::from([1]), &BTreeSet::new(), 1, &|_, ix| Section::new("Geometry", Some(ix))).unwrap();
+    let kept = shape_mut(&mut doc, 1, &[0]).unwrap();
+    let numbers: Vec<Option<u32>> = kept.sheet.sections.iter().map(|s| s.ix).collect();
+    assert_eq!(numbers, [Some(0), Some(1), Some(2)]);
+}
+
+#[test]
+fn a_deleted_section_stands_in_the_order_of_the_numbers() {
+    let mut doc = page_of_circles(1);
+    let shape = shape_mut(&mut doc, 1, &[0]).unwrap();
+    let sheet = Arc::make_mut(&mut shape.sheet);
+    sheet.sections.clear();
+    sheet.sections.push(Arc::new(Section::new("Geometry", Some(2))));
+    let at = ShapeRef { owner: Owner::Page(1), path: vec![0] };
+    let inherited = BTreeSet::from([0, 1]);
+    replace_geometry(&mut doc, 1, &at, &inherited, &inherited, 0, &|_, ix| Section::new("Geometry", Some(ix))).unwrap();
+    let kept = shape_mut(&mut doc, 1, &[0]).unwrap();
+    let sections: Vec<(Option<u32>, bool)> = kept.sheet.sections.iter().map(|s| (s.ix, s.del)).collect();
+    assert_eq!(sections, [(Some(0), true), (Some(1), true), (Some(2), false)]);
+}
+
+#[test]
 fn fit_curve_of_every_shape_of_a_page_walks_the_page_a_few_times_and_recalculates_twice_whatever_the_number_of_shapes() {
     // Counted, not timed: the shapes are found by the walks of the page (a visit to each shape of it, a few times over) and the page is recalculated twice (the rows and
     // the sizes, then the pins), not a walk and two recalculations for each shape, which was the product of the shapes and the page (87 s for 4,096 circles).
     for n in [10_u32, 40, 160] {
         let mut doc = page_of_circles(n);
         let ids: Vec<u32> = (1..=n).collect();
+        crate::tally::draw::reset();
+        crate::tally::draw::reset();
         let args = Args { tolerance: 0.02, flags: Args::DO_CIRCLES, ..Args::default() };
         let made = run_with(&mut doc, 1, Op::FitCurve, &ids, 10_000, &args).unwrap();
         assert_eq!(made.changed.len(), n as usize, "every circle is fitted");
+        let walked = crate::tally::draw::nodes_walked();
+        let settles = crate::tally::draw::settles();
         assert!(walked <= 4 * n as usize, "{walked} visits for {n} shapes on a page of {n}");
         assert_eq!(settles, 2, "the rows and sizes, then the pins");
     }
@@ -126,3 +162,9 @@ fn a_check_of_offset_and_fit_curve_reads_the_first_rows_of_each_shape_and_no_mor
         let doc = page_of_circles(n);
         let ids: Vec<u32> = (1..=n).collect();
         for op in [Op::Offset, Op::FitCurve] {
+            crate::tally::draw::reset();
+            assert_eq!(check(&doc, 1, op, &ids), Ok(()), "{}", op.id());
+            assert_eq!(crate::tally::draw::path_rows_scanned(), 2 * n as usize, "{} on {n} shapes", op.id());
+        }
+    }
+}

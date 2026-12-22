@@ -8,7 +8,7 @@ use diacraft_container::{Limits, Work, XmlError, XmlLimits};
 use proptest::prelude::*;
 
 use crate::read_all;
-use crate::zipbuild::{Item, build, extra_record};
+use crate::support::zipbuild::{Item, build, extra_record};
 
 /// Every tag of `bytes`: its kind, name, text of the whole tag, depth and the text run before it.
 fn tags(bytes: &[u8]) -> Vec<(TagKind, String, String, usize, Option<String>)> {

@@ -1,5 +1,5 @@
 //! Hostile pages for the model, counted: each loop of the two passes gets an input built in code that makes it as long as a file can, and the work the read did
-//! is counted in the units each loop walks ([`ReadWork`]), because a fuzzer finds crashes and misses hangs (and the security finding of this task:
+//! is counted in the units each loop walks ([`ReadWork`]), because a fuzzer finds crashes and misses hangs (a security finding:
 //! a loop that was not charged). Nothing here asserts a time: the `#[ignore]`d twins at the end run the same inputs beside a yardstick, by hand, on a quiet machine
 //! (`cargo test -p diacraft-mxfile mapping_hostile::timed_ -- --ignored --nocapture --test-threads=1`).
 
@@ -7,13 +7,13 @@ use std::time::Instant;
 
 use diacraft_mxfile::{DrawioError, Limits, Read, ReadWork, read, read_counted};
 
-use crate::mapping_vectors::shapes_model::{S, close, model, only, read_xml, top, vtx};
+use crate::model::mapping_vectors::shapes_model::{S, close, model, only, read_xml, top, vtx};
+
 // ------------------------------------------------------------------------------------------------------------------------------------ the model's memory, in a child under `ulimit -v`
 
 /// The scenario the child below runs, which its parent puts in its environment.
 #[cfg(target_os = "linux")]
 const MODEL_SCENARIO: &str = "MXFILE_MODEL_SCENARIO";
-
 
 /// A page of `cells` with the settings of a page of US Letter.
 fn page(cells: &str) -> String {
@@ -197,8 +197,9 @@ fn layered_page(labels: &[String]) -> String {
     format!("<mxfile><diagram name=\"P\"><mxGraphModel><root><mxCell id=\"0\"/>{layers}</root></mxGraphModel></diagram></mxfile>")
 }
 
-/// **The security finding of this task**: names that differ only past the cut made the same candidates, each had a memo of its own, and each new one walked again the numbers all the
-/// others had used. A file of many layers named alike could hang the read. Each name tried is now charged, and each candidate string is tried once, however many names make it.
+/// **Names that differ only past the cut make the same candidates, and share one counter**: with a memo for each name, each new one would walk again
+/// the numbers all the others had used, and a file of many layers named alike could hang the read. Each name tried is charged, and each candidate
+/// string is tried once, however many names make it.
 #[test]
 fn layers_that_share_a_cut_prefix_and_names_that_collide_cost_a_try_each() {
     // About a hundred thousand layers: fifty thousand names of 255 characters that are alike before the last four, each twice (which the old memo walked 1.25 * 10^9 times), and the
@@ -349,7 +350,7 @@ fn shapes_child() {
 #[cfg(target_os = "linux")]
 fn run_model_child(scenario: &str, limit_kib: u64) -> (bool, String) {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact mapping_hostile::shapes_child --ignored --nocapture --test-threads=1");
+    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact model::mapping_hostile::shapes_child --ignored --nocapture --test-threads=1");
     let out = std::process::Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(MODEL_SCENARIO, scenario).output().expect("run /bin/sh");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
     if !out.status.success() {

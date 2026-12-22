@@ -1,12 +1,12 @@
 //! The text of an element the writer makes new (a new style, a new shape): written under the prefixes the
-//! place it goes in binds to ODF's own namespaces, and under a prefix of its own, declared on the new element, for one it does not bind (plan Ruling
-//! A name is never written under a prefix the file binds to another URI, so a file that binds `svg` to the W3C's has its new `svg:` names
+//! place it goes in binds to ODF's own namespaces, and under a prefix of its own, declared on the new element, for one it does not bind (a name is
+//! never written under a prefix the file binds to another URI, so a file that binds `svg` to the W3C's has its new `svg:` names
 //! under `svg1`).
 
-use super::WriteWork;
 use super::scan::{DRAW_URI, FO_URI, STYLE_URI, SVG_URI, Scopes, TEXT_URI};
-use super::splice::escape_value;
-use crate::read::names::Ns;
+use crate::read::values::names::Ns;
+use crate::write::splice::escape_value;
+use crate::write::{WriteWork, splice};
 
 /// The prefixes a new element is written under, and the declarations its root tag carries for those the place does not bind.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,7 +49,7 @@ impl Pfx {
             Ns::Fo => &self.fo,
             Ns::Style => &self.style,
             Ns::Text => &self.text,
-            // LibreOffice's extension (`loext:shadow-blur`), declared on the element that holds it (`super::fx::LOEXT_URI`); no other name is written under it.
+            // LibreOffice's extension (`loext:shadow-blur`), declared on the element that holds it (`crate::write::styling::fx::LOEXT_URI`); no other name is written under it.
             Ns::Other => "loext",
             _ => &self.draw,
         }
@@ -65,9 +65,9 @@ impl Pfx {
     }
 
     /// [`Pfx::attr`] for a name and a value that come from a file: refused in words when the name is no NCName or the value holds a character XML 1.0 does not allow.
-    pub(crate) fn attr_checked(&self, ns: Ns, local: &str, value: &str) -> Result<String, super::WriteError> {
-        if !super::kept::is_ncname(local) || super::splice::has_bad_char(value) {
-            return Err(super::WriteError::Unsupported(super::splice::WORDS_XML_CHAR));
+    pub(crate) fn attr_checked(&self, ns: Ns, local: &str, value: &str) -> Result<String, crate::write::WriteError> {
+        if !super::kept::is_ncname(local) || splice::has_bad_char(value) {
+            return Err(crate::write::WriteError::Unsupported(splice::WORDS_XML_CHAR));
         }
         Ok(self.attr(ns, local, value))
     }
@@ -79,5 +79,5 @@ impl Pfx {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/markup/emit/tests.rs"]
+mod tests;

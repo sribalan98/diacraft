@@ -9,7 +9,8 @@ use diacraft_ui_egui::ExportPicker;
 use egui::Key;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window_with, key};
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, key, key_without_waiting};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, TempDir, Window, click, press, run_command};
 
 /// A Save dialog that answers `path` and remembers the names it was asked to start with.
@@ -106,6 +107,25 @@ fn a_stencil_cannot_be_exported_as_an_excalidraw_scene_through_the_window() {
     assert!(w.state().open_error().is_some_and(|error| error.contains("a stencil is not saved as an Excalidraw scene")));
 }
 
+/// The drawing's own file is the drawing's while a master window is in front too: an export from there onto it is refused, and the file stays as it was saved.
+#[test]
+fn an_export_from_a_master_window_onto_the_drawings_own_file_is_refused() {
+    let dir = TempDir::new("export-own-master");
+    let own = dir.file("mine.drawio");
+    let (saved, exported) = (own.clone(), own.clone());
+    let mut w = edit_window_with([1280.0, 900.0], |app| {
+        app.with_save_picker(Arc::new(move |_| Some(saved.clone()))).with_export_picker(Arc::new(move |_| Some(exported.clone())))
+    });
+    drag_tile_to(&mut w, "Rectangle", 4.0, 4.0);
+    crate::files::drawio_save_ui::save_as(&mut w);
+    let before = std::fs::read(&own).expect("the drawing is saved as a diagram");
+    let master = w.state().session().document().and_then(|doc| doc.masters.iter().next().map(|m| m.id)).expect("a master");
+    run_command(&mut w, "master.edit", json!({"master": master}));
+    crate::files::drawio_save_ui::export(&mut w);
+    assert!(std::fs::read(&own).unwrap() == before, "the master was written over the drawing's own file");
+    assert!(w.state().open_error().is_some_and(|e| e.contains("own file")), "{:?}", w.state().open_error());
+}
+
 /// The View tab's Export group has the same button.
 #[test]
 fn the_view_tabs_export_group_has_the_same_button() {
@@ -177,6 +197,28 @@ fn an_export_chooser_that_fails_is_said_and_does_not_look_like_cancel() {
     assert_eq!(w.state().notice(), Some("The file chooser closed."));
     assert!(w.state().open_error().is_none(), "no file was named or written");
     assert_eq!(w.state().ui_panics(), 0);
+}
+
+/// An Export dialog can still be up when a new drawing takes the place of the one it was opened for: the name was chosen for the drawing that is gone, and the new one is not written
+/// to it.
+#[test]
+fn an_export_dialog_answered_after_new_does_not_export_the_new_drawing() {
+    let dir = TempDir::new("export-after-new");
+    let target = dir.file("old.svg");
+    let (answer, waiting) = std::sync::mpsc::channel::<PathBuf>();
+    let waiting = Mutex::new(waiting);
+    let held: ExportPicker = Arc::new(move |_| waiting.lock().unwrap().recv().ok());
+    let mut w = edit_window_with([1280.0, 900.0], |app| app.with_export_picker(held));
+    let ctx = w.ctx.clone();
+    w.state_mut().export_dialog(&ctx);
+    w.rest_holding();
+    assert!(w.state().export_dialog_open());
+    key_without_waiting(&mut w, Key::N, ctrl());
+    w.rest_holding();
+    assert_eq!(w.state().window_title(), "Drawing2 - DiaCraft", "New works while the dialog is up");
+    answer.send(target.clone()).unwrap();
+    w.rest();
+    assert!(!target.exists(), "the new drawing was exported under the name chosen for the old one");
 }
 
 /// The page on view is the page written, and Export is dim where there is no dialog or no drawing.

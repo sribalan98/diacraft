@@ -7,9 +7,27 @@
 //! box of each shape (a box turned a quarter is as high as it is wide), from the waypoints and the free ends of connectors, and from the expanded box of a container; a hidden cell is in it
 //! too, so that a cell shown again is on the page.
 
+mod bounds;
+mod names;
+
+pub(in crate::model) use bounds::Bounds;
+use diacraft_doc::{Cell, MAX_NAME_CHARS, Sheet, round9};
+pub(crate) use names::Names;
+
+use crate::read::file::PageSettings;
+use crate::read::geom::{PX_PER_IN, Pt};
 
 /// Where the page's grid is and how big it is: the corner of the first tile (the origin) in px, and the size of the grid in inches.
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::model) struct Layout {
+    /// The corner of the grid's first tile, in px.
+    pub(in crate::model) origin: Pt,
+    /// The width of the grid in inches (`PageWidth`).
+    pub(in crate::model) width: f64,
+    /// The height of the grid in inches (`PageHeight`).
+    pub(in crate::model) height: f64,
+    /// `pageScale`, which is 1 when the page's tile and the drawing's are one.
+    pub(in crate::model) scale: f64,
 }
 
 /// The name a page is given before it is made unique: its `name` with a control character made a space and cut to the model's 255 characters, or `Page-N` for its
@@ -43,6 +61,8 @@ fn whole(x: f64) -> Option<i64> {
     }
 }
 
+/// The grid that covers `bounds` on a page of `settings`: one tile when there is nothing to cover.
+pub(in crate::model) fn layout(settings: &PageSettings, bounds: &Bounds) -> Layout {
     let (tw, th) = (settings.page_width * settings.page_scale, settings.page_height * settings.page_scale);
     let (across, down) = if bounds.any { (tiles(bounds.min.x, bounds.max.x, tw), tiles(bounds.min.y, bounds.max.y, th)) } else { (None, None) };
     let (fx, lx) = across.unwrap_or((0, 0));
@@ -59,3 +79,17 @@ fn whole(x: f64) -> Option<i64> {
 
 /// The sheet of a page: the page's own, with `PageWidth` and `PageHeight` of the grid and, when the drawing's tile is not the paper's, `PageScale` 1 inch and `DrawingScale` `pageScale`
 /// inches. With a scale of 1 neither is written, and the page keeps the 1 and 1 it began with.
+pub(in crate::model) fn page_sheet(base: &Sheet, layout: &Layout) -> Sheet {
+    let mut sheet = base.clone();
+    sheet.cells.put("PageWidth", Cell::inches(layout.width));
+    sheet.cells.put("PageHeight", Cell::inches(layout.height));
+    if layout.scale != 1.0 {
+        sheet.cells.put("PageScale", Cell::inches(1.0));
+        sheet.cells.put("DrawingScale", Cell::inches(layout.scale));
+    }
+    sheet
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/drawing/pages/tests.rs"]
+mod tests;

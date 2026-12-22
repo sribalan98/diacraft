@@ -8,8 +8,8 @@ use diacraft_engine::Session;
 use diacraft_testkit::theme::{ThemeXml, effect, srgb_clr};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::format::{local, number, px, render};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::formatting::shape_cells::format::{local, number, px, render};
 use crate::{blank_session, check_session, run};
 
 const CELLS: [&str; 8] = [
@@ -22,6 +22,7 @@ const CELLS: [&str; 8] = [
     "ShapeShdwScaleFactor",
     "ShapeShdwBlur",
 ];
+
 /// A theme part numbered `scheme` whose six effect entries hold an outer shadow of 3 points blur and 9 points away at 45 degrees, or none.
 fn part(scheme: u32, shadow: bool) -> ThemeXml {
     let colour = srgb_clr("203040", &[("alpha", 60_000)]);
@@ -72,7 +73,6 @@ fn look(s: &mut Session, id: u32) -> Value {
 fn themed(s: &mut Session, id: u32, cell: &str) -> bool {
     run(s, "sheet.cell", json!({"id": id, "page": 1, "cell": cell}))["formula"] == json!("THEMEVAL()")
 }
-
 
 /// What the Format Painter sends for a source: the six constants of the look and the theme link.
 fn paint_params(l: &Value, target: u32) -> Value {

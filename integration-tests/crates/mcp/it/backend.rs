@@ -3,14 +3,21 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use diacraft_mcp::test_support::Clock;
 use diacraft_mcp::{Backend, ClientConfig, ConnectError, ControlClient, DEFAULT_ADDR, connect_or_headless};
 use serde_json::{Value, json};
 
 use crate::{call, lines, talk_on, tool_json, tool_text};
+
+/// The budget of a deadline that a test's clock ends: no run waits it out.
+const HOUR: Duration = Duration::from_secs(3600);
+
+/// A budget that a test's clock does not reach.
+const FAR: Duration = Duration::from_secs(3_600_000);
 
 /// What a fake app does with one request.
 enum Act {
@@ -30,8 +37,8 @@ enum Act {
     RefusalThenClose(String),
     /// Answers with an `id` that is not the request's.
     WrongId(Value),
-    /// Sends a byte every 50 milliseconds for ten seconds, and never a whole line.
-    Trickle,
+    /// Sends a byte at a time, and never a whole line: before each byte it moves the clock on by six minutes.
+    Trickle(Arc<AtomicU64>),
 }
 
 /// A fake DiaCraft control channel (or another app's) on a free port. It answers `ui.inspect` with the app it
@@ -141,12 +148,12 @@ fn serve_connection(stream: TcpStream, seen: &Mutex<Vec<String>>, app: &Mutex<St
             Act::Raw(bytes) => (bytes, false),
             Act::RawThenClose(bytes) => (bytes, true),
             Act::Silent => continue,
-            Act::Trickle => {
+            Act::Trickle(minutes) => {
                 for _ in 0..200 {
+                    minutes.fetch_add(6, Ordering::SeqCst);
                     if writer.write_all(b"x").and_then(|()| writer.flush()).is_err() {
                         return;
                     }
-                    std::thread::sleep(Duration::from_millis(50));
                 }
                 continue;
             }
@@ -183,6 +190,25 @@ fn within<T: Send + 'static>(secs: u64, f: impl FnOnce() -> T + Send + 'static) 
 
 fn connect(app: &FakeApp) -> Result<ControlClient, ConnectError> {
     ControlClient::connect_with(&app.addr, quick())
+}
+
+/// Where a test's clock starts: a day ahead of the real time, so that a deadline that read the real time would be a day out and the call would not end.
+fn a_day_ahead() -> Instant {
+    Instant::now() + Duration::from_secs(86_400)
+}
+
+/// A clock that moves by `step` at each reading, and how often it has been read.
+fn stepping(step: Duration) -> (Clock, Arc<AtomicU32>) {
+    let begun = a_day_ahead();
+    let reads = Arc::new(AtomicU32::new(0));
+    let counted = Arc::clone(&reads);
+    (Clock::new(move || begun + step * counted.fetch_add(1, Ordering::SeqCst)), reads)
+}
+
+/// A clock that stands where a fake peer's `minutes` say.
+fn moved_by(minutes: Arc<AtomicU64>) -> Clock {
+    let begun = a_day_ahead();
+    Clock::new(move || begun + Duration::from_secs(60 * minutes.load(Ordering::SeqCst)))
 }
 
 // ---------- the limits ----------
@@ -385,23 +411,35 @@ fn connect_to_nothing_is_refused() {
 fn a_silent_peer_is_refused_in_time() {
     let silent = FakeApp::with("diacraft", |_, _| Some(Act::Silent));
     let addr = silent.addr.clone();
-    let start = Instant::now();
-    let refused = within(20, move || ControlClient::connect_with(&addr, quick()).err());
-    assert!(matches!(refused, Some(ConnectError::Refused(_))), "{refused:?}");
-    // A hang guard: the deadline is 400 ms, and a client that waited on a silent peer would not come back at all.
-    assert!(start.elapsed() < Duration::from_secs(30), "took {:?}", start.elapsed());
+    // The clock ends the hour's budget: half of it a reading makes the first look for the answer the deadline's own tick.
+    let config = ClientConfig { probe: HOUR, ..quick() };
+    let (clock, _) = stepping(HOUR / 2);
+    let refused = within(20, move || ControlClient::connect_with_clock(&addr, config, clock).err());
+    assert!(matches!(&refused, Some(ConnectError::Refused(why)) if why.contains("no answer in time")), "{refused:?}");
+}
+
+#[test]
+fn a_deadline_does_not_end_a_call_before_its_tick() {
+    let app = FakeApp::start("diacraft");
+    // An eighth of the budget a reading: the question and a call are each answered well inside their hour.
+    let config = ClientConfig { probe: HOUR, reply: HOUR, ..quick() };
+    let (clock, _) = stepping(HOUR / 8);
+    let mut client = ControlClient::connect_with_clock(&app.addr, config, clock).expect("the answer comes before the tick");
+    assert_eq!(client.call("engine.commands", &json!({})), Ok(json!([])));
 }
 
 #[test]
 fn a_peer_that_trickles_cannot_hold_the_client() {
-    // A byte every 50 ms never lets a read time out, so only a limit on the whole wait stops this.
-    let slow = FakeApp::with("diacraft", |_, _| Some(Act::Trickle));
+    // A byte at a time never lets a read time out, so only a limit on the whole wait stops this. The peer moves the clock six minutes
+    // for each byte, so the hour's budget is spent after ten.
+    let minutes = Arc::new(AtomicU64::new(0));
+    let moved = Arc::clone(&minutes);
+    let slow = FakeApp::with("diacraft", move |_, _| Some(Act::Trickle(Arc::clone(&moved))));
     let addr = slow.addr.clone();
-    let start = Instant::now();
-    let refused = within(20, move || ControlClient::connect_with(&addr, quick()).err());
-    assert!(matches!(refused, Some(ConnectError::Refused(_))), "{refused:?}");
-    // A hang guard: the deadline is 400 ms, and a trickle with no limit on the whole wait would not end.
-    assert!(start.elapsed() < Duration::from_secs(30), "a byte every 50 ms held the client for {:?}", start.elapsed());
+    let config = ClientConfig { probe: HOUR, ..quick() };
+    let clock = moved_by(minutes);
+    let refused = within(20, move || ControlClient::connect_with_clock(&addr, config, clock).err());
+    assert!(matches!(&refused, Some(ConnectError::Refused(why)) if why.contains("no answer in time")), "{refused:?}");
 }
 
 /// A fake app that says who it is and then takes what it is sent 8 KiB at a time, one chunk a second, and never answers.
@@ -432,18 +470,23 @@ fn slow_reader_app() -> String {
 
 #[test]
 fn a_peer_that_reads_slowly_cannot_hold_the_client_while_it_sends() {
-    // The largest request the app reads is 4 MiB, more than the sockets hold. A peer that takes it 8 KiB a second keeps every
-    // write making progress, so a limit on each write never fires, and sending the rest would take minutes: only one budget for
-    // sending and waiting together stops this. (3 seconds here; the default is 90.)
+    // The largest request the app reads is 4 MiB, more than the sockets hold. A peer that takes it 8 KiB a second keeps a write
+    // making progress, so a limit on each write never fires, and sending the rest would take minutes: only one budget for sending
+    // and waiting together stops this. That budget is an hour here, and each reading of the clock moves it by all of the hour but
+    // 20 ms: the first write is given the 20 ms that are left, and the look before the next one finds the tick.
     let addr = slow_reader_app();
-    let config = ClientConfig { reply: Duration::from_secs(3), ..quick() };
-    let mut client = ControlClient::connect_with(&addr, config).unwrap();
+    let config = ClientConfig { probe: FAR, reply: HOUR, ..quick() };
+    let (clock, reads) = stepping(HOUR - Duration::from_millis(20));
+    let mut client = ControlClient::connect_with_clock(&addr, config, clock).unwrap();
     let request = json!({"command": "page.rename", "params": {"id": 1, "name": "x".repeat(4 * 1024 * 1024 - 1024)}});
-    let start = Instant::now();
+    let before = reads.load(Ordering::SeqCst);
     let error = within(30, move || client.call("engine.execute", &request).unwrap_err());
-    // A hang guard: the budget is 3 s, and sending the 4 MiB at 8 KiB a second would take minutes.
-    assert!(start.elapsed() < Duration::from_secs(60), "a peer reading 8 KiB a second held the client for {:?}", start.elapsed());
-    assert!(error.contains("may have completed"), "{error}");
+    assert!(error.contains("in time") && error.contains("may have completed"), "{error}");
+    // Linux takes the request in part, so the time to send it runs out and no wait for an answer begins. Other systems may take it whole.
+    if cfg!(target_os = "linux") {
+        assert!(error.contains("did not take the request in time"), "{error}");
+        assert_eq!(reads.load(Ordering::SeqCst) - before, 3, "the budget's start, and a look before each of two writes");
+    }
 }
 
 #[test]
@@ -496,11 +539,8 @@ fn a_peer_that_does_not_speak_json_is_refused() {
 fn an_endless_reply_is_cut_off() {
     let endless = FakeApp::with("diacraft", |_, _| Some(Act::Raw(vec![b'x'; 64 * 1024])));
     let config = ClientConfig { max_reply: 1024, ..quick() };
-    let start = Instant::now();
     let Err(ConnectError::Refused(why)) = ControlClient::connect_with(&endless.addr, config) else { panic!("expected a refusal") };
     assert!(why.contains("longer than"), "{why}");
-    // A hang guard: the reply is cut at 1 KiB, and an endless one would not end.
-    assert!(start.elapsed() < Duration::from_secs(30));
 
     // After the handshake, in a call: the call fails, and says it may have run.
     let big = FakeApp::with("diacraft", |m, _| (m == "engine.execute").then(|| Act::Raw(vec![b'y'; 64 * 1024])));
@@ -512,12 +552,12 @@ fn an_endless_reply_is_cut_off() {
 #[test]
 fn a_reply_that_never_comes_is_an_error_that_says_it_may_have_run() {
     let slow = FakeApp::with("diacraft", |m, _| (m == "engine.execute").then_some(Act::Silent));
-    let mut client = connect(&slow).unwrap();
-    let start = Instant::now();
+    // The clock ends the reply's hour, at the first look for the answer. The question's budget is far off.
+    let config = ClientConfig { probe: FAR, reply: HOUR, ..quick() };
+    let (clock, _) = stepping(HOUR / 2);
+    let mut client = ControlClient::connect_with_clock(&slow.addr, config, clock).unwrap();
     let error = within(20, move || client.call("engine.execute", &json!({"command": "x"})).unwrap_err());
-    assert!(error.contains("may have completed"), "{error}");
-    // A hang guard: the reply deadline is 400 ms, and a reply that never comes would not end the call.
-    assert!(start.elapsed() < Duration::from_secs(30), "took {:?}", start.elapsed());
+    assert!(error.contains("no answer in time") && error.contains("may have completed"), "{error}");
 }
 
 #[test]

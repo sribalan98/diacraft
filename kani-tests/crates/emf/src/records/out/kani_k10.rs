@@ -1,3 +1,11 @@
+//! Kani proof that the EMF writer's budget ([`Out`]) holds its caps: from **any** counts within them, one charge of any size leaves every count of
+//! points, work and records within its cap, and none wraps. One step from any state stands for every sequence of charges.
+//!
+//! The states and the charges (`any_out`, `any_charge`) come from `records/kani_k10.rs`, which proves when a charge is refused and what it adds.
+
+use super::*;
+use crate::records::kani_k10::{Counts, any_charge, any_out, charge, counts};
+
 /// Every count within its cap.
 fn caps_kept(c: &Counts) -> bool {
     c.points <= MAX_POINTS
@@ -34,3 +42,4 @@ fn no_charge_passes_a_cap_or_wraps_a_count() {
     kani::cover!(ok & (after.points == MAX_POINTS), "a charge that ends exactly at the points cap");
     kani::cover!(ok & (after.plus_reader_work == READER_WORK), "a charge that ends exactly at the reader's work cap");
     kani::cover!(!ok & before.refused.is_none(), "a charge that passes a cap");
+}

@@ -1,3 +1,13 @@
+//! What the document holds that the reader rebuilds from the native parts: the document's sheet, each page's id, name and sheet, and each style sheet's.
+
+use crate::ext::docfile::LAYOUT_SIZE_CELLS;
+use crate::ext::docfile::NativePage;
+use crate::ext::docfile::NativeStyle;
+use crate::ext::docfile::sorted_copies;
+use crate::write::Structure;
+use diacraft_doc::{Document, Sheet};
+use std::sync::Arc;
+
 /// What the document holds that the reader rebuilds from the native parts: the document's sheet, each page's id, name and sheet, and each style sheet's. The writer
 /// compares the model with it to say what the document file holds.
 #[derive(Clone, Debug, Default)]
@@ -62,6 +72,7 @@ impl Native {
                         }
                     }
                 }
+                // A page on a master page of its background page takes the margins and the orientation of that master page's layout from the markup, not its own: its own then ride in
                 // its entry, and one it has none of is gone.
                 if let Some(paper) = entries.papers.get(&at) {
                     let given = match *paper {
@@ -76,6 +87,7 @@ impl Native {
                 NativePage { id, name_u, sheet }
             })
             .collect();
+        let styles = styles_after(&self.styles, doc);
         Native {
             sheet: Arc::clone(&self.sheet),
             pages,
@@ -96,10 +108,44 @@ impl PartialEq for Native {
 
 impl Eq for Native {}
 
+/// A style sheet the model has that the file lacks is written as an empty common style (`write/splice/styles/newstyles.rs`): the file's markup alone gives it its links, and
+/// the document file carries the rest of the sheet.
+fn styles_after(styles: &[NativeStyle], doc: &Document) -> Vec<NativeStyle> {
+    let mut styles = styles.to_vec();
+    truncate_styles(&mut styles, doc);
+    let from = styles.len();
+    let mut taken = taken_style_names(&styles);
+    let names = model_style_names(doc, from, &mut taken);
+    let places = style_places(doc);
     for (offset, (at, style)) in doc.styles.iter().enumerate().skip(from).enumerate() {
         let name = style.name_u.as_deref().and_then(|_| names.get(offset)).cloned();
+        let sheet = Sheet { links: crate::write::splice::styles::newstyles::markup_links(doc, at, &places), ..Sheet::default() };
         styles.push(NativeStyle { name_u: name.map(|n| Arc::from(n.as_str())), sheet: Arc::new(sheet) });
     }
+    styles
+}
+
+/// A style sheet of the file that the model no longer has is taken out of the file by the save (`write/splice/styles/newstyles.rs`): the markup after the save does not hold it.
+fn truncate_styles(styles: &mut Vec<NativeStyle>, doc: &Document) {
+    styles.truncate(doc.styles.len());
+}
+
+/// The names the new ones are written under (the model writer's, which are the name of the `NameU` where that is free and another where it is not) and the links the markup gives them: a style
+/// whose links the markup can say (one style before it) has them as they are, and any other has the parent of its first link, the true ones riding in the entry.
+fn taken_style_names(styles: &[NativeStyle]) -> std::collections::HashSet<String> {
+    styles.iter().filter_map(|s| s.name_u.as_deref().map(str::to_owned)).collect()
+}
+
+/// (The probes were charged by the plan, which made the same names.)
+fn model_style_names(doc: &Document, from: usize, taken: &mut std::collections::HashSet<String>) -> Vec<String> {
+    crate::write::splice::styles::newstyles::model_names(doc, from, taken, &mut 0)
+}
+
+/// (A model whose `ID`s cannot be mapped is refused by the plan of the styles, which asks for the same map.)
+fn style_places(doc: &Document) -> std::collections::HashMap<u32, usize> {
+    crate::write::splice::styles::newstyles::places_of(doc).unwrap_or_default()
+}
+
 /// Puts on `sheet` the margins and the print orientation `given` holds, and takes off those it holds none of: the page cells of a page layout but its width and height.
 fn take_paper(sheet: &mut Arc<Sheet>, given: &Sheet) {
     for &name in crate::write::PAGE_CELL_NAMES.iter().skip(LAYOUT_SIZE_CELLS) {
@@ -120,3 +166,6 @@ fn take_paper(sheet: &mut Arc<Sheet>, given: &Sheet) {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/ext/docfile/native/tests.rs"]
+mod tests;

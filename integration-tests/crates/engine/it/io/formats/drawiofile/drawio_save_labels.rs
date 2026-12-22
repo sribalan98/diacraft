@@ -9,9 +9,9 @@ use diacraft_engine::draw::{copy_diagram, move_shapes, text_block_place};
 use diacraft_testkit::mxfile::{ROOT_CELLS, mxfile};
 use serde_json::json;
 
-use crate::drawio_save_shapes::{attr, cell, key_of, reopen, save, style_of};
-use crate::native_common::Dir;
+use crate::io::formats::drawiofile::drawio_save_shapes::{attr, cell, key_of, reopen, save, style_of};
 use crate::run;
+use crate::support::native_common::Dir;
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the files
 

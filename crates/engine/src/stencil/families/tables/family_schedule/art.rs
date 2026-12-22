@@ -91,6 +91,7 @@ fn colour(rgb: (u8, u8, u8)) -> Cell {
 }
 
 /// The picture of the mark `kind`: its paths and the colour of their fill.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 fn picture(kind: &str) -> (Vec<Path>, (u8, u8, u8)) {
     match kind {
         "clock" => (vec![ellipse((0.5, 0.5), 0.48, 0.48), polyline(&[(0.5, 0.82), (0.5, 0.5), (0.74, 0.38)])], PAPER),

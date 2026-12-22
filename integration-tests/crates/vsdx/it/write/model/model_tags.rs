@@ -1,6 +1,6 @@
-//! ODF's markup and a newer build's, held inside a shape's text, are never written into a VSDX `Text` (the native-format design's §3.2).
+//! ODF's markup and a newer build's, held inside a shape's text, are never written into a VSDX `Text`.
 //!
-//! Nothing fills `TextPart::OdfRaw` and `TextPart::NativeRaw` yet (do); the writer already leaves them out, so that
+//! Nothing fills `TextPart::OdfRaw` and `TextPart::NativeRaw` yet (a later change fills them); the writer already leaves them out, so that
 //! the day they are filled no VSDX file carries markup of another format. Tests may unwrap and panic.
 
 use std::sync::Arc;
@@ -29,8 +29,8 @@ fn held_odf_and_native_markup_is_not_written_into_a_vsdx_text() {
     let doc = DocBuilder::new().page(1, PageBuilder::new().shape(ShapeBuilder::new(1).text_parts(parts))).build();
     let written = write_with(&doc, None, &WriteOptions { now: Some(1_700_000_000), ..WriteOptions::default() }).unwrap();
 
-    // No part that says what the drawing is holds either marker, and the VSDX one is there: the markup of the other format is not written into a text. It rides in DiaCraft's own parts
-    // Which a program that does not know them ignores.
+    // No part that says what the drawing is holds either marker, and the VSDX one is there: the markup of the other format is not written into a text. It rides in DiaCraft's own parts,
+    // which a program that does not know them ignores.
     let package = Package::read(&written.bytes, &Limits::default()).unwrap();
     let holds = |part: &str, marker: &str| package.part(part).is_some_and(|bytes| bytes.windows(marker.len()).any(|w| w == marker.as_bytes()));
     let in_the_drawing = |marker: &str| {

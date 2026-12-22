@@ -142,7 +142,7 @@ impl<'a> Parser<'a> {
         {
             return Ok(Some(Expr::Number(Number::Measured { value, unit: Unit::Date, power: Some(power) })));
         }
-        // A number and a code of the 192 of after it, with a blank or none (`12.5USD`, `5 USD`, as a
+        // A number and a code of the 192 of after it, with a blank or none (`12.5USD`, `5 USD`: as a
         // unit takes one). The letters are taken whole and in capitals (a literal does not ignore case), so `12.5EURO` and
         // `12.5eur` are not one. No code is a unit (checked by a test), so a unit read first never hides a code. Any other three
         // letters are no literal, and the number stands alone with a name after it, which is no operator.
@@ -321,4 +321,5 @@ fn number_len(bytes: &[u8]) -> (usize, bool) {
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/formula/src/parser/number/kani_proofs.rs"]
 mod kani_proofs;

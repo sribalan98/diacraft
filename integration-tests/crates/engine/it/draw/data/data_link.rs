@@ -8,8 +8,8 @@ use diacraft_doc::{CellAddr, CellEdit, RawAttrs, RowKey, SheetRef, Value, WriteO
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::doc;
-use crate::shapedata::{define, refused, shape, value_of};
+use crate::draw::data::shapedata::{define, refused, shape, value_of};
+use crate::draw::shapes::edit::doc;
 use crate::{blank_session, run, snapshot};
 
 fn cells(texts: &[&str]) -> Vec<Option<Box<str>>> {
@@ -226,7 +226,7 @@ fn the_link_replace_rule_is_prompt_until_it_is_set() {
     );
     let answer = run(&mut s, "data.set", json!({"set": set, "replace_links": "never"}));
     assert_eq!(answer["sets"][0]["settings"]["replace_links"], json!("never"));
-    // The name the census read after a change of the rule.
+    // The name after a change of the rule.
     assert_eq!(snapshot(&s).next_undo.as_deref(), Some("Data Properties"));
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(sets(&mut s)[0]["settings"]["replace_links"], json!("prompt"));
@@ -389,7 +389,7 @@ fn a_drawing_holds_at_most_64_data_sets() {
     assert_eq!(&sets, d.data_sets.as_ref());
 }
 
-// ----: the keys of Types and Units ---------------------------------------------------------------------------
+// ---- the keys of Types and Units ---------------------------------------------------------------------------
 
 /// A data set of four string columns and one row; its id.
 fn typed_set() -> NewDataSet {

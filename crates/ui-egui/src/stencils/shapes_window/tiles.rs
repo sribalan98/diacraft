@@ -1,5 +1,53 @@
+//! The gallery of master tiles and its phases.
+
+use std::collections::HashMap;
+
+use diacraft_engine::stencil::store::LoadState;
+use egui::{Rect, Sense, Stroke, Ui, pos2, vec2};
+
+use super::scrollbar;
+use super::{GUTTER, PAD, Section, TILE_GAP, TILE_SIDE, fold_results, gallery_message, name_counts, sections, single_line, tile_grid};
+use crate::app::DiacraftApp;
+use crate::stencils::{Kind, StencilInfo};
+use crate::window::theme::{self, Tokens};
+
+#[derive(Clone, Copy)]
+struct TileGrid {
+    width: f32,
+    inset: f32,
+    side: f32,
+    columns: usize,
+}
+
+#[derive(Default)]
+struct QuickMark {
+    end: Option<f32>,
+    tiles: Vec<Rect>,
+}
+
+/// The parts of the gallery for one frame.
+pub(super) struct GalleryLayout<'a> {
+    parts: Vec<Section<'a>>,
+    total: usize,
+    names: HashMap<&'a str, usize>,
+    area: Rect,
+    scroll: egui::ScrollArea,
+}
+
+impl DiacraftApp {
+    /// A stencil whose file is on its way, or could not be had, shows its title and no tile: there is nothing to drag. → whether it showed it.
+    pub(super) fn waiting_for_stencil_file(&mut self, ui: &mut Ui, t: &Tokens, width: f32, stencil: &StencilInfo) -> bool {
+        let file = self.stencil_file_of_pane(stencil);
+        if file == LoadState::Ready {
+            return false;
+        }
         self.ui.stencils.zones = None;
         self.waiting_gallery(ui, t, width, stencil, &file);
+        true
+    }
+
+    /// The results are not narrowed by name: they matched on words of the names and of the search words.
+    pub(super) fn gallery_layout<'a>(&mut self, ui: &mut Ui, width: f32, stencil: &'a StencilInfo) -> GalleryLayout<'a> {
         let query = if stencil.kind == Kind::Search { String::new() } else { self.ui.stencils.filter.to_lowercase() };
         let mut parts = sections(stencil, &query);
         if stencil.kind == Kind::Search
@@ -23,6 +71,12 @@
         if std::mem::take(&mut self.ui.stencils.reset_scroll) {
             scroll = scroll.vertical_scroll_offset(0.0);
         }
+        GalleryLayout { parts, total, names, area, scroll }
+    }
+
+    /// Where the gallery's rows begin: how far it is scrolled.
+    pub(super) fn show_gallery<'a>(&mut self, ui: &mut Ui, t: &Tokens, width: f32, stencil: &StencilInfo, gallery: GalleryLayout<'a>) {
+        let GalleryLayout { parts, total, names, area, scroll } = gallery;
         let mut rows_top = area.top();
         let notes: Vec<String> = match (stencil.kind, self.ui.stencils.search.as_ref()) {
             (Kind::Search, Some(found)) => found.notes.clone(),
@@ -48,6 +102,15 @@
             // A real panel fits a 72-point square. Even an artificially narrower surface keeps
             // all cards equally square, instead of stretching or sizing them from their labels.
             let (side, columns) = tile_grid(usable_width, total);
+            let grid = TileGrid { width, inset, side, columns };
+            let top = ui.cursor().top();
+            let mut quick = QuickMark::default();
+            for part in &parts {
+                self.gallery_part_header(ui, t, width, inset, part, &mut quick);
+                if part.masters.is_empty() {
+                    continue;
+                }
+                self.gallery_tiles(ui, t, grid, part, &names, &mut quick);
                 if let Some(stencil) = part.more {
                     self.more_results_row(ui, t, width, inset, stencil);
                 }
@@ -57,11 +120,13 @@
                 ui.add_space(6.0);
             }
             // Where a master let go inside the window changes its group: above the divider it becomes a Quick Shape, below it is one no more.
+            if let Some(divider) = quick.end.filter(|_| stencil.kind == Kind::Normal) {
                 let clip = area.intersect(ui.clip_rect());
                 zones = Some(crate::state::Zones {
                     stencil: stencil.id.clone(),
                     quick: clip.intersect(clip.with_min_y(top).with_max_y(divider)),
                     rest: clip.intersect(clip.with_min_y(divider)),
+                    tiles: quick.tiles,
                 });
             }
         });
@@ -76,11 +141,15 @@
                 ui.ctx().request_repaint();
             }
         }
+    }
+
+    fn gallery_part_header(&mut self, ui: &mut Ui, t: &Tokens, width: f32, inset: f32, part: &Section<'_>, quick: &mut QuickMark) {
         if part.divider {
             // The divider between the Quick Shapes and the rest: a thin line, with room above and below.
             let (area, _) = ui.allocate_exact_size(vec2(width, 13.0), Sense::hover());
             ui.painter().hline(area.left() + inset..=area.right() - inset, area.center().y, Stroke::new(1.0, t.separator));
             self.note("shapes.quickDivider", area, true);
+            quick.end = Some(area.center().y);
         }
         if let Some(heading) = part.heading {
             let (area, _) = ui.allocate_exact_size(vec2(width, 22.0), Sense::hover());
@@ -105,14 +174,32 @@
             self.note("shapes.quickHint", area, true);
             self.illustration(ui, crate::Asset::EmptyQuickShapes, 64.0, t);
         }
+    }
+
+    fn gallery_tiles(&mut self, ui: &mut Ui, t: &Tokens, grid: TileGrid, part: &Section<'_>, names: &HashMap<&str, usize>, quick: &mut QuickMark) {
+        for row in part.masters.chunks(grid.columns) {
             self.ui.stencils.pane.grid.row(row.iter().map(|m| m.key()));
         }
+        let rows = part.masters.len().div_ceil(grid.columns);
         // The room under the tiles: a little before More results, which has its own under it.
         let under = if part.more.is_some() { TILE_GAP } else { PAD };
+        let (area, _) = ui.allocate_exact_size(vec2(grid.width, rows as f32 * (grid.side + TILE_GAP) - TILE_GAP + under), Sense::hover());
         for (i, master) in part.masters.iter().enumerate() {
             let r = Rect::from_min_size(
+                pos2(
+                    area.left() + grid.inset + (i % grid.columns) as f32 * (grid.side + TILE_GAP),
+                    area.top() + (i / grid.columns) as f32 * (grid.side + TILE_GAP),
+                ),
+                vec2(grid.side, grid.side),
+            );
+            if part.quick {
+                quick.tiles.push(r);
             }
             let unique_name = names.get(master.name.as_str()) == Some(&1);
             self.master_tile(ui, t, r, master, unique_name, part.quick);
         }
         if part.quick {
+            quick.end = Some(area.bottom() - PAD);
+        }
+    }
+}

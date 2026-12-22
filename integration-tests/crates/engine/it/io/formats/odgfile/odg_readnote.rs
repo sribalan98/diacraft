@@ -1,11 +1,11 @@
 //! What the `.odg` reader does not keep is said when the file opens, and what it can keep comes back from the plain visit (`.odg` to `.diacraft` to `.odg`).
 //! The after-save check compares the drawing with the file a save writes, so whatever the reader drops before the drawing exists is invisible to it: the open must say it, with a count, or the
 //! visit must write it back. Every file is built in code, by hand from the OASIS ODF 1.4 standard (Part 3: `style:master-page` §16.9, `style:font-face` §16.23, the text properties §16.29 and
-//! the drawing shapes §10.3); only the classes and counts of the gate's sample-file check crossed (GATE.ea42).
+//! the drawing shapes §10.3); only the classes and counts of the gate's sample-file check crossed.
 
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, opened};
+use crate::support::native_common::{Dir, opened};
 
 /// The namespaces of the parts' roots, LibreOffice's extension among them.
 const NS: &str = concat!(
@@ -61,8 +61,8 @@ impl Drawing {
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-styles {NS} office:version=\"1.3\"><office:font-face-decls>{}</office:font-face-decls><office:styles>{}</office:styles><office:automatic-styles>{}</office:automatic-styles><office:master-styles>{LAYERS}{}</office:master-styles></office:document-styles>",
             self.faces_styles, self.common, self.auto_styles, self.masters
         );
-        crate::odg_build::package(
-            crate::odg_build::DRAWING,
+        crate::support::odg_build::package(
+            crate::support::odg_build::DRAWING,
             vec![("content.xml".to_owned(), content.into_bytes()), ("styles.xml".to_owned(), styles.into_bytes())],
         )
     }
@@ -128,11 +128,9 @@ fn automatic(part: &str) -> &str {
 
 // ---------------------------------------------------------------------------------------------------------------------- master pages (kept)
 
-/// **Every master page comes back with what it holds** (GATE.ea42: master pages and page layouts lost in 27 files of the plain visit). The reader held a master page only as the pages on it
-/// held it: one that no page names was lost, the children of the others (LibreOffice's theme, the notes) were held in the document's data and then not written, and a master page's drawing-page
-/// style, which `styles.xml` holds, was written into `content.xml`, where the master page does not find it (its background was lost). Now a master page that holds no shape is kept whole and
-/// written back, and a drawing-page style goes in the part of what names it. Red on main (770a162c): the master page `Unused` is not in the file, `Default` has no children, and `Mdp1` is
-/// not among `styles.xml`'s automatic styles.
+/// **Every master page comes back with what it holds**: a master page that holds no shape is kept whole and written back, its children (LibreOffice's theme, the notes) are kept, and a master page's drawing-page
+/// style goes in `styles.xml`, where the master page finds it: the master page `Unused` is in the file, `Default` has its children, and `Mdp1` is
+/// among `styles.xml`'s automatic styles.
 #[test]
 fn master_pages_and_their_styles_come_back_from_the_plain_visit() {
     let mut d = Drawing::new();
@@ -147,7 +145,7 @@ fn master_pages_and_their_styles_come_back_from_the_plain_visit() {
     let d = d.page("Default", &rect("A", 1.0)).page("Wide", &rect("B", 4.0));
     let source = d.bytes();
     let (back, said) = visit(&source);
-    let styles = crate::odg_build::part_of(&back, "styles.xml");
+    let styles = crate::support::odg_build::part_of(&back, "styles.xml");
     let masters = elements(&styles, "style:master-page");
     assert_eq!(masters.len(), 3, "{masters:#?}");
     let named = |name: &str| {
@@ -167,7 +165,7 @@ fn master_pages_and_their_styles_come_back_from_the_plain_visit() {
     // The drawing-page style of a master page is `styles.xml`'s, where the master page finds it, and the page's own is `content.xml`'s.
     assert!(automatic(&styles).contains(r#"<style:style style:name="Mdp1" style:family="drawing-page">"#), "{}", automatic(&styles));
     assert!(automatic(&styles).contains(r##"draw:fill-color="#ffffcc""##));
-    let content = crate::odg_build::content_of(&back);
+    let content = crate::support::odg_build::content_of(&back);
     assert!(automatic(&content).contains(r#"style:name="dp1""#), "{}", automatic(&content));
     assert!(!automatic(&content).contains(r#"style:name="Mdp1""#), "{}", automatic(&content));
     // Both layouts are there, and nothing of the master pages is left unwritten: the save says no piece of the containers' markup is left out.
@@ -187,17 +185,17 @@ fn a_second_visit_writes_the_master_pages_the_first_wrote() {
     d.masters.push_str(r#"<style:master-page style:name="Unused" style:page-layout-name="PM1"><presentation:notes/></style:master-page>"#);
     let (first, _) = visit(&d.page("Default", &rect("A", 1.0)).bytes());
     let (second, _) = visit(&first);
-    let masters = |b: &[u8]| elements(&crate::odg_build::part_of(b, "styles.xml"), "style:master-page");
+    let masters = |b: &[u8]| elements(&crate::support::odg_build::part_of(b, "styles.xml"), "style:master-page");
     assert_eq!(masters(&first), masters(&second));
     assert_eq!(masters(&first).len(), 2, "{:#?}", masters(&first));
 }
 
 // ---------------------------------------------------------------------------------------------------------------------- style properties (kept)
 
-/// **A style's second spelling of a font and the type of a line that is off come back** (GATE.ea42: style properties lost in 423 files). The cells read `style:font-name` and
-/// `fo:font-family` into one `Font` (and the Asian and complex pairs likewise), and a line's style and type into one flag; a copy wrote the face's name alone, and a line that is off with no
-/// type: `fo:font-family="'Liberation Sans'"` beside its name and `style:text-line-through-type="none"`, which LibreOffice writes in its default styles, were lost on every copy. They are
-/// held beside the cells now, stamped by them, as the file's other spellings are. Red on main (770a162c): none of the six attributes is in the visited style.
+/// **A style's second spelling of a font and the type of a line that is off come back**. The cells read `style:font-name` and
+/// `fo:font-family` into one `Font` (and the Asian and complex pairs likewise), and a line's style and type into one flag. They are
+/// held beside the cells, stamped by them, as the file's other spellings are; all six attributes (such as `fo:font-family="'Liberation Sans'"` beside its name and
+/// `style:text-line-through-type="none"`, which LibreOffice writes in its default styles) are in the visited style.
 #[test]
 fn a_style_s_font_family_and_line_types_come_back_from_the_plain_visit() {
     let text = concat!(
@@ -228,13 +226,13 @@ fn a_style_s_font_family_and_line_types_come_back_from_the_plain_visit() {
         r#"style:text-line-through-type="none""#,
         r#"style:text-underline-type="none""#,
     ];
-    let styles = crate::odg_build::part_of(&back, "styles.xml");
+    let styles = crate::support::odg_build::part_of(&back, "styles.xml");
     let standard = elements(&styles, "style:style").into_iter().find(|s| s.contains(r#"style:name="standard""#)).unwrap();
     for attribute in attributes {
         assert!(standard.contains(attribute), "the common style holds {attribute}: {standard}");
     }
     // The run's automatic style, whatever it is called now: the one the span names.
-    let content = crate::odg_build::content_of(&back);
+    let content = crate::support::odg_build::content_of(&back);
     let span = content.find("<text:span text:style-name=\"").map(|at| &content[at + 28..]).unwrap();
     let name = &span[..span.find('"').unwrap()];
     let run = elements(&content, "style:style").into_iter().find(|s| s.contains(&format!(r#"style:name="{name}""#))).unwrap();
@@ -243,8 +241,8 @@ fn a_style_s_font_family_and_line_types_come_back_from_the_plain_visit() {
     }
 }
 
-/// **The held spellings are no stale value**: a run whose font is changed after the open is written with the new face's name and without the old family, since the stamp of its `Font` cell no
-/// longer holds; a run left as it was keeps its family.
+/// **The held spellings are no stale value**: a run whose font is changed after the open is written with the new face's name and without the old family, since the stamp of its `Font` cell has
+/// changed; a run left as it was keeps its family.
 #[test]
 fn a_font_family_held_beside_its_cell_goes_when_the_font_is_changed() {
     let faces = concat!(
@@ -263,7 +261,7 @@ fn a_font_family_held_beside_its_cell_goes_when_the_font_is_changed() {
     let mut s = opened(&dir.path("b.diacraft"));
     s.execute("text.format", &json!({ "ids": [1], "font": "DejaVu Sans" })).unwrap();
     s.execute("file.save_as", &json!({ "path": dir.path("c.odg") })).unwrap();
-    let content = crate::odg_build::content_of(&dir.read("c.odg"));
+    let content = crate::support::odg_build::content_of(&dir.read("c.odg"));
     assert!(content.contains(r#"style:font-name="DejaVu Sans""#), "{content}");
     assert!(!content.contains(r#"fo:font-family="'Liberation Sans'""#), "{content}");
 }
@@ -272,9 +270,8 @@ fn a_font_family_held_beside_its_cell_goes_when_the_font_is_changed() {
 
 /// **The open names what the drawing does not hold, a line for each class with its count**, first among its warnings, and a drawing that holds all of its file is told
 /// nothing: a shape of the kind kept only as a placeholder (a form control: a copy writes it as a plain shape; a dimension line, a callout and a 3-D scene are written again as their own
-/// elements, and are not counted), a font declaration that repeats a
-/// name the other part declares otherwise, and a default tab distance (no copy writes `DefaultTabStop`). A frame that holds an object is a frame still, and is not counted. Red on main
-/// (770a162c): the open lists no such line.
+/// elements and are not counted), a font declaration that repeats a name the other part declares otherwise, and a default tab distance (no copy
+/// writes `DefaultTabStop`). A frame that holds an object is a frame still, and is not counted.
 #[test]
 fn the_open_names_what_the_drawing_does_not_hold_a_line_for_each_class() {
     let mut d = Drawing::new();
@@ -311,7 +308,7 @@ fn the_open_names_what_the_drawing_does_not_hold_a_line_for_each_class() {
     assert!(!clean.iter().any(|w| w == diacraft_odg::NOT_KEPT_HEAD), "{clean:?}");
 }
 
-/// **What the open names is what a copy is without** (the note's words are true): after the plain visit the form control is no longer an element of its kind, the
+/// **What the open names is what a copy is without** (the note's words are true): after the plain visit the form control is a plain shape, the
 /// default tab distance is gone and the shape in a hyperlink is over the shape that was over it, while a save into the file itself keeps them all.
 #[test]
 fn what_the_open_names_is_what_a_copy_is_without_and_a_save_into_the_file_keeps() {
@@ -324,10 +321,10 @@ fn what_the_open_names_is_what_a_copy_is_without_and_a_save_into_the_file_keeps(
     let link = r#"<draw:a xlink:href="https://example.org/" xlink:type="simple"><draw:rect draw:style-name="gr1" draw:layer="layout" draw:name="L" svg:x="5cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"/></draw:a>"#;
     let source = d.page("Default", &format!("{link}{}{objects}", rect("A", 1.0))).bytes();
     let (back, _) = visit(&source);
-    let all = format!("{}{}", crate::odg_build::content_of(&back), crate::odg_build::part_of(&back, "styles.xml"));
+    let all = format!("{}{}", crate::support::odg_build::content_of(&back), crate::support::odg_build::part_of(&back, "styles.xml"));
     assert!(!all.contains("<draw:control") && !all.contains("tab-stop-distance"), "the copy is without them");
     // The hyperlink's shape, first on the page, is written after the shapes the model holds: over them.
-    let content = crate::odg_build::content_of(&back);
+    let content = crate::support::odg_build::content_of(&back);
     assert!(content.find("<draw:a ").unwrap() > content.find(r#"draw:name="A""#).unwrap(), "{content}");
     let (said, _) = open_says(&source);
     assert!(said.iter().any(|w| w == "1 shape in a hyperlink, which a copy writes over the shapes that were over it"), "{said:?}");
@@ -350,8 +347,8 @@ fn what_the_open_names_is_what_a_copy_is_without_and_a_save_into_the_file_keeps(
     s.execute("shape.move", &json!({ "ids": [a], "dx": 0.5, "dy": 0.0 })).unwrap();
     s.execute("file.save", &json!({})).unwrap();
     let saved = dir.read("a.odg");
-    let all = format!("{}{}", crate::odg_build::content_of(&saved), crate::odg_build::part_of(&saved, "styles.xml"));
+    let all = format!("{}{}", crate::support::odg_build::content_of(&saved), crate::support::odg_build::part_of(&saved, "styles.xml"));
     assert!(all.contains("<draw:control") && all.contains(r#"style:tab-stop-distance="1.25cm""#), "a save into the file keeps them");
-    let content = crate::odg_build::content_of(&saved);
+    let content = crate::support::odg_build::content_of(&saved);
     assert!(content.find("<draw:a ").unwrap() < content.find(r#"draw:name="A""#).unwrap(), "and the hyperlink's place: {content}");
 }

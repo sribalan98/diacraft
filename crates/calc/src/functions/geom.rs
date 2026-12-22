@@ -9,45 +9,25 @@
 //! to the target frame; the groups the two chains share are left out, so no rounding comes in from them. Every length is in internal
 //! inches and every angle in radians, whatever unit shows.
 
+mod frame;
+mod step;
+
 use std::f64::consts::PI;
 
 use diacraft_doc::{CellAddr, Owner, ShapeRef, SheetRef};
 use diacraft_formula::Expr;
 use diacraft_units::{Quantity, Unit};
 
-use crate::convert::{signed_int, unsigned_int};
+use crate::eval::calls::convert::{bad_argument, signed_int, unsigned_int};
+use crate::eval::calls::registry::{FnDef, MANY, Slots, eager, lazy};
+use crate::eval::values::value::{CellError, Constructor, ConstructorKind, Point, Value};
 use crate::eval::{Env, Evaluator, Site};
-use crate::fn_math::wrap_turn;
-use crate::registry::{FnDef, MANY, eager, lazy};
-use crate::rules::{BAD_ARGUMENT_ERROR, GRAVITY_UPPER_WINDOW, MAX_FRAME_STEPS, PARALLEL_CROSS, RECTSECT_TIE};
-use crate::value::{CellError, Constructor, ConstructorKind, Point, Value};
+use crate::functions::math::wrap_turn;
+use crate::rules::{GRAVITY_UPPER_WINDOW, MAX_FRAME_STEPS, PARALLEL_CROSS, RECTSECT_TIE};
 
-type Slots<'a> = &'a [Option<Value>];
+use frame::Frame;
 
-fn bad() -> Value {
-    Value::Error(BAD_ARGUMENT_ERROR)
-}
-struct Frame {
-    owner: Owner,
-    shapes: Vec<ShapeRef>,
-    fn parent(&self) -> Frame {
-    fn sheet(&self) -> SheetRef {
-/// One step's cells.
-pub(crate) struct Step {
-    pin: (f64, f64),
-    loc: (f64, f64),
-    angle: f64,
-    flip_x: bool,
-    flip_y: bool,
-    fn down(&self, p: (f64, f64)) -> (f64, f64) {
-    fn up_direction(&self, d: (f64, f64)) -> (f64, f64) {
-        Step::turn(self.angle, self.flipped(d))
-    }
-
-    fn down_direction(&self, d: (f64, f64)) -> (f64, f64) {
-        self.flipped(Step::turn(-self.angle, d))
-    }
-}
+pub(crate) use step::Step;
 
 pub(crate) static DEFS: &[FnDef] = &[
     lazy("ANGLETOLOC", 3, 3, angletoloc),
@@ -183,7 +163,7 @@ impl Evaluator<'_, '_> {
 
     /// An argument that names a sheet (`srcRef`, `dstRef`): a reference's sheet, or the error the expression gives.
     fn frame_arg(&mut self, site: &Site<'_>, i: usize) -> Result<Frame, Value> {
-        let Some(e) = site.arg(i) else { return Err(bad()) };
+        let Some(e) = site.arg(i) else { return Err(bad_argument()) };
         match e {
             Expr::Ref(r) => {
                 let (sheet, _) = self.locate(r, site.env)?;
@@ -191,17 +171,17 @@ impl Evaluator<'_, '_> {
             }
             other => {
                 let v = self.eval(other, site.env);
-                Err(if v.is_failure() { v } else { bad() })
+                Err(if v.is_failure() { v } else { bad_argument() })
             }
         }
     }
 
     fn point_arg(&mut self, site: &Site<'_>, i: usize) -> Result<Point, Value> {
-        let Some(e) = site.arg(i) else { return Err(bad()) };
+        let Some(e) = site.arg(i) else { return Err(bad_argument()) };
         match self.eval(e, site.env) {
             Value::Point(p) => Ok(*p),
             v if v.is_failure() => Err(v),
-            _ => Err(bad()),
+            _ => Err(bad_argument()),
         }
     }
 
@@ -231,9 +211,9 @@ pub(crate) fn point_value(x: f64, y: f64, frame: Option<SheetRef>) -> Value {
 
 fn pnt(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     // Any other number of arguments is `#VALUE!`.
-    let (Some(xe), Some(ye)) = (site.arg(0), site.arg(1)) else { return bad() };
+    let (Some(xe), Some(ye)) = (site.arg(0), site.arg(1)) else { return bad_argument() };
     if site.len() != 2 {
-        return bad();
+        return bad_argument();
     }
     let xv = ev.eval(xe, site.env);
     if xv.is_failure() {
@@ -267,19 +247,19 @@ fn coordinate(v: &Value, pick_y: bool) -> Value {
             Value::Number(if q.unit == Unit::Unitless { Quantity::new(q.stored, Unit::DrawingDefault) } else { q })
         }
         Value::Number(_) => v.clone(),
-        _ => bad(),
+        _ => bad_argument(),
     }
 }
 
 fn pntx(_: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Value {
-    match crate::convert::slot(slots, 0) {
+    match crate::eval::calls::convert::slot(slots, 0) {
         Ok(v) => coordinate(v, false),
         Err(e) => e,
     }
 }
 
 fn pnty(_: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Value {
-    match crate::convert::slot(slots, 0) {
+    match crate::eval::calls::convert::slot(slots, 0) {
         Ok(v) => coordinate(v, true),
         Err(e) => e,
     }
@@ -288,7 +268,7 @@ fn pnty(_: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Value {
 /// `PAR` and `LOC`: the point carried from its frame to the sheet's parent, or to the sheet.
 fn carrier(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, to_parent: bool) -> Value {
     if site.len() != 1 {
-        return bad();
+        return bad_argument();
     }
     let p = match ev.point_arg(site, 0) {
         Ok(p) => p,
@@ -315,7 +295,7 @@ fn loc(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
 /// `LOCTOLOC` and `LOCTOPAR`: the point's numbers read in `srcRef`'s frame and carried to `dstRef`'s frame or its parent's.
 fn point_to(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, to_parent: bool) -> Value {
     if site.len() != 3 {
-        return bad();
+        return bad_argument();
     }
     let p = match ev.point_arg(site, 0) {
         Ok(p) => p,
@@ -342,9 +322,9 @@ fn loctopar(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
 /// `ANGLETOLOC` and `ANGLETOPAR`: a direction carried between frames, folded to -pi to pi.
 fn angle_to(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, to_parent: bool) -> Value {
     if site.len() != 3 {
-        return bad();
+        return bad_argument();
     }
-    let Some(ae) = site.arg(0) else { return bad() };
+    let Some(ae) = site.arg(0) else { return bad_argument() };
     let av = ev.eval(ae, site.env);
     if av.is_failure() {
         return av;

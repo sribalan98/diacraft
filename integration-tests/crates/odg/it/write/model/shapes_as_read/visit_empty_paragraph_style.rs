@@ -1,6 +1,6 @@
-//! Found by the gate of 0.2.3, a side effect: a held paragraph style asked for again by a paragraph whose shape's graphic style already gives every property the style
-//! states is written as **a new automatic paragraph style with an empty `style:paragraph-properties` element**. Nothing drawn changes, but an automatic style that says nothing is noise a drawing
-//! program lists, and builds before a change wrote that paragraph with no style.
+//! A held paragraph style asked for again by a paragraph whose shape's graphic style already gives every property the style states: the paragraph
+//! names the held style or none, and never **a new automatic paragraph style with an empty `style:paragraph-properties` element**. Nothing drawn
+//! would change, but an automatic style that says nothing is noise a drawing program lists.
 //!
 //! The drawing is built in code from the ODF 1.4 Part 3 vocabulary (the paragraph properties §16.30 and `fo:text-align` §20.223, the graphic styles §16.2 and the connector §10.4.13): an ODF 1.2
 //! package (and the flat drawing of it), the rectangles `n1` and `n2` and the connector between them. A common graphic style `Wire` gives `fo:text-align="center"`, and `gr2` (the connector's) is
@@ -9,10 +9,9 @@
 use diacraft_doc::{Document, SectionKey};
 use diacraft_odg::{Limits, read};
 
-use crate::drawing::Drawing;
-use crate::flat::Flat;
-use crate::visit_styles::{part, visit};
-
+use crate::package::flat::Flat;
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{part, visit};
 
 /// The automatic graphic styles: `gr1` states no paragraph property, `gr2` is the child of `Wire`.
 const GRAPHIC: &str = concat!(
@@ -27,6 +26,7 @@ const N2: &str = r#"<draw:rect draw:style-name="gr1" draw:layer="layout" draw:na
 fn wire(align: &str) -> String {
     format!(r#"<style:style style:name="Wire" style:family="graphic"><style:paragraph-properties fo:text-align="{align}"/></style:style>"#)
 }
+
 /// The paragraph style the paragraphs name: `properties` are the attributes of its paragraph properties.
 fn p2(properties: &str) -> String {
     format!(r#"<style:style style:name="P2" style:family="paragraph"><style:paragraph-properties {properties}/></style:style>"#)
@@ -130,8 +130,8 @@ fn written_by(source: &[u8]) -> (Vec<Option<String>>, String) {
     (paragraph_styles(&content), content)
 }
 
-/// **The vector, red before the fix** (package): the connector's paragraph names a new style `P3` whose paragraph properties element has no attribute. It is to name `P2` or none: nothing is drawn
-/// differently, and no style says nothing.
+/// **The vector** (package): the connector's paragraph names `P2` or no style, and never a new style `P3` whose paragraph properties element has no
+/// attribute: nothing is drawn differently, and no style says nothing.
 #[test]
 fn a_connector_paragraph_whose_graphic_style_states_the_alignment_names_the_held_style_or_none() {
     let (styles, content) = written_by(&vector("center", true, false).bytes());

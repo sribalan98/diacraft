@@ -6,12 +6,12 @@
 //!   value on the bar, the others as the label's do; a label and a value on one side stand with the label outermost. A label and a value both Interior share the bar, the label on the left.
 //!   The label is not drawn where it is empty. A Callout Width that is not 0 is how wide the whole item is.
 
-use super::bar_styles::{self, Grows};
-use super::board::{Board, label_of, line_of, words};
-use super::build::Part;
-use super::definition::Item;
-use super::settings;
-use super::{FIELD_PART, Linked, TAG_PART};
+use crate::draw::data_graphic::bar_styles::{self, Grows};
+use crate::draw::data_graphic::board::{Board, label_of, line_of, words};
+use crate::draw::data_graphic::build::Part;
+use crate::draw::data_graphic::definition::Item;
+use crate::draw::data_graphic::settings;
+use crate::draw::data_graphic::{FIELD_PART, Linked, TAG_PART};
 use crate::draw::decor::Ink;
 
 /// The length of the bar and its height where no words make it higher, in units.
@@ -31,9 +31,12 @@ enum Word {
 
 /// A word's place: which it is, its left, top, width and height, and how its letters stand there.
 type Place = (Word, (f64, f64, f64, f64), u8);
+type Sides = (Vec<Word>, Vec<Word>, Vec<Word>, Vec<Word>, Vec<Word>);
+type Says = Vec<(&'static str, String)>;
+type Tags = Vec<(&'static str, String, Option<String>)>;
 
 /// The progress bar of `item`: `name` is what its field is called, `tag` the formula and picture its value is shown by, `linked` what it reads.
-pub(super) fn draw(item: &Item, name: &str, tag: (String, Option<String>), linked: Linked) -> Board {
+pub(in crate::draw::data_graphic) fn draw(item: &Item, name: &str, tag: (String, Option<String>), linked: Linked) -> Board {
     let label_points = settings::points(item, "Label Font Size", 8.0);
     let value_points = settings::points(item, "Value Font Size", 8.0);
     let label_side = settings::choice(item, "Label Position", &["Top", "Bottom", "Left", "Right", "Interior", "Not Shown"]);
@@ -45,9 +48,17 @@ pub(super) fn draw(item: &Item, name: &str, tag: (String, Option<String>), linke
         Word::Label => label_points,
         Word::Value => value_points,
     };
+    let (left, right, top, foot, inside) = words_on_sides(label, label_side, value, value_side);
+    let (mut places, high, bar_left, bar_top) = bar_with_top_and_left(&points, &top, &left, &right, &inside);
+    let (width, height, mut parts) = bar_words_and_frame(&points, &inside, &right, &foot, (high, bar_left, bar_top), &mut places);
+    let size = (width, height);
+    let (says, tags) = label_then_value(&places, &mut parts, label_points, value_points, said, tag);
     let way = settings::callout_way(item);
     let stretch = bar_styles::stretch(item, "Callout Width", size, Grows::Wide);
     Board { size, parts, says, bar: Some("bar"), white: vec!["track"], linked, more: Vec::new(), tags, way, stretch }
+}
+
+fn words_on_sides(label: bool, label_side: &str, value: bool, value_side: &str) -> Sides {
     // The words on a side, the ones given first outermost on the left and the top, and the other way round on the right and the foot.
     let at = |side: &str, first: Word, second: Word| -> Vec<Word> {
         let here = |word: Word| match word {
@@ -59,26 +70,42 @@ pub(super) fn draw(item: &Item, name: &str, tag: (String, Option<String>), linke
     let (left, right) = (at("Left", Word::Label, Word::Value), at("Right", Word::Value, Word::Label));
     let (top, foot) = (at("Top", Word::Label, Word::Value), at("Bottom", Word::Value, Word::Label));
     let inside: Vec<Word> = at("Interior", Word::Label, Word::Value);
+    (left, right, top, foot, inside)
+}
+
+fn bar_with_top_and_left(points: &impl Fn(Word) -> f64, top: &[Word], left: &[Word], right: &[Word], inside: &[Word]) -> (Vec<Place>, f64, f64, f64) {
     // The bar is high enough for the words on it and beside it.
-    let on_it = left.iter().chain(&right).chain(&inside).map(|w| line_of(points(*w)));
+    let on_it = left.iter().chain(right).chain(inside).map(|w| line_of(points(*w)));
     let high = on_it.fold(HIGH, f64::max);
     let column = |word: Word| points(word) * PER_POINT;
     let bar_left: f64 = left.iter().map(|w| column(*w) + BETWEEN).sum();
     let bar_top: f64 = top.iter().map(|w| line_of(points(*w))).sum();
     let mut places: Vec<Place> = Vec::new();
     let mut y = 0.0;
-    for word in &top {
+    for word in top {
         let line = line_of(points(*word));
         places.push((*word, (bar_left, y, LENGTH, line), 1));
         y += line;
     }
     let mut x = 0.0;
-    for word in &left {
+    for word in left {
         places.push((*word, (x, bar_top, column(*word), high), 2));
         x += column(*word) + BETWEEN;
     }
+    (places, high, bar_left, bar_top)
+}
+
+fn bar_words_and_frame(
+    points: &impl Fn(Word) -> f64,
+    inside: &[Word],
+    right: &[Word],
+    foot: &[Word],
+    bar_place: (f64, f64, f64),
+    places: &mut Vec<Place>,
+) -> (f64, f64, Vec<Part>) {
     // One word on the bar stands in the middle of it; two share it, the first at its left end and the second at its right.
-    match inside.as_slice() {
+    let (high, bar_left, bar_top) = bar_place;
+    match inside {
         [word] => places.push((*word, (bar_left, bar_top, LENGTH, high), 1)),
         [first, second] => {
             places.push((*first, (bar_left, bar_top, LENGTH * 0.5, high), 0));
@@ -86,24 +113,36 @@ pub(super) fn draw(item: &Item, name: &str, tag: (String, Option<String>), linke
         }
         _ => {}
     }
+    let column = |word: Word| points(word) * PER_POINT;
     let mut x = bar_left + LENGTH;
-    for word in &right {
+    for word in right {
         places.push((*word, (x + BETWEEN, bar_top, column(*word), high), 0));
         x += BETWEEN + column(*word);
     }
     let mut y = bar_top + high;
-    for word in &foot {
+    for word in foot {
         let line = line_of(points(*word));
         places.push((*word, (bar_left, y, LENGTH, line), 1));
         y += line;
     }
     let size = (x, y);
     let bar = (bar_left, bar_top, LENGTH, high);
-    let mut parts = vec![
+    let parts = vec![
         Part::new(FIELD_PART, (0.0, 0.0, size.0, size.1)).rectangle(),
         Part::new("track", bar).rectangle().fill(Ink::Paper).stroke(Ink::Teal, 1.0),
         Part::new("bar", bar).fill(Ink::Mist),
     ];
+    (size.0, size.1, parts)
+}
+
+fn label_then_value(
+    places: &[Place],
+    parts: &mut Vec<Part>,
+    label_points: f64,
+    value_points: f64,
+    said: &str,
+    tag: (String, Option<String>),
+) -> (Says, Tags) {
     // The label first, then the value, whatever their places.
     let mut says = Vec::new();
     if let Some((_, frame, align)) = places.iter().find(|p| p.0 == Word::Label) {
@@ -119,4 +158,5 @@ pub(super) fn draw(item: &Item, name: &str, tag: (String, Option<String>), linke
         })
         .into_iter()
         .collect();
+    (says, tags)
 }

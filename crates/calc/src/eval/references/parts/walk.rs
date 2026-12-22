@@ -1,6 +1,19 @@
+//! What one walk of the drawing keeps from one sheet to the next.
+
+use std::collections::HashMap;
+use std::mem::{size_of, size_of_val};
+use std::ops::Range;
+use std::sync::Arc;
+
+use diacraft_doc::{CellAddr, FormulaSlot, Lookup, Owner, Sheet, SheetRef, Source};
 use diacraft_formula::{Call, Expr, Formula, Index, Number, Qualifier};
 use diacraft_units::Unit;
 
+use crate::eval::{Env, Evaluator};
+use crate::propagate::changes::{SectionFormulas, each_formula};
+use crate::rules::KEY_BYTES;
+
+use super::{PartNames, QualifiedName, Uses};
 
 /// The bytes of formula text searched for the words, and the places of formulas looked at, that one step pays for. The search is a look at bytes, far cheaper than the reading of a formula a
 /// step stands for, and each formula is searched once for the walk, whatever the number of sheets that hold it; a walk of a drawing whose formulas read nothing of the names costs a few
@@ -12,6 +25,26 @@ const SHEETS_PER_STEP: usize = 256;
 
 /// What the entry of a formula searched is charged, as accounted: a pointer and what it reads.
 const SEARCH_BYTES: u64 = (size_of::<usize>() + size_of::<Uses>()) as u64;
+
+/// What one walk of the drawing keeps from one sheet to the next.
+pub(super) struct Walk<'n> {
+    pub(super) names: &'n PartNames,
+    pub(super) words: Vec<&'static [u8]>,
+    /// What each formula searched reads, by the allocation it is held in (the document holds it for the walk).
+    pub(super) searched: HashMap<usize, Uses>,
+    pub(super) qualified: Vec<QualifiedName>,
+    /// The bytes searched and the places looked at that are not yet charged.
+    pub(super) unpaid: usize,
+    pub(super) sheets_left: usize,
+    pub(super) sections: SectionFormulas,
+    /// The formulas of each master shape looked at that read something of the names.
+    pub(super) masters: HashMap<SheetRef, Arc<Vec<(CellAddr, Uses)>>>,
+    /// Whether a style holds a formula that reads something of the names: only then are the cells a sheet holds as `Inh` asked for the formula a style gives them.
+    pub(super) styled: bool,
+}
+
+impl Walk<'_> {
+    pub(super) fn visit_sheet(&mut self, ev: &mut Evaluator<'_, '_>) -> bool {
         if ev.ctx.stats.budget_exhausted {
             return false;
         }
@@ -25,6 +58,8 @@ const SEARCH_BYTES: u64 = (size_of::<usize>() + size_of::<Uses>()) as u64;
         true
     }
 
+    /// Resolve the static calls on the sheet evaluating the cell, including a master's rebinding of `Sheet.<id>`.
+    pub(super) fn qualified_changed(&self, ev: &mut Evaluator<'_, '_>, sheet: &SheetRef, addr: &CellAddr, range: Range<usize>) -> bool {
         if range.is_empty() || !ev.steps(1) {
             return false;
         }
@@ -77,6 +112,7 @@ const SEARCH_BYTES: u64 = (size_of::<usize>() + size_of::<Uses>()) as u64;
 
     /// The formulas the sheet is worked out by that read something of the names: those it holds, those its `Inh` cells take from a style, and those of its master shape that it holds no cell of
     /// or holds as `Inh`, each with its cell and what it reads.
+    pub(super) fn formulas_of(&mut self, ev: &mut Evaluator<'_, '_>, sheet: &SheetRef, data: &Sheet) -> Vec<(CellAddr, Uses)> {
         let mut out: Vec<(CellAddr, Uses)> = Vec::new();
         let mut inherited: Vec<CellAddr> = Vec::new();
         let mut sections = std::mem::take(&mut self.sections);
@@ -142,6 +178,7 @@ const SEARCH_BYTES: u64 = (size_of::<usize>() + size_of::<Uses>()) as u64;
     }
 
     /// The formulas a master shape holds itself that read something of the names.
+    pub(super) fn own_formulas(&mut self, ev: &mut Evaluator<'_, '_>, data: &Sheet) -> Vec<(CellAddr, Uses)> {
         let mut out: Vec<(CellAddr, Uses)> = Vec::new();
         let mut sections = std::mem::take(&mut self.sections);
         each_formula(data, &mut sections, |addr, formula| {
@@ -193,6 +230,7 @@ fn qualifiers_name<'a>(names: &PartNames, qualifiers: &'a [Qualifier], stack: &m
     }
     found
 }
+
 /// What one call reads of the names, besides its qualifiers.
 fn call_uses(names: &PartNames, call: &Call, out: &mut Uses, qualified: &mut Vec<QualifiedName>, ev: &mut Evaluator<'_, '_>) {
     if call.is("MASTERNAME") || call.is("NAME") {

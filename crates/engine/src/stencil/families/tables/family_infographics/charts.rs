@@ -1,21 +1,9 @@
-//! **The statistical charts** (S-R4, S-R7): pies, donuts and their halves, a pie slice, bars of one
-//! and of several values, two ready bar charts and an abstract world map. The pies and donuts are drawn with the Business visual family's pie builder
-//! (`family_business_visual::charting`: [`wedge`], [`ring_wedge`], [`slice_of`], [`on_circle`]).
+//! The statistical charts (S-R4, S-R7): pies, donuts and their halves, a pie slice, bars of one and of several values,
+//! two ready bar charts and an abstract world map.
 //!
-//! * S-R7: a chart's geometry reads its data rows, so a value typed in `Data 1` (to `Data 3`) redraws it; each row is a share of the
-//!   whole from 0 to 1 (`25%`), and a share past the whole is held to it. A pie's and a donut's shares run clockwise from the top; a half chart's from its
-//!   left over the top to its right. A chart of several values lays its shares one after the other in their order.
-//! * S-R4, h085: a share handle stands where its share ends, on the outer circle or at the end
-//!   of the bar. A handle whose drag the reference showed changing the data or the members writes the data rows in one step (the share it ends whole per
-//!   cents, the next share what is left of the two), and the chart follows; a handle with no such effect (a multi-data chart's second handle) takes the
-//!   generic rule.
-//! * S-R7: "a donut has a second handle, Convert to Pie, that closes the hole": a donut's hole is as wide as its Convert to Pie handle
-//!   says, from the middle; dragged to the middle, the hole closes and the donut is a pie (h085: top H1 → control + members).
-//! * M11: the shares show their per cents in words; Percentage Label Off and On hide and show them (`User.PercentLabel`, a choice of the
-//!   two rows, one undo step each). What Show/Hide Text does is not known: its row stays greyed.
-//! * S-R7, M11: Pie Slice is a one-dimensional wedge from its begin, as wide as its `Data 1` of a whole turn; Add 1% grows it by one per
-//!   cent (at most the whole turn), and its handle at the wedge's far edge writes `Data 1` (h085: label + data).
-//! * **CHART-3D-1** (M18): a 3-D bar is DiaCraft's one depth effect: a front face, a top and a side, lighter and darker.
+//! The pies and donuts are drawn with the Business visual family's pie builder (`family_business_visual::charting`: [`wedge`], [`ring_wedge`],
+//! [`slice_of`], [`on_circle`]). The rules are the spec's a share past the whole is held to it (h085),
+//! (M11), and CHART-3D-1 (M18).
 
 use diacraft_doc::CellAddr;
 
@@ -386,7 +374,7 @@ fn data_chart(pen: &mut Pen, upright: bool) {
         vec![crate::stencil::family_business_visual::kit::polyline(&[(0.0, 1.0), (0.0, 0.0), (1.0, 0.0)])],
     ));
     for (k, value) in VALUES.iter().enumerate() {
-        #[allow(clippy::cast_precision_loss, reason = "five bars")]
+        #[expect(clippy::cast_precision_loss, reason = "five bars")]
         let at = k as f64;
         let frame = if upright {
             let left = x0 + 0.04 + at * 0.16;

@@ -13,9 +13,9 @@ use super::policy::{RUST_HOLDERS, rewrite_addresses};
 const RULE: &str = "================================================================================";
 /// The licence of the SCOWL English dictionaries, the upstream text of craft-i18n's `language-data/en-us/LICENCE-SCOWL.txt`. The words themselves are build inputs from
 /// craft-i18n and are not kept here; the text travels with the programs, so it is (`docs/licenses/language/`).
-const SCOWL_LICENCE: &str = include_str!("../../../docs/licenses/language/SCOWL-LICENCE.txt");
+const SCOWL_LICENCE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/licenses/language/SCOWL-LICENCE.txt"));
 /// The licence of the DejaVu Sans faces every build carries (`crates/fonts/faces/dejavu/`), as the release gives it.
-const DEJAVU_LICENCE: &str = include_str!("../../../docs/licenses/fonts/DejaVu-LICENSE.txt");
+const DEJAVU_LICENCE: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../docs/licenses/fonts/DejaVu-LICENSE.txt"));
 /// The columns prose is broken at, so that the window (which breaks lines at 100) shows the lines as they are.
 const PROSE: usize = 96;
 const THIN: &str = "--------------------------------------------------------------------------------";
@@ -114,6 +114,18 @@ fn is_web(builds: &[Build]) -> bool {
 
 fn write_all(s: &mut String, a: &Assembly, builds: &[Build]) -> std::fmt::Result {
     let web = is_web(builds);
+    heading(s, web)?;
+    contents(s, a, builds, web)?;
+    standard_library(s)?;
+    crates_section(s, a, builds)?;
+    texts_section(s, a)?;
+    typeface(s, web)?;
+    word_lists_section(s, a, web)?;
+    s.push_str(&end());
+    Ok(())
+}
+
+fn heading(s: &mut String, web: bool) -> std::fmt::Result {
     writeln!(s, "DiaCraft: third-party licences{}", if web { " (the web build)" } else { "" })?;
     writeln!(s, "{RULE}\n")?;
     if web {
@@ -139,6 +151,10 @@ fn write_all(s: &mut String, a: &Assembly, builds: &[Build]) -> std::fmt::Result
         s,
         "This file is made by `cargo xtask licenses` from Cargo.lock and the crates' own files, and `cargo xtask licenses --check` keeps it in step. Do not edit it by hand.",
     )?;
+    Ok(())
+}
+
+fn contents(s: &mut String, a: &Assembly, builds: &[Build], web: bool) -> std::fmt::Result {
     writeln!(s, "{THIN}\n1. What is in it\n{THIN}\n")?;
     for c in counts(a, builds) {
         let programs: Vec<String> = c.programs.iter().map(|(p, n)| format!("{p} {n}")).collect();
@@ -158,6 +174,10 @@ fn write_all(s: &mut String, a: &Assembly, builds: &[Build]) -> std::fmt::Result
             }
         ),
     )?;
+    Ok(())
+}
+
+fn standard_library(s: &mut String) -> std::fmt::Result {
     writeln!(s, "{THIN}\n2. The Rust standard library\n{THIN}\n")?;
     para(
         s,
@@ -166,6 +186,10 @@ fn write_all(s: &mut String, a: &Assembly, builds: &[Build]) -> std::fmt::Result
          https://github.com/rust-lang/rust/blob/master/COPYRIGHT",
     )?;
     writeln!(s, "{}\n", standard_text("MIT", RUST_HOLDERS).unwrap_or_default())?;
+    Ok(())
+}
+
+fn crates_section(s: &mut String, a: &Assembly, builds: &[Build]) -> std::fmt::Result {
     writeln!(s, "{THIN}\n3. The crates\n{THIN}\n")?;
     for e in &a.entries {
         writeln!(s, "{} {}", e.name, e.version)?;
@@ -181,6 +205,10 @@ fn write_all(s: &mut String, a: &Assembly, builds: &[Build]) -> std::fmt::Result
             writeln!(s, "    {}", wrap(note, 92, "    "))?;
         }
     }
+    Ok(())
+}
+
+fn texts_section(s: &mut String, a: &Assembly) -> std::fmt::Result {
     writeln!(s, "\n{THIN}\n4. The texts\n{THIN}\n")?;
     writeln!(
         s,
@@ -190,6 +218,10 @@ fn write_all(s: &mut String, a: &Assembly, builds: &[Build]) -> std::fmt::Result
     for (at, text) in a.texts.iter().enumerate() {
         write_text(s, at + 1, text)?;
     }
+    Ok(())
+}
+
+fn typeface(s: &mut String, web: bool) -> std::fmt::Result {
     writeln!(s, "{RULE}\n5. The typeface DejaVu Sans\n{RULE}\n")?;
     para(
         s,
@@ -201,11 +233,14 @@ fn write_all(s: &mut String, a: &Assembly, builds: &[Build]) -> std::fmt::Result
         ),
     )?;
     writeln!(s, "{}\n", DEJAVU_LICENCE.trim_end())?;
+    Ok(())
+}
+
+fn word_lists_section(s: &mut String, a: &Assembly, web: bool) -> std::fmt::Result {
     // The browser build carries neither word list: it fetches its dictionaries, so its notice is about the files its site serves.
     if a.entries.iter().any(|e| e.name == "craft-proof") {
         if web { fetched_dictionaries(s)? } else { word_lists(s)? }
     }
-    s.push_str(&end());
     Ok(())
 }
 

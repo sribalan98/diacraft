@@ -1,12 +1,11 @@
-//! Bullets, indents, text direction and Change Case: `text.format` writes the Paragraph section's `Bullet`, `IndLeft`, `IndFirst`
-//! and `Flags`, the Character section's `Case` and `Style`, and the shape's `TextDirection`.
-//!
-//! **What each writes**:
+//! Bullets, indents, text direction and Change Case: `text.format` writes the Paragraph section's `Bullet`, `IndLeft`, `IndFirst` and `Flags`, the
+//! Character section's `Case` and `Style`, and the shape's `TextDirection`. **What each writes**:
 //!
 //! * a bullet is `Bullet` 1 to 7 in the paragraph's row, and a paragraph with no indent at all is given the hanging form a bulleted paragraph has in
 //!   files (`IndLeft` 0.25 and `IndFirst` -0.25 inch), which a bullet taken off takes away again;
 //! * an indent step moves `IndLeft` to the next multiple of a quarter inch, up or down, and never below 0;
-//! * Change Case is a display attribute: `Case` 0, 1 or 2, and small capitals are bit 8 of `Style`; the stored text is never rewritten;
+//! * Change Case is a display attribute: `Case` 0, 1 or 2, and small capitals are bit 8 of `Style`; the stored text is never
+//!   rewritten;
 //! * text direction is the paragraph's `Flags` (0 left to right, 1 right to left) and the block's `TextDirection` (0 across, 1 down).
 
 use std::collections::BTreeMap;
@@ -16,7 +15,7 @@ use diacraft_doc::{Document, Owner, RowKey, SectionKey, TextPart};
 use diacraft_engine::formatting::{Case, Direction, Indent, TextFormat, format_text};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 
-use crate::format::{fv, local};
+use crate::formatting::shape_cells::format::{fv, local};
 
 fn chars(s: &str) -> TextPart {
     TextPart::Chars(Arc::from(s))

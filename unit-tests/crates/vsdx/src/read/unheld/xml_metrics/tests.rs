@@ -1,3 +1,8 @@
+use diacraft_opc::xml::Node;
+
+use super::super::tree_bytes;
+use super::*;
+
 #[test]
 fn the_largest_tree_is_noted_with_its_items_its_depth_and_its_longest_attribute_and_the_bytes_come_back() {
     let leaf = El { name: "b".into(), attrs: vec![("k".into(), "0123456789".into())], children: vec![] };

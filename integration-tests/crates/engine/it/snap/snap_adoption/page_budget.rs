@@ -1,3 +1,9 @@
+use std::time::Instant;
+
+use super::*;
+
+/// The built-in masters, each turned 30 degrees alone on a page: what the box round its paths costs.
+pub(super) fn measure_masters_turned_alone() {
     let (mut worst, mut sum) = (diacraft_engine::snap::OutlineWork::default(), diacraft_engine::snap::OutlineWork::default());
     let mut masters = 0usize;
     let mut by_cost = Vec::new();
@@ -41,6 +47,10 @@
         sum.curve_work as f64 / masters as f64,
         sum.bytes as f64 / masters as f64
     );
+}
+
+/// A crowded page: 5,000 turned shapes, the masters in turn.
+pub(super) fn measure_crowded_page() -> Document {
     let specs: Vec<_> = diacraft_engine::stencil::all_masters().filter(|m| !m.is_connector()).collect();
     let mut doc = page_of(&[]);
     for i in 0..5_000usize {
@@ -59,6 +69,11 @@
         index.bounds_by_corners,
         index.box_cost
     );
+    doc
+}
+
+/// The same page with no shape turned, as the yardstick: the frames alone.
+pub(super) fn measure_crowded_page_unturned(doc: &Document) {
     let flat = {
         let mut flat = doc.clone();
         let ids: Vec<u32> = (1..=5_000).collect();
@@ -77,6 +92,10 @@
         index.bounds_by_paths,
         index.bounds_by_corners
     );
+}
+
+/// Hostile pages: 5,000 turned instances of a master that is dear to build in one thing each.
+pub(super) fn measure_hostile_pages() {
     for (what, doc) in [
         ("400 rows of LineTo", turned_instances_of_a_big_master(5_000, 400)),
         ("a NURBS of 700 tuples (30 KB)", turned_instances_of_constructors(5_000, 700, 0, 3, 0)),
@@ -96,3 +115,4 @@
             index.box_cost
         );
     }
+}

@@ -30,6 +30,7 @@ fn the_window_comes_back_as_it_was() {
     let restored = Before { full_screen: false, maximized: false, size: Some(vec2(1200.0, 614.0)), position: Some(pos2(40.0, 30.0)) };
     assert_eq!(
         restored.back(),
+        vec![ViewportCommand::Fullscreen(false), ViewportCommand::InnerSize(vec2(1200.0, 614.0)), ViewportCommand::OuterPosition(pos2(40.0, 30.0))]
     );
     let maximized = Before { maximized: true, ..restored };
     assert_eq!(maximized.back(), vec![ViewportCommand::Fullscreen(false), ViewportCommand::Maximized(true)]);

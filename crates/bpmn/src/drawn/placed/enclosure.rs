@@ -1,3 +1,23 @@
+//! A pool of the page before it is placed.
+
+use super::place;
+use crate::geometry::{Extent, Scale, strip, thicknesses};
+use crate::model::{Label, Lane, Place, Pool};
+use crate::raw::{Bounds, RawShape};
+use crate::resolve::Model;
+
+/// A pool of the page before it is placed.
+pub(super) struct Enclosure<'d, 'a> {
+    pub(super) label: Label,
+    pub(super) many: bool,
+    pub(super) is_vertical: bool,
+    /// The participant's shape. `None` for a pool made round lanes that have none.
+    pub(super) shape: Option<&'d RawShape<'a>>,
+    pub(super) lanes: Vec<(usize, &'d RawShape<'a>)>,
+}
+
+impl Enclosure<'_, '_> {
+    pub(super) fn placed(self, model: &Model<'_>, scale: &Scale) -> Pool {
         let Enclosure { label, many, is_vertical, shape, lanes } = self;
         let mut round = Extent::default();
         let boxes: Vec<Option<Bounds>> = lanes.iter().map(|(_, lane)| lane.bounds.valid()).collect();
@@ -23,3 +43,5 @@
             lanes.push(Lane { label: Label::default(), thickness: scale.length(thick) });
         }
         Pool { label, many, is_vertical, place, strip: strip(scale.length(before)), lanes }
+    }
+}

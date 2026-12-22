@@ -1,8 +1,7 @@
-//! Kani proofs of group K23 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
-//!
-//! Where a drop puts a picture (`drop_place`), for **any** view of the page: the harnesses stand `View::to_page` in by any page point (the stub below), and the
-//! real `View::visible` takes the least and the most of two of them, as it does of the drawing area's corners. So what is proved holds for every zoom, centre, drawing area and
-//! point let go, the window's and any other. No closure of `drop_place` was taken out of it: the stub reaches both through the function as it is.
+//! Kani proofs of where a drop puts a picture (`drop_place`), for **any** view of the page: the harnesses stand `View::to_page` in by any page point
+//! (the stub below), and the real `View::visible` takes the least and the most of two of them, as it does of the drawing area's corners. So what is
+//! proved holds for every zoom, centre, drawing area and point let go, the window's and any other. No closure of `drop_place` is taken out of it:
+//! the stub reaches both through the function as it is.
 
 use egui::{Pos2, Rect, pos2};
 
@@ -11,6 +10,7 @@ use crate::canvas::view::View;
 
 /// The drawing area of the harnesses: its numbers matter only to the stub, which takes no notice of them.
 const AREA: Rect = Rect::from_min_max(pos2(0.0, 0.0), pos2(800.0, 600.0));
+
 /// Any page point at all, NaN and the infinities included: an over-approximation of `View::to_page` for every view, area and point.
 fn any_page_point(_view: &View, _area: Rect, _at: Pos2) -> (f64, f64) {
     (kani::any(), kani::any())
@@ -28,7 +28,6 @@ fn any_finite_page_point(_view: &View, _area: Rect, _at: Pos2) -> (f64, f64) {
 fn any_point() -> Option<Pos2> {
     if kani::any() { Some(pos2(kani::any(), kani::any())) } else { None }
 }
-
 
 /// For a page of **any** size an `f64` holds, NaN, the infinities and sizes under nothing included, and any finite point the view gives: `drop_place` never panics (each `clamp`
 /// is held to a most of nothing or more, which is never NaN).

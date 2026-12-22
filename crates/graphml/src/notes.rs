@@ -1,8 +1,8 @@
 //! What the reader tells the person it did not keep: the classes, each with a count and the first cases.
 
-use diacraft_container::notes;
-
 pub use notes::{CASES_KEPT, Noted};
+
+use diacraft_container::notes;
 
 /// The classes, in the order its table has them.
 pub mod class {
@@ -79,4 +79,5 @@ impl notes::Classes for Classes {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/graphml/src/notes/tests.rs"]
 mod tests;

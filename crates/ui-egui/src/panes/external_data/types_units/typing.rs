@@ -1,5 +1,12 @@
+//! What a column's type and its settings are, as the dialog holds them: each field holds what the dialog would show if its type were chosen.
+
+use diacraft_engine::data_units::DEFAULT_DURATION_UNIT;
+use diacraft_engine::doc::data_sets::{Column, ColumnType};
+use serde_json::{Map, Value, json};
+
 /// What a column's type and its settings are, as the dialog holds them: each field holds what the dialog would show if its type were chosen.
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(in crate::panes::external_data) struct Typing {
     pub kind: ColumnType,
     /// A number column's unit by its code, `None` for a plain number.
     pub unit: Option<String>,
@@ -15,6 +22,7 @@
 
 impl Typing {
     /// What the dialog shows for `column`. A column with no language shows the drawing's, and a currency column with no code the first of the list.
+    pub(in crate::panes::external_data) fn of(column: &Column, drawing_language: &str, first_currency: &str) -> Typing {
         let held = |kind: ColumnType| column.kind == kind;
         let unit = column.unit.as_deref().map(str::to_owned);
         Typing {
@@ -30,6 +38,7 @@ impl Typing {
 
     /// Puts in `params` the keys of `data.columns` that take `column` to this typing: `type` when it is another, and, of the keys the type reads, those whose value is not the one
     /// the column holds. `shown` is what the dialog showed when it opened for the column: a language not changed there is left as it is.
+    pub(in crate::panes::external_data) fn write(&self, column: &Column, shown: &Typing, params: &mut Map<String, Value>) {
         let mut put = |key: &str, value: Value| {
             params.insert(key.to_owned(), value);
         };
@@ -80,4 +89,3 @@ impl Typing {
         }
     }
 }
-

@@ -1,7 +1,13 @@
-//! How a part of a data graphic becomes a shape, and how the shapes are made one graphic (`docs/editing-commands.md`, "Data graphics").
+//! How a part of a data graphic becomes a shape, and how the shapes are made one graphic (`docs/commands/data.md`, "Data graphic designs").
 //!
 //! A graphic is a group of ordinary shapes. Each member's pin and size are shares of the group's `Width` and `Height`, and each corner of its geometry a share of its own, so a person can
 //! resize, restyle or reshape any of them. The strokes are paper lengths. The parts that show a value read the group's `User.DataFraction`.
+
+mod letters;
+mod part;
+
+pub(super) use letters::Letters;
+pub(super) use part::{Part, Share, frame, share_ref, slot};
 
 use std::sync::Arc;
 
@@ -14,15 +20,6 @@ use crate::stencil::number_text;
 pub const UNITS_PER_INCH: f64 = 96.0;
 /// The room between a shape and the graphic below it, in units.
 pub(super) const GAP: f64 = 4.0;
-pub(super) struct Letters {
-/// The share a design that follows a number draws, and the cell the geometry reads it from; whether a design that follows text shows it.
-pub(super) struct Share {
-/// The reference a member's formula reads the share by.
-pub(super) fn share_ref(share: &Share) -> &str {
-pub(super) fn slot(n: usize) -> String {
-    format!("@{n}@")
-}
-
 
 /// A rectangle of a part, as shares of it from its left and foot, where the part's words stand: formulas, so that they follow a value. The words are at least `least` units of the field wide.
 #[derive(Clone, Debug)]
@@ -61,67 +58,6 @@ enum Seg {
     Ellipse,
 }
 
-pub(super) struct Part {
-    path: Vec<Seg>,
-    /// The formula under which the geometry is not drawn, and whether it holds now.
-    hidden: Option<(String, bool)>,
-    flat: bool,
-    letters: Letters,
-    /// Where its words stand, where they follow a value instead of taking a share of the width.
-    span: Option<Span>,
-}
-
-impl Part {
-    pub fn new(name: impl Into<String>, frame: (f64, f64, f64, f64)) -> Part {
-    pub fn fill(mut self, ink: Ink) -> Part {
-        self.fill = Some(ink);
-        self
-    }
-
-    /// A stroke of `width` units.
-    pub fn stroke(mut self, ink: Ink, width: f64) -> Part {
-        self.stroke = Some((ink, width));
-        self
-    }
-
-    pub fn flat(mut self) -> Part {
-    pub fn words(mut self, share: f64) -> Part {
-    pub fn text(mut self, letters: Letters) -> Part {
-    pub fn inked(mut self, ink: Ink) -> Part {
-    pub fn aligned(mut self, align: u8) -> Part {
-    pub fn start(mut self, p: (f64, f64)) -> Part {
-        let at = self.at(p);
-        self.path.push(Seg::Move(at));
-        self
-    }
-
-    pub fn to(mut self, p: (f64, f64)) -> Part {
-        let at = self.at(p);
-        self.path.push(Seg::Line(at));
-        self
-    }
-
-    pub fn arc(mut self, to: (f64, f64), via: (f64, f64)) -> Part {
-    pub fn line(self, a: (f64, f64), b: (f64, f64)) -> Part {
-        self.start(a).to(b)
-    }
-
-    /// A path through `points`, left open.
-    pub fn open(mut self, points: &[(f64, f64)]) -> Part {
-    pub fn closed(self, points: &[(f64, f64)]) -> Part {
-    pub fn rectangle(self) -> Part {
-    pub fn circle(mut self) -> Part {
-    pub fn bar_from_left(mut self, share: &Share) -> Part {
-    pub fn bar_from_foot(mut self, share: &Share, under: f64) -> Part {
-    pub fn ring_arc(mut self, share: &Share, outer: f64, inner: f64) -> Part {
-    pub fn segment(mut self, from: (f64, f64), to: ((String, f64), (String, f64))) -> Part {
-    pub fn through(mut self, points: &[(Mark, Mark)]) -> Part {
-    pub fn hidden_when(mut self, formula: String, now: bool) -> Part {
-    pub fn shown_from(mut self, share: &Share, from: f64) -> Part {
-    pub fn shown_above_nothing(mut self, share: &Share) -> Part {
-    pub fn arc_band(mut self, share: &Share, centre: (f64, f64), outer: (f64, f64), inner: (f64, f64), (from, sweep): (f64, f64)) -> Part {
-    pub fn text_in(mut self, span: Span, letters: Letters) -> Part {
-    pub fn bound(mut self, cells: &[(usize, String)]) -> Part {
 /// The graphic a member is part of: its `ID`, the field it is drawn in and its size in the page's drawing units.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Graphic {
@@ -154,7 +90,6 @@ impl Co {
 pub(super) fn mark(value: f64) -> Mark {
     (number_text(value), value)
 }
-}
 
 fn constant(value: f64) -> Cell {
     Cell::constant(Value::from_text(&number_text(value)))
@@ -170,7 +105,7 @@ fn text_cell(text: &str) -> Cell {
 }
 
 /// The cell that holds an ink: the call and its value, as the formatting commands write a colour.
-fn ink_cell(ink: Ink) -> Cell {
+pub(in crate::draw) fn ink_cell(ink: Ink) -> Cell {
     let (r, g, b) = ink.rgb();
     Cell::with_formula(&format!("RGB({r},{g},{b})"), Some(Value::from_text(&format!("#{r:02x}{g:02x}{b:02x}"))))
 }
@@ -377,7 +312,6 @@ fn letters_of(sheet: &mut Sheet, letters: Letters) {
 pub(super) fn stand_formulas(host: u32, gap: f64) -> (String, String) {
     let foot = format!("LOCTOPAR(PNT(Sheet.{host}!Width*0.5,Sheet.{host}!Height*0),Sheet.{host}!Width,Width)");
     (format!("PNTX({foot})"), format!("PNTY({foot})-Height*0.5-{} in", number_text(gap)))
-pub(super) fn frame(id: u32, [x, y, width, height]: [(String, f64); 4]) -> Shape {
 }
 
 /// The group of a graphic: `members` in a box of `size` drawing units, standing as `stand` says, with the rows `user` in its `User` section.

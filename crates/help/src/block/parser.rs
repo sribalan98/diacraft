@@ -1,9 +1,28 @@
+//! The block parser of one Help Markdown text: its lines, the cursor, the blocks and anchors made, and the problems found.
+
+use std::collections::HashSet;
+
+use crate::inline::{self, Diag, valid_id};
+use crate::md::{Block, CodeLang, Item, List, Span, Text, slug};
+use crate::{Code, MAX_BLOCKS, MAX_LIST_DEPTH, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, Problem, report};
+
+use super::{Build, Piece};
+
+pub(super) struct Parser<'a> {
+    pub(super) lines: Vec<(usize, &'a str)>,
+    pub(super) pos: usize,
+    pub(super) blocks: Vec<Block>,
+    pub(super) anchors: HashSet<String>,
+    pub(super) cut_short: bool,
+    pub(super) problems: &'a mut Vec<Problem>,
+}
 
 impl<'a> Parser<'a> {
     fn report(&mut self, line: usize, code: Code, detail: &str) {
         report(self.problems, line, code, detail);
     }
 
+    pub(super) fn run(&mut self) {
         while let Some(&(ln, raw)) = self.lines.get(self.pos) {
             if self.cut_short {
                 break;
@@ -27,6 +46,7 @@ impl<'a> Parser<'a> {
     }
 
     /// Cleans a line of control characters (one problem for the line) and of white space at its ends.
+    pub(super) fn clean(&mut self, line: usize, text: &str) -> String {
         let text = text.trim();
         if text.chars().any(is_control) {
             self.report(line, Code::ControlCharacter, "");
@@ -426,6 +446,7 @@ impl<'a> Parser<'a> {
             .collect()
     }
 }
+
 /// The item that a continuation line goes on: the last nested item of the last item, or the last item.
 fn last_item(top: &mut [Build], nested: bool) -> Option<&mut Build> {
     let parent = top.last_mut()?;
@@ -583,3 +604,4 @@ fn plain_into(spans: &[Span], out: &mut String) {
             Span::Link { text, .. } => plain_into(text, out),
         }
     }
+}

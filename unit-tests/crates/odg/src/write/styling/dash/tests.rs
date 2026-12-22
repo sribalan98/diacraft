@@ -109,6 +109,9 @@ fn a_name_is_made_from_the_key_and_the_key_from_the_name() {
     }
     // A name of a file may be as long as the file: a long run of digits, or of the flat suffix, is no dash and costs one pass over it.
     let long = "0".repeat(1 << 20);
+    for bad in
+        [format!("{DASH_PREFIX}{long}5"), format!("{DASH_PREFIX}5{}", FLAT_SUFFIX.repeat(1 << 16)), format!("{DASH_PREFIX}{}", "9".repeat(1 << 20))]
+    {
         assert_eq!(DashKey::of_name(&bad), None, "a name of {} bytes", bad.len());
     }
 }

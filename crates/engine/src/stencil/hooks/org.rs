@@ -1,4 +1,4 @@
-//! The org chart's runtime hooks: what a drop of a position and its menu need once the family's tables are no longer in the program.
+//! The org chart's runtime hooks: what a drop of a position and its menu need without the family's tables, which a shipped program does not hold.
 //!
 //! * **The family and the kind of a master** ([`family_of`]) are read from its series, one of the eleven, and from its id, `<stencil>.<kind>` ([`Kind::key`]). Never from the ordinal of
 //!   its identity: a renewed master writes another, and a descriptor of the stencil index holds the one written. The family's builder tables hold the same pairs, which
@@ -6,6 +6,9 @@
 //! * **The dressing of a dropped position** ([`dressing`]): the text of fields and the marker row, from the family and the kind alone.
 //! * **The menu**: Delete Picture, Hide Picture and the seven kinds of Change Position Type.
 
+mod look;
+
+pub(crate) use look::Look;
 use std::sync::Arc;
 
 use diacraft_doc::{Document, Section, Text, TextPart};
@@ -15,8 +18,6 @@ use crate::draw::actions::{Handler, Maker};
 use crate::stencil::MasterSpec;
 use crate::stencil::orgchart::marker_section;
 
-    /// Every family, in the stencils' order in More Shapes (owner ruling, 2026-11-29, option (b)): More Shapes keeps this order; the Change Style gallery is [`Look::GALLERY`].
-    /// The ten families of the Change Style (Families) gallery, in the reference's order (owner ruling, 2026-11-30, Q38-C (a)): no Cards. Compact is DiaCraft's name for the
 /// One kind of Change Position Type: the maker of the menu row.
 macro_rules! to_kind {
     ($constant:ident, $name:ident, $kind:expr) => {
@@ -35,6 +36,7 @@ to_kind!(TO_ASSISTANT, to_assistant, Kind::Assistant);
 to_kind!(TO_CONSULTANT, to_consultant, Kind::Consultant);
 to_kind!(TO_VACANCY, to_vacancy, Kind::Vacancy);
 to_kind!(TO_STAFF, to_staff, Kind::Staff);
+
 /// The series of each family's stencil.
 const SERIES: [(u16, Look); 11] = [
     (8, Look::Outline),
@@ -50,13 +52,8 @@ const SERIES: [(u16, Look); 11] = [
     (393, Look::Compact),
 ];
 
-/// The bytes the org chart's hook data takes in the program.
-#[cfg(test)]
-pub(super) const TABLE_BYTES: usize = size_of_val(&SERIES) + size_of_val(&Kind::ALL);
-
 pub(in crate::stencil) const DELETE_PICTURE: Handler = Handler { key: "org_picture_delete", word: "org_picture_delete", run: delete_picture };
 pub(in crate::stencil) const HIDE_PICTURE: Handler = Handler { key: "org_picture_hide", word: "org_picture_hide", run: toggle_picture };
-
 
 /// What a master of a family is: one of the seven positions by rank, a group master, a title or a reporting line.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -169,9 +166,9 @@ pub(crate) fn dressing(spec: &MasterSpec) -> Option<(Text, Section)> {
 
 // ---- a position's words ----------------------------------------------------------------------------------------------------------------------------------------------------
 
-/// The member that holds the `name` member, the band (revised 2026-11-30): M4's member of one text line's height, the first member (Stack's third), in
-/// each family with data. None on a Compact card (its words are its own members') and on the Staff (its one line, the name, stays on the group); the nine families other than
-/// Outline take Belt's pattern, provisional.
+/// The member that holds the `name` member, the band: M4's member of one text line's height, the first member (Stack's
+/// third), in each family with data. None on a Compact card (its words are its own members') and on the Staff (its one line, the name, stays on the
+/// group); the nine families other than Outline take Belt's pattern, provisional.
 pub(in crate::stencil) fn band(look: Look, kind: Kind) -> Option<usize> {
     match (look, kind) {
         (Look::Compact, _) | (_, Kind::Staff) => None,
@@ -233,3 +230,6 @@ fn toggle_picture(doc: &mut Document, page: u32, id: u32) -> Result<(), Problem>
     crate::draw::relayout::org_family::toggle_picture(doc, page, id).map(|_| ())
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/hooks/org/tests.rs"]
+pub(super) mod tests;

@@ -1,16 +1,13 @@
-//! **A row an instance holds of its own carries the type `T` of the master's row it overrides**, in every file DiaCraft saves.
+//! **A row an instance holds of its own carries the type `T` of the master's row it overrides**, in every file DiaCraft saves. An instance holds a
+//! row of its own only where a cell of it differs (after a resize, the `X` or `Y` of the rows that name `Width` or `Height`, `F="Inh"` with the new
+//! result as `V`); a row the model makes for the write holds the type of the master's row, and the writers write it. A program that reads a row's
+//! type from the row itself (draw.io, LibreOffice Draw) takes a row with no `T` for no segment at all; the sample files always write `T` on such a
+//! row.
 //!
-//! An instance leaves its master's `Geometry` and `Connection` rows to the master, and holds a row of its own only where a cell of it differs: after a resize, the `X` or `Y` of the
-//! rows that name `Width` or `Height`, held as `F="Inh"` with the new result as `V`. Such a row used to be saved with an `IX` and its cells and **no `T`** (a row the model made for the write had no
-//! type of its own, and the writers wrote what the model held), so a program that reads a row's type from the row itself and not from the master (draw.io, LibreOffice Draw) took the row for
-//! no segment at all: a Process and a Decision drew one edge, or nothing, or the size of the master. the files of the sample-file run always write `T` on such a row.
-//!
-//! * **The vector** (the rectangle, 1.5 by 1 inch, dropped and made 3 inches tall, then saved as `.vsdx`): rows `IX` 3 and 4 of its `Geometry` are `T="LineTo"` with `Y` `F="Inh"` `V="3"`; a width
-//!   alone changes rows 2 and 3, and both change rows 2, 3 and 4. The Process and the Decision hold the types of their masters' rows. It is the same by `shape.size` and by `shape.resize`.
-//! * **The sweep**: every master of the built-in stencils, dropped, resized and saved, holds no row without `T` in a typed section, in the file made from the drawing and in the file an edit was
-//!   spliced into.
-//! * **The routes**: the file a model writer makes, the splice into a file read, `.diacraft` saved as `.vsdx`, and an `.odg` saved as `.vsdx`.
-//! * **Round trips**: the file read again holds the rows the drawing held, and a save of it with no edit is the same bytes.
+//! **The vector**: the rectangle, 1.5 by 1 inch, made 3 inches tall and saved as `.vsdx`, has rows `IX` 3 and 4 of its `Geometry` `T="LineTo"` with
+//! `Y` `F="Inh"` `V="3"` (a width alone changes rows 2 and 3, and both rows 2, 3 and 4). **The sweep**: every master of the built-in stencils,
+//! dropped, resized and saved, holds no row without `T` in a typed section, by every route (the model writer, the splice, `.diacraft` and `.odg`
+//! saved as `.vsdx`); the file read again holds the rows the drawing held, and a save of it with no edit is the same bytes.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -22,13 +19,12 @@ use serde_json::json;
 
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder};
 
-use crate::edit::{doc, id_of};
-use crate::native_common::{Dir, opened, pinned};
+use crate::draw::shapes::edit::{doc, id_of};
 use crate::run;
-
+use crate::support::native_common::{Dir, opened, pinned};
 
 /// One test for each shipped stencil, so that nextest runs the sweep in parallel and each test stays well under the 120-second limit. The guard below holds the list to the catalogue: a stencil
-/// added to the catalogue without a line here fails, and so does an id here that the catalogue no longer ships.
+/// added to the catalogue without a line here fails, and so does an id here that the catalogue does not ship.
 macro_rules! sweep_per_stencil {
     ($($test:ident => $stencil:literal),* $(,)?) => {
         $(
@@ -340,6 +336,8 @@ const PAGE_1: &str = concat!("/vi", "sio", "/pages/page1.xml");
 /// The sections whose rows have a type.
 const TYPED: [&str; 2] = ["Geometry", "Connection"];
 
+const HOWS: [How; 2] = [How::Size, How::Resize];
+
 /// One row of a typed section (`Geometry` or `Connection`) as a saved part holds it.
 #[derive(Clone, Debug)]
 struct Saved {
@@ -523,8 +521,6 @@ fn resize(s: &mut Session, how: How, id: u32, from: (f64, f64), to: (Option<f64>
     }
 }
 
-const HOWS: [How; 2] = [How::Size, How::Resize];
-
 /// The rows of the rectangle's `Geometry` that its instance holds, as `(IX, T, V of the cell, F of the cell)` for the cell `cell`.
 fn geometry_of(rows: &[Saved], id: u32, cell: &str) -> Vec<GeometryRow> {
     of_shape(rows, id, "Geometry")
@@ -638,7 +634,7 @@ fn every_master_of(stencil: &str) -> (Session, Vec<(&'static str, u32, f64, f64)
     (s, dropped)
 }
 
-/// Makes each shape of `dropped` wider and taller, on the axes its size locks leave free (owner ruling 2026-11-30): how many it made so, and how many its locks
+/// Makes each shape of `dropped` wider and taller, on the axes its size locks leave free: how many it made so, and how many its locks
 /// keep at their whole size, which are checked without a resize: the attempt leaves their size as it was.
 fn resize_all(s: &mut Session, dropped: &[(&str, u32, f64, f64)]) -> (usize, usize) {
     let (mut resized, mut kept) = (0, 0);
@@ -730,7 +726,7 @@ fn sweep(stencil: &str) {
     saved_as(&mut s, &dir, "a.vsdx");
     let (resized, kept) = resize_all(&mut s, &dropped);
     // A stencil of lines only (Pipelines) has no width and height to change: its rows are checked as dropped and saved. So are the masters whose size locks keep
-    // their whole size (owner ruling 2026-11-30): checked without a resize.
+    // their whole size: checked without a resize.
     let lines_only = dropped.iter().all(|(m, ..)| diacraft_engine::stencil::find_master(m).is_some_and(|spec| spec.is_connector()));
     assert!(
         resized > 0 || lines_only || data_sized(&s, &dropped) || kept > 0,
@@ -779,9 +775,11 @@ fn a_data_sized_master_beside_a_free_one_is_still_resized() {
     assert_eq!(size_of(&s, bed[0].1), bed_before, "the guarded size does not change");
     assert_ne!(size_of(&s, free[0].1), free_before, "the free size does");
 }
+
 // ------------------------------------------------------------------------------------------------------------------------- the routes
 
 /// A drawing of a rectangle, a process and a decision, each made wider and taller.
+#[expect(clippy::cast_precision_loss, reason = "the drawing's three shapes are a small index, exact in f64")]
 fn drawing() -> Session {
     let mut s = pinned();
     for (i, master) in ["rectangle", "process", "decision"].into_iter().enumerate() {
@@ -874,7 +872,7 @@ fn the_file_read_again_holds_the_rows_the_drawing_held() {
     }
 }
 
-/// **An unedited save is the same bytes.** A file made after the fix, read and saved with no edit, is not changed by the save (no row is given a type, no row is written again).
+/// **An unedited save is the same bytes.** A file read and saved with no edit is not changed by the save (no row is given a type, no row is written again).
 #[test]
 fn a_file_read_and_saved_with_no_edit_is_the_same_bytes() {
     let dir = Dir::new();
@@ -885,14 +883,14 @@ fn a_file_read_and_saved_with_no_edit_is_the_same_bytes() {
     assert_eq!(dir.read("a.vsdx"), first);
 }
 
-// ------------------------------------------------------------------------------------------------------------------------- a file an older build wrote
+// -------------------------------------------------------------------------------------------------------------- a file whose rows have no type
 
 /// The bytes of one part of a package.
 fn part(bytes: &[u8], name: &str) -> Vec<u8> {
     diacraft_opc::Package::read(bytes, &diacraft_opc::Limits::default()).unwrap().part(name).unwrap_or_else(|| panic!("no part {name}")).to_vec()
 }
 
-/// A master of a box 2 by 1 inches, and an instance of it made 3 inches tall **as 0.2.3 saved it**: the rows `IX` 3 and 4 of its `Geometry` hold the new `Y` as `Inh` and no `T`. Written by hand.
+/// A master of a box 2 by 1 inches, and an instance of it made 3 inches tall **in the older form of the file**: the rows `IX` 3 and 4 of its `Geometry` hold the new `Y` as `Inh` and no `T`. Written by hand.
 fn older_file() -> Vec<u8> {
     let master = concat!(
         r#"<Shape ID="5" Type="Shape"><Cell N="Width" V="2" U="IN"/><Cell N="Height" V="1" U="IN"/>"#,
@@ -909,7 +907,8 @@ fn older_file() -> Vec<u8> {
     VsdxBuilder::new().master(MasterSpec::new(1, "Box").shapes(master)).page(PageSpec::new(1, "Page-1").shapes(instance)).build()
 }
 
-/// **A row an older build saved with no `T` is kept as it is by a save with no edit**: the page part is the bytes it was, since a row is given its type where a write reaches it, and not on the way out.
+/// **A row saved with no `T` is kept as it is by a save with no edit**: the page part is the bytes it was, since a row is given its type where
+/// a write reaches it, and not on the way out.
 #[test]
 fn a_row_an_older_file_holds_with_no_type_is_kept_as_it_is_by_a_save_with_no_edit() {
     let dir = Dir::new();
@@ -922,7 +921,8 @@ fn a_row_an_older_file_holds_with_no_type_is_kept_as_it_is_by_a_save_with_no_edi
     assert_eq!(own.iter().map(|r| r.t.clone()).collect::<Vec<_>>(), [None, None], "the file's two rows have no type, as the file had them");
 }
 
-/// **A write that reaches such a row gives it its type**: the box made taller again, in the file an older build wrote, saves the two rows with the master's `T`.
+/// **A write that reaches such a row gives it its type**: the box made taller again, in a file whose rows have no `T`, saves the two rows with
+/// the master's `T`.
 #[test]
 fn a_resize_of_a_box_an_older_file_holds_gives_its_rows_without_a_type_the_masters() {
     let dir = Dir::new();
@@ -952,7 +952,7 @@ fn a_geometry_cell_written_by_sheet_set_cell_on_an_instance_is_saved_in_a_row_wi
 /// hold, and the row has the type of the new master's.
 #[test]
 fn a_geometry_cell_a_change_of_master_carries_over_is_in_a_row_with_the_type_of_the_new_masters() {
-    use crate::stencil_open::{CT_STENCIL, Dir as StencilDir, LOOK, box_cells, ids, open};
+    use crate::stencil::store::stencil_open::{CT_STENCIL, Dir as StencilDir, LOOK, box_cells, ids, open};
     use diacraft_testkit::package::shape_with;
     let boxed = |id: u32, name: &str, extra: &str| {
         MasterSpec::new(id, name).attrs(&ids(100 + id, 200 + id)).shapes(&shape_with(

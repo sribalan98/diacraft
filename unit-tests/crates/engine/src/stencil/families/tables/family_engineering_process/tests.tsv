@@ -1,0 +1,38 @@
+case	stencil	title	master	width	height	row	value
+stencils	me-fluid-power-valve-assembly	Fluid Power - Valve Assembly					
+stencils	me-fluid-power-equipment	Fluid Power - Equipment					
+stencils	me-fluid-power-valves	Fluid Power - Valves					
+stencils	me-fasteners-1	Fasteners 1					
+stencils	me-fasteners-2	Fasteners 2					
+stencils	me-springs-bearings	Springs and Bearings					
+stencils	me-welding-symbols	Welding Symbols					
+stencils	me-gdt	Geometric Dimensioning and Tolerancing					
+stencils	pe-equipment-general	Equipment - General					
+stencils	pe-heat-exchangers	Equipment - Heat Exchangers					
+stencils	pe-pumps	Equipment - Pumps					
+stencils	pe-vessels	Equipment - Vessels					
+stencils	pe-instruments	Instruments					
+stencils	pe-pipelines	Pipelines					
+stencils	pe-valves-fittings	Valves and Fittings					
+stencils	pe-annotations	Process Annotations					
+us_sizes			me-fasteners-1.hex-head	0.75	0.25		
+us_sizes			me-springs-bearings.helical-spring	1.0	1.5		
+us_sizes			me-welding-symbols.fillet	1.0	1.0		
+us_sizes			me-gdt.1-datum-frame	6.0	1.0		
+us_sizes			pe-equipment-general.mixer	0.5	0.75		
+us_sizes			pe-heat-exchangers.heat-exchanger-1	0.5	0.5		
+us_sizes			pe-heat-exchangers.kettle-reboiler	1.25	0.5		
+us_sizes			pe-heat-exchangers.condenser	1.25	0.5		
+us_sizes			pe-pumps.compressor-turbine	0.5	0.5		
+us_sizes			pe-vessels.vessel	0.5	1.0		
+us_sizes			pe-vessels.column	0.5	1.0		
+us_sizes			pe-vessels.tray-column	0.5	1.0		
+hex_head_us						Diameter	0.25
+hex_head_us						Length	0.75
+hex_head_us						ThreadLen	0.625
+spring_metric						Diam	30.0
+spring_metric						Diam1	20.0
+spring_metric						Len	40.0
+spring_us						Diam	1.0
+spring_us						Diam1	0.75
+spring_us						Len	1.5

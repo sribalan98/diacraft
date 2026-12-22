@@ -1,3 +1,7 @@
+//! Why a file was not read.
+
+use std::fmt;
+
 /// Why a file was not read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileError {
@@ -33,3 +37,6 @@ impl fmt::Display for FileError {
 
 impl std::error::Error for FileError {}
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/disk/file/file_error/tests.rs"]
+mod tests;

@@ -1,12 +1,13 @@
-//! Finding 1: **a cell that reads a connector's route is worked out after the route is written.** A move routes the connectors it moved again and writes their
-//! rows after the evaluation of that edit, so a shape tied to the route by `POINTALONGPATH` (a label, or any formula over `Sheet.<c>!Geometry1.Path`) read the route the connector had
-//! until the edit after. The drawing then held a value that a full evaluation changes, and the shape drew where the connector no longer was.
+//! **A cell that reads a connector's route is worked out after the route is written.** A move routes the connectors it moved again and writes their
+//! rows after the evaluation of that edit. Worked out in that evaluation alone, a shape tied to the route by `POINTALONGPATH` (a label, or any
+//! formula over `Sheet.<c>!Geometry1.Path`) would read the route the connector had until the edit after: the drawing would hold a value that a full
+//! evaluation changes, and the shape would draw where the connector no longer is.
 
 use diacraft_calc::{Budget, EvalOptions, recalc_all_with};
 use diacraft_doc::Document;
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of, num};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
 use crate::{check_session, run};
 
 /// The cells of the shapes `ids` that a full evaluation of the drawing changes, as `shape cell saved actual`.

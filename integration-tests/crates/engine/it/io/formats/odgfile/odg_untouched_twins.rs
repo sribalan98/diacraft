@@ -1,31 +1,28 @@
-//! The **engine-reachable twins** of three vectors of (the check, question 2). Those vectors state their
-//! numbers as the writer is given them (the model's rows are set by hand); here the same chains are driven by the commands a person has, on a drawing built by hand with
-//! the vectors' K2: a connector glued by both ends whose file holds `draw:line-skew="0.5cm"`, `svg:viewBox="0 0 7001 6001"` and
-//! `svg:d="M 4000 10000 v 2000 h 5000 v -6000 h 2000 v 1000"`, so that its begin is at (4, 10) cm, its end at (11, 7) and its corners at (4, 10), (4, 12), (9, 12), (9, 6),
-//! (11, 6) and (11, 7).
-//!
-//! **A hop on an upright leg takes `connector.line_jumps` with `code` 2**: by the page's default (code 1) the flatter of two crossing legs carries the hop, and K1, a level
-//! connector, would carry it and K2 none. And **the engine routes a connector whose end moved by its own router**, not along the file's waypoints, so the corners after U
-//! has moved are the engine's, not the vector's: this twin asserts what the vector states of the saves (the file's path and skew kept with one word, then the route written,
-//! beginning where the begin now is, with no skew and no word, and nothing written by a save after it), and the vector's own numbers where the commands reach them (
-//! `connector.edit_path` moves a leg to the corners the vector states; a page's height moves no corner of the route the file holds, so the starts are the vector's).
-//!
-//! Every drawing is built by hand from the standard (`odg_build.rs`); what is read back is read by the `odg` crate's reader.
+//! The **engine-reachable twins** of three vectors: the vectors state their numbers as the writer is given
+//! them; here the same chains are driven by the commands a person has, on the vectors' K2 built by hand from the standard (`odg_build.rs`): a
+//! connector glued by both ends whose file holds `draw:line-skew="0.5cm"`, `svg:viewBox="0 0 7001 6001"` and
+//! `svg:d="M 4000 10000 v 2000 h 5000 v -6000 h 2000 v 1000"`, its begin at (4, 10) cm, its end at (11, 7) and its corners at (4, 10), (4, 12), (9,
+//! 12), (9, 6), (11, 6) and (11, 7). What is read back is read by the `odg` crate's reader. **A hop on an upright leg takes `connector.line_jumps`
+//! with `code` 2**: by the page's default (code 1) the flatter of two crossing legs carries the hop, which K1 would carry and K2 not. **The engine
+//! routes a connector whose end moved by its own router**, not along the file's waypoints, so the corners after U has moved are the engine's; this
+//! twin asserts what the vector states of the saves (the file's path and skew kept with one word, then the route written, beginning where the begin
+//! now is, with no skew and no word, and nothing written by a save after it), and the vector's own numbers where the commands reach them (
+//! `connector.edit_path` moves a leg to the corners the vector states; a page's height moves no corner of the route the file holds).
 
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_drawing, read_back};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, save};
-use crate::odg_untouched_routes::{
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, save};
+use crate::io::formats::odgfile::odg_untouched_routes::{
     HOP_WORDS, Told, check_told, connector_named, glue_rect, has_hop, number_of, page_cell, page_corners, same_route, size_page, warnings,
 };
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_drawing, read_back};
+
 /// The attributes K2 holds in the file as the vectors give them.
 pub(crate) const K2_PATH: &str = "svg:d=\"M 4000 10000 v 2000 h 5000 v -6000 h 2000 v 1000\"";
 pub(crate) const K2_BOX: &str = "svg:viewBox=\"0 0 7001 6001\"";
 pub(crate) const K2_SKEW: &str = "draw:line-skew=\"0.5cm\"";
-
 
 /// A centimetre, in inches (the engine's lengths are paper inches).
 pub(crate) fn inches(cm: f64) -> f64 {
@@ -158,12 +155,12 @@ fn the_twin_drawing_is_the_vectors_k2() {
     assert_eq!(save(&mut s)["edited"], false);
 }
 
-/// V58, through the commands (for R22, a hop made and then taken away; "V-a"). Edit 1: U is moved 1 cm right (K2's begin goes with it and the engine routes
+/// V58, through the commands (for R22, a hop made and then taken away). Edit 1: U is moved 1 cm right (K2's begin goes with it and the engine routes
 /// K2 anew) and the page's jumps are the vertical lines' (`connector.line_jumps` code 2), so that K2 holds a hop on an upright leg where K1 crosses it, in either order. Save
 /// 1 keeps K2's `svg:d`, `svg:viewBox` and `draw:line-skew` as the file has them, writes `svg:x1="5cm"` and says the route could not be written, once, of K2. A save after it
 /// is no edit and says nothing more. Edit 2 takes the hop away with K2's corners as they are (the jumps off, or K1 moved off the leg). Save 2 writes K2's route: a path that
 /// begins at (5, 10), where U's bottom is now, ends at (11, 7), and reads back as the model's, with no `draw:line-skew` and no word; a save after it is no edit. A writer that
-/// compares the model of save 2 only with the model as save 1 saw it finds the corners equal and writes nothing, and K2 reads back with its old path, which begins 1 cm left of U.
+/// compares the model of save 2 only with the model as save 1 saw it finds the corners equal and writes nothing, and K2 reads back with the path of save 1, which begins 1 cm left of U.
 #[test]
 fn a_hop_the_engine_made_on_k2_is_kept_with_a_word_and_the_route_is_written_when_it_goes() {
     for order in ["jumps, then U moved", "U moved, then jumps"] {
@@ -221,7 +218,7 @@ fn a_hop_the_engine_made_on_k2_is_kept_with_a_word_and_the_route_is_written_when
     }
 }
 
-/// V59, through the commands (for R22, a waypoint moved by hand; "V-b"). Edit 1: `connector.edit_path` moves K2's leg from (9, 12) to (9, 6) to x = 9.5
+/// V59, through the commands (for R22, a waypoint moved by hand). Edit 1: `connector.edit_path` moves K2's leg from (9, 12) to (9, 6) to x = 9.5
 /// (K2's ends do not move) and the page's jumps are the vertical lines', so that K2 holds a hop on the moved leg where K1 crosses it. The corners are those of the vector:
 /// (4, 10), (4, 12), (9.5, 12), (9.5, 6), (11, 6) and (11, 7). Save 1 keeps K2's path, view box and skew as the file has them, writes no end, and says the route could not
 /// be written, once. Edit 2 takes the hop away (the jumps off, or K1 moved off the leg), the corners as they are. Save 2 writes `svg:d="M 4000 10000 v 2000 h 5500 v -6000
@@ -268,11 +265,11 @@ fn a_waypoint_moved_by_a_command_is_kept_with_a_word_and_the_route_is_written_wh
     }
 }
 
-/// V46 through the commands, as the rule now has it (for R22, a page that grows or shrinks): the page's height is set 2 cm greater, or 3 cm
+/// V46 through the commands (for R22, a page that grows or shrinks): the page's height is set 2 cm greater, or 3 cm
 /// less, with `page.size`, which keeps every shape's distance from the page's bottom. No edit touches K1 or K2, so each keeps its own path **shifted** by the change (K2's `M`
 /// moves and its relative steps do not: `M 4000 12000 v 2000 h 5000 v -6000 h 2000 v 1000`; K1's absolute points all move), its `svg:viewBox` as it was, and K2 its
 /// `draw:line-skew`; the ends are written against the new height (K2's `svg:y1="12cm"` and `svg:y2="9cm"`, the x values as they were), nothing is said, and the file reads
-/// back with the routes the model has. A save after it is no edit. (Before a change both were written anew from their cells, and K2's skew went.)
+/// back with the routes the model has. A save after it is no edit.
 #[test]
 fn a_page_that_grows_or_shrinks_leaves_the_connectors_no_edit_touched_their_paths_shifted_and_k2_its_skew() {
     for (by_cm, y1, y2, path, k1_path) in [
@@ -316,8 +313,7 @@ fn a_page_that_grows_or_shrinks_leaves_the_connectors_no_edit_touched_their_path
     }
 }
 
-/// V63 through the commands, as the rule now has it (for R22, a page that grows while a route with a hop is kept;
-/// "V-e"). The page's height is set 2 cm greater with `page.size` (the shapes keep their distance from the page's bottom, so each point stands 2 cm further down the page) and
+/// V63 through the commands (for R22, a page that grows while a route with a hop is kept). The page's height is set 2 cm greater with `page.size` (the shapes keep their distance from the page's bottom, so each point stands 2 cm further down the page) and
 /// the jumps are the vertical lines', so that K1 crossing K2's leg gives K2 a hop. Save 1 keeps K2's `svg:d` **shifted 2 cm** (`M 4000 12000 v 2000 h 5000 v -6000 h 2000 v
 /// 1000`), `svg:viewBox` and `draw:line-skew` as the file has them, writes K2's ends 2 cm lower (`svg:y1="12cm"` and `svg:y2="9cm"`, the x values as they were) and says the
 /// route could not be written, once; the page's height is written. K1 then moves off the leg (the hop goes), with no other change. Save 2 writes nothing of K2 (the file holds

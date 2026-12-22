@@ -1,5 +1,5 @@
-//! Through the engine and the real readers: a drawing opened from an `.odg` that holds object frames is saved as `.diacraft` and opened again (what 0.2 lets a person do with it
-//! before a change), and saved as a VSDX type from there: the frames that calls carried back are written as embeddings, the others ride in DiaCraft's own parts,
+//! Through the engine and the real readers: a drawing opened from an `.odg` that holds object frames is saved as `.diacraft` and opened again,
+//! and saved as a VSDX type from there: the frames that calls carried back are written as embeddings, the others ride in DiaCraft's own parts,
 //! and the file read again gives the objects back. The `.odg` is built in code from the standard, and **every model here is made by the real `.odg` reader**, so that what the writer judges is what a
 //! person's file gives it (the part of an object's own file has no role, a replacement the manifest types as XML is typed by its bytes, and so on).
 
@@ -7,13 +7,13 @@ use diacraft_doc::{Document, Format, Shape};
 use diacraft_vsdx::{Limits, compare_content, read};
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing};
+
 /// The bytes of the object of frame C: a ZIP package's first bytes, no compound file.
 const PACKAGE: &[u8] = b"PK\x03\x04 a package, not a compound file";
 
 const LINKS: &str = "xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"";
-
 
 /// 1,536 bytes, a compound file whose class is invented.
 fn compound() -> Vec<u8> {
@@ -98,7 +98,7 @@ fn the_odg_reader_gives_the_model_the_writer_judges_an_object_by() {
     assert!(doc.parts.iter().all(|p| !p.name.starts_with("ObjectReplacements/")), "a replacement a frame shows is a picture and no part");
 }
 
-/// The trip a person can make in 0.2: an `.odg` opened, saved as `.diacraft`, opened again and saved as a VSDX drawing, with and without macros allowed. Frame **A** is an embedding, **B** and **C** ride, and the file read
+/// The trip a person can make: an `.odg` opened, saved as `.diacraft`, opened again and saved as a VSDX drawing, with and without macros allowed. Frame **A** is an embedding, **B** and **C** ride, and the file read
 /// again gives the objects back, byte for byte, with the content check agreeing with the model writer's own second trip.
 #[test]
 fn an_odg_with_objects_goes_through_diacraft_to_vsdx_embeddings_and_comes_back() {
@@ -107,8 +107,8 @@ fn an_odg_with_objects_goes_through_diacraft_to_vsdx_embeddings_and_comes_back()
     run(&mut s, "file.open", json!({ "path": dir.write("a.odg", &odg()) }));
     run(&mut s, "file.save_as", json!({ "path": dir.path("a.diacraft") }));
     for ext in ["vsdx", "vsdm"] {
-        // A session of its own for each type: a second Save As in the session that wrote the first is a save into that file, whose baseline holds the embedding where the session's model still holds the
-        // `.odg` frame, and the splice writer refuses it in words ("a change to the picture of a shape": the concern of that is to close).
+        // A session of its own for each type: a second Save As in the session that wrote the first is a save into that file, whose baseline holds the embedding where the session's model holds the
+        // `.odg` frame, and the splice writer refuses it in words ("a change to the picture of a shape").
         let mut s = diacraft_engine::Session::isolated();
         run(&mut s, "file.open", json!({ "path": dir.path("a.diacraft") }));
         let name = format!("out.{ext}");
@@ -116,7 +116,7 @@ fn an_odg_with_objects_goes_through_diacraft_to_vsdx_embeddings_and_comes_back()
         let bytes = dir.read(&name);
         let (back, report) = read(&bytes, &Limits::default()).unwrap_or_else(|e| panic!("{ext}: {e}"));
         // The items of the three frames are fresh: what rides with each is back on its shape. (The page's own item is stale after this trip, for a reason that is no frame's: the page an `.odg`
-        // reader makes is numbered from 0 and holds cells the page writer does not write as they are; it is reported with this task, and is no object's.)
+        // reader makes is numbered from 0 and holds cells the page writer does not write as they are; it is reported, and is no object's.)
         assert!(report.carry.stale <= 1, "{ext}: {:?}", report.carry);
         for name in ["A", "B", "C"] {
             let slot = shape_named(&back, name)
@@ -177,7 +177,7 @@ fn the_pages_own_item_is_stale_after_the_trip_with_no_object_in_the_drawing_too(
     run(
         &mut s,
         "file.open",
-        json!({ "path": dir.write("a.odg", &Drawing::new().page(&crate::odg_build::rect("R", (2.0, 2.0, 4.0, 2.0), "")).bytes()) }),
+        json!({ "path": dir.write("a.odg", &Drawing::new().page(&crate::support::odg_build::rect("R", (2.0, 2.0, 4.0, 2.0), "")).bytes()) }),
     );
     run(&mut s, "file.save_as", json!({ "path": dir.path("a.diacraft") }));
     let mut s = diacraft_engine::Session::isolated();
@@ -201,17 +201,17 @@ fn an_odg_object_marker_says_str_through_the_native_intermediate_and_two_vsdx_sa
     let text = format!(
         "<draw:frame draw:style-name=\"gr1\" draw:layer=\"layout\" draw:name=\"T\" svg:width=\"6cm\" svg:height=\"4cm\" svg:x=\"2cm\" svg:y=\"7cm\"><draw:text-box><text:p>hello{nested}</text:p></draw:text-box></draw:frame>"
     );
-    let plain = crate::odg_build::rect("C", (12.0, 2.0, 4.0, 2.0), "kept");
+    let plain = crate::support::odg_build::rect("C", (12.0, 2.0, 4.0, 2.0), "kept");
     let odg = Drawing::new().page(&format!("{frame}{text}{plain}")).bytes();
 
-    let mut s = crate::native_common::pinned();
+    let mut s = crate::support::native_common::pinned();
     run(&mut s, "file.open", json!({ "path": dir.write("a.odg", &odg) }));
     assert_eq!(marker(&s, "A", "ODFObject"), Some(("Embedded object".to_owned(), Some("STR".to_owned()))), "the reader's model");
     assert_eq!(marker(&s, "T", "ODFTextObject"), Some(("Object in text".to_owned(), Some("STR".to_owned()))), "the sibling marker");
 
     // The native intermediate holds the marker as the reader made it.
     run(&mut s, "file.save_as", json!({ "path": dir.path("a.diacraft") }));
-    let mut t = crate::native_common::pinned();
+    let mut t = crate::support::native_common::pinned();
     run(&mut t, "file.open", json!({ "path": dir.path("a.diacraft") }));
     assert_eq!(marker(&t, "A", "ODFObject"), Some(("Embedded object".to_owned(), Some("STR".to_owned()))), "the native model");
     assert_eq!(marker(&t, "T", "ODFTextObject"), Some(("Object in text".to_owned(), Some("STR".to_owned()))), "the native sibling");
@@ -245,7 +245,7 @@ fn an_odg_object_marker_says_str_through_the_native_intermediate_and_two_vsdx_sa
 
 /// The text of the first page of the VSDX package `bytes`.
 fn first_page_xml(bytes: &[u8]) -> String {
-    crate::connect_walkglue::page_part(bytes)
+    crate::draw::connect::connectors::connect_walkglue::page_part(bytes)
 }
 
 /// The text of the shape called `name` in the page XML `xml`.

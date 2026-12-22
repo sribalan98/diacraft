@@ -45,6 +45,7 @@ fn an_upright_leg_is_the_same_with_the_axes_swapped() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the route's point index is within MAX_HAND_POINTS, exact in f64")]
 fn a_leg_that_would_fold_the_path_back_or_a_route_that_is_not_square_is_refused() {
     // A hook: the last leg goes back along the line of the first and the jog meets it, so the path doubles back on itself.
     let hook = vec![(0.0, 0.0), (1.0, 0.0), (1.0, 2.0), (0.5, 2.0)];
@@ -150,6 +151,7 @@ fn a_route_that_cannot_be_followed_gives_none() {
 }
 
 /// A route of `count` points: level and upright legs in turn, each an inch.
+#[expect(clippy::cast_precision_loss, reason = "the test's stairs have at most MAX_CROSSING_ROWS points, exact in f64")]
 fn stairs(count: usize) -> Vec<P> {
     (0..count).map(|i| (i.div_ceil(2) as f64, (i / 2) as f64)).collect()
 }
@@ -167,6 +169,7 @@ fn a_long_route_keeps_its_corners_and_is_folded_by_its_end_legs() {
 }
 
 /// Whatever the move, the route starts on the begin and ends on the end, every leg that was level or upright at an end still is, and no interior corner but the two
+/// next to the ends moves (invariant 4).
 #[test]
 fn a_followed_route_starts_and_ends_on_its_ends_and_keeps_every_other_corner() {
     let routes: [Vec<P>; 4] = [

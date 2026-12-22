@@ -1,3 +1,41 @@
+//! The phases of reading a drawing's pages: the master page index and the children of `content.xml`.
+
+use diacraft_container::xml::El;
+
+use super::super::flat::Taken;
+use super::{MasterIndex, PageInput, PageOut, hold_attrs, hold_child, read_page};
+use crate::error::{LimitKind, OdgError};
+use crate::package::flat::Child;
+use crate::read::Reader;
+use crate::read::elements::shapes::Cx;
+use crate::read::kept::unread::{self, Link};
+use crate::read::values::names::{Names, Ns};
+
+/// The state of the child loop of `content.xml`.
+pub(super) struct ContentRead<'a, 't, 'm> {
+    pub(super) names: &'a mut Names<'t>,
+    pub(super) cx: &'a mut Cx<'m>,
+    pub(super) scale: Option<&'a (f64, f64)>,
+    pub(super) flat: Option<&'a Taken<'t>>,
+    pub(super) hold: bool,
+    pub(super) pages: Vec<PageOut>,
+    pub(super) drawing: bool,
+}
+
+/// The children of `content.xml`: the first `office:body` and its drawing's pages.
+pub(super) fn read_children<'t>(
+    r: &mut Reader<'_>,
+    tree: &'t El,
+    state: &mut ContentRead<'_, 't, '_>,
+    masters: &MasterIndex<'_>,
+) -> Result<(), OdgError> {
+    let most = r.limits.max_pages.min(diacraft_doc::MAX_PAGES);
+    // What no field reads is kept for a copy to write back (`unread.rs`). A flat drawing's is counted, not held: the open's note tells it.
+    let hold = state.hold;
+    let flat = state.flat;
+    let mut read_before = 0usize;
+    let names = &mut *state.names;
+    let cx = &mut *state.cx;
     for child in tree.elements() {
         let mark = names.enter(child);
         // A flat drawing reads the first `office:body` only.
@@ -11,6 +49,7 @@
                 let b = names.enter(body);
                 match names.element(body) {
                     (Ns::Office, "drawing") => {
+                        state.drawing = true;
                         hold_attrs(r, hold, &format!("content.xml/{}/{}", child.name, body.name), body)?;
                         // The declarations down to this element are the model's own (the roots); a page's own, and its shapes', are local.
                         let held = names.hold();
@@ -20,8 +59,13 @@
                             r.saw_element();
                             let p = names.enter(page);
                             if names.is(page, Ns::Draw, "page") {
+                                if state.pages.len() >= most {
                                     return Err(OdgError::Limit { kind: LimitKind::Pages, max: most as u64 });
                                 }
+                                let ordinal = state.pages.len();
+                                let out =
+                                    read_page(r, PageInput { names: &mut *names, cx: &mut *cx, el: page, masters, scale: state.scale, ordinal })?;
+                                state.pages.push(out);
                                 read_pages += 1;
                             } else {
                                 r.keep("drawing_child");
@@ -57,3 +101,5 @@
         }
         names.leave(mark);
     }
+    Ok(())
+}

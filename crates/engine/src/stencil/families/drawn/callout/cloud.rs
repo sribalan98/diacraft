@@ -1,3 +1,10 @@
+use super::{G, Look, arc, hf, mv, reference, wf};
+use crate::stencil::Units;
+use crate::stencil::maths::SameMaths;
+
+/// The outline of a cloud: bumps of one length along an ellipse (the box's aspect is the made size's), each an arc through a point pushed out from the middle, as shares of the box.
+#[expect(clippy::cast_precision_loss, reason = "the ellipse is sampled SAMPLES (720) times and split into BUMPS (14), both exact in f64")]
+pub(super) fn cloud_rows() -> Vec<G> {
     const BUMPS: usize = 14;
     const SAMPLES: usize = 720;
     let (cx, cy, rx, ry, push) = (0.5_f64, 0.5_f64, 0.43_f64, 0.36_f64, 1.12_f64);
@@ -33,4 +40,3 @@
     }
     rows
 }
-

@@ -1,25 +1,12 @@
 //! The view of a page: how far it is zoomed and which point of it is in the middle of the drawing area.
 //!
-//! Page coordinates are inches with y up, as the drawing's page sheet has them. The screen has y down and
-//! counts points. At 100% one inch is [`POINTS_PER_INCH`] points (a CSS inch, the reference density display
-//! scaling is set against), whatever the scale factor of the display.
-//!
-//! The zoom-about-a-point and fit arithmetic is the shape of the sibling craft apps' canvas views
+//! Page coordinates are inches with y up, as the drawing's page sheet has them; the screen has y down and counts points, and at 100% one
+//! inch is [`POINTS_PER_INCH`] points (a CSS inch, the reference density display scaling is set against), whatever the display's scale
+//! factor. The zoom is the reference application's: its range, what 100% is,
+//! the steps of the wheel, the magnifier, the keys, the slider and its buttons and Fit
+//! are rows there, and each constant and function below names its row. What is still open (the buttons' rule, Fit's margin)
+//! is DiaCraft's own until observed. The zoom-about-a-point and fit arithmetic is the shape of the sibling craft apps' canvas views
 //! (`docs/provenance.md`), rewritten for a page measured in inches.
-//!
-//! **The zoom is the reference application's** (the owner's ruling, observed in run):
-//!
-//! - **The range**: from 1% to a top that depends on the page and the display, the larger of 1,000% and the zoom at which the
-//!   page's longest side measures [`TOP_DEVICE_PX`] device pixels ([`top_zoom`]); on a Letter page 2,478.56% at 125% display scaling and
-//!   3,098% at 100%. The status bar's slider and its two buttons have a range of their own, 10% to 400% ([`BAR_MIN`], [`BAR_MAX`]).
-//! - **What 100% is** (the owner's ruling on Q1): a paper inch is 96 points at 100%, so 96 device pixels at 100% display scaling
-//!   and 120 at 125% ([`View::device_px_per_inch`]); the reference's own reading of 95 at 100% scaling is not copied.
-//! - **The steps.** Ctrl with the wheel and the magnifier go to the next preset of [`PRESETS`] about the pointer ([`preset_step`]);
-//!   the zoom keys to the nearest preset at least a quarter away about the window's centre ([`key_step`]);
-//!   the slider maps two straight halves that meet at 100% ([`slider_zoom`]) and its buttons follow the sequences the run
-//!   recorded ([`button_step`]).
-//! - **Still open**, and DiaCraft's own until observed: the buttons' rule between the recorded sequences, and Fit's margin and rounding
-//!   (`FIT_MARGIN`).
 
 use egui::{MouseWheelUnit, Pos2, Rect, Vec2, pos2};
 
@@ -29,24 +16,19 @@ pub const POINTS_PER_INCH: f64 = 96.0;
 /// The smallest zoom, as a fraction (1%): the bottom of the wheel's, the keys', the magnifier's and the Zoom dialog's range.
 pub const MIN_ZOOM: f64 = 0.01;
 
-/// The lowest the top of the range ever is, as a fraction (1,000%): a page too large for [`TOP_DEVICE_PX`] still zooms this far.
-pub const TOP_FLOOR: f64 = 10.0;
+/// The lowest the top of the range ever is, as a fraction (1,000%): a page too large for `TOP_DEVICE_PX` still zooms this far.
+pub(crate) const TOP_FLOOR: f64 = 10.0;
 
 /// The device pixels the page's longest side measures at the top of the range (the measured tops put it at about 32,717).
-pub const TOP_DEVICE_PX: f64 = 32_717.0;
+pub(crate) const TOP_DEVICE_PX: f64 = 32_717.0;
 
 /// The highest any top may be, as a fraction: a bound for hostile numbers. The engine's smallest page (a tenth of an inch) at 100% display
 /// scaling has its top near 3,408 (340,800%), under it.
-pub const MAX_TOP: f64 = 5_000.0;
+pub(crate) const MAX_TOP: f64 = 5_000.0;
 
 /// The smallest and the largest zoom of the status bar's slider and its two buttons, as fractions (10% and 400%).
-pub const BAR_MIN: f64 = 0.10;
-pub const BAR_MAX: f64 = 4.0;
-
-/// The top of the range for a page of `size` inches on a display of `ppp` device pixels to a point: the larger of [`TOP_FLOOR`] and the zoom
-/// at which the page's longest side is [`TOP_DEVICE_PX`] device pixels (that the longest side counts is the specification's
-/// reading). A side or a density that is no number, or not above 0, gives the floor, whatever the other side is.
-pub fn top_zoom(size: (f64, f64), ppp: f32) -> f64 {
+pub(crate) const BAR_MIN: f64 = 0.10;
+pub(crate) const BAR_MAX: f64 = 4.0;
 
 /// The presets Ctrl with the wheel, the magnifier and the zoom keys step to, as fractions, from the smallest to the largest ("The
 /// presets", observed): 1% to 3,000%, with 66⅔%, 133⅓% and 166⅔% where the run read 67, 133 and 166.
@@ -79,20 +61,21 @@ pub const PRESETS: [f64; 24] = [
 
 /// The points of wheel travel that make one notch, for a wheel that counts in points (a browser, a trackpad). A wheel that counts in lines
 /// gives one line a notch.
-pub const WHEEL_NOTCH_POINTS: f32 = 50.0;
+pub(crate) const WHEEL_NOTCH_POINTS: f32 = 50.0;
 
 /// The most steps one frame's wheel events make: the presets are fewer, so this only bounds the work of a hostile stream.
 const MAX_WHEEL_STEPS: i32 = 32;
 
 /// The sequences the status bar's plus (`up`) and minus buttons were seen to step through, in whole percentages, at 125% display scaling and at
 /// 100%: each from 100% and from 117%, the measured start first. At 100% scaling plus from 100% did nothing in the
-/// reference application, in the state the owner ruled not to copy, so that sequence is missing there.
+/// reference application, in a state DiaCraft does not copy, so that sequence is missing there.
 const BUTTONS_125: [(bool, &[f64]); 4] = [
     (true, &[100.0, 113.0, 125.0, 138.0, 158.0, 175.0, 200.0, 225.0, 250.0, 275.0, 308.0, 350.0, 400.0]),
     (true, &[117.0, 129.0, 146.0, 167.0, 192.0, 217.0, 242.0, 267.0, 300.0, 333.0, 367.0, 400.0]),
     (false, &[100.0, 88.0, 77.0, 65.0, 52.0, 40.0, 28.0, 17.0, 10.0]),
     (false, &[117.0, 104.0, 100.0]),
 ];
+
 const BUTTONS_100: [(bool, &[f64]); 3] = [
     (true, &[117.0, 130.0, 146.0, 161.0, 182.0, 208.0, 229.0, 260.0, 292.0, 323.0, 365.0, 400.0]),
     (false, &[100.0, 85.0, 71.0, 58.0, 47.0, 35.0, 24.0, 13.0, 10.0]),
@@ -118,8 +101,8 @@ pub struct View {
     pub center: (f64, f64),
     /// The view was made by Fit and has not been changed by hand since: a resize of the window fits it again.
     pub fitted: bool,
-    /// The highest zoom of this page on this display ([`top_zoom`]), as the drawing area last worked it out: every zoom is held to it, and it is
-    /// [`TOP_FLOOR`] until the area has drawn the page.
+    /// The highest zoom of this page on this display (`top_zoom`), as the drawing area last worked it out: every zoom is held to it, and it is
+    /// `TOP_FLOOR` until the area has drawn the page.
     pub top: f64,
 }
 
@@ -127,10 +110,6 @@ impl View {
     /// Points to one inch at this zoom.
     pub fn scale(&self) -> f64 {
         self.zoom * POINTS_PER_INCH
-    }
-
-    pub fn device_px_per_inch(&self, ppp: f32) -> f64 {
-        self.scale() * f64::from(ppp)
     }
 
     /// The screen point of the page point `p` when the drawing area is `rect`.
@@ -161,7 +140,7 @@ impl View {
     }
 
     /// Sets the zoom (held to 1% and the view's top) keeping the page point under the screen point `anchor` where it is.
-    pub fn zoom_about(&mut self, rect: Rect, anchor: Pos2, zoom: f64) {
+    pub(crate) fn zoom_about(&mut self, rect: Rect, anchor: Pos2, zoom: f64) {
         if !zoom.is_finite() || !(anchor.x.is_finite() && anchor.y.is_finite()) {
             return;
         }
@@ -173,7 +152,7 @@ impl View {
     }
 
     /// Puts the page point `p`, in inches, in the middle of the drawing area: where a followed link shows the shape it names. A point that is no number changes nothing.
-    pub fn centre_on(&mut self, p: (f64, f64)) {
+    pub(crate) fn centre_on(&mut self, p: (f64, f64)) {
         if !(p.0.is_finite() && p.1.is_finite()) {
             return;
         }
@@ -184,7 +163,7 @@ impl View {
     /// Zooms so that the screen rectangle `r` fills as much of the drawing area `rect` as it can hold, with the page point at its middle in the
     /// middle of the area (the magnifier's drag), the zoom held to the range. A rectangle of no size or no number changes
     /// nothing; → whether the view changed.
-    pub fn zoom_to_rect(&mut self, rect: Rect, r: Rect) -> bool {
+    pub(crate) fn zoom_to_rect(&mut self, rect: Rect, r: Rect) -> bool {
         let sizes = [r.width(), r.height(), rect.width(), rect.height()];
         if !sizes.iter().all(|s| s.is_finite() && *s >= 1.0) || !(r.center().x.is_finite() && r.center().y.is_finite()) {
             return false;
@@ -202,7 +181,7 @@ impl View {
     }
 
     /// Moves the content by `by` screen points (the page follows a drag by the same amount).
-    pub fn pan_by(&mut self, by: Vec2) {
+    pub(crate) fn pan_by(&mut self, by: Vec2) {
         if !(by.x.is_finite() && by.y.is_finite()) {
             return;
         }
@@ -216,9 +195,9 @@ impl View {
         if self.top.is_finite() { self.top.clamp(TOP_FLOOR, MAX_TOP) } else { TOP_FLOOR }
     }
 
-    /// Takes the top of the range for a page of `size` inches on a display of `ppp` ([`top_zoom`]), and brings a zoom above it down to it,
+    /// Takes the top of the range for a page of `size` inches on a display of `ppp` (`top_zoom`), and brings a zoom above it down to it,
     /// keeping the middle of the view (and a fitted view fitted). The drawing area calls it each frame, as the page or the display can change.
-    pub fn set_top(&mut self, size: (f64, f64), ppp: f32) {
+    pub(crate) fn set_top(&mut self, size: (f64, f64), ppp: f32) {
         self.top = top_zoom(size, ppp);
         if self.zoom.is_finite() {
             self.zoom = self.zoom.clamp(MIN_ZOOM, self.top);
@@ -240,8 +219,8 @@ impl View {
     }
 
     /// The view that shows the whole page of `size` inches in the drawing area `rect`, centred, leaving `FIT_MARGIN` round it. Its top is the floor
-    /// until the drawing area sets it ([`View::set_top`]); a fit never needs more, as the page then fills the area, far fewer device pixels than
-    /// [`TOP_DEVICE_PX`].
+    /// until the drawing area sets it (`View::set_top`); a fit never needs more, as the page then fills the area, far fewer device pixels than
+    /// `TOP_DEVICE_PX`.
     pub fn fit_page(rect: Rect, size: (f64, f64)) -> View {
         let (w, h) = (size.0.max(1e-6), size.1.max(1e-6));
         let zx = (f64::from(rect.width()) - 2.0 * FIT_MARGIN) / (w * POINTS_PER_INCH);
@@ -256,7 +235,7 @@ impl View {
     }
 
     /// The view that makes the page as wide as the drawing area, at the top of the page.
-    pub fn fit_width(rect: Rect, size: (f64, f64)) -> View {
+    pub(crate) fn fit_width(rect: Rect, size: (f64, f64)) -> View {
         let zx = (f64::from(rect.width()) - 2.0 * FIT_MARGIN) / (size.0.max(1e-6) * POINTS_PER_INCH);
         let zoom = if zx.is_finite() { zx.clamp(MIN_ZOOM, MAX_TOP) } else { 1.0 };
         // The top of the page at the top of the area, with the margin above it.
@@ -272,6 +251,10 @@ impl Default for View {
     }
 }
 
+/// The top of the range for a page of `size` inches on a display of `ppp` device pixels to a point: the larger of `TOP_FLOOR` and the zoom
+/// at which the page's longest side is `TOP_DEVICE_PX` device pixels (that the longest side counts is the specification's
+/// reading). A side or a density that is no number, or not above 0, gives the floor, whatever the other side is.
+pub(crate) fn top_zoom(size: (f64, f64), ppp: f32) -> f64 {
     let ppp = f64::from(ppp);
     if ![size.0, size.1, ppp].iter().all(|v| v.is_finite() && *v > 0.0) {
         return TOP_FLOOR;
@@ -279,6 +262,7 @@ impl Default for View {
     let z = TOP_DEVICE_PX / (size.0.max(size.1) * POINTS_PER_INCH * ppp);
     if z.is_finite() && z > 0.0 { z.clamp(TOP_FLOOR, MAX_TOP) } else { TOP_FLOOR }
 }
+
 /// How far a zoom may be from a preset and count as it: a fit or a float's last digit is not a step of its own.
 fn slack(zoom: f64) -> f64 {
     zoom.abs() * 1e-9
@@ -296,7 +280,7 @@ fn capped(zoom: f64, next: Option<f64>, top: f64) -> f64 {
 /// One notch of Ctrl with the wheel, or a click of the magnifier, from `zoom` in (`up`) or out, with `top` the top of the range:
 /// the next preset that way, so 117% goes to 133⅓% in and 100% out; a step past the top lands on it (2,000% to 2,478.56% on Letter
 /// at 125% scaling) and one from the top or the bottom stays. A zoom that is no number is given back (the view ignores it).
-pub fn preset_step(zoom: f64, up: bool, top: f64) -> f64 {
+pub(crate) fn preset_step(zoom: f64, up: bool, top: f64) -> f64 {
     if !zoom.is_finite() {
         return zoom;
     }
@@ -310,7 +294,7 @@ pub fn preset_step(zoom: f64, up: bool, top: f64) -> f64 {
 /// One press of Alt+F6 (`up`) or Alt+Shift+F6 from `zoom`, with `top` the top of the range (the rule is the specification's reading
 /// of the sequences): the smallest preset at least 1.25 times the zoom, or the largest at most 0.8 times it; a step past the top lands on it,
 /// and with no such preset the zoom stays (2,500% at 100% scaling on Letter, whose next would need 3,125%).
-pub fn key_step(zoom: f64, up: bool, top: f64) -> f64 {
+pub(crate) fn key_step(zoom: f64, up: bool, top: f64) -> f64 {
     if !zoom.is_finite() {
         return zoom;
     }
@@ -327,7 +311,7 @@ pub fn key_step(zoom: f64, up: bool, top: f64) -> f64 {
 /// left. **One event of a notch or more is one step**, as a wheel sends one event a notch and a browser can send three lines for one; smaller
 /// events (a high-resolution wheel, a trackpad) add up to notches. A turn the other way drops what was left. Events that are no number are
 /// skipped.
-pub fn wheel_steps(events: impl IntoIterator<Item = (MouseWheelUnit, f32)>, rest: f32) -> (i32, f32) {
+pub(crate) fn wheel_steps(events: impl IntoIterator<Item = (MouseWheelUnit, f32)>, rest: f32) -> (i32, f32) {
     let mut rest = if rest.is_finite() { rest } else { 0.0 };
     let mut steps = 0i32;
     for (unit, delta) in events {
@@ -356,14 +340,14 @@ pub fn wheel_steps(events: impl IntoIterator<Item = (MouseWheelUnit, f32)>, rest
 /// The zoom at the place `f` along a zoom slider, from 0 at its left end to 1 at its right, as a fraction (observed): two straight
 /// halves that meet at 100% in the middle, the left one from 10% and the right one to 400%, the zoom a whole percentage, rounded to the nearest.
 /// The status bar's slider; the Pan & Zoom pane's takes the same (its own was not observed).
-pub fn slider_zoom(f: f64) -> f64 {
+pub(crate) fn slider_zoom(f: f64) -> f64 {
     let f = if f.is_finite() { f.clamp(0.0, 1.0) } else { 0.0 };
     let percent = if f <= 0.5 { 10.0 + f * 2.0 * 90.0 } else { 100.0 + (f - 0.5) * 2.0 * 300.0 };
     percent.round() / 100.0
 }
 
-/// Where the zoom `zoom` is along a zoom slider, from 0 to 1: the inverse of [`slider_zoom`], at an end for a zoom past the slider's range.
-pub fn slider_place(zoom: f64) -> f64 {
+/// Where the zoom `zoom` is along a zoom slider, from 0 to 1: the inverse of `slider_zoom`, at an end for a zoom past the slider's range.
+pub(crate) fn slider_place(zoom: f64) -> f64 {
     let percent = zoom * 100.0;
     let f = if percent <= 100.0 { (percent - 10.0) / 90.0 / 2.0 } else { 0.5 + (percent - 100.0) / 300.0 / 2.0 };
     if f.is_finite() { f.clamp(0.0, 1.0) } else { 0.0 }
@@ -374,7 +358,7 @@ pub fn slider_place(zoom: f64) -> f64 {
 /// zoom is DiaCraft's provisional rule** (the reference's is unknown): the nearest zoom that way among the sequences' own, plus taking the
 /// steps of the sequence from 100% (at 100% scaling, from 117%) and minus those from 100%. At an end the zoom stays; a zoom past an end steps
 /// to it.
-pub fn button_step(zoom: f64, up: bool, ppp: f32) -> f64 {
+pub(crate) fn button_step(zoom: f64, up: bool, ppp: f32) -> f64 {
     if !zoom.is_finite() {
         return zoom;
     }
@@ -399,10 +383,9 @@ pub fn button_step(zoom: f64, up: bool, ppp: f32) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/canvas/view/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../kani-tests/crates/ui-egui/src/canvas/view/kani_proofs.rs"]
+mod kani_proofs;

@@ -1,4 +1,4 @@
-//! File, Open of an SVG or an SVGZ (the owner's ruling of 2026-12-05): a new drawing, as `file.new` makes it with no template
+//! File, Open of an SVG or an SVGZ: a new drawing, as `file.new` makes it with no template
 //! (the system's measurement region chooses its units), holding the SVG as one picture where `insert.picture` with no params places it, named by the file's stem. It is an
 //! import, as a draw.io file's open is: the session keeps no file and no bytes, and the drawing opens clean with nothing to undo. The command line's `export` and `convert` read
 //! the same drawing.
@@ -90,7 +90,5 @@ pub fn read_unattended(bytes: &[u8], name: &str) -> std::result::Result<Option<D
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/svgfile/tests.rs"]
+mod tests;

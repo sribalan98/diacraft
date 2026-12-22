@@ -26,7 +26,7 @@ Choose a field in the list to see its boxes at the right:
 |---|---|
 | Label | The name the Shape Data window shows |
 | Type | String, Number, Boolean, Fixed List, Variable List, Date, Duration or Currency |
-| Language | The language of the value, from a list of every language by its English name. Type in the box at the top of the list to find one. A new field shows the drawing's language |
+| Language | The value's language, by English name. Type at the top of the list to find one. A new field shows the drawing's language |
 | Format | How the value is shown. Type your own, or choose **List formats** beside the box. For a list, its items, apart at semicolons |
 | Calendar | For a date: Gregorian, or the calendar the file gave the field |
 | Value | The field's value |
@@ -36,7 +36,12 @@ Choose a field in the list to see its boxes at the right:
 
 A box that does not apply to the type is greyed. **Language** applies to String, Fixed List, Variable List and Date, and **Calendar** to Date. A new field keeps the language it shows, whatever its type, and only a new Date field gets a calendar. **List formats** applies to every type but Boolean, Fixed List and Variable List.
 
-**List formats** shows each format as an example, and the one you choose goes into the **Format** box: a string as typed, in capitals or in lower case; a number with an example in the drawing's unit, such as Floating pt (2.75); a date such as 1993-10-03; a duration in weeks, days, hours, minutes or seconds. A duration in hours shows 36 hours as 36 eh., and one in hours and minutes shows 83 minutes as 1:23.
+**List formats** shows each format as an example, and the one you choose goes into the **Format** box. It lists:
+
+- a string as typed, in capitals or in lower case;
+- a number with an example in the drawing's unit, such as Floating pt (2.75);
+- a date such as 1993-10-03;
+- a duration in weeks, days, hours, minutes or seconds. A duration in hours shows 36 hours as 36 eh., and one in hours and minutes shows 83 minutes as 1:23.
 
 A type the file holds that DiaCraft does not know shows as **Unknown** with its number, and is kept unless you choose another.
 
@@ -52,12 +57,14 @@ Tick **Run in developer mode** to see these. It is in File, Options, Advanced: s
 
 | Box or button | What it holds or does |
 |---|---|
-| Name | The name formulas use, as `Prop.` and the name. You type it for a new field; empty makes one from the label. An existing field's name cannot change |
+| Name | The name formulas use, after `Prop.`. Type it for a new field, or leave it empty to make one from the label |
 | Sort key | The order of the fields: a field with a key comes first, in the order of the keys |
 | Move Up, Move Down | Move the chosen field. DiaCraft then writes every field's sort key as its place in the list, 0001, 0002 and so on |
 
-The list then shows each field's label, name and sort key. With developer mode off, DiaCraft makes a new field's name from its label.
+The list then shows each field's label, name and sort key. An existing field's name cannot change. With developer mode off, DiaCraft makes a new field's name from its label.
 
 ## Ask on drop {#ask-on-drop}
 
-When you drop a shape from the Shapes window and a field of it has **Ask on drop** ticked, a small **Shape Data** card asks for the values of those fields, each with an editor of its type. **OK** sets the values you typed, as a step of its own after the drop. **Cancel** leaves the shape as it was dropped. A shape you paste or duplicate does not ask yet.
+Drop a shape from the Shapes window that has fields with **Ask on drop** ticked. A small **Shape Data** card asks for the values of those fields, each with an editor of its type.
+
+**OK** sets the values you typed, as a step of its own after the drop. **Cancel** leaves the shape as it was dropped. A shape you paste or duplicate does not ask.

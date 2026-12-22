@@ -8,7 +8,7 @@ use diacraft_mxfile::html::{LINE_BREAK, Options, read_html, read_plain, warn};
 use diacraft_mxfile::limits::{MAX_CASES, MAX_LABEL_BYTES};
 use diacraft_mxfile::{Limits, Reading};
 
-use crate::label_table::{BUILT, Got, cases, count, html, html_with, lines, plain};
+use crate::html::label_table::{BUILT, Got, cases, count, html, html_with, lines, plain};
 
 const MIB: usize = 1 << 20;
 

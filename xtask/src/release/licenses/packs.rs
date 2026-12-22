@@ -80,14 +80,14 @@ pub fn problems(packs: &[Pack]) -> Vec<String> {
         let excepted = EXCEPTIONS.iter().any(|(locale, licence)| *locale == pack.locale && *licence == pack.licence);
         if !permitted && !excepted {
             found.push(format!(
-                "{TABLE}: the pack {} is under {}, which is neither a permitted licence nor its named exception (xtask/src/licenses/packs.rs)",
+                "{TABLE}: the pack {} is under {}, which is neither a permitted licence nor its named exception (xtask/src/release/licenses/packs.rs)",
                 pack.locale, pack.licence
             ));
         }
     }
     for (locale, licence) in EXCEPTIONS {
         if !packs.iter().any(|p| p.locale == *locale && p.licence == *licence) {
-            found.push(format!("xtask/src/licenses/packs.rs: the exception for {locale} ({licence}) has no row in {TABLE}"));
+            found.push(format!("xtask/src/release/licenses/packs.rs: the exception for {locale} ({licence}) has no row in {TABLE}"));
         }
     }
     found

@@ -8,8 +8,11 @@ use diacraft_ui_egui::edit::Tool;
 use egui::{Key, Modifiers, Pos2, Rect};
 use serde_json::{Value, json};
 
-use crate::editing::{at, edit_window, hold, key, legacy_drop, shape_ids};
+use crate::edit::autoconnect::keyboard_presses::press_in_one_frame;
+use crate::edit::text::editing::{at, edit_window, hold, key, legacy_drop, shape_ids};
 use crate::support::{Rest, Window, button, move_to, run_command};
+
+type P = (f64, f64);
 
 fn page_id(w: &Window) -> u32 {
     w.state().session().document().unwrap().pages.get(0).unwrap().id
@@ -32,8 +35,6 @@ fn z_window() -> (Window, u32) {
     w.rest();
     (w, c)
 }
-
-type P = (f64, f64);
 
 fn route(w: &Window, id: u32) -> Vec<P> {
     connector_path(w.state().session().document().unwrap(), page_id(w), id).unwrap().points
@@ -371,7 +372,7 @@ fn press_row(w: &mut Window, name: &str) {
     w.rest();
 }
 
-// ---- the keys: Shift with an arrow key moves a leg a pixel at a time --------------------------------------------------------
+// ---- the keys: Shift with an arrow key moves a leg a pixel at a time ---------------------------------------------------------------------
 
 /// How far one screen point is on the page, in inches.
 fn one_point(w: &Window) -> f64 {
@@ -414,6 +415,23 @@ fn shift_with_an_arrow_key_moves_the_leg_across_the_route_a_screen_point() {
     let now = undo_steps(&w);
     key(&mut w, Key::ArrowRight, Modifiers::NONE);
     assert_eq!(undo_steps(&w), now, "a plain arrow key leaves a connector with both ends glued alone");
+}
+
+/// Two presses that reach the window in one frame are two moves of a screen point and two undo steps, as they are in a frame each.
+#[test]
+fn each_shift_arrow_press_of_one_frame_moves_the_leg_a_screen_point() {
+    let (mut w, c) = z_window();
+    let before = route(&w, c);
+    let (step, steps) = (one_point(&w), undo_steps(&w));
+    for _ in 0..2 {
+        press_in_one_frame(&mut w, Key::ArrowRight, Modifiers::SHIFT);
+    }
+    w.step();
+    w.rest();
+    let moved = route(&w, c);
+    let points = (moved[1].0 - before[1].0) / step;
+    assert!((points - 2.0).abs() < 0.01, "two presses moved the leg by {points} screen points");
+    assert_eq!(undo_steps(&w), steps + 2, "an undo step for each press");
 }
 
 /// A level leg moves with Up and Down. The route from the top of one shape to the bottom of another is vertical, horizontal, vertical, and its middle leg is level.
@@ -495,7 +513,7 @@ fn drag_to(w: &mut Window, from: Pos2, to: Pos2) {
     }
 }
 
-/// V17 (census), the leg: with the text marker on the middle handle of a leg, a press within two points of it takes the leg and not the marker; the pointer
+/// The leg: with the text marker on the middle handle of a leg, a press within two points of it takes the leg and not the marker; the pointer
 /// says so, and the drag moves the leg in one `connector.edit_path`.
 #[test]
 fn a_leg_s_middle_handle_takes_the_press_before_the_text_marker_on_it() {

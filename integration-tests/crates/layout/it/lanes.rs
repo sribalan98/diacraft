@@ -115,7 +115,9 @@ proptest! {
         dir in 0_usize..4,
         gap in 0.1_f64..3.0,
     ) {
+        #[expect(clippy::cast_possible_truncation, reason = "the proptest holds at most 24 shapes")]
         let n = sizes.len() as u32;
+        #[expect(clippy::cast_precision_loss, reason = "the proptest holds at most 24 shapes")]
         let nodes: Vec<_> = sizes.iter().enumerate().map(|(i, &(w, h))| node(w, h, i as f64, 0.0)).collect();
         let chain: Vec<(u32, u32)> = (0..n - 1).map(|i| (i, i + 1)).collect();
         let mut edges = chain.clone();
@@ -145,7 +147,9 @@ proptest! {
         dir in 0_usize..4,
         gap in 0.1_f64..3.0,
     ) {
+        #[expect(clippy::cast_possible_truncation, reason = "the proptest holds at most 24 shapes")]
         let n = sizes.len() as u32;
+        #[expect(clippy::cast_precision_loss, reason = "the proptest holds at most 24 shapes")]
         let nodes = sizes.iter().enumerate().map(|(i, &(w, h))| node(w, h, i as f64, 0.0)).collect();
         let edges: Vec<(u32, u32)> = joins.iter().map(|&(a, b, _)| (a % n, b % n)).collect();
         let rooms: Vec<f64> = joins.iter().map(|join| join.2).collect();

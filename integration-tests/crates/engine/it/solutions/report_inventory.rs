@@ -13,13 +13,15 @@ use diacraft_engine::Session;
 use diacraft_engine::report;
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{run, snapshot};
 
 const BOM: &str = "\u{feff}";
 
 /// The rows.
 const V11_ROWS: [(&str, &str); 5] = [("Circle", "2"), ("Dynamic connector", "1"), ("Rectangle", "3"), ("Square", "1"), ("Triangle", "1")];
+
+const WHAT_IT_COUNTS: &str = " It counts the shapes that come from a master, and connectors.";
 
 fn id_of(answer: &Value) -> u32 {
     u32::try_from(answer["id"].as_u64().unwrap_or_else(|| panic!("no id in {answer}"))).unwrap()
@@ -246,8 +248,6 @@ fn rpt_v17_a_blank_page_counts_nothing_and_every_export_says_so_in_the_runs_form
     assert_eq!(assets["message"], "No shape on any page matches the report \"Asset report\", so no file was written.");
     assert!(dir.files().is_empty(), "no file was written");
 }
-
-const WHAT_IT_COUNTS: &str = " It counts the shapes that come from a master, and connectors.";
 
 /// On a page that holds only a rectangle of the Rectangle tool, or only a guide, Inventory counts nothing and its three messages go on
 /// with the second sentence (the walk read a shape); the Asset report on the same page keeps its one sentence, and a blank page gets no second sentence.

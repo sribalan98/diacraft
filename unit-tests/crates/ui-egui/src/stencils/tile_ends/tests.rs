@@ -1,11 +1,18 @@
+use egui::{Color32, Shape, Stroke};
 
 use super::*;
 
 /// The boxes of the numbers measured and the others: how far back from the vertex a mark runs, from where to where,
 /// and how wide it is, in units of `S`. And how far the line stops from the vertex, which is the back of the rearmost solid or hollow part.
+const BOXES: &str = include_str!("tests.tsv");
 
 #[test]
 fn each_of_the_45_marks_has_the_box_the_specification_gives_it() {
+    let rows = diacraft_testkit_base::tsv::rows(BOXES);
+    assert_eq!(rows.len(), 45);
+    for row in rows {
+        let number = u8::try_from(row.i64("number")).expect("a mark number");
+        let (from, to, spread, stop) = (row.f64("from"), row.f64("to"), row.f64("spread"), row.f64("stop"));
         let m = mark(number).unwrap_or_else(|| panic!("no mark for {number}"));
         let points: Vec<(f64, f64)> = m.pieces.iter().flat_map(|p| p.points().iter().copied()).collect();
         let (lo, hi) = (points.iter().map(|p| p.0).fold(f64::MAX, f64::min), points.iter().map(|p| p.0).fold(f64::MIN, f64::max));
@@ -16,6 +23,8 @@ fn each_of_the_45_marks_has_the_box_the_specification_gives_it() {
         assert!(near(m.stop, stop), "{number}: the line stops at {}, the box says {stop}", m.stop);
     }
 }
+
+#[test]
 fn solid_hollow_and_open_marks_are_told_apart_by_what_the_specification_says() {
     let kind = |n: u8| {
         mark(n)
@@ -38,12 +47,22 @@ fn ends_are_read_from_a_list_and_nothing_in_it_is_trusted() {
     use serde_json::json;
     assert_eq!(Ends::read(&json!({"begin": 22, "end": 4, "pattern": 2})), Some(Ends { begin: 22, end: 4, pattern: 2 }));
     assert_eq!(Ends::read(&json!({"begin": 254, "end": 0, "pattern": 1})), Some(Ends { begin: 254, end: 0, pattern: 1 }));
+    assert_eq!(Ends::read(&json!({"begin": 300, "end": -1, "pattern": 99})), Some(Ends::PLAIN), "numbers that are none are no mark and a solid line");
     assert_eq!(Ends::read(&json!({"begin": "x", "end": null})), Some(Ends::PLAIN));
     assert_eq!(Ends::read(&json!({})), Some(Ends::PLAIN));
     assert_eq!(Ends::read(&json!(7)), None);
     assert_eq!(Ends::read(&json!("ends")), None);
 }
 
+pub(super) fn line(points: &[P]) -> Vec<Vec<P>> {
+    vec![points.to_vec()]
+}
+
+pub(super) fn near(a: P, b: P) -> bool {
+    length(sub(a, b)) < 1.0e-9
+}
+
+#[test]
 fn the_begin_mark_lies_along_the_first_segment_pointing_away_from_the_line() {
     let mut lines = line(&[(0.0, 0.0), (0.0, 1.0)]);
     let decor = decorate(&mut lines, Ends { begin: 16, end: 0, pattern: 1 });

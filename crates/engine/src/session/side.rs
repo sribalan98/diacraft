@@ -4,12 +4,17 @@
 //! each with the caches that belong to it (the calc index, the routing scenes and the page index), and a switch swaps the two. A session with no side
 //! document holds no slot at all, so nothing here costs it anything.
 
+mod caches;
+mod carry;
 mod editable;
 mod id;
 mod snapshot;
-#[cfg(test)]
-mod tests;
+mod windows;
 
+pub use editable::EditableStencil;
+pub use windows::MasterWindow;
+
+use caches::Caches;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -17,6 +22,7 @@ use diacraft_doc::Document;
 
 use super::held::Held;
 use super::{Session, State};
+
 use crate::error::{Result, failed, shown};
 use crate::file::OpenFile;
 use crate::history::History;
@@ -46,11 +52,6 @@ pub(crate) const ACTIVE_WORDS: &str = "A master window is active: close it with 
 /// Why a page command is refused in a master window.
 pub(crate) const PAGES_WORDS: &str = "A master window has exactly one page: add, copy, move and delete pages in the drawing.";
 
-    calc_index: KeptIndex,
-    route_scenes: KeptScenes,
-    page_index: KeptPageIndex,
-    fn fresh() -> Caches {
-    fn held_bytes(&self) -> u64 {
 /// What a side document is called and where it came from.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct SideInfo {
@@ -97,19 +98,12 @@ pub(crate) struct SideSpec {
 }
 
 /// What a closed side document leaves for the command that closed it.
-#[expect(
-    dead_code,
-    reason = "closing a master window reads neither its unsaved mark nor its file nor its baseline: they are for a command that keeps a closed document's changes"
-)]
 pub(crate) struct Taken {
-    pub info: SideInfo,
     pub doc: Arc<Document>,
     /// Whether the document was not the one its file holds.
     pub unsaved: bool,
     /// The document the file holds: what the document goes back to when its changes are dropped.
     pub clean: Arc<Document>,
-    pub source: Option<OpenFile>,
-    pub baseline: Option<Arc<Document>>,
 }
 
 /// A document as `document.list` says it.
@@ -264,8 +258,6 @@ impl State {
     }
 }
 
-}
-
 impl Session {
     /// The document the session's own state is.
     pub(crate) fn active_document(&self) -> &DocId {
@@ -275,12 +267,6 @@ impl Session {
     /// The kind of the active document: the drawing, or a master window (a stencil is never active between commands).
     pub(crate) fn active_kind(&self) -> DocKind {
         self.side.active.kind()
-    }
-
-    /// Whether a master window of the drawing is open, whichever document is active.
-    #[expect(dead_code, reason = "the commands that open a master window ask it; none exists yet")]
-    pub(crate) fn drawing_has_master_windows(&self) -> bool {
-        self.side.has_drawing_windows()
     }
 
     /// Whether the document `id` is open.
@@ -407,7 +393,7 @@ impl Session {
         self.publish_held();
         let state = slot.state.ok_or_else(|| no_such(cmd, id))?;
         let unsaved = state.is_unsaved();
-        Ok(Taken { info: slot.info, doc: state.doc, unsaved, clean: state.clean, source: state.source, baseline: state.baseline })
+        Ok(Taken { doc: state.doc, unsaved, clean: state.clean })
     }
 
     /// Makes `id` the active document, as `document.activate` does: the revision moves, so the window draws it. → whether the active document changed. A stencil is refused: it has no page to show.
@@ -543,6 +529,12 @@ impl Session {
         self.replace_refusal().map_or(Ok(()), |words| Err(failed(cmd, words)))
     }
 }
+
 /// The words for a document that is not open.
 fn no_such(cmd: &str, id: &DocId) -> crate::EngineError {
     failed(cmd, format!("No document {id} is open: see document.list."))
+}
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/session/side/tests.rs"]
+mod tests;

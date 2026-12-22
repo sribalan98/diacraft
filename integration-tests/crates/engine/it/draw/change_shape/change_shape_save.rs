@@ -6,8 +6,8 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::shape_corners;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::stencil_open::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
+use crate::stencil::store::stencil_open::Dir;
 use crate::{blank_session, check_session, run};
 
 const TOL: f64 = 1.0e-6;
@@ -19,6 +19,7 @@ struct Seen {
     text: String,
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "a page coordinate in inches is far within i64 at a millionth of an inch")]
 fn micro(v: f64) -> i64 {
     // The page's places to a millionth of an inch: what a file keeps of a number, so that a respelling is not a difference.
     (v * 1.0e6).round() as i64

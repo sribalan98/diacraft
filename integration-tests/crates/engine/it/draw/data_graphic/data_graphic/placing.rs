@@ -11,7 +11,7 @@ use serde_json::{Value as Json, json};
 
 use super::saved_form::{all_row_names, named, top};
 use super::{doc, host, num, shape, user_of};
-use crate::clip_shapes::{fragment_of, paste_from};
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
 use crate::{blank_session, check_session, run};
 
 /// The row of the page sheet that holds the room between a shape and an item outside it.
@@ -155,7 +155,7 @@ fn the_page_row_is_written_with_the_first_member_in_its_undo_step_and_a_row_that
     let a = square(&mut s);
     define(&mut s, "One", json!([callout("{Owner}")]));
     // No item draws on a shape that lacks its field: no member, and no row.
-    let bare = crate::edit::drop_shape(&mut s, "rectangle", 7.0, 7.0);
+    let bare = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 7.0, 7.0);
     give(&mut s, "One", &[bare]);
     assert_eq!(page_gap(&s), None);
     give(&mut s, "One", &[a]);
@@ -245,8 +245,8 @@ fn a_text_callout_as_wide_as_its_shape_follows_the_shape_when_it_is_sized() {
     give(&mut s, "Seven", &[a]);
     let ids: Vec<u32> = items(&s, a).iter().map(|m| m.id).collect();
     let (far_right, left) = (ids[6], ids[2]);
-    // Far Right on a shape 2 in wide is 2 in, as census (b) read (X 3.0625 in on a shape 2 in wide at 1.0): the shape's width, since it is the larger. Left on such a shape
-    // is DiaCraft's rule until step 2(c) reads a 3 in shape.
+    // Far Right on a shape 2 in wide is 2 in (X 3.0625 in on a shape 2 in wide at 1.0): the shape's width, since it is the larger. Left on such a shape
+    // is DiaCraft's rule until a 3 in shape is read.
     size_to(&mut s, a, 2.0);
     close(num(&s, far_right, "Width"), 2.0, "Far Right on a square 2 in wide");
     close(num(&s, left, "Width"), 2.0, "Left on a square 2 in wide");
@@ -264,7 +264,7 @@ fn a_text_callout_as_wide_as_its_shape_follows_the_shape_when_it_is_sized() {
     check_session(&s).unwrap();
 }
 
-/// Census (b) and (c): a Name Text callout at the default place on a shape 2 by 1 in is 2 in wide, and after the shape is sized to 3 by 1 in, with no new apply, it is 3 in wide
+/// A Name Text callout at the default place on a shape 2 by 1 in is 2 in wide, and after the shape is sized to 3 by 1 in, with no new apply, it is 3 in wide
 /// and its left edge is the page's gap right of the shape's right edge. The width is a formula over the shape's, not a number written once.
 #[test]
 fn a_text_callout_at_the_default_place_follows_a_resize_of_its_shape_without_being_applied_again() {
@@ -286,9 +286,9 @@ fn a_text_callout_at_the_default_place_follows_a_resize_of_its_shape_without_bei
     check_session(&s).unwrap();
 }
 
-/// Census (a) (2026-12-12): at Left and Above Shape a Text callout with Callout Width 0 was 1.25 in wide on a shape 1 in wide, so the vertical place decides too: the shape's
-/// width where both places are inside the shape (Left, Center or Right across; Bottom, Middle or Top up), else at least 1.25 in. Read: Left with Above Shape. DiaCraft's rule until read:
-/// Below Shape, Top Edge and Bottom Edge, as the far places across.
+/// At Left and Above Shape a Text callout with Callout Width 0 was 1.25 in wide on a shape 1 in wide, so the vertical place decides too: the shape's
+/// width where both places are inside the shape (Left, Center or Right across; Bottom, Middle or Top up), else at least 1.25 in. Only Left with Above
+/// Shape is measured; Below Shape, Top Edge and Bottom Edge, as the far places across, are DiaCraft's rule.
 #[test]
 fn a_text_callout_is_as_wide_as_its_shape_only_where_both_its_places_are_inside_it() {
     let mut s = blank_session();
@@ -330,7 +330,7 @@ fn a_text_callout_is_as_wide_as_its_shape_only_where_both_its_places_are_inside_
     check_session(&s).unwrap();
 }
 
-/// Census part 70: a Name Text callout of Callout Width 0 at Far Right and Middle of a 25.4 mm square is 30 mm wide on a metric drawing and 1.25 in on a US one, its left
+/// A Name Text callout of Callout Width 0 at Far Right and Middle of a 25.4 mm square is 30 mm wide on a metric drawing and 1.25 in on a US one, its left
 /// edge a gap right of the square; on a 40 mm square it is 40 mm wide on both. The gap is the same in both units.
 #[test]
 fn a_text_callout_is_at_least_30_mm_wide_on_a_metric_drawing_and_1_25_in_on_a_us_one() {
@@ -468,7 +468,7 @@ fn on_the_definition_each_pin_refers_only_to_the_cells_its_place_needs_and_no_ro
     assert_eq!(members.len(), 7);
     for (k, member) in members.iter().enumerate() {
         let (across, up) = seven_values(size, (num_of(member, "Width"), num_of(member, "Height")));
-        // Each `PinX` has the values the census read (-0.7292, 0, 0.6667, 0.6667, 0.6667, 1.3333, 2.0625); the heights are DiaCraft's own.
+        // Each `PinX` has these values (-0.7292, 0, 0.6667, 0.6667, 0.6667, 1.3333, 2.0625); the heights are DiaCraft's own.
         check_pins(member, group.id, k, (across[k], up[k]), "the definition");
         close(num_of(member, "Width"), 1.3333, "a member as wide as the top group");
     }
@@ -620,7 +620,7 @@ fn a_color_by_value_item_is_first_in_the_list_after_it_is_written_and_a_move_of_
     assert_eq!(s.history().map_or(0, |h| h.undo_len()), steps);
 
     // A save and a reopen list it in the same order.
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     let path = dir.path("first.vsdx");
     run(&mut s, "file.save_as", json!({"path": path}));
     let mut opened = blank_session();
@@ -633,7 +633,7 @@ fn a_color_by_value_item_is_first_in_the_list_after_it_is_written_and_a_move_of_
 fn the_seven_places_survive_a_save_and_a_reopen_by_the_cells_their_pins_refer_to() {
     let mut s = blank_session();
     define(&mut s, "Data Graphic", seven());
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     let path = dir.path("seven.vsdx");
     run(&mut s, "file.save_as", json!({"path": path}));
     let mut opened = blank_session();

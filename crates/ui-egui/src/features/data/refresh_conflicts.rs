@@ -1,14 +1,20 @@
-//! The Refresh Conflicts pane and the Select Matching Row box. A refresh can leave shapes in conflict: a shape
-//! whose row is gone from the file (a deleted row), or one whose row has the key of another row (a repeated row). The pane opens by itself after a refresh that leaves some, unless the
-//! data set says its no conflict window is on, and `window.pane {pane: "refresh_conflicts"}` opens it too.
+//! The Refresh Conflicts pane and the Select Matching Row box: the shapes a refresh left in
+//! conflict, a shape whose row is gone from the file (a deleted row) or whose row has the key of another row (a repeated row).
 //!
-//! **The list** (`data.conflicts`) names each shape under its page, as `Data: Rectangle.3` under `Page-1`: the data set's name, a colon and the shape's name. A press selects one. **The buttons**:
-//! **Delete Shape** and **Keep Shape** act on the shape selected and are greyed until a deleted row is selected; **Delete All Listed Shapes** and **Keep All Listed Shapes** act on every deleted
-//! row listed, and on no conflict the list leaves out, and are live while there is one; **Automatically Link...** opens the Automatic Link wizard (`window.linkData`) for the data set of the shape selected and is greyed until one is
-//! selected; **Select Matching Row...** (`window.selectMatchingRow`) opens the box that lists the rows a repeated row could be and links the shape to the one picked; **Ignore All Conflicts**
-//! unlinks every shape of a repeated row. Each is one or more `data.resolve` (one for each data set that the "all" buttons reach), which name the undo step: Keep says Delete Conflict.
-//!
-//! The pane reads `data.conflicts` again whenever the drawing's revision moves, and keeps nothing else of the data.
+//! `docs/commands/data.md` gives the list and the buttons. The pane opens by itself after a refresh that leaves some, unless the data
+//! set says its no conflict window is on, and `window.pane {pane: "refresh_conflicts"}` opens it too. Delete Shape and Keep Shape act on the
+//! deleted row selected; the All buttons act on every deleted row listed, and on no conflict the list leaves out; Automatically Link...
+//! (`window.linkData`) needs a shape selected; Select Matching Row... (`window.selectMatchingRow`) links a repeated row's shape to the row
+//! picked; Ignore All Conflicts unlinks every shape of a repeated row. Each is one or more `data.resolve`, one for each data set the All
+//! buttons reach, which name the undo step: Keep says Delete Conflict. The pane reads `data.conflicts` again whenever the revision moves.
+
+mod answer;
+mod conflicts_state;
+mod listed;
+
+use answer::Answer;
+pub(crate) use conflicts_state::ConflictsState;
+use listed::Listed;
 
 use std::collections::BTreeMap;
 
@@ -17,11 +23,12 @@ use egui::{Context, Id, Key, Modifiers, RichText, Sense, Ui, pos2, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::data_file::Seen;
-use crate::refresh_data::{bad, id_of, truth, whole};
-use crate::shape_data::words;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::commands::{bad, flag, optional_whole};
+use crate::dialogs::shape_data::words;
+use crate::features::data::file::Seen;
+use crate::features::data::refresh::id_of;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The height of a row of the list, in points.
 const ROW_H: f32 = 24.0;
@@ -33,23 +40,6 @@ const MOST_ROWS: usize = 64;
 /// What the pane says over a list, and when there is none.
 const INTRO: &str = "These shapes were linked to rows the file no longer has, or to rows that can no longer be told apart.";
 const NONE: &str = "No shape is in conflict.";
-
-/// One shape in conflict, as `data.conflicts` lists it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Listed {
-    set: u32,
-    set_name: String,
-    page: u32,
-    page_name: String,
-    shape: u32,
-    shape_name: String,
-    /// The shape's row has the key of another row; else its row is gone.
-    repeated: bool,
-    /// The rows a repeated row could be.
-    rows: Vec<u32>,
-    /// How many more rows the shape could be linked to than `rows` lists.
-    rows_left_out: usize,
-}
 
 /// The box of Select Matching Row, while it is open.
 #[derive(Clone, Debug)]
@@ -66,20 +56,6 @@ struct Matching {
     error: Option<String>,
 }
 
-/// What the window keeps of the Refresh Conflicts pane and of Select Matching Row.
-    /// The revision of the drawing the list was read at.
-    revision: Option<u64>,
-    listed: Vec<Listed>,
-    /// How many shapes in conflict the last answer left out.
-    left_out: usize,
-    /// How many shapes were in conflict in all.
-    conflict_count: usize,
-    /// The line under the introduction when the last answer left some conflicts out.
-    line: Option<String>,
-    selected: Option<(u32, u32, u32)>,
-    matching: Option<Matching>,
-    /// What the engine refused the last press with.
-    said: Option<String>,
 /// What a press of the pane asks for.
 #[derive(Clone, Copy)]
 enum Act {
@@ -93,10 +69,10 @@ enum Act {
 }
 
 impl DiacraftApp {
-    /// Reads `data.conflicts` again if the drawing has changed since.
+    /// Reads `data.conflicts` again if the window's generation or the drawing's revision has changed since.
     fn read_conflicts(&mut self) {
-        let revision = self.session.revision();
-        if self.ui.refresh.conflicts.revision == Some(revision) {
+        let at = (self.ui.generation, self.session.revision());
+        if self.ui.refresh.conflicts.read_at == Some(at) {
             return;
         }
         let answer = match self.session.execute("data.conflicts", &json!({})) {
@@ -112,7 +88,7 @@ impl DiacraftApp {
         state.left_out = answer.left_out;
         state.conflict_count = answer.conflict_count;
         state.line = answer.line;
-        state.revision = Some(revision);
+        state.read_at = Some(at);
     }
 
     /// After a refresh that left conflicts in a data set that does not turn the pane off, the pane opens.
@@ -161,11 +137,11 @@ impl DiacraftApp {
     /// pane, else the first.
     pub(crate) fn select_matching_row_command(&mut self, p: &Map<String, Value>) -> Result<()> {
         const ID: &str = "window.selectMatchingRow";
-        if truth(p, "close", ID)?.unwrap_or(false) {
+        if flag(ID, p, "close")?.unwrap_or(false) {
             self.ui.refresh.conflicts.matching = None;
             return Ok(());
         }
-        let (set, shape, page) = (whole(p, "set", ID)?, whole(p, "shape", ID)?, whole(p, "page", ID)?);
+        let (set, shape, page) = (optional_whole(ID, p, "set")?, optional_whole(ID, p, "shape")?, optional_whole(ID, p, "page")?);
         if self.ui.refresh.conflicts.matching.is_some() {
             return Ok(());
         }
@@ -416,7 +392,7 @@ impl DiacraftApp {
                 cancel = b.clicked();
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -453,25 +429,6 @@ fn count_of(value: Option<&Value>) -> usize {
     value.and_then(Value::as_u64).and_then(|n| usize::try_from(n).ok()).unwrap_or(0)
 }
 
-impl Listed {
-    fn of(entry: &Value) -> Option<Listed> {
-    fn line(&self) -> String {
-    fn key(&self) -> (u32, u32, u32) {
-        (self.set, self.page, self.shape)
-    }
-}
-
-/// The pane's list from an answer of `data.conflicts`, and the line that says what it leaves out.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Answer {
-    listed: Vec<Listed>,
-    /// How many shapes in conflict the answer left out.
-    left_out: usize,
-    /// How many shapes are in conflict in all.
-    conflict_count: usize,
-    /// The line under the introduction when the answer leaves some conflicts out.
-    line: Option<String>,
-    fn of(answer: &Value) -> Answer {
 /// The line under Select Matching Row's list when the shape could have more rows than the list shows.
 fn rows_line(listed: usize, could: usize) -> Option<String> {
     (could > listed).then(|| format!("Listed: {listed} of {could} rows."))
@@ -488,4 +445,5 @@ fn say_label(ui: &mut Ui, t: &Tokens, words: &str) {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/refresh_conflicts/tests.rs"]
 mod tests;

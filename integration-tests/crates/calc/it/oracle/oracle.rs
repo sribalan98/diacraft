@@ -49,7 +49,7 @@ fn a_difference_holds_no_formula_text() {
 
 #[test]
 fn the_error_is_compared_as_well_as_the_value() {
-    // A formula that fails and holds no `E` differs by its error; an `E` that is right agrees. (A formula that can only
+    // And: a formula that fails and holds no `E` differs by its error; an `E` that is right agrees. (A formula that can only
     // fail, a reached `REF()`, has been left out; it is `Sheet.9321!`, a shape the page lacks, that differs here, as a
     // lookup that is wrong would look the same.)
     let report = score(

@@ -1,3 +1,8 @@
+//! What dropping documents frees: [`Released::release`] lets go of the references one document holds, and says the bytes that this freed on top of what the ones before it did.
+
+use diacraft_doc::Document;
+
+use super::{Way, Weigh};
 
 /// What letting go of a document freed: its bytes, and how many of them are characters.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,3 +36,4 @@ impl Default for Released {
     fn default() -> Self {
         Released::new()
     }
+}

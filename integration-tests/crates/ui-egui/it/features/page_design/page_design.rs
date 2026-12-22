@@ -5,7 +5,7 @@ use diacraft_doc::{Shape, TextPart};
 use egui::{Key, Modifiers, Rect, Shape as Paint};
 use serde_json::json;
 
-use crate::editing::{click_at, edit_window, key, type_text};
+use crate::edit::text::editing::{click_at, edit_window, key, type_text};
 use crate::support::{Rest, Window, click, elements_named, press, run_command};
 
 /// The galleries that share `tile()`: the ribbon control, the family of the element names and marks, and the key `page.designs` lists it under.
@@ -309,7 +309,7 @@ fn ground_fill(w: &Window) -> String {
     ground.sheet.cell("FillForegnd").and_then(|c| c.value.as_ref()).map(|v| v.text().to_lowercase()).unwrap_or_default()
 }
 
-/// R25 (census F340): on a new blank drawing whose page shows no background design, Background Color is drawn greyed with its arrow, the arrow opens nothing, and the command is refused in
+/// On a new blank drawing whose page shows no background design, Background Color is drawn greyed with its arrow, the arrow opens nothing, and the command is refused in
 /// words that say why.
 #[test]
 fn background_color_is_quiet_on_a_blank_drawing_and_its_arrow_opens_nothing() {

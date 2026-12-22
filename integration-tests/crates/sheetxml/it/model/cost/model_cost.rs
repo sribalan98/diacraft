@@ -194,7 +194,7 @@ proptest::proptest! {
     fn a_decode_takes_at_least_an_item_for_each_element_and_attribute_of_every_part(
         m in diacraft_testkit::model::any_document(diacraft_testkit::model::ModelSize::Small)
     ) {
-        use super::model_util::{native_limits, pack, unpack_with};
+        use crate::model::model_util::{native_limits, pack, unpack_with};
         let packed = pack(&m);
         let counted: u64 = packed
             .all_bytes()

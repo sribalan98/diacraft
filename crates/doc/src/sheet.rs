@@ -3,36 +3,64 @@
 //! The shape of a sheet is the file's: cells directly under it (the single-row
 //! properties such as `PinX`), and sections, each with cells of its own, and rows, each with cells. Geometry sections repeat
 //! and are told apart by `IX`; every other section occurs once, by name. Rows are keyed by `N` or by `IX` as the section
-//! says ([`keying`]).
+//! says ([`keying`](crate::catalogue::keying)).
 //!
 //! **Structural sharing.** A section and a row are behind `Arc`, so writing one cell of one row copies that row, its section's
 //! list of rows and the sheet's list of sections, and shares every other row and section with the older copy. A sheet is
 //! itself behind an `Arc` in its shape, page, master or style (`shape.rs`), so the older document keeps the old sheet.
 
+pub mod root_text;
+
+pub(crate) mod cell;
+mod cell_addr;
+mod links;
+pub(crate) mod name;
+pub(crate) mod order;
+pub(crate) mod places;
+pub(crate) mod raw;
+pub(crate) mod resolve;
+mod row;
+mod row_key;
+mod row_table;
+mod rows;
+mod section;
+mod section_key;
+pub(crate) mod shared_vec;
+pub(crate) mod sheet_ref;
+pub(crate) mod string_unit;
+pub(crate) mod value;
+pub(crate) mod write;
+
+pub use cell_addr::CellAddr;
+pub use links::Links;
+pub use row::Row;
+pub use row_key::RowKey;
+pub use rows::Rows;
+pub use section::{ROW_SCAN_LIMIT, Section};
+pub use section_key::SectionKey;
+
+use row_table::RowTable;
+
 use std::collections::{BTreeMap, HashMap};
-use std::ops::{Deref, DerefMut};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::Arc;
 
 use crate::DocError;
-use crate::catalogue::{Family, Keying, keying};
-use crate::cell::Cell;
-use crate::name::{CellName, SectionName};
-use crate::odf::OdfRow;
-use crate::order::{CellPlace, Cells};
-use crate::package::{Ext, Kept};
-use crate::raw::{Passthrough, RawAttrs};
-use diacraft_sort::SharedSort as _;
+use crate::parts::package::{Ext, Kept};
+use crate::sheet::cell::Cell;
+use crate::sheet::name::CellName;
+use crate::sheet::order::{CellPlace, Cells};
+use crate::sheet::raw::{Passthrough, RawAttrs};
 
 /// Most cells directly under one sheet, section or row that a write may make. **The most the sample-file run found in one place is 258**
-/// (lists 462 cell names in all), so this is sixteen times that (it was 1,024). The limit is for writes and
+/// (lists 462 cell names in all), so this is sixteen times that. The limit is for writes and
 /// builders, and the reader of a file applies it too.
 pub const MAX_CELLS_PER_CONTAINER: usize = 4_096;
 /// Most sections one sheet may hold: Geometry sections repeat, and a hostile file could repeat them without end. **The most the sample-file run
-/// found in one sheet is 726**, so this is eleven times that (it was 1,024).
+/// found in one sheet is 726**, so this is eleven times that.
 pub const MAX_SECTIONS_PER_SHEET: usize = 8_192;
 /// Most rows one section may hold. **The most the sample-file run found in one section is 31,273** (a `Geometry` section of nearly all
-/// `RelLineTo` rows in a 17 MB master part; the next largest real one has 4,040), so this is about ten times that (it
-/// was 16,384, which refused 3 real files). A row is found by key in a table built the first time a lookup asks for one in a section of
+/// `RelLineTo` rows in a 17 MB master part; the next largest real one has 4,040), so this is about ten times that (a
+/// cap of 16,384 refuses 3 real files). A row is found by key in a table built the first time a lookup asks for one in a section of
 /// more than [`ROW_SCAN_LIMIT`] rows, never by a scan of them all, so the cap is not what a lookup costs.
 pub const MAX_ROWS_PER_SECTION: usize = 320_000;
 /// Longest name of a cell, section or row, in bytes.
@@ -43,21 +71,10 @@ struct Table {
     keys: HashMap<RowKey, usize>,
 }
 
-    fn row_position(&self, key: &RowKey) -> Option<usize> {
-    fn place_for(&self, key: &RowKey) -> usize {
-    fn push_row(&mut self, row: Row) {
-    fn insert_row_keeping_table(&mut self, at: usize, row: Row) {
-    /// stood after the cell before it. → the cell it replaced. Refused past [`MAX_CELLS_PER_CONTAINER`].
 /// Where [`Sheet::row_slot`] found, or made, a row: the place of its section among the sheet's, and of the row among the section's.
 pub(crate) struct RowSlot {
     pub section: usize,
     pub row: usize,
-}
-
-    fn matches(&self, section: &Section) -> bool {
-        section.name == self.name && section.ix == self.ix
-    }
-}
 }
 
 /// What a sheet holds at an address.
@@ -313,6 +330,8 @@ impl Sheet {
         let row = Arc::make_mut(section.rows.slot_mut(row_at)?);
         take(&mut row.cells, &mut row.passthrough, &addr.cell, CellPlace::Row(key.name.as_str()))
     }
+}
+
 /// The cells of `pairs`, with no read order and the map `BTreeMap`'s own `collect` makes of them: of two equal names the last wins.
 ///
 /// `BTreeMap`'s `FromIterator` sorts the pairs, and the standard library writes out that sort again for every kind of iterator it is given: dozens of copies of it in the
@@ -324,29 +343,6 @@ pub fn cells_of(pairs: impl IntoIterator<Item = (CellName, Cell)>) -> Cells {
 #[inline(never)]
 fn cells_of_list(pairs: Vec<(CellName, Cell)>) -> Cells {
     Cells::from(pairs.into_iter().collect::<BTreeMap<_, _>>())
-}
-/// is `None` too, with the attribute kept in the sheet's [`RawAttrs`].
-    /// had no slot for. Filled by the `.odg` reader, the VSDX reader.
-    pub ext: Ext<OdfRow>,
-}
-
-impl Row {
-    /// Puts `cell` under `name` among the row's cells, and moves the nodes that stood among them: a new cell goes ahead of the nodes that stood after the cell before it. → the cell it
-    /// replaced. Refused past [`MAX_CELLS_PER_CONTAINER`].
-    fn has_key(&self, keying: Keying, key: &RowKey) -> bool {
-/// of more than [`ROW_SCAN_LIMIT`] rows, is shared by a clone (the rows are the same at that moment), and is **dropped by any mutable
-/// access to the rows** (`push`, `insert`, `truncate`, `get_mut`, a store by index), which is the whole of its correctness: no code can
-/// change the list and be answered from a table of the old one. The writes of this crate keep the table as they go ([`Sheet::row_mut`]
-/// and its kin), so a run of writes is not a run of rebuilds. A key changed in place through the `&mut Row` of [`Sheet::row_mut`] is the
-    table: RowTable,
-    fn table(&self, keying_of: &str) -> Arc<Table> {
-    fn push_keeping_table(&mut self, row: Row, section: &str) {
-    fn insert_keeping_table(&mut self, at: usize, row: Row, section: &str) {
-    fn slot_mut(&mut self, at: usize) -> Option<&mut Arc<Row>> {
-/// The lookup table behind a [`Rows`]: shared by its clones, and compared as always equal (two lists are equal by their rows).
-#[derive(Debug, Default)]
-struct RowTable(Mutex<Option<Arc<Table>>>);
-
 }
 
 fn found<'a>(cells: &'a Cells, name: &CellName) -> Lookup<'a> {

@@ -1,4 +1,4 @@
-//! Preservation, ahead of M3: a read and a re-emit of each part holds the same text for every cell, row, section and shape the file had
+//! Preservation, ahead of M3: a read and a re-emit of each part holds the same text for every cell, row, section and shape the file had.
 //! The re-emitter is `emit.rs`, which builds a tree from the model alone: what
 //! it cannot give back, the model has lost.
 
@@ -7,8 +7,9 @@ use diacraft_opc::{Limits as OpcLimits, Package};
 use diacraft_testkit::package::{MasterSpec, OD, PageSpec, Pkg, VsdxBuilder};
 use proptest::prelude::*;
 
-use crate::emit::{connects, shape, shapes, sheet_only, signature, style};
 use crate::read_ok;
+use crate::support::emit::{connects, shape, shapes, sheet_only, signature, style};
+
 pub(crate) const RICH_SHAPES: &str = r##"
 <Shape ID="1" Name="Group &amp; co" NameU="g" Type="Group" Master="1" LineStyle="1" FillStyle="" TextStyle="007" OriginalID="9" UniqueID="{AA}" x:mine="1" xmlns:x="urn:example">
   <Cell N="Angle" V="0.5" U="DEG"/>
@@ -50,6 +51,7 @@ pub(crate) const RICH_SHAPES: &str = r##"
 
 const VALUES: &[&str] =
     &["0", "1.50", "", "Themed", "themed", "#FF0000", "a&amp;b", "x&#10;y", "1.#INF", "-0.0", "  7 ", "ü€", "&lt;tag&gt;", "00012.50e0"];
+
 const FORMULAS: &[&str] = &[
     "Inh",
     "No Formula",
@@ -65,6 +67,7 @@ const FORMULAS: &[&str] = &[
     "a b c",
     "(((",
 ];
+
 const UNITS: &[&str] = &["IN", "MM", "NURBS", "POLYLINE", "x y", ""];
 const ERRORS: &[&str] = &["#N/A", "#REF!", "#BOGUS", ""];
 const CELL_NAMES: &[&str] = &["Angle", "FlipX", "Height", "PinX", "PinY", "Width", "X", "Y", "pinx", "Prop.Row_1", "Z"];
@@ -101,7 +104,6 @@ impl Gen {
         items[self.below(items.len())]
     }
 }
-
 
 fn tree_of(bytes: &[u8], part: &str) -> El {
     let pkg = Package::read(bytes, &OpcLimits::default()).unwrap();
@@ -222,7 +224,10 @@ fn what_the_model_has_no_field_for_is_held_in_its_slot_and_not_lost_silently() {
     assert_eq!(report.skipped_counts.len(), 0);
     // The text itself is read, and its attribute is held.
     let text = doc.pages.get(0).unwrap().shapes.get(0).unwrap().text.clone().expect("the text");
-    assert_eq!(crate::held::dump(crate::held::rest(&text.ext.get().expect("the text's slot").vsdx, "Text")[0]), " xml:space=\"preserve\"");
+    assert_eq!(
+        crate::read::held::held::dump(crate::read::held::held::rest(&text.ext.get().expect("the text's slot").vsdx, "Text")[0]),
+        " xml:space=\"preserve\""
+    );
 }
 
 /// An unknown node, or nothing, a time in `one_in`.

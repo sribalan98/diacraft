@@ -1,3 +1,60 @@
+//! The cells of other pages that read an edit: the cross-page work for the rest.
+//!
+//! The graph of the readers of a page's cells ([`crate::ReaderIndex`], `index.rs`) is made for the page an edit is on, and a graph of every page is not
+//! affordable. So [`PageLinks`] keeps, for each page, the sheets that hold a formula that names a page and which page names they use ([`Designator`]), and
+//! resolves nothing: what a reference reaches is decided when it is asked. It also lists the sheets no page holds, the formulas an instance inherits, and the
+//! formulas that read at run time or read the list of pages, so that no formula that can read a page is left out. [`commit_changed_across`] works out the
+//! readers on other pages in the commit of the change.
+//!
+//! `docs/recalculation.md`, "Readers on other pages", gives the whole listing, how it is kept up to date and what is not followed.
+
+mod cross_map;
+mod designator;
+mod gather;
+mod gathered;
+mod inherits;
+mod link_global;
+mod link_page;
+mod list_reads;
+mod named;
+mod page_links;
+mod page_names;
+mod part;
+mod style_reach;
+mod target;
+mod unpaged;
+
+pub use page_names::PageNames;
+
+pub(crate) use cross_map::CrossMap;
+pub(crate) use designator::Designator;
+use gather::Gather;
+pub(crate) use gathered::Gathered;
+use inherits::Inherits;
+use link_global::LinkGlobal;
+use link_page::LinkPage;
+use list_reads::ListReads;
+pub(crate) use named::Named;
+pub(crate) use page_links::PageLinks;
+use part::Part;
+pub(crate) use style_reach::StyleReach;
+pub(crate) use target::Target;
+pub(crate) use unpaged::Unpaged;
+
+use std::collections::HashSet;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use diacraft_doc::{CellAddr, Document, FormulaSlot, ShapeRef, Sheet, SheetRef, Source};
+use diacraft_formula::{Call, Expr, Formula, Qualifier};
+
+use crate::eval::references::parts::PartNames;
+use crate::eval::{Budget, EvalCtx, EvalOptions, EvalStats, Evaluator};
+use crate::propagate::affected::{Reader, page_of};
+use crate::propagate::changes::{Changes, SectionFormulas, each_formula};
+use crate::propagate::commit::{CommitReport, commit_changed_with};
+use crate::propagate::index::ReaderIndex;
+use crate::rules;
 
 /// The calls that work a text out as a formula, whose reads are decided when they run.
 const RUN_TIME_FUNCTIONS: [&str; 2] = ["EVALTEXT", "EVALCELL"];
@@ -28,6 +85,7 @@ enum Update {
     Remake,
 }
 
+type MasterShapes = Inherits;
 
 impl Evaluator<'_, '_> {
     /// The styles that can give a sheet a formula that is looked at: found when first asked, for this evaluator.
@@ -237,6 +295,7 @@ pub fn masters_are_named(index: &mut ReaderIndex, doc: &Document, budget: &Budge
 /// out as it was passes nothing on, so a page that was worked out in the same call costs what it takes to find it is right, and a call that works every page out whole says so
 /// ([`Changes::other_pages_worked`]) and has no commit added. The report takes what the second commit did.
 ///
+/// **A change to the pages themselves** ([`Changes::page_names`]) is turned into the cells that name them first (`PageLinks::readers_naming`, in the budget of the call), and they are worked out
 /// in the same commit as the rest of the change: `page` is then the page of the first of them, so that the graph made for the commit is of a page that is read. **So is a change to the names of the
 /// masters and styles** ([`Changes::part_names`]), whose readers a walk of the drawing finds (`parts.rs`).
 pub fn commit_changed_across(
@@ -251,6 +310,8 @@ pub fn commit_changed_across(
     let mut named: Option<Changes> = None;
     let mut page = page;
     if !changes.page_names.is_empty() || !changes.part_names.is_empty() {
+        let (stats, named_changes, first_page) = named_changes(index, &*doc, budget, &options, page, changes);
+        probe = stats;
         if probe.budget_exhausted || probe.memory_exhausted {
             return CommitReport {
                 budget_exhausted: probe.budget_exhausted,
@@ -259,6 +320,11 @@ pub fn commit_changed_across(
                 ..CommitReport::default()
             };
         }
+        let Some(more) = named_changes else {
+            return CommitReport { stats: probe, ..CommitReport::default() };
+        };
+        named = Some(more);
+        page = first_page;
     }
     let changes = named.as_ref().unwrap_or(changes);
     let left = Budget { steps: budget.steps.saturating_sub(probe.steps), bytes: budget.bytes };
@@ -267,22 +333,46 @@ pub fn commit_changed_across(
     if !changes.whole_page || changes.other_pages_worked || report.budget_exhausted || report.memory_exhausted || doc.page(page).is_none() {
         return report;
     }
+    let readers = readers_after_whole_page(index, &*doc, budget, &options, page, &mut report);
+    if readers.is_empty() || report.budget_exhausted {
         return report;
     }
     let left = Budget { steps: budget.steps.saturating_sub(report.stats.steps), bytes: budget.bytes };
     // These are cells that read what the pass changed, and none was written: the shapes that take one from a style or a master's shape are gone after when the commit writes it
+    // and not for being on the list.
     let more = commit_changed_with(index, doc, &left, options, page, &Changes { cells: readers, heirs_worked: true, ..Changes::default() });
     // Every count of the second commit is added, the `SETF` writes of the calls it reached among them.
     report.absorb(&more);
     report
 }
+
+/// The readers of a change to the names of pages, masters or styles, in the changes of one commit.
+fn named_changes(
+    index: &mut ReaderIndex,
+    doc: &Document,
+    budget: &Budget,
+    options: &EvalOptions,
+    page: u32,
+    changes: &Changes,
+) -> (EvalStats, Option<Changes>, u32) {
     let mut ctx = EvalCtx::new(options.clone(), *budget);
     let readers = {
+        let mut ev = Evaluator::new(doc, &mut ctx);
         let mut readers = Vec::new();
         if !changes.page_names.is_empty() {
+            index.sync_links_for_pages(&mut ev, doc);
             readers = index.links.readers_naming(&mut ev, &changes.page_names);
         }
         if !changes.part_names.is_empty() {
+            readers.extend(crate::eval::references::parts::readers(&mut ev, &changes.part_names));
+        }
+        readers
+    };
+    let probe = ctx.stats;
+    crate::work::stepped(probe.steps);
+    if probe.budget_exhausted || probe.memory_exhausted {
+        return (probe, None, page);
+    }
     let only_names = !changes.whole_page
         && changes.cells.is_empty()
         && changes.rows.is_empty()
@@ -294,9 +384,31 @@ pub fn commit_changed_across(
     more.reread.extend(readers);
     // Nothing reads what changed: there is nothing to work out, and no graph is made.
     if more.is_empty() {
+        return (probe, None, page);
+    }
+    let page = if only_names && let Some(first) = more.reread.iter().find_map(|(sheet, _)| page_of(sheet)).filter(|first| doc.page(*first).is_some())
+    {
+        first
+    } else {
+        page
+    };
+    (probe, Some(more), page)
+}
+
+/// The cells of other pages that read a page after a whole-page pass, in the budget the pass left.
+fn readers_after_whole_page(
+    index: &mut ReaderIndex,
+    doc: &Document,
+    budget: &Budget,
+    options: &EvalOptions,
+    page: u32,
+    report: &mut CommitReport,
+) -> Vec<Reader> {
     let left = Budget { steps: budget.steps.saturating_sub(report.stats.steps), bytes: budget.bytes };
     let mut ctx = EvalCtx::new(options.clone(), left);
     let readers = {
+        let mut ev = Evaluator::new(doc, &mut ctx);
+        index.sync_links(&mut ev, doc);
         let sheets = doc.page(page).map(|p| index.links.naming(p)).unwrap_or_default();
         let mut formulas = SectionFormulas::default();
         let mut out = if sheets.is_empty() { Vec::new() } else { CrossMap::make(&mut ev, &sheets, Target::Page(page), &mut formulas).every_reader() };
@@ -309,3 +421,9 @@ pub fn commit_changed_across(
     report.stats.absorb(&ctx.stats);
     report.budget_exhausted |= ctx.stats.budget_exhausted;
     report.memory_exhausted |= ctx.stats.memory_exhausted;
+    readers
+}
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/calc/src/propagate/pages/tests.rs"]
+mod tests;

@@ -1,3 +1,7 @@
+//! A budget of steps for one search: charged before the work is done.
+
+use super::Refused;
+
 /// A budget of steps for one search: charged before the work is done.
 #[derive(Debug, Clone)]
 pub struct Work {
@@ -39,4 +43,3 @@ impl Work {
         self.limit
     }
 }
-

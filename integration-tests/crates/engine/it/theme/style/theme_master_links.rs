@@ -1,15 +1,12 @@
-//! A theme reaches an instance through its master (the owner's ruling of 2026-11-27, "Link masters to the theme").
-//!
-//! The VSDX application's check of DiaCraft's files: after `theme.apply`, every instance of the connector masters of the built-in stencils read `BeginArrow` 0, `EndArrow` 0, `LinePattern` 1
-//! and `FillPattern` 1 from `THEMEVAL()` there, a solid line with no ends, whatever its master held. DiaCraft linked each shape the theme reached to the `Theme` style for its three families,
-//! and the application reads an instance's own link before its master's cells of that family. The files it writes link their masters' shapes to the `Theme` style and leave the instances with
-//! none. So a theme now links the master shapes that the page's instances stand for, and an instance keeps no link of its own; a shape with no master keeps
-//! its own link, as before.
-//!
-//! **DiaCraft draws what it drew.** With no link of its own an instance follows its master shape's (R32 step 3); the `Theme` style's formulas are worked out on the instance, with its own
-//! page's theme (65534 reads the page), so one master serves pages of different themes, and on a page that selects none a cell that follows the
-//! style reads the root style's. The pictures here are compared, pixel for pixel, with the drawing as the earlier rule left it: each instance linked to the
-//! `Theme` style itself, and its master shape on the root.
+//! A theme reaches an instance through its master ("Link masters to the theme"). The VSDX application's check of DiaCraft's files: a connector linked
+//! to the `Theme` style itself reads `BeginArrow` 0, `EndArrow` 0, `LinePattern` 1 and `FillPattern` 1 from `THEMEVAL()` there, a solid line with no
+//! ends, whatever its master holds. The application reads an instance's own link before its master's cells of that family; the files it writes link
+//! their masters' shapes to the `Theme` style and leave the instances with none. So a theme links the master shapes that
+//! the page's instances stand for, and an instance keeps no link of its own; a shape with no master keeps its own link. **DiaCraft draws what it
+//! drew.** With no link of its own an instance follows its master shape's (R32 step 3); the `Theme` style's formulas are worked out on the instance,
+//! with its own page's theme (65534 reads the page), so one master serves pages of different themes, and on a
+//! page that selects none a cell that follows the style reads the root style's. The pictures here are compared, pixel for
+//! pixel, with the same drawing linking each instance to the `Theme` style itself and its master shape on the root: they draw the same.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -21,11 +18,14 @@ use diacraft_opc::{Limits, Package};
 use diacraft_render::{Renderer, View};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, id_of};
-use crate::edit_foreign::Dir;
-use crate::master_line_cells::{LINKS, LOOK, PAGE_PART, attr, connector_parts, drop_all, master_shape, masters_of, part, shape_in, styles};
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::draw::shapes::edit_foreign::Dir;
+use crate::stencil::model::master_line_cells::{
+    LINKS, LOOK, PAGE_PART, attr, connector_parts, drop_all, master_shape, masters_of, part, shape_in, styles,
+};
 use crate::{blank_session, check_session, run};
 
+/// One family of tests for each shipped stencil, so that nextest runs the catalogue sweeps in parallel and each test stays well under the 120-second limit. The guard holds the list to the catalogue.
 macro_rules! sweep_per_stencil {
     ($($test:ident => $stencil:literal),* $(,)?) => {
         $(
@@ -416,7 +416,7 @@ fn standing(d: &Document, page: u32) -> Vec<Stands> {
     let mut out = Vec::new();
     let top = &d.page(page).expect("the page").shapes;
     let mut work: Vec<(ShapeRef, &Shape, Option<u32>)> =
-        top.iter().enumerate().rev().map(|(k, s)| (ShapeRef::top(Owner::Page(page), k as u32), &**s, None)).collect();
+        top.iter().enumerate().rev().map(|(k, s)| (ShapeRef::top(Owner::Page(page), u32::try_from(k).unwrap()), &**s, None)).collect();
     while let Some((at, shape, above)) = work.pop() {
         let found = match (shape.master, shape.master_shape, above) {
             (Some(m), _, _) => Some((m, None)),
@@ -431,7 +431,7 @@ fn standing(d: &Document, page: u32) -> Vec<Stands> {
         }
         let master = shape.master.or(above);
         for (k, child) in shape.children.iter().enumerate().rev() {
-            work.push((at.child(k as u32), &**child, master));
+            work.push((at.child(u32::try_from(k).unwrap()), &**child, master));
         }
     }
     out
@@ -460,7 +460,7 @@ fn assert_through_masters(d: &Document, page: u32) {
     assert!(wrong.is_empty(), "{} of {} shapes of page {page}:\n{}", wrong.len(), found.len(), wrong.join("\n"));
 }
 
-/// The drawing as the earlier rule left it: each shape of `pages` that stands for a master's shape linked to the `Theme` style itself, for each family its master's shape links
+/// The drawing linked on its instances: each shape of `pages` that stands for a master's shape linked to the `Theme` style itself, for each family its master's shape links
 /// to that style, and every master's shape back on the root style for it.
 fn as_linked_on_their_own(d: &Document, pages: &[u32]) -> Document {
     let theme = theme_id(d);
@@ -531,16 +531,16 @@ fn swept(master: &diacraft_engine::stencil::MasterSpec) -> bool {
         && master.report().is_none()
         && master.built().is_none()
         && !master.is_pattern_only()
-        && !diacraft_engine::schedule::follows_another(master.id)
+        && !diacraft_engine::schedule::seams::follows_another(master.id)
 }
 
 /// Drops every master of the shipped stencil `stencil` that [`swept`] keeps on page `page`, on a grid, from that stencil. → the key and the `ID` of each instance made. A master that cannot
-/// be dropped on a plain page (none should) fails the test. One stencil at a time ([`sweep_per_stencil`]): the whole catalogue of 0.2.6 on one page takes a test past its limit.
+/// be dropped on a plain page (none should) fails the test. One stencil at a time ([`sweep_per_stencil`]): the whole catalogue on one page takes a test past its limit.
 fn drop_stencil(s: &mut Session, page: u32, stencil: &str) -> Vec<(String, u32)> {
     let mut out = Vec::new();
     let spec = diacraft_engine::stencil::stencils().iter().find(|st| st.id == stencil).unwrap_or_else(|| panic!("{stencil} is shipped"));
     for (k, master) in spec.masters().iter().filter(|m| swept(m)).enumerate() {
-        let (x, y) = (0.8 + (k % 10) as f64 * 1.05, 0.6 + ((k / 10) % 8) as f64 * 1.0);
+        let (x, y) = (0.8 + f64::from(u8::try_from(k % 10).unwrap()) * 1.05, 0.6 + f64::from(u8::try_from((k / 10) % 8).unwrap()) * 1.0);
         let key = format!("{}/{}", stencil, master.id);
         let made = s
             .execute("shape.drop", &json!({ "master": master.id, "stencil": stencil, "page": page, "x": x, "y": y }))
@@ -573,7 +573,7 @@ fn sweep_dropped_on_a_themed_page(stencil: &str) {
     assert_eq!(check_session(&s), Ok(()));
 }
 
-/// A drop whose edit makes more than the shape dropped (the lead's ruling of 2026-11-30): a Gantt chart dropped on a themed page makes its rows and columns,
+/// A drop whose edit makes more than the shape dropped: a Gantt chart dropped on a themed page makes its rows and columns,
 /// instances of other masters of the stencil, and every one of them takes the theme through its master in the drop's one undo step, as the chart's frame does.
 #[test]
 fn a_gantt_chart_dropped_on_a_themed_page_gives_its_rows_and_columns_the_theme_through_their_masters() {
@@ -631,7 +631,7 @@ fn a_new_drawing_from_a_template_with_a_theme_links_the_masters_of_the_shapes_dr
     run(&mut s, "file.new", json!({ "template": "basic_flowchart" }));
     let page = doc(&s).pages.get(0).unwrap().id;
     for (k, master) in ["process", "decision", "terminator", "rectangle"].iter().enumerate() {
-        run(&mut s, "shape.drop", json!({ "master": master, "page": page, "x": 1.5 + k as f64 * 1.5, "y": 3.0 }));
+        run(&mut s, "shape.drop", json!({ "master": master, "page": page, "x": 1.5 + f64::from(u8::try_from(k).unwrap()) * 1.5, "y": 3.0 }));
     }
     assert_through_masters(doc(&s), page);
 }
@@ -660,7 +660,7 @@ fn a_shape_with_no_master_keeps_its_own_link_to_the_theme() {
 fn found_in_file(
     (tag, own): (&str, &BTreeMap<String, String>),
     (mtag, mine): (&str, &BTreeMap<String, String>),
-    styles: &crate::master_line_cells::Styles,
+    styles: &crate::stencil::model::master_line_cells::Styles,
     (cell, link): (&str, &str),
 ) -> (String, Option<String>) {
     let chain = |mut id: String| -> (String, Option<String>) {
@@ -715,8 +715,13 @@ fn assert_themed_through_masters(path: &str, instances: &[(&'static str, u32, u3
         }
         for (cell, link) in LOOK {
             let Some(want) = mine.get(cell).and_then(|c| attr(c, "V")) else { continue };
-            // 0.2.6's drop rule: No Fill of the instance's own over a master that holds another fill (`master_line_cells::OWN_NO_FILL`).
-            if crate::master_line_cells::own_no_fill_over_the_masters(name, cell, own.get(cell).and_then(|c| attr(c, "V")), Some(want)) {
+            // The drop rule: No Fill of the instance's own over a master that holds another fill (`master_line_cells::OWN_NO_FILL`).
+            if crate::stencil::model::master_line_cells::own_no_fill_over_the_masters(
+                name,
+                cell,
+                own.get(cell).and_then(|c| attr(c, "V")),
+                Some(want),
+            ) {
                 continue;
             }
             let (from, got) = found_in_file((&tag, &own), (&mtag, &mine), &styles, (cell, link));
@@ -827,7 +832,7 @@ fn the_theme_line_colour_reaches_each_connector_instance_through_its_master(part
     assert_ne!(themed, json!("#000000"), "a connector of its own takes the theme's line colour");
     let mut reached = 0;
     for &(name, id, master) in &instances {
-        // A master that holds a line colour of its own, or a Quick Style colour of its own (0.2.6's Arrow Shapes: `QuickStyleLineColor` 102), draws that one.
+        // A master that holds a line colour of its own, or a Quick Style colour of its own (Arrow Shapes hold `QuickStyleLineColor` 102), draws that one.
         let sheet = &doc(&s).master(master).unwrap().shapes.get(0).unwrap().sheet;
         if sheet.cell("LineColor").is_some() || sheet.cell("QuickStyleLineColor").is_some() {
             continue;
@@ -869,8 +874,6 @@ fn sweep_draws_as_linked(stencil: &str) {
     }
 }
 
-/// One family of tests for each shipped stencil, so that nextest runs the catalogue sweeps in parallel and each test stays well under the 120-second limit (as the stencil sweeps of 0.2.6
-/// do). The guard holds the list to the catalogue.
 #[test]
 fn a_c4_element_takes_the_themes_accent_through_its_master() {
     let drop_two = |s: &mut Session| {
@@ -901,8 +904,8 @@ fn a_c4_element_takes_the_themes_accent_through_its_master() {
         assert_same_picture(d, &as_linked_on_their_own(d, &[1]), 1, &format!("theme first: {theme_first}"));
     }
 }
-
 /// A few masters of several kinds, dropped on page `page`: two-dimensional ones, a connector master, a C4 element and a group master's members.
+#[expect(clippy::cast_precision_loss, reason = "the six fixture masters are exact in f64")]
 fn a_few(s: &mut Session, page: u32) -> Vec<u32> {
     [
         ("basic", "rectangle"),
@@ -976,7 +979,7 @@ fn an_instance_on_a_locked_layer_keeps_its_look_and_the_others_of_its_master_are
     let d = doc(&s).clone();
     let theme = Some(theme_id(&d));
     let by_id = |id: u32| standing(&d, 1).into_iter().find(|x| x.id == id).unwrap();
-    // The master the locked shape stands for is not linked (that would change the locked shape's look), so the other instance of it links itself, as before.
+    // The master the locked shape stands for is not linked (that would change the locked shape's look), so the other instance of it links itself.
     assert_eq!(by_id(locked).own, Links::default(), "nothing is written into the locked shape");
     assert_eq!(by_id(locked).theirs, before.master(by_id(locked).master).unwrap().shapes.get(0).unwrap().sheet.links, "its master is as it was");
     assert_eq!(by_id(free).own, Links { line: theme, fill: theme, text: theme });
@@ -1054,7 +1057,7 @@ fn an_unedited_save_of_a_themed_file_is_the_same_bytes_and_an_earlier_files_inst
     run(&mut t, "file.open", json!({ "path": path }));
     run(&mut t, "file.save", json!({}));
     assert!(std::fs::read(&path).unwrap() == bytes, "an unedited save of a file of this build is the same bytes");
-    // A file of an earlier build: each instance linked to the Theme style itself.
+    // A file linked on its instances: each instance linked to the Theme style itself.
     let (s, dropped) = themed_connectors(part, true);
     let earlier = as_linked_on_their_own(doc(&s), &[1]);
     let mut e = blank_session();
@@ -1082,7 +1085,7 @@ fn an_unedited_save_of_a_themed_file_is_the_same_bytes_and_an_earlier_files_inst
     // A theme applied in DiaCraft moves the links to the masters.
     run(&mut t, "theme.apply", json!({ "theme": "fernwood" }));
     assert_through_masters(doc(&t), 1);
-    // The instances at the top of the page, which carry `Master` in the file (a member of 0.2.6's connector groups carries `MasterShape` alone; `assert_through_masters` held them above).
+    // The instances at the top of the page, which carry `Master` in the file (a member of a connector group carries `MasterShape` alone; `assert_through_masters` held them above).
     let instances: Vec<(&'static str, u32, u32)> = standing(doc(&t), 1)
         .iter()
         .filter(|x| x.at.path.len() == 1)

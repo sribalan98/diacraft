@@ -15,6 +15,7 @@ fn a_type_is_allowed_exactly_when_the_save_path_table_does_not_refuse_it() {
     let own = ["diacraft", "diacraft-stencil", "diacraft-template"];
     let vsdx = ["vsdx", "vsdm", "vssx", "vssm", "vstx", "vstm"];
     // A new drawing: DiaCraft's own types, the VSDX types, the OpenDocument drawing and template (the `.odg` model writer is wired) and a draw.io file by either name
+    // and no `.fodg` (never offered).
     let new: Vec<&str> = own.iter().chain(vsdx.iter()).chain(["odg", "otg", "drawio", "dio"].iter()).copied().collect();
     assert_eq!(allowed(None, false), new);
     // An opened VSDX file: its own and `.diacraft`, and an OpenDocument type (a save across the formats).

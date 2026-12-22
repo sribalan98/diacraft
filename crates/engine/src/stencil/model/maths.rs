@@ -6,8 +6,6 @@
 //! functions (`diacraft_calc::maths::portably`). A shipped program, which builds the masters of the basic set alone, asks the system's library as it always did. The generator's test
 //! `other_maths` holds the rule.
 
-/// Works out formulas with the same functions as [`SameMaths`] gives: those of the `libm` crate where the stencil files are made, the system's in a shipped program.
-pub(super) fn with_same_maths<T>(work: impl FnOnce() -> T) -> T {
 /// The functions, as methods of a number: `angle.same_sin()` is the sine that has the same digits on every machine.
 pub(crate) trait SameMaths: Sized {
     fn same_sin(self) -> Self;
@@ -68,10 +66,12 @@ impl SameMaths for f64 {
     fn same_hypot(self, other: f64) -> f64 {
         self.hypot(other)
     }
+}
+
+/// Works out formulas with the same functions as [`SameMaths`] gives: those of the `libm` crate where the stencil files are made, the system's in a shipped program.
+pub(in crate::stencil) fn with_same_maths<T>(work: impl FnOnce() -> T) -> T {
     #[cfg(feature = "stencil-tables")]
     return diacraft_calc::maths::portably(work);
     #[cfg(not(feature = "stencil-tables"))]
     work()
-}
-
 }

@@ -9,7 +9,7 @@ use diacraft_engine::draw::shown_parts_with;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use serde_json::json;
 
-use crate::stencil_open::Dir;
+use crate::stencil::store::stencil_open::Dir;
 use crate::{blank_session, check_session, run};
 
 const KEY: u32 = 1;

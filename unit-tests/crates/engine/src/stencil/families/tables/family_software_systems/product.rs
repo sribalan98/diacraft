@@ -1,6 +1,5 @@
 //! The system, program and website family through the commands a person and a program use: the site map node and its link form,
 //! the COM object and the vtable, the flowchart shape's kinds, the array, the web page, every declared menu row run as one undo step, and saves.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
 
@@ -8,11 +7,12 @@ use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef};
 use serde_json::{Value, json};
 
 use crate::Session;
-use crate::stencil::family_software_systems::all;
+use crate::stencil::family_software_systems::fixtures::all;
 use crate::stencil::find_master;
 
 /// The masters an `.odg` save refuses: none, as the family draws no one-dimensional group.
 const ODG_REFUSED: [&str; 0] = [];
+
 fn run(s: &mut Session, command: &str, params: Value) -> Value {
     s.execute(command, &params).unwrap_or_else(|e| panic!("{command} {params}: {e}"))
 }
@@ -316,7 +316,6 @@ fn every_master_saves_and_reopens_as_diacraft_and_vsdx_with_its_master_and_point
     }
     std::fs::remove_dir_all(&dir).unwrap();
 }
-
 
 #[test]
 fn every_master_saves_as_odg_and_reads_back_with_its_points() {

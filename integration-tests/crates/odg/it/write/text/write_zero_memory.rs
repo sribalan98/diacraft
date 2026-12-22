@@ -6,27 +6,17 @@
 
 #![cfg(target_os = "linux")]
 
-use std::process::Command;
-
 use diacraft_doc::TextPart;
 use diacraft_odg::{Limits, OriginalPackage, SaveNote, WriteOptions, WriteWork, write_counted};
+use diacraft_testkit_base::cost;
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, open};
-use crate::write_runs::{chars, set_parts, set_row};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, open};
+use crate::write::text::write_runs::{chars, set_parts, set_row};
 
 const SCENARIO: &str = "ODG_ZW_MEMORY_SCENARIO";
 
 const STYLES: &str = r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>"#;
-
-/// A line of `/proc/self/status`, in kibibytes.
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_else(|e| panic!("this test needs /proc/self/status (Linux): {e}"));
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|rest| rest.trim_start_matches(':').split_whitespace().next().and_then(|n| n.parse().ok()))
-        .unwrap_or_else(|| panic!("no {key} line in /proc/self/status"))
-}
 
 /// A custom shape holding `inner` as its text.
 fn drawing(inner: &str) -> Drawing {
@@ -69,14 +59,14 @@ fn fields(n: usize) -> Open {
 #[ignore = "run by the tests below under `ulimit -v`; alone it needs the scenario in the environment"]
 fn child() {
     let scenario = std::env::var(SCENARIO).expect("run by a parent test, with the scenario in the environment");
-    println!("\nSTART VmSize={}KiB", status_kib("VmSize"));
+    println!("\nSTART VmSize={}KiB", cost::status_kib("VmSize").unwrap_or_else(|| panic!("no VmSize line in /proc/self/status")));
     let o = match scenario.as_str() {
         "marks_1_3m" => marks(1_300_000),
         "paragraphs_taken_out_600k" => paragraphs(600_000),
         "fields_changed_50k" => fields(50_000),
         other => panic!("no scenario {other}"),
     };
-    println!("\nREAD VmHWM={}KiB", status_kib("VmHWM"));
+    println!("\nREAD VmHWM={}KiB", cost::status_kib("VmHWM").unwrap_or_else(|| panic!("no VmHWM line in /proc/self/status")));
     let mut work = WriteWork::default();
     let saved = write_counted(&o.doc, Some(&OriginalPackage { bytes: &o.bytes, index: &o.index }), &WriteOptions::default(), &mut work);
     let class = saved.as_ref().err().map_or("saved", |e| e.class());
@@ -88,14 +78,14 @@ fn child() {
         work.bytes_copied,
         work.estimated_memory,
         work.memory_room,
-        status_kib("VmHWM")
+        cost::status_kib("VmHWM").unwrap_or_else(|| panic!("no VmHWM line in /proc/self/status"))
     );
     // Saved, or refused as a limit: never anything else, and never an abort.
     assert!(["saved", "write_limit"].contains(&class), "{class}");
     // A save that was made gives a file the reader reads, with the model let go.
     if let Ok(made) = saved {
         drop(o);
-        crate::write_core::assert_reads_back(&scenario, &made.bytes);
+        crate::write::plan::write_core::assert_reads_back(&scenario, &made.bytes);
     }
     if scenario == "fields_changed_50k" && class == "saved" {
         // One note for the kind of field this shape changed, and not 50,000.
@@ -103,33 +93,21 @@ fn child() {
     }
 }
 
-/// Runs the child's `scenario` under `ulimit -v limit_kib`: whether it ended well, and what it printed.
-fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
-    let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact write_zero_memory::child --ignored --nocapture --test-threads=1");
-    let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
-    if !out.status.success() {
-        eprintln!("child `{scenario}` under {limit_kib} KiB ended with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
-    }
-    (out.status.success(), stdout)
-}
-
 #[test]
 fn a_retext_of_a_paragraph_of_1300000_bookmarks_ends_as_a_save_or_a_limit_and_does_not_abort() {
-    let (ended_well, stdout) = run_child("marks_1_3m", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("write::text::write_zero_memory::child", SCENARIO, "marks_1_3m", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
 #[test]
 fn a_retext_that_takes_out_600000_paragraphs_that_each_hold_a_bookmark_ends_as_a_save_or_a_limit_and_does_not_abort() {
-    let (ended_well, stdout) = run_child("paragraphs_taken_out_600k", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("write::text::write_zero_memory::child", SCENARIO, "paragraphs_taken_out_600k", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
 #[test]
 fn a_retext_that_changes_fifty_thousand_fields_ends_as_a_save_or_a_limit_with_one_note_and_does_not_abort() {
-    let (ended_well, stdout) = run_child("fields_changed_50k", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("write::text::write_zero_memory::child", SCENARIO, "fields_changed_50k", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 

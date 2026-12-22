@@ -1,4 +1,4 @@
-//! Vectors of that the first version of this suite covered under other names or not at all, run here with
+//! Vectors of that the other tests of this suite cover under other names or not at all, run here with
 //! the specs' own numbers and named by their ids. `crates/text/VECTORS.md` lists every vector, and the ones no test of this crate runs.
 
 use diacraft_fonts::synth::SynthFont;

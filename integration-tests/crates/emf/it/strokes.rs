@@ -79,3 +79,27 @@ fn a_group_writes_no_stroked_path() {
     t.stroke(&p, &line(1.0, Cap::Butt, Join::Miter), &Paint::Solid(BLACK));
     no_path_strokes(&t.finish().unwrap(), &[91]);
 }
+
+/// A round-capped line with subpaths that go nowhere writes the records of the line without them: seen through, where its outline is filled, and
+/// dashed, where its dashes are stroked into an outline.
+#[test]
+fn a_subpath_that_goes_nowhere_leaves_no_dot() {
+    for (stroke, color) in [
+        (line(6.0, Cap::Round, Join::Round), Rgba { a: 128, ..RED }),
+        (line(6.0, Cap::Round, Join::Round).with_dashes(0.0, [14.0 / 72.0, 10.0 / 72.0]), RED),
+    ] {
+        let draw = |nowhere: bool| {
+            let mut t = target(2.0, 1.0);
+            let mut p = poly(&[(0.25, 0.25), (1.75, 0.25), (1.75, 0.75)], false);
+            if nowhere {
+                p.move_to((1.0, 0.5));
+                p.line_to((1.0, 0.5));
+                p.move_to((0.6, 0.5));
+                p.close_path();
+            }
+            t.stroke(&p, &stroke, &Paint::Solid(color));
+            t.finish().unwrap()
+        };
+        assert!(draw(true) == draw(false), "alpha {}, dashes {:?}", color.a, stroke.dash_pattern);
+    }
+}

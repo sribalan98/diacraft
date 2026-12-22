@@ -1,14 +1,17 @@
 //! Silt Chain's functional border keeps its page-local Height and H1 X as the two editable results of a grip adjustment.
 //! Ordinary resizing keeps the guarded height. A typed X-only edit changes the run independently.
 
-use super::super::{MasterSpec, MemberSpec, OwnedPath, length, put};
 use super::{Frame, Ink, WHOLE, apply, filled, member, stroked};
+use crate::stencil::{MasterSpec, MemberSpec, OwnedPath, length, put};
 use diacraft_doc::{Cell, Shape};
 use std::sync::Arc;
+
+pub(super) static MEMBERS: [MemberSpec; 3] = [member("Left stop", WHOLE, stop), member("Chain", WHOLE, chain), member("Right stop", WHOLE, stop)];
 
 fn stop() -> Vec<OwnedPath> {
     vec![Frame::new(1.0, 4.0).disk((0.5, 2.0), 0.24)]
 }
+
 fn chain() -> Vec<OwnedPath> {
     let f = Frame::new(15.0, 1.0);
     let mut marks = Vec::new();
@@ -18,7 +21,6 @@ fn chain() -> Vec<OwnedPath> {
     }
     vec![super::path(false, super::Flag::Off, marks)]
 }
-pub(super) static MEMBERS: [MemberSpec; 3] = [member("Left stop", WHOLE, stop), member("Chain", WHOLE, chain), member("Right stop", WHOLE, stop)];
 
 pub(super) fn paint(spec: &MasterSpec, shape: &mut Shape) {
     // Every member spans the frame vertically. A terminal's own width is a quarter of the border height, bounded to a fifth of its width.

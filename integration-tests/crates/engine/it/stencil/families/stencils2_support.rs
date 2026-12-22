@@ -1,14 +1,9 @@
-//! The five per-stencil checks of the second stencil batch (the design's section 9), and the helpers they share with the catalogue test.
-//!
-//! Each `stencils2_<stencil>.rs` calls these with its stencil's id, and each check loops over the masters of `builtin_stencil(<id>)`. **A stencil that is not shipped has no masters, so each check passes
-//! on nothing; once a family task ships the stencil, the same call runs on every master and fails loudly, naming the master, where a check does not hold.** The checks themselves are tried on stencils
-//! that ship today at the end of this file.
-//!
-//! 1. [`drop_edit_undo`]: dropped, labelled, resized to twice the width and half the height (as its size locks let it), turned, copied, undone and redone.
-//! 2. [`render_inside_its_box`]: the page draws with nothing skipped, and the ink lies inside the shape's box and its label's box.
-//! 3. [`round_trips`]: saved and read back as `.vsdx`, `.odg` and `.diacraft`: the same drawing, the same connection points, the master link kept, and saved again as no edit.
-//! 4. [`glue`]: a connector master of the stencil is glued from a node to another, and the end follows when the second is moved, before and after a save and a reopen.
-//! 5. [`theme`]: the masters that hold a fill formula follow three themes of the catalogue: the value is what the formula gives, with no theme and under each.
+//! The five per-stencil checks of the second stencil batch, and the helpers they share with the catalogue test: [`drop_edit_undo`] (its size locks
+//! let it), [`render_inside_its_box`], [`round_trips`], [`glue`] and [`theme`], each with its doc. Each `stencils2_<stencil>.rs` calls
+//! these with its stencil's id, and each check loops over the masters of `builtin_stencil(<id>)`. **A stencil that is not shipped has no masters, so
+//! each check passes on nothing; once a family ships the stencil, the same call runs on every master and fails loudly, naming the master, where a
+//! check does not hold.** The checks themselves are tried on shipped stencils at the end of this file.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, SheetRef};
 use diacraft_engine::draw::{connection_points, shape_frame, text_view};
@@ -17,10 +12,11 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_render::{Rendered, Renderer, View};
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, open_drawing};
-use crate::odg_file::{assert_reopens_with_text, assert_saves_again_as_no_edit, four, save, shown_at, text_at};
-use crate::odg_masters::assert_link_holds;
+use crate::io::formats::odgfile::odg_file::{assert_reopens_with_text, assert_saves_again_as_no_edit, four, save, shown_at, text_at};
+use crate::io::formats::odgfile::odg_masters::assert_link_holds;
 use crate::run;
+use crate::support::odg_build::{Dir, open_drawing};
+
 /// The most the pixels of two drawings may differ by, in one channel: a path read back at the precision the file holds is the same path.
 pub(crate) const PIXEL_SLACK: i32 = 2;
 
@@ -28,7 +24,6 @@ pub(crate) const PIXEL_SLACK: i32 = 2;
 
 /// What a master's save said for other programs: the masters whose outline an `.odg` writes as a rectangle (the families' reports list them).
 pub(crate) const RECTANGLE_NOTE: &str = "outline that is written as a rectangle";
-
 
 // ---- helpers, moved from `odg_stencils.rs` --------------------------------------------------------------------------------------------
 
@@ -63,8 +58,7 @@ pub(crate) fn assert_reads_back_within(made: &Document, read: &Document, at: usi
     let page = |d: &Document| d.pages.get(0).unwrap().id;
     let id = |d: &Document| d.pages.get(0).unwrap().shapes.get(at).unwrap().id;
     let (pa, pb) = (connection_points(made, page(made), id(made)), connection_points(read, page(read), id(read)));
-    // A connector a person made (a Data Flow, or what `connector.add` makes) has none, and the file says so, though the reader gives every shape the four standard rows
-    // Answered the question of the divergence every connector saved had, which read back with four.
+    // A connector a person made (a Data Flow, or what `connector.add` makes) has none, and the file says so, though the reader gives every shape the four standard rows.
     assert_eq!(pa.len(), pb.len(), "{what}: the connection points, {pa:?} against {pb:?}");
     for (x, y) in pa.iter().zip(pb.iter()) {
         let near = |p: f64, q: f64| (p - q).abs() < 1e-3;
@@ -149,13 +143,13 @@ pub(crate) fn drop_edit_undo(stencil: &str) {
         let page = first_page(&s);
         let held = label_holder(s.document().unwrap(), page, id);
         assert_eq!(text_view(s.document().unwrap(), page, held).unwrap().chars, master.name, "{key}: the label");
-        // A line in a box of no height or no width (a separator: the primary key separators, UML Activity's) is not resized by half its height.
+        // A line in a box of no height or no width (a separator: a primary key separator, or UML Activity's) is not resized by half its height.
         let flat = !master.is_connector() && (master.width == 0.0 || master.height == 0.0);
         if !master.is_connector() && !flat {
             let frame = shape_frame(s.document().unwrap(), page, id).unwrap_or_else(|| panic!("{key}: it has a frame"));
             let locked = |name: &str| cell(s.document().unwrap(), page, id, name).is_some_and(|v| v != 0.0);
             let (keeps_height, keeps_width, aspect) = (locked("LockHeight"), locked("LockWidth"), locked("LockAspect"));
-            // The size locks of a resize of one shape (owner ruling 2026-11-30): a shape locked in proportion is sized twice in both directions, one locked in
+            // The size locks of a resize of one shape: a shape locked in proportion is sized twice in both directions, one locked in
             // width keeps it and takes half its height, and one whose locks keep its whole size is not sized.
             let (w, h) = match (aspect, keeps_width) {
                 (true, _) => (frame.width * 2.0, frame.height * 2.0),
@@ -188,8 +182,7 @@ pub(crate) fn drop_edit_undo(stencil: &str) {
                     after.height
                 );
             } else if master.id == "uml-sequence.alternative-fragment" {
-                // The alternative fragment is as tall as its header and operands: it takes the width, and a drag of its height snaps back with its top edge where it was
-                // (the owner's ruling (a)).
+                // The alternative fragment is as tall as its header and operands: it takes the width, and a drag of its height snaps back with its top edge where it was.
                 let top = |f: &diacraft_engine::draw::Frame| f.pin_y + f.height / 2.0;
                 assert!(
                     (after.width - w).abs() < 1e-6 && (after.height - frame.height).abs() < 1e-6 && (top(&after) - top(&frame)).abs() < 1e-6,
@@ -198,8 +191,8 @@ pub(crate) fn drop_edit_undo(stencil: &str) {
             } else {
                 assert!((after.width - w).abs() < 1e-6 && (after.height - h).abs() < 1e-6, "{key}: sized to {w} by {h}: {after:?}");
             }
-            // A master whose source locks turning (`LockRotate`, the classifiers, lists and nodes) refuses a turn and a flip (owner ruling
-            // 2026-11-30), in words, with nothing changed and no undo step.
+            // A master whose source locks turning (`LockRotate`, the classifiers, lists and nodes) refuses a turn and a flip,
+            // in words, with nothing changed and no undo step.
             if cell(s.document().unwrap(), page, id, "LockRotate").is_some_and(|v| v != 0.0) {
                 let before = s.document().unwrap().clone();
                 let steps = s.history().unwrap().undo_len();
@@ -277,6 +270,7 @@ fn allowed_box(doc: &Document, page: u32, id: u32, margin: f64) -> (f64, f64, f6
 }
 
 /// The extent of the ink of a render: the least and greatest column and row with a pixel that is there at all, as inches from the page's left and bottom, or `None` for a blank page.
+#[expect(clippy::cast_precision_loss, reason = "a page render's pixel bounds are small, exact in f64")]
 fn ink_extent(r: &Rendered, ppi: f64, height: f64) -> Option<(f64, f64, f64, f64)> {
     let (mut left, mut right, mut top, mut bottom) = (usize::MAX, 0, usize::MAX, 0);
     let width = r.width as usize;
@@ -388,14 +382,15 @@ pub(crate) fn round_trips(stencil: &str) -> Vec<String> {
         }
         let again = reopened(&dir);
         // A master whose drop makes more shapes than its own (a UML classifier's items) is counted with them: the four rectangles, the shape and what it made.
-        let made = if diacraft_engine::schedule::builds_on_drop(master.id) { s.document().unwrap().pages.get(0).unwrap().shapes.len() } else { 5 };
+        let made =
+            if diacraft_engine::test_support::builds_on_drop(master.id) { s.document().unwrap().pages.get(0).unwrap().shapes.len() } else { 5 };
         assert_eq!(again.document().unwrap().pages.get(0).unwrap().shapes.len(), made, "{key} as odg: the four rectangles and the shape");
         assert_reads_back_as_made(s.document().unwrap(), again.document().unwrap(), 4, &format!("{key} as odg"));
         assert_link_holds(s.document().unwrap(), again.document().unwrap(), 4, &format!("{key} as odg"));
         // A UML classifier holds no text of its own: its name is its master's, which an `.odg` writes as the group's own text, so what the two show is compared. So does
         // any group whose words are its master's (a sequence fragment's guard beside its tag member).
         let grouped = s.document().unwrap().pages.get(0).unwrap().shapes.get(4).is_some_and(|x| !x.children.is_empty());
-        let text = if diacraft_engine::schedule::builds_on_drop(master.id) || grouped { shown_at } else { text_at };
+        let text = if diacraft_engine::test_support::builds_on_drop(master.id) || grouped { shown_at } else { text_at };
         assert_reopens_with_text(&dir, &mut s, "a.odg", 0, text);
         assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
     }
@@ -546,10 +541,11 @@ fn the_checks_hold_for_arrow_shapes_and_the_organization_chart_whose_masters_hol
     render_inside_its_box("orgchart");
 }
 
-/// The data flow keeps its end 4 as before: the master holds it, the instance holds none, and a VSDX save reopens with the arrow.
+/// The data flow keeps its end 4: the master holds it, the instance holds none, and a VSDX save reopens with the arrow.
 #[test]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a page point at 100 pixels to the inch is non-negative and fits usize")]
 fn a_level_data_flow_keeps_end_4_and_its_vsdx_save_reopens_with_the_arrow() {
-    // The first batch's level Data Flow, a test-only legacy master slants the shipped one and gives it end 13: the probe
+    // The first batch's level Data Flow, a test-only legacy master: the shipped one is slanted and has end 13: the probe
     // below looks for the arrowhead beside a level line.
     let flow = diacraft_engine::stencil::synthetic::legacy::master("legacy.gane-sarson.data-flow").unwrap();
     // No label: its text sits beside the line and would be ink where the probe looks for an arrowhead.
@@ -594,7 +590,7 @@ fn a_level_data_flow_keeps_end_4_and_its_vsdx_save_reopens_with_the_arrow() {
 
 #[test]
 fn the_label_of_a_group_that_does_not_edit_its_own_text_goes_to_its_last_member() {
-    // A group master of compartments is a group with `IsTextEditTarget` 0: the label is typed in its last member, as typing on the selected group does, since an `.odg`
+    // A group master of compartments is a group with `IsTextEditTarget` 0: the label is typed in its last member, as typing on the selected group does, because an `.odg`
     // save refuses a text on a group. A shape that is no group, and a group that edits its own text, hold their own.
     let mut s = Session::isolated();
     run(&mut s, "file.new", json!({}));

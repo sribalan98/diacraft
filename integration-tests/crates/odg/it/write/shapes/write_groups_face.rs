@@ -1,5 +1,5 @@
 //! **A group that draws a figure of its own is written with one more member**: a custom shape on the group's frame whose path is the group's own
-//! `Geometry`, first in the group when `DisplayMode` is 1 (the members over it), last otherwise, none when it is 0, on an automatic style of its own that carries `diacraft:face="1"`
+//! `Geometry`, first in the group when `DisplayMode` is 1 (the members over it), last otherwise, none when it is 0, on an automatic style of its own that carries `diacraft:face="1"`.
 //! Another program draws it; DiaCraft folds it back into the group and makes no shape of it. **The group's entry in DiaCraft's document file still carries its
 //! `Geometry`**, and a group that has an entry is read by it, as before; **a group with no entry** (a file another program saved without DiaCraft's document file) takes its frame, its outline
 //! and its look from the member.
@@ -8,10 +8,10 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Document, Row, Section, Shape, Text, TextPart, Value};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{custom, open, open_bytes, real};
-use crate::write_groups::{group, member, num};
-use crate::write_new::push_shape;
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{custom, open, open_bytes, real};
+use crate::write::shapes::write_groups::{group, member, num};
+use crate::write::shapes::write_new::push_shape;
 
 /// A `Geometry` section of one `MoveTo` and three `LineTo` rows drawing a triangle across a frame of `w` by `h` inches, its apex at `apex` of the height: the forms DiaCraft's own shapes
 /// use (`Width`, `Width*0.5`, `Height*k`, 0), which a custom shape's path says.
@@ -83,7 +83,7 @@ fn a_new_group_with_a_figure_of_its_own_is_written_with_one_more_member_as_its_d
         let first = o.index.next_id(0).unwrap();
         push_shape(&mut o.doc, faced(first, mode));
         let saved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("{what}: not saved: {e}"));
-        let content = crate::write_core::part(&saved.bytes, "content.xml");
+        let content = crate::write::plan::write_core::part(&saved.bytes, "content.xml");
         let (g, names) = members_of(&content);
         assert_eq!(names.len(), if at.is_some() { 3 } else { 2 }, "{what}: {g}");
         if let Some(at) = at {
@@ -125,7 +125,7 @@ fn without_document_file(bytes: &[u8]) -> Vec<u8> {
         .filter(|n| !n.starts_with("DiaCraft/") && *n != "mimetype" && !n.starts_with("META-INF/"))
         .map(|n| (n.to_owned(), package.part(n).unwrap().to_vec()))
         .collect();
-    crate::build::package(crate::build::DRAWING, files)
+    crate::support::build::package(crate::support::build::DRAWING, files)
 }
 
 /// **A group with no entry takes its frame, its outline and its look from its figure**: the file a save wrote, with DiaCraft's document file taken out as another program's save takes it out,
@@ -176,10 +176,10 @@ fn a_group_of_the_file_gains_its_figure_has_it_written_again_and_loses_it() {
         f(Arc::make_mut(&mut g.sheet));
         doc
     };
-    let figures = |bytes: &[u8]| crate::write_core::part(bytes, "content.xml").matches(":face=\"1\"").count();
+    let figures = |bytes: &[u8]| crate::write::plan::write_core::part(bytes, "content.xml").matches(":face=\"1\"").count();
     let gained = edit(&o.doc, &|sheet| sheet.sections.push(Arc::new(triangle(w, h, 1.0))));
     let saved = real(&gained, &o.bytes, &o.index).unwrap_or_else(|e| panic!("gained: {e}"));
-    let (_, names) = members_of(&crate::write_core::part(&saved.bytes, "content.xml"));
+    let (_, names) = members_of(&crate::write::plan::write_core::part(&saved.bytes, "content.xml"));
     assert_eq!(names, ["draw:rect", "draw:rect", "draw:custom-shape"], "the figure last");
     assert_eq!(figures(&saved.bytes), 1);
     let back = open_bytes(saved.bytes.clone());
@@ -192,7 +192,7 @@ fn a_group_of_the_file_gains_its_figure_has_it_written_again_and_loses_it() {
         sheet.sections[at] = Arc::new(triangle(w, h, 0.5));
     });
     let resaved = real(&changed, &saved.bytes, &back.index).unwrap_or_else(|e| panic!("changed: {e}"));
-    let content = crate::write_core::part(&resaved.bytes, "content.xml");
+    let content = crate::write::plan::write_core::part(&resaved.bytes, "content.xml");
     assert!(content.contains("draw:enhanced-path=\"M 0 21600 L 21600 21600 10800 10800 0 21600 Z N\""), "the changed triangle: {content}");
     assert_eq!(figures(&resaved.bytes), 1, "one figure, and its old style gone: {content}");
     let again = open_bytes(resaved.bytes.clone());
@@ -202,7 +202,7 @@ fn a_group_of_the_file_gains_its_figure_has_it_written_again_and_loses_it() {
         sheet.cells.insert(CellName::new("DisplayMode"), Cell::constant(Value::from_number(0.0).unwrap()));
     });
     let last = real(&none, &resaved.bytes, &again.index).unwrap_or_else(|e| panic!("none: {e}"));
-    let (_, names) = members_of(&crate::write_core::part(&last.bytes, "content.xml"));
+    let (_, names) = members_of(&crate::write::plan::write_core::part(&last.bytes, "content.xml"));
     assert_eq!(names, ["draw:rect", "draw:rect"], "the figure taken out");
     assert_eq!(figures(&last.bytes), 0);
     let read = open_bytes(last.bytes.clone());
@@ -243,7 +243,7 @@ fn sizes(shape: &Shape) -> Vec<(Option<u32>, Option<f64>)> {
 
 /// The pair of rectangles at 10 cm named `Worded`, whose own text is `parts`, formatted by two `Character` rows (12 and 18 points).
 fn worded(first: u32, parts: Vec<TextPart>) -> Shape {
-    let mut g = crate::write_groups::pair(first, 10.0, Some("Worded"));
+    let mut g = crate::write::shapes::write_groups::pair(first, 10.0, Some("Worded"));
     let sheet = Arc::make_mut(&mut g.sheet);
     let mut chars = Section::new("Character", None);
     for (ix, size) in [(0, "0.1666666666666667"), (1, "0.25")] {
@@ -306,7 +306,7 @@ fn a_new_group_with_text_and_no_figure_is_written_with_a_text_face_and_reads_bac
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("not saved: {e}"));
     let model = diacraft_odg::write_with(&o.doc, None, &diacraft_odg::WriteOptions::default()).unwrap_or_else(|e| panic!("the model writer: {e}"));
     for (what, bytes) in [("a save into the file", &saved.bytes), ("the model writer", &model.bytes)] {
-        let content = crate::write_core::part(bytes, "content.xml");
+        let content = crate::write::plan::write_core::part(bytes, "content.xml");
         let (g, names) = members_of(&content);
         assert_eq!(names.len(), 3, "{what}: the two members and the face: {g}");
         let face = customs(&g).pop().unwrap();
@@ -339,7 +339,7 @@ fn a_new_group_with_a_figure_and_text_writes_one_face_holding_both() {
     g.text = Some(Arc::new(Text { parts: vec![TextPart::Chars(Arc::from("Both"))], ..Text::default() }));
     push_shape(&mut o.doc, g);
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("not saved: {e}"));
-    let content = crate::write_core::part(&saved.bytes, "content.xml");
+    let content = crate::write::plan::write_core::part(&saved.bytes, "content.xml");
     let (g, names) = members_of(&content);
     assert_eq!(names.len(), 3, "the two members and the face: {g}");
     let face = customs(&g).remove(0);
@@ -368,10 +368,10 @@ fn a_group_of_the_file_gains_its_text_has_it_written_again_and_loses_it() {
         g.text = words.map(|w| Arc::new(Text { parts: vec![TextPart::Chars(Arc::from(w))], ..Text::default() }));
         doc
     };
-    let faces = |bytes: &[u8]| crate::write_core::part(bytes, "content.xml").matches(":face=\"text\"").count();
+    let faces = |bytes: &[u8]| crate::write::plan::write_core::part(bytes, "content.xml").matches(":face=\"text\"").count();
     let gained = with(&o.doc, Some("Hello"));
     let saved = real(&gained, &o.bytes, &o.index).unwrap_or_else(|e| panic!("gained: {e}"));
-    let (g, names) = members_of(&crate::write_core::part(&saved.bytes, "content.xml"));
+    let (g, names) = members_of(&crate::write::plan::write_core::part(&saved.bytes, "content.xml"));
     assert_eq!(names, ["draw:rect", "draw:rect", "draw:custom-shape"], "the face last: {g}");
     assert!(g.contains(">Hello<"), "{g}");
     assert_eq!(faces(&saved.bytes), 1);
@@ -382,7 +382,7 @@ fn a_group_of_the_file_gains_its_text_has_it_written_again_and_loses_it() {
     // Changed: written again in its place, one face.
     let changed = with(&back.doc, Some("Hello again"));
     let resaved = real(&changed, &saved.bytes, &back.index).unwrap_or_else(|e| panic!("changed: {e}"));
-    let content = crate::write_core::part(&resaved.bytes, "content.xml");
+    let content = crate::write::plan::write_core::part(&resaved.bytes, "content.xml");
     assert!(content.contains(">Hello again<") && !content.contains(">Hello<"), "{content}");
     assert_eq!(faces(&resaved.bytes), 1, "{content}");
     let again = open_bytes(resaved.bytes.clone());
@@ -390,7 +390,7 @@ fn a_group_of_the_file_gains_its_text_has_it_written_again_and_loses_it() {
     // Lost: taken out.
     let lost = with(&again.doc, None);
     let last = real(&lost, &resaved.bytes, &again.index).unwrap_or_else(|e| panic!("lost: {e}"));
-    let (_, names) = members_of(&crate::write_core::part(&last.bytes, "content.xml"));
+    let (_, names) = members_of(&crate::write::plan::write_core::part(&last.bytes, "content.xml"));
     assert_eq!(names, ["draw:rect", "draw:rect"], "the face taken out");
     assert_eq!(faces(&last.bytes), 0);
     let read = open_bytes(last.bytes.clone());
@@ -410,7 +410,7 @@ fn edited_content(bytes: &[u8], edit: impl Fn(&str) -> String) -> Vec<u8> {
             if n == "content.xml" { (n.to_owned(), edit(std::str::from_utf8(&data).unwrap()).into_bytes()) } else { (n.to_owned(), data) }
         })
         .collect();
-    crate::build::write(Some(crate::build::DRAWING), &files)
+    crate::support::build::write(Some(crate::support::build::DRAWING), &files)
 }
 
 /// **A face is folded into its group whether or not the group has an entry in DiaCraft's document file**: a file another program wrote, with a text face and a figure face and
@@ -456,11 +456,11 @@ fn a_face_gives_its_group_the_words_with_or_without_an_entry() {
     assert_eq!(g.children.len(), 2);
 }
 
-/// **A member's formula of its place is judged in the frame its value is measured in** (CodeRabbit s3-05 #4): a group on its face's frame (a connector is glued to it) whose members another
+/// **A member's formula of its place is judged in the frame its value is measured in**: a group on its face's frame (a connector is glued to it) whose members another
 /// program moved together, the face left where it was, reads each member's moved `PinX` as a value; a formula that agreed with the old place is left out.
 #[test]
 fn members_moved_without_their_face_drop_the_formula_that_no_longer_gives_their_place() {
-    use crate::write_new::{connector, glue_part};
+    use crate::write::shapes::write_new::{connector, glue_part};
     let mut o = open(&Drawing::a4().page(&custom("s1", "1cm")));
     let first = o.index.next_id(0).unwrap();
     let mut g = faced(first, None);
@@ -498,13 +498,13 @@ fn members_moved_without_their_face_drop_the_formula_that_no_longer_gives_their_
         }
         out
     });
-    // The group's entry keeps its frame, which moves with the members while their box is the size it was (the owner's Q36 (a)): the members are where they were in it, and the formula stays.
+    // The group's entry keeps its frame, which moves with the members while their box is the size it was: the members are where they were in it, and the formula stays.
     let (formula, value) = pin(&open_bytes(moved.clone()).doc);
     assert!((value - width * 0.2).abs() < 1e-4, "the kept frame moved with the members: {value}");
     assert!(formula.is_some(), "so the formula still gives the place");
     // With no frame in the entry (another program that kept the styles and not the frame), the group is on its face's frame, which stayed where it was: the members moved, and the formula that
     // does not give that place is left out.
-    let bare = crate::carry::repack(&moved, "DiaCraft/document.xml", |text| {
+    let bare = crate::ext::carry::repack(&moved, "DiaCraft/document.xml", |text| {
         let mut out = text;
         for key in [" box=\"", " frame=\""] {
             while let Some(at) = out.find(key) {
@@ -519,7 +519,7 @@ fn members_moved_without_their_face_drop_the_formula_that_no_longer_gives_their_
     assert_eq!(formula, None, "a formula that does not give that place is left out");
 }
 
-/// **A group that holds only its face takes the face's place in the group round it, and not the page's origin beside it** (CodeRabbit s3-05 #1): an inner group of a face at x 5 to 7 cm,
+/// **A group that holds only its face takes the face's place in the group round it, and not the page's origin beside it**: an inner group of a face at x 5 to 7 cm,
 /// y 6 to 8 cm, with no member, makes the group round it 2 by 2 cm.
 #[test]
 fn a_group_of_only_a_face_has_the_faces_place_in_the_group_round_it() {
@@ -558,11 +558,11 @@ fn a_second_face_of_a_group_is_read_as_a_shape_with_a_warning() {
 }
 
 /// **A group whose entry keeps no frame takes its face's**: a group a connector is glued to has its frame, which is not the box of its members, kept in no entry
-/// And was read back as that box; its face is written on its frame, so the file reads back with the group's frame as the model has it, the connector glued to it, and the
+/// and was read back as that box; its face is written on its frame, so the file reads back with the group's frame as the model has it, the connector glued to it, and the
 /// save says nothing of a frame not kept.
 #[test]
 fn a_glued_group_whose_entry_keeps_no_frame_reads_back_on_its_faces_frame() {
-    use crate::write_new::{connector, glue_part};
+    use crate::write::shapes::write_new::{connector, glue_part};
     for words in [false, true] {
         let mut o = open(&Drawing::a4().page(&custom("s1", "1cm")));
         let first = o.index.next_id(0).unwrap();
@@ -576,7 +576,7 @@ fn a_glued_group_whose_entry_keeps_no_frame_reads_back_on_its_faces_frame() {
         push_shape(&mut o.doc, connector(flow, (2.0, 22.0, 10.0, 15.0)));
         glue_part(&mut o.doc, flow, true, group_id, 3);
         let saved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("words {words}: not saved: {e}"));
-        assert!(crate::write_groups::unkept(&saved.notes).is_empty(), "words {words}: {:?}", saved.notes);
+        assert!(crate::write::shapes::write_groups::unkept(&saved.notes).is_empty(), "words {words}: {:?}", saved.notes);
         let back = open_bytes(saved.bytes.clone());
         for cell in ["PinX", "PinY", "Width", "Height"] {
             assert!((num(&back.doc, &[1], cell) - num(&o.doc, &[1], cell)).abs() < 1e-9, "words {words}: {cell}");

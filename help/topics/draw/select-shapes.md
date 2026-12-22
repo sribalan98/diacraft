@@ -43,6 +43,6 @@ The ticks of one list add up, and ticks in two lists must both hold: Shapes and 
 
 ## What is never selected {#never}
 
-A click, a box, a loop, Select All and Select by Type pass over a shape on a locked layer, and over one that is only on hidden layers. While the drawing protects its shapes, a shape protected against selection is passed over too: see [Protect shapes from changes](topic:protect-shapes).
+A click, a box, a loop, Select All and Select by Type pass over a shape on a locked layer, and over one that is only on hidden layers. While the drawing protects its shapes, a shape protected against selection is passed over too: see [Lock and protect shapes](topic:locked-shapes#dialog).
 
 Selecting changes nothing in the drawing and adds no step to Undo.

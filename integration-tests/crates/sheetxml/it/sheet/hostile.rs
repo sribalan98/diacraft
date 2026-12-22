@@ -5,7 +5,7 @@ use diacraft_container::xml::{El, Node};
 use diacraft_doc::{MAX_CELLS_PER_CONTAINER, MAX_NAME_BYTES, MAX_ROWS_PER_SECTION, MAX_SECTIONS_PER_SHEET};
 use diacraft_sheetxml::{Caps, LimitError, LimitKind};
 
-use super::{BIG, Main, read, read_el, read_with};
+use crate::{BIG, Main, read, read_el, read_with};
 
 fn el(name: &str, attrs: &[(&str, &str)], children: Vec<Node>) -> El {
     El { name: name.to_owned(), attrs: attrs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(), children }

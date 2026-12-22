@@ -1,19 +1,12 @@
 //! Paste Special's reads of the system clipboard: the formats
 //! it holds that a paste reads, and the read of the one format a person chose.
 //!
-//! **The list** has one entry for each kind of data, in the order a plain Paste tries them (`external.rs`): DiaCraft's own shapes first, then
-//! SVG, the two metafiles, PNG, a device-independent bitmap, BMP, TIFF, JPEG, GIF, HTML, rich text, a scene, plain text and a list of files. Several names of
-//! the system that carry one kind are one entry (`CF_DIB` and `CF_DIBV5` are one Bitmap; `CF_UNICODETEXT` and `CF_TEXT` one text). A scene is a text, so the
-//! dialog's list reads the text to see whether it is one and lists it under an entry of its own before the text, which then pastes the words.
-//! Nothing else is read for the list but the browser's custom format map, a few bytes, to see whether it holds DiaCraft's shapes; the Paste menu's list, which
-//! asks for no paste, reads no text. Two names are the reference application's as the census saw them,
-//! **Unformatted Unicode Text** and **Bitmap**; the others are ours. An entry is listed by its name alone: a format that holds nothing (empty text) is still
-//! listed, and its read says so.
-//!
-//! **The read** takes the chosen format alone, through the reader a plain Paste uses for it (`diacraft_engine::external::read`, or the shapes as they are). A
-//! refusal, or a format that holds nothing, is said in words, and **no other format takes its place**. The clipboard must still be as it was listed: its change
-//! count where the system keeps one, else the names it lists (the snapshot), before the read and after it. Otherwise the read is
-//! [`OneRead::Changed`] and nothing is pasted, which keeps the safety of a dialog that closes when the clipboard changes.
+//! `docs/commands/clipboard.md`, "Paste Special", gives the rules. The list has one entry for each kind of data ([`PasteFormat`]), in the
+//! order a plain Paste tries them (`external.rs`), and reads nothing but the few bytes of the browser's custom format map
+//! and, for the dialog, the text that may be a scene. The read takes the chosen format alone, through the reader a plain
+//! Paste uses for it; a refusal is said in words and no other format takes its place. The clipboard must still be as it was listed
+//! (the snapshot), else the read is [`OneRead::Changed`] and nothing is pasted, which keeps the safety of a dialog that closes
+//! when the clipboard changes.
 
 use std::sync::Arc;
 
@@ -133,7 +126,8 @@ impl PasteFormat {
         PasteFormat::ALL.into_iter().find(|format| format.id() == id)
     }
 
-    /// Its name in the As list.
+    /// Its name in the As list. Two names are the reference application's, **Unformatted Unicode Text** and
+    /// **Bitmap**; the others are ours.
     pub fn name(self) -> &'static str {
         match self {
             PasteFormat::Shapes => "DiaCraft Shapes",
@@ -347,11 +341,11 @@ fn read_foreign(client: &mut dyn Backend, names: &[String], platform: Platform, 
 }
 
 /// The format a program names, for a refusal that lists the words it takes.
-pub fn paste_format_words() -> String {
+pub(crate) fn paste_format_words() -> String {
     let ids: Vec<&str> = PasteFormat::ALL.iter().map(|f| f.id()).collect();
     ids.join(", ")
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/host/system_clipboard/special/tests.rs"]
+mod tests;

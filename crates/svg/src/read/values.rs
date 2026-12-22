@@ -19,7 +19,6 @@ pub(super) const DEFAULT_FONT_SIZE: f64 = 16.0;
 /// The most characters of a transform list.
 const MAX_TRANSFORM_BYTES: usize = 4096;
 
-
 /// What a length may be measured against.
 #[derive(Clone, Copy)]
 pub(super) struct Measure {
@@ -33,6 +32,7 @@ pub(super) struct Measure {
 pub(super) fn bounded(n: f64) -> Option<f64> {
     (n.is_finite() && n.abs() <= MAX_NUMBER).then_some(n)
 }
+
 /// A length in user units (CSS pixels).
 pub(super) fn length(text: &str, m: Measure) -> Option<f64> {
     let l = Length::from_str(text.trim()).ok()?;
@@ -105,5 +105,5 @@ pub(super) fn affine(c: [f64; 6]) -> Option<Affine> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/svg/src/read/values/tests.rs"]
+mod tests;

@@ -10,7 +10,7 @@ Four stencils under **More Shapes**, **Infographics** hold the parts of an infog
 ## Pictograms {#pictograms}
 
 - A pictogram is a row of ten small figures (the **Star** rating has five). **Data 1** in its Shape Data is the share drawn in the highlight colour and **Data 2** the rest: 20% lights two of ten figures.
-- Type a new percentage in **Data 1** (`70%`, or `70`), or drag the yellow handle along the row: the figures follow, and the handle writes **Data 1** and **Data 2** in whole percentages.
+- Type a new percentage in **Data 1**, such as `70%` or `70`, or drag the yellow handle along the row. The figures follow, and the handle writes **Data 1** and **Data 2** in whole percentages.
 - A share that is not a whole number of figures lights part of the next figure: at 25%, two figures and the left half of the third. This is DiaCraft's own drawing of a part share.
 - Most figures are icons of the Tabler Icons set (MIT licence), drawn with its lines; the **EV Four-Wheeler** sets a bolt beside the car.
 
@@ -24,7 +24,7 @@ Four stencils under **More Shapes**, **Infographics** hold the parts of an infog
 
 ## Steps {#steps}
 
-- The step shapes are ribbons, banners, arrow cards, right-angled treads, chained blocks, bricks, a can, a frame block, a square with a shadow and isometric blocks, alone and in sets of two or three.
+- The step shapes come alone and in sets of two or three. They are ribbons, banners, arrow cards, right-angled treads, chained blocks, bricks, a can, a frame block, a square with a shadow and isometric blocks.
 - Each step shows its number and a short hint: select the group and type, or select a part and type, to replace them.
 - The isometric blocks have a handle on their right edge: drag it up or down to make the sides taller or shorter.
 

@@ -1,3 +1,19 @@
+//! The gathering and writing of an automatic style's remainder: the properties elements that hold what no cell reads.
+
+use diacraft_container::xml::El;
+use diacraft_doc::{RawAttrs, RawElement, RawNode};
+
+use super::super::Collect;
+use crate::error::OdgError;
+use crate::read::elements::shapes::{element_cost, raw_element_in};
+use crate::read::values::names::{Attrs, Names};
+use crate::read::{Reader, elements};
+
+/// A properties element's name, the attributes it holds that no cell reads and its children that nothing reads.
+pub(super) type Holder<'t> = (&'t str, Vec<(&'t str, &'t str)>, Vec<(&'t El, &'t El)>);
+
+/// The properties elements that hold something, in the order they were met, and the items and bytes they cost.
+pub(super) fn gather_holders<'t>(collect: &Collect<'t>, attrs: &Attrs<'t>, el: &'t El) -> (Vec<Holder<'t>>, usize, usize) {
     let mut holders: Vec<Holder<'t>> = Vec::new();
     for (holder, attribute, value) in &collect.unmapped {
         match holders.iter_mut().find(|h| h.0 == *holder) {
@@ -11,9 +27,23 @@
             None => holders.push((holder.name.as_str(), Vec::new(), vec![(holder, child)])),
         }
     }
+    let (items, mut bytes) = (2usize.saturating_add(3).saturating_add(attrs.len().saturating_mul(2)), el.name.len());
     for a in attrs.iter() {
         bytes = bytes.saturating_add(a.name.len() + a.value.len());
     }
+    (holders, items, bytes)
+}
+
+/// Charges the remainder, then writes its properties elements and children and binds its local names.
+pub(super) fn write_holders<'t>(
+    r: &mut Reader,
+    names: &mut Names<'t>,
+    el: &'t El,
+    attrs: &Attrs<'t>,
+    collect: &Collect<'t>,
+    holders: Vec<Holder<'t>>,
+    (mut items, mut bytes): (usize, usize),
+) -> Result<RawElement, OdgError> {
     for (holder, pairs, children) in &holders {
         items = items.saturating_add(3).saturating_add(pairs.len().saturating_mul(2));
         bytes = bytes.saturating_add(holder.len());
@@ -25,6 +55,11 @@
             bytes = bytes.saturating_add("xmlns".len() + usize::from(!prefix.is_empty()) + prefix.len() + uri.len());
         }
         for (_, child) in children {
+            items = items.saturating_add(element_cost(child));
+        }
+    }
+    for child in &collect.other {
+        items = items.saturating_add(element_cost(child));
     }
     r.take_items(items)?;
     r.take_bytes(bytes)?;
@@ -41,6 +76,7 @@
             if let Some(&(source, _)) = group.first() {
                 names.with_child_locals(source, |names| -> Result<(), OdgError> {
                     for (_, child) in group {
+                        inner.push(RawNode::Element(raw_element_in(r, names, child)?));
                     }
                     Ok(())
                 })?;
@@ -48,6 +84,11 @@
         }
         children.push(RawNode::Element(RawElement { name: std::sync::Arc::from(holder), attrs: own, children: inner }));
     }
+    for child in &collect.other {
+        children.push(RawNode::Element(diacraft_sheetxml::passthrough::raw_element(child)));
     }
     let mut kept =
         RawElement { name: std::sync::Arc::from(el.name.as_str()), attrs: RawAttrs::from_pairs(attrs.iter().map(|a| (a.name, a.value))), children };
+    elements::shapes::bind_locals(r, names, &mut kept)?;
+    Ok(kept)
+}

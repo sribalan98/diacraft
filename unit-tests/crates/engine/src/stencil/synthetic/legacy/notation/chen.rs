@@ -1,4 +1,4 @@
-//! The first batch's chen masters as they were on the base of `d1369ceb9`, before the spec's figures took their ids: test-only copies under ids, names
+//! The first batch's chen masters as they were before the spec's figures took their ids: test-only copies under ids, names
 //! and a series of their own (`legacy.chen.<id>`, series 906), for the tests whose subject is an operation on such a shape (compartments that follow their text, a group, a
 //! connector glued to its points) rather than the master itself (`synthetic::legacy`).
 #![allow(dead_code, reason = "a copy of a first-batch module: what its masters do not read is kept as it was")]
@@ -30,6 +30,7 @@ const BOX: [Seg; 5] = [Seg::Move(Z, Z), Seg::Line(W, Z), Seg::Line(W, H), Seg::L
 const INNER_BOX: [Seg; 5] = [Seg::Move(GAP, GAP), Seg::Line(IN_W, GAP), Seg::Line(IN_W, IN_H), Seg::Line(GAP, IN_H), Seg::Line(GAP, GAP)];
 /// A diamond that fills the box.
 const DIAMOND: [Seg; 5] = [Seg::Move(fw(0.5), Z), Seg::Line(W, fh(0.5)), Seg::Line(fw(0.5), H), Seg::Line(Z, fh(0.5)), Seg::Line(fw(0.5), Z)];
+
 /// The same diamond as 0.83 of itself about the centre: the identifying relationship's second diamond.
 const INNER_DIAMOND: [Seg; 5] = [
     Seg::Move(fw(0.5), fh(0.085)),
@@ -38,8 +39,10 @@ const INNER_DIAMOND: [Seg; 5] = [
     Seg::Line(fw(0.085), fh(0.5)),
     Seg::Line(fw(0.5), fh(0.085)),
 ];
+
 /// The ellipse that fills the box.
 const OVAL: [Seg; 1] = [Seg::Ellipse];
+
 /// The multivalued attribute's second oval: two half-ellipses, the gap inside the first.
 const INNER_OVAL: [Seg; 3] = [
     Seg::Move(GAP, fh(0.5)),
@@ -62,6 +65,7 @@ static DERIVED_MORE: More = More { dress: Some(&DERIVED_DRESS), hidden: false, b
 
 /// The link: straight, solid, with no ends.
 const LINK: ConnectorLook = ConnectorLook { route: Route::Straight, ..ConnectorLook::plain(LineEnd::None, LineEnd::None) };
+
 /// The double line of total participation: `CompoundType` 1 at 3 points, so that each band is a point wide with a point between them.
 const TOTAL_PARTICIPATION: ConnectorLook =
     ConnectorLook { route: Route::Straight, weight_pt: Some(3.0), compound: Some(1), ..ConnectorLook::plain(LineEnd::None, LineEnd::None) };
@@ -178,8 +182,8 @@ pub(in crate::stencil::synthetic) static MASTERS: [MasterSpec; 11] = [
         more: &More::NONE,
     },
 ];
+
 /// A path of straight sides, no show flag and no line flag.
 const fn path(fill: bool, segs: &'static [Seg]) -> PathSpec {
     PathSpec { fill, segs, no_show: Flag::Off, no_line: Flag::Off }
 }
-

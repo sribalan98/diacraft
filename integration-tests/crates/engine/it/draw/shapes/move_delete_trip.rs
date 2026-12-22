@@ -1,16 +1,16 @@
-//! What a move and a delete change, on every save path (the problem classes `move` and `delete`, "other shapes changed").
+//! What a move and a delete change, on every save path: the problem classes `move` and `delete`, "other shapes changed".
 //!
-//! **The cause.** A page whose list holds two shapes of one `ID` (a file may keep a deleted shape, `Del="1"`, beside a live one of its `ID`) was a page
-//! `calc::changes_between` gave up on, and the edit's recalculation then worked out **every** cell of the page: each instance was given, in local rows, the
-//! inherited cells its master's formulas give it another value for, though the edit never reached it. It is **the engine's edit**
-//! that wrote them, so every save path wrote them: the VSDX file saved straight after the move (the splice writer), the `.diacraft` file, and the VSDX
-//! file the model writer makes from it. The comparison now tells such shapes apart by their order (`calc/src/changes.rs`), and these tests hold each path
-//! to the source's rows. The calc crate's `scoped_repeats.rs` holds the comparison itself.
+//! **The cause.** A page whose list holds two shapes of one `ID` (a file may keep a deleted shape, `Del="1"`, beside a live one of its `ID`) is a page
+//! `calc::changes_between` tells apart by their order (`calc/src/propagate/changes.rs`), so the edit's recalculation works out only the cells the
+//! edit changed: each instance gets, in local rows, the inherited cells its master's formulas give it another value for only
+//! where the edit reached it. It is **the engine's edit** that writes them, so every save path writes them: the VSDX file saved straight after the
+//! move (the splice writer), the `.diacraft` file, and the VSDX file the model writer makes from it. These tests hold each path to the source's rows.
+//! The calc crate's `scoped_repeats.rs` holds the comparison itself.
 
 use serde_json::json;
 
-use crate::native_common::{Dir, opened, pinned};
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder};
 
 /// A master whose shape has a connection point, two rows of geometry and a user cell, each a formula of the shape's `Width` and `Height`, saved for the
@@ -151,8 +151,8 @@ fn a_delete_takes_out_the_rows_of_the_shapes_it_takes_out_and_not_of_another_sha
 #[test]
 fn a_visit_through_diacraft_of_what_the_rule_makes_no_content_is_the_same_content() {
     // A shape whose text comes before its sections and whose foreign data comes before its text, an empty `Connects`, an empty `Colors` and an empty relationships
-    // part of the page: the trip writes each the way the writer does (sections, text, foreign data; no empty container; no empty part) and the check counts them as
-    // the same (the classes F1 and F2).
+    // part of the page: the trip writes each the way the writer does (sections, text, foreign data; no empty container; no empty part) and the check
+    // counts them as the same.
     let root = concat!(r#"<PageContents xmlns="http://schemas.microsoft.com/office/vi"#, r#"sio/2012/main">"#);
     let part = format!(
         concat!(
@@ -178,7 +178,7 @@ fn a_visit_through_diacraft_of_what_the_rule_makes_no_content_is_the_same_conten
     let mut t = opened(&dir.path("x.diacraft"));
     run(&mut t, "file.save_as", json!({ "path": dir.path("b.vsdx") }));
     let out = dir.read("b.vsdx");
-    crate::native_common::same_but_for_the_save_time(&source, &out);
+    crate::support::native_common::same_but_for_the_save_time(&source, &out);
     // The writer did write them its own way: the control that the check had something to forgive.
     assert_ne!(source, out);
 }

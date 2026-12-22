@@ -1,18 +1,8 @@
 //! The input and the properties of the fuzz target `prefs_load`: bytes become the person's settings, and the store is held to its contract on them. It is a library
-//! so that the crate's own tests include this file (`crates/prefs/tests/it/prefs_fuzz.rs`) and hold crafted and random inputs to the same law the fuzzer holds the bytes to.
+//! so that the crate's own tests include this file (`integration-tests/crates/prefs/it/prefs_fuzz.rs`) and hold crafted and random inputs to the same law the fuzzer holds the bytes to.
 //!
-//! **The input.** The first byte, modulo 6, says what the rest is: 0, the text of `config.toml` (by lossy UTF-8); 1, a word list (the whole of it, then half of it with the
-//! other half as a word to add and remove); 2, a language tag and a locale; 3, a file name of each kind; 4, a recipe of edits made to a profile, eight bytes each, the first
-//! saying which (an option turned, an editing language, an exception, a dictionary, a word added, a word removed, a file written, or a save and a read back), the rest the text it
-//! uses, at most 64 of them; 5, the bytes of `recent.toml`, the list of recent drawings.
-//!
-//! **The properties.** Nothing panics or hangs. A profile opened on any text has every list in range (at most 32 dictionaries, each a plain file name, once, one of them the default;
-//! at most 1,000 exceptions of at most 64 characters with no space; one to 32 editing languages in canonical case), and **what is in range stays so**: bringing it into range again
-//! says nothing and changes nothing. What is saved (at most 1 MiB) is read back as the profile that saved it, with nothing to say. A word list that reads writes back as a list that
-//! reads to the same words; a word that is added is in the list, one that is refused changes nothing, one that is removed is gone. A tag that is accepted is accepted as itself,
-//! within 255 bytes; a file name that is accepted holds no separator or control character, is accepted as itself and is found again by its key. Every note is one line of
-//! text with no control character. A `recent.toml` is read or refused; a list read holds at most 50 recent entries and 100 favourites, each path absolute, at most 4,096 bytes,
-//! with no control character and once, newest first; what it renders reads back as the same list with nothing to say; its note is one line.
+//! [`check`] says how the bytes are read. Nothing panics or hangs, every note is one line of text with no control character, and each
+//! function below holds one kind of input to its part of the contract.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -26,7 +16,11 @@ use diacraft_prefs::{
 /// The most edits a recipe makes.
 const MAX_EDITS: usize = 64;
 
-/// The property of the whole input: reads `data` as the module says and holds the store to its contract.
+/// The property of the whole input: reads `data` and holds the store to its contract. The first byte, modulo 6, says what the rest is: 0,
+/// the text of `config.toml` (by lossy UTF-8); 1, a word list (the whole of it, then half of it with the other half as a word to add and
+/// remove); 2, a language tag and a locale; 3, a file name of each kind; 4, a recipe of edits made to a profile, eight bytes each, the first
+/// saying which (an option turned, an editing language, an exception, a dictionary, a word added, a word removed, a file written, or a save
+/// and a read back), the rest the text it uses, at most [`MAX_EDITS`] of them; 5, the bytes of `recent.toml`, the list of recent drawings.
 pub fn check(data: &[u8]) {
     let Some((mode, rest)) = data.split_first() else { return };
     match mode % 6 {
@@ -43,7 +37,9 @@ pub fn check(data: &[u8]) {
     }
 }
 
-/// The bytes of `recent.toml` (the module's last property).
+/// The bytes of `recent.toml`, read or refused: a list read holds at most 50 recent entries and 100 favourites, each path absolute, at
+/// most 4,096 bytes, with no control character and once, newest first; what it renders reads back as the same list with nothing to say;
+/// its note is one line.
 fn recent_file(bytes: &[u8]) {
     use diacraft_prefs::recent::{self, MAX_FAVORITES, MAX_PATH_BYTES, MAX_RECENT};
     let Ok(parsed) = recent::parse(bytes) else { return };
@@ -74,7 +70,8 @@ fn a_line(note: &str) {
     assert!(!note.chars().any(char::is_control), "{note:?}");
 }
 
-/// Every list of `prefs` is in range (the module's second property).
+/// Every list of `prefs` is in range: at most 32 dictionaries, each a plain file name, once, one of them the default; at most 1,000
+/// exceptions of at most 64 characters with no space; one to 32 editing languages in canonical case.
 pub fn in_range(prefs: &EnginePrefs) {
     let editing = &prefs.language.editing;
     assert!(!editing.is_empty() && editing.len() <= MAX_EDITING_LANGUAGES, "{editing:?}");
@@ -104,7 +101,8 @@ pub fn in_range(prefs: &EnginePrefs) {
     }
 }
 
-/// A profile opened on `text` as the text of `config.toml`.
+/// A profile opened on `text` as the text of `config.toml`: every list is in range, and what is in range stays so (bringing it into range
+/// again says nothing and changes nothing). What is saved (at most 1 MiB) is read back as the profile that saved it, with nothing to say.
 fn config_text(text: &str) {
     let host = Arc::new(MemoryHost::default());
     host.set_config(text);
@@ -131,7 +129,8 @@ fn config_text(text: &str) {
     }
 }
 
-/// A word list read from `bytes`, and a word added to half of it.
+/// A word list read from `bytes`, and a word added to half of it: a list that reads writes back as a list that reads to the same words; a
+/// word that is added is in the list, one that is refused changes nothing, one that is removed is gone.
 fn word_list(bytes: &[u8]) {
     if let Ok(list) = words::read(bytes) {
         assert!(list.words().count() <= MAX_WORDS);
@@ -149,7 +148,10 @@ fn word_list(bytes: &[u8]) {
     let word = String::from_utf8_lossy(second).into_owned();
     let before = list.render();
     match list.add(&word) {
-        Ok(_) => assert!(list.contains(&word), "{word:?}"),
+        Ok(_) => {
+            assert!(list.contains(&word), "{word:?}");
+            assert!(words::read(&list.render()).is_ok_and(|again| again.contains(&word)), "{word:?} is gone when the list is read again");
+        }
         Err(_) => assert_eq!(list.render(), before, "a word that is refused changes nothing"),
     }
     assert!(list.render().len() <= MAX_DICT_FILE_BYTES.max(before.len()));
@@ -157,7 +159,7 @@ fn word_list(bytes: &[u8]) {
     assert!(!list.contains(&word), "{word:?}");
 }
 
-/// A tag the store accepted is accepted as itself.
+/// A tag the store accepted is accepted as itself, within 255 bytes.
 fn tag(tag: Option<String>) {
     if let Some(tag) = tag {
         assert!(tag.len() <= MAX_TAG_BYTES, "{tag:?}");
@@ -165,7 +167,8 @@ fn tag(tag: Option<String>) {
     }
 }
 
-/// A file name of each kind.
+/// A file name of each kind: one that is accepted holds no separator or control character, is accepted as itself and is found again by
+/// its key.
 fn names(text: &str) {
     for kind in FileKind::ALL {
         let Ok(name) = FileName::new(kind, text) else { continue };

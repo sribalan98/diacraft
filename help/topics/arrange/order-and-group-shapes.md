@@ -20,11 +20,14 @@ To put a whole picture behind everything as a background, a background page is b
 
 ## Group shapes {#group}
 
-Select the shapes and choose [Group](ctl:ObjectsGroupMenu), then [Group](ctl:ObjectsGroup). The group is a new shape the size of the box round them, in the place of the one that was in front. Its shapes keep their look and their text. One shape on its own can be made a group too, but not a group selected on its own. A shape inside a group, selected on its own, moves out of that group into a new group of its own, in front of the other shapes.
+Select the shapes and choose [Group](ctl:ObjectsGroupMenu), then [Group](ctl:ObjectsGroup). The group is a new shape the size of the box round them, in the place of the one that was in front. Its shapes keep their look and their text.
+
+One shape on its own can be made a group too, but not a group selected on its own. A shape inside a group, selected on its own, moves out of that group into a new group of its own, in front of the other shapes.
 
 - Click the group to select it, and click it again to select the shape inside it under the pointer.
 - Drag a handle of the group to size all its shapes together.
 - Group shapes that are already in a group to make a group inside it.
+- A script lists the shapes inside a group with [shape.members](cmd:shape.members), which also says which of them are groups.
 
 Ctrl+Shift+G or Ctrl+G groups too; on a Mac it is Option+Command+G.
 
@@ -32,11 +35,14 @@ Ctrl+Shift+G or Ctrl+G groups too; on a Mac it is Option+Command+G.
 
 [Ungroup](ctl:ObjectsUngroup), or [Ctrl+Shift+U](key:Cmd+Shift+U), takes the groups selected apart, one level: their shapes take their place and stay where they were. A shape that is no group is left as it is, and a group with no shapes inside it has nothing to take apart.
 
-A group locked against being taken apart, and a group inside it, stay whole, and the status bar says why. See [Shapes locked against changes](topic:locked-shapes#groups).
+A group locked against being taken apart, and a group inside it, stay whole, and the status bar says why. See [Lock and protect shapes](topic:locked-shapes#groups).
 
 ## The other rows {#more}
 
-- [Convert to Group](ctl:ObjectsConvertToGroup) turns an SVG, EMF or WMF picture into a group of shapes you can edit. See [Add pictures and SVG drawings](topic:pictures#convert). It also turns each plain shape you drew yourself, such as a rectangle or a line, into a group that looks the same and has no shapes inside it. A shape from a stencil is converted too, but converting it breaks its link to the stencil's master, so DiaCraft asks first; choose OK to convert it or Cancel to leave it as it is. A connector and a shape inside a group are not converted, and the status bar says why. A saved `.odg` file holds such a group as a plain shape.
-- [Add to Group](ctl:ObjectsAddToGroup) puts a shape into a group, and [Remove from Group](ctl:ObjectsRemoveFromGroup) takes one out, without ungrouping it. See [Add shapes to a group, or take them out](topic:group-members).
+- [Convert to Group](ctl:ObjectsConvertToGroup) turns an SVG, EMF or WMF picture into a group of shapes you can edit. See [Add pictures and SVG drawings](topic:pictures#convert).
+- Convert to Group also turns each plain shape you drew yourself, such as a rectangle or a line, into a group. The group looks the same and has no shapes inside it. A saved `.odg` file holds such a group as a plain shape.
+- A shape from a stencil is converted too, but converting it breaks its link to the stencil's master. So DiaCraft asks first; choose OK to convert it or Cancel to leave it as it is.
+- A connector and a shape inside a group are not converted, and the status bar says why.
+- [Add to Group](ctl:ObjectsAddToGroup) puts a shape into a group, and [Remove from Group](ctl:ObjectsRemoveFromGroup) takes one out, without ungrouping it. See [Change a group's members and behavior](topic:group-behavior#add).
 
 The right-click menu of a shape has the same Group rows.

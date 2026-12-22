@@ -1,4 +1,4 @@
-//! **The workflow stencils** (0.2.6): Department, Work Flow Objects and Work Flow Steps with their separate 3-D stencils, and Workflow Actions, Workflow Actions (Classic),
+//! **The workflow stencils**: Department, Work Flow Objects and Work Flow Steps with their separate 3-D stencils, and Workflow Actions, Workflow Actions (Classic),
 //! Workflow Conditions, Workflow Conditions (Classic), Workflow Stages and Steps and Workflow Terminators (Classic): 290 masters in 12 stencils, series 280 to 291, closed in a new session.
 //! The masters follow `/{department,department-3d,work-flow-objects,work-flow-objects-3d,work-flow-steps,work-flow-steps-3d,workflow-actions,workflow-actions-classic,
 //! workflow-conditions,workflow-conditions-classic,workflow-stages-and-steps,workflow-terminators-classic}.md`, drawn by DiaCraft from those descriptions:
@@ -21,15 +21,15 @@ mod spec;
 
 use diacraft_doc::Shape;
 
-use super::dress::{Dress, Role};
-use super::family::Family;
-use super::{MasterSpec, More, Outline, StencilSpec, TextBox, Units, names, tree};
 use crate::stencil::container::Side;
+use crate::stencil::dress::{Dress, Role};
+use crate::stencil::family::Family;
 use crate::stencil::look::{ConnectorLook, LineEnd};
+use crate::stencil::{MasterSpec, More, Outline, StencilSpec, TextBox, Units, names, tree};
 use spec::Def;
 
-/// The series of the first stencil: the family holds 280 to 291 (`/stencil-interface.md`: workflow uses 280 to 319).
-pub(super) const FIRST_SERIES: u16 = 280;
+/// The series of the first stencil: the family holds 280 to 291.
+pub(in crate::stencil) const FIRST_SERIES: u16 = 280;
 
 const MM_PER_INCH: f64 = 25.4;
 
@@ -53,7 +53,7 @@ const CONNECTOR_LOOK: ConnectorLook = ConnectorLook {
 };
 
 /// The registration of the family: its stencils follow the earlier ones in More Shapes, under Flowchart.
-pub(super) static FAMILY: Family = Family {
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &masters::STENCIL_NAMES,
     stencil_aliases: &masters::REFERENCE_TITLES,
@@ -146,4 +146,5 @@ fn keywords(id: &str) -> &'static str {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/family_workflow/tests.rs"]
 mod tests;

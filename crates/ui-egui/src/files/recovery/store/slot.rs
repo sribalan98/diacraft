@@ -1,6 +1,21 @@
+//! A recovery slot: the private folder of one drawing's snapshots, held by a file lock while it lives.
+
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use super::checkpoint::Checkpoint;
+use super::{
+    ACTIVE, DRAWING, LOCK, LOCK_WAIT, MAX_DRAWING_BYTES, MAX_INFO_BYTES, PENDING_ACTIVE, PENDING_DRAWING, PENDING_INFO, PREFIX, RETIRED, Record,
+    Snapshot, active, discard_locked, name_is_slot, records, remove_file, root_file, root_lock_within,
+};
+
+const MAX_SLOTS: usize = 32;
+const MAX_TOTAL_BYTES: u64 = 160 * 1024 * 1024;
+
+pub(in crate::files::recovery) struct Slot {
     root: PathBuf,
     path: PathBuf,
     live: File,
@@ -86,6 +101,7 @@ impl Slot {
 
     /// Marks a copy as obsolete before an intentional close can exit the process. A slot whose folder is gone (removed by hand, or by another window's
     /// clean-up) has nothing left to offer, so it counts as retired: an error here is kept and tried again on every frame.
+    pub(crate) fn retire(path: &Path) -> io::Result<()> {
         let folder = match fs::symlink_metadata(path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound && name_is_slot(path) => return Ok(()),
             other => other?,
@@ -104,12 +120,16 @@ impl Slot {
         sync_folder(path)
     }
 
+    pub(crate) fn purge(self) -> io::Result<()> {
         let root = self.root.clone();
         let record = Record { info: None, drawing: self.path.join(DRAWING), bytes: 0, live: false };
         drop(self);
         discard(&root, &record)
     }
 
+    /// `Slot::purge`, waiting for the store's lock for `bound` at most. The store's lock is taken before the slot's own is let go, so that no scan of another
+    /// window can take the folder away in between.
+    pub(crate) fn purge_within(self, bound: Duration) -> io::Result<()> {
         let _guard = root_lock_within(&self.root, bound)?;
         let root = self.root.clone();
         let record = Record { info: None, drawing: self.path.join(DRAWING), bytes: 0, live: false };
@@ -161,10 +181,13 @@ fn write_pending(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
+/// Only a recovery slot known to the private root can be discarded. Other files are left untouched.
+pub(in crate::files::recovery) fn discard(root: &Path, record: &Record) -> io::Result<()> {
     discard_within(root, record, LOCK_WAIT)
 }
 
 /// [`discard`], waiting for the store's lock for `bound` at most.
+pub(in crate::files::recovery) fn discard_within(root: &Path, record: &Record, bound: Duration) -> io::Result<()> {
     let _guard = root_lock_within(root, bound)?;
     discard_locked(root, record)
 }
@@ -195,3 +218,6 @@ fn prune(root: &Path, writing: &Path, bytes: u64) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/ui-egui/src/files/recovery/store/slot/tests.rs"]
+mod tests;

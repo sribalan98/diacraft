@@ -1,6 +1,20 @@
+//! Where a drag lands if the button comes up now, as the engine's snap gives it (`snapping.rs`): what the preview paints and what the release sends.
+
+use diacraft_engine::draw::container::ListPlace;
+use diacraft_engine::snap::{Axis, BoxAt};
+
+use super::super::snapping::Mark;
+use super::{LandKey, Target, Turning};
+use crate::edit::connectors::legs::LegLanding;
+use crate::edit::geom::P;
+use crate::edit::handles::pin::Landed;
+
 /// Where a drag lands if the button comes up now, as the engine's snap gives it (`snapping.rs`): what the preview paints and what the release sends.
 /// Worked out once for each place of the pointer.
 #[derive(Clone, Debug, Default)]
+pub(in crate::edit) struct Landing {
+    /// What it was worked out for.
+    pub(super) key: Option<LandKey>,
     /// A move: the distance the pointer gives (as sent, with no hold: Shift's `lock` is the engine's), the page axis a Shift-drag keeps to, and the distance the shapes
     /// go, held to that axis and snapped.
     pub raw: P,
@@ -24,6 +38,7 @@
     pub start: Option<Target>,
     pub end: Option<Target>,
     /// A leg dragged by hand: the line the pointer gives and the line it lands on (`legs.rs`).
+    pub leg: Option<LegLanding>,
     /// A control handle's drag: where the handle comes to on the page, held to its row's axes (`controls.rs`).
     pub control: Option<P>,
     /// The Text tool's drag: the corners of the box. A drawing tool's: the two places, and the ends of a stroke that come to an extension line.
@@ -55,4 +70,3 @@ impl Landing {
         self.key.is_some()
     }
 }
-

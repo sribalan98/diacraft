@@ -26,6 +26,7 @@ fn ctrl_r3_the_ten_behaviours_and_an_unknown_one() {
         assert_eq!((b.code, b.keeps, b.held, b.hidden), (None, Keeps::Proportion, false, false), "{odd}");
     }
 }
+
 #[test]
 fn a_placed_formula_keeps_its_behaviour_and_every_digit() {
     assert_eq!(placed_formula(Keeps::Proportion, "Width", 2.0, 0.5).as_deref(), Some("Width*0.25"));

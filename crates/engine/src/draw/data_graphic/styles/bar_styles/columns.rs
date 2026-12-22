@@ -5,10 +5,10 @@
 //!   every value is at its maximum. Words said to stand inside follow their value's part of the bar; the others are listed above, under or beside it.
 //! * **Stacked bar 2**: the same bar standing, holding the values one on another from its foot.
 
-use super::super::board::{letters, line_of, words};
-use super::super::build::{Mark, Part, Span, mark};
 use super::layout::{Side, Word, arrange};
 use super::{Body, Composed, Grows, LABEL_PARTS, Letting, Pieces, Shown, TAG_PARTS, Together, named};
+use crate::draw::data_graphic::board::{letters, line_of, words};
+use crate::draw::data_graphic::build::{Mark, Part, Span, mark};
 use crate::draw::decor::Ink;
 
 /// The colours the values take in turn.
@@ -33,7 +33,7 @@ fn ink_of(n: usize) -> Ink {
     n.checked_rem(INKS.len()).and_then(|at| INKS.get(at)).copied().unwrap_or(Ink::Teal)
 }
 
-fn column((x, y, _, _): (f64, f64, f64, f64), share: &super::super::build::Share, n: usize) -> Vec<Part> {
+fn column((x, y, _, _): (f64, f64, f64, f64), share: &crate::draw::data_graphic::build::Share, n: usize) -> Vec<Part> {
     vec![
         Part::new(format!("column{n}"), (x + 4.0, y, 16.0, 48.0)).fill(ink_of(n.saturating_sub(1))).bar_from_foot(share, 0.0),
         Part::new(format!("base{n}"), (x, y + 47.0, 24.0, 1.0)).line((0.0, 1.0), (24.0, 1.0)).stroke(Ink::Black, 1.0),

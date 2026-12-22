@@ -1,6 +1,6 @@
-//! Language tags and the effective language of a run (design 5.1 and 5.4).
+//! Language tags and the effective language of a run.
 //!
-//! The table of design 5.1 is tested row by row through [`effective`]; the order of the document's language through [`document_language`]. Every test names the
+//! The table is tested row by row through [`effective`]; the order of the document's language through [`document_language`]. Every test names the
 //! wrong answer it catches. A number reads as the tag the table of LCID numbers pairs with it (`lang_data.rs`), 0 is no language, and any other number is the document's.
 
 use std::sync::Arc;
@@ -245,7 +245,7 @@ fn the_words_for_no_language_are_recognised_in_any_case() {
     }
 }
 
-// ---- the effective language (design 5.1's table) ---------------------------------------------------------------------------------------
+// ---- the effective language -------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_well_formed_tag_is_that_language_whether_or_not_any_table_lists_it() {

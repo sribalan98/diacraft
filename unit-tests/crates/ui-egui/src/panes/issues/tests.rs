@@ -17,6 +17,7 @@ fn an_answer_is_read_as_the_pane_keeps_it_and_a_row_with_no_id_is_left_out() {
     let listed = listed_of(&answer(), 1, 2);
     assert_eq!(listed.issues.len(), 2);
     assert_eq!(listed.issues[0].fix.as_ref().map(FixView::words), Some("Delete Connector"));
+    assert_eq!((listed.issues[1].ignored, listed.issues[1].ignored_by.as_str(), listed.issues[1].note.as_str()), (true, "issue", "shape not found"));
     assert!(listed.issues[1].fix.is_none());
     assert_eq!((listed.ignored, listed.show_ignored), (1, true));
     let empty = listed_of(&json!({}), 0, 0);

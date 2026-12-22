@@ -1,3 +1,7 @@
+//! The three controls of the Editing group that add a row.
+
+use serde_json::Value;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Add {
     /// Shape Data: a row of the Shape Data section.
@@ -35,8 +39,12 @@ impl Add {
     }
 
     /// The section a control's args name (`{"section": "Prop"}`).
+    pub(super) fn from_args(args: &str) -> Option<Add> {
         let v: Value = serde_json::from_str(args).ok()?;
         Add::from_word(v.get("section")?.as_str()?)
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/sheet/rows/add/tests.rs"]
+mod tests;

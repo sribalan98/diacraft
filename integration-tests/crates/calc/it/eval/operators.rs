@@ -1,5 +1,41 @@
 //! Every vector of the batch, as data. The currency and date rows are in `date_time.rs`, which has `CY` and `DATE`.
 
+use diacraft_calc::CellError::{DivZero, Na, Value};
+use diacraft_doc::RowKey;
+use diacraft_units::Unit::DrawingDefault;
+
+use crate::{E, check_table, eval, eval_on, mismatch};
+
+const TABLE: &str = include_str!("operators.tsv");
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn vectors(case: &str, count: usize) -> Vec<(&'static str, &'static str, E)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter()
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "n" => E::N(r.f64("number")),
+                "u" => E::U(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap()),
+                "d" => E::D(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap(), i8::try_from(r.i64("dim")).unwrap()),
+                "b" => E::B(r.bool("text")),
+                "t" => E::T(leak(r.get("text"))),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                "any" => E::Any(r.f64("number")),
+                other => panic!("operators.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
+}
+
+#[test]
+fn all_vectors() {
+    check_table(&vectors("all_vectors", 33));
 }
 
 #[test]
@@ -28,6 +64,30 @@ fn all_a_reference_to_a_failing_cell_reads_its_last_good_value() {
 
 #[test]
 fn add_vectors() {
+    check_table(&vectors("add_vectors", 15));
+}
+
+#[test]
+fn cat_vectors() {
+    check_table(&vectors("cat_vectors", 9));
+}
+
+#[test]
+fn div_vectors() {
+    check_table(&vectors("div_vectors", 15));
+}
+
+#[test]
+fn exact_family_vectors() {
+    check_table(&vectors("exact_family_vectors", 19));
+}
+
+#[test]
+fn tolerance_family_vectors() {
+    check_table(&vectors("tolerance_family_vectors", 26));
+}
+
+/// The symbol comparisons of two infinities follow IEEE (a project rule: leaves infinity open): an infinity equals itself, is
 /// neither above nor below itself, and differs from the other one. The gap `inf - inf` is NaN, and every test of it was false, `=` and `<>`
 /// both, so `(1E308*10) = (1E308*10)` was FALSE.
 #[test]
@@ -62,6 +122,22 @@ fn two_infinities_compare_as_ieee() {
 
 #[test]
 fn mul_vectors() {
+    check_table(&vectors("mul_vectors", 17));
+}
+
+#[test]
+fn pct_vectors() {
+    check_table(&vectors("pct_vectors", 8));
+}
+
+#[test]
+fn sub_vectors() {
+    check_table(&vectors("sub_vectors", 10));
+}
+
+#[test]
+fn signs_vectors() {
+    check_table(&vectors("signs_vectors", 18));
 }
 
 #[test]

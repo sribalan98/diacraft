@@ -1,6 +1,6 @@
-//! Two rules: attributes that count as nothing wherever they stand (`Rules::ignored_attributes`), and the children of an empty part's root that are no
+//! Two rules of the container's content check: attributes that count as nothing wherever they stand (`Rules::ignored_attributes`), and the children of an empty part's root that are no
 //! content when they hold nothing (`EmptyPart::children`), with an empty part of a kind on both sides the same whatever empty form each takes. Each rule that lets two spellings pass
-//! is paired with a planted difference it still catches. The lists are this file's own: the ODF lists are tested in `crates/odg/tests/it/canon_versions_settings.rs`.
+//! is paired with a planted difference it still catches. The lists are this file's own: the ODF lists are tested in `integration-tests/crates/odg/it/compare/canon_versions_settings.rs`.
 
 use diacraft_container::canon::{ContentDiff, EmptyPart, Entry, Found, Name, Rules, compare_entries, part_holds_nothing};
 use diacraft_container::{Work, XmlLimits};
@@ -10,10 +10,6 @@ const ROOT: Name = Name { ns: "urn:v", local: "settings" };
 const KID: Name = Name { ns: "urn:v", local: "items" };
 const BOX: Name = Name { ns: "", local: "box" };
 
-fn settings_named(name: &str) -> bool {
-    name == "/s.xml"
-}
-
 /// `v:version` (of `urn:v`) counts as nothing; `box` is an empty container; `/s.xml` whose root `v:settings` holds nothing but an empty `v:items` is no part.
 const RULES: Rules = Rules {
     absent_when_empty: &[BOX],
@@ -21,6 +17,10 @@ const RULES: Rules = Rules {
     ignored_attributes: &[V],
     ..Rules::NONE
 };
+
+fn settings_named(name: &str) -> bool {
+    name == "/s.xml"
+}
 
 fn diff_with(rules: &Rules, a: &[Entry<'_>], b: &[Entry<'_>]) -> ContentDiff {
     let ab = compare_entries(a, b, false, rules, &XmlLimits::default(), &mut Work::default()).unwrap();

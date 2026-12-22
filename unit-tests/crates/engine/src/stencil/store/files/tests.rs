@@ -1,6 +1,5 @@
 //! The pre-built stencil files: which stencils have one, that a build is the same bytes each time, and that a file opened as a person opens one holds the
 //! masters the tables build, cell for cell, for US and metric pages.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::PathBuf;
@@ -11,10 +10,10 @@ use diacraft_native::{Kind, Limits};
 use diacraft_sheetxml::model::{MemBlobs, encode_master};
 use serde_json::json;
 
-use super::super::{MasterSpec, ModelCost, OpenedStencil, Units, bring_master, build_master_in, find_any, stencils};
 use super::{BASIC_SET, StencilFile, build, ids};
 use crate::Session;
 use crate::memory::Budget;
+use crate::stencil::{MasterSpec, ModelCost, OpenedStencil, Units, bring_master, build_master_in, find_any, stencils};
 
 /// Stencils chosen for the kinds of master they hold: plain figures, a US and a metric size, looks whose cells show the page's units, a rack drawn to scale, a
 /// connector of a default length, a callout measured by its text, drops that are built by code, a scaled plan, and hidden masters beside the shown ones.

@@ -1,3 +1,40 @@
+//! The copy of the drawing an `.odg` save hands the writer: **each shape the file does not hold yet is flattened to what a new shape of an `.odg`
+//! is**, and the engine's model is not changed. What a flattened shape holds, what is carried and what is said are in `docs/commands/file.md`.
+//!
+//! The writer writes a new shape as a native element, and the engine's new shapes are not that: an instance holds only its pin, a stencil shape links
+//! to its style sheet, formatted text holds rows, and `connector.add` writes no route cell the writer reads. So a flattened shape keeps its links to
+//! its master, has the root style's, and holds its frame and style cells as the constants they resolve to, its `Geometry` and `Connection` sections
+//! merged with the master's and, for a connector, its route style. Everything else it holds is carried in
+//! DiaCraft's data, and the two losses left are classed ([`KINDS`]). Which shapes are flattened is [`flatten`]'s doc. Each step counts against
+//! [`MAX_STEPS`], and each copy is charged to the memory a save may hold before it is made ([`Work::charge`]).
+
+mod basis;
+mod context;
+mod effects;
+mod entry;
+mod flattened;
+pub(crate) mod flattener;
+mod shapes;
+mod walk;
+mod work;
+
+pub(crate) use basis::Basis;
+
+pub(crate) use work::Work;
+
+pub(crate) use flattened::Flattened;
+
+use context::Context;
+use flattener::Flattener;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use crate::draw::{PathStyle, Reader as DrawReader};
+use crate::formatting::{LookReader, look_eval_ctx};
+use diacraft_doc::{Cell, CellAddr, CellName, Document, FormulaSlot, MAX_SHAPE_DEPTH, Master, Owner, Shape, ShapeList, ShapeRef};
+use diacraft_odg::{ShapeIndex, TEXT_OBJECT_ROW};
+
 pub(crate) use effects::shown_effects;
 
 /// The words a refusal of the writer holds when it names an element an undo put back (a page the save took out of the file: `structure.rs`); `save.rs` gives such a refusal the
@@ -5,6 +42,7 @@ pub(crate) use effects::shown_effects;
 /// is no refusal: the writer writes the shape and the glue.)
 pub(crate) const PUT_BACK: &str = "put back by an undo";
 
+/// The name of the `User` row the reader gives an object DiaCraft cannot draw and has no picture of (`crates/render/src/painting/picture/placeholder.rs`).
 const OBJECT_ROW: &str = "ODFObject";
 
 /// The local names of the elements that make a frame an object: the reader keeps them among the children of the shape it gives the frame.
@@ -12,12 +50,16 @@ const OBJECT_ELEMENTS: [&str; 6] = ["object", "object-ole", "applet", "plugin", 
 
 /// The words of the refusal of **an object that the file does not hold**: a copy of one, or one an undo brought back after a save that deleted it. Whether the object has a
 /// replacement picture the shape shows or only a box that says what it is, its element and the files that go with it are not copied yet,
+/// so a save could only write a plain shape that has lost them: a box that draws nothing when the file is opened again, or a picture that is no longer the object. **A text box that holds the frame of an object** is the same case, since the model keeps nothing of the
 /// frame. Said before any copy of the drawing is made; no name from the file is in it.
 pub(crate) const OBJECT_NOT_IN_FILE: &str = "saving does not yet write this change: an object (an embedded object, a table or the like, which DiaCraft shows as its picture or as a labelled box), or a text box that holds one, that is not in the file, a copy of one or one an undo brought back: its element and the files that go with it are not copied yet. Delete it to save";
 
 /// The most steps one flattening may take (shapes visited, cells resolved and audited, rows and their cells copied).
 pub(crate) const MAX_STEPS: u64 = 6_000_000;
 
+// The kinds of what a new shape holds that the writer does not carry: a bit each, in what a flattened shape remembers of what a save said of it. The line ends, rounded corners, a
+// shadow, a text block that is not the whole shape, shape data, the layer and any other cell or section are carried: the writer writes the line ends, and the rest go in DiaCraft's own data on
+// the shape's style.
 pub(crate) const TEXT_FORMAT: Lost = 16;
 pub(crate) const THEME_LINK: Lost = 1024;
 
@@ -131,6 +173,7 @@ fn is_object_element(name: &str) -> bool {
     OBJECT_ELEMENTS.contains(&local)
 }
 
+/// Whether `shape` is an **object**: a foreign shape (a picture frame) that the reader read from a frame that holds an object, or any shape whose text holds the frame of one.
 /// A picture frame with **no picture** has the `User` row `ODFObject`, which names it for the box that stands for it; one **with a picture** (its replacement,
 /// which the shape shows) has no row, and its object's element is among the children the shape keeps; a shape whose **text holds the frame of an object** has the row
 /// [`TEXT_OBJECT_ROW`], which the reader gives it because the model keeps nothing of that frame. Only the shape's own sections and (for a picture frame) top-level kept
@@ -138,6 +181,7 @@ fn is_object_element(name: &str) -> bool {
 /// walked one by one without a limit. **A shape that is not a picture frame is charged its sections** and the rows of its `User` section, since any shape's `User` section can
 /// hold the row of a text.
 pub(crate) fn is_object(shape: &Shape, work: &mut Work) -> Result<bool, String> {
+    // **A callout, a dimension line and a 3-D scene are no object here**: they have no entry of the package, and a copy of one is written
     // as its own element again from the element the shape holds ([`diacraft_odg::write::holds_object_element`]). A form control, an embedded object and a table stay refused.
     if diacraft_odg::write::holds_object_element(shape) {
         return Ok(false);
@@ -164,6 +208,15 @@ pub(crate) fn is_object(shape: &Shape, work: &mut Work) -> Result<bool, String> 
     Ok(shape.passthrough.iter().any(is_object) || odf.is_some_and(|k| k.iter().any(is_object)))
 }
 
+/// Flattens the shapes of `doc` that the file `held` does not hold, and those in `before` that changed. `room` is the memory the copies may take, and
+/// `flat_file` says the file is a flat one (`.fodg`).
+///
+/// A shape an earlier save flattened that **has not changed since** (the very shape of the model it was made from, in a drawing whose styles, themes
+/// and colours are the very ones, whose master is the very master and whose connector is glued and drawn as it was) is given the copy that save made,
+/// at a step, and is not flattened again: otherwise a drawing of 45,000 new shapes saved, then 10,000 more, would be refused, since every save would
+/// flatten every shape it had ever flattened. A shape of the file as it was read is never touched but for the colours a person chose ([`constants`])
+/// and a group of it whose members were all made again ([`written_anew`]). Lookups of a shape's place in the index and in what was flattened are by
+/// `ID` in a map, and the copy of the document shares everything the save does not change.
 pub(crate) fn flatten(doc: &Document, held: &ShapeIndex, before: &Flattened, room: u64, flat_file: bool) -> Result<Flat, String> {
     flatten_on(doc, Basis::File(held, flat_file), before, &mut Work::new(MAX_STEPS, room))
 }
@@ -262,12 +315,15 @@ fn holds_members_to_flatten(shape: &Shape, held: PageBasis<'_>, before: &Flatten
 /// The flattening, for either [`Basis`].
 pub(crate) fn flatten_on(doc: &Document, held: Basis<'_>, before: &Flattened, work: &mut Work) -> Result<Flat, String> {
     let mut flat = flatten_shapes(doc, held, before, work)?;
+    memberless_groups_as_shapes(doc, before, &mut flat);
     Ok(flat)
 }
 
 /// **A group with no members that draws something of its own, a figure or words, is written as the plain shape** (Convert to Group of a plain shape makes one): a `draw:g` holds its
 /// members and neither, so the copy the writer is given holds it as the shape it draws, and the save says so. A group with no members that draws nothing (an empty `draw:g` of a file) is left as
 /// it is. One walk of the shapes, no deeper than the model allows.
+fn memberless_groups_as_shapes(doc: &Document, before: &Flattened, flat: &mut Flat) {
+    flat.made.memberless = before.memberless.clone();
     let source = flat.doc.as_ref().unwrap_or(doc);
     let mut found: Vec<(u32, Vec<u32>, u32)> = Vec::new();
     for page in source.pages.iter() {
@@ -288,6 +344,15 @@ pub(crate) fn flatten_on(doc: &Document, held: Basis<'_>, before: &Flattened, wo
             }
         }
     }
+    if found.is_empty() {
+        return;
+    }
+    let mut fresh: Vec<(u32, u32)> = Vec::new();
+    for (page, _, shape) in &found {
+        if flat.made.memberless.insert((*page, *shape)) {
+            fresh.push((*page, *shape));
+        }
+    }
     let mut out = flat.doc.take().unwrap_or_else(|| doc.clone());
     for (page, path, _) in &found {
         if let Some(shape) = crate::draw::shape_mut(&mut out, *page, path) {
@@ -295,6 +360,8 @@ pub(crate) fn flatten_on(doc: &Document, held: Basis<'_>, before: &Flattened, wo
         }
     }
     flat.doc = Some(out);
+    let Some(&(first_page, first)) = fresh.first() else { return };
+    let n = fresh.len();
     let (groups, were, as_what) =
         if n == 1 { ("group with no members", "was", "a plain shape") } else { ("groups with no members", "were", "plain shapes") };
     flat.notes.push(format!(
@@ -308,10 +375,22 @@ fn flatten_shapes(doc: &Document, held: Basis<'_>, before: &Flattened, work: &mu
     let context = Context::of(doc);
     let same_context = before.context.as_ref().is_some_and(|c| c.is(doc));
     let masters: HashMap<u32, &Arc<Master>> = doc.masters.iter().map(|m| (m.id, m)).collect();
+    let mut picked = shapes::new_picked(before);
     let mut eval = look_eval_ctx();
     // A deleted-member marker is no shape of the drawing and is copied as it is: the writer gives it no element and keeps it in DiaCraft's data.
     let look = LookReader::new(doc, &mut eval);
     let draw = DrawReader::new(doc);
+    flat.figures = shapes::figures(doc, (&look, &draw, &masters), work)?;
+    shapes::hidden_walk(doc, (&look, &draw, &masters), &mut flat, work)?;
+    shapes::shown_bevels(doc, &mut flat, work)?;
+    let (theme, from_vsdx) = shapes::theme_and_vsdx(doc);
+    let ctx = shapes::Ctx { doc, held, before, look: &look, draw: &draw, masters: &masters, same_context, theme, from_vsdx };
+    shapes::pick_pages(&ctx, &mut picked, &mut flat, work)?;
+    let Some(out) = shapes::apply_page_cells(&ctx, &mut picked, &mut flat, work) else {
+        return Ok(flat);
+    };
+    let styles = shapes::style_sheets(doc, &picked, work)?;
+    shapes::flatten_picked(&ctx, picked, &styles, context, &mut flat, out, work)?;
     Ok(flat)
 }
 
@@ -319,6 +398,7 @@ fn flatten_shapes(doc: &Document, held: Basis<'_>, before: &Flattened, work: &mu
 /// group, a sheet of the group's frame, turn, `DisplayMode` and style cells (the fill and the line it shows) and of its `Geometry` sections once its master's are merged in, each cell with the
 /// value it works out to for the group ([`Flattener::figure`]). A group's own `Geometry` is most often its master's (a face's disc, a cylinder's body), which the model holds on the master and the
 /// writer, which reads the model's cells as they are, does not reach: the engine works it out for it. Groups at every depth of every page are looked at, a step each; one with no `Geometry` gives
+/// none. A group's figure that cannot be worked out within a shape's caps (more sections or rows than a save writes) gives none: the group is written as it is, its figure riding in its entry.
 /// Each sheet made is charged to the copy's memory ([`Work::charge`]) as a flattened shape is.
 fn group_figures<'d, 'c>(
     doc: &'d Document,
@@ -371,6 +451,7 @@ fn group_figures<'d, 'c>(
     Ok(out)
 }
 
+/// The names the new groups of a page are given: a group's data, `ID` and link to a master are found in DiaCraft's
 /// document file by the group's `draw:name`, which must be unique among the page's groups, so each new group (those under a shape of `positions`, the top-level shapes
 /// the copy makes) that has no name, or has one another group of the page has, **and that DiaCraft's document file carries data for** (a cell or a section of its own that
 /// the file's markup does not give a group, a link to a master, or an `ID` another shape names, `diacraft_odg::groups_needing_a_key`) is named `Group_<ID>` (`Group_<ID>_2` and so on when
@@ -458,6 +539,7 @@ fn formulas_lost_words(n: u64) -> Option<String> {
     })
 }
 
+/// The warnings of what new shapes lost that the writer does not carry, by kind: how many shapes lost it, and the first.
 fn lost_notes(dropped: &HashMap<Lost, (u64, (u32, u32))>) -> Vec<String> {
     let mut notes = Vec::new();
     for (bit, what) in KINDS {
@@ -518,6 +600,7 @@ fn constants_with(
     // A colour cell the file already says the value of holds the file's own formula (a colour DiaCraft wrote with its `RGB(r,g,b)` beside the attribute):
     // it is left as it is, so the formula and its fingerprint stay. A value the file does not say is the person's, and the writer takes a constant for it.
     // **A group's own colours stay as they are**: its cells are written whole in its entry in DiaCraft's document file, the formula beside the
+    // value, and its face takes the value; without that, a group read from a file and saved into it would lose the `RGB(r,g,b)` an org chart family gives it, and the save would be an edit of nothing.
     let own_colours: &[&str] = if shape.has_members() { &[] } else { &COLOUR_CELLS };
     let swapped: Vec<(CellName, Cell)> = own_colours
         .iter()
@@ -530,6 +613,8 @@ fn constants_with(
             (!held.native_cell_is(shape.id, name, &constant)).then(|| (CellName::new(name), constant))
         })
         .collect();
+    // **The colours of the runs stay as they are**: the writer writes the value and carries the formula in DiaCraft's data, so the formula a person or a master gave a run comes back
+    // (without that, an org chart name's colour, read from a file and saved into it, would lose its formula and make the save an edit of nothing).
     // The label cells of a connector with no text.
     let unlabelled = labelless(shape) && shape.sheet.cell("BeginX").is_some() && LABEL_CELLS.iter().any(|name| shape.sheet.cell(name).is_some());
     let mut members: Option<Vec<Arc<Shape>>> = None;
@@ -557,6 +642,7 @@ fn constants_with(
         return Ok(None);
     }
     // The copy is charged before it is made: a shape whose sheet changes is a second sheet beside the model's, and a group that holds changed members is a
+    // second list of them (charging neither would abort the save of a drawing of 175,000 members whose colours a person had chosen).
     let own = if !swapped.is_empty() || unlabelled { work.price(shape) } else { 0 };
     work.charge(own, own.saturating_add(std::mem::size_of::<Shape>() as u64))?;
     let mut copy = Shape::clone(shape);
@@ -578,3 +664,10 @@ fn constants_with(
     Ok(Some(Arc::new(copy)))
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/odgfile/flatten/fixtures.rs"]
+pub(crate) mod fixtures;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/odgfile/flatten/probes.rs"]
+pub(crate) mod probes;

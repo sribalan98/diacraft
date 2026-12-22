@@ -1,7 +1,26 @@
+//! The equations of an enhanced geometry: each `draw:formula` is read once into a
+//! program ([`compile`]), translated term by term into the ShapeSheet text of its `User` row, and evaluated once, in dependency order
+//! ([`evaluate_all`]). It is written for this reader (`docs/provenance.md` says why not WordCraft's): an explicit stack in the parser, so that a
+//! formula of a million opening parentheses is a refusal and not a stack overflow, and counters on equations, steps and operations ([`Work`]).
+//!
+//! **Errors.** A formula that breaks the syntax, names an equation that is not there, calls a function this module does not know, or nests deeper
+//! than [`MOST_NESTING`] is `#NAME?`; a cycle is `#REF!` on each of its members; a division by zero is `#DIV/0!`; any other result that is not a
+//! finite number is `#NUM!`. An error reaches every equation that reads the one that has it, as a cell reads an erroring cell. **Cost**: a formula is
+//! read once, in time linear in its length; what it compiles to is charged by the caller ([`Compiled::bytes`]) before it reads the next.
+mod compiled;
+mod eval;
+mod func;
+mod parse;
+mod pending;
 
 use std::collections::HashMap;
 
 use super::geometry::ViewBox;
+use crate::read::values;
+pub(crate) use compiled::Compiled;
+pub(crate) use eval::Eval;
+use func::Func;
+use pending::Pending;
 
 /// The most equations one shape's geometry holds that are read.
 pub(crate) const MOST_EQUATIONS: usize = 10_000;
@@ -158,6 +177,18 @@ fn broken() -> Compiled {
 /// equation's index and `env` the numbers `left` to `bottom`, `width`, `height` and the stretch points stand for. A formula that cannot be
 /// read is [`Compiled::error`].
 pub(crate) fn compile(text: &str, names: &ByName<'_>, env: &Env<'_>) -> Compiled {
+    let mut p = parse::Parse::new(text);
+    while let Some(&b) = p.bytes.get(p.at) {
+        if b.is_ascii_whitespace() {
+            p.at += 1;
+            continue;
+        }
+        let ok = if p.operand { parse::operand(&mut p, b, names, env) } else { parse::operator(&mut p, b) };
+        if !ok {
+            return broken();
+        }
+    }
+    parse::finish(&mut p, text)
 }
 
 /// Where the number that starts at `at` ends: digits, a fraction, and an exponent with at least one digit.
@@ -181,6 +212,7 @@ fn number_end(bytes: &[u8], at: usize) -> usize {
 /// out), and whether the translation is more than one term (a product), which a divisor is put in brackets for.
 fn variable(word: &str, env: &Env<'_>) -> Option<(Op, String, bool)> {
     let vb = &env.vb;
+    let n = |v: f64| values::cells::number(v).text().to_owned();
     let (var, text, compound) = match word {
         "pi" => (Var::Pi, "PI()".to_owned(), false),
         "left" => (Var::Left, n(vb.left), false),
@@ -308,3 +340,5 @@ pub(crate) fn evaluate_one(formula: &Compiled, env: &Env<'_>, values: &[Eval], w
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/read/elements/equations/tests.rs"]
+mod tests;

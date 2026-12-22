@@ -1,21 +1,9 @@
-//! Who is in which container: joining, leaving, the shapes a drop or a move puts in or takes out, and the ties kept on both sides.
+//! Who is in which container: joining, leaving, the shapes a drop or a move puts in or takes out, and the ties kept on both sides. The rules
+//! are in `docs/commands/containers.md` "Membership and what follows".
 //!
-//! (ours where the specifications are silent: they say a shape dropped inside joins, a shape moved a
-//! little inside joins, a locked container takes and loses none, and give no rule for "inside"). A shape is **inside** a container when the middle of its box is in the
-//! container's box; the container that takes it is the **innermost** one (the smallest box) that it is inside, and a shape is a direct member of at most one container, which is
-//! the innermost one it is inside: a shape moved into an inner container leaves the outer one, which holds the inner container. A shape leaves its container when its middle is
-//! no longer in the container's box. A locked container takes and loses no member: a shape that is in one stays in it, and cannot be moved out of it, and one dropped over it does
-//! not join. A shape never joins a container it holds, itself or through its members, and a list takes no member by this step (a classifier list takes
-//! its items by `items::arrive`, which writes codes 2 and 5, never 1 and 4). A **container** that is dropped, moved or pasted joins
-//! another only when its whole box is inside (a copy a paste step off its original may have its middle in the original, and is not inside it).
-//!
-//! A shape whose `Relationships` formula is not a list of ties (a `SUM` of `DEPENDSON` calls) is never rewritten: the automatic steps (a move's membership, a
-//! fit) leave it and its containers as they are and say nothing, and a command that names it is refused in words.
-//!
-//! (a shape on a locked layer is not moved or edited, and the specifications say nothing of a container on one, so it is passed
-//! over and the command says so). A container whose own list names a locked layer takes and loses no member by a drop, a move or a paste: a shape over it does not join it (it
-//! joins the container under it that is not, if one is), a member moved out of it stays a member, and it is not fitted; the command notes each container it passed over
-//! ([`Page::pass_over`]). A tie to a shape that is gone still goes, as a connector's glue to a shape deleted does.
+//! A shape joins the innermost container whose box holds its middle, and a container joins another only when its whole box is inside. A list takes no
+//! member by this step: a classifier list takes its items by `items::arrive`, which writes codes 2 and 5, never 1 and 4. A container on a locked
+//! layer takes and loses no member, and the command notes each container it passed over ([`Page::pass_over`]).
 
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -260,11 +248,11 @@ impl Graph {
         }
         Ok(written)
     }
+}
+
 /// The refusal of a tie that would put a container inside what it holds.
 pub(super) fn holds_words(member: u32, container: u32) -> Problem {
     Problem::bad(format!("shape {member} holds container {container}: a container is not put inside what it holds"))
-}
-
 }
 
 /// The innermost container a shape is inside: the smallest box among the containers that take members and whose box has the middle of the shape's, never the shape itself or a

@@ -9,12 +9,14 @@ use std::process::Command;
 
 use serde_json::json;
 
-use crate::shapeops::{Build, ids, line, rect, session_with};
+use crate::draw::shapeops::shapeops::{Build, ids, line, rect, session_with};
 
 /// The address space the child may take, in KiB: the engine's own tests of memory take 3,000,000.
 const LIMIT_KIB: u64 = 3_000_000;
 
 const SCENARIO: &str = "DIACRAFT_SHAPEOPS_SCENARIO";
+
+type Case = (&'static str, Vec<diacraft_doc::Shape>, serde_json::Value);
 
 /// The peak of the address space of this process, in KiB.
 fn vm_peak_kib() -> u64 {
@@ -39,8 +41,16 @@ fn star(n: u32, step: u32) -> diacraft_doc::Shape {
 fn child() {
     let scenario = std::env::var(SCENARIO).expect("a scenario");
     let (command, shapes, params) = match scenario.as_str() {
-        // The most copies a command makes, from 5,000 lines in 50 shapes of 100 sections.
-        "lines10000" => {
+        "lines10000" => lines10000(),
+        "lines4096" => lines4096(),
+        "star501" => star501(),
+        "star2001" => star2001(),
+        "serpentine25m" => serpentine25m(),
+        "polygon50000" => polygon50000(),
+        "sine100000" => sine100000(),
+        "circle100000" => circle100000(),
+        "circles4096" => circles4096(),
+        "squares4096" => squares4096(),
         other => panic!("no scenario {other}"),
     };
     let mut s = session_with(shapes);
@@ -53,6 +63,9 @@ fn child() {
     };
     println!("\nRESULT {what} took={took:?} VmPeak={}KiB", vm_peak_kib());
 }
+
+/// The most copies a command makes, from 5,000 lines in 50 shapes of 100 sections.
+fn lines10000() -> Case {
     let shapes: Vec<_> = (0..50_u32)
         .map(|k| {
             let mut b = Build::new(1 + k, 1.0, 100.0).pin(f64::from(k) * 10.0 + 0.5, 50.0);
@@ -64,16 +77,24 @@ fn child() {
         .collect();
     ("shape.offset", shapes, json!({"ids": (1..=50_u32).collect::<Vec<_>>(), "distance": 0.1}))
 }
-        // Many shapes of one line each that lie across one another's heights.
-        "lines4096" => {
+
+/// Many shapes of one line each that lie across one another's heights.
+fn lines4096() -> Case {
     let shapes: Vec<_> = (0..4_096_u32).map(|i| line(i + 1, (f64::from(i) * 0.1, 0.0), (f64::from(i) * 0.1, 0.05)).build()).collect();
     ("shape.offset", shapes, json!({"ids": (1..=4_096_u32).collect::<Vec<_>>(), "distance": 0.01}))
 }
-        // Stars that cross themselves in very many places.
-        "star501" => ("shape.offset", vec![star(501, 250)], json!({"ids": [1], "distance": 0.25})),
-        "star2001" => ("shape.offset", vec![star(2_001, 1_000)], json!({"ids": [1], "distance": 0.25})),
-        // A path of 25 million crossings: 5,000 horizontal passes and then 5,000 vertical ones, in one open path.
-        "serpentine25m" => {
+
+/// Stars that cross themselves in very many places.
+fn star501() -> Case {
+    ("shape.offset", vec![star(501, 250)], json!({"ids": [1], "distance": 0.25}))
+}
+
+fn star2001() -> Case {
+    ("shape.offset", vec![star(2_001, 1_000)], json!({"ids": [1], "distance": 0.25}))
+}
+
+/// A path of 25 million crossings: 5,000 horizontal passes and then 5,000 vertical ones, in one open path.
+fn serpentine25m() -> Case {
     let n = 5_000_u32;
     let mut points: Vec<(f64, f64)> = Vec::new();
     for i in 0..n {
@@ -86,14 +107,11 @@ fn child() {
         points.push(if j % 2 == 0 { (x, 0.0) } else { (x, 50.0) });
         points.push(if j % 2 == 0 { (x, 50.0) } else { (x, 0.0) });
     }
-            (
-                "shape.offset",
-                vec![Build::new(1, 50.0, 50.0).pin(25.0, 25.0).section(&points, false, true).build()],
-                json!({"ids": [1], "distance": 0.001}),
-            )
-        }
-        // A closed polygon of many vertices.
-        "polygon50000" => {
+    ("shape.offset", vec![Build::new(1, 50.0, 50.0).pin(25.0, 25.0).section(&points, false, true).build()], json!({"ids": [1], "distance": 0.001}))
+}
+
+/// A closed polygon of many vertices.
+fn polygon50000() -> Case {
     let n = 50_000_u32;
     let points: Vec<(f64, f64)> = (0..n)
         .map(|i| {
@@ -101,14 +119,11 @@ fn child() {
             (10.0 + 10.0 * a.cos(), 10.0 + 10.0 * a.sin())
         })
         .collect();
-            (
-                "shape.offset",
-                vec![Build::new(1, 20.0, 20.0).pin(10.0, 10.0).section(&points, true, false).build()],
-                json!({"ids": [1], "distance": 0.5}),
-            )
-        }
-        // Fit Curve of a sine wave of 100,000 rows, and of the circles flag on a circle of 100,000 points.
-        "sine100000" => {
+    ("shape.offset", vec![Build::new(1, 20.0, 20.0).pin(10.0, 10.0).section(&points, true, false).build()], json!({"ids": [1], "distance": 0.5}))
+}
+
+/// Fit Curve of a sine wave of 100,000 rows, and of the circles flag on a circle of 100,000 points.
+fn sine100000() -> Case {
     let points: Vec<(f64, f64)> = (0..100_000_u32).map(|i| (f64::from(i) * 0.001, 1.0 + (f64::from(i) * 0.01).sin())).collect();
     (
         "shape.fit_curve",
@@ -116,7 +131,8 @@ fn child() {
         json!({"ids": [1], "tolerance": 0.01, "flags": 7}),
     )
 }
-        "circle100000" => {
+
+fn circle100000() -> Case {
     let n = 100_000_u32;
     let points: Vec<(f64, f64)> = (0..n)
         .map(|i| {
@@ -130,8 +146,9 @@ fn child() {
         json!({"ids": [1], "tolerance": 0.0001, "flags": 2}),
     )
 }
-        // 4,096 circles of 36 lines each.
-        "circles4096" => {
+
+/// 4,096 circles of 36 lines each.
+fn circles4096() -> Case {
     let shapes: Vec<_> = (0..4_096_u32)
         .map(|i| {
             let (cx, cy) = (f64::from(i % 64) * 3.0, f64::from(i / 64) * 3.0);
@@ -146,7 +163,8 @@ fn child() {
         .collect();
     ("shape.fit_curve", shapes, json!({"ids": (1..=4_096_u32).collect::<Vec<_>>(), "tolerance": 0.02, "flags": 2}))
 }
-        "squares4096" => {
+
+fn squares4096() -> Case {
     let shapes: Vec<_> = (0..4_096_u32).map(|i| rect(i + 1, (f64::from(i) * 3.0, 0.0, f64::from(i) * 3.0 + 2.0, 2.0)).build()).collect();
     ("shape.offset", shapes, json!({"ids": (1..=4_096_u32).collect::<Vec<_>>(), "distance": 0.25}))
 }
@@ -154,7 +172,8 @@ fn child() {
 /// Runs the child's `scenario` under `ulimit -v`: whether it ended well, and what it printed.
 fn run_child(scenario: &str) -> (bool, String) {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {LIMIT_KIB} && exec \"$0\" --exact shapeops_offset_memory::child --ignored --nocapture --test-threads=1");
+    let script =
+        format!("ulimit -v {LIMIT_KIB} && exec \"$0\" --exact draw::shapeops::shapeops_offset_memory::child --ignored --nocapture --test-threads=1");
     let out =
         Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).env("DIACRAFT_NO_PREFS", "1").output().expect("run /bin/sh");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());

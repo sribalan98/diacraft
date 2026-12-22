@@ -1,3 +1,4 @@
+//! The kind of value (or of comparison) a salted cell was compared by.
 
 /// The kind of value (or of comparison) a salted cell was compared by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -43,3 +44,7 @@ impl SaltClass {
         }
     }
 
+    pub(super) fn slot(self) -> usize {
+        SaltClass::ALL.iter().position(|c| *c == self).unwrap_or(0)
+    }
+}

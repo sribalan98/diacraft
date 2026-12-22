@@ -150,7 +150,7 @@ fn session_with_far_rows(n: u32) -> Session {
 
 #[test]
 fn a_split_that_leaves_many_rows_behind_takes_them_out_in_work_that_grows_with_the_rows() {
-    // 3,000 and 24,000 rows to take out of a section of as many (the reviewer's text: `cp` 0, then `cp` 40,000 and up): taking each out with a pass over
+    // 3,000 and 24,000 rows to take out of a section of as many (`cp` 0, then `cp` 40,000 and up): taking each out with a pass over
     // the section costs the rows times the rows (and the lookup table of the section is built again after each pass). Counts of the passes are in the
     // unit tests of `formatting/tests.rs`; this counts the tables of rows built and the steps of the recalculation.
     let format = |s: &mut Session| {

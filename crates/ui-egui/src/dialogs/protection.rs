@@ -1,17 +1,11 @@
-//! The Protection dialog (owner ruling 2026-11-30: a person can set the Protection locks): Developer › Shape Design › Protection.
+//! The Protection dialog: Developer › Shape Design › Protection.
 //!
-//! **What it shows.** Under a **Protect** heading, the 19 boxes the census saw, in the dialog's own order (census): the left column holds Width, Height, Aspect
-//! ratio, X position, Y position, Rotation, Begin point, End point and From replacement, and the right column Text, Format, From selection, From deletion, From group
-//! formatting, From theme colors, From theme effects, From theme connectors, From theme fonts and From theme index (the older list lacks From replacement); and the
-//! buttons **All** (tick every box) and **None** (clear every box). The six locks with no box (`LockCalcWH`, `LockCrop`, `LockCustProp`, `LockGroup`, `LockVariation`,
-//! `LockVtxEdit`) are left as they are, so None does not clear them. The boxes stand in the reference's two columns when the dialog is wide enough, and in one
-//! (the left column, then the right) when it is not (ours). [`Lock::ALL`] and the commands' answers keep their own order; only the dialog's order is this one.
-//!
-//! **What a box says.** It opens on the selection: the engine's `shape.protection` reads each lock of each shape, and a box is ticked when every shape selected has the lock,
-//! clear when none has it, and **mixed** (a dash) when they differ. A press on a mixed box ticks it.
-//!
-//! **What OK does.** It sends one `shape.protect` with the boxes the person changed from what they showed, and nothing else: one undo step, "Protection", and none when
-//! nothing changed. Cancel and Escape write nothing; Enter is OK. A lock the engine keeps because its formula is guarded is said on the status bar.
+//! Under a Protect heading, the 19 boxes in the dialog's own order ([`ORDER`]), with All and None. The six locks with no box are left as
+//! they are, so None does not clear them. The boxes stand in two columns when the dialog is wide enough, and in one when it is not
+//! (ours). It opens on the selection: `shape.protection` reads each shape's locks, and a box is ticked when every shape has the lock, clear
+//! when none has it and mixed when they differ; a press on a mixed box ticks it. OK sends one `shape.protect` with the boxes the
+//! person changed, one undo step, "Protection", and nothing when nothing changed; Cancel and Escape write nothing, and Enter is OK. A lock the
+//! engine keeps because its formula is guarded is said on the status bar. `docs/commands/shapes.md`, gives the rules.
 
 use diacraft_engine::draw::protection::Lock;
 use diacraft_engine::json_object;
@@ -20,16 +14,17 @@ use egui::{Context, CornerRadius, Id, Key, Modifiers, RichText, Sense, Stroke, S
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::format::Pressed;
-use crate::theme::{self, Tokens, size};
+use crate::commands::bad;
+use crate::features::format::Pressed;
+use crate::window::theme::{self, Tokens, size};
 
 /// How many boxes the dialog has.
 const BOXES: usize = Lock::BOXES;
 
-/// How many boxes the first column holds: the reference's left column (census), the left column's locks of [`ORDER`].
+/// How many boxes the first column holds: the reference's left column, the left column's locks of [`ORDER`].
 const FIRST_COLUMN: usize = 9;
 
-/// The dialog's own order of the boxes, the reference's two columns read top to bottom (census): the left column's nine, then the right column's ten. Only the
+/// The dialog's own order of the boxes, the reference's two columns read top to bottom: the left column's nine, then the right column's ten. Only the
 /// dialog shows this order; [`Lock::ALL`] and the commands' answers keep theirs.
 const ORDER: [Lock; BOXES] = [
     Lock::Width,
@@ -61,7 +56,7 @@ const TWO_COLUMNS_FROM: f32 = 400.0;
 
 /// The Protection dialog while it is open.
 #[derive(Clone, Debug)]
-pub struct ProtectionDialog {
+pub(crate) struct ProtectionDialog {
     /// The shapes it was opened on, and their page.
     ids: Vec<u32>,
     page: u32,
@@ -78,10 +73,6 @@ pub struct ProtectionDialog {
 struct Choice {
     ok: bool,
     cancel: bool,
-}
-
-fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.into() }
 }
 
 impl ProtectionDialog {
@@ -171,7 +162,7 @@ impl DiacraftApp {
         let content_h = (screen.height() - 200.0).clamp(140.0, 520.0);
         let mut pressed = Choice::default();
         // Enter is OK while no control has the keyboard; one that has it (reached by Tab) takes Enter as a press of its own.
-        if !egui::Popup::is_any_open(ctx) && ctx.memory(|m| m.focused().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        if crate::window::widgets::take_default_enter(ctx) {
             pressed.ok = true;
         }
         let mut seen: Vec<(String, egui::Rect, bool)> = Vec::new();
@@ -203,7 +194,7 @@ impl DiacraftApp {
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "protection", None);
+                crate::window::widgets::dialog_help(ui, "protection", None);
                 for (label, key, ok) in [("OK", "protection.ok", true), ("Cancel", "protection.cancel", false)] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect, true));
@@ -213,7 +204,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -333,7 +324,5 @@ fn check_row(ui: &mut Ui, t: &Tokens, label: &str, state: Pressed, key: String, 
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/dialogs/protection/tests.rs"]
+mod tests;

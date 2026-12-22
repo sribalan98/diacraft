@@ -10,12 +10,15 @@ fn cells(amount: u8, line_change: f64, fill_change: f64) -> Cells {
 }
 
 /// A sketcher for a page with no scale, with the seed.
+pub(super) fn sketcher(amount: u8, line_change: f64, fill_change: f64) -> Sketcher {
     Sketcher { cells: cells(amount, line_change, fill_change), seed: 7, paper_per_unit: 1.0 }
 }
 
+pub(super) fn draw(sketcher: &Sketcher, path: &BezPath, channel: Channel) -> Sketched {
     sketcher.sketch(path, channel, MAX_POINTS).expect("within the cap")
 }
 
+pub(super) fn polyline(points: &[(f64, f64)], closed: bool) -> BezPath {
     let mut path = BezPath::new();
     for (i, &(x, y)) in points.iter().enumerate() {
         if i == 0 {
@@ -30,10 +33,12 @@ fn cells(amount: u8, line_change: f64, fill_change: f64) -> Cells {
     path
 }
 
+pub(super) fn line(to: (f64, f64)) -> BezPath {
     polyline(&[(0.0, 0.0), to], false)
 }
 
 /// Where each element that draws ends.
+pub(super) fn ends(path: &BezPath) -> Vec<Point> {
     path.elements()
         .iter()
         .filter_map(|el| match *el {
@@ -44,6 +49,7 @@ fn cells(amount: u8, line_change: f64, fill_change: f64) -> Cells {
 }
 
 /// The cubics of a path, each with the point it starts at.
+pub(super) fn cubics(path: &BezPath) -> Vec<CubicBez> {
     let (mut start, mut last, mut out) = (Point::ZERO, Point::ZERO, Vec::new());
     for el in path.elements() {
         match *el {
@@ -63,6 +69,11 @@ fn cells(amount: u8, line_change: f64, fill_change: f64) -> Cells {
     out
 }
 
+pub(super) fn near(a: Point, b: Point, tolerance: f64) -> bool {
+    a.distance(b) <= tolerance
+}
+
+#[test]
 fn v3_the_shares_of_a_seed() {
     let first_five = |seed: u32, channel: Channel| (1..=5).map(|i| share(seed, channel, 0, i)).collect::<Vec<_>>();
     let close = |got: &[f64], want: [f64; 5]| got.iter().zip(want).all(|(g, w)| (g - w).abs() <= 1.0e-6);
@@ -104,6 +115,7 @@ fn the_cap_is_two_thousand_points_and_what_is_left_of_it_counts() {
     assert_eq!(s.sketch(&zigzag(2), Channel::Fill, 49), Err(TooManyPoints));
     assert_eq!(s.count_points(&zigzag(2), Channel::Fill, 49), Err(TooManyPoints));
 }
+
 #[test]
 fn v10_a_fill_change_that_is_no_number_leaves_the_fill_unmoved_and_the_stroke_sketched() {
     let s = Sketcher { cells: Cells::clamped(5.0, 0.2, f64::NAN, 0.0, 7.0), seed: 7, paper_per_unit: 1.0 };
@@ -173,3 +185,4 @@ fn a_long_path_is_refused_as_soon_as_the_cap_is_passed() {
     let pieces: Vec<(f64, f64)> = (0..200_000).map(|i| (f64::from(i), 0.0)).collect();
     let s = sketcher(1, 0.2, 0.2);
     assert_eq!(s.count_points(&polyline(&pieces, false), Channel::Stroke, MAX_POINTS), Err(TooManyPoints));
+}

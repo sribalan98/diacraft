@@ -6,6 +6,7 @@
 //! Vectors: a page with one vessel whose Description is V1, a shape of no class and an unrelated door, and
 //! the Equipment list gives one row whose Description reads V1, and a table with that row.
 //! On a blank page each report answers that nothing matched, places nothing and records no undo step.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::sync::Arc;
 
@@ -15,7 +16,7 @@ use diacraft_engine::report;
 use diacraft_engine::stencil::synthetic::{Installed, reports};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, PINNED, opened};
+use crate::support::native_common::{Dir, PINNED, opened};
 use crate::{run, snapshot};
 
 /// The fixture catalogue and a session on a blank US drawing, made after it.
@@ -201,8 +202,7 @@ fn pa_19_v1_the_equipment_list_of_one_vessel_is_one_row_whose_description_reads_
 
 // ------------------------------------------------------------------------------------------------------------------------------- empty pages
 
-/// A run that matches nothing names the report once, in quotes: the report's own name already ends in "report" or "list", so the old sentence
-/// read "the Space report report".
+/// A run that matches nothing names the report once, in quotes: the report's own name already ends in "report" or "list".
 #[test]
 fn a_run_that_matches_nothing_names_the_report_in_quotes() {
     let (_held, mut s) = fixture();
@@ -257,6 +257,7 @@ fn on_a_blank_page_every_report_answers_nothing_matched_and_changes_nothing() {
 /// One shape of every class, and shapes of none: each report picks its own class only, its columns in the defined order, the hidden rows left
 /// out but where a column reads them on purpose (the Move report's Belongs to).
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's shape list is small, exact in f64")]
 fn on_a_mixed_page_each_report_picks_only_its_class_in_the_defined_column_order() {
     let (_held, mut s) = fixture();
     let mut ids = std::collections::HashMap::new();
@@ -465,6 +466,7 @@ fn session_with(shapes: Vec<Shape>) -> Session {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "MAX_REPORT_ROWS is 500, exact in f64")]
 fn past_the_row_cap_the_first_rows_are_kept_and_the_answer_says_so() {
     let n = report::MAX_REPORT_ROWS + 3;
     let mut s = session_with((1..=n).map(|k| instrument(u32::try_from(k).unwrap(), 0.01 * k as f64, &format!("FT {k}"))).collect());
@@ -483,6 +485,7 @@ fn past_the_row_cap_the_first_rows_are_kept_and_the_answer_says_so() {
 
 /// Past the row cap a process list keeps the first 500 rows by Displayed Text, not the first 500 the walk meets: the placed table is the first 500 records of the CSV file.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "MAX_REPORT_ROWS is 500, exact in f64")]
 fn past_the_row_cap_a_process_list_keeps_the_first_rows_by_displayed_text() {
     let n = report::MAX_REPORT_ROWS + 1;
     // The last shape of the page sorts first.

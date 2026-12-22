@@ -1,3 +1,7 @@
+//! The blobs that have one size and one stamp, at most [`BUCKET_MAX`] of them: what a table compares a new byte string with, and nothing else.
+
+use crate::model::share::BUCKET_MAX;
+
 /// The blobs that have one size and one stamp, at most [`BUCKET_MAX`] of them: what a table compares a new byte string with, and nothing else.
 ///
 /// The stamp is no secret and no proof (FNV over 64 bits, and a file can state any stamp), so a file can hold any number of different byte strings of one size that
@@ -23,3 +27,6 @@ impl StampBucket {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/sheetxml/src/model/blobs/stamp_bucket/tests.rs"]
+mod tests;

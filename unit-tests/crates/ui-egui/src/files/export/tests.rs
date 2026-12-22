@@ -90,3 +90,5 @@ fn a_presentations_notice_says_which_slides_are_hidden() {
     assert_eq!(said(&[], 20), "Exported deck.pptx. 20 or more custom properties were left out.");
     let approximate =
         json!({"slides": 2, "hidden": [], "properties_left_out": [], "skipped": [{"kind": "MetafilePlaceholder", "count": 2, "first": "x"}]});
+    assert_eq!(exported_text("deck.pptx", &approximate), "Exported deck.pptx. One kind of thing on the pages was left out or drawn approximately.");
+}

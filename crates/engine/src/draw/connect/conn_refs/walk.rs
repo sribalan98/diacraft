@@ -1,7 +1,23 @@
+//! The walk over a page's formulas: whose rows moved, how, and what it has cost.
+
+use diacraft_calc::row_refs::{self, CONNECTIONS, RowTarget};
+use diacraft_doc::{Cell, CellName, FormulaSlot, Sheet};
+
+use super::{At, Edit, RowMap, ScanWork, Spot, Text, last_point_words, refused, renumber_text};
+use crate::draw::{Problem, Which};
+
+/// The walk over a page's formulas: whose rows moved, how, and what it has cost.
+pub(super) struct Walk<'a> {
+    pub(super) map: &'a RowMap,
+    pub(super) target: u32,
+    pub(super) work: &'a mut ScanWork,
+    /// The cells of a connector's end that were rewritten.
+    pub(super) end_cells: usize,
 }
 
 impl Walk<'_> {
     /// The formulas of one sheet that name a row that moves, rewritten. `owner` is the shape whose sheet it is, `None` for the page's.
+    pub(super) fn sheet(&mut self, sheet: &Sheet, owner: Option<u32>) -> Result<Vec<Edit>, Problem> {
         let mut edits = Vec::new();
         for (name, cell) in &sheet.cells {
             self.cell(&mut edits, &At { spot: Spot::Direct, section: None, row: None }, name, cell, owner)?;
@@ -32,6 +48,7 @@ impl Walk<'_> {
     }
 
     /// One cell: counted, and its formula rewritten if it names a row of the shape that moves.
+    pub(super) fn cell(&mut self, edits: &mut Vec<Edit>, at: &At<'_>, name: &CellName, cell: &Cell, owner: Option<u32>) -> Result<(), Problem> {
         let FormulaSlot::Local(formula) = &cell.formula else { return Ok(()) };
         let own = owner == Some(self.target);
         // The marker is a list, which the renumbering of the page reads on its own.
@@ -74,4 +91,3 @@ impl Walk<'_> {
         Ok(())
     }
 }
-

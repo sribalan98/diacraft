@@ -8,9 +8,9 @@ use diacraft_engine::Session;
 use diacraft_testkit::mxfile::{mxfile, plain_page};
 use serde_json::{Value as Json, json};
 
-use crate::clip_shapes::{fragment_of, paste_from};
-use crate::edit::{doc, drop_shape};
-use crate::native_common::Dir;
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
 
 const REFERENCE: &str = "Pages[Second]!ThePage!PAGENAME()";

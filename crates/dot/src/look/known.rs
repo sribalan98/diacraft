@@ -92,6 +92,7 @@ const EXTERNAL: [&str; 5] = ["image", "shapefile", "fontpath", "imagepath", "fon
 
 /// Labels beside an object's own, which are not drawn.
 const OTHER_LABELS: [&str; 3] = ["headlabel", "taillabel", "xlabel"];
+
 /// What an attribute is set on.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Object {
@@ -99,7 +100,6 @@ pub(super) enum Object {
     Node,
     Edge,
 }
-
 
 /// Counts what is set on an object and has no place in the drawing, each name once. An attribute set to nothing has its default and is not counted.
 pub(super) fn note_unread(attributes: &Attributes, object: Object, notes: &mut Notes) {

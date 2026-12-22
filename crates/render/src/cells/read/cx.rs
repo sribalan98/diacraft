@@ -1,17 +1,4 @@
-//! document's [`Resolver`]. Two things need more than the saved text, and both are narrow.
-//!
-//! * The seven `Text Transform` cells and the two picture size cells that a file leaves out read a printed formula,
-//!   `Width*0.5` and the like. [`Cx::num`] works those out itself: they are a cell's name and a factor.
-//! * A value that is the marker `Themed` has no number to read: about a third of page shapes
-//!   reach it for `FillPattern`. It is asked of the theme, by `calc`'s evaluator running the cell's own formula (`THEMEVAL()`) on the
-//!   sheet that asked, and the answer is kept. When the theme cannot answer, the cell reads as missing and the
-//!   caller's default stands, and the frame says so.
-//! * A cell with a formula and **no value saved anywhere on the way** (`holds_unsaved_formula`: a style's `THEMEVAL()` with no `V` beside it, say) saved nothing to
-//!   draw: its formula is worked out, on the sheet that asked and with the cells it reads worked out as well, and the answer is kept. A result that is
-//!   no value leaves the cell as it was read.
-//! * A cell whose value is **a master's or a style's, beside a call that answers for the shape** (`Resolved::inherits_instance_cache`: `THEMEVAL` and the rest of
-//!   `INSTANCE_ANSWERED_CALLS`) is worked out the same way, on the shape, and the saved value stands where the shape has no answer.
-//!   Nothing else is evaluated: a cell with a value of its own stands as saved.
+//! The reading context of one frame: the resolver, the evaluator for themed values, and what the frame has to report.
 
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
@@ -20,10 +7,12 @@ use std::sync::Arc;
 use diacraft_calc::{Budget, CellAddress, CellError, EvalCtx, EvalOptions, Evaluator, OperandMode, Value as Calc};
 use diacraft_color::Rgba;
 use diacraft_doc::lang::{self, Tag};
-use diacraft_doc::{CellAddr, Document, Reading, Resolved, Resolver, RowKey, ShapeRef, SheetRef};
+use diacraft_doc::{CellAddr, Document, Reading, Resolved, Resolver, RowKey, SheetRef};
 
-use crate::skips::{SkipKind, Skips};
-use crate::worked::WorkedCache;
+use crate::cells::worked::WorkedCache;
+use crate::frames::skips::{SkipKind, Skips};
+
+use super::{Quiet, UNSAVED_STEPS, Val};
 
 /// A bound on a length that a file gives as `1.#INF`: past every page, short of overflowing arithmetic.
 const BIG: f64 = 1.0e15;
@@ -52,8 +41,6 @@ pub(crate) struct Cx<'a, 'c> {
     allotted: u64,
 }
 
-/// While one is held, [`Cx::note`] notes nothing but a frame that ran out of work. Dropped, even by a panic that unwinds, it lets the notes through again.
-pub(crate) struct Quiet<'q>(&'q Cell<u32>);
 impl<'a, 'c> Cx<'a, 'c> {
     pub(crate) fn new(doc: &'a Document, ctx: &'c mut EvalCtx) -> Cx<'a, 'c> {
         Cx {
@@ -74,7 +61,7 @@ impl<'a, 'c> Cx<'a, 'c> {
     /// of another document is not used, and a cell is then worked out as it was before there was one.
     ///
     /// The steps for the cells with no saved value are then **the document's**: this reading has no more than the cache has left, and charges the cache what it spends when
-    /// it ends, so that the frames of a document spend [`MAX_STEPS_PER_DOCUMENT`] in all and not that much each.
+    /// it ends, so that the frames of a document spend [`MAX_STEPS_PER_DOCUMENT`](crate::cells::worked::MAX_STEPS_PER_DOCUMENT) in all and not that much each.
     pub(crate) fn with_kept(mut self, cache: Option<&Arc<WorkedCache>>) -> Cx<'a, 'c> {
         self.kept = cache.filter(|c| c.is_for(self.doc)).cloned();
         let steps = self.allotted;
@@ -132,12 +119,6 @@ impl<'a, 'c> Cx<'a, 'c> {
             self.skips.borrow_mut().set_first(kind, sample);
         }
     }
-
-    /// Panics while holding one of the cells open, as a bug that did so would: the test of `fault.rs` that a caught panic frees them.
-    #[cfg(test)]
-    #[allow(clippy::panic)]
-    pub(crate) fn panic_holding(&self, held: crate::fault::Holding) -> ! {
-        use crate::fault::Holding;
 
     /// What the frame noted, leaving the list empty.
     pub(crate) fn take_skips(&self) -> Skips {
@@ -313,7 +294,9 @@ impl<'a, 'c> Cx<'a, 'c> {
         }
     }
 
-    /// The theme's answer for a cell whose value is the marker. Kept per cell.
+    /// The theme's answer for a cell whose value is the marker, which has no number to read: `calc`'s
+    /// evaluator runs the cell's own `THEMEVAL()` on the sheet that asked. About a third of page shapes reach it for `FillPattern`, so it is
+    /// kept per cell. When the theme cannot answer, the cell reads as missing, the caller's default stands and the frame says so.
     fn themed(&self, at: &SheetRef, addr: &CellAddr) -> Val {
         let key = (at.clone(), addr.clone());
         // Each borrow ends in the statement that takes it: none is open while the next is taken, or while `note` runs.
@@ -442,6 +425,7 @@ impl Drop for Cx<'_, '_> {
         }
     }
 }
+
 /// The context of the cells with no saved value, with `steps` to spend: `Live`, so that a cell such a formula reads is worked out as well (a cell it reads may have no saved
 /// value either).
 fn unsaved_ctx(steps: u64) -> EvalCtx {
@@ -453,8 +437,10 @@ fn to_index(n: f64) -> i64 {
     if n.is_finite() && (0.0..1.0e9).contains(&n) { n.round() as i64 } else { 0 }
 }
 
-mod tests {
-    use std::sync::Arc;
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/cells/read/cx/tests.rs"]
+mod tests;
 
-    #[test]
-}
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/cells/read/cx/fault.rs"]
+mod fault;

@@ -1,104 +1,79 @@
 //! Shapes: the second pass over a page's cells, children before their parents, makes each vertex a [`Shape`] of the model.
 //!
-//! * **Its frame**: `Type` `Group` when it has members (child vertices or connectors), else `Shape`; the `ID` the first pass gave it and no name; `Width` and `Height`
-//!   0.01 inch to the px, `LocPinX` and `LocPinY` the formulas `Width*0.5` and `Height*0.5`, `PinX` and `PinY` the centre of its box (the page's, with its y flipped, or its group's
-//!   frame, [`groups`](super::groups)); `Angle` −`rotation` (less its group's), `FlipX` and `FlipY` when set, and for a group neither (its outline is mirrored).
-//! * **Its look**: [`fill`](super::fill) (fill, line, shadow), [`outlines`](super::outlines) (the `Geometry` sections and the corner), [`protect`](super::protect) (the locks).
-//! * **A turned annotation** (S-R57): a library shape whose row says `turns` and whose `direction` is `south`, `west` or `north` has its frame turned by it ([`Turned`]): its sides
-//!   are swapped for `south` and `north`, `Angle` is the turn and the file's `rotation` together, the flips change places for those two, and the direction is kept in `User.drawio_turned`. The
-//!   cell's box stays where it is: the pin is the middle of it.
-//! * **A hidden cell** (`visible="0"`) is kept hidden: `NoShow` 1 on each of its sections and `HideText` 1, unless it is a child of a container that was folded.
-//! * **A stand-in** (S-R13): a shape the table does not name is the box, counted by its name (`drawio_shape_approximated`), with the name kept in a `User` row `drawio_shape` and the
-//!   icon it names (`resIcon`, `prIcon`, `grIcon`) in `drawio_icon`, with the key it came from in `drawio_icon_key` (M-KEEP). A block arrow keeps its `direction`, `dy` and `notch` too
-//!   (`library::ARROW_VALUES_ROW`), and a BPMN or C4 shape the values that drew it (`library::VALUES_ROW`).
-//! * The effects that have no place (`glass`, `sketch`, `comic`, `rough`) are counted, one for each a cell turns on, and the shape is drawn plain.
-//! * **A picture** (M-IMAGE, [`images`](super::images)): a `shape=image` is a `Foreign` shape, and an `image` on another shape makes it a group of itself and the picture.
+//! * **Its frame** is in its group's frame ([`groups`]); a group has no flip cells, as its outline is mirrored. **Its look** is
+//!   [`fill`], [`outlines`] and [`protect`], and **a picture** is [`images`]'s.
+//! * **A turned annotation** (S-R57) has its frame turned by its `direction` ([`Turned`]), kept in `User.drawio_turned`; its box stays where it is.
+//! * **A hidden cell** is kept hidden, unless it is a child of a container that was folded.
+//! * **A group** is drawn behind its members (`DisplayMode` 1), its words with it: a label's are under its picture where they overlap.
+//! * **A stand-in** (S-R13, M-KEEP): a shape the table does not name is the box, counted by its name (`drawio_shape_approximated`), with its name, its icon and
+//!   the values a save needs kept in `User` rows. The effects that have no place are counted, and the shape is drawn plain.
 //!
-//! Each shape is charged to the model after it is made, by what its sheet holds, before the next is begun: the read goes past its budget of memory by one shape at the most.
+//! Each shape is charged to the model after it is made, before the next is begun: the read passes its budget of memory by one shape at the most.
 
+mod cx;
+mod turned;
+
+use cx::Cx;
 use std::sync::Arc;
+pub(in crate::model) use turned::Turned;
 
-use diacraft_doc::{Links, Shape, ShapeList, ShapeType, Sheet};
+use diacraft_doc::{Cell as DocCell, Links, Shape, ShapeList, ShapeType, Sheet, round9};
 
-use super::fill::{self, Opts};
-use super::groups::{self, Frame};
-use super::kit::{self, angle, length, plain, put, round9, text};
-use super::library::{self, MARK_MASTER, MARK_POINTS, MARK_STANDARD_POINTS, MARK_TEXT, MARK_TEXT_INSIDE, MARK_TEXT_OWN, TURNED_ROW};
-use super::outlines::{self, Box2, Ctx, Family, Marks};
-use super::points::{self, Added};
-use super::text::{self, Block, TextIn, Turn};
+use super::kit;
 use super::walk::Place;
-use super::{Builder, PageFacts, ShapeOut, cost, data, images, protect, stencil};
-use crate::cells::{Cell, CellId};
-use crate::decode::keep_char;
 use crate::error::DrawioError;
-use crate::geom::PX_PER_IN;
+use crate::model::connectors::points::{self, Added};
+use crate::model::contents::text::{self, Block, TextIn, Turn};
+use crate::model::drawing::groups::{self, Frame};
+use crate::model::figures::fill::{self, Opts};
+use crate::model::figures::library::{self, MARK_MASTER, MARK_POINTS, MARK_STANDARD_POINTS, MARK_TEXT, MARK_TEXT_INSIDE, MARK_TEXT_OWN, TURNED_ROW};
+use crate::model::figures::outlines::{self, Box2, Ctx, Family, Marks};
+use crate::model::{Builder, PageFacts, ShapeOut, contents::data, figures::images, figures::protect, figures::stencil, passes::cost};
+use crate::read::cells::{Cell, CellId};
+use crate::read::decode::keep_char;
+use crate::read::geom::PX_PER_IN;
 use crate::report::{Reading, Unit};
 use crate::style::{Direction, Key, Paints, Style};
 
+/// Every shape is linked to the root style, as the shapes of real files are, so that the look it does not set is read from it (a shape with no link reads none).
+pub(in crate::model) const ROOT_LINKS: Links = Links { line: Some(0), fill: Some(0), text: Some(0) };
 
 /// The most characters of a shape's name that a `User` row keeps.
 const KEPT_NAME_CHARS: usize = 256;
 
-/// What the writing of one shape's cells shares.
-struct Cx<'a> {
-    cell: &'a Cell,
-    style: &'a Style,
-    paints: Paints,
-    place: Place,
-    parent: Option<Frame>,
-    page: &'a PageFacts<'a>,
-    group: bool,
-    hidden: bool,
-    /// How `direction` turns the shape's frame, for the one kind of shape that is turned so.
-    turned: Option<Turned>,
-    fn frame_px(&self) -> (f64, f64) {
-    fn flips(&self) -> (bool, bool) {
-    fn direction(&self) -> Direction {
-pub(super) struct Turned {
-    pub(super) fn of(style: &Style, group: bool) -> Option<Turned> {
-    pub(super) fn size(self, (w, h): (f64, f64)) -> (f64, f64) {
-    pub(super) fn flips(self, (h, v): (bool, bool)) -> (bool, bool) {
-    pub(super) fn degrees(self) -> f64 {
-    pub(super) fn quarters(self) -> u8 {
-    fn word(self) -> &'static str {
-        match self.quarters {
-            1 => "south",
-            2 => "west",
-            _ => "north",
-        }
-    }
-}
-
 /// What a shape is made from.
-pub(super) struct Input<'a> {
-    pub(super) cell: &'a Cell,
+pub(in crate::model) struct Input<'a> {
+    pub(in crate::model) cell: &'a Cell,
     /// The cell's place in the page's list.
-    pub(super) cid: CellId,
+    pub(in crate::model) cid: CellId,
+    pub(in crate::model) style: &'a Style,
+    pub(in crate::model) paints: Paints,
+    pub(in crate::model) place: Place,
     /// The group whose frame the shape is measured in, with its box and turn; `None` for a shape on the page.
-    pub(super) parent: Option<Frame>,
+    pub(in crate::model) parent: Option<Frame>,
     /// The members the shape holds, built already.
-    pub(super) members: Vec<Arc<Shape>>,
+    pub(in crate::model) members: Vec<Arc<Shape>>,
     /// Whether any child of the shape is a connector: a connector is a member, so the shape is a group.
-    pub(super) connectors: bool,
+    pub(in crate::model) connectors: bool,
     /// The connection points the connectors of the page add to the shape, for the fixed ends that name a place it has no row at.
-    pub(super) added: Vec<Added>,
-}
-
-/// Every shape is linked to the root style, as the shapes of real files are, so that the look it does not set is read from it (a shape with no link reads none).
-pub(super) const ROOT_LINKS: Links = Links { line: Some(0), fill: Some(0), text: Some(0) };
+    pub(in crate::model) added: Vec<Added>,
 }
 
 impl Builder {
     /// Makes the shape of `input` (M-GEO, M-FILL, M-PROTECT), charges it and its place to the model, and gives it.
-    pub(super) fn make_shape(&mut self, reading: &mut Reading<'_>, input: Input<'_>, page: &PageFacts<'_>) -> Result<Arc<Shape>, DrawioError> {
+    pub(in crate::model) fn make_shape(
+        &mut self,
+        reading: &mut Reading<'_>,
+        input: Input<'_>,
+        page: &PageFacts<'_>,
+    ) -> Result<Arc<Shape>, DrawioError> {
         let Input { cell, cid, style, paints, place, parent, mut members, connectors, added } = input;
         let inner = !members.is_empty() || connectors;
         let picture = images::plan(self, reading, cell, style, page.defs)?;
         // A picture shape that holds nothing is the picture itself; any other cell with a picture is a group of itself and the picture.
         let whole = picture.is_some() && !inner && Family::of(style.text(Key::Shape)) == Family::Image;
         let group = inner || (picture.is_some() && !whole);
-        let hidden = page.hidden_sole_layer || (!cell.visible && !place.shown);
+        let hidden = page.hidden_sole_layer || place.hidden;
         let turned = Turned::of(style, group);
         let cx = Cx { cell, style, paints, place, parent, page, group, hidden, turned };
         let mut out = ShapeOut {
@@ -109,14 +84,18 @@ impl Builder {
             props: data::Props::default(),
         };
         self.frame(&mut out.sheet, &cx)?;
+        if group {
+            // draw.io draws a cell and its label, then what it holds over them; a group whose sheet says nothing draws its own figure over its members.
+            out.sheet.cells.put("DisplayMode", DocCell::number(1.0));
+        }
         if page.layered {
-            put(&mut out.sheet.cells, "LayerMember", text(&place.layer.to_string()));
+            out.sheet.cells.put("LayerMember", DocCell::text_constant(&place.layer.to_string()));
         }
         self.look(reading, &mut out.sheet, &cx)?;
         self.connection_points(reading, &mut out.sheet, &cx, &added)?;
         protect::write(&mut out.sheet, style);
         if hidden {
-            put(&mut out.sheet.cells, "HideText", plain(1.0));
+            out.sheet.cells.put("HideText", DocCell::number(1.0));
         }
         self.count_effects(style);
         // The data, then the picture, whose address joins the data's link, and the text, whose fields read the rows the data made.
@@ -124,7 +103,7 @@ impl Builder {
         if let Some(picture) = picture {
             let size = (round9(place.rect.width / PX_PER_IN), round9(place.rect.height / PX_PER_IN));
             let how = images::Placing { whole, hidden, layer: page.layered.then_some(place.layer) };
-            images::apply(self, reading, &mut out, picture, style, size, how, &mut members)?;
+            images::apply(self, reading, &mut out, images::Placement(picture, style, size, how), &mut members)?;
         }
         self.write_text(reading, &mut out, page, &cx, cid)?;
         // A text a cell holds says `STR`, as every cell the engine writes does (a program that reads the unit takes a text with none for a number).
@@ -197,12 +176,12 @@ impl Builder {
             Some(group) => groups::member_pin(group, &rect),
             None => groups::page_pin(cx.page.layout.origin, cx.page.layout.height, &rect),
         };
-        put(&mut sheet.cells, "Width", length(w));
-        put(&mut sheet.cells, "Height", length(h));
-        put(&mut sheet.cells, "LocPinX", self.forms().length("Width*0.5", w * 0.5)?);
-        put(&mut sheet.cells, "LocPinY", self.forms().length("Height*0.5", h * 0.5)?);
-        put(&mut sheet.cells, "PinX", length(x));
-        put(&mut sheet.cells, "PinY", length(y));
+        sheet.cells.put("Width", DocCell::inches(w));
+        sheet.cells.put("Height", DocCell::inches(h));
+        sheet.cells.put("LocPinX", self.forms().length("Width*0.5", w * 0.5)?);
+        sheet.cells.put("LocPinY", self.forms().length("Height*0.5", h * 0.5)?);
+        sheet.cells.put("PinX", DocCell::inches(x));
+        sheet.cells.put("PinY", DocCell::inches(y));
         // A member's turn is its own less its group's; a turn the other way on the model's y-up page.
         let turn = cx.place.rotation - cx.parent.map_or(0.0, |g| g.rotation);
         match cx.turned {
@@ -210,17 +189,19 @@ impl Builder {
             Some(turned) => {
                 let total = held(-(turn + turned.degrees()));
                 if total != 0.0 && total.is_finite() {
-                    put(&mut sheet.cells, "Angle", angle(total.to_radians()));
+                    sheet.cells.put("Angle", DocCell::angle(total.to_radians()));
                 }
             }
-            None if turn != 0.0 && turn.is_finite() => put(&mut sheet.cells, "Angle", angle((-turn).to_radians())),
+            None if turn != 0.0 && turn.is_finite() => {
+                sheet.cells.put("Angle", DocCell::angle((-turn).to_radians()));
+            }
             None => {}
         }
         // A group's flips are in its outline.
         let (flip_x, flip_y) = cx.flips();
         for (on, name) in [(flip_x, "FlipX"), (flip_y, "FlipY")] {
             if on {
-                put(&mut sheet.cells, name, plain(1.0));
+                sheet.cells.put(name, DocCell::number(1.0));
             }
         }
         Ok(())
@@ -243,7 +224,7 @@ impl Builder {
         let size = Box2 { w: w_in, h: h_in, quarter: matches!(cx.direction(), Direction::South | Direction::North) };
         sheet.sections.extend(outlines::sections(&mut self.forms(), &paths, size, marks)?);
         if let Some(rounding) = outlines::rounding(&mut self.forms(), drawn_as, style, w_in, h_in)? {
-            put(&mut sheet.cells, "Rounding", rounding);
+            sheet.cells.put("Rounding", rounding);
         }
         if family == Family::Stand {
             self.stand_in(sheet, cx);
@@ -270,7 +251,7 @@ impl Builder {
         let body_filled = family == Family::Swimlane && cx.paints.swimlane_fill.is_some() && cx.paints.swimlane_fill == cx.paints.fill;
         if family == Family::Swimlane && cx.paints.swimlane_fill.is_some() && !body_filled {
             let label = &self.label;
-            reading.note_lazy(super::warn::SWIMLANE_FILL_DROPPED, || crate::report::page_case(label, &cx.cell.id));
+            reading.note_lazy(crate::model::warn::SWIMLANE_FILL_DROPPED, || crate::report::page_case(label, &cx.cell.id));
         }
         let ctx = Ctx { style, w: frame_w, h: frame_h, direction: cx.direction(), body_filled };
         let flip = if cx.group { (style.flag(Key::FlipH), style.flag(Key::FlipV)) } else { (false, false) };
@@ -388,12 +369,14 @@ fn box_value<'s>(style: &'s Style, name: &str) -> Option<&'s str> {
 
 /// The `figure` row that draws the vertex of `style`, and the family of the outline of it names. The reader draws such a vertex as that family throughout: its
 /// outline, and the outline a connector's end is moved to.
-pub(super) fn figure_of(style: &Style, group: bool) -> Option<(&'static library::Row, Family)> {
+pub(in crate::model) fn figure_of(style: &Style, group: bool) -> Option<(&'static library::Row, Family)> {
     // A name with no `figure` row is left at once: this runs for each end of a connector too, and a name whose master the style's values choose costs a walk of the style.
     library::find(style.text(Key::Shape)?, icon_of(style).map(|(_, icon)| icon)).filter(|row| row.kind == library::Kind::Figure)?;
     let row = library_row(style, group).filter(|row| row.kind == library::Kind::Figure)?;
     let family = Family::of(Some(row.target));
     (family != Family::Stand).then_some((row, family))
-#[cfg(test)]
-mod tests {
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/passes/shapes/tests.rs"]
+mod tests;

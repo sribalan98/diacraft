@@ -1,16 +1,16 @@
 //! An edit of a shape's outline, written into the element that holds it: by the kind of
 //! element, a polygon's or polyline's `draw:points`, a path's `svg:d`, and a custom shape's `draw:enhanced-path` and `draw:modifiers` on its
-//! `draw:enhanced-geometry`. The text comes from [`super::geometry`]; any other kind of element, and any outline that module refuses, is refused in
-//! words with nothing written. The attributes written on the geometry element are read back after the save ([`super::check_made_kids`]).
+//! `draw:enhanced-geometry`. The text comes from [`super::super::super::elements::geometry`]; any other kind of element, and any outline that module refuses, is refused in
+//! words with nothing written. The attributes written on the geometry element are read back after the save ([`super::super::super::check_made_kids`]).
 
-use super::WriteError;
-use super::attrs::TagEdit;
-use super::frame::Editor;
-use super::geometry::{PageWindow, in_view_box, modifiers_text, num, path_text, points_text, written_outline};
-use super::own::GeoEdit;
-use super::scan::{Kid, Kind, ScanShape};
-use crate::read::geometry::{ViewBox, view_box};
-use crate::read::names::Ns;
+use super::super::super::WriteError;
+use super::super::super::elements::frame::Editor;
+use super::super::super::elements::geometry::{PageWindow, in_view_box, modifiers_text, num, path_text, points_text, written_outline};
+use super::super::super::elements::own::GeoEdit;
+use super::super::super::markup::scan::{Kid, Kind, ScanShape};
+use super::super::attrs::TagEdit;
+use crate::read::elements::geometry::{ViewBox, view_box};
+use crate::read::values::names::Ns;
 
 /// The view box the writer makes a custom shape's path in.
 const OWN_BOX: ViewBox = ViewBox { left: 0.0, top: 0.0, width: 21_600.0, height: 21_600.0 };
@@ -23,7 +23,7 @@ pub(crate) struct Outlined {
     pub wrote: Vec<(Ns, &'static str)>,
     /// The fingerprint of the path written on that element (`draw:enhanced-path`), which the rows carried beside it are stamped with (tier 3).
     pub path: Option<crate::ext::fingerprint::Fp>,
-    /// The subpaths of that path, where a read of it does not make one section for each of the model's: the model's sections are then all carried ([`super::flip::carry_outline`]).
+    /// The subpaths of that path, where a read of it does not make one section for each of the model's: the model's sections are then all carried ([`super::super::shapes::flip::carry_outline`]).
     pub subpaths: Option<usize>,
 }
 
@@ -64,7 +64,7 @@ impl Editor<'_, '_> {
                     let made = written_outline(&geo.sheet, window).map_err(WriteError::Unsupported)?;
                     subpaths = (!made.reader_form && !made.aligned).then_some(made.subpaths);
                     let mut text = made.path;
-                    // **The path is written in the element's own view box, which is kept** (CodeRabbit s3-05 #11): the writer makes it in the 21600 box, and a box of another size or place
+                    // **The path is written in the element's own view box, which is kept**: the writer makes it in the 21600 box, and a box of another size or place
                     // would read it that many times too large. A box the reader cannot read is its own 21600 box (no box at all too); one of no width or height draws the frame, and takes the
                     // path's own box.
                     let mut new_box = false;
@@ -118,10 +118,10 @@ impl Editor<'_, '_> {
             None => tag.add(&mut self.splicer, &mut self.scopes, self.work, ns, local, text),
         }
     }
+}
+
 /// A view box as the text `svg:viewBox` holds: four numbers separated by a space, each as [`num`] writes it. `None` when the text would not read back as `vb`.
 fn view_box_text(vb: &ViewBox) -> Option<String> {
     let text = format!("{} {} {} {}", num(vb.left), num(vb.top), num(vb.width), num(vb.height));
     matches!(view_box(&text), Some(Ok(back)) if back == *vb).then_some(text)
-}
-
 }

@@ -1,3 +1,19 @@
+//! The media type of a save: a package states itself a drawing (`.odg`) or a template (`.otg`) twice,
+//! in `mimetype` and in the manifest's root row, and a save keeps that kind unless
+//! [`WriteOptions::variant`](super::super::super::WriteOptions::variant) asks for the other; then those two statements change and nothing else does.
+//!
+//! A save that asks for a kind always states it: in both places when the kind changes, and in `mimetype`, written as R2 asks, when the package's
+//! `mimetype` is irregular, even with the model unedited. A save that asks for nothing copies an irregular `mimetype` when the model is unedited
+//! and repairs it when the model is edited. `mimetype` is a changed entry like any other, and the root row's media type is replaced where
+//! it lies ([`Manifest::state_root_media`]). A kind a manifest with no root media type cannot state is refused before the file is read
+//! ([`WriteError::MediaType`]), and a signed package gets the note that its signature is gone. A retype of an unedited drawing makes
+//! one edit ([`retyped_copy`]).
+
+use std::collections::HashSet;
+
+use super::super::super::bookkeeping::manifest::Manifest;
+use super::super::super::{SaveNote, WriteError, WriteWork};
+use super::super::package::archive::{self, Changes};
 use crate::Variant;
 use crate::limits::Limits;
 use crate::package::{MANIFEST_PATH, MIMETYPE_PATH, Opened};
@@ -54,6 +70,10 @@ pub(crate) fn state_mimetype(opened: &Opened<'_>, variant: Variant, changes: &mu
 pub(crate) fn retyped_copy(
     opened: &mut Opened<'_>,
     retype: Retype,
+    limits: &Limits,
+    work: &mut WriteWork,
+) -> Result<(Vec<u8>, Vec<SaveNote>), WriteError> {
+    let mut changes = Changes::default();
     state_mimetype(opened, retype.variant, &mut changes);
     if retype.root {
         let bytes = std::mem::take(&mut opened.manifest_bytes);
@@ -84,3 +104,5 @@ pub(crate) fn check_made(bytes: &[u8], retype: Retype, limits: &Limits, work: &m
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/package/media/tests.rs"]
+mod tests;

@@ -14,13 +14,13 @@ use diacraft_color::{ColorTransform, Rgba, SchemeSlot};
 use diacraft_doc::{
     BevelEntry, CameraEntry, ColourVariant, EffectEntry, FillEntry, FillProps, FillToRect, FontProps, GlowEntry, GradientEntry, GradientKind,
     LightRigEntry, LineEntry, LineEx, MAX_THEME_ENTRIES, MAX_THEME_MODIFIERS, MAX_THEME_STOPS, ReflectionEntry, Rotation3d, Scene3dEntry,
-    ShadowEntry, Shape3dEntry, SketchEntry, StyleLists, StyleVariant, ThemeBase, ThemeColour, ThemeEntries, ThemeStop, VarStyle,
+    ShadowEntry, Shape3dEntry, SketchEntry, StyleLists, StyleVariant, ThemeBase, ThemeColour, ThemeEntries, ThemeStop, VarStyle, digits,
 };
 use diacraft_opc::xml::El;
 
 use crate::ns::Scope;
+use crate::theme::names::{BEVEL_PRESETS, CAMERA_PRESETS, LIGHT_DIRECTIONS, LIGHT_RIGS, MATERIALS};
 use crate::theme::{NS_VT, NS_VT_PLACEHOLDER, colour, hex6};
-use crate::theme_names::{BEVEL_PRESETS, CAMERA_PRESETS, LIGHT_DIRECTIONS, LIGHT_RIGS, MATERIALS};
 
 /// How many `a:ext` children of one holder are looked through: a real holder has up to eight, and a hostile one a million.
 const MAX_EXT_CHILDREN: usize = 4096;
@@ -168,10 +168,10 @@ fn opt_i64(el: &El, name: &str) -> Option<Option<i64>> {
 
 /// Digits only, no sign and no blank, up to 18 of them.
 fn plain(text: &str) -> Option<i64> {
-    if text.is_empty() || text.len() > 18 || !text.bytes().all(|b| b.is_ascii_digit()) {
+    if text.len() > 18 {
         return None;
     }
-    text.parse().ok()
+    digits(text)
 }
 
 fn signed(text: &str) -> Option<i64> {
@@ -265,6 +265,7 @@ fn style_lists(scheme: &El, tally: &Tally) -> StyleLists {
 }
 
 /// A fill: `a:solidFill`, `a:gradFill`, `a:noFill`, and the rest as `Other` (MS-VSDX says to ignore them).
+#[expect(clippy::cast_precision_loss, reason = "a stop position and a line angle are whole numbers from the part, cast to f64 as the model's shares")]
 fn fill_entry(el: &El, tally: &Tally) -> Option<FillEntry> {
     if el.is("solidFill") {
         return colour_in(el, tally).map(FillEntry::Solid);
@@ -349,6 +350,7 @@ fn optional<'a, T>(el: Option<&'a El>, tally: &Tally, read: impl FnOnce(&'a El) 
     read
 }
 
+#[expect(clippy::cast_precision_loss, reason = "a shadow scale is a whole number from the part, cast to f64 as the model's scale")]
 fn shadow_entry(s: &El, tally: &Tally) -> Option<ShadowEntry> {
     let scale = |name: &str| opt_i64(s, name).map(|v| v.map_or(1.0, |n| n as f64 / 100_000.0));
     Some(ShadowEntry {
@@ -521,4 +523,5 @@ fn style_variant(el: &El, tally: &Tally) -> Option<StyleVariant> {
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/vsdx/src/theme/entries/kani_proofs.rs"]
 mod kani_proofs;

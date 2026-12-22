@@ -7,7 +7,7 @@ use diacraft_doc::{Document, Owner};
 use diacraft_engine::{EngineError, Session};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of, num};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// Rectangle 1 at (2, 2) and rectangle 2 at (6, 4), joined by connector 3.
@@ -142,7 +142,7 @@ fn a_connector_on_a_locked_layer_stays_with_a_free_end_and_the_shape_goes() {
     assert_eq!(connect_rows(d), 1, "the end at the deleted shape is a plain point, the other still glued");
 }
 
-/// **A connector with its own `LockDelete` stays** (meeting, the lead's ruling of 2026-11-30, observed, census): the shape goes, the
+/// **A connector with its own `LockDelete` stays** (meeting, observed): the shape goes, the
 /// connector stays with its end at the deleted shape a plain point where it was, and it is listed under `locked` with the words of why. A free connector glued the same way goes.
 #[test]
 fn a_connector_locked_against_deletion_stays_unglued_and_a_free_one_goes() {
@@ -169,7 +169,7 @@ fn a_connector_locked_against_deletion_stays_unglued_and_a_free_one_goes() {
     assert_eq!(check_session(&s), Ok(()));
 }
 
-/// #5, (owner ruling, 2026-12-05: "Error only if nothing changed"): a delete the locks keep every shape of fails in the lock's words, with nothing changed and
+/// #5: a delete the locks keep every shape of fails in the lock's words, with nothing changed and
 /// no undo step, where it had answered `deleted` 0 and an empty list of connectors taken along.
 #[test]
 fn a_delete_every_lock_refuses_fails_in_the_locks_words() {

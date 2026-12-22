@@ -1,4 +1,4 @@
-//! The steps a comparison takes, counted in one place and charged **before the work is done** (the security scan's findings on a hostile file).
+//! The steps a comparison takes, counted in one place and charged **before the work is done**.
 //!
 //! The checker reads back a file that may be hostile, so every loop it makes is either linear in what it walks or paid for first. A step is a unit of what is walked (a shape, a cell, a row, a node
 //! compared); a scan of a list for each item of another list is `len * len` steps, charged before the first comparison. A comparison that is past its budget does not go on: the functions that decide
@@ -35,12 +35,6 @@ impl Meter {
         self.steps.get() > self.max
     }
 
-    /// The steps taken.
-    #[cfg(test)]
-    pub(crate) fn steps(&self) -> u64 {
-        self.steps.get()
-    }
-
     /// Ends the walk with [`Stop`] when the budget is gone.
     pub(crate) fn check(&self) -> Result<(), Stop> {
         if self.exhausted() { Err(Stop) } else { Ok(()) }
@@ -48,5 +42,13 @@ impl Meter {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/check/meter/probes.rs"]
+mod probes;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/check/meter/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/io/check/meter/kani_proofs.rs"]
+mod kani_proofs;

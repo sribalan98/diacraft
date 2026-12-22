@@ -6,8 +6,13 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::shape_corners;
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
+
+/// The drawing of 0.2.5's six positions (`org_families/old-six.diacraft`).
+const OLD_SIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../integration-tests/crates/engine/it/draw/relayout/org_families/old-six.diacraft");
+
+// ---- the members ---------------------------------------------------------
 
 /// The 25 cells of the `Protection` section (the table).
 const LOCKS: [&str; 25] = [
@@ -41,6 +46,7 @@ const LOCKS: [&str; 25] = [
 /// Types `name` into the shape `home` the two ways a person's text can arrive: the whole text replaced, and a range typed where a field stands (what the window sends).
 const TYPINGS: [(&str, bool); 2] = [("the whole text replaced", false), ("typed at the front, as the window sends it", true)];
 
+// ---- a position's name opens for typing in every family that has a Position ------------------------------------------------------------------------------------------------
 
 /// The ten families that have a Position master, by the master a drop names (Compact has none).
 const POSITION_FAMILIES: [&str; 10] = [
@@ -56,7 +62,6 @@ const POSITION_FAMILIES: [&str; 10] = [
     "orgchart-underline.position",
 ];
 
-
 /// A small PNG, `w` by `h` pixels, written to `dir` → its path.
 fn png_file(dir: &Dir, name: &str, w: u32, h: u32) -> String {
     let mut out = Vec::new();
@@ -66,9 +71,6 @@ fn png_file(dir: &Dir, name: &str, w: u32, h: u32) -> String {
     encoder.write_header().unwrap().write_image_data(&vec![180u8; (w * h * 4) as usize]).unwrap();
     dir.write(name, &out)
 }
-
-/// The drawing of 0.2.5's six positions (`org_families/old-six.diacraft`).
-const OLD_SIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/org_families/old-six.diacraft");
 
 fn opened() -> Session {
     let mut s = Session::isolated();
@@ -126,7 +128,7 @@ fn relayout_and_a_link_still_work_on_a_drawing_of_the_0_2_5_positions() {
 }
 
 /// The identity of the drawing's master that shape `id` of page 1 is an instance of.
-fn guid(s: &Session, id: u32) -> String {
+pub(crate) fn guid(s: &Session, id: u32) -> String {
     let doc = s.document().unwrap();
     let at = doc.find_shape(diacraft_doc::Owner::Page(1), id).unwrap();
     let master = doc.master(doc.shape(&at).unwrap().master.unwrap()).unwrap();
@@ -144,7 +146,7 @@ fn drop_at(s: &mut Session, master: &str, at: (f64, f64)) -> u32 {
 }
 
 /// A three-level chart of the Outline family on a US page: an executive, a manager dropped onto it, a position dropped onto the manager. → their `ID`s.
-fn three_levels(s: &mut Session) -> [u32; 3] {
+pub(crate) fn three_levels(s: &mut Session) -> [u32; 3] {
     run(s, "file.new", json!({"units": "us"}));
     let boss = drop_at(s, "orgchart.executive", (4.25, 9.5));
     let under_boss = pin(s, boss);
@@ -186,7 +188,7 @@ fn a_new_drop_of_the_executive_in_a_0_2_5_drawing_takes_the_new_size_and_the_old
     assert_eq!(info(&mut s, &[])["positions"].as_u64(), Some(7));
 }
 
-/// Each change is an "Apply Style" step and then a "Layout" step: Apply Automatic Layouts to Shape Styles is checked by default (census).
+/// Each change is an "Apply Style" step and then a "Layout" step: Apply Automatic Layouts to Shape Styles is checked by default.
 #[test]
 fn a_three_level_chart_changes_to_compact_and_back_keeping_its_data_links_and_places_in_a_style_and_a_layout_step_each() {
     let mut s = Session::isolated();
@@ -325,7 +327,7 @@ fn a_style_applies_on_top_of_any_family_before_and_after_a_change_of_family() {
     }
 }
 
-// ---- the position's tree and its words after census CM9 (revised 2026-11-30) ----------------------------------------------------------------
+// ---- the position's tree and its words ----------------------------------------------------------------
 
 /// The shape `id` of page 1.
 fn shape_of(s: &Session, id: u32) -> diacraft_doc::Shape {
@@ -393,7 +395,7 @@ fn round_position(s: &mut Session) -> [u32; 4] {
 
 #[test]
 fn a_dropped_outline_position_is_a_group_whose_band_holds_the_name_and_whose_frame_is_a_direct_member() {
-    // Belt: the group holds two direct members, the band (a group, M4's member 1) and the frame (the picture's square); the band holds the name. Every member holds
+    // Belt: the group holds two direct members, the band (a group, member 1) and the frame (the picture's square); the band holds the name. Every member holds
     // `LockMoveX` and `LockMoveY` 1 (provisional).
     let mut s = Session::isolated();
     let [id, band, name, frame] = outline_position(&mut s);
@@ -420,7 +422,7 @@ fn a_dropped_outline_position_is_a_group_whose_band_holds_the_name_and_whose_fra
 #[test]
 fn hide_picture_widens_the_groups_words_to_the_whole_card_and_show_gives_the_block_back() {
     // Belt's numbers on a 1.625 by 0.875 in card: shown, TxtPinX 0.7448, TxtWidth 0.8802, TxtLocPinX 0; hidden, 0.8125, 1.625 and 0.8125. The
-    // master holds the rule; the command writes the flag only. The master holds the flag at 1 (the owner's ruling of 2026-12-08): a card with no picture shows its
+    // master holds the rule; the command writes the flag only. The master holds the flag at 1: a card with no picture shows its
     // words across the card, and a picture inserted moves them beside it.
     let dir = Dir::new();
     let mut s = Session::isolated();
@@ -444,7 +446,7 @@ fn hide_picture_widens_the_groups_words_to_the_whole_card_and_show_gives_the_blo
 
 #[test]
 fn a_name_given_in_shape_data_shows_on_the_name_member_in_the_same_step_and_one_undo_gives_it_back() {
-    // One Shape Data edit changes the word on the nested member, one undo step. Needs the field refresh (revised 2026-11-30).
+    // One Shape Data edit changes the word on the nested member, one undo step, by the field refresh.
     let mut s = Session::isolated();
     let [id, _, name, _] = outline_position(&mut s);
     let steps = undo_steps(&s);
@@ -457,7 +459,7 @@ fn a_name_given_in_shape_data_shows_on_the_name_member_in_the_same_step_and_one_
 
 #[test]
 fn a_move_of_a_member_alone_is_no_edit_and_the_groups_move_takes_its_members() {
-    // A drag of the selected band left it in place and made no undo step. Needs the move lock (provisional).
+    // A drag of the selected band left it in place and made no undo step, by the move lock (provisional).
     let mut s = Session::isolated();
     let [id, band, _, _] = outline_position(&mut s);
     let (steps, was) = (undo_steps(&s), pin(&mut s, band));
@@ -488,7 +490,6 @@ fn a_change_to_compact_and_back_keeps_the_name_on_the_name_member_and_the_title_
     assert_eq!(shown(&s, name), ["Ann Lee"], "the name on the name member");
 }
 
-// ---- the members after census CM11 (revised 2026-11-30) ---------------------------------------------------------
 /// The `Protection` cells of shape `id` on page `page` that are on (a cell the sheet does not hold, own or inherited, is off).
 fn locks_on_page(s: &Session, page: u32, id: u32) -> Vec<&'static str> {
     let doc = s.document().unwrap();
@@ -519,13 +520,13 @@ fn a_dropped_outline_positions_locks_are_the_references_on_the_band_and_the_pict
     assert_eq!(locks_on(&s, id), ["LockGroup", "LockCalcWH"], "the group");
     assert_eq!(locks_on(&s, band), ["LockWidth", "LockHeight", "LockAspect", "LockMoveX", "LockMoveY", "LockRotate", "LockDelete"], "the band");
     assert_eq!(locks_on(&s, frame), ["LockTextEdit", "LockFromGroupFormat"], "the picture member");
-    // The name member locks its move and its rotation; the owner's ruling on Q48 (a) of 2026-12-07 unlocks its typing, so it holds no `LockTextEdit`.
+    // The name member locks its move and its rotation; its typing is unlocked, so it holds no `LockTextEdit`.
     assert_eq!(locks_on(&s, name), ["LockMoveX", "LockMoveY", "LockRotate"], "the name member inside the band");
 }
 
 #[test]
 fn a_dropped_round_positions_name_member_holds_the_same_three_locks_as_outlines() {
-    // The same Protection cells on every family's name member (Outline is observed; the others provisional); no `LockTextEdit` (owner ruling Q48 (a), 2026-12-07).
+    // The same Protection cells on every family's name member (Outline is observed; the others provisional); no `LockTextEdit`.
     let mut s = Session::isolated();
     let [_, _, name, _] = round_position(&mut s);
     assert_eq!(locks_on(&s, name), ["LockMoveX", "LockMoveY", "LockRotate"], "the Round name member inside the band");
@@ -536,7 +537,7 @@ fn the_round_picture_member_keeps_its_pin_while_hidden_where_the_outline_one_mov
     // On Hide Coin's picture member keeps its pin (0.6731, 0.6731 in) and takes LocPinX 0; Outline's moves to PinX 0 and half the card's height.
     let mut s = Session::isolated();
     let [id, _, _, frame] = round_position(&mut s);
-    // The master holds the flag at 1 (the owner's ruling of 2026-12-08): 0 shows the member's place, as Insert Picture writes it.
+    // The master holds the flag at 1: 0 shows the member's place, as Insert Picture writes it.
     run(&mut s, "sheet.set_cell", json!({"id": id, "cell": "User.DiaCraftOrgPictureHidden", "formula": "0"}));
     let place = |s: &Session| ["Width", "Height", "PinX", "PinY", "LocPinX", "LocPinY"].map(|n| number(s, frame, n));
     let shown = place(&s);
@@ -557,7 +558,7 @@ fn the_picture_member_draws_nothing_and_shrinks_to_nothing_at_the_cards_left_edg
     // (Hide and Delete) it is 0 by 0 at `PinX` 0 and `PinY` half the card's height (0.4375 in on a 1.625 by 0.875 in card), and with the flag 0 it is back at its place.
     let mut s = Session::isolated();
     let [id, _, _, frame] = outline_position(&mut s);
-    // The master holds the flag at 1 (the owner's ruling of 2026-12-08): 0 shows the member, as Insert Picture writes it.
+    // The master holds the flag at 1: 0 shows the member, as Insert Picture writes it.
     run(&mut s, "sheet.set_cell", json!({"id": id, "cell": "User.DiaCraftOrgPictureHidden", "formula": "0"}));
     let geometry = diacraft_doc::CellAddr {
         section: Some(diacraft_doc::SectionKey::new("Geometry", Some(0))),
@@ -584,7 +585,7 @@ fn the_picture_member_draws_nothing_and_shrinks_to_nothing_at_the_cards_left_edg
     assert_eq!(place(&s), shown, "back at its place");
 }
 
-// ---- the family of a chart, and of a dropped position (the owner's ruling of 2026-11-30 on Q38-B (b)) -------------------------------------------------
+// ---- the family of a chart, and of a dropped position -------------------------------------------------------------------------------------
 
 /// The family of the master shape `id` of page 1 is an instance of, by its identity's series (the families: Outline 8, Round 385, Compact 393).
 fn family_by_guid(s: &Session, id: u32) -> &'static str {
@@ -736,7 +737,7 @@ fn the_pages_family_survives_a_diacraft_and_a_vsdx_save_and_reopen() {
     }
 }
 
-/// The owner's ruling on Q48 (a) of 2026-12-07: a text edit aimed at a dropped position's `name` member opens, since the member holds no
+/// A text edit aimed at a dropped position's `name` member opens, since the member holds no
 /// `LockTextEdit`; the group's own words, the title, open too, and the name through its data (`shapedata.set`) still shows. Outline and Round alike.
 #[test]
 fn a_text_edit_opens_on_the_name_member_and_the_title_on_the_group_is_editable() {
@@ -751,7 +752,7 @@ fn a_text_edit_opens_on_the_name_member_and_the_title_on_the_group_is_editable()
     }
 }
 
-// ---- Change Style's Apply Automatic Layouts to Shape Styles (census) ----------------------------------------------------------------------
+// ---- Change Style's Apply Automatic Layouts to Shape Styles --------------------------------------------------------------------------------------
 
 /// The name of the step Undo takes back next.
 fn top_step(s: &Session) -> Option<String> {
@@ -774,7 +775,7 @@ fn moved_chart(s: &mut Session) -> [u32; 3] {
     ids
 }
 
-/// census, unchecked: the family changes, every position keeps its centre and the reporting lines stay, in one undo step, "Apply Style".
+/// Unchecked: the family changes, every position keeps its centre and the reporting lines stay, in one undo step, "Apply Style".
 #[test]
 fn change_family_without_layout_keeps_every_centre_and_the_links_in_one_apply_style_step() {
     let mut s = Session::isolated();
@@ -802,7 +803,7 @@ fn change_family_without_layout_keeps_every_centre_and_the_links_in_one_apply_st
     assert!(same_places(&centres(&mut s, &ids), &was));
 }
 
-/// census, checked (the default): the family change is one step, "Apply Style", and the chart is laid out again as a second step, "Layout", on top. One
+/// Checked (the default): the family change is one step, "Apply Style", and the chart is laid out again as a second step, "Layout", on top. One
 /// Undo takes the layout back and leaves the new family; a second takes the family back.
 #[test]
 fn change_family_with_layout_makes_an_apply_style_step_and_then_a_layout_step() {
@@ -852,9 +853,9 @@ fn change_family_to_the_family_it_has_makes_no_step_and_layout_must_be_true_or_f
     assert_eq!(undo_steps(&s), steps, "nothing changed");
 }
 
-// ---- where a layout leaves the chart (census) ---------------------------------------------------------------
+// ---- where a layout leaves the chart -------------------------------------------------------------------------------
 
-/// The three Belt positions at the census's own centres, joined by two reporting lines: an executive with a manager and a position as its two reports. → their `ID`s, the top first.
+/// Three Belt positions at their centres, joined by two reporting lines: an executive with a manager and a position as its two reports. → their `ID`s, the top first.
 fn cm15_3(s: &mut Session) -> [u32; 3] {
     run(s, "file.new", json!({"units": "us"}));
     let top = drop_at(s, "orgchart.executive", (3.25, 5.375));
@@ -866,7 +867,7 @@ fn cm15_3(s: &mut Session) -> [u32; 3] {
     [top, middle, bottom]
 }
 
-/// Census: Change Style with its layout step keeps the top position's centre and places its two reports side by side under it, centred about that
+/// Change Style with its layout step keeps the top position's centre and places its two reports side by side under it, centred about that
 /// centre. The reference's own report x values are not pinned: the spaces are DiaCraft's own.
 #[test]
 fn a_family_change_with_layout_keeps_the_root_positions_centre_and_sets_the_reports_under_it() {
@@ -884,7 +885,7 @@ fn a_family_change_with_layout_keeps_the_root_positions_centre_and_sets_the_repo
     assert_eq!(info(&mut s, &ids)["links"].as_u64(), Some(2), "the reporting lines stay");
 }
 
-/// Census: Re-Layout keeps the root position's centre, and puts the reports about it.
+/// Re-Layout keeps the root position's centre, and puts the reports about it.
 #[test]
 fn re_layout_keeps_the_root_positions_centre() {
     let mut s = Session::isolated();
@@ -973,7 +974,7 @@ fn a_change_of_family_or_kind_gives_new_members_ids_above_the_ones_the_session_g
     }
 }
 
-// ----: a name typed into a position is its Name data, and a change of style keeps it (census) -----------------------------------------------------
+// ---- a name typed into a position is its Name data, and a change of style keeps it ---------------------------------------------------------------
 
 /// The words shape `id` of page `page` shows: its characters with the results of its fields in their places.
 fn displayed_on(s: &Session, page: u32, id: u32) -> String {
@@ -1130,7 +1131,6 @@ fn a_style_change_of_a_linked_chart_is_two_undo_steps_and_one_undo_leaves_the_ne
     );
 }
 
-// ----: a position's name opens for typing in every family that has a Position (owner ruling Q48 (a), 2026-12-07) ------------------------------------------
 /// The position of a reopened drawing that holds one → its page's `ID`, the group's and the `name` member's (a save may number the shapes anew).
 fn the_position(s: &Session) -> (u32, u32, u32) {
     let doc = s.document().unwrap();
@@ -1161,7 +1161,7 @@ fn a_name_typed_on_a_positions_name_member_is_its_name_data_in_one_step_in_all_t
             diacraft_engine::draw::relayout::org_group::parts(doc, &at).name().unwrap_or_else(|| panic!("{master}: a name member")).id
         };
         assert_eq!(displayed(&s, name), "Ana", "{master}: the data edit shows on the name line");
-        // The lock is off the name and the member keeps its move and rotation locks (owner ruling Q48 (a), 2026-12-07).
+        // The lock is off the name and the member keeps its move and rotation locks.
         assert_eq!(locks_on(&s, name), ["LockMoveX", "LockMoveY", "LockRotate"], "{master}: the name member's locks");
         let doc = s.document().unwrap();
         assert_eq!(diacraft_engine::draw::text_edit_refusal(doc, 1, name), None, "{master}: typing opens on the name member");
@@ -1202,7 +1202,7 @@ fn a_typed_name_and_an_unlocked_name_member_are_kept_by_a_vsdx_an_odg_and_a_diac
     }
 }
 
-// ----: a title typed into a position is its Title data, and a change of style keeps it (the same rule as the name) -------------------------------
+// ---- a title typed into a position is its Title data, and a change of style keeps it (the same rule as the name) ----------------------------------------------
 
 /// The shape that shows the title of the position `id`: its `title` member (Compact's line), else the position itself (the group's own words).
 fn title_home(s: &Session, id: u32) -> u32 {

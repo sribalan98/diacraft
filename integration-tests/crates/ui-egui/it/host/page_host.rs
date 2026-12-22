@@ -10,8 +10,8 @@ use egui::os::OperatingSystem;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window_with, key};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, key};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, TempDir, Window, click, fast_window, press, run_command};
 
 /// What the host was asked, and what it answers.
@@ -300,7 +300,7 @@ fn the_keys_the_page_takes_are_the_commands_chords_and_function_keys_but_not_the
 
 /// Every key a command of the browser version has on `os`.
 fn shortcuts_of_commands(os: OperatingSystem) -> Vec<egui::KeyboardShortcut> {
-    diacraft_ui_egui::shortcuts::bound_keys(os, true)
+    diacraft_ui_egui::shortcuts::seams::bound_keys(os, true)
 }
 
 /// What the page's handler decides, from the fields of a `keydown`: the key and its code, then Ctrl, Meta, Shift and Alt.
@@ -402,10 +402,10 @@ fn the_browser_is_asked_to_ask_before_the_page_is_left_only_while_the_drawing_ha
     assert_eq!(page.guard_told.lock().unwrap().len(), 6);
 
     // Text in a live editor has not reached the engine yet, but leaving the tab would lose it.
-    let label = crate::editing::at(&w, 4.0, 4.0);
+    let label = crate::edit::text::editing::at(&w, 4.0, 4.0);
     click(&mut w, label);
     key(&mut w, Key::F2, egui::Modifiers::NONE);
-    crate::editing::type_text(&mut w, "An unsent label");
+    crate::edit::text::editing::type_text(&mut w, "An unsent label");
     assert!(!w.state().is_dirty() && w.state().has_unsent_text());
     assert!(*page.guard.lock().unwrap(), "the browser asks about the unsent label");
     // Escape ends the edit and keeps the text: it is a change of the drawing now, so the browser still asks, until the change is undone.
@@ -449,6 +449,35 @@ fn a_clean_master_window_in_front_does_not_let_the_page_go_without_asking() {
     key(&mut w, Key::W, ctrl());
     assert!(w.state().prompt_open(), "and Ctrl+W asks DiaCraft's question");
     assert_eq!(Page::count(&page.closed), 0);
+}
+
+/// A stencil open for editing with unsaved changes is lost with the page as the drawing is, so the browser asks while there is one, and Ctrl+W asks DiaCraft's question about it.
+#[test]
+fn an_unsaved_stencil_makes_the_browser_ask_before_the_page_is_left() {
+    let page = Page::new(Browser::Chromium);
+    *page.own_window.lock().unwrap() = true;
+    let mut w = window_in(&page);
+    let made = w.state_mut().execute("stencil.new", &json!({})).unwrap();
+    let id = made["id"].as_str().unwrap().to_owned();
+    w.rest();
+    assert!(!*page.guard.lock().unwrap(), "an empty stencil has nothing to lose");
+    run_command(&mut w, "master.new", json!({"stencil": id}));
+    assert!(*page.guard.lock().unwrap(), "a master added: the browser asks before the page is left");
+    run_command(&mut w, "document.run", json!({"document": format!("stencil:{id}"), "command": "edit.undo"}));
+    assert!(!*page.guard.lock().unwrap(), "undone, there is nothing left to lose");
+    run_command(&mut w, "document.run", json!({"document": format!("stencil:{id}"), "command": "edit.redo"}));
+    key(&mut w, Key::W, ctrl());
+    assert!(w.state().prompt_open(), "Ctrl+W asks first");
+    w.get_by_label("Do you want to save changes to Stencil1?");
+    assert_eq!(Page::count(&page.closed), 0);
+    press(&mut w, "prompt.cancel");
+    w.rest();
+    assert!(*page.guard.lock().unwrap(), "Cancel keeps the window, and the browser still asks");
+    key(&mut w, Key::W, ctrl());
+    press(&mut w, "prompt.dont_save");
+    w.rest();
+    assert_eq!(Page::count(&page.closed), 1);
+    assert_eq!(page.guard_at_close.lock().unwrap().last(), Some(&false), "the browser is not asked a second time");
 }
 
 /// Ctrl+W asks DiaCraft's question first, and the browser's box is not shown on top of it: the guard is on while the question is up, and off when the window asks the browser to close.
@@ -731,7 +760,7 @@ fn presentation(w: &Window) -> serde_json::Value {
     w.state().window_state()["presentation"].clone()
 }
 
-/// In the browser (the owner's ruling of 2026-11-29): the Full Screen box ticked leaves the ribbon shown and the mode off; F5 in a tab is taken from the
+/// In the browser: the Full Screen box ticked leaves the ribbon shown and the mode off; F5 in a tab is taken from the
 /// browser's reload (the page takes it, so the browser does not reload) and starts the mode, which asks the browser for full screen; Shift+F5 is Page Setup's,
 /// so the page takes it too, and it does not start the mode.
 #[test]

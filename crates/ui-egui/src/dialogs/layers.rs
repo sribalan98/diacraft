@@ -1,10 +1,45 @@
+//! The Layer Properties, Assign to Layer and New Layer dialogs of Home > Editing > Layers.
+//!
+//! * **Layer Properties** lists the page's layers with their boxes and colour, and works on a draft: Apply and OK send one `command.batch`,
+//!   one undo step, and Apply is greyed while the draft would send nothing (R34 (c)). Remove asks first about a layer that has shapes
+//!   And a locked layer cannot be active.
+//! * **Assign to Layer** shows a box for each layer, ticked, clear or mixed over the shapes selected, and OK sends one `command.batch`,
+//!   "Assign to layer". On a page with no layer it opens with New Layer over it (R34 (a)).
+//! * **New Layer** (R34 (b)) is New... of either: OK gives the name to the dialog under it, which makes the layer with its own OK.
+//!
+//! A name the engine refuses is said in the dialog, which stays open. `docs/commands/page.md`, "Layers", gives the rules.
+
+mod assign_dialog;
+mod assign_view;
+mod properties_dialog;
+mod properties_view;
+mod row;
+
+pub(crate) use assign_dialog::AssignDialog;
+pub(crate) use properties_dialog::PropertiesDialog;
+
+use assign_view::{Pressed, assign_actions, assign_footer, assign_keys, assign_layers};
+use properties_view::{properties_actions, properties_colour_row, properties_name_box, properties_remove_question, properties_transparency};
+use row::Row;
 
 use diacraft_engine::draw::layers::{Layer, MAX_NAME_CHARS, check_new_name, lists_of, page_layers};
 use egui::{Context, CornerRadius, Id, Key, Modifiers, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
+use serde_json::{Value, json};
+
+use crate::app::DiacraftApp;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{follow_keyboard, room_of_rows, rows_in_view};
 
 /// The swatches the Layer color row offers: the document's colour table from 0 up, this many.
 const SWATCHES: i64 = 16;
 
+/// From a row of Layer Properties to the next, in points, and the widgets of one, which the rows that are not laid out still count for.
+const ROW_PITCH: f32 = 24.0;
+const IDS_OF_A_ROW: usize = 9;
+
+/// The state of the dialogs.
+#[derive(Default)]
+pub(crate) struct LayersState {
     pub properties: Option<PropertiesDialog>,
     pub assign: Option<AssignDialog>,
 }
@@ -69,6 +104,7 @@ impl DiacraftApp {
     }
 
     /// Whether the New Layer dialog is open.
+    pub(crate) fn new_layer_open(&self) -> bool {
         self.new_layer().is_some()
     }
 
@@ -287,6 +323,7 @@ impl DiacraftApp {
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
+                crate::window::widgets::dialog_help(ui, "new_layer", None);
                 for (label, key) in [("OK", "new_layer.ok"), ("Cancel", "new_layer.cancel")] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect, true));
@@ -296,12 +333,14 @@ impl DiacraftApp {
                 }
             });
         });
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
         if !egui::Popup::is_any_open(ctx) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             cancel = true;
         }
+        if !typing && crate::window::widgets::take_default_enter(ctx) {
             ok = true;
         }
         if cancel {
@@ -330,6 +369,8 @@ impl DiacraftApp {
         let Some(mut d) = self.ui.layers.properties.take() else { return };
         let (mut ok, mut apply, mut cancel) = (false, false, false);
         let typing = ctx.text_edit_focused();
+        // Escape takes the keyboard from the box before the box is drawn, so what Escape ends is what was there before.
+        let renaming = d.renaming.is_some();
         let mut seen: Vec<(String, egui::Rect, bool)> = Vec::new();
         let modal = egui::Modal::new(Id::unique("layer_properties_dialog")).backdrop_color(t.scrim).frame(Self::card_frame(&t)).show(ctx, |ui| {
             ui.set_width(width);
@@ -356,6 +397,7 @@ impl DiacraftApp {
             // Apply waits for the draft to have something to send.
             let changed = !d.commands().is_empty();
             ui.horizontal(|ui| {
+                crate::window::widgets::dialog_help(ui, "layer_properties", None);
                 for (label, key) in [("OK", "layers.ok"), ("Apply", "layers.apply"), ("Cancel", "layers.cancel")] {
                     let enabled = key != "layers.apply" || changed;
                     let b =
@@ -371,6 +413,7 @@ impl DiacraftApp {
                 }
             });
         });
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -380,6 +423,13 @@ impl DiacraftApp {
             // Escape ends the question or the typing before it ends the dialog.
             if d.confirm.is_some() {
                 d.confirm = None;
+            } else if renaming {
+                d.renaming = None;
+            } else {
+                cancel = true;
+            }
+        }
+        if own_keys && !typing && d.confirm.is_none() && crate::window::widgets::take_default_enter(ctx) {
             ok = true;
         }
         self.ui.layers.properties = Some(d);
@@ -397,12 +447,21 @@ impl DiacraftApp {
         let width = (screen.width() - 60.0).clamp(280.0, 400.0);
         let list_h = (screen.height() - 300.0).clamp(90.0, 240.0);
         let Some(mut d) = self.ui.layers.assign.take() else { return };
+        let mut press = Pressed::default();
         let typing = ctx.text_edit_focused();
         let mut seen: Vec<(String, egui::Rect, bool)> = Vec::new();
         let modal = egui::Modal::new(Id::unique("assign_layer_dialog")).backdrop_color(t.scrim).frame(Self::card_frame(&t)).show(ctx, |ui| {
             ui.set_width(width);
             ui.label(RichText::new("Layer").font(theme::font(size::TAB + 1.0)).color(t.text));
             ui.add_space(6.0);
+            assign_layers(ui, &t, &mut d, list_h, &mut seen);
+            assign_actions(ui, &mut d, &mut seen);
+            assign_footer(ui, &t, &mut d, &mut press, &mut seen);
+        });
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
+        self.note_assign_seen(seen);
+        assign_keys(ctx, typing, &d, &mut press);
+        self.finish_assign(d, press);
     }
 }
 
@@ -436,6 +495,7 @@ fn paint_tick(painter: &egui::Painter, t: &Tokens, b: egui::Rect, on: Option<boo
 /// A box of a row: a press turns it, unless it is greyed out. → whether it was pressed.
 fn tick(ui: &mut Ui, t: &Tokens, on: bool, enabled: bool, label: &str, name: String, seen: &mut Vec<(String, egui::Rect, bool)>) -> bool {
     let (rect, resp) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::click());
+    follow_keyboard(&resp);
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, enabled, on, label));
     let painter = ui.painter_at(rect);
     if resp.hovered() && enabled {
@@ -453,25 +513,37 @@ fn swatch(colour: (u8, u8, u8)) -> egui::Color32 {
 /// The columns of the list: the row is the name (a press selects it), the number of shapes, and the seven boxes.
 fn properties_list(ui: &mut Ui, t: &Tokens, d: &mut PropertiesDialog, table: &[(u8, u8, u8)], seen: &mut Vec<(String, egui::Rect, bool)>) {
     ui.spacing_mut().item_spacing = vec2(4.0, 2.0);
+    let rows = rows_in_view(ui, ROW_PITCH, d.rows.len());
+    // A name box scrolled out of view is not there to hold the keyboard: it asks for it again when it is back.
+    if d.renaming.is_some_and(|at| !rows.contains(&at)) {
+        d.rename_focused = false;
+    }
+    // The header stands right above the first row laid out, so that each row is where it would be with all of them laid out.
+    room_of_rows(ui, ROW_PITCH, rows.start);
     egui::Grid::new("layer_properties_grid").num_columns(9).min_col_width(26.0).spacing(vec2(6.0, 2.0)).show(ui, |ui| {
         for head in ["Name", "#", "Visible", "Print", "Active", "Lock", "Snap", "Glue", "Color"] {
             ui.label(RichText::new(head).font(theme::font(size::LABEL)).color(t.text_dim));
         }
         ui.end_row();
+        ui.skip_ahead_auto_ids(rows.start * IDS_OF_A_ROW);
+        for at in rows.clone() {
             let Some(mut row) = d.rows.get(at).cloned() else { continue };
             let selected = d.selected == Some(at);
             if d.renaming == Some(at) {
+                properties_name_box(ui, d, at, &mut row.name, seen);
             } else {
                 let r = ui.add_sized(
                     [140.0, 22.0],
                     egui::Button::selectable(selected, RichText::new(&row.name).font(theme::font(size::LABEL)).color(t.text)),
                 );
                 seen.push((format!("layers.row.{at}.name"), r.rect, true));
+                follow_keyboard(&r);
                 if r.clicked() {
                     d.selected = Some(at);
                 }
                 if r.double_clicked() {
                     d.selected = Some(at);
+                    d.rename(Some(at));
                 }
             }
             ui.label(RichText::new(row.shapes().to_string()).font(theme::font(size::LABEL)).color(t.text_dim));
@@ -510,7 +582,17 @@ fn properties_list(ui: &mut Ui, t: &Tokens, d: &mut PropertiesDialog, table: &[(
             ui.end_row();
         }
     });
+    room_of_rows(ui, ROW_PITCH, d.rows.len().saturating_sub(rows.end));
 }
 
 /// New..., Remove, Rename..., the question Remove asks, the Layer color row, Transparency and the unreferenced box.
 fn properties_controls(ui: &mut Ui, t: &Tokens, d: &mut PropertiesDialog, table: &[(u8, u8, u8)], seen: &mut Vec<(String, egui::Rect, bool)>) {
+    properties_actions(ui, d, seen);
+    properties_remove_question(ui, t, d, seen);
+    properties_colour_row(ui, t, d, table, seen);
+    properties_transparency(ui, t, d, seen);
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/dialogs/layers/seams.rs"]
+mod seams;

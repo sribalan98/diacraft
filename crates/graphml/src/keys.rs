@@ -1,5 +1,8 @@
 //! The keys of a file: what its data values are called, what they are of and what type they have.
 
+mod domain;
+mod key;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -10,7 +13,8 @@ use crate::notes::{Notes, class};
 use crate::ns::{At, Space};
 use crate::value::{Kind, Value, trimmed, typed};
 
-    fn of(name: &str) -> Option<Domain> {
+pub(crate) use domain::Domain;
+pub(crate) use key::Key;
 
 /// What a key holds beside its texts.
 const KEY_BYTES: usize = 256;
@@ -27,8 +31,6 @@ pub(crate) enum Holds {
     Private,
 }
 
-    domain: Domain,
-    fn is_text_called(&self, name: &str) -> bool {
 /// The keys in the order they are declared.
 #[derive(Default)]
 pub(crate) struct Keys {

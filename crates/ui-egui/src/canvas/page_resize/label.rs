@@ -5,8 +5,7 @@ use diacraft_engine::stencil::Units;
 use diacraft_units::Unit;
 
 use crate::app::DiacraftApp;
-use crate::page_setup::custom_unit;
-
+use crate::dialogs::page_setup::custom_unit;
 
 impl DiacraftApp {
     /// The label of a drag that would make the page on view `width` by `height` inches: in the unit the Custom size boxes read for that page (the page's measurement unit when
@@ -23,5 +22,7 @@ impl DiacraftApp {
 fn words(width: f64, height: f64, unit: Unit) -> String {
     format!("{:.2} × {:.2} {}", unit.from_internal(width), unit.from_internal(height), short_name(unit))
 }
+
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/canvas/page_resize/label/tests.rs"]
 mod tests;

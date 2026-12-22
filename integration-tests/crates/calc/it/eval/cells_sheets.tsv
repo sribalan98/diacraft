@@ -1,0 +1,45 @@
+case	formula	result	number	unit	dim	text
+guard_and_the_wrappers_give_their_argument	GUARD(3.3 cm)	u	1.2992125984251968	CM		
+guard_and_the_wrappers_give_their_argument	GUARD(REF())+1	err				#REF!
+guard_and_the_wrappers_give_their_argument	GUARD(7/0)	err				#DIV/0!
+guard_and_the_wrappers_give_their_argument	SETATREFEVAL(3+4)	n	7.0			
+guard_and_the_wrappers_give_their_argument	SETATREFEXPR()	n	0.0			
+guard_and_the_wrappers_give_their_argument	SETATREFEXPR(2.5 in)	u	2.5	IN		
+guard_and_the_wrappers_give_their_argument	MAX(1.5 in,SETATREFEXPR())	u	1.5	IN		
+guard_and_the_wrappers_give_their_argument	SETATREFEXPR(REF())	err				#REF!
+guard_and_the_wrappers_give_their_argument	GUARD(2)+GUARD(3)	n	5.0			
+arg_and_evalcell	User.Fn	n	6.0			
+arg_and_evalcell	EVALCELL(User.Fn,"Q",5)	n	10.0			
+arg_and_evalcell	EVALCELL(User.Fn,"P",4,"Q",5)	n	20.0			
+arg_and_evalcell	EVALCELL(User.Fn,"q",5)	n	6.0			
+arg_and_evalcell	EVALCELL(User.Fn,"Q")	err				#VALUE!
+arg_and_evalcell	EVALCELL(User.Missing,"Q",1)	err				#REF!
+blob_is_a_value_error	BLOB("QUJD")	err				#VALUE!
+blob_is_a_value_error	BLOB("no base64 here!")	err				#VALUE!
+blob_is_a_value_error	BLOB(12)	err				#VALUE!
+dependson_is_false_and_passes_errors	7+DEPENDSON(Width)	n	7.0			
+dependson_is_false_and_passes_errors	DEPENDSON(Width,REF())	err				#REF!
+dependson_is_false_and_passes_errors	9+DEPENDSON(REF())	err				#REF!
+dependson_is_false_and_passes_errors	DEPENDSON(PinX,PinY)	b				false
+dependson_is_false_and_passes_errors	DEPENDSON(1,,2)	b				false
+getref_getval_and_setf	GetRef(Prop.Q)	t				abc
+getref_getval_and_setf	GetRef(User.Q)*22	n	11.0			
+getref_getval_and_setf	SETF(GetRef(User.Q),5)	n	0.0			
+getref_getval_and_setf	User.Q	n	0.5			
+setatref_reads_its_target_and_ignores_its_second_argument	SETATREF(Prop.Width)	u	1.574803149606299	CM		
+setatref_reads_its_target_and_ignores_its_second_argument	SETATREF(Prop.Width,7/0)	u	1.574803149606299	CM		
+setatref_reads_its_target_and_ignores_its_second_argument	SETATREF(Prop.Width,,1)+5	n	5.0			
+setatref_reads_its_target_and_ignores_its_second_argument	SETATREF(REF(),,1)+5	n	5.0			
+formula_exists_and_local_formula_exists	FORMULAEXISTS(User.Q)	b				true
+formula_exists_and_local_formula_exists	FORMULAEXISTS(User.N)	b				false
+formula_exists_and_local_formula_exists	FORMULAEXISTS(User.V)	b				true
+formula_exists_and_local_formula_exists	FORMULAEXISTS(User.Nothing)	b				false
+formula_exists_and_local_formula_exists	FORMULAEXISTS(FALSE)	b				false
+formula_exists_and_local_formula_exists	LOCALFORMULAEXISTS(User.Q)	b				true
+formula_exists_and_local_formula_exists	LOCALFORMULAEXISTS(User.V)	b				true
+formula_exists_and_local_formula_exists	LOCALFORMULAEXISTS(User.N)	b				false
+userui_works_out_only_the_expression_it_picks	USERUI(0,2,7/0)	n	2.0			
+userui_works_out_only_the_expression_it_picks	USERUI(1,7/0,3)	n	3.0			
+userui_works_out_only_the_expression_it_picks	USERUI(NA(),2,3)	err				#N/A
+userui_works_out_only_the_expression_it_picks	USERUI(5,2,3)	n	3.0			
+userui_works_out_only_the_expression_it_picks	USERUI(1,2)	err				#VALUE!

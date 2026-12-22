@@ -7,9 +7,9 @@ use std::sync::Arc;
 use diacraft_doc::TextPart;
 use diacraft_odg::SaveNote;
 
-use crate::drawing::Drawing;
-use crate::write_core::{open, open_bytes, part, real, shape_mut};
-use crate::write_runs::{id_of, shape, the_shape};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{open, open_bytes, part, real, shape_mut};
+use crate::write::text::write_runs::{id_of, shape, the_shape};
 
 const FIELDS: &str = r#"<text:p>page <text:page-number>3</text:page-number> of <text:page-count>9</text:page-count></text:p><text:p>second</text:p>"#;
 
@@ -18,7 +18,7 @@ fn drawing(inner: &str) -> Drawing {
 }
 
 /// The model's text with `from` in a run of characters replaced by `to`.
-fn retype(o: &mut crate::write_core::Open, from: &str, to: &str) {
+fn retype(o: &mut crate::write::plan::write_core::Open, from: &str, to: &str) {
     let id = id_of(&o.doc);
     let parts: Vec<TextPart> = the_shape(&o.doc)
         .text
@@ -81,7 +81,7 @@ fn a_file_name_field_survives_a_retext_of_its_shape() {
 }
 
 /// The model's text with the field of row `ix` showing `shown`, as a refresh of the fields leaves it.
-fn refreshed(o: &mut crate::write_core::Open, ix: u32, shown: &str) {
+fn refreshed(o: &mut crate::write::plan::write_core::Open, ix: u32, shown: &str) {
     let id = id_of(&o.doc);
     let parts: Vec<TextPart> = the_shape(&o.doc)
         .text
@@ -109,7 +109,7 @@ fn field_rows(d: &diacraft_doc::Document) -> Vec<(u32, String)> {
         .collect()
 }
 
-/// Fix 2: a field whose characters a refresh changed is still a field the model holds (a `fld` and its row), so the save writes its element again with the
+/// R2, fix 2: a field whose characters a refresh changed is still a field the model holds (a `fld` and its row), so the save writes its element again with the
 /// new characters, its attributes as the file had them, and says nothing: a field never loses its element in a save.
 #[test]
 fn a_field_a_refresh_changed_keeps_its_element_with_the_new_characters() {

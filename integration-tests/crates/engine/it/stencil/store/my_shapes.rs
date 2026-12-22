@@ -13,8 +13,11 @@ use diacraft_engine::prefs::{DesktopStore, MemoryStore, MyShapesError, MyShapesF
 use diacraft_testkit::package::Pkg;
 use serde_json::{Value, json};
 
-use crate::stencil_open::{Dir, open, refusal, stencil_builder, stencil_bytes};
+use crate::stencil::store::stencil_open::{Dir, open, refusal, stencil_builder, stencil_bytes};
 use crate::{blank_session, run};
+
+/// A store that cannot do anything.
+struct Failing;
 
 /// A store that reads and refuses every write.
 struct ReadOnly(Arc<MemoryStore>);
@@ -190,9 +193,6 @@ fn v_h3_a_store_that_cannot_be_listed_is_said_in_words() {
     let words = refusal(&mut s, "stencil.my_shapes", json!({}));
     assert!(words.contains("My Shapes could not be listed") && words.contains("the storage is not there"), "{words}");
 }
-
-/// A store that cannot do anything.
-struct Failing;
 
 // ------------------------------------------------------------------------------------------------------------------------------------ V-H4
 
@@ -492,7 +492,7 @@ fn a_folder_store_is_kept_to_the_folders_automation_may_reach() {
     ];
     let before = std::fs::read(outside.join("Pipes.vssx")).unwrap();
     for (id, params) in &calls {
-        let words = file_access::confine(Some(&roots), || s.execute(id, params)).unwrap_err().to_string();
+        let words = file_access::confine_automation(Some(&roots), || s.execute(id, params)).unwrap_err().to_string();
         assert!(words.contains("automation"), "{id} {params}: {words}");
     }
     assert_eq!(std::fs::read(outside.join("Pipes.vssx")).unwrap(), before, "the file is as it was");
@@ -505,15 +505,15 @@ fn a_folder_store_is_kept_to_the_folders_automation_may_reach() {
     let inside = granted.join("My Shapes");
     let mut inner = blank_session();
     inner.set_my_shapes_store(Arc::new(DesktopStore::new(inside.clone())));
-    let made = file_access::confine(Some(&roots), || {
+    let made = file_access::confine_automation(Some(&roots), || {
         inner.execute("master.add_to_my_shapes", &json!({"stencil": "basic", "masters": [star], "to": "favorites"}))
     })
     .unwrap();
     assert_eq!(made["to"], "Favorites.diacraft-stencil");
     assert!(inside.join("Favorites.diacraft-stencil").is_file());
-    assert!(file_access::confine(Some(&roots), || inner.execute("stencil.my_shapes", &json!({}))).is_ok());
+    assert!(file_access::confine_automation(Some(&roots), || inner.execute("stencil.my_shapes", &json!({}))).is_ok());
     let (mut memory, _) = session_with(&[]);
-    let kept = file_access::confine(Some(&roots), || {
+    let kept = file_access::confine_automation(Some(&roots), || {
         memory.execute("master.add_to_my_shapes", &json!({"stencil": "basic", "masters": [star], "to": "favorites"}))
     });
     assert!(kept.is_ok(), "{kept:?}");

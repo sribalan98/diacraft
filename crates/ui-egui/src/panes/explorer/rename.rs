@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::tree::{Line, Node, Tree, full_name};
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The most characters the box takes: the most a name holds.
 const NAME_CHARS: usize = 255;
@@ -78,6 +78,8 @@ impl DiacraftApp {
             self.set_notice(&e.to_string());
         }
     }
+}
+
 fn box_id() -> Id {
     Id::unique("explorer_name_box")
 }
@@ -92,6 +94,4 @@ fn command_for(node: Node, name: &str) -> Option<(&'static str, Value)> {
         Node::Master(id) => ("master.rename", json!({ "master": id, "name": name })),
         Node::Branch(_) | Node::Shapes(_) | Node::Layers(_) | Node::Members { .. } => return None,
     })
-}
-
 }

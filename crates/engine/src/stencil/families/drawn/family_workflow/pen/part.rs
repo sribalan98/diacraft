@@ -1,3 +1,7 @@
+//! One `Geometry` section: a closed filled path, or strokes.
+
+use super::{At, Look, Step};
+
 /// One `Geometry` section: a closed filled path, or strokes.
 #[derive(Clone, Debug)]
 pub(in crate::stencil) struct Part {
@@ -30,4 +34,3 @@ impl Part {
         found
     }
 }
-

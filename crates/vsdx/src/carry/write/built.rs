@@ -1,3 +1,14 @@
+//! What a model carries: the items, and the byte strings they name.
+
+use std::sync::Arc;
+
+use diacraft_opc::xml::{El, Node};
+use diacraft_sheetxml::model::written_len;
+
+use crate::limits::MAX_SOLUTION_PART_BYTES;
+use crate::write::WriteError;
+
+use super::{Blob, PictureItem, PicturePlace, R};
 
 /// The XML items a part may hold with room for the settings beside the items: the container's cap (6 million) less what the settings and the wrapper of a part take.
 const MAX_PART_XML_ITEMS: u64 = (diacraft_container::limits::MAX_XML_NODES as u64) - 100_000;
@@ -18,11 +29,15 @@ pub(crate) struct Built {
     /// Embedded objects ride: a file of an object (an `Object N` entry or folder, its replacement picture, an embedding) is among the parts that ride.
     pub objects: bool,
     /// The picture items.
+    pub(super) pictures: Vec<PictureItem>,
     /// The bytes the items will take, as the writer counts them.
     bytes: u64,
     /// The XML items they will be (elements, attributes, texts).
     nodes: u64,
 }
+
+impl Built {
+    pub(super) fn add(&mut self, item: El) -> R<()> {
         self.bytes = self.bytes.saturating_add(written_len(&item));
         // The part is read by a parser that holds a tree to the items the container allows one: an element, an attribute, a text. A part past them would not read back.
         self.nodes = self.nodes.saturating_add(xml_items(&item));
@@ -46,6 +61,7 @@ pub(crate) struct Built {
     pub(crate) fn name_blobs(&mut self, rels: &[String]) {
         for picture in &self.pictures {
             if let (Some(fragment), Some(rel)) = (picture_fragment(&mut self.items, picture.item), rels.get(picture.blob)) {
+                fragment.set_attr("path", rel);
             }
         }
         for fragment in self.items.iter_mut().filter(|i| matches!(i.attr("kind"), Some("document" | "parts"))).flat_map(|item| {
@@ -81,6 +97,12 @@ impl Built {
         for picture in &self.pictures {
             let Some(name) = part_of(picture.place, &picture.media) else { continue };
             if let Some(fragment) = picture_fragment(&mut self.items, picture.item) {
+                fragment.set_attr("part", &name);
+            }
+        }
+    }
+}
+
 /// How many XML items an element is: itself, each attribute, and each node in it, all the way down. The walk keeps its own stack.
 fn xml_items(el: &El) -> u64 {
     let mut total = 0u64;
@@ -105,3 +127,6 @@ fn picture_fragment(items: &mut [El], at: usize) -> Option<&mut El> {
     })
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/vsdx/src/carry/write/built/tests.rs"]
+mod tests;

@@ -1,31 +1,31 @@
+//! The builder of the licence assembly: each crate's licences, files and texts, and the policy entries used.
+
+use super::{Assembly, Entry, Package, Text, used_in};
+use crate::release::licenses::assemble::inputs::Inputs;
+use crate::release::licenses::assemble::kept::Kept;
+use crate::release::licenses::classify::{class_of_id, classes, squash, standard_text, title};
+use crate::release::licenses::files::{Found, Place, discover, is_notice_name, read_listed};
+use crate::release::licenses::policy::{LISTED_FILES, NATIVE_CODE, REVIEWED_FILES, SKIPPED_FILES};
+use crate::release::licenses::spdx;
+use crate::release::licenses::spdx::Expr;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-
-use super::classify::{class_of_id, classes, squash, standard_text, title};
-use super::files::{Found, Place, discover, is_notice_name, read_listed};
-use super::policy::{LISTED_FILES, NATIVE_CODE, REVIEWED_FILES, SKIPPED_FILES};
-use super::spdx::{self, Expr};
 
 /// The name in `Found::rel` of a text that no file of the crate carries: the standard text of the licence.
 pub const STANDARD: &str = "standard text";
 
-/// A text of a crate that was kept, with the licences it was found to be.
-struct Kept {
-    found: Found,
-    classes: Vec<String>,
-    fn is_unrecognised(&self) -> bool {
-struct Builder<'a> {
-    inputs: &'a Inputs,
-    out: Assembly,
+pub(super) struct Builder<'a> {
+    pub(super) inputs: &'a Inputs,
+    pub(super) out: Assembly,
     /// The squashed text of each registered text, to its place in `out.texts`.
-    keys: BTreeMap<String, usize>,
+    pub(super) keys: BTreeMap<String, usize>,
     /// The entries of the skip and review lists that matched a file.
-    policy_used: BTreeSet<(String, String)>,
+    pub(super) policy_used: BTreeSet<(String, String)>,
 }
 
 impl Builder<'_> {
     /// One crate: its licences chosen, its files found and kept, its texts registered.
-    fn entry_of(&mut self, pkg: &Package) -> Option<Entry> {
+    pub(super) fn entry_of(&mut self, pkg: &Package) -> Option<Entry> {
         let who = format!("{} {}", pkg.name, pkg.version);
         let Some(expression) = pkg.license.clone() else {
             self.out.problems.push(format!("{who}: its manifest has no licence expression"));
@@ -125,7 +125,7 @@ impl Builder<'_> {
                 kept.push(Kept { classes: cs, found });
             } else {
                 self.out.problems.push(format!(
-                    "{who}: {} is {} text, which deny.toml does not allow (if it is not compiled into a program, or is reviewed, say so in xtask/src/licenses/policy.rs)",
+                    "{who}: {} is {} text, which deny.toml does not allow (if it is not compiled into a program, or is reviewed, say so in xtask/src/release/licenses/policy.rs)",
                     found.rel,
                     cs.iter().map(|c| title(c)).collect::<Vec<_>>().join(" and ")
                 ));
@@ -179,11 +179,11 @@ impl Builder<'_> {
     }
 
     /// The lists of `policy.rs`: a native-code crate in a build must be listed, and an entry of a list that matched nothing is stale.
-    fn check_policy_lists(&mut self, native_seen: &BTreeSet<String>, check_stale: bool) {
+    pub(super) fn check_policy_lists(&mut self, native_seen: &BTreeSet<String>, check_stale: bool) {
         for name in native_seen {
             if !NATIVE_CODE.iter().any(|(krate, _)| krate == name) {
                 self.out.problems.push(format!(
-                    "{name}: it compiles C or C++ code into a program; say what it compiles and where its notice is in NATIVE_CODE (xtask/src/licenses/policy.rs)"
+                    "{name}: it compiles C or C++ code into a program; say what it compiles and where its notice is in NATIVE_CODE (xtask/src/release/licenses/policy.rs)"
                 ));
             }
         }
@@ -250,6 +250,4 @@ fn source_link(pkg: &Package) -> String {
 /// The address listed beside a crate: its repository, else where its source is.
 fn link_of(pkg: &Package) -> String {
     pkg.repository.clone().filter(|r| !r.trim().is_empty()).unwrap_or_else(|| source_link(pkg))
-}
-
 }

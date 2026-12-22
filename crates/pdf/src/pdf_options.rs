@@ -1,11 +1,15 @@
+//! What [`export_page`] is asked.
 
 use craft_pdf::write::{self, Metadata, Writer, backend as krilla};
 use diacraft_color::Rgba;
 use diacraft_doc::Document;
+use diacraft_render::export::{ExportError, Exported, PageLayout, TextMode, draw_page_within, export_limits};
 use diacraft_render::{Limits, Renderer};
 use krilla::geom::Size;
 use krilla::page::PageSettings;
 
+use super::Failure;
+use crate::target::PdfTarget;
 
 /// Points to a paper inch: a PDF's own unit.
 pub const POINTS_PER_INCH: f64 = 72.0;
@@ -27,6 +31,7 @@ impl Default for PdfOptions {
         PdfOptions { paper: Some(Rgba::WHITE), text: TextMode::AsText, title: None, compress: true }
     }
 }
+
 /// Writes `page` of `doc` as a one-page PDF.
 ///
 /// The renderer is the caller's: it holds the fonts the text is laid out in and what it keeps between pages. Its paper colour and limits

@@ -131,7 +131,10 @@ fn emit_rounded(points: &[Point], closed: bool, radius: f64, out: &mut BezPath) 
         out.close_path();
     }
 }
+
 /// `path` with every corner between two straight segments rounded to `radius` (`Rounding`), as a frame draws it: for a caller that builds a shape's outline from its rows
 /// (the draw.io file's stencils).
 #[must_use]
 pub fn round_corners(path: &diacraft_geom::kurbo::BezPath, radius: f64) -> diacraft_geom::kurbo::BezPath {
+    round(path, radius)
+}

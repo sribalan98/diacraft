@@ -1,5 +1,15 @@
+//! One field of a set: a `CustProp` element.
+
+use super::{CUST_PROP, MAX_FIELD_CELLS, SetCell, ShapeDataSetsError, attrs_with, element, other_attrs, read_children};
+use crate::parts::package::Kept;
+use crate::sheet::raw::RawElement;
+use std::sync::Arc;
+
 /// The cells of a field, in the order a new field is written in. The cell that is `Verify` on a shape is `Ask` here.
 pub const SET_CELLS: [&str; 10] = ["Label", "Prompt", "Type", "Format", "Value", "SortKey", "Invisible", "Ask", "LangID", "Calendar"];
+
+const ROW_NAME: &str = "rowname";
+
 /// One field of a set: a `CustProp` element.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SetField {
@@ -39,6 +49,8 @@ impl SetField {
     }
 }
 
+impl SetField {
+    pub(super) fn read(el: &RawElement) -> Result<SetField, ShapeDataSetsError> {
         let mut cells = Vec::new();
         let kept = read_children(el, |child| {
             if cells.len() >= MAX_FIELD_CELLS {
@@ -50,7 +62,7 @@ impl SetField {
         Ok(SetField { row: Arc::from(el.attrs.get(ROW_NAME).unwrap_or_default()), cells, kept: Kept { raw: other_attrs(el, &[ROW_NAME]), kept } })
     }
 
+    pub(super) fn write(&self) -> RawElement {
         element(CUST_PROP, attrs_with(&[(ROW_NAME, &self.row)], &self.kept.raw), self.cells.iter().map(SetCell::write).collect(), &self.kept.kept)
     }
 }
-

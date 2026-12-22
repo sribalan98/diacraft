@@ -1,3 +1,8 @@
+use super::Reader;
+use super::styling::styles::Tab;
+use super::values::units::{LenUnit, Length};
+use crate::limits::Limits;
+use std::rc::Rc;
 
 /// **The records of glue DiaCraft's formulas make are not all built before the items are charged** (CodeRabbit s3-05 #2): past the items left the read is refused, with no more records
 /// made than the items pay for and one.
@@ -8,6 +13,12 @@ fn glue_records_past_the_items_left_are_not_all_made_before_the_read_refuses() {
     use diacraft_doc::{Cell as Held, CellName, Document, Page, Row, Section, Shape, SharedVec, Value};
 
     use crate::{LimitKind, Limits};
+
+    let pin = "LOCTOPAR(PNT(Sheet.1!Connections.X1,Sheet.1!Connections.Y1),Sheet.1!EventXFMod,EventXFMod)";
+    let mut target = Shape::new(1);
+    let mut section = Section::new("Connection", None);
+    section.rows.push(Arc::new(Row { ix: Some(0), ..Row::default() }));
+    Arc::make_mut(&mut target.sheet).sections.push(Arc::new(section));
     let mut pages = Vec::new();
     for at in 0..3u32 {
         let mut page = Page::new(at, "Page");
@@ -42,6 +53,8 @@ fn tab(position: f64, unit: LenUnit, alignment: u8) -> Tab {
     Tab { position: Length { inches: position, unit }, alignment }
 }
 
+/// `warn_counted` counts every warning it is given, names a class once whatever the count, and names no class once the report holds its most entries.
+/// A drawing of 100,000 stale items has one line of words.
 #[test]
 fn warnings_counted_at_once_are_all_counted_and_named_once_within_the_report_cap() {
     let limits = Limits { max_report_entries: 2, ..Limits::default() };
@@ -142,6 +155,7 @@ fn every_field_of_a_tab_stop_and_the_length_of_the_list_is_hashed() {
 /// are not walked.
 #[test]
 fn lists_that_collide_are_told_apart_by_comparing_them() {
+    crate::fault::arm_collide(true);
     let limits = Limits::default();
     let mut r = Reader::new(&limits);
     let a = r.shared_tabs(vec![tab(1.0, LenUnit::Cm, 0), tab(2.0, LenUnit::Cm, 2)]);
@@ -164,6 +178,7 @@ fn lists_that_collide_are_told_apart_by_comparing_them() {
     let d = r.shared_tabs(vec![tab(1.0, LenUnit::Cm, 0), tab(2.5, LenUnit::Cm, 2)]);
     let e = r.shared_tabs(vec![tab(1.0, LenUnit::Cm, 0), tab(2.0, LenUnit::In, 2)]);
     assert!(!Rc::ptr_eq(&a, &d) && !Rc::ptr_eq(&a, &e) && !Rc::ptr_eq(&d, &e));
+    crate::fault::arm_collide(false);
 }
 
 /// The formulas parsed since the last charge are paid for, exactly, with the next items taken: each node at 128 bytes and the text twice

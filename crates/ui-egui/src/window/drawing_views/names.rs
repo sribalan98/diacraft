@@ -34,4 +34,5 @@ pub(super) fn fit(name: &str, suffix: &str, room: f32, width: impl Fn(&str) -> f
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/drawing_views/names/tests.rs"]
 mod tests;

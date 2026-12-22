@@ -1,60 +1,39 @@
-//! Re-Layout Page: the shapes of a page placed by the connectors between them, as one edit.
+//! Re-Layout Page: the shapes of a page placed by the connectors between them, as one edit (`docs/commands/diagrams.md` "Re-Layout Page").
 //!
-//! The rules are named here once and in `docs/editing-commands.md` ("Re-Layout Page, Auto Space and page breaks"):
-//!
-//! * [`relayout`] lays out the shapes of the page, or of the shapes named, in the
-//!   style the Re-Layout Page gallery and its Configure Layout dialog choose (a flowchart in four directions, a hierarchy in four directions and three alignments, a compact
-//!   tree in eight, radial, circular), and **writes the choice into the page's own cells, as the reference application does**, so that it rides in a VSDX file and in a
-//!   `.diacraft` one: `PlaceStyle` (the number of the table, [`place_code`]), `AvenueSizeX` and `AvenueSizeY` (the spacing box's "space between shapes", which the
-//!   dialog's one Spacing field sets both of: **ours**, the specifications give the field no cell), `ResizePage`, and what the dialog's other fields hold (`BlockSizeX`,
-//!   `BlockSizeY`, `PlaceDepth`, `PlaceFlip`). A cell that holds what it is given is not written. The routing style is written (`route_style.rs`).
-//! * Our rule, the reference application publishes no algorithm. The layout is `diacraft-layout`'s ([`diacraft_layout`]): the shapes keep their sizes, no
-//!   two boxes overlap, the spaces are at least the page's `AvenueSizeX` and `AvenueSizeY` (along the flow and across it, as the flow's direction says), and the corner of
-//!   the diagram stays where it was. The graph is the shapes and the connectors **glued at both ends** to two of them (a connector glued to a shape inside a group is glued to the
-//!   group). A flow follows the way the connectors point, from the begin to the end.
-//! * **One edit.** The shapes move, the connectors are routed again once (at most [`MAX_CONNECTORS`], refused in words before anything is
-//!   written), the settings are written, and a page that grows (Auto Size, or `ResizePage`) does. A layout that changes nothing is no edit. **What moves with what**: a shape's
-//!   callouts and a container's members go with it (`callouts::followers`); a shape on a locked layer is left where it is, and listed; a shape inside a group is the group's.
-//! * **Apply routing style to connectors** writes the routing style ([`Routing`], `route_style.rs`): the page's cells on a whole page
-//!   (a connector's own cells stay as they are), the connectors' own on a selection. A connector whose route was edited by hand (`ConFixedCode` 3) is routed again
-//!   whatever the box says: a route made by hand for places that are no more is not one a layout can keep.
-//! * Our rule. A connector glued at both ends to two shapes of the scope is **glued again at the pair of connection points that face each other**, as a new connector between
-//!   the shapes would be, so that a flow down the page leaves a shape by its bottom and comes to the next by its top (one walk of the page and one pass over its glue for all of them).
-//!   Rotate Diagram and Flip Diagram glue no end again (`turn.rs`): an end keeps the point or the whole shape it is glued to, as the reference application's readings of them
-//!   say. A layout glues as above: the reference application's case of a layout is not read.
-//! * A page with more than [`MAX_NODES`] shapes to lay out, [`MAX_CONNECTORS`] connectors to route, [`MAX_PAGE_SHAPES`] shapes at its top or [`MAX_GLUE_ROWS`]
-//!   glued ends is **refused in words**, naming the count and the limit and saying to select part of the diagram; nothing is made before the counts are checked. A layout whose
-//!   places would pass `MAX_COORD` is refused too.
-//!
-//! Auto Space and the page breaks are in [`spacing`] and [`breaks`], Auto Align in `align.rs`, Rotate Diagram in `turn.rs`.
+//! [`relayout`] lays the shapes out in the style the gallery and Configure Layout choose, and writes the choice into the page's own cells
+//! ([`place_code`]). The layout is `diacraft-layout`'s ([`diacraft_layout`]):
+//! the reference application publishes no algorithm. The routing style is written (`route_style.rs`), the
+//! connectors are routed again once within ([`MAX_CONNECTORS`]), and a page over a count ([`MAX_NODES`], [`MAX_PAGE_SHAPES`],
+//! [`MAX_GLUE_ROWS`]) is refused in words before anything is made. A connector glued at both ends to shapes of the scope is glued again at the points
+//! that face each other; Rotate Diagram (`turn.rs`) glues no end again. Auto Space is in `spacing.rs`, the page breaks in
+//! `breaks.rs`, Auto Align in `align.rs`.
 
-use std::collections::{HashMap, HashSet};
 pub mod org;
 pub mod org_family;
 pub mod org_group;
-#[cfg(test)]
-mod org_hostile;
 pub mod org_picture;
-#[cfg(test)]
-mod org_review_tests;
 pub mod org_style;
+
+mod align;
+mod breaks;
+mod lanes;
+mod org_locks;
 mod route_style;
 mod scope;
+mod small;
 mod spacing;
-#[cfg(test)]
-mod tests;
 mod turn;
 
 pub use align::{Aligned, autoalign, autoalign_space};
 pub use breaks::{Breaks, MovedOff, move_off_breaks, page_breaks};
-/// For the Kani harnesses of the crate (`crate::kani_proofs`).
-#[cfg(kani)]
-pub(crate) use breaks::{TOUCH as BREAK_TOUCH, off_breaks};
 pub use route_style::Routing;
 pub use scope::{MAX_CONNECTORS, MAX_GLUE_ROWS, MAX_LISTED, MAX_NODES, MAX_PAGE_SHAPES};
 pub use spacing::{Spaced, autospace, set_spacing, spacing_of};
 pub use turn::{DiagramTurned, Way, rotate_diagram};
 
+use std::collections::{HashMap, HashSet};
+
+use crate::error::shown;
 
 use diacraft_doc::{CellAddr, CellEdit, Document, ShapeRef, SheetRef, Value};
 use diacraft_layout::{Align, Direction, Graph, Node, Settings, Side, Style, Work};
@@ -65,18 +44,12 @@ use super::route::P;
 use super::settle::settle_forced;
 use super::{MAX_COORD, Problem, callouts, connectors, page_fit, scan, shapes, write_cells};
 use crate::stencil::number_text;
-
-mod align;
-mod breaks;
-#[cfg(test)]
-mod glue_cost;
-#[cfg(test)]
-mod hostile;
-mod lanes;
 use scope::Scope;
+use small::small;
 
 /// The root style's spacing (`AvenueSizeX` and `AvenueSizeY`: 3/8 inch in a US file, 7.5 millimetres in a metric one), in inches, for a page that holds none.
-pub const DEFAULT_SPACING_INCHES: f64 = 0.375;
+pub(crate) const DEFAULT_SPACING_INCHES: f64 = 0.375;
+
 /// The compact trees, in the order of `PlaceStyle` 7 to 14: down right, right down, right up, up right, up left, left up, left down, down left.
 const COMPACT: [(Side, Side); 8] = [
     (Side::Down, Side::Right),
@@ -110,8 +83,6 @@ pub struct Current {
     pub route: (u8, u8),
 }
 
-/// A cell of a whole number from 0 to 255, or 0.
-fn small(reader: &Reader<'_>, sheet: &SheetRef, name: &str) -> u8 {
 /// What a call asks of [`relayout`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Request {
@@ -163,7 +134,6 @@ pub struct Done {
 /// How the connectors of a layout are glued again: a function of the document, the page and the connectors ([`connectors::reglue_all`]).
 type GlueFn = fn(&mut Document, u32, &[connectors::Reglue]) -> Result<connectors::Reglued, Problem>;
 
-
 /// The layout `PlaceStyle` code of a style (the table).
 pub fn place_code(style: Style) -> u8 {
     match style {
@@ -175,7 +145,7 @@ pub fn place_code(style: Style) -> u8 {
         },
         Style::Radial => 3,
         Style::Circular => 6,
-        Style::CompactTree { run, level } => 7 + COMPACT.iter().position(|c| *c == (run, level)).map_or(0, |i| i as u8),
+        Style::CompactTree { run, level } => 7 + COMPACT.iter().position(|c| *c == (run, level)).map_or(0, |i| u8::try_from(i).unwrap_or(0)),
         Style::Hierarchy(dir, align) => {
             let base = match dir {
                 Direction::TopToBottom => 16,
@@ -253,7 +223,7 @@ fn side_name(side: Side) -> &'static str {
 }
 
 /// The name of a style's direction, as the command spells it; `None` for the styles with none (radial, circular).
-pub fn direction_name(style: Style) -> Option<String> {
+pub(crate) fn direction_name(style: Style) -> Option<String> {
     match style {
         Style::Flowchart(dir) | Style::Hierarchy(dir, _) => Some(flow_name(dir).to_owned()),
         Style::CompactTree { run, level } => Some(format!("{}_{}", side_name(run), side_name(level))),
@@ -262,7 +232,7 @@ pub fn direction_name(style: Style) -> Option<String> {
 }
 
 /// The name of a hierarchy's alignment; `None` for any other style.
-pub fn alignment_name(style: Style) -> Option<&'static str> {
+pub(crate) fn alignment_name(style: Style) -> Option<&'static str> {
     match style {
         Style::Hierarchy(_, Align::Start) => Some("start"),
         Style::Hierarchy(_, Align::Center) => Some("center"),
@@ -304,10 +274,11 @@ pub fn choose(kind: Option<&str>, direction: Option<&str>, alignment: Option<&st
         return Err("`alignment` is for a hierarchy: a parent over its children, at the start, the middle or the end of them".to_owned());
     }
     if direction.is_some() && !matches!(kind, "flowchart" | "hierarchy" | "compact_tree") {
-        return Err(format!("`direction` is for a flowchart, a hierarchy or a compact tree; a {kind} layout has none"));
+        return Err(format!("`direction` is for a flowchart, a hierarchy or a compact tree; a {} layout has none", shown(kind)));
     }
     let flow = |text: Option<&str>, kept: Option<Direction>| match text {
-        Some(t) => parse_flow(t).ok_or_else(|| format!("`direction` {t:?} is not one of top_to_bottom, bottom_to_top, left_to_right, right_to_left")),
+        Some(t) => parse_flow(t)
+            .ok_or_else(|| format!("`direction` \"{}\" is not one of top_to_bottom, bottom_to_top, left_to_right, right_to_left", shown(t))),
         None => Ok(kept.unwrap_or(Direction::TopToBottom)),
     };
     match kind {
@@ -319,7 +290,7 @@ pub fn choose(kind: Option<&str>, direction: Option<&str>, alignment: Option<&st
             let (kept_dir, kept_align) = if let (true, Style::Hierarchy(d, a)) = (same, current) { (Some(d), Some(a)) } else { (None, None) };
             let align = match alignment {
                 Some(t) => parse_alignment(t)
-                    .ok_or_else(|| format!("`alignment` {t:?} is not one of start, center, end (or left, middle, right, top, bottom)"))?,
+                    .ok_or_else(|| format!("`alignment` \"{}\" is not one of start, center, end (or left, middle, right, top, bottom)", shown(t)))?,
                 None => kept_align.unwrap_or(Align::Center),
             };
             Ok(Style::Hierarchy(flow(direction, kept_dir)?, align))
@@ -337,10 +308,8 @@ pub fn choose(kind: Option<&str>, direction: Option<&str>, alignment: Option<&st
         }
         "radial" => Ok(Style::Radial),
         "circular" => Ok(Style::Circular),
-        other => Err(format!("`style` {other:?} is not one of flowchart, hierarchy, compact_tree, radial, circular")),
+        other => Err(format!("`style` \"{}\" is not one of flowchart, hierarchy, compact_tree, radial, circular", shown(other))),
     }
-}
-
 }
 
 /// What the cells of page `page` say of its layout.
@@ -381,7 +350,7 @@ fn graph_of(scope: &Scope) -> (Graph, Vec<u32>) {
     (Graph { nodes, edges }, ids)
 }
 
-/// Lays out the shapes (see the module documentation) → what was done. `ids` are the shapes to lay out (`None`: the page).
+/// Lays out the shapes → what was done. `ids` are the shapes to lay out (`None`: the page).
 pub fn relayout(doc: &mut Document, page: u32, ids: Option<&[u32]>, req: &Request) -> Result<Done, Problem> {
     let before = doc.clone();
     let scope = scope::read(doc, page, ids)?;
@@ -591,3 +560,23 @@ fn grow(doc: &mut Document, page: u32, moved: &[u32], req: &Request) -> Result<b
     let by_cell = wanted && page_fit::enlarge_page(doc, page, moved)?;
     Ok(by_size || by_cell)
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/draw/relayout/glue_cost.rs"]
+mod glue_cost;
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/draw/relayout/hostile.rs"]
+mod hostile;
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/draw/relayout/org_hostile.rs"]
+mod org_hostile;
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/draw/relayout/org_review_tests.rs"]
+mod org_review_tests;
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/draw/relayout/tests.rs"]
+mod tests;

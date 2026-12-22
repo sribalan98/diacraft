@@ -27,6 +27,7 @@ polygon_harnesses! {
     a_section_of_four_steps_is_a_polygon_when_a_close_follows_two_lines_since_the_last_move: 4,
     a_section_of_five_steps_is_a_polygon_when_a_close_follows_two_lines_since_the_last_move: 5,
 }
+
 /// A step of four kinds: a move, a line, a close and a curve.
 fn step(kind: u8) -> Step {
     match kind {
@@ -46,4 +47,3 @@ fn closes_after_two_lines(kinds: &[u8]) -> bool {
         }
     })
 }
-

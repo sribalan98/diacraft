@@ -9,7 +9,7 @@ The View tab changes how you see the drawing, not the drawing itself: what the d
 
 ## Export {#export}
 
-[Picture](ctl:ExportPicture) saves the page on view as a PNG, SVG or PDF file, as Export in the File view does. The button beside it, which would make the pages into a slide presentation, is not available yet.
+[Picture](ctl:ExportPicture) saves the page on view as a PNG, SVG or PDF file, as Export in the File view does. The button beside it is greyed, and its tip says "Not available yet": DiaCraft does not make the pages into a slide presentation.
 
 ## Views {#views}
 
@@ -31,8 +31,8 @@ The View tab changes how you see the drawing, not the drawing itself: what the d
 
 ## Window {#window}
 
-[New Window](ctl:WindowNew) opens another window of the drawing, and [Switch Windows](ctl:WindowSwitchWindowsMenuWord) lists the windows and shows the one you choose. See [Open a drawing in several windows](topic:windows-of-a-drawing). **Arrange All** and **Cascade** are not available yet: the windows show one at a time, as tabs.
+[New Window](ctl:WindowNew) opens another window of the drawing, and [Switch Windows](ctl:WindowSwitchWindowsMenuWord) lists the windows and shows the one you choose. See [Open a drawing in several windows](topic:windows-of-a-drawing). **Arrange All** and **Cascade** are greyed, and their tip says "Not available yet": the windows show one at a time, as tabs.
 
 ## Macros {#not-yet}
 
-**Macros** is not available yet: DiaCraft does not run the macros or add-ons a drawing holds. [Add-Ons](ctl:AddOnsMenu) opens [Extras](ctl:AddOnsExtras), with [Array Shapes...](ctl:ArrayShapes) and [Move Shapes...](ctl:MoveShapes): see [Array shapes and move them by distance](topic:array-and-move-shapes).
+**Macros** is greyed, and its tip says "Not available yet": DiaCraft does not run the macros or add-ons a drawing holds. [Add-Ons](ctl:AddOnsMenu) opens [Extras](ctl:AddOnsExtras), with [Array Shapes...](ctl:ArrayShapes) and [Move Shapes...](ctl:MoveShapes): see [Array shapes and move them by distance](topic:array-and-move-shapes).

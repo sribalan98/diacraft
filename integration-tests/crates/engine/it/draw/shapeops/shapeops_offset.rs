@@ -11,7 +11,7 @@ use diacraft_engine::Session;
 use kurbo::{BezPath, ParamCurve, ParamCurveNearest, PathEl, Point};
 use serde_json::{Value as Json, json};
 
-use crate::shapeops::{
+use crate::draw::shapeops::shapeops::{
     Build, assert_near, assert_points, assert_unchanged, at, built, doc, error_of, flag_of, ids, line, local, near, num, page_points, pose_map, put,
     rect, row_types, section_count, session_with, top,
 };

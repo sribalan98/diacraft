@@ -1,4 +1,4 @@
-//! Where a language's dictionary comes from and whether it is ready (design 7.6).
+//! Where a language's dictionary comes from and whether it is ready.
 //!
 //! craft-proof looks for a language's dictionary in the person's folder, then among the registered pairs, then in the packs that ship with the program, then in the
 //! system's folders. English reads the person's folder, a registered pair, the SCOWL dictionary built in, then the system's and the built-in list. [`Sources`] keeps what
@@ -7,13 +7,16 @@
 
 mod import;
 mod shipped;
+mod source;
+
+pub use shipped::{installed_packs_dir, packs_beside};
+pub use source::Source;
+
 /// Why [`Sources::register`] refused a pair.
 pub use craft_proof::RegisterError;
-
 pub use import::{
     ImportError, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_DICTIONARY_FILE, MAX_IMPORT_PAIRS, Pair, import_archive, language_of_stem, pair,
 };
-
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -24,8 +27,6 @@ use diacraft_doc::lang::Tag;
 
 use crate::budget::MAX_DOC_LANGUAGES;
 use crate::english::English;
-
-pub use shipped::{installed_packs_dir, packs_beside};
 
 /// The memory the dictionaries craft-proof loads may take on a desktop, estimated as six times their files.
 pub const DICT_BUDGET_DESKTOP: u64 = 256 << 20;
@@ -287,7 +288,6 @@ impl Sources {
         states
     }
 
-
     /// The estimated memory of the loaded dictionaries: what craft-proof counts against its budget, and the files it does not count (the languages with a slot of
     /// their own, and the English Hunspell dictionaries), six bytes for each byte of file.
     pub fn memory_estimate(&self) -> u64 {
@@ -299,9 +299,6 @@ impl Sources {
             _ => None,
         });
         uncounted.fold(craft_proof::memory_estimate(), u64::saturating_add)
-    }
-}
-
     }
 }
 

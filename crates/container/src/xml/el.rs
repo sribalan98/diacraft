@@ -1,3 +1,6 @@
+//! An element: its name as written, its attributes in the order written, and its children in order.
+
+use super::Node;
 
 /// An element: its name as written, its attributes in the order written, and its children in order.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -10,6 +13,9 @@ pub struct El {
     /// The children, in order: elements, text (whitespace between elements included), and the rest.
     pub children: Vec<Node>,
 }
+
+/// A parsed document: its root element, which holds the rest. [`parse`](crate::xml::parse) gives one, and [`to_bytes`](crate::xml::to_bytes) writes one back.
+pub type Tree = El;
 
 impl El {
     /// The part of the name before the first colon, or nothing.
@@ -41,6 +47,14 @@ impl El {
             .map(|(_, v)| v.as_str())
     }
 
+    /// Sets the attribute `name`, in its place if the element has it, else last.
+    pub fn set_attr(&mut self, name: &str, value: &str) {
+        match self.attrs.iter_mut().find(|(k, _)| k == name) {
+            Some(slot) => slot.1 = value.to_owned(),
+            None => self.attrs.push((name.to_owned(), value.to_owned())),
+        }
+    }
+
     /// The child elements, in order.
     pub fn elements(&self) -> impl Iterator<Item = &El> {
         self.children.iter().filter_map(|n| match n {
@@ -69,3 +83,16 @@ impl El {
         }
         out
     }
+
+    /// The text of the element when it holds text and nothing else: no attribute (a namespace declaration is one) and no child but text and CDATA.
+    pub fn plain_text(&self) -> Option<String> {
+        if !self.attrs.is_empty() || !self.children.iter().all(|n| matches!(n, Node::Text(_) | Node::CData(_))) {
+            return None;
+        }
+        Some(self.text())
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/container/src/xml/el/tests.rs"]
+mod tests;

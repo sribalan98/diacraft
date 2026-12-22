@@ -14,11 +14,11 @@ use std::sync::Arc;
 use diacraft_doc::{Rule, RuleSet};
 
 /// The `NameU` of the DiaCraft Rule Set.
-pub const DIACRAFT_SET: &str = "DiaCraft";
+pub(crate) const DIACRAFT_SET: &str = "DiaCraft";
 /// The `NameU` of the rule of the DiaCraft Rule Set that code serves.
-pub const OVERLAP_RULE: &str = "OverlappingShapes";
+const OVERLAP_RULE: &str = "OverlappingShapes";
 /// The `NameU` of the Flowchart Rule Set.
-pub const FLOWCHART_SET: &str = "Flowchart";
+pub(crate) const FLOWCHART_SET: &str = "Flowchart";
 
 /// The name of a rule set as the reference's Rules to Check list shows it.
 const FLOWCHART_NAME: &str = "Flowchart Rule Set";
@@ -63,6 +63,7 @@ fn on_page(inner: &str) -> String {
 
 /// The Flowchart Rule Set: 11 rules, active.
 #[must_use]
+#[expect(clippy::too_many_lines, reason = "rule table: one arm or row per rule")]
 pub fn flowchart() -> RuleSet {
     let (fc, se, dec) = (flowchart_shape(), start_end(), decision());
     let rules = vec![
@@ -189,6 +190,6 @@ pub fn diacraft() -> RuleSet {
 
 /// Whether a rule is the one code serves: `OverlappingShapes` of the DiaCraft Rule Set, found by the two `NameU`s.
 #[must_use]
-pub fn is_overlap(set: &RuleSet, rule: &Rule) -> bool {
+pub(crate) fn is_overlap(set: &RuleSet, rule: &Rule) -> bool {
     &*set.name_u == DIACRAFT_SET && &*rule.name_u == OVERLAP_RULE
 }

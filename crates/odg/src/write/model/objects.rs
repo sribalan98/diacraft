@@ -1,24 +1,20 @@
-//! A VSDX OLE object written as an ODF object frame (the native-format design's §4.5, Owner 9).
+//! A VSDX OLE object written as an ODF object frame.
 //!
-//! A shape of a drawing that came from a VSDX file is a **carried object** when all four hold: its `ForeignType` is `Object`; its `Rel` names an internal `oleObject` relationship from the
-//! page's part; the target part is a compound file; and the relationship part beside it names exactly one internal picture, whose bytes (the shape's replacement picture, which the VSDX
-//! reader loaded) are one of the pictures DiaCraft tells by their bytes. It is then written as the frame R20 describes: **`draw:object-ole`** with `xlink:href="./Object N"`, the three link
-//! attributes and `draw:class-id` (the compound file's class, bare, left out when null), then **`draw:image`** naming `./ObjectReplacements/Object N`; and the package gets the two entries
-//! of R21: `Object N`, the part's bytes unchanged, typed `application/vnd.sun.star.oleobject`, and `ObjectReplacements/Object N`, the replacement picture's bytes unchanged, typed by what
-//! the picture is. N is the lowest number above every `Object N` in use. Nothing is written for `ShowAsIcon` or a draw aspect: the attributes of the `ForeignData` other than the type
-//! are the shape's tier 2.
+//! A shape from a VSDX file is a carried object when the four conditions hold: its `ForeignType` is `Object`, its `Rel` names an internal
+//! `oleObject` part, that part is a compound file, and the one picture beside it is one DiaCraft tells by its bytes. Before the splice, [`carry`]
+//! rewrites each such shape of the model as the frame an `.odg` reader would have made of it (`draw:object-ole` and `draw:image`), adds
+//! the two entries (`Object N` and `ObjectReplacements/Object N`, N the lowest number above every one in use), and takes out the VSDX parts it
+//! carried. `ShowAsIcon` and the draw aspect are not written.
 //!
-//! This is done to the **model** before the splice (the frame is the shape's own kept markup, which the new-shape path writes back, and the entries are package entries of the model's):
-//! [`carry`] gives the model with each such shape rewritten as the object frame an `.odg` reader would have made of it, and with the VSDX parts it carried taken out. **An object that is not
-//! carried is left as it is**, and the plan refuses it in words, as it refuses every VSDX part an `.odg` has no place for yet. Every object looked at is a step, charged
-//! before it is looked at; the walk of a page's shapes is bounded by the model's own depth.
+//! An object that is not carried is left as it is, and the plan refuses it in words. Every object looked at is a step charged first, and the walk of
+//! a page's shapes is bounded by the model's depth.
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use diacraft_doc::{Document, Format, MAX_SHAPE_DEPTH, Part, PartRole, RawAttrs, RawElement, RawNode, Shape, ShapeList, ShapeType};
 
-use crate::picturetype::picture_kind;
+use crate::package::picturetype::picture_kind;
 use crate::write::{WriteError, WriteWork};
 
 /// The media type R21 gives an object entry.
@@ -281,7 +277,5 @@ pub(super) fn without_carried(doc: &Document, work: &mut WriteWork) -> Result<Op
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/model/objects/tests.rs"]
+mod tests;

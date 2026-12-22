@@ -1,3 +1,4 @@
+//! One row of a master's shortcut menu.
 
 /// What choosing a shortcut-menu item does. Each is one of the shared typed behaviours: no formula of a file is worked out.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,3 +53,8 @@ pub(crate) struct Item {
 
 impl Item {
     /// The item carries a mark when the shape is dropped (the radio item chosen, or a switch that is on).
+    pub(in crate::stencil::families::tables::family_extras) const fn marked(mut self) -> Item {
+        self.checked = true;
+        self
+    }
+}

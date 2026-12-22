@@ -135,6 +135,7 @@ fn a_flipped_and_turned_shape_is_read_as_the_turn_written_and_a_flip() {
 
 #[test]
 fn a_turned_shape_is_written_in_libreoffices_form() {
+    assert_eq!(turned(0.5235987755982988, 5.0 / 2.54, 10.0 / 2.54, LenUnit::Cm).as_deref(), Some("rotate (0.5235987755982988) translate (5cm 10cm)"));
     assert_eq!(turned(f64::NAN, 1.0, 1.0, LenUnit::Cm), None);
     assert!(has_more_than_a_turn(&parse_terms("skewX (1) translate (1cm 1cm)").unwrap()));
     assert!(!has_more_than_a_turn(&parse_terms("rotate (1) translate (1cm 1cm)").unwrap()));

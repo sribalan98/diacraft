@@ -142,6 +142,11 @@ fn rect(r: Bytes, at: usize) -> Option<[f64; 4]> {
     Some([f64::from(r.i16(at + 6)?), f64::from(r.i16(at + 4)?), f64::from(r.i16(at + 2)?), f64::from(r.i16(at)?)])
 }
 
+/// A rectangle stored left, top, right, bottom in file order.
+fn ltrb(r: Bytes, at: usize) -> Option<[f64; 4]> {
+    Some([f64::from(r.i16(at)?), f64::from(r.i16(at + 2)?), f64::from(r.i16(at + 4)?), f64::from(r.i16(at + 6)?)])
+}
+
 fn record(g: &mut Gdi, cv: &mut Canvas, func: u16, r: Bytes) {
     if state(g, cv, func, r) || objects(g, func, r) || shapes(g, cv, func, r) || other(g, cv, func, r) {
         return;
@@ -223,7 +228,7 @@ fn objects(g: &mut Gdi, func: u16, r: Bytes) -> bool {
         0x02FC => brush(g, r),
         0x02FB => font(g, r),
         // A pattern brush is not drawn (the fill that uses it is reported); a region and a palette are taken as objects that are not drawn with.
-        0x0142 => g.create_next(Obj::Brush(Rc::new(Brush::Unsupported))),
+        0x0142 | 0x01F9 => g.create_next(Obj::Brush(Rc::new(Brush::Unsupported))),
         0x06FF | 0x00F7 => g.create_next(Obj::Other),
         _ => return false,
     }
@@ -294,7 +299,7 @@ fn shapes(g: &mut Gdi, cv: &mut Canvas, func: u16, r: Bytes) -> bool {
     match func {
         0x0214 => {
             if let Some(p) = yx(r, 6) {
-                g.move_to(p)
+                g.move_to(cv, p)
             }
         }
         0x0213 => {
@@ -370,7 +375,7 @@ fn ext_text_out(g: &mut Gdi, cv: &mut Canvas, r: Bytes) {
     }
     let has_rect = options & 0x6 != 0;
     let rect_at = 14usize;
-    let rect = if has_rect { crate::wmf::rect(r, rect_at) } else { None };
+    let rect = if has_rect { ltrb(r, rect_at) } else { None };
     let text_at = if has_rect { rect_at + 8 } else { rect_at };
     let Some(bytes) = r.slice(text_at, n) else { return };
     // The string is in single bytes (a code page; Latin-1 here), padded to a word.
@@ -387,7 +392,7 @@ fn ext_text_out(g: &mut Gdi, cv: &mut Canvas, r: Bytes) {
     }
 }
 
-/// `META_DIBBITBLT` and `META_DIBSTRETCHBLT`: a raster operation, the source and destination rectangles in 16 bits, then a packed bitmap
+/// `META_DIBBITBLT` and `META_DIBSTRETCHBLT`: a raster operation, the source and destination rectangles in 16 bits, then a packed bitmap.
 /// A `DIBBITBLT` with no bitmap fills nothing here.
 fn dib_blit(g: &mut Gdi, cv: &mut Canvas, r: Bytes, stretch: bool) {
     let Some(rop) = r.u32(6) else { return };
@@ -446,4 +451,5 @@ fn dib_blit(g: &mut Gdi, cv: &mut Canvas, r: Bytes, stretch: bool) {
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/wmf/kani_k4.rs"]
 mod kani_k4;

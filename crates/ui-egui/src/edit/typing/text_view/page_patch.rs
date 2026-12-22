@@ -1,9 +1,24 @@
+//! A patch of the page.
+
+use diacraft_render::{Renderer, View};
+use egui::{Pos2, Rect, pos2};
+use kurbo::{Affine, Rect as PaperRect};
+
+use super::{Board, Drawn, Under, texture_pixels, upload};
+
 /// How far past what it covers the page under the editor is drawn, in points.
 const UNDER_MARGIN: f32 = 6.0;
+
 /// A patch of the page. The open editor also needs the shapes in front of its text on a separate texture.
 #[derive(Default)]
+pub(super) struct PagePatch {
+    under: Option<Drawn>,
+    pub(super) foreground: Option<Drawn>,
+}
+
 impl PagePatch {
     /// Draws the page under `under` and paints paper, grid and that picture there.
+    pub(super) fn paint(&mut self, board: &Board, under: &Under, renderer: &mut Renderer) {
         let Board { painter, t, cx, frame, grid } = board;
         let ctx = painter.ctx();
         let PaperRect { x0: l, y0: b, x1: r, y1: top } = under.covered;
@@ -47,4 +62,3 @@ impl PagePatch {
         }
     }
 }
-

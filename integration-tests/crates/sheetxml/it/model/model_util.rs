@@ -22,6 +22,8 @@ impl Packed {
         out.extend(self.masters.iter().map(Vec::as_slice));
         out
     }
+}
+
 /// The limits a native part is parsed at: the container's depth ceiling, not the default 200.
 pub fn native_limits() -> XmlLimits {
     XmlLimits { max_depth: XML_DEPTH_CEILING, ..XmlLimits::default() }
@@ -29,8 +31,6 @@ pub fn native_limits() -> XmlLimits {
 
 pub fn bytes_of_el(e: &El) -> Vec<u8> {
     to_bytes(e, &[], &[], true).unwrap()
-}
-
 }
 
 pub fn pack_encoded(e: &Encoded, blobs: MemBlobs) -> Packed {

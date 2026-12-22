@@ -1,15 +1,15 @@
-//! The media type of an EMF picture (owner ruling C2, 2026-11-17): a picture the writer writes is typed `image/emf` ([RFC 7903](https://www.rfc-editor.org/rfc/rfc7903.html),
+//! The media type of an EMF picture: a picture the writer writes is typed `image/emf` ([RFC 7903](https://www.rfc-editor.org/rfc/rfc7903.html),
 //! read 2026-11-17), in a package's manifest row, as `draw:mime-type` of a flat document's inline picture and in the conversion of a
 //! package to a flat document when its manifest does not say; **a row or an attribute of a file that says `image/x-emf` is kept as the file has it**, and the reader takes
 //! both, since it judges a picture by its bytes.
 
 use diacraft_odg::{Form, Limits, OriginalPackage, WriteOptions, read, write_with};
 
-use crate::build::{DRAWING, files, manifest, page, shapes, write};
-use crate::flat::{Flat, base64_lines};
-use crate::flat_write::text_of;
-use crate::write_core::{move_by, open_bytes, part_bytes};
-use crate::write_picture::{manifest_rows, named, picture, pictures_of, save};
+use crate::package::flat::{Flat, base64_lines};
+use crate::package::flat_write::text_of;
+use crate::support::build::{DRAWING, files, manifest, page, shapes, write};
+use crate::write::package::write_picture::{manifest_rows, named, picture, pictures_of, save};
+use crate::write::plan::write_core::{move_by, open_bytes, part_bytes};
 
 /// An enhanced metafile as far as the reader looks: 40 bytes, ` EMF`, and more.
 fn emf(fill: u8) -> Vec<u8> {
@@ -70,7 +70,7 @@ fn a_new_emf_row_says_image_emf_and_the_row_the_file_has_that_says_image_x_emf_i
     // A new EMF picture in the same save as another edit: its row says `image/emf`, and the old row is still the file's.
     let mut o = open_bytes(bytes);
     let id = o.index.next_id(0).unwrap();
-    crate::write_new::push_shape(&mut o.doc, picture(id, "Picture.1", (2.0, 12.0, 3.0, 2.0), &emf(2)));
+    crate::write::shapes::write_new::push_shape(&mut o.doc, picture(id, "Picture.1", (2.0, 12.0, 3.0, 2.0), &emf(2)));
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
     let mut pictures = pictures_of(&saved.bytes);
     pictures.sort();
@@ -131,11 +131,11 @@ fn a_flat_document_keeps_the_x_emf_type_of_an_inline_emf_through_an_unrelated_ed
     let picture_frame = format!(
         "<draw:frame draw:name=\"E0\" svg:x=\"1cm\" svg:y=\"4cm\" svg:width=\"3cm\" svg:height=\"2cm\"><draw:image draw:mime-type=\"image/x-emf\"><office:binary-data>{inline}</office:binary-data></draw:image></draw:frame>"
     );
-    let drawing = crate::drawing::Drawing::a4().page(&format!("{}{picture_frame}", shapes(1)));
+    let drawing = crate::support::drawing::Drawing::a4().page(&format!("{}{picture_frame}", shapes(1)));
     let mut o = open_bytes(Flat::of(&drawing).bytes());
     let id = named(&o.doc, "s1").id;
     move_by(&mut o.doc, 0, id, 1.0, 0.0);
-    let saved = crate::flat_write::save(&o.doc, &o.bytes, &o.index).unwrap();
+    let saved = crate::package::flat_write::save(&o.doc, &o.bytes, &o.index).unwrap();
     assert!(saved.edited);
     let text = text_of(&saved.bytes);
     assert!(text.contains("<draw:image draw:mime-type=\"image/x-emf\">") && !text.contains("image/emf"), "{text}");
@@ -147,7 +147,7 @@ fn flat_with_inline_emf(media: &str) -> Vec<u8> {
     let picture_frame = format!(
         "<draw:frame draw:name=\"E0\" svg:x=\"1cm\" svg:y=\"4cm\" svg:width=\"3cm\" svg:height=\"2cm\"><draw:image draw:mime-type=\"{media}\"><office:binary-data>{inline}</office:binary-data></draw:image></draw:frame>"
     );
-    Flat::of(&crate::drawing::Drawing::a4().page(&format!("{}{picture_frame}", shapes(1)))).bytes()
+    Flat::of(&crate::support::drawing::Drawing::a4().page(&format!("{}{picture_frame}", shapes(1)))).bytes()
 }
 
 /// **An unedited flat file with an inline EMF typed `image/x-emf` saves as the same bytes**, said no edit, and so does the second save of it (the type
@@ -156,10 +156,10 @@ fn flat_with_inline_emf(media: &str) -> Vec<u8> {
 fn an_unedited_flat_file_with_an_inline_x_emf_saves_as_the_same_bytes() {
     let bytes = flat_with_inline_emf("image/x-emf");
     let o = open_bytes(bytes.clone());
-    let saved = crate::flat_write::save(&o.doc, &o.bytes, &o.index).unwrap();
+    let saved = crate::package::flat_write::save(&o.doc, &o.bytes, &o.index).unwrap();
     assert!(!saved.edited, "no edit");
     assert_eq!(saved.bytes, bytes, "the input, byte for byte");
-    let again = crate::flat_write::save(&o.doc, &saved.bytes, &saved.index).unwrap();
+    let again = crate::package::flat_write::save(&o.doc, &saved.bytes, &saved.index).unwrap();
     assert!(!again.edited && again.bytes == bytes, "and so is the second save");
 }
 
@@ -167,11 +167,11 @@ fn an_unedited_flat_file_with_an_inline_x_emf_saves_as_the_same_bytes() {
 /// reader gives it back as a picture the writer would write as it is (by its bytes, whatever the type), and a save of what was read changes nothing.
 #[test]
 fn a_flat_drawing_with_a_new_emf_saved_reopened_and_saved_again_is_no_edit_and_the_same_bytes() {
-    let drawing = crate::drawing::Drawing::a4().page(&shapes(1));
+    let drawing = crate::support::drawing::Drawing::a4().page(&shapes(1));
     let mut o = open_bytes(Flat::of(&drawing).bytes());
     let id = o.index.next_id(0).unwrap();
-    crate::write_new::push_shape(&mut o.doc, picture(id, "Picture.1", (2.0, 12.0, 3.0, 2.0), &emf(2)));
-    let saved = crate::flat_write::save(&o.doc, &o.bytes, &o.index).unwrap();
+    crate::write::shapes::write_new::push_shape(&mut o.doc, picture(id, "Picture.1", (2.0, 12.0, 3.0, 2.0), &emf(2)));
+    let saved = crate::package::flat_write::save(&o.doc, &o.bytes, &o.index).unwrap();
     assert!(saved.edited);
     let text = text_of(&saved.bytes);
     assert!(text.contains("<draw:image draw:mime-type=\"image/emf\">") && !text.contains("x-emf"), "{text}");
@@ -189,9 +189,9 @@ fn a_flat_drawing_with_a_new_emf_saved_reopened_and_saved_again_is_no_edit_and_t
         (Some("EnhMetaFile"), Some((emf(2), "image/emf".to_owned()))),
         "read back as the EMF it is, typed as written"
     );
-    let second = crate::flat_write::save(&reopened.doc, &reopened.bytes, &reopened.index).unwrap();
+    let second = crate::package::flat_write::save(&reopened.doc, &reopened.bytes, &reopened.index).unwrap();
     assert!(!second.edited, "the second save is no edit");
     assert_eq!(second.bytes, saved.bytes, "and the same bytes");
-    let third = crate::flat_write::save(&reopened.doc, &second.bytes, &second.index).unwrap();
+    let third = crate::package::flat_write::save(&reopened.doc, &second.bytes, &second.index).unwrap();
     assert!(!third.edited && third.bytes == saved.bytes, "and so is the third");
 }

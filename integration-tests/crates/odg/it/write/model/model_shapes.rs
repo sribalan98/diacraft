@@ -1,15 +1,15 @@
-//! The shapes of a model written from nothing (`write_with(doc, None, ..)`): each refusal of the new-shape path that left, closed, and read back through the real reader.
+//! The shapes of a model written from nothing (`write_with(doc, None, ..)`): each refusal of the new-shape path that an earlier writer left, closed, and read back through the real reader.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Document, Row, Section, Shape, Value};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::model_write::blank;
-use crate::write_new::{connector, glue, push_shape};
+use crate::write::model::document::model_write::blank;
+use crate::write::shapes::write_new::{connector, glue, push_shape};
+
 /// A `Connection` row: its `IX`, and each cell's name, formula and number, in name order.
 type Point = (Option<u32>, Vec<(String, Option<String>, Option<f64>)>);
-
 
 /// The drawing `doc` written from the model alone and read again, with the bytes and the classes of the notes.
 fn round(doc: &Document) -> (Document, Vec<u8>, Vec<&'static str>) {
@@ -146,12 +146,12 @@ fn points_of(shape: &Shape) -> Vec<Point> {
         .collect()
 }
 
-/// **The writer's half of **: a new line's own `Connection` rows (by formula and by number, with a way out and a type) and a rectangle's `Angle` formula that comes to 0
+/// **The writer's half**: a new line's own `Connection` rows (by formula and by number, with a way out and a type) and a rectangle's `Angle` formula that comes to 0
 /// ride in DiaCraft's data on the shapes' styles and come back as they were; the `draw:line` is still a line, with no glue point of its own for other programs.
 #[test]
 fn a_new_line_s_connection_rows_and_an_angle_formula_of_0_come_back_as_they_were() {
     let mut doc = blank(0);
-    let mut line = crate::write_new::a_line(5);
+    let mut line = crate::write::shapes::write_new::a_line(5);
     let c = |f: Option<&str>, v: &str| Cell::read(f, Some(v), None, None, &mut 1_000);
     let row = |ix: u32, cells: Vec<(&str, Cell)>| {
         let mut r = Row { ix: Some(ix), ..Row::default() };
@@ -174,7 +174,7 @@ fn a_new_line_s_connection_rows_and_an_angle_formula_of_0_come_back_as_they_were
     let points = points_of(&line);
     push_shape(&mut doc, line);
     let angle = "ANGLETOPAR(0 deg,Sheet.5!EventXFMod,EventXFMod)";
-    let mut turned = crate::write_new::rectangle(1, "Rectangle.1", (2.0, 3.0, 2.0, 2.0));
+    let mut turned = crate::write::shapes::write_new::rectangle(1, "Rectangle.1", (2.0, 3.0, 2.0, 2.0));
     Arc::make_mut(&mut turned.sheet).cells.insert(CellName::new("Angle"), c(Some(angle), "0"));
     push_shape(&mut doc, turned);
     let (back, bytes, _) = round(&doc);

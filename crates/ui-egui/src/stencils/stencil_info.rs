@@ -1,3 +1,6 @@
+//! One stencil.
+
+use super::{Kind, MasterInfo, tree};
 
 /// The most masters the AutoConnect strip shows.
 pub const OFFERED: usize = 4;
@@ -13,6 +16,7 @@ pub struct StencilInfo {
     pub category: Option<String>,
     /// The folders it stands in, from the category down (`stencil.list`'s `category_path`; [`tree::path_of`]); none for a stencil file and a gathering.
     pub folders: Vec<tree::FolderRef>,
+    /// The other folders it stands in too, each from its category down (`stencil.list`'s `also_paths`; `tree::also_of`).
     pub also: Vec<Vec<tree::FolderRef>>,
     pub masters: Vec<MasterInfo>,
     /// The stencil's pattern masters that are no shape to drop (`stencil.list`'s `patterns`): the fill and line pattern lists offer them while the stencil is open,
@@ -41,3 +45,7 @@ impl StencilInfo {
         if first.is_empty() { self.masters.iter().filter(fed).take(OFFERED).collect() } else { first }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/stencils/stencil_info/tests.rs"]
+mod tests;

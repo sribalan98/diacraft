@@ -9,6 +9,8 @@ use crate::util::*;
 
 const THREADS: [usize; 4] = [1, 2, 7, 31];
 
+type Outcome = Result<(diacraft_doc::Document, Opened), NativeError>;
+
 /// Bytes of a picture that is deflated in the package (it starts with no signature a blob is stored for) and takes the compressor's time: four bits in each byte.
 fn deflated_picture(len: usize, mut seed: u64) -> Arc<[u8]> {
     let mut out = b"BM".to_vec();
@@ -30,8 +32,6 @@ fn drawing() -> diacraft_doc::Document {
     let pages = (0..4).map(|p| page_showing(p as u32 + 1, &[&pictures[p * 3], &pictures[p * 3 + 1], &pictures[p * 3 + 2]])).collect();
     drawing_of(pages)
 }
-
-type Outcome = Result<(diacraft_doc::Document, Opened), NativeError>;
 
 fn read_on(bytes: &[u8], limits: &Limits, threads: usize) -> Outcome {
     read(bytes, &Limits { threads, ..limits.clone() })

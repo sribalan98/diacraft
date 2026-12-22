@@ -1,3 +1,5 @@
+use super::super::*;
+use crate::read::elements::connectors::tests::*;
 
 /// A way out of the frame as [`Place::page_direction`] puts it is read back by [`Place::local_direction`] as the same way.
 #[test]

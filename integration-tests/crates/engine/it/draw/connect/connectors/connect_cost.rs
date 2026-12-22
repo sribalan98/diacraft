@@ -1,36 +1,32 @@
-//! What the connector commands of cost (AutoConnect, a style, a hand edit, Reset, line jumps), on the page of `edit_cost.rs` (500 rectangles of the
+//! What the connector commands cost (AutoConnect, a style, a hand edit, Reset, line jumps), on the page of `edit_cost.rs` (500 rectangles of the
 //! built-in stencil and 300 connectors of ours), and what a crafted file can make them cost. Counted, not timed (`diacraft_calc::work`): the
 //! commits each command makes and the steps they take, against the steps of the recalculation of the whole page, which is what each would cost if it
-//! did not work out only what it changed. The pairs of legs the jump pass tests are counted by the unit tests of `draw/jumps.rs`. The one bound on
-//! time is a hang guard of a minute, no measure of cost.
+//! did not work out only what it changed. The pairs of legs the jump pass tests are counted by the unit tests of `draw/route/jumps.rs`.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use diacraft_doc::{Cell, CellName, Cells, Connect, Connects, Row, Rows, Section, Shape, Value};
 use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::connect_style::cell;
-use crate::edit::{drop_shape, geometry, id_of};
-use crate::edit_cost::{COLUMNS, CONNECTORS, big_page, steps_of_the_whole_page};
-use crate::edit_foreign::Dir;
+use crate::draw::connect::connectors::connect_style::cell;
+use crate::draw::shapes::edit::{drop_shape, geometry, id_of};
+use crate::draw::shapes::edit_cost::{COLUMNS, CONNECTORS, big_page, steps_of_the_whole_page};
+use crate::draw::shapes::edit_foreign::Dir;
 use crate::{blank_session, check_session, run};
 
-/// Runs `f`, which is one command, and counts the recalculation it made: the commits and their steps. A hang guard of a minute is the one time.
+// ---- the crossing test of a fixed route, on pages a crafted file can make ----
 
 /// How many connectors the crowded pages hold.
 const CROWD: u32 = 10_000;
 
+/// Runs `f`, which is one command, and counts the recalculation it made: the commits and their steps.
 fn counted<T>(what: &str, f: impl FnOnce() -> T) -> (T, u64, u64) {
     diacraft_calc::work::reset();
-    let started = Instant::now();
     let out = f();
-    let took = started.elapsed();
     let (commits, steps) = (diacraft_calc::work::commits(), diacraft_calc::work::steps());
     eprintln!("{what}: {commits} commits of {steps} steps");
-    assert!(took < Duration::from_secs(60), "{what} took {took:?}: a hang");
     (out, commits, steps)
 }
 
@@ -133,7 +129,7 @@ fn shape_of(d: &diacraft_doc::Document, id: u32) -> std::sync::Arc<diacraft_doc:
 #[test]
 fn a_page_of_connectors_that_could_all_cross_each_other_is_given_up_by_the_budget_and_no_connector_is_rewritten() {
     // 300 connectors of 200 legs: 60,000 legs, every pair's boxes overlap, and the pairs of legs are 3.6e9; the budget of a rebuild is 4e6 pairs (the
-    // unit test of `draw/jumps.rs` counts them). Nothing is written but the settings, and the recalculation is of the cells the command wrote.
+    // unit test of `draw/route/jumps.rs` counts them). Nothing is written but the settings, and the recalculation is of the cells the command wrote.
     let (mut s, _dir) = open_bytes(&zigzags(300, 200));
     let before = s.document().unwrap().clone();
     let whole = steps_of_the_whole_page(&s);
@@ -193,10 +189,9 @@ fn finding_and_joining_a_neighbour_on_a_page_of_500_shapes_and_300_connectors_re
     assert_eq!(check_session(&s), Ok(()));
 }
 
-// ----: the crossing test of a fixed route, on pages a crafted file can make ----
 /// A page of `n` connectors set to reroute `mode`, copies of one that `connector.add` made from the right side of box A (at 3, 4) to the left side of box B (at 9, 4)
 /// and glued as it is, whose route is `rows` rows: a zigzag a twentieth of an inch high from end to end between the boxes, which enters neither, so that no connector
-/// is routed again and a move of A costs what the test of each route costs (the security scan's findings). With `rows` 6 the route is
+/// is routed again and a move of A costs what the test of each route costs. With `rows` 6 the route is
 /// a hand path instead, a jog up an inch and along, which is what a person makes. Every copy holds the one section of rows (the model shares it, as it shares any copy),
 /// and A and B come after the connectors in the page's order, so that a search of the page for either walks every connector first. → the session, A's `ID`, the
 /// connectors' `ID`s.
@@ -250,19 +245,16 @@ fn crowded(n: u32, rows: u32, mode: &str) -> (Session, u32, Vec<u32>) {
 }
 
 /// What a move of A up half an inch costs on a crowded page: the rows the model merged to read sections and the shapes the searches of the page visited
-/// (`diacraft_doc::work`), and the time, with the hang guard of a minute.
-fn move_cost(s: &mut Session, a: u32, what: &str) -> (u64, u64, Duration) {
+/// (`diacraft_doc::work`).
+fn move_cost(s: &mut Session, a: u32, what: &str) -> (u64, u64) {
     diacraft_doc::work::reset();
-    let started = Instant::now();
     run(s, "shape.move", json!({"ids": [a], "dx": 0.0, "dy": 0.5}));
-    let took = started.elapsed();
     let (rows, finds) = (diacraft_doc::work::rows_merged(), diacraft_doc::work::finds_visited());
-    eprintln!("{what}: {rows} rows merged, {finds} shapes visited by searches, {took:?}");
-    assert!(took < Duration::from_secs(60), "{what} took {took:?}: a hang");
-    (rows, finds, took)
+    eprintln!("{what}: {rows} rows merged, {finds} shapes visited by searches");
+    (rows, finds)
 }
 
-/// The security scan's three findings: a move of a shape that ten thousand connectors set to reroute on crossover are glued to asks each whether a leg of
+/// A move of a shape that ten thousand connectors set to reroute on crossover are glued to asks each whether a leg of
 /// its route enters a box, and the test reads **at most a hand path's scale of rows** of the route (16 times [`MAX_HAND_POINTS`], line jumps and all;
 /// a route of more is held not to cross and is not read at all), **searches the page for no shape** (the connectors and the shapes they are glued to are found with the
 /// rest of the move, and the glue of each end in one pass over the page's `Connect` rows), and reads the connection points of a shape an end is glued to once, within
@@ -274,10 +266,10 @@ fn a_move_of_the_shape_ten_thousand_connectors_on_crossover_are_glued_to_reads_e
     let cap = u64::try_from(16 * MAX_HAND_POINTS).unwrap();
     for rows in [4_000_u32, 6] {
         let (mut s, a, _) = crowded(CROWD, rows, "never");
-        let (floor_rows, floor_finds, _) = move_cost(&mut s, a, &format!("{CROWD} connectors of {rows} rows, never"));
+        let (floor_rows, floor_finds) = move_cost(&mut s, a, &format!("{CROWD} connectors of {rows} rows, never"));
         drop(s);
         let (mut s, a, ids) = crowded(CROWD, rows, "on_crossover");
-        let (checked_rows, checked_finds, _) = move_cost(&mut s, a, &format!("{CROWD} connectors of {rows} rows, on crossover"));
+        let (checked_rows, checked_finds) = move_cost(&mut s, a, &format!("{CROWD} connectors of {rows} rows, on crossover"));
         assert!(
             checked_finds <= floor_finds,
             "{rows} rows: the tests searched the page ({checked_finds} shapes visited, {floor_finds} without them)"
@@ -294,21 +286,36 @@ fn a_move_of_the_shape_ten_thousand_connectors_on_crossover_are_glued_to_reads_e
     }
 }
 
-/// Timed: the same move against **a yardstick of plain connectors** (the same page with the connectors set to reroute freely, each routed again by the
-/// move: what routing them costs), and the floor (set never to reroute: nothing tested, nothing routed). The test of a fixed route costs no more than routing it would.
-/// A time moves with the load on the machine, so this is run by hand: `cargo test -p diacraft-engine --test it -- --ignored --nocapture connector_tests_timed`.
+/// Counted: the same move against **a yardstick of plain connectors** (the same page with the connectors set to reroute freely, each routed again by the
+/// move: what routing them costs), and the floor (set never to reroute: nothing tested, nothing routed). The test of a fixed route reads each route within a hand path's rows
+/// and the points of a glued shape once, and searches the page for no shape.
 #[test]
-#[ignore = "a timing, run by hand"]
+#[ignore = "counts the crafted pages beside their yardsticks; run by hand"]
 fn connector_tests_timed_against_plain_connectors() {
+    use diacraft_engine::draw::MAX_HAND_POINTS;
+    use diacraft_engine::snap::MAX_CONNECTION_ROWS;
+    let cap = u64::try_from(16 * MAX_HAND_POINTS).unwrap();
     for rows in [4_000_u32, 6] {
-        let mut times = Vec::new();
+        let mut costs = Vec::new();
         for mode in ["freely", "never", "on_crossover"] {
             let (mut s, a, _) = crowded(CROWD, rows, mode);
-            let (_, _, took) = move_cost(&mut s, a, &format!("{CROWD} connectors of {rows} rows, {mode}"));
-            times.push(took);
+            costs.push(move_cost(&mut s, a, &format!("{CROWD} connectors of {rows} rows, {mode}")));
         }
-        let (plain, floor, checked) = (times[0], times[1], times[2]);
-        eprintln!("RESULT {rows} rows: plain (routed) {plain:?}, floor (never) {floor:?}, on crossover {checked:?}");
-        assert!(checked <= plain, "{rows} rows: the tests took {checked:?}, routing the same connectors {plain:?}");
+        let ((plain_rows, plain_finds), (floor_rows, floor_finds), (checked_rows, checked_finds)) = (costs[0], costs[1], costs[2]);
+        eprintln!(
+            "RESULT {rows} rows: plain (routed) {plain_rows} rows {plain_finds} finds, floor (never) {floor_rows} rows {floor_finds} finds, on crossover {checked_rows} rows {checked_finds} finds"
+        );
+        assert!(
+            checked_finds <= floor_finds && plain_finds <= floor_finds,
+            "{rows} rows: a search visited the page ({checked_finds} and {plain_finds} shapes, {floor_finds} without them)"
+        );
+        let read = checked_rows.saturating_sub(floor_rows);
+        let route_rows = if u64::from(rows) > cap { 0 } else { u64::from(CROWD) * u64::from(rows) };
+        let most = route_rows + 2 * u64::try_from(MAX_CONNECTION_ROWS).unwrap();
+        assert!(read <= most, "{rows} rows: the tests read {read} rows ({checked_rows} in all, {floor_rows} without them), at most {most}");
+        assert!(
+            checked_rows <= 2 * plain_rows + 2 * u64::try_from(MAX_CONNECTION_ROWS).unwrap(),
+            "{rows} rows: the tests merged {checked_rows} rows, more than twice the {plain_rows} routing the same connectors"
+        );
     }
 }

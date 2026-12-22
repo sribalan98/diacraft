@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn bytes_compare_by_content_whatever_they_are_held_in() {
@@ -5,4 +6,3 @@ fn bytes_compare_by_content_whatever_they_are_held_in() {
     assert_eq!(Bytes::Static(b"abc"), Bytes::Shared(shared.clone()));
     assert_ne!(Bytes::Static(b"abd"), Bytes::Shared(shared));
 }
-

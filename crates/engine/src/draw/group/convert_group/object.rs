@@ -7,8 +7,9 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use crate::across::hold::{each_shape, is_object_part, is_vsdx_object, resolve};
+use crate::across::hold::{each_shape, is_object_part, is_vsdx_object};
 use diacraft_doc::{ContentTypeRow, Document, Owner, Rel, ShapeRef, SharedVec, VsdxHeld};
+use diacraft_opc::name::resolve;
 
 /// Where a converted object named its part: the part of its page, folded as a package compares names, and the `r:id` of its `Rel`, in lower case.
 pub(super) struct Named {

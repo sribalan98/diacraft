@@ -11,16 +11,16 @@ use diacraft_doc::Document;
 use diacraft_sheetxml::model::held_bytes_of;
 use serde_json::{Value, json};
 
-use super::masters::{self, Target};
-use super::params::optional_bool;
-use super::{CommandSpec, has_document, optional_text, required_text};
+use crate::cmd::masters::{self, Target};
+use crate::cmd::params::optional_bool;
+use crate::cmd::{CommandSpec, has_document, optional_text, required_text};
 use crate::error::{Result, bad, failed, shown};
 use crate::session::{DocId, SideKind, SideSpec, State};
 use crate::stencil::editable::{self, Copied};
 use crate::stencil::{self, MAX_OPEN_STENCILS, ModelCost, OpenedStencil, Remade, Units};
 use crate::{Session, template};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "stencil.new",
@@ -38,9 +38,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Edit Stencil",
             ["Home", "Shapes", "More Shapes"],
             None,
-            "stencil: text, the id of a stencil file that is open (see stencil.list), whose file is read again as a document so that a save splices into it, and a stencil that comes with DiaCraft is refused (Save As makes a copy you can edit); \
-             on: true or false, optional (default true), false ends the editing: it is refused while the stencil has unsaved changes, unless discard is true; \
-             discard: true or false, optional (default false), with on false, drops the unsaved changes and lists the file as it is",
+            "stencil: text, the id of a stencil file that is open (see stencil.list), whose file is read again as a document so that a save splices into it. A stencil that comes with DiaCraft is refused (Save As makes a copy you can edit); \
+             on: true or false, optional (default true). With false the editing ends, and it is refused while the stencil has unsaved changes, unless discard is true; \
+             discard: true or false, optional (default false). With on false it drops the unsaved changes and lists the file as it is",
             has_document,
             edit
         ),
@@ -49,8 +49,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Save Stencil",
             ["Home", "Shapes", "More Shapes"],
             None,
-            "stencil: text, the id of a stencil open for editing (see stencil.list): it is written to its own file, a .vssx or .vssm spliced into the file and a .diacraft-stencil written whole, and a new stencil that has no file is refused (use stencil.save_as); \
-             force: true to save over the file even if something else has changed it on the disk since it was read or last saved (false when left out)",
+            "stencil: text, the id of a stencil open for editing (see stencil.list). It is written to its own file, a .vssx or .vssm spliced into the file and a .diacraft-stencil written whole. A stencil that has no file is refused (use stencil.save_as); \
+             force: true to save over the file even if something else has changed it on the disk after it was read or last saved (false when left out)",
             has_document,
             save
         ),
@@ -59,10 +59,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Save Stencil As",
             ["Home", "Shapes", "More Shapes"],
             None,
-            "stencil: text, the id of a stencil in stencil.list: one open for editing is written to path and its file is the new one, titled by the file's name, and a stencil that comes with DiaCraft or is open to read only is copied: its masters are written to path as a new stencil, which then opens read only after the original's title, and the original stays. A copy of a stencil that holds more than 4,096 masters a person sees is refused in words, and no file is written; \
-             path: where to write it, .diacraft-stencil, .vssx or .vssm and no other type; \
-             my_shapes: text, instead of path, a name in My Shapes, which gets .diacraft-stencil when it says no type, written through the session's store (see stencil.my_shapes) and not to a path of the disk; \
-             force: true to save over the file even if something else has changed it on the disk since it was read or last saved (false when left out)",
+            "stencil: text, the id of a stencil in stencil.list. One open for editing is written to path, and the file written becomes its file, titled by the file's name. A stencil that comes with DiaCraft or is open to read only is copied: its \
+             masters are written to path as a stencil of their own, which then opens read only after the original's title, and the original stays. A copy of a stencil that holds more than 4,096 masters a person sees is refused in words, and no \
+             file is written; path: where to write it. It is .diacraft-stencil, .vssx or .vssm and no other type; my_shapes: text, instead of path, a name in My Shapes, which gets .diacraft-stencil when it says no type. It is written through the \
+             session's store (see stencil.my_shapes) and not to a path of the disk; force: true to save over the file. It does so even if something else has changed it on the disk after it was read or last saved (false when left out)",
             has_document,
             save_as
         ),
@@ -99,7 +99,7 @@ fn add_editable(s: &mut Session, cmd: &str, doc: Document, titled: Option<String
     };
     let stencil = OpenedStencil::over(id.clone(), name.clone(), None, 0, ModelCost::default(), Arc::clone(&doc));
     s.add_side(cmd, SideSpec { kind: SideKind::Stencil { id }, title: name, state: State::fresh(doc) })?;
-    Ok(s.stencils_mut().add(stencil))
+    s.stencils_mut().try_add(stencil, None).map_err(|_| failed(cmd, full_words()))
 }
 
 /// Makes an empty stencil, open for editing → the stencil as `stencil.open` answers one, and `document_id`, `editable`, `unsaved`, `units`, `save_type` (the type a Save dialog offers first).
@@ -148,7 +148,7 @@ fn begin(s: &mut Session, held: &Arc<OpenedStencil>) -> Result<Value> {
     let Some(path) = held.file_path() else {
         return Err(failed(ID, format!("{} has no file to read: close it with stencil.close", shown(held.name()))));
     };
-    let read = super::file::stencil_file::read_as_document(s, ID, path)?;
+    let read = crate::cmd::file::stencil_file::read_as_document(s, ID, path)?;
     let changed = held.stamp().is_some_and(|then| then != read.stamp);
     s.add_side(ID, SideSpec { kind: SideKind::Stencil { id: id.to_owned() }, title: held.name().to_owned(), state: read.state })?;
     s.relist_stencil(id);
@@ -210,7 +210,7 @@ fn refuse_unsaved(s: &Session, name: &str, doc: &DocId, discard: bool, save: &st
 
 /// What `stencil.close` does first for a stencil that is open for editing: refuses it in words with unsaved changes unless `discard`, and a master window of it that is open
 /// refuses it too, and then takes it out of the documents of the session. Nothing for any other id.
-pub(super) fn close_editable(s: &mut Session, id: &str, discard: bool, cmd: &str) -> Result<()> {
+pub(in crate::cmd) fn close_editable(s: &mut Session, id: &str, discard: bool, cmd: &str) -> Result<()> {
     if !DocId::is_stencil_id(id) {
         return Ok(());
     }
@@ -227,7 +227,7 @@ pub(super) fn close_editable(s: &mut Session, id: &str, discard: bool, cmd: &str
 }
 
 /// Marks the stencils of a `stencil.list` answer that are open for editing: `editable` true, `unsaved`, and `document_id`, their id as a document.
-pub(super) fn mark_editable(s: &Session, answer: &mut Value) {
+pub(in crate::cmd) fn mark_editable(s: &Session, answer: &mut Value) {
     let open: Vec<(String, bool)> = s
         .document_entries()
         .into_iter()
@@ -271,7 +271,7 @@ fn save(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "stencil.save";
     let force = optional_bool(p, "force", ID)?.unwrap_or(false);
     let id = editable_named(s, required_text(p, "stencil", ID)?, ID)?;
-    let done = s.in_document(ID, &DocId::Stencil(id.clone()), |s| super::file::stencil_file::save_active(s, ID, force))?;
+    let done = s.in_document(ID, &DocId::Stencil(id.clone()), |s| crate::cmd::file::stencil_file::save_active(s, ID, force))?;
     s.refile_stencil(&id);
     Ok(saved(done, &id))
 }
@@ -284,13 +284,16 @@ fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
     let path = match (optional_text(p, "path", ID)?, optional_text(p, "my_shapes", ID)?) {
         (Some(_), Some(_)) => return Err(bad(ID, "give `path` (a file) or `my_shapes` (a name in My Shapes), not both")),
         (None, Some(name)) => {
-            place = super::my_shapes::place::path_of(&super::my_shapes::place::making(name, ID)?);
+            place = crate::cmd::my_shapes::place::path_of(&crate::cmd::my_shapes::place::making(name, ID)?);
             place.as_path()
         }
         _ => Path::new(required_text(p, "path", ID)?),
     };
     let force = optional_bool(p, "force", ID)?.unwrap_or(false);
-    super::file::stencil_file::check_stencil_type(ID, path)?;
+    crate::cmd::file::stencil_file::check_stencil_type(ID, path)?;
+    // A share or device that automation may not reach is refused before anything is looked at or changed (the look for an open stencil's file follows links).
+    crate::file_access::refuse_unreached(path, crate::file_access::Access::Write)
+        .map_err(|why| failed(ID, format!("the stencil could not be saved: {why}")))?;
     if DocId::is_stencil_id(id) && s.side_is_open(&DocId::Stencil(id.to_owned())) {
         return save_editable_as(s, id, path, force);
     }
@@ -299,7 +302,7 @@ fn save_as(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// Refuses a name that is the file of another open stencil: two stencils would stand on one file.
 fn refuse_if_open_elsewhere(s: &Session, id: &str, path: &Path) -> Result<()> {
-    let place = if crate::memfs::active() || super::my_shapes::place::name_of(path).is_some() {
+    let place = if crate::memfs::active() || crate::cmd::my_shapes::place::name_of(path).is_some() {
         Some(path.to_path_buf())
     } else {
         std::fs::canonicalize(path).ok()
@@ -328,7 +331,7 @@ fn save_editable_as(s: &mut Session, id: &str, path: &Path, force: bool) -> Resu
                 Ok(((), changed))
             })?;
         }
-        super::file::stencil_file::save_active_as(s, ID, path, force)
+        crate::cmd::file::stencil_file::save_active_as(s, ID, path, force)
     })?;
     s.refile_stencil(id);
     Ok(saved(done, id))
@@ -343,7 +346,7 @@ fn copy_of(s: &mut Session, id: &str, cmd: &str) -> Result<(Copied, String)> {
     if let Some(spec) = stencil::named_stencil(id) {
         return Ok((editable::copy_of_built_in(cmd, spec, units)?, spec.name.to_owned()));
     }
-    let held = match super::stencils::stencil_for_use(s, id, cmd)? {
+    let held = match crate::cmd::stencils::stencil_for_use(s, id, cmd)? {
         Some(found) => found,
         None => return Err(bad(cmd, format!("no stencil `{}` is open (see stencil.list)", shown(id)))),
     };
@@ -360,7 +363,7 @@ fn copy_to(s: &mut Session, id: &str, path: &Path, force: bool) -> Result<Value>
     let (masters, left_out) = (copied.masters, copied.left_out);
     let made = add_editable(s, ID, copied.doc, Some(title))?;
     let temporary = DocId::Stencil(made.id().to_owned());
-    s.in_document(ID, &temporary, |s| super::file::stencil_file::save_active_as(s, ID, path, force))?;
+    s.in_document(ID, &temporary, |s| crate::cmd::file::stencil_file::save_active_as(s, ID, path, force))?;
     // The copy was only the way to write the file: it is closed, and the file is opened as any stencil file is.
     s.side_take(ID, &temporary)?;
     s.stencils_mut().close(made.id());
@@ -369,4 +372,5 @@ fn copy_to(s: &mut Session, id: &str, path: &Path, force: bool) -> Result<Value>
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/cmd/stencils/stencil_edit/tests.rs"]
 mod tests;

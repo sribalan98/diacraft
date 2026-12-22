@@ -1,18 +1,18 @@
 //! `data.preview` and `data.import`, a data set made from a local file (part B), as
 //! the control channel, the CLI and MCP call them. All values are invented.
 
+mod named_range;
+
 use base64::Engine as _;
 use diacraft_doc::data_sets::{DataSet, SourceKind};
 use diacraft_engine::Session;
 use diacraft_opc::{Limits, Package, PackageWriter};
 use serde_json::{Value, json};
 
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
-use crate::shapedata::{refused, value_of};
+use crate::draw::data::shapedata::{refused, value_of};
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, run, snapshot};
-
-mod named_range;
 
 const RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 const DOC: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
@@ -551,7 +551,7 @@ fn bytes_in_the_call_are_read_instead_of_a_file() {
     let bytes = base64::engine::general_purpose::STANDARD.encode(COSTS);
     let set = imported(&mut s, json!({"kind": "csv", "bytes": bytes, "path": "C:/Users/someone/costs.csv"}));
     assert_eq!((&set["name"], &set["source"]["path"], &set["rows"]), (&json!("costs"), &json!("costs.csv"), &json!(3)));
-    // With no name there is still a data set.
+    // With no name there is a data set.
     let set = imported(&mut s, json!({"kind": "csv", "bytes": bytes}));
     assert_eq!((&set["name"], &set["source"]["path"]), (&json!("Data"), &json!("")));
     // More text than 16 MiB of bytes can be is refused before it is decoded.

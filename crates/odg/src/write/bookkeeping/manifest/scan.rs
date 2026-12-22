@@ -1,9 +1,32 @@
+//! The scan of a manifest's bytes: its rows, its style, where its root closes and the namespaces in force.
+
+use crate::write::bookkeeping::manifest::MediaAt;
+use crate::write::bookkeeping::manifest::Row;
+use crate::write::bookkeeping::manifest::Style;
+use diacraft_container::xml_scan::{AttrSpan, Tag, TagKind, is_blank, tag_attributes};
+use std::collections::HashMap;
+
+pub(super) use crate::ns::MANIFEST as MANIFEST_URI;
+
+/// The row being read: its path, where its unit starts, how it is written and where its media type is.
+pub(super) struct OpenRow {
     path: String,
     lead: usize,
     style: Option<Style>,
     media: Option<MediaAt>,
 }
 
+pub(super) struct Scan<'a> {
+    pub(super) bytes: &'a [u8],
+    pub(super) rows: Vec<Row>,
+    pub(super) style: Option<Style>,
+    pub(super) root_close: usize,
+    pub(super) root_row: Option<usize>,
+    /// Each prefix in force, to the URIs bound to it, the innermost last, and how many each open element declared.
+    pub(super) bound: HashMap<String, Vec<String>>,
+    pub(super) declared: Vec<Vec<String>>,
+    pub(super) open_row: Option<OpenRow>,
+    pub(super) spans: Vec<AttrSpan>,
 }
 
 impl Scan<'_> {
@@ -11,6 +34,7 @@ impl Scan<'_> {
         self.bound.get(prefix).and_then(|s| s.last()).map(String::as_str)
     }
 
+    pub(super) fn visit(&mut self, tag: &Tag<'_>) {
         if tag.kind == TagKind::Close {
             if tag.depth == 0 {
                 self.root_close = tag.start;
@@ -112,3 +136,6 @@ impl Scan<'_> {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/bookkeeping/manifest/scan/tests.rs"]
+mod tests;

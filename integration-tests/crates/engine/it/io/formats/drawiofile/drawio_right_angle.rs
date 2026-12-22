@@ -5,9 +5,9 @@
 
 use serde_json::json;
 
-use crate::drawio_edge_glue::{connects_of, doc, drawn, edge, ids_in_order, near, opened, vtx, way};
-use crate::drawio_save_shapes::{key_of, reopen, save};
-use crate::edit::{drop_shape, id_of};
+use crate::draw::shapes::edit::{drop_shape, id_of};
+use crate::io::formats::drawiofile::drawio_edge_glue::{connects_of, doc, drawn, edge, ids_in_order, near, opened, vtx, way};
+use crate::io::formats::drawiofile::drawio_save_shapes::{key_of, reopen, save};
 use crate::{blank_session, run};
 
 /// The style of a right-angle connector of a file, with its corners square.
@@ -44,7 +44,9 @@ type Drawn = Vec<(f64, f64)>;
 
 /// A shape's place and size in px.
 type Placed = ((f64, f64), (f64, f64));
+
 /// Pair `k` of shapes (one above the other's left, 100 by 50 px each) and the connector between them, kind `k` of [`KINDS`], on a page of 850 by 1100 px.
+#[expect(clippy::cast_precision_loss, reason = "the connector kinds are a small count, exact in f64")]
 fn file_cells() -> String {
     let (mut shapes, mut edges) = (String::new(), String::new());
     for (k, _) in KINDS.iter().enumerate() {
@@ -171,6 +173,7 @@ fn a_floating_end_of_a_right_angle_connector_reopens_glued_to_a_point_where_diac
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the connector kinds are a small count, exact in f64")]
 fn a_floating_end_of_a_right_angle_connector_is_saved_at_its_point_with_exit_and_entry_keys() {
     let (s, _dir) = opened(&file_cells());
     let opened = doc(&s);
@@ -326,7 +329,7 @@ fn a_floating_end_on_a_turned_or_a_round_shape_reopens_where_it_was() {
 
 #[test]
 fn a_floating_end_of_a_straight_or_a_curved_connector_reopens_where_it_was() {
-    // The ruling names the right-angle connector; this holds that the other two need nothing of the same: the ends of a line between a large shape and a small one are where they were.
+    // The rule names the right-angle connector; this holds that the other two need nothing of the same: the ends of a line between a large shape and a small one are where they were.
     let bends = way(&[(260.0, 45.0), (260.0, 150.0)]);
     for (what, style, inside) in
         [("straight", "rounded=0;", ""), ("curved", "curved=1;rounded=0;", ""), ("a straight one with bends", "rounded=0;", bends.as_str())]
@@ -354,7 +357,6 @@ fn trip(cells: &str) -> Trip {
         id,
     }
 }
-
 
 /// A connector of `style` from shape `a` to shape `b`, with `inside` in its geometry: the cells of a page.
 fn between(a: Placed, b: Placed, style: &str, inside: &str) -> String {

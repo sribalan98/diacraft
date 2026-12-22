@@ -1,3 +1,11 @@
+//! The connection points of the shapes the ends of one call's connectors are glued to, **each shape read once for the call**, and all of them within a number of rows for the call: the placing of the ends calc cannot work out, the test of a fixed route and the routing of every connector an edit moved read a shape's points here, not once for each end (ten thousand ends on a shape of ten thousand points were a hundred million rows).
+
+use diacraft_doc::ShapeRef;
+
+use super::{ConnectionPoint, Reader};
+
+/// The connection points of the shapes the ends of one call's connectors are glued to, **each shape read once for the call**, and all of them within a number of rows
+/// for the call: the placing of the ends calc cannot work out, the test of a fixed route and the routing
 /// of every connector an edit moved read a shape's points here, not once for each end (ten thousand ends on a shape of ten thousand points were a hundred million rows).
 /// A shape whose `Connection` section holds more rows than are left, counted over the shape, its master and the styles before any is merged, has none, and is never
 /// read: an end glued to it is placed, tested and routed as an end glued to a shape with no points is.
@@ -39,4 +47,3 @@ impl GluedPoints {
         self.held.get(&id).and_then(Option::as_ref).map_or(&[], |(_, points)| points.as_slice())
     }
 }
-

@@ -1,5 +1,5 @@
-//! A command that acts on the selection runs on the page the selection was made on, and is refused in words when another page is on view (the review
-//!). A shape's `ID` is the page's own, so a drawing of two pages that both hold shapes 1 and 2 shows it: `edit.select {ids: [1, 2]}` on page 1,
+//! A command that acts on the selection runs on the page the selection was made on, and is refused in words when another page is on view.
+//! A shape's `ID` is the page's own, so a drawing of two pages that both hold shapes 1 and 2 shows it: `edit.select {ids: [1, 2]}` on page 1,
 //! `page.select {id: 2}` and a command, run with no frame between (the control channel serves up to 64 lines in one frame), used to act on **page 2's** shapes 1
 //! and 2, which nobody had selected. Each family that takes the selection is held to it: the shape operations, formatting, arranging and the clipboard.
 
@@ -11,8 +11,8 @@ use serde_json::{Value, json};
 use egui::{Event, Key, Modifiers, PointerButton};
 use egui_kittest::kittest::Queryable;
 
-use crate::editing::{key, type_text};
-use crate::fixture;
+use crate::edit::text::editing::{key, type_text};
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, click, fast_window, move_to, run_command};
 
 /// A window on the two-page drawing, page 1 on view.

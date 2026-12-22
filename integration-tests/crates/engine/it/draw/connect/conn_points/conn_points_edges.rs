@@ -1,5 +1,5 @@
-//! The edges of a shape's outline and the connection points on each, as `shape.connection_edges` tells them (design §1, §2, §3.8, §8.2, §9 of
-//! the connection-point doubling design). A query: it changes nothing and is no undo step.
+//! The edges of a shape's outline and the connection points on each, as `shape.connection_edges` tells them.
+//! A query: it changes nothing and is no undo step.
 //!
 //! Numbers are paper inches on pages of the default scale unless a test sets another. Shapes the tests make by hand sit at the page's origin with their local pin at
 //! (0, 0), so a place in the shape's frame is the same place on the page.
@@ -10,7 +10,7 @@ use diacraft_engine::draw::conn_points::{DEFAULT_MIN_GAP, MAX_ARC_CALLS, MAX_EDG
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 // ---- builders ----------------------------------------------------------------------------------------------------------------------
@@ -148,7 +148,7 @@ fn refusal(s: &mut Session, id: u32) -> String {
     answer["refused"].as_str().unwrap_or_else(|| panic!("shape {id} was not refused: {answer}")).to_owned()
 }
 
-// ---- design 1.2: the eight vectors -------------------------------------------------------------------------------------------------
+// ---- the eight vectors -------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_rectangle_has_four_straight_edges() {
@@ -237,7 +237,7 @@ fn a_teardrop_has_two_curved_edges() {
 
 #[test]
 fn an_arc_of_bow_nought_is_a_straight_edge_and_one_with_a_bow_is_a_curved_one() {
-    // `ArcTo` draws a straight line where its bow (`A`) is 0 (§1.2 rule 1), and a curve where it is not.
+    // `ArcTo` draws a straight line where its bow (`A`) is 0, and a curve where it is not.
     let arc_to = |id: u32, bow: &str| row(at(base(id, 2.0, 1.0), 0, 1, "MoveTo", 0.0, 0.0), 0, 2, "ArcTo", &[("X", "2"), ("Y", "0"), ("A", bow)]);
     let mut s = session_with(page_of(vec![arc_to(1, "0"), arc_to(2, "0.5")]));
     assert_eq!(kinds(&edges_of(&mut s, 1)), ["straight"]);
@@ -309,7 +309,7 @@ fn an_inherited_section_is_read_through_the_master() {
     assert_near("a side of the diamond", f(&edges[0]["length"]), (0.75_f64 * 0.75 + 0.5 * 0.5).sqrt());
 }
 
-// ---- design 2: which points belong to an edge ----------------------------------------------------------------------------
+// ---- which points belong to an edge ----------------------------------------------------------------------------
 
 #[test]
 fn a_point_on_a_corner_is_on_no_edge() {
@@ -409,7 +409,7 @@ fn the_ellipses_four_points_are_on_its_one_edge_from_its_start() {
     assert_eq!(answer["other"], json!([]));
 }
 
-// ---- design 1.3: shapes with no edge, refused in words ---------------------------------------------------------------------------
+// ---- shapes with no edge, refused in words ---------------------------------------------------------------------------
 
 #[test]
 fn a_group_is_refused_in_words() {
@@ -589,7 +589,7 @@ fn the_calls_params_are_checked_in_words() {
     assert_eq!(check_session(&s), Ok(()));
 }
 
-// ---- design 3.8: the minimum distance --------------------------------------------------------------------------------
+// ---- the minimum distance --------------------------------------------------------------------------------
 
 /// A shape holding one straight edge of `length` inches along the bottom, with a point at each of `shares` (the shares of its length).
 pub(crate) fn edge_with_points(id: u32, length: f64, shares: &[f64]) -> ShapeBuilder {
@@ -761,7 +761,7 @@ fn a_shape_whose_doubling_would_pass_the_cap_cannot_be_doubled() {
     assert_eq!((shape["edges"][0]["adds"].clone(), shape["can_double"].clone()), (json!(128), json!(true)), "127 + 128 is 255");
 }
 
-// ---- design 9: the counts ----------------------------------------------------------------------------------------------------------
+// ---- the counts ----------------------------------------------------------------------------------------------------------
 
 /// A zigzag of `lines` `LineTo` rows after a move, every piece over an inch long.
 pub(crate) fn zigzag(id: u32, lines: u32) -> ShapeBuilder {
@@ -889,7 +889,7 @@ fn arc_calls_are_counted_by_the_pieces_each_point_is_tried_against() {
     // is 32 places: the units the loops walk, counted.
     let mut s = blank_session();
     let id = drop_shape(&mut s, "legacy.ellipse", 3.0, 2.0);
-    let n = edges_of(&mut s, id)[0]["steps"].as_u64().unwrap() as usize;
+    let n = edges_of(&mut s, id)[0]["steps"].as_u64().and_then(|n| usize::try_from(n).ok()).unwrap();
     assert!(n >= 4, "a full turn is at least four cubics: {n}");
     let answer = query_edges(doc(&s), 1, &[id], DEFAULT_MIN_GAP).unwrap();
     assert_eq!(answer.work.arc_calls, n + 4 * (n + 1) + MAX_PATH_POINTS, "{n} pieces");

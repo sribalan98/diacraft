@@ -30,7 +30,9 @@ $ diacraft-cli export review.diacraft --out review.svg --page 1
 {"bytes":17035,"format":"svg","height":816,"out":"review.svg","page":{"id":1,"name":"Page-1"},"skipped":[],"width":1056}
 ```
 
-Page numbers start at 1, and the first page that is not a background page is the default. Use `--dpi` to control the size of a PNG. Choose an output name ending in `.svg` or `.pdf` for vector output. A name ending in `.html` writes every page that is not a background page as one web page, and `--page` then writes that page alone; `--dpi` and `--transparent` are not for a web page. A name ending in `.pptx` writes the same pages as the slides of a presentation, and takes `--page` in the same way.
+Page numbers start at 1, and the first page that is not a background page is the default. Use `--dpi` to control the size of a PNG. Choose an output name ending in `.svg` or `.pdf` for vector output.
+
+A name ending in `.html` writes every page that is not a background page as one web page, and `--page` then writes that page alone. `--dpi` and `--transparent` are not for a web page. A name ending in `.pptx` writes the same pages as the slides of a presentation, and takes `--page` in the same way.
 
 ## Read the result {#read-the-result}
 

@@ -1,18 +1,11 @@
-//! The sheets no page works out: what a `sheet.*` command leaves stale on the document's sheet, a style's, a master's page sheet and the shapes of a master that no page holds
-//! an instance of, and how it is put right.
+//! The sheets no page works out: the document's sheet, a style's, a master's page sheet and the shapes of a master that no page holds an instance of
+//! (`docs/commands/sheet.md` "The recalculation after a write", `docs/recalculation.md`).
 //!
-//! **Why.** A command's recalculation is by page ([`super::settle`]): the cells it wrote on the page's shapes and sheet, what reads them, and, for a change that is not on the page (the
-//! document's sheet, a style, a master), every cell of every page whole. None of that works out a cell **of those sheets themselves**: a formula typed into the document's sheet kept the
-//! 0 it was written with, the cells of the sheet that read it never followed it, and a `REF()` left by a deleted row had no `#REF!` recorded (the property test of found
-//! each, by a full recalculation that disagreed with the drawing). A master's shape that a page holds an instance of is worked out by that page (its cells and its instances'), so only
-//! one that no page holds is left: nothing reads the master but the master.
-//!
-//! **What is done.** [`work_out`] compares those sheets with the document as the call found it, cell by cell, and hands the cells that differ (written, added, rewritten by a renumber,
-//! or taken away with their row or section) to `calc`'s own working out of what an edit changed ([`diacraft_calc::commit_changed`]): the cells are worked out, and so are the cells that
-//! read them, and only those are written, as for a page. It is done **before** the pages are worked out, so that a shape that names `TheDoc!User.Rate`
-//! reads the value the formula gives. A sheet that holds no formula has no cell of its own to work out (what was written to it is exact), and is handed on **only when a sheet no page
-//! holds can read what was written** (gap F40: [`diacraft_calc::read_off_the_pages`]: a style or a master that names it, or a style or a master's shape that takes a
-//! style's cell). A call that changed none of these sheets costs nothing: the comparison is by reference (`Arc::ptr_eq`) wherever the call did not write, so it costs what the call wrote.
+//! A command's recalculation is by page (`crate::draw::settle`) and never works out a cell of those sheets themselves. So [`work_out`] compares them
+//! with the document as the call found it, cell by cell, and hands the cells that differ to [`diacraft_calc::commit_changed`], before the pages are
+//! worked out. A sheet that holds no formula is handed on only when a sheet no page holds can read what was written
+//! ([`diacraft_calc::read_off_the_pages`]). The comparison is by reference (`Arc::ptr_eq`) wherever the call did not write, so it costs what the call
+//! wrote.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -22,8 +15,8 @@ use diacraft_doc::{
     Cell, CellAddr, Cells, Document, FormulaSlot, MAX_SHAPE_DEPTH, Master, Owner, Row, RowKey, Section, ShapeList, ShapeRef, Sheet, SheetRef,
 };
 
-use super::Problem;
-use super::sheet::pages_using_master;
+use crate::draw::Problem;
+use crate::draw::sheet::pages_using_master;
 
 /// Whether a sheet holds a formula of its own or one it takes from the sheet it is based on: a sheet that holds none has no cell a write can leave stale.
 fn holds_formula(sheet: &Sheet) -> bool {
@@ -140,13 +133,13 @@ fn differ(before: &Document, doc: &Document, formulas: bool) -> Vec<(SheetRef, C
 }
 
 /// The cells of the sheets no page works out that differ and have a cell of their sheet to work out: [`differ`] for the sheets that hold a formula.
-pub(super) fn changes(before: &Document, doc: &Document) -> Vec<(SheetRef, CellAddr)> {
+pub(in crate::draw) fn changes(before: &Document, doc: &Document) -> Vec<(SheetRef, CellAddr)> {
     differ(before, doc, true)
 }
 
 /// Works out what a call left stale on the sheets no page works out ([`changes`]) and what reads it on those sheets, before the pages are worked out. A drawing with no page has none to
 /// read them and nothing to do.
-pub(super) fn work_out(doc: &mut Document, before: &Document) -> Result<(), Problem> {
+pub(in crate::draw) fn work_out(doc: &mut Document, before: &Document) -> Result<(), Problem> {
     work_out_written(doc, before, &[])
 }
 
@@ -154,7 +147,7 @@ pub(super) fn work_out(doc: &mut Document, before: &Document) -> Result<(), Prob
 /// changed, whether or not the sheet holds a formula, when some sheet names a master** (`Masters[..]!`, [`diacraft_calc::masters_are_named`]): a number written to a master's shape that
 /// no page holds an instance of is read by the pages that name the master, which no pass over the pages that hold an instance reaches. (The document's sheet and the styles are not asked: a write
 /// to either works every page out whole, the cells that read it with them.) A drawing in which no sheet names a master costs the listing, which the next commit finds kept.
-pub(super) fn work_out_written(doc: &mut Document, before: &Document, written: &[(SheetRef, CellAddr)]) -> Result<(), Problem> {
+pub(in crate::draw) fn work_out_written(doc: &mut Document, before: &Document, written: &[(SheetRef, CellAddr)]) -> Result<(), Problem> {
     let mut noted = changes(before, doc);
     // A sheet that holds no formula has nothing of its own to work out, and its cells are handed on when a sheet no page holds can read them: the pages are worked out next.
     let plain = differ(before, doc, false);
@@ -178,8 +171,8 @@ pub(super) fn work_out_written(doc: &mut Document, before: &Document, written: &
     let changes = Changes { cells: noted, heirs_worked: true, other_pages_worked: every_page, ..Changes::default() };
     // The cells of the pages that read these (`TheDoc!`, `Styles!`, `Masters[..]!`) are worked out in the same commit, on whatever page, and the connectors glued to their shapes are routed again as
     // after any command.
-    super::settle::commit_reaching_all(doc, page, &changes).map_err(|problem| {
-        if problem.bad_params || !problem.message.contains("too large to recalculate") {
+    crate::draw::settle::commit_reaching_all(doc, page, &changes).map_err(|problem| {
+        if !problem.past_steps {
             return problem;
         }
         Problem::failed("the sheet is too large to work out again after this edit: nothing was changed")
@@ -187,12 +180,5 @@ pub(super) fn work_out_written(doc: &mut Document, before: &Document, written: &
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        assert_eq!(
-            changes(&before, &gone),
-            [(SheetRef::Document, rate())],
-            "the cell of a row that went changed too: what reads it reads nothing now"
-        );
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/sheet/unpaged/tests.rs"]
+mod tests;

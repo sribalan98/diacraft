@@ -1,3 +1,5 @@
+use super::*;
+use crate::draw::page_mut;
 
 /// A document whose first page holds `n` shapes, each on the layers `0` and `1` of a table of two, with the shapes' lists written as the commands write them.
 fn page_of(n: u32) -> Document {
@@ -18,6 +20,11 @@ fn page_of(n: u32) -> Document {
 }
 
 fn walked() -> usize {
+    crate::tally::draw::nodes_walked()
+}
+
+fn reset() {
+    crate::tally::draw::reset();
 }
 
 #[test]
@@ -167,6 +174,7 @@ fn removing_half_of_ten_thousand_layers_is_refused_in_words_before_a_walk() {
 /// The most layers a page holds, 4,096, on a page of 76,000 shapes each on ten of them: removing half of them is one walk, **every number of every list is one probe of a set and
 /// one search of the removed numbers**, and the lists come out renumbered: the work is the numbers read, not the numbers times the layers.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "MAX_LAYERS is the engine's layer cap of 4,096, below u32")]
 fn removing_half_of_the_most_layers_from_a_page_of_many_shapes_costs_a_probe_for_each_number() {
     let mut doc = Document::new_blank();
     let page = doc.pages.get(0).map(|p| p.id).unwrap();
@@ -295,6 +303,7 @@ fn named_layers_go_before_the_active_ones_and_keep_the_layers_a_shape_is_on() {
 fn a_full_layer_table_passes_over_a_new_layer_and_a_shape_that_is_not_there_is_refused() {
     let mut doc = Document::new_blank();
     let writes = (0..u32::try_from(MAX_LAYERS).unwrap())
+        .map(|ix| (SheetRef::Page(1), CellAddr::in_row("Layer", None, RowKey::Ix(ix), "Name"), CellEdit::Value(Value::from_text(&format!("L{ix}")))))
         .collect();
     write_cells(&mut doc, writes).unwrap();
     let id = dropped(&mut doc, "rectangle");

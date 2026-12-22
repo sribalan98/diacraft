@@ -6,8 +6,8 @@ use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
 use super::{doc, host, num, shape, shape_of, shown_text, txt, user_of, value};
-use crate::clip_shapes::{fragment_of, paste_from};
-use crate::edit::drop_shape;
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
+use crate::draw::shapes::edit::drop_shape;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The row a member of a data graphic says it is one by.
@@ -53,6 +53,8 @@ struct Places {
     ids: Vec<u32>,
     places: Vec<(f64, f64)>,
     sizes: Vec<(f64, f64)>,
+}
+
 fn undo_steps(s: &Session) -> usize {
     snapshot(s).undo_steps
 }
@@ -444,7 +446,7 @@ fn color_by_value_fills_each_shape_by_its_range_and_no_data_graphic_gives_the_ol
         .iter()
         .enumerate()
         .map(|(n, v)| {
-            let id = host(&mut s, 1.0 + 2.0 * n as f64, 3.0);
+            let id = host(&mut s, 1.0 + 2.0 * u32::try_from(n).unwrap() as f64, 3.0);
             set_field(&mut s, id, "Progress", v);
             id
         })
@@ -1096,8 +1098,6 @@ fn sheets_named(formula: &str) -> Vec<u32> {
         rest.get(digits.len()..).filter(|after| after.starts_with('!')).and(digits.parse().ok())
     };
     formula.split("Sheet.").skip(1).filter_map(digits_after).collect()
-}
-
 }
 
 fn a_group_with_every_place_taken_apart() -> Places {

@@ -14,7 +14,7 @@ use diacraft_doc::{Document, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Shape, ShapeL
 use super::pattern::{Refused, Work};
 
 /// Steps a shape costs to be passed.
-pub const SHAPE_STEPS: u64 = 8;
+const SHAPE_STEPS: u64 = 8;
 
 /// Where Find looks.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -29,13 +29,13 @@ pub enum Scope {
 
 /// Whether the walk goes on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Flow {
+pub(crate) enum Flow {
     Next,
     Stop,
 }
 
 /// A shape the walk is at.
-pub struct Visit<'a, 'p> {
+pub(crate) struct Visit<'a, 'p> {
     /// The `ID` of its page.
     pub page: u32,
     /// Where it is on the page: the position of each shape on the way down to it.
@@ -45,7 +45,7 @@ pub struct Visit<'a, 'p> {
 
 /// Walks the shapes of `scope` in document order, calling `f` with each. A page that is not there is an error for [`Scope::Page`] and [`Scope::Selection`]; the caller
 /// checks that first, so it is not one here. `f` may charge `work` too. → how many shapes were visited.
-pub fn walk<'a>(
+pub(crate) fn walk<'a>(
     doc: &'a Document,
     scope: &Scope,
     work: &mut Work,

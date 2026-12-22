@@ -124,6 +124,7 @@ struct Lists(HashSet<&'static [&'static str]>);
 
 /// What one master declares: the rows of its menu that have an effect, and the dialog of its drop.
 type Declaration = (Vec<RowBehaviour>, Option<Dialog>);
+
 impl Lists {
     fn held(&mut self, rows: &'static [String]) -> &'static [&'static str] {
         let named: Vec<&'static str> = rows.iter().map(String::as_str).collect();
@@ -173,7 +174,6 @@ fn behaviour(does: &'static index::Does, lists: &mut Lists) -> Option<Behaviour>
         index::Does::Make(key) => Behaviour::Make(*MAKERS.iter().find(|maker| maker.key == key)?),
     })
 }
-
 
 /// What the family's catalogue declares of `spec`, where the catalogue has no index: the rows of its menu that have an effect (`ActionRow::does`, each with the `Action` formula the
 /// master writes in the row) and the dialog of its drop (`Catalog::on_drop`).

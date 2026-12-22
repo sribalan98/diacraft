@@ -1,8 +1,26 @@
+//! **Floor plans**: what the walls, doors, windows, openings, wall fixtures, spaces and dimensions of the Building Plan stencils do beyond their
+//! drawing and their data (items 1 to 5).
+//!
+//! Each is DiaCraft's own way of doing what the specs describe, written in the cells of the shapes, so that a file holds what the window shows and
+//! one edit is one undo step. After every edit that changes a wall or a shape a wall holds ([`follow`]), the page's walls are drawn again ([`walls`]:
+//! the reference's 76 bookkeeping rows of a wall are not copied, the joints are worked out from where the walls are); a door, a window, an opening or
+//! a wall fixture on a wall is held by it ([`hosted`]); the items of the shapes' menus are the handlers below.
+
+mod dims;
+mod hosted;
+mod kinds;
+mod spaces;
+mod walls;
+
+use diacraft_doc::{Cell, CellEdit, Document, Value};
 
 pub(crate) use dims::typed_length;
 pub(crate) use hosted::arrive;
 pub(crate) use kinds::Kind;
 
+use crate::draw::Problem;
+use crate::draw::actions::Handler;
+use crate::stencil::number_text;
 
 /// Flip Wall on Reference Line.
 pub(crate) const FLIP_WALL: Handler = Handler { key: "flip_wall", word: "flip_wall", run: walls::flip_on_reference_line };
@@ -17,10 +35,13 @@ pub(crate) const SUBTRACT: Handler = Handler { key: "subtract", word: "subtract"
 /// Intersect.
 pub(crate) const INTERSECT: Handler = Handler { key: "intersect", word: "intersect", run: spaces::intersect };
 
+/// A formula and the value it gives now, as a length cell (or an angle).
+pub(super) fn formula(text: &str, value: f64, unit: &str) -> CellEdit {
     let value = Value::from_number(value).unwrap_or_else(|| Value::from_text(&number_text(0.0)));
     CellEdit::Cell(Cell::with_formula(text, Some(value)).with_unit(unit))
 }
 
+/// After an edit (`Session::edit_if`, beside the design pages' [`crate::draw::decor::follow_pages`]): the walls of each page where the edit changed a wall or a shape a wall holds are
 /// drawn again, and a shape held by a wall that went lets go. `before` is the drawing as the edit found it. A drawing with no floor-plan master costs
 /// one look at its masters.
 pub(crate) fn follow(after: &mut Document, before: &Document) -> Result<(), Problem> {
@@ -38,3 +59,7 @@ pub(crate) fn follow(after: &mut Document, before: &Document) -> Result<(), Prob
     }
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/solutions/floorplan/tests.rs"]
+mod tests;

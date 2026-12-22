@@ -1,3 +1,10 @@
+//! The first shape with each `ID` in one part (in document order: a group before its members), kept as each shape's parent and place so that the memory does not grow with the depth of the tree.
+
+use std::collections::HashMap;
+
+use diacraft_doc::{MAX_SHAPE_DEPTH, ShapeList};
+
+use super::{CHARGE_EVERY, Charge};
 
 /// No parent: a top-level shape.
 const NO_PARENT: u32 = u32::MAX;
@@ -12,6 +19,12 @@ pub(crate) const MAX_INDEXED_SHAPES: usize = 4_000_000;
 pub(crate) struct ShapeIndex {
     entries: Vec<Entry>,
     by_id: HashMap<u32, u32>,
+}
+
+#[derive(Clone, Copy)]
+struct Entry {
+    parent: u32,
+    at: u32,
 }
 
 impl ShapeIndex {

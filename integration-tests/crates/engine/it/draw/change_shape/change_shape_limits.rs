@@ -9,8 +9,8 @@ use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use diacraft_testkit::package::VsdxBuilder;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::stencil_open::{CT_STENCIL, Dir, cluster_members, group_master, open};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, cluster_members, group_master, open};
 use crate::{blank_session, check_session, run, snapshot};
 
 fn boxed(id: u32) -> ShapeBuilder {

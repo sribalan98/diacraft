@@ -1,3 +1,5 @@
+//! Why a data set read from a file is read only: it is shown, its links can be removed and none can be made, and it cannot be refreshed.
+
 /// Why a data set read from a file is read only: it is shown, its links can be removed and none can be made, and it cannot be refreshed. A save writes its connection, the attributes
 /// of its `DataRecordSet` and its rows as they were read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

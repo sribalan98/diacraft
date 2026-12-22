@@ -1,37 +1,35 @@
-//! The save's pre-flight (findings 5 and 6): **no file is written that an open refuses.** An open reads a package at [`Limits`] and
-//! decodes it within [`Budget::for_open`]; a save that writes what the first or the second refuses writes a drawing its own program cannot open, and the first
-//! figures of the open budget did refuse drawings that the encoder had written (two pages of 50,000 shapes). The save makes, before anything is written, the checks an
-//! open will make, with the limits and the budget the open will have:
+//! The save's pre-flight: **no file is written that an open refuses**, as a drawing its own program cannot open is lost work.
 //!
-//! * **each part, as written**, is at most `max_part_bytes` ([`written_len`] counts the bytes the container's writer makes of a tree, without making them), has no more
-//!   items than the XML reader takes in one tree and no more levels than it reads, and the package (the parts and the blobs) is within `max_package_bytes` and
-//!   `max_parts`: a model whose namespace is copied onto a thousand kept elements is 0.9 MB of input and 295 MiB written;
-//! * **the budget**: the parts are decoded as an open decodes them, each page and master let go as it is read, within the budget an open has, so that the items, the
-//!   model's bytes and the blobs it is charged are the open's, and what it refuses is what the open refuses.
-//!
-//! **A part at a time** ([`save_parts`]). The save holds the document and one part's tree, as the open does: it makes each page and master, measures it, reads it
-//! as an open would, hands it to the caller to write, and lets it go. The document part lists every blob, which the pages and masters number as they use them, so
-//! the parts are made twice: the first time to learn the blobs and to measure every part against its caps (a drawing past one is refused before any part is handed
-//! over), and the second, after the document part is whole, to check each part against the budget in the order an open reads them (the document part first)
-//! and to hand it over. A part is made twice and held once. A caller that already holds every part's tree has [`encode_for_save`] and [`preflight`].
-//!
-//! A save that passes is a package an open of the same limits reads. What a caller adds to the package (its content types, relationships and manifest) is the
-//! caller's own few bytes.
+//! Before anything is written, the save makes the checks an open will make, with the open's [`Limits`] and [`Budget::for_open`]: each part as
+//! written is within `max_part_bytes` ([`written_len`] counts the bytes without making them) and the items and levels the XML reader takes in one
+//! tree, and the package within `max_package_bytes` and `max_parts` (a namespace copied onto a thousand kept elements is 0.9 MB of input and
+//! 295 MiB written); then the parts are decoded as an open decodes them, each page and master let go as it is read, within the same budget.
+//! [`save_parts`] holds the document and one part's tree, as the open does. The document part lists every blob the pages and masters number, so
+//! each part is made twice and held once: first to learn the blobs and measure every part against its caps, then, with the document part whole,
+//! to check each against the budget in the order an open reads them and hand it over. A caller that holds every part's tree has
+//! [`encode_for_save`] and [`preflight`]; what it adds to the package (content types, relationships, manifest) is its own few bytes.
+mod first_pass;
+mod save_threads;
+mod second_pass;
+
+pub use save_threads::SaveThreads;
+
 use diacraft_container::Limits;
 use diacraft_container::limits::XML_DEPTH_CEILING;
-use diacraft_container::par::Lane;
 use diacraft_container::xml::{El, Node};
 use diacraft_doc::Document;
 
 use super::decode::{Check, check_decodes, part_lists};
 use super::encode::{Caps, Encoder, NoSink, encode_capped, held_at_once};
 use super::escape::attr_written_total;
-use super::stream::{ByteSink, ChildCap};
 use super::weigh::{floor_of, grown, held_bytes_of};
 use super::{
     ADDRESS_SPACE_BYTES, BlobSink, BlobSource, Budget, CodecError, EDIT_MODEL_BYTES, Encoded, FORMAT_PART_ITEMS, MemBlobs, OPEN_BLOB_BYTES,
     OPEN_MODEL_BYTES, OPEN_PART_BYTES, OPEN_TREE_ITEMS, PartLists, SECTION_STREAM_BYTES, open_limits,
 };
+
+use first_pass::first_pass;
+use second_pass::second_pass;
 
 /// The XML declaration the container's writer starts a part with.
 const DECLARATION: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n";
@@ -77,7 +75,6 @@ pub struct SavedOwned<'a> {
     pub lists: Option<&'a PartLists>,
 }
 
-/// How [`save_parts_owned`] may use threads and memory. **The parts it hands over are the same bytes, in the same order, at any thread count.**
 /// **The caps a check of a save is made within**: what a save and the open of its file refuse a drawing past, besides the model's pool, and the bytes of that pool
 /// the check leaves over. [`SaveCaps::open`] is the save of this program; a caller that asks with a margin, or a test, makes one smaller. A field larger than the open's own cap
 /// changes nothing: a check is never more lenient than the save.
@@ -93,7 +90,7 @@ pub struct SaveCaps {
     pub blob_bytes: u64,
     /// XML items of every part together ([`OPEN_ITEMS`](super::OPEN_ITEMS)).
     pub items: u64,
-    /// XML items of one page or master part in all ([`FORMAT_PART_ITEMS`]).
+    /// XML items of one page or master part in all (`FORMAT_PART_ITEMS`).
     pub part_items: u64,
     /// XML items of one child of a page or master part, which is a shape with what it holds ([`OPEN_ELEMENT_ITEMS`](super::OPEN_ELEMENT_ITEMS)).
     pub child_items: u64,
@@ -103,22 +100,29 @@ pub struct SaveCaps {
     pub parts: u64,
 }
 
-impl SaveCaps {
-    /// The caps of a save of this program: the figures of an open ([`open_limits`](super::open_limits), [`Budget::for_open`]).
+/// What one save holds its parts and its package to: the open's limits, made no larger by the caps of its check.
+struct RunCaps {
+    /// The limits of the package and of a part, as the caps make them smaller.
+    package: Limits,
+    /// XML items of every part together.
+    items: u64,
+    /// Bytes of one part as written.
+    part_bytes: u64,
+    /// The words and the figure a part past `part_bytes` is refused with.
+    part_error: (&'static str, u64),
+    /// XML items of the document part.
+    document_items: u64,
+    /// XML items of one child of a page or master part, by the caps alone.
+    child_items: u64,
+    /// XML items of one page or master part in all.
+    part_items: u64,
+}
+
 /// What the first pass makes of one part: its items, and its bytes or why they are not (so that the order of the refusals is the single-threaded one: the items of a part are counted before its bytes are).
 type Made = Result<(u64, Result<Vec<u8>, CodecError>), CodecError>;
 
-/// What a save is made of, for the parts it makes in the first pass.
-#[derive(Clone, Copy)]
-struct FirstPass<'d> {
-    doc: &'d Document,
-    caps: (u64, u64),
-    part_error: (&'static str, u64),
-}
-    fn make(&self, enc: &mut Encoder<'_>, at: usize, cap: u64, child: ChildCap) -> Made {
-    fn alone(&self, at: usize, cap: u64, child: ChildCap) -> Made {
-}
-
+impl SaveCaps {
+    /// The caps of a save of this program: the figures of an open ([`open_limits`], [`Budget::for_open`]).
     pub fn open() -> SaveCaps {
         let limits = open_limits();
         SaveCaps {
@@ -136,7 +140,7 @@ struct FirstPass<'d> {
 
     /// These caps with `bytes` of the model's pool left over.
     #[must_use]
-    pub fn holding_back(mut self, bytes: u64) -> SaveCaps {
+    pub(crate) fn holding_back(mut self, bytes: u64) -> SaveCaps {
         self.held_back = bytes;
         self
     }
@@ -259,14 +263,14 @@ pub fn save_tree_items(held: u64) -> u64 {
 }
 
 /// The most items one child of a part made as a stream may have in a save while `held` bytes of model are held, at the limits of an open: the room of the address space
-/// ([`save_room_items`]) and the child limit ([`super::OPEN_ELEMENT_ITEMS`]). A caller that makes the package beside the codec holds its memory back for this tree.
+/// (`save_room_items`) and the child limit ([`super::OPEN_ELEMENT_ITEMS`]). A caller that makes the package beside the codec holds its memory back for this tree.
 pub fn save_child_items(held: u64) -> u64 {
     save_room_items(held).min(super::OPEN_ELEMENT_ITEMS)
 }
 
 /// The items of a tree that the address space has room for in a save while `held` bytes of model are held, whatever a tree of an open is ([`save_tree_items`] is this, held to
 /// [`OPEN_TREE_ITEMS`]): what a child of a part made as a stream may have, up to the child limit ([`super::OPEN_ELEMENT_ITEMS`]).
-pub fn save_room_items(held: u64) -> u64 {
+pub(crate) fn save_room_items(held: u64) -> u64 {
     let room = (ADDRESS_SPACE_BYTES - ADDRESS_SPACE_BYTES / 20)
         .saturating_sub(held)
         .saturating_sub(SECTION_STREAM_BYTES)
@@ -358,8 +362,8 @@ pub fn preflight(encoded: &Encoded, blobs: &dyn BlobSource, limits: &Limits) -> 
     check_decodes(&encoded.document, &pages, &masters, blobs, &mut Budget::for_open(limits), &mut Vec::new())
 }
 
-/// The parts of `doc`, as [`encode`] makes them, **and only if an open at `limits` would take them** ([`preflight`]): the save calls this, with the limits of its
-/// open ([`open_limits`](super::open_limits)), and writes what it returns. A drawing that the open would refuse is refused here, in words, before a file is
+/// The parts of `doc`, as [`encode`](crate::model::encode::encode) makes them, **and only if an open at `limits` would take them** ([`preflight`]): the save calls this, with the limits of its
+/// open ([`open_limits`]), and writes what it returns. A drawing that the open would refuse is refused here, in words, before a file is
 /// written. `blobs` is both where the byte strings go and where the check finds them. This holds every part's tree at once; [`save_parts`] holds one.
 pub fn encode_for_save<B: BlobSink + BlobSource>(doc: &Document, blobs: &mut B, limits: &Limits) -> Result<Encoded, CodecError> {
     doc.check_limits()?;
@@ -455,7 +459,7 @@ pub fn save_parts<B: BlobSink + BlobSource>(
 
 /// The bytes that a part with `shapes` shapes at its top is expected to be, which is what a part made on a thread is charged and held to: a shape of a diagram is some 1.6 KB, and this is
 /// two and a half times that. A part that is more is made again by the thread that hands the parts over, as a single thread makes it.
-pub(crate) fn expected_bytes(shapes: usize) -> u64 {
+fn expected_bytes(shapes: usize) -> u64 {
     u64::try_from(shapes).unwrap_or(u64::MAX).saturating_mul(4096).max(256 * 1024)
 }
 
@@ -491,7 +495,7 @@ pub fn save_parts_bytes<B: BlobSink + BlobSource>(
 ///
 /// **The first pass** makes every page and master to learn the blobs and measure them. With threads the parts are made together, each by a thread with an encoder of its own: a part that
 /// uses a blob cannot be numbered out of order, a part that passes a cap (the child's cap is the part's share of it, so that the trees of the parts made together are what one tree is) or
-/// the bytes it is expected to be ([`expected_bytes`]) is not made on a thread, and **each of those is made again, in its place in the order, by the encoder that numbers the blobs**, which
+/// the bytes it is expected to be (`expected_bytes`) is not made on a thread, and **each of those is made again, in its place in the order, by the encoder that numbers the blobs**, which
 /// is what a single thread does for every part. So the numbers of the blobs, the measures and every refusal are the single-threaded save's. A part that fits is **held** (up to
 /// [`SaveThreads::keep`]) and the second pass does not make it again. **The second pass** checks each part as an open reads it, in order and on the one thread, since the budget of an
 /// open is spent from one part to the next and a check that did not spend it in that order would not refuse where the open does, and hands the part over.
@@ -540,50 +544,36 @@ fn save_parts_within<B: BlobSink + BlobSource>(
 ) -> Result<(), CodecError> {
     doc.check_limits()?;
     let held = check_held(doc, limits)?;
-    // The limits of the package and of a part, as the caps make them smaller; the pools are the open's.
-    let capped = Limits {
+    let run = save_caps(limits, held, caps);
+    let left = first_pass(doc, blobs, limits, held, &run, par)?;
+    second_pass(left, &*blobs, limits, caps, emit)
+}
+
+/// What a save of a drawing that holds `held` bytes of model is held to at `limits`: the limits of the package and of a part as `caps` make them smaller, and
+/// the pools of the open.
+fn save_caps(limits: &Limits, held: u64, caps: &SaveCaps) -> RunCaps {
+    let package = Limits {
         max_part_bytes: limits.max_part_bytes.min(caps.part_bytes),
         max_package_bytes: limits.max_package_bytes.min(caps.package_bytes),
         max_parts: limits.max_parts.min(usize::try_from(caps.parts).unwrap_or(usize::MAX)),
         ..limits.clone()
     };
-    let max_items = Budget::for_open(limits).items.min(caps.items);
-    let over = |total: u64| items_within(total, max_items);
-    let part_bytes = part_cap(&capped);
-    let part_error = ("bytes in one part as written", part_bytes);
-    // The first pass: every page and master is made as a stream of its children, measured and let go; the blobs they use are numbered; then the document part is whole.
-    let doc_items_cap = part_items_for(limits, held).min(caps.document_items);
-    enc.set_cap(doc_items_cap, "XML items in one part", doc_items_cap);
-    enc.set_byte_cap(part_bytes, part_error.0, part_error.1);
-    let child_items = child_items_for(limits, held.saturating_add(doc_items.saturating_mul(super::cost::TREE_ITEM_BYTES))).min(caps.child_items);
-    // A part, however it is made, is at most the items the format allows (6.1): a page the reader opens as a stream of children is not a file that may pass it.
-    let child =
-        ChildCap { items: child_items, what: "XML items in one element of a part", max: child_items, part: FORMAT_PART_ITEMS.min(caps.part_items) };
-    let first = FirstPass { doc, caps: (doc_items_cap, part_bytes), part_error };
-    let (mut total, mut bytes) = (doc_items, 0u64);
-    // The parts the first pass held for the second, by place (the pages and then the masters), and how many bytes they are.
-    let mut kept: Vec<Option<Vec<u8>>> = Vec::new();
-    {
-        // One part of the first pass taken into the totals: counted in the order of the single-threaded pass (the items, then the bytes), and held for the second pass when it fits.
-        let mut take = |made: Made, kept: &mut Vec<Option<Vec<u8>>>| -> Result<(), CodecError> {
-            let share = ChildCap { items: (child_items / u64::try_from(par.threads.min(parts)).unwrap_or(1)).max(1), ..child };
-                        _ => first.make(&mut enc, at, part_bytes, child),
-                take(first.make(&mut enc, at, part_bytes, child), &mut kept)?;
-            }
-        }
+    let part_bytes = part_cap(&package);
+    RunCaps {
+        items: Budget::for_open(limits).items.min(caps.items),
+        part_bytes,
+        part_error: ("bytes in one part as written", part_bytes),
+        document_items: part_items_for(limits, held).min(caps.document_items),
+        child_items: caps.child_items,
+        part_items: FORMAT_PART_ITEMS.min(caps.part_items),
+        package,
     }
-    bytes = bytes.saturating_add(check_part(&document, &capped)?);
-    check_package(bytes, count, sizes.iter().copied(), sizes.len(), &capped)?;
-    let state = enc.into_state();
-    // The second pass: the budget an open has, spent in the order an open spends it, each part made again (or held from the first pass), read as an open reads its bytes, and handed over.
-    let (mut budget, mut notes) = (Budget::for_open(limits).holding_back(caps.held_back).capping_blobs(caps.blob_bytes), Vec::new());
-    let blobs: &B = blobs;
 }
 
 #[cfg(test)]
-mod tests {
-        assert!(
-            child_items_for(&limits(usize::MAX), edit) >= OPEN_TREE_ITEMS,
-            "a drawing held at the most an edit leaves still has the room of a tree"
-        );
-}
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/save/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/sheetxml/src/model/save/kani_proofs.rs"]
+mod kani_proofs;

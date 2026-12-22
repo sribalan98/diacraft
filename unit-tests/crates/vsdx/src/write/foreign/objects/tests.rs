@@ -1,3 +1,5 @@
+use super::*;
+use diacraft_testkit_base::base64::base64;
 
 /// A compound file as R9 asks one to be: 1,536 bytes, the header and a root entry.
 fn compound() -> Vec<u8> {

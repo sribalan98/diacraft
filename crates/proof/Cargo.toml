@@ -6,9 +6,14 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft proofing: spelling checks over craft-proof with the proofing options, custom word lists and dictionary sources"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
+
+[features]
+# The dictionary load error, for the tests that read the laid-out language packs. Never part of the program.
+test-support = []
 
 [dependencies]
 # The spelling engine (Hunspell pairs, the four SCOWL Englishes, repeated words and the spelling options). In the browser neither SCOWL nor the Moby list is in the
@@ -30,4 +35,10 @@ thiserror = { workspace = true }
 craft-proof = { workspace = true, features = ["embed-english", "builtin-moby"] }
 
 [dev-dependencies]
+# This crate's own tests read the dictionary load error through `test-support`, so they turn it on, whichever package is tested.
+diacraft-proof = { workspace = true, features = ["test-support"] }
 proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/proof/it/main.rs"

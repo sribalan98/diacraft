@@ -1,3 +1,7 @@
+//! What a page may still spend on path commands and coordinate pairs.
+
+use crate::error::OdgError;
+
 /// What a page may still spend on path commands and coordinate pairs.
 pub(crate) struct Budget {
     pub left: usize,
@@ -18,3 +22,6 @@ impl Budget {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/read/elements/geometry/budget/tests.rs"]
+mod tests;

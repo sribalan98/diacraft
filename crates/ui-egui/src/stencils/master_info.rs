@@ -1,3 +1,9 @@
+//! One master of a stencil.
+
+use crate::stencils::tile_ends::Ends;
+
+use super::{Home, PatternUse};
+
 /// One master of a stencil.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MasterInfo {
@@ -53,3 +59,6 @@ impl MasterInfo {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/stencils/master_info/tests.rs"]
+mod tests;

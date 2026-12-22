@@ -9,7 +9,7 @@ use diacraft_sheetxml::passthrough::{element_bytes, element_cost, is_blank, keep
 
 use super::{Held, KEPT_ITEM_BYTES, MAX_KEPT_ELEMENTS, declaration, keep_attr};
 use crate::ns::{Scope, ScopeExt};
-use crate::reader::Reader;
+use crate::read::reader::Reader;
 
 /// The attributes and nodes a record holds beside the fields the model has, and the numbers of it that are no numbers.
 #[derive(Default)]
@@ -30,7 +30,7 @@ impl Extras {
     }
 
     /// Keeps the text of the number `name` that is none, which the model shows as `shown`.
-    pub fn number_is_none(&mut self, name: &str, text: &str, shown: u32) {
+    pub(crate) fn number_is_none(&mut self, name: &str, text: &str, shown: u32) {
         self.attrs.push(name, text);
         self.unread.push((Arc::from(name), shown));
     }
@@ -72,6 +72,8 @@ impl Reader<'_> {
         keep(kept, place, raw_node(node));
         Ok(())
     }
+}
+
 /// Keeps the text of a `NextRowID` that is no number on `set`, whose rows give the number the model takes in its place.
 pub(super) fn keep_next_row_text(set: &mut DataSet, text: &str) {
     let mut markup = Extras::default();
@@ -79,6 +81,4 @@ pub(super) fn keep_next_row_text(set: &mut DataSet, text: &str) {
     let mut record = set.file_record().cloned().unwrap_or_default();
     record.records.extend(markup.of(DataRecord::Set));
     set.set_file_record(Some(record));
-}
-
 }

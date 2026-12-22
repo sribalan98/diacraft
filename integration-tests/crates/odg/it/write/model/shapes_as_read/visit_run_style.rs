@@ -14,9 +14,9 @@ use std::collections::{BTreeMap, HashMap};
 use diacraft_container::xml::{self, El};
 use proptest::prelude::*;
 
-use crate::drawing::Drawing;
-use crate::flat::Flat;
-use crate::visit_styles::{part, visit};
+use crate::package::flat::Flat;
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{part, visit};
 
 /// The default graphic style: it states one property, the face of the complex script.
 const DEFAULT_COMPLEX_FACE: &str =
@@ -235,6 +235,8 @@ impl Case {
         d.version = "1.2".to_owned();
         d
     }
+}
+
 fn text_style(name: &str, attrs: &str) -> String {
     format!(r#"<style:style style:name="{name}" style:family="text"><style:text-properties {attrs}/></style:style>"#)
 }
@@ -431,7 +433,7 @@ fn mixed_problems(what: &str, kind: &str, source: &[u8], written: &[u8]) -> Vec<
     found
 }
 
-/// A visit keeps both languages of both spans, both shapes and every text, in a package and in a flat drawing, and a second visit is the same bytes. The class was closed by
+/// A visit keeps both languages of both spans, both shapes and every text, in a package and in a flat drawing, and a second visit is the same bytes. The class was closed by a later change.
 /// Before it, the second shape's span was written with a new style that stated no language (0.2.3 and `d2605d1c`, the `Sized` way) or the Asian `zxx` only (`898db0ef`, the `Lead`
 /// and `Sized` ways).
 #[test]
@@ -591,8 +593,6 @@ fn case() -> impl Strategy<Value = Case> {
         prop::collection::vec((any::<bool>(), prop::collection::vec(prop::collection::vec(item(), 1..5), 1..3)), 2..5),
     )
         .prop_map(|(default, styles, shapes)| Case { default, styles, shapes })
-}
-
 }
 
 /// **An unedited visit keeps what each run is drawn with**: the properties of every character, through its span, its paragraph, its shape and the default style, are those the file gave it, for

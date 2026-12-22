@@ -1,5 +1,5 @@
-//! Where the Spelling card stands, so that the word it is about stays in view (lead's ruling of 2026-12-15): on the side of the window away from the word, and in a window too narrow
-//! for a side at the edge farthest from it.
+//! Where the Spelling card stands, so that the word it is about stays in view: on the side of the window away from the word, and in a window too
+//! narrow for a side at the edge farthest from it.
 
 use egui::{Align2, Pos2, Rect, Vec2, pos2, vec2};
 

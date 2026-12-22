@@ -1,6 +1,26 @@
 //! The flat drawing, `.fodg`: one XML document in place of a package.
 //!
 //! A flat drawing's root is `office:document`, and its children come in the order: `office:meta`, `office:settings`, `office:scripts`,
+//! `office:font-face-decls`, `office:styles`, `office:automatic-styles`, `office:master-styles`, `office:body`. This module tells a flat file from a
+//! package by its first bytes ([`Form::of`]) and a flat drawing by its root ([`head()`]), and names the eight children ([`Child`]); the reader
+//! (`read/document/flat.rs`) and the writer (`write/splice/package/flat.rs`) are built on it. **Telling one by its first bytes**: after an
+//! optional UTF-8 byte-order mark, white space, an XML declaration, comments and processing instructions, the first start tag must begin and end
+//! within the first [`HEAD_BYTES`] and name `document` in the office namespace by its URI, whatever its prefix (it may declare the namespace itself).
+//! A DOCTYPE before it, a file in UTF-16, or no such tag gives nothing; no byte past [`HEAD_BYTES`] is read, so the scan's cost does not depend on
+//! the file.
+mod child;
+mod claim;
+mod form;
+mod head;
+
+pub use form::Form;
+
+use crate::ns::OFFICE;
+use crate::package::unescape;
+pub(crate) use child::Child;
+pub(crate) use claim::Claim;
+use diacraft_container::xml_scan::{AttrSpan, tag_attributes};
+pub(crate) use head::Head;
 
 /// How far into a file the first start tag may begin and end for the file to be told as a flat drawing.
 pub const HEAD_BYTES: usize = 64 * 1024;
@@ -105,3 +125,5 @@ pub(crate) fn fingerprint(bytes: &[u8]) -> (u32, u64) {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/odg/src/package/flat/tests.rs"]
+mod tests;

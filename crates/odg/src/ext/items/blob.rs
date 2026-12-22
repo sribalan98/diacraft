@@ -1,3 +1,6 @@
+//! A byte string that rides in an entry of its own.
+
+use std::sync::Arc;
 
 /// A byte string that rides in an entry of its own.
 #[derive(Clone)]

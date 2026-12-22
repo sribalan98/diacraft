@@ -1,3 +1,8 @@
+//! The faces text is measured with: a font database, shared.
+
+use std::sync::Arc;
+
+use diacraft_fonts::FontDb;
 
 /// The faces text is measured with: a font database, shared. The database a caller gives is the machine's: the window shares the renderer's
 /// with the engine's commits through [`Fonts::shared`], or [`Fonts::lazy`] while the machine's folders are still being read on a thread of its own
@@ -33,6 +38,7 @@ impl Fonts {
         Fonts(Source::Later(Arc::new(find)))
     }
 
+    pub(super) fn database(&self) -> Arc<FontDb> {
         match &self.0 {
             Source::Ready(db) => Arc::clone(db),
             Source::Later(find) => find(),
@@ -48,4 +54,3 @@ impl std::fmt::Debug for Fonts {
         }
     }
 }
-

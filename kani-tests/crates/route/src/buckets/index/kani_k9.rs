@@ -1,3 +1,9 @@
+//! Kani proofs of the bucket a coordinate falls in ([`bucket_of`]), for **every** number: NaN, or a cell of no size, gives the middle bucket; and no
+//! bucket is past 2^41 either way for any cell the buckets are made with, so the difference of two never overflows. `buckets/kani_k9.rs` proves the
+//! outermost buckets and the order, for fixed cells.
+
+use super::super::kani_k9::{LARGEST_CELL, SMALLEST_CELL};
+use super::bucket_of;
 
 /// NaN, or a cell that is NaN, not above 0 or not finite, with anything beside it, is bucket 0.
 #[kani::proof]
@@ -18,4 +24,3 @@ fn with_a_cell_the_buckets_are_made_with_no_bucket_is_past_2_to_the_41() {
     assert!(b.unsigned_abs() <= 1 << 41);
     kani::cover!(b.unsigned_abs() > 1 << 39, "a bucket far out");
 }
-

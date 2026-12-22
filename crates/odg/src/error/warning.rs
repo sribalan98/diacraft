@@ -1,3 +1,10 @@
+//! A thing found while reading that is not an error.
+
+use super::MimetypeFault;
+use std::fmt;
+
+use super::shown_escaped;
+
 /// A thing found while reading that is not an error. The package is read whole all the same, and the reader says what it saw.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Warning {
@@ -61,14 +68,22 @@ impl fmt::Display for Warning {
                 let words: Vec<&str> = faults.iter().map(|fault| fault.word()).collect();
                 write!(f, "the package's mimetype entry is not first, stored and plain as it should be ({})", words.join(", "))
             }
+            Warning::ManifestIncomplete { name } => write!(f, "the manifest does not list \"{}\"", shown_escaped(name).escape_debug()),
             Warning::MoreManifestIncomplete { count } => write!(f, "the manifest does not list {count} more files"),
             Warning::ManifestListsMissingFile { path } => {
+                write!(f, "the manifest lists \"{}\", which the package does not have", shown_escaped(path).escape_debug())
             }
             Warning::MoreManifestListsMissingFile { count } => write!(f, "the manifest lists {count} more files the package does not have"),
             Warning::ManifestDuplicateEntry { path } => {
+                write!(f, "the manifest lists \"{}\" twice: the first row is used", shown_escaped(path).escape_debug())
             }
             Warning::MoreManifestDuplicateEntries { count } => write!(f, "the manifest lists {count} more files twice"),
             Warning::ManifestEntryIncomplete { count } => write!(f, "{count} rows of the manifest name no file and were skipped"),
             Warning::ManifestNoRootEntry => write!(f, "the manifest has no row for the package itself"),
             Warning::MediaTypeUnknown => write!(f, "the package does not say what kind of document it is"),
             Warning::PartNotScanned { part, class } => {
+                write!(f, "\"{}\" was not looked through for macros: {class}", shown_escaped(part).escape_debug())
+            }
+        }
+    }
+}

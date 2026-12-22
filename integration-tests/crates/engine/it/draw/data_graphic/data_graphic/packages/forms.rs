@@ -1,4 +1,4 @@
-//! After a change and E: the forms they added to the saved file, through a `.vsdx` save and open.
+//! The forms of a data graphic in the saved file, through a `.vsdx` save and open.
 //! Four cases: an Icon Set's rules as `visDGField` rows and one `visDGCalloutIconNumber` formula; a Color by Value item in the reference's form
 //! (`visDGColorItem`: unique values, and ranges with a picked fill and a text colour); a host with `visDGCBVFill`, its `FillForegnd` formula and a text colour on its `Character` rows; the border
 //! member of Show border.
@@ -12,17 +12,18 @@ use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
 use super::{Held, assert_same, facts, layer_names, plain, saved};
-use crate::data_graphic::icon_rules::mixed;
-use crate::data_graphic::saved_form::{all_row_names, members, named, top};
-use crate::data_graphic::{doc, shape, shape_of, user_of, value};
-use crate::edit::drop_shape;
-use crate::native_common::{Dir, opened};
+use crate::draw::data_graphic::data_graphic::icon_rules::mixed;
+use crate::draw::data_graphic::data_graphic::saved_form::{all_row_names, members, named, top};
+use crate::draw::data_graphic::data_graphic::{doc, shape, shape_of, user_of, value};
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::{Dir, opened};
 use crate::{blank_session, check_session, run};
 
 // ---- case 2: Color by Value in the reference's form ------------------------------------------------------------------------------------
 
 const STATUS_TEXT: &str = "1'{Status}'AD0('Off','RGB(10,20,30)','RGB(0,112,192)')('On','RGB(0,176,80)',u)('Away','Theme(RGB(191, 159, 64))',u)R0";
 const PROGRESS_TEXT: &str = "1'{Progress}'0R0('50','100',u,u)('0','50','RGB(0,170,0)','RGB(255,255,255)')D0('21','RGB(255,0,0)',u)";
+
 /// Two hosts of Color by Value, and what the first held before it was given its graphic.
 struct Colours {
     s: Session,
@@ -367,7 +368,6 @@ fn an_icon_set_rule_set_saves_as_field_rows_and_one_formula_and_opens_with_its_r
     check_the_rules_on_the_page(&plain(&dir.read("rules.vsdx")), host);
     check_the_icons_follow(&mut third, host);
 }
-
 
 /// A Color by Value item is one `visDGColorItem` row of the definition's top group in the reference's text, and none of DiaCraft's own rows.
 fn check_the_colour_rows(file: &Document) {

@@ -1,7 +1,9 @@
-//! The text box and the label it edits (and M1 of the M3 review): the box holds a shape's characters, its fields are shown and not typed
+//! The text box and the label it edits (H2 and M1 of the M3 review): the box holds a shape's characters, its fields are shown and not typed
 //! into, only the characters that changed are sent, and a label being typed is sent before anything changes or leaves the drawing.
 //! **Text edited in place** (the 0.2.5 plan's G8): the text is edited where the shape shows it, in the shape's own formatting, with
 //! what the window paints checked frame by frame, the frames drawn in software (`stencils::paint`).
+
+mod entry;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,16 +19,17 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2, Rect, Shape, ViewportComm
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{click_at, frame_of, key, key_without_waiting, shape_ids, type_text};
-use crate::fixture;
-use crate::saving::{ctrl, ctrl_shift};
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{click_at, frame_of, key, key_without_waiting, shape_ids, type_text};
+use crate::files::fixture;
+use crate::files::saving::{ctrl, ctrl_shift};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, TempDir, Window, commands, fast_window, fast_window_with, move_to, press, run_command};
 
 /// The label of the drawing of `labelled_vsdx`: shape 1 of page 1, centred at (3, 6).
 const LABEL: u32 = 1;
 const AT: (f64, f64) = (3.0, 6.0);
 
+// ---- G8: text edited in place ----------------------------------------------------------------------------------------------------------------
 
 /// The shapes of `fixture::text_blocks_vsdx`: the offset block of two lines set left, and the box with a centred word.
 const OFFSET: u32 = 1;
@@ -39,6 +42,8 @@ struct Gated {
     inner: Box<dyn Drawer>,
     open: Arc<AtomicBool>,
 }
+
+type Frame = (usize, usize, Vec<[f32; 4]>);
 
 impl Drawer for Gated {
     fn draw(&mut self, job: &Job) -> Rendered {
@@ -421,7 +426,7 @@ fn an_export_is_of_the_drawing_with_the_label_typed_while_its_dialog_was_open() 
     crate::support::click(&mut w, at);
     assert!(w.state().export_dialog_open(), "the dialog is open");
     // The dialog is held open on purpose, so nothing here waits for its thread: the window is rested as it is (`rest_holding`).
-    let label = crate::editing::at(&w, AT.0, AT.1);
+    let label = crate::edit::text::editing::at(&w, AT.0, AT.1);
     crate::support::click(&mut w, label);
     w.rest_holding();
     key_without_waiting(&mut w, Key::F2, Modifiers::NONE);
@@ -441,7 +446,6 @@ fn an_export_is_of_the_drawing_with_the_label_typed_while_its_dialog_was_open() 
     assert_eq!(std::fs::read(&during).unwrap(), std::fs::read(&after).unwrap(), "the picture is of the drawing with the label");
 }
 
-// ---- G8: text edited in place -------------------------------------------------------------------------------------------
 /// A window of 1600 by 1100 points on the drawing of text blocks at `percent` zoom, its textures kept for the software painter.
 fn blocks_window(dir: &TempDir, percent: u32, build: impl FnOnce(DiacraftApp) -> DiacraftApp) -> (Window, Textures) {
     let path = fixture::write(dir.path(), "blocks.vsdx", &fixture::text_blocks_vsdx());
@@ -472,7 +476,7 @@ fn settle(w: &mut Window) {
 fn block_rect(w: &Window, id: u32) -> Rect {
     let doc = w.state().session().document().unwrap();
     let place = diacraft_engine::draw::text_block_place(doc, 1, id).unwrap();
-    let points: Vec<Pos2> = place.corners.iter().map(|(x, y)| crate::editing::at(w, *x, *y)).collect();
+    let points: Vec<Pos2> = place.corners.iter().map(|(x, y)| crate::edit::text::editing::at(w, *x, *y)).collect();
     points.iter().skip(1).fold(Rect::from_min_max(points[0], points[0]), |r, p| r.union(Rect::from_min_max(*p, *p)))
 }
 
@@ -498,7 +502,7 @@ fn press_f2(w: &mut Window, id: u32) {
 /// A double click on shape `id` whose presses and releases come in one frame: the editor opens in that frame.
 fn double_click(w: &mut Window, id: u32) {
     let at = middle(w, id);
-    let pos = crate::editing::at(w, at.0, at.1);
+    let pos = crate::edit::text::editing::at(w, at.0, at.1);
     for _ in 0..3 {
         move_to(w, pos);
     }
@@ -622,8 +626,8 @@ fn dragging_a_new_text_box_starts_with_a_blinking_caret_on_the_empty_line() {
         let (mut w, textures) = blocks_window(&dir, 100, |app| app);
         w.set_pixels_per_point(ppp);
         run_command(&mut w, "tool.text", json!({}));
-        let from = crate::editing::at(&w, EMPTY.0, EMPTY.1);
-        let to = crate::editing::at(&w, EMPTY.0 + 1.5, EMPTY.1 - 0.5);
+        let from = crate::edit::text::editing::at(&w, EMPTY.0, EMPTY.1);
+        let to = crate::edit::text::editing::at(&w, EMPTY.0 + 1.5, EMPTY.1 - 0.5);
         crate::support::drag(&mut w, from, to - from);
         assert_eq!(w.state().edited_text(), Some(""));
         assert_eq!(w.state().edited_text_selection(), Some((0, 0)));
@@ -765,7 +769,7 @@ fn editing_hides_the_handles_and_the_connect_arrows() {
     let tokens = Tokens::light();
     let at = middle(&w, CENTRED);
     click_at(&mut w, at.0, at.1);
-    let pos = crate::editing::at(&w, at.0, at.1);
+    let pos = crate::edit::text::editing::at(&w, at.0, at.1);
     move_to(&mut w, pos);
     w.advance(std::time::Duration::from_secs(1));
     settle(&mut w);
@@ -837,7 +841,7 @@ fn mismatch(a: &(usize, usize, Vec<[f32; 4]>), b: &(usize, usize, Vec<[f32; 4]>)
 
 /// The pointer rests on a part of the page with nothing on it, clear of everything compared.
 fn rest_pointer_away(w: &mut Window) {
-    let away = crate::editing::at(w, EMPTY.0, EMPTY.1);
+    let away = crate::edit::text::editing::at(w, EMPTY.0, EMPTY.1);
     move_to(w, away);
     settle(w);
 }
@@ -898,8 +902,8 @@ fn a_pan_inside_a_clipped_text_block_matches_a_fresh_editor_at_that_view() {
 
     let (cx, cy) = middle(&w, CENTRED);
     let (left, _, _, _) = frame_of(&w, CENTRED);
-    let edge = Rect::from_center_size(crate::editing::at(&w, left, cy), egui::vec2(40.0, 40.0));
-    let word = Rect::from_center_size(crate::editing::at(&w, cx, cy), egui::vec2(100.0, 32.0));
+    let edge = Rect::from_center_size(crate::edit::text::editing::at(&w, left, cy), egui::vec2(40.0, 40.0));
+    let word = Rect::from_center_size(crate::edit::text::editing::at(&w, cx, cy), egui::vec2(100.0, 32.0));
     let (under, letters) = (mismatch(&panned, &fresh, edge), mismatch(&panned, &fresh, word));
     assert!(under <= 0.015 && letters <= 0.015, "panned and freshly drawn pixels differ at the shape edge ({under:.3}) and word ({letters:.3})");
 }
@@ -960,8 +964,6 @@ fn displayed_page(w: &Window) -> egui::TextureId {
         })
         .expect("the displayed page picture")
 }
-
-type Frame = (usize, usize, Vec<[f32; 4]>);
 
 /// The reference pixels once the window has settled with its new page picture on screen.
 fn committed_reference(w: &mut Window, textures: &Textures, previous: egui::TextureId) -> Option<Frame> {
@@ -1044,7 +1046,7 @@ fn escape_shows_the_new_text_in_the_first_frame_and_one_undo_takes_it_back() {
 #[test]
 fn a_click_on_the_page_shows_the_new_text_in_the_first_frame_and_one_undo_takes_it_back() {
     leaving_shows_the_new_text_at_once("a click on the page", |w| {
-        let at = crate::editing::at(w, EMPTY.0, EMPTY.1);
+        let at = crate::edit::text::editing::at(w, EMPTY.0, EMPTY.1);
         w.input_mut().events.push(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
         w.step();
         w.input_mut().events.push(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
@@ -1108,4 +1110,32 @@ fn a_look_at_the_editor() {
     save_png(&out.join("field.png"), paint(&w, &textures));
 }
 
-mod entry;
+/// A shape whose cells put it past what a screen point can hold (a width and a place of 1E300 inches, as a file or a formula may say) opens its text box all the same:
+/// the box is placed from numbers, never from a place that is no number, so no frame of the window stops on it.
+#[test]
+fn the_text_box_of_a_shape_placed_past_the_screens_numbers_opens_with_no_frame_cut_short() {
+    let session = diacraft_testkit::fixtures::landscape_session();
+    let mut w = crate::support::window(DiacraftApp::new(session, None).with_inline_pictures(bundled_drawer()), [1280.0, 800.0]);
+    w.rest();
+    let id = w.state_mut().execute("shape.drop", &json!({"master": "Rectangle", "page": 1, "x": 2, "y": 2})).unwrap()["id"].clone();
+    // The ends of what a formula gives, on the shape and on its page: each write alone, as a file may hold any of them.
+    let shape = "Width=1E300 Height=0 PinX=1E300 PinY=-1E300 Angle=1E300 LocPinX=-1E300 LineWeight=1E300 Rounding=1E300 Char.Size=1E300 Para.IndFirst=1E300 \
+                 Para.SpLine=-1E300 TxtWidth=1E300 TxtHeight=-1E300 TxtAngle=1E300 TxtPinX=1E300 LeftMargin=1E300 TopMargin=-1E300 VerticalAlign=99999";
+    let page =
+        "PageWidth=1E300 PageHeight=0 DrawingScale=0 PageScale=-1 XGridSpacing=1E-300 YGridSpacing=1E300 XRulerOrigin=1E300 YRulerOrigin=-1E300";
+    for (sheet, writes) in [(Some(&id), shape), (None, page)] {
+        for (cell, formula) in writes.split_whitespace().filter_map(|w| w.split_once('=')) {
+            let mut call = json!({"page": 1, "writes": [{"cell": cell, "formula": formula, "force": true}]});
+            if let Some(id) = sheet {
+                call["id"] = id.clone();
+            }
+            run_command(&mut w, "sheet.set_cells", call);
+        }
+    }
+    let before = w.state().ui_panics();
+    run_command(&mut w, "window.editText", json!({"id": id}));
+    for _ in 0..4 {
+        w.step();
+    }
+    assert_eq!(w.state().ui_panics(), before, "no frame was cut short: {:?}", w.state().notice());
+}

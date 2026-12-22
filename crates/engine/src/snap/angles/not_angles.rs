@@ -1,3 +1,7 @@
+//! Why a list is no list of isometric angles.
+
+use super::{ANGLE_LIMIT, MAX_ANGLES};
+
 /// Why a list is no list of isometric angles.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotAngles {
@@ -20,4 +24,3 @@ impl std::fmt::Display for NotAngles {
         }
     }
 }
-

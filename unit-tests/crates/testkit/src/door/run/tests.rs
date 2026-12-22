@@ -20,6 +20,7 @@ fn config(cases: usize) -> Config {
 #[test]
 fn a_sweep_counts_what_gets_past_the_reader_and_what_is_refused_and_does_the_same_twice() {
     let door = door_of(|bytes, _, case| {
+        if bytes.len() % 2 == 0 || case >= usize::MAX - 1 { passes() } else { Outcome::Refused(format!("refused for {case} reasons of odd length")) }
     });
     let (a, b) = (sweep(&door, &config(60)), sweep(&door, &config(60)));
     assert_eq!(a.made + a.skipped, 60);
@@ -109,6 +110,7 @@ fn a_seed_that_fails_either_of_its_two_runs_fails_the_baseline_and_no_mutant_run
         ("the unmutated seed failed: second", Box::new(|case| if case == usize::MAX { passes() } else { Outcome::Failed("second".to_owned()) })),
         ("the unmutated seed panicked: second boom", Box::new(|case| if case == usize::MAX { passes() } else { panic!("second boom") })),
         ("the unmutated seed got through but did not do it all", Box::new(move |case| if case == usize::MAX { passes() } else { not_all() })),
+        ("the unmutated seed was refused: first", Box::new(|case| if case == usize::MAX { Outcome::Refused("first".to_owned()) } else { passes() })),
         ("the unmutated seed was refused: always", Box::new(|_| Outcome::Refused("always".to_owned()))),
     ];
     for (words, control) in runs {

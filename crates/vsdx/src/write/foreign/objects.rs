@@ -1,35 +1,12 @@
-//! **ODF objects carried back become VSDX embeddings** (the native format's design 4.5 and Owner 9).
+//! ODF object frames carried back as VSDX embeddings, by all three writers.
 //!
-//! A drawing that came from an `.odg` holds an object frame as a `Foreign` shape that shows the frame's replacement picture, with the frame's own `draw:object-ole` element in the shape's kept markup
-//! (`ext.odf`) and the object's file as a part of the model (`Document::parts`, the format `Odf`, found by the element's `xlink:href`). **A frame is *carried back*** when all of these hold,
-//! and is then written as a real embedding:
-//!
-//! * its object is an entry of the package that the model holds as a part (or inline base64, `office:binary-data`, as a flat file has it: E7, decoded once, charged before it is made);
-//! * the bytes are a compound file (a check of a fixed number of steps that reads no more than the header and one directory entry);
-//! * its replacement picture, the one the frame shows, is in one of the six formats a VSDX file draws (BMP, EMF, GIF, JPEG, PNG, TIFF) by its first bytes.
-//!
-//! **Nothing is read of the object beyond the check**: no XML, no stream, no class (`draw:class-id` is not read: the compound file's own class is the object's, and VSDX has no other place for
-//! one). **Every other frame rides**: a `draw:object` (it has no OLE form), an object or a picture the package does not hold, a replacement in another format, bytes that are not
-//! a compound file, a folder of entries, an entry past the cap of a part, and a part whose name says it is a macro project or is no object's. The shape of such a frame shows its replacement
-//! natively, as every picture does, and the object's files ride as bytes in parts of DiaCraft's own.
-//!
-//! **What is written for a frame**: the object part `embeddings/oleObjectN.bin` under the root of the package (N the lowest number above every `oleObject` part in use, found once,
-//! walked up once), typed by a `Default` for `bin` of the object type when no `Default` for `bin` says another and by an `Override` when one does; its relationship part with the one `image`
-//! relationship to the replacement's part (**the fallback hangs off the object part, never off the page**); a relationship of the type `oleObject` from the page part; and the shape's `ForeignData`
-//! with `ForeignType` `Object`, then the attributes that rode with the frame (every attribute but `ForeignType`, in their order) or, when none did, the defaults: `ObjectType` 33280, `ShowAsIcon`
-//! 0, and `ObjectWidth` and `ObjectHeight` as the shape's `Width` and `Height` are written. The picture is the picture writer's (`image` part, named and typed as it names and types any picture), and
-//! an object's picture is **typed by its bytes** when the type the model claims for it is none a reader draws, since the reader finds an object's fallback by its type.
-//!
-//! **Two frames that name one object and show one picture share one embedding** (one part, one relationship from each page part, as a copy of a page shares its parts); a frame whose picture is
-//! another is another embedding with the same bytes, **charged to the budget of the save before it is made** ([`MAX_NATIVE_BYTES`]): a frame that would pass it rides instead, so that a hostile
-//! file with a thousand frames of one large object cannot make a thousand copies. The bytes of a part-held object are the model's and are written from it, never copied ([`Body::Shared`](super)).
-//!
-//! **The carrier** (`carry.rs`) is told which parts and which shapes went natively ([`Natively`](crate::carry::Natively)): a part written as an embedding is left out of the parts that ride, unless a
-//! frame that was not carried back names it too, and the frame's `draw:object-ole` element is left out of its shape's item, so that the model read from the file holds the embedding and no
-//! markup that names an entry that is no longer there.
-//!
-//! **Costs and caps.** Every shape is looked at once and every node of its kept list at most once (`work::object_frames`); the parts of the model are put in a map once, when the first frame needs
-//! it; an object's check reads at most 640 bytes of it (`work::object_bytes_checked`: at most 640 bytes of an object, whatever its size); the bytes written are the model's (`work::object_bytes_copied` counts only an inline object's decode).
+//! A drawing that came from an `.odg` holds an object frame as a `Foreign` shape that shows the frame's replacement picture, with the frame's
+//! `draw:object-ole` element in its kept markup (`ext.odf`) and the object's file as a part of the model (`Document::parts`, found by `xlink:href`).
+//! A frame that R25 carries back is written. Nothing is read of the object beyond the check of [`is_compound`], and every other frame
+//! rides in DiaCraft's own parts ([`eligible`] says which parts may be objects). An object's picture is typed by its bytes when the type the model
+//! claims for it is none a reader draws, since the reader finds an object's fallback by its type. Two frames that name one object and show one
+//! picture share one embedding, and every embedding is charged to [`MAX_NATIVE_BYTES`] before it is made ([`Embeddings::judge_within`]). The
+//! carrier (`carry.rs`) is told what went natively ([`Embeddings::natively`]).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -40,15 +17,15 @@ use diacraft_doc::{
 };
 use diacraft_opc::name::lenient_decode;
 
-use super::held::{Body, Book, Entry, IMAGE, plausible};
-use super::model::picture_by_bytes;
 use super::page_rows::{Lead, ObjectLead};
-use super::parts::{OD, folder_of, relative_target};
-use super::{NameWalk, Plan, R, WriteError};
 use crate::carry::Natively;
+use crate::write::from_model::held::{Body, Book, Entry, IMAGE, plausible};
+use crate::write::from_model::model::picture_by_bytes;
+use crate::write::trees::parts::{self, OD, folder_of, relative_target};
+use crate::write::{NameWalk, Plan, R, WriteError};
 
 /// The content type of an object part: what a `Default` for `bin` gives.
-pub(super) const OLE_TYPE: &str = "application/vnd.openxmlformats-officedocument.oleObject";
+pub(in crate::write) const OLE_TYPE: &str = "application/vnd.openxmlformats-officedocument.oleObject";
 
 /// The most bytes of one save's embeddings, counted once for each distinct embedding: the package's own cap on what it holds inflated. A frame that would pass it rides.
 pub(crate) const MAX_NATIVE_BYTES: u64 = MAX_PACKAGE_BYTES;
@@ -109,21 +86,21 @@ pub(crate) struct Embeddings {
 // ------------------------------------------------------------------------------------------------------------------- the model writer
 
 /// The embeddings a model writer made parts for, by the number of the object: the name of each object part, and the row of its relationship part to its picture.
-pub(super) struct Planned {
+pub(in crate::write) struct Planned {
     pub emb: Embeddings,
     pub names: Vec<String>,
-    pub rows: Vec<super::parts::RelRow>,
+    pub rows: Vec<parts::RelRow>,
 }
 
 // ------------------------------------------------------------------------------------------------------------------------ the save into a file
 
 /// What the save into a file keeps of the objects: the frames judged (made when the first page that needs them is), the part each embedding was written as, and the frames written.
 #[derive(Default)]
-pub(super) struct SpliceObjects {
+pub(in crate::write) struct SpliceObjects {
     emb: Option<Embeddings>,
     parts: HashMap<usize, String>,
     /// The row of each embedding's relationship part to its picture, by the number of the object.
-    rows: HashMap<usize, super::parts::RelRow>,
+    rows: HashMap<usize, parts::RelRow>,
     walk: Option<NameWalk>,
     written: HashSet<usize>,
 }
@@ -131,22 +108,24 @@ pub(super) struct SpliceObjects {
 // ------------------------------------------------------------------------------------------------------------------------ the baseline
 
 /// An embedding a save made from an object of the other format: the name of its part, the bytes it holds (the model's, shared), and the rows of its relationship part.
-pub(super) struct MadeEmbedding {
+pub(in crate::write) struct MadeEmbedding {
     pub name: String,
     pub bytes: Arc<[u8]>,
-    pub rows: Vec<super::parts::RelRow>,
-}
-
+    pub rows: Vec<parts::RelRow>,
 }
 
 impl Embeddings {
     /// Judges every object frame of the model's pages, and notes the parts the frames that are not carried back name. One walk of the shapes, with a stack of its own.
+    /// Every shape is looked at once and every node of its kept list at most once (`work::object_frames`); the parts of the model are put in a map once,
+    /// when the first frame needs it; an object's check reads at most 640 bytes of it, whatever its size (`work::object_bytes_checked`); the bytes
+    /// written are the model's (`work::object_bytes_copied` counts only an inline object's decode).
     pub(crate) fn judge(doc: &Document) -> R<Embeddings> {
         Embeddings::judge_within(doc, MAX_NATIVE_BYTES, MAX_INLINE_BYTES)
     }
 
     /// [`Embeddings::judge`] with the room the save has for embeddings and for inline objects stated: a frame whose embedding would pass `native` bytes in all, or whose inline data would pass
-    /// `inline`, is not carried back.
+    /// `inline`, is not carried back. A frame whose picture is another is another embedding with the same bytes, charged again, so that a hostile
+    /// file with a thousand frames of one large object cannot make a thousand copies.
     pub(crate) fn judge_within(doc: &Document, native: u64, inline: u64) -> R<Embeddings> {
         let mut out = Embeddings { native, inline_max: inline, ..Embeddings::default() };
         // The parts of the model by name, made once the first frame needs it.
@@ -162,19 +141,10 @@ impl Embeddings {
     }
 
     fn walk<'d>(&mut self, list: &ShapeList, doc: &'d Document, index: &mut Option<HashMap<&'d str, &'d Arc<Part>>>, pages: bool) -> R<()> {
-        let mut stack: Vec<(&ShapeList, usize)> = vec![(list, 0)];
-        while let Some((top, at)) = stack.last_mut() {
-            let Some(shape) = top.get(*at) else {
-                stack.pop();
-                continue;
-            };
-            *at += 1;
+        for (shape, _) in list.walk().to_depth(MAX_SHAPE_DEPTH) {
             crate::work::object_frames(1);
             if shape.foreign.is_some() && shape.ext.get().is_some() {
                 self.frame(shape, doc, index, pages);
-            }
-            if !shape.children.is_empty() && stack.len() < MAX_SHAPE_DEPTH {
-                stack.push((&shape.children, 0));
             }
         }
         Ok(())
@@ -264,6 +234,8 @@ impl Embeddings {
     }
 
     /// What the carrier leaves out when the frames in `written` (by the allocation of their shapes) are written as embeddings: the parts that only those frames name, and those frames' shapes.
+    /// A part a frame that was not carried back names too still rides. The model read from the file then holds the embedding, and no markup that
+    /// names an entry that is no longer there.
     pub(crate) fn natively(&self, written: &HashSet<usize>) -> Natively {
         let mut out = Natively::default();
         let mut also: HashSet<usize> = self.riding.clone();
@@ -292,10 +264,10 @@ impl<'a> Book<'a> {
     /// Plans the object parts of the frames that are carried back: one part for each embedding, named above every `oleObject` part in use, typed by the book's own rule for `bin`, with the one `image`
     /// relationship to the picture the picture writer planned. **Planned after the pictures and before the data the carrier holds**, so that the carrier knows what went natively, and so that a
     /// `Default` for `bin` of the object type is the first the types book meets.
-    pub(super) fn objects(&mut self) -> R<()> {
+    pub(in crate::write) fn objects(&mut self) -> R<()> {
         let emb = Embeddings::judge(self.doc)?;
         let mut names: Vec<String> = Vec::with_capacity(emb.objects.len());
-        let mut rows: Vec<super::parts::RelRow> = Vec::with_capacity(emb.objects.len());
+        let mut rows: Vec<parts::RelRow> = Vec::with_capacity(emb.objects.len());
         if !emb.objects.is_empty() {
             self.walks.object = greatest_number(self.names_in_use());
             let dir = format!("{}embeddings/", folder_of(&self.document_part));
@@ -317,7 +289,7 @@ impl<'a> Book<'a> {
                     .ok_or(WriteError::Limit("no relationship id was left for the picture of an object"))?;
                 self.entries.push(Entry { name: name.clone(), ct: OLE_TYPE.to_owned(), body: Body::Object(i) });
                 names.push(name);
-                rows.push(super::parts::RelRow { id, ty: IMAGE.to_owned(), target, external: false });
+                rows.push(parts::RelRow { id, ty: IMAGE.to_owned(), target, external: false });
             }
         }
         self.embedded = Some(Planned { emb, names, rows });
@@ -325,12 +297,12 @@ impl<'a> Book<'a> {
     }
 
     /// What the carrier leaves out, by what this writer wrote: every frame it judged.
-    pub(super) fn natively(&self) -> Natively {
+    pub(in crate::write) fn natively(&self) -> Natively {
         self.embedded.as_ref().map(|p| p.emb.natively_all()).unwrap_or_default()
     }
 
     /// The lead of a frame the model writer wrote as an embedding: the row from a page part to the object part, and the attributes of the `ForeignData`.
-    pub(super) fn object_lead(&self, shape: &Arc<Shape>) -> Option<ObjectLead> {
+    pub(in crate::write) fn object_lead(&self, shape: &Arc<Shape>) -> Option<ObjectLead> {
         let planned = self.embedded.as_ref()?;
         let back = planned.emb.back(shape)?;
         let name = planned.names.get(back.object)?;
@@ -341,7 +313,7 @@ impl<'a> Book<'a> {
 impl Plan<'_> {
     /// The lead of an object frame on a page this save makes a part for: the embedding is written the first time a frame needs it (its part, its type, its relationship part), and a second frame of
     /// the same object and picture shares it.
-    pub(super) fn object_lead(&mut self, shape: &Arc<Shape>) -> R<Option<ObjectLead>> {
+    pub(in crate::write) fn object_lead(&mut self, shape: &Arc<Shape>) -> R<Option<ObjectLead>> {
         if self.new_rows.objects.emb.is_none() {
             let emb = Embeddings::judge(self.doc)?;
             self.new_rows.objects.emb = Some(emb);
@@ -368,7 +340,7 @@ impl Plan<'_> {
 
     /// Writes the object part for an embedding: the bytes the model holds, shared and not copied; its type; and its relationship part with the one `image` row to the picture. → the name of the part,
     /// and that row.
-    fn write_object(&mut self, bytes: &Arc<[u8]>, media: &Arc<Media>) -> R<(String, super::parts::RelRow)> {
+    fn write_object(&mut self, bytes: &Arc<[u8]>, media: &Arc<Media>) -> R<(String, parts::RelRow)> {
         let mut walk = match self.new_rows.objects.walk.take() {
             Some(walk) => walk,
             None => {
@@ -395,11 +367,11 @@ impl Plan<'_> {
         let target = relative_target(&name, &lead.target);
         self.rels_mut(&name)?.add("rId1", IMAGE, &target);
         self.carried_blobs.push((name.clone(), Arc::clone(bytes)));
-        Ok((name, super::parts::RelRow { id: "rId1".to_owned(), ty: IMAGE.to_owned(), target, external: false }))
+        Ok((name, parts::RelRow { id: "rId1".to_owned(), ty: IMAGE.to_owned(), target, external: false }))
     }
 
     /// What the carrier leaves out, by what this save wrote.
-    pub(super) fn natively(&self) -> Natively {
+    pub(in crate::write) fn natively(&self) -> Natively {
         match &self.new_rows.objects.emb {
             Some(emb) => emb.natively(&self.new_rows.objects.written),
             None => Natively::default(),
@@ -409,7 +381,7 @@ impl Plan<'_> {
 
 impl Book<'_> {
     /// The embeddings this model writer made, in the order of the objects.
-    pub(super) fn made_embeddings(&self) -> Vec<MadeEmbedding> {
+    pub(in crate::write) fn made_embeddings(&self) -> Vec<MadeEmbedding> {
         let Some(planned) = &self.embedded else { return Vec::new() };
         planned
             .emb
@@ -424,7 +396,7 @@ impl Book<'_> {
 
 impl Plan<'_> {
     /// The embeddings this save into a file made (for the frames of the pages it made parts for), in the order of the objects.
-    pub(super) fn made_embeddings(&self) -> Vec<MadeEmbedding> {
+    pub(in crate::write) fn made_embeddings(&self) -> Vec<MadeEmbedding> {
         let Some(emb) = &self.new_rows.objects.emb else { return Vec::new() };
         let mut made: Vec<(usize, &String)> = self.new_rows.objects.parts.iter().map(|(object, name)| (*object, name)).collect();
         made.sort_unstable();
@@ -445,7 +417,7 @@ impl Plan<'_> {
 /// Whether `bytes` are a compound file, by the five steps and no more: at least 512 bytes that begin with the signature; version 3 with sector shift 9, or version 4 with 12 (and the byte order
 /// mark `0xFFFE`); a first directory sector below `0xFFFF_FFFA`; the entry that sector starts, at (sector + 1) times the sector size, inside the bytes; and a root entry (type 5) there. The check
 /// reads the header and that one entry, and never the FAT or another entry: a broken stream deeper in the file is the source's matter, carried as found.
-pub(crate) fn is_compound(bytes: &[u8]) -> bool {
+pub(super) fn is_compound(bytes: &[u8]) -> bool {
     const SIGNATURE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
     crate::work::object_bytes_read(bytes.len().min(512));
     if bytes.len() < 512 || bytes.get(..8) != Some(&SIGNATURE[..]) {
@@ -480,7 +452,7 @@ pub(crate) fn object_number(name: &str) -> Option<u32> {
 }
 
 /// The greatest number in use in the names given, `0` when there is none: where the walk up the numbers starts, so that a new object is numbered above every one in use.
-pub(super) fn greatest_number<'n>(names: impl IntoIterator<Item = &'n str>) -> u32 {
+pub(in crate::write) fn greatest_number<'n>(names: impl IntoIterator<Item = &'n str>) -> u32 {
     names.into_iter().filter_map(object_number).max().unwrap_or(0)
 }
 
@@ -496,7 +468,7 @@ fn eligible(part: &Part) -> bool {
 }
 
 /// Whether a part of `len` bytes is past the cap of one (256 MiB): one byte over is over.
-pub(crate) fn too_large(len: usize) -> bool {
+pub(super) fn too_large(len: usize) -> bool {
     u64::try_from(len).unwrap_or(u64::MAX) > MAX_PART_BYTES
 }
 
@@ -525,17 +497,11 @@ fn entry_of<'p>(parts: &HashMap<&str, &'p Arc<Part>>, href: &str) -> Option<&'p 
 }
 
 /// The value of one base64 character of the standard alphabet; `None` for a blank or the padding (skipped), `Some(None)` for a character that is no base64.
-pub(crate) fn sextet(b: u8) -> Option<Option<u8>> {
-    Some(Some(match b {
-        b'A'..=b'Z' => b - b'A',
-        b'a'..=b'z' => b - b'a' + 26,
-        b'0'..=b'9' => b - b'0' + 52,
-        b'+' => 62,
-        b'/' => 63,
-        b'=' => return None,
-        b if b.is_ascii_whitespace() => return None,
-        _ => return Some(None),
-    }))
+pub(super) fn sextet(b: u8) -> Option<Option<u8>> {
+    if b == b'=' || b.is_ascii_whitespace() {
+        return None;
+    }
+    Some(diacraft_container::base64::sextet(b))
 }
 
 /// The bytes of the inline data of an object (`office:binary-data`): **the characters are counted and judged in one pass before anything is made** (a character that is no base64 is refused there),
@@ -603,12 +569,14 @@ fn object_attrs(shape: &Shape, foreign: &ForeignData) -> RawAttrs {
         }
     }
     out
+}
+
 /// **The parts of the baseline a save returns are the parts the file holds**, and not the model's whole: the model's parts but **the ones the save left out** (`dropped`: a macro
 /// project the type cannot hold, or of the other format, by name) and **the objects' files of the other format it wrote as embeddings** (`natively`), and **the embeddings it made from them**
 /// (`made`), each holding the model's bytes. Composed by name, from what the writer did: no part is read again and no bytes are compared. The baseline was the model's parts: a save into a
 /// macro-free type said it held the macro project it left out, so a Save As from that file to a macro-enabled type wrote no project (the drawing and the baseline both had it) and the next edit
 /// did; and a caller that became this model after a save across held an object shape that named an embedding it did not have.
-pub(super) fn baseline_parts(
+pub(in crate::write) fn baseline_parts(
     model: &Document,
     natively: &[Arc<str>],
     dropped: &[String],
@@ -656,22 +624,10 @@ pub(super) fn baseline_parts(
 }
 
 /// The relationship type of an object.
-pub(super) fn ole_rel() -> String {
+pub(in crate::write) fn ole_rel() -> String {
     format!("{OD}oleObject")
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-        let base64 = |bytes: &[u8]| -> String {
-            const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-            let mut out = String::new();
-            for chunk in bytes.chunks(3) {
-                let n = chunk.iter().enumerate().fold(0u32, |acc, (i, b)| acc | (u32::from(*b) << (16 - 8 * i)));
-                for i in 0..4 {
-                    out.push(if i <= chunk.len() { char::from(A[((n >> (18 - 6 * i)) & 63) as usize]) } else { '=' });
-                }
-            }
-            out
-        };
-}
+#[path = "../../../../../unit-tests/crates/vsdx/src/write/foreign/objects/tests.rs"]
+mod tests;

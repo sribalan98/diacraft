@@ -8,9 +8,9 @@
 use diacraft_container::canon::Found;
 use diacraft_odg::{CANON_RULES, Limits, Work, compare_content, compare_content_counted};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::NS;
-use crate::flat::MIME;
+use crate::package::flat::MIME;
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::NS;
 
 const OFFICE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
 
@@ -25,6 +25,8 @@ const CASES: [(&str, Home); 8] = [
     ("automatic-styles", Home::Styles),
     ("master-styles", Home::Styles),
 ];
+
+const FORMS: [Form; 2] = [Form::Flat, Form::Package];
 
 /// A drawing's body with one page, so that a file is a drawing and what is compared is only what stands beside it.
 const BODY: &str = r#"<office:body><office:drawing><draw:page draw:name="p"/></office:drawing></office:body>"#;
@@ -64,8 +66,6 @@ enum Form {
     Flat,
     Package,
 }
-
-const FORMS: [Form; 2] = [Form::Flat, Form::Package];
 
 /// A flat file whose root holds exactly `inner`, as the rows of 8.5 state them (the root says the media type a drawing's does, so that a package that says
 /// it too is compared with it as one document).
@@ -122,7 +122,7 @@ fn one_element(what: &str, a: &[u8], b: &[u8]) {
     assert_eq!(shown.first().map(|d| d.found), Some(Found::Element), "{what}: {shown:?}");
 }
 
-/// [`one_element`], but for two packages where the side without the container holds a `meta.xml` with nothing in it: by that part is no part, so the difference is the
+/// [`one_element`], but for two packages where the side without the container holds a `meta.xml` with nothing in it: that part is no part, so the difference is the
 /// other side's `meta.xml` (one: its manifest row says what the part says), and never a false same.
 #[track_caller]
 fn one_element_or_meta(what: &str, a: &[u8], b: &[u8], (fa, fb, home): (Form, Form, Home)) {
@@ -201,8 +201,8 @@ fn row_o9d_the_five_empty_elements_are_the_same_as_nothing() {
     same("O9d, a package without them against the five", &without, &root(five));
 }
 
-/// Row O9e: an empty `office:settings` under the root is the same as none, as an empty `settings.xml` is no part (had it an
-/// element, for ODF wants one set of items in it). The control: one that holds a set of items is an element.
+/// Row O9e: an empty `office:settings` under the root is the same as none, as an empty `settings.xml` is no part
+/// (though ODF wants one set of items in it). The control: one that holds a set of items is an element.
 #[test]
 fn an_empty_settings_counts_as_absent_by_the_rule() {
     same("O9e", &root("<office:settings/>"), &root(""));
@@ -343,7 +343,7 @@ fn the_rule_hides_no_difference_that_stands_beside_an_empty_container() {
 #[test]
 fn an_element_that_is_not_one_of_the_six_is_compared_as_it_is() {
     let nothing_else = [
-        // (`office:settings` under the root was one of these until a later change, which makes an empty one none there: `row_o9e_...`.)
+        // (An empty `office:settings` under the root is not one of these: it is none there, `an_empty_settings_counts_as_absent_by_the_rule`.)
         "<office:body/>",
         "<office:annotation/>",
         "<office:script/>",
@@ -381,8 +381,8 @@ fn an_element_that_is_not_one_of_the_six_is_compared_as_it_is() {
     }
 }
 
-/// An empty `settings.xml` is no part, and an empty `office:settings` under a flat root is none, in every form (had each an element,
-/// for ODF wants one set of items in it). The control: a set of items is a setting, in every form, and differs from none.
+/// An empty `settings.xml` is no part, and an empty `office:settings` under a flat root is none, in every form (though ODF
+/// wants one set of items in it). The control: a set of items is a setting, in every form, and differs from none.
 #[test]
 fn the_settings_of_a_package_and_of_a_flat_file_are_absent_when_empty_by_the_rule() {
     let settings = |inner: &str| {
@@ -455,7 +455,7 @@ fn a_container_written_twice_is_left_out_only_when_every_copy_of_it_is_empty() {
 #[test]
 fn a_missing_part_is_not_an_empty_container() {
     // A part is an entry of the package, and an entry that one package has and the other has not is a difference whatever it holds, but for an empty `meta.xml` or `settings.xml`
-    // A `meta.xml` that holds a property is the part it is (a generator is none).
+    // (an empty part is no part): a `meta.xml` that holds a property is the part it is (a generator is none).
     let with_meta =
         drawing(Form::Package, Home::Meta, "<office:meta><dc:title xmlns:dc=\"http://purl.org/dc/elements/1.1/\">g</dc:title></office:meta>");
     let with_empty_meta = drawing(Form::Package, Home::Meta, &empty("meta"));

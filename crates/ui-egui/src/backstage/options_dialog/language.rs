@@ -12,9 +12,9 @@ use serde_json::{Value, json};
 
 use super::OptionsDialog;
 use crate::app::DiacraftApp;
-use crate::i18n::RegionalFormat;
-use crate::proof::{EditingDraft, editing_languages_group};
-use crate::theme::{self, Tokens, size};
+use crate::window::i18n::RegionalFormat;
+use crate::window::proof::{EditingDraft, editing_languages_group};
+use crate::window::theme::{self, Tokens, size};
 
 /// Where the line under the list leads: how a correction of a translation is sent.
 pub(super) const GUIDE_URL: &str = "https://github.com/intergrado/diacraft/blob/main/docs/translating.md";

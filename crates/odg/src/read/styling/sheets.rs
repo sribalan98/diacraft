@@ -13,12 +13,12 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, Document, Links, RowKey, Sheet, Style};
 
-use super::Reader;
-use super::held;
 use super::props::{self, Base, Out, Serves, View};
 use super::styles::{Family, Kind, P, Resolved, Resolver, StyleSet, Tab};
 use super::texts::StyleTexts;
 use crate::error::{LimitKind, OdgError};
+use crate::read::kept::held;
+use crate::read::{Reader, cost, values};
 
 /// The root and the style sheets, by `ID` (the root first), and what conversions need of them.
 #[derive(Default)]
@@ -87,7 +87,7 @@ pub(crate) fn apply(r: &mut Reader, sheet: &mut Sheet, out: Out) -> Result<(), O
     // The rows these cells go in: a paragraph's, a run's, one for each stop and each deleted row past them, and one for the tab stops.
     let rows =
         usize::from(!out.paragraph.is_empty()) + usize::from(!out.character.is_empty()) + stop_rows + deleted + usize::from(out.tabs.is_some());
-    r.take_items(rows.saturating_mul(super::cost::ROW))?;
+    r.take_items(rows.saturating_mul(cost::ROW))?;
     let model = |e: diacraft_doc::DocError| OdgError::Model(e);
     for (name, cell) in out.direct {
         sheet.set_cell(&CellAddr::direct(name), cell).map_err(model)?;
@@ -133,7 +133,7 @@ pub(crate) fn convert<'a>(
     }
     props::text_block(r, view, own, &mut out);
     props::paragraph(r, view, own, &mut out);
-    props::character(r, texts, view, own, size, base, diacraft_fonts::script::FontSlot::Latin, &mut out)?;
+    props::character(r, props::CharacterInput { texts, view, own, size, base, slot: diacraft_fonts::script::FontSlot::Latin, out: &mut out })?;
     Ok(out)
 }
 
@@ -145,6 +145,7 @@ pub(crate) fn view_size(r: &mut Reader, set: &StyleSet, res: &mut Resolver, view
 }
 
 /// Builds the root and the style sheets (step 3 of the read).
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the cap is clamped to 0 to 2 and the style bits to 0 to 255")]
 pub(crate) fn build(r: &mut Reader, set: &mut StyleSet, res: &mut Resolver) -> Result<Sheets, OdgError> {
     res.prepare(r, set);
     let blank = Document::new_blank();
@@ -163,17 +164,35 @@ pub(crate) fn build(r: &mut Reader, set: &mut StyleSet, res: &mut Resolver) -> R
         defaults.push((res.resolved(r, set, at)?, Serves::GraphicDefault));
     }
     // The root: every property the default styles set.
-    {
-        let set: &StyleSet = set;
-        let mut texts = StyleTexts::of(set);
-        let view = View { set, layers: defaults.clone() };
+    root_sheet(r, set, res, &defaults, &mut root, &mut base)?;
+    // The style sheets: `ID`s first, in document order, so that a parent later in the file is linked.
+    let order = number_sheets(r, set)?;
+    // The ids are given, so the set is only read from here on: its texts are cached for as long as it is borrowed.
+    let built = build_sheet_styles(r, set, res, &base, &defaults, &order)?;
+    let mut styles = Vec::with_capacity(1 + built.len());
+    styles.push(root);
+    styles.extend(built);
+    Ok(Sheets { styles, base: Some(base), defaults })
+}
+
+/// The root: every property the default styles set.
+fn root_sheet(
+    r: &mut Reader,
+    set: &StyleSet,
+    res: &mut Resolver,
+    defaults: &[(Rc<Resolved>, Serves)],
+    root: &mut Style,
+    base: &mut Base,
+) -> Result<(), OdgError> {
+    let mut texts = StyleTexts::of(set);
+    let view = View { set, layers: defaults.to_vec() };
     let own = |kind: Kind, p: P| defaults.iter().any(|(d, _)| d.get(kind, p).is_some());
     let size = view_size(r, set, res, &view, base.size);
-        let mut out = convert(r, &mut texts, &view, &own, size, &base, false)?;
+    let mut out = convert(r, &mut texts, &view, &own, size, base, false)?;
     // **A paragraph that says no alignment is left-aligned, as the program that wrote the file draws it**: the root starts from DiaCraft's own, which centres
     // it, and a file whose default styles say none is not DiaCraft's root. A file DiaCraft wrote says its root's alignment on the default graphic style, so it reads back as written.
     if !out.paragraph.iter().any(|(name, _)| *name == "HorzAlign") {
-            out.paragraph.push(("HorzAlign", super::cells::plain(0.0)));
+        out.paragraph.push(("HorzAlign", values::cells::plain(0.0)));
     }
     // Nothing is under the root to delete rows of.
     out.stops_through = 0;
@@ -186,20 +205,34 @@ pub(crate) fn build(r: &mut Reader, set: &mut StyleSet, res: &mut Resolver) -> R
     if let Some(size) = size {
         base.size = size;
     }
-    }
-    let mut sheets = Sheets { styles: vec![root], base: Some(base), defaults };
-    // The style sheets: `ID`s first, in document order, so that a parent later in the file is linked.
+    Ok(())
+}
+
+/// The style sheets' `ID`s from 1, in document order, refusing more than the limit.
+fn number_sheets(r: &mut Reader, set: &mut StyleSet) -> Result<Vec<usize>, OdgError> {
     let order = set.sheet_styles();
-    if order.len() >= r.limits.max_styles.min(diacraft_doc::MAX_STYLES) {
-        return Err(OdgError::Limit { kind: LimitKind::Styles, max: r.limits.max_styles.min(diacraft_doc::MAX_STYLES) as u64 });
+    let most = r.limits.max_styles.min(diacraft_doc::MAX_STYLES);
+    if order.len() >= most {
+        return Err(OdgError::Limit { kind: LimitKind::Styles, max: most as u64 });
     }
     for (i, &at) in order.iter().enumerate() {
         set.set_sheet(at, u32::try_from(i + 1).unwrap_or(u32::MAX));
     }
-    // The ids are given, so the set is only read from here on: its texts are cached for as long as it is borrowed.
-    let set: &StyleSet = set;
+    Ok(order)
+}
+
+/// The style sheets, each from its cells and what no cell reads.
+fn build_sheet_styles(
+    r: &mut Reader,
+    set: &StyleSet,
+    res: &mut Resolver,
+    base: &Base,
+    defaults: &[(Rc<Resolved>, Serves)],
+    order: &[usize],
+) -> Result<Vec<Style>, OdgError> {
     let mut texts = StyleTexts::of(set);
-    for &at in &order {
+    let mut built = Vec::with_capacity(order.len());
+    for &at in order {
         let Some(style) = set.get(at) else { continue };
         let (id, family) = (style.sheet.unwrap_or(0), style.family);
         r.take_bytes(style.name.len() + style.display.as_ref().map_or(0, String::len))?;
@@ -208,16 +241,16 @@ pub(crate) fn build(r: &mut Reader, set: &mut StyleSet, res: &mut Resolver) -> R
         let parent = res.parent_of(at).and_then(|p| res.link(r, set, p)).and_then(|p| set.get(p)).and_then(|p| p.sheet).unwrap_or(0);
         let resolved = res.resolved(r, set, at)?;
         let mut layers = vec![(Rc::clone(&resolved), Serves::All)];
-        layers.extend(sheets.defaults.iter().cloned());
+        layers.extend(defaults.iter().cloned());
         let view = View { set, layers };
         let own = |kind: Kind, p: P| set.get(at).is_some_and(|s| s.own(kind, p).is_some());
         let size =
             if set.get(at).is_some_and(|s| s.own(Kind::Text, P::FontSize).is_some()) { Some(res.font_size(r, set, at, base.size)) } else { None };
-        let mut out = convert(r, &mut texts, &view, &own, size, &base, family == Family::Paragraph)?;
+        let mut out = convert(r, &mut texts, &view, &own, size, base, family == Family::Paragraph)?;
         out.tabs = set.get(at).and_then(|s| s.tabs.clone());
         let mut sheet = Sheet { links: Links { line: Some(parent), fill: Some(parent), text: Some(parent) }, ..Sheet::default() };
         apply(r, &mut sheet, out)?;
-        r.take_items(super::cost::STYLE_SHEET)?;
+        r.take_items(cost::STYLE_SHEET)?;
         let mut style_sheet = Style { id, name: Some(name), name_u: Some(name_u), sheet: Arc::new(sheet), ..Style::default() };
         // What the style holds that no cell reads, charged where the style was read; the lists behind it are shared. And the values it gives that its cells only
         // approximate, which carry the stamps of the cells just made.
@@ -227,9 +260,9 @@ pub(crate) fn build(r: &mut Reader, set: &mut StyleSet, res: &mut Resolver) -> R
             hold_spelling(r, style, &style_sheet.sheet, &mut data)?;
             style_sheet.ext.make_mut().odf = data;
         }
-        sheets.styles.push(style_sheet);
+        built.push(style_sheet);
     }
-    Ok(sheets)
+    Ok(built)
 }
 
 /// **Holds the spelling of the `Style` group of a style sheet when the cells would write another**: the cell `Style` is one number whose bits say
@@ -251,7 +284,7 @@ fn hold_spelling(r: &mut Reader, style: &super::styles::OdfStyle, sheet: &Sheet,
         return Ok(());
     }
     let bytes = style.spelled.iter().map(|s| s.name.len().saturating_add(s.value.len())).fold(0usize, usize::saturating_add);
-    r.take_items(super::cost::HELD.saturating_add(style.spelled.len().saturating_mul(2)))?;
+    r.take_items(cost::HELD.saturating_add(style.spelled.len().saturating_mul(2)))?;
     r.take_bytes(bytes)?;
     odf.text_held.push(diacraft_doc::HeldStyleValue {
         group: diacraft_doc::TextGroup::Style,
@@ -264,7 +297,7 @@ fn hold_spelling(r: &mut Reader, style: &super::styles::OdfStyle, sheet: &Sheet,
 
 /// Whether two conversions give the same tab stops: the same list. Styles that hold equal stops hold one list (`Reader::shared_tabs`, made
 /// when a style is read), so equal lists are the same list and the answer is an identity: a shape-style pair reads no stop, however many
-/// stops the styles hold (the audit: a list of 2,048 stops was walked for each pair of two styles that hold equal ones).
+/// stops the styles hold (without it, a list of 2,048 stops is walked for each pair of two styles that hold equal ones).
 fn same_tabs(a: Option<&Rc<[Tab]>>, b: Option<&Rc<[Tab]>>) -> bool {
     // Two conversions with no stops give none, whether or not they are called the same.
     matches!((a, b), (Some(a), Some(b)) if Rc::ptr_eq(a, b))
@@ -309,10 +342,5 @@ pub(crate) fn differing(r: &mut Reader, out: Out, against: &Out) -> Out {
 }
 
 #[cfg(test)]
-mod tests {
-    use std::rc::Rc;
-
-    use super::Tab;
-    use super::same_tabs;
-    use crate::read::units::{LenUnit, Length};
-}
+#[path = "../../../../../unit-tests/crates/odg/src/read/styling/sheets/tests.rs"]
+mod tests;

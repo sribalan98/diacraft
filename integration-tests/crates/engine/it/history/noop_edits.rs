@@ -4,7 +4,7 @@
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The marks of a session's history and drawing: undo steps, redo steps, revision, whether the drawing is unsaved, and the label of the step undo takes back.

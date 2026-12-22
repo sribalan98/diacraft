@@ -4,7 +4,7 @@
 //!   name and its reference name, and a drop by the reference name or the spec's id gives the master.
 //! * **SV2, the units**: no spec records a US size, so a US drawing drops every master at its metric size.
 //! * **Each master's M20 vectors** (`software_notation/vectors.rs`, parsed from the vectors' own text): sizes, connection points, menus, text, layers and Shape Data, read back from real drops.
-//! * **Old drawings**: `software_notation/old-masters.diacraft` was saved on the base of the task (`d1369ceb9`) by `diacraft-cli run --commands old-masters-steps.jsonl`, with the old Actor, Use
+//! * **Old drawings**: `software_notation/old-masters.diacraft` was saved by `diacraft-cli run --commands old-masters-steps.jsonl`, with the old Actor, Use
 //!   Case, Chen and Gane-Sarson masters, which had connection points, and connectors glued to those points. It reopens with the points it stored; a new drop of each has none, and a connector
 //!   glues to its outline and follows a move.
 //! * **The renames, the split of UML Component and Deployment, and Entity with Keys** folded into Entity.
@@ -40,6 +40,7 @@ const STENCILS: [&str; 17] = [
     "gane-sarson",
     "yourdon-coad",
 ];
+
 /// The least side of a connector's box in the reference, which a line that does not go along one axis reads there: 5 mm.
 const LEAST_SIDE: f64 = 0.1969;
 
@@ -108,7 +109,6 @@ impl Drop for Scratch {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
-
 
 /// A new drawing of these units, its first page metric or US.
 fn drawing(units: &str) -> Session {
@@ -563,7 +563,7 @@ fn entity_with_keys_is_entity_now_and_a_drawing_that_holds_the_old_master_reopen
 /// The five per-stencil checks of the second batch's harness (`stencils2_support.rs`) for the eight new stencils: drop, label, resize, turn, copy, undo and redo; the picture inside the box;
 /// `.vsdx`, `.odg` and `.diacraft` round trips; a connector glued between two shapes; and the theme.
 mod new_stencils {
-    use crate::stencils2_support as support;
+    use crate::stencil::families::stencils2_support as support;
 
     const NEW: [&str; 8] =
         ["uml-deployment", "uml-communication", "uml-database", "idef1x", "entity-relationship", "object-relational", "data-flow", "yourdon-coad"];

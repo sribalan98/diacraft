@@ -1,40 +1,28 @@
-//! What a run's or a paragraph's automatic style **stated** of its text properties, held beside the cells that read it.
+//! What a run's or a paragraph's automatic style **stated** of its text properties, held beside the cells that read it (
+//! "Paragraph and run styles"). The cells say more than a style stated, and in other forms (a `Character` row of `IX` 1 or more holds every cell its
+//! chain resolves, and `Style` is one number of five bits), so a writer that says the attributes from the cells alone would write what the file never
+//! stated. Two kinds of value are held, each only in the slots no writer holds a value of another kind in:
 //!
-//! The cells say more than a style stated, and in other forms: a `Character` row of `IX` 1 or more holds every cell its chain resolves (the size always), and the cell `Style` is one number whose
-//! bits stand for the weight, the style, the small caps and the complex script's two. A writer that says the attributes from the cells writes the size a bold span never stated and all five of the
-//! `Style` group where the file stated the weight alone. And a paragraph style's text properties read as the cells of the `Character` row its text outside the spans has, so
-//! that the writer wrote them as a span round the text and carried the text in DiaCraft's data. Two kinds of text-property value are held, each only in the slots the writers of 0.2 never held values of that kind in
-//! (they pick a paragraph's values by the kind of their group, so an older build leaves them be):
+//! * **a run's statement of a group** ([`run_values`]), where the automatic text style's statement and the cells part ways, stamped by the group;
+//! * **a paragraph's own text properties** ([`paragraph_values`]), stamped by the whole `Character` row of the paragraph's own text.
 //!
-//! * **A run's statement of a group** ([`run_values`]): a value for each group of the run's row where the automatic text style's statement and the cells part ways. The groups [`RUN_GROUPS`]
-//!   calls **whole** (`Size`, `Style`, `Color`, `FontScale`, which no value of 0.2 was held for) hold the attributes the style stated, as written, when they are not what the cells write: the value
-//!   is the group's whole statement while its stamp ([`stamp_text_group`]) holds, none of the attributes the cells write for the group included. The others, whose values of 0.2 are additions
-//!   to what the cells write (an underline's colour, a family), hold **no attribute** when the style stated none of the group and the cells write some (the row holds every cell its chain
-//!   resolves, the face and the colour among them): a value with no attribute is the statement "the style stated none". Nothing is held when the cells write what the file stated.
-//! * **A paragraph's own text properties** ([`paragraph_values`]): the mapped attributes of its automatic paragraph style's `style:text-properties`, one value for each group, as written, each
-//!   stamped by **the whole `Character` row of the paragraph's own text** ([`stamp_text_row`]), `None` for a paragraph with no text of its own. The writer says the style's attributes as they were,
-//!   and takes a stretch of the paragraph's text that is on that row for the paragraph's own, which needs no span. A face is named as the file named it: the part's declarations of faces are
-//!   written back as they were read.
-//!
-//! A bullet paragraph can also state its own horizontal indents. [`Spelling::hold_list_indents`] keeps each declared length beside the cell it shares with the list level.
-//!
-//! **Cost.** A style is looked at once for each row it is used with ([`Spelling`] keeps the values, so that a style of a million uses is one look): each look is a style step, and its values are
-//! charged then by their attributes and bytes; each use is charged by the number of values it is given, by the caller, before they are copied (an attribute list is shared, so a copy is a record).
+//! [`Spelling::hold_list_indents`] keeps a bullet paragraph's own horizontal indents. **Cost**: [`Spelling`] looks at a style once for each row it is
+//! used with, and each use is charged by the number of values it is given, before they are copied.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 
 use diacraft_doc::{HeldStyleValue, Passthrough, RawAttrs, Row, TextGroup, stamp_text_group, stamp_text_row};
 
-use super::Reader;
-use super::names::Ns;
-use super::styles::{Family, Kind, P, StyleSet, text_attribute};
-use super::typed::Typed;
-use super::units;
 use crate::error::OdgError;
+use crate::read::styling::styles::{Family, Kind, P, StyleSet, text_attribute};
+use crate::read::styling::typed::Typed;
+use crate::read::values::names::Ns;
+use crate::read::values::units;
+use crate::read::{Reader, cost};
 
 /// The groups of a run's row a statement is held for, and whether the value says the **whole** of the group (the cells' attributes for it are then not written) or, with attributes, adds to
-/// what the cells write, as the values of 0.2 do.
+/// what the cells write, as the values of the other kinds do.
 const RUN_GROUPS: [(TextGroup, bool); 13] = [
     (TextGroup::Size, true),
     (TextGroup::Style, true),
@@ -95,7 +83,7 @@ impl Spelling {
                 slot.insert(made)
             }
         };
-        r.take_items(templates.len().saturating_mul(super::cost::HELD))?;
+        r.take_items(templates.len().saturating_mul(cost::HELD))?;
         held.extend(templates.iter().cloned().map(|mut value| {
             value.stamp = Some(stamp_text_group(row, value.group));
             value
@@ -103,8 +91,12 @@ impl Spelling {
         Ok(())
     }
 
-    /// The values a run whose automatic text style is the one at `at` and whose own `Character` row is `ix` (`row`, as the sheet holds it) is given: see the module documentation. A style used with
-    /// a row is looked at once ([`Reader::style_step`]) and its values are charged then, by their attributes and bytes; the caller charges each use by their number.
+    /// The values a run whose automatic text style is the one at `at` and whose own `Character` row is `ix` (`row`, as the sheet holds it) is given:
+    /// a value for each group of the row where the style's statement and the cells part ways. A group [`RUN_GROUPS`] calls **whole** (`Size`,
+    /// `Style`, `Color`, `FontScale`) holds the attributes the style stated, as written, while its stamp ([`stamp_text_group`]) holds; any other
+    /// group holds **no attribute** when the style stated none of it and the cells write some, which is the statement "the style stated none".
+    /// Nothing is held when the cells write what the file stated. A style used with a row is looked at once ([`Reader::style_step`]) and its values
+    /// are charged then, by their attributes and bytes; the caller charges each use by their number.
     pub(crate) fn run(&mut self, r: &mut Reader, set: &StyleSet, at: usize, ix: Option<u32>, row: &Row) -> Result<&[HeldStyleValue], OdgError> {
         let values = match self.runs.entry((at, ix)) {
             Entry::Occupied(found) => found.into_mut(),
@@ -118,7 +110,11 @@ impl Spelling {
         Ok(values.as_slice())
     }
 
-    /// The values a paragraph whose style is the one at `at` (when it names one the file holds) and whose own text is on the `Character` row `ix` (`row`) is given.
+    /// The values a paragraph whose style is the one at `at` (when it names one the file holds) and whose own text is on the `Character` row `ix`
+    /// (`row`) is given: the mapped attributes of its automatic paragraph style's `style:text-properties`, one value for each group, as written, each
+    /// stamped by that whole row ([`stamp_text_row`]). The writer says the style's attributes as they were, and takes a stretch of the paragraph's
+    /// text on that row for the paragraph's own, which needs no span. A face is named as the file named it: the part's declarations of faces are
+    /// written back as they were read.
     pub(crate) fn paragraph(
         &mut self,
         r: &mut Reader,
@@ -213,13 +209,13 @@ fn run_values(set: &StyleSet, at: usize, row: &Row) -> Vec<HeldStyleValue> {
     }
     let stated = stated(set, at);
     // What the cells of the row write: a row the writer cannot say holds no statement (the writer refuses it, or leaves its cell out and says so).
-    let Some(written) = crate::write::runs::written_groups(row) else { return Vec::new() };
+    let Some(written) = crate::write::paragraphs::runs::written_groups(row) else { return Vec::new() };
     let mut out = Vec::new();
     for (group, whole) in RUN_GROUPS {
         let said: Vec<(&str, &str)> = stated.iter().filter(|(g, _, _)| *g == group).map(|(_, name, text)| (name.as_str(), text.as_str())).collect();
         let wrote: &[(String, String)] = written.iter().find(|(id, _)| *id == group.id()).map_or(&[], |(_, attrs)| attrs.as_slice());
         if whole {
-            // A size that ODF 1.4 refuses (an earlier version took 0) is not said back: the cells write the least size and the writer carries the 0.
+            // A size that ODF 1.4 refuses is not said back: the cells write the least size and the writer carries the 0.
             if group == TextGroup::Size && said.iter().any(|(_, text)| !size_is_positive(text)) {
                 continue;
             }
@@ -264,5 +260,5 @@ fn paragraph_values(set: &StyleSet, at: Option<usize>, own: Option<&Row>) -> Vec
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/odg/src/read/kept/spelled/tests.rs"]
+mod tests;

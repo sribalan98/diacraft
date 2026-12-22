@@ -1,7 +1,7 @@
 //! Radial and circular layouts: shapes on rings, or on one circle.
 //!
-//! The room a shape needs on a ring is the circle its box fits in (the diagonal of the box), with the space between shapes added. Two shapes next to each other on
-//! a ring keep the centres of their circles apart by the sum of their radii and the space, so no two boxes overlap.
+//! The room a shape needs on a ring is the circle its box fits in (the diagonal of the box), with the space between shapes added. Two shapes on a ring, next to each
+//! other or not, keep the centres of their circles apart by at least the sum of their radii and the space, so no two boxes overlap.
 
 use std::f64::consts::{PI, TAU};
 
@@ -27,7 +27,7 @@ pub(crate) fn radial(items: &[Item], edges: &[(u32, u32)], gap: f64, work: &mut 
     let angle = mid_angles(&f, &need, virtual_root);
     let order = preorder(&f);
     let ring = if virtual_root { 1 } else { 0 };
-    let radius = ring_radii(&f, items, &order, &angle, gap, ring);
+    let radius = ring_radii(&f, items, &order, &angle, gap, ring, work)?;
     let places: Vec<(f64, f64)> = (0..items.len())
         .map(|v| {
             let r = radius.get(f.depth[v] as usize + ring).copied().unwrap_or(0.0);
@@ -80,8 +80,8 @@ fn mid_angles(f: &Forest, need: &[f64], virtual_root: bool) -> Vec<f64> {
 }
 
 /// The radius of each ring (ring 0 is the root's, at the middle): at least far enough from the ring before for the shapes of both not to meet, and far enough for
-/// the neighbours on the ring itself, in the order of their angles, not to meet.
-fn ring_radii(f: &Forest, items: &[Item], order: &[u32], angle: &[f64], gap: f64, first: usize) -> Vec<f64> {
+/// the shapes on the ring itself, in the order of their angles, not to meet.
+fn ring_radii(f: &Forest, items: &[Item], order: &[u32], angle: &[f64], gap: f64, first: usize, work: &mut Work) -> Result<Vec<f64>, Error> {
     let rings = f.depth.iter().max().map_or(0, |&d| d as usize + 1) + first;
     let mut thick = vec![0.0_f64; rings];
     let mut members: Vec<Vec<u32>> = vec![Vec::new(); rings];
@@ -94,11 +94,12 @@ fn ring_radii(f: &Forest, items: &[Item], order: &[u32], angle: &[f64], gap: f64
     for d in 1..rings {
         let clear = radius[d - 1] + thick[d - 1] / 2.0 + thick[d] / 2.0 + gap;
         radius[d] = clear.max(neighbours_need(&members[d], items, angle, gap));
+        radius[d] = across_need(&members[d], items, angle, gap, radius[d], work)?;
     }
-    radius
+    Ok(radius)
 }
 
-/// The least radius at which the shapes of one ring, in the order of their angles, keep their circles apart: two neighbours at angles `a` apart have centres
+/// The least radius at which the neighbours on one ring, in the order of their angles, keep their circles apart: two at angles `a` apart have centres
 /// `2 r sin(a / 2)` apart, which must be the sum of their radii and the space.
 fn neighbours_need(ring: &[u32], items: &[Item], angle: &[f64], gap: f64) -> f64 {
     let mut least = 0.0_f64;
@@ -120,6 +121,42 @@ fn neighbours_need(ring: &[u32], items: &[Item], angle: &[f64], gap: f64) -> f64
     least
 }
 
+/// The least radius, `least` or more, at which no two shapes of a ring meet, `angle` being where each shape stands, rising round the ring. `least` already keeps the neighbours apart that
+/// stand at most half a turn from each other; two that stand further apart are nearer the other way round, and are looked at there as any two shapes are. From each shape the walk goes both
+/// ways, to the shapes no larger than it, and ends where the ring is as wide as the largest of them needs, so a ring of shapes of one size takes two looks a shape.
+fn across_need(ring: &[u32], items: &[Item], angle: &[f64], gap: f64, least: f64, work: &mut Work) -> Result<f64, Error> {
+    let n = ring.len();
+    let mut least = least;
+    // Two shapes are neighbours both ways round.
+    if n < 3 {
+        return Ok(least);
+    }
+    for (i, &v) in ring.iter().enumerate() {
+        let own = reach(&items[v as usize]);
+        for back in [false, true] {
+            for step in 2..n {
+                work.charge(1)?;
+                let w = ring[if back { (i + n - step) % n } else { (i + step) % n }];
+                let way = angle[w as usize] - angle[v as usize];
+                let apart = (if back { -way } else { way }).rem_euclid(TAU);
+                // The other half of the ring is the other way's.
+                if apart > PI + 1.0e-9 {
+                    break;
+                }
+                let s = (apart / 2.0).sin();
+                if 2.0 * least * s >= own + gap {
+                    break;
+                }
+                let other = reach(&items[w as usize]);
+                if other <= own && s > 1.0e-12 {
+                    least = least.max(((own + other) / 2.0 + gap) / (2.0 * s));
+                }
+            }
+        }
+    }
+    Ok(least)
+}
+
 /// A circle: every shape on one, in the order a walk down the forest meets them, so shapes joined are near each other. → as [`radial`].
 pub(crate) fn circular(items: &[Item], edges: &[(u32, u32)], gap: f64, work: &mut Work) -> Result<Vec<(f64, f64)>, Error> {
     work.charge(items.len() as u64 * 8 + edges.len() as u64)?;
@@ -135,13 +172,22 @@ pub(crate) fn circular(items: &[Item], edges: &[(u32, u32)], gap: f64, work: &mu
         return Ok(vec![(0.0, 0.0); items.len()]);
     }
     let angles: Vec<f64> = room.iter().map(|&k| 2.0 * (k / (2.0 * r)).clamp(0.0, 1.0).asin()).collect();
+    #[expect(clippy::cast_precision_loss, reason = "a layout holds at most MAX_NODES shapes")]
     let slack = (TAU - angles.iter().sum::<f64>()).max(0.0) / n as f64;
-    let mut places = vec![(0.0_f64, 0.0_f64); items.len()];
     // The first shape is at the top, and the rest follow clockwise.
+    let mut turned = vec![0.0_f64; items.len()];
+    let mut rising = vec![0.0_f64; items.len()];
     let mut at = PI / 2.0;
     for (i, &v) in order.iter().enumerate() {
-        places[v as usize] = (r * at.cos(), -r * at.sin());
+        turned[v as usize] = at;
+        rising[v as usize] = -at;
         at -= angles[i] + slack;
+    }
+    let r = across_need(&order, items, &rising, gap, r, work)?;
+    let mut places = vec![(0.0_f64, 0.0_f64); items.len()];
+    for &v in &order {
+        let at = turned[v as usize];
+        places[v as usize] = (r * at.cos(), -r * at.sin());
     }
     if places.iter().any(|p| !(p.0.is_finite() && p.1.is_finite())) {
         return Err(Error::TooLarge("the circle would be too large to place: lay out part of the diagram".to_owned()));

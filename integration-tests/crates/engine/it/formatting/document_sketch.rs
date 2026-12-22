@@ -1,6 +1,6 @@
 //! `document.sketch`, the hand-drawn switch on the drawing's styles,
 //! and the `SketchEnabled` 0 a background design's shapes hold. Everything goes through `Session::execute` as the control channel calls it, and "drawn
-//! sketched" is read from the drawing as it is exported to SVG: a sketched outline is no longer the path the plain one was.
+//! sketched" is read from the drawing as it is exported to SVG: a sketched outline is not the path the plain one is.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -11,9 +11,9 @@ use diacraft_render::Renderer;
 use diacraft_svg::SvgOptions;
 use serde_json::{Value, json};
 
-use crate::clip_shapes::{fragment_of, paste_from};
-use crate::edit::{doc, drop_shape, id_of};
-use crate::odg_build::Dir;
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::support::odg_build::Dir;
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 /// The four values the switch writes on the root beside `SketchEnabled`, DiaCraft's defaults.
@@ -588,7 +588,7 @@ fn the_switch_leaves_design_shapes_plain_and_does_not_count_them() {
 fn the_switch_gives_a_design_shape_that_holds_none_its_zero_and_leaves_one_that_holds_a_value() {
     let mut s = blank_session();
     let back = with_design(&mut s, "page.design_background", "brackish-lintel");
-    // What an earlier build left: the design's group and its pieces with no `SketchEnabled`, and the first piece with a 1.
+    // The design's group and its pieces hold no `SketchEnabled`, and the first piece holds a 1.
     edit_doc(&mut s, |d| {
         let at = d.pages.iter().position(|p| p.id == back).unwrap();
         let page = Arc::make_mut(d.pages.get_mut(at).unwrap());

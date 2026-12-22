@@ -1,3 +1,8 @@
+//! What a print covers: the Print view's **Print What**.
+
+use super::{MAX_PRINT_SHAPES, Rect, area_json};
+use crate::error::{Result as CmdResult, bad};
+use serde_json::{Map, Value, json};
 
 /// What a print covers: the Print view's **Print What**.
 #[derive(Clone, Debug, PartialEq)]
@@ -18,6 +23,7 @@ pub enum Pages {
     /// shape with what is in it). With no shape it is refused in words.
     Selection { page: u32, shapes: Vec<u32> },
 }
+
 impl Pages {
     /// The scope that params of `file.print` and `file.print_preview` name: `scope` (`all`, `current`, `view`, `selection` or `custom`) with
     /// the params it needs (`page`; `view` as `{left, bottom, right, top}`; `shapes`; `from` and `to`) and no other. With no `scope`, `page`
@@ -97,6 +103,7 @@ impl Pages {
         })
     }
 
+    /// The params of `file.print` and `file.print_preview` that name this scope: what `Pages::from_params` reads back.
     pub fn params(&self) -> Map<String, Value> {
         let mut map = Map::new();
         match self {
@@ -137,4 +144,3 @@ impl Pages {
         }
     }
 }
-

@@ -8,7 +8,7 @@ use diacraft_ui_egui::ribbon::spec::{self, Ctl};
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{click_at, click_with, edit_window, key, three_shapes};
+use crate::edit::text::editing::{click_at, click_with, edit_window, key, three_shapes};
 use crate::support::{Rest, Window, click, press, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -274,7 +274,7 @@ fn fill_options_and_line_options_open_the_format_shape_pane() {
 }
 
 /// The rows act on the selection: with nothing selected the option rows wait, and the command says why. (The Fill and Line buttons are live with nothing selected since
-/// Their colours set the next shapes drawn, `next_shape.rs`.)
+/// their colours set the next shapes drawn, `next_shape.rs`.)
 #[test]
 fn the_option_rows_wait_for_a_selection() {
     let mut w = edit_window(WIDE);

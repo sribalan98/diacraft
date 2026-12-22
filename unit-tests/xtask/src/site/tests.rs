@@ -1,13 +1,20 @@
-use super::check;
+use super::app::tests::Dir;
+use super::html;
 use super::links::Origins;
 use super::settings::{self, DateSource};
 use super::{finisher, inspect, inventory, workspace_licences, workspace_version};
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use xtask::pages::help::keys::Keys;
+use xtask::pages::help::site::{MARK, verify, write};
+
 const DOMAIN: &str = "https://example.invalid";
+const TABLE: &str = include_str!("tests.tsv");
+
 const HEADERS: &str = "/*\n  Content-Security-Policy: default-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self'; style-src 'self'; frame-ancestors 'none'\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  Permissions-Policy: camera=(), microphone=(), geolocation=()\n";
+
 const HTML: &str = r##"<!DOCTYPE html><html lang="en"><head><title>Drawing</title><meta name="description" content="A drawing guide." />
 <link rel="canonical" href="https://example.invalid/" /><meta property="og:url" content="https://example.invalid/" />
 <meta property="og:image" content="https://example.invalid/art.png" /><link rel="stylesheet" href="/style.css" />
@@ -63,8 +70,17 @@ impl Drop for Fixture {
     }
 }
 
+fn rows_for(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+/// The pages' check, for a site with this domain and the app at an address of its own that no test page names.
+pub(super) fn check(dir: &Path, domain: &str) -> Result<(), String> {
     inspect(dir, &Origins::new(domain, "https://app.example.invalid"), inventory(dir)?).map(|_| ())
 }
+
 #[test]
 fn valid_site_resolves_fragments_and_counts_shared_assets_once() {
     let site = Fixture::new();
@@ -81,13 +97,8 @@ fn valid_site_resolves_fragments_and_counts_shared_assets_once() {
 #[test]
 fn malformed_page_and_missing_head_metadata_fail() {
     let site = Fixture::new();
-    for (from, to, diagnostic) in [
-        ("</main>", "</aside>", "XML"),
-        ("<title>Drawing</title>", "<title> </title>", "title"),
-        ("name=\"description\"", "name=\"keywords\"", "description"),
-        ("invalid/\" />", "invalid/wrong\" />", "canonical"),
-        ("<html lang=\"en\">", "<html lang=\"en\" lang=\"it\">", "XML"),
-    ] {
+    for row in rows_for("malformed", 5) {
+        let (from, to, diagnostic) = (row.get("from"), row.get("to"), row.get("diagnostic"));
         site.write("index.html", HTML.replace(from, to));
         site.rejects(diagnostic);
     }
@@ -133,12 +144,8 @@ fn reference_spellings_in_comments_and_cdata_are_literal() {
 #[test]
 fn markup_location_for_invalid_html_points_to_the_element() {
     let site = Fixture::new();
-    for (from, to, expected) in [
-        ("width=\"8\"", "width=\"-2\"", "line 5:"),
-        ("<picture>", "<head/><picture>", "line 5:"),
-        ("<picture>", "<main id=\"start\"/><picture>", "line 5:"),
-        ("<script src=", "<base href=\"/\"/><script src=", "line 6:"),
-    ] {
+    for row in rows_for("invalid_html", 4) {
+        let (from, to, expected) = (row.get("from"), row.get("to"), row.get("diagnostic"));
         site.write("index.html", HTML.replace(from, to));
         site.rejects(&format!("index.html: {expected}"));
     }
@@ -219,12 +226,8 @@ fn images_need_alt_and_positive_dimensions() {
 #[test]
 fn links_fragments_and_picture_candidates_must_exist() {
     let site = Fixture::new();
-    for (from, to, diagnostic) in [
-        ("g.html#open", "g.html#missing", "#missing"),
-        ("g.html#open", "lost.html#open", "lost.html"),
-        ("large.webp", "absent.webp", "absent.webp"),
-        ("g.html#open", "../../outside.html", "outside.html"),
-    ] {
+    for row in rows_for("links", 4) {
+        let (from, to, diagnostic) = (row.get("from"), row.get("to"), row.get("diagnostic"));
         site.write("index.html", HTML.replace(from, to));
         site.rejects(diagnostic);
     }
@@ -232,14 +235,8 @@ fn links_fragments_and_picture_candidates_must_exist() {
 
 #[test]
 fn every_text_file_and_url_attribute_is_checked_for_foreign_hosts() {
-    for (name, body) in [
-        ("download.js", "fetch('https://api.github.com.unlisted.invalid/users')"),
-        ("style.css", "body {background:url(//unlisted.invalid/p.png)}"),
-        ("site.json", r#"{"domain":"https://unlisted.invalid/"}"#),
-        ("robots.txt", "Sitemap: https://unlisted.invalid/site.xml"),
-        ("site.webmanifest", r#"{"icons":[{"src":"https://github.com@unlisted.invalid/x"}]}"#),
-        ("sitemap.xml", r#"<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><loc>http://www.sitemaps.org/tracker</loc></urlset>"#),
-    ] {
+    for row in rows_for("foreign_host", 6) {
+        let (name, body) = (row.get("name"), row.get("body"));
         let site = Fixture::new();
         site.write(name, body);
         site.rejects(name);
@@ -285,20 +282,15 @@ fn a_page_may_link_the_documentation_it_cites_and_nothing_else_may_name_those_ho
         site.rejects("origin");
     }
     // A picture or a script from those hosts is a request the page makes: an external asset, refused.
-    for (from, to) in
-        [("src=\"/art.png\"", "src=\"https://www.drawio.com/art.png\""), ("src=\"/download.js\"", "src=\"https://help.libreoffice.org/download.js\"")]
-    {
+    for row in rows_for("external_asset", 2) {
+        let (from, to, diagnostic) = (row.get("from"), row.get("to"), row.get("diagnostic"));
         site.write("index.html", HTML.replace(from, to));
-        site.rejects("external asset");
+        site.rejects(diagnostic);
     }
     site.write("index.html", HTML);
     // A file that is no page keeps the old rule.
-    for (name, body) in [
-        ("download.js", "fetch('https://www.drawio.com/docs/')"),
-        ("style.css", "body {background:url(https://help.libreoffice.org/p.png)}"),
-        ("site.json", r#"{"domain":"https://wiki.documentfoundation.org/"}"#),
-        ("robots.txt", "Sitemap: https://www.drawio.com/site.xml"),
-    ] {
+    for row in rows_for("foreign_host_youtube", 4) {
+        let (name, body) = (row.get("name"), row.get("body"));
         let site = Fixture::new();
         site.write(name, body);
         site.rejects(name);
@@ -331,21 +323,14 @@ fn a_page_may_link_videos_on_youtube_and_loads_nothing_from_it() {
         site.write("index.html", link(url));
         site.rejects("origin");
     }
-    for (from, to) in [
-        ("src=\"/art.png\"", "src=\"https://www.youtube.com/art.png\""),
-        ("src=\"/art.png\"", "src=\"https://youtu.be/art.png\""),
-        ("src=\"/download.js\"", "src=\"https://www.youtube.com/iframe_api\""),
-    ] {
+    for row in rows_for("youtube_asset", 3) {
+        let (from, to, diagnostic) = (row.get("from"), row.get("to"), row.get("diagnostic"));
         site.write("index.html", HTML.replace(from, to));
-        site.rejects("external asset");
+        site.rejects(diagnostic);
     }
     site.write("index.html", HTML);
-    for (name, body) in [
-        ("download.js", "fetch('https://www.youtube.com/oembed')"),
-        ("style.css", "body {background:url(https://youtu.be/p.png)}"),
-        ("site.json", r#"{"video":"https://youtu.be/eEROjf1YHEA"}"#),
-        ("robots.txt", "Sitemap: https://www.youtube.com/site.xml"),
-    ] {
+    for row in rows_for("youtube_nonpage", 4) {
+        let (name, body) = (row.get("name"), row.get("body"));
         let site = Fixture::new();
         site.write(name, body);
         site.rejects(name);
@@ -355,12 +340,12 @@ fn a_page_may_link_videos_on_youtube_and_loads_nothing_from_it() {
 #[test]
 fn vendor_and_suite_bans_apply_to_names_and_content() {
     let site = Fixture::new();
-    for term in xtask::brands::DENY.iter().chain(xtask::brands::BANNED_NAMES) {
+    for term in xtask::release::brands::DENY.iter().chain(xtask::release::brands::BANNED_NAMES) {
         site.write("about.txt", format!("A {} guide", term.to_uppercase()));
         site.rejects("about.txt");
     }
     site.write("about.txt", "ordinary words: revisions, supervision");
-    let term = xtask::brands::DENY.first().unwrap();
+    let term = xtask::release::brands::DENY.first().unwrap();
     site.write(&format!("{term}-guide.txt"), "example");
     site.rejects("-guide.txt");
 }
@@ -371,9 +356,9 @@ fn vendor_and_suite_bans_apply_to_names_and_content() {
 #[test]
 fn a_page_names_the_product_anywhere_and_the_company_only_in_the_trademark_line() {
     let site = Fixture::new();
-    let trademark = xtask::brands::TRADEMARK;
-    assert_eq!(xtask::brands::allowed_in("site/privacy.html"), [trademark]);
-    let name = xtask::brands::SITE_PAGE_NAMES[0];
+    let trademark = xtask::release::brands::TRADEMARK;
+    assert_eq!(xtask::release::brands::allowed_in("site/privacy.html"), [trademark]);
+    let name = xtask::release::brands::SITE_PAGE_NAMES[0];
     let page =
         |body: &str| HTML.replace("<a href=\"/guides/g.html#open\">Open</a>", &format!("<a href=\"/guides/g.html#open\">Open</a><p>{body}</p>"));
     let encoded: String = name.chars().map(|c| format!("&#{};", u32::from(c))).collect();
@@ -393,7 +378,7 @@ fn a_page_names_the_product_anywhere_and_the_company_only_in_the_trademark_line(
     site.write("guides/g.html", guide.replace("<main id=\"open\">", &format!("<main id=\"open\"><p>Open {name} files</p>")));
     check(&site.0, DOMAIN).unwrap();
     // The company's name and another vendor's outside the trademark line, written out or through character references.
-    let company = xtask::brands::DENY[0];
+    let company = xtask::release::brands::DENY[0];
     let company_encoded: String = company.chars().map(|c| format!("&#{};", u32::from(c))).collect();
     for other in [format!("{trademark} Made by {company}."), format!("{company_encoded} files"), "A Lucidchart import".to_owned()] {
         site.write("index.html", page(&other));
@@ -408,7 +393,7 @@ fn a_page_names_the_product_anywhere_and_the_company_only_in_the_trademark_line(
     site.rejects("banned name");
 }
 
-/// A page may name draw.io, the tool the comparison page sets DiaCraft beside (`xtask::brands::SITE_PAGE_NAMES`), in any case and through character references, as the
+/// A page may name draw.io, the tool the comparison page sets DiaCraft beside (`xtask::release::brands::SITE_PAGE_NAMES`), in any case and through character references, as the
 /// name has a dot in it and is one word; the tool's other name, and the name in any file that is not a page or in a file's name, are refused as the product's name is.
 #[test]
 fn a_page_may_name_draw_io_and_nothing_else_of_it_may_be_named() {
@@ -458,7 +443,7 @@ fn dependencies_of_styles_and_manifest_are_resolved() {
 #[test]
 fn encoded_html_text_and_attributes_obey_the_same_brand_rules() {
     let site = Fixture::new();
-    let term = xtask::brands::DENY.first().unwrap();
+    let term = xtask::release::brands::DENY.first().unwrap();
     let encoded = term.chars().map(|c| format!("&#{};", u32::from(c))).collect::<String>();
     for phrase in ["<title>Drawing</title>", "alt=\"A drawing\""] {
         site.write("index.html", HTML.replace(phrase, &phrase.replace("Drawing", &encoded).replace("A drawing", &encoded)));
@@ -476,14 +461,8 @@ fn protocol_relative_script_urls_cannot_point_at_a_single_label_host() {
 #[test]
 fn headers_require_global_strict_policy_and_security_headers() {
     let site = Fixture::new();
-    for (from, to, diagnostic) in [
-        ("/*", "/assets/*", "_headers"),
-        ("'self'; script-src", "'self' *; script-src", "default-src"),
-        ("script-src 'self'", "script-src 'self' 'unsafe-inline'", "script-src"),
-        ("nosniff", "unused", "x-content-type-options"),
-        ("Referrer-Policy", "Other-Header", "referrer-policy"),
-        ("Permissions-Policy", "Other-Header", "permissions-policy"),
-    ] {
+    for row in rows_for("headers", 6) {
+        let (from, to, diagnostic) = (row.get("from"), row.get("to"), row.get("diagnostic"));
         site.write("_headers", HEADERS.replace(from, to));
         site.rejects(diagnostic);
     }
@@ -532,12 +511,18 @@ fn a_font_is_a_hashed_woff2_file_that_the_policy_names() {
     // The policy may not let fonts come from anywhere else.
     site.write("_headers", with_font_src.replace("font-src 'self'", "font-src 'self' https://fonts.example"));
     site.rejects("font-src");
+}
+
+// The site's checks over the pages `cargo xtask help --write` makes: the committed pages are what the help tree makes, and a tree with help topics beside the
+// guides makes pages that pass every check a page passes, with their structured data and their place in the sitemap.
 
 /// Copies the folder `from` to `to`.
 fn copy(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
     for entry in fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
             copy(&entry.path(), &target);
         } else {
             fs::copy(entry.path(), target).unwrap();
@@ -562,6 +547,9 @@ fn the_committed_pages_are_what_the_help_tree_makes() {
 }
 
 #[test]
+fn a_redirect_page_of_a_merged_topic_passes_the_checks_of_the_site_and_is_not_in_its_sitemap() {
+    let real = xtask::root();
+    let temp = Dir::new("help-redirect");
     let root = temp.path();
     for folder in ["site", "help"] {
         copy(&real.join(folder), &root.join(folder));
@@ -570,6 +558,19 @@ fn the_committed_pages_are_what_the_help_tree_makes() {
         fs::copy(real.join(file), root.join(file)).unwrap();
     }
     publish(&root.join("help/topics/start/home.md"));
+    let topic = root.join("help/topics/design/page-setup.md");
+    publish(&topic);
+    let text = fs::read_to_string(&topic).unwrap();
+    // The topic may have aliases of its own already: the new one joins them.
+    let text = if text.contains("\naliases: ") {
+        text.replacen("\naliases: ", "\naliases: old-page-setup, ", 1)
+    } else {
+        text.replacen("keywords:", "aliases: old-page-setup\nkeywords:", 1)
+    };
+    fs::write(&topic, text).unwrap();
+    let list = root.join("help/published.txt");
+    let listed = fs::read_to_string(&list).unwrap();
+    fs::write(&list, format!("{listed}old-page-setup\n")).unwrap();
     let finish = finisher(root).unwrap();
     let keys = Keys::scan(&real).unwrap();
     write(root, &keys, &*finish).unwrap();
@@ -578,9 +579,58 @@ fn the_committed_pages_are_what_the_help_tree_makes() {
     let site = root.join("site");
     let mut configured = settings::load(&site, &workspace_version(root).unwrap()).unwrap();
     configured.licences = workspace_licences(root).unwrap();
+    let origins = Origins::new(&configured.domain, &configured.app_url);
+    let check = || inspect(&site, &origins, inventory(&site).unwrap()).map(|_| ());
+    settings::apply_with(&site, &configured, true, &DateSource::Keep).unwrap();
+    check().unwrap();
+    settings::apply(&site, &configured, false).unwrap();
+
+    let stub_file = site.join("help/old-page-setup.html");
+    let stub = fs::read_to_string(&stub_file).unwrap();
+    assert!(stub.contains("data-redirect") && !stub.contains("ld+json") && !stub.contains("og:"), "{stub}");
+    // `--write` reads the page before it writes anything, and takes a redirect page as it is.
+    html::before_write(&stub).unwrap();
+    let sitemap = fs::read_to_string(site.join("sitemap.xml")).unwrap();
+    assert!(!sitemap.contains("old-page-setup"), "{sitemap}");
+    assert!(sitemap.contains("/help/page-setup</loc>"), "{sitemap}");
+
+    // A redirect page that says more than a redirect, goes nowhere, goes on to another redirect, or names another canonical address, is refused.
+    let refused = |changed: String, words: &str| {
+        fs::write(&stub_file, changed).unwrap();
+        let found = check().unwrap_err();
+        assert!(found.contains("old-page-setup.html") && found.contains(words), "{words}: {found}");
+    };
+    refused(stub.replace("<body>", "<body><script src=\"/download.js\"></script>"), "script");
+    refused(stub.replace("/help/page-setup", "/help/missing"), "missing");
+    refused(stub.replace("href=\"https://diacraft.dev/help/page-setup\"", "href=\"https://diacraft.dev/help/\""), "canonical");
+    refused(stub.replace("<a href=", "<a onclick=\"x\" href="), "onclick");
+    fs::write(&stub_file, &stub).unwrap();
+    fs::write(site.join("help/again.html"), stub.replace("/help/page-setup", "/help/old-page-setup")).unwrap();
+    let found = check().unwrap_err();
+    assert!(found.contains("again.html") && found.contains("redirect"), "{found}");
+}
+
+#[test]
 fn pages_made_from_help_topics_pass_the_checks_of_the_site_and_are_in_its_sitemap() {
     let real = xtask::root();
     let temp = Dir::new("help-pages");
+    let root = temp.path();
+    for folder in ["site", "help"] {
+        copy(&real.join(folder), &root.join(folder));
+    }
+    for file in ["Cargo.toml", "LICENSE-MIT", "LICENSE-APACHE"] {
+        fs::copy(real.join(file), root.join(file)).unwrap();
+    }
+    publish(&root.join("help/topics/start/home.md"));
+    publish(&root.join("help/topics/design/page-setup.md"));
+    let finish = finisher(root).unwrap();
+    let keys = Keys::scan(&real).unwrap();
+    write(root, &keys, &*finish).unwrap();
+    assert_eq!(verify(root, &keys, &*finish).unwrap(), Vec::<String>::new());
+
+    let site = root.join("site");
+    let mut configured = settings::load(&site, &workspace_version(root).unwrap()).unwrap();
+    configured.licences = workspace_licences(root).unwrap();
     settings::apply_with(&site, &configured, true, &DateSource::Keep).unwrap();
     inspect(&site, &Origins::new(&configured.domain, &configured.app_url), inventory(&site).unwrap()).unwrap();
     settings::apply(&site, &configured, false).unwrap();

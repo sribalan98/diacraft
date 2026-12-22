@@ -1,6 +1,16 @@
+//! What of the connectors the arranging works on.
+
+use super::super::LABEL_SPACE;
+use super::super::cells::put;
+use crate::draw::{self, Beside, TextExtent};
+use crate::stencil::number_text;
+use diacraft_doc::{Cell, Document, Shape, ShapeList, Value};
+use std::collections::HashSet;
+use std::sync::Arc;
 
 /// The part of the way between its ends that an edge beside another one runs on its own line: it leaves the first quarter for its bend, and the last (`draw::set_beside`).
 const OWN_LINE: f64 = 0.5;
+
 /// What of the connectors the arranging works on.
 #[derive(Default)]
 pub(crate) struct Drawn {
@@ -42,6 +52,7 @@ impl Drawn {
 /// for so many shapes only and beside the shapes as they were. `margin` is the white space the fit leaves round the drawing. A page the fit will refuse is left as it is.
 pub(crate) fn to_margins(doc: &mut Document, page: u32, drawn: &Drawn, margin: f64) {
     let round = draw::texts_box(doc, page, &drawn.texts);
+    let Ok(Some(plan)) = draw::plan_around(doc, page, None, round, Some(margin)) else { return };
     let Some(held) = draw::page_mut(doc, page) else { return };
     let shapes: Vec<Arc<Shape>> = held.shapes.iter().map(|shape| moved(shape, plan.moved)).collect();
     held.shapes = ShapeList::from_vec(shapes);
@@ -61,3 +72,6 @@ fn moved(shape: &Arc<Shape>, by: (f64, f64)) -> Arc<Shape> {
     Arc::new(shape)
 }
 
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/io/formats/graphpage/arrange/drawn/tests.rs"]
+mod tests;

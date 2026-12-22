@@ -1,4 +1,4 @@
-//! In the window: what a resize drag shows is what the release does with the size locks.
+//! What a resize drag shows is what the release does with the size locks.
 //! One shape's handles keep a locked axis where it is and size a shape locked in proportion by one factor; the handles of the box
 //! round several shapes show each shape as `shape.resize` with `ids` leaves it. The pointer is given to egui as a person's would be; what is checked is the preview (the drag's
 //! `sized`, the outlines the last frame painted) against the drawing the release leaves.
@@ -6,9 +6,11 @@
 use egui::{Pos2, Rect};
 use serde_json::json;
 
-use crate::editing::{at, frame_of};
-use crate::lock_ghost::{assert_ghost, drop_at, execute, ghosts, press_and_move, protect, release, resize_to, screen_box, select, window};
-use crate::selection_look::handles;
+use crate::edit::draw::lock_ghost::{
+    assert_ghost, drop_at, execute, ghosts, press_and_move, protect, release, resize_to, screen_box, select, window,
+};
+use crate::edit::select_look::selection_look::handles;
+use crate::edit::text::editing::{at, frame_of};
 use crate::support::{Window, move_to};
 
 const TOL: f64 = 1.0e-6;
@@ -242,7 +244,7 @@ fn a_look_at_the_resize_previews() {
     use diacraft_ui_egui::DiacraftApp;
     use diacraft_ui_egui::render_worker::bundled_drawer;
 
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     use crate::support::{Rest, fast_window_with};
     let dir = std::path::PathBuf::from(std::env::var_os("LOCK_RESIZE_DUMP").expect("LOCK_RESIZE_DUMP names the folder to write to"));
     let look = || {

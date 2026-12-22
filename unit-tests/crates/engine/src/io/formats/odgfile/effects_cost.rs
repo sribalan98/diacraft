@@ -1,7 +1,6 @@
 //! What a save to `.odg` may hold of the bevels and 3-D turns the shapes take from their theme, master or style sheet (`flatten/effects.rs`): **a sheet for each such shape,
 //! charged by what it holds** against the memory the save has, as every other copy a save makes is, and refused in words past it. A cell that holds a text is copied whole for each shape, so a
 //! small file could ask for any amount: a master with one text of 100,000 bytes and some dozens of shapes stand for it here. Every bound is of bytes held, never of time.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -11,10 +10,10 @@ use diacraft_doc::{Cell, CellAddr, Document, Owner, ShapeRef, SheetRef, Value};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape_with};
 use serde_json::json;
 
-use super::flatten::{Basis, Flat, Flattened, MAX_STEPS, Work, flatten_model, flatten_on, shown_by};
-use super::save::seam::MEMORY;
+use super::flatten::{Basis, Flat, Flattened, MAX_STEPS, Work, flatten_model, flatten_on, probes::shown_by};
 use crate::Session;
 use crate::formatting::{LookReader, look_eval_ctx};
+use crate::tally::io;
 
 /// The bytes of the one text, and the shapes that stand for the master that holds it: 40 MB, where the drawing holds 100 KB.
 const TEXT: usize = 100_000;
@@ -115,9 +114,9 @@ fn what_the_shapes_showed_before_is_charged_to_the_memory_of_a_save_from_the_mod
     let plain = Arc::new(read(&long_text("0")));
     let save = |bevel: &str| {
         let (s, dir) = opened(&long_text(bevel));
-        MEMORY.set(Some(ROOM));
+        io::set_memory_override(Some(ROOM));
         let saved = super::save::save_model("file.save_as", &s, &plain, diacraft_odg::Variant::Drawing, Default::default());
-        MEMORY.set(None);
+        io::set_memory_override(None);
         let _ = std::fs::remove_dir_all(dir);
         saved.map(|saved| saved.bytes.len()).map_err(|e| e.to_string())
     };
@@ -141,9 +140,9 @@ fn what_the_shapes_showed_before_is_charged_to_the_memory_of_a_save_into_an_odg(
             Ok(())
         })
         .unwrap();
-        MEMORY.set(Some(ROOM));
+        io::set_memory_override(Some(ROOM));
         let saved = s.execute("file.save", &json!({})).map(|_| ()).map_err(|e| e.to_string());
-        MEMORY.set(None);
+        io::set_memory_override(None);
         let _ = std::fs::remove_dir_all(dir);
         saved
     };

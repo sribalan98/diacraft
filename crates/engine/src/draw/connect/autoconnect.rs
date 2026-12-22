@@ -1,68 +1,40 @@
-//! AutoConnect: drop a connected copy of a shape, or a chosen master, beside it in one command ("AutoConnect arrows and
-//! flyout", "Drop a master on an AutoConnect arrow").
+//! AutoConnect: a connected copy of a shape, or an instance of a master, dropped beside it in one command, and the join of a click or a drag to a
+//! shape that is there.
 //!
-//! Our rule where no specification gives the geometry. A shape has four arrows, one to a side. [`autoconnect`] takes one of them:
-//!
-//! * the new shape is made by the caller's `make` (a copy of the shape, or an instance of a master, by the very functions `shape.duplicate` and
-//!   `shape.drop` use) and then moved into place, so that whatever size it comes out is the size it is placed by;
-//! * it goes **in the direction of the arrow**, its centre in line with the source's centre, with a **gap** between the two boxes (a shape's box on the
-//!   page, a turned shape's being the box that holds it) of the page's `AvenueSizeX` (left and right) or `AvenueSizeY` (up and down), which a published
-//!   account has AutoConnect use (`community-report`), and [`DEFAULT_GAP`] where the page holds none;
-//! * a connector is glued from the source's connection point that **faces that way** (its direction through the shape's turns and flips, the nearest to
-//!   the middle of that side if several face it) to the new shape's point that faces back; where a shape has no point facing so, the nearest pair is
-//!   taken; a shape with no connection point (a group, a plain box of a file) is glued to as a whole, as `connector.add` glues it. The connector is
-//!   the page's default style, routed as `connector.add` routes it.
-//!
-//! Our rule: a place that another shape of the page already holds is slid along, to the next free one on the perpendicular line:
-//! a box's width (or height) and a gap further, alternately to one side and the other, up to [`MAX_SLIDES`] times. So a second arrow on the same side
-//! makes a second shape beside the first and not on top of it. Only the first [`MAX_OBSTACLES`] shapes of the page are looked at; when the
-//! place stays taken, the shape goes to the first.
-//!
-//! (ours; no specification says which shape an arrow that is clicked joins, has the arrows and the
-//! drag only): a click on an arrow joins the **nearest neighbour** in its direction when there is one, and makes a copy when there is none. The
-//! neighbour of shape `from` on the arrow `dir` ([`neighbour`]) is the top-level shape of the page, other than a connector, a guide or `from`, that lies **beyond that
-//! side of `from`'s box** (its near side no nearer than the side) **and shares some of its extent across** (the boxes' ranges along the other axis overlap by more
-//! than nothing, so a shape that is only diagonal is not "to the right"), the nearest first (a tie goes to the one whose centre is nearer the line through `from`'s
-//! centre, then to the lower `ID`), **that a connector can be glued to** (its layers allow glue; one with no connection point, a group among them, is glued to as a whole).
-//! **If the nearest such shape is joined to `from` already** by a connector (either way round) there is no neighbour: the click makes a copy, as an arrow does that has nothing to join,
-//! and never a second connector between the same two shapes; the shapes beyond are not looked at. [`autoconnect_join`] joins `from` to a shape that is there (a click's
-//! neighbour, or the shape a drag from an arrow was let go on) with the connector, from `from`'s point that faces the arrow to the nearest point of
-//! the other shape, or to the one a drag named. **A drawn line is joined too**, by a **loose end**: the connector's end is a place, the point of the line's path
-//! nearest where the drag was let go (nearest the arrow when no place is given), with no connection point made on the line and nothing for the line's moves to follow. A drawn line has
-//! no arrows of its own and is no neighbour of a click.
-//!
-//! The owner's ruling of 2026-12-08: a Raised Bed takes no AutoConnect, since no connector joins one. It has no arrows, [`autoconnect`] and
-//! [`autoconnect_join`] refuse it in words, and [`neighbour`] never answers one.
-//!
-//! One undo step: the shape, its move and the connector.
+//! The rules are in `docs/commands/connectors.md`, "AutoConnect": the place, the gap and the glue,
+//! the slide off a taken place, within [`MAX_SLIDES`] and [`MAX_OBSTACLES`], the nearest neighbour of a
+//! click, by [`neighbour`], a drawn line joined by a loose end and a Raised Bed, which takes none.
+//! [`autoconnect`] makes the shape by the caller's `make` (the functions `shape.duplicate` and `shape.drop` use) and
+//! then moves it, so whatever size it comes out is the size it is placed by; the gap is [`DEFAULT_GAP`] where the page holds no `AvenueSize`.
+//! [`autoconnect_join`] joins `from` to a shape that is there. One undo step: the shape, its move and the connector.
 
 use std::collections::HashMap;
 
 use diacraft_doc::Document;
 use diacraft_sort::SharedSort as _;
 
-use super::connector_glue::DrawnPath;
-use super::connectors::{ConnectorInfo, End, attach_connector_above};
-use super::garden::is_bed_at;
-use super::pen::oned::is_drawn_line_at;
-use super::read::Reader;
-use super::route::{Dir, P};
-use super::settle::settle;
-use super::shapes::move_shapes;
-use super::{Problem, require_page};
+use crate::draw::connector_glue::DrawnPath;
+use crate::draw::connectors::{ConnectorInfo, End, attach_connector_above};
+use crate::draw::garden::is_bed_at;
+use crate::draw::pen::oned::is_drawn_line_at;
+use crate::draw::read::Reader;
+use crate::draw::route::{Dir, P};
+use crate::draw::settle::settle;
+use crate::draw::shapes::move_shapes;
+use crate::draw::{Problem, require_page};
 
 /// The gap between a shape and the one AutoConnect drops beside it, in inches of paper, where the page has no `AvenueSizeX` or `AvenueSizeY`.
-pub const DEFAULT_GAP: f64 = 0.75;
+pub(crate) const DEFAULT_GAP: f64 = 0.75;
 
 /// How many places beside the first AutoConnect tries when the first is taken.
-pub const MAX_SLIDES: usize = 8;
+pub(crate) const MAX_SLIDES: usize = 8;
 
 /// How many shapes of the page are looked at for a place that is taken, and for a neighbour.
-pub const MAX_OBSTACLES: usize = 5_000;
+const MAX_OBSTACLES: usize = 5_000;
 
 /// How many `Connect` rows of the page are looked at to know whether two shapes are joined, and how many connectors that touch either shape are
 /// kept for it: past either the shapes are taken as not joined, which a click answers with a copy.
-pub const MAX_CONNECTS_LOOKED_AT: usize = 200_000;
+const MAX_CONNECTS_LOOKED_AT: usize = 200_000;
 const MAX_JOINED_KEPT: usize = 4_096;
 
 /// How many rows of the `Connection` section a shape may hold to be a neighbour: the snap's own limit for the points it reads of the shapes round a pointer.
@@ -109,7 +81,7 @@ fn gap(reader: &Reader<'_>, page: u32, dir: Dir) -> f64 {
     let sheet = diacraft_doc::SheetRef::Page(page);
     let cell = if dir.horizontal() { "AvenueSizeX" } else { "AvenueSizeY" };
     let held = reader.number(&sheet, cell);
-    if held.is_finite() && held > 0.0 { held } else { DEFAULT_GAP * super::units_per_inch(reader.doc(), page) }
+    if held.is_finite() && held > 0.0 { held } else { DEFAULT_GAP * crate::draw::units_per_inch(reader.doc(), page) }
 }
 
 /// The centre a new shape of `size` has beside `source` on the arrow `dir`, `gap` away, and the perpendicular step to the next place.
@@ -153,7 +125,7 @@ fn facing(reader: &Reader<'_>, at: &diacraft_doc::ShapeRef, dir: Dir, near: P) -
         .into_iter()
         .filter(|p| Dir::from_vector(p.dir_x, p.dir_y) == Some(dir))
         .min_by(|a, b| {
-            let d = |p: &super::read::ConnectionPoint| (p.x - near.0).powi(2) + (p.y - near.1).powi(2);
+            let d = |p: &crate::draw::read::ConnectionPoint| (p.x - near.0).powi(2) + (p.y - near.1).powi(2);
             d(a).total_cmp(&d(b))
         })
         .map(|p| p.index)
@@ -181,6 +153,7 @@ fn obstacles(reader: &Reader<'_>, doc: &Document, page: u32, except: [u32; 2]) -
 /// AutoConnect: makes a shape with `make` (given the source's centre, where it is made, and returning its `ID` and whether it stands where it was made), moves it beside shape `from` on the
 /// arrow `dir`, and glues a connector from `from` to it. A shape that stands where it was made, a page-sized frame (its place `GUARD`ed), is
 /// not moved, and the connector goes to it there. `above` is the session's `ID` floor.
+#[expect(clippy::cast_precision_loss, reason = "n is at most MAX_SLIDES (8), exact in f64")]
 pub fn autoconnect(
     doc: &mut Document,
     page: u32,
@@ -321,7 +294,7 @@ pub fn neighbour(doc: &Document, page: u32, from: u32, dir: Dir) -> Option<u32> 
     }
     let p = doc.page(page)?;
     // A shape whose layers allow no glue is not offered: no connector is glued to it. The layers' standing costs a walk of the page only when a layer is not plain.
-    let no_glue: std::collections::HashSet<u32> = super::layers::page_standing(doc, page)
+    let no_glue: std::collections::HashSet<u32> = crate::draw::layers::page_standing(doc, page)
         .map(|standing| standing.into_iter().filter(|(_, st)| st.no_glue).map(|(id, _)| id).collect())
         .unwrap_or_default();
     // The shapes in the lane, as (distance, offset across, ID, place in the page's list).
@@ -351,7 +324,7 @@ pub fn neighbour(doc: &Document, page: u32, from: u32, dir: Dir) -> Option<u32> 
 
 /// The end of a connector let go on the drawn line at `at`: free, at the place of the line's path nearest `toward` (drawing units on the page), with no point made on the line.
 fn loose_on_line(reader: &Reader<'_>, page: u32, at: &diacraft_doc::ShapeRef, toward: P) -> Result<End, Problem> {
-    let k = super::units_per_inch(reader.doc(), page);
+    let k = crate::draw::units_per_inch(reader.doc(), page);
     let path = DrawnPath::of(reader, at, k).ok_or_else(|| Problem::failed("the path of the line cannot be read, so no place on it is joined"))?;
     let (place, _) = path.nearest(toward).ok_or_else(|| Problem::failed("the line has no path"))?;
     Ok(End::Point { x: place.0, y: place.1 })
@@ -361,7 +334,7 @@ fn loose_on_line(reader: &Reader<'_>, page: u32, at: &diacraft_doc::ShapeRef, to
 /// at the one nearest the other end, and moves nothing. **A drawn line `to` that names no point is joined by a loose end**: the connector ends at the
 /// place of its path nearest `toward` (drawing units on the page; the arrow's side of `from` when none is given), and nothing is made on the line. `above` is the session's `ID` floor.
 /// The result's `shape` is `to` and its `centre` the middle of `to`'s box.
-pub fn autoconnect_join(
+pub(crate) fn autoconnect_join(
     doc: &mut Document,
     page: u32,
     from: u32,

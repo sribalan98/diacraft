@@ -1,6 +1,5 @@
 //! The software icon and cursor family inside: which definition each master draws, the own drawings, the shared icons and the
-//! finisher's cells. The specs' own numbers are checked through the commands in `tests/it/software_icons.rs`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! finisher's cells. The specs' own numbers are checked through the commands in `integration-tests/crates/engine/it/stencil/families/software_icons.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -75,6 +74,7 @@ fn two_stencils_that_show_one_icon_refer_to_its_one_definition_with_their_own_id
 }
 
 /// The runs of a glyph, rounded, to compare two pictures.
+#[expect(clippy::cast_possible_truncation, reason = "glyph coordinates lie in the unit box, so their millionths fit i64")]
 fn shape_of(glyph: &Glyph) -> Vec<Vec<i64>> {
     let r = |v: f64| (v * 1e6).round() as i64;
     glyph
@@ -158,7 +158,7 @@ fn built(id: &str) -> (diacraft_doc::Document, u32) {
     (doc, made)
 }
 
-/// A part holds no text block of its own (the owner's rulings of 2026-11-30: the group holds the words).
+/// A part holds no text block of its own: the group holds the words.
 fn no_text_block(member: &diacraft_doc::Shape, id: &str) {
     for cell in ["TxtWidth", "TxtHeight", "TxtPinX", "TxtPinY", "TxtLocPinY", "VerticalAlign"] {
         assert!(member.sheet.cell(cell).is_none(), "{id} {:?}: no text block of its own, and not {cell}", member.name);
@@ -236,7 +236,7 @@ fn every_cursor_and_wireframe_master_is_a_group_of_its_own_parts_over_its_whole_
             if body {
                 assert!(formula_of(cells, "FillForegnd").starts_with("THEMEVAL(\"Light\""), "{}", m.id);
             }
-            // No part holds the caption (owner rulings 2026-11-30).
+            // No part holds the caption: the group holds the words.
             no_text_block(member, m.id);
         }
         group_holds_its_words(&group, m.id, cursor);

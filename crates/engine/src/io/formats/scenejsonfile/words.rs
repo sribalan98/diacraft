@@ -69,6 +69,7 @@ pub(super) fn from_report(name: &str, r: &Report) -> Imported {
     notes.truncate(MAX_NOTES);
     Imported { name: crate::shown(name, 64), notes, routed: 0, left_unrouted: 0 }
 }
+#[expect(clippy::too_many_lines, reason = "message table: one arm per message")]
 pub(crate) fn sentence(n: &Note) -> Option<String> {
     // What follows a count of one, and what follows any other count.
     let (one, more) = match n.class.strip_prefix("scenejson_")? {

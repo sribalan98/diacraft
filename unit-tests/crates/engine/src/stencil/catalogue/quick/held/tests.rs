@@ -1,3 +1,11 @@
+use diacraft_doc::Document;
+
+use super::super::tests::{basic, data, named_stencil, six_boxes};
+use super::super::{MAX_KEY_BYTES, View, add, remove, reset, valid_key};
+use super::Held;
+use crate::stencil::builtin_stencil;
+
+#[test]
 fn the_data_reads_back_as_written_and_nothing_held_is_no_text() {
     assert_eq!(Held::default().text(), None);
     let mut held = Held::default();
@@ -63,3 +71,4 @@ fn a_saved_group_that_names_a_removed_master_lists_the_others() {
     let keys: Vec<&str> = items.iter().map(|i| i.key.as_str()).collect();
     assert_eq!(keys, ["computers.laptop"]);
     assert!(customized);
+}

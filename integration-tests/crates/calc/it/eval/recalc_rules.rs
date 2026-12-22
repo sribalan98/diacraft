@@ -28,6 +28,7 @@ const EIGHT: [&str; 8] = [
     "EmbellishmentIndex",
 ];
 
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn c(hex: &str) -> E {
     let n = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
     E::Col((n >> 16) as u8, (n >> 8) as u8, n as u8)

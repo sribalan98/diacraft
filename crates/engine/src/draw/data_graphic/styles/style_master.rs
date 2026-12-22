@@ -14,15 +14,15 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, Document, MAX_NAME_CHARS, MAX_SHAPE_DEPTH, Master, RawAttrs, Shape, ShapeList, Sheet, Text, TextPart, Value};
 
-use super::build::{Stand, group, user_number};
-use super::definition::{self, Item, ItemType};
-use super::own_sets::{self, OwnSet};
-use super::saved::{self, Rows, constant, string};
-use super::{
+use crate::draw::Problem;
+use crate::draw::data_graphic::build::{Stand, group, user_number};
+use crate::draw::data_graphic::definition::{self, Item, ItemType};
+use crate::draw::data_graphic::own_sets::{self, OwnSet};
+use crate::draw::data_graphic::saved::{self, Rows, constant, string};
+use crate::draw::data_graphic::{
     Design, Follows, Linked, PART_ROW, SHARE_ROW, TAG_PART, bar_styles, design_members, host, icon_set, progress, settings, size_of, text_styles,
     user_value,
 };
-use crate::draw::Problem;
 use crate::draw::remap::remap_sheet;
 use crate::draw::shapedata::Kind;
 use crate::stencil::{MASTER_SHAPE_ID, MasterSpec, Units, renewed};
@@ -50,7 +50,7 @@ fn top_of(master: &Master) -> Option<&Shape> {
 }
 
 /// Whether a master is the master of a style.
-pub fn is_style_master(master: &Master) -> bool {
+pub(crate) fn is_style_master(master: &Master) -> bool {
     master.raw.get("MasterType") == Some(MASTER_TYPE)
         && top_of(master).is_some_and(|top| Rows::of(&top.sheet).value(saved::TYPE_ROW).is_some_and(|v| !v.is_empty()))
 }
@@ -61,7 +61,7 @@ fn is_a_style(name: &str) -> bool {
 }
 
 /// The `ID` of the style master called `name`, in any letter case: what a member's `USE` names.
-pub(super) fn named(doc: &Document, name: &str) -> Option<u32> {
+pub(in crate::draw::data_graphic) fn named(doc: &Document, name: &str) -> Option<u32> {
     let is_it = |held: Option<&str>| held.is_some_and(|n| same(n, name));
     doc.masters.iter().find(|m| is_style_master(m) && (is_it(m.name_u.as_deref()) || is_it(m.name.as_deref()))).map(|m| m.id)
 }
@@ -86,7 +86,7 @@ pub fn ensure(doc: &mut Document, kind: ItemType, style: &str) -> Result<u32, Pr
 }
 
 /// [`ensure`], with a master it makes kept off the name `reserved`, which the data graphic about to be added takes.
-pub(super) fn ensure_beside(doc: &mut Document, kind: ItemType, style: &str, reserved: &str) -> Result<u32, Problem> {
+pub(in crate::draw::data_graphic) fn ensure_beside(doc: &mut Document, kind: ItemType, style: &str, reserved: &str) -> Result<u32, Problem> {
     if let Some(found) = find(doc, style) {
         return Ok(found);
     }
@@ -176,7 +176,7 @@ fn drawing(doc: &Document, kind: ItemType, style: &str) -> Result<Shape, Problem
 
 /// The drawing of a style as [`drawing`] makes it, `width` inches wide: what a member of a definition that is as wide as the shape it stands against copies, so that the values its parts
 /// hold are those of that width. Its `Width` is the number the caller replaces by a formula.
-pub(super) fn drawing_wide(doc: &Document, kind: ItemType, style: &str, width: f64) -> Result<Shape, Problem> {
+pub(in crate::draw::data_graphic) fn drawing_wide(doc: &Document, kind: ItemType, style: &str, width: f64) -> Result<Shape, Problem> {
     drawn(doc, kind, style, Some(width))
 }
 
@@ -304,7 +304,7 @@ fn own_icons(set: &'static OwnSet, number: usize) -> Result<Shape, Problem> {
 }
 
 /// A copy of `shape` and everything inside it, numbered from `next` in document order, its formulas naming the copies. At most [`MAX_SHAPES`] shapes.
-pub(super) fn copy_of(shape: &Shape, next: &mut u32) -> Result<Shape, Problem> {
+pub(in crate::draw::data_graphic) fn copy_of(shape: &Shape, next: &mut u32) -> Result<Shape, Problem> {
     let mut map = HashMap::new();
     let mut count = 0;
     number(shape, *next, &mut count, &mut map, 0)?;

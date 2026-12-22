@@ -11,7 +11,7 @@ use super::super::encode::Encoder;
 use super::super::kept::Rest;
 use super::super::vocab::{at, el};
 use super::pack_cells;
-use crate::ns::Scope;
+use crate::sheet::ns::Scope;
 
 /// The most numbers that are no numbers one record holds.
 const MAX_UNREAD: usize = 16;
@@ -53,6 +53,9 @@ impl Named {
             }
             _ => return None,
         })
+    }
+}
+
 impl Encoder<'_> {
     pub(super) fn data_markup_el(&mut self, markup: &RecordMarkup) -> Result<El, CodecError> {
         let mut e = self.elem(el::DATA_MARKUP);
@@ -101,9 +104,6 @@ impl Encoder<'_> {
             }
         }
         Ok(())
-    }
-}
-
     }
 }
 

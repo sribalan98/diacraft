@@ -7,7 +7,7 @@ use diacraft_doc::{
     stamp_sections,
 };
 
-use crate::drawing::Drawing;
+use crate::support::drawing::Drawing;
 
 /// The definitions the styles below name.
 const NAMED: &str = concat!(

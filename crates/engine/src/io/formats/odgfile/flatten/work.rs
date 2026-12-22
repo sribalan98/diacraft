@@ -1,3 +1,8 @@
+//! What a flattening counts, and refuses past: the steps, and the memory the copies may take.
+
+use super::super::hold::Sizer;
+use diacraft_doc::Shape;
+
 /// What a flattening counts, and refuses past: the steps, and the memory the copies may take.
 pub(crate) struct Work {
     pub steps: u64,
@@ -11,6 +16,7 @@ pub(crate) struct Work {
     /// The bytes of the shapes of the model that the copy replaced.
     pub replaced: u64,
     /// What prices the shapes: a formula that many copies share (they share the master's) is priced once.
+    pub(super) sizer: Sizer,
 }
 
 impl Work {
@@ -20,10 +26,12 @@ impl Work {
     }
 
     /// What a shape holds, by the measure of `hold.rs`, with the formulas already priced here left out.
+    pub(super) fn price(&mut self, shape: &Shape) -> u64 {
         self.sizer.shape(shape)
     }
 
     /// `n` steps, charged before the work: refused in words past the cap.
+    pub(super) fn tick(&mut self, n: u64) -> Result<(), String> {
         self.steps = self.steps.saturating_add(n);
         if self.steps > self.cap {
             return Err(format!(

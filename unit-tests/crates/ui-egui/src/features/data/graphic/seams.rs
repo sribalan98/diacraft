@@ -1,3 +1,8 @@
+//! The gallery's counts as its tests read them, behind the `test-support` feature.
+
+use super::DataGraphicsState;
+use super::Made;
+
 impl DataGraphicsState {
     /// How many pictures are kept.
     pub fn pictures_kept(&self) -> usize {

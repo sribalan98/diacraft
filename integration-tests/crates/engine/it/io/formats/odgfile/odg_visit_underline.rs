@@ -6,9 +6,9 @@ use diacraft_container::xml::El;
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, ShapeRef, SheetRef};
 use serde_json::json;
 
-use crate::native_common::{Dir, opened, pinned};
-use crate::odg_build::{Drawing, P1, package, part_of};
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
+use crate::support::odg_build::{Drawing, P1, package, part_of};
 
 /// The two parts that say what the drawing is.
 const DRAWING_PARTS: [&str; 2] = ["content.xml", "styles.xml"];
@@ -69,7 +69,7 @@ fn source(case: Case) -> Vec<u8> {
         ("styles.xml".to_owned(), styles.into_bytes()),
         ("meta.xml".to_owned(), drawing.meta_xml().into_bytes()),
     ];
-    package(crate::odg_build::DRAWING, files)
+    package(crate::support::odg_build::DRAWING, files)
 }
 
 /// Every element of `el` and below, `el` first.

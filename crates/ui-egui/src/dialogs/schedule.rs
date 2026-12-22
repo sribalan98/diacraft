@@ -6,21 +6,21 @@
 //! `timeline.configure`), which builds again in one more undo step, and a refusal stays in the dialog in the engine's words. **Cancel** and Escape keep the shape as the drop built it and record
 //! nothing. The menu rows Configure..., Options... and Configure Timeline... open the same dialog. A program uses the commands and never sees the dialog.
 
+mod field;
+
+use field::Field;
+
 use egui::{Context, Id, Key, Modifiers, RichText, Ui, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 const WEEKDAYS: [&str; 7] = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"];
 const WEEKDAY_NAMES: [&str; 7] = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const MONTHS: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const LANGUAGES: [&str; 7] = ["English", "Deutsch", "Español", "Français", "Italiano", "Nederlands", "Português"];
 
-enum Field {
-    fn key(&self) -> &'static str {
-    fn not_a_number(&self) -> Option<&'static str> {
-    fn param(&self) -> Option<Value> {
 const MINOR: [&str; 4] = ["days", "weeks", "months", "years"];
 const MINOR_SHOWN: [&str; 4] = ["Days", "Weeks", "Months", "Years"];
 const DURATION: [&str; 2] = ["days", "weeks"];
@@ -29,10 +29,9 @@ const DURATION_SHOWN: [&str; 2] = ["Days", "Weeks"];
 const SCALE: [&str; 5] = ["days", "weeks", "months", "quarters", "years"];
 const SCALE_SHOWN: [&str; 5] = ["Days", "Weeks", "Months", "Quarters", "Years"];
 
-
 /// The dialog while it is open.
 #[derive(Clone, Debug)]
-pub struct ScheduleDialog {
+pub(crate) struct ScheduleDialog {
     page: u32,
     id: u32,
     /// The command OK sends.
@@ -66,7 +65,7 @@ impl DiacraftApp {
         json!({"id": d.id, "command": d.command, "kind": d.kind, "params": d.params(), "error": d.error})
     }
 
-    /// Opens the dialog of the schedule shape `id` of `page` (the openers of `drop_dialogs::OWN`): the Calendar, Gantt Chart or Timeline dialog by its master. A shape no schedule command works
+    /// Opens the dialog of the schedule shape `id` of `page` (the openers of `dialogs::drop::OWN`): the Calendar, Gantt Chart or Timeline dialog by its master. A shape no schedule command works
     /// on opens nothing.
     pub(crate) fn open_schedule_dialog(&mut self, page: u32, id: u32) {
         let Some(doc) = self.session.document() else { return };
@@ -115,7 +114,7 @@ impl DiacraftApp {
         let screen = ctx.content_rect();
         let width = (screen.width() - 60.0).clamp(280.0, 440.0);
         let (mut ok, mut cancel) = (false, false);
-        if !egui::Popup::is_any_open(ctx) && ctx.memory(|m| m.focused().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        if crate::window::widgets::take_default_enter(ctx) {
             ok = true;
         }
         let mut seen: Vec<(String, egui::Rect, bool)> = Vec::new();
@@ -133,7 +132,7 @@ impl DiacraftApp {
             }
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "schedule", None);
+                crate::window::widgets::dialog_help(ui, "schedule", None);
                 for (label, key, is_ok) in [("OK", "schedule.ok", true), ("Cancel", "schedule.cancel", false)] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect, true));
@@ -143,7 +142,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -163,6 +162,7 @@ impl DiacraftApp {
 fn number(value: &str) -> Option<f64> {
     value.trim().parse::<f64>().ok().filter(|n| n.is_finite())
 }
+
 fn text(params: &Value, key: &str) -> String {
     match params.get(key) {
         Some(Value::String(s)) => s.clone(),
@@ -292,9 +292,6 @@ fn title(kind: &str) -> &'static str {
         "appointment" => "Appointment",
         "multi-day-event" => "Multi-day Event",
         _ => "Calendar",
-    }
-}
-
     }
 }
 

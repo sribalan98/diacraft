@@ -1,37 +1,21 @@
-//! Kani proof harnesses for the renderer's integer code of a frame drawn on threads: how many threads draw the bands of a frame at once
-//! (`par::band_threads`), the room the threads of a frame hold (`Parallel::room`), the steps of the evaluator each share of a walk is given (`share::steps_for_each`), and the
-//! judge of what the shares spent (`share::within`); and, the frame's budget of work: `share::within` with the work counted, the tally of what the
-//! shares spent (`share::Tally::add`), the meter a frame charges its work to (`frame::WorkMeter`, what `Frame::charge`, `work_left` and `add_work` count) and the work of a decode
-//! (`picture::decode_work`); and, the seed of a sketch and its random shares (`sketch::seed_key`, `seed_for`, `share`).
-//! Run with `cargo xtask kani` (`docs/development.md`, Proofs).
+//! Kani proof harnesses for the renderer's integer code of a frame drawn on threads: the threads that draw a frame's bands (`par::band_threads`),
+//! the room they hold (`Parallel::room`), the evaluator's steps for each share of a walk (`share::steps_for_each`), the judge and the tally of
+//! what the shares spent (`share::within`, `share::Tally::add`); the meter a frame charges its work to (`frame::WorkMeter`) and the work of a decode
+//! (`picture::decode_work`); and the seed of a sketch and its random shares (`sketch::seed_key`, `seed_for`, `share`). Run with
+//! `cargo xtask kani` (`docs/proofs.md`). Harnesses of private functions sit in the `kani_proofs` module of their own file.
 //!
-//! **Harnesses beside their private functions**, each in its file's own `kani_proofs` module: the copy of a run's text (`text::take_run_prefix`, in `text/kani_proofs.rs`); since
-//! The reader of a BMP's headers (`bmp.rs`) and the bevel type a cell's number is drawn as (`bevel::bevel_type`); and, in `bevel.rs` too, the colour
-//! of a lit face (`Shading::colour`), the veil over a picture on it (`veil`) and the light on a face, its share, its gloss and a normal that is no number (`Shading::light`);
-//! and, in `print/header_footer/kani_proofs.rs`, the strip a printed header or footer takes from the paper (`reserved`) and the cap of a position's
-//! text once its fields are filled (`fill_within`, which `expand_within` collects into a string); in `sketch/kani_proofs.rs`, the clamps of a sketch's cells
-//! (`Cells::clamped`) and the points a path needs (`Sketcher::count_points`); and, in `par/kani_proofs.rs`, the pixels a band holds for masked
-//! layers (`masked_pixels`).
-//!
-//! **Not proved:** that two shapes of one seed get different seeds (`seed_for` keeps the top 32 bits of a 64-bit mix, so two keys may share them, rarely, as
-//! says; that the 64-bit mix tells keys apart is `splitmix64` being a bijection, whose proof is an equivalence of two chains of multipliers, the second-circuit trap).
-//!
-//! **Not proved here:** `split_rows`, the bands of rows a frame is cut into (the walk goes on until the rows run out, and the solver must show from the division that sizes a band that it
-//! ends within the count of threads: past 300 s for every height and a count of 0 to 4, and for a fixed count of 2 and of 3 too); `threads_from` (it is `diacraft_container::par::from_setting`, proved in that crate); `Parallel::usable_threads` (it reads the process's limits from `/proc`,
-//! through `diacraft_container::spare::threads_fit`, whose rule `fit` is proved there); `text::Caches::one_of` (a cache of two hash maps, whose caps are private to it: the hash-map
-//! trap); `layer_pixels` and the recorder's boxes (many floats). Their unit tests hold them.
-//!
-//! **Not proved:** `Clock::stepping`'s readings: each reading is `Duration::from_nanos` of the count, a division of 64 bits by a billion, and three readings
-//! of a step of any whole seconds ran past 300 s with CaDiCaL, and of a step of up to 255 seconds past 300 s with Kissat (the trap of times to the nanosecond); `decode_work` of 26
-//! bytes of any format (past 300 s: the walk of a JPEG's segments beside the BMP's and the PNG's sizes; a BMP's 26 bytes and a PNG's 24 are proved apart); `Frame::image_work`,
-//! `pattern::marks`, `hatch_lines` and `dash::plan` (floats through trigonometry or an affine of six). Their unit tests hold them.
+//! **Not proved here:** `split_rows` (past 300 s for every height and up to four threads); `threads_from` and `Parallel::usable_threads` (proved in
+//! `diacraft_container`: `par::from_setting`, `spare::threads_fit`); `text::Caches::one_of` (hash maps); `Clock::stepping` (times to the
+//! nanosecond); `decode_work` of 26 bytes of any format (past 300 s); `layer_pixels`, the recorder's boxes, `Frame::image_work`, `pattern::marks`,
+//! `hatch_lines` and `dash::plan` (floats through trigonometry or an affine of six); and the seeds' distinctness (below). The unit tests hold them.
 
-use crate::frame::{Counts, WorkMeter};
-use crate::limits::{BYTES_PER_WORK, Limits, MAX_BLUR_PIXELS_PER_FRAME, MAX_BLURS_PER_FRAME, MAX_PICTURE_PIXELS, PIXELS_PER_WORK};
-use crate::par::{MAX_BAND_SCRATCH_BYTES, MAX_RECORDED_STEPS, MAX_THREADS, Parallel, band_threads};
-use crate::picture::decode_work;
-use crate::read::THEME_STEPS;
-use crate::share::{Tally, steps_for_each, within};
+use crate::cells::read::THEME_STEPS;
+use crate::frames::frame::{Counts, WorkMeter};
+use crate::frames::limits::{BYTES_PER_WORK, Limits, MAX_BLUR_PIXELS_PER_FRAME, MAX_BLURS_PER_FRAME, MAX_PICTURE_PIXELS, PIXELS_PER_WORK};
+use crate::frames::par::share::{Tally, steps_for_each, within};
+use crate::frames::par::{MAX_BAND_SCRATCH_BYTES, MAX_RECORDED_STEPS, MAX_THREADS, Parallel, band_threads};
+use crate::painting::picture::decode_work;
+
 macro_rules! decode_work_law {
     ($($name:ident: $n:literal, $unwind:literal, $costs_more:tt),* $(,)?) => {
         $(
@@ -56,7 +40,6 @@ decode_work_law! {
     the_work_of_a_decode_of_four_bytes_is_one_unit_and_never_more_than_a_picture_holds: 4, 6, false,
     the_work_of_a_decode_of_eleven_bytes_is_its_header_s_pixels_or_its_bytes_and_never_more_than_a_picture_holds: 11, 13, true,
 }
-
 
 /// The bands' threads of a frame (`band_threads`) for **every** count wanted (up to the 64 a frame is held to), count of bands and scratch budget, and the bytes of a frame of
 /// up to 65,535 by 65,535 pixels, with no blur: at least one; no more than were wanted (none wanted is one) nor than there are bands, when there are some; and, **when more than one draws,
@@ -313,7 +296,8 @@ fn png_of(w: u32, h: u32) -> [u8; 24] {
 }
 
 /// `decode_work` of **every** 26 bytes that start as a BMP (`BM`), of either size of header, and of every PNG's signature and header of any width and height (24 bytes): at least
-/// one unit, and never more than the most a picture decodes to, whatever the header says.
+/// one unit, and never more than the most a picture decodes to, whatever the header says. The two are proved apart: 26 bytes of any format, with the walk of a JPEG's
+/// segments beside them, run past 300 s.
 #[kani::proof]
 #[kani::unwind(5)]
 fn the_work_of_a_decode_of_a_bitmaps_header_is_never_more_than_a_picture_holds() {
@@ -346,14 +330,16 @@ fn a_header_that_says_more_pixels_than_a_picture_decodes_to_costs_its_bytes_only
     kani::cover!(got > 1, "a header whose pixels cost more than its bytes");
 }
 
-// ----: the seed of a sketch (the owner's ruling (a)) ----
+// ---- the seed of a sketch ----
 
 /// `sketch::seed_key` and `seed_for` (Seed) for **every** seed a cell holds and **every** shape `ID`: the key gives back the seed above and the `ID` below, each
 /// whole, so the shape's `ID` is in every seed whoever holds the cell; two pairs share a key exactly when they are the same pair (two shapes of one seed, or of one `ID`,
-/// never mix one key); and the seed is made with no overflow and no panic.
+/// never mix one key); and the seed is made with no overflow and no panic. Not proved: that two shapes of one seed get different seeds. `seed_for`
+/// keeps the top 32 bits of a 64-bit mix, so two keys may share them, rarely; that the mix tells keys apart is `splitmix64` being
+/// a bijection, whose proof is an equivalence of two chains of multipliers (the second-circuit trap).
 #[kani::proof]
 fn a_sketch_seed_is_mixed_from_the_cells_seed_and_the_shapes_id_each_whole() {
-    use crate::sketch::{seed_for, seed_key};
+    use crate::painting::effects::sketch::{seed_for, seed_key};
     let (cell, id): (u16, u32) = (kani::any(), kani::any());
     let key = seed_key(cell, id);
     assert!(key >> 32 == u64::from(cell));
@@ -370,7 +356,7 @@ fn a_sketch_seed_is_mixed_from_the_cells_seed_and_the_shapes_id_each_whole() {
 /// number of 2^-52, as the 53 bits it is made from give it exactly.
 #[kani::proof]
 fn a_random_share_of_a_sketch_is_from_minus_one_up_to_one() {
-    use crate::sketch::{Channel, share};
+    use crate::painting::effects::sketch::{Channel, share};
     let (seed, segment, point): (u32, u64, u64) = (kani::any(), kani::any(), kani::any());
     let stroke = share(seed, Channel::Stroke, segment, point);
     let fill = share(seed, Channel::Fill, segment, point);

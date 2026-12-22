@@ -1,36 +1,36 @@
 //! The Format Shape pane's transparency, gradient, pattern, line and shadow controls.
 //!
-//! **Fill** has four radio buttons, **No fill**, **Solid fill**, **Gradient fill** and **Pattern fill**, and under the one the shapes have its fields: the colour and the
-//! transparency (a slider and a number box in percent) for Solid; for Gradient the layout, the angle (a linear one) or the place it starts from (a radial or rectangular
-//! one), a bar that shows the gradient with a handle for each stop, **Add stop** and **Remove stop**, and the colour, position and transparency of the stop selected (
-//! "transparency belongs to each gradient stop"); for Pattern a grid of the 23 patterns, the colour of the marks, the colour between them and the transparency.
-//! **Line** has No line, Solid line and Gradient line, with the colour, transparency, width, compound type, dash type, cap type, rounding and ends.
-//! The **Shadow** section of the Effects tab has Presets, Color, Transparency, Size, Blur, Angle and Distance; the tab's sections are in `effect_sections.rs`,
-//! the controls of Reflection, Glow and Soft Edges in `effect_fields.rs`, and those of 3-D Format and 3-D Rotation in `effect_3d.rs`.
-//!
-//! Every control sends one command (`format.shape`, `format.gradient`, `format.shadow`), and the page shows the change at once. **A slider shows its value on the page as
-//! it is dragged and is one undo step** (`DiacraftApp::live_send`). The fields of a number take it as typed on Enter, as the weight does (`fields.rs`).
-//! **What the controls send is what the commands take**: the pattern swatches are drawn here (our own artwork: lines, grids and dots, never a Microsoft bitmap) and the
-//! words of the lists are ours where says the lists are not described.
+//! Fill has No fill, Solid fill, Gradient fill and Pattern fill, each with its fields: for Gradient the layout, the angle or the origin, a bar
+//! with a handle for each stop, Add stop and Remove stop, and the stop's colour, position and transparency; for Pattern the 23
+//! [`PATTERNS`], the colour of the marks and between them, and the transparency. Line follows R13 and the Effects tab's Shadow section R14;
+//! Reflection, Glow and Soft Edges are `effect_fields.rs`, and 3-D Format and 3-D Rotation `effect_3d.rs`. Every control sends one command
+//! (`format.shape`, `format.gradient`, `format.shadow`) and the page shows it at once; a slider is shown on the page while dragged and is one
+//! undo step (`DiacraftApp::live_send`), and a number field sends on Enter (`fields.rs`). The pattern swatches are our own artwork, and the
+//! lists' words are ours where says the lists are not described.
 
-use diacraft_engine::formatting::{GradientKind, GradientLook, GradientTarget, SHADOW_PRESETS};
-use egui::{Align2, CornerRadius, Mesh, Painter, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
+mod controls;
+mod gradient;
+
+pub(in crate::panes) use controls::ChoiceList;
+use controls::{PercentSlider, TransparencyRow};
+
+use diacraft_engine::formatting::{GradientLook, GradientTarget, SHADOW_PRESETS};
+use egui::{CornerRadius, Mesh, Painter, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::format::Mix;
-use crate::format_fx::PaintKind;
+use crate::features::format::Mix;
+use crate::features::format_fx::PaintKind;
 use crate::help::ScreenTips as _;
-use crate::measure::number_text;
-use crate::panes::fields::{Field, LABEL_W, Target, label_column};
-use crate::panes::step_buttons::{room, stepped};
+use crate::panes::fields::{Field, Target, label_column};
+use crate::panes::measure::number_text;
 use crate::ribbon::controls::Cx;
 use crate::ribbon::palette::{WIDTH as PALETTE_WIDTH, colour_menu};
 use crate::ribbon::pickers;
 use crate::ribbon::spec::{self, Caption, Ctl, Palette};
 use crate::stencils::{Kind as StencilKind, MasterInfo, PatternUse};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
 
 /// The patterns of the fill the pane offers, in order: the number of `FillPattern` and a name in our words (gives only the kind of each).
 pub(crate) const PATTERNS: [(u8, &str); 23] = [
@@ -61,6 +61,7 @@ pub(crate) const PATTERNS: [(u8, &str); 23] = [
 
 /// The cap words of `shape.format` and what the pane calls them.
 const CAPS: [(&str, &str); 3] = [("round", "Round"), ("flat", "Flat"), ("square", "Square")];
+
 /// The compound words of `shape.format` and what the pane calls them.
 const COMPOUNDS: [(&str, &str); 5] = [
     ("single", "Single"),
@@ -69,10 +70,12 @@ const COMPOUNDS: [(&str, &str); 5] = [
     ("thin_thick", "Thin-thick"),
     ("triple", "Triple (thin, thick, thin)"),
 ];
+
 /// The size classes of a line end, 0 to 6, and what the pane calls them (very small, small, medium, large, extra large, jumbo, colossal).
 const ARROW_SIZES: [&str; 7] = ["Very Small", "Small", "Medium", "Large", "Extra Large", "Jumbo", "Colossal"];
 /// The layouts of a gradient and the words `shape.gradient` takes for them.
 const KINDS: [(&str, &str); 4] = [("linear", "Linear"), ("radial", "Radial"), ("rectangular", "Rectangular"), ("path", "Path")];
+
 /// Where a radial gradient starts, and a rectangular one (which has no edge middles).
 const RADIAL_ORIGINS: [(&str, &str); 7] = [
     ("center", "From the center"),
@@ -130,11 +133,13 @@ impl DiacraftApp {
                 self.transparency_row(
                     ui,
                     t,
-                    "Transparency",
-                    "pane.format.fill.transparency",
-                    self.fill_transparency_mix(),
-                    enabled,
-                    "fill_transparency",
+                    TransparencyRow {
+                        label: "Transparency",
+                        name: "pane.format.fill.transparency",
+                        mix: self.fill_transparency_mix(),
+                        enabled,
+                        key: "fill_transparency",
+                    },
                 );
             }
             Mix::One(PaintKind::Gradient) => self.gradient_editor(ui, t, GradientTarget::Fill, enabled),
@@ -152,11 +157,13 @@ impl DiacraftApp {
                 self.transparency_row(
                     ui,
                     t,
-                    "Transparency",
-                    "pane.format.line.transparency",
-                    self.line_transparency_mix(),
-                    enabled,
-                    "line_transparency",
+                    TransparencyRow {
+                        label: "Transparency",
+                        name: "pane.format.line.transparency",
+                        mix: self.line_transparency_mix(),
+                        enabled,
+                        key: "line_transparency",
+                    },
                 );
             }
             Mix::One(PaintKind::Gradient) => self.gradient_editor(ui, t, GradientTarget::Line, enabled),
@@ -177,7 +184,18 @@ impl DiacraftApp {
             _ => None,
         };
         let items: Vec<(String, Value)> = COMPOUNDS.iter().map(|(word, name)| ((*name).to_owned(), json!({"compound": word}))).collect();
-        self.choice_list(ui, t, "Compound type", "pane.format.line.compound", compound, &items, "format.shape", enabled);
+        self.choice_list(
+            ui,
+            t,
+            ChoiceList {
+                label: "Compound type",
+                name: "pane.format.line.compound",
+                shown: compound,
+                items: &items,
+                command: "format.shape",
+                enabled,
+            },
+        );
     }
 
     /// The line's cap type.
@@ -187,7 +205,11 @@ impl DiacraftApp {
             _ => None,
         };
         let items: Vec<(String, Value)> = CAPS.iter().map(|(word, name)| ((*name).to_owned(), json!({"line_cap": word}))).collect();
-        self.choice_list(ui, t, "Cap type", "pane.format.line.cap", cap, &items, "format.shape", enabled);
+        self.choice_list(
+            ui,
+            t,
+            ChoiceList { label: "Cap type", name: "pane.format.line.cap", shown: cap, items: &items, command: "format.shape", enabled },
+        );
     }
 
     /// Begin Arrow size or End Arrow size: a list of the size classes of a line end, Medium by default.
@@ -202,26 +224,11 @@ impl DiacraftApp {
             _ => None,
         };
         let items: Vec<(String, Value)> = ARROW_SIZES.iter().enumerate().map(|(n, name)| ((*name).to_owned(), json!({ key: n }))).collect();
-        self.choice_list(ui, t, label, name, shown, &items, "format.shape", enabled);
+        self.choice_list(ui, t, ChoiceList { label, name, shown, items: &items, command: "format.shape", enabled });
     }
 
     // ---------------------------------------------------------------------------------------------------- transparency
 
-    #[allow(clippy::too_many_arguments)]
-    fn transparency_row(&mut self, ui: &mut Ui, t: &Tokens, label: &str, name: &str, mix: Mix<i64>, enabled: bool, key: &'static str) {
-        self.percent_slider(ui, t, &format!("{name}.slider"), &mut value, enabled, "format.shape", key, "");
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn percent_slider(
-        &mut self,
-        ui: &mut Ui,
-        t: &Tokens,
-        name: &str,
-        value: &mut f64,
-        enabled: bool,
-        command: &str,
-        param: &str,
-        extra: &str,
-    ) {
     /// The colours of a pane's slider: the rail is the input border's grey and what is passed is the accent, so that both show on the pane's own ground (egui paints the
     /// rail in the fill of an idle widget, which the theme makes the pane's white).
     pub(super) fn slider_colours(ui: &mut Ui, t: &Tokens) {
@@ -321,21 +328,6 @@ impl DiacraftApp {
 
     // ---------------------------------------------------------------------------------------------------- lists
 
-    /// A labelled box with a drop-down arrow that opens a list of choices: the row the shapes have is marked, and a press sends `command` with the row's parameters.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn choice_list(
-        &mut self,
-        ui: &mut Ui,
-        t: &Tokens,
-        label: &str,
-        name: &str,
-        shown: Option<String>,
-        items: &[(String, Value)],
-        command: &'static str,
-        enabled: bool,
-    ) {
-            crate::icons::chevron(ui.painter(), pos2(rect.right() - 8.0, rect.center().y), 2.5, label_colour(t, enabled));
-
     /// Sends `command` (a window `format.*` command) with `params` for the selection and says why it was refused.
     pub(super) fn pane_send(&mut self, command: &str, params: Value) {
         if let Err(e) = self.execute(command, &params) {
@@ -355,20 +347,9 @@ impl DiacraftApp {
             }
             _ => return,
         };
-        let kind = GradientKind::of_dir(held.dir);
-        // The layout.
-        self.choice_list(ui, t, "Type", &format!("{name}.type"), shown, &items, "format.gradient", enabled);
-                self.choice_list(ui, t, "Direction", &format!("{name}.direction"), Some(shown), &items, "format.gradient", enabled);
-                self.choice_list(ui, t, "Direction", &format!("{name}.direction"), shown, &items, "format.gradient", enabled);
-            }
-            GradientKind::Path => {}
-        }
-        self.gradient_bar(ui, t, target, &held, enabled);
-        let selected = self.selected_stop(held.stops.len());
-        // Add and remove.
-        // The stop selected.
-        let Some(stop) = held.stops.get(selected).copied() else { return };
-        self.percent_slider(ui, t, &format!("{name}.stop.transparency.slider"), &mut value, enabled, "format.gradient", "stop_transparency", &extra);
+        let selected = self.gradient_layout(ui, t, target, &held, enabled);
+        self.gradient_add_remove(ui, target, &held, enabled);
+        self.gradient_stop_selected(ui, t, target, &held, selected, enabled);
     }
 
     /// The bar: the gradient as it is painted from the first stop to the last, with a handle under each stop. A press on a handle selects the stop.
@@ -463,7 +444,17 @@ impl DiacraftApp {
             enabled,
             ("FillColorGallery", "format.shape", "fill_background", None),
         );
-        self.transparency_row(ui, t, "Transparency", "pane.format.fill.transparency", self.fill_transparency_mix(), enabled, "fill_transparency");
+        self.transparency_row(
+            ui,
+            t,
+            TransparencyRow {
+                label: "Transparency",
+                name: "pane.format.fill.transparency",
+                mix: self.fill_transparency_mix(),
+                enabled,
+                key: "fill_transparency",
+            },
+        );
     }
 
     /// The pattern masters of `kind` of the open stencils of DiaCraft's own, in the order of the Shapes window's list, each once (the Extras specs' S-R7: the patterns of an
@@ -501,7 +492,7 @@ impl DiacraftApp {
                     let art = self.art_of(ui.ctx(), master);
                     let painter = ui.painter();
                     painter.rect_filled(rect.shrink(1.0), CornerRadius::same(2), t.stencil_fill);
-                    crate::shapes_window::paint_art(painter, rect.shrink(1.0), &art, t, enabled);
+                    crate::stencils::shapes_window::paint_art(painter, rect.shrink(1.0), &art, t, enabled);
                     painter.rect_stroke(
                         rect,
                         CornerRadius::same(2),
@@ -532,7 +523,11 @@ impl DiacraftApp {
             Mix::One(Some(s)) => Some(preset_name(s).to_owned()),
             Mix::Mixed | Mix::Nothing => None,
         };
-        self.choice_list(ui, t, "Presets", "pane.format.shadow.presets", shown, &items, "format.shadow", selected);
+        self.choice_list(
+            ui,
+            t,
+            ChoiceList { label: "Presets", name: "pane.format.shadow.presets", shown, items: &items, command: "format.shadow", enabled: selected },
+        );
         let enabled = selected && has;
         let shadow = match &mix {
             Mix::One(Some(s)) => Some(s.clone()),
@@ -546,7 +541,18 @@ impl DiacraftApp {
         };
         field(self, ui, "Transparency", "pane.format.shadow.transparency", shadow.as_ref().map(|s| format!("{}%", number_text(s.transparency))));
         let mut value = shadow.as_ref().map_or(0.0, |s| s.transparency);
-        self.percent_slider(ui, t, "pane.format.shadow.transparency.slider", &mut value, enabled, "format.shadow", "transparency", "");
+        self.percent_slider(
+            ui,
+            t,
+            PercentSlider {
+                name: "pane.format.shadow.transparency.slider",
+                value: &mut value,
+                enabled,
+                command: "format.shadow",
+                param: "transparency",
+                extra: "",
+            },
+        );
         field(self, ui, "Size", "pane.format.shadow.size", shadow.as_ref().map(|s| format!("{}%", number_text(s.size))));
         field(self, ui, "Blur", "pane.format.shadow.blur", shadow.as_ref().map(|s| format!("{} pt", number_text(s.blur))));
         field(self, ui, "Angle", "pane.format.shadow.angle", shadow.as_ref().map(|s| format!("{} deg", number_text(s.angle))));
@@ -597,7 +603,7 @@ pub(crate) fn paint_bar(painter: &Painter, rect: Rect, g: &GradientLook, t: &Tok
         let steps = 48_usize;
         for i in 0..=steps {
             let at = i as f64 / steps as f64;
-            let (r, gc, b, a) = crate::format_fx::gradient_colour_at(g, at);
+            let (r, gc, b, a) = crate::features::format_fx::gradient_colour_at(g, at);
             let x = rect.left() + rect.width() * at as f32;
             let colour = theme::document_colour_alpha(r, gc, b, a);
             mesh.colored_vertex(pos2(x, rect.top()), colour);
@@ -680,8 +686,6 @@ pub(crate) fn paint_pattern(
         23 => hatch(Lines::Grid, 3.0, 0.5),
         _ => hatch(Lines::Lattice, 3.0, 0.5),
     }
-}
-
 }
 
 /// Lines in `rect` every `step` points, `weight` points thick.

@@ -2,6 +2,7 @@
 //!
 //! A pixel is **light** when its darkest channel is at least 245. **Seams** are the pixels that are light in the new picture while they and their eight neighbours are not light in
 //! the reference: none may be. **Change** is the share of the reference's inked (not light) pixels that differ by more than 48 in any channel: at most 1.0%.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::fmt::Write as _;
 use std::sync::Arc;
@@ -42,6 +43,7 @@ pub struct Difference {
 }
 
 impl Difference {
+    #[expect(clippy::cast_precision_loss, reason = "a picture's pixel counts are small, exact in f64")]
     pub fn change(&self) -> f64 {
         if self.inked == 0 { 0.0 } else { self.changed as f64 / self.inked as f64 }
     }
@@ -150,6 +152,7 @@ pub fn report(results: &[(String, Difference)]) -> String {
 }
 
 /// Pairs of a reference and ours on one picture, with a third column that marks in red where they differ by more than 48: `columns` triples to a row.
+#[expect(clippy::cast_possible_truncation, reason = "a contact sheet of a few crops fits u32")]
 pub fn contact_sheet(triples: &[(Picture, Picture)], columns: usize) -> Result<Vec<u8>, String> {
     let (side, gap) = (192_usize, 6_usize);
     let cell_width = side * 3 + gap;

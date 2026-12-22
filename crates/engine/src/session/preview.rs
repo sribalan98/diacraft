@@ -9,7 +9,13 @@
 //! costs, the command or the theme applied on the copy: it holds nothing of the session, so it runs on any thread, and a window runs it on a thread of
 //! its own and draws the result when it comes. [`Session::preview_command`] and [`Session::preview_theme`] are the two steps one after the other.
 
+mod preview_work;
+mod theme_work;
+
+pub use preview_work::PreviewWork;
+
 use std::sync::Arc;
+use theme_work::ThemeWork;
 
 use diacraft_doc::Document;
 use serde_json::Value;
@@ -18,7 +24,7 @@ use super::{Session, State};
 use crate::calc_index::SharedSteps;
 use crate::error::{EngineError, Result, bad, failed, shown};
 use crate::history::History;
-use crate::theme::{self, Base, MAX_PREVIEW_SHAPES, PREVIEW_STEPS, PreviewChoice, PreviewRequest, shapes_up_to};
+use crate::theme::{self, Base, MAX_PREVIEW_SHAPES, PREVIEW_STEPS, PreviewRequest, shapes_up_to};
 
 /// The id a refusal of a preview is said for.
 const ID: &str = "preview.command";
@@ -58,13 +64,6 @@ pub enum PreviewAsk<'a> {
     Command { id: &'a str, params: &'a Value },
 }
 
-/// The theme preview, made ready: the drawing as it is, shared, and what to apply to it.
-struct ThemeWork {
-    doc: Arc<Document>,
-    page: u32,
-    choice: PreviewChoice,
-    base: Base,
-    fn run(self) -> Result<theme::Preview> {
 /// The preview of a command, made ready: a session that holds a copy of the drawing, and the command to run on it.
 struct CommandWork {
     /// Boxed: a session is a couple of kilobytes, and the work travels to a thread.
@@ -100,9 +99,6 @@ impl CommandWork {
         }
     }
 }
-
-/// A preview made ready by [`Session::prepare_preview`]. It holds nothing of the session, so it can be sent to a thread.
-pub struct PreviewWork(Work);
 
 impl Session {
     /// The cheap step of a preview of `ask` on `page`: what is refused at once is refused here (`Err`: words for the person, **empty where a press would refuse too**), and what is
@@ -182,5 +178,9 @@ impl Session {
 
 /// Whether a command was refused because its recalculation passed the steps.
 fn past_the_steps(problem: &EngineError) -> bool {
-    problem.to_string().contains("too large to recalculate")
+    matches!(problem, EngineError::PastSteps { .. })
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/session/preview/tests.rs"]
+mod tests;

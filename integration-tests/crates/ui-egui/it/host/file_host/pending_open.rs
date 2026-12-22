@@ -70,7 +70,7 @@ fn a_control_edit_acknowledged_during_a_desktop_open_stays_in_the_window() {
 
 #[test]
 fn a_persisted_view_change_without_a_redraw_revision_is_kept_and_the_opener_gets_the_error() {
-    // A blank drawing starts with the grid off so the change is to show it.
+    // A blank drawing starts with the grid off, so the change is to show it.
     let (mut w, reply) = finish_after_controls(None, &[("window.settings.set", json!({"grid": true}))], 0);
     assert_eq!(page_names(&w), ["Page-1"]);
     assert_eq!(w.state_mut().execute("window.settings", &json!({})).unwrap()["grid"], true);

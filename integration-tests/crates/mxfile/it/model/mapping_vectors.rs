@@ -1,10 +1,10 @@
 //! The vectors of the mapping specification, each test named after the vector or the rule it holds the reader to.
 //!
-//! This file has one section for each task that maps a construct to the model: the first is ' (M-UNIT, M-LAYER, M-SHAPE, M-PROTECT, M-GEO, M-FILL),
+//! This file has one section for each construct it maps to the model: the first covers pages, layers, shapes, outlines, fill and groups (M-UNIT, M-LAYER, M-SHAPE, M-PROTECT, M-GEO, M-FILL),
 //! as the module `shapes_model`. Every input is a page that a test writes by hand from the spec; every
 //! drawing a read gives is held to `Document::check_limits`.
 
-// =====: pages, layers, shapes, outlines, fill and groups ===========================================================================================
+// ===== pages, layers, shapes, outlines, fill and groups ===========================================================================================
 
 pub(crate) mod shapes_model {
     use std::collections::BTreeMap;
@@ -725,7 +725,7 @@ pub(crate) mod shapes_model {
 
     #[test]
     fn m_geo_r1_a_table_row_is_a_stand_in_as_the_table_says_though_it_is_a_box() {
-        // The table has no `tableRow` (1,871 cells in the census): it is any other name, the box as a stand-in, counted by name. A item asks whether it is exact.
+        // The table has no `tableRow` (1,871 cells in the census): it is any other name, the box as a stand-in, counted by name. An amendment asks whether it is exact.
         let read = read_cells(&vtx("2", "1", "shape=tableRow;top=0;left=0", 0.0, 0.0, 100.0, 20.0));
         assert_eq!(warning(&read, "drawio_shape_approximated"), (1, vec!["tableRow 1".to_owned()]));
         same_points(&S(&only(&read)).geo()[0].draw(), &[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)], "the box");
@@ -765,10 +765,11 @@ pub(crate) mod shapes_model {
         assert!(!g[0].flag("NoFill") && g[1].flag("NoFill"), "the body is no fill when its colour is not the header's");
         assert_eq!(warning(&read, "drawio_swimlane_fill_dropped").0, 1);
         assert_eq!(S(&shape).t("FillForegnd").as_deref(), Some("#DAE8FC"));
-        // The same colour in the body: it is filled too, and nothing is lost.
+        // The same colour in the body: the body past the header is filled as a third section, and nothing is lost.
         let same = lane("shape=swimlane;startSize=30;fillColor=#dae8fc;swimlaneFillColor=#dae8fc");
         let g = S(&only(&same)).geo();
-        assert!(!g[1].flag("NoFill"));
+        assert_eq!(g.len(), 3, "the header, the whole box and the body");
+        assert!(g[1].flag("NoFill") && !g[2].flag("NoFill") && g[2].flag("NoLine"));
         assert_eq!(warning(&same, "drawio_swimlane_fill_dropped").0, 0);
         // No body colour at all loses nothing.
         let unset = lane("shape=swimlane;startSize=30;fillColor=#dae8fc");
@@ -789,6 +790,58 @@ pub(crate) mod shapes_model {
         // A header taller than the box is the box.
         let tall = lane("shape=swimlane;startSize=500");
         same_points(&S(&only(&tall)).geo()[0].draw()[2..3], &[(1.0, 1.0)], "at most the whole box");
+    }
+
+    #[test]
+    fn v75_a_swimlanes_body_fill_is_a_third_section_past_the_header_and_never_the_whole_box() {
+        let lane = |style: &str| {
+            let cells = format!(
+                "<mxCell id=\"l\" value=\"Lane\" style=\"{style}\" vertex=\"1\" parent=\"1\"><mxGeometry x=\"0\" y=\"0\" width=\"200\" height=\"150\" as=\"geometry\"/></mxCell><mxCell id=\"k\" value=\"\" style=\"fillColor=#f8cecc;\" vertex=\"1\" parent=\"l\"><mxGeometry x=\"50\" y=\"60\" width=\"100\" height=\"40\" as=\"geometry\"/></mxCell>"
+            );
+            read_cells(&cells)
+        };
+        let box_points = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)];
+        let read = lane("swimlane;startSize=30;html=1;whiteSpace=wrap;fillColor=#dae8fc;swimlaneFillColor=#dae8fc;");
+        let shape = only(&read);
+        assert_eq!(shape.kind, ShapeType::Group, "a swimlane with members is a group");
+        let g = S(&shape).geo();
+        assert_eq!(g.len(), 3, "the header, the whole box and the body");
+        same_points(&g[0].draw(), &[(0.0, 0.0), (1.0, 0.0), (1.0, 0.2), (0.0, 0.2), (0.0, 0.0)], "the header, y 0 to 30 px of 150");
+        assert!(!g[0].flag("NoFill") && !g[0].flag("NoLine"), "the header is filled and outlined");
+        same_points(&g[1].draw(), &box_points, "the whole box");
+        assert!(g[1].flag("NoFill") && !g[1].flag("NoLine"), "the whole box takes no part in the fill and keeps the strokes");
+        same_points(&g[2].draw(), &[(0.0, 0.2), (1.0, 0.2), (1.0, 1.0), (0.0, 1.0), (0.0, 0.2)], "the body, y 30 to 150 px");
+        assert!(!g[2].flag("NoFill") && g[2].flag("NoLine"), "the body is filled with no line");
+        assert_eq!(warning(&read, "drawio_swimlane_fill_dropped").0, 0);
+        assert_eq!(S(&shape).t("FillForegnd").as_deref(), Some("#DAE8FC"));
+        // With `horizontal=0` the header is on the left and the body beside it.
+        let read = lane("swimlane;startSize=30;horizontal=0;html=1;whiteSpace=wrap;fillColor=#dae8fc;swimlaneFillColor=#dae8fc;");
+        let g = S(&only(&read)).geo();
+        assert_eq!(g.len(), 3);
+        same_points(&g[0].draw(), &[(0.0, 0.0), (0.15, 0.0), (0.15, 1.0), (0.0, 1.0), (0.0, 0.0)], "the header, x 0 to 30 px of 200");
+        assert!(!g[0].flag("NoFill") && !g[0].flag("NoLine"));
+        same_points(&g[1].draw(), &box_points, "the whole box");
+        assert!(g[1].flag("NoFill") && !g[1].flag("NoLine"));
+        same_points(&g[2].draw(), &[(0.15, 0.0), (1.0, 0.0), (1.0, 1.0), (0.15, 1.0), (0.15, 0.0)], "the body, x 30 to 200 px");
+        assert!(!g[2].flag("NoFill") && g[2].flag("NoLine"));
+        assert_eq!(warning(&read, "drawio_swimlane_fill_dropped").0, 0);
+        // A body colour that is not the header's is still lost, with one note.
+        let read = lane("swimlane;startSize=30;html=1;whiteSpace=wrap;fillColor=#dae8fc;swimlaneFillColor=#ffffff;");
+        let g = S(&only(&read)).geo();
+        assert_eq!(g.len(), 2, "the header and the whole box");
+        assert!(!g[0].flag("NoFill") && !g[0].flag("NoLine"));
+        same_points(&g[1].draw(), &box_points, "the whole box");
+        assert!(g[1].flag("NoFill") && !g[1].flag("NoLine"));
+        assert_eq!(warning(&read, "drawio_swimlane_fill_dropped").0, 1);
+        // A header as tall as the box leaves no body and no third section.
+        let read = lane("swimlane;startSize=150;html=1;whiteSpace=wrap;fillColor=#dae8fc;swimlaneFillColor=#dae8fc;");
+        let g = S(&only(&read)).geo();
+        assert_eq!(g.len(), 2, "the header is the whole box");
+        same_points(&g[0].draw(), &box_points, "the header, the whole box");
+        assert!(!g[0].flag("NoFill") && !g[0].flag("NoLine"));
+        same_points(&g[1].draw(), &box_points, "the whole box");
+        assert!(g[1].flag("NoFill") && !g[1].flag("NoLine"));
+        assert_eq!(warning(&read, "drawio_swimlane_fill_dropped").0, 0);
     }
 
     #[test]

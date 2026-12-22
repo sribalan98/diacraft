@@ -1,3 +1,9 @@
+//! A built-in stencil whose master could not be had, and why.
+
+use std::fmt;
+
+use super::Why;
+
 /// A built-in stencil whose master could not be had, and why. What it displays is what a person reads, the stencil's title first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unavailable {
@@ -36,4 +42,3 @@ impl fmt::Display for Unavailable {
 }
 
 impl std::error::Error for Unavailable {}
-

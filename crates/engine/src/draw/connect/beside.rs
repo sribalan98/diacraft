@@ -3,16 +3,20 @@
 //! The route of a connector depends on its ends alone, so connectors between the same two ends lie on each other, and so do their labels. Of such a bundle the first keeps its route; the
 //! others run on either side of it in turn, or each farther out round a loop, with room for their labels. They are set to reroute as needed, so that they stay apart when a shape moves.
 
+mod lanes;
+
+use self::lanes::Lanes;
+
 use std::collections::HashSet;
 
 use diacraft_doc::{CellAddr, CellEdit, Document, SheetRef, Value};
 
-use super::connectors::{Planned, plan_route, write_planned};
-use super::read::Reader;
-use super::reroute::{EndIndex, Reroute, ToRoute};
-use super::route::{Dir, P, STANDOFF, tidy};
-use super::scan::Located;
-use super::{Problem, jumps, label, settle, write_cells};
+use crate::draw::connectors::{Planned, plan_route, write_planned};
+use crate::draw::read::Reader;
+use crate::draw::reroute::{EndIndex, Reroute, ToRoute};
+use crate::draw::route::{Dir, P, tidy};
+use crate::draw::scan::Located;
+use crate::draw::{Problem, jumps, label, settle, write_cells};
 use crate::drawiofile::room;
 
 /// How nearly level or upright a leg is, in drawing units.
@@ -173,8 +177,6 @@ fn plan(doc: &Document, page: u32, bundles: &[Vec<Beside>]) -> Result<Vec<Planne
     Ok(plans)
 }
 
-struct Lanes {
-    fn next(&mut self, course: &Course, label: P) -> f64 {
 /// The axis the leg from `a` to `b` is on and its way, for a level or an upright leg.
 fn leg(a: P, b: P) -> Option<Dir> {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
@@ -193,4 +195,5 @@ fn normal(a: P, b: P) -> P {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/connect/beside/tests.rs"]
 mod tests;

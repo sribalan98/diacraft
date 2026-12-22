@@ -1,0 +1,62 @@
+case	formula	result	number	unit	dim	text
+ranks_and_associativity	-3^2	n	9.0			
+ranks_and_associativity	-(3^2)	n	-9.0			
+ranks_and_associativity	2^-1	n	0.5			
+ranks_and_associativity	2^3^2	n	64.0			
+ranks_and_associativity	2^(3^2)	n	512.0			
+ranks_and_associativity	20/2/5	n	2.0			
+ranks_and_associativity	2+3*4	n	14.0			
+ranks_and_associativity	(2+3)*4	n	20.0			
+ranks_and_associativity	3*4 & " eggs"	t				12 eggs
+ranks_and_associativity	1+2 & "x"	t				3x
+ranks_and_associativity	1<2=TRUE	b				true
+ranks_and_associativity	40%	u	0.4	PER		
+ranks_and_associativity	2^50%	n	1.4142135623730951			
+ranks_and_associativity	5 GT 2	b				true
+ranks_and_associativity	5 _GT_ 2	b				true
+ranks_and_associativity	1 + 1 _EQ_ 2	b				true
+ranks_and_associativity	5*2	n	10.0			
+ranks_and_associativity	5 * 2	n	10.0			
+literals	.5	n	0.5			
+literals	5.	n	5.0			
+literals	1.5E3	n	1500.0			
+literals	1.5e-1	n	0.15			
+literals	true	b				true
+literals	FALSE	b				false
+literals	1 in	u	1.0	IN		
+literals	2.54 cm	u	1.0	CM		
+literals	1 ft	u	12.0	FT		
+literals	36 pt	u	0.5	PT		
+literals	180 deg	u	3.141592653589793	DEG		
+literals	1 ew	u	7.0	EW		
+literals	12 eh	u	0.5	EH		
+literals	7 ed	u	7.0	ED		
+literals	168 eh	u	7.0	EH		
+literals	3 IN^2	d	3.0	IN	2	
+literals	(3 in)^2	d	9.0	IN	2	
+literals	1 ft^70 * 1 ft^70	err				#DIM!
+literals	2 cm^1.5	err				#DIM!
+literals	8FT 4IN	u	100.0	F_I		
+literals	4*"3"	n	12.0			
+literals	6*2 & " cents"	t				12 cents
+literals	4*"goat"	err				#VALUE!
+literals	4+"goat"	err				#VALUE!
+literals	"cat"="dog"	b				true
+literals	"2"="2.0"	b				true
+literals	2 DL	u	2.0	DL		
+literals	3[cm,D]	u	1.1811023622047243	DL		
+literals	1 ACRE	u	6272640.0	AC		
+literals	1 HA	u	15500031.000062	HA		
+literals	3 FT^2	d	432.0	FT	2	
+literals	"plain"	t				plain
+literals	#FF8000	col				#ff8000
+literals	12.5USD	cy	12.5			USD
+literals	ABS("3 in")	u	3.0	IN		
+literals	ABS("tRuE")	n	1.0			
+literals	2 DT	u	2.0	DT		
+errors	7/0	err				#DIV/0!
+errors	SQRT(-4)	err				#NUM!
+errors	NA()	err				#N/A
+errors	ABS(NA())	err				#N/A
+errors	1+7/0	err				#DIV/0!
+errors	LN(7/0)	err				#DIV/0!

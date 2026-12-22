@@ -1,28 +1,21 @@
-//! The organization chart: positions, the links between them, and the layout of a chart.
-//!
-//! The specifications give the feature in sentences, not in cells, so every rule here is **ours**
-//! unless it names a source, and `docs/editing-commands.md` ("The Organization Chart") lists them.
-//!
-//! * A *position* is a shape at the top of a page that holds the user cell `User.DiaCraftOrgPosition` (the kind of position), of its own or through its master:
-//!   every shape dropped from the Organization Chart Shapes stencil does (`stencil/orgchart.rs`). Only a shape at the top of the page is one: a position inside a group is the group's
-//!   business. **Widened (owner ruling 2026-11-29; `docs/editing-commands.md`):** a shape with no marker is a position too when
-//!   it holds, of its own or through its master, **the reference's own pair** (`User.msvReplaceClass` "visOrgChart" and `User.ShapeType` a whole number, its kind read from the code by
-//!   [`kind_of_code`]), or when it is a group holding **Compact's category** (`User.msvShapeCategories` "OrgChart", kind `Position`). Both are read only: nothing here writes the marker.
-//!   The marker comes first, then the pair, then the category. A group is a position when the group holds them; a member never is one (`org_group.rs` finds the position of a member).
-//! * The hierarchy **is the glue**: a connector whose begin is glued to one position and whose end is glued to another makes the first the *manager* of the second ("dropping a
-//!   subordinate shape onto a superior connects the two in the hierarchy, with no connector to draw"). A position has at most one manager through [`link`]
-//!   (linking it again moves it to the new manager: the old connector goes); a drawing from a file may hold more, and the layout reads the first that reaches it (`diacraft-layout`'s forest).
-//!   [`link`] refuses, in words, to make a manager of a position that reports to the shape, directly or through others: a reporting loop.
-//! * The whole chart is laid out by `diacraft_layout::org_chart` as a tree: a flow (down, up, right or left) and, for each manager, how its reports sit: side by side under it
-//!   (**across**) or in a column to one side (**hanging**). The page's `PlaceStyle` holds the chart's own choice, a hierarchy (16 to 27, across) or a compact tree (7 to 14, hanging), the
-//!   six choices of the Layout gallery ([`ChartLayout`]); a manager's own choice is its `ShapePlaceStyle` (0 or 15, the page's; a hierarchy or any of 1 to 6, across; a compact tree, hanging on
-//!   the side the compact tree's levels go), which is how **Arrange Subordinates** is kept and how **Re-Layout** keeps "layout options already applied, such as a vertical layout"
-//!   A Layout choice for the whole chart clears every manager's own choice.
-//! * A position dropped **inside the box of another position** becomes its report: [`dropped`] links it and lays the chart out again, in the drop's own edit. It goes
-//!   last among the manager's reports (it is set past the others in the flow's frame before the layout reads the order).
-//! * A page is read once (at most [`MAX_PAGE_SHAPES`] shapes at its top, at most [`MAX_GLUE_ROWS`] glued ends), a chart of more than [`MAX_NODES`] positions or
-//!   [`MAX_CONNECTORS`] links is refused in words by the layout's own scope, and every lookup is by a map: a manager with 10,000 reports and a chain of 20,000 cost a pass each.
+//! The organization chart: positions, the links between them, and the layout of a chart (`docs/commands/diagrams.md` "The Organization Chart").
+//! The specifications give it in sentences, not
+//! cells: every rule here is ours unless it names a source. A
+//! position is a shape at the top of a page that holds the marker `User.DiaCraftOrgPosition`, the reference's own pair (its kind by [`kind_of_code`])
+//! or Compact's category, all read only; a member never is one (`org_group.rs`). The hierarchy is the glue: [`link`] gives a position one manager and
+//! refuses a reporting loop in words, and [`dropped`] links a position dropped inside the box of another. `diacraft_layout::org_chart` lays the chart
+//! out as a tree, by the page's `PlaceStyle` ([`ChartLayout`]) and each manager's own `ShapePlaceStyle`. A page is read once, within
+//! [`MAX_PAGE_SHAPES`] and [`MAX_GLUE_ROWS`], a chart over [`MAX_NODES`] positions is refused in words, and every lookup is by a map.
 
+mod arrangement;
+mod chart;
+mod codes;
+
+pub use chart::Chart;
+pub use codes::kind_of_code;
+
+use self::codes::code_of;
+pub(crate) use arrangement::{ARRANGEMENTS, Arrangement};
 use std::collections::{HashMap, HashSet};
 
 use diacraft_doc::{CellAddr, CellEdit, Document, Lookup, Owner, Resolver, RowKey, Shape, ShapeRef, ShapeType, SheetRef, Value as CellValue};
@@ -30,16 +23,10 @@ use diacraft_layout::{Align, Direction, OrgSettings, Side, Spread, Style, Work, 
 
 use super::super::route::Dir;
 use super::scope::{self, MAX_GLUE_ROWS, MAX_NODES, MAX_PAGE_SHAPES, Scope};
-use super::{Current, Done, Request, Routing, current, place_code, relayout};
+use super::{Current, Done, Request, Routing, current, relayout};
 use crate::draw::read::Reader;
 use crate::draw::{End, Problem, add_connector_above, delete_shapes, move_shapes, write_cells};
 use crate::stencil::orgchart::MARKER_ROW;
-
-// How many times the positions of a page were read, for the tests that hold a change to reading them once for all its cards.
-#[cfg(test)]
-thread_local! {
-    pub(crate) static POSITIONS_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
 
 /// The longest the kind of a position is read as, in characters.
 const MAX_KIND_CHARS: usize = 64;
@@ -55,10 +42,11 @@ const SHAPE_TYPE_ROW: &str = "ShapeType";
 const CATEGORIES_ROW: &str = "msvShapeCategories";
 const CATEGORY: &str = "OrgChart";
 
-/// The kinds the reference's `User.ShapeType` codes 0 to 6 name (the design's section 1: the same seven in every family with data).
+/// The kinds the reference's `User.ShapeType` codes 0 to 6 name (the same seven in every family with data).
 pub const REFERENCE_KINDS: [&str; 7] = ["Executive", "Manager", "Position", "Consultant", "Vacancy", "Assistant", "Staff"];
 
-/// The kind a `User.ShapeType` code names: [`REFERENCE_KINDS`] for a whole number from 0 to 6, `Position` for any other ((2)).
+/// The layouts, in the order of the gallery.
+pub(crate) const LAYOUTS: [ChartLayout; 6] = [
     ChartLayout::TopToBottom,
     ChartLayout::BottomToTop,
     ChartLayout::LeftToRight,
@@ -67,9 +55,6 @@ pub const REFERENCE_KINDS: [&str; 7] = ["Executive", "Manager", "Position", "Con
     ChartLayout::HangingLeft,
 ];
 
-impl ChartLayout {
-    /// The word a command spells it.
-    pub fn name(self) -> &'static str {
 /// A position of an org chart: a shape at the top of a page that holds the marker.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Position {
@@ -87,11 +72,6 @@ pub struct Link {
     pub report: u32,
 }
 
-    place: HashMap<u32, usize>,
-    of_manager: HashMap<u32, Vec<usize>>,
-    of_report: HashMap<u32, Vec<usize>>,
-}
-
 // ---- the layouts ------------------------------------------------------------------------------------------------------
 
 /// The six layouts of the Org Chart tab's gallery for a whole chart: the four directions, each with the reports of a manager side by side, and the two that hang them
@@ -106,8 +86,6 @@ pub enum ChartLayout {
     HangingLeft,
 }
 
-/// The layouts, in the order of the gallery.
-pub const LAYOUTS: [ChartLayout; 6] = [
 /// How an org chart of a scope is laid out: the flow, and how each shape of the scope (by its place in the scope) sets out its reports.
 pub(super) struct Plan {
     flow: Direction,
@@ -116,7 +94,7 @@ pub(super) struct Plan {
 
 /// What a call lays out and how.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct ChartRequest {
+pub(crate) struct ChartRequest {
     /// A layout for the whole chart (clearing every manager's own choice), or `None` to keep what the page and its managers say.
     pub layout: Option<ChartLayout>,
     /// The spaces along x and along y in drawing units, or `None` for the page's.
@@ -154,6 +132,9 @@ pub struct Dropped {
     pub laid: Laid,
 }
 
+impl ChartLayout {
+    /// The word a command spells it.
+    pub(crate) fn name(self) -> &'static str {
         match self {
             ChartLayout::TopToBottom => "top_to_bottom",
             ChartLayout::BottomToTop => "bottom_to_top",
@@ -165,12 +146,12 @@ pub struct Dropped {
     }
 
     /// The layout a word names.
-    pub fn parse(word: &str) -> Option<ChartLayout> {
+    pub(crate) fn parse(word: &str) -> Option<ChartLayout> {
         LAYOUTS.into_iter().find(|l| l.name() == word)
     }
 
     /// The `PlaceStyle` the page holds for it.
-    pub fn style(self) -> Style {
+    fn style(self) -> Style {
         match self {
             ChartLayout::TopToBottom => Style::Hierarchy(Direction::TopToBottom, Align::Center),
             ChartLayout::BottomToTop => Style::Hierarchy(Direction::BottomToTop, Align::Center),
@@ -182,7 +163,7 @@ pub struct Dropped {
     }
 
     /// The layout a page's `PlaceStyle` stands for, when it is one of the six (a hierarchy of any alignment counts for its direction).
-    pub fn of_style(style: Style) -> Option<ChartLayout> {
+    pub(crate) fn of_style(style: Style) -> Option<ChartLayout> {
         match style {
             Style::Hierarchy(Direction::TopToBottom, _) => Some(ChartLayout::TopToBottom),
             Style::Hierarchy(Direction::BottomToTop, _) => Some(ChartLayout::BottomToTop),
@@ -195,17 +176,6 @@ pub struct Dropped {
     }
 }
 
-pub enum Arrangement {
-/// The arrangements, in the order of the menu.
-pub const ARRANGEMENTS: [Arrangement; 4] = [Arrangement::Horizontal, Arrangement::VerticalRight, Arrangement::VerticalLeft, Arrangement::Inherit];
-
-impl Arrangement {
-    pub fn name(self) -> &'static str {
-    pub fn parse(word: &str) -> Option<Arrangement> {
-    pub fn code(self, flow: Direction) -> u8 {
-    pub fn of_code(code: u8) -> Arrangement {
-        match code {
-            7..=14 => match super::style_of_code(code) {
 /// The marker's address.
 fn marker() -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(MARKER_ROW), "Value")
@@ -267,8 +237,7 @@ pub(crate) fn kind_at(doc: &Document, shape: &Shape, at: &ShapeRef) -> Option<St
 
 /// The positions at the top of a page, in the page's order. A page with more than [`MAX_PAGE_SHAPES`] shapes at its top is refused in words, before any is read.
 pub fn positions(doc: &Document, page: u32) -> Result<Vec<Position>, Problem> {
-    #[cfg(test)]
-    POSITIONS_READ.with(|c| c.set(c.get().saturating_add(1)));
+    crate::tally::draw::position_read();
     let p = doc.page(page).ok_or_else(|| Problem::bad(format!("there is no page {page}")))?;
     if p.shapes.len() > MAX_PAGE_SHAPES {
         return Err(Problem::failed(format!(
@@ -355,14 +324,8 @@ pub fn chart(doc: &Document, page: u32) -> Result<Chart, Problem> {
     Ok(Chart { positions, links, place, of_manager, of_report })
 }
 
-    pub fn in_loops(&self) -> usize {
-    pub fn position(&self, id: u32) -> Option<&Position> {
-    pub fn reports_of(&self, id: u32) -> impl Iterator<Item = &Link> {
-    pub fn managers_of(&self, id: u32) -> impl Iterator<Item = &Link> {
-    pub fn manager_and_reports(&self, id: u32) -> (Option<u32>, usize) {
-    pub fn roots(&self, limit: usize) -> Vec<u32> {
 /// The flow of a chart and how its managers set out their reports when their own cell says nothing, from the page's style. `None` for a style that is no hierarchy or compact tree.
-pub fn flow_of(style: Style) -> Option<(Direction, Spread)> {
+fn flow_of(style: Style) -> Option<(Direction, Spread)> {
     match style {
         Style::Hierarchy(dir, _) => Some((dir, Spread::Across)),
         Style::CompactTree { run, level } => {
@@ -403,8 +366,6 @@ fn spread_of_code(code: u8, flow: Direction, page: Spread) -> Spread {
     }
 }
 
-/// A whole number of a shape's cell from 0 to 255, or 0.
-fn code_of(reader: &Reader<'_>, at: &ShapeRef) -> u8 {
 /// The plan of a scope: the flow and the page's choice from `req.style`, each shape's own choice from its `ShapePlaceStyle`.
 pub(super) fn plan(doc: &Document, scope: &Scope, req: &Request) -> Result<Plan, Problem> {
     let (flow, page) = flow_of(req.style).ok_or_else(|| Problem::bad("an org chart is laid out as a hierarchy or a compact tree"))?;
@@ -447,7 +408,7 @@ pub(super) fn places(graph: &diacraft_layout::Graph, plan: &Plan, req: &Request,
     Ok(places)
 }
 
-/// Observed, census: an org chart laid out again keeps **each root position's centre** where it was, and sets the rest about it. A root is a
+/// Observed: an org chart laid out again keeps **each root position's centre** where it was, and sets the rest about it. A root is a
 /// position no link makes a report; a chart that is a ring has none and keeps the corner, as a diagram of another kind does. The chart is handled in its parts (the shapes
 /// joined by a link, either way): a part is moved whole by the one place that keeps the middle of its roots where the page had them — a part with one root moves by that root's centre
 /// exactly, and a part with several roots by the middle of those roots. `places` come from the layout, which kept the diagram's corner; the part is not laid out again.
@@ -510,8 +471,8 @@ fn page_style(now: &Current) -> Style {
     if flow_of(now.style).is_some() && now.place_style != 0 { now.style } else { ChartLayout::TopToBottom.style() }
 }
 
-/// Lays the chart of a page out (see the module documentation). A page with no position is refused in words.
-pub fn lay_out(doc: &mut Document, page: u32, req: &ChartRequest) -> Result<Laid, Problem> {
+/// Lays the chart of a page out. A page with no position is refused in words.
+pub(crate) fn lay_out(doc: &mut Document, page: u32, req: &ChartRequest) -> Result<Laid, Problem> {
     let before = doc.clone();
     let ids: Vec<u32> = positions(doc, page)?.into_iter().map(|p| p.id).collect();
     if ids.is_empty() {
@@ -550,7 +511,7 @@ fn clear_arrangements(doc: &mut Document, page: u32, ids: &[u32]) -> Result<(), 
 }
 
 /// Sets how the reports of position `id` are set out: its `ShapePlaceStyle`. → whether the cell changed. The layout is not run: [`lay_out`] does it.
-pub fn arrange(doc: &mut Document, page: u32, id: u32, how: Arrangement) -> Result<bool, Problem> {
+pub(crate) fn arrange(doc: &mut Document, page: u32, id: u32, how: Arrangement) -> Result<bool, Problem> {
     let found = positions(doc, page)?.into_iter().find(|p| p.id == id).ok_or_else(|| not_a_position(page, id))?;
     let now = current(doc, page)?;
     let flow = flow_of(page_style(&now)).map_or(Direction::TopToBottom, |(d, _)| d);
@@ -570,7 +531,7 @@ pub fn arrange(doc: &mut Document, page: u32, id: u32, how: Arrangement) -> Resu
 }
 
 /// The arrangement a position holds (its `ShapePlaceStyle`, as [`Arrangement::of_code`] reads it).
-pub fn arrangement_of(doc: &Document, at: &ShapeRef) -> Arrangement {
+pub(crate) fn arrangement_of(doc: &Document, at: &ShapeRef) -> Arrangement {
     Arrangement::of_code(code_of(&Reader::new(doc), at))
 }
 
@@ -696,7 +657,7 @@ pub(crate) fn on_drop_with(
     }
 }
 
-/// A position `id` was just dropped at `at` (the page's drawing units): when the point is inside another position's box, links it as that position's report and lays the chart out again
+/// A position `id` was just dropped at `at` (the page's drawing units): when the point is inside another position's box, links it as that position's report and lays the chart out again.
 /// `None` when the shape is no position or the point is on no other one. The `ID` of the connector is above `above`.
 pub fn dropped(doc: &mut Document, page: u32, id: u32, at: (f64, f64), above: u32) -> Result<Option<Dropped>, Problem> {
     dropped_with(doc, page, id, at, above, None)

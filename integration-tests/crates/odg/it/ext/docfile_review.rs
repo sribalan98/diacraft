@@ -1,8 +1,8 @@
-//! On the review: the findings that sat in the document file's reader and writer, each pinned.
+//! The findings that sat in the document file's reader and writer, each pinned.
 //!
-//! * **Reading never fails the drawing for what the document file holds** (the design's 7.3): a master past a cap of the model is left out with a word.
+//! * **Reading never fails the drawing for what the document file holds**: a master past a cap of the model is left out with a word.
 //! * **A save over a file of another version writes the version it writes**, and says that it replaced a file of an older one.
-//! * **The writer stops counting the file's bytes at the cap**, and counts every unit the review found uncounted (blobs, entry sheets, steps, the pictures in the estimate).
+//! * **The writer stops counting the file's bytes at the cap**, and counts every unit (blobs, entry sheets, steps, the pictures in the estimate).
 //! * **The order and the costs of the reader's loops** that a mutation of the old tests left alone.
 
 use std::sync::Arc;
@@ -10,14 +10,14 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, ForeignData, Master, Media, Shape, ShapeList, ShapeType, Value};
 use diacraft_odg::{Limits, OriginalPackage, WriteError, WriteOptions, WriteWork, Written, read, write_counted};
 
-use crate::docfile::base;
-use crate::docfile_codec::part_text;
-use crate::docfile_cost::{file_of, package_with};
-use crate::write_core::{Open, open_bytes, real};
+use crate::ext::docfile::base;
+use crate::ext::docfile_codec::part_text;
+use crate::ext::docfile_cost::{file_of, package_with};
+use crate::write::plan::write_core::{Open, open_bytes, real};
+
 // ------------------------------------------------------------------------------------------------------------------ the version a save writes
 
 const URN: &str = "urn:app.diacraft:extension";
-
 
 /// A save of `doc` over `o`'s file, with the work it counted.
 fn save(doc: &diacraft_doc::Document, o: &Open, work: &mut WriteWork) -> Result<Written, WriteError> {
@@ -180,7 +180,7 @@ fn the_tree_of_an_entry_sheet_is_held_before_it_is_made() {
     assert!(matches!(at(exact - 1), Err(WriteError::Limit { .. })), "a byte less is refused as a limit");
 }
 
-/// The pictures of the masters are the file's list of `blob` elements, and the list comes before the masters that name them (the design's 7.3 gives the order).
+/// The pictures of the masters are the file's list of `blob` elements, and the list comes before the masters that name them.
 #[test]
 fn the_blobs_are_written_before_the_masters() {
     let mut o = base();

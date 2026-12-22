@@ -1,4 +1,4 @@
-//! The names a new picture takes (the review): a new picture never takes a name that any part of the
+//! The names a new picture takes: a new picture never takes a name that any part of the
 //! package already names, wherever the name is written and however it is spelt, because a frame that names an entry the package lacks shows the picture put there.
 //!
 //! The reader resolves an `xlink:href` by percent-decoding it and then stripping a leading `./`, else as written; the writer reserves each href of **both** parts, `content.xml`
@@ -8,11 +8,11 @@ use std::sync::Arc;
 
 use diacraft_odg::{Limits, WriteError, WriteOptions, read, write_with};
 
-use crate::build;
-use crate::drawing::Drawing;
-use crate::flat_write::small_png;
-use crate::write_core::{Open, custom, open_bytes, part};
-use crate::write_picture::{PNG_HEAD, frame_of, manifest_rows, named, noise, picture, pictures_of, save, save_with, shown};
+use crate::package::flat_write::small_png;
+use crate::support::build;
+use crate::support::drawing::Drawing;
+use crate::write::package::write_picture::{PNG_HEAD, frame_of, manifest_rows, named, noise, picture, pictures_of, save, save_with, shown};
+use crate::write::plan::write_core::{Open, custom, open_bytes, part};
 
 /// The master page `Default` holding a frame that names `href`, and a rectangle (a master page that holds a shape is a page of the model).
 pub fn master_with(href: Option<&str>) -> String {
@@ -73,7 +73,7 @@ fn master_with_link(href: &str) -> String {
     )
 }
 
-/// (a), kept as a guard after a change: a name that a link in `styles.xml` holds (a hyperlink, which is no picture link and so no broken one) is not given to a new
+/// A guard: a name that a link in `styles.xml` holds (a hyperlink, which is no picture link and so no broken one) is not given to a new
 /// picture on a page (a save that changes `content.xml` alone).
 #[test]
 fn a_new_picture_on_a_page_does_not_take_the_name_a_hyperlink_of_a_master_page_in_styles_xml_holds() {
@@ -88,7 +88,7 @@ fn a_new_picture_on_a_page_does_not_take_the_name_a_hyperlink_of_a_master_page_i
     assert_eq!(shown(shape_named(&back, "Picture.1")).map(|s| s.0), Some(png));
 }
 
-/// (c): a new picture on a master page (a save that changes `styles.xml` alone) beside a hyperlink of an untouched `content.xml`.
+/// A new picture on a master page (a save that changes `styles.xml` alone) beside a hyperlink of an untouched `content.xml`.
 #[test]
 fn a_new_picture_on_a_master_page_does_not_take_the_name_a_hyperlink_of_an_untouched_content_xml_holds() {
     let mut o = drawing(&link_shape("PageLink", "Pictures/image1.png"), &master_with(None), "");
@@ -177,21 +177,21 @@ fn a_part_that_cannot_be_looked_through_for_its_names_refuses_a_new_picture_in_w
     let d = Drawing::a4().page(&custom("s1", "1cm"));
     let styles = String::from_utf8(d.files().into_iter().find(|(n, _)| n == "styles.xml").unwrap().1).unwrap();
     let styles = styles.replace("encoding=\"UTF-8\"", "encoding=\"UTF-16\"");
-    let files = build::replace(d.files(), "styles.xml", crate::flat::utf16le(&styles));
+    let files = build::replace(d.files(), "styles.xml", crate::package::flat::utf16le(&styles));
     let bytes = build::package(build::DRAWING, files);
     let (doc, report) = read(&bytes, &Limits::default()).expect("the reader reads a styles.xml in UTF-16");
-    let mut o = crate::write_core::Open { bytes, doc, index: report.index };
+    let mut o = crate::write::plan::write_core::Open { bytes, doc, index: report.index };
     add(&mut o, false, "Picture.1", &small_png());
     let e = save(&o.doc, &o.bytes, &o.index).expect_err("a picture beside a part that cannot be looked through");
     assert_eq!(e.class(), "write_unsupported", "{e}");
     assert!(e.to_string().contains("look through"), "{e}");
 }
 
-/// The manifest's rows are a cap of the package the reader opens: past it, the save is a limit in words and not a fault of the save (LOW: `too_many_manifest_entries` was a self-check
+/// The manifest's rows are a cap of the package the reader opens: past it, the save is a limit in words and not a fault of the save (`too_many_manifest_entries` was a self-check
 /// fault). The picture fits the room the book counts; the thumbnail's row is the one more.
 #[test]
 fn a_row_the_save_makes_beside_the_pictures_that_takes_the_manifest_past_its_cap_is_a_limit() {
-    let mut o = crate::write_picture::three();
+    let mut o = crate::write::package::write_picture::three();
     add(&mut o, false, "Picture.1", &small_png());
     let rows = manifest_rows(&o.bytes).len();
     let with_thumbnail = |max_manifest_entries: usize| {
@@ -199,7 +199,7 @@ fn a_row_the_save_makes_beside_the_pictures_that_takes_the_manifest_past_its_cap
             &o.doc,
             Some(&diacraft_odg::OriginalPackage { bytes: &o.bytes, index: &o.index }),
             &WriteOptions {
-                thumbnail: Some(crate::write_core::PNG.to_vec()),
+                thumbnail: Some(crate::write::plan::write_core::PNG.to_vec()),
                 limits: Limits { max_manifest_entries, ..Limits::default() },
                 ..WriteOptions::default()
             },
@@ -212,7 +212,7 @@ fn a_row_the_save_makes_beside_the_pictures_that_takes_the_manifest_past_its_cap
     assert!(with_thumbnail(rows + 2).is_ok(), "room for both rows");
 }
 
-/// LOW: the same picture repeated is not refused where different ones are not. A copy costs a hash and a comparison, and what it saves is a copy of the entry: so the comparison is
+/// A low finding: the same picture repeated is not refused where different ones are not. A copy costs a hash and a comparison, and what it saves is a copy of the entry: so the comparison is
 /// charged to the bytes copied, and the hash to the bytes scanned, and 100 copies of a 40,000-byte picture that a ceiling of 100 lengths and some room for the parts the save scans and
 /// copies for each of the two admits are saved (both charged to the scan, as they were, they come to 200 lengths).
 #[test]
@@ -220,7 +220,7 @@ fn copies_of_one_picture_are_charged_a_hash_each_and_the_comparison_against_the_
     let len = 40_000usize;
     let bytes = noise(&PNG_HEAD, len, 11);
     let one = |copies: usize, max_write_bytes: u64| {
-        let mut o = crate::write_picture::three();
+        let mut o = crate::write::package::write_picture::three();
         let first = o.index.next_id(0).unwrap();
         for k in 0..copies {
             // Each copy has its own `Arc` of the same bytes, as a paste in the engine does.
@@ -231,7 +231,7 @@ fn copies_of_one_picture_are_charged_a_hash_each_and_the_comparison_against_the_
                     Arc::make_mut(m).bytes = Arc::from(bytes.to_vec());
                 }
             }
-            crate::write_new::push_shape(&mut o.doc, shape);
+            crate::write::shapes::write_new::push_shape(&mut o.doc, shape);
         }
         save_with(&o.doc, &o.bytes, &o.index, Limits { max_write_bytes, ..Limits::default() })
     };
@@ -247,12 +247,13 @@ fn copies_of_one_picture_are_charged_a_hash_each_and_the_comparison_against_the_
     assert!(matches!(one(100, (50 * len) as u64), Err(WriteError::Limit { .. })), "fewer lengths than the hashes need is a limit");
 }
 
-/// The review's input: 10,000 copies of one 64 KiB picture, each in an `Arc` of its own (655 MB of bytes in the model, as a paste of 10,000 frames holds), are saved as one entry. The
-/// hash and the comparison were both charged to the scan budget (1 GiB) and the 10,000 copies took 1.3 GB of it: refused, where 10,000 different pictures saved.
+/// The input: 10,000 copies of one 64 KiB picture, each in an `Arc` of its own (655 MB of bytes in the model, as a paste of 10,000 frames holds), are
+/// saved as one entry. With the hash and the comparison both charged to the scan budget (1 GiB), the 10,000 copies would take 1.3 GB of it and be
+/// refused, where 10,000 different pictures save.
 #[test]
 fn ten_thousand_copies_of_one_64_kib_picture_are_saved_as_one_entry() {
     let bytes = noise(&PNG_HEAD, 64 * 1024, 13);
-    let mut o = crate::write_picture::three();
+    let mut o = crate::write::package::write_picture::three();
     let first = o.index.next_id(0).unwrap();
     let copies = 10_000u32;
     for k in 0..copies {
@@ -263,7 +264,7 @@ fn ten_thousand_copies_of_one_64_kib_picture_are_saved_as_one_entry() {
                 Arc::make_mut(m).bytes = Arc::from(bytes.as_slice());
             }
         }
-        crate::write_new::push_shape(&mut o.doc, shape);
+        crate::write::shapes::write_new::push_shape(&mut o.doc, shape);
     }
     let saved = save(&o.doc, &o.bytes, &o.index).expect("10,000 copies of one picture are saved");
     assert_eq!(pictures_of(&saved.bytes), ["Pictures/image1.png"]);
@@ -289,19 +290,19 @@ fn write_names_and_arrow_files_for_libreoffice() {
         &[("EndArrow", "0"), ("EndArrowSize", "5")],
     ];
     for (k, ends) in cells.iter().enumerate() {
-        let mut shape = crate::write_new::rectangle(first + k as u32, &format!("R{k}"), (2.0, 4.0 + 5.0 * k as f64, 6.0, 2.0));
+        let mut shape = crate::write::shapes::write_new::rectangle(first + k as u32, &format!("R{k}"), (2.0, 4.0 + 5.0 * k as f64, 6.0, 2.0));
         for (name, value) in *ends {
             Arc::make_mut(&mut shape.sheet)
                 .cells
                 .insert(diacraft_doc::CellName::new(name), diacraft_doc::Cell::read(None, Some(value), None, None, &mut 1_000));
         }
-        crate::write_new::push_shape(&mut o.doc, shape);
+        crate::write::shapes::write_new::push_shape(&mut o.doc, shape);
     }
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
     std::fs::write(dir.join("arrow_sizes.odg"), &saved.bytes).unwrap();
     // The same opened again, a shape moved, saved again.
     let mut again = open_bytes(saved.bytes.clone());
     let s1 = shape_named(&again.doc, "s1").id;
-    crate::write_core::move_by(&mut again.doc, 0, s1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut again.doc, 0, s1, 1.0, 0.0);
     std::fs::write(dir.join("arrow_sizes_moved.odg"), save(&again.doc, &again.bytes, &again.index).unwrap().bytes).unwrap();
 }

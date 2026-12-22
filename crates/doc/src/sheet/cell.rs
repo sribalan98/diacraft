@@ -1,22 +1,27 @@
 //! A cell: a formula and a cached value with a unit, as a file holds them.
 //!
 //! What a cell *owns*: a local formula, and a local value. A cell with `F="Inh"` owns no
-//! formula, and a value it holds beside `Inh` is a cached result of evaluating the formula it inherits, on this sheet
+//! formula, and a value it holds beside `Inh` is a cached result of evaluating the formula it inherits, on this sheet.
 //! The model keeps that as the file did: [`FormulaSlot::Inherit`] and the value, with no copy of the source's formula
 //! text anywhere. [`Cell::origin`] says which of the cases a cell is.
 
+mod formula_slot;
+
+pub use formula_slot::{FormulaSlot, INHERIT_MARKER, NO_FORMULA_MARKER};
+
 use std::sync::Arc;
 
-use diacraft_formula::{Expr, Formula};
+use diacraft_formula::Expr;
 
-use crate::package::{Ext, Kept};
-use crate::raw::{Passthrough, RawAttrs};
-use crate::value::Value;
+use crate::parts::package::{Ext, Kept};
+use crate::sheet::raw::{Passthrough, RawAttrs};
+use crate::sheet::value::Value;
+
 /// The name of the cell whose element text is its value when the element has no `V`: the `Value` of a Shape Data, User-defined or
 /// field row.
 pub const TEXT_VALUE_CELL: &str = "Value";
 
-/// What a cell owns, as and the brief of the model describe it.
+/// What a cell owns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Origin {
     /// A local formula, a `No Formula` marker, or no formula and a value of its own: the search ends here.
@@ -55,7 +60,7 @@ pub struct Cell {
     pub raw: RawAttrs,
     /// Text and child nodes, if any. **`Some` holds something**: the readers (`sheetxml`'s) make it only for a cell that has text or child nodes, and no
     /// command makes `Some(CellExtra::default())`. The derived equality would tell that from `None`, so a writer that builds one empty is wrong, and
-    /// the reader's rule is pinned by a test (`crates/sheetxml/tests/it/reading.rs`).
+    /// the reader's rule is pinned by a test (`integration-tests/crates/sheetxml/it/sheet/reading.rs`).
     pub extra: Option<Arc<CellExtra>>,
 }
 
@@ -81,6 +86,26 @@ impl Cell {
     /// A local constant: a value and no formula.
     pub fn constant(value: Value) -> Cell {
         Cell { value: Some(value), ..Cell::default() }
+    }
+
+    /// A constant number, rounded to nine places ([`Value::number9`]).
+    pub fn number(n: f64) -> Cell {
+        Cell::constant(Value::number9(n))
+    }
+
+    /// A constant length in inches, rounded to nine places and shown in inches.
+    pub fn inches(inches: f64) -> Cell {
+        Cell::number(inches).with_unit("IN")
+    }
+
+    /// A constant angle in radians, rounded to nine places and shown in degrees.
+    pub fn angle(radians: f64) -> Cell {
+        Cell::number(radians).with_unit("DEG")
+    }
+
+    /// A constant text, such as a colour or a name.
+    pub fn text_constant(text: &str) -> Cell {
+        Cell::constant(Value::from_text(text))
     }
 
     /// A local formula, parsed with the default limits of the parser, and its value.
@@ -154,3 +179,7 @@ impl Cell {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/doc/src/sheet/cell/tests.rs"]
+mod tests;

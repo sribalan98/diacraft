@@ -1,9 +1,24 @@
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use egui::Context;
+
+use super::*;
 
 /// A page that only remembers the files it was told to let go of.
 #[derive(Default)]
 struct Releases(std::sync::Mutex<Vec<PathBuf>>);
 
 impl FileHost for Releases {
+    fn choose(&self, _: &Context, _: crate::host::file_host::Want) -> Receiver<Option<PathBuf>> {
+        std::sync::mpsc::channel().1
+    }
+
+    fn deliver(&self, _: &Context, _: &Path) -> Receiver<std::result::Result<crate::host::file_host::Delivered, String>> {
+        std::sync::mpsc::channel().1
+    }
+
+    fn dropped(&self) -> Vec<crate::host::file_host::DroppedFile> {
         Vec::new()
     }
 

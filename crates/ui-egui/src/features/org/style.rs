@@ -1,5 +1,5 @@
 //! Org Chart > Shapes > Card Styles: the gallery of the default and the twelve style families. Its label
-//! and its control id (`OrgChartCardStyles`) are DiaCraft's own: the reference's Change Style is the gallery of the families (owner ruling Q39-B (a), `org_family_ui.rs`).
+//! and its control id (`OrgChartCardStyles`) are DiaCraft's own: the reference's Change Style is the gallery of the families (`org_family_ui.rs`).
 //!
 //! The window is thin: a tile sends `window.orgChartDo {op: "style", value: id}`, which runs `orgchart.change_style` on the page on view. The list and the names are the engine's
 //! (`orgchart.styles`), and **a tile's picture is the family itself**, drawn by the renderer from `org_style::sample`: a chart of three cards put through the very command, so a tile cannot
@@ -21,10 +21,10 @@ use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::i18n::ribbon_label;
 use crate::ribbon::controls::{Cx, chosen};
-use crate::theme::{self, size};
-use crate::widgets;
+use crate::window::i18n::ribbon_label;
+use crate::window::theme::{self, size};
+use crate::window::widgets;
 
 /// The tiles in a row of the gallery, a tile's size in points, and the height of the picture in it.
 const COLUMNS: usize = 4;
@@ -51,6 +51,8 @@ struct Tile<'a> {
     name: &'a str,
     picture: Option<TextureHandle>,
     current: bool,
+}
+
 impl Gallery {
     /// The menu closed after a failed list: the next opening asks the engine again.
     pub(crate) fn forget_failure(&mut self) {
@@ -114,8 +116,6 @@ fn draw_picture(ctx: &Context, renderer: &mut Renderer, id: &str, width: u32) ->
     }
     let image = ColorImage::from_rgba_premultiplied(size, &rendered.rgba_premul);
     Some(ctx.load_texture(format!("org-style-tile-{id}-{width}"), image, TextureOptions::LINEAR))
-}
-
 }
 
 fn tile(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, enabled: bool, spec: &Tile<'_>) -> Id {
@@ -222,6 +222,5 @@ pub(crate) fn gallery_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
 }
 
 #[cfg(test)]
-mod tests {
-    /// CodeRabbit s5-13 #7: a zoom draws the pictures at a new width. The set of the width before is let go, so the cache holds one set.
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/org/style/tests.rs"]
+mod tests;

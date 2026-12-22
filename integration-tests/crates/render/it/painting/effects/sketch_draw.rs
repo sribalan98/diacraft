@@ -277,7 +277,7 @@ fn share_of(e: u32, point: u64) -> f64 {
 
 #[test]
 fn a_seed_is_mixed_with_the_shapes_id_whoever_holds_it() {
-    // the seed; the owner's ruling (a), and for a seed the shape holds itself the ruling of 2026-12-09.
+    // the seed, and the seed the shape holds itself.
     assert_shares(&shares_of(&seeded(1, "0", None)), &[0.447953, 0.187432, 0.534207], "shape 1");
     assert_shares(&shares_of(&seeded(2, "0", None)), &[0.465819, -0.876210, 0.997838], "shape 2");
     // A style holding 7: E is the mix of 7 and the ID.
@@ -312,7 +312,7 @@ fn a_seed_that_a_masters_shape_holds_or_that_is_marked_inherited_or_that_the_ins
 
 #[test]
 fn equal_shapes_of_a_switched_on_drawing_wobble_each_its_own_way_and_so_do_equal_seeds_of_their_own() {
-    // the last sentence, the owner's ruling (a), and the ruling of 2026-12-09 for a seed the shape holds.
+    // the last sentence, and the seed the shape holds.
     let switched = |r: StyleBuilder| {
         r.cell("SketchEnabled", "1")
             .cell("SketchAmount", "5")
@@ -384,7 +384,7 @@ fn corners_and_a_connectors_end_stay_on_their_true_points_and_an_arrowhead_keeps
 
 #[test]
 fn a_sketched_lines_arrowhead_is_sized_by_the_whole_drawn_width() {
-    // The owner's ruling of 2026-12-08: the marks at a line's ends are sized by the drawn width,
+    // The marks at a line's ends are sized by the drawn width,
     // `LineWeight` plus `SketchLineWeight`, so a sketch's extra weight grows them with the line.
     let arrow_of = |sketched: bool, line_weight: f64, sketch_weight: &str| {
         let sb = line(2, 0.5, 1.5, 1.5).cell("EndArrow", "4").cell("LineWeight", &in_points(line_weight));

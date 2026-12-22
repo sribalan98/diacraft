@@ -7,7 +7,7 @@ use diacraft_container::Limits;
 use diacraft_doc::{Cell, CellName, CellPlace, Cells, Document, Page, Shape, Sheet, Value};
 use diacraft_sheetxml::model::{Budget, content_stamp};
 
-use super::model_util::round_trip;
+use crate::model::model_util::round_trip;
 
 /// A drawing of one page and two shapes that hold the same cells, read in the orders `one` and `two`.
 fn drawing(one: &[&str], two: &[&str]) -> Document {

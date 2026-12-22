@@ -98,4 +98,3 @@ fn no_tree_costs_more_for_an_item_than_the_price_a_parse_is_bounded_by() {
         crate::cost::TREE_ITEM_BYTES
     );
 }
-

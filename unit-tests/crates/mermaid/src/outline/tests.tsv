@@ -1,0 +1,26 @@
+case	open	close	name	outline	stands_for	is_exact
+pair	[	]		Process		
+pair	(	)		Rounded	round	
+pair	([	])		Terminator		
+pair	[[	]]		Subroutine		
+pair	[(	)]		Cylinder		
+pair	((	))		Circle		
+pair	>	]		Asymmetric	odd	
+pair	{	}		Decision		
+pair	{{	}}		Hexagon		
+pair	[/	/]		LeanRight		
+pair	[\\	\\]		LeanLeft		
+pair	[/	\\]		Trapezoid		
+pair	[\\	/]		ManualOperation		
+pair	(((	)))		DoubleCircle	double circle	
+name			rect	Process		true
+name			db	Cylinder		true
+name			docs	Documents		true
+name			lined-cylinder	Cylinder		false
+name			stop	Circle		false
+name			f-circ	FilledCircle		false
+name			flip-tri	FlippedTriangle		true
+name			text	Text		true
+name			card	Process		false
+name			DB	Process		false
+name			no such shape	Process		false

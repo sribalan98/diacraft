@@ -1,39 +1,41 @@
-//! Glow, soft edges, reflection and inner shadow, the outlines of a hand-drawn sketch, and the report of the effects that are not drawn
-//! (the FX, GLOW, SOFT, REFL and SKETCH rows of
+//! Glow, soft edges, reflection and inner shadow, the outlines of a hand-drawn sketch, and the report of the effects that are not drawn.
 //!
-//! The effects are worked from the shape's **silhouette**: its filled paths, its stroke with its line ends, and the visible part of
-//! its picture, all in paper inches. Each is a **masked layer** of the target ([`Target::push_mask`]):
-//!
-//! * a **reflection** is the fill, picture, line and text drawn again, mirrored across the bottom of the shape's box on
-//!   the page, under a mask that fades from there, and then blurred. It is behind everything else of the shape;
-//! * a **glow** is the silhouette grown by half the glow's size and blurred by a quarter of it, painted in the glow's colour and
-//!   kept only **outside** the silhouette, behind the shape and over its shadow;
-//! * **soft edges** keep the fill, the picture and the line only as far as the silhouette, shrunk by half their size and blurred by a
-//!   quarter of it, covers them. The text stays whole;
-//! * an **inner shadow** is the silhouette in the shadow's colour, kept only where the silhouette moved by the shadow's offsets,
-//!   and blurred, does not cover it. It lies over the fill and the picture and under the line and the text.
-//!
-//! The looks are DiaCraft's own: no source gives the reference app's. A layer is bounded as a blurred shadow is (`MAX_BLUR_SPREAD_PX`,
-//! `MAX_BLURS_PER_FRAME`, `MAX_BLUR_PIXELS_PER_FRAME`), and what is left out is reported, never dropped in silence.
+//! Each effect is a masked layer of the target ([`Target::push_mask`]) worked from the shape's **silhouette**: its filled paths, its
+//! stroke with its line ends and the visible part of its picture, in paper inches. The layers are blurred, not faded by distance, because a
+//! blur has a form in every target, SVG and PDF included. The recipes are the project rules
+//! (FX, GLOW, SOFT, REFL and SKETCH rows); the looks are DiaCraft's own, as no source gives the
+//! reference app's. A layer is bounded as a blurred shadow is (`MAX_BLUR_SPREAD_PX`, `MAX_BLURS_PER_FRAME`, `MAX_BLUR_PIXELS_PER_FRAME`), and
+//! what is left out is reported, never dropped in silence.
 
-use craft_pathops::{BoolOp, FillRule, Join as OpsJoin, Limits, try_boolean, try_offset_path, try_unite_all_with, with_limits};
+pub(crate) mod bevel;
+pub(crate) mod gray;
+mod silhouette;
+pub(crate) mod sketch;
+pub(crate) mod soft;
+pub(crate) mod three_d;
+mod wanted;
+
+pub(crate) use silhouette::Silhouette;
+pub(crate) use wanted::Wanted;
+
+use craft_geom::{FillRule, PathData};
+use craft_pathops::{BoolOp, Limits, try_boolean, with_limits};
 use diacraft_color::Rgba;
-use kurbo::{Affine, BezPath, Cap, Join, Point, Rect, Shape as _, Stroke, StrokeOpts};
+use kurbo::{Affine, BezPath, Point, Rect, Shape as _};
 
-use crate::dash;
-use crate::ends::Ends;
-use crate::frame::{Frame, PreparedLine, ShapeCtx};
-use crate::geometry::ShapeGeometry;
-use crate::limits::{
+use crate::cells::geometry::ShapeGeometry;
+use crate::cells::style::{EffectsLook, FillLook, GlowLook, LineLook, Looks, ReflectionLook, SHADOW_BLUR_DEVIATIONS, ShadowLook};
+use crate::frames::frame::{Frame, PreparedLine, ShapeCtx};
+use crate::frames::limits::{
     DRAWN_PIXELS_PER_WORK, MAX_BLUR_PIXELS_PER_FRAME, MAX_BLUR_SPREAD_PX, MAX_BLURS_PER_FRAME, MAX_MASKED_LAYER_PIXELS, MAX_SILHOUETTE_CROSSINGS,
     MAX_SILHOUETTE_ELEMENTS, MAX_SILHOUETTE_SWEEP_WORK, WORK_PER_DRAWN_SHAPE, WORK_PER_SILHOUETTE_ELEMENT, WORK_PER_SKETCH_POINT,
 };
-use crate::sketch::{self, Channel, MAX_POINTS, Sketcher};
-use crate::skips::SkipKind;
-use crate::style::{EffectsLook, FillLook, GlowLook, LineLook, Looks, ReflectionLook, SHADOW_BLUR_DEVIATIONS, ShadowLook};
-use crate::target::{Gradient, GradientKind, GradientStop, Layer, Paint, Refused, Target};
-use crate::text::TextBlock;
-use crate::three_d::{FrontArt, Solid};
+use crate::frames::par::record::{blur_layer_on, making_pixels};
+use crate::frames::skips::SkipKind;
+use crate::lettering::text::TextBlock;
+use crate::painting::effects::sketch::{Channel, MAX_POINTS, Sketcher};
+use crate::painting::effects::three_d::{FrontArt, Solid};
+use crate::painting::target::{Gradient, GradientKind, GradientStop, Layer, Paint, Refused, TILE_PX, Target};
 
 /// How far, in sizes of the effect, the blur of a glow or of soft edges reaches: three deviations of a quarter of the size.
 const REACH_PER_SIZE: f64 = 0.75;
@@ -49,7 +51,7 @@ pub(crate) enum Taken {
     Yes,
     /// Nothing of it would be seen.
     Unseen,
-    /// Left out, and the frame has said why (unless it is saying nothing: [`crate::read::Cx::quietly`]).
+    /// Left out, and the frame has said why (unless it is saying nothing: [`crate::cells::read::Cx::quietly`]).
     LeftOut,
 }
 
@@ -80,20 +82,6 @@ pub(crate) struct Sketch {
     pub widen: f64,
 }
 
-    regions: Vec<(BezPath, bool)>,
-        self.add_fill(kurbo::stroke(path.iter(), pen, &StrokeOpts::default(), tolerance), false);
-    fn bounds(&self) -> Option<Rect> {
-    fn paint<T: Target>(&self, target: &mut T, paint: &Paint, grow: f64) {
-        let parts: Vec<(&BezPath, FillRule)> = parts.iter().map(|(p, rule)| (p, *rule)).collect();
-        with_limits(outline_limits(), || try_unite_all_with(&parts, 0.01)).ok().map(|path| to_work.inverse() * path)
-    fn to_work(&self) -> Option<(Affine, Vec<(BezPath, FillRule)>)> {
-        let moved =
-            self.regions.iter().map(|(p, even_odd)| (to_work * p.clone(), if *even_odd { FillRule::EvenOdd } else { FillRule::NonZero })).collect();
-    fn shrunk(&self, by: f64) -> Option<BezPath> {
-        let (to_work, moved) = self.to_work()?;
-        let parts: Vec<(&BezPath, FillRule)> = moved.iter().map(|(p, rule)| (p, *rule)).collect();
-        shrunk.ok().map(|path| to_work.inverse() * path)
-    }
 impl<T: Target> Frame<'_, '_, '_, T> {
     /// Says which of the shape's active effects are not drawn yet. A sketch stands alone: while it is on, no other effect draws, so
     /// none of them is missing from the drawing and none is said. A turn that is drawn as a solid says what it leaves out
@@ -112,7 +100,7 @@ impl<T: Target> Frame<'_, '_, '_, T> {
         }
     }
 
-    /// The sketch of the shape `sc`, whose sketch is on, for the outlines it paints: `fill` and `stroke`, each `None` when it is not painted
+    /// The sketch of the shape `sc`, whose sketch is on, for the outlines it paints: `fill` and `stroke`, each `None` when it is not painted.
     /// The points are counted and charged as work before any is made. `None` draws the shape plain, with a row that says
     /// why: more points than a shape takes, or no work left in the frame.
     pub(crate) fn sketch_of(
@@ -182,14 +170,16 @@ impl<T: Target> Frame<'_, '_, '_, T> {
         }
     }
 
-    /// The glow of a shape whose silhouette is `silhouette`.
+    /// The glow of a shape whose silhouette is `silhouette`: the silhouette grown by half the glow's size, blurred by a quarter
+    /// of it and painted in the glow's colour, kept only outside the silhouette. It lies behind the shape and over its shadow.
     pub(crate) fn draw_glow(&mut self, glow: &GlowLook, silhouette: &Silhouette, who: &dyn Fn() -> String) {
         let size = self.within_spread(glow.size, SkipKind::Glow, "a glow", who);
         let Some(bounds) = silhouette.bounds() else { return };
         // Grown by half the size, and the blur's reach past that.
         let reach = size / 2.0 + REACH_PER_SIZE * size;
         let layer = Layer { area: bounds.inflate(reach, reach), reach: REACH_PER_SIZE * size, outside: true, opacity: glow.opacity };
-        if self.take_layer(&layer, silhouette, SkipKind::Glow, "a glow", who) != Taken::Yes {
+        // The content is the silhouette grown by half the size.
+        if self.take_layer(&layer, bounds.inflate(size / 2.0, size / 2.0), silhouette, SkipKind::Glow, "a glow", who) != Taken::Yes {
             return;
         }
         let paint = Paint::Solid(glow.color);
@@ -200,8 +190,9 @@ impl<T: Target> Frame<'_, '_, '_, T> {
         self.canvas.pop_mask();
     }
 
-    /// Opens soft edges of `size` paper inches round what is drawn next. On [`Taken::Yes`] a layer was opened, which the caller
-    /// closes with [`Target::pop_mask`]; any other answer leaves the shape to be drawn with hard edges.
+    /// Opens soft edges of `size` paper inches round what is drawn next: the fill, the picture and the line are kept only as far
+    /// as the silhouette, shrunk by half the size and blurred by a quarter of it, covers them, and the text stays whole. On [`Taken::Yes`] a
+    /// layer was opened, which the caller closes with [`Target::pop_mask`]; any other answer leaves the shape to be drawn with hard edges.
     pub(crate) fn open_soft_edges(&mut self, size: f64, silhouette: &Silhouette, who: &dyn Fn() -> String) -> Taken {
         let size = self.within_spread(size, SkipKind::SoftEdges, "soft edges", who);
         let Some(bounds) = silhouette.bounds() else { return Taken::Unseen };
@@ -213,7 +204,8 @@ impl<T: Target> Frame<'_, '_, '_, T> {
             self.cx.note(SkipKind::SoftEdges, || format!("{}: soft edges left out: the outline has {elements} pieces", who()));
             return Taken::LeftOut;
         }
-        match self.take_layer(&layer, silhouette, SkipKind::SoftEdges, "soft edges", who) {
+        // The mask is the silhouette shrunk, which lies within its bounds.
+        match self.take_layer(&layer, bounds, silhouette, SkipKind::SoftEdges, "soft edges", who) {
             Taken::Yes => {}
             not => return not,
         }
@@ -235,7 +227,7 @@ impl<T: Target> Frame<'_, '_, '_, T> {
     /// The reflection of a shape: its fill, picture, line and text drawn again, mirrored across the bottom of its box on
     /// the page and moved down by the distance, under a mask that runs from the reflection's opacity at that line to nothing at its size times
     /// the box's height below, and the whole then blurred. The copy has no shadow, glow or reflection of its own, and notes nothing that the
-    /// shape's own drawing notes.
+    /// shape's own drawing notes. It lies behind everything else of the shape.
     pub(crate) fn draw_reflection(&mut self, look: &ReflectionLook, shape: &Mirrored<'_, '_>, who: &dyn Fn() -> String) {
         let cx = self.cx;
         // A solid's box is the box of what it covers.
@@ -275,7 +267,11 @@ impl<T: Target> Frame<'_, '_, '_, T> {
         };
         let blur_pixels = if sigma > 0.0 { self.canvas.blur_layer_pixels(area, 3.0 * sigma * ppi) } else { 0 };
         let blurs = 1 + usize::from(sigma > 0.0);
-        if !self.room_for_layer(pixels, blur_pixels, blurs, SkipKind::Reflection, "a reflection", who) || !self.charge(WORK_PER_DRAWN_SHAPE, who) {
+        // The reflection's blur is the frame's own layer, kept beside it; the layer under the blur has no blur of its own.
+        let making = making_pixels(pixels, &[]);
+        if !self.room_for_layer((pixels, making), blur_pixels, blurs, SkipKind::Reflection, "a reflection", who)
+            || !self.charge(WORK_PER_DRAWN_SHAPE, who)
+        {
             return;
         }
         if wanted > widest {
@@ -340,7 +336,8 @@ impl<T: Target> Frame<'_, '_, '_, T> {
     }
 
     /// The inner shadow of a shape whose silhouette is `silhouette`: the shadow's colour, at its alpha, inside the silhouette and
-    /// outside the silhouette moved by the shadow's offsets and scaled about its centre, that one blurred by the cell over 1.5.
+    /// outside the silhouette moved by the shadow's offsets and scaled about its centre, that one blurred by the cell over 1.5. It lies over
+    /// the fill and the picture and under the line and the text.
     pub(crate) fn draw_inner_shadow(&mut self, shadow: &ShadowLook, silhouette: &Silhouette, who: &dyn Fn() -> String) {
         let Some(bounds) = silhouette.bounds() else { return };
         let cx = self.cx;
@@ -373,7 +370,9 @@ impl<T: Target> Frame<'_, '_, '_, T> {
                 return;
             }
         }
-        if self.take_layer(&layer, silhouette, SkipKind::ShadowInner, "an inner shadow", who) != Taken::Yes {
+        // The mask is the moved silhouette.
+        let blurred = by.transform_rect_bbox(bounds);
+        if self.take_layer(&layer, blurred, silhouette, SkipKind::ShadowInner, "an inner shadow", who) != Taken::Yes {
             return;
         }
         if wanted > widest {
@@ -410,8 +409,9 @@ impl<T: Target> Frame<'_, '_, '_, T> {
     }
 
     /// Whether the layer is to be drawn, counted against the frame's budgets for soft layers when it is: not one nothing of which is seen,
-    /// and not, with a report, one past the coordinates the target takes or past the budgets.
-    fn take_layer(&mut self, layer: &Layer, silhouette: &Silhouette, kind: SkipKind, what: &str, who: &dyn Fn() -> String) -> Taken {
+    /// and not, with a report, one past the coordinates the target takes or past the budgets. `blurred` is the paper box of what the layer's
+    /// blur, which reaches `layer.reach`, is applied to.
+    fn take_layer(&mut self, layer: &Layer, blurred: Rect, silhouette: &Silhouette, kind: SkipKind, what: &str, who: &dyn Fn() -> String) -> Taken {
         let margin = layer.reach * self.px_per_inch.max(1.0e-9);
         for (region, _) in &silhouette.regions {
             if matches!(self.canvas.check(region, margin), Err(Refused::OutOfRange)) {
@@ -422,15 +422,56 @@ impl<T: Target> Frame<'_, '_, '_, T> {
         let Some(cost) = self.canvas.layer_pixels(layer) else {
             return Taken::Unseen;
         };
-        if self.room_for_layer(cost, 0, 1, kind, what, who) { Taken::Yes } else { Taken::LeftOut }
+        let making = self.making_of(layer, blurred, cost);
+        if self.room_for_layer((cost, making), 0, 1, kind, what, who) { Taken::Yes } else { Taken::LeftOut }
+    }
+
+    /// The pixels the rasteriser holds while it makes the masked layer of `pixels` pixels (`making_pixels`, as `Recording::masked_layers` counts
+    /// a band's): its mask and, for a blur of `layer.reach` over `blurred` (in paper inches), the blur's layer on the layer's own surface and one
+    /// scratch as large. 0 for a target that holds no pixels for a layer.
+    fn making_of(&self, layer: &Layer, blurred: Rect, pixels: u64) -> u64 {
+        if pixels == 0 {
+            return 0;
+        }
+        // The surface the layer is drawn on, in the samples of the target (finer than its units where it rasterises them so).
+        let unit = self.canvas.blur_pixels_per_unit();
+        let to_px = Affine::scale(unit) * self.canvas.to_px();
+        let (width, height) = self.canvas.size();
+        let Some(at) = layer.pixels(to_px, (width * unit, height * unit)) else {
+            return 0;
+        };
+        let (x, y) = (f64::from(at.x), f64::from(at.y));
+        let surface = Rect::new(x, y, x + f64::from(at.width), y + f64::from(at.height));
+        let blur = (layer.reach > 0.0).then(|| {
+            // The blur's reach in samples, and the whole tiles the layer is rounded out to, twice.
+            let reach = layer.reach * self.blur_px_per_inch() + 2.0 * TILE_PX;
+            blur_layer_on(surface, to_px.transform_rect_bbox(blurred).inflate(reach, reach), reach)
+        });
+        making_pixels(pixels, blur.as_slice())
     }
 
     /// Whether the frame has room for a masked layer of `pixels` pixels, with `beside` pixels of a blur of its own and `blurs` layers in all,
-    /// counting them and the work of them when it has, and saying why when it has not. A masked layer holds its mask and its content beside what
-    /// is kept while it is made, so one is held to half of the frame's budget.
-    fn room_for_layer(&mut self, pixels: u64, beside: u64, blurs: usize, kind: SkipKind, what: &str, who: &dyn Fn() -> String) -> bool {
+    /// counting them and the work of them when it has, and saying why when it has not.
+    ///
+    /// The frame's count is of what is kept until the frame is finished. What a layer holds only while it is made (`making`: its mask, the layer
+    /// of its own blur and that blur's scratch) is freed before the next, so it is not added to the count but held to as many pixels again,
+    /// [`MAX_BLUR_PIXELS_PER_FRAME`]. The bands of a frame count the same way, what is kept and the most that one holds while it is made
+    /// (`par.rs`, `masked_pixels`).
+    fn room_for_layer(
+        &mut self,
+        (pixels, making): (u64, u64),
+        beside: u64,
+        blurs: usize,
+        kind: SkipKind,
+        what: &str,
+        who: &dyn Fn() -> String,
+    ) -> bool {
         if pixels > MAX_MASKED_LAYER_PIXELS {
             self.cx.note(kind, || format!("{}: {what} left out: its layer would take {pixels} pixels", who()));
+            return false;
+        }
+        if making > MAX_BLUR_PIXELS_PER_FRAME {
+            self.cx.note(kind, || format!("{}: {what} left out: making its layer would hold {making} pixels", who()));
             return false;
         }
         let cost = pixels.saturating_add(beside);
@@ -445,6 +486,8 @@ impl<T: Target> Frame<'_, '_, '_, T> {
         self.blur_pixels = self.blur_pixels.saturating_add(cost);
         true
     }
+}
+
 /// The box of a shape on the page: its frame (`Width` by `Height`) as it lies, boxed along the page's axes. It does not turn with the shape.
 pub(crate) fn box_on_page(width: f64, height: f64, to_paper: Affine) -> Rect {
     to_paper.transform_rect_bbox(Rect::new(0.0, 0.0, width, height).abs())
@@ -461,13 +504,7 @@ pub(crate) fn reach_margin(glow: Option<&GlowLook>, reflection: Option<&Reflecti
 
 /// What `craft_pathops` may spend on one outline of ours.
 fn outline_limits() -> Limits {
-    let mut limits = Limits::default();
-    limits.elements = MAX_SILHOUETTE_ELEMENTS;
-    limits.real_crossings = MAX_SILHOUETTE_CROSSINGS;
-    limits.sweep_work = MAX_SILHOUETTE_SWEEP_WORK;
-    limits
-}
-
+    Limits::default().with_elements(MAX_SILHOUETTE_ELEMENTS).with_crossings(MAX_SILHOUETTE_CROSSINGS).with_sweep_work(MAX_SILHOUETTE_SWEEP_WORK)
 }
 
 /// The visible part of a picture whose frame (or clipping path) is `clip`, filled by the odd-crossings rule, and whose image covers `image`, both in
@@ -485,8 +522,7 @@ pub(crate) fn visible_part(clip: BezPath, image: Rect) -> BezPath {
     if clip.elements().len() > MAX_SILHOUETTE_ELEMENTS {
         return boxed();
     }
-    with_limits(outline_limits(), || try_boolean(&clip, FillRule::EvenOdd, &image.to_path(0.1), FillRule::NonZero, BoolOp::Intersect, 1.0e-4))
-        .unwrap_or_else(|_| boxed())
-}
-
+    let (clip, image) = (PathData::from_bezpath(&clip), PathData::from_bezpath(&image.to_path(0.1)));
+    with_limits(outline_limits(), || try_boolean(&clip, FillRule::EvenOdd, &image, FillRule::NonZero, BoolOp::Intersect, 1.0e-4))
+        .map_or_else(|_| boxed(), |common| common.to_bezpath())
 }

@@ -1,4 +1,4 @@
-//! The cells of other pages that read a written cell (gap F40): a commit for an edit of page 1 works out the cells of page 2 that name a cell of page 1 through
+//! The cells of other pages that read a written cell (the cross-page work): a commit for an edit of page 1 works out the cells of page 2 that name a cell of page 1 through
 //! `Pages[..]`, and what reads those in turn, on any page, in the same commit and on the same evaluator, so that the cached values are the ones a full evaluation gives. The pages that
 //! read are found by a listing of the formulas that name a page, kept in the [`ReaderIndex`] from one edit to the next and put right by what each edit replaced.
 
@@ -21,6 +21,8 @@ macro_rules! timed_twin {
             assert!(took < std::time::Duration::from_secs($seconds), "took {took:?}, more than {} s", $seconds);
         }
     };
+}
+
 fn width_addr() -> CellAddr {
     CellAddr::direct("Width")
 }
@@ -71,8 +73,6 @@ fn write_width(doc: &mut Document, page: u32, text: &str) -> (Document, Changes)
 
 fn commit(index: &mut ReaderIndex, doc: &mut Document, page: u32, changes: &Changes) -> CommitReport {
     commit_changed_across(index, doc, &Budget::default(), EvalOptions::default(), page, changes)
-}
-
 }
 
 /// The document as a full evaluation gives it: no cell of a page differs from its cached value.

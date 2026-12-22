@@ -1,4 +1,4 @@
-//! The after-save check's misses and false alarms on the sample sets (GATE.ea42-inspect). Each test is a trip a person can make in the engine, one leg a session (`file.open`,
+//! The after-save check's misses and false alarms on the sample sets. Each test is a trip a person can make in the engine, one leg a session (`file.open`,
 //! then `file.save_as`), on files built in code from the OASIS ODF standard and the testkit's VSDX builder.
 
 use std::collections::HashMap;
@@ -6,8 +6,9 @@ use std::collections::HashMap;
 use diacraft_container::xml::El;
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, opened};
-use crate::odg_build::Drawing;
+use crate::support::native_common::{Dir, opened};
+use crate::support::odg_build::Drawing;
+
 pub(crate) const ENDS: [&str; 6] = [
     "draw:marker-start",
     "draw:marker-start-width",
@@ -24,7 +25,6 @@ pub(crate) type GraphicStyle = (Option<String>, Vec<(String, String)>);
 
 /// What the style chain of one shape says of each attribute asked for, by the shape's name.
 pub(crate) type Said = (String, Vec<(String, Option<String>)>);
-
 
 /// One leg of a trip: `from` opened in a session of its own and saved as `to` in `dir`, with what the save said.
 pub(crate) fn leg(dir: &Dir, from: &str, to: &str) -> Value {
@@ -53,7 +53,7 @@ pub(crate) fn all<'a>(el: &'a El, out: &mut Vec<&'a El>) {
 pub(crate) fn graphic_styles(bytes: &[u8]) -> HashMap<String, GraphicStyle> {
     let mut out = HashMap::new();
     for part in ["styles.xml", "content.xml"] {
-        let root = parse(&crate::odg_build::part_of(bytes, part));
+        let root = parse(&crate::support::odg_build::part_of(bytes, part));
         let mut list = Vec::new();
         all(&root, &mut list);
         for el in list {
@@ -72,7 +72,7 @@ pub(crate) fn graphic_styles(bytes: &[u8]) -> HashMap<String, GraphicStyle> {
 /// What the style chain of each named shape of a package says of the attributes `wanted` (the nearest style that says one wins), by the shape's `draw:name`.
 pub(crate) fn resolved(bytes: &[u8], wanted: &[&str]) -> Vec<Said> {
     let styles = graphic_styles(bytes);
-    let root = parse(&crate::odg_build::part_of(bytes, "content.xml"));
+    let root = parse(&crate::support::odg_build::part_of(bytes, "content.xml"));
     let mut list = Vec::new();
     all(&root, &mut list);
     let mut out = Vec::new();
@@ -154,7 +154,7 @@ pub(crate) fn png() -> Vec<u8> {
 /// An `.odg` package with the entries given, each with the media type of its manifest row.
 pub(crate) fn package(content: &str, styles: &str, files: &[(&str, &str, Vec<u8>)]) -> Vec<u8> {
     use diacraft_container::zip::{ArchiveWriter, Method};
-    let media = crate::odg_build::DRAWING;
+    let media = crate::support::odg_build::DRAWING;
     let mut all: Vec<(String, String, Vec<u8>)> = vec![
         ("content.xml".into(), "text/xml".into(), content.as_bytes().to_vec()),
         ("styles.xml".into(), "text/xml".into(), styles.as_bytes().to_vec()),
@@ -219,9 +219,8 @@ fn glue_by_name(doc: &diacraft_doc::Document) -> Vec<(String, String, String)> {
     out
 }
 
-/// **A connector glued to a connector keeps its glue on the plain visit** (item 7): the `.odg` model writer gave the end that names the other connector the id `id<n>`, and wrote that connector
-/// with no id, so the file read back had the end glued to nothing: its glue lost and its ends values, which the check told as a connection and two formulas lost. Red on `e6020b3b`: the second
-/// connector's begin is not glued in the file read back.
+/// **A connector glued to a connector keeps its glue on the plain visit** (item 7): the `.odg` model writer writes the id `id<n>` for the end that names the other connector, and writes that connector
+/// with the same id, so the file read back has the end glued to it: the glue is kept, and so are the two formulas of its end.
 #[test]
 fn a_connector_glued_to_a_connector_comes_back_glued_from_the_plain_visit() {
     let shapes = format!(
@@ -245,7 +244,7 @@ fn a_connector_glued_to_a_connector_comes_back_glued_from_the_plain_visit() {
         assert!(!classes.iter().any(|c| c == "connections" || c == "formulas"), "nothing of the glue is said lost: {classes:?}");
     }
     // The connector glued to is named in the file, by the id the other's end names.
-    let content = crate::odg_build::part_of(&dir.read("c.odg"), "content.xml");
+    let content = crate::support::odg_build::part_of(&dir.read("c.odg"), "content.xml");
     let named_c0 = content.split("<draw:connector").find(|tag| tag.contains(r#"draw:name="C0""#)).unwrap();
     assert!(named_c0.contains("xml:id=") && named_c0.contains("draw:id="), "C0 carries an id: {named_c0}");
 }
@@ -254,10 +253,10 @@ fn a_connector_glued_to_a_connector_comes_back_glued_from_the_plain_visit() {
 
 /// An `.odg` of one rectangle whose `meta.xml` says when it was made, by whom, and of what.
 fn dated_odg() -> Vec<u8> {
-    let d = Drawing::new().page(&crate::odg_build::rect("R", (2.0, 2.0, 3.0, 2.0), "hi"));
+    let d = Drawing::new().page(&crate::support::odg_build::rect("R", (2.0, 2.0, 3.0, 2.0), "hi"));
     let meta = format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-meta {} office:version=\"1.3\"><office:meta><meta:generator>TestWriter/1</meta:generator><dc:title>A title</dc:title><dc:subject>A subject</dc:subject><meta:keyword>words</meta:keyword><dc:description>About it</dc:description><meta:initial-creator>Ann</meta:initial-creator><meta:creation-date>2019-04-05T06:07:08Z</meta:creation-date><dc:date>2020-01-01T00:00:00Z</dc:date><dc:language>en-GB</dc:language></office:meta></office:document-meta>",
-        crate::odg_build::NS
+        crate::support::odg_build::NS
     );
     let mut files = vec![
         ("content.xml".to_owned(), d.content_xml().into_bytes()),
@@ -265,7 +264,7 @@ fn dated_odg() -> Vec<u8> {
         ("meta.xml".to_owned(), meta.into_bytes()),
     ];
     files.extend(d.files.iter().cloned());
-    crate::odg_build::package(crate::odg_build::DRAWING, files)
+    crate::support::odg_build::package(crate::support::odg_build::DRAWING, files)
 }
 
 /// The text of the element `name` in a VSDX file's `docProps/core.xml`.
@@ -276,9 +275,8 @@ fn core_field(bytes: &[u8], name: &str) -> Option<String> {
     root.elements().find(|e| e.name == name).map(El::text)
 }
 
-/// **A file written in another format keeps the drawing's creation date** (item 8): the save across from an `.odg` to VSDX wrote the save's time as `created`, and the check named
-/// "document properties" on 1,074 of 1,212 such saves. Now the VSDX file says when the drawing was made, and the check names nothing of the properties; the other fields the target holds
-/// come back too. Red on `e6020b3b`: `dcterms:created` is the save's time, and `properties` is named.
+/// **A file written in another format keeps the drawing's creation date** (item 8): a save across from an `.odg` to VSDX writes when the drawing was made as `created`, and the check names nothing of the properties; the other fields the target holds
+/// come back too.
 #[test]
 fn a_crossing_from_an_odg_keeps_the_drawing_s_creation_date_and_properties() {
     let dir = Dir::new();
@@ -320,16 +318,16 @@ fn a_crossing_from_vsdx_keeps_the_drawing_s_creation_date() {
         assert!(!named(&said).iter().any(|c| c == "properties"), "{from} to {to}: no property is lost: {}", said["checked"]);
     }
     for odg in ["b.odg", "d.odg"] {
-        let meta = crate::odg_build::part_of(&dir.read(odg), "meta.xml");
+        let meta = crate::support::odg_build::part_of(&dir.read(odg), "meta.xml");
         assert!(meta.contains("<meta:creation-date>2018-02-03T04:05:06Z</meta:creation-date>"), "{odg}: {meta}");
     }
 }
 
 // ------------------------------------------------------------------------------------------------------------------ item 9: templates
 
-/// **A drawing made from a template file is checked when it is saved as `.diacraft`** (item 9): it has no file of its own, so the check after the save took it for a new drawing, and `checked`
-/// was `null` for 56 template saves (36 `.vstx` and `.vstm`, 20 `.otg`). It came from the VSDX or the `.odg` reader as a drawing opened from such a file does, and is checked as one is. A
-/// drawing made new (`file.new`) holds no other format's data and is still not checked (`null`). Red on `e6020b3b`: `checked` is `null` for both templates.
+/// **A drawing made from a template file is checked when it is saved as `.diacraft`** (item 9): it has no file of its own, but it came from the VSDX
+/// or the `.odg` reader as a drawing opened from such a file does, and is checked as one is. A drawing made new (`file.new`) holds no other format's
+/// data and is not checked (`null`).
 #[test]
 fn a_drawing_made_from_a_template_file_is_checked_when_saved_as_diacraft() {
     use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
@@ -343,7 +341,8 @@ fn a_drawing_made_from_a_template_file_is_checked_when_saved_as_diacraft() {
         )
         .build();
     dir.write("t.vstx", &vstx);
-    let otg = Drawing::new().page(&crate::odg_build::rect("R", (2.0, 2.0, 3.0, 2.0), "hi")).bytes_of_type(crate::odg_build::TEMPLATE);
+    let otg =
+        Drawing::new().page(&crate::support::odg_build::rect("R", (2.0, 2.0, 3.0, 2.0), "hi")).bytes_of_type(crate::support::odg_build::TEMPLATE);
     dir.write("t.otg", &otg);
     for (template, to) in [("t.vstx", "a.diacraft"), ("t.otg", "b.diacraft"), ("t.vstx", "c.diacraft-template"), ("t.otg", "d.diacraft-template")] {
         let mut s = opened(&dir.path(template));
@@ -353,7 +352,7 @@ fn a_drawing_made_from_a_template_file_is_checked_when_saved_as_diacraft() {
         assert_eq!(said["checked"]["classes"], json!([]), "{template} to {to}: nothing differs");
     }
     // A drawing made new holds nothing of another format: not checked, as before.
-    let mut s = crate::native_common::pinned();
+    let mut s = crate::support::native_common::pinned();
     let said = s.execute("file.save_as", &json!({ "path": dir.path("e.diacraft") })).unwrap();
     assert_eq!(said["checked"], json!(null));
 }
@@ -369,7 +368,7 @@ fn inline_picture(name: &str) -> String {
 
 /// The `draw:frame` elements of `content.xml` that hold a `draw:image`, as the text of each, and whether any `text:p` holds a `text:p`.
 fn image_frames(bytes: &[u8]) -> (Vec<String>, bool) {
-    let root = parse(&crate::odg_build::part_of(bytes, "content.xml"));
+    let root = parse(&crate::support::odg_build::part_of(bytes, "content.xml"));
     let mut list = Vec::new();
     all(&root, &mut list);
     let frames = list
@@ -396,10 +395,9 @@ fn inside_frame(p: &El, e: &El) -> bool {
     })
 }
 
-/// **A drawing object in a paragraph comes back whole** (items 2 to 4): a picture frame anchored as a character in a shape's text was read as a run of the characters it holds, and written
-/// as the frame's tags with nothing between them, its picture and its own paragraph after it **inside the paragraph** (a `text:p` in a `text:p`): the frame showed no picture, and the check named
-/// nothing, since the model held the frame as a run of no characters. It is held whole where it stands now, as a mark is, and written back whole; the check tells such an object that does not
-/// come back. Red on `e6020b3b`: the frame holds no `draw:image` after the visit, and a paragraph holds a paragraph.
+/// **A drawing object in a paragraph comes back whole** (items 2 to 4): a picture frame anchored as a character in a shape's text is held whole where it stands, as a mark is, and written back
+/// whole, not as a run of the characters it holds, nor as the frame's empty tags with its picture and its own paragraph after them (a `text:p` in a
+/// `text:p`). The check tells such an object that does not come back.
 #[test]
 fn a_picture_anchored_as_a_character_in_a_shape_s_text_comes_back_whole() {
     let custom = |name: &str, x: f64, text: &str| {
@@ -471,9 +469,8 @@ fn inheriting_vsdx() -> Vec<u8> {
         .build()
 }
 
-/// **A control of item 6** (three VSDX files named in both legs of the trip through `.diacraft`, which the gate traced to the engine's drawing after `file.open` differing from the plain reader's): a
-/// drawing of master instances that leave their paragraphs, geometry and text to the master is the reader's model after `file.open`, at one thread and at four, and the trip names nothing. Passes on
-/// `e6020b3b`: the sample files' form is still to be told (a vector is asked for).
+/// **A control of item 6** (three VSDX files named in both legs of the trip through `.diacraft`, whose difference is in the engine's drawing after `file.open` against the plain reader's): a
+/// drawing of master instances that leave their paragraphs, geometry and text to the master is the reader's model after `file.open`, at one thread and at four, and the trip names nothing. The sample files' form is still to be told (a vector is asked for).
 #[test]
 fn the_engine_s_open_gives_the_reader_s_model_at_any_thread_count() {
     let bytes = inheriting_vsdx();
@@ -492,7 +489,7 @@ fn the_engine_s_open_gives_the_reader_s_model_at_any_thread_count() {
 }
 
 /// Two rectangles of an `.odg`, the first holding a `draw:glue-point` of its own numbered `point` when there is one, and a connector from that point (or the first's standard point 3)
-/// to the second's standard point 1: the structure of the gate's vectors for the `connections` class, with values of our own.
+/// to the second's standard point 1: the structure of the vectors for the `connections` class, with values of our own.
 fn glue_point_drawing(point: Option<u32>) -> Vec<u8> {
     let own = point.map_or_else(String::new, |id| format!(r#"<draw:glue-point draw:id="{id}" svg:x="1cm" svg:y="0.5cm"/>"#));
     let start = point.unwrap_or(3);
@@ -508,10 +505,10 @@ fn glue_point_drawing(point: Option<u32>) -> Vec<u8> {
     Drawing::new().page(&shapes).bytes()
 }
 
-/// **A connector glued to a shape's own glue point visits `.diacraft` and comes back with nothing named** (the gate's vectors `odg-glue-point-custom`,
+/// **A connector glued to a shape's own glue point visits `.diacraft` and comes back with nothing named** (the vectors `odg-glue-point-custom`,
 /// `odg-glue-point-id4` and the control `odg-glue-point-default`): the `.odg` model writer writes the point back as the `draw:glue-point` it was read from, which the reader reads again as
-/// the same row with the element held; it carried the whole `Connection` section in the shape's style as well, and the rows read back from that had lost their elements, so the check named
-/// "1 connection differs". The point's element is held after the trip, and the file's markup holds it as it was.
+/// the same row with the element held. The shape's style does not carry the `Connection` section as well, whose rows would come back without their
+/// elements, so the check names no connection that differs. The point's element is held after the trip, and the file's markup holds it as it was.
 #[test]
 fn a_connector_glued_to_a_shapes_own_glue_point_visits_diacraft_and_comes_back_with_nothing_named() {
     for point in [Some(10u32), Some(4), None] {
@@ -520,7 +517,7 @@ fn a_connector_glued_to_a_shapes_own_glue_point_visits_diacraft_and_comes_back_w
         let first = leg(&dir, "a.odg", "b.diacraft");
         let second = leg(&dir, "b.diacraft", "c.odg");
         assert_eq!((named(&first), named(&second)), (Vec::<String>::new(), Vec::<String>::new()), "point {point:?}: {second}");
-        let content = crate::odg_build::content_of(&dir.read("c.odg"));
+        let content = crate::support::odg_build::content_of(&dir.read("c.odg"));
         assert!(!content.contains("diacraft:s-Connection"), "point {point:?}: the rows the markup gives are not carried: {content}");
         if let Some(id) = point {
             assert!(content.contains(&format!(r#"<draw:glue-point draw:id="{id}" svg:x="1cm" svg:y="0.5cm"/>"#)), "point {point:?}: {content}");

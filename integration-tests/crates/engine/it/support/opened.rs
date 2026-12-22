@@ -4,9 +4,9 @@ use diacraft_doc::{Document, Owner, Resolver, Shape, SheetRef, TextPart};
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::edit::num;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::num;
 use crate::run;
+use crate::support::native_common::Dir;
 
 pub struct Opened {
     pub s: Session,

@@ -113,7 +113,7 @@ fn a_page_with_no_id_is_skipped_and_reported() {
     assert_eq!(doc.pages.iter().map(|p| p.id).collect::<Vec<_>>(), [4]);
     // The two rows that have no usable `ID` are held in place, before the one that has.
     assert_eq!(report.skipped_counts.len(), 0);
-    let held = crate::held::dump(crate::held::rest(&doc.ext.get().expect("the document's slot").vsdx, "Pages")[0]);
+    let held = crate::read::held::held::dump(crate::read::held::held::rest(&doc.ext.get().expect("the document's slot").vsdx, "Pages")[0]);
     assert!(held.contains("[after 0] <n><Page Name=\"A\"/></n>") && held.contains("[after 0] <n><Page ID=\"x\" Name=\"B\"/></n>"), "{held}");
 }
 
@@ -163,7 +163,7 @@ fn a_shapes_element_with_a_foreign_child_or_an_attribute_is_noted_and_the_shapes
     // What the `Shapes` element holds besides its shape is held on the group: its attribute, the foreign element and the comment, after the shape before them.
     assert_eq!(report.skipped_counts.len(), 0);
     let group = first_shape(&doc);
-    let held = crate::held::dump(crate::held::rest(&group.ext.get().expect("the group's slot").vsdx, "Shapes")[0]);
+    let held = crate::read::held::held::dump(crate::read::held::held::rest(&group.ext.get().expect("the group's slot").vsdx, "Shapes")[0]);
     assert_eq!(held, " foo=\"x\" [after 1] <n><y:z xmlns:y=\"urn:q\"/></n> [after 1] <n><!--c--></n>");
 }
 
@@ -188,7 +188,7 @@ fn a_connect_row_without_a_readable_sheet_is_skipped() {
     // The two rows that are no connection and the element that is no row are held in place: the rows before the connection, the element after it.
     assert_eq!(report.skipped_counts.len(), 0);
     let page = doc.pages.get(0).unwrap();
-    let held = crate::held::dump(crate::held::rest(&page.ext.get().expect("the page's slot").vsdx, "Connects")[0]);
+    let held = crate::read::held::held::dump(crate::read::held::held::rest(&page.ext.get().expect("the page's slot").vsdx, "Connects")[0]);
     assert_eq!(
         held,
         " [after 0] <n><Connect ToSheet=\"5\"/></n> [after 0] <n><Connect FromSheet=\"x\" ToSheet=\"1\"/></n> [after 1] <n><Other/></n>"

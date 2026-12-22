@@ -1,6 +1,14 @@
+//! The stand-ins of a document, by the picture each stands for.
+
+use crate::parts::shape::Media;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// The most stand-ins one document keeps, and the most bytes their PNGs have between them.
 const MAX_STAND_INS: usize = 65_536;
+
+const MAX_STAND_IN_BYTES: u64 = 512 * 1024 * 1024;
+
 #[derive(Clone, Debug)]
 struct Entry {
     /// Held so that its address is no other picture's while the entry exists.
@@ -76,3 +84,5 @@ impl PartialEq for StandIns {
 impl Eq for StandIns {}
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/doc/src/held/standin/stand_ins/tests.rs"]
+mod tests;

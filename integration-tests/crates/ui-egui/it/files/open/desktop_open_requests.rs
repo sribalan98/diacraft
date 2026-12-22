@@ -14,9 +14,9 @@ use diacraft_ui_egui::{DiacraftApp, DocumentOpens, start_session};
 use serde_json::json;
 
 use super::{page_names, step_until};
-use crate::editing::{frame_of, key, type_text};
-use crate::fixture;
-use crate::saving::ctrl;
+use crate::edit::text::editing::{frame_of, key, type_text};
+use crate::files::fixture;
+use crate::files::saving::ctrl;
 use crate::support::{Rest, TempDir, Window, press, run_command};
 
 /// The native integration supplies this interface in RawInput. The window should use the
@@ -32,6 +32,8 @@ impl egui::DroppedFile for DroppedPath {
     fn bytes(&self) -> Result<Vec<u8>, String> {
         panic!("a native drop should only hand the path to File Open")
     }
+}
+
 /// Two files with different page names verify the document that reached the engine as well as its path.
 fn desktop_drawing(dir: &TempDir, name: &str, page: &str) -> PathBuf {
     let path = dir.file(name);
@@ -49,8 +51,6 @@ fn desktop_window(opens: DocumentOpens, app: DiacraftApp) -> Window {
             .with_snap_reader(SnapReader::inline())
             .with_document_opens(opens, &cc.egui_ctx)
     })
-}
-
 }
 
 fn drop_path(w: &mut Window, path: &Path) {

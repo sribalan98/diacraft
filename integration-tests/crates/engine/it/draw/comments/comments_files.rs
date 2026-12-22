@@ -4,8 +4,8 @@
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
 
 /// A drawing of two shapes with a comment on the first, a reply to it, one on the page, and one edited: what a reviewer leaves.
@@ -125,8 +125,8 @@ fn bare_comments_vsdx() -> Vec<u8> {
 
 #[test]
 fn a_vsdx_comments_part_goes_through_diacraft_and_back_as_the_content_it_was() {
-    // VSDX to `.diacraft` to VSDX: the content check of the files says the same (GATE.ea42 found two attributes added to a part that had none: `Initials` on each author without
-    // one and `xml:space` on the root).
+    // VSDX to `.diacraft` to VSDX: the content check of the files says the same. The part has no `Initials` on an author without one and no
+    // `xml:space` on the root, and none is added.
     let dir = Dir::new();
     let original = bare_comments_vsdx();
     let mut v = Session::isolated();
@@ -136,7 +136,7 @@ fn a_vsdx_comments_part_goes_through_diacraft_and_back_as_the_content_it_was() {
     run(&mut t, "file.open", json!({ "path": dir.path("a.diacraft") }));
     run(&mut t, "file.save_as", json!({ "path": dir.path("b.vsdx") }));
     // The comments part is as it was: the content differs in the time of the Save As alone.
-    crate::native_common::same_but_for_the_save_time(&original, &dir.read("b.vsdx"));
+    crate::support::native_common::same_but_for_the_save_time(&original, &dir.read("b.vsdx"));
 }
 
 /// A VSDX file whose two lists carry attributes of their own, one of another namespace and one of the format's own kind.

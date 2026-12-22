@@ -1,22 +1,24 @@
 //! The text of one shape as the spelling check reads it: paragraphs, their spans of language, and the way back to the characters of the shape.
 //!
 //! A shape's text is what it shows, its own and when it holds none its master's. It is split at line ends. **A field splits the word it stands in**
-//! The check's text holds [`FIELD_SEPARATOR`] where a field is, and [`Paragraph::editable`] leaves it out again, so that a finding is counted in the characters that
+//! The check's text holds [`FIELD_SEPARATOR`](diacraft_proof::FIELD_SEPARATOR) where a field is, and [`Paragraph::editable`] leaves it out again, so that a finding is counted in the characters that
 //! `shape.set_text` counts. Each run's language is [`diacraft_doc::lang::effective`] of the `LangID` its `Character` row resolves to.
 
+mod builder;
+mod paragraph;
+
+pub(crate) use paragraph::Paragraph;
+
+use builder::Builder;
 use std::collections::HashMap;
 
 use diacraft_doc::lang::{self, Effective, Tag};
 use diacraft_doc::{CellAddr, Resolver, RowKey, ShapeRef, SheetRef, TextPart};
-use diacraft_proof::{FIELD_SEPARATOR, MAX_TEXT_CHARS_CHECKED, Span};
+use diacraft_proof::{MAX_TEXT_CHARS_CHECKED, Span};
 
 use super::passed::Place;
 use crate::draw::shown_parts_with;
 
-    /// The characters of the paragraph, with [`FIELD_SEPARATOR`] where a field stands.
-    start: usize,
-    /// The characters of `text` that stand for a field, ascending.
-    fields: Vec<usize>,
 /// The text of one shape.
 pub(crate) struct ShapeText {
     pub paragraphs: Vec<Paragraph>,
@@ -36,22 +38,6 @@ impl ShapeText {
     }
 }
 
-/// What is being built.
-#[derive(Default)]
-struct Builder {
-    paragraphs: Vec<Paragraph>,
-    text: String,
-    spans: Vec<Span>,
-    fields: Vec<usize>,
-    /// Characters of `text` so far.
-    chars: usize,
-    /// The editable character the open paragraph starts at, and the next editable one.
-    start: usize,
-    editable: usize,
-    bytes: u64,
-    fn character(&mut self, c: char, language: &Effective) {
-    fn field(&mut self, language: &Effective) {
-    fn close(&mut self) {
 /// The text of the shape at `at`, in a drawing whose language is `document`.
 pub(crate) fn read(res: &Resolver<'_>, at: &ShapeRef, document: &Tag) -> ShapeText {
     let parts = shown_parts_with(res, at);
@@ -110,6 +96,3 @@ pub(crate) fn from_spans(text: &str, spans: &[Span]) -> ShapeText {
     builder.close();
     ShapeText { paragraphs: builder.paragraphs, cut, bytes: builder.bytes, place: None }
 }
-
-#[cfg(test)]
-mod tests;

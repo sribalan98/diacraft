@@ -1,15 +1,13 @@
 //! The grid and the rulers: overlays on the drawing area, turned on and off from the View tab.
 //!
-//! **The grid's lines are the engine's** (`diacraft_engine::snap::GridCells::look`): the finest pitch and the major of each axis in the page's unit,
-//! at the zoom and the display's scaling, and which of the four
-//! grays each line takes. They are the lines a drag snaps to; this file draws them: **each line is one
-//! device pixel wide and solid** at every display scaling, and a line that falls between two pixels is shared by both, each taking the part of the
-//! line it covers, so that the two darken the paper by what one pixel would: the lines are not moved to whole pixels. The grid is
-//! clipped to the page, drawn under the shapes, and only the lines of the part of the page in view are drawn, however far
-//! the zoom goes. The rulers follow (zero is the ruler origin, and labels read the distance from it in the page's unit at the
-//! drawing's scale) and ticks at least so many pixels apart for the ruler's density, a number at some of them, a project rule no source
-//! gives; the ruler's ticks lie at whole multiples of a pitch **counted from the ruler's zero** ([`ruler_ticks`]), so its numbers are whole round
-//! numbers of the page's unit, whatever the origin and the scale. Neither overlay is page content, so `render` and exports draw neither.
+//! The grid's lines are the engine's (`diacraft_engine::snap::GridCells::look`): the finest pitch and the major of each axis in the page's
+//! unit, at the zoom and the display's scaling, and which of the four grays each line takes;
+//! they are the lines a drag snaps to. This file draws them one device pixel wide and solid
+//! at every scaling, a line between two pixels shared by both so that the two darken the paper by what one pixel would, with no move to
+//! whole pixels, clipped to the page, under the shapes, and only in the part of the page in
+//! view. The rulers follow, their ticks at whole multiples of a pitch counted
+//! from the ruler's zero (`ruler_ticks`), so that their numbers are round numbers of the page's unit. Neither overlay is page content,
+//! so `render` and the exports draw neither.
 
 use diacraft_engine::snap::{GridLook, Marks};
 use diacraft_units::Unit;
@@ -18,7 +16,7 @@ use egui::{Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, pos2};
 
 use super::page_drawing::{PageFrame, PageSettings};
 use super::view::View;
-use crate::theme::{self, Tokens};
+use crate::window::theme::{self, Tokens};
 
 /// The ruler's thickness, in points.
 pub const RULER_THICKNESS: f32 = 22.0;
@@ -45,7 +43,7 @@ const LABEL_DECIMALS: (i32, i32) = (3, 12);
 /// scale and the display's scaling, so that a drag snaps to the lines that are drawn. `None` on an axis with no line (a fixed
 /// grid of spacing 0).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct GridLines {
+pub(crate) struct GridLines {
     pub x: Option<GridLook>,
     pub y: Option<GridLook>,
     /// The screen's device pixels to a point (egui's `pixels_per_point`): each line is one of them wide.
@@ -62,7 +60,7 @@ pub struct Tick {
 
 /// How one ruler counts: in which unit, at what scale, and from where.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RulerAxis {
+pub(crate) struct RulerAxis {
     /// The unit the numbers are in (`DrawingScale`'s `U`).
     pub unit: Unit,
     /// Paper inches over drawing inches.
@@ -104,7 +102,7 @@ fn marks(axis: Marks, lo: f64, hi: f64) -> impl Iterator<Item = (i64, f64)> {
 /// The device pixels a line one device pixel wide centred `at` device pixels along covers, and how much of each: **one pixel, whole,
 /// when the line is centred on it**, else the two it straddles, whose shares add up to one. Pixel `j` spans `j` to `j + 1`; a share under
 /// [`LEAST_COVER`] is left out. `None` for a place that is no number.
-pub fn line_pixels(at: f64) -> Option<[(i64, f32); 2]> {
+pub(crate) fn line_pixels(at: f64) -> Option<[(i64, f32); 2]> {
     let start = at - 0.5;
     if !start.is_finite() || start.abs() > 1.0e15 {
         return None;
@@ -135,7 +133,15 @@ fn add_line(mesh: &mut Mesh, at: f64, span: (f32, f32), ppp: f32, t: &Tokens, le
 /// Paints the grid `lines` over the page `frame`, clipped to the page and to the drawing area, on a screen of `lines.ppp` device pixels to a point: the
 /// lines of each gray in one mesh, the lightest first, so that a darker line is over a lighter one where two cross. → how many lines were drawn across
 /// and down.
-pub fn paint_grid(painter: &Painter, t: &Tokens, view: &View, area: Rect, frame: &PageFrame, s: &PageSettings, lines: &GridLines) -> (usize, usize) {
+pub(crate) fn paint_grid(
+    painter: &Painter,
+    t: &Tokens,
+    view: &View,
+    area: Rect,
+    frame: &PageFrame,
+    s: &PageSettings,
+    lines: &GridLines,
+) -> (usize, usize) {
     let clip = frame.rect.intersect(area);
     if clip.width() <= 0.0 || clip.height() <= 0.0 {
         return (0, 0);
@@ -203,7 +209,7 @@ fn counts_in_halves(unit: Unit) -> bool {
 /// project rule (gives none for units but the inch): the inches (and feet, yards, miles) halve from an eighth, and every other
 /// unit steps by 1, 2 and 5 times a power of ten; a number is written at every fourth or fifth tick, or at every whole unit when the ticks
 /// are closer than a quarter.
-pub fn ruler_ticks(axis: RulerAxis, points_per_inch: f64, min_points: f64, lo: f64, hi: f64) -> Vec<Tick> {
+pub(crate) fn ruler_ticks(axis: RulerAxis, points_per_inch: f64, min_points: f64, lo: f64, hi: f64) -> Vec<Tick> {
     let scale = if axis.drawing_scale.is_finite() && axis.drawing_scale > 0.0 { axis.drawing_scale } else { 1.0 };
     // The drawing inches in one unit of the ruler: an inch on a page in feet and inches, a day's inch for the units of time.
     let per_unit = diacraft_engine::lengths::inches_per_unit(diacraft_engine::lengths::ruler_unit(axis.unit));
@@ -231,7 +237,7 @@ pub fn ruler_ticks(axis: RulerAxis, points_per_inch: f64, min_points: f64, lo: f
     ticks
 }
 
-/// How far apart a ruler's ticks are at `points_per_inch`, in the ruler's unit, and how many ticks there are between two numbers: the pitch [`ruler_ticks`] lays its ticks at.
+/// How far apart a ruler's ticks are at `points_per_inch`, in the ruler's unit, and how many ticks there are between two numbers: the pitch `ruler_ticks` lays its ticks at.
 /// `None` for a zoom, a scale or a density that gives none.
 fn ruler_pitch(axis: RulerAxis, points_per_inch: f64, min_points: f64) -> Option<(f64, i64)> {
     let scale = if axis.drawing_scale.is_finite() && axis.drawing_scale > 0.0 { axis.drawing_scale } else { 1.0 };
@@ -280,7 +286,7 @@ fn label_decimals(step: f64) -> usize {
 
 /// A ruler's number: whole when it is, else up to three decimals without trailing zeros. The sign of a value that rounds to
 /// zero is dropped.
-pub fn ruler_label(value: f64) -> String {
+pub(crate) fn ruler_label(value: f64) -> String {
     label_with(value, 3)
 }
 
@@ -303,7 +309,7 @@ fn label_with(value: f64, decimals: usize) -> String {
 
 /// Paints both rulers and the square where they meet. `bounds` is the whole drawing area including the rulers, `area` the
 /// part inside them.
-pub fn paint_rulers(painter: &Painter, t: &Tokens, view: &View, bounds: Rect, area: Rect, frame: &PageFrame, s: &PageSettings) {
+pub(crate) fn paint_rulers(painter: &Painter, t: &Tokens, view: &View, bounds: Rect, area: Rect, frame: &PageFrame, s: &PageSettings) {
     let corner = Rect::from_min_max(bounds.min, pos2(area.left(), area.top()));
     painter.rect_filled(corner, 0.0, t.ruler_fill);
     paint_ruler(painter, t, view, area, frame, s, Side::Top);
@@ -368,6 +374,5 @@ fn vertical_text(painter: &Painter, at: Pos2, text: &str, font: &egui::FontId, c
 }
 
 #[cfg(test)]
-mod tests {
-    /// CodeRabbit s5-12 #3: on an unscaled page a ruler in decimal miles or kilometres has ticks a few millionths of the unit apart. Each number written must
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/canvas/grid/tests.rs"]
+mod tests;

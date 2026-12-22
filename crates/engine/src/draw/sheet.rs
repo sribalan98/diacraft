@@ -1,29 +1,23 @@
-//! Setting cells of a ShapeSheet: what `sheet.set_cell` and `sheet.set_cells` do to a document, on the rules of the design of the ShapeSheet window (section 7.5) and
-//! of the window's spec.
+//! Setting cells of a ShapeSheet: what `sheet.set_cell` and `sheet.set_cells` do to a document (`docs/commands/sheet.md` "Writing a cell" and "The
+//! recalculation after a write").
 //!
-//! * The text is cut of white space at its ends and of one leading `=`. **An empty text clears** the cell's own formula: the cell
-//!   goes back to inheriting what it can inherit, with no value of its own (its old value was the result of the formula that went), or reads `No Formula` with the last value
-//!   where nothing is inherited; a cell the sheet does not hold of its own is not changed. Any other text **must parse** (a fault is refused with its kind, its byte offset and
-//!   words) and is written as typed, the recalculation working it out; a **number literal alone** is a value with no formula, and **text typed into a cell that
-//!   expects text** with no leading `=` is a string.
-//! * A bare number is read in the unit the cell shows (`3` in a cell showing `50 mm` is 3 mm), stored in the internal unit with the cell's `U`; a number
-//!   typed with a unit keeps it for display; a cell that shows no unit and needs one takes the default unit of its kind (a length in inches, an angle in degrees), and a cell that
-//!   shows none takes the number as it is. A literal whose unit is not of the cell's measure is a formula like any other, and calc fits it.
-//! * A number a person types into `SketchLineChange` or `SketchFillChange` is a percentage, whatever unit the cell
-//!   holds: it goes to the nearest half percent from 0 to 100 and is kept as a share with `U` `PER`. A formula, and what a command writes of itself, is left as it is.
-//! * What a person enters ([`apply_entered`]: `sheet.set_cell` and `sheet.set_cells`) is kept without the quotes round a shape's name that the formula does not need
-//!   (`entry_names.rs`; owner ruling Q-NAMEQUOTES (a)); [`apply`], for what a command writes of itself, keeps the text as it is given.
-//! * A write goes to a cell the sheet holds or inherits, or that the catalogue lists at that place for that kind of sheet; any other is refused in words.
-//! * A formula is at most [`MAX_FORMULA_BYTES`] bytes, a call at most [`MAX_WRITES`] writes, [`MAX_CALL_BYTES`] bytes of text and [`MAX_CALL_NODES`] parts of
-//!   formulas in all: counts, held whole before anything is written.
-//! * `force` writes past `GUARD` (`WriteOrigin::AutomationForce`); without it a guarded cell is refused in words (`WriteOrigin::Automation`).
-//! * **The recalculation, by kind of sheet** (design 7.5, step 7): a shape of a page or a page's own sheet is [`settle`]d on its page with the shape as touched, so that what reads
-//!   the cell is worked out and the connectors it moved are routed again; a master's cell on every page that holds an instance of the master, and the document's or a style's
-//!   cell on every page, each as a whole page (`Changes::whole_page`, as `theme.apply` does), each within the evaluator's budget and **the call refused whole when one page passes it**.
-//! * **One step, all or nothing.** The caller edits a copy of the document: an error leaves the drawing as it was, and a call that changed no cell is no step.
-//!
-//! **Costs.** The shapes a call names are found in one walk of each page that holds them ([`find_named`]), not a search for each write; the writes are
-//! one [`Document::write_batch`]; the recalculation is one [`settle`] for each page touched, at the end.
+//! An empty text clears the cell's own formula, a number alone is read in the unit the cell shows
+//! The sketch cells take percentages, and text typed into a cell that
+//! expects text is a string. [`apply_entered`] drops the quotes a name does not need, and [`apply`] keeps a command's text.
+//! A cell must be there, a call is held to [`MAX_FORMULA_BYTES`], [`MAX_WRITES`], [`MAX_CALL_BYTES`] and
+//! [`MAX_CALL_NODES`], and `force` writes past a guard. A call is one step, all or nothing: its shapes are
+//! found in one walk of each page (`find_named`), its writes are one [`Document::write_batch`], and each page touched is worked out once at the end
+//! (`settle`), the call refused whole when one page passes the evaluator's budget.
+
+pub mod sheet_rows;
+pub mod worked;
+
+mod call;
+pub(super) mod read;
+pub(crate) mod settle;
+pub(super) mod sheet_copy;
+pub(super) mod sheet_follow;
+pub(super) mod unpaged;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
@@ -37,9 +31,11 @@ use diacraft_formula::{Expr, Formula, MAX_NODES, Number, ParseErrorKind, UnaryOp
 use diacraft_units::{Unit, parse_unit};
 
 use super::scan::find_named;
-use super::{Problem, entry_names, settle};
+use super::{Problem, entry_names};
 use crate::formatting::share;
 use crate::sheetview::{self, CellView, Counts, Ctx, Place, Target, cut_text, fault_of};
+use call::Call;
+use settle::settle;
 
 /// The most bytes of one formula (no limit is published, and a file's formula may be up to 1 MiB and is kept).
 pub const MAX_FORMULA_BYTES: usize = 65_536;
@@ -491,8 +487,8 @@ fn local_cell(res: &Resolver<'_>, sheet: &SheetRef, addr: &CellAddr) -> Option<C
     }
 }
 
-/// Plans every write, refusing the call at the first one that cannot be made, with nothing written. With `entry`, the texts are formulas as a person enters them.
-fn plan(doc: &Document, writes: &[Write], batch: bool, entry: bool) -> Result<Vec<Planned>, Problem> {
+/// Plans every write, refusing the call at the first one that cannot be made, with nothing written. With `call.entry`, the texts are formulas as a person enters them.
+fn plan(doc: &Document, writes: &[Write], call: Call) -> Result<Vec<Planned>, Problem> {
     if writes.len() > MAX_WRITES {
         return Err(Problem::bad(format!("`writes` holds at most {MAX_WRITES} writes")));
     }
@@ -500,7 +496,7 @@ fn plan(doc: &Document, writes: &[Write], batch: bool, entry: bool) -> Result<Ve
     for (n, write) in writes.iter().enumerate() {
         if write.text.len() > MAX_FORMULA_BYTES {
             let words = format!("a formula is at most {MAX_FORMULA_BYTES} bytes long, and this one has {}", write.text.len());
-            return Err(Problem::bad(if batch { format!("write {}: {words}", n + 1) } else { words }));
+            return Err(Problem::bad(if call.batch { format!("write {}: {words}", n + 1) } else { words }));
         }
         bytes = bytes.saturating_add(write.text.len());
     }
@@ -508,17 +504,17 @@ fn plan(doc: &Document, writes: &[Write], batch: bool, entry: bool) -> Result<Ve
         return Err(Problem::bad(format!("the formulas of one call are at most {MAX_CALL_BYTES} bytes in all")));
     }
     let targets: Vec<&Target> = writes.iter().map(|w| &w.target).collect();
-    let sheets = find_sheets(doc, &targets, batch)?;
+    let sheets = find_sheets(doc, &targets, call.batch)?;
     let res = Resolver::new(doc);
     // The cell each earlier write of the call left, so that a write is judged against it.
     let mut left_by: HashMap<(SheetRef, CellAddr), Option<Cell>> = HashMap::new();
     let mut nodes_left = MAX_CALL_NODES;
     let mut entry_ctx = entry_names::context();
-    let mut entered = entry.then(|| entry_names::Entered::new(doc, &mut entry_ctx));
+    let mut entered = call.entry.then(|| entry_names::Entered::new(doc, &mut entry_ctx));
     let mut planned = Vec::with_capacity(writes.len());
     for (n, (write, found_sheet)) in writes.iter().zip(sheets).enumerate() {
         let said = |problem: Problem| {
-            if batch { Problem { message: format!("write {}: {}", n + 1, problem.message), ..problem } } else { problem }
+            if call.batch { Problem { message: format!("write {}: {}", n + 1, problem.message), ..problem } } else { problem }
         };
         let Found { place, sheet } = found_sheet;
         let addr = sheetview::respell(&res, &sheet, write.addr.clone());
@@ -541,7 +537,7 @@ fn plan(doc: &Document, writes: &[Write], batch: bool, entry: bool) -> Result<Ve
             }
             Typed::Formula(formula) => same_or_formula(was.as_ref(), &found, formula),
             Typed::Literal { number, unit, formula } => {
-                match literal_cell(was.as_ref(), &found, number, unit, entry && sheetview::is_sketch_percent(&addr)) {
+                match literal_cell(was.as_ref(), &found, number, unit, call.entry && sheetview::is_sketch_percent(&addr)) {
                     Some(cell) => Some(cell),
                     // A literal that is not for this cell is a formula like any other.
                     None => same_or_formula(was.as_ref(), &found, formula),
@@ -624,7 +620,7 @@ fn pages_of(doc: &Document, planned: &[&Planned]) -> BTreeMap<u32, Vec<u32>> {
 
 /// The words of a recalculation that could not be finished.
 pub(super) fn too_large(problem: Problem, page: u32) -> Problem {
-    if !problem.bad_params && problem.message.contains("too large to recalculate") {
+    if problem.past_steps {
         Problem::failed(format!(
             "the page {page} is too large to work out again after this edit, with the pages the edit reaches (they share {} steps of the evaluator): nothing was changed",
             Budget::DEFAULT_STEPS
@@ -712,16 +708,14 @@ pub(super) fn moves_shape(addr: &CellAddr) -> bool {
 
 /// Makes the writes on `doc` (a copy the caller drops on an error), recalculates what they changed and says what came of them.
 ///
-/// **All or nothing**: every write is planned (parsed, found, checked) before one is made, and an error at any stage leaves nothing the caller keeps. `batch` makes the words of a
-/// refusal name the write (`write 2: ...`). The texts are written as given: for a command that makes its own writes ([`apply_entered`] is for what a person enters).
+/// **All or nothing**: every write is planned (parsed, found, checked) before one is made, and an error at any stage leaves nothing the caller keeps. `batch` makes the words of a refusal name the write (`write 2: ...`). The texts are written as given: for a command that makes its own writes ([`apply_entered`] is for what a person enters).
 pub fn apply(doc: &mut Document, writes: &[Write], batch: bool) -> Result<Done, Problem> {
-    call(doc, writes, batch, false)
+    call(doc, writes, if batch { Call::batch() } else { Call::plain() })
 }
 
-/// [`apply`] for formulas **a person enters** (`sheet.set_cell` and `sheet.set_cells`, the ShapeSheet window and its formula bar): the quotes a shape's name does not need are
-/// dropped (`entry_names.rs`).
+/// [`apply`] for formulas **a person enters** (`sheet.set_cell` and `sheet.set_cells`, the ShapeSheet window and its formula bar): the quotes a shape's name does not need are dropped (`entry_names.rs`).
 pub fn apply_entered(doc: &mut Document, writes: &[Write], batch: bool) -> Result<Done, Problem> {
-    call(doc, writes, batch, true)
+    call(doc, writes, if batch { Call::entered_batch() } else { Call::entered() })
 }
 
 /// Works out what the writes `touched`, made already, changed since `before`: the sheets no page holds, then each page the writes reach, whose connectors are routed again. → those pages,
@@ -777,14 +771,14 @@ pub(crate) fn work_out_cells(doc: &mut Document, before: &Document, written: Vec
     work_out(doc, before, &planned.iter().collect::<Vec<_>>()).map(|_| ())
 }
 
-fn call(doc: &mut Document, writes: &[Write], batch: bool, entry: bool) -> Result<Done, Problem> {
+fn call(doc: &mut Document, writes: &[Write], call: Call) -> Result<Done, Problem> {
     // The pages the call works out share one budget of the evaluator's steps.
     let _shared = crate::calc_index::SharedSteps::enter(Budget::DEFAULT_STEPS);
-    if batch && writes.is_empty() {
+    if call.batch && writes.is_empty() {
         return Err(Problem::bad("`writes` must hold at least one write"));
     }
     let before = doc.clone();
-    let planned = plan(&before, writes, batch, entry)?;
+    let planned = plan(&before, writes, call)?;
     let made: Vec<usize> = planned.iter().enumerate().filter(|(_, p)| p.make.is_some()).map(|(i, _)| i).collect();
     let batch_writes: Vec<(SheetRef, CellWrite)> = made
         .iter()
@@ -802,7 +796,7 @@ fn call(doc: &mut Document, writes: &[Write], batch: bool, entry: bool) -> Resul
         {
             let label = reference_name(&p.addr).unwrap_or_else(|| p.addr.cell.as_str().to_owned());
             let words = format!("the cell {label} is guarded by GUARD(): send force: true to replace it");
-            return Err(Problem::failed(if batch { format!("write {}: {words}", index + 1) } else { words }));
+            return Err(Problem::failed(if call.batch { format!("write {}: {words}", index + 1) } else { words }));
         }
     }
     // The cells as they were when the call began, against what the writes left: a call that put every cell back is no change.
@@ -844,13 +838,11 @@ fn call(doc: &mut Document, writes: &[Write], batch: bool, entry: bool) -> Resul
     }
     let written_count = planned.iter().filter(|p| p.make.is_some()).count();
     // A write that stood a value in a cell until the recalculation may be followed by one that puts the formula back, and the recalculation then gives the value back as it was
-    // The cells written are judged again once the pages are worked out, and a call that left them as they were is no change, whatever it did between.
+    // the cells written are judged again once the pages are worked out, and a call that left them as they were is no change, whatever it did between.
     let changed = net_changed && differ(doc);
     Ok(Done { changed, written: written_count, unchanged: planned.len().saturating_sub(written_count), results, recalculated: recalculated_out })
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/engine/src/draw/sheet/tests.rs"]
+mod tests;

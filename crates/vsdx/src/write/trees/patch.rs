@@ -1,44 +1,25 @@
-//! Patching a part's tree: the edit is made at the edited nodes and nothing else is touched.
+//! Patching a part's tree at the edited nodes and nowhere else.
 //!
-//! A part that an edit touched is parsed to the tree of `opc` (which keeps attribute order, prefixes and `xmlns` declarations, text,
-//! comments and instructions), and this walks the tree with **two models: the one the part was read into, and the one the edit left**. A
-//! node is changed only where the two differ:
-//!
-//! * an **attribute** is set or removed only when the two models give a different one (the lists of `build.rs`, which are the reader's
-//!   inverse), so `V="1.50"` of a cell nobody wrote stays `1.50`, and an attribute the model has no field for stays as it is;
-//! * a **cell, section, row, shape, page, master or style** is matched to its original by the very allocation (the model shares what an edit
-//!   did not copy) and else by its key (an `ID`, a name, an `IX`), and an item the two models hold equal is not looked at again;
-//! * an **item the edit added** is made from the model (`build.rs`) and put after the item it follows; an item it took away is taken out
-//!   with the white space before it;
-//! * **everything else in the tree stays where it is**: unknown elements and attributes, comments and instructions, text between elements,
-//!   namespace declarations and the order of all of it. A node that is not one the reader modelled is a trailer of the item before it
-//!   (`patch_list`), and goes with it.
-//!
-//! **What this does not do is said, not done wrong.** An edit to something the model keeps and this does not yet write (the unknown nodes
-//! of a sheet, a shape's pictures, `Data1`) is `WriteError::Unsupported`, and nothing is written: the model and the file would otherwise
-//! disagree after a save that said it worked. A part whose tree does not have the items the baseline model says (the file is not what the
-//! model was read from) is `WriteError::Mismatch`.
-//!
-//! **The sheet's half is `diacraft-sheetxml`'s** (`patch.rs` there): the patch of the cells, sections and rows of a sheet, and the list
-//! patcher (`patch_list`, `match_items`) that every list below uses. What is this crate's is the patch of what holds a sheet: shapes, pages,
-//! masters and styles. An error of the sheet's half is a `WriteError` of the same words.
-//!
-//! The functions know which elements the reader modelled from the same rules it uses (`ns.rs`: an element is the reference app's in either the reference app
-//! namespace or none; `sheet.rs`: a `Cell` with a name, once; and so on), so the item `k` of the model is the `k`th modelled element of the
-//! tree.
+//! A part an edit touched is parsed to the tree of `opc` (which keeps attribute order, prefixes, declarations, text, comments and instructions) and
+//! walked with two models: the one the part was read into and the one the edit left. An attribute changes only where the two differ (the lists of
+//! `build.rs`), so `V="1.50"` of a cell nobody wrote stays `1.50`. An item is matched to its original by allocation, else by its key, and one the two
+//! hold equal is not looked at again; an added item is made from the model and put after the item it follows, and a removed one goes with the white
+//! space before it; a node the reader did not model is a trailer of the item before it. An edit this does not write yet is [`WriteError::Unsupported`]
+//! and a tree that lacks the items the baseline says is [`WriteError::Mismatch`]: nothing is written. The sheet's half, with the list patcher, is
+//! `diacraft-sheetxml`'s (`patch.rs` there); item `k` of the model is the `k`th element the reader's rules model (`ns.rs`, `sheet.rs`).
 
 use diacraft_doc::{Connect, Master, Page, Shape, Sheet, Style, Text};
 use diacraft_opc::xml::{El, Node};
 use diacraft_sheetxml::patch::{Items, after_last, at_end, is_ours, patch_list, same_unknown_nodes, sync_attrs};
-pub(super) use diacraft_sheetxml::patch::{match_items, set_attr};
+pub(in crate::write) use diacraft_sheetxml::patch::{match_items, set_attr};
 
-use super::WriteError;
 use super::build::{
     connect_attrs, connect_el, master_attrs, master_row_el, page_attrs, page_row_el, shape_attrs, shape_el, style_attrs, style_el, text_children,
     text_el, with_prefix,
 };
 use crate::ns::{Scope, VsdxVocabulary};
 use crate::passthrough::{is_blank, read_u32};
+use crate::write::WriteError;
 
 type R<T> = Result<T, WriteError>;
 
@@ -56,23 +37,23 @@ fn unsupported_unless(same: bool, what: &'static str) -> R<()> {
 }
 
 /// The cells and sections of a sheet, among the children of `el` (a `Shape`, a `StyleSheet`, a `PageSheet`, a `DocumentSheet`).
-pub(super) fn patch_sheet_children(el: &mut El, sc: &Scope, base: &Sheet, now: &Sheet) -> R<()> {
+pub(in crate::write) fn patch_sheet_children(el: &mut El, sc: &Scope, base: &Sheet, now: &Sheet) -> R<()> {
     diacraft_sheetxml::patch::patch_sheet_children(el, sc, base, now)
 }
 
 /// An element that is only a sheet (`PageSheet`, `DocumentSheet`), found among the children of `parent` by its name, made if the new sheet has
 /// anything and the old one had no element, and left alone if neither holds anything. `before` names the child a new one is put before.
-pub(super) fn patch_sheet_only(parent: &mut El, sc: &Scope, name: &str, before: &[&str], base: &Sheet, now: &Sheet) -> R<()> {
+pub(in crate::write) fn patch_sheet_only(parent: &mut El, sc: &Scope, name: &str, before: &[&str], base: &Sheet, now: &Sheet) -> R<()> {
     diacraft_sheetxml::patch::patch_sheet_only(parent, sc, name, before, base, now)
 }
 
 // ----------------------------------------------------------------------------------------------------------------- shapes
 
 /// Patches the `Shapes` element `el` (inside which `sc` is the scope) from the `base` list of shapes to the `now` one.
-pub(super) fn patch_shapes(el: &mut El, sc: &Scope, base: &diacraft_doc::ShapeList, now: &diacraft_doc::ShapeList) -> R<()> {
+pub(in crate::write) fn patch_shapes(el: &mut El, sc: &Scope, base: &diacraft_doc::ShapeList, now: &diacraft_doc::ShapeList) -> R<()> {
     let b: Vec<&Shape> = base.iter().map(|s| &**s).collect();
     let n: Vec<&Shape> = now.iter().map(|s| &**s).collect();
-    // A shape is told by its `ID`, its `Type` and its master together (of the M3 review): a shape that has the `ID` of one that was
+    // A shape is told by its `ID`, its `Type` and its master together: a shape that has the `ID` of one that was
     // taken out, but is another thing, is not that shape edited; it is one removed and one added, so that the writer does not have to turn a
     // picture or a `Data1` into something else, which it cannot write.
     type ShapeKey = (u32, Option<String>, Option<u32>);
@@ -93,10 +74,10 @@ pub(super) fn patch_shapes(el: &mut El, sc: &Scope, base: &diacraft_doc::ShapeLi
 }
 
 /// A shape the edit added, with the shapes inside it, that holds a picture no relationship of the page names (a picture inserted from a file): this writer makes the shape's own element, and
-/// the part for the picture, its relationship and its content type are not made here for a page the file already has, so the picture would be lost without a word. **It is refused instead**
+/// the part for the picture, its relationship and its content type are not made here for a page the file already has, so the picture would be lost without a word. **It is refused instead.**
 /// The model writer (a `.diacraft` drawing, a new drawing) writes it. **Every place that makes the element of a shape new to a page part the file has asks this** (a page
 /// part with no `Shapes` element, a blank page, made its first shapes without asking, and a picture inserted on it was saved as a `ForeignData` with no `Rel`, lost with no word).
-pub(super) fn refuse_a_new_picture(shape: &Shape) -> R<()> {
+pub(in crate::write) fn refuse_a_new_picture(shape: &Shape) -> R<()> {
     let mut stack: Vec<&Shape> = vec![shape];
     while let Some(s) = stack.pop() {
         if s.foreign.as_ref().is_some_and(|f| f.picture.is_some() && f.rel_id.is_none()) {
@@ -167,16 +148,16 @@ fn shows_the_same(base: Option<&diacraft_doc::ForeignData>, now: Option<&diacraf
         return true;
     }
     let (Some(shown), Some(held), Some(file_rel)) = (&now.picture, &base.picture, &base.rel_id) else { return false };
-    let kind = super::model::picture_content_type(shown);
+    let kind = crate::write::from_model::model::picture_content_type(shown);
     let same_rest = shown.bytes == held.bytes
-        && kind == super::model::picture_content_type(held)
+        && kind == crate::write::from_model::model::picture_content_type(held)
         && now.text == base.text
         && now.passthrough == base.passthrough
         && now.ext == base.ext;
     if matches!(now.attr("ForeignType"), Some("Object" | "Ink")) {
         return same_rest && now.rel_id.as_ref() == Some(file_rel) && now.attrs == base.attrs;
     }
-    same_rest && super::model::with_compression(&now.attrs, &kind) == base.attrs
+    same_rest && crate::write::from_model::model::with_compression(&now.attrs, &kind) == base.attrs
 }
 
 /// A shape's `Text`: its content replaced when the text changed, the element made when the shape had none, taken out when the shape has none now.
@@ -208,7 +189,7 @@ fn patch_text(el: &mut El, sc: &Scope, now: Option<&Text>) -> R<()> {
 // ---------------------------------------------------------------------------------------------------------------- connects
 
 /// Patches a `Connects` element: rows are matched by what they say, so a changed row is one taken out and one put in.
-pub(super) fn patch_connects(el: &mut El, sc: &Scope, base: &diacraft_doc::Connects, now: &diacraft_doc::Connects) -> R<()> {
+pub(in crate::write) fn patch_connects(el: &mut El, sc: &Scope, base: &diacraft_doc::Connects, now: &diacraft_doc::Connects) -> R<()> {
     let b: Vec<&Connect> = base.iter().collect();
     let n: Vec<&Connect> = now.iter().collect();
     type Key = (u32, u32, Option<u32>, Option<u32>, Option<String>, Option<String>);
@@ -261,7 +242,13 @@ fn has_id(el: &El) -> bool {
 /// Patches the `Pages` element from the pages of the baseline model to the pages of the new one. `new_rel` gives the `r:id` of the `Rel` of a
 /// page the edit added (or of a page that had no part and has one now), and `None` for a page with no part. A page's `Rel` is the writer's: the
 /// `rel_id` of a page is not compared.
-pub(super) fn patch_pages(el: &mut El, sc: &Scope, base: &[&Page], now: &[&Page], new_rel: &mut dyn FnMut(&Page, bool) -> Option<String>) -> R<()> {
+pub(in crate::write) fn patch_pages(
+    el: &mut El,
+    sc: &Scope,
+    base: &[&Page],
+    now: &[&Page],
+    new_rel: &mut dyn FnMut(&Page, bool) -> Option<String>,
+) -> R<()> {
     let kind = Items {
         modelled: &|c: &El, csc: &Scope| is_ours(c, csc, "Page") && has_id(c),
         key: &|p: &Page| Some(p.id),
@@ -282,7 +269,7 @@ pub(super) fn patch_pages(el: &mut El, sc: &Scope, base: &[&Page], now: &[&Page]
 /// Gives the `Page` rows of the `Pages` element at the places given (the `k`th page the reader modelled) a `Rel` each: `wanted` is the place and
 /// the `r:id`. A row that has a `Rel` already is left as it is. A place the element does not have is `Mismatch`: the part is not the file the model
 /// was read from.
-pub(super) fn add_page_rels(el: &mut El, sc: &Scope, wanted: &[(usize, String)]) -> R<()> {
+pub(in crate::write) fn add_page_rels(el: &mut El, sc: &Scope, wanted: &[(usize, String)]) -> R<()> {
     let mut place = 0usize;
     let mut reached = 0usize;
     for node in &mut el.children {
@@ -321,7 +308,7 @@ fn patch_page_row(el: &mut El, sc: &Scope, base: &Page, now: &Page, new_rel: &mu
 }
 
 /// The same for the `Masters` element and the masters.
-pub(super) fn patch_masters(
+pub(in crate::write) fn patch_masters(
     el: &mut El,
     sc: &Scope,
     base: &[&Master],
@@ -361,7 +348,7 @@ fn patch_master_row(el: &mut El, sc: &Scope, base: &Master, now: &Master, new_re
 }
 
 /// The `StyleSheets` element, from the baseline styles to the new ones.
-pub(super) fn patch_styles(el: &mut El, sc: &Scope, base: &[&Style], now: &[&Style]) -> R<()> {
+pub(in crate::write) fn patch_styles(el: &mut El, sc: &Scope, base: &[&Style], now: &[&Style]) -> R<()> {
     let kind = Items {
         modelled: &|c: &El, csc: &Scope| is_ours(c, csc, "StyleSheet") && c.attr("ID").is_some_and(|v| read_u32(v).0.is_some()),
         key: &|s: &Style| Some(s.id),

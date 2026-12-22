@@ -8,35 +8,27 @@
 //! * `properties`: the three parts of document properties.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "slide lengths are clamped and property whole numbers are checked"
+)]
 
-use std::fmt;
-
-use diacraft_opc::{PackageWriter, WriteError};
-
-#[cfg(kani)]
-mod kani_proofs;
+mod deck;
+mod error;
+mod parts;
 mod properties;
 mod slide;
 mod xml;
 
+pub use deck::{Deck, MAX_BYTES, MAX_SLIDES, SLIDE_HEIGHT, SLIDE_WIDTH};
+pub use error::Error;
 pub use properties::{CustomKind, CustomProperty, Properties};
 pub use slide::Slide;
 
-    /// More than [`MAX_SLIDES`] slides.
-    /// The file would pass [`MAX_BYTES`].
-/// The package, and the bytes it may still take.
-struct Parts {
-    package: PackageWriter,
-    left: usize,
-}
-
-impl Parts {
-    fn start(content_types: &str, most: usize) -> Result<Self, Error> {
-
-    fn add(&mut self, name: &str, bytes: &[u8]) -> Result<(), Error> {
-}
-
-    hidden: usize,
+use parts::Parts;
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/pptx/src/lib/tests.rs"]
 mod tests;

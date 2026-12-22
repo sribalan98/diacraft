@@ -8,9 +8,9 @@ use diacraft_doc::{
     stamp_cells, stamp_sections, stamp_text_group,
 };
 
-use crate::build::{DRAWING, package, replace};
-use crate::drawing::{Drawing, only, page};
-use crate::flat::Flat;
+use crate::package::flat::Flat;
+use crate::support::build::{DRAWING, package, replace};
+use crate::support::drawing::{Drawing, only, page};
 
 const NS_X: &str = r#" xmlns:x="urn:example:extension""#;
 
@@ -297,8 +297,8 @@ fn a_master_page_that_holds_a_shape_keeps_its_children_with_its_page() {
     assert!(format!("{:?}", background.ext.get().map(|d| d.odf.kept.clone())).contains("x:p"), "with the page");
 }
 
-/// A flat drawing holds none of the document-level markup (its root holds both parts' children), **but its root's attributes, as the roots of the two parts they stand for** (
-/// the declarations bind the prefixes of the markup the model keeps, which a package made from the model must declare again; the media type is the `mimetype` entry's, no part's).
+/// A flat drawing holds none of the document-level markup (its root holds both parts' children), **but its root's attributes, as the roots of the two parts they stand for** (the
+/// declarations bind the prefixes of the markup the model keeps, which a package made from the model must declare again; the media type is the `mimetype` entry's, no part's).
 #[test]
 fn a_flat_drawing_holds_no_document_level_markup_but_its_roots_declarations() {
     let d = with_x(Drawing::a4().page(r##"<draw:rect svg:width="1cm" svg:height="1cm"/>"##));
@@ -352,7 +352,7 @@ fn a_pages_own_layer_set_is_held_only_when_its_rows_do_not_say_all_of_it() {
 // ------------------------------------------------------------------------------------------------------------------------------ a text
 
 fn paragraphs(doc: &Document, shape: usize) -> Vec<OdfParagraph> {
-    let shape = crate::drawing::shape(doc, 0, shape);
+    let shape = crate::support::drawing::shape(doc, 0, shape);
     shape.text.as_ref().and_then(|t| t.ext.get().map(|d| d.odf.paragraphs.clone())).unwrap_or_default()
 }
 
@@ -442,7 +442,7 @@ fn what_an_empty_text_says_is_held_with_the_shape_and_a_bare_paragraph_says_noth
         let doc = Drawing::a4().page(&rect(inner)).read().0;
         let shape = only(&doc);
         assert!(shape.text.is_none(), "{inner}: no characters, no text");
-        crate::drawing::odf(shape)
+        crate::support::drawing::odf(shape)
             .kept
             .iter()
             .map(|p| match &p.node {
@@ -458,7 +458,7 @@ fn what_an_empty_text_says_is_held_with_the_shape_and_a_bare_paragraph_says_noth
     assert_eq!(kept_of(r##"<text:list><text:list-item><text:p/></text:list-item></text:list>"##), ["text:list"]);
     // A text with characters holds its paragraphs, and nothing of the shape's markup.
     let doc = Drawing::a4().page(&rect(r##"<text:p>x</text:p>"##)).read().0;
-    assert!(crate::drawing::odf(only(&doc)).kept.is_empty());
+    assert!(crate::support::drawing::odf(only(&doc)).kept.is_empty());
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------ cost and bounds

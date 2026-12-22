@@ -1,4 +1,4 @@
-//! Ranking commands against a query (design section 5.2).
+//! Ranking commands against a query.
 
 use diacraft_help::MAX_SCORED;
 use diacraft_help::fold::Casing;

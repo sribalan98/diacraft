@@ -1,3 +1,8 @@
+//! Which markers a split is about.
+
+use diacraft_doc::TextPart;
+use std::collections::{HashMap, HashSet};
+
 /// Which markers a split is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -35,6 +40,8 @@ impl Kind {
 pub(crate) fn rows_named(parts: &[TextPart], kind: Kind) -> Vec<u32> {
     let mut seen: HashSet<u32> = HashSet::new();
     parts.iter().filter_map(|p| kind.ix(p)).filter(|ix| seen.insert(*ix)).collect()
+}
+
 /// The row of the last marker of a kind in the text, row 0 when there is none: the run or paragraph in force at the end of the text.
 pub(crate) fn last_row(parts: &[TextPart], kind: Kind) -> u32 {
     parts.iter().rev().find_map(|p| kind.ix(p)).unwrap_or(0)
@@ -51,4 +58,3 @@ pub(crate) fn number_rows_in_text_order(parts: &mut [TextPart], kind: Kind, name
         }
     }
 }
-

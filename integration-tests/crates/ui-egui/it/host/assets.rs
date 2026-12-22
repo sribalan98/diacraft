@@ -15,9 +15,9 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::key;
-use crate::splash::panel_picture;
+use crate::edit::text::editing::key;
 use crate::support::{Rest, Window, run_command, window};
+use crate::window::splash::splash::panel_picture;
 
 const COPY: [usize; 2] = [836, 470];
 const COVER: [usize; 2] = [1672, 941];

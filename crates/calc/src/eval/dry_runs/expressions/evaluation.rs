@@ -1,3 +1,12 @@
+//! A validation evaluation of one document: expressions worked out on its sheets, one after the other, sharing what the evaluator builds.
+
+use diacraft_doc::{Document, SheetRef};
+
+use crate::eval::values::value::{CellError, Value};
+use crate::eval::{Budget, Env, EvalCtx, EvalOptions, Evaluator, OperandMode, SetfMode};
+
+use super::Expression;
+
 /// A validation evaluation of one document: expressions worked out on its sheets, one after the other, sharing what the evaluator builds.
 pub struct Evaluation<'d> {
     ev: Evaluator<'d, 'static>,
@@ -30,3 +39,4 @@ impl<'d> Evaluation<'d> {
     pub fn steps_left(&self) -> u64 {
         self.ev.steps_left()
     }
+}

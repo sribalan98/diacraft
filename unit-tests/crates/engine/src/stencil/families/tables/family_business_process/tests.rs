@@ -1,6 +1,5 @@
 //! The Business Process stencils against their specifications, through the commands a person's program runs: SV1 (each stencil's masters, in order, by id and name, the hidden ones
 //! hidden), SV2 (the units) and every master's M20 vectors ([`vectors`], read from the vectors' sentences alone), and each declared menu row run through `shape.run_action`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod vectors;
 
@@ -28,6 +27,7 @@ const STENCILS: [(&str, &str); 12] = [
     ("work-flow-diagram", "Work Flow Diagram Shapes"),
     ("drill-down", "Drill-down Diagram Shapes"),
 ];
+
 const HIDDEN: [&str; 5] = [
     "process-improvement.dynamic-connector",
     "drill-down.pivot-breakdown",
@@ -56,6 +56,7 @@ const US_SIZES: [(&str, (f64, f64)); 5] = [
     ("process-improvement.start-end", (1.0, 0.375)),
     ("process-improvement.external-data", (1.0, 0.75)),
 ];
+
 /// A new drawing of `units` (`us` or `metric`) with every stencil of the family open.
 fn drawing(units: &str) -> Session {
     let mut s = Session::new();
@@ -165,7 +166,6 @@ fn sv1_a_search_finds_each_shown_master_by_its_name() {
     }
     assert!(missed.is_empty(), "not found: {missed:?}");
 }
-
 
 #[test]
 fn sv2_a_us_drawing_drops_the_masters_with_a_us_size_at_it_and_the_others_at_the_metric_size() {

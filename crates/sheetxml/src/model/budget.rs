@@ -1,8 +1,16 @@
+//! What a decode may still spend: each charge is made before what it pays for is stored, and a charge that does not fit is refused as [`CodecError::Limit`].
+
+use diacraft_container::Limits;
+
+use super::cost;
+use super::{CodecError, OPEN_BLOB_BYTES, OPEN_DOCUMENT_FREE_ITEMS, OPEN_ELEMENT_ITEMS, OPEN_ITEMS, OPEN_MODEL_BYTES, OPEN_TREE_ITEMS};
+
 /// What a decode may still spend: each charge is made before what it pays for is stored, and a charge that does not fit is refused as
 /// [`CodecError::Limit`]. The fields are what is left.
 ///
 /// **What an item and a byte are.** An item is an element, an attribute, a text, comment or instruction node, or a note. A byte is a byte of the model in
 /// memory: the text it keeps (a value, a name, a kept text), the objects each element builds (a shape, a cell, a row: [`cost::element_bytes`], measured), and a
+/// formula at [`FORMULA_NODE_BYTES`](crate::model::FORMULA_NODE_BYTES) for each node of its parse, the figure the formula crate gives (a tree costs 128 bytes a node). An element that costs one
 /// item can build hundreds of bytes (an empty `<shape/>` is 8 bytes of file and 338 of model), which is why an item is not what bounds memory. A blob is
 /// charged to `blob_bytes` by the size its record states, before it is fetched.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -15,6 +23,7 @@ pub struct Budget {
     pub blob_bytes: u64,
     start: (u64, u64, u64),
     /// Whether the decode shares equal sheets and sections (`share`): on, unless [`Budget::without_sharing`] says otherwise.
+    pub(super) sharing: bool,
     /// Bytes of the model's pool that a tree held beside the model takes ([`Budget::reserve_tree`]): a charge is refused when it would leave less than this.
     reserved: u64,
     /// Whether the model may take the room of the blobs' pool that the blobs have not spent ([`Budget::with_lent_blobs`]).
@@ -25,6 +34,9 @@ pub struct Budget {
     /// read as a stream that has more is held beside the model by what it has beyond this ([`Budget::reserve_child`]).
     tree_items: u64,
     /// The most items one child of a part read as a stream may have, whatever room there is: [`OPEN_ELEMENT_ITEMS`], or the limits' own tree when a caller gave less than a tree.
+    pub(super) child_items: u64,
+}
+
 impl Budget {
     /// A budget of these amounts: also what [`CodecError::Limit`] names as the most, whatever the fields are changed to afterwards.
     pub fn new(items: u64, bytes: u64, blob_bytes: u64) -> Budget {
@@ -51,6 +63,7 @@ impl Budget {
     }
 
     /// This budget, with the model allowed **the room of the blobs' pool that the blobs have not spent**: the model and the blobs together are at most what the two pools are
+    /// (the pools are sized as a sum that fits the address space, [`OPEN_WORST_BYTES`](crate::model::OPEN_WORST_BYTES)), the blobs at most their own, and a drawing with no pictures has the whole for its model.
     /// What the model takes of it the blobs do not have. [`Budget::for_open`] is made so.
     #[must_use]
     pub fn with_lent_blobs(mut self) -> Budget {
@@ -58,12 +71,14 @@ impl Budget {
         self
     }
 
+    /// This budget, with a pool of blobs of at most `bytes` ([`save_check_within`](super::save::save_check_within) asks with a smaller one).
     pub(crate) fn capping_blobs(mut self, bytes: u64) -> Budget {
         self.blob_bytes = self.blob_bytes.min(bytes);
         self.start.2 = self.start.2.min(bytes);
         self
     }
 
+    /// This budget, with `bytes` of the model's room that no charge may take ([`save_check`](super::save::save_check) leaves a margin of the open's pool so).
     pub(crate) fn holding_back(mut self, bytes: u64) -> Budget {
         self.reserved = self.reserved.saturating_add(bytes);
         self
@@ -75,10 +90,13 @@ impl Budget {
     }
 
     /// The budget of one open, and of the pre-flight of a save (a save refuses what this would refuse): a labelled choice, no spec states one. **A decode that
+    /// passes it stays under [`ADDRESS_SPACE_BYTES`](crate::model::ADDRESS_SPACE_BYTES) with the tree of the part it is reading held beside the model it makes**, which the constants say at compile
+    /// time ([`OPEN_WORST_BYTES`](crate::model::OPEN_WORST_BYTES)) and the tests of `model_pools.rs` hold with every pool at its limit at once (a child under `ulimit -v 3000000`).
     ///
     /// * **Items: [`OPEN_ITEMS`]**, 64 million (or the package's bytes over eight, when that is less: each item of a file that says every unit in full takes at least three bytes
     ///   of it, and a file that says a unit once stands for more items than it has bytes, and what it stands for is charged). They are the time of the decode and take no memory: a part's tree is let go before the next is read, and what a tree costs is bounded by
     ///   [`OPEN_TREE_ITEMS`] and [`cost::TREE_ITEM_BYTES`] for the one in hand.
+    /// * **Bytes: [`OPEN_MODEL_BYTES`]**, 960 MiB, and the room of the blobs' pool that the blobs have not spent ([`OPEN_POOL_BYTES`](crate::model::OPEN_POOL_BYTES), 1,344 MiB between the two; at most 128 bytes for each byte
     ///   of the package, when that is less): the model in memory, each object
     ///   charged by what it costs, whatever place it is in ([`cost`]: a place that holds one cell costs a leaf of eleven), and a sheet or a section that an
     ///   earlier one equals charged as a reference (`share`), so that the model a file builds is at most this and a file of millions of small elements is
@@ -86,6 +104,7 @@ impl Budget {
     /// * **Blobs: [`OPEN_BLOB_BYTES`]**, 384 MiB (or the package's bytes when that is less).
     ///
     /// The pool of the model, the blobs, the one tree and the two copies of its bytes, and the [`cost::BASE_BYTES`] a process has beside them are
+    /// [`OPEN_WORST_BYTES`](crate::model::OPEN_WORST_BYTES) (2,911,096,832 bytes) at their worst, **all of which one file can reach**: a pool is not another's slack. A caller with less memory
     /// (the web build, a small machine) passes smaller limits, and one with more passes a [`Budget::new`] of its own.
     pub fn for_open(limits: &Limits) -> Budget {
         let package = limits.max_package_bytes;
@@ -133,6 +152,11 @@ impl Budget {
 
     /// Takes text of `len` bytes: **nine eighths of its length, rounded up** ([`cost::text_bytes`]), for the size classes of the app's allocator,
     /// which the bytes alone fall short of. Every name, value, formula, run and kept string the decoder charges by its length is charged so.
+    pub(crate) fn charge_text(&mut self, len: usize) -> Result<(), CodecError> {
+        self.charge_bytes(cost::text_bytes(len))
+    }
+
+    /// Takes `n` bytes of the model: a price the decoder worked out ([`cost`]), or text already charged as `Budget::charge_text` charges it.
     pub fn charge_bytes(&mut self, n: u64) -> Result<(), CodecError> {
         let lent = if self.lend { self.blob_bytes } else { 0 };
         let room = self.bytes.saturating_add(lent);

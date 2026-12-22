@@ -1,3 +1,5 @@
+//! What is done to the points.
+
 /// What is done to the points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Act {
@@ -22,3 +24,14 @@ impl Act {
     }
 
     /// The past tense, as the notice says it.
+    pub(super) const fn past(self) -> &'static str {
+        match self {
+            Act::Double => "doubled",
+            Act::Halve => "halved",
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/ui-egui/src/edit/connectors/conn_edges/act/tests.rs"]
+mod tests;

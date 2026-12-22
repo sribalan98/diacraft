@@ -1,3 +1,8 @@
+//! Kani proofs of the [`Cursor`] over the optional data of an EMF+ object, for **every** place, length and size: `take` gives the place of bytes that
+//! end within the length and moves past them, or gives none and stays, and no sum overflows; `take_if` takes only when its bit is set, and then as
+//! `take` does.
+
+use super::Cursor;
 
 /// `take`: `Some` exactly when the `n` bytes from the cursor's place end within its length, and then that place, past which it moves by
 /// exactly `n`; on a refusal it stays. Its length never changes.
@@ -41,4 +46,3 @@ fn take_if_takes_only_when_its_bit_is_set_and_then_as_take() {
         assert!(c.at == d.at);
     }
 }
-

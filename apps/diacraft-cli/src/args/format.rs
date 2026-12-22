@@ -1,3 +1,7 @@
+//! The file formats `export` writes, by the extension of `--out`.
+
+use diacraft_engine::file::ExcalidrawExport;
+
 /// The file formats `export` writes, by the extension of `--out`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
@@ -40,4 +44,3 @@ impl Format {
         }
     }
 }
-

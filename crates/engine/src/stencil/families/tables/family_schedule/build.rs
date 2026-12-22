@@ -1,4 +1,4 @@
-//! The finisher of the Schedule stencils: what a master's shape holds besides what the generic build gives it (after a change finisher).
+//! The finisher of the Schedule stencils: what a master's shape holds besides what the generic build gives it (modelled on the Business visual finisher).
 //!
 //! * Our rule: a master is drawn on the General batch's pen (`family_general::figure`): its own geometry, its connection points and control handles as its spec records them
 //!   (M7, M8), its locks (M9) and its members. The figure is the stencil's drawing, written from the spec's words (M18).

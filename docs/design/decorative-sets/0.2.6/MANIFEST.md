@@ -1,25 +1,25 @@
 # DiaCraft decorative sets for 0.2.6: reference boards
 
-The original selection of 21 boards includes collection A for page backgrounds and for borders and titles. Two further embellishment boards bring the collection to 23 labelled sheets, each 1600 × 1000 px. Twenty-two sheets describe 224 designs. The remaining sheet shows the Quayside Folio thumbnail frame on six example subjects.
+The original selection of 21 boards includes collection A for page backgrounds and for borders and titles. Two further embellishment boards bring the collection to 23 labelled sheets, each a 1600 × 1000 px RGB PNG. Twenty-two sheets describe 224 designs. The remaining sheet shows the Quayside Folio thumbnail frame on six example subjects.
 
-The boards are a design reference. The program does not read them, and no build or test needs them. This manifest records where they came from and the drawing recipe of each design. It records no implementation: a recipe is a target for vector geometry and theme values in the program, and the task that builds a design records its code path in [ATTRIBUTION.md](../../../../ATTRIBUTION.md).
+The boards are a design reference. The program does not read them, and no build or test needs them. This manifest records where they came from and the drawing recipe of each design. It records no implementation: a recipe is a target for vector geometry and theme values in the program. [ATTRIBUTION.md](../../../../ATTRIBUTION.md) gives the code path of each built design, and [implementation.md](implementation.md) says how each set was built.
 
 ## Collection
 
 | Group | Designs | Boards |
 |---|---|---|
-| Page backgrounds | 24 backgrounds | [folio-a-01](page-backgrounds/folio-a-01.png) · [folio-a-02](page-backgrounds/folio-a-02.png) |
-| Borders and titles | 24 frames | [folio-a-01](borders-and-titles/folio-a-01.png) · [folio-a-02](borders-and-titles/folio-a-02.png) |
-| Org chart style families | 12 families | [families](org-chart-families/families.png) |
-| Callout styles | 18 callouts | [callouts-01](callouts/callouts-01.png) · [callouts-02](callouts/callouts-02.png) |
-| Container styles | 15 containers | [containers-01](containers/containers-01.png) · [containers-02](containers/containers-02.png) |
-| Data graphic styles | 16 data graphics | [data-01](data-graphics/data-01.png) · [data-02](data-graphics/data-02.png) |
-| Embellishments | 41 ornaments | [ornaments-01](embellishments/ornaments-01.png) · [ornaments-02](embellishments/ornaments-02.png) · [embellishments-03](embellishments/embellishments-03.png) · [embellishments-04](embellishments/embellishments-04.png) |
-| Theme colour sets | 24 palettes | [palettes-01](theme-colours/palettes-01.png) · [palettes-02](theme-colours/palettes-02.png) |
-| Connector line ends and styles | 30 markers and 20 dash patterns | [markers-01](connector-styles/markers-01.png) · [markers-02](connector-styles/markers-02.png) · [markers-03](connector-styles/markers-03.png) · [dashes-01](connector-styles/dashes-01.png) · [dashes-02](connector-styles/dashes-02.png) |
-| Template thumbnail frames | One frame with six examples | [quayside-folio](template-frames/quayside-folio.png) |
+| Page backgrounds | 24 backgrounds | [folio-a-01](page-backgrounds/folio-a-01.png) (12) · [folio-a-02](page-backgrounds/folio-a-02.png) (12) |
+| Borders and titles | 24 frames | [folio-a-01](borders-and-titles/folio-a-01.png) (12) · [folio-a-02](borders-and-titles/folio-a-02.png) (12) |
+| Org chart style families | 12 families | [families](org-chart-families/families.png) (12) |
+| Callout styles | 18 callouts | [callouts-01](callouts/callouts-01.png) (9) · [callouts-02](callouts/callouts-02.png) (9) |
+| Container styles | 15 containers | [containers-01](containers/containers-01.png) (8) · [containers-02](containers/containers-02.png) (7) |
+| Data graphic styles | 16 data graphics | [data-01](data-graphics/data-01.png) (8) · [data-02](data-graphics/data-02.png) (8) |
+| Embellishments | 41 ornaments | [ornaments-01](embellishments/ornaments-01.png) (9) · [ornaments-02](embellishments/ornaments-02.png) (9) · [embellishments-03](embellishments/embellishments-03.png) (12) · [embellishments-04](embellishments/embellishments-04.png) (11) |
+| Theme colour sets | 24 palettes | [palettes-01](theme-colours/palettes-01.png) (12) · [palettes-02](theme-colours/palettes-02.png) (12) |
+| Connector line ends and styles | 30 markers and 20 dash patterns | [markers-01](connector-styles/markers-01.png) (12) · [markers-02](connector-styles/markers-02.png) (9) · [markers-03](connector-styles/markers-03.png) (9) · [dashes-01](connector-styles/dashes-01.png) (11) · [dashes-02](connector-styles/dashes-02.png) (9) |
+| Template thumbnail frames | One frame with six examples | [quayside-folio](template-frames/quayside-folio.png) (6) |
 
-Some final sheets use part of the last row. The thumbnail sheet places six full-size frames across two rows.
+The number after a board is the designs it shows. Some final sheets use part of the last row. The thumbnail sheet places six full-size frames across two rows.
 
 ## Where the boards came from
 
@@ -35,24 +35,19 @@ Each board here is a labelled sheet. A Python script cut every cell from the gen
 - Line style boards: it drew the dash lines from the arrays. Only the two end nodes come from the original.
 - The thumbnail board: it drew the frame around six cropped diagrams.
 
-Neither the generator originals nor the script is in this repository. The script only lays out these specimen sheets; it is not part of the program and does not generate the product's geometry. The prompts below are the generator prompts word for word.
+Neither the generator originals nor the script is in this repository. The script only lays out these specimen sheets; it is not part of the program and does not generate the product's geometry. [Generator prompts](#generator-prompts) gives the prompts word for word.
 
 ## Reading the recipes
 
-Each recipe row gives one design's concept origin: its board and the cell on the board, `R` for the row and `C` for the column, counted from the top left. The geometry column is the recipe's wording and the inks column the colours it names. The percentages and pixel sizes belong to the logical page or field that the notes above each table give, not to the pixels of the board: a board cell pictures a design and may have another shape (a background cell is 354 × 220 px, and its logical page is 400 × 300). The recipe notes call the stated proportions and strokes the implementation targets.
+Each recipe row gives one design's concept origin: its board and its cell, `R` for the row and `C` for the column, counted from the top left. The geometry column is the recipe's wording. The inks column lists the colours it names, the target palette for rebuilding the raster specimen.
+
+The percentages and pixel sizes belong to the logical page or field in the notes above each table, not to the pixels of the board. A board cell pictures a design and may have another shape: a background cell is 354 × 220 px, and its logical page is 400 × 300. The stated proportions and nominal strokes are the implementation targets.
+
+The shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, rust `#AE6549` and ochre `#CCA252`.
 
 ## Page backgrounds
 
 Page decoration clips to a 400 × 300 logical page. Percentages use page width W and height H. Leave the centre free. Use a 2 px line wherever the individual recipe omits width. Flat fills have no outline unless specified.
-
-| File | Pixels | Format | Purpose | Full prompt |
-|---|---|---|---|---|
-| [folio-a-01.png](page-backgrounds/folio-a-01.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 12 designs | <details><summary>Prompt</summary>Create an original design specimen sheet of twelve page backgrounds for DiaCraft. Wide 8:5 landscape canvas. This is a regular tightly registered contact sheet: FOUR equal columns and THREE equal rows, each cell a flat, edge-to-edge landscape page. Separate the cells only with extremely fine uniform white gutters. NO outer margin, captions, text, numerals, UI, shadows, outlines around tiles or objects. Each page reserves its middle two thirds for diagram content; keep all decoration spare, graphic and near edges. Hard-edge ink forms suitable for rebuilding from simple vector primitives. Warm cream #efe9dc, near-black #0b0b0c, dark teal #007a8c, sea mist #c3dcd6, muted rust #ae6549. Row 1 left to right: a thin teal lintel across the top with a shorter offset rust rule; two parallel vertical bands at the left edge, one black and one teal; a broad pale mist field at the foot capped by a tiny teal line; two opposing solid right triangles at top-left and bottom-right. Row 2: a diamond fragment clipped into the upper right corner with one parallel keyline; low rolling wave at the foot in teal and sea mist; three concentric thin quarter-circle arcs entering from the lower left; an inset border made from two nested hairline rectangles. Row 3: a fine square grid fading out before the upper half; small regularly spaced teal dots confined to the left quarter; very subtle linear mist-to-cream wash from left to right; three stepped teal rectangles forming a low staircase in the lower right. Every mini-page is an intentional distinct usable design. Precise vector-like shapes. No lettering anywhere. No third-party motifs.</details> |
-| [folio-a-02.png](page-backgrounds/folio-a-02.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 12 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing page backgrounds. Make an edge-to-edge regular grid of EXACTLY 4 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Decorate the page edges or background only and preserve a clear writing area.<br>Cell 1: Two shallow ink chevrons in the upper left, 3 px lines, span 18% W.<br>Cell 2: A broad mist diagonal polygon rises from lower left to 34% H at right, bordered by teal 2 px.<br>Cell 3: An inner paper panel on mist ground, with a straight dark teal 2 px vertical seam 10% from left.<br>Cell 4: A single oversized mist ring clipped to the top-right corner, outer radius 32% W and width 5% W.<br>Cell 5: Four groups of three 1.5 px teal diagonal lines near the upper edge.<br>Cell 6: A short teal header block occupying top-left 32% W and 8% H with a thin ink rule continuing to right.<br>Cell 7: Five horizontal teal 2 px ticks down the left edge at 11% H intervals with increasing lengths.<br>Cell 8: A soft radial mist-to-paper gradient biased to the upper right.<br>Cell 9: Five short dark teal rectangles hanging from the upper right edge in a diminishing series.<br>Cell 10: Three adjacent triangular rays, mist, teal and paper, radiating inward from bottom right.<br>Cell 11: A diagonal drift of five mist disks growing from radius 1% to 5% W in the lower left.<br>Cell 12: Two overlapping angled ribbons of teal and rust cut off at upper right.</details> |
-
-### Recipes
-
-Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, rust `#AE6549` and ochre `#CCA252`. The ink column lists the target palette for rebuilding the raster specimen. Use the stated primitive proportions and nominal strokes as implementation targets.
 
 | Board | Position | Design | Geometry, fill and line | Inks |
 |---|---|---|---|---|
@@ -85,15 +80,6 @@ Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, 
 
 Start with a 400 × 300 logical page. Inset the perimeter by 6% of the shorter edge. Reserve a 20–28 px band for the title and 8 px of horizontal text padding. Use a 2 px perimeter and 1 px inner rules unless specified. Place live title text inside the blank plate, with ink on light fills or paper on dark fills.
 
-| File | Pixels | Format | Purpose | Full prompt |
-|---|---|---|---|---|
-| [folio-a-01.png](borders-and-titles/folio-a-01.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 12 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing borders and titles. Make an edge-to-edge regular grid of EXACTLY 4 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Each little page has a full border inset at least 9% from the cell edges, a clearly blank title slot and a generous empty central writing field.<br>Cell 1: 2 px ink inset frame with a wide teal rectangular title plate interrupting the top-left edge.<br>Cell 2: Inset 2 px teal rule with a paper ribbon across its top center, triangular dark folded ends.<br>Cell 3: 1 px ink frame with a 6 px teal left spine and a mist title cell at the foot.<br>Cell 4: Ink octagonal cut-corner frame with a rust rectangle centered in the bottom edge.<br>Cell 5: Thin teal frame with a rounded teal cartouche at top center and two paper circular rivets.<br>Cell 6: Two inset rectangular 1 px rules with a horizontal paper knockout reserved for a title at top right.<br>Cell 7: Single 2 px teal frame with one stepped file tab rising from upper-left quarter.<br>Cell 8: Four detached 3 px L corners plus pair of teal thin rules bracketing a bottom-center title slot.<br>Cell 9: Ink outer 1.5 px frame with broad mist header ribbon and a swallowtail cut at its right end.<br>Cell 10: 1.5 px ink rectangular frame with a horizontal rust pointed banner through the lower-left edge.<br>Cell 11: 2 px teal frame split at top center, with two facing round caps and an unfilled title window.<br>Cell 12: Four 3 px near-black short corner bars plus a small stepped teal title block centered at the top.</details> |
-| [folio-a-02.png](borders-and-titles/folio-a-02.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 12 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing borders and titles. Make an edge-to-edge regular grid of EXACTLY 4 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Each little page has a full border inset at least 9% from the cell edges, a clearly blank title slot and a generous empty central writing field.<br>Cell 1: Frame with semicircle ticket notches at side midpoints, 2 px teal, horizontal top title band in mist.<br>Cell 2: Two tall 3 px vertical teal rails joined by thin ink top and bottom rules; floating mist title panel near top.<br>Cell 3: 1 px ink frame, teal title tab attached to the upper-right third with clipped inner corner.<br>Cell 4: 1 px teal frame with a centered bottom teal disk and narrow rectangular teal nameplate beside it.<br>Cell 5: 2 px teal radius-12 frame interrupted by straight rust title bar at top left.<br>Cell 6: A 2 px stepped upper-left corner around an inset cream title field and a plain frame on other three edges.<br>Cell 7: 2 px ink frame anchored by a filled ink rectangle at lower right for reversed title.<br>Cell 8: 1 px dark frame with a rust trapezoid straddling the top edge at center.<br>Cell 9: Broken 2 px teal frame with a small diamond finial on each side of a top-center title gap.<br>Cell 10: A 5 px ink bottom sill with a mist title cell centered directly above, plus a 1 px outer rectangular frame.<br>Cell 11: Rounded teal inset border, with a horizontal outlined capsule crossing the top edge.<br>Cell 12: 2 px ink frame interrupted by teal side brackets enclosing a title slot at bottom center.</details> |
-
-### Recipes
-
-Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, rust `#AE6549` and ochre `#CCA252`. The ink column lists the target palette for rebuilding the raster specimen. Use the stated primitive proportions and nominal strokes as implementation targets.
-
 | Board | Position | Design | Geometry, fill and line | Inks |
 |---|---|---|---|---|
 | [folio-a-01](borders-and-titles/folio-a-01.png) | R1 C1 | Harbor Docket | 2 px ink inset frame with a wide teal rectangular title plate interrupting the top-left edge. | `#EFE9DC` `#007A8C` `#0B0B0C` `#AE6549` `#C3DCD6` `#CCA252` |
@@ -125,14 +111,6 @@ Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, 
 
 Use nominal 84 × 34 nodes with 8 px horizontal padding and 11 px live name/role text. A pair of horizontal strokes on each card locates the two text baselines. Connect the five cards across three levels with a 1.5 px orthogonal ink bus. A single 18 px disk, square or diamond inside a card reserves a portrait slot where listed.
 
-| File | Pixels | Format | Purpose | Full prompt |
-|---|---|---|---|---|
-| [families.png](org-chart-families/families.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 12 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing org chart style families. Make an edge-to-edge regular grid of EXACTLY 4 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. EACH cell must show a complete tiny three-level ORGANIZATIONAL TREE, one boss centered at top, two subordinates in the middle row, and one subordinate directly below EACH middle node on the bottom row, for five separate cards per tree. Each tree has thin orthogonal branching connectors. Leave unmistakable space between the three levels. Make each node sufficiently large to recognize its family style. Indicate text placement with one or two short horizontal geometry strokes; any photo placeholder is just an empty geometric outline. Never render human figures. Leave 7% padding inside each cell.<br>Cell 1: Square paper cards with 2 px ink edges, a 4 px teal header stripe and centered text strokes; no photo.<br>Cell 2: Rounded paper cards outlined 2 px teal, circular photo placeholder on left, two short text strokes to its right.<br>Cell 3: Tall mist rectangles with 3 px teal left spine and left aligned text, no photo.<br>Cell 4: Paper rectangular cards with one offset backing sheet, 1.5 px ink outline, centered text, no photo.<br>Cell 5: Teal pill nodes with centered paper text strokes, no photo; dark thin square elbow connectors.<br>Cell 6: Cream cards with rounded upper corners, dark 3 px baseline, small square photo at left, right text.<br>Cell 7: Chamfered upper-right corner on mist node; thin teal outline, left aligned text and no photo.<br>Cell 8: Dark ink rectangles form nodes; centered cream lines and a single teal side tick; no photo.<br>Cell 9: Split horizontal paper card, solid teal left quarter holding a cream circular photo, text on the right.<br>Cell 10: A 2 px rust outline on pale trapezoid cards with centered text strokes, no photo.<br>Cell 11: Wide pale capsule with a small outlined diamond photo slot at left and text strokes to its right.<br>Cell 12: Rectangular paper cards with two thin teal bottom rules, left text strokes and a small right circular photo.</details> |
-
-### Recipes
-
-Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, rust `#AE6549` and ochre `#CCA252`. The ink column lists the target palette for rebuilding the raster specimen. Use the stated primitive proportions and nominal strokes as implementation targets.
-
 | Board | Position | Design | Geometry, fill and line | Inks |
 |---|---|---|---|---|
 | [families](org-chart-families/families.png) | R1 C1 | Tide Ledger | Square paper cards with 2 px ink edges, a 4 px teal header stripe and centered text strokes; no photo. | `#EFE9DC` `#007A8C` `#0B0B0C` `#AE6549` `#C3DCD6` `#CCA252` |
@@ -151,15 +129,6 @@ Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, 
 ## Callout styles
 
 Start with a 160 × 90 logical annotation. Where not specified, use 2 px contours, 1.5 px leaders and a solid 4 px radius anchor. Keep text 8 px from the contour. A guide stroke locates live annotation text.
-
-| File | Pixels | Format | Purpose | Full prompt |
-|---|---|---|---|---|
-| [callouts-01.png](callouts/callouts-01.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 9 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing callout styles. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Center a single isolated generous sample of the specified callout within each cell. Pale paper interior, one readable silhouette and one pointer or attachment. Use no writing, only one or two horizontal blank guide strokes when specified. Leave 10% margin around each design.<br>Cell 1: Paper 2 px teal rectangle with a triangular tail on the bottom left.<br>Cell 2: Mist capsule speech bubble with a rounded lower-right hook, 2 px ink outline.<br>Cell 3: A single elbow leader ends at a teal circular anchor, with two thin horizontal ink rules at the opposite end.<br>Cell 4: Left vertical ink bracket 3 px with a rust midpoint dot and two short horizontal guide rules extending right.<br>Cell 5: A cream note rectangle with 2 px ink stroke and small folded rust triangular top-right corner.<br>Cell 6: Teal hexagonal badge with a central cream circle, on a thin vertical stem with a dot.<br>Cell 7: Paper square with a 2 px dark teal orthogonal two-segment leader extending to lower right, open circle at tip.<br>Cell 8: Paper ellipse outlined 2 px teal with three shrinking bubble circles toward the lower right.<br>Cell 9: A swallowtail teal pennant attached to a thin black mast with a round foot.</details> |
-| [callouts-02.png](callouts/callouts-02.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 9 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing callout styles. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Center a single isolated generous sample of the specified callout within each cell. Pale paper interior, one readable silhouette and one pointer or attachment. Use no writing, only one or two horizontal blank guide strokes when specified. Leave 10% margin around each design.<br>Cell 1: Near-black paper-cut speech rectangle with triangular side spur and two fine cream strokes.<br>Cell 2: Mist luggage-tag pentagon with a teal circular hole and short curved 2 px tether.<br>Cell 3: One teal forked leader dividing into two rust dot anchors, with a horizontal rule for text.<br>Cell 4: An open teal circular ring attached diagonally to a floating cream note rectangle.<br>Cell 5: A rust outlined diamond badge, cream center, suspended from a two-segment black leader.<br>Cell 6: A paper capsule with a single teal roundel at left end and two fine black guide strokes.<br>Cell 7: Two overlapping rectangular rust and cream note flags with clipped upper corners and 1.5 px black keyline.<br>Cell 8: An upright teal pin, small circular head and right-facing rectangular note attached flush near top.<br>Cell 9: A 3 px teal right square brace, short leader to an ink dot, two thin rules to its left.</details> |
-
-### Recipes
-
-Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, rust `#AE6549` and ochre `#CCA252`. The ink column lists the target palette for rebuilding the raster specimen. Use the stated primitive proportions and nominal strokes as implementation targets.
 
 | Board | Position | Design | Geometry, fill and line | Inks |
 |---|---|---|---|---|
@@ -186,15 +155,6 @@ Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, 
 
 Use a nominal 240 × 130 container with 10 px content padding. Default to a 2 px outer keyline, 1 px subdivisions and 20% H header height. Context nodes and links in the examples represent enclosed content.
 
-| File | Pixels | Format | Purpose | Full prompt |
-|---|---|---|---|---|
-| [containers-01.png](containers/containers-01.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 8 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing container styles. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Each cell contains ONE wide landscape container frame about 75% of cell width and 56% of cell height, with a header area or other perimeter device. All edges and distinction between frame and header must be visibly preserved. Include only two or three small neutral diagram nodes as understated context in its otherwise clear interior. No fake characters. Leave 9% padding.<br>Cell 1: Cream 2 px ink rectangle with a full-width teal 18% H header.<br>Cell 2: Thin teal frame, top-left raised rectangular tab 32% W, paper interior.<br>Cell 3: Dark 2 px outline divided by two horizontal 1 px lane rules with mist left labels column.<br>Cell 4: Broad 12% W teal strip on left edge of otherwise fine ink frame with rounded right corners.<br>Cell 5: A 2 px teal pill-shaped frame with slim 1 px horizontal header separator.<br>Cell 6: Trapezoidal rust top band above a rectangular 2 px ink frame, no inner divisions.<br>Cell 7: Heavy teal 5 px left and right posts joined by a fine top and bottom line, light mist header.<br>Cell 8: Cream square envelope-like frame with diagonally clipped lower-right corner and mist top tab.<br>Keep the remaining 1 cells entirely blank cream.</details> |
-| [containers-02.png](containers/containers-02.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 7 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing container styles. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Each cell contains ONE wide landscape container frame about 75% of cell width and 56% of cell height, with a header area or other perimeter device. All edges and distinction between frame and header must be visibly preserved. Include only two or three small neutral diagram nodes as understated context in its otherwise clear interior. No fake characters. Leave 9% padding.<br>Cell 1: A wide mist top quarter and two thin teal vertical partitions below it, ink frame.<br>Cell 2: White paper frame with a teal header underline and three short rust index ticks at top left.<br>Cell 3: Left tall teal hinge stripe with two paper rivet circles, thin ink rectangular container.<br>Cell 4: Two nested radius-10 rectangles, 3 px mist outside and 1.5 px teal inside, open header band.<br>Cell 5: Rounded rectangle with top-right corner replaced by two concentric quarter circle arcs and a teal header rule.<br>Cell 6: A stepped upper edge with a raised dark teal right header bay above a thin ink body.<br>Cell 7: Two open parallel dark teal horizontal rails and short endcaps delineating a mist-backed container.<br>Keep the remaining 2 cells entirely blank cream.</details> |
-
-### Recipes
-
-Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, rust `#AE6549` and ochre `#CCA252`. The ink column lists the target palette for rebuilding the raster specimen. Use the stated primitive proportions and nominal strokes as implementation targets.
-
 | Board | Position | Design | Geometry, fill and line | Inks |
 |---|---|---|---|---|
 | [containers-01](containers/containers-01.png) | R1 C1 | Marsh Header | Cream 2 px ink rectangle with a full-width teal 18% H header. | `#EFE9DC` `#007A8C` `#0B0B0C` `#AE6549` `#C3DCD6` `#CCA252` |
@@ -216,15 +176,6 @@ Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, 
 ## Data graphic styles
 
 Render linear samples in a 120 × 32 field and radial samples in a 48 × 48 field. Keep 2 px keylines and 1.5 px secondary strokes unless a recipe supplies a width. Bars start from a shared zero baseline. Example values specify the visual state to reproduce.
-
-| File | Pixels | Format | Purpose | Full prompt |
-|---|---|---|---|---|
-| [data-01.png](data-graphics/data-01.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 8 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing data graphic styles. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Each cell is a single original miniature data graphic for use inside a diagram shape. Center the graphic generously, with ample free space, clear sample values encoded by geometry and a paper background. No text or numerical labels. Badge designs may use blank ink strokes. Leave 10% safe inset.<br>Cell 1: One horizontal mist track with teal bar filled to 65%, square ends, small black threshold notch at 80%.<br>Cell 2: Seven evenly spaced outlined circles; first four filled teal, last three left paper, 2 px outlines.<br>Cell 3: Vertical slim 2 px ink thermometer with rust bulb, teal level to 60% of its height.<br>Cell 4: Three equal round lamps inside a capsule, from left rust, muted ochre and teal, each carrying a unique simple inner mark.<br>Cell 5: Three horizontal teal bars on shared baseline, lengths 75%, 50%, 30%, no axes.<br>Cell 6: Ten small rectangles arranged in two columns of five, from bottom six teal, four mist.<br>Cell 7: One progress ring with teal 72% clockwise arc and mist remaining track, stroke 10% of diameter.<br>Cell 8: Four vertical strokes and a single diagonal slash crossing all four to signify a group of five, 4 px teal.<br>Keep the remaining 1 cells entirely blank cream.</details> |
-| [data-02.png](data-graphics/data-02.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 8 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing data graphic styles. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Each cell is a single original miniature data graphic for use inside a diagram shape. Center the graphic generously, with ample free space, clear sample values encoded by geometry and a paper background. No text or numerical labels. Badge designs may use blank ink strokes. Leave 10% safe inset.<br>Cell 1: Semicircular mist gauge with 4 px ink needle angled to upper right, rust pivot circle.<br>Cell 2: Three small pennant symbols aligned left to right, increasing pole height, first two teal, last mist.<br>Cell 3: A rising series of five circles on a subtle baseline, diameters increase from 6 to 22 px, teal fill.<br>Cell 4: Five-point jagged teal sparkline with one small rust endpoint dot, 3 px stroke.<br>Cell 5: Teal tag with a triangular notch and two short paper strokes indicating text placement.<br>Cell 6: Three small triangles oriented up, flat bar and down respectively; teal, dark ink and rust with distinct silhouettes.<br>Cell 7: Five equal diamond tiles in a horizontal row, three teal, two hollow with 2 px teal edge.<br>Cell 8: A horizontal stacked proportion bar with segments 50% teal, 30% mist, 20% rust, inside a thin ink frame.<br>Keep the remaining 1 cells entirely blank cream.</details> |
-
-### Recipes
-
-Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, rust `#AE6549` and ochre `#CCA252`. The ink column lists the target palette for rebuilding the raster specimen. Use the stated primitive proportions and nominal strokes as implementation targets.
 
 | Board | Position | Design | Geometry, fill and line | Inks |
 |---|---|---|---|---|
@@ -248,17 +199,6 @@ Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, 
 ## Embellishments
 
 Use a 48 × 48 logical glyph window for compact ornaments and 100 × 28 for dividers. Preserve aspect ratio. Default to 2 px strokes and solid fill for disks, leaves and blocks.
-
-| File | Pixels | Format | Purpose | Full prompt |
-|---|---|---|---|---|
-| [ornaments-01.png](embellishments/ornaments-01.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 9 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing embellishments. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. A restrained printer's specimen. Each cell contains ONE centered isolated ornamental glyph with all strokes visible. Geometric folk print sensibility. Feature strong expressive silhouettes or thin deliberate ornaments. No enclosing card, scenery, symbols from outside sources, or surrounding ornament. Lots of negative space, 14% insets.<br>Cell 1: Three nested teal quarter-circle arcs, with a small dark dot at the inner corner, 2 px outlines.<br>Cell 2: Straight horizontal ink divider with five pairs of short oblique teal stitch marks in the middle.<br>Cell 3: Six narrow teal diamond petals arranged around a circular paper core with 1 px ink rim.<br>Cell 4: Three rising rectangular teeth on a solid teal base with two short black flanking rules.<br>Cell 5: Three open chevrons of progressively smaller size pointing to right, 3 px teal strokes.<br>Cell 6: A horizontal thin ink rule interrupted by three centered rust circles with the middle circle larger.<br>Cell 7: Geometric frond: an inclined teal stem with four pairs of narrow rhombus leaves.<br>Cell 8: Double-ring teal circular stamp with an ink central rhombus and four small edge ticks.<br>Cell 9: An L corner with a square teal elbow and two parallel rust accent lines at the ends.</details> |
-| [ornaments-02.png](embellishments/ornaments-02.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 9 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing embellishments. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. A restrained printer's specimen. Each cell contains ONE centered isolated ornamental glyph with all strokes visible. Geometric folk print sensibility. Feature strong expressive silhouettes or thin deliberate ornaments. No enclosing card, scenery, symbols from outside sources, or surrounding ornament. Lots of negative space, 14% insets.<br>Cell 1: Two long thin teal rules flank a central stack of three progressively smaller ink rectangles.<br>Cell 2: Five simple ink rays radiate from a teal semicircular base, clipped by a common arc silhouette.<br>Cell 3: Fine vertical ink rule branching into two teal diamond leaves at the top.<br>Cell 4: A simple open continuous teal square spiral with 2.5 turns, uniform 3 px stroke.<br>Cell 5: Two opposing 2 px rust sine arcs meet at a short teal central baseline.<br>Cell 6: A small eight-point teal starburst made by crossing two filled squares, center cut out as paper disk.<br>Cell 7: Four elongated teal kite shapes around a small rust center, with shorter diagonal 1 px ticks.<br>Cell 8: One broad geometric bent right arrow with squared tail and a tiny rust circle at the bend.<br>Cell 9: A horizontal divider composed of five touching outlined teal lozenges with ink dots at the two ends.</details> |
-| [embellishments-03.png](embellishments/embellishments-03.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 12 designs | <details><summary>Prompt</summary>Original printer's ornaments for DiaCraft, an engraved ink and warm paper diagram editor. Create an immaculate, textless graphic specimen sheet, landscape aspect 8:5. Precisely FOUR equal columns by THREE equal rows. Each equal rectangular cell has a pure flat warm paper #EFE9DC field with a centered SINGLE small isolated flat geometric embellishment, no surrounding frame or extra elements. Between cells use uniform thin white separators. No outer margin. Give every ornament 15 percent breathing room and make each silhouette easily recognizable; crisp solid geometric fills and simple even-weight linework. Palette restricted to near-black ink #0B0B0C, DiaCraft teal #007A8C, muted rust #AE6549, light mist #C3DCD6 and paper #EFE9DC. Only original nature and print geometry. No lettering, numerals, texture, gradients, shading, captions or real-world marks. Read each of these exact motifs left to right, top to bottom:<br>Row 1, column 1. Two shallow opposing teal arcs taper to the two tips of a horizontal almond. Lay a single rust pearl at the centre. Extend a fine ink rule out from each tip.<br>Row 1, column 2. A long filled teal bridge slab with three equal semicircular openings cut from the bottom edge and a fine ink cap along the top.<br>Row 1, column 3. Four solid squares descending in a diagonal from a large teal square at upper left to a small rust square at lower right. Each chip is separate, aligned square to the page.<br>Row 1, column 4. A vertical pointed-drop outline enclosing a smaller solid teardrop and ending in a short straight black stem beneath it.<br>Row 2, column 1. One downward teal triangle and one upward rust triangle meet at their tips, capped top and bottom by short dark lines.<br>Row 2, column 2. A square checker of nine isolated blocks. Four dark teal squares fill the cardinal neighbors around one small rust square at the center, and the four corner squares are pale mist. Clear paper gutters.<br>Row 2, column 3. A solid teal horizontal crescent like a shallow upturned bowl. Place a small rust disk floating above it. Add two short ink ticks outside the bowl on either side.<br>Row 2, column 4. Two long ink horizontal lines, staggered so their ends project in opposite directions, joined in their central overlap by three short teal vertical struts.<br>Row 3, column 1. Two separate flat teal triangular stone fragments facing one another. Join their facing vertical edges with three short horizontal ink stitches.<br>Row 3, column 2. A bold teal comma-shaped single curled wedge with a pointed taper. One tiny separate ink dot sits just below its point.<br>Row 3, column 3. A low step-shaped pedestal in solid near-black ink supporting three evenly spaced round tokens: two small mist disks and a larger teal disk in the middle.<br>Row 3, column 4. A small horizontal rust rhombus sandwiched between two elongated parallel teal spindle shapes, tapered at both ends, one above and one below.</details> |
-| [embellishments-04.png](embellishments/embellishments-04.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 11 designs | <details><summary>Prompt</summary>Original printer's ornaments for DiaCraft, an engraved ink and warm paper diagram editor. Create an immaculate, textless graphic specimen sheet, landscape aspect 8:5. Precisely FOUR equal columns by THREE equal rows. Each equal rectangular cell has a pure flat warm paper #EFE9DC field with a centered SINGLE small isolated flat geometric embellishment, no surrounding frame or extra elements. Between cells use uniform thin white separators. No outer margin. Give every ornament 15 percent breathing room and make each silhouette easily recognizable; crisp solid geometric fills and simple even-weight linework. Palette restricted to near-black ink #0B0B0C, DiaCraft teal #007A8C, muted rust #AE6549, light mist #C3DCD6 and paper #EFE9DC. Only original nature and print geometry. No lettering, numerals, texture, gradients, shading, captions or real-world marks. Read each of these exact motifs left to right, top to bottom:<br>Row 1, column 1. A single horizontal teal square wave with three rectangular raised crests, resting on an interrupted fine near-black rule extended at both ends.<br>Row 1, column 2. A long diagonal pointed seedpod outline enclosing three separate rust seeds in a diagonal file, with a small short ink stalk at its narrow end.<br>Row 1, column 3. A wide near-black horizontal spine from which seven teal rectangular teeth hang down, tallest at centre and gradually shorter toward the edges.<br>Row 1, column 4. A flat rust trapezoidal keystone flanked by two smaller teal sloping blocks. Thin paper gaps radiate between the three stones.<br>Row 2, column 1. The outline of a square page corner turns into a diagonal fold. Inside the fold sits one small rust triangular wedge and two thin teal parallel diagonal rules.<br>Row 2, column 2. A compact square composed of four equal smaller square tiles, each bearing a single geometric quarter disk. The arcs rotate successively clockwise. Use two teal and two rust quarters.<br>Row 2, column 3. A teal horizontal oval float with two vertical paper-colored cut stripes. A short vertical ink line rises from the top, capped by a small rust disk.<br>Row 2, column 4. A dark thick triangular outline, its lower-right corner intentionally open. A small teal square sits in that opening, separated by two slim gaps.<br>Row 3, column 1. Two offset three-toed tracks, on a diagonal. Each track consists simply of three tapering teal strokes meeting at a short black heel.<br>Row 3, column 2. A horizontal rust spindle wound with a central pack of narrow parallel teal vertical lines. Flare its two ends as symmetrical rust trapezoids.<br>Row 3, column 3. Three unequal upright outlined panes aligned on a single baseline. A teal triangular corner sits in a different corner of each pane. The middle pane is taller.<br>Row 3, column 4. Empty warm paper.</details> |
-
-### Recipes
-
-Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, rust `#AE6549` and ochre `#CCA252`. The ink column lists the target palette for rebuilding the raster specimen. Use the stated primitive proportions and nominal strokes as implementation targets.
 
 | Board | Position | Design | Geometry, fill and line | Inks |
 |---|---|---|---|---|
@@ -308,15 +248,6 @@ Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, 
 
 Each strip carries ten exact sRGB values. The upper strip reads Accent 1 through Accent 6. The lower strip reads light background, dark background, text on light, then text on dark. The small geometric landscape previews the palette. Swatch interiors use their printed hex values.
 
-| File | Pixels | Format | Purpose | Full prompt |
-|---|---|---|---|---|
-| [palettes-01.png](theme-colours/palettes-01.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 12 designs | <details><summary>Prompt</summary>Create twelve original tiny sample illustrations for DiaCraft colour palette strips. Deliver only artwork: one flat sheet of FOUR perfectly equal columns by THREE perfectly equal rows, no outer margins and fine white gutters. 8:5 landscape. Each cell is a miniature geometric nature scene using its listed accent inks and a warm light paper sky. Draw with plain circles and flat sharply bounded polygons; the silhouette should read in a wide low crop. Keep the principal composition in the central horizontal band. No text, codes, characters, swatch rectangles, gradients, frames, reflections, photo textures or real-world marks. Specimens in reading order:<br>1. A tidal pool and three ripples. Accent inks #007A8C #304F59 #76ACA7 #E3B47D #B7664E #77865C and sky #F4EFE3.<br>2. Reeds rising from two flat marsh islands. Accent inks #536D46 #93A553 #D7AD54 #A66845 #638489 #344F55 and sky #F3F1DF.<br>3. A triangular ridge with a low circular sun. Accent inks #A1543B #CA875A #D4AC66 #486E72 #8D9990 #5C4450 and sky #F5EADF.<br>4. Three rain bands over stepped hills. Accent inks #4D638A #8199AC #BEBED0 #836286 #C78868 #50665F and sky #F0EEF2.<br>5. Overlapping dunes and one disk. Accent inks #857443 #B49D5D #C47751 #72856C #487986 #554D42 and sky #F5EEDA.<br>6. Angular cove and a purple moon. Accent inks #675381 #9A7B9F #CB9A94 #639393 #3F7179 #B8A459 and sky #F2EAF0.<br>7. A blocklike ice ridge above a lake. Accent inks #355A78 #5E8596 #90A79F #AEA576 #C57D54 #776A80 and sky #E9EFF1.<br>8. Three pointed leaf silhouettes. Accent inks #63715C #89967A #AA936D #BD7051 #596B83 #775D5C and sky #F0EEE5.<br>9. A rose-colored river in two flanking banks. Accent inks #994F58 #C47975 #D4A66A #647B72 #3E737D #534B65 and sky #F6ECE4.<br>10. A tapered pier with one warm round sun. Accent inks #176C6B #468F79 #84A66F #DFAB50 #BA7554 #566181 and sky #EAF0E2.<br>11. Three layers of fractured horizontal slate. Accent inks #495667 #75808C #9EABAA #CE9F76 #9D6266 #73794F and sky #F1EFEA.<br>12. One ochre wedge of hillside descending to the sea. Accent inks #A46B28 #C79037 #E0B770 #486F74 #668C8C #7B596D and sky #F7EEDE.</details> |
-| [palettes-02.png](theme-colours/palettes-02.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 12 designs | <details><summary>Prompt</summary>Create twelve original tiny sample illustrations for DiaCraft colour palette strips. Deliver only artwork: one flat sheet of FOUR perfectly equal columns by THREE perfectly equal rows, no outer margins and fine white gutters. 8:5 landscape. Each cell is a miniature geometric nature scene using its listed accent inks and a warm light paper sky. Draw with plain circles and flat sharply bounded polygons; the silhouette should read in a wide low crop. Keep the principal composition in the central horizontal band. No text, codes, characters, swatch rectangles, gradients, frames, reflections, photo textures or real-world marks. Specimens in reading order:<br>1. A low dark marshland with three reed blades. Accent inks #365856 #5C8074 #91A48A #D2A357 #9B6566 #5C5D7F and sky #ECF0E6.<br>2. A triangular shard and two snow shelves. Accent inks #3F7893 #71A1AE #ABC8C3 #9D83A4 #B67E69 #67718C and sky #EDF3F2.<br>3. Two ember colored folded parallelograms. Accent inks #9F4D36 #CD6945 #DEA45E #647457 #3F657A #795F74 and sky #F6EBDD.<br>4. Long horizontal river and an island of reeds. Accent inks #527A68 #739B85 #9BB892 #BCA464 #9A694E #536C83 and sky #ECF0E4.<br>5. A shallow indigo ridge and two open chevrons in the sky. Accent inks #545E8B #7A83AC #A0A5C0 #C18179 #B1A668 #5B8785 and sky #EFEDF4.<br>6. A low pier made of rectangles on three posts. Accent inks #98723E #C0955D #D7B786 #497577 #789484 #865E66 and sky #F6F0E2.<br>7. Overlapping plum waves and one circular moon. Accent inks #78516C #A06D82 #C99A91 #698981 #446B75 #B19E64 and sky #F4EBEE.<br>8. Three geometric tree crowns over a slab. Accent inks #616A69 #8D9485 #AAB18C #A78262 #B46756 #4E7080 and sky #F0EFE6.<br>9. A paper-fold sail above a quiet horizon. Accent inks #837764 #B4A085 #D2B998 #5A8583 #526D8A #A36756 and sky #F6F0E7.<br>10. Two flat mist banks with a moss-covered rock. Accent inks #557F76 #7CA197 #A6BFB1 #8A96AD #AD796A #B99F64 and sky #ECF2EC.<br>11. A terracotta arc beside a pale disk. Accent inks #A55D52 #C77D67 #DFA48B #6F8E8B #435D70 #90805A and sky #F7EEE5.<br>12. A dark horizon, a tall teal post and one ochre sun. Accent inks #1B7580 #4D969C #83B9AC #DAB366 #C78155 #696180 and sky #EDF1E8.</details> |
-
-### Recipes
-
-Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, rust `#AE6549` and ochre `#CCA252`. The ink column lists the target palette for rebuilding the raster specimen. Use the stated primitive proportions and nominal strokes as implementation targets.
-
 | Board | Position | Design | Geometry, fill and line | Inks |
 |---|---|---|---|---|
 | [palettes-01](theme-colours/palettes-01.png) | R1 C1 | Brine Ledger | A tidal pool and three ripples. Hard-edged geometry. Six accents #007A8C, #304F59, #76ACA7, #E3B47D, #B7664E, #77865C. Light background #F4EFE3, dark background #182F34, light-theme text #132A2D and dark-theme text #F7F0DF. | `#007A8C` `#304F59` `#76ACA7` `#E3B47D` `#B7664E` `#77865C` `#F4EFE3` `#182F34` `#132A2D` `#F7F0DF` |
@@ -347,18 +278,6 @@ Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, 
 ## Connector line ends and styles
 
 Orient the positive x-axis along the arriving connector and draw the shaft in 2 px ink. Match the shaft attachment point to the marker and rotate with the tangent. Marker dimensions are nominal logical pixels. Dashed arrays alternate on/off run lengths, expressed as multiples of stroke width. The upper specimen joins two nodes at 2 px. The enlarged lower specimen repeats the same array at 3.6 px.
-
-| File | Pixels | Format | Purpose | Full prompt |
-|---|---|---|---|---|
-| [markers-01.png](connector-styles/markers-01.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 12 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing connector line ends. Make an edge-to-edge regular grid of EXACTLY 4 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. In every cell draw ONE horizontal fine ink connector extending from 12% W to 74% W, ending at its RIGHT in the specified endpoint marker. The marker should be enlarged relative to stroke weight so the shape reads clearly. Center vertically. Leave the other end completely plain. No symbols anywhere else in the cell. Use uniform adjoining cells with pale paper backgrounds and thin white grid separators.<br>Cell 1: Narrow filled teal isosceles triangle, length 24 px and height 12 px, shaft meets its flat base.<br>Cell 2: Broad ink filled triangle, span 22 px and length 14 px.<br>Cell 3: Open two-wing teal chevron, two 16 px arms, 3 px stroke, no fill.<br>Cell 4: Concave teal dart with a 6 px notch cut into the tail of a 22 px triangular tip.<br>Cell 5: Solid teal rhombus, long diagonal 26 px and short diagonal 14 px.<br>Cell 6: Open ink rhombus, 22 by 15 px, 2 px edge, center paper.<br>Cell 7: Teal 8 px radius disk just touching the shaft's end.<br>Cell 8: Teal ring, outer radius 9 px and stroke 3 px, paper center.<br>Cell 9: A single 16 by 16 px teal square at the shaft's end.<br>Cell 10: An outlined paper 17 px square, ink contour 2 px.<br>Cell 11: Two perpendicular parallel teal caps, heights 20 and 14 px separated by 6 px.<br>Cell 12: Three unfilled teal prongs radiate right from one junction at angles minus 28, zero and plus 28 degrees; 2.5 px.</details> |
-| [markers-02.png](connector-styles/markers-02.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 9 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing connector line ends. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. In every cell draw ONE horizontal fine ink connector extending from 12% W to 74% W, ending at its RIGHT in the specified endpoint marker. The marker should be enlarged relative to stroke weight so the shape reads clearly. Center vertically. Leave the other end completely plain. No symbols anywhere else in the cell. Use uniform adjoining cells with pale paper backgrounds and thin white grid separators.<br>Cell 1: Single rear-swept upper teal barb joins shaft tip, 18 px at 33 degrees.<br>Cell 2: An ink right triangle below the shaft, 19 px long and 9 px deep, base along shaft.<br>Cell 3: Two successive open arrow chevrons, 12 px long and 16 px tall, 7 px stagger.<br>Cell 4: Teal circle radius 7 px followed by an ink vertical crossbar 16 px high, 5 px gap.<br>Cell 5: Two ink diagonal 2.5 px strokes crossing at their midpoint, each 18 px.<br>Cell 6: One flat perpendicular 3 px teal bar 24 px high at the shaft tip.<br>Cell 7: Open ink right semicircle of radius 10 px with teal center dot, 2 px stroke.<br>Cell 8: One 2.5 px teal J-shaped hook curving back above the shaft, radius 7 px.<br>Cell 9: Two solid teal disks of radii 4 and 8 px, separated by 3 px.</details> |
-| [markers-03.png](connector-styles/markers-03.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 9 designs | <details><summary>Prompt</summary>Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing connector line ends. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. In every cell draw ONE horizontal fine ink connector extending from 12% W to 74% W, ending at its RIGHT in the specified endpoint marker. The marker should be enlarged relative to stroke weight so the shape reads clearly. Center vertically. Leave the other end completely plain. No symbols anywhere else in the cell. Use uniform adjoining cells with pale paper backgrounds and thin white grid separators.<br>Cell 1: Open teal U-shaped squared socket, 16 px tall, 13 px deep, 2.5 px stroke; mouth to the right.<br>Cell 2: Three narrow filled teal triangular leaves radiating right from one junction.<br>Cell 3: Regular ink outline hexagon of radius 10 px with a smaller teal disk at center.<br>Cell 4: A solid teal three-step wedge, 22 px long and 16 px high with straight lower edge.<br>Cell 5: Two small open teal diamonds connected tip to tip, each 14 by 10 px, 2 px edge.<br>Cell 6: A 16 px black perpendicular endbar with two short outward diagonal arms at the top and bottom.<br>Cell 7: Two concentric teal ink rings, radii 9 and 5 px, 1.5 px strokes.<br>Cell 8: One filled teal quarter disk at the right endpoint, radius 15 px with horizontal straight bottom edge.<br>Cell 9: A deep open teal V arrow, 22 px long and 18 px high, with a small rust disk at its point.</details> |
-| [dashes-01.png](connector-styles/dashes-01.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 11 designs | <details><summary>Prompt</summary>Draw an original sheet of minimalist diagram endpoints for DiaCraft. Perfect precision grid of 4 columns and 3 rows on an 8:5 landscape canvas with thin white dividers and a flat warm #efe9dc ground. EACH CELL is an independent sample of a pair of filled simple diagram terminal nodes. Draw one small teal circular source node centered at x=13% of its cell and one small dark ink diamond sink node centered at x=87%, both on the horizontal midpoint. Each node is about 10% of the cell's height and sharply bounded. Between nodes leave completely BLANK paper, ready for separately rendered line patterns. No connectors, writing, letters, numerals, other shapes, shadows or textures. Repeat this identical simple unit at each grid position. Keep entire node shapes comfortably inside their own cell. An exact neutral comparison substrate for testing dashed geometric lines.</details> |
-| [dashes-02.png](connector-styles/dashes-02.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 9 designs | <details><summary>Prompt</summary>Draw an original sheet of minimalist diagram endpoints for DiaCraft. Perfect precision grid of 3 columns and 3 rows on an 8:5 landscape canvas with thin white dividers and a flat warm #efe9dc ground. EACH CELL is an independent sample of a pair of filled simple diagram terminal nodes. Draw one small teal circular source node centered at x=13% of its cell and one small dark ink diamond sink node centered at x=87%, both on the horizontal midpoint. Each node is about 10% of the cell's height and sharply bounded. Between nodes leave completely BLANK paper, ready for separately rendered line patterns. No connectors, writing, letters, numerals, other shapes, shadows or textures. Repeat this identical simple unit at each grid position. Keep entire node shapes comfortably inside their own cell. An exact neutral comparison substrate for testing dashed geometric lines.</details> |
-
-### Recipes
-
-Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, rust `#AE6549` and ochre `#CCA252`. The ink column lists the target palette for rebuilding the raster specimen. Use the stated primitive proportions and nominal strokes as implementation targets.
 
 | Board | Position | Design | Geometry, fill and line | Inks |
 |---|---|---|---|---|
@@ -417,14 +336,6 @@ Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, 
 
 Quayside Folio is the common 400 × 300 frame for all 86 templates. Use paper #EFE9DC, a 2 px ink #0B0B0C perimeter and a 2 px teal #007A8C rule from (12,33) to (387,33). Add a 1 px ink baseline from (12,284) to (387,284), an upper-right ink L from (366,12) to (385,12) to (385,24), and an upper-left teal rectangle, horizontal link and diamond. Put the diagram in the 358 × 228 content window at (21,47), centered with its own aspect ratio. The example name sits outside the 400 × 300 frame.
 
-| File | Pixels | Format | Purpose | Full prompt |
-|---|---|---|---|---|
-| [quayside-folio.png](template-frames/quayside-folio.png) | 1600 × 1000 | RGB PNG | Labelled specimen board for 6 examples | <details><summary>Prompt</summary>Generate one original DiaCraft sheet of six template diagram sketches. Exact 2:1 landscape canvas. THREE equal columns and TWO equal rows. Six separate equal landscapes, no outside margins, 1 px white grid separators. Every cell has a plain warm paper #efe9dc background; every diagram sits in its central 72% with ample identical breathing space. Delicate but very clear flat ink linework, understated teal #007a8c fills, pale sea mist #c3dcd6, one occasional rust #ae6549 accent. The six diagrams are DISTINCT and correctly structured, with crisp orthogonal joins. Row 1 left: simple branching flowchart with three rounded process rectangles and one decision diamond; middle: horizontal three-lane swimlane chart with discrete nodes in the lanes; right: network with five round nodes and a central circular hub. Row 2 left: three-level organizational chart of branching rectangular cards; middle: plan view of four rooms drawn with double-line walls, door openings and quarter-circle door swing arcs; right: a timeline with one long horizontal spine, five circular milestone points, alternating short stems ending in simple solid blocks. NO FRAMES, headers, text, letters, numbers, symbols that resemble writing, signatures, logos, real objects, or shadows. All lettering and frame will be added afterward.</details> |
-
-### Recipes
-
-Shared inks are paper `#EFE9DC`, ink `#0B0B0C`, teal `#007A8C`, mist `#C3DCD6`, rust `#AE6549` and ochre `#CCA252`. The ink column lists the target palette for rebuilding the raster specimen. Use the stated primitive proportions and nominal strokes as implementation targets.
-
 | Board | Position | Design | Geometry, fill and line | Inks |
 |---|---|---|---|---|
 | [quayside-folio](template-frames/quayside-folio.png) | R1 C1 | flowchart | Three rounded rectangles and one diamond with orthogonal connectors and one branch. | `#EFE9DC` `#007A8C` `#C3DCD6` `#0B0B0C` `#AE6549` |
@@ -463,6 +374,265 @@ These differences were seen on the boards on 2026-11-28. The recipe rows above a
 | [callouts-01](callouts/callouts-01.png) R3 C1 | Quay Elbow | A two-segment leader. | The leader has three segments: right, down and right. |
 
 Other proportions on the boards are approximate too. The frame note says that Quayside Folio is the frame for all 86 templates. That number comes from the design handoff, and DiaCraft registered 18 templates on 2026-11-28: the frame goes on the templates the gallery's own catalogue lists, whatever their number, with the coordinates above.
+
+## Generator prompts
+
+This section gives each board's prompt word for word, one line where the prompt had a line break.
+Where two boards share their first paragraph, it is given once.
+Most prompts then list the cells in reading order, each as `Cell N:` and a text.
+Where that text is the geometry cell of the recipe row in the same place, word for word, the record names the rows instead of repeating it.
+
+### folio-a-01, page backgrounds
+
+```text
+Create an original design specimen sheet of twelve page backgrounds for DiaCraft. Wide 8:5 landscape canvas. This is a regular tightly registered contact sheet: FOUR equal columns and THREE equal rows, each cell a flat, edge-to-edge landscape page. Separate the cells only with extremely fine uniform white gutters. NO outer margin, captions, text, numerals, UI, shadows, outlines around tiles or objects. Each page reserves its middle two thirds for diagram content; keep all decoration spare, graphic and near edges. Hard-edge ink forms suitable for rebuilding from simple vector primitives. Warm cream #efe9dc, near-black #0b0b0c, dark teal #007a8c, sea mist #c3dcd6, muted rust #ae6549. Row 1 left to right: a thin teal lintel across the top with a shorter offset rust rule; two parallel vertical bands at the left edge, one black and one teal; a broad pale mist field at the foot capped by a tiny teal line; two opposing solid right triangles at top-left and bottom-right. Row 2: a diamond fragment clipped into the upper right corner with one parallel keyline; low rolling wave at the foot in teal and sea mist; three concentric thin quarter-circle arcs entering from the lower left; an inset border made from two nested hairline rectangles. Row 3: a fine square grid fading out before the upper half; small regularly spaced teal dots confined to the left quarter; very subtle linear mist-to-cream wash from left to right; three stepped teal rectangles forming a low staircase in the lower right. Every mini-page is an intentional distinct usable design. Precise vector-like shapes. No lettering anywhere. No third-party motifs.
+```
+
+### folio-a-02, page backgrounds
+
+```text
+Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing page backgrounds. Make an edge-to-edge regular grid of EXACTLY 4 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Decorate the page edges or background only and preserve a clear writing area.
+```
+
+Cells 1 to 12: the recipe rows R1 C1 to R3 C4, except:
+
+```text
+Cell 9: Five short dark teal rectangles hanging from the upper right edge in a diminishing series.
+```
+
+### folio-a-01 and folio-a-02, borders and titles
+
+The first paragraph of each board:
+
+```text
+Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing borders and titles. Make an edge-to-edge regular grid of EXACTLY 4 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Each little page has a full border inset at least 9% from the cell edges, a clearly blank title slot and a generous empty central writing field.
+```
+
+folio-a-01. Cells 1 to 12: the recipe rows R1 C1 to R3 C4, except:
+
+```text
+Cell 12: Four 3 px near-black short corner bars plus a small stepped teal title block centered at the top.
+```
+
+folio-a-02. Cells 1 to 12: the recipe rows R1 C1 to R3 C4.
+
+### families, org chart style families
+
+```text
+Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing org chart style families. Make an edge-to-edge regular grid of EXACTLY 4 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. EACH cell must show a complete tiny three-level ORGANIZATIONAL TREE, one boss centered at top, two subordinates in the middle row, and one subordinate directly below EACH middle node on the bottom row, for five separate cards per tree. Each tree has thin orthogonal branching connectors. Leave unmistakable space between the three levels. Make each node sufficiently large to recognize its family style. Indicate text placement with one or two short horizontal geometry strokes; any photo placeholder is just an empty geometric outline. Never render human figures. Leave 7% padding inside each cell.
+```
+
+Cells 1 to 12: the recipe rows R1 C1 to R3 C4, except:
+
+```text
+Cell 4: Paper rectangular cards with one offset backing sheet, 1.5 px ink outline, centered text, no photo.
+```
+
+### callouts-01 and callouts-02, callout styles
+
+The first paragraph of each board:
+
+```text
+Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing callout styles. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Center a single isolated generous sample of the specified callout within each cell. Pale paper interior, one readable silhouette and one pointer or attachment. Use no writing, only one or two horizontal blank guide strokes when specified. Leave 10% margin around each design.
+```
+
+callouts-01. Cells 1 to 9: the recipe rows R1 C1 to R3 C3.
+
+callouts-02. Cells 1 to 9: the recipe rows R1 C1 to R3 C3.
+
+### containers-01 and containers-02, container styles
+
+The first paragraph of each board:
+
+```text
+Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing container styles. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Each cell contains ONE wide landscape container frame about 75% of cell width and 56% of cell height, with a header area or other perimeter device. All edges and distinction between frame and header must be visibly preserved. Include only two or three small neutral diagram nodes as understated context in its otherwise clear interior. No fake characters. Leave 9% padding.
+```
+
+containers-01. Cells 1 to 8: the recipe rows R1 C1 to R3 C2.
+
+Then:
+
+```text
+Keep the remaining 1 cells entirely blank cream.
+```
+
+containers-02. Cells 1 to 7: the recipe rows R1 C1 to R3 C1.
+
+Then:
+
+```text
+Keep the remaining 2 cells entirely blank cream.
+```
+
+### data-01 and data-02, data graphic styles
+
+The first paragraph of each board:
+
+```text
+Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing data graphic styles. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. Each cell is a single original miniature data graphic for use inside a diagram shape. Center the graphic generously, with ample free space, clear sample values encoded by geometry and a paper background. No text or numerical labels. Badge designs may use blank ink strokes. Leave 10% safe inset.
+```
+
+data-01. Cells 1 to 8: the recipe rows R1 C1 to R3 C2.
+
+Then:
+
+```text
+Keep the remaining 1 cells entirely blank cream.
+```
+
+data-02. Cells 1 to 8: the recipe rows R1 C1 to R3 C2, except:
+
+```text
+Cell 5: Teal tag with a triangular notch and two short paper strokes indicating text placement.
+```
+
+Then:
+
+```text
+Keep the remaining 1 cells entirely blank cream.
+```
+
+### ornaments-01 and ornaments-02, embellishments
+
+The first paragraph of each board:
+
+```text
+Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing embellishments. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. A restrained printer's specimen. Each cell contains ONE centered isolated ornamental glyph with all strokes visible. Geometric folk print sensibility. Feature strong expressive silhouettes or thin deliberate ornaments. No enclosing card, scenery, symbols from outside sources, or surrounding ornament. Lots of negative space, 14% insets.
+```
+
+ornaments-01. Cells 1 to 9: the recipe rows R1 C1 to R3 C3.
+
+ornaments-02. Cells 1 to 9: the recipe rows R1 C1 to R3 C3, except:
+
+```text
+Cell 1: Two long thin teal rules flank a central stack of three progressively smaller ink rectangles.
+```
+
+### embellishments-03 and embellishments-04, embellishments
+
+The first paragraph of each board:
+
+```text
+Original printer's ornaments for DiaCraft, an engraved ink and warm paper diagram editor. Create an immaculate, textless graphic specimen sheet, landscape aspect 8:5. Precisely FOUR equal columns by THREE equal rows. Each equal rectangular cell has a pure flat warm paper #EFE9DC field with a centered SINGLE small isolated flat geometric embellishment, no surrounding frame or extra elements. Between cells use uniform thin white separators. No outer margin. Give every ornament 15 percent breathing room and make each silhouette easily recognizable; crisp solid geometric fills and simple even-weight linework. Palette restricted to near-black ink #0B0B0C, DiaCraft teal #007A8C, muted rust #AE6549, light mist #C3DCD6 and paper #EFE9DC. Only original nature and print geometry. No lettering, numerals, texture, gradients, shading, captions or real-world marks. Read each of these exact motifs left to right, top to bottom:
+```
+
+Then embellishments-03:
+
+```text
+Row 1, column 1. Two shallow opposing teal arcs taper to the two tips of a horizontal almond. Lay a single rust pearl at the centre. Extend a fine ink rule out from each tip.
+Row 1, column 2. A long filled teal bridge slab with three equal semicircular openings cut from the bottom edge and a fine ink cap along the top.
+Row 1, column 3. Four solid squares descending in a diagonal from a large teal square at upper left to a small rust square at lower right. Each chip is separate, aligned square to the page.
+Row 1, column 4. A vertical pointed-drop outline enclosing a smaller solid teardrop and ending in a short straight black stem beneath it.
+Row 2, column 1. One downward teal triangle and one upward rust triangle meet at their tips, capped top and bottom by short dark lines.
+Row 2, column 2. A square checker of nine isolated blocks. Four dark teal squares fill the cardinal neighbors around one small rust square at the center, and the four corner squares are pale mist. Clear paper gutters.
+Row 2, column 3. A solid teal horizontal crescent like a shallow upturned bowl. Place a small rust disk floating above it. Add two short ink ticks outside the bowl on either side.
+Row 2, column 4. Two long ink horizontal lines, staggered so their ends project in opposite directions, joined in their central overlap by three short teal vertical struts.
+Row 3, column 1. Two separate flat teal triangular stone fragments facing one another. Join their facing vertical edges with three short horizontal ink stitches.
+Row 3, column 2. A bold teal comma-shaped single curled wedge with a pointed taper. One tiny separate ink dot sits just below its point.
+Row 3, column 3. A low step-shaped pedestal in solid near-black ink supporting three evenly spaced round tokens: two small mist disks and a larger teal disk in the middle.
+Row 3, column 4. A small horizontal rust rhombus sandwiched between two elongated parallel teal spindle shapes, tapered at both ends, one above and one below.
+```
+
+Then embellishments-04:
+
+```text
+Row 1, column 1. A single horizontal teal square wave with three rectangular raised crests, resting on an interrupted fine near-black rule extended at both ends.
+Row 1, column 2. A long diagonal pointed seedpod outline enclosing three separate rust seeds in a diagonal file, with a small short ink stalk at its narrow end.
+Row 1, column 3. A wide near-black horizontal spine from which seven teal rectangular teeth hang down, tallest at centre and gradually shorter toward the edges.
+Row 1, column 4. A flat rust trapezoidal keystone flanked by two smaller teal sloping blocks. Thin paper gaps radiate between the three stones.
+Row 2, column 1. The outline of a square page corner turns into a diagonal fold. Inside the fold sits one small rust triangular wedge and two thin teal parallel diagonal rules.
+Row 2, column 2. A compact square composed of four equal smaller square tiles, each bearing a single geometric quarter disk. The arcs rotate successively clockwise. Use two teal and two rust quarters.
+Row 2, column 3. A teal horizontal oval float with two vertical paper-colored cut stripes. A short vertical ink line rises from the top, capped by a small rust disk.
+Row 2, column 4. A dark thick triangular outline, its lower-right corner intentionally open. A small teal square sits in that opening, separated by two slim gaps.
+Row 3, column 1. Two offset three-toed tracks, on a diagonal. Each track consists simply of three tapering teal strokes meeting at a short black heel.
+Row 3, column 2. A horizontal rust spindle wound with a central pack of narrow parallel teal vertical lines. Flare its two ends as symmetrical rust trapezoids.
+Row 3, column 3. Three unequal upright outlined panes aligned on a single baseline. A teal triangular corner sits in a different corner of each pane. The middle pane is taller.
+Row 3, column 4. Empty warm paper.
+```
+
+### palettes-01 and palettes-02, theme colour sets
+
+The first paragraph of each board:
+
+```text
+Create twelve original tiny sample illustrations for DiaCraft colour palette strips. Deliver only artwork: one flat sheet of FOUR perfectly equal columns by THREE perfectly equal rows, no outer margins and fine white gutters. 8:5 landscape. Each cell is a miniature geometric nature scene using its listed accent inks and a warm light paper sky. Draw with plain circles and flat sharply bounded polygons; the silhouette should read in a wide low crop. Keep the principal composition in the central horizontal band. No text, codes, characters, swatch rectangles, gradients, frames, reflections, photo textures or real-world marks. Specimens in reading order:
+```
+
+Then palettes-01:
+
+```text
+1. A tidal pool and three ripples. Accent inks #007A8C #304F59 #76ACA7 #E3B47D #B7664E #77865C and sky #F4EFE3.
+2. Reeds rising from two flat marsh islands. Accent inks #536D46 #93A553 #D7AD54 #A66845 #638489 #344F55 and sky #F3F1DF.
+3. A triangular ridge with a low circular sun. Accent inks #A1543B #CA875A #D4AC66 #486E72 #8D9990 #5C4450 and sky #F5EADF.
+4. Three rain bands over stepped hills. Accent inks #4D638A #8199AC #BEBED0 #836286 #C78868 #50665F and sky #F0EEF2.
+5. Overlapping dunes and one disk. Accent inks #857443 #B49D5D #C47751 #72856C #487986 #554D42 and sky #F5EEDA.
+6. Angular cove and a purple moon. Accent inks #675381 #9A7B9F #CB9A94 #639393 #3F7179 #B8A459 and sky #F2EAF0.
+7. A blocklike ice ridge above a lake. Accent inks #355A78 #5E8596 #90A79F #AEA576 #C57D54 #776A80 and sky #E9EFF1.
+8. Three pointed leaf silhouettes. Accent inks #63715C #89967A #AA936D #BD7051 #596B83 #775D5C and sky #F0EEE5.
+9. A rose-colored river in two flanking banks. Accent inks #994F58 #C47975 #D4A66A #647B72 #3E737D #534B65 and sky #F6ECE4.
+10. A tapered pier with one warm round sun. Accent inks #176C6B #468F79 #84A66F #DFAB50 #BA7554 #566181 and sky #EAF0E2.
+11. Three layers of fractured horizontal slate. Accent inks #495667 #75808C #9EABAA #CE9F76 #9D6266 #73794F and sky #F1EFEA.
+12. One ochre wedge of hillside descending to the sea. Accent inks #A46B28 #C79037 #E0B770 #486F74 #668C8C #7B596D and sky #F7EEDE.
+```
+
+Then palettes-02:
+
+```text
+1. A low dark marshland with three reed blades. Accent inks #365856 #5C8074 #91A48A #D2A357 #9B6566 #5C5D7F and sky #ECF0E6.
+2. A triangular shard and two snow shelves. Accent inks #3F7893 #71A1AE #ABC8C3 #9D83A4 #B67E69 #67718C and sky #EDF3F2.
+3. Two ember colored folded parallelograms. Accent inks #9F4D36 #CD6945 #DEA45E #647457 #3F657A #795F74 and sky #F6EBDD.
+4. Long horizontal river and an island of reeds. Accent inks #527A68 #739B85 #9BB892 #BCA464 #9A694E #536C83 and sky #ECF0E4.
+5. A shallow indigo ridge and two open chevrons in the sky. Accent inks #545E8B #7A83AC #A0A5C0 #C18179 #B1A668 #5B8785 and sky #EFEDF4.
+6. A low pier made of rectangles on three posts. Accent inks #98723E #C0955D #D7B786 #497577 #789484 #865E66 and sky #F6F0E2.
+7. Overlapping plum waves and one circular moon. Accent inks #78516C #A06D82 #C99A91 #698981 #446B75 #B19E64 and sky #F4EBEE.
+8. Three geometric tree crowns over a slab. Accent inks #616A69 #8D9485 #AAB18C #A78262 #B46756 #4E7080 and sky #F0EFE6.
+9. A paper-fold sail above a quiet horizon. Accent inks #837764 #B4A085 #D2B998 #5A8583 #526D8A #A36756 and sky #F6F0E7.
+10. Two flat mist banks with a moss-covered rock. Accent inks #557F76 #7CA197 #A6BFB1 #8A96AD #AD796A #B99F64 and sky #ECF2EC.
+11. A terracotta arc beside a pale disk. Accent inks #A55D52 #C77D67 #DFA48B #6F8E8B #435D70 #90805A and sky #F7EEE5.
+12. A dark horizon, a tall teal post and one ochre sun. Accent inks #1B7580 #4D969C #83B9AC #DAB366 #C78155 #696180 and sky #EDF1E8.
+```
+
+### markers-01, connector line ends and styles
+
+```text
+Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing connector line ends. Make an edge-to-edge regular grid of EXACTLY 4 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. In every cell draw ONE horizontal fine ink connector extending from 12% W to 74% W, ending at its RIGHT in the specified endpoint marker. The marker should be enlarged relative to stroke weight so the shape reads clearly. Center vertically. Leave the other end completely plain. No symbols anywhere else in the cell. Use uniform adjoining cells with pale paper backgrounds and thin white grid separators.
+```
+
+Cells 1 to 12: the recipe rows R1 C1 to R3 C4.
+
+### markers-02 and markers-03, connector line ends and styles
+
+The first paragraph of each board:
+
+```text
+Original graphic design samples for the DiaCraft diagram editor. Produce a precise landscape 8:5 contact sheet showing connector line ends. Make an edge-to-edge regular grid of EXACTLY 3 equal columns by 3 equal rows. Cells are equal rectangles with extremely thin white separator lines, touching canvas edges with no margins. Count carefully in reading order. No captions, letters, numerals, handwriting or pseudo-text anywhere, even on title blocks. Names and captions will be typeset separately. No shadows, texture, logos, decoration outside the designs or surrounding interface. Clear geometric vector-like rendering, immaculate thin lines, solid paper #efe9dc, ink #0b0b0c, teal #007a8c, mist #c3dcd6, rust #ae6549. Each cell is its own landscape specimen. In every cell draw ONE horizontal fine ink connector extending from 12% W to 74% W, ending at its RIGHT in the specified endpoint marker. The marker should be enlarged relative to stroke weight so the shape reads clearly. Center vertically. Leave the other end completely plain. No symbols anywhere else in the cell. Use uniform adjoining cells with pale paper backgrounds and thin white grid separators.
+```
+
+markers-02. Cells 1 to 9: the recipe rows R1 C1 to R3 C3, except:
+
+```text
+Cell 3: Two successive open arrow chevrons, 12 px long and 16 px tall, 7 px stagger.
+```
+
+markers-03. Cells 1 to 9: the recipe rows R1 C1 to R3 C3.
+
+### dashes-01, connector line ends and styles
+
+```text
+Draw an original sheet of minimalist diagram endpoints for DiaCraft. Perfect precision grid of 4 columns and 3 rows on an 8:5 landscape canvas with thin white dividers and a flat warm #efe9dc ground. EACH CELL is an independent sample of a pair of filled simple diagram terminal nodes. Draw one small teal circular source node centered at x=13% of its cell and one small dark ink diamond sink node centered at x=87%, both on the horizontal midpoint. Each node is about 10% of the cell's height and sharply bounded. Between nodes leave completely BLANK paper, ready for separately rendered line patterns. No connectors, writing, letters, numerals, other shapes, shadows or textures. Repeat this identical simple unit at each grid position. Keep entire node shapes comfortably inside their own cell. An exact neutral comparison substrate for testing dashed geometric lines.
+```
+
+### dashes-02, connector line ends and styles
+
+```text
+Draw an original sheet of minimalist diagram endpoints for DiaCraft. Perfect precision grid of 3 columns and 3 rows on an 8:5 landscape canvas with thin white dividers and a flat warm #efe9dc ground. EACH CELL is an independent sample of a pair of filled simple diagram terminal nodes. Draw one small teal circular source node centered at x=13% of its cell and one small dark ink diamond sink node centered at x=87%, both on the horizontal midpoint. Each node is about 10% of the cell's height and sharply bounded. Between nodes leave completely BLANK paper, ready for separately rendered line patterns. No connectors, writing, letters, numerals, other shapes, shadows or textures. Repeat this identical simple unit at each grid position. Keep entire node shapes comfortably inside their own cell. An exact neutral comparison substrate for testing dashed geometric lines.
+```
+
+### quayside-folio, template thumbnail frames
+
+```text
+Generate one original DiaCraft sheet of six template diagram sketches. Exact 2:1 landscape canvas. THREE equal columns and TWO equal rows. Six separate equal landscapes, no outside margins, 1 px white grid separators. Every cell has a plain warm paper #efe9dc background; every diagram sits in its central 72% with ample identical breathing space. Delicate but very clear flat ink linework, understated teal #007a8c fills, pale sea mist #c3dcd6, one occasional rust #ae6549 accent. The six diagrams are DISTINCT and correctly structured, with crisp orthogonal joins. Row 1 left: simple branching flowchart with three rounded process rectangles and one decision diamond; middle: horizontal three-lane swimlane chart with discrete nodes in the lanes; right: network with five round nodes and a central circular hub. Row 2 left: three-level organizational chart of branching rectangular cards; middle: plan view of four rooms drawn with double-line walls, door openings and quarter-circle door swing arcs; right: a timeline with one long horizontal spine, five circular milestone points, alternating short stems ending in simple solid blocks. NO FRAMES, headers, text, letters, numbers, symbols that resemble writing, signatures, logos, real objects, or shadows. All lettering and frame will be added afterward.
+```
 
 ## File record
 

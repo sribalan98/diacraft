@@ -24,6 +24,7 @@ fn compact() -> (diacraft_doc::Document, u32, [u32; 4]) {
     let mut list = Vec::new();
     for (k, (member, part)) in members.iter().zip(["look", "look", "title", "name"]).enumerate() {
         let mut shape = diacraft_doc::Shape::new(*member);
+        shape.master_shape = Some(first + u32::try_from(k).unwrap());
         shape.kind = ShapeType::Shape;
         let sheet = Arc::make_mut(&mut shape.sheet);
         for (cell, value) in [("PinX", "0.5"), ("PinY", "0.25"), ("Width", "0.4"), ("Height", "0.2")] {
@@ -84,6 +85,8 @@ fn belt() -> (diacraft_doc::Document, u32, u32) {
     let field = |formula: &str| {
         let mut fields = diacraft_doc::Section::new("Field", None);
         let mut row = diacraft_doc::Row { ix: Some(0), ..diacraft_doc::Row::default() };
+        row.cells
+            .insert(CellName::new("Value"), diacraft_doc::Cell::with_formula(formula, Some(diacraft_doc::Value::from_text("x"))).with_unit("STR"));
         fields.rows.push(Arc::new(row));
         Arc::new(fields)
     };
@@ -142,6 +145,7 @@ fn a_name_longer_than_a_card_holds_is_refused_in_words() {
 }
 
 proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig { failure_persistence: Some(Box::new(proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"))), ..proptest::prelude::ProptestConfig::default() })]
     #[test]
     fn org_import_places_every_row_with_a_terminating_manager_chain_once(
         parents in prop::collection::vec(0u8..24,1..20)
@@ -150,6 +154,7 @@ proptest! {
             headers: vec!["Employee".into(), "Supervisor".into()],
             rows: parents.iter().enumerate().map(|(i,&p)| {
                 let supervisor = if p == 0 { Cell::Blank } else { Cell::Number(f64::from(p)) };
+                vec![Cell::Number(f64::from(u32::try_from(i+1).unwrap())),supervisor]
             }).collect(),
             blank_formulas: 0,
         };

@@ -1,5 +1,15 @@
+//! A box that holds the path of a file.
+
+use std::sync::Arc;
+
 use diacraft_i18n::tl;
 use egui::{ComboBox, Rect, RichText, TextEdit, Ui, vec2};
+
+use crate::files::chooser::{Answer, Chooser};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
+
+use super::{Held, HeldFile, PATH_MAX};
 
 /// What a path box was asked for in one frame.
 #[derive(Default)]
@@ -14,6 +24,8 @@ pub(crate) struct Asked {
 pub(crate) struct PathBox {
     pub(crate) path: String,
     /// The file the browser holds in memory for `path`.
+    pub(super) held: Option<Held>,
+    pub(super) choosing: Option<Chooser>,
 }
 
 /// The controls a frame of a dialog drew: name, where, and whether each can be used.
@@ -43,6 +55,7 @@ impl PathBox {
         self.path = path;
     }
 
+    pub(super) fn release(&mut self) {
         if let Some((host, path)) = self.held.take() {
             host.release(&path);
         }
@@ -55,6 +68,15 @@ impl PathBox {
 
     /// Takes the answer of a chooser, when it has come. → whether it changed the path.
     pub(crate) fn poll(&mut self) -> Result<bool, String> {
+        let Some(chooser) = self.choosing.as_mut() else { return Ok(false) };
+        let Some(answer) = chooser.take() else { return Ok(false) };
+        let host = chooser.host();
+        self.choosing = None;
+        let path = match answer {
+            Answer::Chosen(path) => path,
+            Answer::Nothing => return Ok(false),
+            Answer::Failed => return Err(chooser_closed().to_owned()),
+        };
         let Some(text) = path.to_str().map(str::to_owned) else { return Err("The name of the chosen file is not valid text.".to_owned()) };
         self.release();
         if let Some(host) = host {
@@ -97,6 +119,11 @@ impl PathBox {
 
 impl Drop for PathBox {
     fn drop(&mut self) {
+        // A chooser still up is left to the window, which lets go of the file it answers with (`files/chooser.rs`).
+        self.release();
+    }
+}
+
 /// What a dialog says when its chooser failed instead of answering: it could not open.
 pub(crate) fn chooser_closed() -> &'static str {
     tl!("The file chooser closed.")
@@ -121,3 +148,4 @@ fn recent_list(ui: &mut Ui, prefix: &str, recent: &[String], seen: &mut Seen) ->
     arrow.inner.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, enabled, "Files used before"));
     seen.push((format!("{prefix}.recent"), arrow.inner.response.rect, enabled));
     chosen
+}

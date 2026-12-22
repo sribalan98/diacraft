@@ -11,8 +11,8 @@ use diacraft_engine::theme::{self, ColorSet};
 use diacraft_opc::{Limits, Package};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::odg_build::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run};
 
 /// The light background and the first accent of Fennel Bank (1102) and of Copper Flake (1103), as the approved rows give them.
@@ -22,6 +22,11 @@ const COPPER: (&str, &str) = ("#f5eadf", "#A1543B");
 // ---- helpers ----------------------------------------------------------------------------------------------------------------------------
 
 /// `tint` of 40 percent on a colour, each channel in linear light: what the first style of Tidepool's first variant fills with.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a channel is rounded and clamped to 0 to 255 and the test's colour is six hex digits"
+)]
 fn pale(hex: &str) -> String {
     let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
     let channel = |c: u8| {
@@ -60,7 +65,8 @@ fn themed(variant: u8) -> (Session, u32) {
 fn add_page(s: &mut Session, name: &str) -> (u32, u32) {
     run(s, "page.add", json!({"name": name}));
     let page = doc(s).pages.iter().next_back().unwrap().id;
-    let shape = run(s, "shape.drop", json!({"master": "rectangle", "page": page, "x": 3.0, "y": 4.0}))["id"].as_u64().unwrap() as u32;
+    let shape =
+        u32::try_from(run(s, "shape.drop", json!({"master": "rectangle", "page": page, "x": 3.0, "y": 4.0}))["id"].as_u64().unwrap()).unwrap();
     (page, shape)
 }
 

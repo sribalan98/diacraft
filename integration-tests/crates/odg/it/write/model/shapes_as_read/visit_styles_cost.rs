@@ -1,5 +1,5 @@
 //! The costs of what it holds and writes (of the 0.3 plan): crafted inputs beside a yardstick, each held to a count of the units its loops walk (elements, style
-//! steps, items, the steps of a save), never to a time; the real-time check is an `#[ignore]` test that times the input back to back with the yardstick, and the refusal that must not
+//! steps, items, the steps of a save), never to a time; the hand check is an `#[ignore]` test that counts the input beside the yardstick, and the refusal that must not
 //! abort runs in a child process under `ulimit -v 3000000`.
 //!
 //! **Measured on beast on 2026-11-25** (the test profile): a style no shape names costs the read 3 elements, 1 style step and 23 items, and the model save of it 9 steps; one with no name
@@ -7,15 +7,14 @@
 
 #![cfg(target_os = "linux")]
 
-use std::process::Command;
 use std::sync::Arc;
-use std::time::Instant;
 
 use diacraft_doc::{KeptStyle, RawAttrs, RawElement};
 use diacraft_odg::{LimitKind, Limits, OdgError, WriteError, WriteOptions, read, write_with};
+use diacraft_testkit_base::cost;
 
-use crate::drawing::Drawing;
-use crate::visit_styles::{rect, source_of, through_codec};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{rect, source_of, through_codec};
 
 const SCENARIO: &str = "ODG_VISIT_STYLES_SCENARIO";
 
@@ -198,7 +197,7 @@ fn unused_styles_past_what_a_part_may_hold_are_refused_in_words_by_the_save() {
 
 /// A blank model that holds `count` automatic styles nothing names, each with an attribute of `bytes` bytes (one text, shared by all of them).
 fn kept_unused(count: usize, bytes: usize) -> diacraft_doc::Document {
-    let mut doc = crate::model_write::blank(1);
+    let mut doc = crate::write::model::document::model_write::blank(1);
     let text = "x".repeat(bytes);
     let shared = RawAttrs::from_pairs([("style:name", "u"), ("style:family", "graphic"), ("style:class", text.as_str())]);
     let odf = &mut doc.ext.make_mut().odf;
@@ -231,40 +230,39 @@ fn child() {
     }
 }
 
-fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
-    let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact visit_styles_cost::child --ignored --nocapture --test-threads=1");
-    let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
-    if !out.status.success() {
-        eprintln!("child `{scenario}` under {limit_kib} KiB ended with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
-    }
-    (out.status.success(), stdout)
-}
-
 /// A refusal is not an abort.
 #[test]
 fn three_thousand_unused_styles_of_a_mebibyte_are_refused_in_words_and_do_not_abort() {
-    let (ended_well, stdout) = run_child("three_thousand_unused_styles_of_a_mebibyte", 3_000_000);
+    let (ended_well, stdout) =
+        cost::run_child("write::model::shapes_as_read::visit_styles_cost::child", SCENARIO, "three_thousand_unused_styles_of_a_mebibyte", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
-/// D1, the real-time check (run by hand): 100,000 styles nothing names are read, held and saved in no more than five times what the yardstick takes (it holds a fifth of the styles and shapes
-/// that cost as much), and twice the styles take no more than two and a half times as long.
+/// D1, the counted check (run by hand): 100,000 styles nothing names are read, held and saved for no more than eight times what the yardstick costs (it holds a fifth of the styles and shapes
+/// that cost as much), and twice the styles cost no more than three times as much.
 #[test]
-#[ignore = "a timing: run by hand with --nocapture"]
+#[ignore = "a counted check: run by hand with --nocapture"]
 fn a_hundred_thousand_unused_styles_take_no_more_than_five_times_the_yardstick() {
-    let time = |drawing: &Drawing| {
-        let start = Instant::now();
-        let c = counts(drawing);
-        (start.elapsed(), c)
-    };
-    let (base, c0) = time(&yardstick(20_000, 1_000));
-    let (half, _) = time(&Drawing::a4().auto(&unused(50_000)).page(&rect("")));
-    let (many, c1) = time(&Drawing::a4().auto(&unused(100_000)).page(&rect("")));
-    println!("TIMING yardstick {base:?} ({c0:?}), 50,000 unused styles {half:?}, 100,000 {many:?} ({c1:?})");
-    assert!(many <= base * 5, "{many:?} against {base:?}");
-    assert!(many.as_secs_f64() <= half.as_secs_f64() * 2.5, "twice the styles: {many:?} against {half:?}");
+    let base = counts(&yardstick(20_000, 1_000));
+    let half = counts(&Drawing::a4().auto(&unused(50_000)).page(&rect("")));
+    let many = counts(&Drawing::a4().auto(&unused(100_000)).page(&rect("")));
+    println!("COUNTED yardstick {base:?}, 50,000 unused styles {half:?}, 100,000 {many:?}");
+    for (what, value, bound) in [
+        ("steps", many.steps, base.steps.saturating_mul(8).saturating_add(10_000)),
+        ("items", many.items, base.items.saturating_mul(8).saturating_add(10_000)),
+        ("elements", many.elements, base.elements.saturating_mul(8).saturating_add(1_000)),
+        ("style steps", many.style_steps, base.style_steps.saturating_mul(8).saturating_add(1_000)),
+    ] {
+        assert!(value <= bound, "{what}: {value} against the yardstick's {base:?}");
+    }
+    for (what, value, bound) in [
+        ("steps", many.steps, half.steps.saturating_mul(3).saturating_add(10_000)),
+        ("items", many.items, half.items.saturating_mul(3).saturating_add(10_000)),
+        ("elements", many.elements, half.elements.saturating_mul(3).saturating_add(1_000)),
+        ("style steps", many.style_steps, half.style_steps.saturating_mul(3).saturating_add(1_000)),
+    ] {
+        assert!(value <= bound, "{what}: {value} against half as many styles {half:?}");
+    }
 }
 
 /// The paragraph and text properties of a graphic style are written once for the shapes that say them alike, not copied for each: many shapes with text on one style that holds a

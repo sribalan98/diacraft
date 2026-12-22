@@ -10,6 +10,7 @@ use diacraft_odg::{Limits, read};
 use diacraft_render::{Renderer, View};
 
 const DRAWING: &str = "application/vnd.oasis.opendocument.graphics";
+
 const NS: &str = concat!(
     r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" "#,
     r#"xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" "#,
@@ -53,6 +54,8 @@ impl Pixels {
         let p = self.at(x, y);
         p[3] == 0 || (p[0] > 245 && p[1] > 245 && p[2] > 245)
     }
+}
+
 /// A drawing of one 4 cm by 3 cm page holding `shapes`, every shape on the automatic style `red` (a red fill and no line) unless it names
 /// another.
 fn drawing(shapes: &str) -> Vec<u8> {
@@ -71,8 +74,6 @@ fn drawing(shapes: &str) -> Vec<u8> {
     w.add("styles.xml", styles.as_bytes(), Method::Deflated).unwrap();
     w.add("META-INF/manifest.xml", manifest.as_bytes(), Method::Deflated).unwrap();
     w.finish().unwrap()
-}
-
 }
 
 fn render(shapes: &str) -> Pixels {

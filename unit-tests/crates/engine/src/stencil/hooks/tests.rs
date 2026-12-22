@@ -2,8 +2,6 @@
 //! catalogue reading its tables alone ([`catalogue::with_tables`]), for every master and, where units count, in both. The data a hook keeps of its own is held to the family's table it stands
 //! for, master by master, and its size is printed.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Value, json};
@@ -95,48 +93,48 @@ fn demand14_a_drop_reads_of_the_registry_what_it_read_of_the_tables() {
 fn demand14_the_hooks_own_data_is_the_families_data() {
     let (mut arms, mut evidence_markers, mut widths, mut ducts, mut valves, mut aids, mut positions) = (Vec::new(), 0, Vec::new(), 0, 0, 0, 0);
     for spec in all_masters() {
-        let places = family_network::arm_places(spec.id);
+        let places = family_network::fixtures::arm_places(spec.id);
         if !places.is_empty() {
             assert_eq!(places, (0..places.len()).collect::<Vec<_>>(), "{}: the arms are the first handles", spec.id);
             arms.push((spec.id, places.len()));
         }
-        assert_eq!(evidence::measures(spec.id), family_maps_building::measures(spec), "{}", spec.id);
+        assert_eq!(evidence::measures(spec.id), family_maps_building::fixtures::measures(spec), "{}", spec.id);
         evidence_markers += usize::from(evidence::measures(spec.id));
-        if let Some((xcon, ycon)) = family_maps_site::width_handle(spec) {
+        if let Some((xcon, ycon)) = family_maps_site::fixtures::width_handle(spec) {
             widths.push((spec.id, xcon, ycon));
         }
         let ties = duct_join::ties(spec.id).map(<[&str]>::to_vec);
-        assert_eq!(ties, family_maps_services::joining_ties(spec), "{}", spec.id);
+        assert_eq!(ties, family_maps_services::fixtures::joining_ties(spec), "{}", spec.id);
         ducts += usize::from(ties.is_some());
         let ports = pipe_split::ports(spec);
         assert_eq!(ports, catalogue::with_tables(|| pipe_split::ports(spec)), "{}", spec.id);
         valves += usize::from(ports.is_some());
-        assert_eq!(fields::has_fields(spec.id), family_drawing_aids::holds_facts(spec), "{}", spec.id);
+        assert_eq!(fields::has_fields(spec.id), family_drawing_aids::fixtures::holds_facts(spec), "{}", spec.id);
         aids += usize::from(fields::has_fields(spec.id));
-        assert_eq!(family_of(spec), family_business_org::tables_of(spec), "{}", spec.id);
+        assert_eq!(family_of(spec), family_business_org::fixtures::tables_of(spec), "{}", spec.id);
         positions += usize::from(family_of(spec).is_some());
     }
     let sorted = |mut list: Vec<(&'static str, usize)>| {
         list.sort_unstable();
         list
     };
-    assert_eq!(sorted(arms), sorted(arms::table().to_vec()));
-    let mut table = road_width::table().to_vec();
+    assert_eq!(sorted(arms), sorted(arms::tests::table().to_vec()));
+    let mut table = road_width::tests::table().to_vec();
     table.sort_unstable();
     widths.sort_unstable();
     assert_eq!(widths, table);
     assert_eq!((evidence_markers, ducts, positions), (31, 16, 156));
     assert!(valves > 0 && aids > 100, "{valves} valves, {aids} Drawing Aids masters");
     for (name, bytes) in [
-        ("arms", arms::table_bytes()),
-        ("Blocks listing", blocks::table_bytes()),
-        ("ducts", duct_join::table_bytes()),
-        ("evidence markers", evidence::table_bytes()),
-        ("Drawing Aids", fields::table_bytes()),
-        ("road widths", road_width::table_bytes()),
-        ("org chart dressing", org::TABLE_BYTES),
-        ("topic looks", topics::TABLE_BYTES),
-        ("notation kinds", kinds::RECORD_BYTES * HANDLERS.iter().filter(|h| is_notation_kind(h.key)).count()),
+        ("arms", arms::tests::table_bytes()),
+        ("Blocks listing", blocks::tests::table_bytes()),
+        ("ducts", duct_join::tests::table_bytes()),
+        ("evidence markers", evidence::tests::table_bytes()),
+        ("Drawing Aids", fields::tests::table_bytes()),
+        ("road widths", road_width::tests::table_bytes()),
+        ("org chart dressing", org::tests::TABLE_BYTES),
+        ("topic looks", topics::tests::TABLE_BYTES),
+        ("notation kinds", kinds::tests::RECORD_BYTES * HANDLERS.iter().filter(|h| is_notation_kind(h.key)).count()),
         ("handler lists", size_of_val(HANDLERS) + size_of_val(MAKERS)),
     ] {
         println!("hook data: {name}: {bytes} bytes");
@@ -252,9 +250,9 @@ fn has_drag_law(id: &str) -> bool {
     );
     bar || charts::round_chart(id).is_some()
         || id.starts_with("pictogram.")
-        || arms::table().iter().any(|(of, _)| *of == id)
+        || arms::tests::table().iter().any(|(of, _)| *of == id)
         || evidence::measures(id)
-        || road_width::table().iter().any(|(of, ..)| *of == id)
+        || road_width::tests::table().iter().any(|(of, ..)| *of == id)
         || (id.starts_with("legend.") && id != "legend.legend")
         || todo::fills_on_drop(id)
         || uml_lists::resizes_by_handle(id)
@@ -266,7 +264,7 @@ fn has_drag_law(id: &str) -> bool {
 fn dragged(stencil: &str, spec: &MasterSpec, units: &str, handle: usize, end: usize) -> Option<(Value, Document)> {
     let (mut session, page, id) = dropped(stencil, spec, units)?;
     // A road's width handle shows only while the road is Custom.
-    if road_width::table().iter().any(|(of, ..)| *of == spec.id) {
+    if road_width::tests::table().iter().any(|(of, ..)| *of == spec.id) {
         session.execute("shape.run_action", &json!({ "page": page, "id": id, "row": "Custom" })).ok()?;
     }
     let rectangle = session.execute("shape.drop", &json!({ "master": "rectangle", "page": page, "x": 9.0, "y": 8.0 })).ok()?;

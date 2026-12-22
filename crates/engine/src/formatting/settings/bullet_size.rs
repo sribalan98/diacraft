@@ -1,3 +1,7 @@
+//! The size of a bullet (`BulletFontSize`): a share of the paragraph's first character, or a size in points.
+
+use super::{MAX_SHARE_PERCENT, MAX_TEXT_INCHES};
+use crate::draw::Problem;
 
 /// The size of a bullet (`BulletFontSize`): a share of the paragraph's first character, or a size in points.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -26,6 +30,7 @@ impl BulletSize {
         }
     }
 
+    pub(super) fn check(self) -> Result<(), Problem> {
         match self {
             BulletSize::Percent(p) if !(p.is_finite() && p > 0.0 && p <= MAX_SHARE_PERCENT) => {
                 Err(Problem::bad(format!("`bullet_size` must be more than 0 and at most {MAX_SHARE_PERCENT} percent")))
@@ -37,4 +42,3 @@ impl BulletSize {
         }
     }
 }
-

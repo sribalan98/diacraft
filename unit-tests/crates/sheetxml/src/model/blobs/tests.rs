@@ -2,6 +2,8 @@
 
 use super::*;
 
+use crate::model::BUCKET_MAX;
+
 /// How many times two byte strings were compared, and how many bytes the left sides held.
 #[derive(Default)]
 struct Compared {
@@ -33,7 +35,6 @@ fn copy_of(bytes: &Arc<[u8]>) -> Arc<[u8]> {
 fn expected_calls(n: u32) -> u64 {
     let cap = u32::try_from(BUCKET_MAX).unwrap();
     (0..n).map(|i| u64::from(i.min(cap))).sum()
-}
 }
 
 #[test]

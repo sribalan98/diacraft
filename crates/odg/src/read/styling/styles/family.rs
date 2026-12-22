@@ -1,3 +1,5 @@
+//! The style families the reader maps.
+
 /// The style families the reader maps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Family {
@@ -7,6 +9,7 @@ pub(crate) enum Family {
 }
 
 impl Family {
+    pub(super) fn of(word: &str) -> Option<Family> {
         match word {
             "graphic" => Some(Family::Graphic),
             "paragraph" => Some(Family::Paragraph),
@@ -15,4 +18,3 @@ impl Family {
         }
     }
 }
-

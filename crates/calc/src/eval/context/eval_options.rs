@@ -1,3 +1,4 @@
+//! Options of an evaluation.
 
 /// How an operand that is another cell is read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,8 +31,13 @@ pub struct FileInfo {
 /// What a `SETF` does when its cell is worked out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum SetfMode {
+    /// **The documented behaviour, and the default** (documented behaviour wins): the call is 0, and the formula it
     /// writes is queued with its target. The evaluator holds the document and changes none, so **the commit that worked the cell out makes the writes**, in the
     /// order the calls were reached, and works out again the cells that read what they wrote (`commit.rs`), within the loop and work budgets
+    /// ([`MAX_SETF_WRITES`](crate::rules::MAX_SETF_WRITES), [`MAX_SETF_ROUNDS`](crate::rules::MAX_SETF_ROUNDS) and the commit's own [`Budget`](crate::Budget)).
+    #[default]
+    Perform,
+    /// **Working formulas out never writes.** The call is 0 whatever its target says, and nothing is queued: the oracle and the work before an edit take it.
     Inert,
 }
 
@@ -45,6 +51,7 @@ pub struct EvalOptions {
     pub rand_seed: u64,
     /// The faces `TEXTWIDTH` and `TEXTHEIGHT` measure with: the machine's, given by the caller. `None` measures with the bundled faces, which are
     /// the same on every machine (`fn_measure.rs`).
+    pub fonts: Option<crate::functions::measure::Fonts>,
     /// What a `SETF` does: [`SetfMode::Perform`] by default. The comparison with a file's saved values ([`recalc_all`](crate::recalc_all) and its kin) and
     /// the work of the document before an edit take [`SetfMode::Inert`] whatever this says: they write nothing.
     pub setf: SetfMode,
@@ -66,4 +73,3 @@ impl Default for EvalOptions {
         }
     }
 }
-

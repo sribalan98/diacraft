@@ -1,3 +1,6 @@
+//! What a glyph's outline is.
+
+use kurbo::{BezPath, CubicBez, Line, ParamCurve, ParamCurveArea, ParamCurveDeriv, PathEl, PathSeg, Point, QuadBez, Shape as _, Vec2};
 
 /// The least area, in square font units, one contour must enclose for its glyph to put ink on the page ([`Outline::has_ink`]). A contour of
 /// one point, of two, or of points on one line encloses none, and a renderer fills it with nothing. A sixty-fourth of a square font unit,
@@ -23,6 +26,9 @@ pub enum Outline {
     Broken,
 }
 
+impl Outline {
+    /// Does the outline put ink on the page: is it drawn, with at least one contour that encloses an area (`MIN_INK_AREA`) or that a
+    /// nonzero fill paints though its signed area is none (`winds_round_a_place`: a bow-tie's two lobes turn opposite ways)? A colour emoji
     /// face on a Mac keeps, beside each picture, an outline of two contours of one point each at the corners of the glyph's box, to give the
     /// glyph its box: that path is not empty, and it draws nothing. Blank and broken outlines have no ink.
     pub fn has_ink(&self) -> bool {
@@ -108,6 +114,7 @@ fn painted_beside(contour: &mut Vec<PathEl>, edges_left: &mut usize) -> bool {
 }
 
 /// Calls `each` with the signed area of each contour of `path` in turn, a contour left open being closed by a line to its start, until it
+/// answers `false`. The path's own bounds hold its length (`MAX_PATH_ELEMENTS` of `path_pen`) and its points (`MAX_COORD`), so the sums are finite.
 fn contour_areas_of(path: &BezPath, mut each: impl FnMut(f64) -> bool) {
     let (mut start, mut at, mut area, mut open) = (Point::ZERO, Point::ZERO, 0.0f64, false);
     for el in path.elements() {
@@ -142,4 +149,3 @@ fn contour_areas_of(path: &BezPath, mut each: impl FnMut(f64) -> bool) {
         each(area + Line::new(at, start).signed_area());
     }
 }
-

@@ -12,10 +12,10 @@ use std::sync::Arc;
 
 use diacraft_doc::{CellAddr, Comments, Document, FormulaSlot, Master, RawAttrs, Section, SectionKey, Shape, ShapeList, SharedVec, Sheet, Value};
 
-use super::bring::unique_id_for;
-use super::{bring_shapes, guid_key, unique};
 use crate::draw::{Clipboard, PasteRoute, Placement, Problem, carry_layers, paste_shapes};
 use crate::master_window::{WINDOW_PAGE, plain_window};
+use crate::stencil::bring::unique_id_for;
+use crate::stencil::{bring_shapes, guid_key, unique};
 use crate::text::shown;
 use crate::theme::{SELECTORS, carry_parts};
 
@@ -63,7 +63,7 @@ impl Scratch {
             .map(|name| shown(name, MOST_SHOWN))
     }
 
-    /// The places, in the document of the shapes, of the masters the copy is made of when it holds nothing but instances that hold nothing but their place, one for each master and in order
+    /// The places, in the document of the shapes, of the masters the copy is made of when it holds nothing but instances that hold nothing but their place, one for each master and in order.
     /// `None` when any shape is more than that, and for a copy of no shape.
     pub(crate) fn plain_masters(&self) -> Option<Vec<usize>> {
         let tops = self.tops();
@@ -307,4 +307,5 @@ fn only_its_place(shape: &Shape, of: Option<&Shape>, cells: &[&str]) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/store/master_add/tests.rs"]
 mod tests;

@@ -8,6 +8,11 @@
 //! * Our rule: DiaCraft's own drawing is made on a 24 by 24 grid, y down as a person draws it, with the set's stroke
 //!   of 2 units, round ends and joins, and turned into the same shares ([`Pen`]).
 
+mod pen;
+
+pub(in crate::stencil) use pen::Pen;
+
+use crate::iconset::{IconDef, IconPath, IconSeg};
 
 /// The side of the grid DiaCraft's own drawings are made on, and the width of their stroke on it: the Tabler set's.
 pub(in crate::stencil) const GRID: f64 = 24.0;
@@ -142,3 +147,6 @@ fn share((x, y): (f64, f64)) -> (f64, f64) {
     (x / GRID, 1.0 - y / GRID)
 }
 
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_icons/art/tests.rs"]
+mod tests;

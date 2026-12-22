@@ -1,3 +1,9 @@
+//! A relationships part as a map from `Id` to the row, the first row winning (as `Rels::get` does, and as the package's own warning says).
+
+use std::collections::HashMap;
+
+use diacraft_opc::{Rel, Rels};
+
 /// A relationships part as a map from `Id` to the row, the first row winning (as `Rels::get` does, and as the package's own warning says). The rows are kept
 /// in the order of the file as well, whole, for the reader that holds the ones no field of the model says (`held.rs`).
 pub(crate) struct RelMap {
@@ -24,4 +30,3 @@ impl RelMap {
         &self.rows
     }
 }
-

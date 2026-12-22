@@ -1,10 +1,24 @@
+//! The eye and the turn: what projects a point of the solid.
+
+use kurbo::{Affine, Point};
+
+use super::{Homography, NEAR, Placement, Site, SolidLook};
 
 /// The eye and the turn: what projects a point of the solid.
+///
+/// The eye is on the view axis through the shape's pin, in front of it, where the sphere about the pin that holds the shape's frame and
+/// its depth fills the field of view: the sphere's radius over the sine of half the field. A point `(u, v, z)` inches from the pin, `z`
+/// toward the viewer, is turned about the pin and seen at its turned `x` and `y` times `eye / (eye - z)`.
+pub(super) struct Camera {
+    /// The eye's distance in front of the pin, in inches.
+    pub(super) eye: f64,
+    pub(super) turn: [[f64; 3]; 3],
 }
 
 impl Camera {
     /// The camera of a turn whose frame goes `reach` inches from the pin, in a field of view of twice `half` radians; `Err` when the solid cannot be
     /// seen from it.
+    pub(super) fn new(look: &SolidLook, half: f64, reach: f64) -> Result<Camera, String> {
         if !look.turn.iter().flatten().all(|v| v.is_finite()) {
             return Err("its turn is not one DiaCraft can build".to_owned());
         }
@@ -30,11 +44,13 @@ impl Camera {
     }
 
     /// The point `(u, v, z)` turned about the pin: in view space, x right, y up, z toward the viewer.
+    pub(super) fn view(&self, u: f64, v: f64, z: f64) -> [f64; 3] {
         let t = &self.turn;
         [t[0][0] * u + t[0][1] * v + t[0][2] * z, t[1][0] * u + t[1][1] * v + t[1][2] * z, t[2][0] * u + t[2][1] * v + t[2][2] * z]
     }
 
     /// Where a point of view space is seen from the pin; `None` when it is too near the eye.
+    pub(super) fn seen(&self, p: [f64; 3]) -> Option<Point> {
         let gap = self.eye - p[2];
         if !(gap >= NEAR * self.eye && gap.is_finite()) {
             return None;
@@ -45,6 +61,7 @@ impl Camera {
     }
 
     /// The map of the plane at height `z` about `pin`.
+    pub(super) fn homography(&self, pin: Point, z: f64) -> Homography {
         let (e, t) = (self.eye, &self.turn);
         Homography {
             pin,
@@ -54,6 +71,7 @@ impl Camera {
     }
 
     /// Where the front face goes: the homography, and the straight map that fits it best at the middle of the frame.
+    pub(super) fn placement(&self, look: &SolidLook, site: &Site) -> Result<Placement, String> {
         let warp = self.homography(site.pin, look.front);
         let at = site.centre;
         let step = (site.reach * 1.0e-3).max(1.0e-6);
@@ -77,3 +95,6 @@ impl Camera {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/render/src/painting/effects/three_d/perspective/camera/tests.rs"]
+mod tests;

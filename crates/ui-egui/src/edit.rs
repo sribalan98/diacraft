@@ -1,89 +1,67 @@
 //! Drawing with the mouse and keyboard: the Pointer Tool and the Connector tool on the drawing area, the selection and its handles, the
 //! Shapes window's tiles dropped on the page, text edited in place.
 //!
-//! **Every change is a command.** The window never edits the document itself: a drop is `shape.drop`, the end of a drag is
-//! `shape.move`, `shape.resize`, `connector.add` or `connector.reconnect`, Delete is `shape.delete`, an edit of text is
-//! `shape.set_text` (`docs/editing-commands.md`). Each is one undo step, so the toolbar's Undo and Ctrl+Z cover all of it.
-//!
-//! **A drag is drawn at once and committed on release.** While the pointer is down the window paints a light preview of the moving
-//! shapes' outlines over the last picture and sends nothing; the one command goes on release. The render worker then draws a new
-//! picture, and until it arrives the preview stays where the shapes now are, so nothing jumps back for a moment.
-//!
-//! **What the pointer meets comes from the model** (`scene.rs`): the shapes' frames and geometry, not the picture. Selection lives
-//! here and not in the document (`docs/editing-commands.md`: "selection stays in the window").
-//!
-//! Choices no specification settles are marked `Assumed` in the code and listed in the task's report.
+//! **Every change is a command** (`docs/commands/README.md`), one undo step each, so Undo and Ctrl+Z cover all of it; the selection lives
+//! here and not in the document. **A drag is drawn at once and committed on release**: while the button is down the window paints a light
+//! preview over the last picture and sends nothing, and the preview stays where the shapes now are until the render worker's new picture
+//! arrives, so nothing jumps back. **What the pointer meets comes from the model** (`scene`), not the picture. The parts: `drags` (a drag
+//! and where it lands), `handles` (the pin, control handles, callouts, the text block), `connectors`, `drawing` (the drawing tools, Edit
+//! Points, tiles), `typing` (text in place), `overlay` (what is painted over the picture), `keyboard`, and `geom` and `cx` for geometry.
 
-pub mod autoconnect;
-mod bidi_text;
-mod block;
-mod callout;
-mod conn_edges;
-mod controls;
-mod draw;
-mod extend;
-mod finger;
 pub mod geom;
-mod gesture;
-mod group_drag;
-mod group_text;
-mod guides;
-pub(crate) mod keyboard_menu;
-mod keys;
-mod legs;
-pub mod list_place;
-mod paint;
-mod pin;
-mod points;
-mod region;
-pub(crate) mod reopen;
 pub mod scene;
-mod select_look;
-mod set_stretch;
-pub mod snapping;
-mod text;
-mod text_copy;
-mod text_menu;
-mod text_view;
-pub(crate) mod tiles;
 
-pub(crate) use finger::TapDo;
-pub(crate) use text_menu::text_area_id;
+pub(crate) mod connectors;
+mod cx;
+pub(crate) mod drags;
+pub(crate) mod drawing;
+mod handles;
+pub(crate) mod keyboard;
+mod overlay;
+mod phases;
+mod tool;
+pub(crate) mod typing;
 
-use egui::{Pos2, Rect, Ui};
+pub use self::connectors::autoconnect;
+pub use self::connectors::conn_edges::MAX_WINDOW_SHAPES;
+pub use self::drags::snapping;
+pub use self::drawing::list_place;
+pub use self::handles::block::ShownBlock;
+pub use self::overlay::paint::MAX_POINTS_MARKED;
+pub use self::typing::text::{plain_text, shape_text};
+pub use cx::Cx;
+pub use tool::Tool;
+
+pub(crate) use self::drawing::tiles::TileDrag;
+pub(crate) use drags::finger::TapDo;
+pub(crate) use typing::text_menu::text_area_id;
+
+use egui::{Pos2, Ui};
 use serde_json::{Value, json};
 
 use diacraft_units::Unit;
 
+pub(crate) use self::connectors::conn_edges::min_gap_range;
+pub(crate) use self::drawing::draw::tool_of_command;
 use self::geom::P;
 use self::scene::{Item, Scene};
+pub(crate) use self::typing::text::is_storable;
 use crate::app::DiacraftApp;
-use crate::help::ScreenTips as _;
-
-pub use self::block::ShownBlock;
-pub(crate) use self::conn_edges::min_gap_range;
-pub use self::conn_edges::{MAX_WINDOW_EDGES, MAX_WINDOW_SHAPES, PointsView};
-pub(crate) use self::draw::tool_of_command;
-pub use self::paint::MAX_POINTS_MARKED;
-pub(crate) use self::text::is_storable;
-pub use self::text::{plain_text, shape_text};
-pub use self::tiles::TileDrag;
 
 /// How far, in points, the pointer must move with the button down before a press becomes a drag.
-pub const DRAG_START: f32 = 4.0;
+pub(crate) const DRAG_START: f32 = 4.0;
 /// How near, in points, the pointer must be to a line to hit it.
-pub const HIT_REACH: f32 = 5.0;
+pub(crate) const HIT_REACH: f32 = 5.0;
 /// How near, in points, to a handle or the end of a connector to take hold of it.
-pub const HANDLE_REACH: f32 = 8.0;
+pub(crate) const HANDLE_REACH: f32 = 8.0;
 /// How near, in points, to a connection point to be glued to it.
-pub const POINT_REACH: f32 = 10.0;
+pub(crate) const POINT_REACH: f32 = 10.0;
 /// The least a side of a shape can be made by dragging a handle, in inches.
-pub const LEAST_SIZE: f64 = 0.1;
+pub(crate) const LEAST_SIZE: f64 = 0.1;
 /// How long a preview of a finished edit is kept waiting for the picture that shows it. After this the picture is trusted to be late and
 /// the preview goes.
 const PREVIEW_PATIENCE: std::time::Duration = std::time::Duration::from_millis(1500);
 
-    pub fn screen_at(&self, p: P) -> Pos2 {
 /// The primary button and the pointer in one frame.
 struct Pointer {
     /// Where the pointer last was, anywhere in the window.
@@ -105,7 +83,7 @@ struct After {
     since: std::time::Duration,
 }
 
-/// A click of the Pointer Tool on empty paper: where a Paste with nothing selected goes (census).
+/// A click of the Pointer Tool on empty paper: where a Paste with nothing selected goes.
 #[derive(Clone, Copy)]
 pub(crate) struct ClickPlace {
     /// The page the click was on.
@@ -118,7 +96,7 @@ pub(crate) struct ClickPlace {
 
 /// What the window remembers of drawing: the tool, the selection, the gesture in progress, the text being edited.
 #[derive(Default)]
-pub struct EditState {
+pub(crate) struct EditState {
     pub tool: Tool,
     /// The Format Painter, while it is on: the look it picked up and whether it stays on (`painter.rs`). A mode of the drawing area beside the tools: choosing a tool puts it down.
     pub(crate) painter: Option<crate::painter::Painter>,
@@ -128,13 +106,13 @@ pub struct EditState {
     selection: Vec<u32>,
     selection_page: Option<u32>,
     scene: Option<Scene>,
-    gesture: Option<gesture::Gesture>,
+    gesture: Option<drags::gesture::Gesture>,
     tile: Option<TileDrag>,
-    text: Option<text::TextEditing>,
+    text: Option<typing::text::TextEditing>,
     /// The editors that steps of the history closed, for an Undo to open again (`reopen.rs`).
-    closed_editors: reopen::ClosedEditors,
+    closed_editors: typing::reopen::ClosedEditors,
     /// What the text editor draws with, and what it drew (`text_view.rs`).
-    text_canvas: text_view::TextCanvas,
+    text_canvas: typing::text_view::TextCanvas,
     after: Option<After>,
     /// Where the pointer was over the page (inches) in the last frame, for the highlight of the connection point under it.
     hover: Option<P>,
@@ -147,24 +125,24 @@ pub struct EditState {
     /// The shape under the last right click on the page, by `ID`, if one was, or the one the keyboard's menu is about (Show ShapeSheet in the context menu opens its sheet).
     context_hit: Option<u32>,
     /// The menu Shift+F10 or the Menu key asked for, while it is open (`keyboard_menu.rs`).
-    key_menu: Option<keyboard_menu::KeyMenu>,
+    key_menu: Option<keyboard::keyboard_menu::KeyMenu>,
     /// The drawing's popup shows the menu of the open text (`text_menu.rs`).
     text_menu: bool,
     /// A right click on the open text asked for its menu in this frame, which the mini toolbar opens with.
     pub(crate) text_asked: bool,
     told_unread: bool,
     /// Where the text block of the shape selected is, for the Text Block tool: read again when the drawing, the page or the shape changes.
-    block: Option<block::BlockView>,
+    block: Option<handles::block::BlockView>,
     /// The guides selected, by `ID`, none or one or several (Select by Type › Guides takes every guide of the page). Selecting shapes with the pointer or
     /// the keyboard drops them and selecting a guide drops the shapes; only Select by Type with Shapes and Guides ticked sets both.
     guides: Vec<u32>,
     /// A guide being dragged out of a ruler, and where the pointer is on the page while it is over the drawing area.
-    ruler: Option<guides::RulerDrag>,
+    ruler: Option<drags::guides::RulerDrag>,
     ruler_pointer: Option<P>,
     /// The segments and shapes the pointer came near while a drawing tool is on or the end of a line is dragged, for their extension lines (`extend.rs`).
-    extend: extend::Extend,
+    extend: drags::extend::Extend,
     /// AutoConnect: the shape the pointer rests on and the flyout open (`autoconnect.rs`).
-    pub(crate) auto: autoconnect::AutoState,
+    pub(crate) auto: connectors::autoconnect::AutoState,
     /// The places the pointer went through in this frame, as egui gave them (a stroke of the Pencil or the Freeform tool is made of them, `draw.rs`).
     trail: Vec<Pos2>,
     /// The drawing tool last used: the own part of the Drawing Tools split button shows and runs it (Home, Tools).
@@ -173,31 +151,31 @@ pub struct EditState {
     /// window's, not the drawing's: no cell holds it and choosing takes no undo step.
     pub(crate) vertical_text_box: bool,
     /// The route of the one connector selected, for the handles on its legs (`legs.rs`).
-    legs: Option<legs::Legs>,
+    legs: Option<connectors::legs::Legs>,
     /// The end of the leader of the one callout selected, for its yellow handle (`callout.rs`).
-    tip: Option<callout::Tip>,
+    tip: Option<handles::callout::Tip>,
     /// The control handles of the one shape selected (`controls.rs`).
-    controls: Option<controls::Handles>,
+    controls: Option<handles::controls::Handles>,
     /// The marks the Pencil shows on the one shape selected, the vertex selected and the handles of an arc (`points.rs`).
-    points: points::Points,
+    points: drawing::points::Points,
     /// The pin of the selection: whether it shows, and where the pin of several shapes is (`pin.rs`).
-    pin: pin::PinState,
+    pin: handles::pin::PinState,
     /// The drawing, page and shape the end of a leader was last asked for (`callout.rs`), found or not, so that a shape that is no callout is not asked about again until something changes.
     tip_asked: Option<(u64, u64, u32, u32)>,
     /// The page as the engine's snap reads it (its guides, its grid, its settings), kept while the document and the page stay as they are.
-    snap_page: Option<snapping::SnapCache>,
+    snap_page: Option<drags::snapping::SnapCache>,
     /// What makes the index of a page's shapes and the targets of a drag ready off the window's thread, and how many answers it has given: a landing worked out
     /// before an answer is worked out again after it.
-    reader: crate::snap_reader::SnapReader,
-    /// Whether the reader was given by the caller ([`DiacraftApp::with_snap_reader`]) and not the window's own.
+    reader: crate::canvas::snap_reader::SnapReader,
+    /// Whether the reader was given by the caller (`DiacraftApp::with_snap_reader`) and not the window's own.
     reader_given: bool,
     reads_done: u64,
     /// Where the tile being dragged would land, and what it was worked out for, so that a frame with the pointer still asks nothing.
-    tile_landing: Option<tiles::TileLanding>,
+    tile_landing: Option<drawing::tiles::TileLanding>,
     /// Where the ghost of the tile being dragged was drawn in the last frame, on the screen.
     tile_ghost: Option<egui::Rect>,
-    /// What dropping the master of the tile being dragged would make, worked out once for the drag (`tiles.rs`, U49).
-    tile_shape: Option<tiles::TileShapeKept>,
+    /// What dropping the master of the tile being dragged would make, worked out once for the drag (`tiles.rs`).
+    tile_shape: Option<drawing::tiles::TileShapeKept>,
     /// The `snap` of the answer of the last command a drag sent with it: what it snapped to and the shapes it held to guides (`held`).
     last_snap: Option<Value>,
     /// The document's Snap & Glue settings, with the drawing's generation and the revision they were read at: what the Dynamic Grid box shows
@@ -233,7 +211,7 @@ pub struct DragPreview {
     /// A leg dragged by hand (`legs.rs`): the line it lands on, in paper inches (its height for a level leg, its place along x for an upright one).
     pub leg_to: Option<f64>,
     /// What the snap pulled the drag to, and what lies where it lands: the engine's marks, which the preview draws.
-    pub marks: Vec<snapping::Mark>,
+    pub marks: Vec<drags::snapping::Mark>,
     /// Whether the release sends `snap`.
     pub snap: bool,
 }
@@ -277,9 +255,6 @@ impl EditState {
         self.gesture = None;
         self.ruler = None;
     }
-
-    /// Gives the drag's snap another reader of pages (a test's).
-    pub(crate) fn set_reader(&mut self, reader: crate::snap_reader::SnapReader) {
 
     /// The selected shapes' `ID`s.
     pub fn selection(&self) -> &[u32] {
@@ -412,7 +387,7 @@ impl DiacraftApp {
         parents.all(|parent| parent == first)
     }
 
-    /// The group and the shapes Add to Group is given for the selection ("select a shape and the group together", census wave A): with exactly
+    /// The group and the shapes Add to Group is given for the selection ("select a shape and the group together"): with exactly
     /// one group among the shapes selected, that group; with several, the first group in selection order, which then takes every other shape selected, the other groups too,
     /// whether a loose shape was selected before it or not. Every other shape is beside the group, in its list. `None` for any other selection.
     pub(crate) fn selection_to_add(&self) -> Option<(u32, Vec<u32>)> {
@@ -528,22 +503,22 @@ impl DiacraftApp {
             snap: false,
         };
         match edit.ruler {
-            Some(guides::RulerDrag::Line { at, .. }) => return Some(DragPreview { guide_at: at, ..none }),
-            Some(guides::RulerDrag::Point { at }) => return Some(DragPreview { guide_point: at, ..none }),
+            Some(drags::guides::RulerDrag::Line { at, .. }) => return Some(DragPreview { guide_at: at, ..none }),
+            Some(drags::guides::RulerDrag::Point { at }) => return Some(DragPreview { guide_point: at, ..none }),
             None => {}
         }
         let g = edit.gesture.as_ref().filter(|g| g.active && g.landing.worked_out())?;
         let l = &g.landing;
-        let delta = matches!(g.mode, gesture::Mode::Move { .. }).then_some(l.delta);
+        let delta = matches!(g.mode, drags::gesture::Mode::Move { .. }).then_some(l.delta);
         let held = match &g.mode {
-            gesture::Mode::Guide { held, .. } | gesture::Mode::GuidePoint { held, .. } => held.clone(),
+            drags::gesture::Mode::Guide { held, .. } | drags::gesture::Mode::GuidePoint { held, .. } => held.clone(),
             _ => Vec::new(),
         };
         let (end, end_glued, end_on) = match l.end {
-            Some(gesture::Target::Free(p)) => (Some(p), None, None),
-            Some(gesture::Target::Point { id, index, at }) => (Some(at), Some((id, index)), None),
+            Some(drags::gesture::Target::Free(p)) => (Some(p), None, None),
+            Some(drags::gesture::Target::Point { id, index, at }) => (Some(at), Some((id, index)), None),
             // A place on a connector or a line: the end is drawn where it would be glued, with no connection point of its own yet.
-            Some(gesture::Target::Along { id, at }) => (Some(at), None, Some(id)),
+            Some(drags::gesture::Target::Along { id, at }) => (Some(at), None, Some(id)),
             _ => (None, None, None),
         };
         Some(DragPreview {
@@ -582,7 +557,7 @@ impl DiacraftApp {
         let moving = self.ui.edit.gesture.as_ref().filter(|g| g.active);
         let (lo, hi) = match moving {
             Some(g) => match &g.mode {
-                gesture::Mode::Resize { handle, basis, .. } => {
+                drags::gesture::Mode::Resize { handle, basis, .. } => {
                     // The size along the shape's own axes, and the frame starts at (0, 0), so the size is the corner to corner distance.
                     let (lo, hi) = g.new_frame(*handle, *basis);
                     ((0.0, 0.0), (hi.0 - lo.0, hi.1 - lo.1))
@@ -593,7 +568,7 @@ impl DiacraftApp {
         };
         // While the rotation handle is dragged the status bar shows the angle the shape would be turned to.
         let angle = match moving.map(|g| &g.mode) {
-            Some(gesture::Mode::Rotate { pin, grab, start, .. }) => {
+            Some(drags::gesture::Mode::Rotate { pin, grab, start, .. }) => {
                 let cx = self.cx_of(self.ui.page?)?;
                 moving.map_or(item.degrees, |g| g.turn_to(&cx, *pin, *grab, *start))
             }
@@ -643,7 +618,7 @@ impl DiacraftApp {
         if self.ui.edit.tool != tool {
             self.ui.edit.tool = tool;
             self.ui.edit.gesture = None;
-            self.ui.edit.extend = extend::Extend::default();
+            self.ui.edit.extend = drags::extend::Extend::default();
         }
         if let Tool::Draw(pen) = tool {
             self.ui.edit.last_pen = Some(pen);
@@ -742,13 +717,12 @@ impl DiacraftApp {
         }
     }
 
-
     /// Remembers where `ids` now are, so their outlines stay painted until the picture of the new revision is on the screen.
     pub(crate) fn keep_preview(&mut self, page: u32, ids: &[u32]) {
         self.ensure_scene(page);
         let revision = self.session.revision();
         let paths: Vec<Vec<P>> = match &self.ui.edit.scene {
-            Some(scene) => paint::preview_items(scene, ids).into_iter().flat_map(paint::preview_paths).collect(),
+            Some(scene) => overlay::paint::preview_items(scene, ids).into_iter().flat_map(overlay::paint::preview_paths).collect(),
             None => Vec::new(),
         };
         self.ui.edit.after = (!paths.is_empty()).then(|| After { page, revision, paths, since: self.clock.now() });
@@ -769,42 +743,20 @@ impl DiacraftApp {
     /// The drawing area's input and the text box, for one frame. Runs after the view is settled for the frame.
     pub(crate) fn edit_canvas(&mut self, ui: &Ui, response: &egui::Response, cx: &Cx) {
         let ctx = ui.ctx().clone();
-        // The comments of the drawing, read once for each revision (`comments_ui.rs`): the markers are painted from them.
-        self.comments_listing();
-        // A question is on the screen, or a file is being read: the pointer is the card's, not the drawing's (L6 and L7 of the M3 review). A
-                self.text_box_input(&ctx, cx, false, None);
-            }
+        if self.edit_comments_and_modal(&ctx, cx) {
             return;
         }
-        // What the reader of the page has made ready since the last frame is taken before the drag is landed.
-        self.poll_snap_reads(&ctx);
-        self.settle_preview(&ctx, cx.page);
-        self.refresh_block(cx.page);
-        let finger = pressed && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Touch { .. })));
-        self.pin_update(&ctx, cx, over, pin::Touch { pressed, finger });
-        self.auto_update(ui, cx, pointer, over);
-        if self.ui.edit.text.is_some() {
-            self.text_box_input(&ctx, cx, pressed, over);
-            self.text_menu_input(&ctx, response);
-            self.extend_preview(cx, self.ui.edit.hover, mods.alt);
-        }
-        if self.ui.edit.text.is_none() {
-            self.canvas_pointer(&ctx, response, cx, &Pointer { latest: pointer, over, pressed, down, released, mods });
-                self.text_box_input(&ctx, cx, false, over);
-            }
-        }
-        self.canvas_cursor(&ctx, cx, over);
-        // Hovering a control handle shows what it does: its row's tip. Where there is none, a shape that has a ScreenTip shows it (`insert_screen_tip.rs`). Both are the
-        // drawing's tip of Show other ScreenTips, and one tip is up at a time.
-        let mut tip = over.and_then(|at| self.control_tip(cx, cx.page_at(at)).or_else(|| self.points_tip(cx, cx.page_at(at))));
-            && (self.ui.edit.gesture.is_none() || pressed)
-            && let Some(at) = over
-        {
-            tip = self.shape_screen_tip(&ctx, cx, at);
+        let frame = self.read_edit_pointer(ui, response, cx, &ctx);
+        self.refresh_edit_scene(&ctx, cx, &frame);
+        self.update_edit_handles(ui, &ctx, cx, &frame);
+        self.edit_context_and_auto(ui, response, cx, &frame);
+        self.edit_text_and_extend(ui, &ctx, response, cx, &frame);
+        self.drive_edit_pointer(&ctx, response, cx, &frame);
+        self.show_edit_tips(&ctx, response, cx, &frame);
     }
 
     fn canvas_pointer(&mut self, ctx: &egui::Context, response: &egui::Response, cx: &Cx, pointer: &Pointer) {
-        // A press on a comment's marker opens the comment (`comments_ui.rs`): the shape under it is not picked, and no gesture begins.
+        // A press on a comment's marker opens the comment (`features/comments.rs`): the shape under it is not picked, and no gesture begins.
         if pointer.pressed
             && self.ui.edit.tool == Tool::Pointer
             && let Some(at) = pointer.over
@@ -866,7 +818,7 @@ impl DiacraftApp {
         }
         // The net's crosshair is the pointer from the press, not from the drag threshold.
         if let Some(gesture) = &self.ui.edit.gesture
-            && (gesture.active || matches!(gesture.mode, gesture::Mode::Marquee { .. }))
+            && (gesture.active || matches!(gesture.mode, drags::gesture::Mode::Marquee { .. }))
         {
             ctx.set_cursor_icon(gesture.cursor());
             return;
@@ -910,7 +862,7 @@ impl DiacraftApp {
         }
         let cx = self.cx_of(page)?;
         if let Some(point) = self.selected_point(page) {
-            return guides::point_words(&cx, point.at).map(|words| format!("Guide point at {words}"));
+            return drags::guides::point_words(&cx, point.at).map(|words| format!("Guide point at {words}"));
         }
         let key = (self.ui.generation, self.session.revision(), page);
         let line = self.ui.edit.snap_page.as_ref().filter(|c| c.key() == key)?.page.guides.iter().find(|g| g.id == id).copied()?;
@@ -1024,12 +976,16 @@ fn removed_by(answer: &Value, named: &[u32]) -> std::collections::HashSet<u32> {
     named.iter().copied().filter(|id| !kept.contains(id)).collect()
 }
 
-/// The shapes the answer of a delete or a cut says to select after, under `selected`: the one locked list item that stayed when a container round a classifier list went
-/// (census (a)). `None` when the answer names none.
+/// The shapes the answer of a delete or a cut says to select after, under `selected`: the one locked list item that stayed when a container round a classifier list went.
+/// `None` when the answer names none.
 fn selected_by(answer: &Value) -> Option<Vec<u32>> {
     Some(listed(answer, "selected")).filter(|ids| !ids.is_empty())
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/ui-egui/src/edit/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/ui-egui/src/edit/seams.rs"]
+mod seams;

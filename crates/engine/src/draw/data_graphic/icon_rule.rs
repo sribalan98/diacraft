@@ -1,18 +1,17 @@
-//! The rules of an icon set as the formulas that hold them (the reference census of 2026-12-11): no row of a member
-//! names an operator, so the rules are the **IF chain** of `visDGCalloutIconNumber` on a definition's member and of `msvCalloutIconNumber` on a page's.
+//! The rules of an icon set as the formulas that hold them:
+//! no row names an operator, so the rules are the IF chain of `visDGCalloutIconNumber` on a definition's member and `msvCalloutIconNumber` on a
+//! page's.
 //!
-//! * On a definition's member: one `User` row `visDGField`*n* for each constant operand value of the rules that are not [Not Used] (each value once, in ascending order:
-//!   numbers by value, then texts alphabetically with the letter case not told apart), then the field's own row, and `visDGCalloutIconNumber`: an IF for each of those rules in rule order, whose test compares the field's row with the
-//!   operand rows by the rule's operator and whose value is the rule's number less one, the innermost else giving -1. The tests are DiaCraft's own beyond the reference's three read ones: a
-//!   comparison for equals, does not equal and the order operators on numbers, AND for between, OR for not between, STRSAME for equals and does not equal on texts (NOT around it for does not
-//!   equal), and ISERRVALUE of FIND for does not contain (NOT around it for contains: FIND gives `#VALUE!` where it finds nothing; the reference's functions). The two bounds of between and not
-//!   between are numbers written in the formula, not references to their rows, which are written all the same. An operand's row holds its value: a number as it is, a text as a quoted formula. A row's `Prompt` says what is not a plain value
-//!   (`date`, `expression`, `field`, or `blank` for an operand left empty).
-//! * On a page's member the same chain over the member's own `visDGField` row, with the operands written into it as constants. DiaCraft's rule for what holds
-//!   (a text value meets only the equality and contains operators; between needs numbers; a date compares its day; an operand that is none holds nothing) is worked out in the formula by what
-//!   the field is, so that the calculation gives the icon with no help of the program's.
-//! * A formula is read only where it is a chain of at most 64 IFs whose tests are of the forms over rows of the same member and whose values are
-//!   whole numbers 0 to 4, each once, and which ends in a number; the rules are those of the chain, the others [Not Used].
+//! * A definition's member holds a `User` row `visDGField`*n* for each constant operand of the rules in use (each value once,
+//!   numbers by value, then texts, letter case not told apart), the field's own row, and an IF for each rule in order that compares the field's row
+//!   with the operand rows and gives the rule's number less one, the innermost else -1.
+//! * A page's member holds the same chain over its own `visDGField` row, the operands as constants.
+//! * A formula is read only as a chain of at most 64 IFs of the first form's tests over rows of the member, its values
+//!   whole numbers 0 to 4 each once, ending in a number.
+
+mod refer;
+
+pub(super) use refer::{Refer, Used, master_formula};
 
 use diacraft_doc::{Cell, FormulaSlot, RowKey, SectionKey, Sheet, Value};
 use diacraft_formula::{BinaryOp, Call, Expr, Number, UnaryOp};
@@ -139,11 +138,6 @@ pub(super) fn literal(text: &str) -> Option<f64> {
     diacraft_formula::parse(text).ast.ok().and_then(|expr| number_of(&expr)).filter(|n| n.is_finite())
 }
 
-/// A rule's operand as the chain of a definition's member refers to it, and whether it is compared as a number.
-pub(super) struct Refer {
-/// One rule that is used, for [`master_formula`]: the number of the icon it shows (counted from 0) and what it compares with.
-pub(super) struct Used {
-pub(super) fn master_formula(field: &str, rules: &[Used]) -> String {
 // ---- the operand rows ---------------------------------------------------------------------------------------------------------
 
 /// What the `Value` cell of an operand's row holds: a number as it is, a text as a quoted formula; an expression, a field's label and a blank as text, told by the row's `Prompt`.
@@ -316,6 +310,12 @@ fn test_of(expr: &Expr) -> Option<Test<'_>> {
 }
 
 /// The icon number an IF gives: a whole number 0 to 4.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "RULES is 5, and the icon number is checked whole from 0 to 4"
+)]
 fn icon_number(expr: &Expr) -> Option<usize> {
     let n = number_of(expr).filter(|n| n.fract() == 0.0 && (0.0..RULES as f64).contains(n))?;
     Some(n as usize)
@@ -460,29 +460,10 @@ pub(super) fn page_formula(field: &str, side: Side, rules: &[PageRule]) -> Strin
     text
 }
 
-#[cfg(kani)]
-mod kani_proofs {
-    //! The icon number an IF of a chain gives, `icon_number`. It replaces the part of the harness of the former `rules::first_met` that
-    //! said the rule met is a number in the icon set's range. The rest of the laws of `rules::holds` and `rules::first_met` (which rule holds, and the
-    //! first that holds wins) are now in formula text that `page_formula` writes and the formula engine works out, and that text is out of Kani's reach (O).
-}
-
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data_graphic/icon_rule/tests.rs"]
+mod tests;
 
-    use super::*;
-
-    fn formula_of(source: &str) -> Expr {
-    fn used(value: usize, operator: Operator, first: &str, second: &str, numeric: bool) -> Used {
-        assert_eq!(
-            operators,
-            [Operator::GreaterThanOrEqualTo, Operator::Between, Operator::LessThan, Operator::NotUsed, Operator::NotUsed],
-            "{text}"
-        );
-            assert_eq!(
-                (held.first.as_ref().map(|o| o.text.as_str()), held.second.as_ref().map(|o| o.text.as_str())),
-                (Some("30"), Some("59")),
-                "{text}"
-            );
-}
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/data_graphic/icon_rule/kani_proofs.rs"]
+mod kani_proofs;

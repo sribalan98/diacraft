@@ -36,13 +36,11 @@ pub type Figures = Kept<Option<Arc<Figure>>, MAX_FIGURES, MAX_FIGURE_BYTES>;
 /// The icon textures the window keeps, `None` for an icon the window does not read.
 pub type Icons = Kept<Option<egui::TextureHandle>, MAX_ICONS, MAX_ICON_PIXEL_BYTES>;
 
-
 impl<V, const ENTRIES: usize, const BYTES: usize> Kept<V, ENTRIES, BYTES> {
     /// Whether `key` is held. It is not looked at by this.
     pub fn contains_key(&self, key: &str) -> bool {
         self.held.contains_key(key)
     }
-
 
     /// The value of `key`, if it is held, which is now the last one looked at.
     pub fn get(&mut self, key: &str) -> Option<&V> {
@@ -127,6 +125,11 @@ impl<V, const ENTRIES: usize, const BYTES: usize> Default for Kept<V, ENTRIES, B
         Kept { held: HashMap::new(), clock: 0, bytes: 0 }
     }
 }
+
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/stencils/cache/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/stencils/cache/seams.rs"]
+mod seams;

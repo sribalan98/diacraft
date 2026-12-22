@@ -1,0 +1,42 @@
+case	key	name	board	position	paint	width
+ends	reed-spear	Reed Spear	markers-01	R1 C1		
+ends	silt-delta	Silt Delta	markers-01	R1 C2		
+ends	gull-fork	Gull Fork	markers-01	R1 C3		
+ends	barbed-tern	Barbed Tern	markers-01	R1 C4		
+ends	mica-seed	Mica Seed	markers-01	R2 C1		
+ends	kelp-eye	Kelp Eye	markers-01	R2 C2		
+ends	salt-pearl	Salt Pearl	markers-01	R2 C3		
+ends	tide-halo	Tide Halo	markers-01	R2 C4		
+ends	folio-stop	Folio Stop	markers-01	R3 C1		
+ends	reed-window	Reed Window	markers-01	R3 C2		
+ends	pier-gate	Pier Gate	markers-01	R3 C3		
+ends	firth-crowfoot	Firth Crowfoot	markers-01	R3 C4		
+ends	quill-barb	Quill Barb	markers-02	R1 C1		
+ends	low-skeg	Low Skeg	markers-02	R1 C2		
+ends	needle-twin	Needle Twin	markers-02	R1 C3		
+ends	mooring-pin	Mooring Pin	markers-02	R2 C1		
+ends	xylem-cross	Xylem Cross	markers-02	R2 C2		
+ends	anchor-tee	Anchor Tee	markers-02	R2 C3		
+ends	shell-crescent	Shell Crescent	markers-02	R3 C1		
+ends	slip-hook	Slip Hook	markers-02	R3 C2		
+ends	lentil-pair	Lentil Pair	markers-02	R3 C3		
+ends	cove-socket	Cove Socket	markers-03	R1 C1		
+ends	bracken-fan	Bracken Fan	markers-03	R1 C2		
+ends	salt-lantern	Salt Lantern	markers-03	R1 C3		
+ends	stair-beak	Stair Beak	markers-03	R2 C1		
+ends	twill-knot	Twill Knot	markers-03	R2 C2		
+ends	harbor-cleat	Harbor Cleat	markers-03	R2 C3		
+ends	pebble-nest	Pebble Nest	markers-03	R3 C1		
+ends	furled-sail	Furled Sail	markers-03	R3 C2		
+ends	cutwater-tip	Cutwater Tip	markers-03	R3 C3		
+widths	gull-fork				teal	3.0
+widths	kelp-eye				line	2.0
+widths	tide-halo				teal	3.0
+widths	reed-window				line	2.0
+widths	firth-crowfoot				teal	2.5
+widths	xylem-cross				line	2.5
+widths	shell-crescent				line	2.0
+widths	slip-hook				teal	2.5
+widths	cove-socket				teal	2.5
+widths	twill-knot				teal	2.0
+widths	pebble-nest				teal	1.5

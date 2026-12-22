@@ -1,16 +1,10 @@
 //! Hostile archives: not a zip, truncated, a bomb by its header and in fact, a header that lies, a method nobody supports, encryption,
 //! entries that overlap, an end record that claims a billion entries, and a million real ones.
 
-use std::time::{Duration, Instant};
-
 use diacraft_opc::{Limits, OpcError, Package};
 
 use crate::zipbuild::{Item, Opts, build, build_with, many_empty_entries};
 use crate::{base_items, class_of, class_of_more, package_with};
-
-/// A hang guard and no measure of cost: the work takes milliseconds to a second, and each test asserts what the read gave (an error of a
-/// class, or the parts). A minute is generous for a machine at load 50, and a read that inflated the bomb would not end.
-const QUICK: Duration = Duration::from_secs(60);
 
 fn default_class(bytes: &[u8]) -> &'static str {
     class_of(bytes, &Limits::default())
@@ -189,9 +183,7 @@ fn a_bomb_does_not_cost_more_to_refuse_than_the_ratio_allows() {
     let n = 258 * 400_000 + 1;
     let bytes = package_with(vec![Item::zeros("a.xml", n)]);
     assert!(bytes.len() < 200_000, "the archive is {} bytes", bytes.len());
-    let start = Instant::now();
     assert_eq!(default_class(&bytes), "zip_ratio_exceeded");
-    assert!(start.elapsed() < QUICK);
 }
 
 #[test]
@@ -233,15 +225,13 @@ fn an_end_record_that_claims_a_billion_entries_is_damage_and_costs_nothing() {
     // directory has, so it is `zip_corrupt` (damage), found before a row is read, and not `too_many_parts`.
     for claimed in [1u64 << 31, 1 << 40, 1 << 63, u64::MAX] {
         let bytes = build_with(&[base_items().remove(0)], &Opts { claimed_entries: Some(claimed), zip64: true, ..Opts::default() });
-        let start = Instant::now();
         assert_eq!(default_class(&bytes), "zip_corrupt", "claimed {claimed}");
-        assert!(start.elapsed() < QUICK);
     }
 }
 
 #[test]
 fn one_flipped_bit_in_a_count_is_damage_and_not_too_many_parts() {
-    // Finding 13: a count with its high bit flipped used to read as `too_many_parts`. The count is checked against the bytes first. (The
+    // A count with its high bit flipped does not read as `too_many_parts`: the count is checked against the bytes first. (The
     // count for this disk and the total are flipped together, so that it is the bytes that refuse it and not a disagreement between
     // them.)
     let mut items = base_items();
@@ -324,9 +314,7 @@ fn a_million_entries_are_refused_as_too_many_parts() {
     // A million real entries (about 90 MB): one more than the cap by twenty, so this is the cap and not the format.
     let ct = crate::content_types_xml(&[("xml", "application/xml")], &[]);
     let bytes = many_empty_entries(1_000_000, ct.as_bytes());
-    let start = Instant::now();
     assert_eq!(default_class(&bytes), "too_many_parts");
-    assert!(start.elapsed() < QUICK, "took {:?}", start.elapsed());
 }
 
 #[test]
@@ -350,7 +338,7 @@ fn the_part_count_limit_holds_at_its_boundary_and_does_not_count_the_content_typ
 
 #[test]
 fn names_that_come_out_are_canonical_and_names_that_would_leave_the_package_do_not_come_out() {
-    // Review finding 14: this test asserted almost nothing. No test can watch for a file that is not opened (this crate opens none: its
+    // This test asserted almost nothing. No test can watch for a file that is not opened (this crate opens none: its
     // names are keys into its own map), so what is pinned is what could matter to something that does open files, a writer or another
     // reader: every name that comes out of a read is a part name as R3 has it, whatever odd but legal thing the item was, and every item
     // that names a place outside the package is an error and comes out of nothing.

@@ -2,7 +2,7 @@
 //! level and the Home tab. A person's keys are given to egui as the desktop gives them (a bare Alt is a key of its own, with the modifiers egui is told of beside it), and
 //! what is checked is the boxes the window drew (`keytip.<key>` among its elements, quiet where its control cannot be used) and what the keys did to the drawing.
 
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use diacraft_engine::formatting::look_of;
 use diacraft_ui_egui::SavePicker;
@@ -10,8 +10,9 @@ use egui::os::OperatingSystem;
 use egui::{Event, Key, Modifiers, Rect};
 use serde_json::json;
 
-use crate::editing::{edit_window_with, frame_of, key, shape_ids, three_shapes};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{edit_window_with, frame_of, key, shape_ids, three_shapes};
+use crate::files::saving::ctrl;
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, TempDir, Window, call, click, controlled_with, elements_named, run_command};
 
 /// Wide enough that no group of the Home tab folds.
@@ -30,58 +31,15 @@ pub(crate) const FIRST: &[&str] = &["F", "H", "N", "JI", "G", "A", "P", "R", "W"
 pub(crate) const FILE_VIEW: &[&str] = &["H", "N", "O", "I", "S", "A", "P", "E", "D", "B", "T", "G"];
 
 /// The Home tab's keys, each with the control it stands on.
-pub(crate) const HOME: &[(&str, &str)] = &[
-    ("V", "PasteMenu"),
-    ("X", "Cut"),
-    ("C", "Copy"),
-    ("FP", "FormatPainter"),
-    ("FF", "Font"),
-    ("FS", "FontSize"),
-    ("FG", "FontSizeIncrease"),
-    ("FK", "FontSizeDecrease"),
-    ("1", "Bold"),
-    ("2", "Italic"),
-    ("3", "Underline"),
-    ("4", "Strikethrough"),
-    ("5", "ChangeCaseDialogClassic"),
-    ("FC", "FontColorGallery"),
-    ("FN", "FontDialog"),
-    ("AT", "TextAlignTop"),
-    ("AM", "TextAlignMiddle"),
-    ("AB", "TextAlignBottom"),
-    ("U", "Bullets"),
-    ("R", "TextRotate90Degrees"),
-    ("AD", "TextDirectionLeftToRight"),
-    ("AK", "TextDirectionRightToLeft"),
-    ("AL", "AlignLeft"),
-    ("AC", "AlignCenter"),
-    ("AR", "AlignRight"),
-    ("AJ", "AlignJustify"),
-    ("AV", "TextDirectionVertical"),
-    ("AO", "IndentDecreaseWord"),
-    ("AI", "IndentIncreaseWord"),
-    ("G", "ParagraphDialog"),
-    ("P", "PointerTool"),
-    ("H", "ConnectorTool"),
-    ("T", "TextTool"),
-    ("D", "DrawingToolsMenu"),
-    ("K", "ConnectionPointTool"),
-    ("B", "TextBlockTool"),
-    ("SS", "ShapeStylesGallery"),
-    ("I", "FillColorGallery"),
-    ("L", "LineColorGallery"),
-    ("SE", "ShapeEffectsMenu"),
-    ("SP", "ObjectFormatDialog"),
-    ("AS", "AlignGallery"),
-    ("O", "PositionMenu"),
-    ("AF", "ObjectBringToFrontMenu"),
-    ("AE", "ObjectSendToBackMenu"),
-    ("AG", "ObjectsGroupMenu"),
-    ("N", "ReplaceShape"),
-    ("FD", "FindMenu"),
-    ("M", "LayersMenu"),
-    ("E", "SelectMenu"),
-];
+pub(crate) static HOME: LazyLock<Vec<(&'static str, &'static str)>> = LazyLock::new(|| {
+    let rows = diacraft_testkit_base::tsv::rows(include_str!("keytips.tsv"));
+    assert_eq!(rows.len(), 50);
+    rows.into_iter().map(|row| (leaked(row.get("key")), leaked(row.get("control")))).collect()
+});
+
+fn leaked(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 pub(crate) fn linux_window_with(size: [f32; 2], build: impl FnOnce(diacraft_ui_egui::DiacraftApp) -> diacraft_ui_egui::DiacraftApp) -> Window {
     let mut w = edit_window_with(size, build);
@@ -520,6 +478,7 @@ fn toolbar_keys_1_and_3_save_and_redo() {
 /// Home: Alt, H opens Home and shows every control's key; the first level's boxes are gone.
 #[test]
 fn alt_h_opens_home_with_every_key_of_its_table() {
+    assert_eq!(HOME.len(), 50);
     let mut w = linux_window(WIDE);
     run_command(&mut w, "window.tab", json!({"tab": "View"}));
     alt_tap(&mut w);
@@ -610,7 +569,7 @@ fn two_character_keys_narrow_and_fs_puts_the_keyboard_in_the_font_size_box() {
     typed(&mut w, Key::S, "s");
     assert_none(&w, "after FS");
     assert!(w.state().element("size.input").is_some(), "the Size box is open");
-    crate::editing::type_text(&mut w, "24");
+    crate::edit::text::editing::type_text(&mut w, "24");
     key(&mut w, Key::Enter, Modifiers::NONE);
     assert!((size_of(&w, ids[2]) - 24.0).abs() < 0.01, "{}", size_of(&w, ids[2]));
 }
@@ -719,7 +678,7 @@ fn keytips_work_while_a_shapes_text_is_edited() {
     typed(&mut w, Key::Escape, "");
     assert_none(&w, "hidden again");
     assert_eq!(w.state().window_state()["editingText"], true, "the editor is still open");
-    crate::editing::type_text(&mut w, "X");
+    crate::edit::text::editing::type_text(&mut w, "X");
     alt_tap(&mut w);
     typed(&mut w, Key::H, "h");
     key(&mut w, Key::Escape, Modifiers::NONE);
@@ -800,7 +759,7 @@ fn a_folded_group_shows_no_box_for_its_controls() {
     assert!(!folded.is_empty(), "a narrow window folds groups");
     alt_tap(&mut w);
     typed(&mut w, Key::H, "h");
-    for (key, id) in HOME {
+    for (key, id) in HOME.iter() {
         let drawn = w.state().element(&format!("ribbon.Home.{id}")).is_some();
         assert_eq!(keys_shown(&w).contains(&(*key).to_owned()), drawn, "{key} on {id}: a box only where the control is drawn");
     }
@@ -855,11 +814,14 @@ fn the_control_channels_keys_work_the_keytips() {
 #[test]
 #[ignore = "writes pictures of the ribbon's KeyTips to KEYTIPS_DUMP, for a person to look at"]
 fn a_look_at_keytips() {
-    use crate::stencils::{Textures, paint, save_png};
-    let dir = std::path::PathBuf::from(std::env::var_os("KEYTIPS_DUMP").expect("KEYTIPS_DUMP names the folder to write to"));
     for (theme, width, height) in [("light", 1920.0, 900.0), ("dark", 1920.0, 900.0), ("light", 1100.0, 700.0), ("dark", 420.0, 600.0)] {
-        let textures = Textures::default();
-        let mut session = diacraft_engine::Session::new();
+        look_at_keytips_at(theme, width, height);
+    }
+}
+
+fn look_at_keytips_at(theme: &str, width: f32, height: f32) {
+    let dir = std::path::PathBuf::from(std::env::var_os("KEYTIPS_DUMP").expect("KEYTIPS_DUMP names the folder to write to"));
+    let (textures, mut session) = (Textures::default(), diacraft_engine::Session::new());
     session.execute("file.new", &json!({})).unwrap();
     let app = diacraft_ui_egui::DiacraftApp::new(session, None).with_inline_pictures(diacraft_ui_egui::render_worker::bundled_drawer());
     let mut w: Window = egui_kittest::Harness::builder()
@@ -939,7 +901,6 @@ fn a_look_at_keytips() {
     run_command(&mut w, "window.keyTips", json!({"show": true}));
     letters(&mut w, "JS");
     shot(&w, "shapesheet-design");
-    }
 }
 
 /// The letters of `keys` typed one after the other.

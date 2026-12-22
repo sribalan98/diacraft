@@ -1,16 +1,16 @@
-//! A VSDX drawing whose style sheets are numbered with gaps is saved as an `.odg` (it was refused in words: "a style sheet whose ID is not its place among the style
-//! sheets") and comes back, through the `.odg` and through a `.diacraft`, as a VSDX file with the style sheets it had: their `ID`s, names, links and cells.
+//! A VSDX drawing whose style sheets are numbered with gaps is saved as an `.odg`, and comes back, through the `.odg` and through a `.diacraft`, as a VSDX file with the style sheets it had: their
+//! `ID`s, names, links and cells.
 
 use diacraft_doc::Document;
 use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, pinned};
 use crate::run;
+use crate::support::native_common::{Dir, pinned};
+
 /// What identifies the style sheets of a drawing: the `ID`, the names and the three links, and the cells' values.
 type Sheets = Vec<(u32, Option<String>, Option<String>, [Option<u32>; 3], Vec<(String, String)>)>;
-
 
 /// A rectangle with its own cells and a text, in the style sheet `style` (all three links).
 fn vsdx_rect(id: u32, x: f64, style: u32) -> String {
@@ -30,7 +30,7 @@ fn vsdx_rect(id: u32, x: f64, style: u32) -> String {
     )
 }
 
-/// The style sheets of the numbering the task names: IDs 0, 1, 2, 6, 7 and 30, a root with cells of its own, and links that name each other (`Box` follows `Normal` for its line and its text and the
+/// The style sheets of the drawing: IDs 0, 1, 2, 6, 7 and 30, a root with cells of its own, and links that name each other (`Box` follows `Normal` for its line and its text and the
 /// root for its fill).
 fn styles() -> String {
     concat!(
@@ -109,7 +109,7 @@ fn ids(doc: &Document) -> Vec<u32> {
     doc.styles.iter().map(|s| s.id).collect()
 }
 
-/// **The task's trip.** A VSDX drawing whose style sheets are numbered 0, 1, 2, 6, 7 and 30 is saved as an `.odg` (it was refused), read back with those `ID`s, saved as a `.diacraft`, opened, and
+/// **The trip.** A VSDX drawing whose style sheets are numbered 0, 1, 2, 6, 7 and 30 is saved as an `.odg`, read back with those `ID`s, saved as a `.diacraft`, opened, and
 /// saved as a VSDX file: the style sheets come back with their `ID`s, names, links and cells, and no item of what the formats carried is lost.
 #[test]
 fn a_vsdx_drawing_with_gaps_in_its_style_ids_goes_through_an_odg_and_a_diacraft_and_back_to_vsdx() {
@@ -199,8 +199,8 @@ fn a_theme_applied_to_a_drawing_opened_from_a_gapped_odg_is_saved_into_the_file_
 }
 
 /// Writes the files a LibreOffice run is given into the folder `STYLEIDS_LO_DIR` names (by hand: `STYLEIDS_LO_DIR=<folder> cargo test -p diacraft-engine --test it -- --ignored style_ids::lo_files`): the
-/// VSDX drawing with the gapped style sheets, saved across as an `.odg` and an `.otg`, with and without a theme, and the style sheets with no gap saved across (which must be the same bytes before and
-/// after this task). Returns at once with no folder named.
+/// VSDX drawing with the gapped style sheets, saved across as an `.odg` and an `.otg`, with and without a theme, and the style sheets with no gap
+/// saved across (whose bytes a change to how gaps are numbered must not move). Returns at once with no folder named.
 #[test]
 #[ignore = "writes files for a LibreOffice run, by hand"]
 fn lo_files() {

@@ -1,3 +1,4 @@
+//! Which text of a sheet a finding is about.
 
 /// Which text of a sheet a finding is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

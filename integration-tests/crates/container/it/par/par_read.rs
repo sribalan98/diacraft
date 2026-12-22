@@ -3,21 +3,11 @@
 
 use diacraft_container::zip::Archive;
 use diacraft_container::{ContainerError, Limits, Work};
+use diacraft_testkit_base::rng::nibble_bytes;
 
-use crate::zipbuild::{Item, build};
+use crate::support::zipbuild::{Item, build};
 
-/// Bytes that deflate to a part of their size, made from a seed.
-fn bytes(len: usize, mut seed: u64) -> Vec<u8> {
-    let mut out = Vec::with_capacity(len);
-    while out.len() < len {
-        seed ^= seed << 13;
-        seed ^= seed >> 7;
-        seed ^= seed << 17;
-        out.extend(seed.to_le_bytes().iter().map(|b| b & 0x0F));
-    }
-    out.truncate(len);
-    out
-}
+const THREADS: &str = "PAR_READ_THREADS";
 
 /// Entries of every size the planner tells apart: small ones, ones past the size a thread is worth, stored and deflated, empty ones and a folder.
 fn items() -> Vec<Item> {
@@ -30,7 +20,7 @@ fn items() -> Vec<Item> {
             3 => 400_000,
             _ => 3_000,
         };
-        let content = bytes(len, 0x9E37_79B9 ^ k as u64);
+        let content = nibble_bytes(len, 0x9E37_79B9 ^ k as u64);
         items.push(if k % 3 == 0 { Item::stored(&format!("p{k}.bin"), &content) } else { Item::deflated(&format!("p{k}.bin"), &content) });
     }
     items.push(Item::stored("folder/", b""));
@@ -116,11 +106,11 @@ fn a_package_total_that_runs_out_in_the_bytes_is_refused_at_the_same_entry_at_an
     // (40,000) at the fourth entry, whichever entries were inflated first. Small entries follow.
     let mut items = Vec::new();
     for k in 0..3usize {
-        items.push(Item::deflated(&format!("p{k}.bin"), &bytes(70_000, k as u64)));
+        items.push(Item::deflated(&format!("p{k}.bin"), &nibble_bytes(70_000, k as u64)));
     }
-    items.push(Item::deflated("p3.bin", &bytes(70_000, 3)).claiming_size(5_000));
+    items.push(Item::deflated("p3.bin", &nibble_bytes(70_000, 3)).claiming_size(5_000));
     for k in 4..14usize {
-        items.push(Item::deflated(&format!("p{k}.bin"), &bytes(100, k as u64)));
+        items.push(Item::deflated(&format!("p{k}.bin"), &nibble_bytes(100, k as u64)));
     }
     let file = build(&items);
     let limits = Limits { max_package_bytes: 250_000, max_part_bytes: 90_000, max_ratio: 1_000_000, ..Limits::default() };
@@ -138,7 +128,7 @@ fn a_package_total_that_runs_out_in_the_bytes_is_refused_at_the_same_entry_at_an
 fn an_entry_that_holds_more_than_it_says_is_refused_as_what_it_is_at_any_number_of_threads() {
     // Entries of 70,000 bytes whose rows say 65,000, with a part cap of 66,000: the bytes pass the cap (`part_too_large`) before they are the size they say. The same entries under a cap
     // that leaves them room are damage (`zip_corrupt`: not the size they say). Each is the error of the first of them, at any number of threads.
-    let items: Vec<Item> = (0..6usize).map(|k| Item::deflated(&format!("p{k}.bin"), &bytes(70_000, k as u64)).claiming_size(65_000)).collect();
+    let items: Vec<Item> = (0..6usize).map(|k| Item::deflated(&format!("p{k}.bin"), &nibble_bytes(70_000, k as u64)).claiming_size(65_000)).collect();
     let file = build(&items);
     for (cap, class) in [(66_000u64, "part_too_large"), (90_000, "zip_corrupt")] {
         let limits = Limits { max_part_bytes: cap, max_ratio: 1_000_000, ..Limits::default() };
@@ -168,14 +158,8 @@ fn an_entry_that_was_inflated_before_is_read_one_at_a_time_and_an_index_past_the
 
 /// A line of `/proc/self/status`, in kibibytes.
 fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|r| r.trim_start_matches(':').split_whitespace().next().and_then(|x| x.parse().ok()))
-        .unwrap_or(0)
+    diacraft_testkit_base::cost::status_kib(key).unwrap_or(0)
 }
-
-const THREADS: &str = "PAR_READ_THREADS";
 
 /// The child of the test below: twelve entries that each **say they are 2 MiB and hold 200 MiB** (the headers pass every limit, and the bytes are far past what they say), inflated on
 /// the threads `PAR_READ_THREADS` gives, under `ulimit -v 3000000`. Prints the error and the address space the process reached.
@@ -207,7 +191,7 @@ fn hostile_child() {
 
 fn hostile(threads: usize) -> (String, u64) {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact par_read::hostile_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact par::par_read::hostile_child --ignored --nocapture --test-threads=1";
     let out = std::process::Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(THREADS, threads.to_string()).output().expect("run /bin/sh");
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let line = text
@@ -241,8 +225,8 @@ fn a_read_that_goes_on_past_the_errors_it_tolerates_is_the_same_at_any_number_of
     for at in [2, 9] {
         items[at].crc ^= 1;
     }
-    items[13] = Item::deflated("p13.bin", &bytes(150_000, 13)).claiming_size(70_000);
-    items[26] = Item::deflated("p26.bin", &bytes(460_000, 26)).claiming_size(300_000);
+    items[13] = Item::deflated("p13.bin", &nibble_bytes(150_000, 13)).claiming_size(70_000);
+    items[26] = Item::deflated("p26.bin", &nibble_bytes(460_000, 26)).claiming_size(300_000);
     let file = build(&items);
     let limits = Limits { max_part_bytes: 450_000, max_ratio: 1_000_000, ..Limits::default() };
     let tolerate = |e: &ContainerError| e.class() == "zip_corrupt";
@@ -309,7 +293,7 @@ fn an_entry_counted_after_it_was_inflated_into_a_buffer_on_threads_is_counted_on
     use diacraft_container::zip::IntoJob;
     use std::sync::Arc;
     // A package total that has room for the entries once and not twice: counting an entry again does not take its size from the total again, as `inflate_into` does not.
-    let content = bytes(100_000, 5);
+    let content = nibble_bytes(100_000, 5);
     let file = build(&[Item::stored("a.bin", &content), Item::stored("b.bin", &content)]);
     let limits = Limits { max_package_bytes: 250_000, ..Limits::default() };
     let mut archive = Archive::read(&file, &limits).unwrap();

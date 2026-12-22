@@ -1,3 +1,9 @@
+//! The parts of a position: the shapes of its tree read in pre-order (each shape, then its members in their list's order), each with its part.
+
+use super::MAX_MEMBERS;
+use super::Member;
+use super::Part;
+
 /// The parts of a position: the shapes of its tree read in pre-order (each shape, then its members in their list's order), each with its part. A
 /// single-form position has none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -6,6 +12,7 @@ pub struct Parts {
     pub members: Vec<Member>,
     /// How many direct members the group holds, those past [`MAX_MEMBERS`] counted.
     pub count: usize,
+    /// Whether the tree holds more shapes than [`MAX_PART_SHAPES`](crate::draw::relayout::org_group::MAX_PART_SHAPES), or shapes deeper than [`MAX_PART_DEPTH`](crate::draw::relayout::org_group::MAX_PART_DEPTH) levels: those are drawing only.
     pub beyond: bool,
 }
 
@@ -35,6 +42,7 @@ impl Parts {
         self.members.iter().filter(|m| m.part == Part::Look)
     }
 
+    /// Whether the group holds more direct members than [`MAX_MEMBERS`], more shapes than [`MAX_PART_SHAPES`](crate::draw::relayout::org_group::MAX_PART_SHAPES) or shapes deeper than [`MAX_PART_DEPTH`](crate::draw::relayout::org_group::MAX_PART_DEPTH) levels: a style
     /// change refuses such a position.
     pub fn is_capped(&self) -> bool {
         self.count > MAX_MEMBERS || self.beyond
@@ -44,3 +52,4 @@ impl Parts {
     pub fn direct(&self) -> impl Iterator<Item = &Member> {
         self.members.iter().filter(|m| m.depth == 1)
     }
+}

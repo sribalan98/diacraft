@@ -302,6 +302,7 @@ impl Default for Server {
         }
     }
 }
+
 impl XPort for Port {
     fn limit(&mut self, deadline: Instant) {
         lock(&self.server).limits.push(deadline);
@@ -441,9 +442,8 @@ impl XPort for Port {
     fn waker(&self) -> Option<Waker> {
         None
     }
+}
 
 pub fn lock(server: &Handle) -> MutexGuard<'_, Server> {
     server.lock().unwrap()
-}
-
 }

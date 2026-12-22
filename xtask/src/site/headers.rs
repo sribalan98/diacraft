@@ -19,7 +19,7 @@ const CSP: &[(&str, &[&str])] = &[
 
 /// The policy of the app, and no looser than it has to be. WebAssembly needs `'wasm-unsafe-eval'` to compile, and nothing else of
 /// `eval`. The page fetches its own wasm file, so connections are to the site itself and not to GitHub's API (the app makes no request of its own: the
-/// browser run of counted them). Scripts and styles are files of the site: the build moves Trunk's inline start script out of the page
+/// browser run counted them). Scripts and styles are files of the site: the build moves Trunk's inline start script out of the page
 /// (`site/app.rs`), and the page's styles are a file (`apps/diacraft-web/page.css`).
 const APP_CSP: &[(&str, &[&str])] = &[
     ("default-src", &["'self'"]),
@@ -38,8 +38,8 @@ const APP_CSP: &[(&str, &[&str])] = &[
 /// The route of the rules that every file of a site has.
 const ALL: &str = "/*";
 
-/// The routes of the app's hashed files: the parts of its module and the data it fetches, the stencil files it fetches when a stencil is first opened (each named `<id>.<the first 16 digits of its SHA-256>.diacraft-stencil`),
-/// and the three files Trunk makes at the app's root, which `cargo xtask site --web`
+/// The routes of the app's hashed files: the parts of its module and the data it fetches, the stencil files it fetches when a stencil is first opened (each
+/// named `<id>.<the first 16 digits of its SHA-256>.diacraft-stencil`), and the three files Trunk makes at the app's root, which `cargo xtask site --web`
 /// renames by the hash of their bytes: the glue script, the page's style and its icon. Their names carry their hash, so a file never changes under its name and is
 /// cached for good; each rule sets a cache header and nothing else. `cache.rs` holds the other half: that no file whose name is not a hash of its own bytes is matched by a rule that caches it.
 /// They are paths of the app's own site (the app is at its root), where they were under `/app/` while the app was a folder of the pages.
@@ -60,6 +60,8 @@ pub(super) struct Found {
     /// The policy of the pages (`/*`) says `font-src 'self'`: a site that has fonts must say where they may come from. [`csp`] has already refused any
     /// other source for it.
     pub(super) font_src: bool,
+}
+
 /// The policy of an ordinary page of the site.
 pub(super) fn csp(value: &str) -> Result<(), String> {
     let mut seen = BTreeSet::new();
@@ -156,8 +158,6 @@ fn keeps_for_good(value: &str) -> bool {
     let directives: Vec<_> = value.split(',').map(str::trim).collect();
     let age = directives.iter().find_map(|d| d.strip_prefix("max-age=")?.parse::<u64>().ok());
     directives.contains(&"immutable") && age.unwrap_or(0) >= 2_592_000
-}
-
 }
 
 /// Whether a policy has the directive `font-src 'self'`, with that one source.

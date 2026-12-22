@@ -1,6 +1,7 @@
 use super::*;
 
 /// A picture of `n` bitmap items, each its own 2 by 2 image.
+pub(super) fn picture_of(n: usize, side: u32) -> mf::Picture {
     let items = (0..n)
         .map(|_| mf::Item {
             clip: 0,
@@ -28,6 +29,8 @@ fn bitmaps_are_decoded_while_the_total_is_under_the_cap_and_marked_with_the_cap_
     let last = meta.pic.items.last().and_then(|i| if let mf::Drawn::Bitmap(b) = &i.drawn { meta.bitmaps.get(&key_of(&b.image)) } else { None });
     assert!(matches!(last, Some(Err(NotDrawn::Cap(_)))), "the cap is the reason");
     assert!(meta.is_complete());
+}
+
 #[test]
 fn the_cost_of_a_picture_never_rises_as_its_bitmaps_are_decoded() {
     // The cache weighs a picture by the most it can come to; decoding replaces what waits by something no bigger.
@@ -40,4 +43,3 @@ fn the_cost_of_a_picture_never_rises_as_its_bitmaps_are_decoded() {
         last = now;
     }
 }
-

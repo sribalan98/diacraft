@@ -1,4 +1,4 @@
-//! Folding text for matching, and cutting a query (design section 5.2).
+//! Folding text for matching, and cutting a query.
 
 use diacraft_help::fold::{Casing, cut_query, fold, query_words};
 use diacraft_help::{MAX_QUERY_CHARS, MAX_QUERY_WORDS};

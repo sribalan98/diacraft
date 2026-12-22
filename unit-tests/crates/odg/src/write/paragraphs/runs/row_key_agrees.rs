@@ -6,7 +6,7 @@
 use diacraft_doc::{Cell, CellName, FormulaSlot, Row, Sheet, Value, stamp_text_row};
 
 use super::text_stamp_agrees::{paragraph_cells, rows_of, run_cells};
-use super::{no_palette, row_keys, row_props};
+use super::{fixtures::no_palette, row_keys, row_props};
 
 /// A row of the cells named, each a constant: `(name, text, unit)`.
 fn row_of(cells: &[(&str, &str, &str)]) -> Row {

@@ -25,7 +25,7 @@ Drag a shape from the stencil onto the page, or select it and press [Ctrl+Enter]
 
 The first time a drawing takes a shape of the stencil, DiaCraft copies its master into the drawing, with the styles and colours it needs. The drawing then keeps the master, so it does not need the stencil file afterwards.
 
-DiaCraft cannot yet copy a master that holds a picture or another part of the file it cannot carry across. Then the status bar says why, and the drawing stays as it was.
+DiaCraft does not copy a master that holds a picture or another part of the file it cannot carry across. Then the status bar says why, and the drawing stays as it was.
 
 ## Close a stencil {#close}
 
@@ -39,7 +39,7 @@ Stencil files stay open when you open or start another drawing. If a stencil's f
 
 A stencil file opened with [Open](cmd:file.open) is opened as the stencil itself. Save writes it back as a stencil, and Save As offers only `.diacraft-stencil`, `.vssx` and `.vssm` for it.
 
-## What is not available yet {#not-yet}
+## Greyed controls {#not-yet}
 
 These are shown but greyed, and their tips say why:
 
@@ -48,4 +48,9 @@ These are shown but greyed, and their tips say why:
 - **Edit Stencil**, **Save**, **Save As...** and **Properties...** on a stencil title's menu.
 - **My Shapes** in More Shapes, and **Add to My Shapes** on a master's menu.
 
-So you cannot change the masters of a stencil in the Shapes window, or make an empty stencil there: these controls come in DiaCraft 0.3.1. In DiaCraft 0.2.8 the commands behind them are there: [New Stencil](cmd:stencil.new), [Edit Stencil](cmd:stencil.edit), [Save Stencil](cmd:stencil.save), [Save Stencil As](cmd:stencil.save_as) and [Close Stencil](cmd:stencil.close) make, change, save and close a stencil from the command line, the control channel or an agent. [My Shapes](cmd:stencil.my_shapes) and [Add to My Shapes](cmd:master.add_to_my_shapes) work with the stencils you keep for yourself. [The Document Stencil and master names](topic:edit-stencils) says how a stencil is edited, and [My Shapes](topic:my-shapes) where yours are kept.
+So you cannot change the masters of a stencil in the Shapes window, or make an empty stencil there. The commands behind these controls work from the command line, the control channel or an agent:
+
+- [New Stencil](cmd:stencil.new), [Edit Stencil](cmd:stencil.edit), [Save Stencil](cmd:stencil.save), [Save Stencil As](cmd:stencil.save_as) and [Close Stencil](cmd:stencil.close) make, change, save and close a stencil.
+- [My Shapes](cmd:stencil.my_shapes) and [Add to My Shapes](cmd:master.add_to_my_shapes) work with the stencils you keep for yourself.
+
+[The Document Stencil and master names](topic:edit-stencils) says how a stencil is edited, and [My Shapes](topic:my-shapes) where yours are kept.

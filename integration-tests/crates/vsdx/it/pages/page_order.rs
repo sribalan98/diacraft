@@ -1,4 +1,4 @@
-//! **Background pages come first in the pages index.** In the 70 files of the corpus that hold both kinds, every
+//! **Background pages come first in the pages index**. In the 70 files of the corpus that hold both kinds, every
 //! background page comes before every foreground one. So a VSDX writer that makes the pages index from the model (a drawing never saved, and a drawing written from the model alone) writes
 //! the background pages first, the order inside each kind as the model has it; the page `ID`s, the names, `BackPage` and what each page holds go with their pages. **A save into a file
 //! changes only what an edit changed**, so it keeps the order the file has, whatever it is, and a reader keeps the order it finds.
@@ -12,8 +12,8 @@ use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, cell, shape};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, Written, write_with};
 
-use crate::model_writer::{model_write, package, page_cell, parts, text_of};
 use crate::read_ok;
+use crate::write::model::model_writer::{model_write, package, page_cell, parts, text_of};
 
 const NOW: i64 = 1_700_000_000;
 /// The part of the pages index, and what every part of a page begins with (names the format defines).

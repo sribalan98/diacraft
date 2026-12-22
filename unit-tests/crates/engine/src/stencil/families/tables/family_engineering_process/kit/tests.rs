@@ -1,3 +1,6 @@
+use super::*;
+
+/// Reads the whole figure, saying the first fault: the family's tests hold every master's figure to it.
 pub(in crate::stencil) fn strict(text: &str) -> Result<Vec<Path>, String> {
     let parts = expanded(text, 1.0);
     if parts.len() > MAX_PATHS || text.split(';').filter(|p| !p.trim().is_empty()).count() > MAX_PATHS {

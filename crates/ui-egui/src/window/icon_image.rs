@@ -8,6 +8,13 @@
 //! held to [`MAX_SIDE`] before any pixel is made, an icon holding several pictures is read at the largest one that is not over the cap, and
 //! what does not fit is `None`, never a panic and never a guess. Compressed bitmaps (run-length) are not read.
 
+mod dib;
+mod pixels;
+
+pub use pixels::Pixels;
+
+use dib::Dib;
+
 use std::io::Cursor;
 
 /// The longest side of an icon, in pixels, that is read. Real icons are 16 to 48; the format allows 256.
@@ -164,3 +171,5 @@ fn dib(bytes: &[u8], in_icon: bool) -> Option<Pixels> {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/icon_image/tests.rs"]
+mod tests;

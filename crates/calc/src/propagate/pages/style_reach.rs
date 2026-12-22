@@ -1,3 +1,17 @@
+//! **The formulas a sheet inherits from a style** (the ones it inherits from a master shape are): a cell the sheet holds as `Inh` whose formula the chain finds on a style is that formula, worked out on the sheet.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use diacraft_doc::{Links, Sheet, SheetRef};
+
+use crate::eval::Evaluator;
+use crate::propagate::affected::reaches_beyond_own_sheet;
+use crate::propagate::changes::{SectionFormulas, each_formula};
+use crate::rules::{self, KEY_BYTES};
+
+use super::{Unpaged, scan_formula};
+
+/// **The formulas a sheet inherits from a style** (the ones it inherits from a master shape are): a cell the sheet holds as `Inh` whose formula the chain finds on a style is that formula,
 /// worked out on the sheet. The styles that hold a formula the listing or the graph looks at (one that names a page, the document's sheet, the styles or the masters, reads at run time or reads the
 /// list of pages, or reads beyond its sheet), and the styles based on one, are what a sheet's links are looked at against: **a sheet no link of which names such a style is not asked for its
 /// inherited cells at all**, so a drawing whose styles hold no such formula costs nothing here.
@@ -9,6 +23,7 @@ pub(crate) struct StyleReach {
 impl StyleReach {
     /// The styles of the evaluator's document that hold a formula looked at, and those based on one (by any of their three links, which name the styles they are based on). A step for each
     /// style and for each one reached, its place in the set held memory.
+    pub(super) fn of(ev: &mut Evaluator<'_, '_>) -> StyleReach {
         let doc = ev.doc;
         let mut seen: HashSet<u32> = HashSet::new();
         let mut based_on: HashMap<u32, Vec<u32>> = HashMap::new();
@@ -72,6 +87,7 @@ impl StyleReach {
         ev.res.sheet(&SheetRef::Shape(step.shape)).is_some_and(|master| named(&master.links))
     }
 }
+
 /// Whether a sheet holds a formula that the listing or the classification looks at: charged by the text of each formula and its nodes, and left as soon as one is found.
 fn holds_a_formula_looked_at(ev: &mut Evaluator<'_, '_>, sheet: &Sheet) -> bool {
     let mut found = false;
@@ -87,4 +103,3 @@ fn holds_a_formula_looked_at(ev: &mut Evaluator<'_, '_>, sheet: &Sheet) -> bool 
     let _ = ev.steps(text_bytes.div_ceil(rules::UNITS_PER_STEP));
     found
 }
-

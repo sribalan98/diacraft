@@ -1,3 +1,11 @@
+//! Why a print cannot be planned.
+
+use std::fmt;
+
+use crate::PageId;
+
+use super::MAX_SHEETS_PER_PAGE;
+
 /// Why a print cannot be planned. The words hold no path and no command id.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PrintError {
@@ -61,4 +69,3 @@ impl fmt::Display for PrintError {
 }
 
 impl std::error::Error for PrintError {}
-

@@ -1,32 +1,21 @@
-//! The three hex codecs, over every 8-bit colour (2^24), where the domain is finite, so a test that runs every input is a
-//! complete proof:
+//! The three hex codecs, over every 8-bit colour (2^24), where the domain is finite, so a test that runs every input is a complete proof:
+//! `diacraft_color::Rgba::hex` and `Rgba::from_hex` (`RRGGBB`, upper case, with or without `#` on the way in); `diacraft_calc::Rgb::hex` and
+//! `Rgb::from_hex` (`#rrggbb`, lower case on the way out; either case and a `#` on the way in); and the formula parser's colour literal and
+//! the printer's form of it, `diacraft_formula::parse` and `print` (`#RRGGBB`, either case on the way in, upper case out).
 //!
-//! - `diacraft_color::Rgba::hex` and `Rgba::from_hex` (`RRGGBB`, upper case, with or without `#` on the way in);
-//! - `diacraft_calc::Rgb::hex` and `Rgb::from_hex` (`#rrggbb`, lower case on the way out; either case and a `#` on the way in);
-//! - the formula parser's colour literal and the printer's form of it, `diacraft_formula::parse` and `print` (`#RRGGBB`, either case on the
-//!   way in, upper case out).
-//!
-//! **The laws.** For every colour: each codec's print then parse is the identity; each parses in upper, lower and mixed case alike where the
-//! spec says readers compare hex without regard to case; and the three agree: the same colour reads from, and prints to, the same
-//! digits up to case and the `#`. The three differ in what else they accept (a missing `#`, three or eight digits, blanks): one test pins
-//! that, so a change to any is seen, and it is reported, not fixed.
-//!
-//! **Run time (measured in `cargo test`, 32 threads, opt-level 1).** The text codecs cost about a microsecond a colour and the sweep (2.3 seconds on 32
-//! threads, 26 seconds of cores, about 3.3 on 8) is split across `std::thread::scope`; it is in the normal suite. The same colours as formulas through the evaluator cost about 10 microseconds
-//! each, so that check has a strided sample in the normal suite (0.2 seconds) and a full run marked `#[ignore]` (329 seconds of cores: 14.6 seconds on 32 threads; under a quota of 8 cores it and the six sweeps of `colour_exhaustive.rs` take 89 seconds together):
-//!
-//! ```text
-//! cargo test -p diacraft-calc --test it colour_hex -- --ignored --test-threads=1
-//! ```
+//! **The laws.** For every colour: each codec's print then parse is the identity; each parses in upper, lower and mixed case alike where the spec
+//! says readers compare hex without regard to case; and the three agree: the same colour reads from, and prints to, the same digits up to
+//! case and the `#`. The three differ in what else they accept (a missing `#`, three or eight digits, blanks): one test pins that, so a change to any
+//! is seen, and it is reported, not fixed.
 
 use diacraft_calc::{Rgb, Value};
 use diacraft_color::Rgba;
 use diacraft_formula::{Expr, parse, print};
 
-use crate::colour_exhaustive::{ALL, SAMPLE_STRIDE, Tally, colour_extras, drive, eval_batch, rgb_at};
+use crate::functions::colour_exhaustive::{ALL, SAMPLE_STRIDE, Tally, colour_extras, drive, eval_batch, rgb_at};
+
 /// What a codec reads a text as: the colour, or nothing.
 type Reads = Option<[u8; 3]>;
-
 
 /// The same text with every other letter in lower case, starting with the second character.
 fn mixed(upper: &str) -> String {
@@ -45,6 +34,8 @@ fn formula_colour(text: &str) -> Option<[u8; 3]> {
 ///
 /// RESULT (measured): 16,777,216 colours, 0 broke a law. The calc codec prints `#rrggbb` (lower), the colour crate `RRGGBB` (upper) and
 /// the formula printer `#RRGGBB` (upper): equal after folding case and dropping the `#`.
+/// **Run time** (measured with `cargo test`, 32 threads, opt-level 1): about a microsecond a colour; the sweep, split across `std::thread::scope`,
+/// takes 2.3 seconds on 32 threads (26 seconds of cores, about 3.3 on 8), so it is in the normal suite.
 #[test]
 fn the_three_hex_codecs_agree_on_every_colour() {
     let t = drive(1 << 24, 1, &[], |idx| {
@@ -143,6 +134,9 @@ fn a_colour_literal_evaluates_to_the_colour_on_a_sample() {
 }
 
 /// The same over every colour.
+/// A colour as a formula through the evaluator costs about 10 microseconds: this full run takes 329 seconds of cores (14.6 seconds on 32 threads, and
+/// under a quota of 8 cores it and the six sweeps of `colour_exhaustive.rs` take 89 seconds together), so the normal suite has the strided sample
+/// (0.2 seconds). Run it with `cargo test -p diacraft-calc --test it colour_hex -- --ignored --test-threads=1`.
 #[test]
 #[ignore = "full sweep: with the 6 of colour_exhaustive, 89 s together on 8 cores: cargo test -p diacraft-calc --test it colour_hex -- --ignored --test-threads=1"]
 fn a_colour_literal_evaluates_to_the_colour_for_every_colour() {

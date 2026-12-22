@@ -11,7 +11,7 @@ use diacraft_ui_egui::stencils::drawn_in_code;
 use egui::{Key, Modifiers, MouseWheelSource, MouseWheelUnit, TouchPhase, vec2};
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window, key, type_text};
+use crate::edit::text::editing::{drag_tile_to, edit_window, key, type_text};
 use crate::support::{Rest, TempDir, Window, click, elements_named, move_to, run_command};
 
 const SIZE: [f32; 2] = [1280.0, 900.0];
@@ -185,7 +185,7 @@ fn a_closed_family_opened_from_more_shapes_shows_its_masters_and_draws_those_in_
 #[test]
 fn the_tiles_of_a_closed_stencil_file_are_given_up_and_the_file_opened_again_is_drawn_again() {
     let dir = TempDir::new("lazy-file");
-    let path = crate::stencil_files::write_stencil(&dir, "Parts.vssx");
+    let path = crate::stencils::stencil_files::write_stencil(&dir, "Parts.vssx");
     let mut w = edit_window(SIZE);
     run_command(&mut w, "shapes.openStencil", json!({"path": path.to_str().unwrap()}));
     assert_eq!(w.state().window_state()["stencil"], "file-1");

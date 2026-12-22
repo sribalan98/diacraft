@@ -1,8 +1,7 @@
 //! Scene opening uses the existing new-drawing lifecycle and import card.
 use crate::{
-    editing::{edit_window_with, key, key_without_waiting},
-    fixture,
-    saving::ctrl,
+    edit::text::editing::{edit_window_with, key, key_without_waiting},
+    files::{fixture, saving::ctrl},
     support::{Rest, TempDir, press, run_command},
 };
 use diacraft_engine::import::{Imported, words};

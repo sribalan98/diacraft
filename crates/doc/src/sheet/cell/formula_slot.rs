@@ -1,6 +1,11 @@
+//! What a cell's `F` attribute said.
+
+use diacraft_formula::Formula;
+use std::sync::Arc;
 
 /// The marker `F` holds for an inherited formula.
 pub const INHERIT_MARKER: &str = "Inh";
+
 /// The marker `F` holds for no formula.
 pub const NO_FORMULA_MARKER: &str = "No Formula";
 
@@ -17,6 +22,7 @@ pub enum FormulaSlot {
     /// `F="No Formula"`: no formula, deleted or blocked locally. The search ends at it (keeps the marker).
     NoFormula,
 }
+
 impl FormulaSlot {
     /// What an `F` attribute holds. The two markers are the exact words; anything else is a formula, parsed with what is left of
     /// `budget` nodes (`formula::parse_with_budget`: a document keeps a total of its own) and taken off it. The text is kept
@@ -43,4 +49,3 @@ impl FormulaSlot {
         }
     }
 }
-

@@ -1,8 +1,23 @@
+//! The names an edit gave another reading: [`PartNames::between`].
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
+
+use diacraft_doc::Document;
+
+use super::{NameChange, Names, found};
 
 /// The names an edit gave another reading: [`PartNames::between`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PartNames {
     /// The names (and `UniqueID`s) that find another master, or none, or find one where none was found.
+    pub(super) masters: BTreeSet<Arc<str>>,
+    /// The names that find another style, or none, or find one where none was found.
+    pub(super) styles: BTreeSet<Arc<str>>,
+    /// The `ID`s of the masters whose names changed, and of those added or taken away.
+    pub(super) renamed_masters: BTreeMap<u32, NameChange>,
+    /// The same for the styles.
+    pub(super) renamed_styles: BTreeMap<u32, NameChange>,
 }
 
 impl PartNames {
@@ -82,3 +97,4 @@ fn renamed(was: &[(u32, Names)], now: &[(u32, Names)], out: &mut BTreeMap<u32, N
             out.insert(*id, NameChange::between(Some(names), None));
         }
     }
+}

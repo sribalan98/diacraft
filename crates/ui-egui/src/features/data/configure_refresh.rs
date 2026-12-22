@@ -16,12 +16,13 @@ use egui::{Context, Id, Key, Modifiers, RichText, TextEdit, Ui, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::ask::Card;
-use crate::data_file::{FileKind, HeldFile, Seen};
-use crate::insert_links::heading;
-use crate::refresh_data::{bad, id_of, truth, whole};
-use crate::shape_data::words;
-use crate::theme::{self, Tokens, size};
+use crate::commands::{bad, flag, optional_whole};
+use crate::dialogs::ask::Card;
+use crate::dialogs::shape_data::words;
+use crate::features::data::file::{FileKind, HeldFile, Seen};
+use crate::features::data::refresh::id_of;
+use crate::insert::links::heading;
+use crate::window::theme::{self, Tokens, size};
 
 /// The longest interval of an automatic refresh, in minutes: a day.
 const MOST_INTERVAL: u32 = 1_440;
@@ -60,7 +61,7 @@ struct Configure {
 
 /// Configure Refresh and the warning before Change Data Source, while they are open.
 #[derive(Default)]
-pub struct ConfigureState {
+pub(crate) struct ConfigureState {
     dialog: Option<Configure>,
     warning: bool,
 }
@@ -78,8 +79,6 @@ impl ConfigureState {
     }
 }
 
-}
-
 impl DiacraftApp {
     /// Whether Configure Refresh can open: the drawing holds a data set.
     pub(crate) fn configure_refresh_enabled(&self) -> std::result::Result<(), String> {
@@ -89,11 +88,11 @@ impl DiacraftApp {
     /// `window.configureRefresh {set?, close?}`: opens Configure Refresh for the data set `set`, or the one whose tab is in front. An open box stays as it is.
     pub(crate) fn configure_refresh_command(&mut self, p: &Map<String, Value>) -> Result<()> {
         const ID: &str = "window.configureRefresh";
-        if truth(p, "close", ID)?.unwrap_or(false) {
+        if flag(ID, p, "close")?.unwrap_or(false) {
             self.ui.refresh.configure = ConfigureState::default();
             return Ok(());
         }
-        let set = whole(p, "set", ID)?;
+        let set = optional_whole(ID, p, "set")?;
         if self.ui.refresh.configure.dialog.is_some() {
             return Ok(());
         }
@@ -115,7 +114,7 @@ impl DiacraftApp {
     pub(crate) fn chose_new_source(&mut self, source: Value, path: &str, selection: Option<&str>, held: Option<Arc<HeldFile>>) {
         if let Some(c) = self.ui.refresh.configure.dialog.as_mut() {
             // The browser's file is known by its name only.
-            c.location = if held.is_some() { crate::data_file::name_of(path) } else { path.to_owned() };
+            c.location = if held.is_some() { crate::features::data::file::name_of(path) } else { path.to_owned() };
             c.held = held;
             c.range = selection.filter(|s| !s.is_empty()).map_or_else(|| "Whole file".to_owned(), str::to_owned);
             c.kind = FileKind::of_path(path);
@@ -169,7 +168,7 @@ impl DiacraftApp {
                 self.ui.refresh.configure.warning = false;
                 let kind = self.ui.refresh.configure.dialog.as_ref().map_or(FileKind::Workbook, |c| c.kind);
                 self.ui.data.quick = None;
-                self.ui.data.selector = Some(Box::new(crate::data_selector::Selector::changing(kind)));
+                self.ui.data.selector = Some(Box::new(crate::features::data::selector::Selector::changing(kind)));
             }
             Some(_) => self.ui.refresh.configure.warning = false,
             None => {}
@@ -209,7 +208,7 @@ impl DiacraftApp {
             }
             ui.add_space(10.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "configure_refresh", None);
+                crate::window::widgets::dialog_help(ui, "configure_refresh", None);
                 for (label, name, action) in [("OK", "configure.ok", Press::Ok), ("Cancel", "configure.cancel", Press::Cancel)] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(76.0, 26.0)));
                     seen.push((name.to_owned(), b.rect, true));
@@ -219,7 +218,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -351,6 +350,8 @@ fn configure_of(entry: &Value) -> Option<Configure> {
         held: None,
         error: None,
     })
+}
+
 /// The interval one press of the spinner gives: a minute more or less, kept from 1 to [`MOST_INTERVAL`] whatever was typed.
 fn stepped(now: u32, up: bool) -> u32 {
     if up { now.saturating_add(1).min(MOST_INTERVAL) } else { now.saturating_sub(1).clamp(1, MOST_INTERVAL) }
@@ -389,9 +390,9 @@ fn refresh_part(ui: &mut Ui, t: &Tokens, c: &mut Configure, web: bool, seen: &mu
     }
     let on = c.every && !web;
     ui.horizontal(|ui| {
-        ui.label(RichText::new("Interval in minutes").font(theme::font(size::LABEL)).color(crate::widgets::label_colour(t, on)));
+        ui.label(RichText::new("Interval in minutes").font(theme::font(size::LABEL)).color(crate::window::widgets::label_colour(t, on)));
         let edit = ui.add_enabled(on, TextEdit::singleline(&mut c.interval).desired_width(56.0).char_limit(4).font(theme::font(size::LABEL)));
-        crate::widgets::name_button(&edit, on, "Interval in minutes");
+        crate::window::widgets::name_button(&edit, on, "Interval in minutes");
         seen.push(("configure.interval".to_owned(), edit.rect, on));
         let now = c.interval.trim().parse::<u32>().unwrap_or(FIRST_INTERVAL);
         for (label, name, up) in [("-", "configure.interval.down", false), ("+", "configure.interval.up", true)] {
@@ -431,9 +432,9 @@ fn key_part(ui: &mut Ui, t: &Tokens, c: &mut Configure, screen_height: f32, seen
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/configure_refresh/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../../kani-tests/crates/ui-egui/src/features/data/configure_refresh/kani_proofs.rs"]
+mod kani_proofs;

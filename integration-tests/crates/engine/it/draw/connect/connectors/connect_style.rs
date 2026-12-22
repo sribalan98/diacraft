@@ -6,16 +6,16 @@ use diacraft_geom::kurbo::{PathEl, Size, flatten};
 use diacraft_geom::{GeomRow, Nurbs, build_paths};
 use serde_json::json;
 
-use crate::drawio_save_shapes::{reopen, save};
-use crate::edit::{doc, drop_shape, geometry, id_of, route};
+use crate::draw::shapes::edit::{doc, drop_shape, geometry, id_of, route};
+use crate::io::formats::drawiofile::drawio_save_shapes::{reopen, save};
 use crate::{Snapshot, blank_session, check_session, run, snapshot};
+
+type P = (f64, f64);
 
 /// A snapshot as the document and its history have it: a call that changes nothing still has its place in the journal.
 fn quiet(s: &diacraft_engine::Session) -> Snapshot {
     Snapshot { journal: Vec::new(), ..snapshot(s) }
 }
-
-type P = (f64, f64);
 
 /// The number a connector's cell holds, `None` where nothing sets it.
 pub(crate) fn cell(d: &Document, id: u32, name: &str) -> Option<f64> {
@@ -309,7 +309,7 @@ fn a_curved_connector_set_never_with_two_bends_follows_its_shapes_as_a_cubic() {
 #[test]
 fn a_drawio_copy_of_a_curve_holds_the_routes_points_and_not_the_curves_own() {
     let (mut s, _, _) = level_curve();
-    let dir = crate::edit_foreign::Dir::new();
+    let dir = crate::draw::shapes::edit_foreign::Dir::new();
     let path = dir.path("curve.drawio");
     run(&mut s, "file.save_as", json!({"path": path}));
     let text = std::fs::read_to_string(&path).unwrap();

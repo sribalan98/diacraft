@@ -10,9 +10,9 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellAddr, Document, Master, Value as CellValue};
 use serde_json::{Value, json};
 
-use super::masters::{self, Target};
-use super::params::{optional_bool, optional_whole};
-use super::{CommandSpec, has_document, optional_text};
+use crate::cmd::masters::{self, Target};
+use crate::cmd::params::{optional_bool, optional_whole};
+use crate::cmd::{CommandSpec, has_document, optional_text};
 use crate::error::{Result, bad, failed};
 use crate::master_window::{self, Done, WINDOW_PAGE};
 use crate::session::{DocId, DocKind, SideKind, SideSpec, State};
@@ -31,12 +31,11 @@ const MAX_ICON_SIZE: u32 = 4;
 /// The largest number `AlignName` takes (1 left, 2 centre and 3 right).
 const MAX_ALIGN_NAME: u32 = 3;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
 // ------------------------------------------------------------------------------------------------------------------------------ properties
 
 /// What a `master.properties` or a `master.new` call gives a master.
-pub(super) struct Change {
-    pub(super) name: Option<String>,
+pub(in crate::cmd) struct Change {
+    pub(in crate::cmd) name: Option<String>,
     prompt: Option<String>,
     keywords: Option<String>,
     icon_size: Option<u32>,
@@ -46,7 +45,7 @@ pub(super) struct Change {
 
 impl Change {
     /// What the call `cmd` gives: with `needs_one` the call is refused when it gives nothing (`master.properties`), and without it nothing is a change that does nothing (`master.new`).
-    pub(super) fn read(p: &Value, cmd: &str, needs_one: bool) -> Result<Change> {
+    pub(in crate::cmd) fn read(p: &Value, cmd: &str, needs_one: bool) -> Result<Change> {
         let name = optional_text(p, "name", cmd)?.map(str::to_owned);
         if let Some(name) = &name {
             masters::check_name(name).map_err(|rule| bad(cmd, rule))?;
@@ -73,7 +72,7 @@ impl Change {
     }
 
     /// Writes the change into `master`, whose name `universal` says what to do with `NameU` for. → whether anything changed.
-    pub(super) fn write(&self, master: &mut Master, universal: &masters::Universal) -> Result<bool> {
+    pub(in crate::cmd) fn write(&self, master: &mut Master, universal: &masters::Universal) -> Result<bool> {
         let was = (master.name.clone(), master.name_u.clone(), master.raw.clone(), Arc::clone(&master.sheet));
         if let Some(name) = &self.name {
             masters::write_name(master, name, universal);
@@ -96,13 +95,14 @@ impl Change {
     }
 }
 
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "master.edit",
             "Edit Master",
             ["Home", "Shapes"],
             None,
-            "stencil: text, optional, the id of the stencil whose master is edited: `document` or left out for the drawing's own masters (the Document Stencil), or a stencil open for editing (stencil.new, stencil.edit), and no other stencil; \
+            "stencil: text, optional, the id of the stencil whose master is edited. It is `document` or left out for the drawing's own masters (the Document Stencil). It may also be a stencil open for editing (stencil.new, stencil.edit), and no other stencil; \
              master: the master's id (a whole number or its text) or its name, as shape.drop takes it, which may be a hidden master. \
              Opens the master in a master window, a document of its own with the master's shapes on one page, and makes it the active document (see document.list). A master that is open in a window already is made active and no second window is made, and at most 8 windows are open at once. \
              The window is closed with master.close, which says whether the changes go into the master",
@@ -114,9 +114,9 @@ impl Change {
             "Close Master Window",
             [],
             None,
-            "update: true or false, which the call must give: true puts the page sheet, shapes and connection points of the window into the master and updates the shapes that use it, in one undo step of the master's document named Edit Master, and false drops the window's changes and changes nothing. \
-             An update that would reach more than 100000 shapes that use the master or change more than 1000000 of their members is refused, and so is one for a master that has gone, with nothing changed and the window open; \
-             document: text, optional, the id of the window to close (master:N, see document.list), the active master window when left out",
+            "update: true or false, which the call must give. With true the page sheet, shapes and connection points of the window go into the master and the shapes that use it are updated, in one undo step of the master's document \
+             named Edit Master. With false the window's changes are dropped and nothing changes. An update that would reach more than 100000 shapes that use the master or change more than 1000000 of their members is refused, and so \
+             is one for a master that has gone. Nothing is then changed and the window stays open; document: text, optional, the id of the window to close (master:N, see document.list), the active master window when left out",
             has_document,
             close
         ),
@@ -126,13 +126,13 @@ impl Change {
             ["Home", "Shapes"],
             None,
             "stencil: text, optional, the id of the stencil whose master is changed, as master.rename takes it; master: the master's id (a whole number or its text) or its name; \
-             name: text, optional, the new name, written as master.rename writes it; \
-             prompt: text, optional, at most 512 characters with no control character, the tile's tooltip; \
-             keywords: text, optional, at most 1000 characters with no control character, the words a shape search finds the master by (its ShapeKeywords cell), an empty text for none; \
-             icon_size: whole number from 0 to 4, optional, the size of the master's icon as the file keeps it: 1 normal, 2 tall, 3 wide, 4 double; \
-             align_name: whole number from 0 to 3, optional, where the master's name stands under its icon as the file keeps it: 1 left, 2 centre, 3 right; \
+             name: text, optional. The name it takes, written as master.rename writes it; \
+             prompt: text, optional. At most 512 characters with no control character, the tile's tooltip; \
+             keywords: text, optional, at most 1000 characters with no control character. They are the words a shape search finds the master by (its ShapeKeywords cell), an empty text for none; \
+             icon_size: whole number from 0 to 4, optional. The size of the master's icon as the file keeps it: 1 normal, 2 tall, 3 wide, 4 double; \
+             align_name: whole number from 0 to 3, optional. Where the master's name stands under its icon as the file keeps it: 1 left, 2 centre, 3 right; \
              match_by_name: true or false, optional, whether a shape is matched to the master by name. \
-             At least one of them is given. One undo step named Master Properties. A master that is open in a master window is refused, since an update would write its page sheet over the changes",
+             At least one of them is given. One undo step named Master Properties. A master that is open in a master window is refused, as an update would write its page sheet over the changes",
             has_document,
             properties
         ),
@@ -172,7 +172,7 @@ fn open_window(s: &mut Session, owner: &DocId, doc: &Document, at: usize) -> Res
 /// Opens a master in a window and makes the window active → `{document, owner, master, name, already_open, switched}`.
 fn edit(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "master.edit";
-    let key = super::stencils::master_key(p, ID)?;
+    let key = crate::cmd::stencils::master_key(p, ID)?;
     let target = masters::resolve(s, optional_text(p, "stencil", ID)?, ID)?;
     let owner = target.owner();
     let doc = s.document_of(&owner).ok_or_else(|| failed(ID, "no document open"))?;
@@ -221,7 +221,7 @@ fn update_owner(s: &mut Session, window: &DocId, owner: &DocId, master: u32) -> 
     s.in_document(ID, owner, |s| {
         let caps = s.master_update_caps();
         let update = {
-            let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+            let doc = s.document_or(ID)?;
             let ids = |page: u32| {
                 let (highest, count) = s.page_stats(page).unwrap_or((0, 0));
                 (highest.max(s.id_floor(page)), count)
@@ -300,7 +300,7 @@ fn write_keywords(master: &mut Master, words: &str) -> Result<()> {
 /// Changes a master's attributes → `{stencil, master, name, changed}`.
 fn properties(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "master.properties";
-    let key = super::stencils::master_key(p, ID)?;
+    let key = crate::cmd::stencils::master_key(p, ID)?;
     let change = Change::read(p, ID, true)?;
     let target = masters::resolve(s, optional_text(p, "stencil", ID)?, ID)?;
     s.in_document(ID, &target.owner(), |s| properties_in_active(s, &key, &change, &target))
@@ -309,7 +309,7 @@ fn properties(s: &mut Session, p: &Value) -> Result<Value> {
 /// Changes the master in the active document, the drawing or a stencil open for editing.
 fn properties_in_active(s: &mut Session, key: &str, change: &Change, target: &Target) -> Result<Value> {
     const ID: &str = "master.properties";
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let at = masters::position(&document_stencil::opened(doc), key, ID, target)?;
     masters::refuse_if_open(s, doc, at, target, ID)?;
     if let Some(name) = &change.name
@@ -341,4 +341,5 @@ fn parts(s: &mut Session, _: &Value) -> Result<Value> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/cmd/stencils/master_window/tests.rs"]
 mod tests;

@@ -2,7 +2,7 @@
 //!
 //! The design is the ShapeSheet window's (5.1 to 5.7 and 5.13 for the window, 6 for the budgets, 10 for the
 //! tokens and the names) and the spec of the window is. The window reads through `diacraft_engine::sheetview`, so what a
-//! test asks of the sheet's content is what the engine's own tests (`crates/engine/tests/it/sheet_read.rs`) already hold; these tests hold what the window does with it.
+//! test asks of the sheet's content is what the engine's own tests (`integration-tests/crates/engine/it/sheetview/sheet_read.rs`) already hold; these tests hold what the window does with it.
 //! A cost is held to a count of the work (`diacraft_ui_egui::work`) and never to a time.
 
 use diacraft_doc::{Cell, CellAddr, Document, RowKey, Value as Held};
@@ -14,9 +14,10 @@ use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Po
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::fixture;
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, click, drawing_window, elements_named, fast_window, input, move_to, press, run_command, window};
 
+// ---- the sections, in order ------------------------------------------------------------------------
 
 /// The window's one order of R2 for a shape (of the window spec): a section the sheet shows comes where this table has it.
 const SHAPE_ORDER: &[&str] = &[
@@ -52,7 +53,6 @@ const SHAPE_ORDER: &[&str] = &[
     "Shape Layout",
 ];
 
-
 /// What the sheets have worked out since the window began: outlines made, rows they visited, cells resolved and lines read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Work {
@@ -68,6 +68,7 @@ struct Work {
 pub(crate) fn sheet(w: &Window) -> Value {
     w.state().window_state()["sheet"].clone()
 }
+
 fn work_of(w: &Window) -> Work {
     let s = sheet(w)["work"].clone();
     let n = |k: &str| s[k].as_u64().unwrap_or_else(|| panic!("no count {k} in {s}"));
@@ -162,7 +163,7 @@ pub(crate) fn developer_on(w: &mut Window) {
     run_command(w, "window.tab", json!({"tab": "Developer"}));
 }
 
-// ---- opening a sheet (design 5.1) ----------------------------------------------------------------------------------------------------------
+// ---- opening a sheet ----------------------------------------------------------------------------------------------------------
 
 /// Developer, Shape Design, Show ShapeSheet: the big part opens the selected shape's sheet, and the page's when nothing is selected; its menu holds Shape (enabled with a shape
 /// selected), Page and Document.
@@ -310,7 +311,7 @@ fn window_shapesheet_refuses_what_it_cannot_open_in_words() {
     assert!(refused(json!({"banana": 1})).contains("unknown parameter"));
 }
 
-// ---- the tabs (design 5.1, 5.3) -----------------------------------------------------------------------------------------
+// ---- the tabs -----------------------------------------------------------------------------------------
 
 /// A second Show of the sheet open brings its tab forward and makes no second tab; another object is another tab; the tab named by place or by title comes on top; at most 32
 /// tabs, the 33rd taking the place of the least recently used.
@@ -355,7 +356,7 @@ fn the_thirty_third_sheet_takes_the_place_of_the_one_used_least_recently() {
     assert!(ids.contains(&33) && ids.contains(&1) && !ids.contains(&2), "the least recently used (shape 2) was reused: {ids:?}");
 }
 
-/// An object that is gone leaves its tab open with the words and a Close button, and an undo that brings it back shows it again (design 5.1).
+/// An object that is gone leaves its tab open with the words and a Close button, and an undo that brings it back shows it again.
 #[test]
 fn a_tab_whose_shape_is_gone_says_so_and_the_undo_that_brings_it_back_shows_it_again() {
     let (mut w, process, _, _) = flow_window([1400.0, 900.0]);
@@ -382,7 +383,7 @@ fn a_new_drawing_closes_the_sheets_of_the_old_one() {
     assert!(!is_drawn(&w, "sheet.area"));
 }
 
-// ---- the dock (design 5.2) ---------------------------------------------------------------------------------------------------
+// ---- the dock ---------------------------------------------------------------------------------------------------
 
 /// The sheet area opens below the drawing, 45% of the middle band, with the drawing keeping 120 points and the sheet 160; Beside puts it at the right of the drawing, and Fill gives it
 /// the whole band with a tab for the drawing at the left of the sheet tabs; the narrow band shows Beside as Below.
@@ -434,7 +435,6 @@ fn a_band_narrower_than_640_points_shows_beside_as_below() {
     assert!(rect_of(&w, "sheet.area").top() >= rect_of(&w, "canvas").bottom() - 0.5);
 }
 
-// ---- the sections, in order (design 5.4) ------------------------------------------------------------------------
 fn position(label: &str) -> usize {
     SHAPE_ORDER.iter().position(|l| *l == label).unwrap_or_else(|| panic!("{label} is not in the table of the order"))
 }
@@ -468,7 +468,7 @@ fn a_pages_sheet_starts_with_page_properties_and_the_documents_with_document_pro
     assert_eq!(labels(&w)[0], "Document Properties", "{:?}", labels(&w));
 }
 
-// ---- a cell: where it comes from, its errors, its two texts (design 5.6) --------------------------------
+// ---- a cell: where it comes from, its errors, its two texts --------------------------------
 
 pub(crate) fn painted<'a>(state: &'a Value, name: &str) -> &'a Value {
     state["painted"]
@@ -480,7 +480,7 @@ pub(crate) fn painted<'a>(state: &'a Value, name: &str) -> &'a Value {
 }
 
 /// A Width the master gives is drawn in the text colour with no dot, a PinX the shape holds in the own-cell colour with the dot, and a cell that reads an error shows it in the
-/// error colour (design 5.6: "inventory: local blue, inherited black").
+/// error colour ("inventory: local blue, inherited black").
 #[test]
 fn a_local_cell_is_blue_with_a_dot_an_inherited_one_is_plain_and_an_error_shows_its_word() {
     let (mut w, process, _, _) = flow_window([1400.0, 900.0]);
@@ -565,7 +565,7 @@ fn the_formulas_and_values_boxes_of_the_shapesheet_design_tab_turn_the_toggles()
     assert!(w.state().window_state()["tab"] == "ShapeSheet Design");
 }
 
-// ---- collapse and Show Sections (design 5.4) -------------------------------------------------------------------------------------------
+// ---- collapse and Show Sections -------------------------------------------------------------------------------------------
 
 /// A press on a section's header folds it away or opens it; the lines of the sheet follow, and the header shows its state to assistive technology.
 #[test]
@@ -630,7 +630,7 @@ fn show_sections_hides_the_sections_that_are_not_ticked() {
     assert!(sheet(&w)["sections"].as_array().unwrap().iter().all(|s| s["shown"] == json!(true)), "without `shown` every section shows again");
 }
 
-// ---- the tab, the bar and the contextual tab (design 5.2, 5.13) -------------------------------------------------------------
+// ---- the tab, the bar and the contextual tab -------------------------------------------------------------
 
 /// The ShapeSheet Design tab shows while the sheet has the focus, at the right end of the row, with View, Sections, Rows, Editing and Formula Tracing; the focus is
 /// had from a press in the sheet or its bar until a press in the drawing, and the ribbon goes back to its first tab when the tab goes.
@@ -718,7 +718,7 @@ fn the_bar_shows_the_selected_cell() {
     assert!(e.contains("no cell Nothing"), "{e}");
 }
 
-// ---- a large sheet (design 6: the budgets, as counts) ----------------------------------------------------------------------------------
+// ---- a large sheet (the budgets, as counts) ----------------------------------------------------------------------------------
 
 /// The most rows the sample files hold in one section: a Geometry of 31,273 rows opens with one visit of each row and no cell resolved to list it, scrolls to its last row, and a
 /// frame that changes nothing resolves nothing. (The engine's own test of the outline is `sheet_read.rs`; this holds the window's use of it.)
@@ -754,7 +754,7 @@ fn a_geometry_of_31273_rows_scrolls_to_its_last_row_and_a_still_frame_resolves_n
     assert_eq!(since(&w, before), Work::default(), "a still frame does no work");
 }
 
-/// A scroll that brings k new lines on view resolves at most k times the columns of cells (design 6).
+/// A scroll that brings k new lines on view resolves at most k times the columns of cells.
 #[test]
 fn a_scroll_of_k_lines_resolves_the_cells_of_k_lines_and_no_more() {
     let mut w = window_on(one_page(geometry_shape(10, 5_000)), [1400.0, 900.0]);
@@ -897,7 +897,7 @@ fn the_tab_strip_the_bar_and_the_column_titles_hold_at_640_1024_and_1920_points(
     }
 }
 
-/// Every control the sheet draws has a name for assistive technology (design 10), and a cell's name says its place, its formula, its value and where it comes from.
+/// Every control the sheet draws has a name for assistive technology, and a cell's name says its place, its formula, its value and where it comes from.
 #[test]
 fn every_part_of_the_sheet_has_a_name_that_says_what_it_is() {
     let (mut w, process, _, _) = flow_window([1400.0, 900.0]);
@@ -932,7 +932,7 @@ fn every_part_of_the_sheet_has_a_name_that_says_what_it_is() {
 
 // ---- the commands ----------------------------------------------------------------------------------------------------------------------
 
-/// Each window command of the sheet is in the window's registry with a params doc the registry can read: one `name: description` entry a key (the lesson).
+/// Each window command of the sheet is in the window's registry with a params doc the registry can read: one `name: description` entry a key, as the Format Shape pane's commands have.
 #[test]
 fn the_window_commands_of_the_sheet_are_listed_with_readable_params() {
     use diacraft_ui_egui::commands::{UI_COMMANDS, find_ui_command};

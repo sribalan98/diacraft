@@ -28,6 +28,7 @@ pub(in crate::stencil) fn neutral_symbol(c: &mut Cv) {
 }
 
 /// Short strokes across the middle line, `n` of them, and the line itself.
+#[expect(clippy::cast_precision_loss, reason = "the qualifying symbol has three strokes, exact in f64")]
 fn strokes(c: &mut Cv, n: usize, across_line: bool) {
     let (o, r) = centre(c);
     if across_line {

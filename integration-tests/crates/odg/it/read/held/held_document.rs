@@ -6,8 +6,7 @@ use std::sync::Arc;
 
 use diacraft_doc::{DefFamily, Document, OdfDoc, Page, stamp_cells};
 
-use crate::drawing::Drawing;
-
+use crate::support::drawing::Drawing;
 
 /// A one-pixel PNG's signature and a few bytes: no decoder reads it, the reader holds the bytes.
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n-fill-image-bytes-";
@@ -31,6 +30,7 @@ fn odf_doc(doc: &Document) -> OdfDoc {
 fn page0(doc: &Document) -> &Page {
     doc.pages.get(0).expect("a page")
 }
+
 fn with_definitions() -> Drawing {
     let mut d = Drawing::a4().common(DEFINITIONS);
     d.files.push(("Pictures/a.png".to_owned(), PNG.to_vec()));
@@ -66,7 +66,7 @@ fn named_definitions_are_held_exactly_in_file_order() {
     assert_eq!(odf.definitions[5].bytes.as_deref(), Some(PNG), "the picture the href names");
 }
 
-/// A fill image's picture is the definition's bytes and **no part of the model besides** (keeps every package entry no field reads as a part, and leaves out the
+/// A fill image's picture is the definition's bytes and **no part of the model besides** (the reader keeps every package entry no field reads as a part, and leaves out the
 /// pictures the model holds): the entry that a definition takes is not in `Document.parts`, and an entry nothing names is.
 #[test]
 fn a_fill_image_entry_is_the_definition_s_bytes_and_not_also_a_part() {

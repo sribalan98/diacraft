@@ -1,3 +1,8 @@
+//! What stands under a background design's shapes.
+
+use super::kit;
+use super::shape::{Fill, Ink, Piece};
+
 /// What stands under a background design's shapes.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Ground {
@@ -9,10 +14,12 @@ pub(crate) enum Ground {
 
 impl Ground {
     /// Whether the ground is plain paper, which a design page over a person's background leaves out.
+    pub(super) fn is_plain_paper(self) -> bool {
         matches!(self, Ground::Paper)
     }
 
     /// Its first ink: the fill of a solid ground, the first colour of a gradient. What Background Color's Use Default gives back.
+    pub(super) fn first_ink(self) -> Ink {
         match self {
             Ground::Paper => Ink::Paper,
             Ground::Mist => Ink::Mist,
@@ -20,6 +27,7 @@ impl Ground {
         }
     }
 
+    pub(super) fn piece(self) -> Piece {
         let fill = match self {
             Ground::Paper => Fill::Solid(Ink::Paper),
             Ground::Mist => Fill::Solid(Ink::Mist),

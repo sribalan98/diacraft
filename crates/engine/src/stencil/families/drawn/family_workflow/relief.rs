@@ -12,6 +12,7 @@ use crate::stencil::maths::SameMaths;
 
 /// The most places a front may have: past it the figure gets no faces (a figure drawn by a table has far fewer).
 pub(in crate::stencil) const MAX_FRONT: usize = 512;
+
 /// The side a face looks to: the side of its edges' outward normals that is the larger.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::stencil) enum Face {
@@ -27,7 +28,6 @@ pub(in crate::stencil) struct Strip {
     pub face: Face,
     pub outline: Vec<(Co, Co)>,
 }
-
 
 /// The faces of `front` (a closed outline, the last place not repeating the first) pushed back by `offset`, at a figure of `nominal` size.
 pub(in crate::stencil) fn faces(front: &[(Co, Co)], offset: (Co, Co), nominal: (f64, f64)) -> Vec<Strip> {

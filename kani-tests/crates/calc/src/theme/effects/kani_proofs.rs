@@ -4,7 +4,7 @@
 use diacraft_units::Unit;
 
 use super::{SHARE, share};
-use crate::value::Value;
+use crate::eval::values::value::Value;
 
 /// For every `i64`: a plain number from 0 to 1 and never NaN, an infinity or a negative zero; 0 for a percentage of 0 or less, 1 for one of
 /// 100000 or more, and strictly between for one between.

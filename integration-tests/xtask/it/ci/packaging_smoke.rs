@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use crate::TempDir;
-use crate::packaging::say;
+use crate::ci::packaging::say;
 
 /// An unpacked download in `dir/unpacked/package`: the five licence files (the real ones: the script holds the third-party list to its size and words) and two stand-in
 /// programs.
@@ -58,7 +58,7 @@ fn a_package_folder_given_by_a_relative_path_is_found_after_the_script_has_chang
 fn the_stencil_index_of_the_checkout_is_found_when_the_script_was_started_by_a_relative_path_and_has_changed_folder() {
     let dir = TempDir::new("smoke-relative-index");
     unpacked(&dir);
-    crate::packaging::stencils(&dir);
+    crate::ci::packaging::stencils(&dir);
     std::fs::rename(dir.path().join("bin/stencils"), dir.path().join("unpacked/package/stencils")).unwrap();
     std::fs::create_dir_all(dir.path().join("crates/engine")).unwrap();
     std::fs::rename(dir.path().join("index"), dir.path().join("crates/engine/stencil-index")).unwrap();
@@ -98,7 +98,7 @@ fn an_absolute_package_folder_and_one_that_is_not_there_are_told_apart_in_the_sa
 fn the_stencil_files_of_an_unpacked_download_and_of_a_mounted_image_are_held_to_the_index() {
     let dir = TempDir::new("smoke-stencils");
     unpacked(&dir);
-    crate::packaging::stencils(&dir);
+    crate::ci::packaging::stencils(&dir);
     std::fs::rename(dir.path().join("bin/stencils"), dir.path().join("unpacked/package/stencils")).unwrap();
     let out = smoke(dir.path(), "unpacked/package", Some("unpacked/package"));
     assert!(
@@ -107,7 +107,7 @@ fn the_stencil_files_of_an_unpacked_download_and_of_a_mounted_image_are_held_to_
         say(&out)
     );
     // A file of another build in the folder stops the run before any program is started.
-    std::fs::write(dir.path().join("unpacked/package/stencils").join(&crate::packaging::stencil_files()[0].0), b"changed").unwrap();
+    std::fs::write(dir.path().join("unpacked/package/stencils").join(&crate::ci::packaging::stencil_files()[0].0), b"changed").unwrap();
     let out = smoke(dir.path(), "unpacked/package", Some("unpacked/package"));
     assert!(!out.status.success(), "{}", say(&out));
     assert!(say(&out).contains("smoke: FAILED: the download holds stencil files that are not the build's"), "{}", say(&out));
@@ -130,8 +130,8 @@ fn the_stencil_files_of_an_unpacked_download_and_of_a_mounted_image_are_held_to_
         .unwrap();
     assert!(!out.status.success() && say(&out).contains("stencil files that are not the build's"), "{}", say(&out));
     std::fs::write(
-        image.join("DiaCraft.app/Contents/Resources/stencils").join(&crate::packaging::stencil_files()[0].0),
-        &crate::packaging::stencil_files()[0].1,
+        image.join("DiaCraft.app/Contents/Resources/stencils").join(&crate::ci::packaging::stencil_files()[0].0),
+        &crate::ci::packaging::stencil_files()[0].1,
     )
     .unwrap();
     let out = Command::new("bash")
@@ -157,7 +157,7 @@ fn the_stencil_files_of_an_unpacked_download_and_of_a_mounted_image_are_held_to_
     };
     let out = look(&folder);
     assert!(out.status.success() && say(&out).contains("smoke: stencil files in "), "{}", say(&out));
-    std::fs::remove_file(folder.join(&crate::packaging::stencil_files()[1].0)).unwrap();
+    std::fs::remove_file(folder.join(&crate::ci::packaging::stencil_files()[1].0)).unwrap();
     let out = look(&folder);
     assert!(!out.status.success() && say(&out).contains("1 missing:") && say(&out).contains("cargo xtask stencils"), "{}", say(&out));
     let out = look(&dir.path().join("no-such-folder"));

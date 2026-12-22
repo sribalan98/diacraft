@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use diacraft_color::Rgba;
-use diacraft_doc::{Section, Sheet};
+use diacraft_doc::{Cell, Row, Section, Sheet};
 use kurbo::{Point, Vec2};
 
-use super::cells::{angle, colour, length, number, put, row};
+use super::cells::colour;
 use super::{Builder, Pose};
 use crate::read::error::NoteKind;
 use crate::read::scene::{Colour, Ink, Paint};
@@ -116,10 +116,14 @@ fn flat(ink: &Ink) -> Colour {
 fn gradient_rows(sheet: &mut Sheet, name: &str, stops: &[(f64, Colour)]) {
     let mut section = Section::new(name, None);
     for (ix, (position, c)) in (0u32..).zip(stops.iter()) {
-        section.rows.push(row(
+        section.rows.push(Row::indexed(
             ix,
             None,
-            vec![("GradientStopColor", colour(c.rgb)), ("GradientStopColorTrans", number(c.trans)), ("GradientStopPosition", number(*position))],
+            vec![
+                ("GradientStopColor", colour(c.rgb)),
+                ("GradientStopColorTrans", Cell::number(c.trans)),
+                ("GradientStopPosition", Cell::number(*position)),
+            ],
         ));
     }
     sheet.sections.push(Arc::new(section));
@@ -128,46 +132,46 @@ fn gradient_rows(sheet: &mut Sheet, name: &str, stops: &[(f64, Colour)]) {
 /// The cells of the fill, with a gradient when there is one.
 fn fill(builder: &mut Builder<'_>, sheet: &mut Sheet, ink: Option<&Ink>, pose: Pose) {
     let Some(ink) = ink else {
-        put(&mut sheet.cells, "FillPattern", number(0.0));
-        put(&mut sheet.cells, "FillGradientEnabled", number(0.0));
+        sheet.cells.put("FillPattern", Cell::number(0.0));
+        sheet.cells.put("FillGradientEnabled", Cell::number(0.0));
         return;
     };
     let laid = lay(builder, ink, pose);
     let first = flat(ink);
-    put(&mut sheet.cells, "FillPattern", number(1.0));
-    put(&mut sheet.cells, "FillForegnd", colour(first.rgb));
-    put(&mut sheet.cells, "FillForegndTrans", number(first.trans));
-    put(&mut sheet.cells, "FillBkgnd", colour(Rgba::WHITE));
-    put(&mut sheet.cells, "FillBkgndTrans", number(0.0));
-    put(&mut sheet.cells, "FillGradientEnabled", number(if laid.is_some() { 1.0 } else { 0.0 }));
+    sheet.cells.put("FillPattern", Cell::number(1.0));
+    sheet.cells.put("FillForegnd", colour(first.rgb));
+    sheet.cells.put("FillForegndTrans", Cell::number(first.trans));
+    sheet.cells.put("FillBkgnd", colour(Rgba::WHITE));
+    sheet.cells.put("FillBkgndTrans", Cell::number(0.0));
+    sheet.cells.put("FillGradientEnabled", Cell::number(if laid.is_some() { 1.0 } else { 0.0 }));
     if let Some(laid) = laid {
-        put(&mut sheet.cells, "FillGradientDir", number(f64::from(laid.dir)));
-        put(&mut sheet.cells, "FillGradientAngle", angle(laid.angle));
-        put(&mut sheet.cells, "RotateGradientWithShape", number(1.0));
+        sheet.cells.put("FillGradientDir", Cell::number(f64::from(laid.dir)));
+        sheet.cells.put("FillGradientAngle", Cell::angle(laid.angle));
+        sheet.cells.put("RotateGradientWithShape", Cell::number(1.0));
         gradient_rows(sheet, "FillGradient", &laid.stops);
     }
 }
 
 /// The cells of the line.
 fn line(builder: &mut Builder<'_>, sheet: &mut Sheet, paint: &Paint, pose: Pose) {
-    put(&mut sheet.cells, "LineGradientEnabled", number(0.0));
-    put(&mut sheet.cells, "BeginArrow", number(0.0));
-    put(&mut sheet.cells, "EndArrow", number(0.0));
-    put(&mut sheet.cells, "Rounding", length(0.0));
+    sheet.cells.put("LineGradientEnabled", Cell::number(0.0));
+    sheet.cells.put("BeginArrow", Cell::number(0.0));
+    sheet.cells.put("EndArrow", Cell::number(0.0));
+    sheet.cells.put("Rounding", Cell::inches(0.0));
     let Some(line) = &paint.line else {
-        put(&mut sheet.cells, "LinePattern", number(0.0));
+        sheet.cells.put("LinePattern", Cell::number(0.0));
         return;
     };
     let first = flat(&line.ink);
-    put(&mut sheet.cells, "LinePattern", number(f64::from(line.pattern)));
-    put(&mut sheet.cells, "LineColor", colour(first.rgb));
-    put(&mut sheet.cells, "LineColorTrans", number(first.trans));
-    put(&mut sheet.cells, "LineWeight", length(line.width / PX_PER_IN));
-    put(&mut sheet.cells, "LineCap", number(f64::from(line.cap)));
+    sheet.cells.put("LinePattern", Cell::number(f64::from(line.pattern)));
+    sheet.cells.put("LineColor", colour(first.rgb));
+    sheet.cells.put("LineColorTrans", Cell::number(first.trans));
+    sheet.cells.put("LineWeight", Cell::inches(line.width / PX_PER_IN));
+    sheet.cells.put("LineCap", Cell::number(f64::from(line.cap)));
     if let Some(laid) = lay(builder, &line.ink, pose) {
-        put(&mut sheet.cells, "LineGradientEnabled", number(1.0));
-        put(&mut sheet.cells, "LineGradientDir", number(f64::from(laid.dir)));
-        put(&mut sheet.cells, "LineGradientAngle", angle(laid.angle));
+        sheet.cells.put("LineGradientEnabled", Cell::number(1.0));
+        sheet.cells.put("LineGradientDir", Cell::number(f64::from(laid.dir)));
+        sheet.cells.put("LineGradientAngle", Cell::angle(laid.angle));
         gradient_rows(sheet, "LineGradient", &laid.stops);
     }
 }
@@ -176,5 +180,5 @@ fn line(builder: &mut Builder<'_>, sheet: &mut Sheet, paint: &Paint, pose: Pose)
 pub(super) fn write(builder: &mut Builder<'_>, sheet: &mut Sheet, paint: &Paint, pose: Pose) {
     fill(builder, sheet, paint.fill.as_ref(), pose);
     line(builder, sheet, paint, pose);
-    put(&mut sheet.cells, "ShdwPattern", number(0.0));
+    sheet.cells.put("ShdwPattern", Cell::number(0.0));
 }

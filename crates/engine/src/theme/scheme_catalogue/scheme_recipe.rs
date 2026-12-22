@@ -1,3 +1,32 @@
+//! A scheme: an entry of the catalogue.
+
+use std::sync::Arc;
+
+use diacraft_color::Rgba;
+use diacraft_doc::{EffectEntry, FillEntry, FillProps, LineEx, SchemeId, StyleLists, ThemeEntries};
+use diacraft_vsdx::{ThemeDef, theme_part_bytes};
+
+use super::super::kit::{background_gradient_fills, connector_background_fills, fonts, line, line_extensions};
+use super::{ConnectorHalf, Fx, PH, Paint, Surface, Tone};
+
+/// A scheme: an entry of the catalogue.
+pub(super) struct SchemeRecipe {
+    pub(super) id: &'static str,
+    pub(super) name: &'static str,
+    pub(super) number: u32,
+    /// The six fills.
+    pub(super) fills: [Paint; 6],
+    /// The widths of lines 1 to 5.
+    pub(super) widths: [i64; 5],
+    pub(super) edge: Tone,
+    pub(super) cap: &'static str,
+    pub(super) rounding: i64,
+    pub(super) surface: Option<Surface>,
+    /// Effects 1, 3, 4 and 5. Entries 2 and 6 are empty in every scheme.
+    pub(super) effects: [Fx; 4],
+    pub(super) connector: ConnectorHalf,
+}
+
 impl SchemeRecipe {
     /// The lists of the two halves as the theme functions read them. A scheme has no background, no colour variant and no
     /// style variant.
@@ -40,6 +69,7 @@ impl SchemeRecipe {
     }
 
     /// A theme part that holds the scheme's lists under its number. Its colours and typefaces are placeholders that no drawing gets.
+    pub(super) fn part(&self) -> Option<Arc<[u8]>> {
         let mut colours = [Rgba::BLACK; 12];
         colours[1] = Rgba::WHITE;
         let def = ThemeDef {
@@ -58,3 +88,4 @@ impl SchemeRecipe {
         };
         theme_part_bytes(&def).ok().map(Arc::from)
     }
+}

@@ -1,3 +1,5 @@
+use super::*;
+use diacraft_doc::{CellExtra, Links, Row};
 
 const NATIVE: Native<'static> = Native {
     frame: Frame::TwoD { cx: 1.0, cy: 0.5, w: 2.0, h: 1.0, angle: 0.0, flip: (false, false) },
@@ -21,6 +23,8 @@ const NATIVE: Native<'static> = Native {
     outline: None,
     display: None,
 };
+
+/// [`tier2_with`] for a shape with no markers.
 fn tier2(shape: &Shape, n: &Native<'_>, referenced: bool) -> Tier2 {
     tier2_with(shape, n, referenced, &[])
 }
@@ -564,6 +568,7 @@ fn a_turn_and_the_flips_that_are_written_are_reproduced_and_another_number_is_ca
         glued: [false, false],
         text: "",
         text_native: false,
+        format: None,
         picture_bytes: None,
         expected: ShapeType::Unspecified,
         name: None,
@@ -571,6 +576,7 @@ fn a_turn_and_the_flips_that_are_written_are_reproduced_and_another_number_is_ca
         outline: None,
         display: None,
     };
+    let mut shape = Shape::new(4);
     let sheet = Arc::make_mut(&mut shape.sheet);
     for (name, v) in [("Width", "2"), ("Height", "1"), ("PinX", "1"), ("PinY", "0.5")] {
         sheet.cells.insert(CellName::new(name), cell(None, v));
@@ -662,6 +668,8 @@ fn the_rows_of_a_section_are_compared_part_by_part_and_a_type_of_nothing_is_none
         push_section(&mut shape, section_of("User", vec![r], &[]));
         shape
     };
+    let base_row =
+        || Row { name: Some(Arc::from("r")), ix: Some(1), local_name: Some(Arc::from("L")), row_type: Some(Arc::from("MoveTo")), ..Row::default() };
     assert_eq!(check(&one(base_row()), &there(base_row())), Ok(()));
     let mut other_cells = base_row();
     other_cells.cells.insert(CellName::new("X"), cell(None, "1"));
@@ -726,6 +734,7 @@ fn the_pin_the_writer_expects_is_the_edge_plus_the_carried_place_and_the_centre_
     // A place that is no number (the reader derives nothing from it, so its pin is the centre): the pin the writer expects is the centre.
     let (mut text, _) = two_d();
     put(&mut text, "LocPinX", None, "left");
+    assert!(text.sheet.cells.get("LocPinX").is_some_and(|c| c.value.as_ref().and_then(diacraft_doc::Value::number).is_none()), "the place is a text");
     assert!(reads_back(&text), "the pin at the centre with a place that is no number");
     put(&mut text, "PinX", None, "0.5");
     assert!(!reads_back(&text), "a pin that is not the centre with it is carried");
@@ -857,6 +866,7 @@ fn a_carried_pin_the_reader_would_not_keep_is_told() {
     let quarter = std::f64::consts::FRAC_PI_2;
     let turned = Frame::TwoD { cx: 1.0, cy: 0.5, w: 2.0, h: 1.0, angle: quarter, flip: (false, false) };
     assert!(drops(turned, &carried(&[("PinX", 0.25)])));
+    assert!(!drops(turned, &carried(&[("PinX", 1.0), ("PinY", -0.5), ("LocPinX", 0.0)])), "the pin at the left of the middle line, turned a quarter");
 }
 
 /// A segment written as the outline it draws is carried whole over the box of its polyline: every frame cell the model holds is tier 2, the cells the reader makes of the box that the
@@ -866,6 +876,7 @@ fn a_segment_written_as_an_outline_carries_every_frame_cell_it_holds() {
     let (shape, native) = one_d(false);
     let native = Native { frame: Frame::Segment, geometry: false, ..native };
     let t = tier2(&shape, &native, false);
+    for name in crate::write::elements::own::POSE_CELLS {
         assert_eq!(t.cells.contains_key(name), shape.sheet.cells.contains_key(name), "{name}: carried when the model holds it");
     }
     assert!(t.cells.contains_key("BeginX") && t.cells.contains_key("Width") && t.cells.contains_key("PinX"));

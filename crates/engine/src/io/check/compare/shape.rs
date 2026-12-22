@@ -1,19 +1,61 @@
+//! The phases of a shape's comparison.
+
+use std::sync::Arc;
+
+use diacraft_doc::{Owner, Shape, ShapeRef};
+
+use super::super::class::Class;
+use super::super::kept;
+use super::super::meter::Stop;
+use super::{Compare, kept_class, missing_kept, object_elements, without_object_elements};
+
+impl Compare<'_> {
+    /// (A file that is spliced into numbers its shapes by their place: the number is no content there.)
+    pub(super) fn count_shape_number(&mut self, before: &Shape, after: &Shape) {
         if before.id != after.id && self.splice.is_none() {
             let found = after.id;
             self.count(Class::ShapeNumbers, 1, || format!("the shape is the file's shape {found}"));
         }
+    }
+
+    /// Whether the cells of the frame and the outline, and those of the text block, came back: what the model writer's markup spells of them is then not asked for again.
+    pub(super) fn shape_text_foreign(
+        &mut self,
+        before: &Shape,
+        after: &Shape,
+        sheet_flags: u32,
+        counted: (u64, u64),
+    ) -> Result<(u32, bool, bool), Stop> {
         let came_back = |class: Class, was: u64| self.tally.count(class) == was && sheet_flags & class.bit() == 0;
         let outline_back = self.odg_model && came_back(Class::Geometry, counted.0);
         let text_block_back = outline_back && came_back(Class::TextFormatting, counted.1);
+        let mut flags = 0;
         if let Some(wanted) = before.text.as_ref() {
             flags |= self.text(wanted, after.text.as_deref())?;
         }
         if let Some(wanted) = before.foreign.as_ref() {
             self.foreign(wanted, after.foreign.as_deref());
         }
+        Ok((flags, outline_back, text_block_back))
+    }
+
+    /// What the shape kept beside its cells: attributes, elements, and each format's data.
+    pub(super) fn shape_kept_attrs(&mut self, before: &Shape, after: &Shape) {
         if !self.attrs_kept(&before.raw, &after.raw) || !self.nodes_kept(&before.passthrough, &after.passthrough) {
             self.count(Class::KeptData, 1, || "what the shape kept beside its cells (attributes and elements)".to_owned());
         }
+    }
+
+    /// A shape that shows a bevel or a turn it does not hold has its extrusion written from what it shows.
+    pub(super) fn shape_held_markup(
+        &mut self,
+        before: &Shape,
+        after: &Shape,
+        at: &(ShapeRef, ShapeRef),
+        outline_back: bool,
+        text_block_back: bool,
+    ) -> u32 {
+        let mut flags = 0;
         let (shown_now, shown_was) = match at.0.owner {
             Owner::Page(page) => (self.shown.0.get(&(page, before.id)).map(Arc::clone), self.shown.1.get(&(page, before.id)).map(Arc::clone)),
             _ => (None, None),
@@ -85,3 +127,6 @@
                 self.count(Class::KeptData, 1, || "the VSDX elements the shape had no place for".to_owned());
             }
         }
+        flags
+    }
+}

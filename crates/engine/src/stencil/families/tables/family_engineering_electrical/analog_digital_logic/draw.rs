@@ -14,10 +14,11 @@ use crate::stencil::number_text as n;
 const REAR_SAG: f64 = 0.18;
 /// How far behind the rear edge the second curve of XOR and XNOR stands, as a share of the gate's length.
 const SECOND_CURVE: f64 = 0.1;
+
 /// One side's configurable pins: `points` connection points from `first` on the side at `x` (a share of the width), each led to where `to` says for its height
 /// (the formula of its share of the height); the count is the row `row`'s item index in `items` plus `least`; in use, they spread from `y0` to `y1` (shares of the height),
 /// one alone at `single`, and the rest stand on the first one in use: `single` while there is one, `y0` while there are more.
-#[allow(clippy::too_many_arguments, reason = "one side of pins is these numbers together")]
+#[expect(clippy::too_many_arguments, reason = "one side of pins is these numbers together")]
 fn pins(
     c: &mut Cv,
     row: &str,
@@ -44,7 +45,6 @@ fn pins(
         c.line_e(hidden.as_deref(), vec![(E::W(x), y.clone()), (to(&mine), y)]);
     }
 }
-
 
 /// The x a gate's input lead at the height share `y` ends at, for a gate from `x0` to `x1` (shares of the width) that is `half` (a share of the height) up and down about the
 /// middle: the flat back of AND and NAND, the arc behind OR and NOR, the second arc of XOR and XNOR. The arc is the circle through its two ends and its middle that

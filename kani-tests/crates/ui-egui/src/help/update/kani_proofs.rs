@@ -24,6 +24,7 @@ macro_rules! long_runs {
         }
     )* };
 }
+
 long_runs! {
     a_first_run_of_twenty_eight_digits_is_its_value_or_no_version_past_a_u32 28 30
     a_second_run_of_twenty_eight_digits_is_its_value_or_no_version_past_a_u32 1 30
@@ -60,9 +61,12 @@ macro_rules! tails {
         }
     )* };
 }
+
 tails! {
     a_tail_after_a_minus_is_letters_digits_dots_and_marks_and_changes_no_number b'-'
     a_tail_after_a_plus_is_letters_digits_dots_and_marks_and_changes_no_number b'+'
+}
+
 /// The first number past a `u32`, at which [`value`] holds every larger one.
 const PAST: u64 = u32::MAX as u64 + 1;
 
@@ -212,8 +216,6 @@ fn laid_out<const N: usize>(first: usize, second: usize) -> [u8; N] {
         }
     }
     text
-}
-
 }
 
 /// **Any** 32 bytes, the most the code reads: no step of it overflows, panics or is out of a list. A shorter text is the start of one of them, read by the same steps.

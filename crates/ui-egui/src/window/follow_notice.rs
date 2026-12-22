@@ -63,8 +63,5 @@ pub(crate) fn words(answer: &Value) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-        for answer in
-            [json!({}), json!({"follow_notes": []}), json!({"follow_notes": [""]}), json!({"follow_notes": "text"}), json!([1]), json!(null)]
-        {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/follow_notice/tests.rs"]
+mod tests;

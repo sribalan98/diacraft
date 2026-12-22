@@ -7,12 +7,12 @@
 //! **Choices of ours**, where the spec says nothing: which end a figure starts at, what a handle moves in detail (M8 says "drag effect not seen"), the text positions a connector's menu steps
 //! through, and the shape of the heads, dots, zigzags and bands.
 
-use super::super::dress::{FieldDef, FieldKind};
 use super::plan::{
     Align, Block, Effect, Frame, HAIR, Handle, High, Item, Look, PLAIN, Path, Plan, Seg, Setting, Straight, area, handle, hidden_row, item, label,
     line, separator, solid,
 };
 use crate::formatting::Rgb;
+use crate::stencil::dress::{FieldDef, FieldKind};
 
 /// A branch from the trunk's end to `Controls.<row>`: upright first, then level.
 macro_rules! square_branch {
@@ -44,7 +44,6 @@ macro_rules! arm {
         line(&[Seg::M("0", "0"), Seg::L(concat!("Controls.", $row), concat!("Controls.", $row, ".Y"))])
     };
 }
-
 
 const WHITE: Rgb = Rgb(255, 255, 255);
 
@@ -87,11 +86,13 @@ const HEADS: &[Item] = &[
     item("Left", "Points Left", Effect::Choose { cell: "Dir", value: 1.0 }),
     item("Right", "Points Right", Effect::Choose { cell: "Dir", value: 2.0 }),
 ];
+
 const DOT_ENDS: &[Item] = &[
     item("Both", "Both Endpoints", Effect::Choose { cell: "Dots", value: 0.0 }).marked(),
     item("Left", "Left Endpoint", Effect::Choose { cell: "Dots", value: 1.0 }),
     item("Right", "Right Endpoint", Effect::Choose { cell: "Dots", value: 2.0 }),
 ];
+
 /// The five choices of the dotted mid arrow: which way the arrow points and which ends carry a dot, in one `User` cell.
 const MID_DOTTED: &[Item] = &[
     item("RightBoth", "Points Right, Both Endpoints", Effect::Choose { cell: "Mode", value: 0.0 }).marked(),
@@ -100,6 +101,7 @@ const MID_DOTTED: &[Item] = &[
     item("LeftRight", "Points Left, Right Endpoint", Effect::Choose { cell: "Mode", value: 3.0 }),
     item("LeftLeft", "Points Left, Left Endpoint", Effect::Choose { cell: "Mode", value: 4.0 }),
 ];
+
 const POINT_RIGHT: &[Item] = &[item("Right", "Points Right", Effect::Toggle { cell: "Right" }).marked()];
 
 // ---- locks ----------------------------------------------------------------------------------------------------------------------------------
@@ -312,6 +314,7 @@ const WAVY_2: Plan = Plan {
 
 /// Three legs out level, across upright and in level, the handle on the middle leg.
 const OUT_ACROSS_IN: &[Path] = &[line(&[Seg::M("0", "0"), Seg::L("Controls.Mid", "0"), Seg::L("Controls.Mid", "Height"), Seg::L("Width", "Height")])];
+
 const SIDE_USER: &[(&str, &str)] = &[
     ("T0X", "Controls.Mid*0.5"),
     ("T0Y", "0"),
@@ -408,6 +411,7 @@ const SIDE_SIDE: Plan = Plan { look: ARROWED, locks: HVCR, ..SIDE_1 };
 /// Three legs down, across and down, the handle on the middle leg.
 const DOWN_ACROSS_DOWN: &[Path] =
     &[line(&[Seg::M("0", "0"), Seg::L("0", "Controls.Mid.Y"), Seg::L("Width", "Controls.Mid.Y"), Seg::L("Width", "Height")])];
+
 const BOTTOM_USER: &[(&str, &str)] = &[
     ("T0X", "0"),
     ("T0Y", "Controls.Mid.Y*0.5"),
@@ -446,6 +450,7 @@ const BOTTOM_2: Plan = Plan {
 
 /// The three legs of a bottom-to-top connector whose end legs are fixed: the middle leg at `User.MidY`.
 const FIXED_BOTTOM_PATH: &[Path] = &[line(&[Seg::M("0", "0"), Seg::L("0", "User.MidY"), Seg::L("Width", "User.MidY"), Seg::L("Width", "Height")])];
+
 const BOTTOM_FIXED_1: Plan = fixed_bottom(&[
     ("Offset", "{5}"),
     ("MidY", "Height-User.Offset"),
@@ -456,6 +461,7 @@ const BOTTOM_FIXED_1: Plan = fixed_bottom(&[
     ("T2X", "Width"),
     ("T2Y", "(User.MidY+Height)*0.5"),
 ]);
+
 const BOTTOM_FIXED_2: Plan = fixed_bottom(&[
     ("Offset", "{5}"),
     ("MidY", "User.Offset"),
@@ -497,6 +503,7 @@ const TOP_BOTTOM_TO_SIDE: Plan = Plan {
     block: label(("IF(User.TextPos,Width*0.5,0)", "IF(User.TextPos,Height,Height*0.5)")),
     ..PLAIN
 };
+
 const TOP_BOTTOM_SIDE: Plan = Plan { look: ARROWED, ..TOP_BOTTOM_TO_SIDE };
 
 /// Two legs with one bend and no handle: first level, then upright.
@@ -510,6 +517,7 @@ const SIDE_TO_TOP_BOTTOM: Plan = Plan {
     block: label(("IF(User.TextPos,Width*0.5,Width)", "IF(User.TextPos,0,Height*0.5)")),
     ..PLAIN
 };
+
 const SIDE_TOP_BOTTOM: Plan = Plan { look: ARROWED, ..SIDE_TO_TOP_BOTTOM };
 
 const SIDE_TO_TOP: Plan = Plan {
@@ -542,6 +550,7 @@ const DOWN_THEN_ACROSS: &[Path] = &[line(&[
     Seg::L("Controls.Bend", "Height"),
     Seg::L("Width", "Height"),
 ])];
+
 const BEND_GLUED: &[Handle] = &[handle("Bend", "Width-{5}", "{-5}", (4, 2), "Move the bend").glues()];
 const BEND_FREE: &[Handle] = &[handle("Bend", "Width-{5}", "{-5}", (4, 2), "Move the bend")];
 
@@ -1036,6 +1045,7 @@ const HOLLOW_1: Plan = Plan {
     block: Block { pt: 12.0, size: ("{30}", "{10}"), ..label(("Width*0.5", "Height*0.5")) },
     ..along((0.0, -30.0), "{10}")
 };
+
 const TRUNK_LOW: Path = line(&[Seg::M("0", "0"), Seg::L("Width", "0")]);
 const TRUNK_HIGH: Path = line(&[Seg::M("0", "Height"), Seg::L("Width", "Height")]);
 
@@ -1043,6 +1053,7 @@ const HOLLOW_2: Plan = hollow_elbow(&[
     line(&[Seg::M("0", "{-5}"), Seg::L("Width+{5}", "{-5}"), Seg::L("Width+{5}", "Height")]),
     line(&[Seg::M("0", "{5}"), Seg::L("Width-{5}", "{5}"), Seg::L("Width-{5}", "Height")]),
 ]);
+
 const HOLLOW_3: Plan = hollow_elbow(&[
     line(&[Seg::M("{-5}", "0"), Seg::L("{-5}", "Height+{5}"), Seg::L("Width", "Height+{5}")]),
     line(&[Seg::M("{5}", "0"), Seg::L("{5}", "Height-{5}"), Seg::L("Width", "Height-{5}")]),
@@ -1348,6 +1359,7 @@ family_stencil!(
         (69, "star", "Star", "Star", 69, "network star hub", (19.04, 19.04), STAR),
     ]
 );
+
 /// A link along its own line: the frame turns with the ends and has the height `height`, the begin standing half way up.
 const fn along(vector: (f64, f64), height: super::plan::F) -> Plan {
     Plan { frame: Frame::Rotating { height, base: "Height*0.5" }, vector, ..PLAIN }
@@ -1401,6 +1413,7 @@ const fn fixed_side(user: &'static [(&'static str, &'static str)]) -> Plan {
 const fn fixed_bottom(user: &'static [(&'static str, &'static str)]) -> Plan {
     Plan { paths: FIXED_BOTTOM_PATH, user, settings: POS_1, items: THREE_LEGS, locks: HVR, ..legs(Frame::Flipped, (20.0, -20.0)) }
 }
+
 /// Legs that leave downward and arrive level, the handle on the bend (bottom to side 1, 2 and 3 differ in where their ends stand on drop).
 const fn bottom_to_side(vector: (f64, f64), glued: bool) -> Plan {
     Plan {
@@ -1426,6 +1439,7 @@ const fn bottom_to_side(vector: (f64, f64), glued: bool) -> Plan {
 const fn tree(paths: &'static [Path], handles: &'static [super::plan::Handle]) -> Plan {
     Plan { paths, handles, locks: HV, block: Block { size: ("{20}", "0"), ..label(("Width*0.5", "0")) }, ..flat((20.0, 0.0)) }
 }
+
 const fn flow_director(begin: u8) -> Plan {
     Plan {
         paths: STRAIGHT,
@@ -1442,6 +1456,7 @@ const fn flow_director(begin: u8) -> Plan {
 const fn head_at_begin() -> Path {
     solid(&[Seg::M("0", "0"), Seg::L("User.Size*1.8", "User.Size*0.8"), Seg::L("User.Size*1.8", "-User.Size*0.8"), Seg::L("0", "0")])
 }
+
 const fn head_at_end() -> Path {
     solid(&[
         Seg::M("Width", "0"),
@@ -1481,4 +1496,3 @@ const fn hollow_elbow(paths: &'static [Path]) -> Plan {
 const fn comm(paths: &'static [Path]) -> Plan {
     Plan { paths, locks: VT, block: Block { size: ("{30}", "{6.2}"), ..label(("Width*0.5", "Height")) }, glue: 3, ..along((30.0, 0.0), "{3.17}") }
 }
-

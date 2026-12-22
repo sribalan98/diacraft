@@ -4,21 +4,21 @@
 //! offset. A shape that still holds that pin and stands beside a connector that is written as an edge is written as a child of the edge, so that it follows the connector in the program
 //! that opens the file. A shape a person moved holds a value there and is an ordinary shape again; so is one the page past its tied labels placed by value (`drawio_label_not_tied`).
 //!
-//! **A label with a fill or a line of its own keeps them as an approximate box** (the owner's ruling of 2026-12-10): its fill is the cell's `labelBackgroundColor` and its line the
+//! **A label with a fill or a line of its own keeps them as an approximate box**: its fill is the cell's `labelBackgroundColor` and its line the
 //! cell's `labelBorderColor`, which the reader reads back as the box. What of them a label has no place for (a pattern, a weight, a transparency, a shadow) is counted.
 //!
 //! **Work.** A shape's two pin formulas are read once; its connector's box is found once for all its labels (`Mapper::boxes`).
 
 use std::collections::BTreeMap;
 
-use diacraft_doc::{CellAddr, FormulaSlot, Shape, ShapeRef, ShapeType, SheetRef, TextPart};
+use diacraft_doc::{CellAddr, FormulaSlot, Shape, ShapeRef, ShapeType, SheetRef};
 use diacraft_formula::{BinaryOp, CellRef, Expr, Qualifier, Segment, UnaryOp};
 use diacraft_mxfile::write::{Cell, Shape as Kind, number};
 use diacraft_mxfile::write_file::FileCell;
 
 use super::shape::{Drawn, Mapper, Node, Place, paint};
 use super::{PX, edge, text};
-use crate::draw::shown_parts_with;
+use crate::draw::{shown_parts_with, shows_something};
 
 /// The longest formula of a pin that is read.
 const MAX_FORMULA: usize = 2_048;
@@ -106,6 +106,12 @@ impl Cells {
         out.extend(self.tied.into_values().flatten());
         out
     }
+}
+
+impl<'d> Mapper<'_, 'd> {
+    /// The label cell of a tied label.
+    pub(super) fn tied_label(&self, place: Place<'_, 'd>, label: text::Label, tied: Tied) -> Drawn {
+        let Place { node, id, sheet, .. } = place;
         let mut style: Vec<(&'static str, String)> = vec![("edgeLabel", String::new())];
         style.extend(label.style);
         // The fill is behind the words; a background of the words' own stands only where there is no fill.
@@ -123,7 +129,7 @@ impl Cells {
             style.push(("rotation", number(rotation)));
         }
         self.locks(&sheet, &mut style);
-        let visible = !self.is_hidden(&sheet);
+        let visible = !self.is_hidden(&sheet) || self.has_hidden_ancestor(node);
         (Cell { id, parent: tied.parent, label: label.value, style, link: None, shape: tied.shape }, None, visible)
     }
 }
@@ -177,10 +183,6 @@ pub(super) fn of(mapper: &mut Mapper<'_, '_>, node: &Node, shape: &Shape, wrappe
     })
 }
 
-impl<'d> Mapper<'_, 'd> {
-    /// The label cell of a tied label.
-    pub(super) fn tied_label(&mut self, place: Place<'_, 'd>, label: text::Label, tied: Tied) -> Drawn {
-        let Place { id, sheet, .. } = place;
 /// The shape that holds `at`, `None` for a shape of the page itself.
 fn outer(at: &ShapeRef) -> Option<ShapeRef> {
     let (_, outer) = at.path.split_last()?;
@@ -245,11 +247,7 @@ fn path_owner(path: &CellRef) -> Option<u32> {
 
 /// Whether the shape shows any text: a character, or a field.
 fn has_text(mapper: &Mapper<'_, '_>, node: &Node) -> bool {
-    shown_parts_with(mapper.reader.resolver(), node.at()).iter().any(|part| match part {
-        TextPart::Chars(chars) => !chars.is_empty(),
-        TextPart::Fld { .. } => true,
-        _ => false,
-    })
+    shows_something(&shown_parts_with(mapper.reader.resolver(), node.at()))
 }
 
 /// The fill and the line the shape draws. `None` for a shape with more `Geometry` sections than are looked at, which stays a shape.
@@ -281,6 +279,4 @@ fn paint_of(mapper: &Mapper<'_, '_>, sheet: &SheetRef) -> Option<Paint> {
 fn layers_of(mapper: &Mapper<'_, '_>, sheet: &SheetRef) -> String {
     let found = mapper.reader.resolver().resolve(sheet, &CellAddr::direct("LayerMember"));
     found.and_then(|found| found.value.cell).and_then(|cell| cell.value.as_ref()).map(|value| value.text().to_owned()).unwrap_or_default()
-}
-
 }

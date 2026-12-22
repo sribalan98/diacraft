@@ -1,3 +1,6 @@
+use super::*;
+use crate::xml::{XmlLimits, parse_with};
+use std::borrow::Cow;
 
 #[test]
 fn the_scan_of_a_tag_counts_the_attributes_the_parser_reads_whatever_is_in_their_values() {

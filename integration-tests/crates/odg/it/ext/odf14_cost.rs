@@ -1,26 +1,29 @@
-//! The security scan of `ext/odf14.rs` (three MEDIUM findings): what an earlier ODF version's style forms cost a save and a read.
+//! What an earlier ODF version's style forms cost a save and a read (`ext/odf14.rs`). Each case counts the work beside a plain yardstick of the same
+//! size (the same file with nothing in an earlier form, read or saved the same way), and runs in a thread that the test waits for only so long: a
+//! quadratic build is a test that fails, not one that hangs.
 //!
-//! 1. **The names given to unnamed list styles.** A style of 100,000 list styles with no name: the writer looked each name it tried up in a list (quadratic), uncharged. Now the names are a
-//!    set, the walks are charged to the save's steps before they are made, and a style of more records than a save carries (4,096) is refused in words.
-//! 2. **The records a document file holds for a style.** 100,000 `older` records of properties left out: the reader looked each up in the style's properties as it pushed them (quadratic), and
-//!    kept every one. Now each record takes an item before it is kept, at most 4,096 are kept for a style, only a property ODF 1.4 refuses is kept, the first of each key, and the look-up is a set.
-//! 3. **The restore of the kept tree.** A kept tree of 100,000 nodes and 10,000 records of label widths: the reader looked each record up in a list at each node, uncharged. Now the records are
-//!    maps, the tree's nodes are charged before the walk that makes it anew, and no walk is made when no list style of the tree is one a record names.
-//!
-//! Each case is timed against a plain yardstick of the same size (the same file with nothing in an earlier form, read or saved the same way), and runs in a thread that the test waits for only
-//! so long: a quadratic build is a test that fails, not one that hangs.
+//! 1. **The names given to unnamed list styles** (a style of 100,000 list styles with no name): the names are a set, the walks are charged to the
+//!    save's steps before they are made, and a style of more records than a save carries (4,096) is refused in words.
+//! 2. **The records a document file holds for a style** (100,000 `older` records of properties left out): each record takes an item before it is
+//!    kept, at most 4,096 are kept for a style, only a property ODF 1.4 refuses is kept, the first of each key, and the look-up is a set.
+//! 3. **The restore of the kept tree** (a kept tree of 100,000 nodes and 10,000 records of label widths): the records are maps, the tree's nodes are
+//!    charged before the walk that makes it anew, and no walk is made when no list style of the tree is one a record names.
 
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use diacraft_odg::{Limits, ReadReport, WriteError, WriteOptions, WriteWork, read, write_counted};
 
-use crate::docfile_cost::file_of;
-use crate::drawing::Drawing;
-use crate::write_core::custom;
+use crate::ext::docfile_cost::file_of;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::custom;
 
 /// The path of DiaCraft's document file in a package.
 const DOCFILE: &str = "DiaCraft/document.xml";
+
+/// A hang guard for a job that a quadratic build would not end: a test that waits for its result only so long and fails past it, leaving its thread to end with the
+/// process.
+const HANG_GUARD: Duration = Duration::from_secs(60);
 
 /// A drawing whose common style `Plain` holds `lists` in its graphic properties, with the document file `docfile` (none when empty).
 fn drawing(lists: &str, docfile: &str) -> Vec<u8> {
@@ -34,33 +37,15 @@ fn drawing(lists: &str, docfile: &str) -> Vec<u8> {
     d.bytes()
 }
 
-/// Runs `job` in a thread of its own and gives what it gives and how long it took, or panics when it is still running after `most` (a quadratic job fails the test, and its thread is left to
+/// Runs `job` in a thread of its own and gives what it gives, or panics when it is still running after `most` (a quadratic job fails the test, and its thread is left to
 /// end with the process).
-fn within<T: Send + 'static>(what: &str, most: Duration, job: impl FnOnce() -> T + Send + 'static) -> (T, Duration) {
+fn within<T: Send + 'static>(what: &str, most: Duration, job: impl FnOnce() -> T + Send + 'static) -> T {
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
-        let started = Instant::now();
         let out = job();
-        let _ = tx.send((out, started.elapsed()));
+        let _ = tx.send(out);
     });
     rx.recv_timeout(most).unwrap_or_else(|_| panic!("{what}: still running after {most:?}"))
-}
-
-/// How long `job` takes, at its best of three runs (the yardstick).
-fn best_of_three(mut job: impl FnMut()) -> Duration {
-    (0..3)
-        .map(|_| {
-            let started = Instant::now();
-            job();
-            started.elapsed()
-        })
-        .min()
-        .unwrap_or_default()
-}
-
-/// The time a case may take: a small multiple of its yardstick, and a floor for a loaded machine.
-fn allowed(yardstick: Duration) -> Duration {
-    yardstick * 6 + Duration::from_millis(1_500)
 }
 
 /// The model writer's save of `bytes` read, with what it charged.
@@ -71,24 +56,22 @@ fn saved(bytes: &[u8]) -> (Result<diacraft_odg::Written, WriteError>, WriteWork)
     (written, work)
 }
 
-/// Finding 1: **100,000 list styles with no name** in one style. The save is refused in words (more than a save carries for a style), after a charge of at least the style's nodes, in a time of
+/// Finding 1: **100,000 list styles with no name** in one style. The save is refused in words (more than a save carries for a style), after a charge of at least the style's nodes, in work of
 /// the order of the save of the same style whose list styles are named (which writes them all). Red on the build the scan read: the names were looked up in a list, and the save ran for minutes.
 #[test]
 fn a_style_of_a_hundred_thousand_unnamed_list_styles_is_refused_in_words_in_linear_time() {
     const N: usize = 100_000;
     let unnamed = drawing(&"<text:list-style/>".repeat(N), "");
     let named = drawing(&(0..N).map(|k| format!(r#"<text:list-style style:name="L{k}"/>"#)).collect::<String>(), "");
-    let yardstick = best_of_three(|| {
-        let (written, _) = saved(&named);
+    let (written, yardstick) = saved(&named);
     assert!(written.is_ok(), "the yardstick is saved: {:?}", written.err());
-    });
-    let ((written, work), took) = within("the save of 100,000 unnamed list styles", allowed(yardstick), move || saved(&unnamed));
+    let (written, work) = within("the save of 100,000 unnamed list styles", HANG_GUARD, move || saved(&unnamed));
     match written {
         Err(WriteError::Unsupported(words)) => assert!(words.contains("4,096 list styles with no name"), "{words}"),
         other => panic!("not refused in words: {:?}", other.map(|w| w.bytes.len())),
     }
     assert!(work.steps_used() >= N as u64, "the style's nodes are charged: {}", work.steps_used());
-    assert!(took <= allowed(yardstick), "took {took:?} against the yardstick's {yardstick:?}");
+    assert!(work.steps_used() <= yardstick.steps_used() * 8, "{} steps against the yardstick's {}", work.steps_used(), yardstick.steps_used());
 }
 
 /// The read of `bytes`, which must succeed.
@@ -104,7 +87,7 @@ fn plain_unmapped(bytes: &[u8]) -> Vec<(String, String)> {
 }
 
 /// Finding 2: **a style's entry of 100,000 records of properties left out**, each of a key of its own that ODF 1.4 refuses (`text:enable-numbering` under another prefix each time). The read keeps
-/// at most 4,096 for the style, takes an item for each record it reads, and takes a time of the order of the read of the same entry whose children are of a kind the reader skips. Red on the build
+/// at most 4,096 for the style, takes an item for each record it reads, and counts the work of the order of the read of the same entry whose children are of a kind the reader skips. Red on the build
 /// the scan read: every record was looked up in the properties it had pushed, and the read ran for minutes.
 #[test]
 fn a_style_entry_of_a_hundred_thousand_records_is_read_to_its_cap_in_linear_time() {
@@ -116,12 +99,10 @@ fn a_style_entry_of_a_hundred_thousand_records_is_read_to_its_cap_in_linear_time
     let held = drawing("", &file_of(&format!(r#"<diacraft:style name="Plain">{records}</diacraft:style>"#)));
     let plain = drawing("", &file_of(&format!(r#"<diacraft:style name="Plain">{skipped}</diacraft:style>"#)));
     let base = read_ok(&plain).work.items;
-    let yardstick = best_of_three(|| {
-        read_ok(&plain);
-    });
+    let yardstick = read_ok(&plain);
     let held_copy = held.clone();
-    let (report, took) = within("the read of 100,000 records", allowed(yardstick), move || read_ok(&held_copy));
-    assert!(took <= allowed(yardstick), "took {took:?} against the yardstick's {yardstick:?}");
+    let report = within("the read of 100,000 records", HANG_GUARD, move || read_ok(&held_copy));
+    assert!(report.work.items <= yardstick.work.items * 8 + 10_000, "{} items against the yardstick's {}", report.work.items, yardstick.work.items);
     let kept = plain_unmapped(&held);
     assert_eq!(kept.len(), 4_096, "the first 4,096 are kept");
     assert!(report.work.items >= base + 2 * 4_096, "an item for each record read and each property kept: {} against {base}", report.work.items);
@@ -155,8 +136,8 @@ fn level_lists(n: usize) -> String {
         .collect()
 }
 
-/// Finding 3: **a kept tree of 100,000 nodes and 10,000 records of label widths.** The read gives the widths back by maps, charges the tree's nodes before the walk that makes it anew, and takes a
-/// time of the order of the read of the same tree with no records; a record that names no list style of the tree makes no walk. Red on the build the scan read: each node looked each record up in a
+/// Finding 3: **a kept tree of 100,000 nodes and 10,000 records of label widths.** The read gives the widths back by maps, charges the tree's nodes before the walk that makes it anew, and counts
+/// the work of the order of the read of the same tree with no records; a record that names no list style of the tree makes no walk. Red on the build the scan read: each node looked each record up in a
 /// list.
 #[test]
 fn a_kept_tree_of_a_hundred_thousand_nodes_and_ten_thousand_records_is_restored_by_maps_and_charged() {
@@ -167,12 +148,10 @@ fn a_kept_tree_of_a_hundred_thousand_nodes_and_ten_thousand_records_is_restored_
     let plain = drawing(&lists, &file_of(r#"<diacraft:style name="Plain"/>"#));
     let none = drawing(&lists, &file_of(r#"<diacraft:style name="Plain"><diacraft:older list="M" level="2" width="-1cm"/></diacraft:style>"#));
     let base = read_ok(&plain).work.items;
-    let yardstick = best_of_three(|| {
-        read_ok(&plain);
-    });
+    let yardstick = read_ok(&plain);
     let held_copy = held.clone();
-    let (report, took) = within("the restore of 10,000 records", allowed(yardstick), move || read_ok(&held_copy));
-    assert!(took <= allowed(yardstick), "took {took:?} against the yardstick's {yardstick:?}");
+    let report = within("the restore of 10,000 records", HANG_GUARD, move || read_ok(&held_copy));
+    assert!(report.work.items <= yardstick.work.items * 8 + 10_000, "{} items against the yardstick's {}", report.work.items, yardstick.work.items);
     assert!(report.work.items >= base + 100_000, "the tree's nodes are charged before the walk: {} against {base}", report.work.items);
     let (doc, _) = read(&held, &Limits::default()).unwrap();
     let style = doc.styles.iter().find(|s| s.ext.get().and_then(|d| d.odf.name.as_deref()) == Some("Plain")).unwrap().clone();

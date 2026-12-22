@@ -1,4 +1,4 @@
-//! The limits of one check and one answer of suggestions (design 7.8).
+//! The limits of one check and one answer of suggestions.
 
 /// The most characters of a word that is checked. A longer one is left alone.
 pub use diacraft_prefs::words::MAX_WORD_CHARS;

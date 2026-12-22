@@ -1,7 +1,12 @@
+use serde_json::json;
+
+use super::*;
 
 /// The picture of the page draws what the shape paints: a diamond's four corners, and when the shape paints nothing (no line and no fill) its box.
 #[test]
 fn a_shape_is_drawn_in_the_thumbnail_by_what_it_paints_and_by_its_box_when_it_paints_nothing() {
+    let mut session = diacraft_engine::Session::new();
+    session.execute("file.new", &json!({})).unwrap();
     let page = session.document().unwrap().pages.get(0).unwrap().id;
     let id = u32::try_from(
         session.execute("shape.drop", &json!({"master": "diamond", "page": page, "x": 4.0, "y": 3.0})).unwrap()["id"].as_u64().unwrap(),

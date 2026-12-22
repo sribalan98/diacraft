@@ -1,4 +1,4 @@
-//! The first batch's uml-sequence masters as they were on the base of `d1369ceb9`, before the spec's figures took their ids: test-only copies under ids, names
+//! The first batch's uml-sequence masters as they were before the spec's figures took their ids: test-only copies under ids, names
 //! and a series of their own (`legacy.uml-sequence.<id>`, series 903), for the tests whose subject is an operation on such a shape (compartments that follow their text, a group, a
 //! connector glued to its points) rather than the master itself (`synthetic::legacy`).
 #![allow(dead_code, reason = "a copy of a first-batch module: what its masters do not read is kept as it was")]
@@ -424,6 +424,7 @@ pub(in crate::stencil::synthetic) static MASTERS: [MasterSpec; 14] = [
         more: &More::NONE,
     },
 ];
+
 /// The pentagon of an operator tag: a rectangle whose lower right corner is cut, by 0.12 of its width and 0.3 of its height (shares of the box, since an `.odg` writes an outline that is shares of its
 /// box as the outline it draws, and writes one with fixed lengths in it as a rectangle). A tag is the same size whatever the frame (its members' frame is fixed), so the cut is too.
 fn tag() -> Vec<OwnedPath> {
@@ -437,6 +438,7 @@ fn tag() -> Vec<OwnedPath> {
 
 /// The points of a lifeline: `top` (three of the head), then the pairs of its stem, which begin `head_in` inches under the top of the box and end at its foot. At step `k` a pair, one point that
 /// leaves to the left and one to the right, down the middle: `(Height - head_in) * share` above the foot, `share` being 0.95 for step 0 and 0 for step 19.
+#[expect(clippy::cast_precision_loss, reason = "STEPS is 20, exact in f64")]
 const fn lifeline_points(top: [Point; 3], head_in: f64) -> [Point; 43] {
     let mut out = [pt(0.0, 0.0, 0.0, 0.0); 43];
     let mut i = 0;
@@ -455,6 +457,7 @@ const fn lifeline_points(top: [Point; 3], head_in: f64) -> [Point; 43] {
     out
 }
 
+#[expect(clippy::cast_precision_loss, reason = "the activation has five steps, so 2 * i + 1 is at most 9, exact in f64")]
 const fn activation_points() -> [Point; 12] {
     let mut out = [pt(0.0, 0.0, 0.0, 0.0); 12];
     let mut i = 0;

@@ -3,7 +3,7 @@
 //!
 //! [`read_sources`] is the front of the reader: it holds the file to the caps (its size), says what it is (the sniff), refuses what is not a drawing, and walks the
 //! pages (`decode::walk`: one `diagram` at a time, each plain or compressed), reading each page's model into its settings, its `defs` and its cells
-//! ([`cells`](crate::cells)). **What is held is one page's tree and its cells**: the tree is consumed as the cells are read, so that its strings are moved and not copied.
+//! ([`cells`]). **What is held is one page's tree and its cells**: the tree is consumed as the cells are read, so that its strings are moved and not copied.
 //!
 //! The JSON of two attributes (`vars` on the file, `backgroundImage` on a model) is read by a small reader of its own (`json`): one pass, an explicit stack for nesting, at most the
 //! limits' `max_json_depth` levels, and the bytes charged to the read's work before the pass. Text that is not JSON of the shape wanted is no value and one warning
@@ -11,18 +11,19 @@
 
 use diacraft_container::xml::{El, Node};
 
-use crate::cells::{self, Graph, PageReading, warn};
-use crate::decode::{self, Page, warn as file_warn};
-use crate::embed;
 use crate::error::{self, DrawioError, ErrorKind, class, size_words};
-use crate::geom::parse_px;
 use crate::limits::{MAX_PAGE_SCALE, MIN_PAGE_PX, MIN_PAGE_SCALE};
+use crate::read::cells::{self, Graph, PageReading, warn};
+use crate::read::decode::{self, Page, warn as file_warn};
+use crate::read::embed;
+use crate::read::geom::parse_px;
+use crate::read::sniff::{self, Kind};
 use crate::report::{NAME_CHARS, Reading, Unit};
-use crate::sniff::{self, Kind};
 
 /// The longest `modified` a file's `mxfile` element may hold, in bytes: a time takes some thirty.
 const MAX_MODIFIED_BYTES: usize = 64;
 
+/// What `diacraftUnits` may hold: the `U` code of every unit a page can measure in, a length or a unit of time. First the
 /// twenty of Page Properties' Measurement units list, in its order, then the rest: the nautical mile, the drawing, page, type and
 /// duration default units and the two typographic compounds. A test of the engine holds the list to the units the engine measures pages in.
 pub const PAGE_UNIT_CODES: [&str; 27] = [
@@ -102,11 +103,11 @@ impl Default for PageSettings {
 
 /// Reads the file in `bytes` page by page, within the read's limits, and hands each page to `each` as it is read, with the file's own properties (they are read from the `mxfile`
 /// element's start tag when the first page is reached, so that a page's placeholders can look them up), so that what is held is one page. This is the front of
-/// [`read`](crate::read): the size of the file, the sniff (a library and anything else are refused or declined in words, and an image is unwrapped to the text of
+/// [`read`](fn@crate::read): the size of the file, the sniff (a library and anything else are refused or declined in words, and an image is unwrapped to the text of
 /// the diagram in it or declined), the encoding, and the walk. It gives the file's own properties, after its pages. **A page with no model is a [`PageSource`] with the defaults and no cell.**
 ///
 /// # Errors
-/// A refusal, with its class, as [`read`](crate::read) gives it; and any error `each` gives.
+/// A refusal, with its class, as [`read`](fn@crate::read) gives it; and any error `each` gives.
 pub fn read_sources(
     bytes: &[u8],
     reading: &mut Reading<'_>,
@@ -131,7 +132,7 @@ pub fn read_sources(
             return Err(DrawioError::new(
                 ErrorKind::Refused,
                 class::LIBRARY_NOT_DRAWING,
-                "This file is a library of shapes, not a drawing, and DiaCraft does not open shape libraries yet.",
+                "This file is a library of shapes, not a drawing, and DiaCraft does not open shape libraries.",
             ));
         }
         Some(kind @ (Kind::Svg | Kind::Png)) => {
@@ -171,10 +172,9 @@ pub fn read_sources(
     }
 }
 
-/// What `diacraftUnits` may hold (the owner's ruling of 2026-12-06, Q-DRAWIOUNITS2): the `U` code of every unit a page can measure in, a length or a unit of time. First the
 /// The code a value of `diacraftUnits` names: one of [`PAGE_UNIT_CODES`] in any case of letters, with white space at its ends left out. `None` for anything else, an empty
 /// value included.
-pub fn page_unit_code(text: &str) -> Option<&'static str> {
+pub(crate) fn page_unit_code(text: &str) -> Option<&'static str> {
     let text = text.trim();
     PAGE_UNIT_CODES.iter().copied().find(|code| code.eq_ignore_ascii_case(text))
 }
@@ -223,13 +223,8 @@ fn page_source(page: Page, reading: &mut Reading<'_>) -> Result<PageSource, Draw
     Ok(source)
 }
 
-/// How a page is named in the words of a refusal.
-fn the_page(label: &str) -> String {
-    format!("The page \"{}\"", error::shown(label, NAME_CHARS))
-}
-
 /// Counts the elements of a model before any is read, by an explicit stack, and refuses a model that has more than the limits' `max_page_elements`. The nodes of each element
-/// are charged before its children are visited.
+/// are charged before their children are visited.
 fn count_elements(model: &El, pr: &mut PageReading<'_, '_>) -> Result<(), DrawioError> {
     let max = pr.reading.limits.max_page_elements;
     let mut count = 0usize;
@@ -240,7 +235,10 @@ fn count_elements(model: &El, pr: &mut PageReading<'_, '_>) -> Result<(), Drawio
         let kids = || el.children.iter().filter_map(|n| if let Node::El(child) = n { Some(child) } else { None });
         // Every element on the stack is counted when it is taken, so the page is past the cap as soon as these and the ones before them are: the stack is never longer than the cap.
         if count.saturating_add(stack.len()).saturating_add(kids().count()) > max {
-            return Err(DrawioError::too_complex(format!("{} has more than {max} elements, more than DiaCraft reads.", the_page(&pr.label))));
+            return Err(DrawioError::too_complex(format!(
+                "{} has more than {max} elements, more than DiaCraft reads.",
+                error::the_page(&error::shown(&pr.label, NAME_CHARS))
+            )));
         }
         stack.extend(kids());
     }
@@ -355,14 +353,14 @@ fn read_defs(defs: El, pr: &mut PageReading<'_, '_>) -> Result<Vec<String>, Draw
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ JSON
 
 /// A reader of JSON for the two attributes that hold it. It follows RFC 8259's grammar and nothing else (a lone surrogate, a control character in a string, a leading zero, a
-/// trailing comma and text after the value are all refused), and it keeps **only what the caller wants of a top-level object, as it reads it** ([`Want`]): the caller's own cap is
+/// trailing comma and text after the value are all refused), and it keeps **only what the caller wants of a top-level object, as it reads it** ([`Want`](crate::read::file::json::Want)): the caller's own cap is
 /// applied while the members go by, so that a member past it is validated and skipped and never held, and a small attribute cannot make a large allocation before any cap acts. What
 /// is nested is validated and skipped: each loop advances at least a byte, nesting is an explicit stack held to the depth the caller allows, and a name is read into one buffer
 /// that is reused. The work is the bytes of the text, which the caller charges before the pass.
 mod json {
     use std::collections::HashMap;
 
-    use crate::decode::hex_digit;
+    use diacraft_color::hex_digit;
 
     /// A value of a member as the reader makes it: with its content when it was kept, with none when it was only checked.
     enum Scalar {

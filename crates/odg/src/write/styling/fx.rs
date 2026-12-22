@@ -1,13 +1,33 @@
+//! Shadows, gradients and hatches made in DiaCraft, written natively: a style says what it can for a program that draws it, and DiaCraft's data
+//! carries the exact cells.
+//!
+//! A shadow's attributes are the cells' own (`stylemap`, [`display_of`]), the blur and the size are carried, and an inner shadow is written hidden
+//! ([`inner_shadow`]). A hatch ([`HatchKey`]) and a gradient ([`GradientKey`], in
+//! [`odf_angle_tenths`]) are definitions of DiaCraft's own in `office:styles`, each made from its name ([`Fx::of_name`]): a save that names one adds
+//! it when the file lacks it and takes it out when no style names it after the save, by the machinery line ends use (`markers.rs`). A stipple stays
+//! as it was, carried with the marks' colour as its fill.
+mod fill;
+mod gradient_key;
+mod hatch_key;
+mod tile_def;
 
 use diacraft_doc::{Cell, SectionKey, Sheet, Value};
 use diacraft_sort::SharedSort as _;
 
 use super::stylemap::{CellVal, Op, Val};
 use crate::ext::native::Display;
+use crate::read::values::names::Ns;
+use crate::write::{elements, splice};
+pub(crate) use fill::Fill;
+pub(crate) use gradient_key::{GradientKey, lo_scale_of};
+pub(crate) use hatch_key::HatchKey;
+pub(crate) use tile_def::TileDef;
 
 /// The most stops a gradient has.
 pub(crate) const MOST_STOPS: usize = 10;
 
+/// The namespace of LibreOffice's extension, in which its gradient stops and its shadow's blur are written.
+pub(crate) const LOEXT_URI: &str = crate::read::values::names::LOEXT_URI;
 
 /// The separator a name uses: a space, as ODF writes it.
 const SEP: &str = "_20_";
@@ -105,6 +125,7 @@ pub(crate) fn stipple_share(pattern: u8) -> Option<f64> {
 }
 
 /// The colour of a stipple of `marks` over `ground` and `share` of marks: each channel blended straight and rounded, as `Rgba::lerp` does.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a blended channel is rounded and clamped to 0 to 255")]
 pub(crate) fn mixture(ground: u32, marks: u32, share: f64) -> u32 {
     let channel = |shift: u32| {
         let (a, b) = (f64::from((ground >> shift) & 255), f64::from((marks >> shift) & 255));
@@ -145,6 +166,7 @@ pub(crate) fn box_layout(a: f64, w: f64, h: f64) -> (f64, f64) {
 /// The stops of the shape's own `FillGradient` rows: `GradientStopColor` and `GradientStopPosition` of each, constants, a colour of `#rrggbb` and a place from 0 to 1, in place order (a
 /// stable sort), each place moved toward the middle by `squeeze` (1 leaves it). `None` when the shape has no such rows, more than [`MOST_STOPS`] or fewer than two, or a row
 /// with a cell that is not a constant of that form.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a stop's place is rounded and clamped to 0 to 1000, inside u16")]
 fn stops_of(sheet: &Sheet, squeeze: f64) -> Option<([Stop; MOST_STOPS], usize)> {
     let section = sheet.section(&SectionKey::new("FillGradient", None))?;
     if section.del {
@@ -175,6 +197,8 @@ fn stops_of(sheet: &Sheet, squeeze: f64) -> Option<([Stop; MOST_STOPS], usize)> 
 }
 
 /// The angle a `FillGradientAngle` of `radians` is as `draw:angle` says it, in tenths of a degree (0 to 3599): 90 degrees less the angle, since DiaCraft's turns clockwise from the right and
+/// ODF's counterclockwise from a start at the top (measured).
+#[expect(clippy::cast_possible_truncation, reason = "a finite angle in tenths saturates at i64's range, and rem_euclid keeps it 0 to 3599")]
 pub(crate) fn odf_angle_tenths(radians: f64) -> u16 {
     let degrees = 90.0 - radians.to_degrees();
     let tenths = (degrees.rem_euclid(360.0) * 10.0).round();
@@ -195,6 +219,11 @@ pub(crate) fn fill_of_cells(sheet: &Sheet) -> Option<Fill> {
     fill_as(sheet, false)
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "FillGradientDir is checked whole from 0 to 13 and FillPattern whole up to 255, saturating below 0"
+)]
 fn fill_as(sheet: &Sheet, for_box: bool) -> Option<Fill> {
     // A master as the pattern, whose tile the save was given: `FillPattern` 254 by a formula of its own that is `USE("<name>")`.
     if let Some(tile) = tile_of(sheet) {
@@ -220,6 +249,7 @@ fn fill_as(sheet: &Sheet, for_box: bool) -> Option<Fill> {
             Some(_) => constant(sheet, "FillGradientAngle")?,
         };
         let (angle, squeeze) = if dir == 0 && for_box {
+            let size = |name: &str| elements::own::cell_number(sheet, name).unwrap_or(f64::NAN);
             box_layout(angle, size("Width"), size("Height"))
         } else {
             (angle, 1.0)
@@ -245,9 +275,12 @@ fn tile_of(sheet: &Sheet) -> Option<Fill> {
     let cell = sheet.cell("FillPattern")?;
     let diacraft_doc::FormulaSlot::Local(formula) = &cell.formula else { return None };
     (cell.value.as_ref()?.number() == Some(254.0)).then_some(())?;
+    let tile = splice::styles::tiles::find(splice::styles::tiles::used_name(&formula.source)?)?;
     Some(Fill::Tile { def: TileDef { hash: tile.hash }, repeat: tile.repeat, width: tile.width, height: tile.height })
 }
 
+/// **Whether the shape's shadow is an inner one**: the value of its own `ShapeShdwType` is 3, whatever formula gives it. ODF has no inner shadow, so a visible `draw:shadow`
+/// would draw an outer one at the same offsets: the shadow is written hidden and its cells ride in DiaCraft's data.
 pub(crate) fn inner_shadow(sheet: &Sheet) -> bool {
     sheet.cell("ShapeShdwType").and_then(|c| c.value.as_ref()?.number()) == Some(3.0)
 }
@@ -321,3 +354,5 @@ pub(crate) fn display_of(sheet: &Sheet, ops: &[Op]) -> Display {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/styling/fx/tests.rs"]
+mod tests;

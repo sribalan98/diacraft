@@ -1,3 +1,18 @@
+//! The Tabs tab's stops list, rows, buttons and actions.
+
+use diacraft_engine::formatting::{MAX_TAB_STOPS, TabAlign, TabStop};
+use diacraft_sort::SharedSort as _;
+use diacraft_units::Unit;
+use egui::{RichText, Stroke, Ui, vec2};
+
+use super::{BOX_CHARS, Field, TextDialog, align_caption, caption, parse_paper, radio, text_box};
+use crate::panes::measure::length_text;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
+
+/// The list of tab stops, with the one selected marked.
+pub(super) fn tab_stops_list(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, stops: &[TabStop], unit: Unit, seen: &mut Vec<(String, egui::Rect, bool)>) {
+    widgets::dim_heading(ui, t, "Tab stops");
     egui::Frame::new().stroke(Stroke::new(1.0, t.input_border)).inner_margin(4.0).show(ui, |ui| {
         egui::ScrollArea::vertical().id_salt("text_dialog_stops").min_scrolled_height(90.0).max_height(90.0).auto_shrink([false, false]).show(
             ui,
@@ -22,10 +37,18 @@
             },
         );
     });
+}
+
+/// The note that the shapes' stops differ and the first shape's list is shown.
+pub(super) fn tabs_differ_note(ui: &mut Ui, t: &Tokens, differ: bool) {
     if differ {
         let words = "The shapes' tab stops differ, so this is the list of the first shape selected. On OK each shape takes each stop of this list that you changed or added, slot by slot from the left, and keeps its other stops.";
         ui.add(egui::Label::new(RichText::new(words).font(theme::font(size::LABEL)).color(t.text_dim)).wrap());
     }
+}
+
+/// The tab stop position box.
+pub(super) fn tab_stop_position(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
     ui.horizontal(|ui| {
         caption(ui, t, "Tab stop position", true);
         let mut text = d.stops.position.clone();
@@ -37,10 +60,37 @@
             d.stops.position_changed = true;
         }
     });
+}
+
+/// The alignment choices of a stop.
+pub(super) fn tab_stop_alignment(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
     ui.horizontal_wrapped(|ui| {
         caption(ui, t, "Alignment", true);
         for align in TabAlign::ALL {
             let caption = align_caption(align);
+            let field = Field {
+                label: &format!("{caption} tab"),
+                name: &format!("textdialog.tabs.align.{}", align.word()),
+                shown: caption,
+                draft: d.stops.align == align,
+                enabled: true,
+            };
+            if radio(ui, t, field, seen) {
+                d.stops.align = align;
+            }
+        }
+    });
+}
+
+/// Add, Modify, Remove and Remove All; → which was pressed.
+pub(super) fn tab_stop_buttons(
+    ui: &mut Ui,
+    d: &TextDialog,
+    stops: &[TabStop],
+    differ: bool,
+    seen: &mut Vec<(String, egui::Rect, bool)>,
+) -> Option<&'static str> {
+    let mut action: Option<&'static str> = None;
     ui.horizontal_wrapped(|ui| {
         let selected = d.stops.selected.is_some_and(|n| n < stops.len());
         for (label, key, enabled) in [
@@ -56,6 +106,16 @@
             }
         }
     });
+    action
+}
+
+/// Applies Add, Modify, Remove or Remove All to the draft's list.
+pub(super) fn tab_action(d: &mut TextDialog, stops: &[TabStop], action: &str, unit: Unit) {
+    d.error = None;
+    let mut list = stops.to_vec();
+    let stored = d.stops.selected.and_then(|n| stops.get(n)).map(|stop| stop.position);
+    // Where the marked stop will be: the sort below moves the places of the list, and the mark goes with its stop.
+    let mut marked = stored.filter(|_| action == "add");
     let place = || match (action, d.stops.position_changed, stored) {
         ("modify", false, Some(position)) => Ok(position),
         _ => parse_paper(&d.stops.position, unit, "Tab stop position"),
@@ -74,6 +134,7 @@
                     && let Some(slot) = d.stops.selected.and_then(|n| list.get_mut(n))
                 {
                     *slot = stop;
+                    marked = Some(position);
                 } else {
                     list.push(stop);
                 }
@@ -94,6 +155,7 @@
     }
     list.shared_sort_by(|a, b| a.position.total_cmp(&b.position));
     list.dedup_by(|a, b| (a.position - b.position).abs() < 1.0e-9);
+    if let Some(position) = marked {
         d.stops.selected = list.iter().position(|s| (s.position - position).abs() < 1.0e-9);
     }
     // A refused Add or Modify leaves the draft as it was. What the list comes to is judged on OK (`tabs_params`).
@@ -102,6 +164,12 @@
         d.draft.tabs_removed_all |= action == "remove_all";
     }
 }
+
+/// The default tab stop distance and its explanation.
+pub(super) fn default_tab_stops(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, unit: Unit, seen: &mut Vec<(String, egui::Rect, bool)>) {
+    let shown = d.start.default_tab.map(|inches| length_text(inches, unit)).unwrap_or_default();
+    let field = Field { label: "Default tab stops", name: "textdialog.tabs.default", shown, draft: &mut d.draft.default_tab, enabled: true };
+    text_box(ui, t, field, seen);
     ui.add(
         egui::Label::new(
             RichText::new(
@@ -112,3 +180,4 @@
         )
         .wrap(),
     );
+}

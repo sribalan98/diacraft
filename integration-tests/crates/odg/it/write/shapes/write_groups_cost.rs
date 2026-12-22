@@ -5,9 +5,9 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Shape, ShapeList, ShapeType};
 use diacraft_odg::{OriginalPackage, WriteOptions, WriteWork, write_counted};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{custom, open, open_bytes, part, real, set_num};
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{custom, open, open_bytes, part, real, set_num};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 fn cell(formula: Option<&str>, value: f64) -> Cell {
     Cell::read(formula, Some(&value.to_string()), Some("IN"), None, &mut 1_000)
@@ -46,7 +46,7 @@ fn pair(first: u32, x: f64, data: bool) -> Shape {
 }
 
 /// The page with `n` new groups on it.
-fn with_groups(n: usize, data: bool) -> crate::write_core::Open {
+fn with_groups(n: usize, data: bool) -> crate::write::plan::write_core::Open {
     let mut o = open(&Drawing::a4().page(&custom("s1", "1cm")));
     let first = o.index.next_id(0).unwrap();
     let mut shapes: Vec<Arc<Shape>> = o.doc.pages.get(0).unwrap().shapes.iter().cloned().collect();
@@ -123,7 +123,11 @@ fn ten_thousand_new_groups_are_saved_read_back_and_saved_again_as_no_edit() {
 // ------------------------------------------------------------------------------------------------------------------ the walks for the document file are charged
 
 /// A save of `doc` over `o`'s file with the step cap `cap` (the default when `None`): the work it counted, whether it was saved or refused.
-fn work_of(o: &crate::write_core::Open, doc: &diacraft_doc::Document, cap: Option<u64>) -> (WriteWork, Result<(), diacraft_odg::WriteError>) {
+fn work_of(
+    o: &crate::write::plan::write_core::Open,
+    doc: &diacraft_doc::Document,
+    cap: Option<u64>,
+) -> (WriteWork, Result<(), diacraft_odg::WriteError>) {
     let mut options = WriteOptions::default();
     if let Some(cap) = cap {
         options.limits.max_write_steps = cap;
@@ -134,7 +138,7 @@ fn work_of(o: &crate::write_core::Open, doc: &diacraft_doc::Document, cap: Optio
 }
 
 /// The model of `o` with one new group, which `shape` is made from.
-fn with_group_of(o: &crate::write_core::Open, make: impl Fn(u32) -> Shape) -> diacraft_doc::Document {
+fn with_group_of(o: &crate::write::plan::write_core::Open, make: impl Fn(u32) -> Shape) -> diacraft_doc::Document {
     let first = o.index.next_id(0).unwrap();
     let mut doc = o.doc.clone();
     let mut shapes: Vec<Arc<Shape>> = doc.pages.get(0).unwrap().shapes.iter().cloned().collect();
@@ -250,17 +254,17 @@ fn one_member_cost(n: usize) -> (WriteWork, Vec<u8>) {
     (work, written.bytes)
 }
 
-/// The review: the members of each new group were found by a scan of every new shape, for each group (twice), so that saving groups of one member took
-/// time that followed the square of their number (40,000 of them 34 s, 60,000 over 75 s). The members are listed once under their group and each group finds its own,
-/// so the members gathered are three for each member (listed, then looked at by each of the two passes that make the elements), whatever the number of groups: counted,
-/// never timed; and **50,000 groups of one member are saved**, and read back in full.
+/// The members of each new group are listed once under their group and each group finds its own, so the members gathered are three for each member
+/// (listed, then looked at by each of the two passes that make the elements), whatever the number of groups: counted, never timed; and **50,000
+/// groups of one member are saved**, and read back in full. A scan of every new shape for each group, twice, would take time that follows the square
+/// of their number (40,000 of them 34 s, 60,000 over 75 s).
 #[test]
 fn the_members_of_new_groups_are_gathered_once_for_each_and_fifty_thousand_groups_of_one_member_are_saved() {
     let counts: Vec<(usize, u64)> = [100, 400, 1_600].iter().map(|&n| (n, one_member_cost(n).0.group_members)).collect();
     for (n, gathered) in &counts {
         assert_eq!(*gathered, 3 * *n as u64, "{n} groups of one member: each member is gathered three times, and no more");
     }
-    // 50,000 (the file of 60,000 no longer reads under the 20 million items, a rectangle and a group holding more of them).
+    // 50,000 (a file of 60,000 does not read under the 20 million items, a rectangle and a group holding too many of them).
     let (n, saved) = (50_000usize, one_member_cost(50_000));
     assert_eq!(saved.0.group_members, 3 * n as u64, "fifty thousand groups: the same three for each member");
     let (doc, report) = diacraft_odg::read(&saved.1, &diacraft_odg::Limits::default()).unwrap_or_else(|e| panic!("the file does not read: {e}"));

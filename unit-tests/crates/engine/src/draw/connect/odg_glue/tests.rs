@@ -1,3 +1,7 @@
+use super::*;
+
+/// The picks LibreOffice 26.8.2.2 made for a box A 4 cm by 2 cm at (0, 0) and B 3 cm by 2 cm at the offset (cm, y down), with both ends glued to the
+/// whole of each (the grid `lo/g1.jsonl`): rows of offset, standard, lines, line.
 const WIDE: [((f64, f64), &str, &str, &str); 14] = [
     ((7.0, 0.0), "RL", "RL", "RL"),
     ((-7.0, 0.0), "LR", "LR", "LR"),
@@ -15,6 +19,8 @@ const WIDE: [((f64, f64), &str, &str, &str); 14] = [
     ((-4.0, 0.0), "TT", "LR", "LR"),
 ];
 
+/// A direction of two large parts leaves by the axis of the larger alone, as a short one does (their sum can pass the largest number, and a tolerance
+/// worked out from it would be an infinity that takes every such direction for a diagonal); an exact diagonal of large parts still leaves by both.
 #[test]
 fn a_long_direction_leaves_by_the_axis_of_its_larger_part_alone() {
     assert_eq!(axes_of((1.7e308, 0.2e308)), [Some((1.0, 0.0)), None]);
@@ -28,6 +34,7 @@ fn a_long_direction_leaves_by_the_axis_of_its_larger_part_alone() {
 fn boxed(x: f64, y: f64, w: f64, h: f64) -> Target {
     let page = |px: f64, py: f64| (px / 2.54, (29.7 - py) / 2.54);
     let points = [page(x, y - h / 2.0), page(x + w / 2.0, y), page(x, y + h / 2.0), page(x - w / 2.0, y)];
+    let corners = [page(x - w / 2.0, y + h / 2.0), page(x + w / 2.0, y + h / 2.0), page(x + w / 2.0, y - h / 2.0), page(x - w / 2.0, y - h / 2.0)];
     Target::of(points, corners).unwrap()
 }
 

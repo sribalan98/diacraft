@@ -4,24 +4,24 @@ use diacraft_doc::{Cell, Document, Master, Page, Shape, ShapeList, Style, Value}
 
 use super::*;
 
-fn master(id: u32, name: &str) -> Master {
+pub(super) fn master(id: u32, name: &str) -> Master {
     Master { id, name: Some(Arc::from(name)), name_u: Some(Arc::from(name)), ..Master::default() }
 }
 
-fn instance(id: u32, of: u32) -> Shape {
+pub(super) fn instance(id: u32, of: u32) -> Shape {
     let mut shape = Shape::new(id);
     shape.master = Some(of);
     shape
 }
 
 /// A shape whose cell `cell` is `USE("name")`.
-fn naming(id: u32, cell: &str, name: &str) -> Shape {
+pub(super) fn naming(id: u32, cell: &str, name: &str) -> Shape {
     let mut shape = Shape::new(id);
     Arc::make_mut(&mut shape.sheet).cells.insert(cell.into(), Cell::with_formula(&format!("USE(\"{name}\")"), Value::from_number(254.0)));
     shape
 }
 
-fn drawing(masters: Vec<Master>, shapes: Vec<Shape>) -> Document {
+pub(super) fn drawing(masters: Vec<Master>, shapes: Vec<Shape>) -> Document {
     let mut doc = Document::empty();
     for m in masters {
         doc.add_master(m).unwrap();
@@ -82,8 +82,6 @@ fn a_style_and_a_shape_of_a_master_are_users_too() {
     doc.add_style(style).unwrap();
     Arc::make_mut(doc.masters.get_mut(1).unwrap()).shapes = ShapeList::from_vec(vec![Arc::new(naming(5, "EndArrow", "Dash"))]);
     assert_eq!(Uses::scan(&doc).of(1), Some(Use { shapes: 1, styles: 1, by_universal_name: true, ..Use::default() }));
-}
-#[test]
 }
 
 #[test]

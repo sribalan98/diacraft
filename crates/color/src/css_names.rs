@@ -175,5 +175,5 @@ pub fn lookup(name: &str) -> Option<[u8; 3]> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/color/src/css_names/tests.rs"]
+mod tests;

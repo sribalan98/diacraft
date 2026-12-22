@@ -1,7 +1,38 @@
+//! The kinds of target a query uses, each with its pull and rank.
+
+use craft_snap as cs;
+
+use super::Strength;
+use super::kinds::Kinds;
+use super::{
+    PRIORITY_ALIGNMENT, PRIORITY_CONNECTION_POINT, PRIORITY_GRID, PRIORITY_GUIDE, PRIORITY_HANDLE, PRIORITY_INTERSECTION, PRIORITY_OUTLINE,
+    PRIORITY_RULER, PRIORITY_VERTEX,
+};
+
 /// How far another shape's angle pulls a turn by the rotation handle, in screen pixels: fixed, since no page gives a turn a strength and the six
 /// sliders are the pulls of lines, places and the dynamic grid (6 pixels at the pointer).
 const ROTATION_PULL: u16 = 6;
 
+/// The kinds of target a query uses, each with its pull and rank.
+pub(super) struct Rules {
+    pub(super) strength: Strength,
+    pub(super) kinds: Kinds,
+    pub(super) lines_up: bool,
+    pub(super) spacing: bool,
+    pub(super) size: bool,
+    /// A turn matches another shape's angle, and falls to a step.
+    pub(super) angle: bool,
+    pub(super) step: bool,
+    pub(super) guides: bool,
+    /// The page has guide points that this query may be pulled to.
+    pub(super) guide_points: bool,
+    pub(super) margins: bool,
+    pub(super) grid: bool,
+    pub(super) ruler: bool,
+}
+
+impl Rules {
+    pub(super) fn table(&self) -> cs::KindTable {
         let mut t = cs::KindTable::default();
         let s = &self.strength;
         // The pulls are whole screen pixels from 0 to 999 (`Strength`), at the zoom of the query (`Reach::Screen`: a target pulls if and only if its distance on the screen is within).
@@ -42,4 +73,3 @@ const ROTATION_PULL: u16 = 6;
         t
     }
 }
-

@@ -1,3 +1,21 @@
+//! The phases of carrying the zero-width elements of a text edit over to the new paragraphs.
+
+use std::collections::HashMap;
+
+use crate::write::elements::frame::Editor;
+use crate::write::paragraphs::runs::Step;
+use crate::write::paragraphs::zero::{self, Landed, Zero};
+use crate::write::{SaveNote, WriteError, WriteWork};
+
+use super::{EditPlan, TextEdit};
+
+/// Carries the elements over to where the new text has them, block by block, giving what landed and the fields whose characters changed.
+pub(super) fn land_blocks(
+    edit: &TextEdit,
+    plans: &[Option<EditPlan>],
+    anchors: &HashMap<usize, Vec<Zero>>,
+    work: &mut WriteWork,
+) -> Result<(Vec<Landed>, Vec<&'static str>), WriteError> {
     let steps = &edit.steps;
     // A paragraph the plan keeps, or edits in place, and its number in the file.
     let boundary = |k: usize| -> Option<usize> {
@@ -23,6 +41,7 @@
             if let Some(Step::Edit { old, .. } | Step::Remove { old }) = steps.get(end) {
                 holds |= anchors.contains_key(old);
             }
+            work.order_steps = work.order_steps.saturating_add(1);
             end += 1;
         }
         if holds {
@@ -47,6 +66,15 @@
             let block = zero::Block { old: &old_side, new: &new_side, new_fields: &new_fields, before, after };
             let mut compared = 0u64;
             zero::land(&block, anchors, &mut compared, &mut landed, &mut plain).map_err(WriteError::Unsupported)?;
+            work.zero_steps = work.zero_steps.saturating_add(compared);
+        }
+        k = end;
+    }
+    Ok((landed, plain))
+}
+
+/// One note for each kind of field the shape had written as plain text, and not one for each field.
+pub(super) fn note_fields(ed: &mut Editor<'_, '_>, plain: Vec<&'static str>, who: (usize, u32)) -> Result<(), WriteError> {
     // One note for each kind of field the shape had written as plain text, and not one for each field: a text can hold a million of them, and the note says the
     // same for all. The kinds are the standard's names for a field (the table of `zero::FIELDS`), so a shape has at most
     // that many notes.
@@ -57,3 +85,8 @@
         }
         said.try_reserve(1).map_err(|_| WriteError::Limit { what: "memory for the notes of a save", max: 0 })?;
         said.push(element);
+        ed.notes.try_reserve(1).map_err(|_| WriteError::Limit { what: "memory for the notes of a save", max: 0 })?;
+        ed.notes.push(SaveNote::FieldWritten { page: who.0, shape: who.1, element });
+    }
+    Ok(())
+}

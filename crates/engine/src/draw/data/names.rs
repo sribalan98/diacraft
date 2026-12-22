@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use diacraft_doc::{Document, Master, Shape};
 
-use super::remap::renamed;
+use crate::draw::remap::renamed;
 
 /// The most characters of a master's name an instance's name takes.
 const MOST_CHARS: usize = 200;
@@ -78,7 +78,7 @@ pub(crate) fn of_master(master: &Master) -> String {
 
 /// Whether a shape of page `page` has exactly the `Name` `name`, the shape `except` and what is in it apart.
 fn page_holds(doc: &Document, page: u32, name: &str, except: Option<u32>) -> bool {
-    doc.page(page).is_some_and(|p| super::page_index::ask(|index| index.holds_name(&p.shapes, name, except)))
+    doc.page(page).is_some_and(|p| crate::draw::page_index::ask(|index| index.holds_name(&p.shapes, name, except)))
 }
 
 /// `<base>.<id>`, the name of an instance of a master that cannot take the master's name alone.
@@ -93,7 +93,7 @@ pub(crate) fn instance_name(doc: &Document, page: u32, master: &str, id: u32, ex
     if page_holds(doc, page, &base, except) { numbered(&base, id) } else { Arc::from(base) }
 }
 
-/// Writes `name` as the shape's `Name` and as its `NameU`, and no `IsCustomName` (as built until the follow-up of the census settles the two).
+/// Writes `name` as the shape's `Name` and as its `NameU`, and no `IsCustomName` (as built until a later reading settles the two).
 pub(crate) fn set_name(shape: &mut Shape, name: Arc<str>) {
     shape.name = Some(Arc::clone(&name));
     shape.name_u = Some(name);
@@ -106,5 +106,5 @@ pub(crate) fn is_automatic(name: &str, id: u32, master: Option<&Master>) -> bool
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data/names/tests.rs"]
+mod tests;

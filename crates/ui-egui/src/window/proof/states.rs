@@ -28,4 +28,5 @@ pub(super) fn is_missing(entry: &Value) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/states/tests.rs"]
 mod tests;

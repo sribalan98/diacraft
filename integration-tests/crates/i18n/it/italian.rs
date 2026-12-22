@@ -1,6 +1,6 @@
 //! The Italian catalog against the list of the window's words: the ribbon, the mini toolbar and Options, Language.
 
-use diacraft_i18n::limits::OFFERED_AT_PERCENT;
+use diacraft_i18n::test_support::OFFERED_AT_PERCENT;
 use diacraft_i18n::{Catalogs, Lang};
 
 /// The list of the words to translate, as `cargo xtask i18n extract` writes it.

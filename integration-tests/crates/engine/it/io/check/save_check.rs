@@ -1,11 +1,11 @@
-//! The check after a save that goes through a model writer (2026-11-22).
+//! The check after a save that goes through a model writer.
 //!
 //! After a save by the VSDX writer, the `.odg` writer or the `.diacraft` writer (from a drawing of another format), the engine reads the file back and compares it with the drawing, class by
 //! class, and the save result's `checked` field says what differs. **Every file here is made by code** (the VSDX files by the testkit's builder, the `.odg` files by `odg_build`), and every
 //! read-back goes through the real readers.
 //!
 //! * **Real losses**: what the writers lose today, through a real save: the formulas of a VSDX drawing saved as an `.odg`, and the line ends.
-//! * **Planted losses**: a class the writers do not lose in a drawing built here is planted in the file read back (`check::with_tamper`, the hook a test uses), and the save must name it. Each
+//! * **Planted losses**: a class the writers do not lose in a drawing built here is planted in the file read back (`check::seams::with_tamper`, the hook a test uses), and the save must name it. Each
 //!   class has a drawing in which it is there to be lost, and the drawing without the plant is clean.
 //! * **Clean**: a trip that loses nothing names nothing, and the same content in the forms the formats hold is named once, as one group.
 
@@ -17,9 +17,9 @@ use diacraft_engine::check::{self, Class, Outcome, words};
 use diacraft_testkit::package::{MasterSpec, OD, PageSpec, Pkg, VsdxBuilder};
 use serde_json::{Value as Json, json};
 
-use crate::native_common::{Dir, pinned};
-use crate::odg_build::{Drawing, rect_on};
 use crate::run;
+use crate::support::native_common::{Dir, pinned};
+use crate::support::odg_build::{Drawing, rect_on};
 
 // ------------------------------------------------------------------------------------------------------------------------------- the drawings
 
@@ -123,7 +123,7 @@ pub(crate) fn named(saved: &Json) -> (Vec<(Class, u64)>, bool) {
 // ------------------------------------------------------------------------------------------------------------------------------- real losses
 
 /// A VSDX drawing whose formulas an `.odg` cannot give back: the places of the members of a group, which the reader works out from the group's frame (the formulas of a shape's own
-/// style and frame cells, `RGB()`, `Sheet.N!` and the outline's `Width*0`, come back since then; these two are written as their values, and the save says so).
+/// style and frame cells, `RGB()`, `Sheet.N!` and the outline's `Width*0`, come back; these two are written as their values, and the save says so).
 fn vsdx_with_formulas() -> Vec<u8> {
     let member = |id: u32, x: f64, k: f64| {
         format!(
@@ -138,7 +138,7 @@ fn vsdx_with_formulas() -> Vec<u8> {
     VsdxBuilder::new().page(PageSpec::new(1, "Page-1").sheet(r#"<Cell N="PageWidth" V="8.5"/><Cell N="PageHeight" V="11"/>"#).shapes(&shapes)).build()
 }
 
-/// **And EVID2's class "formulas lost".** A VSDX drawing saved as an `.odg` keeps the formulas of the places of the members of a group: the group's entry in DiaCraft's data and the
+/// **The class "formulas lost".** A VSDX drawing saved as an `.odg` keeps the formulas of the places of the members of a group: the group's entry in DiaCraft's data and the
 /// members' own cells carry them, so the check finds none lost and names no class for them.
 #[test]
 fn a_vsdx_drawing_saved_as_an_odg_loses_no_formula_of_the_places_of_a_groups_members() {
@@ -174,7 +174,7 @@ fn the_line_ends_of_a_vsdx_drawing_are_lost_in_an_odg_and_the_save_says_so() {
 }
 
 /// **A cell the `Theme` style gives through `THEMEVAL()` has no value of its own to differ from** (issue 10 of the demo video): a drawing the app made from the Basic Network Diagram template and gave a theme,
-/// saved as an `.odg`, was told "6 line ends differ" and "13 items differ". The drawing's connectors and devices follow the `Theme` style, whose cells (a line end's size, a connector's rounding) hold
+/// saved as an `.odg`, is told no line ends differ and no items differ. The drawing's connectors and devices follow the `Theme` style, whose cells (a line end's size, a connector's rounding) hold
 /// `THEMEVAL()` and the placeholder `Themed`, and the `.odg` writes the value the cell draws with, as a number: the same content, written as values, and no loss.
 #[test]
 fn a_drawing_the_app_made_from_the_network_template_saved_as_an_odg_is_told_no_line_ends_and_no_style_content_differ() {
@@ -305,7 +305,7 @@ pub(crate) fn drop_parts(doc: &mut Document, role: PartRole) {
 fn planted(plant: fn(&mut Document), name: &str) -> (Vec<(Class, u64)>, Json) {
     let dir = Dir::new();
     let mut s = from_diacraft(&dir);
-    let saved = check::with_tamper(plant, || save_as(&mut s, &dir, name));
+    let saved = check::seams::with_tamper(plant, || save_as(&mut s, &dir, name));
     let (classes, _) = named(&saved);
     (classes, saved)
 }
@@ -440,9 +440,9 @@ fn a_macro_project_that_is_lost_is_named_and_one_left_out_by_choice_is_not() {
     };
     let kept = save_as(&mut session(&dir), &dir, "b.vsdm");
     assert!(outcome(&kept).is_clean(), "the project comes back: {kept}");
-    let lost = check::with_tamper(|doc| drop_parts(doc, PartRole::MacroProject), || save_as(&mut session(&dir), &dir, "c.vsdm"));
+    let lost = check::seams::with_tamper(|doc| drop_parts(doc, PartRole::MacroProject), || save_as(&mut session(&dir), &dir, "c.vsdm"));
     assert_eq!(named(&lost).0, vec![(Class::Macros, 1)], "{lost}");
-    let left_out = check::with_tamper(
+    let left_out = check::seams::with_tamper(
         |doc| drop_parts(doc, PartRole::MacroProject),
         || run(&mut session(&dir), "file.save_as", json!({ "path": dir.path("d.vsdx"), "drop_macros": true })),
     );
@@ -547,7 +547,7 @@ fn an_odg_save_names_each_class_planted_in_what_it_read_back() {
     assert!(outcome(&plain).is_clean(), "{plain}");
     for (what, plant, expected) in odg_plants() {
         let mut s = session(&dir);
-        let saved = check::with_tamper(plant, || save_as(&mut s, &dir, "b.odg"));
+        let saved = check::seams::with_tamper(plant, || save_as(&mut s, &dir, "b.odg"));
         assert_eq!(named(&saved).0, expected, "{what}: {saved}");
     }
 }
@@ -558,7 +558,7 @@ fn a_diacraft_save_of_a_drawing_of_another_format_names_what_is_planted_in_what_
     let dir = Dir::new();
     let mut s = pinned();
     run(&mut s, "file.open", json!({ "path": dir.write("a.vsdx", &vsdx_drawing()) }));
-    let saved = check::with_tamper(
+    let saved = check::seams::with_tamper(
         |doc| {
             each_shape(doc, &mut |s| {
                 if s.id == 3 {
@@ -605,7 +605,7 @@ fn a_drawing_is_not_replaced_by_what_a_file_with_a_difference_reads_as() {
     let mut t = pinned();
     run(&mut t, "file.open", json!({ "path": dir.write("a.odg", &bytes) }));
     // (The file holds the object as the embedding the writer made from the object's file, and what it reads back as says so: the loss planted is of that embedding.)
-    let saved = check::with_tamper(|doc| drop_parts(doc, PartRole::Embedding), || save_as(&mut t, &dir, "c.vsdx"));
+    let saved = check::seams::with_tamper(|doc| drop_parts(doc, PartRole::Embedding), || save_as(&mut t, &dir, "c.vsdx"));
     let classes: Vec<Class> = named(&saved).0.iter().map(|(class, _)| *class).collect();
     assert_eq!(classes, vec![Class::Objects], "{saved}");
     assert_eq!(form(t.document().unwrap()), was, "the drawing is as it was");

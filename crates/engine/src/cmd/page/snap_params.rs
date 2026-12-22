@@ -1,45 +1,38 @@
-//! The `snap` parameter of the editing commands, and the JSON a snap is told in.
+//! The `snap` parameter of the editing commands, and the JSON a snap is told in. What each command snaps, the words it takes and its refusals are in
+//! `docs/commands/page.md`, "What a command snaps" and "Words of `snap`".
 //!
-//! `snap` is left out, `false` or `null` for no snapping (every command's behaviour before), `true` to snap by the document's own settings
-//! (`snap.settings`), or `{zoom}`: the screen points to a paper inch, which a variable grid's pitch and how far a target pulls depend on (100% zoom,
-//! 96, when it is not given), and `scaling`: the screen's device pixels to a point (1 at 100% display scaling, 1.25 at 125%), which the grid's finest
-//! lines and the thinning of a fixed grid depend on (1 when it is not given). **What a command does with it** (the same function the window's drags call, [`crate::snap::snap`]): `shape.drop` snaps the
-//! dropped shape's box, `shape.move` the box of the shapes moved, `shape.resize` the edges that the resize moves, `connector.add` and
-//! `connector.reconnect` a free end given as `{x, y}`. The document's Snap switch off makes the parameter do nothing.
-//!
-//! **Each command takes the words it has** ([`Words`]): `zoom`, `scaling` and `view` (the window sends the view with every snapping command, one rule for all, and a size match is
-//! the only thing that reads it) are every command's, and `lock` and `nudge` are `shape.move`'s, `keep` is `shape.resize`'s, `radius` is `shape.rotate`'s and `hovered` (the shapes
-//! the pointer came near, whose extension lines pull the end) is `connector.reconnect`'s. A word of
-//! another command is refused in words, and not taken in silence (a `lock` on a drop moved the shape by what it was meant to leave alone).
+//! `snap` is left out, `false` or `null` for no snapping, `true` to snap by the document's own settings (`snap.settings`), or an object of the
+//! words the command has ([`Words`]). `zoom` is the screen points to a paper inch (96 when it is not given) and `scaling` the screen's device pixels
+//! to a point (1 when it is not given): a variable grid's pitch, its finest lines and how far a target pulls depend on them.
+//! Each command snaps by [`crate::snap::snap`], the function the window's drags call. A word of another
+//! command is refused in words, and not taken in silence.
 
-use std::sync::Arc;
+mod ask;
+mod settled;
 
-use diacraft_doc::Document;
 use serde_json::{Map, Value, json};
 
 use crate::error::{Result, bad};
-use crate::session::Session;
-use crate::snap::{
-    Axis, DEFAULT_ZOOM, Extras, Glue, Hovered, Kind, MAX_HOVERED, Nudge, Over, OwnFrame, P, Query, SnapMark, SnapPage, SnapSettings, Snapped,
-    Subject, Turn, Use, make_ready, pin_of, snap_ext, snap_turn,
-};
+use crate::snap::{Axis, DEFAULT_ZOOM, Glue, Hovered, MAX_HOVERED, Nudge, Over, P, SnapMark, SnapPage, Snapped};
 
 // The box of the shapes that move, their own connection points, the edges a resize moves and whether a shape is square to the page are the snap
 // module's (`snap/subject.rs`), so that a window's preview calls the same functions.
-pub(super) use crate::snap::{
+pub(in crate::cmd) use crate::snap::{
     MAX_OWN_SHAPES, MAX_SNAPPED_SHAPES, bounds_each, bounds_of, box_of, frame_of_shapes, is_square, own_points, own_points_each, resized_by,
     snaps_in_its_own_axes,
 };
-pub(super) struct Ask {
-    pub fn at_zoom(zoom: f64) -> Ask {
-    pub fn extras(&self) -> Extras {
+pub(in crate::cmd) use ask::{Ask, run_on, run_turn, run_with};
+pub(in crate::cmd) use settled::{Settled, read_before_edit, read_for};
+
 /// Every word of `snap` there is.
 const ALL_WORDS: [&str; 8] = ["zoom", "scaling", "lock", "view", "keep", "radius", "nudge", "hovered"];
 
+/// What a zoom must be beside a number above 0, for the words of a refusal: one at which the strongest pull is a distance on the page ([`crate::snap::takes_zoom`]).
+pub(in crate::cmd) const ZOOM_WORDS: &str = "at which the strongest pull (999 points) is a distance on the page (5.6E-306 points to an inch or more)";
 
 /// Which of the words of `snap` a command has beyond `zoom` and `view`.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Words {
+pub(in crate::cmd) struct Words {
     pub lock: bool,
     pub keep: bool,
     pub radius: bool,
@@ -82,7 +75,7 @@ impl Words {
 }
 
 /// The axis a `lock` names, `name` being the word as the caller wrote it.
-pub(super) fn lock_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<Option<Axis>> {
+pub(in crate::cmd) fn lock_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<Option<Axis>> {
     match v {
         None | Some(Value::Null) => Ok(None),
         Some(Value::String(a)) if a == "x" => Ok(Some(Axis::X)),
@@ -92,7 +85,7 @@ pub(super) fn lock_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<Opti
 }
 
 /// The four numbers of a `view`: `[x0, y0, x1, y1]`, every one a finite number.
-pub(super) fn view_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<Option<[f64; 4]>> {
+pub(in crate::cmd) fn view_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<Option<[f64; 4]>> {
     let refuse = || bad(cmd, format!("`{name}` must be four numbers [x0, y0, x1, y1]"));
     match v {
         None | Some(Value::Null) => Ok(None),
@@ -108,7 +101,7 @@ pub(super) fn view_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<Opti
 }
 
 /// Whether `keep` is asked: the one word it has is `"proportions"`.
-pub(super) fn keep_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<bool> {
+pub(in crate::cmd) fn keep_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<bool> {
     match v {
         None | Some(Value::Null) => Ok(false),
         Some(Value::String(k)) if k == "proportions" => Ok(true),
@@ -117,7 +110,7 @@ pub(super) fn keep_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<bool
 }
 
 /// The shapes the pointer came near, the last one first: an array of at most [`MAX_HOVERED`] objects `{shape, x, y}`, each with the place of the shape the pointer was at.
-pub(super) fn hovered_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<Hovered> {
+pub(in crate::cmd) fn hovered_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<Hovered> {
     let refuse = || {
         let what =
             format!("`{name}` must be an array of at most {MAX_HOVERED} objects {{shape, x, y}}: a shape the pointer came near and where, in inches");
@@ -138,11 +131,8 @@ pub(super) fn hovered_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<H
     over.map(|list| Hovered::new(&list)).ok_or_else(refuse)
 }
 
-/// What a zoom must be beside a number above 0, for the words of a refusal: one at which the strongest pull is a distance on the page ([`crate::snap::takes_zoom`]).
-pub(super) const ZOOM_WORDS: &str = "at which the strongest pull (999 points) is a distance on the page (5.6E-306 points to an inch or more)";
-
 /// The display's `scaling` (device pixels to a screen point): a finite number above 0, or `None` (1, 100% display scaling) when it is left out.
-pub(super) fn scaling_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<Option<f64>> {
+pub(in crate::cmd) fn scaling_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<Option<f64>> {
     match v {
         None | Some(Value::Null) => Ok(None),
         Some(n) => Ok(Some(n.as_f64().filter(|n| n.is_finite() && *n > 0.0).ok_or_else(|| {
@@ -152,7 +142,7 @@ pub(super) fn scaling_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<O
 }
 
 /// The `tick` of a nudge, in inches: above 0, or `None` for the ruler's at the zoom.
-pub(super) fn tick_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<Option<f64>> {
+pub(in crate::cmd) fn tick_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<Option<f64>> {
     match v {
         None | Some(Value::Null) => Ok(None),
         Some(t) => Ok(Some(t.as_f64().filter(|t| t.is_finite() && *t > 0.0).ok_or_else(|| bad(cmd, format!("`{name}` must be a number above 0")))?)),
@@ -160,7 +150,7 @@ pub(super) fn tick_word(v: Option<&Value>, cmd: &str, name: &str) -> Result<Opti
 }
 
 /// The `snap` parameter of `p`, for a command that has the words `words`: `None` for no snapping.
-pub(super) fn parse(p: &Value, cmd: &str, words: Words) -> Result<Option<Ask>> {
+pub(in crate::cmd) fn parse(p: &Value, cmd: &str, words: Words) -> Result<Option<Ask>> {
     match p.get("snap") {
         None | Some(Value::Null) | Some(Value::Bool(false)) => Ok(None),
         Some(Value::Bool(true)) => Ok(Some(Ask::at_zoom(DEFAULT_ZOOM))),
@@ -210,7 +200,7 @@ pub(super) fn parse(p: &Value, cmd: &str, words: Words) -> Result<Option<Ask>> {
 
 /// How far a press of an arrow key goes, `snapped` being what the snap said of it (`None` when the call asked for no snap): to the next place it can snap to, however
 /// far, and with nothing ahead (or with the Snap switch off, when the snap says nothing) one tick of the press. `shape.move` and `snap.at` both take it from here.
-pub(super) fn nudged(snapped: Option<&Snapped>, press: Nudge) -> (f64, f64) {
+pub(in crate::cmd) fn nudged(snapped: Option<&Snapped>, press: Nudge) -> (f64, f64) {
     let by = |d: f64| if press.axis == Axis::X { (d, 0.0) } else { (0.0, d) };
     let tick = if press.forward { press.tick } else { -press.tick };
     match snapped {
@@ -220,24 +210,9 @@ pub(super) fn nudged(snapped: Option<&Snapped>, press: Nudge) -> (f64, f64) {
     }
 }
 
-pub(super) fn read_for(s: &Session, page: u32) -> Option<Arc<SnapPage>> {
-pub(super) struct Settled(Arc<SnapPage>);
-
-impl Settled {
-    pub(super) fn page(&self) -> &SnapPage {
-        &self.0
-    }
-}
-/// index holds), as the window's reader makes it ready for a drop's preview. The draft then asks a read that has what it needs made, and makes nothing in it (
-/// of the re-review: the index made of the draft held the new shape in a read the session kept past a batch that failed, and the next snapped move lined up with a shape that was not
-/// there). Made ready, a page costs what the command's own query would have made of it, and nothing where the settings snap to no shape.
-pub(super) fn read_before_edit(s: &Session, page: u32) -> Option<Settled> {
-pub(super) fn run_with(doc: &Document, read: Option<&SnapPage>, subject: Subject, using: Use, moving: &[u32], own_points: &[P], ask: Ask) -> Snapped {
-pub(super) fn run_on(doc: &Document, snap_page: &SnapPage, subject: Subject, using: Use, moving: &[u32], own_points: &[P], ask: Ask) -> Snapped {
-pub(super) fn run_turn(doc: &Document, read: Option<&SnapPage>, page: u32, id: u32, raw: f64, radius: f64, ask: Ask) -> Snapped {
 /// The ruler's tick on `axis` at `zoom` on the page read `read`, in paper inches: how far an arrow key moves a shape when nothing is ahead. A page whose
 /// ruler has none gives the pitch of the grid drawn at `zoom` on a display of `scaling`, and a page with neither (or none) an eighth of an inch.
-pub(super) fn ruler_tick(read: Option<&SnapPage>, axis: Axis, zoom: f64, scaling: Option<f64>) -> f64 {
+pub(in crate::cmd) fn ruler_tick(read: Option<&SnapPage>, axis: Axis, zoom: f64, scaling: Option<f64>) -> f64 {
     let Some(snap_page) = read else { return 0.125 };
     let k = snap_page.k;
     snap_page.grid.ruler(axis, k, zoom).or_else(|| snap_page.grid.grid(axis, k, zoom, scaling.unwrap_or(1.0))).map_or(0.125, |m| m.pitch)
@@ -280,7 +255,7 @@ fn marks_json(marks: &[SnapMark]) -> Vec<Value> {
 }
 
 /// A snap, told: `{dx, dy, hits: [...], marks: [...], glue, truncated, examined}`.
-pub(super) fn snapped_json(s: &Snapped) -> Value {
+pub(in crate::cmd) fn snapped_json(s: &Snapped) -> Value {
     let hits: Vec<Value> = s
         .hits
         .iter()

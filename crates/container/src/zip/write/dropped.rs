@@ -1,3 +1,5 @@
+//! Bytes of an archive that a copy of its entries does not write, by why.
+
 /// Bytes of an archive that a copy of its entries does not write, by why. Each is a count of bytes of the file read.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Dropped {
@@ -8,6 +10,7 @@ pub struct Dropped {
     pub unannounced: u64,
     /// `descriptor_form`: a data descriptor of another form than its entry's local header announces (APPNOTE 4.3.9.2: sizes of 8 bytes when
     /// the local header holds a ZIP64 record, of 4 when it does not), where bit 3 announces one and the announced form is not there, and the
+    /// descriptor of the other form is, stating the row's checksum and sizes.
     pub descriptor_form: u64,
     /// `directory_tail`: bytes of the directory after its last row, which the reader leaves unread (a digital signature record, APPNOTE
     /// 4.3.13, or anything that is not a row).
@@ -39,4 +42,3 @@ impl Dropped {
         ]
     }
 }
-

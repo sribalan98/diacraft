@@ -1,14 +1,13 @@
-//! The browser's side of the window's assets: fetching the splash picture, cover, window illustrations and licence list from the hashed files of the site beside the app. It exists on `wasm32` only, and
-//! is, with `web.rs` and `web_files.rs`, a place that touches the browser. `assets.rs` holds what does not need a browser (reading the manifest).
+//! The browser's side of the window's assets: fetching the splash picture, cover, window illustrations and licence list from the hashed files of
+//! the site beside the app. It exists on `wasm32` only; `assets.rs` holds what needs no browser (reading the manifest).
 //!
-//! **Same origin, and nothing else.** The files are named by the manifest the page's loader handed over (`diacraft_manifest`, set by `start.js` from `app/manifest.json`), each by a plain name under
-//! `assets/` ([`assets::is_asset_file`]) that is fetched relative to the page, so the page's content security policy keeps `connect-src 'self'`. **What is read is bounded and checked.** The size the
-//! manifest gives is at most the window's limit for that asset, the room for it is asked for with `try_reserve_exact` before the first byte is read, the body is read in the pieces the browser gives
-//! it and stops at that size (one more byte is a failure, and the rest is cancelled), and the whole is held to its SHA-256 where the browser has `crypto.subtle` (every page served over https, and
-//! `localhost`; elsewhere the length alone is checked, and the console says so).
+//! Same origin, and nothing else: each file is a plain name under `assets/` ([`assets::is_asset_file`]) from the manifest the loader handed
+//! over, fetched relative to the page, so the page's policy keeps `connect-src 'self'`. What is read is bounded and checked: the size is at
+//! most the window's limit for the asset, the room is reserved before the first byte, the body stops at that size, and the whole is held to
+//! its SHA-256 where the browser has `crypto.subtle` (over https and on `localhost`; elsewhere the length alone, and the console says so).
 //!
-//! A failure of any kind is the asset's: it is [`Fetch::Failed`] with words, and the window shows them where the asset would be and works without it. Nothing here may panic (WebAssembly aborts
-//! on a panic): every browser call that can fail is matched.
+//! A failure of any kind is the asset's ([`Fetch::Failed`], with words): the window shows them where the asset would be and works without it.
+//! Nothing here may panic (WebAssembly aborts on a panic): every browser call that can fail is matched.
 
 use std::cell::RefCell;
 use std::sync::Arc;
@@ -19,13 +18,15 @@ use wasm_bindgen::{JsCast as _, JsValue};
 use wasm_bindgen_futures::JsFuture;
 
 use crate::assets::{self, Entry, Table};
-use crate::web_files::{call, call_async, describe};
+use crate::files::web::{call, call_async, describe};
 
 /// The property of the window the loader (`start.js`) puts the manifest's text in.
 const MANIFEST_PROPERTY: &str = "diacraftManifest";
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State { slots: Asset::ALL.map(|asset| (asset, Slot::Idle)), table: None, ctx: None });
+}
+
 /// Where one asset stands in the page.
 enum Slot {
     /// Nobody has asked.
@@ -120,8 +121,6 @@ pub fn begin(asset: Asset) {
             ctx.request_repaint();
         }
     });
-}
-
 }
 
 /// What the manifest says of `asset`, or why it says nothing.

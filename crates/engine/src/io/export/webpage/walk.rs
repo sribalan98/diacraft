@@ -1,13 +1,30 @@
+//! What the walk of a page reads with: the drawing, the one resolver, the pages that are in the file and whether the tables are wanted.
+
+use super::{Gathered, MAX_NAME_CHARS, Namer};
 use crate::draw::links::{self, Link, Target};
 use crate::draw::shapedata;
+use diacraft_doc::{Document, Resolver, Shape, ShapeRef, SheetRef};
+use diacraft_svg::{DataRow, DataValue, PageLink};
+use std::collections::HashSet;
+
 /// The most rows the data tables of one file hold in all.
 pub const MAX_DATA_ROWS: usize = 100_000;
 
 /// The most bytes of text the rows of the data tables hold in all (what is read of the drawing, before it is escaped): past it a row is left out and counted, as past
 /// [`MAX_DATA_ROWS`]. The file itself is held to its own cap as well.
 pub const MAX_DATA_BYTES: usize = 64 * 1024 * 1024;
+
+/// What the walk of a page reads with: the drawing, the one resolver, the pages that are in the file and whether the tables are wanted.
+pub(super) struct Walk<'a, 'd> {
+    pub(super) doc: &'a Document,
+    pub(super) res: &'a Resolver<'d>,
+    pub(super) in_file: &'a HashSet<u32>,
+    pub(super) details: bool,
+}
+
 impl Walk<'_, '_> {
     /// One shape: its default link, its other links and its shape data.
+    pub(super) fn shape(&self, page: u32, at: &ShapeRef, shape: &Shape, gathered: &mut Gathered, rows: &mut Vec<DataRow>) {
         let mut namer = Namer { res: self.res, at, shape, named: None };
         self.links(page, at, shape.id, &mut namer, gathered, rows);
         if self.details {
@@ -16,6 +33,7 @@ impl Walk<'_, '_> {
     }
 
     /// The links of one shape: the default one wraps its drawing, the others are rows of its table, and what is not written is counted.
+    pub(super) fn links(&self, page: u32, at: &ShapeRef, id: u32, namer: &mut Namer<'_, '_>, gathered: &mut Gathered, rows: &mut Vec<DataRow>) {
         let found = match links::read_links_with(self.doc, self.res, at) {
             Ok(found) => found,
             // A shape whose links cannot be read (too many rows, too much text) is one link that could not be written.
@@ -107,4 +125,3 @@ fn checked(doc: &Document, link: &Link, in_file: &HashSet<u32>) -> Option<(PageL
         }
     }
 }
-

@@ -1,6 +1,19 @@
+//! Seams of the memory ledger that tests use: the wait for a read that holds the budget, and a look at the moment a read's room is given back.
+
+use std::cell::Cell;
+use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use super::READ_WAIT_MS;
 
 thread_local! {
     /// A test's look at the moment a read's room is given back, in this thread: never set outside a test.
+    static GIVEN_BACK: Cell<Option<Probe>> = const { Cell::new(None) };
+}
+
+/// What a test runs at the moment a read's room is given back (`when_room_given_back`).
+type Probe = Box<dyn FnMut()>;
+
 /// Sets how long a read waits for the read that holds the budget, for the whole process (a test that holds a reservation on purpose, in the thread that then reads, sets none).
 pub fn set_read_wait(wait: Duration) {
     READ_WAIT_MS.store(u64::try_from(wait.as_millis()).unwrap_or(u64::MAX), Ordering::Relaxed);
@@ -25,6 +38,8 @@ pub fn when_room_given_back<R>(probe: impl FnMut() + 'static, run: impl FnOnce()
     run()
 }
 
+/// Calls the probe of a test in this thread (`when_room_given_back`), if one is set: taken out while it runs, so a room it gives back itself does not call it again.
+pub(super) fn room_given_back() {
     let _ = GIVEN_BACK.try_with(|slot| {
         if let Some(mut probe) = slot.take() {
             probe();
@@ -35,4 +50,3 @@ pub fn when_room_given_back<R>(probe: impl FnMut() + 'static, run: impl FnOnce()
         }
     });
 }
-

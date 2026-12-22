@@ -1,5 +1,5 @@
 //! The list of Data, **Show Linked Row** in a shape's right-click menu, for a shape linked to rows of several data sets:
-//! the data sets by their names, in the order of the External Data window's tabs, each live, as census read it (2026-12-13). Choosing one goes to the shape's row in that data
+//! the data sets by their names, in the order of the External Data window's tabs, each live, as the reference has it. Choosing one goes to the shape's row in that data
 //! set. A shape linked to a row of one data set keeps the plain row, which goes there at once: what the reference shows then was not read. The rows are
 //! `menu.CanvasShowLinkedRow.<set id>`.
 
@@ -8,9 +8,9 @@ use serde_json::json;
 
 use super::controls::{self, Cx};
 use crate::app::DiacraftApp;
-use crate::external_data::LinkedRow;
-use crate::theme::{self, size};
-use crate::widgets::{self, label_colour, paint_button_bg, text_width};
+use crate::panes::external_data::LinkedRow;
+use crate::window::theme::{self, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg, text_width};
 
 /// The room before a name, as the other rows of the menu leave for their icons, and after it.
 const BEFORE: f32 = 30.0;

@@ -48,11 +48,14 @@ macro_rules! past_the_end {
 past_the_end! {
     no_place_of_an_empty_list_is_changed_or_taken_out => 0;
     a_place_past_a_chunk_and_one_is_refused_and_copies_nothing => LONG;
+}
+
 /// A full chunk and one element of the next.
 const LONG: usize = CHUNK + 1;
 
 impl<T: Clone> SharedVec<T> {
     /// `SharedVec::rebuild_from` as [`rebuild_law`] has it, of a list of one chunk.
+    #[expect(dead_code, reason = "the stub's stand-in for `SharedVec::rebuild_from`: only `kani::stub` names it")]
     fn rebuilt_plainly(&mut self, at: usize, edit: impl FnOnce(&mut Vec<T>, usize)) {
         assert!(self.chunk_count() == 1, "the model is of one chunk");
         let mut tail = self.chunks()[0].to_vec();
@@ -63,6 +66,7 @@ impl<T: Clone> SharedVec<T> {
 
 impl<T: Clone> SharedVec<T> {
     /// [`SharedVec::rebuild_from`] where no list may be rebuilt.
+    #[expect(dead_code, reason = "the stub's stand-in for `SharedVec::rebuild_from`: only `kani::stub` names it")]
     fn never_rebuilt(&mut self, _: usize, _: impl FnOnce(&mut Vec<T>, usize)) {
         assert!(false, "a place past the end rebuilds nothing");
     }
@@ -335,6 +339,4 @@ fn past_the_end_law<const N: usize>() {
     assert!(after.len() == N && after.is_same_list_as(&before));
     kani::cover!(at == N, "the place just past the end");
     kani::cover!(at == usize::MAX, "the largest place");
-}
-
 }

@@ -1,8 +1,8 @@
-// Derived from the cell tables of the cell, section and `VSDX N` columns and the "At a glance" table
-// of each batch spec (the class column, or each cell's own Inherits facet where a batch has no such column), by a one-off script that is
-// not in the repository; the rules are in `catalogue.rs`. The test `catalogue_matches_the_spec_tables` reads the same tables and fails
-// when this file and they disagree, and this file is then edited by hand to match. Tab stop cells (`Alignment` and `Position` followed
-// by a number in a file) are listed without the number.
+//! The catalogue's cells as data: the cell, section and `VSDX N` columns of and each batch's class ("At a glance").
+//!
+//! A batch with no class column gives each cell's own Inherits facet. A one-off script outside the repository made the file; the test
+//! `catalogue_matches_the_spec_tables` reads the same tables and fails when they and this file disagree, and the file is then edited by hand. The
+//! rules are in `catalogue.rs`. A tab stop's cells (`Alignment` and `Position` and a number, in a file) are listed without the number.
 
 use super::{CellClass, DirectEntry, Family, RowEntry};
 use crate::ValueKind;

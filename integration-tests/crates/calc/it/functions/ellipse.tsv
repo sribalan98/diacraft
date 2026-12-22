@@ -1,0 +1,58 @@
+case	formula	result	number	unit	dim	text
+theta_the_direction_of_the_resized_ellipses_longer_axis	_ELLIPSE_THETA(0.5,2,4,2,8,2)	u	-2.9355796784	DA		
+theta_the_direction_of_the_resized_ellipses_longer_axis	_ELLIPSE_THETA(0.2,1.5,1,1,1,3)	u	-1.6702667908	DA		
+theta_the_direction_of_the_resized_ellipses_longer_axis	_ELLIPSE_THETA(0.3,0.5,1,1,3,3)	u	-1.2707963267948965	DA		
+theta_the_answer_lies_from_minus_pi_to_zero	_ELLIPSE_THETA(0.7,3,2,5,2,5)	u	-2.441592653589793	DA		
+theta_the_answer_lies_from_minus_pi_to_zero	_ELLIPSE_THETA(7,2,1,1,1,1)	u	-2.4247779607693793	DA		
+theta_a_ratio_of_one_and_a_collapsed_size_give_zero	_ELLIPSE_THETA(1.1,1,2,2,2,6)	u	0.0	DA		
+theta_a_ratio_of_one_and_a_collapsed_size_give_zero	_ELLIPSE_THETA(-0.4,1,3,3,6,6)	u	0.0	DA		
+theta_a_ratio_of_one_and_a_collapsed_size_give_zero	_ELLIPSE_THETA(0.2,1.5,1,1,0,2)	u	0.0	DA		
+theta_a_ratio_of_one_and_a_collapsed_size_give_zero	_ELLIPSE_THETA(0.2,1.5,1,1,2,0)	u	0.0	DA		
+theta_invalid_arguments	_ELLIPSE_THETA(0.5,0,4,2,8,2)	err				#NUM!
+theta_invalid_arguments	_ELLIPSE_THETA(0.5,2,4,2,8)	err				#VALUE!
+theta_invalid_arguments	_ELLIPSE_THETA(0.5,2,4,2,8,2,1)	err				#VALUE!
+theta_invalid_arguments	_ELLIPSE_THETA()	err				#VALUE!
+theta_the_other_invalid_arguments_are_num_and_an_error_argument_comes_back	_ELLIPSE_THETA(0.5,-2,4,2,8,2)	err				#NUM!
+theta_the_other_invalid_arguments_are_num_and_an_error_argument_comes_back	_ELLIPSE_THETA(0.5,2,0,2,8,2)	err				#NUM!
+theta_the_other_invalid_arguments_are_num_and_an_error_argument_comes_back	_ELLIPSE_THETA(0.5,2,4,-2,8,2)	err				#NUM!
+theta_the_other_invalid_arguments_are_num_and_an_error_argument_comes_back	_ELLIPSE_THETA(0.5,2,4,2,-8,2)	err				#NUM!
+theta_the_other_invalid_arguments_are_num_and_an_error_argument_comes_back	_ELLIPSE_THETA(0.5,2,4,2,8,-2)	err				#NUM!
+theta_the_other_invalid_arguments_are_num_and_an_error_argument_comes_back	_ELLIPSE_THETA(0.5,2,4,2,0,0)	err				#NUM!
+theta_the_other_invalid_arguments_are_num_and_an_error_argument_comes_back	_ELLIPSE_THETA(0.5,1,4,2,0,0)	err				#NUM!
+theta_the_other_invalid_arguments_are_num_and_an_error_argument_comes_back	_ELLIPSE_THETA(1/0,2,4,2,8,2)	err				#DIV/0!
+theta_the_other_invalid_arguments_are_num_and_an_error_argument_comes_back	_ELLIPSE_THETA(0.5,2,4,2,8,1/0)	err				#DIV/0!
+theta_steps_one_and_two_come_before_any_division	_ELLIPSE_THETA(0.3,1,1,1E-307,2,100)	u	0.0	DA		
+theta_steps_one_and_two_come_before_any_division	_ELLIPSE_THETA(0.3,2,1,1E-307,2,100)	err				#NUM!
+theta_steps_one_and_two_come_before_any_division	_ELLIPSE_THETA(0.3,2,1E-307,1,100,2)	err				#NUM!
+theta_steps_one_and_two_come_before_any_division	_ELLIPSE_THETA(0.3,2,1,1E-307,0,100)	u	0.0	DA		
+ecc_a_collapsed_size_is_one_along_zero	_ELLIPSE_ECC(0.2,1.5,1,1,0,2,0.1)	err				#NUM!
+ecc_a_collapsed_size_is_one_along_zero	_ELLIPSE_ECC(0.2,1.5,1,1,2,0,1)	err				#NUM!
+ecc_invalid_arguments	_ELLIPSE_ECC(0.5,0,4,2,8,2,0)	err				#NUM!
+ecc_invalid_arguments	_ELLIPSE_ECC(0.5,2,0,2,8,2,0)	err				#NUM!
+ecc_invalid_arguments	_ELLIPSE_ECC(0.5,2,4,2,8,2,0)	n-eval				_ELLIPSE_ECC(0.5,2,4,2,8,2,0)
+ecc_invalid_arguments	_ELLIPSE_ECC(0.5,2,4,2,0,0,0)	err				#NUM!
+ecc_invalid_arguments	_ELLIPSE_ECC(0.5,2,4,2,8,2)	err				#VALUE!
+ecc_invalid_arguments	_ELLIPSE_ECC(0.5,2,4,2,8,2,0,0)	err				#VALUE!
+ecc_invalid_arguments	_ELLIPSE_ECC(0.5,2,4,2,8,2,1/0)	err				#DIV/0!
+same_ellipse_held	0.5,2,4,2,8,2	held				theta+pi
+same_ellipse_held	0.5,1,3,3,6,6	held	1.0			
+same_ellipse_held	0.5,1,3,3,3,6	held	-1.5707963267948966			
+same_ellipse_held	0.5,1,3,3,3,6	held	-3.141592653589793			
+same_ellipse_held	0,2,1,1,1,2.0000000001	held	-1.0			
+an_overflow_of_the_sums_of_squares_is_num_and_not_a_finite_wrong_angle	_ELLIPSE_THETA(0.5,2,1,1E-307,10,2)	err				#NUM!
+an_overflow_of_the_sums_of_squares_is_num_and_not_a_finite_wrong_angle	_ELLIPSE_THETA(0.5,2,1,1E-100,1,2)	u	-1.5707963267948966	DA		
+naive_readings	_ELLIPSE_THETA(0.5,2,4,2,8,2)	naive				-2.6415926536,-2.8749460267,-1.3647833516
+naive_readings	_ELLIPSE_THETA(0.2,1.5,1,1,1,3)	naive				-0.099470464
+naive_readings	_ELLIPSE_THETA(0.3,0.5,1,1,3,3)	naive				-2.8415926536
+naive_readings	_ELLIPSE_THETA(0.7,3,2,5,2,5)	naive				0.7
+naive_readings	_ELLIPSE_THETA(7,2,1,1,1,1)	naive				0.7168146928
+naive_readings	_ELLIPSE_THETA(1.1,1,2,2,2,6)	naive				-1.5707963267948966
+naive_readings	_ELLIPSE_THETA(-0.4,1,3,3,6,6)	naive				-0.4
+naive_readings	_ELLIPSE_THETA(0.2,1.5,1,1,0,2)	naive				-1.5707963267948966
+naive_readings	_ELLIPSE_THETA(0,2,1,1,1,1)	naive				-3.141592653589793
+naive_readings	_ELLIPSE_ECC(0.5,2,4,2,8,2,-2.9355796784)	naive				4.0,2.0
+naive_readings	_ELLIPSE_ECC(0.2,1.5,1,1,1,3,0)	naive				2.1148670432
+naive_readings	_ELLIPSE_ECC(1.1,1,2,2,2,6,0)	naive				3.0
+naive_readings	_ELLIPSE_ECC(1.1,1,2,2,2,6,-1.5707963268)	naive				0.3333333333333333
+naive_readings	_ELLIPSE_ECC(0.3,0.5,1,1,3,3,-1.2707963268)	naive				0.5
+naive_readings	_ELLIPSE_ECC(0.2,1.5,1,1,0,2,0)	naive				0.0

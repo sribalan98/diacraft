@@ -31,3 +31,6 @@ macro_rules! recent {
 recent!(a_recent_search_on_a_full_list_of_three_comes_first_once_and_the_oldest_goes, ["c", "b", "a"], 3);
 recent!(a_recent_search_on_a_full_list_of_two_comes_first_once_and_the_oldest_goes, ["b", "a"], 2);
 recent!(a_recent_search_on_a_list_of_one_comes_first_once, ["a"], 3);
+
+/// The ids searched for.
+const IDS: [&str; 4] = ["a", "b", "c", "d"];

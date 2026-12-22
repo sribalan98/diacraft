@@ -1,21 +1,24 @@
-//! Which element of the file each shape came from (the plan's shared interfaces): a save maps
-//! shapes back to the elements of their page through it, and splices an edit into the element and nothing else.
+//! Which element of the file each shape came from: a save maps shapes back to the elements of their page
+//! through the [`ShapeIndex`], and splices an edit into the element and nothing else.
 //!
-//! **Numbering.** The reader numbers each page's drawing shapes 1, 2, 3, ... in document order, a group before its members and members in
-//! order (pre-order), and a shape takes that ordinal as its `ID`, unless its own automatic style carries a DiaCraft id (`diacraft:id`) that no
-//! earlier shape on the page carries, in which case it takes that id and the numbering skips it. Every drawing
-//! shape element is numbered, those this reader keeps without modelling them (a hyperlink wrapper and what it holds) included, so the numbers
-//! of the others do not move when a later reader models more. A new shape takes an `ID` above the
-//! page's high-water mark ([`ShapeIndex::next_id`]), which counts every number and every DiaCraft id the page holds.
-//!
-//! **What the index holds**: for each page of the document, in the order of `Document::pages`, where it came from ([`PageSource`]), the
-//! ordinal of each modelled shape's element by `ID`, the ordinals of the elements kept unmodelled, and the high-water mark. An element kept
-//! unmodelled has no shape in the model, so a writer keeps its bytes; it is not a deleted shape.
+//! The reader numbers each page's drawing shapes in pre-order, and a shape takes its ordinal as its `ID` unless its own automatic style carries a
+//! DiaCraft id that no earlier shape on the page carries. Every drawing shape element is numbered, those kept without being modelled included,
+//! so that the numbers of the others do not move when a later reader models more. A new shape takes an `ID` above the page's high-water mark
+//! ([`ShapeIndex::next_id`]).
+mod page_shapes;
+mod read_cost;
+mod saved_page;
+
+pub use page_shapes::PageShapes;
+pub use read_cost::ReadCost;
+pub use read_cost::{ITEM_BYTES, TREE_NODE_BYTES};
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use diacraft_doc::{Document, Page};
+use diacraft_doc::Document;
+pub(crate) use page_shapes::MasterLink;
+pub(crate) use saved_page::SavedPage;
 
 /// The element a page of the document came from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -26,26 +29,6 @@ pub enum PageSource {
     MasterPage(usize),
 }
 
-    /// The keys of the tier-2 items of each shape that tier 3 found stale (the native outputs they rested on changed) and the reader dropped, by the shape's `ID`
-    saved: Option<SavedPage>,
-    /// lost its hop is written when it is not the file's (the milestone-1 rerun's). A route a save writes has no entry: the file holds the model's.
-    page_id: Option<u32>,
-pub(crate) struct SavedPage(pub(crate) Arc<Page>);
-
-    pub fn has_run_colour_formula(&self, id: u32, section: Option<u32>, row: Option<u32>) -> bool {
-    pub fn face_of_group(&self, group: u32) -> Option<u32> {
-#[cfg(kani)]
-#[cfg(kani)]
-impl<T: From<(u64, u64)> + 'static> FixedHashSeed<T> {
-/// An accepted local expression is matched by its exact source, cell name and shape ID.
-#[cfg(kani)]
-#[cfg(kani)]
-/// Counted (`tests/it/memory_counted.rs`, what the model and its index keep, byte by byte and allocation by allocation), by the law the
-pub(crate) const ITEM_BYTES: u64 = 64;
-
-/// Bytes of memory a parsed tree costs for each item (element, attribute or text) in it: measured at 210 (`limits.rs`).
-pub(crate) const TREE_NODE_BYTES: u64 = 210;
-    /// Items of the largest tree the read parsed, as far as the read's counts say: elements, attributes and events, at most the reader's cap.
 /// What a save knew of the parts it made, for a later save to find out that the index it is given is the one that goes with the bytes: the checksum
 /// and the size each of `content.xml` and `styles.xml` has in the package's directory.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -54,7 +37,10 @@ pub(crate) struct Fingerprint {
     pub styles: (u32, u64),
 }
 
-/// Where each page's shapes came from. See the [module documentation](self).
+/// Where each page's shapes came from: for each page of the document, in the order of `Document::pages`, where it came from ([`PageSource`]), the
+/// ordinal of each modelled shape's element by `ID`, the ordinals of the elements kept unmodelled, and the high-water mark, which counts every number
+/// and every DiaCraft id the page holds. An element kept unmodelled has no shape in the model, so a writer keeps its bytes; it is not a deleted
+/// shape.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShapeIndex {
     pages: Vec<PageShapes>,
@@ -63,6 +49,7 @@ pub struct ShapeIndex {
     fingerprint: Option<Fingerprint>,
 }
 
+/// A package as it was read, for a save that splices an edit into it.
 #[derive(Clone, Copy, Debug)]
 pub struct OriginalPackage<'a> {
     /// The file's bytes, as read.
@@ -179,8 +166,6 @@ impl ShapeIndex {
     }
 }
 
-/// A package as it was read, for a save that splices an edit into it (the plan's shared interfaces; the writer is).
 #[cfg(test)]
-mod tests {
-    use super::*;
-}
+#[path = "../../../unit-tests/crates/odg/src/index/tests.rs"]
+mod tests;

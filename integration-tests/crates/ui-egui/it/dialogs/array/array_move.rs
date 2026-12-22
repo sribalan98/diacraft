@@ -1,12 +1,12 @@
-//! Array Shapes and Move Shapes in the window: the two entries at the end of Home > Arrange > Position and under View > Macros > Add-Ons > Extras, and their dialogs
+//! Array Shapes and Move Shapes in the window: the two entries at the end of Home > Arrange > Position and under View > Macros > Add-Ons > Extras, and their dialogs.
 //! The pointer and the keys are given to egui as a person's would be; what is checked is the drawing the commands changed
 //! and what the window drew.
 
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, key, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{edit_window, key, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, press, run_command};
 
 const TOL: f64 = 1.0e-5;
@@ -488,7 +488,7 @@ fn a_refused_move_stays_in_the_dialog_and_a_move_of_nothing_makes_no_step() {
 #[test]
 #[ignore = "writes pictures of Array Shapes and Move Shapes to ARRAY_MOVE_SHOTS, for a person to look at"]
 fn a_look_at_array_and_move() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("ARRAY_MOVE_SHOTS").expect("ARRAY_MOVE_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     let textures = Textures::default();
@@ -540,4 +540,24 @@ fn a_look_at_array_and_move() {
     w.rest();
     shot(&w, "9-add-ons-extras");
     assert_eq!(w.state().ui_panics(), 0);
+}
+
+/// The shapes of an array are the ones selected on the page on view: a program that shows another page while the dialog is open does not have OK copy the shape of the page before
+/// that has the same number.
+#[test]
+fn array_shapes_takes_no_shape_of_the_page_it_opened_on_for_a_selection_of_another() {
+    let (mut w, id) = window_with_one();
+    run_command(&mut w, "page.add", json!({}));
+    let second = w.state().session().document().unwrap().pages.get(1).unwrap().id;
+    let other = w.state_mut().execute("shape.drop", &json!({"master": "ellipse", "page": second, "x": 6.0, "y": 4.0})).unwrap()["id"].clone();
+    assert_eq!(other, json!(id), "the two shapes have the same number, each on its page");
+    run_command(&mut w, "page.select", json!({"id": 1}));
+    select(&mut w, &[id]);
+    open(&mut w, "arrange.array_shapes");
+    run_command(&mut w, "page.select", json!({"id": second}));
+    select(&mut w, &[id]);
+    if w.state().element("array.ok").is_some() {
+        click_on(&mut w, "array.ok");
+    }
+    assert_eq!(pins(&w).len(), 1, "the array was made on the page the dialog opened on, of a selection made on another: {}", array_dialog(&w));
 }

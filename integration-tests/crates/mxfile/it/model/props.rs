@@ -6,7 +6,7 @@ use diacraft_mxfile::{Limits, read};
 use diacraft_testkit::mxfile as enc;
 use proptest::prelude::*;
 
-use crate::mapping_vectors::shapes_model::{S, model, only, read_xml, top, vtx};
+use crate::model::mapping_vectors::shapes_model::{S, model, only, read_xml, top, vtx};
 
 /// The outlines of the table by the style that names them.
 const NAMES: &[&str] = &[

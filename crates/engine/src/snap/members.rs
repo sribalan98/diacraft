@@ -99,4 +99,5 @@ pub(super) fn read(reader: &Reader<'_>, page: u32, shapes: &ShapeList, (read, k,
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/snap/members/tests.rs"]
 mod tests;

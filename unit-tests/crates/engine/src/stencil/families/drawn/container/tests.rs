@@ -39,6 +39,7 @@ fn every_style_is_sections_with_rows_in_the_forms_of_basic_shapes_and_no_flag_fo
                     }
                 }
             }
+            assert!(!style.tint || matches!(style.frame, Frame::Plain | Frame::Heavy | Frame::Dashed), "a tint needs a ring to fill: {}", style.id);
         }
     }
 }
@@ -89,6 +90,7 @@ fn a_container_has_its_role_its_settings_its_strip_and_four_connection_points() 
 fn a_container_and_a_text_box_connect_at_the_middles_of_their_sides() {
     // Their own four ports, whatever the Rectangle master's are: the top, the left, the bottom and the right, each leaving its side.
     let want = [(0.5, 1.0, 0.0, 1.0), (0.0, 0.5, -1.0, 0.0), (0.5, 0.0, 0.0, -1.0), (1.0, 0.5, 1.0, 0.0)];
+    for section in [sides(3.0, 2.0), crate::stencil::text_box::sides(3.0, 2.0)] {
         let places: Vec<(f64, f64, f64, f64)> = section
             .rows
             .iter()

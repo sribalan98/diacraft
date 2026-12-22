@@ -1,11 +1,18 @@
 //! A data set read from a local file: what `data.import` and `data.preview` read of it (part B).
-//! The commands and their answers are `cmd/data_link.rs`; the file's bytes are read by `diacraft_data`.
+//! The commands and their answers are `cmd/data/data_link.rs`; the file's bytes are read by `diacraft_data`.
 //!
 //! **The file is hostile.** A file over [`diacraft_data::MAX_INPUT_BYTES`] is refused by its size before a byte of it is read ([`crate::file::read_file`], and the length of the base64 text when
 //! the caller gives the bytes), and the reader holds the table to its own caps. Nothing in the file is run.
 //!
 //! **What an import keeps**: the kind of file, its path (its name only in the web app, and when the bytes are the caller's), the worksheet or range, whether the first row holds the
 //! headings, the delimiter and encoding read, and the columns and rows the person left out.
+
+mod file;
+mod read;
+
+pub(crate) use read::Read;
+
+pub(crate) use file::File;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -14,7 +21,7 @@ use std::sync::Arc;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use diacraft_data as table;
-use diacraft_doc::data_sets::{Cell, Column, ColumnType, Key, KeyValue, NewDataSet, Source, SourceKind};
+use diacraft_doc::data_sets::{Cell, Column, ColumnType, KeyValue, SourceKind};
 
 use crate::draw::shapedata;
 use crate::error::shown;
@@ -76,10 +83,6 @@ pub(crate) enum Problem {
     Reader(String),
 }
 
-    stem: String,
-    /// The name ends in `.tsv`: its delimiter is the tab unless another is chosen.
-    tab_separated: bool,
-    bytes: Vec<u8>,
 /// The cells of the table the request selects, and what a data set records of the selection.
 struct Picked {
     cells: table::Table,
@@ -110,7 +113,7 @@ pub(crate) struct Reread {
     pub rows: Vec<Vec<Cell>>,
     /// The identities of the columns of the data set that the file has no more.
     pub gone: Vec<Arc<str>>,
-    /// The headings the file has now, as a data set can use them.
+    /// The headings the file has, as a data set can use them.
     pub headings: Vec<String>,
     /// What the file was read with: the sheet or range, and a text file's delimiter and encoding.
     pub selection: Option<String>,
@@ -141,15 +144,11 @@ impl Headings {
     }
 }
 
-}
-
 /// The file's name: what follows the last `/` or `\`.
 fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-impl File {
-    fn new(path: String, name: &str, bytes: Vec<u8>) -> File {
 /// The workbook forms of before 2007 and the binary one, which the reader does not read.
 fn refuse_old_forms(name: &str) -> Result<(), Problem> {
     let extension = Path::new(name).extension().and_then(|e| e.to_str()).unwrap_or_default();
@@ -290,16 +289,6 @@ fn find_choice(choices: &[table::Choice], text: &str, names_only: bool) -> Optio
     found.map(|(index, _)| index)
 }
 
-    worksheet: Option<String>,
-    /// What a named range or a typed range adds after the file's.
-    other: Option<String>,
-    kept_rows: Vec<usize>,
-    /// The values of the kept columns of every row, in each column's type: what a data set holds.
-    values: Vec<Vec<Cell>>,
-    /// The places in `kept_columns` of the key's columns; empty for row order.
-    key: Vec<usize>,
-}
-
 /// The table the request selects of `source`, with its headings read.
 fn headed(request: &Request<'_>, source: &table::Source) -> Result<Headed, Problem> {
     let Picked { cells, selection, named_range, worksheet, other } = pick(source, request.selection, request.named_range)?;
@@ -362,10 +351,10 @@ fn read_as(kind: ColumnType) -> table::ColumnType {
     }
 }
 
-/// Reads the file again for a data set whose columns are `columns`, matched to the file's headings by identity: exactly, else ignoring case. A column added to the
-/// file since the import is not taken.
+/// Reads the file again for a data set whose columns are `columns`, matched to the file's headings by identity: exactly, else ignoring case. A column the file adds
+/// after the import is not taken.
 ///
-/// A heading that is blank or repeated in the file is named as the import named it (`table::headings`, read in census ask 3), so a column is found again by its identity.
+/// A heading that is blank or repeated in the file is named as the import named it (`table::headings`), so a column is found again by its identity.
 pub(crate) fn reread(request: &Request<'_>, file: &File, columns: &[Column]) -> Result<Reread, Problem> {
     let source = open(request, file)?;
     let Headed { selection, named_range, headings, rows, blank_formulas, .. } = headed(request, &source)?;
@@ -483,8 +472,7 @@ fn key_columns(names: &[&str], headings: &Headings, kept_columns: &[usize]) -> R
     Ok(key)
 }
 
-/// The first kept column, from the left, whose values in the kept rows are all there and all different, compared as keys compare them (project rule until the census reads the
-/// reference's own suggestion); `None` when no column is.
+/// The first kept column, from the left, whose values in the kept rows are all there and all different, compared as keys compare them; `None` when no column is.
 fn suggested_key(types: &[table::ColumnType], kept_columns: &[usize], kept_rows: &[usize], values: &[Vec<Cell>]) -> Option<usize> {
     kept_columns.iter().enumerate().position(|(place, &at)| {
         let Some(&ty) = types.get(at) else { return false };
@@ -495,7 +483,4 @@ fn suggested_key(types: &[table::ColumnType], kept_columns: &[usize], kept_rows:
             _ => false,
         })
     })
-    pub fn key_headings(&self) -> Vec<&str> {
-    pub fn default_name(&self, file: &File) -> String {
-    pub fn into_data_set(
 }

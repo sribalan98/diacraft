@@ -8,7 +8,7 @@ use diacraft_opc::xml::{El, XmlLimits, parse_with};
 use diacraft_testkit::package::{NS_2012, NS_R};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, write_with};
 
-use crate::comments::{comments_part, comments_xml, new_comment, package, rewritten_bound, unbound_prefixes, written_part};
+use crate::parts::comments::{comments_part, comments_xml, new_comment, package, rewritten_bound, unbound_prefixes, written_part};
 use crate::read_ok;
 
 const DATE: &str = "2031-03-07T20:05:09Z";
@@ -20,6 +20,7 @@ const OTHER: &str = r#"xmlns:x="urn:example:x""#;
 // ------------------------------------------------------------------------------------------------------------------------ the attributes of the two lists
 
 const LISTED: &str = r#"<AuthorList xmlns:x="urn:example:x" x:mark="a" Kind="people"><AuthorEntry ID="1" Name="Ada" Initials="A"/></AuthorList><CommentList xmlns:y="urn:example:y" y:mark="b" xml:lang="de"><CommentEntry AuthorID="1" PageID="1" Date="2031-03-07T20:05:09Z" CommentID="1">Hallo</CommentEntry></CommentList>"#;
+
 /// The part as an XML tree: a part that is not well-formed (an attribute written twice, say) fails the test with the text it was.
 fn tree(bytes: &[u8]) -> El {
     parse_with(bytes, &XmlLimits::default()).unwrap_or_else(|e| panic!("the part is not well-formed XML: {e}\n{}", String::from_utf8_lossy(bytes)))
@@ -160,7 +161,6 @@ fn an_element_of_the_formats_namespace_is_read_with_any_prefix_and_with_none() {
     assert_eq!(doc.comments.len(), 2);
     assert_eq!(report.warning_count("comments_unread_elements") + report.warning_count("comments_unreadable"), 0);
 }
-
 
 /// What the part's two lists hold of attributes, as a rewrite writes them.
 fn check_list_attributes(root: &El) {

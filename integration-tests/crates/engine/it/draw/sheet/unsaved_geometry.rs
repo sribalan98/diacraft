@@ -1,4 +1,4 @@
-//! A shape whose frame cells hold a formula and no saved value (a follow-up of public issue 14): the commands that edit and show a drawing read such a cell
+//! A shape whose frame cells hold a formula and no saved value: the commands that edit and show a drawing read such a cell
 //! as the picture draws it, by what the formula works out to, and not as a cell that holds nothing (0). A `PinX` of `=1+1` and no `V` is drawn at 2 inches; a click, a move,
 //! a snap and Size & Position must find the shape there as well.
 //!

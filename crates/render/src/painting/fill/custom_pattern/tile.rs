@@ -1,3 +1,10 @@
+//! A pattern master built: its page, how big a unit of it is on paper, and its shapes.
+
+use kurbo::{Affine, BezPath, PathEl, Rect, Vec2};
+
+use super::{Along, Part, Polyline, Tiling, Why};
+use crate::frames::limits::{MAX_PATTERN_COPIES, MAX_PATTERN_PIECES};
+
 /// The most points a line's path is flattened to for laying copies along it: past it the line is solid.
 const MAX_LINE_POINTS: usize = 100_000;
 
@@ -158,6 +165,7 @@ impl Tile {
         Ok(out)
     }
 }
+
 /// The subpaths of `path` as polylines true to `tolerance`, a closed one back to its start; at most [`MAX_LINE_POINTS`] points in all.
 fn polylines(path: &BezPath, tolerance: f64) -> Result<Vec<Polyline>, Why> {
     let mut out: Vec<Polyline> = Vec::new();
@@ -204,3 +212,6 @@ fn polylines(path: &BezPath, tolerance: f64) -> Result<Vec<Polyline>, Why> {
     Ok(out)
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/render/src/painting/fill/custom_pattern/tile/tests.rs"]
+mod tests;

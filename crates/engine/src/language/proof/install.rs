@@ -1,4 +1,4 @@
-//! The dictionaries a person adds, written into their folder and taken out of it (design 11.3).
+//! The dictionaries a person adds, written into their folder and taken out of it.
 //!
 //! A pair is `<name>.aff` and `<name>.dic`, the name the one its language has in Hunspell (`de_DE`), so that craft-proof finds it first. The licence files beside it are
 //! kept as `<name>.<file>`. Only a pair in the person's folder is ever removed. Where the folders automation may write are kept (`file_access`), each file written or
@@ -73,7 +73,7 @@ pub(crate) fn install(folder: &Path, pairs: &[Pair], language: Option<&Tag>) -> 
     }
     std::fs::create_dir_all(folder).map_err(|e| cannot("written", &e))?;
     for (path, bytes) in files {
-        craft_atomic::atomic_write(&path, bytes).map_err(|e| cannot("written", &e))?;
+        diacraft_prefs::written(craft_atomic::atomic_write(&path, bytes)).map_err(|e| cannot("written", &e))?;
     }
     let done = named.into_iter().map(|(name, language, _)| Installed { name, language: Some(language) }).collect();
     Ok(done)

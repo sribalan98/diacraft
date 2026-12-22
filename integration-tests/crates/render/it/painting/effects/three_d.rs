@@ -9,7 +9,7 @@ use diacraft_render::SkipKind;
 use diacraft_testkit::build::ShapeBuilder;
 use kurbo::Rect;
 
-use crate::effects::{alpha_at, doc, in_points, near, of_many_pieces, one, pt, rows, same_pixels};
+use crate::painting::effects::effects::{alpha_at, doc, in_points, near, of_many_pieces, one, pt, rows, same_pixels};
 use crate::support::*;
 
 /// The slack of a box read off pixels at 200 to the inch: a pixel.
@@ -93,7 +93,7 @@ pub(crate) fn clear(pic: &Pic, x: f64, y: f64) -> bool {
 pub(crate) fn drawn(sb: ShapeBuilder) -> Pic {
     let mut p = page(4.0, 4.0);
     p = p.shape(sb);
-    crate::effects::bare(&base().page(1, p).build(), 200.0)
+    crate::painting::effects::effects::bare(&base().page(1, p).build(), 200.0)
 }
 
 #[test]
@@ -384,13 +384,13 @@ fn hostile_3d_cells_do_not_stop_the_frame() {
                 .cell("KeepTextFlat", value)
                 .text("A")
                 .cell("PinX", value);
-            let pic = crate::effects::bare(&doc(vec![sb]), 100.0);
+            let pic = crate::painting::effects::effects::bare(&doc(vec![sb]), 100.0);
             assert!(!pic.r.rgba_premul.is_empty(), "{value} {kind}");
         }
     }
     // The largest turn and depth there are.
     let sb = turned(mid_square(), "4", 45.0, 45.0, 45.0).cell("BevelDepthSize", "1e9").cell("BevelDepthColor", "#00FF00");
-    assert!(!crate::effects::bare(&doc(vec![sb]), 100.0).r.rgba_premul.is_empty());
+    assert!(!crate::painting::effects::effects::bare(&doc(vec![sb]), 100.0).r.rgba_premul.is_empty());
 }
 
 #[test]

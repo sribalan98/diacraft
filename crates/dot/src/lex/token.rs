@@ -1,3 +1,4 @@
+//! A word of the DOT language: a name of one of its forms, an edge operator or a bracket.
 
 /// The keywords, which a bare name never is.
 const KEYWORDS: [&str; 6] = ["node", "edge", "graph", "digraph", "subgraph", "strict"];
@@ -21,6 +22,7 @@ pub(crate) enum Token {
     Plus,
     Eof,
 }
+
 impl Token {
     pub(crate) fn is(&self, keyword: &str) -> bool {
         matches!(self, Token::Bare(name) if name.eq_ignore_ascii_case(keyword))
@@ -36,3 +38,6 @@ impl Token {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/dot/src/lex/token/tests.rs"]
+mod tests;

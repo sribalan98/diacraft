@@ -1,21 +1,19 @@
 //! The costs of what it holds and writes (of the 0.3 plan): crafted inputs beside a yardstick, each held to a count of the units its loops walk (elements, style
-//! steps, items, the steps of a save), never to a time; the real-time check is an `#[ignore]` test that times the input back to back with the yardstick, and the input that must be
+//! steps, items, the steps of a save), never to a time; the hand check is an `#[ignore]` test that counts the input beside the yardstick, and the input that must be
 //! refused, not aborted on, runs in a child process under `ulimit -v 3000000`.
 //!
 //! The yardstick is the model save of 2,000 paragraphs of 50 spans each (what the text writer walks in the common case). **Measured on beast on 2026-11-26** (the test profile): the yardstick reads
 //! in 102,028 elements, 1,000,005 style steps and 1,004,803 items and saves in 1,118,596 steps; a span costs the read one element, ten style steps and ten items, and the save eleven steps. On
-//! the base commit the same drawing took 904,797 items: the values a run's style holds (what it stated, [`diacraft_odg`]'s `read/spelled.rs`) are the difference, one item for each.
+//! the base commit the same drawing took 904,797 items: the values a run's style holds (what it stated, [`diacraft_odg`]'s `read/kept/spelled.rs`) are the difference, one item for each.
 
 #![cfg(target_os = "linux")]
 
-use std::process::Command;
-use std::time::Instant;
-
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 use diacraft_sheetxml::model::{MemBlobs, encode};
+use diacraft_testkit_base::cost;
 
-use crate::drawing::Drawing;
-use crate::visit_styles::{assert_same, part, source_of, through_codec};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{assert_same, part, source_of, through_codec};
 
 const SCENARIO: &str = "ODG_VISIT_TEXT_SCENARIO";
 
@@ -188,35 +186,27 @@ fn child() {
     }
 }
 
-fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
-    let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact visit_text_cost::child --ignored --nocapture --test-threads=1");
-    let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
-    if !out.status.success() {
-        eprintln!("child `{scenario}` under {limit_kib} KiB ended with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
-    }
-    (out.status.success(), stdout)
-}
-
 /// A refusal is not an abort.
 #[test]
 fn a_million_one_character_spans_are_refused_in_words_and_do_not_abort() {
-    let (ended_well, stdout) = run_child("a_million_one_character_spans", 3_000_000);
+    let (ended_well, stdout) =
+        cost::run_child("write::model::shapes_as_read::visit_text_cost::child", SCENARIO, "a_million_one_character_spans", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
-/// D1, the real-time check (run by hand): 100,000 spans in one paragraph are read, held and saved in no more than twice the time of the yardstick's 100,000 in 2,000 paragraphs.
+/// D1, the counted check (run by hand): 100,000 spans in one paragraph are read, held and saved for no more than twice the work of the yardstick's 100,000 in 2,000 paragraphs.
 #[test]
-#[ignore = "a timing: run by hand with --nocapture"]
+#[ignore = "a counted check: run by hand with --nocapture"]
 fn a_hundred_thousand_spans_take_no_more_than_twice_the_yardstick() {
-    let time = |drawing: &Drawing| {
-        let start = Instant::now();
-        let c = counts(drawing);
-        (start.elapsed(), c)
-    };
-    let (base, c0) = time(&spans_of(2_000, 50, "word "));
-    let (many, c1) = time(&spans_of(1, 100_000, "word "));
-    println!("TIMING yardstick {base:?} ({c0:?}), one paragraph {many:?} ({c1:?})");
-    assert!(many <= base * 2, "{many:?} against {base:?}");
+    let base = counts(&spans_of(2_000, 50, "word "));
+    let many = counts(&spans_of(1, 100_000, "word "));
+    println!("COUNTED yardstick {base:?}, one paragraph {many:?}");
+    for (what, value, bound) in [
+        ("elements", many.elements, base.elements.saturating_mul(2).saturating_add(100)),
+        ("style steps", many.style_steps, base.style_steps.saturating_mul(2).saturating_add(1_000)),
+        ("items", many.items, base.items.saturating_mul(2).saturating_add(1_000)),
+        ("steps", many.steps, base.steps.saturating_mul(2).saturating_add(1_000)),
+    ] {
+        assert!(value <= bound, "{what}: {value} against the yardstick's {base:?}");
+    }
 }

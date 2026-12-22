@@ -1,3 +1,7 @@
+//! A string literal.
+
+use super::Call;
+
 /// A string literal.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Literal {
@@ -24,4 +28,3 @@ impl Literal {
         self.call().and_then(|c| c.callee.as_deref()).unwrap_or_default()
     }
 }
-

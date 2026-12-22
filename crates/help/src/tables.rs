@@ -9,7 +9,17 @@
 //! * **map** (`map.tsv`): `place`, `target`, `note`. See [`Place`]. The target is a topic id, a topic id and `#anchor`, or `none` with a note that says why.
 //! * **sections** (`sections.tsv`): `section`, `topic`. The sections of the help home in the order they first appear, each with its topics in the order of their rows.
 
-use crate::{Code, MAX_DESCRIPTION_CHARS, MAX_KEYWORDS, MAX_MAP_ROWS, MAX_ROW_BYTES, MAX_TIPS_ROWS, Problem, report};
+mod map;
+mod place;
+mod sections;
+mod tips;
+
+pub use map::{Map, MapRow, MapTarget};
+pub use place::Place;
+pub use sections::{Section, Sections};
+pub use tips::{Tip, Tips};
+
+use crate::{Code, MAX_ROW_BYTES, Problem, report};
 
 /// The columns of a row, split at tabs.
 pub fn split_tsv_row(line: &str) -> Vec<&str> {
@@ -63,6 +73,4 @@ fn rows<'a>(text: &'a str, cap: usize, problems: &mut Vec<Problem>) -> Vec<(usiz
     out
 }
 
-// ------------------------------------------------------------------------------------------------ tips
-// ------------------------------------------------------------------------------------------------ map
 // ------------------------------------------------------------------------------------------------ sections

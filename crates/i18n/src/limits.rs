@@ -21,7 +21,7 @@ pub const MAX_TAG_BYTES: usize = 35;
 /// The most preferred languages of the system that are looked at. The rest are left out.
 pub const MAX_PREFERRED: usize = 16;
 
-/// The languages that may be offered below [`OFFERED_AT_PERCENT`], the seven of the first translation: what is translated in them is the ribbon and the Language page, so a
+/// The languages that may be offered below the offered share, the seven of the first translation: what is translated in them is the ribbon and the Language page, so a
 /// person who chooses one sees much of the window in English, and the page says so, in words, under the list. Take a language out of this list when its catalog reaches
 /// the share; the list is empty when every offered language has.
 pub const OFFERED_BELOW_THE_SHARE: &[&str] = &["da", "de", "es", "fr", "it", "pt-br", "sv"];

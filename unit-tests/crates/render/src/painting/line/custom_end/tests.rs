@@ -1,22 +1,21 @@
 //! The numbers of a custom line end: the master's drawing sized and put on a line, as geometry.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, Document, RowKey, Value};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
-use kurbo::{PathEl, Point};
+use kurbo::{PathEl, Point, Shape as _};
 
 use super::*;
-use crate::ends::{self, Request};
-use crate::read::{Cx, eval_ctx};
+use crate::cells::read::{Cx, eval_ctx};
+use crate::painting::line::ends::{self, CustomEnd, Request};
 
 /// The side of the filled diamond's box in inches (`h`) and one point in inches.
-const H: f64 = 0.05;
-const POINT: f64 = 1.0 / 72.0;
+pub(super) const H: f64 = 0.05;
+pub(super) const POINT: f64 = 1.0 / 72.0;
 
 /// A master shape of `w` by `h` inches whose pin is at (`px`, `py`), with one closed section of `points` that draws a fill and no outline.
-fn master_shape(w: f64, h: f64, pin: (f64, f64), points: &[(f64, f64)]) -> ShapeBuilder {
+pub(super) fn master_shape(w: f64, h: f64, pin: (f64, f64), points: &[(f64, f64)]) -> ShapeBuilder {
     let mut shape = ShapeBuilder::new(5)
         .cell("PinX", &(w / 2.0).to_string())
         .cell("PinY", &(h / 2.0).to_string())
@@ -40,12 +39,12 @@ fn master_shape(w: f64, h: f64, pin: (f64, f64), points: &[(f64, f64)]) -> Shape
     shape
 }
 
-fn diamond_points() -> Vec<(f64, f64)> {
+pub(super) fn diamond_points() -> Vec<(f64, f64)> {
     vec![(H, H / 2.0), (-9.0 * H, 5.5 * H), (-19.0 * H, H / 2.0), (-9.0 * H, -4.5 * H)]
 }
 
 /// A document with the master `Filled Diamond` of `PatternFlags` `flags`.
-fn doc_with(flags: u32, shape: ShapeBuilder) -> Document {
+pub(super) fn doc_with(flags: u32, shape: ShapeBuilder) -> Document {
     let mut doc = DocBuilder::new()
         .root(|r| r.cell("FillPattern", "1").cell("FillForegnd", "0").cell("LinePattern", "1").cell("LineColor", "0").cell("LineWeight", "0.01"))
         .master(1, MasterBuilder::new().name("Filled Diamond").shape(shape))
@@ -58,7 +57,7 @@ fn doc_with(flags: u32, shape: ShapeBuilder) -> Document {
 }
 
 /// The form of the master of `doc`, counted and built.
-fn form_of(doc: &Document) -> Result<Form, Refusal> {
+pub(super) fn form_of(doc: &Document) -> Result<Form, Refusal> {
     let mut ctx = eval_ctx();
     let cx = Cx::new(doc, &mut ctx);
     let master = master_named(doc, "Filled Diamond").ok_or(Refusal::NotAnEnd)?;
@@ -134,7 +133,6 @@ fn an_upright_end_keeps_the_pages_orientation_and_leaves_the_line_untrimmed() {
     let back = corners(&turning.fill_even_odd)[2];
     assert!(back.0.abs() < 1e-6 && (back.1 - 85.0).abs() < 1e-6, "{back:?}");
     assert!((turning.shaft.bounding_box().y1 / POINT - 85.0).abs() < 1e-6);
-}
 }
 
 #[test]

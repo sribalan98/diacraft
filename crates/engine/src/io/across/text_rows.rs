@@ -1,26 +1,11 @@
-//! The text rows a VSDX file is given.
+//! The text rows a VSDX file is given (`docs/commands/file.md`). A
+//! reader of a VSDX file takes a cell that a `Character` or `Paragraph` row of `IX` 1 or more lacks from the master's row of that `IX` alone, and
+//! reads 0 where there is none: a `FontScale` of 0 piles the letters of the run on one another, a `HorzAlign` of 0 puts the paragraph at the left.
 //!
-//! A style holds row 0 alone, so a reader of a VSDX file takes a cell that a `Character` or `Paragraph` row of `IX` 1 or more lacks from the master's row of that `IX` and from nowhere else, and
-//! reads it as 0 where there is none: a `FontScale` of 0 piles the letters of the run on one another, a `HorzAlign` of 0 puts the paragraph at the left, a `SpLine` of 0 closes its lines up. This
-//! program draws such a cell with the value its renderer assumes (`diacraft_doc::root_text::CELLS`). The rows the program makes are whole (`text.format`'s rows past the first, the rows of the
-//! built-in masters); the rows a drawing may hold that are not:
-//!
-//! * **The rows an `.odg` gives** (`diacraft_odg`'s reader): a run's row holds the cells its style says (the face, the size, the weight), and a paragraph's its alignment.
-//!
-//! **Whose rows they are**: only a drawing whose rows are DiaCraft's to state is given any (`diacraft_doc::root_text::rows_are_ours_to_state`): one that came from no VSDX package,
-//! as the model writer says of the root. **A drawing that came from a VSDX package holds the file's own rows**, which every route writes as they were read, as a save into the file does: a
-//! program that wrote a row with a size and a style alone left the rest to the master's row of its `IX`, and the rest is no cell to make up for it (an unedited visit through `.diacraft` gave
-//! 12 files of the corpus 1,268 cells).
-//!
-//! **What a row is given** is each cell of `diacraft_doc::root_text::row_cells` that it lacks and that it would not take from elsewhere (a master's row of its `IX`, the row of a style), with the
-//! value the drawing itself reads for it: the renderer's (the table's), and for the text of an `.odg` the format's, **a paragraph that states no alignment is left-aligned**
-//! (`diacraft_doc::root_text::odf_row_value`). A cell the row holds is never changed, row 0 (which leans on the styles) is left as it is, and a deleted row is left.
-//! It is the copy of the drawing a writer is given that is changed: the drawing the person has is not (a save that adopts the model the file reads as, [`super::adopts_by_working_file`], gives the
-//! drawing the rows).
-//!
-//! **The held styles of an `.odg` stand beside the rows given cells** ([`restamp`]): the style each paragraph and run named is stamped by the row it was read with, and a row with cells added is
-//! another row to the stamp. The copy's styles are stamped again by the rows as completed, and a group the cells were added to that the style never stated holds a value of no attribute, so the `.odg`
-//! the VSDX file is written back to holds the styles, faces and sizes its source held, and no statement of the cells given.
+//! [`fit`] gives each such row of a drawing whose rows are DiaCraft's to state (`diacraft_doc::root_text::rows_are_ours_to_state`: one that came from
+//! no VSDX package) each cell of `diacraft_doc::root_text::row_cells` that it lacks and takes from nowhere else, with the value the drawing reads for
+//! it. A cell the row holds, row 0 and a deleted row are left as they are, and a VSDX package's own rows are written as read on every route. It is
+//! the copy the writer is given that changes, never the drawing; the held styles of an `.odg` stand beside the rows given cells ([`restamp`]).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -76,6 +61,11 @@ fn text_rows_of(shape: &Shape) -> Vec<(bool, Arc<Row>)> {
 /// Whether `row`, as it was read, states anything in `group` through the cells that write its attributes: the alignment through `HorzAlign` alone (`Flags` is its own group, the writing mode), the
 /// underline through `DblUnderline` or the underline bit of `Style` (a `Style` with the bit clear writes none), and every other group through any of its cells. A cell that is not a plain number
 /// is taken to state.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the style bits are checked to 0 to 2^32 just before and cut toward zero"
+)]
 fn stated(row: &Row, group: TextGroup) -> bool {
     let has = |name: &str| row.cells.contains_key(name);
     match group {
@@ -272,11 +262,5 @@ pub(crate) fn fit(doc: &Document, steps: &mut u64) -> Result<(u64, Option<Docume
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-                sheet
-                    .set_cell(&CellAddr::in_row("Paragraph", None, RowKey::Ix(ix), "IndLeft"), indent.cells.get("IndLeft").unwrap().clone())
-                    .unwrap();
-    /// **The work is counted in proportion to the rows** (the security review): the stamps of the rows are looked up by hash and not by a scan of the rows given cells, so the steps
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/across/text_rows/tests.rs"]
+mod tests;

@@ -1,0 +1,109 @@
+key	what	command	params
+Cmd+Space	Spotlight		
+Cmd+Shift+Space	ask Siri about the window		
+Cmd+Alt+Space	the Spotlight results window		
+Ctrl+Cmd+Space	the Special Characters window		
+Shift+Tab	the controls in reverse		
+Cmd+Tab	the next app		
+Cmd+Shift+Tab	the previous app		
+Ctrl+Tab	the next group of controls		
+Ctrl+Shift+Tab	the previous group of controls		
+Escape	cancel		
+Cmd+Alt+Escape	Force Quit		
+Ctrl+F1	full keyboard access		
+Ctrl+F2	the menu bar		
+Ctrl+F3	the Dock		
+Ctrl+F4	the active window		
+Ctrl+Shift+F4	the window before		
+Ctrl+F5	the toolbar		
+Cmd+F5	VoiceOver		
+Cmd+Alt+F5	the Accessibility Shortcuts panel		
+Ctrl+F6	the next panel		
+Ctrl+Shift+F6	the panel before		
+Ctrl+F7	the keyboard access mode		
+Ctrl+F8	the status menu		
+F11	Show Desktop		
+F12	Dashboard		
+Cmd+`	the next window of the app		
+Cmd+Shift+`	the window before		
+Cmd+Alt+`	the window drawer		
+Cmd+-	the selection smaller	view.zoomOut	
+Cmd+Shift+-	the selection smaller		
+Cmd+Alt+-	zoom the screen out		
+Cmd+=	the selection larger	view.zoomIn	
+Cmd+Shift+=	the selection larger		
+Cmd+Alt+=	zoom the screen in		
+Cmd+{	left-align		
+Cmd+}	right-align		
+Cmd+|	center		
+Cmd+:	the Spelling window		
+Cmd+;	find misspelled words		
+Cmd+,	the app's settings		
+Ctrl+Alt+Cmd+,	less screen contrast		
+Cmd+.	cancel an operation		
+Ctrl+Alt+Cmd+.	more screen contrast		
+Cmd+?	the Help menu		
+Cmd+Alt+/	font smoothing		
+Cmd+Shift+3	a screenshot of the screen		
+Ctrl+Cmd+Shift+3	a screenshot of the screen to the clipboard		
+Cmd+Shift+4	a screenshot of a part of the screen		
+Ctrl+Cmd+Shift+4	a screenshot of a part of the screen to the clipboard		
+Cmd+Shift+5	the screenshot and recording tools		
+Cmd+Shift+6	ask Siri about a part of the screen		
+Cmd+Alt+8	screen zoom		
+Ctrl+Alt+Cmd+8	inverted colours		
+Cmd+A	select all	edit.selectAll	
+Cmd+Shift+A	deselect all		
+Cmd+B	bold	format.toggle	{"what":"bold"}
+Cmd+C	copy	clipboard.copy	
+Cmd+Shift+C	the Colors window		
+Cmd+Alt+C	copy the style of the selection	format.painter	
+Ctrl+Cmd+C	copy the formatting of the selection		
+Cmd+Alt+D	the Dock		
+Ctrl+Cmd+D	the definition of a word		
+Cmd+E	find the selection		
+Cmd+F	find	window.find	
+Cmd+Alt+F	the search field	window.search	
+Ctrl+Cmd+F	full screen		
+Cmd+G	find the next one		
+Cmd+Shift+G	find the one before		
+Cmd+H	hide the app (the app menu's Hide)		
+Cmd+Alt+H	hide the other apps (the app menu's Hide Others)		
+Cmd+I	italic	format.toggle	{"what":"italic"}
+Cmd+Alt+I	the inspector		
+Cmd+J	scroll to the selection		
+Cmd+K	add a link	window.hyperlinks	
+Cmd+M	minimize the window		
+Cmd+Alt+M	minimize the app's windows		
+Cmd+N	a new document	file.new	
+Cmd+O	open a document	window.openView	
+Cmd+P	print	file.print	
+Cmd+Shift+P	Page Setup		
+Cmd+Q	quit (the app menu's Quit)		
+Cmd+Shift+Q	log out		
+Cmd+Alt+Shift+Q	log out at once		
+Ctrl+Cmd+Q	lock the screen		
+Cmd+S	save	file.save	
+Cmd+Shift+S	save as	file.save_as	
+Cmd+T	the Fonts window	window.textDialog	{"tab":"Font"}
+Cmd+Alt+T	the toolbar		
+Cmd+U	underline	format.toggle	{"what":"underline"}
+Cmd+V	paste	clipboard.paste	
+Cmd+Shift+V	paste as	window.pasteSpecial	
+Cmd+Alt+V	apply a style to the selection		
+Cmd+Alt+Shift+V	paste and match the style		
+Ctrl+Cmd+V	apply formatting to the selection		
+Cmd+W	close the window		
+Cmd+Shift+W	close the file and its windows		
+Cmd+Alt+W	close the app's windows		
+Cmd+X	cut	clipboard.cut	
+Cmd+Z	undo	edit.undo	
+Cmd+Shift+Z	redo	edit.redo	
+Cmd+ArrowLeft	the keyboard layout of the system's script		
+Cmd+ArrowRight	the keyboard layout of the Roman script		
+Ctrl+ArrowUp	Mission Control		
+Ctrl+ArrowDown	the app's windows		
+Ctrl+ArrowLeft	the value or cell before		
+Ctrl+ArrowRight	the next value or cell		
+Ctrl+Space	the input source before		
+Ctrl+Alt+Space	the next input source		

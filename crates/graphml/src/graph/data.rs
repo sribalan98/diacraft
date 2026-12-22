@@ -72,7 +72,7 @@ impl<'k> Data<'k> {
                 "data" => {
                     let Some((place, key)) = self.key(&child, domain, notes) else { continue };
                     match key.holds {
-                        Holds::Looks => held.look = child.looks()?.into_iter().next(),
+                        Holds::Looks => held.look = child.looks().next().transpose()?,
                         Holds::Pictures | Holds::Private => {}
                         Holds::Values(_) if child.el.elements().next().is_some() => notes.add(class::DATA_STRUCTURED, &key.label),
                         Holds::Values(kind) => own.push((place, value(&child, (&key.label, kind), notes))),
@@ -116,10 +116,11 @@ impl<'k> Data<'k> {
             match key.holds {
                 Holds::Looks | Holds::Private => {}
                 Holds::Pictures => {
-                    for list in child.looks()? {
-                        let pictures = list.looks()?.iter().filter(|picture| picture.name() == "Resource").count();
-                        for _ in 0..pictures {
+                    for list in child.looks() {
+                        for picture in list?.looks() {
+                            if picture?.name() == "Resource" {
                                 notes.add(class::IMAGE_DROPPED, "Resource");
+                            }
                         }
                     }
                 }

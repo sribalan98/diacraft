@@ -1,5 +1,20 @@
+//! The names of the automatic styles of both parts, and what a new name is made from.
+
+use crate::write::markup::scan::Fam;
+
+use crate::write::styling::styles::split_number;
+
+use std::collections::{HashMap, HashSet};
+
+/// The names of the automatic styles of both parts, and what a new name is made from: the prefix most of the file's
+/// automatic styles of the family use, and one more than the largest number any of them has with it in either part (`content.xml` and `styles.xml`).
+/// Nothing is renumbered.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Names {
+    pub(super) taken: HashSet<String>,
+    series: HashMap<u8, Series>,
+}
+
 /// The prefix and numbers new names of one family are made from.
 #[derive(Clone, Debug)]
 struct Series {
@@ -88,3 +103,6 @@ fn default_prefix(f: Fam) -> &'static str {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/styling/styles/names/tests.rs"]
+mod tests;

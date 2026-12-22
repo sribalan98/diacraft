@@ -20,7 +20,7 @@ fn square(id: u32) -> diacraft_testkit::build::ShapeBuilder {
 
 #[test]
 fn a_colour_formula_with_no_saved_value_is_worked_out() {
-    // The root style's fill is white. A shape whose `FillForegnd` holds a formula and no value finds no `V` on the way, and used to read the root's.
+    // The root style's fill is white. A shape whose `FillForegnd` holds a formula and no value finds no `V` on the way, and does not read the root's.
     let sb = square(1).set(CellAddr::direct("FillForegnd"), unsaved("RGB(10,20,30)"));
     let pic = draw(&one_page(vec![sb]));
     assert!(pic.is(2.0, 2.0, (10, 20, 30), 2), "{:?}", pic.at(2.0, 2.0));

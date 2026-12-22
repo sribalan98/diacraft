@@ -1,3 +1,4 @@
+//! An affine map of the page (y down, inches): `x' = a x + c y + e`, `y' = b x + d y + f`.
 
 /// An affine map of the page (y down, inches): `x' = a x + c y + e`, `y' = b x + d y + f`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,4 +30,3 @@ impl Affine {
         }
     }
 }
-

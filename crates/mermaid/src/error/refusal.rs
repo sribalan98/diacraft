@@ -1,3 +1,6 @@
+//! A refusal before its place is known as a line: the byte of the cleaned text it was met at.
+
+use super::{Error, ErrorKind};
 
 /// A refusal before its place is known as a line: the byte of the cleaned text it was met at.
 #[derive(Debug)]

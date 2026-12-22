@@ -2,16 +2,15 @@
 //! random ones, and the hostile inputs that a fuzzer is slow to reach (a file of a hundred thousand keys, a list of a hundred thousand dictionaries), built by hand and bounded by
 //! what they make the store do.
 
+#[path = "../../../../crates/prefs/fuzz/src/lib.rs"]
+mod law;
+
 use std::sync::Arc;
 
 use diacraft_prefs::{
     EnginePrefs, LocaleSource, MAX_CONFIG_BYTES, MAX_DICTIONARIES, MAX_EDITING_LANGUAGES, MAX_EXCEPTIONS, MAX_TOP_KEYS, MemoryHost, Profile,
 };
 use proptest::prelude::*;
-
-#[allow(dead_code)]
-#[path = "../../fuzz/src/lib.rs"]
-mod law;
 
 fn host_with(text: &str) -> (Profile<EnginePrefs>, diacraft_prefs::Report) {
     let host = Arc::new(MemoryHost::default());
@@ -64,7 +63,7 @@ fn crafted_texts_of_config_toml_hold_the_law() {
 
 #[test]
 fn crafted_word_lists_hold_the_law() {
-    let inputs: [Vec<u8>; 9] = [
+    let inputs: [Vec<u8>; 10] = [
         Vec::new(),
         b"a b\r\r\nword\n\n\n# c\r\n".to_vec(),
         vec![0xFF, 0xFE],
@@ -74,6 +73,8 @@ fn crafted_word_lists_hold_the_law() {
         vec![b'z'; 1_000_000],
         b"\x01\x02\n\x7f\n\xe2\x80\xae\n".to_vec(),
         "Grüße\nGRÜSSE\ngrüße\nİstanbul\nistanbul\n".as_bytes().to_vec(),
+        // Half is the list, half the word added to it: a word that starts with `#`.
+        b"word#tag".to_vec(),
     ];
     for bytes in &inputs {
         let mut input = vec![1];

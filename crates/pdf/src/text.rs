@@ -1,27 +1,20 @@
 //! Letters as PDF text, in an embedded subset of the face they were laid out in.
 //!
-//! **Where the font allows.** A run is written as text when its face may be embedded (its `OS/2` `fsType` does not forbid it: `Face::may_embed`)
-//! and the writer can read it, and when every letter has a glyph in it (no glyph 0, the missing-glyph box). The glyphs are placed one by one
-//! at the places the layout gave them, so ligatures, joined and right-to-left scripts and marks come out as laid out, and each carries the
-//! characters it stands for, so the text can be selected, searched and copied. Two kinds of run are written as outlines instead (the walk
-//! does that when this answers `false`, and counts them as `TextAsOutlines`): a run in a face that may not or cannot be embedded, and one
-//! whose glyphs do not stand on one baseline (raised marks).
-//!
-//! **A made-up bold or slant** (the face has none, so the renderer makes it up) stays text in the embedded regular face.
-//! The bold is drawn with the text render mode fill-then-stroke and a stroke as wide as the renderer's, with round joins, in the letters'
-//! colour; the slant shears the text's matrix by the renderer's slant about the run's baseline. A bold run that is not opaque is filled as
-//! text and its stroke drawn as the glyphs' outlines, which is how the renderer composes the two (a stroke over a fill, each with its own
-//! alpha) and keeps the characters attached once; Krilla would stroke it apart and fill the letters a second time.
-//!
-//! **Where it sits.** As in `diacraft-svg`: the text's own frame is the block's turned to run along x with y down and its unit the point, so
-//! the font size and the places of the glyphs are written in points, and `FontScale` is a horizontal stretch in the frame's matrix (so a
-//! made-up bold's stroke, which is in that frame, widens across with the letters).
+//! **Where the font allows**: a run is text when its face may be embedded (`Face::may_embed`), the writer can read it and every letter has a glyph in it. The
+//! glyphs are placed one by one where the layout put them, so that ligatures, joined and right-to-left scripts and marks come out as laid out, each carrying its
+//! characters so that the text can be selected, searched and copied. A run whose glyphs leave one baseline (raised marks) is outlines, as is one whose face may
+//! not or cannot be embedded: the walk draws them when this answers `false`, and counts them as `TextAsOutlines`.
+//! **A made-up bold or slant** stays text in the embedded regular face: the bold is fill-then-stroke as wide as the renderer's, with round
+//! joins, and the slant a shear of the text's matrix about the baseline. A bold run that is not opaque is filled as text and its stroke drawn as outlines, as
+//! the renderer composes the two; Krilla would stroke it apart and fill the letters a second time.
+//! **Where it sits**: as in `diacraft-svg`, the text's frame is the block's turned to run along x with y down, in points; `FontScale` stretches it across.
 
 use craft_pdf::write::backend as krilla;
 use diacraft_render::TextRun;
 use krilla::color::rgb;
 use krilla::geom::Point;
 use krilla::paint::{Fill, FillRule, LineCap, LineJoin, Stroke};
+use krilla::surface::Surface;
 use krilla::text::{GlyphId, KrillaGlyph};
 use kurbo::Affine;
 
@@ -36,6 +29,19 @@ const MAX_FONT_SIZE: f64 = 100_000.0;
 /// What the stroke of a made-up bold costs a glyph when it is drawn as the glyph's outline (a run that is not opaque), in bytes: an outline of
 /// about 32 path elements.
 const BYTES_PER_STROKED_OUTLINE: u64 = 1_024;
+
+/// What `draw` writes: the glyphs at their start, in their face, with the fill and stroke of the run.
+struct Drawn<'a> {
+    start: Point,
+    glyphs: &'a [KrillaGlyph],
+    font: krilla::text::Font,
+    text: &'a str,
+    font_size: f32,
+    paint: krilla::paint::Paint,
+    opacity: krilla::num::NormalizedF32,
+    stroke: Option<Stroke>,
+    stroke_as_outlines: bool,
+}
 
 /// Writes `run` as text; `false` and nothing written when it cannot be.
 pub(crate) fn write_run(target: &mut PdfTarget<'_>, run: &TextRun<'_>) -> bool {
@@ -80,6 +86,16 @@ pub(crate) fn write_run(target: &mut PdfTarget<'_>, run: &TextRun<'_>) -> bool {
         }
         xs.push(g.x * k / run.x_scale);
     }
+    let Some(m) = text_transform(target, run, k) else { return false };
+    if !xs.iter().all(|x| x.abs() < 1.0e9) {
+        return false;
+    }
+    let Some(font) = target.font_of(run.face) else { return false };
+    let Some(glyphs) = krilla_glyphs(run, &xs, font_size, k) else { return false };
+    let start = Point::from_xy(xs.first().copied().unwrap_or(0.0) as f32, (-first_y * k) as f32);
+    let color = run.color;
+    let opacity = krilla::num::NormalizedF32::new(f32::from(color.a) / 255.0).unwrap_or(krilla::num::NormalizedF32::ONE);
+    let paint: krilla::paint::Paint = rgb::Color::new(color.r, color.g, color.b).into();
     // The made-up bold's stroke, in the text's frame (points), with the renderer's round joins and caps.
     let stroke = bold.then(|| Stroke {
         paint: paint.clone(),
@@ -89,57 +105,59 @@ pub(crate) fn write_run(target: &mut PdfTarget<'_>, run: &TextRun<'_>) -> bool {
         opacity,
         ..Stroke::default()
     });
-    let surface = target.surface();
-    surface.push_transform(&krilla::geom::Transform::from_row(
-        m.as_coeffs()[0] as f32,
-        m.as_coeffs()[1] as f32,
-        m.as_coeffs()[2] as f32,
-        m.as_coeffs()[3] as f32,
-        m.as_coeffs()[4] as f32,
-        m.as_coeffs()[5] as f32,
-    ));
-    surface.set_fill(Some(Fill { paint, opacity, rule: FillRule::NonZero }));
-    match stroke {
-        Some(stroke) if stroke_as_outlines => {
+    draw(
+        target.surface(),
+        m,
+        Drawn { start, glyphs: &glyphs, font, text: run.source.text, font_size: font_size as f32, paint, opacity, stroke, stroke_as_outlines },
+    );
+    true
+}
+
+/// The matrix of the run's text frame, or `None` when its entries are not finite or too large for a content stream.
+fn text_transform(target: &PdfTarget<'_>, run: &TextRun<'_>, k: f64) -> Option<Affine> {
+    let first_y = run.glyphs.first().map_or(0.0, |g| g.y);
     // The element's frame: x right in points over the stretch, y down in points; the block's frame is x right and y up in inches. `lean`
     // shears the block's frame about the run's one baseline by the made-up slant: a point `y` above it moves right by `slant * y`.
     let to_local = Affine::new([run.x_scale / k, 0.0, 0.0, -1.0 / k, 0.0, 0.0]);
     let lean = Affine::new([1.0, 0.0, run.slant, 1.0, -run.slant * first_y, 0.0]);
     let m = target.to_px_matrix() * run.to_paper * lean * to_local;
-    if !m.as_coeffs().iter().all(|c| c.is_finite() && c.abs() < 1.0e9) || !xs.iter().all(|x| x.abs() < 1.0e9) {
-        return false;
-    }
-    let Some(font) = target.font_of(run.face) else {
-        return false;
-    };
+    let [a, b, c, d, e, f] = m.as_coeffs();
+    [a, b, c, d, e, f].iter().all(|v| v.is_finite() && v.abs() < 1.0e9).then_some(m)
+}
+
+/// The writer's glyphs of `run` at `xs`, each with its advance to the next, or `None` when a glyph's characters have no bytes.
+fn krilla_glyphs(run: &TextRun<'_>, xs: &[f64], font_size: f64, k: f64) -> Option<Vec<KrillaGlyph>> {
     // Each glyph's advance is the distance to the next one's origin, in ems, so the writer's pen stands exactly where the layout put each.
     let mut glyphs = Vec::with_capacity(run.glyphs.len());
     for (i, g) in run.glyphs.iter().enumerate() {
         let next = xs.get(i + 1).copied().unwrap_or(xs.get(i).copied().unwrap_or(0.0) + g.advance * k / run.x_scale);
         let advance = ((next - xs.get(i).copied().unwrap_or(0.0)) / font_size) as f32;
-        let Some(range) = run.source.bytes(&g.chars) else {
-            return false;
-        };
+        let range = run.source.bytes(&g.chars)?;
         glyphs.push(KrillaGlyph::new(GlyphId::new(g.gid), advance, 0.0, 0.0, 0.0, range, None));
     }
-    let start = Point::from_xy(xs.first().copied().unwrap_or(0.0) as f32, (-first_y * k) as f32);
-    let c = run.color;
-    let opacity = krilla::num::NormalizedF32::new(f32::from(c.a) / 255.0).unwrap_or(krilla::num::NormalizedF32::ONE);
-    let paint: krilla::paint::Paint = rgb::Color::new(c.r, c.g, c.b).into();
+    Some(glyphs)
+}
+
+/// Writes the run's glyphs to `surface` with its transform, fill and stroke.
+fn draw(surface: &mut Surface<'_>, m: Affine, drawn: Drawn<'_>) {
+    let [a, b, c, d, e, f] = m.as_coeffs();
+    surface.push_transform(&krilla::geom::Transform::from_row(a as f32, b as f32, c as f32, d as f32, e as f32, f as f32));
+    surface.set_fill(Some(Fill { paint: drawn.paint, opacity: drawn.opacity, rule: FillRule::NonZero }));
+    match drawn.stroke {
+        Some(stroke) if drawn.stroke_as_outlines => {
             // Filled as text, then the outlines stroked with no fill.
             surface.set_stroke(None);
-            surface.draw_glyphs(start, &glyphs, font.clone(), run.source.text, font_size as f32, false);
+            surface.draw_glyphs(drawn.start, drawn.glyphs, drawn.font.clone(), drawn.text, drawn.font_size, false);
             surface.set_fill(None);
             surface.set_stroke(Some(stroke));
-            surface.draw_glyphs(start, &glyphs, font, run.source.text, font_size as f32, true);
+            surface.draw_glyphs(drawn.start, drawn.glyphs, drawn.font, drawn.text, drawn.font_size, true);
         }
         stroke => {
             // With a stroke, one text object in the render mode fill-then-stroke.
             surface.set_stroke(stroke);
-            surface.draw_glyphs(start, &glyphs, font, run.source.text, font_size as f32, false);
+            surface.draw_glyphs(drawn.start, drawn.glyphs, drawn.font, drawn.text, drawn.font_size, false);
         }
     }
     surface.set_stroke(None);
     surface.pop();
-    true
 }

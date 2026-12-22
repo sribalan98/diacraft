@@ -1,5 +1,6 @@
 //! The page a scene is fitted to, and where the corners of its drawn bounds land on it.
 use super::*;
+use crate::Limits;
 
 /// For **every** square of drawn bounds within 2,000,000 of the origin (the same numbers on both axes): a page is made exactly when the bounds and
 /// their margins fit the page limit, its sides are at least the margins and at most the limit, and both corners of the bounds land on the page,

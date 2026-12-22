@@ -1,3 +1,17 @@
+//! The text still to read, and the line it starts on.
+
+/// The text still to read, and the line it starts on.
+pub(super) struct Reader<'a> {
+    pub(super) rest: &'a str,
+    pub(super) line: usize,
+}
+
+impl<'a> Reader<'a> {
+    pub(super) fn peek(&self) -> Option<char> {
+        self.rest.chars().next()
+    }
+
+    pub(super) fn advance(&mut self) -> Option<char> {
         let next = self.rest.chars().next()?;
         self.rest = self.rest.get(next.len_utf8()..).unwrap_or_default();
         if next == '\n' {
@@ -7,6 +21,7 @@
     }
 
     /// Reads while `keep` says so, and gives what was read.
+    pub(super) fn take_while(&mut self, keep: impl Fn(char) -> bool) -> &'a str {
         let start = self.rest;
         while self.peek().is_some_and(&keep) {
             self.advance();
@@ -14,6 +29,7 @@
         start.get(..start.len() - self.rest.len()).unwrap_or_default()
     }
 
+    pub(super) fn block_comment(&mut self) {
         let mut depth = 0usize;
         while self.peek().is_some() {
             if self.rest.starts_with("/*") {
@@ -34,6 +50,7 @@
     }
 
     /// The body of a `"…"` literal, with its escapes read; the opening quote is next.
+    pub(super) fn string(&mut self) -> String {
         self.advance();
         let mut text = String::new();
         while let Some(c) = self.advance() {
@@ -75,6 +92,7 @@
     }
 
     /// The body of a raw literal when `name` is its prefix (`r`, `br`, `cr`) and its hashes and quote follow.
+    pub(super) fn raw_string(&mut self, name: &str) -> Option<String> {
         if !matches!(name, "r" | "br" | "cr") {
             return None;
         }
@@ -98,6 +116,7 @@
     }
 
     /// A character literal (`'x'`, `'\n'`, `'\u{…}'`), or just the quote of a lifetime or a label.
+    pub(super) fn character_or_lifetime(&mut self) {
         self.advance();
         let mut ahead = self.rest.chars();
         match (ahead.next(), ahead.next()) {

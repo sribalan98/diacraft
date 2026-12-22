@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::*;
 
 #[test]
@@ -20,4 +22,3 @@ fn a_cancel_runs_the_hook_once_whenever_it_comes() {
     });
     assert_eq!(ran.load(Ordering::SeqCst), 2);
 }
-

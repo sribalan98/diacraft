@@ -1,12 +1,48 @@
+//! One call of [`snap`](crate::snap::snap): what it is asked by, and what it has spent.
+
+mod map_phases;
+mod run_phases;
+
+use std::sync::Arc;
+
+use craft_snap as cs;
+use diacraft_doc::Document;
+use kurbo::{BezPath, Point, Rect as KRect, Vec2};
+
+use super::super::extend;
+use super::super::offers;
+use super::super::{
+    Anchor, Axis, DEFAULT_ZOOM, Edges, Extras, Hit, Hold, MAX_LIBRARY_QUERIES, MAX_TARGET_PIECES, OwnFrame, P, Query, SnapMark, SnapPage,
+    SnapSettings, Snapped, Subject, Target, Use,
+};
+use super::{
+    Opts, OutlineMode, PRIORITY_ALIGNMENT, PRIORITY_CONNECTION_POINT, PRIORITY_GRID, PRIORITY_GUIDE, PRIORITY_HANDLE, PRIORITY_INTERSECTION,
+    PRIORITY_OUTLINE, PRIORITY_RULER, PRIORITY_VERTEX, Policy, Rect, Spent, axis_of, marks_of, normal_of, page_axis, room, target_of,
+};
+
 /// How near a part of the box must come to a guide point, in paper inches, to be on it: the snap puts it there exactly, but for the arithmetic.
 const ON_POINT: f64 = 1.0e-6;
 
+/// One call of [`snap`](crate::snap::snap): what it is asked by, and what it has spent.
+pub(super) struct Call<'a> {
+    pub(super) policy: Policy,
+    pub(super) doc: &'a Document,
+    pub(super) page: &'a SnapPage,
+    pub(super) settings: &'a SnapSettings,
+    pub(super) extras: Extras,
+    pub(super) spent: Spent,
+    /// The room of the container the subject would join, once asked for (`room.rs`): the outer `None` is not asked yet.
+    pub(super) room: Option<Option<Arc<room::RoomCall>>>,
+}
+
 impl Call<'_> {
     /// Pulls the place `p` to what is worked out for it beside the targets of the page (`offers.rs`), `out` being what the library gave. An end that is glued stays on its point.
+    pub(super) fn offer(&mut self, query: &Query<'_>, p: P, out: &mut Snapped) {
         let (doc, page, settings) = (self.doc, self.page, self.settings);
         if out.glue.is_some() || !extend::offered(settings, page.inhibit) || !(p.0.is_finite() && p.1.is_finite()) {
             return;
         }
+        let zoom = if super::super::takes_zoom(query.zoom) { query.zoom } else { DEFAULT_ZOOM };
         let (hovered, at) = (self.extras.hovered, Point::new(p.0, p.1));
         let reach = f64::from(settings.strength.extensions) / zoom;
         let offered = extend::hover::offers((doc, page, settings), &hovered, at, reach, query.moving);
@@ -23,6 +59,7 @@ impl Call<'_> {
     }
 
     /// Where the lines offered cross the outlines of other shapes that this call read, near the place asked about: charged to the pieces of the call.
+    pub(super) fn crossings(&mut self, asked: &offers::Asked<'_>) -> Vec<(Point, u32)> {
         let mut outlines: Vec<(u32, &Vec<BezPath>)> = self.spent.outlines_read.iter().map(|(id, paths)| (*id, paths)).collect();
         outlines.sort_unstable_by_key(|(id, _)| *id);
         let mut left = (MAX_TARGET_PIECES as u64).saturating_sub(self.spent.pieces);
@@ -34,6 +71,7 @@ impl Call<'_> {
     }
 
     /// The subject's own frame, when the policy has own sides and the caller told one that is a box: a frame with a size and numbers, which the library can use.
+    pub(super) fn subject_frame(&self) -> Option<OwnFrame> {
         self.extras.frame.filter(|f| self.policy.turned_sides && to_turned(*f).is_valid())
     }
 
@@ -164,6 +202,8 @@ impl Call<'_> {
 
     /// One query of the library, charged to the call.
     fn run(&mut self, query: &Query<'_>, opts: Opts) -> Snapped {
+        let settings = self.settings;
+        let zoom = if super::super::takes_zoom(query.zoom) { query.zoom } else { DEFAULT_ZOOM };
         let query = Query { zoom, ..*query };
         let mut out = Snapped::default();
         let region = subject_rect(&query.subject);
@@ -175,11 +215,24 @@ impl Call<'_> {
         if !snapping && !gluing {
             return out;
         }
+        let setup = self.run_rules(&query, opts, gluing, snapping);
+        let targets = self.query_targets(&query, opts, &setup);
+        let aligned = self.aligned_subject(&query, opts, &setup, &targets);
+        let res = self.view_and_snap(&query, opts, &setup, &targets, gluing, &aligned);
+        crate::tally::snap::record_last(&res);
+        self.spent.add(&res.work);
+        self.mark_cut(&setup, &targets, &res, &mut out);
+        self.map_result(&query, &res, gluing, &mut out);
+        self.drop_barred_glue(&targets, &mut out);
+        self.nudge_fallback(opts, &res, &mut out);
+        out = self.pull_guide_points(&query, opts, &targets, out);
+        self.pull_room_lines(&query, opts, &aligned, out)
     }
 }
 
 impl Call<'_> {
     /// The subject of `query` snapped to the kinds the call asks for.
+    pub(super) fn solve(&mut self, query: &Query<'_>) -> Snapped {
         let extras = self.extras;
         match (query.subject, extras.lock) {
             // An arrow key is one query: the next place ahead on the axis, from the box where it is (the library does the rest: a line, a lattice line, an equal gap or, under
@@ -195,10 +248,19 @@ impl Call<'_> {
     }
 
     /// Whether the call may still ask the library: a call asks it at most [`MAX_LIBRARY_QUERIES`] times.
+    pub(super) fn queries_left(&self) -> bool {
         usize::try_from(self.spent.queries).is_ok_and(|asked| asked < MAX_LIBRARY_QUERIES)
     }
 }
 
+impl Call<'_> {
+    pub(super) fn map_result(&self, query: &Query<'_>, res: &cs::Snapped, gluing: bool, out: &mut Snapped) {
+        if self.map_turned_resize(query, res, out) {
+            return;
+        }
+        let (mut dx, mut dy) = self.map_hits(query, res, gluing, out);
+        self.map_sizes(query, res, out, &mut dx, &mut dy);
+        self.map_turned_delta(res, &mut dx, &mut dy);
         out.dx = dx;
         out.dy = dy;
         out.hits.sort_by_key(|h| match (h.axis, h.normal) {
@@ -207,6 +269,8 @@ impl Call<'_> {
             (Some(Axis::Y), _) => 2,
             (None, Some(_)) => 3,
         });
+        out.holds = holds_of(&out.hits, (out.dx, out.dy), self.settings, self.page, query);
+        out.marks = marks_of(res, self.page);
         if self.extras.keep && matches!(query.subject, Subject::Edges(..)) {
             out.landed = res.frame.map(|f| f.bounds()).map(|b| Rect { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 });
         }
@@ -306,6 +370,11 @@ fn to_frame(r: &Rect) -> cs::TurnedBox {
 }
 
 /// A lattice of the page's grid or ruler, from the marks of each axis; none when neither axis has lines.
+fn lattice(x: Option<super::super::Marks>, y: Option<super::super::Marks>, kind: cs::Kind) -> Option<cs::Lattice> {
+    if x.is_none() && y.is_none() {
+        return None;
+    }
+    let line = |m: &Option<super::super::Marks>| m.map_or((0.0, 0.0), |m| (m.origin, m.pitch));
     let ((ox, px), (oy, py)) = (line(&x), line(&y));
     Some(cs::Lattice { origin: Point::new(ox, oy), pitch: Vec2::new(px, py), kind })
 }
@@ -319,11 +388,14 @@ fn mark_axis(m: &SnapMark) -> Option<Axis> {
 }
 
 /// `first`'s marks, with those along `axis` taken from `from` instead: a call that asks the library again for one axis draws what that query found there.
+pub(super) fn with_marks_of(first: Vec<SnapMark>, from: &[SnapMark], axis: Axis) -> Vec<SnapMark> {
     let mut marks: Vec<SnapMark> = first.into_iter().filter(|m| mark_axis(m) != Some(axis)).collect();
     marks.extend(from.iter().filter(|m| mark_axis(m) == Some(axis)).cloned());
     marks
 }
 
+/// As a number: the lower wins, whatever the strengths are (a strength is how far a kind reaches, never where it stands).
+pub(in crate::snap) fn rank_of(target: Target) -> u8 {
     match target {
         Target::ConnectionPoint => PRIORITY_CONNECTION_POINT,
         Target::Vertex | Target::ExtensionPoint => PRIORITY_VERTEX,
@@ -465,6 +537,7 @@ fn line_of_hit(res: &cs::Snapped, h: &cs::Hit, direction: cs::Direction) -> Opti
 
 /// A box placed onto a guide is held to it when the Glue switch and glue to guides are on. A box placed so that a part of it is on a guide point is
 /// held to that point on both axes. Any other place pulls both axes and holds nothing. `moved` is how far the snap takes the box.
+pub(super) fn holds_of(hits: &[Hit], moved: (f64, f64), settings: &SnapSettings, page: &SnapPage, query: &Query<'_>) -> Vec<Hold> {
     if !(query.using == Use::Place && !matches!(query.subject, Subject::Point(_)) && settings.glue && settings.glue_guides && !page.inhibit) {
         return Vec::new();
     }
@@ -496,3 +569,10 @@ fn point_holds(guide: u32, at: (f64, f64), subject: &Subject, moved: (f64, f64))
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/snap/adapter/call/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/snap/adapter/call/kani_proofs.rs"]
+mod kani_proofs;

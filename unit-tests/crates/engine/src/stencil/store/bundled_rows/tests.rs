@@ -12,6 +12,9 @@ fn the_bundled_stencils_have_their_ids_titles_and_folders() {
     assert_eq!(rows().iter().take(5).map(|b| b.masters).collect::<Vec<_>>(), [13, 16, 92, 103, 26]);
     for row in rows() {
         assert_eq!(find(&format!("  {}  ", row.id.to_uppercase())).map(|b| b.id), Some(row.id));
+        assert!(!crate::stencil::stencils().iter().any(|s| s.id == row.id || s.name == row.title), "{}: its id and title are its own", row.id);
+        // Nor a title a built-in family keeps for a stencil of its own.
+        assert!([row.id, row.title].iter().all(|key| crate::stencil::find_stencil(key).is_none()), "{}: no built-in stencil is meant by it", row.id);
         assert_eq!(rows().iter().filter(|other| other.title == row.title).count(), 1, "{}", row.id);
     }
     assert!(find("no-such").is_none() && find(&"x".repeat(MAX_ID_BYTES + 1)).is_none());

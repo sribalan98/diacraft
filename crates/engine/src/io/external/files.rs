@@ -14,10 +14,10 @@ pub const MAX_FILES: usize = 64;
 /// The most bytes of the pictures one paste reads.
 pub const MAX_FILE_BYTES: u64 = 128 * 1024 * 1024;
 /// The most bytes of a list of files.
-pub const MAX_LIST_BYTES: usize = 1024 * 1024;
+pub(super) const MAX_LIST_BYTES: usize = 1024 * 1024;
 
 /// The file types of drawings, told by their names: they are not read.
-const DRAWINGS: [&str; 23] = [
+const DRAWINGS: [&str; 27] = [
     "diacraft",
     "diacraft-stencil",
     "diacraft-template",
@@ -33,6 +33,8 @@ const DRAWINGS: [&str; 23] = [
     "drawio",
     "dio",
     "vsd",
+    "vss",
+    "vst",
     "vdx",
     "vsx",
     "vtx",
@@ -41,6 +43,8 @@ const DRAWINGS: [&str; 23] = [
     "dot",
     "gv",
     "bpmn",
+    "mmd",
+    "mermaid",
 ];
 
 /// A picture a pasted list named.

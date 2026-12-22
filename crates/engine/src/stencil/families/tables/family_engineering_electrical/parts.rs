@@ -103,6 +103,7 @@ pub(in crate::stencil) fn glyph(c: &mut Cv, ch: char, at: P, size: f64) {
 }
 
 /// Letters drawn in strokes, centred on `at`, `size` millimetres high.
+#[expect(clippy::cast_precision_loss, reason = "the stroke labels hold at most two letters, exact in f64")]
 pub(in crate::stencil) fn letters(c: &mut Cv, text: &str, at: P, size: f64) {
     let n = text.chars().count();
     let pitch = size * 0.85;
@@ -138,6 +139,7 @@ pub(in crate::stencil) fn light(c: &mut Cv, from: P, to: P, apart: f64) {
 }
 
 /// A dashed line from `a` to `b` in `n` dashes.
+#[expect(clippy::cast_precision_loss, reason = "a dashed line has at most six dashes, exact in f64")]
 pub(in crate::stencil) fn dashed(c: &mut Cv, a: P, b: P, n: usize) {
     let n = n.max(1);
     let parts = 2 * n - 1;

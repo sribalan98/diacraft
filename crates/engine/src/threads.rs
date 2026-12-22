@@ -1,15 +1,11 @@
-//! How many threads the engine's heavy work may use.
+//! How many threads the engine's heavy work may use: a save's ([`save_threads`]) and an open's (`open_threads`), the count a frame takes too
+//! (`docs/architecture.md`, "Threads" and "Threads of an open").
 //!
-//! The engine chooses the count and the work takes it as a parameter (`diacraft_vsdx::write_with_threads`, `diacraft_native::write_threads`): by default the cores of the machine less
-//! one (a core is left to the window), at least one and at most 64; the environment variable `DIACRAFT_THREADS` sets it, for tests and measurement (`1` is the single-threaded path, which
-//! makes no thread). **A file saved is the same bytes at any count.** On the web build the count is always 1: no thread is made. **The count is the one an open and a frame take**: each is
-//! `diacraft_container::par::default_threads` (an open's `open_threads`, and `diacraft_render::default_threads`), and the engine's tests read them in child processes.
-//!
-//! **A process under an address-space limit** (`ulimit -v`, which the memory tests set) spends address space on each thread that allocates for as long as the process lives (its stack, the
-//! allocator's arena and the heaps the arena keeps after the thread), and a process that cannot map what it asks for aborts, in the save or in what comes after it. So a save is held by **the rule
-//! an open and a frame are held by** (`diacraft_container::spare::threads_fit`): where the system says there is a limit, the threads whose cost (192 MiB each) fits in an eighth of what the
-//! limit leaves beside the address space in use and what the save may hold ([`save_threads_within`]), which is none (the single-threaded save) for a drawing near the edge of what a save may hold.
-//! A process with no limit makes the threads it was asked for.
+//! The count is `diacraft_container::par::default_threads`: the cores less one (one is left to the window), between 1 and 64, or `DIACRAFT_THREADS`
+//! (`docs/development.md`); 1 makes no thread, and the web build always has 1. A file saved is the same bytes at any count. Under an address-space
+//! limit (`ulimit -v`) a save is held by the rule a frame and an open are held by ([`save_threads_within`],
+//! `diacraft_container::spare::threads_fit`): the threads whose cost, 192 MiB each, fits in an eighth of what the limit leaves, which is none for a
+//! drawing near the edge of what a save may hold.
 
 use diacraft_container::{par, spare};
 
@@ -22,6 +18,16 @@ pub fn save_threads() -> usize {
 /// ([`diacraft_container::spare::threads_fit`]).
 pub fn save_threads_within(room: u64) -> usize {
     spare::threads_fit(save_threads(), room)
+}
+
+/// How many threads the engine's opens may use.
+///
+/// The engine chooses the count and each reader takes it in its limits (`diacraft_vsdx::Limits::threads`, `diacraft_odg::Limits::threads`, `diacraft_native::Limits::threads`): by default the
+/// cores of the machine less one (a core is left to the window), at least one and at most 64; the environment variable `DIACRAFT_THREADS` sets it, for tests and measurement (`1` is the
+/// single-threaded read, which makes no thread). **A file opened is the same document, report and refusal at any count.** On the web build the count is always 1: no thread is made. Each reader holds
+/// the count to the few threads that keep up with the one that builds the model (`diacraft_container::spare::READ_THREADS_MOST`) and to the address space the process has left beside the memory the
+/// read may hold, so that a process under an address-space limit (`ulimit -v`) uses fewer threads or none and never aborts for them.
+///
 /// The threads an open may use: `diacraft_container::par::default_threads`, read when an open begins.
 pub(crate) fn open_threads() -> usize {
     diacraft_container::par::default_threads()

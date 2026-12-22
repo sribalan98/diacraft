@@ -1,7 +1,6 @@
 //! Each measured handle drag of the General masters, as the model has it: writing a control's cells as far as the drag asked
 //! changes each sample the drag changed, on the shape or the selected member the drag was made on. A model test: no pointer drags a handle in DiaCraft's window yet (`docs/gaps.md`), and a
 //! row the tester saw unchanged, unmarked or only moved asks nothing.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SectionKey, ShapeRef, SheetRef};
 use serde_json::{Value, json};

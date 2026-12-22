@@ -1,5 +1,5 @@
 //! Names whose every comparison is counted, so that a probe of a set or a map is measured by the **units it walks** and not by the calls made to
-//! it (finding L9: tests that counted the calls into the sets saw the same number for a probe that searched the whole set each time,
+//! it: tests that counted the calls into the sets saw the same number for a probe that searched the whole set each time,
 //! which is the square of the entries).
 //!
 //! A [`Counted`] is a name that is compared by its text, adding one to a count each time it is compared with another. A set or a map keyed by
@@ -38,5 +38,5 @@ pub(crate) fn compared() -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/splice/count/tests.rs"]
+mod tests;

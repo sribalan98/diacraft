@@ -4,11 +4,20 @@
 //! have no separate charge here. These are accounting limits, not a measurement of process memory. [`Room::finish_fits`] looks for the evaluator's room before any page is worked out, from an estimate
 //! of its memo that is kept under what it holds; the charges above are what refuse the rest, as the evaluator takes it.
 
+mod live;
+mod snapshot;
+
+pub(crate) use snapshot::Snapshot;
+
+pub(crate) use live::observe;
+
+use live::Live;
 use std::cell::RefCell;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use diacraft_calc::ScratchAllowance;
 use diacraft_doc::Document;
+use diacraft_sheetxml::model::{grown, held_bytes_of};
 
 thread_local! {
     static CURRENT: RefCell<Option<Arc<Room>>> = const { RefCell::new(None) };
@@ -22,6 +31,7 @@ impl Room {
     pub(crate) fn new(doc: &Document, limit: u64) -> Option<Arc<Self>> {
         let model = held_bytes_of([doc], limit);
         (model <= limit).then(|| {
+            Arc::new(Self(Mutex::new(Live { limit, current: doc.clone(), snapshots: Vec::new(), model, exact: true, scratch: 0, refused: false })))
         })
     }
 
@@ -96,3 +106,14 @@ pub(crate) fn snapshot(doc: &Document) -> Option<Snapshot> {
     })
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/drawiofile/room/probes.rs"]
+pub(crate) mod probes;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/drawiofile/room/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/engine/src/io/formats/drawiofile/room/kani_proofs.rs"]
+mod kani_proofs;

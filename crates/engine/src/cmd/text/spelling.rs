@@ -1,4 +1,4 @@
-//! The spelling check as commands (design 8.1): `spelling.next` and `spelling.check` find, `spelling.check_text` proofs a program's text before it writes it,
+//! The spelling check as commands: `spelling.next` and `spelling.check` find, `spelling.check_text` proofs a program's text before it writes it,
 //! `spelling.suggest` suggests, and `spelling.change`, `change_all`, `delete`, `delete_all` and `ignore_all` act on what was found.
 
 use diacraft_doc::lang::{self, Effective, Tag};
@@ -6,9 +6,9 @@ use diacraft_proof::dicts::check_word;
 use diacraft_proof::{Kind, MAX_SUGGESTIONS, MAX_TEXT_CHARS_CHECKED, MENU_SUGGESTIONS, Sources, Span, Unchecked, Why, suggest};
 use serde_json::{Value, json};
 
-use super::params::{listed_ids, optional_range, optional_whole, page_for};
-use super::{CommandSpec, always, has_document, optional_text, required_text, required_u32};
 use crate::Session;
+use crate::cmd::params::{listed_ids, optional_range, optional_whole, optional_whole_of, page_for};
+use crate::cmd::{CommandSpec, always, has_document, optional_text, required_text, required_u32};
 use crate::error::{Result, bad, failed};
 use crate::formatting::text_targets;
 use crate::proof::{
@@ -20,7 +20,6 @@ use crate::undo_label;
 /// The most stretches of language a program's text is given.
 const MAX_SPANS: usize = 256;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
 /// The positions `resume` and `until` of a Change All or a Delete All, and the places in text that follow them.
 struct Places {
     positions: Vec<(&'static str, Position)>,
@@ -36,6 +35,7 @@ impl Places {
     }
 }
 
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     let mut specs = finding();
     specs.extend(acting());
     specs
@@ -48,10 +48,10 @@ fn finding() -> Vec<CommandSpec> {
             "Find Next Spelling",
             ["Review", "Proofing"],
             None,
-            "from: object, optional, where to go on from, as an earlier answer's resume: {page, id, at, nth, page_index, wrapped}, where page and id are whole numbers and at counts characters of the shape's text, none starting at the first shape of the first page; \
-             until: object, optional, where the walk ends, as an earlier answer gave it in until, none being from; \
-             budget: whole number, optional, bytes of text read in this call, held from 65536 to 16777216 (default 1048576); \
-             suggestions: whole number, optional, from 0 to 20, how many suggestions the finding carries (default 5)",
+            "from: object, optional, where to go on from, as an earlier answer's resume: {page, id, at, nth, page_index, wrapped}. In it page and id are whole \
+             numbers and at counts characters of the shape's text, and none starts at the first shape of the first page; until: object, optional. Where the \
+             walk ends, as an earlier answer gave it in until, none being from; budget: whole number, optional. Bytes of text read in this call, held from \
+             65536 to 16777216 (default 1048576); suggestions: whole number, optional, from 0 to 20, how many suggestions the finding carries (default 5)",
             has_document,
             next_command
         ),
@@ -61,11 +61,11 @@ fn finding() -> Vec<CommandSpec> {
             ["Review", "Proofing"],
             None,
             "ids: array of whole numbers, optional, the shapes to check, a group with its members, none for the whole page or drawing; \
-             page: whole number, optional, the id of the one page to check, or of the page holding ids; \
+             page: whole number, optional. The id of the one page to check, or of the page holding ids; \
              max: whole number, optional, the most findings, at most 10000 (the default); \
-             budget: whole number, optional, bytes of text read in this call, held from 65536 to 16777216 (default 1048576); \
+             budget: whole number, optional. Bytes of text read in this call, held from 65536 to 16777216 (default 1048576); \
              from: object, optional, the resume of an earlier answer, to go on from there; \
-             suggestions: whole number, optional, from 0 to 20, how many suggestions each finding carries (default 5)",
+             suggestions: whole number, optional, from 0 to 20. It is how many suggestions each finding carries (default 5)",
             has_document,
             check_command
         ),
@@ -76,7 +76,7 @@ fn finding() -> Vec<CommandSpec> {
             None,
             "text: text, the text to check, at most 1000000 characters; \
              language: text, optional, the language of all of the text, a tag such as en-US (default the drawing's language); \
-             spans: array of objects {start, end, language}, optional, stretches of characters and their languages, ascending and apart, at most 256, not with language; \
+             spans: array of objects {start, end, language}, optional. Stretches of characters and their languages, ascending and apart, at most 256, not with language; \
              suggestions: whole number, optional, from 0 to 20, how many suggestions each finding carries (default 5)",
             always,
             check_text_command
@@ -102,9 +102,9 @@ fn acting() -> Vec<CommandSpec> {
             "Change Spelling",
             ["Review", "Proofing"],
             None,
-            "page: whole number, optional, the id of the shape's page (default: the first page holding the shape); id: whole number, the shape; \
-             start: whole number, the first character of the word, counted as shape.set_text counts; end: whole number, the character after it; \
-             word: text, the word expected there, refused when the text changed under it; to: text, what takes its place",
+            "page: whole number, optional. The id of the shape's page (default: the first page holding the shape); id: whole number, the shape; \
+             start: whole number. The first character of the word, counted as shape.set_text counts; end: whole number, the character after it; \
+             word: text, the word expected there. It is refused when the text changed under it; to: text, what takes its place",
             has_document,
             change_command
         ),
@@ -113,10 +113,10 @@ fn acting() -> Vec<CommandSpec> {
             "Change All Spellings",
             ["Review", "Proofing"],
             None,
-            "word: text, the word to change wherever it is a whole word, in any case; to: text, what takes its place, in the case of what it replaces; \
-             language: text, optional, only words in runs of this language; \
-             resume: object, optional, a position of spelling.next to go on from, which the answer gives moved to where the text now has it; \
-             until: object, optional, where the walk ends, moved the same way",
+            "word: text, the word to change wherever it is a whole word, in any case; to: text, what takes its place, \
+             in the case of what it replaces; language: text, optional. Only words in runs of this language; resume: \
+             object, optional. A position of spelling.next to go on from, which the answer gives moved to where the \
+             text has it after the change; until: object, optional, where the walk ends, moved the same way",
             has_document,
             change_all_command
         ),
@@ -125,8 +125,8 @@ fn acting() -> Vec<CommandSpec> {
             "Delete Repeated Word",
             ["Review", "Proofing"],
             None,
-            "page: whole number, optional, the id of the shape's page (default: the first page holding the shape); id: whole number, the shape; \
-             start: whole number, the first character of the repeated word; end: whole number, the character after it; word: text, the word expected there",
+            "page: whole number, optional. The id of the shape's page (default: the first page holding the shape); id: whole number, the shape; \
+             start: whole number. The first character of the repeated word; end: whole number, the character after it; word: text, the word expected there",
             has_document,
             delete_command
         ),
@@ -135,8 +135,8 @@ fn acting() -> Vec<CommandSpec> {
             "Delete All Repeated Words",
             ["Review", "Proofing"],
             None,
-            "word: text, the word whose every repeat is deleted; \
-             resume: object, optional, a position of spelling.next to go on from, which the answer gives moved to where the text now has it; \
+            "word: text, the word whose every repeat is deleted; resume: object, optional. A position of \
+             spelling.next to go on from, which the answer gives moved to where the text has it after the change; \
              until: object, optional, where the walk ends, moved the same way",
             has_document,
             delete_all_command
@@ -146,9 +146,9 @@ fn acting() -> Vec<CommandSpec> {
             "Ignore",
             ["Review", "Proofing"],
             None,
-            "page: whole number, optional, the id of the shape's page (default: the first page holding the shape); id: whole number, the shape; \
-             nth: whole number, optional, which of the shapes of that id on the page, counted from 0 (default 0); \
-             start: whole number, the first character of the word, counted as shape.set_text counts; end: whole number, the character after it; \
+            "page: whole number, optional. The id of the shape's page (default: the first page holding the shape); id: whole number, the shape; \
+             nth: whole number, optional. Which of the shapes of that id on the page, counted from 0 (default 0); \
+             start: whole number. The first character of the word, counted as shape.set_text counts; end: whole number, the character after it; \
              word: text, the word expected there, refused when it is no misspelled or repeated word. The check does not stop at that place again, and an open editor does not mark it, \
              until the drawing is closed or another is opened. A change of the word or of the text just round it makes it a finding again. Nothing is saved and it is no undo step",
             has_document,
@@ -197,11 +197,10 @@ fn position_of(p: &Value, key: &str, cmd: &str) -> Result<Option<Position>> {
     if let Some(other) = value.keys().find(|k| !["page", "id", "at", "nth", "page_index", "wrapped"].contains(&k.as_str())) {
         return Err(bad(cmd, format!("`{key}` takes page, id, at, nth, page_index and wrapped, not `{}`", crate::error::shown(other))));
     }
-    let object = Value::Object(value.clone());
-    let needed = |name: &str| optional_whole(&object, name, cmd)?.ok_or_else(|| bad(cmd, format!("`{key}` needs `{name}`")));
-    let whole = |name: &str| optional_whole(&object, name, cmd).map(|n| n.unwrap_or(0));
+    let needed = |name: &str| optional_whole_of(value.get(name), name, cmd)?.ok_or_else(|| bad(cmd, format!("`{key}` needs `{name}`")));
+    let whole = |name: &str| optional_whole_of(value.get(name), name, cmd).map(|n| n.unwrap_or(0));
     let size = |n: u32| usize::try_from(n).map_err(|_| bad(cmd, format!("`{key}` is too large")));
-    let wrapped = match object.get("wrapped") {
+    let wrapped = match value.get("wrapped") {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
         Some(_) => return Err(bad(cmd, format!("`{key}.wrapped` must be true or false"))),
@@ -319,7 +318,7 @@ fn check_command(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// What `ids` and `page` name of the open drawing.
 fn within_of(s: &Session, ids: &[u32], page: Option<u32>, cmd: &str) -> Result<Within> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     if !ids.is_empty() {
         let page = page_for(doc, page, ids, cmd)?;
         let shapes = text_targets(doc, page, ids).map_err(|problem| problem.into_engine(cmd))?;
@@ -434,7 +433,7 @@ fn aim_of(s: &Session, p: &Value, cmd: &str) -> Result<(u32, u32, usize, usize, 
     let id = required_u32(p, "id", cmd)?;
     let (start, end) = optional_range(p, cmd)?.ok_or_else(|| bad(cmd, "`start` and `end` are needed"))?;
     let word = required_text(p, "word", cmd)?.to_owned();
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let page = page_for(doc, optional_whole(p, "page", cmd)?, &[id], cmd)?;
     Ok((page, id, start, end, word))
 }
@@ -466,7 +465,7 @@ fn one_word(p: &Value, cmd: &str) -> Result<String> {
 
 /// The language of a drawing's runs with none of their own.
 fn drawing_language(s: &Session, cmd: &str) -> Result<Tag> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     Ok(lang::document_language(doc, s.preferred_language()))
 }
 
@@ -543,7 +542,7 @@ fn ignore_command(s: &mut Session, p: &Value) -> Result<Value> {
     let (start, end) = optional_range(p, ID)?.ok_or_else(|| bad(ID, "`start` and `end` are needed"))?;
     let word = required_text(p, "word", ID)?.to_owned();
     let nth = optional_whole(p, "nth", ID)?.unwrap_or(0);
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let page = page_for(doc, optional_whole(p, "page", ID)?, &[id], ID)?;
     let changed = s
         .with_proofing(|doc, document, proofing| proofing.pass_over_in(doc, document, Place { page, id, nth }, start, end, &word))

@@ -19,9 +19,11 @@ pub(super) static DOCUMENT_POINTS: [Point; 4] = [at(0.0, 0.5, -1.0, 0.0), at(1.0
 pub(super) static ON_PAGE_POINTS: [Point; 4] = [at(0.0, 0.5, -1.0, 0.0), at(0.5, 0.0, 0.0, -1.0), at(1.0, 0.5, 1.0, 0.0), at(0.5, 1.0, 0.0, 1.0)];
 /// The Off-Page Reference's: top, right, bottom, left, each holding the inward direction the spec records (M7).
 pub(super) static OFF_PAGE_POINTS: [Point; 4] = [at(0.5, 1.0, 0.0, -1.0), at(1.0, 0.5, -1.0, 0.0), at(0.5, 0.0, 0.0, 1.0), at(0.0, 0.5, 1.0, 0.0)];
+
 /// The Database's five: the fourth stands 0.075 of the width outside the box.
 pub(super) static DATABASE_POINTS: [Point; 5] =
     [at(0.0, 0.5, -1.0, 0.0), at(0.5, 1.0, 0.0, 1.0), at(0.5, 0.0, 0.0, -1.0), at(1.075, 0.5, 1.0, 0.0), at(1.0, 0.5, 1.0, 0.0)];
+
 /// External Data's: the right one on the inward bow.
 pub(super) static EXTERNAL_POINTS: [Point; 4] = [at(0.0, 0.5, -1.0, 0.0), at(0.5, 1.0, 0.0, 1.0), at(0.5, 0.0, 0.0, -1.0), at(0.925, 0.5, 1.0, 0.0)];
 /// Custom 1's: the top one in the V.
@@ -98,6 +100,7 @@ pub(in crate::stencil) static OFF_PAGE_PATHS: [PathSpec; 4] = [
         &[mv(x(0.25), H), ln(x(0.75), H), ln(x(0.75), y(0.5)), ln(W, y(0.5)), ln(x(0.5), Z), ln(Z, y(0.5)), ln(x(0.25), y(0.5)), ln(x(0.25), H)],
     ),
 ];
+
 /// A connection point at the shares `(fx, fy)` of the box, leaving along `(dx, dy)`.
 const fn at(fx: f64, fy: f64, dx: f64, dy: f64) -> Point {
     pc(fw(fx), fh(fy), dx, dy)
@@ -109,4 +112,3 @@ const fn at(fx: f64, fy: f64, dx: f64, dy: f64) -> Point {
 const fn form(no_show: &'static str, segs: &'static [crate::stencil::Seg]) -> PathSpec {
     PathSpec { fill: true, segs, no_show: Flag::Formula(no_show), no_line: Flag::Off }
 }
-

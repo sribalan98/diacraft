@@ -1,0 +1,39 @@
+case	from	to	diagnostic	name	body
+malformed	</main>	</aside>	XML		
+malformed	<title>Drawing</title>	<title> </title>	title		
+malformed	name="description"	name="keywords"	description		
+malformed	invalid/" />	invalid/wrong" />	canonical		
+malformed	<html lang="en">	<html lang="en" lang="it">	XML		
+invalid_html	width="8"	width="-2"	line 5:		
+invalid_html	<picture>	<head/><picture>	line 5:		
+invalid_html	<picture>	<main id="start"/><picture>	line 5:		
+invalid_html	<script src=	<base href="/"/><script src=	line 6:		
+links	g.html#open	g.html#missing	#missing		
+links	g.html#open	lost.html#open	lost.html		
+links	large.webp	absent.webp	absent.webp		
+links	g.html#open	../../outside.html	outside.html		
+foreign_host				download.js	fetch('https://api.github.com.unlisted.invalid/users')
+foreign_host				style.css	body {background:url(//unlisted.invalid/p.png)}
+foreign_host				site.json	{"domain":"https://unlisted.invalid/"}
+foreign_host				robots.txt	Sitemap: https://unlisted.invalid/site.xml
+foreign_host				site.webmanifest	{"icons":[{"src":"https://github.com@unlisted.invalid/x"}]}
+foreign_host				sitemap.xml	<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><loc>http://www.sitemaps.org/tracker</loc></urlset>
+external_asset	src="/art.png"	src="https://www.drawio.com/art.png"	external asset		
+external_asset	src="/download.js"	src="https://help.libreoffice.org/download.js"	external asset		
+foreign_host_youtube				download.js	fetch('https://www.drawio.com/docs/')
+foreign_host_youtube				style.css	body {background:url(https://help.libreoffice.org/p.png)}
+foreign_host_youtube				site.json	{"domain":"https://wiki.documentfoundation.org/"}
+foreign_host_youtube				robots.txt	Sitemap: https://www.drawio.com/site.xml
+youtube_asset	src="/art.png"	src="https://www.youtube.com/art.png"	external asset		
+youtube_asset	src="/art.png"	src="https://youtu.be/art.png"	external asset		
+youtube_asset	src="/download.js"	src="https://www.youtube.com/iframe_api"	external asset		
+youtube_nonpage				download.js	fetch('https://www.youtube.com/oembed')
+youtube_nonpage				style.css	body {background:url(https://youtu.be/p.png)}
+youtube_nonpage				site.json	{"video":"https://youtu.be/eEROjf1YHEA"}
+youtube_nonpage				robots.txt	Sitemap: https://www.youtube.com/site.xml
+headers	/*	/assets/*	_headers		
+headers	'self'; script-src	'self' *; script-src	default-src		
+headers	script-src 'self'	script-src 'self' 'unsafe-inline'	script-src		
+headers	nosniff	unused	x-content-type-options		
+headers	Referrer-Policy	Other-Header	referrer-policy		
+headers	Permissions-Policy	Other-Header	permissions-policy		

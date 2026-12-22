@@ -1,5 +1,6 @@
-//! Kani harnesses for the glue of a connector's end: the standard points named by place ([`Placed`]), the rows of a shape that lists its own points ([`own_glue_row`]), and the place of a
-//! line's own point on the page ([`Place::page_share`] in the box of the line's two ends, [`Boxed::Line`]).
+//! Kani harnesses for the glue of a connector's end: the standard points by id beside a flip ([`glue_row_beside`]), the rows of a shape that
+//! lists its own points ([`own_glue_row`]), and the place of a line's own point on the page ([`Place::page_share`] in the box of the line's two
+//! ends, [`Boxed::Line`]).
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -11,7 +12,7 @@ macro_rules! a_point_of_a_quarter_turned_line {
     ($($name:ident: $sin:literal, $cos:literal, $w:literal),* $(,)?) => {
         $(
             #[kani::proof]
-            #[kani::stub(crate::read::connectors::Place::sin_cos, turn)]
+            #[kani::stub(crate::read::elements::connectors::Place::sin_cos, turn)]
             fn $name() {
                 set_turn($sin, $cos);
                 let x: f64 = kani::any();
@@ -48,7 +49,7 @@ macro_rules! a_point_of_a_quarter_turned_line_of_any_length {
         $(
             #[kani::proof]
             #[kani::solver(kissat)]
-            #[kani::stub(crate::read::connectors::Place::sin_cos, turn)]
+            #[kani::stub(crate::read::elements::connectors::Place::sin_cos, turn)]
             fn $name() {
                 set_turn($sin, $cos);
                 let (w, x): (f64, f64) = (kani::any(), kani::any());
@@ -73,7 +74,7 @@ macro_rules! a_point_of_a_slanted_line {
     ($($name:ident: $sin:literal, $cos:literal, $w:literal),* $(,)?) => {
         $(
             #[kani::proof]
-            #[kani::stub(crate::read::connectors::Place::sin_cos, turn)]
+            #[kani::stub(crate::read::elements::connectors::Place::sin_cos, turn)]
             fn $name() {
                 set_turn($sin, $cos);
                 let x: f64 = kani::any();
@@ -101,8 +102,6 @@ a_point_of_a_slanted_line! {
 /// The sine and the cosine of the turn under proof, as bits: [`set_turn`] writes them and [`turn`] reads them.
 static TURN: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 
-/// Makes `sin` and `cos` the turn [`turn`] gives.
-fn set_turn(sin: f64, cos: f64) {
 /// The rows a writer lists as a shape's own points are at most 4,096 (`write::geometry::MOST_GLUE_POINTS`). For **every** one of them the id written, the row four on, is below the ids the reader
 /// takes ([`MOST_ID`]) and reads back as the row.
 #[kani::proof]
@@ -113,21 +112,27 @@ fn every_row_a_writer_lists_has_an_id_the_reader_takes_and_reads_back() {
     assert!((id as usize) < MOST_ID);
     assert!(own_glue_row(id) == Some(row));
     kani::cover!(row == 4095, "the last row listed");
+}
+
+/// Makes `sin` and `cos` the turn [`turn`] gives.
+pub(super) fn set_turn(sin: f64, cos: f64) {
     TURN[0].store(sin.to_bits(), Ordering::Relaxed);
     TURN[1].store(cos.to_bits(), Ordering::Relaxed);
 }
 
 /// In place of [`Place::sin_cos`], whose sine and cosine Kani gives as any two numbers from -1 to 1 (and not the same two at each call): the turn the harness chose.
-fn turn(_: &Place) -> (f64, f64) {
+#[expect(dead_code, reason = "the stub's stand-in for `Place::sin_cos`: only `kani::stub` names it")]
+pub(super) fn turn(_: &Place) -> (f64, f64) {
     (f64::from_bits(TURN[0].load(Ordering::Relaxed)), f64::from_bits(TURN[1].load(Ordering::Relaxed)))
 }
 
 /// A line of the length `w` as its place on the page: its box is that of its two ends.
-fn a_line() -> Place {
+pub(super) fn a_line() -> Place {
     Place { angle: 0.0, flip: (kani::any(), kani::any()), boxed: Boxed::Line }
 }
 
-#[kani::stub(crate::read::connectors::Place::sin_cos, turn)]
+/// `glue_row_beside`, for **every** glue id and either flip: it is its own inverse (the writer uses it both ways, as `glue_id`, whose harness is the
+/// writer's); it takes the four standard ids onto the four standard rows and every other id to itself, so no two ids name one row; beside no flip it is
 /// `glue_row`, and beside one it keeps the side middles 1 and 3 where they are. It does not panic.
 #[kani::proof]
 fn a_glue_id_and_its_row_beside_a_flip_are_one_inverse_of_the_other() {

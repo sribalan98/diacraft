@@ -1,6 +1,12 @@
 //! The four built-in templates with interactive setup. File paths and other catalogue entries
 //! never select a wizard. Only File > New opens one; the command accepts its completed input.
 
+mod prepared;
+mod progress;
+
+pub use prepared::Prepared;
+
+pub use progress::Progress;
 
 use serde_json::Value;
 
@@ -45,6 +51,7 @@ impl StartupWizard {
     }
 }
 
+impl StartupWizard {
     pub(crate) fn completion(self, value: &Value) -> Result<Completion<'_>> {
         const ID: &str = "file.new";
         let invalid = || bad(ID, "wizard must contain either empty: true or one input object");
@@ -66,3 +73,5 @@ impl StartupWizard {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/template/startup_wizard/tests.rs"]
+mod tests;

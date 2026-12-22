@@ -13,10 +13,11 @@ use egui::{ColorImage, Context, CornerRadius, Painter, Rect, Sense, Stroke, Stro
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
+use crate::backstage::new_page::Tile;
+use crate::files::save::Then;
 use crate::help::ScreenTips as _;
-use crate::save::Then;
-use crate::theme::{self, Tokens, folio, size};
-use crate::widgets::{self, tip};
+use crate::window::theme::{self, Tokens, folio, size};
+use crate::window::widgets::{self, tip};
 
 /// A tile's size and the gap between tiles, in points: those of the templates' tiles.
 const TILE_W: f32 = 156.0;
@@ -42,7 +43,7 @@ pub(crate) struct SampleCard {
 
 /// What the window remembers of the Sample Diagrams page.
 #[derive(Default)]
-pub struct SamplePageState {
+pub(crate) struct SamplePageState {
     cards: Option<Arc<Vec<SampleCard>>>,
     /// The id of the sample whose information pane is open.
     pub selected: Option<String>,
@@ -52,7 +53,6 @@ pub struct SamplePageState {
 }
 
 impl DiacraftApp {
-
     /// The samples the engine lists, read once for the window.
     pub(crate) fn sample_cards(&mut self) -> Arc<Vec<SampleCard>> {
         if let Some(cards) = &self.ui.new_page.samples.cards {
@@ -134,7 +134,7 @@ impl DiacraftApp {
             let words = format!("{}: {}", card.name, card.description);
             let picture = self.ui.new_page.samples.pictures.get(&(card.id.clone(), pixels)).cloned().flatten();
             let draw = |painter: &Painter, area: Rect, t: &Tokens| paint_picture(painter, area, t.picture_tint, picture.as_ref());
-            if self.tile(ui, t, tile, &key, &card.name, None, &words, enabled, draw) {
+            if self.tile(ui, t, Tile { r: tile, key: &key, title: &card.name, category: None, hover: &words, enabled, picture: draw }) {
                 self.ui.new_page.samples.selected = Some(card.id.clone());
             }
         }
@@ -201,7 +201,7 @@ impl DiacraftApp {
         let id = card.id.clone();
         self.close_wizard();
         self.ui.new_page.close_detail();
-        self.ui.new_page.tab = crate::new_page::NewTab::Samples;
+        self.ui.new_page.tab = crate::backstage::new_page::NewTab::Samples;
         self.ui.new_page.samples.selected = Some(id);
         self.ui.backstage = Some(crate::state::BackstagePage::New);
         Ok(())
@@ -252,5 +252,9 @@ fn paint_picture(painter: &Painter, area: Rect, tint: egui::Color32, picture: Op
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/sample_page/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/sample_page/seams.rs"]
+mod seams;

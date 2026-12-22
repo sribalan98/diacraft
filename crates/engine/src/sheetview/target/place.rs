@@ -1,3 +1,9 @@
+//! Which object a sheet is of, by what names it in a file.
+
+use diacraft_doc::{Document, Owner, SheetKind, SheetRef};
+use serde_json::{Map, Value, json};
+
+use super::{Target, live};
 
 /// The most characters of a name in a title: a name is the file's and may be as long as the model allows.
 const TITLE_CHARS: usize = 200;
@@ -88,8 +94,10 @@ impl Place {
         Value::Object(out)
     }
 
+    /// The title of a tab: the shape's `Name`, else `NameU`, else `Sheet.<id>`, and the page (`Process.4, Page-1`); the page's name; `Document`; the style's name
     /// with "(style)"; the master's name with "(master)". A name longer than 200 characters is cut.
     pub fn title(&self, doc: &Document) -> String {
+        let clip = |text: &str| super::super::text::cut(text, TITLE_CHARS).0;
         let master_name =
             |id: u32| doc.master(id).and_then(|m| m.name.clone().or_else(|| m.name_u.clone())).map_or_else(|| format!("Master {id}"), |n| clip(&n));
         match self {
@@ -111,3 +119,10 @@ impl Place {
                 )
             }
             Place::Document => "Document".to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/sheetview/target/place/tests.rs"]
+mod tests;

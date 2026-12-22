@@ -2,32 +2,29 @@
 
 > **Last reviewed:** 2026-12-13
 
-The target is the reference app's desktop edition. The reference app was never taken apart: what it does comes from public documentation and public sample files, and the files DiaCraft writes are being tested by opening them in it, in LibreOffice Draw and in draw.io. This is the backlog: one row for each row of the feature inventories in `/` (`inventory-*.md`), with the inventory's area, feature name and priority, scored by what the code does on the date above. Feature rows are scored D (done), P (partial) or M (missing), and weighted P0, P1 or P2. The summary comes from `cargo xtask parity`: D counts 1, P counts a half, M counts 0, and a P0 weighs 3, a P1 2 and a P2 1.
+The target is the reference app's desktop edition. The reference app was never taken apart. What it does comes from public documentation and public sample files. The files DiaCraft writes are tested by opening them in the reference app, LibreOffice Draw and draw.io.
+
+This page is the backlog. It has one row for each row of the feature inventories in `/` (`inventory-*.md`), with the inventory's area, feature name and priority. Each row is scored by what the code does on the date above.
 
 **How a row is scored.**
 
-* **D**: an engine command does what the row's grade says and, for a feature a person uses in the window, a window control or a key sends it. A dialog or a second key that is only another way to the same function may be missing; a part of the behaviour the grade names may not.
-* **P**: part of it. [`parity-evidence.md`](parity-evidence.md) says what is missing, in a line: the engine has it and the window does not wire it (engine only), the window has the control and the engine lacks the behaviour, or a named part of the behaviour is absent.
-* **M**: otherwise. A P2 row is M unless the evidence page says more.
-* The window's clipboard, group and stencil controls were wired in gap U20, after a change had left them drawn and quiet, and their rows kept the scores they had when they counted as engine only (P) until the rows were read again on 2026-11-21. Cut, copy and paste, Duplicate by Ctrl-drag and Nested groups are D. Group and ungroup and Open a stencil from More Shapes are D from the Size & Position pane sizes a group, and More Shapes opens every built-in stencil. The More Shapes entry also closes a checked stencil and opens it again, and the menu stays open after each choice, with a dot on each category and folder that holds an open stencil. Duplicate command and Copy shapes between pages and files stay P, for the parts the evidence page names.
-* Drawing what an opened file holds (themes, background pages, layers, pictures) belongs to the viewer and is not a row; a row that asks for the act (apply a theme, assign a layer, insert a picture) is scored on that act.
+* **D** (done): an engine command does what the row's grade says. For a feature a person uses in the window, a window control or a key sends it. A dialog or a second key that is only another way to the same function may be missing; a part of the behaviour the grade names may not.
+* **P** (partial): part of it. [`parity-evidence.md`](parity-evidence.md) says what is missing: the window does not send the engine's command (engine only), the engine lacks the behaviour of a window control, or a named part of the behaviour is absent.
+* **M** (missing): otherwise. A P2 row is M unless the evidence page says more.
+* Drawing what an opened file holds (themes, background pages, layers, pictures) belongs to the viewer and is not a row. A row that asks for the act (apply a theme, assign a layer, insert a picture) is scored on that act.
 * Scores err low. A row is D only for what is there and works, not for a menu item that exists.
-* **Out of scope by policy** ([roadmap](roadmap.md#out-of-scope-by-policy)): running VBA, the Visual Basic editor, recording VBA macros and COM add-ins stay M and are not planned; a file's VBA project is kept and never run.
+* **Out of scope by policy** ([roadmap](../ROADMAP.md#out-of-scope-by-policy)): running VBA, the Visual Basic editor, recording VBA macros and COM add-ins stay M and are not planned. A file's VBA project is kept and never run.
 
-**Numbers.** The counts and percentages below are **measured** (`cargo xtask parity` over the table). Each D, P or M is **estimated**: a reading of the command registry, the window's source and tests, and the docs on 2026-11-21, and not a test of each row. Evidence for the rows scored D or P is in [`parity-evidence.md`](parity-evidence.md).
+**Numbers.** D counts 1, P a half and M 0. A P0 row weighs 3, a P1 row 2 and a P2 row 1. The counts and percentages below are **measured**: `cargo xtask parity` computes them from the rows. Each D, P or M is **estimated**: a reading of the command registry, the window's source and tests, and the docs, not a test of each row. [`parity-evidence.md`](parity-evidence.md) gives the evidence for the rows scored D or P.
 
-The approved application icon is in the OS window decoration, with no duplicate in the app's top bar; the File Home cover remains. The **Backstage / Start screen** row is P: with Show New screen on launch on, DiaCraft starts on the Home page, which has recent drawings and a blank drawing but no template tiles; it is off at first, by the owner's choice, and DiaCraft starts on a blank drawing.
+**What some rows cover.**
 
-The first additional stencil batch (2026-11-12) moved the Gane-Sarson notation row from M to P. The rounded total then remained 20%; the roadmap and target summary were synchronized to that measured checklist value. A later reading (2026-11-21) moves five rows (Cut, copy and paste, Duplicate by Ctrl-drag, Nested groups and Show or hide guides to D, Automatic reroute on moving shapes to P) and the weighted figure from 19.96% to 20.18%, which still rounds to 20%, so those summaries stand.
+* The Common diagram formats row covers draw.io files: opening them, compressed or not, and saving and exporting them, as files and inside SVG and PNG pictures. [`file-format-parity.md`](file-format-parity.md) gives the detail.
+* The same row covers DOT, GraphML, BPMN 2.0 and Mermaid imports, which open as editable shapes and glued connectors. The feature inventories have no row for them.
+* Scene JSON import counts in that row too, as partial support, and changes no score. Its mapping and what is left are in [the evidence](parity-evidence.md#scene-json-import).
+* DiaCraft's own UML, BPMN, network and database stencils give shapes to the rows under Diagram kinds: UML, Networks and cloud, and Database diagrams, and to the BPMN rows under Flowcharts. A stencil alone makes none of those rows done. No row names C4.
 
-The accepted stencil presentation is a compact chooser, fixed square icon cards and name-only tooltips. The More Shapes and search checks cover all 41 original Embellishments. Its filter covers only the current stencil, and Enter in the box (or its magnifier) searches every stencil, which is what the Search for shapes row scores: that row and Quick Shapes are D, and Shape search options is P.
-
-**Scheduled next** (owner, 2026-11-25), after the 0.3 items, in the order the owner listed them ([roadmap](roadmap.md#current-focus)). All four are designed and under way (the roadmap's Current focus says what each has built), and each row keeps its score until the work that closes it lands:
-
-1. Connectors that route around shapes, and are routed again when a shape moves: under Connectors: Routing, Automatic reroute on moving shapes (P0, P, the one open P0 item) and Route around placeable shapes (P1, P). Text on a connector covers four native Text Block cases on straight and bent routes. Target moves, undo, redo and native reopen exercise position and directed angle. Pointer-event tests also drag the visible native label at its original size on both routes. In the align-and-return command replay, the free route recovers its centred bend and the hand-edited route recovers its displaced leg.
-2. The ShapeSheet window, with a command that sets any cell: the rows under ShapeSheet: Opening a sheet, Reading a sheet and Editing formulas (built the window's reading, its editing and its rows and sections, and they scored the rows they cover; Insert Function, Insert Cell Name, AutoComplete and reference by click stay M; built the commands that write rows and sections).
-3. The Common diagram formats row tracks opening draw.io files and their compressed form, and saving and exporting them, as files and inside SVG and PNG images, including upright connector labels and explicit rotation on plain and shaped child labels. Each page of such a file takes its measurement units from DiaCraft's own attribute, else from its paper size. The same row covers importing DOT graphs, GraphML graphs, BPMN 2.0 models and Mermaid flowcharts as editable shapes and glued connectors. The feature inventories have no row for these imports. A freshly imported draw.io connector's own label keeps its explicit placement relative to the route through a target move and a `.diacraft` reopen. The OpenDocument Graphics row covers a separate import rule. An untransformed page-level ODG connector label defaults to a rightward horizontal baseline through a target move and ODG reopen. On ODG export, one-sided padding keeps an upright label editable on a symmetric bend. Draw retained its +6.00 mm horizontal offset as the target moved. The synthetic ODG return test keeps the hand-edited middle leg and checks both the editable endpoint and rendered arrow tip against the moved target’s glue point. The same-format save tests check the unedited RGB-bearing ODG byte-for-byte, reopen its exact expression after editing another label, and check the source and destination bytes after rejecting a destructive edit. Kani checked row membership for one recorded shape and one unrecorded shape over every optional section and row index. Blink also confirmed both original ODG copies retained the line and fill expressions on reopen, with an external stroke edit taking precedence only on its own cell. [`file-format-parity.md`](file-format-parity.md). Scene JSON import is tracked in that row too, as partial import support: its mappings and what acceptance remains are in [the evidence](scene-json-import-evidence.md), and no inventory score changes from it. Review regressions additionally cover painted bounds, independent page colours, shared label edits, conflicting group hierarchies and image decoding budgets.
-4. DiaCraft's own UML, BPMN, C4, network and database stencils, drawn by the project with no copied art: they give shapes to the rows under Diagram kinds: UML, Networks and cloud and Database diagrams and to the BPMN rows under Diagram kinds: Flowcharts. Nineteen of those rows are partial since the network, UML, BPMN and database stencils were built (UMLCLASS, UMLSEQ, BPMN and ERD: the two network templates, nine UML rows, four BPMN rows and four database rows), beside the Gane-Sarson row, which was P before; a stencil alone makes none of those rows done, and no row names C4.
+What comes next, and in which order, is on the [roadmap](../ROADMAP.md#next-releases).
 
 <!-- SUMMARY -->
 **Weighted breadth parity: 60%** over 978 features.
@@ -35,8 +32,8 @@ The accepted stencil presentation is a compact chooser, fixed square icon cards 
 | Priority | Features | Done | Partial | Missing | Parity |
 |---|---|---|---|---|---|
 | P0 | 56 | 55 | 1 | 0 | 99% |
-| P1 | 296 | 185 | 89 | 22 | 78% |
-| P2 | 626 | 135 | 144 | 347 | 33% |
+| P1 | 296 | 186 | 88 | 22 | 78% |
+| P2 | 626 | 136 | 143 | 347 | 33% |
 
 | Area | Parity |
 |---|---|
@@ -48,7 +45,7 @@ The accepted stencil presentation is a compact chooser, fixed square icon cards 
 | Diagram kinds | 48% |
 | Data | 63% |
 | Process | 41% |
-| Automation | 11% |
+| Automation | 12% |
 | Review | 46% |
 | Backstage | 35% |
 | Cloud | 0% |
@@ -358,7 +355,7 @@ Open P0 items: Automatic reroute on moving shapes.
 | Shapes | Find text | P1 | P |
 | Shapes | Replace text | P1 | P |
 
-Text fields remain partial. The round-trip test `odg_fields_across.rs` verifies the date, clock and field formatting through VSDX and two ODG saves, and checks that a changed paragraph alignment is reported.
+Text fields stay partial. The round-trip test [`odg_fields_across.rs`](../integration-tests/crates/engine/it/io/formats/odgfile/odg_fields_across.rs) checks the date, clock and field formats through VSDX and two ODG saves. It also checks that a changed paragraph alignment is reported.
 
 ### Shapes: Callouts and containers
 
@@ -380,7 +377,7 @@ Text fields remain partial. The round-trip test `odg_fields_across.rs` verifies 
 | Shapes | Container heading position | P2 | P |
 | Shapes | List shapes | P2 | M |
 
-The partial grade for Container heading position includes the two OpenDocument heading directions and the authored text area in standard markup (F68). The original Draw check passed direction and failed word fit in all four cases. The area-only correction kept one word wholly within the outlined strip. A size-only probe on the full left recipe subsequently fitted both words within the teal by setting the size on the spans’ named text style. Setting it on the enclosing graphic style left the area-only result unchanged. In the final two drawings with the size on the span styles, Draw verified all four titles on one line inside the teal strip, in the intended direction, with each title independently editable.
+The partial grade for Container heading position covers the two OpenDocument heading directions and the text area in standard markup. The text size sits on the spans' named text style. In LibreOffice Draw, all four titles of the two test drawings read on one line inside the strip, in the intended direction, and each title can be edited on its own.
 
 ### Shapes: Pictures and inserted objects
 
@@ -449,9 +446,9 @@ The partial grade for Container heading position includes the two OpenDocument h
 | Connectors | Move shapes away on drop | P2 | M |
 | Connectors | Page spacing for routing | P2 | P |
 
-For Automatic reroute on moving shapes, the synthetic VSDX control moves a glued target and reopens the drawing. A local text angle follows the connector frame, a page-relative formula holds the page angle and the bare-zero control becomes upright. Kani checked which imported angle cells reach the automatic angle rule for every finite pair of local and shape angles and all four flip configurations. [Format evidence](file-format-parity.md)
+For Automatic reroute on moving shapes, a generated VSDX test file moves a glued target and reopens the drawing. A local text angle follows the connector, a page-relative formula keeps the page angle, and a bare zero turns upright. A Kani proof covers which imported angle cells reach the automatic angle rule, for every finite pair of angles and all four flips. [Format evidence](file-format-parity.md#connector-labels)
 
-On VSDX export, two Windows trials of a retained bend kept the displaced label’s directed baseline and text-block offset as the glued target moved. The writer regression exercises Save As and reopen. Kani checked the export selector with eight independently varied cells, including guarded text width, authored rotation and swapped local-pin formulas. [N5 measurements and scope](file-format-parity.md#vsdx-label-on-a-retained-bend)
+On VSDX export, a label moved off a kept bend keeps its baseline and text-block offset as the glued target moves, in two trials on Windows. A test covers Save As and reopen, and a Kani proof covers the export selector over eight varied cells. [Measurements and scope](file-format-parity.md#vsdx-label-on-a-retained-bend)
 
 ### Connectors: Line jumps
 
@@ -635,13 +632,13 @@ On VSDX export, two Windows trials of a retained bend kept the displaced label�
 
 ### Diagram kinds: Starting from a template
 
-File, New setup can finish with an editable template page. The data-file organization chart rows record the completed employee import.
+The File view's `New` setup can finish with an editable template page. The rows of organization charts made from a data file record the completed employee import.
 
 | Area | Feature | Priority | Status |
 |---|---|---|---|
 | Diagram kinds | Start a drawing from a template | P0 | D |
 | Diagram kinds | Template opens its stencils | P0 | D |
-| Diagram kinds | Template sets page scale, size and orientation | P1 | P |
+| Diagram kinds | Template sets page scale, size and orientation | P1 | D |
 | Diagram kinds | Choose metric or US units when starting | P1 | D |
 | Diagram kinds | Browse templates by category | P1 | P |
 | Diagram kinds | Search for a template | P1 | D |
@@ -735,7 +732,11 @@ File, New setup can finish with an editable template page. The data-file organiz
 
 ### Diagram kinds: Organization charts
 
-Eleven families of org chart shapes (Outline, the 0.2.5 stencil, and ten more) give each position kind as a group, with a team frame, title blocks and three reporting lines; Change Style (the families' gallery, the reference's name) moves a chart to another family, on a page with no position too, and opens its stencil, each position keeping its centre in one undo step, Apply Style, and with its check item Apply Automatic Layouts to Shape Styles (checked at the start) lays the chart out again as a second step, Layout, as the reference does, and Change Position Type one position to another kind. A position may be a group of members (owner ruling 2026-11-29): the layout, the links, Insert Picture (on the group's frame member), the style families and the wizard work on it, and the commands take a member's ID. In the window the first click selects the group and a second click its member, and the Org Chart tab and the right-click menu serve the position either way. The employee wizard imports CSV, TSV and XLSX records by column index and attaches a connector for each supervisor link. The supported field choices are the employee key, supervisor, displayed name and title, and additional stored properties. Other source providers, pictures and manual pagination remain open.
+Eleven families of org chart shapes give each position kind as a group, with a team frame, title blocks and three reporting lines. Change Style moves a chart to another family, also on a page with no position, and opens its stencil. Each position keeps its centre, in one undo step. With Apply Automatic Layouts to Shape Styles checked, as it is at the start, a second step lays the chart out again.
+
+Change Position Type turns one position into another kind. A position may be a group of members. The layout, the links, Insert Picture on the group's frame member, the style families and the wizard work on it, and the commands take a member's ID. In the window, the first click selects the group and a second click its member. The Org Chart tab and the right-click menu serve the position either way.
+
+The employee wizard imports CSV, TSV and XLSX records by column index and glues a connector for each supervisor link. Its fields are the employee key, the supervisor, the shown name and title, and other stored properties. Other data sources, pictures and manual pagination are not built.
 
 | Area | Feature | Priority | Status |
 |---|---|---|---|
@@ -1216,7 +1217,7 @@ The Data bar graphic and Text callout graphic rows include the field-bound gauge
 
 | Area | Feature | Priority | Status |
 |---|---|---|---|
-| Automation | Program access to documents, pages and shapes | P2 | P |
+| Automation | Program access to documents, pages and shapes | P2 | D |
 | Automation | Run a command by id | P2 | D |
 | Automation | Events a program can subscribe to | P2 | M |
 | Automation | Events stored in a document | P2 | M |

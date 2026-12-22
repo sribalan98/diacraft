@@ -1,3 +1,10 @@
+//! The tips table.
+
+use std::collections::HashSet;
+
+use crate::{Code, MAX_DESCRIPTION_CHARS, MAX_KEYWORDS, MAX_TIPS_ROWS, Problem, report};
+
+use super::{rows, unescape};
 
 /// A tip's row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,4 +69,3 @@ fn tip(line: usize, columns: &[&str]) -> Result<Tip, (Code, String)> {
     }
     Ok(Tip { key: (*key).to_owned(), description, keywords: words, line })
 }
-

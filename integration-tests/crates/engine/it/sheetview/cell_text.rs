@@ -7,9 +7,9 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::json;
 
-use crate::connect_walkglue::page_xml;
+use crate::draw::connect::connectors::connect_walkglue::page_xml;
 use crate::run;
-use crate::stencil_open::Dir;
+use crate::stencil::store::stencil_open::Dir;
 
 /// The master of the vector: `Prop.Name` is `GUARD(SHAPETEXT(TheText))`, cached empty; or `SHAPETEXT(TheText)`, which a person's edit may write over.
 fn master(guarded: bool) -> MasterSpec {

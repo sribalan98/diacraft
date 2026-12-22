@@ -1,11 +1,11 @@
-//! The writer's carried work: what the reviews of left for it: (a tag that holds `svg:x` and an `x` in the W3C's SVG
-//! namespace moves cleanly), the words of a page change, and the memory a save counts for what a caller did to the model after the read (L2, whose
+//! The writer's carried work: what the reviews left for it: a tag that holds `svg:x` and an `x` in the W3C's SVG
+//! namespace moves cleanly), the words of a page change, and the memory a save counts for what a caller did to the model after the read (whose
 //! child-process case is in `write_memory.rs`).
 
 use diacraft_odg::WriteError;
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{move_by, num_of, open, open_bytes, part, real, shape_mut};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{move_by, num_of, open, open_bytes, part, real, shape_mut};
 
 #[test]
 fn a_tag_with_svg_x_and_an_x_in_the_w3c_namespace_moves_cleanly() {
@@ -100,7 +100,7 @@ fn what_a_model_has_grown_by_since_the_read_is_counted_from_the_model_itself() {
     assert!(work.grown_bytes >= 1_000 + 4 * 64 && work.grown_bytes < 1_000 + 4 * 64 + 100, "{}", work.grown_bytes);
 }
 
-/// Review LOW: the index a save gives carries the cost of the read with what the model grew by since taken in as items (the bytes it grew by over
+/// A review finding: the index a save gives carries the cost of the read with what the model grew by since taken in as items (the bytes it grew by over
 /// what the reader charges for an item), so that the next save's gate counts the model as it is. Not the growth times the charge.
 #[test]
 fn the_index_a_save_gives_counts_the_growth_of_the_model_in_items_at_what_the_reader_charges_for_one() {
@@ -122,6 +122,6 @@ fn the_index_a_save_gives_counts_the_growth_of_the_model_in_items_at_what_the_re
     )
     .unwrap();
     assert!(work.grown_bytes >= 99_000, "{}", work.grown_bytes);
-    // 64 bytes an item (the reader's charge; 54 before a change).
+    // 64 bytes an item (the reader's charge).
     assert_eq!(saved.index.read_cost().items - o.index.read_cost().items, work.grown_bytes / 64);
 }

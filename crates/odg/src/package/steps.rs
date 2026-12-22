@@ -1,13 +1,33 @@
+//! The entry, manifest and tree steps of a package read.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_container::Work;
+use diacraft_container::xml::{self, El, XmlError};
+use diacraft_container::zip::Archive;
+
+use super::{Capped, Inflate, Kind, Manifest, Part, Probed, TREE_PARTS, Warning, cross_check, holds_macro, inflate_parts};
+use crate::error::{LimitKind, OdgError};
+use crate::limits::Limits;
+
+pub(super) struct Loaded {
+    pub(super) parts: Vec<Part>,
+    pub(super) index: HashMap<String, usize>,
+    pub(super) rows: usize,
+    pub(super) kept_bytes: u64,
+    pub(super) damaged: Vec<String>,
+}
+
+type KeptTrees = Vec<(&'static str, Result<El, XmlError>)>;
+
+pub(super) fn read_entries(mut archive: Archive<'_>, probed: Probed, inflate: Inflate, limits: &Limits, work: &mut Work) -> Result<Loaded, OdgError> {
     let rows = archive.rows();
     let mut index = HashMap::with_capacity(archive.entries().len());
     for (i, entry) in archive.entries().iter().enumerate() {
         index.entry(entry.name.clone()).or_insert(i);
     }
+    let (data, kept) = inflate_parts(&mut archive, probed, &index, inflate, limits, work)?;
     let entries = archive.into_entries();
     let damaged: Vec<String> = kept.damaged.iter().filter_map(|&i| entries.get(i)).map(|e| e.name.clone()).collect();
     let parts: Vec<Part> = entries
@@ -15,6 +35,18 @@ use diacraft_container::Work;
         .zip(data)
         .map(|(entry, data)| Part { inflated: data.is_some() || entry.folder, entry, data: Arc::from(data.unwrap_or_default()) })
         .collect();
+    Ok(Loaded { parts, index, rows, kept_bytes: kept.bytes, damaged })
+}
+
+pub(super) fn check_package(
+    parts: &[Part],
+    index: &HashMap<String, usize>,
+    manifest: &Manifest,
+    limits: &Limits,
+    work: &mut Work,
+    warnings: &mut Vec<Warning>,
+) -> (bool, bool) {
+    let (incomplete, missing) = cross_check(parts, index, manifest, limits, work);
     for (capped, more) in [(incomplete, Kind::Incomplete), (missing, Kind::Missing)] {
         warnings.extend(capped.named);
         if capped.more > 0 {
@@ -37,6 +69,19 @@ use diacraft_container::Work;
     }
     let files = || parts.iter().filter(|p| !p.entry.folder).map(|p| p.entry.name.as_str());
     let signed = files().any(|name| name.strip_prefix("META-INF/").is_some_and(|rest| rest.contains("signatures")));
+    let has_macros = files().any(|name| name.starts_with("Basic/") || name.starts_with("Scripts/"));
+    (signed, has_macros)
+}
+
+pub(super) fn keep_trees(
+    parts: &[Part],
+    index: &HashMap<String, usize>,
+    trees: bool,
+    limits: &Limits,
+    work: &mut Work,
+    has_macros: &mut bool,
+    warnings: &mut Vec<Warning>,
+) -> Result<KeptTrees, OdgError> {
     let mut kept_trees = Vec::new();
     if trees {
         let mut parsed = 0u64;
@@ -48,8 +93,11 @@ use diacraft_container::Work;
             }
             let tree = xml::parse_counted(&part.data, &limits.container.xml, work);
             match &tree {
+                Ok(root) => *has_macros |= holds_macro(root),
                 Err(error) => warnings.push(Warning::PartNotScanned { part: name.to_owned(), class: error.class() }),
             }
             kept_trees.push((name, tree));
         }
     }
+    Ok(kept_trees)
+}

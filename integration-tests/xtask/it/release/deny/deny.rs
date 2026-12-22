@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 
 use xtask::ci::Outcome;
-use xtask::deny::{ADVISORY_ARGS, ADVISORY_OFFLINE_ARGS, ARGS, Run, advisory_gate, fetch_failed, gate};
+use xtask::release::deny::{ADVISORY_ARGS, ADVISORY_OFFLINE_ARGS, ARGS, Run, advisory_gate, fetch_failed, gate};
 
 const FETCH_ERROR: &str = "2026-11-21 23:52:14 [ERROR] failed to fetch advisory database https://github.com/RustSec/advisory-db with cli: failed to fetch latest changes: [\"-C\", \"/home/u/.cargo/advisory-dbs/advisory-db-3157b0e258782691\", \"fetch\", \"--depth=1\"]\nfatal: unable to access 'https://github.com/RustSec/advisory-db/': Failed to connect to github.com:443 after 3 ms: Could not connect to server\n";
 const VULNERABILITY: &str = "error[vulnerability]: Out-of-bounds Write in smallvec\n  ┌─ /w/Cargo.lock:12:1\n  │\n12 │ smallvec 1.6.0 registry+https://github.com/rust-lang/crates.io-index\n  │ ------------------------------------------------------------------- security vulnerability detected\n\nadvisories FAILED\n";
@@ -86,15 +86,15 @@ fn deny_toml_allows_only_the_intergrado_git_sources() {
             // The egui family, until a release holds the changes the fork carries.
             "https://github.com/intergrado/egui",
             // winit, the fork's branch with Finder document delivery, until a release holds the changes.
-            "https://github.com/intergrado/winit"
+            "https://github.com/intergrado/winit",
+            // AccessKit, egui's accessibility, with its Linux adapter on zbus 6, until an AccessKit release is.
+            "https://github.com/intergrado/accesskit",
+            // atspi, the Linux adapter's link to the desktop's accessibility bus, on zbus 6 until an atspi release is.
+            "https://github.com/intergrado/atspi"
         ]
     );
-    // The one licence outside the list is a certificate bundle's, for the one crate that brings it, and for nothing else.
-    assert!(
-        text.contains("[[licenses.exceptions]]\ncrate = \"webpki-root-certs\"\nallow = [\"CDLA-Permissive-2.0\"]"),
-        "the exception for webpki-root-certs is not as the policy gives it"
-    );
-    assert_eq!(text.matches("[[licenses.exceptions]]").count(), 1, "no other crate has a licence of its own");
+    // Every crate is held to the list: no crate has a licence of its own.
+    assert_eq!(text.matches("[[licenses.exceptions]]").count(), 0, "no crate has a licence of its own");
     assert!(text.contains("unknown-registry = \"deny\"") && text.contains("unknown-git = \"deny\""));
 }
 
@@ -135,23 +135,27 @@ fn the_gate_checks_advisories_in_a_run_of_its_own_so_that_a_failed_fetch_can_be_
 fn deny_toml_ignores_only_the_named_unmaintained_notices_each_with_a_dated_reason() {
     let found = ignored(&deny_toml());
     let ids: Vec<&str> = found.iter().map(|(id, _)| id.as_str()).collect();
-    assert_eq!(
-        ids,
-        [
-            // The three zbus crates, through egui's accessibility (Linux screen readers).
-            "RUSTSEC-2026-0370",
-            "RUSTSEC-2026-0371",
-            "RUSTSEC-2026-0372",
-            // `proc-macro-error`, through the print fork (Windows only).
-            "RUSTSEC-2024-0370",
-            // `chrono`: DiaCraft's own code uses jiff; the one left in the lock is a build dependency of the print fork's winprint (Windows).
-            "RUSTSEC-2026-0543",
-        ]
-    );
+    assert!(ids.is_empty(), "a notice the gate lets through is named here, with why and the day it was read: {ids:?}");
     for (id, reason) in &found {
-        assert!(reason.starts_with("2026-11-21: "), "{id}: the reason names the day it was read: {reason}");
+        let day = reason.split_once(": ").map_or("", |(day, _)| day);
+        assert!(day.len() == 10 && day.bytes().all(|b| b.is_ascii_digit() || b == b'-'), "{id}: the reason names the day it was read: {reason}");
         assert!(reason.len() > 60, "{id}: the reason says what blocks the fix: {reason}");
     }
+}
+
+/// DiaCraft and craft-libs write dates with jiff (craft-i18n and craft-pdf included), so chrono is in no build, and its notice
+/// (unmaintained, RUSTSEC-2026-0543) is not ignored either.
+#[test]
+fn chrono_is_neither_in_the_lock_nor_ignored() {
+    let found = ignored(&deny_toml());
+    assert!(found.iter().all(|(id, _)| id != "RUSTSEC-2026-0543"), "{found:?}");
+    let lock = std::fs::read_to_string(xtask::root().join("Cargo.lock")).unwrap();
+    let lock: toml::Table = lock.parse().expect("Cargo.lock is TOML");
+    let packages = lock.get("package").and_then(toml::Value::as_array).expect("Cargo.lock has [[package]] entries");
+    assert!(
+        packages.iter().all(|p| p.get("name").and_then(toml::Value::as_str) != Some("chrono")),
+        "chrono is in Cargo.lock, but DiaCraft and craft-libs write dates with jiff"
+    );
 }
 
 /// A new unmaintained or unsound crate, direct or not, is a failure to look at: the defaults leave transitive unsound ones as notes.

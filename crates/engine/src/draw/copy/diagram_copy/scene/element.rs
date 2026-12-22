@@ -38,11 +38,12 @@ struct Glued {
     begin: bool,
     /// What it is glued to, `None` for what no element is made of.
     to: Option<(Key, bool)>,
+}
+
 impl Common {
     fn next(&mut self) -> Of {
         Of { kept: std::mem::take(&mut self.kept), ..self.of.clone() }
     }
-}
 }
 
 impl<'d> Mapper<'_, 'd> {

@@ -2,7 +2,7 @@
 //! vertices, handles, outlines, intersections), the strength between them, the switches, `InhibitSnap`, drawing scale, and what a query costs.
 //!
 //! Lengths are paper inches, as the commands and the window use them. A page built here has its cells in drawing units, as a file's does.
-
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 use diacraft_doc::{Document, RowKey, ShapeType};
 use diacraft_engine::draw::{DropInfo, connection_points, connection_points_within, drop_shape};
 use diacraft_engine::snap::guides::add_guide;
@@ -36,7 +36,6 @@ struct Scale {
 /// A small generator (xorshift), so that the same run is the same run.
 struct Rng(u64);
 
-    /// A number in `[lo, hi)`.
 impl Scale {
     fn k(&self) -> f64 {
         self.drawing / self.paper
@@ -50,6 +49,8 @@ impl Rng {
         self.0 ^= self.0 << 17;
         self.0
     }
+    /// A number in `[lo, hi)`.
+    #[expect(clippy::cast_precision_loss, reason = "a right-shifted generator word and 2^53 are exact in f64")]
     fn between(&mut self, lo: f64, hi: f64) -> f64 {
         lo + (self.next() >> 11) as f64 / (1u64 << 53) as f64 * (hi - lo)
     }
@@ -57,6 +58,8 @@ impl Rng {
     fn flag(&mut self) -> bool {
         self.next() & 1 == 1
     }
+}
+
 /// A page of `paper` inches at `scale`, holding `shapes`, each `(id, centre x, centre y, width, height)` in **paper** inches (the cells are in drawing
 /// units, so each is multiplied by `k`).
 fn page_of(paper: (f64, f64), scale: &Scale, shapes: &[(u32, f64, f64, f64, f64)]) -> Document {
@@ -86,7 +89,7 @@ fn plain_page(shapes: &[(u32, f64, f64, f64, f64)]) -> Document {
 }
 
 /// Settings with only the named options on. **The grid and the ruler reach as far as a strength goes** (999 pixels, the most), so that these tests, which are about where the lines
-/// are and which kind outranks which, find the nearest line as they did when the two pulled from any distance; the reach itself is `snap_strength.rs`'s.
+/// are and which kind outranks which, find the nearest line because the grid and the ruler reach that far; the reach itself is `snap_strength.rs`'s.
 fn only(f: impl FnOnce(&mut SnapSettings)) -> SnapSettings {
     let strength = Strength { grid: STRENGTH_MAX, ruler: STRENGTH_MAX, ..Strength::default() };
     let mut s = SnapSettings { snap: true, glue: true, strength, ..SnapSettings::none() };
@@ -213,7 +216,7 @@ fn a_box_is_pulled_by_whichever_of_its_edges_and_middle_is_nearest_a_line() {
 #[test]
 fn the_rulers_subdivisions_are_a_target_of_their_own() {
     let doc = plain_page(&[]);
-    // Ruler only, in decimal inches at 96 points to an inch: a tenth apart (both inch forms counted eighths before).
+    // Ruler only, in decimal inches at 96 points to an inch: a tenth apart.
     let out = snap_point(&doc, &only(|s| s.ruler = true), (1.06, 1.07), Use::Place, &[]);
     let (x, y) = out.apply((1.06, 1.07));
     assert!(near(x, 1.1) && near(y, 1.1), "{x} {y}");
@@ -358,8 +361,8 @@ fn the_shapes_that_move_are_not_targets_and_edges_between_different_sizes_align(
     let out = snap_box(&doc, &settings, r, &[]);
     assert!(near(out.dx, -0.02), "any other shape, the same box: {out:?}");
     // The large shape's top (4.0) and the small shape's top (3.75) are different heights; a box whose top is 3.78 aligns to the small one's.
-    // (row 12, R35: a box lines up with shapes anywhere on the page, so the large shape, 3 inches off, is a target now: the box's bottom was on the
-    // large shape's bottom line (3.0) and took it. Its bottom is at 3.3 now, 0.3 off every line.)
+    // (row 12, R35: a box lines up with shapes anywhere on the page, so the large shape, 3 inches off, is a target too: were the box's bottom on the
+    // large shape's bottom line (3.0) it would take it; its bottom is at 3.3, 0.3 off every line.)
     let out = snap_box(&doc, &settings, Rect { x0: 7.0, y0: 3.3, x1: 8.0, y1: 3.78 }, &[]);
     assert!(near(out.dy, -0.03), "{out:?}");
     assert_eq!(out.hits.iter().find(|h| h.axis == Some(Axis::Y)).and_then(|h| h.shape), Some(2));
@@ -566,7 +569,7 @@ fn a_query_costs_the_shapes_near_it_whatever_the_page_holds() {
             "a snap on a page of {n} shapes: the index read {} of {} shapes, the query looked at {} and took {} as candidates; {} top-level shapes scanned for guides",
             index.read, index.total, out.examined, out.candidates, page.scanned
         );
-        // Measured 234 and 180 (the library counts the shapes of each window it reads, and alignment no longer reads one); was 4 * 64 on three windows.
+        // Measured 234 and 180: the library counts the shapes of each window it reads, and alignment reads none.
         assert!(out.examined <= 4 * 64, "a query looked at {} shapes on a page of {n}", out.examined);
         // A second query reads no shape again: the index is the page's.
         let before = index.read;
@@ -671,7 +674,7 @@ fn hostile_pages_and_shapes_snap_without_a_panic() {
     assert!(near(out.dx, -0.02) && near(out.dy, 0.02), "{out:?}");
 }
 
-// ------------------------------------------------------------------------------------------------------------------ cost, round 1 (H1, M3)
+// ------------------------------------------------------------------------------------------------------------------ cost
 
 /// A master of one shape that holds `rows` rows in each of a `Geometry` section and a `Connection` section, and `n` instances of it stacked on one place:
 /// the box 4.5 to 5.5 across and 3.5 to 4.5 up. Read with every row of every instance merged, 64 instances of 100,000 rows are 12.8 million rows.
@@ -709,8 +712,8 @@ fn stacked_instances_of(master_shape: ShapeBuilder, n: u32, side: f64, kind: Sha
     }
     DocBuilder::new().master(1, MasterBuilder::new().shape(master_shape)).page(1, page).build()
 }
-
 /// `NURBS(...)` of `tuples` control points along a gentle curve, degree 3.
+#[expect(clippy::cast_precision_loss, reason = "a constructor's tuple count is small, exact in f64")]
 fn nurbs_text(tuples: usize) -> String {
     let mut text = format!("NURBS({}, 3, 1, 1", tuples + 3);
     for i in 0..tuples {
@@ -719,8 +722,8 @@ fn nurbs_text(tuples: usize) -> String {
     text.push(')');
     text
 }
-
 /// `POLYLINE(...)` of `points` vertices.
+#[expect(clippy::cast_precision_loss, reason = "a polyline's point count is small, exact in f64")]
 fn polyline_text(points: usize) -> String {
     let mut text = String::from("POLYLINE(1, 1");
     for i in 0..points {
@@ -774,7 +777,7 @@ fn every_shape_target() -> SnapSettings {
 #[test]
 fn sixty_four_stacked_instances_of_a_master_of_100000_rows_merge_no_row_to_snap_to_them() {
     // A section's rows are counted over the shape, its master and the styles before any is merged, and a section past the cap is
-    // not read. 64 instances of a master of 100,000 rows in each of two sections were 12.8 million rows for one query.
+    // not read. 64 instances of a master of 100,000 rows in each of two sections would be 12.8 million rows for one query.
     let doc = instances_of_a_big_master(64, 100_000, ShapeType::Shape);
     diacraft_doc::work::reset();
     let page = SnapPage::read(&doc, 1).unwrap();
@@ -797,7 +800,7 @@ fn sixty_four_stacked_instances_of_a_master_of_100000_rows_merge_no_row_to_snap_
             out.points,
             diacraft_doc::work::rows_merged()
         );
-        // Measured 320 over the call's library queries (the engine's budgets are the call's, summed); was 4 * 64 on three windows.
+        // Measured 320 over the call's library queries (the engine's budgets are the call's, summed).
         assert!(out.visited <= MAX_GATHERS * MAX_VISITS && out.examined <= 5 * 64 && out.points <= MAX_TARGET_POINTS, "{what}: {out:?}");
     }
     // Nothing was merged: the counts of the raw rows say the sections are too big, before any is.
@@ -805,10 +808,10 @@ fn sixty_four_stacked_instances_of_a_master_of_100000_rows_merge_no_row_to_snap_
     assert_eq!(merged, 0, "the snaps merged {merged} rows");
     let _ = page;
 }
-
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "MAX_GUIDES and 500 guides fit u32")]
 fn guides_past_the_cap_that_are_instances_of_a_big_master_cost_nothing() {
-    // H1: the cap comes before the read of a guide, and a guide's section of many rows is skipped before any row is merged.
+    // The cap comes before the read of a guide, and a guide's section of many rows is skipped before any row is merged.
     let doc = instances_of_a_big_master(MAX_GUIDES as u32 + 500, 100_000, ShapeType::Guide);
     diacraft_doc::work::reset();
     let page = SnapPage::read(&doc, 1).unwrap();
@@ -848,7 +851,7 @@ fn box_query_over(shapes: &[(u32, f64, f64, f64, f64)], settings: &SnapSettings)
 
 #[test]
 fn the_cost_of_a_query_is_the_caps_on_a_page_of_many_shapes_over_one_spot() {
-    // On the reviewer's layout: 2,500 tiny shapes and 2,500 squares 3.9 inches wide, all over one spot; and 5,000 stacked.
+    // 2,500 tiny shapes and 2,500 squares 3.9 inches wide, all over one spot; and 5,000 stacked.
     let settings = every_shape_target();
     let mut tiny_and_big: Vec<(u32, f64, f64, f64, f64)> = (0..2_500).map(|i| (i + 1, 5.0, 4.0, 0.01, 0.01)).collect();
     tiny_and_big.extend((0..2_500).map(|i| (2_501 + i, 5.0, 4.0, 3.9, 3.9)));
@@ -860,8 +863,8 @@ fn the_cost_of_a_query_is_the_caps_on_a_page_of_many_shapes_over_one_spot() {
             out.visited, out.examined, out.candidates, out.points, out.truncated
         );
         assert!(out.visited <= MAX_GATHERS * MAX_VISITS, "{what}: visited {}", out.visited);
-        // Measured 20,480 visits (five windows of 4,096) and 64 candidates, summed over the call's library queries. The alignment pulls from 13 points
-        // now (it was 6), so this box, 0.12 inch past an edge, is pulled on one axis and the other is asked alone: measured 49,152 (twelve windows), at most the call's three library
+        // Measured 20,480 visits (five windows of 4,096) and 64 candidates, summed over the call's library queries. The alignment pulls from 13 points,
+        // so this box, 0.12 inch past an edge, is pulled on one axis and the other is asked alone: measured 49,152 (twelve windows), at most the call's three library
         // queries of five windows each.
         assert!(out.visited <= MAX_LIBRARY_QUERIES * 5 * MAX_VISITS, "{what}: visited {}", out.visited);
         // The candidates are counted for each window gathered (at most MAX_CANDIDATES each) and summed over the call's queries: measured 64 once, and 256 (two queries of 128).
@@ -878,12 +881,12 @@ fn the_cap_sets_the_cut_and_a_few_shapes_over_a_spot_are_all_looked_at() {
     let out = box_query_over(&shapes, &every_shape_target());
     assert!(!out.truncated, "{out:?}");
     // Measured 192: the library reads a window again to check a place and for its marks, and a box is asked on each axis alone (up to three library
-    // queries to a call), so eight stacked boxes are 24 entries each, not 16. The alignment pulls from 13 points now (it was 6): this box is 0.12 inch (11.5
+    // queries to a call), so eight stacked boxes are 24 entries each, not 16. The alignment pulls from 13 points: this box is 0.12 inch (11.5
     // points) past the edge of the boxes, so it is pulled on x and the other axis is asked alone: measured 336, 42 entries each.
     assert!(out.visited >= 8 && out.visited <= 8 * 48, "{out:?}");
 }
 
-// ------------------------------------------------------------------------------------------------------------------ a box and its points (M4)
+// ------------------------------------------------------------------------------------------------------------------ a box and its points
 
 /// A rectangle at (4, 4): its corner at the upper right, and its size.
 fn rectangle_at_4_4() -> (Document, DropInfo, (f64, f64)) {
@@ -1127,8 +1130,8 @@ fn master_at_the_caps(sections: u32, rows: u32, connections: u32) -> ShapeBuilde
 
 #[test]
 fn at_the_caps_a_query_merges_no_more_rows_than_its_budget_whatever_the_shapes_hold() {
-    // Every cap was met by every shape (8 sections of 400 rows, 256 connection points), and the budget was charged after the rows
-    // were merged: 64 instances merged 67,584 rows for one query. Now the rows are counted over the layers and charged before they are merged.
+    // Every cap is met by every shape (8 sections of 400 rows, 256 connection points); the rows are counted over the layers and charged before
+    // they are merged, so 64 instances merge no 67,584 rows for one query.
     let doc = stacked_instances_of(master_at_the_caps(8, 400, 256), 64, 1.0, ShapeType::Shape);
     let settings = every_shape_target();
     let budget = (MAX_BUILD_POINTS + MAX_CONNECTION_ROWS_PER_QUERY) as u64;
@@ -1149,12 +1152,12 @@ fn at_the_caps_a_query_merges_no_more_rows_than_its_budget_whatever_the_shapes_h
         assert!(out.visited <= MAX_GATHERS * MAX_VISITS, "{what}");
     }
 }
-
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "MAX_GUIDES is 1,000 guides, so the count fits u32")]
 fn a_master_of_8000_sections_is_not_listed_for_the_guides_or_the_shapes_that_inherit_it() {
-    // `effective_sections` merged every `Geometry` section of every layer before the first four or eight were taken: 1,000 guides
-    // of a master of 8,000 one-row sections were a second for each page read. The sections are counted over the layers first, and a shape with more than a few
-    // dozen is not listed.
+    // `effective_sections` counts the sections over the layers first, so a shape with more than a few dozen is not listed; merging every
+    // `Geometry` section of every layer before the first four or eight were taken would make 1,000 guides of a master of 8,000 one-row sections
+    // take a second for each page read.
     let many_sections = || {
         let mut m = ShapeBuilder::new(1).cell("Width", "1").cell("Height", "1").cell("LocPinX", "0.5").cell("LocPinY", "0.5");
         for s in 0..8_000u32 {
@@ -1182,7 +1185,7 @@ fn a_master_of_8000_sections_is_not_listed_for_the_guides_or_the_shapes_that_inh
     assert_eq!(diacraft_doc::work::sections_merged(), 0, "{out:?}");
     assert_eq!((out.outline.built, out.outline.rows), (0, 0), "{out:?}");
     assert!(out.outline.left_out >= 1 && out.truncated, "{out:?}");
-    // A shape with a few sections is listed as before (the cap is of the sections a sheet holds, not a reading of them).
+    // A shape with a few sections is listed (the cap is of the sections a sheet holds, not a reading of them).
     let few = stacked_instances_of(master_at_the_caps(8, 3, 0), 2, 1.0, ShapeType::Shape);
     diacraft_doc::work::reset();
     let out = snap_point(&few, &every_shape_target(), (5.54, 4.53), Use::Connect, &[]);
@@ -1191,8 +1194,8 @@ fn a_master_of_8000_sections_is_not_listed_for_the_guides_or_the_shapes_that_inh
 
 #[test]
 fn the_curves_near_the_pointer_are_charged_to_one_total_the_query_does_not_pass() {
-    // L-a: the estimate of the pieces a call may flatten was a cap of its own, so a query overshot the query's by about a half:
-    // 19,206 pieces against 16,384. The call is now given what is left of the query's.
+    // The estimate of the pieces a call may flatten is given what is left of the query's, not a cap of its own that lets a query overshoot
+    // by about a half: 19,206 pieces against 16,384.
     for (label, r) in [("r = 2900", 2900.0f64), ("r = 100", 100.0)] {
         let mut m = ShapeBuilder::new(1).cell("Width", "1").cell("Height", "1").cell("LocPinX", "0.5").cell("LocPinY", "0.5");
         for s in 0..8u32 {
@@ -1241,8 +1244,6 @@ fn measure_the_index_and_a_query() {
     }
     let each = t.elapsed() / 100;
     eprintln!("page read {read:?}; first query (builds the index) {first:?}; each later query {each:?}");
-}
-
 }
 
 #[test]

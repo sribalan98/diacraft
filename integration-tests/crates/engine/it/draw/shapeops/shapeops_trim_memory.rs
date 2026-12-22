@@ -10,8 +10,8 @@ use std::process::Command;
 
 use serde_json::json;
 
-use crate::shapeops::{ids, line, session_with};
-use crate::shapeops_join_trim_hostile::comb;
+use crate::draw::shapeops::shapeops::{ids, line, session_with};
+use crate::draw::shapeops::shapeops_join_trim_hostile::comb;
 
 /// The address space the child may take, in KiB: the engine's own tests of memory take 3,000,000.
 const LIMIT_KIB: u64 = 3_000_000;
@@ -61,7 +61,8 @@ fn child() {
 /// Runs the child's `scenario` under `ulimit -v`: whether it ended well, and what it printed.
 fn run_child(scenario: &str) -> (bool, String) {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {LIMIT_KIB} && exec \"$0\" --exact shapeops_trim_memory::child --ignored --nocapture --test-threads=1");
+    let script =
+        format!("ulimit -v {LIMIT_KIB} && exec \"$0\" --exact draw::shapeops::shapeops_trim_memory::child --ignored --nocapture --test-threads=1");
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
     if !out.status.success() {

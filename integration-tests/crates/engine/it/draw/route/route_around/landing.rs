@@ -5,7 +5,7 @@ use diacraft_engine::Session;
 use serde_json::json;
 
 use super::{box_of, enters, number_or_zero};
-use crate::edit::{doc, drop_shape, id_of, route};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, route};
 use crate::{blank_session, check_session, run};
 
 type P = (f64, f64);

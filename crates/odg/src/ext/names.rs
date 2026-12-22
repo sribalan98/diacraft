@@ -1,29 +1,9 @@
-//! The names of DiaCraft's extension in a drawing (the proposal): every one is an `NCName` in
-//! the namespace `urn:app.diacraft:extension`.
+//! The names of DiaCraft's extension in a drawing: each an `NCName` in the namespace [`URN`], on the `style:graphic-properties` of a shape's own
+//! automatic style (`docs/diacraft-format.md` 7.3 lists them all).
 //!
-//! **A tier-2 attribute's name is one of these** (the local name, on the `style:graphic-properties` of a shape's own automatic style):
-//!
-//! | Local name | Holds |
-//! |---|---|
-//! | `version` | `1`: written with any of the others |
-//! | `id` | the shape's `ID` |
-//! | `links`, `filled`, `glue`, `face`, `text-end` | what gives each; this crate reads `links` and keeps the others |
-//! | `name`, `name-u` | the shape's `Name` and `NameU`, when they are not what `draw:name` gives both |
-//! | `master`, `master-shape` | the shape's `Master` and `MasterShape` |
-//! | `cells` | the cells of the shape's own sheet that the reader would not rebuild: one `Sheet` fragment (XML text) of `Cell` elements |
-//! | `s-<name>` or `s-<name>-<ix>` | one section the reader would not rebuild, whole: one `Sheet` fragment of one `Section` element, `<name>` its `N` and `<ix>` its `IX` (a `Geometry` section) |
-//! | `text` | the shape's whole text: one `Text` fragment, its characters and its `cp`, `pp`, `tp` and `fld` markers |
-//! | `vsdx` | the shape's VSDX data that no ODF attribute says (its attributes and elements, `Data1` to `Data3`, its deleted flag, its kind, its slots): one `shape` fragment of the whole-model codec, with no cell in it (`shell.rs`) |
-//! | `foreign` | the shape's foreign data beyond its picture: one `shape` fragment that holds only it |
-//! | `markup` | what the element a stand-in custom shape was written for held and a custom shape takes nowhere: one `shape` fragment that holds only the attributes and children, in the `.odg` side of its slot |
-//! | `connects` | the glue of an end glued to a connector or a line, which is written free: up to two space-separated tokens, `b` or `e` for the end, the glued shape's `ID`, the part of that shape and of the end's cell, the target's cell name escaped, and the place the end was written at in millionths of an inch (y up), each as `<end><shape>:<part>:<part>:<cell>:<x>:<y>` (`_` for no part) |
-//! | `inherited-extrusion` | the record of an extrusion made from values the shape takes from its theme, master or style sheet (`shape-effects.md`): `1`, six fingerprints (on, depth, turn, colour, light, material) and the bevel heights in the depth, in points |
-//! | `gone` | what the reader would rebuild and the model lacks: space-separated `c.<name>` (a cell), `s.<name>.<ix>` (a section; `_` for no `IX`), `name`, `name-u`, `text` |
-//! | `fp-text`, `fp-format`, `fp-vsdx`, `fp-foreign`, `fp-name`, `fp-master`, `fp-s-<name>[-<ix>]`, `fp-c-<name>` | the fingerprint of the native outputs the item of that key determined (`fingerprint.rs`, tier 3): 16 lowercase hexadecimal digits. Any other `fp-` name is a newer build's: read as nothing, kept as it is |
-//!
-//! `<name>` is the cell's or section's name **escaped as an `NCName`**: a letter or digit stands for itself and any other byte of its UTF-8 is `_`
-//! and two upper-case hexadecimal digits (so `_` itself is `_5F`, a `.` is `_2E`), which makes every escaped name a run of letters, digits and
-//! `_`, and leaves `-` and `.` free to separate.
+//! A cell's or a section's name in an attribute's name is escaped as an `NCName` ([`escape`]), and a `gone` token names what the reader would rebuild
+//! and the model lacks ([`Gone`]). The writer owns the names [`owned`] lists. A name of the namespace this build does not know, an `fp-` name of a
+//! newer build's included, is read as nothing and kept as it is.
 
 use diacraft_doc::SectionKey;
 
@@ -70,7 +50,8 @@ pub(crate) const VERSION_ATTR: &str = "version";
 /// no row's, so the reader holds it as written and makes no cell of it. A style of another program has none.
 pub(crate) const DEFAULT_SIZE_ATTR: &str = "default-size";
 
-/// A name escaped as an `NCName` (see the module documentation).
+const HEX: &[u8; 16] = b"0123456789ABCDEF";
+
 /// What one token of `gone` names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Gone {
@@ -139,6 +120,9 @@ pub(crate) fn owned(local: &str) -> bool {
         || super::fingerprint::Key::parse(local).is_some()
 }
 
+/// A name escaped as an `NCName`: an ASCII letter or digit stands for itself, and any other byte of its UTF-8 is `_` and two
+/// upper-case hexadecimal digits (`_` itself is `_5F`, a `.` is `_2E`). An escaped name is a run of letters, digits and `_`, which leaves `-` and `.`
+/// free to separate.
 pub(crate) fn escape(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for b in name.bytes() {
@@ -152,8 +136,6 @@ pub(crate) fn escape(name: &str) -> String {
     }
     out
 }
-
-const HEX: &[u8; 16] = b"0123456789ABCDEF";
 
 /// The name `escape` made `text` from, or `None` for text that is not an escaped name.
 pub(crate) fn unescape(text: &str) -> Option<String> {
@@ -207,5 +189,5 @@ fn canonical(text: &str) -> Option<u32> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/odg/src/ext/names/tests.rs"]
+mod tests;

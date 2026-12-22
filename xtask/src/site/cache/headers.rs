@@ -1,5 +1,11 @@
+//! The rules of a `_headers` file.
+
+use super::{Pattern, Resolved};
+
 /// What Pages accepts in `_headers` (its documentation, "Headers"): up to 100 rules, and 2,000 characters in a line.
 const MAX_RULES: usize = 100;
+
+const MAX_LINE: usize = 2000;
 
 /// One line under a pattern.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -16,6 +22,14 @@ struct Rule {
 
 /// The rules of a `_headers` file.
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::site) struct Headers {
+    rules: Vec<Rule>,
+}
+
+impl Headers {
+    /// Reads the text of a `_headers` file. A rule for a host (`https://...`) is refused, and so is a value that refers to a placeholder or the splat
+    /// (`:name`, `:splat`): nothing here substitutes them, and nothing in the site's file uses them.
+    pub(in crate::site) fn parse(text: &str) -> Result<Headers, String> {
         let mut rules: Vec<Rule> = Vec::new();
         for (index, line) in text.lines().enumerate() {
             let at = index + 1;
@@ -64,6 +78,9 @@ struct Rule {
         Ok(Headers { rules })
     }
 
+    /// What Pages sends with `path`: every rule that matches, in the order of the file, each of its lines applied in order. A header that two rules
+    /// set is sent once, with the values joined by a comma, and `! Name` takes away what the rules before it added.
+    pub(in crate::site) fn resolve(&self, path: &str) -> Resolved {
         let mut sent = Resolved::new();
         for rule in self.rules.iter().filter(|rule| rule.pattern.matches(path)) {
             for op in &rule.ops {
@@ -83,4 +100,3 @@ struct Rule {
 fn header_name(name: &str) -> bool {
     !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || "!#$%&'*+-.^_`|~".contains(c))
 }
-

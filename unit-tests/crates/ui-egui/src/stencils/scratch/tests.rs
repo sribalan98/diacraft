@@ -1,3 +1,4 @@
+use super::super::{parse, runs_report};
 use super::*;
 
 /// A bundled stencil is listed as built in and its masters are a file's: each is dropped by the stencil's id, and its outline is read from a session that opened it by

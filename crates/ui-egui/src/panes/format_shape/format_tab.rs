@@ -1,5 +1,8 @@
+//! The tabs of the pane.
+
 /// The tabs of the pane.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum FormatTab {
     #[default]
     FillLine,
     Effects,

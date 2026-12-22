@@ -1,3 +1,8 @@
+use diacraft_engine::Session;
+use serde_json::json;
+
+use super::super::{edit_command, first_shape, target};
+use super::*;
 
 #[test]
 fn the_edits_are_the_commands_of_the_plans_table_with_its_numbers() {
@@ -27,4 +32,3 @@ fn the_target_of_an_edit_is_the_first_shape_of_the_first_page_that_has_one() {
     assert_eq!(target(doc, Edit::Kind(EditKind::Delete)), Some((first.0, Some(first.1))));
     assert_eq!(target(doc, Edit::Kind(EditKind::Add)), Some((first.0, Some(first.1))), "a new shape goes to the page of the first shape");
 }
-

@@ -1,25 +1,28 @@
-//! Paths as path brackets: each figure is an `EMR_MOVETOEX` to its start, runs of lines as `EMR_POLYLINETO` and runs of curves as
-//! `EMR_POLYBEZIERTO` (a quadratic raised to the cubic of the same shape), cut at the points a record may hold, and `EMR_CLOSEFIGURE` when the
-//! figure is closed. A figure that is only a start point is left out.
+//! Paths as path brackets: each figure an `EMR_MOVETOEX` to its start, runs of `EMR_POLYLINETO` and `EMR_POLYBEZIERTO` (a quadratic raised to its cubic), cut at the points a record holds, and `EMR_CLOSEFIGURE` when it is closed.
 //!
-//! A path is read twice: once to plan it (its box, its points, whether every coordinate is in range), without allocating, and once to write
-//! it. Both readings round the same numbers the same way.
+//! A path is read twice, once to plan it (its box, its points, whether every coordinate is in range) without allocating, and once to write it; both round the
+//! same numbers the same way. A figure that is only a start point is left out.
 //!
-//! **Outlines** ([`outline`]): the area a line covers, flattened to straight segments and rounded to whole twips, in fixed bytes:
-//! no repeated point and none on the line through its neighbours, each figure from its point of least y (then x), the largest figure
-//! clockwise on the page, and the figures in the order of their first points, so that the bytes do not hang on the order a library gives.
-//!
-//! **EMF+ paths** ([`floats`]) are the same figures as `f32` points in an item's units (pixels of the reference device for clips,
-//! inches or EMUs for items; from twips, not rounded), each with its type: a start, the end of a line, or a point of a cubic, the
-//! last point of a closed figure flagged.
+//! **Outlines** ([`outline`]): the area a line covers, flattened and rounded to whole twips, in fixed bytes (no repeated point and none on the line
+//! through its neighbours, each figure from its point of least y then x, the largest clockwise, the figures in the order of their first points), so that the
+//! bytes do not hang on the order a library gives. **EMF+ paths** ([`floats`]) are the same figures as `f32` points in an item's units,
+//! from twips and not rounded, each point with its type and the last point of a closed figure flagged.
+
+mod figure;
+mod plan;
+mod writer;
+
+pub(crate) use figure::Figure;
+pub(crate) use plan::Plan;
 
 use diacraft_sort::SharedSort as _;
 use kurbo::{Affine, BezPath, PathEl, Point};
 
-use crate::limits::{MAX_CURVE_POINTS, MAX_LINE_POINTS, MAX_TWIPS};
+use crate::limits::{MAX_LINE_POINTS, MAX_TWIPS};
 use crate::num::round_within;
 use crate::plus::{Floats, POINT_BEZIER, POINT_CLOSE, POINT_LINE, POINT_START, Unit};
 use crate::records::{Out, ty};
+use writer::Writer;
 
 /// One step of a figure, in whole twips.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,8 +49,6 @@ pub(crate) enum Outline {
     OutOfRange,
     /// More points than `cap` came of flattening it: the picture is refused in the words of the points cap.
     TooMany,
-}
-
 }
 
 /// The figures of `path` taken through `m` to twips and rounded, or `None` when a coordinate is left out.
@@ -155,7 +156,6 @@ pub(crate) fn walk(path: impl IntoIterator<Item = PathEl>, m: Affine, sink: &mut
     true
 }
 
-    fn grow(&mut self, p: [i32; 2]) {
 /// The plan of `path` through `m`, or `None` when it is left out (a coordinate out of range).
 pub(crate) fn plan(path: impl IntoIterator<Item = PathEl>, m: Affine) -> Option<Plan> {
     let mut plan = Plan { bbox: None, points: 0 };
@@ -175,25 +175,16 @@ pub(crate) fn plan(path: impl IntoIterator<Item = PathEl>, m: Affine) -> Option<
     ok.then_some(plan)
 }
 
-/// Writes the figures of a path, a run at a time.
-struct Writer<'a> {
-    out: &'a mut Out,
-    cur: [i32; 2],
-    curves: bool,
-    run: Vec<[i32; 2]>,
-}
-
-impl Writer<'_> {
-    fn flush(&mut self) {
-    fn step(&mut self, s: Step) {
 /// A point in twips as an EMF+ point in `unit`, as an `f32`, when it is in range, as [`walk`] takes it.
+// Holds a point to MAX_TWIPS.
+#[expect(clippy::cast_possible_truncation, reason = "rounded() checks the point is within MAX_TWIPS, inside f32's finite range")]
 fn float_point(q: Point, unit: Unit) -> Option<[f32; 2]> {
     rounded(q)?;
     Some([unit.of_twips(q.x) as f32, unit.of_twips(q.y) as f32])
 }
 
 /// The EMF+ points and types of `path` taken through `m` to twips, in `unit`, or `None` when a coordinate is left out
-/// As [`plan`]
+/// As [`plan`](fn@plan)
 /// leaves it out. A figure's start is `0x00`, a line's end `0x01`, each point of a cubic `0x03` (a quadratic raised to one,
 /// raises it); the last point of a closed figure has `0x80` added, and a closed figure whose last segment is a line back to its start leaves
 /// that point out, so the close draws that side. A figure that is only a start is left out.
@@ -527,10 +518,9 @@ pub(crate) fn of_figures(figures: &[Vec<[i32; 2]>]) -> BezPath {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../unit-tests/crates/emf/src/path/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/emf/src/path/kani_k10.rs"]
 mod kani_k10;

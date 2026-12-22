@@ -1,3 +1,9 @@
+//! The engine's sections of `config.toml`.
+
+use craft_settings::Settings;
+use serde::{Deserialize, Serialize};
+
+use super::{AutoCorrectPrefs, LanguagePrefs, Prefs, ProofingPrefs, ThemesPrefs};
 
 /// The engine's sections of `config.toml`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -22,6 +28,7 @@ impl EnginePrefs {
 
 impl Settings for EnginePrefs {
     const APP_ID: &'static str = "diacraft";
+    const SCHEMA_VERSION: u32 = crate::SCHEMA_VERSION;
 }
 
 impl Prefs for EnginePrefs {
@@ -33,4 +40,3 @@ impl Prefs for EnginePrefs {
         self
     }
 }
-

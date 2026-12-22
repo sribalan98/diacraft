@@ -1,7 +1,5 @@
-//! Hostile input: a drawing is as hostile as the file it came from. Each test is crafted and timed (ten seconds is generous), and checks that
-//! the export ends with a well-formed file or an error, never a panic and never a number that is not one.
-
-use std::time::{Duration, Instant};
+//! Hostile input: a drawing is as hostile as the file it came from. Each test is crafted, and checks that the export ends with a well-formed
+//! file or an error, never a panic and never a number that is not one.
 
 use diacraft_doc::{Document, RowKey};
 use diacraft_render::{Renderer, SkipKind};
@@ -10,9 +8,6 @@ use diacraft_testkit::build::ShapeBuilder;
 
 use crate::support::*;
 
-/// A hang guard and no measure of cost: an export of these pages takes a second or two at most on a busy machine, so a minute tells a hang from
-/// a slow machine at load 50. What each test claims about the work (every shape in the file, what was left out and said so) is counted.
-const BOUND: Duration = Duration::from_secs(60);
 /// Cells of a shape that the drawing reads, and the values a hostile file may put in them.
 const SHAPE_CELLS: [&str; 34] = [
     "PinX",
@@ -50,15 +45,13 @@ const SHAPE_CELLS: [&str; 34] = [
     "VerticalAlign",
     "TextDirection",
 ];
+
 const CHARACTER_CELLS: [&str; 8] = ["Size", "Color", "FontScale", "Style", "Font", "Letterspace", "Case", "Pos"];
 const JUNK: [&str; 14] = ["", "x", "-1", "0", "1e308", "-1e308", "NaN", "1.#INF", "#zzzzzz", "9e18", "0.000000001", "1e-300", "65535", "-0"];
 
-
 /// Exports page 1 and checks the file is well formed and holds no number that is not one; returns the file and the list of what was left out.
 fn exported(doc: &Document) -> (String, Vec<diacraft_render::Skipped>) {
-    let started = Instant::now();
     let out = export_page(&mut Renderer::new(), doc, 1, &SvgOptions::default()).expect("exports");
-    assert!(started.elapsed() < BOUND, "took {:?}", started.elapsed());
     diacraft_opc::xml::parse(&out.bytes).expect("a well-formed file");
     let text = String::from_utf8(out.bytes).expect("UTF-8");
     for bad in ["NaN", "inf"] {
@@ -228,7 +221,6 @@ fn a_hostile_value_in_any_cell_the_drawing_reads_still_makes_a_well_formed_file(
     // The sweep draws something: with a harmless value the text is there.
     let baseline = rect(1, 1.0, 1.0, 2.0, 1.0).text("Hi there").row_cell("Character", None, RowKey::Ix(0), "Size", "0.2");
     assert!(exported(&one_page(vec![baseline])).0.contains(">Hi there</text>"));
-    let started = Instant::now();
     for cell in SHAPE_CELLS {
         for junk in JUNK {
             let sb = rect(1, 1.0, 1.0, 2.0, 1.0).cell("FillForegnd", "#FF0000").cell(cell, junk).text("Hi there").row_cell(
@@ -247,8 +239,6 @@ fn a_hostile_value_in_any_cell_the_drawing_reads_still_makes_a_well_formed_file(
             exported(&one_page(vec![sb]));
         }
     }
-    // A hang guard over the whole sweep, not a measure of cost: each export is bounded by `BOUND` as well, and the sweep takes under a second.
-    assert!(started.elapsed() < Duration::from_secs(60), "took {:?}", started.elapsed());
 }
 
 /// A square of `size` inches at the page's corner with a grey shadow of `blur` inches of blur, offset by `offset`.

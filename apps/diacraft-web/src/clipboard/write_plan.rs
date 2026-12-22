@@ -1,3 +1,10 @@
+//! What a copy writes: the event's text and HTML, and the item of the asynchronous API.
+
+use diacraft_clipboard::{ClipboardError, Format, Written};
+use diacraft_ui_egui::system_clipboard::shapes_format;
+
+use super::Part;
+
 /// What a copy writes: the event's text and HTML, and the item of the asynchronous API.
 #[derive(Clone, Debug, Default)]
 pub struct WritePlan {
@@ -8,9 +15,11 @@ pub struct WritePlan {
     /// The parts of the item, in the order of the window's item.
     pub parts: Vec<Part>,
     /// The formats the event's data stands for: the text, the HTML, and the shapes by the HTML's mark.
+    pub(super) event_formats: Vec<Format>,
     /// The formats that could not be made, with why.
     pub left_out: Vec<(Format, ClipboardError)>,
     /// The formats of the window's item, in its order.
+    pub(super) order: Vec<Format>,
 }
 
 impl WritePlan {
@@ -50,4 +59,3 @@ impl WritePlan {
         Ok(Written { offered, left_out })
     }
 }
-

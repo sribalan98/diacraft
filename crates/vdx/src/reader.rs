@@ -52,6 +52,7 @@ const MASTER_ATTRIBUTES: [&str; 7] = ["BaseID", "MatchByName", "IconSize", "Prom
 
 /// The tables and the sheet the model writes before a header and footer.
 const AFTER_TABLES: u32 = 4;
+
 /// The state of one read.
 pub(crate) struct Reader<'l> {
     pub limits: &'l Limits,
@@ -67,7 +68,7 @@ pub(crate) struct Reader<'l> {
     pub masters: HashMap<u32, MasterShapes>,
     pub shapes_left: usize,
     /// The bytes all pictures and icons may still decode to.
-    pub binary_left: usize,
+    pub(crate) binary_left: usize,
     /// The pictures so far, which number their names.
     pub pictures: usize,
     /// The types of geometry rows, each text held once.
@@ -358,7 +359,7 @@ impl<'l> Reader<'l> {
         let mut sheet = None;
         let mut shapes = Vec::new();
         let mut connects = Vec::new();
-        let mut links: Vec<(&El, Scope)> = Vec::new();
+        let mut links: Vec<&El> = Vec::new();
         for child in el.elements() {
             let Some((inside, space)) = self.known(sc, child)? else { continue };
             match child.local() {
@@ -369,16 +370,19 @@ impl<'l> Reader<'l> {
                     sheet = Some(Arc::new(made));
                 }
                 "Shapes" => self.shapes(part, child, &inside, 1, under, &mut shapes)?,
-                // A connection names shapes, so it waits until all of them are read.
-                "Connects" => links.push((child, inside)),
+                // A connection names shapes, so it waits until all of them are read. It is entered again then: a list that waits is not open.
+                "Connects" => links.push(child),
                 "Icon" if under == Under::InMaster => {}
                 local => self.notes.note(ELEMENT_UNKNOWN, local),
             }
         }
-        for (child, inside) in links {
-            self.connects(part, child, &inside, &mut connects)?;
+        for child in links {
+            self.connects(part, child, &enter(sc, child)?.0, &mut connects)?;
         }
         Ok((sheet, ShapeList::from_vec(shapes), Reader::connects_of(connects)))
     }
 }
 
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/vdx/src/reader/tests.rs"]
+mod tests;

@@ -1,3 +1,7 @@
+//! A kind of picture that a PNG stands in for.
+
+use crate::parts::shape::Media;
+use std::borrow::Cow;
 
 /// The SVG namespace.
 const SVG_NS: &str = "http://www.w3.org/2000/svg";
@@ -148,3 +152,6 @@ fn root_is_svg(mut text: &[u8]) -> bool {
     prefix.is_empty()
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/doc/src/held/standin/original/tests.rs"]
+mod tests;

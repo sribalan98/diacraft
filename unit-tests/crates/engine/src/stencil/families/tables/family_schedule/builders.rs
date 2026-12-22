@@ -341,3 +341,88 @@ fn a_built_calendar_gantt_chart_and_timeline_keep_their_members_and_dates_throug
         assert_eq!(answer["tasks"], 6, ".{ext}: {answer}");
     }
 }
+
+/// A task command reads its chart before it builds it again (`gantt::read`): the bars tied to the frame and the cells of each. A page of a file may tie thousands of bars to one
+/// frame, which the command reads before it refuses more than 200 tasks, so the work of the read grows with the shapes of the page and not with the shapes times the bars:
+/// each shape is looked up on the page a bounded number of times.
+#[test]
+fn a_task_command_on_a_chart_of_many_bars_looks_each_shape_of_the_page_up_a_bounded_number_of_times() {
+    const COPIES: u32 = 1_500;
+    let mut s = drawing("metric");
+    let frame = drop_at(&mut s, "gantt.gantt-chart-frame", AT);
+    let bar = parts(&s, frame).get("gantt.task-bar").unwrap()[0];
+    s.edit("Copies of a bar", |doc| {
+        let at = doc.find_shape(Owner::Page(1), bar).unwrap();
+        let shape: diacraft_doc::Shape = (**doc.shape(&at).unwrap()).clone();
+        let page = crate::draw::page_mut(doc, 1).unwrap();
+        for k in 0..COPIES {
+            let mut copy = shape.clone();
+            copy.id = 100_000 + k;
+            page.push_shape(std::sync::Arc::new(copy));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let shapes = u64::try_from(s.document().unwrap().page(1).unwrap().shapes.len()).unwrap();
+    diacraft_doc::work::reset();
+    let refused = s.execute("gantt.task", &json!({"action": "scroll_to_start", "ids": [frame]}));
+    assert!(refused.is_err(), "a chart of more than 200 tasks is refused: {refused:?}");
+    let visits = diacraft_doc::work::finds_visited();
+    let linear = 64 * shapes;
+    assert!(
+        visits <= linear,
+        "the read of a chart of {COPIES} more bars on a page of {shapes} shapes visited {visits} shapes looking them up, more than {linear}"
+    );
+}
+
+/// A Link lines shape whose task number is far below any task's (a file's `User.FromTask` of -1E300) names no task, so it is no link: the chart is read and built again without
+/// it, and the reading of the number does not overflow.
+#[test]
+fn a_link_whose_task_number_is_far_below_zero_is_no_link_and_the_chart_builds_again() {
+    let mut s = drawing("metric");
+    let frame = drop_at(&mut s, "gantt.gantt-chart-frame", AT);
+    let bars = parts(&s, frame).get("gantt.task-bar").unwrap().clone();
+    run(&mut s, "gantt.task", json!({"action": "link", "ids": [bars[0], bars[1]]}));
+    let line = parts(&s, frame).get("gantt.link-lines").unwrap()[0];
+    run(&mut s, "sheet.set_cell", json!({"id": line, "cell": "User.FromTask", "formula": "-1E300"}));
+    let bar = parts(&s, frame).get("gantt.task-bar").unwrap()[0];
+    let answer = run(&mut s, "gantt.task", json!({"action": "new", "ids": [bar]}));
+    assert_eq!(answer["links"], 0, "{answer}");
+}
+
+/// `timeline.configure` reads the milestones and intervals tied to the timeline and puts each on its date. A page of a file may tie thousands of them to one timeline,
+/// so the work grows with the shapes of the page and not with the shapes times the milestones: each shape is looked up on the page a bounded number of times.
+#[test]
+fn configuring_a_timeline_of_many_milestones_looks_each_shape_of_the_page_up_a_bounded_number_of_times() {
+    const COPIES: u32 = 800;
+    let mut s = drawing("metric");
+    let t = drop_at(&mut s, "timeline.block-timeline", AT);
+    run(&mut s, "timeline.configure", json!({"id": t, "start": "2027-01-01", "finish": "2028-01-01", "scale": "months"}));
+    let (bx, ex, y) = (cell(&s, t, "BeginX"), cell(&s, t, "EndX"), cell(&s, t, "BeginY"));
+    let k = crate::draw::units_per_inch(s.document().unwrap(), 1);
+    let m = drop_at(&mut s, "timeline.diamond-milestone", ((bx + (ex - bx) / 2.0) / k, y / k));
+    s.edit("Copies of a milestone", |doc| {
+        let at = doc.find_shape(Owner::Page(1), m).unwrap();
+        let shape: diacraft_doc::Shape = (**doc.shape(&at).unwrap()).clone();
+        let page = crate::draw::page_mut(doc, 1).unwrap();
+        for k in 0..COPIES {
+            let mut copy = shape.clone();
+            copy.id = 100_000 + k;
+            page.push_shape(std::sync::Arc::new(copy));
+        }
+        Ok(())
+    })
+    .unwrap();
+    let mut doc = s.document().unwrap().clone();
+    let shapes = u64::try_from(doc.page(1).unwrap().shapes.len()).unwrap();
+    let today = crate::schedule::dates::parse("2026-11-28").unwrap();
+    diacraft_doc::work::reset();
+    crate::schedule::timeline::configure(&mut doc, 1, t, &crate::schedule::timeline::Request::default(), today, 0).unwrap();
+    let visits = diacraft_doc::work::finds_visited();
+    let linear = 64 * shapes;
+    assert!(
+        visits <= linear,
+        "configuring a timeline of {} milestones on a page of {shapes} shapes visited {visits} shapes looking them up, more than {linear}",
+        COPIES + 1
+    );
+}

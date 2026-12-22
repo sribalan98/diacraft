@@ -1,4 +1,4 @@
-//! The spelling check of the text that is open in an editor: the words to mark in one shape's text, as the person types it (design 9.1).
+//! The spelling check of the text that is open in an editor: the words to mark in one shape's text, as the person types it.
 //!
 //! An editor asks once a frame. It gives the drawing as it will be once what was typed is sent, so that the languages of the runs are the engine's own and no editor works
 //! one out, and it gets the findings in the characters that `shape.set_text` counts. **A window never waits.** A dictionary that is not ready is asked for on a thread of
@@ -18,7 +18,7 @@ use super::shape_text::{Paragraph, ShapeText};
 /// The bytes of text not checked before that an editor reads in one call.
 pub const LIVE_CHECK_BYTES: usize = 64 * 1024;
 /// The most findings an editor is given.
-pub const MAX_EDITOR_FINDINGS: usize = 4_096;
+pub(crate) const MAX_EDITOR_FINDINGS: usize = 4_096;
 /// The most bytes of one piece of a paragraph.
 const PIECE_BYTES: usize = 32 * 1024;
 /// The most languages an answer names as loading.
@@ -203,4 +203,5 @@ fn ready_spans(spans: &[Span], sources: &Sources, load: Load, out: &mut EditorCh
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/language/proof/editor/tests.rs"]
 mod tests;

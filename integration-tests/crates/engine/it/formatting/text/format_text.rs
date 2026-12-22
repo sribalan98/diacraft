@@ -12,7 +12,7 @@ use diacraft_doc::{Document, Owner, RowKey, SectionKey, TextPart};
 use diacraft_engine::formatting::{Align, Rgb, TextFormat, VAlign, format_text};
 use diacraft_testkit::build::{PageBuilder, ShapeBuilder};
 
-use crate::format::{fv, local};
+use crate::formatting::shape_cells::format::{fv, local};
 
 /// 12 points and 8 points in inches, as a file writes them.
 const TWELVE: &str = "0.1666666666666667";

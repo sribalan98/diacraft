@@ -1,3 +1,5 @@
+use super::*;
+use crate::write::paragraphs::text::tests::*;
 
 #[test]
 fn a_run_of_the_new_text_stands_where_the_head_and_the_tail_the_two_texts_share_put_it() {
@@ -69,4 +71,3 @@ fn a_run_is_found_by_the_place_it_stands_in_and_has_a_style_only_when_the_old_ru
     let base = Base::new(&old, &new, &short);
     assert_eq!(base.run_at(0).map(|r| r.0), None);
 }
-

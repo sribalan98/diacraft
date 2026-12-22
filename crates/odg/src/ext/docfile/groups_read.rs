@@ -1,3 +1,14 @@
+//! The `group` entries and the items of the groups read from DiaCraft's document file, each loop charged as it reads.
+
+use diacraft_container::xml::El;
+
+use super::super::items;
+use super::{GroupEntry, Groups, delta_of, kept_frame_of, read_markers};
+use crate::error::OdgError;
+use crate::ext::body::Sc;
+use crate::read::Reader;
+
+pub(super) fn group_entries_list(r: &mut Reader<'_>, root: &El, sc: &Sc, groups: &mut Groups) -> Result<(), OdgError> {
     let mut repeated = false;
     for child in root.elements() {
         let csc = sc.enter(child);
@@ -27,6 +38,7 @@
             item: None,
             entry: true,
             frame,
+            sides: child.attr(crate::write::elements::groups::ATTR_SIDES).and_then(crate::write::elements::groups::parse_sides),
             markers,
         };
         match groups.pages.entry(page_key).or_default().entry(key) {
@@ -39,9 +51,14 @@
     if repeated {
         r.warn_once("diacraft_group_repeated", || "DiaCraft's document file holds two entries for one group: the first is read".to_owned());
     }
+    Ok(())
+}
+
+pub(super) fn group_items_list(r: &mut Reader<'_>, root: &El, sc: &Sc, groups: &mut Groups) -> Result<(), OdgError> {
     // The items of the groups: the VSDX data of a group, found by the same key as its entry; an item for a key with no entry makes an entry that holds nothing else.
     for child in root.elements() {
         let csc = sc.enter(child);
+        if !csc.is(child, items::ITEM) || child.attr("of") != Some("group") {
             continue;
         }
         r.saw_element();
@@ -51,6 +68,7 @@
         let number = |attr: &str| child.attr(attr).and_then(diacraft_sheetxml::passthrough::canonical_u32).unwrap_or(1).max(1);
         let nth = child.attr("nth").map(|_| number("nth"));
         let (page_key, key) = ((page.to_owned(), number("page-nth")), (name.to_owned(), nth));
+        let Some(item) = items::read_group_item(r, child)? else { continue };
         let entry = groups.pages.entry(page_key).or_default().entry(key).or_insert_with(|| GroupEntry {
             id: None,
             master: None,
@@ -71,3 +89,5 @@
             r.warn_once("diacraft_item_ambiguous", || "DiaCraft's document file has two items for one group: the first is read".to_owned());
         }
     }
+    Ok(())
+}

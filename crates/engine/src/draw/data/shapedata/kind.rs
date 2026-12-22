@@ -1,3 +1,7 @@
+//! The kind of value a field holds: the `Type` cell.
+
+use diacraft_calc::{Value as Calc, decode, field_text};
+use diacraft_units::{Quantity, Unit};
 
 /// A string's menu, by the reference's words.
 const STRING_MENU: [(&str, &str); 3] = [("@", "Normal"), ("@+", "UPPERCASE"), ("@-", "lowercase")];
@@ -113,6 +117,7 @@ impl Kind {
     }
 
     /// Whether the Calendar box is live: only a date reads a calendar.
+    pub(crate) const fn has_calendar(self) -> bool {
         matches!(self, Kind::Date)
     }
 
@@ -130,6 +135,7 @@ impl Kind {
             Kind::Number => number_menu(unit),
             Kind::Date => date_menu(),
             Kind::Duration => named(&DURATION_MENU),
+            // The pictures of the reference's eight currency entries are unread, so the menu keeps the two forms the program has.
             Kind::Currency => named(&[("0", "0"), ("0.00", "0.00")]),
             Kind::FixedList | Kind::VariableList | Kind::Boolean => Vec::new(),
         }
@@ -138,12 +144,15 @@ impl Kind {
 
 /// The whole number a `Type` cell's number is, `None` for a fraction, an infinity or a number past those a double holds exactly (such a cell is of an unknown type, and not the type it
 /// rounds to).
+#[expect(clippy::cast_possible_truncation, reason = "the number is kept whole and exact in a double, at most 2^53")]
 pub fn type_number(n: f64) -> Option<i64> {
     const EXACT: f64 = 9_007_199_254_740_992.0;
     // The cast is exact for the numbers kept, and saturates (never panics) for the others, which are dropped.
     (n.is_finite() && n.fract() == 0.0 && n.abs() <= EXACT).then_some(n as i64)
 }
 
+/// A cell's number as the whole number of a `LangID` or a `Calendar` field: the number itself when it is a whole number of a `u32`, else none.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the number is checked whole from 0 to u32::MAX")]
 pub(crate) fn whole(n: f64) -> Option<u32> {
     (n >= 0.0 && n <= f64::from(u32::MAX) && n.fract() == 0.0).then_some(n as u32)
 }
@@ -167,6 +176,7 @@ fn number_menu(unit: Unit) -> Vec<(String, String)> {
 /// A date's menu: each picture between double braces, labelled by what [`DATE_SAMPLE`] shows through it in US English.
 fn date_menu() -> Vec<(String, String)> {
     let sample = decode(DATE_SAMPLE, Some("DATE"), None);
+    crate::draw::fields::SHAPE_DATE_PICTURES
         .iter()
         .map(|(_, picture)| {
             let written = format!("{{{{{picture}}}}}");
@@ -176,3 +186,6 @@ fn date_menu() -> Vec<(String, String)> {
         .collect()
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/data/shapedata/kind/tests.rs"]
+mod tests;

@@ -1,46 +1,13 @@
-//! DiaCraft's data in VSDX files: keyed, stamped and judged (the native format's design, 5.1, 5.2 and 5.4).
+//! DiaCraft's data in VSDX files: the data of the other format, carried as keyed and stamped items in DiaCraft's solution part.
 //!
-//! A drawing that holds data of the OpenDocument format (what the `.odg` reader keeps in the `odf` side of the slots, the parts and custom properties it tags as its own, and what a
-//! newer `.diacraft` wrote that this build does not know) and is saved as a VSDX file **carries that data inside the file**, in DiaCraft's solution part, so that it comes back when
-//! DiaCraft reads the file again. A VSDX program that does not know the part ignores it, and the file draws the same without it: **no cell is copied**, the cells are written natively
-//! and the data beside them rides.
-//!
-//! **Items.** The part's `Data` element holds, besides DiaCraft's own settings (`Document::diacraft`), one `item` for the document's data and one for each page, master, style and shape
-//! that has some. An item has the fragment of the model that holds its data (a shell: `shell.rs`) as its one element of the codec's vocabulary (`diacraft_sheetxml::model`), its
-//! **key**, and its **stamp**:
-//!
-//! | `kind` | key | the fragment |
-//! |---|---|---|
-//! | `document` | none | the document part of the codec, with the slots, the faces and the sheet's places that hold something |
-//! | `parts` | none | the document part of the codec, with the parts and the custom properties of the other formats: **no stamp**, since they sit beside nothing the file says |
-//! | `page`, `master` | `id` | the page or master's part, with its slot, the slots of its sheet and its connects |
-//! | `style` | `name`; `id` when it has none or another style has its name | the style |
-//! | `data-source` | `id` (the data set's) | where the data set's rows came from, which the file's connection does not say whole; the stamp is of the connection's text |
-//! | `shape` | `of` (the page's `id`) and `id` | the shape, without its children |
-//! | `master-shape` | `of` (the master's `id`) and `id` | the same, in a master |
-//!
-//! A shape item also holds an `at` element for each text part that rides, with its place (`n`, the markers before it, and `k`, the bytes of characters since the last one).
-//! The stamp is the item's `fp` attribute (`stamp.rs`): what the file says of the object **as VSDX says it**, at the time the item was written.
-//!
-//! **Bytes** (a macro project, an object, a fill image: anything the document's parts and definitions hold as bytes) are not in the part. Each distinct byte string is a package part of
-//! DiaCraft's own, `/diacraft/blob<n>.<ext>`, with the media type for its content type, and a relationship of type [`BLOB_REL_TYPE`] from the solution part to it. The document item's
-//! `blob` records (the codec's list: number, media type, size, stamp of the bytes) name the part by the **relationship's `Id`** in their `path`.
-//!
-//! **The judge** (`read.rs`; the design's 5.4, tier 3). A read keeps an item only while it is good:
-//!
-//! * **an item whose object is not in the file is dropped, silently**: another program took the page or shape away;
-//! * **an item whose stamp no longer matches is dropped**: another program changed what the item sits beside, and its edit wins;
-//! * an item that names a part the package does not have, and two blobs that name one part, are dropped **with a note**; so is an entry name that no `.odg` package could hold
-//!   (`odf_entry_name_ok`: `..`, an absolute path, a name that reaches outside the package, one that differs from an earlier by case only);
-//! * a part is **read only when its item is good, charged to the budget before it is copied, and never parsed, run or opened**: it is bytes (`a_macro_part_is_never_parsed`);
-//! * an item that is damaged, or that the pool cannot afford, is left out **and said**: reading never fails the drawing for what the carrier holds.
-//!
-//! **Caps.** The solution part is read up to [`crate::MAX_SOLUTION_PART_BYTES`] (64 MiB). Each part of DiaCraft's is held to the package's cap for a part (256 MiB) and all of them to
-//! the package's: 50,000 parts and 1 GiB. A save that would pass one is refused in words that name the part; nothing is cut.
-//!
-//! **A part of DiaCraft's is DiaCraft's** when the solution part holds nothing but the `Data` and its relationships are all of the type above: then the model rebuilds both, and the
-//! parts they name are not held as parts of the package. Any other solution part (another program's content beside the `Data`) is patched and gets no items; the save says so.
+//! `docs/diacraft-format.md` 7.2 is the format: the solution part and its `Data`, the kinds of item with their keys and fragments, the
+//! stamps, DiaCraft's own parts (`/diacraft/blob<n>.<ext>`, each linked by a relationship of the type [`BLOB_REL_TYPE`]), the caps, and how
+//! a reader judges each item; are the rules. No cell is copied: the cells are written
+//! natively, and the file draws the same without the part. `shell.rs` makes and puts back what of an object rides, `stamp.rs` stamps it,
+//! `write.rs` makes the items and `read.rs` judges them. A read never fails the drawing for what the carrier holds.
 
+mod kind;
+mod natively;
 mod read;
 mod shell;
 mod size;
@@ -50,10 +17,9 @@ mod write;
 use diacraft_opc::xml::El;
 
 pub(crate) use self::read::{Item, known_items};
-/// For the Kani harnesses of the crate (`crate::kani_proofs`).
-#[cfg(kani)]
-pub(crate) use self::write::too_large;
-pub(crate) use self::write::{Built, PicturePlace, build, data_element, data_version, same};
+pub(crate) use self::write::{Built, MacroRule, PicturePlace, build, data_element, data_version, same};
+pub(crate) use kind::Kind;
+pub(crate) use natively::Natively;
 
 /// The relationship type from the solution part to a part of DiaCraft's. A URI, as every relationship type is: DiaCraft's namespace and `:blob` (`diacraft_doc::DIACRAFT_URN`).
 pub const BLOB_REL_TYPE: &str = "urn:app.diacraft:extension:blob";
@@ -68,7 +34,6 @@ pub(crate) const MAX_CARRIED_PARTS: usize = 30_000;
 /// The local name of an item.
 pub(crate) const ITEM: &str = "item";
 
-    /// The parts and custom properties of the other formats: bytes and fields that sit beside nothing the file says, so the item has no stamp (the design's 7.5: an item with no
 /// The most bytes an entry name of the other format may have: the container's.
 const MAX_ENTRY_NAME_BYTES: usize = diacraft_container::limits::MAX_PART_NAME_BYTES;
 
@@ -91,7 +56,12 @@ pub(crate) fn is_blob_target(name: &str) -> bool {
     folded.starts_with(BLOB_DIR) && folded.len() > BLOB_DIR.len() && !folded.ends_with('/') && !diacraft_opc::name::is_rels_part(&folded)
 }
 
-/// What a save wrote as real VSDX, and the carrier therefore leaves out (`write/objects.rs`): **the parts of the other format that went natively** as embeddings (their bytes are the
+/// Whether a DiaCraft solution part is the model's: it holds nothing but its `Data`, its relationships are all to parts of DiaCraft's own, and no other relationship of the package
+/// names one of those parts.
+pub(crate) fn solution_is_ours(only_data: bool, well_formed: bool, no_rows: bool, named_elsewhere: bool) -> bool {
+    only_data && well_formed && (no_rows || !named_elsewhere)
+}
+
 /// Whether `name` is an entry name an OpenDocument package may hold, and a part of the other format may carry: **the rules of the container that writes one** (a name with `..` as a
 /// segment, a leading slash, a backslash or a drive letter reaches outside the package or is no name), with a segment never empty or a control character, and not the name of an
 /// entry the package makes itself or of the folder of DiaCraft's own, but for the two parts the package takes from the model as they are ([`ODF_STAND_INS`], spelt exactly). A folder's
@@ -219,9 +189,10 @@ pub(crate) fn item_name(prefix: &str) -> String {
 
 /// An attribute holding text that XML may not hold as it is: the codec's own rule (`-b64` on the name and the bytes in base64), for a name from a person.
 pub(crate) fn put_text(el: &mut El, name: &str, value: &str) {
-    use diacraft_sheetxml::model::escape::{base64_encode, needs_base64};
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use diacraft_sheetxml::model::escape::needs_base64;
     if needs_base64(value) {
-        el.attrs.push((format!("{name}-b64"), base64_encode(value.as_bytes())));
+        el.attrs.push((format!("{name}-b64"), STANDARD.encode(value.as_bytes())));
     } else {
         el.attrs.push((name.to_owned(), value.to_owned()));
     }
@@ -237,5 +208,5 @@ pub(crate) fn get_text(el: &El, name: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/vsdx/src/carry/tests.rs"]
+mod tests;

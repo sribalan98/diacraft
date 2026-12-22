@@ -23,6 +23,18 @@ struct Frame {
     dy: f64,
 }
 
+/// The cross positions of a slide's neighbouring legs and the room between its ends.
+#[derive(Clone, Copy)]
+struct Span {
+    c0: f64,
+    v1: f64,
+    v3: f64,
+    vlo: f64,
+    vhi: f64,
+    from: f64,
+    to: f64,
+}
+
 impl Frame {
     fn to(self, p: Point) -> (f64, f64) {
         (p.x * self.dx + p.y * self.dy, -p.x * self.dy + p.y * self.dx)
@@ -76,57 +88,40 @@ pub(crate) fn centre(points: &mut [Point], sc: &mut Sc<'_>, hits: &[Obstacle], b
         return Ok(());
     }
     for j in 1..n - 2 {
+        slide(points, j, sc, hits, begin_stub, end_stub, work)?;
+    }
+    Ok(())
+}
+
+fn slide(points: &mut [Point], j: usize, sc: &mut Sc<'_>, hits: &[Obstacle], begin_stub: f64, end_stub: f64, work: &mut Work) -> Result<(), Spent> {
+    let n = points.len();
     let (Some(a), Some(b), Some(c), Some(d)) =
         (points.get(j - 1).copied(), points.get(j).copied(), points.get(j + 1).copied(), points.get(j + 2).copied())
     else {
-            continue;
+        return Ok(());
     };
-        let (Some(d0), Some(d1), Some(d2)) = (way(a, b), way(b, c), way(c, d)) else { continue };
+    let (Some(d0), Some(d1), Some(d2)) = (way(a, b), way(b, c), way(c, d)) else { return Ok(()) };
     if d0 != d2 || d0.is_level() == d1.is_level() {
-            continue;
+        return Ok(());
     }
     let (vx, vy) = d0.vector();
     let f = Frame { dx: vx, dy: vy };
+    let zones = zones_in_frame(sc, hits, f, d0.is_level(), work)?;
     let ((s1, v1), (c0, _), (_, v3), (s2, _)) = (f.to(a), f.to(b), f.to(c), f.to(d));
     let from = s1 + if j == 1 { begin_stub } else { 0.0 };
     let to = s2 - if j + 2 == n - 1 { end_stub } else { 0.0 };
-        let (vlo, vhi) = (v1.min(v3), v1.max(v3));
-        let (mut lo, mut hi) = (from, to);
-        for z in &zones {
-            let r = z.r;
-            if !z.pass_mid && r.y0 < vhi && r.y1 > vlo {
-                if r.x1 <= c0 + EPS {
-                    lo = lo.max(r.x1);
-                } else if r.x0 >= c0 - EPS {
-                    hi = hi.min(r.x0);
-                }
-            }
-            if !z.pass_nb {
-                if v1 > r.y0 && v1 < r.y1 && r.x0 >= c0 - EPS && r.x1 > c0 {
-                    hi = hi.min(r.x0);
-                }
-                if v3 > r.y0 && v3 < r.y1 && r.x1 <= c0 + EPS && r.x0 < c0 {
-                    lo = lo.max(r.x1);
-                }
-            }
-        }
+    let span = Span { c0, v1, v3, vlo: v1.min(v3), vhi: v1.max(v3), from, to };
+    let (lo, hi) = slide_bounds(&zones, span);
     if lo > hi {
-            continue;
+        return Ok(());
     }
     let to_c = (lo + hi) / 2.0;
     if (to_c - c0).abs() <= 1.0e-12 {
-            continue;
+        return Ok(());
     }
     // The slide must enter no box.
-        let clear = zones.iter().all(|z| {
-            let r = z.r;
-            let first = z.pass_nb || !(v1 > r.y0 && v1 < r.y1 && from < r.x1 && to_c > r.x0);
-            let middle = z.pass_mid || !(to_c > r.x0 && to_c < r.x1 && vlo < r.y1 && vhi > r.y0);
-            let last = z.pass_nb || !(v3 > r.y0 && v3 < r.y1 && to_c < r.x1 && to > r.x0);
-            first && middle && last
-        });
-        if !clear {
-            continue;
+    if !slide_is_clear(&zones, span, to_c) {
+        return Ok(());
     }
     let (nb, nc) = (f.back(to_c, v1), f.back(to_c, v3));
     // And it must cost the wires the same.
@@ -134,7 +129,7 @@ pub(crate) fn centre(points: &mut [Point], sc: &mut Sc<'_>, hits: &[Obstacle], b
         let old = sc.wire_cost(a, b, work)? + sc.wire_cost(b, c, work)? + sc.wire_cost(c, d, work)?;
         let new = sc.wire_cost(a, nb, work)? + sc.wire_cost(nb, nc, work)? + sc.wire_cost(nc, d, work)?;
         if (new - old).abs() > 1.0e-12 {
-                continue;
+            return Ok(());
         }
     }
     if let Some(slot) = points.get_mut(j) {
@@ -143,8 +138,10 @@ pub(crate) fn centre(points: &mut [Point], sc: &mut Sc<'_>, hits: &[Obstacle], b
     if let Some(slot) = points.get_mut(j + 1) {
         *slot = nc;
     }
-    }
     Ok(())
+}
+
+fn zones_in_frame(sc: &mut Sc<'_>, hits: &[Obstacle], f: Frame, level: bool, work: &mut Work) -> Result<Vec<Zone>, Spent> {
     // The boxes in this frame, charged before they are read.
     let charge = hits.len() as u64;
     if !work.charge_for(Step::Line, charge) {
@@ -158,7 +155,41 @@ pub(crate) fn centre(points: &mut [Point], sc: &mut Sc<'_>, hits: &[Obstacle], b
         }
         let z = sc.zone(o);
         let (p, q) = (f.to(Point::new(z.x0, z.y0)), f.to(Point::new(z.x1, z.y1)));
-            let (nb, mid) = if d0.is_level() { (o.pass_level, o.pass_upright) } else { (o.pass_upright, o.pass_level) };
+        let (nb, mid) = if level { (o.pass_level, o.pass_upright) } else { (o.pass_upright, o.pass_level) };
         zones.push(Zone { r: Rect { x0: p.0.min(q.0), y0: p.1.min(q.1), x1: p.0.max(q.0), y1: p.1.max(q.1) }, pass_nb: nb, pass_mid: mid });
     }
+    Ok(zones)
+}
+
+fn slide_bounds(zones: &[Zone], span: Span) -> (f64, f64) {
+    let (mut lo, mut hi) = (span.from, span.to);
+    for z in zones {
+        let r = z.r;
+        if !z.pass_mid && r.y0 < span.vhi && r.y1 > span.vlo {
+            if r.x1 <= span.c0 + EPS {
+                lo = lo.max(r.x1);
+            } else if r.x0 >= span.c0 - EPS {
+                hi = hi.min(r.x0);
+            }
+        }
+        if !z.pass_nb {
+            if span.v1 > r.y0 && span.v1 < r.y1 && r.x0 >= span.c0 - EPS && r.x1 > span.c0 {
+                hi = hi.min(r.x0);
+            }
+            if span.v3 > r.y0 && span.v3 < r.y1 && r.x1 <= span.c0 + EPS && r.x0 < span.c0 {
+                lo = lo.max(r.x1);
+            }
+        }
+    }
+    (lo, hi)
+}
+
+fn slide_is_clear(zones: &[Zone], span: Span, to_c: f64) -> bool {
+    zones.iter().all(|z| {
+        let r = z.r;
+        let first = z.pass_nb || !(span.v1 > r.y0 && span.v1 < r.y1 && span.from < r.x1 && to_c > r.x0);
+        let middle = z.pass_mid || !(to_c > r.x0 && to_c < r.x1 && span.vlo < r.y1 && span.vhi > r.y0);
+        let last = z.pass_nb || !(span.v3 > r.y0 && span.v3 < r.y1 && to_c < r.x1 && span.to > r.x0);
+        first && middle && last
+    })
 }

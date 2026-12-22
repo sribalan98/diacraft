@@ -1,5 +1,12 @@
+use super::Child;
+
+impl Child {
+    /// All eight, in the order.
+    const ALL: [Child; 8] =
         [Child::Meta, Child::Settings, Child::Scripts, Child::FontFaceDecls, Child::Styles, Child::AutomaticStyles, Child::MasterStyles, Child::Body];
 
+    /// The local name.
+    fn local(self) -> &'static str {
         match self {
             Child::Meta => "meta",
             Child::Settings => "settings",
@@ -21,4 +28,3 @@ fn the_eight_children_are_told_by_local_name_in_order() {
     }
     assert_eq!(Child::of("document"), None);
 }
-

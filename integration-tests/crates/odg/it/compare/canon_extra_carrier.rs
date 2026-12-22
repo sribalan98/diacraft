@@ -1,4 +1,4 @@
-//! In the `.odg` content check (second round): **DiaCraft's own carrier counts as nothing when it is extra** (the entries under `DiaCraft/`,
+//! The `.odg` content check (second round): **DiaCraft's own carrier counts as nothing when it is extra** (the entries under `DiaCraft/`,
 //! their manifest rows, and the attributes and elements of DiaCraft's namespace, in the written file), **automatic styles are matched by distinct content** (copies of one style count as
 //! one, a shape follows the content it resolves to), and **a reference from one automatic style to another is resolved**, bounded, a circle or a chain too deep compared as written. The
 //! reference table follows the ODF 1.4 schema as checked it (the notes page and the handout master ask a drawing-page style; the references of a hyperlink, a
@@ -8,14 +8,15 @@
 use diacraft_container::canon::{ContentDiff, Found};
 use diacraft_odg::{Limits, compare_content};
 
-use crate::build::{DRAWING, manifest, write};
-use crate::canon::{at, diff, differs, graphic, only, paragraph, same, shape_with};
-use crate::canon_free_names::{listing, pairs, row, rows_of, styled, with_picture};
-use crate::drawing::Drawing;
+use crate::compare::canon::{at, diff, differs, graphic, only, paragraph, same, shape_with};
+use crate::compare::canon_free_names::{listing, pairs, row, rows_of, styled, with_picture};
+use crate::support::build::{DRAWING, manifest, write};
+use crate::support::drawing::Drawing;
+
 const DOCUMENT: (&str, &[u8], &str) =
     ("DiaCraft/document.xml", b"<document xmlns=\"urn:d\" version=\"2\"/>", "application/vnd.diacraft.document+xml");
-const BLOB: (&str, &[u8], &str) = ("DiaCraft/blob0.bin", b"abc", "application/octet-stream");
 
+const BLOB: (&str, &[u8], &str) = ("DiaCraft/blob0.bin", b"abc", "application/octet-stream");
 
 /// The check with the source first: a carrier makes the answer depend on which file is which, so these tests never ask for the symmetric count.
 fn check(source: &[u8], written: &[u8]) -> ContentDiff {
@@ -301,8 +302,8 @@ fn a_list_level_names_its_text_style_and_its_number_format() {
 #[test]
 fn a_name_in_a_style_that_names_no_definition_of_the_other_file_is_a_difference() {
     // The first file's paragraph style names the list `L1`, which it defines; the second file's paragraph style names `L1` too, but its list is `L9`: the second file's style names a list
-    // that does not exist. The two lists are the same content under two names, and the two paragraph styles read the same text, so a check that read the text alone called the files the same
-    // (a false same that the first round of this ruling, had for a name inside a style).
+    // that does not exist. The two lists are the same content under two names, and the two paragraph styles read the same text, so a check that read
+    // the text alone would call the files the same, a false same.
     let build = |list: &str| with_body(&format!("{}{}", listed_paragraph("P1", "L1"), list_style(list, "text:level-x=\"1\"")), &text_p("P1"));
     assert!(!diff(&build("L1"), &build("L9")).same());
     // And the other way round: the second file names the list it has, under another name, and the first names its own.

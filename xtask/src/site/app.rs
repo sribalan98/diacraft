@@ -1,35 +1,11 @@
-//! The web app as a site of its own: the Trunk build of `apps/diacraft-web`, made by `cargo xtask site --web` into a folder with the app at its root (for the Pages project
-//! of `https://diacraft.app`), beside the folder of the pages (for `https://diacraft.dev`), and the checks that both can be deployed to Cloudflare Pages.
+//! The web app's folder, a site of its own: made from the Trunk build of `apps/diacraft-web` by `cargo xtask site --web`, beside the folder of the
+//! pages, and checked.
 //!
-//! **Why the build is not in `site/`.** The app is a WebAssembly file of several megabytes: it is made by a command and never committed. `cargo xtask site --web` copies `site/` into the pages' folder
-//! (`dist/site` unless `--out DIR` says another; the pages' links to the app take the address of `app_url` in `site.json`, or of `--app-url`/`DIACRAFT_APP_URL` for a preview), runs
-//! `trunk build --release` in `apps/diacraft-web` (or takes a finished build with `--dist DIR`), and makes the app's folder (`dist/app` unless `--app-out DIR` says another) from it, and checks both.
+//! The app is a WebAssembly file of several megabytes, so a command makes it and it is never committed. [`parts`] cuts the module into parts,
+//! [`stencil_dir`] adds the stencil files, and [`headers`] and [`cache`] hold its `_headers`.
 //!
-//! **One change to Trunk's page.** Trunk starts the app with an inline `<script type="module">`, and the app's content security policy (`apps/diacraft-web/_headers`) has no
-//! `'unsafe-inline'`. The script is moved into a file beside the page (`start.js`), unchanged, and the page loads it by `src`. Nothing is written by hand: the file
-//! is Trunk's own text.
-//!
-//! **The module is served in parts** (`parts.rs`). Trunk's one `.wasm` is cut into parts of at most 8 MiB, each named by its hash, and the program's data that
-//! the module need not carry (the splash picture, the cover, the licence list) is copied beside them under hashed names. `manifest.json` names them all with their sizes and
-//! SHA-256, and `start.js` is the loader (`apps/diacraft-web/loader.js`): it fetches the parts in parallel, joins them in order into one stream and starts the program from it.
-//!
-//! **The app's own page for an address that is not there.** `404.html` of the app's folder is the file `apps/diacraft-web/404.html`. Cloudflare Pages answers a path that has no file with it,
-//! with the status 404; a site with none is taken for a single-page app and sent the start page with a 200, so that a stencil file that is missing would be read as a file of another version.
-//!
-//! **The app's own headers.** `_headers` of the app's folder is the file `apps/diacraft-web/_headers`: the app's policy for every path and the rules that keep its hashed files for a year (`headers.rs`). The pages'
-//! file is `site/_headers`, and has nothing of the app's: the two sites are two Pages projects, and a path is matched by the rules of its own site alone.
-//!
-//! **What the check holds** (`check`): the start page and every file it loads exist (and no other reference leaves the folder), nothing is inline (no script,
-//! style element or style attribute), the page for an address with no file is there and loads nothing, no file is over the Pages limit of 25 MiB and none over the budget below it (a part has its own, 8 MiB), the parts joined are a module
-//! whose memory is not shared (a shared memory needs cross-origin isolation headers, which the app does not send) and whose size is within its budget, the manifest and
-//! the files agree (`parts::check`), the JavaScript glue holds no network call and no `eval`, the page, script and style name no vendor (the module's own text is not
-//! scanned: see `check_wasm_bytes`), the page links the web app manifest (`web_manifest.rs`: a window of its own) and the manifest and its icons are as the check holds them, `_headers` is the app's own
-//! (`headers::check_app`), and `_headers` read as Pages applies it keeps for a year the files whose names are the SHA-256 of their bytes and no other, and gives every page the app's policy (`cache.rs`).
-//!
-//! **The names Trunk made** (`rehash`). Trunk hashes the glue, the style and the icon with its own function. `assemble` names them again by the first 16 digits of the SHA-256 of
-//! their bytes, as the parts and the data are named, so that one rule (a name that is a hash of the file's own bytes) tells what `_headers` may keep for a year. The snippets of the glue
-//! (`snippets/eframe-<hash>/inline0.js`) are not renamed: the hash in the folder's name is of a crate's name and version, and not of the file, so they are asked about on every visit
-//! (280 bytes).
+//! docs/web-app.md has the rest: the build and its one change to Trunk's page ("Build and check"), the page for an address with no file ("A missing
+//! file"), the limits ("Size and budget"), the names that carry a hash ("Caching") and the rules ("What the check holds").
 
 use std::ffi::OsString;
 use std::fs;
@@ -50,7 +26,7 @@ pub(super) const HEADERS_SOURCE: &str = "apps/diacraft-web/_headers";
 pub(super) const REGISTRY_AUTH_SOURCE: &str = "apps/diacraft-web/mcp-registry-auth";
 
 /// Where the app's site serves it, from the root of the site: the registry fetches `https://diacraft.app/.well-known/mcp-registry-auth` and wants the record as the body of a `200`, with no
-/// redirect. The web app answers every path with its page, so without a file here the registry would be sent the page (docs/website.md, "The registry's proof of the domain").
+/// redirect. The web app answers every path with its page, so without a file here the registry would be sent the page (docs/web-app.md, "The registry's proof of the domain").
 pub(super) const REGISTRY_AUTH_PATH: &str = ".well-known/mcp-registry-auth";
 
 /// The file in the repository that is the app's page for an address with no file (`404.html` of the app's folder).
@@ -66,8 +42,8 @@ const REGISTRY_AUTH_MAX: usize = 4096;
 pub(super) const PAGES_FILE_LIMIT: u64 = 25 * 1024 * 1024;
 
 /// The most a file of the app may be here, a part of the module aside (that is held to [`parts::PART_LIMIT`], and all of them to [`parts::MODULE_BUDGET`]): room under the
-/// limit of Pages, so that growth is seen when it happens and not when a deploy is refused. The largest is the cover, 2.3 MiB when this was written (docs/website.md,
-/// "The web app").
+/// limit of Pages, so that growth is seen when it happens and not when a deploy is refused. The largest is the cover, 2.3 MiB when this was written (docs/web-app.md,
+/// "Data outside the module").
 pub(super) const FILE_BUDGET: u64 = 4 * 1024 * 1024;
 
 /// The most files the app folder holds: Trunk makes about six, the module is a few parts and the data about ten files, and `stencils/` holds a file for each stencil outside the basic set
@@ -162,7 +138,7 @@ pub(super) fn size(bytes: u64) -> String {
 }
 
 /// A count of bytes as whole mebibytes and the hundredths of one past them, cut and not rounded: what [`size`] writes.
-pub(crate) fn size_parts(bytes: u64) -> (u64, u64) {
+pub(super) fn size_parts(bytes: u64) -> (u64, u64) {
     (bytes / 1024 / 1024, bytes % (1024 * 1024) * 100 / (1024 * 1024))
 }
 
@@ -180,12 +156,12 @@ pub(super) fn run(site: &Path, settings: &Settings, app_url: Option<String>, web
     println!("site: {count} pages in {} link the app at {}/ and are within {} bytes each", out.display(), pages.app_url, super::PAGE_BUDGET);
     println!("{}", caching.line());
     // The stencil files: the files the committed index names, which the module carries, from the generator's folder; read before the build, which is long.
-    let wanted = xtask::stencils::index_files(&root.join(xtask::stencils::INDEX))?;
+    let wanted = xtask::generators::stencils::index_files(&root.join(xtask::generators::stencils::INDEX))?;
     let stencils = match &web.stencils {
         Some(dir) => dir.clone(),
         None => {
-            let dir = xtask::stencils::target_folder()?.join("stencils-site");
-            xtask::stencils::generate(&dir)?;
+            let dir = xtask::generators::stencils::target_folder()?.join("stencils-site");
+            xtask::generators::stencils::generate(&dir)?;
             dir
         }
     };
@@ -209,7 +185,7 @@ pub(super) fn run(site: &Path, settings: &Settings, app_url: Option<String>, web
     // The builders' code is not in the module: its function names, in the module as cargo built it, name none of the modules the generator lists.
     let module = match &web.module {
         Some(module) => module.clone(),
-        None => xtask::stencils::target_folder()?.join(stencil_dir::NAMED_MODULE),
+        None => xtask::generators::stencils::target_folder()?.join(stencil_dir::NAMED_MODULE),
     };
     let (modules, read) = stencil_dir::check_module(&module, &stencils.join(stencil_dir::BUILDERS))?;
     println!(
@@ -277,7 +253,7 @@ fn build(root: &Path) -> Result<(), String> {
         .status()
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
-                "trunk is not installed: `cargo install --locked trunk` (docs/website.md, \"The web app\"), or give a finished build with --dist DIR"
+                "trunk is not installed: `cargo install --locked trunk` (docs/web-app.md, \"Build and check\"), or give a finished build with --dist DIR"
                     .to_owned()
             } else {
                 format!("trunk: failed to spawn: {e}")
@@ -365,7 +341,7 @@ fn not_found(root: &Path, app: &Path) -> Result<(), String> {
 /// Whether `html` is a page for an address that is not there that the app's site can send: it names no vendor, runs no script and styles nothing inline (the app's policy), loads
 /// nothing (it is sent from any depth of the site), has a title and a heading, and links the root of the site.
 pub(super) fn not_found_page(html: &str) -> Result<(), String> {
-    super::brands(html, &[], xtask::brands::DENY)?;
+    super::brands(html, &[], xtask::release::brands::DENY)?;
     let lower = html.to_ascii_lowercase();
     for banned in [
         "<script",
@@ -664,27 +640,30 @@ pub(super) fn attribute<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 // ---------------------------------------------------------------------------------------------------------------------------------- the checks
 
 /// Checks the folder `app` that `assemble` made: the app, at the root of its own site. The pages are checked as the pages of `site/` are (`cargo xtask site`);
-/// this holds what the app needs and what it must not have. A file is named `app/<its path>` in what is said of it, to say that it is a file of the app.
-#[cfg(test)]
-pub(super) fn check(app: &Path) -> Result<Report, String> {
-    check_with(app, &[])
-}
-
-/// [`check`], with `stencils/` held to `wanted`, the files the stencil index names (`stencil_dir::check`): each is there with its size and SHA-256, and no other file. With none, the folder has no
-/// stencil file.
-pub(super) fn check_with(app: &Path, wanted: &[xtask::stencils::IndexFile]) -> Result<Report, String> {
+/// this holds what the app needs and what it must not have. A file is named `app/<its path>` in what is said of it, to say that it is a file of the app. `stencils/` is held to `wanted`, the
+/// files the stencil index names (`stencil_dir::check`): each is there with its size and SHA-256, and no other file. With none, the folder has no stencil file.
+pub(super) fn check_with(app: &Path, wanted: &[xtask::generators::stencils::IndexFile]) -> Result<Report, String> {
     let files = list(app)?;
-    if !files.iter().any(|(name, _)| name == "index.html") {
-        return Err(format!("{}: no index.html", app.display()));
-    }
+    let total = check_file_limits(app, &files)?;
+    let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
+    let page = check_required_files(app, &names)?;
+    check_files(app, &files, &names)?;
+    let module = parts::check(app, &files, &page)?;
+    check_seo_files(app, &page, &names)?;
+    let headers = read_text(&app.join("_headers")).map_err(|e| format!("_headers: {e}"))?;
+    super::brands(&headers, &[], xtask::release::brands::DENY).map_err(|e| format!("_headers: {e}"))?;
     headers::check_app(&headers).map_err(|e| format!("_headers: {e}"))?;
     // What Pages would send for every file of the app's folder: what is kept for a year is named by its hash and nothing else is, and every page has the app's policy.
     // The stencil files before the caching: a file the index does not name, or of other bytes, is said as such, and not as a name that is not its hash.
     let stencils = stencil_dir::check(app, &files, wanted)?;
     let caching = cache::check_dir(app, &super::inventory(app)?, cache::Kind::App)?;
     Ok(Report { files, total, module, caching, stencils })
+}
+
+fn check_file_limits(app: &Path, files: &[(String, u64)]) -> Result<u64, String> {
+    files.iter().any(|(name, _)| name == "index.html").then_some(()).ok_or_else(|| format!("{}: no index.html", app.display()))?;
     let mut total = 0u64;
-    for (name, bytes) in &files {
+    for (name, bytes) in files {
         total = total.checked_add(*bytes).ok_or("the app's size overflows")?;
         if *bytes > PAGES_FILE_LIMIT {
             return Err(format!("app/{name}: {} is over the {} Cloudflare Pages allows a file", size(*bytes), size(PAGES_FILE_LIMIT)));
@@ -694,51 +673,44 @@ pub(super) fn check_with(app: &Path, wanted: &[xtask::stencils::IndexFile]) -> R
             if name.starts_with("parts/") { (parts::PART_LIMIT, "the limit for a part of the module") } else { (FILE_BUDGET, "the budget") };
         if *bytes > budget {
             return Err(format!(
-                "app/{name}: {} is over {what}, {}, which leaves room under the {} limit of Pages: see docs/website.md, \"The web app\", for what to do",
+                "app/{name}: {} is over {what}, {}, which leaves room under the {} limit of Pages: see docs/web-app.md, \"Size and budget\", for what to do",
                 size(*bytes),
                 size(budget),
                 size(PAGES_FILE_LIMIT)
             ));
         }
-        super::brands(name, &[], xtask::brands::DENY).map_err(|e| format!("app/{name}: {e}"))?;
+        super::brands(name, &[], xtask::release::brands::DENY).map_err(|e| format!("app/{name}: {e}"))?;
     }
-    let names: Vec<&str> = files.iter().map(|(name, _)| name.as_str()).collect();
-    if !names.contains(&REGISTRY_AUTH_PATH) {
-        return Err(format!(
-            "app/{REGISTRY_AUTH_PATH}: the registry's proof of the domain is not there: without it the site answers the registry with the app's page (docs/website.md, \"The registry's proof of the domain\")"
-        ));
-    }
-    if !names.contains(&NOT_FOUND_PAGE) {
-        return Err(format!(
-            "app/{NOT_FOUND_PAGE}: the app's page for an address with no file is not there: without it Cloudflare Pages sends the app's page for a missing stencil file, with a 200 (docs/website.md, \"A missing file\")"
-        ));
-    }
+    Ok(total)
+}
+
+fn check_required_files(app: &Path, names: &[&str]) -> Result<String, String> {
+    names.contains(&REGISTRY_AUTH_PATH).then_some(()).ok_or_else(|| format!("app/{REGISTRY_AUTH_PATH}: the registry's proof of the domain is not there: without it the site answers the registry with the app's page (docs/web-app.md, \"The registry's proof of the domain\")"))?;
+    names.contains(&NOT_FOUND_PAGE).then_some(()).ok_or_else(|| format!("app/{NOT_FOUND_PAGE}: the app's page for an address with no file is not there: without it Cloudflare Pages sends the app's page for a missing stencil file, with a 200 (docs/web-app.md, \"A missing file\")"))?;
     let page = read_text(&app.join("index.html"))?;
-    check_page(&page, &names).map_err(|e| format!("app/index.html: {e}"))?;
+    check_page(&page, names).map_err(|e| format!("app/index.html: {e}"))?;
     // The web app manifest: the page links it, and it is the one file of its kind.
     web_manifest::linked(&page).map_err(|e| format!("app/index.html: {e}"))?;
     if !names.contains(&web_manifest::FILE) {
         return Err(format!("app/{}: the page links it and the build did not make it", web_manifest::FILE));
     }
-    for (name, _) in &files {
+    Ok(page)
+}
+
+fn check_files(app: &Path, files: &[(String, u64)], names: &[&str]) -> Result<(), String> {
+    for (name, _) in files {
         let path = app.join(name);
         match name.rsplit_once('.').map(|(_, ext)| ext) {
-            Some("js" | "mjs") => {
-                let text = read_text(&path)?;
-                check_script(&text, &names).map_err(|e| format!("app/{name}: {e}"))?;
-            }
-            // The parts of the module are checked together, joined, by `parts::check`; a `.wasm` anywhere else is the module whole, which is no longer served.
+            Some("js" | "mjs") => check_script(&read_text(&path)?, names).map_err(|e| format!("app/{name}: {e}"))?,
+            // The parts of the module are checked together, joined, by `parts::check`; a `.wasm` anywhere else is the whole module: not served.
             Some("wasm") if name.starts_with("parts/") => {}
             Some("wasm") => {
-                return Err(format!(
-                    "app/{name}: a WebAssembly file outside parts/: the module is served in parts of at most {}",
-                    size(parts::PART_LIMIT)
-                ));
+                let limit = size(parts::PART_LIMIT);
+                return Err(format!("app/{name}: a WebAssembly file outside parts/: the module is served in parts of at most {limit}"));
             }
             Some("json") if name == parts::MANIFEST => {}
             Some("webmanifest") if name == web_manifest::FILE => {
-                let text = read_text(&path)?;
-                web_manifest::check(&text, &names, app).map_err(|e| format!("app/{name}: {e}"))?;
+                web_manifest::check(&read_text(&path)?, names, app).map_err(|e| format!("app/{name}: {e}"))?
             }
             Some("txt") if name.starts_with("assets/") || name == "robots.txt" => {}
             // The English dictionaries and the interface catalogs the program fetches (`parts::rows`).
@@ -748,32 +720,25 @@ pub(super) fn check_with(app: &Path, wanted: &[xtask::stencils::IndexFile]) -> R
             // A stencil file the page fetches (`stencil_dir::check` holds them to the index).
             Some("diacraft-stencil") if name.starts_with("stencils/") => {}
             Some("xml") if name == "sitemap.xml" => {}
-            Some("css") => {
-                let text = read_text(&path)?;
-                check_style(&text, &names).map_err(|e| format!("app/{name}: {e}"))?;
-            }
+            Some("css") => check_style(&read_text(&path)?, names).map_err(|e| format!("app/{name}: {e}"))?,
             Some("png" | "ico" | "webp" | "jpg" | "jpeg") => {}
             _ if name == "index.html" || name == "_headers" => {}
-            _ if name == NOT_FOUND_PAGE => {
-                let text = read_text(&path)?;
-                not_found_page(&text).map_err(|e| format!("app/{name}: {e}"))?;
-            }
-            _ if name == REGISTRY_AUTH_PATH => {
-                let text = read_text(&path)?;
-                registry_record(&text).map_err(|e| format!("app/{name}: {e}"))?;
-            }
+            _ if name == NOT_FOUND_PAGE => not_found_page(&read_text(&path)?).map_err(|e| format!("app/{name}: {e}"))?,
+            _ if name == REGISTRY_AUTH_PATH => registry_record(&read_text(&path)?).map_err(|e| format!("app/{name}: {e}"))?,
             _ => return Err(format!("app/{name}: a file of a kind the app does not use: say so here if it is one")),
         }
     }
-    let module = parts::check(app, &files, &page)?;
+    Ok(())
+}
+
+fn check_seo_files(app: &Path, page: &str, names: &[&str]) -> Result<(), String> {
     // What a search engine and a social card read: the page's tags and data, and the files beside it.
     let robots = read_text(&app.join("robots.txt")).map_err(|e| format!("app/robots.txt: {e}"))?;
     let sitemap = read_text(&app.join("sitemap.xml")).map_err(|e| format!("app/sitemap.xml: {e}"))?;
-    super::brands(&robots, &[], xtask::brands::DENY).map_err(|e| format!("app/robots.txt: {e}"))?;
-    super::brands(&sitemap, &[], xtask::brands::DENY).map_err(|e| format!("app/sitemap.xml: {e}"))?;
-    seo::check_app(&page, &robots, &sitemap, &names).map_err(|e| format!("app/index.html: {e}"))?;
-    let headers = read_text(&app.join("_headers")).map_err(|e| format!("_headers: {e}"))?;
-    super::brands(&headers, &[], xtask::brands::DENY).map_err(|e| format!("_headers: {e}"))?;
+    super::brands(&robots, &[], xtask::release::brands::DENY).map_err(|e| format!("app/robots.txt: {e}"))?;
+    super::brands(&sitemap, &[], xtask::release::brands::DENY).map_err(|e| format!("app/sitemap.xml: {e}"))?;
+    seo::check_app(page, &robots, &sitemap, names).map_err(|e| format!("app/index.html: {e}"))?;
+    Ok(())
 }
 
 /// The regular files under `app/` with their sizes, by their path from `app/` with `/` separators, sorted. A link or another kind of file, a folder nested
@@ -810,7 +775,7 @@ fn list_into(folder: &Path, prefix: &str, depth: usize, files: &mut Vec<(String,
 
 /// What the start page may hold and must load. `names` are the files beside it.
 fn check_page(html: &str, names: &[&str]) -> Result<(), String> {
-    super::brands(html, &[], xtask::brands::DENY)?;
+    super::brands(html, &[], xtask::release::brands::DENY)?;
     let lower = html.to_ascii_lowercase();
     // Every script tag of the page, not only the first, loads a file.
     let mut rest = html;
@@ -870,7 +835,7 @@ fn local_file(url: &str, names: &[&str]) -> Result<(), String> {
 /// The JavaScript: what Trunk makes (`wasm-bindgen`'s glue and the start script). It may not reach the network by any means of its own, and may not use
 /// `eval`, which the policy does not allow either. Every module it imports from the folder is a file of the build.
 fn check_script(text: &str, names: &[&str]) -> Result<(), String> {
-    super::brands(text, &[], xtask::brands::DENY)?;
+    super::brands(text, &[], xtask::release::brands::DENY)?;
     for banned in
         ["XMLHttpRequest", "WebSocket", "sendBeacon", "EventSource", "importScripts", "new Function", "eval(", "RTCPeerConnection", "WebTransport"]
     {
@@ -912,7 +877,7 @@ fn check_script(text: &str, names: &[&str]) -> Result<(), String> {
 
 /// A stylesheet of the app: no import and no address.
 fn check_style(text: &str, names: &[&str]) -> Result<(), String> {
-    super::brands(text, &[], xtask::brands::DENY)?;
+    super::brands(text, &[], xtask::release::brands::DENY)?;
     for url in super::links::css(text)? {
         local_file(&url, names)?;
     }
@@ -940,7 +905,7 @@ pub(super) fn check_wasm_bytes(bytes: &[u8]) -> Result<(), String> {
 }
 
 /// An unsigned LEB128 number at `*at` of `bytes` (at most ten bytes, 64 bits), moving `*at` past it. `None` for a number that is cut off or too long.
-pub(crate) fn leb128(bytes: &[u8], at: &mut usize) -> Option<u64> {
+pub(super) fn leb128(bytes: &[u8], at: &mut usize) -> Option<u64> {
     let mut value = 0u64;
     for shift in 0..10u32 {
         let byte = *bytes.get(*at)?;
@@ -960,7 +925,7 @@ pub(crate) fn leb128(bytes: &[u8], at: &mut usize) -> Option<u64> {
 
 /// Whether a WebAssembly module declares a shared memory, either in its memory section or as an import (what the threads proposal makes, and what needs
 /// `SharedArrayBuffer`). Reads the import and memory sections only, with bounds checked at each step.
-pub(crate) fn wasm_shared_memory(bytes: &[u8]) -> Result<bool, String> {
+pub(super) fn wasm_shared_memory(bytes: &[u8]) -> Result<bool, String> {
     const SHARED: u64 = 0x02;
     let cut = || "the module is cut off".to_owned();
     let mut at = 8usize;
@@ -1037,3 +1002,7 @@ fn limits(bytes: &[u8], at: &mut usize, end: usize) -> Result<u64, String> {
     }
     if *at > end { Err(cut()) } else { Ok(flags) }
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/xtask/src/site/app/tests.rs"]
+pub(crate) mod tests;

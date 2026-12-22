@@ -1,3 +1,4 @@
+//! A colour as the cells of a file hold it: the formula and the lower-case hex value.
 
 /// A colour as the cells of a file hold it: the formula and the lower-case hex value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,3 +25,7 @@ impl Rgb {
         format!("#{:02x}{:02x}{:02x}", self.0, self.1, self.2)
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/formatting/rgb/tests.rs"]
+mod tests;

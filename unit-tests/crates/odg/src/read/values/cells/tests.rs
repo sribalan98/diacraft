@@ -104,6 +104,7 @@ fn a_tree_is_not_built_past_the_budget_of_nodes() {
     let mut roomy = Forms::default();
     let too_many = (0..17).fold("1".to_owned(), |s, _| format!("({s}+{s})"));
     let cell = roomy.cell(&too_many, 1.0, None);
+    assert!(matches!(&cell.formula, FormulaSlot::Local(f) if matches!(&f.ast, Err(e) if e.kind == diacraft_formula::ParseErrorKind::TooManyNodes)));
     assert!(!roomy.over_budget());
     // A budget as large as the formula crate's own limit is that limit: its refusal is not the budget's.
     let mut equal = Forms::with_budget(diacraft_formula::MAX_NODES);

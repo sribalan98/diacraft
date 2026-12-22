@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft text layout: runs with ShapeSheet character, paragraph and block formats to lines of positioned glyphs"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -28,3 +29,7 @@ diacraft-fonts = { workspace = true, features = ["test-support"] }
 # This crate's own tests read the counts of its work, so they turn its `test-support` feature on, whichever package is tested.
 diacraft-text = { workspace = true, features = ["test-support"] }
 proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/text/it/main.rs"

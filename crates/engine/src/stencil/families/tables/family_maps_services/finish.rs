@@ -1,21 +1,9 @@
-//! The finisher of the building services, plant and security stencils: what a master's shape holds besides what the generic build gives it (its outline, its connection points,
-//! its dress and its catalogue rows).
+//! The finisher of the building services, plant and security stencils: what a master's shape holds besides what the generic build gives it (its
+//! outline, its connection points, its dress and its catalogue rows).
 //!
-//! * M6: the margins and the alignment the spec gives; the text block where the spec gives one, as shares of the box, written as formulas so that it follows a resize,
-//!   and never narrower than the words it holds (`TEXTWIDTH`, which reads the master's scale).
-//! * M8: each handle the spec counts, in its row, at its place, with its two behaviour codes. What a drag does was not seen: a handle moves
-//!   nothing of the drawing.
-//! * M10: a row the spec marks hidden holds `Invisible` 1.
-//! * M11: a menu item that mirrors the drawing (Flip Orientation, Reverse In/Out Opening, Reverse Fork Direction) turns a `User` cell over, and the shape's `FlipX`
-//!   or `FlipY` reads it, so that one menu item is one undo step and a file holds what it shows.
-//! * The Variable bend, the Container ramp and the Shipping container keep a size of their own in drawing units: their width and height are guarded
-//!   formulas, `MAX(size times the drop factor, least size)`, so that a page far from their scale (the tester's blank page at 1:1) shows the size the tester read.
-//! * M7: each connection point holds the kind the spec observed (`Type` 0 inward, 1 outward, 2 both) and its direction (`DirX`, `DirY`, the
-//!   generic build's), in the shape's own frame, so that a turn of the shape turns its ports.
-//! * (maps-scale V5): a duct's width, depth and length rows that the tester read at the dropped size follow the shape: `SETATREF(Height)` or `SETATREF(Width)`,
-//!   which reads the size and, written through, sizes the shape.
-//! * A duct that shows its size has the size as its text, a field of its rows, hidden while `User.HideTB2Text` is true (Show Duct Size and Hide Duct Size turn it
-//!   over). A person's own words replace it.
+//! The rules are (M10) and (the Variable bend, the Container ramp and the Shipping container
+//! keep a size of their own in drawing units), and (M11); is on [`block_cells`], on
+//! [`controls_section`], on [`point_types`], and on [`duct_cells`].
 
 use std::sync::Arc;
 
@@ -109,7 +97,9 @@ fn text_cells(extra: &Extra, shape: &mut Shape) {
     sheet.insert_section(usize::MAX, Arc::new(section));
 }
 
-/// The text block as shares of the box.
+/// The text block as shares of the box (ours, M6): with the margins and the alignment the spec gives ([`text_cells`]), the
+/// block where the spec gives one, written as formulas so that it follows a resize, and never narrower than the words it holds (`TEXTWIDTH`, which
+/// reads the master's scale).
 fn block_cells(extra: &Extra, shape: &mut Shape) {
     let Some([x, y, w, h]) = extra.block else { return };
     let cells = &mut Arc::make_mut(&mut shape.sheet).cells;
@@ -138,6 +128,9 @@ fn place(of: &str, share: f64, size: f64, code: u8) -> String {
 }
 
 /// The `Control` section (the element's name; a formula spells it `Controls`). `drawing` turns a length on the master's paper into its drawing units.
+///
+/// Our rule, M8: each handle the spec counts, in its row, at its place, with its two behaviour codes. What a drag does
+/// was not seen: a handle moves nothing of the drawing.
 fn controls_section(handles: &[Handle], (w, h): (f64, f64), drawing: impl Fn(f64) -> f64) -> Section {
     let mut section = Section::new("Control", None);
     for handle in handles {
@@ -193,7 +186,9 @@ fn hide_data(rows: &[&str], shape: &mut Shape) {
     }
 }
 
-/// The kind of each connection point: the rows the generic build wrote, in order.
+/// The kind of each connection point (ours, M7): the rows the generic build wrote, in order. Each point holds
+/// the kind the spec observed (`Type` 0 inward, 1 outward, 2 both) and its direction (`DirX`, `DirY`, the generic build's), in the shape's own
+/// frame, so a turn of the shape turns its ports, and a pipe's or a duct's ends glue to them.
 fn point_types(types: &[u8], shape: &mut Shape) {
     let sheet = Arc::make_mut(&mut shape.sheet);
     for section in sheet.sections.iter_mut().filter(|s| s.name.as_str() == "Connection") {
@@ -205,6 +200,11 @@ fn point_types(types: &[u8], shape: &mut Shape) {
 }
 
 /// The duct's size rows tied to its size and its size label shown or hidden.
+///
+/// * (ours, maps-scale V5): a duct's width, depth and length rows that the tester read at the dropped size follow the
+///   shape: `SETATREF(Height)` or `SETATREF(Width)`, which reads the size and, written through, sizes the shape.
+/// * Our rule: a duct that shows its size has the size as its text, a field of its rows, hidden while `User.HideTB2Text` is
+///   true (Show Duct Size and Hide Duct Size turn it over). A person's own words replace it.
 fn duct_cells(duct: &Duct, shape: &mut Shape) {
     let sheet = Arc::make_mut(&mut shape.sheet);
     for (row, cell) in duct.ties {

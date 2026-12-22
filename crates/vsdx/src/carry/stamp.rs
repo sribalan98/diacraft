@@ -1,17 +1,12 @@
-//! The stamps of the items: a fingerprint of **the native outputs an item sits beside** (the design's 5.4, tier 3).
+//! The stamps of the items: a fingerprint of **the native outputs an item sits beside** (`docs/diacraft-format.md` 7.2, "Stamps").
 //!
-//! An item is good only while the VSDX file says what it said when the item was written. So the stamp of an item is made of what the file says of the object it is keyed to, **as
-//! VSDX says it**: the object's own fields, its sheet (every cell with its formula, value, unit and error, every section and row), its text, and what the `vsdx` side of its slots
-//! holds. **It is made of nothing the item carries** (the `odf` and `native` sides of the slots, the text parts that ride): the writer stamps the model it is writing and the
-//! reader stamps the model it has just read from the file, which holds none of them yet, and the two are equal when the file is as it was written.
-//!
-//! The hash is the project's own (`diacraft_doc::stamp::Digest`: FNV-1a, 64 bits, whole fields prefixed by their length). A shape's stamp is of the shape and not of its children,
-//! each of which has an item and a stamp of its own. **A sheet shared by many shapes is stamped once** (by the address of its `Arc`, which a model being walked holds), so a
-//! drawing of a million shapes that hold one sheet is one walk of it.
-//!
-//! What a stamp leaves out, so that a program that only looks at the drawing does not stale its items: the view of a page (`ViewScale`, `ViewCenterX`, `ViewCenterY`), the names of the
-//! parts the model came from (`part_name`, `rel_id`), the name and type of a picture's part and the attributes a writer gives a picture or an object (the picture's length and first eight bytes
-//! stand for it: a picture swapped for another of the same length and beginning is not told, and the data that rides beside a picture is about its place and not its pixels).
+//! An item is good only while the VSDX file says what it said when the item was written, so the stamp of an item is made of what the file says of the object it
+//! is keyed to, **as VSDX says it**, and **of nothing the item carries** (the `odf` and `native` sides of the slots, the text parts that ride): the writer stamps
+//! the model it is writing and the reader stamps the model it has just read from the file, which holds none of them yet, and the two are equal when the file is
+//! as it was written. 7.2, "What the stamp leaves out", lists what a stamp leaves out so that a program that only looks at the drawing does not stale its items.
+//! The hash is the project's own (`diacraft_doc::stamp::Digest`: FNV-1a, 64 bits, whole fields prefixed by their length). A shape's stamp is of the shape and not
+//! of its children, each of which has an item and a stamp of its own; **a sheet shared by many shapes is stamped once** ([`SheetStamps`], by the address of its
+//! `Arc`, which a model being walked holds), so a drawing of a million shapes that hold one sheet is one walk of it.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -33,7 +28,9 @@ thread_local! {
 /// A page's attributes that say how it is looked at and not what it holds.
 const VIEW: [&str; 3] = ["ViewScale", "ViewCenterX", "ViewCenterY"];
 
-/// The attributes of a `ForeignData` that a writer gives a picture or an object it writes (`write/model.rs`, `write/objects.rs`): left out of the stamp of a shape that shows a picture.
+/// The attributes of a `ForeignData` that a writer gives a picture or an object it writes (`write/from_model/model.rs`, `write/foreign/objects.rs`): left out of the stamp of a shape that
+/// shows a picture. The picture's length and first eight bytes stand for it: a picture swapped for another of the same length and beginning is not told, and the data that rides beside
+/// a picture is about its place and not its pixels.
 const WRITER_GIVEN: [&str; 6] = ["ForeignType", "CompressionType", "ObjectType", "ShowAsIcon", "ObjectWidth", "ObjectHeight"];
 
 /// What copying a text costs.
@@ -201,7 +198,7 @@ fn vsdx_side<T: Default + Clone + PartialEq>(d: &mut Digest, slot: &Ext<T>) {
     vsdx_side_but(d, slot, &[]);
 }
 
-/// [`vsdx_side`] without the entries `skip` names (by their keys). **A page's own `PageContents` and `Rel` entries are left out** (the concern 6): the writer makes both
+/// [`vsdx_side`] without the entries `skip` names (by their keys). **A page's own `PageContents` and `Rel` entries are left out** (concern 6): the writer makes both
 /// elements for every page whatever the model holds (`xml:space` on the part's root, the `r:id` of the relationship), and the reader keeps them as the unheld attributes of an element it types, so a
 /// page the model made (an `.odg`'s) held none when its item was stamped and held both when the file was read: **every such page's item was stale after the save**. They say nothing a person edits.
 fn vsdx_side_but<T: Default + Clone + PartialEq>(d: &mut Digest, slot: &Ext<T>, skip: &[&str]) {
@@ -448,7 +445,7 @@ pub(crate) fn comments_stamp(comments: &Comments) -> Stamp {
     let names: HashMap<u32, (&str, &str)> = comments.authors().map(|a| (a.id, (&*a.name, &*a.initials))).collect();
     bump(comments.len().saturating_add(1));
     count(&mut d, comments.len());
-    for (c, page, shape) in crate::comments::written(comments) {
+    for (c, page, shape) in crate::parts::comments::written(comments) {
         d.bytes(&c.id.to_le_bytes());
         d.bytes(&page.to_le_bytes());
         number(&mut d, shape);

@@ -7,7 +7,7 @@ use egui::{Event, Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, input, move_to, press, run_command};
 
 // ---- Layout > Connectors ---------------------------------------------------------------------------------------------------------------------
@@ -246,7 +246,7 @@ fn show_line_jumps_and_page_setups_add_line_jumps_to_agree() {
         assert_eq!(add_line_jumps_to(&mut w), json!(code));
         press(&mut w, "ribbon.Design.ConnectorsGallery");
         assert_eq!(toggled(&w, "Show Line Jumps"), Some(ticked), "code {code}");
-        crate::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
+        crate::edit::text::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
     }
 }
 

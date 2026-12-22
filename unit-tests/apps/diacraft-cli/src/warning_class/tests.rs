@@ -1,9 +1,35 @@
+use std::path::Path;
+
+use diacraft_odg::SaveNote;
+use diacraft_testkit::sources::module_text;
+
+use super::*;
+
+/// The modules that give warnings, from `crates/`, each with the fewest files it holds: each phrase of the table is in a source of one of them.
+const PRODUCERS: [(&str, usize); 9] = [
+    ("vsdx/src/write", 20),
+    ("odg/src/write", 60),
+    ("engine/src/io/formats/odgfile", 8),
+    ("engine/src/io/across", 8),
+    ("engine/src/draw/data/fields", 1),
+    ("engine/src/draw/comments", 1),
+    ("engine/src/view", 1),
+    ("engine/src/io/formats/nativefile", 3),
+    ("engine/src/cmd/file", 8),
+];
+
+/// The sources of the module at `module` (a path under `crates/`), joined.
+fn producer(module: &str, at_least: usize) -> String {
+    module_text(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates").join(module), at_least)
+}
 
 #[test]
 fn every_phrase_the_warnings_are_known_by_is_in_the_source_of_a_producer() {
+    let producers: Vec<String> = PRODUCERS.iter().map(|(module, at_least)| producer(module, *at_least)).collect();
     for (phrases, class, _) in ROWS {
         for phrase in phrases {
             assert!(
+                producers.iter().any(|source| source.contains(phrase)),
                 "`{phrase}` ({class}) is in no warning of the producers: was one reworded?"
             );
         }
@@ -42,6 +68,7 @@ fn every_note() -> Vec<SaveNote> {
         SaveNote::NewShapeUnwritten { page: 1, shape: 2, attributes: 3, elements: 4, data: true, foreign: true },
         SaveNote::OutlineApproximated { page: 1, shape: 2 },
         SaveNote::OutlinesOverBudget { shapes: 3 },
+        SaveNote::MemberPlacesNotRecorded,
         SaveNote::DuplicateIds { page: 1, shapes: vec![2, 3], count: 4 },
         SaveNote::FieldWritten { page: 1, shape: 2, element: "date" },
         SaveNote::GroupFrameNotKept { page: 1, shape: 2, glued: vec![3], glued_total: 2 },
@@ -71,6 +98,9 @@ fn every_note_of_the_odg_writer_has_a_class_of_its_own_and_is_told_in_its_own_wo
 #[test]
 fn every_class_word_the_odg_writer_gives_its_notes_is_a_class_here() {
     // The writer's own `class()` is an exhaustive `match`, so a variant added there has a word; this holds that each word of it is a row of the table, whether or not a test here made a sample.
+    let source = producer("odg/src/write", 60);
+    let notes = source.find("impl SaveNote {").expect("the writer's notes");
+    let start = notes + source[notes..].find("pub fn class(&self) -> &'static str").expect("the writer's `class`");
     let body = &source[start..source[start..].find("\n    }\n}").map_or(source.len(), |end| start + end)];
     let words: Vec<&str> = body.split("=> \"").skip(1).filter_map(|part| part.split('"').next()).collect();
     assert!(words.len() >= 18, "{words:?}");

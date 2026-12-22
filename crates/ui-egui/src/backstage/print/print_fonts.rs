@@ -1,3 +1,5 @@
+//! The faces a print is laid out in.
+
 use diacraft_fonts::FontDb;
 use diacraft_render::Renderer;
 
@@ -16,3 +18,6 @@ impl PrintFonts {
         match self {
             PrintFonts::Shared(fonts) => Renderer::with_shared_fonts(fonts.get()),
             PrintFonts::System => Renderer::with_fonts(FontDb::system_and_bundled()),
+        }
+    }
+}

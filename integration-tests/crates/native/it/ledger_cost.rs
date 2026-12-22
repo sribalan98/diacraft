@@ -1,4 +1,4 @@
-//! Item 2 (the report, concern 4): **what a hostile identifier ledger costs a read.** A `state.xml` of 200,001 rows opened in 186 ms against 2.9 ms for a clean one,
+//! **What a hostile identifier ledger costs a read.** A `state.xml` of 200,001 rows opened in 186 ms against 2.9 ms for a clean one,
 //! 63 times, and nothing said whether that was the ledger's own cost or the cost of any part of its size. It is the size's: **the cost is linear in the bytes of the part, and bounded by the
 //! caps of the read**, which these tests count and (`--ignored`) time beside a yardstick of plain pages of the same size.
 //!

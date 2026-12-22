@@ -10,8 +10,8 @@ use diacraft_doc::{
 };
 use diacraft_sheetxml::model::{BlobId, Budget, DecodeNote, MemBlobs, URN, decode, decode_page, encode, encode_page};
 
-use super::model_diff::first_difference;
-use super::model_util::*;
+use crate::model::model_diff::first_difference;
+use crate::model::model_util::*;
 
 fn parsed(xml: &str) -> El {
     parse_with(xml.as_bytes(), &native_limits()).unwrap()

@@ -1,3 +1,11 @@
+use super::*;
+
+impl Meter {
+    /// The meter of one section alone: all of the work is its.
+    fn alone(runs: &[Run]) -> Meter {
+        Meter::of(std::iter::once(runs))
+    }
+}
 
 fn p(x: f64, y: f64) -> Point {
     Point::new(x, y)
@@ -88,6 +96,7 @@ fn a_curve_has_sides_that_are_curves_a_distance_from_it_within_a_ten_thousandth(
         for seg in drawn.segments() {
             for k in 0..=20 {
                 let at = kurbo::ParamCurve::eval(&seg, f64::from(k) / 20.0);
+                let nearest = spine.segments().map(|sp| kurbo::ParamCurveNearest::nearest(&sp, at, 1e-9).distance_sq.sqrt()).fold(f64::MAX, f64::min);
                 assert!((nearest - 0.25).abs() < 1.0e-4, "{nearest} at {at:?}");
             }
         }
@@ -102,6 +111,7 @@ fn a_path_that_crosses_itself_is_refused_in_words_for_want_of_a_ring_to_cut() {
 }
 
 /// A star of `n` vertices on a circle of radius 5, each joined to the one `step` places on, as a closed run.
+#[expect(clippy::cast_precision_loss, reason = "the star's vertex index and count are small counts, exact in f64")]
 fn star(n: usize, step: usize) -> Run {
     let at = |i: usize| {
         let a = std::f64::consts::TAU * ((step * i) % n) as f64 / n as f64;
@@ -111,6 +121,7 @@ fn star(n: usize, step: usize) -> Run {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the open run's segment index is a small count up to 500,000, exact in f64")]
 fn the_librarys_work_for_a_command_is_one_limit_shared_among_its_calls_in_proportion_to_their_segments() {
     let open = |n: usize| Run { start: p(0.0, 0.0), segs: (1..=n).map(|i| Seg::Line(p(i as f64, 0.0))).collect() };
     let sweep_work = |m: &Meter, segments: usize| m.limits(segments).sweep_work;
@@ -130,6 +141,7 @@ fn the_librarys_work_for_a_command_is_one_limit_shared_among_its_calls_in_propor
     assert_eq!(sweep_work(&mixed, 1_002), MAX_SWEEP_WORK / 4, "the open run's call: 1,002 of 4,008");
     assert_eq!(sweep_work(&mixed, 334 * 3), MAX_SWEEP_WORK / 4, "each of the three calls of the rings: 1,002 of 4,008");
     // The shares of all the calls come to no more than the limit of one call (up to the floor of each).
+    let total: u64 = [1_000_usize, 3_000].iter().map(|n| sweep_work(&two, *n)).sum();
     assert!(total <= MAX_SWEEP_WORK, "{total}");
     // A call that is nothing beside the others is given the floor, which the library does not meter below: never nothing, and never more than a call's limit.
     let tiny = Meter::of([&[open(1)][..], &[open(500_000)][..]].into_iter());
@@ -140,6 +152,8 @@ fn the_librarys_work_for_a_command_is_one_limit_shared_among_its_calls_in_propor
 
 #[test]
 fn a_star_that_crosses_itself_in_very_many_places_is_refused_in_words_and_one_that_does_not_cross_is_not() {
+    // A star of 1,001 vertices crosses itself in 500,000 places: it is under the library's count of the places where its lines may cross and over the work a sweep of it
+    // may do, so the sweep stops at its limit and the call is refused, in words. The same path open has the same crossings.
     let closed = star(1_001, 500);
     let error = sides(std::slice::from_ref(&closed), 0.25).unwrap_err();
     assert!(!error.bad_params && error.message.contains("too many path elements"), "{error:?}");
@@ -151,6 +165,7 @@ fn a_star_that_crosses_itself_in_very_many_places_is_refused_in_words_and_one_th
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the pentagram's five vertex indices are exact in f64")]
 fn a_single_ring_that_crosses_itself_is_one_fill_by_the_odd_crossings_rule_with_its_middle_a_hole() {
     // A pentagram drawn in one ring: the pentagon in its middle is crossed twice, so by it is a hole, and the offset outwards has the star's outline and the
     // hole, which the non-zero rule would have filled (one boundary).
@@ -164,6 +179,7 @@ fn a_single_ring_that_crosses_itself_is_one_fill_by_the_odd_crossings_rule_with_
     let pentagram = star(5);
     assert!(pentagram.closed());
     let sides = sides(&[pentagram], 0.02).unwrap();
+    assert_eq!(sides.first.len(), 2, "the outline and the hole in the middle: {:?}", sides.first.iter().map(|r| r.segs.len()).collect::<Vec<_>>());
     let holes = sides.first.iter().filter(|r| r.bounds().width() < 1.0).count();
     assert_eq!(holes, 1, "one of the two is the small pentagon of the middle");
 }

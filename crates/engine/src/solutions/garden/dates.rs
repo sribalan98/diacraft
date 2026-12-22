@@ -1,4 +1,4 @@
-//! **The expected dates** **under each plant** (owner's rulings Q54 (b) and Q55 (a)): the window of the plant's data as text on its `Dates` member, written as
+//! **The expected dates** **under each plant**: the window of the plant's data as text on its `Dates` member, written as
 //! plain text on the instance. A range within a month is one line, any other two lines, broken after the dash, so that the width never depends on the font's own wrapping.
 
 use std::sync::Arc;
@@ -13,7 +13,7 @@ use crate::draw::text_edit::{kept_over, master_text};
 use crate::draw::{Problem, Reader, shape_mut, shown_parts_with, units_per_inch};
 use crate::schedule::dates;
 
-/// The narrowest box on paper, in points, that has dates under it (Q55 (a)), and how near it a width may be for the rounding of the last digit.
+/// The narrowest box on paper, in points, that has dates under it, and how near it a width may be for the rounding of the last digit.
 const NARROWEST_PT: f64 = 36.0;
 const ROUNDING_PT: f64 = 0.01;
 /// From this width on paper the text is 8 pt, below it 6 pt.
@@ -151,5 +151,5 @@ pub(super) fn write(doc: &mut Document, page: u32, parts: &PageParts, cells: &mu
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/garden/dates/tests.rs"]
+mod tests;

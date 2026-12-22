@@ -10,10 +10,12 @@ use egui::{Event, Key, Modifiers, Rect, ViewportCommand};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use serde_json::json;
 
-use crate::clipboard_shapes::{Host, Shared, send, settle};
-use crate::editing::{at, click_at, edit_window, edit_window_with, key, type_text};
-use crate::mini_toolbar::{closed, focused_name, live, look, page_id, place_of, right_click, right_click_at, strip, two_rectangles, undo_len};
+use crate::edit::clipboard::clipboard_shapes::{Host, Shared, send, settle};
+use crate::edit::text::editing::{at, click_at, edit_window, edit_window_with, key, type_text};
 use crate::support::{Rest, Window, press, run_command};
+use crate::window::mini_toolbar::mini_toolbar::{
+    closed, focused_name, live, look, page_id, place_of, right_click, right_click_at, strip, two_rectangles, undo_len,
+};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
 
@@ -36,7 +38,7 @@ const TEXT_STRIP: [&str; 15] = [
     "FormatPainter",
 ];
 
-/// The rows of the menu of an open text, in the census's order.
+/// The rows of the menu of an open text, in their order.
 const ROWS: [&str; 9] =
     ["CanvasCut", "CanvasCopy", "CanvasPaste", "TextFont", "TextParagraph", "TextBullets", "TextInsertField", "TextRuler", "TextReconvert"];
 
@@ -81,7 +83,7 @@ fn styles(w: &Window, id: u32, from: usize, to: usize) -> (bool, bool) {
     (look.italic, look.bold)
 }
 
-/// A right click on selected words gives their menu, with its rows in the census's order, and the strip; the box stays open with the words selected.
+/// A right click on selected words gives their menu, with its rows in order, and the strip; the box stays open with the words selected.
 #[test]
 fn a_right_click_on_selected_words_opens_their_menu_and_strip_and_keeps_them_selected() {
     let (mut w, _) = words_selected();
@@ -131,7 +133,7 @@ fn the_text_strip_holds_fifteen_controls_in_two_bands() {
 #[test]
 fn a_lone_shapes_order_buttons_wait_in_the_text_strip() {
     let mut w = edit_window(WIDE);
-    crate::editing::drag_tile_to(&mut w, "Rectangle", 4.0, 5.0);
+    crate::edit::text::editing::drag_tile_to(&mut w, "Rectangle", 4.0, 5.0);
     click_at(&mut w, 4.0, 5.0);
     key(&mut w, Key::F2, Modifiers::NONE);
     type_text(&mut w, "alone");
@@ -195,7 +197,7 @@ fn the_left_parts_start_at_the_read_colours_and_give_what_the_palette_picked_las
     assert_eq!(look(&w, a).line, Rgb::parse("#0000ff"));
     press(&mut w, "ribbon.mini.FillColorGallery.menu");
     w.rest();
-    let picked = crate::connector_fill::pick_swatch(&mut w, 2);
+    let picked = crate::features::format::connector_fill::pick_swatch(&mut w, 2);
     assert_eq!(look(&w, a).fill, Rgb::parse(&picked));
     run_command(&mut w, "format.shape", json!({"fill": "#336699"}));
     assert_eq!(look(&w, a).fill, Rgb::parse("#336699"), "another route changes the shape");
@@ -222,7 +224,7 @@ fn the_strip_aligns_sizes_and_fills_as_the_rules_give() {
     let characters = text_of(&w, a);
     press(&mut w, "ribbon.mini.FillColorGallery.menu");
     w.rest();
-    crate::connector_fill::pick_swatch(&mut w, 2);
+    crate::features::format::connector_fill::pick_swatch(&mut w, 2);
     assert_ne!(look(&w, a).fill, before.fill, "the rectangle's fill changed");
     assert_eq!(text_of(&w, a), characters);
     assert_eq!(styles(&w, a, 0, 7), (false, false), "no character changed");
@@ -408,7 +410,7 @@ fn a_press_of_the_strip_is_one_undo_step() {
 #[test]
 #[ignore = "writes pictures for a person to look at"]
 fn a_look_at_the_text_strip() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("MINI_TOOLBAR_DUMP").expect("MINI_TOOLBAR_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();
@@ -443,7 +445,7 @@ fn a_look_at_the_text_strip() {
         key(&mut w, Key::Escape, Modifiers::NONE);
         // Near each edge: a box with words at each, its text open and a word selected.
         for (name, x, y) in [("right", 10.3, 5.0), ("left", 0.7, 5.0), ("top", 5.0, 7.4), ("bottom", 5.0, 1.1)] {
-            crate::editing::drag_tile_to(&mut w, "Rectangle", x, y);
+            crate::edit::text::editing::drag_tile_to(&mut w, "Rectangle", x, y);
             key(&mut w, Key::F2, Modifiers::NONE);
             type_text(&mut w, "edge");
             let spot = at(&w, x, y);

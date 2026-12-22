@@ -1,3 +1,7 @@
+//! The twelve theme colour slots, plus the mapped aliases (`bg1`, `tx1`…) and `phClr` (the placeholder colour a style matrix entry is applied with).
+
+use serde::{Deserialize, Serialize};
+
 /// The twelve theme colour slots, plus the mapped aliases (`bg1`, `tx1`…) and `phClr` (the
 /// placeholder colour a style matrix entry is applied with).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]

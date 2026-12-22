@@ -1,33 +1,9 @@
-//! The properties of the fuzz target `canon_compare` (done-criterion D5): the content check on two mutated copies of one package. They are a library so
-//! that the container's tests replay the inputs the target crashed on through the very same law (`crates/container/tests/it/canon_fuzz.rs` includes this file).
+//! The properties of the fuzz target `canon_compare`: the content check on two mutated copies of one package. They are a library so that
+//! the container's tests replay the inputs the target crashed on through the very same law (`integration-tests/crates/container/it/canon/canon_fuzz.rs`
+//! includes this file).
 //!
-//! The input is a package and a list of edits. Up to four parts are cut from the front of the input at 0xFF bytes, each part's first byte
-//! saying whether it is meant as XML (an even byte) and whether it is named as a relationships part (bit 2), and the rest of it the part's bytes as
-//! they are (so the fuzzer explores the XML reader, the namespace scope and every list at once, and a damaged part is the ordinary case); what
-//! follows the last 0xFF is read three bytes at a time as edits of a second copy: a byte changed, one put in, one taken out, two parts swapped, a
-//! part's name put in another case, a part dropped, one copied. The properties:
-//!
-//! * the package against itself is the same, and so is it against a copy whose parts all end in a comment (when each parses: the comment is
-//!   outside the root, so nothing is added to the content);
-//! * **the count is symmetric where nothing orients it**. One rule orients the check here, [`Rules::ignored_when_extra`] (the markup of
-//!   [`QUIET`] counts as nothing when only the second package has it, so that `count(a, b)` is not `count(b, a)` for a package that has some; the other, [`Rules::twinned`] of
-//!   Is listed by no rule set of this target, which `crates/container/tests/it/canon_twin.rs` holds to its own cases). Without that
-//!   rule ([`SYMMETRIC`]) `count(a, b) == count(b, a)` for every pair, when neither is refused. With it ([`RULES`]), a pair where neither package declares
-//!   [`QUIET`] anywhere counts exactly what it counts without it, both ways round, refusals included;
-//! * **the orientation**: an attribute of [`QUIET`] added to the root of a part that has none of it, and an element of it added beside the
-//!   root's children, are no difference when only the second package has them and a difference when only the first does; without the rule they are a
-//!   difference either way round;
-//! * the only refusal is `xml_too_complex` (a limit), never a panic, a hang, or a count that is not exact: the list shown is at most 200
-//!   and no longer than the count;
-//! * planted changes: a changed byte of a part that is not XML, an instruction added to a root, and an empty child that a rule lets go only under
-//!   another parent, added to a root, are each a difference; a part written back from its tree is the same; and **a dropped part is a difference
-//!   unless it is exactly what lets go**, a relationships part by its name whose root is a listed one and holds nothing, which is the
-//!   same (the rule once read the root alone, and a dropped part of another name with an empty `Empty` root passed as the same);
-//! * **`xmlns=""` where a rule reads a name**: a child that undeclares the default namespace is in none. Planted on the root of a part that parses: a child that
-//!   counts as nothing under a parent of `urn:a` is no difference, and the same child with the default namespace undeclared (on it, or on its parent) is one; and an empty
-//!   relationships part whose root's child undeclares the default namespace is a part, where the same part with the child of the root's namespace is none;
-//! * **a part that breaks a constraint of XML Namespaces 1.0 is compared as bytes**, so the properties that read a part written another way as the same (written
-//!   back from its tree, a comment after the root, the orientation) ask it only of a part that keeps them ([`keeps_namespaces`], read from the standard's words).
+//! [`parts_of`] and [`mutate`] say how the input is read, and [`check`] lists the properties; `docs/testing.md`, "Fuzz targets", says
+//! what the law is for.
 
 use diacraft_container::canon::{
     CanonError, ContentDiff, Definition, EmptyPart, EmptyUnder, Entry, FreeNames, IgnoredUnder, KeyFold, Keyed, MAX_EMPTY_PART_BYTES, MAX_SHOWN,
@@ -149,7 +125,9 @@ pub struct Part {
     pub bytes: Vec<u8>,
 }
 
-/// The parts the front of `data` holds, and the edits that follow them.
+/// The parts the front of `data` holds, and the edits that follow them. Up to four parts are cut from the front at 0xFF bytes, each part's first
+/// byte saying whether it is meant as XML (an even byte) and whether it is named as a relationships part (bit 2), and the rest of it the part's
+/// bytes as they are, so the fuzzer explores the XML reader, the namespace scope and every list at once, and a damaged part is the ordinary case.
 pub fn parts_of(data: &[u8]) -> (Vec<Part>, &[u8]) {
     let mut parts = Vec::new();
     let mut rest = data;
@@ -165,7 +143,8 @@ pub fn parts_of(data: &[u8]) -> (Vec<Part>, &[u8]) {
     (parts, rest)
 }
 
-/// The second package: `parts` with the `edits` made, three bytes each, sixteen at the most.
+/// The second package: `parts` with the `edits` made, three bytes each, sixteen at the most: a byte changed, one put in, one taken out, two parts
+/// swapped, a part's name put in another case, a part dropped, one copied.
 pub fn mutate(parts: &mut Vec<Part>, edits: &[u8]) {
     for &[op, at, byte] in edits.as_chunks::<3>().0.iter().take(16) {
         let (op, at) = (op % 7, usize::from(at));
@@ -262,7 +241,7 @@ fn planted(a: &[Part]) {
         }
         both_ways(a, &c, "a changed byte of a part that is not XML");
     }
-    // A part dropped: a difference, except exactly what lets go, which is the same (the names of `a` are all different, so the part is on one
+    // A part dropped: a difference, except exactly what the rule lets go, which is the same (the names of `a` are all different, so the part is on one
     // side only).
     if let Some(last) = a.last() {
         let mut c = copy(a);
@@ -317,7 +296,7 @@ fn planted(a: &[Part]) {
     }
 }
 
-/// Whether lets the part go when it is on one side only, read from the rule's words and not from the check's code: a relationships part by its
+/// Whether a part is let go when it is on one side only, read from the rule's words and not from the check's code: a relationships part by its
 /// name, meant as XML, at most `MAX_EMPTY_PART_BYTES`, that parses within the limits and keeps the constraints of namespaces ([`keeps_namespaces`]), whose root is one of the
 /// listed roots by the namespace its own declarations bind, and whose root has no attribute but declarations and no child but comments, white space and the empty children its
 /// kind lists (by the namespace their own declarations bind, then the root's: `xmlns=""` binds none), each with no attribute but declarations and no child but comments and
@@ -562,7 +541,21 @@ fn undeclared(a: &[Part]) {
     }
 }
 
-/// The properties, on one input.
+/// The properties, on one input:
+///
+/// * the package against itself is the same, and so is it against a copy whose parts all end in a comment (when each parses: the comment is outside the
+///   root, so nothing is added to the content);
+/// * **the count is symmetric where nothing orients it** (`symmetry`): [`Rules::twinned`] is listed by no rule set of this target, and
+///   `integration-tests/crates/container/it/canon/canon_twin.rs` holds it to its own cases;
+/// * **the orientation** (`oriented`);
+/// * the only refusal is `xml_too_complex` (a limit), never a panic, a hang, or a count that is not exact: the list shown is at most 200 and no longer
+///   than the count;
+/// * planted changes (`planted`): a changed byte of a part that is not XML, an instruction added to a root, and an empty child that a rule lets go
+///   only under another parent, added to a root, are each a difference; a part written back from its tree is the same; and **a dropped part is a
+///   difference unless it is exactly what the rule lets go** (`lets_go`);
+/// * **`xmlns=""` where a rule reads a name** (`undeclared`);
+/// * **a part that breaks a constraint of XML Namespaces 1.0 is compared as bytes**, so the properties that read a part written another way as the same
+///   ask it only of a part that keeps them ([`keeps_namespaces`]).
 pub fn check(data: &[u8]) {
     let (a, edits) = parts_of(data);
     planted(&a);

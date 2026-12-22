@@ -36,6 +36,8 @@ impl Drop for Dir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
 fn geometry() -> String {
     let row =
         |t: &str, ix: u32, x: f64, y: f64| format!(r#"<Row T="{t}" IX="{ix}">{}{}</Row>"#, cell("X", &x.to_string()), cell("Y", &y.to_string()));
@@ -84,8 +86,6 @@ fn file(shapes: &str, sheet_extra: &str) -> Vec<u8> {
         .theme(ThemeXml::default().xml().as_bytes())
         .page(PageSpec::new(1, "File").sheet(&page_sheet(sheet_extra)).shapes(shapes))
         .build()
-}
-
 }
 
 fn opened(dir: &Dir, bytes: &[u8]) -> Session {

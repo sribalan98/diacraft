@@ -1,5 +1,37 @@
+//! The automatic styles of a save: a restyle writes into the shape's own automatic style, **cloning it first when other elements use it**, makes a
+//! new one when the shape names a common style or none, takes out the styles no element names after the save, and renames nothing.
+//!
+//! What names a style is found by one pass of the part ([`style_book::count_refs`]). A clone goes after the original under the next free name
+//! ([`Names`]); a new style sets only the edited properties and goes at the end of `office:automatic-styles`. An orphan is a style that something
+//! named before the save and nothing names after it; a style nothing named in the file as it was is the file's own and is not touched.
+//!
+//! **Cost**: the references are found in one pass and kept sorted, a delete takes the references inside the unit it removes by two searches, a clone
+//! costs the style's own bytes, and the orphans are found in one walk of the styles: linear in the part, counted ([`WriteWork`]).
+mod ctx;
+mod kept_attr;
+mod kept_rest;
+mod merged;
+mod names;
+mod restyle;
+mod style_book;
+
+use diacraft_container::Work;
 use diacraft_container::xml_scan::{AttrSpan, TagKind, scan_tags, tag_attributes};
 
+use super::stylemap::{GRAPHIC, Op, StyleEdit, Val, ops_for};
+use crate::limits::Limits;
+use crate::read::values::names::Ns;
+use crate::write::elements::frame::Editor;
+use crate::write::markup::emit::Pfx;
+use crate::write::markup::scan::{Fam, ScanShape, StyleDef};
+use crate::write::splice::attrs::TagEdit;
+use crate::write::{WriteError, WriteWork};
+use crate::write::{elements, splice, splice::Splicer};
+pub(crate) use ctx::Ctx;
+pub(crate) use kept_attr::KeptAttr;
+pub(crate) use kept_rest::{KeptProperties, KeptRest, ReadAttribute, SaidElement};
+pub(crate) use names::Names;
+pub(crate) use style_book::{KeptAttrs, Said, StyleBook};
 
 /// A new style the save made, for the check of the bytes made: its name, its family and the attributes written on it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -60,9 +92,11 @@ impl Editor<'_, '_> {
         shape: &ScanShape,
         edit: &StyleEdit,
         grow: bool,
+        tier2: Option<&elements::own::Tier2Edit>,
         page_at: usize,
         extra: Vec<Op>,
     ) -> Result<Option<std::sync::Arc<crate::ext::payload::Tier2>>, WriteError> {
+        restyle::restyle(self, shape, edit, grow, tier2, page_at, extra)
     }
 
     /// The shadow the style at `held` says once `ops` are written to it, as the cells the reader makes of it.
@@ -98,6 +132,7 @@ impl Editor<'_, '_> {
     }
 
     /// What the extension attributes of the style at `held` carry, decoded once for the whole save: a style that many shapes name is read from the file and decoded
+    /// the first time, and each use of it after that takes a copy. Every use, the first included, is charged what the decode took,
     /// against the one budget of items the save's decodes share ([`WriteWork::charge_tier2`]), and the decode is given what is left of that budget.
     fn held_dia(&mut self, held: Option<usize>) -> Result<std::sync::Arc<HeldDia>, WriteError> {
         if let Some(i) = held
@@ -129,13 +164,36 @@ impl Editor<'_, '_> {
     /// otherwise be read back as it was), with the cells, sections and removals the edit adds. `None` when nothing is to be written.
     ///
     /// The work is linear in what the style, the model and the edit hold: the sections of each are indexed by their keys once and looked up in the index, the
+    /// removals are taken out in one pass over a set, and every loop is charged to the save's steps before it runs (a `find` or an `any` in a
+    /// loop is a pass for each turn of it, and is not counted).
+    fn merged_dia(
+        &mut self,
+        held: Option<usize>,
+        t: &elements::own::Tier2Edit,
         page_at: usize,
         shadow: Option<&diacraft_doc::Sheet>,
     ) -> Result<Option<MergedDia>, WriteError> {
+        let Some(was) = merged::before(self, held, t, shadow)? else { return Ok(None) };
+        let mut t1 = was.tier2.clone();
+        merged::stale(self, &mut t1, t)?;
+        merged::follow(self, &mut t1, t, was.pairs.is_empty())?;
+        merged::shadow_cells(self, &mut t1, t, shadow)?;
+        merged::glue(self, &mut t1, t)?;
+        let restated = merged::extrude_and_restamp(self, &mut t1, t, &was, shadow)?;
+        merged::fingerprints(self, &mut t1, t, &was, &restated, page_at)?;
+        merged::encoded(self, t1, t, &was)
     }
 
     /// What the save does to the native outline the fingerprints of the outline stand for: nothing, the path of a custom shape (as the plan wrote it), or something whose
     /// output is not known here.
+    fn outline_now(t: &elements::own::Tier2Edit) -> crate::ext::tier3::OutlineNow {
+        use crate::ext::tier3::OutlineNow;
+        match t.outline {
+            elements::own::OutlineWrite::No => OutlineNow::File,
+            elements::own::OutlineWrite::Path | elements::own::OutlineWrite::Other => OutlineNow::Unknown,
+            elements::own::OutlineWrite::Whole(fp) => OutlineNow::Whole(fp),
+            // Only a custom shape's path is a part of an outline whose other parts are the file's.
+            elements::own::OutlineWrite::Written(path) => {
                 if t.natives.as_ref().and_then(|n| n.outline).is_some_and(|o| o.kind == crate::ext::fingerprint::OutlineKind::Custom) {
                     OutlineNow::Path(path)
                 } else {
@@ -163,10 +221,16 @@ impl Editor<'_, '_> {
                 continue;
             }
             let Some(at) = tag.find(&mut self.scopes, Ns::Draw, marker, self.work) else { continue };
+            let Some(own) = splice::styles::markers::key_of(&tag.text(at)) else { continue };
             // The weight and the size class are asked for only here, where a marker of DiaCraft's own is named: a weight no end can be written on is no fault of a
             // line that has none. A refusal is returned: a marker left with the name and the width of the old weight would read back as another band.
+            let weight_pt = splice::styles::markers::weight_pt(line("LineWeight")).map_err(WriteError::Unsupported)?;
+            let class = splice::styles::markers::class_of_cell(line(size)).map_err(WriteError::Unsupported)?;
+            // The band class changes with the weight, so the marker is named again with its width (the marker is the number and the band class).
+            let plan = splice::styles::markers::plan(own.number, class, weight_pt).map_err(WriteError::Unsupported)?;
             out.try_reserve(2).map_err(|_| starved("the markers of a style", out.len()))?;
             out.push(Op { prop: GRAPHIC, ns: Ns::Draw, local: marker, val: Val::Text(plan.key.name()) });
+            out.push(Op { prop: GRAPHIC, ns: Ns::Draw, local: width, val: Val::Text(splice::styles::markers::points_text(plan.width)) });
         }
         Ok(out)
     }
@@ -197,11 +261,13 @@ impl Editor<'_, '_> {
     /// Notes the line ends the `ops` name a marker of DiaCraft's own for: their elements are added to `office:styles` (`markers.rs`).
     pub(crate) fn note_markers(&mut self, ops: &[Op]) {
         for o in ops {
+            // The line ends, the gradient and the hatch a fill names, and the dash a line names: each of DiaCraft's own name is added to `office:styles` when the file lacks it.
             if let (
                 Ns::Draw,
                 "marker-start" | "marker-end" | "fill-gradient-name" | "fill-hatch-name" | "stroke-dash" | "fill-image-name",
                 Val::Text(t),
             ) = (o.ns, o.local, &o.val)
+                && let Some(def) = splice::styles::markers::Def::of_name(t)
             {
                 self.markers.insert(def);
             }
@@ -298,6 +364,7 @@ impl Editor<'_, '_> {
         let shift = |p: (usize, usize)| (p.0.saturating_sub(def.lead), p.1.saturating_sub(def.lead));
         let mut sub = Splicer::new(source);
         let name_at = shift(def.name_value);
+        sub.replace(name_at.0, name_at.1, splice::escape_value(name, b'"'));
         if let Some(parent) = parent {
             let mut tag = TagEdit::untracked(source, shift(def.open), def.scope, self.work)?;
             self.write_parent(&mut tag, &mut sub, parent.as_deref())?;
@@ -430,6 +497,8 @@ impl Editor<'_, '_> {
 
     /// [`Editor::new_style`] with what the file's style kept that no cell reads, which the model writer takes from the style its shape named (it is the caller that knows the name: a name
     /// is no key to look it up by here, since a clone made for an edited shape may be given the name of a style another shape's remainder was kept under): `extra` is the attributes of
+    /// the style's graphic properties in ODF's namespaces (namespace, local name and value, put after what `ops` write and before DiaCraft's own), and `rest` the rest of it:
+    /// the style's own attributes, the foreign attributes and the children of its graphic properties, and its other children.
     pub(crate) fn new_style_with(
         &mut self,
         name: &str,
@@ -446,6 +515,7 @@ impl Editor<'_, '_> {
             .map(|a| a.scope)
             .ok_or(WriteError::Unsupported("a part with no office:automatic-styles to put a new style in"))?;
         let pfx = Pfx::of(&mut self.scopes, scope, self.work);
+        let escape = |t: &str| splice::escape_value(t, b'"');
         let mut text = format!("<{0}:style {0}:name=\"{1}\" {0}:family=\"graphic\"", pfx.style, escape(name));
         if let Some(parent) = parent {
             text.push_str(&format!(" {}:parent-style-name=\"{}\"", pfx.style, escape(parent)));
@@ -515,10 +585,12 @@ impl Editor<'_, '_> {
                         continue;
                     }
                     self.work.charge_attribute(self.limits)?;
+                    let binding = format!(" xmlns:{prefix}=\"{}\"", splice::escape_value(uri, b'"'));
                     if !prefix.is_empty() && !taken.contains(&binding) && !declare.contains(&binding) {
                         declare.push_str(&binding);
                     }
                     let qname = if prefix.is_empty() { local.clone() } else { format!("{prefix}:{local}") };
+                    attrs.push_str(&format!(" {qname}=\"{}\"", splice::escape_value(value, b'"')));
                 }
             }
         }
@@ -532,15 +604,18 @@ impl Editor<'_, '_> {
         if dia.is_empty() {
             return Ok((String::new(), String::new()));
         }
+        let (prefix, declare) = match self.scopes.prefix_for(scope, crate::write::markup::scan::DIACRAFT_URI, self.work) {
             Some(p) => (p, String::new()),
             None => {
                 let fresh = self.scopes.fresh_prefix(crate::ext::names::PREFIX, self.work);
+                let declare = format!(" xmlns:{fresh}=\"{}\"", crate::write::markup::scan::DIACRAFT_URI);
                 (fresh, declare)
             }
         };
         let mut text = String::new();
         let mut one = |local: &str, value: &str, ctx: &mut Ctx<'_>| -> Result<(), WriteError> {
             ctx.charge_one()?;
+            text.push_str(&format!(" {prefix}:{local}=\"{}\"", splice::escape_value(value, b'"')));
             Ok(())
         };
         let mut ctx = self.ctx();
@@ -678,6 +753,7 @@ pub(crate) fn rename_copy(copy: &str, source: &[u8], def: &StyleDef, name: &str)
     let (from, to) = (def.name_value.0.saturating_sub(def.lead), def.name_value.1.saturating_sub(def.lead));
     let same_start = |t: usize| copy.as_bytes().get(..t) == source.get(..t);
     match (copy.get(..from), copy.get(to..)) {
+        (Some(head), Some(tail)) if same_start(to) => Ok(format!("{head}{}{tail}", splice::escape_value(name, b'"'))),
         _ => Err(WriteError::Mismatch("a style copy that is not the style up to its name")),
     }
 }
@@ -751,6 +827,10 @@ fn shows_nothing(text: &diacraft_doc::Text) -> bool {
 
 /// Adds what an edit carries to what a style carries: the cells put and the removals that name them taken out in one pass, then the cells it removes; the
 /// sections it puts, each over the one of its key or last (by an index of the keys that follows the list as it grows), and those it removes.
+fn add_edit(t1: &mut crate::ext::payload::Tier2, d: &elements::own::Tier2Delta) {
+    use crate::ext::names::Gone;
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::sync::Arc;
     let added: BTreeSet<&str> = d.cells.keys().map(diacraft_doc::CellName::as_str).collect();
     for (name, cell) in &d.cells {
         t1.cells.insert(name.clone(), cell.clone());
@@ -826,3 +906,5 @@ fn names_of(
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/styling/styles/tests.rs"]
+mod tests;

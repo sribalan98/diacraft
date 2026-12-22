@@ -9,6 +9,8 @@
 //! The tab row and the card behind the body follow the sibling craft apps' ribbons (`docs/provenance.md`); the tables the
 //! body is drawn from are in `spec`.
 
+pub mod fit;
+pub mod spec;
 
 mod arrow_pairs;
 pub(crate) mod callouts;
@@ -17,32 +19,36 @@ mod color_set_art;
 mod color_sets;
 pub(crate) mod controls;
 pub(crate) mod design;
-pub mod fit;
+pub(crate) mod gallery_preview;
 pub(crate) mod keytips;
 pub(crate) mod line_ends;
 pub(crate) mod line_styles;
 mod link_rows;
 mod linked_rows;
 pub(crate) mod mini_strip;
+pub(crate) mod mini_toolbar;
 pub(crate) mod palette;
 pub(crate) mod pickers;
 pub(crate) mod quick_styles;
 mod rule_rows;
 pub(crate) mod scheme_tiles;
 mod shape_actions;
-pub mod spec;
 mod window_rows;
 
-pub use controls::BODY_H;
+pub(crate) use controls::BODY_H;
+
 use diacraft_i18n::tc;
 use egui::{Align2, CornerRadius, Frame, Pos2, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
-use crate::icons::{self, Badge, Base, Icon};
+
+use crate::app::DiacraftApp;
+use crate::help::ScreenTips as _;
 use crate::state::BackstagePage;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg, text_width, tip};
+use crate::window::icons::{self, Badge, Base, Icon};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg, text_width, tip};
 
 /// The height of the row of tabs, in points.
-pub const TAB_ROW_H: f32 = 30.0;
+pub(crate) const TAB_ROW_H: f32 = 30.0;
 
 /// The width a tab has beyond its text, in points.
 const TAB_PAD: f32 = 20.0;
@@ -306,7 +312,7 @@ impl DiacraftApp {
         self.ui.ribbon_collapsed = collapsed;
     }
 
-    /// The menu a right click on the ribbon opens: the four rows of [`spec::RIBBON_MENU`], drawn as any
+    /// The menu a right click on the ribbon opens: the four rows of `spec::RIBBON_MENU`, drawn as any
     /// menu's are, so a row without a command is greyed and the two that run commands say so when one is refused.
     fn ribbon_context_menu(&mut self, resp: &egui::Response) {
         egui::Popup::context_menu(resp).close_behavior(egui::PopupCloseBehavior::CloseOnClick).show(|ui| self.ribbon_menu_rows(ui));

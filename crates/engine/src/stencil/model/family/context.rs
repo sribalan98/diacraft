@@ -1,3 +1,7 @@
+//! What differs for a master in one stencil that lists it (ours).
+
+use super::ShapeChange;
+use crate::stencil::meta::Sizes;
 
 /// What differs for a master in one stencil that lists it (ours). The master a drawing holds is the one definition's; what differs is written on the **instance** a drop from this
 /// stencil makes.
@@ -14,3 +18,5 @@ pub(crate) struct Context {
 
 impl Context {
     /// A context that changes nothing: the base of a table.
+    pub(crate) const NONE: Context = Context { layers: None, sizes: None, instance: None };
+}

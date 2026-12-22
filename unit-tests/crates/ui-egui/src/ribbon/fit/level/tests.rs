@@ -1,3 +1,8 @@
+use super::super::{Widths, plan, tests::w};
+use super::*;
+
+/// Whether the row at `levels` is wider than `avail`: the case where even the smallest sizes do not fit and the row scrolls.
+fn overflows(groups: &[Widths], levels: &[Level], avail: f32) -> bool {
     groups.iter().zip(levels).map(|(g, l)| g.at(*l)).sum::<f32>() > avail + 0.5
 }
 
@@ -32,4 +37,3 @@ fn a_row_that_cannot_fit_is_reported() {
     assert_eq!(levels, vec![Level::Folded, Level::Folded]);
     assert!(overflows(&groups, &levels, 60.0));
 }
-

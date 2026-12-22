@@ -1,3 +1,5 @@
+//! Something drawn differently from the SVG, or ignored because it shows nothing.
+
 /// Something drawn differently from the SVG, or ignored because it shows nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum NoteKind {
@@ -73,4 +75,3 @@ impl NoteKind {
         }
     }
 }
-

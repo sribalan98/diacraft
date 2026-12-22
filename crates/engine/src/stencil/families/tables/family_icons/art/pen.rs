@@ -1,7 +1,22 @@
+//! The pen DiaCraft's own drawings are made with: points on the 24 by 24 grid, x right and **y down**, as a person draws; each run
+//! is turned into shares of the square, y up, as it is drawn. A run is open until [`Pen::close`] takes the pen back to its start.
+
+use crate::iconset::IconSeg;
+use crate::stencil::maths::SameMaths;
+
+use super::{KAPPA, MAX_RUNS, MAX_SEGS, Run, share};
+
 /// The pen DiaCraft's own drawings are made with: points on the 24 by 24 grid, x right and **y down**, as a person draws; each run
 /// is turned into shares of the square, y up, as it is drawn. A run is open until [`Pen::close`] takes the pen back to its start.
 #[derive(Default)]
 pub(in crate::stencil) struct Pen {
+    pub(super) runs: Vec<Run>,
+    at: (f64, f64),
+    start: (f64, f64),
+    open: bool,
+    segs: usize,
+}
+
 impl Pen {
     /// Lifts the pen and puts it down at (x, y).
     pub(in crate::stencil) fn m(&mut self, x: f64, y: f64) -> &mut Pen {
@@ -86,6 +101,7 @@ impl Pen {
     /// An arc of the ellipse about (cx, cy) with the radii rx and ry, from the angle `from` to `to` in degrees (0 to the right, 90 **down**, as on the
     /// grid), as cubic curves of at most a quarter turn each, from where the pen is: the pen goes to the arc's start with a line when it is elsewhere,
     /// or starts there when it is lifted.
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "pieces is clamped to 1 to 16 before the cast")]
     pub(in crate::stencil) fn arc(&mut self, cx: f64, cy: f64, rx: f64, ry: f64, from: f64, to: f64) -> &mut Pen {
         let point = |deg: f64| {
             let r = deg.to_radians();

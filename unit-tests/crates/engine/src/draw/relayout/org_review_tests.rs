@@ -1,12 +1,10 @@
 //! What a change of family and of style costs and keeps on an org chart.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
 
 use diacraft_doc::{CellAddr, CellName, Document, Owner, Resolver, Row, RowKey, Section, SheetRef, Value as CellValue};
 use serde_json::{Value, json};
 
-use super::org::POSITIONS_READ;
 use super::org_family;
 use crate::Session;
 use crate::draw::shape_corners;
@@ -61,10 +59,10 @@ fn a_change_of_family_reads_the_positions_a_number_of_times_that_does_not_grow_w
             drop_at(&mut s, "orgchart.position", 1.5 + 2.0 * f64::from(n % 3), 2.0 + 1.5 * f64::from(n / 3));
         }
         let mut changed = doc(&s).clone();
-        POSITIONS_READ.with(|c| c.set(0));
+        crate::tally::draw::reset();
         let moved = org_family::change_family(&mut changed, 1, look, false, 10_000).unwrap();
         assert_eq!(moved.changed, usize::try_from(cards).unwrap(), "every card changed");
-        POSITIONS_READ.with(std::cell::Cell::get)
+        crate::tally::draw::positions_read()
     };
     for look in [Look::Round, Look::Compact] {
         assert_eq!(reads(5, look), reads(2, look), "{look:?}");

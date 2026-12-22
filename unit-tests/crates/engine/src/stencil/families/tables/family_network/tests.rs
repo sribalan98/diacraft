@@ -1,7 +1,11 @@
-//! The tests of the Network family: the inventory (each spec's V1, SV1 of the brief), the units (SV2), every master's M20 vectors, the old ids, the names that must not
-//! show, and (in `tests/`) the rack, the directory entries and the backbones' arms. Every check drives the commands a person's window and a program send.
+//! The tests of the Network family: the inventory (each spec's V1; the tests named `sv1_`), the units (`sv2_`), every master's M20 vectors, the old
+//! ids, the names that must not show, and (in `tests/`) the rack, the directory entries and the backbones' arms. Every check drives the commands a
+//! person's window and a program send.
+
+mod vectors;
 
 use std::collections::BTreeSet;
+use std::sync::LazyLock;
 
 use diacraft_doc::{CellAddr, Owner, Resolver, RowKey, SheetRef};
 use serde_json::{Value, json};
@@ -9,34 +13,25 @@ use serde_json::{Value, json};
 use crate::Session;
 use crate::stencil::{find_master, find_master_in, find_stencil};
 
-mod arms;
-mod ldap;
-mod rack;
-mod vectors;
-
 use vectors::{ORDER, SIZES, VECTORS};
 
+const TABLE: &str = include_str!("tests.tsv");
+
 /// The title of each stencil, as each spec's R1 gives it.
-const TITLES: [(&str, &str); 18] = [
-    ("network", "Network and Peripherals"),
-    ("network-3d", "Network and Peripherals - 3D"),
-    ("computers", "Computers and Monitors"),
-    ("computers-3d", "Computers and Monitors - 3D"),
-    ("network-symbols", "Network Symbols"),
-    ("network-symbols-3d", "Network Symbols - 3D"),
-    ("network-locations", "Network Locations"),
-    ("network-locations-3d", "Network Locations - 3D"),
-    ("servers", "Servers"),
-    ("servers-3d", "Servers - 3D"),
-    ("detailed-network", "Detailed Network Diagram"),
-    ("detailed-network-3d", "Detailed Network Diagram - 3D"),
-    ("rack-servers", "Rack Mounted Servers"),
-    ("rack-servers-3d", "Rack Mounted Servers - 3D"),
-    ("rack-equipment", "Rack-mounted Equipment"),
-    ("free-standing-equipment", "Free-standing Rack Equipment"),
-    ("network-room", "Network Room Elements"),
-    ("ldap", "LDAP Objects"),
-];
+static TITLES: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("titles", 18).iter().map(|row| (leak(row.get("stencil")), leak(row.get("title")))).collect());
+
+pub(super) const MM: f64 = 25.4;
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 pub(super) fn run(s: &mut Session, id: &str, params: Value) -> Value {
     s.execute(id, &params).unwrap_or_else(|e| panic!("{id} {params}: {e}"))
@@ -83,18 +78,17 @@ pub(super) fn paper_size(s: &mut Session, id: u32) -> (f64, f64) {
     (direct(s, id, "Width") / k, direct(s, id, "Height").abs() / k)
 }
 
-const MM: f64 = 25.4;
-
 #[test]
 fn sv1_each_stencil_is_closed_in_a_new_drawing_and_lists_its_specs_masters_in_order_under_network() {
+    assert_eq!(TITLES.len(), 18);
     let mut s = drawing("metric");
     let list = run(&mut s, "stencil.list", json!({}));
-    for (id, title) in TITLES {
+    for (id, title) in TITLES.iter().copied() {
         let entry = list["available"].as_array().unwrap().iter().find(|e| e["id"] == id).unwrap_or_else(|| panic!("{id} is offered"));
         assert_eq!(entry["name"], title, "{id}");
         assert_eq!(entry["category"], "Network", "{id}");
     }
-    for (id, _) in TITLES {
+    for (id, _) in TITLES.iter() {
         run(&mut s, "stencil.open", json!({"id": id}));
     }
     let list = run(&mut s, "stencil.list", json!({}));
@@ -118,18 +112,8 @@ fn sv1_each_master_is_named_as_its_spec_names_it_and_found_by_its_name_in_its_st
 #[test]
 fn sv1_a_search_finds_masters_by_their_names_and_words() {
     let mut s = drawing("metric");
-    for (text, id) in [
-        ("Mainframe", "network.mainframe"),
-        ("Multi-function device", "network.multi-function-device"),
-        ("Wavelength-division Multiplexer", "computers.wdm"),
-        ("CDDI/FDDI concentrator", "network-symbols.cddi-fddi-concentrator"),
-        ("Government Building", "network-locations.government-building"),
-        ("Streaming media server", "servers.streaming-media-server"),
-        ("Biometric reader", "detailed-network.biometric-reader"),
-        ("Cable tray/spacer", "rack-equipment.cable-tray-spacer"),
-        ("Organizational unit", "ldap.organizational-unit"),
-        ("datacenter", "network-locations.data-center"),
-    ] {
+    for row in rows("search", 10) {
+        let (text, id) = (row.get("text"), row.get("master"));
         let found = run(&mut s, "stencil.search", json!({"text": text})).to_string();
         assert!(found.contains(id), "{text}: {found}");
     }
@@ -164,20 +148,8 @@ fn neither_the_old_ids_nor_the_old_names_of_the_moved_masters_find_a_master() {
         assert_eq!(find_master_in(computers, name).map(|m| m.id), None, "{name} in Computers and Monitors");
     }
     // A name a master shows today still finds it.
-    for (key, id) in [
-        ("Tablet", "office-equipment.tablet"),
-        ("Server", "network.server"),
-        ("Database Server", "servers.database-server"),
-        ("Web Server", "servers.web-server"),
-        ("Ring Network", "network.ring-network"),
-        ("Wireless Access Point", "network.wireless-access-point"),
-        ("network.router", "network.router"),
-        ("network.comm-link", "network.comm-link"),
-        ("network.link", "network.link"),
-        ("network.cloud", "network.cloud"),
-        ("computers.laptop", "computers.laptop"),
-        ("computers.storage", "computers.storage"),
-    ] {
+    for row in rows("names", 12) {
+        let (key, id) = (row.get("key"), row.get("master"));
         assert_eq!(find_master(key).map(|m| m.id), Some(id), "{key}");
     }
     // The old titles are taken for the stencils.
@@ -221,7 +193,8 @@ fn no_stencil_master_or_search_answer_holds_the_left_out_sets() {
         let ours: BTreeSet<&str> = ORDER.iter().flat_map(|(_, ids)| ids.iter().copied()).collect();
         assert!(hits.iter().all(|h| ours.contains(h)), "{text}: a search answer holds a master the left-out sets name: {hits:?}");
     }
-    for (id, _) in TITLES {
+    assert_eq!(TITLES.len(), 18);
+    for (id, _) in TITLES.iter() {
         let stencil = find_stencil(id).unwrap();
         for m in stencil.masters() {
             for word in ["Active Directory", "Exchange"] {
@@ -375,8 +348,10 @@ fn each_stencil_starts_with_the_quick_shapes_its_spec_names() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a stencil's listed masters are a small count, exact in f64")]
 fn a_drop_by_a_program_opens_no_dialog_and_each_drop_is_one_undo_step() {
-    for (id, _) in TITLES {
+    assert_eq!(TITLES.len(), 18);
+    for (id, _) in TITLES.iter() {
         let stencil = find_stencil(id).unwrap();
         let mut s = drawing("metric");
         for (n, m) in stencil.listed().enumerate() {

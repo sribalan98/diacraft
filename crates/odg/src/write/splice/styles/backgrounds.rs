@@ -1,3 +1,36 @@
+//! A drawing with background pages written as `.odg` (item 4, the `diacraft:copy-of`).
+//!
+//! [`plan`] works out, before a byte is written: a background page is a `style:master-page` of `styles.xml` holding its shapes, on a page layout of
+//! its size; a foreground page names its background's master page when the two have one size (`planner::one_size`), else a copy made for its size
+//! ([`Planner::copy_for`]), and a master page with no shapes of its size when it names none. A background of a background is one level in the markup,
+//! the chain kept in DiaCraft's document file ([`Planner::entries`]). A copy is written again whole when its page's shapes changed, an untouched
+//! master page keeps its bytes, and a background page taken away takes its master page out. The shapes are written as a new page's
+//! ([`super::super::super::changes::plan::apply_page`]), against the height of the master page's layout.
+mod back_plan;
+mod planner;
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use diacraft_doc::{Document, RawNode};
+
+use super::super::super::changes::compare::{Diff, PageDiff};
+use super::super::super::elements::frame::Editor;
+use super::super::super::markup::emit::Pfx;
+use super::super::super::markup::scan::{LayoutDef, Scan, ScanPage};
+use super::super::super::styling::stylemap::Op;
+use super::super::super::styling::styles::{Ctx, Names};
+use super::super::super::{WriteError, WriteWork};
+use super::super::attrs::TagEdit;
+use super::super::{WORDS_XML_CHAR, escape_value, has_bad_char};
+use crate::index::{PageShapes, ShapeIndex};
+use crate::limits::Limits;
+use crate::read::MasterInfo;
+use crate::read::values::names::Ns;
+use crate::read::values::units::LenUnit;
+pub(crate) use back_plan::BackPlan;
+use planner::Planner;
+pub(super) use planner::is_blank;
+
 const WORDS_BACK_NOWHERE: &str = "a page whose BackPage names no background page (an .odg page says its background only by the master page it names)";
 
 /// A master page element the save writes.
@@ -47,6 +80,9 @@ pub(crate) enum Paper {
     Held(usize),
 }
 
+/// What the plan is made from: the drawing as the save is given it (its pages in the order a file reads them, [`super::super::super::changes::structure::file_order`]), what the comparison found, the file's index
+/// and master pages as the file reads now, and the scan of the content part.
+pub(in crate::write) struct Inputs<'a> {
     pub doc: &'a Document,
     pub diff: &'a Diff,
     pub held: &'a ShapeIndex,
@@ -58,20 +94,34 @@ pub(crate) enum Paper {
 
 /// What writing the master pages of a plan leaves: for each background page written (by its place in the model), the entry of its shapes and what the check reads back of them.
 #[derive(Default)]
+pub(in crate::write) struct Wrote {
+    pub pages: Vec<(usize, super::super::super::changes::plan::Applied)>,
 }
 
 impl Editor<'_, '_> {
     /// Writes what the plan `back` says into `styles.xml`: the layouts edited and added, the master pages renamed to another layout, taken out and added.
+    pub(in crate::write) fn write_backgrounds(
         &mut self,
         back: &BackPlan,
         masters: &[ScanPage],
         layouts: &[LayoutDef],
+        master_styles: Option<&super::super::super::markup::scan::CommonStyles>,
     ) -> Result<Wrote, WriteError> {
         let mut wrote = Wrote::default();
         if !back.any() {
             return Ok(wrote);
         }
         let layout_at: HashMap<&str, usize> = layouts.iter().enumerate().rev().map(|(i, l)| (l.name.as_str(), i)).collect();
+        self.apply_layout_ops(back, layouts, &layout_at)?;
+        self.add_layouts(back, layouts)?;
+        self.set_relayouts(back, masters)?;
+        self.write_masters(back, masters, master_styles, &mut wrote)?;
+        self.remove_masters_and_dead_layouts(back, masters, layouts, &layout_at)?;
+        Ok(wrote)
+    }
+
+    /// Edits the properties of the page layouts the plan changes.
+    fn apply_layout_ops(&mut self, back: &BackPlan, layouts: &[LayoutDef], layout_at: &HashMap<&str, usize>) -> Result<(), WriteError> {
         for (name, ops, unit) in &back.layout_ops {
             self.work.charge_steps(1)?;
             let layout = layout_at
@@ -84,6 +134,14 @@ impl Editor<'_, '_> {
             let mut ctx = Ctx { scopes: &mut self.scopes, work: &mut *self.work, limits: self.limits, unit: *unit };
             ctx.write_ops(&mut tag, &mut self.splicer, ops, &mut said)?;
         }
+        Ok(())
+    }
+
+    /// Adds the page layouts the plan brings in after the last layout the part has.
+    fn add_layouts(&mut self, back: &BackPlan, layouts: &[LayoutDef]) -> Result<(), WriteError> {
+        if back.layouts.is_empty() {
+            return Ok(());
+        }
         // After the last layout the part has (one taken out ends where the new ones begin: the edits touch and share no byte).
         let last = layouts.iter().max_by_key(|l| l.end).ok_or(WriteError::Unsupported("a part with no page layout to put a new one by"))?;
         let scope = last.props.map(|p| p.scope).ok_or(WriteError::Unsupported("a page layout with no properties element"))?;
@@ -91,6 +149,8 @@ impl Editor<'_, '_> {
             self.work.charge_steps(1)?;
             let pfx = Pfx::of(&mut self.scopes, scope, self.work);
             let mut said = Vec::new();
+            let attrs =
+                Ctx { scopes: &mut self.scopes, work: &mut *self.work, limits: self.limits, unit: new.unit }.attributes(&pfx, &new.ops, &mut said)?;
             let text = format!(
                 "<{0}:page-layout {0}:name=\"{1}\"{2}><{0}:page-layout-properties{attrs}/></{0}:page-layout>",
                 pfx.style,
@@ -100,6 +160,11 @@ impl Editor<'_, '_> {
             self.work.charge_copy(text.len(), self.limits)?;
             self.splicer.insert(last.end, text);
         }
+        Ok(())
+    }
+
+    /// Names the layout of each master page the plan gives another.
+    fn set_relayouts(&mut self, back: &BackPlan, masters: &[ScanPage]) -> Result<(), WriteError> {
         for (at, layout) in &back.relayout {
             let master = masters.get(*at).ok_or(WriteError::Mismatch("a master page the plan names is not in the part"))?;
             let mut tag = TagEdit::untracked(self.bytes, master.open, master.scope, self.work)?;
@@ -109,6 +174,17 @@ impl Editor<'_, '_> {
                 None => tag.add(&mut self.splicer, &mut self.scopes, self.work, Ns::Style, "page-layout-name", layout)?,
             }
         }
+        Ok(())
+    }
+
+    /// Writes the master pages the plan adds into `office:master-styles`.
+    fn write_masters(
+        &mut self,
+        back: &BackPlan,
+        masters: &[ScanPage],
+        master_styles: Option<&super::super::super::markup::scan::CommonStyles>,
+        wrote: &mut Wrote,
+    ) -> Result<(), WriteError> {
         let holder = master_styles.ok_or(WriteError::Unsupported("a styles.xml with no office:master-styles to put a master page in"))?;
         if holder.empty && !back.masters.is_empty() {
             return Err(WriteError::Unsupported("a styles.xml whose office:master-styles is empty"));
@@ -118,6 +194,19 @@ impl Editor<'_, '_> {
                 Some(at) => masters.get(at).ok_or(WriteError::Mismatch("a master page the plan names is not in the part"))?.lead,
                 None => holder.close_start,
             };
+            self.write_master(new, to, holder.scope, wrote)?;
+        }
+        Ok(())
+    }
+
+    /// Takes out the master pages the plan removes and the page layouts nothing names.
+    fn remove_masters_and_dead_layouts(
+        &mut self,
+        back: &BackPlan,
+        masters: &[ScanPage],
+        layouts: &[LayoutDef],
+        layout_at: &HashMap<&str, usize>,
+    ) -> Result<(), WriteError> {
         for &at in &back.removed {
             let master = masters.get(at).ok_or(WriteError::Mismatch("a master page the plan takes out is not in the part"))?;
             self.splicer.remove(master.lead, master.end);
@@ -133,6 +222,7 @@ impl Editor<'_, '_> {
                 .ok_or(WriteError::Mismatch("a layout the plan takes out is not in the part"))?;
             self.splicer.remove(layout.lead, layout.end);
         }
+        Ok(())
     }
 
     /// Writes the new master page `new` at `to`, in the scope of `office:master-styles`.
@@ -166,6 +256,7 @@ impl Editor<'_, '_> {
         }
         if let Some(diff) = &new.contents {
             let held = PageShapes::new(diff.source);
+            let done = super::super::super::changes::plan::apply_page(self, &page, diff, &held)?;
             // New connectors take ids above the largest the part holds, and the next master page's go on from there.
             self.max_id = self.max_id.saturating_add(diff.new_connects.len() as u64);
             if let Some(at) = new.page_at {
@@ -179,6 +270,7 @@ impl Editor<'_, '_> {
 
 /// Refuses a drawing in which a page's `BackPage` names no page, a page that is not a background page, or the page itself: such a value has no place in an `.odg`, and
 /// it is not dropped without a word.
+pub(in crate::write) fn check_back_pages(doc: &Document, work: &mut WriteWork) -> Result<(), WriteError> {
     let pages = doc.pages.len();
     work.charge_steps(pages.saturating_mul(2))?;
     let mut backgrounds = HashSet::new();
@@ -194,6 +286,7 @@ impl Editor<'_, '_> {
 
 /// Plans what a save does to the master pages of a drawing with background pages ([module documentation](self)). `users` counts the pages of the file that name each master page by name, the
 /// pages the save takes away already out, and is brought to what it is after the save.
+pub(in crate::write) fn plan<'a>(
     i: &Inputs<'a>,
     users: &mut HashMap<String, usize>,
     namer: &mut Names,

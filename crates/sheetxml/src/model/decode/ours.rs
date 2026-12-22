@@ -1,3 +1,7 @@
+//! The vocabulary a reader of the codec's parts reads: the codec's namespace and no other.
+
+use crate::model::URN;
+use crate::sheet::ns::Vocabulary;
 
 /// The vocabulary a reader of the codec's parts reads: the codec's namespace and no other.
 #[derive(Clone, Copy, Debug, Default)]
@@ -8,4 +12,3 @@ impl Vocabulary for Ours {
         uri == Some(URN)
     }
 }
-

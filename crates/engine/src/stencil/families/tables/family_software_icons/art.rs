@@ -13,6 +13,7 @@ pub(super) static POINTER_AND_HOURGLASS: Pair = Pair {
     second: &tabler::HOURGLASS,
     second_at: Place { scale: 0.42, x: 0.58, y: 0.0 },
 };
+
 /// The art of a master.
 #[derive(Clone, Copy, Debug)]
 pub(super) enum Pic {
@@ -40,7 +41,8 @@ impl Pic {
             Pic::Own(draw) => Art::Own(draw).glyph(),
         }
     }
+}
 
-    /// The published definitions the master refers to, none for its own drawing.
 #[cfg(test)]
-    pub(super) fn definitions(&self) -> Vec<&'static IconDef> {
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_software_icons/art/tests.rs"]
+mod tests;

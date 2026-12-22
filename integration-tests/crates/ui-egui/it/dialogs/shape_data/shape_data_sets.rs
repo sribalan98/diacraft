@@ -1,4 +1,4 @@
-//! In the window: the Shape Data Sets window (a task pane the Shape Data window's right-click menu opens), the Add Shape Data Set dialog, the question before a set is
+//! Shape Data Sets in the window: the Shape Data Sets window (a task pane the Shape Data window's right-click menu opens), the Add Shape Data Set dialog, the question before a set is
 //! deleted and the Define Shape Data dialog opened on a set. The pointer and the keyboard are given to egui as a person's would be, and what is checked is
 //! the document the commands changed and what the window drew.
 
@@ -9,8 +9,8 @@ use serde_json::{Value, json};
 use diacraft_ui_egui::DiacraftApp;
 use diacraft_ui_egui::render_worker::bundled_drawer;
 
-use crate::editing::{edit_window, key, shape_ids, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{edit_window, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, move_to, run_command};
 
 fn rect_of(w: &Window, name: &str) -> egui::Rect {
@@ -420,7 +420,7 @@ fn protect(w: &mut Window, id: u32) {
     run_command(w, "sheet.set_cell", json!({"id": id, "page": 1, "cell": "LockCustProp", "formula": "1"}));
 }
 
-/// Census part 34 (Apply to a shape protected against changes to its Shape Data definitions): Apply shows a message with only an OK button, the shape is left as it was and no undo step is added. OK
+/// Apply on a shape protected against changes to its Shape Data definitions shows a message with only an OK button, the shape is left as it was and no undo step is added. OK
 /// closes the message and the ticks and the selection stay.
 #[test]
 fn apply_to_a_protected_shape_shows_the_message_and_changes_nothing() {
@@ -463,7 +463,7 @@ fn apply_to_a_free_and_a_protected_shape_gives_neither_the_fields() {
     assert_eq!((rows(&mut w, b), rows(&mut w, c), undo_steps(&w)), (Vec::<String>::new(), Vec::<String>::new(), steps));
 }
 
-/// Census part 34 (Delete with a shape the set was applied to protected): the message with only an OK comes in place of the Yes/No question; after OK the set is still listed, the field is on all three
+/// Delete with a shape the set was applied to protected: the message with only an OK comes in place of the Yes/No question; after OK the set is still listed, the field is on all three
 /// shapes and the records are as they were, with no undo step.
 #[test]
 fn delete_with_a_protected_holder_shows_the_message_and_no_question() {
@@ -701,19 +701,19 @@ fn another_drawing_closes_the_dialogs_of_sets() {
 // ---- a look --------------------------------------------------------------------------------------------------------------------------------
 
 /// Writes the window's frame as `<name>.png` into the folder `SHAPEDATA_SETS_FRAMES` names, when it names one. Nothing is asserted on it.
-fn look(w: &mut Window, textures: &crate::stencils::Textures, name: &str) {
+fn look(w: &mut Window, textures: &crate::stencils::stencils::Textures, name: &str) {
     let Some(dir) = std::env::var_os("SHAPEDATA_SETS_FRAMES") else { return };
     w.advance(std::time::Duration::from_secs(1));
     w.rest();
-    let frame = crate::stencils::paint(w, textures);
-    crate::stencils::save_png(&std::path::PathBuf::from(dir).join(format!("{name}.png")), frame);
+    let frame = crate::stencils::stencils::paint(w, textures);
+    crate::stencils::stencils::save_png(&std::path::PathBuf::from(dir).join(format!("{name}.png")), frame);
 }
 
 /// The pane and its dialogs in a wide and a narrow window.
 #[test]
 fn the_pane_and_its_dialogs_draw_in_a_wide_and_a_narrow_window() {
     for (width, height, name) in [(1280.0, 900.0, "wide"), (800.0, 600.0, "narrow")] {
-        let textures = crate::stencils::Textures::default();
+        let textures = crate::stencils::stencils::Textures::default();
         let session = diacraft_testkit::fixtures::landscape_session();
         let app = DiacraftApp::new(session, None).with_inline_pictures(bundled_drawer());
         let mut w = crate::support::fast_window_with(app, [width, height], textures.clone());

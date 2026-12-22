@@ -6,6 +6,9 @@
 //!
 //! The model's half of each vector is in `saved_form.rs` (A) and `page.rs` (B); the checks of the first two are used here on what a file holds.
 
+mod forms;
+mod reader_rules;
+
 use std::sync::Arc;
 
 use diacraft_container::xml::El;
@@ -20,14 +23,11 @@ use super::saved_form::{
     its_text_callout_has_the_references_shape_data, its_top_group_holds_a_member_for_each_item, members, named, the_style_masters_are_the_references,
 };
 use super::{doc, shape_of, user_of};
-use crate::clip_shapes::{fragment_of, paste_from};
-use crate::native_common::{Dir, opened};
-use crate::odg_build::part_of;
-use crate::save_check_misses::{all, parse};
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
+use crate::io::check::save_check_misses::{all, parse};
+use crate::support::native_common::{Dir, opened};
+use crate::support::odg_build::part_of;
 use crate::{blank_session, check_session, run};
-
-mod forms;
-mod reader_rules;
 
 /// The name of the definition of and of the page's layer.
 const NAME: &str = "Data Graphic";
@@ -157,7 +157,7 @@ fn check_the_layer(d: &Document, visible: &str) {
     }
 }
 
-/// What the page holds of relationships to masters: a row for each master a shape names, none for the definition master a `USE` alone names (provisional until census part 51),
+/// What the page holds of relationships to masters: a row for each master a shape names, none for the definition master a `USE` alone names (provisional),
 /// and a part for every row of the page and of the masters.
 fn check_the_relationships(bytes: &[u8], page_rows: usize) {
     let package = diacraft_opc::Package::read(bytes, &diacraft_opc::Limits::default()).expect("the file is a package");
@@ -618,7 +618,7 @@ fn without_document_file(bytes: &[u8]) -> Vec<u8> {
         .filter(|n| !n.starts_with("DiaCraft/") && *n != "mimetype" && *n != "META-INF/manifest.xml")
         .map(|n| (n.to_owned(), package.part(n).unwrap().to_vec()))
         .collect();
-    crate::odg_build::package(crate::odg_build::DRAWING, files)
+    crate::support::odg_build::package(crate::support::odg_build::DRAWING, files)
 }
 
 /// How a shape and what is inside it stand, in drawing order: each one's kind and shown text, and how deep it is. Coordinates are left out: a group of a file with no entry for it takes its

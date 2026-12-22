@@ -1,15 +1,13 @@
-//! Data given to a group of a flat `.fodg` drawing (a User-defined Cell, Shape Data, a Connection Points row of its own, alt text) was **dropped without a word**. A package keeps a
-//! group's data in DiaCraft's document file (`group` entries, found by the group's `draw:name`); a flat file has no document file, and the save compared the group's data with nothing and
-//! wrote none of it, so `file.save` answered `edited: false`, left the file as it was, and marked the session clean, with the data held in the session alone. A group with a name was dropped as
-//! one with none (the package saves the named one and refuses the unnamed one in words). A flat drawing now refuses it in words, as the specification asks of what a flat file cannot keep (the
-//! change of what a package keeps in its document file is refused, never dropped), and so it does for a new group, whose data the first save dropped while it said it was an edit.
+//! Data given to a group of a flat `.fodg` drawing (a User-defined Cell, Shape Data, a Connection Points row of its own, alt text) is refused in words: a flat file has no document file, and the specification asks that a
+//! change of what a package keeps in its document file is refused, never dropped. A package keeps a
+//! group's data in DiaCraft's document file (`group` entries, found by the group's `draw:name`). A group with a name as one with none is refused, and so is a new group with data.
 //! The drawings are written by hand from the standard (`odg_build.rs`); the data is given by the commands.
 
 use diacraft_engine::{EngineError, Session};
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, read_back, rect};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, read_back, rect};
 
 /// What each of the commands gives a group: a `User` section, Shape Data, one more Connection Points row, and a title.
 const KINDS: [&str; 4] = ["user", "data", "glue_row", "alt"];
@@ -83,7 +81,7 @@ fn rows(shape: &diacraft_doc::Shape, section: &str) -> usize {
 }
 
 /// **The vector, in a flat file**: each kind of data, given to a group with a name and to one with none, is refused in words that name the group, with nothing written and the session as it
-/// was, and the way out the words give holds: the data taken back, the save is no edit. It answered `edited: false` for every one, wrote nothing and marked the session clean.
+/// was, and the way out the words give holds: the data taken back, the save is no edit.
 #[test]
 fn data_given_to_a_group_of_a_flat_drawing_is_refused_in_words_and_never_dropped() {
     for (name, who) in [("", "the group with no name numbered 1 on the page \"page1\""), ("Pump", "the group \"Pump\" on the page \"page1\"")] {
@@ -257,7 +255,7 @@ fn a_master_link_on_a_group_is_refused_in_a_flat_drawing_as_in_a_package() {
 }
 
 /// Two shapes drawn in the session and grouped (they have no master, which a flat drawing has no place for), saved in a flat drawing: the group of no data is written, saved again with no edit,
-/// and reads back with its members; the same group given data is refused in words that name it, where its data was dropped by the first save, which said it was an edit.
+/// and reads back with its members; the same group given data is refused in words that name it.
 #[test]
 fn a_new_group_of_a_flat_drawing_is_saved_when_it_holds_no_data_and_refused_when_it_holds_some() {
     let grouped = |s: &mut Session| {

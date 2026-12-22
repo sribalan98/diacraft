@@ -1,3 +1,4 @@
+use crate::write::*;
 
 #[test]
 fn the_tags_written_on_are_checked_in_the_order_of_their_part_page_and_element() {
@@ -19,4 +20,3 @@ fn the_tags_written_on_are_checked_in_the_order_of_their_part_page_and_element()
     // The check splits them where `content.xml`'s end, which is where the sort put it.
     assert_eq!(tags.partition_point(|t| t.kind == PartKind::Content), 3);
 }
-

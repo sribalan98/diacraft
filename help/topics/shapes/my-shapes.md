@@ -7,7 +7,7 @@ site: no
 ---
 My Shapes holds the stencils you make and keep for yourself. Each one is a stencil file. You add masters to it from any stencil or from your drawing, and open it like any other stencil.
 
-In DiaCraft 0.2.8, My Shapes is reached by commands from the command line and from agents. **My Shapes** in More Shapes and **Add to My Shapes** on a master's menu come in DiaCraft 0.3.1.
+My Shapes is reached by commands from the command line and from agents. **My Shapes** in More Shapes and **Add to My Shapes** on a master's menu are greyed.
 
 ## Where the files are {#where}
 

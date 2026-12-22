@@ -1,31 +1,13 @@
-//! Changing the family of an org chart, and the kind of a position (and the owner's ruling of 2026-11-29 on Q9): **`orgchart.change_family`** and
-//! **`orgchart.change_type`**, each one undo step. The rules are ours and `docs/editing-commands.md` ("The org chart families") lists them.
+//! Changing the family of an org chart, and the kind of a position: **`orgchart.change_family`** and **`orgchart.change_type`**, each one undo step.
 //!
-//! * A change of family moves every position of the page to the master **of the same kind** of the chosen family (`Change Shape`'s swap, `change.rs`: the shape keeps its `ID`,
-//!   its own cells, its Shape Data, its text, its picture and the glue of its reporting lines; an automatic name is given again, and the formulas that named the position by its old
-//!   one name the new one) and takes the new master's size (the families' sizes differ) round its pin, so every
-//!   position keeps its centre (a card whose local pin is not in its middle has its pin moved to keep it): the reference's "Apply Style" step (census). The layout that follows, when Change Style's Apply Automatic Layouts to Shape Styles is
-//!   checked, is a step of its own, "Layout" ([`lay_out_again`], run by the command). The kind is the position's marker (`User.DiaCraftOrgPosition`), which the swap keeps: a family that has no master of that kind
-//!   (Compact has no Position) takes its Staff card, and the marker brings the kind back on the next change. **The change writes the page's family row** in the same
-//!   undo step; on a page with no position it writes the row alone, so the next drop takes the family.
-//! * **A style applies on top of any family**: a page that wears one of the twelve styles has it taken off before the swap and put on again after it, so the new family's
-//!   cards wear the same style. The twelve styles and the eleven families are two choices: neither is mapped to the other.
-//! * The words a position shows are its fields: the title on the group, the name on the `name` member. Where the group's text is fields alone,
-//!   or still its old master's, the new family's text replaces it (Compact shows the title over the name), and the new `name` member shows its own field; words a person typed over the group's fields stay as
-//!   they are; **a name typed on the name is the position's `Name` data, and a title typed on the title its `Title` data** (
-//!   `org_group::words_to_data`), which the new family shows, a Compact card's lines included. **Words the data cannot take** (a title or name of more than one line) go with the
-//!   position as typed to the new home of the word: the new `name` or `title` member's text, else the group's own text in place of the field that shows the word there, the text's other
-//!   fields kept (Spacious's department), with their marks (`Cp`, `Pp`, `Tp`), which name the rows the position keeps; from the group's text they go onto a Compact card's lines as
-//!   plain characters (`group_words`). Characters behind the field of another word (` (East)` behind Spacious's department) keep the group's text as typed from one of the ten families
-//!   to another, and go with the old text into a Compact card. A line of a Compact card holds [`MAX_LINE_CHARS`] characters at most, and a change of family that would give it more is
-//!   refused in words.
-//! * Owner ruling 2026-11-30, Q38-B (b). **The chart's family** is the page's user row `User.DiaCraftOrgFamily` (a family's id, read to
-//!   [`MAX_FAMILY_CHARS`] characters; a value that is no family's id is no choice), else the family all the page's positions of the ten families share, else Outline
-//!   ([`chart_family`]). **A drop** of a position master of the ten families is a drop of the master of the same kind in the chart's family, its Staff card where the family has
-//!   none of that kind ([`drop_master`]): the shape is new, so nothing is carried. A Compact master, and every other master, drops as itself. Paste, duplicate and Change
-//!   Position Type keep the family a position has (provisional).
-//! * A change of kind (the seven items of Change Position Type) moves the positions to the master of that kind **in their own family**, writes the marker, takes the master's size and
-//!   lays the chart out again. A position already of that kind is unchanged (no undo step).
+//! A change moves each position to the master of the same kind in the family (Change Shape's swap, `change.rs`: the shape keeps its `ID`, its cells,
+//! data, text, picture and glue) and takes the new master's size round its centre: the "Apply Style" step. The layout after it is a step of its own
+//! (`lay_out_again`). A family with no master of a kind takes its Staff card, and the marker brings the kind back later. A style worn by the page is
+//! taken off before the swap and put on again after it, and words the data cannot take go with the position to their new home (`group_words`); a
+//! Compact line is refused past `MAX_LINE_CHARS` characters. The chart's family is the page's row ([`FAMILY_ROW`], read to [`MAX_FAMILY_CHARS`]
+//! characters), else the family the positions share, else Outline (`chart_family`); a drop of a position master takes it (`drop_master`).
+
+mod group_words;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -34,7 +16,7 @@ use diacraft_doc::{Cell, CellAddr, CellEdit, Document, Lookup, Owner, RowKey, Sh
 
 use super::org::{self, ChartRequest, Position};
 use super::org_group::{Role, data_words};
-use super::{org_group, org_picture, org_style};
+use super::{org_group, org_locks, org_picture, org_style};
 use crate::draw::change::{Replacement, change_shapes_keeping_ids};
 use crate::draw::change_ids::{Move, follow_names};
 use crate::draw::{Problem, Reader, shape_mut, write_cells, write_length};
@@ -42,21 +24,23 @@ use crate::stencil::hooks::{self, Kind, Look};
 use crate::stencil::orgchart::MARKER_ROW;
 use crate::stencil::{self, MasterSpec};
 
-mod group_words;
+// ---- the family of a chart ---------------------------------------------------------------------------------------------------------------------------------
+
+/// The page's user row that holds the family chosen for its chart: the family's id (`Look::word`).
 pub const FAMILY_ROW: &str = "DiaCraftOrgFamily";
 
 /// The most characters the row is read to: a longer value is no choice (the limits).
 pub const MAX_FAMILY_CHARS: usize = 32;
+
 /// Two places this close, in drawing units, are one.
 const SAME_PLACE: f64 = 1.0e-9;
 
 /// The most characters a Compact card's line is written with.
 pub(super) const MAX_LINE_CHARS: usize = 512;
 
-
 /// What a change of family or of kind did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Moved {
+pub(crate) struct Moved {
     /// The positions of the page, and those whose master changed.
     pub positions: usize,
     pub changed: usize,
@@ -73,9 +57,6 @@ pub struct Moved {
     pub highest_id: u32,
 }
 
-// ---- the family of a chart ---------------------------------------------------------------------------------------------------------------------------------
-
-/// The page's user row that holds the family chosen for its chart: the family's id ([`Look::word`]).
 /// What a drop of a master on a page is to make.
 pub(crate) struct Dropping {
     /// The master to drop.
@@ -86,16 +67,12 @@ pub(crate) struct Dropping {
     pub positions: Option<Vec<Position>>,
 }
 
-/// The master a drop of `spec` on `page` makes. A position master of the ten families is dropped as the master of the same kind in the chart's family
-/// ([`chart_family`], [`in_family`]); any other master as itself, with nothing read. The page's positions are read only when it holds no choice; a page past what the chart reads
-/// keeps the master asked for, and its drop says why as it always has (`org::on_drop`).
 /// A word a person typed that the position's data could not take.
 struct Typed {
     text: Text,
     /// Whether it stood on the position's own text, in place of the field that shows it (the title of the ten families), and not on a member of its own.
     on_group: bool,
 }
-
 
 fn family_addr() -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(FAMILY_ROW), "Value")
@@ -175,6 +152,10 @@ pub(crate) fn in_family(spec: &MasterSpec, look: Look) -> Option<&'static Master
     target(look, kind).map(|(found, _)| found)
 }
 
+/// The master a drop of `spec` on `page` makes. A position master of the ten families is dropped as the master of the same kind in
+/// the chart's family ([`chart_family`], [`in_family`]); any other master as itself, with nothing read. The page's positions are read only when it
+/// holds no choice; a page past what the chart reads keeps the master asked for, and its drop says why (`org::on_drop`). Paste,
+/// duplicate and Change Position Type keep the family a position has.
 pub(crate) fn drop_master(doc: &Document, page: u32, spec: &'static MasterSpec) -> Dropping {
     let (found, positions) = family_rule(doc, page, spec);
     match found {
@@ -462,7 +443,7 @@ pub(crate) fn change_family(doc: &mut Document, page: u32, look: Look, into_odg:
         moves.push((position.clone(), spec));
     }
     let mut moved = Moved::default();
-    let changed = swap(doc, page, &moves, &mut moved, above)?;
+    let changed = org_locks::refuse_remake(doc, page, &positions, &moves).and_then(|()| swap(doc, page, &moves, &mut moved, above))?;
     if let Some(id) = &style {
         let family = crate::stencil::orgchart::families::family(id).ok_or_else(|| Problem::failed(format!("the style `{id}` is no style")))?;
         org_style::change(doc, page, Some(family), into_odg)?;
@@ -498,7 +479,7 @@ pub(crate) fn change_type(doc: &mut Document, page: u32, ids: &[u32], kind: Kind
         moves.push((position.clone(), spec));
     }
     let mut moved = Moved::default();
-    let changed = swap(doc, page, &moves, &mut moved, above)?;
+    let changed = org_locks::refuse_remake_deletes(doc, page, &moves).and_then(|()| swap(doc, page, &moves, &mut moved, above))?;
     for (position, _) in &moves {
         let at = place_of(doc, page, position)?;
         write_cells(doc, vec![(SheetRef::Shape(at), marker(), CellEdit::Value(Value::from_text(word)))])?;
@@ -510,7 +491,7 @@ pub(crate) fn change_type(doc: &mut Document, page: u32, ids: &[u32], kind: Kind
 }
 
 /// Hide Picture on a position's menu: hides its picture, or shows it again (`orgchart.picture_hide`). → whether it changed.
-pub fn toggle_picture(doc: &mut Document, page: u32, id: u32) -> Result<bool, Problem> {
+pub(crate) fn toggle_picture(doc: &mut Document, page: u32, id: u32) -> Result<bool, Problem> {
     let at = org::positions(doc, page)?
         .into_iter()
         .find(|p| p.id == id)
@@ -526,7 +507,7 @@ pub fn stencil_of(family: &str) -> Option<&'static str> {
     Look::parse(family.trim()).map(Look::stencil)
 }
 
-/// The ten families of the Families gallery, each `(id, name)`, in the reference's Change Style order (owner ruling 2026-11-30, Q38-C (a)): no Compact, DiaCraft's name for the
+/// The ten families of the Families gallery, each `(id, name)`, in the reference's Change Style order: no Compact, DiaCraft's name for the
 /// reference's Cards. That is DiaCraft's own rule: `orgchart.change_family` still takes `compact`, so a drawing that already uses it keeps working.
 pub fn families() -> Vec<(&'static str, &'static str)> {
     Look::GALLERY.iter().map(|l| (l.word(), l.name())).collect()
@@ -585,8 +566,5 @@ pub fn sample(id: &str) -> Result<Document, Problem> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-    use super::*;
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/relayout/org_family/tests.rs"]
+mod tests;

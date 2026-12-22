@@ -1,0 +1,17 @@
+[package]
+name = "diacraft-testkit-base"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "DiaCraft test helpers with no DiaCraft types: a hand-written ZIP writer, seeded streams, and memory and child-process probes"
+publish = false
+
+[lints]
+workspace = true
+
+# A dev-dependency of the other crates only (the testkit takes it as a normal one), and it depends on no crate of the workspace (`cargo xtask layers`).
+[dependencies]
+# The archives of `zip.rs`: the same two crates `container` and `opc` read and write them with (pure Rust, builds for wasm32).
+flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
+crc32fast = "1.5.6"

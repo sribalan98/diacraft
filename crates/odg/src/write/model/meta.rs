@@ -1,22 +1,13 @@
-//! `meta.xml` written from the model (the native format design's §3.4 row for it).
+//! `meta.xml` written from the model.
 //!
-//! **What it writes.** The document's title (`dc:title`), the fields of [`DocProps`] that both formats say (`dc:description`, `dc:subject`, `meta:keyword`,
-//! `meta:initial-creator` for the creator, `dc:creator` for the last modifier, `meta:creation-date`, `dc:date`, `meta:print-date`, `dc:language`), each user-defined property
-//! (`meta:user-defined`), and the fields the reader kept whole ([`diacraft_doc::OdfDoc::meta`]), every one at its place: the typed fields in the order of the schema, the kept nodes
-//! after the number of typed fields they came after (`read/keep.rs`). **Only fields with a value are written**: the reader types a field only while it holds text.
+//! [`write()`] writes the title, the fields of [`DocProps`] both formats say, each user-defined property, and the fields the reader kept whole
+//! ([`diacraft_doc::OdfDoc::meta`]) at their places: typed fields in the schema's order, a kept node after the number of typed fields it came after
+//! (`read/kept/keep.rs`). Only a field with a value is written. The generator the model holds is kept while the content is unchanged,
+//! DiaCraft's replaces it otherwise, and the dates are the model's: the writer reads no clock. A user-defined property from a VSDX file takes
+//! its name, its value and the nearest ODF type ([`odf_custom`]); [`odf_props`] gives what a read of the file gives back.
 //!
-//! **The generator** (design 4.4): with [`super::WriteOptions::content_unchanged`](crate::WriteOptions::content_unchanged) true the generator the model holds is written as it was
-//! read; otherwise DiaCraft's own is (`DiaCraft/` and the version), in the place of every generator the model holds. A model that holds none is given DiaCraft's. **The dates are the model's**: no clock is
-//! read (the writer has none), so the modification date is renewed only by whoever sets it in the properties, as the splice writer leaves it.
-//!
-//! **A VSDX property** (a user-defined property that came from a VSDX file) is written as an ODF one by its name, its value and the nearest ODF type ([`odf_custom`]); the attributes VSDX
-//! keeps on it have no place in `meta.xml` and are not written. [`odf_props`] says what the properties are after that: the model a read of the file gives back.
-//!
-//! **The root** keeps the attributes the model holds for it (the namespace declarations among them), and is given the three declarations this writer's own names need
-//! (`office`, `meta`, `dc`) when it has none; one that binds such a prefix to another namespace is refused in words. A model with no root gets the default.
-//!
-//! **Cost.** The kept nodes are bounded by [`super::bounded`] (the reader's small-part cap) before a tree is made of them, so a hostile model cannot make a copy larger than the part
-//! the reader would read back as fields.
+//! The root keeps the model's attributes and gets the `office`, `meta` and `dc` declarations when it has none; one that binds such a prefix to
+//! another namespace is refused in words. The kept nodes are bounded by [`super::bounded`] before a tree is made of them.
 
 use std::sync::Arc;
 
@@ -24,14 +15,12 @@ use diacraft_container::xml::{El, Node};
 use diacraft_doc::{CustomProp, DocProps, Document, Format, Placed, RawNode};
 
 use super::{Declared, WORDS_NAMES, WORDS_SMALL_PART, bounded, ensure_declarations, root_of, set_version};
-use crate::base::VERSION;
 use crate::limits::Limits;
+use crate::package::base::VERSION;
 use crate::write::{GENERATOR, WriteError, WriteWork};
 
 /// The namespace of the `meta` vocabulary and of Dublin Core's, as a root declares them.
-const META_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
-const DC_URI: &str = "http://purl.org/dc/elements/1.1/";
-const OFFICE_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
+use crate::ns::{DC as DC_URI, META as META_URI, OFFICE as OFFICE_URI};
 
 /// The name of the part.
 pub(crate) const PART: &str = "meta.xml";
@@ -227,10 +216,5 @@ fn typed_fields_bytes(doc: &Document) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let element = |name: &str| {
-            RawNode::Element(diacraft_doc::RawElement { name: Arc::from(name), attrs: diacraft_doc::RawAttrs::new(), children: Vec::new() })
-        };
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/model/meta/tests.rs"]
+mod tests;

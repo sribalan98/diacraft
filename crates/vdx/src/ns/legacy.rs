@@ -1,3 +1,8 @@
+//! The vocabulary of a legacy XML drawing, for the shared scope of namespaces.
+
+use diacraft_sheetxml::Vocabulary;
+
+use super::Space;
 
 /// The vocabulary of a legacy XML drawing, for the shared scope of namespaces.
 #[derive(Clone, Copy, Debug, Default)]
@@ -8,4 +13,3 @@ impl Vocabulary for Legacy {
         Space::of(uri).is_ours()
     }
 }
-

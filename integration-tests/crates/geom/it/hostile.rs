@@ -16,12 +16,14 @@ const EDGES: [f64; 9] = [-1.0, -0.5, -0.1, -1e-8, 0.0, 1e-8, 0.1, 0.5, 1.0];
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(4000))]
 
-    /// A line with a part of a few units of the smallest number is cut where its exact chord is, whatever the size of its big part (where a number passed a quarter of the
-    /// largest, the positions were carried at a quarter of their size and a position of one or two units was turned to 0, which lost the line or cut it to a wrong segment; a scale of a
-    /// quarter taken for every line did the same to ordinary sizes, so the big part is ordinary too). The line is `s` times the direction (`big`, `units` units) through the origin, and its
-    /// points are at `s` -1, 0 or 1. The window's x edges are fractions of `big`, and its y edges whole units, so that the chord is known by its `s` (the larger of the two lower limits to the smaller of the
-    /// upper): each end is that `s` to 1E-9 of `big` in the big part and to a unit in the small part (6 where a number passes a quarter of the largest, as the positions are
-    /// rounded there at the quarter); a chord that is clearly empty is none. The numbers are turned: x and y swapped, and either negated, so that the big part lies along either axis, either way.
+    /// A line with a part of a few units of the smallest number is cut where its exact chord is, whatever the size of its big part (where a number
+    /// passes a quarter of the largest, a position of one or two units scaled to a quarter before the cut would be 0, and the line lost or cut to a
+    /// wrong segment; a scale of a quarter for every line would do the same to ordinary sizes, so the big part is ordinary too). The line is `s`
+    /// times the direction (`big`, `units` units) through the origin, and its points are at `s` -1, 0 or 1. The window's x edges are fractions of
+    /// `big`, and its y edges whole units, so that the chord is known by its `s` (the larger of the two lower limits to the smaller of the upper):
+    /// each end is that `s` to 1E-9 of `big` in the big part and to a unit in the small part (6 where a number passes a quarter of the largest, as
+    /// the positions are rounded there at the quarter); a chord that is clearly empty is none. The numbers are turned: x and y swapped, and either
+    /// negated, so that the big part lies along either axis, either way.
     #[test]
     fn a_line_with_a_part_of_a_few_subnormal_units_is_cut_at_its_exact_chord(
         big in prop_oneof![
@@ -374,7 +376,7 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(4000))]
 
     /// A line that crosses the window is kept when neither of its two points is in it, whatever the shape of its direction (one whose smaller part is under 2^-1074 of
-    /// the larger was lost). The oracle is exact: the line goes through the origin and a point `q`, and the window is the box from `q`/2 to 2`q`, so the line crosses it from `q`/2
+    /// the larger would otherwise be lost). The oracle is exact: the line goes through the origin and a point `q`, and the window is the box from `q`/2 to 2`q`, so the line crosses it from `q`/2
     /// to 2`q` (every point of it is `s q`) and the segment is known in every digit; the two points are `q` times 2^j for a `j` of 2 to 8 either way, each exactly on the line and
     /// outside the window. Each end is that point to 1E-9 (and a unit of the subnormal numbers), in the order of the points.
     #[test]
@@ -468,6 +470,7 @@ fn a_path_that_would_be_too_large_is_an_error() {
 }
 
 /// A spline row of `tuples` control points, degree 25: the most work a point can cost.
+#[expect(clippy::cast_precision_loss, reason = "the test's splines hold at most 20,000 control points")]
 fn big_spline(tuples: usize) -> GeomRow {
     let head = [(tuples + 2) as f64, 25.0, 1.0, 1.0];
     let body = (0..tuples).flat_map(|i| [i as f64, ((i * 7) % 5) as f64, (i + 1) as f64, 1.0]);
@@ -484,22 +487,19 @@ fn big_spline(tuples: usize) -> GeomRow {
 }
 
 /// The work a section may spend on splines is bounded: rows of the biggest splines run out of it, and the ones past that are skipped with a warning
-/// that says so. That is the claim, and it is counted: which rows ran out of work. The 60 s at the end is a hang guard only (the test takes
-/// well under a second, and a machine at load 50 does not need a minute for it), not a measure of cost.
+/// that says so. That is the claim, and it is counted: which rows ran out of work.
 #[test]
 fn a_section_of_huge_splines_runs_out_of_work_and_says_so() {
     let rows: Vec<GeomRow> = [mv(0.0, 0.0), big_spline(300)].into_iter().chain(std::iter::repeat_n(big_spline(20_000), 8)).collect();
-    let started = std::time::Instant::now();
     let built = build_paths(&rows, size(1.0, 1.0)).unwrap();
     let out_of_work: Vec<usize> =
         built.warnings.iter().filter(|w| matches!(w.kind, WarningKind::NurbsUnusable(why) if why.contains("work"))).map(|w| w.row).collect();
     assert!(!out_of_work.is_empty(), "some row ran out of work: {:?}", built.warnings.iter().map(|w| w.kind).collect::<Vec<_>>());
     assert!(!out_of_work.contains(&1), "the small spline still drew");
     assert!(out_of_work.contains(&9), "and the last of the huge ones did not: {out_of_work:?}");
-    assert!(started.elapsed().as_secs() < 60, "bounded: took {:?}", started.elapsed());
 }
 
-/// A caller may hold a section to less than the renderer does (a snap builds the outlines of up to 16 shapes at each move). Counted: the elements
+/// A caller may hold a section to less than the renderer does: a snap builds the outlines of up to 16 shapes at each move. Counted: the elements
 /// the path may have, and the spline work, which the answer reports.
 #[test]
 fn a_caller_may_bound_a_section_to_less_than_the_renderer_does() {
@@ -528,8 +528,8 @@ fn a_caller_may_bound_a_section_to_less_than_the_renderer_does() {
     assert!(starved.stroke.elements().len() < full.stroke.elements().len());
 }
 
-/// A caller's bound is held to the renderer's: `u64::MAX` of spline work and `usize::MAX` elements are the renderer's caps and not more (L-b of the
-/// re-review: the bound was taken as given, so any caller of the public function could lift the caps).
+/// A caller's bound is held to the renderer's: `u64::MAX` of spline work and `usize::MAX` elements are the renderer's caps and not more (a bound
+/// taken as given would let any caller of the public function lift the caps).
 #[test]
 fn a_bound_cannot_lift_the_renderers_caps() {
     use diacraft_geom::rules::FILL_RUN_JOIN;

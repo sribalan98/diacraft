@@ -1,3 +1,7 @@
+//! Why a pattern is not drawn: every reason but [`Why::Budget`] paints the plain fill or line, with the note.
+
+use crate::painting::line::custom_end::Refusal;
+
 /// Why a pattern is not drawn: every reason but [`Why::Budget`] paints the plain fill or line, with the note.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Why {
@@ -32,4 +36,3 @@ impl Why {
         }
     }
 }
-

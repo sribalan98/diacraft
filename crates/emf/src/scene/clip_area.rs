@@ -1,6 +1,12 @@
+//! A clip in force: its path in twips, its rule and its box.
+
+use kurbo::{BezPath, Rect, Shape as _};
 
 /// A clip in force: its path in twips, its rule and its box.
 pub(crate) struct ClipArea {
+    pub(super) path: BezPath,
+    pub(super) even_odd: bool,
+    pub(super) bbox: Rect,
 }
 
 impl ClipArea {
@@ -9,4 +15,3 @@ impl ClipArea {
         ClipArea { path, even_odd, bbox }
     }
 }
-

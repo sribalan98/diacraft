@@ -7,7 +7,7 @@ use diacraft_engine::Session;
 use diacraft_engine::theme::MAX_PREVIEW_SHAPES;
 use serde_json::{Value, json};
 
-use crate::edit_cost::{CONNECTORS, big_page, steps_of_the_whole_page};
+use crate::draw::shapes::edit_cost::{CONNECTORS, big_page, steps_of_the_whole_page};
 use crate::{check_session, run, snapshot};
 
 /// The most shape ids a command takes (`cmd/params.rs`).
@@ -81,7 +81,7 @@ fn page_of(n: usize) -> Session {
         let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
         let mut shapes: Vec<Arc<diacraft_doc::Shape>> = page.shapes.iter().cloned().collect();
         let model = Arc::clone(&shapes[0]);
-        for k in 1..n as u32 {
+        for k in 1..u32::try_from(n).unwrap() {
             let mut shape = (*model).clone();
             shape.id = 100 + k;
             shapes.push(Arc::new(shape));
@@ -167,7 +167,7 @@ fn themed_page_of(n: usize, grouped: bool) -> (Session, Vec<u32>) {
         let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
         let mut shapes: Vec<Arc<diacraft_doc::Shape>> = page.shapes.iter().cloned().collect();
         let model = Arc::clone(&shapes[0]);
-        let copies: Vec<Arc<diacraft_doc::Shape>> = (1..n as u32)
+        let copies: Vec<Arc<diacraft_doc::Shape>> = (1..u32::try_from(n).unwrap())
             .map(|k| {
                 let mut shape = (*model).clone();
                 shape.id = 100 + k;
@@ -246,7 +246,7 @@ fn a_theme_colour_on_a_group_of_more_shapes_than_the_cap_is_refused_in_words_bef
     }
     // A plain colour on the same group is not held to the cap of a colour of the theme.
     run(&mut s, "shape.format", json!({"ids": [50], "fill": "#336699"}));
-    // A group of 100,000 members: past the cap of the shapes a command formats at all, the old refusal, in words.
+    // A group of 100,000 members: past the cap of the shapes a command formats at all, a refusal in words.
     let (mut big, _) = themed_page_of(100_001, true);
     let e = big.execute("shape.format", &json!({"ids": [50], "fill": "theme:accent2"})).unwrap_err().to_string();
     assert!(e.contains("more than"), "{e}");

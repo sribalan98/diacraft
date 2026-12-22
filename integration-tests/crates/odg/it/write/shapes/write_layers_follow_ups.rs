@@ -1,19 +1,19 @@
-//! The small follow-ups the review parked. Each case runs with the real writer.
+//! Small follow-ups. Each case runs with the real writer.
 //!
-//! * A paragraph put in on a page **after the first** is read back against that page's shapes (hand mutant A2: the read-back looked every shape up on page 0 and no test
+//! * A paragraph put in on a page **after the first** is read back against that page's shapes (a hand mutant: the read-back looked every shape up on page 0 and no test
 //!   noticed).
-//! * The index of a part's styles is never walked for an edit in place, and a walk that is put back is counted (hand mutant B4: the old `index.retain`, uncharged).
+//! * The index of a part's styles is never walked for an edit in place, and a walk that is put back is counted (a hand mutant: the old `index.retain`, uncharged).
 
 use std::sync::Arc;
 
 use diacraft_doc::{Document, Text, TextPart};
 use diacraft_odg::Limits;
 
-use crate::drawing::Drawing;
-use crate::write_core::{open, open_bytes, part, real, shape_mut};
-use crate::write_layers_parked::{Edit, in_place_page};
-use crate::write_layers_review::save_with;
-use crate::write_runs::{chars, shape};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{open, open_bytes, part, real, shape_mut};
+use crate::write::shapes::write_layers_parked::{Edit, in_place_page};
+use crate::write::shapes::write_layers_review::save_with;
+use crate::write::text::write_runs::{chars, shape};
 
 /// The characters of each top-level shape of page `page`, one text each.
 fn texts_of(doc: &Document, page: usize) -> Vec<String> {
@@ -50,9 +50,9 @@ fn two_pages() -> Drawing {
     Drawing::a4().page(&shape("w", "0cm", "<text:p>zz</text:p>")).page(&shape("x", "6cm", "<text:p>ab</text:p>"))
 }
 
-/// The reviewer of (MEDIUM): the read-back of a paragraph put in looks the shape up on the page it is on. A paragraph put in on the **second** page is saved, and
-/// the file read again has it there and the first page as it was. Hand mutant A2 (`by_page.get(&rb.page_at)` to `.get(&0)` in `check_read_back`) looked the second page's
-/// shape up on the first page: the page has no read-back map of its own, and the save is refused as "a shape whose text was written is not read again".
+/// The read-back of a paragraph put in looks the shape up on the page it is on. A paragraph put in on the **second** page is saved, and the file read
+/// again has it there and the first page as it was. Looking the second page's shape up on the first page would refuse the save as "a shape whose text
+/// was written is not read again": the first page has no read-back map of its own.
 #[test]
 fn a_paragraph_put_in_on_the_second_page_is_saved_and_read_back_against_that_page() {
     let mut o = open(&two_pages());

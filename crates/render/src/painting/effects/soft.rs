@@ -10,9 +10,9 @@ use std::f64::consts::SQRT_2;
 use kurbo::{Affine, Cap, Join, Rect, Stroke};
 use vello_cpu::Pixmap;
 
-use crate::canvas::Canvas;
-use crate::record::{Node, Op, replay};
-use crate::target::Target as _;
+use crate::frames::par::record::{Node, Op, replay};
+use crate::painting::canvas::Canvas;
+use crate::painting::target::Target as _;
 
 /// How far a stroke reaches from its path, in the units of its width: half of it, and more at a mitre (up to its limit) or a square cap.
 fn reach_of(stroke: &Stroke) -> f64 {
@@ -56,9 +56,5 @@ pub fn blurred_pixels(nodes: &[Node], sigma: f64, to_px: Affine, width: u16, hei
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use crate::record::Recorder;
-    use crate::target::Paint;
-}
+#[path = "../../../../../unit-tests/crates/render/src/painting/effects/soft/tests.rs"]
+mod tests;

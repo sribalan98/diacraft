@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn a_pane_is_found_by_its_word_or_its_title() {

@@ -4,3 +4,10 @@
 //! Compiled only with the `test-support` feature, which this crate's own tests turn on; shipped code carries no counter, and the calls
 //! that bump one compile to nothing. The counts are of the calling thread, which is where a layout runs.
 
+pub(crate) fn cluster_step() {}
+
+pub(crate) fn shaper_call() {}
+
+pub(crate) fn face_search() {}
+
+pub(crate) fn glyph_copy(_n: usize) {}

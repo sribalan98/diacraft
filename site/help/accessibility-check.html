@@ -65,7 +65,7 @@
         <div class="page-title">
           <p class="label label-wire crumb"><a href="/help/">Help</a><i aria-hidden="true">/</i><span>Review</span></p>
           <h1>Check a drawing's accessibility</h1>
-          <p class="lead">A person who uses a screen reader hears a drawing through its alternative text: a title and a description for each shape and page. DiaCraft can check a drawing for what is missing and take you to each place to put it right.</p>
+          <p class="lead">A person who uses a screen reader hears a drawing through its alternative text: a title and a description for each shape and page. The Accessibility Assistant finds what is missing, and takes you to each place to put it right.</p>
         </div>
       </div>
     </header>
@@ -73,35 +73,46 @@
       <article class="prose">
         <section id="check">
           <h2>Run the check</h2>
-          <p>On the Review tab, choose Check Accessibility. The <strong>Accessibility Assistant</strong> pane opens at the right of the drawing area, with a summary and the findings in two groups, <strong>Errors</strong> and <strong>Warnings</strong>, each by rule.</p>
-          <p>The pane checks again after each change you make. <strong>Recheck</strong> checks the whole drawing again at once.</p>
+          <p>On the Review tab, choose Check Accessibility. The <strong>Accessibility Assistant</strong> pane opens with the other panes at the right of the drawing area: see <a href="/help/task-panes.html">Open and arrange the task panes</a>.</p>
+          <p>At the top, a line counts the errors and warnings, such as <em>4 errors, 1 warning</em>. The findings stand under <strong>Errors</strong> and <strong>Warnings</strong>, which you can fold. Each finding has a count and, under it, the shapes and pages it concerns, such as <em>Rectangle (Page-1)</em>. When the check finds nothing, the pane says so.</p>
         </section>
         <section id="rules">
           <h2>What the check looks for</h2>
           <div class="table-scroll" tabindex="0" role="group" aria-label="What the check looks for">
             <table>
               <thead>
-                <tr><th scope="col">Finding</th><th scope="col">Kind</th></tr>
+                <tr><th scope="col">Finding</th><th scope="col">Kind</th><th scope="col">Why it matters</th></tr>
               </thead>
               <tbody>
-                <tr><th scope="row">A shape with no alt text</th><td>Error</td></tr>
-                <tr><th scope="row">A page with no alt text</th><td>Error</td></tr>
-                <tr><th scope="row">Alt text that is only a file name or a web address</th><td>Error</td></tr>
-                <tr><th scope="row">A page that keeps its default name, such as Page-1</th><td>Warning</td></tr>
-                <tr><th scope="row">A link whose description is empty or only repeats the address</th><td>Warning</td></tr>
+                <tr><th scope="row">A shape with no alt text</th><td>Error</td><td>A screen reader says a shape's alt text in place of the shape</td></tr>
+                <tr><th scope="row">A page with no alt text</th><td>Error</td><td>A screen reader says a page's alt text when it reaches the page</td></tr>
+                <tr><th scope="row">Alt text that is only a file name or a web address</th><td>Error</td><td>It says nothing about what is shown</td></tr>
+                <tr><th scope="row">A page that keeps its default name, such as Page-1</th><td>Warning</td><td>The name does not say what the page holds</td></tr>
+                <tr><th scope="row">A link whose description is empty or only repeats the address</th><td>Warning</td><td>It tells a reader nothing about where the link leads</td></tr>
               </tbody>
             </table>
           </div>
           <p>The check looks at every foreground page, in order, and at the shapes at the top of each page. A group answers for its members. Connectors, guides and shapes on hidden layers are left out.</p>
+          <p>Background pages are left out too, since their shapes show on the pages that use them. A line names each one left out.</p>
         </section>
         <section id="fix">
           <h2>Fix a finding</h2>
-          <p>Choose an item of the pane: its page comes into view and its shape is selected. The item's own button opens the place that puts it right:</p>
+          <ol>
+            <li>Click an item. DiaCraft shows its page and selects its shape.</li>
+            <li>Read <strong>Additional Information</strong>: why the finding matters and how to put it right.</li>
+            <li>Choose the fix the pane offers.</li>
+          </ol>
           <ul>
-            <li><strong>Add Alt Text</strong> opens the Format Shape pane on its <strong>Alt Text</strong> tab, or Page Setup on its <strong>Alt Text</strong> tab for a page.</li>
-            <li><strong>Rename Page</strong> opens Page Setup on its <strong>Page Properties</strong> tab, where you give the page a name that says what it shows.</li>
-            <li><strong>Edit Hyperlink</strong> opens the Hyperlinks dialog, where you give the link a description.</li>
+            <li><strong>Add Alt Text</strong> opens the Alt Text tab of the Format Shape pane for a shape, or of Page Setup for a page.</li>
+            <li><strong>Rename Page</strong> opens Page Setup on Page Properties, where you give the page a name that says what it shows.</li>
+            <li><strong>Edit Hyperlink</strong> opens the Hyperlinks dialog, where you give the link a description. See Add hyperlinks to shapes.</li>
           </ul>
+          <p>The pane only finds and points: nothing in it changes the drawing. Each fix is made in the place it opens, as a step that Undo (Ctrl+Z, or ⌘Z on a Mac) takes back.</p>
+        </section>
+        <section id="when">
+          <h2>When it checks</h2>
+          <p>The pane checks the drawing when it opens, after each change to the drawing, and when you choose <strong>Recheck</strong>. A line under the button says how many pages and shapes it checked.</p>
+          <p>On a very large drawing, the check stops after many findings or many shapes. The pane then says the list is cut, and does not check again by itself after each change: choose <strong>Recheck</strong>. The pane lists at most 200 items under a finding.</p>
         </section>
         <section id="alt-text">
           <h2>Give a shape alt text</h2>
@@ -110,16 +121,17 @@
             <li>Right-click and choose <strong>Edit Alt Text...</strong>, or open the Format Shape pane and its <strong>Alt Text</strong> tab.</li>
             <li>Type a short <strong>Title</strong> and, if it helps, a longer <strong>Description</strong>. Each takes up to 255 characters.</li>
           </ol>
-          <p>The text is kept when you press Enter (↩ on a Mac) in the Title box or leave the box. Esc (⎋ on a Mac) puts the old text back. <strong>Clear Alt Text</strong> empties both boxes. A shape dropped from a stencil may show its master's text in grey: that is the text it has until you type its own, and <strong>Use master's title</strong> or <strong>Use master's description</strong> brings the master's back.</p>
-          <p>A page's alt text is on the <strong>Alt Text</strong> tab of Page Setup.</p>
+          <p>The text is kept when you press Enter (↩ on a Mac) in the Title box or leave the box. Esc (⎋ on a Mac) puts the old text back. <strong>Clear Alt Text</strong> empties both boxes. See <a href="/help/format-shape.html#alt-text">Format shapes in the Format Shape pane</a>.</p>
+          <p>A shape dropped from a stencil may show its master's text in grey: the text it has until you type its own. <strong>Use master's title</strong> or <strong>Use master's description</strong> brings the master's back.</p>
+          <p>A page's alt text is on the Alt Text tab of <a href="/help/page-setup.html#alt-text">Page Setup</a>.</p>
         </section>
         <section id="exports">
           <h2>Where alt text goes</h2>
           <p>Alt text is saved with the drawing. An SVG export writes each shape's title and description into the picture, where a screen reader finds them.</p>
         </section>
         <section id="not-yet">
-          <h2>What is not available yet</h2>
-          <p>The check does not look at the contrast of text, the reading order of shapes, or two shapes with the same alt text. A master's alt text cannot be changed in the window yet.</p>
+          <h2>What the check leaves out</h2>
+          <p>The check does not look at the contrast of text, the reading order of shapes, or two shapes with the same alt text. A master's alt text cannot be changed in the window.</p>
         </section>
       </article>
       <aside class="rail">
@@ -129,9 +141,10 @@
             <li><a href="#check"><span>Run the check</span></a></li>
             <li><a href="#rules"><span>What the check looks for</span></a></li>
             <li><a href="#fix"><span>Fix a finding</span></a></li>
+            <li><a href="#when"><span>When it checks</span></a></li>
             <li><a href="#alt-text"><span>Give a shape alt text</span></a></li>
             <li><a href="#exports"><span>Where alt text goes</span></a></li>
-            <li><a href="#not-yet"><span>What is not available yet</span></a></li>
+            <li><a href="#not-yet"><span>What the check leaves out</span></a></li>
           </ol>
         </nav>
       </aside>

@@ -1,3 +1,4 @@
+use super::super::*;
 
 /// A fingerprint is 16 lowercase hexadecimal digits and nothing else.
 #[test]
@@ -19,4 +20,3 @@ fn a_fingerprint_is_sixteen_lowercase_hexadecimal_digits() {
     }
     assert_eq!(Fp::parse("0000000000000000").map(Fp::text).as_deref(), Some("0000000000000000"));
 }
-

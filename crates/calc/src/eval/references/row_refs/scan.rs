@@ -1,25 +1,11 @@
-//! The references to a section's rows in formula text, found and renumbered (design §6.4).
-//!
-//! A row of the `Connection` section is named in a formula by its number (`Connections.X5`: the row's `IX` plus one, or its place plus one among the rows with names),
-//! by no number
-//! (`Connections.X`: row 1), by a number in brackets (`Connections.DirX[7]`) or by its name (`Connections.Row_3.X`, the name matched without regard to letter
-//! case), on the formula's own sheet or after `Sheet.<id>!`. When a command removes a row, or one moves up to close the gap, every such
-//! reference to it has to follow it, and **only the number or the name changes**: [`renumber`] gives the text back character for character everywhere else,
-//! which is what `draw/remap.rs` does for `Sheet.<id>!`, and what a program that keeps its formulas must see.
-//!
-//! **What is read.** The scanner reads text as `remap.rs` does: text in a string (`"..."`) or a quoted name (`'...'`), a doubled quote inside either being a
-//! quote, is no reference. A reference is a *chain* of dotted paths joined by `!`: the last is the target, those before it qualifiers. A target is ours only when
-//! it has no qualifier or just one, `Sheet.<id>` (with the number of digits an id has); one after another qualifier (`Pages[P]!Sheet.5!Connections.X1`), after a
-//! shape's name, `ThePage!`, `TheDoc!` or a call (`LISTSHEETREF()!`) names a shape or a page that is not the one asked for and is left. The section's spelling is
-//! found whatever its case (a reader that binds only the exact spelling leaves such a reference unbound, and a renumbering keeps it right for one that does
-//! not), a row's name whatever its case, and **a cell's name exactly**, among the cells a row of the section holds.
-//!
-//! **Hostile text.** The scan is one pass: every byte is passed over once and charged one step of the caller's budget when it is, whatever the text holds (quotes
-//! that never close, brackets that never end, a name of 8 KiB, 65,536 references), and a renumbering charges the bytes it writes too. A budget that runs out is
-//! an error in words, and no text comes out of a refused renumbering. A row number past 4,294,967,295 is an error in words and is never wrapped.
+//! The one pass over a text.
 
 use diacraft_doc::MAX_NAME_BYTES;
-/// The cells a row of the `Connections` section holds (design §6.1), which a reference names exactly. A name that is none of these is no reference to a row
+use diacraft_formula::ends_degrees_literal;
+
+use super::{Form, Found, RowName, RowRef, RowRefError, spend};
+
+/// The cells a row of the `Connections` section holds, which a reference names exactly. A name that is none of these is no reference to a row
 /// (`Connections.Row_3` with no cell is not one: the name has a digit at its end and no cell is called `Row_`).
 const CONNECTION_CELLS: [&str; 11] = ["X", "Y", "DirX", "DirY", "Type", "A", "B", "C", "D", "AutoGen", "Prompt"];
 
@@ -30,6 +16,16 @@ const MAX_SHEET_DIGITS: usize = 10;
 /// a path with more is none of them, and only its count is kept.
 const MAX_KEPT_SEGMENTS: usize = 4;
 
+/// The one pass over a text.
+pub(super) struct Scan<'a> {
+    pub(super) text: &'a str,
+    pub(super) bytes: &'a [u8],
+    pub(super) section: &'a str,
+    pub(super) at: usize,
+    /// The last byte passed over that is not white space: 0 at the start. A name right after a `!` is qualified by what came before it.
+    pub(super) last: u8,
+    pub(super) budget: &'a mut usize,
+    pub(super) found: Vec<Found>,
 }
 
 /// What the qualifiers before a target say about its sheet.
@@ -63,18 +59,6 @@ struct Part {
     count: usize,
 }
 
-/// The one pass over a text.
-struct Scan<'a> {
-    text: &'a str,
-    bytes: &'a [u8],
-    section: &'a str,
-    at: usize,
-    /// The last byte passed over that is not white space: 0 at the start. A name right after a `!` is qualified by what came before it.
-    last: u8,
-    budget: &'a mut usize,
-    found: Vec<Found>,
-}
-
 impl Scan<'_> {
     fn peek(&self) -> Option<u8> {
         self.bytes.get(self.at).copied()
@@ -102,16 +86,20 @@ impl Scan<'_> {
     }
 
     /// The whole text, one byte at a time outside a string or a quoted name, a path at a time where one starts.
-    fn run(&mut self) -> Result<(), RowRefError> {
+    pub(super) fn run(&mut self) -> Result<(), RowRefError> {
         let (mut in_text, mut in_name) = (false, false);
         while let Some(b) = self.peek() {
             match b {
                 b'"' if !in_name => {
+                    if in_text || !ends_degrees_literal(self.bytes, self.at) {
                         in_text = !in_text;
+                    }
                     self.take(1)?;
                 }
                 b'\'' if !in_text => {
+                    if in_name || !ends_degrees_literal(self.bytes, self.at) {
                         in_name = !in_name;
+                    }
                     self.take(1)?;
                 }
                 _ if in_text || in_name => self.take(1)?,
@@ -335,6 +323,8 @@ impl Scan<'_> {
         let reference = RowRef { start: row.start, end: cell.end, sheet, row: RowName::Name(name), cell: cell_name.to_owned() };
         Some(Found { reference, form: Form::Named, overflow: None })
     }
+}
+
 /// The value of a text of ASCII digits: `None` for no digits, a byte that is no digit, and a number that does not fit a `u32`. Leading zeros are allowed. No
 /// wrap: every step is checked.
 pub fn digits_value(digits: &[u8]) -> Option<u32> {

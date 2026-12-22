@@ -13,7 +13,7 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value as Json, json};
 
-use crate::editing::{click_with, edit_window, edit_window_with, key, shape_ids, type_text};
+use crate::edit::text::editing::{click_with, edit_window, edit_window_with, key, key_without_waiting, shape_ids, type_text};
 use crate::support::{Rest, TempDir, Window, press, run_command, window};
 
 /// A PNG of `w` by `h` pixels in `dir`.
@@ -587,7 +587,7 @@ fn a_link_file_chooser_that_fails_is_said_and_does_not_look_like_cancel() {
 
 #[test]
 fn local_file_is_greyed_in_the_browser_version() {
-    let host: Arc<dyn FileHost> = crate::file_host::Page::new();
+    let host: Arc<dyn FileHost> = crate::host::file_host::Page::new();
     let picked = chooser_of(Vec::new());
     let mut w = edit_window_with([1400.0, 900.0], |app| app.with_file_host(host).with_link_file_picker(picked));
     let id =
@@ -608,7 +608,7 @@ fn the_relative_path_box_is_greyed_on_a_drawing_never_saved() {
     w.get_by_label("Use relative path for hyperlink");
     assert!(!enabled(&w, "links.relative_path"));
     run_command(&mut w, "window.hyperlinks", json!({"close": true}));
-    // Provisional, until the census reads the box on a saved drawing: greyed there too.
+    // Provisional: the box is greyed on a saved drawing too.
     let dir = TempDir::new("link-relative");
     let path = dir.file("a.diacraft");
     w.state_mut().execute("file.save_as", &json!({"path": path.to_str().unwrap()})).unwrap();
@@ -740,6 +740,56 @@ fn the_symbol_dialog_picks_a_character_of_a_set_and_inserts_it() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
+/// Presses the control `name` if the last frame drew it.
+fn press_if_drawn(w: &mut Window, name: &str) {
+    if w.state().element(name).is_some() {
+        press(w, name);
+        w.rest();
+    }
+}
+
+/// Puts a new drawing in the place of the window's, as a program does, with an empty rectangle that has the `ID` the old one's shape had.
+fn replace_the_drawing(w: &mut Window, id: u32) {
+    run_command(w, "file.new", json!({}));
+    run_command(w, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 3.0, "y": 6.0}));
+    assert_eq!(shape_ids(w), [id]);
+}
+
+/// The Hyperlinks, Field and Symbol dialogs are about shapes of a drawing, which a program can replace while they are up: what was chosen for a shape that is gone is not written to the
+/// shape of the new drawing that has its `ID`.
+#[test]
+fn a_dialog_about_a_shape_writes_nothing_to_the_drawing_that_replaced_its_own() {
+    let mut written = Vec::new();
+    let (mut w, id) = with_shape("");
+    run_command(&mut w, "window.hyperlinks", json!({}));
+    press(&mut w, "links.address");
+    type_text(&mut w, "https://example.org/old");
+    replace_the_drawing(&mut w, id);
+    press_if_drawn(&mut w, "links.ok");
+    if !links_of(&mut w, id).is_empty() {
+        written.push("a link");
+    }
+    let (mut w, id) = with_shape("old");
+    run_command(&mut w, "window.field", json!({}));
+    press(&mut w, "field.category.page");
+    press(&mut w, "field.field.page_number");
+    replace_the_drawing(&mut w, id);
+    press_if_drawn(&mut w, "field.ok");
+    if !shown_text(&w, id).1.is_empty() {
+        written.push("a field");
+    }
+    let (mut w, id) = with_shape("old");
+    run_command(&mut w, "window.symbols", json!({}));
+    press(&mut w, "symbol.set.greek");
+    press(&mut w, "symbol.char.03A9");
+    replace_the_drawing(&mut w, id);
+    press_if_drawn(&mut w, "symbol.insert");
+    if !shown_text(&w, id).0.is_empty() {
+        written.push("a symbol");
+    }
+    assert!(written.is_empty(), "the new drawing's shape was given {written:?}");
+}
+
 // ---- Pictures ------------------------------------------------------------------------------------------------------------------------------------------------------------
 
 /// A chooser that answers `path` at once, as the native dialog does when a file is picked.
@@ -795,6 +845,26 @@ fn a_picture_by_path_needs_no_dialog_and_what_cannot_be_inserted_is_said_in_word
     assert_eq!(w.state().ui_panics(), 0);
 }
 
+/// A picture chooser can still be up when a new drawing takes the place of the one it was opened for: the picture was for the drawing that is gone, and the new one stays empty.
+#[test]
+fn a_picture_chosen_after_new_is_not_put_into_the_new_drawing() {
+    let dir = TempDir::new("picture-after-new");
+    let file = png_file(&dir, "logo.png", 96, 48);
+    let (answer, waiting) = std::sync::mpsc::channel::<PathBuf>();
+    let waiting = Mutex::new(waiting);
+    let held: FilePicker = Arc::new(move || waiting.lock().unwrap().recv().ok());
+    let mut w = edit_window_with([1400.0, 900.0], |app| app.with_picture_picker(held));
+    w.state_mut().execute("window.insertPicture", &json!({})).unwrap();
+    w.rest_holding();
+    assert_eq!(state(&w)["pictureDialog"], true);
+    key_without_waiting(&mut w, Key::N, Modifiers::COMMAND);
+    w.rest_holding();
+    assert_eq!(w.state().window_title(), "Drawing2 - DiaCraft", "New works while the chooser is up");
+    answer.send(file).unwrap();
+    w.rest();
+    assert!(shape_ids(&w).is_empty(), "the picture chosen for the old drawing was put into the new one");
+}
+
 /// A picture chooser that fails (panics) is said, not taken for Cancel.
 #[test]
 fn a_picture_chooser_that_fails_is_said_and_does_not_look_like_cancel() {
@@ -813,7 +883,7 @@ fn a_picture_chooser_that_fails_is_said_and_does_not_look_like_cancel() {
 #[test]
 #[ignore = "writes pictures of the link dialogs to LINK_SHOTS, for a person to look at"]
 fn a_look_at_the_link_dialogs() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = PathBuf::from(std::env::var_os("LINK_SHOTS").expect("LINK_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     for (size, wide) in [([1280.0, 900.0], "wide"), ([640.0, 480.0], "narrow")] {

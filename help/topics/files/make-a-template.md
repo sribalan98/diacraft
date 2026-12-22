@@ -39,6 +39,6 @@ The window opens a template only as a new drawing. To change the template itself
 
 A program can open the template file itself instead, with the command `file.open` and `edit_template` set to true. Then Save writes the template.
 
-## What is not available yet {#not-yet}
+## Your templates on the New page {#not-yet}
 
-**Personal** on the New page is greyed: DiaCraft has no folder of your own templates yet, so your templates are not listed there with the built-in ones. Open them with Open. The search box of the New page finds the built-in templates only: see [Find a template](topic:start-from-template#search).
+**Personal** on the New page is greyed: DiaCraft has no folder of your own templates, so your templates are not listed there with the built-in ones. Open them with Open. The search box of the New page finds the built-in templates only: see [Find a template](topic:start-from-template#search).

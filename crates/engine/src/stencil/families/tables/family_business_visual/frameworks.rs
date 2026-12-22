@@ -22,12 +22,13 @@ fn down_arrow(name: &'static str, frame: (f64, f64, f64, f64)) -> Member {
     filled(part(name, frame, vec![poly(&[(0.3, 1.0), (0.7, 1.0), (0.7, 0.45), (1.0, 0.45), (0.5, 0.0), (0.0, 0.45), (0.3, 0.45)])]), &kit::accent(1))
 }
 
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figure) {
     match facts.id {
         "business-frameworks.5-whys-one" => {
             fig.pen.member(heading("Problem", (0.3, 0.88, 0.7, 1.0), 2, "Problem"));
             for (n, name) in ["Why 1", "Why 2", "Why 3", "Why 4", "Why 5"].into_iter().enumerate() {
-                #[allow(clippy::cast_precision_loss, reason = "five boxes")]
+                #[expect(clippy::cast_precision_loss, reason = "five boxes")]
                 let top = 0.84 - n as f64 * 0.15;
                 fig.pen.member(panel(name, (0.12, top - 0.1, 0.88, top), 1));
                 fig.pen.member(down_arrow("Arrow", (0.47, top - 0.15, 0.53, top - 0.1)));
@@ -37,7 +38,7 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
         "business-frameworks.5-whys-two" => {
             fig.text_member(heading("Problem", (0.0, 0.86, 0.62, 1.0), 2, "Problem"));
             for (n, name) in ["Why 1", "Why 2", "Why 3", "Why 4", "Why 5"].into_iter().enumerate() {
-                #[allow(clippy::cast_precision_loss, reason = "five boxes")]
+                #[expect(clippy::cast_precision_loss, reason = "five boxes")]
                 let (x0, top) = (0.06 + n as f64 * 0.075, 0.82 - n as f64 * 0.165);
                 fig.pen.member(panel(name, (x0, top - 0.13, x0 + 0.62, top), 1));
             }
@@ -45,7 +46,7 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
         "business-frameworks.5-whys-three" => {
             fig.text_member(heading("Problem", (0.0, 0.88, 1.0, 1.0), 2, "Problem"));
             for (n, name) in ["Why 1", "Why 2", "Why 3", "Why 4", "Why 5"].into_iter().enumerate() {
-                #[allow(clippy::cast_precision_loss, reason = "five bands")]
+                #[expect(clippy::cast_precision_loss, reason = "five bands")]
                 let (inset, top) = (n as f64 * 0.06, 0.86 - n as f64 * 0.172);
                 fig.pen.member(panel(name, (inset, top - 0.15, 1.0 - inset, top), 1));
             }
@@ -54,7 +55,6 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
             fig.pen.member(heading("Why", (0.0, 0.9, 0.3, 1.0), 2, "WHY"));
             fig.pen.member(heading("Answer", (0.3, 0.9, 1.0, 1.0), 2, ""));
             for n in 0..5 {
-                #[allow(clippy::cast_precision_loss, reason = "five rows")]
                 let top = 0.9 - n as f64 * 0.18;
                 fig.pen.member(panel("Why", (0.0, top - 0.18, 0.3, top), 1));
                 fig.pen.member(panel("Answer", (0.3, top - 0.18, 1.0, top), 1));
@@ -66,7 +66,7 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
                     .into_iter()
                     .enumerate()
             {
-                #[allow(clippy::cast_precision_loss, reason = "six columns")]
+                #[expect(clippy::cast_precision_loss, reason = "six columns")]
                 let x0 = n as f64 / 6.0;
                 fig.pen.member(heading(name, (x0 + 0.005, 0.84, x0 + 1.0 / 6.0 - 0.005, 1.0), n + 1, letter));
                 fig.pen.member(panel(name, (x0 + 0.005, 0.0, x0 + 1.0 / 6.0 - 0.005, 0.82), n + 1));
@@ -122,12 +122,12 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
         }
         "business-frameworks.value-chain" => {
             for (n, name) in ["Firm infrastructure", "Human resources", "Technology", "Procurement"].into_iter().enumerate() {
-                #[allow(clippy::cast_precision_loss, reason = "four bands")]
+                #[expect(clippy::cast_precision_loss, reason = "four bands")]
                 let top = 1.0 - n as f64 * 0.14;
                 fig.pen.member(panel(name, (0.0, top - 0.13, 0.82, top), 1));
             }
             for (n, name) in ["Inbound logistics", "Operations", "Outbound logistics", "Marketing and sales", "Service"].into_iter().enumerate() {
-                #[allow(clippy::cast_precision_loss, reason = "five boxes")]
+                #[expect(clippy::cast_precision_loss, reason = "five boxes")]
                 let x0 = n as f64 * 0.164;
                 fig.pen.member(panel(name, (x0, 0.0, x0 + 0.16, 0.42), 2));
             }

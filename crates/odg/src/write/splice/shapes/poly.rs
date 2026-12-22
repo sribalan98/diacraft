@@ -1,5 +1,14 @@
 //! A one-dimensional shape whose geometry is not the plain line, written as the polyline it draws.
 //!
+//! A segment whose geometry is its own (a `Fixed1D` master's zigzag or loop, which a reroute leaves alone) is written as the outline it draws, a
+//! `draw:polyline`, or a `draw:path` when a row is a curve, with the segment's line style. [`segs_of`] takes the rows to the page by the shape's own
+//! map (`own::local_to_parent`, the renderer's) and the groups round it; [`placed`] gives the box, the `svg:viewBox` and the whole-number data in
+//! hundredths of a millimetre from the page's top left. Arcs and Freeform splines are cubics cut where they turn on the page ([`spline_pieces`]), and
+//! a closed section that fills is a `draw:path` closed with `Z`. A segment glued at an end is a `draw:connector` of type `line` on these
+//! points (`Editor::connector_text`). Any other geometry (several sections, a row of another kind, an open section that fills, a box of no width or
+//! height) stays a `draw:line`, its geometry in DiaCraft's data, which carries the segment's frame (`native::Frame::Segment`).
+mod conjugate;
+mod page_ellipse;
 
 use std::f64::consts::{FRAC_PI_4, PI, TAU};
 
@@ -7,8 +16,11 @@ use diacraft_doc::{Row, Section, Sheet, Value};
 use diacraft_geom::kurbo::{Point, Size};
 use diacraft_geom::{ArcFallback, Bound, DrawStep, GeomRow, Nurbs, build_row_draws, circular_arc, elliptical_arc, is_closed};
 
+use super::super::super::elements::own;
 use super::route::{Seg, control_points, hundredths};
 use crate::read::Affine;
+use conjugate::Conjugate;
+use page_ellipse::PageEllipse;
 
 /// The cells a plain outline's section holds: its five flags. A section with any other cell of its own is not one whose form a polyline says whole.
 const FLAGS: [&str; 5] = ["NoFill", "NoLine", "NoShow", "NoSnap", "NoQuickDrag"];
@@ -78,10 +90,22 @@ fn plain_flags(section: &Section) -> Option<bool> {
 
 /// The outline of the segment whose own sheet is `sheet`, on the page (inches, y up), as segments of a path: the rows of its one `Geometry` section taken through the map of the shape's frame
 /// and of `outer`, the groups around it. `None` for a geometry this writer does not say (the module documentation). Each row is a step of `steps`, counted before it is looked at.
+///
+/// An `ArcTo`, an `EllipticalArcTo` and a lone `Ellipse` are the arcs the renderer draws ([`diacraft_geom::circular_arc`],
+/// [`diacraft_geom::elliptical_arc`], with its fall-backs to the chord), written as cubics of at most an eighth of a turn ([`MOST_PIECE`]), cut at
+/// their leftmost, rightmost, lowest and highest points, so that the box of the control points is the box of the curve, which is where another
+/// program puts the frame.
 pub(crate) fn segs_of(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Option<Vec<Seg>> {
     outline_of(sheet, outer, steps).map(|outline| outline.segs)
 }
 
+/// The frame's size, which the fall-backs of an arc read (an `ArcTo` whose chord is rounding noise, an `EllipticalArcTo` of ratio 0 on a frame of no height).
+fn frame_size(sheet: &Sheet) -> Option<Size> {
+    Some(Size::new(own::cell_number(sheet, "Width")?, own::cell_number(sheet, "Height")?))
+}
+
+/// The first point and the pen, in the shape's own frame: an arc is worked out there, as the renderer works it out.
+fn outline_rows(section: &Section, size: Size, map: &Affine, out: &mut Vec<Seg>, steps: &mut u64) -> Option<(Point, Point, bool, bool)> {
     let (mut first, mut pen) = (Point::ZERO, Point::ZERO);
     let mut closed = false;
     let mut whole_ellipse = false;
@@ -101,10 +125,12 @@ pub(crate) fn segs_of(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Option<
                 // One cubic in the segment's own lengths, as a curved route holds it.
                 Some([x1, y1, x2, y2]) => out.push(Seg::Curve(map.apply(x1, y1), map.apply(x2, y2), map.apply(end.x, end.y))),
                 // A composite of cubics, as a Freeform stroke is.
+                None => spline_pieces(row, (pen, end), size, map, out, steps)?,
             },
             (Some("ArcTo"), 1..) => match circular_arc(pen, end, at("A")?, size) {
                 Ok(arc) => {
                     let circle = Conjugate { centre: arc.center, u: (arc.radius, 0.0), v: (0.0, arc.radius) };
+                    arc_pieces(&circle.on(map), (arc.start_angle, arc.sweep), (map.apply(pen.x, pen.y), map.apply(end.x, end.y)), out)?;
                 }
                 // (A sum that overflows is drawn as the chord with a warning: no outline says that.)
                 Err(ArcFallback::Overflow) => return None,
@@ -117,6 +143,7 @@ pub(crate) fn segs_of(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Option<
                         let (sin, cos) = arc.rotation.sin_cos();
                         let ellipse =
                             Conjugate { centre: arc.center, u: (cos * arc.radii.x, sin * arc.radii.x), v: (-sin * arc.radii.y, cos * arc.radii.y) };
+                        arc_pieces(&ellipse.on(map), (arc.start_angle, arc.sweep), (map.apply(pen.x, pen.y), map.apply(end.x, end.y)), out)?;
                     }
                     Err(ArcFallback::Overflow) => return None,
                     // A ratio of 0 on a frame of no width or no height is the way to the middle point and on to the end; on any other frame the chord.
@@ -133,6 +160,7 @@ pub(crate) fn segs_of(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Option<
                 let ellipse = Conjugate { centre: end, u: (a.x - end.x, a.y - end.y), v: (c.x - end.x, c.y - end.y) };
                 let start = map.apply(a.x, a.y);
                 out.push(Seg::Move(start));
+                arc_pieces(&ellipse.on(map), (0.0, TAU), (start, start), out)?;
                 closed = true;
                 whole_ellipse = true;
                 continue;
@@ -141,6 +169,11 @@ pub(crate) fn segs_of(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Option<
         }
         pen = end;
     }
+    Some((first, pen, closed, whole_ellipse))
+}
+
+/// The last point of a filled outline is its first, and a full ellipse has no ends: it is closed whether it fills or not.
+fn finish_outline(mut out: Vec<Seg>, fills: bool, first: Point, pen: Point, closed: bool, whole_ellipse: bool) -> Option<Outline> {
     let closed = closed || (out.len() >= 2 && is_closed(first, pen));
     if fills && !closed {
         return None;
@@ -156,6 +189,7 @@ pub(crate) fn segs_of(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Option<
             _ => return None,
         }
     }
+    // (A full ellipse has no ends: it is closed whether it fills or not.)
     (out.len() >= 2).then_some(Outline { segs: out, filled: fills || whole_ellipse })
 }
 
@@ -168,9 +202,14 @@ pub(crate) fn outline_of(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Opti
     }
     let fills = plain_flags(section)?;
     let map = own::compose(outer, &own::local_to_parent(sheet)?);
+    let size = frame_size(sheet)?;
     *steps = steps.saturating_add(section.rows.len() as u64);
     let mut out: Vec<Seg> = Vec::new();
     out.try_reserve(section.rows.len()).ok()?;
+    let (first, pen, closed, whole_ellipse) = outline_rows(section, size, &map, &mut out, steps)?;
+    finish_outline(out, fills, first, pen, closed, whole_ellipse)
+}
+
 /// The curves of a `NURBSTo` row that is a composite of cubics (degree 3 and every weight 1: the row the Freeform tool writes), from the pen `from` to the row's end `to`, added to `out`:
 /// the Bezier pieces the renderer cuts it into, **each cut again where it turns on the page** ([`cubic_pieces`]). `None` for any other spline. Each control point is a step of `steps`.
 pub(super) fn spline_pieces(row: &Row, (from, to): (Point, Point), size: Size, map: &Affine, out: &mut Vec<Seg>, steps: &mut u64) -> Option<()> {
@@ -296,6 +335,12 @@ fn number_of(row: &Row, name: &str) -> Option<f64> {
 /// The cubics of the arc of `ellipse` from the parameter `from` through `sweep` radians into `out`, from `first` (the pen, on the page) to `last` (the row's end), which they leave and reach
 /// exactly. **The arc is cut where it turns on the page** (where the derivative of x or of y is 0), and each piece again into equal ones of at most [`MOST_PIECE`]; each is the cubic whose
 /// arms are `4/3 tan(angle / 4)` of the tangent at its ends. `None` for numbers that are not finite.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the sweep is checked to at most one turn and the piece count clamped to MOST_PIECES (16), so count and k are exact in f64"
+)]
 fn arc_pieces(ellipse: &PageEllipse, (from, sweep): (f64, f64), (first, last): ((f64, f64), (f64, f64)), out: &mut Vec<Seg>) -> Option<()> {
     if !(from.is_finite() && sweep.is_finite() && sweep.abs() <= TAU + 1e-9) {
         return None;
@@ -465,7 +510,15 @@ pub(crate) fn ends_of(route: &[Seg]) -> Vec<(f64, f64)> {
 }
 
 /// A length of `hundredths` hundredths of a millimetre, in inches.
+#[expect(clippy::cast_precision_loss, reason = "a placed coordinate is checked against MOST_PATH_NUMBER (1e12), exact in f64")]
 pub(crate) fn inches(hundredths: i64) -> f64 {
     hundredths as f64 / super::route::HUNDREDTHS_PER_INCH
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/shapes/poly/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/odg/src/write/splice/shapes/poly/kani_proofs.rs"]
+mod kani_proofs;

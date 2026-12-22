@@ -11,8 +11,8 @@ use egui::{Key, Modifiers, Rect, pos2};
 use egui_kittest::Harness;
 use serde_json::json;
 
-use crate::editing::{at, key};
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{at, key};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, run_command};
 
 const ORANGE: [u8; 3] = [244, 125, 34];
@@ -44,6 +44,8 @@ impl Crop {
         }
         Self { samples }
     }
+}
+
 fn drawing(front: &str) -> Session {
     let mut session = Session::new();
     let mut command = |name, params| session.execute(name, &params).unwrap();
@@ -65,8 +67,6 @@ fn drawing(front: &str) -> Session {
         command("shape.format", json!({"ids":[2], "fill":"#F47D22", "line":"none", "fill_transparency":if front == "ellipse" {50} else {0}}));
     }
     session
-}
-
 }
 
 fn sequence(ppp: f32, front: &str) -> [Crop; 4] {

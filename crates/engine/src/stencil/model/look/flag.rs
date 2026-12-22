@@ -1,3 +1,9 @@
+//! A number or a formula of a flag or a pattern cell of a master (`NoShow`, `NoLine`, a `LinePattern`): constant 0 or 1, or a formula of the shape's Shape Data, which the master's cells settle to the value it gives at the default Shape Data.
+
+use diacraft_doc::Cell;
+
+use crate::stencil::plain;
+
 /// A number or a formula of a flag or a pattern cell of a master (`NoShow`, `NoLine`, a `LinePattern`): constant 0 or 1, or a formula of the shape's Shape Data, which the master's cells settle
 /// to the value it gives at the default Shape Data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

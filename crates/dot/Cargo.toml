@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft reader of Graphviz DOT graphs: the language, its labels, colours, styles and layout, read into plain values within budgets"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -15,3 +16,10 @@ workspace = true
 [dependencies]
 diacraft-color = { workspace = true }
 diacraft-container = { workspace = true }
+
+[dev-dependencies]
+diacraft-testkit-base = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/dot/it/main.rs"

@@ -1,15 +1,10 @@
-//! Kani proofs of group K4 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of where a WMF record's points and rectangles are read: for **every** byte of a record of a few words, a point (`yx`) and a rectangle
+//! (`rect`) are read only inside the record, in the order the format stores them. The places these functions are given are the callers' constants (6
+//! and 14 bytes into a record); the harnesses take every place an address can add the last offset to.
 //!
-//! A WMF's records' places are the callers'. These harnesses prove, for **every** byte of a record of a few words, that a point (`yx`) and a
-//! rectangle (`rect`) are read only inside the record, in the order the format stores them.
-//!
-//! The places these functions are given are the callers' constants (6 and 14 bytes into a record); the harnesses take every place an address can
-//! add the last offset to.
-//!
-//! Out of reach here, each after its one smaller retry: `header` (the header taken only where its nine words are read, with the placeable
-//! record's box and units as they stand) ran past 600 seconds on 32 bytes and on 28 with the kissat solver; `points` (a count's points read
-//! inside the record) ran out of memory on 24 bytes and on 14. Both build `f64` values from symbolic integers and compare them, and `points`
-//! builds a vector of a symbolic length and reads it at a symbolic index.
+//! **Not proved here:** `header` (the header taken only where its nine words are read: past 600 s on 32 bytes and on 28 with kissat) and `points` (a
+//! count's points read inside the record: out of memory on 24 bytes and on 14). Both build `f64` values from symbolic integers and compare them, and
+//! `points` reads a vector of a symbolic length at a symbolic index.
 use super::*;
 
 /// The 16-bit little-endian number at `at` of the whole array.

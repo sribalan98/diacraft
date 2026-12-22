@@ -1,23 +1,24 @@
 //! `cargo xtask langdata`: the tables of `diacraft_doc::lang`, generated from two public sources and committed with this generator.
 //!
-//! Two sources, both data under the Unicode License V3 (SPDX `Unicode-3.0`), at pinned releases ([`PINS`]):
+//! ICU4C's `locmap.cpp` pairs LCID numbers with language tags: the pairing is never copied from a table of the reference app's file format. Unicode
+//! CLDR's JSON gives the rest ([`Files`] says which table has what). Both are data under the Unicode License V3 (SPDX `Unicode-3.0`), at the releases
+//! of [`PINS`].
 //!
-//! * **ICU4C's `icu4c/source/common/locmap.cpp`** pairs LCID numbers with language tags (design call: the pairing is never copied from a table of the reference app's file format).
-//!   The generator reads the file's own tables (`ILCID_POSIX_ELEMENT_ARRAY` and `ILCID_POSIX_SUBTABLE`, in the order of `gPosixIDmap`) and the way ICU reads them
-//!   (`uprv_convertToPosix` and `uprv_convertToLCID`), and writes `lcid.rs`.
-//! * **Unicode CLDR's JSON** (`cldr-localenames-full`, `cldr-misc-full`, `cldr-core`) gives the English names of languages, scripts and regions (`names.rs`), each
-//!   language's quotation marks (`quotes.rs`) and its likely script (`scripts.rs`), and the day each region's week begins on (`weekdays.rs`, from the supplemental
-//!   week data). The release is the one craft-i18n's data was generated from (`crates/i18n/data/source.txt` of the craft-libs revision DiaCraft pins; `--i18n-source`
-//!   checks it), so that the two never disagree.
-//!
-//! The generator fetches nothing: `--cldr` and `--icu` name folders the person made (docs/development.md), and each is checked before it is read: the CLDR version and
-//! licence from `cldr-core/package.json`, the ICU licence from its `LICENSE`, and `locmap.cpp` by its SHA-256. The output is deterministic (sorted maps, no hash order,
-//! no clock), so `--check` can say a committed table is what the sources give.
+//! The output is deterministic (sorted maps, no hash order, no clock), so `--check` can say that a committed table is what the sources give.
+//! docs/development.md, "Files a command writes", says how to run it.
+
+mod cursor;
+mod files;
+mod lexer;
+
+pub use files::Files;
 
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use cursor::Cursor;
+use lexer::Lexer;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -56,14 +57,11 @@ const LANGUAGE_LCID_MACRO: &str = "#define LANGUAGE_LCID(hostID) (uint16_t)(0x03
 const NO_LANGUAGE_IDS: [&str; 2] = ["root", "en_US_POSIX"];
 /// CLDR's code for the world: the region whose first day stands for every region the week data does not list.
 const WORLD_REGION: &str = "001";
+
 /// The days as CLDR's week data writes them, and the variants of `lang::Weekday` they are.
 const DAYS: [(&str, &str); 7] =
     [("mon", "Monday"), ("tue", "Tuesday"), ("wed", "Wednesday"), ("thu", "Thursday"), ("fri", "Friday"), ("sat", "Saturday"), ("sun", "Sunday")];
 
-    pub lcid: String,
-    pub names: String,
-    pub quotes: String,
-    pub scripts: String,
 const DELIMITER_KEYS: [&str; 4] = ["quotationStart", "quotationEnd", "alternateQuotationStart", "alternateQuotationEnd"];
 
 /// The sources and releases the tables are made from. Changing a pin means reading the new source again: the licence, the file and what its tables hold.
@@ -75,8 +73,6 @@ pub struct Pins<'a> {
     pub locmap_sha256: &'a str,
     /// The CLDR release (the `version` of `cldr-core/package.json`), which is the release craft-i18n's data came from.
     pub cldr_release: &'a str,
-}
-
 }
 
 // ---- the command --------------------------------------------------------------------------------------------------------------------
@@ -147,16 +143,6 @@ enum State {
     Directive,
 }
 
-struct Lexer<'a> {
-    chars: std::iter::Peekable<std::str::Chars<'a>>,
-    out: String,
-    state: State,
-    line: usize,
-    /// Only white space so far on this line of code: a `#` here begins a directive.
-    at_start: bool,
-    /// The directive's last non-space character was a backslash, so it goes on to the next line.
-    continued: bool,
-    fn step(&mut self, c: char) -> Result<(), String> {
 /// The macro names and what each begins.
 #[derive(Clone, Copy, PartialEq)]
 enum Macro {
@@ -329,6 +315,7 @@ fn is_region(sub: &str) -> bool {
     (sub.len() == 2 && sub.bytes().all(|b| b.is_ascii_alphabetic())) || (sub.len() == 3 && sub.bytes().all(|b| b.is_ascii_digit()))
 }
 
+/// Checks the CLDR folder is the pinned release, by the version and the licence of its `cldr-core/package.json`.
 fn check_cldr_source(dir: &Path, pins: &Pins) -> Result<(), String> {
     let package_path = dir.join("cldr-core/package.json");
     let package = read_json(&package_path)?;
@@ -458,6 +445,7 @@ fn read_cldr(dir: &Path, pins: &Pins) -> Result<Cldr, String> {
     Ok(Cldr { names: read_names(dir)?, likely: read_likely(dir)?, first_days: read_first_days(dir)?, marks, root })
 }
 
+/// Checks the ICU folder by its `LICENSE`, its `locmap.h` and the SHA-256 of its `locmap.cpp`, whose text it gives.
 fn check_icu_source(dir: &Path, pins: &Pins) -> Result<String, String> {
     let licence = dir.join("LICENSE");
     if !read_text(&licence)?.contains("SPDX-License-Identifier: Unicode-3.0") {
@@ -502,18 +490,6 @@ fn blank_noise(src: &str) -> Result<String, String> {
     Ok(lexer.out)
 }
 
-/// A cursor over the cleaned text, with the line of any place in it.
-struct Cursor<'a> {
-    text: &'a str,
-    at: usize,
-    fn fail(&self, at: usize, what: &str) -> String {
-    fn peek(&mut self) -> Option<char> {
-        self.skip_space();
-        self.rest().chars().next()
-    }
-
-    fn expect(&mut self, wanted: char, context: &str) -> Result<(), String> {
-    fn until(&mut self, stop: char, cap: usize, context: &str) -> Result<&'a str, String> {
 fn parse_number(token: &str, cursor: &Cursor, at: usize) -> Result<u32, String> {
     let token = token.trim();
     token
@@ -574,6 +550,7 @@ fn next_macro(text: &str, from: usize) -> Option<(usize, Macro, usize)> {
         .min_by_key(|(start, _, _)| *start)
 }
 
+/// The tables of `locmap.cpp` (`ILCID_POSIX_ELEMENT_ARRAY` and `ILCID_POSIX_SUBTABLE`) and their order in `gPosixIDmap`.
 fn parse_locmap(source: &str) -> Result<Icu, String> {
     let cleaned = blank_noise(source)?;
     let mut cursor = Cursor { text: &cleaned, at: 0 };
@@ -800,7 +777,7 @@ fn marks_literal(marks: &[String; 4]) -> String {
 /// The first lines of a file: the marker, the module doc and the sources.
 fn header(what: &str, sources: &[String], rules: &[&str]) -> String {
     let mut out = String::from(
-        "// @generated by `cargo xtask langdata` (xtask/src/langdata.rs). Do not edit it: change the generator or its sources, run it again and commit the result.\n",
+        "// @generated by `cargo xtask langdata` (xtask/src/generators/langdata.rs). Do not edit it: change the generator or its sources, run it again and commit the result.\n",
     );
     out.push_str(&format!(
         "//! {what}\n//!\n//! Sources (data under the Unicode License V3, SPDX `Unicode-3.0`; the notices are in NOTICE and ATTRIBUTION.md):\n"
@@ -819,12 +796,12 @@ fn header(what: &str, sources: &[String], rules: &[&str]) -> String {
 }
 
 fn icu_source(pins: &Pins) -> String {
-    format!("ICU4C `icu4c/source/common/locmap.cpp` at {} (SHA-256 {}), https://github.com/unicode-org/icu", pins.icu_release, pins.locmap_sha256)
+    format!("ICU4C `icu4c/source/common/locmap.cpp` at {} (SHA-256 {}), <https://github.com/unicode-org/icu>", pins.icu_release, pins.locmap_sha256)
 }
 
 fn cldr_source(pins: &Pins, what: &str) -> String {
     format!(
-        "Unicode CLDR {} JSON ({what}), https://github.com/unicode-org/cldr-json, the release craft-i18n's data (`crates/i18n/data/source.txt`) was made from",
+        "Unicode CLDR {} JSON ({what}), <https://github.com/unicode-org/cldr-json>, the release craft-i18n's data (`crates/i18n/data/source.txt`) was made from",
         pins.cldr_release
     )
 }
@@ -834,7 +811,7 @@ fn render_lcid(lcid: &Lcid, pins: &Pins) -> String {
         "LCID numbers and language tags: the pairs ICU4C's table holds, as `lang::from_lcid`, `lang::to_lcid` and `lang::known` read them.",
         &[icu_source(pins), cldr_source(pins, "cldr-localenames-full: the English names a tag must have")],
         &[
-            "Rules (xtask/src/langdata.rs): a number is read as ICU reads it, in the first subtable whose language ID is the number's low ten bits, at the first of its rows that is a tag",
+            "Rules (xtask/src/generators/langdata.rs): a number is read as ICU reads it, in the first subtable whose language ID is the number's low ten bits, at the first of its rows that is a tag",
             "whose language CLDR names; a sort-order keyword is dropped (a number past 16 bits is a sort order stacked on a language ID, so it is no pair); the invariant and no-language",
             "entries are left out; a tag is looked up in the subtable of its own language first, then in the order of ICU's table. A tag whose region, script or variant CLDR has no name",
             "for (`sr-Cyrl-CS`) is paired but not listed in KNOWN.",

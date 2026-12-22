@@ -1,62 +1,46 @@
-//! Dropping a master of an opened stencil on a page: the master is brought into the document (`bring.rs`), and an instance of it is
-//! put where the person points. **A built-in group master is dropped by the same code** ([`drop_group_master`]): `ensure_master_in` has copied it in, and the instance and its members are made from it as below.
+//! Dropping a master of an opened stencil on a page: the master is brought into the document (`bring.rs`) and an instance of it put where the person
+//! points. A built-in group master is dropped by the same code ([`drop_group_master`]), once `ensure_master_in` has copied it in.
 //!
-//! **Everything is read from the drawing's master**: once the master is brought in, the instance is made from the master of the
-//! drawing it names, which is the stencil's copy or, when finds the drawing's own, a master that may differ from the stencil's (another
-//! pin, other members, a box where the stencil has a line). Its pose, whether it is a line, its `Type` and its members all come from that one,
-//! so that the instance and the master it inherits from agree.
-//!
-//! **The instance holds what differs**: `PinX` and `PinY`, and for a one-dimensional master its four end cells. The
-//! rest is the master's. Its `Type` is the master shape's, since a file's instance has its master's.
-//!
-//! **Members** (ours): a file's instance of a grouped master lists every descendant of the master's shape, each standing
-//! for its own by `MasterShape` (all 21,355 instances of a grouped master in the sample files do), and a reader that is not
-//! ours may draw nothing for a member that is not listed. So the instance lists them: one shape for each descendant, in the master's order,
-//! with an `ID` of its own on the page, its master's `Type` and `MasterShape`, and no cell. **A master of more than [`MAX_LISTED_MEMBERS`]
-//! descendants is dropped without its members listed**, which MS-VSDX allows and the resolver and the renderer of this project take from
-//! the master (`Resolver::effective_members`): a drop of a master of tens of thousands of shapes would otherwise put as many on the page.
-//!
-//! **A master of several top-level shapes** (ours) **is dropped as a group** (its instance is a `Group` with a member for each top-level shape, standing for it by `MasterShape`),
-//! and
-//! only its frame is left open by the specifications. The frame is the **joint box of the members on the master's page** (each member's box carried
-//! through its own pin, turn and flips): the group's `Width` and `Height` are the box's, its `LocPinX` and `LocPinY` the middle of it, and its `PinX`
-//! and `PinY` the place (the box's middle goes there). A member's pin in the group's frame is then its pin on the master's page less the box's
-//! lower-left corner, which the member holds as an override (`PinX` and `PinY`, or the four end cells of a line). A master of none is refused, and so
-//! is one of more than [`MAX_LISTED_MEMBERS`] top-level shapes (each needs a member of its own on the page to stand for it).
-//!
-//! **A page of another drawing scale** (`draw/drop_scale.rs`): when the master's drawing scale and the page's differ by more than a factor of eight, the
-//! instance keeps the master's size on paper: `Width`, `Height` and `DropOnPageScale` are written on it as the master's times the ratio, a line's ends are the master's length times
-//! the ratio apart, and a master of several top-level shapes has its members that stand for them written alike, their offsets from the group's local pin times the ratio. A
-//! master within the range, and a drop that follows no scale ([`Follow::Never`], Change Shape's trial instance), are as they were.
+//! The rules are `docs/commands/stencils.md`, with "Dropping a master on a page of another
+//! drawing scale". Everything is read from the drawing's master the instance names, which may find to differ from the stencil's, so that the
+//! instance and its master agree. The instance holds what differs and the master shape's `Type`; a grouped master's
+//! instance lists every descendant by `MasterShape`, unless they are more than [`MAX_LISTED_MEMBERS`]; a master of several top-level shapes
+//! drops as a group framed by the members' joint box on the master's page; and beyond the range of eight of
+//! the page's drawing scale (`draw/page/drop_scale.rs`) the instance keeps the master's size on paper.
+
+mod placement;
+mod scaled;
 
 use std::sync::Arc;
 
 use diacraft_doc::{
-    Cell, CellAddr, CellName, Document, FormulaSlot, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Owner, Resolver, Shape, ShapeList, ShapeRef, ShapeType,
-    SheetRef, TextPart, Value,
+    Cell, CellAddr, Document, FormulaSlot, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Owner, Resolver, Shape, ShapeList, ShapeRef, ShapeType, SheetRef,
+    TextPart, Value,
 };
 
-use super::bring::{Brought, bring_master};
-use super::opened::{MasterEntry, OpenedStencil};
-use super::{MasterSpec, Units, ensure_master_in, number_text};
-use crate::draw::drop_scale::{self, Scaling, exact_length, factor_cell, size_cells};
+use crate::draw::drop_scale::Scaling;
 use crate::draw::worked::Worked;
-use crate::draw::{
-    DropInfo, Follow, MAX_COORD, Pose, Problem, below, charge_all, checked, localise_geometry, page_mut, page_stats, require_page, shape_mut,
-    tie_to_group,
-};
+use crate::draw::{DropInfo, Follow, Pose, Problem, below, charge_all, checked, localise_geometry, page_mut, page_stats, require_page, shape_mut};
+use crate::stencil::bring::{Brought, bring_master};
+use crate::stencil::opened::{MasterEntry, OpenedStencil};
+use crate::stencil::{MasterSpec, Units, ensure_master_in, number_text};
 use crate::text::shown;
 
+use placement::{instance_sheet, list_members, settle_instance};
+use scaled::{layout_many, layout_one};
+
 /// The most descendants of a group master's shape an instance lists as members.
-pub const MAX_LISTED_MEMBERS: usize = 5_000;
+pub(crate) const MAX_LISTED_MEMBERS: usize = 5_000;
 
 /// What a drop of an opened stencil's master made.
 #[derive(Debug, Clone, PartialEq)]
-pub struct OpenedDrop {
-    pub info: DropInfo,
-    pub brought: Brought,
+pub(crate) struct OpenedDrop {
+    pub(crate) info: DropInfo,
+    pub(crate) brought: Brought,
     /// The highest `ID` the drop gave on the page: the instance's, or its last member's. The session's mark ([`crate::Session::note_id`]).
-    pub highest_id: u32,
+    pub(crate) highest_id: u32,
+}
+
 /// A shape's pose and size as its master holds them.
 struct Geometry {
     width: f64,
@@ -114,10 +98,8 @@ struct Placement<'a> {
     named: &'a str,
     /// Whether a member whose master shape's text holds fields keeps that text ([`members`]).
     fields: bool,
-    /// Whether the drop follows the page's drawing scale (`draw/drop_scale.rs`).
+    /// Whether the drop follows the page's drawing scale (`draw/page/drop_scale.rs`).
     follow: Follow,
-}
-
 }
 
 /// How many shapes are below `shape`, counted no further than `cap + 1`: iterative, and no deeper than the model allows.
@@ -215,7 +197,7 @@ fn top_sheet(mid: u32, at: usize) -> SheetRef {
 }
 
 /// What an instance of master `mid` of `doc` is, where (`x`, `y`) is the centre, or why there can be none. `scaling` is what the page's drawing scale makes of the drop
-/// (`draw/drop_scale.rs`): beyond the range of eight the sizes, the ends and the offsets of a group's members are the master's times the ratio. A size, end or offset that would
+/// (`draw/page/drop_scale.rs`): beyond the range of eight the sizes, the ends and the offsets of a group's members are the master's times the ratio. A size, end or offset that would
 /// not be a usable number makes it a drop within the range, with words.
 fn layout(doc: &Document, mid: u32, x: f64, y: f64, named: &str, scaling: &Scaling) -> Result<Layout, Problem> {
     if let Some(plan) = layout_scaled(doc, mid, x, y, named, scaling)? {
@@ -227,7 +209,7 @@ fn layout(doc: &Document, mid: u32, x: f64, y: f64, named: &str, scaling: &Scali
     Ok(plan)
 }
 
-/// [`layout`] for one `scaling`: `None` when a scaled value would not be a finite number within [`MAX_COORD`].
+/// [`layout`] for one `scaling`: `None` when a scaled value would not be a finite number within [`crate::draw::MAX_COORD`].
 fn layout_scaled(doc: &Document, mid: u32, x: f64, y: f64, named: &str, scaling: &Scaling) -> Result<Option<Layout>, Problem> {
     let master = doc.master(mid).ok_or_else(|| Problem::failed("the master went away"))?;
     let live: Vec<usize> = master.shapes.iter().enumerate().filter(|(_, s)| !s.del).map(|(at, _)| at).collect();
@@ -236,13 +218,7 @@ fn layout_scaled(doc: &Document, mid: u32, x: f64, y: f64, named: &str, scaling:
     let note = scaling.note().map(str::to_owned);
     match live.as_slice() {
         [] => Err(Problem::failed(format!("master `{named}` holds no shapes, so there is nothing to drop"))),
-        [only] => {
-            let shape = master.shapes.get(*only).ok_or_else(|| Problem::failed("the master went away"))?;
-            let sheet = top_sheet(mid, *only);
-            let g = geometry(&worked, &sheet);
-            let ends = |name: &str| number(&worked, &sheet, name);
-            let (cells, line) = match (is_one_d(&res, &sheet), (ends("BeginX"), ends("BeginY")), (ends("EndX"), ends("EndY"))) {
-            let Some(exact) = size_cells(&worked, &sheet, scaling, line.is_some()) else { return Ok(None) };
+        [only] => layout_one(master, *only, (x, y), scaling, &res, &worked, note),
         many => {
             if many.len() > MAX_LISTED_MEMBERS {
                 return Err(Problem::failed(format!(
@@ -250,18 +226,7 @@ fn layout_scaled(doc: &Document, mid: u32, x: f64, y: f64, named: &str, scaling:
                     many.len()
                 )));
             }
-            // The joint box of the members on the master's page.
-            let mut placed = Vec::with_capacity(many.len());
-                let sheet = top_sheet(mid, at);
-                let g = geometry(&worked, &sheet);
-                placed.push((at, is_one_d(&res, &sheet), g));
-                (
-                    vec![("Width", width), ("Height", height), ("LocPinX", width / 2.0), ("LocPinY", height / 2.0), ("PinX", x), ("PinY", y)],
-                    Vec::new(),
-                )
-                let sheet = top_sheet(mid, at);
-                    let n = |name: &str| number(&worked, &sheet, name).unwrap_or(0.0);
-                let Some(sizes) = size_cells(&worked, &sheet, scaling, one_d) else { return Ok(None) };
+            layout_many(master, many, (x, y), scaling, &res, &worked, note)
         }
     }
 }
@@ -317,7 +282,7 @@ fn fix_pins(doc: &mut Document, page: u32, at: &ShapeRef, lines: &[(Vec<u32>, [f
 
 /// Drops master `entry` of `stencil` centred at (`x`, `y`) on `page`, in the page's drawing units, with an `ID` above `above` and above every
 /// `ID` on the page ([`crate::draw::drop_shape_above`] says why). The document is as it was when this fails.
-pub fn drop_opened(
+pub(crate) fn drop_opened(
     doc: &mut Document,
     page: u32,
     stencil: &OpenedStencil,
@@ -330,7 +295,7 @@ pub fn drop_opened(
 }
 
 /// [`drop_opened`] that says whether the drop follows the page's drawing scale ([`Follow::Page`]: every drop; [`Follow::Never`]: Change Shape's trial instance, which is not a drop on a page).
-pub fn drop_opened_following(
+pub(crate) fn drop_opened_following(
     doc: &mut Document,
     page: u32,
     stencil: &OpenedStencil,
@@ -345,7 +310,7 @@ pub fn drop_opened_following(
 
 /// Drops the instance of master `master`, which the drawing holds already, centred at (`x`, `y`) on `page`, as [`drop_opened`] drops a stencil's: no master is brought in or matched,
 /// the drawing's own is the one the instance names (the Document Stencil). The document is as it was when this fails.
-pub fn drop_own(doc: &mut Document, page: u32, master: u32, (x, y): (f64, f64), above: u32, follow: Follow) -> Result<OpenedDrop, Problem> {
+pub(crate) fn drop_own(doc: &mut Document, page: u32, master: u32, (x, y): (f64, f64), above: u32, follow: Follow) -> Result<OpenedDrop, Problem> {
     finishing(doc, page, follow, |doc| drop_held(doc, page, master, (x, y), above, follow))
 }
 
@@ -455,7 +420,7 @@ fn drop_group_inner(doc: &mut Document, page: u32, spec: &MasterSpec, (x, y): (f
     let placed = Placement { page, master, id, count, at: (x, y), named: &shown(spec.name, 64), fields: true, follow };
     let info = place(doc, &placed).map(|(info, _)| info)?;
     // A position of the org chart families: the group's own text and marker, and each member's part (the position group contract).
-    super::orgchart::dress_drop(doc, page, info.id, spec)?;
+    crate::stencil::orgchart::dress_drop(doc, page, info.id, spec)?;
     Ok(info)
 }
 
@@ -505,53 +470,26 @@ fn place(doc: &mut Document, placed: &Placement<'_>) -> Result<(DropInfo, u32), 
     crate::draw::names::set_name(&mut instance, Arc::clone(&name));
     instance.kind = plan.kind.clone();
     instance.master = Some(master_id);
-    let mut sheet = diacraft_doc::Sheet::default();
-    instance.sheet = Arc::new(sheet);
+    instance.sheet = Arc::new(instance_sheet(&plan)?);
 
     // The members, listed as a file lists them: a shape for each descendant, with an `ID` of its own on the page (and the cells that place a group's
     // members in the group's frame).
     let mut next = id.checked_add(1).ok_or_else(|| Problem::failed("no shape ids are left on the page"))?;
-    // Every cell written, with the path below the instance of the shape it is on.
-    let mut written: Vec<(Vec<u32>, &'static str)> = plan
-    let mut lines: Vec<(Vec<u32>, [f64; 4])> = plan.ends.map(|e| (Vec::new(), e)).into_iter().collect();
     if plan.members.is_empty() {
-        // One top-level shape: its members are its own descendants, when there are few enough.
         let live = master.shapes.iter().position(|s| !s.del);
         if let Some(shape) = live.and_then(|at| master.shapes.get(at))
             && plan.shapes > 1
         {
             // The group's own shape keeps a text on the same terms as a member of it (a UML Node's name ends in a field).
             instance.text = own_text(shape, fields);
-            instance.children = members(&shape.children, &mut next, 1, fields)?;
         }
-    } else {
-            let member_id = next;
-            next = next.checked_add(1).ok_or_else(|| Problem::failed("no shape ids are left on the page"))?;
-            let mut sheet = diacraft_doc::Sheet::default();
-                shape.children = members(&of.children, &mut next, 2, fields)?;
-            }
-            listed.push(Arc::new(shape));
-        }
-        instance.children = ShapeList::from_vec(listed);
     }
+    let (children, written, lines) = list_members(&master, &plan, &mut next, fields)?;
+    instance.children = children;
     let highest_id = next.saturating_sub(1).max(id);
-    let instance_children = instance.children.len();
     page_mut(doc, page).ok_or_else(|| Problem::failed("the page went away"))?.push_shape(Arc::new(instance));
-
     let at = crate::draw::page_index::find_shape(doc, page, id).ok_or_else(|| Problem::failed("the new shape went away"))?;
-    let fixed = fix_pins(doc, page, &at, &lines)?;
-        drop_scale::recentre(doc, page, &at, (x, y))?;
-        let members: Vec<ShapeRef> = (0..instance_children).filter_map(|k| u32::try_from(k).ok()).map(|k| at.child(k)).collect();
-        tie_to_group(doc, id, &at, &members, None)?;
-    }
-    // Each member listed carries the geometry of the master shape it stands for (kept by so that a reader that does not
-    let listed = below(doc, &at);
-    // **The instance holds the answers the drawing gives it** (the owner's ruling of 2026-12-09): the cells of the instance and its members whose
-    // formula calls `DOCLASTSAVE` or `CONTAINERSHEETREF` are worked out, with what reads them, and each answer that differs from the master's cache is the instance's own cell, `F` `Inh`
-    // with the new value, as the file that is saved after the drop holds it. A trial instance (Change Shape's) is no drop on a page.
-    if follow == Follow::Page {
-        drop_scale::recalculate(doc, page, diacraft_calc::answering_cells(doc, &at))?;
-    }
+    settle_instance(doc, page, &at, &plan, &written, &lines, (x, y), follow)?;
     let worked = Worked::new(doc);
     let sheet = SheetRef::Shape(at);
     let (width, height) = (number(&worked, &sheet, "Width").unwrap_or(0.0), number(&worked, &sheet, "Height").unwrap_or(0.0));

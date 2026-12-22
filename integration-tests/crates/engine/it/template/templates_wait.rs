@@ -1,4 +1,4 @@
-//! Templates wait, and drawings keep their own masters (of the stencils-on-demand design): what the engine gives the browser's window.
+//! Templates wait, and drawings keep their own masters: what the engine gives the browser's window.
 //!
 //! * `template::needs` lists the stencils whose files a new drawing from a template needs: the template's own stencils that are files, then those of the masters its seed drops. Every stencil
 //!   `file.new {template}` waits for, or asks for, is in it.
@@ -14,8 +14,8 @@ use diacraft_engine::stencil::{Units, files};
 use diacraft_engine::{EngineError, Session, template};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
 
 /// The files the tests hand over, each built once.
 #[derive(Default)]
@@ -178,7 +178,10 @@ fn a_bundled_stencil_that_failed_is_said_in_its_words_and_not_asked_for_again() 
     });
 }
 
+// ------------------------------------------------------------------------------------------------------------------------------------------------ a drawing's prefetch
+
 /// A drawing whose masters come from three stencils, each opened before its drop, so that the drawing's list names them after Basic Shapes: the path, and the shapes on its first page.
+#[expect(clippy::cast_precision_loss, reason = "three stencils are placed, exact in f64")]
 fn drawing_of_three_stencils(dir: &Dir) -> (String, usize) {
     let mut s = Session::isolated();
     run(&mut s, "file.new", json!({ "units": "us" }));

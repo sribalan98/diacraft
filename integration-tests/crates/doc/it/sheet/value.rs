@@ -3,6 +3,25 @@
 
 use diacraft_doc::{Reading, Value, ValueKind};
 
+const TABLE: &str = include_str!("value.tsv");
+
+fn rows_for(case: &str) -> Vec<diacraft_testkit_base::tsv::Row> {
+    diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect()
+}
+
+fn value_kind(name: &str) -> ValueKind {
+    match name {
+        "Length" => ValueKind::Length,
+        "Angle" => ValueKind::Angle,
+        "Days" => ValueKind::Days,
+        "Scalar" => ValueKind::Scalar,
+        "Color" => ValueKind::Color,
+        "Point" => ValueKind::Point,
+        "Text" => ValueKind::Text,
+        other => panic!("value.tsv: unknown value kind {other:?}"),
+    }
+}
+
 #[test]
 fn the_text_comes_back_exactly_as_given() {
     // `0.10` is not reprinted as `0.1`, `1.#INF` stays, and so do spellings of the theme marker.
@@ -72,34 +91,8 @@ fn an_evaluation_that_computes_the_same_number_keeps_the_files_text() {
 
 #[test]
 fn a_cell_with_no_value_takes_a_default_from_its_unit() {
-    use ValueKind::*;
-    for (unit, kind) in [
-        ("MM", Length),
-        ("IN", Length),
-        ("IN_F", Length),
-        ("FT", Length),
-        ("F_I", Length),
-        ("P_PT", Length),
-        ("C_D", Length),
-        ("DT", Length),
-        ("DL", Length),
-        ("AC", Length),
-        ("HA", Length),
-        ("DEG", Angle),
-        ("RAD", Angle),
-        ("AD", Angle),
-        ("DA", Angle),
-        ("ED", Days),
-        ("ES", Days),
-        ("DE", Days),
-        ("BOOL", Scalar),
-        ("CY", Scalar),
-        ("DATE", Scalar),
-        ("PER", Scalar),
-        ("COLOR", Color),
-        ("PNT", Point),
-        ("STR", Text),
-    ] {
+    for row in rows_for("unit_default") {
+        let (unit, kind) = (row.get("unit"), value_kind(row.get("kind")));
         assert_eq!(ValueKind::from_unit(unit), Some(kind), "{unit}");
     }
     // Units the spec does not list, and no unit at all, fall back to the cell's own default.

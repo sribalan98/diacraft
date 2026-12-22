@@ -1,7 +1,7 @@
 //! **The writers of the model keep the place of every unknown node**: a node goes on following the child it followed.
 //!
 //! The model keeps an unknown node (a foreign element, a comment) as the count of typed children that stood before it (`Placed::after`), and a model writer puts it back after that many
-//! (`crates/doc/src/places.rs`). The writers that put a cell, a row or a section in, or take one out, move the count: `Sheet::section_mut`, `Sheet::row_mut`, `Sheet::set_cell`,
+//! (`crates/doc/src/sheet/places.rs`). The writers that put a cell, a row or a section in, or take one out, move the count: `Sheet::section_mut`, `Sheet::row_mut`, `Sheet::set_cell`,
 //! `Sheet::remove_cell`, `Section::insert_row`, `Section::remove_rows`, `Section::retain_rows`, `Section::sort_rows_by_key`, `Sheet::insert_section` and `Sheet::remove_sections` for
 //! the nodes of the sheet, the section and the row; and `Counted` (got from a document, a shape or a style) for the nodes of the shape or the style that holds the sheet as well.
 //! The `Shapes` list of a page, a master or a group is kept the same way by `Page::push_shape` and its kin.
@@ -470,6 +470,43 @@ fn a_write_reads_the_nodes_of_each_list_it_moves_once() {
     assert_eq!(diacraft_doc::work::places_read(), 6 + 4, "each list once, for the cell put in");
     assert_eq!(places(&sheet.passthrough), [0, 11, 21, 31, 41, 51]);
     assert_eq!(places(&owner), [5, 26, 46, 61]);
+}
+
+#[test]
+fn a_run_of_new_cells_builds_no_written_list_to_find_a_place() {
+    // Each new cell of the run is placed among the written ones, in a sheet that holds a node and under an owner that holds one.
+    const RUN: u32 = 200;
+    let width = || {
+        let mut cells = Cells::new();
+        cells.insert_read(CellName::new("Width"), Cell::default());
+        cells
+    };
+    let new: Vec<CellAddr> = (0..RUN).map(|k| CellAddr::direct(&format!("C{k:03}"))).collect();
+    diacraft_doc::work::reset();
+
+    let mut sheet = Sheet { cells: width(), passthrough: nodes(&[1]), ..Sheet::default() };
+    for addr in &new {
+        sheet.set_cell(addr, Cell::default()).unwrap();
+    }
+    let (mut held, mut owner) = (Sheet { cells: width(), ..Sheet::default() }, nodes(&[1]));
+    let mut counted = Counted { sheet: &mut held, owner: Some(&mut owner) };
+    for addr in &new {
+        counted.set_cell(addr, Cell::default()).unwrap();
+    }
+    // Every node trails the cells still, one place further for each cell of the run.
+    assert_eq!(places(&sheet.passthrough), [1 + RUN]);
+    assert_eq!(places(counted.owner.as_deref().unwrap()), [1 + RUN]);
+    for addr in &new {
+        counted.remove_cell(addr).unwrap();
+        sheet.remove_cell(addr).unwrap();
+    }
+    assert_eq!(places(&owner), [1]);
+    assert_eq!(places(&sheet.passthrough), [1]);
+    assert_eq!(diacraft_doc::work::cells_ordered(), 0, "finding a place makes no list");
+
+    // The count is of the lists a writer asks for.
+    assert_eq!(sheet.cells.written(CellPlace::Sheet).len(), 1);
+    assert_eq!(diacraft_doc::work::cells_ordered(), 1);
 }
 
 // --------------------------------------------------------------------------------------------------------------------- lists of shapes

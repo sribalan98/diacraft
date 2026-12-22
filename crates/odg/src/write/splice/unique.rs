@@ -1,11 +1,20 @@
 //! The check of a part the save made for a start tag that names an attribute twice, or declares one prefix twice.
 //!
+//! The check of the bytes made (`self_check`) reads back only the tags the save wrote named attributes on, which skips every `xmlns` declaration, and
+//! the engine does not read a splice's file again. So the writer looks at every part it made, before the file is put together: each start tag names
+//! each attribute once, by the name as written, which is how an XML reader refuses a repeat (a declaration is an attribute of its tag). A part that
+//! fails is refused in words that name the part and what is repeated, and no file is made. It resolves no namespace: two prefixes bound to one
+//! namespace are `check_tag`'s to find.
+//!
+//! It costs one pass over each part the save changed and a sort of each tag's attribute names; the bytes are counted apart
+//! ([`WriteWork::checked_name_bytes`]) and held to [`Limits::max_write_bytes`] on their own.
 
 use diacraft_container::Work;
 use diacraft_container::limits::XML_DEPTH_CEILING;
 use diacraft_container::xml::ParseOptions;
 use diacraft_container::xml_scan::{AttrSpan, ScanError, TagKind, is_utf16, scan_tags_with, tag_attributes};
 
+use super::super::{WriteError, WriteWork, too_much_memory};
 use crate::limits::Limits;
 
 /// What the visit of a tag found.
@@ -77,3 +86,5 @@ pub(crate) fn check_part(name: &str, bytes: &[u8], limits: &Limits, work: &mut W
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/splice/unique/tests.rs"]
+mod tests;

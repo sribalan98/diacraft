@@ -1,26 +1,118 @@
+//! The plan of a save to a package: the parts in the order they are written, their relationships and content types.
+
+mod document;
+mod document_changes;
+mod finish;
+mod masters;
+mod matched;
+mod pages;
+mod properties;
+
+use std::collections::{BTreeSet, HashMap};
+
+use document_changes::DocumentChanges;
+use matched::Matched;
+
+use diacraft_doc::{Connects, Document, Ext, Format, Master, Page, ShapeList};
+use diacraft_opc::Package;
 use diacraft_opc::name::{fold, is_rels_part, rels_source, resolve};
 use diacraft_opc::xml::{El, Node};
+
+use crate::VsdxError;
+use crate::limits::Limits;
+use crate::ns::Scope;
+use crate::parts::macro_type::is_macro_type;
+use crate::parts::props::CT_CUSTOM;
+use crate::read::Known;
+use crate::read::unheld::part_label;
+use crate::report::{Kind, Variant};
+use crate::write::beside_pages::{props, settings};
+use crate::write::foreign::page_rows;
+use crate::write::from_model::{held, model, skeleton};
+use crate::write::trees::build::{self, rest_of};
+use crate::write::trees::par::{Rewrite, patch_together};
+use crate::write::trees::parts::{OD, PK, RelRow, RelsTree, Tree, VIS, folder_of, rel_type, relative_target, rels_name};
+use crate::write::trees::patch;
+use crate::write::trees::types::TypesTree;
+use crate::write::{Carried, MacroProject, NameWalk, WriteError, WriteOptions, Written};
+
+pub(super) const CT_PAGE: &str = "application/vnd.ms-visio.page+xml"; // brand-ok: a content type the format defines
+pub(super) const CT_PAGES: &str = "application/vnd.ms-visio.pages+xml"; // brand-ok: a content type the format defines
+pub(super) const CT_MASTER: &str = "application/vnd.ms-visio.master+xml"; // brand-ok: a content type the format defines
+pub(super) const CT_MASTERS: &str = "application/vnd.ms-visio.masters+xml"; // brand-ok: a content type the format defines
+pub(super) const CT_OCTET: &str = "application/octet-stream";
+pub(super) const VBA_PROJECT: &str = "http://schemas.microsoft.com/office/2006/relationships/vbaProject"; // brand-ok: a URI the format defines
+/// The most part names a warning about dropped macros lists; the count says the rest.
+pub(super) const MACRO_NAMES_SHOWN: usize = 6;
+pub(super) const REMOVABLE_TARGETS: [&str; 4] = ["/image", "/oleObject", "/package", "/activeXControlBinary"];
+
+pub(super) struct Plan<'a> {
+    pub(super) pkg: Package,
+    pub(super) base: &'a Document,
+    pub(super) doc: &'a Document,
+    pub(super) opts: &'a WriteOptions,
     new_file: bool,
     /// The parts, in the order they are written: the original's, in the order of its central directory, then the new ones in the order they are made, the
     /// relationships parts last (`finish`, by [`Plan::source_place`]). By name as present, with the slash. `[Content_Types].xml` and `_rels/.rels` are
     /// written before all of these.
+    pub(super) order: Vec<String>,
+    pub(super) present: HashMap<String, usize>,
+    /// Names given to parts that are not written yet, so that a second new part does not take the same name.
+    pub(super) reserved: std::collections::HashSet<String>,
     /// What replaces a part, by folded name. A part not here is the original's.
     bodies: HashMap<String, Body>,
     /// The relationships parts that were opened to edit, by the folded name of their source.
+    pub(super) rels: HashMap<String, RelsTree>,
+    pub(super) types: TypesTree,
+    root_rels: Vec<RelRow>,
+    pub(super) document_part: String,
+    pub(super) document_rels: Vec<RelRow>,
+    /// The solutions index this save made, when the file had none: a second solution of the save goes into it.
+    pub(super) solutions_made: Option<String>,
+    pub(super) pages_index: Option<String>,
+    pub(super) masters_index: Option<String>,
+    pub(super) base_page_parts: Vec<Option<String>>,
     base_master_parts: Vec<Option<String>>,
     /// The part of each master of the new model, by `ID`.
     master_part: HashMap<u32, String>,
+    pub(super) page_part: HashMap<u32, String>,
+    removed_pages: Vec<u32>,
+    removed_masters: Vec<u32>,
+    pub(super) warnings: Vec<String>,
+    rewritten: Vec<String>,
+    added: Vec<String>,
+    /// The folded names of `added`, asked instead of folding each in turn.
+    added_keys: std::collections::HashSet<String>,
+    removed: Vec<String>,
+    pub(super) edited: bool,
     /// The file was a stencil and is written as another kind: a page with no part gets one.
     leaving_stencil: bool,
     /// The type written is a stencil: [`Plan::variant`].
     stencil_written: bool,
     /// The parts of the macro project the caller chose to leave out.
+    pub(super) macros_dropped: Vec<String>,
+    /// What the file carries of the other format's data.
+    pub(super) carried_report: Carried,
+    /// The parts of the other format this save wrote as embeddings (`Written::natively`).
+    pub(super) natively_parts: Vec<std::sync::Arc<str>>,
+    /// The parts of a data list that was not read, left out of the file (`data_sets/unread.rs`).
+    pub(super) unread_left: Vec<String>,
+    /// This save wrote the model's DiaCraft data into the file (or took it out): the baseline it returns is then the model's.
+    pub(super) diacraft_written: bool,
+    /// The parts of DiaCraft's own that this save wrote from bytes of the model, by name: the check of the file made shares them with the model.
+    pub(super) carried_blobs: Vec<(String, std::sync::Arc<[u8]>)>,
     /// The Snap & Glue words were left as the file has them (the model and the writer would not have meant the same element): the baseline the save returns
     /// holds the file's words, so that the next save tries again and says so again.
     words_left: bool,
     /// The most threads the save may use: 1 makes none.
     threads: usize,
     /// The parts the rows of a page part this save makes reach (`page_rows.rs`), folded: a part taken out with another is not taken out when one of them leads to it.
+    pub(super) keep: std::collections::HashSet<String>,
+    /// What the rows of the page parts this save makes are found from (`page_rows.rs`).
+    pub(super) new_rows: page_rows::SpliceRows,
+}
+
+pub(super) enum Body {
     New(Vec<u8>),
     /// A part written from bytes the model holds (a part of DiaCraft's own): shared with the model, not copied.
     Shared(std::sync::Arc<[u8]>),
@@ -30,6 +122,7 @@ use diacraft_opc::xml::{El, Node};
 /// A page's background before and after, when it changed: `(old, new)`.
 type Background = Option<(Option<u32>, Option<u32>)>;
 
+pub(super) type R<T> = Result<T, WriteError>;
 
 impl<'a> Plan<'a> {
     fn new(pkg: Package, base: &'a Document, doc: &'a Document, opts: &'a WriteOptions, new_file: bool) -> R<Plan<'a>> {
@@ -64,6 +157,7 @@ impl<'a> Plan<'a> {
             warnings: Vec::new(),
             rewritten: Vec::new(),
             added: Vec::new(),
+            added_keys: std::collections::HashSet::new(),
             removed: Vec::new(),
             edited: new_file,
             leaving_stencil: false,
@@ -83,6 +177,7 @@ impl<'a> Plan<'a> {
 
     // ------------------------------------------------------------------------------------------------------------- parts
 
+    pub(super) fn alive(&self, name: &str) -> bool {
         let key = fold(name);
         self.present.contains_key(&key) && !matches!(self.bodies.get(&key), Some(Body::Gone))
     }
@@ -101,6 +196,7 @@ impl<'a> Plan<'a> {
         }
     }
 
+    pub(super) fn bytes_of(&self, name: &str) -> Option<&[u8]> {
         match self.bodies.get(&fold(name)) {
             Some(Body::New(bytes)) => Some(bytes),
             Some(Body::Shared(bytes)) => Some(bytes),
@@ -111,21 +207,27 @@ impl<'a> Plan<'a> {
 
     /// The name of the part `name` names as the file or this save spelt it, which is the name it is written under (a lookup folds ASCII case, and
     /// the case a part arrived with is kept): `name` itself for a part that is not here. `key` is `name` folded, which the caller has made.
+    pub(super) fn spelt(&self, key: &str, name: &str) -> String {
         self.present.get(key).and_then(|&at| self.order.get(at)).map_or_else(|| name.to_owned(), String::clone)
     }
 
     /// Puts `bytes` in the part `name`, new or not, and gives it the type `content_type` by an `Override` when one is given. A part that is here under another spelling
     /// keeps its own, in the lists of what the save did and in a row it is given.
+    pub(super) fn set_part(&mut self, name: &str, bytes: Vec<u8>, content_type: Option<&str>) {
         let key = fold(name);
         let name = self.spelt(&key, name);
         if self.present.contains_key(&key) {
             if matches!(self.bodies.get(&key), Some(Body::Gone)) {
                 self.removed.retain(|n| fold(n) != key);
+                self.added_keys.insert(key.clone());
+                self.added.push(name.clone());
+            } else if !self.added_keys.contains(&key) {
                 self.rewritten.push(name.clone());
             }
         } else {
             self.present.insert(key.clone(), self.order.len());
             self.order.push(name.clone());
+            self.added_keys.insert(key.clone());
             self.added.push(name.clone());
         }
         self.bodies.insert(key, Body::New(bytes));
@@ -135,11 +237,13 @@ impl<'a> Plan<'a> {
     }
 
     /// [`Plan::set_part`] for a part written from bytes the model holds: they are shared with the model and not copied.
+    pub(super) fn set_shared_part(&mut self, name: &str, bytes: std::sync::Arc<[u8]>, content_type: Option<&str>) {
         self.set_part(name, Vec::new(), content_type);
         self.bodies.insert(fold(name), Body::Shared(bytes));
     }
 
     /// Takes a part out, with its relationships part and its `Override`.
+    pub(super) fn remove_part(&mut self, name: &str) {
         if !self.alive(name) {
             return;
         }
@@ -147,6 +251,9 @@ impl<'a> Plan<'a> {
         self.bodies.insert(key.clone(), Body::Gone);
         self.types.remove_override(name);
         self.rels.remove(&key);
+        if self.added_keys.remove(&key) {
+            self.added.retain(|n| fold(n) != key);
+        }
         self.removed.push(self.spelt(&key, name));
         if !is_rels_part(name) {
             let own = rels_name(name);
@@ -156,6 +263,7 @@ impl<'a> Plan<'a> {
 
     /// [`Plan::remove_part`] for many parts in one pass over the content types and the lists: the parts, their relationships parts and their
     /// `Override`s go. (One `remove_part` for each of tens of thousands of parts scans the content types once each.)
+    pub(super) fn remove_parts(&mut self, names: &[String]) {
         let mut gone: std::collections::HashSet<String> = std::collections::HashSet::new();
         crate::work::parts(names.len());
         for name in names {
@@ -172,9 +280,14 @@ impl<'a> Plan<'a> {
             }
         }
         self.types.remove_overrides(&gone);
+        if !self.added_keys.is_disjoint(&gone) {
+            self.added.retain(|n| !gone.contains(&fold(n)));
+            self.added_keys.retain(|key| !gone.contains(key));
+        }
     }
 
     /// The relationships of `source` (`/` for the package), opened for editing.
+    pub(super) fn rels_mut(&mut self, source: &str) -> R<&mut RelsTree> {
         let key = fold(source);
         if !self.rels.contains_key(&key) {
             let name = rels_name(source);
@@ -190,6 +303,7 @@ impl<'a> Plan<'a> {
     /// The next name for a new part of `walk`: `{dir}{stem}{n}{ext}` for the least `n` above the last one the walk gave that no part has and none
     /// has reserved. The walk goes up the numbers **once**, however many names it hands out (each number is tried once, so the tries are the parts
     /// made and the names in the way, and not that many for each part). `None` only if the numbers run out.
+    pub(super) fn next_name(&self, walk: &mut NameWalk) -> Option<String> {
         loop {
             walk.n = walk.n.checked_add(1)?;
             let name = format!("{}{}{}{}", walk.dir, walk.stem, walk.n, walk.ext);
@@ -203,6 +317,7 @@ impl<'a> Plan<'a> {
 
     /// Names for `count` new parts in `dir` (with its trailing slash), in one walk up the numbers: the `count` least `n` no part has and none
     /// has reserved. Fewer than `count` come back only if the numbers run out.
+    pub(super) fn fresh_names(&self, dir: &str, stem: &'static str, ext: &'static str, count: usize) -> Vec<String> {
         let mut walk = NameWalk::new(dir, stem, ext);
         let mut names = Vec::new();
         while names.len() < count {
@@ -303,6 +418,9 @@ impl<'a> Plan<'a> {
         Ok(())
     }
 
+    /// What a drawing or a template saved as a stencil should be told ([`stencil_notes`]).
+    pub(super) fn stencil_notes(&mut self) {
+        self.warnings.extend(stencil_notes(self.doc));
     }
 
     /// The macro project of the package: the relationships to it, from the package and from the document, the parts they reach, the signature
@@ -423,6 +541,8 @@ impl<'a> Plan<'a> {
             rels.add(&id, &rel_type(VIS, "page"), &relative_target(&index, &part));
             made.push((place, id, part));
         }
+        let (mut tree, _room) = build::open_tree(&index, self.bytes_of(&index), "Pages", "the pages part is not in the file")?;
+        let sc = Scope::empty().enter(&tree.root);
         let rows: Vec<(usize, String)> = made.iter().map(|(place, id, _)| (*place, id.clone())).collect();
         patch::add_page_rels(&mut tree.root, &sc, &rows)?;
         let out = tree.bytes(&index)?;
@@ -444,11 +564,47 @@ impl<'a> Plan<'a> {
     // --------------------------------------------------------------------------------------------------- document part
 
     /// The colour table, the font table, the styles and the document sheet of `visio/document.xml`.
+    pub(super) fn document_part(&mut self) -> R<()> {
+        let (base, doc) = (self.base, self.doc);
         // The unknown elements of the document, other than its Snap & Glue words, are written as the model has them (a change to them is the model's: a drawing another program
         // changed); the words alone are patched where they sit.
         let unknown = !self.new_file && !base.same_but_snap_words(doc);
+        let changes = DocumentChanges {
+            styles: base.styles != doc.styles,
+            colors: base.colors != doc.colors,
+            fonts: base.fonts != doc.fonts,
+            sheet: base.sheet != doc.sheet,
+            unknown,
+            words: !unknown && base.snap_words() != doc.snap_words(),
+        };
+        if !changes.any() {
+            return Ok(());
+        }
+        let name = self.document_part.clone();
+        let bytes = self.bytes_of(&name);
+        let (mut tree, _room) = build::open_tree(&name, bytes, "VisioDocument", "the document part is not in the file")?;
+        // When only the words changed, the file's bytes are kept but for the text of the words (`settings::patch_bytes`).
+        let original = changes.only_words().then(|| bytes.unwrap_or_default().to_vec());
+        let sc = Scope::empty().enter(&tree.root);
         let before = original.as_ref().and_then(|_| settings::snapshot(&tree.root, &sc));
         let prefix = tree.root.prefix().to_owned();
+        if !document::words(self, &mut tree, &sc, &prefix, doc, &changes)? {
+            return Ok(());
+        }
+        if changes.unknown {
+            document::unknown(&mut tree, &sc, doc)?;
+        }
+        if changes.colors {
+            document::colors(&mut tree, &sc, &prefix, doc)?;
+        }
+        if changes.fonts {
+            document::fonts(&mut tree, &sc, &prefix, doc)?;
+        }
+        if changes.styles {
+            document::styles(&mut tree, &sc, &prefix, base, doc)?;
+        }
+        if changes.sheet {
+            document::sheet(&mut tree, &sc, base, doc)?;
         }
         let kept = match (&original, &before) {
             (Some(bytes), Some(before)) => settings::patch_bytes(bytes, before, &sc, &doc.snap_words(), &tree.root),
@@ -465,11 +621,20 @@ impl<'a> Plan<'a> {
 
     // --------------------------------------------------------------------------------------------------------- masters
 
+    pub(super) fn masters(&mut self) -> R<()> {
+        let (base, doc) = (self.base, self.doc);
+        let masters = Matched::by_id(base.masters.iter().map(|m| &**m), doc.masters.iter().map(|m| &**m), |m: &Master| m.id);
+        let mut index_changed = masters.base.len() != masters.now.len();
+        index_changed |= self.master_jobs(&masters)?;
+        if index_changed {
+            self.edited = true;
+            self.masters_index_edit(&masters)?;
         }
         Ok(())
     }
 
     /// Makes an index part (`Pages` or `Masters`) that the file lacks: an empty one, the document's relationship to it, its type.
+    pub(super) fn create_index(&mut self, folder: &str, stem: &'static str, root: &str, content_type: &str) -> R<String> {
         let dir = format!("{}{folder}/", folder_of(&self.document_part));
         let preferred = format!("{dir}{stem}.xml");
         // A part of the file may have the name with no relationship to it: it stays.
@@ -492,6 +657,7 @@ impl<'a> Plan<'a> {
     /// list**, however many items there are (a relationship removed, a part removed and a content type scanned for each of 1,000 pages is a million
     /// steps): the relationships by `Id` in one pass of the index's relationships, the parts and their types in one pass of the stream, and what the
     /// parts reached, a picture or an object, in a second pass for the ones nothing else reaches.
+    pub(super) fn remove_items(&mut self, index: &str, items: &[(Option<String>, Option<String>)]) -> R<()> {
         let ids: std::collections::HashSet<&str> = items.iter().filter_map(|(id, _)| id.as_deref()).collect();
         if !ids.is_empty() {
             self.rels_mut(index)?.remove_ids(&ids);
@@ -532,6 +698,7 @@ impl<'a> Plan<'a> {
     }
 
     /// Every part a relationship **of another part than `except`** reaches now, by folded name: what a part of DiaCraft's own may not be, if it is to be taken out.
+    pub(super) fn targets_elsewhere(&mut self, except: &str) -> R<std::collections::HashSet<String>> {
         let own = fold(except);
         let names: Vec<String> = self.order.iter().filter(|n| self.alive(n) && is_rels_part(n)).cloned().collect();
         let mut out = std::collections::HashSet::new();
@@ -553,6 +720,7 @@ impl<'a> Plan<'a> {
     }
 
     /// Every part some relationship reaches now, by folded name.
+    pub(super) fn all_targets(&mut self) -> R<std::collections::HashSet<String>> {
         let names: Vec<String> = self.order.iter().filter(|n| self.alive(n) && is_rels_part(n)).cloned().collect();
         let mut out = std::collections::HashSet::new();
         for rels in names {
@@ -571,8 +739,18 @@ impl<'a> Plan<'a> {
 
     // ----------------------------------------------------------------------------------------------------------- pages
 
+    pub(super) fn pages(&mut self) -> R<()> {
+        let (base, doc) = (self.base, self.doc);
+        let pages = Matched::by_id(base.pages.iter().map(|p| &**p), doc.pages.iter().map(|p| &**p), |p: &Page| p.id);
         // **A page that went to another place among the pages the file has is a change of the index** (R52 when a Save As puts the background pages first): the rows of the pages
         // that stay are in the order of the model, and an index whose rows are all the same rows in another order is not the file's.
+        let mut index_changed = pages.base.len() != pages.now.len() || pages_moved(&pages.places);
+        let dressed = self.dress_pages(&pages)?;
+        let (changed, touched) = self.page_jobs(&pages, &dressed)?;
+        index_changed |= changed;
+        if index_changed {
+            self.edited = true;
+            self.pages_index_edit(&pages.base, &pages.now, &pages.used)?;
         }
         for (part, before, now, back) in touched {
             self.sync_page_rels(&part, &before, &now, back)?;
@@ -604,6 +782,8 @@ impl<'a> Plan<'a> {
             .filter_map(|(i, _)| b.get(i).map(|old| (old.rel_id.as_deref().map(str::to_owned), self.base_page_parts.get(i).cloned().flatten())))
             .collect();
         self.remove_items(&index, &gone)?;
+        let (mut tree, _room) = build::open_tree(&index, self.bytes_of(&index), "Pages", "the pages part is not in the file")?;
+        let sc = Scope::empty().enter(&tree.root);
         let mut pending: Vec<(u32, String)> = Vec::new();
         // One walk up the names and one collection of the ids in use for all the pages made, as for masters.
         let mut names = NameWalk::new(folder_of(&index), "page", ".xml");
@@ -746,6 +926,8 @@ impl<'a> Plan<'a> {
                     .push("the window's settings (grid, rulers, guides, connection points) were not saved: the file's windows part has another root than Windows".to_owned());
             } else {
                 let mut root = diacraft_sheetxml::passthrough::raw_element(&tree.root);
+                // **A part that holds no drawing window** (it held no settings) is given the model's, the window of a new drawing's part that `window.settings.set` put in,
+                // so that the file holds the window the model holds; but not one that names a page or a master taken out: its flags go into a window of their own.
                 let model = self.doc.vsdx.as_ref().and_then(|v| v.windows.as_deref());
                 let given = model
                     .and_then(|model| diacraft_doc::with_drawing_window(&root, model))
@@ -801,6 +983,7 @@ impl<'a> Plan<'a> {
 
     /// Patches the shapes and connects of a page or master part: `shapes` and `connects` are the (baseline, new) models.
     /// The patches of the parts of `jobs`, **made on up to [`Plan::threads`] threads** when there is more than one, and put in the plan in the order of the jobs: the first job that failed
+    /// is the error, as it is when each is made as it is met. The trees of the parts in flight are held to `REWRITE_WINDOW`, each charged [`Rewrite::charge`] before it is made.
     fn rewrite_all(&mut self, jobs: Vec<Rewrite<'_>>) -> R<()> {
         const MISSING: WriteError = WriteError::Mismatch("a page or master part is not in the file");
         if self.threads <= 1 || jobs.len() < 2 {
@@ -836,11 +1019,13 @@ impl<'a> Plan<'a> {
 
     // -------------------------------------------------------------------------------------------------------- properties
 
+    pub(super) fn properties(&mut self) -> R<()> {
         let (base, doc) = (self.base, self.doc);
         // A change to a field of the properties is an edit like any other: the save stamps it.
         let fields_changed = !self.new_file && props_fields_differ(&base.props, &doc.props);
         // **So is a change to the custom properties, and it is known before the save decides what an edit does** (the thumbnail, the signature, the time of modification, the application's name):
         // the list to write is worked out here, and the writing of it is below.
+        let custom = props::custom_to_write(&base.props, doc)?;
         if fields_changed || custom.is_some() {
             self.edited = true;
         }
@@ -863,6 +1048,9 @@ impl<'a> Plan<'a> {
         if self.edited && !self.new_file && self.root_rels.iter().any(|r| r.ty.ends_with("/digital-signature/origin")) {
             self.warnings.push("the file was digitally signed, and the signature no longer holds".to_owned());
         }
+        self.patch_app_part(base, doc)?;
+        self.patch_core_part(base, doc, fields_changed)?;
+        self.write_custom(custom)?;
         Ok(())
     }
 
@@ -872,6 +1060,7 @@ impl<'a> Plan<'a> {
         let list: Vec<&diacraft_doc::CustomProp> = list.iter().collect();
         let tree = {
             let _room = build::PartRoom::enter(0, 0);
+            props::model_custom(&list, &props::CustomWrite { new_drawing: false, recalc: self.opts.recalc_document })?
         };
         match self.property_part(&rel_type(OD, "custom-properties"), CT_CUSTOM) {
             Some(part) => {
@@ -918,6 +1107,7 @@ impl<'a> Plan<'a> {
             .filter(|(_, part)| self.alive(part))
             .collect();
         let names: Vec<(&str, &str)> = reached.iter().map(|(ty, part)| (*ty, part.as_str())).collect();
+        crate::parts::props::property_part(&names, rel, content_type, |part| self.pkg.content_type(part)).map(str::to_owned)
     }
 
     /// A property part's tree, to edit. A part that is not well-formed XML, or whose root is not `root`, is **not edited and not dropped**: the reader
@@ -938,6 +1128,12 @@ impl<'a> Plan<'a> {
 
     // --------------------------------------------------------------------------------------------------------- the file
 
+    pub(super) fn finish(mut self, limits: &Limits) -> R<Written> {
+        self.write_edited_rels()?;
+        let names: Vec<String> = self.order.iter().filter(|n| self.alive(n)).cloned().collect();
+        let types_bytes = self.type_untyped_parts(&names)?;
+        let out = self.write_package(&types_bytes, &names)?;
+        let crate::read::ReadBack { doc: document, report: read_back, names: got } = self.baseline_of(&out, limits)?;
         // The names of the parts the check read (`ReadBack::names`, folded): the package is read once, and not a second time for its names.
         let mut wanted: Vec<String> = names.iter().map(|n| fold(n)).collect();
         let mut got = got;
@@ -967,14 +1163,24 @@ impl<'a> Plan<'a> {
 
 /// What a drawing or a template saved as a stencil should be told: its pages stay in the file, and a stencil with no masters has
 /// nothing to offer.
+pub(super) fn stencil_notes(doc: &Document) -> Vec<String> {
+    let mut notes = Vec::new();
+    let with_shapes = doc.pages.iter().filter(|p| !p.shapes.is_empty()).count();
     if with_shapes > 0 {
         let (page, stays) = if with_shapes == 1 { ("page", "stays") } else { ("pages", "stay") };
+        notes.push(format!(
             "saved as a stencil: the {with_shapes} {page} with shapes {stays} in the file, but a stencil offers its masters to other drawings, not its pages"
         ));
     }
+    if doc.masters.is_empty() {
+        notes.push("the stencil has no masters, so it offers no shapes to other drawings".to_owned());
+    }
+    notes
+}
 
 /// The error a check of the file just made gives: **a read that ran out of memory says so, in the words of a save** (the file was made, and what is left of the memory does not hold the check of it: the file
 /// is not kept), and not that the file does not read, which it was never found not to. Any other failure is a file that does not read back.
+pub(crate) fn read_back_failed(e: VsdxError) -> WriteError {
     match e {
         // The reader's budget, and the memory of the process running out while a part of the file is inflated (the container's `try_reserve`): both are a check the memory left does not hold.
         VsdxError::Limit { kind: crate::error::LimitKind::Memory, .. } | VsdxError::Package(diacraft_opc::OpcError::OutOfMemory { .. }) => {
@@ -986,6 +1192,7 @@ impl<'a> Plan<'a> {
     }
 }
 
+pub(super) fn run(doc: &Document, bytes: &[u8], baseline: Option<&Document>, options: &WriteOptions, new_file: bool, threads: usize) -> R<Written> {
     let limits = Limits::default();
     // **The parts the model holds as bytes are the model's**: the file's entry of such a part, when it holds those bytes (its size and checksum), is not inflated into a
     // copy beside them, and the part the save writes is the model's bytes, which are the file's. The model holds every part it does not rebuild, so a copy of each, here
@@ -1010,11 +1217,18 @@ impl<'a> Plan<'a> {
     // (A drawing that was never saved and holds unknown elements of its document is the model writer's, `held::wanted`; the skeleton holds only the Snap & Glue words.)
     // **The page names are the ones the program that opens the file keeps** (`page_names.rs`): a page the file holds under its names is left as it is, and a page that is new or
     // renamed has the names that program would give, said in the save's warnings.
+    let kept = crate::pages::names::keep_page_names(doc, Some(base));
     let doc = kept.as_ref().map_or(doc, |k| &k.doc);
     // **A language cell is written as the files hold one** (`plain_languages.rs`): a cell the file holds as it is stands, and one the edit wrote is the tag alone.
+    let plain = crate::pages::plain_languages::plain_languages(doc, Some(base));
+    let doc = plain.as_ref().map_or(doc, |p| p);
+    // **The text of a `User` or `Field` row that DiaCraft made says `STR`** (`string_units.rs`): a cell the file holds with no unit stays so, whoever wrote the file,
+    // so another program's cells are the same after every save. A drawing never saved was given the unit by `write_new`.
+    let strung = (!new_file).then(|| crate::read::string_units::string_units_in_file(doc, base)).flatten();
     let doc = strung.as_ref().map_or(doc, |fitted| &fitted.doc);
     // The themes of a drawing that was never saved are added to the skeleton like any other (`themes.rs`).
     let mut plan = Plan::new(pkg, base, doc, options, new_file)?;
+    if let Some(words) = kept.as_ref().filter(|k| !k.renamed.is_empty()).map(crate::pages::names::KeptNames::words) {
         plan.warnings.push(words);
     }
     plan.threads = threads;
@@ -1039,6 +1253,7 @@ impl<'a> Plan<'a> {
     Ok(written)
 }
 
+pub(super) fn rows_of(rels: &diacraft_opc::Rels) -> Vec<RelRow> {
     rels.items
         .iter()
         .map(|r| RelRow {
@@ -1090,6 +1305,7 @@ fn replace_unknown(root: &mut El, sc: &Scope, doc: &Document) -> R<()> {
     root.children = diacraft_sheetxml::build::weave(typed, &[&doc.passthrough]);
     Ok(())
 }
+
 /// A page or master part for a page or master the edit added: the shapes and the connects, in the standard root, **with what the item keeps of its part** (its slot's entries for the root,
 /// the `Shapes` and the `Connects`: the nodes beside the shapes and the rows, and the prefixes the root declared for them), as the model writer writes them (`model.rs`). A master brought from a
 /// stencil keeps those (`Master::leave_package`), and a part written without them would lose them; an item with none is the part it always was.
@@ -1110,10 +1326,13 @@ fn new_content<T: Default + Clone + PartialEq>(root: &str, shapes: &ShapeList, c
 }
 
 /// The `ID` of each master the shapes of a part use, nested shapes too.
+pub(super) fn masters_used(list: &ShapeList) -> BTreeSet<u32> {
+    list.walk().filter_map(|(shape, _)| shape.master).collect()
 }
 
 /// Whether the pages that stay are in another order than the file has them: `matched[j]` is the place in the baseline of the `j`th page of the model, when it had one. True when a page that
 /// stays comes after one that stood after it in the file (`matched` is not rising); a page that is new or gone says nothing of the order of the others.
+pub(super) fn pages_moved(matched: &[Option<usize>]) -> bool {
     let mut reached = 0usize;
     for place in matched.iter().flatten() {
         if *place < reached {
@@ -1123,4 +1342,3 @@ fn new_content<T: Default + Clone + PartialEq>(root: &str, shapes: &ShapeList, c
     }
     false
 }
-

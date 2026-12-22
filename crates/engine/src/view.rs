@@ -1,32 +1,11 @@
-//! The window settings a drawing holds: whether its window shows the rulers, the grid, the guides and the connection points (the View
-//! tab's Ruler, Grid and Guides, and its Visual Aids' Connection Points).
+//! The window settings a drawing holds: the View tab's Ruler, Grid, Guides and Page Breaks, and its Visual Aids' Connection Points (`docs/commands/app.md`).
 //!
-//! **They live in the model**, as the VSDX windows part holds them: the flags of the drawing `Window` in [`diacraft_doc::VsdxHeld::windows`] ([`WindowFlags`]). The command
-//! `window.settings.set` writes them there (`cmd/window.rs`), the window shows what [`view_settings`] reads and writes through the command when a box is turned, and so
-//! every save writes them: a VSDX file's windows part (spliced in, `vsdx`'s `sync_windows`), a `.diacraft` file's model, an `.odg` file's DiaCraft document file
-//! (`odg`'s `ext::docfile`, DiaCraft's own data: no item of `settings.xml` is read for them yet).
-//!
-//! **What a drawing shows** ([`view_settings`]):
-//! - a drawing that holds **no windows part** (a new one, one from an `.odg` or a `.diacraft` file that never had one, a VSDX file without one) shows what a new drawing
-//!   shows, [`NEW_DRAWING`]: the grid, the rulers and the guides on, the connection points off; so does one whose part **holds no drawing window** (an
-//!   empty `Windows`, or a stencil's window alone), which holds no settings;
-//! - one whose part holds a drawing window shows each flag that window holds, and **where it holds none** ([`NO_VALUE`]): the grid and the rulers off (a project rule),
-//!   the guides on (ours: off would hide what the person laid on the page), the connection points off (ours).
-//!
-//! **Turning one changes the drawing and is no undo step** (the owner's ruling, 2026-11-22, "Unsaved, not undo"; and the save specs do not say whether a view change
-//! makes a drawing unsaved, and this is the choice that never loses a setting that was turned): the drawing is unsaved, so a save keeps the setting and closing it asks first,
-//! and **no undo step is recorded** and **no revision moves** ([`crate::Session::edit_view`]). **Undo and redo leave the settings alone** ([`carry_settings`]): the document
-//! they go back to or on to holds the windows part the drawing holds now. A value the drawing shows already writes nothing: the drawing stays as it was, so a drawing whose
-//! settings were not turned writes its windows part as it read it.
-//!
-//! **The document settings of View > Visual Aids follow the same rule**: the **AutoConnect box** (`autoconnect.set`, the `autoconnect`
-//! child of DiaCraft's data) and **the Snap & Glue options** (`snap.set`: the switches and the strengths in the `snap` child, and the options in the words of `DocumentSettings`,
-//! Dynamic Grid among them) are no undo step and make the drawing unsaved. Undo and redo carry them across too ([`carry_settings`], what the drawing holds being [`HeldSettings`]).
-//! What stays an undo step is the shapes' own edits, the guides (a guide is a page shape) and the Reroute settings (a connector's own cells).
-//!
-//! **The Page Breaks box** (View, Show, Page Breaks; as built it) is a fifth setting of the drawing window, `ShowPageBreaks`
-//! ([`page_breaks_held`], [`set_page_breaks`]): it goes there where the drawing has a VSDX place for it, and into DiaCraft's own data where it has none, as it did in
-//! every format before. It is no undo step either, and is carried across one as the rest are.
+//! They live in the model as the VSDX windows part holds them, the flags of the drawing `Window` in [`diacraft_doc::VsdxHeld::windows`]
+//! ([`WindowFlags`]), so every save writes them: a VSDX file's windows part (`vsdx`'s `sync_windows`), a `.diacraft` file's model, an `.odg` file's
+//! DiaCraft document file (`odg`'s `ext::docfile`; no item of `settings.xml` is read for them). `window.settings.set` writes
+//! them (`cmd/app/window.rs`), and the window shows what [`view_settings`] reads. Turning one makes the drawing unsaved and is no undo step
+//! (`crate::Session::edit_view`); undo and redo leave them, the AutoConnect box, the Snap & Glue options and the Page Breaks box alone
+//! (`carry_settings`, `HeldSettings`).
 
 use std::sync::Arc;
 
@@ -39,7 +18,6 @@ pub const NEW_DRAWING: ViewSettings = ViewSettings { rulers: true, grid: true, g
 /// What a drawing that holds a windows part shows of a flag its drawing window holds no value for.
 pub const NO_VALUE: ViewSettings = ViewSettings { rulers: false, grid: false, guides: true, connection_points: false };
 
-/// What `doc` shows: see the module documentation.
 /// The words a save of a flat OpenDocument drawing (`.fodg`) adds when the drawing's window settings were set: a flat file has no document file of DiaCraft's, which is where an
 /// `.odg` keeps them, so the file opens again as a new drawing shows.
 pub(crate) const NOT_IN_A_FLAT_FILE: &str = "the window's settings (grid, rulers, guides, connection points, and page breaks the window holds) are not kept in a flat drawing (.fodg): it opens again with the grid, the rulers and the guides on and the connection points off";
@@ -73,6 +51,7 @@ pub struct ViewSettings {
     pub connection_points: bool,
 }
 
+/// What a drawing holds of **the settings that are no undo step**: its windows part, the
 /// AutoConnect box and the Snap & Glue settings. Undo and redo give the document they go to what the drawing holds now ([`carry_settings`]), so a step of the history, which is a whole
 /// document, never takes a setting back.
 #[derive(Clone, Debug)]
@@ -85,8 +64,10 @@ pub(crate) struct HeldSettings {
     page_breaks: Option<RawAttrs>,
     /// The attributes of the `snap` child of DiaCraft's data: the Snap and Glue switches and the snap strengths that are not the defaults.
     snap_part: Option<RawAttrs>,
-    /// The attributes of the `quick_shapes` child of DiaCraft's data: the Quick Shapes the drawing set (`stencil/quick.rs`).
+    /// The attributes of the `quick_shapes` child of DiaCraft's data: the Quick Shapes the drawing set (`stencil/catalogue/quick.rs`).
     quick: Option<RawAttrs>,
+    /// Show Markup (`comments.show_tags`): whether the comments' markers show on the page.
+    show_tags: Option<bool>,
     /// The words of `DocumentSettings` that hold the options of Snap & Glue (`SnapSettings`, `GlueSettings`, `SnapExtensions` and `DynamicGridEnabled`).
     words: SnapWords,
     /// The time of the last save the drawing records (`modified`): a save is no step of the history, so no undo takes its time back.
@@ -104,6 +85,7 @@ impl HeldSettings {
             page_breaks: doc.diacraft_child(PAGE_BREAKS_CHILD).map(|child| child.attrs.clone()),
             snap_part: doc.diacraft_child(crate::snap::settings::PART_CHILD).map(|child| child.attrs.clone()),
             quick: crate::stencil::quick::held_attrs(doc),
+            show_tags: doc.comments.show_tags,
             words: doc.snap_words(),
             modified: doc.props.modified.clone(),
             data_window: (data_set_ids(doc), doc.data_sets.window().clone()),
@@ -111,6 +93,8 @@ impl HeldSettings {
     }
 }
 
+/// What `doc` shows: [`NEW_DRAWING`] for a drawing with no drawing window, else each flag its drawing window holds, and
+/// [`NO_VALUE`]'s where it holds none.
 pub fn view_settings(doc: &Document) -> ViewSettings {
     shown_by(doc.window_flags())
 }
@@ -163,7 +147,6 @@ pub(crate) fn carry_windows_part(target: Arc<Document>, windows: Option<Arc<RawE
     Arc::new(doc)
 }
 
-/// What a drawing holds of **the settings that are no undo step** (which extends the owner's of 2026-11-22): its windows part, the
 fn data_set_ids(doc: &Document) -> Vec<u32> {
     doc.data_sets.iter().map(|set| set.id()).collect()
 }
@@ -212,7 +195,8 @@ pub(crate) fn carry_settings(target: Arc<Document>, held: &HeldSettings) -> Arc<
         && child(&target, PAGE_BREAKS_CHILD) == held.page_breaks
         && child(&target, crate::snap::settings::PART_CHILD) == held.snap_part
         && child(&target, crate::stencil::quick::CHILD) == held.quick
-        && target.snap_words() == held.words;
+        && target.snap_words() == held.words
+        && target.comments.show_tags == held.show_tags;
     let data_window = data_window_for(&target, held);
     if same && data_window.is_none() {
         return target;
@@ -225,6 +209,7 @@ pub(crate) fn carry_settings(target: Arc<Document>, held: &HeldSettings) -> Arc<
     put_child(&mut doc, PAGE_BREAKS_CHILD, held.page_breaks.as_ref());
     put_child(&mut doc, crate::snap::settings::PART_CHILD, held.snap_part.as_ref());
     put_child(&mut doc, crate::stencil::quick::CHILD, held.quick.as_ref());
+    doc.comments.show_tags = held.show_tags;
     doc.set_snap_words(&held.words);
     Arc::new(doc)
 }
@@ -258,9 +243,9 @@ pub(crate) fn change_from(wanted: &WindowFlags, shown: ViewSettings) -> WindowFl
     }
 }
 
-/// Sets in `doc` each flag `wanted` holds that differs from what `doc` shows (see the module documentation): → whether `doc` changed. A drawing with no windows part is given
+/// Sets in `doc` each flag `wanted` holds that differs from what `doc` shows: → whether `doc` changed. A drawing with no windows part is given
 /// a new drawing's ([`diacraft_vsdx::new_windows_part`], which shows [`NEW_DRAWING`]) before the flags are set in it, and **a part that holds no drawing window** (which holds no
-/// settings, and shows [`NEW_DRAWING`] too) is given that part's drawing window, after its own windows ([`diacraft_doc::with_drawing_window`]), so that what the drawing
+/// settings and shows [`NEW_DRAWING`] too) is given that part's drawing window, after its own windows ([`diacraft_doc::with_drawing_window`]), so that what the drawing
 /// shows changes only where a flag was set. `Err` (in words) for a drawing whose file's windows part is held as bytes, which has no place for them.
 pub(crate) fn set(doc: &mut Document, wanted: &WindowFlags) -> Result<bool, &'static str> {
     let shown = view_settings(doc);
@@ -299,7 +284,7 @@ fn put_in_window(doc: &mut Document, mut change: WindowFlags, shown: ViewSetting
 
 /// What `doc` holds for the AutoConnect box (View, Visual Aids, AutoConnect): `Some(false)` when it was turned off, `Some(true)` when the data says on, `None` when it
 /// holds nothing.
-pub fn autoconnect_held(doc: &Document) -> Option<bool> {
+pub(crate) fn autoconnect_held(doc: &Document) -> Option<bool> {
     let child = doc.diacraft_child(AUTOCONNECT_CHILD)?;
     match child.attrs.get("on")?.trim() {
         "0" | "false" => Some(false),
@@ -327,7 +312,7 @@ pub(crate) fn set_autoconnect(doc: &mut Document, on: bool) -> Result<bool, &'st
 }
 
 /// What `doc` holds for the Page Breaks box (View, Show, Page Breaks): **the drawing window's `ShowPageBreaks`** where it holds one (a VSDX file's own value, or
-/// one DiaCraft wrote there), else what DiaCraft's own data says ([`diacraft_doc::PAGE_BREAKS_CHILD`], where kept the box in every format, and where a drawing
+/// one DiaCraft wrote there), else what DiaCraft's own data says ([`diacraft_doc::PAGE_BREAKS_CHILD`], where the box is kept in every format, and where a drawing
 /// with no VSDX place for it keeps it still), else `None`.
 pub fn page_breaks_held(doc: &Document) -> Option<bool> {
     doc.window_flags().and_then(|flags| flags.page_breaks).or_else(|| doc.page_breaks_in_data())
@@ -337,7 +322,7 @@ pub fn page_breaks_held(doc: &Document) -> Option<bool> {
 /// windows part alone), whose window is the box's place in that format, or **its drawing window holds a value for the box already** (a part a VSDX
 /// file gave a drawing saved since as another format, or one a new drawing's VSDX save wrote), which is read first and so is the one to change. Not for a drawing whose
 /// file's windows part is held as bytes, which has no place for it. Every other drawing (a new one, an `.odg`, a flat `.fodg`, a `.diacraft` of no VSDX file) keeps the
-/// box in DiaCraft's own data, as built it: a flat drawing keeps that data and not a windows part.
+/// box in DiaCraft's own data: a flat drawing keeps that data and not a windows part.
 fn page_breaks_in_window(doc: &Document) -> bool {
     let Some(held) = doc.vsdx.as_deref() else { return false };
     !windows_held_as_bytes(doc) && (!held.holds_windows_alone() || doc.window_flags().is_some_and(|flags| flags.page_breaks.is_some()))
@@ -374,12 +359,5 @@ pub(crate) fn set_page_breaks(doc: &mut Document, on: bool) -> Result<bool, &'st
 }
 
 #[cfg(test)]
-mod tests {
-            carried.diacraft_child("elsewhere").is_some()
-                && carried.diacraft_child("snap").is_none()
-                && carried.diacraft_child("autoconnect").is_none()
-        assert!(
-            carried.vsdx.as_deref().is_some_and(|held| held.windows.is_none() && held.props_rest.len() == 1),
-            "what else the package holds stays"
-        );
-}
+#[path = "../../../unit-tests/crates/engine/src/view/tests.rs"]
+mod tests;

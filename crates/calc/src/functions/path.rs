@@ -1,27 +1,13 @@
-//! The functions that walk a path and measure a shape's box: `PATHLENGTH`, `POINTALONGPATH`, `ANGLEALONGPATH`,
-//! `NEARESTPOINTONPATH`, `DISTTOPATH`, `PATHSEGMENT`, `SEGMENTCOUNT`, `BOUNDINGBOXRECT` and `BOUNDINGBOXDIST`.
+//! The functions that walk a path and measure a shape's box: `PATHLENGTH`, `POINTALONGPATH`, `ANGLEALONGPATH`, `NEARESTPOINTONPATH`,
+//! `DISTTOPATH`, `PATHSEGMENT`, `SEGMENTCOUNT`, `BOUNDINGBOXRECT` and `BOUNDINGBOXDIST`.
 //!
-//! **The path** is the rows of the `Geometry` section the first argument names (`Geometry1.Path` is the section with `IX` 0),
-//! each cell read as the evaluator reads it, drawn one row at a time by `diacraft_geom::build_row_draws`, and walked by `pathwalk.rs`: its
-//! lengths, `Rounding` as a chord across each corner of straight rows, and a share of the length along. The first argument is
-//! read as a name and nothing else of it is evaluated; `IF` may choose it, and only the branch taken is looked at.
-//!
-//! **Frames.** Every number in, and every point out, is in the frame of the shape that holds the path: a turn or a flip of the
-//! shape changes nothing here. A point comes out tagged with that shape, so that `PAR` and `LOC` carry it from there.
-//!
-//! **What reads what.** These functions read every cell of the section, `Width`, `Height` and `Rounding`, none of which the
-//! formula names, so the dependency graph links a formula that calls one to them (`affected.rs` `path_reads`, `facts.rs` `PATH_FUNCTIONS`): it
-//! is worked out again when a cell of its section, its shape's size or its rounding changes, and **not after every edit** of the page.
-//!
-//! **Cost.** A call reads the section's rows once (a step a cell), draws them (a step for each step drawn, twice, and for the splines the
-//! multiplications they spend at 512 to a step) and walks them. A section of more than `diacraft_geom::MAX_ROWS` rows, or that draws more than
-//! [`MAX_DRAWN_STEPS`] steps, or more than the budget has steps for, is `LOOP_ERROR`. The draws are memory held (a step and a row of steps, as
-//! accounted) while the walk is built from them, and `Rounding` is read before they are made, so that a `Rounding` that calls a path function
-//! of another shape does not find this section's draws held beside that shape's.
-//!
-//! **Project rules the spec leaves open**, each named where it is used: a travel a rounding error outside 0 to 1 is clamped ([`TRAVEL_SLACK`]),
-//! one further out is `#VALUE!`; a first argument that is not a `Geometry` section is `#VALUE!`; a path with no length is `#REF!`
-//! except for `PATHLENGTH`, which is 0.
+//! The path is the rows of the `Geometry` section the first argument names, read as a name with nothing else of it evaluated (`IF` may choose it),
+//! each cell read as the evaluator reads it, drawn one row at a time by `diacraft_geom::build_row_draws` and walked by `pathwalk.rs`. Every number in
+//! and every point out is in the frame of the shape that holds the path, and a point comes out tagged with that shape for `PAR` and `LOC`. These
+//! functions read the whole section, `Width`, `Height` and `Rounding`, so the dependency graph links them (`affected.rs` `path_reads`, `facts.rs`
+//! `PATH_FUNCTIONS`) and they are not worked out after every edit of the page. A call reads the rows once, a step a cell, and a section past
+//! `diacraft_geom::MAX_ROWS` rows or [`MAX_DRAWN_STEPS`] drawn steps, or past the budget, is `LOOP_ERROR`; `Rounding` is read before the draws are held, so that
+//! one that calls a path function of another shape does not find this section's draws held beside that shape's. The project rules are named where each is used.
 
 use std::sync::Arc;
 
@@ -31,18 +17,18 @@ use diacraft_geom::kurbo::{Point, Rect, Size, Vec2};
 use diacraft_geom::{Bound, DrawStep, GeomError, GeomRow, MAX_ROWS, Nurbs, Polyline, RowDraw, build_row_draws};
 use diacraft_units::{Quantity, Unit};
 
-use crate::cells::{CellEval, CellKey, THEMED_MARKER};
-use crate::convert::signed_int;
+use crate::eval::calls::convert::{bad_argument, signed_int};
+use crate::eval::calls::registry::{FnDef, lazy};
+use crate::eval::reading::cells::{CellEval, CellKey, THEMED_MARKER};
+use crate::eval::values::value::{CellError, ConstructorKind, Value};
 use crate::eval::{Evaluator, Site};
-use crate::fn_geom::point_value;
-use crate::pathwalk::Walk;
-use crate::registry::{FnDef, lazy};
-use crate::rules::{BAD_ARGUMENT_ERROR, LOOP_ERROR};
-use crate::value::{CellError, ConstructorKind, Value};
+use crate::functions::geom::point_value;
+use crate::functions::pathwalk::Walk;
+use crate::rules::LOOP_ERROR;
 
 /// How far outside 0 to 1 a `travel` may fall and still be read as the end it is next to: `NEARESTPOINTONPATH` feeding `POINTALONGPATH` can
 /// come out a rounding error past 1. **Project rule** (gives `#VALUE!` out of range and no file holds one): 1E-9.
-pub const TRAVEL_SLACK: f64 = 1e-9;
+pub(crate) const TRAVEL_SLACK: f64 = 1e-9;
 
 /// The multiplications of spline work that one step of the budget pays for: a step is about a microsecond and a multiplication a
 /// nanosecond or two.
@@ -76,8 +62,6 @@ const MAX_BOX_DEPTH: usize = 32;
 const BOX_LEVEL_DEPTH: usize = 4;
 const MAX_BOX_SHAPES: usize = 20_000;
 
-fn bad() -> Value {
-    Value::Error(BAD_ARGUMENT_ERROR)
 pub(crate) static DEFS: &[FnDef] = &[
     lazy("ANGLEALONGPATH", 2, 3, anglealongpath),
     lazy("BOUNDINGBOXDIST", 1, 1, boundingboxdist),
@@ -94,28 +78,28 @@ impl Evaluator<'_, '_> {
     /// The section a first argument names: the sheet that holds it and the section's `IX` (`Geometry1.Path` is `IX` 0). `IF` may choose
     /// between two references and only the branch taken is looked at.
     fn section_arg(&mut self, site: &Site<'_>, i: usize) -> Result<(SheetRef, u32), Value> {
-        let Some(mut expr) = site.arg(i) else { return Err(bad()) };
+        let Some(mut expr) = site.arg(i) else { return Err(bad_argument()) };
         for _ in 0..MAX_CHOICES {
             match expr {
                 Expr::Ref(r) => {
                     let (sheet, addr) = self.locate(r, site.env)?;
                     return match addr.section {
-                        Some(s) if s.name.as_str() == "Geometry" => s.ix.map(|ix| (sheet, ix)).ok_or_else(bad),
-                        _ => Err(bad()),
+                        Some(s) if s.name.as_str() == "Geometry" => s.ix.map(|ix| (sheet, ix)).ok_or_else(bad_argument),
+                        _ => Err(bad_argument()),
                     };
                 }
                 Expr::Call(c) if c.qualifiers.is_empty() && c.name.eq_ignore_ascii_case("IF") && (2..=3).contains(&c.args.len()) => {
-                    let Some(Some(condition)) = c.args.first() else { return Err(bad()) };
+                    let Some(Some(condition)) = c.args.first() else { return Err(bad_argument()) };
                     let v = self.eval(condition, site.env);
                     let taken = self.read_bool(&v, site.env)?;
                     expr = match c.args.get(if taken { 1 } else { 2 }) {
                         Some(Some(branch)) => branch,
-                        _ => return Err(bad()),
+                        _ => return Err(bad_argument()),
                     };
                 }
                 other => {
                     let v = self.eval(other, site.env);
-                    return Err(if v.is_failure() { v } else { bad() });
+                    return Err(if v.is_failure() { v } else { bad_argument() });
                 }
             }
         }
@@ -130,24 +114,25 @@ impl Evaluator<'_, '_> {
             return Err(v);
         }
         let q = self.read_double(&v, site.env)?;
-        if q.stored.is_finite() { Ok(Some(q.stored)) } else { Err(bad()) }
+        if q.stored.is_finite() { Ok(Some(q.stored)) } else { Err(bad_argument()) }
     }
 
     fn required_number(&mut self, site: &Site<'_>, i: usize) -> Result<f64, Value> {
-        self.number_arg(site, i)?.ok_or_else(bad)
+        self.number_arg(site, i)?.ok_or_else(bad_argument)
     }
 
     /// `travel`: a share of the length from 0 to 1 (out of range is `#VALUE!`, with [`TRAVEL_SLACK`] for rounding).
     fn travel_arg(&mut self, site: &Site<'_>, i: usize) -> Result<f64, Value> {
         let t = self.required_number(site, i)?;
         if !(-TRAVEL_SLACK..=1.0 + TRAVEL_SLACK).contains(&t) {
-            return Err(bad());
+            return Err(bad_argument());
         }
         Ok(t.clamp(0.0, 1.0))
     }
-
     /// `segment`: counted from 1, cut toward zero; below 1 reads as no segment (one stock formula passes one half and no error comes
     /// back).
+    // Cuts and saturates the segment.
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the segment is cut and saturated")]
     fn segment_arg(&mut self, site: &Site<'_>, i: usize) -> Result<Option<u32>, Value> {
         let Some(s) = self.number_arg(site, i)? else { return Ok(None) };
         let s = s.trunc();
@@ -235,6 +220,11 @@ impl Evaluator<'_, '_> {
         constructors: &mut u64,
     ) -> Result<Vec<RowDraw>, Value> {
         let size = Size::new(self.plain_number(sheet, &CellAddr::direct("Width"))?, self.plain_number(sheet, &CellAddr::direct("Height"))?);
+        let geom = self.rows_of(sheet, ix, rows, constructors)?;
+        self.draw_under_bound(&geom, size)
+    }
+
+    fn rows_of(&mut self, sheet: &SheetRef, ix: u32, rows: &[diacraft_doc::EffectiveRow<'_>], constructors: &mut u64) -> Result<Vec<GeomRow>, Value> {
         let mut geom: Vec<GeomRow> = Vec::with_capacity(rows.len());
         for row in rows {
             let Some(kind) = row.row_type.as_deref() else { continue };
@@ -298,15 +288,19 @@ impl Evaluator<'_, '_> {
             };
             geom.push(g);
         }
+        Ok(geom)
+    }
+
+    fn draw_under_bound(&mut self, geom: &[GeomRow], size: Size) -> Result<Vec<RowDraw>, Value> {
         // The splines may spend what the budget has left, at so many multiplications a step, and no more than a section may; and the rows may
         // make as many steps as the budget has left, and no more than a section may.
         let left = self.ctx.steps_left();
         let work = left.saturating_mul(MULTIPLICATIONS_PER_STEP).min(MAX_SPLINE_WORK);
         let most = usize::try_from(left).unwrap_or(usize::MAX).min(MAX_DRAWN_STEPS);
         // The same `Bound` a snap's outlines are built under (`build_paths_bounded`), held to the renderer's by the same clamp.
-        let drawn = match build_row_draws(&geom, size, Bound { curve_work: work, path_elements: most }) {
+        let drawn = match build_row_draws(geom, size, Bound { curve_work: work, path_elements: most }) {
             Ok(d) => d,
-            Err(GeomError::BadSize) => return Err(bad()),
+            Err(GeomError::BadSize) => return Err(bad_argument()),
             Err(_) => return Err(Value::Error(LOOP_ERROR)),
         };
         // The pieces of a path cost a step each, and so does a hundred and some multiplications of a spline; and they are held while the
@@ -346,7 +340,7 @@ impl Evaluator<'_, '_> {
         self.with_draws(sheet, ix, |ev, draws| match Walk::build(draws, rounding, |n| ev.steps(n.saturating_mul(2))) {
             Ok(Some(w)) => Ok(w),
             Ok(None) => Err(Value::Error(LOOP_ERROR)),
-            Err(_) => Err(bad()),
+            Err(_) => Err(bad_argument()),
         })
     }
 
@@ -385,7 +379,7 @@ impl Evaluator<'_, '_> {
             let extent = self.with_draws(&sheet, ix, |ev, draws| match Walk::build(draws, 0.0, |n| ev.steps(n.saturating_mul(2))) {
                 Ok(Some(w)) => Ok(w.extent()),
                 Ok(None) => Err(Value::Error(LOOP_ERROR)),
-                Err(_) => Err(bad()),
+                Err(_) => Err(bad_argument()),
             })?;
             if let Some(r) = extent {
                 found = Some(found.map_or(r, |f| f.union(r)));
@@ -417,7 +411,7 @@ impl Evaluator<'_, '_> {
         let mut visited = 0usize;
         let local = self.shape_box(&at, 0, &mut visited)?;
         let step = self.step_of(&at);
-        let up = round_points(corners(local).map(|c| step.up(c))).ok_or_else(bad)?;
+        let up = round_points(corners(local).map(|c| step.up(c))).ok_or_else(bad_argument)?;
         let sheet = site.target.sheet.clone();
         let pin = Point::new(self.cell_number(&sheet, "PinX"), self.cell_number(&sheet, "PinY"));
         Ok((up, pin))
@@ -425,15 +419,13 @@ impl Evaluator<'_, '_> {
 
     fn box_index(&mut self, site: &Site<'_>, most: i64) -> Result<i64, Value> {
         let q = {
-            let Some(e) = site.arg(0) else { return Err(bad()) };
+            let Some(e) = site.arg(0) else { return Err(bad_argument()) };
             let v = self.eval(e, site.env);
             self.read_double(&v, site.env)?
         };
         let n = signed_int(q)?;
-        if (0..=most).contains(&n) { Ok(n) } else { Err(bad()) }
+        if (0..=most).contains(&n) { Ok(n) } else { Err(bad_argument()) }
     }
-}
-
 }
 
 fn missing() -> Value {
@@ -482,6 +474,7 @@ fn constructor_bytes(v: &Value) -> usize {
         _ => 0,
     }
 }
+
 /// Where a travel is: the length before the span, its length, and the segment it is limited to.
 fn span_of(walk: &Walk, segment: Option<u32>) -> Result<(f64, f64, Option<u32>), Value> {
     match segment {
@@ -492,7 +485,7 @@ fn span_of(walk: &Walk, segment: Option<u32>) -> Result<(f64, f64, Option<u32>),
 }
 
 /// The place a travel along a span reaches (a span with no length is `#REF!`).
-fn place_of(walk: &Walk, travel: f64, segment: Option<u32>) -> Result<crate::pathwalk::Place, Value> {
+fn place_of(walk: &Walk, travel: f64, segment: Option<u32>) -> Result<crate::functions::pathwalk::Place, Value> {
     let (start, len, row) = span_of(walk, segment)?;
     if len <= 0.0 || !len.is_finite() {
         return Err(missing());
@@ -531,7 +524,7 @@ fn pointalongpath(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
         let left = Vec2::new(-place.tangent.y, place.tangent.x);
         let at = place.point + left * offset;
         if !(at.x.is_finite() && at.y.is_finite()) {
-            return Err(bad());
+            return Err(bad_argument());
         }
         Ok::<Value, Value>(point_value(at.x, at.y, Some(sheet)))
     })();
@@ -552,7 +545,7 @@ fn anglealongpath(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
 }
 
 /// The place nearest (`x`, `y`) of a call `NEARESTPOINTONPATH(section, x, y)` or `DISTTOPATH(section, x, y)`.
-fn closest_to_arguments(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Result<(Walk, Point, crate::pathwalk::Closest), Value> {
+fn closest_to_arguments(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Result<(Walk, Point, crate::functions::pathwalk::Closest), Value> {
     let (sheet, ix) = ev.section_arg(site, 0)?;
     let x = ev.required_number(site, 1)?;
     let y = ev.required_number(site, 2)?;
@@ -605,8 +598,8 @@ fn pathsegment(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     })();
     result.unwrap_or_else(|e| e)
 }
-
 /// `SEGMENTCOUNT(pathRef)`: the drawn rows, every one counted.
+#[expect(clippy::cast_precision_loss, reason = "the drawn rows stay far below 2^53")]
 fn segmentcount(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     let result = (|| {
         let (sheet, ix) = ev.section_arg(site, 0)?;
@@ -649,7 +642,6 @@ fn boundingboxrect(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     })();
     result.unwrap_or_else(|e| e)
 }
-
 /// `BOUNDINGBOXDIST(index)`: width, height, the four gaps to the pin, and the pin against the box's middle.
 fn boundingboxdist(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     let result = (|| {
@@ -668,4 +660,3 @@ fn boundingboxdist(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     })();
     result.unwrap_or_else(|e| e)
 }
-

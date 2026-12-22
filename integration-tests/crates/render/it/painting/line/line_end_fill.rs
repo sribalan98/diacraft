@@ -1,10 +1,10 @@
-//! The inside of a hollow line end takes the shape's own fill (the owner's ruling of 2026-11-26, which supersedes: "Connectors should use the fill
-//! colour/effects to fill the closed parts of a connector/line ending. For example, the square's fill is always transparent, but I should be able to colour it").
+//! The inside of a hollow line end takes the shape's own fill (a project rule): a connector's fill paints the closed parts of its
+//! ends, so that the hollow square of an end can be given a colour.
 //!
-//! * **Hollow marks** (the numbers whose closed parts are outlines: 14 to 22, 29 to 34, 40 and 41) paint the shape's fill, in its colour, transparency, pattern or gradient, inside the
+//! * **Hollow marks** (the numbers whose closed parts are outlines: 14 to 22, 29 to 34, 38's diamond, 40 and 41) paint the shape's fill, in its colour, transparency, pattern or gradient, inside the
 //!   closed part, **before** the outline; the outline keeps the line's colour and transparency.
-//! * **Solid marks** take the line's colour as they did, and **open marks** have no closed part.
-//! * A shape with no fill (`FillPattern` 0) stays transparent inside, as it was.
+//! * **Solid marks** take the line's colour, and **open marks** have no closed part.
+//! * A shape with no fill (`FillPattern` 0) stays transparent inside.
 //! * A mark stays whole on a dashed line, and so does what is inside it.
 //! * A gradient is measured over the mark's own box, in the shape's own frame (the rule `draw_gradient` has for a shape: the gradient turns with the shape unless it says it does not).
 
@@ -38,10 +38,12 @@ const HOLLOW: [Probe; 17] = [
 
 /// What a connector costs the walk before its marks: entered ([`diacraft_render::limits::WORK_PER_SHAPE`]) and drawn ([`diacraft_render::limits::WORK_PER_DRAWN_SHAPE`]).
 const WORK_PER_SHAPE_AND_DRAWN: u64 = diacraft_render::limits::WORK_PER_SHAPE + diacraft_render::limits::WORK_PER_DRAWN_SHAPE;
+
 /// The hollow numbers, each with a point well inside its closed parts (`t` back from the tip and `a` across, in `S`), and a point on an outline away from the axis, where the
 /// shaft cannot be. Typed from `ends.rs`'s art: 29 and 30 are a hollow disc behind a fork or a bar, 31 and 33 a hollow disc with bars, 34 a hollow disc and a
 /// hollow long diamond (two closed parts, so two interiors), 40 two hollow triangles.
 type Probe = (i64, &'static [(f64, f64)], (f64, f64));
+
 /// A horizontal line 3 inches long from (0.5, `y`) to (3.5, `y`) with the end `number` at class `size`, as a connector is: its geometry says `NoFill`, its fill cells say a solid red
 /// fill, its line is black and `weight` inches heavy. `fill` is the shape's `FillForegnd` and pattern 1.
 fn connector(id: u32, y: f64, weight: f64, number: i64, size: i64) -> diacraft_testkit::build::ShapeBuilder {
@@ -71,7 +73,7 @@ fn rgb(pic: &Pic, x: f64, y: f64) -> [u8; 3] {
 
 #[test]
 fn a_hollow_mark_is_filled_with_the_shapes_fill_inside_and_outlined_in_the_line_colour() {
-    // The owner's ruling of 2026-11-26, as amended: the closed part of a hollow mark takes the fill (red here), the outline stays the line's black, and what is outside is paper.
+    // The closed part of a hollow mark takes the fill (red here), the outline stays the line's black, and what is outside is paper.
     let mut wrong = Vec::new();
     for (number, inside, edge) in HOLLOW {
         let pic = draw(&one_page(vec![connector(1, 2.0, 0.02, number, 6)]));
@@ -270,7 +272,7 @@ fn a_transparency_that_is_no_number_or_out_of_range_is_read_as_the_cell_reads_it
 
 #[test]
 fn the_fill_inside_a_hollow_end_casts_a_shadow_too_and_nothing_beyond_it() {
-    // A line end casts a shadow (the owner's ruling of 2026-12-08), and the fill inside a hollow one casts its own: the pictures of a connector with a shadow, with a fill and with
+    // A line end casts a shadow, and the fill inside a hollow one casts its own: the pictures of a connector with a shadow, with a fill and with
     // none, differ only inside the mark's own box and inside the same box moved by the shadow's offset, and they differ in the shadow's part of it that the mark does not cover.
     let shadowed = |fill: &str| {
         let line = connector(1, 2.0, 0.02, 21, 6)
@@ -431,7 +433,6 @@ fn ten_thousand_connectors_with_hollow_ends_and_gradients_stay_within_the_frame_
     let uncoloured = bare.rgba_premul.chunks(4).filter(|p| p[3] > 250 && p[0].abs_diff(p[2]) > 60).count();
     assert_eq!(uncoloured, 0, "a hollow end with no fill leaves nothing red or blue");
 }
-
 
 #[test]
 fn a_hollow_end_with_no_fill_costs_no_more_work_than_the_line_with_no_end() {

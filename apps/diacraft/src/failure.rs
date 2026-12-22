@@ -1,23 +1,17 @@
 //! What DiaCraft tells the person when it cannot start.
 //!
-//! `diacraft.exe` is a Windows GUI program: it has no console, so a start that failed (a computer with no graphics adapter the window can draw on, a graphics driver that
-//! refuses, a bad command line) wrote one line to a standard error nobody could see, and the Start menu entry did nothing at all (the public report that led here). Now
-//! every start that fails ends in [`report`]:
+//! `diacraft.exe` is a Windows GUI program with no console, so a line on standard error alone reaches nobody, and a failed start from the
+//! Start menu would show nothing. So every start that fails ends in [`report`]: the failure is logged once with every reason, one line goes to
+//! standard error, and where nothing would show that line ([`Surroundings::shows_box`]) the system's message box (`rfd`, through
+//! `dialogs::failure_box`) says why, where the log is and what to try. Where zenity is missing on Linux no box shows, and the log and
+//! standard error have the text. `docs/architecture.md`, "The window's graphics adapter", says when the box is shown.
 //!
-//! - the failure is logged once, with every reason;
-//! - one line goes to standard error, as it always did;
-//! - and, when nothing would show that line, a message box ([`Surroundings::shows_box`]) says in plain words that DiaCraft could not start, why, where the log is and what
-//!   to try (update the graphics driver, or pick the graphics API by hand with `WGPU_BACKEND`). The box is the system's own: `rfd`'s message dialog, which is `MessageBoxW` on
-//!   Windows, an alert on macOS and zenity on Linux (`dialogs::failure_box`); nothing shows where zenity is missing, and the log and standard error have the text.
-//!
-//! When the box is shown. Not when a terminal reads standard error (the person has it there), not when `--control` was given (a script drives the app and reads its exit code and
-//! the log, and a box would hold it up), not when `DIACRAFT_NO_ERROR_BOX` is set (any value) and not where there is no screen (Linux with no `DISPLAY` or `WAYLAND_DISPLAY`). A
-//! mistake in the command line or in a folder is boxed on Windows only: there nothing else would show it, and elsewhere the person who typed it has the terminal.
-//!
-//! A start that left out graphics adapters because their test did not finish ([`marker`](crate::marker)) names them in the box and says how to test them again
-//! (`--reset-graphics`): they are the likely reason no adapter was left.
-//!
-//! The box goes through a hook ([`report`]'s `show`), so the tests never open one.
+//! A start that left out graphics adapters ([`marker`](crate::marker)) names them in the box with `--reset-graphics`, since they are the
+//! likely reason no adapter was left. The box goes through [`report`]'s `show` hook, so the tests never open one.
+
+mod surroundings;
+
+pub use surroundings::{NO_BOX_ENV, Surroundings};
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -96,7 +90,7 @@ impl Failure {
         }
     }
 
-    /// The exit code: 2 for a folder that cannot be used (as it always was), 1 for everything else.
+    /// The exit code: 2 for a folder that cannot be used, 1 for everything else.
     pub fn exit_code(&self) -> u8 {
         match self.cause {
             Cause::Folders(_) => 2,
@@ -205,8 +199,6 @@ fn advice(system: System) -> String {
         }
     };
     format!("\nWhat to try:\n{steps}")
-}
-
 }
 
 /// Tells the person that DiaCraft could not start: logs `failure` once, writes one line to `stderr`, and, where [`Surroundings::shows_box`] says so, asks `show` (title,

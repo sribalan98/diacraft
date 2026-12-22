@@ -1,10 +1,15 @@
 //! Perimeter compositions of the nine approved printer's ornaments. Each side runs clockwise, with depth measured towards the open centre.
 //! A corner is shared by its adjoining sides. The miter puts each end an equal distance along and in from the outer corner.
 
-use super::super::{Factor, MasterSpec, UserRow, UserValue, drop_factor, flagged_section, length, length_formula, number_text, plain, put, row};
+mod band;
+
+use crate::stencil::{Factor, MasterSpec, UserRow, UserValue, drop_factor, flagged_section, length, length_formula, number_text, plain, put, row};
+use band::Band;
+pub(super) use band::control;
 use diacraft_doc::{Cell, Row, Section, Shape, Sheet};
 use std::sync::Arc;
 
+const SIDES: [Side; 4] = [Side::Top, Side::Right, Side::Bottom, Side::Left];
 
 /// Point on a side, from its first outer corner. Along = side length × s + thickness × along. Inset = thickness × depth.
 #[derive(Clone, Copy)]
@@ -12,9 +17,6 @@ struct P {
     s: f64,
     along: f64,
     depth: f64,
-}
-const fn p(s: f64, depth: f64) -> P {
-    P { s, along: 0.0, depth }
 }
 
 #[derive(Clone, Copy)]
@@ -24,17 +26,6 @@ enum Side {
     Bottom,
     Left,
 }
-const SIDES: [Side; 4] = [Side::Top, Side::Right, Side::Bottom, Side::Left];
-
-struct Band {
-    w: f64,
-    h: f64,
-    t: f64,
-    expr: String,
-}
-impl Band {
-    fn new(at: u16, spec: &MasterSpec, member: bool) -> Self {
-    fn point(&self, side: Side, v: P) -> [Cell; 2] {
 
 /// All runs on one member that use the same fill/stroke flags share a single editable Geometry section.
 struct Paths<'a> {
@@ -43,6 +34,7 @@ struct Paths<'a> {
     stroke: Section,
     fill_start: Option<P>,
 }
+
 impl<'a> Paths<'a> {
     fn new(band: &'a Band) -> Self {
         let mut fill = flagged_section(0, true);
@@ -112,7 +104,7 @@ impl<'a> Paths<'a> {
 pub(super) const fn is_frame(at: u16) -> bool {
     matches!(at, 20 | 26 | 30 | 33 | 34 | 35 | 38 | 39 | 41)
 }
-pub(super) const fn control(at: u16) -> Option<f64> {
+
 pub(super) const fn user_rows(at: u16) -> &'static [UserRow] {
     const ANTI: UserRow = UserRow { name: "AntiScale", value: UserValue::Formula("1") };
     const SCALE: UserRow = UserRow { name: "Scale", value: UserValue::Formula("1") };
@@ -126,12 +118,20 @@ pub(super) const fn user_rows(at: u16) -> &'static [UserRow] {
         _ => &[],
     }
 }
+
+const fn p(s: f64, depth: f64) -> P {
+    P { s, along: 0.0, depth }
+}
+
 const fn corner(along: f64, depth: f64) -> P {
     P { s: 0.0, along, depth }
 }
+
 const fn miter(s: f64, depth: f64) -> P {
     P { s, along: (1.0 - 2.0 * s) * depth, depth }
 }
+
+#[expect(clippy::cast_precision_loss, reason = "the comb has seven teeth, numbered 0 to 6, exact in f64")]
 fn repeated(at: u16, part: usize, side: Side, paths: &mut Paths<'_>) {
     let repeats = if matches!(side, Side::Top | Side::Bottom) { 4 } else { 6 };
     let n = f64::from(repeats);

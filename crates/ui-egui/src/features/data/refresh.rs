@@ -1,42 +1,42 @@
-//! Refresh in the window: **Refresh All** and its menu, the question before a file is read, the **Refresh
-//! Data** box, the refresh by the clock and the refresh in the browser. The Configure Refresh box is `configure_refresh.rs` and the pane that
-//! lists the conflicts of a refresh is `refresh_conflicts.rs`. Every read and every change is an engine command (`data.refresh`, `data.refresh_status`, `data.view`): the window asks,
-//! shows what they answer, and keeps nothing of the data.
+//! Refresh in the window: **Refresh All** and its menu, the question before a file is read
+//! The **Refresh Data** box, the refresh by the clock and the refresh in the browser.
 //!
-//! **Refresh All** (`window.refreshAll`) refreshes every data set the Refresh Data list holds, in the order of the tabs. **Refresh Data...** (`window.refreshData`) opens the box: a list of the
-//! data sets with the time each was last refreshed and how its last refresh went (**Completed**, **Unable to connect**), **Refresh** for the ones selected (greyed until one is; Ctrl and a
-//! press select several), **Refresh All**, **Stop** (greyed: a refresh is done when the press returns), **Configure...** (greyed until a data set is selected), **Show this dialog box on file
-//! open**, **Close** and **Help**. A press on the heading Data Source sets the order of a refresh: the order of the tabs, then by name, then by name backwards.
-//!
-//! **The question**: a file the person did not pick in this session is read only with their yes, which the engine remembers by the file's path. Before a refresh the window asks `data.refresh_status`
-//! which files are not yet trusted, and asks about each in turn, "Refresh reads <path>. Read it?", **Read** or **Cancel** (the owner's words). A **Cancel** reads nothing of that data set and the box
-//! says Canceled. No question comes for a file the person picked. The refresh by the clock never asks: a data set whose file is not yet trusted waits for a refresh the person makes.
-//!
-//! **A data set that cannot be read** (its file is gone, or the key column is no longer in it) gets a box of its own after a refresh the person made: **Skip Refresh** goes on, **Stop All** and **More
-//! Info** are greyed. The data set changes nothing and the refresh adds no undo step for it.
-//!
-//! **By the clock** the window asks `data.refresh_status` every [`CHECK_EVERY`] seconds of its own clock while some data set has an interval, when no box is open and no text is
-//! being edited, and refreshes each data set that is due and trusted, one undo step each. **In the browser** a path cannot be read: Refresh opens the browser's file chooser for each
-//! data set in turn and reads the file chosen (`data.refresh {bytes}`); the refresh by the clock and Show this dialog box on file open are off there.
-//!
-//! **Autolink After Refresh** is a check item on the menu (`window.autolinkAfterRefresh`) that the window keeps for the drawing on view: ticked, each refresh asks the engine to link the rows it
-//! adds, by the rules of the data set's last Link Data run, and when the data set has none the Automatic Link wizard opens once.
+//! `docs/commands/data.md`, "Link Data and refresh in the window", gives the rules and the window commands. Every read and
+//! every change is an engine command (`data.refresh`, `data.refresh_status`, `data.view`): the window asks, shows what they answer, and keeps
+//! nothing of the data. A file the person did not pick in this session is read only with their yes, which the engine remembers by the
+//! file's path; the refresh by the clock never asks, and a data set whose file is not yet trusted waits for a refresh the person makes. The
+//! Configure Refresh box is `configure_refresh.rs`, and the pane that lists the conflicts of a refresh is `refresh_conflicts.rs`.
+
+mod order;
+mod pick;
+mod refresh_state;
+mod run;
+
+pub(crate) use refresh_state::RefreshState;
+
+use order::Order;
+use pick::Pick;
+use run::Run;
+use std::collections::BTreeSet;
+use std::path::Path;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, TryRecvError};
+use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
 use base64::Engine as _;
-use diacraft_engine::{EngineError, Result, shown};
+use diacraft_engine::file_access::ScopeHandle;
+use diacraft_engine::{Result, shown};
 use egui::{Align2, Context, Id, Key, Modifiers, Rect, RichText, Sense, Ui, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::ask::Card;
-use crate::data_file::{FileKind, Seen, Wanted};
-use crate::file_host::FileHost;
-use crate::shape_data::words;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::commands::{bad, flag as command_flag, optional_whole};
+use crate::dialogs::ask::Card;
+use crate::dialogs::shape_data::words;
+use crate::features::data::file::{FileKind, Seen, Wanted};
+use crate::host::file_host::FileHost;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// How often the window asks which data sets are due, by its own clock.
 const CHECK_EVERY: Duration = Duration::from_secs(15);
@@ -62,23 +62,6 @@ const NEEDS_FILE: &str = "Needs the file";
 
 /// The most data sets the window lists.
 const MOST_SETS: usize = 64;
-
-/// A whole number of `p` that may be left out.
-pub(crate) fn whole(p: &Map<String, Value>, key: &str, cmd: &str) -> Result<Option<u32>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_u64().and_then(|n| u32::try_from(n).ok()).map(Some).ok_or_else(|| bad(cmd, format!("`{key}` must be a whole number"))),
-    }
-}
-
-/// A true or false of `p` that may be left out.
-pub(crate) fn truth(p: &Map<String, Value>, key: &str, cmd: &str) -> Result<Option<bool>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
-    }
-}
 
 /// What `data.refresh_status` says of one data set.
 #[derive(Clone, Debug)]
@@ -113,17 +96,6 @@ struct Line {
     progress: String,
 }
 
-/// A refresh the person asked for that waits for their yes to some files.
-struct Run {
-    /// Every data set of it, in the order to refresh them.
-    sets: Vec<u32>,
-    /// The data sets whose files are not trusted yet, with the file; the first is the one asked about.
-    asking: Vec<(u32, String)>,
-    /// The data sets the person said yes to, each with the file it was asked about.
-    yes: Vec<(u32, String)>,
-    declined: Vec<u32>,
-}
-
 /// A data set that could not be refreshed, for its box.
 #[derive(Clone, Debug)]
 struct Failure {
@@ -131,30 +103,12 @@ struct Failure {
     reason: String,
 }
 
-/// The browser's chooser, open for one data set.
-struct Pick {
-    set: u32,
-    rx: Receiver<Option<PathBuf>>,
-    host: Arc<dyn FileHost>,
 /// The data sets a refresh in the browser still has to ask a file for, and the chooser that is open.
 struct Web {
     queue: Vec<u32>,
     current: Option<Pick>,
 }
 
-/// What the window keeps of refreshing, while a box is open and for the drawing on view.
-#[derive(Default)]
-pub struct RefreshState {
-    dialog: Option<Dialog>,
-    run: Option<Run>,
-    failures: Vec<Failure>,
-    /// What the Progress column says of each data set refreshed in this window.
-    progress: BTreeMap<u32, &'static str>,
-    asked_at: Option<Duration>,
-    web: Option<Web>,
-    pub(crate) configure: crate::configure_refresh::ConfigureState,
-    pub(crate) conflicts: crate::refresh_conflicts::ConflictsState,
-    fn card_up(&self) -> bool {
 /// What a press in the Refresh Data box asks for.
 enum Press {
     Refresh,
@@ -215,11 +169,11 @@ impl DiacraftApp {
     /// `window.refreshData {set?, close?}`: opens the Refresh Data box, with the data set `set` selected. An open box stays as it is.
     pub(crate) fn refresh_data_command(&mut self, p: &Map<String, Value>) -> Result<()> {
         const ID: &str = "window.refreshData";
-        if truth(p, "close", ID)?.unwrap_or(false) {
+        if command_flag(ID, p, "close")?.unwrap_or(false) {
             self.ui.refresh.dialog = None;
             return Ok(());
         }
-        let set = whole(p, "set", ID)?;
+        let set = optional_whole(ID, p, "set")?;
         if let Some(set) = set
             && !self.refresh_status().0.iter().any(|s| s.set == set && s.listed)
         {
@@ -235,10 +189,10 @@ impl DiacraftApp {
         Ok(())
     }
 
-    /// `window.autolinkAfterRefresh {on?}`: sets Autolink After Refresh, or turns it the other way.
+    /// `window.autolinkAfterRefresh {on?}`: sets Autolink After Refresh, or turns it the other way. The window keeps it for the drawing on view.
     pub(crate) fn autolink_after_refresh_command(&mut self, p: &Map<String, Value>) -> Result<()> {
         const ID: &str = "window.autolinkAfterRefresh";
-        let on = truth(p, "on", ID)?.unwrap_or(!self.ui.refresh.autolink);
+        let on = command_flag(ID, p, "on")?.unwrap_or(!self.ui.refresh.autolink);
         self.ui.refresh.autolink = on;
         Ok(())
     }
@@ -281,7 +235,7 @@ impl DiacraftApp {
         let asking: Vec<(u32, String)> =
             wanted.iter().filter(|s| s.refreshes && !s.needs_file && !s.trusted).filter_map(|s| s.path.clone().map(|path| (s.set, path))).collect();
         let sets: Vec<u32> = wanted.iter().map(|s| s.set).collect();
-        self.ui.refresh.run = Some(Run { sets, asking, yes: Vec::new(), declined: Vec::new() });
+        self.ui.refresh.run = Some(Run { sets, asking, yes: Vec::new(), declined: Vec::new(), scope: ScopeHandle::capture() });
         if self.ui.refresh.run.as_ref().is_some_and(|run| run.asking.is_empty()) {
             return self.finish_refresh();
         }
@@ -311,7 +265,7 @@ impl DiacraftApp {
             params["trust"] = json!(trusted);
         }
         self.add_autolink(&mut params);
-        let answer = self.execute("data.refresh", &params)?;
+        let answer = run.scope.run_beneath(|| self.execute("data.refresh", &params))?;
         self.refreshed(&answer, true);
         Ok(answer)
     }
@@ -380,7 +334,8 @@ impl DiacraftApp {
         self.web_refresh_step(ctx);
     }
 
-    /// The question about a file, and the box of a data set that could not be read.
+    /// The question about a file, and the box of a data set that could not be read: Skip Refresh goes on, and Stop All and More Info are
+    /// greyed.
     fn refresh_cards(&mut self, ctx: &Context, t: Tokens) {
         self.skip_known_yes();
         if let Some((set, path)) = self.ui.refresh.run.as_ref().and_then(|run| run.asking.first().cloned()) {
@@ -451,7 +406,9 @@ impl DiacraftApp {
         }
     }
 
-    /// The Refresh Data box.
+    /// The Refresh Data box: the data sets with their last refresh and its progress, Refresh for the ones selected (Ctrl and a press select
+    /// several), Refresh All, Stop (greyed: a refresh is done when the press returns), Configure..., Show this dialog box on file open, Close
+    /// and Help.
     fn refresh_data_dialog(&mut self, ctx: &Context, t: Tokens) {
         let Some(mut d) = self.ui.refresh.dialog.take() else { return };
         let (lines, on_open) = self.refresh_lines(d.order);
@@ -478,7 +435,7 @@ impl DiacraftApp {
             ui.add_space(8.0);
             buttons(ui, &d, !lines.is_empty(), web, &mut show_on_open, &mut press, &mut seen);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -711,18 +668,6 @@ fn when_shown(time: Option<&str>) -> String {
     }
 }
 
-/// How the list is ordered: by the data sets' tabs, or by name (the heading Data Source).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Order {
-    #[default]
-    Tabs,
-    Name,
-    NameBackwards,
-}
-
-impl Order {
-    fn next(self) -> Order {
-    fn word(self) -> &'static str {
 /// The heading and the rows of the list.
 fn draw_list(ui: &mut Ui, t: &Tokens, d: &mut Dialog, lines: &[Line], screen_height: f32, press: &mut Option<Press>, seen: &mut Seen) {
     let width = ui.available_width();
@@ -808,14 +753,5 @@ fn buttons(ui: &mut Ui, d: &Dialog, any: bool, web: bool, show_on_open: &mut boo
 }
 
 #[cfg(test)]
-mod tests {
-        fn choose(&self, _: &Context, _: crate::file_host::Want) -> Receiver<Option<PathBuf>> {
-            std::sync::mpsc::channel().1
-        }
-
-        fn deliver(&self, _: &Context, _: &Path) -> Receiver<std::result::Result<crate::file_host::Delivered, String>> {
-            std::sync::mpsc::channel().1
-        }
-
-        fn dropped(&self) -> Vec<crate::file_host::DroppedFile> {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/refresh/tests.rs"]
+mod tests;

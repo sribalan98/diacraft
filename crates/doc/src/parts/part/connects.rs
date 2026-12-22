@@ -1,3 +1,8 @@
+//! The `Connect` elements of a page or master part.
+
+use crate::parts::package::{Ext, Kept};
+use crate::sheet::raw::RawAttrs;
+use std::sync::Arc;
 
 /// A `Connect` element: one connection between two shapes. MS-VSDX calls them unused; the sample files
 /// routing oracle reads them, and DiaCraft keeps them in step with what a connector's cells say.
@@ -19,6 +24,7 @@ pub struct Connect {
 }
 
 /// The `Connect` elements of a page or master part. A shared list: a page's `Connects` are copied by an edit only if the edit is to them,
+/// so a snapshot of a page with a million of them (100 KB deflated) costs one pointer, not 62 MB.
 /// Cheap to clone, and a null pointer when there are none.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Connects(Option<Arc<Vec<Connect>>>);
@@ -100,4 +106,3 @@ impl<'a> IntoIterator for &'a Connects {
         self.iter()
     }
 }
-

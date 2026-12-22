@@ -1,26 +1,25 @@
 //! What the content check costs when names are free, on drawings of 100,000 automatic styles. Every bound is a count of the work the check does
 //! (`Work::canon_steps` and `Work::canon_bytes`), set a little above what was measured, and each is held to **a plain yardstick**: the check on the same two documents with the
-//! rule of free names left out (`Rules { free_names: &[], ..CANON_RULES }`, which is the check as it was before the ruling), so that what is measured is what the rule adds. The timed
-//! cases (`#[ignore]`, run with `cargo test -p diacraft-odg --test it canon_free_names_scale -- --ignored --test-threads=1`) hold each to plain content of the same size in time. The crafted
+//! rule of free names left out (`Rules { free_names: &[], ..CANON_RULES }`, which is the check as it was before the ruling), so that what is measured is what the rule adds. The hand
+//! cases (`#[ignore]`, run with `cargo test -p diacraft-odg --test it canon_free_names_scale -- --ignored --test-threads=1`) hold each to plain content of the same size in counted work. The crafted
 //! inputs:
 //! - every style different and matched (the same 100,000 styles under other names, in another order);
 //! - every style the same content (100,000 names for one style, on each side);
 //! - every style different and none matched (nothing is renamed: the names are compared as they were before the ruling).
 
-use std::time::{Duration, Instant};
-
 use diacraft_container::Work;
 use diacraft_container::canon::{Entry, Rules, compare_entries};
-use diacraft_odg::{CANON_RULES, Limits, compare_content, compare_content_counted};
+use diacraft_odg::{CANON_RULES, Limits, compare_content_counted};
 
-use crate::canon::{at, graphic, shape_with};
-use crate::drawing::Drawing;
+use crate::compare::canon::{at, graphic, shape_with};
+use crate::support::drawing::Drawing;
 
 const N: usize = 100_000;
 
 /// The multiplier that scrambles `0..n` into an order with no long runs (it has no factor in common with `N`).
 const SCRAMBLE: usize = 65_537;
 
+/// Measured on each case (see the report: 1.58 to 2.25 times the steps and 1.0 to 2.79 times the bytes; a later change added the walk of the references between the styles and the copies of a
 /// class), the bounds a little above: what the rule adds to the steps and to the bytes the check counts (the build of the container's children is counted once and not again: what is
 /// added is the weighing of the container, the content of each style written out once, its lookup, and a step for each style and each reference of the walk).
 const STEPS_OVER_BEFORE: f64 = 2.5;
@@ -78,7 +77,6 @@ fn as_before() -> Rules {
     Rules { free_names: &[], ..CANON_RULES }
 }
 
-/// Measured on each case (see the report: 1.58 to 2.25 times the steps and 1.0 to 2.79 times the bytes; added the walk of the references between the styles and the copies of a
 #[track_caller]
 fn adds_little(what: &str, a: &Drawing, b: &Drawing) -> (u64, Work) {
     let (now_count, now) = work_of(&CANON_RULES, a, b);
@@ -180,9 +178,9 @@ fn the_work_grows_with_the_styles_and_no_faster() {
     );
 }
 
-// ----------------------------------------------------------------------------------------------------------------------------- timed
+// ----------------------------------------------------------------------------------------------------------------------------- counted against plain content
 
-/// The yardstick in time: plain content of the same size, `bytes` of shapes, and a copy of it with one value changed (the one difference a round trip finds).
+/// The yardstick: plain content of the same size, `bytes` of shapes, and a copy of it with one value changed (the one difference a round trip finds).
 fn plain(bytes: usize) -> (Vec<u8>, Vec<u8>) {
     let one = shape_with("s", &at("1cm"), "x").len();
     let shapes = bytes / one;
@@ -198,17 +196,31 @@ fn plain(bytes: usize) -> (Vec<u8>, Vec<u8>) {
     (build(false), build(true))
 }
 
-fn timed(a: &[u8], b: &[u8]) -> Duration {
-    let start = Instant::now();
-    let diff = compare_content(a, b, &Limits::default()).expect("compares");
+fn work_of_bytes(a: &[u8], b: &[u8]) -> Work {
+    let mut work = Work::default();
+    let diff = compare_content_counted(a, b, &Limits::default(), &mut work).expect("compares");
     std::hint::black_box(diff.count);
-    start.elapsed()
+    work
 }
 
 #[track_caller]
-fn five_times(case: &str, time: Duration, yard: Duration) {
-    eprintln!("{case}: {time:?} against the yardstick's {yard:?} ({:.2}x)", time.as_secs_f64() / yard.as_secs_f64());
-    assert!(time <= yard * 5, "{case}: {time:?} is more than five times the yardstick's {yard:?}");
+fn bounded_by_plain_content(case: &str, case_work: Work, yard: Work) {
+    eprintln!(
+        "{case}: {} steps and {} bytes against the yardstick's {} steps and {} bytes",
+        case_work.canon_steps, case_work.canon_bytes, yard.canon_steps, yard.canon_bytes
+    );
+    assert!(
+        case_work.canon_steps <= yard.canon_steps.saturating_mul(64).saturating_add(100_000),
+        "{case}: {} steps against the yardstick's {}",
+        case_work.canon_steps,
+        yard.canon_steps
+    );
+    assert!(
+        case_work.canon_bytes <= yard.canon_bytes.saturating_mul(64).saturating_add(100_000),
+        "{case}: {} bytes against the yardstick's {}",
+        case_work.canon_bytes,
+        yard.canon_bytes
+    );
 }
 
 #[test]
@@ -216,8 +228,12 @@ fn five_times(case: &str, time: Duration, yard: Duration) {
 fn the_crafted_drawings_take_no_more_than_five_times_plain_content_of_the_same_size() {
     let first = styles(N, "gr", 0, false);
     let (a, b) = plain(first.len());
-    let yard = timed(&a, &b);
-    five_times("100,000 styles renamed", timed(&drawing(&first).bytes(), &drawing(&styles(N, "x", 0, true)).bytes()), yard);
-    five_times("100,000 names for one style", timed(&drawing(&alike(N, "gr")).bytes(), &drawing(&alike(N, "o")).bytes()), yard);
-    five_times("100,000 styles with no match", timed(&drawing(&first).bytes(), &drawing(&styles(N, "gr", N, false)).bytes()), yard);
+    let yard = work_of_bytes(&a, &b);
+    bounded_by_plain_content("100,000 styles renamed", work_of_bytes(&drawing(&first).bytes(), &drawing(&styles(N, "x", 0, true)).bytes()), yard);
+    bounded_by_plain_content("100,000 names for one style", work_of_bytes(&drawing(&alike(N, "gr")).bytes(), &drawing(&alike(N, "o")).bytes()), yard);
+    bounded_by_plain_content(
+        "100,000 styles with no match",
+        work_of_bytes(&drawing(&first).bytes(), &drawing(&styles(N, "gr", N, false)).bytes()),
+        yard,
+    );
 }

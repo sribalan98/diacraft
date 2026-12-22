@@ -1,8 +1,22 @@
+//! A connector's route as `svg:d` and `svg:viewBox` (the connector rows): the writer's half of what
+//! `read/elements/connectors.rs` reads.
+//!
+//! The writer does not route: it writes the model's route as a path when it differs from the file's (an engine command rerouted the connector), and
+//! keeps `svg:d` otherwise, whatever `User.DiaCraftRoute` says. The form is LibreOffice's: an absolute `M` in hundredths of a millimetre from
+//! the page's top left, then relative `h`, `v`, `l` and `c` commands, and `svg:viewBox="0 0 <w+1> <h+1>"`; each point is rounded once and the
+//! commands are the differences of the rounded points, so the path ends where the route does. The route is the `MoveTo`, `LineTo` and `NURBSTo` rows
+//! of `Geometry` section 0, in the connector's frame, taken to the page through its groups' map; any other row is [`Route::Unreadable`], and the
+//! file's path is kept with a note. A curve of one straight leg is that leg, and a new curved connector is written as its cubics
+//! ([`curve`]).
 
 use diacraft_doc::{Row, Sheet, Value};
 use diacraft_geom::Nurbs;
 use diacraft_geom::kurbo::{Point, Size};
 
+use super::super::super::elements::own;
+use super::super::shapes::poly::spline_pieces;
+use crate::read::Affine;
+use crate::read::elements::geometry::Tokens;
 
 /// The most bytes of a constructor that is looked at for a straight curve: a curve of one leg lists two control points.
 const MOST_STRAIGHT_BYTES: usize = 2_048;
@@ -81,6 +95,7 @@ pub(crate) fn control_points(row: &diacraft_doc::Row) -> Option<[f64; 4]> {
         _ => None,
     }
 }
+
 /// The constructor of a `NURBSTo` row that is a cubic of weights 1 in the connector's own lengths, of at most `most` bytes of text.
 fn local_cubic(row: &Row, most: usize) -> Option<Nurbs> {
     let cell = row.cells.get("E")?;
@@ -172,6 +187,7 @@ pub(crate) fn without_hops(sheet: &Sheet, outer: &Affine, steps: &mut u64) -> Op
 /// The control points a quadratic `NURBSTo` row lists in its `E` cell as the engine writes a curved connector's route (`NURBS(k,2,1,1,x,y,k,1,...)`: the control points
 /// between the pen and the row's end, each with its knot and a weight of 1, and the last knot first), or `None` for a row that is not that form: a knot out of the clamped
 /// uniform list (`0, 0, 0, 1, 2, ..., n-2, n-2, n-2` for `n` control points counting the pen and the end), a weight other than 1, or another degree.
+#[expect(clippy::cast_precision_loss, reason = "the control count is held to MOST_CONTROLS (4096), exact in f64")]
 fn quadratic_controls(row: &diacraft_doc::Row) -> Option<Vec<(f64, f64)>> {
     let cell = row.cells.get("E")?;
     let text = cell.formula.text().or_else(|| cell.value.as_ref().map(diacraft_doc::Value::text))?;
@@ -387,6 +403,9 @@ fn push_number(out: &mut String, value: f64, places: usize) -> Option<()> {
 /// * **What moves** is each `y` an absolute command gives (`M`, `L`, `C`, `S`, `Q`, `T`, `A` and `V`), and the `y` of the path's first move whatever its case (the first `m`
 ///   is absolute). A relative command moves with the pen and an `H` has no `y`, so LibreOffice's own form, an absolute `M` and relative steps, has its one start moved.
 /// * **A path that begins with no move** (the reader reads one: it starts at the origin) has `M 0 <by>` put in front of it, and its absolute `y` move with it, so it moves
+///   exactly. None is put in where nothing moves.
+/// * **Every other byte is copied as it is written**: the commands, the separators, the numbers that do not move, the other coordinates. A number that moves is written to
+///   [`LEAST_PLACES`] places after the point, or to the places it had when it had more, up to [`MOST_PLACES`] (a shift that cut `100.00003` to `100` would turn an
 ///   arc from a point to itself into one between two points a hair apart), and set apart from the numbers beside it when they ran together (`1-2`). Nothing is rewritten for a
 ///   shift of nothing.
 /// * **`None`** when the writer cannot place the path, and the caller keeps it as it is: data that breaks SVG's syntax (by the reader's own tokenizer and grammar, so exactly
@@ -470,6 +489,7 @@ fn shifted_within(path: &str, by: f64, most_steps: usize) -> Option<String> {
 
 /// A point of the route in whole hundredths of a millimetre from the page's top left: `None` for one that is not a number or is past what a
 /// path can hold.
+#[expect(clippy::cast_possible_truncation, reason = "the coordinate is checked finite and within MOST_PATH_NUMBER (1e12), inside i64")]
 pub(crate) fn hundredths(p: (f64, f64), height: f64) -> Option<(i64, i64)> {
     let (x, y) = (p.0 * HUNDREDTHS_PER_INCH, (height - p.1) * HUNDREDTHS_PER_INCH);
     if !(x.is_finite() && y.is_finite()) || x.abs() > MOST_PATH_NUMBER || y.abs() > MOST_PATH_NUMBER {
@@ -529,3 +549,5 @@ pub(crate) fn text(route: &[Seg], height: f64) -> Option<(String, String)> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/shapes/route/tests.rs"]
+mod tests;

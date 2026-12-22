@@ -1,18 +1,9 @@
-//! The finisher of the Building Plan stencils: what a master's shape holds besides what the generic build gives it (its outline, its connection points, its dress and its catalogue
-//! rows).
+//! The finisher of the Building Plan stencils: what a master's shape holds besides what the generic build gives it (its outline, its connection
+//! points, its dress and its catalogue rows).
 //!
-//! * M6: the margins and the alignment the spec gives; the text block where the spec gives one, as shares of the box, written as formulas so that it follows a resize,
-//!   and never narrower than the words it holds (`TEXTWIDTH`, which reads the master's scale).
-//! * M8: each handle the spec counts, in its row, at its place, with its two behaviour codes. Its place is a share of the box for codes 0, 1, 5 and 6 and a
-//!   length from the edge the code names otherwise, in the master's drawing units times the drop factor. What a drag does was not seen: a
-//!   handle moves nothing of the drawing.
-//! * M10: a row the spec marks hidden holds `Invisible` 1.
-//! * M11: a menu item that mirrors the drawing (Flip Orientation, Reverse Left/Right Opening, Flip Depth, Reverse In/Out Opening) turns a `User` cell over, and the
-//!   shape's `FlipX` or `FlipY` reads it, so that one menu item is one undo step and a file holds what it shows.
-//! * Item 7; our reading of the tester's sizes: a stair, a lift or the L-shaped countertop sizes itself from its Shape Data. Its width and height
-//!   are guarded formulas, `MAX(row times the drop factor, least size)`: on a page within the range of eight of its scale it is as long as its data say (in drawing units), and on a
-//!   page far from it (the tester's blank page at 1:1) it keeps its least size, as the reference's did. A drop never writes over them; a person resizes it by
-//!   its data.
+//! The rules are (M10), (M11: a menu item that mirrors the drawing turns a `User` cell over, which
+//! `FlipX` or `FlipY` reads) and (item 7: a stair, a lift or the L-shaped countertop sizes itself from its Shape
+//! Data, and a drop never writes over it); is on [`block_cells`] and on [`controls_section`].
 
 use std::sync::Arc;
 
@@ -90,7 +81,9 @@ fn text_cells(extra: &Extra, shape: &mut Shape) {
     sheet.insert_section(usize::MAX, Arc::new(section));
 }
 
-/// The text block as shares of the box.
+/// The text block as shares of the box (ours, M6): with the margins and the alignment the spec gives ([`text_cells`]), the
+/// block where the spec gives one, written as formulas so that it follows a resize, and never narrower than the words it holds (`TEXTWIDTH`, which
+/// reads the master's scale).
 fn block_cells(extra: &Extra, shape: &mut Shape) {
     let Some([x, y, w, h]) = extra.block else { return };
     let cells = &mut Arc::make_mut(&mut shape.sheet).cells;
@@ -119,6 +112,10 @@ fn place(of: &str, share: f64, size: f64, code: u8) -> String {
 }
 
 /// The `Control` section (the element's name; a formula spells it `Controls`). `drawing` turns a length on the master's paper into its drawing units.
+///
+/// Our rule, M8: each handle the spec counts, in its row, at its place, with its two behaviour codes. Its place is a share
+/// of the box for codes 0, 1, 5 and 6 and a length from the edge the code names otherwise, in the master's drawing units times
+/// the drop factor. What a drag does was not seen: a handle moves nothing of the drawing.
 fn controls_section(handles: &[Handle], (w, h): (f64, f64), drawing: impl Fn(f64) -> f64) -> Section {
     let mut section = Section::new("Control", None);
     for handle in handles {

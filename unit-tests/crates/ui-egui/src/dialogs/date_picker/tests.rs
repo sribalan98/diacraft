@@ -7,6 +7,7 @@ fn date(y: i16, m: i8, d: i8) -> Date {
 /// The calendar opens at the month of the value, with the day it holds and the time a pick keeps.
 #[test]
 fn a_value_opens_its_month_and_keeps_its_time() {
+    assert_eq!(held("2026-11-29T00:00:00", Some("DATE")), Held { month: date(2026, 11, 1), day: Some(date(2026, 11, 29)), time: Time::midnight() });
     assert_eq!(held("2026-03-10T14:30:00", Some("DATE")).time, Time::constant(14, 30, 0, 0));
     // A time of day alone is day 0.
     let time_alone = held("1899-12-30T08:00:00", Some("DATE"));

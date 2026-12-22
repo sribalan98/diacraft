@@ -1,3 +1,5 @@
+//! Which way a sheet comes out of the printer.
+
 /// Which way a sheet comes out of the printer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Orientation {
@@ -36,3 +38,4 @@ impl Orientation {
             Orientation::Landscape => 2.0,
         }
     }
+}

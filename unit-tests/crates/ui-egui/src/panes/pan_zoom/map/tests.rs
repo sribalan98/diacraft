@@ -1,3 +1,5 @@
+use super::super::tests::area;
+use super::*;
 
 #[test]
 fn the_map_puts_the_page_in_the_middle_with_a_reach_round_it() {
@@ -24,4 +26,3 @@ fn the_view_rectangle_is_the_visible_part_of_the_page() {
     assert!((z.width() * 2.0 - r.width()).abs() < 0.01, "twice the zoom, half the rectangle");
     assert!((z.center() - r.center()).length() < 0.01, "about the same middle");
 }
-

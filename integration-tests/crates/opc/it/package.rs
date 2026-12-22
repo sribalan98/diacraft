@@ -261,7 +261,7 @@ fn a_name_given_literally_and_the_same_name_percent_encoded_are_one_part() {
 
 #[test]
 fn a_name_that_is_not_utf_8_reads_as_code_page_437_as_zip_says() {
-    // Without the UTF-8 flag the ZIP format says CP437: byte 0x82 is `é`. (`zipdir.rs` has the table; this pins it.)
+    // Without the UTF-8 flag the ZIP format says CP437: byte 0x82 is `é`. (the container's `zip/dir.rs` has the table; this pins it.)
     let p = read_items(&[base_items().remove(0), Item::stored("x", b"1").named_bytes(b"caf\x82.xml")]).unwrap();
     assert_eq!(p.parts().collect::<Vec<_>>(), ["/café.xml"]);
 }

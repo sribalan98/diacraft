@@ -1,4 +1,4 @@
-//! The text of a metafile picture as labels: the size, the place, the turn and the room of a run, laid out in the faces the drawing is set in.
+//! What sets runs: the faces, asked for when the first run is set, and the ink of the glyphs looked at.
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -6,24 +6,24 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use craft_pathops::FillRule;
-use diacraft_container::xml::xml_char;
+use craft_geom::FillRule;
 use diacraft_fonts::{Face, FontDb, FontStyle};
 use diacraft_metafile as mf;
+use diacraft_svg::shapes::Anchor;
 use diacraft_text::{BlockFormat, CharFormat, Laid, ParaFormat, lay_out, style};
-use kurbo::{Affine, BezPath, Point, Rect, Shape as _, Vec2};
+use kurbo::{Point, Rect, Shape as _, Vec2};
 
-use super::Map;
-use super::clips::Region;
-use super::notes::{Notes, Said};
-use super::outline::colour;
+use super::super::clips::Region;
+use super::super::notes::{Notes, Said};
+use super::super::outline::colour;
+use super::{Flags, Set, kept, letters};
 
 /// How far a letter may be from where the font puts it, in ems, and still keep the font's own spacing.
 const MOVED: f64 = 0.1;
 
 /// What sets runs: the faces, asked for when the first run is set, and the ink of the glyphs looked at.
 #[derive(Default)]
-pub(super) struct Setter {
+pub(in crate::draw::group::convert_group::metafile) struct Setter {
     fonts: OnceCell<Arc<FontDb>>,
     ink: HashMap<(u64, u32), Option<Rect>>,
 }
@@ -146,6 +146,8 @@ impl Setter {
 /// Whether a run shows anything: a letter, or a band behind, under or through it.
 fn blank(t: &mf::TextItem) -> bool {
     !t.text.chars().any(|c| !c.is_whitespace() && kept(c)) && !t.font.underline && !t.font.strike_out && !t.background.is_some_and(|b| b[3] > 0)
+}
+
 /// Where each letter starts as the font sets them, in ems, for the letters that have a glyph of their own.
 fn starts(laid: &Laid, count: usize) -> Vec<Option<(f64, f64)>> {
     let mut out: Vec<Option<(f64, f64)>> = vec![None; count];
@@ -160,7 +162,7 @@ fn starts(laid: &Laid, count: usize) -> Vec<Option<(f64, f64)>> {
     out.iter_mut().flatten().for_each(|s| s.0 -= left);
     out
 }
-}
 
 #[cfg(test)]
+#[path = "../../../../../../../../unit-tests/crates/engine/src/draw/group/convert_group/metafile/letters/setter/tests.rs"]
 mod tests;

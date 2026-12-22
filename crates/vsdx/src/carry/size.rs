@@ -130,9 +130,5 @@ pub(crate) fn slot<T: Weigh + Default + Clone + PartialEq>(slot: &Ext<T>) -> u64
 }
 
 #[cfg(test)]
-mod tests {
-                held: vec![
-                    HeldStyleValue { group: diacraft_doc::TextGroup::Size, stamp: None, attrs: Default::default(), kept: Default::default() };
-                    2
-                ],
-}
+#[path = "../../../../unit-tests/crates/vsdx/src/carry/size/tests.rs"]
+mod tests;

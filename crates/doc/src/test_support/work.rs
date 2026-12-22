@@ -8,3 +8,29 @@
 //! Compiled only with the `test-support` feature, which this crate's own tests turn on; shipped code carries no counter, and the calls that
 //! bump one compile to nothing. The counts are of the calling thread.
 
+pub(crate) fn find_visit() {}
+
+pub(crate) fn order_cells(_cells: usize) {}
+
+pub(crate) fn resolver_built() {}
+
+pub(crate) fn row_table_built() {}
+
+pub(crate) fn section_examined() {}
+
+pub(crate) fn rows_merge(_rows: usize) {}
+
+pub(crate) fn sections_merge(_sections: usize) {}
+
+pub(crate) fn limit_item() {}
+
+pub(crate) fn stamp_item() {}
+
+pub(crate) fn place_reads(_nodes: usize) {}
+
+pub(crate) fn follow_key_reads(_keys: usize) {}
+
+#[inline]
+pub(crate) fn list_read() {}
+
+pub(crate) fn list_copied(_elements: usize) {}

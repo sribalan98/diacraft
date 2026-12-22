@@ -8,12 +8,12 @@ use crate::{TempDir, cli, json_lines, s, text};
 /// A word that stands in every place of the text a person gives a name in.
 const SECRET: &str = "Zanzibar";
 
+const NOTES: [(&str, u64); 3] = [("mermaid_subgraphs_unframed", 1), ("mermaid_style_unsupported", 1), ("mermaid_click_ignored", 1)];
+
 fn source() -> Vec<u8> {
     format!("flowchart LR\nsubgraph {SECRET}\n{SECRET}1[{SECRET}] --> B\nend\nclick B \"https://example.com/{SECRET}\"\nstyle B {SECRET}:1")
         .into_bytes()
 }
-
-const NOTES: [(&str, u64); 3] = [("mermaid_subgraphs_unframed", 1), ("mermaid_style_unsupported", 1), ("mermaid_click_ignored", 1)];
 
 fn run(command: &str, input: &std::path::Path, out: &std::path::Path) -> Value {
     let r = cli(&[command, s(input), "--out", s(out)], None);

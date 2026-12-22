@@ -1,9 +1,12 @@
+//! The sketch cells of a shape as a drawing uses them, clamped.
+
 /// The most points one segment gets.
 const MAX_AMOUNT: f64 = 25.0;
 /// What an amount that is not a number draws as.
 const AMOUNT_OF_NO_NUMBER: u8 = 5;
 /// The most the line widens, in inches: 50 pt.
 const MAX_LINE_WEIGHT_IN: f64 = 50.0 / 72.0;
+
 /// The sketch cells of a shape as a drawing uses them, clamped. The file keeps what it holds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Cells {
@@ -15,6 +18,7 @@ pub(crate) struct Cells {
     pub fill_change: f64,
     /// `SketchLineWeight`: what the line widens by, 0 to 50 pt, in drawing units as the cell holds it (the page's scale brings it to paper).
     pub line_weight: f64,
+    /// `SketchSeed`: its whole part, modulo 65,536. [`seed_for`](crate::painting::effects::sketch::seed_for) says what the generator takes.
     pub seed: u16,
 }
 
@@ -33,3 +37,10 @@ impl Cells {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/render/src/painting/effects/sketch/cells/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/render/src/painting/effects/sketch/cells/kani_proofs.rs"]
+mod kani_proofs;

@@ -68,7 +68,7 @@ fn dictionary(name: &str) -> FileName {
 
 #[test]
 fn the_keys_and_the_budget_are_the_documented_ones() {
-    assert_eq!(WEB_PREFS_BYTES, 1 << 20, "1 MiB for all of DiaCraft's keys");
+    assert_eq!(WEB_PREFS_BYTES, 1 << 20, "1 MiB for the settings and word lists");
     assert_eq!((KEY_PREFIX, CONFIG_KEY, BROKEN_KEY, FILE_PREFIX), ("diacraft.", "diacraft.config", "diacraft.config.broken", "diacraft.proofing."));
     assert_eq!(file_key(&dictionary("Custom.dic")), "diacraft.proofing.dictionaries/Custom.dic");
     assert_eq!(file_key(&FileName::new(FileKind::AutoCorrect, "en.tsv").unwrap()), "diacraft.proofing.autocorrect/en.tsv");
@@ -170,6 +170,22 @@ fn a_text_that_is_broken_is_kept_under_its_own_key() {
 }
 
 #[test]
+fn a_large_text_that_is_not_read_is_kept_whole_outside_the_budget() {
+    let map = Map::default();
+    let stored = format!("this is [[[ not toml {}", "x".repeat(700 << 10));
+    map.put(CONFIG_KEY, &stored);
+    let (mut profile, report) = open(&map);
+    let note = report.notes.join("; ");
+    assert!(note.contains("a copy is kept in") && report.read_only.is_none(), "{note}");
+    assert!(map.value(BROKEN_KEY).as_ref() == Some(&stored), "the copy is not the whole text");
+    profile.update(|w| w.engine.proofing.hide_errors = true);
+    profile.flush().unwrap();
+    assert!(map.value(CONFIG_KEY).unwrap().contains("hide_errors = true"));
+    // The copy takes nothing from the settings and word lists: a word list of 400 KiB still fits beside it.
+    profile.write_file(&dictionary("Custom.dic"), "word\n".repeat(80 << 10).as_bytes()).unwrap();
+}
+
+#[test]
 fn a_storage_that_will_not_take_a_write_is_told_once_in_words() {
     let map = Map::default();
     let (mut profile, _) = open(&map);
@@ -248,7 +264,7 @@ fn the_page_asks_for_the_home_cover_only_when_it_starts_on_home() {
     }
 }
 
-/// The notice after an update (the owner's rulings): in the browser it is for settings that exist. A visitor who stored nothing sees
+/// The notice after an update: in the browser it is for settings that exist. A visitor who stored nothing sees
 /// none and keeps nothing (opening writes nothing), the version is the run's own and goes into the storage with the first setting the visitor changes, so that the visit after
 /// it is no update; settings that exist with no version, or with an older one, are an update, said once.
 #[test]
@@ -285,7 +301,7 @@ fn the_page_says_an_update_only_where_settings_are_stored_already() {
     assert_eq!(app.notice(), Some(words.as_str()));
 }
 
-/// The person's words and proofing options are kept in the browser's storage, and the next page has them (design 6.1): a word added in one page is right in the next.
+/// The person's words and proofing options are kept in the browser's storage, and the next page has them: a word added in one page is right in the next.
 #[test]
 fn the_page_keeps_the_proofing_options_and_the_words_a_person_added() {
     let map = Map::default();

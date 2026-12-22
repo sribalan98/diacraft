@@ -1,3 +1,4 @@
+//! The most sections, rows, bytes of constructor text, path elements and spline work one command reads from all its operands together.
 
 /// The most sections, rows, bytes of constructor text, path elements and spline work one command reads from all its operands together. Each is charged before
 /// the thing is merged or built (the sheet's own counts: `Resolver::rows_held`), so none is a cost that has already been paid when it is found to be too big.
@@ -10,6 +11,7 @@ pub(crate) struct Budget {
     pub elements: usize,
     pub work: u64,
 }
+
 impl Budget {
     /// The whole budget of one command.
     pub(crate) const fn new() -> Budget {
@@ -23,4 +25,3 @@ impl Budget {
         }
     }
 }
-

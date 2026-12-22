@@ -1,4 +1,4 @@
-//! In the window (the Extras specs' S-R7): while a stencil of pattern masters is open, its fill patterns are tiles at the end of the Format Shape pane's
+//! Pattern masters in the window (the Extras specs' S-R7): while a stencil of pattern masters is open, its fill patterns are tiles at the end of the Format Shape pane's
 //! Pattern fill grid and its line patterns rows at the end of the Dash type list, each drawn from its master; a press puts the pattern on the selection with one `format.shape`, and the lists
 //! lose them when the stencil is closed. The pattern masters are the engine's test fixtures (`stencil::synthetic::patterns`).
 
@@ -7,7 +7,7 @@ use diacraft_ui_egui::DiacraftApp;
 use diacraft_ui_egui::render_worker::bundled_drawer;
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, shape_ids};
+use crate::edit::text::editing::{drag_tile_to, edit_window, shape_ids};
 use crate::support::{Rest, Window, click, move_to, run_command};
 
 /// Tall enough that the pane's pattern grid and the dash list's last rows are in the window (a press below the window does nothing).
@@ -134,7 +134,7 @@ fn the_dash_list_ends_with_the_line_patterns_of_an_open_stencil() {
 #[test]
 #[ignore = "writes pictures of the pattern lists to PATTERN_DUMP, for a person to look at"]
 fn a_look_at_the_pattern_lists() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("PATTERN_DUMP").expect("PATTERN_DUMP names the folder to write to"));
     let _installed = patterns::install();
     for theme in ["light", "dark"] {

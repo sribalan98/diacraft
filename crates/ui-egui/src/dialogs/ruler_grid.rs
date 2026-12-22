@@ -1,20 +1,16 @@
 //! The Ruler & Grid dialog: View > Show's launcher (`RulerAndGridDialog`).
 //!
-//! **What the specification gives** (and the census row of R259): a dialog titled "Ruler & Grid" whose fields, top to bottom, each have a Horizontal and a
-//! Vertical column: **Rulers**, Subdivisions (Fine, Normal or Coarse) and Ruler zero (a length); **Grid**, Grid spacing (Fine, Normal, Coarse or Fixed), Minimum
-//! spacing (a length) and Grid origin (a length); then OK and Cancel. The number boxes carry the drawing's units (and "mm"): a length is shown
-//! in the page's drawing unit, and a number typed with no unit is in it. The dialog has **no help button**: the window has no help to open yet (`zoom_dialog.rs` says
-//! the same).
-//!
-//! **It opens with the page's values** (Fine and 0 in a blank drawing, a page that holds no cell; the Normal, from the cells'
-//! reference pages, is what observed not to be the case). **Nothing is sent until OK**, and OK sends one `page.ruler_grid` with the fields that
-//! were changed and nothing else: a choice taken and given back, and a box whose text is as it opened, send nothing, so a length the box shows rounded is never
-//! written back rounded, and a density no list names (10, 20) stays while its field is not touched. A dialog that changed nothing closes and writes nothing. Cancel
-//! and Escape change nothing; Enter is OK while no box has the keyboard.
-//!
-//! **A value out of range is refused in words, and the dialog stays open:** a text that is no length (the words of `measure.rs`), a Minimum spacing below 0, a fixed
-//! grid with a Minimum spacing of 0, and a length too large; the range is the engine's own rule (`draw::ruler_grid::check`), which the
-//! command applies again.
+//! Each field has a Horizontal and a Vertical column: Rulers, with Subdivisions and Ruler zero, and Grid, with Grid spacing, Minimum spacing and Grid
+//! origin. A length is shown in the page's drawing unit, and a number typed with no unit is in it. It opens with the page's values (Fine
+//! and 0 in a blank drawing, a page that holds no cell, not the Normal). Nothing is sent until OK, which sends one
+//! `page.ruler_grid` with the fields that were changed and nothing else; Cancel and Escape change nothing. A value out of range is refused in words
+//! with the dialog left open: a text that is no length, a Minimum spacing below 0, a fixed grid with a Minimum spacing of 0 and a length
+//! too large, by the engine's own rule (`draw::ruler_grid::check`), which the command applies again. `docs/commands/page.md`, "Ruler & Grid", gives
+//! the rules.
+
+mod axis_draft;
+
+use axis_draft::AxisDraft;
 
 use diacraft_engine::EngineError;
 use diacraft_engine::draw::ruler_grid::{self, AxisChange, GridKind, LengthField, RulerGrid, Subdivisions};
@@ -24,8 +20,8 @@ use egui::{Context, Id, Key, Modifiers, Rect, RichText, Ui, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::measure::{length_text, parse_length};
-use crate::theme::{self, Tokens, size};
+use crate::panes::measure::parse_length;
+use crate::window::theme::{self, Tokens, size};
 
 /// The most characters a length box takes: a length with its unit, or a short sum, and a longer text is no length the dialog could use.
 const FIELD_CHARS: usize = 32;
@@ -37,18 +33,8 @@ const COLUMN_LEAST: f32 = 64.0;
 /// The room the captions' column and the spaces take beside the two columns of boxes, in points.
 const CAPTIONS_W: f32 = 150.0;
 
-/// One axis of the dialog: what each field holds.
-#[derive(Clone, Debug, PartialEq)]
-struct AxisDraft {
-    grid: GridKind,
-    min_spacing: String,
-    grid_origin: String,
-    subdivisions: Subdivisions,
-    ruler_zero: String,
-}
-
 /// The Ruler & Grid dialog while it is open: the page it opened on, the unit its lengths are shown in, what it opened with and what it holds now.
-pub struct RulerGridDialog {
+pub(crate) struct RulerGridDialog {
     page: u32,
     unit: Unit,
     /// Drawing inches to a paper inch on the page (`draw::units_per_inch`): the command takes paper inches.
@@ -61,7 +47,9 @@ pub struct RulerGridDialog {
 }
 
 impl RulerGridDialog {
-    /// What the person changed on one axis, lengths in drawing inches; `Err` holds the words that refuse a text that is no length.
+    /// What the person changed on one axis, lengths in drawing inches; `Err` holds the words that refuse a text that is no length. A choice taken and
+    /// given back, and a box whose text is as it opened, are no change: a length the box shows rounded is never written back rounded, and a density no
+    /// list names (10, 20) stays while its field is not touched.
     fn change(&self, vertical: bool) -> Result<AxisChange, String> {
         let index = usize::from(vertical);
         let (Some(start), Some(now)) = (self.start.get(index), self.draft.get(index)) else { return Ok(AxisChange::default()) };
@@ -84,7 +72,7 @@ impl RulerGridDialog {
 
 impl DiacraftApp {
     /// The Ruler & Grid dialog as tests and agents see it: `null` while it is closed, else what each field of each axis holds, the unit and the words of a refusal.
-    pub fn ruler_grid_state(&self) -> Value {
+    pub(crate) fn ruler_grid_state(&self) -> Value {
         match self.ui.ruler_grid.as_ref() {
             None => Value::Null,
             Some(d) => json!({
@@ -191,7 +179,7 @@ impl DiacraftApp {
                 ui.add_space(4.0);
             }
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "ruler_grid", None);
+                crate::window::widgets::dialog_help(ui, "ruler_grid", None);
                 for (label, key, primary) in [("OK", "rulergrid.ok", true), ("Cancel", "rulergrid.cancel", false)] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect, true));
@@ -201,7 +189,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -209,7 +197,7 @@ impl DiacraftApp {
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                 cancel = true;
             }
-            if !typing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+            if !typing && crate::window::widgets::take_default_enter(ctx) {
                 ok = true;
             }
         }
@@ -241,10 +229,6 @@ fn axis_word(vertical: bool) -> &'static str {
     if vertical { "y" } else { "x" }
 }
 
-impl AxisDraft {
-    fn of(a: &ruler_grid::AxisSettings, unit: Unit) -> AxisDraft {
-    fn json(&self) -> Value {
-    fn text(&self, field: LengthField) -> &str {
 /// The parameters of `page.ruler_grid` for one axis's change, lengths in paper inches.
 fn axis_params(map: &mut Map<String, Value>, axis: &str, change: &AxisChange, k: f64) {
     let k = if k.is_finite() && k > 0.0 { k } else { 1.0 };
@@ -340,7 +324,5 @@ fn length_row(ui: &mut Ui, t: &Tokens, field: LengthField, d: &mut RulerGridDial
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/dialogs/ruler_grid/tests.rs"]
+mod tests;

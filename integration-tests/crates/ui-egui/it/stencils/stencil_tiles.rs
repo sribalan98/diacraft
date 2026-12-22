@@ -15,8 +15,8 @@ use egui::epaint::{ClippedPrimitive, Primitive};
 use egui::{Pos2, Rect, pos2, vec2};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, edit_window_with};
-use crate::stencil_files::{open_from_the_flyout, window as stencil_window};
+use crate::edit::text::editing::{edit_window, edit_window_with};
+use crate::stencils::stencil_files::{open_from_the_flyout, window as stencil_window};
 use crate::support::{Rest, TempDir, Window, elements_named, run_command};
 
 /// The content type of a stencil.
@@ -533,7 +533,7 @@ fn the_marks_of_a_dashed_connector_are_whole() {
 #[test]
 fn the_data_flow_tile_is_as_before() {
     let _legacy = diacraft_engine::stencil::synthetic::legacy::install();
-    // The first batch's level Data Flow, a test-only legacy master slants the shipped one: the tile it had.
+    // The first batch's level Data Flow, a test-only legacy master, since the shipped one is slanted: the tile it had.
     let flow = json!({"id": "legacy.gane-sarson.data-flow", "name": "Data Flow", "width": 1.5, "height": 0.0, "one_d": true, "ends": {"begin": 0, "end": 4, "pattern": 1}});
     let legacy = diacraft_engine::stencil::synthetic::legacy::master("legacy.gane-sarson.data-flow").unwrap();
     assert_eq!((legacy.width, legacy.height), (1.5, 0.0), "what the engine says of the Data Flow");
@@ -738,7 +738,7 @@ fn a_look_at_every_mark_and_every_pattern() {
     }
 }
 
-/// A stencil file of the masters this task draws tiles for, written to `Tiles.vssx` in the folder `STENCIL_TILES_DUMP` names: for the app to open, and a person to look at its
+/// A stencil file of six masters, written to `Tiles.vssx` in the folder `STENCIL_TILES_DUMP` names: for the app to open, and a person to look at its
 /// tiles. A zigzag and a hook (one-dimensional), a group of two boxes, a group in a group, a group set to select the group only, and a box for company.
 #[test]
 #[ignore = "writes Tiles.vssx to STENCIL_TILES_DUMP, for a person to look at"]

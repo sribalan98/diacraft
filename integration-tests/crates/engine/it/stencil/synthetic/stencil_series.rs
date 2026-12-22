@@ -9,7 +9,7 @@ use diacraft_engine::stencil::synthetic::{self, HIGH_FAMILIES};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::stencil_open::{Dir, box_cells};
+use crate::stencil::store::stencil_open::{Dir, box_cells};
 use crate::{check_session, run};
 
 /// The identity of each fixture master: the series 255, 256 and 65,535 in the order of [`HIGH_FAMILIES`], each with the ordinals 1 and 2.
@@ -41,6 +41,7 @@ fn identities(s: &Session) -> Vec<(String, String)> {
 }
 
 /// Drops every fixture master twice on the first page, at places of its own.
+#[expect(clippy::cast_precision_loss, reason = "the six fixture masters are exact in f64")]
 fn drop_each_twice(s: &mut Session) {
     let page = s.document().unwrap().pages.get(0).unwrap().id;
     for (at, (family, master)) in fixtures().into_iter().enumerate() {
@@ -51,7 +52,7 @@ fn drop_each_twice(s: &mut Session) {
     }
 }
 
-/// The `BaseID`s of [`identities`]: a master's identity (its `UniqueID` is a GUID of its own `stencil/unique.rs`).
+/// The `BaseID`s of [`identities`]: a master's identity (its `UniqueID` is a GUID of its own, `stencil/model/unique.rs`).
 fn bases(identities: &[(String, String)]) -> Vec<&str> {
     identities.iter().map(|(_, base)| base.as_str()).collect()
 }
@@ -105,8 +106,9 @@ fn a_drawing_with_masters_of_a_high_series_and_no_list_opens_their_stencils() {
 }
 
 /// Drawings of earlier builds hold the identities as text; a drop of the same master finds the drawing's own and adds none. A master renewed (Data
-/// and the UML Actor here) writes a new identity and keeps none of before, so a drop of it adds the new master and leaves the drawing's own.
+/// and the UML Actor here) writes a new identity and keeps none of the old, so a drop of it adds the new master and leaves the drawing's own.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the four fixture identities are exact in f64")]
 fn a_drawing_with_the_identities_of_before_gets_no_second_master() {
     let held = [
         ("rectangle", "{D1AC0001-0000-4000-8000-000000000001}"),
@@ -141,7 +143,7 @@ fn a_drawing_with_the_identities_of_before_gets_no_second_master() {
     let with_renewed = identities(&s);
     assert_eq!(with_renewed[..before.len()], before[..], "the masters of before are unchanged");
     assert_eq!(bases(&with_renewed[before.len()..]), renewed.map(|(_, guid)| guid), "one new master for each renewed one, and none for the rest");
-    // Basic Shapes' Rectangle has an identity for each units now: the drawing's master of before stays as it was, with the shapes it drew, and a drop adds the page's own.
+    // Basic Shapes' Rectangle has an identity for each unit system: the drawing's master of before stays as it was, with the shapes it drew, and a drop adds the page's own.
     run(&mut s, "shape.drop", json!({ "master": "rectangle", "page": page, "x": 2.0, "y": 6.0 }));
     let after = identities(&s);
     assert_eq!(after[..with_renewed.len()], with_renewed[..], "the masters of before are unchanged");

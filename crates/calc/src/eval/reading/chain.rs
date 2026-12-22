@@ -1,27 +1,19 @@
 //! The cells that follow a call that answers for the shape: **the one question a reader of cells asks of a cell**.
 //!
-//! A cell an instance inherits holds, as its value, what the sheet that holds the formula came to: the master's cache. Where the formula calls a function whose answer is the
-//! shape's (`diacraft_doc::INSTANCE_ANSWERED_CALLS`), that cache is not the instance's answer, and a reader works the cell out on the instance
-//! (`diacraft_doc::Resolved::inherits_instance_cache`). **A cell that reads such a cell is no different**: its cache was made from the master's answer, so it is worked out on
-//! the instance as well, however long the chain of cells between the two, on the same shape or on another shape of the same instance (a member that names its group by
-//! `Sheet.N` reads the instance's group). A gauge's text and needle read a number that reads `DOCLASTSAVE()`: they show the number of the day, and not the
-//! number of the day the master was saved.
-//!
-//! The chain stops at a cell that holds a value of its own: that is what the file holds, and where the shape's own value is, a recalculation put it (the drop holds the answers it
-//! worked out as the instance's own cells, the owner's ruling of 2026-12-09 on where a drop holds its answers). It stops too at a cell with no formula. `THEMEVAL` starts no chain: it answers only where the
-//! shape selects a theme, and the cells that read a themed cell are written when the theme is applied.
-//!
-//! **One rule for all readers.** The renderer's reading, the engine's readers of values, the ShapeSheet, Shape Data and the exports ask [`Evaluator::needs_working_out`] and work
-//! the cell out as [`Evaluator::evaluate_worked_out`] says; the cells that working out reads are read as the reader would read them ([`Evaluator::read_as_worked`]).
-//!
-//! **The cost.** A cell is asked once for each context: the answer is kept ([`crate::EvalCtx`]), the walk follows only the cells the formulas name (the facts of each formula are
-//! found once) and takes a step for each cell it goes through, with an explicit stack, and it ends at [`MAX_CHAIN`] cells.
+//! A cell an instance inherits holds the master's cache as its value. Where the formula calls a function whose answer is the shape's
+//! (`diacraft_doc::INSTANCE_ANSWERED_CALLS`), that cache is not the instance's answer, and a reader works the cell out on the instance
+//! (`diacraft_doc::Resolved::inherits_instance_cache`). **A cell that reads such a cell is no different**, however long the chain between the two, on the same
+//! shape or another shape of the same instance: a gauge's needle that reads a number that reads `DOCLASTSAVE()` shows the drawing's
+//! date, not the date the master was saved. The chain stops at a cell that holds a value of its own (where a recalculation or a drop put the shape's own answer)
+//! and at a cell with no formula; `THEMEVAL` starts none, for the cells that read a themed cell are written when the theme is applied. Every reader of cells asks
+//! [`Evaluator::needs_working_out`] and works the cell out as [`Evaluator::evaluate_worked_out`] says ([`Evaluator::read_as_worked`]). A cell is asked once for
+//! each context ([`crate::EvalCtx`]), a step for each cell the walk goes through, with an explicit stack, up to [`MAX_CHAIN`] cells.
 
 use std::collections::{HashMap, HashSet};
 
 use diacraft_doc::{CellAddr, Document, FormulaSlot, INSTANCE_ANSWERED_CALLS, Resolved, Resolver, ShapeRef, SheetRef};
 
-use crate::cells::CellKey;
+use crate::eval::reading::cells::CellKey;
 use crate::eval::{CellAddress, EvalCtx, Evaluator};
 use crate::recalc::for_each_formula_cell;
 use crate::rules::KEY_BYTES;
@@ -124,13 +116,14 @@ impl Evaluator<'_, '_> {
     }
 }
 
-/// **The cells of a new instance that follow the drawing, to be worked out when it is dropped** (the owner's ruling of 2026-12-09 on where a
-/// drop holds its answers): the cells of the instance `at` and of every shape below it whose formula, found on its master shape, calls a function that answers for the shape other than
-/// `THEMEVAL` (`DOCLASTSAVE`, `CONTAINERSHEETREF`). A commit of these cells works them out and what reads them, through any chain, and gives the instance its own cell (`F` `Inh`, the new
-/// `V`) where the answer differs from its master's cache, as a file that was saved after the drop holds it.
+/// **The cells of a new instance that follow the drawing, to be worked out when it is dropped** (where a drop
+/// holds its answers): the cells of the instance `at` and of every shape below it whose formula, found on its master shape, calls a function that
+/// answers for the shape other than `THEMEVAL` (`DOCLASTSAVE`, `CONTAINERSHEETREF`). A commit of these cells works them out and what reads them,
+/// through any chain, and gives the instance its own cell (`F` `Inh`, the new `V`) where the answer differs from its master's cache, as a file that
+/// was saved after the drop holds it.
 ///
-/// **The work is bounded as a whole**: each shape looked at and each cell of a master shape looked at is a unit of [`MAX_ANSWERING_WORK`], the cells of a master shape are looked at once
-/// however many shapes share it, and the walk ends when the units are spent or [`MAX_ANSWERING`] cells are named.
+/// **The work is bounded as a whole**: each shape looked at and each cell of a master shape looked at is a unit of `MAX_ANSWERING_WORK`, the cells of a master shape are looked at once
+/// however many shapes share it, and the walk ends when the units are spent or `MAX_ANSWERING` cells are named.
 pub fn answering_cells(doc: &Document, at: &ShapeRef) -> Vec<(SheetRef, CellAddr)> {
     let res = Resolver::new(doc);
     let mut out: Vec<(SheetRef, CellAddr)> = Vec::new();

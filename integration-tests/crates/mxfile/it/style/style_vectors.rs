@@ -1,10 +1,10 @@
 //! The vectors of the style specification, each test named after the vector or the rule it holds the reader to.
 //!
-//! This file has one section for each task that tests what a style or a label says: the first is the (S-R1 to S-R9, S-R17 to S-R23, of the style
-//! spec), as the module `style_strings`, and the second is the (S-R25 and S-R26 of it: the labels), as the module `label`. Every input is a string a test
+//! This file has one section for each part it tests: the first is the style strings (S-R1 to S-R9, S-R17 to S-R23, of the style
+//! spec), as the module `style_strings`, and the second the labels (S-R25 and S-R26 of it), as the module `label`. Every input is a string a test
 //! writes by hand from the spec.
 
-// =====: style strings =============================================================================================================================
+// ===== style strings =============================================================================================================================
 
 mod style_strings {
     use std::sync::Arc;
@@ -51,6 +51,73 @@ mod style_strings {
 
     const BAD: &str = "drawio_style_bad_value";
     const IGNORED: &str = "drawio_style_keys_ignored";
+
+    const VECTORS: &str = include_str!("style_vectors.tsv");
+
+    fn number_cases(case: &str) -> Vec<(String, Option<f64>)> {
+        diacraft_testkit_base::tsv::rows(VECTORS)
+            .into_iter()
+            .filter(|r| r.get("case") == case)
+            .map(|r| (r.get("text").to_owned(), r.option("number").map(|_| r.f64("number"))))
+            .collect()
+    }
+
+    fn flag_cases(case: &str) -> Vec<(String, bool)> {
+        diacraft_testkit_base::tsv::rows(VECTORS)
+            .into_iter()
+            .filter(|r| r.get("case") == case)
+            .map(|r| (r.get("text").to_owned(), r.bool("flag")))
+            .collect()
+    }
+
+    fn font_style_cases(case: &str) -> Vec<(String, (bool, bool, bool, bool))> {
+        diacraft_testkit_base::tsv::rows(VECTORS)
+            .into_iter()
+            .filter(|r| r.get("case") == case)
+            .map(|r| (r.get("text").to_owned(), (r.bool("bold"), r.bool("italic"), r.bool("underline"), r.bool("strike"))))
+            .collect()
+    }
+
+    fn named_styles() -> Vec<(String, String)> {
+        diacraft_testkit_base::tsv::rows(VECTORS)
+            .into_iter()
+            .filter(|r| r.get("case") == "s_r8_every_named_style_adds_what_the_table_says")
+            .map(|r| (r.get("name").to_owned(), r.get("expected").to_owned()))
+            .collect()
+    }
+
+    fn named_colours() -> Vec<(String, String, String, String)> {
+        diacraft_testkit_base::tsv::rows(VECTORS)
+            .into_iter()
+            .filter(|r| r.get("case") == "s_r8_every_named_style_adds_what_the_table_says_colours")
+            .map(|r| (r.get("name").to_owned(), r.get("fill").to_owned(), r.get("gradient").to_owned(), r.get("stroke").to_owned()))
+            .collect()
+    }
+
+    fn fill_cases(case: &str) -> Vec<(String, Option<Spec>)> {
+        diacraft_testkit_base::tsv::rows(VECTORS)
+            .into_iter()
+            .filter(|r| r.get("case") == case)
+            .map(|r| {
+                let want = match r.get("kind") {
+                    "colour" => Some(Spec::Colour(Colour {
+                        r: u8::try_from(r.i64("r")).unwrap(),
+                        g: u8::try_from(r.i64("g")).unwrap(),
+                        b: u8::try_from(r.i64("b")).unwrap(),
+                        a: u8::try_from(r.i64("a")).unwrap(),
+                    })),
+                    "default" => Some(Spec::Default),
+                    "inherit" => Some(Spec::Inherit),
+                    "fill" => Some(Spec::Fill),
+                    "stroke" => Some(Spec::Stroke),
+                    "parentFill" => Some(Spec::ParentFill),
+                    "parentStroke" => Some(Spec::ParentStroke),
+                    other => panic!("style_vectors.tsv: unknown colour kind {other:?}"),
+                };
+                (r.get("text").to_owned(), want)
+            })
+            .collect()
+    }
 
     fn rgb(r: u8, g: u8, b: u8) -> Colour {
         Colour::rgb(r, g, b)
@@ -257,66 +324,8 @@ mod style_strings {
     #[test]
     fn s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text() {
         let big = 10_000_000.0;
-        for (text, want) in [
-            ("12", Some(12.0)),
-            ("0", Some(0.0)),
-            ("-0", Some(0.0)),
-            ("1e3", Some(1000.0)),
-            ("1E3", Some(1000.0)),
-            ("1e+3", Some(1000.0)),
-            ("1e-2", Some(0.01)),
-            (" 2", Some(2.0)),
-            ("2 ", Some(2.0)),
-            ("\t2\n", Some(2.0)),
-            ("+3", Some(3.0)),
-            (".5", Some(0.5)),
-            ("5.", Some(5.0)),
-            ("+.5e1", Some(5.0)),
-            ("-12.25", Some(-12.25)),
-            ("0.000", Some(0.0)),
-            ("007", Some(7.0)),
-            ("10000000", Some(big)),
-            ("-10000000", Some(-big)),
-            ("1e7", Some(big)),
-            ("0x2", None),
-            ("0X2", None),
-            ("0x", None),
-            ("0b11", None),
-            ("0o7", None),
-            ("1e", None),
-            ("1e+", None),
-            ("e5", None),
-            (".", None),
-            ("+", None),
-            ("-", None),
-            ("--1", None),
-            ("+-1", None),
-            ("1.2.3", None),
-            ("1,5", None),
-            ("1 2", None),
-            ("1_000", None),
-            ("Infinity", None),
-            ("-Infinity", None),
-            ("NaN", None),
-            ("inf", None),
-            ("nan", None),
-            ("1e999", None),
-            ("-1e999", None),
-            ("10000001", None),
-            ("-10000001", None),
-            ("1e8", None),
-            ("1e308", None),
-            ("99999999999999999999999999999999", None),
-            ("\u{ff11}", None),
-            ("\u{661}", None),
-            ("", None),
-            ("   ", None),
-            ("abc", None),
-            ("1px", None),
-            ("12%", None),
-            ("true", None),
-        ] {
-            assert_eq!(parse_number(text, big), want, "{text:?}");
+        for (text, want) in number_cases("s_r5_a_number_is_a_finite_decimal_and_everything_else_is_text") {
+            assert_eq!(parse_number(&text, big), want, "{text:?}");
         }
         // The bound is the caller's, and a decimal is a decimal without one.
         assert_eq!(parse_number("100", 50.0), None);
@@ -332,16 +341,7 @@ mod style_strings {
     #[test]
     fn s_r5_a_number_is_a_number_through_a_style_and_a_text_is_a_bad_value() {
         let mut run = Run::new();
-        for (text, want) in [
-            ("0x2", None),
-            ("1e3", Some(1000.0)),
-            ("-0", Some(0.0)),
-            (" 2", Some(2.0)),
-            ("2", Some(2.0)),
-            ("Infinity", None),
-            ("NaN", None),
-            ("1e999", None),
-        ] {
+        for (text, want) in number_cases("s_r5_a_number_is_a_number_through_a_style_and_a_text_is_a_bad_value") {
             let style = run.shape(&format!(";rotation={text}"));
             assert_eq!(style.get(Key::Rotation), want.map(Value::Num), "{text:?}");
             assert_eq!(style.rotation(), want.unwrap_or(0.0), "{text:?}");
@@ -351,27 +351,8 @@ mod style_strings {
 
     #[test]
     fn s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else() {
-        for (text, on) in [
-            ("1", true),
-            ("2", true),
-            ("-1", true),
-            ("0.5", true),
-            ("1e300", true),
-            ("true", true),
-            ("0", false),
-            ("-0", false),
-            ("0.0", false),
-            ("0e5", false),
-            ("false", false),
-            ("yes", false),
-            ("TRUE", false),
-            ("True", false),
-            ("true ", false),
-            ("", false),
-            ("1e999", false),
-            ("0x1", false),
-        ] {
-            assert_eq!(parse_flag(text), on, "{text:?}");
+        for (text, on) in flag_cases("s_r5_a_flag_is_on_for_a_number_but_zero_and_for_true_and_off_for_all_else") {
+            assert_eq!(parse_flag(&text), on, "{text:?}");
         }
         let mut run = Run::new();
         for (text, on) in [("1", true), ("0", false), ("true", true), ("yes", false), ("", false), ("2", true)] {
@@ -542,15 +523,7 @@ mod style_strings {
             assert_eq!(font_style_bits(v), (v & 1 == 1, v & 2 == 2, v & 4 == 4, v & 8 == 8));
         }
         let mut run = Run::new();
-        for (text, want) in [
-            ("0", (false, false, false, false)),
-            ("1", (true, false, false, false)),
-            ("5", (true, false, true, false)),
-            ("15", (true, true, true, true)),
-            ("1.9", (true, false, false, false)),
-            ("-1", (false, false, false, false)),
-            ("16", (false, false, false, false)),
-        ] {
+        for (text, want) in font_style_cases("s_r22_the_font_style_bits_are_one_two_four_and_eight_whatever_the_others_are") {
             let s = run.shape(&format!("fontStyle={text}")).font_style();
             assert_eq!((s.bold, s.italic, s.underline, s.strike), want, "{text}");
         }
@@ -603,47 +576,14 @@ mod style_strings {
     // ---------------------------------------------------------------------------------------------------------------------------------------- named styles
 
     /// What each named style leaves in a style that starts from nothing (a leading `;`), written from the table of S-R8: a key that a `none` takes away is not there.
-    const NAMED: &[(&str, &str)] = &[
-        ("text", "align=left;verticalAlign=top"),
-        ("edgeLabel", "align=left;fontSize=11;labelBackgroundColor=default;verticalAlign=top"),
-        ("label", "align=left;fontStyle=1;imageHeight=42;imageWidth=42;rounded=1;spacing=2;spacingLeft=52;verticalAlign=middle"),
-        (
-            "icon",
-            "align=center;fontStyle=0;imageAlign=center;imageHeight=48;imageWidth=48;labelBackgroundColor=default;rounded=1;spacing=0;spacingLeft=0;spacingTop=6;verticalAlign=top;verticalLabelPosition=bottom",
-        ),
-        ("swimlane", "fontSize=12;fontStyle=1;shape=swimlane;startSize=23"),
-        ("group", "verticalAlign=top"),
-        ("ellipse", "perimeter=ellipsePerimeter;shape=ellipse"),
-        ("rhombus", "perimeter=rhombusPerimeter;shape=rhombus"),
-        ("triangle", "perimeter=trianglePerimeter;shape=triangle"),
-        ("line", "labelBackgroundColor=default;shape=line;spacingTop=8;strokeWidth=4;verticalAlign=top"),
-        ("image", "labelBackgroundColor=default;shape=image;verticalAlign=top;verticalLabelPosition=bottom"),
-        ("roundImage", "labelBackgroundColor=default;perimeter=ellipsePerimeter;shape=image;verticalAlign=top;verticalLabelPosition=bottom"),
-        ("rhombusImage", "labelBackgroundColor=default;perimeter=rhombusPerimeter;shape=image;verticalAlign=top;verticalLabelPosition=bottom"),
-        ("arrow", "fillColor=default;shape=arrow"),
-        ("fancy", "glass=1;shadow=1"),
-    ];
-
     /// The fill, the gradient and the stroke of the nine colours.
-    const COLOURS: &[(&str, &str, &str, &str)] = &[
-        ("gray", "#F5F5F5", "#B3B3B3", "#666666"),
-        ("blue", "#DAE8FC", "#7EA6E0", "#6C8EBF"),
-        ("green", "#D5E8D4", "#97D077", "#82B366"),
-        ("turquoise", "#D5E8D4", "#67AB9F", "#6A9153"),
-        ("yellow", "#FFF2CC", "#FFD966", "#D6B656"),
-        ("orange", "#FFCD28", "#FFA500", "#D79B00"),
-        ("red", "#F8CECC", "#EA6B66", "#B85450"),
-        ("pink", "#E6D0DE", "#B5739D", "#996185"),
-        ("purple", "#E1D5E7", "#8C6C9C", "#9673A6"),
-    ];
-
     #[test]
     fn s_r8_every_named_style_adds_what_the_table_says() {
         let mut run = Run::new();
-        for (name, want) in NAMED {
-            assert_eq!(render(&run.shape(&format!(";{name}"))), *want, "{name}");
+        for (name, want) in named_styles() {
+            assert_eq!(render(&run.shape(&format!(";{name}"))), want, "{name}");
         }
-        for (name, fill, gradient, stroke) in COLOURS {
+        for (name, fill, gradient, stroke) in named_colours() {
             let colours = format!("fillColor={fill};gradientColor={gradient};strokeColor={stroke}");
             let mut want: Vec<String> = colours.split(';').map(str::to_owned).chain(["glass=1".to_owned(), "shadow=1".to_owned()]).collect();
             want.sort();
@@ -727,58 +667,8 @@ mod style_strings {
 
     #[test]
     fn s_r17_every_form_of_a_colour() {
-        let c = |r, g, b, a| Some(Spec::Colour(Colour { r, g, b, a }));
-        for (text, want) in [
-            ("#f00", c(255, 0, 0, 255)),
-            ("#F00", c(255, 0, 0, 255)),
-            ("#ff0000", c(255, 0, 0, 255)),
-            ("#FF0000", c(255, 0, 0, 255)),
-            ("#123456", c(0x12, 0x34, 0x56, 255)),
-            ("#fff", c(255, 255, 255, 255)),
-            ("#abc", c(0xaa, 0xbb, 0xcc, 255)),
-            ("#ff000080", c(255, 0, 0, 0x80)),
-            ("#f008", c(255, 0, 0, 0x88)),
-            ("rgb(255, 0, 0)", c(255, 0, 0, 255)),
-            ("rgb(255,0,0)", c(255, 0, 0, 255)),
-            ("RGB(255 0 0)", c(255, 0, 0, 255)),
-            ("rgb( 1 , 2 , 3 )", c(1, 2, 3, 255)),
-            ("rgb(100%, 0%, 50%)", c(255, 0, 128, 255)),
-            ("rgb(300, -5, 0)", c(255, 0, 0, 255)),
-            ("rgb(1.4, 1.6, 0.5)", c(1, 2, 1, 255)),
-            ("rgba(255, 0, 0, 0.5)", c(255, 0, 0, 128)),
-            ("rgba(255, 0, 0, 50%)", c(255, 0, 0, 128)),
-            ("rgb(255 0 0 / 50%)", c(255, 0, 0, 128)),
-            ("rgba(0,0,0,2)", c(0, 0, 0, 255)),
-            ("rgba(0,0,0,-1)", c(0, 0, 0, 0)),
-            ("hsl(0, 100%, 50%)", c(255, 0, 0, 255)),
-            ("hsl(120, 100%, 50%)", c(0, 255, 0, 255)),
-            ("hsl(240deg 100% 50%)", c(0, 0, 255, 255)),
-            ("hsl(0.5turn, 100%, 50%)", c(0, 255, 255, 255)),
-            ("hsl(-120, 100%, 50%)", c(0, 0, 255, 255)),
-            ("hsl(480, 100%, 50%)", c(0, 255, 0, 255)),
-            ("hsl(0, 0%, 100%)", c(255, 255, 255, 255)),
-            ("hsl(0, 0%, 0%)", c(0, 0, 0, 255)),
-            ("hsla(0, 100%, 50%, 0.25)", c(255, 0, 0, 64)),
-            ("red", c(255, 0, 0, 255)),
-            ("Red", c(255, 0, 0, 255)),
-            ("RED", c(255, 0, 0, 255)),
-            ("cornflowerblue", c(100, 149, 237, 255)),
-            ("rebeccapurple", c(102, 51, 153, 255)),
-            ("transparent", c(0, 0, 0, 0)),
-            ("light-dark(#7EA6E0,#FF0000)", c(0x7E, 0xA6, 0xE0, 255)),
-            ("light-dark(rgb(1, 2, 3), rgb(4, 5, 6))", c(1, 2, 3, 255)),
-            ("light-dark( #fff , #000 )", c(255, 255, 255, 255)),
-            ("LIGHT-DARK(red,blue)", c(255, 0, 0, 255)),
-            ("light-dark(default,#000)", Some(Spec::Default)),
-            ("light-dark(inherit,#000)", Some(Spec::Inherit)),
-            ("default", Some(Spec::Default)),
-            ("inherit", Some(Spec::Inherit)),
-            ("fillColor", Some(Spec::Fill)),
-            ("strokeColor", Some(Spec::Stroke)),
-            ("parentFillColor", Some(Spec::ParentFill)),
-            ("parentStrokeColor", Some(Spec::ParentStroke)),
-        ] {
-            assert_eq!(fill_of(text), (want, 0), "{text:?}");
+        for (text, want) in fill_cases("s_r17_every_form_of_a_colour") {
+            assert_eq!(fill_of(&text), (want, 0), "{text:?}");
         }
         // The two forms the spec's V8 names.
         assert_eq!(fill_of("light-dark(#7EA6E0,#FF0000)").0, Some(Spec::Colour(hex("#7EA6E0"))));
@@ -918,7 +808,7 @@ mod style_strings {
             assert!(Key::from_name(name).is_some(), "{name} is a key the mapping spec reads");
         }
         // Beyond the table: the effects the model task counts, the stencil icons that M-KEEP keeps, the direction of a label's paragraphs (S-R40), the aspect that
-        // `LockAspect` is written as (S-R21) and the border that makes a connector's label cell a box (the owner's ruling of 2026-12-10).
+        // `LockAspect` is written as (S-R21) and the border that makes a connector's label cell a box.
         let extra: Vec<&str> = names.iter().copied().filter(|n| !table.contains(n)).collect();
         assert_eq!(extra, ["aspect", "comic", "glass", "grIcon", "labelBorderColor", "prIcon", "resIcon", "rough", "sketch", "textDirection"]);
         assert_eq!(Key::ALL.len(), 89 + 10);
@@ -973,7 +863,7 @@ mod style_strings {
         assert_eq!(noted.cases.last().map(String::as_str), Some("k05 6"));
     }
 
-    /// S-R38 as amended it, and the vector V21 of the mapping spec: the four effect keys are flags that the model task counts in
+    /// S-R38 as amended, and the vector V21 of the mapping spec: the four effect keys are flags that the model task counts in
     /// `drawio_effect_dropped`, and **no effect key is among the ignored keys**; a key that tunes `sketch` is.
     #[test]
     fn s_r38_an_effect_key_is_read_as_a_flag_and_is_not_an_ignored_key() {
@@ -1134,7 +1024,7 @@ mod style_strings {
     }
 }
 
-// =====: labels ====================================================================================================================================
+// ===== labels ====================================================================================================================================
 
 /// S-R25 and S-R26. The cell's own style (`html=1`, `fontSize`) is the next stage's: a label here is read with the defaults of a cell.
 mod label {
@@ -1142,7 +1032,7 @@ mod label {
     use diacraft_mxfile::html::{LINE_BREAK, Link, Rgb, Run, RunFmt, read_plain, warn};
     use diacraft_mxfile::{Limits, Reading};
 
-    use crate::label_table::{bold, count, fmt, html, italic, lines, plain, runs};
+    use crate::html::label_table::{bold, count, fmt, html, italic, lines, plain, runs};
 
     #[test]
     fn v10_a_label_of_tags_a_script_and_a_picture_keeps_its_text_and_formats_and_counts_the_picture() {

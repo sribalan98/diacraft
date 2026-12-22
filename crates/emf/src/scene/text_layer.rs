@@ -1,8 +1,32 @@
+//! A run of text as written, kept to be drawn again over a see-through fill, and what tells whether covers hide it.
+
+use std::sync::Arc;
+
+use craft_geom::FillRule;
+use craft_pathops::BoolOp;
+use kurbo::{BezPath, Point, Rect, Shape as _};
+
+use crate::scene::{Budget, ClipArea, Layer, MIN_AREA, NotCut, area_of, contains, finite, overlap, rectangle};
+use crate::text::Written;
+
+pub(super) struct TextLayer {
+    pub(super) written: Arc<Written>,
+    pub(super) bbox: Rect,
+    pub(super) clips: Vec<Arc<ClipArea>>,
+    /// Each piece's band, its corners in twips.
+    pub(super) bands: Vec<[Point; 4]>,
+    /// How many covers were kept before the run: those after them are its covers.
+    pub(super) first_cover: usize,
+    /// How many covers had been kept when it was last found not covered: with no new one the answer is the same.
+    pub(super) tested: usize,
+    /// Covered, and so for good: no cover is ever taken away.
+    pub(super) hidden: bool,
 }
 
 impl TextLayer {
     /// Whether the covers kept after the run was written hold every one of its bands, so that it cannot show (*Text a cover
     /// hides*). A run found covered stays hidden; one found not covered is tested again only once a cover has been kept since.
+    pub(super) fn covered(&mut self, layers: &mut [Layer], covers: &[usize], budget: &mut Budget) -> bool {
         if self.tested >= covers.len() {
             return false;
         }
@@ -65,3 +89,4 @@ fn band_covered(band: &[Point; 4], layers: &mut [Layer], over: &[usize], budget:
         left = rest;
     }
     false
+}

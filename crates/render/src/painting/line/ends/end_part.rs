@@ -1,3 +1,9 @@
+//! One shape of a DiaCraft line end, drawn and sized as [`CustomEnd`](crate::painting::line::ends::CustomEnd) is: its fill and outline, the colours it keeps (`None`: the line's), and the width and cap of its outline.
+
+use diacraft_color::Rgba;
+use kurbo::{Affine, BezPath};
+
+/// One shape of a DiaCraft line end, drawn and sized as [`CustomEnd`](crate::painting::line::ends::CustomEnd) is: its fill and outline, the colours it keeps (`None`: the line's), and the width and cap of its outline.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct EndPart {
     pub fill: BezPath,
@@ -17,4 +23,3 @@ impl EndPart {
         EndPart { fill: scale * self.fill.clone(), stroke: scale * self.stroke.clone(), width: factor * self.width, ..self.clone() }
     }
 }
-

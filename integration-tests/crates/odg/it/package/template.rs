@@ -15,10 +15,13 @@ use diacraft_odg::{
 };
 use proptest::prelude::*;
 
-use crate::build::{DRAWING, TEMPLATE, package, with_manifest, write};
-use crate::drawing::{Drawing, close, cm, settings, without_package};
-use crate::read_families::{libreoffice, openoffice};
-use crate::write_core::{Open, PNG, Saver, compare, drawing_of, echo, echo_says_edited, full_meta, move_by, open_bytes, part, part_bytes};
+use crate::read::custom::read_families::{libreoffice, openoffice};
+use crate::support::build::{DRAWING, TEMPLATE, package, with_manifest, write};
+use crate::support::drawing::{Drawing, close, cm, settings, without_package};
+use crate::write::plan::write_core::{
+    Open, PNG, Saver, compare, drawing_of, echo, echo_says_edited, full_meta, move_by, open_bytes, part, part_bytes,
+};
+
 /// The cases that change the media type: what each is called, the kind the package is, the kind it is saved as, and whether the model is edited.
 const CASES: &[(&str, Variant, Variant, bool)] = &[
     ("a template saved as a drawing, unedited", Variant::Template, Variant::Drawing, false),
@@ -535,9 +538,9 @@ fn mimetype_second(mut entries: Vec<(String, Vec<u8>)>, media: &str) -> Vec<u8> 
     write(None, &entries)
 }
 
-/// Census: a save that asks for a kind always states it, even for a model that is not edited, so that the two statements
-/// agree. The census file whose root row says drawing and whose `mimetype` says template reads as a drawing, and a save that asked for a drawing
-/// copied it with the template's `mimetype`.
+/// A save that asks for a kind always states it, even for a model that is not edited, so that the two statements
+/// agree. A file whose root row says drawing and whose `mimetype` says template reads as a drawing, and a save that asks for a drawing would
+/// otherwise copy it with the template's `mimetype`.
 #[test]
 fn a_save_that_asks_for_the_kind_the_package_says_writes_a_mimetype_as_asks_even_unedited() {
     let mut signed = parts();
@@ -582,15 +585,16 @@ fn a_save_that_asks_for_the_kind_the_package_says_writes_a_mimetype_as_asks_even
     }
 }
 
-/// Census: a manifest flagged with a data descriptor, as streaming writers write it (the local header states no checksum and no sizes, and the
+/// A manifest flagged with a data descriptor, as streaming writers write it (the local header states no checksum and no sizes, and the
 /// 16 bytes after the data do). A save that changes the entry writes it under headers that state both and no descriptor, and the comparison does not call
 /// the bit a change of the header: 16 of 19 real templates carry one.
 fn template_with_a_descriptor() -> Vec<u8> {
-    use crate::zipbuild::{Item, build};
+    use crate::support::zipbuild::{Item, build};
+    use crate::support::{item_deflated, item_stored};
     let entries: Vec<(String, Vec<u8>)> = with_manifest(TEMPLATE, parts().files()).into_iter().filter(|(name, _)| !name.ends_with('/')).collect();
-    let mut items = vec![Item::stored("mimetype", TEMPLATE.as_bytes())];
+    let mut items = vec![item_stored("mimetype", TEMPLATE.as_bytes())];
     for (name, data) in &entries {
-        let item = if name.ends_with(".png") { Item::stored(name, data) } else { Item::deflated(name, data) };
+        let item = if name.ends_with(".png") { item_stored(name, data) } else { item_deflated(name, data) };
         items.push(if name == MANIFEST_PATH {
             let mut descriptor = 0x0807_4B50u32.to_le_bytes().to_vec();
             descriptor.extend_from_slice(&item.crc.to_le_bytes());
@@ -641,6 +645,9 @@ fn a_manifest_with_a_data_descriptor_is_written_without_one_and_that_is_no_chang
 
 #[test]
 fn the_root_row_is_edited_in_the_quotes_prefix_order_and_spelling_the_file_wrote_it() {
+    let cases = cases();
+    for (what, manifest, written) in cases {
+        let mut entries = Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm")).files();
         entries.push((MANIFEST_PATH.to_owned(), manifest.clone().into_bytes()));
         let bytes = write(Some(TEMPLATE), &entries);
         let o = open_bytes(bytes);
@@ -663,6 +670,10 @@ fn the_root_row_is_edited_in_the_quotes_prefix_order_and_spelling_the_file_wrote
         assert!(text.contains("Thumbnails/thumbnail.png") && text.contains("meta.xml"), "{what}: the rows an edit adds: {text}");
         assert_eq!(sniff(&saved.bytes), Some(Variant::Drawing), "{what}");
     }
+}
+
+/// The manifests of the cases the root row's edit runs over: what the case is, the manifest, and the root row's media type as written there.
+fn cases() -> Vec<(&'static str, String, String)> {
     let uri = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
     let rows = |p: &str, q: char, order: bool| -> String {
         let row = |path: &str, media: &str| {
@@ -677,7 +688,7 @@ fn the_root_row_is_edited_in_the_quotes_prefix_order_and_spelling_the_file_wrote
     let root = |p: &str, q: char, media: &str| format!("\t<{p}file-entry {p}media-type={q}{media}{q} {p}full-path={q}/{q}/>\n");
     let reference = TEMPLATE.replace('-', "&#45;");
     // (what, the manifest, the root row's text of the media type as written there)
-    let cases: Vec<(&str, String, String)> = vec![
+    vec![
         (
             "single quotes, attributes in another order, a document type",
             format!(
@@ -740,9 +751,7 @@ fn the_root_row_is_edited_in_the_quotes_prefix_order_and_spelling_the_file_wrote
             ),
             format!("\"{TEMPLATE}\""),
         ),
-    ];
-    for (what, manifest, written) in cases {
-        let mut entries = Drawing::a4().page(&crate::write_core::custom("s1", "1cm")).files();
+    ]
 }
 
 /// The archive with the first entry's modification time and date set in both its headers: the first local header, and the first row of the directory.
@@ -856,7 +865,6 @@ fn a_change_of_media_type_costs_one_pass_over_the_manifest_and_one_edit() {
     // The bytes copied are the entries' compressed bytes, a fixed part and a little for each row.
     assert!(b.bytes_copied > a.bytes_copied && b.bytes_copied < 5 * a.bytes_copied, "{} and {}", a.bytes_copied, b.bytes_copied);
 }
-
 
 /// Saves what `bytes` reads as, edited or not, asking for `asked`: a package that holds what was asked and saves again as no edit, or a known
 /// class.

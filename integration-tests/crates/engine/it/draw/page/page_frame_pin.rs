@@ -9,8 +9,8 @@ use diacraft_engine::snap::{DropMaster, drop_preview};
 use diacraft_engine::stencil::find_master;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, id_of};
-use crate::stencil_open::Dir;
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::stencil::store::stencil_open::Dir;
 use crate::{blank_session, check_session, run};
 
 const FRAMES: [&str; 3] = ["title-blocks.frame", "title-blocks.zones-4", "title-blocks.zones-8"];
@@ -25,9 +25,9 @@ const PAGES: [(&str, Setup); 4] = [
 
 /// The page of a stencil file's drop: neither the A4 the built-in masters are made at nor the drawing's own page.
 const A3: Setup = &[("page.size", r#"{"preset":"a3"}"#)];
+
 /// The setup of a page, in the commands that make it.
 type Setup = &'static [(&'static str, &'static str)];
-
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1.0e-9

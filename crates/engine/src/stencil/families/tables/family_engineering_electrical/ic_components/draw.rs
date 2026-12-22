@@ -58,6 +58,7 @@ fn chip(c: &mut Cv, outline: bool) -> (f64, f64, f64, f64) {
 }
 
 /// The words of the pins inside the body: the first by the left side, the second by the right, the rest along the bottom.
+#[expect(clippy::cast_precision_loss, reason = "a chip's word list holds at most 24 words, exact in f64")]
 fn pin_words(c: &mut Cv, (x0, y0, x1, y1): (f64, f64, f64, f64)) {
     let words: Vec<&'static str> = c.ee.look.member_words.iter().flatten().copied().collect();
     let pt = pin_pt(c);
@@ -77,6 +78,7 @@ fn pin_words(c: &mut Cv, (x0, y0, x1, y1): (f64, f64, f64, f64)) {
 }
 
 /// A building block cell: its sides, closed at the top and the bottom as `top` and `bottom` say, a notch on a closed top, the cells' lines and its leads.
+#[expect(clippy::cast_precision_loss, reason = "a block has at most four cells and 24 words, exact in f64")]
 fn block(c: &mut Cv, top: bool, bottom: bool, cells: usize) {
     let (w, h) = (c.w, c.h);
     let pts: Vec<P> = (0..c.ee.facts.points.len()).map(|k| c.pt(k)).collect();
@@ -264,6 +266,7 @@ pub(in crate::stencil) fn m_8_bit_d_a_converter(c: &mut Cv) {
 }
 
 /// Switch marks inside a chip: `n` small open contacts in a column.
+#[expect(clippy::cast_precision_loss, reason = "a switch has at most four marks, exact in f64")]
 fn switch_marks(c: &mut Cv, (x0, y0, x1, y1): (f64, f64, f64, f64), n: usize) {
     let (cx, bh) = ((x0 + x1) / 2.0, y1 - y0);
     let s = (x1 - x0) * 0.12;

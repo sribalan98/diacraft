@@ -182,6 +182,8 @@ impl Drop for Dir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
 /// The manifest of `media` listing `names` (each with its media type).
 fn manifest(media: &str, names: &[(String, &str)]) -> String {
     let mut out = String::from(concat!(
@@ -267,8 +269,6 @@ pub fn rect_with_extras(name: &str, frame: (f64, f64, f64, f64)) -> String {
         "<ext:data ext:key=\"k\">v</ext:data></draw:custom-shape>",
         1,
     )
-}
-
 }
 
 /// The bytes of one part of a package, as text.

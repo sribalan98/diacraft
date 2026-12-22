@@ -1,18 +1,11 @@
-//! Kani proofs of group K2 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of the end record of the central directory and the plan read through it, the offsets every later read of an archive trusts:
+//! [`find_end_record`] for **every** file of 22, 26, 30 and 40 bytes and every file shorter than an end record, and [`locate`] for every file of 30
+//! bytes with an end record's signature at place 4 and for every number of one ZIP64 layout of 106 bytes. Each harness reads the bytes the APPNOTE's
+//! way (4.3.14 to 4.3.16), byte by byte at fixed places, so that what it states is not the parent's cursor said again, and compares bytes one by one,
+//! since a comparison of two slices is a `memcmp`, a loop of its own.
 //!
-//! The end record of the central directory and the plan read through it, the offsets every later read of an archive trusts:
-//! [`find_end_record`] for **every** file of 22, 26, 30 and 40 bytes and every file shorter than an end record, and [`locate`] for every file
-//! of 30 bytes with an end record's signature at place 4 and for every number of one ZIP64 layout of 106 bytes. Each harness reads the bytes
-//! the APPNOTE's way (4.3.14 to 4.3.16), byte by byte at fixed places, so that what it states is not the parent's cursor said again; and it
-//! compares bytes one by one, since a comparison of two slices is a `memcmp`, a loop of its own.
-//!
-//! The harnesses of [`locate`] work out what they cover with a `matches!` before the first cover. With a `matches!` of one plan in two covers, the compiler copies the
-//! first cover, once for each way through the match, and the copy on the way where the match is already known to fail can never be met: the run counted a cover that
-//! no input reaches where every one written was met.
-//!
-//! **Not proved here:** the cap of 65,536 places the scan looks at in a file of more than 65,557 bytes (a file that long cannot be symbolic;
-//! in the files here every place a record fits at is in the window, and the count is exact, which the unit tests hold at the cap); the rows
-//! and the extra fields (group K1).
+//! **Not proved here:** the cap of 65,536 places the scan looks at in a file of more than 65,557 bytes (a file that long cannot be symbolic; the unit
+//! tests hold it at the cap); the rows and the extra fields (`kani_k1.rs`).
 
 use std::mem::ManuallyDrop;
 
@@ -93,7 +86,10 @@ struct Want {
     end_record: usize,
     comment: usize,
     zip64_record: Option<usize>,
+}
+
 /// The words of a refusal, which say nothing a harness asks: never a number written out (the format trap).
+#[expect(dead_code, reason = "the stub's stand-in for `std::fmt::format`: only `kani::stub` names it")]
 fn no_text(_: std::fmt::Arguments<'_>) -> String {
     String::new()
 }
@@ -188,8 +184,6 @@ fn a_file_shorter_than_an_end_record_has_none_and_costs_no_scan() {
     let mut work = Work::default();
     assert!(find_end_record(&bytes[..len], &mut work).is_none());
     assert!(work.end_scan == 0);
-}
-
 }
 
 /// The plan of the archive whose end record is the one at `at` (with `after` bytes after its comment), read the APPNOTE's way (4.3.14 to

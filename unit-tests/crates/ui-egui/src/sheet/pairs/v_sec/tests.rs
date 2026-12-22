@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn a_blocks_cells_are_found_by_their_line_and_column_and_back() {

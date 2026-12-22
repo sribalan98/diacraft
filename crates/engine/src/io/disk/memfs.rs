@@ -1,20 +1,12 @@
-//! Files held in memory, for a build that has no file system: the browser.
+//! Files held in memory, for a build that has no file system: the browser (`docs/web-app.md` "Files in the browser"). The page puts what the person
+//! chose here under a name of its own making, and takes what a command wrote out again to hand it over. **Every rule a command applies to a path
+//! stays as it is**, and the commands know no difference.
 //!
-//! **Why.** The engine's commands name a file by its path: `file.open`, `file.save`, `file.save_as`, `file.export`, `file.print`, `stencil.open` and `insert.picture`. A browser has no path to give
-//! them and nothing to read or write one with, so the page puts what the person chose here, under a name of its own making, and takes what a command wrote out again to hand it over (a download,
-//! or a write to a file the person chose). **Every rule a command applies to a path stays as it is**: the size is looked at before a byte is read, the budgets and the refusals in words are the same,
-//! and the check after a save reads what was written. The commands themselves know no difference, and nothing is added to what they take or answer.
-//!
-//! **When it is used.** Always on `wasm32`, where there is no file system, and on no other target unless a thread asks for it ([`use_on_this_thread`]): a desktop program never reads or writes
-//! a file here, and the tests of the browser's flow, which run on the desktop, ask for it for their own thread. The store belongs to the thread that made it (a browser runs one), so a test
-//! that asks never meets another test's files.
-//!
-//! **What is held, and how much.** An entry is a name and its bytes. A store holds at most [`MAX_ENTRIES`] entries and [`MAX_BYTES`] bytes in all (a write past either is refused, and the engine says so
-//! in words: the save did not fit); its bytes are counted in the memory the process holds ([`crate::memory`]), so a read made beside them is given what is left. An entry is read in one of two ways, chosen
-//! when it is put: **once** (the bytes are moved out to the reader, which holds them, and the entry is gone: a drawing, a picture), or **held** (every read copies, and the entry stays until it is
-//! removed: a stencil, which the window opens again in each drawing it reads).
-//!
-//! **Nothing here is a link, a folder or a device**: every entry is a regular file, a path names one file only (no spelling of it is another), and a name that is not there is a new file.
+//! The store is used always on `wasm32`, and on another target only by a thread that asks ([`use_on_this_thread`]: the tests of the browser's flow).
+//! It belongs to the thread that made it, so a test never meets another test's files. It holds at most [`MAX_ENTRIES`] entries and [`MAX_BYTES`]
+//! bytes, counted in the memory the process holds ([`crate::memory`]), and an entry is read once (moved out: a drawing, a picture) or held (copied at
+//! each read: a stencil), as [`Keep`] says. **Nothing here is a link, a folder or a device**: a path names one file, and a name that is not there is
+//! a new file.
 
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
@@ -137,12 +129,10 @@ pub fn contains(path: &Path) -> bool {
 }
 
 /// The size of the entry under `path`.
-pub fn len(path: &Path) -> Option<u64> {
+pub(super) fn len(path: &Path) -> Option<u64> {
     STORE.with(|store| store.borrow().files.get(path).map(|e| e.bytes.len() as u64))
 }
 
-/// How the entry under `path` is read.
-pub fn keep_of(path: &Path) -> Option<Keep> {
 /// Removes the entry under `path`, and gives back its bytes (`None` when there is none): what the page takes of a file a command wrote, to hand it over.
 pub fn take(path: &Path) -> Option<Vec<u8>> {
     STORE.with(|store| {
@@ -253,12 +243,5 @@ pub(crate) fn admitted(size: u64, cap: u64, room: impl FnOnce() -> u64, held: im
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn on() {
-        use_on_this_thread(true);
-        clear();
-    }
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/disk/memfs/tests.rs"]
+mod tests;

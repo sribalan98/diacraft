@@ -1,9 +1,13 @@
+//! One item of a shape's menu.
+
+use super::{AccessKey, Effect, Reason};
 
 /// One item of a shape's menu.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Item {
     /// The row's name.
     pub row: String,
+    /// The row's `Menu` text as the cell holds it, and the label the menu shows: without its marks (`label`).
     pub menu: String,
     pub label: String,
     /// The character of the label that chooses the item while the menu is open.
@@ -33,4 +37,3 @@ impl Item {
         self.own.or_else(|| self.effect.map(Effect::word))
     }
 }
-

@@ -1,8 +1,41 @@
+//! Custom shapes: a `draw:custom-shape`'s
+//! `draw:enhanced-geometry` read into `Geometry` sections, `User` rows for its modifiers and equations, `Control` rows for its handles, `Connection`
+//! rows for its glue points, and the text block's cells.
+//!
+//! Every quantity is a [`Q`]: its value, worked out, and the ShapeSheet expression for it when it is not a plain number (a coordinate that names a
+//! modifier or an equation reads the `User` row, R11: `Width*User.ODFEq0/21600`). An arc's points are worked out with `ATAN2`, `SIN` and `COS` by
+//! arithmetic on [`Q`]s when any parameter is a formula. **Cost**: every row and cell is charged to the item cap as it is made (a formula cell by the
+//! nodes of its parse, `cells::Forms`), every command group to the page's path budget, and a path that makes more subpaths or rows than a section
+//! holds is `xml_too_complex`. Past [`MOST_FORMULA`] characters, or nested past the formula crate's limit, an expression is let go of and the cell
+//! holds the value alone, and equations are bounded and evaluated once each ([`super::equations`]).
+
+mod builder;
+mod ctx;
+mod frame;
+mod path_fault;
+pub(crate) mod preset;
+mod q;
+mod space;
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use diacraft_container::xml::El;
 use diacraft_doc::{Cell, CellName, Row, Section};
 
+use super::equations::{self, ByName, Compiled, Eval};
+use super::geometry::{Budget, ViewBox};
+use super::shapes::{Units, row};
+use crate::error::OdgError;
+use crate::read::values::cells::{self, round9};
+use crate::read::values::names::{Attrs, Names, Ns};
+use crate::read::values::units;
+use crate::read::{Reader, cost};
+use builder::Builder;
+use ctx::Ctx;
+use path_fault::PathFault;
+use q::Q;
+use space::Space;
 
 /// The longest expression a [`Q`] keeps; past it the quantity is its value alone.
 const MOST_FORMULA: usize = 500;
@@ -45,6 +78,15 @@ pub(crate) struct Custom {
     pub object: Option<&'static str>,
 }
 
+/// The `draw:enhanced-geometry` of a custom shape and what reading its path takes.
+pub(crate) struct Geometry<'a, 't> {
+    pub(crate) names: &'a mut Names<'t>,
+    pub(crate) eg: &'t El,
+    pub(crate) space_of: (f64, f64, Units),
+    pub(crate) budget: &'a mut Budget,
+    pub(crate) has: (bool, bool),
+    pub(crate) object_first: bool,
+}
 /// What a handle's position component is.
 enum Comp {
     /// `$n`: driven by the modifier.
@@ -262,6 +304,7 @@ pub(crate) fn preset_name(ty: &str) -> Option<&str> {
 /// does not hold.
 fn preset_sections(r: &mut Reader, name: &str, space: Space, mods: &[f64]) -> Result<Option<Parts>, OdgError> {
     use kurbo::PathEl;
+    let Some((geometry, dw, dh)) = self::preset::geometry_of(name, space.w, space.h, mods) else { return Ok(None) };
     if geometry.paths.len() > diacraft_doc::MAX_SECTIONS_PER_SHEET.saturating_sub(4) {
         return Err(OdgError::TooComplex { what: "subpaths in one shape", max: diacraft_doc::MAX_SECTIONS_PER_SHEET as u64 });
     }
@@ -314,15 +357,29 @@ fn preset_sections(r: &mut Reader, name: &str, space: Space, mods: &[f64]) -> Re
                 if rows.len() >= diacraft_doc::MAX_ROWS_PER_SECTION {
                     return Err(OdgError::TooComplex { what: "rows in one subpath", max: diacraft_doc::MAX_ROWS_PER_SECTION as u64 });
                 }
+                r.take_items(cost::ROW)?;
+                r.take_cells(cells_out.len())?;
+                rows.push((ty, cells_out));
+            }
+        }
+        r.take_items(cost::SECTION)?;
+        out.push((rows, sub.fill == self::preset::FillMode::None, !sub.stroke));
     }
     Ok(Some(out))
 }
 
 /// Reads `eg`, the `draw:enhanced-geometry` of a custom shape of `w` by `h` inches. `has_fill` and `has_stroke` are what
 /// `hasfill` and `hasstroke` read. The element's own namespace declarations are in force: the caller entered it.
+pub(crate) fn read<'t>(r: &mut Reader, Geometry { names, eg, space_of, budget, has, object_first }: Geometry<'_, 't>) -> Result<Custom, OdgError> {
     let mut attrs = names.attrs(eg);
     r.saw_attrs(attrs.len());
     let mut out = Custom::default();
+    let Some(frame::Frame { ty, vb, space }) = frame::custom_frame(r, &mut attrs, space_of, object_first, &mut out) else {
+        return Ok(out);
+    };
+    let mods = modifiers(r, attrs.peek(Ns::Draw, "modifiers"))?;
+    let equations_in = frame::child_equations(names, eg)?;
+    let (w, h, _u) = space_of;
     let mut ctx = Ctx {
         by_name: ByName::new(),
         vb,
@@ -342,6 +399,7 @@ fn preset_sections(r: &mut Reader, name: &str, space: Space, mods: &[f64]) -> Re
     let user_rows = equation_rows(r, names, &equations_in, &mut ctx)?;
     out.as_box = false;
     let path = attrs.peek(Ns::Draw, "enhanced-path");
+    frame::custom_path(r, &mut ctx, budget, space, path, ty, &mut out)?;
     text_block(r, &mut ctx, space, attrs.peek(Ns::Draw, "text-areas"), attrs.peek(Ns::Draw, "text-rotate-angle"), &mut out)?;
     out.standard_glue =
         !(attrs.peek(Ns::Draw, "glue-point-type") == Some("none") && attrs.peek(Ns::Draw, "glue-points").is_none_or(|g| g.trim().is_empty()));
@@ -415,6 +473,7 @@ fn equation_rows<'t>(r: &mut Reader, names: &mut Names<'t>, elements: &[&'t El],
                 r.warn("equation_unreadable", || "an equation cannot be read; its cell is an error".to_owned());
             }
         }
+        r.take_items(cost::ROW)?;
         r.take_cells(1)?;
         rows.push(named_row(&format!("ODFEq{i}"), vec![("Value", cell)]));
     }
@@ -443,6 +502,7 @@ fn sections_of(r: &mut Reader, parts: Parts) -> Result<Vec<Arc<Section>>, OdgErr
         };
         for (name, on) in flags {
             if *on {
+                r.take_items(cost::SECTION_CELLS)?;
                 r.take_cells(1)?;
                 section.cells.insert(CellName::new(name), cells::plain(1.0));
             }
@@ -522,6 +582,7 @@ fn listed_glue(r: &mut Reader, ctx: &mut Ctx<'_>, space: Space, points: Option<&
             cells_out.push(("DirX", cells::plain(dx)));
             cells_out.push(("DirY", cells::plain(dy)));
         }
+        r.take_items(cost::ROW)?;
         r.take_cells(cells_out.len())?;
         rows.push(row(ix, None, cells_out));
     }
@@ -669,6 +730,7 @@ fn read_handle(
         ("XDyn", r.forms.cell(&format!("Controls.{name}.X"), x, space.u.width)),
         ("YDyn", r.forms.cell(&format!("Controls.{name}.Y"), y, space.u.height)),
     ];
+    r.take_items(cost::ROW)?;
     r.take_cells(cells_out.len())?;
     let mut handle_row = Row { name: Some(Arc::from(name.as_str())), ..Row::default() };
     for (cell_name, cell) in cells_out {
@@ -688,6 +750,7 @@ fn user_section(r: &mut Reader, ctx: &mut Ctx<'_>, equations: Vec<Arc<Row>>, dri
     if rows > diacraft_doc::MAX_ROWS_PER_SECTION {
         return Err(OdgError::TooComplex { what: "modifiers and equations in one shape", max: diacraft_doc::MAX_ROWS_PER_SECTION as u64 });
     }
+    r.take_items(cost::SECTION)?;
     let mut section = Section::new(crate::sections::USER, None);
     for (n, v) in ctx.mods.clone().into_iter().enumerate() {
         let n = u32::try_from(n).unwrap_or(u32::MAX);
@@ -695,11 +758,13 @@ fn user_section(r: &mut Reader, ctx: &mut Ctx<'_>, equations: Vec<Arc<Row>>, dri
             Some(formula) => r.forms.cell(formula, v, None),
             None => cells::plain(v),
         };
+        r.take_items(cost::ROW)?;
         r.take_cells(1)?;
         section.rows.push(named_row(&format!("ODFMod{n}"), vec![("Value", cell)]));
     }
     for n in past {
         r.warn("modifier_missing", || "a formula names a modifier past the end of draw:modifiers; it reads as 0".to_owned());
+        r.take_items(cost::ROW)?;
         r.take_cells(1)?;
         let cell = match driven.get(&n) {
             Some(formula) => r.forms.cell(formula, 0.0, None),
@@ -712,3 +777,9 @@ fn user_section(r: &mut Reader, ctx: &mut Ctx<'_>, equations: Vec<Arc<Row>>, dri
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/read/elements/custom/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/odg/src/read/elements/custom/kani_proofs.rs"]
+mod kani_proofs;

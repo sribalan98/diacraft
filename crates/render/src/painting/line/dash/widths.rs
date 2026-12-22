@@ -1,3 +1,4 @@
+//! How wide a line is on paper, in each sense a drawing needs.
 
 /// A quarter point, in paper inches: what a weight of 0 stands for in a vector export, and in the dash lists of a raster.
 const ZERO_WEIGHT: f64 = 0.25 / 72.0;
@@ -17,6 +18,7 @@ pub(crate) struct Widths {
     /// The width the stroke is drawn at, in paper inches.
     pub drawn: f64,
 }
+
 impl Widths {
     /// The widths of a line of `weight` paper inches (not negative) on a target whose narrowest stroke is `hairline` paper inches (0 for none).
     ///
@@ -31,4 +33,3 @@ impl Widths {
         }
     }
 }
-

@@ -1,10 +1,10 @@
 //! Cells and sheets: how a formula guards a cell, redirects a write, reaches another cell, asks what holds a shape, and calls a cell as a
 //! function.
 //!
-//! **Recalculation only.** Most of these do their real work when someone edits. This is the half M2 builds: `GUARD` and its kin
+//! **Recalculation only.** Most of these do their real work when someone edits. This is the half recalculation builds: `GUARD` and its kin
 //! give their argument, `SETATREF` reads its target and never evaluates its second argument, `DEPENDSON` is `FALSE`, and no function here writes
 //! a cell or changes a formula: the evaluator holds the document. `SETF` is the one call that asks for a write, and it only queues it (`setf.rs`: the
-//! commit makes it; the inert reading is `SetfMode::Inert`). The edit half, a write through `BOUND` and `SETATREF`, is in `commit.rs`.
+//! commit makes it; the earlier inert reading is `SetfMode::Inert`). The edit half, a write through `BOUND` and `SETATREF`, is in `commit.rs`.
 //!
 //! **The lists, containers and callouts** read a shape's `Relationships` cell by walking its formula, not by evaluating it: a
 //! `SUM` of `DEPENDSON` calls, each a code and the shapes after it by `Sheet.<id>!SheetRef()`, a lost one being `REF()`.
@@ -15,11 +15,11 @@ use std::sync::Arc;
 use diacraft_doc::{CellAddr, FormulaSlot, Lookup, RowKey, SheetRef};
 use diacraft_formula::Expr;
 
-use crate::convert::{signed_long, slot};
+use crate::eval::calls::convert::{bad_argument, signed_long, slot};
+use crate::eval::calls::registry::{FnDef, MANY, eager, lazy};
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Env, Evaluator, Site};
-use crate::registry::{FnDef, MANY, eager, lazy};
-use crate::rules::{BAD_ARGUMENT_ERROR, LOOP_ERROR, MAX_NESTED_EVALUATIONS};
-use crate::value::{CellError, Value};
+use crate::rules::{LOOP_ERROR, MAX_NESTED_EVALUATIONS};
 
 pub(crate) static DEFS: &[FnDef] = &[
     lazy("ARG", 1, 2, arg),
@@ -43,7 +43,7 @@ pub(crate) static DEFS: &[FnDef] = &[
     lazy("SETATREF", 1, 3, setatref),
     eager("SETATREFEVAL", 1, 1, identity),
     eager("SETATREFEXPR", 0, 1, setatrefexpr),
-    lazy("SETF", 2, 4, crate::setf::setf),
+    lazy("SETF", 2, 4, crate::eval::calls::setf::setf),
     eager("SHEETREF", 0, 0, sheetref),
     lazy("USERUI", 3, 3, userui),
 ];
@@ -63,6 +63,7 @@ impl Evaluator<'_, '_> {
         ties
     }
 
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a DEPENDSON code is checked below 1,000,000")]
     fn read_ties(&mut self, sheet: &SheetRef) -> Option<Ties> {
         let res = self.res.resolve(sheet, &CellAddr::direct("Relationships"))?;
         let Some(FormulaSlot::Local(formula)) = res.formula.cell.map(|c| &c.formula) else { return None };
@@ -136,10 +137,6 @@ impl Evaluator<'_, '_> {
     }
 }
 
-fn bad() -> Value {
-    Value::Error(BAD_ARGUMENT_ERROR)
-}
-
 fn sheet_value(s: &SheetRef) -> Value {
     Value::Sheet(Box::new(s.clone()))
 }
@@ -172,15 +169,18 @@ fn calloutsheetref(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: &[Option<Valu
     first_target_or_ref(ev, &site.target.sheet, 6)
 }
 
+#[expect(clippy::cast_precision_loss, reason = "a document holds far fewer than 2^53 shapes")]
 fn listmembercount(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: &[Option<Value>]) -> Value {
     Value::num(ev.live_targets(&site.target.sheet, 2).len() as f64)
 }
 
+#[expect(clippy::cast_precision_loss, reason = "a document holds far fewer than 2^53 shapes")]
 fn calloutcount(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: &[Option<Value>]) -> Value {
     Value::num(ev.live_targets(&site.target.sheet, 3).len() as f64)
 }
 
 /// `LISTORDER()`: the shape's place among the list's code 2 targets, counting from 1; -1 outside any list.
+#[expect(clippy::cast_precision_loss, reason = "a document holds far fewer than 2^53 shapes")]
 fn listorder(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: &[Option<Value>]) -> Value {
     let me = &site.target.sheet;
     let Some(list) = ev.live_targets(me, 5).into_iter().next() else { return Value::num(-1.0) };
@@ -192,6 +192,7 @@ fn listorder(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: &[Option<Value>]) -
 }
 
 /// `CONTAINERMEMBERCOUNT()`: the live targets under code 1; -1 for a shape that is no container.
+#[expect(clippy::cast_precision_loss, reason = "a document holds far fewer than 2^53 shapes")]
 fn containermembercount(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: &[Option<Value>]) -> Value {
     let me = site.target.sheet.clone();
     let typed = ev.user_text(&me, "msvStructureType").is_some_and(|t| &*t == "Container" || &*t == "List");
@@ -202,6 +203,7 @@ fn containermembercount(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: &[Option
 }
 
 /// `CONTAINERCOUNT()`: the containers holding the shape, those holding it at second hand too, each once.
+#[expect(clippy::cast_precision_loss, reason = "a document holds far fewer than 2^53 shapes")]
 fn containercount(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: &[Option<Value>]) -> Value {
     let me = site.target.sheet.clone();
     let mut seen: HashSet<SheetRef> = HashSet::new();
@@ -289,7 +291,7 @@ fn setatref(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     }
     match site.arg(0) {
         Some(target) => ev.eval(target, site.env),
-        None => bad(),
+        None => bad_argument(),
     }
 }
 
@@ -333,7 +335,7 @@ fn localformulaexists(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
 
 /// `USERUI(state, default, user)`: `default` for 0 and `user` otherwise, working out only the one chosen.
 fn userui(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
-    let Some(state) = site.arg(0) else { return bad() };
+    let Some(state) = site.arg(0) else { return bad_argument() };
     let v = ev.eval(state, site.env);
     let user = match ev.read_bool(&v, site.env) {
         Ok(b) => b,
@@ -341,13 +343,13 @@ fn userui(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     };
     match site.arg(if user { 2 } else { 1 }) {
         Some(e) => ev.eval(e, site.env),
-        None => bad(),
+        None => bad_argument(),
     }
 }
 
 /// `ARG(name [, default])`: what the `EVALCELL` that runs the formula bound to `name`, else `default`, else 0 with no error.
 fn arg(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
-    let Some(name_expr) = site.arg(0) else { return bad() };
+    let Some(name_expr) = site.arg(0) else { return bad_argument() };
     let name_value = ev.eval(name_expr, site.env);
     let name = match ev.read_text(&name_value) {
         Ok(n) => n,
@@ -367,14 +369,14 @@ fn arg(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
 }
 
 /// `EVALCELL(cell [, name1, value1, ...])`: the named cell's formula worked out afresh with the pairs as `ARG`'s bindings, values read where
-/// the call sits and references in the formula read on the named cell's sheet; the cell's own value is neither used nor changed
+/// the call sits and references in the formula read on the named cell's sheet; the cell's own value is neither used nor changed.
 /// A loop stops at [`MAX_NESTED_EVALUATIONS`] with `#VALUE!`.
 fn evalcell(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     if site.len().is_multiple_of(2) {
         // A name with no value.
-        return bad();
+        return bad_argument();
     }
-    let Some(Expr::Ref(target)) = site.arg(0) else { return bad() };
+    let Some(Expr::Ref(target)) = site.arg(0) else { return bad_argument() };
     let (sheet, addr) = match ev.locate(target, site.env) {
         Ok(x) => x,
         Err(v) => return v,
@@ -382,7 +384,7 @@ fn evalcell(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
     let mut pairs: Vec<(String, Value)> = Vec::new();
     let mut i = 1;
     while i + 1 < site.len() {
-        let (Some(name_expr), Some(value_expr)) = (site.arg(i), site.arg(i + 1)) else { return bad() };
+        let (Some(name_expr), Some(value_expr)) = (site.arg(i), site.arg(i + 1)) else { return bad_argument() };
         let name_value = ev.eval(name_expr, site.env);
         let name = match ev.read_text(&name_value) {
             Ok(n) => n,
@@ -425,12 +427,12 @@ fn evaltext(ev: &mut Evaluator<'_, '_>, site: &Site<'_>) -> Value {
             Ok((sheet, _)) => sheet,
             Err(v) => return v,
         },
-        Some(_) => return bad(),
+        Some(_) => return bad_argument(),
         None => site.target.sheet.clone(),
     };
-    let SheetRef::Shape(at) = &sheet else { return bad() };
+    let SheetRef::Shape(at) = &sheet else { return bad_argument() };
     // A text with a field in it, and one inherited from the master, are not worked out here (see `fn_text::own_text`).
-    let text = match crate::fn_text::own_text(ev, at, false, "EVALTEXT") {
+    let text = match crate::functions::text::own_text(ev, at, false, "EVALTEXT") {
         Ok(t) => t,
         Err(v) => return v,
     };

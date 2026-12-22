@@ -11,7 +11,7 @@ use crate::draft::Draft;
 use crate::error::Refusal;
 use crate::header::Direction;
 use crate::ident;
-use crate::label::Written;
+use crate::label::{Written, take_text};
 use crate::limits::{MAX_DEPTH, MAX_ID_CHARS, MAX_STATEMENTS, MAX_SUBGRAPHS};
 use crate::notes::{Notes, class};
 
@@ -110,7 +110,7 @@ impl<'a> Parser<'a> {
             let words = self.cursor.between(start, self.cursor.at.saturating_sub(1));
             return self.open_subgraph(at, one_word(words), &shown(&title));
         }
-        let words = self.cursor.take_while(|c| !matches!(c, '[' | '\n' | ';')).trim();
+        let words = take_text(&mut self.cursor, |c| matches!(c, '[' | '\n' | ';')).trim();
         if !self.cursor.eat("[") {
             return self.open_subgraph(at, one_word(words), &shown(&Written::plain(words)));
         }
@@ -180,7 +180,7 @@ impl<'a> Parser<'a> {
         let id = self.id("the id of a node is expected after click")?;
         self.draft.notes.add(class::CLICK_IGNORED, id);
         loop {
-            self.cursor.take_while(|c| !matches!(c, '\n' | ';' | '"'));
+            take_text(&mut self.cursor, |c| matches!(c, '\n' | ';' | '"'));
             if self.cursor.peek() != Some('"') {
                 return Ok(());
             }
@@ -216,6 +216,8 @@ impl<'a> Parser<'a> {
         self.draft.description = Some(Written::plain(text));
         Ok(())
     }
+}
+
 /// `words` as the id they are too when they are one word, and else none.
 fn one_word(words: &str) -> &str {
     if words.contains(char::is_whitespace) { "" } else { words }
@@ -228,6 +230,4 @@ fn within_length(id: &str, at: usize) -> Result<(), Refusal> {
         return Err(Refusal::too_large(at, format!("an id in it is longer than {MAX_ID_CHARS} characters")));
     }
     Ok(())
-}
-
 }

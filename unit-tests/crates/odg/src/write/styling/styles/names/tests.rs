@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn a_new_name_is_the_prefix_most_used_and_one_more_than_the_largest_number_of_either_part() {
@@ -6,6 +7,7 @@ fn a_new_name_is_the_prefix_most_used_and_one_more_than_the_largest_number_of_ei
     let mut names = Names::default();
     let content = ["gr1", "gr2", "gr3", "gr4", "gr9", "P1", "P2", "x7"];
     names.add_all(
+        content.iter().map(|n| (if n.starts_with("gr") { Fam::Graphic } else { Fam::Paragraph }, *n)).chain(std::iter::once((Fam::Graphic, "gr12"))),
     );
     assert_eq!(names.next(Fam::Graphic), "gr13");
     assert_eq!(names.next(Fam::Graphic), "gr14", "nothing is renumbered, and a name is given once");
@@ -40,4 +42,3 @@ fn a_new_name_is_the_prefix_most_used_and_one_more_than_the_largest_number_of_ei
     taken.add_all([(Fam::Graphic, "gr1"), (Fam::Graphic, "gr3")].into_iter());
     assert_eq!(taken.next(Fam::Graphic), "gr4");
 }
-

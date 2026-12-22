@@ -1,23 +1,20 @@
-//! A custom shape that is **mirrored on one axis and turned**, in the file and in the model.
-//!
-//! `draw:mirror-horizontal` or `draw:mirror-vertical` on a `draw:enhanced-geometry`, with a `draw:transform` that turns the frame, say two things to a reader, and the
-//! standard (ODF 1.3 Part 3 §19.192, §19.193, §19.228) fixes neither the order nor the direction: it says the geometry is mirrored and the shape is turned. LibreOffice 26.8.2.2,
-//! a black box (own profile, a right triangle in a 3 cm by 1.5 cm frame, the five angles 0, 30, 90, 135 and 210 degrees, each with no mirror, a horizontal one, a vertical
-//! one and both), draws `rotate (a)` after a single mirror as the shape turned by `a` **and then** mirrored across the vertical (or horizontal) line through the frame's
-//! centre: the picture DiaCraft's model has for a turn of `-a` after the mirror in the frame. With both mirrors the order does not matter (a half turn commutes with every
-//! turn), and with none there is no mirror. The shapes LibreOffice itself wrote for a user's mirror and turn (through its API: `MirroredX`, then a `RotateAngle` of `a` degrees
-//! counterclockwise) hold `rotate (-a)` beside `draw:mirror-horizontal`, so the pair means what LibreOffice reads it as, in the files it writes as in the files it reads.
-//!
-//! So the model's `Angle` of a shape with exactly one mirror is **minus** the angle of the file's `rotate`: the reader negates it, and the writer writes the negation. The
-//! tests keep the file's side to an oracle of its own, [`file_draws`], written from the measurement above and not from the reader or the writer.
+//! A custom shape that is **mirrored on one axis and turned**, in the file and in the model. `draw:mirror-horizontal` or `draw:mirror-vertical` on a
+//! `draw:enhanced-geometry`, with a `draw:transform` that turns the frame, say two things to a reader, and the standard (ODF 1.3 Part 3,
+//! `draw:mirror-horizontal`, `draw:mirror-vertical` and `draw:transform`) fixes neither the order nor the direction. LibreOffice 26.8.2.2, a black
+//! box measured as [`file_draws`] says, draws `rotate (a)` after a single mirror as the shape turned by `a` **and then** mirrored across the vertical
+//! (or horizontal) line through the frame's centre: the picture DiaCraft's model has for a turn of `-a` after the mirror in the frame. With both
+//! mirrors the order does not matter, and with none there is no mirror. The shapes LibreOffice itself writes for a user's mirror and turn hold
+//! `rotate (-a)` beside `draw:mirror-horizontal`, so the pair means what LibreOffice reads it as. So the model's `Angle` of a shape with exactly one
+//! mirror is **minus** the angle of the file's `rotate`: the reader negates it, and the writer writes the negation. The file's side is held to an
+//! oracle of its own, [`file_draws`], written from the measurement above and not from the reader or the writer.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Row, Section, Shape};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Open, custom, num_of, open, part, real, set_num};
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Open, custom, num_of, open, part, real, set_num};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 const PAGE_HEIGHT_IN: f64 = 29.7 / 2.54;
 
@@ -96,6 +93,8 @@ fn inches(text: &str) -> f64 {
 /// are taken from `svg:x`, `svg:y` or from `draw:transform="rotate (<a>) translate (<x> <y>)"` (the frame's point (`u`, `v`), y down, goes to (`u` cos a + `v` sin a, `v` cos a - `u` sin a)
 /// beside the translation), and **a single mirror is applied to the picture of the turned frame**, across the vertical (`draw:mirror-horizontal`) or the horizontal
 /// (`draw:mirror-vertical`) line through its centre. Inches, y down.
+/// The measurement: LibreOffice's own profile, a right triangle in a 3 cm by 1.5 cm frame, the angles 0, 30, 90, 135 and 210 degrees, each with no
+/// mirror, a horizontal one, a vertical one and both.
 fn file_draws(element: &str) -> [(f64, f64); 3] {
     let (w, h) = (inches(&attr(element, "svg:width").expect("a width")), inches(&attr(element, "svg:height").expect("a height")));
     let (angle, (tx, ty)) = match attr(element, "draw:transform") {
@@ -276,7 +275,7 @@ fn turning_a_shape_libreoffice_wrote_with_one_mirror_writes_the_turn_beside_the_
             let o = libreoffice_wrote(mirror, rotate, translate);
             let mut doc = o.doc.clone();
             let id = first(&o).id;
-            set_num(crate::write_core::shape_mut(&mut doc, 0, id), "Angle", degrees.to_radians());
+            set_num(crate::write::plan::write_core::shape_mut(&mut doc, 0, id), "Angle", degrees.to_radians());
             let written = real(&doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("{mirror} {degrees}: saved: {e}"));
             let content = part(&written.bytes, "content.xml");
             let edited = doc.pages.get(0).unwrap().shapes.get(0).unwrap().as_ref().clone();
@@ -303,7 +302,7 @@ fn a_shape_with_one_mirror_and_a_turn_keeps_its_bytes_when_it_is_not_turned() {
     // Moved 1 cm right and 0.5 cm up: the rotate term and the mirror are as they were, the translation moved with the shape.
     let mut doc = o.doc.clone();
     let id = first(&o).id;
-    crate::write_core::move_by(&mut doc, 0, id, 1.0, 0.5);
+    crate::write::plan::write_core::move_by(&mut doc, 0, id, 1.0, 0.5);
     let written = real(&doc, &o.bytes, &o.index).unwrap();
     let element = element(&part(&written.bytes, "content.xml"));
     assert!(element.contains(r#"draw:transform="rotate (-0.523598775598299) translate (5.976cm 4.4cm)""#), "{element}");

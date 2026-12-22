@@ -1,7 +1,7 @@
 //! Opening a legacy XML drawing, stencil or template: a new drawing, or a new stencil, with no file.
 //!
 //! The content decides that a file is this format, and the name then says which of the three it is: a `.vsx` opens as a stencil, any other name
-//! as a drawing. Like every import it keeps no file and no bytes, opens clean with nothing to undo, and answers `imported`, which [`words`] says.
+//! as a drawing. Like every import it keeps no file and no bytes, opens clean with nothing to undo, and answers `imported`, which `words` says.
 //! DiaCraft writes none of the three types, so a save asks for a name and offers its own types and the VSDX ones.
 
 pub(crate) mod words;
@@ -160,4 +160,5 @@ fn refused(error: &Error, held: &HeldMemory, reads: u64) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/legacyxmlfile/tests.rs"]
 mod tests;

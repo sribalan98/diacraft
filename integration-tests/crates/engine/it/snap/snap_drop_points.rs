@@ -11,7 +11,7 @@ use serde_json::json;
 use crate::{blank_session, run};
 
 /// One test for each shipped stencil, so that nextest runs the sweep in parallel and each test stays well under the 120-second limit. The guard below holds the list to the catalogue: a
-/// stencil added to the catalogue without a line here fails, and so does an id here that the catalogue no longer ships.
+/// stencil added to the catalogue without a line here fails, and so does an id here that the catalogue does not ship.
 macro_rules! sweep_per_stencil {
     ($($test:ident => $stencil:literal),* $(,)?) => {
         $(
@@ -44,7 +44,7 @@ macro_rules! sweep_per_stencil {
                         && m.report().is_none()
                         && m.built().is_none()
                         && !m.is_pattern_only()
-                        && !diacraft_engine::schedule::follows_another(m.id)
+                        && !diacraft_engine::schedule::seams::follows_another(m.id)
                 })
                 .count();
             assert!(walked > 100, "the snap drop points sweep walks the catalogue's masters: {walked}");
@@ -331,8 +331,8 @@ sweep_per_stencil! {
 
 /// Every master of `stencil`, dropped by `shape.drop` centred at (5.3, 4.1) on a page of the scale `k`, has the connection points
 /// `dropped_points` said it would have: the same places, in the same order, and no more than the snap pulls, **at every scale and for every master** (U49: a group of compartments that
-/// follow their text, beyond the range of eight of the page's scale, was once let off the height, because the places were worked out from the master and no document: the drop on a copy of
-/// the document is the shape the command makes). The preview says the box of the drop too, in paper inches, as the command answers it, and moved to another place it is the preview made there.
+/// follow their text, beyond the range of eight of the page's scale, is not let off the height, because the places are worked out from the drop on a copy of
+/// the document, which is the shape the command makes). The preview says the box of the drop too, in paper inches, as the command answers it, and moved to another place it is the preview made there.
 fn sweep_drop_points(stencil: &str) {
     let spec = find_stencil(stencil).unwrap_or_else(|| panic!("no built-in stencil {stencil}"));
     // 100 is beyond the range of eight of the masters' own scale: the shape keeps the master's size on paper, and its places with it.
@@ -353,7 +353,7 @@ fn sweep_drop_points(stencil: &str) {
                 && master.report().is_none()
                 && master.built().is_none()
                 && !master.is_pattern_only()
-                && !diacraft_engine::schedule::follows_another(master.id)
+                && !diacraft_engine::schedule::seams::follows_another(master.id)
         }) {
             // What the drop would make, asked before it is made: the preview drops on a copy and changes nothing.
             let before = s.document().cloned();
@@ -456,10 +456,10 @@ fn a_preview_is_one_drop_on_a_copy_and_costs_no_more_on_a_crowded_page() {
         (diacraft_calc::work::commits(), diacraft_calc::work::steps())
     };
     let blank = steps(&mut blank_session());
-    let crowded = steps(&mut crate::edit_cost::big_page());
+    let crowded = steps(&mut crate::draw::shapes::edit_cost::big_page());
     assert!(blank.0 >= 1 && blank.1 > 0, "the drop beyond the range works its cells out: {blank:?}");
-    // The same commits, and the steps differ by a few (3 when the two were merged), which a cost that grew with the page's 800 shapes could not be: the calculation of a commit looks
-    // at what the document's other pages and masters name (which came after this test), a constant of what the document holds beside the drop's own cells. It is a constant
+    // The same commits, and the steps differ by a few (3), which a cost that grew with the page's 800 shapes could not be: the calculation of a commit looks
+    // at what the document's other pages and masters name, a constant of what the document holds beside the drop's own cells. It is a constant
     // for each commit, so the bound is per commit: the preview of a classifier makes more commits (its items are dropped on the copy).
     assert_eq!(crowded.0, blank.0, "commits of a preview on a crowded page and a blank one");
     assert!(crowded.1.abs_diff(blank.1) <= 4 * blank.0, "steps of a preview on a crowded page and a blank one: {crowded:?} and {blank:?}");
@@ -470,7 +470,7 @@ fn a_preview_is_one_drop_on_a_copy_and_costs_no_more_on_a_crowded_page() {
 /// A stencil of the masters "Offset" (2 by 1, one connection point 0.3 of the width and 0.9 of the height from its lower left corner: where no corner and no middle of its
 /// box is), "Process" and "Decision" (the stencil tests' own: points at the middles of the sides).
 fn stencil_with_an_off_place_point() -> Vec<u8> {
-    use crate::stencil_open::{CT_STENCIL, LOOK, box_cells, decision_master, ids, process_master};
+    use crate::stencil::store::stencil_open::{CT_STENCIL, LOOK, box_cells, decision_master, ids, process_master};
     use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape};
     let point = r#"<Section N="Connection"><Row IX="0"><Cell N="X" V="0.6" F="Width*0.3"/><Cell N="Y" V="0.9" F="Height*0.9"/><Cell N="DirX" V="0"/><Cell N="DirY" V="1"/></Row></Section>"#;
     // The shape's box cells carry four points of their own; the master here keeps the geometry and the sizes, and has the one point.
@@ -490,7 +490,7 @@ fn stencil_with_an_off_place_point() -> Vec<u8> {
 /// a master whose point lies off every place of its box and for masters with the four middles; the accessor changes nothing (it reads a document, and drops on a copy of it).
 #[test]
 fn the_places_a_file_master_is_said_to_bring_are_the_places_its_drop_makes() {
-    use crate::stencil_open::Dir;
+    use crate::stencil::store::stencil_open::Dir;
     use diacraft_engine::snap::dropped_points_of_file;
     let dir = Dir::new();
     let path = dir.write("Offset.vssx", &stencil_with_an_off_place_point());
@@ -531,7 +531,7 @@ fn the_places_a_file_master_is_said_to_bring_are_the_places_its_drop_makes() {
 /// the snap's pull; the point that pulls is the one off every place of the master's box, which a preview with no accessor would not have pulled.
 #[test]
 fn a_file_master_previews_where_it_drops_by_a_point_off_the_places_of_its_box() {
-    use crate::stencil_open::Dir;
+    use crate::stencil::store::stencil_open::Dir;
     use diacraft_engine::snap::{Extras, Query, Rect, SnapPage, SnapSettings, Subject, Use, box_of, dropped_points_of_file, snap_ext};
     let dir = Dir::new();
     let path = dir.write("Offset.vssx", &stencil_with_an_off_place_point());

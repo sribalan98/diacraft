@@ -1,22 +1,13 @@
-//! The walk of a page shared out among threads.
+//! The walk of a page shared out among threads (`docs/architecture.md`, "Threads").
 //!
-//! Reading a page's cells to say what to draw costs much more than drawing it: on a page of thousands of shapes the walk is four fifths of
-//! a frame. The top shapes of a page (and of the backgrounds behind it) are cut into **shares** of neighbouring shapes; each share is walked
-//! on a thread, in a frame of its own, onto a [`Recorder`]; the recordings are joined in order and drawn after ([`crate::par`]).
-//!
-//! **The same frame as the walk in order.** A shape draws from its own cells, so the walk of one top shape does not depend on the shapes
-//! before it except through what the frame counts and keeps: the budgets (shapes, rows, characters of text, blurred shadows, the pixels of
-//! their layers, the steps of the evaluator), the kept laid-out text and outlines, the kept pictures, and the list of what was left out. A
-//! share walks with every budget to itself, so the joined walk is the walk in order **only if no budget could have been reached**: the
-//! counts are added up afterwards, and if any sum reaches a budget (or any share met a picture or a placeholder, whose laying out and
-//! decoding are served in order and through caches that shapes share) the shares are thrown away and the page is walked in order on one
-//! thread, as it always was. What is kept (a laid-out block is the same whoever laid it out) changes how long a share takes and nothing else.
-//! The list of what was left out is joined in order: the counts add up and the first of a kind is the earliest.
-//!
-//! **The clock is the one thing that cannot be the same**: a frame that reaches its time budget stops at a shape that depends on the speed
-//! of the machine at any thread count. A share that reaches it ends the frame there; the shares after it are dropped and counted as left out.
-//!
-//! A panic in a share is caught and takes the page back to the walk in order, which meets the same bug and is caught by the frame's net.
+//! The top shapes of a page and of its backgrounds are cut into **shares** of neighbouring shapes; each is walked on a thread, in a frame of
+//! its own, onto a [`Recorder`], and the recordings are joined in order and drawn after ([`crate::frames::par`]). A shape draws from its own cells,
+//! so a share depends on the shapes before it only through what the frame counts and keeps: the budgets, the kept text, outlines and
+//! pictures, and the list of what was left out. Each share walks with every budget to itself, so the joined walk is the walk in order only
+//! if no budget could have been reached: the counts are added up after, and if a sum reaches a budget, or a share met a picture or a
+//! placeholder (served in order through caches that shapes share), the shares are thrown away and the page is walked in order on one thread.
+//! The clock is the one thing that cannot be the same: a share that reaches the time budget ends the frame there, and the shares after it
+//! are dropped and counted as left out. A panic in a share is caught and takes the page back to the walk in order.
 
 use std::ops::Range;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -26,21 +17,17 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use diacraft_doc::{Document, Owner};
 use kurbo::Affine;
 
-use crate::frame::{Counts, Frame};
-use crate::limits::{Cancel, Limits, MAX_BACKGROUNDS, MAX_BLUR_PIXELS_PER_FRAME, MAX_BLURS_PER_FRAME};
-use crate::read::{Cx, THEME_STEPS, UNSAVED_STEPS, eval_ctx, eval_ctx_steps};
-use crate::record::{Node, Recorder};
-use crate::skips::{SkipKind, Skips};
-use crate::text::Caches;
-use crate::worked::WorkedCache;
+use crate::cells::read::{Cx, THEME_STEPS, UNSAVED_STEPS, eval_ctx, eval_ctx_steps};
+use crate::cells::worked::WorkedCache;
+use crate::frames::frame::{Counts, Frame};
+use crate::frames::limits::{Cancel, Limits, MAX_BACKGROUNDS, MAX_BLUR_PIXELS_PER_FRAME, MAX_BLURS_PER_FRAME};
+use crate::frames::par::record::{Node, Recorder};
+use crate::frames::skips::{SkipKind, Skips};
+use crate::lettering::text::Caches;
 use crate::{PageId, Renderer};
 
 /// How many shares there are for each thread, so that a share that costs more does not leave the others waiting.
 const SHARES_PER_THREAD: usize = 2;
-
-#[cfg(test)]
-mod tests {
-}
 
 /// What the shares of a walk have spent together. **Each share says what it has spent every few steps, and when the sum passes a budget (or
 /// a share bails) every share stops**: the shares do not each walk to the whole of a budget, so a page walked on N threads does at most
@@ -89,7 +76,7 @@ struct Common<'a> {
     omit_text: Option<(PageId, u32)>,
     words: bool,
     /// The frame's clock, and the reading the frame began at.
-    clock: crate::clock::Clock,
+    clock: crate::frames::clock::Clock,
     start: std::time::Duration,
     width: u16,
     height: u16,
@@ -176,9 +163,13 @@ impl Renderer {
         threads: usize,
         started: std::time::Duration,
     ) -> Option<Skips> {
+        let units = units_of(doc, page, threads, self.par.min_share);
         if units.len() < 2 {
             return None;
         }
+        let tally = Tally::new(self.limits, self.par.max_steps);
+        let (common, caches) = self.common_for(doc, target, started, units.len(), &tally);
+        let slots = run_shares(&common, &units, &caches, threads);
         self.share_caches = caches.into_iter().map(|c| c.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner)).collect();
         self.stats.share_shapes = self.stats.share_shapes.saturating_add(u64::try_from(tally.drawn_total()).unwrap_or(u64::MAX));
         // A budget passed, a bail or a bug: what the shares walked is dropped here, before the page is walked in order, so the two are never held together.
@@ -191,11 +182,22 @@ impl Renderer {
         }
         let dones = self.joined(dones, doc, page, target)?;
         Some(dones)
+    }
+
+    /// What every share needs to walk, and the caches each share keeps between frames.
+    fn common_for<'a>(
+        &'a mut self,
+        doc: &'a Document,
+        target: &Recorder,
+        started: std::time::Duration,
+        shares: usize,
+        tally: &'a Tally,
+    ) -> (Common<'a>, Vec<Mutex<Caches>>) {
         // The kept text of each share stays with the share, so that the same shapes find it again from one frame to the next.
-        if self.share_caches.len() != units.len() {
-            self.share_caches = (0..units.len()).map(|_| Caches::one_of(units.len())).collect();
+        if self.share_caches.len() != shares {
+            self.share_caches = (0..shares).map(|_| Caches::one_of(shares)).collect();
         }
-        let tally = Tally::new(self.limits, self.par.max_steps);
+        let caches: Vec<Mutex<Caches>> = std::mem::take(&mut self.share_caches).into_iter().map(Mutex::new).collect();
         let common = Common {
             doc,
             fonts: &self.fonts,
@@ -209,16 +211,18 @@ impl Renderer {
             start: started,
             width: target.width(),
             height: target.height(),
-            to_px: crate::target::Target::to_px(target),
-            tally: &tally,
-            eval_steps: steps_for_each(units.len()),
-            unsaved_steps: unsaved_steps_for_each(units.len()),
+            to_px: crate::painting::target::Target::to_px(target),
+            tally,
+            eval_steps: steps_for_each(shares),
+            unsaved_steps: unsaved_steps_for_each(shares),
             kept: self.worked.as_ref(),
         };
-        let caches: Vec<Mutex<Caches>> = std::mem::take(&mut self.share_caches).into_iter().map(Mutex::new).collect();
+        (common, caches)
     }
 
     /// Judges the shares and joins them onto `target` (the paper first), or says `None` when the walk in order could have gone another way.
+    /// The lists of what was left out are joined in order: the counts add up and the first of a kind is the earliest. What the shares kept
+    /// (a laid-out block is the same whoever laid it out) changed how long each took and nothing else.
     fn joined(&mut self, dones: Vec<Done>, doc: &Document, page: PageId, target: &mut Recorder) -> Option<Skips> {
         let limits = self.limits;
         let mut total = Counts::default();
@@ -281,18 +285,19 @@ impl Renderer {
     }
 }
 
+/// The units of the page's and its backgrounds' top shapes, in the order they are drawn.
+fn units_of(doc: &Document, page: PageId, threads: usize, min_share: usize) -> Vec<Unit> {
     // The pages in the order they are drawn: the farthest background first, the page last.
     let chain = doc.background_chain(page);
     let mut pages: Vec<PageId> = chain.iter().take(MAX_BACKGROUNDS).rev().map(|p| p.id).collect();
     pages.push(page);
     // The top shapes of each, as the frame lists them.
-        let units = {
     let mut eval = eval_ctx();
     let cx = Cx::new(doc, &mut eval);
     let mut units = Vec::new();
     for &id in &pages {
         let count = cx.res.shapes(Owner::Page(id)).map_or(0, |top| top.len());
-                let shares = (count / self.par.min_share.max(1)).clamp(1, threads.saturating_mul(SHARES_PER_THREAD).max(1));
+        let shares = (count / min_share.max(1)).clamp(1, threads.saturating_mul(SHARES_PER_THREAD).max(1));
         for i in 0..shares {
             // `i * count` cannot overflow: a page holds at most a million shapes and a share count is small.
             let (from, to) = (i.saturating_mul(count) / shares, (i + 1).saturating_mul(count) / shares);
@@ -300,32 +305,35 @@ impl Renderer {
         }
     }
     units
-        };
+}
+
+/// Walks the units on `threads` threads and returns the slot of each share.
+fn run_shares(common: &Common<'_>, units: &[Unit], caches: &[Mutex<Caches>], threads: usize) -> Vec<Mutex<Option<Done>>> {
     let slots: Vec<Mutex<Option<Done>>> = units.iter().map(|_| Mutex::new(None)).collect();
     let next = AtomicUsize::new(0);
     let work = || {
         loop {
             let i = next.fetch_add(1, Ordering::Relaxed);
-                if i >= units.len() || tally.aborted() {
+            if i >= units.len() || common.tally.aborted() {
                 return;
             }
             let (Some(unit), Some(cache), Some(slot)) = (units.get(i), caches.get(i), slots.get(i)) else {
-                    tally.abort();
+                common.tally.abort();
                 return;
             };
             let mut cache = cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-                let walked = catch_unwind(AssertUnwindSafe(|| walk_unit(&common, unit, &mut cache)));
+            let walked = catch_unwind(AssertUnwindSafe(|| walk_unit(common, unit, &mut cache)));
             match walked {
                 Ok(done) => {
                     // A share that could not be walked here, or ended by a count, takes the others' work off: the page is walked in order.
                     if done.counts.bailed {
-                            tally.abort();
+                        common.tally.abort();
                     }
                     *slot.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(done);
                 }
                 Err(_) => {
                     cache.clear();
-                        tally.abort();
+                    common.tally.abort();
                 }
             }
         }
@@ -343,10 +351,13 @@ impl Renderer {
         for handle in started {
             // A panic outside a share's own net is as a panic in it: the share's slot stays empty and the page is walked in order.
             if handle.join().is_err() {
-                    tally.abort();
-                }
+                common.tally.abort();
             }
-        });
+        }
+    });
+    slots
+}
+
 /// Whether what the frame has spent, in all, leaves the walk in order its own course: no count could have ended the frame, nor changed a
 /// choice the walk makes by counting (the cap on blurs, the characters of text), nor the room a shape's members are cut to (the frame's count
 /// less the shapes drawn and the steps waiting, and the members are steps waiting: twice the steps and the shapes is more than enough).
@@ -361,6 +372,7 @@ pub(crate) fn within(limits: &Limits, c: &Counts, max_nodes: usize) -> bool {
         && c.nodes <= max_nodes
         && c.work <= limits.max_work
 }
+
 /// The steps of the evaluator that each of `shares` shares may take: the frame's steps cut into equal parts, rounded up.
 pub(crate) fn steps_for_each(shares: usize) -> u64 {
     THEME_STEPS.div_ceil(u64::try_from(shares.max(1)).unwrap_or(u64::MAX))
@@ -374,7 +386,6 @@ pub(crate) fn unsaved_steps_for_each(shares: usize) -> u64 {
 
 /// Walks one unit in a frame of its own.
 fn walk_unit(common: &Common<'_>, unit: &Unit, caches: &mut Caches) -> Done {
-    #[cfg(test)]
     crate::fault::strike_share(common.width, unit.range.start);
     let mut eval = eval_ctx_steps(common.eval_steps);
     let mut recorder = Recorder::new(common.width, common.height, common.to_px);
@@ -406,3 +417,6 @@ fn walk_unit(common: &Common<'_>, unit: &Unit, caches: &mut Caches) -> Done {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/frames/par/share/tests.rs"]
+mod tests;

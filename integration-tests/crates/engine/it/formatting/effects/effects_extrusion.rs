@@ -1,5 +1,5 @@
 //! A bevel and a 3-D turn **written as ODF's extrusion** in an `.odg` (the extrusion and
-//! `draw:secondary-fill-color` rows; the owner's ruling (b)). The extrusion is LibreOffice's way to see the depth and the turn; DiaCraft reads its own cells from its own data, as before.
+//! `draw:secondary-fill-color` rows). The extrusion is LibreOffice's way to see the depth and the turn; DiaCraft reads its own cells from its own data.
 //!
 //! So is a bevel or a turn the shape **takes from its theme, its master or its style sheet**, which puts no cell into the shape.
 //!
@@ -11,8 +11,8 @@ use diacraft_doc::{Cell, CellName, Sheet, Style, Value};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::alt_text_files::reopened;
-use crate::odg_build::{Dir, Drawing, content_of, open_bytes_in};
+use crate::draw::alt_text::alt_text_files::reopened;
+use crate::support::odg_build::{Dir, Drawing, content_of, open_bytes_in};
 use crate::{blank_session, run};
 
 /// The effect cells a bevel and a 3-D turn have, which a drawing must give back as it held them.
@@ -98,7 +98,7 @@ pub(crate) fn effects(s: &Session) -> Vec<String> {
 fn rectangle() -> (Session, u32) {
     let mut s = blank_session();
     let made = run(&mut s, "shape.draw", json!({"page": 1, "tool": "rectangle", "points": [[2.0, 3.0], [4.0, 4.0]]}));
-    let id = crate::edit::id_of(&made);
+    let id = crate::draw::shapes::edit::id_of(&made);
     (s, id)
 }
 
@@ -350,7 +350,7 @@ fn a_line_gets_no_extrusion_and_keeps_its_cells() {
     let want = effects(&s);
     // Into the opened file.
     let saved = run(&mut s, "file.save", json!({}));
-    crate::odg_file::assert_clean(&saved, "the line");
+    crate::io::formats::odgfile::odg_file::assert_clean(&saved, "the line");
     let path = dir.path("line.odg");
     let in_place = content(&path);
     assert!(!in_place.contains("draw:extrusion") && !in_place.contains("secondary-fill-color"), "{in_place}");
@@ -376,7 +376,7 @@ fn turning_the_bevel_and_the_turn_off_writes_the_extrusion_false_and_keeps_the_r
     });
     let want = effects(&open);
     let saved = run(&mut open, "file.save", json!({}));
-    crate::odg_file::assert_clean(&saved, "the off edit");
+    crate::io::formats::odgfile::odg_file::assert_clean(&saved, "the off edit");
     let after = geometry(&content(&path));
     let mut expected = extrusion(&before);
     expected[0] = "draw:extrusion=false".to_owned();
@@ -484,7 +484,7 @@ fn a_save_into_the_opened_file_writes_the_extrusion_again_only_when_an_effect_ch
     let mut open = reopened(&path);
     edit_first(&mut open, |sheet| put(sheet, "FillForegnd", "#336699"));
     let saved = run(&mut open, "file.save", json!({}));
-    crate::odg_file::assert_clean(&saved, "a fill");
+    crate::io::formats::odgfile::odg_file::assert_clean(&saved, "a fill");
     let content_after = content(&path);
     assert_eq!(geometry(&content_after), before, "the extrusion stays as it was");
     assert!(shape_style(&content_after).contains("draw:secondary-fill-color=\"#808080\""));
@@ -498,7 +498,7 @@ fn a_save_into_the_opened_file_writes_the_extrusion_again_only_when_an_effect_ch
     });
     let want = effects(&open);
     let saved = run(&mut open, "file.save", json!({}));
-    crate::odg_file::assert_clean(&saved, "an effect edit");
+    crate::io::formats::odgfile::odg_file::assert_clean(&saved, "an effect edit");
     let content_after = content(&path);
     let tag = geometry(&content_after);
     assert_eq!(attr(&tag, "draw:extrusion-depth"), Some("30pt 0"), "{tag}");
@@ -514,7 +514,7 @@ fn a_save_into_the_opened_file_writes_the_extrusion_again_only_when_an_effect_ch
         put(sheet, "Perspective", 60f64.to_radians());
     });
     let saved = run(&mut open, "file.save", json!({}));
-    crate::odg_file::assert_clean(&saved, "a perspective");
+    crate::io::formats::odgfile::odg_file::assert_clean(&saved, "a perspective");
     let tag = geometry(&content(&path));
     assert_eq!(attr(&tag, "dr3d:projection"), Some("perspective"), "{tag}");
     assert_eq!(attr(&tag, "draw:extrusion-viewpoint"), Some("(0in 0in 1.732051in)"), "{tag}");
@@ -572,7 +572,7 @@ fn a_bevel_height_given_to_a_turned_shape_deepens_it() {
             save_as(&mut open, &dir, "deepen-copy.odg")
         } else {
             let saved = run(&mut open, "file.save", json!({}));
-            crate::odg_file::assert_clean(&saved, "a height");
+            crate::io::formats::odgfile::odg_file::assert_clean(&saved, "a height");
             path.clone()
         };
         assert_eq!(attr(&geometry(&content(&written)), "draw:extrusion-depth"), Some("6pt 0"), "as a copy {as_copy}");
@@ -593,7 +593,7 @@ fn a_bevel_given_to_a_shape_of_an_opened_file_writes_an_extrusion() {
     });
     let want = effects(&open);
     let saved = run(&mut open, "file.save", json!({}));
-    crate::odg_file::assert_clean(&saved, "a new bevel");
+    crate::io::formats::odgfile::odg_file::assert_clean(&saved, "a new bevel");
     let content = content(&path);
     let tag = geometry(&content);
     assert_eq!(attr(&tag, "draw:extrusion"), Some("true"), "{tag}");
@@ -691,7 +691,7 @@ fn an_extrusion_of_the_file_is_kept_until_an_effect_changes() {
             save_as(&mut s, &dir, "again-copy.odg")
         } else {
             let saved = run(&mut s, "file.save", json!({}));
-            crate::odg_file::assert_clean(&saved, "a turn on another program's extrusion");
+            crate::io::formats::odgfile::odg_file::assert_clean(&saved, "a turn on another program's extrusion");
             dir.path("again.odg")
         };
         let tag = geometry(&content(&path));
@@ -719,7 +719,7 @@ fn an_extrusion_of_the_file_is_kept_until_an_effect_changes() {
         put(sheet, "BevelLightingAngle", 90);
     });
     let saved = run(&mut s, "file.save", json!({}));
-    crate::odg_file::assert_clean(&saved, "a bevel type on another program's extrusion");
+    crate::io::formats::odgfile::odg_file::assert_clean(&saved, "a bevel type on another program's extrusion");
     let tag = geometry(&content(&dir.path("type.odg")));
     assert_eq!(attr(&tag, "draw:extrusion-depth"), Some("1cm 0.5"), "{tag}");
     assert_eq!(attr(&tag, "draw:extrusion-first-light-direction"), Some("(0.5 -0.5 0.707107)"), "{tag}");
@@ -732,7 +732,7 @@ fn an_extrusion_of_the_file_is_kept_until_an_effect_changes() {
         put(sheet, "BevelDepthSize", 12.0 / 72.0);
     });
     let saved = run(&mut s, "file.save", json!({}));
-    crate::odg_file::assert_clean(&saved, "a depth on another program's extrusion");
+    crate::io::formats::odgfile::odg_file::assert_clean(&saved, "a depth on another program's extrusion");
     let tag = geometry(&content(&dir.path("deep.odg")));
     assert_eq!(attr(&tag, "draw:extrusion-depth"), Some("12pt 0"), "{tag}");
     assert_eq!(attr(&tag, "draw:extrusion-metal"), Some("true"), "{tag}");
@@ -866,7 +866,7 @@ fn a_theme_with_no_bevel_writes_no_extrusion_and_a_line_gets_none() {
 fn the_members_of_a_group_take_the_themes_bevel() {
     let (mut s, first) = rectangle();
     let made = run(&mut s, "shape.draw", json!({"page": 1, "tool": "rectangle", "points": [[5.0, 3.0], [6.0, 4.0]]}));
-    run(&mut s, "shape.group", json!({"ids": [first, crate::edit::id_of(&made)]}));
+    run(&mut s, "shape.group", json!({"ids": [first, crate::draw::shapes::edit::id_of(&made)]}));
     theme(&mut s, "dewbead");
     let dir = Dir::new();
     let path = save_as(&mut s, &dir, "group.odg");
@@ -941,7 +941,7 @@ fn a_theme_changed_on_a_drawing_read_from_odg_is_written_into_the_file() {
     let mut open = reopened(&path);
     theme(&mut open, "brookpebble");
     let saved = run(&mut open, "file.save", json!({}));
-    crate::odg_file::assert_clean(&saved, "a theme with a bevel");
+    crate::io::formats::odgfile::odg_file::assert_clean(&saved, "a theme with a bevel");
     let written = content(&path);
     let tag = geometry(&written);
     assert_eq!(attr(&tag, "draw:extrusion"), Some("true"), "{tag}");
@@ -952,7 +952,7 @@ fn a_theme_changed_on_a_drawing_read_from_odg_is_written_into_the_file() {
     // A scheme with no bevel in the same session: the extrusion is turned off.
     run(&mut open, "theme.effects", json!({"scheme": "moonhalo"}));
     let saved = run(&mut open, "file.save", json!({}));
-    crate::odg_file::assert_clean(&saved, "a theme without a bevel");
+    crate::io::formats::odgfile::odg_file::assert_clean(&saved, "a theme without a bevel");
     let tag = geometry(&content(&path));
     assert_eq!(attr(&tag, "draw:extrusion"), Some("false"), "{tag}");
     assert_eq!(attr(&tag, "draw:extrusion-depth"), Some("2pt 0"), "the other attributes stay: {tag}");
@@ -961,7 +961,7 @@ fn a_theme_changed_on_a_drawing_read_from_odg_is_written_into_the_file() {
     // And another bevel after it writes it again; a save after that, of nothing, changes nothing of it.
     run(&mut open, "theme.effects", json!({"scheme": "dewbead"}));
     let saved = run(&mut open, "file.save", json!({}));
-    crate::odg_file::assert_clean(&saved, "a third theme");
+    crate::io::formats::odgfile::odg_file::assert_clean(&saved, "a third theme");
     let tag = geometry(&content(&path));
     assert_eq!((attr(&tag, "draw:extrusion"), attr(&tag, "draw:extrusion-depth")), (Some("true"), Some("4pt 0")), "{tag}");
 
@@ -981,7 +981,7 @@ fn a_theme_changed_on_a_drawing_read_from_odg_is_written_into_the_file() {
     assert_eq!(geometry(&content(&path)), tag);
     run(&mut again, "theme.effects", json!({"scheme": "moonhalo"}));
     let saved = run(&mut again, "file.save", json!({}));
-    crate::odg_file::assert_clean(&saved, "the theme taken away from a file read again");
+    crate::io::formats::odgfile::odg_file::assert_clean(&saved, "the theme taken away from a file read again");
     assert_eq!(attr(&geometry(&content(&path)), "draw:extrusion"), Some("false"), "{}", content(&path));
 }
 
@@ -1007,7 +1007,7 @@ fn another_programs_extrusion_keeps_its_own_cells_whatever_the_theme() {
 }
 
 /// Saves as `name` in `dir` and gives the path. **The check after the save may not name `kept-data`**, which is where an extrusion that was not asked for in the right way would show: a themed shape
-/// that went through a `.diacraft` file and is written from the model has one item of its style differ, as it does with no bevel at all (found with the build before this task; not the extrusion's).
+/// that went through a `.diacraft` file and is written from the model has one item of its style differ, as it does with no bevel at all (not the extrusion's).
 #[track_caller]
 pub(crate) fn save_as_told(s: &mut Session, dir: &Dir, name: &str) -> String {
     let path = dir.path(name);

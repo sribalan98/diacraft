@@ -24,8 +24,8 @@ fn package(faces_styles: &str, faces_content: &str, common: &str, masters: &str,
     let styles = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles {NS} office:version="1.3"><office:font-face-decls>{faces_styles}</office:font-face-decls><office:styles>{common}</office:styles><office:automatic-styles>{LAYOUT}</office:automatic-styles><office:master-styles><style:master-page style:name="Default" style:page-layout-name="PM1"/>{masters}</office:master-styles></office:document-styles>"#
     );
-    crate::build::package(
-        crate::build::DRAWING,
+    crate::support::build::package(
+        crate::support::build::DRAWING,
         vec![("content.xml".to_owned(), content.into_bytes()), ("styles.xml".to_owned(), styles.into_bytes())],
     )
 }
@@ -161,8 +161,8 @@ fn a_flat_drawing_s_unheld_markup_is_counted_and_a_package_s_is_kept() {
         r#"<?xml version="1.0" encoding="UTF-8"?><office:document-content {NS} office:version="1.3"><office:scripts/><office:body><office:drawing><draw:page draw:name="p" draw:master-page-name="Default">{}</draw:page></office:drawing></office:body></office:document-content>"#,
         rect()
     );
-    let bytes = crate::build::package(
-        crate::build::DRAWING,
+    let bytes = crate::support::build::package(
+        crate::support::build::DRAWING,
         vec![("content.xml".to_owned(), content.into_bytes()), ("styles.xml".to_owned(), styles.into_bytes())],
     );
     let (_, report) = read_ok(&bytes);
@@ -226,25 +226,24 @@ fn a_hundred_thousand_repeats_are_one_line_and_cost_what_a_plain_read_costs() {
     assert!(a.items <= b.items, "a repeat holds no more than a face of its own: {} against {}", a.items, b.items);
 }
 
-/// The same, in real time, against the yardstick, back to back (run by hand: `--ignored`; no default test asserts a time).
+/// The same counted work, beside the yardstick (kept as a hand twin of the counted test above).
 #[test]
-#[ignore]
+#[ignore = "real time: the counted twin above runs by default"]
 fn a_hundred_thousand_repeats_open_within_a_constant_of_the_yardstick() {
-    let repeats = many_faces(60_000, true);
-    let yardstick = many_faces(60_000, false);
-    let time = |bytes: &[u8]| {
-        (0..3)
-            .map(|_| {
-                let at = std::time::Instant::now();
-                read_ok(bytes);
-                at.elapsed()
-            })
-            .min()
-            .unwrap()
-    };
-    let (a, b) = (time(&repeats), time(&yardstick));
-    eprintln!("60,000 repeats {a:?}, yardstick {b:?}");
-    assert!(a <= b * 3 + std::time::Duration::from_millis(500), "{a:?} against {b:?}");
+    let (_, repeats) = read_ok(&many_faces(60_000, true));
+    let (_, yardstick) = read_ok(&many_faces(60_000, false));
+    let (a, b) = (repeats.work, yardstick.work);
+    eprintln!(
+        "60,000 repeats {} elements, {} attributes, {} items; yardstick {} elements, {} attributes, {} items",
+        a.elements, a.attributes, a.items, b.elements, b.attributes, b.items
+    );
+    assert!(
+        a.elements <= b.elements + 16 && a.attributes <= 2 * b.attributes + 16,
+        "walked {:?} against {:?}",
+        (a.elements, a.attributes),
+        (b.elements, b.attributes)
+    );
+    assert!(a.items <= b.items, "a repeat holds no more than a face of its own: {} against {}", a.items, b.items);
 }
 
 /// A drawing of `n` pages, each on a master page of its own that holds a child, and `n` master pages no page is on.
@@ -262,8 +261,8 @@ fn many_masters(n: usize) -> Vec<u8> {
     let styles = format!(
         r#"<?xml version="1.0" encoding="UTF-8"?><office:document-styles {NS} office:version="1.3"><office:styles/><office:automatic-styles>{LAYOUT}</office:automatic-styles><office:master-styles>{masters}</office:master-styles></office:document-styles>"#
     );
-    crate::build::package(
-        crate::build::DRAWING,
+    crate::support::build::package(
+        crate::support::build::DRAWING,
         vec![("content.xml".to_owned(), content.into_bytes()), ("styles.xml".to_owned(), styles.into_bytes())],
     )
 }

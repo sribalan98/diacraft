@@ -1,4 +1,4 @@
-//! Shape ids are never reused in a session (of the M3 review): a shape deleted and one dropped after it do not share an `ID`, so a
+//! Shape ids are never reused in a session: a shape deleted and one dropped after it do not share an `ID`, so a
 //! file whose deleted shape held a picture still saves, and a formula that named the old shape does not point at the new one.
 
 use std::path::PathBuf;
@@ -9,7 +9,7 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{OD, PageSpec, Pkg, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, check_session, run};
 
 /// A scratch file under `TMPDIR`, removed on drop.
@@ -102,7 +102,7 @@ fn an_id_given_in_a_session_is_not_given_again_after_a_delete_or_an_undo() {
 
 #[test]
 fn the_id_of_a_shape_of_the_file_deleted_before_a_save_is_not_given_again_after_it() {
-    // Of the M3 second slice: a save replaces the session's baseline with the file it wrote, which no longer holds the deleted shape, so the
+    // A save replaces the session's baseline with the file it wrote, which no longer holds the deleted shape, so the
     // highest `ID` of the baseline it replaced goes into the session's high-water mark first. Open, copy the page's highest shape (7, the picture),
     // delete it, save, paste: the copy is not 7, which a `Sheet.7!` left dangling by the delete would name.
     let file = Scratch::new(&drawing_with_a_picture());

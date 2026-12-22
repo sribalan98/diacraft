@@ -1,19 +1,17 @@
-//! The finisher of the workflow stencils: what a master's shape holds besides what the generic build gives it (its box, its connection points and a text block that follows its size).
+//! The finisher of the workflow stencils: what a master's shape holds besides the generic build's box, connection points and text block.
 //!
-//! * Our rule: a picture is a group whose members each cover the whole box and paint one look. Each `Geometry` section is one path, and a member holds at most eight, which is as
-//!   many as a window reads of a shape. A part joins an earlier member of its look when nothing painted in between covers it, so the painting order is the picture's.
-//! * Our rule: a group has no figure of its own, so its box is a `Geometry` section with no line and no fill: a connection point at the middle of a side lies on it, whatever the
-//!   picture draws there, and a connector glued to the shape's outline reaches it.
-//! * M6: the words of a master stand on a member on top of its group (`IsTextEditTarget` 0: an `.odg` save takes a text on a member and not on a group). The name typed on a pictogram stands below it: the block is as wide and as tall as the text, its centre half its height under the box, held by the control
-//!   `Reposition Text`, and level on the page however the shape is turned. A box of a workflow holds its text in the part of the box beside its badge.
-//! * M11: a row the reference gives to an action tag holds the tag key [`TAG`], whose tag DiaCraft does not make, and `Invisible` 1, so no menu shows it. A row of the
-//!   shape's own menu whose effect is not known is `Disabled`; `Properties` opens the Shape Data window (`DOCMD(1312)`), as DiaCraft's catalogue reads that label.
-//! * A 3-D pictogram is the 2-D picture fitted in the box less the depth, with the faces [`super::relief`] makes behind each body of the picture. A body is a filled
-//!   part that no earlier body covers; the details drawn on a body (windows, lines, dots) stay flat on its front.
+//! A picture is a group whose members each cover the box and paint one look, at most eight paths each, and a part joins an earlier member of its look
+//! when nothing painted between covers it; the group's box is a section with no line and no fill, which a connection point and a glued connector
+//! reach. The words stand on a member on top, a pictogram's name below it, held by the
+//! control `Reposition Text`. A row the reference gives to an action tag holds the tag key [`TAG`] and `Invisible` 1, and a row whose effect is not
+//! known is `Disabled`. A 3-D pictogram is the 2-D picture with the faces [`super::relief`] makes behind each body.
 
+mod layers;
+
+use layers::Layers;
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, Links, Row, Section, Shape, ShapeList, ShapeType, Sheet, Text, TextPart, Value};
+use diacraft_doc::{Cell, Links, Row, Section, Shape, ShapeList, ShapeType, Sheet, Text, TextPart, Value, round6};
 
 use super::glyphs;
 use super::pen::{At, Ink, Look, Part, Pen, Step, Tone};
@@ -46,16 +44,19 @@ const BELOW_PICTURE: Block = Block {
     size: FITTED,
     local: ("TxtWidth*0.5", "TxtHeight*0.5"),
 };
+
 const BELOW_MARK: Block = Block { pin: ("Width*0.5", "0"), size: FITTED, local: ("TxtWidth*0.5", "TxtHeight") };
 const BELOW_TERMINATOR: Block = Block { pin: ("Width*0.5", "0"), size: ("Width*1.5", "Height*0.564"), local: ("TxtWidth*0.5", "TxtHeight") };
 const ACTION_TEXT: Block = Block { pin: ("Width", "Height*0.5"), size: ("Width*0.622", "Height"), local: ("TxtWidth", "TxtHeight*0.5") };
 const CONDITION_TEXT: Block = Block { pin: ("Width*0.838", "Height*0.5"), size: ("Width*0.515", "Height"), local: ("TxtWidth", "TxtHeight*0.5") };
+
 const CLASSIC_ACTION_TEXT: Block =
     Block { pin: ("Width*0.63", "Height*0.5"), size: ("Width*0.7", "Height"), local: ("TxtWidth*0.5", "TxtHeight*0.5") };
+
 const CLASSIC_CONDITION_TEXT: Block =
     Block { pin: ("Width*0.5", "Height*0.5"), size: ("Width*0.833", "Height*0.75"), local: ("TxtWidth*0.5", "TxtHeight*0.5") };
-const SIMPLE_STAGE_TEXT: Block = Block { pin: ("Width*0.5", "Height*0.5"), size: ("Width*0.76", "Height"), local: ("TxtWidth*0.5", "TxtHeight*0.5") };
 
+const SIMPLE_STAGE_TEXT: Block = Block { pin: ("Width*0.5", "Height*0.5"), size: ("Width*0.76", "Height"), local: ("TxtWidth*0.5", "TxtHeight*0.5") };
 
 /// Where the canvas of a picture stands in the box: a place of the canvas to shares of the box.
 #[derive(Clone, Copy)]
@@ -74,10 +75,6 @@ struct Layer {
     covers: Vec<((f64, f64), (f64, f64))>,
 }
 
-struct Layers(Vec<Layer>);
-
-impl Layers {
-    fn add(&mut self, look: Look, fills: bool, segs: Vec<Seg>, cover: ((f64, f64), (f64, f64))) {
 /// Where the text stands: the block's centre and size, each a formula, and the place of the block's own pin in it as a share.
 struct Block {
     pin: (&'static str, &'static str),
@@ -96,7 +93,7 @@ impl Fit {
     }
 
     fn share(&self, (x, y): At) -> (f64, f64) {
-        (tidy((self.left + self.scale * x) / self.width), tidy((self.bottom + self.scale * y) / self.height))
+        (round6((self.left + self.scale * x) / self.width), round6((self.bottom + self.scale * y) / self.height))
     }
 
     fn place(&self, at: At) -> (Co, Co) {
@@ -117,8 +114,8 @@ impl Fit {
             Step::Arc { to, via, rx, ry } => Seg::Half {
                 to: self.place(*to),
                 via: self.place(*via),
-                rx: fw(tidy(self.scale * rx / self.width)),
-                ry: fh(tidy(self.scale * ry / self.height)),
+                rx: fw(round6(self.scale * rx / self.width)),
+                ry: fh(round6(self.scale * ry / self.height)),
             },
         }
     }
@@ -127,12 +124,6 @@ impl Fit {
 /// A number of millimetres in inches.
 fn inches(mm: f64) -> f64 {
     mm / MM_PER_INCH
-}
-
-/// A share to a millionth, so that the number a formula writes is the number its value is worked out with.
-fn tidy(v: f64) -> f64 {
-    let rounded = (v * 1.0e6).round() / 1.0e6;
-    if rounded.is_finite() { rounded } else { 0.0 }
 }
 
 /// A formula that the master's build works out.
@@ -156,7 +147,6 @@ fn named_row(name: &str, cells: Vec<(&str, Cell)>) -> Arc<Row> {
         put(&mut row.cells, cell, value);
     }
     Arc::new(row)
-}
 }
 
 /// The places of a closed path, an arc cut into short straight runs: what the relief reads a body's edges from.
@@ -242,7 +232,7 @@ fn flat_layers(parts: &[Part], canvas: (f64, f64), size: (f64, f64)) -> Layers {
 fn relief_layers(parts: &[Part], canvas: (f64, f64), size: (f64, f64)) -> Layers {
     let (width, height) = size;
     let depth = DEPTH * width.min(height);
-    let (dx, dy) = (tidy(depth / width), tidy(depth / height));
+    let (dx, dy) = (round6(depth / width), round6(depth / height));
     let fit = Fit::new(canvas, size, (0.0, 0.0), (1.0 - dx, 1.0 - dy));
     let mut layers = Layers::default();
     let mut bodies: Vec<(At, At)> = Vec::new();
@@ -384,9 +374,6 @@ fn members(def: &Def) -> Vec<Arc<Shape>> {
     out
 }
 
-/// How many layers a picture of `def` would have, with no cap: what the family's test holds to [`MAX_PICTURE_MEMBERS`].
-#[cfg(test)]
-pub(super) fn layer_count(def: &Def) -> usize {
 /// The inner dividing line of a simple stage, which the control `Move Line` moves: a member whose one path stands at the control's place.
 fn moving_line(place: usize, line_pt: f64) -> Shape {
     let empty = Layer { look: Look { fill: None, line: Some((Ink::Line, None)) }, paths: Vec::new(), covers: Vec::new() };
@@ -704,3 +691,7 @@ pub(super) fn finish(def: &Def, _units: Units, shape: &mut Shape) {
     // The members are the shape's whole list, made new with it.
     *shape = Shape { kind: ShapeType::Group, children: ShapeList::from_vec(parts), text: None, ..shape.clone() };
 }
+
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/family_workflow/build/tests.rs"]
+pub(super) mod tests;

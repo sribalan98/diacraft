@@ -11,11 +11,28 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder, shape};
 use serde_json::{Value as Json, json};
 
-use crate::connect_style::{cell, page_cell, z_pair};
-use crate::edit::{doc, drop_shape, geometry, id_of};
-use crate::native_common::{Dir, PINNED};
-use crate::odg_build::{Drawing, rect};
+use crate::draw::connect::connectors::connect_style::{cell, page_cell, z_pair};
+use crate::draw::shapes::edit::{doc, drop_shape, geometry, id_of};
+use crate::support::native_common::{Dir, PINNED};
+use crate::support::odg_build::{Drawing, rect};
 use crate::{Snapshot, bad_params_msg, blank_session, check_session, run, snapshot};
+
+/// The table: the code, the style and the direction a page's `RouteStyle` says.
+const TABLE: &str = include_str!("route_settings.tsv");
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+fn route_table() -> Vec<(u32, &'static str, Option<&'static str>)> {
+    rows("route", 23).iter().map(|row| (u32::try_from(row.i64("code")).unwrap(), leak(row.get("style")), row.option("direction").map(leak))).collect()
+}
 
 /// A snapshot as the document and its history have it: a call that changes nothing still has its place in the journal.
 fn quiet(s: &Session) -> Snapshot {
@@ -59,37 +76,10 @@ fn refused(s: &mut Session, id: &str, params: Json) -> String {
     bad_params_msg(&e).to_owned()
 }
 
-/// The table: the code, the style and the direction a page's `RouteStyle` says.
-const TABLE: [(u32, &str, Option<&str>); 23] = [
-    (0, "right_angle", None),
-    (1, "right_angle", None),
-    (2, "straight", None),
-    (3, "org_chart", Some("top_to_bottom")),
-    (4, "org_chart", Some("left_to_right")),
-    (5, "flowchart", Some("top_to_bottom")),
-    (6, "flowchart", Some("left_to_right")),
-    (7, "tree", Some("top_to_bottom")),
-    (8, "tree", Some("left_to_right")),
-    (9, "network", None),
-    (10, "org_chart", Some("bottom_to_top")),
-    (11, "org_chart", Some("right_to_left")),
-    (12, "flowchart", Some("bottom_to_top")),
-    (13, "flowchart", Some("right_to_left")),
-    (14, "tree", Some("bottom_to_top")),
-    (15, "tree", Some("right_to_left")),
-    (16, "centre_to_centre", None),
-    (17, "simple", Some("top_to_bottom")),
-    (18, "simple", Some("left_to_right")),
-    (19, "simple", Some("bottom_to_top")),
-    (20, "simple", Some("right_to_left")),
-    (21, "simple", Some("level_first")),
-    (22, "simple", Some("upright_first")),
-];
-
 #[test]
 fn a_page_style_code_is_its_style_and_direction_by_the_table_of_route_r1() {
     let mut s = blank_session();
-    for (code, style, direction) in TABLE {
+    for (code, style, direction) in route_table() {
         put_page(&mut s, "RouteStyle", &code.to_string());
         let q = run(&mut s, "page.routing", json!({}));
         assert_eq!((q["style"].as_str(), q["direction"].as_str()), (Some(style), direction), "code {code}: {q}");
@@ -108,7 +98,7 @@ fn a_page_style_code_is_its_style_and_direction_by_the_table_of_route_r1() {
 #[test]
 fn page_set_routing_writes_the_code_of_each_style_and_direction() {
     let mut s = blank_session();
-    for (code, style, direction) in TABLE.into_iter().filter(|(code, ..)| *code != 0) {
+    for (code, style, direction) in route_table().into_iter().filter(|(code, ..)| *code != 0) {
         let mut params = json!({ "style": style });
         if let Some(direction) = direction {
             params["direction"] = json!(direction);
@@ -186,23 +176,9 @@ fn set_routing_writes_each_cell_in_one_step_and_a_second_call_writes_nothing() {
     assert_eq!(after.undo_steps, before.undo_steps + 1, "one undo step");
     assert_eq!(after.next_undo.as_deref(), Some("Page routing"));
     let d = doc(&s);
-    let want = [
-        ("RouteStyle", 6.0),
-        ("LineAdjustFrom", 1.0),
-        ("LineAdjustTo", 3.0),
-        ("LineRouteExt", 2.0),
-        ("PlowCode", 1.0),
-        ("PageShapeSplit", 1.0),
-        ("AvenueSizeX", 0.5),
-        ("AvenueSizeY", 0.6),
-        ("BlockSizeX", 1.0),
-        ("BlockSizeY", 1.1),
-        ("LineToLineX", 0.2),
-        ("LineToLineY", 0.25),
-        ("LineToNodeX", 0.3),
-        ("LineToNodeY", 0.35),
-    ];
-    for (name, v) in want {
+    let want = rows("cells", 14);
+    for row in &want {
+        let (name, v) = (row.get("cell"), row.f64("value"));
         assert_eq!(page_cell(d, name), Some(v), "{name}");
         // Each is a cell of the page itself, written locally.
         let own = d.page(1).unwrap().sheet.cells.contains_key(&diacraft_doc::CellName::new(name));
@@ -214,7 +190,8 @@ fn set_routing_writes_each_cell_in_one_step_and_a_second_call_writes_nothing() {
     assert_eq!(r["routed"], 0);
     // One undo takes every cell back.
     run(&mut s, "edit.undo", json!({}));
-    for (name, _) in want {
+    for row in &want {
+        let name = row.get("cell");
         assert_eq!(page_cell(doc(&s), name), None, "{name} is back to what it was");
     }
     assert_eq!(check_session(&s), Ok(()));
@@ -484,13 +461,15 @@ fn page_routing_reports_what_the_page_holds_and_the_defaults() {
         (Some("unrelated"), Some("by_style"), Some("straight")),
         "{q}"
     );
-    for (code, separate, overlap) in [(0.0, "unrelated", "by_style"), (1.0, "all", "all"), (2.0, "none", "none"), (3.0, "by_style", "related")] {
+    for row in rows("adjust_codes", 4) {
+        let (code, separate, overlap) = (row.f64("code"), row.get("separate"), row.get("overlap"));
         put_page(&mut s, "LineAdjustFrom", &code.to_string());
         put_page(&mut s, "LineAdjustTo", &code.to_string());
         let q = run(&mut s, "page.routing", json!({}));
         assert_eq!((q["separate"].as_str(), q["overlap"].as_str()), (Some(separate), Some(overlap)), "code {code}");
     }
-    for (code, appearance) in [(0.0, "straight"), (1.0, "straight"), (2.0, "curved")] {
+    for row in rows("appearance_codes", 3) {
+        let (code, appearance) = (row.f64("code"), row.get("appearance"));
         put_page(&mut s, "LineRouteExt", &code.to_string());
         assert_eq!(run(&mut s, "page.routing", json!({}))["appearance"], appearance, "code {code}");
     }
@@ -600,7 +579,7 @@ fn a_directional_connector_style_writes_its_code_and_routes_the_connector_again(
 #[test]
 fn the_words_of_a_style_are_the_codes_of_route_r1_and_a_lean_is_the_way_it_says() {
     let down = Way::Down;
-    for (code, style, direction) in TABLE {
+    for (code, style, direction) in route_table() {
         let got = route_style_of(f64::from(code));
         let lean = lean_of(got);
         // A lean only for 3 to 8, 10 to 15 and 17 to 20, the way the table says: the flow of the style.
@@ -733,8 +712,8 @@ fn a_directional_connector_is_kept_by_a_diacraft_save_and_a_vsdx_save() {
 #[test]
 fn an_odg_save_writes_a_directional_connector_made_here_and_its_style_comes_back() {
     // The `.odg` format has a connector type for a standard, a straight and a curved connector (`draw:type`), and no place for a flowchart's direction: the writer writes the connector
-    // with the default type and the cells that say its style ride in DiaCraft's data (flipped this test: the save used to refuse it, "a new connector of a route kind the
-    // writer does not write"). A reopened file holds the connector with the style it had; the page's own style is kept too (the page's cells ride in DiaCraft's own document file).
+    // with the default type and the cells that say its style ride in DiaCraft's data. A reopened file holds the connector with the style it had; the page's own style is
+    // kept too (the page's cells ride in DiaCraft's own document file).
     let dir = Dir::new();
     let (mut s, _, _, c) = z_pair();
     run(&mut s, "connector.style", json!({"style": "flowchart", "direction": "left_to_right", "ids": [c]}));

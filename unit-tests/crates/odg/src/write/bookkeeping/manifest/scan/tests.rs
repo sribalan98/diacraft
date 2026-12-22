@@ -1,3 +1,5 @@
+use super::super::*;
+use crate::write::bookkeeping::manifest::tests::*;
 
 #[test]
 fn the_scan_counts_each_tag_and_finds_where_the_root_ends() {
@@ -54,4 +56,3 @@ fn what_is_not_a_row_of_the_manifest_s_namespace_is_left_where_it_is() {
     );
     assert!(m.style.is_none(), "a row with no media type gives no style: {}", m.style.is_some());
 }
-

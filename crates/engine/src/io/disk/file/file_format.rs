@@ -1,3 +1,5 @@
+//! The format of a drawing's working file: what a save of the drawing writes unless the person picks another, and what decides which of the two save paths (`cmd/file.rs`, `save_path`) a save takes.
+
 /// The format of a drawing's working file: what a save of the drawing writes unless the person picks another, and what decides which of the two save paths
 /// (`cmd/file.rs`, `save_path`) a save takes. `.diacraft` is DiaCraft's own, and the others are the formats it writes beside it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -10,6 +12,7 @@ pub enum FileFormat {
     Odg,
     /// A draw.io file, `.drawio` or `.dio`: one that a Save As made the drawing's own. The session keeps none of its bytes, and every save writes it whole from the model.
     Drawio,
+    /// An Excalidraw scene, `.excalidraw`: one that a Save As made the drawing's own. It holds one page ([`SceneState`](crate::io::disk::file::SceneState)), the session keeps none of its bytes, and every save writes it whole
     /// from the model.
     Excalidraw,
 }
@@ -26,4 +29,3 @@ impl FileFormat {
         }
     }
 }
-

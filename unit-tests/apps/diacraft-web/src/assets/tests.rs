@@ -37,6 +37,8 @@ fn what_is_not_a_manifest_fails_every_asset_in_words() {
 
 #[test]
 fn an_asset_the_manifest_leaves_out_fails_alone() {
+    let text =
+        r#"{"assets":{"splash":{"file":"assets/s-0.png","bytes":5,"sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}}"#;
     let table = parse(text);
     assert!(entry(&table, Asset::Splash).is_ok());
     for asset in [Asset::Cover, Asset::Licenses] {

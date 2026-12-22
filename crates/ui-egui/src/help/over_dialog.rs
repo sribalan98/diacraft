@@ -1,4 +1,4 @@
-//! The Help pane while a dialog is up (design §4.4). egui's `Modal` senses nothing under its shade, so while a dialog is up the pane
+//! The Help pane while a dialog is up. egui's `Modal` senses nothing under its shade, so while a dialog is up the pane
 //! is drawn in an area of its own at its place in the dock, kept above the dialog's layer (`Context::set_layer_order`): the wheel scrolls it, its links and
 //! buttons work, and a click in it gives it the keyboard until a click in the dialog takes it back. A press in the pane is no press outside the dialog, and
 //! the dialog keeps what was typed or chosen in it. The File view and Presentation Mode have no dock, so over them the pane is at the right edge of the window.
@@ -7,8 +7,8 @@ use egui::{Context, Id, LayerId, Order, Rect, Sense, UiBuilder, pos2};
 
 use crate::app::DiacraftApp;
 use crate::panes::Pane;
-use crate::splash::SplashKind;
-use crate::theme::Tokens;
+use crate::window::splash::SplashKind;
+use crate::window::theme::Tokens;
 
 /// How wide the pane is over the File view, which has no dock to take its width from, and how far below the top of the window it starts.
 const FILE_VIEW_WIDTH: f32 = 300.0;
@@ -49,7 +49,7 @@ impl DiacraftApp {
         ctx.set_layer_order(&order);
         // With the keyboard on the pane, Enter is the pane's: a focused link or button has read it above, and no dialog takes it for its OK.
         if self.help_keys_held() {
-            ctx.input_mut(|i| crate::shortcuts::consume_exact(i, egui::Modifiers::NONE, egui::Key::Enter));
+            ctx.input_mut(|i| crate::commands::shortcuts::consume_exact(i, egui::Modifiers::NONE, egui::Key::Enter));
         }
         if first {
             // The order is known to the next frame, which is the first the pane takes input in.
@@ -75,6 +75,7 @@ impl DiacraftApp {
         self.ui.panes.open(Pane::Help);
         self.ui.panes.raise(Pane::Help);
     }
+}
 
 /// The area the pane is drawn in over a dialog.
 fn area_id() -> Id {
@@ -84,5 +85,4 @@ fn area_id() -> Id {
 /// The layer of that area.
 pub(super) fn layer() -> LayerId {
     LayerId::new(Order::Foreground, area_id())
-}
 }

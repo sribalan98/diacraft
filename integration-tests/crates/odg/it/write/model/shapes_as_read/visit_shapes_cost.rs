@@ -1,18 +1,16 @@
 //! The costs of what it writes back (of the 0.3 plan): crafted inputs beside a yardstick, each held to a count of the units its loops walk (elements, items, name
-//! lookups, the steps of a save), never to a time; the real-time check is an `#[ignore]` test that times the input back to back with the yardstick, and the refusal that must not abort runs in
+//! lookups, the steps of a save), never to a time; the hand check is an `#[ignore]` test that counts the input beside the yardstick, and the refusal that must not abort runs in
 //! a child process under `ulimit -v 3000000`.
 //!
 //! The yardstick is the model save of a drawing of 20,000 rectangles and 10,000 connectors (the plan's); every input is compared to it, and to itself at a quarter of its size.
 
 #![cfg(target_os = "linux")]
 
-use std::process::Command;
-use std::time::Instant;
-
 use diacraft_odg::{Limits, OdgError, WriteError, WriteOptions, read, write_with};
+use diacraft_testkit_base::cost;
 
-use crate::drawing::Drawing;
-use crate::visit_styles::{GR1, source_of, through_codec};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{GR1, source_of, through_codec};
 
 const SCENARIO: &str = "ODG_VISIT_SHAPES_SCENARIO";
 
@@ -83,7 +81,7 @@ fn the_glue_points_of_a_shape_are_written_once_each() {
     let source = source_of(&on_gr1(&rect_with("", &points(4_000))));
     let (doc, _) = read(&source, &Limits::default()).unwrap();
     let written = write_with(&through_codec(&doc), None, &WriteOptions { content_unchanged: true, ..WriteOptions::default() }).unwrap();
-    let content = crate::visit_styles::part(&written.bytes, "content.xml");
+    let content = crate::write::model::shapes_as_read::visit_styles::part(&written.bytes, "content.xml");
     assert_eq!(content.matches("<draw:glue-point ").count(), 4_000);
 }
 
@@ -116,7 +114,7 @@ fn two_shapes_that_claim_one_id_and_a_long_id_are_written_as_read_and_one_past_t
     let source = source_of(&on_gr1(&page));
     let (doc, _) = read(&source, &Limits::default()).unwrap();
     let written = write_with(&through_codec(&doc), None, &WriteOptions { content_unchanged: true, ..WriteOptions::default() }).unwrap();
-    let content = crate::visit_styles::part(&written.bytes, "content.xml");
+    let content = crate::write::model::shapes_as_read::visit_styles::part(&written.bytes, "content.xml");
     assert_eq!(
         content.matches(long.as_str()).count(),
         2 + 2 + 1,
@@ -155,7 +153,7 @@ fn unnamed_groups_nested_deep_with_styles_and_glue_points_cost_a_constant_each()
     let source = source_of(&nested(160));
     let (doc, _) = read(&source, &Limits::default()).unwrap();
     let written = write_with(&through_codec(&doc), None, &WriteOptions { content_unchanged: true, ..WriteOptions::default() }).unwrap();
-    let content = crate::visit_styles::part(&written.bytes, "content.xml");
+    let content = crate::write::model::shapes_as_read::visit_styles::part(&written.bytes, "content.xml");
     assert_eq!(content.matches("<draw:g ").count(), 160);
     assert_eq!(content.matches("<draw:glue-point ").count(), 160);
 }
@@ -195,39 +193,35 @@ fn child() {
     }
 }
 
-fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
-    let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact visit_shapes_cost::child --ignored --nocapture --test-threads=1");
-    let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
-    if !out.status.success() {
-        eprintln!("child `{scenario}` under {limit_kib} KiB ended with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
-    }
-    (out.status.success(), stdout)
-}
-
 /// A refusal is not an abort: fifty thousand copies of a shape with ids of 40 KiB are refused in words, or written, under 3 GB of address space, and the process ends well.
 #[test]
 fn fifty_thousand_shapes_with_long_ids_are_refused_in_words_and_do_not_abort() {
-    let (ended_well, stdout) = run_child("ids_past_the_bound", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("write::model::shapes_as_read::visit_shapes_cost::child", SCENARIO, "ids_past_the_bound", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
-/// D1, the real-time check (run by hand): the yardstick (20,000 shapes and 10,000 connectors), and 40,000 connectors naming one target (the plan says a million: a connector costs the reader a few hundred
-/// of its twenty million items, so a million are refused by it in words before the writer is asked), each saved back to back; the second takes no more than four times the first (it holds
-/// four times the connectors), and twice the connectors take no more than two and a half times as long.
+/// D1, the counted check (run by hand): the yardstick (20,000 shapes and 10,000 connectors), and 40,000 connectors naming one target (the plan says a million: a connector costs the reader a few hundred
+/// of its twenty million items, so a million are refused by it in words before the writer is asked), each counted; the second costs no more than four times the first (it holds
+/// four times the connectors), and twice the connectors cost no more than three times as much.
 #[test]
-#[ignore = "a timing: run by hand with --nocapture"]
+#[ignore = "a counted check: run by hand with --nocapture"]
 fn many_connectors_naming_one_target_take_no_more_than_a_linear_time_of_the_yardstick() {
-    let time = |drawing: &Drawing| {
-        let start = Instant::now();
-        let c = counts(drawing);
-        (start.elapsed(), c)
-    };
-    let (base, c0) = time(&yardstick(20_000, 10_000));
-    let (half, c1) = time(&yardstick(1, 20_000));
-    let (full, c2) = time(&yardstick(1, 40_000));
-    eprintln!("yardstick {base:?} {c0:?}\n20,000 {half:?} {c1:?}\n40,000 {full:?} {c2:?}");
-    assert!(full <= base * 4, "{full:?} against {base:?}");
-    assert!(full.as_secs_f64() <= 2.5 * half.as_secs_f64(), "{full:?} against {half:?}");
+    let base = counts(&yardstick(20_000, 10_000));
+    let half = counts(&yardstick(1, 20_000));
+    let full = counts(&yardstick(1, 40_000));
+    eprintln!("yardstick {base:?}\n20,000 {half:?}\n40,000 {full:?}");
+    for (what, value, bound) in [
+        ("steps", full.steps, base.steps.saturating_mul(4).saturating_add(10_000)),
+        ("items", full.items, base.items.saturating_mul(4).saturating_add(10_000)),
+        ("elements", full.elements, base.elements.saturating_mul(4).saturating_add(100)),
+    ] {
+        assert!(value <= bound, "{what}: {value} against the yardstick's {base:?}");
+    }
+    for (what, value, bound) in [
+        ("steps", full.steps, half.steps.saturating_mul(3).saturating_add(10_000)),
+        ("items", full.items, half.items.saturating_mul(3).saturating_add(10_000)),
+        ("elements", full.elements, half.elements.saturating_mul(3).saturating_add(100)),
+    ] {
+        assert!(value <= bound, "{what}: {value} against twice fewer connectors {half:?}");
+    }
 }

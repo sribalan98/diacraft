@@ -1,3 +1,4 @@
+use diacraft_formula::RefSpan;
 
 use super::*;
 
@@ -32,6 +33,7 @@ fn a_row_number_is_written_where_the_reference_spells_it_whatever_the_spelling()
     assert_eq!(at("Scratch.A9", 8), None);
     let other = CellAddr::in_row("User", None, RowKey::Ix(2), "A");
     assert_eq!(remap.edit(&SheetRef::Document, &other, &span("User.A3", 0), "User.A3"), None);
+    assert_eq!(remap.edit(&SheetRef::Style(1), &CellAddr::in_row("Scratch", None, RowKey::Ix(2), "A"), &span("Scratch.A3", 0), "Scratch.A3"), None);
 }
 
 #[test]

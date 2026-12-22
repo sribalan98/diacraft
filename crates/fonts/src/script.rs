@@ -6,14 +6,12 @@
 //! digits, punctuation and spaces among such letters stay with `Font`, which is why a character of no script of its own
 //! (Common or Inherited) answers `None` here and is never given its neighbour's slot.
 //!
-//! Adapted from DeckCraft's `crates/fonts/src/script.rs` (`docs/provenance.md`): the sorted range table with a binary search is
-//! its shape. The ranges are rewritten for the list, the neighbour rule for Common characters is dropped, and the
-//! DrawingML slot names are replaced.
+//! Adapted from DeckCraft's `crates/fonts/src/script.rs`, its sorted range table searched by halves; `docs/provenance.md` says what changed.
 
 /// Inclusive code point ranges, sorted and disjoint, with the script of each. The Latin, Greek and Cyrillic rows exist so a
 /// shaper can be told the script of ordinary text. Characters inside these blocks whose script is Common or Inherited are
 /// carved out in [`script_of`].
-const RANGES: &[(u32, u32, ScriptTag)] = &[
+pub(crate) const RANGES: &[(u32, u32, ScriptTag)] = &[
     (0x0041, 0x005A, *b"Latn"),
     (0x0061, 0x007A, *b"Latn"),
     (0x00AA, 0x00AA, *b"Latn"),
@@ -82,7 +80,6 @@ const RANGES: &[(u32, u32, ScriptTag)] = &[
     (0x20000, 0x323AF, *b"Hani"),
 ];
 
-/// The range table, for tests and tools: sorted by start, disjoint, each with its ISO 15924 tag.
 /// Which of a run's three faces a character reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum FontSlot {
@@ -97,7 +94,6 @@ pub enum FontSlot {
 
 /// An ISO 15924 script tag, such as `*b"Arab"`.
 pub type ScriptTag = [u8; 4];
-
 
 /// Code points inside the ranges above that have no script of their own: Arabic punctuation and the combining marks of Arabic and
 /// Devanagari, the Devanagari danda, the Thai baht sign. The Arabic tatweel (U+0640) is Common to Unicode but is part of a word, a

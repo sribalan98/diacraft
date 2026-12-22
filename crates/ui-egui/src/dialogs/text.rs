@@ -1,53 +1,48 @@
-//! The Text dialog ("F11 or the group's launcher opens the Text dialog for further settings"; `FontDialog` and `ParagraphDialog`).
+//! The Text dialog: F11 and the launchers of the Font and Paragraph groups.
 //!
-//! Six tabs, in the order:
-//! - **Font**: the face, the size (typed, or chosen from the census's list of 6 to 60 points), bold, italic, underline, strikethrough, Case, Position,
-//!   the colour, Language and Transparency;
-//! - **Character**: Scale (typed, or from the list 200% to 33%) and Spacing Normal, Expanded or Condensed by an amount in points;
-//! - **Paragraph**: the horizontal alignment, the indents Before text, After text and First line, and the spacing Before, After and Line;
-//! - **Text Block**: the vertical alignment and the four margins; the text background is drawn quiet with its name, as no command sets it;
-//! - **Tabs**: the stops of the whole text with their alignment, Add, Modify, Remove and Remove All, and the distance between the default stops. The list opens as the
-//!   first shape's (a selected group's own stops), and OK sends **the slot change** (`tabs_slots {from, to}`): the list the dialog opened with and the list at
-//!   OK, and each shape takes the stops of each slot that changed and keeps its own in the others (the slot law of (c)); the same list
-//!   writes nothing. Remove All asked of shapes whose stops differ, on a list that opened empty, still gives every shape the list (`tabs`). **A selected group is one shape**,
-//!   so it is never mixed: the list is the group's own stops (`text.settings` reads them from the group, not its first member), and the slot change goes to the group and
-//!   every shape inside it;
-//! - **Bullets**: None and the seven marks of the table, the bullet's characters, its size and where the text after it starts, greyed while None is chosen.
-//!
-//! **The dialog works on a draft and applies on OK** (ours, as Page Setup does): what was changed goes in **one `text.format`** (the window's `format.text`), so
-//! one undo step, and nothing for what was left alone or set back to what it was. Cancel and Escape write nothing. **With a text box open the dialog formats the
-//! characters selected in it**: `format.text` sends what was typed, formats the range and opens the box again with the same selection. What a
-//! control shows is what the selection has, read when the dialog opens (a style that some of the shapes or characters have is half pressed, a value
-//! they differ in is blank). The values `shape.formatting` does not give are read by `text.settings` (`diacraft_engine::formatting::text_settings`).
-//!
-//! **Units** (ours): the indents, the tab stops, the default stop distance and the text position after a bullet are lengths on paper, shown in millimetres
-//! on a page whose rulers are metric and in inches on any other (the census's metric drawing showed 0 mm and 15 mm); the spacing, the margins and an
-//! exact line height in points; a scale, a transparency, a line spacing and a bullet size in percent. Any unit may be typed.
+//! It has six tabs: Font, Character, Paragraph, Text Block, Tabs and Bullets. Each control starts from what
+//! the selection has, read when the dialog opens from `shape.formatting` and `text.settings` (a style some shapes have is half pressed,
+//! a value they differ in is blank). The dialog works on a draft and applies on OK (ours, as Page Setup does): what was changed goes in one
+//! `text.format`, one undo step, and Cancel and Escape write nothing. With a text box open it formats the characters selected in it,
+//! and the box opens again with the same selection. The Tabs tab sends the slot change of its list, and a selected group is one
+//! shape whose list is its own stops. `docs/commands/format.md` gives the rules, "Tab stops" above all.
 
-use diacraft_engine::formatting::{BulletSize, LineSpacing, MAX_TAB_STOPS, Position, Rgb, TabAlign, TabSlots, TabStop, TextSettings, text_settings};
+mod dialog_phases;
+mod font_sections;
+mod open;
+mod spacing;
+mod tabs_panel;
+mod text_tab;
+
+pub(crate) use text_tab::TextTab;
+
+use diacraft_engine::formatting::{BulletSize, LineSpacing, Position, Rgb, TabAlign, TabSlots, TabStop, TextSettings};
 use diacraft_engine::undo_label;
-use diacraft_sort::SharedSort as _;
 use diacraft_units::Unit;
+use dialog_phases::{text_dialog_content_height, text_dialog_list_open};
 use egui::{Context, Id, Key, Modifiers, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
+use font_sections::{font_color_section, font_face_section, font_general_section, font_other_section, font_size_section, font_style_section};
 use serde_json::{Map, Value, json};
+use spacing::Spacing;
+use tabs_panel::{default_tab_stops, tab_action, tab_stop_alignment, tab_stop_buttons, tab_stop_position, tab_stops_list, tabs_differ_note};
 
 use crate::app::DiacraftApp;
-use crate::format::{MAX_LOOKED_AT, Mix, Pressed};
+use crate::features::format::{MAX_LOOKED_AT, Pressed};
 use crate::help::ScreenTips as _;
-use crate::language_list::{LanguageBox, language_box};
-use crate::measure::{length_text, number_text, parse_length};
-use crate::ribbon::pickers::palette_colours;
-use crate::ribbon::spec::Press;
-use crate::theme::{self, Tokens, size};
+use crate::panes::measure::{length_text, number_text, parse_length};
+use crate::window::language_list::{LanguageBox, language_box};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// The Size list of the Font tab, in points.
-pub const SIZE_LIST: [u32; 14] = [6, 8, 9, 10, 11, 12, 14, 16, 18, 24, 30, 36, 48, 60];
+pub(crate) const SIZE_LIST: [u32; 14] = [6, 8, 9, 10, 11, 12, 14, 16, 18, 24, 30, 36, 48, 60];
 /// The Scale list of the Character tab, in percent.
-pub const SCALE_LIST: [u32; 8] = [200, 150, 100, 90, 80, 66, 50, 33];
+pub(crate) const SCALE_LIST: [u32; 8] = [200, 150, 100, 90, 80, 66, 50, 33];
 /// The Case choices: the word `text.format` takes and the caption.
 const CASES: [(&str, &str); 4] = [("normal", "Normal"), ("all_caps", "All Caps"), ("initial_caps", "Initial Caps"), ("small_caps", "Small Caps")];
 /// The Position choices.
 const POSITIONS: [(Position, &str); 3] = [(Position::Normal, "Normal"), (Position::Superscript, "Superscript"), (Position::Subscript, "Subscript")];
+
 /// The bullet styles: the number of `Bullet` and the name a screen reader says, after the Home tab's Bullets menu's captions
 /// with "bullet" added, as the boxes show only the mark.
 const BULLETS: [(u8, &str); 8] = [
@@ -60,20 +55,11 @@ const BULLETS: [(u8, &str); 8] = [
     (6, "Arrow bullet"),
     (7, "Check mark bullet"),
 ];
+
 /// The most characters a box of the dialog takes.
 const BOX_CHARS: usize = 64;
 
-/// The tabs of the dialog.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TextTab {
-enum Spacing {
-    Normal,
-    Expanded,
-    Condensed,
-}
-
-impl Spacing {
-    fn of(points: f64) -> Spacing {
+/// The keys the Font tab and the Paragraph tab write: an OK that changes only these keeps `text.format`'s own name, for the reference's was not read for those two tabs.
 const UNREAD_TAB_KEYS: [&str; 19] = [
     "font",
     "size",
@@ -179,7 +165,7 @@ struct TabsBox {
 }
 
 /// The Text dialog while it is open.
-pub struct TextDialog {
+pub(crate) struct TextDialog {
     pub(crate) tab: TextTab,
     start: Start,
     draft: Draft,
@@ -187,17 +173,26 @@ pub struct TextDialog {
     language_filter: String,
     /// Every language a person may pick: the tag and its English name, by name.
     languages: Vec<(String, String)>,
-    /// The unit the paper lengths are shown in.
+    /// The unit the paper lengths are shown in ([`paper_unit`]): the indents, the tab stops, the default stop distance and where the text after a bullet
+    /// starts. The spacing, the margins and an exact line height are shown in points, and a scale, a transparency, a line spacing and a bullet size in
+    /// percent. A length's box takes a length typed in any unit.
     unit: Unit,
     stops: TabsBox,
     error: Option<String>,
 }
 
+/// One control of the Text dialog: its caption and accessible name, its shown text or caption, its draft or on state, and whether it works.
+struct Field<'a, T, S> {
+    label: &'a str,
+    name: &'a str,
+    shown: T,
+    draft: S,
+    enabled: bool,
 }
 
 impl DiacraftApp {
     /// Whether the Text dialog is open, and on which tab.
-    pub fn text_dialog_tab(&self) -> Option<&'static str> {
+    pub(crate) fn text_dialog_tab(&self) -> Option<&'static str> {
         self.ui.text_dialog.as_ref().map(|d| d.tab.name())
     }
 
@@ -210,19 +205,15 @@ impl DiacraftApp {
         self.command_enabled("format.text")
             .map_err(|reason| diacraft_engine::EngineError::Disabled { cmd: "window.textDialog".to_owned(), reason })?;
         self.refresh_format_view();
-        let mut start = Start {
-        };
-                .ok_or_else(|| diacraft_engine::EngineError::Failed { cmd: "window.textDialog".to_owned(), msg: "no document open".to_owned() })?;
-            let read = text_settings(doc, page, &ids, at).map_err(|problem| problem.into_engine("window.textDialog"))?;
-            fill_start(&mut start, &read);
-        }
+        let mut start = self.text_dialog_start();
+        let unit = self.text_page_settings(&mut start)?;
         self.ui.text_dialog = Some(TextDialog {
             tab,
             start,
             draft: Draft::default(),
             filter: String::new(),
             language_filter: String::new(),
-            languages: crate::language_list::languages(),
+            languages: crate::window::language_list::languages(),
             unit,
             stops: TabsBox { position: String::new(), align: TabAlign::Left, selected: None, position_changed: false },
             error: None,
@@ -294,18 +285,12 @@ impl DiacraftApp {
     pub(crate) fn text_dialog(&mut self, ctx: &Context, t: Tokens) {
         let screen = ctx.content_rect();
         let width = (screen.width() - 60.0).clamp(280.0, 470.0);
-        // The Font tab (the face, its list, the size, the styles, Case, Position, the whole palette, Language and Transparency) is about 560 points tall and the
-        // card's frame about 130 more: it shows whole in a window of about 700 points or more. In a shorter window the tab scrolls, and the scroll bar is drawn (not
-        // the one that shows only when the pointer is over it), so that nothing is hidden without a sign.
-        let content_h = (screen.height() - 170.0).clamp(150.0, 520.0);
+        let content_h = text_dialog_content_height(screen);
         let typing = ctx.text_edit_focused();
-        // A list open in the dialog takes Escape for itself: read before the dialog is drawn, as egui closes the list in this frame.
-        let list_open = egui::Popup::is_any_open(ctx);
-        // The machine's faces are found on a thread of their own the first time they are wanted (`font_list.rs`).
-        self.ui.format.fonts.start(ctx);
+        let list_open = text_dialog_list_open(ctx);
+        self.start_text_dialog_fonts(ctx);
         let Some(mut dialog) = self.ui.text_dialog.take() else { return };
-        // The face the shapes are drawn in is read again when the machine's faces come in while the dialog is open (the view's key holds whether they are in
-        // hand), unless the person has chosen a face: the box names what is drawn, not what it named when the dialog opened.
+        self.refresh_text_dialog_font(&mut dialog);
         let (mut ok, mut cancel) = (false, false);
         let mut seen: Vec<(String, egui::Rect, bool)> = Vec::new();
         let fonts = self.ui.format.fonts.families();
@@ -348,7 +333,7 @@ impl DiacraftApp {
                 ui.add_space(4.0);
             }
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "text", Some(dialog.tab.name()));
+                crate::window::widgets::dialog_help(ui, "text", Some(dialog.tab.name()));
                 for (label, key, primary) in [("OK", "textdialog.ok", true), ("Cancel", "textdialog.cancel", false)] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect, true));
@@ -358,7 +343,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -366,7 +351,7 @@ impl DiacraftApp {
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                 cancel = true;
             }
-            if !typing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+            if !typing && crate::window::widgets::take_default_enter(ctx) {
                 ok = true;
             }
         }
@@ -379,7 +364,6 @@ impl DiacraftApp {
     }
 }
 
-/// The keys the Font tab and the Paragraph tab write: an OK that changes only these keeps `text.format`'s own name, for the reference's was not read for those two tabs (census question
 /// How a tri-state style shows and what a press makes of it: half pressed (the shapes differ) goes on, on goes off, off goes on.
 fn next(state: Pressed) -> bool {
     state != Pressed::On
@@ -430,6 +414,7 @@ fn parse_share_or_points(text: &str, what: &str) -> Result<(bool, f64), String> 
 
 fn same(a: f64, b: Option<f64>) -> bool {
     b.is_some_and(|b| (a - b).abs() < 1.0e-9)
+}
 
 /// The Font tab's parameters of what was changed.
 fn font_params(d: &Draft, s: &Start, _unit: Unit, p: &mut Map<String, Value>) -> Result<(), String> {
@@ -498,7 +483,7 @@ fn character_params(d: &Draft, s: &Start, _unit: Unit, p: &mut Map<String, Value
             Spacing::Normal => 0.0,
             _ => match &d.spacing_by {
                 Some(text) => parse_points(text, "By")?.abs(),
-                None => s.spacing.map_or(0.0, f64::abs),
+                None => s.spacing.map(f64::abs).ok_or_else(|| "By: type a number, since the spacing of the shapes differs.".to_owned())?,
             },
         };
         let points = match kind {
@@ -653,10 +638,6 @@ fn fill_start(start: &mut Start, all: &[TextSettings]) {
     start.text_position = agree(all, |s| s.text_position);
 }
 
-fn heading(ui: &mut Ui, t: &Tokens, words: &str) {
-    ui.label(RichText::new(words).font(theme::font(size::LABEL)).color(t.text_dim));
-}
-
 /// The caption of a box, in a column of one width so the boxes line up.
 fn caption(ui: &mut Ui, t: &Tokens, words: &str, enabled: bool) {
     ui.allocate_ui_with_layout(vec2(110.0, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
@@ -666,57 +647,29 @@ fn caption(ui: &mut Ui, t: &Tokens, words: &str, enabled: bool) {
 }
 
 /// A box that holds what the person typed, or `shown` until they type: `label` is its caption and accessible name. → the text when it changed.
-#[allow(clippy::too_many_arguments)]
-fn text_box(
-    ui: &mut Ui,
-    t: &Tokens,
-    label: &str,
-    name: &str,
-    shown: String,
-    draft: &mut Option<String>,
-    enabled: bool,
-    seen: &mut Vec<(String, egui::Rect, bool)>,
-) {
+fn text_box(ui: &mut Ui, t: &Tokens, field: Field<'_, String, &mut Option<String>>, seen: &mut Vec<(String, egui::Rect, bool)>) {
     ui.horizontal(|ui| {
-        caption(ui, t, label, enabled);
-        boxed(ui, label, name, shown, draft, enabled, 90.0, seen);
+        caption(ui, t, field.label, field.enabled);
+        boxed(ui, field, 90.0, seen);
     });
 }
 
 /// The box of [`text_box`] with no caption.
-#[allow(clippy::too_many_arguments)]
-fn boxed(
-    ui: &mut Ui,
-    label: &str,
-    name: &str,
-    shown: String,
-    draft: &mut Option<String>,
-    enabled: bool,
-    width: f32,
-    seen: &mut Vec<(String, egui::Rect, bool)>,
-) -> egui::Response {
-    let mut text = draft.clone().unwrap_or(shown);
+fn boxed(ui: &mut Ui, field: Field<'_, String, &mut Option<String>>, width: f32, seen: &mut Vec<(String, egui::Rect, bool)>) -> egui::Response {
+    let Field { label, name, shown, draft, enabled } = field;
+    let mut text = draft.clone().unwrap_or_else(|| shown.clone());
     let r = ui.add_enabled(enabled, egui::TextEdit::singleline(&mut text).desired_width(width).char_limit(BOX_CHARS).font(theme::font(size::LABEL)));
     r.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, enabled, label));
     seen.push((name.to_owned(), r.rect, enabled));
     if r.changed() {
-        *draft = Some(text);
+        *draft = (text != shown).then_some(text); // A box that holds what it showed again is no change.
     }
     r
 }
 
 /// A radio button with an accessible name of its own (`label`), which may say more than its caption.
-#[allow(clippy::too_many_arguments)]
-fn radio(
-    ui: &mut Ui,
-    t: &Tokens,
-    on: bool,
-    caption: &str,
-    label: &str,
-    name: &str,
-    enabled: bool,
-    seen: &mut Vec<(String, egui::Rect, bool)>,
-) -> bool {
+fn radio(ui: &mut Ui, t: &Tokens, field: Field<'_, &str, bool>, seen: &mut Vec<(String, egui::Rect, bool)>) -> bool {
+    let Field { label, name, shown: caption, draft: on, enabled } = field;
     let r = ui.add_enabled(enabled, egui::RadioButton::new(on, RichText::new(caption).font(theme::font(size::LABEL)).color(t.text)));
     r.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, enabled, on, label));
     seen.push((name.to_owned(), r.rect, enabled));
@@ -799,14 +752,12 @@ fn style_box(ui: &mut Ui, t: &Tokens, label: &str, name: &str, start: Pressed, d
 }
 
 fn font_tab(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, fonts: Option<&[String]>, seen: &mut Vec<(String, egui::Rect, bool)>) {
-    heading(ui, t, "Font");
-        boxed(ui, "Font size", "textdialog.size", shown, &mut d.draft.size, true, 60.0, seen);
-    heading(ui, t, "Style");
-    heading(ui, t, "General");
-        let r = boxed(ui, "Text transparency", "textdialog.transparency", shown, &mut d.draft.transparency, true, 60.0, seen);
-    heading(ui, t, "Color");
-    ui.horizontal(|ui| {
-        heading(ui, t, "Other");
+    font_face_section(ui, t, d, fonts, seen);
+    font_size_section(ui, t, d, seen);
+    font_style_section(ui, t, d, seen);
+    font_general_section(ui, t, d, seen);
+    font_color_section(ui, t, d, seen);
+    font_other_section(ui, t, d, seen);
 }
 
 /// The Language list: the language's English name in the box; the list opens with a box that narrows it by a name or a tag.
@@ -830,7 +781,7 @@ fn character_tab(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, seen: &mut Vec<(St
     ui.horizontal(|ui| {
         caption(ui, t, "Scale", true);
         let shown = d.start.scale.map(percent_text).unwrap_or_default();
-        boxed(ui, "Scale", "textdialog.scale", shown, &mut d.draft.scale, true, 70.0, seen);
+        boxed(ui, Field { label: "Scale", name: "textdialog.scale", shown, draft: &mut d.draft.scale, enabled: true }, 70.0, seen);
         if let Some(n) = number_list(ui, "Scales", "textdialog.scale.list", &SCALE_LIST, "%", seen) {
             d.draft.scale = Some(format!("{n}%"));
         }
@@ -842,14 +793,21 @@ fn character_tab(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, seen: &mut Vec<(St
         for (kind, word, caption) in
             [(Spacing::Normal, "normal", "Normal"), (Spacing::Expanded, "expanded", "Expanded"), (Spacing::Condensed, "condensed", "Condensed")]
         {
-            if radio(ui, t, now == Some(kind), caption, &format!("{caption} spacing"), &format!("textdialog.spacing.{word}"), true, seen) {
+            let field = Field {
+                label: &format!("{caption} spacing"),
+                name: &format!("textdialog.spacing.{word}"),
+                shown: caption,
+                draft: now == Some(kind),
+                enabled: true,
+            };
+            if radio(ui, t, field, seen) {
                 d.draft.spacing = Some(kind);
             }
         }
     });
     let by_enabled = matches!(now, Some(Spacing::Expanded | Spacing::Condensed));
     let shown = d.start.spacing.map(|n| points_text(n.abs())).unwrap_or_default();
-    text_box(ui, t, "Spacing by", "textdialog.spacing.by", shown, &mut d.draft.spacing_by, by_enabled, seen);
+    text_box(ui, t, Field { label: "Spacing by", name: "textdialog.spacing.by", shown, draft: &mut d.draft.spacing_by, enabled: by_enabled }, seen);
     ui.add_space(6.0);
     ui.add(
         egui::Label::new(
@@ -864,26 +822,26 @@ fn character_tab(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, seen: &mut Vec<(St
 }
 
 fn paragraph_tab(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
-    heading(ui, t, "Alignment");
+    widgets::dim_heading(ui, t, "Alignment");
     let now = d.draft.align.or(d.start.align);
     ui.horizontal_wrapped(|ui| {
         for (word, label) in [("left", "Left"), ("center", "Centered"), ("right", "Right"), ("justify", "Justified"), ("distributed", "Distributed")]
         {
-            if radio(ui, t, now == Some(word), label, label, &format!("textdialog.align.{word}"), true, seen) {
+            if radio(ui, t, Field { label, name: &format!("textdialog.align.{word}"), shown: label, draft: now == Some(word), enabled: true }, seen) {
                 d.draft.align = Some(word);
             }
         }
     });
     ui.add_space(6.0);
-    heading(ui, t, "Indentation");
+    widgets::dim_heading(ui, t, "Indentation");
     let unit = d.unit;
     let length = |n: Option<f64>| n.map(|inches| length_text(inches, unit)).unwrap_or_default();
     let (left, right, first) = (length(d.start.ind_left), length(d.start.ind_right), length(d.start.ind_first));
-    text_box(ui, t, "Before text", "textdialog.ind_left", left, &mut d.draft.ind_left, true, seen);
-    text_box(ui, t, "After text", "textdialog.ind_right", right, &mut d.draft.ind_right, true, seen);
-    text_box(ui, t, "First line", "textdialog.ind_first", first, &mut d.draft.ind_first, true, seen);
+    text_box(ui, t, Field { label: "Before text", name: "textdialog.ind_left", shown: left, draft: &mut d.draft.ind_left, enabled: true }, seen);
+    text_box(ui, t, Field { label: "After text", name: "textdialog.ind_right", shown: right, draft: &mut d.draft.ind_right, enabled: true }, seen);
+    text_box(ui, t, Field { label: "First line", name: "textdialog.ind_first", shown: first, draft: &mut d.draft.ind_first, enabled: true }, seen);
     ui.add_space(6.0);
-    heading(ui, t, "Spacing");
+    widgets::dim_heading(ui, t, "Spacing");
     let before = d.start.space_before.map(points_text).unwrap_or_default();
     let after = d.start.space_after.map(points_text).unwrap_or_default();
     let line = match d.start.line {
@@ -891,9 +849,11 @@ fn paragraph_tab(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, seen: &mut Vec<(St
         Some(LineSpacing::Points(n)) => points_text(n),
         None => String::new(),
     };
-    text_box(ui, t, "Space before", "textdialog.space_before", before, &mut d.draft.space_before, true, seen);
-    text_box(ui, t, "Space after", "textdialog.space_after", after, &mut d.draft.space_after, true, seen);
-    text_box(ui, t, "Line spacing", "textdialog.line", line, &mut d.draft.line, true, seen);
+    let field = Field { label: "Space before", name: "textdialog.space_before", shown: before, draft: &mut d.draft.space_before, enabled: true };
+    text_box(ui, t, field, seen);
+    let field = Field { label: "Space after", name: "textdialog.space_after", shown: after, draft: &mut d.draft.space_after, enabled: true };
+    text_box(ui, t, field, seen);
+    text_box(ui, t, Field { label: "Line spacing", name: "textdialog.line", shown: line, draft: &mut d.draft.line, enabled: true }, seen);
     ui.add(
         egui::Label::new(
             RichText::new("Line is a percentage of the text's size, like 120%, or an exact height, like 14 pt.")
@@ -904,28 +864,30 @@ fn paragraph_tab(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, seen: &mut Vec<(St
     );
 }
 
+/// The Text Block tab: the vertical alignment and the four margins. The text background is drawn quiet with its name, as no command sets it.
 fn block_tab(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
-    heading(ui, t, "Vertical alignment");
+    widgets::dim_heading(ui, t, "Vertical alignment");
     let now = d.draft.valign.or(d.start.valign);
     ui.horizontal(|ui| {
         for (word, label) in [("top", "Top"), ("middle", "Middle"), ("bottom", "Bottom")] {
-            if radio(ui, t, now == Some(word), label, label, &format!("textdialog.valign.{word}"), true, seen) {
+            let field = Field { label, name: &format!("textdialog.valign.{word}"), shown: label, draft: now == Some(word), enabled: true };
+            if radio(ui, t, field, seen) {
                 d.draft.valign = Some(word);
             }
         }
     });
     ui.add_space(8.0);
-    heading(ui, t, "Margins");
+    widgets::dim_heading(ui, t, "Margins");
     for (n, (label, name)) in
         [("Left margin", "left"), ("Right margin", "right"), ("Top margin", "top"), ("Bottom margin", "bottom")].into_iter().enumerate()
     {
         let shown = d.start.margins.get(n).copied().flatten().map(points_text).unwrap_or_default();
         if let Some(slot) = d.draft.margins.get_mut(n) {
-            text_box(ui, t, label, &format!("textdialog.margin.{name}"), shown, slot, true, seen);
+            text_box(ui, t, Field { label, name: &format!("textdialog.margin.{name}"), shown, draft: slot, enabled: true }, seen);
         }
     }
     ui.add_space(8.0);
-    heading(ui, t, "Text background: no command sets it yet");
+    widgets::dim_heading(ui, t, "Text background: no command sets it yet");
     ui.add_enabled_ui(false, |ui| {
         ui.horizontal(|ui| {
             for (caption, name) in [("None", "none"), ("Solid color", "solid")] {
@@ -941,34 +903,17 @@ fn tabs_tab(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, seen: &mut Vec<(String,
     // The list opens on the first shape's stops, which are every shape's unless they differ; OK sends its change slot by slot.
     let differ = d.start.tabs_differ;
     let stops: Vec<TabStop> = d.draft.tabs.as_ref().unwrap_or(&d.start.tabs_first).clone();
-    heading(ui, t, "Tab stops");
+    tab_stops_list(ui, t, d, &stops, unit, seen);
+    tabs_differ_note(ui, t, differ);
     ui.add_space(4.0);
-            if radio(
-                ui,
-                t,
-                d.stops.align == align,
-                caption,
-                &format!("{caption} tab"),
-                &format!("textdialog.tabs.align.{}", align.word()),
-                true,
-                seen,
-            ) {
-                d.stops.align = align;
-            }
-        }
-    });
+    tab_stop_position(ui, t, d, seen);
+    tab_stop_alignment(ui, t, d, seen);
     ui.add_space(4.0);
-    let mut action: Option<&str> = None;
-    if let Some(action) = action {
-        d.error = None;
-        let mut list = stops.clone();
-        let mut moved: Option<f64> = None;
-        let stored = d.stops.selected.and_then(|n| stops.get(n)).map(|stop| stop.position);
-                        moved = Some(position);
-        if let Some(position) = moved {
+    if let Some(action) = tab_stop_buttons(ui, d, &stops, differ, seen) {
+        tab_action(d, &stops, action, unit);
+    }
     ui.add_space(8.0);
-    let shown = d.start.default_tab.map(|inches| length_text(inches, unit)).unwrap_or_default();
-    text_box(ui, t, "Default tab stops", "textdialog.tabs.default", shown, &mut d.draft.default_tab, true, seen);
+    default_tab_stops(ui, t, d, unit, seen);
 }
 
 fn align_caption(align: TabAlign) -> &'static str {
@@ -981,7 +926,7 @@ fn align_caption(align: TabAlign) -> &'static str {
 }
 
 fn bullets_tab(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
-    heading(ui, t, "Style");
+    widgets::dim_heading(ui, t, "Style");
     let now = d.draft.bullet.or(d.start.bullet);
     ui.horizontal_wrapped(|ui| {
         for (n, label) in BULLETS {
@@ -1008,16 +953,18 @@ fn bullets_tab(ui: &mut Ui, t: &Tokens, d: &mut TextDialog, seen: &mut Vec<(Stri
     // The boxes say nothing of a paragraph with no bullet, so they are greyed while None is chosen.
     let enabled = now.is_some_and(|n| n != 0);
     let chars = d.start.bullet_chars.clone().unwrap_or_default();
-    text_box(ui, t, "Bullet characters", "textdialog.bullet.chars", chars, &mut d.draft.bullet_chars, enabled, seen);
+    let field = Field { label: "Bullet characters", name: "textdialog.bullet.chars", shown: chars, draft: &mut d.draft.bullet_chars, enabled };
+    text_box(ui, t, field, seen);
     let size = match d.start.bullet_size {
         Some(BulletSize::Percent(n)) => percent_text(n),
         Some(BulletSize::Points(n)) => points_text(n),
         None => String::new(),
     };
-    text_box(ui, t, "Bullet font size", "textdialog.bullet.size", size, &mut d.draft.bullet_size, enabled, seen);
+    text_box(ui, t, Field { label: "Bullet font size", name: "textdialog.bullet.size", shown: size, draft: &mut d.draft.bullet_size, enabled }, seen);
     let unit = d.unit;
     let position = d.start.text_position.map(|inches| length_text(inches, unit)).unwrap_or_default();
-    text_box(ui, t, "Text position", "textdialog.bullet.position", position, &mut d.draft.text_position, enabled, seen);
+    let field = Field { label: "Text position", name: "textdialog.bullet.position", shown: position, draft: &mut d.draft.text_position, enabled };
+    text_box(ui, t, field, seen);
     ui.add(
         egui::Label::new(
             RichText::new("Font size is a percentage of the paragraph's first character, like 80%, or a size, like 14 pt. Bullet characters stand in for the mark.")

@@ -1,16 +1,40 @@
+//! New style sheets: a style sheet the model has that the file lacks is written as an empty common `graphic` style
+//! at the end of `office:styles`, and the whole of its sheet goes in DiaCraft's document file (a `style` entry keyed by its name,
+//! [`crate::ext::docfile`]): what it holds has no ODF property.
+//!
+//! The splice writer writes only appended style sheets, each with the `ID` its place gives it, its parent and the name of its `NameU`
+//! ([`style_name`]); a sheet of the file goes by the name its own markup gives it. A file's style whose markup is empty may change its cells, carried
+//! as for a new one, and an empty last style the model lacks is taken out; any other change is refused in words. The model writer widens these rules,
+//! as every sheet is new to its package, the root's too: a sheet the markup cannot say is an empty style, and the document file carries its links,
+//! `NameU`, cells and an `ID` that is not its place ([`places_of`]). Two sheets of one `ID` ([`WORDS_DUP`]) and a sheet with no `NameU`
+//! ([`WORDS_FORM`]) are refused in words. What is written is read back ([`check`]).
+mod expect;
+mod plan;
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use super::super::super::elements::frame::Editor;
+use super::super::super::markup::emit::Pfx;
+use super::super::super::markup::scan::{CommonStyleDef, CommonStyles};
+use super::super::super::{WriteError, WriteWork};
 use crate::ShapeIndex;
 use crate::ext::docfile::NativeStyle;
 use diacraft_doc::{Document, Links, Shape, Style};
+pub(crate) use expect::Expect;
+pub(crate) use plan::Plan;
 
 /// The most characters of a style's name a new style is written with.
 const MOST_NAME_BYTES: usize = 1024;
 
 /// The refusal of a change of the document's style sheets that is not an appended style.
 pub(crate) const WORDS_CHANGED: &str = "a change of a style sheet the file holds, or a style sheet taken from it";
+
 /// The refusal of a style sheet taken away that cannot be: it is the root, or its markup holds a property, so that the undo that took it back is the change to take back in
 /// turn (a redo gives the drawing the file has: the engine says so).
 pub(crate) const WORDS_TAKEN: &str =
     "a style sheet the file holds taken back by an undo, which this save cannot take out of the file (only an empty common style added last can be)";
+
 /// The refusal of two style sheets of one `ID`: a link names a style sheet by its `ID`, and would name neither.
 pub(crate) const WORDS_DUP: &str = "two style sheets with the same ID (a style sheet is named by its ID, and a link to it would name neither)";
 /// The refusal of more style sheets than a drawing holds, which the reader would refuse in the file.
@@ -33,6 +57,13 @@ pub(crate) struct NewStyle {
     pub parent: Option<String>,
 }
 
+/// The model, the file's own styles and what the plan of the style sheets is made from.
+struct PlanInputs<'a> {
+    doc: &'a Document,
+    base: &'a Document,
+    file: &'a [NativeStyle],
+    n: usize,
+    model_path: bool,
 }
 
 /// The links of each shape of a page read again, by the ordinal of the element it was read from.
@@ -49,6 +80,7 @@ impl Editor<'_, '_> {
             return Err(WriteError::Unsupported("a styles part with no office:styles to put a new style sheet in"));
         };
         let pfx = Pfx::of(&mut self.scopes, common.scope, self.work);
+        let escape = |t: &str| super::super::escape_value(t, b'"');
         let mut text = String::new();
         for style in new {
             self.work.charge_attribute(self.limits)?;
@@ -252,6 +284,14 @@ fn differs_in_cells_or_name(old: &Style, now: &Style) -> bool {
 pub(crate) fn plan(doc: &Document, base: &Document, file: &[NativeStyle], steps: &mut u64, model_path: bool) -> Result<Plan, &'static str> {
     let n = base.styles.len();
     *steps = steps.saturating_add(doc.styles.len() as u64).saturating_add(1);
+    if !has_base_style_sheets(doc, n)? {
+        return Ok(Plan::default());
+    }
+    check_style_sheet_count(doc)?;
+    let inputs = PlanInputs { doc, base, file, n, model_path };
+    let mut plan = Plan::default();
+    plan_changed_styles(&mut plan, &inputs, steps)?;
+    let keep = plan_gone_styles(&mut plan, &inputs, steps)?;
     let mut names: HashSet<String> = HashSet::new();
     names.try_reserve(doc.styles.len()).map_err(|_| WORDS_FORM)?;
     for (at, style) in doc.styles.iter().enumerate().take(keep) {
@@ -259,35 +299,89 @@ pub(crate) fn plan(doc: &Document, base: &Document, file: &[NativeStyle], steps:
             names.insert(name);
         }
     }
+    let model_named = model_style_names(&inputs, &mut names, steps);
+    plan_new_styles(&mut plan, &inputs, &mut names, &model_named, steps)?;
+    Ok(plan)
+}
+
+/// A document with no style sheet at all (the reader always makes the root, so a drawing read from a file is never one) has none to add them after.
+fn has_base_style_sheets(doc: &Document, n: usize) -> Result<bool, &'static str> {
+    if n == 0 {
+        return if doc.styles.is_empty() { Ok(false) } else { Err(WORDS_CHANGED) };
+    }
+    Ok(true)
+}
+
+/// More style sheets than the reader reads are no file: said before anything is made of them.
+fn check_style_sheet_count(doc: &Document) -> Result<(), &'static str> {
     if doc.styles.len() > diacraft_doc::MAX_STYLES {
         return Err(WORDS_MANY);
     }
+    Ok(())
+}
+
+/// The file's own, in order, with the IDs the reader gave them: unchanged, or (the root excepted) changed in the cells and sections of a sheet the file's markup says nothing of.
+fn plan_changed_styles(plan: &mut Plan, inputs: &PlanInputs<'_>, steps: &mut u64) -> Result<(), &'static str> {
+    for (at, (old, now)) in inputs.base.styles.iter().zip(inputs.doc.styles.iter()).enumerate() {
         if Arc::ptr_eq(old, now) || style_same(old, now) {
             continue;
         }
         // The model writer carries the root's sheet and names: the package it made holds the root the reader makes of the file's defaults, which is nobody's.
+        if inputs.model_path && at == 0 && now.id == 0 {
             plan.changed.push(0);
             *steps = steps.saturating_add(1);
             continue;
         }
         // On the model path the baseline's other style sheets are the model's own, written as the common styles they were (`write/model/sheets.rs`): a difference in
         // their cells, or in the `NameU` the file holds them by, is what that markup could not say, and the document file carries it whatever the markup says.
+        let carried =
+            if inputs.model_path { differs_in_cells_or_name(old, now) } else { markup_is_empty(inputs.file, at) && differs_in_cells_alone(old, now) };
         if at == 0 || !carried {
             return Err(WORDS_CHANGED);
         }
         plan.changed.push(u32::try_from(at).unwrap_or(u32::MAX));
         *steps = steps.saturating_add(1);
     }
+    Ok(())
+}
+
+/// The last of the file's that the model no longer has: an undo of a style sheet a save added. The root is never taken.
+fn plan_gone_styles(plan: &mut Plan, inputs: &PlanInputs<'_>, steps: &mut u64) -> Result<usize, &'static str> {
+    let keep = inputs.doc.styles.len().min(inputs.n);
+    for at in keep..inputs.n {
+        let Some(name) = inputs.file.get(at).and_then(|f| f.name_u.as_deref()).filter(|_| at != 0 && markup_is_empty(inputs.file, at)) else {
             return Err(WORDS_TAKEN);
         };
         plan.gone.push(name.to_owned());
         *steps = steps.saturating_add(1);
     }
+    Ok(keep)
+}
+
+/// The model writer's names, made once (the first free, by place).
+fn model_style_names(inputs: &PlanInputs<'_>, names: &mut HashSet<String>, steps: &mut u64) -> Option<Vec<String>> {
+    if inputs.model_path {
+        let mut probes = 0u64;
+        let list = model_names(inputs.doc, inputs.n, names, &mut probes);
         // Each probe is a step of the save, charged where it was made: the names are made once for the plan.
         *steps = steps.saturating_add(probes);
         Some(list)
     } else {
         None
+    }
+}
+
+/// The places of the `ID`s, made once and charged by the style sheets, for the style sheets to add (a save that adds none needs none); two style sheets of one `ID` are no
+/// numbering. The splice writer holds a new style sheet to its place when the file's own numbering is its places: whether it is is a look at the baseline's `ID`s, made once.
+fn plan_new_styles(
+    plan: &mut Plan,
+    inputs: &PlanInputs<'_>,
+    names: &mut HashSet<String>,
+    model_named: &Option<Vec<String>>,
+    steps: &mut u64,
+) -> Result<(), &'static str> {
+    let n = inputs.n;
+    let doc = inputs.doc;
     let mut places: HashMap<u32, usize> = HashMap::new();
     let mut own_numbering = false;
     if doc.styles.len() > n {
@@ -295,17 +389,22 @@ pub(crate) fn plan(doc: &Document, base: &Document, file: &[NativeStyle], steps:
         if places.len() != doc.styles.len() {
             return Err(WORDS_DUP);
         }
+        if !inputs.model_path {
+            *steps = steps.saturating_add(n as u64);
+            own_numbering = inputs.base.styles.iter().enumerate().all(|(at, s)| u32::try_from(at).ok() == Some(s.id));
         }
     }
     for (at, style) in doc.styles.iter().enumerate().skip(n) {
         let place = u32::try_from(at).map_err(|_| WORDS_FORM)?;
         // The splice writer's own rule: the file's numbering is its places, and a new style sheet takes the next one.
+        if !inputs.model_path && own_numbering && style.id != place {
             return Err(WORDS_FORM);
         }
         let (Some(name_u), Some(shown)) = (style.name_u.as_deref(), style.name.as_deref()) else { return Err(WORDS_FORM) };
         if shown.len() > MOST_NAME_BYTES {
             return Err(WORDS_FORM);
         }
+        let name = match model_named {
             Some(list) => list.get(at - n).cloned().ok_or(WORDS_FORM)?,
             None => {
                 let links = style.sheet.links;
@@ -323,16 +422,24 @@ pub(crate) fn plan(doc: &Document, base: &Document, file: &[NativeStyle], steps:
                 name
             }
         };
+        if super::super::has_bad_char(shown) || super::super::has_bad_char(name_u) {
+            return Err(super::super::WORDS_XML_CHAR);
+        }
+        let link = if inputs.model_path { markup_links(doc, at, &places).line.unwrap_or(0) } else { style.sheet.links.line.unwrap_or(0) };
         let parent = match link {
             0 => None,
             link => {
                 let at_parent = places.get(&link).copied().ok_or(WORDS_FORM)?;
+                Some(match model_named {
+                    Some(list) if at_parent >= n => list.get(at_parent - n).cloned().ok_or(WORDS_FORM)?,
+                    _ => doc.styles.get(at_parent).and_then(|p| odf_name(p, n, at_parent, inputs.file)).ok_or(WORDS_FORM)?,
                 })
             }
         };
         plan.new.push(NewStyle { id: style.id, place, name: name.clone(), display: (shown != name).then(|| shown.to_owned()), parent });
         *steps = steps.saturating_add(1);
     }
+    Ok(())
 }
 
 /// The `style:name` of every style sheet of `doc` by its ID: what an edit of a shape's parent names. The file's own are named by the name the file holds them under, the new ones by the
@@ -348,6 +455,7 @@ pub(crate) fn names_by_id(doc: &Document, base: &Document, file: &[NativeStyle],
 /// Reads the bytes made back: each style sheet the save added or carried the cells of is there as the model has it (its `ID`, names, links and the whole of its sheet),
 /// found by the number the reader gives it, the file reads with as many style sheets as the model has, **and each shape whose parent the save wrote reads with the links
 /// the model has** (a parent that named no style was read back as the root, and the save said nothing). A difference is a refused save and never
+/// a lost sheet. **A package of more than [`super::super::super::MOST_READ_BACK`] bytes is not read again** (the read is counted: [`WriteWork::read_back_bytes`]).
 pub(crate) fn check(
     bytes: &[u8],
     doc: &Document,
@@ -358,6 +466,7 @@ pub(crate) fn check(
 ) -> Result<(), WriteError> {
     // A package past the most the read back reads is left unchecked, as the checks of the paragraphs and of tier 2 leave it (the writer builds no third model
     // beside the caller's for a drawing near the reader's caps). Most saves of a themed drawing write a parent (every shape put on it), so this read is no rare one.
+    if expect.is_empty() || bytes.len() > super::super::super::MOST_READ_BACK {
         return Ok(());
     }
     let failed = |words: &str| WriteError::SelfCheck(words.to_owned());
@@ -384,6 +493,8 @@ pub(crate) fn check(
         }
     }
     check_links(&read, &report.index, expect, index, work)
+}
+
 /// Each shape whose parent the save wrote is read back with the links the model has: its element is the one the index the save made gives it, and the shape read
 /// from that element has them.
 fn check_links(read: &Document, read_index: &ShapeIndex, expect: &Expect<'_>, index: &ShapeIndex, work: &mut WriteWork) -> Result<(), WriteError> {
@@ -399,6 +510,8 @@ fn check_links(read: &Document, read_index: &ShapeIndex, expect: &Expect<'_>, in
             work.charge_steps(held.saturating_mul(2))?;
             let ids: HashMap<u32, u32> = shapes.ordinal_map().iter().map(|(id, o)| (*o, *id)).collect();
             let mut by_id: HashMap<u32, Links> = HashMap::new();
+            let mut stack: Vec<&Arc<Shape>> = page.shapes.iter().collect();
+            while let Some(shape) = stack.pop() {
                 by_id.entry(shape.id).or_insert(shape.sheet.links);
                 stack.extend(shape.children.iter());
             }
@@ -418,6 +531,7 @@ fn check_links(read: &Document, read_index: &ShapeIndex, expect: &Expect<'_>, in
 
 /// The shapes of the save whose three links name a style sheet that the save wrote as their parent: a shape of the file whose links changed, and a new shape on a
 /// style sheet. Each is read back by [`check`].
+pub(crate) fn links_written(diff: &super::super::super::changes::compare::Diff) -> Vec<(usize, u32, Links)> {
     let mut out: Vec<(usize, u32, Links)> = Vec::new();
     for page in &diff.pages {
         for change in &page.shapes {
@@ -436,3 +550,5 @@ fn check_links(read: &Document, read_index: &ShapeIndex, expect: &Expect<'_>, in
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/styles/newstyles/tests.rs"]
+mod tests;

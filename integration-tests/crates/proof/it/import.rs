@@ -1,4 +1,4 @@
-//! A dictionary added from a file (design 11.3): the pairs an archive holds, their names and languages, and what is refused.
+//! A dictionary added from a file: the pairs an archive holds, their names and languages, and what is refused.
 
 use diacraft_container::zip::{ArchiveWriter, Method};
 use diacraft_proof::sources::{ImportError, MAX_ARCHIVE_BYTES, MAX_ARCHIVE_ENTRIES, MAX_IMPORT_PAIRS, import_archive, language_of_stem, pair};

@@ -9,8 +9,8 @@ use std::collections::{BTreeSet, HashSet};
 
 use diacraft_doc::{Document, Page, Shape, Sheet};
 
-use super::compare::PageDiff;
-use super::{MOST_READ_BACK, WriteError, WriteWork, formats_limits};
+use super::super::super::changes::compare::PageDiff;
+use super::super::super::{MOST_READ_BACK, WriteError, WriteWork, formats_limits};
 use crate::ext::native;
 use crate::index::ShapeIndex;
 use crate::limits::Limits;
@@ -25,6 +25,8 @@ pub(crate) struct Misread {
     pub wrong: Wanted,
     /// Whether the file made was read and the shapes were told apart: `false` for a file past what a read back reads, whose named shapes are all asked for.
     pub told: bool,
+}
+
 /// The shapes a save is asked to give their `ID`s, by the page's place in the model and the shape's `ID` there.
 pub(crate) type Wanted = BTreeSet<(usize, u32)>;
 
@@ -77,8 +79,6 @@ pub(crate) fn shapes_of(page: &Page) -> impl Iterator<Item = &Shape> {
         stack.extend(shape.children.iter().rev().map(|s| &**s));
         Some(shape)
     })
-}
-
 }
 
 /// The shapes that something names, on the pages this save moved the places of (`work.moved_pages`), and that the file made (`bytes`, whose index the writer worked out is `index`) reads under another

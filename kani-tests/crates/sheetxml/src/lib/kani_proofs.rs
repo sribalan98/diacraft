@@ -1,22 +1,13 @@
-//! Kani proof harnesses for the codec's integer code: the [`Budget`] a decode is charged to (its pools, the room of the blobs the model may borrow, and the trees held
-//! back beside it), the items a save may give a tree beside the model it holds (`save_tree_items`, `save_child_items`), the chunks of the table of shared units
-//! And the charge of a part made on a thread (`save::expected_bytes`); the price of an allocation (`price::block`, `heap`, `arc_str`),
-//! the law the memory tests hold a model to (`model::cost::law_bytes`, and `cells_bytes` up to eleven cells and its floor up to 2^20), and the charge of a
-//! text (`model::cost::text_bytes`; `Budget::charge_text` is `charge_bytes` of it, by its definition). Run with
-//! `cargo xtask kani` (`docs/development.md`, Proofs).
+//! Kani proof harnesses for the codec's integer code: the [`Budget`] a decode is charged to (its pools, the room of the blobs the model may borrow,
+//! and the trees held back beside it), the items a save may give a tree beside the model (`save_tree_items`, `save_child_items`), the price of an
+//! allocation (`price::block`, `heap`, `arc_str`), the law the memory tests hold a model to (`model::cost::law_bytes`, `cells_bytes`) and the charge
+//! of a text (`model::cost::text_bytes`). Run with `cargo xtask kani` (`docs/proofs.md`). The chunks of the table of shared units and the charge of a
+//! part made on a thread are proved beside their code (`model/share/table/kani_proofs.rs`, `model/save/kani_proofs.rs`).
 //!
-//! **Not proved:** `cells_bytes` monotone for every count (two walks of the levels above the leaves, each a loop decided by quotients by 12: the trap of a loop that ends
-//! by a division); `model::cost::element_bytes` over the vocabulary (a match of names, which the unit test over `vocab::ELEMENTS` enumerates exactly); the figures built
-//! from the law (constants, which their unit tests read).
-//!
-//! **Not proved here: the bytes a `SheetReader` sets aside for the work ahead of a read** (`set_aside`, `set_aside_back`, `give_bytes_later`, `settle_lookahead`, `take_exact`,
-//! `give_bytes`). A reader is made with a hash map (`SheetReader::new`), and making it reaches the standard library's futex (`futex_wake_all`) through the foreign function `syscall`, which Kani 0.68 does not
-//! model: the harness, an induction on what is left, set aside and charged, failed at once on it. The unit tests of `read.rs` and the open's tests hold the figures.
-//!
-//! **What a budget is here.** A harness starts from [`Budget::new`] with symbolic pools, with the blobs' room lent or not, and brings it to any state a decode can be in
-//! (a blob charged, what is left of each pool any amount below what it had, a tree held back). The pools are at most `2^62` bytes, so that a sum of two of
-//! them is no overflow: the budgets the crates make are at most the open's 1,344 MiB ([`OPEN_POOL_BYTES`]) and a package reader's share of it, and the decoder of the
-//! `.odg` document file gives its blobs `u64::MAX / 2` with the pools apart, where no sum of the two is made.
+//! **Not proved here:** `cells_bytes` monotone for every count (a loop that ends by a division); `model::cost::element_bytes` over the vocabulary (a
+//! match of names, which the unit test enumerates); the figures built from the law (constants); the bytes a `SheetReader` sets aside (`set_aside`,
+//! `set_aside_back`, `give_bytes_later`, `settle_lookahead`, `take_exact`, `give_bytes`: making a reader makes a hash map, the futex trap). The unit
+//! tests hold them.
 
 use diacraft_container::Limits;
 
@@ -31,7 +22,9 @@ const MOST: u64 = 1 << 62;
 
 /// A budget in any state a decode can reach, with what it was made with: `Budget::new(items, bytes, blobs)`, the blobs' room lent when `lend`, a blob charged (perhaps
 /// refused), what is left of the model's pool and of the blobs' set to any amount below what they had (what the charges of the model and of the blobs leave), and a tree held
-/// back (perhaps refused). → the budget, its `bytes`, its `blobs`, and what the tree held back.
+/// back (perhaps refused). → the budget, its `bytes`, its `blobs`, and what the tree held back. The pools are at most `2^62` bytes, so that a sum of two
+/// of them is no overflow: the budgets the crates make are at most the open's 1,344 MiB ([`OPEN_POOL_BYTES`]) and a package reader's share of it, and
+/// the decoder of the `.odg` document file gives its blobs `u64::MAX / 2` with the pools apart, where no sum of the two is made.
 fn state(lend: bool) -> (Budget, u64, u64, u64) {
     let (items, bytes, blobs): (u64, u64, u64) = (kani::any(), kani::any(), kani::any());
     kani::assume(bytes <= MOST && blobs <= MOST);
@@ -306,11 +299,6 @@ fn a_saves_tree_fits_beside_the_model_uses_the_room_and_shrinks_as_the_model_gro
     kani::cover!((held <= most - fixed) & (save_child_items(held) == 0), "a model that leaves less than an item");
 }
 
-// --- The table of shared units (`model/share.rs`) ---
-    use crate::model::chunk_for;
-    use crate::model::stream_in;
-// ---: the charge of a part made on a thread ---
-    use crate::model::expected_bytes;
 // ---: the price of an allocation and the law the memory tests hold a model to ---
 
 /// `price::block` (what a string or a buffer of `n` bytes is priced at) for **every** size: **the bytes asked for and 24 more, rounded up to sixteen and never under
@@ -408,6 +396,7 @@ fn a_map_of_cells_is_charged_at_least_a_leaf_for_every_eleven_cells() {
 
 /// `model::cost::text_bytes` (what a text of `len` bytes is charged) for **every** length, and a second beside it: nine eighths of the length rounded up
 /// (`8 t >= 9 len` and `8 t < 9 len + 8`, stated by products), the largest number past it; never under the length, nothing for none, and monotone.
+/// `Budget::charge_text` is `charge_bytes` of it, by its definition.
 #[kani::proof]
 fn a_text_is_charged_nine_eighths_of_its_length_rounded_up() {
     use crate::model::cost::text_bytes;

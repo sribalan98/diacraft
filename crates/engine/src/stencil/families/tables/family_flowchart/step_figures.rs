@@ -22,8 +22,6 @@ macro_rules! third {
     };
 }
 
-}
-
 /// A band pointing right with a V-notched tail: handle 1 moves the back of the point, handle 2 the depth of the notch.
 pub(super) static CHEVRON: [Rows; 1] =
     [filled(&[M("0", "0"), L("{1x}", "0"), L("Width", "Height*0.5"), L("{1x}", "{1y}"), L("0", "{1y}"), L("{2x}", "Height*0.5"), L("0", "0")])];
@@ -161,5 +159,7 @@ pub(super) static POINTED_BOX: [PathSpec; 1] = [poly![(0.0, 0.0), (0.88, 0.0), (
 
 /// A short line with no outline of its own.
 pub(super) static LEADER: [PathSpec; 1] = [line![(0.0, 0.5), (1.0, 0.5)]];
+
 const fn filled(points: &'static [super::controls::Row]) -> Rows {
     Rows { fill: true, no_show: "", rows: points }
+}

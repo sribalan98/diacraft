@@ -1,5 +1,23 @@
+//! The content of a definition written out: unambiguous (every text is led by its length, every name is a number and every reference to a definition is the number of its class), and equal for two definitions exactly when the whole check compares them as equal with what they name resolved.
+
+use std::collections::HashMap;
+
+use crate::limits::XML_DEPTH_CEILING;
+
+use super::super::{CAttr, Canon, Item, KeyedEl, Name, QName, QUIET, Txt, Val};
+use super::{ENTRY_BYTES, Resolver, Stop, Tok, resolve_attr};
+
 /// The content of a definition written out: unambiguous (every text is led by its length, every name is a number and every reference to a definition is the number of its class), and
 /// equal for two definitions exactly when the whole check compares them as equal with what they name resolved.
+pub(super) struct Sig<'i, 'a> {
+    pub(super) out: Vec<u8>,
+    /// The names of the signatures, and what they and the signatures hold ([`Interner`]).
+    pub(super) names: &'i mut HashMap<String, u32>,
+    pub(super) held: &'i mut u64,
+    pub(super) budget: u64,
+    pub(super) resolver: Resolver<'i, 'a>,
+    /// Elements and attributes written, for the count of the work.
+    pub(super) nodes: usize,
 }
 
 impl<'a> Sig<'_, 'a> {
@@ -45,6 +63,7 @@ impl<'a> Sig<'_, 'a> {
         self.word(n.local)
     }
 
+    pub(super) fn val(&mut self, v: &Val<'_>) -> Result<(), Stop> {
         match v {
             // A text and an owned text of one string are one value ([`Val`]).
             Val::Text(s) => {
@@ -93,6 +112,7 @@ impl<'a> Sig<'_, 'a> {
     }
 
     /// `c`, without its attribute `skip` (a definition's name) and what counts as nothing when extra, the children after it, to the depth the parser allows.
+    pub(super) fn element(&mut self, c: &Canon<'a>, skip: Option<&Name>, depth: usize) -> Result<(), Stop> {
         if depth > XML_DEPTH_CEILING {
             return Err(Stop);
         }
@@ -147,4 +167,3 @@ impl<'a> Sig<'_, 'a> {
         Ok(())
     }
 }
-

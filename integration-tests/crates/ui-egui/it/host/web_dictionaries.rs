@@ -1,4 +1,4 @@
-//! The English dictionaries of a window whose host fetches them (the web build carries none; design 12): no mark and a line
+//! The English dictionaries of a window whose host fetches them (the web build carries none): no mark and a line
 //! that says loading while they are on their way, marks by the fetched words once they have come, and a line in words when they cannot be had.
 //!
 //! The host is the test's own and answers when the test says; the dictionaries are made here (nextest runs each test in its own process).
@@ -13,9 +13,9 @@ use egui::Context;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::edit_window_with;
-use crate::proof_marks::{boxed, marked, open_box};
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::edit_window_with;
+use crate::features::proof::proof_marks::{boxed, marked, open_box};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, fast_window_with, run_command};
 
 const WORDS: &[&str] = &["the", "cat", "dog", "a", "sat"];

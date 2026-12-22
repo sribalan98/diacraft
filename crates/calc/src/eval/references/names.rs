@@ -12,8 +12,6 @@ use std::sync::Arc;
 use crate::eval::Evaluator;
 use crate::rules::NAME_ENTRY_BYTES;
 
-type Names = HashMap<Arc<str>, u32>;
-
 /// The lists, each built on first use.
 #[derive(Default)]
 pub(crate) struct DocNames {
@@ -30,6 +28,8 @@ pub(crate) struct DocNames {
     /// A font by its `NameU` in lower case (ASCII), to its place in the face list.
     fonts: Option<HashMap<String, usize>>,
 }
+
+type Names = HashMap<Arc<str>, u32>;
 
 impl Evaluator<'_, '_> {
     /// Charges the listing of `n` members: a step for each and the memory their entries hold. False when the budget is spent.

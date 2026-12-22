@@ -1,7 +1,9 @@
-use egui::{Pos2, Rect, Vec2, vec2};
+//! What the program remembers of its floating windows, for the running program: which float and where, where each last stood, which were closed while floating, and the size each had docked.
 
-use super::Place;
-    pub fn can_float(self) -> bool {
+use egui::{Pos2, Vec2};
+
+use super::Window;
+use crate::window::inner_window::Place;
 
 /// What the program remembers of its floating windows, for the running program: which float and where, where each last stood, which were closed while floating, and
 /// the size each had docked. Never more than one entry for each [`Window`].
@@ -26,7 +28,7 @@ impl Floats {
     }
 
     /// Whether `window` floats.
-    pub fn is_floating(&self, window: Window) -> bool {
+    pub(crate) fn is_floating(&self, window: Window) -> bool {
         self.place(window).is_some()
     }
 
@@ -72,7 +74,7 @@ impl Floats {
     }
 
     /// The place of a window that was closed while it floated and is opened now: it is taken from the list of those that float again.
-    pub fn take_reopen(&mut self, window: Window) -> Option<Place> {
+    pub(crate) fn take_reopen(&mut self, window: Window) -> Option<Place> {
         let at = self.reopen.iter().position(|w| *w == window)?;
         self.reopen.remove(at);
         self.kept(window)
@@ -84,25 +86,25 @@ impl Floats {
     }
 
     /// Notes the size `window` has in its dock.
-    pub fn note_docked(&mut self, window: Window, size: Vec2) {
+    pub(crate) fn note_docked(&mut self, window: Window, size: Vec2) {
         put(&mut self.docked, window, size);
     }
 
     /// The size `window` had in its dock in the last frame.
-    pub fn docked_size(&self, window: Window) -> Option<Vec2> {
+    pub(crate) fn docked_size(&self, window: Window) -> Option<Vec2> {
         self.docked.iter().find(|(w, _)| *w == window).map(|(_, size)| *size)
     }
 
     /// Whether a floating window stands over `at`: what is let go there goes to the window and not to the drawing under it.
     pub fn covers(&self, at: Pos2) -> bool {
         self.list.iter().any(|(_, place)| place.rect().contains(at))
+    }
+}
+
 /// `entry` put in `list` in place of the one for the same window, or at the end.
 fn put<T>(list: &mut Vec<(Window, T)>, window: Window, entry: T) {
     match list.iter_mut().find(|(w, _)| *w == window) {
         Some(slot) => slot.1 = entry,
         None => list.push((window, entry)),
-    }
-}
-
     }
 }

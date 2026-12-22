@@ -15,13 +15,13 @@ use diacraft_doc::{Document, Format, Media, Part, PartRole, Rel};
 use diacraft_opc::name::{fold, is_rels_part, rels_source, resolve};
 
 use super::page_rows::Leads;
-use super::parts::{RelRow, RelsTree, relative_target, rels_name};
-use super::{Plan, R, REMOVABLE_TARGETS, VBA_PROJECT};
-use crate::holds::is_macro_type;
+use crate::parts::macro_type::is_macro_type;
+use crate::write::trees::parts::{RelRow, RelsTree, relative_target, rels_name};
+use crate::write::{Plan, R, REMOVABLE_TARGETS, VBA_PROJECT};
 
 impl<'a> Plan<'a> {
     /// Writes the embeddings the drawing holds and the file lacks. → the parts that a row taken away for one of them reached, for [`Plan::objects_gone`] to look at.
-    pub(super) fn objects_back(&mut self) -> R<Vec<String>> {
+    pub(in crate::write) fn objects_back(&mut self) -> R<Vec<String>> {
         let doc = self.doc;
         let Some(held) = doc.vsdx.as_deref() else { return Ok(Vec::new()) };
         // What this save took out on purpose is in the file as it was read, and is not lacking.
@@ -58,15 +58,11 @@ impl<'a> Plan<'a> {
     fn pictures_by_part(&self) -> HashMap<String, &'a Arc<Media>> {
         let doc = self.doc;
         let mut found = HashMap::new();
-        let mut stack: Vec<_> = doc.pages.iter().map(|p| &p.shapes).chain(doc.masters.iter().map(|m| &m.shapes)).collect();
-        while let Some(shapes) = stack.pop() {
-            for shape in shapes.iter() {
+        let lists = doc.pages.iter().map(|p| &p.shapes).chain(doc.masters.iter().map(|m| &m.shapes));
+        // The last list first, and list by list in each: the first picture met this way under a part name is the one kept.
+        for (shape, _) in lists.rev().flat_map(|shapes| shapes.walk().list_by_list()) {
             if let Some(media) = shape.foreign.as_ref().and_then(|f| f.picture.as_ref()) {
                 found.entry(fold(&media.part)).or_insert(media);
-            }
-                if !shape.children.is_empty() {
-                    stack.push(&shape.children);
-                }
             }
         }
         found
@@ -122,7 +118,7 @@ impl<'a> Plan<'a> {
     }
 
     /// Takes out the embeddings the drawing let go, and the parts among `loose` that nothing reaches.
-    pub(super) fn objects_gone(&mut self, loose: Vec<String>) -> R<()> {
+    pub(in crate::write) fn objects_gone(&mut self, loose: Vec<String>) -> R<()> {
         let now: HashSet<String> = self.doc.parts.iter().map(|p| fold(&p.name)).collect();
         let gone: Vec<String> = self
             .base
@@ -183,6 +179,7 @@ impl<'a> Plan<'a> {
         }
         Ok(())
     }
+}
 
 /// Whether a part is an embedding of a VSDX package.
 fn is_embedding(part: &Part) -> bool {
@@ -204,5 +201,4 @@ fn macro_names(doc: &Document) -> HashSet<String> {
 /// Whether a relationship leads to a part of the package of a kind that goes with the last row that reaches it.
 fn is_removable(row: &RelRow) -> bool {
     !row.external && REMOVABLE_TARGETS.iter().any(|kind| row.ty.ends_with(kind))
-}
 }

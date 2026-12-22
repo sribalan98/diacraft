@@ -39,7 +39,7 @@ fn refused(s: &mut Session, params: Value) -> String {
 }
 
 /// A page that holds none of the cells reads the root's: both grids Fine (8), no spacing, origins 0, both rulers Fine (32), zeros 0;
-/// the unit of a new page's `DrawingScale`, fractional inches (owner ruling 2026-11-30).
+/// the unit of a new page's `DrawingScale`, fractional inches.
 #[test]
 fn a_new_page_reads_fine_grids_and_rulers_and_zeros() {
     let mut s = blank_session();

@@ -3,16 +3,18 @@
 //! connection points and handles, its shown shortcut-menu items, its Shape Data and its locks. Every formula of every master also parses, holds a value that is no error, and is what a
 //! recalculation gives, and every path that fills closes.
 
+mod facts;
+
 use std::sync::Arc;
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, SectionKey, ShapeRef, SheetRef};
 
-use super::super::catalogue_tests::{assert_formulas_hold, assert_paths_close};
-use super::super::meta::Points;
-use super::super::{MasterSpec, Units, build_master_in};
 use super::plan::Effect;
 use super::{callouts, connectors, drop_vector, keywords, row_of};
 use crate::draw::actions::{Behaviour, Dialog};
+use crate::stencil::catalogue_tests::{assert_formulas_hold, assert_paths_close};
+use crate::stencil::meta::Points;
+use crate::stencil::{MasterSpec, Units, build_master_in};
 
 const MM: f64 = 25.4;
 /// The values the specs give are rounded to a hundredth of a millimetre.
@@ -38,7 +40,6 @@ pub(super) struct Fact {
     pub locks: &'static [&'static str],
 }
 
-mod facts;
 /// The cells of the master's one shape, read as a drawing reads them.
 struct Sheet<'a> {
     doc: &'a Document,
@@ -71,6 +72,7 @@ impl<'a> Sheet<'a> {
             .effective_rows(&self.at, &SectionKey::new(section, None))
             .map_or_else(Vec::new, |rows| rows.iter().map(|r| r.key.clone()).collect())
     }
+}
 
 fn masters() -> Vec<&'static MasterSpec> {
     connectors::MASTERS.iter().chain(callouts::MASTERS.iter()).collect()
@@ -85,8 +87,6 @@ fn built(spec: &MasterSpec, units: Units) -> Document {
     let mut doc = Document::new_blank();
     doc.add_master(build_master_in(spec, 1, units)).unwrap();
     doc
-}
-
 }
 
 #[test]

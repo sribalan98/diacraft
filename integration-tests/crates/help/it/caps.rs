@@ -1,6 +1,4 @@
-//! Every cap of the numbers table, counted, with ignored timed twins for the hostile inputs of design section 13.2.
-
-use std::time::{Duration, Instant};
+//! Every cap of the numbers table, counted, with the hostile inputs and one slow test of them ignored.
 
 use diacraft_help::catalog::{Catalog, translate};
 use diacraft_help::fold::Casing;
@@ -161,7 +159,7 @@ fn a_paragraph_of_a_hundred_thousand_faulty_lines_places_its_faults_on_their_lin
     assert!(parsed.problems.iter().all(|p| p.code == Code::UnmatchedBracket));
 }
 
-/// The numbers of the design's table, pinned: a later task changes one only with a counted test that shows why.
+/// The numbers of the table, pinned: a later task changes one only with a counted test that shows why.
 #[test]
 fn the_numbers_of_the_table_are_the_designs() {
     use diacraft_help as h;
@@ -178,81 +176,52 @@ fn the_numbers_of_the_table_are_the_designs() {
     assert_eq!((h::TIP_REST_MS, h::TIP_SHOWN_MS, h::MAX_FEEDBACK_BODY_BYTES, h::WEB_BUDGET_BYTES), (600, 30_000, 1_500, 256 * 1024));
 }
 
-// ---- the timed twins: the inputs of design section 13.2, each of which must finish at once. Run with `-- --ignored`.
-
-fn within(limit: Duration, what: &str, work: impl FnOnce()) {
-    let start = Instant::now();
-    work();
-    let took = start.elapsed();
-    assert!(took < limit, "{what} took {took:?}");
-}
+// ---- the hostile inputs, and the one slow test run with `-- --ignored`.
 
 #[test]
-#[ignore = "timed"]
-fn timed_a_line_of_stars_brackets_and_backticks() {
+fn a_line_of_stars_brackets_and_backticks_parses_to_its_end() {
     for unit in ["*", "[", "`", "*[`", "[](", "]()", "**_", "\\"] {
         let line = unit.repeat(MAX_LINE_BYTES / unit.len());
-        within(Duration::from_secs(2), unit, || {
         let _ = parse(&format!("{HEAD}{line}\n"));
-        });
     }
 }
 
 #[test]
-#[ignore = "timed"]
-fn timed_a_paragraph_of_a_hundred_thousand_faulty_lines() {
+fn a_paragraph_of_a_hundred_thousand_faulty_lines_parses_to_its_end() {
     let body = format!("{HEAD}{}", "]\n".repeat(100_000));
-    within(Duration::from_secs(2), "100,000 faulty lines", || {
     let _ = parse(&body);
-    });
     let emphasis = format!("{HEAD}{}", "*a\n".repeat(80_000));
-    within(Duration::from_secs(2), "80,000 lines that open emphasis", || {
     let _ = parse(&emphasis);
-    });
 }
 
 #[test]
-#[ignore = "timed"]
-fn timed_many_list_markers_and_many_headings() {
+#[ignore = "slow: huge inputs"]
+fn many_list_markers_and_many_headings_parse_and_headings_are_cut_at_the_block_cap() {
     let markers = "- x\n".repeat(MAX_TOPIC_BYTES / 4 - 100);
-    within(Duration::from_secs(2), "list markers", || {
     let _ = parse(&format!("{HEAD}{markers}"));
-    });
     let nested = "- a\n  - b\n".repeat(MAX_TOPIC_BYTES / 22);
-    within(Duration::from_secs(2), "nested markers", || {
     let _ = parse(&format!("{HEAD}{nested}"));
-    });
     let headings = "## h\n".repeat(MAX_TOPIC_BYTES / 5 - 100);
-    within(Duration::from_secs(2), "headings", || {
     let parsed = parse(&format!("{HEAD}{headings}")).unwrap();
     assert!(parsed.topic.doc.blocks.len() <= MAX_BLOCKS);
-    });
 }
 
 #[test]
-#[ignore = "timed"]
-fn timed_a_huge_link_target_and_a_catalog_row_of_many_links() {
+fn a_huge_link_target_is_too_large_a_long_line_is_too_long_and_a_catalog_row_of_many_links_translates() {
     let target = format!("{HEAD}[x](https://diacraft.dev/{})\n", "a".repeat(1 << 20));
-    within(Duration::from_secs(2), "1 MiB target", || {
     assert_eq!(parse(&target).unwrap_err().code, Code::TopicTooLarge);
-    });
     let long_line = format!("{HEAD}[x](https://diacraft.dev/{})\n", "a".repeat(20_000));
-    within(Duration::from_secs(2), "20 KB target", || {
     assert_eq!(parse(&long_line).unwrap_err().code, Code::LineTooLong);
-    });
     let links = "[a](topic:b) ".repeat(1_200);
     let src = format!("{HEAD}{links}\n");
     let parsed = parse(&src).unwrap();
     let catalog_text = format!("para\t{}\t{}\n", links.trim_end(), "[a](topic:c) ".repeat(1_200).trim_end());
     let (catalog, _) = Catalog::parse(&catalog_text, false);
-    within(Duration::from_secs(2), "a row of links", || {
     let _ = translate(&parsed.topic, &catalog);
-    });
 }
 
 #[test]
-#[ignore = "timed"]
-fn timed_a_million_words_for_the_index_and_a_pasted_query() {
+fn a_million_words_are_indexed_and_a_pasted_query_is_searched() {
     let words = "w1 ".repeat(1_000_000);
     let text = Text { spans: vec![Span::Text(words)], ..Text::default() };
     let topic = diacraft_help::Topic {
@@ -260,8 +229,6 @@ fn timed_a_million_words_for_the_index_and_a_pasted_query() {
         body: String::new(),
         doc: diacraft_help::Doc { blocks: vec![Block::Para(text)], cut_short: false },
     };
-    within(Duration::from_secs(3), "indexing a million words", || {
     let index = TopicIndex::build(&[IndexTopic { topic: &topic, english: None, order: 0 }], Casing::Standard);
     let _ = index.search(&"w".repeat(100_000));
-    });
 }

@@ -37,7 +37,9 @@ const STATUS_BAR: f32 = 40.0;
 /// The pages of the Options dialog's list, and those of them that open on the desktop.
 const OPTIONS_PAGES: [&str; 10] =
     ["General", "Proofing", "Save", "Language", "Accessibility", "Advanced", "Customize Ribbon", "Quick Access Toolbar", "Add-ins", "Trust Center"];
+
 const OPTIONS_PAGES_THAT_OPEN: [&str; 6] = ["General", "Proofing", "Save", "Language", "Advanced", "Customize Ribbon"];
+
 /// What the audit lets through, and what it found.
 struct Audit {
     exempt: BTreeSet<String>,
@@ -597,7 +599,6 @@ fn the_language_page_draws_no_word_outside_the_lookup() {
     audit.judge(&new_texts(&w, &before), "the list of languages to add");
     judged(audit);
 }
-
 
 /// The marked texts among `texts` that hold `words`.
 fn count_of(texts: &[String], words: &str) -> usize {

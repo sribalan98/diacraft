@@ -7,8 +7,8 @@ use diacraft_engine::line_styles::{BUTT, DASH_STYLES, END_DESIGNS, EndDesign, Pa
 use egui::{Color32, Mesh, Painter, Pos2, Rect, Shape, Stroke, pos2};
 
 use super::spec::{Ctl, Sample, c, i};
-use crate::icons::Base;
-use crate::theme::document_colour;
+use crate::window::icons::Base;
+use crate::window::theme::document_colour;
 
 /// A row of one end: `format.shape` with the design's id for the begin or the end of the line.
 macro_rules! marker {
@@ -209,7 +209,5 @@ pub(crate) fn paint_dash(painter: &Painter, rect: Rect, index: u8, ink: Color32)
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/ribbon/line_styles/tests.rs"]
+mod tests;

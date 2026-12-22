@@ -1,0 +1,101 @@
+case	src	text
+simple_forms_print_in_a_fixed_shape	1+2	1 + 2
+simple_forms_print_in_a_fixed_shape	=1+2	1 + 2
+simple_forms_print_in_a_fixed_shape	  Width*2  	Width * 2
+simple_forms_print_in_a_fixed_shape	IF(a>1,2,3)	IF(a > 1, 2, 3)
+simple_forms_print_in_a_fixed_shape	F(1,,3)	F(1, , 3)
+simple_forms_print_in_a_fixed_shape	F()	F()
+simple_forms_print_in_a_fixed_shape	BOUND(,0,FALSE,1,2)	BOUND(, 0, FALSE, 1, 2)
+simple_forms_print_in_a_fixed_shape	true	TRUE
+simple_forms_print_in_a_fixed_shape	"a""b"	"a""b"
+simple_forms_print_in_a_fixed_shape	#ff8000	#FF8000
+simple_forms_print_in_a_fixed_shape	5 GT 2	5 _GT_ 2
+simple_forms_print_in_a_fixed_shape	5 _GT_ 2	5 _GT_ 2
+simple_forms_print_in_a_fixed_shape	a<>b	a <> b
+simple_forms_print_in_a_fixed_shape	-x	-x
+simple_forms_print_in_a_fixed_shape	- - x	--x
+simple_forms_print_in_a_fixed_shape	40%	40%
+simple_forms_print_in_a_fixed_shape	Sheet.12!PinX	Sheet.12!PinX
+simple_forms_print_in_a_fixed_shape	Pages[Site-2]!Sheet.9!EndY	Pages[Site-2]!Sheet.9!EndY
+simple_forms_print_in_a_fixed_shape	'Left-Door'!Width	'Left-Door'!Width
+simple_forms_print_in_a_fixed_shape	'O''Brien'!Width	'O''Brien'!Width
+simple_forms_print_in_a_fixed_shape	LISTSHEETREF(2)!Width	LISTSHEETREF(2)!Width
+simple_forms_print_in_a_fixed_shape	Sheet.5!SheetRef()	Sheet.5!SheetRef()
+simple_forms_print_in_a_fixed_shape	Char.Size[2]	Char.Size[2]
+simple_forms_print_in_a_fixed_shape	REF()	REF()
+simple_forms_print_in_a_fixed_shape	12.5USD	12.5USD
+simple_forms_print_in_a_fixed_shape	1 in	1 IN
+simple_forms_print_in_a_fixed_shape	3IN^2	3 IN^2
+simple_forms_print_in_a_fixed_shape	3[cm,d]	3[CM,D]
+simple_forms_print_in_a_fixed_shape	8FT 4IN	8 FT 4 IN
+simple_forms_print_in_a_fixed_shape	10°15'30"	10°15'30"
+simple_forms_print_in_a_fixed_shape	10°	10°
+simple_forms_print_in_a_fixed_shape	10°15'	10°15'
+simple_forms_print_in_a_fixed_shape	2C4	2C4
+simple_forms_print_in_a_fixed_shape	3P6	3P6
+simple_forms_print_in_a_fixed_shape	5 1/2	5.5
+simple_forms_print_in_a_fixed_shape	1.5E3	1500
+simple_forms_print_in_a_fixed_shape	.5	0.5
+simple_forms_print_in_a_fixed_shape	1e-4	0.0001
+simple_forms_print_in_a_fixed_shape	0.00001	0.00001
+simple_forms_print_in_a_fixed_shape	1e-7	1e-7
+simple_forms_print_in_a_fixed_shape	1e15	1000000000000000
+simple_forms_print_in_a_fixed_shape	1e16	1e16
+simple_forms_print_in_a_fixed_shape	1.5e300	1.5e300
+simple_forms_print_in_a_fixed_shape	123456789012345678	1.2345678901234568e17
+simple_forms_print_in_a_fixed_shape	USE({4E6E1E0E-1B4F-4D5B-9A8B-0123456789AB})	USE({4E6E1E0E-1B4F-4D5B-9A8B-0123456789AB})
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	(1+2)*3	(1 + 2) * 3
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	1+2*3	1 + 2 * 3
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	(1+2)^2	(1 + 2) ^ 2
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	(1&2)=3	1 & 2 = 3
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	1&(2=3)	1 & (2 = 3)
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	1-2-3	1 - 2 - 3
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	1-(2-3)	1 - (2 - 3)
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	2^3^2	2 ^ 3 ^ 2
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	2^(3^2)	2 ^ (3 ^ 2)
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	1/(2/3)	1 / (2 / 3)
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	(1<2)<3	1 < 2 < 3
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	1<(2<3)	1 < (2 < 3)
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	-4^2	-4 ^ 2
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	(-4)^2	-4 ^ 2
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	-(4^2)	-(4 ^ 2)
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	2^-1	2 ^ -1
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	2^(-1)	2 ^ -1
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	-(1+2)	-(1 + 2)
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	-x*3	-x * 3
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	-(x*3)	-(x * 3)
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	1--2	1 - -2
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	1-(-2)	1 - -2
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	(1+2)%	(1 + 2)%
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	(-3)%	(-3)%
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	-3%	-3%
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	-(3%)	-3%
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	200%%	200%%
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	2^50%	2 ^ 50%
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	(2^50)%	(2 ^ 50)%
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	Width%	Width%
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	F(1)%	F(1)%
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	(3 in)^2	3 IN ^ 2
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	3 IN^2	3 IN^2
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	(3 in)^x	3 IN ^ x
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	(3 IN^2)^2	3 IN^2 ^ 2
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	2 cm^1.5	2 CM ^ 1.5
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	3 IN^1.	3 IN ^ 1
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	3 IN^1e2	3 IN ^ 100
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	3 DATE^2	3 DATE^2
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	3 IN^-2E+2	3 IN ^ -200
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	2^3 in	2 ^ 3 IN
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	((1))	1
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	(((a)))+(b)	a + b
+brackets_appear_where_the_ranks_need_them_and_not_elsewhere	F((1+2))	F(1 + 2)
+a_name_that_would_read_as_something_else_is_quoted	TRUE	'TRUE'
+a_name_that_would_read_as_something_else_is_quoted	false	'false'
+a_name_that_would_read_as_something_else_is_quoted	Width	Width
+a_name_that_would_read_as_something_else_is_quoted	TRUEX	TRUEX
+a_name_that_would_read_as_something_else_is_quoted	Left-Door	'Left-Door'
+a_name_that_would_read_as_something_else_is_quoted	O'Brien	'O''Brien'
+a_name_that_would_read_as_something_else_is_quoted		''
+a_name_that_would_read_as_something_else_is_quoted	1abc	'1abc'
+a_name_that_would_read_as_something_else_is_quoted	a b	'a b'
+a_name_that_would_read_as_something_else_is_quoted	_x1	_x1
+a_name_that_would_read_as_something_else_is_quoted	é	é

@@ -97,4 +97,5 @@ pub(crate) fn read_record(value: &Value, names: &Names<'_>) -> Label {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/dot/src/label/tests.rs"]
 mod tests;

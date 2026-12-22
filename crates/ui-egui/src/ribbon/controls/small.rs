@@ -1,6 +1,44 @@
+//! The phases of drawing a small ribbon control.
+
+use diacraft_i18n::tc;
+use egui::{Align2, CornerRadius, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use serde_json::json;
+
+use super::{
+    Cx, ICON_BTN, SMALL_ICON, SPLIT_STRIP, arrow_tip, close_fold_card, ctl_enabled, follows_last_tool, key_asked, label_font, menu_popup,
+    open_if_asked, own_part, own_part_name, press, tip_of,
+};
+use crate::app::DiacraftApp;
+use crate::features::format::Pressed;
+use crate::ribbon::pickers;
+use crate::ribbon::spec::{Ctl, Kind, Press};
+use crate::window::icons;
+use crate::window::widgets::{self, label_colour, paint_button_bg};
+
+/// What a small ribbon control's parts know: their responses and places, whether each is on, and its arrow's name.
+pub(super) struct SmallParts {
+    pub(super) resp: Response,
+    pub(super) menu_resp: Option<Response>,
+    pub(super) menu_name: String,
+    pub(super) rect: Rect,
+    pub(super) main: Rect,
+    pub(super) strip: Rect,
+    pub(super) enabled: bool,
+    pub(super) menu_on: bool,
+    pub(super) checked: bool,
+}
+
+/// The arrow's menu name, the control's own part name and its own part.
+pub(super) fn small_names(app: &DiacraftApp, ctl: &Ctl) -> (String, &'static str, Ctl) {
     // A Drawing Tools button's arrow is its menu, Drawing Tools, and its own part is the tool used last (`own_part`); another split's arrow is its options.
     let menu_name = if follows_last_tool(ctl) { ctl.caption().to_owned() } else { tc!("ribbon", "{name} options").replace("{name}", ctl.caption()) };
     let name = own_part_name(app, ctl);
+    let ctl = own_part(app, ctl);
+    (menu_name, name, ctl)
+}
+
+/// The control's clickable parts and their backgrounds, before its face is painted.
+pub(super) fn small_button(app: &DiacraftApp, ui: &mut Ui, cx: Cx, ctl: &Ctl, rect: Rect, menu_name: String, name: &str) -> SmallParts {
     // A small split button (Bullets): its icon runs the command, a narrow strip at its right opens the menu, and each is quiet by itself. A strip's order button has the mini toolbar's say as well.
     let split = ctl.kind == Kind::Split && ctl.command.is_some();
     let strip_allows = app.mini_verdict(ctl).is_none_or(|verdict| verdict.is_ok());
@@ -19,6 +57,7 @@
     let pressed = app.ctl_pressed(ctl);
     if ctl.kind == Kind::Check {
         widgets::name_check(&resp, enabled, checked, name);
+    } else if ctl.press != Press::None {
         widgets::name_toggle(&resp, enabled, pressed == Pressed::On, name);
     } else {
         widgets::name_button(&resp, enabled, name);
@@ -28,10 +67,17 @@
         // Some of the shapes have it: the outline of a pressed button, and none of its fill.
         ui.painter().rect_stroke(rect, CornerRadius::same(3), Stroke::new(1.0, cx.t.accent), StrokeKind::Inside);
     }
+    SmallParts { resp, menu_resp, menu_name, rect, main, strip, enabled, menu_on, checked }
+}
+
+/// Paints the control's face and handles a press, a double click, its menu and its tips.
+pub(super) fn finish_small(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, ctl: &Ctl, labels: bool, parts: SmallParts) -> Response {
+    let SmallParts { resp, menu_resp, menu_name, rect, main, strip, enabled, menu_on, checked } = parts;
     // The mini toolbar's colour buttons show the colour their left part gives, and the ribbon's the selection's.
     let bar = app.mini_bar_colour(ctl).or_else(|| pickers::bar_colour(app, ctl));
     let painter = ui.painter();
     let colour = label_colour(&cx.t, enabled);
+    let words = ctl.caption();
     if ctl.kind == Kind::Check {
         let b = Rect::from_center_size(pos2(rect.left() + 13.0, rect.center().y), vec2(14.0, 14.0));
         let border = if enabled { cx.t.input_border } else { cx.t.text_disabled };
@@ -84,3 +130,4 @@
         press(app, ui, ctl);
     }
     resp
+}

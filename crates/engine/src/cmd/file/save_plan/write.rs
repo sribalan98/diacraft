@@ -1,6 +1,43 @@
+//! The dressing, writing, checking and settling phases of a VSDX save.
+
+use std::borrow::Cow;
+use std::sync::Arc;
+
+use diacraft_doc::Document;
+use diacraft_vsdx::{Kind, OriginalBytes, Variant, WriteError, Written, write_with_threads};
+use serde_json::{Value, json};
+
+use super::super::{
+    Made, Settle, WARNINGS_SHOWN, Writer, check_save_peak, is_the_open_drawing, keeping_diacraft, not_recorded_words, restamp_of_a_new_time,
+    stencil_meta,
+};
+use super::{DocumentPlan, Inputs, SavePlan, WritePlan, WriterDoc, doc_of};
+use crate::Session;
+use crate::across::{self, Carried};
+use crate::check;
+use crate::error::{Result, failed, internal, macros_not_allowed};
+use crate::file::{FileFormat, OpenFile};
+use crate::picture_standin::Failure;
+
+/// Phase five: the page names, language cells and stencil description a save from the model or a stencil gives the writer.
+pub(super) fn dress_of(plan: &mut SavePlan<'_>) -> Result<()> {
+    let s = plan.s;
+    let cmd = plan.cmd;
+    let by_extension = plan.by_extension;
+    let Some(named) = plan.named else {
+        return Err(internal(cmd, "a save of a VSDX file with no type"));
+    };
+    let Some(inputs) = plan.inputs.as_mut() else {
+        return Err(internal(cmd, "the save has no drawing"));
+    };
+    let Some(doc) = plan.document.as_mut() else {
+        return Err(internal(cmd, "the save has no document"));
+    };
     // **A drawing written from the model has the page names the program that opens a VSDX file keeps**: an `.odg`'s `page1` and a name two pages have are given the default
     // form (`Page-N`, the lowest N no page has) before the writer is handed the drawing, so that the check after the save compares the file with the drawing it was written from, and the
     // drawing becomes what the file reads as. The `.odg` and `.diacraft` writers keep the names as they are. A save into a file leaves the names the file holds, and its writer gives a page it writes new names.
+    let kept = if inputs.from_model { diacraft_vsdx::keep_page_names(doc_of(&doc.to_write), None) } else { None };
+    doc.names_said = if let Some(kept) = kept {
         let words = (!kept.renamed.is_empty()).then(|| kept.words());
         // The formulas that named a renamed page already name its new name (the writer's rule, `diacraft_vsdx::keep_page_names`: the name is DiaCraft's choice and no formula may read `#REF!`
         // for it). What reads the pages themselves, a cell that gives the page's name (`PAGENAME()`) and a field that shows it, and the cells that read a rewritten name, are worked out as `page.rename`
@@ -8,6 +45,7 @@
         // producer cached, a date, a file's name, until `text.update_fields`): the rename is the writer's, and no person edited the drawing. A budget the work does not fit leaves
         // the drawing as it was named, and the save goes on.
         let mut named = kept.doc.clone();
+        let named = match crate::draw::settle_pages(&mut named, doc_of(&doc.to_write)) {
             Ok(()) => {
                 crate::draw::fields::refresh_page_name_fields(&mut named, &crate::draw::fields::Env::none());
                 named
@@ -15,32 +53,123 @@
             Err(_) => kept.doc,
         };
         // A page given a new name is a change of the content: the bookkeeping of an unedited visit is not kept for it.
+        inputs.write_options.content_unchanged = false;
+        doc.to_write = WriterDoc::Owned(Box::new(named));
+        words
+    } else {
+        None
     };
     // **A language cell of a drawing written from the model is the tag alone**: the files hold `V="fr-FR"` with no formula and no unit, and a cell that holds the string formula
     // `"fr-FR"` is read by the program that opens the file as an error and falls back to a language of its own. The writer is handed the drawing with the cells so written, so that the check after the
     // save compares the file with the drawing it was written from (a formula it did not keep would be a difference), and the drawing becomes what the file reads as. A save into a file writes the
     // cells an edit wrote the same way, and leaves the ones the file holds as they are.
+    let plain = if inputs.from_model { diacraft_vsdx::plain_languages(doc_of(&doc.to_write), None) } else { None };
+    if let Some(plain) = plain {
+        doc.to_write = WriterDoc::Owned(Box::new(plain));
+    }
     // **What a stencil file says** (to -3; `stencil_meta`): its title, its masters' prompts and no Quick Shapes, in the copy that is written and never in
     // the drawing. A save into its own file with no change writes that file as it was.
     let written_kind = if by_extension {
         named.kind
     } else {
+        inputs.source.as_ref().and_then(OpenFile::extension).and_then(Variant::from_extension).map_or(named.kind, |v| v.kind)
+    };
+    doc.stencil = written_kind == Kind::Stencil;
+    doc.into_own_file = inputs.source.is_some()
+        && !inputs.from_model
+        && (!by_extension || plan.own.as_ref().is_some_and(|(_, resolved, _)| is_the_open_drawing(&plan.target, Some(resolved))));
+    let dressed = if doc.stencil {
+        // A save back into the file keeps the prompt the file already holds.
+        let held = inputs.baseline.as_deref();
+        stencil_meta::for_file(
+            doc_of(&doc.to_write),
+            &stencil_meta::Save { new_file: !doc.into_own_file, rewrites: !doc.into_own_file || s.is_dirty(), held },
+        )
+    } else {
+        None
+    };
+    if let Some(stencil) = dressed {
+        // A master Prompt filled for the file leaves the drawing and its preview as read. A changed title or omitted Quick Shapes changes document data.
+        let current = doc_of(&doc.to_write);
+        inputs.write_options.content_unchanged =
+            inputs.write_options.content_unchanged && stencil.title == current.title && stencil.diacraft == current.diacraft;
+        doc.to_write = WriterDoc::Owned(Box::new(stencil));
+    }
+    Ok(())
+}
+
+/// Phase six: the writer writes the file, the check reads it back, and the answer is put in words.
+pub(super) fn write_of(plan: &mut SavePlan<'_>) -> Result<()> {
+    let s = plan.s;
+    let cmd = plan.cmd;
+    let Some(inputs) = plan.inputs.as_ref() else {
+        return Err(internal(cmd, "the save has no drawing"));
+    };
+    let Some(doc) = plan.document.as_mut() else {
+        return Err(internal(cmd, "the save has no document"));
     };
     // The PNG that stands for each SVG and WebP picture, which the writer writes beside it as DiaCraft's data.
+    let (made, undrawn) = crate::picture_standin::for_writer_of(Cow::Borrowed(doc_of(&doc.to_write)));
+    let changed = match made {
+        Cow::Owned(changed) => Some(changed),
+        Cow::Borrowed(_) => None,
+    };
+    if let Some(changed) = changed {
+        doc.to_write = WriterDoc::Owned(Box::new(changed));
+    }
+    let room = check_save_peak(cmd, s, doc_of(&doc.to_write))?;
+    let baseline_given = inputs.baseline.as_deref().map(|held| across::natively::without_parts(Cow::Borrowed(held), &inputs.natively));
+    let original =
+        inputs.source.as_ref().filter(|_| !inputs.from_model).map(|f| OriginalBytes { bytes: f.bytes(), baseline: baseline_given.as_deref() });
+    let mut written = write_with_threads(doc_of(&doc.to_write), original.as_ref(), &inputs.write_options, crate::threads::save_threads_within(room))
+        .map_err(|e| match e {
             // The caller's choice, which a frontend asks the person for, and not a failure of the writer.
             WriteError::MacroProject => macros_not_allowed(cmd, format!("the drawing could not be saved: {e}")),
             e => failed(cmd, crate::shown(&format!("the drawing could not be saved: {e}"), 300)),
         })?;
     // **A Save As over the drawing's own file is a save into it**: a data list DiaCraft could not read would be gone from the file, so nothing is written.
+    if written.unread_data_left_out && doc.into_own_file {
         return Err(failed(cmd, format!("the drawing could not be saved: {}", WriteError::UnreadData)));
     }
     // **The check after the save**: the file is compared with the drawing it was written from, by the model the writer read it back as, whether it was written from the
+    // model or spliced into the drawing's own file (a splice that loses something is told too). The drawing compared is the one the writer wrote: the one it was given with
     // the forms it gives a drawing it saves into a file (`Written::as_written`: page names the opening program keeps, language cells as tags); a file written from the model was given these forms above. What
     // a splice carries byte for byte reads back as it was read, so it is no difference. A macro project left out at this save or an earlier one is the person's choice (`asked`), and no loss.
+    let checked = check::compare(written.as_written.as_ref().unwrap_or(doc_of(&doc.to_write)), &written.document, inputs.asked.drop_macros);
+    written.as_written = None;
+    // **What the file carries**: a structured field and never a warning, for a file written from the model. The warning the writer makes of the signatures is the field's.
+    let carried = if inputs.from_model {
+        let signatures = across::classes::signatures_of(doc_of(&doc.to_write), diacraft_doc::Format::Vsdx)
+            .saturating_add(across::classes::signatures_of(doc_of(&doc.to_write), diacraft_doc::Format::Odf));
+        written.warnings.retain(|w| !w.contains("digital signature(s) in this file no longer match it"));
+        across::carried_into_vsdx(doc_of(&doc.to_write), written.carried, signatures).map_err(|why| failed(cmd, why))?
+    } else {
+        Carried::none()
+    };
+    let (said, warnings) = save_words_of(doc, undrawn, &doc.given, &written);
+    let result = save_result_of(&written, carried, &checked, warnings, said);
+    plan.write = Some(WritePlan { written, checked, result });
+    Ok(())
+}
+
+/// The notes of a save in words, and the first of them shown.
+fn save_words_of(doc: &DocumentPlan, undrawn: Vec<Failure>, given: &across::onto::Given, written: &Written) -> (usize, Vec<String>) {
     // Said in words, before the writer's own: the file is saved without the list of stencils that are open (its DiaCraft data is of a later build's).
     let mut said: Vec<String> = Vec::new();
+    if let Some(what) = doc.not_recorded {
+        said.push(not_recorded_words(what));
+    }
+    said.extend(doc.names_said.clone());
+    said.extend(crate::picture_standin::vsdx_words(&undrawn));
+    said.extend(across::onto::left_out_words(given));
     said.extend(written.warnings.iter().cloned());
     let warnings: Vec<String> = said.iter().take(WARNINGS_SHOWN).cloned().collect();
+    (said.len(), warnings)
+}
+
+/// The answer of a VSDX save.
+fn save_result_of(written: &Written, carried: Carried, checked: &check::Outcome, warnings: Vec<String>, said: usize) -> Value {
+    json!({
         "bytes": written.bytes.len(),
         "variant": written.read_back.variant.map(|v| v.extension()),
         "macros_dropped": written.macros_dropped.len(),
@@ -54,13 +183,44 @@
         "carried": carried.to_json(),
         "checked": checked.to_json(),
         "warnings": warnings,
+        "warning_count": said,
+    })
+}
+
+/// Phase seven: the check's verdict, the drawing's settling and the made file.
+pub(super) fn finish(plan: SavePlan<'_>) -> Result<Made> {
+    let s = plan.s;
+    let cmd = plan.cmd;
+    let path = plan.path;
+    let Some(named) = plan.named else {
+        return Err(internal(cmd, "a save of a VSDX file with no type"));
+    };
+    let Some(inputs) = plan.inputs else {
+        return Err(internal(cmd, "the save has no drawing"));
+    };
+    let Some(doc) = plan.document else {
+        return Err(internal(cmd, "the save has no document"));
+    };
+    let Some(write) = plan.write else {
+        return Err(internal(cmd, "the save wrote no file"));
+    };
+    let working = plan.working;
+    let WritePlan { mut written, checked, result } = write;
+    let Inputs { from_model, asked, macro_enabled, held_time, content_unchanged, natively, .. } = inputs;
+    let DocumentPlan { settled, to_write, given, restore_from, listed_drawn, adopts_what_was_settled, stencil, .. } = doc;
     // **The drawing keeps what it holds when the check found a difference**: the model the file reads as is then a lesser drawing, and the one in the session is the one that has it all.
     let check_clean = nothing_lost(&checked, true);
     // A save into the file that leaves something out takes the file's reading with it put back unless a difference was found: a check that could not finish found none.
     let may_restore = nothing_lost(&checked, from_model);
     let bytes = std::mem::take(&mut written.bytes);
+    let listed_diacraft = if listed_drawn { doc_of(&to_write).diacraft.clone() } else { None };
     // (The copy given to the writer is let go of before the closure takes the drawing: the copy may borrow it.)
     drop(to_write);
+    // The drawing takes the stencil list its save wrote, so that it reads back as the drawing that was saved.
+    let settled = match listed_diacraft.as_ref() {
+        Some(diacraft) => Arc::new(keeping_diacraft(Document::clone(&settled), Some(diacraft))),
+        None => settled,
+    };
     // The writers give an edited file and every Save As the save's time, and leave a Save with no edit the file's own: the drawing takes what the file holds.
     let saved_at = written.document.props.modified.clone();
     let restamp = restamp_of_a_new_time(s, saved_at.as_ref(), held_time.as_ref(), content_unchanged);
@@ -103,6 +263,7 @@
             marked(s, file, written.document);
         }
     });
+    Ok(Made::new(writer, FileFormat::Vsdx, result, bytes, path, plan.target, settle).records(saved_at, restamp))
 }
 
 /// Whether the check after a save found that the file holds what the drawing holds: it finished with no class that differs. A check that could not finish says so only when `strict`: a save into the file
@@ -113,4 +274,3 @@ fn nothing_lost(checked: &check::Outcome, strict: bool) -> bool {
         check::Outcome::Unchecked(_) => !strict,
     }
 }
-

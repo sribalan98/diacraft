@@ -8,16 +8,14 @@ use diacraft_engine::draw::{MAX_TEXT_CHARS, shown_text_view};
 use diacraft_engine::proof::{EditorCheck, LIVE_CHECK_BYTES};
 use egui::text::{CCursor, CCursorRange};
 use egui::text_edit::TextEditState;
-use egui::{Context, CornerRadius, Event, Frame, Key, Margin, PointerButton, Rect, RichText, Stroke, Ui};
+use egui::{Context, CornerRadius, Event, Frame, Key, Margin, PointerButton, RichText, Stroke, Ui};
 
 use super::{TextEditing, storable, text_field_id};
 use crate::app::DiacraftApp;
-use crate::proof::{EditorMarks, Mark, marks_of, word_rects};
-use crate::theme::{self, Tokens, size};
-
+use crate::window::proof::{EditorMarks, Mark, marks_of, word_rects};
+use crate::window::theme::{self, Tokens, size};
 
 impl DiacraftApp {
-
     /// What the open box keeps of the check, and where its caret is: what the spelling rows of its menu read.
     pub(crate) fn editor_marks(&mut self) -> Option<(&mut EditorMarks, Option<usize>)> {
         let editing = self.ui.edit.text.as_mut()?;
@@ -92,6 +90,7 @@ fn include_selected(marks: &mut Vec<Mark>, text: &str, selected: Option<(usize, 
     let at = marks.iter().position(|mark| mark.chars.start >= from).unwrap_or(marks.len());
     marks.insert(at, Mark { chars: from..to, word, language: None, repeated: false });
 }
+
 /// Keeps what the menu of the text will be about: the marked word a right press of this frame is on, or none for a press off every word; the key that opens a menu makes
 /// it the word at the caret.
 pub(super) fn follow_menu_asking(ctx: &Context, editing: &mut TextEditing) {
@@ -130,3 +129,7 @@ pub(super) fn loading_line(ui: &mut Ui, t: &Tokens, marks: &EditorMarks) {
         .inner_margin(Margin::symmetric(5, 1))
         .show(ui, |ui| ui.add(egui::Label::new(RichText::new(words).font(theme::font(size::LABEL)).color(t.text)).selectable(false)));
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../../unit-tests/crates/ui-egui/src/edit/typing/text/spelling/seams.rs"]
+mod seams;

@@ -7,8 +7,8 @@ use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
 use crate::check_session;
-use crate::odg_build::{Dir, open_drawing};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four};
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four};
+use crate::support::odg_build::{Dir, open_drawing};
 
 /// A small deterministic generator, so that a failure is a seed and a step number.
 struct Rng(u64);
@@ -23,6 +23,7 @@ impl Rng {
         usize::try_from(self.next() % u64::try_from(n.max(1)).unwrap()).unwrap()
     }
 
+    #[expect(clippy::cast_precision_loss, reason = "the generator's value is below 1000, exact in f64")]
     fn unit(&mut self) -> f64 {
         (self.next() % 1000) as f64 / 1000.0
     }
@@ -34,6 +35,7 @@ fn shapes(s: &Session) -> Vec<(u32, bool)> {
 }
 
 /// One random command; what it asks may be refused by the engine (a bad parameter), which is no matter.
+#[expect(clippy::cast_precision_loss, reason = "the turn is a multiple of 45 from 0 to 315, exact in f64")]
 fn step(s: &mut Session, rng: &mut Rng) -> String {
     let all = shapes(s);
     let boxes: Vec<u32> = all.iter().filter(|(_, c)| !c).map(|(id, _)| *id).collect();
@@ -134,7 +136,7 @@ fn random_walks_save_or_are_refused_in_words_and_what_is_saved_reads_back_and_sa
                     let shapes: Vec<String> = page.shapes.iter().map(|x| format!("{}:{:?}:{}", x.id, x.name_u, x.master.is_some())).collect();
                     let connects: Vec<String> =
                         page.connects.iter().map(|c| format!("{}.{:?}->{}.{:?}", c.from_sheet, c.from_cell, c.to_sheet, c.to_part)).collect();
-                    let content = crate::odg_build::content_of(&dir.read("a.odg"));
+                    let content = crate::support::odg_build::content_of(&dir.read("a.odg"));
                     let pieces: Vec<&str> =
                         content.split("<draw:connector ").skip(1).map(|c| c.split("</draw:connector>").next().unwrap_or("")).collect();
                     let ids: Vec<&str> = content.split("xml:id=\"").skip(1).map(|c| c.split('"').next().unwrap_or("")).collect();

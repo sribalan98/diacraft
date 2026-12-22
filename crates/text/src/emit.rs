@@ -146,6 +146,9 @@ impl<'a, 'r> LineBuilder<'a, 'r> {
             open.run.glyphs.push(PlacedGlyph { gid, x: pen, y: baseline + c.y_off, advance: c.hyphen, chars: src, drawn: Some('-') });
         }
         pen + c.hyphen
+    }
+}
+
 /// Does a run's underline go on the right of its column? In vertical text, for a run of Japanese or Korean; every
 /// other run keeps the baseline's side, and text across is never touched.
 fn on_the_right(style: &RunStyle<'_>, vertical: bool) -> bool {
@@ -215,9 +218,6 @@ fn decorations(open: &Open, x1: f64, baseline: f64, right: bool, out: &mut Vec<D
         }
     } else if d.strike {
         out.push(bar(DecorationKind::Strikethrough, span, y + strike.0 * size, strike.1 * size, run));
-    }
-}
-
     }
 }
 

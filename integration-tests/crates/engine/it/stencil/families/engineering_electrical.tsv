@@ -1,0 +1,65 @@
+case	stencil	title	shown	hidden	width	height	key	name	current
+stencils	ee-fundamental-items	Fundamental Items	56	1					
+stencils	ee-fundamental-items-classic	Fundamental Items (Classic)	50	0					
+stencils	ee-semiconductors	Semiconductors and Electron Tubes	30	0					
+stencils	ee-semiconductors-classic	Semiconductors and Electron Tubes (Classic)	27	0					
+stencils	ee-switches-relays	Switches and Relays	50	0					
+stencils	ee-switches-relays-classic	Switches and Relays (Classic)	50	0					
+stencils	ee-transmission-paths	Transmission Paths	25	0					
+stencils	ee-transmission-paths-classic	Transmission Paths (Classic)	25	0					
+stencils	ee-qualifying-symbols	Qualifying Symbols	25	0					
+stencils	ee-qualifying-symbols-classic	Qualifying Symbols (Classic)	25	0					
+stencils	ee-ic-components	Integrated Circuit Components	35	0					
+stencils	ee-composite-assemblies	Composite Assemblies	28	0					
+stencils	ee-analog-digital-logic	Analog and Digital Logic	26	0					
+stencils	ee-maintenance-symbols	Maintenance Symbols	13	0					
+stencils	ee-maps-charts	Maps and Charts	36	0					
+stencils	ee-rotating-mechanical	Rotating Equipment and Mechanical Functions	19	0					
+stencils	ee-telecom	Telecom Switch and Peripheral Equipment	28	0					
+stencils	ee-terminals-connectors	Terminals and Connectors	28	0					
+stencils	ee-transformers-windings	Transformers and Windings	21	0					
+stencils	ee-vhf-uhf-shf	VHF-UHF-SHF	32	0					
+us_sizes	ee-fundamental-items.resistor				0.25	0.1			
+us_sizes	ee-fundamental-items.capacitor				0.5	0.25			
+us_sizes	ee-fundamental-items.inductor				0.5	0.0625			
+us_sizes	ee-fundamental-items.dc-source				0.5208	0.5208			
+us_sizes	ee-fundamental-items.battery				0.25	0.25			
+us_sizes	ee-fundamental-items.ground				0.5	0.25			
+us_sizes	ee-fundamental-items.chassis				0.5	0.25			
+us_sizes	ee-fundamental-items.antenna				0.5	0.25			
+us_sizes	ee-semiconductors.bipolar				0.5	0.5			
+us_sizes	ee-switches-relays.relay-contacts				0.5208	0.5208			
+us_sizes	ee-switches-relays.fuse				0.25	0.125			
+us_sizes	ee-switches-relays.pilot-light				0.5208	0.5208			
+us_sizes	ee-transmission-paths.bus-width				0.5208	0.5208			
+us_sizes	ee-transmission-paths.3-line-bus				0.5208	0.125			
+us_sizes	ee-transmission-paths.4-line-bus				0.5208	0.2953			
+us_sizes	ee-transmission-paths.8-line-bus				0.5208	1.0			
+us_sizes	ee-ic-components.4x-building-block-top				0.625	0.5			
+us_sizes	ee-ic-components.1x-building-block-base				0.625	0.125			
+us_sizes	ee-ic-components.ground				0.5	0.0			
+us_sizes	ee-ic-components.mux-2				0.75	0.75			
+us_sizes	ee-ic-components.mux-4				0.75	1.0			
+us_sizes	ee-analog-digital-logic.logic-gate-1				0.5	0.375			
+us_sizes	ee-analog-digital-logic.logic-gate-2				0.5	0.25			
+us_sizes	ee-analog-digital-logic.inverter				0.1875	0.1875			
+us_sizes	ee-analog-digital-logic.buffer				0.1875	0.1875			
+us_sizes	ee-analog-digital-logic.flip-flop				0.3125	0.375			
+us_sizes	ee-analog-digital-logic.digital-symbol				0.0469	0.0469			
+us_sizes	ee-terminals-connectors.terminal-board				0.1875	0.375			
+us_sizes	ee-terminals-connectors.m-f-contact				0.25	0.0			
+us_sizes	ee-terminals-connectors.m-f-contact-2				0.25	0.0			
+renamed	ee-qualifying-symbols						3-phase  delta 1	3-phase delta 1	
+renamed	ee-qualifying-symbols-classic						 6-phase  fork	6-phase fork	
+renamed	ee-ic-components						2 - 4 decoder	2-4 decoder	
+renamed	ee-composite-assemblies						Fire ext. actuator	Fire extinguisher actuator	
+renamed	ee-maps-charts						Radio  station 1	Radio station 1	
+renamed	ee-transformers-windings						Pot. trans. 3 windings	Potential transformer 3 windings	
+renamed	ee-transformers-windings						1-phase induction volt. reg.	1-phase induction voltage regulator	
+renamed	ee-transmission-paths-classic						Junction/ crossing	Junction/crossing	
+renamed	ee-fundamental-items						Resistor	Resistor	
+classic	ee-fundamental-items-classic								ee-fundamental-items
+classic	ee-semiconductors-classic								ee-semiconductors
+classic	ee-switches-relays-classic								ee-switches-relays
+classic	ee-transmission-paths-classic								ee-transmission-paths
+classic	ee-qualifying-symbols-classic								ee-qualifying-symbols

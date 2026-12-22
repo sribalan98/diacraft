@@ -1,17 +1,19 @@
-//! Reading the items of the carrier, and judging them (the design's 5.4, tier 3). See the module documentation of `carry`.
+//! Reading the items of the carrier, and judging them (`docs/diacraft-format.md` 7.2). See the module documentation of `carry`.
 //!
-//! **Order.** The reader calls this when the document, its pages, masters and styles are read: an item is judged against the objects the file now holds. The parts of the package
-//! that DiaCraft's solution part names are DiaCraft's and are never held as parts of the package (`read.rs` marks them rebuilt); a part is **copied into the model only when the item that
-//! names it is good**, and its bytes are charged to the pool first.
-//!
-//! **What each judgement costs.** One look at each item. A page, master or style is found by a table made once for the document; the shapes of a page that has items are walked twice (the
-//! first finds each shape that has an item and its place, and a key two shapes share; the second puts the data where it belongs); the stamp of an object is made once and of a shared
-//! sheet once. A fragment is decoded within the room the pool has left, and the room is charged what the decode spent: **a fragment the pool cannot pay for ends the reading of items,
-//! and says so**; reading never fails the drawing for what the carrier holds.
-//!
-//! **What is left out, and how it is said.** An item whose object is not in the file, or whose key two objects have, is dropped without a word (a count in the report). An item
-//! whose stamp no longer matches is dropped (a count). An item that is damaged, a part the package does not have, two records that name one part, a record whose bytes are not the ones
-//! it describes, an entry name no package could hold and a part the model cannot hold any more of are dropped with a warning that names none of them.
+//! The reader calls this when the document, its pages, masters and styles are read, so an item is judged against the objects the file now holds. The parts of the package
+//! that DiaCraft's solution part names are DiaCraft's and are never held as parts of the package (`read.rs` marks them rebuilt); a part is **copied into the model only when
+//! the item that names it is good**, and its bytes are charged to the pool first. A judgement is one look at the item: a page, master or style is found by a table made once
+//! for the document, and the stamp of an object is made once and of a shared sheet once. A fragment is decoded within the room the pool has left, and the room is charged
+//! what the decode spent: **a fragment the pool cannot pay for ends the reading of items, and says so**; reading never fails the drawing for what the carrier holds.
+//! [`Reader::carry_items`] says what is left out and how it is said.
+
+mod blobs;
+mod load;
+mod no_blobs;
+
+use blobs::Blobs;
+use load::{BlobLoad, macro_blobs};
+use no_blobs::NoBlobs;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -21,15 +23,16 @@ use diacraft_doc::standin::Original;
 use diacraft_doc::{Comments, Document, Format, MAX_PARTS, Shape};
 use diacraft_opc::Rels;
 use diacraft_opc::xml::{El, Node};
+use diacraft_sheetxml::model::unique::{Alone, by_key};
 use diacraft_sheetxml::model::{
-    BlobId, BlobSource, Budget, CodecError, DecodeNote, decode, decode_master, decode_page, decode_shape, decode_style, part_lists, stamp_of_bytes,
+    Budget, CodecError, DecodeNote, decode, decode_master, decode_page, decode_shape, decode_style, part_lists, stamp_of_bytes,
 };
 use diacraft_sheetxml::price::arc_str;
 use diacraft_sort::SharedSort as _;
 
 use super::stamp::{self, SheetStamps};
 use super::{Kind, get_text, shell};
-use crate::reader::Reader;
+use crate::read::reader::Reader;
 
 /// The bytes the copy of one node of a sheet (a cell with its name in a map, a pointer to a section or a row) takes, at the dearest: a cell is 80 bytes in a node of the map, its name is held
 /// beside it, and the node has room for others.
@@ -69,8 +72,6 @@ struct Parts<'r> {
     copies: HashMap<String, Option<Arc<[u8]>>>,
 }
 
-/// The source of the bytes a decode asks for, by the number of the blob in the item that is decoded.
-struct Blobs(HashMap<u32, Arc<[u8]>>);
 /// What a decode gave.
 enum Decoded<T> {
     /// The fragment as a shell.
@@ -106,14 +107,15 @@ enum Drop {
     Gone,
 }
 
-/// A source with no bytes: the items of a page, master, style or shape hold none.
-struct NoBlobs;
 /// The shapes of a page or master that have items, by `ID`: how many shapes have it, and the place of the first, as the indexes down through the groups.
 type Places = HashMap<u32, (u32, Vec<u32>)>;
 
-
 impl<'p> Reader<'p> {
-    /// Judges the items and puts the good ones in the model. `rels` are the relationships of the solution part (empty when it has none); `part` is its name.
+    /// Judges the items and puts the good ones in the model. `rels` are the relationships of the solution part (empty when it has none). The shapes of a page that has
+    /// items are walked twice: the first finds each shape that has an item and its place, and a key two shapes share; the second puts the data where it belongs. An item
+    /// whose object is not in the file, or whose key two objects have, is dropped without a word (a count in the report), and one whose stamp no longer matches is
+    /// dropped (a count). An item that is damaged, a part the package does not have, two records that name one part, a record whose bytes are not the ones it describes,
+    /// an entry name no package could hold and a part the model cannot hold any more of are dropped with a warning that names none of them.
     pub(crate) fn carry_items(&mut self, doc: &mut Document, items: &[Item<'_>], rels: &Rels) {
         if items.is_empty() {
             return;
@@ -214,20 +216,7 @@ impl<'p> Reader<'p> {
     /// The items whose key is theirs alone: **two items for one object, or for none that can be told, name nothing**, and are all left out with a word (the document's two kinds are
     /// judged so too). A key that cannot be read is a damaged item. Each is found once, before any is judged: an object is never stamped for each of many items.
     fn unique<'a, 'e>(&mut self, list: Vec<&'a Item<'e>>, what: &'static str, key: impl Fn(&Item<'e>) -> Option<String>) -> Vec<&'a Item<'e>> {
-        let keys: Vec<Option<String>> = list.iter().map(|i| key(i)).collect();
-        let mut count: HashMap<&str, u32> = HashMap::with_capacity(keys.len());
-        for k in keys.iter().flatten() {
-            *count.entry(k.as_str()).or_insert(0) += 1;
-        }
-        let (mut damaged, mut twice) = (0u64, 0u64);
-        let mut out = Vec::with_capacity(list.len());
-        for (item, k) in list.iter().zip(&keys) {
-            match k.as_deref().map(|k| count.get(k).copied().unwrap_or(0)) {
-                None => damaged += 1,
-                Some(1) => out.push(*item),
-                Some(_) => twice += 1,
-            }
-        }
+        let Alone { kept, damaged, twice } = by_key(&list, key);
         let report = &mut self.notes.report.carry;
         report.left_out = report.left_out.saturating_add(damaged).saturating_add(twice);
         if damaged > 0 {
@@ -238,7 +227,7 @@ impl<'p> Reader<'p> {
                 format!("{twice} items of DiaCraft's part for {what} name an object that another item names, and are left out")
             });
         }
-        out
+        kept.into_iter().map(|(item, _)| item).collect()
     }
 
     // --------------------------------------------------------------------------------------------------------------------- the pool
@@ -406,19 +395,7 @@ impl<'p> Reader<'p> {
     /// are charged or read, and a warning says so.
     fn load_blobs(&mut self, fragment: &El, parts: &mut Parts<'_>, macros: bool) -> Option<Blobs> {
         let lists = part_lists(fragment).ok()?;
-        let mut skip: HashSet<u32> = HashSet::new();
-        if !macros {
-                let name = get_text(part, "name").unwrap_or_default();
-                let by_role = matches!(part.attr("role"), Some("macro-project" | "macro-signature" | "macro-data"));
-                let macro_part = part.attr("format") != Some("vsdx") && (by_role || super::odf_macro_name(&name));
-                if macro_part {
-                    of_macros.insert(blob)
-                } else {
-                    of_others.insert(blob)
-                };
-            }
-            skip = of_macros.difference(&of_others).copied().collect();
-        }
+        let skip = macro_blobs(fragment, macros);
         let mut named: HashMap<&str, u32> = HashMap::new();
         for record in &lists.blobs {
             *named.entry(record.path.as_str()).or_insert(0) += 1;
@@ -426,22 +403,20 @@ impl<'p> Reader<'p> {
         let mut out: HashMap<u32, Arc<[u8]>> = HashMap::new();
         let (mut missing, mut twice, mut unaffordable, mut macro_skipped) = (0u64, 0u64, 0u64, 0u64);
         for record in &lists.blobs {
-                macro_skipped += 1;
-                continue;
-                twice += 1;
-                continue;
-                missing += 1;
-                continue;
-                missing += 1;
-                continue;
-                missing += 1;
-                continue;
+            match self.load_one(record, &skip, &named, parts) {
+                BlobLoad::Loaded(copy) => {
+                    out.insert(record.id.0, copy);
+                }
+                BlobLoad::Missing => missing += 1,
+                BlobLoad::Twice => twice += 1,
+                BlobLoad::Unaffordable => {
                     unaffordable += 1;
-                out.insert(record.id.0, copy);
-            } else {
-                missing += 1;
+                    missing += 1;
+                }
+                BlobLoad::MacroSkipped => macro_skipped += 1,
             }
         }
+        self.warn_blob_losses(missing, twice, unaffordable, macro_skipped);
         Some(Blobs(out))
     }
 
@@ -531,7 +506,7 @@ impl<'p> Reader<'p> {
                 self.drop_item(Drop::Gone);
                 continue;
             };
-            if crate::data_parts::connection_texts(set).map(|texts| stamp::data_source_stamp(&texts)) != Some(fp) {
+            if crate::parts::data_parts::connection_texts(set).map(|texts| stamp::data_source_stamp(&texts)) != Some(fp) {
                 self.drop_item(Drop::Stale);
                 continue;
             }
@@ -1130,6 +1105,7 @@ fn comment_nodes(el: &El) -> impl Iterator<Item = &Node> {
         Node::Comment(_) | Node::Pi { .. } => false,
     })
 }
+
 /// The original a picture item's `type` names.
 fn original_of(media_type: &str) -> Option<Original> {
     [Original::Svg, Original::Webp].into_iter().find(|o| o.media_type() == media_type)
@@ -1156,11 +1132,5 @@ fn shape_at_mut<'a>(list: &'a mut diacraft_doc::ShapeList, place: &[u32]) -> Opt
 }
 
 #[cfg(test)]
-mod tests {
-        assert_eq!(
-            copy_cost(&mut SheetStamps::default(), &shape_copies(&foreign_target, &Shape::new(1))).0,
-            1,
-            "and nothing when the shell has none"
-        );
-    }
-}
+#[path = "../../../../unit-tests/crates/vsdx/src/carry/read/tests.rs"]
+mod tests;

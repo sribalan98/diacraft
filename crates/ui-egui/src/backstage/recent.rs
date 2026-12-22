@@ -1,23 +1,12 @@
-//! The list of recent drawings in the window: what the person opens and saves goes to the top of the list, Home's Recent and
-//! Favorites tabs and the Open page's Drawings and Favorites tabs show it (`backstage.rs`, `open_page.rs`), a click or Enter on a row opens its drawing, and `window.recent`
-//! is how a program reads it.
+//! The list of recent drawings in the window: what the person opens and saves goes to the top of the
+//! list, Home's Recent and Favorites tabs and the Open page's Drawings and Favorites tabs show it, and `window.recent` is how a program
+//! reads it.
 //!
-//! **The store** is `diacraft_engine::prefs::RecentStore` (`crates/prefs/src/recent.rs`): `recent.toml` in the platform's folder for state, the owner's ruling of
-//! 2026-11-29. The desktop app opens it from the environment (`RecentStore::open_from_env`); the browser version and a window a test makes without one keep no list
-//! ([`RecentStore::off`]), and the browser version says so on Home.
-//!
-//! **What is recorded** (DiaCraft until RQ2 answers): what the person does in the window, a drawing opened from the Open dialog, from Browse, from a row
-//! or given at the start, and a save or a Save As, of a drawing that has a file (a template made into a new drawing, an import that has no file and a stencil are not). An
-//! open or a save through the control channel, or the window's input that a program hands it, is never recorded, so that a script or a test never fills a person's list.
-//!
-//! **A row** (DiaCraft until RQ1 answers): the file's name with its extension, its folder (`~` for the home folder on Linux and macOS), and the time it was last opened
-//! (`14:05` today, `Yesterday`, else the date), in the machine's time zone (the owner's ruling of 2026-11-29; the one place is [`DiacraftApp::time_zone`]). Showing the list reads no
-//! drawing's file: a row is what was recorded. A click or Enter opens it through the question about unsaved changes (`ask_then`) and the window's open
-//! (`open_path`), and the row of the drawing on view only closes the File view. Up and Down move between rows (egui's own focus), Home and End go to the first
-//! and the last. Every row calls `recent_row_menu` (`recent_menu.rs`), where attaches the row's menu.
-//!
-//! **Private**: no path of the list is written to a log line, a notice about another file, a drawing or an export. `window.state` carries the number of entries
-//! (`recentCount`) and no path; `window.recent list` answers paths, and through the control channel only those inside the automation read roots.
+//! The store is `diacraft_engine::prefs::RecentStore` (`crates/prefs/src/recent.rs`), which the desktop app opens from the
+//! environment; the browser version and a window a test makes without one keep no list. What is recorded (only what the person does, never a request of the control channel),
+//! a row's words and time (in the zone of
+//! `DiacraftApp::time_zone`), opening a row and what stays private are the spec's
+//! rows. Each row's menu is attached in `recent_menu.rs`.
 
 use std::path::Path;
 
@@ -30,27 +19,27 @@ use egui::{Color32, CornerRadius, FontId, Key, Rect, Sense, Stroke, StrokeKind, 
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
+use crate::backstage::recent_menu::RowList;
 use crate::help::ScreenTips as _;
-use crate::icons::{self, Base, Icon};
-use crate::recent_menu::RowList;
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::icons::{self, Base, Icon};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// How many rows Home shows before its More drawings link (DiaCraft until RQ6 answers).
-pub const HOME_ROWS: usize = 10;
+pub(crate) const HOME_ROWS: usize = 10;
 
 /// A row's height and its widest.
 const ROW_H: f32 = 48.0;
 const ROW_MAX_W: f32 = 720.0;
 
 /// The words of an empty Recent tab (today's words).
-pub const NO_RECENT: &str = "No recent drawings yet.";
+pub(crate) const NO_RECENT: &str = "No recent drawings yet.";
 
 /// The words of an empty Favorites tab.
-pub const NO_FAVORITES: &str = "No favourites yet. Right-click a recent drawing to add it.";
+pub(crate) const NO_FAVORITES: &str = "No favourites yet. Right-click a recent drawing to add it.";
 
-/// What the browser version's Home says in place of the list (the owner's ruling of 2026-11-29).
-pub const BROWSER_WORDS: &str = "The browser version keeps no list of recent drawings.";
+/// What the browser version's Home says in place of the list.
+pub(crate) const BROWSER_WORDS: &str = "The browser version keeps no list of recent drawings.";
 
 /// The most characters of a name or a folder a message holds.
 const WORDS_CHARS: usize = 120;
@@ -81,8 +70,6 @@ impl Row {
     }
 }
 
-}
-
 impl DiacraftApp {
     /// Gives the window its list of recent drawings: the desktop app opens it from the environment; without one the window keeps no list.
     #[must_use]
@@ -101,7 +88,7 @@ impl DiacraftApp {
         &mut self.recent
     }
 
-    /// The time zone a row's time is told in: **the one place it is decided** (the owner's ruling of 2026-11-29: local time, stored times stay UTC). The machine's,
+    /// The time zone a row's time is told in: **the one place it is decided** (local time, stored times stay UTC). The machine's,
     /// unless the store was given one (a test pins one, `RecentStore::with_zone`).
     pub(crate) fn time_zone(&self) -> diacraft_engine::prefs::recent::TimeZone {
         self.recent.zone()
@@ -127,7 +114,7 @@ impl DiacraftApp {
     /// Puts the drawing at `path` at the top of the list, if the person did this and the drawing has a file that is not a stencil. A path the list cannot
     /// keep (not text, too long) is left out in silence: the file stays openable from the dialog, and no log line names it.
     pub(crate) fn record_recent(&mut self, path: &Path) {
-        if !self.person_acts() || self.session.path().is_none() || self.session.is_stencil() {
+        if !self.person_acts() || self.session.drawing_path().is_none() || self.session.is_stencil() {
             return;
         }
         // `Off` (no list in this run) and a path the list cannot keep are no faults: nothing to tell anyone.
@@ -162,12 +149,13 @@ impl DiacraftApp {
 
     /// A click or Enter on a row: the drawing on view only closes the File view; any other is opened after the question about unsaved changes.
     pub(crate) fn open_recent(&mut self, ctx: &egui::Context, path: &str) {
-        let on_view = self.session.path().and_then(Path::to_str).is_some_and(|own| same_path(own, path, diacraft_engine::prefs::recent::FOLD_CASE));
+        let own = self.session.drawing_path().and_then(Path::to_str);
+        let on_view = own.is_some_and(|own| same_path(own, path, diacraft_engine::prefs::recent::FOLD_CASE));
         if on_view {
             self.ui.backstage = None;
             return;
         }
-        self.ask_then(ctx, crate::save::Then::OpenRecent(std::path::PathBuf::from(path)));
+        self.ask_then(ctx, crate::files::save::Then::OpenRecent(std::path::PathBuf::from(path)));
     }
 
     /// Opens the File view on its Open page with Recent chosen and the first row focused (`window.openView`, Ctrl+O).
@@ -311,7 +299,7 @@ impl DiacraftApp {
         if rows.is_empty() {
             // With the Options number at 0 the Recent tab says the list is turned off.
             let words = match tab {
-                ListTab::Recent if self.recent_count() == 0 => crate::recent_menu::RECENT_OFF,
+                ListTab::Recent if self.recent_count() == 0 => crate::backstage::recent_menu::RECENT_OFF,
                 ListTab::Recent => NO_RECENT,
                 ListTab::Favorites => NO_FAVORITES,
             };
@@ -378,6 +366,7 @@ impl DiacraftApp {
                         .check(Path::new(&path), Access::Read)
                         .map_err(|why| EngineError::Disabled { cmd: ID.to_owned(), reason: why.words().to_owned() })?;
                 }
+                self.refuse_replacing(ID)?;
                 self.opening.queued = Some((std::path::PathBuf::from(path), diacraft_engine::file_access::ScopeHandle::capture()));
                 Ok(self.window_state())
             }
@@ -423,8 +412,14 @@ impl DiacraftApp {
         }
     }
 }
+
 /// `text` on one line cut to `room` points with an ellipsis.
 fn one_line(ui: &Ui, text: &str, font: FontId, colour: Color32, room: f32) -> std::sync::Arc<egui::Galley> {
     let mut job = LayoutJob::simple_singleline(text.to_owned(), font, colour);
     job.wrap = TextWrapping::truncate_at_width(room.max(1.0));
     ui.fonts_mut(|f| f.layout_job(job))
+}
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/recent/tests.rs"]
+mod tests;

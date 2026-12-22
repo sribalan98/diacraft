@@ -1,3 +1,7 @@
+//! Kani proof harnesses for the table of shared units: the chunk a stream makes (`chunk_for`, which `Table::new_chunk_for` and `Table::chunk_slack` use)
+//! and the bytes a slot's stream is (`stream_in`, `Table::stream_of`). Run with `cargo xtask kani` (`docs/proofs.md`, "Run them").
+
+use super::{chunk_for, stream_in};
 
 /// The most a chunk of streams is long, unless a stream is longer: a mebibyte (`LAST_CHUNK_BYTES`).
 const LAST_CHUNK: usize = 1 << 20;
@@ -61,4 +65,3 @@ fn a_slots_stream_is_there_exactly_when_its_chunk_holds_it() {
     kani::cover!((chunk == 1) & (len > 0) & (end == cut_second as u64), "a stream to the end of the second chunk");
     kani::cover!((chunk < 2) & (start == u32::MAX), "a start past every chunk");
 }
-

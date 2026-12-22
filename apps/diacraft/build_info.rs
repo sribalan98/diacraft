@@ -1,24 +1,13 @@
 //! The work of the build scripts that say which build this is (the build line: the version, or a development build of it, or the git release) and which year it was made in.
 //!
-//! Three `build.rs` take this file with `#[path]`: this app's, the command line's (`apps/diacraft-cli`) and the web app's (`apps/diacraft-web`), so that the
-//! window's splash and About panel, `diacraft-cli`'s `app.version` and the browser's page all read one text. The tests of this app include it too
-//! (`tests/it/build_info.rs`), so the code they run is the code the build scripts compile.
+//! Three `build.rs` take this file with `#[path]` (this app's, `apps/diacraft-cli`'s and `apps/diacraft-web`'s), so that the window's splash
+//! and About panel, `diacraft-cli`'s `app.version` and the browser's page all read one text. The app's tests include it too
+//! (`integration-tests/apps/diacraft/it/build_info.rs`), so the code they run is the code the build scripts compile.
 //!
-//! **Where the texts come from.** The build line (the "git release" of the earlier name, still the name of the field) is made from the output of `git describe --tags --always --dirty`
-//! (`v0.1.0-766-g106427ea`) and the workspace version, or from the variable `DIACRAFT_BUILD_GIT` for a build from a tree with no `.git` (the public export), and is `unknown` when there is
-//! neither. **It is read under the version** ("DiaCraft 0.2.0" in the splash and the About panel), so it follows it ([`identify`]): a text that names the tag of the version is the
-//! plain version (`v0.2.0` is `0.2.0`, and `v0.2.0-12-gaab1664d` is `0.2.0+12.aab1664d`), one that names an older tag or none is a development build of the version (`0.2.0-dev+aab1664d`, where
-//! `git describe` says `v0.1.0-1555-gaab1664d` for every build between two releases), `.dirty` comes last for an edit that is not committed, and any other text (`dev-<commit>`, a tag of another
-//! name) is the line as it stands. The year is that of the commit's date
-//! (`git log -1 --format=%cs`), or `DIACRAFT_BUILD_YEAR`, then the year of `SOURCE_DATE_EPOCH` (the convention of reproducible builds), and last of all
-//! [`LAST_RESORT_YEAR`]. **The clock is never read**, so a build of one commit is the same build every time. A variable overrides its own text, and one that is no good (not
-//! four digits, a newline in it) is passed over for the next source: **nothing here fails a build**, and git being absent is an ordinary case. **Git is believed only for this
-//! checkout**: a tree unpacked inside some other repository (a tarball in a home folder that is itself a repository) would be described as that repository, so git is asked
-//! where its top folder is, and the answer counts only if it is the workspace this crate is in ([`is_this_checkout`]).
-//!
-//! **When cargo builds again.** The crate that takes the texts is rebuilt when the commit changes and not otherwise: cargo is told to watch `HEAD`, the branch file `HEAD` names
-//! and `packed-refs`, and the three variables. (`--dirty` is the state of the tree when the script last ran: an edit that is not committed does not run it again, as
-//! an edit would otherwise rebuild the crate every time.) A path that is not there is never named, because cargo builds again at every run for a file it cannot find.
+//! The build line comes from `git describe --tags --always --dirty` and the workspace version, or from `DIACRAFT_BUILD_GIT` in a tree with no
+//! `.git` (the public export), else [`UNKNOWN`]; [`identify`] makes it follow the version it is read under. The year is the commit's, then
+//! `DIACRAFT_BUILD_YEAR`, `SOURCE_DATE_EPOCH`'s and [`LAST_RESORT_YEAR`] ([`resolve`]). The clock is never read, so a build of one commit is the
+//! same every time; a bad variable is passed over, nothing fails a build, and git is believed only for this checkout ([`is_this_checkout`]).
 
 use std::path::{Path, PathBuf};
 
@@ -39,7 +28,6 @@ const FIRST_YEAR: u16 = 1970;
 
 /// The variables and what git said, as text. [`resolve`] chooses among them.
 #[derive(Clone, Debug, Default)]
-#[allow(dead_code)]
 pub struct Sources {
     /// `CARGO_PKG_VERSION` of the crate the script builds, which is the workspace version (`cargo xtask version`). `None` says no version, and the texts below are then taken as they stand.
     pub version: Option<String>,
@@ -212,7 +200,10 @@ fn branch_named(head: &str) -> Option<&str> {
 
 /// The files whose change means another commit: `HEAD` (a new commit when it is detached, another branch when it is not), the branch it names, and
 /// `packed-refs` (where git keeps a branch it has packed). `git_path` is `git rev-parse --git-path <name>`: a linked worktree has a `HEAD` of its own, and
-/// the branch files are in the main checkout's folder. `read` gives a file's text. Which of them exist is for the caller to ask.
+/// the branch files are in the main checkout's folder. `read` gives a file's text. Which of them exist is for the caller to ask: a path that is
+/// not there is never named, because cargo builds again at every run for a file it cannot find. So the crate that takes the texts is rebuilt
+/// when the commit changes and not otherwise. `--dirty` is the state of the tree when the script last ran: an edit that is not committed
+/// does not run it again, or every edit would rebuild the crate.
 pub fn files_to_watch(git_path: &dyn Fn(&str) -> Option<PathBuf>, read: &dyn Fn(&Path) -> Option<String>) -> Vec<PathBuf> {
     let mut files = Vec::new();
     if let Some(head) = git_path("HEAD") {
@@ -233,7 +224,6 @@ pub fn is_this_checkout(top: &Path, manifest_dir: &Path) -> bool {
 
 /// What `git <args>` printed in `dir`, if it ran and succeeded. A git that is not there, a folder that is no repository and a refusal (git's
 /// "dubious ownership") are all `None`: the build goes on with the next source.
-#[allow(dead_code)]
 fn run_git(dir: &Path, args: &[&str]) -> Option<String> {
     let out = std::process::Command::new("git")
         .args(args)
@@ -249,13 +239,11 @@ fn run_git(dir: &Path, args: &[&str]) -> Option<String> {
 }
 
 /// A variable's text: `None` when it is not set or is not Unicode.
-#[allow(dead_code)]
 fn variable(name: &str) -> Option<String> {
     std::env::var_os(name).and_then(|value| value.into_string().ok())
 }
 
 /// The first bytes of a file as text, for `HEAD`: a line of it is all that is read.
-#[allow(dead_code)]
 fn read_start(path: &Path) -> Option<String> {
     use std::io::Read;
 
@@ -291,7 +279,6 @@ pub fn gather(dir: &Path, variable: &dyn Fn(&str) -> Option<String>) -> (Sources
 
 /// The whole of a build script: finds the texts and prints the directives. Runs git in the crate's own folder, which is inside the checkout (or inside a linked worktree
 /// of it); never fails.
-#[allow(dead_code)]
 pub fn emit() {
     let dir = std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| PathBuf::from("."), PathBuf::from);
     let (sources, watched) = gather(&dir, &variable);

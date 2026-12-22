@@ -124,6 +124,7 @@ fn the_words_of_the_check_follow_the_notes_and_say_a_check_that_could_not_finish
         vec!["The file was written; DiaCraft could not check it: the file does not read back (zip_bad)".to_owned()]
     );
     // A field that is not the engine's adds nothing and does not stop the window.
+    for odd in [json!(3), json!({ "done": true }), json!({ "done": true, "classes": [{ "class": "no such class", "count": 1 }], "as_values": false })]
     {
         let mut result = field(&[], false, false, 0);
         result["checked"] = odd;

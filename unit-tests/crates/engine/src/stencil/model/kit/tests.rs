@@ -1,3 +1,5 @@
+use super::*;
+use crate::stencil::group_master::Factor;
 
 /// A point of a set at the default size of a box of `w` by `h` inches.
 fn at(p: &Point, w: f64, h: f64) -> (f64, f64) {

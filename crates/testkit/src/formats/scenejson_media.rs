@@ -1,5 +1,5 @@
-//! Original generated one-pixel images and Base64 for scene reader tests.
-#![allow(clippy::unwrap_used)]
+//! Original generated one-pixel images for scene reader tests.
+#![allow(clippy::unwrap_used, reason = "test support: a broken fixture must fail the test that builds it")]
 pub fn png() -> Vec<u8> {
     let mut v = Vec::new();
     {
@@ -30,25 +30,4 @@ pub fn jpeg() -> Vec<u8> {
     segment(&mut v, 218, &[1, 1, 0, 0, 63, 0]);
     v.extend([63, 255, 217]);
     v
-}
-pub fn b64(bytes: &[u8]) -> String {
-    const ALPHA: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for c in bytes.chunks(3) {
-        let a = c[0];
-        let b = c.get(1).copied().unwrap_or(0);
-        let z = c.get(2).copied().unwrap_or(0);
-        for n in [a >> 2, ((a & 3) << 4) | (b >> 4), ((b & 15) << 2) | (z >> 6), z & 63] {
-            out.push(ALPHA[n as usize] as char);
-        }
-        if c.len() < 3 {
-            out.pop();
-            out.push('=');
-        }
-        if c.len() < 2 {
-            let n = out.len();
-            out.replace_range(n - 2..n - 1, "=");
-        }
-    }
-    out
 }

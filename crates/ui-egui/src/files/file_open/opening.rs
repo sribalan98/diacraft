@@ -1,11 +1,25 @@
+//! What the window keeps of opening files.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicUsize;
+
 use diacraft_engine::Session;
 use serde_json::json;
 
+use super::{Failure, FilePicker, OpenJob, Opened};
+use crate::files::chooser::Chooser;
+use crate::window::findings::{self, Finding};
 
 /// What the window keeps of opening files.
 pub(crate) struct Opening {
+    pub(super) reader: Reader,
+    pub(super) job: Option<OpenJob>,
+    /// The open dialog, running on its own thread.
+    pub(super) pick: Option<Chooser>,
     pub(crate) picker: Option<FilePicker>,
     /// A file to open when the first frame is drawn (`diacraft FILE`).
+    pub(super) start: Option<PathBuf>,
     /// The native window's pending document requests, including any received during startup.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) desktop: Option<crate::DocumentOpens>,
@@ -18,6 +32,11 @@ pub(crate) struct Opening {
     /// What the reader said of the file that is open.
     pub(crate) reading: Vec<Finding>,
     /// Its notes as they came and how many there were, so that one that is no longer true can be taken out (a stencil that was not loaded and now is).
+    pub(super) read_notes: (Vec<String>, u64),
+    /// How many reading threads are alive, the ones whose opening was cancelled included.
+    pub(super) readers: Arc<AtomicUsize>,
+    /// The card of an import over the drawing, and the folder its diagram came from (`open_note.rs`).
+    pub(crate) imports: crate::files::open_note::Imports,
 }
 
 /// What reads a file into a session. The real one is [`read_in_new_session`]; a test of a reader that panics sets its own.
@@ -54,6 +73,7 @@ impl Default for Opening {
             reading: Vec::new(),
             read_notes: (Vec::new(), 0),
             readers: Arc::new(AtomicUsize::new(0)),
+            imports: crate::files::open_note::Imports::default(),
         }
     }
 }
@@ -67,4 +87,3 @@ fn read_in_new_session(path: &Path, edit_template: bool) -> Result<Opened, Failu
     let result = session.execute("file.open", &params).map_err(Failure::Refused)?;
     Ok(Opened { session, result, stencil_notes: Vec::new() })
 }
-

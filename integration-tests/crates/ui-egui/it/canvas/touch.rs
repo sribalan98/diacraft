@@ -10,8 +10,8 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, TouchDeviceId, TouchId, TouchPhase, vec2};
 use serde_json::json;
 
-use crate::editing::{at, click_at, drag_with, edit_window, frame_of, key, legacy_drop, shape_ids};
-use crate::fixture;
+use crate::edit::text::editing::{at, click_at, drag_with, edit_window, frame_of, key, legacy_drop, shape_ids};
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, fast_window, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -640,7 +640,7 @@ fn a_drawing_tool_draws_with_a_finger() {
 #[test]
 #[ignore = "writes pictures of the touch gestures to TOUCH_SHOTS, for a person to look at"]
 fn a_look_at_touch() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("TOUCH_SHOTS").expect("TOUCH_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     let textures = Textures::default();

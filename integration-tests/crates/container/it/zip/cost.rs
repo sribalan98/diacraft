@@ -10,7 +10,7 @@ use diacraft_container::xml::{XmlLimits, parse_counted};
 use diacraft_container::zip::{Archive, Plain};
 use diacraft_container::{Limits, Work};
 
-use crate::zipbuild::{Item, Opts, build, close, many_entries};
+use crate::support::zipbuild::{Item, Opts, build, close, many_entries};
 
 /// The window of the backward scan for the end record: its 22 bytes and the longest comment, 65,535 bytes, give 65,536 places to start.
 const WINDOW: u64 = 65_536;
@@ -46,7 +46,7 @@ fn signature_tail(megabytes: usize, records: usize) -> Vec<u8> {
 
 #[test]
 fn the_end_record_signature_tail_costs_one_window_whatever_the_file_holds() {
-    // Review finding 1, the shape as described: 1 MB of ZIP64 end record signatures and a tail of 10,000 end record signatures, none
+    // The shape as described: 1 MB of ZIP64 end record signatures and a tail of 10,000 end record signatures, none
     // of which ends the file. The last but one fits (its comment of one byte is inside the file), so it is the end record,
     // and its numbers reach nothing: `zip_corrupt`. The scan looks at every place in its window once, to see whether a record that ends the
     // file is before the one that fits, and no further.
@@ -125,7 +125,7 @@ fn four_megabytes_of_row_signatures_cost_one_row_and_no_name() {
 
 #[test]
 fn many_empty_extra_fields_are_each_walked_once_and_none_kept() {
-    // Review finding 3: 1,000 rows with 64 KB of empty extra records each (a file of 64 MB) took 690 MB with the library this
+    // 1,000 rows with 64 KB of empty extra records each (a file of 64 MB) took 690 MB with the library this
     // reader replaced. Each row here has 65,480 bytes of empty records, 16,370 of them, and the walk visits each once: twice the rows is
     // twice the records, exactly. (The `opc` crate's `memory.rs` reads the 64 MB file under an address-space limit, and finds nothing kept.)
     const RECORDS_PER_ROW: u64 = 65_480 / 4;

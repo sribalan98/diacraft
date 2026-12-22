@@ -141,6 +141,6 @@ pub(super) fn change(stencil: &str, id: &str) -> Option<ShapeChange> {
     (stencil == STENCIL && SHARED_WITH_BLOCKS.contains(&id)).then_some(blocks_copy as ShapeChange)
 }
 
-/// The bytes the Blocks listing's hook data takes in the program.
 #[cfg(test)]
-pub(super) fn table_bytes() -> usize {
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/hooks/blocks/tests.rs"]
+pub(super) mod tests;

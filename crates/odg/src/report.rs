@@ -5,6 +5,9 @@
 //! modelled shape or page it does not map. What it has no slot for at all (a property with no cell, a style of a family the model does not
 //! hold) stays in the file's bytes, which the caller keeps, and is counted here by kind ([`ReadReport::kept`]), so that a test can hold every
 //! kind of markup to "in the model, or counted".
+mod read_work;
+
+pub use read_work::ReadWork;
 
 use std::collections::BTreeMap;
 
@@ -14,7 +17,6 @@ use crate::index::ShapeIndex;
 /// The longest text from the file a report repeats (the generator, a warning's detail), in characters.
 pub(crate) const MOST_SHOWN: usize = 256;
 
-    /// every use reads the typed form (`read/typed.rs`).
 /// The class of [`ReadReport::warning_counts`] the note's lines are counted under, one for each line.
 pub(crate) const NOT_KEPT_WARNING: &str = "not_kept";
 
@@ -49,9 +51,6 @@ const NOT_KEPT_CLASSES: [(&str, &str, &str); 5] = [
 
 /// The longest line of the note, in characters: what a line of the window's list shows whole.
 pub const NOT_KEPT_LINE_CHARS: usize = 200;
-
-/// `text` cut to [`MOST_SHOWN`] characters, control characters left out.
-pub(crate) fn shown(text: &str) -> String {
 
 /// Figures of the document read.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -187,9 +186,11 @@ pub(crate) fn not_kept_lines(counts: &BTreeMap<&'static str, u64>) -> Vec<String
     lines
 }
 
+/// `text` cut to [`MOST_SHOWN`] characters, control characters left out and no ellipsis added.
+pub(crate) fn shown_plain(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).take(MOST_SHOWN).collect()
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/odg/src/report/tests.rs"]
+mod tests;

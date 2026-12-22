@@ -54,6 +54,7 @@ fn a_clipboard_clone_shares_what_it_holds_and_counts_its_own_pastes() {
     assert!(clip.is_empty());
     assert_eq!(clip.bounds(), (0.0, 0.0, 1.0, 1.0));
 }
+
 #[test]
 fn the_groups_above_a_shape_are_found_in_one_walk_outermost_first_and_a_bad_path_finds_none() {
     use crate::draw::{drop_shape, group_shapes};
@@ -120,6 +121,7 @@ fn with_ids(id: u32, name: &str, unique: &str, base: &str) -> Arc<Master> {
 
 #[test]
 fn a_built_in_master_held_with_the_unique_id_of_0_2_3_is_the_drawings_master_of_the_same_base_id() {
+    // A built-in master in a drawing may hold a `UniqueID` that is its `BaseID`'s text, or another one: the two are one master by the `BaseID`.
     let spec = crate::stencil::find_master("process").unwrap();
     // The `BaseID` the drawing's master holds: a master with a US and a metric size has its US variant's in a US drawing.
     let base = spec.guid_for(crate::stencil::Units::Us);

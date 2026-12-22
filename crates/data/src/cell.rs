@@ -1,3 +1,7 @@
+//! Delimited fields are literal text, including IDs with leading zeroes.
+
+use std::borrow::Cow;
+use std::sync::Arc;
 
 /// Delimited fields are literal text, including IDs with leading zeroes. Workbook values are
 /// stored cell values. Numeric formatting does not change a number, except that a number a cell's
@@ -23,10 +27,10 @@ impl Cell {
         }
     }
 
+    pub(super) fn text_bytes(&self) -> usize {
         match self {
             Self::Text(s) | Self::Date(s) | Self::Error(s) => s.len(),
             _ => 0,
         }
     }
 }
-

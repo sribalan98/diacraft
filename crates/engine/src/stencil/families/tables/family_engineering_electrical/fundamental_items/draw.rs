@@ -8,6 +8,7 @@ use crate::stencil::maths::SameMaths;
 
 /// How many dashes stand for the cells left out between the two cell pairs.
 const DASHES: u32 = 5;
+
 /// A body's half length on a line of half length `half`, held to the room across it.
 fn body(c: &Cv, f: &F, share: f64, aspect: f64) -> (f64, f64) {
     let room = c.across(f) * 0.85;
@@ -131,7 +132,6 @@ pub(in crate::stencil) fn battery(c: &mut Cv) {
     parts::plus(c, f.at(-g * 3.0, p * 0.75), p * 0.18);
     parts::minus(c, f.at(g * 3.0, p * 0.75), p * 0.18);
 }
-
 
 /// Dash `k` of the line between the cell pairs at `-s` and `s`: where it starts and ends along the frame.
 fn dash(s: f64, k: u32) -> (f64, f64) {

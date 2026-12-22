@@ -1,3 +1,7 @@
+//! The person's settings as a host gives them to a session.
+
+use diacraft_prefs::{FileKind, Prefs, Profile, ProofingPrefs};
+use std::path::PathBuf;
 
 /// The person's settings as a host gives them to a session.
 #[derive(Clone, Debug, Default)]

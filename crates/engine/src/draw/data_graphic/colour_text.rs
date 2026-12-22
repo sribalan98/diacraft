@@ -225,32 +225,9 @@ pub(super) fn write(item: &Item, character: char) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data_graphic/colour_text/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-    //! Kani harnesses of the reading of a `visDGColorItem` text:
-    //!
-    //! * `a_quoted_text_is_what_lies_between_its_first_two_quotes` (`Cursor::quoted`): for any part of a concrete text of quotes, letters and a comma, a quoted text
-    //!   is read exactly when the part starts with a quote and holds another; it is what lies between the two, holds no quote, and the reading goes on right after the
-    //!   second (its length, the two quotes and what is left are the part); else nothing is read;
-    //! * `a_bound_read_as_a_finite_number_is_a_number`, `a_bound_read_as_nan_or_an_infinity_is_no_number` and `a_bound_read_as_no_number_is_no_number` ([`number`]):
-    //!   with `diacraft_calc::parse_decimal` put out of the way by any finite `f64`, by NaN or an infinity, or by none, a bound is a number exactly in the first case.
-    //!   (One harness with a stub that kept what it gave in `static` atomics failed inside std's `atomic_load` under Kani, on no line of DiaCraft's: three stubs
-    //!   need no record).
-    //!
-    //! By reading, `rgb_of` and `three` read a leading `+` too (`RGB(+1,2,3)`), as `u8::from_str` does: harmless, noted for 0.3.1.
-    //!
-    //! **Not proved here:** that [`rgb_of`] reads `RGB(d,e,f)` back as its numbers: ` RGB(d,e,f) ` with each letter in either case and three digits
-    //! any ran CBMC out of memory, and with the letters as written past 600 s. That a number of three digits is read only up to 255 (`RGB(abc,7,0)`
-    //! with all three digits any ran CBMC out of memory, and `RGB(2bc,7,0)` with two any ran past 600 s): by reading, `parse::<u8>` refuses a number
-    //! above 255, and a unit test refuses a text holding `RGB(256,2,3)`. And that any text up to 24 bytes is read without a panic and only in the
-    //! form (`rgb_of`, `three`, `colour_text`), and the parse of a whole text ([`parse`]): symbolic text through `to_ascii_lowercase`, `split` and
-    //! `parse::<u8>` is the shape earlier groups found past 600 s at four bytes; `parse` builds `Vec`s of `String`s. Every step is total (`get`,
-    //! `strip_prefix`, `split`, `?`), so none panics by reading.
-
-    use super::{Cursor, number};
-}
+#[path = "../../../../../kani-tests/crates/engine/src/draw/data_graphic/colour_text/kani_proofs.rs"]
+mod kani_proofs;

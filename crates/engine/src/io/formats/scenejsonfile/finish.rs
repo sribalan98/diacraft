@@ -37,6 +37,7 @@ pub(super) fn finish(doc: &mut Document, report: &mut Report, available: u64) ->
     }
     Ok(())
 }
+
 // Only the reader's ten built-in named families enter the table. Its text has
 // explicit Character rows, including inside groups; count each visible text once.
 fn count_font(shapes: &diacraft_doc::ShapeList, name: &str, depth: usize) -> Result<u64, ImportError> {
@@ -66,7 +67,7 @@ fn count_font(shapes: &diacraft_doc::ShapeList, name: &str, depth: usize) -> Res
     }
     Ok(count)
 }
+
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/scenejsonfile/finish/tests.rs"]
+mod tests;

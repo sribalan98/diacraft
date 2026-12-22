@@ -21,4 +21,3 @@ fn expanding_a_section_opens_it_and_brings_it_into_view_and_leaves_the_other_as_
     assert!(folds.is_open(FillLineSection::Line) && !folds.is_open(FillLineSection::Fill));
     assert_eq!(folds.reveal, Some(FillLineSection::Line));
 }
-

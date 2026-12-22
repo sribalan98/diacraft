@@ -1,4 +1,4 @@
-//! Distribute (`shape.distribute`, with and without `guides`; in and its vectors, and `docs/editing-commands.md`):
+//! Distribute (`shape.distribute`, with and without `guides`; in and its vectors, and `docs/commands/shapes.md`):
 //! three or more shapes spaced evenly between the outermost two, and the guides that hold them there.
 //!
 //! Numbers are paper inches on a page of the default scale. A shape is a rectangle put by its box, so the numbers read straight off the vectors.
@@ -8,13 +8,13 @@ use diacraft_engine::draw::shape_corners;
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of, num};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
 use crate::{blank_session, check_session, run, snapshot};
+
+const TOL: f64 = 1.0e-7;
 
 /// The box of a shape on page 1: (left, bottom, right, top).
 type B = (f64, f64, f64, f64);
-
-const TOL: f64 = 1.0e-7;
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < TOL

@@ -99,6 +99,7 @@ fn book_c4_v1_a_skewed_and_squashed_theme_shadow_is_an_oblique_shadow() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test's shadow values are small")]
 fn book_c4_v1_the_book_file_entry_gives_the_scale_and_angle_the_reference_app_exports() {
     // The entry seen in the book files gives 0.3100009 and −56.99969° (−0.994832 radians); the reference app's export says 0.310001 and
     // −56.9997°, and a corpus file caches 0.31 and −0.99484 radians. The entry's numbers are found from the rule's outputs: s = scale × cos(angle)
@@ -209,6 +210,7 @@ fn book_c5_the_origin_of_a_path_gradient_is_the_one_nearest_its_focus() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test's inset values are small")]
 fn book_c5_every_origin_of_both_layouts_is_reached_and_shape_stays_13() {
     // A focus on each origin of the table picks it: the corners, the middles of the top and bottom edges (radial only) and the centre.
     // The focus is (l + 100000 − r, t + 100000 − b) over 200000, so l = 2x × 100000 − 100000 with r = 0 puts x where it is wanted.

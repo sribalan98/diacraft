@@ -1,6 +1,6 @@
 //! A proptest strategy of whole models, for the property tests of the codecs (`sheetxml::model`, and later the package and the format crates).
 //!
-//! It covers the rules of the codec's exactness (the design's 2.3): strings that hold U+0001, U+001F, U+FFFE, U+FFFF, carriage return, tab and line
+//! It covers the rules of the codec's exactness: strings that hold U+0001, U+001F, U+FFFE, U+FFFF, carriage return, tab and line
 //! feed, and the characters the XML writer escapes; text with leading and trailing blanks; `Some("")` beside `None`; a kept attribute named twice;
 //! connects in any order; every kind of text part; a picture shared by several shapes, and equal bytes held by different `Arc`s; groups nested to
 //! [`diacraft_doc::MAX_SHAPE_DEPTH`]; themes holding only their part name and bytes (the rest of a theme is derived from the bytes at open, and is
@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use crate::package::{MasterSpec, PageSpec, Pkg, VsdxBuilder};
+use crate::build::package::{MasterSpec, PageSpec, Pkg, VsdxBuilder};
 use diacraft_doc::{
     Cell, CellExtra, ColorEntry, Connect, Connects, ContentTypeRow, CustomProp, DefFamily, Definition, DocProps, Document, Ext, FaceName,
     ForeignData, Format, FormulaSlot, Held, HeldGroup, HeldStyleValue, Kept, KeptStyle, Links, MAX_SHAPE_DEPTH, Master, Media, OdfDoc, OdfListLevel,
@@ -82,6 +82,7 @@ const PICTURE_PART: &str = "/visio/media/image1.png"; // brand-ok: a part name t
 /// The built-in masters in one drawing of the catalogue's are at most these: one drawing of the whole catalogue passes the reader's cap on XML items held at once
 /// (2,000,000), a hostile-input limit that is not raised for it (docs/gaps.md, the writer that does not warn before a save over that cap).
 const MASTERS_A_DOCUMENT: usize = 200;
+
 /// How big a model the strategy makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ModelSize {
@@ -1189,7 +1190,7 @@ fn add_keyed(doc: &mut Document, picks: &[bool]) {
 // ---------------------------------------------------------------------------------------------------------------------- documents the repository makes
 
 /// A document with the derived data of its themes left out: a theme as the codec stores it, its part name and its bytes, since the colours, fonts and
-/// entries of a theme are derived from its bytes when a document is opened (1.5).
+/// entries of a theme are derived from its bytes when a document is opened.
 pub fn without_derived_theme_data(doc: &Document) -> Document {
     let mut out = doc.clone();
     out.themes = doc.themes.iter().map(|t| Arc::new(Theme { part: Arc::clone(&t.part), bytes: Arc::clone(&t.bytes), ..Theme::default() })).collect();
@@ -1199,7 +1200,7 @@ pub fn without_derived_theme_data(doc: &Document) -> Document {
 /// A drawing package with every kind of element the VSDX reader types: written by hand from the specs, and read by the real reader, so that the model it
 /// gives has what a reader makes and a generator does not (formulas parsed under the document's budget, a theme with its derived fields, the pictures the
 /// reader found, the attributes and nodes it keeps, the document's properties).
-#[allow(clippy::expect_used)]
+#[expect(clippy::expect_used, reason = "a fixture that cannot be built fails the test that asked for it")]
 fn rich_vsdx_document() -> Document {
     let bytes = rich_vsdx_original_pkg().build();
     let (doc, _) = diacraft_vsdx::read(&bytes, &diacraft_vsdx::Limits::default()).expect("the rich package reads");
@@ -1210,7 +1211,7 @@ fn rich_vsdx_document() -> Document {
 /// its core part in an order of their own. A model writer gives it back but for the spelling the model holds no record of (`rich_vsdx_pkg` is the same package typed as the writer types it).
 pub fn rich_vsdx_original_pkg() -> VsdxBuilder {
     let styles = r##"<StyleSheet ID="1" Name="Normal" NameU="Normal" LineStyle="0" FillStyle="0" TextStyle="0" IsCustomName="1"><Cell N="LineWeight" V="0.01" F="THEMEVAL()"/><Section N="Character"><Row IX="0"><Cell N="Size" V="0.1666667" U="PT"/></Row></Section><Trigger N="RecalcColor"/><x:y xmlns:x="urn:q"/></StyleSheet><StyleSheet ID="2" NameU="B" LineStyle="1" FillStyle="x" TextStyle="007"><Cell N="A" V="1"/></StyleSheet>"##;
-    let theme = crate::theme::ThemeXml::default().xml();
+    let theme = crate::build::theme::ThemeXml::default().xml();
     VsdxBuilder::new()
         .colors(r##"<ColorEntry IX="24" RGB="#123456"/><ColorEntry IX="25" RGB="#654321"/>"##)
         .face_names(r#"<FaceName NameU="Arial" Panose="1"/><FaceName NameU="Noto Sans"/>"#)
@@ -1226,7 +1227,7 @@ pub fn rich_vsdx_original_pkg() -> VsdxBuilder {
                 .sheet(r#"<Cell N="PageWidth" V="8.5" U="IN"/><Section N="Layer"><Row IX="0"><Cell N="Name" V="Connector"/></Row></Section><Trigger N="RecalcColor"/>"#)
                 .shapes(RICH_SHAPES)
                 .connects(r#"<Connect FromSheet="1" FromCell="BeginX" FromPart="9" ToSheet="2" ToCell="PinX" ToPart="3" Extra="x"/><Connect FromSheet="007" ToSheet="2"/>"#)
-                .rel("rId1", &format!("{}image", crate::package::OD), "../media/image1.png"),
+                .rel("rId1", &format!("{}image", crate::build::package::OD), "../media/image1.png"),
         )
         .page(PageSpec::new(2, "Q").without_part())
         .with(Pkg::new().part(PICTURE_PART, "image/png", [1u8, 2, 3]))
@@ -1243,7 +1244,7 @@ pub fn rich_vsdx_bytes() -> Vec<u8> {
 /// pages are seen without. What a model writer cannot say of the original (which of the two typed a part) it can say of this one, so that a content check finds nothing.
 pub fn rich_vsdx_pkg(partless_page: bool) -> VsdxBuilder {
     let styles = r##"<StyleSheet ID="1" Name="Normal" NameU="Normal" LineStyle="0" FillStyle="0" TextStyle="0" IsCustomName="1"><Cell N="LineWeight" V="0.01" F="THEMEVAL()"/><Section N="Character"><Row IX="0"><Cell N="Size" V="0.1666667" U="PT"/></Row></Section><Trigger N="RecalcColor"/><x:y xmlns:x="urn:q"/></StyleSheet><StyleSheet ID="2" NameU="B" LineStyle="1" FillStyle="x" TextStyle="007"><Cell N="A" V="1"/></StyleSheet>"##;
-    let theme = crate::theme::ThemeXml::default().xml();
+    let theme = crate::build::theme::ThemeXml::default().xml();
     VsdxBuilder::new()
         .colors(r##"<ColorEntry IX="24" RGB="#123456"/><ColorEntry IX="25" RGB="#654321"/>"##)
         .face_names(r#"<FaceName NameU="Arial" Panose="1"/><FaceName NameU="Noto Sans"/>"#)
@@ -1259,9 +1260,9 @@ pub fn rich_vsdx_pkg(partless_page: bool) -> VsdxBuilder {
                 .sheet(r#"<Cell N="PageWidth" V="8.5" U="IN"/><Section N="Layer"><Row IX="0"><Cell N="Name" V="Connector"/></Row></Section><Trigger N="RecalcColor"/>"#)
                 .shapes(RICH_SHAPES)
                 .connects(r#"<Connect FromSheet="1" FromCell="BeginX" FromPart="9" ToSheet="2" ToCell="PinX" ToPart="3" Extra="x"/><Connect FromSheet="007" ToSheet="2"/>"#)
-                .rel("rId1", &format!("{}image", crate::package::OD), "../media/image1.png")
-                .rel("rId2", &format!("{}master", crate::package::VIS), "../masters/master1.xml")
-                .rel("rId3", &format!("{}master", crate::package::VIS), "../masters/master2.xml"),
+                .rel("rId1", &format!("{}image", crate::build::package::OD), "../media/image1.png")
+                .rel("rId2", &format!("{}master", crate::build::package::VIS), "../masters/master1.xml")
+                .rel("rId3", &format!("{}master", crate::build::package::VIS), "../masters/master2.xml"),
         )
         .page(if partless_page { PageSpec::new(2, "Q").without_part() } else { PageSpec::new(2, "Q") })
         .with(Pkg::new().part_without_override(PICTURE_PART, [1u8, 2, 3]).default_type("png", "image/png"))
@@ -1277,7 +1278,6 @@ pub fn fixture_documents() -> Vec<(String, Document)> {
     out.extend(after_the_blank_drawing);
     out
 }
-
 
 /// The drawings of [`fixture_documents`] that hold the built-in masters, every `of`th of them from number `group` on (counted from 0): the calls for the groups `0..of` take
 /// each drawing once, so tests split the work.

@@ -6,11 +6,11 @@
 
 use diacraft_formula::Expr;
 
-use crate::convert::slot;
+use crate::eval::calls::convert::slot;
+use crate::eval::calls::registry::{FnDef, MANY, eager, lazy};
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Env, Evaluator, Site};
-use crate::registry::{FnDef, MANY, eager, lazy};
 use crate::rules::{BAD_ARGUMENT_ERROR, LOOP_ERROR, MISSING_ROW_ERROR};
-use crate::value::{CellError, Value};
 
 pub(crate) static DEFS: &[FnDef] = &[
     eager("AND", 1, MANY, and),

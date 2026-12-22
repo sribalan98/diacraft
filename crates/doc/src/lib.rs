@@ -1,148 +1,111 @@
 //! The DiaCraft document model: the ShapeSheet.
 //!
-//! **A document is sheets.** Its pages, masters, styles and shapes each hold a [`Sheet`] of cells, and a cell holds a formula and
-//! a cached value with a unit (`AGENTS.md`, Architecture). There is no second source of truth: a shape's position, size,
-//! geometry, text transform and look are cells, and nothing here caches any of them. A [`Document`] is what `visio/document.xml`
-//! and the parts it reaches hold.
+//! A [`Document`]'s pages, masters, styles and shapes each hold a [`Sheet`] of cells, a formula and a cached value with a unit each, and nothing here
+//! caches what a cell says. Text is held as the file gave it, what no field holds stays in [`RawAttrs`] and [`Passthrough`], and a typed reading
+//! ([`Value`]) is derived on each call. Inheritance is a lookup, never a copy or an evaluation ([`Resolver::resolve`]). Every part is behind an `Arc`
+//! and every list is a [`SharedVec`], so a clone (an undo step) copies counts and a write copies the few nodes on the way to its cell. The data of
+//! VSDX and OpenDocument sit tagged beside the cells ([`package`], [`odf`], [`stamp`]; `docs/architecture.md`, "The document model").
 //!
-//! **Verbatim.** The text of a formula, a value, a unit and an error is held as the file gave it, and what the model has no
-//! field for is kept in [`RawAttrs`] and [`Passthrough`]. A typed reading of a value
-//! is derived from its text on each call ([`Value`]), so the two cannot disagree.
-//!
-//! **Inheritance** is a lookup, not a copy. A sheet holds only what is local. A cell it
-//! does not hold is found on its master, then on a style, then defaults ([`Resolver::resolve`]), and the answer says where
-//! it came from. Nothing here evaluates a formula: [`Resolved`] hands `calc` the cell to evaluate and the sheet to evaluate it
-//! on, which is always the inheritor, and the map from `Sheet.N` in a master's formula to the inheritor's own shapes.
-//!
-//! **Sharing.** Pages, masters, styles, sheets, sections, rows and shapes are behind `Arc`, and a page's shapes are a
-//! persistent list ([`SharedVec`]), so a clone of a document (an undo step) copies reference counts, and writing one cell copies
-//! the few nodes on the way to it. The cost is in `Document::write_cell`.
-//!
-//! **Hostile input.** An imported document can hold anything: a style link to nowhere or in a cycle, a `Master` that names no
-//! master, shape IDs used twice, groups nested to any depth. Nothing here indexes without `.get()`, nothing recurses without a
-//! bound, and every walk of a link is capped ([`MAX_STYLE_STEPS`], [`MAX_SHAPE_DEPTH`]).
-//!
-//! **Two formats, tagged.** The model holds both the VSDX format's data and ODF's. The existing `raw` and `passthrough` fields (and [`TextPart::Raw`]) stay
-//! VSDX's; each object that can carry more has one extension slot, [`package::Ext`] (a single pointer, null when empty), holding its ODF data
-//! ([`odf`]), the VSDX elements it had no slot for, and unknown content of a newer `.diacraft`. A **held value** ([`odf::Held`]) keeps an ODF construct
-//! exactly beside the stand-in cells that approximate it and records the [`stamp::Stamp`] of those cells; a writer of that format uses it only while the
-//! cells still match, so a held value never overrides a cell. The package-level data (parts, relationships, content-type rows, custom properties) is in
-//! [`package`]. A model with none of this compares exactly as it did before.
-//!
-//! **Names are checked at the write that sets them** ([`check_page_name`]), never by a pass over the whole document: an imported
-//! page with a blank name must not stop every other edit.
-//!
-//! **The language of a run** is a cell (`LangID`) that files hold as they wrote it. [`lang`] reads a language tag by the syntax of RFC 5646 ([`lang::parse`]) and says
-//! what a value means in a drawing ([`lang::effective`]: a language, no language, or the document's own), so that the renderer, the proofer and AutoCorrect read one
-//! answer; a value is never rewritten by reading it.
+//! **Hostile input.** Nothing indexes without `.get()` or recurses without a bound, and every walk of a link is capped ([`MAX_STYLE_STEPS`],
+//! [`MAX_SHAPE_DEPTH`]). A name is checked at the write that sets it ([`check_page_name`]), so a page a file named blank stops no other edit.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "model sizes and counts are bounded by the document limits, and style bits, stand-in pixels and bevel steps are range-checked or clamped before the cast"
+)]
 
-pub mod alt_text;
 pub mod bevel;
-mod catalogue;
-mod cell;
-mod comments;
-pub mod data_sets;
-mod diacraft_data;
-mod document;
 pub mod formula_glue;
 pub mod lang;
-mod name;
-pub mod odf;
-mod order;
-pub mod package;
-mod page_names;
-mod part;
-mod places;
 pub mod print_header_footer;
-mod raw;
-mod resolve;
-pub mod root_text;
-mod shape;
-mod shape_data_sets;
-mod shared;
-mod sheet;
-mod sheet_ref;
-mod snap_words;
-mod splitmix;
-pub mod stamp;
-pub mod standin;
-mod string_unit;
-pub use string_unit::units_are_ours_to_state;
-mod theme_data;
-mod validation;
-mod value;
-mod window_flags;
-pub mod work;
-mod write;
 
-#[cfg(kani)]
-mod kani_proofs;
+mod catalogue;
+pub(crate) mod data;
+mod digits;
+pub(crate) mod held;
+pub(crate) mod parts;
+mod sheet;
+mod splitmix;
+#[cfg(not(any(test, feature = "test-support", kani)))]
+mod test_support;
+mod theme_data;
 
 pub use catalogue::{
     CellClass, CellInfo, DISPLAY_ORDER, DisplaySection, Family, Keying, SECTION_NAMES, SECTION_SPELLINGS, SectionKind, SectionRules, SheetKind,
     cell_info, direct_cell_spelling, display_group, display_section, ix_to_row_number, keying, listed_cells, next_row_number, row_number_to_ix,
-    rows_inherit_type, section_class, section_for_spelling, section_rules, section_spelling,
+    section_class, section_for_spelling, section_rules, section_spelling,
 };
-pub use cell::{Cell, CellExtra, FormulaSlot, INHERIT_MARKER, NO_FORMULA_MARKER, Origin, TEXT_VALUE_CELL};
-pub use comments::{
+pub use data::alt_text;
+pub use data::comments::{
     Comment, CommentAuthor, CommentError, Comments, MAX_COMMENT_AUTHORS, MAX_COMMENT_TEXT_BYTES, MAX_COMMENTS, MAX_COMMENTS_TEXT_BYTES, NewComment,
 };
-pub use diacraft_data::{DIACRAFT_URN, DIACRAFT_VERSION, DataChild, PAGE_BREAKS_CHILD};
+pub use data::data_sets;
+pub use data::shape_data_sets::{
+    ChangeLog, LogItem, LogList, MAX_FIELD_CELLS, MAX_LOG_ITEMS, MAX_SET_FIELDS, MAX_SET_NAME_CHARS, MAX_SHAPE_DATA_SET_BYTES, MAX_SHAPE_DATA_SETS,
+    SET_CELLS, SHAPE_DATA_SETS_ELEMENT, SetCell, SetField, ShapeDataSet, ShapeDataSets, ShapeDataSetsError,
+};
+pub use data::validation::{
     Issue, MAX_EXPRESSION_BYTES, MAX_ISSUES, MAX_RULE_SETS, MAX_RULES, MAX_VALIDATION_TEXT_BYTES, Properties, Rule, RuleSet, Validation,
     ValidationError,
 };
-pub use value::{Reading, Value, ValueKind};
-pub use window_flags::{WindowFlags, with_drawing_window};
-pub use write::{CellEdit, CellWrite, WriteOrigin, WriteOutcome};
 pub use diacraft_formula::Formula;
-pub use document::{ColorEntry, DocProps, Document, FaceName};
-pub use name::{CellName, SectionName};
-pub use odf::{
+pub use digits::digits;
+pub use held::odf;
+pub use held::odf::{
     DefFamily, Definition, FILL_STYLE_CELLS, FILL_STYLE_SECTIONS, Held, HeldGroup, HeldStyleValue, KeptStyle, MAX_DEFINITIONS, MAX_LIST_LEVELS,
     OWN_GRADIENT_PREFIX, OdfDoc, OdfListLevel, OdfPage, OdfParagraph, OdfRow, OdfRun, OdfShape, OdfStyle, OdfText, OdfTextStyle, TextGroup,
     fill_style_stamp, held_fill_attr,
 };
-pub use order::{CellPlace, Cells, first_ten_rank, new_cell_order};
-pub use package::{
-    ContentTypeRow, CustomProp, DIACRAFT_APPLICATION, Ext, ExtData, Format, KEPT_BLOB, Kept, MAX_PARTS, Part, PartRole, Rel, VsdxHeld, VsdxRest,
-};
-pub use page_names::{is_page_and_digits, page_name_key};
-pub use part::{Connect, Connects, Master, Page, SchemeId, Style, Theme};
-pub use places::{Counted, cell_names, cells_changed, owner_places_after, owner_places_after_where, places_as_new};
-pub use raw::{Passthrough, Placed, RawAttrs, RawElement, RawNode};
-pub use resolve::{
+pub use held::stamp;
+pub use held::stamp::{
     Digest, Stamp, stamp_all, stamp_cells, stamp_row, stamp_rows_named, stamp_section, stamp_sections, stamp_text_group, stamp_text_row,
 };
+pub use held::standin;
+pub use parts::diacraft_data::{DIACRAFT_URN, DIACRAFT_VERSION, PAGE_BREAKS_CHILD};
+pub use parts::document::{ColorEntry, DocProps, Document, FaceName};
+pub use parts::package;
+pub use parts::package::{
+    ContentTypeRow, CustomProp, DIACRAFT_APPLICATION, Ext, ExtData, ExtSide, Format, KEPT_BLOB, Kept, MAX_PARTS, Part, PartRole, Rel, VsdxHeld,
+    VsdxRest,
+};
+pub use parts::page_names::{is_page_and_digits, page_name_key};
+pub use parts::part::{Connect, Connects, Master, Page, SchemeId, Style, Theme};
+pub use parts::shape::{ForeignData, MAX_SHAPE_DEPTH, Media, Shape, ShapeList, ShapeType, ShapeWalk, Text, TextPart};
+pub use parts::snap_words::{MAX_SNAP_ANGLES_READ, SnapWords, is_other_namespace, namespace_attribute};
+pub use parts::window_flags::{WindowFlags, with_drawing_window};
+pub use sheet::cell::{Cell, CellExtra, FormulaSlot, INHERIT_MARKER, NO_FORMULA_MARKER, Origin, TEXT_VALUE_CELL};
+pub use sheet::name::{CellName, SectionName};
+pub use sheet::order::{CellPlace, Cells, first_ten_rank, new_cell_order};
+pub use sheet::places::{Counted, cell_names, cells_changed, owner_places_after, owner_places_after_where, places_as_new};
+pub use sheet::raw::{Passthrough, Placed, RawAttrs, RawElement, RawNode, local_name};
+pub use sheet::resolve::{
     DefaultSpec, EffectiveRow, INSTANCE_ANSWERED_CALLS, Located, MAX_STYLE_STEPS, MasterStep, Member, Rebind, Resolved, Resolver, ResolverStats,
     RowShape, Source, Warnings, resolve,
 };
-pub use shape::{ForeignData, MAX_SHAPE_DEPTH, Media, Shape, ShapeList, ShapeType, Text, TextPart};
-pub use shape_data_sets::{
-    ChangeLog, LOG_LISTS, LogItem, LogList, MAX_FIELD_CELLS, MAX_LOG_ITEMS, MAX_SET_FIELDS, MAX_SET_NAME_CHARS, MAX_SHAPE_DATA_SET_BYTES,
-    MAX_SHAPE_DATA_SETS, SET_CELLS, SHAPE_DATA_SETS_ELEMENT, SHAPE_DATA_SETS_VERSION, SetCell, SetField, ShapeDataSet, ShapeDataSets,
-    ShapeDataSetsError,
-};
-pub use shared::{CHUNK, Iter as SharedIter, OutOfRange, SharedVec};
+pub use sheet::root_text;
+pub use sheet::shared_vec::{CHUNK, Iter, OutOfRange, SharedVec};
+pub use sheet::sheet_ref::{Owner, ShapeRef, SheetRef};
+pub use sheet::string_unit::units_are_ours_to_state;
+pub use sheet::value::{Reading, Value, ValueKind, round6, round9};
+pub use sheet::write::{CellEdit, CellWrite, WriteOrigin, WriteOutcome};
 pub use sheet::{
     CellAddr, Links, Lookup, MAX_CELLS_PER_CONTAINER, MAX_NAME_BYTES, MAX_ROWS_PER_SECTION, MAX_SECTIONS_PER_SHEET, ROW_SCAN_LIMIT, Row, RowKey,
     Rows, Section, SectionKey, Sheet, cells_of,
 };
-pub use sheet_ref::{Owner, ShapeRef, SheetRef};
-pub use snap_words::{MAX_SNAP_ANGLES_READ, SnapWords, is_other_namespace, namespace_attribute};
 pub use splitmix::splitmix64;
-pub use stamp::{
+pub use test_support::work;
 pub use theme_data::{
     BevelEntry, CameraEntry, ColourVariant, EffectEntry, FillEntry, FillProps, FillToRect, FontProps, GlowEntry, GradientEntry, GradientKind,
     LightRigEntry, LineEntry, LineEx, MAX_THEME_ENTRIES, MAX_THEME_MODIFIERS, MAX_THEME_STOPS, ReflectionEntry, Rotation3d, Scene3dEntry,
     ShadowEntry, Shape3dEntry, SketchEntry, StyleLists, StyleVariant, ThemeBase, ThemeColour, ThemeEntries, ThemeStop, VarStyle,
 };
-pub use validation::{
 
 // The caps of a document. Each is a project rule, not a number from a spec or a file: gives
-// the nesting depth (200) and nothing for pages, masters, styles or shapes, so the others are ours and the sample-file run of M2's Task 5
-// confirms them against real files. A cap holds at each door a document enters: the reader of a file ([`Document::check_limits`] is its
+// the nesting depth (200) and nothing for pages, masters, styles or shapes, so the others are ours, and the sample-file run confirms them
+// against real files. A cap holds at each door a document enters: the reader of a file ([`Document::check_limits`] is its
 // check) and the commands (`Document::add_page`, `add_style` and `add_master`). A document built in memory, by a test, may be past one,
 // and everything in this crate still reads it without a panic.
 
@@ -207,7 +170,7 @@ pub enum DocError {
     /// A write that would pass a limit of the model, or a document past one.
     #[error("a document cannot hold more than {max} {what}")]
     Limit { what: &'static str, max: usize },
-    /// A write into a row or section that is deleted here (`Del`): it would be lost, since nothing in a deleted row is read
+    /// A write into a row or section that is deleted here (`Del`): it would be lost, since nothing in a deleted row is read.
     /// Write to the row to bring it back first. Our rule: no spec settles it.
     #[error("the {0} is deleted here (Del), so a write into it would be lost; bring it back first")]
     Deleted(&'static str),
@@ -276,3 +239,11 @@ pub fn check_given_page_name(name: &str) -> Result<(), DocError> {
     }
     Ok(())
 }
+
+#[cfg(any(test, feature = "test-support", kani))]
+#[path = "../../../unit-tests/crates/doc/test_support.rs"]
+pub mod test_support;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/doc/src/lib/kani_proofs.rs"]
+mod kani_proofs;

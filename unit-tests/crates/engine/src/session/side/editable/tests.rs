@@ -14,7 +14,8 @@ fn session_with_a_stencil() -> Session {
     let mut doc = Document::new_blank();
     doc.add_master(Master { id: 1, name: Some(Arc::from("Box")), name_u: Some(Arc::from("Box")), ..Master::default() }).unwrap();
     let doc = Arc::new(doc);
-    s.stencils_mut().add(OpenedStencil::over("file-1".to_owned(), "Stencil1".to_owned(), None, 0, ModelCost::default(), Arc::clone(&doc)));
+    let stencil = OpenedStencil::over("file-1".to_owned(), "Stencil1".to_owned(), None, 0, ModelCost::default(), Arc::clone(&doc));
+    s.stencils_mut().try_add(stencil, None).unwrap();
     s.add_side("test", SideSpec { kind: SideKind::Stencil { id: "file-1".to_owned() }, title: "Stencil1".to_owned(), state: State::fresh(doc) })
         .unwrap();
     s
@@ -69,4 +70,16 @@ fn a_stencil_is_called_by_the_title_its_document_holds_after_it_is_filed() {
     assert_eq!(s.stencils().get("file-1").unwrap().name(), "Parts");
     let titles: Vec<Option<String>> = s.document_entries().into_iter().filter(|e| e.id == id).map(|e| e.title).collect();
     assert_eq!(titles, [Some("Parts".to_owned())]);
+}
+
+#[test]
+fn a_window_is_told_the_stencils_open_for_editing_and_which_have_unsaved_changes() {
+    assert_eq!(Session::isolated().editable_stencils().count(), 0);
+    let mut s = session_with_a_stencil();
+    let told = |s: &Session| -> Vec<(String, String, bool, bool, bool)> {
+        s.editable_stencils().map(|e| (e.id.to_owned(), e.title.to_owned(), e.unsaved, e.file.is_some(), e.in_my_shapes)).collect()
+    };
+    assert_eq!(told(&s), [("file-1".to_owned(), "Stencil1".to_owned(), false, false, false)], "a new stencil with no change");
+    s.execute("master.rename", &json!({"stencil": "file-1", "master": "Box", "name": "Crate"})).unwrap();
+    assert_eq!(told(&s), [("file-1".to_owned(), "Stencil1".to_owned(), true, false, false)], "a change is unsaved");
 }

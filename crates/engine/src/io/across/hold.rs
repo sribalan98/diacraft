@@ -1,16 +1,10 @@
-//! What a drawing holds of the two things a person may choose to leave out of a save across: its **macro project** and its **embedded objects** (harvested from the shelved the `across/hold.rs`;  the native-format design's Owner 9 and Call 17).
+//! What a drawing holds of the two things a person may choose to leave out of a save across, its **macro project** and its **embedded objects**
+//! (`docs/commands/file.md`), and the drawing without the objects ([`without_objects`]).
 //!
-//! **Looked for in the model.** An earlier change asked the package (`diacraft_vsdx::holds` read a file's bytes), because the model then held none of it. The model holds every part now (`Document::parts`, each
-//! tagged with its format and role) and the shapes that show an object, so what a save would carry is what the model holds, and an object a person has deleted since the file was read no longer asks for
-//! anything. Nothing is parsed and nothing is run: a part is bytes, and a macro project or an object is named by its role and its name alone.
-//!
-//! * **A macro project** is a part whose role is `MacroProject`, `MacroSignature` or `MacroData`, or whose name is the `.odg`'s (`Basic/`, `Scripts/` and `META-INF/macrosignatures.xml`).
-//! * **An embedded object** is a part that is an embedding, an object's own file or the picture that stands for it (by role, or by the names of `Object N` entries and folders and of
-//!   `ObjectReplacements/`), and a shape that shows one: a `Foreign` shape of `ForeignType` `Object` or `Ink`, or a frame whose kept markup holds an object element.
-//!
-//! **`drop_objects`** ([`without_objects`]): the objects **of the other format** are left out of the file, and **what is left of their shapes is the picture they show** (the design: "its shape shows
-//! its replacement picture natively in both cases"; the spec's question Q3, which asked whether the shape should go with the object, is answered for 0.2 as the design says, since a picture dropped
-//! with the object would be data lost that the person did not ask to lose). The drawing keeps them: this works on a copy.
+//! **Looked for in the model**, and not in the file's bytes: the model holds every part (`Document::parts`, each tagged with its format and role) and
+//! the shapes that show an object, so an object a person has deleted since the file was read asks for nothing. Nothing is parsed and nothing is run:
+//! a part is bytes, and a macro project or an object is named by its role and its name alone ([`is_macro_part`], [`is_object_part`],
+//! [`is_vsdx_object`], [`is_odf_object`]).
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -21,12 +15,14 @@ use diacraft_doc::{
 
 use super::{MAX_STEPS, TOO_BIG};
 
-/// What a drawing holds. See the [module documentation](self).
 /// The elements of a frame that make it an object an `.odg` keeps, by local name.
 const ODF_OBJECT_ELEMENTS: [&str; 6] = ["object", "object-ole", "applet", "plugin", "floating-frame", "table"];
 
 /// The folders of a VSDX package that hold embedded objects and ActiveX controls, lower case.
 const VSDX_OBJECT_FOLDERS: [&str; 2] = ["/visio/embeddings/", "/visio/activex/"]; // brand-ok: part names the format defines
+
+/// What a drawing holds of the two things a person may leave out: its macro parts, its object parts and the shapes that show an object (of either
+/// format).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Hold {
     /// How many parts are of a macro project.
@@ -45,26 +41,6 @@ pub(crate) struct Left {
     /// The parts of such objects.
     pub parts: usize,
 }
-
-/// The part a relationship's target names, from the part the relationship comes from (absolute from the package's root, or relative to the source's folder, `.` and `..` resolved).
-pub(crate) fn resolve(source: &str, target: &str) -> Option<String> {
-    let mut path: Vec<&str> = Vec::new();
-    if !target.starts_with('/') {
-        path.extend(source.split('/').filter(|s| !s.is_empty()));
-        path.pop();
-    }
-    for segment in target.split('/') {
-        match segment {
-            "" | "." => {}
-            ".." => {
-                path.pop()?;
-            }
-            other => path.push(other),
-        }
-    }
-    Some(format!("/{}", path.join("/")))
-}
-
 
 /// Whether a part belongs to a macro project: by its role, or by the name an `.odg` gives such an entry (either says it is).
 pub(crate) fn is_macro_part(part: &Part) -> bool {
@@ -116,7 +92,7 @@ pub(crate) fn is_odf_object(shape: &Shape) -> bool {
     shape.ext.get().is_some_and(|data| data.odf.kept.kept.iter().any(|placed| is_object_node(&placed.node)))
 }
 
-/// Each shape of the drawing once, in order, children after their parent: the pages' and, when `masters`, the masters'. The walk has a stack of its own and the steps it takes are counted: past
+/// Each shape of the drawing once, in order, children after their parent: the pages' and, when `masters`, the masters'. The walk does not recurse and the steps it takes are counted: past
 /// [`MAX_STEPS`] shapes, or past the model's depth, it ends with [`TOO_BIG`]. → the shapes visited.
 pub(crate) fn each_shape<'d>(doc: &'d Document, masters: bool, visit: impl FnMut(&'d Shape)) -> Result<u64, &'static str> {
     each_shape_within(doc, masters, MAX_STEPS, visit)
@@ -127,24 +103,14 @@ pub(crate) fn each_shape_within<'d>(doc: &'d Document, masters: bool, max: u64, 
     let mut steps: u64 = 0;
     let roots = doc.pages.iter().map(|p| &p.shapes).chain(doc.masters.iter().filter(|_| masters).map(|m| &m.shapes));
     for root in roots {
-        let mut stack: Vec<(&'d ShapeList, usize)> = vec![(root, 0)];
-        while let Some(top) = stack.last_mut() {
-            let list: &'d ShapeList = top.0;
-            let Some(shape) = list.get(top.1) else {
-                stack.pop();
-                continue;
-            };
-            top.1 = top.1.saturating_add(1);
+        for (shape, depth) in root.walk() {
             steps = steps.saturating_add(1);
             if steps > max {
                 return Err(TOO_BIG);
             }
             visit(shape);
-            if !shape.children.is_empty() {
-                if stack.len() >= MAX_SHAPE_DEPTH {
-                    return Err(TOO_BIG);
-                }
-                stack.push((&shape.children, 0));
+            if !shape.children.is_empty() && depth.saturating_add(1) >= MAX_SHAPE_DEPTH {
+                return Err(TOO_BIG);
             }
         }
     }
@@ -291,9 +257,11 @@ fn strip_one(shape: &Shape, target: Format) -> Option<Shape> {
     }
 }
 
-/// The drawing **without the objects of the other format** (`drop_objects`), and what was left out; `None` when it holds none. `target` is the format of the file being written: `Format::Vsdx` leaves
-/// out the objects of an `.odg` (its object parts, and the elements of the frames that name them), `Format::Odf` those of a VSDX file (its embeddings, the relationships that name them, and the
-/// type of the shapes that show them). **What is left of a shape is its picture.** The copy shares everything it does not change.
+/// The drawing **without the objects of the other format** (`drop_objects`), and what was left out; `None` when it holds none. `target` is the format
+/// of the file being written: `Format::Vsdx` leaves out the objects of an `.odg` (its object parts, and the elements of the frames that name them),
+/// `Format::Odf` those of a VSDX file (its embeddings, the relationships that name them, and the type of the shapes that show them). **What is left
+/// of a shape is its picture**: a picture dropped with the object would be data lost that the person did not ask to lose. The copy shares everything
+/// it does not change, and the drawing keeps the objects.
 pub(crate) fn without_objects(doc: &Document, target: Format) -> Result<Option<(Document, Left)>, &'static str> {
     let other = if target == Format::Vsdx { Format::Odf } else { Format::Vsdx };
     let mut out = doc.clone();
@@ -316,7 +284,9 @@ pub(crate) fn without_objects(doc: &Document, target: Format) -> Result<Option<(
             let rows: Vec<_> = held
                 .rels
                 .iter()
-                .filter(|r| r.external || !resolve(&r.source, &r.target).is_some_and(|name| names.contains(&name.to_ascii_lowercase())))
+                .filter(|r| {
+                    r.external || !diacraft_opc::name::resolve(&r.source, &r.target).is_some_and(|name| names.contains(&name.to_ascii_lowercase()))
+                })
                 .cloned()
                 .collect();
             if rows.len() != held.rels.len() {
@@ -337,3 +307,7 @@ pub(crate) fn without_objects(doc: &Document, target: Format) -> Result<Option<(
     left.shapes = shapes;
     Ok((left != Left::default()).then_some((out, left)))
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/across/hold/tests.rs"]
+mod tests;

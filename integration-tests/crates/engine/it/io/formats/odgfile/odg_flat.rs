@@ -1,16 +1,17 @@
-//! A flat OpenDocument drawing (`.fodg`) through the engine. A flat file is read like any other, **Save writes a drawing that
+//! A flat OpenDocument drawing (`.fodg`) through the engine: a flat file is read like any other, **Save writes a drawing that
 //! came from one back as a flat file, in place**, and Save As does not offer `.fodg` (a drawing that came from one is saved by Save As as a
 //! `.diacraft` file, an `.odg` package or a VSDX type, which `odg_flat_saveas.rs` holds). The flat drawings are written by hand from the standard (`Drawing::flat_xml`), beside the package
 //! that holds the same elements: what the engine reads of the one it reads of the other. The shapes of the drawings are those of `odg_file.rs`.
 
 use diacraft_doc::Document;
 use diacraft_engine::{EngineError, OpenProblem, Session};
+use diacraft_testkit_base::base64::base64_lines;
 use serde_json::{Value, json};
 
-use crate::odg_build::{DRAWING, Dir, Drawing, TEMPLATE, glued, names_of, rect};
-use crate::odg_file::{
+use crate::io::formats::odgfile::odg_file::{
     assert_reopens_as_saved, assert_saves_again_as_no_edit, edit_cases, four, frame_at, glue, look, refused, save, shift, text_at,
 };
+use crate::support::odg_build::{DRAWING, Dir, Drawing, TEMPLATE, glued, names_of, rect};
 use crate::{check_session, run};
 
 /// A drawing of two pages: the four shapes of `four()` on the first, and on the second two shapes with a connector glued to both and a text.
@@ -340,7 +341,7 @@ fn odg_package_a_change_the_flat_writer_refuses_is_refused_in_words_with_the_way
     assert_eq!(save(&mut s)["edited"], false, "taken back, the save is the file's own bytes");
 }
 
-/// Keeps `.fodg` out of Save As, for a drawing that came from a flat file as for any other (lets it be saved as a `.diacraft` file, an `.odg`
+/// `.fodg` stays out of Save As, for a drawing that came from a flat file as for any other (it can be saved as a `.diacraft` file, an `.odg`
 /// package and a VSDX type, `odg_flat_saveas.rs`): a Save As to a `.fodg` name is refused in words that point to the `.odg` package, whatever the flat file is called, nothing is
 /// written and the drawing stays as it was; Save, the file's own, writes the flat file.
 #[test]
@@ -393,7 +394,7 @@ fn odg_package_a_save_as_fodg_is_refused_in_words_for_every_other_drawing() {
             for part in ["flat", ".fodg", "not written by Save As", "Nothing was written", "saved by Save, as a flat file", "as an .odg"] {
                 assert!(words.contains(part), "{what}: {target} says {part}: {words}");
             }
-            // Made a flat file writable by Save: the words never say that flat files are read and not written.
+            // A flat file is writable by Save: the words never say that flat files are read and not written.
             for gone in ["does not write", "read only", "never written", "reads such files"] {
                 assert!(!words.contains(gone), "{what}: {target} says {gone}: {words}");
             }
@@ -425,9 +426,9 @@ fn odg_package_a_package_called_fodg_is_saved_as_an_odg_and_the_name_says_what_t
     assert_eq!(diacraft_odg::Form::of(&bytes), diacraft_odg::Form::Package, "an .odg that was saved is a package");
 }
 
-/// A shape an undo put back, with a connector of the file glued to it, is saved in a flat file as in a package (the flattening used to refuse it, with the way out of a
-/// flat file or of an `.odg`, a redo): the shapes and the glue are written, and the file reads back as the session holds it. (The refusal of the flattening that is left, the copy
-/// of an object, says the way out of a flat file in the test after.)
+/// A shape an undo put back, with a connector of the file glued to it, is saved in a flat file as in a package: the shapes and the glue are written,
+/// and the file reads back as the session holds it. (The refusal of the flattening that is left, the copy of an object, says the way out of a flat
+/// file in the test after.)
 #[test]
 fn odg_package_a_shape_an_undo_put_back_is_saved_with_its_glue_in_both_forms() {
     let ided = |text: String, id: &str| text.replacen("<draw:custom-shape ", &format!("<draw:custom-shape xml:id=\"{id}\" draw:id=\"{id}\" "), 1);
@@ -441,16 +442,17 @@ fn odg_package_a_shape_an_undo_put_back_is_saved_with_its_glue_in_both_forms() {
     for (name, bytes) in [("plan.fodg", drawing.flat_bytes()), ("plan.odg", drawing.bytes())] {
         let dir = Dir::new();
         let (mut s, _) = opened(&dir, name, &bytes);
-        let (a, b) = (crate::odg_build::id_of(s.document().unwrap(), 0, "A"), crate::odg_build::id_of(s.document().unwrap(), 0, "B"));
+        let (a, b) =
+            (crate::support::odg_build::id_of(s.document().unwrap(), 0, "A"), crate::support::odg_build::id_of(s.document().unwrap(), 0, "B"));
         run(&mut s, "shape.delete", json!({ "ids": [a, b] }));
         assert_eq!(save(&mut s)["edited"], true, "{name}");
         run(&mut s, "edit.undo", json!({}));
         assert_eq!(save(&mut s)["edited"], true, "{name}: the shapes and the glue come back");
-        crate::odg_file::assert_reopens_as_saved(&dir, &mut s, name, 0);
+        crate::io::formats::odgfile::odg_file::assert_reopens_as_saved(&dir, &mut s, name, 0);
         assert_eq!(s.document().unwrap().pages.get(0).unwrap().connects.len(), 2, "{name}: the connector is glued at both ends");
         run(&mut s, "edit.redo", json!({}));
         assert_eq!(save(&mut s)["edited"], true, "{name}");
-        crate::odg_file::assert_reopens_as_saved(&dir, &mut s, name, 0);
+        crate::io::formats::odgfile::odg_file::assert_reopens_as_saved(&dir, &mut s, name, 0);
     }
 }
 
@@ -464,23 +466,14 @@ fn odg_package_the_copy_of_an_inline_object_in_a_flat_drawing_is_refused_with_th
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header().unwrap().write_image_data(&[200u8; 16]).unwrap();
     // Base64 by RFC 4648, in lines of 72 characters.
-    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::new();
-    for chunk in png.chunks(3) {
-        let n = u32::from_be_bytes([0, chunk[0], chunk.get(1).copied().unwrap_or(0), chunk.get(2).copied().unwrap_or(0)]);
-        for k in 0..4usize {
-            text.push(if k <= chunk.len() { char::from(alphabet[((n >> (18 - 6 * k)) & 63) as usize]) } else { '=' });
-        }
-    }
-    let wrapped: Vec<&str> = text.as_bytes().chunks(72).map(|c| std::str::from_utf8(c).unwrap()).collect();
+    let wrapped = base64_lines(&png, 72, "\n");
     let frame = format!(
-        "<draw:frame draw:style-name=\"gr1\" draw:layer=\"layout\" draw:name=\"O\" svg:width=\"4cm\" svg:height=\"3cm\" svg:x=\"2cm\" svg:y=\"9cm\"><draw:object><office:document office:mimetype=\"{DRAWING}\" office:version=\"1.3\"><office:body><office:drawing/></office:body></office:document></draw:object><draw:image draw:mime-type=\"image/png\"><office:binary-data>{}</office:binary-data></draw:image></draw:frame>",
-        wrapped.join("\n")
+        "<draw:frame draw:style-name=\"gr1\" draw:layer=\"layout\" draw:name=\"O\" svg:width=\"4cm\" svg:height=\"3cm\" svg:x=\"2cm\" svg:y=\"9cm\"><draw:object><office:document office:mimetype=\"{DRAWING}\" office:version=\"1.3\"><office:body><office:drawing/></office:body></office:document></draw:object><draw:image draw:mime-type=\"image/png\"><office:binary-data>{wrapped}</office:binary-data></draw:image></draw:frame>"
     );
     let dir = Dir::new();
     let input = Drawing::new().page(&format!("{}{frame}", rect("A", (2.0, 3.0, 4.0, 2.0), ""))).flat_bytes();
     let (mut s, _) = opened(&dir, "plan.fodg", &input);
-    let o = crate::odg_build::id_of(s.document().unwrap(), 0, "O");
+    let o = crate::support::odg_build::id_of(s.document().unwrap(), 0, "O");
     run(&mut s, "shape.duplicate", json!({ "ids": [o] }));
     let said = refused(&mut s);
     assert!(said.contains("an object") && said.contains("not copied"), "{said}");
@@ -498,8 +491,8 @@ fn odg_package_the_copy_of_an_inline_object_in_a_flat_drawing_is_refused_with_th
     assert_eq!(diacraft_odg::Form::of(&dir.read("plan.fodg")), diacraft_odg::Form::Flat);
 }
 
-/// A flat file that makes the reader warn more than the open lists: the open lists 20, **the note of what Save does with a flat file first** and the reader's after it,
-/// where it listed 21 (the review); the count is the whole.
+/// A flat file that makes the reader warn more than the open lists: the open lists 20, **the note of what Save does with a flat file first** and the reader's after it;
+/// the count is the whole.
 #[test]
 fn odg_package_an_open_lists_twenty_warnings_with_the_note_of_the_flat_file_first() {
     // A graphic style named twice in the one container warns once for the name: 30 names, 30 warnings.
@@ -513,18 +506,17 @@ fn odg_package_an_open_lists_twenty_warnings_with_the_note_of_the_flat_file_firs
     assert!(words[0].as_str().unwrap().contains("flat OpenDocument file (.fodg)"), "the note comes first: {words:?}");
     assert!(words[1..].iter().all(|w| w.as_str().unwrap().contains("dup")), "and the reader's follow it: {words:?}");
     assert_eq!(result["file"]["warning_count"], 31, "the count is the whole: the note and the reader's 30: {result}");
-    // The same drawing as a package, with no note: the reader's 20, as before.
+    // The same drawing as a package, with no note: the reader's 20.
     let (_, as_package) = opened(&dir, "many.odg", &drawing.bytes());
     assert_eq!(as_package["file"]["warnings"].as_array().unwrap().len(), 20, "{as_package}");
 }
 
-/// What `engine.commands` says of a command now.
+/// What `engine.commands` says of a command.
 fn listed(s: &Session, id: &str) -> diacraft_engine::CommandInfo {
     s.commands().into_iter().find(|c| c.id == id).unwrap_or_else(|| panic!("no command {id}"))
 }
 
-/// `file.save_as` is enabled for a drawing that came from a flat file, as for every other drawing (item 5 had its `enabled` say no, with the
-/// reason of the window's note), and says "no document open" for none; Save and Export are as usable as ever.
+/// `file.save_as` is enabled for a drawing that came from a flat file, as for every other drawing, and says "no document open" for none; Save and Export are usable.
 #[test]
 fn odg_package_file_save_as_is_enabled_for_a_flat_drawing_as_for_any_other() {
     let dir = Dir::new();

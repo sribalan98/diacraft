@@ -1,42 +1,13 @@
-//! What the model costs, in bytes: the price the decoder charges a [`super::Budget`] for what it builds, so that a file that passes the budget cannot make the
-//! process abort at an allocation. An element costs one item and, besides its text, the bytes of the objects it builds: an empty
-//! `<shape/>` is 8 bytes of file and builds 338 bytes of model, and a million of them are 322 MB.
+//! What the model costs, in bytes: the price the decoder charges a [`super::Budget`] for what it builds, so that a file that passes the budget
+//! cannot make the process abort at an allocation.
 //!
-//! The figures are **measured** by `tests/it/model_memory.rs`, which decodes each kind of element that can repeat in a part in a process of its own, for an
-//! element with only the attributes it must have and for one with all of them, and holds the bytes charged to **what the model keeps, counted** by the test
-//! binary's allocator (the bytes asked for and not given back, and for each allocation the most the allocator adds to one), at a count that leaves a vector that
-//! grew by doubling at its emptiest (one more than a power of two: room for twice what it holds); and to the growth of the process at its peak, within a margin.
-//! They are set a quarter above the largest, and rounded up to 16 (the allocator's step). A field the model gains makes that test fail, and the figure is moved
-//! with it. They are not part of the format: a build with another model has other figures, and a decode that passes in one may be refused in the other.
-//!
-//! **The resident size of the process does not measure the model**. The figures were first set from the growth of the process at its peak, at
-//! 20,000 units of a kind: that misses a vector's room that nothing has touched, which is no less held, and it moves with the platform's allocator. The connects
-//! of a page (72 bytes each, in a vector) kept 118 bytes each at 20,000 and 144 at 16,385, where the process grew by 52 to 98 and the charge was 96. The count
-//! found eight figures short, six by glibc's own count of its bytes in use and two more by the most it may add to an allocation, and three a tenth of a byte
-//! above glibc's count; they moved: a connect (96 to 192), a font and an entry of the VSDX records (48 to 80), a relationship (192 to 256), a custom
-//! property (144 to 192), a part (112 to 128), a content-type row (128 to 144), a run of a text's paragraph (160 to 256: a run alone in its paragraph keeps the
-//! room of four), and the three markers of a text (96 to 128: 48 bytes each in a vector, room for two at the worst).
-//!
-//! **The law covers the allocator the app ships with**. The desktop app and the command line run on mimalloc, which has no header but rounds a
-//! request up to one of four sizes in each doubling (a node of cells of 1,160 bytes is 1,280 there), so the law holds an eighth of the bytes kept besides: what the model
-//! keeps, an eighth of it, and 24 for each allocation. Counted to it, twelve figures were short and were raised a quarter above the count: the style (256 to 368), the
-//! paragraph of a text's data (272 to 368), a run of text and a field (144 to 208), the part (128 to 192), the relationship (256 to 352), the custom property (192 to 272),
-//! the font and the entry of the VSDX records (80 to 112), the wrapped node of the other format (128 to 176), the definition (112 to 160) and the content-type row (144 to
-//! 192); and a node of a map of cells, which was glibc's chunk, is at the law ([`law_bytes`]: a leaf 1,344 bytes, an inner node 1,440), which the places of one or two cells
-//! fell short by.
-//!
-//! **Text is charged at nine eighths of its length** ([`text_bytes`], [`super::Budget::charge_text`]). The figures of the elements cover what they
-//! build around their text, and the law's eighth of the text itself is the text's: a kind made mostly of long text (a cell of a 10 KiB formula, a run of 64 KiB, a kept
-//! text of 1 MiB) was charged about nine tenths of the law however its figure was set. **A formula's tree is charged for the strings it copies** ([`tree_text_bytes`]):
-//! a string literal, a name, a GUID are each an allocation of their own beside the source, so a formula of one string of 10 KiB keeps 20 KiB, and was charged 0.455 of
-//! the law. The VSDX reader prices the same copies already (its text twice, with its margin of an eighth on every price).
-//!
-//! **Where an object stands is part of what it costs**. The figures above are for an element in a place of thousands of its kind. A
-//! map of cells makes a leaf of eleven slots (1,160 bytes) at its first cell, and a vector room for four at its first push, so a place that holds one thing
-//! costs what a place of four does. The decoder charges a map of cells as the nodes it will have ([`cells_bytes`], for a map built from sorted pairs, which is how
-//! the decoder builds it) and each list of kept nodes and attributes as the room it makes ([`vec_bytes`], [`push_bytes`]), besides the figure of the element;
-//! `tests/it/model_memory.rs` measures each kind alone in its place, with one cell, with two, with eleven, with twelve, in rows and in sections, and a
-//! mix of them, in a process of its own, against the bytes it was charged.
+//! An element costs one item and the bytes of what it builds besides its attributes and text ([`element_bytes`]): an empty `<shape/>` is 8 bytes
+//! of file and is charged 448 of model. The figures are counted, not read off the resident size, which misses a vector's untouched room and moves
+//! with the platform's allocator: `integration-tests/crates/sheetxml/it/model/vocab/model_memory.rs` counts what the model keeps with the test
+//! binary's allocator, each kind alone in its place and in a process of its own, and holds each figure to the law of [`law_bytes`], which covers
+//! the allocator the app ships with. Text is charged at nine eighths ([`text_bytes`]), a formula's tree for the strings it copies
+//! (`tree_text_bytes`), and a place for the nodes or room it makes ([`cells_bytes`], [`vec_bytes`], [`push_bytes`]): one cell makes a leaf of
+//! eleven, one kept node room for four. The figures are not part of the format, and a decode one build passes another may refuse.
 
 use super::vocab::el;
 
@@ -66,9 +37,9 @@ pub const TEXT_PART_BYTES: u64 = 96;
 const CELLS_LEAF_REQUEST: usize =
     ((11 * (std::mem::size_of::<diacraft_doc::CellName>() + std::mem::size_of::<diacraft_doc::Cell>()) + 12).div_ceil(8)) * 8;
 
-/// A leaf of the map of cells **as the decoder charges it**: the node at the law ([`law_bytes`]), where [`CELLS_LEAF_BYTES`] is glibc's chunk of it. A place that
-/// holds one cell keeps the leaf of eleven (1,160 bytes asked for), which the law holds to 1,329 and glibc's chunk priced at 1,168: rows, sections and shapes of one
-/// or two cells fell short of the law by it.
+/// A leaf of the map of cells **as the decoder charges it**: the node at the law ([`law_bytes`]), where `CELLS_LEAF_BYTES` is glibc's chunk of it. A place that
+/// holds one cell keeps the leaf of eleven (1,160 bytes asked for), which the law holds to 1,329 and glibc's chunk prices at 1,168: at the chunk's price, rows,
+/// sections and shapes of one or two cells fall short of the law.
 pub const MODEL_CELLS_LEAF_BYTES: u64 = law_bytes(CELLS_LEAF_REQUEST) as u64;
 /// An inner node of that map as the decoder charges it: a leaf and twelve edges, at the law.
 pub const MODEL_CELLS_INNER_BYTES: u64 = law_bytes(CELLS_LEAF_REQUEST + 12 * 8) as u64;
@@ -89,7 +60,7 @@ pub const LIST_HEADER_BYTES: u64 = chunk(16 + 24) as u64;
 /// What the XML reader's tree of a part costs for each item (an element, an attribute, a text), **at the worst, at the peak while the part is parsed**: 151 bytes
 /// of resident memory measured (`model_pools.rs`: eighteen shapes of tree, the worst an element with a million attributes, and the peak read while the tree is made,
 /// where a list that grows holds more than it needs and one that moves holds the old beside the new). The container's parser grows its lists by an eighth and makes
-/// an element's attributes to their count, and gives back what a finished element holds beyond its entries (the lists doubled and the peak was 330 for an element
+/// an element's attributes to their count, and gives back what a finished element holds beyond its entries (with lists that double, the peak is 330 for an element
 /// with one child). **A string longer than a small allocation adds its bytes**, which the budget counts in the part's bytes ([`super::OPEN_PART_BYTES`], twice).
 pub const TREE_ITEM_BYTES: u64 = 160;
 
@@ -99,7 +70,7 @@ pub const BASE_BYTES: u64 = 256 << 20;
 
 /// What the model keeps of an element of each kind, in bytes, beyond its attributes and its text (which the decoder charges besides): the
 /// object the element builds, the allocations it holds, and its share of the vector or map it is put in, with the allocator's rounding and the slack of a
-/// vector that grew by doubling. **Measured** (`tests/it/model_memory.rs`: each kind decoded in a process of its own, as what the model keeps,
+/// vector that grew by doubling. **Measured** (`integration-tests/crates/sheetxml/it/model/vocab/model_memory.rs`: each kind decoded in a process of its own, as what the model keeps,
 /// counted by the allocator, and as the growth of the process at its peak before) and set a quarter above the largest of the two cases measured
 /// for it, an element with only the attributes it must have and one with all of them, rounded up to 16. The same test holds every kind to it, so a field the model
 /// gains makes it fail, and not a file abort the process.
@@ -133,8 +104,8 @@ pub fn element_bytes(local: &str) -> u64 {
         // Counted: what the model keeps of each at the count that leaves its vector's room at its emptiest, a quarter above glibc's own count of
         // its bytes in use, and never under the count with the most the allocator may add to each allocation. A connect is 72 bytes in the vector of a page's
         // connects, and keeps room for two at the worst; a run alone in its paragraph keeps room for four. The relationship, the custom property, the content-type
-        // row, the part, the font and the entry of the VSDX records were raised again by (the law holds an eighth of the bytes kept besides,
-        // for the size classes of the app's allocator), a quarter above that count.
+        // row, the part, the font and the entry of the VSDX records are a quarter above that count with an eighth more, which the law holds for the
+        // size classes of the app's allocator.
         el::CONNECT => 192,
         el::REL => 352,
         el::RUN => 256,
@@ -168,9 +139,9 @@ pub fn element_bytes(local: &str) -> u64 {
 
 /// What text of `len` bytes is charged: **nine eighths of its length, rounded up**. The law of the memory tests holds what the model keeps
 /// to its bytes and an eighth more for the size classes of the app's allocator (mimalloc rounds a block up to one of four sizes in each doubling), so text charged by
-/// its length alone falls short of it by that eighth, which a kind made mostly of long text cannot make up elsewhere: a cell of a 10 KiB formula, a run of 64 KiB, a
-/// kept string of 1 MiB were each charged about nine tenths of what the law asks. Every name, value, formula, run and kept string the decoder charges by its length
-/// is charged this ([`super::Budget::charge_text`]); the figures of the elements cover what they build around it.
+/// its length alone falls short of it by that eighth, which a kind made mostly of long text cannot make up elsewhere: a cell of a 10 KiB formula, a run of 64 KiB or a
+/// kept string of 1 MiB would each be charged about nine tenths of what the law asks. Every name, value, formula, run and kept string the decoder charges by its length
+/// is charged this (`Budget::charge_text`); the figures of the elements cover what they build around it.
 #[must_use]
 pub const fn text_bytes(len: usize) -> u64 {
     // A `usize` is at most 64 bits on every target the workspace builds.
@@ -183,7 +154,7 @@ pub const fn text_bytes(len: usize) -> u64 {
 /// formula that is one string of 10 KiB keeps 20 KiB: the decoder charges them as text ([`text_bytes`]) beside the nodes of the tree. Never more than the text, and
 /// nothing for a formula whose text did not parse (its error holds no string). The walk keeps its own stack and does not recurse.
 #[must_use]
-pub fn tree_text_bytes(formula: &diacraft_formula::Formula) -> usize {
+pub(crate) fn tree_text_bytes(formula: &diacraft_formula::Formula) -> usize {
     use diacraft_formula::{Expr, Index, Qualifier, Segment};
     fn segments(path: &[Segment]) -> usize {
         path.iter()
@@ -241,13 +212,7 @@ pub const fn chunk(n: usize) -> usize {
     if c < 32 { 32 } else { c }
 }
 
-/// A node of the map that holds the cells of one place: eleven keys and eleven values, and a parent pointer and two counts (the standard library's layout),
-/// as the allocator hands it out. **A map allocates the whole leaf at its first cell**, so that a place with one cell costs what a place with eleven does.
-pub const CELLS_LEAF_BYTES: u64 =
-    chunk(((11 * (std::mem::size_of::<diacraft_doc::CellName>() + std::mem::size_of::<diacraft_doc::Cell>()) + 12).div_ceil(8)) * 8) as u64;
-/// An inner node of that map: a leaf and twelve edges.
-pub const CELLS_INNER_BYTES: u64 =
-/// What the law of the memory tests holds an allocation of `n` bytes to (`tests/it/model_memory.rs`): the bytes, an eighth of them for the
+/// What the law of the memory tests holds an allocation of `n` bytes to (`integration-tests/crates/sheetxml/it/model/vocab/model_memory.rs`): the bytes, an eighth of them for the
 /// size classes of the allocator the app ships with (mimalloc), and the most glibc adds to one (24), rounded up to 16. It is what [`chunk`] is to glibc alone.
 pub const fn law_bytes(n: usize) -> usize {
     n.saturating_add(n / 8).saturating_add(24).div_ceil(16).saturating_mul(16)
@@ -294,7 +259,5 @@ pub fn push_bytes(have: usize, size: usize) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-}
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/cost/tests.rs"]
+mod tests;

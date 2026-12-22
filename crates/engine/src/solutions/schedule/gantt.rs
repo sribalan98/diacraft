@@ -1,20 +1,28 @@
-//! The Gantt chart command (`gantt.chart`, S-R7) and the task commands (`gantt.task`, S-R8): a chart is the frame and the parts it holds, rebuilt whole from its
-//! **model** (the frame's options and the tasks' data) in one undo step.
+//! The Gantt chart command (`gantt.chart`, S-R7) and the task commands (`gantt.task`, S-R8): a chart is the frame and the
+//! parts it holds, rebuilt whole from its **model** (the frame's options and the tasks' data) in one undo step (`docs/commands/diagrams.md`).
 //!
-//! * Our rule: the frame's command builds, from the frame's top-left corner, data columns (ID, Task Name, Start, Finish, Duration) and a timescale column; a row for each task
-//!   with its number, four text entries (name, start, finish, duration) and its bar (a milestone for a task of no duration, `TimebarType` 2); a primary scale cell for each primary unit and a
-//!   secondary one for each secondary unit; and a non-working-time band over each run of days the working days leave out. Every part is on the layer Gantt, ties itself to its frame
-//!   (`User.GanttChart`, the frame's `ID`) and follows the frame by formula when it moves. The frame takes the size of the chart.
-//! * Our rule: a task is its bar's Shape Data (`Prop.Name`, `StartDate`, `EndDate`, `Duration`, `PercentComplete`, `OutlineLevel`, and its row number in `Prop.TaskID`);
-//!   the chart's options are the frame's `User` rows; a link is a Link lines shape holding the numbers of its two tasks (`User.FromTask`, `User.ToTask`), and lines that hold the same two
-//!   numbers are the one link. A command reads that model, changes it, and builds the chart again from it, so a saved and reopened chart takes every command as a new one does.
-//! * Our rule, S-R8: Link Tasks links each task to the next one named (finish to start: the later task starts the day after the earlier one finishes, keeping its duration,
-//!   and a task that follows the later one and would then start before it ends moves after it, and so on along the links);
-//!   Unlink Tasks takes away the links between the tasks named (from the menu: every link of the task); Outdent and Indent move a task one outline level up or down (never below 1, never
-//!   more than one below the task above); New Task adds a task after the one named (one day at the chart's start); Delete Task deletes the task, its row and its links; Scroll To Task,
-//!   Scroll to Start Date, Scroll to Finish Date and Scroll One Unit Left or Right move the timescale and keep its length.
-//! * Our rule: a chart holds at most [`MAX_TASKS`] tasks and [`MAX_SCALE_CELLS`] cells in a timescale row; a request past either is refused in words and nothing is written.
+//! The rules are the spec's project rows: what a build makes from the frame's top-left corner, the model (a task
+//! is its bar's Shape Data, the chart's options the frame's `User` rows, a link a Link lines shape holding the numbers of its two tasks, and lines
+//! that hold the same two numbers the one link), what each task command does to the model, and the caps: at most
+//! [`MAX_TASKS`] tasks and [`MAX_SCALE_CELLS`] cells in a timescale row, and a request past either is refused in words and nothing is written. A
+//! command reads the model, changes it and builds the chart again from it, so a saved and reopened chart takes every command as a new one does. Every
+//! part is on the layer Gantt and ties itself to its frame (`User.GanttChart`, the frame's `ID`), and the frame takes the size of the chart. A part's
+//! place is a number, so a part does not follow a moved frame.
 
+mod action;
+mod edit;
+mod layout;
+mod options;
+mod unit;
+
+pub(crate) use action::Action;
+pub(crate) use edit::apply;
+
+pub(crate) use options::Options;
+
+pub(crate) use unit::Unit;
+
+use layout::Layout;
 use std::collections::HashSet;
 
 use diacraft_doc::Document;
@@ -22,9 +30,10 @@ use diacraft_sort::SharedSort as _;
 use jiff::civil::Date;
 
 use super::dates;
-use super::parts::{self, Writes, prop, user};
+use super::parts::{self, PageRead, Writes, prop, user};
 use crate::draw::actions::Handler;
-use crate::draw::{self, Problem};
+use crate::draw::{self, Problem, protect};
+
 macro_rules! handler {
     ($name:ident, $word:literal, $action:expr) => {
         pub(crate) const $name: Handler = Handler {
@@ -52,33 +61,29 @@ handler!(SCROLL_TO_FINISH, "gantt_scroll_to_finish", Action::ScrollToFinish);
 handler!(SCROLL_LEFT, "gantt_scroll_left", Action::ScrollLeft);
 handler!(SCROLL_RIGHT, "gantt_scroll_right", Action::ScrollRight);
 
-
 /// The most tasks a chart holds.
-pub const MAX_TASKS: usize = 200;
+pub(crate) const MAX_TASKS: usize = 200;
 /// The most cells one row of a timescale holds.
-pub const MAX_SCALE_CELLS: usize = 400;
-    fn start_of(self, date: Date) -> Date {
-    fn next(self, date: Date) -> Option<Date> {
-    fn days(self) -> f64 {
+const MAX_SCALE_CELLS: usize = 400;
+
 // ---- the layout (inches) ---------------------------------------------------------------------------------------------------------------
 
 /// The data columns: name, width and what each row shows there.
 /// Their widths add up to 131.25 mm, so that the chart of the frame's drop (14 days of 6.3291 mm) is the 219.86 mm the frame's M5 records.
 const COLUMNS: [(&str, f64); 5] =
     [("ID", 12.7 / 25.4), ("Task Name", 50.8 / 25.4), ("Start", 22.86 / 25.4), ("Finish", 22.86 / 25.4), ("Duration", 22.0326 / 25.4)];
+
 /// The header band: 12.5 mm (the frame's `User.HeaderHeight`), the secondary row over the primary one.
 const HEADER: f64 = 12.5 / 25.4;
 /// A task row: 7.5 mm (the Row master's height).
 const ROW: f64 = 7.5 / 25.4;
+
 /// How far an outline level indents a task's name: 5.08 mm (the Text Entry's `User.TextSummaryIndent`).
 const INDENT_STEP: f64 = 5.08 / 25.4;
 
-fn data_width() -> f64 {
-    COLUMNS.iter().map(|(_, w)| w).sum()
-
 /// One task of the model.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Task {
+pub(crate) struct Task {
     pub name: String,
     pub start: Date,
     /// The last day of the task (its finish); the start for a milestone.
@@ -90,7 +95,7 @@ pub struct Task {
 
 /// A chart: its options, its tasks in order and its links (task places, from 0).
 #[derive(Clone, Debug, PartialEq)]
-pub struct Chart {
+pub(crate) struct Chart {
     pub options: Options,
     pub tasks: Vec<Task>,
     pub links: Vec<(usize, usize)>,
@@ -98,7 +103,7 @@ pub struct Chart {
 
 /// What a build made, for a command's answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Made {
+pub(crate) struct Made {
     pub frame: u32,
     pub tasks: usize,
     pub links: usize,
@@ -129,11 +134,9 @@ struct Builder<'a> {
     k: f64,
 }
 
-impl Builder<'_> {
-    /// Drops the part `master` with its middle at `(x, y)` inches from the frame's top-left (y downwards), sized `(w, h)`, tied to the frame and following it.
 /// The options a call gives over the ones the chart holds (the `gantt.chart` command and the dialog): each `None` keeps the chart's.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Change {
+pub(crate) struct Change {
     pub tasks: Option<usize>,
     pub start: Option<Date>,
     pub end: Option<Date>,
@@ -145,6 +148,9 @@ pub struct Change {
     pub duration: Option<Unit>,
 }
 
+#[expect(clippy::cast_precision_loss, reason = "task numbers, row and link indices are held to MAX_TASKS, exact in f64")]
+impl Builder<'_> {
+    /// Drops the part `master` centred `(x, y)` inches from the frame's top-left (y down), sized `(w, h)`, naming its frame without following it. → its `ID`.
     fn part(&mut self, master: &str, (x, y): (f64, f64), (w, h): (f64, f64)) -> Result<u32, Problem> {
         let k = self.k;
         let (at, (w, h)) = (self.place((x, y)), (w * k, h * k));
@@ -152,7 +158,7 @@ pub struct Change {
         self.above = id;
         self.made += 1;
         let f = self.frame;
-        // The places are numbers: an `.odg` holds no formula of one shape that reads another, so a part does not follow a moved frame (gap F131).
+        // The places are numbers: an `.odg` holds no formula of one shape that reads another, so a part does not follow a moved frame (gap F132).
         self.writes.direct(id, "PinX", parts::length(at.0));
         self.writes.direct(id, "PinY", parts::length(at.1));
         self.writes.direct(id, "Width", parts::length(w));
@@ -311,14 +317,6 @@ pub struct Change {
         Ok(())
     }
 }
-pub enum Action {
-    pub const ALL: [(&'static str, Action); 11] = [
-    pub fn of_word(word: &str) -> Option<Action> {
-        Action::ALL.iter().find(|(w, _)| *w == word).map(|(_, a)| *a)
-    }
-}
-
-}
 
 /// The days from `a` to `b`.
 fn days_between(a: Date, b: Date) -> i64 {
@@ -341,48 +339,37 @@ fn cells(unit: Unit, start: Date, end: Date) -> Result<Vec<(Date, Date)>, Proble
     Ok(out)
 }
 
-/// What a layout places: the x of a date in the timescale, from the frame's left.
-struct Layout {
-    start: Date,
-    per_day: f64,
-    scale_left: f64,
-    scale_width: f64,
-    height: f64,
-    fn of(chart: &Chart) -> Layout {
-    fn x(&self, date: Date) -> f64 {
-    fn width(&self) -> f64 {
-    fn row_y(k: usize) -> f64 {
-        HEADER + ROW * (k as f64 + 0.5)
-    }
-}
-
 // ---- reading the model -----------------------------------------------------------------------------------------------------------------
 
 /// The frame of the chart that `id` belongs to: itself, or the one its `User.GanttChart` names.
 pub(crate) fn frame_of(doc: &Document, page: u32, id: u32) -> Result<u32, Problem> {
-    if parts::master_id(doc, page, id) == Some("gantt.gantt-chart-frame") {
+    frame_in(&PageRead::new(doc, page), id)
+}
+
+fn frame_in(at: &PageRead<'_>, id: u32) -> Result<u32, Problem> {
+    if at.master_id(id) == Some("gantt.gantt-chart-frame") {
         return Ok(id);
     }
-    let frame = parts::number_of(doc, page, id, &user("GanttChart")).filter(|n| *n >= 1.0);
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "an ID is a whole number held below 2^32 just after")]
+    let frame = at.number_of(id, &user("GanttChart")).filter(|n| *n >= 1.0);
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "an ID is a whole number held below 2^32 just after")]
     let frame = frame.filter(|n| *n < f64::from(u32::MAX)).map(|n| n as u32);
     match frame {
-        Some(frame) if parts::master_id(doc, page, frame) == Some("gantt.gantt-chart-frame") => Ok(frame),
+        Some(frame) if at.master_id(frame) == Some("gantt.gantt-chart-frame") => Ok(frame),
         _ => Err(Problem::bad(format!("shape {id} is no part of a Gantt chart"))),
     }
 }
 
-fn date_cell(doc: &Document, page: u32, id: u32, addr: &diacraft_doc::CellAddr) -> Option<Date> {
-    parts::number_of(doc, page, id, addr).filter(|n| *n > 1.0).and_then(dates::date_of)
+fn date_cell(at: &PageRead<'_>, id: u32, addr: &diacraft_doc::CellAddr) -> Option<Date> {
+    at.number_of(id, addr).filter(|n| *n > 1.0).and_then(dates::date_of)
 }
 
 /// The options the frame holds, the defaults where it holds none.
-fn read_options(doc: &Document, page: u32, frame: u32, today: Date) -> Options {
+fn read_options(at: &PageRead<'_>, frame: u32, today: Date) -> Options {
     let d = Options::defaults(today);
-    let start = date_cell(doc, page, frame, &user("StartDate")).unwrap_or(d.start);
-    let end = date_cell(doc, page, frame, &user("EndDate")).filter(|e| *e > start).unwrap_or_else(|| dates::add_days(start, 14).unwrap_or(start));
-    let working = parts::text_of(doc, page, frame, &user("WorkingDays")).map_or(d.working, |(t, _)| working_days(&t).unwrap_or(d.working));
-    let number = |row: &str| parts::number_of(doc, page, frame, &user(row));
+    let start = date_cell(at, frame, &user("StartDate")).unwrap_or(d.start);
+    let end = date_cell(at, frame, &user("EndDate")).filter(|e| *e > start).unwrap_or_else(|| dates::add_days(start, 14).unwrap_or(start));
+    let working = at.text_of(frame, &user("WorkingDays")).map_or(d.working, |(t, _)| working_days(&t).unwrap_or(d.working));
+    let number = |row: &str| at.number_of(frame, &user(row));
     Options {
         start,
         end,
@@ -396,7 +383,7 @@ fn read_options(doc: &Document, page: u32, frame: u32, today: Date) -> Options {
 }
 
 /// The working days of `User.WorkingDays` (`0;1;1;1;1;1;0`, Sunday first): Monday to Sunday.
-pub fn working_days(text: &str) -> Option<[bool; 7]> {
+fn working_days(text: &str) -> Option<[bool; 7]> {
     let flags: Vec<bool> = text.split(';').map(str::trim).filter(|t| !t.is_empty()).map(|t| t != "0").collect();
     let sunday_first: [bool; 7] = flags.get(..7)?.try_into().ok()?;
     let mut out = [false; 7];
@@ -419,32 +406,36 @@ fn working_text(working: &[bool; 7]) -> String {
 }
 
 /// The parts of the chart `frame`, by master: `(ID, master id)`.
-fn chart_parts(doc: &Document, page: u32, frame: u32) -> Vec<(u32, &'static str)> {
-    parts::tied(doc, page, "GanttChart", frame).into_iter().filter_map(|id| parts::master_id(doc, page, id).map(|m| (id, m))).collect()
+fn chart_parts(at: &PageRead<'_>, frame: u32) -> Vec<(u32, &'static str)> {
+    at.tied("GanttChart", frame).into_iter().filter_map(|id| at.master_id(id).map(|m| (id, m))).collect()
 }
 
 /// The model of the chart `frame`: its options, its tasks in the order of their numbers, and its links.
-pub(crate) fn read(doc: &Document, page: u32, frame: u32, today: Date) -> Chart {
-    let options = read_options(doc, page, frame, today);
-    let found = chart_parts(doc, page, frame);
-    let mut bars: Vec<(f64, Task)> = found
-        .iter()
-        .filter(|(_, m)| matches!(*m, "gantt.task-bar" | "gantt.milestone"))
+#[expect(clippy::cast_precision_loss, reason = "a chart holds at most MAX_TASKS tasks, so the count is exact in f64")]
+fn read(at: &PageRead<'_>, frame: u32, today: Date) -> Result<Chart, Problem> {
+    let options = read_options(at, frame, today);
+    let found = chart_parts(at, frame);
+    let bars_found: Vec<(u32, &'static str)> = found.iter().copied().filter(|(_, m)| matches!(*m, "gantt.task-bar" | "gantt.milestone")).collect();
+    if bars_found.len() > MAX_TASKS {
+        return Err(Problem::bad(format!("a Gantt chart holds at most {MAX_TASKS} tasks, and {} were asked", bars_found.len())));
+    }
+    let mut bars: Vec<(f64, Task)> = bars_found
+        .into_iter()
         .map(|(id, m)| {
-            let start = date_cell(doc, page, *id, &prop("StartDate")).unwrap_or(options.start);
-            let finish = date_cell(doc, page, *id, &prop("EndDate")).filter(|f| *f >= start).unwrap_or(start);
-            let level = parts::number_of(doc, page, *id, &prop("OutlineLevel")).unwrap_or(1.0).clamp(1.0, 64.0);
+            let start = date_cell(at, id, &prop("StartDate")).unwrap_or(options.start);
+            let finish = date_cell(at, id, &prop("EndDate")).filter(|f| *f >= start).unwrap_or(start);
+            let level = at.number_of(id, &prop("OutlineLevel")).unwrap_or(1.0).clamp(1.0, 64.0);
             let task = Task {
-                name: parts::text_of(doc, page, *id, &prop("Name")).map(|(t, _)| t).unwrap_or_default(),
+                name: at.text_of(id, &prop("Name")).map(|(t, _)| t).unwrap_or_default(),
                 start,
                 finish,
                 // A task of no duration is a milestone (S-R8): a bar whose `Prop.Duration` a person set to 0 becomes one when the chart is built again.
-                milestone: *m == "gantt.milestone" || no_duration(doc, page, *id),
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "held to 1 to 64 just above")]
+                milestone: m == "gantt.milestone" || no_duration(at, id),
+                #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "held to 1 to 64 just above")]
                 level: level as u32,
-                done: parts::number_of(doc, page, *id, &prop("PercentComplete")).unwrap_or(0.0).clamp(0.0, 100.0),
+                done: at.number_of(id, &prop("PercentComplete")).unwrap_or(0.0).clamp(0.0, 100.0),
             };
-            (parts::number_of(doc, page, *id, &prop("TaskID")).unwrap_or(f64::MAX), task)
+            (at.number_of(id, &prop("TaskID")).unwrap_or(f64::MAX), task)
         })
         .collect();
     bars.shared_sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -456,21 +447,24 @@ pub(crate) fn read(doc: &Document, page: u32, frame: u32, today: Date) -> Chart 
         .filter(|(_, m)| *m == "gantt.link-lines")
         .filter_map(|(id, _)| {
             let place = |row: &str| -> Option<usize> {
-                let n = parts::number_of(doc, page, *id, &user(row))?;
-                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a task's number is held to the tasks just after")]
-                let k = (n.round() as i64 - 1).max(0) as usize;
-                (n >= 1.0 && k < count).then_some(k)
+                let n = at.number_of(*id, &user(row))?;
+                if n < 1.0 || n > count as f64 {
+                    return None;
+                }
+                #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a task's number is held to the tasks just before")]
+                let k = (n.round() as usize).saturating_sub(1);
+                Some(k)
             };
             Some((place("FromTask")?, place("ToTask")?))
         })
         .filter(|link| taken.insert(*link))
         .collect();
-    Chart { options, tasks: bars.into_iter().map(|(_, t)| t).collect(), links }
+    Ok(Chart { options, tasks: bars.into_iter().map(|(_, t)| t).collect(), links })
 }
 
 /// Whether the bar `id`'s `Prop.Duration` says no time at all (`0`, `0d`, `0 w`).
-fn no_duration(doc: &Document, page: u32, id: u32) -> bool {
-    parts::text_of(doc, page, id, &prop("Duration")).is_some_and(|(text, _)| {
+fn no_duration(at: &PageRead<'_>, id: u32) -> bool {
+    at.text_of(id, &prop("Duration")).is_some_and(|(text, _)| {
         let figure: String = text.trim().chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
         figure.parse::<f64>().is_ok_and(|n| n == 0.0)
     })
@@ -482,7 +476,7 @@ fn default_task(k: usize, start: Date) -> Task {
 }
 
 /// A new chart of `tasks` default tasks with the options `options`.
-pub fn new_chart(options: Options, tasks: usize) -> Result<Chart, Problem> {
+fn new_chart(options: Options, tasks: usize) -> Result<Chart, Problem> {
     if tasks > MAX_TASKS {
         return Err(Problem::bad(format!("a Gantt chart holds at most {MAX_TASKS} tasks, and {tasks} were asked")));
     }
@@ -498,6 +492,7 @@ fn date_words(date: Date) -> String {
 }
 
 /// The duration of a task in the chart's unit: `3d`, `1w`, `0d` for a milestone.
+#[expect(clippy::cast_precision_loss, reason = "a date span is within jiff's years, exact in f64")]
 fn duration_words(task: &Task, unit: Unit) -> String {
     let days = if task.milestone { 0 } else { days_between(task.start, task.finish) + 1 };
     match unit {
@@ -591,30 +586,31 @@ fn frame_corner(doc: &Document, page: u32, frame: u32) -> Result<(f64, f64), Pro
 }
 
 /// The place (from 0) of the task the shape `id` stands for: a bar's `Prop.TaskID`, a row's or a text entry's `User.Task`; `None` for the frame, a column or a scale cell.
-fn task_of(doc: &Document, page: u32, id: u32) -> Option<usize> {
-    let n = parts::number_of(doc, page, id, &prop("TaskID"))
-        .filter(|n| *n >= 1.0)
-        .or_else(|| parts::number_of(doc, page, id, &user("Task")).filter(|n| *n >= 1.0))?;
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a task's number is at least 1 and held to the tasks by the caller")]
+fn task_in(at: &PageRead<'_>, id: u32) -> Option<usize> {
+    let n = at.number_of(id, &prop("TaskID")).filter(|n| *n >= 1.0).or_else(|| at.number_of(id, &user("Task")).filter(|n| *n >= 1.0))?;
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a task's number is at least 1 and held to the tasks by the caller")]
     let k = (n.round() as usize).saturating_sub(1);
     Some(k)
-}
 }
 
 /// Runs the task command `action` on the chart of the shapes `ids` of `page` and builds it again. → what it made.
 pub(crate) fn run(doc: &mut Document, page: u32, ids: &[u32], action: Action, today: Date, above: u32) -> Result<Made, Problem> {
     let first = *ids.first().ok_or_else(|| Problem::bad("name the shapes of a Gantt chart: `ids`"))?;
-    let frame = frame_of(doc, page, first)?;
+    let (frame, tasks, mut chart) = {
+        let at = PageRead::new(doc, page);
+        let frame = frame_in(&at, first)?;
         let mut tasks = Vec::with_capacity(ids.len());
         for id in ids {
-        if frame_of(doc, page, *id)? != frame {
+            if frame_in(&at, *id)? != frame {
                 return Err(Problem::bad("the shapes named are parts of more than one Gantt chart"));
             }
-        if let Some(k) = task_of(doc, page, *id) {
+            if let Some(k) = task_in(&at, *id) {
                 tasks.push(k);
             }
         }
-    let mut chart = read(doc, page, frame, today);
+        let chart = read(&at, frame, today)?;
+        (frame, tasks, chart)
+    };
     if let Some(k) = tasks.iter().find(|k| **k >= chart.tasks.len()) {
         return Err(Problem::bad(format!("the chart has no task {}", k + 1)));
     }
@@ -625,20 +621,25 @@ pub(crate) fn run(doc: &mut Document, page: u32, ids: &[u32], action: Action, to
 /// The menu's handler for `action` on the shape `id`: Link Tasks links the task above to this one, Unlink Tasks takes this task's links away, and the rest work on this task (or on the chart
 /// for a frame or a scale cell).
 fn from_menu(doc: &mut Document, page: u32, id: u32, action: Action) -> Result<(), Problem> {
-    let ids = match (action, task_of(doc, page, id)) {
+    let ids = {
+        let at = PageRead::new(doc, page);
+        match (action, task_in(&at, id)) {
             (Action::Link, Some(k)) => {
-            let frame = frame_of(doc, page, id)?;
+                let frame = frame_in(&at, id)?;
                 let above = k.checked_sub(1).ok_or_else(|| Problem::bad("the first task has no task above it to link from"))?;
-            let bar = parts::tied(doc, page, "GanttChart", frame)
-                .into_iter()
-                .find(|b| {
-                    matches!(parts::master_id(doc, page, *b), Some("gantt.task-bar" | "gantt.milestone")) && task_of(doc, page, *b) == Some(above)
-                })
+                let bar = at
+                    .tied("GanttChart", frame)
+                    .into_iter()
+                    .find(|b| matches!(at.master_id(*b), Some("gantt.task-bar" | "gantt.milestone")) && task_in(&at, *b) == Some(above))
                     .ok_or_else(|| Problem::bad("the task above has no bar"))?;
                 vec![bar, id]
             }
             _ => vec![id],
+        }
     };
+    let frame = frame_of(doc, page, id)?;
+    let old = parts::tied(doc, page, "GanttChart", frame);
+    protect::refuse_deleting_locked(doc, page, &old)?;
     // A handler runs with no clock: a chart that holds no dates yet takes the epoch's day, which a built chart never needs.
     let today = dates::date_of(1.0).unwrap_or(Date::constant(1900, 1, 1));
     run(doc, page, &ids, action, today, 0).map(|_| ())
@@ -646,15 +647,22 @@ fn from_menu(doc: &mut Document, page: u32, id: u32, action: Action) -> Result<(
 
 /// The params of `gantt.chart` that hold what the chart of `frame` holds now: 5 tasks for a frame with no chart.
 pub(crate) fn settings(doc: &Document, page: u32, frame: u32, today: Date) -> serde_json::Value {
-    let held = !parts::tied(doc, page, "GanttChart", frame).is_empty();
-    let chart = read(doc, page, frame, today);
-    let o = &chart.options;
+    let at = PageRead::new(doc, page);
+    let held = !at.tied("GanttChart", frame).is_empty();
+    let (options, tasks) = match read(&at, frame, today) {
+        Ok(chart) => (chart.options, chart.tasks.len()),
+        Err(_) => (
+            read_options(&at, frame, today),
+            chart_parts(&at, frame).iter().filter(|(_, m)| matches!(*m, "gantt.task-bar" | "gantt.milestone")).count(),
+        ),
+    };
+    let o = &options;
     let days: Vec<String> =
         dates::WEEKDAY_ITEMS.iter().zip(o.working.iter()).filter(|(_, on)| **on).map(|(day, _)| day.to_ascii_lowercase()).collect();
     serde_json::json!({
         "id": frame,
         "page": page,
-        "tasks": if held { chart.tasks.len() } else { 5 },
+        "tasks": if held { tasks } else { 5 },
         "start": dates::iso(o.start),
         "finish": dates::iso(o.end),
         "working_days": days,
@@ -669,11 +677,15 @@ pub(crate) fn settings(doc: &Document, page: u32, frame: u32, today: Date) -> se
 /// Builds the chart of the frame `frame` with the options `change` gives over what it holds: a frame with no chart yet makes the number of tasks asked (5 by default); one with a chart keeps
 /// its tasks, adding default ones or taking the last ones away to make the number asked.
 pub(crate) fn chart(doc: &mut Document, page: u32, frame: u32, change: &Change, today: Date, above: u32) -> Result<Made, Problem> {
-    if parts::master_id(doc, page, frame) != Some("gantt.gantt-chart-frame") {
+    let (held, mut chart) = {
+        let at = PageRead::new(doc, page);
+        if at.master_id(frame) != Some("gantt.gantt-chart-frame") {
             return Err(Problem::bad(format!("shape {frame} is no Gantt Chart frame")));
         }
-    let held = !parts::tied(doc, page, "GanttChart", frame).is_empty();
-    let mut chart = if held { read(doc, page, frame, today) } else { new_chart(Options::defaults(today), 0)? };
+        let held = !at.tied("GanttChart", frame).is_empty();
+        let chart = if held { read(&at, frame, today)? } else { new_chart(Options::defaults(today), 0)? };
+        (held, chart)
+    };
     let o = &mut chart.options;
     o.start = change.start.unwrap_or(o.start);
     o.end = change.end.unwrap_or(if change.start.is_some() && !held { dates::add_days(o.start, 14).unwrap_or(o.start) } else { o.end });
@@ -698,5 +710,5 @@ pub(crate) fn chart(doc: &mut Document, page: u32, frame: u32, change: &Change, 
 }
 
 #[cfg(test)]
-mod link_tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/schedule/gantt/link_tests.rs"]
+mod link_tests;

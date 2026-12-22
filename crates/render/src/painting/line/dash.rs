@@ -1,23 +1,22 @@
 //! Line patterns, caps and joins.
 //!
-//! **A dash is a multiple of the line's weight.** The pattern's marks and gaps are whole numbers of weights, so a 3-point line
-//! dashes three times as long as a 1-point one, on paper, whatever the drawing's scale. A renderer that keeps the lengths in points draws
-//! every weight's dashes alike.
-//!
-//! **A line thinner than its target can show** is drawn at the narrowest width the target has, and its dashes stay in units of its own
-//! weight ([`Widths`]).
-//!
-//! **A thin straight run along the pixel grid is centred on a row or a column of pixels** on screen ([`on_pixel_middles`]):
-//! the target app's screen draws lines of up to 1.32 pixels that way and one of 1.67 where it falls, at 96 and at 120
-//! dots to the inch. A PNG, SVG or PDF export keeps the line at its paper coordinates.
-//!
-//! **A compound line** (`CompoundType` 1 to 4: two or three bands sharing the weight) is drawn as a stroke for each band, along the path offset to the band's side of it
-//! ([`bands`], [`offset_path`]).
+//! **A dash is a multiple of the line's weight**, so a 3-point line dashes three times as long as a 1-point one, on paper, whatever
+//! the drawing's scale; a renderer that keeps the lengths in points draws every weight's dashes alike. A line thinner than its target can
+//! show is drawn at the narrowest width the target has, its dashes still in units of its weight ([`Widths`]). On screen a
+//! thin straight run along the pixel grid is centred on a row or a column of pixels ([`on_pixel_middles`], [`SNAP_MAX_PX`]); an export keeps
+//! the line at its paper coordinates. A compound line (`CompoundType` 1 to 4: two or three bands sharing the weight) is a
+//! stroke for each band, along the path offset to the band's side ([`bands`], [`offset_path`]).
+
+mod piece;
+mod widths;
+
+use piece::Piece;
+pub(crate) use widths::Widths;
 
 use kurbo::{Affine, BezPath, Cap, CubicBez, Join, PathEl, Point, QuadBez, Stroke, Vec2};
 
-use crate::dash_styles::DashStyle;
-use crate::limits::{MAX_DASHES, MIN_DASH_PERIOD_PX};
+use crate::frames::limits::{MAX_DASHES, MIN_DASH_PERIOD_PX};
+use crate::painting::line::dash_styles::DashStyle;
 
 /// The mitre limit: the length of a mitre over the weight, past which a corner is bevelled. Files give 3 on every stroke.
 pub(crate) const MITRE_LIMIT: f64 = 3.0;
@@ -365,17 +364,6 @@ pub(crate) fn offset_work(path: &BezPath, bands: usize) -> u64 {
     once.saturating_mul(u64::try_from(bands).unwrap_or(u64::MAX))
 }
 
-/// A piece of an offset path: a line between two points, or a curve with the elements that draw it.
-enum Piece {
-    fn start(&self) -> Point {
-    fn end(&self) -> Point {
-        match self {
-            Piece::Line { b, .. } => *b,
-            Piece::Curve { end, .. } => *end,
-        }
-    }
-}
-
 /// The left of `direction` (a vector of any length but 0), `d` long.
 fn left_of(direction: Vec2, d: f64) -> Vec2 {
     let length = direction.hypot();
@@ -547,6 +535,9 @@ pub(crate) fn offset_path(path: &BezPath, d: f64, tolerance: f64) -> BezPath {
 /// The marks and gaps of `LinePattern` `number` in line weights, alternating mark, gap; `None` for a number the table does not hold.
 #[must_use]
 pub fn line_pattern_lengths(number: i64) -> Option<&'static [f64]> {
-#[cfg(test)]
-mod tests {
+    pattern_list(number)
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/painting/line/dash/tests.rs"]
+mod tests;

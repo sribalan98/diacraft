@@ -1,20 +1,18 @@
 //! Which namespace an element is in, so that an element of another vocabulary is never read as a VSDX one.
 //!
-//! `opc`'s tree keeps names as written (`x:note`) and resolves no namespace. A reader that matched by local name would take a third
-//! party's `<x:Shape xmlns:x="urn:z">` for a shape (shows foreign elements among a shape's children). So
-//! the reader keeps a [`Scope`]: the default namespace and the prefixes in force, each element's own `xmlns` declarations applied
-//! when it is entered. An element is **VSDX's** when its namespace is either of the two the specs name (
-//! `2012/main`, which every sample uses, and `2011/1/core`, which Microsoft's documents state) or **none at all**: a part with no
-//! default namespace is read as VSDX's, which is more than the specs ask (a labelled choice: a hand-written part is read, and the
-//! report counts such parts).
-//!
-//! **The scope is `diacraft-sheetxml`'s**: the walk of the frames and its cost bound (a prefix is answered from the nearest frame up,
-//! and the answer kept in the frame the question was asked of) are written there, since the sheet codec asks the same question of every cell
-//! and section. What is this crate's is the [`VsdxVocabulary`], which says which namespaces are VSDX's, and [`ScopeExt`], which names the
-//! namespace of an element as an [`Ns`] and finds a relationship id.
+//! `opc`'s tree keeps names as written (`x:note`) and resolves no namespace, and a reader that matched by local name would take a third party's
+//! `<x:Shape xmlns:x="urn:z">` for a shape (shows foreign elements among a shape's children). So the reader keeps a [`Scope`]:
+//! the default namespace and the prefixes in force, each element's own `xmlns` declarations applied when it is entered. An element is **VSDX's** when its
+//! namespace is either of the two the specs name ([`NS_2012`] and [`NS_2011`]) or **none at all**: a part with no default
+//! namespace is read as VSDX's, which is more than the specs ask (a labelled choice: a hand-written part is read, and the report counts such parts). The walk
+//! of the scope's frames and its cost bound are `diacraft-sheetxml`'s, since the sheet codec asks the same question of every cell and section; this crate's
+//! are [`VsdxVocabulary`], which says which namespaces are VSDX's, and [`ScopeExt`], which names an element's namespace as an [`Ns`] and finds a relationship id.
+
+mod vsdx_vocabulary;
+
+pub(crate) use vsdx_vocabulary::VsdxVocabulary;
 
 use diacraft_opc::xml::El;
-use diacraft_sheetxml::Vocabulary;
 
 /// The namespace every sample uses.
 pub(crate) const NS_2012: &str = "http://schemas.microsoft.com/office/visio/2012/main"; // brand-ok: a namespace the format defines
@@ -83,8 +81,9 @@ impl ScopeExt for Scope {
     fn is_rel_id_attr(&self, name: &str) -> bool {
         self.is_attr_in(name, "id", NS_REL)
     }
+}
+
 /// The vocabulary a namespace URI names.
 pub(crate) fn ns_of_uri(uri: &str) -> Ns {
     Ns::of(Some(uri))
-}
 }

@@ -1,31 +1,32 @@
 //! My Shapes: the stencil files a person keeps for themselves, and the store behind them (to -3).
 //!
-//! **A store behind one trait.** [`MyShapesStore`] lists, reads and writes stencil files by a plain name ([`MyShapesName`]: at most 128 bytes, no folder separator, no control
-//! character, ending in `.diacraft-stencil`, `.vssx` or `.vssm`). The desktop store is a folder ([`DesktopStore`], written through `craft-atomic`), the memory store serves tests and every
-//! run with no profile ([`MemoryStore`]), and the browser's is `localStorage` (`apps/diacraft-web`). The engine holds the store the program gives its session; the command line and the MCP
-//! server open the desktop one by the same rules as the window.
+//! [`MyShapesStore`] lists, reads and writes stencil files by a plain name ([`MyShapesName`]), checked by [`MyShapesName::parse`] before it
+//! reaches a path. The desktop store is a folder ([`DesktopStore`], written through `craft-atomic`), the memory store serves tests and every
+//! run with no profile ([`MemoryStore`]), and the browser's is `localStorage` (`apps/diacraft-web`). The engine holds the store the program
+//! gives its session; the command line and the MCP server open the desktop one by the same rules as the window.
 //!
-//! **Where the folder is** ([`my_shapes_dir`]) is a pure function beside `recent_dir`: no folder under `DIACRAFT_NO_PREFS`, an empty `DIACRAFT_CONFIG_DIR` and a profile in
-//! memory; `<config folder>/My Shapes` where the settings are of the person's choosing (`DIACRAFT_CONFIG_DIR`, portable mode); else the platform's Documents folder, `DiaCraft/My Shapes`.
-//! The folder is made when a stencil is first saved there. **Hostile input**: a name is checked by [`MyShapesName::parse`] before it reaches a path, a read never goes past the limit it
-//! is given, and a listing looks at a bounded number of entries.
+//! [`my_shapes_dir`] is a pure function beside `recent_dir`: no folder with no profile, `<config folder>/My Shapes` where the
+//! settings are of the person's choosing, else `DiaCraft/My Shapes` in Documents. The folder is made when a stencil is first saved there. A
+//! read never goes past the limit it is given, and a listing looks at a bounded number of entries.
 
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop;
 #[cfg(not(target_arch = "wasm32"))]
 mod folder;
+mod kept_in;
 mod memory;
 mod name;
-
-use std::cmp::Ordering;
-use std::fmt;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop::{DesktopStore, MyShapesOptions, MyShapesReport, open_desktop, open_from_env};
 #[cfg(not(target_arch = "wasm32"))]
 pub use folder::{MyShapesPlace, MyShapesRule, my_shapes_dir};
+pub use kept_in::KeptIn;
 pub use memory::{MEMORY_FILE_BYTES, MEMORY_FILES, MemoryStore};
 pub use name::{DEFAULT_TYPE, FOLDER_NAME, MAX_NAME_BYTES, MyShapesName, NAME_WORDS, NameError, TYPES};
+
+use std::cmp::Ordering;
+use std::fmt;
 
 /// The most files of My Shapes any store keeps in its listing.
 pub const MAX_LISTED: usize = 4_096;
@@ -105,4 +106,5 @@ pub fn order(files: &mut [MyShapesFile]) {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/prefs/src/my_shapes/tests.rs"]
 mod tests;

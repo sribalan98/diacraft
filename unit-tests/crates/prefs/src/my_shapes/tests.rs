@@ -9,6 +9,7 @@ fn file(text: &str, bytes: u64) -> MyShapesFile {
 }
 
 proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig { failure_persistence: Some(Box::new(proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"))), ..proptest::prelude::ProptestConfig::default() })]
     #[test]
     fn a_name_that_passes_holds_no_separator_no_control_character_and_no_dots_pair(text in ".{0,160}") {
         if let Ok(name) = MyShapesName::parse(&text) {

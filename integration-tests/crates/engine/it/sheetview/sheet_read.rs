@@ -1,7 +1,6 @@
 //! Reading a sheet: `sheet.read`, `sheet.cell`, `sheet.sections` and `sheet.evaluate`, and the `sheetview` module under them.
 //!
-//! The spec is (for the order and the sections, for the texts of values) and the design of
-//! the window (section 6 for the budgets and 7.1 to 7.3 for the commands). A cost is held to a count,
+//! The spec is (for the order and the sections, for the texts of values). A cost is held to a count,
 //! never to a time.
 
 use diacraft_doc::{Cell, CellAddr, Document, FormulaSlot, Owner, Resolver, RowKey, ShapeRef, ShapeType, SheetRef, Value as Held};
@@ -87,7 +86,7 @@ fn id_of(answer: &Value) -> u32 {
 
 // ---- a shape's sheet ----------------------------------------------------------------------------------------------------------
 
-/// Of the inventory: a dropped Process shape's sheet lists Shape Transform first, with the cells in the order the window lays them out, `PinX` its own
+/// V3 of the inventory: a dropped Process shape's sheet lists Shape Transform first, with the cells in the order the window lays them out, `PinX` its own
 /// and `Width` its master's, until it is resized.
 #[test]
 fn a_dropped_process_shapes_sheet_lists_shape_transform_first_with_pinx_local_and_width_inherited_until_it_is_resized() {
@@ -483,7 +482,7 @@ fn an_answer_stops_at_eight_mebibytes_of_text_and_says_there_is_more() {
     assert_eq!(sheetview::MAX_ANSWER_BYTES, 8 * 1024 * 1024);
 }
 
-/// An outline lists at most the lines it is given (design 6: 1,000,000 by default, here 400): a section past it lists the rows that fit and a note, and a section after it
+/// An outline lists at most the lines it is given (1,000,000 by default, here 400): a section past it lists the rows that fit and a note, and a section after it
 /// lists none, says how many it holds and is not merged.
 #[test]
 fn an_outline_past_its_budget_lists_the_rows_that_fit_with_a_note_and_leaves_later_sections_unmerged() {

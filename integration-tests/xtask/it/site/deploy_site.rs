@@ -85,6 +85,8 @@ impl Tools {
         }
         command.output().unwrap()
     }
+}
+
 fn read(rel: &str) -> String {
     std::fs::read_to_string(xtask::root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
@@ -322,8 +324,6 @@ fn sha256(path: &std::path::Path) -> String {
     use sha2::{Digest, Sha256};
     let digest = Sha256::digest(std::fs::read(path).unwrap());
     digest.iter().map(|b| format!("{b:02x}")).collect()
-}
-
 }
 
 fn say(out: &std::process::Output) -> String {

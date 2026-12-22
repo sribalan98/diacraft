@@ -1,51 +1,37 @@
-//! Parts parsed ahead of the read's turn for them, on threads of their own.
+//! Parts parsed ahead of the read's turn for them, on threads of their own: the parse of a page or a master part into its tree, the figures of the
+//! tree, and the drop of the tree when the read has done with it.
 //!
-//! **What is done ahead is the parse of a page or a master part into its tree, the figures of the tree, and the drop of the tree when the read has done with it**: a pure function of the
-//! part's bytes, which on a drawing of many pages is about half of what a read costs (a profile of 250 pages, 76,000 shapes: parse 31 percent, the tree's figures 6, the drop 15). The model
-//! is built from the trees by the read, **one part after another on the thread that calls it, charging the budgets in the order of the file, as the single-threaded read does**; that part
-//! cannot be done on threads without changing what a budget charges (the table of what is shared charges a unit by what was read before it, and enters it only when the budget has the bytes of its
-//! entry), so it stays the read's. What a read does with a tree it has been given is what it does with one it parsed itself.
-//!
-//! **What makes the answer the same at any count of threads.**
-//!
-//! * A tree is taken only if it is *the tree the read would have parsed*. The read asks the budget for the limits of the parse as it always did (`Reader::xml_limits_settled`: a part that the memory
-//!   left does not hold is refused there, with the same words) and takes the tree parsed ahead when it made no more items than those limits allow (`parse_measured` counts them as the limit does; a
-//!   limit only ever ends a parse, so a tree within it is the tree a parse within it makes). A part whose parse ahead was refused for any reason, or made more items, is parsed by the read itself,
-//!   within its limits, which is the single-threaded read: **the error is the one that read gives**.
-//! * A part that was not parsed yet when the read came for it is parsed by the read (`Taken::Not`): no thread is waited for to start.
-//! * A thread that fails (a panic in a parse) is an error in words (`VsdxError::Worker`) and never a panic of the read.
-//!
-//! **What makes the memory never more than the budget.** The budget is paid out for no memory that is still held:
-//!
-//! * The memory of a tree held ahead is **set aside from the budget** (`SheetReader::set_aside`: not charged, so no figure of the report moves, and not paid out) at the dearest the parse of its
-//!   part can make it, **before the part is asked for**, and the parse is bounded to it (`max_nodes`, at the dearest price of an item). The work ahead is held to a quarter of what the budget has
-//!   left, so that at the edge of the budget it is none.
-//! * **What is set aside goes back to the budget only when the memory it stands for is gone.** A tree the read takes is charged by its real size in the place of its set-aside, in one step. A tree
-//!   the read has done with and gives to a thread to drop is *given back as a charge* only as the report counts it, and **its bytes stay set aside until the thread has dropped it**
-//!   (`SheetReader::give_bytes_later`). A charge that the rest of the budget cannot pay, a parse of the read's own that the memory in flight could make too small, and the end of the parts of an index
-//!   **end the work first**: [`Ahead::drain`] waits for every thread to finish its part and drops every tree that was made and not taken, and only then are the bytes set aside paid out
-//!   (`SheetReader::settle_lookahead`). So the memory a read holds, the trees in flight included, is never more than its budget, whatever it abandons (a refusal, a cancel, rows that name parts it
-//!   does not read), and a read that does no work ahead and one that does refuse the same charge, in the same words.
-//!
-//! Nothing here is made on the web or when one thread is asked for, and a thread that cannot be made is a thread that is not there: the parts wait and the read parses them.
+//! The read builds the model from the trees one part after another on its own thread, charging the budgets in the order of the file, so a read is the
+//! same document, report and refusal at any count of threads (`docs/architecture.md`, "Threads of an open"). [`Ahead`] says what keeps the answer the
+//! same and the memory within the budget. Nothing here is made on the web or when one thread is asked for, and a thread that cannot be made is a thread
+//! that is not there: the parts wait and the read parses them.
+
+mod closer;
+mod hook;
+mod lookahead;
+
+pub(crate) use closer::Closer;
+pub(crate) use hook::Hook;
+pub(crate) use lookahead::Lookahead;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use diacraft_container::Work;
 use diacraft_opc::xml::{El, Node, XmlLimits};
-use diacraft_sheetxml::LookaheadHook;
 
 use crate::ns::{Scope, ScopeExt};
-use crate::reader::{Reader, RelMap};
-use crate::unheld::TreeFigures;
+use crate::read::reader::{Reader, RelMap};
+use crate::read::unheld::TreeFigures;
+
 /// The most the trees waiting to be dropped may hold between them: they are the memory of parts that are read already.
 const DROP_WINDOW_BYTES: u64 = 64 * 1024 * 1024;
 
 /// A tree that holds less than this is dropped by the read: handing it over costs more than dropping it.
 const DROP_MIN_BYTES: u64 = 256 * 1024;
 
+// ------------------------------------------------------------------------------------------------------------------------------ the read's side
 
 /// The smallest part worth asking a thread for (the bytes of its XML): a smaller one is parsed in less time than it takes to hand over.
 const AHEAD_MIN_BYTES: usize = 16 * 1024;
@@ -55,14 +41,6 @@ const PLAN_MOST: usize = 4096;
 
 /// The most that is set aside from the budget for the trees in flight, whatever the budget has: 512 MiB.
 const SET_ASIDE_MOST: u64 = 512 * 1024 * 1024;
-    ahead: Arc<Ahead>,
-    plan: VecDeque<(String, &'p [u8])>,
-    reserved: HashMap<String, u64>,
-    /// The most parts in flight at once.
-    window: usize,
-    /// The work ahead is over: the budget took back what it set aside, so the memory left is not to be spent on trees that are not wanted yet.
-    stopped: bool,
-    fn stop(&mut self) {
 
 /// A part parsed ahead: its tree, the items the parse counted against its limit, and the figures of the tree.
 pub(crate) struct Fetched {
@@ -114,7 +92,34 @@ struct State {
     closing: bool,
 }
 
-/// The parts being parsed ahead, shared by the read and the threads. See the module documentation.
+/// The parts being parsed ahead, shared by the read and the threads. What is done ahead is a pure function of the part's bytes, which on a drawing of many pages
+/// is about half of what a read costs (a profile of 250 pages, 76,000 shapes: parse 31 percent, the tree's figures 6, the drop 15). The model is built from the
+/// trees by the read, one part after another on its own thread, charging the budgets in the order of the file; that part cannot be done on threads without
+/// changing what a budget charges (the table of what is shared charges a unit by what was read before it, and enters it only when the budget has the bytes of its
+/// entry). What a read does with a tree it has been given is what it does with one it parsed itself.
+///
+/// **What makes the answer the same at any count of threads.**
+///
+/// * A tree is taken only if it is *the tree the read would have parsed*. The read asks the budget for the limits of the parse as it always did
+///   (`Reader::xml_limits_settled`: a part that the memory left does not hold is refused there, with the same words) and takes the tree parsed ahead when it made
+///   no more items than those limits allow (`parse_measured` counts them as the limit does; a limit only ever ends a parse, so a tree within it is the tree a parse
+///   within it makes). A part whose parse ahead was refused for any reason, or made more items, is parsed by the read itself, within its limits, which is the
+///   single-threaded read: **the error is the one that read gives**.
+/// * A part that was not parsed yet when the read came for it is parsed by the read ([`Taken::Not`]): no thread is waited for to start.
+/// * A thread that fails (a panic in a parse) is an error in words (`VsdxError::Worker`) and never a panic of the read.
+///
+/// **What makes the memory never more than the budget.** The budget is paid out for no memory that is still held:
+///
+/// * The memory of a tree held ahead is **set aside from the budget** (`SheetReader::set_aside`: not charged, so no figure of the report moves, and not paid out)
+///   at the dearest the parse of its part can make it, **before the part is asked for**, and the parse is bounded to it (`max_nodes`, at the dearest price of an
+///   item). The work ahead is held to a quarter of what the budget has left, so that at the edge of the budget it is none.
+/// * **What is set aside goes back to the budget only when the memory it stands for is gone.** A tree the read takes is charged by its real size in the place of
+///   its set-aside, in one step. A tree the read has done with and gives to a thread to drop is *given back as a charge* only as the report counts it, and **its
+///   bytes stay set aside until the thread has dropped it** (`SheetReader::give_bytes_later`). A charge that the rest of the budget cannot pay, a parse of the
+///   read's own that the memory in flight could make too small, and the end of the parts of an index **end the work first**: [`Ahead::drain`] waits for every
+///   thread to finish its part and drops every tree that was made and not taken, and only then are the bytes set aside paid out (`SheetReader::settle_lookahead`).
+///   So the memory a read holds, the trees in flight included, is never more than its budget, whatever it abandons (a refusal, a cancel, rows that name parts it
+///   does not read), and a read that does no work ahead and one that does refuse the same charge, in the same words.
 pub(crate) struct Ahead {
     state: Mutex<State>,
     /// Threads wait here for something to do.
@@ -262,12 +267,6 @@ impl Ahead {
         drop(slots);
     }
 
-    /// The bytes of the trees held that are not the read's (for a test).
-    #[cfg(feature = "test-support")]
-    pub(crate) fn live(&self) -> u64 {
-        self.lock().live
-    }
-
     /// What a thread does until the work is closed: parse the parts asked for in the order they were asked for (`bytes_of` finds the bytes of a part by its name), and drop the trees given.
     pub(crate) fn serve<'p>(&self, bytes_of: &(dyn Fn(&str) -> Option<&'p [u8]> + Sync)) {
         loop {
@@ -315,8 +314,7 @@ impl Ahead {
 
     fn parse<'p>(&self, job: &Job, bytes_of: &(dyn Fn(&str) -> Option<&'p [u8]> + Sync)) -> Option<Fetched> {
         let bytes = bytes_of(&job.key)?;
-        #[cfg(feature = "test-support")]
-        injected_panic(bytes);
+        crate::fault::strike_ahead_parse(bytes);
         let limits = XmlLimits { max_nodes: job.max_nodes.min(self.xml.max_nodes), ..self.xml.clone() };
         let (tree, items) = diacraft_container::xml::parse_measured(bytes, &limits, &mut Work::default()).ok()?;
         let figures = TreeFigures::of(&tree);
@@ -324,20 +322,6 @@ impl Ahead {
     }
 }
 
-/// For the tests: a part that holds the comment `<!--panic-in-ahead-->` makes the thread that parses it panic, so that a failure of a thread is seen to be an error and not a panic of the read.
-/// Compiled only with the `test-support` feature: shipped code has no way to make a thread panic.
-#[cfg(feature = "test-support")]
-#[allow(clippy::panic)]
-fn injected_panic(bytes: &[u8]) {
-    #[cfg(feature = "test-support")]
-    fn changed(&self, set_aside: u64) {
-        if self.0.live() > set_aside {
-            crate::work::lookahead_violation();
-        }
-    }
-}
-
-// ------------------------------------------------------------------------------------------------------------------------------ the read's side
 impl<'p> Reader<'p> {
     /// Plans the parts the rows of an index lead to (`row` is `Page` or `Master`, `ty` the type of relationship the row's `Rel` must have): each part that is in the package and worth a thread, in
     /// the order of the rows, once. **A plan is a guess and costs nothing when it is wrong**: what the read does not ask for is not used, and what it asks for that is not planned it parses itself.
@@ -464,7 +448,10 @@ impl<'p> Reader<'p> {
 /// one item to six bytes** (a real page is one to nine) **makes more items than that and is not parsed ahead**: the read parses it when it comes to it.
 fn reservation(bytes: &[u8]) -> (u64, usize) {
     let items = bytes.len() / 6 + 64;
-    let fixed = crate::cost::parse_fixed_bytes(diacraft_opc::xml::parse_size(bytes));
-    (fixed.saturating_add((items as u64).saturating_mul(crate::cost::TREE_ITEM_BYTES)), items)
+    let fixed = crate::read::cost::parse_fixed_bytes(diacraft_opc::xml::parse_size(bytes));
+    (fixed.saturating_add((items as u64).saturating_mul(crate::read::cost::TREE_ITEM_BYTES)), items)
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/vsdx/src/ahead/probes.rs"]
+mod probes;

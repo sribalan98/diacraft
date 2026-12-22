@@ -1,30 +1,22 @@
-//! Custom theme colour sets.
+//! Custom theme colour sets, a drawing's own ( `docs/commands/themes.md`).
 //!
-//! **A set lives in the drawing** as two things. A **hidden master** (`Hidden` 1, `MasterType` 2, `IconUpdate` 0, `MatchByName` 0) with one shape whose
-//! 18 `User` rows hold the nine colours, seven variant colours, `msvThemeInfo` 16 and `msvThemeType` 0. A **theme part** whose colour scheme is
-//! numbered 65535 and names the master by its `UniqueID`: a copy of the theme part the set was made on with its colours replaced
-//! (`diacraft_vsdx::custom_colour_part`), every other element kept.
+//! A set lives in the drawing as a hidden master ([`master`]) whose one shape holds the colours in `User` rows, and a theme part whose colour scheme
+//! is numbered 65535 and names the master by its `UniqueID`: a copy of the theme part the set was made on with its colours replaced
+//! (`diacraft_vsdx::custom_colour_part`), every other element kept. A page that takes it holds `USE("<name>")+65281` in `ColorSchemeIndex`
+//! And its variant colours are Accent 1 to Accent 6 and Dark.
 //!
-//! Our rule. A page that takes a set holds `ColorSchemeIndex` 65535 in the
-//! formula `USE("<name>")+65281`: `USE` gives 254 and 254 + 65281 is 65535, so a program that follows the function keeps the number. DiaCraft reads a
-//! bare `USE` there as 65535 too, and finds the master by the name or the braced `UniqueID` the call holds.
-//!
-//! Our rule, until a census says what the reference does: the variant colours are Accent 1 to Accent 6 and Dark. An edit rewrites a
-//! variant colour only where the colour it follows changed.
-//!
-//! **What is a set**: a master with a `UniqueID` whose first shape holds all nine colour rows as `#RRGGBB`. The older masters of fourteen rows,
-//! which `THEME()` reads, have no dark and light rows and are none.
-//!
-//! **Bounded**: a name is 1 to [`MAX_SET_NAME_CHARS`] characters with no control characters, a drawing is given at most [`MAX_CUSTOM_SETS`] sets,
-//! and a part is added within the caps of the theme parts (`apply::add_theme_part`). The walks of a drawing are iterative.
+//! **Bounded**: a name is 1 to [`MAX_SET_NAME_CHARS`] characters with no control characters, a drawing is given at most [`MAX_CUSTOM_SETS`]
+//! sets, and a part is added within the caps of the theme parts (`apply::add_theme_part`). The walks of a drawing are iterative.
+
+mod edit;
 
 use std::sync::Arc;
 
 use diacraft_calc::Since;
 use diacraft_color::Rgba;
 use diacraft_doc::{
-    Cell, CellAddr, CellEdit, CellName, CellWrite, Document, FormulaSlot, Links, Master, Owner, RawAttrs, Row, RowKey, Section, SectionKey, Shape,
-    ShapeList, ShapeRef, Sheet, SheetRef, Theme, Value, WriteOrigin,
+    Cell, CellAddr, CellName, Document, FormulaSlot, Links, Master, Owner, RawAttrs, Row, Section, SectionKey, Shape, ShapeList, ShapeRef, Sheet,
+    SheetRef, Theme, Value,
 };
 use diacraft_formula::Expr;
 use diacraft_vsdx::{CustomColours, custom_colour_part};
@@ -35,7 +27,7 @@ use crate::draw::Problem;
 use crate::stencil::{prefix_key, renewed};
 
 /// The most custom sets a drawing is given.
-pub const MAX_CUSTOM_SETS: usize = 1_000;
+const MAX_CUSTOM_SETS: usize = 1_000;
 
 /// The most characters of a set's name.
 pub const MAX_SET_NAME_CHARS: usize = 64;
@@ -99,7 +91,7 @@ struct Use {
 
 /// What an edit changes of a set: any of the nine colours, in the order dark, light, accent 1 to 6, background, and the name.
 #[derive(Clone, Debug, Default)]
-pub struct SetEdit {
+pub(crate) struct SetEdit {
     pub colours: [Option<Rgba>; 9],
     pub name: Option<String>,
 }
@@ -124,7 +116,8 @@ fn hex(c: Rgba) -> String {
     format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b)
 }
 
-fn parsed(text: &str) -> Option<Rgba> {
+/// `#RRGGBB`, in either case.
+pub(crate) fn parsed(text: &str) -> Option<Rgba> {
     let digits = text.strip_prefix('#')?;
     if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
@@ -132,7 +125,8 @@ fn parsed(text: &str) -> Option<Rgba> {
     Rgba::from_hex(digits)
 }
 
-/// The nine colours the rows of the master's first shape hold, where it holds all nine.
+/// The nine colours the rows of the master's first shape hold, where it holds all nine. The older masters of fourteen rows, which `THEME()`
+/// reads, have no dark and light rows and are no set.
 fn colours_of(master: &Master) -> Option<CustomColours> {
     let section = master.shapes.get(0)?.sheet.section(&SectionKey::new("User", None))?;
     let mut found = [None; 9];
@@ -158,7 +152,7 @@ pub fn custom_sets(doc: &Document) -> Vec<CustomSet> {
 }
 
 /// Whether the drawing holds a custom set.
-pub fn has_custom_set(doc: &Document) -> bool {
+pub(crate) fn has_custom_set(doc: &Document) -> bool {
     doc.masters.iter().any(|m| set_of(m).is_some())
 }
 
@@ -241,7 +235,8 @@ fn nine(c: &CustomColours) -> [Rgba; 9] {
     [c.dark, c.light, a1, a2, a3, a4, a5, a6, c.background]
 }
 
-/// The hidden master of a set.
+/// The hidden master of a set (`Hidden` 1, `MasterType` 2, `IconUpdate` 0, `MatchByName` 0): one shape whose 18 `User` rows hold the nine colours,
+/// the seven variant colours, `msvThemeInfo` 16 and `msvThemeType` 0.
 fn master(id: u32, name: &str, guid: &str, colours: &CustomColours) -> Result<Master, Problem> {
     let mut page_sheet = Sheet::default();
     for (cell, value, unit) in [("PageWidth", "1", "IN"), ("PageHeight", "1", "IN"), ("PageScale", "1", "IN"), ("DrawingScale", "1", "IN")] {
@@ -276,7 +271,7 @@ fn master(id: u32, name: &str, guid: &str, colours: &CustomColours) -> Result<Ma
     })
 }
 
-/// Adds the master of a new set, under a name no master has. The part is made when a page takes the set ([`ensure_set_part`]).
+/// Adds the master of a new set, under a name no master has. The part is made when a page takes the set (`ensure_set_part`).
 pub fn add_set(doc: &mut Document, name: &str, colours: &CustomColours) -> Result<u32, Problem> {
     check_set_name(name).map_err(Problem::bad)?;
     if name_taken(doc, name, None) {
@@ -430,7 +425,7 @@ pub fn set_of_page(doc: &Document, page: u32) -> Option<CustomSet> {
 }
 
 /// The pages that select a custom set whose master the drawing does not hold.
-pub fn pages_missing_their_set(doc: &Document) -> Vec<u32> {
+pub(crate) fn pages_missing_their_set(doc: &Document) -> Vec<u32> {
     doc.pages
         .iter()
         .map(|p| p.id)
@@ -440,7 +435,7 @@ pub fn pages_missing_their_set(doc: &Document) -> Vec<u32> {
 
 /// Rewrites the set: its master's rows and name, every part that stands for it, the formulas that name it, and the pages that select it. The master
 /// keeps its `UniqueID`. Nothing changes where the edit says what the set holds. All or nothing: the caller edits a copy of the drawing.
-pub fn edit_set(doc: &mut Document, set: &CustomSet, edit: &SetEdit) -> Result<Edited, Problem> {
+pub(crate) fn edit_set(doc: &mut Document, set: &CustomSet, edit: &SetEdit) -> Result<Edited, Problem> {
     let name = edit.name.clone().unwrap_or_else(|| set.name.clone());
     let mut wanted = nine(&set.colours);
     for (slot, new) in wanted.iter_mut().zip(edit.colours) {
@@ -465,11 +460,8 @@ pub fn edit_set(doc: &mut Document, set: &CustomSet, edit: &SetEdit) -> Result<E
     let pages = pages_of(doc, &uses);
 
     let at = doc.masters.iter().position(|m| m.id == set.master).ok_or_else(|| Problem::failed("the set's master is gone"))?;
-    // The variant colours that follow a colour that changed.
-    let (was, now) = (variants_of(&set.colours), variants_of(&colours));
-    let mut rows: Vec<(&str, Rgba)> = COLOUR_ROWS.iter().copied().zip(nine(&colours)).collect();
-    rows.extend(VARIANT_ROWS.iter().copied().zip(was.into_iter().zip(now)).filter(|(_, (old, new))| old != new).map(|(row, (_, new))| (row, new)));
-    // Only a row the master has is written, and a colour that is the same keeps the text the file gave it.
+    let rows = edit::rows_to_write(set, &colours);
+    edit::write_changed_rows(doc, set, at, rows)?;
     let held = doc.masters.get_mut(at).ok_or_else(|| Problem::failed("the set's master is gone"))?;
     let master = Arc::make_mut(held);
     let old_name_u = master.name_u.clone();
@@ -487,8 +479,7 @@ pub fn edit_set(doc: &mut Document, set: &CustomSet, edit: &SetEdit) -> Result<E
         }
     }
 
-    // The formulas that name the set by its old name name it by the new one.
-        let (old, new) = (quoted(&old), quoted(&name));
+    edit::rename_formulas(doc, &name, old_name_u, renamed, uses)?;
     for &page in &pages {
         recalculate_page(doc, &before, page)?;
     }
@@ -514,7 +505,7 @@ fn copy_name(doc: &Document, name: &str) -> String {
 }
 
 /// A copy of the set: a master with every row of it, a new name and a new `UniqueID`, and a part of its own. No page changes. → the copy's name.
-pub fn duplicate_set(doc: &mut Document, set: &CustomSet) -> Result<String, Problem> {
+pub(crate) fn duplicate_set(doc: &mut Document, set: &CustomSet) -> Result<String, Problem> {
     refuse_past_the_most(doc)?;
     let name = copy_name(doc, &set.name);
     let id = next_master_id(doc)?;
@@ -564,4 +555,5 @@ pub fn delete_set(doc: &mut Document, set: &CustomSet) -> Result<(), Problem> {
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/engine/src/theme/custom/kani_proofs.rs"]
 mod kani_proofs;

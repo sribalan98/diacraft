@@ -1,78 +1,77 @@
-//! New shapes and connectors ("add a connector"):
-//! written as **tier 1**, the shape the reader rebuilds with no data beside the file's own.
+//! New shapes and connectors: the markup the reader rebuilds a shape from (tier 1), and DiaCraft's data on the shape's own style for what that markup
+//! cannot say (tier 2) ("add a connector").
 //!
-//! * **A 2-D shape** is a `draw:custom-shape` with `draw:style-name`, `draw:text-style-name`, `draw:layer` (the layer its `LayerMember` names, `layout` for none: [`super::layers`]), `draw:name` when it has a
-//!   `NameU`, and the frame as `svg:width`, `svg:height`, `svg:x` and `svg:y`; its text as `text:p` (an empty one when it has none); and a
-//!   `draw:enhanced-geometry` of `svg:viewBox="0 0 21600 21600"`, `draw:type="non-primitive"` and the `draw:enhanced-path` of its outline
-//!   ([`super::geometry::new_outline`]: sets, and arcs as `A` and `W`). It gets a new automatic graphic style (its style cells, and `draw:auto-grow-height="false"` when it holds text)
-//!   and a new automatic paragraph style, named by [`super::styles::Names`].
-//! * **A connector** is a `draw:connector` with its style, layer, glue (`draw:start-shape`, `draw:start-glue-point`, and the end's) and ends
-//!   (`svg:x1` to `svg:y2`), its route as `svg:d` and `svg:viewBox` in LibreOffice's form, and its text as `text:p` (an empty one when it has none). A shape a connector names gets
-//!   `xml:id` and `draw:id`, equal and `id` and the next number after the file's largest, in the order the connectors name them (probe R16), unless
-//!   it has one, which is then used. The glue id of a row is the one R38 maps it to.
-//! * **A picture** is a `draw:frame` holding a `draw:image`: in a package the image names a new entry under `Pictures/`, which the save adds with
-//!   a manifest row ([`super::picture`]); in a flat drawing it holds the picture inline. What the frame's markup cannot say is tier 2, as a
-//!   custom shape's is, and the prediction of the rebuild is a picture frame's (`native::Native::picture`).
-//! * **What is refused, in words:** a new shape that is not tier 1 (a cell, a section, a connection point, a row of geometry, a layer or a style link
-//!   the reader would not rebuild from what is written), turned or flipped, or in a group. A new shape is written in the model's order, in the same save as
-//!   a reorder and with `draw:z-index` on a page whose shapes carry it ([`super::plan`]).
+//! A 2-D shape is a `draw:custom-shape` with its frame, its layer ([`super::layers`]), its name from `NameU`, its text as `text:p` (empty when it has
+//! none) and the 21600 view box with the path of its outline ([`super::geometry::new_outline`]), and new automatic graphic and paragraph styles
+//! ([`crate::write::styling::styles::Names`]). A connector is a `draw:connector` with its style, layer, glue, ends and route in LibreOffice's form
+//! A shape it names gets `xml:id` and `draw:id`, `id` and the next number after the file's largest, unless it has one. A picture is a
+//! `draw:frame` holding a `draw:image` ([`super::picture`]; inline in a flat drawing), its rebuild predicted as a picture
+//! frame's (`native::Native::picture`). New shapes are written in the model's order, in the same save as a reorder ([`crate::write::changes::plan`]).
 
-mod asread;
+mod args;
+mod connector_text;
+mod custom;
+mod extension;
 mod graphic_text;
-mod objects;
+mod kept_file;
+mod line_text;
+mod native_style;
+mod new_shapes;
+pub(in crate::write) mod objects;
+mod picture_text;
 mod segment;
 
-pub(crate) use asread::entry_name_ok;
-use diacraft_sort::SharedSort as _;
+pub(crate) use crate::write::model::shapes_as_read::entry_name_ok;
+use args::{ConnectorText, LineText};
 
 use std::collections::{HashMap, HashSet};
 
 use diacraft_doc::{Connect, Sheet};
 
-/// For the Kani harnesses of the crate (`crate::kani_proofs`).
-#[cfg(kani)]
-pub(crate) use asread::type_agrees;
-pub(crate) use asread::{AsRead, held_graphic_names, holds_object_element, writes_kept_markup};
+pub(crate) use crate::write::model::shapes_as_read::{AsRead, HeadAttrs, held_graphic_names, holds_object_element, writes_kept_markup};
 
-use super::WriteError;
-use super::attrs::TagEdit;
-use super::compare::{
-    GlueEdit, GlueTo, NamedPoint, NewShape, PageDiff, PoseWas, WORDS_TURNED_GLUE, is_outline, off_the_quarter_turns, rows_ride, standard_point_moves,
+pub(in crate::write) use super::frame::Editor;
+use super::own::{self, POSE_CELLS, PageTurn};
+use super::picture::{WORDS_GLUE, XLINK_URI};
+pub(in crate::write) use crate::ext::native;
+use crate::ext::payload;
+use crate::index::PageShapes;
+use crate::ns::PRESENTATION as PRESENTATION_URI;
+use crate::read::values::names::Ns;
+use crate::read::{Affine, Placed};
+pub(in crate::write) use crate::write::changes::compare::NewShape;
+use crate::write::changes::compare::{
+    GlueEdit, GlueTo, NamedPoint, PageDiff, PoseWas, WORDS_TURNED_GLUE, is_outline, off_the_quarter_turns, rows_ride, standard_point_moves,
     turn_or_flips_changed,
 };
-use super::frame::Editor;
-use super::geometry::{PageWindow, new_outline_on};
-use super::glue::ModelPoints;
-use super::kept::{Need, need_of};
-use super::lengths::length_text;
-use super::own::{self, POSE_CELLS, PageTurn};
-use super::picture::{WORDS_GLUE, WORDS_NO_STANDIN, WORDS_NOT_DRAWN, XLINK_URI, media_type_of, picture_type};
-use super::route;
-use super::scan::{Fam, ScanPage};
-use super::splice::escape_value;
-use super::stylemap::{CellVal, GRAPHIC, Op, StyleEdit, Val, ops_for, static_cell};
-use super::styles::Written;
-use crate::ext::{native, payload};
-use crate::index::PageShapes;
-use crate::read::names::Ns;
-use crate::read::{Affine, Placed};
+use crate::write::markup::kept::{Need, need_of};
+use crate::write::markup::lengths::length_text;
+use crate::write::markup::scan::{Fam, ScanPage};
+use crate::write::splice::attrs::TagEdit;
+use crate::write::splice::escape_value;
+use crate::write::splice::shapes::glue::ModelPoints;
+use crate::write::splice::shapes::route;
+use crate::write::styling::stylemap::{Op, StyleEdit, Val, static_cell};
+use crate::write::styling::styles::Written;
+use crate::write::{WriteError, markup, model, paragraphs, splice, styling};
 
 /// The most markup of the file a new shape of the model path keeps and writes back, in bytes (a shape of a file holds a few hundred).
-const MOST_KEPT_PER_SHAPE: usize = 1 << 20;
+pub(in crate::write) const MOST_KEPT_PER_SHAPE: usize = 1 << 20;
 
 /// The words of the refusal of the markup of a file that a new shape keeps past [`MOST_KEPT_PER_SHAPE`].
 const WORDS_KEPT_BIG: &str =
     "a new shape that keeps more than 1 MiB of the markup of the file it was read from (its attributes and the elements kept whole)";
 
+const TABLE_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
+
+/// The words of the refusal of a connector glued to a shape whose id is empty: the reader reads `draw:end-shape=""`
 /// as no shape, so the end would come back free.
 const WORDS_ID_EMPTY: &str = "a connector glued to a shape whose id is empty (the file would read the glue as no shape's)";
 
-/// The words of the refusal of a connector glued to a shape whose id an earlier shape of the page holds (the milestone-1 rerun's W2).
+/// The words of the refusal of a connector glued to a shape whose id an earlier shape of the page holds.
 const WORDS_ID_HELD: &str =
     "a connector glued to a shape whose id an earlier shape of the page holds (the file would read it as glued to that shape)";
 
-/// The number in an id of the form `id` and digits (`id12`): the ids the writer makes are of that form, and a new one is given the number above the largest the file holds.
-/// An id with more than 18 digits, or with none, has no number (the part scan of a file has the same rule: [`super::scan`]).
 /// The words of the refusal of a new shape whose pin is not where its frame puts it.
 pub(crate) const WORDS_PIN_DISAGREES: &str = "a new shape whose pin is not where its size and the place of its pin put the frame (its cells disagree, as when `Width` was set and `LocPinX`, which is half of it, was not calculated again): the file would read it with the frame's centre as its pin";
 
@@ -91,26 +90,27 @@ const SECTION_FLAGS: [&str; 5] = ["NoFill", "NoLine", "NoShow", "NoSnap", "NoQui
 
 /// The connection points ODF gives a frame: the four sides' middles.
 const FRAME_POINTS: u32 = 4;
+
 /// What a new shape of the model path writes of the markup it kept of the file it was read from ([`Editor::kept_markup`]), made before its element and taken by the function that
 /// writes it.
 #[derive(Debug, Default)]
 pub(crate) struct KeptMarkup {
     /// The attributes for its start tag, checked: the name as kept, its value, and the namespace its prefix stands for (`None` for a name with no prefix, which is in no namespace).
-    attrs: Vec<(String, String, Option<String>)>,
+    pub(in crate::write) attrs: Vec<(String, String, Option<String>)>,
     /// The declarations its start tag needs for them (prefix and URI): the place binds the prefix to another namespace than the one it was read in.
     declare: Vec<(String, String)>,
     /// The children kept whole, as text, each with the declarations it needs.
-    body: String,
-    /// The children the ODF 1.4 schema puts **before a shape's text** (found the glue points of 93 visits, and a title in 7, written after it, which the schema
+    pub(in crate::write) body: String,
+    /// The children the ODF 1.4 schema puts **before a shape's text** (the glue points of 93 visits, and a title in 7, were written after it, which the schema
     /// refuses): an accessible title and description (`svg:title`, `svg:desc`), the event listeners (`office:event-listeners`) and the glue points (`draw:glue-point`), in the order
     /// the file had them, which is the schema's in a file it takes. A frame's are in `after`.
-    before: String,
+    pub(in crate::write) before: String,
     /// A picture frame's kept children that stood after the picture it shows in the file (`Placed::after` 1, which the reader gives a child after the shown one): another
     /// `draw:image` of the frame, written after the frame's own so that the pictures come in the order the file had them.
     behind: String,
     /// A frame's children that the standard puts after its content: its event listeners, its glue points, its title and description. A picture's own glue points go after
     /// its picture, and LibreOffice 26.8.2.2 drops one that comes before the picture (measured), gluing a connector that names it to the frame as a whole.
-    after: String,
+    pub(in crate::write) after: String,
     /// A custom shape's own `draw:enhanced-geometry`, as text, while its stamp matches and its namespaces are known.
     geometry: Option<String>,
     /// The colour of the sides of an extrusion the element written says, for the shape's style, and the fingerprints of its cells for DiaCraft's data.
@@ -124,7 +124,7 @@ pub(crate) struct KeptMarkup {
     carried: diacraft_doc::Kept,
     /// The title and the description the shape has (its own, or its master's: `.odg` has no masters), already in `before` or `after` as `svg:title` and `svg:desc`; what the reader gives back as
     /// rows of the `User` section, for the prediction of what DiaCraft's data has to carry (`native::Native::alt`).
-    alt: (String, String),
+    pub(in crate::write) alt: (String, String),
     /// A `draw:image` of the frame's kept children, written, is **the frame's own picture**: it names an entry of the model's that holds the picture's bytes (a carried object's replacement
     /// picture, which the model makes with the entry), so the frame needs no picture of its own ([`Editor::is_the_frames_picture`]). A kept image that is any other picture is another image of the frame.
     image: bool,
@@ -147,9 +147,7 @@ pub(crate) struct KeptMarkup {
     /// The mirrors of the custom shape's geometry element as the file had it.
     read_mirrors: (bool, bool),
     /// Whether the shape's `Connection` rows are carried in DiaCraft's data for the pose it has now ([`rows_ride`]).
-    rows_ride: bool,
-}
-
+    pub(in crate::write) rows_ride: bool,
 }
 
 /// What a new custom shape a connector is glued to is, and what it keeps of its file's markup, found **before** the shapes are written: a connector names the glue point of
@@ -190,11 +188,11 @@ pub(crate) struct NewWrote {
 
 /// What the writer knows of the page's new shapes when it writes one: the shapes that are named by glue or by a formula (they keep their `ID`s), the
 /// `ID`s of all the new shapes, and the index of the shapes of the file.
-struct TierCtx<'a> {
+pub(in crate::write) struct TierCtx<'a> {
     referenced: &'a HashSet<u32>,
     new_ids: &'a HashSet<u32>,
     held: &'a PageShapes,
-    /// The ends of new connectors that are glued to a connector, by the connector they belong to (Q-CG1): written free in the markup, with the glue in DiaCraft's data.
+    /// The ends of new connectors that are glued to a connector, by the connector they belong to: written free in the markup, with the glue in DiaCraft's data.
     onto: &'a HashMap<u32, Vec<payload::Glue>>,
     /// The shapes of the file that the save gives their `ID`s (`PageDiff::stamped`): a formula of a new shape may name them.
     stamped: &'a HashSet<u32>,
@@ -221,7 +219,7 @@ struct Names<'n> {
 
 /// Which element a new shape is written as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Kind {
+pub(in crate::write) enum Kind {
     Custom,
     Line,
     Connector,
@@ -232,7 +230,7 @@ enum Kind {
     /// A shape read from a plain element of an `.odg` (`draw:rect`, `draw:ellipse`, `draw:polygon`, a text frame, ...), written as that element.
     Plain,
     /// A one-dimensional shape of a geometry of its own (a zigzag, a loop), written as the outline it draws: a `draw:polyline`, or a `draw:path` when a row is a curve, on the page
-    /// ([`super::poly`]). Its frame, its ends and its geometry in their own axes are tier 2.
+    /// ([`crate::write::splice::shapes::poly`]). Its frame, its ends and its geometry in their own axes are tier 2.
     Poly,
     /// A callout, a dimension line or a 3-D scene, written as its own element again from the element the shape holds (the bullet on objects written again).
     Object,
@@ -247,6 +245,8 @@ type Attrs<'a> = Vec<(&'a str, &'a str)>;
 /// A new shape's paragraphs: their text as the file holds it, whether the shape holds text, what each paragraph reads as, and the plain characters.
 type Paragraphs = (String, bool, Vec<(usize, String)>, String, bool);
 
+/// The text of a new element and what was written in it.
+pub(in crate::write) type Element = (String, NewWrote);
 
 /// What a new connector asks of the shapes it is glued to, by `ID`: the id it names each by, and the glue id of a row of each ([`glue_id`], or the row four on for a
 /// shape whose rows are its own glue points).
@@ -256,7 +256,7 @@ impl Editor<'_, '_> {
     /// The `style:name` of the style a new shape's automatic style names as its parent: the style sheet its three links name, by the name the
     /// file holds it under (`Editor::style_names`), and none for the root. A shape whose links name different style sheets is refused in words, as is one that names a style sheet
     /// the file cannot name (and a flat drawing has none to name: its styles are compared whole).
-    fn parent_of(&self, sheet: &Sheet) -> Result<Option<String>, WriteError> {
+    pub(in crate::write) fn parent_of(&self, sheet: &Sheet) -> Result<Option<String>, WriteError> {
         let [line, fill, text] = [sheet.links.line, sheet.links.fill, sheet.links.text].map(|l| l.unwrap_or(0));
         if (line, fill, text) == (0, 0, 0) {
             return Ok(None);
@@ -267,10 +267,10 @@ impl Editor<'_, '_> {
         self.style_names.get(&line).cloned().map(Some).ok_or(WriteError::Unsupported("a new shape on a style sheet whose name the file cannot say"))
     }
 
-    /// The page's `ID` and the standard glue ids of its groups' rows that the caller gave ([`super::WriteOptions::group_sides`]): none for a flat drawing, whose groups have no entry in a document file
+    /// The page's `ID` and the standard glue ids of its groups' rows that the caller gave ([`crate::write::WriteOptions::group_sides`]): none for a flat drawing, whose groups have no entry in a document file
     /// to say them in.
-    pub(super) fn page_sides(&self, diff: &PageDiff) -> (Option<u32>, super::GroupSides) {
-        let sides = if self.flat { super::GroupSides::default() } else { self.work.sides.clone() };
+    pub(in crate::write) fn page_sides(&self, diff: &PageDiff) -> (Option<u32>, crate::write::GroupSides) {
+        let sides = if self.flat { crate::write::GroupSides::default() } else { self.work.sides.clone() };
         (self.doc.pages.get(diff.page_at).map(|p| p.id), sides)
     }
 
@@ -335,7 +335,7 @@ impl Editor<'_, '_> {
     /// What a new custom shape held when an `.odg` reader made it and what it keeps of its file's markup, made ahead of its turn in [`Self::new_shapes`] for a shape a connector is glued
     /// to: the same two steps the loop takes for each shape ([`Self::as_read_kind`], [`Self::kept_markup`]), kept for the loop to take, so that each is charged once.
     fn prepare_custom(&mut self, n: &NewShape, scan: &ScanPage) -> Result<Prepared, WriteError> {
-        let pfx = super::emit::Pfx::of(&mut self.scopes, scan.scope, self.work);
+        let pfx = markup::emit::Pfx::of(&mut self.scopes, scan.scope, self.work);
         let (read, refused, kind) = self.as_read_kind(n, Kind::Custom)?;
         let frame = read.as_ref().is_some_and(|r| r.element == "frame");
         let made = self.kept_markup(n, (kind, frame), scan, &pfx, read.as_ref())?;
@@ -344,9 +344,9 @@ impl Editor<'_, '_> {
 
     /// Whether the shape element `ord` of the file is a custom shape or a line whose automatic style says its rows start at 0 with its first glue point of its own (`diacraft:glue="own"`):
     /// a shape DiaCraft wrote so, read back. One look at its start tag and at its style's graphic properties.
-    pub(super) fn file_glue_own(&mut self, scan: &ScanPage, ord: u32) -> Result<bool, WriteError> {
+    pub(in crate::write) fn file_glue_own(&mut self, scan: &ScanPage, ord: u32) -> Result<bool, WriteError> {
         let Some(shape) = scan.shape(ord) else { return Ok(false) };
-        if !matches!(shape.kind, super::scan::Kind::Custom | super::scan::Kind::Line) {
+        if !matches!(shape.kind, markup::scan::Kind::Custom | markup::scan::Kind::Line) {
             return Ok(false);
         }
         let tag = TagEdit::new(self.bytes, shape.open, shape.scope, self.work)?;
@@ -481,7 +481,7 @@ impl Editor<'_, '_> {
     }
 
     /// Writes the glue of the connectors of the file that the model changed: each end glued to a shape now names it, and the point of it, as a new connector's end does.
-    /// **An end glued to a connector is written free** (Q-CG1): the markup names nothing, and the end keeps the place its cells give it.
+    /// **An end glued to a connector is written free**: the markup names nothing, and the end keeps the place its cells give it.
     fn write_glued_now(
         &mut self,
         scan: &ScanPage,
@@ -540,168 +540,7 @@ impl Editor<'_, '_> {
         held: &PageShapes,
         zs: &[Option<i64>],
     ) -> Result<(Vec<String>, Vec<NewWrote>), WriteError> {
-        let polys = self.polys_of(news, diff, &by_connector)?;
-        let target_of = |id: u32| -> Result<Target, WriteError> {
-        };
-        // **A connector another connector's end is glued to** (the owner's ruling Q-CG1 of 2026-12-05): LibreOffice cannot hold such glue (it puts the end at the connector's own end
-        // or middle), so the end is written free where DiaCraft draws it, and the glue rides in DiaCraft's data.
-        // A connector of the file glued anew to such a shape carries its glue in its own data ([`Editor::connector_targets`]).
-        // **So is a drawn line whose points no `draw:glue-point` can say** ([`drawn_line_glue`]): there is no point for the end to name.
-        let unnamed_lines = self.unnamed_lines(news)?;
-        let is_connector_target =
-            |id: u32| -> bool { matches!(target_of(id), Ok(Target::New(i)) if is_connector_new(news, i, (&polys, &unnamed_lines), &by_connector)) };
-        let onto_glue = glue_onto_connectors(&by_connector, &is_connector_target, (news, &new_at));
-        // The glue of the connectors of the file that the model changed: the ends glued to a shape now, each as the connection the writer is to name.
-        let glued_now: Vec<(GlueEdit, GlueTo)> = diff.glue.iter().filter_map(|e| e.to.map(|to| (*e, to))).collect();
-        self.check_picture_glue(news, &new_at, &diff.new_connects, glued_now.iter().map(|(_, to)| *to))?;
-        // The ids, in the order the connectors name their shapes: the begin of each, then its end.
-        // **The model writer writes the ids a shape was read with** (`Editor::kept_markup` puts them on its tag as the file had them), so a new target is given an id above every
-        // number the shapes of the model hold, found once for the save.
-        if self.work.model_path && self.work.held_id_max.is_none() {
-            let found = self.largest_held_id()?;
-            self.work.held_id_max = Some(found);
-            self.max_id = self.max_id.max(found);
-        }
-        let mut names = Names { next_id: self.max_id, ..Names::default() };
-        for n in news.iter().filter(|n| n.shape.sheet.cell("BeginX").is_some()) {
-            let mut glued: Vec<&Connect> = by_connector.get(&n.shape.id).cloned().unwrap_or_default();
-                let target = target_of(c.to_sheet)?;
-                self.name_target(scan, news, target, &mut names)?;
-        self.work.charge_steps(glued_now.len())?;
-        for (_, to) in &glued_now {
-            let target = target_of(to.target)?;
-            self.name_target(scan, news, target, &mut names)?;
-            let mut tag = TagEdit::new(self.bytes, shape.open, shape.scope, self.work)?;
-            self.work.charge_attribute(self.limits)?;
-            // A part of ODF 1.0 or 1.1 names a shape by `draw:id` alone: `xml:id` is 1.2's.
-            if !self.legacy {
-                self.work.charge_attribute(self.limits)?;
-                tag.add_xml_id(&mut self.splicer, &value)?;
-            }
-            tag.add(&mut self.splicer, &mut self.scopes, self.work, Ns::Draw, "id", &value)?;
-        }
-        // The shapes glued to whose rows are their own glue points, so that row r is glue id r + 4 (`diacraft:glue="own"`), and the new custom shapes made ahead of
-        // their turn for it (see [`Editor::glue_numbering`]; the loop below takes them).
-            .chain(glued_now.iter().map(|(_, to)| (to.target, to.part)))
-            .collect();
-        let (own_glue, mut prepared) = self.glue_numbering(scan, news, &glued_parts, &target_of)?;
-        // The standard rows (0 to 3) each shape is glued at (`ToPart` 100 and the row), for the model path's judgement of its pose.
-        self.work.charge_steps(glued_parts.len())?;
-        // The shapes another shape's formula or glue names keep their `ID`s in the file: the glue of the new connectors and the
-        // formulas of the new shapes, but the cells of a glued end, which the reader rebuilds from the file's own glue whatever the model's `ID`s were.
-        let mut referenced: HashSet<u32> = HashSet::new();
-        // The new shapes the page's comments are on keep their `ID`s too: a comment names its shape by it.
-        referenced.extend(glued_now.iter().map(|(_, to)| to.target));
-        for n in news {
-            self.work.charge_compared(self.limits)?;
-            referenced.extend(native::named_sheets(&n.shape.sheet, &GLUE_CELLS));
-        }
-        // The members of each new group, by the group's place in the list, made once: a group finds its members in its own list and does not look at every new shape
-        // (review: 40,000 one-member groups took 34 s, 60,000 over 75).
-                self.work.group_members = self.work.group_members.saturating_add(1);
-            }
-        }
-        // What the members of each new group take up in its frame, to the leaves: found once for the page (a pass over its new shapes), where a group's frame is judged.
-        let inside = super::groups::spans_inside(news, &mut self.work.group_boxes)?;
-        let tc = TierCtx { referenced: &referenced, new_ids: &new_ids, held, onto: &onto_glue, stamped: &diff.stamped };
-        let mut placed = self.placed_targets(scan, diff, &target_of)?;
-        placed_new_targets(&mut placed, news, &prepared, diff);
-        // A shape glued to whose standard points are numbered the other way round: one with exactly one flip, of a kind the reader numbers so (a new 2-D shape is written as a custom shape).
-                    Ok(Target::New(i)) => news
-                        .get(i)
-                        .is_some_and(|t| t.shape.children.is_empty() && !is_new_picture(&t.shape) && t.shape.sheet.cell("BeginX").is_none()),
-        let names = |c: u32| target_of(c).ok().and_then(|t| ids.get(&t).cloned());
-        // A group whose first four rows are the four side middles in an order of their own is numbered by the side: its entry in the package's document file
-        // says so, which a flat drawing has none of, and the reader gives each id its row.
-        let (page_id, sides) = self.page_sides(diff);
-        let glue_of = |c: u32, row: u32| glue_point(row, own_glue.contains(&c), side_glue_id(&sides, page_id, c, row), placed.get(&c), flipped(c));
-        // **The glue of the connectors of the file**: each end that is glued to a shape now names it, and the point of it, as a new connector's end does.
-        self.write_glued_now(scan, &glued_now, (&names, &glue_of, &is_connector_target))?;
-            let pfx = super::emit::Pfx::of(&mut self.scopes, scope_of_new(n, scan), self.work);
-            // A shape that holds the ids it was read with writes them as they were (`kept_markup`), and is not given one.
-            let id = if self.work.model_path && held_name(&n.shape, self.legacy).is_some() { None } else { ids.get(&Target::New(k)).cloned() };
-            let z = zs.get(k).copied().flatten();
-            let kind = if !n.shape.children.is_empty() {
-            } else if polys.get(k).is_some_and(Option::is_some) {
-                Kind::Poly
-            } else if sheet.cell("ShapeRouteStyle").is_none() && sheet.cell("ConLineRouteExt").is_none() && !by_connector.contains_key(&n.shape.id) {
-                Kind::Line
-            } else {
-                Kind::Connector
-            };
-            // What the shape held when an `.odg` reader made it: a shape whose outline is its own element's, and as it was read, is written as that element. And the markup
-            // of the file the shape keeps (the model path writes it back; see `kept_markup`). A shape a connector is glued to had both made already (see `prepared`).
-            let (read, refused, kind, made) = match prepared.remove(&k) {
-                Some(p) => (p.read, p.refused, p.kind, p.made),
-                None => {
-                    let (read, refused, kind) = self.as_read_kind(n, kind)?;
-                    let frame = kind == Kind::Picture || read.as_ref().is_some_and(|r| r.element == "frame");
-                    let made = self.kept_markup(n, (kind, frame), scan, &pfx, read.as_ref())?;
-                    (read, refused, kind, made)
-                }
-            };
-            self.note_stand_in(n, kind, diff.page_at);
-            self.kept = made;
-            self.kept.read = read;
-            self.kept.left_attrs = self.kept.left_attrs.saturating_add(refused);
-            if self.work.model_path {
-                let glued = standard_glued.get(&n.shape.id).map(Vec::as_slice).unwrap_or_default();
-                self.kept.rows_ride = self.pose_since_read(n, kind, (glued, own_glue.contains(&n.shape.id)))?;
-            }
-            let area = if kind == Kind::Custom && self.kept.geometry.is_none() { super::geometry::rotated_text_area(&n.shape.sheet) } else { None };
-            self.rich = self.rich_text_of(n, kind, scan, &pfx, diff.page_at, area.is_some() && self.kept.read.is_none())?;
-            let was_read = self.kept.read.is_some();
-                    self.work.group_members = self.work.group_members.saturating_add(own.len() as u64);
-                    // A group whose frame is not the box of its members is written as its members all the same, and says so, **but for one whose frame the file keeps**
-                    // (and the owner's Q36 (a): a package's entry, a flat drawing's style on the group), which reads back as the session has it.
-                    let inside = inside.get(k).copied().unwrap_or(super::groups::Span::Empty);
-                    // **A group with a face keeps its frame**: the face is written on it, and the reader puts the group back on it, with or without an entry.
-                    let faced = self.has_face(n);
-                    // **A turned or flipped group's frame has no place but in the file's kept frame or its face**: it is said where it has neither, whatever its frame is.
-                    let boxed = super::groups::check_frame(n, inside)?;
-                        let (glued, glued_total) = super::groups::glued_to(&diff.glued_to_groups, n.shape.id);
-                        self.notes.push(crate::SaveNote::GroupFrameNotKept { page: diff.page_at, shape: n.shape.id, glued, glued_total });
-                    self.group_open(n, &pfx, (id.as_deref(), z), kept.filter(|_| self.flat))?
-                }
-                Kind::Line => self.line_text(n, diff, &pfx, id.as_deref(), z, &tc)?,
-                Kind::Connector => self.connector_text(
-                    n,
-                    diff,
-                    &pfx,
-                    by_connector.get(&n.shape.id).map(Vec::as_slice).unwrap_or_default(),
-                    (id.as_deref(), z),
-                    &tc,
-                    (&names, &glue_of, &is_connector_target),
-                )?,
-                Kind::Custom => self.custom_text(n, diff, &pfx, (id.as_deref(), z), &tc, area.as_deref())?,
-                Kind::Poly => {
-                    let placed =
-                        polys.get(k).and_then(Option::as_ref).ok_or(WriteError::Mismatch("a segment written as its outline that was not placed"))?;
-                    self.poly_text(n, diff, &pfx, id.as_deref(), z, &tc, placed)?
-                }
-                Kind::Picture => self.picture_text(n, diff, &pfx, id.as_deref(), z, &tc)?,
-                Kind::Object => {
-                    let read = self.kept.read.take().ok_or(WriteError::Mismatch("an object that holds nothing it was read with"))?;
-                    self.object_text(n, diff, scan, &pfx, (id.as_deref(), z), &tc, &read)?
-                }
-                Kind::Plain => {
-                    let read = self.kept.read.take().ok_or(WriteError::Mismatch("a plain shape that holds nothing it was read with"))?;
-                    self.plain_text(n, diff, &pfx, (id.as_deref(), z), &tc, &read)?
-                }
-            };
-            if wrote.outline_approximated {
-                self.notes.push(crate::SaveNote::OutlineApproximated { page: diff.page_at, shape: n.shape.id });
-            self.notes.extend(line_pattern_note(diff.page_at, &n.shape));
-            // What the shape held that no element of this writer's can hold is said, and not dropped without a word.
-            let left = (self.work.model_path || kind == Kind::Object || (kind == Kind::Plain && was_read))
-                .then_some((self.kept.left_attrs, self.kept.left_elements));
-            self.notes.extend(unwritten(diff.page_at, &n.shape, kind, left));
-            self.work.charge_copy(text.len(), self.limits)?;
-            texts.push(text);
-            wrote_all.push(wrote);
-        }
-        self.close_new_groups((news, &members_of), (&mut texts, &mut wrote_all), (diff, scan))?;
-        Ok((texts, wrote_all))
+        new_shapes::write(self, scan, diff, held, zs)
     }
 
     /// A new group's element holds its members: the members come after it in the list, so from the last to the first each group takes the text of its own members
@@ -731,7 +570,7 @@ impl Editor<'_, '_> {
                 }
             }
             let open = std::mem::take(texts.get_mut(k).ok_or(WriteError::Mismatch("a new group is not made"))?);
-            let pfx = super::emit::Pfx::of(&mut self.scopes, scope_of_new(n, scan), self.work);
+            let pfx = markup::emit::Pfx::of(&mut self.scopes, scope_of_new(n, scan), self.work);
             // A group's title and description are its first children, before its members; its rows are carried by the document file's entry of it.
             let (alt, _) = self.alt_elements(n, &pfx)?;
             // **The figure the group draws itself is one more member**: first behind the members, last over them.
@@ -759,7 +598,9 @@ impl Editor<'_, '_> {
     /// **A callout, a dimension line, a 3-D scene or a form control written as the custom shape or the line that stands in its place says so** (item 4 of the bullet on
     /// objects written again): LibreOffice draws a plain shape in its place.
     fn note_stand_in(&mut self, n: &NewShape, kind: Kind, page: usize) {
-        if kind != Kind::Object && (asread::holds_object_element(&n.shape) || asread::is_form_control(&n.shape)) {
+        if kind != Kind::Object
+            && (crate::write::model::shapes_as_read::holds_object_element(&n.shape) || crate::write::model::shapes_as_read::is_form_control(&n.shape))
+        {
             self.notes.push(crate::SaveNote::ObjectStandIn { page, shape: n.shape.id });
         }
     }
@@ -803,8 +644,8 @@ impl Editor<'_, '_> {
         news: &[NewShape],
         diff: &PageDiff,
         by_connector: &HashMap<u32, Vec<&Connect>>,
-    ) -> Result<Vec<Option<super::poly::Placed>>, WriteError> {
-        let mut polys: Vec<Option<super::poly::Placed>> = Vec::new();
+    ) -> Result<Vec<Option<splice::shapes::poly::Placed>>, WriteError> {
+        let mut polys: Vec<Option<splice::shapes::poly::Placed>> = Vec::new();
         polys.try_reserve_exact(news.len()).map_err(|_| WriteError::Limit { what: "memory for the new shapes of a page", max: news.len() as u64 })?;
         for n in news {
             let glued = by_connector.get(&n.shape.id).is_some_and(|own| !own.is_empty());
@@ -813,12 +654,12 @@ impl Editor<'_, '_> {
         Ok(polys)
     }
 
-    /// The route of a new one-dimensional shape **of a geometry of its own**, on the page ([`super::poly`]); `None` for any other shape. **Only a segment that is not routed**: its route
+    /// The route of a new one-dimensional shape **of a geometry of its own**, on the page ([`crate::write::splice::shapes::poly`]); `None` for any other shape. **Only a segment that is not routed**: its route
     /// cells are none, or the fixed geometry's (`ShapeRouteStyle` 16, the style the master of such a figure holds, which a reroute leaves alone, with `ConLineRouteExt` beside it 1 when there is
     /// one: the appearance the engine gives it); that is no group and no picture; and whose geometry is more than the plain line between its ends and is lines and cubic curves of one section (the
-    /// points [`super::poly::outline_of`] takes: lines, cubic curves and arcs, a closed area among them). It may be a member of a group (its points are put on the page by the
+    /// points [`crate::write::splice::shapes::poly::outline_of`] takes: lines, cubic curves and arcs, a closed area among them). It may be a member of a group (its points are put on the page by the
     /// groups around it). The rows looked at are charged.
-    fn own_route(&mut self, n: &NewShape) -> Result<Option<super::poly::Outline>, WriteError> {
+    fn own_route(&mut self, n: &NewShape) -> Result<Option<splice::shapes::poly::Outline>, WriteError> {
         let sheet = &*n.shape.sheet;
         let number = |name: &str| sheet.cell(name).and_then(|c| c.value.as_ref()?.number());
         // A route cell is no mark of a fixed figure unless it is the fixed geometry's own number (`ConLineRouteExt` beside it, when there is one, is the appearance the engine gives it).
@@ -832,19 +673,19 @@ impl Editor<'_, '_> {
             return Ok(None);
         }
         let mut steps: u64 = 0;
-        let route = super::poly::outline_of(sheet, &n.outer, &mut steps);
+        let route = splice::shapes::poly::outline_of(sheet, &n.outer, &mut steps);
         self.work.charge_steps(usize::try_from(steps).unwrap_or(usize::MAX))?;
         Ok(route)
     }
 
-    /// Where a new one-dimensional shape of a geometry of its own is written as the outline it draws, and what that is ([`super::poly`]); `None` for any other shape, which is
-    /// written as before. **A segment of [`Self::own_route`] that is on the page's top level** (a member of a group is measured from the group) **and is glued at no end** (the caller leaves a
-    /// glued one out, a polyline has no glue another program keeps, so it is a connector).
-    fn poly_of(&mut self, n: &NewShape, diff: &PageDiff) -> Result<Option<super::poly::Placed>, WriteError> {
+    /// Where a new one-dimensional shape of a geometry of its own is written as the outline it draws, and what that is ([`crate::write::splice::shapes::poly`]); `None` for any other shape, which is
+    /// written as it otherwise is. **A segment of [`Self::own_route`] that is on the page's top level** (a member of a group is measured from the group) **and is glued at no end** (the caller leaves a
+    /// glued one out: a polyline has no glue another program keeps, so it is a connector).
+    fn poly_of(&mut self, n: &NewShape, diff: &PageDiff) -> Result<Option<splice::shapes::poly::Placed>, WriteError> {
         if n.parent.is_some() || n.in_group.is_some() || n.outer != Affine::IDENTITY {
             return Ok(None);
         }
-        Ok(self.own_route(n)?.and_then(|outline| super::poly::placed(&outline.segs, outline.filled, diff.height)))
+        Ok(self.own_route(n)?.and_then(|outline| splice::shapes::poly::placed(&outline.segs, outline.filled, diff.height)))
     }
 
     /// The text of a new shape from the model (the model path only: a save into a file writes a new shape's text as plain characters and carries the rest), for a shape that has text
@@ -854,10 +695,10 @@ impl Editor<'_, '_> {
         n: &NewShape,
         kind: Kind,
         page: &ScanPage,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
         page_at: usize,
         fitted: bool,
-    ) -> Result<Option<super::text::model::Rich>, WriteError> {
+    ) -> Result<Option<model::text_model::Rich>, WriteError> {
         if self.work.model_path && matches!(kind, Kind::Custom | Kind::Line | Kind::Connector | Kind::Plain | Kind::Poly) {
             return self.rich_text(&n.shape, page, pfx, page_at, fitted.then_some(&n.at));
         }
@@ -915,14 +756,14 @@ impl Editor<'_, '_> {
         Ok(out)
     }
 
-    /// What a new shape of the **model path** writes of the markup of the file it was read from, which it keeps in its `odf` slot (the design's §3.4, "Elements kept
-    /// whole"): the attributes the writer does not write itself, for the start tag ([`Editor::kept_tag`] puts them on it), the children kept whole, for the end, and a custom shape's own
+    /// What a new shape of the **model path** writes of the markup of the file it was read from, which it keeps in its `odf` slot: the attributes the writer does not write
+    /// itself, for the start tag ([`Editor::kept_tag`] puts them on it), the children kept whole, for the end, and a custom shape's own
     /// geometry element while its stamp matches. **A save into a file writes none of it** (it says what it left out: [`unwritten`]). What the writer writes in another form
     /// is left out (its own names, ids, `draw:z-index`, the declarations, and a custom shape's geometry element, by its namespace). What a shape keeps comes to at most
     /// [`MOST_KEPT_PER_SHAPE`] bytes of markup: one past it is refused in words.
     ///
-    /// **What XML and its namespaces cannot hold is never written** (the security scan's findings): a name that is no qualified name, or a value with a character
-    /// XML 1.0 does not allow, is refused in words. **A prefix is written only where it stands for the namespace the markup was read in** ([`super::kept`]): the one the element
+    /// **What XML and its namespaces cannot hold is never written**: a name that is no qualified name, or a value with a character
+    /// XML 1.0 does not allow, is refused in words. **A prefix is written only where it stands for the namespace the markup was read in** ([`crate::write::markup::kept`]): the one the element
     /// that holds the pages binds it to; a place that binds it otherwise gets a declaration of its own on the markup, and markup whose namespace the model does not know (a prefix the
     /// file bound on the shape's own element, or that only a sibling's kept element declares) is left out and counted for the note.
     fn kept_markup(
@@ -930,7 +771,7 @@ impl Editor<'_, '_> {
         n: &NewShape,
         (kind, frame): (Kind, bool),
         page: &ScanPage,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
         read: Option<&AsRead>,
     ) -> Result<KeptMarkup, WriteError> {
         let mut out = self.kept_markup_of_file(n, (kind, frame), page, pfx, read)?;
@@ -941,7 +782,7 @@ impl Editor<'_, '_> {
     /// The new shape's alt text as the elements `svg:title` and `svg:desc`: **before the shape's text** and the other children the schema puts before it
     /// for a shape, after the frame's content and its event listeners and glue points for a frame. The texts are the shape's **effective** ones, its master's where it has none of its own
     /// (`.odg` has no masters), written as they are, escaped, and in any save: a new shape of the model path and one put into a file.
-    fn put_alt_text(&mut self, out: &mut KeptMarkup, n: &NewShape, frame: bool, pfx: &super::emit::Pfx) -> Result<(), WriteError> {
+    fn put_alt_text(&mut self, out: &mut KeptMarkup, n: &NewShape, frame: bool, pfx: &markup::emit::Pfx) -> Result<(), WriteError> {
         let (text, texts) = self.alt_elements(n, pfx)?;
         if frame {
             out.after.push_str(&text);
@@ -953,7 +794,7 @@ impl Editor<'_, '_> {
     }
 
     /// The elements `svg:title` and `svg:desc` of a new shape's effective texts, and the texts: the markup and the title and the description it says (empty for none).
-    fn alt_elements(&mut self, n: &NewShape, pfx: &super::emit::Pfx) -> Result<(String, (String, String)), WriteError> {
+    fn alt_elements(&mut self, n: &NewShape, pfx: &markup::emit::Pfx) -> Result<(String, (String, String)), WriteError> {
         let (title, description) = {
             let found = diacraft_doc::alt_text::read(&self.resolver, &diacraft_doc::SheetRef::Shape(n.at.clone()));
             (found.title.text.to_owned(), found.description.text.to_owned())
@@ -965,7 +806,7 @@ impl Editor<'_, '_> {
         self.work.charge_steps(1 + (title.len() + description.len()) / 4096)?;
         for (local, value) in [("title", &title), ("desc", &description)] {
             if !value.is_empty() {
-                text.push_str(&super::alt::element(&pfx.svg, local, value)?);
+                text.push_str(&splice::shapes::alt::element(&pfx.svg, local, value)?);
             }
         }
         Ok((text, (title, description)))
@@ -973,11 +814,11 @@ impl Editor<'_, '_> {
 
     /// The paragraphs of a picture's `draw:image`, each written as a child kept whole is, with the declarations it needs; one whose namespaces are not known is left out and
     /// counted. Bounded and counted as the shape's own children are.
-    fn kept_in_image(&mut self, n: &NewShape, page: &ScanPage, pfx: &super::emit::Pfx, out: &mut KeptMarkup) -> Result<(), WriteError> {
+    fn kept_in_image(&mut self, n: &NewShape, page: &ScanPage, pfx: &markup::emit::Pfx, out: &mut KeptMarkup) -> Result<(), WriteError> {
         let Some(held) = n.shape.foreign.as_deref().and_then(|f| f.ext.get()).filter(|held| !held.odf.kept.is_empty()) else { return Ok(()) };
         let nodes: Vec<&diacraft_doc::RawNode> = held.odf.kept.iter().map(|placed| &placed.node).collect();
         self.work.charge_steps(nodes.len())?;
-        if !super::model::bounded(nodes.iter().copied(), MOST_KEPT_PER_SHAPE) {
+        if !model::bounded(nodes.iter().copied(), MOST_KEPT_PER_SHAPE) {
             return Err(WriteError::Unsupported(WORDS_KEPT_BIG));
         }
         for node in nodes {
@@ -999,149 +840,10 @@ impl Editor<'_, '_> {
         n: &NewShape,
         (kind, frame): (Kind, bool),
         page: &ScanPage,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
         read: Option<&AsRead>,
     ) -> Result<KeptMarkup, WriteError> {
-        if !self.work.model_path && !(kind == Kind::Object || (kind == Kind::Plain && read.is_some())) {
-            return Ok(out);
-        }
-        if kind == Kind::Picture {
-            self.kept_in_image(n, page, pfx, &mut out)?;
-        // Counted before anything is made: each attribute and child is a step (and the `xml:id` that may go beside a `draw:id`).
-        self.work.charge_steps(kept.raw.len().saturating_add(kept.kept.len()).saturating_add(1))?;
-        let written = written_attributes(kind);
-        let mut size = 0usize;
-        // The declarations the reader kept beside the attributes whose prefix an element above the shape declared: each binds its prefix, for the attributes of this shape, to the
-        // namespace the attribute was read in. A declaration XML Namespaces does not allow binds nothing.
-        let locals: HashMap<&str, &str> = kept
-            .raw
-            .iter()
-            .filter_map(|(name, value)| {
-                super::kept::declared_by(name).filter(|prefix| super::kept::declaration_ok(prefix, value)).map(|prefix| (prefix, value))
-            })
-            .collect();
-        // The attributes the shape kept, with the `xml:id` a `draw:id` that stands alone needs beside it (see [`with_paired_ids`]); a `draw:id` that is no name is said in the note.
-        let (held, no_id) = with_paired_ids(&kept.raw, self.legacy)?;
-        out.left_attrs = out.left_attrs.saturating_add(no_id);
-            let own_text_style = as_read && name == "draw:text-style-name";
-            if !super::kept::is_qname(name) || super::splice::has_bad_char(value) {
-                return refuse(super::splice::WORDS_XML_CHAR);
-            }
-            if self.carry_attribute(kind, (name, value), &locals, (page, pfx), (&mut out, &mut size))? {
-                continue;
-            }
-            let escaped = usize::try_from(super::splice::escaped_len(value, b'"')).unwrap_or(usize::MAX);
-            size = size.saturating_add(name.len()).saturating_add(escaped).saturating_add(4);
-            if size > MOST_KEPT_PER_SHAPE {
-                return refuse(WORDS_KEPT_BIG);
-                Some((prefix, _)) => match self.need(page, prefix, pfx, (true, locals.get(prefix).copied())) {
-                    Need::Bound(uri) => Some(uri),
-                    Need::Declare(uri) => {
-                        if !out.declare.iter().any(|(p, _)| p == prefix) {
-                            out.declare.push((prefix.to_owned(), uri.clone()));
-                        }
-                        Some(uri)
-                    }
-                    Need::Unknown => {
-                        out.left_attrs = out.left_attrs.saturating_add(1);
-                        continue;
-                    }
-                },
-            };
-            out.attrs.push((name.to_owned(), value.to_owned(), uri));
-        }
-        // A group's children are its members' and its own glue points (`draw:glue-point`, in ODF's drawing namespace where it is written), which go before the members by the
-        // standard's content of `draw:g`: a connector glued to one names it, and the reader makes its row of it again. What else a group keeps
-        // has no place in it here, and is said.
-        if kind == Kind::Group {
-            let mut points: Vec<&diacraft_doc::RawNode> = Vec::new();
-                        if local_of(&e.name) == "glue-point" && self.name_uri(e, page, pfx).as_deref() == Some(super::scan::DRAW_URI) =>
-                    {
-                    _ => out.left_elements = out.left_elements.saturating_add(1),
-                }
-            }
-            if !super::model::bounded(points.iter().copied(), MOST_KEPT_PER_SHAPE) {
-                return Err(WriteError::Unsupported(WORDS_KEPT_BIG));
-                match self.kept_element(el, page, pfx)? {
-                    Some((text, _)) => out.body.push_str(&text),
-                    None => out.left_elements = out.left_elements.saturating_add(1),
-                }
-            }
-            return Ok(out);
-        }
-        // A custom shape's geometry element is the one in ODF's drawing namespace, by the namespace its prefix stands for where it is written.
-        let is_geometry = |ed: &Self, e: &diacraft_doc::RawElement| {
-            kind == Kind::Custom && local_of(&e.name) == "enhanced-geometry" && ed.name_uri(e, page, pfx).as_deref() == Some(super::scan::DRAW_URI)
-        };
-        let held_geometry = if kind == Kind::Custom { super::held::enhanced_geometry(&n.shape, |e| is_geometry(self, e)) } else { None };
-        let mut held_first: Option<usize> = None;
-        if let Some(el) = held_geometry
-            && super::model::bounded_element(el, MOST_KEPT_PER_SHAPE)
-        {
-            held_first = self.held_geometry_markup(el, (n, read.and_then(|r| r.style.as_deref())), page, pfx, &mut out)?;
-        }
-        // The outline of a shape the file's element still says is made again from the rows when the element cannot be written (a prefix nothing binds, markup XML cannot hold, or more than
-        // a shape may keep): the file's own markup of it is not written, and the save says so.
-        if held_geometry.is_some() && out.geometry.is_none() {
-            out.left_elements = out.left_elements.saturating_add(1);
-        }
-        // **A custom shape written from its rows that lists them as its own glue points keeps no `draw:glue-point` element of its file**: a rectangle or an ellipse that was flipped is
-        // written as a custom shape, whose geometry lists every row; an element beside the list is a point more, with an id the list already holds.
-        // A drawn line that writes its rows as glue points of its own keeps none either ([`drawn_line_glue`]).
-        let after_content = frame && kind != Kind::Custom;
-        let written_from_rows = kind == Kind::Custom && out.geometry.is_none();
-        let mut lists_rows: Option<bool> = None;
-        // The children: elements, but the geometry element (written in another form: the one held, or one made from the rows), each with the namespaces it needs.
-        let mut nodes: Vec<(&diacraft_doc::RawNode, u32)> = Vec::new();
-        for placed in kept.kept.iter() {
-            match &placed.node {
-                diacraft_doc::RawNode::Element(e) if is_geometry(self, e) => {}
-                diacraft_doc::RawNode::Element(_) => nodes.push((&placed.node, placed.after)),
-                _ => out.left_elements = out.left_elements.saturating_add(1),
-            }
-        }
-        if !super::model::bounded(nodes.iter().map(|(node, _)| *node), MOST_KEPT_PER_SHAPE) {
-            return Err(WriteError::Unsupported(WORDS_KEPT_BIG));
-        }
-        // **The glue points of the rows the session changed**: the elements the file had stand for rows that are as they were read, and the rows it added have none.
-        let read_mirrors = held_geometry.map_or((false, false), super::mirrors::mirrors_of);
-        out.read_mirrors = read_mirrors;
-        let points = self.model_points(n, kind, read, held_first, read_mirrors, pfx)?;
-            let own = frame && self.is_the_frames_picture(n, el, page, pfx)?;
-            let linked = self.link_out_of_the_package(el, page, pfx)?;
-            let el = linked.as_ref().unwrap_or(el);
-            match self.kept_element_declaring(el, page, pfx)? {
-                Some((text, uri, declared)) => {
-                    if own && uri.as_deref() == Some(super::scan::DRAW_URI) {
-                        out.image = true;
-                    let is_point = uri.as_deref() == Some(super::scan::DRAW_URI) && local_of(&el.name) == "glue-point";
-                    let stale = is_point
-                        && (*lists_rows.get_or_insert_with(|| {
-                            (written_from_rows && rows_are_own(&n.shape.sheet, None)) || (kind == Kind::Line && drawn_line_glue(n).is_some())
-                        }) || points.as_ref().is_some_and(|p| !p.keeps(&el.attrs)));
-                        if after_content {
-                            out.after.push_str(&text);
-                        } else {
-                            out.before.push_str(&text);
-                        }
-                        continue;
-                    }
-                    if place_in_custom(kind, &mut out, (el, stood_after), (&text, uri.as_deref(), &declared)) {
-                        continue;
-                    }
-                    self.note_replacement(&mut out, frame && kind == Kind::Picture && stood_after > 0, n, el, page, pfx)?;
-                        out.behind.push_str(&text);
-                        continue;
-                    }
-                    out.body.push_str(&text);
-                }
-                None => out.left_elements = out.left_elements.saturating_add(1),
-            }
-        }
-        if let Some(points) = &points {
-            out.before.push_str(&points.made);
-        }
-        Ok(out)
+        kept_file::kept_markup_of_file(self, n, (kind, frame), page, pfx, read)
     }
 
     /// **An attribute kept on a shape written as a custom shape that ODF allows no custom shape** ([`custom_takes_attribute`]) is carried in DiaCraft's data, `locals`
@@ -1152,7 +854,7 @@ impl Editor<'_, '_> {
         kind: Kind,
         (name, value): (&str, &str),
         locals: &HashMap<&str, &str>,
-        (page, pfx): (&ScanPage, &super::emit::Pfx),
+        (page, pfx): (&ScanPage, &markup::emit::Pfx),
         (out, size): (&mut KeptMarkup, &mut usize),
     ) -> Result<bool, WriteError> {
         if kind != Kind::Custom {
@@ -1196,7 +898,7 @@ impl Editor<'_, '_> {
         el: &diacraft_doc::RawElement,
         (n, style): (&NewShape, Option<&str>),
         page: &ScanPage,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
         out: &mut KeptMarkup,
     ) -> Result<Option<usize>, WriteError> {
         let stated = handles_of_1_4(el);
@@ -1204,7 +906,7 @@ impl Editor<'_, '_> {
         let listed = listed_glue_points(el);
         let own = rows_are_own(&n.shape.sheet, Some(&listed));
         self.work.charge_steps(listed.count)?;
-        let relisted = if own { super::glue::relisted(el, &n.shape.sheet) } else { None };
+        let relisted = if own { splice::shapes::glue::relisted(el, &n.shape.sheet) } else { None };
         let el = relisted.as_ref().map_or(el, |(element, _)| element);
         // **The element says the mirrors and the text turn the shape has now**: its stamp covers the rows and the equations, not the flips the session may have given the shape
         // since the file was read, which the reader gives back from the mirrors the element says.
@@ -1234,7 +936,7 @@ impl Editor<'_, '_> {
         }))
     }
 
-    /// The held geometry element `el` with the mirrors and the turn of its text that `shape` has now ([`super::mirrors::mirrored`]), `None` when it says them already. The
+    /// The held geometry element `el` with the mirrors and the turn of its text that `shape` has now ([`crate::write::splice::shapes::mirrors::mirrored`]), `None` when it says them already. The
     /// copy is charged by the nodes it holds. A shape whose flips are not numbers is refused as every new shape of the model path is, and **so is a text on an object geometry the reader
     /// does not draw** (a fontwork), since it reads none from the shape. Its mirrors are written and read like any other's; its text turn is left as it is.
     fn mirrors_made(&mut self, el: &diacraft_doc::RawElement, n: &NewShape) -> Result<Option<diacraft_doc::RawElement>, WriteError> {
@@ -1248,16 +950,16 @@ impl Editor<'_, '_> {
             .filter(|t| t.is_finite())
             .ok_or(WriteError::Unsupported("a new shape whose text turn is not a number"))?;
         let flip = (flips.0 == -1.0, flips.1 == -1.0);
-        let object = super::mirrors::is_object(el);
+        let object = splice::shapes::mirrors::is_object(el);
         if object && shape.text.as_ref().is_some_and(|t| !t.parts.is_empty()) {
-            return Err(WriteError::Unsupported(super::mirrors::WORDS_OBJECT_TEXT));
+            return Err(WriteError::Unsupported(splice::shapes::mirrors::WORDS_OBJECT_TEXT));
         }
         let txt = (!object).then_some(txt);
-        if !super::mirrors::differs(el, flip, txt) {
+        if !splice::shapes::mirrors::differs(el, flip, txt) {
             return Ok(None);
         }
         self.work.charge_steps(1usize.saturating_add(el.children.len()))?;
-        Ok(super::mirrors::mirrored(el, flip, txt))
+        Ok(splice::shapes::mirrors::mirrored(el, flip, txt))
     }
 
     /// The glue point elements the model writer writes of a shape the `.odg` reader made, for the rows the session changed ([`ModelPoints`]): of a custom shape that writes the
@@ -1273,7 +975,7 @@ impl Editor<'_, '_> {
     /// A shape no `.odg` reader made has no pose of a file, and neither applies; nor to a segment, whose turn is its ends' own.
     fn pose_since_read(&mut self, n: &NewShape, kind: Kind, (glued, listed): (&[u32], bool)) -> Result<bool, WriteError> {
         let Some(read) = self.kept.read.as_ref().filter(|_| n.shape.sheet.cell("BeginX").is_none()) else { return Ok(false) };
-        let (angle, flip) = asread::place_as_read(read, self.kept.read_mirrors);
+        let (angle, flip) = crate::write::model::shapes_as_read::place_as_read(read, self.kept.read_mirrors);
         let Some(page) = n.outer_turn.then(&n.shape.sheet) else { return Ok(false) };
         let Some(now) = super::geometry::GlueFrame::on_page(&n.shape.sheet, page, crate::read::Boxed::Frame) else { return Ok(false) };
         if is_outline(&read.element) && turn_or_flips_changed((angle, flip), (now.place.angle, now.place.flip)) {
@@ -1288,7 +990,7 @@ impl Editor<'_, '_> {
                 }
             }
         }
-        let was = PoseWas { angle, flip, size: asread::size_as_read(read).unwrap_or(now.size) };
+        let was = PoseWas { angle, flip, size: crate::write::model::shapes_as_read::size_as_read(read).unwrap_or(now.size) };
         let mut steps = 0;
         let ride = rows_ride(&n.shape.sheet, &read.element, was, &now, &mut steps);
         self.work.charge_steps(usize::try_from(steps).unwrap_or(usize::MAX))?;
@@ -1302,7 +1004,7 @@ impl Editor<'_, '_> {
         read: Option<&AsRead>,
         held_first: Option<usize>,
         read_mirrors: (bool, bool),
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
     ) -> Result<Option<ModelPoints>, WriteError> {
         use crate::read::{Kindof, glue_box};
         let Some(read) = read else { return Ok(None) };
@@ -1335,7 +1037,7 @@ impl Editor<'_, '_> {
         let moved = if line {
             !own::ends(&n.shape.sheet, &n.outer).is_some_and(|ends| self.ends_as_read(read, ends))
         } else {
-            let (was_turn, was_flip) = asread::place_as_read(read, read_mirrors);
+            let (was_turn, was_flip) = crate::write::model::shapes_as_read::place_as_read(read, read_mirrors);
             let turned = frame.place.angle - was_turn;
             frame.place.flip != was_flip || turned.sin().abs() > 1e-9 || turned.cos() < 0.0
         };
@@ -1345,12 +1047,12 @@ impl Editor<'_, '_> {
     }
 
     /// The `xlink:href` of the kept element `el`, when it is a `draw:image` and the attribute is XLink's, by the prefixes where the shape is written on `page`.
-    fn image_href<'e>(&self, el: &'e diacraft_doc::RawElement, page: &ScanPage, pfx: &super::emit::Pfx) -> Option<(&'e str, &'e str)> {
+    fn image_href<'e>(&self, el: &'e diacraft_doc::RawElement, page: &ScanPage, pfx: &markup::emit::Pfx) -> Option<(&'e str, &'e str)> {
         if local_of(&el.name) != "image" {
             return None;
         }
         let (name, href) = el.attrs.iter().find(|(name, _)| name.contains(':') && local_of(name) == "href")?;
-        let namespace_of = |prefix: &str| match super::kept::own_binding(&el.attrs, prefix) {
+        let namespace_of = |prefix: &str| match markup::kept::own_binding(&el.attrs, prefix) {
             Some(uri) => Some(uri.to_owned()),
             None => match self.need(page, prefix, pfx, (false, None)) {
                 Need::Bound(uri) | Need::Declare(uri) => Some(uri),
@@ -1359,7 +1061,7 @@ impl Editor<'_, '_> {
         };
         let element_prefix = el.name.split_once(':').map_or("", |(p, _)| p);
         let attribute_prefix = name.split_once(':').map_or("", |(p, _)| p);
-        (namespace_of(element_prefix).as_deref() == Some(super::scan::DRAW_URI) && namespace_of(attribute_prefix).as_deref() == Some(XLINK_URI))
+        (namespace_of(element_prefix).as_deref() == Some(markup::scan::DRAW_URI) && namespace_of(attribute_prefix).as_deref() == Some(XLINK_URI))
             .then_some((name, href))
     }
 
@@ -1371,7 +1073,7 @@ impl Editor<'_, '_> {
         n: &NewShape,
         el: &diacraft_doc::RawElement,
         page: &ScanPage,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
     ) -> Result<bool, WriteError> {
         let Some(media) = n.shape.foreign.as_ref().and_then(|f| f.picture.as_ref()) else { return Ok(false) };
         let Some((_, href)) = self.image_href(el, page, pfx) else { return Ok(false) };
@@ -1412,7 +1114,7 @@ impl Editor<'_, '_> {
         n: &NewShape,
         el: &diacraft_doc::RawElement,
         page: &ScanPage,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
     ) -> Result<(), WriteError> {
         if behind && !out.replacement_seen && local_of(&el.name) == "image" {
             out.replacement_seen = true;
@@ -1423,7 +1125,7 @@ impl Editor<'_, '_> {
 
     /// Whether the kept `draw:image` `el`, after the picture the frame shows, is a PNG: the entry its link names holds one (or is the entry the stand-in of the picture was read
     /// from), or, in a flat drawing, its inline data begins as a PNG's does.
-    fn is_png_image(&mut self, n: &NewShape, el: &diacraft_doc::RawElement, page: &ScanPage, pfx: &super::emit::Pfx) -> Result<bool, WriteError> {
+    fn is_png_image(&mut self, n: &NewShape, el: &diacraft_doc::RawElement, page: &ScanPage, pfx: &markup::emit::Pfx) -> Result<bool, WriteError> {
         let Some((_, href)) = self.image_href(el, page, pfx) else {
             // The first characters of the base64 of a PNG's first eight bytes.
             let png = |data: &diacraft_doc::RawElement| {
@@ -1486,7 +1188,7 @@ impl Editor<'_, '_> {
         &mut self,
         el: &diacraft_doc::RawElement,
         page: &ScanPage,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
     ) -> Result<Option<diacraft_doc::RawElement>, WriteError> {
         if self.flat {
             return Ok(None);
@@ -1503,21 +1205,21 @@ impl Editor<'_, '_> {
         }
         // The copy made here is the element's own size again, charged as the text of a kept element is (it is bounded by the caller: [`MOST_KEPT_PER_SHAPE`] for the shape's children).
         self.work.charge_steps(el.attrs.len().saturating_add(1))?;
-        self.work.charge_copy(super::model::element_total(el, MOST_KEPT_PER_SHAPE).unwrap_or(MOST_KEPT_PER_SHAPE), self.limits)?;
+        self.work.charge_copy(model::element_total(el, MOST_KEPT_PER_SHAPE).unwrap_or(MOST_KEPT_PER_SHAPE), self.limits)?;
         let attrs =
             diacraft_doc::RawAttrs::from_pairs(el.attrs.iter().map(|(n, v)| (n.to_owned(), if n == name { out.clone() } else { v.to_owned() })));
         Ok(Some(diacraft_doc::RawElement { name: el.name.clone(), attrs, children: el.children.clone() }))
     }
 
-    /// What `prefix` of the markup a new shape kept needs where the shape is written on `page` ([`super::kept::need_of`]): the namespace it was read in is the one the element that holds
+    /// What `prefix` of the markup a new shape kept needs where the shape is written on `page` ([`crate::write::markup::kept::need_of`]): the namespace it was read in is the one the element that holds
     /// the pages binds it to, as far as the model knows it, and the place binds it as the page's own declarations do over those, or, for one of the writer's own prefixes, to the ODF
     /// namespace the writer writes under it (`on_tag`: the markup goes on the writer's own start tag, where a declaration would bind the writer's names too).
     ///
     /// `local` is the namespace the reader kept for the prefix beside the attribute that uses it, when an element above the shape declared the prefix on its own start tag: the
     /// markup was read in that namespace, whatever the element that holds the pages binds the prefix to.
-    pub(super) fn need(&self, page: &ScanPage, prefix: &str, pfx: &super::emit::Pfx, (on_tag, local): (bool, Option<&str>)) -> Need {
+    pub(in crate::write) fn need(&self, page: &ScanPage, prefix: &str, pfx: &markup::emit::Pfx, (on_tag, local): (bool, Option<&str>)) -> Need {
         if prefix == "xml" {
-            return Need::Bound(super::kept::XML_URI.to_owned());
+            return Need::Bound(markup::kept::XML_URI.to_owned());
         }
         let Some(own) = page.ns.as_deref() else { return Need::Unknown };
         let held = self.scopes.holder_binding(prefix);
@@ -1534,9 +1236,9 @@ impl Editor<'_, '_> {
     }
 
     /// The namespace the name of the kept element `el` is in where the shape is written on `page`: the one it declares itself, or the one [`Editor::need`] finds for its prefix.
-    fn name_uri(&self, el: &diacraft_doc::RawElement, page: &ScanPage, pfx: &super::emit::Pfx) -> Option<String> {
+    fn name_uri(&self, el: &diacraft_doc::RawElement, page: &ScanPage, pfx: &markup::emit::Pfx) -> Option<String> {
         let prefix = el.name.split_once(':').map_or("", |(p, _)| p);
-        if let Some(uri) = super::kept::own_binding(&el.attrs, prefix) {
+        if let Some(uri) = markup::kept::own_binding(&el.attrs, prefix) {
             return Some(uri.to_owned());
         }
         match self.need(page, prefix, pfx, (false, None)) {
@@ -1552,7 +1254,7 @@ impl Editor<'_, '_> {
         &mut self,
         el: &diacraft_doc::RawElement,
         page: &ScanPage,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
     ) -> Result<Option<(String, Option<String>)>, WriteError> {
         Ok(self.kept_element_declaring(el, page, pfx)?.map(|(text, uri, _)| (text, uri)))
     }
@@ -1562,13 +1264,13 @@ impl Editor<'_, '_> {
         &mut self,
         el: &diacraft_doc::RawElement,
         page: &ScanPage,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
     ) -> Result<Option<KeptText>, WriteError> {
-        let Some(free) = super::kept::free_prefixes(el) else { return refuse(super::splice::WORDS_XML_CHAR) };
+        let Some(free) = markup::kept::free_prefixes(el) else { return refuse(splice::WORDS_XML_CHAR) };
         self.work.charge_steps(free.steps)?;
         let own = el.name.split_once(':').map_or("", |(p, _)| p);
         let mut declare: Vec<(String, String)> = Vec::new();
-        let mut name_uri = super::kept::own_binding(&el.attrs, own).map(str::to_owned);
+        let mut name_uri = markup::kept::own_binding(&el.attrs, own).map(str::to_owned);
         for prefix in &free.prefixes {
             let uri = match self.need(page, prefix, pfx, (false, None)) {
                 Need::Bound(uri) => uri,
@@ -1583,20 +1285,20 @@ impl Editor<'_, '_> {
             }
         }
         if own == "xml" {
-            name_uri = Some(super::kept::XML_URI.to_owned());
+            name_uri = Some(markup::kept::XML_URI.to_owned());
         }
         // What the text comes to, as the bound counts it (the caller bounded it), and the declarations put on it: charged before it is made.
-        let estimate = super::model::element_total(el, MOST_KEPT_PER_SHAPE).unwrap_or(MOST_KEPT_PER_SHAPE);
+        let estimate = model::element_total(el, MOST_KEPT_PER_SHAPE).unwrap_or(MOST_KEPT_PER_SHAPE);
         let declared = declare.iter().fold(0usize, |sum, (p, u)| sum.saturating_add(p.len()).saturating_add(u.len()).saturating_add(10));
         self.work.charge_copy(estimate.saturating_add(declared), self.limits)?;
-        let text = super::kept::element_text(el, &declare).ok_or(WriteError::Unsupported(super::splice::WORDS_XML_CHAR))?;
+        let text = markup::kept::element_text(el, &declare).ok_or(WriteError::Unsupported(splice::WORDS_XML_CHAR))?;
         Ok(Some((text, name_uri, declare)))
     }
 
     /// Puts the attributes the shape kept ([`KeptMarkup`]) on its start tag `tag`, which holds the writer's own: the declarations they need first, then each of them, **but one whose
     /// namespace and local name the tag holds already** (one the writer writes itself under another prefix, or a kept one twice: an element with two attributes of one namespace and
     /// local name is not namespace-well-formed, and the reader takes the first). What is left out so is counted for the note.
-    fn kept_tag(&mut self, tag: &mut String, pfx: &super::emit::Pfx) -> Result<(), WriteError> {
+    pub(in crate::write) fn kept_tag(&mut self, tag: &mut String, pfx: &markup::emit::Pfx) -> Result<(), WriteError> {
         let attrs = std::mem::take(&mut self.kept.attrs);
         let declare = std::mem::take(&mut self.kept.declare);
         if attrs.is_empty() && declare.is_empty() {
@@ -1611,11 +1313,11 @@ impl Editor<'_, '_> {
         let mut names: HashSet<(String, String)> = HashSet::new();
         for span in &spans {
             let Some(name) = probe.get(span.name.0..span.name.1) else { continue };
-            if super::kept::declared_by(name).is_some() {
+            if markup::kept::declared_by(name).is_some() {
                 continue;
             }
             let key = match name.split_once(':') {
-                Some(("xml", l)) => (super::kept::XML_URI.to_owned(), l.to_owned()),
+                Some(("xml", l)) => (markup::kept::XML_URI.to_owned(), l.to_owned()),
                 Some((p, l)) => (writer_uri(pfx, p).map_or_else(|| format!("?{p}"), str::to_owned), l.to_owned()),
                 None => (String::new(), name.to_owned()),
             };
@@ -1643,13 +1345,13 @@ impl Editor<'_, '_> {
     fn group_open(
         &mut self,
         n: &NewShape,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
         (id, z): (Option<&str>, Option<i64>),
         kept: Option<super::groups::KeptFrame>,
     ) -> Result<Element, WriteError> {
         let sheet = &*n.shape.sheet;
-        if n.shape.name_u.as_deref().is_some_and(super::splice::has_bad_char) || n.shape.name.as_deref().is_some_and(super::splice::has_bad_char) {
-            return refuse(super::splice::WORDS_XML_CHAR);
+        if n.shape.name_u.as_deref().is_some_and(splice::has_bad_char) || n.shape.name.as_deref().is_some_and(splice::has_bad_char) {
+            return refuse(splice::WORDS_XML_CHAR);
         }
         // **A group the file read with an automatic style of its own** (`draw:style-name`) is written with it, as a shape of the file is: the style it named, its cells written
         // natively and what the file's style kept beside them, on the style sheet its links name. The cells it says are the markup's, and DiaCraft's document file carries no entry for them
@@ -1658,7 +1360,7 @@ impl Editor<'_, '_> {
         let named = if self.work.model_path {
             match AsRead::of_group(&n.shape) {
                 Ok(read) => read,
-                Err(_) => return refuse(super::splice::WORDS_XML_CHAR),
+                Err(_) => return refuse(splice::WORDS_XML_CHAR),
             }
         } else {
             None
@@ -1667,7 +1369,7 @@ impl Editor<'_, '_> {
         let graphic = if let Some(read) = named {
             let parent = self.parent_of(sheet)?;
             let (_, mut ops, mut said) = native_style_as(sheet, &[], true, true);
-            super::held::graphic_ops_said(&n.shape, &mut ops, &mut said);
+            styling::held::graphic_ops_said(&n.shape, &mut ops, &mut said);
             let ops = self.in_cell_units(ops, sheet);
             self.graphic_style((Some(&read), &n.shape), ops, &dia, parent.as_deref())?
         } else {
@@ -1678,7 +1380,7 @@ impl Editor<'_, '_> {
         };
         let mut wrote: Vec<(Ns, &'static str)> = Vec::new();
         let mut tag = format!("<{0}:g{1}", pfx.draw, pfx.declare);
-        tag.push_str(&self.head_attrs(n, pfx, (graphic.as_deref(), None, None), z, id, &mut wrote));
+        tag.push_str(&self.head_attrs(HeadAttrs { n, pfx, styles: (graphic.as_deref(), None, None), z, id, wrote: &mut wrote }));
         self.work.charge_attribute(self.limits)?;
         // The attributes the file kept on the group, and its own glue points, the children that go before its members (the model path: `kept_markup`).
         self.kept_tag(&mut tag, pfx)?;
@@ -1696,13 +1398,13 @@ impl Editor<'_, '_> {
     }
 
     /// The element of the face of the new group `n` ([`Self::face_text`]), as the text to put before its members and the text to put after them (one is empty, and both are for a group that
-    /// has no face), with where it went said in `wrote` (`NewWrote::face`). The figure and the words are the caller's resolved shape of the group ([`super::WriteOptions::group_figures`]), or the
+    /// has no face), with where it went said in `wrote` (`NewWrote::face`). The figure and the words are the caller's resolved shape of the group ([`crate::write::WriteOptions::group_figures`]), or the
     /// group's own.
     fn new_face(
         &mut self,
         n: &NewShape,
         (diff, scan): (&PageDiff, &ScanPage),
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
         wrote: Option<&mut NewWrote>,
     ) -> Result<(String, String), WriteError> {
         let figure = match n.at.owner {
@@ -1722,17 +1424,17 @@ impl Editor<'_, '_> {
     /// figure's sheet says natively (its fill, its line, its shadow, its margins), with `diacraft:face="1"`; for a text face, the path is the frame's rectangle and the style has no fill and no line
     /// (and the margins and the vertical alignment of the text), with `diacraft:face="text"`. Either is on the style sheet its links name, has the group's layer (from `group`), no name and no id.
     /// **Its text is the group's words** ([`super::groups::words_of`]: the caller's resolved figure, or the group's own text): runs, paragraphs and fields as their shown text on the model path
-    /// (`write/text/model.rs`), plain characters in a save into a file; its text block is the custom shape's `draw:text-areas` when it is not the whole frame, and its turn
+    /// (`write/model/text_model.rs`), plain characters in a save into a file; its text block is the custom shape's `draw:text-areas` when it is not the whole frame, and its turn
     /// `draw:text-rotate-angle`. **DiaCraft's data of the words rides on the face's own style** ([`Self::face_words_tier2`]): the text as the model has it and its rows, stamped by the characters
-    /// written, so that DiaCraft reads them back as they were while another program has not changed the words. The group's other data rides in its entry of DiaCraft's document file, as before.
+    /// written, so that DiaCraft reads them back as they were while another program has not changed the words. The group's other data rides in its entry of DiaCraft's document file.
     /// The rows the path was made from are charged as steps, and the text made as bytes copied.
-    pub(super) fn face_text(
+    pub(in crate::write) fn face_text(
         &mut self,
         (group, figure): (&diacraft_doc::Shape, Option<&diacraft_doc::Shape>),
         (outer, outer_turn): (&Affine, PageTurn),
         face: &super::groups::Face,
         (diff, scan): (&PageDiff, &ScanPage),
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
     ) -> Result<String, WriteError> {
         self.work.charge_steps(face.rows)?;
         let sheet: &Sheet = figure.map_or(&group.sheet, |f| &f.sheet);
@@ -1775,7 +1477,7 @@ impl Editor<'_, '_> {
             }
         }
         let text_turn = words.and_then(|w| own::cell_number(&w.sheet, "TxtAngle")).map(f64::to_degrees).filter(|t| t.is_finite()).unwrap_or(0.0);
-        let file_turn = super::mirrors::file_text_turn(text_turn, flip.0, flip.1);
+        let file_turn = splice::shapes::mirrors::file_text_turn(text_turn, flip.0, flip.1);
         if file_turn != 0.0 {
             more.push_str(&pfx.attr(Ns::Draw, "text-rotate-angle", &file_turn.to_string()));
         }
@@ -1800,7 +1502,7 @@ impl Editor<'_, '_> {
         &mut self,
         w: &diacraft_doc::Shape,
         scan: &ScanPage,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
         page_at: usize,
     ) -> Result<(String, String), WriteError> {
         if self.work.model_path
@@ -1843,7 +1545,7 @@ impl Editor<'_, '_> {
         );
         let attrs = match payload::encode(&t) {
             Ok(Some(attrs)) => attrs,
-            Ok(None) => return refuse(super::splice::WORDS_XML_CHAR),
+            Ok(None) => return refuse(splice::WORDS_XML_CHAR),
             Err(words) => return refuse(words),
         };
         self.work.charge_copy(attrs.iter().map(|(k, v)| k.len().saturating_add(v.len())).fold(0, usize::saturating_add), self.limits)?;
@@ -1871,7 +1573,7 @@ impl Editor<'_, '_> {
         self.put_style(text)?;
         let scope =
             self.book.as_ref().and_then(|b| b.auto.as_ref()).map(|a| a.scope).ok_or(WriteError::Unsupported("a part with no automatic styles"))?;
-        let pfx = super::emit::Pfx::of(&mut self.scopes, scope, self.work);
+        let pfx = markup::emit::Pfx::of(&mut self.scopes, scope, self.work);
         self.put_style(format!("<{0}:style {0}:name=\"{1}\" {0}:family=\"paragraph\"{2}/>", pfx.style, escape_value(&paragraph, b'"'), pfx.declare))?;
         let book = self.book.as_mut().ok_or(WriteError::Mismatch("a new shape without the styles of the part"))?;
         book.written.push(Written { name: graphic.clone(), family: Fam::Graphic, attrs: style_attrs.clone(), prop: 0 });
@@ -1880,9 +1582,15 @@ impl Editor<'_, '_> {
     }
 
     /// The fingerprint of the formatting of the text written for the new shape `n` (`fingerprint::format_fp`), for the tier-2 item that carries the text: **a text written as plain characters
-    /// has the plain text's**, and **the model writer's text has what a read of the file a first pass made gives** ([`WriteWork::formats`], by the page's place in the model and the shape's `ID`), which
+    /// has the plain text's**, and **the model writer's text has what a read of the file a first pass made gives** (`WriteWork::formats`, by the page's place in the model and the shape's `ID`), which
     /// the first pass has not (`None`: the item is judged by its characters alone, as it was). A text the file says whole carries no item.
-    fn format_written(&self, diff: &PageDiff, n: &NewShape, plain: &str, text_native: bool) -> Option<crate::ext::fingerprint::Fp> {
+    pub(in crate::write) fn format_written(
+        &self,
+        diff: &PageDiff,
+        n: &NewShape,
+        plain: &str,
+        text_native: bool,
+    ) -> Option<crate::ext::fingerprint::Fp> {
         if text_native {
             return None;
         }
@@ -1893,10 +1601,10 @@ impl Editor<'_, '_> {
     }
 
     /// The text of the paragraphs of a new shape: on the **model path** the text the model writer made before the element (runs, paragraphs, lists, headings and fields:
-    /// `write/text/model.rs`); in a save into a file its text as R24 writes it, or one empty paragraph, plain characters only (no run, no row: a text's
+    /// `write/model/text_model.rs`); in a save into a file its text as R24 writes it, or one empty paragraph, plain characters only (no run, no row: a text's
     /// formatting and its markers are tier 2, `ext::native`). Gives the text as the file holds it, whether the shape holds text, what each paragraph
     /// reads as, and the plain characters written (the shown text of a field among them).
-    fn paragraphs_text(&mut self, n: &NewShape, pfx: &super::emit::Pfx) -> Result<Paragraphs, WriteError> {
+    pub(in crate::write) fn paragraphs_text(&mut self, n: &NewShape, pfx: &markup::emit::Pfx) -> Result<Paragraphs, WriteError> {
         // **A hidden text is written as no characters**: the shape's text is carried in DiaCraft's data (tier 2: the characters written, none, differ from the
         // model's), so a program that draws the characters of the markup draws none, as DiaCraft does.
         if self.hides_text(n) {
@@ -1913,14 +1621,14 @@ impl Editor<'_, '_> {
     /// [`Self::paragraphs_text`], **with the size the text has when it states none said**: LibreOffice draws text that says no size at 18 points where the root says 12,
     /// and takes no size from a default or a shape's style, so each paragraph's characters are put in a span of one shared style that says it. A text whose rows all state their size is written as it was,
     /// and so is the text of a shape read from a file (`as_read`): another program's text is drawn as it draws it.
-    fn paragraphs_sized(&mut self, n: &NewShape, pfx: &super::emit::Pfx, as_read: bool) -> Result<Paragraphs, WriteError> {
+    fn paragraphs_sized(&mut self, n: &NewShape, pfx: &markup::emit::Pfx, as_read: bool) -> Result<Paragraphs, WriteError> {
         let mut made = self.paragraphs_text(n, pfx)?;
         if as_read || !made.1 {
             return Ok(made);
         }
         let Some(inches) = self.unsized_run_size(n) else { return Ok(made) };
         let style = self.default_size_style(inches)?;
-        made.0 = super::text::wrap_paragraphs(&made.0, &pfx.text, &style);
+        made.0 = paragraphs::text::wrap_paragraphs(&made.0, &pfx.text, &style);
         Ok(made)
     }
 
@@ -1950,11 +1658,11 @@ impl Editor<'_, '_> {
         };
         let ix = used.into_iter().find(|ix| !stated(*ix))?;
         let at = diacraft_doc::SheetRef::Shape(n.at.clone());
-        let cell = super::text::model::inherited_run_size(&self.resolver, &at, ix)?;
+        let cell = model::text_model::inherited_run_size(&self.resolver, &at, ix)?;
         cell.value.as_ref()?.number().filter(|v| v.is_finite() && *v > 0.0)
     }
 
-    /// Whether the text of the new shape `n` is hidden (`HideText`, [`super::WriteOptions::hidden_text`]): the caller says it for the shape's page and `ID`, or the shape holds a `HideText` cell of its own
+    /// Whether the text of the new shape `n` is hidden (`HideText`, [`crate::write::WriteOptions::hidden_text`]): the caller says it for the shape's page and `ID`, or the shape holds a `HideText` cell of its own
     /// that is not 0. A shape with no text has none to hide.
     fn hides_text(&self, n: &NewShape) -> bool {
         if n.shape.text.is_none() {
@@ -1969,7 +1677,7 @@ impl Editor<'_, '_> {
     }
 
     /// The paragraphs of `text` as R24 writes a new shape's in a save into a file, or one empty paragraph: plain characters only (no run, no row). As [`Self::paragraphs_text`] gives them.
-    fn plain_paragraphs(&mut self, text: Option<&diacraft_doc::Text>, pfx: &super::emit::Pfx) -> Result<Paragraphs, WriteError> {
+    fn plain_paragraphs(&mut self, text: Option<&diacraft_doc::Text>, pfx: &markup::emit::Pfx) -> Result<Paragraphs, WriteError> {
         let empty = || (format!("<{}:p/>", pfx.text), false, vec![(0, String::new())], String::new(), false);
         let Some(t) = text else { return Ok(empty()) };
         let piece = |p: &diacraft_doc::TextPart| -> usize {
@@ -1981,7 +1689,7 @@ impl Editor<'_, '_> {
         };
         // The text is copied (as characters, then written), so a text of more than the retext's bound is not written.
         let bytes: usize = t.parts.iter().map(piece).fold(0, usize::saturating_add);
-        if bytes > super::text::MOST_EDITED_TEXT {
+        if bytes > paragraphs::text::MOST_EDITED_TEXT {
             return refuse("a new shape with more than 16 MiB of text");
         }
         let mut whole = String::new();
@@ -1991,12 +1699,7 @@ impl Editor<'_, '_> {
                 diacraft_doc::TextPart::Fld { text, .. } => text,
                 _ => continue,
             };
-            if super::splice::has_bad_char(chars) {
-                return refuse(super::splice::WORDS_XML_CHAR);
-            }
-            if chars.contains('\r') {
-                return refuse(super::splice::WORDS_CARRIAGE_RETURN);
-            }
+            splice::writable_text(chars).map_err(WriteError::Unsupported)?;
             whole.push_str(chars);
         }
         if whole.is_empty() {
@@ -2005,7 +1708,7 @@ impl Editor<'_, '_> {
         let mut out = String::new();
         let mut read: Vec<(usize, String)> = Vec::new();
         for (index, para) in whole.split('\n').enumerate() {
-            let body = super::text::encode(para, &pfx.text, "");
+            let body = paragraphs::text::encode(para, &pfx.text, "");
             out.push_str(&if body.is_empty() { format!("<{}:p/>", pfx.text) } else { format!("<{0}:p>{body}</{0}:p>", pfx.text) });
             read.try_reserve(1).map_err(|_| WriteError::Limit { what: "memory for the paragraphs of a new shape", max: index as u64 })?;
             read.push((index, para.to_owned()));
@@ -2020,7 +1723,7 @@ impl Editor<'_, '_> {
         &mut self,
         tag: &mut String,
         wrote: &mut Vec<(Ns, &'static str)>,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
         pose: &own::Pose,
         angle: f64,
         page_height: f64,
@@ -2046,239 +1749,25 @@ impl Editor<'_, '_> {
     /// The tier 2 of a new shape, and the attributes of the extension that carry it (none when it has none): what of the shape the rebuild from what is
     /// written natively does not give (`ext::native`). A formula of it that names a shape of the file is written, and the shape it names is given its `ID` (`PageDiff::stamped`):
     /// the reader numbers shapes without a DiaCraft id by their place, which a new shape before it moves. One that names a shape the save does not give an `ID` to is refused in words.
-    fn extension_of(
+    pub(in crate::write) fn extension_of(
         &mut self,
         n: &NewShape,
         native: &native::Native<'_>,
         tc: &TierCtx<'_>,
     ) -> Result<(payload::Tier2, Vec<(String, String)>), WriteError> {
-        self.work.charge_compared(self.limits)?;
-        // Sections are carried by their key, one attribute each: two of one key cannot be told apart in the file.
-        // The markers of a shape written as one element, whose members are all markers: its style's shell holds them. (A group's are in the document file's entry.)
-        let markers = std::sync::Arc::clone(&self.work.del_markers);
-        // The glue of an end the markup cannot say, glued to a connector: a `Connect` row the reader takes again while the markup still puts the end where the glue does.
-        // The fingerprints of the cells an extrusion was written from, each for a cell the data carries.
-        for (cell, fp) in std::mem::take(&mut self.kept.extruded) {
-            let key = crate::ext::fingerprint::Key::Cell(cell.to_owned()).attr();
-            match fp.filter(|_| tier2.cells.contains_key(cell)) {
-                Some(fp) => {
-                    tier2.fps.insert(key, fp.text());
-                }
-                None => {
-                    tier2.fps.remove(&key);
-                }
-            }
-        }
-        // The record of an extrusion made from values the shape takes from elsewhere, which a read needs to leave the shape taking them.
-        super::extrude::give_record(&mut tier2, self.kept.record.take(), n.shape.id);
-        // What the element written takes nowhere rides beside the rest (a stand-in custom shape alone has any).
-        tier2.markup = Some(std::mem::take(&mut self.kept.carried)).filter(|kept| *kept != diacraft_doc::Kept::default());
-        if (n.parent.is_some() || n.in_group.is_some()) && crate::ext::member_positions::any_formula(&tier2.cells) {
-            self.work.member_positions = true;
-        }
-        // The style cells the engine's copy holds as inherited are none of the shape's own, or its cached values.
-        self.work.charge_steps(native::restore_inherited(&mut tier2, self.doc, &n.at, &n.shape))?;
-        // A text, or the rows of a text the file says in its characters, is stamped with the formatting its markup says: the model writer reads its first pass for it.
-        self.work.carried_texts = self.work.carried_texts.saturating_add(u64::from(tier2.text.is_some() || tier2.carries_text_rows()));
-        self.work.carried_shapes =
-            self.work.carried_shapes.saturating_add(u64::from(tier2.vsdx.is_some() || tier2.foreign.is_some() || tier2.markup.is_some()));
-        if native::carried_pin_the_reader_drops(native, &tier2) {
-        for cell in tier2.cells.values() {
-            named.extend(native::formula_sheets(cell));
-        }
-        for section in &tier2.sections {
-        if named.iter().any(|id| !tc.new_ids.contains(id) && tc.held.ordinal(*id).is_some() && !tc.stamped.contains(id)) {
-        // **The ends a line or a connector carries are written in the page's frame**: the file's markup is the page's, the reader judges a carried end against it and puts the
-        // group's corner off every member's ends, and the model holds a member's in the group's frame (`native::with_ends_on_page`). The tier 2 the check of the file made compares is the model's.
-        let mut on_page = if matches!(native.frame, native::Frame::OneD) {
-            own::ends(&n.shape.sheet, &n.outer).and_then(|page| native::with_ends_on_page(&tier2, &page))
-        } else {
-            None
-        };
-        // A carried turn or flip of a member of a turned or flipped group is written as the page shows it, too.
-        if n.outer_turn != PageTurn::NONE && matches!(native.frame, native::Frame::TwoD { .. }) {
-            native::turn_cells_on_page(&mut on_page.get_or_insert_with(|| tier2.clone()).cells, n.outer_turn);
-        }
-        let attrs = match payload::encode(on_page.as_ref().unwrap_or(&tier2)) {
-            Ok(Some(attrs)) => attrs,
-            Ok(None) => return refuse(super::splice::WORDS_XML_CHAR),
-            Err(words) => return refuse(words),
-        };
-        Ok((tier2, attrs))
+        extension::extension_of(self, n, native, tc)
     }
 
     fn custom_text(
         &mut self,
         n: &NewShape,
         diff: &PageDiff,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
         (id, z): (Option<&str>, Option<i64>),
         tc: &TierCtx<'_>,
         area: Option<&str>,
     ) -> Result<Element, WriteError> {
-        let sheet = &*n.shape.sheet;
-        if n.shape.name_u.as_deref().is_some_and(super::splice::has_bad_char) || n.shape.name.as_deref().is_some_and(super::splice::has_bad_char) {
-            return refuse(super::splice::WORDS_XML_CHAR);
-        }
-        let parent = self.parent_of(sheet)?;
-        // The outline: the rows of tier 1 as a path; any other rows are tier 2, with a placeholder rectangle in the file for a viewer that does not read it.
-        // A polyline outline past what a read of the file takes is a rectangle too.
-        let mut over_budget = false;
-        let window = PageWindow::of(sheet, &n.outer, (diff.width, diff.height));
-        let (path, outline_native, subpaths, reader_form) = match new_outline_on(sheet, window) {
-            Ok(outline) => {
-                self.work.charge_steps(outline.rows)?;
-                over_budget = self.work.outline_over.contains(&(diff.page_at, n.shape.id));
-                if over_budget { (PLACEHOLDER_PATH.to_owned(), false, 1, false) } else { (outline.path, true, outline.subpaths, outline.reader_form) }
-            }
-            Err(_) => (PLACEHOLDER_PATH.to_owned(), false, 1, false),
-        };
-        // **The geometry element the file held is written back while its stamp matches** (model path: the design's "written back while its stamp matches; otherwise made
-        // again from the cells"): a shape of a file keeps its own `draw:enhanced-geometry`, which draws the shape in any program, where the rows alone give the placeholder above.
-        // (Found by `kept_markup`, by its namespace, with the declarations it needs where it is written.)
-        let held_geometry: Option<String> = self.kept.geometry.take();
-        let held_own = held_geometry.as_ref().and_then(|_| self.kept.glue_own.take());
-        // **A geometry element made from the rows says the extrusion the effect cells make**. A guide's, and a 1-D shape's, says none: their cells are DiaCraft's data only.
-        let shown = self.shown_effects(n).0;
-        let extrusion = (held_geometry.is_none() && n.shape.kind != diacraft_doc::ShapeType::Guide && sheet.cell("BeginX").is_none())
-        let mut sides = self.kept.sides.take();
-            self.kept.extruded = super::extrude::stamped_of(made);
-            self.kept.record = shown.as_deref().map(|shown| super::extrude::record_of_whole(made, shown));
-        }
-        let outline_native = outline_native || held_geometry.is_some();
-        if over_budget && held_geometry.is_none() {
-            self.work.outline_rectangles = self.work.outline_rectangles.saturating_add(1);
-        }
-        let kept_body = std::mem::take(&mut self.kept.body);
-        let kept_before = std::mem::take(&mut self.kept.before);
-        let kept_words = std::mem::take(&mut self.kept.words);
-        let alt = std::mem::take(&mut self.kept.alt);
-        let asread = self.kept.read.take();
-        let (paragraphs, holds_text, read, plain, text_native) = self.paragraphs_sized(n, pfx, asread.is_some())?;
-        // A custom shape of a file that held no paragraph of its own is written with none: the empty paragraph a new shape is written with is the writer's.
-        let (paragraphs, read) = if !holds_text && asread.as_ref().is_some_and(|r| r.element == "custom-shape" && !r.bare_text) {
-            (String::new(), Vec::new())
-        } else {
-            (paragraphs, read)
-        };
-        // The style is made from the shadow the shape shows: `shadow::unsay` then has the shape's own cells carried.
-        let look = super::shadow::shown(&self.resolver, &n.at, sheet);
-        let (_, mut ops, mut style_names) = native_style_as(&look, &[], asread.is_some(), true);
-        super::held::graphic_ops_said(&n.shape, &mut ops, &mut style_names);
-        let mut ops = if asread.is_some() { self.in_cell_units(ops, sheet) } else { ops };
-        let mut display = super::fx::display_of(sheet, &ops);
-        super::shadow::unsay(sheet, &look, &ops, &mut style_names, &mut display);
-        ops.extend(sides.map(super::stylemap::secondary_colour));
-        let (w, h) = pose.size;
-        // Where the shape is in its own parent's frame, which is where the reader rebuilds it (for a member of a group, measured from the group's box): the shape's
-        // own cells, and not the page's.
-        let here = own::pose_2d(sheet, &Affine::IDENTITY).ok_or(WriteError::Unsupported("a new shape whose frame is not numbers"))?;
-        let layer = diff.layers.of_shape(sheet);
-        let (layer_text, layer_row) = match &asread {
-            Some(r) => (r.layer.clone(), r.layer.as_deref().and_then(|name| diff.layers.row_named(name))),
-            None => (Some(layer.name.clone()), layer.row),
-        };
-        let native = native::Native {
-            alt: Some((alt.0.as_str(), alt.1.as_str())),
-            frame: own_frame(sheet, &here, (w, h))?,
-            style: &style_names,
-            display: Some(&display),
-            geometry: held_geometry.is_some() || (outline_native && reader_form),
-            outline_sections: subpaths,
-            picture: false,
-            connection: rebuilt_connection(sheet, self.work.model_path) && !self.kept.rows_ride,
-            format: self.format_written(diff, n, &plain, text_native),
-            name: n.shape.name_u.as_deref(),
-            layer: layer_row,
-            outline: if held_geometry.is_some() { None } else { Some(crate::ext::fingerprint::new_custom_outline_fp(&path)) },
-            object: false,
-        };
-        let (tier2, mut dia) = self.extension_of(n, &native, tc)?;
-        // Connection points that are not the four side middles are written as the geometry's own glue points, and the style says the rows start at 0 with the first of
-        // them (`diacraft:glue="own"`): LibreOffice draws them with the geometry, mirrored and turned with it, where the session has them. (The geometry
-        // element the file held has its own, and its numbering: a shape that writes it says its rows start at 0 only when they did, `rows_are_own`)
-        let rows_own = held_own.unwrap_or_else(|| rows_are_own(sheet, None));
-        let own_glue = if rows_own && held_geometry.is_none() { super::geometry::glue_points_text(sheet) } else { None };
-        if rows_own {
-            dia.push(("glue".to_owned(), "own".to_owned()));
-        }
-        let (graphic, paragraph) = match &asread {
-            Some(read) => {
-                let ops = self.frame_held(read, holds_text, ops)?;
-                (self.graphic_style((Some(read), &n.shape), ops, &dia, parent.as_deref())?, None)
-            }
-            None => {
-                let (graphic, paragraph) = self.new_styles_on(ops, holds_text, &dia, parent.as_deref())?;
-                (Some(graphic), Some(paragraph))
-            }
-        };
-        let mut wrote = Vec::new();
-        let mut tag = format!("<{0}:custom-shape{1}", pfx.draw, pfx.declare);
-        tag.push_str(&self.head_attrs(n, pfx, (graphic.as_deref(), paragraph.as_deref(), layer_text.as_deref()), z, id, &mut wrote));
-        // The turn the file holds beside one mirror is minus the model's (`read::turn_beside_mirrors`), so that LibreOffice draws the shape where the session has it.
-        let turn = crate::read::turn_beside_mirrors(angle, flip.0, flip.1);
-        if asread.is_some() {
-            tag.push_str(&self.frame_attrs(asread.as_ref(), (sheet, &pose, turn, false), pfx, &mut wrote)?);
-        } else {
-            for (local, v) in [("width", w), ("height", h)] {
-                tag.push_str(&pfx.attr(Ns::Svg, local, &self.length(v)?));
-                wrote.push((Ns::Svg, static_name(local)));
-            }
-            self.place(&mut tag, &mut wrote, pfx, &pose, turn, diff.height)?;
-        }
-        for (on, local) in [(flip.0, "mirror-horizontal"), (flip.1, "mirror-vertical")] {
-            if on {
-                mirrors.push_str(&pfx.attr(Ns::Draw, local, "true"));
-        // (`read::text_turn_beside_flips`); the inverse is what LibreOffice reads back as the session's turn ([`super::mirrors::file_text_turn`]). Written as the
-        let file_turn = super::mirrors::file_text_turn(text_turn, flip.0, flip.1);
-        if file_turn != 0.0 {
-            mirrors.push_str(&pfx.attr(Ns::Draw, "text-rotate-angle", &file_turn.to_string()));
-            kid.push((Ns::Draw, "text-rotate-angle"));
-        }
-        if let Some(area) = area {
-            mirrors.push_str(&pfx.attr(Ns::Draw, "text-areas", area));
-            kid.push((Ns::Draw, "text-areas"));
-        }
-        if let Some((points, ways)) = &own_glue {
-            mirrors.push_str(&pfx.attr(Ns::Draw, "glue-points", points));
-                mirrors.push_str(&pfx.attr(Ns::Draw, "glue-point-leaving-directions", ways));
-                kid.push((Ns::Draw, "glue-point-leaving-directions"));
-            }
-        }
-        if let Some(made) = &extrusion {
-            super::extrude::new_attributes(made, pfx, &mut mirrors, &mut kid);
-        }
-        let geometry = match held_geometry {
-            Some(held) => {
-                kid.clear();
-                held
-            }
-            None => format!(
-                "<{0}:enhanced-geometry{1}{2}{3}{4}/>",
-                pfx.draw,
-                pfx.attr(Ns::Svg, "viewBox", "0 0 21600 21600"),
-                pfx.attr(Ns::Draw, "type", "non-primitive"),
-                pfx.attr(Ns::Draw, "enhanced-path", &path),
-                mirrors
-            ),
-        };
-        self.text_style_element()?;
-        self.kept_tag(&mut tag, pfx)?;
-        self.work.charge_attribute(self.limits)?;
-        let tier2_written = (!dia.is_empty()).then(|| std::sync::Arc::new(tier2));
-        Ok((
-            format!("{tag}>{kept_before}{paragraphs}{kept_words}{geometry}{kept_body}</{}:custom-shape>", pfx.draw),
-            NewWrote {
-                attrs: wrote,
-                paras: read,
-                kid,
-                // A guide is written with the placeholder outline on a frame of no size: it draws nothing in another program, so there is nothing to say of it.
-                outline_approximated: !outline_native && n.shape.kind != diacraft_doc::ShapeType::Guide,
-                tier2: tier2_written,
-                face: None,
-                tail: None,
-            },
-        ))
+        custom::custom_text(self, n, diff, pfx, (id, z), tc, area)
     }
 
     /// A new picture: a `draw:frame` holding a `draw:image`, with its style, its layer, its name and its frame as a custom shape has, and no text (a text on a
@@ -2294,143 +1783,19 @@ impl Editor<'_, '_> {
         &mut self,
         n: &NewShape,
         diff: &PageDiff,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
         id: Option<&str>,
         z: Option<i64>,
         tc: &TierCtx<'_>,
     ) -> Result<Element, WriteError> {
-        if n.shape.name_u.as_deref().is_some_and(super::splice::has_bad_char) || n.shape.name.as_deref().is_some_and(super::splice::has_bad_char) {
-            return refuse(super::splice::WORDS_XML_CHAR);
-            return refuse(super::own::WORDS_FRAME_TEXT);
-        }
-        // A picture on a style sheet names it as the parent of its own style, as a custom shape does (found 279 visits refused
-        // for it); links that name different style sheets are refused in words (the file says one parent).
-        let parent = self.parent_of(sheet)?;
-        // Where the picture is on the page, through the groups round it (a member of a new group has its cells in the group's frame: `n.outer` takes them to the page, as it
-        // does for a custom shape), and where it is in its own parent's frame, which is where the reader rebuilds it.
-        let pose = own::pose_2d(sheet, &n.outer).ok_or(WriteError::Unsupported("a new picture whose frame is not numbers"))?;
-        let here = own::pose_2d(sheet, &Affine::IDENTITY).ok_or(WriteError::Unsupported("a new picture whose frame is not numbers"))?;
-        let (angle, flip) = turn_and_flips(sheet, &pose, n.outer_turn)?;
-        let frame_turn = super::picture::written_turn(angle, flip);
-        let kept_body = std::mem::take(&mut self.kept.body);
-        let kept_after = std::mem::take(&mut self.kept.after);
-        let alt = std::mem::take(&mut self.kept.alt);
-        let kept_behind = std::mem::take(&mut self.kept.behind);
-        let kept_replacement = self.kept.replacement;
-        // The paragraphs the picture's `draw:image` held, for the `draw:image` written.
-        let in_image = std::mem::take(&mut self.kept.in_image);
-        let asread = self.kept.read.take();
-        let look = super::shadow::shown(&self.resolver, &n.at, sheet);
-        let (_, mut ops, mut style_names) = native_style_as(&look, &[], asread.is_some(), true);
-        super::held::graphic_ops_said(&n.shape, &mut ops, &mut style_names);
-        let mut ops = if asread.is_some() { self.in_cell_units(ops, sheet) } else { ops };
-        let mut display = super::fx::display_of(sheet, &ops);
-        super::shadow::unsay(sheet, &look, &ops, &mut style_names, &mut display);
-        let held_mirror = self.held_style_mirrors(asread.as_ref())?;
-        ops.extend(super::picture::mirror_op(flip, held_mirror));
-        let (w, h) = pose.size;
-        let layer = diff.layers.of_shape(sheet);
-        let (layer_text, layer_row) = match &asread {
-            Some(r) => (r.layer.clone(), r.layer.as_deref().and_then(|name| diff.layers.row_named(name))),
-            None => (Some(layer.name.clone()), layer.row),
-        };
-        let (read_turn, read_flips) = super::picture::reading(angle, flip, n.outer_turn);
-        let native = native::Native {
-            alt: Some((alt.0.as_str(), alt.1.as_str())),
-            frame: native::Frame::TwoD { cx: here.centre.0, cy: here.centre.1, w, h, angle: read_turn, flip: read_flips },
-            style: &style_names,
-            display: Some(&display),
-            connection: rebuilt_connection(sheet, self.work.model_path) && !self.kept.rows_ride,
-            format: None,
-            picture_bytes: Some(&media.bytes[..]),
-            expected: diacraft_doc::ShapeType::Foreign,
-            name: n.shape.name_u.as_deref(),
-        let unsaid = (n.outer_turn != PageTurn::NONE).then(|| super::picture::with_unsaid_cells(&n.shape, (read_turn, read_flips))).flatten();
-        let said = unsaid.map(|shape| NewShape { shape: std::sync::Arc::new(shape), ..n.clone() });
-        let (tier2, dia) = self.extension_of(said.as_ref().unwrap_or(n), &native, tc)?;
-        // The entry of a package: the picture's name in it (the same bytes are one entry, and a name is the save's own). A flat drawing holds the picture itself.
-        // **A frame that keeps a picture of its own** among the children the file had (a carried object's replacement: a `draw:image` naming an entry the model holds, with the bytes of the
-        // frame's picture) is written with that one: the model path writes the kept children (`kept_markup`), and makes no entry of a picture it already has. **A kept image
-        // that is another picture is no such thing**: the reader takes the picture it shows (the first it draws) out of the children it keeps, so an SVG or a PDF among them is
-        // another image of the frame, written beside it; it was once taken for the frame's own as soon as the markup that binds its prefixes was written, and the picture was left out.
-        let own_image = self.work.model_path && self.kept.image;
-        // The PNG replacement of an SVG or WebP picture, unless the frame keeps the file's own after its picture.
-        let png = match original {
-            Some(_) if !own_image && !kept_replacement => {
-                Some(std::sync::Arc::clone(self.doc.stand_ins.png(media).ok_or(WriteError::Unsupported(WORDS_NO_STANDIN))?))
-            }
-            _ => None,
-        };
-        let entry = match (self.pictures.as_deref_mut(), self.flat) {
-            _ if own_image => None,
-                let wanted = asread.is_some().then(|| media.part.as_ref()).filter(|name| asread::entry_name_ok(name));
-                let added = match wanted {
-                    Some(wanted) => book.add_as(&media.bytes, ty, Some(wanted), self.limits, &mut *self.work)?,
-                    None => book.add(&media.bytes, ty, self.limits, &mut *self.work)?,
-        let png_entry = match (&png, self.pictures.as_deref_mut()) {
-                Some(book.add(&png.bytes, png_type, self.limits, &mut *self.work)?.to_owned())
-            }
-            _ => None,
-        };
-        let (graphic, paragraph) = match &asread {
-            Some(_) => (self.graphic_style((asread.as_ref(), &n.shape), ops, &dia, parent.as_deref())?, None),
-            None => {
-                let (graphic, paragraph) = self.new_styles_on(ops, false, &dia, parent.as_deref())?;
-                (Some(graphic), Some(paragraph))
-            }
-        };
-        let mut wrote = Vec::new();
-        let mut tag = format!("<{0}:frame{1}", pfx.draw, pfx.declare);
-        tag.push_str(&self.head_attrs(n, pfx, (graphic.as_deref(), paragraph.as_deref(), layer_text.as_deref()), z, id, &mut wrote));
-        if asread.is_some() {
-            tag.push_str(&self.frame_attrs(asread.as_ref(), (sheet, &pose, frame_turn, false), pfx, &mut wrote)?);
-        } else {
-            for (local, v) in [("width", w), ("height", h)] {
-                tag.push_str(&pfx.attr(Ns::Svg, local, &self.length(v)?));
-                wrote.push((Ns::Svg, static_name(local)));
-            }
-            self.place(&mut tag, &mut wrote, pfx, &pose, frame_turn, diff.height)?;
-        }
-        self.work.charge_attribute(self.limits)?;
-        let close = if in_image.is_empty() { "/>".to_owned() } else { format!(">{in_image}</{}:image>", pfx.draw) };
-        if own_image && !in_image.is_empty() {
-            self.kept.left_elements = self.kept.left_elements.saturating_add(1);
-        }
-        let image = match entry {
-            None if own_image => String::new(),
-            Some(name) if asread.is_some() => {
-                let href = if name.starts_with("ObjectReplacements/") { format!("./{name}") } else { name };
-                let (attrs, left) = asread::image_attrs(&n.shape, pfx);
-                self.kept.left_attrs = self.kept.left_attrs.saturating_add(left);
-                format!("<{0}:image xmlns:xlink=\"{XLINK_URI}\" xlink:href=\"{1}\"{2}{close}", pfx.draw, escape_value(&href, b'"'), attrs)
-                pfx.draw,
-                escape_value(&name, b'"'),
-                if original.is_some() { pfx.attr(Ns::Draw, "mime-type", ty.media) } else { String::new() }
-            ),
-            None => self.inline_image(media, pfx, ty.media, &in_image)?,
-        };
-        // The PNG replacement second: a consumer draws the first it can.
-        let replacement = match (&png, png_entry) {
-                pfx.draw,
-                escape_value(&name, b'"'),
-                pfx.attr(Ns::Draw, "mime-type", "image/png")
-            ),
-            (Some(png), None) => self.inline_image(png, pfx, "image/png", "")?,
-        };
-        let tier2_written = (!dia.is_empty()).then(|| std::sync::Arc::new(tier2));
-        self.text_style_element()?;
-        self.kept_tag(&mut tag, pfx)?;
-        Ok((
-            format!("{tag}>{kept_body}{image}{replacement}{kept_behind}{kept_after}</{}:frame>", pfx.draw),
-            NewWrote { attrs: wrote, tier2: tier2_written, ..NewWrote::default() },
-        ))
+        picture_text::picture_text(self, n, diff, pfx, id, z, tc)
     }
 
     /// A `draw:image` that holds `media` inline (a flat drawing's), with its MIME type, and `inside` after its data.
-    fn inline_image(&mut self, media: &diacraft_doc::Media, pfx: &super::emit::Pfx, mime: &str, inside: &str) -> Result<String, WriteError> {
+    fn inline_image(&mut self, media: &diacraft_doc::Media, pfx: &markup::emit::Pfx, mime: &str, inside: &str) -> Result<String, WriteError> {
         // The picture's characters are charged before they are made: four for three bytes, and a line feed for each 72.
         self.work.charge_copy(media.bytes.len().saturating_mul(3).div_ceil(2), self.limits)?;
-        let data = super::convert::base64_lines(&media.bytes)?;
+        let data = splice::package::convert::base64_lines(&media.bytes)?;
         // The office prefix the document's root children are written under, else a declaration of the namespace on the element.
         let (office, declare) = match &self.office {
             Some(prefix) => (prefix.clone(), String::new()),
@@ -2448,84 +1813,8 @@ impl Editor<'_, '_> {
     /// A new line drawn with the line tool: a `draw:line` holding its two ends, flipped by R2,
     /// with its layer, its name, an empty `text:p` and a new automatic graphic style and paragraph style. It has no geometry element, and no
     /// `draw:auto-grow-height` (R48 asks that of custom shapes). What else it holds (a text, a layer, a master, other sections) is tier 2.
-    #[allow(clippy::too_many_arguments)]
-    fn line_text(
-        &mut self,
-        n: &NewShape,
-        diff: &PageDiff,
-        pfx: &super::emit::Pfx,
-        id: Option<&str>,
-        z: Option<i64>,
-        tc: &TierCtx<'_>,
-    ) -> Result<Element, WriteError> {
-        let sheet = &*n.shape.sheet;
-        if n.shape.name_u.as_deref().is_some_and(super::splice::has_bad_char) || n.shape.name.as_deref().is_some_and(super::splice::has_bad_char) {
-            return refuse(super::splice::WORDS_XML_CHAR);
-        let ends = own::ends(sheet, &n.outer).ok_or(WriteError::Unsupported("a new line whose ends are not numbers"))?;
-        // Its text, as `text:p` (ODF lets a line hold some): plain characters, the rest of what a text holds being tier 2 (a Data Flow's label).
-        let (paragraphs, holds_text, read, plain, text_native) = self.paragraphs_sized(n, pfx, asread.is_some())?;
-        let (paragraphs, read) =
-            if !holds_text && asread.as_ref().is_some_and(|r| !r.bare_text) { (String::new(), Vec::new()) } else { (paragraphs, read) };
-        let look = super::shadow::shown(&self.resolver, &n.at, sheet);
-        let (_, mut ops, mut style_names) = native_style_as(&look, &[], asread.is_some(), true);
-        super::held::graphic_ops_said(&n.shape, &mut ops, &mut style_names);
-        let ops = if asread.is_some() { self.in_cell_units(ops, sheet) } else { ops };
-        let mut display = super::fx::display_of(sheet, &ops);
-        super::shadow::unsay(sheet, &look, &ops, &mut style_names, &mut display);
-        let layer = diff.layers.of_shape(sheet);
-        let (layer_text, layer_row) = match &asread {
-            Some(r) => (r.layer.clone(), r.layer.as_deref().and_then(|name| diff.layers.row_named(name))),
-            None => (Some(layer.name.clone()), layer.row),
-        };
-        let native = native::Native {
-            alt: Some((alt.0.as_str(), alt.1.as_str())),
-            frame: native::Frame::OneD,
-            style: &style_names,
-            display: Some(&display),
-            text: &plain,
-            text_native,
-            format: self.format_written(diff, n, &plain, text_native),
-            name: n.shape.name_u.as_deref(),
-            layer: layer_row,
-            outline: None,
-            object: false,
-        };
-        let (tier2, mut dia) = self.extension_of(n, &native, tc)?;
-        // A drawn line says its connection points as its `draw:glue-point` elements, and its style that they are its own ([`drawn_line_glue`]).
-        let glue = match drawn_line_glue(n) {
-            Some((points, frame)) => {
-                dia.push(("glue".to_owned(), "own".to_owned()));
-                self.line_glue_elements(&points, &frame, pfx)?
-            }
-            None => String::new(),
-        };
-        let (graphic, paragraph) = match &asread {
-            Some(_) => (self.graphic_style((asread.as_ref(), &n.shape), ops, &dia, parent.as_deref())?, None),
-            None => {
-                let (graphic, paragraph) = self.new_styles_on(ops, false, &dia, parent.as_deref())?;
-                (Some(graphic), Some(paragraph))
-            }
-        };
-        let mut wrote: Vec<(Ns, &'static str)> = Vec::new();
-        let mut tag = format!("<{0}:line{1}", pfx.draw, pfx.declare);
-        tag.push_str(&self.head_attrs(n, pfx, (graphic.as_deref(), paragraph.as_deref(), layer_text.as_deref()), z, id, &mut wrote));
-        if asread.is_some() {
-            tag.push_str(&self.ends_attrs(asread.as_ref(), sheet, ends, pfx, &mut wrote)?);
-        } else {
-            let values = [("x1", ends[0].0), ("y1", diff.height - ends[0].1), ("x2", ends[1].0), ("y2", diff.height - ends[1].1)];
-            for (local, v) in values {
-                tag.push_str(&pfx.attr(Ns::Svg, local, &self.length(v)?));
-                wrote.push((Ns::Svg, static_name(local)));
-            }
-        }
-        self.work.charge_attribute(self.limits)?;
-        let tier2 = (!dia.is_empty()).then(|| std::sync::Arc::new(tier2));
-        self.text_style_element()?;
-        self.kept_tag(&mut tag, pfx)?;
-        Ok((
-            format!("{tag}>{kept_before}{glue}{paragraphs}{kept_body}</{}:line>", pfx.draw),
-            NewWrote { attrs: wrote, paras: read, tier2, ..NewWrote::default() },
-        ))
+    fn line_text(&mut self, args: LineText<'_, '_>) -> Result<Element, WriteError> {
+        line_text::line_text(self, args)
     }
 
     /// The `draw:glue-point` elements of a drawn line's points ([`drawn_line_glue`]), row r with the id r + 4: they go after the title and the description and before the text.
@@ -2533,11 +1822,11 @@ impl Editor<'_, '_> {
         &mut self,
         points: &[super::geometry::GluePoint],
         frame: &super::geometry::GlueFrame,
-        pfx: &super::emit::Pfx,
+        pfx: &markup::emit::Pfx,
     ) -> Result<String, WriteError> {
         let mut out = String::new();
         for (row, point) in points.iter().enumerate() {
-            let element = super::glue::element_text(pfx, false, row.saturating_add(4), point, frame)
+            let element = splice::shapes::glue::element_text(pfx, false, row.saturating_add(4), point, frame)
                 .ok_or(WriteError::Unsupported("a connection point of a line past the places a glue point can say"))?;
             self.work.charge_attribute(self.limits)?;
             out.push_str(&element);
@@ -2546,152 +1835,8 @@ impl Editor<'_, '_> {
         Ok(out)
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn connector_text(
-        &mut self,
-        n: &NewShape,
-        diff: &PageDiff,
-        pfx: &super::emit::Pfx,
-        connects: &[&Connect],
-        (id, z): (Option<&str>, Option<i64>),
-        tc: &TierCtx<'_>,
-        (id_of, glue_of, onto): Targets<'_>,
-    ) -> Result<Element, WriteError> {
-        let sheet = &*n.shape.sheet;
-        if n.shape.name_u.as_deref().is_some_and(super::splice::has_bad_char) || n.shape.name.as_deref().is_some_and(super::splice::has_bad_char) {
-            return refuse(super::splice::WORDS_XML_CHAR);
-        }
-        let parent = self.parent_of(sheet)?;
-        let kind = |name: &str| sheet.cell(name).and_then(|c| c.value.as_ref()?.number());
-        // **A route kind the standard's three types cannot say** (the page's own route style a VSDX connector says as 0, a kind of the VSDX application's own, any pair of the two cells that is no
-        // `standard`, `line` or `curve`) is written as the default type (it was refused, and `file.check_compatibility` gave the same refusal): the reader makes the
-        // standard kind of that, and the cells that say the kind the connector has ride in DiaCraft's data ([`native::Native::route`]), so that it reads back with them.
-        let kept_body = std::mem::take(&mut self.kept.body);
-        let kept_before = std::mem::take(&mut self.kept.before);
-        let alt = std::mem::take(&mut self.kept.alt);
-        let asread = self.kept.read.take();
-        // The type the file wrote, as written, while it says what the cells say (an edit of the cells wins, and the type is written from them).
-        let draw_type = match asread.as_ref().and_then(|r| r.conn_type.as_ref()) {
-            Some(held) if asread::type_agrees(held.as_deref(), (kind("ShapeRouteStyle"), kind("ConLineRouteExt"))) => held.clone(),
-            _ => draw_type,
-        };
-        // **A segment of a geometry of its own that is glued is a connector of the type `line`** (the Comm-link between two shapes): another program routes a connector by its
-        // type and keeps no path of the file's (`svg:d`), so `line` is the one that draws what the figure runs along, the straight line between the glue points (`standard` and `lines`
-        // would bend it, `curve` too), and it keeps the end glued when a shape moves. The points of the figure are the path all the same (the standard asks it of a producer), and its geometry,
-        // the cells and the master ride in DiaCraft's data: a read of the file gives the zigzag back as it was, to the last digit, and not the path's, in hundredths of a millimetre.
-        // (A connector draws no fill: an area's outline is its path as it is, and the area rides in DiaCraft's data with the rest of the geometry.)
-        // **So is a fixed figure whose geometry is the plain line between its ends** (an arrow of the Extras, glued, was a `standard` connector, which another program
-        // routes in right angles): its route cells are the fixed geometry's, which a reroute leaves alone, and the straight line between the glue points is what it draws.
-        let own = self.own_route(n)?.map(|outline| outline.segs);
-        // A drawn line that is glued is straight between its glue points too (the glued bullet): another program routes a connector of no type in right angles.
-        let draw_type = if own.is_some() || is_fixed_figure(sheet) || is_drawn_line_outline(sheet) { Some("line".to_owned()) } else { draw_type };
-        // The cells the reader makes of the type that is written, which the model's are carried against.
-        let route = Some(asread::route_of_type(draw_type.as_deref()));
-        let ends = own::ends(sheet, &n.outer).ok_or(WriteError::Unsupported("a new connector whose ends are not numbers"))?;
-        // **A route with line jumps is written without them** (a new connector that crossed another, as connectors glued to a flipped shape often do,
-        // was refused): the file's path has no place for a hop and LibreOffice draws none, so the path is the route's corners, and the rows the session has (the
-        // hops) are tier 2, which DiaCraft reads back. A route of any other row (a rounded corner, a deleted row) is refused as before.
-        // **A curved route** (`NURBSTo` rows) is written as the cubics it is (the second refusal), and its rows are tier 2 as a hop's are.
-        // **The route the file held is written as it was** while the rows are as they were read and the ends are where the file had them; a connector the file wrote
-        // no path for, whose rows are still the straight line the reader makes of it, is written with none.
-        let file_route: Option<Vec<(String, String)>> = asread.as_ref().filter(|r| self.ends_as_read(r, ends)).and_then(|r| r.route.clone());
-        let no_path = asread.as_ref().is_some_and(|r| !r.route_held) && is_line_outline(sheet);
-        } else if let Some(figure) = own.clone() {
-            (figure, false)
-        } else {
-            match route::of(sheet, &n.outer) {
-                Some(segs) => (segs, false),
-                None => match route::without_hops(sheet, &n.outer, &mut self.work.cells_compared) {
-                    Some(segs) => (segs, true),
-                    None => (
-                        route::curve(sheet, &n.outer, &mut self.work.cells_compared)
-            route::text(&segs, diff.height).ok_or(WriteError::Unsupported("a new connector whose route is not a path the writer writes"))?
-        };
-        let (paragraphs, holds_text, read, plain, text_native) = self.paragraphs_sized(n, pfx, asread.is_some())?;
-        let (paragraphs, read) =
-            if !holds_text && asread.as_ref().is_some_and(|r| !r.bare_text) { (String::new(), Vec::new()) } else { (paragraphs, read) };
-        let look = super::shadow::shown(&self.resolver, &n.at, sheet);
-        let (_, mut ops, mut style_names) = native_style_as(&look, &CONNECTOR_CELLS, asread.is_some(), true);
-        super::held::graphic_ops_said(&n.shape, &mut ops, &mut style_names);
-        let mut ops = if asread.is_some() { self.in_cell_units(ops, sheet) } else { ops };
-        let mut display = super::fx::display_of(sheet, &ops);
-        super::shadow::unsay(sheet, &look, &ops, &mut style_names, &mut display);
-        if holds_text && parent.is_none() {
-            let new_style = asread.is_none();
-            let padding = if draw_type.is_none() && sheet.cell("TxtPinX").is_some() {
-                self.label_padding(sheet, &n.outer, &segs, asread.as_ref(), file_route.is_some())?
-        let glued_end = |begin: bool| {
-            connects
-        let layer = diff.layers.of_shape(sheet);
-        let (layer_text, layer_row) = match &asread {
-            Some(r) => (r.layer.clone(), r.layer.as_deref().and_then(|name| diff.layers.row_named(name))),
-            None => (Some(layer.name.clone()), layer.row),
-        };
-        let native = native::Native {
-            alt: Some((alt.0.as_str(), alt.1.as_str())),
-            frame: native::Frame::OneD,
-            style: &style_names,
-            display: Some(&display),
-            // (The figure's own rows are carried: the reader makes rows of the path, which is in a coarser unit. So are a drawn line's, whose rows are formulas that no path says.)
-            geometry: !hops && own.is_none() && !is_drawn_line_outline(sheet),
-            route,
-            glued: [glued_end(true), glued_end(false)],
-            text: &plain,
-            text_native,
-            format: self.format_written(diff, n, &plain, text_native),
-            name: n.shape.name_u.as_deref(),
-            layer: layer_row,
-            outline: None,
-            object: false,
-        };
-        let (tier2, dia) = self.extension_of(n, &native, tc)?;
-        let (graphic, paragraph) = match &asread {
-            Some(_) => (self.graphic_style((asread.as_ref(), &n.shape), ops, &dia, parent.as_deref())?, None),
-            None => {
-                let (graphic, paragraph) = self.new_styles_on(ops, false, &dia, parent.as_deref())?;
-                (Some(graphic), Some(paragraph))
-            }
-        };
-        let mut wrote: Vec<(Ns, &'static str)> = Vec::new();
-        let mut tag = format!("<{0}:connector{1}", pfx.draw, pfx.declare);
-        tag.push_str(&self.head_attrs(n, pfx, (graphic.as_deref(), paragraph.as_deref(), layer_text.as_deref()), z, id, &mut wrote));
-        if let Some(t) = draw_type {
-            tag.push_str(&pfx.attr(Ns::Draw, "type", &t));
-        }
-        for (start, label) in [(true, "start"), (false, "end")] {
-            let Some(c) = connects.iter().find(|c| c.from_cell.as_deref().is_some_and(|f| f.starts_with("Begin") == start)) else { continue };
-            // An end glued to a connector is written free, where it is drawn: its glue is carried in DiaCraft's data (Q-CG1).
-            tag.push_str(&pfx.attr(Ns::Draw, &format!("{label}-shape"), &target));
-                    tag.push_str(&pfx.attr(Ns::Draw, &attr, &id.to_string()));
-                    wrote.push((Ns::Draw, if start { "start-glue-point" } else { "end-glue-point" }));
-        if asread.is_some() {
-            tag.push_str(&self.ends_attrs(asread.as_ref(), sheet, ends, pfx, &mut wrote)?);
-        } else {
-            let values = [("x1", ends[0].0), ("y1", diff.height - ends[0].1), ("x2", ends[1].0), ("y2", diff.height - ends[1].1)];
-            for (local, v) in values {
-                tag.push_str(&pfx.attr(Ns::Svg, local, &self.length(v)?));
-                wrote.push((Ns::Svg, static_name(local)));
-            }
-        }
-        // The route as a path is ODF 1.2's: a connector of a part of ODF 1.0 or 1.1 is its ends (the schemas of those versions have neither
-        // `svg:d` nor `svg:viewBox` on a `draw:connector`).
-        if let Some(held) = &file_route {
-            tag.push_str(&self.held_route(pfx, held)?);
-        } else if no_path {
-        } else if !self.legacy {
-            tag.push_str(&pfx.attr(Ns::Svg, "d", &path));
-            tag.push_str(&pfx.attr(Ns::Svg, "viewBox", &view_box));
-            wrote.push((Ns::Svg, "d"));
-            wrote.push((Ns::Svg, "viewBox"));
-        }
-        self.work.charge_attribute(self.limits)?;
-        let tier2 = (!dia.is_empty()).then(|| std::sync::Arc::new(tier2));
-        self.text_style_element()?;
-        self.kept_tag(&mut tag, pfx)?;
-        Ok((
-            format!("{tag}>{kept_before}{paragraphs}{kept_body}</{}:connector>", pfx.draw),
-            NewWrote { attrs: wrote, paras: read, tier2, ..NewWrote::default() },
-        ))
+    fn connector_text(&mut self, args: ConnectorText<'_, '_>) -> Result<Element, WriteError> {
+        connector_text::connector_text(self, args)
     }
 
     /// Rebuild the display inset from the label cells after an ODG is reopened and saved from its model.
@@ -2721,22 +1866,26 @@ impl Editor<'_, '_> {
     }
 }
 
+pub(in crate::write) fn refuse<T>(words: &'static str) -> Result<T, WriteError> {
+    Err(WriteError::Unsupported(words))
+}
+
 /// Whether ODF allows a `draw:custom-shape` the attribute `local` of the namespace `uri` (the schema's `draw-custom-shape`): one of the standard's namespaces that it lists, or one of a namespace
 /// that is not the standard's (foreign markup, which a consumer takes out). A name with no prefix is none of them.
 fn custom_takes_attribute(uri: Option<&str>, local: &str) -> bool {
     let Some(uri) = uri else { return false };
-    if uri == super::kept::XML_URI {
+    if uri == markup::kept::XML_URI {
         return local == "id";
     }
     if !crate::ext::odf14::is_standards_namespace(uri) {
         return true;
     }
     let allowed: &[&str] = match uri {
-        super::scan::DRAW_URI => {
+        markup::scan::DRAW_URI => {
             &["caption-id", "class-names", "data", "engine", "id", "layer", "name", "style-name", "text-style-name", "transform", "z-index"]
         }
-        super::scan::SVG_URI => &["x", "y", "width", "height"],
-        super::scan::TEXT_URI => &["anchor-page-number", "anchor-type"],
+        markup::scan::SVG_URI => &["x", "y", "width", "height"],
+        markup::scan::TEXT_URI => &["anchor-page-number", "anchor-type"],
         TABLE_URI => &["end-cell-address", "end-x", "end-y", "table-background"],
         PRESENTATION_URI => &["class-names", "style-name"],
         _ => &[],
@@ -2746,11 +1895,8 @@ fn custom_takes_attribute(uri: Option<&str>, local: &str) -> bool {
 
 /// Whether the element `local` of the namespace `uri` is of the words a `draw:custom-shape` holds before its geometry (the schema's `draw-text`).
 fn custom_takes_words(uri: Option<&str>, local: &str) -> bool {
-    matches!((uri, local), (Some(super::scan::TEXT_URI), "p" | "list") | (Some(TABLE_URI), "table"))
+    matches!((uri, local), (Some(markup::scan::TEXT_URI), "p" | "list") | (Some(TABLE_URI), "table"))
 }
-
-const TABLE_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:table:1.0";
-const PRESENTATION_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:presentation:1.0";
 
 /// **A child of ODF's namespaces kept on a shape written as a custom shape**, written as `text`: words go before the geometry, where ODF puts a custom shape's text, and any other element is carried
 /// in DiaCraft's data.
@@ -2780,13 +1926,16 @@ fn with_declarations(el: &diacraft_doc::RawElement, declared: &[(String, String)
         out.attrs = diacraft_doc::RawAttrs::from_pairs(declarations.chain(own));
     }
     out
+}
+
 /// **A new object, and a new text box that holds more than its text, are written unflipped with their flips in DiaCraft's data**, so that their standard points are named by place, as those of a
 /// shape of the file whose element says no flips of its own are (item 7 of the bullet on objects written again): `placed` gets the shapes among `prepared`,
 /// which are the new shapes a connector is glued to at a point, that are written so.
 fn placed_new_targets(placed: &mut HashMap<u32, Placed>, news: &[NewShape], prepared: &HashMap<usize, Prepared>, diff: &PageDiff) {
     for (i, made) in prepared {
         let Some(n) = news.get(*i) else { continue };
-        let by_place = made.kind == Kind::Object || (made.kind == Kind::Plain && made.read.as_ref().is_some_and(asread::text_box_keeps_element));
+        let by_place = made.kind == Kind::Object
+            || (made.kind == Kind::Plain && made.read.as_ref().is_some_and(crate::write::model::shapes_as_read::text_box_keeps_element));
         if let (true, Some(&across)) = (by_place, diff.target_flips.get(&n.shape.id)) {
             placed.insert(n.shape.id, Placed { beside: false, across });
         }
@@ -2806,7 +1955,7 @@ fn listed_glue_points(el: &diacraft_doc::RawElement) -> Listed {
     let count = points.split_ascii_whitespace().count() / 2;
     // Where they are, as shares of the frame, when the element's view box and its numbers say so plainly (a point that is `$0` or an equation is no place here): what tells a shape whose
     // rows start with them from one that has the four standard rows first (`rows_are_own`).
-    let shares = value("viewBox").and_then(|text| crate::read::geometry::view_box(text)?.ok()).and_then(|vb| {
+    let shares = value("viewBox").and_then(|text| crate::read::elements::geometry::view_box(text)?.ok()).and_then(|vb| {
         let numbers: Option<Vec<f64>> = points.split_ascii_whitespace().map(|t| t.parse::<f64>().ok().filter(|n| n.is_finite())).collect();
         let numbers = numbers?;
         (numbers.len() == 2 * count).then(|| numbers.as_chunks::<2>().0.iter().map(|[x, y]| vb.share(*x, *y)).collect())
@@ -2882,20 +2031,20 @@ pub(crate) fn handles_of_1_4(el: &diacraft_doc::RawElement) -> Option<diacraft_d
 pub(crate) fn goes_before_text(uri: Option<&str>, local: &str) -> bool {
     matches!(
         (uri, local),
-        (Some(super::scan::SVG_URI), "title" | "desc")
-            | (Some(super::scan::OFFICE_URI), "event-listeners")
-            | (Some(super::scan::DRAW_URI), "glue-point")
+        (Some(markup::scan::SVG_URI), "title" | "desc")
+            | (Some(markup::scan::OFFICE_URI), "event-listeners")
+            | (Some(markup::scan::DRAW_URI), "glue-point")
     )
 }
 
 /// The ODF namespace the writer's own prefix `prefix` stands for on a new element, by the prefixes it writes it under.
-fn writer_uri(pfx: &super::emit::Pfx, prefix: &str) -> Option<&'static str> {
+fn writer_uri(pfx: &markup::emit::Pfx, prefix: &str) -> Option<&'static str> {
     [
-        (&pfx.draw, super::scan::DRAW_URI),
-        (&pfx.svg, super::scan::SVG_URI),
-        (&pfx.fo, super::scan::FO_URI),
-        (&pfx.style, super::scan::STYLE_URI),
-        (&pfx.text, super::scan::TEXT_URI),
+        (&pfx.draw, markup::scan::DRAW_URI),
+        (&pfx.svg, markup::scan::SVG_URI),
+        (&pfx.fo, markup::scan::FO_URI),
+        (&pfx.style, markup::scan::STYLE_URI),
+        (&pfx.text, markup::scan::TEXT_URI),
     ]
     .into_iter()
     .find(|(p, _)| p.as_str() == prefix)
@@ -2907,7 +2056,8 @@ fn local_of(name: &str) -> &str {
     name.rsplit_once(':').map_or(name, |(_, l)| l)
 }
 
-/// The words of the refusal of a connector glued to a shape whose id is empty (the review of the milestone-1 fixes): the reader reads `draw:end-shape=""`
+/// The number in an id of the form `id` and digits (`id12`): the ids the writer makes are of that form, and a new one is given the number above the largest the file holds.
+/// An id with more than 18 digits, or with none, has no number (the part scan of a file has the same rule: [`crate::write::markup::scan`]).
 pub(crate) fn id_number(id: &str) -> Option<u64> {
     id.strip_prefix("id")
         .filter(|digits| !digits.is_empty() && digits.len() <= 18 && digits.bytes().all(|b| b.is_ascii_digit()))
@@ -2924,7 +2074,7 @@ fn held_name(shape: &diacraft_doc::Shape, legacy: bool) -> Option<&str> {
     let raw = &shape.ext.get()?.odf.kept.raw;
     match (raw.get("xml:id"), raw.get("draw:id")) {
         (Some(xml), _) => Some(xml),
-        (None, Some(draw)) if legacy || super::kept::is_ncname(draw) => Some(draw),
+        (None, Some(draw)) if legacy || markup::kept::is_ncname(draw) => Some(draw),
         _ => None,
     }
 }
@@ -2940,7 +2090,7 @@ fn with_paired_ids(raw: &diacraft_doc::RawAttrs, legacy: bool) -> Result<(Attrs<
     let mut left = 0usize;
     for (name, value) in raw.iter() {
         if name == "draw:id" && pair {
-            if !super::kept::is_ncname(value) {
+            if !markup::kept::is_ncname(value) {
                 left = left.saturating_add(1);
                 continue;
             }
@@ -3017,7 +2167,7 @@ fn is_line_outline(sheet: &Sheet) -> bool {
 /// The turn of a new 2-D shape (radians, counterclockwise, in (-pi, pi]) and its mirrors (`FlipX`, `FlipY`) as the frame `parent` shows them (the product of the shape's own flips
 /// and of every group's round it), from its pose. The linear part of a pose is the turn after the flips (`own::local_to_parent`), so with the flips undone it is the turn alone; what is
 /// neither (a scale or a shear) is refused in words.
-fn turn_and_flips(sheet: &Sheet, pose: &own::Pose, parent: PageTurn) -> Result<(f64, (bool, bool)), WriteError> {
+pub(in crate::write) fn turn_and_flips(sheet: &Sheet, pose: &own::Pose, parent: PageTurn) -> Result<(f64, (bool, bool)), WriteError> {
     let words = WriteError::Unsupported("a new shape whose frame is not numbers");
     let flips = own::page_flips(sheet, parent).ok_or(words)?;
     let angle = own::turn_of(&own::unflipped(pose, flips)).ok_or(WriteError::Unsupported("a new shape that is scaled or sheared"))?;
@@ -3027,13 +2177,10 @@ fn turn_and_flips(sheet: &Sheet, pose: &own::Pose, parent: PageTurn) -> Result<(
 /// The frame a read rebuilds a shape in, from its own cells (`here`, its pose in its parent's frame): the centre and the size in that frame, and the shape's own turn and flips. The group round a
 /// shape that is turned or flipped is read back turned or flipped, and takes its members into its frame; where it is not, the markup's page pose is what is read, and what DiaCraft's
 /// data carries is written as the page shows it (`ext::native::turn_cells_on_page`).
-fn own_frame(sheet: &Sheet, here: &own::Pose, (w, h): (f64, f64)) -> Result<native::Frame, WriteError> {
+pub(in crate::write) fn own_frame(sheet: &Sheet, here: &own::Pose, (w, h): (f64, f64)) -> Result<native::Frame, WriteError> {
     let (angle, flip) = turn_and_flips(sheet, here, PageTurn::NONE)?;
     Ok(native::Frame::TwoD { cx: here.centre.0, cy: here.centre.1, w, h, angle, flip })
 }
-
-/// The text of a new element and what was written in it.
-type Element = (String, NewWrote);
 
 /// The glue id ODF gives the row `row` of a shape: the four side middles map as DiaCraft's basic shapes order them, and beside exactly one flip of a shape
 /// whose standard points LibreOffice numbers on the frame it draws (`flipped`: `read::connectors::glue_row_beside`), rows 1 and 3 are its points 1 and 3.
@@ -3041,9 +2188,9 @@ pub(crate) fn glue_id(row: u32, flipped: bool) -> u32 {
     crate::read::glue_row_beside(row, flipped)
 }
 
-/// The glue id of row `row` of the group `group` of the page `page` when the caller says the group's first four rows are on the sides in an order of their own ([`super::WriteOptions::group_sides`]);
+/// The glue id of row `row` of the group `group` of the page `page` when the caller says the group's first four rows are on the sides in an order of their own ([`crate::write::WriteOptions::group_sides`]);
 /// `None` for any other shape and for a row past the fourth.
-fn side_glue_id(sides: &super::GroupSides, page: Option<u32>, group: u32, row: u32) -> Option<u32> {
+fn side_glue_id(sides: &crate::write::GroupSides, page: Option<u32>, group: u32, row: u32) -> Option<u32> {
     sides.get(&(page?, group))?.get(usize::try_from(row).ok()?).copied()
 }
 
@@ -3058,6 +2205,7 @@ fn glue_point(row: u32, own: bool, side: Option<u32>, placed: Option<&Placed>, f
         _ => Some(glue_id(row, flipped)),
     }
 }
+
 /// Whether a new 2-D shape is written with its connection points as its geometry's own glue points: a custom shape whose rows are not
 /// the four side middles the reader gives every shape, and that [`super::geometry::glue_points_text`] can write.
 fn writes_own_glue(sheet: &Sheet) -> bool {
@@ -3070,8 +2218,7 @@ fn writes_own_glue(sheet: &Sheet) -> bool {
 ///
 /// **A shape that writes its file's geometry has the numbering its file had**: a custom shape of a file that lists *k* glue points has either the four standard rows and
 /// the listed ones from row 4 (the reader's numbering: glue id *g* is row *g*) or, when its style said `own`, the listed ones from row 0. The rows apart from those a `draw:glue-point`
-/// element of the file made tell which: the first are 4 + *k* and the second are *k*. (The writer used to number every shape whose rows it could write as its own, and named the end 4 on a shape
-/// whose rows were 4 + *k* by 8: every visit moved it 4 more, past the shape's last point.) A shape that makes its geometry from the rows numbers them as its own when it writes them so.
+/// element of the file made tell which: the first are 4 + *k* and the second are *k*. A shape that makes its geometry from the rows numbers them as its own when it writes them so.
 fn rows_are_own(sheet: &Sheet, held: Option<&Listed>) -> bool {
     match held {
         Some(listed) => listed.count > 0 && (rows_beside_held_glue(sheet) == listed.count || listing_leads_the_rows(sheet, listed)),
@@ -3082,7 +2229,7 @@ fn rows_are_own(sheet: &Sheet, held: Option<&Listed>) -> bool {
 /// Whether the rows of a shape that writes the geometry its file held **start with the points that geometry lists**: the first rows are those points, in place, and the
 /// rows 4 on are not (a shape whose rows are the four standard ones and then the listed points has them from row 4). Which a count cannot tell once the session added rows: a shape
 /// of *k* listed points that was doubled has more rows than the *k* the count asks for, and was taken for one with the four standard rows first, its marker dropped and its connectors' glue
-/// numbered as the other kind's. A shape with a row a `draw:glue-point` of the file made is judged by the count alone, as before, and so is one whose geometry says its points otherwise
+/// numbered as the other kind's. A shape with a row a `draw:glue-point` of the file made is judged by the count alone, and so is one whose geometry says its points otherwise
 /// than as plain numbers.
 fn listing_leads_the_rows(sheet: &Sheet, listed: &Listed) -> bool {
     let Some(shares) = listed.shares.as_ref().filter(|shares| shares.len() == listed.count) else { return false };
@@ -3102,9 +2249,10 @@ fn listing_leads_the_rows(sheet: &Sheet, listed: &Listed) -> bool {
 /// Whether the connection rows of a shape the `.odg` reader made are **its own glue points**, listed from row 0 by its geometry (`diacraft:glue="own"`): the shape keeps the
 /// `draw:enhanced-geometry` its file had, which lists *k* glue points, and the rows no `draw:glue-point` element made are *k* in number. Such a shape has no standard rows 0 to 3, so
 /// the four standard points LibreOffice puts a connector glued to the whole of the shape on are not its rows (the engine's takes the middles of the frame's sides). The
-/// answer is the writer's own rule for the shape ([`rows_are_own`]): the count of the rows no element made, and, once a doubling has put the count out, the places the geometry lists ( a halving that leaves fewer rows than the geometry lists still puts it out until the file is read again).
+/// answer is the writer's own rule for the shape ([`rows_are_own`]): the count of the rows no element made, and, once a doubling has put the count out, the places the geometry lists (
+/// a halving that leaves fewer rows than the geometry lists still puts it out until the file is read again).
 pub fn rows_are_listed_glue(shape: &diacraft_doc::Shape) -> bool {
-    let Some(el) = super::held::enhanced_geometry(shape, |e| local_of(&e.name) == "enhanced-geometry") else { return false };
+    let Some(el) = styling::held::enhanced_geometry(shape, |e| local_of(&e.name) == "enhanced-geometry") else { return false };
     rows_are_own(&shape.sheet, Some(&listed_glue_points(el)))
 }
 
@@ -3127,8 +2275,8 @@ fn rows_beside_held_glue(sheet: &Sheet) -> usize {
 }
 
 /// The scan's kinds of element whose four standard glue points LibreOffice numbers on the frame it draws (`read::shapes::glue_flipped`).
-fn glue_on_frame(kind: super::scan::Kind) -> bool {
-    use super::scan::Kind as K;
+fn glue_on_frame(kind: markup::scan::Kind) -> bool {
+    use crate::write::markup::scan::Kind as K;
     matches!(kind, K::Custom | K::Rect | K::Ellipse | K::Circle | K::Frame)
 }
 
@@ -3150,7 +2298,7 @@ fn standard_connection(sheet: &Sheet) -> bool {
 /// `draw:glue-point` of the file made and that are unchanged since (the element held beside each row has the row's stamp), which the model path writes back with the shape's kept markup
 /// ([`Editor::kept_markup`]) and the reader reads again as the same rows with the same elements held (such a section was carried whole in tier 2, and the rows read back
 /// from it had lost their elements, which the check after the save named as a connection that differs).
-fn rebuilt_connection(sheet: &Sheet, model_path: bool) -> bool {
+pub(in crate::write) fn rebuilt_connection(sheet: &Sheet, model_path: bool) -> bool {
     if standard_connection(sheet) {
         return true;
     }
@@ -3174,8 +2322,8 @@ fn standard_rows(rows: &[std::sync::Arc<diacraft_doc::Row>]) -> bool {
         }
     };
     // The reader's rows hold the directions a connector leaves by and `Type` 0 as well, and nothing else: rows that hold other
-    // cells, or other directions, are not what the reader rebuilds. A row that says none of the three is the shares alone (the engine's new shapes, as before
-    // this task): the reader gives it the standard ones, which is what the model's silence means.
+    // cells, or other directions, are not what the reader rebuilds. A row that says none of the three is the shares alone (the engine's new shapes):
+    // the reader gives it the standard ones, which is what the model's silence means.
     let directions = [(0.0, 1.0), (-1.0, 0.0), (0.0, -1.0), (1.0, 0.0)];
     let constant = |row: &diacraft_doc::Row, cell: &str, want: f64| {
         row.cells.get(cell).is_some_and(|c| {
@@ -3197,7 +2345,7 @@ fn standard_rows(rows: &[std::sync::Arc<diacraft_doc::Row>]) -> bool {
 /// Sets the numbers a line end's attributes are worked out from (`own::decide_line_end`), **as the file will hold them**: the width of a marker is the mark's spread times a size
 /// that is the class's base plus the line's weight, and the reader works the class back from the width and the weight *the file* gives the line. A line weight that is not written
 /// natively (a formula, the cell of a style sheet, any value no attribute says) is tier 2, so the file's line has the weight its style gives and not the model's: the marker is made
-/// for that weight, or the class read back is another (the review: a size of 4 beside a line weight that was a formula read back as 2).
+/// for that weight, or the class read back is another (a size of 4 beside a line weight that was a formula read back as 2).
 fn line_end_numbers(edit: &mut StyleEdit, sheet: &Sheet) {
     own::decide_line_end(edit, sheet, |_| None);
     if !edit.changes.iter().any(|(c, _)| *c == "LineWeight") {
@@ -3220,47 +2368,10 @@ fn sizes_nothing(sheet: &Sheet, name: &str) -> bool {
     sheet.cell(end).and_then(|c| c.value.as_ref()?.number()).is_none_or(|n| n == 0.0)
 }
 
-#[cfg(test)]
 /// [`native_style`], for a shape an `.odg` reader made when `read` (its colours are in capitals: [`native::style_reproduced_read`]). **With `fx`, a gradient or a hatch the cells say is
-/// written as a display form of DiaCraft's own** ([`super::fx`]): its attributes come last, and the cells that stand for it are written or carried as it says.
+/// written as a display form of DiaCraft's own** ([`crate::write::styling::fx`]): its attributes come last, and the cells that stand for it are written or carried as it says.
 pub(crate) fn native_style_as(sheet: &Sheet, allowed: &[&str], read: bool, fx: bool) -> (StyleEdit, Vec<Op>, Vec<&'static str>) {
-    let mut edit = StyleEdit { fx: if fx { super::fx::fill_of(sheet) } else { None }, ..StyleEdit::default() };
-    // Cells whose visible value is drawn by an attribute but whose original cell must be carried whole.
-    let mut carried: Vec<&'static str> = Vec::new();
-    for (name, cell) in &sheet.cells {
-        let n = name.as_str();
-        if POSE_CELLS.contains(&n) || allowed.contains(&n) {
-            continue;
-        }
-        let Some(c) = static_cell(n) else { continue };
-        if super::stylemap::is_custom_end(n, cell) {
-    for (name, _) in super::stylemap::MARGINS {
-    // A size beside no end is no attribute: the markers say how big an end is, and a file with no end says nothing of its size, so the reader gives the cell back as none. It is
-    // tier 2, as every cell the markup cannot say is (the review: it was counted as written and dropped without a word).
-    edit.changes.retain(|(c, _)| !sizes_nothing(sheet, c));
-    // An inner shadow is written hidden, since ODF has none: the pattern the model holds is carried.
-    if super::fx::inner_shadow(sheet) && super::fx::shadow_on(sheet) {
-        for (cell, value) in edit.changes.iter_mut().filter(|(c, _)| *c == "ShdwPattern") {
-            *value = Some(super::fx::hidden_shadow());
-            carried.push(*cell);
-        }
-    }
-    // The shadow is visible in the file when the cell that says so is written natively as 1: only then does the reader give `ShapeShdwType` 1 (`stylemap`).
-    edit.shadow_visible = Some(edit.changes.iter().any(|(c, v)| *c == "ShdwPattern" && v.as_ref().and_then(|v| v.number) == Some(1.0)));
-    // A new shape holds every cell it has (the engine's save gives it constants), so a line end is worked out from its own cells.
-    line_end_numbers(&mut edit, sheet);
-            match ops_for(cell, value.as_ref(), &edit) {
-        let group: &[&str] = if super::stylemap::MARGINS.iter().any(|(m, _)| *m == bad) {
-            &["TopMargin", "BottomMargin", "LeftMargin", "RightMargin"]
-        } else if super::stylemap::ARROW_CELLS.contains(&bad) {
-            &super::stylemap::ARROW_CELLS
-        line_end_numbers(&mut edit, sheet);
-    }
-    // The display form of the fill, after the cells' own attributes: what it writes for an attribute takes the place of theirs.
-    // The blur of a visible shadow, for the programs that draw it.
-    if fx && let Some(blur) = super::fx::shadow_blur_op(sheet, &ops) {
-        ops.push(blur);
-    }
+    native_style::native_style_as(sheet, allowed, read, fx)
 }
 
 /// The note a new shape makes whose line is drawn with a master as its pattern (`LinePattern` 254): the file holds a solid line for it. `None` for any other shape.
@@ -3299,7 +2410,7 @@ fn is_drawn_line(t: &NewShape) -> bool {
     sheet.cell("BeginX").is_some() && t.shape.master.is_none() && t.shape.children.is_empty() && is_drawn_line_outline(sheet)
 }
 
-/// The points a drawn line writes as its `draw:glue-point` elements, and the frame LibreOffice measures them in (the owner's ruling (b1) of 2026-12-10): one
+/// The points a drawn line writes as its `draw:glue-point` elements, and the frame LibreOffice measures them in: one
 /// for each row of its `Connection` section, row r with the id r + 4. The line's style then says its rows are its own (`diacraft:glue="own"`), so that the reader gives it no standard rows.
 /// `Some` with none for a line with no row: it is marked too, so that a point added to it later, in a save into the file, is numbered the same way. `None` for any other shape, and for a
 /// drawn line whose rows no element can say (the four side middles every line is read with among them): an end glued to such a line is written free.
@@ -3329,15 +2440,14 @@ fn written_place(shape: &NewShape, begin: bool) -> Option<(i64, i64)> {
 fn is_connector_new(
     news: &[NewShape],
     i: usize,
-    (polys, unnamed_lines): (&[Option<super::poly::Placed>], &HashSet<usize>),
+    (polys, unnamed_lines): (&[Option<splice::shapes::poly::Placed>], &HashSet<usize>),
     by_connector: &HashMap<u32, Vec<&Connect>>,
 ) -> bool {
     unnamed_lines.contains(&i)
         || news.get(i).is_some_and(|t| is_new_connector(t, polys.get(i).is_some_and(Option::is_some), by_connector.contains_key(&t.shape.id)))
 }
 
-/// The glue of the new ends that are glued to a point of a connector, by the connector they belong to: written free where DiaCraft draws them (LibreOffice cannot hold glue to a connector, the
-/// owner's ruling Q-CG1 of 2026-12-05), with the glue carried in DiaCraft's data.
+/// The glue of the new ends that are glued to a point of a connector, by the connector they belong to: written free where DiaCraft draws them (LibreOffice cannot hold glue to a connector), with the glue carried in DiaCraft's data.
 fn glue_onto_connectors(
     by_connector: &HashMap<u32, Vec<&Connect>>,
     is_target: &dyn Fn(u32) -> bool,
@@ -3366,7 +2476,7 @@ fn glue_onto_connectors(
 /// Padding for the horizontal displacement of an upright, centred label from the middle leg of
 /// the symmetric orthogonal bend in the N3 control.
 fn connector_label_padding(sheet: &Sheet, outer: &Affine, route: &[route::Seg]) -> Option<[f64; 2]> {
-    use super::lengths::same;
+    use crate::write::markup::lengths::same;
     use route::Seg::{Line, Move};
 
     let [Move(start), Line(a), Line(b), Line(end)] = route else { return None };
@@ -3402,15 +2512,12 @@ fn connector_label_padding(sheet: &Sheet, outer: &Affine, route: &[route::Seg]) 
 /// The centre of the padded area moves by half the difference between its left and right insets.
 fn centered_padding(offset: f64, width: f64) -> Option<[f64; 2]> {
     let inset = 2.0 * offset;
-    (width.is_finite() && inset.abs() < width && !super::lengths::same(inset, 0.0)).then(|| [inset.max(0.0), (-inset).max(0.0)])
+    (width.is_finite() && inset.abs() < width && !markup::lengths::same(inset, 0.0)).then(|| [inset.max(0.0), (-inset).max(0.0)])
 }
-
-#[cfg(kani)]
-    use super::lengths::TOLERANCE;
 
 /// The row of a frame's own glue point a connection names by its part (`to_part`): the part less 100, from the row past the [`FRAME_POINTS`] ODF gives every frame; `None` for a
 /// connection to no part, to one below 100, or to one of the four.
-pub(crate) fn past_frame_point(to_part: Option<u32>) -> Option<u32> {
+fn past_frame_point(to_part: Option<u32>) -> Option<u32> {
     to_part?.checked_sub(100).filter(|row| *row >= FRAME_POINTS)
 }
 
@@ -3502,7 +2609,7 @@ fn unwritten(page: usize, shape: &diacraft_doc::Shape, kind: Kind, model_left: O
     let written = written_attributes(kind);
     // (A declaration the shape kept beside an attribute is no attribute of its own.)
     let missing =
-        |raw: &diacraft_doc::RawAttrs| raw.iter().filter(|(name, _)| !written.contains(name) && super::kept::declared_by(name).is_none()).count();
+        |raw: &diacraft_doc::RawAttrs| raw.iter().filter(|(name, _)| !written.contains(name) && markup::kept::declared_by(name).is_none()).count();
     let nodes = |kept: &diacraft_doc::Passthrough| {
         kept.iter()
             .filter(|p| match &p.node {
@@ -3524,7 +2631,7 @@ fn unwritten(page: usize, shape: &diacraft_doc::Shape, kind: Kind, model_left: O
 }
 
 /// The static name of an attribute the writer writes, for the check of the bytes made.
-fn static_name(local: &str) -> &'static str {
+pub(in crate::write) fn static_name(local: &str) -> &'static str {
     match local {
         "x" => "x",
         "y" => "y",
@@ -3540,87 +2647,9 @@ fn static_name(local: &str) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "../../../../../unit-tests/crates/odg/src/write/elements/shapes/tests.rs"]
+mod tests;
 
-        let cell = |formula: Option<&str>, value: &str| diacraft_doc::Cell::read(formula, Some(value), None, None, &mut 1_000);
-        // The sheet of four rows, each given by `edit` (the row's number and the row to change).
-        let sheet = |edit: &dyn Fn(usize, &mut diacraft_doc::Row)| {
-                row.cells.insert(diacraft_doc::CellName::new("X"), cell(x.0, x.1));
-                row.cells.insert(diacraft_doc::CellName::new("Y"), cell(y.0, y.1));
-                row.cells.insert(diacraft_doc::CellName::new("DirX"), cell(None, &dx.to_string()));
-                row.cells.insert(diacraft_doc::CellName::new("DirY"), cell(None, &dy.to_string()));
-                row.cells.insert(diacraft_doc::CellName::new("Type"), cell(None, "0"));
-        };
-        let put = |row: &mut diacraft_doc::Row, name: &str, c: diacraft_doc::Cell| drop(row.cells.insert(diacraft_doc::CellName::new(name), c));
-        let mut extra = cell(None, "0");
-        extra.extra =
-            Some(std::sync::Arc::new(diacraft_doc::CellExtra { text: Some(std::sync::Arc::from("t")), ..diacraft_doc::CellExtra::default() }));
-        let broken: Vec<(&str, Sheet)> = vec![
-            (
-                "a direction with a formula",
-                sheet(&|at, r| {
-                    if at == 0 {
-                        put(r, "DirY", cell(Some("1*1"), "1"))
-                    }
-                }),
-            ),
-            (
-                "a direction with content",
-                sheet(&|at, r| {
-                    if at == 1 {
-                        put(r, "DirY", {
-                        put(r, "DirX", cell(None, "-1"))
-                        put(r, "DirY", cell(None, "-1"))
-                    }
-                }),
-            ),
-            (
-                "a type that is not 0",
-                sheet(&|at, r| {
-                    if at == 2 {
-                        put(r, "Type", cell(None, "1"))
-                    }
-                }),
-            ),
-            (
-                "a type with a formula",
-                sheet(&|at, r| {
-                    if at == 2 {
-                        put(r, "Type", cell(Some("0*1"), "0"))
-                    }
-                }),
-            ),
-            (
-                "a cell the reader does not give",
-                sheet(&|at, r| {
-                    if at == 1 {
-                        put(r, "Foo", cell(None, "0"))
-                    }
-                }),
-            ),
-            (
-                "a share that is another",
-                sheet(&|at, r| {
-                    if at == 3 {
-                        put(r, "Y", cell(Some("Height*0.25"), "0.5"))
-                    }
-                }),
-            ),
-        ];
-        for (what, sheet) in broken {
-            (
-                "a cell more in the start",
-                sheet_of(vec![(Some(0), vec![row("MoveTo", &[("X", None, "0"), ("Y", None, "0"), ("Z", None, "0")]), end()])]),
-            ),
-            std::sync::Arc::new(diacraft_doc::Media {
-                part: "p".into(),
-                content_type: "image/png".into(),
-                bytes: std::sync::Arc::from(&b"\x89PNG"[..]),
-            })
-            shape.foreign =
-                picture.map(|p| std::sync::Arc::new(diacraft_doc::ForeignData { picture: Some(p), ..diacraft_doc::ForeignData::default() }));
-    /// The side middles in the order the reader gives every shape (top, left, bottom, right) and four listed glue points, as the vector of lists them.
-    const MIDDLES: [(f64, f64); 4] = [(0.5, 1.0), (0.0, 0.5), (0.5, 0.0), (1.0, 0.5)];
-
-}
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/odg/src/write/elements/shapes/kani_proofs.rs"]
+mod kani_proofs;

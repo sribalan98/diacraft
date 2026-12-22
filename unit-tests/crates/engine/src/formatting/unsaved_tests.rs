@@ -6,13 +6,13 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, Document, Owner, RowKey, Shape, Sheet, Value};
 
-use super::{Paint, QuickStyle, Rgb, ShapeFormat, TextFormat, format_quick_style, format_shapes, format_text};
+use super::{QuickStyle, ShapeFormat, TextFormat, format_quick_style, format_shapes, format_text};
 use crate::draw::page_mut;
 use crate::theme::{Base, Choice};
 
 /// A drawing with one shape, 1, that follows the `Theme` style of the page's theme. With `unsaved` the cells that hold the marker hold the call and no value (the file left
 /// the value out), in the styles and in the shape: the same drawing, as far as what is drawn goes.
-fn themed_shape(unsaved: bool) -> Document {
+pub(super) fn themed_shape(unsaved: bool) -> Document {
     let mut doc = Document::new_blank();
     page_mut(&mut doc, 1).unwrap().shapes.push(Arc::new(Shape::new(1)));
     let theme = crate::theme::find("tidepool").unwrap();
@@ -67,16 +67,16 @@ fn local(doc: &Document) -> (Vec<String>, Vec<usize>) {
     (sheet.cells.keys().map(|n| n.as_str().to_owned()).collect(), sheet.sections.iter().map(|s| s.rows.len()).collect())
 }
 
-fn cell_of(doc: &Document, name: &str) -> Cell {
+pub(super) fn cell_of(doc: &Document, name: &str) -> Cell {
     shape_of(doc).sheet.cell(name).cloned().unwrap_or_else(|| panic!("the shape holds no {name}"))
 }
 
-fn set(doc: &mut Document, name: &str, cell: Cell) {
+pub(super) fn set(doc: &mut Document, name: &str, cell: Cell) {
     let shape = Arc::make_mut(page_mut(doc, 1).unwrap().shapes.get_mut(0).unwrap());
     Arc::make_mut(&mut shape.sheet).set_cell(&CellAddr::direct(name), cell).unwrap();
 }
 
-fn formula_text(cell: &Cell) -> Option<&str> {
+pub(super) fn formula_text(cell: &Cell) -> Option<&str> {
     cell.formula.text()
 }
 
@@ -102,7 +102,7 @@ fn a_quick_style_leaves_scheme_cells_that_work_out_to_the_page_alone() {
 }
 
 /// A shape of a blank drawing with a pattern and a gradient flag that hold formulas and no values.
-fn with_unsaved_fill(pattern: &str, gradient: &str) -> Document {
+pub(super) fn with_unsaved_fill(pattern: &str, gradient: &str) -> Document {
     let mut doc = Document::new_blank();
     page_mut(&mut doc, 1).unwrap().shapes.push(Arc::new(Shape::new(1)));
     set(&mut doc, "FillPattern", Cell::with_formula(pattern, None));
@@ -159,12 +159,4 @@ fn a_run_cell_that_holds_a_formula_and_no_saved_value_is_no_plain_number_and_is_
     let cell = row.cells.get("Style").unwrap();
     assert_eq!(cell.value.as_ref().map(Value::text), Some("1"), "{cell:?}");
     assert!(formula_text(cell).is_none(), "the formula is replaced by the number: {cell:?}");
-}
-
-#[test]
-    let reader = super::look::Reader::new(&doc, &mut ctx);
-// ---- one budget for a command (the security scan's finding) ------------------------------------------------------------------
-    use super::look::UnsavedBudget;
-    use super::quick::quick_tiles_within;
-    let fills = |look: &super::QuickLook| look.variants.iter().chain(&look.styles).map(|tile| tile.fill.map(|c| c.hex())).collect::<Vec<_>>();
 }

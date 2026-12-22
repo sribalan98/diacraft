@@ -1,6 +1,6 @@
 //! A page as a list of drawing steps, to be drawn later and on other threads.
 //!
-//! The walk of a page ([`crate::frame`]) says what to draw to a [`Target`]. A [`Recorder`] is a target that only writes the steps down: a
+//! The walk of a page ([`crate::frames::frame`]) says what to draw to a [`Target`]. A [`Recorder`] is a target that only writes the steps down: a
 //! [`Recording`] is the list, nested as the walk nested it (a clip, a blur or a transform holds the steps drawn inside it), each step with the box it can
 //! reach in the target's pixels. Drawing a recording onto a target ([`replay`]) makes the very calls the walk would have made, in the same
 //! order, so the pixels are the same ones; what it adds is that the steps can be read many times, and the ones that cannot reach a part of
@@ -9,12 +9,17 @@
 //! A writer that cannot say a blur or a layer as it is told one (the PDF writer) records what is drawn inside it, and then writes the steps,
 //! making pictures of the blurs (`soft.rs`).
 
+mod recording;
+
+pub use recording::Recording;
+pub(crate) use recording::{blur_layer_on, making_pixels};
+
 use std::sync::Arc;
 
 use kurbo::{Affine, BezPath, Rect, Stroke};
 use vello_cpu::Pixmap;
 
-use crate::target::{Layer, Paint, Target};
+use crate::painting::target::{Layer, Paint, Target};
 
 /// Pixels past a shape's geometry that anti-aliasing can still colour. A step's box is widened by this much so that a step is never left
 /// out of a part of the picture it touches.
@@ -74,18 +79,6 @@ pub struct Node {
     pub op: Op,
 }
 
-                        // The box is the inner union plus the reach on every side, so the reach is what the box has over the union.
-                        let union = union_of(inner);
-                        if let Some(u) = union {
-                            let r = (u.x0 - node.bbox.x0).max(u.y0 - node.bbox.y0).max(node.bbox.x1 - u.x1).max(node.bbox.y1 - u.y1);
-                            if r.is_finite() && r > *most {
-                                *most = r;
-                            }
-    /// The masked layers in the recording: the box each reaches, in pixels, and the pixels it holds until the frame is drawn, which a band that
-    /// meets it holds whole. A layer inside a blur or inside another layer is counted too, with the box of what holds it.
-    pub(crate) fn masked_layers(&self) -> Vec<(Rect, u64)> {
-        fn collect(nodes: &[Node], to_px: Affine, size: (f64, f64), held: Option<Rect>, out: &mut Vec<(Rect, u64)>) {
-                        out.push((met, layer.pixels(to_px, size).map_or(0, |p| p.count())));
 /// A scope the walk has opened and not yet closed.
 struct Open {
     kind: Kind,
@@ -211,7 +204,7 @@ impl Target for Recorder {
     }
 
     fn min_stroke(&self) -> f64 {
-        crate::canvas::MIN_STROKE_PX
+        crate::painting::canvas::MIN_STROKE_PX
     }
 
     fn mark(&self) -> usize {
@@ -388,20 +381,5 @@ pub(crate) fn touches(a: &Rect, b: &Rect) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use crate::canvas::Canvas;
-
-        let gradient = Paint::Gradient(crate::target::Gradient {
-            kind: crate::target::GradientKind::Linear { start: kurbo::Point::new(0.0, 0.0), end: kurbo::Point::new(10.0, 0.0) },
-            stops: vec![
-                crate::target::GradientStop { offset: 0.0, color: Rgba::rgb(255, 255, 0) },
-                crate::target::GradientStop { offset: 1.0, color: Rgba::rgb(0, 128, 128) },
-            let (pixels, used) = crate::par::raster(&recording, par, threads).unwrap();
-        assert_eq!(
-            band(1540.0, 1545.0),
-            (2, 0, 1, 2),
-            "in the blur's reach of its second fill: the whole blur, the first fill far from the band too"
-        );
-}
+#[path = "../../../../../unit-tests/crates/render/src/frames/par/record/tests.rs"]
+mod tests;

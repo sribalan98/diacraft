@@ -5,8 +5,8 @@
 //! digests before it reads anything, builds a `diacraft_doc::Document` of masters and writes it with the native writer. It uses no network and no clock, so the same input
 //! gives the same bytes. `regenerate` (ignored) writes the files when `DIACRAFT_WRITE_ART=1`.
 //!
-//! The rules the tests hold are those of the garden and panel design, and the owner's five lists of 2026-12-03.
-
+//! The rules the tests hold are those of the garden and panel design, and the owner's five lists.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 mod icon;
 mod make;
 mod outline;
@@ -21,11 +21,11 @@ use diacraft_doc::{Document, Master, Shape};
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
 
-/// The most bytes of each file (the plan's table), of the five crop files together, and of the six together. The five hold the 250 crops that were one file of
-/// 1,739,598 bytes, so they may be at most 5 percent more than it together.
+/// The most bytes of each file (the plan's table), of the five crop files together, and of the six together. The five hold the 250 crops of
+/// one file of 1,739,598 bytes, so together they may be at most 5 percent more than it.
 const LIMITS: [(&str, u64); 6] = [
     ("crops-flowers", 132_000),
     ("crops-field-fibre", 140_000),
@@ -34,10 +34,11 @@ const LIMITS: [(&str, u64); 6] = [
     ("crops-fruit", 222_000),
     ("residential-electrical-clipart", 85_000),
 ];
+
 const CROPS_TOTAL_LIMIT: u64 = 1_739_598 * 105 / 100;
 const TOTAL_LIMIT: u64 = 1_885_000;
 
-/// The SHA-256 of each file of `assets/stencils/`: a change of a file is seen, and the clipart is the file made, byte for byte.
+/// The SHA-256 of each file of `assets/stencils/`: a change of a file is seen, and the clipart is the file the art builder makes, byte for byte.
 const DIGESTS: [(&str, &str); 6] = [
     ("crops-flowers", "75bd705b48457530e81f67ad73890602070dcd824eea4c4f9500a19d5cbe985b"),
     ("crops-field-fibre", "9d12083ca1279809019d218632a04e5b4a3bf0c8b455c1bae1d2414dd098fbaa"),
@@ -46,6 +47,9 @@ const DIGESTS: [(&str, &str); 6] = [
     ("crops-fruit", "916e29b178121dacfcb8698610dfdd68989a6bd115586dfb03f39b022e7fb7be"),
     ("residential-electrical-clipart", "4ac11c086638bc8965d7291e7525d0ac1f07f049a0de315b32e949e38093ea3c"),
 ];
+
+/// The owner's five lists, as the repository holds them: one line `stencil TAB crop` for each of the 250.
+const SETS_FILE: &str = "integration-tests/crates/engine/it/solutions/garden_art/sets.tsv";
 
 const PROMPTS: [&str; 5] = [
     "Plants with the same name share the values below. Keep each variety's name different.",
@@ -126,7 +130,7 @@ fn cell<'a>(shape: &'a Shape, name: &str) -> &'a str {
 fn the_committed_files_are_what_the_generator_makes() {
     let made = make::generate().unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(made.iter().map(|(name, _)| name.clone()).collect::<Vec<_>>(), files());
-    // The folder holds these files and no other: a file that the generator no longer makes is gone from it.
+    // The folder holds these files and no other: a file that the generator does not make is gone from it.
     let mut held_names: Vec<String> = std::fs::read_dir(assets()).unwrap().map(|e| e.unwrap().file_name().to_str().unwrap().to_owned()).collect();
     held_names.sort();
     let mut wanted = files();
@@ -143,7 +147,7 @@ fn the_committed_files_are_what_the_generator_makes() {
     }
 }
 
-/// The digests of the six files are pinned: the clipart's is the one the file has.
+/// The digests of the six files are pinned: the clipart's is the one the art builder's file has.
 #[test]
 fn each_file_has_its_pinned_digest() {
     for (id, digest) in DIGESTS {
@@ -165,9 +169,6 @@ fn regenerate() {
         println!("{name}: {} bytes, SHA-256 {}", bytes.len(), source::digest(&bytes));
     }
 }
-
-/// The owner's five lists (2026-12-03), as the repository holds them: one line `stencil TAB crop` for each of the 250.
-const SETS_FILE: &str = "crates/engine/tests/it/garden_art/sets.tsv";
 
 #[test]
 fn the_five_crop_lists_hold_each_crop_once_and_not_the_three() {
@@ -193,7 +194,7 @@ fn the_five_crop_lists_hold_each_crop_once_and_not_the_three() {
 }
 
 /// Each crop of the source index but the three is a master of one of the five stencils, the one its list says, with the comment, the SVG path and the licence of the
-/// download, its `ID`, and a `UniqueID` and `BaseID` of its own: the picture moved to the centre of the ring, so every crop master took new identities (the owner, 2026-12-08).
+/// download, its `ID`, and a `UniqueID` and `BaseID` of its own: the picture is at the centre of the ring, so every crop master has new identities.
 #[test]
 fn every_crop_of_the_source_index_but_the_three_is_in_one_stencil() {
     let source = source::read().unwrap_or_else(|e| panic!("{e}"));
@@ -313,8 +314,8 @@ fn formula_of(shape: &Shape, name: &str) -> String {
         other => panic!("{:?}.{name}: not a local formula: {other:?}", shape.name),
     }
 }
-
-/// Checks the shape tree of one plant master against as revised at 4a2a529a3.
+/// Checks the shape tree of one plant master against.
+#[expect(clippy::cast_possible_truncation, reason = "a plant has a handful of members")]
 fn check_plant(master: &Master, variety: &str, comment: &str) {
     let name = variety.to_owned();
     let group = top(master);
@@ -593,7 +594,7 @@ fn centre_of(points: &[(f64, f64)]) -> (f64, f64) {
     ((low.0 + high.0) * 0.5, (low.1 + high.1) * 0.5)
 }
 
-/// A plant with a spacing has its crop picture at the centre of its dashed ring, on the Raised Bed Garden template in both unit systems (the owner's ruling of 2026-12-08; the date words
+/// A plant with a spacing has its crop picture at the centre of its dashed ring, on the Raised Bed Garden template in both unit systems (the date words
 /// may lie over the picture). The picture's frame is centred exactly; what it paints is centred to within the margins the source art keeps inside its own box, which are at most
 /// 0.06 of the box, so 0.036 of the ring's width at the picture's share of 0.6.
 #[test]
@@ -794,11 +795,11 @@ fn contact_sheets() {
         }
     }
 }
-
 /// Icons before (the downloaded pictures) and after (the files' PNGs), drawn as the Shapes window draws a tile's picture (its art square is 43 points, filtered), on one sheet
 /// in `DIACRAFT_ART_SHEETS`, with the worst ten named by their mean difference.
 #[test]
 #[ignore = "writes icon sheets into DIACRAFT_ART_SHEETS: run it with --run-ignored only"]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "small values exact, pixels clamped to 31")]
 fn icon_sheets() {
     use base64::Engine as _;
     let Ok(folder) = std::env::var("DIACRAFT_ART_SHEETS") else { return };
@@ -974,8 +975,8 @@ fn bridge_exports() {
         }
     }
 }
-
 /// The points of `ring` in units of the fourth decimal, so that the geometry below is exact.
+#[expect(clippy::cast_possible_truncation, reason = "a path point lies within a few dozen units, so its ten-thousandths fit i64")]
 fn units(ring: &[(f64, f64)]) -> Vec<(i64, i64)> {
     ring.iter().map(|(x, y)| ((x * 10_000.0).round() as i64, (y * 10_000.0).round() as i64)).collect()
 }
@@ -1006,14 +1007,14 @@ fn doubled(path: &[(i64, i64)]) -> Vec<(Segment, usize)> {
     }
     out
 }
-
 /// Whether the odd-crossings rule fills the point, in floating units.
+#[expect(clippy::cast_precision_loss, reason = "a path point is a small coordinate, exact in f64")]
 fn filled(p: (f64, f64), path: &[(i64, i64)]) -> bool {
     let ring: Vec<(f64, f64)> = path.iter().map(|&(x, y)| (x as f64, y as f64)).collect();
     inside(p, &ring)
 }
-
 /// Whether both sides of the segment, a thousandth of a unit off its middle, are filled.
+#[expect(clippy::cast_precision_loss, reason = "a path point is a small coordinate, exact in f64")]
 fn filled_both_sides(a: (i64, i64), b: (i64, i64), path: &[(i64, i64)]) -> bool {
     let (dx, dy) = ((b.0 - a.0) as f64, (b.1 - a.1) as f64);
     let length = (dx * dx + dy * dy).sqrt();

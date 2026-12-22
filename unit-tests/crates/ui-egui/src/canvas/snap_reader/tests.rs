@@ -278,6 +278,10 @@ fn the_thread_makes_every_kind_a_gesture_asked_and_only_the_newest_gestures() {
     assert_eq!(calls.load(Ordering::SeqCst), 3);
 }
 
+/// Requests for one page and revision that differ in the shapes that move are requests of different gestures, and the thread makes the newest only,
+/// so a request it skips is never answered. A request that waits takes the place of the older requests of other shapes in the list of what is asked
+/// and not answered; if it did not, the skipped one would wait for ever and the reader would be busy for ever (the window never at rest). The thread
+/// holds the first request; the second (shape 2) and third (shape 3) of one page and revision queue behind it, and only the third is made.
 #[test]
 fn requests_for_other_shapes_that_move_take_the_place_of_the_older_ones_and_the_reader_is_not_left_busy() {
     let doc = doc();
@@ -325,4 +329,3 @@ fn requests_for_other_shapes_that_move_take_the_place_of_the_older_ones_and_the_
     );
     assert_eq!(calls.load(Ordering::SeqCst), 2);
 }
-

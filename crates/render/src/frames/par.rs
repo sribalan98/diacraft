@@ -1,16 +1,15 @@
-//! Drawing a frame on more than one thread.
+//! Drawing a frame on more than one thread, the same pixels at any thread count (`docs/architecture.md`, "Threads").
 //!
-//! **Same pixels at any thread count.** A frame drawn on N threads is the frame drawn on one, byte for byte. The walk of a page is read once
-//! and written down as a [`Recording`]; the rasteriser then draws bands of rows of it on separate threads, each in a context of its own
-//! (`std::thread::scope`; nothing is shared but the recording, which is read only). **A band is not moved.** Every band is a context
-//! of the frame's own coordinates, so a path is flattened to the very numbers the whole frame flattens it to (a context moved up by
-//! whole pixels rounds the numbers differently, and 25 pixels of a 2,000-shape frame came out one step off in the probe that tried it); the
-//! context is cut off below the band, and what it draws above the band is thrown away. A step that cannot reach the band is not drawn in it.
-//! A blur is drawn whole in every band it reaches, in a context that goes on past the band by the blur's reach, so that its layer is the
-//! one the frame makes.
-//!
-//! **The thread count is the caller's** ([`Parallel`]); [`default_threads`] is what an app takes when nobody says. On the web build
-//! (`wasm32`) the count is always 1 and no thread is started.
+//! The walk of a page is written down once as a [`Recording`], and bands of rows of it are drawn on separate threads
+//! (`std::thread::scope`), each in a context of its own; only the read-only recording is shared. **A band is not moved**: its context is in
+//! the frame's coordinates, so a path flattens to the numbers the whole frame flattens it to, where a context moved by whole pixels rounds
+//! them differently. The context is cut off below the band, what it draws above the band is thrown away, and a step that cannot reach the
+//! band is not drawn in it. A blur is drawn whole in every band it reaches, in a context that runs past the band by the blur's reach: its
+//! layer may be shorter than the frame's and still gives the band's rows. The thread count is the caller's ([`Parallel`],
+//! [`default_threads`]); on the web build (`wasm32`) it is always 1 and no thread is started.
+
+pub(crate) mod record;
+pub(crate) mod share;
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;
@@ -18,10 +17,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use kurbo::Rect;
 
-use crate::canvas::Canvas;
-use crate::frame::panic_message;
-use crate::limits::MAX_BLUR_PIXELS_PER_FRAME;
-use crate::record::{Recording, replay, replay_within, touches};
+use crate::frames::frame::panic_message;
+use crate::frames::limits::MAX_BLUR_PIXELS_PER_FRAME;
+use crate::frames::par::record::{Recording, replay, replay_within, touches};
+use crate::painting::canvas::Canvas;
 
 /// The most threads a frame is shared out to, whatever the caller asks: the bound a save's and an open's count have (`diacraft_container::par::MAX_THREADS`).
 pub const MAX_THREADS: usize = diacraft_container::par::MAX_THREADS;
@@ -43,7 +42,7 @@ const BANDS_PER_THREAD: usize = 1;
 pub const MAX_BAND_SCRATCH_BYTES: u64 = 128 * 1024 * 1024;
 
 /// The most steps a default [`Parallel`] writes down for one frame: 250,000, about 140 MB (a step is some 550 bytes), against the kilobyte the
-/// rasteriser keeps for each fill it is given (`crate::limits::MAX_METAFILE_ITEMS_PER_FRAME`). A frame of thousands of shapes is well within it (a
+/// rasteriser keeps for each fill it is given (`crate::frames::limits::MAX_METAFILE_ITEMS_PER_FRAME`). A frame of thousands of shapes is well within it (a
 /// page of 12,000 shapes writes some 80,000 steps); one past it is drawn onto the canvas from the step that passes it, which frees the recording.
 pub const MAX_RECORDED_STEPS: usize = 250_000;
 
@@ -73,13 +72,16 @@ pub struct Parallel {
     /// of its band and all the rows above it. A frame so large that two would not fit is drawn by one thread.
     pub scratch_bytes: u64,
     /// The most pixels the blur layers of the bands drawn at once may hold together (`vello_cpu` keeps a context's layers until it has
-    /// drawn): the cap one frame's layers are held to on one thread ([`MAX_BLUR_PIXELS_PER_FRAME`]).
+    /// drawn): the cap one frame's layers are held to on one thread ([`MAX_BLUR_PIXELS_PER_FRAME`]). A band's layer is counted as its
+    /// box cut to the band's context and the blurs' reach past it on every side, which is as far as `vello_cpu` makes it; a masked layer
+    /// whole, with its mask and its own blurs while it is made.
     pub blur_pixels: u64,
     /// The most steps the recordings of the shares of a frame may hold together (`record.rs`): past it the shares stop and the walk is done in
     /// order onto the canvas, which holds no recording.
     pub max_steps: usize,
 }
 
+/// How often frames have been shared out (`Renderer::par_stats`): counts of work done.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ParStats {
     /// Frames whose walk was cut into shares and walked on several threads.
@@ -156,7 +158,6 @@ impl Parallel {
     }
 }
 
-/// How often frames have been shared out ([`Renderer::par_stats`](crate::Renderer::par_stats)): counts of work done.
 impl Default for Parallel {
     fn default() -> Parallel {
         Parallel::SINGLE
@@ -273,32 +274,33 @@ pub(crate) fn raster(rec: &Recording, par: Parallel, usable: usize) -> Result<(V
 }
 
 /// The pixels of the blur layers a band's context holds: those of the blurs that reach the band, each cut to the context (which is the rows
-/// from the top to the band's end and the blurs' reach past it).
+/// from the top to the band's end and the blurs' reach past it) and the reach again on every side, as `vello_cpu` makes them.
 fn layer_pixels(boxes: &[Rect], band: (u16, u16), reach_rows: u32, width: u16, height: u16) -> u64 {
     let (first, end) = band;
     let rows = (u32::from(end) + reach_rows).min(u32::from(height));
     let reaches = Rect::new(f64::NEG_INFINITY, f64::from(first), f64::INFINITY, f64::from(end));
-    let context = Rect::new(0.0, 0.0, f64::from(width), f64::from(rows));
+    let reach = f64::from(reach_rows);
+    let made = Rect::new(0.0, 0.0, f64::from(width), f64::from(rows)).inflate(reach, reach);
     boxes
         .iter()
         .filter(|b| touches(b, &reaches))
         .map(|b| {
-            let r = b.intersect(context);
+            let r = b.intersect(made);
             // A box with a side that is not a number, or no area, holds no pixel (a float cast saturates, and a NaN is 0).
             (r.width().max(0.0) * r.height().max(0.0)) as u64
         })
         .fold(0u64, u64::saturating_add)
 }
 
-/// The pixels a band's context holds for masked layers: those that reach the band, each whole, and two more of the largest, which the one being
-/// made holds beside what is kept (its mask and its blur).
-fn masked_pixels(layers: &[(Rect, u64)], band: (u16, u16)) -> u64 {
+/// The pixels a band's context holds for masked layers: what each that reaches the band keeps, whole, and beside them the most that one holds
+/// while it is made, its mask and its own blurs (`Recording::masked_layers`). The layers are made one at a time, and each is kept once made.
+fn masked_pixels(layers: &[(Rect, u64, u64)], band: (u16, u16)) -> u64 {
     let reaches = Rect::new(f64::NEG_INFINITY, f64::from(band.0), f64::INFINITY, f64::from(band.1));
-    let (kept, largest) = layers
+    let (kept, making) = layers
         .iter()
-        .filter(|(b, _)| touches(b, &reaches))
-        .fold((0u64, 0u64), |(sum, largest), (_, pixels)| (sum.saturating_add(*pixels), largest.max(*pixels)));
-    kept.saturating_add(largest.saturating_mul(2))
+        .filter(|(b, ..)| touches(b, &reaches))
+        .fold((0u64, 0u64), |(sum, most), (_, pixels, made)| (sum.saturating_add(*pixels), most.max(*made)));
+    kept.saturating_add(making)
 }
 
 /// How many threads draw the bands of a frame at once: the `wanted` count, cut to the bands there are, and so that **the threads together hold
@@ -316,7 +318,6 @@ fn band(rec: &Recording, rows: Option<(u16, u16)>, reach_rows: u32, slot: Option
         return Err("a band of the frame that is not there".to_owned());
     };
     let drawn = catch_unwind(AssertUnwindSafe(|| {
-        #[cfg(test)]
         crate::fault::strike_band(rec.width, first);
         // The context goes on past the band by the blurs' reach and stops there.
         let context = u16::try_from((u32::from(end) + reach_rows).min(u32::from(rec.height))).unwrap_or(rec.height);
@@ -344,20 +345,10 @@ fn band_words(payload: &(dyn std::any::Any + Send)) -> String {
     format!("a band of the frame met a bug: {}", panic_message(payload))
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-        // A band of rows 120 to 160 on a frame 100 wide and 1,200 tall, with a reach of 8 rows: the context is the top 168 rows.
-        // The first box (50 by 100, cut to the context: 50 by 68) and the third (cut to 100 by 168) reach it; the second does not.
-        assert_eq!(layer_pixels(&boxes, (120, 160), 8, 100, 1200), 50 * 68 + 100 * 168);
-        // At the bottom the context is the whole frame: the second and the third.
-        assert_eq!(layer_pixels(&boxes, (1100, 1200), 8, 100, 1200), 100 * 1200);
-    fn the_pixels_a_band_holds_for_masked_layers_count_the_working_buffers_of_the_largest() {
-        // What is kept of each layer that reaches the band, and beside them two more of the largest while it is made.
-        let at = |top: f64, bottom: f64| Rect::new(0.0, top, 10.0, bottom);
-        let layers = [(at(100.0, 200.0), 1_000), (at(150.0, 160.0), 400), (at(900.0, 1000.0), 5_000)];
-        assert_eq!(masked_pixels(&layers, (120, 180)), 1_000 + 400 + 2 * 1_000);
-}
+#[path = "../../../../unit-tests/crates/render/src/frames/par/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/render/src/frames/par/kani_proofs.rs"]
+mod kani_proofs;

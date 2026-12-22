@@ -14,11 +14,11 @@ use diacraft_engine::draw::container::{list_drag, list_place};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::container::{boxed, members};
-use crate::edit::{doc, num, paste_step};
-use crate::odg_build::Dir;
-use crate::swimlane::{codes, user_text};
-use crate::swimlane_cells::opened;
+use crate::draw::container::container::{boxed, members};
+use crate::draw::container::swimlane::{codes, user_text};
+use crate::draw::container::swimlane_cells::opened;
+use crate::draw::shapes::edit::{doc, num, paste_step};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The Class's left edge and top edge, in inches.
@@ -34,24 +34,31 @@ const MEMBER_MM: f64 = 6.35;
 const SEPARATOR_MM: f64 = 1.0;
 const EMPTY_MM: f64 = HEADER_MM + 2.0 * MARGIN_MM;
 
+const FORMS: [Form; 2] = [Form::Ours, Form::File];
+
 const CLASS_MASTER: u32 = 1;
 const MEMBER_MASTER: u32 = 2;
 const SEPARATOR_MASTER: u32 = 3;
 
+// ----: the band under a classifier ------------------------------------------------------------------------
+
+/// The measured Class: 65 x 26.7785 mm, its left edge at 92.5 mm and its bottom edge at 133.2215 mm.
 const CENSUS_LEFT: f64 = 92.5;
 const CENSUS_BOTTOM: f64 = 133.2215;
 const CENSUS_TALL: f64 = 26.7785;
-/// The middle across the census's Class.
+/// The middle across the measured Class.
 const CENSUS_MID: f64 = CENSUS_LEFT + CLASS_W_MM / 2.0;
 
+// ----: removing -------------------------------------------------------------------------------------------------------------------------------
+
+/// The Class's height with one Member and its width: what it keeps when that Member leaves it.
+const ONE_MEMBER_MM: f64 = HEADER_MM + 2.0 * MARGIN_MM + MEMBER_MM;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Form {
     Ours,
     File,
 }
-
-const FORMS: [Form; 2] = [Form::Ours, Form::File];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Item {
@@ -65,6 +72,11 @@ struct Spec {
     items: Vec<Item>,
     /// The items stand in the places they were never laid out to: the layout must put them right.
     unlaid: bool,
+}
+
+struct Fx {
+    s: Session,
+    _dir: Option<Dir>,
 }
 
 impl Item {
@@ -96,6 +108,7 @@ fn mm(v: f64) -> f64 {
 fn near_mm(what: &str, got_inches: f64, want_mm: f64) {
     assert!((got_inches * 25.4 - want_mm).abs() < 0.002, "{what}: got {} mm, want {want_mm} mm", got_inches * 25.4);
 }
+
 // ---- the shapes --------------------------------------------------------------------------------------------------------------------------------------------
 
 fn length(inches: f64) -> Cell {
@@ -337,11 +350,6 @@ fn build(form: Form, spec: &Spec) -> (Vec<Shape>, Vec<Master>) {
     (shapes, if form == Form::File { file_masters(w, h) } else { Vec::new() })
 }
 
-struct Fx {
-    s: Session,
-    _dir: Option<Dir>,
-}
-
 /// A document of the shapes and masters, as the session holds it: DiaCraft's own as the model, a file's through the VSDX writer and `file.open`.
 fn session_of(form: Form, shapes: Vec<Shape>, masters: Vec<Master>) -> Fx {
     let mut d: Document = diacraft_testkit::fixtures::blank_document();
@@ -462,7 +470,7 @@ fn picture(s: &Session) -> Vec<(u32, String, [f64; 4])> {
         .into_iter()
         .map(|id| {
             let b = at(s, id);
-            let ties = crate::container::ties(doc(s), id);
+            let ties = crate::draw::container::container::ties(doc(s), id);
             (id, ties, [b.0, b.1, b.2, b.3].map(|v| (v * 1.0e6).round() / 1.0e6))
         })
         .collect()
@@ -559,15 +567,12 @@ fn a_rectangle_dropped_on_a_class_joins_no_list() {
     }
 }
 
-// ----: the band under a classifier (census answers) ------------------------------------------------------------------------
-
-/// The census's Class: 65 x 26.7785 mm, its left edge at 92.5 mm and its bottom edge at 133.2215 mm.
 /// Drops the built-in master with its middle at `(x, y)` millimetres.
 fn dropped_mm(s: &mut Session, master: &str, (x, y): (f64, f64)) -> u32 {
     dropped(s, master, mm(x), mm(y))
 }
 
-/// The fixture page counted as metric, 1:1: the census's Class is the metric one, and a US page drops the US variant.
+/// The fixture page counted as metric, 1:1: the measured Class is the metric one, and a US page drops the US variant.
 fn census_session() -> Session {
     let mut s = blank_session();
     run(&mut s, "page.scale", json!({ "paper": 1.0, "paper_unit": "mm", "drawing": 1.0, "drawing_unit": "mm" }));
@@ -659,7 +664,7 @@ fn cls_v34_a_move_6_mm_below_a_class_joins_at_the_end_a_paste_there_stays_free_a
     assert!(names_no_list(&s, free));
     move_mm(&mut s, free, below);
     assert_eq!(items(&mut s, class), [was[0], was[1], was[2], free], "a move into the band");
-    // A paste of a copy of the first Member at a place there: a paste joins by the box alone (census).
+    // A paste of a copy of the first Member at a place there: a paste joins by the box alone.
     let mut s = census_session();
     let class = census_class(&mut s);
     let was = items(&mut s, class);
@@ -974,9 +979,9 @@ fn a_member_pasted_inside_a_class_joins_it() {
     }
 }
 
-// ----: a paste or a duplicate with no place steps 3% of the page's width (census) -------------------
+// ----: a paste or a duplicate with no place steps 3% of the page's width -------------------
 
-/// A metric drawing of the UML Class template (an A4 landscape page, 1:1) with the census's Class on it.
+/// A metric drawing of the UML Class template (an A4 landscape page, 1:1) with the measured Class on it.
 fn template_class() -> (Session, u32) {
     let mut s = Session::isolated();
     run(&mut s, "file.new", json!({"template": "uml_class", "units": "metric"}));
@@ -1046,7 +1051,7 @@ fn cls_v30_a_first_member_pasted_into_a_list_of_six_joins_fourth() {
     let more: Vec<u32> = ["uml-class.member", "uml-class.member", "uml-class.separator"]
         .iter()
         .enumerate()
-        .map(|(n, master)| dropped_mm(&mut s, master, (240.0, 40.0 + 20.0 * n as f64)))
+        .map(|(n, master)| dropped_mm(&mut s, master, (240.0, 40.0 + 20.0 * u32::try_from(n).unwrap() as f64)))
         .collect();
     run(&mut s, "list.insert", json!({ "list": class, "ids": more }));
     let was = items(&mut s, class);
@@ -1060,7 +1065,7 @@ fn cls_v30_a_first_member_pasted_into_a_list_of_six_joins_fourth() {
 
 #[test]
 fn cls_v30_the_last_item_pasted_stays_free_in_the_band_and_a_duplicate_of_it_joins_at_the_end() {
-    // As amended by census: a paste joins by the box alone, a duplicate by the band too.
+    // A paste joins by the box alone, a duplicate by the band too.
     let (mut s, class) = template_class();
     let was = items(&mut s, class);
     let source = at(&s, was[2]);
@@ -1086,7 +1091,7 @@ fn cls_v30_the_last_item_pasted_stays_free_in_the_band_and_a_duplicate_of_it_joi
     check_session(&s).unwrap();
 }
 
-/// The census Class holding six items: Member, Separator, Member.8, Member.9, Member.11 and Separator.10.
+/// The measured Class holding six items: Member, Separator, Member.8, Member.9, Member.11 and Separator.10.
 fn six_item_class() -> (Session, u32, Vec<u32>) {
     let (mut s, class) = template_class();
     let more: Vec<u32> = ["uml-class.member", "uml-class.member", "uml-class.separator"]
@@ -1102,7 +1107,7 @@ fn six_item_class() -> (Session, u32, Vec<u32>) {
 
 #[test]
 fn cls_v30_a_duplicate_of_the_first_member_of_six_joins_second_right_after_its_source() {
-    // Census (b): the middle rule would put the copy fourth, as a paste's goes; the source's list rule puts it second, 6.35 mm under its source.
+    // The middle rule would put the copy fourth, as a paste's goes; the source's list rule puts it second, 6.35 mm under its source.
     let (mut s, class, was) = six_item_class();
     let steps = undo_steps(&s);
     let made = run(&mut s, "shape.duplicate", json!({ "ids": [was[0]] }));
@@ -1120,7 +1125,7 @@ fn cls_v30_a_duplicate_of_the_first_member_of_six_joins_second_right_after_its_s
 
 #[test]
 fn cls_v30_on_an_a2_landscape_page_a_duplicate_of_the_last_member_joins_fourth_though_its_step_is_past_the_band() {
-    // Census (a): 594 mm wide, so the step is 17.82 mm and the copy's middle would be about 13.6 mm under the Class.
+    // 594 mm wide, so the step is 17.82 mm and the copy's middle would be about 13.6 mm under the Class.
     let mut s = Session::new();
     run(&mut s, "file.new", json!({"template": "uml_class", "units": "metric"}));
     run(&mut s, "page.size", json!({"preset": "a2"}));
@@ -1328,11 +1333,6 @@ fn a_width_written_on_the_class_is_followed_by_every_item() {
     }
 }
 
-// ----: removing -------------------------------------------------------------------------------------------------------------------------------
-
-/// The Class's height with one Member and its width: what it keeps when that Member leaves it (census answer).
-const ONE_MEMBER_MM: f64 = HEADER_MM + 2.0 * MARGIN_MM + MEMBER_MM;
-
 /// The Class lists nothing, is `height_mm` tall and as wide as it was, and its top edge is where it was.
 fn assert_emptied(what: &str, s: &mut Session, height_mm: f64) {
     assert_eq!(items(s, 1), Vec::<u32>::new(), "{what}: no item");
@@ -1366,7 +1366,7 @@ fn deleting_an_item_closes_the_gap_and_the_last_one_leaves_the_height() {
 
 #[test]
 fn deleting_each_item_shrinks_the_class_and_the_last_one_leaves_its_height() {
-    // As census answer measured it: Member 6, Separator 7, Member 8, each deleted by itself in turn.
+    // As measured: Member 6, Separator 7, Member 8, each deleted by itself in turn.
     for form in FORMS {
         let mut f = fx(form);
         let steps = undo_steps(&f.s);
@@ -1688,7 +1688,7 @@ fn add_member_naming_a_classifier_puts_at_the_end_and_lays_it_out() {
     }
 }
 
-// ---- a shape is in one list: moving it to another takes it from the first (CodeRabbit s1-00 #8) --------------------------------------------------------------------
+// ---- a shape is in one list: moving it to another takes it from the first --------------------------------------------------------------------
 
 /// Locks the layer a shape is put on, a layer of its own.
 fn lock_layer_of(s: &mut Session, id: u32) {

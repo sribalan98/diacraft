@@ -48,6 +48,8 @@ impl Ties {
         let own = parent_of(doc, at).map(|(parent, _)| ties_to(doc, parent, std::slice::from_ref(at))).unwrap_or_default();
         Ties { members: ties_to(doc, id, members), own }
     }
+}
+
 /// The members of the group at `at` that a fit reads and carries: those that are not deleted and not guides.
 fn members_of(doc: &Document, at: &ShapeRef) -> Vec<ShapeRef> {
     let Some(shape) = doc.shape(at) else { return Vec::new() };
@@ -178,8 +180,6 @@ fn parent_of(doc: &Document, at: &ShapeRef) -> Option<(u32, ShapeRef)> {
     }
     let parent = ShapeRef { owner: at.owner, path: up.to_vec() };
     doc.shape(&parent).map(|shape| (shape.id, parent))
-}
-
 }
 
 /// Writes the fit on `doc`, a copy: the places, the members, the rows, the frame and the pin. → why it cannot be, when it cannot.

@@ -96,7 +96,7 @@ fn seed_package() -> Vec<u8> {
     ])
 }
 
-/// Archives with the shapes real writers make and that random mutation of a plain archive does not build (review finding 14): a data
+/// Archives with the shapes real writers make and that random mutation of a plain archive does not build: a data
 /// descriptor, ZIP64 sentinel sizes with an honest ZIP64 field, a Unicode path field, a comment on a row, a local extra field of another
 /// length than the row's, a folder item; with plain end records, with ZIP64 ones, with an archive comment, with bytes after the end record
 /// (it reads, with a warning), and (the last, which does not read) behind a stub with ZIP64 records, which is a ZIP64 claim

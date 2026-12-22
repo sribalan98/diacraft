@@ -1,31 +1,16 @@
-//! Fit Curve's refit (SHAPEOPS-FITCURVE): fewer segments within a tolerance, for the runs of a shape.
+//! Fit Curve's refit (SHAPEOPS-FITCURVE; `docs/commands/draw.md` "Offset and Fit Curve"): fewer segments within a tolerance, for the runs
+//! of a shape.
 //!
-//! **What the library gives, and what is built of it.** `craft_pathops::simplify_with` fits cubics (and lines where a run is straight) to a path within a tolerance, with
-//! the ends of each run kept and a bound on its work (`FIT_WORK`, over every run of the call; `MAX_ELEMENTS` for what it makes): it stops fitting and leaves the rest as it
-//! is. It makes no circular arcs, and the flags are not its options. So:
-//!
-//! * **`Args::DO_CIRCLES` (2)**: before the library sees a run, [`arcs`] looks in it for stretches that a circular arc follows within the tolerance, and each is written as one
-//!   `ArcTo`. A stretch is at least five points (four lines, or any cubic), at most 256 segments and half a circle (the bow of an `ArcTo` can be more, but its sign and a
-//!   sweep of more than 180 degrees are what readers differ on), and its bow is more than the tolerance (a stretch that a straight line follows is the library's:
-//!   a line). The arc passes through the stretch's two ends and a point halfway along it, and every point of the stretch is within the tolerance of it, counting the
-//!   distance a chord between two points leaves between them. What the arcs leave is fitted by the library as runs of their own, from arc to arc.
-//! * **`Args::ABRUPT` (4)**: the library keeps a corner where the path turns by more than 30 degrees. With the flag that is the angle; without it a spline may go across a
-//!   corner as far as the tolerance allows (the angle is 180, which nothing exceeds).
-//! * **`Args::PERIODIC` (1)**: the library fits a closed run, one that is given with its close, as a loop that starts at its first corner (or where it started if it has
-//!   none), so the seam is not forced to be a vertex. With the flag a closed run that has no arc in it is given that way. Without it the run is given as an open path that ends
-//!   where it started, whose two ends are vertices.
-//!
-//! A run is **replaced only when that makes it smaller**: fewer segments, or with the circles flag, some arc. A run the fit cannot make smaller keeps its rows exactly (an
-//! `ArcTo` is not swapped for a cubic that needs the same count), and a tolerance of 0 asks for an exact match, which leaves every run as it is.
-//!
-//! **One call of the library for the whole command.** Every stretch of every run of every shape goes to `simplify_with` as a subpath of **one path**, so that the library's own
-//! counts (`FIT_WORK`, the elements it may make) bound the command and not each call of many (a call for each of 4,096 circles, each with a fresh `FIT_WORK`, would be 4,096
-//! times the work). What comes back is a path of the same subpaths in the same order, each given back as it was when the fit does not make it smaller ([`align`] hands each
-//! result to the stretch it fits, and a stretch the library dropped or gave up on stays as it was). Looking for arcs charges each point it looks at to `steps`, before it is
-//! looked at, and the command is refused in words past [`STEPS`].
+//! `craft_pathops::simplify_with` fits cubics and lines to a path within a tolerance, keeping the ends of each run, and makes no arcs. So with
+//! `Args::DO_CIRCLES` [`arcs`] first writes each stretch a circular arc follows as one `ArcTo`: at least five points, at most 256 segments and half a
+//! circle, bowing more than the tolerance. `Args::ABRUPT` keeps the corners over 30 degrees, and `Args::PERIODIC` gives a closed run with
+//! no arc as a loop started at its first corner. A run is replaced only when that makes it smaller, so a tolerance of 0 changes nothing. Every
+//! stretch of every shape goes to the library as a subpath of one path ([`align`] hands each result back), and looking for arcs charges each point to
+//! `steps`, refused past [`STEPS`].
 
+use craft_geom::PathData;
 use craft_pathops::{SimplifyOptions, simplify_with};
-use kurbo::{BezPath, Point};
+use kurbo::{BezPath, PathEl, Point, Vec2};
 
 use super::Args;
 use super::MERGE;
@@ -112,6 +97,7 @@ fn charge(steps: &mut u64, n: usize) -> Result<(), Problem> {
 }
 
 /// The points a segment is looked at in, after `from`: its end for a line, eight for a cubic.
+#[expect(clippy::cast_precision_loss, reason = "SAMPLES is 8, exact in f64")]
 fn sample(from: Point, seg: &Seg) -> Vec<Point> {
     match *seg {
         Seg::Line(p) => vec![p],
@@ -289,26 +275,71 @@ fn align(jobs: &[Job], results: Vec<Run>) -> Vec<Option<Run>> {
         .collect()
 }
 
+/// The first way of `candidates` that goes somewhere, or none.
+fn first_way(candidates: &[Vec2]) -> Vec2 {
+    candidates.iter().copied().find(|v| v.hypot() > 0.0).unwrap_or(Vec2::ZERO)
+}
+
+/// A loop's path started at its first corner, the first point where it turns by more than `corner` degrees: the library keeps the start of a closed path as a vertex, so
+/// that a loop given from a corner, which is a vertex anyway, has no vertex at its seam that it does not have elsewhere. The path as it is when its start is a corner or it
+/// has none. (A run's path has lines and cubics only.)
+fn from_first_corner(path: &BezPath, corner: f64) -> BezPath {
+    let els = path.elements();
+    let Some(PathEl::MoveTo(start)) = els.first().copied() else { return path.clone() };
+    let segs = els.get(1..).unwrap_or_default();
+    // Where each segment starts, the way it leaves from there and the way it arrives at its end.
+    let mut ways: Vec<(Point, Vec2, Vec2)> = Vec::with_capacity(segs.len());
+    let mut from = start;
+    for el in segs {
+        let (leave, arrive, to) = match *el {
+            PathEl::LineTo(p) => (p - from, p - from, p),
+            PathEl::CurveTo(a, b, p) => (first_way(&[a - from, b - from, p - from]), first_way(&[p - b, p - a, p - from]), p),
+            _ => return path.clone(),
+        };
+        ways.push((from, leave, arrive));
+        from = to;
+    }
+    let n = ways.len();
+    // The turn at the start of segment `k`, from the way the one before it (the last, at the seam) arrives.
+    let turns_at = |k: usize| {
+        let (Some(&(_, leave, _)), Some(&(_, _, arrive))) = (ways.get(k), ways.get((k + n - 1) % n.max(1))) else { return false };
+        arrive.cross(leave).atan2(arrive.dot(leave)).abs().to_degrees() > corner
+    };
+    if n < 2 || turns_at(0) {
+        return path.clone();
+    }
+    let Some((k, &(at, _, _))) = ways.iter().enumerate().skip(1).find(|&(k, _)| turns_at(k)) else { return path.clone() };
+    let mut out = BezPath::new();
+    out.move_to(at);
+    for el in segs.get(k..).unwrap_or_default().iter().chain(segs.get(..k).unwrap_or_default()) {
+        out.push(*el);
+    }
+    out
+}
+
 /// The library's fit of every stretch at once, each given as a subpath of one path: what it made of each (`None` where it gave nothing for it).
 fn library(jobs: &[Job], o: &Options) -> Vec<Option<Run>> {
     if jobs.is_empty() {
         return Vec::new();
     }
+    let corner = if o.has(Args::ABRUPT) { CORNER_DEGREES } else { 180.0 };
     let mut all = BezPath::new();
     for job in jobs {
-        all.extend(job.sub.path().elements().iter().copied());
-        // A loop is given with its close: the library then fits it as a loop, and an open path that ends where it began as a path whose two ends are vertices.
+        // A loop is given from its first corner and with its close: the library then fits it as a loop whose seam is that corner. A run that is not fitted as a loop is
+        // given as an open path that ends where it began, whose two ends are vertices.
         if job.closed_loop {
+            all.extend(from_first_corner(&job.sub.path(), corner).elements().iter().copied());
             all.close_path();
+        } else {
+            all.extend(job.sub.path().elements().iter().copied());
         }
     }
-    let corner = if o.has(Args::ABRUPT) { CORNER_DEGREES } else { 180.0 };
-    let opts = SimplifyOptions::default().tolerance(o.tolerance).corner_angle_deg(corner);
-    align(jobs, runs_of(&simplify_with(&all, &opts)))
+    let opts = SimplifyOptions { tolerance: o.tolerance, corner_angle_deg: corner, ..SimplifyOptions::default() };
+    align(jobs, runs_of(&simplify_with(&PathData::from_bezpath(&all), &opts).to_bezpath()))
 }
 
-/// The runs fitted, each `Some` where the fit made it smaller. `steps` is the budget of the points looked at for arcs; the library's own work is its `FIT_WORK` for the
-/// whole call.
+/// The runs fitted, each `Some` where the fit made it smaller. `steps` is the budget of the points looked at for arcs; the library's own work grows with the points of
+/// the whole call.
 pub(super) fn fit(runs: &[Run], o: &Options, steps: &mut u64) -> Result<Vec<Option<Run>>, Problem> {
     if o.tolerance <= 0.0 {
         return Ok(vec![None; runs.len()]);
@@ -360,15 +391,7 @@ pub(super) fn fit(runs: &[Run], o: &Options, steps: &mut u64) -> Result<Vec<Opti
     }
     Ok(out)
 }
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-        let fitted = fit(std::slice::from_ref(&run), &options(0.01, Args::DO_CIRCLES), &mut steps)
-            .unwrap()
-            .pop()
-            .flatten()
-            .expect("the library makes it lines");
-        let all =
-            align(&[first, second, third], vec![answer((0.0, 0.0), (4.0, 0.0)), answer((0.0, 5.0), (4.0, 5.0)), answer((0.0, 9.0), (4.0, 9.0))]);
-}
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/shapeops/fit/tests.rs"]
+mod tests;

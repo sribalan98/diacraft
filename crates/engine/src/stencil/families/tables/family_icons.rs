@@ -1,37 +1,30 @@
-//! **The Icons stencils** (0.2.6): Accessibility, Body Parts, Bugs, Holidays, Landscape, Process and Puzzles and Games, 160 masters in
-//! seven stencils under More Shapes > Icons, series 1030 to 1036, closed in a new session (`/`).
+//! The Icons stencils: Accessibility, Body Parts, Bugs, Holidays, Landscape, Process and Puzzles and Games, 160 masters in seven stencils under More
+//! Shapes > Icons, series 1030 to 1036 (`/`).
 //!
-//! * Our rule, S-R2 and S-R7: 97 masters draw a Tabler Icons outline icon (MIT; `stencil::icon_data`, imported by `cargo xtask icons` from
-//!   the pinned files of `assets/icons/tabler/`), and 63 draw DiaCraft's own picture in the set's stroke style (`own/`), where no Tabler icon fits.
-//!   No icon of an older set, no application art and no brand mark.
-//! * Our rule, S-R4 and S-R5; the owner's ruling of 2026-11-30: each master is, as the reference's, a group of two members, the glyph
-//!   and its outline form (`build.rs`), of its observed size (M5; the same in both units, S-R3), with four connection points at the
-//!   middles of its sides, which take no direction, the caption under it, the two drawing-mode items Solid Line (checked on drop) and Monoline,
-//!   `LockGroup` on, and no Shape Data and no layer.
-//! * Our rule, S-R2: DiaCraft's names and order (alphabetical by name); the reference's universal name of each master that reads
-//!   otherwise is an import key and a search word ([`masters::ALIASES`]).
-//! * Our rule, S-R2: each stencil's default Quick Shapes are the four the reference shows above its divider, in its order.
-//!
-//! [`masters`] is generated from the specs by the task's `work/gen.txt`; [`art`] holds what each master draws and the pen of the own drawings;
-//! [`build`] is the finisher.
+//! The rules are (S-R2, S-R7: 97 masters draw a Tabler Icons outline icon, MIT, from `stencil::icon_data`, which `cargo
+//! xtask icons` imports from the pinned files of `assets/icons/tabler/`, and 63 draw DiaCraft's own picture in the set's stroke style, `own/`; no
+//! icon of an older set, no application art and no brand mark), (S-R3 to S-R5: a group of the glyph and its outline form),
+//! (S-R2, [`masters::ALIASES`]) and (S-R2). [`masters`] is written from the specs, [`art`] holds what each
+//! master draws and the pen of the own drawings, and [`build`] is the finisher.
 
-pub(super) mod art;
-pub(super) mod build;
+pub(in crate::stencil) mod art;
+pub(in crate::stencil) mod build;
 mod masters;
+
 mod own {
-    pub(super) mod body;
-    pub(super) mod bugs;
-    pub(super) mod games;
-    pub(super) mod holidays;
-    pub(super) mod landscape;
+    pub(in crate::stencil) mod body;
+    pub(in crate::stencil) mod bugs;
+    pub(in crate::stencil) mod games;
+    pub(in crate::stencil) mod holidays;
+    pub(in crate::stencil) mod landscape;
 }
 
 use diacraft_doc::Shape;
 
-use super::family::Family;
-use super::meta::{ActionRow, Catalog, Points, Sizes, UserRow, UserValue, mm};
-use super::{MasterSpec, More, Outline, StencilSpec, TextBox, Units, names, pt, tree};
 use crate::draw::actions::{Behaviour, Literal, Local};
+use crate::stencil::family::Family;
+use crate::stencil::meta::{ActionRow, Catalog, Points, Sizes, UserRow, UserValue, mm};
+use crate::stencil::{MasterSpec, More, Outline, StencilSpec, TextBox, Units, names, pt, tree};
 use art::Art;
 
 /// The series of the first stencil: the family holds 1030 to 1036 of its band, 1030 to 1059.
@@ -41,7 +34,7 @@ const FIRST_SERIES: u16 = 1030;
 static PLAIN: More = More { dress: None, hidden: false, brings: &[] };
 
 /// The four connection points at the middles of the right, left, top and bottom sides, with no direction (S-R4).
-static POINTS: [super::Point; 4] = [pt(1.0, 0.5, 0.0, 0.0), pt(0.0, 0.5, 0.0, 0.0), pt(0.5, 1.0, 0.0, 0.0), pt(0.5, 0.0, 0.0, 0.0)];
+static POINTS: [crate::stencil::Point; 4] = [pt(1.0, 0.5, 0.0, 0.0), pt(0.0, 0.5, 0.0, 0.0), pt(0.5, 1.0, 0.0, 0.0), pt(0.5, 0.0, 0.0, 0.0)];
 
 /// The outline of a picture: a group, whose two members the finisher makes.
 const PICTURE: Outline = Outline::Group { members: &[], text: TextBox::FULL };
@@ -79,6 +72,8 @@ static STENCILS: [StencilSpec; 7] = [
     stencil("icons-games", &masters::GAMES, &masters::GAMES_QUICK),
 ];
 
+/// The registration of the family: its stencils follow the earlier ones in More Shapes, in the Icons category.
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &masters::STENCIL_NAMES,
     master_names: &masters::MASTER_NAMES,
@@ -155,7 +150,6 @@ fn keywords(id: &str) -> &'static str {
     masters::WORDS.iter().find(|(known, _)| *known == id).map_or("", |(_, words)| words)
 }
 
-/// The registration of the family: its stencils follow the earlier ones in More Shapes, in the Icons category.
-pub(super) static FAMILY: Family = Family {
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_icons/tests.rs"]
 mod tests;

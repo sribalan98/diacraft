@@ -1,6 +1,12 @@
 //! Metafiles composed in code, in the notation of (Test vectors): `R(t; ...)` is an EMF record, `H` the 108-byte
 //! header, `C(...)` a comment of EMF+ records, `P(t, flags; ...)` one EMF+ record, `END` the end of file. Numbers are little-endian.
 
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "test vectors write fixed-width record fields (metafile R24) and use known small sizes"
+)]
 
 /// The parts of the header `H` that a test changes.
 #[derive(Clone)]
@@ -39,6 +45,8 @@ impl Head {
         f.extend(u32s(&self.micrometers));
         r(1, &f)
     }
+}
+
 impl PathGradient<'_> {
     pub fn record(&self) -> Vec<u8> {
         let flags = u32::from(self.as_path) | if self.transform.is_some() { 2 } else { 0 };
@@ -58,6 +66,8 @@ impl PathGradient<'_> {
         }
         p(0x4008, 0x0100 | self.id, &d)
     }
+}
+
 impl Default for Head {
     /// `H`: bounds (0, 0, 79, 39), frame (0, 0, 2000, 1000), a device of 320 by 160 pixels in 80 by 40 millimetres: 4 pixels to the
     /// millimetre, so the frame is 80 by 40 device pixels.
@@ -108,7 +118,6 @@ pub fn r(t: u32, fields: &[u8]) -> Vec<u8> {
 /// `END`: `R(14; u32 0, 16, 20)`.
 pub fn end() -> Vec<u8> {
     r(14, &u32s(&[0, 16, 20]))
-}
 }
 
 /// An EMF made of `H` and these records, then `END`.
@@ -177,8 +186,6 @@ pub fn path_data(points: &[[f32; 2]]) -> Vec<u8> {
         d.push(0);
     }
     d
-}
-
 }
 
 /// `P(0x400A, 0; u32 brush, 1; f32 x, y, w, h)`: one rectangle filled with a brush object.

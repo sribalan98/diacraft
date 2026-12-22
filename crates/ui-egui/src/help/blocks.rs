@@ -1,4 +1,4 @@
-//! Drawing a topic: its blocks (headings, paragraphs, lists, notes, code, tables, picture captions) and the inlines of their text (design §4.1). What a click
+//! Drawing a topic: its blocks (headings, paragraphs, lists, notes, code, tables, picture captions) and the inlines of their text. What a click
 //! asks for is collected as an [`Action`], and the pane does it after the frame is drawn.
 
 use diacraft_help::{Block, List, Span, Target, Topic};
@@ -6,7 +6,7 @@ use egui::{CornerRadius, EventFilter, Frame, Grid, Id, Label, Margin, Rect, Rich
 
 use super::{About, Place, links};
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The room between two blocks.
 const BLOCK_GAP: f32 = 7.0;
@@ -273,7 +273,7 @@ impl Page<'_> {
                     }
                 });
             }
-            // No picture in the first version: its alt text is a caption.
+            // No picture is drawn: its alt text is a caption.
             Block::Picture { alt, .. } => {
                 let response = ui.add(Label::new(self.rich(alt, Style { em: true, dim: true, ..Style::default() })).wrap());
                 self.out.notes.push(("help.caption".to_owned(), response.rect, true));

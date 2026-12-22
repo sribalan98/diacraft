@@ -1,6 +1,17 @@
+//! The wires of a page, in buckets.
+
 use std::collections::BTreeMap;
 
 use crate::geom::{EPS, Point, Rect};
+use crate::work::Work;
+
+use super::index::Index;
+use super::{Leg, MAX_QUERY_VISITS, cell_for};
+
+/// The most legs one wire may have, and the most legs all the wires may have: a wire past either is left out and counted.
+pub(crate) const MAX_WIRE_LEGS: usize = 4_096;
+pub(crate) const MAX_WIRES_LEGS: usize = 400_000;
+
 /// The legs of the other connectors of a page: a route keeps its spacing from them and pays for crossing them.
 #[derive(Clone, Debug)]
 pub struct Wire {
@@ -19,6 +30,13 @@ pub struct Wires {
     by_wire: BTreeMap<u32, Vec<u32>>,
     index: Index,
     rejected: usize,
+    pub(crate) skipped: usize,
+    live: usize,
+    built_for: usize,
+}
+
+impl Wires {
+    /// The wires of `list`, bucketed. A wire of more than `MAX_WIRE_LEGS` legs, or past `MAX_WIRES_LEGS` legs in all, is left out and counted, and so is a repeated `id`.
     pub fn new(list: Vec<Wire>) -> Wires {
         let mut me = Wires {
             legs: Vec::new(),
@@ -188,4 +206,3 @@ fn kept_legs(w: &Wire) -> (Vec<Leg>, usize) {
     }
     (out, skipped)
 }
-

@@ -1,8 +1,16 @@
-//! One cell as a sheet shows it (design 5.6): its formula as the file has it, the value it holds in its unit, where it comes from, and whether it parsed and can be worked out.
+//! One cell as a sheet shows it: its formula as the file has it, the value it holds in its unit, where it comes from, and whether it parsed and can be worked out.
 //!
 //! **Nothing is worked out here.** The value is the cached `V` the resolver finds (the model keeps it up to date on every commit): a read shows what the file or the last
 //! commit saved. Only a cell found nowhere that reads a printed formula as its default (the seven cells of Text Transform, the two picture sizes) has that formula worked out, on
 //! the sheet asked, within a budget of its own.
+
+mod cell_view;
+mod from_view;
+mod origin;
+
+pub use cell_view::CellView;
+pub use from_view::FromView;
+pub use origin::Origin;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -14,7 +22,6 @@ use diacraft_calc::{
 };
 use diacraft_doc::{CellAddr, CellClass, Document, FormulaSlot, Keying, Resolved, Resolver, RowKey, SheetRef, Source, ValueKind, keying};
 use diacraft_formula::{Expr, Formula};
-use serde_json::{Value, json};
 
 use super::Counts;
 use super::text::{self, CellValue, Typed};
@@ -27,8 +34,10 @@ const DEFAULT_FORMULA_STEPS: u64 = 20_000;
 
 /// The most steps a read of cells (a window of up to 2,000 lines, or one cell) works the cells with no saved value out in: a themed call is 25, so the lines of a window
 /// are far within it. Past them the cells that are left show as they did before, with the default of their kind.
-pub const READ_UNSAVED_STEPS: u64 = 1_000_000;
+pub(crate) const READ_UNSAVED_STEPS: u64 = 1_000_000;
 
+/// What a read of a cell is given: the resolver of the document, the sheet, and the evaluator that works out the cells that hold a formula and no saved value
+/// which shows them as the picture draws them and not as the default of their kind.
 pub(crate) struct Ctx<'r, 'd> {
     pub res: &'r Resolver<'d>,
     pub sheet: &'r SheetRef,
@@ -86,8 +95,6 @@ fn calls_unknown_function(formula: &Formula) -> bool {
     false
 }
 
-/// What a read of a cell is given: the resolver of the document, the sheet, and the evaluator that works out the cells that hold a formula and no saved value
-/// Which shows them as the picture draws them and not as the default of their kind.
 /// The state the evaluator of a read works in: the cells a formula reads are worked out as well (a cell it reads may have no saved value either), and the steps are
 /// [`READ_UNSAVED_STEPS`].
 pub(crate) fn read_eval_ctx() -> EvalCtx {
@@ -294,7 +301,5 @@ pub(crate) fn class_word(class: CellClass) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/engine/src/sheetview/cell/tests.rs"]
+mod tests;

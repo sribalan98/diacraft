@@ -1,3 +1,16 @@
+//! The band one frame side is drawn in: the shape's size, the band's depth and the formula that keeps that depth editable.
+
+use super::{Cell, Factor, MasterSpec, P, Side, drop_factor, length_formula, number_text};
+
+pub(super) struct Band {
+    w: f64,
+    h: f64,
+    pub(super) t: f64,
+    expr: String,
+}
+
+impl Band {
+    pub(super) fn new(at: u16, spec: &MasterSpec, member: bool) -> Self {
         let (w, h) = (spec.width, spec.height);
         let (t, depth) = if let Some(fraction) = control(at) {
             let prefix = if member { "Sheet.5!" } else { "" };
@@ -14,6 +27,7 @@
         let formula = if extra == 0.0 { base } else { format!("{base}+({})*{}", number_text(extra), self.expr) };
         length_formula(&formula, size * share + self.t * extra)
     }
+    pub(super) fn point(&self, side: Side, v: P) -> [Cell; 2] {
         let (x, dx, y, dy) = match side {
             Side::Top => (v.s, v.along, 1.0, -v.depth),
             Side::Right => (1.0, -v.depth, 1.0 - v.s, -v.along),
@@ -23,6 +37,8 @@
         [self.coord("Width", self.w, x, dx), self.coord("Height", self.h, y, dy)]
     }
 }
+
+pub(in crate::stencil::families::drawn::embellishments) const fn control(at: u16) -> Option<f64> {
     match at {
         33 => Some(0.068),
         34 | 41 => Some(0.054),

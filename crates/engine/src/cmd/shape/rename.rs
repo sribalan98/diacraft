@@ -2,28 +2,28 @@
 
 use std::sync::Arc;
 
-use diacraft_doc::{Document, Shape, ShapeList, ShapeRef};
+use diacraft_doc::{Document, Shape, ShapeList};
 use serde_json::{Value, json};
 
-use super::masters::set_raw;
-use super::params::{optional_whole, page_for};
-use super::{CommandSpec, has_document, required_text, required_u32};
-use crate::draw::{self, Renaming};
+use crate::cmd::masters::set_raw;
+use crate::cmd::params::{optional_whole, page_for};
+use crate::cmd::{CommandSpec, has_document, required_text, required_u32};
+use crate::draw::{self, Renames, checked_name, held_by_a_peer, reads_as_another, same_name};
 use crate::error::{Result, bad, failed, shown};
 use crate::{Session, undo_label};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "shape.rename",
             "Shape Name",
             ["Developer", "Shape Design"],
             None,
-            "id: whole number, the shape to rename; page: whole number, optional, the id of the page (default: the first page that holds the shape); \
-             name: text, the new name, trimmed, 1 to 255 characters with no control character, which no other shape of the same level (the page's top level or one group's members) holds in any case, \
-             and which reads Sheet.<number> only with the shape's own id. \
-             Name and NameU are written and marked as given by a person, and ID and text stay. A formula or link that read the shape by its old name reads it by Sheet.<ID>, so no value changes. \
-             One undo step named Special Properties",
+            "id: whole number, the shape to rename; page: whole number, optional, the id of the page (default: the first page that holds \
+             the shape); name: text, the name it takes, trimmed, 1 to 255 characters with no control character. No other shape of the \
+             same level (the page's top level or one group's members) holds it in any case, and it reads Sheet.<number> only with the \
+             shape's own id. Name and NameU are written and marked as given by a person, and ID and text stay. A formula or link that \
+             read the shape by its old name reads it by Sheet.<ID>, so no value changes. One undo step named Special Properties",
             has_document,
             rename_shape
         ),
@@ -33,7 +33,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Developer", "Show/Hide"],
             None,
             "id: whole number, the id of the style sheet to rename; \
-             name: text, the new name, trimmed, 1 to 255 characters with no control character, which no other style holds in any case. \
+             name: text, the name it takes, trimmed, 1 to 255 characters with no control character, which no other style holds in any case. \
              A built-in style (No Style, Text Only, None, Normal, Guide, Theme, Connector) keeps its name. Name is written and NameU too where the two were equal and no formula reads the style by NameU. \
              Shapes hold a style by its ID, so none changes. One undo step named Rename Style",
             has_document,
@@ -42,13 +42,6 @@ pub(super) fn specs() -> Vec<CommandSpec> {
     ]
 }
 
-/// A name a command may write: trimmed, 1 to [`MAX_NAME_CHARS`] characters and no control character.
-fn checked_name(text: &str) -> std::result::Result<&str, &'static str> {
-fn same_name(held: Option<&str>, name: &str) -> bool {
-fn reads_as_another(name: &str, id: u32) -> Option<String> {
-fn held_by_a_peer(doc: &Document, at: &ShapeRef, name: &str) -> bool {
-    let this = at.path.last().and_then(|p| usize::try_from(*p).ok());
-    draw::level_of(doc, at).is_some_and(|list| {
 /// Renames a shape → `{id, page, name, was}`.
 fn rename_shape(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.rename";
@@ -57,7 +50,7 @@ fn rename_shape(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(why) = reads_as_another(&name, id) {
         return Err(bad(ID, why));
     }
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let page = page_for(doc, optional_whole(p, "page", ID)?, &[id], ID)?;
     s.edit_if(undo_label::SPECIAL_PROPERTIES, |doc| {
         let at = draw::require_shape_ref(doc, page, id).map_err(|e| e.into_engine(ID))?;
@@ -70,10 +63,12 @@ fn rename_shape(s: &mut Session, p: &Value) -> Result<Value> {
         if shape.name.as_deref() == Some(name.as_str()) && shape.name_u.as_deref() == Some(name.as_str()) {
             return Ok((answer, false));
         }
-        let renaming = Renaming::of(doc, page, &at, &name).map_err(|e| e.into_engine(ID))?;
+        let mut renames = Renames::default();
+        let renaming = renames.plan(doc, page, &at, &name).map_err(|e| e.into_engine(ID))?;
+        let was_drawn = doc.clone();
         let shape = draw::shape_mut(doc, page, &at.path).ok_or_else(|| failed(ID, "the shape is no longer there"))?;
         write_shape_name(shape, &name);
-        renaming.finish(doc).map_err(|e| e.into_engine(ID))?;
+        renames.apply(doc, renaming).and_then(|()| renames.finish(doc, &was_drawn)).map_err(|e| e.into_engine(ID))?;
         Ok((answer, true))
     })
 }
@@ -141,4 +136,5 @@ fn read_by_name(doc: &Document, name: &str) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/cmd/shape/rename/tests.rs"]
 mod tests;

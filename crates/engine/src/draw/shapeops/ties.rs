@@ -22,6 +22,7 @@ const IN_CONTAINER: u32 = 4;
 const IN_LIST: u32 = 5;
 
 /// The `DEPENDSON` calls of the shape's `Relationships` cell, as the code and the call: the cell's own formula or its master's, walked and not evaluated.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the code is checked from 0 to 1e6 and cast toward zero")]
 fn calls(reader: &Reader<'_>, sheet: &SheetRef) -> Vec<(u32, Expr)> {
     let Some(found) = reader.resolver().resolve(sheet, &CellAddr::direct("Relationships")) else { return Vec::new() };
     let Some(FormulaSlot::Local(formula)) = found.formula.cell.map(|c| &c.formula) else { return Vec::new() };
@@ -146,8 +147,5 @@ pub(super) fn retarget(doc: &mut Document, page: u32, from: u32, to: u32) -> Res
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let source = "SUM(DEPENDSON(1,Sheet.1!SheetRef(),Sheet.2!SheetRef()),DEPENDSON(6,Sheet.1!SheetRef()),DEPENDSON(2,Sheet.3!SheetRef(),Sheet.1!SheetRef()))";
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/shapeops/ties/tests.rs"]
+mod tests;

@@ -1,3 +1,7 @@
+use super::{STENCIL_NAMES, entry_of};
+use crate::stencil::MasterSpec;
+
+/// Whether the master `id` is one of this family's (its stencils' ids are its first part): the family's own tests hold its sizes and identities.
 pub(crate) fn owns(id: &str) -> bool {
     id.split_once('.').is_some_and(|(stencil, _)| STENCIL_NAMES.iter().any(|(known, _)| *known == stencil))
 }
@@ -11,4 +15,3 @@ pub(in crate::stencil) fn holds_facts(spec: &MasterSpec) -> bool {
 pub(crate) fn sizeless(id: &str) -> bool {
     id == "dimensioning-engineering.centerline"
 }
-

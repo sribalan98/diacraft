@@ -7,8 +7,8 @@ use diacraft_engine::draw::data_graphic::definition::ItemType;
 use egui::{Event, Key, Modifiers, PointerButton, Rect, Shape as Painted};
 use serde_json::{Value as Json, json};
 
-use crate::editing::{edit_window, key, type_text};
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{edit_window, key, type_text};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, click, elements_named, fast_window_with, press, run_command};
 
 /// The eleven decorative designs, in the order the menu holds them.
@@ -248,7 +248,7 @@ fn with_no_field_highlighted_only_available_data_graphics_designs_and_no_data_gr
     let mut want: BTreeSet<String> = SAMPLES.iter().map(|d| format!("menu.datagraphic.{d}")).collect();
     want.insert("menu.datagraphic.graphic.Plan".to_owned());
     want.insert("menu.datagraphic.none".to_owned());
-    // Create New Data Graphic opens the dialog, which needs no field.
+    // Create New Data Graphic opens the data graphic dialog, which needs no field.
     want.insert("menu.datagraphic.new".to_owned());
     assert_eq!(live, want.iter().map(String::as_str).collect::<BTreeSet<_>>(), "the live controls");
     let headings: Vec<String> = headings(&w).into_iter().map(|h| h.0).collect();
@@ -257,7 +257,7 @@ fn with_no_field_highlighted_only_available_data_graphics_designs_and_no_data_gr
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The styles are the engine's table's: a tile for each style that draws, and the first wave's are there ((a) and -4 (a)).
+/// The styles are the engine's table's: a tile for each style that draws, and the first wave's are there.
 #[test]
 fn a_highlighted_field_has_a_heading_for_each_type_and_a_tile_for_each_style_the_engine_draws() {
     let (mut w, ..) = window_with_data([1400.0, 900.0]);
@@ -291,7 +291,7 @@ fn a_highlighted_field_has_a_heading_for_each_type_and_a_tile_for_each_style_the
         assert!(enabled(&w, case), "{case}");
     }
     assert!(w.state().data_graphic_pictures_kept() >= 8, "a picture for the tiles of the first types");
-    // The census's headings, in its order, each with the number of tiles under it in brackets.
+    // The headings, in their order, each with the number of tiles under it in brackets.
     let under = tiles_under_headings(&w);
     let titles: Vec<&str> = under.iter().map(|h| h.0.as_str()).collect();
     assert_eq!(titles, ["This Document", "Callout", "Icon Set", "Data Bar", "Color by Value", "More styles", "DiaCraft designs"]);
@@ -494,7 +494,7 @@ fn the_rename_data_graphic_dialog_accepts_with_ok_or_enter_and_refuses_a_name_in
     assert!(w.state().element("dgrename.name").is_none(), "Escape closes it");
     assert_eq!((names(&mut w), undo_steps(&w)), (vec!["Plan".to_owned(), "Other".to_owned()], steps), "Escape changes nothing");
 
-    // A name another master has: refused in words, the dialog stays and nothing is renamed (provisional: the census did not read it).
+    // A name another master has: refused in words, the dialog stays and nothing is renamed (provisional: not observed).
     run(&mut w, "window.renameDataGraphic", json!({"name": "Plan"}));
     type_text(&mut w, "OTHER");
     click_on(&mut w, "dgrename.ok");
@@ -719,11 +719,11 @@ fn look(w: &mut Window, textures: &Textures, dir: &std::path::Path, name: &str) 
     save_png(&dir.join(format!("{name}.png")), paint(w, textures));
 }
 
-/// The gallery as a person sees it, for a picture to be written out and looked at: nothing is asserted but that it opens, so a run without the folder passes.
+/// The gallery as a person sees it, for a picture to be written out and looked at: nothing is asserted but that it opens.
 #[test]
+#[ignore = "writes pictures of the gallery to DGGALLERY_FRAMES, for a person to look at"]
 fn the_gallery_is_drawn_for_a_person_to_look_at() {
-    let Some(dir) = std::env::var_os("DGGALLERY_FRAMES") else { return };
-    let dir = std::path::PathBuf::from(dir);
+    let dir = std::path::PathBuf::from(std::env::var_os("DGGALLERY_FRAMES").expect("DGGALLERY_FRAMES names the folder to write to"));
     for (name, size) in [("wide", [1400.0, 1900.0]), ("narrow", [640.0, 900.0])] {
         let textures = Textures::default();
         let session = diacraft_testkit::fixtures::landscape_session();

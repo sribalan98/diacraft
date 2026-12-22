@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 
 // The host's values, from the file the crate itself uses (a build script cannot use the crate it builds).
-#[allow(dead_code)]
+#[expect(dead_code, reason = "src uses the rest")]
 mod host {
     include!("src/host.rs");
 }

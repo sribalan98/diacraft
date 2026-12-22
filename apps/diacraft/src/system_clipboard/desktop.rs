@@ -1,3 +1,13 @@
+//! The desktop's clipboard, over a service of `diacraft-clipboard`.
+
+use std::time::{Duration, Instant};
+
+use diacraft_clipboard::{ClipboardError, Item, Service, WRITE_BUDGET};
+use diacraft_ui_egui::system_clipboard::{
+    Listed, OneRead, PasteFormat, PendingAnswer, PendingOffer, Put, Snapshot, Wake, list_formats, list_paste_formats, read_format, read_offer,
+};
+
+use super::{Answering, Known, Reading, Ready, Writing, offer_of, said};
 
 /// The longest the window waits for the system clipboard to take an item before it lets the write go on.
 pub const PUT_WAIT: Duration = Duration::from_millis(100);
@@ -88,4 +98,3 @@ fn unlisted(why: ClipboardError) -> Result<Listed, String> {
 fn unread(why: ClipboardError) -> OneRead {
     OneRead::Read(offer_of(why))
 }
-

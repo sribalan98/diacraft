@@ -30,9 +30,16 @@ fn an_opened_drawing_measures_in_the_units_of_a_new_one() {
 
 #[test]
 fn the_import_finish_must_fit_beside_the_live_model_before_replacing_the_drawing() {
+    use diacraft_testkit::mxfile::{mxfile, plain_page};
+
     const CHILD: &str = "DIACRAFT_TEST_IMPORT_FINISH_ROOM";
     if std::env::var_os(CHILD).is_none() {
         let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "io::formats::drawiofile::tests::the_import_finish_must_fit_beside_the_live_model_before_replacing_the_drawing",
+                "--nocapture",
+            ])
             .env(CHILD, "1")
             .output()
             .unwrap();
@@ -47,6 +54,8 @@ fn the_import_finish_must_fit_beside_the_live_model_before_replacing_the_drawing
     );
     let bytes = mxfile(&[plain_page("p", cells)]).into_bytes();
     let mut read = diacraft_mxfile::read(&bytes, &Limits::default()).unwrap();
+    let (page, id, steps_used, peaks, room, desktop_exact, unattended_exact) = measure_finish_room(&mut read, &bytes);
+    route_pass_fits_its_own_limit(&read, &page, id, steps_used, peaks.routing);
     drop(page);
     println!(
         "{} input bytes, {} reader model bytes, values peak {}, routing peak {} ({} scratch), desktop reservation {}, unattended reservation {}",
@@ -59,15 +68,26 @@ fn the_import_finish_must_fit_beside_the_live_model_before_replacing_the_drawing
         unattended_exact
     );
     drop(read);
+    open_refuses_a_room_that_fits_only_the_reader(&bytes, room, desktop_exact, unattended_exact);
+}
+
+/// A room that fits only the reader is refused by both finish paths, and the old session stays as it was; a room that fits the measured finish opens the drawing.
+fn open_refuses_a_room_that_fits_only_the_reader(bytes: &[u8], room: u64, desktop_exact: u64, unattended_exact: u64) {
+    use serde_json::json;
+
+    let mut s = Session::new();
+    s.execute("file.new", &json!({})).unwrap();
     s.execute("page.add", &json!({"name":"Keep"})).unwrap();
     let old = s.document().unwrap().clone();
     let revision = s.revision();
     let old_undo = s.history().unwrap().undo_len();
     let path = std::env::temp_dir().join(format!("diacraft-finish-{}.drawio", std::process::id()));
+    std::fs::write(&path, bytes).unwrap();
     let free = crate::memory::read_limits().max_memory;
     let old_held = crate::memory::held();
     let held = crate::memory::Hold::new(free - room);
     let desktop = s.execute("file.open", &json!({"path":path}));
+    let unattended = read_unattended(bytes, "two boxes");
     assert!(desktop.is_err() && unattended.is_err(), "both finish paths must refuse a budget that fits only the reader");
     assert!(desktop.unwrap_err().to_string().contains("out_of_memory"));
     assert!(unattended.unwrap_err().contains("out_of_memory"));
@@ -82,6 +102,9 @@ fn the_import_finish_must_fit_beside_the_live_model_before_replacing_the_drawing
     assert_eq!(s.document(), Some(&old));
     assert_eq!(s.revision(), revision);
     held.set(free - (unattended_exact - 1));
+    assert!(read_unattended(bytes, "two boxes").unwrap_err().contains("out_of_memory"));
+    held.set(free - unattended_exact);
+    let (unattended, info) = read_unattended(bytes, "two boxes").unwrap().unwrap();
     assert_eq!((info.routed, info.left_unrouted), (1, 0));
     held.set(free - desktop_exact);
     let opened = s.execute("file.open", &json!({"path":path})).unwrap();
@@ -94,6 +117,8 @@ fn the_import_finish_must_fit_beside_the_live_model_before_replacing_the_drawing
     assert_eq!(s.document().unwrap().pages, unattended.pages);
 }
 
+/// The open shows the pages in the system's units before the finish is measured, so the measure of this test holds them too.
+fn measure_finish_room(read: &mut diacraft_mxfile::Read, bytes: &[u8]) -> (diacraft_doc::Document, u32, u64, room::probes::Peaks, u64, u64, u64) {
     show_in(&mut read.doc, &read.report.page_units, crate::template::system_units());
     let room = read.report.model_bytes + bytes.len() as u64;
     let raw = diacraft_sheetxml::model::held_bytes_of([&read.doc], u64::MAX);
@@ -108,8 +133,15 @@ fn the_import_finish_must_fit_beside_the_live_model_before_replacing_the_drawing
     assert_eq!(peaks.values, raw + top.stats.bytes_peak);
     assert!(peaks.values > room && peaks.routing > room);
     assert!(peaks.routing_scratch > 0);
+    (page, id, top.stats.steps, peaks, room, desktop_exact, unattended_exact)
+}
+
+/// The first pass dominates this file's overall peak. Isolate the subsequent production route pass to test its own admission boundary.
+fn route_pass_fits_its_own_limit(read: &diacraft_mxfile::Read, page: &diacraft_doc::Document, id: u32, steps_used: u64, routing_peak: u64) {
+    for (limit, fits) in [(routing_peak - 1, false), (routing_peak, true)] {
         let mut routed = page.clone();
         let meter = room::Room::new(&routed, limit).unwrap();
+        let mut steps = diacraft_calc::Budget::DEFAULT_STEPS - steps_used;
         let count = meter.enter(|| finish::route(&mut routed, None, &read.report, &[id], &mut steps));
         assert_eq!(meter.accepted(&routed), fits, "route allowance {limit}");
         if fits {
@@ -117,6 +149,15 @@ fn the_import_finish_must_fit_beside_the_live_model_before_replacing_the_drawing
             assert_eq!(routed, read.doc);
         }
     }
+}
+
+/// What the finish needs beside the model is found from the formulas of a drawing before it is worked out (`diacraft_calc::commit_scratch_estimate`),
+/// for each kind of drawing the counted tests read and at three sizes, and **is never over what the finish needs** (the model and the most the
+/// evaluator holds for a page, [`room::Room::measure`]): a drawing the estimate refuses is a drawing the finish would have refused. For a kind of
+/// shapes with no text it is within a quarter of it at 33 shapes. A text adds the formats of every `Character` and `Paragraph` row its runs use, each
+/// counted at the least it holds; the other kinds reach 0.63 to 0.84 of it at 33 (the figures are printed).
+#[test]
+#[expect(clippy::cast_precision_loss, reason = "the test drawing's byte counts are small, exact in f64")]
 fn the_estimate_of_a_finish_is_never_over_what_the_finish_needs_for_each_kind_of_drawing() {
     const SHAPES_WITH_NO_TEXT: [&str; 10] = ["rect", "ellipse", "curves", "rounded", "standin", "layers", "picture", "lines", "group", "glued"];
     for kind in diacraft_testkit::mxfile::COUNTED_KINDS {
@@ -125,6 +166,8 @@ fn the_estimate_of_a_finish_is_never_over_what_the_finish_needs_for_each_kind_of
             let mut read = diacraft_mxfile::read(source.as_bytes(), &Limits::default()).unwrap();
             show_in(&mut read.doc, &read.report.page_units, crate::template::system_units());
             let held = diacraft_sheetxml::model::held_bytes_of([&read.doc], u64::MAX);
+            let estimate =
+                read.doc.pages.iter().map(|p| diacraft_calc::commit_scratch_estimate(&read.doc, diacraft_calc::Scope::Page(p.id))).max().unwrap_or(0);
             let (_, peak) = room::Room::measure(&mut read.doc, &read.report);
             let need = peak.values.max(peak.routing);
             let scratch = need.saturating_sub(held);
@@ -139,6 +182,7 @@ fn the_estimate_of_a_finish_is_never_over_what_the_finish_needs_for_each_kind_of
                     "{kind} x {n}: the estimate {estimate} is under three quarters of the {scratch} the finish holds beside the model"
                 );
             }
+            // A text of several runs (five `Character` rows) is read by its rows: counted as one run, the estimate would be 0.39 of the scratch.
             if n == 33 && kind == "html" {
                 assert!(
                     estimate * 4 >= scratch * 3,
@@ -189,6 +233,7 @@ fn the_drawio_file_cap_only_refuses_a_file_claimed_by_its_bytes() {
     }
 }
 
+/// the reader's charge for a drawing of pages of small shapes is at least what the finish needs beside the model (the engine's count of it and the evaluator's scratch
 /// for one page), at every number of pages: the reader's budget is the first to refuse (`unattended_read_counts_the_input_beside_the_model`'s control, held at more than eight).
 #[test]
 fn pages_of_small_shapes_are_charged_at_least_what_the_finish_needs_at_every_count() {
@@ -201,6 +246,11 @@ fn pages_of_small_shapes_are_charged_at_least_what_the_finish_needs_at_every_cou
     }
 }
 
+/// For a drawing of a few shapes of each kind the counted-memory test reads, the charge is at least the engine's own count of the model
+/// (`held_bytes_of`): the reader never takes a drawing the engine's count refuses for the memory it holds. At 129 shapes as well, where `curves`
+/// would be charged 4 percent under the count were a cell of a row priced by its node alone (the engine prices each); the count grows to the figure
+/// it keeps at a large size and the base the reader charges once matters less. (The memory the finish needs beside the model is
+/// [`a_drawing_whose_finish_needs_more_than_the_room_is_refused_before_any_page_is_worked_out`]'s.)
 #[test]
 fn the_charge_for_each_kind_of_drawing_is_at_least_the_engines_count_of_its_model() {
     for kind in diacraft_testkit::mxfile::COUNTED_KINDS {
@@ -213,6 +263,13 @@ fn the_charge_for_each_kind_of_drawing_is_at_least_the_engines_count_of_its_mode
     }
 }
 
+/// A drawing of many shapes of one kind whose finish needs more than the room is refused **before the finish starts** (and so is a drawing of labels
+/// of several runs, `html`). The reader charges the model, and the finish needs the model and the memo of the evaluator beside it (1.2 to 2.5 times
+/// the model for a page of one kind, measured by [`room::Room::measure`]): a room the reader's charge fits and the finish does not was found out when
+/// the evaluator ran out of it, after it had worked its first cells. Each case gives the room as a share of the finish's need (the share the estimate
+/// of the finish reaches for the kind: a text's formats are counted at the least the rows of its runs hold, so a page of text is held less closely
+/// than a page of shapes with none), and asks for the words of the refusal, for no cell worked out, and for the drawing to open in the room the
+/// finish needs.
 #[test]
 fn a_drawing_whose_finish_needs_more_than_the_room_is_refused_before_any_page_is_worked_out() {
     for (kind, share) in [("rect", 92u64), ("curves", 95), ("label", 85), ("html", 85)] {
@@ -249,6 +306,16 @@ fn unattended_read_counts_the_input_beside_the_model() {
     const CHILD: &str = "DIACRAFT_TEST_UNATTENDED_READ_ROOM";
     if std::env::var_os(CHILD).is_none() {
         let run = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "io::formats::drawiofile::tests::unattended_read_counts_the_input_beside_the_model", "--nocapture"])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            run.status.success() && String::from_utf8_lossy(&run.stdout).contains("1 passed"),
+            "{}\n{}",
+            String::from_utf8_lossy(&run.stdout),
+            String::from_utf8_lossy(&run.stderr)
+        );
         return;
     }
     // Each page needs scratch for only one box. Enough pages make the reader's model charge the binding phase for this control.

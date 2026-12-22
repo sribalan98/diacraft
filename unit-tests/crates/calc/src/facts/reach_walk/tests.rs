@@ -1,3 +1,8 @@
+use super::*;
+
+use std::sync::Arc;
+
+use crate::facts::tests::same_walk;
 
 fn call(name: &str, args: Vec<Option<Expr>>) -> Expr {
     Expr::Call(Box::new(diacraft_formula::Call { qualifiers: Vec::new(), name: Arc::from(name), args }))

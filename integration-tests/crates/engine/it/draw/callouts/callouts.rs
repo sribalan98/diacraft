@@ -1,12 +1,12 @@
 //! The Insert tab's callouts (`callout.styles`, `callout.insert`, `callout.attach`, `callout.detach`, `callout.list`), through `Session::execute` as the control channel, the CLI and MCP call
 //! them. The rules are the specifications': a callout is added tied to the shape selected, and moves, is copied and is deleted with it, and the ties are the
-//! `Relationships` cell's, both sides. What the specifications leave open is in `docs/editing-commands.md`, "Callouts".
+//! `Relationships` cell's, both sides. What the specifications leave open is in `docs/commands/containers.md`, "Callouts".
 
 use diacraft_doc::{CellAddr, Document, FormulaSlot, Owner, Resolver, RowKey, SheetRef};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of, num};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
 use crate::{blank_session, check_session, run, snapshot};
 
 const EPS: f64 = 1.0e-6;
@@ -50,11 +50,11 @@ fn list(s: &mut Session, id: u32) -> Json {
 }
 
 fn callouts_of(s: &mut Session, id: u32) -> Vec<u32> {
-    list(s, id)["callouts"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect()
+    list(s, id)["callouts"].as_array().unwrap().iter().map(|v| u32::try_from(v.as_u64().unwrap()).unwrap()).collect()
 }
 
 fn target_of(s: &mut Session, id: u32) -> Option<u32> {
-    list(s, id)["target"].as_u64().map(|v| v as u32)
+    list(s, id)["target"].as_u64().and_then(|v| u32::try_from(v).ok())
 }
 
 fn tip_of(s: &mut Session, id: u32) -> (f64, f64) {
@@ -69,7 +69,7 @@ fn pin(d: &Document, id: u32) -> (f64, f64) {
 /// A callout of the style `style` for the shape `target`.
 fn callout_for(s: &mut Session, target: u32) -> u32 {
     let made = run(s, "callout.insert", json!({"ids": [target]}));
-    made["id"].as_u64().unwrap() as u32
+    u32::try_from(made["id"].as_u64().unwrap()).unwrap()
 }
 
 /// The page box of shape `id`: (x0, y0, x1, y1).
@@ -345,7 +345,7 @@ fn copying_the_target_copies_the_callout_tied_to_the_copy_and_the_original_keeps
     let copied = run(&mut s, "edit.copy", json!({"ids": [t]}));
     assert_eq!(copied["copied"], 2, "the shape and its callout");
     let pasted = run(&mut s, "edit.paste", json!({}));
-    let ids: Vec<u32> = pasted["ids"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
+    let ids: Vec<u32> = pasted["ids"].as_array().unwrap().iter().map(|v| u32::try_from(v.as_u64().unwrap()).unwrap()).collect();
     assert_eq!(ids.len(), 2);
     let (t2, c2) = (ids[0], ids[1]);
     assert_eq!(callouts_of(&mut s, t2), [c2], "the copy of the target has the copy of the callout");
@@ -369,14 +369,14 @@ fn duplicating_and_cutting_and_pasting_the_target_take_the_callout_too() {
     let t = drop_shape(&mut s, "rectangle", 3.0, 3.0);
     let c = callout_for(&mut s, t);
     let dup = run(&mut s, "shape.duplicate", json!({"ids": [t]}));
-    let ids: Vec<u32> = dup["ids"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
+    let ids: Vec<u32> = dup["ids"].as_array().unwrap().iter().map(|v| u32::try_from(v.as_u64().unwrap()).unwrap()).collect();
     assert_eq!(ids.len(), 2);
     assert_eq!(callouts_of(&mut s, ids[0]), [ids[1]]);
     // A cut takes the shape and the callout and a paste puts both back tied to each other.
     run(&mut s, "edit.cut", json!({"ids": [t]}));
     assert!(doc(&s).find_shape(Owner::Page(1), t).is_none() && doc(&s).find_shape(Owner::Page(1), c).is_none());
     let pasted = run(&mut s, "edit.paste", json!({"x": 6.0, "y": 6.0}));
-    let ids: Vec<u32> = pasted["ids"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
+    let ids: Vec<u32> = pasted["ids"].as_array().unwrap().iter().map(|v| u32::try_from(v.as_u64().unwrap()).unwrap()).collect();
     assert_eq!(ids.len(), 2);
     assert_eq!(callouts_of(&mut s, ids[0]), [ids[1]]);
     assert_eq!(target_of(&mut s, ids[1]), Some(ids[0]));
@@ -389,7 +389,7 @@ fn list_on(s: &mut Session, page: u32, id: u32) -> Json {
 }
 
 fn pasted_ids(said: &Json) -> Vec<u32> {
-    said["ids"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect()
+    said["ids"].as_array().unwrap().iter().map(|v| u32::try_from(v.as_u64().unwrap()).unwrap()).collect()
 }
 
 #[test]
@@ -397,7 +397,7 @@ fn a_move_to_another_page_takes_the_callout_tied_to_the_shape_and_a_copy_leaves_
     let mut s = blank_session();
     let t = drop_shape(&mut s, "rectangle", 3.0, 3.0);
     let c = callout_for(&mut s, t);
-    let other = run(&mut s, "page.add", json!({"name": "Other"}))["id"].as_u64().unwrap() as u32;
+    let other = u32::try_from(run(&mut s, "page.add", json!({"name": "Other"}))["id"].as_u64().unwrap()).unwrap();
     let before = snapshot(&s);
     // A copy: the shape and its callout, tied to each other on the new page, and the originals keep their tie.
     let copied = pasted_ids(&run(&mut s, "shape.transfer_page", json!({"page": 1, "to": other, "ids": [t], "copy": true})));
@@ -424,7 +424,7 @@ fn a_callout_copied_alone_is_tied_to_nothing_and_the_original_keeps_its_tie() {
     let c = callout_for(&mut s, t);
     run(&mut s, "edit.copy", json!({"ids": [c]}));
     let pasted = run(&mut s, "edit.paste", json!({}));
-    let copy = pasted["ids"][0].as_u64().unwrap() as u32;
+    let copy = u32::try_from(pasted["ids"][0].as_u64().unwrap()).unwrap();
     assert_eq!(pasted["ids"].as_array().unwrap().len(), 1);
     assert_eq!(target_of(&mut s, copy), None);
     assert_eq!(list(&mut s, copy)["is_callout"], true);
@@ -625,7 +625,7 @@ fn one_callout_for_each_of_several_shapes_is_one_undo_step() {
     let made = run(&mut s, "callout.insert", json!({"ids": [a, b, a]}));
     assert_eq!(made["ids"].as_array().unwrap().len(), 2, "a shape named twice gets one");
     assert_eq!(snapshot(&s).undo_steps, before.undo_steps + 1);
-    let c: Vec<u32> = made["ids"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as u32).collect();
+    let c: Vec<u32> = made["ids"].as_array().unwrap().iter().map(|v| u32::try_from(v.as_u64().unwrap()).unwrap()).collect();
     assert_eq!(callouts_of(&mut s, a), [c[0]]);
     assert_eq!(callouts_of(&mut s, b), [c[1]]);
     run(&mut s, "edit.undo", json!({}));
@@ -655,7 +655,7 @@ fn a_target_changed_to_another_master_keeps_its_callouts_and_they_still_follow_i
     let c = callout_for(&mut s, t);
     let r = run(&mut s, "shape.change", json!({"ids": [t], "master": "ellipse"}));
     // The shape takes a new `ID`, and its ties and its callout's name it.
-    let t = r["changed"][0].as_u64().unwrap() as u32;
+    let t = u32::try_from(r["changed"][0].as_u64().unwrap()).unwrap();
     assert_eq!(callouts_of(&mut s, t), [c], "the new shape names its callout in its Relationships");
     assert_eq!(target_of(&mut s, c), Some(t));
     let tip0 = tip_of(&mut s, c);

@@ -1,27 +1,37 @@
 //! The stencils the Shapes window lists, read from the engine's `stencil.list`, and what each master's tile shows.
 //!
-//! **The window knows no stencil by name.** It asks the engine which stencils there are and which masters each holds (`{stencils: [{id,
-//! name, builtin, masters: [{id, name, width, height, hidden, icon, ..}]}]}`), shows a row for each stencil and the masters of the one chosen,
-//! and drops a master by its id with `shape.drop` (with `stencil` for a stencil opened from a file). A stencil the engine gains appears with
-//! no change here. **A hidden master is left out** (`hidden: true`: a window may), and at most
-//! [`MAX_MASTERS`] of a stencil are shown (the engine lists 2,048).
-//!
-//! **A tile's figure.** The masters of Basic Shapes have figures drawn in code (`icons`), found by their names. **A master of a stencil
-//! file that has an icon is drawn from it** (`icon_image.rs`: ICO, PNG and BMP; the engine hands the bytes over, `OpenedStencil::icon_bytes`).
-//! Every other master is drawn from its own outline: the window drops it on a scratch drawing, reads the outline back the way the pointer does
-//! (`edit/scene.rs`: lines, ellipses and the arcs of ellipses, walked), and draws that as an unfilled outline fitted to the tile; for a master of a
-//! stencil file the scratch drawing is a session of its own that has the file open (`Scratch`), so the person's drawing is not touched. A
-//! master the engine cannot drop (a stencil this window was told of and the engine was not) is drawn as a plain box of its default size.
-//!
-//! **Lines, and no fills.** A tile draws the outline of what the page paints. A path that the page gives no line and fills with the paper's own white is left out unless a colour lies
-//! under it (`seen_on_paper`): on the page it shows nothing, and its outline would be a box the shape does not have.
-//!
-//! **One-dimensional and group masters**. A master of the engine's own that is one-dimensional (a connector, or a figure drawn along a line) is drawn as its line
-//! with the marks and the pattern the list gives it (`ends: {begin, end, pattern}`: `tile_ends.rs`), in a box that holds the line and its geometry together. A group master is drawn
-//! as the outlines of its members at every depth, and not as the group's own box, which holds nothing.
+//! The window knows no stencil by name: it asks the engine which stencils there are and which masters each holds ([`parse`]), and drops a
+//! master by its id with `shape.drop` (with `stencil` for a stencil opened from a file), so a stencil the engine gains appears with no
+//! change here. A hidden master is left out, and at most [`MAX_MASTERS`] of a stencil are
+//! shown. A tile's figure is the one drawn in code for a master of Basic Shapes (`icons`, by name), else the icon of a stencil file's
+//! master (`icon_image.rs`), else the master's own outline ([`figure_of`]: lines and no fills, a one-dimensional master with the ends and
+//! pattern of [`tile_ends`], a group as its members), else, for a master the engine cannot drop, a plain box of its default size. A
+//! master of a stencil file is drawn in a session of its own (`Scratch`), so the person's drawing is not touched.
+
+pub mod cache;
+pub mod metrics;
+pub mod selection;
+pub mod stack;
+pub mod stencil_files;
+pub mod tile_ends;
+pub mod tree;
+
+pub(crate) mod shapes_window;
+pub(crate) mod stencil_wait;
+
+mod figure;
+mod master_info;
+mod pattern_use;
+mod scratch;
+mod stencil_info;
+
+pub use figure::{Art, Figure};
+pub use master_info::MasterInfo;
+pub use pattern_use::PatternUse;
+pub use scratch::Scratch;
+pub use stencil_info::{OFFERED, StencilInfo};
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use diacraft_engine::Session;
 use diacraft_engine::stencil::Units;
@@ -30,8 +40,8 @@ use serde_json::{Value, json};
 
 use crate::edit::geom::{self, P};
 use crate::edit::scene::{Ink, Item, Kind as ItemKind, Scene};
-use crate::icons::Base;
-use crate::tile_ends::{self, Ends};
+use crate::stencils::tile_ends::Ends;
+use crate::window::icons::Base;
 
 /// The most stencils (open or available), masters of one stencil, and characters of a name the window takes from a list. The built-in catalogue planned for 0.2.6 holds about 250
 /// stencils, and More Shapes lists every one of them.
@@ -43,11 +53,13 @@ const PROMPT_CHARS: usize = 512;
 /// The most members of a group master, and the most points in all, that a tile is drawn from: a hostile group is drawn to these and no further.
 const MAX_TILE_MEMBERS: usize = 256;
 const MAX_TILE_POINTS: usize = 20_000;
-/// The most corners and vertices the cutting of one figure's areas into triangles looks at ([`geom::triangulate_within`]): the longest ring of the bundled crops takes some 4 million,
+/// The most corners and vertices the cutting of one figure's areas into triangles looks at (`geom::triangulate_within`): the longest ring of the bundled crops takes some 4 million,
 /// and a hostile ring stops here, with the rest of its fill cut as a fan.
 const FILL_WORK: usize = 100_000_000;
 
-    fn read(v: &Value) -> Option<PatternUse> {
+/// The id of the Quick Shapes stencil, and of the search results, in the window's list.
+pub(crate) const QUICK_ID: &str = "quick";
+pub(crate) const SEARCH_ID: &str = "search";
 
 /// The stencil a master of a gathered list is in.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,7 +68,6 @@ pub struct Home {
     pub name: String,
 }
 
-    /// The other folders it stands in too, each from its category down (`stencil.list`'s `also_paths`; [`tree::also_of`]).
 /// What a stencil of the Shapes window is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Kind {
@@ -69,10 +80,6 @@ pub enum Kind {
     Search,
 }
 
-/// The id of the Quick Shapes stencil, and of the search results, in the window's list.
-pub const QUICK_ID: &str = "quick";
-pub const SEARCH_ID: &str = "search";
-
 /// A built-in stencil that is not open: `stencil.list`'s `available`, which More Shapes opens (`stencil.open {id}`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct AvailableStencil {
@@ -81,7 +88,7 @@ pub struct AvailableStencil {
     pub category: Option<String>,
     /// The folders it stands in, from the category down ([`tree::path_of`]).
     pub folders: Vec<tree::FolderRef>,
-    /// The other folders it stands in too ([`tree::also_of`]).
+    /// The other folders it stands in too (`tree::also_of`).
     pub also: Vec<Vec<tree::FolderRef>>,
     /// How many masters it holds.
     pub masters: usize,
@@ -120,7 +127,7 @@ fn key_of(v: &Value, key: &str) -> Option<String> {
 }
 
 /// A master's prompt as the window can say it: one line, with control characters as spaces, at most 512 characters; `None` for a blank one.
-pub fn prompt_of(text: &str) -> Option<String> {
+pub(crate) fn prompt_of(text: &str) -> Option<String> {
     let line: String = text.chars().take(PROMPT_CHARS).map(|c| if c.is_control() { ' ' } else { c }).collect();
     let line = line.trim();
     (!line.is_empty()).then(|| line.to_owned())
@@ -208,7 +215,7 @@ pub fn parse(list: &Value) -> Vec<StencilInfo> {
 
 /// What an answer of `stencil.quick` says of the Quick Shapes of each stencil: for each of the stencils `list` holds, the master ids of its group in order, and whether the
 /// drawing set it; and the Quick Shapes stencil made of them all. Nothing in the answer is trusted: a group for a stencil the list lacks is left out.
-pub fn apply_quick(list: &mut [StencilInfo], answer: &Value) -> Option<StencilInfo> {
+pub(crate) fn apply_quick(list: &mut [StencilInfo], answer: &Value) -> Option<StencilInfo> {
     let groups = answer.get("stencils").and_then(Value::as_array)?;
     let mut gathered: Vec<MasterInfo> = Vec::new();
     for group in groups.iter().take(MAX_STENCILS) {
@@ -261,7 +268,7 @@ fn put_first<'a>(masters: &mut Vec<MasterInfo>, ids: impl Iterator<Item = &'a st
 }
 
 /// The results in an answer of `stencil.search`. The masters are capped as a listing's are.
-pub fn parse_search(answer: &Value) -> Option<Found> {
+pub(crate) fn parse_search(answer: &Value) -> Option<Found> {
     let groups = answer.get("results").and_then(Value::as_array)?;
     let mut masters: Vec<MasterInfo> = Vec::new();
     for group in groups.iter().take(MAX_STENCILS) {
@@ -304,7 +311,7 @@ pub fn parse_search(answer: &Value) -> Option<Found> {
 }
 
 /// The built-in stencils in an answer of `stencil.list` that are not open (`available`), with the same bounds as [`parse`].
-pub fn parse_available(list: &Value) -> Vec<AvailableStencil> {
+pub(crate) fn parse_available(list: &Value) -> Vec<AvailableStencil> {
     let Some(available) = list.get("available").and_then(Value::as_array) else { return Vec::new() };
     available
         .iter()
@@ -328,8 +335,6 @@ pub fn builtin() -> Vec<StencilInfo> {
     Session::new().execute("stencil.list", &json!({})).map(|answer| parse(&answer)).unwrap_or_default()
 }
 
-/// A session that is only for drawing the tiles of one stencil: it has the stencil open and a drawing of its own that each master is dropped on. **A stencil is taken as the window's session
-/// holds it** (a stencil file; a bundled one), and a file is read once, when it is opened. The person's drawing is never used for this.
 /// The tiles a stencil shows beyond its masters, drawn quiet: figures the window has and the stencil has no master for yet.
 pub fn planned(stencil_id: &str) -> &'static [(Base, &'static str)] {
     match stencil_id {
@@ -416,7 +421,7 @@ fn union(a: (P, P), b: (P, P)) -> (P, P) {
     ((a.0.0.min(b.0.0), a.0.1.min(b.0.1)), (a.1.0.max(b.1.0), a.1.1.max(b.1.1)))
 }
 
-/// What the tile of a dropped shape is drawn from: the box to fit, and the paths in it (page inches, as the scene reads them). **Only what the page paints is drawn** ([`Item::painted_paths`]: a section that
+/// What the tile of a dropped shape is drawn from: the box to fit, and the paths in it (page inches, as the scene reads them). **Only what the page paints is drawn** (`Item::painted_paths`: a section that
 /// is hidden, a shape with no line and no fill and a path with no stroke and no fill are left out, as the renderer leaves them), so the tile is the figure the shape draws and not the geometry it holds.
 /// **A shape** is its own outline in its own frame. **A one-dimensional shape** is its outline in the box of its frame and its geometry together (a loop may go out farther than the line is long).
 /// **A group** is the outlines of its members at every depth ([`members_of`]) with its own, in the box of them all: its frame is no outline, and a group master has nothing to draw there.
@@ -528,38 +533,14 @@ pub(crate) fn tile_figure(frame: (P, P), paths: &[Vec<P>], ends: Option<Ends>, s
     drawn.then_some(Figure { aspect: (w / longest, h / longest), areas, lines, separate_strokes, pattern, fills, marks })
 }
 
-pub mod cache;
-pub mod metrics;
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/ui-egui/src/stencils/render_agreement.rs"]
 pub(crate) mod render_agreement;
-pub mod selection;
-pub mod stack;
-pub mod tree;
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-        // The first batch's level Data Flow with its solid arrowhead (slants the shipped one and gives it end 13): a test-only legacy master.
-    #[test]
-        assert!(
-            head[1..3].iter().all(|p| (p.1 - 2.0 * tile_ends::UNIT).abs() < 1.0e-9),
-            "and the head lies up the last leg, which runs down: {head:?}"
-        );
-    /// A page with `count` rectangles grouped, and the group's `ID`.
-    fn grouped(count: usize) -> (Session, u32, u32) {
-            let third =
-                session.execute("shape.drop", &json!({"master": "rectangle", "page": page, "x": 6.0, "y": 4.0})).unwrap()["id"].as_u64().unwrap();
-    fn stencils_master(name: &str) -> MasterInfo {
-                    assert!(
-                        points.iter().all(|p| p.0.is_finite() && p.1.is_finite() && p.0 > -out && p.0 < 1.0 + out),
-                        "{}: {points:?}",
-                        master.name
-                    );
-    fn listed(id: &str, name: &str, masters: &[(&str, &str)], file: bool) -> serde_json::Value {
-    #[test]
-}
+#[path = "../../../unit-tests/crates/ui-egui/src/stencils/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../kani-tests/crates/ui-egui/src/stencils/kani_proofs.rs"]
+mod kani_proofs;

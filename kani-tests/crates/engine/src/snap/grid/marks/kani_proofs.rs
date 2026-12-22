@@ -1,3 +1,8 @@
+//! Kani proofs of the lines on one axis ([`Marks`]), for every `f64`: their pitch is finite and above 0 and their origin finite, or there are none,
+//! and any nearest line is finite. On lines an inch apart through 0 it is the number rounded, up to 10^12; from half an inch past that there is none.
+
+use super::*;
+
 /// [`Marks::new`], for **every** pitch, origin and scale: lines are made only from finite numbers with a pitch and a scale above 0, and then their pitch is finite and above
 /// 0 and their origin finite, so a quotient that overflows or underflows to 0 makes none. Two-sided: at a scale of 1 every finite origin and pitch above 0 is kept as it is.
 #[kani::proof]
@@ -54,4 +59,3 @@ fn on_lines_an_inch_apart_the_nearest_is_the_number_rounded() {
     kani::cover!(got == Some(-3.0), "a line below the origin");
     kani::cover!(got.is_some_and(|line| line != v), "a number between two lines");
 }
-

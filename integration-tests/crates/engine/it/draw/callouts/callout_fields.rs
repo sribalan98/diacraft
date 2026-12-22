@@ -5,8 +5,8 @@
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::odg_build::Dir;
-use crate::stencil_extras::shown_text as text;
+use crate::stencil::store::stencil_extras::shown_text as text;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run, snapshot};
 
 const CALLOUTS: [&str; 3] = ["callouts.custom-callout-1", "callouts.custom-callout-2", "callouts.custom-callout-3"];

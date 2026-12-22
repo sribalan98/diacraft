@@ -1,7 +1,7 @@
 //! Two rules: children whose order among themselves has no meaning under one parent (`Rules::unordered`), and a part on one side
 //! only that is of a listed kind (a relationships part, by its name) and holds an empty listed root (`Rules::parts_absent_when_empty`; a part of any other
 //! name is a part whatever its root holds). Each rule that lets two spellings pass is paired with a planted difference it still catches.
-//! The lists are this file's own: the VSDX lists are tested in `crates/vsdx/tests/it/canon_empty_parts.rs`.
+//! The lists are this file's own: the VSDX lists are tested in `integration-tests/crates/vsdx/it/canon/canon_empty_parts.rs`.
 
 use diacraft_container::canon::{
     ContentDiff, EmptyPart, Entry, Found, KeyFold, Keyed, MAX_EMPTY_PART_BYTES, Name, Rules, Unordered, compare_entries,
@@ -24,6 +24,7 @@ const RULES: Rules = Rules {
 // ------------------------------------------------------------------------------------------------------------ an empty part
 
 const EMPTY: &str = r#"<?xml version="1.0"?><Rels xmlns="urn:r"/>"#;
+
 /// A relationships part's name as OPC gives it: `.rels` in a folder `_rels`, ASCII case folded (the rule `diacraft_opc::name::is_rels_part` holds, written
 /// again here since the container does not depend on OPC).
 fn rels_named(name: &str) -> bool {
@@ -112,7 +113,6 @@ fn a_set_of_many_children_costs_a_sort() {
     let items = (4 * n) as u64;
     assert!(work.canon_steps < items * 40, "{} steps for {items} children", work.canon_steps);
 }
-
 
 #[test]
 fn a_part_on_one_side_only_that_holds_an_empty_listed_root_is_no_difference() {

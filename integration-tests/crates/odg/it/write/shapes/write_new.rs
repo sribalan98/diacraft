@@ -1,13 +1,15 @@
 //! New shapes and connectors ("add a connector"):
 //! written as tier 1, and read back as the model has them.
 
+mod connector_rules;
+
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Connect, Document, Row, Section, Shape, ShapeType};
 use diacraft_odg::WriteError;
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Saver, compare, content_changes, custom, open, open_bytes, part, real};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Saver, compare, content_changes, custom, open, open_bytes, part, real};
 
 const PAGE_HEIGHT_CM: f64 = 29.7;
 
@@ -15,6 +17,8 @@ const CASES: [Case; 2] = [
     ("new_rectangle_is_written_as_libreoffice_writes_one", new_rectangle_case),
     ("new_connector_glued_to_new_shape_reads_back_glued", new_connector_case),
 ];
+
+type Case = (&'static str, fn(&Saver));
 
 fn cell(formula: Option<&str>, value: f64, unit: Option<&str>) -> Cell {
     Cell::read(formula, Some(&value.to_string()), unit, None, &mut 1_000)
@@ -252,8 +256,6 @@ fn new_connector_case(save: &Saver) {
     assert!(glued.contains(&(ids[2], Some("EndX".to_owned()), ids[0], Some(103))), "{glued:?}");
 }
 
-type Case = (&'static str, fn(&Saver));
-
 #[test]
 fn new_rectangle_is_written_as_libreoffice_writes_one() {
     new_rectangle_case(&real);
@@ -362,7 +364,7 @@ fn model_write_keeps_an_odg_connectors_explicit_text_style() {
 
 #[test]
 fn echo_control_fails_every_new_shape_case() {
-    crate::write_core::echo_control(&CASES);
+    crate::write::plan::write_core::echo_control(&CASES);
 }
 
 #[test]
@@ -379,7 +381,7 @@ fn a_new_shape_that_cannot_be_written_is_refused_in_words_and_nothing_is_written
             other => panic!("expected a refusal of {words}: {other:?}"),
         }
     };
-    // (A shape that is turned or flipped is no longer among them: it is written, `write_turned.rs`.)
+    // (A shape that is turned or flipped is not among them: it is written, `write_turned.rs`.)
     refused(
         &|s| {
             Arc::make_mut(&mut s.sheet).links.fill = Some(3);
@@ -587,28 +589,14 @@ fn a_new_shape_with_text_has_a_paragraph_for_each_line_and_its_white_space_as_el
 fn a_new_connector_that_cannot_be_written_is_refused_in_words_and_nothing_is_written() {
     let base = open(&Drawing::a4().page(&custom("s1", "1cm")));
     let id = base.index.next_id(0).unwrap();
-    let attempt = |mutate: &dyn Fn(&mut Shape)| {
-    };
-    let refused = |mutate: &dyn Fn(&mut Shape), words: &str| match attempt(mutate) {
-    };
-    refused(&|s| Arc::make_mut(&mut s.sheet).links.line = Some(3), "style sheet");
-    refused(&|s| Arc::make_mut(&mut s.sheet).links.fill = Some(3), "style sheet");
-    refused(&|s| Arc::make_mut(&mut s.sheet).links.text = Some(3), "style sheet");
-    refused(&|s| s.children.push(Arc::new(Shape::new(99))), "");
-    // A layer, a master, a text and other sections are carried, and read back.
-    let carried = |mutate: &dyn Fn(&mut Shape), check: &dyn Fn(&Shape)| {
-        let saved = attempt(mutate).unwrap_or_else(|e| panic!("not saved: {e}"));
-    };
-    carried(
-    carried(&|s| s.master = Some(1), &|r| assert_eq!(r.master, Some(1)));
-    // A text is the file's own (`text:p` in the `draw:connector`), so it needs no DiaCraft attribute and is read back all the same.
-    let saved = attempt(&words).unwrap_or_else(|e| panic!("not saved: {e}"));
-    // A route kind the standard's three types cannot say (it was refused, "a new connector of a route kind the writer does not write") is written as the default type, and
-    // the cells that say it are carried and read back; so is a shape with one of the two route cells (a connector: a line has neither), the other being gone.
-    carried(
-    // Links that are 0 are no links; and the routes that are lines and curves are written as the type they are.
-    let saved = attempt(&|s| {
-        let saved = attempt(&|s| {
+    connector_rules::refused(&base, id, &|s| Arc::make_mut(&mut s.sheet).links.line = Some(3), "style sheet");
+    connector_rules::refused(&base, id, &|s| Arc::make_mut(&mut s.sheet).links.fill = Some(3), "style sheet");
+    connector_rules::refused(&base, id, &|s| Arc::make_mut(&mut s.sheet).links.text = Some(3), "style sheet");
+    connector_rules::refused(&base, id, &|s| s.children.push(Arc::new(Shape::new(99))), "");
+    connector_rules::a_layer_and_a_master_of_a_new_connector_are_carried(&base, id);
+    connector_rules::a_text_and_other_sections_of_a_new_connector_are_carried(&base, id);
+    connector_rules::a_route_kind_of_a_new_connector_is_written_as_the_default_type(&base, id);
+    connector_rules::zero_links_and_lines_and_curves_of_a_new_connector_are_written_as_their_types(&base, id);
 }
 
 /// An end glued to a whole shape names it and no glue point; a part that is neither the whole shape nor a connection row is refused; a connection
@@ -990,7 +978,7 @@ fn a_new_shape_that_holds_what_a_new_shape_cannot_write_carries_it_and_says_noth
     assert!(save_of(held(&[], vec![RawNode::Comment(Arc::from("c"))])).1.notes.is_empty());
 }
 
-// ----: a part whose `office:automatic-styles` is an empty element (found beside the review) -------------------------------------------
+// ---- a part whose `office:automatic-styles` is an empty element ----------------------------------------------------------------------
 
 /// `content.xml`, as a package, with its (empty) `office:automatic-styles` written as `tag`.
 fn with_empty_auto_styles(tag: &str) -> Vec<u8> {
@@ -1008,7 +996,7 @@ fn with_empty_auto_styles(tag: &str) -> Vec<u8> {
             }
         })
         .collect();
-    crate::build::package(crate::build::DRAWING, files)
+    crate::support::build::package(crate::support::build::DRAWING, files)
 }
 
 /// A new shape writes two styles (the graphic style and the paragraph style) and so puts two into the container: into an empty `<office:automatic-styles/>` that
@@ -1057,7 +1045,7 @@ fn a_new_shape_in_a_part_whose_automatic_styles_is_an_empty_element_is_written()
 #[test]
 fn one_new_style_in_an_empty_automatic_styles_element_opens_and_closes_it() {
     let mut o = open_bytes(with_empty_auto_styles("<office:automatic-styles/>"));
-    let shape = crate::write_core::shape_mut(&mut o.doc, 0, 1);
+    let shape = crate::write::plan::write_core::shape_mut(&mut o.doc, 0, 1);
     Arc::make_mut(&mut shape.sheet).cells.insert(CellName::new("FillForegnd"), Cell::constant(diacraft_doc::Value::from_text("#336699")));
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("{e}"));
     let after = part(&saved.bytes, "content.xml");
@@ -1073,7 +1061,7 @@ fn one_new_style_in_an_empty_automatic_styles_element_opens_and_closes_it() {
 #[test]
 fn a_new_shape_in_a_flat_drawing_whose_automatic_styles_is_an_empty_element_is_written() {
     // The one container is the whole element: written empty it holds no page layout either (the reader says so and uses its own size).
-    let mut flat = crate::flat::Flat::of(&Drawing::a4().page(&custom("s1", "1cm")));
+    let mut flat = crate::package::flat::Flat::of(&Drawing::a4().page(&custom("s1", "1cm")));
     flat.auto = "<office:automatic-styles/>".to_owned();
     let bytes = flat.bytes();
     assert!(String::from_utf8_lossy(&bytes).contains("<office:automatic-styles/>"));

@@ -26,6 +26,8 @@ fn a_generator_is_replaced_where_there_is_one_and_added_where_there_is_not() {
     let ns = meta_ns();
     let g = generator();
     // Replaced, in either form of an element; nothing else of the part moves.
+    let old =
+        part(&ns, "<office:meta><meta:keyword>k</meta:keyword><meta:generator>Other/9</meta:generator><meta:keyword>j</meta:keyword></office:meta>");
     assert_eq!(
         written(&old),
         Some(part(&ns, &format!("<office:meta><meta:keyword>k</meta:keyword>{g}<meta:keyword>j</meta:keyword></office:meta>")))
@@ -120,6 +122,7 @@ fn a_part_that_cannot_be_edited_is_left_as_it_is() {
     let tight = Limits { max_small_part_bytes: text.len() as u64 - 1, ..Limits::default() };
     assert!(matches!(with_generator(text.as_bytes(), None, &tight, &mut WriteWork::default()), Ok(Some(_))), "past the small-part cap");
     let room = Limits { max_write_bytes: 2 * text.len() as u64 + 100, ..Limits::default() };
+    assert!(matches!(with_generator(text.as_bytes(), None, &room, &mut WriteWork::default()), Ok(Some(_))), "room to scan it and to copy it made");
     let less = Limits { max_write_bytes: text.len() as u64 - 1, ..Limits::default() };
     assert!(
         matches!(with_generator(text.as_bytes(), None, &less, &mut WriteWork::default()), Err(WriteError::Limit { .. })),

@@ -1,45 +1,33 @@
-//! Where the elements a save may change lie in the bytes of a part: the drawing's pages and each
-//! page's shape elements, numbered as the reader numbers them, with where each starts and ends, the white space before it, which element
-//! holds it and which namespace declarations are in force on it.
+//! Where the elements a save may change lie in the bytes of a part: the pages and each page's shape elements, numbered as the reader numbers them,
+//! with where each lies, what holds it and the namespace declarations in force on it.
 //!
-//! **The numbering is the reader's** (`read::shapes::number`): the children of a page that are drawing shape elements,
-//! each numbered in document order, a group's and a hyperlink wrapper's children numbered in their turn (pre-order), and nothing else entered:
-//! an element that is no drawing shape is skipped with everything in it. Names are matched by namespace and never by prefix, with the reader's
-//! own `ns_of_uri` (so the W3C XSL-FO and SVG URIs count as ODF's). The pages of `content.xml` are the `draw:page`
-//! children of `office:drawing` in `office:body`, and the pages of `styles.xml` the `style:master-page` children of `office:master-styles`,
-//! as `read::pages` finds them.
-//!
-//! **What a scan costs**: one pass of the part by the container's tag scan ([`diacraft_container::xml_scan`]), one look at the attributes of
-//! each start tag, and one entry of 40 to 60 bytes for each shape element: the work is linear in the part and counted
-//! ([`WriteWork::scan_bytes`], [`WriteWork::elements_walked`], [`WriteWork::attribute_bytes`]), and a part past a cap is refused before it is
-//! scanned or as the scan passes it. Namespace declarations are not kept as a chain a lookup walks (a shape that declares a prefix of its own
-//! would walk the whole chain behind it, and a part of many such shapes would be quadratic in them): the scan holds the bindings in force (a stack
-//! for each prefix, and the least prefixes bound to ODF's two namespaces in a set) and gives each shape a [`Scopes`] snapshot of what its start
-//! tag can ask of them, shared by every shape that sees the same, so that a lookup is a read.
+//! The numbering is the reader's (`read::shapes::number`): a hyperlink wrapper's children are numbered as a group's, and any element that is no
+//! drawing shape is skipped with everything in it. Names are matched by namespace with the reader's own `ns_of_uri`, never by prefix. The pages are
+//! the `draw:page` children of `office:drawing` in `content.xml` and the `style:master-page` children of `office:master-styles` in `styles.xml`.
+//! **Cost**: one pass by the container's tag scan ([`diacraft_container::xml_scan`]), an entry of 40 to 60 bytes a shape element, counted
+//! ([`WriteWork::scan_bytes`], [`WriteWork::elements_walked`], [`WriteWork::attribute_bytes`]); a part past a cap is refused as the scan reaches it,
+//! and a namespace lookup is a read of a shared snapshot ([`Scopes`]).
+mod close;
+mod kind;
+mod open;
+mod scan_page;
+mod scopes;
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use diacraft_container::Work;
-use diacraft_container::xml_scan::{AttrSpan, Tag, TagKind, is_blank, scan_tags, tag_attributes};
+use diacraft_container::xml_scan::{AttrSpan, Tag, TagKind, is_blank, scan_tags};
 
-use super::{WriteError, WriteWork};
 use crate::limits::Limits;
-use crate::read::names::{Ns, ns_of_uri};
+use crate::read::values::names::{Ns, ns_of_uri};
+use crate::write::{WriteError, WriteWork, splice};
+pub(crate) use kind::Kind;
+pub(crate) use scan_page::ScanPage;
+pub(crate) use scopes::Scopes;
 
-/// The URI of ODF's `drawing` namespace.
-pub(crate) const DRAW_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
-/// The URI of ODF's own `svg` namespace (`svg-compatible`), as against the W3C's the reader also reads as ODF's.
-pub(crate) const SVG_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
-/// The URI of ODF's own `fo` namespace (`xsl-fo-compatible`), as against the W3C's the reader also reads as ODF's.
-pub(crate) const FO_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0";
-/// The URI of ODF's `style` namespace.
-pub(crate) const STYLE_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:style:1.0";
-/// The URI of ODF's `dr3d` namespace.
-pub(crate) const DR3D_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:dr3d:1.0";
-/// The URI of ODF's `text` namespace.
-pub(crate) const TEXT_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:text:1.0";
-/// The URI of ODF's `office` namespace (a shape's `office:event-listeners`).
-pub(crate) const OFFICE_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
+pub(crate) use crate::ns::{
+    DR3D as DR3D_URI, DRAW as DRAW_URI, FO as FO_URI, OFFICE as OFFICE_URI, STYLE as STYLE_URI, SVG as SVG_URI, TEXT as TEXT_URI,
+};
 /// The URI of DiaCraft's extension: the scan keeps the least prefix bound to it, as it does for ODF's own, so that an attribute of
 /// the extension is written under the prefix the place already binds.
 pub(crate) const DIACRAFT_URI: &str = diacraft_doc::DIACRAFT_URN;
@@ -76,8 +64,6 @@ pub(crate) struct HolderNames {
     pub meta: Option<String>,
 }
 
-            return Some(super::kept::XML_URI);
-    fn scope_of(
 /// A shape element of a page.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ScanShape {
@@ -98,11 +84,6 @@ pub(crate) struct ScanShape {
     pub scope: u32,
 }
 
-    /// first shape: a shape put first on the page goes after them (found the forms of 96 visits written after the shapes, which the schema refuses).
-    pub first_place: Option<usize>,
-    /// The declarations the page's own start tag makes (prefix and URI, in order), when the page is a child of the element whose bindings [`Scopes::holder_binding`] gives: what is
-    /// when the scan was asked for them ([`Ask::page_layers`]): what a save that changes a flag of one writes on.
-    /// order, when the scan was asked for them ([`Ask::annotation_pages`]): what a save that rewrites the page's comments takes out.
 /// The family of an automatic style.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Fam {
@@ -236,8 +217,6 @@ pub(crate) struct AutoStyles {
     pub made: bool,
 }
 
-/// Whether a part that declares `version` is one of ODF 1.0 or 1.1, whose schemas lack what 1.2 added (`xml:id`, and `svg:d` and `svg:viewBox` on a
-/// connector), so that a save writes none of it there (the milestone-1 class F1). A part that declares none is read by the schemas of
 /// The `office:body` of `content.xml`: where a part that has no `office:automatic-styles` gets one (before the body, after `office:font-face-decls`, where the
 /// schema puts it).
 #[derive(Clone, Debug)]
@@ -336,7 +315,7 @@ pub(crate) struct RootChild {
 pub(crate) struct Scan {
     /// The root is `office:document`: the part is a flat drawing, whose children [`Scan::children`] holds.
     pub flat: bool,
-    /// For a flat drawing, when the scan was asked for the styles: the first of each of the eight children, by [`crate::flat::Child::rank`].
+    /// For a flat drawing, when the scan was asked for the styles: the first of each of the eight children, by [`crate::package::flat::Child::rank`].
     pub children: [Option<RootChild>; 8],
     pub pages: Vec<ScanPage>,
     pub scopes: Scopes,
@@ -359,7 +338,7 @@ pub(crate) struct Scan {
     pub common_styles: Vec<CommonStyleDef>,
     /// The markers of DiaCraft's own name that a `draw:marker-start` or `draw:marker-end` of the part names, when the scan was asked for the styles (what a
     /// save looks at to tell a marker that no style names from one that a style does). At most 45 times 100.
-    pub marker_refs: BTreeSet<super::markers::Def>,
+    pub marker_refs: BTreeSet<splice::styles::markers::Def>,
     /// The font faces the part declares, when the scan was asked for the styles.
     pub faces: Vec<FaceDef>,
     /// `office:body` of `content.xml`, when the scan was asked for the styles.
@@ -621,14 +600,8 @@ impl Scanner<'_> {
         if tag.depth != self.stack.len() {
             return Err(WriteError::Mismatch("the part's tags do not nest as they were counted"));
         }
-        self.spans.clear();
-        self.work.charge_attribute_bytes(tag.end - tag.start)?;
-        if tag_attributes(self.bytes, tag.start, tag.end, &mut self.spans).is_none() {
-        let declared = self.declare()?;
-        if self.ask.styles {
-            self.note_ids();
-            self.note_marker_refs();
-        }
+        open::attributes(self, tag)?;
+        let declared = open::declared(self)?;
         let (ns, local) = self.ns_of(tag.name, false);
         let parent = self.stack.last();
         let role = self.role(parent.map(|f| (f.role, f.counting)), ns, local, tag.depth);
@@ -648,62 +621,9 @@ impl Scanner<'_> {
             leading: parent.is_some_and(|f| f.role == Role::Page)
                 && matches!((ns, local), (Ns::Svg, "title" | "desc") | (Ns::Draw, "layer-set") | (Ns::Office, "forms")),
         };
-        // A flat drawing: the root is `office:document`, and each of its eight children is noted where it starts (the first of each).
-        if role == Role::Root {
-            self.scan.flat = (ns, local) == (Ns::Office, "document");
-        } else if self.scan.flat
-            && self.ask.styles
-            && tag.depth == 1
-            && ns == Ns::Office
-            && let Some(child) = crate::flat::Child::of(local)
-            && self.scan.children.get(child.rank()).is_some_and(Option::is_none)
-        {
-            let scope = self.take_scope()?;
-            let held = RootChild { start: tag.start, scope, qname: tag.name.to_owned(), declares: !frame.declared.is_empty() };
-            if let Some(slot) = self.scan.children.get_mut(child.rank()) {
-                *slot = Some(held);
-            }
-        }
-        match role {
-            Role::Page => self.open_page(tag, &mut frame)?,
-            Role::Root => self.scan.version = self.attr(Ns::Office, "version").map(|(_, v)| v),
-            Role::Body => self.open_body(tag, &frame)?,
-            Role::Drawing => {
-                self.open_holder(&mut frame)?;
-                self.open_drawing()?;
-            }
-            Role::MasterStyles => {
-                self.open_holder(&mut frame)?;
-                if self.scan.master_styles.is_none() {
-                    self.scan.master_styles = Some(self.held_at(tag)?);
-                }
-            }
-            Role::LayerSet if self.scan.layer_set.is_none() => self.scan.layer_set = Some(self.held_at(tag)?),
-            Role::DocLayer => self.open_doc_layer(tag)?,
-            Role::PageLayerSet => {
-                if let Some(page) = self.scan.pages.last_mut()
-                    && page.layer_sets == 0
-                {
-                    page.layer_sets = 1;
-                }
-            }
-            Role::PageLayer => self.open_page_layer(tag)?,
-            Role::Annotation => self.open_annotation(tag)?,
-            Role::Shape(kind) => self.open_shape(tag, kind, &mut frame)?,
-            Role::AutoStyles => self.open_auto(tag)?,
-            Role::Common => self.open_common(tag)?,
-            Role::FontFaces => self.open_fonts(tag)?,
-            Role::Marker => self.open_marker(tag)?,
-            Role::CommonStyle => self.open_common_style(tag)?,
-            Role::Face => self.open_face()?,
-            Role::Style => self.open_style(tag, &mut frame)?,
-            Role::Layout => self.open_layout(tag, &mut frame)?,
-            Role::Props(kind) => self.open_props(tag, kind, parent_def)?,
-            _ => {}
-        }
-        if self.inside.is_some() && matches!(role, Role::Other) {
-            self.open_kid(tag, ns, local, &mut frame)?;
-        }
+        open::flat_root(self, tag, role, (ns, local), &mut frame)?;
+        open::open_role(self, tag, role, parent_def, &mut frame)?;
+        open::inside(self, tag, role, (ns, local), &mut frame)?;
         self.note_hrefs(&frame, ns, local)?;
         self.stack.push(frame);
         Ok(())
@@ -809,7 +729,7 @@ impl Scanner<'_> {
             return Ok(());
         }
         let Some(name) = self.attr(Ns::Draw, "name").map(|(_, v)| v) else { return Ok(()) };
-        if crate::read::layers::PRODUCER_LAYERS.contains(&name.as_str()) {
+        if crate::read::document::layers::PRODUCER_LAYERS.contains(&name.as_str()) {
             return Ok(());
         }
         let scope = self.take_scope()?;
@@ -888,7 +808,7 @@ impl Scanner<'_> {
             return Ok(());
         }
         let Some(name) = self.attr(Ns::Draw, "name").map(|(_, v)| v) else { return Ok(()) };
-        if crate::read::layers::PRODUCER_LAYERS.contains(&name.as_str()) {
+        if crate::read::document::layers::PRODUCER_LAYERS.contains(&name.as_str()) {
             return Ok(());
         }
         if self.scan.doc_layers.len() >= MOST_LAYERS {
@@ -945,7 +865,7 @@ impl Scanner<'_> {
         // The line ends, the gradient and the hatch a fill names, and the dash a line names: each of DiaCraft's own name is a definition a style may be the last to name.
         for local in ["marker-start", "marker-end", "fill-gradient-name", "fill-hatch-name", "stroke-dash", "fill-image-name"] {
             let Some((_, value)) = self.attr(Ns::Draw, local) else { continue };
-            if let Some(key) = super::markers::Def::of_name(&value) {
+            if let Some(key) = splice::styles::markers::Def::of_name(&value) {
                 self.scan.marker_refs.insert(key);
             }
         }
@@ -1228,78 +1148,11 @@ impl Scanner<'_> {
         {
             page.first_place = Some(end);
         }
-        match frame.role {
-            Role::Page => {
-                if let Some(page) = self.scan.pages.last_mut() {
-                if let Some(page) = frame.numbered.and_then(|at| self.scan.pages.get_mut(at))
-                    if let Some((key, from)) = self.inside
-                        && Some(key.0) == frame.numbered
-                        && key.1 == frame.shape
-                    {
-                        shape.kids = (from, u32::try_from(self.scan.kids.len()).unwrap_or(u32::MAX));
-                        self.inside = None;
-                    }
-                }
-            }
-            Role::Common => {
-                if let Some(common) = self.scan.common.as_mut() {
-                if let Some(held) = self.scan.master_styles.as_mut().filter(|h| h.close_start == h.open.1 && !h.empty && h.end == h.open.1) {
-                if let Some(held) = self.scan.layer_set.as_mut().filter(|h| h.close_start == h.open.1 && !h.empty && h.end == h.open.1) {
-            Role::Annotation => {
-                let at = self.scan.pages.len().saturating_sub(1);
-                if self.ask.annotation_pages.contains(&at)
-                    && let Some(last) = self.scan.pages.last_mut().and_then(|p| p.annotations.last_mut())
-                if let Some(page) = self.scan.pages.last_mut()
-                    && page.layer_sets == 1
-                {
-                    page.layer_sets = 2;
-                }
-            }
-            Role::FontFaces => {
-                if let Some(fonts) = self.scan.fonts.as_mut() {
-                if let Some(auto) = self.scan.auto.as_mut() {
-                if let Some(def) = frame.def.and_then(|at| self.scan.defs.get_mut(at)) {
-                if let Some(layout) = frame.def.and_then(|at| self.scan.layouts.get_mut(at)) {
-                    (layout.end, layout.empty) = (end, empty);
-                }
-            }
-            Role::Props(kind) => self.close_props(kind, end, empty),
-            Role::Marker => {
-                if let Some(marker) = self.scan.markers.last_mut() {
-                    marker.end = end;
-                }
-            }
-            Role::CommonStyle => {
-                if let Some(style) = self.scan.common_styles.last_mut() {
-                    style.end = end;
-                }
-            }
-            _ => {}
-        }
-        match frame.kid.and_then(|at| self.scan.kids.get_mut(at)) {
+        close::roles(self, &frame, (close_start, end, empty));
+        close::kid(self, &frame, (close_start, end, empty));
+    }
 }
 
-#[cfg(test)]
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    const OFFICE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
-
-            scan_part_asking(
-                text.as_bytes(),
-                PartKind::Content,
-                &Ask { styles: true, ..Ask::default() },
-                &Limits::default(),
-                &mut WriteWork::default(),
-            )
-        assert_eq!(
-            (asked.faces[0].name.as_str(), asked.faces[0].family.as_str()),
-            ("Mono", "DejaVu Sans Mono"),
-            "the quotes are taken off the family"
-        );
-}
 /// The refusal of a scan that could not get the memory for what it keeps: an error, never the abort a `Vec` makes.
 fn starved(what: &'static str, held: usize) -> WriteError {
     WriteError::Limit { what, max: held as u64 }
@@ -1312,25 +1165,8 @@ fn keep<T>(list: &mut Vec<T>, item: T, what: &'static str) -> Result<(), WriteEr
     Ok(())
 }
 
-    fn of(ns: Ns, local: &str) -> Option<Kind> {
-    fn holds_shapes(self) -> bool {
-struct Snapshot {
-    prefixes: BTreeMap<String, (Ns, bool)>,
-    /// The least prefix in force bound to each of ODF's own namespaces, by [`odf_kind`]: `draw`, `svg`, `fo`, `style`, `text`, DiaCraft's, `dr3d`.
-    odf: [Option<String>; ODF_NAMESPACES],
-}
-
-/// The namespace declarations of a part, as the shapes see them: see the module documentation. A shape's scope is the number of the snapshot
-/// the scan took of it; the scan takes one for each shape whose declarations differ from the last shape's, and a part whose shapes see the same
-/// ones holds a single snapshot.
-#[derive(Default)]
-pub(crate) struct Scopes {
-    snapshots: Vec<Snapshot>,
-    declared: HashSet<String>,
-    /// namespace), when the part has one and the scan is the model path's: the namespaces a shape's kept markup was read in, as far as the model knows them ([`super::kept`]).
-    holder: Option<HashMap<String, String>>,
-    names: Option<HolderNames>,
-}
+/// Whether a part that declares `version` is one of ODF 1.0 or 1.1, whose schemas lack what 1.2 added (`xml:id`, and `svg:d` and `svg:viewBox` on a
+/// connector), so that a save writes none of it there. A part that declares none is read by the schemas of
 /// 1.0 and 1.1 (ODF 1.2 says an absent version is 1.0 or 1.1), and one that declares a version that is not a number of the line is not written to
 /// with attributes it may not have either.
 pub(crate) fn is_legacy(version: Option<&str>) -> bool {
@@ -1408,3 +1244,10 @@ fn part_name(part: PartKind) -> &'static str {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/markup/scan/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/markup/scan/fixtures.rs"]
+mod fixtures;

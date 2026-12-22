@@ -1,6 +1,25 @@
 //! Reading cells to draw them: the saved value, found by inheritance, and nothing recalculated.
 //!
 //! **Draw what was saved**: a cell's `V` stands, found by through the
+//! document's [`Resolver`]. A few readings need more than the saved text, and each is narrow ([`Cx`]):
+//!
+//! * the seven `Text Transform` cells and the two picture size cells that a file leaves out read a printed formula, a cell's name and a factor;
+//! * a value that is the marker `Themed` is asked of the theme;
+//! * a cell with a formula and no value saved anywhere on the way (`holds_unsaved_formula`), or whose value is a master's or a style's beside
+//!   a call that answers for the shape (`INSTANCE_ANSWERED_CALLS`), has its formula worked out on the shape, and the answer
+//!   is kept. Nothing else is evaluated: a cell with a value of its own stands as saved.
+
+mod cx;
+mod quiet;
+
+pub(crate) use cx::Cx;
+pub(crate) use quiet::Quiet;
+
+use std::sync::Arc;
+
+use diacraft_calc::{Budget, EvalCtx, EvalOptions, OperandMode};
+use diacraft_color::Rgba;
+use diacraft_doc::{CellAddr, Document, ShapeRef, SheetRef};
 
 /// The steps `calc` may spend on themed cells in one frame. A `THEMEVAL()` is a handful of steps, and the answers are kept.
 pub(crate) const THEME_STEPS: u64 = 4_000_000;
@@ -57,3 +76,5 @@ pub fn read_cell_within(doc: &Document, sheet: &SheetRef, addr: &CellAddr, steps
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/render/src/cells/read/tests.rs"]
+mod tests;

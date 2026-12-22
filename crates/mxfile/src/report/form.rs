@@ -1,3 +1,5 @@
+//! How the drawing was stored in the file it was read from.
+
 /// How the drawing was stored in the file it was read from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Form {

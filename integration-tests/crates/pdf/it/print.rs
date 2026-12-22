@@ -1,7 +1,8 @@
 //! The PDF a print becomes: a page for each sheet of paper, as large as the paper, read back with the shared reader and interpreter.
 //!
-//! Paper inch `(x, y)` of a page (y up) is at the sheet's inch `(x + 0.25, 10.75 - ...)` on a Letter sheet with the root's quarter-inch margins,
-//! which is point `72 *` that, y down from the sheet's top left corner. Every assertion is a value in points.
+//! The top left corner of a page is at the paper's top left corner: paper inch `(x, y)` of a page (y up) that is `h`
+//! high is at the first sheet's inch `(x, h - y)`, which is point `72 *` that, y down from the sheet's top left corner. Every assertion is a value in
+//! points.
 
 use diacraft_doc::Document;
 use diacraft_pdf::{PrintOptions, export_page, export_sheets};
@@ -37,44 +38,45 @@ fn with(p: PageBuilder, cells: &[(&str, &str)]) -> PageBuilder {
 }
 
 #[test]
-fn a_page_for_each_sheet_as_large_as_the_paper_and_clipped_to_the_margins() {
-    // A 17 by 11 inch page on Letter upright (8 by 10.5 printable): 3 across and 2 down, six pages of 612 by 792 points.
-    let doc = base().page(1, with(page(17.0, 11.0), &[("PrintPageOrientation", "1")]).shape(red(2, 6.0, 0.0, 4.0, 11.0))).build();
+fn a_page_for_each_sheet_as_large_as_the_paper_and_clipped_to_the_paper() {
+    // A 17 by 11.5 inch page on Letter upright (a sheet starts 8 inches after the one across and 10.5 after the one above): 3 across and 2 down, six
+    // pages of 612 by 792 points.
+    let doc = base().page(1, with(page(17.0, 11.5), &[("PrintPageOrientation", "1")]).shape(red(2, 6.0, 0.0, 4.0, 11.5))).build();
     let (printed, seen) = print(&doc, &[1]);
     assert!(printed.bytes.starts_with(b"%PDF-"));
     assert_eq!((printed.sheets, seen.len()), (6, 6));
     assert_eq!(seen[0].pages, 6, "the file has six pages");
     for s in &seen {
         assert_eq!(s.size, (612.0, 792.0));
-        // The printable part: a quarter inch in on every side, as the clip every page pushes.
-        let clip = s.clips.first().expect("each page is clipped to its printable part");
-        assert!(close(clip.x0, 18.0) && close(clip.y0, 18.0) && close(clip.x1, 594.0) && close(clip.y1, 774.0), "{clip:?}");
+        // Nothing is cut at the margins: a page's clip is the whole sheet, which the shared reader does not report as a clip.
+        let cuts = |c: &kurbo::Rect| c.x0 > 0.001 || c.y0 > 0.001 || c.x1 < 611.999 || c.y1 < 791.999;
+        assert!(!s.clips.iter().any(cuts), "{:?}", s.clips);
         assert_eq!(s.open_clips, 0, "every clip is closed");
     }
-    // The bar spans page x 6 to 10, the page's full height. The path is written whole and the clip cuts it to the printable part: on the first
-    // column it starts at the sheet's 6.25 inches (450 points) and ends at 10.25 (738, past the clip's 594); on the second, page x 8 is the
-    // sheet's 0.25 inches, so the bar runs from -1.75 inches (-126 points) to 2.25 (162); on the third the bar is off the sheet and not written.
+    // The bar spans page x 6 to 10, the page's full height. The path is written whole and the clip cuts it to the sheet: on the first column it
+    // starts at the sheet's 6 inches (432 points) and ends at 10 (720, past the clip's 612); on the second, page x 8 is the sheet's left edge, so
+    // the bar runs from -2 inches (-144 points) to 2 (144); on the third the bar is off the sheet and not written.
     let bar = |s: &Seen| s.with_colour([255, 0, 0]).into_iter().map(|p| p.bbox).collect::<Vec<_>>();
     let first = bar(&seen[0]);
     assert_eq!(first.len(), 1);
-    assert!(close(first[0].x0, 450.0) && close(first[0].x1, 738.0), "{first:?}");
+    assert!(close(first[0].x0, 432.0) && close(first[0].x1, 720.0), "{first:?}");
     let second = bar(&seen[1]);
     assert_eq!(second.len(), 1);
-    assert!(close(second[0].x0, -126.0) && close(second[0].x1, 162.0), "{second:?}");
+    assert!(close(second[0].x0, -144.0) && close(second[0].x1, 144.0), "{second:?}");
     assert!(bar(&seen[2]).is_empty(), "nothing of the page's third column is in the bar");
 }
 
 #[test]
-fn one_sheet_is_the_export_moved_by_the_margin() {
+fn one_sheet_is_the_export_at_the_papers_corner() {
     // The print draws the page as the export does: a rectangle at paper inches [1, 3] x [1, 2] of a 4 by 4 page is at the export's points
-    // (72..216, 144..216), and on a Letter sheet inside quarter-inch margins it is 18 points further in each way.
+    // (72..216, 144..216), and the same on a Letter sheet, where the page's top left corner is the paper's whatever the margins.
     let doc = base().page(1, page(4.0, 4.0).shape(red(2, 1.0, 1.0, 2.0, 1.0))).build();
     let exported = export_page(&mut Renderer::new(), &doc, 1, &plain()).unwrap();
     let exported = crate::readback::read(&exported.bytes);
     let e = exported.with_colour([255, 0, 0])[0].bbox;
     let (_, seen) = print(&doc, &[1]);
     let p = seen[0].with_colour([255, 0, 0])[0].bbox;
-    assert!(close(p.x0, e.x0 + 18.0) && close(p.x1, e.x1 + 18.0) && close(p.y0, e.y0 + 18.0) && close(p.y1, e.y1 + 18.0), "{e:?} against {p:?}");
+    assert!(close(p.x0, e.x0) && close(p.x1, e.x1) && close(p.y0, e.y0) && close(p.y1, e.y1), "{e:?} against {p:?}");
     // And the printed sheet has no white paper under it: the printer's is the paper.
     assert!(seen[0].with_colour([255, 255, 255]).is_empty(), "no paper is drawn");
 }
@@ -178,7 +180,7 @@ fn another_reader_counts_the_sheets_and_names_the_paper() {
         return;
     }
     let doc = base()
-        .page(1, with(page(17.0, 11.0), &[("PrintPageOrientation", "1")]).shape(red(2, 6.0, 0.0, 4.0, 11.0)))
+        .page(1, with(page(17.0, 11.5), &[("PrintPageOrientation", "1")]).shape(red(2, 6.0, 0.0, 4.0, 11.5)))
         .page(2, with(page(4.0, 4.0), &[("PaperKind", "9")]))
         .build();
     let plan = plan_job(&doc, &[1, 2]).unwrap();
@@ -272,7 +274,7 @@ fn the_same_budget_that_refuses_the_uncut_line_takes_the_cut_one() {
 }
 
 #[test]
-fn a_shape_that_misses_a_sheets_printable_part_is_not_written_on_it() {
+fn a_shape_that_misses_a_sheet_is_not_written_on_it() {
     // A red bar on the first column only: the sheets of the other columns hold no red path at all, though their box was walked.
     let doc = base().page(1, with(page(17.0, 4.0), &[("PrintPageOrientation", "1")]).shape(red(2, 1.0, 1.0, 2.0, 2.0))).build();
     let (printed, seen) = print(&doc, &[1]);

@@ -70,11 +70,13 @@ When you finish, the words run down the box: East Asian letters stand upright, a
 
 ## Move or turn a connector label
 
-On a straight or right-angle connector you draw, the label starts halfway along the path. Select [Text Block](ctl:TextBlockTool) on the Home tab, click the connector, then drag the visible text. Dragging works with the label at its original size. When a connected shape moves, the label follows the new path at that fraction of its length and keeps its distance to the same side.
+On a straight or right-angle connector you draw, the label starts halfway along the path. Select [Text Block](ctl:TextBlockTool) on the Home tab, click the connector, then drag the visible text. Dragging works with the label at its original size.
+
+When a connected shape moves, the label follows the new path at that fraction of its length and keeps its distance to the same side.
 
 Drag the rotation handle to turn the text. Turning alone leaves the label halfway along the path. The label keeps the direction you chose when the connector reroutes.
 
-## What is not available yet
+## Limits
 
 - A shape or a text block that is turned is edited upright, over its middle. The text turns back when you finish.
 - Vertical text is edited from left to right.

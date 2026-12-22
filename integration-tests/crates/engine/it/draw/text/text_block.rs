@@ -12,8 +12,8 @@ use diacraft_render::{Rendered, Renderer, View};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, id_of, route};
-use crate::edit_foreign::Dir;
+use crate::draw::shapes::edit::{doc, id_of, route};
+use crate::draw::shapes::edit_foreign::Dir;
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 // ---- the shapes of files -----------------------------------------------------------------------------------------------------------
@@ -777,7 +777,7 @@ fn native_text_block_gestures_survive_target_moves_undo_and_reopen() {
     let path = dir.path("label.diacraft");
     let gestures = [(false, 0), (true, 0), (false, -30), (true, 30)];
     for (straight, (moved, turn)) in [true, false].into_iter().flat_map(|straight| gestures.map(|case| (straight, case))) {
-        let (mut s, _, target, c) = crate::connect_style::z_pair();
+        let (mut s, _, target, c) = crate::draw::connect::connectors::connect_style::z_pair();
         if straight {
             run(&mut s, "connector.style", json!({"style": "straight", "ids": [c]}));
         }
@@ -842,7 +842,7 @@ fn native_text_block_gestures_survive_target_moves_undo_and_reopen() {
 fn a_displaced_pin_and_a_local_turn_with_no_recorded_inputs_are_kept_through_a_reroute() {
     let dir = Dir::new();
     let path = dir.path("no-inputs.diacraft");
-    let (mut s, _, target, c) = crate::connect_style::z_pair();
+    let (mut s, _, target, c) = crate::draw::connect::connectors::connect_style::z_pair();
     run(&mut s, "shape.set_text", json!({"id": c, "text": "Old label"}));
     run(&mut s, "text.block_move", json!({"id": c, "dx": -0.2, "dy": 0.65}));
     run(&mut s, "text.block_rotate", json!({"id": c, "angle": 40}));
@@ -874,7 +874,7 @@ fn native_explicit_local_turn_stays_in_the_rerouted_frame() {
 
 #[test]
 fn what_each_text_command_costs_on_a_page_of_500_shapes_and_300_connectors() {
-    use crate::edit_cost::{COLUMNS, CONNECTORS, big_page, recalculation_of, steps_of_the_whole_page};
+    use crate::draw::shapes::edit_cost::{COLUMNS, CONNECTORS, big_page, recalculation_of, steps_of_the_whole_page};
     let mut s = big_page();
     // The fifth shape of the sixth row has a connector on each side; the first connector carries a label.
     let one = 5 * COLUMNS + 4 + 1;
@@ -919,6 +919,7 @@ fn render(s: &Session) -> Rendered {
 }
 
 /// The box (left, bottom, right, top), in inches, of the dark pixels in a rectangle of the page; `None` if there are none.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "pixel coordinates clamp to the frame's width and height")]
 fn ink_extent(r: &Rendered, left: f64, bottom: f64, right: f64, top: f64) -> Option<(f64, f64, f64, f64)> {
     let (width, height) = (r.width as usize, r.height as usize);
     let mut found: Option<(f64, f64, f64, f64)> = None;
@@ -942,7 +943,6 @@ fn ink_extent(r: &Rendered, left: f64, bottom: f64, right: f64, top: f64) -> Opt
     }
     found
 }
-
 #[test]
 fn text_wraps_to_the_width_of_its_block_and_not_the_width_of_its_shape() {
     let mut s = blank_session();
@@ -1061,7 +1061,7 @@ fn a_block_of_a_member_of_a_flipped_group_is_sized_and_turned_where_it_is_drawn(
 /// A resize of a connector's label by its handle records no placement. The first reroute reads the label's place from the connector as it was.
 #[test]
 fn a_connector_label_resized_by_its_handle_keeps_its_place_through_a_reroute() {
-    let (mut s, _, target, c) = crate::connect_style::z_pair();
+    let (mut s, _, target, c) = crate::draw::connect::connectors::connect_style::z_pair();
     run(&mut s, "shape.set_text", json!({"id": c, "text": "Label"}));
     run(&mut s, "text.block_resize", json!({"id": c, "x": 4.0, "y": 5.0, "width": 1.0, "height": 0.4}));
     let put = place(&mut s, c).pin;
@@ -1076,7 +1076,7 @@ fn a_connector_label_resized_by_its_handle_keeps_its_place_through_a_reroute() {
 #[test]
 fn a_connector_label_turned_by_another_program_keeps_its_turn_through_a_reroute() {
     use diacraft_doc::{CellEdit, SheetRef, Value, WriteOrigin};
-    let (mut s, _, target, c) = crate::connect_style::z_pair();
+    let (mut s, _, target, c) = crate::draw::connect::connectors::connect_style::z_pair();
     run(&mut s, "shape.set_text", json!({"id": c, "text": "Label"}));
     // The write goes into the model and not through a command: it is how a file that another program saved holds the cell when it is read.
     s.edit("test: another program's turn", |d| {

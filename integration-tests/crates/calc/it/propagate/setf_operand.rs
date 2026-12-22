@@ -1,9 +1,9 @@
-//! A cell that reads a `SETF` cell's value does not make the `SETF` write (`docs/editing-commands.md`).
+//! A cell that reads a `SETF` cell's value does not make the `SETF` write (`docs/commands/sheet.md`).
 //!
 //! A `SETF` asks for its write when **its own cell is worked out as itself**: because an input it reads changed (it is dirty), because a pass works every cell out, or because
-//! a dynamic call (`EVALCELL`) asks for it. A formula that only reads the cell's value (the call is 0) takes that value and queues nothing. Before this task the evaluator
-//! worked the `SETF` cell out in place, as an operand, and queued its write, so a cell that was worked out for some other input (`Reader = Go + Width`, after `Width` changed)
-//! ran a call that did not need running, and the call wrote its text over a person's value at its target.
+//! a dynamic call (`EVALCELL`) asks for it. A formula that only reads the cell's value (the call is 0) takes that value and queues nothing. Were the
+//! evaluator to work the `SETF` cell out in place, as an operand, and queue its write, a cell worked out for some other input (`Reader = Go + Width`,
+//! after `Width` changed) would run a call that does not need running, and the call would write its text over a person's value at its target.
 //!
 //! The tests go through the commit of an edit (`changes_between`, then `commit_changed`), which is the path of every editing command's recalculation, and through the passes
 //! that work every cell out. The report's counts say how often a call was queued: of the calls that name one cell the last wins and the ones before it are counted in
@@ -188,6 +188,7 @@ fn a_dirty_setf_read_by_a_reader_in_the_same_commit_runs_once() {
 /// A counter that a reader reads: each round it is worked out as itself once (a reader reading it does not add a second call to the round), so it counts to the loop
 /// budget with no call found at rest, and the reader holds the call's 0.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's caps are small")]
 fn a_counter_that_a_reader_reads_moves_once_a_round() {
     for reader_first in [false, true] {
         let base =

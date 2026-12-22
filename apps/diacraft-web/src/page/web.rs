@@ -1,24 +1,13 @@
-//! The browser's side of the window's place in its page: taking the keys a browser would act on, a window of its own, full screen with the keyboard locked, and closing. It exists on
-//! `wasm32` only, and is one of the places besides `web.rs` and `web_files.rs` that touches the DOM. What it can decide without a browser is in `diacraft_ui_egui` (`page_host.rs`,
+//! The browser's side of the window's place in its page: taking the keys a browser would act on, a window of its own, full screen with the
+//! keyboard locked, and closing. It exists on `wasm32` only; what it can decide without a browser is in `diacraft_ui_egui` (`page_host.rs`,
 //! `shortcuts.rs`), where the tests run on the desktop.
 //!
-//! **The keys.** A browser keeps some keys for itself in a tab (Ctrl+N, Ctrl+T, Ctrl+W and Ctrl+Tab among them) and never passes them to the page. In a window of its own (an installed web app, or one
-//! opened with `--app`) and in full screen with the keyboard locked it passes every key to the page first, and **acts on the key itself unless the page called `preventDefault()`**. The same holds in a
-//! tab for the keys the browser does pass (Ctrl+R reloads the page, Ctrl+H opens its history, Ctrl+U its source), and the eframe web runner calls `preventDefault()` for Ctrl+O, Ctrl+P, Ctrl+S, Tab, Backspace,
-//! Space and the arrow keys only. So a handler on the window, in the capture phase (it runs before eframe's, which is on the canvas), calls it for each chord of the command key and each function key
-//! that a command of the window has, except the clipboard's own ([`diacraft_ui_egui::shortcuts::keys_to_take`]), and stops nothing: the key reaches eframe, and the window runs the command.
-//!
-//! **KeyTips** (keyboard shortcuts). The same handler takes Alt+Period, Control+Period on a Mac, so that neither the browser nor the page's text types the period. Alt and F10 alone are taken too, on the
-//! press and on the release (a browser opens its menu when Alt is let go), but only in a browser and kind of window measured safe ([`diacraft_ui_egui::ALT_KEYS_SAFE`], which has no row yet).
-//!
-//! **Asking before the page is left**. A tab that is closed or reloaded loses a drawing that has unsaved changes with no word, and the web runner's own handler for it never runs (it listens for
-//! `onbeforeunload`, an event name no browser fires; the event is `beforeunload`, and that handler only offers the app a chance to save to storage, which this build has none of). While the window says
-//! the drawing has unsaved changes ([`PageHost::guard_leaving`]), a handler of ours for `beforeunload` is on the page, and it cancels the event and sets `returnValue`, which makes the browser show its own
-//! "Leave site?" box (a page cannot give the box any words). It is put on and taken off as the window says, so an idle page, a saved drawing and a new one ask nothing and keep the browser's back/forward
-//! cache; and the window's own close takes it off before `window.close()` and keeps it off until the page knows whether the browser kept the window ([`crate::page::LeaveGuard`] decides, and this file does).
-//!
-//! **Nothing leaves the page.** The install prompt is the browser's own (`beforeinstallprompt`, kept by the loader because the browser sends it before the program has started), and nothing here makes a
-//! request. WebAssembly aborts on a panic, so nothing here may panic: every browser call that can fail is matched and its failure is words for the person or a line in the console.
+//! A browser acts on a key it passes to the page unless the page calls `preventDefault()`, and eframe's runner does so for a few keys only. So
+//! a capture-phase handler on the window calls it for each chord of the command key and each function key a window command has
+//! ([`diacraft_ui_egui::shortcuts::keys_to_take`]) and for the KeyTips keys ([`diacraft_ui_egui::ALT_KEYS_SAFE`]), and stops nothing. The web
+//! runner's own handler for leaving never runs (it listens for `onbeforeunload`, which no browser fires), so while the drawing has unsaved
+//! changes ([`PageHost::guard_leaving`], [`crate::page::LeaveGuard`]) a `beforeunload` handler of ours makes the browser ask. `docs/web-app.md`
+//! gives the keys and leaving the page. Nothing here makes a request or may panic: every browser call that can fail is matched.
 
 use std::cell::RefCell;
 
@@ -29,8 +18,8 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen::{JsCast as _, JsValue};
 use web_sys::{BeforeUnloadEvent, Event, KeyboardEvent};
 
+use crate::files::web::{call, call_async, describe};
 use crate::page::{GuardStep, LeaveGuard};
-use crate::web_files::{call, call_async, describe};
 
 /// The event a browser fires at a page that is closed, reloaded or left, and lets it cancel. The web runner's handler is registered as `onbeforeunload`, which no browser fires.
 const LEAVE_EVENT: &str = "beforeunload";
@@ -40,6 +29,8 @@ const CLOSE_GRACE_MS: i32 = 700;
 
 thread_local! {
     static STATE: RefCell<State> = RefCell::new(State::default());
+}
+
 /// The window's own place in the page, as far as the page remembers it.
 #[derive(Default)]
 struct State {
@@ -387,6 +378,4 @@ fn take_install_offer() -> Option<JsValue> {
     // `Err` only for a window that cannot be written to.
     let _ = Reflect::set(&window, &JsValue::from_str("diacraftInstallOffer"), &JsValue::NULL);
     Some(offer)
-}
-
 }

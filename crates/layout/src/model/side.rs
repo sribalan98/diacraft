@@ -1,3 +1,5 @@
+//! A side of the page, for the compact tree.
+
 /// A side of the page, for the compact tree.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -13,4 +15,3 @@ impl Side {
         matches!(self, Side::Up | Side::Down)
     }
 }
-

@@ -13,9 +13,10 @@ use diacraft_container::xml::{El, Node};
 use diacraft_doc::Document;
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::model_safe::{model_same, schema_errors};
-use crate::visit_styles::{GR1, part, rect, source_of, through_codec, visit};
+use crate::support::drawing::Drawing;
+use crate::write::model::plan::model_safe::{model_same, schema_errors};
+use crate::write::model::shapes_as_read::visit_styles::{GR1, part, rect, source_of, through_codec, visit};
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------ HELD-WEIGHT
 
 const LIGHT: &str = r#"<style:style style:name="Light" style:family="graphic"><style:text-properties fo:font-weight="250"/></style:style>"#;
@@ -25,7 +26,6 @@ const ON_LIGHT: &str = r#"<style:style style:name="gr1" style:family="graphic" s
 // ------------------------------------------------------------------------------------------------------------------------------------------------ HELD-NUMBERING
 
 const NUMBERED: &str = r#"<style:style style:name="P9" style:family="paragraph"><style:paragraph-properties fo:text-align="center" text:enable-numbering="false"/></style:style>"#;
-
 
 fn unedited() -> WriteOptions {
     WriteOptions { content_unchanged: true, ..WriteOptions::default() }
@@ -253,7 +253,7 @@ fn kept_props(doc: &Document, family: &str, name: &str, holder: &str) -> Option<
     })
 }
 
-/// **An automatic style that nothing names, kept whole, is written as a style a paragraph names is** (`write/text/model.rs`): the attribute the schemas of 1.2 and 1.4 have no place for on its
+/// **An automatic style that nothing names, kept whole, is written as a style a paragraph names is** (`write/model/text_model.rs`): the attribute the schemas of 1.2 and 1.4 have no place for on its
 /// paragraph properties moves into DiaCraft's own attribute, and the read of the file written gives it back where it stood.
 #[test]
 fn an_unused_style_with_text_enable_numbering_is_written_in_the_form_odf_1_4_takes_and_comes_back() {

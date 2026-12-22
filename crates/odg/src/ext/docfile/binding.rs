@@ -1,3 +1,8 @@
+//! How a group of a page finds its entry in [`PageGroups`]: by its number among the groups of its name (an entry the writer made for a group with no key of its own, which has `nth` always), by its name alone (an entry with no `nth`, which binds only while the name is unique on the page), or not at all.
+
+use crate::ext::docfile::GroupEntry;
+use crate::ext::docfile::PageGroups;
+
 /// How a group of a page finds its entry in [`PageGroups`]: by its number among the groups of its name (an entry the writer made for a group with no key of its own, which
 /// has `nth` always), by its name alone (an entry with no `nth`, which binds only while the name is unique on the page), or not at all.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,4 +47,3 @@ impl Binding {
         self.key(name).and_then(|key| groups.remove(&key))
     }
 }
-

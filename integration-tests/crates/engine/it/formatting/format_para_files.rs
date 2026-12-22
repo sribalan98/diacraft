@@ -5,9 +5,9 @@
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::edit::drop_shape;
-use crate::odg_build::{Dir, Drawing, open_drawing, rect};
-use crate::odg_file::{assert_reopens_as_saved, save};
+use crate::draw::shapes::edit::drop_shape;
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, save};
+use crate::support::odg_build::{Dir, Drawing, open_drawing, rect};
 use crate::{blank_session, run};
 
 /// What a person sees of a shape's paragraphs and letters: the fields the Home tab shows.

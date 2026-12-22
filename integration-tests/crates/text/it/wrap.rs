@@ -102,6 +102,7 @@ fn units(face: &Face, text: &str) -> i64 {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's advances are a few thousand font units")]
 fn wrap_in_a_real_face_breaks_where_its_shaped_advances_say_between_the_two_candidate_breaks() {
     // In a face whose advances are not all one: the bundled Ubuntu Light at 12 pt, margins of 4 pt.
     let (db, face, name) = ubuntu_light();

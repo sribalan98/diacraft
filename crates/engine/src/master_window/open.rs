@@ -42,4 +42,5 @@ pub(crate) fn window_document(owner: &Document, at: usize) -> Result<Document, P
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/master_window/open/tests.rs"]
 mod tests;

@@ -1,3 +1,6 @@
+//! Kani proof of which labels a reroute gives to the automatic angle rule ([`angle_edit`]): a native one, and an imported one with no formula and a
+//! saved angle of 0. Any other imported label gets no edit. The rule is a stub, the angles are finite, and a formula is one of two texts.
+
 use super::*;
 use crate::draw::read::Pose;
 use std::cell::Cell;

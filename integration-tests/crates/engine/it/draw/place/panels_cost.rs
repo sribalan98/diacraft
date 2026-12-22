@@ -3,14 +3,14 @@
 //!
 //! The recalculation of the whole page is what an edit cost before it worked out only what it changed, so its steps are the number each command is
 //! set against: a command works out the cells it wrote and what reads them, and nothing else. The finding of the shapes (one walk of the
-//! page, no search for each) is counted by the unit tests of `draw/placement.rs`, which read the walk counters of the crate.
+//! page, no search for each) is counted by the unit tests of `draw/place/placement.rs`, which read the walk counters of the crate.
 
 use diacraft_engine::draw::drop_shape;
 use diacraft_engine::stencil::find_master;
 use diacraft_engine::{EngineError, Session};
 use serde_json::json;
 
-use crate::edit_cost::{big_page, recalculation_of, steps_of_the_whole_page};
+use crate::draw::shapes::edit_cost::{big_page, recalculation_of, steps_of_the_whole_page};
 use crate::{blank_session, check_session, run};
 
 #[test]
@@ -26,7 +26,7 @@ fn a_pin_a_size_and_a_line_end_on_a_page_of_500_shapes_and_300_connectors_work_o
     // rest the connectors glued to the hundred, whose glue formulas read the pins that were written.
     assert!(steps * 2 < whole, "{steps} steps against {whole} for the whole page");
     // One shape that has a connector on each side, sized: its connectors follow, and the commit works out those and no others.
-    let one = 5 * crate::edit_cost::COLUMNS + 4 + 1;
+    let one = 5 * crate::draw::shapes::edit_cost::COLUMNS + 4 + 1;
     let mut worst = 0;
     for width in [2.0, 1.5, 2.5] {
         let (commits, steps) = recalculation_of(&mut s, "shape.size", &json!({"ids": [one], "width": width}));
@@ -69,6 +69,7 @@ fn page_of_rectangles(n: u32) -> Session {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "each counted command's steps are below Budget::DEFAULT_STEPS, exact in f64")]
 fn the_most_ids_one_command_takes_on_a_page_of_that_many_shapes_is_one_commit_and_work_in_step_with_the_shapes_named() {
     // The hostile size: 4,096 ids (the cap of every command that takes ids) on a page of 4,100 shapes.
     let mut s = page_of_rectangles(4_100);

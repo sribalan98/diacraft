@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn a_name_is_made_of_a_label() {
@@ -11,4 +12,3 @@ fn a_name_is_made_of_a_label() {
     assert_eq!(free_name("Cost", &taken), "Cost_3", "ignoring case");
     assert_eq!(free_name("Other", &taken), "Other");
 }
-

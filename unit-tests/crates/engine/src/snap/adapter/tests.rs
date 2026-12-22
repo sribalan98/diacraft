@@ -60,7 +60,6 @@ fn the_kinds_of_one_place_have_one_rank_and_an_extension_line_ranks_as_an_alignm
     assert_eq!(rank_of(Target::ExtensionPoint), rank_of(Target::Vertex));
     assert_eq!(rank_of(Target::Alignment), PRIORITY_ALIGNMENT);
 }
-}
 
 #[test]
 fn the_kind_table_gives_each_kind_the_number_of_its_place_whatever_the_strengths_are() {

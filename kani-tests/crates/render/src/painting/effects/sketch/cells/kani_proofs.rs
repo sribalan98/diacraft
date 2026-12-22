@@ -1,3 +1,11 @@
+//! Kani proofs of the clamps of a sketch's cells ([`Cells::clamped`]), for **every** `f64` in each cell: the amount is a whole number from 0 to 25,
+//! the two changes are held from 0 to 1 and the line weight from 0 to 50 points, and the seed is the cell's whole part modulo 65,536. A cell that is
+//! no finite number gives an amount of 5, and 0 for any other.
+//!
+//! Kani gives the float remainder any value at all, so the seed's harness stubs `f64::rem_euclid` by the exact remainder of whole numbers
+//! ([`whole_remainder`]), which asserts what it is asked for.
+
+use super::*;
 
 /// 2^127, the first number an `i128` does not hold.
 const TWO_TO_127: f64 = (1_u128 << 127) as f64;
@@ -67,6 +75,7 @@ fn a_sketchs_line_weight_is_held_from_0_to_50_points() {
     held_law(v, got.line_weight, 50.0 / 72.0);
     assert!((got.amount == 3) & (got.line_change == 0.25) & (got.fill_change == 0.5));
 }
+
 /// `f64::rem_euclid` of a whole number by 65,536, exactly: what is past 2^127 is a multiple of 65,536.
 fn whole_remainder(x: f64, by: f64) -> f64 {
     assert!(by == 65_536.0);

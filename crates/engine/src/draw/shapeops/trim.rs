@@ -1,18 +1,9 @@
 //! Trim's pieces (SHAPEOPS-TRIM): every path cut where it crosses, touches or meets itself, and which pieces stay closed.
 //!
-//! **The cutting is the library's** ([`ops::trim_pieces`]: Pathfinder Outline on a planar map of all the paths, with its own counted limits); this file reads what it
-//! gives. Its pieces are in the order of R35 (the paths in the order they were named, each one's pieces in path order from its first cut), and a stretch two paths run
-//! along is kept once, in the place of the earlier.
-//!
-//! **Open and closed pieces** (of the first plan: every piece that cutting made is open). A path that nothing crosses comes back whole, and a closed one
-//! stays closed with `NoFill` 0. Every other piece is open, `NoFill` 1, even where its ends meet: a ring cut at one place is one open piece starting and ending there, and the
-//! lobes of a figure of eight are two. The library gives an uncut ring and a ring cut at one place the same way (one piece that starts and ends at a point), so the two are told
-//! apart by the place: **a closed piece is whole when no other piece has an end at the place it starts**. A ring that was cut was cut by something that meets it there: another
-//! path ends or crosses at the place (its pieces end there), or the ring meets itself there (its other lobe ends there).
-//!
-//! **What this is charged.** The pieces are counted when the library gives them: a command makes at most [`MAX_PRODUCED`] shapes, and a Trim that would make more is refused in
-//! words, which is the library's own answer too for a drawing it cannot cut in bounded work. Looking for the ends at a place goes through a hash of cells [`MERGE`] wide, every
-//! entry looked at charged a step and the command refused past [`STEPS`].
+//! The cutting is the library's ([`ops::trim_pieces`]), in order, a stretch two paths share kept once in the earlier's place. Every cut piece
+//! is open with `NoFill` 1, and a closed path nothing cuts stays closed with `NoFill` 0. The two come back alike, so they are told apart by the
+//! place: a closed piece is whole when no other piece has an end where it starts. At most [`MAX_PRODUCED`] shapes are made, refused in words past it;
+//! the ends at a place are found by a hash of cells [`MERGE`] wide, each entry looked at charged a step and the command refused past [`STEPS`].
 
 use std::collections::HashMap;
 
@@ -33,6 +24,7 @@ pub(super) struct Cut {
     pub whole: bool,
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "the cell is floored and saturates at i64's range")]
 fn cell_of(p: Point) -> (i64, i64) {
     // The casts saturate: a point so far out that its cell is the last one is looked at with the others there, and the test of the distance is exact.
     ((p.x / MERGE).floor() as i64, (p.y / MERGE).floor() as i64)

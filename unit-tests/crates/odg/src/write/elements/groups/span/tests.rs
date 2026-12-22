@@ -1,3 +1,7 @@
+use super::super::*;
+use crate::write::elements::groups::tests::*;
+use diacraft_doc::CellName;
+use std::sync::Arc;
 
 /// The span of both: nothing is the other, a member that is not numbers makes the whole so, and two boxes are the box of both (each edge the nearer of the two).
 #[test]
@@ -41,9 +45,11 @@ fn a_group(local_pin: f64) -> NewShape {
     }
     NewShape {
         shape: Arc::new(shape),
+        after: crate::write::changes::compare::Anchor::First,
         parent: None,
         in_group: None,
         outer: Affine::IDENTITY,
+        outer_turn: crate::write::elements::own::PageTurn::NONE,
         at: diacraft_doc::ShapeRef::top(diacraft_doc::Owner::Page(0), 0),
     }
 }

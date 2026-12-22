@@ -1,4 +1,4 @@
-//! The cells that read pages after the pages themselves change, and the formulas the listing of the sheets that name a page did not hold (the rest of gap F40): a page renamed,
+//! The cells that read pages after the pages themselves change, and the formulas the listing of the sheets that name a page did not hold (the rest of the cross-page work): a page renamed,
 //! added, deleted or moved is a name that finds another page, and [`PageNames::between`] says which; a formula a master, a style or the document's sheet holds is listed, and so is the
 //! instance that inherits one; a formula that reads at run time (`EVALTEXT`) reads every page, and one that reads the list of pages (`PAGENAME()`) is worked out after a change to it.
 //! The counted costs (a master that names five thousand pages, instances of it) have a timed twin that is `#[ignore]`d.

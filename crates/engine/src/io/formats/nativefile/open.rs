@@ -1,11 +1,11 @@
 //! The open of a `.diacraft` file: the read, the themes, and the words of a refusal.
 //!
 //! **The memory a read may use is the process's**, not a session's: `file.open`, a template path and `stencil.open` read under a reservation of what is left of the
-//! process's budget beside everything the process holds (the open drawing and its file, the open stencils, every other session, the reads that are running, [`limits_of`]),
+//! process's budget beside everything the process holds (the open drawing and its file, the open stencils, every other session, the reads that are running: [`limits_of`]),
 //! never more than [`READ_BUDGET`], so that two sessions and a read that is running share the one budget and never each take all of it. What the read may take of that is shared by the pools of the codec's budget **before anything is allocated** (`diacraft_native::limits`), and a file whose archive states
 //! more than they hold is refused from the sizes the archive states, before a blob or a part is inflated.
 //!
-//! **A theme's derived data is not in the file** (the design's 1.5): its colours, fonts and scheme numbers are read from its bytes here, as the `.odg` open reads them, by the one reader of
+//! **A theme's derived data is not in the file**: its colours, fonts and scheme numbers are read from its bytes here, as the `.odg` open reads them, by the one reader of
 //! a theme part. The content stamp, the ledger and the version are the file's own and are read by the package.
 
 use std::borrow::Cow;
@@ -20,7 +20,7 @@ use crate::{HeldMemory, Session};
 
 /// The most a `.diacraft` read may use at once in this process, **the budget it is held to and the one its refusal names**: the process's budget, of which every read reserves what is left
 /// ([`crate::memory`]: `diacraft_vsdx::MAX_MEMORY`, the VSDX reader's figure), and never more than the package's own ([`diacraft_native::MAX_MEMORY`]), so the smaller of the two. The two
-/// are different figures, set apart and moved apart (made the package's the larger), and a person is told the one that was held against.
+/// are different figures, set apart and moved apart (the package's is the larger), and a person is told the one that was held against.
 pub(crate) const READ_BUDGET: u64 =
     if diacraft_native::MAX_MEMORY < diacraft_vsdx::MAX_MEMORY { diacraft_native::MAX_MEMORY } else { diacraft_vsdx::MAX_MEMORY };
 
@@ -83,7 +83,7 @@ pub(crate) fn memory_beside(class: &str, words: &str, held: &HeldMemory, reads: 
 /// use is what was reserved, and never more than [`READ_BUDGET`]. The reservation counts the file the read holds, as the package's own pools do.
 pub(crate) fn limits_of(reservation: &Reservation) -> Limits {
     // The threads are the engine's choice (`open_threads`) and no figure of the memory: `limits_with` is the integer code that a proof holds to the budget.
-    Limits { threads: crate::open_threads::open_threads(), ..limits_with(reservation.bytes()) }
+    Limits { threads: crate::open_threads(), ..limits_with(reservation.bytes()) }
 }
 
 /// The limits of a `.diacraft` read given `reserved` bytes: the package's defaults, with the memory what was reserved and never more than [`READ_BUDGET`].
@@ -116,7 +116,7 @@ pub(crate) fn problem(e: &NativeError, held: &HeldMemory) -> OpenProblem {
     }
     match e {
         NativeError::NotNative => OpenProblem::NotAPackage,
-        // A file of a later major version is a drawing this build does not know how to read: not damaged, and not too big. (The window's words for it are.)
+        // A file of a later major version is a drawing this build does not know how to read: not damaged, and not too big.
         NativeError::NewerMajor { .. } | NativeError::RequiredRole(_) => OpenProblem::NotAPackage,
         NativeError::Damaged(_) | NativeError::Unwritable(_) => OpenProblem::Damaged,
         NativeError::TooLarge(_) => OpenProblem::TooBig,
@@ -158,13 +158,5 @@ pub(crate) fn refused(e: &NativeError, held: &HeldMemory, reads: u64) -> String 
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let memory = NativeError::TooLarge(
-            "the file needs more memory to open than is free: the drawing and the other files that are open leave no room for it",
-        );
-        let memory = NativeError::TooLarge(
-            "the file needs more memory to open than is free: the drawing and the other files that are open leave no room for it",
-        );
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/nativefile/open/tests.rs"]
+mod tests;

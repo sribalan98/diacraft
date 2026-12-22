@@ -11,8 +11,9 @@
 use diacraft_container::zip::{Archive, Entry};
 use diacraft_odg::{Form, Limits, OriginalPackage, WriteOptions, copy_account, copy_unchanged, read_partial, write_with};
 
-use crate::build::{DRAWING, files, page, shape, with_manifest};
-use crate::zipbuild::{Item, Opts, build, build_with};
+use crate::support::build::{DRAWING, files, page, shape, with_manifest};
+use crate::support::zipbuild::{Item, Opts, build, build_with};
+use crate::support::{item_deflated, item_stored};
 
 /// The thumbnail's name, and the bytes a thumbnail of the tests holds.
 const THUMB: &str = "Thumbnails/thumbnail.png";
@@ -81,17 +82,18 @@ const ARTIFACT: &[&str] = &[
     "2e706e67504b0102140014000000080000002100be9375fdfb0000001c03000015000000000000000000000000002008",
     "00004d4554412d494e462f6d616e69666573742e786d6c504b05060000000007000700a90100004e0900000000",
 ];
+
 /// The items of a drawing package: `mimetype` stored first, the parts deflated, a thumbnail stored, the manifest last. `damage` may give an entry a local
 /// header name of its own.
 fn items(damage: &dyn Fn(&str) -> Option<Vec<u8>>) -> Vec<Item> {
     let mut entries = files(&page("p1", &(shape("a", "1cm") + &shape("b", "2cm"))));
     entries.push((THUMB.to_owned(), PNG.to_vec()));
     let entries = with_manifest(DRAWING, entries);
-    let mut items = vec![Item::stored("mimetype", DRAWING.as_bytes())];
+    let mut items = vec![item_stored("mimetype", DRAWING.as_bytes())];
     for (name, data) in &entries {
-        let item = if name.ends_with(".png") { Item::stored(name, data) } else { Item::deflated(name, data) };
+        let item = if name.ends_with(".png") { item_stored(name, data) } else { item_deflated(name, data) };
         items.push(match damage(name) {
-            Some(local) => item.with_local_name(&local),
+            Some(local) => Item { local_name: Some(local), ..item },
             None => item,
         });
     }
@@ -235,7 +237,7 @@ fn each_damaged_local_name_is_one_rewritten_entry_and_what_a_copy_drops_is_count
             item.after_data = vec![0xAB; 16];
         }
     }
-    let bytes = build_with(&items, false, &Opts { comment: b"a comment".to_vec(), ..Opts::default() });
+    let bytes = build_with(&items, &Opts { comment: b"a comment".to_vec(), ..Opts::default() });
     let account = copy_account(&bytes, &limits).unwrap();
     assert_eq!(
         (account.rewritten, account.dropped.unannounced, account.dropped.archive_comment, account.dropped.total()),
@@ -264,7 +266,6 @@ fn an_archive_whose_headers_agree_is_saved_as_the_file() {
     let cut = bytes.get(..bytes.len() - 1).unwrap().to_vec();
     assert!(std::panic::catch_unwind(|| unedited_save_is_the_file_or_its_copy(&bytes, &cut, &Limits::default())).is_err());
 }
-
 
 #[test]
 fn the_artifact_the_fuzz_target_stopped_on_is_a_package_that_is_mended_and_not_the_file() {

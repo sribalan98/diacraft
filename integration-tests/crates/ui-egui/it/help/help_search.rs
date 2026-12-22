@@ -16,9 +16,9 @@ use egui::{Event, Key, Modifiers, Pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{click_at, edit_window_with, key, legacy_drop, shape_ids, three_shapes, type_text};
-use crate::keytips::{alt_tap, linux_window, linux_window_with, typed};
-use crate::sheet_window::sheet;
+use crate::edit::text::editing::{click_at, edit_window_with, key, legacy_drop, shape_ids, three_shapes, type_text};
+use crate::ribbon::keytips::{alt_tap, linux_window, linux_window_with, typed};
+use crate::sheet::sheet_window::sheet;
 use crate::support::{Rest, TempDir, Window, click, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 800.0];
@@ -675,7 +675,7 @@ fn window_search_answers_the_rows_and_runs_one() {
 #[test]
 #[ignore = "writes pictures of the search box to HELPSEARCH_DUMP, for a person to look at"]
 fn a_look_at_the_search() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("HELPSEARCH_DUMP").expect("HELPSEARCH_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();

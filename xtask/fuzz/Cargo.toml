@@ -17,8 +17,13 @@ arbitrary = "=1.5.0"
 xtask = { path = ".." }
 
 # A workspace of its own: cargo-fuzz needs nightly and sanitizer flags, so this crate stays out of DiaCraft's workspace and its lockfile
-# (`xtask/src/stats.rs` skips a nested `fuzz` folder).
+# (`xtask/src/code/stats.rs` skips a nested `fuzz` folder).
 [workspace]
+
+# The tool's shape operations build only with the suite's patched linesweeper, and a patch section of the root manifest does not
+# reach a workspace of its own. This line is the root's (its comments say why it is there) and moves with it.
+[patch.crates-io]
+linesweeper = { git = "https://github.com/intergrado/craft-libs", rev = "dfbd5e87dc3e2e1e3ccd87ead9a589ddd79fd9de" }
 
 [[bin]]
 name = "icon_svg"

@@ -21,8 +21,6 @@ use crate::graphpage::path::{self, Frame, append, follow_width, half_way, place_
 use crate::graphpage::{LABEL_SPACE, Meter, NoMemory};
 use crate::stencil::plain;
 
-type P = (f64, f64);
-
 /// What the model holds for an edge beside its text, its values and its path, and for each point of a path.
 const EDGE_BYTES: usize = 40_960;
 const POINT_BYTES: usize = 2_048;
@@ -54,6 +52,8 @@ struct PagePath {
     end: P,
 }
 
+type P = (f64, f64);
+
 impl PagePath {
     fn middle(&self) -> Option<P> {
         let mut drawn = BezPath::new();
@@ -61,6 +61,8 @@ impl PagePath {
         self.points.iter().chain([&self.end]).for_each(|point| drawn.line_to(*point));
         half_way(&drawn)
     }
+}
+
 pub(super) fn make(graph: &Graph, layout: Layout, nodes: &mut Nodes, making: &mut Making) -> Result<Edges, NoMemory> {
     let mut made = Edges::default();
     let first = u32::try_from(graph.nodes.len()).unwrap_or(u32::MAX).saturating_add(1);
@@ -103,8 +105,6 @@ pub(super) fn make(graph: &Graph, layout: Layout, nodes: &mut Nodes, making: &mu
         made.shapes.push(connector);
     }
     Ok(made)
-}
-
 }
 
 /// Keeps the two ends of a path that ends where it begins apart, so that the connector is drawn with its arrowhead: the end and the point before it move a hair along the side they meet

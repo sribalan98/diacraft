@@ -1,6 +1,16 @@
+//! The stencils open in a session: the built-in ones that are (a drawing made from a template opens the ones that kind needs) and the stencil files, in the order they were opened.
+
+use std::sync::Arc;
+
+use crate::stencil::bundled_rows;
+
+use super::{Awaited, ModelCost, OpenedStencil};
 
 /// The most stencils open at once: each holds its file's whole model, or its file's bytes.
 pub const MAX_OPEN_STENCILS: usize = 16;
+
+/// What the opened stencils together may hold of what the reader limits for one file (`diacraft_vsdx::Limits`): its 512 MiB of XML parsed, 12
+/// million items kept and 512 MiB of pictures (12 million items are some 2.4 GB of model and trees at their dearest). **A file's size says nothing of its model**: a file of a few hundred kilobytes may inflate to its
 /// 512 MiB of XML, so sixteen of them would hold sixteen times the largest model `file.open` takes. Each stencil is charged what the reader
 /// reports it took (`Stats::xml_bytes`, `items`, `media_bytes`), and the sum of all of them stays within one file's limits.
 pub const MAX_OPEN_XML_BYTES: u64 = diacraft_vsdx::MAX_XML_BYTES;
@@ -13,9 +23,13 @@ pub const MAX_OPEN_MEDIA_BYTES: u64 = diacraft_vsdx::MAX_MEDIA_BYTES;
 /// stencil files, in the order they were opened. Cheap to clone: a command that fails puts the list back as it was.
 #[derive(Clone, Debug)]
 pub struct OpenedStencils {
+    pub(super) items: Vec<Arc<OpenedStencil>>,
     /// The bundled stencils that were read for one of their shapes and are not open ([`OpenedStencils::keep_aside`]): at most one of each of the program's own.
     aside: Vec<Arc<OpenedStencil>>,
     /// The number the next stencil's id has. Ids are not given again in a session.
+    pub(super) next: u32,
+    /// The number the last new stencil's title has (Stencil1, Stencil2, ...). A title is not given again in a session.
+    pub(super) titled: u32,
     /// The built-in stencils that are open, in the order the Shapes window lists them, **the bundled ones among them** (they are built in, and each of them has a
     /// stencil of its own in `items`). A new session has the built-in stencils open by default, in the order of the catalogue; a template names the ones it opens (`template/`),
     /// `stencil.open {id}` opens one more by hand and `stencil.close {id}` closes one.
@@ -105,6 +119,8 @@ impl OpenedStencils {
 
     /// Opens the built-in stencil `id` (at the end of the list) → `Some(true)`; `Some(false)` if it is open already; `None` if no built-in stencil has
     /// that id (in any case).
+    pub(crate) fn open_builtin(&mut self, id: &str) -> Option<bool> {
+        let id = crate::stencil::find_stencil(id)?.id;
         if self.builtins.contains(&id) {
             return Some(false);
         }
@@ -113,6 +129,11 @@ impl OpenedStencils {
     }
 
     /// The built-in stencils that are open become exactly `ids`, in that order: an id twice or that no built-in stencil has is left out, and so is the id of a bundled stencil that
+    /// has not been read ([`OpenedStencils::try_add`]). A bundled stencil that is not among `ids` is closed.
+    pub(crate) fn set_builtins(&mut self, ids: &[&str]) {
+        let mut next: Vec<&'static str> = Vec::with_capacity(ids.len().min(crate::stencil::stencils().len() + bundled_rows::rows().len()));
+        for id in ids {
+            let found = crate::stencil::find_stencil(id)
                 .map(|s| s.id)
                 .or_else(|| bundled_rows::find(id).map(|row| row.id).filter(|row| self.bundled_open(row).is_some()));
             if let Some(found) = found
@@ -129,6 +150,7 @@ impl OpenedStencils {
 
     /// The built-in stencils that are open by default are open, in the order of the catalogue: what a new drawing, a drawing read from a file and a new session have. A bundled
     /// stencil is none of them and is closed.
+    pub(crate) fn reset_builtins(&mut self) {
         self.items.retain(|s| s.bundled.is_none());
         self.aside.clear();
         self.builtins = all_builtin_ids();
@@ -267,12 +289,35 @@ impl OpenedStencils {
         }
     }
 
+    /// Adds `stencil` (its id came from [`OpenedStencils::next_id`]) where there is room: [`OpenedStencils::room_for_one`], then, where `cost` is given, [`OpenedStencils::fits`].
+    /// A stencil of the program's own table (`OpenedStencil::into_bundled`) stands at the end of the built-in stencils; one of them that is open is answered as it is, and nothing is
+    /// checked. A refusal changes nothing.
+    ///
+    /// # Errors
+    /// [`AddError::TooMany`] where as many stencils are open as may be, [`AddError::TooMuch`] where `cost` does not fit beside the open ones.
+    pub fn try_add(&mut self, stencil: OpenedStencil, cost: Option<&ModelCost>) -> Result<Arc<OpenedStencil>, AddError> {
+        if let Some(open) = stencil.bundled.and_then(|row| self.bundled_open(row.id)) {
+            return Ok(Arc::clone(open));
+        }
+        self.room_for_one()?;
+        if let Some(cost) = cost {
+            self.fits(cost)?;
+        }
+        Ok(self.add(stencil))
+    }
+
+    /// Puts `stencil` at the end of the list, unchecked ([`OpenedStencils::try_add`] checks).
+    fn add(&mut self, stencil: OpenedStencil) -> Arc<OpenedStencil> {
+        if let Some(row) = stencil.bundled {
+            self.list_bundled(row.id);
+        }
         let stencil = Arc::new(stencil);
         self.items.push(Arc::clone(&stencil));
         stencil
     }
 
     /// Closes the stencil file with this id, or the bundled stencil; whether there was one.
+    pub(crate) fn close(&mut self, id: &str) -> bool {
         let before = self.items.len();
         if let Some(row) = self.items.iter().find(|s| s.id == id).and_then(|s| s.bundled) {
             self.builtins.retain(|open| *open != row.id);
@@ -282,6 +327,7 @@ impl OpenedStencils {
     }
 
     /// Closes the built-in stencil `id` (it is open again after [`OpenedStencils::open_builtin`], at the end of the list); whether it was open.
+    pub(crate) fn close_builtin(&mut self, id: &str) -> bool {
         let before = self.builtins.len();
         self.builtins.retain(|open| *open != id);
         self.builtins.len() != before
@@ -301,5 +347,12 @@ impl Default for OpenedStencils {
         }
     }
 }
+
 /// The ids of the built-in stencils a new session has open, in the order of the catalogue: the shipped ones that are open by default.
 fn all_builtin_ids() -> Vec<&'static str> {
+    crate::stencil::default_open_ids()
+}
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/store/opened/opened_stencils/tests.rs"]
+mod tests;

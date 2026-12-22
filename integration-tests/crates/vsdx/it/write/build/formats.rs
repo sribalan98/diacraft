@@ -39,6 +39,8 @@ const PRINTED: &str = "2031-05-09T04:05:06Z";
 /// A part name that holds a person's words, in characters a part name may hold unescaped: not package structure (`part_label` calls it by its role).
 const WORDS: &str = "Secret(story)~";
 
+const SIG_REL_FOR_WORDS: &str = "http://schemas.microsoft.com/office/2006/relationships/vbaProjectSignature";
+
 /// The `Default` and `Override` rows of a package, as sorted (key, content type) pairs.
 type TypeRows = (Vec<(String, String)>, Vec<(String, String)>);
 
@@ -78,7 +80,7 @@ fn types_of(bytes: &[u8]) -> TypeRows {
 
 // ------------------------------------------------------------------------------------------------------------------------ the inputs
 
-/// A package of the variant `ext`: drawings and templates have a page with a shape and a part; a stencil has one page row with no part
+/// A package of the variant `ext`: drawings and templates have a page with a shape and a part; a stencil has one page row with no part.
 /// All have two masters, a thumbnail, an unknown part, a solution of another writer and an image.
 fn package(ext: &str) -> Vec<u8> {
     let v = variant(ext);
@@ -648,7 +650,7 @@ fn an_index_that_is_not_the_one_it_was_reached_as_is_kept_as_bytes_by_a_save_wit
     // like that must not read them either, and the part stays.
     let masters = r#"<Foreign xmlns="urn:example"/>"#;
     let pkg = VsdxBuilder::new().page(PageSpec::new(1, "A")).master(MasterSpec::new(1, "M")).pkg();
-    let mut items = crate::round_trip::flat(&pkg);
+    let mut items = crate::write::patch::round_trip::flat(&pkg);
     for (name, bytes) in &mut items {
         match name.as_str() {
             "visio/masters/masters.xml" => *bytes = masters.as_bytes().to_vec(),
@@ -656,7 +658,7 @@ fn an_index_that_is_not_the_one_it_was_reached_as_is_kept_as_bytes_by_a_save_wit
             _ => {}
         }
     }
-    let original = crate::round_trip::zipped(&items);
+    let original = crate::write::patch::round_trip::zipped(&items);
     let (doc, _) = read_ok(&original);
     let written = save(&original, &doc, None, &options()).unwrap();
     assert_eq!(parts(&written.bytes).get("/visio/masters/masters.xml").map(Vec::as_slice), Some(masters.as_bytes()));
@@ -784,7 +786,7 @@ fn renamed(bytes: &[u8], from: &str, to: &str) -> Vec<u8> {
             *content = text.replace(from.trim_start_matches('/'), to.trim_start_matches('/')).into_bytes();
         }
     }
-    crate::round_trip::zipped(&items)
+    crate::write::patch::round_trip::zipped(&items)
 }
 
 /// `[Content_Types].xml` of an archive, as text bytes.
@@ -862,8 +864,6 @@ fn a_part_name_that_holds_words_is_never_in_the_warning_about_dropped_macros() {
     let said = told(&save(&original, &doc, None, &WriteOptions { variant: Some(variant("vsdx")), drop_macros: true, ..options() }));
     assert!(said.contains("/visio/vbaProject.bin and 1 more") && !said.contains("Secret"), "{said}");
 }
-
-const SIG_REL_FOR_WORDS: &str = "http://schemas.microsoft.com/office/2006/relationships/vbaProjectSignature";
 
 #[test]
 fn a_part_name_that_holds_words_is_never_in_the_words_of_a_write_error() {

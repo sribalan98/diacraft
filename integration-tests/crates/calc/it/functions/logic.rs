@@ -1,7 +1,12 @@
+//! Every vector of the batch, as data.
+
+use diacraft_calc::CellError;
 use diacraft_doc::RowKey;
 use diacraft_testkit::build::ShapeBuilder;
 
 use crate::{E, check_table, check_table_on, eval_on, mismatch};
+
+const TABLE: &str = include_str!("logic.tsv");
 
 /// `Scratch.A1` holds 2 and its formula now fails with `#DIV/0!`; `Scratch.B1` holds `Scratch.A1*5` and 10.
 fn failing_cell(s: ShapeBuilder) -> ShapeBuilder {
@@ -13,6 +18,40 @@ fn with_height_and_pin(height: &str, pin: &str) -> impl Fn(ShapeBuilder) -> Shap
     move |s| s.cell("Height", &height).cell("PinX", &pin)
 }
 
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn vectors(case: &str) -> Vec<(&'static str, &'static str, E)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "n" => E::N(r.f64("number")),
+                "u" => E::U(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap()),
+                "b" => E::B(r.bool("text")),
+                "t" => E::T(leak(r.get("text"))),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                other => panic!("logic.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
+}
+
+fn flags(case: &str) -> Vec<(&'static str, bool, bool, bool, bool)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| (leak(r.get("formula")), r.bool("iserror"), r.bool("iserr"), r.bool("iserrna"), r.bool("iserrvalue")))
+        .collect()
+}
+
+#[test]
+fn all_vectors() {
+    check_table(&vectors("all_vectors"));
 }
 
 #[test]
@@ -23,6 +62,7 @@ fn all_a_string_naming_a_cell_is_read_as_a_formula() {
 
 #[test]
 fn all_the_tests_see_the_error_of_a_bare_reference_and_arithmetic_does_not() {
+    let rows = vectors("failing_reference_rows");
     // The last row names a cell that does not exist, so it is a lost reference and not the failing one.
     check_table_on(failing_cell, &rows[..8]);
 }
@@ -45,6 +85,7 @@ fn and_or_not() {
     );
     check_table_on(with_height_and_pin("2", "3"), &[("AND", "AND(Height > 1, PinX > 1)", E::B(true))]);
     check_table_on(with_height_and_pin("0.5", "0.5"), &[("OR", "OR(Height > 1,PinX > 1)", E::B(false))]);
+    check_table(&vectors("and_or_not"));
     check_table_on(|s| s.cell_u("Height", "2", "IN"), &[("NOT", "NOT(Height > 0.75 in)", E::B(false))]);
     check_table_on(|s| s.cell_u("Height", "0.75", "IN"), &[("NOT", "NOT(Height > 0.75 in)", E::B(true))]);
 }
@@ -53,6 +94,7 @@ fn and_or_not() {
 fn if_vectors() {
     check_table_on(|s| s.cell_u("Height", "2", "IN"), &[("IF", "IF(Height > 1.25 in,5,7)", E::N(5.0))]);
     check_table_on(|s| s.cell_u("Height", "1.25", "IN"), &[("IF", "IF(Height > 1.25 in,5,7)", E::N(7.0))]);
+    check_table(&vectors("if_vectors"));
 }
 
 #[test]
@@ -72,11 +114,18 @@ fn if_setf_writes_nothing_while_a_cell_is_evaluated() {
 
 #[test]
 fn iferror_vectors() {
+    check_table(&vectors("iferror_vectors"));
+}
+
+#[test]
+fn the_error_tests() {
+    check_table(&vectors("the_error_tests"));
 }
 
 #[test]
 fn iserror_table_over_every_class() {
     // The table, row by row: (error as a formula, ISERROR, ISERR, ISERRNA, ISERRVALUE).
+    let rows = flags("iserror_classes");
     for (f, iserror, iserr, iserrna, iserrvalue) in rows {
         for (name, expected) in [("ISERROR", iserror), ("ISERR", iserr), ("ISERRNA", iserrna), ("ISERRVALUE", iserrvalue)] {
             let v = crate::eval(&format!("{name}({f})"));
@@ -87,11 +136,13 @@ fn iserror_table_over_every_class() {
 
 #[test]
 fn iserrvalue_with_a_cell_given_a_word_and_na_ref() {
+    check_table(&vectors("iserrvalue_with_a_cell_given_a_word_and_na_ref"));
 }
 
 #[test]
 fn a_reference_to_a_row_that_is_not_there_is_ref() {
     // And cells-sheets: project rule `#REF!`, and a test of it says so.
+    check_table(&vectors("a_reference_to_a_row_that_is_not_there_is_ref"));
 }
 
 #[test]
@@ -118,3 +169,5 @@ fn a_boolean_result_is_a_boolean_for_the_file() {
 #[test]
 fn a_string_that_is_not_a_formula_reads_false() {
     // A string that cannot be read is FALSE, one that does not even parse included.
+    check_table(&vectors("a_string_that_is_not_a_formula_reads_false"));
+}

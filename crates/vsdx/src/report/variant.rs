@@ -1,3 +1,13 @@
+//! One of the six variants: a kind, with or without macros allowed.
+
+const VARIANTS: [(Kind, bool, &str, &str); 6] = [
+    (Kind::Drawing, false, "vsdx", "application/vnd.ms-visio.drawing.main+xml"), // brand-ok: a content type the format defines
+    (Kind::Drawing, true, "vsdm", "application/vnd.ms-visio.drawing.macroEnabled.main+xml"), // brand-ok: a content type the format defines
+    (Kind::Stencil, false, "vssx", "application/vnd.ms-visio.stencil.main+xml"), // brand-ok: a content type the format defines
+    (Kind::Stencil, true, "vssm", "application/vnd.ms-visio.stencil.macroEnabled.main+xml"), // brand-ok: a content type the format defines
+    (Kind::Template, false, "vstx", "application/vnd.ms-visio.template.main+xml"), // brand-ok: a content type the format defines
+    (Kind::Template, true, "vstm", "application/vnd.ms-visio.template.macroEnabled.main+xml"), // brand-ok: a content type the format defines
+];
 
 /// One of the six variants: a kind, with or without macros allowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,17 +23,21 @@ pub enum Kind {
     Stencil,
     Template,
 }
+
 impl Variant {
     /// The variant a document part's content type names, or `None` for any other.
     pub fn from_content_type(content_type: &str) -> Option<Variant> {
+        VARIANTS.iter().find(|row| row.3 == content_type).map(|row| Variant { kind: row.0, macro_enabled: row.1 })
     }
 
     /// The content type of the document part of this variant: the inverse of [`Variant::from_content_type`].
     pub fn content_type(self) -> &'static str {
+        VARIANTS.iter().find(|row| row.0 == self.kind && row.1 == self.macro_enabled).map_or("", |row| row.3)
     }
 
     /// The file extension of the variant, without its dot: `vsdx`, `vsdm`, `vssx`, `vssm`, `vstx`, `vstm`.
     pub fn extension(self) -> &'static str {
+        VARIANTS.iter().find(|row| row.0 == self.kind && row.1 == self.macro_enabled).map_or("", |row| row.2)
     }
 
     /// The variant an extension names (any ASCII case, no dot), or `None`.
@@ -54,4 +68,3 @@ impl Variant {
         }
     }
 }
-

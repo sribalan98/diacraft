@@ -1,3 +1,11 @@
+//! The pictures of a scene as JSON: one entry for each file, by id.
+
+use serde::ser::{Serialize, SerializeMap, Serializer};
+
+use super::File;
+use crate::write::Scene;
+
+pub(super) struct Pictures<'a>(pub(super) &'a Scene);
 impl Serialize for Pictures<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         struct One<'a>(&'a File, i64);

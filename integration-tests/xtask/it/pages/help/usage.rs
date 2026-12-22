@@ -61,6 +61,15 @@ fn ci_checks_the_stencil_index_and_the_usage_names_the_command_that_writes_it() 
     assert!(stencils.contains("crates/engine/stencil-index") && stencils.contains("merge conflict"), "{stencils}");
 }
 
+/// The command tables of `docs/commands/` are held to the source by `ci`, and the usage says what writes them.
+#[test]
+fn ci_checks_the_command_tables_and_the_usage_names_the_command_that_writes_them() {
+    let text = usage();
+    assert!(entry(&text, "ci").contains("commands --check"), "ci does not check the command tables: {text}");
+    let commands = entry(&text, "commands --write");
+    assert!(commands.contains("docs/commands/") && commands.contains("groups.tsv") && commands.contains("--check"), "{commands}");
+}
+
 /// The committed pictures of the templates are held to their recipes by `ci`, and the usage says what writes them and the cap.
 #[test]
 fn ci_checks_the_templates_pictures_and_the_usage_names_the_command_that_writes_them() {

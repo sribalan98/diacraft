@@ -1,3 +1,8 @@
+//! A parsed metafile.
+
+use std::sync::Arc;
+
+use super::{Path, Report, Seg};
 
 /// How a line ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

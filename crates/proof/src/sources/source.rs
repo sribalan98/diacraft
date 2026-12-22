@@ -1,3 +1,7 @@
+//! Where a ready dictionary comes from.
+
+use std::path::{Path, PathBuf};
+
 /// Where a ready dictionary comes from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
@@ -22,3 +26,5 @@ impl Source {
             Source::Person(file) | Source::Shipped(file) | Source::System(file) => Some(file),
             Source::Registered | Source::Embedded | Source::WordList => None,
         }
+    }
+}

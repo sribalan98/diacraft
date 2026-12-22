@@ -1,7 +1,10 @@
+//! The kinds of items this build writes and reads.
+
 /// The kinds of items this build writes and reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     Document,
+    /// The parts and custom properties of the other formats: bytes and fields that sit beside nothing the file says, so the item has no stamp (an item with no
     /// stamp is not judged).
     Parts,
     Page,
@@ -72,4 +75,3 @@ impl Kind {
         }
     }
 }
-

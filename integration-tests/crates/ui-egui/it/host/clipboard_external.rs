@@ -8,7 +8,7 @@ use egui::{Event, Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::clipboard_shapes::{Shared, blank, copy_all, drawing, key_event, paste, released, select, send, settle, shapes, window};
+use crate::edit::clipboard::clipboard_shapes::{Shared, blank, copy_all, drawing, key_event, paste, released, select, send, settle, shapes, window};
 use crate::support::{Rest, Window, run_command};
 
 const PNG: &str = "image/png";
@@ -211,7 +211,7 @@ fn a_paste_waiting_for_the_clipboard_blocks_nothing_and_every_press_pastes_when_
     settle(&mut w);
     assert_eq!(shapes(&w), 2);
     let ids: Vec<u32> = document(&w).page(1).unwrap().shapes.iter().map(|s| s.id).collect();
-    let step = crate::clipboard::page_step(&w);
+    let step = crate::edit::clipboard::clipboard::page_step(&w);
     assert!((cell(&w, ids[1], "PinX") - cell(&w, ids[0], "PinX") - step).abs() < 1e-9, "the second a step on");
     assert_eq!(w.state().selection(), [ids[1]]);
     run_command(&mut w, "edit.undo", Value::Null);
@@ -272,7 +272,7 @@ fn the_pictures_a_diacraft_copy_offers_paste_back_as_pictures_where_the_shapes_a
 }
 
 /// A file saved to a folder of the test's own.
-fn saved_drawing(name: &str) -> std::path::PathBuf {
+pub(crate) fn saved_drawing(name: &str) -> std::path::PathBuf {
     let path = std::env::temp_dir().join(format!("diacraft-ui-{name}-{}.diacraft", std::process::id()));
     let mut s = Session::new();
     s.execute("file.new", &json!({})).unwrap();
@@ -306,7 +306,7 @@ fn a_drawing_among_pasted_files_is_offered_and_opened_only_when_asked() {
     std::fs::remove_file(&path).unwrap();
 }
 
-/// An SVG that cannot become shapes gives way to the picture beside it, which is pasted as a picture; with no other
+/// N13: an SVG that cannot become shapes gives way to the picture beside it, which is pasted as a picture; with no other
 /// format there, it is refused in words and nothing changes. Bytes that are no SVG leave the picture too.
 #[test]
 fn an_svg_that_cannot_become_shapes_gives_way_to_the_picture_beside_it() {

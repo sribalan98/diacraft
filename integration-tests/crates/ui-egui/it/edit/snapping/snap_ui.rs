@@ -19,9 +19,9 @@ use diacraft_ui_egui::work;
 use egui::{Key, Modifiers, Pos2, vec2};
 use serde_json::json;
 
-use crate::editing::{at, click_at, edit_window, hold, key, type_text};
-use crate::fixture;
-use crate::guides::{add_guide, bounds, held_to, near, page_id, press_and_drag};
+use crate::edit::guides::guides::{add_guide, bounds, held_to, near, page_id, press_and_drag};
+use crate::edit::text::editing::{at, click_at, edit_window, hold, key, type_text};
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, button, fast_window, move_to, run_command};
 
 /// What dragging a tile onto the page showed and made: the ghost's rectangle on the screen and its place on the page (inches), and the box of the shape the release made, on the
@@ -477,7 +477,7 @@ fn a_drop_by_a_connection_point_lands_where_its_ghost_showed() {
             "{master}: the ghost is pulled to the point: {ghost:?} from {centre:?}"
         );
         release(&mut w, to);
-        let ids = crate::editing::shape_ids(&w);
+        let ids = crate::edit::text::editing::shape_ids(&w);
         let made = *ids.last().unwrap();
         let placed = bounds(&w, made);
         let middle = ((placed.0 + placed.2) / 2.0, (placed.1 + placed.3) / 2.0);
@@ -507,7 +507,7 @@ fn a_drop_on_a_page_at_another_scale_lands_where_its_ghost_showed() {
     let ghost = w.state().tile_preview().expect("the ghost is over the page");
     assert!(near(ghost.0, 4.0, 1e-4) && near(ghost.1, 4.75, 1e-4), "the ghost's top is on the target's top: {ghost:?}");
     release(&mut w, to);
-    let made = *crate::editing::shape_ids(&w).last().unwrap();
+    let made = *crate::edit::text::editing::shape_ids(&w).last().unwrap();
     let placed = bounds(&w, made);
     assert!(near(placed.3 - placed.1, 0.5, 1e-9), "the new shape is half the size on paper: {placed:?}");
     let middle = ((placed.0 + placed.2) / 2.0, (placed.1 + placed.3) / 2.0);
@@ -535,12 +535,12 @@ fn drag_tile(w: &mut Window, tile: &str, to: (f64, f64)) -> Pos2 {
 
 /// Drags the tile `tile` to the page place (5, 6), reads the ghost with the button still down, lets go, and reads the shape the drop made.
 fn drag_and_drop(w: &mut Window, tile: &str) -> Dragged {
-    let before = crate::editing::shape_ids(w);
+    let before = crate::edit::text::editing::shape_ids(w);
     let to = drag_tile(w, tile, (5.0, 6.0));
     let ghost = w.state().tile_ghost_rect().expect("the ghost is drawn");
     let at_ghost = w.state().tile_preview().expect("the ghost is over the page");
     release(w, to);
-    let made = *crate::editing::shape_ids(w).iter().find(|i| !before.contains(i)).expect("dropped");
+    let made = *crate::edit::text::editing::shape_ids(w).iter().find(|i| !before.contains(i)).expect("dropped");
     let placed = bounds(w, made);
     // The box the drop made, on the screen: its top left and its bottom right.
     let made = egui::Rect::from_min_max(at(w, placed.0, placed.3), at(w, placed.2, placed.1));
@@ -549,7 +549,7 @@ fn drag_and_drop(w: &mut Window, tile: &str) -> Dragged {
 
 /// U49, the ghost of a master that follows its text: the ghost drawn while dragging a UML class is the box its drop makes, on a page drawn at `k` to 1. A class is a
 /// group of compartments whose height follows their text: beyond the range of eight of the page's scale (100 to 1) the drop keeps the master's size on paper, 2.5 inches wide and 1.03125 tall
-/// (the compartments' least heights follow the page's drop scale, where they were constants a drop does not scale and left the class shorter than the master); within it
+/// (The compartments' least heights follow the page's drop scale, where they were constants a drop does not scale and left the class shorter than the master); within it
 /// (1 or 2 to 1) it is the master's drawing size over `k`. The ghost, the snap box it was pulled by and the shape the release makes are one box: the ghost's corners are the made shape's,
 /// to a tenth of a point, and its middle is the release's.
 fn the_ghost_of_a_class_is_the_box_its_drop_makes(k: f64) {
@@ -599,7 +599,9 @@ fn the_ghost_of_a_class_is_the_box_its_drop_makes_at_100_to_1() {
 fn the_ghost_of_a_stencil_file_master_is_the_box_its_drop_makes_beyond_the_range_of_eight() {
     let dir = TempDir::new("pointed-ghost");
     let path = fixture::write(dir.path(), "Pointed.vssx", &pointed_stencil());
-    let mut w = crate::editing::edit_window_with([1280.0, 900.0], |app| app.with_stencil_picker(crate::stencil_files::picker(path.clone())));
+    let mut w = crate::edit::text::editing::edit_window_with([1280.0, 900.0], |app| {
+        app.with_stencil_picker(crate::stencils::stencil_files::picker(path.clone()))
+    });
     no_grid(&mut w);
     let page = page_id(&w);
     run_command(&mut w, "page.scale", json!({"page": page, "paper": 1.0, "drawing": 100.0}));
@@ -691,7 +693,7 @@ fn the_rotation_handle_comes_to_another_shapes_angle_and_the_preview_is_the_rele
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------- 9. the page read off the interface thread
+// ------------------------------------------------------------------------------------------------------------------------ 9. the page read off the interface thread
 
 /// A window on the drawing `bytes` (read from a file in `dir`) at 100%, whose reader of pages has a thread of its own that waits for `hook` before it works.
 fn gated_window(dir: &TempDir, bytes: &[u8], hook: diacraft_ui_egui::snap_reader::Hook) -> Window {
@@ -898,7 +900,7 @@ fn a_guide_along_no_axis_is_drawn_and_a_turned_shape_snaps_its_own_side_to_it() 
     assert!(held_to(&w, guide).is_empty(), "a snap to a slanted guide holds nothing");
 }
 
-// ---------------------------------------------------------------------------------------------------------------- a change under a millionth is sent
+// -------------------------------------------------------------------------------------------------------------------------------- a change under a millionth is sent
 
 /// A shape B whose box is 2 inches wide with its right side 5e-7 inch off A's: the target of the three tests below, which land a drag a hair from where it began.
 fn hair_apart_target(w: &mut Window) -> u32 {
@@ -973,7 +975,7 @@ fn a_turn_that_lands_a_hair_from_where_it_began_is_sent_and_is_the_preview() {
     assert!(near(degrees_of(&w, id), turned, 1e-9), "the release is the preview: {} {turned}", degrees_of(&w, id));
 }
 
-// ---------------------------------------------------------------------------------------------------------------- the angle mark is drawn at the pin
+// -------------------------------------------------------------------------------------------------------------------------------- the angle mark is drawn at the pin
 
 /// The angle mark of a turn is at the pin, which the shape turns about, and not at the middle of its box: the shape's pin is moved to the top left of its box, and the preview's
 /// mark, `shape.rotate`'s answer and `snap.at`'s all say the pin.
@@ -1005,7 +1007,7 @@ fn the_angle_mark_of_a_turn_is_at_the_pin_and_not_the_middle_of_the_box() {
     assert!(near(sent["pivot"][0].as_f64().unwrap(), pin.0, 1e-6) && near(sent["pivot"][1].as_f64().unwrap(), pin.1, 1e-6), "{sent}");
 }
 
-// ---------------------------------------------------------------------------------------------------------------- the Text tool's drag matches sizes
+// -------------------------------------------------------------------------------------------------------------------------------- the Text tool's drag matches sizes
 
 /// A shape A 2 inches wide, from (3.4, 2) to (5.4, 3.5).
 fn wide_shape(w: &mut Window) -> u32 {
@@ -1042,8 +1044,8 @@ fn the_text_tools_drag_stops_at_the_width_of_a_shape_in_view_and_the_box_made_is
     button(&mut w, to, false);
     w.rest();
     type_text(&mut w, "Wide");
-    key(&mut w, Key::Enter, crate::saving::ctrl());
-    let made = *crate::editing::shape_ids(&w).iter().find(|i| **i != a).expect("the text box was made");
+    key(&mut w, Key::Enter, crate::files::saving::ctrl());
+    let made = *crate::edit::text::editing::shape_ids(&w).iter().find(|i| **i != a).expect("the text box was made");
     let b = bounds(&w, made);
     assert!(near(b.0, 6.0, 1e-6) && near(b.1, 2.0, 1e-6) && near(b.2, 8.0, 1e-6) && near(b.3, 2.5, 1e-6), "the box made is the box shown: {b:?}");
 }
@@ -1072,8 +1074,8 @@ fn the_text_tools_drag_the_other_way_moves_the_left_and_the_bottom_side() {
     button(&mut w, to, false);
     w.rest();
     type_text(&mut w, "Back");
-    key(&mut w, Key::Enter, crate::saving::ctrl());
-    let made = *crate::editing::shape_ids(&w).iter().find(|i| **i != a).expect("the text box was made");
+    key(&mut w, Key::Enter, crate::files::saving::ctrl());
+    let made = *crate::edit::text::editing::shape_ids(&w).iter().find(|i| **i != a).expect("the text box was made");
     let b = bounds(&w, made);
     assert!(near(b.0, 6.0, 1e-6) && near(b.1, 2.0, 1e-6) && near(b.2, 8.0, 1e-6) && near(b.3, 2.5, 1e-6), "the box made is the box shown: {b:?}");
 }
@@ -1105,7 +1107,7 @@ fn the_text_tools_drag_matches_no_width_under_alt_or_when_no_shape_is_that_wide(
     key(&mut w, Key::Escape, Modifiers::NONE);
 }
 
-// ---------------------------------------------------------------------------------------------------------------- the drop preview with a stencil file's master
+// -------------------------------------------------------------------------------------------------------------------------------- the drop preview with a stencil file's master
 
 /// A stencil of one master "Pointed", 2 by 1 with one connection point 0.6 inch from its left and 0.9 from its bottom: where no corner and no middle of its box is.
 fn pointed_stencil() -> Vec<u8> {
@@ -1129,13 +1131,15 @@ fn pointed_stencil() -> Vec<u8> {
 fn a_stencil_file_master_dropped_by_a_point_off_its_places_lands_where_its_ghost_showed() {
     let dir = TempDir::new("pointed");
     let path = fixture::write(dir.path(), "Pointed.vssx", &pointed_stencil());
-    let mut w = crate::editing::edit_window_with([1280.0, 900.0], |app| app.with_stencil_picker(crate::stencil_files::picker(path.clone())));
+    let mut w = crate::edit::text::editing::edit_window_with([1280.0, 900.0], |app| {
+        app.with_stencil_picker(crate::stencils::stencil_files::picker(path.clone()))
+    });
     no_grid(&mut w);
     drop_at(&mut w, "rectangle", 7.0, 4.0);
     w.state_mut().execute("shapes.openStencil", &json!({})).unwrap();
     w.rest();
     let tile = w.state().element("shapes.tile.Pointed").expect("the file's master has a tile").rect.center();
-    let before = crate::editing::shape_ids(&w);
+    let before = crate::edit::text::editing::shape_ids(&w);
     let centre = (6.25 + 0.4 + 0.03, 4.0 - 0.4 - 0.02);
     let to = at_p(&w, centre);
     move_to(&mut w, tile);
@@ -1149,13 +1153,13 @@ fn a_stencil_file_master_dropped_by_a_point_off_its_places_lands_where_its_ghost
         "the ghost is pulled by the master's own point: {ghost:?} from {centre:?}"
     );
     release(&mut w, to);
-    let made = *crate::editing::shape_ids(&w).iter().find(|i| !before.contains(i)).expect("dropped");
+    let made = *crate::edit::text::editing::shape_ids(&w).iter().find(|i| !before.contains(i)).expect("dropped");
     let placed = bounds(&w, made);
     let middle = ((placed.0 + placed.2) / 2.0, (placed.1 + placed.3) / 2.0);
     assert!(near(middle.0, ghost.0, 1e-9) && near(middle.1, ghost.1, 1e-9), "the release is the ghost: {ghost:?} {placed:?}");
 }
 
-/// V21 (census): while a title block's page-sized Frame is held over a blank metric page, its ghost is a square 4 in (101.6 mm) on paper at the page's
+/// While a title block's page-sized Frame is held over a blank metric page, its ghost is a square 4 in (101.6 mm) on paper at the page's
 /// zoom, centred on the pointer and not snapped, also while it is over the Shapes window. Let go, one Frame of 210 by 297 mm stands on the page's middle wherever the pointer was
 /// Selected.
 #[test]
@@ -1165,7 +1169,7 @@ fn the_ghost_of_a_page_sized_frame_is_a_four_inch_square_and_its_drop_fills_the_
     w.rest();
     run_command(&mut w, "view.zoom", json!({"percent": 50}));
     show_stencil(&mut w, "title-blocks");
-    let before = crate::editing::shape_ids(&w);
+    let before = crate::edit::text::editing::shape_ids(&w);
     // Off the grid: a ghost the grid pulled would not be under the pointer.
     let pointer = (3.07, 4.13);
     let to = drag_tile(&mut w, "shapes.tile.Frame", pointer);
@@ -1175,7 +1179,7 @@ fn the_ghost_of_a_page_sized_frame_is_a_four_inch_square_and_its_drop_fills_the_
     assert!((ghost.center() - to).length() < 0.5, "centred on the pointer: {:?} against {to:?}", ghost.center());
     // What is drawn is that square itself, in the ghost's tint, and inside it the master's own figure (`autoconnect_page_sized.rs`).
     let tint = diacraft_ui_egui::theme::Tokens::light().edit_fill;
-    let drawn = crate::selection_look::painted(&w)
+    let drawn = crate::edit::select_look::selection_look::painted(&w)
         .into_iter()
         .any(|s| matches!(s, egui::Shape::Rect(r) if r.fill == tint && (r.rect.size() - ghost.size()).abs().max_elem() < 0.1));
     assert!(drawn, "a square of the ghost's size is painted");
@@ -1188,8 +1192,8 @@ fn the_ghost_of_a_page_sized_frame_is_a_four_inch_square_and_its_drop_fills_the_
     assert!((over_pane.size() - egui::Vec2::splat(side)).abs().max_elem() < 0.1, "{:?}", over_pane.size());
     move_to(&mut w, to);
     release(&mut w, to);
-    let made = *crate::editing::shape_ids(&w).iter().find(|i| !before.contains(i)).expect("dropped");
-    assert_eq!(crate::editing::shape_ids(&w).len(), before.len() + 1, "one Frame");
+    let made = *crate::edit::text::editing::shape_ids(&w).iter().find(|i| !before.contains(i)).expect("dropped");
+    assert_eq!(crate::edit::text::editing::shape_ids(&w).len(), before.len() + 1, "one Frame");
     assert_eq!(w.state().selection(), [made], "selected");
     let placed = bounds(&w, made);
     // The frame itself stands on the page's middle at the page's size, whatever the place of the drop.

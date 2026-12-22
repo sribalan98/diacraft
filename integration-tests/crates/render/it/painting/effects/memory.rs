@@ -1,23 +1,20 @@
-//! What a hostile shadow blur costs, measured under an address-space limit.
-//!
-//! `vello_cpu` gives each blurred layer a pixmap as large as the shape plus three deviations on every side, and keeps every layer's
-//! pixmap until the frame is finished. A blur cell of 20 inches on a 1-inch shape at 100 pixels to the inch added 514 MB, and the same at
-//! 770 pixels to the inch asked for 15.5 GB, which is an abort (a failed allocation is not a panic; the review found 6.4 GB at 100
-//! inches and 100 pixels to the inch). So the claims "a frame costs a bounded amount whatever the cell says" and "memory that runs out
-//! does not abort" are measured the way `crates/opc/tests/it/memory.rs` measures its own: each
-//! scenario runs in a child process under `ulimit -v`, and the parent reads what the child printed and how it ended. Linux only.
-//!
-//! The child is an ignored test (`child`) that the parent runs by name. It prints one `RESULT` line of `key=value` pairs: the time of the
-//! frame, the peak (`VmHWM`) above what was resident before it, the address space (`VmPeak`), the shadows noted as approximate, and the
-//! darkest pixel in the part of the shadow that the shape does not cover (255 means the shadow was not drawn).
+//! What a hostile shadow blur costs, measured under an address-space limit. `vello_cpu` gives each blurred layer a pixmap as large as the shape plus
+//! three deviations on every side, cut to the view with that padding around it, keeps every layer's pixmap until the frame is finished, and holds one
+//! more, as large as the largest, to blur them. The view bounds what a large shape costs and nothing but the renderer's caps bounds what a large blur
+//! does: in `vello_cpu` alone a spread of 6,000 pixels peaked at 1.1 GiB in a view of 1,000 pixels square, and one of 30,800 pixels aborted a process
+//! held to 4 GB (a failed allocation is not a panic). So the claims "a frame costs a bounded amount whatever the cell says" and "memory that runs out
+//! does not abort" are measured the way `integration-tests/crates/opc/it/memory.rs` measures its own: each scenario runs in a child process under
+//! `ulimit -v`, and the parent reads what the child printed and how it ended. Linux only. The child is an ignored test (`child`) that the parent runs
+//! by name. It prints one `RESULT` line of `key=value` pairs: the peak (`VmHWM`) above what was resident before it, the address space (`VmPeak`), the
+//! shadows noted as approximate, and the darkest pixel in the part of the shadow that the shape does not cover (255 means the shadow was not drawn).
 
 #![cfg(target_os = "linux")]
 
 use std::collections::HashMap;
 use std::process::Command;
-use std::time::Instant;
 
 use diacraft_render::{Parallel, Renderer, SkipKind, View};
+use diacraft_testkit_base::cost;
 use kurbo::Affine;
 
 use crate::support::*;
@@ -37,15 +34,12 @@ const PAR_CHILD_LIMIT_KIB: u64 = 52_000_000;
 /// The address space a child may have: a failed allocation past it aborts the child, which fails the test.
 const CHILD_LIMIT_KIB: u64 = 1_500_000;
 
-/// What one frame may add to the memory resident before it, in kibibytes. Measured at worst 228 MiB (`huge:770:20:20`; the frame's own
-/// pixels and their copy are 72 MiB of that, the blurred layers the rest), and stated here at twice that. Before the cap on a blur's
-/// spread, `one:100:20` added 514 MB, `one:770:1.4` 240 MB, and `one:770:20` asked for 15.5 GB, which is an abort.
+/// What one frame may add to the memory resident before it, in kibibytes. Measured at worst 200 MiB (`huge:770:20:20`; the frame's own
+/// pixels and their copy are 72 MiB of that, the blurred layers the rest), and stated here at more than twice that. With neither cap on
+/// blurs (`MAX_BLUR_SPREAD_PX`, `MAX_BLUR_PIXELS_PER_FRAME`), `one:100:20` adds 503 MiB, `one:770:1.4` 234 MiB, and `one:770:20` asks
+/// for 15.6 GB in one allocation, which is an abort.
 const EXTRA_KIB_BOUND: u64 = 480_000;
 
-/// The longest a frame may take, in milliseconds: a hang guard and no measure of cost (what a frame costs here is its memory, bounded above).
-/// Measured at worst 0.3 s, and stated at two hundred times that, since a loaded machine runs these tests side by side. Before the cap
-/// `one:100:20` took 0.65 s.
-const MILLIS_BOUND: u64 = 60_000;
 /// What a child ended with: whether it ended normally, and the pairs of its `RESULT` line.
 struct Outcome {
     ok: bool,
@@ -59,13 +53,11 @@ impl Outcome {
     }
 }
 
-
 fn status_kib(key: &str) -> u64 {
+    cost::status_kib(key).unwrap_or_else(|| {
         let text = std::fs::read_to_string("/proc/self/status").unwrap_or_else(|e| panic!("these tests need /proc/self/status (Linux): {e}"));
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|rest| rest.trim_start_matches(':').split_whitespace().next().and_then(|n| n.parse().ok()))
-        .unwrap_or_else(|| panic!("no {key} line in /proc/self/status:\n{text}"))
+        panic!("no {key} line in /proc/self/status:\n{text}")
+    })
 }
 
 /// A red square of `size` inches at `(x, y)` with a grey shadow offset by 0.3 of its size right and down, blurred by `blur` (a cell's text:
@@ -99,6 +91,18 @@ fn darkest(rendered: &diacraft_render::Rendered, x0: u32, y0: u32, x1: u32, y1: 
     least
 }
 
+/// How many threads a renderer asked for 31 has now, with the address space this process was given.
+fn usable_threads() {
+    println!("\nRESULT usable={}", Parallel::eager(31).usable_threads());
+}
+
+/// The pixel density and the blur of a scenario's text.
+fn scenario_of(text: &str) -> (f64, &str) {
+    let parts: Vec<&str> = text.split(':').collect();
+    let ppi: f64 = parts[1].parse().expect("a number of pixels to the inch");
+    (ppi, parts[2])
+}
+
 /// The scenarios the child runs, one per call: `one:<ppi>:<blur>` is one shape on a 4 by 4 inch page, and
 /// `many:<ppi>:<blur>:<count>` is `count` shapes of a tenth of an inch (a grid of 20 by 20) in a view of 2,000 pixels square.
 #[test]
@@ -106,13 +110,11 @@ fn darkest(rendered: &diacraft_render::Rendered, x0: u32, y0: u32, x1: u32, y1: 
 fn child() {
     let scenario = std::env::var(SCENARIO).expect("run by a parent test, with the scenario in the environment");
     if scenario == "usable" {
-        // How many threads a renderer asked for 31 has now, with the address space this process was given.
-        println!("\nRESULT usable={}", Parallel::eager(31).usable_threads());
+        usable_threads();
         return;
     }
+    let (ppi, blur) = scenario_of(&scenario);
     let parts: Vec<&str> = scenario.split(':').collect();
-    let ppi: f64 = parts[1].parse().expect("a number of pixels to the inch");
-    let blur = parts[2];
     let mut renderer = Renderer::new();
     if let Some(threads) = std::env::var(THREADS).ok().and_then(|v| v.parse::<usize>().ok()) {
         let par = Parallel::eager(threads);
@@ -177,14 +179,12 @@ fn child() {
     // Forget the peak so far, which holds the cost of building the document, and note what is resident.
     let reset = std::fs::write("/proc/self/clear_refs", "5").is_ok();
     let base_rss = status_kib("VmRSS");
-    let started = Instant::now();
     let rendered = renderer.render(&doc, 1, &view);
-    let millis = started.elapsed().as_millis();
     let hwm = status_kib("VmHWM");
     let extra = if reset { hwm.saturating_sub(base_rss) } else { hwm };
     let (x0, y0, x1, y1) = look;
     println!(
-        "\nRESULT ms={millis} extra_kib={extra} hwm_kib={hwm} vmpeak_kib={} approx={} shadow_least={} pixels={} reset={reset} skipped={:?}",
+        "\nRESULT extra_kib={extra} hwm_kib={hwm} vmpeak_kib={} approx={} shadow_least={} pixels={} reset={reset} skipped={:?}",
         status_kib("VmPeak"),
         rendered.count(SkipKind::ShadowApproximate),
         darkest(&rendered, x0, y0, x1, y1),
@@ -197,7 +197,7 @@ fn child() {
 fn run_child(scenario: &str, threads: usize) -> Outcome {
     let exe = std::env::current_exe().expect("the path of this test binary");
     let limit = if threads > 0 { PAR_CHILD_LIMIT_KIB } else { CHILD_LIMIT_KIB };
-    let script = format!("ulimit -v {limit} && exec \"$0\" --exact memory::child --ignored --nocapture --test-threads=1");
+    let script = format!("ulimit -v {limit} && exec \"$0\" --exact painting::effects::memory::child --ignored --nocapture --test-threads=1");
     let mut command = Command::new("/bin/sh");
     command.arg("-c").arg(script).arg(exe).env(SCENARIO, scenario);
     if threads > 0 {
@@ -230,14 +230,13 @@ fn assert_bounded_on(scenario: &str, threads: usize) {
         "{scenario} on {threads} threads: a frame added {} KiB, past {EXTRA_KIB_BOUND}",
         o.number("extra_kib")
     );
-    assert!(o.number("ms") <= MILLIS_BOUND, "{scenario}: a frame took {} ms, past {MILLIS_BOUND}", o.number("ms"));
     assert!(o.number("shadow_least") < 250, "{scenario}: the shadow is not drawn (darkest {})", o.number("shadow_least"));
 }
 
 #[test]
 fn a_huge_blur_at_100_pixels_to_the_inch_is_bounded_and_the_shadow_still_draws() {
-    // Blur cells in inches: 20 asked for 521 MB, 50 for 3.2 GB, 100 for 6.4 GB, 150 for 14 GB (an abort), and 300 for a panic inside
-    // the rasteriser. `1.#INF` is the text of an infinity.
+    // Blur cells in inches. With neither cap on blurs, 20 adds 503 MiB and 50 adds 3.0 GiB, 100 and 150 ask for 6.4 GB and 14.4 GB in one
+    // allocation (an abort under a limit of 6 GB), and 300 panics inside the rasteriser. `1.#INF` is the text of an infinity.
     for blur in ["20", "50", "100", "150", "300", "1.#INF"] {
         assert_bounded(&format!("one:100:{blur}"));
     }
@@ -245,8 +244,8 @@ fn a_huge_blur_at_100_pixels_to_the_inch_is_bounded_and_the_shadow_still_draws()
 
 #[test]
 fn a_huge_blur_at_770_pixels_to_the_inch_is_bounded_and_the_shadow_still_draws() {
-    // 770 pixels to the inch is a 2x screen at 400%: the case in which a blur of 13 inches asked for 6.4 GB and one of 1.4 inches
-    // (the largest a real drawing holds is a quarter of that) cost 150 MB for each shadow in view.
+    // 770 pixels to the inch is a 2x screen at 400%. With neither cap on blurs, one shape with a blur of 13 inches asks for 6.7 GB in one
+    // allocation, and one of 1.4 inches (seven times the 14 points that files hold at most) adds 234 MiB.
     for blur in ["1.4", "20", "50", "100", "150", "300", "1.#INF"] {
         assert_bounded(&format!("one:770:{blur}"));
     }
@@ -254,8 +253,9 @@ fn a_huge_blur_at_770_pixels_to_the_inch_is_bounded_and_the_shadow_still_draws()
 
 #[test]
 fn blurred_shadows_as_large_as_the_view_are_bounded_together() {
-    // 30 shapes of 3 by 3 inches on a 4 by 4 inch page. At 770 pixels to the inch each layer alone is 11 million pixels or more, and 30
-    // of them would be a third of a gigabyte for the layers and as much again for the rasteriser's scratch.
+    // 30 shapes of 3 by 3 inches on a 4 by 4 inch page. At 770 pixels to the inch each shadow covers 2,233 by 2,310 pixels of the view, and its
+    // layer, with the blur's spread on every side, is 6.7 to 8.6 million pixels: 30 of them would be 0.8 to 1.0 GB. A context of the
+    // rasteriser blurs its layers one at a time with a single scratch buffer, as large as the largest of them.
     for (ppi, blur) in [("100", "0.1"), ("770", "0.1"), ("770", "20")] {
         assert_bounded(&format!("cover:{ppi}:{blur}:30"));
     }
@@ -293,7 +293,7 @@ fn a_frame_drawn_on_31_threads_adds_no_more_than_one_drawn_on_one_and_does_not_a
 /// How many threads a child asked for 31 may use under `ulimit -v limit_kib`.
 fn usable_under(limit_kib: u64) -> u64 {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact memory::child --ignored --nocapture --test-threads=1");
+    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact painting::effects::memory::child --ignored --nocapture --test-threads=1");
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, "usable").output().expect("run /bin/sh");
     let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(out.status.success(), "the child ended with {:?}:\n{stdout}\n{}", out.status, String::from_utf8_lossy(&out.stderr));

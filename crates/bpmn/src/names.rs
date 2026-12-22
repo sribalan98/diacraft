@@ -2,15 +2,15 @@
 //!
 //! Every prefix has its own stack of the declarations in scope, so a look-up is one step however many there are, and the declarations themselves are capped, for an element and for the file.
 
-use std::collections::{BTreeSet, HashMap};
+mod space;
+mod survey;
+
+use std::collections::HashMap;
 
 use diacraft_container::xml::El;
 
-const MODEL: &str = "http://www.omg.org/spec/BPMN/20100524/MODEL";
-/// The namespace of `xsi:type` and `xsi:schemaLocation`, which every schema's file may use.
-const INSTANCE: &str = "http://www.w3.org/2001/XMLSchema-instance";
-
-    fn of(uri: &str) -> Space {
+pub(crate) use space::Space;
+pub(crate) use survey::Survey;
 
 /// The declarations in scope where a walk of the tree stands.
 #[derive(Default)]
@@ -61,7 +61,6 @@ fn declared(attribute: &str) -> Option<&str> {
     if attribute == "xmlns" { Some("") } else { attribute.strip_prefix("xmlns:") }
 }
 
-}
-
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/bpmn/src/names/tests.rs"]
 mod tests;

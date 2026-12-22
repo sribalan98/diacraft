@@ -1,11 +1,11 @@
-//! **The display names of the built-in stencils and masters** (ours, owner 2026-11-28): the words a person reads are written here, and in the child tables
+//! **The display names of the built-in stencils and masters** (ours): the words a person reads are written here, and in the child tables
 //! the families register (`family.rs`), and nowhere else, keyed by the stable ids that drawings, `stencil.list` and `shape.drop` use, so that a translation reads them by id.
-//! [`stencil_names`] and [`master_names`] give every table. A name is also the `Name` and `NameU` of the master a drawing is
+//! `stencil_names` and `master_names` give every table. A name is also the `Name` and `NameU` of the master a drawing is
 //! given, and one of the words `shape.drop` finds a master by: a change of it is a change of those too. Names are plain words for the figures; vendor, product, brand and coined names
 //! stay as they are.
 
 #[cfg(feature = "stencil-tables")]
-use super::family::FAMILIES;
+use crate::stencil::family::FAMILIES;
 
 /// `(stencil id, display name)` of every stencil of the first batches, shipped or not, in catalogue order.
 pub const STENCIL_NAMES: [(&str, &str); 21] = [
@@ -32,7 +32,7 @@ pub const STENCIL_NAMES: [(&str, &str); 21] = [
     ("embellishments", "Embellishments"),
 ];
 
-/// `(folder id, display name)` of every folder of More Shapes ([`super::tree`]), the categories first by id.
+/// `(folder id, display name)` of every folder of More Shapes ([`crate::stencil::tree`]), the categories first by id.
 pub const FOLDER_NAMES: [(&str, &str); 25] = [
     ("business", "Business"),
     ("drawing-aids", "Drawing Aids"),
@@ -311,12 +311,12 @@ pub fn master_names() -> impl Iterator<Item = (&'static str, &'static str)> {
 }
 
 /// The display name of the registered stencil `id` of [`STENCIL_NAMES`]; empty for an id the table lacks (a test holds every stencil to a name).
-pub(super) const fn stencil(id: &str) -> &'static str {
+pub(in crate::stencil) const fn stencil(id: &str) -> &'static str {
     in_table(&STENCIL_NAMES, id)
 }
 
 /// The display name of the More Shapes folder `id`; empty for an id the table lacks (a test holds every folder to a name).
-pub(super) const fn folder(id: &str) -> &'static str {
+pub(in crate::stencil) const fn folder(id: &str) -> &'static str {
     in_table(&FOLDER_NAMES, id)
 }
 
@@ -327,7 +327,6 @@ pub(crate) const fn master(id: &str) -> &'static str {
 
 /// The name a table gives `id`, or nothing: a constant function, so that a specification of a stencil or a master reads its name when it is compiled. A family reads its own tables with it, which
 /// costs the compiler the family's table alone.
-#[allow(dead_code, reason = "the families read their own tables with it as they land")]
 pub(crate) const fn in_table(mut table: &[(&str, &'static str)], id: &str) -> &'static str {
     while let [(key, name), rest @ ..] = table {
         if same(key.as_bytes(), id.as_bytes()) {
@@ -351,11 +350,5 @@ const fn same(mut a: &[u8], mut b: &[u8]) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use crate::stencil::{MasterSpec, line_ends, registered};
-        let masters = every_id_and_name()
-            .filter(|(id, name)| lookup(master_names(), id) != Some(*name))
-            .map(|(id, name)| format!("NAME\tmaster\t{id}\t{name}"));
-}
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/model/names/tests.rs"]
+mod tests;

@@ -1,4 +1,4 @@
-//! Which extends the owner's of 2026-11-22, "Unsaved, not undo": the boxes of View > Visual Aids that are the document's (AutoConnect,
+//! View settings are "Unsaved, not undo": the boxes of View > Visual Aids that are the document's (AutoConnect,
 //! Dynamic Grid, the Snap box and the Snap & Glue dialog, and the status bar's Snap mark) mark the drawing unsaved and are no undo step, so Ctrl+Z goes on undoing the drawing's
 //! edits and leaves the boxes as they were turned. The window follows the engine: a box turned shows at once, and a drawing saved and opened again shows what it held.
 //!
@@ -12,8 +12,8 @@ use egui::{Key, ViewportEvent, ViewportId};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window_with, frame_of, key, key_without_waiting, shape_ids};
-use crate::saving::{ctrl, ctrl_shift};
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, frame_of, key, key_without_waiting, shape_ids};
+use crate::files::saving::{ctrl, ctrl_shift};
 use crate::support::{Rest, TempDir, Window, press, run_command};
 use diacraft_ui_egui::{FilePicker, SavePicker};
 
@@ -26,6 +26,8 @@ struct BoxUnderTest {
     turned: fn(&mut Window) -> bool,
     /// What the window's control for it says.
     shows: fn(&Window) -> Option<Toggled>,
+}
+
 fn save_picker(answer: PathBuf) -> SavePicker {
     Arc::new(move |_| Some(answer.clone()))
 }
@@ -61,8 +63,6 @@ fn snap(w: &mut Window) -> Value {
 
 fn autoconnect_on(w: &mut Window) -> bool {
     w.state_mut().execute("autoconnect.settings", &json!({})).unwrap()["on"].as_bool().unwrap()
-}
-
 }
 
 fn boxes() -> Vec<BoxUnderTest> {

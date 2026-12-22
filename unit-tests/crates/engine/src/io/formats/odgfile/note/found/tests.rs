@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn the_words_count_each_kind_and_say_one_and_many() {
@@ -8,6 +9,7 @@ fn the_words_count_each_kind_and_say_one_and_many() {
     assert_eq!(note(&Found::default()), None, "nothing found, no note");
     let note = note(&found).unwrap();
     assert_eq!(note["class"], CLASS);
+    assert!(note["words"].as_str().unwrap().contains("renumbers shape ids, glue points and style names, and recomputes connector routes"), "{note}");
     assert_eq!((note["cross_shape_formulas"].as_u64(), note["shape_data"].as_u64()), (Some(1), Some(2)));
     assert!(note.get("master_links").is_none(), "a master link is no trigger: {note}");
     let stopped = Found { shape_data: 1, stopped: true, ..Found::default() };
@@ -28,4 +30,3 @@ fn each_kind_alone_makes_a_note_and_says_only_itself() {
     }
     assert!(!Found::default().any());
 }
-

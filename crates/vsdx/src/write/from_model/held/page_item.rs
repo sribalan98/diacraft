@@ -1,3 +1,16 @@
+//! A page as an item of the model writer: its place and its page.
+
+use std::sync::Arc;
+
+use diacraft_doc::Page;
+
+use crate::write::CT_PAGE;
+
+use super::{Body, Content, Item};
+
+pub(super) struct PageItem<'a> {
+    pub(super) at: usize,
+    pub(super) page: &'a Arc<Page>,
 }
 
 impl<'a> Item<'a> for PageItem<'a> {
@@ -25,3 +38,4 @@ impl<'a> Item<'a> for PageItem<'a> {
     fn needs_part(&self, drawing: bool) -> bool {
         self.page.part_name.is_some() || !self.page.shapes.is_empty() || !self.page.connects.is_empty() || (self.page.rel_id.is_none() && drawing)
     }
+}

@@ -1,37 +1,36 @@
-//! The Alt Text tab of the Format Shape pane: a **Title** and a **Description** for the shapes selected,
-//! the texts a screen reader speaks in place of the picture (`docs/editing-commands.md`, "Alt text and the accessibility check").
+//! The Alt Text tab of the Format Shape pane: a Title and a
+//! Description for the shapes selected, the texts a screen reader speaks in place of the picture.
 //!
-//! **What it shows.** The boxes read the document through the engine's own lookup (`diacraft_engine::draw::alt_text`, the one `shape.alt_text` and the check use), once for each revision of
-//! the drawing, page and selection. A text a shape **inherits from its master** is shown as ghost text in the empty box, with a line that says where it comes from; typing replaces
-//! it in the shape's own row, and **Use master's text** takes the own row away again (the cell's formula is cleared, so the shape inherits again: `sheet.set_cell` with an empty formula).
-//! A text a **formula** makes is shown as the formula's text, and typing replaces it with the text typed. With **several shapes** a box shows the text they share, or "(multiple values)"
-//! where they differ, and an edit writes all of them (ours: the brief of this task over the greyed boxes; the specification says one shape).
-//!
-//! **What it does.** A value is sent when the Title box is ended with Enter or either box lets go of the keyboard, and Esc puts the old text back (`fields.rs`): **one `shape.alt_text` for
-//! one shape, one `command.batch` of them for several, one undo step**. Both boxes take at most **255 characters**, typed or pasted, and say so; the command's own cap is 32,768 and
-//! it is the engine's to refuse. A text a file holds that is longer is shown cut, with its length, in a box that takes no typing (it is saved whole). A pasted line break is a space in the
-//! Title and stays in the Description. **Clear Alt Text** empties both texts of every shape.
-//!
-//! **What stops the boxes, in words:** nothing selected; more shapes than one undo step holds (256, the batch's limit); a shape on a locked layer (the engine's words); a text a
-//! `GUARD` protects; a text longer than the box takes. The boxes are then drawn quiet, so a screen reader reads them as disabled, and the text is still shown.
+//! `docs/commands/review.md`, "What the window does with alt text", says what the tab shows, takes and sends.
+//! The boxes read the engine's own lookup (`diacraft_engine::draw::alt_text`, the one `shape.alt_text` and the
+//! check use) once for each revision, page and selection, so a box and the command never disagree. A quiet box is disabled for a screen reader
+//! and still shows its text; a shape on a locked layer makes the boxes quiet, in the engine's words.
+
+mod alt_cache;
+mod alt_view;
+mod which;
+
+pub(crate) use alt_cache::AltCache;
+
+pub(crate) use alt_view::AltView;
+pub(crate) use which::Which;
 
 use std::sync::Arc;
 
-use diacraft_engine::doc::alt_text::{AltText, Where};
+use diacraft_engine::doc::alt_text::Where;
 use diacraft_engine::doc::{Document, Resolver, SheetRef};
-use diacraft_engine::draw::alt_text::{self as engine, Located, Part, Read, Target as Sheet};
+use diacraft_engine::draw::alt_text::{self as engine, Located, Read, Target as Sheet};
 use diacraft_engine::draw::layers;
 use egui::{RichText, Ui};
 use serde_json::{Value, json};
 
 use super::fields::{BoxLook, Field, Target, Typed};
 use crate::app::DiacraftApp;
-use crate::comments_ui::text_button;
-use crate::theme::{self, Tokens, size};
+use crate::features::comments::text_button;
+use crate::window::theme::{self, Tokens, size};
 
 /// The names of the two boxes in `ui.elements`.
 pub(crate) const TITLE_FIELD: &str = "pane.alttext.title";
-pub(crate) const DESCRIPTION_FIELD: &str = "pane.alttext.description";
 
 /// The most characters either box takes (the reference application's Description box takes 255, and the Title box's own limit is not published).
 pub(crate) const BOX_CHARS: usize = 255;
@@ -42,10 +41,7 @@ pub(crate) const MAX_SHAPES: usize = 256;
 /// The rows the Description box shows.
 const DESCRIPTION_ROWS: usize = 5;
 
-    const fn row(self) -> &'static str {
-    const fn field(self) -> &'static str {
-    fn part(self, read: &Read) -> &Part {
-    fn master_text<'a>(self, text: &'a AltText<'a>) -> &'a str {
+pub(crate) const GUARD_WORDS: &str = "This text is protected by a GUARD formula and cannot be changed here.";
 
 /// One of the two texts as the section shows it for the shapes selected.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -68,12 +64,6 @@ pub(crate) struct Side {
     pub protected: bool,
 }
 
-    key: Option<(u64, u64, u32)>,
-    ids: Vec<u32>,
-pub struct AltCache {
-    view: Option<Arc<AltView>>,
-    /// The Alt Text section was drawn in this frame (for the window state).
-    shown: bool,
 /// What one shape has of one text.
 struct Entry {
     id: u32,
@@ -129,7 +119,7 @@ impl DiacraftApp {
         let bad = |msg: String| diacraft_engine::EngineError::BadParams { cmd: ID.to_owned(), msg };
         match of.unwrap_or("shape") {
             "page" => {
-                self.open_page_setup(crate::page_setup::DialogTab::AltText, page)?;
+                self.open_page_setup(crate::dialogs::page_setup::DialogTab::AltText, page)?;
                 self.page_setup_focus_alt_title();
                 Ok(())
             }
@@ -202,7 +192,7 @@ impl DiacraftApp {
         self.alt_box(ui, t, Which::Description, &view, page, &ids);
         ui.add_space(8.0);
         let can_clear = view.can_clear();
-        let clear = text_button(ui, t, "Clear Alt Text", can_clear, "pane.alttext.clear");
+        let clear = text_button(ui, t, "Clear Alt Text", can_clear);
         self.note("pane.alttext.clear", clear.rect, can_clear);
         if clear.clicked() && can_clear {
             self.alt_write(&ids, page, &json!({"clear": true}), "Clear alt text", TITLE_FIELD);
@@ -240,7 +230,7 @@ impl DiacraftApp {
         }
         if !side.inheritable.is_empty() && view.blocked.is_none() {
             let words = format!("Use master's {}", which.word());
-            let button = text_button(ui, t, &words, true, "");
+            let button = text_button(ui, t, &words, true);
             self.note(format!("{name}.inherit"), button.rect, true);
             if button.clicked() {
                 self.alt_inherit(which, page, &side.inheritable);
@@ -313,7 +303,7 @@ pub(crate) fn first_chars(text: &str, most: usize) -> String {
 
 /// What a refusal says, without the name of the command or of the batch step that gave it: the words a person reads under a box.
 pub(crate) fn alt_words(error: &diacraft_engine::EngineError) -> String {
-    let said = crate::shape_data::words(error);
+    let said = crate::dialogs::shape_data::words(error);
     let said = said.split_once(" failed: ").map_or(said.as_str(), |(_, rest)| rest);
     let said = said.strip_prefix("invalid parameters for `").and_then(|rest| rest.split_once("`: ")).map_or(said, |(_, rest)| rest);
     said.strip_prefix('`').and_then(|rest| rest.split_once("` failed: ")).map_or(said, |(_, rest)| rest).to_owned()
@@ -325,8 +315,6 @@ pub(crate) fn long_words(length: usize) -> String {
         "The text is {length} characters, more than the box takes ({BOX_CHARS}): the box shows the first {BOX_CHARS} and cannot change it, and a save keeps all of it. Clear Alt Text empties it."
     )
 }
-
-pub(crate) const GUARD_WORDS: &str = "This text is protected by a GUARD formula and cannot be changed here.";
 
 fn entry(which: Which, id: u32, read: &Read, master: Option<&(Option<String>, AltTextOwned)>) -> Entry {
     let part = which.part(read);
@@ -429,5 +417,5 @@ fn note_line(ui: &mut Ui, words: &str, colour: egui::Color32) {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/panes/alt_text/tests.rs"]
+mod tests;

@@ -144,5 +144,5 @@ pub(crate) fn stored_date(text: &str) -> Option<DateTime> {
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../kani-tests/crates/data/src/dates/kani_proofs.rs"]
+mod kani_proofs;

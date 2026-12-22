@@ -1,20 +1,7 @@
-//! The tests of the kept scene: what a scene reads, what it reports, that one put right equals one read whole after random edits, what it costs by count, what it
-//! holds, and what a session keeps.
+//! What the tests of the scene's files share: the documents they build, the oracle, and how two scenes are held equal.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-mod build;
-mod caps;
-mod counted;
-mod diff;
-mod kept;
-mod links;
-mod memory;
-mod oracle;
-mod props;
-mod read;
-mod settings;
-mod timed;
+pub(super) mod build;
+pub(super) mod oracle;
 
 use diacraft_route::{Rect, Work};
 
@@ -90,11 +77,11 @@ impl Scene {
         }
         out
     }
+}
+
 /// A work that does not run out.
 pub(super) fn plenty() -> Work {
     Work::new(u64::MAX)
-}
-
 }
 
 /// Two scenes of one drawing are the same: every field and every answer.

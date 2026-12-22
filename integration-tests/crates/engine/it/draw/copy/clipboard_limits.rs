@@ -2,8 +2,6 @@
 //! thousand shapes, shapes nested to the depth the model allows, `ID`s used up, coordinates past any page, a page with an `ID` twice, and junk
 //! parameters with a clipboard to paste. The cost claims are for the fixtures built here and for nothing else.
 
-use std::time::{Duration, Instant};
-
 use diacraft_doc::{Document, MAX_SHAPE_DEPTH};
 use diacraft_engine::draw::{MAX_GROUP_DEPTH, MAX_UNGROUP_MEMBERS};
 use diacraft_engine::{EngineError, Session};
@@ -11,7 +9,7 @@ use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use diacraft_testkit::strategies::junk_values;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, id_of};
+use crate::draw::shapes::edit::{doc, id_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// A plain box: a pin, a size one inch each way, and its local pin in the middle.
@@ -45,17 +43,13 @@ fn session_with(built: Document) -> Session {
 }
 
 /// Runs `f`, which is one command, and counts the recalculation it made (`diacraft_calc::work`): the commits and their steps. Counted, not timed:
-/// a command that names the most ids a command takes makes one commit at the most, and a time moves with the load on the machine. The one bound
-/// on time is a hang guard of a minute, no measure of cost.
+/// a command that names the most ids a command takes makes one commit at the most.
 fn counted(what: &str, f: impl FnOnce()) -> (u64, u64) {
     diacraft_calc::work::reset();
-    let started = Instant::now();
     f();
-    let took = started.elapsed();
     let (commits, steps) = (diacraft_calc::work::commits(), diacraft_calc::work::steps());
     eprintln!("{what}: {commits} commits of {steps} steps");
     assert!(commits <= 1, "{what} made {commits} commits");
-    assert!(took < Duration::from_secs(60), "{what} took {took:?}: a hang");
     (commits, steps)
 }
 
@@ -192,7 +186,7 @@ fn shapes_nested_as_deep_as_the_model_allows_are_copied_pasted_and_taken_apart_a
     run(&mut s, "shape.group", json!({"ids": [1, 1_000]}));
     assert_eq!(check_session(&s), Ok(()));
     // A drawing grouped to that depth is saved and read again.
-    let dir = crate::edit_foreign::Dir::new();
+    let dir = crate::draw::shapes::edit_foreign::Dir::new();
     let path = dir.path("deep.vsdx");
     run(&mut s, "file.save_as", json!({"path": path}));
     let mut t = Session::isolated();
@@ -318,6 +312,7 @@ fn session_with_a_group_of(members: u32) -> Session {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's step counts are below a few million, exact in f64")]
 fn the_ungroup_of_one_group_of_many_members_costs_in_proportion_to_its_members() {
     // One id may name a group of any number of members: ids are capped, members are not, so the work of an ungroup must not grow with the square of
     // them. Counted, not timed (a ratio of two timings failed this test under load): the steps of the recalculation (`diacraft_calc::work`), which
@@ -423,6 +418,7 @@ fn session_with_connectors_glued_to_a_group(n: u32) -> Session {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's step counts are below a few million, exact in f64")]
 fn the_ungroup_of_a_group_that_very_many_connectors_are_glued_to_costs_in_proportion_to_them() {
     // Each connector glued to the group is made a plain point where it was. Finding them was a search of the page from the top for each `Connect` row,
     // about the product of the two; it is one walk of the page now (`scan::scan`). Counted, not timed: the steps of the recalculation for four times

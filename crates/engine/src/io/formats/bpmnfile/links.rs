@@ -14,7 +14,7 @@ use crate::draw::{Beside, EndGlue, ImportedEnd, TextExtent, imported_line, page_
 use crate::graphpage::arrange::{Drawn, Named};
 use crate::graphpage::cells::put;
 use crate::graphpage::instances::{Instances, Unmade};
-use crate::graphpage::lettering::{Align, Letters, Paragraph, Ruler, letters_height, set_edge_block};
+use crate::graphpage::lettering::{Letters, Ruler, letters_height, paragraphs, set_edge_block};
 use crate::graphpage::node::{Bundles, Place, between, facing};
 use crate::graphpage::parted::parted;
 use crate::graphpage::path::{self, SAME, append, follow_width, half_way, place_text};
@@ -56,8 +56,6 @@ pub(super) struct Made {
     pub(super) on_links: Vec<(usize, bool, usize)>,
 }
 
-fn paragraphs(text: &str) -> Vec<Paragraph<'_>> {
-    text.split('\n').map(|text| Paragraph { align: Align::Centre, text }).collect()
 impl Ends<'_> {
     /// The shape `end` is glued to, and its box. `None` for an end at nothing that holds glue.
     fn shape(&self, end: End) -> Option<(u32, Frame)> {
@@ -71,8 +69,6 @@ impl Ends<'_> {
             End::Link(_) | End::Free => None,
         }
     }
-}
-
 }
 
 /// The size of the text of a connector, in inches.

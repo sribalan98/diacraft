@@ -1,20 +1,12 @@
-//! The status bar: the page number and count, the Snap mark, the language, the Zoom to Fit, Pan & Zoom Window, Switch Windows and Presentation Mode buttons,
-//! a zoom-out button, the zoom slider, a zoom-in button and the zoom percentage.
+//! The status bar: the page number and count, the language,
+//! the view buttons, the zoom slider with its two buttons and the percentage, and DiaCraft's own Snap mark, findings mark and notice.
 //!
-//! Width, Height and Angle of the one selected shape follow the page count, and show the size a handle's drag is making. The
-//! macro recorder's button does nothing yet, so it is drawn quiet. The slider, the two zoom buttons and the fit button work (`view.zoom`, from 10% to 400% as
-//! the reference application's do, and `view.fitPage`), and the percentage opens the Zoom dialog (`window.zoomDialog`: Office-like apps do, and no page says so for the
-//! reference application).
-//!
-//! **The language is the one gives** ([`DiacraftApp::status_language`]): of the run at the caret while a shape's text is
-//! edited, else of the first selected shape's first run, else of the drawing. A click on it opens the Language window (`window.language`); a press on it does not
-//! end the text box that is open.
-//!
-//! **The Snap mark is DiaCraft's own** (the reference application's status bar has none, the list): the magnet and "Snap on" or "Snap
-//! off", read from the document's own Snap switch each frame, and a click is `snap.set` with the switch the other way, as the View tab's Snap box sends it.
-//!
-//! **A right click anywhere on the bar opens Customize Status Bar** (`status_menu.rs`), whose items show and hide the bar's parts: each part
-//! below is drawn only while its item is ticked. The Snap mark, the findings mark and the notice are DiaCraft's own and in no item, so they are always drawn.
+//! Width, Height and Angle of the one selected shape follow the page count, and show the size a handle's drag is making. The macro
+//! recorder's button does nothing yet, so it is drawn quiet. The percentage opens the Zoom dialog (`window.zoomDialog`, as Office-like apps do).
+//! The language is the one gives ([`DiacraftApp::status_language`]); a
+//! click opens the Language window (R28 there, `window.language`), and a press on it does not end the text box that is open. A right click
+//! anywhere opens Customize Status Bar (`status_menu.rs`), and each part is drawn only while its item is ticked; the Snap mark, the
+//! findings mark and the notice are in no item, so they always show.
 
 use std::sync::Arc;
 
@@ -27,12 +19,12 @@ use diacraft_engine::formatting::text_settings;
 
 use crate::app::DiacraftApp;
 use crate::canvas::view;
-use crate::findings::{self, Finding};
 use crate::help::ScreenTips as _;
-use crate::icons::{self, Base, Icon};
 use crate::panes::Pane;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg, text_width, tip};
+use crate::window::findings::{self, Finding};
+use crate::window::icons::{self, Base, Icon};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg, text_width, tip};
 
 /// The status bar's row height.
 pub const ROW_H: f32 = 26.0;
@@ -52,7 +44,6 @@ const BUTTON: f32 = 22.0;
 
 /// What the language was read for: the drawing's generation and revision, and the page, shape and character it is of, or `None` for the drawing's own.
 pub(crate) type LanguageKey = (u64, u64, Option<(u32, u32, Option<usize>)>);
-
 
 impl DiacraftApp {
     pub(crate) fn status_bar(&mut self, ui: &mut Ui, t: Tokens) {
@@ -473,7 +464,8 @@ impl DiacraftApp {
                 Some((open.page, open.id, at))
             }
             None => {
-                let shown = self.ui.page.filter(|p| doc.page(*p).is_some()).or_else(|| crate::page_tabs::tab_order(doc).first().map(|(id, _)| *id));
+                let shown =
+                    self.ui.page.filter(|p| doc.page(*p).is_some()).or_else(|| crate::window::page_tabs::tab_order(doc).first().map(|(id, _)| *id));
                 let page = self.ui.edit.selection_page().filter(|page| Some(*page) == shown);
                 page.zip(self.ui.edit.selection().first().copied()).map(|(page, id)| (page, id, None))
             }
@@ -522,14 +514,16 @@ impl DiacraftApp {
     }
 
     /// Which page of how many the drawing area shows → `(n, of)`, counting from 1.
-    pub fn page_position(&mut self) -> Option<(usize, usize)> {
+    pub(crate) fn page_position(&mut self) -> Option<(usize, usize)> {
         let current = self.current_page()?;
         let doc = self.session().document()?;
         // Counted in the order of the tabs: foreground pages, then background pages.
-        let order = crate::page_tabs::tab_order(doc);
+        let order = crate::window::page_tabs::tab_order(doc);
         let n = order.iter().position(|(id, _)| *id == current).map_or(1, |i| i + 1);
         Some((n, order.len()))
     }
+}
+
 /// `text` on one line cut to `room` points: whole when it fits, else its start and an ellipsis, laid out once (egui keeps the layout of a text it has seen).
 pub(crate) fn elided(ui: &Ui, text: &str, font: &FontId, colour: Color32, room: f32) -> Arc<Galley> {
     let mut job = LayoutJob::simple_singleline(text.to_owned(), font.clone(), colour);
@@ -546,5 +540,4 @@ fn elided_link(ui: &Ui, text: &str, link: &str, font: &FontId, colour: Color32, 
     job.wrap = TextWrapping::truncate_at_width(room.max(1.0));
     job.break_on_newline = false;
     ui.fonts_mut(|f| f.layout_job(job))
-}
 }

@@ -1,3 +1,8 @@
+//! What the classification of one sheet found: the entries it puts in the graph (each with where a walk of the page finds it, which orders the readers of a cell), and what they are charged to the budget, as accounted.
+
+use crate::eval::Evaluator;
+
+use super::{Key, Reader};
 
 /// What the classification of one sheet found: the entries it puts in the graph (each with where a walk of the page finds it, which orders the readers
 /// of a cell), and what they are charged to the budget, as accounted.
@@ -9,6 +14,7 @@ pub(crate) struct Found {
     pub(crate) dynamic: Vec<(Reader, u64)>,
     /// The readers with a qualified reference that finds no sheet, each with the `ID` its reference names when it is a plain `Sheet.<id>` of the page
     /// (and `None` for any other spelling, which a shape taken out may have answered), and whether it is a plain `Sheet.<id>` read for an instance, which a
+    /// shape added to the page does not answer ([`through_members`](crate::propagate::affected::through_members)).
     pub(crate) dangling: Vec<(Reader, u64, Option<u32>, bool)>,
     /// What the entries are charged.
     pub(crate) bytes: u64,
@@ -25,4 +31,3 @@ impl Found {
         }
     }
 }
-

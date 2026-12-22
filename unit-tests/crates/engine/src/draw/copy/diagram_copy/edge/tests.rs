@@ -12,6 +12,7 @@ fn control_points_are_held_to_one_connectors_points() {
         y_is_share: false,
         points: vec![NurbsPoint { x: 1.0, y: 1.0, knot: 0.0, weight: 1.0 }; MAX_POINTS],
     };
+    let row = GeomRow::NurbsTo { x: 2.0, y: 2.0, second_last_knot: 0.0, last_weight: 1.0, first_knot: 0.0, first_weight: 1.0, nurbs: Some(nurbs) };
     let rows = vec![GeomRow::MoveTo { x: 0.0, y: 0.0 }, row.clone(), row.clone(), row];
     let (out, left_out) = control_points(&rows, Size::new(1.0, 1.0));
     assert!(out.len() <= MAX_POINTS, "{} points", out.len());

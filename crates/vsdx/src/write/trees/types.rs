@@ -1,32 +1,10 @@
 //! `[Content_Types].xml` as the file wrote it, edited at the rows an edit changes and nowhere else.
 //!
-//! **Kept as it was, as far as it can be.** R4 puts the stream among the regenerated parts and R5 asks that every row be carried;
-//! says a writer rewrites it from its own model "so they stay consistent". What that asks for is a stream that gives every part a type and loses no
-//! row, and a stream whose rows are the file's is that as it stands, so no rule asks for a layout of the writer's own. A stream read from a file is
-//! kept as its children (the rows, the white space between them, comments), each with the bytes it had, and written back:
-//!
-//! * **if the rows are still the file's** (the `Default` and `Override` rows with the attributes they carry, in order), **as the file's bytes**
-//!   ([`TypesTree::bytes`]);
-//! * **if a row was added, changed or taken out, as the file's bytes with the rows that changed written anew**: every other row, the white space,
-//!   the comments, the declaration, the root's tag, the quotes, the CR LF line ends and the spelling of everything are the file's own bytes. A new row
-//!   goes after the last row, set apart from it as that row is from the one before it (a short gap is repeated; a long one is cut to a line end, or
-//!   to nothing, so that a stream with a megabyte of spaces before its last row does not grow by a megabyte for each row added), in the quotes the
-//!   last row has, and in the root's prefix if it has one. A row taken out takes the white space before it. A row whose type is changed is written
-//!   anew in the same way, with its attributes in order. A new `Default` goes after the last `Default`.
-//! * **where the children cannot be found in the file's bytes** (a stream in UTF-16, a root written empty) **the tree is written**: the declaration
-//!   and what follows the root are the file's, and so are the root's attributes, the order of attributes, the white space and the comments; the quotes
-//!   are double, an empty element is `<a/>`, a line end is a line feed and references are spelled as the writer spells them (
-//!   a writer need not match them). The scan and the tree are checked to agree on the children, and the tree is written if they do not; they agree on
-//!   every part that parses (the `opc` crate's tests of the scan hold it), so that case has no input a test can make.
-//!
-//! **What a stream may cost.** New rows are kept apart from the file's children and joined to them when the stream is written, so each is a push and
-//! not an insert among the children that follow the last row (a stream may have hundreds of thousands of comments there). The size of what they add is
-//! counted as they are added. **A stream that would pass `MAX_PACKAGE_XML_BYTES` is written as its rows alone**: the byte order mark and the XML
-//! declaration (with the line end after it) and the root's tag stay; the comments (before the root, between the rows and after it), the instructions and
-//! the white space go, and the quotes are double. That is how the writer before a change wrote every stream: a save it could make must not become a
-//! refusal when the rows fit, and the save says the comments went ([`TypesTree::compacted`]). Only rows that do not fit by themselves are
-//! [`WriteError::Limit`], not a part that cannot be read back; the count of what the new rows add is not a reason to refuse, only to skip building the
-//! stream that cannot fit.
+//! R4 puts the stream among the regenerated parts and R5 asks that every row be carried; asks that the types stay consistent
+//! with the parts. A stream whose rows are the file's is that as it stands, so no rule asks for a layout of the writer's own: a stream read from a
+//! file is kept as its children (the rows, the white space between them, comments), each with the bytes it had, and written back as the file's bytes
+//! with only the rows that changed written anew ([`TypesTree::bytes`] says how, and when the tree is written instead). A stream that would pass
+//! `MAX_PACKAGE_XML_BYTES` is written as its rows alone, with a warning ([`TypesTree::compacted`]): a save that fits must not become a refusal.
 
 use std::collections::{HashMap, HashSet};
 
@@ -35,9 +13,9 @@ use diacraft_opc::name::{fold, lenient_decode};
 use diacraft_opc::xml::{self, Node, SpanKind};
 use diacraft_opc::{CONTENT_TYPES_ITEM, item_name};
 
-use super::WriteError;
 use super::build::{element, with_prefix};
 use super::parts::{NS_TYPES, Tree};
+use crate::write::WriteError;
 
 /// The longest white space, in bytes, that is repeated before a new row. A longer gap is cut to its line end, if it has one.
 const MAX_GAP: usize = 64;
@@ -78,6 +56,10 @@ struct Anchor {
     gap: Option<Entry>,
 }
 
+/// `[Content_Types].xml` as its children, each with the bytes it had. New rows are kept apart from the file's children and joined to them when the
+/// stream is written, so each is a push and not an insert among the children that follow the last row (a stream may have hundreds of thousands of
+/// comments there); the size of what they add is counted as they are added.
+pub(in crate::write) struct TypesTree {
     /// The root, with its attributes and no children (they are in `entries` and `tail`).
     tree: Tree,
     entries: Vec<Entry>,
@@ -102,7 +84,7 @@ type Rows = (Vec<(String, String)>, Vec<(String, String)>);
 
 impl TypesTree {
     /// A stream with the `Default` rows given and no `Override`.
-    pub(super) fn new(defaults: &[(&str, &str)]) -> TypesTree {
+    pub(in crate::write) fn new(defaults: &[(&str, &str)]) -> TypesTree {
         let entries = defaults
             .iter()
             .map(|(e, c)| {
@@ -124,15 +106,16 @@ impl TypesTree {
     }
 
     /// The stream of a file, from its bytes as they were inflated.
-    pub(super) fn read(bytes: &[u8]) -> Result<TypesTree, WriteError> {
+    pub(in crate::write) fn read(bytes: &[u8]) -> Result<TypesTree, WriteError> {
         let mut tree = Tree::parse(CONTENT_TYPES_ITEM, bytes)?;
         if !tree.root.is("Types") {
             return Err(WriteError::Mismatch("the content types stream has another root"));
         }
         let children = std::mem::take(&mut tree.root.children);
         // The bytes of each child, if the scan and the tree agree on the children (their number and their kinds).
-        let spans = xml::child_spans(bytes, children.len())
-            .filter(|s| s.children.len() == children.len() && s.children.iter().zip(&children).all(|((kind, _, _), node)| *kind == kind_of(node)));
+        let spans = xml::child_spans(bytes, children.len()).filter(|s| {
+            s.children.len() == children.len() && s.children.iter().zip(&children).all(|((kind, _, _), node)| *kind == SpanKind::from(node))
+        });
         let entries: Vec<Entry> = children
             .into_iter()
             .enumerate()
@@ -178,10 +161,27 @@ impl TypesTree {
         self.by_part = None;
     }
 
-    /// The stream as bytes: the file's own when the rows are the file's, the file's with the rows that changed written anew when the children could
-    /// be found in it, else the tree written. A new stream gets the standard declaration. **When the file's bytes with the changed rows would pass
-    /// `MAX_PACKAGE_XML_BYTES`, the rows alone** (see the module documentation); [`WriteError::Limit`] only when the rows alone pass it.
-    pub(super) fn bytes(&self) -> Result<Vec<u8>, WriteError> {
+    /// The stream as bytes. A new stream gets the standard declaration. For a stream read from a file:
+    ///
+    /// * **if the rows are still the file's** (the `Default` and `Override` rows with the attributes they carry, in order), the file's bytes;
+    /// * **if a row was added, changed or taken out**, the file's bytes with the rows that changed written anew: every other row, the white space,
+    ///   the comments, the declaration, the root's tag, the quotes, the CR LF line ends and the spelling of everything are the file's. A new row
+    ///   goes after the last row, set apart from it as that row is from the one before it (a short gap is repeated; a long one is cut to a line
+    ///   end, or to nothing, so that a stream with a megabyte of spaces before its last row does not grow by a megabyte for each row added), in
+    ///   the quotes the last row has, and in the root's prefix if it has one. A row taken out takes the white space before it; a row whose type
+    ///   is changed is written anew in the same way, with its attributes in order; a new `Default` goes after the last `Default`;
+    /// * **where the children cannot be found in the file's bytes** (a stream in UTF-16, a root written empty), the tree written: the declaration
+    ///   and what follows the root, the root's attributes, the order of attributes, the white space and the comments are the file's; the quotes
+    ///   are double, an empty element is `<a/>`, a line end is a line feed and references are spelled as the writer spells them
+    ///   (a writer need not match them). The scan and the tree are checked to agree on the children, and the tree is
+    ///   written if they do not; they agree on every part that parses (the `opc` crate's tests of the scan hold it), so that case has no input a
+    ///   test can make.
+    ///
+    /// **When the file's bytes with the changed rows would pass `MAX_PACKAGE_XML_BYTES`, the rows alone**: the byte order mark, the XML declaration
+    /// (with the line end after it) and the root's tag stay; the comments (before the root, between the rows and after it), the instructions and
+    /// the white space go, and the quotes are double. [`WriteError::Limit`] only when the rows alone pass it: the count of what the new rows add
+    /// is not a reason to refuse, only to skip building the stream that cannot fit.
+    pub(in crate::write) fn bytes(&self) -> Result<Vec<u8>, WriteError> {
         let xml_error = |error| WriteError::Xml { part: CONTENT_TYPES_ITEM.to_owned(), error };
         let over = |len: usize| u64::try_from(len).is_ok_and(|len| len > MAX_PACKAGE_XML_BYTES);
         let mut root = self.tree.root.clone();
@@ -225,7 +225,7 @@ impl TypesTree {
     }
 
     /// Whether the stream had to be written as its rows alone, with its comments and white space gone, to fit in the size a package allows for it.
-    pub(super) fn compacted(&self) -> bool {
+    pub(in crate::write) fn compacted(&self) -> bool {
         self.compacted.get()
     }
 
@@ -284,7 +284,7 @@ impl TypesTree {
     }
 
     /// Gives the part `name` the type `content_type` by an `Override`: the one it has is changed, or one is added after the other rows.
-    pub(super) fn set_override(&mut self, name: &str, content_type: &str) {
+    pub(in crate::write) fn set_override(&mut self, name: &str, content_type: &str) {
         let key = fold(name);
         if let Some(place) = self.index().get(&key).copied() {
             let entries = self.entries.len();
@@ -319,13 +319,13 @@ impl TypesTree {
     }
 
     /// Takes out the `Override` of the part `name`, if it has one, with the white space before it.
-    pub(super) fn remove_override(&mut self, name: &str) {
+    pub(in crate::write) fn remove_override(&mut self, name: &str) {
         let key = fold(name);
         self.drop_overrides(|folded| folded == key);
     }
 
     /// Takes out the `Override` of every part whose folded name is in `names`, in one pass.
-    pub(super) fn remove_overrides(&mut self, names: &HashSet<String>) {
+    pub(in crate::write) fn remove_overrides(&mut self, names: &HashSet<String>) {
         self.drop_overrides(|folded| names.contains(folded));
     }
 
@@ -350,7 +350,7 @@ impl TypesTree {
     }
 
     /// The type the stream's `Default` for `extension` gives (compared ASCII case-insensitively), when it has one that gives a type.
-    pub(super) fn default_of(&self, extension: &str) -> Option<String> {
+    pub(in crate::write) fn default_of(&self, extension: &str) -> Option<String> {
         self.each().find_map(|e| match &e.node {
             Node::El(r) if r.is("Default") && r.attr("Extension").is_some_and(|x| x.eq_ignore_ascii_case(extension)) => {
                 r.attr("ContentType").map(str::to_owned)
@@ -361,7 +361,7 @@ impl TypesTree {
 
     /// Adds a `Default` for `extension` if there is none that gives a type (a row with no `ContentType` is not a row: the reader skips it), after the
     /// other `Default` rows.
-    pub(super) fn ensure_default(&mut self, extension: &str, content_type: &str) {
+    pub(in crate::write) fn ensure_default(&mut self, extension: &str, content_type: &str) {
         let has = self.each().any(|e| {
             matches!(&e.node, Node::El(r) if r.is("Default")
                 && r.attr("ContentType").is_some()
@@ -401,6 +401,8 @@ impl TypesTree {
             }
         }
     }
+}
+
 fn rows_of<'a>(entries: impl Iterator<Item = &'a Entry>) -> Rows {
     let (mut defaults, mut overrides) = (Vec::new(), Vec::new());
     for entry in entries {
@@ -417,16 +419,6 @@ fn rows_of<'a>(entries: impl Iterator<Item = &'a Entry>) -> Rows {
         }
     }
     (defaults, overrides)
-}
-
-fn kind_of(node: &Node) -> SpanKind {
-    match node {
-        Node::El(_) => SpanKind::Element,
-        Node::Text(_) => SpanKind::Text,
-        Node::CData(_) => SpanKind::CData,
-        Node::Comment(_) => SpanKind::Comment,
-        Node::Pi { .. } => SpanKind::Pi,
-    }
 }
 
 fn is_blank(node: &Node) -> bool {
@@ -530,8 +522,4 @@ fn anchor_of(entries: &[Entry], bytes: Option<&[u8]>) -> Anchor {
         Some(Entry { node: Node::Text("\n".to_owned()), raw: Raw::Line(if crlf { b"\r\n" } else { b"\n" }) })
     });
     Anchor { at: last.saturating_add(1), gap }
-}
-
-/// `[Content_Types].xml` as its children, each with the bytes it had. See the [module documentation](self).
-pub(super) struct TypesTree {
 }

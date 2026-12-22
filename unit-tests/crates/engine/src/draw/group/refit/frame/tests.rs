@@ -1,3 +1,10 @@
+use diacraft_doc::{Owner, SheetRef};
+
+use crate::draw::arrange::Rect;
+use crate::draw::read::Reader;
+
+use super::super::tests::grouped;
+use super::*;
 
 fn rect_of(x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
     Rect { x0, y0, x1, y1 }
@@ -41,4 +48,3 @@ fn the_pin_of_a_frame_is_the_middle_of_its_box_or_it_is_not_the_box() {
     frame.pose.loc.1 += 0.25;
     assert!(!frame.is_the_box(&on), "a local pin off the middle in y");
 }
-

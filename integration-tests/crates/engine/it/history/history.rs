@@ -106,10 +106,9 @@ fn edit_keeps_the_label_and_the_value_and_counts_a_revision() {
     assert_eq!(s.journal().len(), journal, "edit is not a command: it journals nothing");
 }
 
-/// Task 4 replaces `edit_refuses_a_document_that_breaks_its_rules`. That test had `Session::edit` run `Document::validate` over the
-/// whole document after every edit, which gaps F2 forbids: an imported document may hold a page name that would not pass, and
-/// that must not stop every other edit. The rules are now checked at the write that sets the thing they are about (the next two
-/// tests), and this one says what `edit` no longer does.
+/// `Session::edit` does not run `Document::validate` over the whole document after every edit, which gaps F2 forbids: an imported
+/// document may hold a page name that would not pass, and that must not stop every other edit. The rules are checked at the write
+/// that sets the thing they are about (the next two tests), and this one says what `edit` leaves out.
 #[test]
 fn edit_does_not_audit_the_whole_document() {
     let mut s = session_with_history();
@@ -123,8 +122,8 @@ fn edit_does_not_audit_the_whole_document() {
         ("too many pages", |d| d.pages = (1..=1001).map(|id| Arc::new(diacraft_doc::Page::new(id, "p"))).collect()),
     ];
     for (what, make_it) in built_by_hand {
-        // Past the cap of pages no `.diacraft` save writes the drawing, and an edit of one that saves so is refused (below): that case stands in a `.vsdx` drawing.
-        let mut s = if what == "too many pages" { crate::model_guard::foreign_session("audit") } else { session_with_history() };
+        // Past the cap of pages no `.diacraft` save writes the drawing, and an edit of one that saves so is refused: that case stands in a `.vsdx` drawing.
+        let mut s = if what == "too many pages" { crate::io::disk::model_guard::foreign_session("audit") } else { session_with_history() };
         s.edit("Bring it in", |d| {
             make_it(d);
             Ok(())
@@ -133,7 +132,7 @@ fn edit_does_not_audit_the_whole_document() {
         assert!(s.document().is_some_and(|d| d.validate().is_err()), "{what}: the audit still sees it");
         let past_the_cap = s.document().is_some_and(|d| d.check_limits().is_err());
         assert_eq!(past_the_cap, what == "too many pages", "{what}: the door's check is about the caps");
-        // And an unrelated edit goes through on that document, which is the point of F2.
+        // And an unrelated edit goes through on that document, which is the point of the rule.
         s.edit("Edit something else", |d| {
             d.title = format!("Renamed after {what}").into();
             Ok(())
@@ -164,7 +163,7 @@ fn edit_does_not_audit_the_whole_document() {
 
 #[test]
 fn a_page_cannot_be_added_past_the_limit_or_without_an_id() {
-    // The limits that `validate` used to catch after the fact are now met by the write that would pass them.
+    // The write that would pass the limits meets them rather than `validate` after the fact.
     let mut s = blank_session();
     while s.document().map(|d| d.pages.len()) < Some(diacraft_doc::MAX_PAGES) {
         run(&mut s, "page.add", json!({}));

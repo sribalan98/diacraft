@@ -6,8 +6,8 @@ use diacraft_engine::EngineError;
 use diacraft_engine::draw::{Reroute, connector_path, connector_reroute};
 use serde_json::json;
 
-use crate::connect_style::{cell, z_pair};
-use crate::edit::{doc, drop_shape, id_of, route};
+use crate::draw::connect::connectors::connect_style::{cell, z_pair};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, route};
 use crate::{Snapshot, check_session, run, snapshot};
 
 type P = (f64, f64);
@@ -161,6 +161,7 @@ fn a_connector_set_as_needed_is_routed_again_on_a_crossing_and_keeps_its_setting
 
 /// Connector `c`'s route in `rows` rows, the same corners: points put along its first leg, which the crossing test drops as it reads them (as it drops the two
 /// sides of a line jump).
+#[expect(clippy::cast_precision_loss, reason = "a padded route holds at most MAX_CROSSING_ROWS + 1 rows, exact in f64")]
 fn padded(s: &mut diacraft_engine::Session, c: u32, rows: usize) {
     use std::sync::Arc;
 

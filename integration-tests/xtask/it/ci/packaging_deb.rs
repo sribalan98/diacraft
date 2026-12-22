@@ -7,7 +7,8 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use crate::TempDir;
-use crate::packaging::{elf, names, program, programs, say, stand_in_cli, stencil_files, write_script};
+use crate::ci::packaging::{elf, names, program, programs, say, stand_in_cli, stencil_files, write_script};
+
 /// What `diacraft-cli man --list` prints for the stand-in command line.
 const PAGES: &str = "diacraft-cli\\ndiacraft-cli-convert\\ndiacraft\\n";
 
@@ -205,7 +206,7 @@ fn a_command_line_that_runs_has_its_completions_and_pages_in_the_package_and_one
         assert!(files.lines().any(|f| f == path), "{path} is not in the package: {files}");
     }
     assert!(!say(&out).contains("without shell completions"), "{}", say(&out));
-    // The programs of this machine's CPU as the other tests write them, with no stand-in: a file with no right to run (what the runner of the gate found), and one that runs and prints
+    // The programs of this machine's CPU as the other tests write them, with no stand-in: a file with no right to run, and one that runs and prints
     // nothing (a copy of `true`, once it may run). Neither writes completions, so the package is not made.
     if program(own) == elf(own) {
         return;
@@ -247,7 +248,7 @@ fn a_deb_puts_the_programs_the_entry_the_icon_and_the_licences_where_the_system_
     let listing = Command::new("dpkg-deb").arg("--contents").arg(&deb).output().unwrap();
     let listing = String::from_utf8(listing.stdout).unwrap();
     let paths: Vec<&str> = listing.lines().filter_map(|l| l.split_whitespace().last()).collect();
-    crate::packaging::assert_document_files(&paths, "./usr/share");
+    crate::ci::packaging::assert_document_files(&paths, "./usr/share");
     for path in [
         "./usr/bin/diacraft",
         "./usr/bin/diacraft-cli",
@@ -328,7 +329,6 @@ fn a_program_of_this_cpu_is_stripped_one_strip_refuses_stops_the_script_and_one_
     assert!(say(&out).contains("strip could not read diacraft"), "{}", say(&out));
     assert!(!dir.path().join("out").join("diacraft-0.2.0-linux-x86_64.deb").exists());
 }
-
 
 #[test]
 fn every_library_the_programs_load_by_name_is_known_with_its_package_and_libxcb_is_a_dependency() {

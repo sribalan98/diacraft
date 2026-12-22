@@ -1,3 +1,10 @@
+//! What a drop writes on the instance's top-level shape, besides its pin.
+
+use diacraft_doc::{Cell, CellAddr, CellName, Document, FormulaSlot, Owner, ShapeRef, Sheet, SheetRef, Value};
+
+use crate::draw::worked::Worked;
+
+use super::Scaling;
 
 /// What a drop writes on the instance's top-level shape, besides its pin.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -96,3 +103,7 @@ pub(crate) fn exact_length(value: f64) -> Cell {
 pub(crate) fn factor_cell(ratio: f64) -> Cell {
     Cell::constant(Value::from_number(ratio).unwrap_or_else(|| Value::from_text("1")))
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/page/drop_scale/writes/tests.rs"]
+mod tests;

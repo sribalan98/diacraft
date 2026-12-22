@@ -5,6 +5,35 @@ use diacraft_formula::{Expr, ParseErrorKind, parse, print};
 use crate::names::{CENSUS_FUNCTIONS, INDEX_FUNCTIONS, SPEC_EXAMPLES, census_functions, index_functions};
 use crate::{err, ok, shape};
 
+const TABLE: &str = include_str!("calls.tsv");
+
+fn rows_for(case: &str) -> Vec<diacraft_testkit_base::tsv::Row> {
+    diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect()
+}
+
+fn error_kind(name: &str) -> ParseErrorKind {
+    match name {
+        "Empty" => ParseErrorKind::Empty,
+        "TooLong" => ParseErrorKind::TooLong,
+        "TooDeep" => ParseErrorKind::TooDeep,
+        "TooManyNodes" => ParseErrorKind::TooManyNodes,
+        "UnexpectedEnd" => ParseErrorKind::UnexpectedEnd,
+        "ExpectedOperand" => ParseErrorKind::ExpectedOperand,
+        "ExpectedOperator" => ParseErrorKind::ExpectedOperator,
+        "ExpectedCloseParen" => ParseErrorKind::ExpectedCloseParen,
+        "ExpectedArgumentSeparator" => ParseErrorKind::ExpectedArgumentSeparator,
+        "UnterminatedString" => ParseErrorKind::UnterminatedString,
+        "BadQuotedName" => ParseErrorKind::BadQuotedName,
+        "BadIndex" => ParseErrorKind::BadIndex,
+        "BadName" => ParseErrorKind::BadName,
+        "BadNumber" => ParseErrorKind::BadNumber,
+        "NumberOutOfRange" => ParseErrorKind::NumberOutOfRange,
+        "BadHash" => ParseErrorKind::BadHash,
+        "BadGuid" => ParseErrorKind::BadGuid,
+        other => panic!("calls.tsv: unknown error kind {other:?}"),
+    }
+}
+
 #[test]
 fn the_lists_are_the_size_the_specs_give() {
     assert_eq!(index_functions().len(), 256, "256 functions");
@@ -87,20 +116,9 @@ fn the_spelling_of_true_and_false_before_a_bracket_is_a_name() {
 
 #[test]
 fn a_call_with_a_bad_list_is_an_error() {
-    for (src, kind) in [
-        ("F(1,2", ParseErrorKind::ExpectedArgumentSeparator),
-        ("F(1 2)", ParseErrorKind::ExpectedArgumentSeparator),
-        ("F(1,2))", ParseErrorKind::ExpectedOperator),
-        ("F((1)", ParseErrorKind::ExpectedArgumentSeparator),
-        ("F(1,*)", ParseErrorKind::ExpectedOperand),
-        ("F(+)", ParseErrorKind::ExpectedOperand),
-        ("F(", ParseErrorKind::UnexpectedEnd),
-        ("F(1,", ParseErrorKind::UnexpectedEnd),
-        ("1(2)", ParseErrorKind::ExpectedOperator),
-        ("F(1)(2)", ParseErrorKind::ExpectedOperator),
-        ("(F)(2)", ParseErrorKind::ExpectedOperator),
-        ("\"F\"(2)", ParseErrorKind::ExpectedOperator),
-    ] {
+    for row in rows_for("a_call_with_a_bad_list_is_an_error") {
+        let src = row.get("src");
+        let kind = error_kind(row.get("kind"));
         assert_eq!(err(src).kind, kind, "{src}");
     }
 }
@@ -123,27 +141,13 @@ fn the_examples_of_the_specs_parse_and_print_to_the_same_tree() {
     }
 }
 
-// ---- Formula::calls ------------------------------------------------------------------------------------------------------------
+// Formula::calls ------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case() {
-    for (text, yes) in [
-        ("THEMEVAL()", true),
-        ("themeval(\"FillColor\")", true),
-        ("THEMEGUARD(THEMEVAL(\"AccentColor\"))", true),
-        ("MSOTINT(THEMEVAL(\"Dark\",RGB(0,0,0)),45)", true),
-        ("IF(Prop.External,1,THEMEVAL())", true),
-        ("-THEMEVAL()", true),
-        ("THEMEVAL()%", true),
-        ("1+THEMEVAL()*2", true),
-        ("LISTSHEETREF(THEMEVAL())!Width", true),
-        ("Sheet.1!THEMEVAL()", true),
-        ("THEMEVALUE()", false),
-        ("THEMEVAL", false),
-        ("\"THEMEVAL()\"", false),
-        ("RGB(1,2,3)", false),
-        ("Width*0.5", false),
-    ] {
+    for row in rows_for("a_formula_calls_a_function_when_the_call_is_anywhere_in_it_in_any_case") {
+        let text = row.get("src");
+        let yes = row.bool("calls");
         assert_eq!(parse(text).calls("THEMEVAL"), yes, "{text}");
     }
 }

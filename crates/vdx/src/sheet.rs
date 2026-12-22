@@ -113,8 +113,6 @@ impl<'t> Cells<'t> {
     }
 }
 
-}
-
 impl<'t> Reader<'_> {
     /// Reads the sections of `el`, a sheet element, as the model's sheet with its links to styles. What stands under it and is no section is the owner's.
     pub(crate) fn sheet(&mut self, el: &'t El, sc: &Scope) -> Result<(Sheet, SheetRows), Error> {
@@ -433,6 +431,8 @@ pub(crate) fn row_key<'t>(el: &'t El, keying: Keying, before: u32, first: u32) -
         }
     }
     (Key::Ix(ix.unwrap_or_else(|| before.saturating_add(first))), None)
+}
+
 /// The name the model gives the cell `name` of the tab stop `ix`.
 pub(crate) fn tab_cell(name: &str, ix: u32) -> Option<String> {
     matches!(name, "Position" | "Alignment").then(|| format!("{name}{ix}"))
@@ -445,4 +445,5 @@ fn indices(section: &Section) -> Box<[u32]> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/vdx/src/sheet/tests.rs"]
 mod tests;

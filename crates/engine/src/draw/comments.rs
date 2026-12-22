@@ -6,7 +6,7 @@
 //! right corner, inset by [`MARKER_INSET`] inches. "a card is headed by the text of the shape it belongs to": a shape's head is the first
 //! [`HEAD_CHARS`] characters of its text, its line breaks as blanks.
 //!
-//! The shapes are found by one walk of the page ([`super::scan`]) whatever their number, and the head takes at most [`HEAD_CHARS`] characters of a text.
+//! The shapes are found by one walk of the page (`super::scan`) whatever their number, and the head takes at most [`HEAD_CHARS`] characters of a text.
 
 use std::collections::{HashMap, HashSet};
 
@@ -27,14 +27,14 @@ const ODF_KEPT: [&str; 6] = ["svg:x", "svg:y", "svg:width", "svg:height", "offic
 
 /// What a comment's shape gives: where its marker is, in paper inches (x right, y up from the page's lower left), and the head of its card.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ShapeFacts {
+pub(crate) struct ShapeFacts {
     pub x: f64,
     pub y: f64,
     pub head: String,
 }
 
 /// The place of the marker of a comment on the page `page`, in paper inches: inside the page's top right corner.
-pub fn page_corner(doc: &Document, page: u32) -> (f64, f64) {
+pub(crate) fn page_corner(doc: &Document, page: u32) -> (f64, f64) {
     let reader = Reader::new(doc);
     let sheet = SheetRef::Page(page);
     let k = units_per_inch(doc, page);
@@ -67,7 +67,7 @@ fn head_of(parts: &[TextPart]) -> String {
 ///
 /// # Errors
 /// A page that is not there, or one with more shapes than the model allows.
-pub fn shape_facts(doc: &Document, page: u32, wanted: &HashSet<u32>) -> Result<HashMap<u32, ShapeFacts>, Problem> {
+pub(crate) fn shape_facts(doc: &Document, page: u32, wanted: &HashSet<u32>) -> Result<HashMap<u32, ShapeFacts>, Problem> {
     let mut out = HashMap::with_capacity(wanted.len());
     if wanted.is_empty() {
         return Ok(out);
@@ -93,7 +93,7 @@ pub fn shape_facts(doc: &Document, page: u32, wanted: &HashSet<u32>) -> Result<H
 /// author's resolution number, e-mail and SIP addresses, a comment's kind but the plain one, `AutoCommentType` 0, which every comment DiaCraft makes has) and the setting that hides
 /// the markers. `None` when nothing of that is held.
 #[must_use]
-pub fn odg_words(doc: &Document) -> Option<String> {
+pub(crate) fn odg_words(doc: &Document) -> Option<String> {
     let comments = &doc.comments;
     // What a VSDX file kept is its attributes whatever their prefix (`AutoCommentType`, `xml:lang`, an extension's `x:mark`); what an `.odg` kept is the few annotation attributes it writes
     // back (`ODF_KEPT`). A declaration of a prefix is no data of its own.
@@ -124,4 +124,5 @@ pub fn odg_words(doc: &Document) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/draw/comments/tests.rs"]
 mod tests;

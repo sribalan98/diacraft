@@ -1,4 +1,4 @@
-//! The window's stencil files in the browser (of the stencils-on-demand design): a stencil outside the basic set is a file the page
+//! The window's stencil files in the browser: a stencil outside the basic set is a file the page
 //! fetches. The engine's store answers `not_loaded` to a command that needs one that has not come; the window keeps the command, says "Loading ..." in the status bar and runs it again when the stencil
 //! is ready, and the Shapes window shows a stencil on its way as its title with "Loading…" where its shapes will be, and one that failed as a sentence with Try Again and Close.
 //!
@@ -108,7 +108,7 @@ pub(crate) fn has_tile(w: &Window) -> bool {
 
 // ----------------------------------------------------------------------------------------------------------------------------- the Shapes window
 
-/// A: the stencil's title is in the window at once, with "Loading…" where its shapes will be, and no tile to drag; the file is asked for once; when it is here the tiles are.
+/// The stencil's title is in the window at once, with "Loading…" where its shapes will be, and no tile to drag; the file is asked for once; when it is here the tiles are.
 #[test]
 fn a_stencil_that_is_on_its_way_shows_its_title_and_loading_and_then_its_tiles() {
     in_the_browser(|| {
@@ -135,7 +135,7 @@ fn a_stencil_that_is_on_its_way_shows_its_title_and_loading_and_then_its_tiles()
     });
 }
 
-/// (a): a file that could not be had keeps the title, with one sentence and Try Again; Try Again asks for it once more, and when it comes the tiles are there.
+/// A file that could not be had keeps the title, with one sentence and Try Again; Try Again asks for it once more, and when it comes the tiles are there.
 #[test]
 fn a_stencil_that_failed_says_why_in_one_sentence_and_try_again_gets_it() {
     in_the_browser(|| {
@@ -400,6 +400,30 @@ fn a_waiting_command_is_dropped_when_the_drawing_changed_meanwhile() {
     });
 }
 
+/// A command that waited is not run on another drawing: the person opened a file meanwhile, and the drop was asked for on the drawing before.
+#[test]
+fn a_waiting_command_is_dropped_when_another_drawing_was_opened_meanwhile() {
+    let dir = crate::support::TempDir::new("stencil-wait");
+    let other = dir.file("other.diacraft");
+    let mut session = Session::new();
+    session.execute("file.new", &json!({})).unwrap();
+    session.execute("file.save_as", &json!({ "path": other.to_str().unwrap() })).unwrap();
+    in_the_browser(|| {
+        let host = Arc::new(Fake::default());
+        let mut w = browser_window(&host, [1280.0, 800.0]);
+        let params = drop_params(&w, "arrows.simple");
+        assert!(w.state_mut().execute("shape.drop", &params).is_err());
+        let ctx = w.ctx.clone();
+        w.state_mut().open_path(&ctx, other.clone());
+        w.rest();
+        assert_eq!(w.state().session().path(), Some(other.as_path()), "{:?}", w.state().open_error());
+        let before = shapes_on_page(&w);
+        host.answer("arrows", file("arrows"));
+        w.rest();
+        assert_eq!(shapes_on_page(&w), before, "the drop that waited was made on the drawing opened since");
+    });
+}
+
 /// A window with no host (the desktop, which reads the files itself) never waits: the command that needs a file has it, and the Shapes window has its tiles at once.
 #[test]
 fn a_window_that_reads_the_files_itself_never_waits() {
@@ -421,7 +445,7 @@ fn a_window_that_reads_the_files_itself_never_waits() {
 #[test]
 #[ignore = "writes pictures of the loading and failed looks to STENCIL_FETCH_DUMP, for a person to look at"]
 fn a_look_at_the_loading_and_failed_stencil() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("STENCIL_FETCH_DUMP").expect("STENCIL_FETCH_DUMP names the folder to write to"));
     // The engine's provider is made again for each theme: a stencil that came in the first is not on its way in the second.
     for theme in ["light", "dark"] {

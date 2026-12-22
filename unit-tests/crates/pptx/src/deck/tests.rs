@@ -1,17 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use super::super::tests::{all, four_slides, read, slide, tree};
 use super::*;
 
-const LETTER: (f64, f64) = (11.0, 8.5);
-
-fn slide<'a>(title: &'a str, png: &'a [u8]) -> Slide<'a> {
-fn read(bytes: &[u8]) -> Package {
-    Package::read(bytes, &Limits::default()).unwrap()
-}
-
-fn tree(package: &Package, part: &str) -> El {
-fn all(root: &El) -> Vec<&El> {
-fn four_slides() -> Vec<u8> {
 #[test]
 fn each_slide_has_its_image_part_title_and_layout_relationship() {
     let mut deck = Deck::new(2, &Properties::default()).unwrap();
@@ -98,6 +89,4 @@ fn a_deck_past_its_bytes_is_refused_and_one_within_them_is_no_larger() {
     assert!(deck.finish().unwrap().len() <= most);
     let long = "x".repeat(most);
     assert!(matches!(Deck::with_room(1, &Properties { title: &long, ..Properties::default() }, most), Err(Error::TooLarge)));
-}
-
 }

@@ -1,4 +1,4 @@
-//! Part A: a connector's end glued to another connector or a line.
+//! A connector's end glued to another connector or a line.
 //!
 //! The drawing: rectangles A at (2, 6) in and B at (6, 6) in (1.5 by 1 in), a connector C1 from A to B (level, from (2.75, 6) to (5.25, 6)), and a connector C2
 //! from a rectangle D at (3, 3) in to a free place (3, 5).
@@ -8,9 +8,9 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::connector_path;
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::odg_build::Dir;
-use crate::vsdx_string_units::{entry, rewritten};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
+use crate::io::disk::vsdx_string_units::{entry, rewritten};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// One `Connection` row of a shape as it is held: its `IX`, and each cell's formula text and number.
@@ -64,7 +64,7 @@ fn rows_of(d: &Document, id: u32) -> Vec<Row> {
         .map(|(position, row)| Row {
             ix: match &row.key {
                 RowKey::Ix(ix) => *ix,
-                RowKey::Name(_) => position as u32,
+                RowKey::Name(_) => u32::try_from(position).unwrap(),
             },
             cells: row
                 .cells
@@ -334,4 +334,33 @@ fn an_odg_takes_the_carried_glue_of_a_connector_end_only_with_the_place_of_the_e
     let bare = fields[..4].join(":");
     let without = rewritten(&saved, |name, text| if name == "content.xml" { text.replace(token, &bare) } else { text });
     assert_eq!(glued(&dir.write("bare.odg", &without)), None, "a token with no place is not glue");
+}
+
+/// `connector.add`'s params doc: `{id, x, y}` is "a place on a connector or a line ... refused on any other shape": a box, a group and any shape whose path is closed are
+/// refused. Catches a closed rectangle whose `Geometry1.NoFill` is 1 (an outline with no fill, which is still closed) taken for a line: `takes_places` reads `NoFill` for an open path.
+#[test]
+fn a_place_on_a_closed_rectangle_with_no_fill_is_refused_as_on_any_box() {
+    let (mut s, a, _b, _c1, _d, _c2) = world();
+    run(&mut s, "sheet.set_cell", json!({"page": 1, "id": a, "cell": "Geometry1.NoFill", "formula": "1"}));
+    let before = snapshot(&s);
+    let r = s.execute("connector.add", &json!({"from": {"x": 2.0, "y": 8.0}, "to": {"id": a, "x": 2.0, "y": 6.5}}));
+    assert!(r.is_err(), "a closed rectangle is no connector or line: {r:?}");
+    assert_eq!(snapshot(&s).document, before.document, "nothing changed");
+}
+
+/// A connector holds up to `MAX_ROWS` (4,096) points added by glue, and an end names one by its number (`{id, point}`). Catches a point past the first 256 that is refused as
+/// "no connection point", because the anchors are cut to the first 256 before the point named is looked for.
+#[test]
+fn an_end_named_to_a_point_past_the_256th_of_a_connector_is_glued_to_it() {
+    let mut s = blank_session();
+    let t = id_of(&run(&mut s, "connector.add", json!({"from": {"x": 0.0, "y": 5.0}, "to": {"x": 300.0, "y": 5.0}})));
+    for k in 0..257u32 {
+        let x = 1.0 + f64::from(k);
+        run(&mut s, "connector.add", json!({"from": {"x": x, "y": 3.0}, "to": {"id": t, "x": x, "y": 5.0}}));
+    }
+    assert_eq!(rows_of(doc(&s), t).len(), 257, "a row for each glued end");
+    let g = id_of(&run(&mut s, "connector.add", json!({"from": {"x": 1.0, "y": 8.0}, "to": {"x": 2.0, "y": 8.0}})));
+    let r = s.execute("connector.reconnect", &json!({"id": g, "end": "end", "target": {"id": t, "point": 256}}));
+    assert!(r.is_ok(), "point 256 of the connector is there: {r:?}");
+    assert_eq!(r.unwrap()["end"]["point"], json!(256));
 }

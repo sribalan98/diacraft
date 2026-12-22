@@ -1,66 +1,48 @@
-//! A connector glued to the whole of two boxes that lie on a slant from each other: the reading of census, in words and numbers.
-//! Two boxes of 2 by 1 inches, A (1, 9) and B (9.25, 1.0625), and a Dynamic connector glued from the whole of A to the whole of B: its begin at the middle of the bottom side of A,
-//! (1, 8.5), and its end at the middle of the left side of B, (8.25, 1.0625), a route of one bend. With A at (9.59375, 8.65625) and B at (0.65625, 1.40625), where one Rotate Right
-//! leaves them, the begin is at the middle of the bottom side of A again, (9.59375, 8.15625), and the end at the middle of the right side of B, (1.65625, 1.40625). The places are
-//! set here directly. A straight connector keeps the pair of places nearest each other.
+//! A connector glued to the whole of two boxes on a slant from each other or sharing a stretch of one axis, as the
+//! reference was read: give the boxes and the ends, drawn and where one Rotate Right leaves them,
+//! and for fresh connectors drawn either way. The places are set here directly, and a straight connector keeps the pair of places nearest each other.
 //!
-//! Boxes that share a stretch of one axis: the reading of census. A at (3, 6) and B at (6, 6.5), which share y 6 to 6.5: one straight leg through the
-//! middle of the shared stretch, from (4, 6.25) on the right side of A to (5, 6.25) on the left side of B; with A at (4.25, 7.25) and B at (4.75, 5.25), where one Rotate Right
-//! leaves them, from (4.5, 6.75) on the bottom side of A to (4.5, 5.75) on the top side of B. Its second pair, A (3, 8) and B (4.5, 3), sharing x 3.5 to 4: from (3.75, 7.5) to
-//! (3.75, 3.5); turned to A (6.75, 6.25) and B (0.75, 4.75), a long, low slant: from the middle of the bottom side of A, (6.75, 5.75), to the middle of the right side of B, (1.75, 4.75).
-//!
-//! Census, fresh connectors: A (2, 8) and B (9, 7), which touch up and down (A's bottom and B's top at y 7.5), drawn from A to B, from (3, 8) on the right side of A to
-//! (9, 7.5) on the top of B; drawn from B to A, from (8, 7) on the left side of B to (2, 7.5) on the bottom of A. A (2, 8) and B (6, 5.5), apart both ways: from (2, 7.5) on the bottom
-//! of A to (5, 5.5) on the left side of B. A (2, 9) and B (3.5, 3), which share x 2.5 to 3: from (2.75, 8.5) to (2.75, 3.5).
-//!
-//! Census, fresh connectors: A (6.75, 6.25) and B (0.75, 4.75), 0.5 in apart up and down, from (6.75, 5.75) on the bottom of A to (1.75, 4.75) on the right side
-//! of B; A (2, 8) and B (10, 6.75), 0.25 in apart up and down, from (3, 8) on the right side of A to (10, 7.25) on the top of B. Census: A (2, 8) and
-//! B (10, 6.625), 0.375 in apart up and down, from (3, 8) on the right side of A to (10, 7.125) on the top of B; A (2, 8) and B (4.5, 6.75), 0.25 in apart up and down and
-//! 0.5 in across, from (3, 8) on the right side of A to (4.5, 7.25) on the top of B.
-//!
-//! A diamond, a circle or a triangle side by side with a box: the leg through the middle of the shared stretch ends where it meets the outline the shape
-//! draws, at each height from level to 0.4 in higher, from either end, on a diamond turned a quarter turn and on the diamond member of a group. `ShapeFixedCode` 128 keeps
-//! the end on the box, and outlines that no line of the stretch meets near their box sides take the rules of boxes that overlap.
-//!
-//! A connector DiaCraft routes between such outlines: Print and Publish of a BPMN draft, tasks of 1 by 0.75 in with three points on each side, beside the
-//! inclusive gateway, a diamond of 1 by 0.75 in with a point at each corner, sharing an eighth of an inch of height with it. Each end is at the nearest point on the side that faces
-//! the other shape, and the route stays between the two.
+//! A diamond, a circle or a triangle side by side with a box: the leg through the middle of the shared stretch ends where
+//! it meets the outline the shape draws, at each height from level to 0.4 in higher, from either end, on a diamond turned a quarter turn and on the
+//! diamond member of a group. `ShapeFixedCode` 128 keeps the end on the box, and outlines that no line of the stretch meets near their box sides take
+//! the rules of boxes that overlap. A connector DiaCraft routes between such outlines, from the tasks of a BPMN draft beside an
+//! inclusive gateway that shares an eighth of an inch of height with them, ends at the nearest point on the side that faces the other shape, its
+//! route between the two.
 
 use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::json;
 
-use crate::connect_whole::reopened;
-use crate::edit::{doc, id_of, num, route};
-use crate::edit_foreign::{Dir, box_master};
+use crate::draw::connect::connectors::connect_whole::reopened;
+use crate::draw::shapes::edit::{doc, id_of, num, route};
+use crate::draw::shapes::edit_foreign::{Dir, box_master};
 use crate::{check_session, run};
-
-type P = (f64, f64);
 
 /// A and B as drawn, and as one Rotate Right leaves them.
 const DRAWN: [P; 2] = [(1.0, 9.0), (9.25, 1.0625)];
 const TURNED: [P; 2] = [(9.59375, 8.65625), (0.65625, 1.40625)];
 
-/// The begin and the end the census read for each: the middles of the bottom side of A and of the left side of B, then of the bottom side of A and of the right side of B.
+/// The begin and the end for each: the middles of the bottom side of A and of the left side of B, then of the bottom side of A and of the right side of B.
 const DRAWN_ENDS: [P; 2] = [(1.0, 8.5), (8.25, 1.0625)];
 const TURNED_ENDS: [P; 2] = [(9.59375, 8.15625), (1.65625, 1.40625)];
 
-/// The page: 12 by 12 inches, as the census drew on.
+/// The page: 12 by 12 inches.
 const PAGE: &str = r#"<Cell N="PageWidth" V="12"/><Cell N="PageHeight" V="12"/>"#;
 
+/// A and B, as drawn and where one Rotate Right leaves them, and the ends read for each.
 const SIDE_BY_SIDE: [P; 2] = [(3.0, 6.0), (6.0, 6.5)];
 const SIDE_BY_SIDE_TURNED: [P; 2] = [(4.25, 7.25), (4.75, 5.25)];
 const SIDE_BY_SIDE_ENDS: [P; 2] = [(4.0, 6.25), (5.0, 6.25)];
 const SIDE_BY_SIDE_TURNED_ENDS: [P; 2] = [(4.5, 6.75), (4.5, 5.75)];
 
-/// The second pair of census: A (3, 8) and B (4.5, 3), which share x 3.5 to 4, and where one Rotate Right leaves them, A (6.75, 6.25) and B (0.75, 4.75), a long,
-/// low slant; and the ends the census read for each.
+/// A second pair: A (3, 8) and B (4.5, 3), which share x 3.5 to 4, and where one Rotate Right leaves them, A (6.75, 6.25) and B (0.75, 4.75), a long,
+/// low slant; and the ends read for each.
 const SECOND: [P; 2] = [(3.0, 8.0), (4.5, 3.0)];
 const SECOND_TURNED: [P; 2] = [(6.75, 6.25), (0.75, 4.75)];
 const SECOND_ENDS: [P; 2] = [(3.75, 7.5), (3.75, 3.5)];
 const SECOND_TURNED_ENDS: [P; 2] = [(6.75, 5.75), (1.75, 4.75)];
 
-/// Census: A (2, 8) and B (9, 7), which touch up and down, and the ends it read drawn from A to B and, the begin's box at B's place, from B to A; A (2, 8) and
+/// A (2, 8) and B (9, 7), which touch up and down, and the ends drawn from A to B and, the begin's box at B's place, from B to A; A (2, 8) and
 /// B (6, 5.5), apart both ways; A (2, 9) and B (3.5, 3), which share x 2.5 to 3.
 const TOUCHING: [P; 2] = [(2.0, 8.0), (9.0, 7.0)];
 const TOUCHING_ENDS: [P; 2] = [(3.0, 8.0), (9.0, 7.5)];
@@ -70,16 +52,16 @@ const APART_ENDS: [P; 2] = [(2.0, 7.5), (5.0, 5.5)];
 const SHARING_HALF: [P; 2] = [(2.0, 9.0), (3.5, 3.0)];
 const SHARING_HALF_ENDS: [P; 2] = [(2.75, 8.5), (2.75, 3.5)];
 
-/// Census: A (2, 8) and B (10, 6.75), a quarter inch apart up and down and 6 in across, and the ends it read for a fresh connector. Its other pair is the second
-/// pair of as one Rotate Right leaves it, half an inch apart up and down, with the ends read there.
+/// A (2, 8) and B (10, 6.75), a quarter inch apart up and down and 6 in across, and the ends read for a fresh connector. Its other pair is the second
+/// pair as one Rotate Right leaves it, half an inch apart up and down, with the ends read there.
 const QUARTER_APART: [P; 2] = [(2.0, 8.0), (10.0, 6.75)];
 const QUARTER_APART_ENDS: [P; 2] = [(3.0, 8.0), (10.0, 7.25)];
 
-/// Census: A (2, 8) and B (10, 6.625), three eighths of an inch apart up and down, and the ends it read for a fresh connector.
+/// A (2, 8) and B (10, 6.625), three eighths of an inch apart up and down, and the ends read for a fresh connector.
 const THREE_EIGHTHS_APART: [P; 2] = [(2.0, 8.0), (10.0, 6.625)];
 const THREE_EIGHTHS_APART_ENDS: [P; 2] = [(3.0, 8.0), (10.0, 7.125)];
 
-/// Census: A (2, 8) and B (4.5, 6.75), a quarter inch apart up and down and half an inch across, and the ends it read for a fresh connector: the gap up and
+/// A (2, 8) and B (4.5, 6.75), a quarter inch apart up and down and half an inch across, and the ends read for a fresh connector: the gap up and
 /// down decides, not its ratio to the gap across.
 const NEAR_ACROSS: [P; 2] = [(2.0, 8.0), (4.5, 6.75)];
 const NEAR_ACROSS_ENDS: [P; 2] = [(3.0, 8.0), (4.5, 7.25)];
@@ -91,6 +73,7 @@ const ROUTE_MARKER: &str = r#"<Section N="User"><Row N="DiaCraftRoute"><Cell N="
 const PRINT: P = (3.0, 6.5);
 const PUBLISH: P = (3.0, 5.25);
 const GATEWAY: P = (4.5, 5.875);
+
 /// What a shape side by side with a box draws in its frame: a diamond whose corners are the middles of its sides, the ellipse that fills it, a
 /// triangle pointing up or down, or its box.
 #[derive(Clone, Copy, Debug)]
@@ -101,6 +84,8 @@ enum Outline {
     PointingDown,
     Box,
 }
+
+type P = (f64, f64);
 
 /// A box of 2 by 1 with a connection point at the middle of each side (the box master: 0 right, 1 left, 2 top, 3 bottom), as a drawn rectangle has, with its pin at (`x`, `y`).
 fn pointed(id: u32, (x, y): P) -> String {
@@ -200,7 +185,6 @@ fn glue(s: &Session, c: u32) -> Vec<(u32, u32)> {
         .collect()
 }
 
-/// A and B of census, as drawn and where one Rotate Right leaves them, and the ends the census read for each.
 /// Asserts that connector `c` is glued to the whole of A and of B, has its ends at `want`, and is one straight leg between them.
 fn assert_straight(what: &str, s: &Session, c: u32, want: [P; 2]) {
     assert_eq!(glue(s, c), [(1, 3), (2, 3)], "{what}: both ends are glued to the whole of their boxes");
@@ -559,7 +543,6 @@ fn gateway(id: u32, at: P) -> String {
     let points = connection(&[(0.5 * w, h, 0.0, 1.0), (w, 0.5 * h, 1.0, 0.0), (0.5 * w, 0.0, 0.0, -1.0), (0.0, 0.5 * h, -1.0, 0.0)]);
     outlined(id, at, (w, h), Outline::Diamond, &points)
 }
-
 
 #[test]
 fn a_connector_diacraft_routes_from_a_task_to_a_gateway_beside_it_leaves_the_side_that_faces_the_gateway_either_way() {

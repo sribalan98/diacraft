@@ -12,9 +12,9 @@ use diacraft_render::SkipKind;
 use diacraft_testkit::build::ShapeBuilder;
 use kurbo::Rect;
 
-use crate::effects::{in_points, near, one, pt, rows, same_pixels};
+use crate::painting::effects::effects::{in_points, near, one, pt, rows, same_pixels};
+use crate::painting::effects::three_d::{PX, boxed, centred, deep, degrees, drawn, ink, turned};
 use crate::support::*;
-use crate::three_d::{PX, boxed, centred, deep, degrees, drawn, ink, turned};
 
 /// A field of view of `fov` degrees on a shape whose `RotationType` is 2.
 fn seen_in(sb: ShapeBuilder, fov: f64) -> ShapeBuilder {
@@ -110,7 +110,7 @@ fn a_perspective_with_nothing_turned_nothing_deep_and_nothing_lifted_is_the_flat
 
 /// The square at the middle of the page of 2 by 2 inches, for the tests that draw with `one`.
 fn square_at_pin_page() -> ShapeBuilder {
-    crate::three_d::mid_square()
+    crate::painting::effects::three_d::mid_square()
 }
 
 /// A black square of 1 inch whose left edge is 1 inch to the right of its pin, which is at (1, 2) on the page of 4 by 4 inches, with a green
@@ -320,7 +320,7 @@ fn the_reflection_copies_the_turned_text() {
 
 #[test]
 fn a_picture_on_a_face_seen_in_perspective_is_placed_by_a_straight_map_and_said() {
-    use crate::pictures::{foreign, picture, png_of};
+    use crate::painting::picture::pictures::{foreign, picture, png_of};
     let png = png_of(8, 8, |x, y| if (x + y) % 2 == 0 { [255, 0, 0, 255] } else { [0, 0, 255, 255] });
     let sb = |kind: &str| {
         let shape = picture(1.5, 1.5, 1.0, 1.0, foreign("Image", "image/png", png.clone())).cell("LocPinX", "0.5").cell("LocPinY", "0.5");

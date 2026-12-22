@@ -1,10 +1,10 @@
 //! Every reference to a shape's connection rows kept when rows move or go (`draw::conn_refs`), and the marker of the points a doubling added
 //! (`draw::conn_marker`, the User row `DiaCraftAddedPoints`), read safely.
 //!
-//! The command that halves points is; here are the pieces it calls. The tests build a page with two rectangles and three connectors glued to their
-//! points, give the row map of a halving by hand, and hold what the walk does to the formulas and the `Connect` rows: the number or name of a row changes and no
-//! other byte, a cell keeps its value and unit and its guard, a trigger is left, the marker is a list (moved terms renumbered, removed terms dropped), the walk is not
-//! made for a map that moves nothing, and every loop is counted.
+//! The command that halves points is in `cmd/drawing/conn_points.rs`; here are the pieces it calls. The tests build a page with two rectangles and
+//! three connectors glued to their points, give the row map of a halving by hand, and hold what the walk does to the formulas and the `Connect` rows:
+//! the number or name of a row changes and no other byte, a cell keeps its value and unit and its guard, a trigger is left, the marker is a list
+//! (moved terms renumbered, removed terms dropped), the walk is not made for a map that moves nothing, and every loop is counted.
 
 use std::sync::Arc;
 
@@ -19,7 +19,7 @@ use diacraft_engine::draw::{Problem, Which};
 use proptest::prelude::*;
 use serde_json::json;
 
-use crate::edit::{drop_shape, id_of};
+use crate::draw::shapes::edit::{drop_shape, id_of};
 use crate::{blank_session, run};
 
 /// A page with rectangle `a` at (3, 4) and rectangle `b` at (9, 6), and three connectors glued from `a` to `b`: `c1` from `a`'s point 3 to `b`'s point 1, `c2` from
@@ -607,7 +607,7 @@ fn nested_parentheses_and_floods_of_ref_errors_cost_their_length_and_no_more() {
 }
 
 #[test]
-#[ignore = "timed: run by hand, `cargo test -p diacraft-engine --test it conn_refs -- --ignored --nocapture`"]
+#[ignore = "a timing measure"]
 fn the_hostile_inputs_finish_beside_their_yardstick() {
     use std::time::Instant;
     let mut sc = scene();
@@ -633,7 +633,7 @@ fn the_hostile_inputs_finish_beside_their_yardstick() {
 }
 
 #[test]
-#[ignore = "timed: run by hand, `cargo test -p diacraft-engine --test it conn_refs -- --ignored --nocapture`"]
+#[ignore = "a timing measure"]
 fn references_to_a_name_that_65536_rows_share_cost_what_references_to_a_name_no_row_has_cost() {
     use std::time::Instant;
     // Ten formulas of 64 KiB of `Connections.TALLY.X`, a name in a case no row spells: every reference is a lookup by the folded name.
@@ -677,7 +677,7 @@ fn anywhere(row: &RowName) -> Option<Found> {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------
-// The marker: read as design 3.1 shows and says
+// The marker:
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------
 
 fn read_marker(text: &str) -> Marker {
@@ -742,7 +742,7 @@ fn a_term_of_no_generation_still_names_its_row_so_a_row_named_twice_is_an_origin
         assert_eq!(generations(&m, &[5, 6]), [0, 1], "{text}");
         assert_eq!(m.terms().len(), 1, "{text}");
     }
-    // The review's own: row 1 named by a term of generation 1 and one of generation 0.
+    // Row 1 named by a term of generation 1 and one of generation 0.
     let m = read_marker("0*(1*Connections.X1+0*Connections.X1+1*Connections.X2)");
     assert_eq!(generations(&m, &[1, 2]), [0, 1]);
     // A term that names no row does not count against one that does.
@@ -1100,7 +1100,7 @@ fn the_marker_survives_a_save_and_a_reopen_in_diacraft_and_vsdx() {
         .unwrap();
         let before = marked_shapes(s.document().unwrap());
         assert_eq!(before.len(), 1, "the marker is on one shape");
-        let dir = crate::odg_build::Dir::new();
+        let dir = crate::support::odg_build::Dir::new();
         let path = dir.path(&format!("marked.{ext}"));
         run(&mut s, "file.save_as", json!({ "path": path }));
         let mut back = Session::isolated();

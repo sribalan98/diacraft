@@ -1,3 +1,5 @@
+//! Why an icon is not listed or answered.
+
 /// Why an icon is not listed or answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IconProblem {
@@ -5,6 +7,7 @@ pub enum IconProblem {
     TooLarge,
     /// Text that is not base64.
     NotBase64,
+    /// Not looked at: the stencil's icons together are more text than a listing reads ([`MAX_ICON_SCAN`](crate::stencil::store::icon::MAX_ICON_SCAN)).
     Skipped,
     /// The master the icon is in could not be read from the stencil's file.
     MasterNotRead,
@@ -21,4 +24,3 @@ impl IconProblem {
         }
     }
 }
-

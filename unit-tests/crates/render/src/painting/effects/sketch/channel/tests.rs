@@ -1,12 +1,7 @@
-fn sketcher(amount: u8, line_change: f64, fill_change: f64) -> Sketcher {
-fn draw(sketcher: &Sketcher, path: &BezPath, channel: Channel) -> Sketched {
-fn polyline(points: &[(f64, f64)], closed: bool) -> BezPath {
-fn line(to: (f64, f64)) -> BezPath {
-fn ends(path: &BezPath) -> Vec<Point> {
-fn cubics(path: &BezPath) -> Vec<CubicBez> {
-fn near(a: Point, b: Point, tolerance: f64) -> bool {
-    a.distance(b) <= tolerance
-}
+use kurbo::{BezPath, PathEl, Point};
+
+use super::super::tests::{cubics, draw, ends, line, near, polyline, sketcher};
+use super::Channel;
 
 fn assert_points(got: &[Point], want: &[(f64, f64)], tolerance: f64) {
     assert_eq!(got.len(), want.len(), "{got:?}");
@@ -152,7 +147,6 @@ fn e4_a_segment_of_no_length_or_no_number_is_drawn_as_it_is() {
 }
 
 #[test]
-#[test]
 fn an_end_whose_control_point_sits_on_it_takes_the_direction_of_the_next() {
     let mut path = BezPath::new();
     path.move_to((0.0, 0.0));
@@ -206,6 +200,4 @@ fn huge_and_tiny_paths_end_within_the_cap_with_finite_points() {
             PathEl::ClosePath => true,
         }));
     }
-}
-
 }

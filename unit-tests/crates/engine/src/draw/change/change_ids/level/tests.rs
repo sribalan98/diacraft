@@ -1,3 +1,6 @@
+use super::super::renamed_refs;
+use super::super::tests::{level, names};
+use super::name_text;
 
 #[test]
 fn a_reference_by_the_old_name_names_the_new_one_and_nothing_else_is_touched() {
@@ -41,4 +44,3 @@ fn a_reference_by_the_old_name_names_the_new_one_and_nothing_else_is_touched() {
         ["Ellipse.5", "Ellipse.5", "'it''s'", "'5a'", "'A.B'", "Door", "Sheet.7", "Sheet.7", "Sheet.4", "Styles.2"]
     );
 }
-

@@ -1,17 +1,15 @@
 //! The tokenizer of an HTML label: tags, ends of tags and text (S-R25).
 //!
-//! Adapted from WordCraft's `lexer.rs` (`docs/provenance.md`): the cases of `next` (text up to the next `<`, a comment up to `-->`, a declaration or an instruction up to `>`,
-//! an end tag, a start tag with its attributes, a `<` that starts nothing), `skip_past_end_tag` for the content of a raw-text element, and the attribute loop. What changed: a
-//! token **borrows** the label (text and names and values are slices of it, with no `String` for a character or a tag) and the references of a value are decoded only when a
-//! reader asks for it; nothing is indexed (`.get()` and `.get(a..b)` on positions that are always on an ASCII byte); a tag keeps at most [`MAX_ATTRS`] attributes (the rest are
-//! walked and not kept, where WordCraft's kept 64 and copied each) and lives in the lexer, which reuses it for each start tag; **a tag with no `>` before the end of the label is
-//! dropped** (HTML's end of file in a tag) where WordCraft's was kept, so that no unclosed tag, quote or comment makes a second pass over the text; `</` with no name is skipped to
-//! the next `>` as a bogus comment, as HTML has it, where WordCraft's was the text `</`; `<!-->` and `<!--->` are the empty comments HTML has; and the search for the end tag of
-//! a raw-text element does not build a string for the name.
+//! Adapted from WordCraft's `lexer.rs`; `docs/provenance.md` says what was kept and what changed. A token **borrows** the label: text, names and values are
+//! slices of it, and a value's references are decoded only when a reader asks. Nothing is indexed: `.get()` is used on positions that are always on an ASCII byte.
 //!
-//! **Linear.** Every method moves `pos` forward, and each byte is passed over once: a search for a byte that is not there moves `pos` to the end of the label, never back to try
-//! again. A hundred thousand unclosed `<script` cost one walk to the end, and the first one takes the rest of the label.
-pub(super) const MAX_ATTRS: usize = 16;
+//! **Linear.** Every method moves `pos` forward, and each byte is passed over once: a search for a byte that is not there moves `pos` to the end of the label,
+//! never back to try again. So a tag with no `>` before the end is dropped with the rest of the label (HTML's end of file in a tag), and a hundred thousand
+//! unclosed `<script` cost one walk to the end.
+
+mod tag;
+
+pub(super) use tag::Tag;
 
 /// A token of the label.
 #[derive(Debug)]
@@ -26,18 +24,6 @@ pub(super) enum Tok<'a> {
     Skip,
 }
 
-pub(super) struct Tag<'a> {
-    pub(super) name: &'a str,
-    attrs: [(&'a str, &'a str); MAX_ATTRS],
-    count: usize,
-    pub(super) self_close: bool,
-}
-
-impl<'a> Tag<'a> {
-    fn empty() -> Tag<'a> {
-    fn reset(&mut self, name: &'a str) {
-    fn push(&mut self, name: &'a str, value: &'a str) {
-    pub(super) fn attr(&self, name: &str) -> Option<&'a str> {
 /// The tokenizer: the label, how far it has been read, and the start tag it last gave.
 pub(super) struct Lexer<'a> {
     s: &'a str,
@@ -145,7 +131,7 @@ impl<'a> Lexer<'a> {
         self.drop_rest()
     }
 
-    /// `</name ...>`.
+    /// `</name ...>`. A `</` with no name is skipped to the next `>`, a bogus comment as HTML has it.
     fn end_tag(&mut self) -> Tok<'a> {
         let start = self.pos.saturating_add(2);
         let end = run_end(self.bytes(), start, is_name_byte);
@@ -192,7 +178,7 @@ impl<'a> Lexer<'a> {
     }
 
     /// Moves past the end tag of the raw-text element `name` (`script`, `style`, `iframe`), the content before it taken with it: the first `</name` that ends the name (white
-    /// space, `>`, `/` or the end of the label), and then the `>`. With no such end tag, to the end of the label.
+    /// space, `>`, `/` or the end of the label), and then the `>`. With no such end tag, to the end of the label. The search builds no string for the name.
     pub(super) fn skip_raw_text(&mut self, name: &str) {
         let bytes = self.bytes();
         let mut from = self.pos;
@@ -265,5 +251,5 @@ fn attribute<'a>(s: &'a str, at: usize, tag: &mut Tag<'a>) -> Option<usize> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/mxfile/src/html/lexer/tests.rs"]
+mod tests;

@@ -1,5 +1,9 @@
 //! Why a formula did not parse.
 
+mod parse_error_kind;
+
+pub use parse_error_kind::ParseErrorKind;
+
 use std::fmt;
 
 /// A formula that does not parse: what went wrong and where.
@@ -12,8 +16,6 @@ pub struct ParseError {
     pub kind: ParseErrorKind,
     /// The byte offset in the source where it went wrong. For [`ParseErrorKind::TooLong`] it is the length limit.
     pub offset: usize,
-}
-    fn message(self) -> &'static str {
 }
 
 impl fmt::Display for ParseError {

@@ -1,32 +1,41 @@
-//! The built-in catalogue that the commands read, and the indexes that find a master in it.
+//! The built-in catalogue that the commands read, and the index that finds a master in it (in
+//! `docs/commands/stencils.md`). The descriptors are static data, and nothing here makes a master.
 //!
-//! **The descriptors are static data, and nothing here makes a master.** A listing and a search read the descriptors once each, in the catalogue's order. A lookup by id or by name used to
-//! walk the catalogue for each master it was asked for, making two strings for each descriptor it passed: with six thousand masters that is milliseconds for one drop, and seconds where
-//! one is looked up for each entry of a list. [`Index`] answers it with one read of a table.
+//! [`Index`] is made once, by the first lookup, and holds at most [`MAX_INDEXED_MASTERS`] masters: a larger catalogue is walked, with the same
+//! answer. A lookup goes in the order: the ids and names of the shown masters, then the aliases, then the hidden masters. The listings of the
+//! stencils that name their members (`Member`) are resolved once, by one walk of the catalogue ([`Catalogue::listed`]).
 //!
-//! **The index.** Made once, by the first lookup that asks, and never changed (the catalogue is static, and a stencil that is closed or a file is no part of it). It holds references to the
-//! descriptors and the compared form of their ids and names, at most [`MAX_INDEXED_MASTERS`] masters: a larger catalogue is walked, which answers the same. A test holds the index to a
-//! walk for every id and name in every spelling, and the bytes it takes to a bound.
-//!
-//! **The families** (`family.rs`) say besides what they know of masters by identity, their aliases, their search words and their finisher; each is read into a table made once, when first
-//! asked. **A lookup is in this order**: the ids and names of the shown masters (the first in the catalogue's order), then the aliases, then the ids and names of the hidden
-//! masters. **A stencil's listing** is its own masters, or the [`Member`]s it names (a master another stencil defines among them), resolved once by one walk of the catalogue, with no lookup
-//! and no index ([`Catalogue::listed`]).
-//!
-//! **The stencil index** (`index.rs`): the shipped catalogue is the index's: its stencils are the basic set's tables and, for every other, descriptors made of the records
-//! (`records.rs`), and it answers its lookups, its masters in order, its listings, its former titles, its identities and its search words from the records. A catalogue a test makes,
-//! and the one the generator reads ([`with_tables`]), read the tables alone. (The unit tests of this crate read the tables for the shipped catalogue too, so that they see a family's
-//! own figures; the integration tests and every other crate read what a program reads.)
+//! The shipped catalogue answers from the stencil index (`docs/architecture.md`, "Built-in stencils"): the basic set from its tables, and every other
+//! stencil as descriptors made of the records (`records.rs`). A catalogue a test makes and the one the generator reads (`with_tables`) read the
+//! tables alone, and so do this crate's unit tests for the shipped one, to see each family's own figures.
+
+pub mod index;
+pub mod quick;
+
+mod index_part;
+#[cfg(feature = "stencil-tables")]
+pub(super) mod keywords;
+mod known;
+mod listed;
+pub(super) mod records;
+pub(super) mod search;
+pub(super) mod subject_words;
+
+pub use crate::test_support::catalogue_work as work;
 
 use std::collections::HashMap;
 use std::sync::{LazyLock, OnceLock};
 
 use super::family::{Alias, BuiltGroup, Context, FAMILIES, Family, ShapeChange};
-use super::index::{self, Indexed};
-#[cfg(feature = "stencil-tables")]
-use super::keywords;
 use super::meta::{Catalog, Sizes};
-use super::{MasterSpec, StencilSpec, line_ends, records, work};
+use super::{MasterSpec, StencilSpec, line_ends};
+use index::Indexed;
+
+use index_part::Index;
+
+use known::Known;
+
+pub(super) use listed::Listed;
 
 /// The most masters the index holds, the hidden line ends included: a catalogue past it is walked. The 0.2.6 catalogue is planned at about six thousand.
 pub(super) const MAX_INDEXED_MASTERS: usize = 65_536;
@@ -35,7 +44,6 @@ pub(super) const MAX_INDEXED_MASTERS: usize = 65_536;
 thread_local! {
     static TABLES_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
-
 
 /// What differs for a master in a stencil that lists it with something of its own, as a listing and a drop read it.
 pub(super) struct Membership {
@@ -46,7 +54,7 @@ pub(super) struct Membership {
 }
 
 /// A catalogue: its stencils in order, the families that say what is known of them, and the tables made when first asked.
-pub(super) struct Catalogue {
+pub(crate) struct Catalogue {
     stencils: &'static [StencilSpec],
     /// Whether the stencils outside the basic set are descriptors of the index's records.
     from_records: bool,
@@ -68,21 +76,10 @@ pub(super) struct Catalogue {
     guids: OnceLock<HashMap<String, (&'static str, &'static MasterSpec)>>,
 }
 
-/// The masters a stencil lists, in order ([`Catalogue::listed`]).
-#[derive(Clone)]
-pub(super) enum Listed {
 /// The words a search reads of a master besides its name, and the aliases of the families, by master id.
 type Words = HashMap<&'static str, Vec<(Option<&'static str>, &'static str)>>;
 
 impl Catalogue {
-    /// A catalogue of these stencils that knows nothing but what they hold: no family.
-    #[cfg(test)]
-    pub(super) fn new(stencils: &'static [StencilSpec]) -> Catalogue {
-    #[cfg(test)]
-    pub(super) fn capped(stencils: &'static [StencilSpec], cap: usize) -> Catalogue {
-        Catalogue::of(stencils, &[], cap)
-    }
-
     /// The stencils with the families that say what is known of them.
     pub(super) fn with_families(stencils: &'static [StencilSpec], families: &'static [&'static Family]) -> Catalogue {
         Catalogue::of(stencils, families, MAX_INDEXED_MASTERS)
@@ -147,12 +144,6 @@ impl Catalogue {
 
     fn known(&self) -> &Known {
         self.known.get_or_init(|| Known::new(self.families))
-    }
-
-    /// About how many bytes the index takes; `None` where the catalogue is too large for one.
-    #[cfg(feature = "test-support")]
-    pub(super) fn index_bytes(&self) -> Option<usize> {
-        self.index().map(Index::held_bytes)
     }
 
     /// The first shipped master whose id or name compares as `wanted` (in the form [`simple`] gives), in the order: a shown one, an alias, a hidden one.
@@ -337,12 +328,6 @@ impl Catalogue {
         self.stencil(first)
     }
 
-    /// The families of the catalogue.
-    #[cfg(test)]
-    pub(super) fn families(&self) -> &'static [&'static Family] {
-        self.families
-    }
-
     /// Calls `found` with each identity of each master a shipped stencil defines (upper case), the stencil's id and the master, in the catalogue's order.
     pub(super) fn each_identity(&self, mut found: impl FnMut(String, &'static str, &'static MasterSpec)) {
         match self.indexed() {
@@ -413,29 +398,11 @@ fn first_of(masters: impl Iterator<Item = &'static MasterSpec>, wanted: &str) ->
     (None, hidden)
 }
 
-/// What the index finds a master by.
-struct Index {
-    /// The exact id of every shipped master and of every hidden line end, the first of an id.
-    ids: HashMap<&'static str, &'static MasterSpec>,
-    /// The id and the name of every shipped master in the compared form, the shown masters' first, then the aliases', then the hidden masters': the first of each.
-    keys: HashMap<Box<str>, &'static MasterSpec>,
-    fn of_tables(stencils: &'static [StencilSpec], families: &'static [&'static Family], cap: usize) -> Option<Index> {
-    fn of_records(indexed: &Indexed, cap: usize) -> Option<Index> {
-
-    #[cfg(feature = "test-support")]
-    fn held_bytes(&self) -> usize {
 /// The aliases of `families`, in order.
 fn aliases(families: &'static [&'static Family]) -> impl Iterator<Item = &'static Alias> {
     families.iter().flat_map(|f| f.aliases.iter())
 }
 
-struct Known {
-    catalog: HashMap<(u16, u16), &'static Catalog>,
-    finishers: HashMap<(u16, u16), ShapeChange>,
-}
-
-impl Known {
-    fn new(families: &'static [&'static Family]) -> Known {
 /// The search words of a master of the first batches, as the tables give them.
 #[cfg(feature = "stencil-tables")]
 fn first_batch_words(master: &str) -> &'static str {
@@ -449,9 +416,7 @@ fn first_batch_words(_: &str) -> &'static str {
 
 /// The catalogue the calling thread's commands read.
 pub(super) fn current() -> &'static Catalogue {
-    // A test may have this thread read a synthetic catalogue of thousands of masters (`synthetic`, only in `test-support` builds).
-    #[cfg(feature = "test-support")]
-    if let Some(installed) = super::synthetic::installed() {
+    if let Some(installed) = crate::test_support::synthetic::installed() {
         return installed;
     }
     #[cfg(feature = "stencil-tables")]
@@ -463,19 +428,7 @@ pub(super) fn current() -> &'static Catalogue {
 
 /// The catalogue of the stencils DiaCraft ships, which answers from the stencil index.
 pub(super) fn shipped() -> &'static Catalogue {
-    #[cfg(not(test))]
-    {
-        from_records()
-    }
-    #[cfg(test)]
-    {
-        static SHIPPED: LazyLock<Catalogue> = LazyLock::new(|| {
-            let mut catalogue = Catalogue::with_families(super::shipped_stencils(), FAMILIES);
-            catalogue.records = index::records();
-            catalogue
-        });
-        &SHIPPED
-    }
+    crate::test_support::catalogue_shipped::shipped(from_records)
 }
 
 /// The shipped catalogue as every program builds it: the stencils of the index, the basic set from its tables. Where the index cannot be read (the generator's build, after a
@@ -526,4 +479,13 @@ pub(super) fn with_tables<T>(read: impl FnOnce() -> T) -> T {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/stencil/catalogue/tests.rs"]
 mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/engine/src/stencil/catalogue/seams.rs"]
+pub(crate) mod seams;
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/stencil/catalogue/probes.rs"]
+pub(in crate::stencil) mod probes;

@@ -1,31 +1,16 @@
 //! The window's side of the control channel: the requests the transport hands over, and what each method does.
 //!
-//! The desktop app runs a loopback TCP server (`apps/diacraft`, `docs/control-protocol.md`). It turns each
-//! line a client sends into a [`ControlRequest`] on a channel, the [`ControlInbox`], and waits for the
-//! answer. The window drains the inbox once per frame, at most [`MAX_REQUESTS_PER_FRAME`] requests, and
-//! answers each one under the panic guard, so a bug in one request is an error reply and not a crash.
-//!
-//! Methods ([`METHODS`]):
-//!
-//! - `engine.execute {command, params?}` runs a command, as a menu would. The command's own result is the reply. `file.open` reads
-//!   the file on a thread and answers when it is read (or refused), so the window stays alive while a large file loads; so does `file.new` with a
-//!   template that is a file.
-//! - `engine.commands` lists every command with whether it can run now and, if not, why.
-//! - `document.inspect` is the command of that name: the open document.
-//! - `ui.inspect` describes the window: `{app, version, frames, window, revision, status, document, notice, panics, ...}`.
-//! - `ui.screenshot {path}` writes the next frame the window presents to `path` as a PNG, and answers
-//!   `{path, width, height}`. If no frame is presented in time (a locked screen, a window nobody can
-//!   see), the answer is an error and no file is written.
-//! - `app.quit` answers, then closes the window a moment later, so the answer leaves before the process does.
-//! - `ui.elements {prefix?}` lists the controls the last frame drew, by name, with where each is and whether it can be used.
-//! - `ui.resize {width, height}` asks the desktop to make the window that size (in points), to see a layout at another size.
-//! - `ui.click`, `ui.drag`, `ui.release`, `ui.move`, `ui.wheel`, `ui.key` and `ui.text` give egui pointer and keyboard input, as a person at
-//!   the window would (see [`input`]). Only this window gets it: nothing is sent to the desktop.
-//!
-//! `engine.execute` and `engine.commands` cover the window's own commands (zoom, panels, tabs: [`crate::commands`]) as well as
-//! the engine's.
-//!
-//! Every method takes a fixed set of keys. One it does not know is an error, not a default.
+//! The desktop app runs a loopback TCP server (`apps/diacraft`), which turns each line a client sends into a [`ControlRequest`] on the
+//! [`ControlInbox`] and waits for the answer. The window drains the inbox once per frame, at most [`MAX_REQUESTS_PER_FRAME`] requests, and
+//! answers each one under the panic guard, so a bug in one request is an error reply and not a crash. The methods ([`METHODS`]), their keys
+//! and their answers are those of `docs/control-protocol.md`; every method takes a fixed set of keys, and one it does not know is an error.
+//! `engine.execute` and `engine.commands` cover the window's own commands ([`crate::commands`]) as well as the engine's, and the input
+//! methods `ui.click` to `ui.text` reach only this window (`input`).
+
+mod input;
+mod ticket;
+
+pub use ticket::Ticket;
 
 use std::borrow::Cow;
 use std::sync::atomic::{AtomicU8, Ordering};
@@ -34,15 +19,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use diacraft_engine::file_access::{self, Access, ScopeHandle};
-use diacraft_engine::{guard, shown};
+use diacraft_engine::{ParamWords, guard, shown};
 use egui::ColorImage;
 use serde_json::{Map, Value, json};
 
 use crate::app::{DiacraftApp, Stage};
-
-mod input;
-#[cfg(test)]
-mod tests;
 
 /// Most requests the window answers in one frame. Later ones stay on the channel and the window asks for
 /// another frame to serve them, so a flood of requests slows the control channel, never the window.
@@ -75,7 +56,7 @@ pub const METHODS: &[&str] = &[
 ];
 
 /// How long a screenshot waits for the integration to present a frame, once asked for.
-pub const DEFAULT_SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(8);
+pub(crate) const DEFAULT_SCREENSHOT_TIMEOUT: Duration = Duration::from_secs(8);
 
 /// How long after `app.quit` the window closes: time for the answer to get out of the process.
 pub const QUIT_DELAY: Duration = Duration::from_millis(150);
@@ -90,9 +71,11 @@ const NO_FRAME: &str = "no frame was presented in time, so there is no screensho
 /// `QUEUED` once, one way or the other.
 const QUEUED: u8 = 0;
 const STARTED: u8 = 1;
-const GIVEN_UP: u8 = 2;
+
 const SHOT_BUSY: &str = "a screenshot is already being taken; wait for its answer before asking for another";
 
+/// The words the window refuses params in.
+const WORDS: ParamWords = ParamWords { command_type: "string", takes_none: "takes no parameters" };
 
 /// A request from the control channel, with where to answer it.
 pub struct ControlRequest {
@@ -126,8 +109,6 @@ pub type ControlReply = Result<Value, String>;
 /// The queue the window drains.
 pub type ControlInbox = Receiver<ControlRequest>;
 
-/// The caller's side of a queued request.
-pub struct Ticket(Arc<AtomicU8>);
 impl ControlRequest {
     /// A request, and the receiver its answer arrives on.
     pub fn new(method: impl Into<String>, params: Value) -> (ControlRequest, Receiver<ControlReply>) {
@@ -184,12 +165,12 @@ impl DiacraftApp {
     /// window goes on.
     fn answer(&mut self, ctx: &egui::Context, request: ControlRequest) {
         let reply = request.reply.clone();
-        // The roots (`--automation-read-root`, `--automation-write-root`) are in force for this request and for the threads it starts, and for nothing else the window does:
-        // what the person does in the window (its dialogs, a file named on the command line, a drop) is not a request, and is not kept to them.
+        // The request is automation's, and the roots (`--automation-read-root`, `--automation-write-root`) are in force for it when there are any: for this request and for the
+        // threads it starts, and for nothing else the window does. What the person does in the window (its dialogs, a file named on the command line, a drop) is not a request.
         let roots = self.automation_roots.clone();
         // What the request runs is a program's: it asks nothing of the person's system clipboard.
         self.in_control_request = true;
-        let handled = guard::catch_panic(|| file_access::confine(roots.as_ref(), || self.handle(ctx, &request)));
+        let handled = guard::catch_panic(|| file_access::confine_automation(roots.as_ref(), || self.handle(ctx, &request)));
         self.in_control_request = false;
         let result = match handled {
             Ok(Outcome::Reply(result)) => result,
@@ -240,8 +221,13 @@ impl DiacraftApp {
             Ok(args) => args,
             Err(e) => return Outcome::Reply(Err(e)),
         };
+        // Read here, an open or a template file would take the drawing's place without the engine's refusal for a master window.
         if command == "file.open" {
-            return match self.control_open(ctx, &command_params, request.reply.clone()) {
+            return match self
+                .refuse_replacing(command)
+                .map_err(|e| e.to_string())
+                .and_then(|()| self.control_open(ctx, &command_params, request.reply.clone()))
+            {
                 Ok(()) => Outcome::Deferred,
                 Err(e) => Outcome::Reply(Err(e)),
             };
@@ -249,12 +235,20 @@ impl DiacraftApp {
         // A template that is a file is read on a thread too, as a file to open is: a built-in template (an id) is small and made at once, and a word that is
         // neither an id nor written as a path (a typo) is answered at once, by the engine, as the refusal it is (`template::is_path` is the engine's own rule).
         if command == "file.new"
-            && command_params.get("wizard").is_none()
+            && command_params.get("wizard").is_none_or(Value::is_null)
             && let Some(key) = command_params.get("template").and_then(Value::as_str)
             && diacraft_engine::template::find(key).is_none()
             && diacraft_engine::template::is_path(key)
         {
-            return match self.control_new_from_file(ctx, &command_params, request.reply.clone()) {
+            let mut params = command_params.as_ref().clone();
+            if let Some(object) = params.as_object_mut() {
+                object.remove("wizard");
+            }
+            return match self
+                .refuse_replacing(command)
+                .map_err(|e| e.to_string())
+                .and_then(|()| self.control_new_from_file(ctx, &params, request.reply.clone()))
+            {
                 Ok(()) => Outcome::Deferred,
                 Err(e) => Outcome::Reply(Err(e)),
             };
@@ -402,16 +396,14 @@ pub(crate) fn params_object(params: &Value) -> Result<Cow<'_, Map<String, Value>
     }
 }
 
-/// What `engine.execute` runs: the command's id and its params (`{}` when none were given), the params borrowed from the
-/// request as they are.
+/// What `engine.execute` runs, checked by the engine's rule in the window's words.
 pub(crate) fn execute_args(params: &Map<String, Value>) -> Result<(&str, Cow<'_, Value>), String> {
-    only_keys(params, "engine.execute", &["command", "params"])?;
-    let Some(Value::String(command)) = params.get("command") else {
-        return Err("`engine.execute` needs a string `command`: the id of the command to run".to_owned());
+    diacraft_engine::execute_args(params, &WORDS)
+}
+
+/// Fails on a key the method does not take, by the engine's rule in the window's words.
 fn only_keys(params: &Map<String, Value>, method: &str, allowed: &[&str]) -> Result<(), String> {
-        Some(key) if allowed.is_empty() => Err(format!("unknown key `{}`; `{method}` takes no parameters", shown(key, 64))),
-        Some(key) => Err(format!("unknown key `{}`; `{method}` takes: {}", shown(key, 64), allowed.join(", "))),
-    }
+    diacraft_engine::only_keys(params, method, allowed, &WORDS)
 }
 
 /// The `path` of `ui.screenshot`: given in full, a `.png`, in a folder that exists. It is the client's, so it is
@@ -492,6 +484,11 @@ fn write_png(path: &std::path::Path, image: &ColorImage) -> ControlReply {
     // Roots in force: judged again now, a frame after the request, and written at its folder's real path and its own name: a link that stands at the name by now is refused, and not
     // written through.
     let real = file_access::allow_entry(path, Access::Write).map_err(|why| format!("the screenshot was not written: {why}"))?;
-    craft_atomic::atomic_write(&real, &encoded).map_err(|e| format!("cannot write the screenshot: {}", shown(&e.to_string(), 300)))?;
+    diacraft_engine::prefs::written(craft_atomic::atomic_write(&real, &encoded))
+        .map_err(|e| format!("cannot write the screenshot: {}", shown(&e.to_string(), 300)))?;
     Ok(json!({"path": path.to_string_lossy(), "width": width, "height": height}))
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/host/control/tests.rs"]
+mod tests;

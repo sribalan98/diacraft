@@ -9,7 +9,7 @@ use diacraft_engine::Session;
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{bad_params_msg, blank_session, check_session, run};
 
 /// A rectangle with the text "Hello" and nothing of its own formatted.

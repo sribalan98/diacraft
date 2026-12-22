@@ -1,3 +1,13 @@
+use std::sync::Arc;
+
+use diacraft_doc::{CellName, Section, Sheet};
+
+use super::frame_shows::reconcile_bend;
+use super::{put, row};
+use crate::package::percent_decode;
+use crate::read::values::cells;
+use crate::read::{Reader, cost};
+
 /// A flat drawing of one page holding `shapes`.
 fn flat_drawing(shapes: &str) -> Vec<u8> {
     format!(
@@ -18,6 +28,10 @@ fn the_marker_of_a_text_that_holds_an_object_is_charged_a_section_a_row_and_a_ce
     let items = |bytes: Vec<u8>| crate::read(&bytes, &crate::Limits::default()).expect("reads").1.work.items;
     let (with_object, with_picture) =
         (items(text_frame(r#"<draw:object xlink:href="./Object 1"/>"#)), items(text_frame(r#"<draw:image xlink:href="p.png"/>"#)));
+    assert_eq!(with_object - with_picture, (cost::SECTION + cost::ROW + crate::read::ITEMS_PER_CELL) as u64, "{with_object} against {with_picture}");
+}
+
+#[test]
 fn percent_decoding_keeps_what_is_not_an_escape() {
     assert_eq!(percent_decode("./Object%201"), "./Object 1");
     assert_eq!(percent_decode("a%zz"), "a%zz");
@@ -46,6 +60,8 @@ fn a_transform_after_many_others_still_flips_the_glue_points_of_its_shape() {
     let end = page.connects.iter().find(|k| k.from_sheet == connector.id && k.from_cell.as_deref() == Some("EndX")).expect("a glued end");
     assert_eq!(end.to_part, Some(101), "point 1 of a shape its transform flips is row 1, the drawn frame's right");
 }
+
+// Exercise the real cell decoder and Arc copy-on-write boundary that the array proof starts after.
 #[test]
 fn reconcile_bend_keeps_geometry_flags_and_checks_the_public_path() {
     let geometry = |mid: &str, end: &str, flags: u8, linear: bool| {

@@ -5,7 +5,7 @@ summary: See what changed between the drawing on view and another drawing file: 
 keywords: compare, compare drawings, compare files, diff, difference, changes, what changed, versions, older, newer, review, compare organization data, compare org chart, csv, results
 site: no
 ---
-Compare Drawings lists what is different between the drawing you are looking at and another drawing file: shapes added or removed, shapes moved or resized, a changed text, a changed Shape Data value, a glue that was cut, a page that was renamed. Neither drawing is changed, and nothing is saved.
+Compare Drawings lists what is different between the drawing you are looking at and another drawing file. It lists shapes added or removed, shapes moved or resized, a changed text, a changed Shape Data value, a glue that was cut, and a page that was renamed. Neither drawing is changed, and nothing is saved.
 
 ## Compare two drawings {#compare}
 
@@ -31,7 +31,12 @@ Choose a line to go to its page and select its shape. For a shape that only the 
 
 ## The outlines on the page {#outlines}
 
-While the pane is open, the page shows an outline round each shape that changed. A solid outline in the colour of *Added* is a shape only the newer drawing has, and one in the colour of *Removed* is a shape only the older drawing has. An outline in the colour of *Changed* is a shape that is in both and differs. A dashed outline shows where a shape stood that is only in the other drawing.
+While the pane is open, the page shows an outline round each shape that changed.
+
+- A solid outline in the colour of *Added* is a shape only the newer drawing has.
+- A solid outline in the colour of *Removed* is a shape only the older drawing has.
+- An outline in the colour of *Changed* is a shape that is in both and differs.
+- A dashed outline shows where a shape stood that is only in the other drawing.
 
 The outlines are only on the screen. They are never printed, exported or saved, and they go when you close the pane.
 
@@ -48,7 +53,9 @@ A comparison is held to the same limits as saving a drawing, and the list holds 
 
 ## Compare the positions of an organization chart {#org}
 
-On the Org Chart tab, **Compare** in the Organization Data group opens the same dialog, titled *Compare Organization Data*. It compares only the positions: the ones added or removed, a changed name or title, another Shape Data value, another manager, and another kind of position. The connectors themselves are not listed; a changed manager is told on the position that reports to it.
+On the Org Chart tab, **Compare** in the Organization Data group opens the same dialog, titled *Compare Organization Data*. It compares only the positions: the ones added or removed, a changed name or title, another Shape Data value, another manager, and another kind of position.
+
+The connectors themselves are not listed; a changed manager is told on the position that reports to it.
 
 ## From a program or a script {#commands}
 

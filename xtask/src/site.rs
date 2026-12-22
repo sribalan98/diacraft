@@ -2,44 +2,19 @@
 //! `https://diacraft.app`).
 
 mod app;
-/// For the Kani harnesses of the crate (`crate::kani_proofs`).
-#[cfg(kani)]
-pub(crate) use app::{leb128, size_parts, wasm_shared_memory};
-#[cfg(test)]
-mod app_tests;
 mod cache;
-#[cfg(test)]
-mod cache_tests;
 mod cdp;
-#[cfg(test)]
-mod cdp_tests;
 mod compare;
-#[cfg(test)]
-mod compare_tests;
 mod downloads;
 mod dpr;
-#[cfg(test)]
-mod dpr_tests;
 mod headers;
-#[cfg(test)]
-mod help_tests;
 mod html;
 mod links;
 mod live;
-#[cfg(test)]
-mod live_tests;
 mod parts;
-#[cfg(test)]
-mod parts_tests;
 mod seo;
-#[cfg(test)]
-mod seo_tests;
 mod settings;
 mod stencil_dir;
-#[cfg(test)]
-mod stencil_dir_tests;
-#[cfg(test)]
-mod tests;
 mod web_manifest;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -58,6 +33,7 @@ const HASHED_DIR: &str = "assets/hashed/";
 
 const USAGE: &str =
     "usage: cargo xtask site [--write|--release|--web [--dist DIR] [--out DIR] [--app-out DIR] [--app-url URL] [--stencils DIR] [--module FILE]]";
+
 /// The most of the root `Cargo.toml` that is read, in bytes: the workspace's own is some 14 thousand, and a manifest of two megabytes is not one.
 const MAX_MANIFEST: u64 = app::MAX_TEXT;
 
@@ -72,8 +48,9 @@ struct File {
     assets: Vec<String>,
     /// For `_headers`: the policy of the pages says `font-src 'self'`.
     font_src: bool,
+    /// A page at the old address of a merged help topic, which sends the reader on.
+    redirect: bool,
 }
-
 
 /// What the command line asked for.
 #[derive(Debug, PartialEq, Eq)]
@@ -120,7 +97,7 @@ fn parse(args: &[&str]) -> Result<Mode, String> {
 }
 
 /// What makes a page of the website as `--write` keeps it, for the repository at `root` (`cargo xtask help` makes the help pages with it).
-pub(super) fn finisher(root: &Path) -> Result<Box<xtask::help::site::Finish<'static>>, String> {
+pub(super) fn finisher(root: &Path) -> Result<Box<xtask::pages::help::site::Finish<'static>>, String> {
     let mut settings = settings::load(&root.join("site"), &workspace_version(root)?)?;
     settings.licences = workspace_licences(root)?;
     Ok(Box::new(move |source: &str, name: &str| settings::finish_page(source, &settings, name)))
@@ -147,7 +124,7 @@ fn read_manifest(root: &Path) -> Result<(PathBuf, String), String> {
 /// The version in `[workspace.package]` of the root `Cargo.toml` of the repository at `root`: the release the pages are made for.
 fn workspace_version(root: &Path) -> Result<String, String> {
     let (path, text) = read_manifest(root)?;
-    xtask::version::read(&text).map_err(|e| format!("{}: {e}", path.display()))
+    xtask::release::version::read(&text).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// The files of the repository that hold the licences of the code, from `license` in `[workspace.package]` of the root `Cargo.toml` of the repository at `root` (`seo::LICENSE_FILES`): each is a file of
@@ -267,25 +244,25 @@ fn inventory(dir: &Path) -> Result<Vec<String>, String> {
 }
 
 /// The texts the repository's brands check allows in the site's file `name` (`site/<name>` in the repository): the trademark line the owner
-/// allows (`xtask::brands::PRODUCT_USES`).
+/// allows (`xtask::release::brands::PRODUCT_USES`).
 fn allowed(name: &str) -> Vec<&'static str> {
-    xtask::brands::allowed_in(&format!("site/{name}"))
+    xtask::release::brands::allowed_in(&format!("site/{name}"))
 }
 
 /// The vendor names that are refused in the content of the site's file `name`: every one, but the product's name in a page (the owner, 2026-11-25:
-/// `xtask::brands::SITE_PAGE_NAMES`).
+/// `xtask::release::brands::SITE_PAGE_NAMES`).
 fn denied(name: &str) -> Vec<&'static str> {
-    xtask::brands::denied_in(&format!("site/{name}"))
+    xtask::release::brands::denied_in(&format!("site/{name}"))
 }
 
 /// The banned names and the `denied` vendor names in `text`, but a vendor name inside an occurrence of one of the `allowed` texts.
 fn brands(text: &str, allowed: &[&str], denied: &[&str]) -> Result<(), String> {
-    let lower = xtask::brands::without_allowed(text, allowed).to_ascii_lowercase();
-    if let Some(term) = xtask::brands::BANNED_NAMES.iter().find(|term| lower.contains(**term)) {
+    let lower = xtask::release::brands::without_allowed(text, allowed).to_ascii_lowercase();
+    if let Some(term) = xtask::release::brands::BANNED_NAMES.iter().find(|term| lower.contains(**term)) {
         return Err(format!("banned name {term}"));
     }
     // A name with a dot in it (`draw.io`) is one word, as the repository's own check of names takes it.
-    if let Some(term) = denied.iter().find(|term| xtask::brands::has_word(&lower, term)) {
+    if let Some(term) = denied.iter().find(|term| xtask::release::brands::has_word(&lower, term)) {
         return Err(format!("banned name {term}"));
     }
     Ok(())
@@ -293,7 +270,7 @@ fn brands(text: &str, allowed: &[&str], denied: &[&str]) -> Result<(), String> {
 
 fn inspect_file(dir: &Path, name: &str, origins: &Origins, hashed: bool) -> Result<File, String> {
     // A file's name is held to every name, a page's too: the address of a page is not one of its words.
-    brands(name, &[], xtask::brands::DENY)?;
+    brands(name, &[], xtask::release::brands::DENY)?;
     let path = dir.join(name);
     let size = path.metadata().map_err(|e| e.to_string())?.len();
     // Bound reads, including photos whose embedded metadata is also public.
@@ -366,7 +343,10 @@ fn inspect(dir: &Path, origins: &Origins, names: Vec<String>) -> Result<(usize, 
     for (name, file) in &files {
         // A link to the app is a link to another site (`app_url`): the check resolves it as one, and the app's own folder is checked with `--web`.
         for link in &file.links {
-            target(&files, name, link, origins, false)?;
+            let local = target(&files, name, link, origins, false)?;
+            if file.redirect && local.and_then(|local| files.get(&local)).is_some_and(|to| to.redirect) {
+                return Err(format!("{name}: {link} is another redirect, and a redirect goes to the page"));
+            }
         }
         let mut resolved = Vec::new();
         for link in &file.assets {
@@ -415,6 +395,10 @@ fn target(files: &BTreeMap<String, File>, name: &str, url: &str, origins: &Origi
     Ok(Some(local))
 }
 
-/// The pages' check, for a site with this domain and the app at an address of its own that no test page names.
 #[cfg(test)]
-fn check(dir: &Path, domain: &str) -> Result<(), String> {
+#[path = "../../unit-tests/xtask/src/site/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../kani-tests/xtask/src/site/kani_proofs.rs"]
+mod kani_proofs;

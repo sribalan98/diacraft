@@ -1,22 +1,12 @@
-//! Copy, then insert (follow-up, the owner's ruling of 2026-11-26): a middle insert into a section that an instance inherits from its master or its style.
+//! Copy, then insert: a middle insert into a section that an instance inherits from its master or its style (`docs/commands/sheet.md` "Rows a master
+//! or a style gives").
 //!
-//! An indexed row is told by its number, and a sheet that inherits a section holds its rows by the numbers its master gives them, so a row that moved under another number would be
-//! read together with whatever the master holds at that number (rows merge cell by cell). So **the instance first takes its own copy of the rows**, and the insert
-//! then goes as it goes into a section the sheet holds itself:
-//!
-//! * **The copy** ([`plan_copy`], [`apply_copy`]) writes every effective row of the section into the sheet as a row of its own, with the cells it reads (own or inherited, merged) as
-//!   cells of its own: **a formula is copied as its text** (what the master's row says, worked out on the instance as it was), its cached value and unit with it, and the cells of the
-//!   section itself (Geometry's `NoFill` and the rest). A row the sheet dropped (`Del`) stays dropped. A cell the master's formula gave is *not* `F="Inh"` (as the copy of a
-//!   group member's geometry holds it): an inherited cell reads the master's cell **at its own number**, and after the rows move that is another row's.
-//! * **What it does to a later edit of the master.** The instance holds those rows itself now: a number or a formula the master's rows later get no longer reaches this instance (it still
-//!   reaches every instance that has no copy), and a row the master later adds at a number the instance has used shows through there. That is the ruling: the instance's rows are its own.
-//! * **A formula that names a shape of the master** (`Sheet.<id>!Width`) is bound by the instance when it is the master's and would name another shape when it is the
-//!   sheet's own: such a row cannot be copied, and the insert is refused in words (the end is still the place).
-//! * **No cell of the master shows through** ([`mask_leaks`]): after the rows are moved, the row at each number the master holds is given every cell the master's row there holds that it lacks,
-//!   at its default, as a cell of its own (an arc's `A` is not read on the line that now stands at the arc's number). The rows moved up, so every number the master holds is still held by a
-//!   row or a deleted row of the sheet's, and no `Del` row is made for the insert.
-//! * **Costs, as counts**: the copy costs the cells of the rows ([`MAX_COPIED_CELLS`], refused in words past it, before anything is written); the rows are found in one pass over the section
-//!   and the sheet's own rows by key in one map.
+//! A sheet holds the rows it inherits by the numbers its master gives them, so the instance first takes its own copy of the rows ([`plan_copy`],
+//! [`apply_copy`]): every effective row, a formula copied as its text with its value and unit and not as `F="Inh"` (as a group member's copy of
+//! geometry holds it), a dropped row staying dropped. A row whose formula names a shape of the master (`Sheet.<id>!Width`) cannot
+//! be copied, and the insert is refused in words. [`mask_leaks`] gives the row at each number the master holds every cell the master's row there
+//! holds that it lacks, at its default, so that no cell of the master shows through. The copy costs the cells of its rows, refused past
+//! [`MAX_COPIED_CELLS`] before anything is written.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -27,15 +17,15 @@ use diacraft_doc::{
 };
 use diacraft_sort::SharedSort as _;
 
-use super::Problem;
-use super::sheet_rows::{default_cell, plain};
+use crate::draw::Problem;
+use crate::draw::sheet_rows::{default_cell, plain};
 
 /// The most cells one copy writes. A section holds at most 320,000 rows of at most 4,096 cells, which is more than a drawing can carry; this holds a copy to what a drawing of 30,000
 /// shapes of Geometry can.
-pub const MAX_COPIED_CELLS: usize = 2_000_000;
+pub(crate) const MAX_COPIED_CELLS: usize = 2_000_000;
 
 /// What the instance takes of the section, and what it must keep of the master's.
-pub(super) struct CopyPlan {
+pub(in crate::draw) struct CopyPlan {
     /// The effective rows, each as a row of the sheet's own.
     pub rows: Vec<Row>,
     /// The cells of the section itself the sheet does not hold, to be held.
@@ -48,7 +38,7 @@ pub(super) struct CopyPlan {
 
 /// The cell the sheet holds of its own for what `found` resolves to: the cell that gives the formula (its text, its unit), with the value (and the error) of the cell that gives the value.
 /// `None` for a cell that says nothing.
-fn copied(found: &Resolved<'_>) -> Option<Cell> {
+pub(in crate::draw) fn copied(found: &Resolved<'_>) -> Option<Cell> {
     let source = found.formula.cell.or(found.value.cell)?;
     let mut cell = source.clone();
     if let Some(valued) = found.value.cell {
@@ -88,7 +78,7 @@ fn layer_masks(others: &[&Arc<Section>], element: &str) -> HashMap<u32, Vec<Cell
 }
 
 /// Plans the copy of the section of `sheet` into the sheet: the effective rows `effective`, as given by the layers `others` and the sheet's own rows. `limit` is the most cells it may write.
-pub(super) fn plan_copy(
+pub(in crate::draw) fn plan_copy(
     res: &Resolver<'_>,
     sheet: &SheetRef,
     key: &SectionKey,
@@ -117,7 +107,7 @@ pub(super) fn plan_copy(
             let addr = CellAddr { section: Some(key.clone()), row: Some(shape.key.clone()), cell: name.clone() };
             let Some(cell) = res.resolve(sheet, &addr).as_ref().and_then(copied) else { continue };
             if let FormulaSlot::Local(formula) = &cell.formula
-                && let Some((_, _, id)) = super::sheet_refs(&formula.source).first().copied()
+                && let Some((_, _, id)) = crate::draw::sheet_refs(&formula.source).first().copied()
             {
                 let number = match &shape.key {
                     RowKey::Ix(ix) => ix_to_row_number(geometry, *ix).map_or_else(|| ix.to_string(), |n| n.to_string()),
@@ -148,7 +138,7 @@ pub(super) fn plan_copy(
 
 /// Writes the copy into the sheet's own section (made if the sheet holds none): each effective row replaces the sheet's own row at its number, or is added; the rows the sheet dropped
 /// are left as they are.
-pub(super) fn apply_copy(doc: &mut Document, sheet: &SheetRef, key: &SectionKey, plan: &CopyPlan) -> Result<(), Problem> {
+pub(in crate::draw) fn apply_copy(doc: &mut Document, sheet: &SheetRef, key: &SectionKey, plan: &CopyPlan) -> Result<(), Problem> {
     let mut target = doc.counted_mut(sheet).ok_or_else(|| Problem::failed("the sheet went away"))?;
     let section = target.section_mut(key).map_err(|e| Problem::failed(e.to_string()))?;
     if !plan.flags.is_empty() {
@@ -218,7 +208,7 @@ fn put_in_order(section: &mut Section, mut added: Vec<Row>) {
 
 /// After the rows are moved: gives the row at each number the layers hold every cell they hold in the row there that it lacks, as a cell of its own at its default, so that the layers'
 /// cell is not read through it.
-pub(super) fn mask_leaks(doc: &mut Document, sheet: &SheetRef, key: &SectionKey, plan: &CopyPlan) -> Result<(), Problem> {
+pub(in crate::draw) fn mask_leaks(doc: &mut Document, sheet: &SheetRef, key: &SectionKey, plan: &CopyPlan) -> Result<(), Problem> {
     let mut target = doc.counted_mut(sheet).ok_or_else(|| Problem::failed("the sheet went away"))?;
     let section = target.section_mut(key).map_err(|e| Problem::failed(e.to_string()))?;
     let element = key.name.as_str();
@@ -244,7 +234,5 @@ pub(super) fn mask_leaks(doc: &mut Document, sheet: &SheetRef, key: &SectionKey,
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/sheet/sheet_copy/tests.rs"]
+mod tests;

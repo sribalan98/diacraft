@@ -1,3 +1,5 @@
+//! The eleven families of org chart shapes (and the other specs' R3): DiaCraft's own names and looks.
+
 /// The eleven families of org chart shapes (and the other specs' R3): DiaCraft's own names and looks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Look {
@@ -15,6 +17,8 @@ pub(crate) enum Look {
 }
 
 impl Look {
+    /// Every family, in the stencils' order in More Shapes (option (b)): More Shapes keeps this order; the Change Style gallery is
+    /// [`Look::GALLERY`].
     pub(crate) const ALL: [Look; 11] = [
         Look::Outline,
         Look::Shaded,
@@ -29,6 +33,7 @@ impl Look {
         Look::Underline,
     ];
 
+    /// The ten families of the Change Style (Families) gallery, in the reference's order: no Cards. Compact is DiaCraft's name for the
     /// reference's Cards, so it is no tile. That is DiaCraft's own rule: `orgchart.change_family` still takes `compact`, so a drawing that already uses it keeps working.
     pub(crate) const GALLERY: [Look; 10] =
         [Look::Outline, Look::Tab, Look::SideBar, Look::Split, Look::Shaded, Look::Round, Look::Stack, Look::Spacious, Look::Underline, Look::Raised];

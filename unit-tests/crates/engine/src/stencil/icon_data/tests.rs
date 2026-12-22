@@ -8,7 +8,7 @@ use crate::iconset::{IconSeg, icon_master};
 
 /// The pinned list, read as text: `(id, file)` of each row, in its order.
 fn listed() -> Vec<(String, String)> {
-    let text = include_str!("../../../../../assets/icons/tabler/manifest.toml");
+    let text = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/icons/tabler/manifest.toml"));
     let value = |line: &str, key: &str| line.strip_prefix(key).map(|v| v.trim().trim_matches('"').to_owned());
     let ids: Vec<String> = text.lines().filter_map(|l| value(l, "id = ")).filter(|id| id.starts_with("tabler.")).collect();
     let files: Vec<String> = text.lines().filter_map(|l| value(l, "file = ")).collect();

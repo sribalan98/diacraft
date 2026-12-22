@@ -1,3 +1,7 @@
+//! A kind of extension line: an option of the list of Shape extension options.
+
+use super::super::settings::SnapSettings;
+
 /// A kind of extension line: an option of the list of Shape extension options.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Extension {
@@ -72,6 +76,7 @@ impl Extension {
     }
 
     /// Whether the settings have it on.
+    pub(super) fn on(self, s: &SnapSettings) -> bool {
         match self {
             Extension::AlignmentBox => s.ext_alignment_box,
             Extension::CentreAxis => s.ext_centre_axes,
@@ -91,5 +96,10 @@ impl Extension {
 }
 
 /// Whether the settings offer extension lines on a page that does not inhibit snapping (`InhibitSnap`).
+pub(in crate::snap) fn offered(settings: &SnapSettings, inhibit: bool) -> bool {
     settings.snap && settings.snap_extensions && !inhibit && Extension::ALL.iter().any(|kind| kind.on(settings))
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/snap/extend/extension/tests.rs"]
+mod tests;

@@ -35,4 +35,5 @@ impl ShownText {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/text/src/shown/tests.rs"]
 mod tests;

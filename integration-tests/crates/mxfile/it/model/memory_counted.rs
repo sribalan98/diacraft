@@ -48,7 +48,7 @@ fn the_charge_for_a_model_covers_what_it_keeps_and_is_not_far_over_it() {
     let mut wrong = Vec::new();
     for kind in COUNTED_KINDS {
         let out = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "memory_counted::counted_child", "--nocapture", "--test-threads=1"])
+            .args(["--exact", "model::memory_counted::counted_child", "--nocapture", "--test-threads=1"])
             .env(KIND, kind)
             .output()
             .unwrap();

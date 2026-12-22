@@ -1,5 +1,5 @@
-//! 2026-11-16: three follow-ups. Each case opens an `.odg` (a hand-made package), applies the commands, saves, **opens the file in a
-//! session of its own** and reads what came back, and saves again, which must be no edit.
+//! Three rules of a theme in a drawing saved as an `.odg`. Each case opens an `.odg` (a hand-made package), applies the commands, saves, **opens the
+//! file in a session of its own** and reads what came back, and saves again, which must be no edit.
 //!
 //! 1. The `Theme` style takes the file's default graphic style as its parent (`standard`, in a file that has one).
 //! 2. The theme part a drawing's `theme.apply` makes has a neutral name, so that no saved `.odg` names the proprietary product.
@@ -9,9 +9,11 @@ use diacraft_doc::Document;
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{DRAWING, Dir, Drawing, names_of, open_bytes_in, package, part_bytes, part_of, read_back};
-use crate::odg_file::{four, look, save};
+use crate::io::formats::odgfile::odg_file::{four, look, save};
 use crate::run;
+use crate::support::odg_build::{DRAWING, Dir, Drawing, names_of, open_bytes_in, package, part_bytes, part_of, read_back};
+
+// ---- the parent of the Theme style ------------------------------------------------------------------------------------------
 
 /// The common styles of a file a drawing program made: the default graphic style (which another program cannot name as a parent) and `standard`, the style every shape's own style
 /// has as its parent, with the face a shape of the file is drawn in. LibreOffice 26.8.1.1 writes this form (a black-box probe of 2026-11-16: the default style holds the program's
@@ -22,6 +24,7 @@ const STANDARD: &str = concat!(
     r##"<style:text-properties style:font-name="Sans Face" fo:font-size="18pt"/></style:style></office:styles>"##
 );
 
+// ---- a new shape keeps its link to the Theme style ----------------------------------------------------------------------------
 
 /// The shape ids of the stencil that the `.odg` save writes (`odgfile::WRITABLE_MASTERS`, the thirty of the original masters).
 const WRITABLE_MASTERS: [&str; 30] = [
@@ -58,7 +61,6 @@ const WRITABLE_MASTERS: [&str; 30] = [
 ];
 
 type Links = (Option<u32>, Option<u32>, Option<u32>);
-
 
 /// A session of its own on the file `name`: on **a copy of it** (a file a session saves is changed by the save, whatever the bytes, and a session that opened it before
 /// would find the file changed by something else).
@@ -98,7 +100,7 @@ fn reopened_of(dir: &Dir, s: &Session) -> Session {
     again
 }
 
-// ---- item 2: the name of a theme part -----------------------------------------------------------------------------------------------
+// ---- the name of a theme part -----------------------------------------------------------------------------------------------
 
 /// Where `needle` (lower case) is found, case-insensitively, in `hay`.
 fn found_in(hay: &[u8], needle: &str) -> bool {
@@ -149,9 +151,8 @@ fn rich_session(dir: &Dir) -> Session {
     s
 }
 
-/// Item 2: the part name `theme.apply` gives the theme it adds was the one a VSDX package holds a theme under, `/visio/theme/theme1.xml`, and the document file of an `.odg`
-/// wrote it as the theme's `part`: a saved `.odg` named the product it is not (found the same when a VSDX drawing was saved across). No entry's name, no part's text,
-/// and no string DiaCraft's document file holds says it (a part name, a master's name), whatever the drawing holds.
+/// The part name `theme.apply` gives the theme it adds is its own, `theme<n>.xml`, not the one a VSDX package holds a theme under, `/visio/theme/theme1.xml`, and the document file of an `.odg`
+/// writes it so: no entry's name, no part's text, and no string DiaCraft's document file holds says the product it is not (a part name, a master's name), whatever the drawing holds.
 #[test]
 fn no_part_entry_or_document_file_string_of_a_saved_odg_names_the_product() {
     let dir = Dir::new();
@@ -194,10 +195,10 @@ fn parts_of(doc: &Document) -> Vec<String> {
     doc.themes.iter().map(|t| t.part.to_string()).collect()
 }
 
-/// What the measure shows and the report says: the bytes of a theme are DrawingML, and DiaCraft's own theme writer gives each extension element the namespace the format gives it,
+/// The bytes of a theme are DrawingML, and DiaCraft's own theme writer gives each extension element the namespace the format gives it,
 /// a URI that holds the product's name (`.../office/<name>/2012/theme`, declared as `xmlns:vt` on each of them). It is inside the base64 text of the document file, so the
 /// search of the other test cannot see it. **This pins that the word stands in the decoded bytes of a theme only in that declaration**, so that another place would be found;
-/// whether a theme's own bytes should name the product is a question for the owner (the same one asked about a theme crossing from a VSDX drawing).
+/// whether a theme's own bytes should name the product is a question for the owner.
 #[test]
 fn the_decoded_bytes_of_a_theme_name_the_product_only_in_the_namespace_declaration_of_its_extension_elements() {
     let dir = Dir::new();
@@ -213,7 +214,6 @@ fn the_decoded_bytes_of_a_theme_name_the_product_only_in_the_namespace_declarati
     assert!(!rest.to_ascii_lowercase().contains("visio"), "the word stands nowhere else in the theme's bytes");
 }
 
-// ---- item 1: the parent of the Theme style ------------------------------------------------------------------------------------------
 /// The package of `drawing` whose `styles.xml` holds [`STANDARD`] and the two faces it names.
 fn with_standard(drawing: &Drawing) -> Vec<u8> {
     let styles = drawing
@@ -238,7 +238,7 @@ fn with_standard(drawing: &Drawing) -> Vec<u8> {
 fn drawing_with_plain_shape() -> Drawing {
     let mut drawing = four();
     drawing.auto.push_str(r#"<style:style style:name="gr3" style:family="graphic"><style:graphic-properties/></style:style>"#);
-    let shapes = crate::odg_build::rect_on("gr3", "T", (2.0, 13.0, 4.0, 2.0), "");
+    let shapes = crate::support::odg_build::rect_on("gr3", "T", (2.0, 13.0, 4.0, 2.0), "");
     drawing.pages = drawing.pages.replace("</draw:page>", &format!("{shapes}</draw:page>"));
     drawing
 }
@@ -251,8 +251,7 @@ fn links_of(style: &diacraft_doc::Style) -> (Option<u32>, Option<u32>, Option<u3
     (style.sheet.links.line, style.sheet.links.fill, style.sheet.links.text)
 }
 
-/// Item 1: a common style that has no parent is drawn by LibreOffice with its own pool defaults and not with `standard`, which is where a shape's face comes from: a shape that
-/// followed the new `Theme` style came out in a serif where the same shape followed nothing and came out in a sans. In a file that has `standard`, the `Theme` style takes it as its
+/// Item 1: a common style that has no parent is drawn by LibreOffice with its own pool defaults and not with `standard`, which is where a shape's face comes from. In a file that has `standard`, the `Theme` style takes it as its
 /// parent: the model has it so (the links of the style name `standard`), the file says it (`style:parent-style-name`), the shapes that follow the theme name `Theme`, a session of its
 /// own reads the same style sheets, and a second save is no edit.
 #[test]
@@ -311,7 +310,7 @@ fn only_a_style_named_standard_is_the_default_graphic_style() {
     }
 }
 
-/// A file with no default graphic style (a hand-made one, or a new drawing, whose blank package has an empty `office:styles`): the `Theme` style is based on the root, as before,
+/// A file with no default graphic style (a hand-made one, or a new drawing, whose blank package has an empty `office:styles`): the `Theme` style is based on the root,
 /// and the file says no parent for it. What another program draws for a shape that follows it is its own defaults (LibreOffice: a serif face) and not the drawing's. A second
 /// save is no edit.
 #[test]
@@ -352,7 +351,6 @@ fn look_of(s: &mut Session, name: &str) -> serde_json::Value {
     look(s, 0, at)
 }
 
-// ---- item 3: a new shape keeps its link to the Theme style ----------------------------------------------------------------------------
 fn last_look(s: &mut Session) -> serde_json::Value {
     let at = s.document().unwrap().pages.get(0).unwrap().shapes.len() - 1;
     look(s, 0, at)
@@ -362,11 +360,11 @@ fn last_links(doc: &Document) -> Links {
     let page = doc.pages.get(0).unwrap();
     let shape = page.shapes.iter().next_back().unwrap();
     // Its own links, or those of the master's shape it stands for (a theme links the masters' shapes, and an instance keeps no link of its own).
-    crate::theme_master_links::follows(doc, page.id, shape.id)
+    crate::theme::style::theme_master_links::follows(doc, page.id, shape.id)
 }
 
 /// What a person does after a theme: `act` puts a new shape last on page 0 of `bytes`' drawing. Two sessions do it, one that saves and one that never does. The shape is saved,
-/// and a session of its own opens the file: **the shape still follows the `Theme` style** (its links), looks as it did, and follows `theme.variant` as the session that never saved
+/// and a session of its own opens the file: **the shape still follows the `Theme` style** (its links), keeps its look, and follows `theme.variant` as the session that never saved
 /// does (`changes`: the variant changes its look); a second save is no edit, in either session; and a variant given in the session that saved, then saved and read again, is the
 /// look the other session has (the copy of the shape the save before made is not used again when the page's variant is another).
 #[track_caller]
@@ -418,8 +416,7 @@ fn follows_after_a_reopen(bytes: &[u8], changes: bool, act: &dyn Fn(&mut Session
     saves_again_as_no_edit(&mut third);
 }
 
-/// The brief's case: a theme is applied, a master is dropped, the drawing is saved and opened by a session of its own, and the new shape follows `theme.variant` (it was a
-/// shape of constants on the root style, which no variant moved), and a second save is no edit.
+/// A theme is applied, a master is dropped, the drawing is saved and opened by a session of its own, and the new shape follows `theme.variant`, and a second save is no edit.
 #[test]
 fn a_shape_dropped_after_theme_apply_follows_theme_variant_after_a_reopen() {
     follows_after_a_reopen(&drawing_with_plain_shape().bytes(), true, &|s| {
@@ -482,7 +479,7 @@ fn a_fill_set_after_the_drop_stays_set_after_a_reopen_and_a_variant() {
     saves_again_as_no_edit(&mut s);
 }
 
-// ---- item 2, VSDX: what a VSDX save names its theme parts ----------------------------------------------------------------------------------
+// ---- VSDX: what a VSDX save names its theme parts ----------------------------------------------------------------------------------
 
 fn vsdx_theme_parts(path: &str) -> Vec<(String, Vec<u8>)> {
     let pkg = diacraft_opc::Package::read(&std::fs::read(path).unwrap(), &diacraft_opc::Limits::default()).unwrap();
@@ -493,7 +490,7 @@ fn vsdx_theme_parts(path: &str) -> Vec<(String, Vec<u8>)> {
 }
 
 /// A VSDX save names the theme parts it writes itself (`vsdx::write::themes`: `theme<n>.xml` in the folder beside the document part, the least `n` no part has), whatever the
-/// model names them, so the neutral name `theme.apply` gives a part (item 2) is no change to a VSDX package: a theme made by `theme.apply` is `theme1.xml` in the package; a
+/// model names them, so the neutral name `theme.apply` gives a part is no change to a VSDX package: a theme made by `theme.apply` is `theme1.xml` in the package; a
 /// file that holds a theme in a part of that name and is given another keeps the first part, byte for byte, and the second is `theme2.xml`; and a model that holds two themes
 /// made one after the other writes both, in the order they were made.
 #[test]
@@ -553,8 +550,7 @@ fn style_tag_of(content: &str, name: &str) -> String {
 }
 
 /// A new shape whose three links are not all the `Theme` style (a master that links a style of its own for one family gives the shape the other two) cannot keep them: the
-/// file says one parent. It is written as before, on the root with the look as constants, **and the save says the link is not written** (it was dropped with no
-/// word), whichever of the three families holds the link; a shape whose three links are the style, beside it, is written with the parent and says nothing of it.
+/// file says one parent. It is written on the root with the look as constants, **and the save says the link is not written**, whichever of the three families holds the link; a shape whose three links are the style, beside it, is written with the parent and says nothing of it.
 #[test]
 fn a_new_shape_whose_links_are_not_all_the_theme_style_is_written_on_the_root_and_the_save_says_the_link_is_lost() {
     // Each way the three links can name the style and not all of them (0 is the root, and a link that is none is the root's too).
@@ -583,7 +579,7 @@ fn a_new_shape_whose_links_are_not_all_the_theme_style_is_written_on_the_root_an
         assert!(said.iter().any(|w| w.contains("the link to the Theme style") && w.contains("1 new shape")), "{why}");
         let content = part_of(&dir.read("a.odg"), "content.xml");
         let name = |made: &serde_json::Value| {
-            let id = made["id"].as_u64().unwrap() as u32;
+            let id = u32::try_from(made["id"].as_u64().unwrap()).unwrap();
             let doc = s.document().unwrap();
             doc.pages.get(0).unwrap().shapes.iter().find(|x| x.id == id).unwrap().name_u.as_deref().unwrap().to_owned()
         };
@@ -647,15 +643,14 @@ fn the_default_graphic_style_is_found_by_its_name_and_the_root_is_none() {
     assert_eq!(diacraft_engine::theme::default_graphic_style_id(&only_root), None, "and the root, called so, is not it");
 }
 
-// ---- the review (task-ODG.NEWSAVE-review.md), ---------------------------------------------------
+// ---- theme undo, a theme style left empty, one way to open, a malformed theme ---------------------------------------------------
 
 /// The bytes of the file `s` saved to.
 fn saved_bytes(s: &Session) -> Vec<u8> {
     std::fs::read(s.source().unwrap().path()).unwrap()
 }
 
-/// After `theme.apply` and a save, `edit.undo` took the style sheet back and the save refused ("Undo the change to save", with nothing left to undo: only a redo
-/// saved). The save takes the empty common style the first save added out of the file, with its entry of the document file and the theme part, and the shapes' parents. The
+/// After `theme.apply` and a save, `edit.undo` takes the style sheet back; the save takes the empty common style the first save added out of the file, with its entry of the document file and the theme part, and the shapes' parents. The
 /// drawing a session of its own opens is the one before the theme; the redo saves again as the first did; every second save is no edit.
 #[test]
 fn undo_after_a_saved_theme_apply_saves_by_taking_the_style_sheet_the_theme_part_and_the_parents_out_of_the_file() {
@@ -705,14 +700,14 @@ fn an_undo_the_save_cannot_take_out_of_the_file_is_refused_with_a_redo_as_the_wa
         Ok(())
     })
     .unwrap();
-    let words = crate::odg_file::refused(&mut s);
+    let words = crate::io::formats::odgfile::odg_file::refused(&mut s);
     assert!(words.contains("taken back by an undo"), "{words}");
     assert!(words.contains("Redo the change you took back (edit.redo)") && !words.contains("Undo the change"), "{words}");
 }
 
-/// A file another program saved keeps the empty common style `Theme` and drops the document file that held its cells. `theme.apply` found the style by its name and
-/// answered that it changed nothing of the look (the style had no cell for the theme to answer). The style is filled in; the shapes that name it follow the theme; the save
-/// carries the cells in the document file; a session of its own opens the same look; `theme.variant` moves it; every second save is no edit.
+/// A file another program saved keeps the empty common style `Theme` and drops the document file that held its cells. `theme.apply` finds the style
+/// by its name and fills it in; the shapes that name it follow the theme; the save carries the cells in the document file; a session of its own opens
+/// the same look; `theme.variant` moves it; every second save is no edit.
 #[test]
 fn theme_apply_fills_in_the_empty_theme_style_a_save_of_another_program_leaves_and_the_file_carries_it() {
     let dir = Dir::new();
@@ -721,7 +716,7 @@ fn theme_apply_fills_in_the_empty_theme_style_a_save_of_another_program_leaves_a
     drawing.auto.push_str(
         r#"<style:style style:name="gr3" style:family="graphic" style:parent-style-name="Theme"><style:graphic-properties/></style:style>"#,
     );
-    let shapes = crate::odg_build::rect_on("gr3", "T", (2.0, 13.0, 4.0, 2.0), "");
+    let shapes = crate::support::odg_build::rect_on("gr3", "T", (2.0, 13.0, 4.0, 2.0), "");
     drawing.pages = drawing.pages.replace("</draw:page>", &format!("{shapes}</draw:page>"));
     let mut s = open_bytes_in(&dir, "a.odg", &drawing.bytes());
     let theme = diacraft_engine::theme::theme_style_id(s.document().unwrap()).unwrap();
@@ -955,7 +950,7 @@ fn the_automatic_style_of_a_shape_that_follows_the_theme_holds_the_parent_and_no
     run(&mut s, "theme.apply", json!({ "theme": "fernwood", "scope": "all" }));
     let made = run(&mut s, "shape.drop", json!({ "master": "legacy.rectangle", "page": 0, "x": 4.0, "y": 2.0 }));
     save(&mut s);
-    let id = made["id"].as_u64().unwrap() as u32;
+    let id = u32::try_from(made["id"].as_u64().unwrap()).unwrap();
     let name = s.document().unwrap().pages.get(0).unwrap().shapes.iter().find(|x| x.id == id).unwrap().name_u.as_deref().unwrap().to_owned();
     let element = style_element_of(&part_of(&saved_bytes(&s), "content.xml"), &name);
     assert!(element.contains("style:parent-style-name=\"Theme\""), "{element}");

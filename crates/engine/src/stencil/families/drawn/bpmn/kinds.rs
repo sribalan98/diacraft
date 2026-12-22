@@ -22,12 +22,14 @@ macro_rules! own_loop {
         "OR(STRSAME(Prop.BpmnLoopType,\"Standard\"),STRSAME(Prop.BpmnLoopType,\"Parallel MultiInstance\"),STRSAME(Prop.BpmnLoopType,\"Sequential MultiInstance\"))"
     };
 }
+
 /// How many markers stand along the bottom: the loop, the compensation and the ad hoc tilde.
 macro_rules! shown_markers {
     () => {
         concat!("(IF(", own_loop!(), ",1,0)+IF(Prop.BpmnIsForCompensation,1,0)+IF(Prop.BpmnAdHoc,1,0))")
     };
 }
+
 /// The pattern of the thin ring and of the second ring: dashed (2) for a non-interrupting event, else solid (1).
 pub(super) const EVENT_PATTERN: &str = "IF(OR(STRSAME(Sheet.5!Prop.BpmnEventType,\"Start (Non-Interrupting)\"),STRSAME(Sheet.5!Prop.BpmnEventType,\"Intermediate (Non-Interrupting)\")),2,1)";
 /// What hides the thin ring: an end event's ring is the thick one.
@@ -62,6 +64,7 @@ pub(super) const EVENT_ROWS: &[(&str, &str)] = &[
 /// The line of a flow: dashed for a message flow, dotted for an association, else solid. Guarded, so that a format command does not take the notation's pattern away.
 pub(super) const FLOW_PATTERN: &str =
     "GUARD(IF(STRSAME(Prop.BpmnConnectingObjectType,\"Message Flow\"),2,IF(STRSAME(Prop.BpmnConnectingObjectType,\"Association\"),3,1)))";
+
 /// The begin end: a message flow's open circle (20), an association's open arrowhead (3) when it points both ways, a sequence flow's diamond (22) or slash (23) by its condition.
 pub(super) const FLOW_BEGIN: &str = "IF(STRSAME(Prop.BpmnConnectingObjectType,\"Message Flow\"),20,IF(STRSAME(Prop.BpmnConnectingObjectType,\"Association\"),IF(STRSAME(Prop.BpmnDirection,\"Both\"),3,0),IF(STRSAME(Prop.BpmnConditionType,\"Expression\"),22,IF(STRSAME(Prop.BpmnConditionType,\"Default\"),23,0))))";
 /// The end: a message flow's open arrowhead (16), an association's by its direction, a sequence flow's solid arrowhead (4).
@@ -81,6 +84,7 @@ pub(super) const FLOW_MENU: &[(&str, &str)] = &[
     ("DirectionOne", NOT_AN_ASSOCIATION),
     ("DirectionBoth", NOT_AN_ASSOCIATION),
 ];
+
 /// The Shape Data rows that belong to one kind of flow.
 pub(super) const FLOW_ROWS: &[(&str, &str)] = &[("BpmnConditionType", NOT_A_SEQUENCE_FLOW), ("BpmnDirection", NOT_AN_ASSOCIATION)];
 

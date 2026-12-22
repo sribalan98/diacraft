@@ -6,12 +6,13 @@ use diacraft_engine::snap::{DropMaster, drop_preview};
 use diacraft_engine::stencil::find_master;
 use serde_json::json;
 
-use crate::edit::{doc, id_of, num};
-use crate::swimlane::structure;
+use crate::draw::container::swimlane::structure;
+use crate::draw::shapes::edit::{doc, id_of, num};
 use crate::{blank_session, check_session, run};
 
 /// The paper-inch length of a flowchart lane's title strip, 10 mm; a "3" style's is a fifth wider, 12 mm.
 const LANE_STRIP: f64 = 10.0 / 25.4;
+
 fn number_row(d: &Document, id: u32, row: &str) -> f64 {
     let at = SheetRef::Shape(d.find_shape(Owner::Page(1), id).unwrap_or_else(|| panic!("no shape {id}")));
     let addr = CellAddr::in_row("User", None, RowKey::name(row), "Value");
@@ -25,7 +26,6 @@ fn number_row(d: &Document, id: u32, row: &str) -> f64 {
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < 1.0e-6
 }
-
 
 // ---- an explicit style on a flowchart dropped on a scaled page keeps the drop's unit ------------------------------------------------
 

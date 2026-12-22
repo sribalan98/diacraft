@@ -1,14 +1,13 @@
 //! Reading a reference: which sheet a qualifier names, and which cell a dotted path is.
 //!
-//! A qualifier sets the reference context of the one call or reference right after it: `Sheet.12!PinX`, `Door!Width`,
-//! `Pages[Site-2]!Sheet.9!EndY`, `LISTSHEETREF()!Width`, `ThePage!User.Origin`, `TheDoc!User.Count`, `Styles!Callout!LineWeight`.
-//! A path is a cell directly under the sheet, or a section, a row and a cell (`Scratch.B3`, `Char.Size[2]`, `Geometry2.X4`,
-//! `Prop.Cost.Label`), with the row numbers. **A cell directly under the sheet that the catalogue lists is named in any letter case** (`WIDTH` reads
-//! the cell `Width`: the project's test PC showed the reference application do so); a row's name matches in any case too.
+//! A qualifier sets the reference context of the one call or reference right after it: `Sheet.12!PinX`, `Door!Width`, `Pages[Site-2]!Sheet.9!EndY`,
+//! `LISTSHEETREF()!Width`, `ThePage!User.Origin`, `TheDoc!User.Count`, `Styles!Callout!LineWeight`. A path is a cell directly under the sheet, or a section, a row
+//! and a cell (`Scratch.B3`, `Char.Size[2]`, `Geometry2.X4`, `Prop.Cost.Label`), with the row numbers. **A cell directly under the sheet that the
+//! catalogue lists is named in any letter case** (`WIDTH` reads `Width`, `docs/commands/sheet.md`); a row's name matches in any case too.
 //!
-//! **A reference outside a formula**: [`cell_address`] reads the text of one reference with no sheet before it, by the formula parser and
-//! the same mapping of its path, and [`reference_name`] is its inverse, so that a command names a cell as a formula does and gives back the name it was
-//! given. Both are bounded ([`MAX_REFERENCE_BYTES`]), and a refusal is a [`RefError`] that says why.
+//! **A reference outside a formula**: [`cell_address`] reads the text of one reference with no sheet before it, by the formula parser and the same mapping of its
+//! path, and [`reference_name`] is its inverse, so that a command names a cell as a formula does and gives back the name it was given. Both are bounded
+//! ([`MAX_REFERENCE_BYTES`]), and a refusal is a [`RefError`] that says why.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -21,13 +20,12 @@ use diacraft_doc::{
 };
 use diacraft_formula::{CellRef, Expr, Index, ParseError, ParseErrorKind, Qualifier, Segment};
 
+use crate::eval::references::row_names::{RowNames, Spelled, fold};
+use crate::eval::references::shapes::{ShapeIndex, master_stem, peer_names};
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Env, Evaluator};
-use crate::row_names::{RowNames, Spelled, fold};
 use crate::row_numbers::{Numbered, numbered_form};
 use crate::rules::{KEY_BYTES, LOOP_ERROR, MISSING_ROW_ERROR, NAME_ENTRY_BYTES, UNITS_PER_STEP};
-use crate::shapes::{ShapeIndex, master_stem, peer_names};
-use crate::value::{CellError, Value};
-
 
 /// The longest text [`cell_address`] reads, in bytes: three names of the model's longest (1,024 bytes), each in single quotes with every character a
 /// quote that is doubled, and their dots, make 6,152, so no honest reference is refused. A project rule that bounds what a hostile text costs to parse.
@@ -575,6 +573,7 @@ fn read_path(path: &[Segment]) -> Result<CellAddr, RefError> {
         }
     }
 }
+
 /// The cell a text names: **one reference with no sheet before it**, as a formula spells it (`Width`, `Geometry1.X2`, `Scratch.B3`, `Char.Size[2]`,
 /// `Prop.Cost`, `Prop.Cost.Label`, `User.Total.Prompt`). The text is read by the formula parser and its path
 /// is mapped as a formula's reference is, so a cell is named in a command as in a formula. White space at the ends is allowed; a leading `=` is not,
@@ -717,7 +716,7 @@ pub fn name_and_id(whole: &str) -> Option<(&str, u32)> {
 }
 
 /// The sections the catalogue lists the cells of: its batches are catalogued in full (names the ones
-/// that are not, and `Reviewer` is not listed yet; `User`, `Property` and `Hyperlink` are catalogued so `Prop.<name>.Ask`,
+/// that are not, and `Reviewer` is not listed yet; `User`, `Property` and `Hyperlink` are catalogued, so `Prop.<name>.Ask`,
 /// a cell no `Property` row holds, is one of these), so the cells it lists for one are the cells MS-VSDX gives its rows.
 fn catalogued_sections() -> &'static HashSet<&'static str> {
     static SECTIONS: OnceLock<HashSet<&'static str>> = OnceLock::new();

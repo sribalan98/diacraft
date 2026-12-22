@@ -1,17 +1,16 @@
-//! The feature comparison page: `site/feature-comparison.html` compares DiaCraft with the reference app, draw.io and LibreOffice Draw, row by row.
+//! The feature comparison page, `site/feature-comparison.html`: DiaCraft beside the reference app, draw.io and LibreOffice Draw, row by row.
 //!
-//! **The page is made from data.** The page file holds the words a person wrote (the title, the lead, how to read the table, the notices) and six regions that this module makes again from the
-//! data each time `cargo xtask site --write` runs, between the marker lines `<!-- NAME:begin -->` and `<!-- NAME:end -->`: `facts` (the title block), `asof` (the line that says when the sources
-//! were read), `editions` (the captions of the reference app's plans), `toc` (the list of areas), `areas` (one table for each area) and `only` (the features only DiaCraft has). `cargo xtask site`
-//! makes them again in memory and says the page is stale when they differ, so a page that is not the data's is a failed check. The data is [`MATRIX`], read as `docs/parity-matrix.md` says.
+//! The page file holds the words a person wrote, and this module makes the regions of [`regions`] again from the data ([`MATRIX`]) and the checklist
+//! ([`CHECKLIST`]). docs/website.md, "The feature comparison page", says what the data holds and how each column is filled.
 //!
-//! **The DiaCraft column is computed.** A row is Full only if every checklist row it names is done (D) in `docs/parity-checklist.md`, Not yet if every one is missing (M) and Partial otherwise; the
-//! few rows that name no checklist row take the value and the source they give. Every checklist row must be in exactly one row of the data, so a row added to the checklist, or renamed, is an
-//! error here until the data says where it belongs. The other columns are the research's: the value, what it rests on, the sources and the day they were read.
-//!
-//! **The name of the reference app** is not spelled in this file: a page of the site may name it (`xtask::brands::SITE_PAGE_NAMES`), the Rust sources and the docs may not, so the page's column and
-//! sentences take it from that list.
+//! The name of the reference app is not spelled in this file: a page of the site may name it, the Rust sources and the docs may not, so the page's
+//! words take it from `xtask::release::brands::SITE_PAGE_NAMES`.
 
+mod comparison;
+mod edition;
+mod us;
+mod value;
+mod view;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -20,7 +19,11 @@ use toml::{Table, Value as Toml};
 use super::links::SOURCE_HOSTS;
 use super::parts::read_bounded;
 use super::settings::Settings;
-
+pub(super) use comparison::Comparison;
+use edition::Edition;
+use us::Us;
+pub(super) use value::Value;
+use view::View;
 /// The page this module makes parts of, a file of `site/`.
 pub(super) const PAGE: &str = "feature-comparison.html";
 /// The data, and the checklist it scores DiaCraft from, as paths from the repository's root.
@@ -33,16 +36,9 @@ const MAX_ROWS: usize = 1_000;
 const MAX_AREAS: usize = 64;
 const MAX_LIST: usize = 64;
 const MAX_TEXT: usize = 4_000;
-pub(super) enum Value {
-    Full,
-    Partial,
-    NotYet,
-    Unknown,
-}
+const DRAWIO: &str = "draw.io";
 
-impl Value {
-    fn parse(text: &str) -> Option<Self> {
-/// What a cell of LibreOffice or draw.io rests on (`docs/parity-matrix.md`).
+/// What a cell of LibreOffice or draw.io rests on (`docs/website.md`, "The feature comparison page").
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Basis {
     /// A public page says so.
@@ -55,18 +51,6 @@ enum Basis {
     Unknown,
 }
 
-enum Edition {
-    Desktop,
-    Plan1,
-    Plan2,
-    Mixed,
-    Web,
-    None,
-}
-
-impl Edition {
-    fn parse(text: &str) -> Option<Self> {
-    fn caption(self) -> Option<(&'static str, &'static str)> {
 /// One source of a cell: a page to link, or a sentence that says what was read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Source {
@@ -105,8 +89,6 @@ enum Score {
     Missing,
 }
 
-enum Us {
-    fn value(&self) -> Value {
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Row {
     area: usize,
@@ -153,22 +135,11 @@ struct Only {
     drawio: OnlyCell,
 }
 
-pub(super) struct Comparison {
-    areas: Vec<Area>,
-    rows: Vec<Row>,
-    /// The features that qualify, in the data's order.
-    only: Vec<Only>,
-    /// The day the checklist's scores were last reviewed.
-    reviewed: String,
-    /// The days the vendor's pages were read, from the sentences the reference column rests on.
-    reference_read: BTreeSet<String>,
 struct Inputs<'a> {
     areas: &'a [Area],
     keys: &'a BTreeMap<String, String>,
     scores: &'a BTreeMap<String, Score>,
     exists: &'a dyn Fn(&str) -> bool,
-}
-
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -331,7 +302,7 @@ fn link_text(cell: &str) -> String {
 /// The score of each checklist row by the name of its feature. Two rows with one name cannot be told apart, and are an error.
 fn scores_of(checklist: &str) -> Result<BTreeMap<String, Score>, String> {
     let mut scores = BTreeMap::new();
-    for (_, feature, _, value) in xtask::parity::checklist_rows(checklist)? {
+    for (_, feature, _, value) in xtask::pages::parity::checklist_rows(checklist)? {
         let score = if value >= 1.0 {
             Score::Done
         } else if value > 0.0 {
@@ -503,7 +474,7 @@ fn reviewed_of(checklist: &str) -> Result<String, String> {
     date_of(day, CHECKLIST).map_err(|_| format!("{CHECKLIST}: no status line `> **Last reviewed:** YYYY-MM-DD`"))
 }
 
-/// Every checklist row is in a row of the data, once.
+/// Every checklist row is in a row of the data, once: a row added to the checklist, or renamed, is an error until the data says where it belongs.
 fn covered(scores: &BTreeMap<String, Score>, used: &BTreeSet<String>) -> Result<(), String> {
     let missing: Vec<&str> = scores.keys().filter(|name| !used.contains(*name)).map(String::as_str).take(10).collect();
     if missing.is_empty() {
@@ -564,25 +535,8 @@ pub(super) fn load(root: &Path) -> Result<Comparison, String> {
     build(&read(MATRIX)?, &read(CHECKLIST)?, &|path| root.join(path).is_file())
 }
 
-    pub(super) fn counts(&self) -> [[usize; 4]; 4] {
-    pub(super) fn line(&self) -> String {
 // ---------------------------------------------------------------------------------------------------------------------
 // Making the page's regions
-
-/// `text` as the text of an element or the value of an attribute in double quotes.
-fn esc(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            other => out.push(other),
-        }
-    }
-    out
-}
 
 /// `YYYY-MM-DD` as `26 November 2026` (`long`) or `26 Nov 2026`; the day itself where it cannot be written.
 fn day(raw: &str, long: bool) -> String {
@@ -599,60 +553,14 @@ fn capital(text: &str) -> String {
     chars.next().map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }
 
-/// What the page needs to write itself: the data, the repository the links go to, the release, and the names of the tools.
-struct View<'a> {
-    cmp: &'a Comparison,
-    repository: &'a str,
-    version: &'a str,
-    /// The reference app, as a page of the site may name it.
-    reference: String,
-}
-
-const DRAWIO: &str = "draw.io";
-const LIBREOFFICE: &str = "LibreOffice Draw";
-const OURS: &str = "DiaCraft";
-
-    format!("<details class=\"cmp-why\"><summary>{}</summary>{body}</details>", esc(label))
-        format!("<td role=\"cell\" data-col=\"{}\" class=\"{class}\">{inner}</td>", esc(column))
-            esc(path),
-            esc(self.repository),
-            esc(path),
-            esc(text)
-        esc(&capital(&text.replace("the reference app", &self.reference)))
-                Source::Link(url) => out.push_str(&format!("<li><a href=\"{}\">{}</a></li>", esc(url), esc(&link_label(url)))),
-        let named = format!("<p class=\"cmp-read\">Row id {}</p>", esc(id));
-            esc(&row.id),
-            esc(&row.feature),
-            esc(&self.reference)
-        let label = esc(&area.label);
-            key = esc(&area.key),
-            n = rows.len(),
-            reference = esc(&self.reference),
-    fn areas(&self) -> String {
-    fn toc(&self) -> String {
-        let mut out = String::new();
-        for area in &self.cmp.areas {
-            out.push_str(&format!("<li><a href=\"#area-{}\"><span>{}</span></a></li>\n", esc(&area.key), esc(&area.label)));
-    fn facts(&self) -> String {
-            esc(&read.join(" · ")),
-            esc(self.version)
-    fn asof(&self) -> String {
-            reference = esc(&self.reference),
-            version = esc(self.version),
-            repository = esc(self.repository)
-    fn editions(&self) -> String {
-            out.push_str(&format!("<li><strong>{caption}:</strong> {}.</li>\n", esc(meaning)));
-            esc(name),
-            esc(&item.id),
-            esc(&item.feature),
-    fn only(&self) -> String {
 /// The name of the reference app as a page of the site writes it: the one name of the deny list that a page may hold, with a capital.
 fn reference_name() -> Result<String, String> {
-    let name = xtask::brands::SITE_PAGE_NAMES.first().ok_or("the repository lists no name that a page of the site may hold")?;
+    let name = xtask::release::brands::SITE_PAGE_NAMES.first().ok_or("the repository lists no name that a page of the site may hold")?;
     Ok(capital(name))
 }
 
-/// The regions of the page and what goes in each, as (name, lines).
+/// The regions of the page and what goes in each, as (name, lines): `facts` (the title block), `asof` (when the sources were read), `editions` (the
+/// captions of the reference app's plans), `toc` (the list of areas), `areas` (a table for each) and `only` (the features only DiaCraft has).
 fn regions(cmp: &Comparison, settings: &Settings) -> Result<Vec<(&'static str, String)>, String> {
     let view = View { cmp, repository: &settings.repository, version: &settings.version, reference: reference_name()? };
     Ok(vec![
@@ -700,3 +608,7 @@ pub(super) fn render(source: &str, comparison: &Comparison, settings: &Settings)
     }
     Ok(page)
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/xtask/src/site/compare/tests.rs"]
+mod tests;

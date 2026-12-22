@@ -78,6 +78,8 @@ impl<'a> Reading<'a> {
         }
         Some(Standing { text_locked: self.on(&sheet, "LockTextEdit"), layer_locked: layers.locked })
     }
+}
+
 /// The pages in the order the check walks them.
 pub(crate) fn page_order(doc: &Document) -> Vec<u32> {
     let mut pages: Vec<u32> = doc.pages.iter().filter(|page| !page.background).map(|page| page.id).collect();
@@ -115,6 +117,4 @@ pub(crate) fn page_shapes(doc: &Document, page: u32) -> Vec<Step> {
         }
     }
     out
-}
-
 }

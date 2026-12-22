@@ -1,3 +1,5 @@
+use diacraft_doc::{Cell, CellExtra, CellName, RawAttrs, Sheet, Value};
+use std::sync::Arc;
 
 use super::*;
 
@@ -28,6 +30,7 @@ fn the_walk_for_the_frames_off_their_box_stops_at_its_room() {
     assert_eq!(steps, 101);
 }
 
+pub(super) fn number(v: f64) -> Cell {
     Cell::constant(Value::from_number(v).unwrap_or_else(|| Value::from_text("0")))
 }
 
@@ -40,6 +43,7 @@ fn delta(cells: Vec<(&str, Cell)>, removed: &[&str]) -> own::Tier2Delta {
     d
 }
 
+pub(super) fn frame() -> Sheet {
     let mut sheet = Sheet::default();
     for name in ["PinX", "PinY", "Width", "Height", "LocPinX", "LocPinY"] {
         sheet.cells.insert(CellName::new(name), number(1.0));

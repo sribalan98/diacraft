@@ -1,3 +1,10 @@
+use diacraft_engine::draw::conn_points::DEFAULT_MIN_GAP;
+use serde_json::json;
+
+use super::super::tests::{edge, shape};
+use super::*;
+use crate::edit::connectors::conn_edges::{Facts, NOTHING_TO_HALVE, Target, no_room, notice_of, past_cap, verdict_of};
+use diacraft_engine::draw::conn_points::EdgeKind;
 
 #[test]
 fn a_doubling_needs_room_and_a_shape_that_takes_the_points_and_a_halving_a_point_a_doubling_made() {
@@ -63,4 +70,3 @@ fn the_notice_says_what_changed() {
         assert!(text.is_ascii(), "{text}");
     }
 }
-

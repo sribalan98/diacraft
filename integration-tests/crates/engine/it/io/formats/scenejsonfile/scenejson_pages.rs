@@ -1,5 +1,5 @@
 //! A scene page whose colour is its own background page: duplicating it copies that background too, in one undo step, and never past the page limit.
-use crate::{native_common::Dir, run, snapshot};
+use crate::{run, snapshot, support::native_common::Dir};
 use diacraft_doc::{Document, MAX_PAGES};
 use diacraft_engine::Session;
 use diacraft_testkit::scenejson::rect;
@@ -27,7 +27,7 @@ fn duplicating_a_page_with_its_own_background_is_one_undo_step() {
     assert_eq!(doc(&s).pages.len(), 2, "the scene page and its colour");
     let own = doc(&s).page(1).unwrap().back_page.unwrap();
     let before = snapshot(&s);
-    let copy = run(&mut s, "page.duplicate", json!({"id":1}))["id"].as_u64().unwrap() as u32;
+    let copy = u32::try_from(run(&mut s, "page.duplicate", json!({"id":1}))["id"].as_u64().unwrap()).unwrap();
     // The copy and a background of its own, which the source keeps.
     assert_eq!(doc(&s).pages.len(), 4);
     let copied = doc(&s).page(copy).unwrap().back_page.unwrap();

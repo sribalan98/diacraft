@@ -11,8 +11,8 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, Document, Page, Shape, Value};
 use diacraft_odg::WriteError;
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, open_bytes, real};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, open_bytes, real};
 
 /// The body of the artifact: a custom shape that says no width (`swidth` is no attribute of the format), 2 cm high, at 5 cm.
 const BODY: &str = r#"<draw:custom-shape draw:name="b" svg:x="5cm" svg:y="1cm" swidth="2cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle"/></draw:custom-shape>"#;

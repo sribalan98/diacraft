@@ -1,6 +1,13 @@
+//! What the window keeps of the two dialogs that read a file.
+
+use super::{DataPickers, Recent};
+
 /// What the window keeps of the two dialogs that read a file.
 #[derive(Default)]
 pub(crate) struct DataUi {
+    pub(crate) selector: Option<Box<crate::features::data::selector::Selector>>,
+    pub(crate) quick: Option<Box<crate::features::data::quick_import::Quick>>,
+    pub(super) pickers: Option<DataPickers>,
     pub(crate) recent: Recent,
 }
 
@@ -16,4 +23,3 @@ impl DataUi {
         self.quick = None;
     }
 }
-

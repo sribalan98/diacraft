@@ -1,46 +1,30 @@
-//! What a browser is told to keep: `_headers` read the way Cloudflare Pages applies it, and the rules that hold the result.
+//! What a browser is told to keep: `_headers` read the way Cloudflare Pages applies it ([`Headers`]), and the rules that hold the result ([`check`]).
 //!
-//! **The reading.** Pages applies every rule whose pattern matches the request path, in the order of the file; a header that two rules set is sent once, with the values joined by
-//! a comma; `! Name` takes away what the rules before it added. A pattern is a path with one splat (`*`, which matches any characters, `/` too) and any number of placeholders
-//! (`:name`, which match one or more characters but not `/`, and may be in the middle of a segment). [`Headers::resolve`] does that for one path. What this does not do: a rule for a
-//! host (`https://...`) is refused, and so is a value that refers to a placeholder or the splat (`:name`, `:splat`), since nothing here substitutes them and nothing in the site's
-//! file uses them.
-//!
-//! **The rules** ([`check`]). A file is kept for good only if its name says what it holds: `<stem>-<16 hex digits>.<ext>`, `<stem>.<12 hex digits>.<ext>` or, for a stencil file only,
-//! `<stem>.<16 hex digits>.diacraft-stencil` (`stencils/arrows.0123456789abcdef.diacraft-stencil`), where the digits begin the SHA-256 of the file's own bytes. For every file the check asks what Pages would send at every address the file is served at:
-//! - a file whose name is not such a hash (or whose hash is not its own) is not given `immutable` and no `max-age` or `s-maxage` above 0, or a release could stay in browsers for
-//!   a year (`index.html`, `start.js`, the manifests, the snippets of the glue: their folder is a hash of a crate's name and version, and not of the file);
-//! - a file whose name is its own hash is given `immutable` and a year, or a visitor asks about it again on every visit;
-//! - two `Cache-Control` values for one address would be sent as one joined value, which a browser reads by its own rule: refused;
-//! - every page is sent with a content security policy, one policy and not two, as strict as the site holds it (the pages' own, or the app's: [`Kind`]).
+//! A file is kept for good only if its name is the hash of its own bytes, or a release could stay in browsers for a year. Every other file is asked
+//! about on every visit. docs/web-app.md, "Caching", has the forms of such a name, the files that are not kept and the faults the check finds.
+
+mod headers;
+mod pattern;
+mod summary;
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
-use super::{headers, parts};
+use super::parts;
+pub(super) use headers::Headers;
+pub(super) use pattern::Pattern;
+pub(super) use summary::Summary;
 
 /// A year in seconds: what a file kept for good is given as its `max-age`.
 pub(super) const YEAR: u64 = 31_536_000;
-
-const MAX_LINE: usize = 2000;
-const MAX_PATH: usize = 1024;
 
 /// The most files the check looks at, and the most it reads of one (it reads a file to hash it, and only when its name looks like a hash).
 const MAX_FILES: usize = 4096;
 pub(super) const MAX_READ: u64 = 32 * 1024 * 1024;
 
-/// A path pattern of `_headers`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Pattern {
-    names: Vec<String>,
-}
-impl Pattern {
-    pub(super) fn compile(text: &str) -> Result<Pattern, String> {
-    pub(super) fn matches(&self, path: &str) -> bool {
 /// The extension of a stencil file, whose name carries 16 digits between two dots (`<id>.<16 digits>.diacraft-stencil`, as the generator names it).
 const STENCIL_EXTENSION: &str = "diacraft-stencil";
-
 
 /// The directives of a `Cache-Control` value that matter here.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -52,24 +36,15 @@ pub(super) struct Cache {
     pub(super) no_cache: bool,
 }
 
+/// Which of the two sites a folder is: the pages, or the web app. They are deployed to two Pages projects, each with its own `_headers`, and a page of each is held to its own policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind {
     /// The pages of `site/`, for `https://diacraft.dev`: the strict policy of [`headers::csp`].
     Pages,
     /// The web app, for `https://diacraft.app`, with its start page at the root: the policy of [`headers::app_csp`].
     App,
 }
 
-pub(super) struct Summary {
-    /// Files named by their own hash, each kept for a year.
-    pub(super) kept: usize,
-    /// The other files, each asked about on every visit.
-    pub(super) revalidated: usize,
-    /// HTML pages, each with its policy.
-    pub(super) pages: usize,
-}
-
-impl Summary {
-    /// The line `cargo xtask site` prints.
-    pub(super) fn line(&self) -> String {
 /// How a file's name stands to its bytes.
 enum Named<'a> {
     /// The name carries the beginning of the SHA-256 of the file's bytes.
@@ -83,13 +58,6 @@ enum Named<'a> {
 /// What a path is sent with: header name (lower case) to its values, in the order the rules added them.
 pub(super) type Resolved = BTreeMap<String, Vec<String>>;
 
-pub(super) struct Headers {
-    rules: Vec<Rule>,
-}
-impl Headers {
-    pub(super) fn parse(text: &str) -> Result<Headers, String> {
-    /// What Pages sends with `path`: every rule that matches, in order, each of its lines applied in order.
-    pub(super) fn resolve(&self, path: &str) -> Resolved {
 impl Cache {
     /// `immutable` and a `max-age` of a year or more, and nothing that says not to keep it.
     pub(super) fn lasts_a_year(&self) -> bool {
@@ -173,7 +141,6 @@ pub(super) fn request_paths(name: &str) -> Vec<String> {
     vec![format!("/{name}")]
 }
 
-/// Which of the two sites a folder is: the pages, or the web app. They are deployed to two Pages projects, each with its own `_headers`, and a page of each is held to its own policy.
 /// The one policy a page is sent with, and as strict as the site holds it (the pages' own, or the app's).
 fn policy(name: &str, path: &str, resolved: &Resolved, kind: Kind) -> Result<(), String> {
     let values = resolved.get("content-security-policy").map(Vec::as_slice).unwrap_or(&[]);
@@ -181,8 +148,8 @@ fn policy(name: &str, path: &str, resolved: &Resolved, kind: Kind) -> Result<(),
         [] => Err(format!("{name}: at {path} Pages would send no content security policy")),
         [one] => {
             let held = match kind {
-                Kind::Pages => headers::csp(one),
-                Kind::App => headers::app_csp(one),
+                Kind::Pages => super::headers::csp(one),
+                Kind::App => super::headers::app_csp(one),
             };
             held.map_err(|e| format!("{name}: at {path} the policy is not the one the site holds: {e}"))
         }
@@ -211,6 +178,13 @@ pub(super) fn check_dir(dir: &Path, names: &[String], kind: Kind) -> Result<Summ
 
 /// Checks the `_headers` text against the files of the folder it is deployed with (`files`: their paths from the folder, `/` separated; `read` gives the bytes of one, and is asked
 /// for a file whose name looks like a hash only), a site of this `kind`. Fails at the first fault, naming the file and the address.
+///
+/// For every file it asks what Pages would send at every address the file is served at:
+///
+/// - a file whose name is not the hash of its bytes is not given `immutable`, nor a `max-age` or `s-maxage` above 0;
+/// - a file whose name is its own hash is given `immutable` and a year, or a visitor asks about it again on every visit;
+/// - two `Cache-Control` values for one address are refused: they would be sent as one joined value, which a browser reads by its own rule;
+/// - every page is sent with one content security policy, as strict as the site of this [`Kind`] holds it.
 pub(super) fn check(headers_text: &str, files: &[String], read: &dyn Fn(&str) -> Result<Vec<u8>, String>, kind: Kind) -> Result<Summary, String> {
     let rules = Headers::parse(headers_text).map_err(|e| format!("_headers: {e}"))?;
     if files.len() > MAX_FILES {
@@ -276,3 +250,7 @@ pub(super) fn check(headers_text: &str, files: &[String], read: &dyn Fn(&str) ->
     }
     Ok(summary)
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/xtask/src/site/cache/tests.rs"]
+mod tests;

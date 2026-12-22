@@ -2,44 +2,26 @@
 //! shapes whose text is a value of the data in one step of Undo, **Quick Link** (`data.import` with `quick_link`, which gives the linked shapes a data graphic), brings up the External Data
 //! window, and says how far it got. A file that cannot be imported says why, offers Custom Import and changes nothing. Each phase shows in a frame after the one that showed the one before.
 
+mod outcome;
+mod phase;
+mod stage;
+
+use outcome::Outcome;
+use phase::Phase;
+use stage::Stage;
+
+use diacraft_engine::file_access::ScopeHandle;
 use egui::{Context, Id, Key, Modifiers, RichText, Ui, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::data_file::{self, FileKind, PathBox, Seen, Wanted};
-use crate::data_selector::{self, Selector};
-use crate::theme::{self, Tokens, size};
+use crate::features::data::file::{self as data_file, FileKind, PathBox, Seen, Wanted};
+use crate::features::data::selector::{self as data_selector, Selector};
+use crate::window::theme::{self, Tokens, size};
 
 /// The phases of the progress box, in order.
 const PHASES: [&str; 4] = ["Identify source data", "Import rows", "Link data to diagram shapes", "Apply data graphics"];
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-enum Outcome {
-    #[default]
-    Waiting,
-    Done,
-    Skipped,
-    Failed,
-}
-
-impl Outcome {
-    fn word(self) -> &'static str {
-    fn shown(self) -> &'static str {
-#[derive(Clone, Debug, Default)]
-struct Phase {
-    outcome: Outcome,
-    words: String,
-}
-
-impl Phase {
-    fn done(words: impl Into<String>) -> Phase {
-        Phase { outcome: Outcome::Done, words: words.into() }
-    }
-
-    fn skipped(words: impl Into<String>) -> Phase {
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Stage {
-    fn word(self) -> &'static str {
 enum Act {
     Close,
     Done,
@@ -60,13 +42,22 @@ pub(crate) struct Quick {
     /// What the import's link did, as `data.import` answers it under `quick`: none when there was no page to link on.
     linked: Option<Value>,
     message: Option<String>,
+    /// The automation roots in force when Done was pressed: the phases run in later frames, and under them.
+    scope: ScopeHandle,
 }
 
 impl Quick {
     fn new() -> Quick {
-        Quick { stage: Stage::Box, file: PathBox::default(), phases: Default::default(), next: 0, set: None, linked: None, message: None }
-    }
-
+        Quick {
+            stage: Stage::Box,
+            file: PathBox::default(),
+            phases: Default::default(),
+            next: 0,
+            set: None,
+            linked: None,
+            message: None,
+            scope: ScopeHandle::default(),
+        }
     }
 
     fn path(&self) -> &str {
@@ -85,6 +76,7 @@ impl Quick {
             return;
         }
         self.message = None;
+        self.scope = ScopeHandle::capture();
         self.stage = Stage::Running;
     }
 
@@ -174,7 +166,7 @@ impl Quick {
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             acts.push(Act::Close);
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        if crate::window::widgets::take_default_enter(ctx) {
             match self.stage {
                 Stage::Box => acts.push(Act::Done),
                 Stage::Done => acts.push(Act::Close),
@@ -261,7 +253,7 @@ impl Quick {
     fn buttons(&self, ui: &mut Ui, seen: &mut Seen, acts: &mut Vec<Act>) {
         ui.horizontal_wrapped(|ui| {
             // The dialog's help button and F1 open the topic's section on the dialog.
-            crate::widgets::dialog_help(ui, "quick_import", None);
+            crate::window::widgets::dialog_help(ui, "quick_import", None);
             let mut button = |ui: &mut Ui, label: &str, name: &str, enabled: bool| {
                 let b = ui.add_enabled(enabled, egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                 seen.push((name.to_owned(), b.rect, enabled));
@@ -339,7 +331,7 @@ impl DiacraftApp {
             ui.set_width(width);
             quick.draw(ui, &t, &recent, &mut seen, &mut acts);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         seen.push(("data.quick.dialog".to_owned(), modal.response.rect, true));
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
@@ -351,7 +343,7 @@ impl DiacraftApp {
             }
         }
         if was_running && quick.stage == Stage::Running {
-            quick.step(self);
+            quick.scope.clone().run_beneath(|| quick.step(self));
         }
         if quick.stage == Stage::Running {
             ctx.request_repaint();
@@ -367,5 +359,9 @@ fn named(words: &str, path: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/quick_import/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/quick_import/seams.rs"]
+mod seams;

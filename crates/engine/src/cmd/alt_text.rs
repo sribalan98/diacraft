@@ -1,19 +1,18 @@
-//! Alt text and the accessibility check: `shape.alt_text`, `page.alt_text`, `master.alt_text` and `review.check_accessibility`. The rules are named in `draw/alt_text.rs`
+//! Alt text and the accessibility check: `shape.alt_text`, `page.alt_text`, `master.alt_text` and `review.check_accessibility`. The rules are named in `draw/accessibility/alt_text.rs`
 //! and `draw/accessibility.rs`
-//! and in `docs/editing-commands.md`, "Alt text and the accessibility check".
+//! and in `docs/commands/review.md`, "Alt text and the accessibility check".
 //!
 //! Each of the three commands reads, sets and clears the title and the description of one sheet, and says what the sheet has after: the texts, where each stands (its own row, or its master's), the
 //! formula a cell holds, and whether a `GUARD` protects it. The window's Alt Text section, the Page Setup dialog's Alt Text tab and the Check Accessibility pane send these.
 
 use serde_json::{Value, json};
 
-use super::page_setup::target_page;
-use super::params::{optional_whole, page_for};
+use super::params::{optional_bool, optional_whole, page_for, page_or_first};
 use super::{CommandSpec, has_document, optional_text, required_u32};
 use crate::Session;
 use crate::draw::accessibility::{self, Cut, Finding, Fix, Report, Rule, Severity};
 use crate::draw::alt_text::{self, Located, Part, Target};
-use crate::error::{Result, bad, failed};
+use crate::error::{Result, bad};
 use diacraft_doc::alt_text::Where;
 
 /// What a call asks of the texts: what to set, if anything.
@@ -35,17 +34,17 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Alt Text",
             ["Home", "Shape Styles", "Alt Text"],
             None,
-            "id: whole number, the shape (a group, a member of a group and an instance too), whose alt text is read, set or cleared; \
-             title: text, optional, the shape's title, the text a screen reader says first: at most 32768 characters, kept character for character, and the empty text clears it; \
-             description: text, optional, the longer description, as title; \
-             clear: true or false, optional, sets both texts to the empty text, and is not given with a title or a description; \
-             page: whole number, optional, the id of the page (default: the first page with the shape). \
-             With no title, description or clear the call only reads, and it reads a shape on a locked layer too (a call that writes is refused there). A text is written to the shape's own row, never to its master's, and clearing writes the empty text and keeps the row, so an instance \
-             shows none of its master's. A text that is the shape's own already writes nothing, and a cell a GUARD protects is refused. Both texts are one undo step. \
-             Answers {kind, page, id, title, description, title_from, description_from, title_master, description_master, title_length, description_length, title_formula, \
-             description_formula, title_protected, description_protected, has_alt_text, changed}: title_from and description_from are own, master or none, \
-             the master is the id of the master a text comes from, the formula is the text of a formula that is no string constant (the text above is its result), \
-             and a text longer than 32768 characters is answered cut, with its length",
+            "id: whole number, the shape (a group, a member of a group and an instance too), whose alt text is read, set or cleared; title: text, \
+             optional, the shape's title, the text a screen reader says first. It is at most 32768 characters, kept character for character, and the empty \
+             text clears it; description: text, optional, the longer description, as title; clear: true or false, optional. It sets both texts to the \
+             empty text, and is not given with a title or a description; page: whole number, optional, the id of the page (default: the first page with \
+             the shape). With no title, description or clear the call only reads, and it reads a shape on a locked layer too (a call that writes is \
+             refused there). A text is written to the shape's own row, never to its master's, and clearing writes the empty text and keeps the row, so an \
+             instance shows none of its master's. A text that is the shape's own already writes nothing, and a cell a GUARD protects is refused. Both \
+             texts are one undo step. Answers {kind, page, id, title, description, title_from, description_from, title_master, description_master, \
+             title_length, description_length, title_formula, description_formula, title_protected, description_protected, has_alt_text, changed}. Its \
+             title_from and description_from are own, master or none, and the master is the id of the master a text comes from. The formula is the text of \
+             a formula that is no string constant (the text above is its result), and a text longer than 32768 characters is answered cut, with its length",
             has_document,
             shape
         ),
@@ -55,9 +54,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Design", "Page Setup"],
             None,
             "page: whole number, optional, the id of the page (default: the first page that is not a background); \
-             title: text, optional, the page's title: at most 32768 characters, kept character for character, and the empty text clears it; \
+             title: text, optional, the page's title. It is at most 32768 characters, kept character for character, and the empty text clears it; \
              description: text, optional, the longer description, as title; \
-             clear: true or false, optional, sets both texts to the empty text, and is not given with a title or a description. \
+             clear: true or false, optional. It sets both texts to the empty text, and is not given with a title or a description. \
              With no title, description or clear the call only reads. Answers {kind, page, title, description, title_from, description_from, title_master, description_master, title_length, \
              description_length, title_formula, description_formula, title_protected, description_protected, has_alt_text, changed}, as shape.alt_text",
             has_document,
@@ -69,10 +68,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Developer", "Shape Design"],
             None,
             "id: whole number, the id of the master, whose shape carries the alt text its instances inherit; \
-             shape: whole number, optional, the id of a shape of the master (default: the master's one top-level shape, and a master with none or several is refused naming them); \
-             title: text, optional, the title: at most 32768 characters, kept character for character, and the empty text clears it; \
+             shape: whole number, optional. The id of a shape of the master (default: the master's one top-level shape, and a master with none or several is refused naming them); \
+             title: text, optional, the title. It is at most 32768 characters, kept character for character, and the empty text clears it; \
              description: text, optional, the longer description, as title; \
-             clear: true or false, optional, sets both texts to the empty text, and is not given with a title or a description. \
+             clear: true or false, optional. It sets both texts to the empty text, and is not given with a title or a description. \
              With no title, description or clear the call only reads. The master's page sheet is not read or written. Answers {kind, id, shape, title, description, title_from, description_from, \
              title_master, description_master, title_length, description_length, title_formula, description_formula, title_protected, description_protected, has_alt_text, changed}, as shape.alt_text",
             has_document,
@@ -83,12 +82,12 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Check Accessibility",
             ["Review", "Accessibility"],
             None,
-            "page: whole number, optional, the id of a page to check (default: every page that is not a background). \
-             Looks for alt text missing on a shape or a page and alt text that is a file name or a web address (errors), and for a page with a default name and a hyperlink with no description \
-             (warnings), on the top-level shapes of each page but its connectors, guides and shapes on hidden layers. Answers {findings, errors, warnings, pages_checked, shapes_checked, \
-             shapes_skipped, cut, cut_reason, notes, rules}: each finding is {rule, severity, page, shape, row, field, name, message, fix}, in the order of the pages and their drawing order, with \
-             the fix {action, command, params} that puts it right (add_alt_text, rename_page or edit_hyperlink), at most 10000 findings, and cut says the list is cut, as does the check's walk of \
-             at most 400000 shapes. rules lists the five rules with their severity, title, advice and the count of findings",
+            "page: whole number, optional, the id of a page to check (default: every page that is not a background). Looks for alt text missing on a shape or a page and alt \
+             text that is a file name or a web address (errors), and for a page with a default name and a hyperlink with no description (warnings). It looks at the top-level \
+             shapes of each page but its connectors, guides and shapes on hidden layers. Answers {findings, errors, warnings, pages_checked, shapes_checked, shapes_skipped, \
+             cut, cut_reason, notes, rules}. Each finding is {rule, severity, page, shape, row, field, name, message, fix}, in the order of the pages and their drawing order, \
+             with the fix {action, command, params} that puts it right (add_alt_text, rename_page or edit_hyperlink). There are at most 10000 findings, and cut says the list \
+             is cut, as does the check's walk of at most 400000 shapes. Its rules lists the five rules with their severity, title, advice and the count of findings",
             has_document,
             check
         ),
@@ -98,11 +97,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
 /// The texts a call gives (`title` and `description`), or the empty text for both when it says `clear`.
 fn given<'p>(p: &'p Value, cmd: &str) -> Result<Given<'p>> {
     let (title, description) = (optional_text(p, "title", cmd)?, optional_text(p, "description", cmd)?);
-    let clear = match p.get("clear") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(on)) => *on,
-        Some(_) => return Err(bad(cmd, "`clear` must be true or false")),
-    };
+    let clear = optional_bool(p, "clear", cmd)?.unwrap_or(false);
     if clear && (title.is_some() || description.is_some()) {
         return Err(bad(cmd, "`clear` empties both texts: give it alone, or give `title` and `description`"));
     }
@@ -136,7 +131,7 @@ fn put(out: &mut serde_json::Map<String, Value>, which: &str, part: &Part) {
 
 /// Reads, sets and clears the texts of the sheet `target` names, and answers what it has after.
 fn on(s: &mut Session, target: &Target, given: &Given<'_>, cmd: &str) -> Result<Value> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let at: Located = alt_text::locate(doc, target).map_err(|e| e.into_engine(cmd))?;
     let changed = if given.writes() {
         s.edit_if("Set alt text", |doc| {
@@ -146,7 +141,7 @@ fn on(s: &mut Session, target: &Target, given: &Given<'_>, cmd: &str) -> Result<
     } else {
         false
     };
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let read = alt_text::read(doc, &at);
     let mut out = serde_json::Map::new();
     match target {
@@ -177,7 +172,7 @@ fn shape(s: &mut Session, p: &Value) -> Result<Value> {
     let id = required_u32(p, "id", ID)?;
     let named = optional_whole(p, "page", ID)?;
     let given = given(p, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let page = page_for(doc, named, &[id], ID)?;
     on(s, &Target::Shape { page, id }, &given, ID)
 }
@@ -185,7 +180,7 @@ fn shape(s: &mut Session, p: &Value) -> Result<Value> {
 fn page(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.alt_text";
     let given = given(p, ID)?;
-    let page = target_page(s, p, ID)?;
+    let page = page_or_first(s, p, ID)?;
     on(s, &Target::Page(page), &given, ID)
 }
 
@@ -244,7 +239,7 @@ fn report_json(r: &Report) -> Value {
 fn check(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "review.check_accessibility";
     let page = optional_whole(p, "page", ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let report = accessibility::check(doc, page).map_err(|e| e.into_engine(ID))?;
     Ok(report_json(&report))
 }

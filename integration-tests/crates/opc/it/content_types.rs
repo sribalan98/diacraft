@@ -233,8 +233,8 @@ fn the_stream_comes_back_as_inflated_whatever_its_layout() {
 
 #[test]
 fn an_external_doctype_that_odf_manifests_may_carry_is_still_refused_here() {
-    // The ODF package reader accepts, in its manifest alone, a DOCTYPE of an external id and no internal subset (of the ODF
-    // plan). An OPC package must not contain a DTD at all: the same form in the content types stream, or in a relationships part, is
+    // The ODF package reader accepts, in its manifest alone, a DOCTYPE of an external id and no internal subset.
+    // An OPC package must not contain a DTD at all: the same form in the content types stream, or in a relationships part, is
     // refused.
     let doctype = "<!DOCTYPE Types PUBLIC \"-//OpenOffice.org//DTD Manifest 1.0//EN\" \"Manifest.dtd\">";
     let ct = content_types_xml(&[("xml", "application/xml"), ("rels", "application/vnd.openxmlformats-package.relationships+xml")], &[]);

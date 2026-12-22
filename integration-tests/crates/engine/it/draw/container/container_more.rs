@@ -9,10 +9,10 @@ use diacraft_doc::{Cell, CellAddr, CellName, Document, Owner, RowKey, Value};
 use diacraft_engine::{EngineError, Session};
 use serde_json::json;
 
-use crate::container::{MARGIN, add_container, assert_box, boxed, info, members, near, ties, two_in_a_container};
-use crate::edit::{doc, drop_shape, num};
-use crate::protect::{clipboard_now, locked_container_words, on_page, put_ties, refused};
-use crate::shapeops::{rect, session_with};
+use crate::draw::container::container::{MARGIN, add_container, assert_box, boxed, info, members, near, ties, two_in_a_container};
+use crate::draw::protect::protect::{clipboard_now, locked_container_words, on_page, put_ties, refused};
+use crate::draw::shapeops::shapeops::{rect, session_with};
+use crate::draw::shapes::edit::{doc, drop_shape, num};
 use crate::{bad_params_msg, blank_session, run, snapshot};
 
 #[test]
@@ -58,7 +58,7 @@ fn held_by_two() -> (Session, u32, u32, u32) {
     (s, x, c1, c2)
 }
 
-/// A shape held by a container that goes and a member of another locked container (project rule: a locked container loses no shape;  owner ruling, 2026-12-06, Q-LOCKEDGE (a)):
+/// A shape held by a container that goes and a member of another locked container (project rule: a locked container loses no shape):
 /// a Delete and a Cut of C1 are refused in the words of the shape and of the locked container that stays, with a connector
 /// glued to what goes and without one. Nothing changes and the clipboard is as it was.
 #[test]
@@ -377,7 +377,7 @@ fn a_container_whose_ties_are_no_list_is_left_alone_by_a_move_and_refused_in_wor
 fn moving_a_container_moves_its_members_and_a_callout_tied_to_a_member_goes_too_each_once() {
     let (mut s, a, b, c) = two_in_a_container();
     let made = run(&mut s, "callout.insert", json!({"ids": [a]}));
-    let callout = made["id"].as_u64().unwrap() as u32;
+    let callout = u32::try_from(made["id"].as_u64().unwrap()).unwrap();
     let pins = |s: &Session| [a, b, c, callout].map(|id| (num(doc(s), id, "PinX"), num(doc(s), id, "PinY")));
     let before = pins(&s);
     assert_eq!(members(&mut s, c), [a, b], "the callout is no member");
@@ -423,7 +423,7 @@ fn a_container_on_a_locked_layer_takes_no_member_by_a_command_that_names_it() {
 fn guarded_member() -> (Session, u32, u32, u32) {
     let mut s = blank_session();
     let a = drop_shape(&mut s, "rectangle", 3.0, 4.0);
-    let line = crate::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"x": 4.5, "y": 3.5}, "to": {"x": 6.0, "y": 4.5}})));
+    let line = crate::draw::shapes::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"x": 4.5, "y": 3.5}, "to": {"x": 6.0, "y": 4.5}})));
     let c = add_container(&mut s, json!({"ids": [a, line]}));
     assert_eq!(members(&mut s, c), [a, line], "both are members");
     s.edit("guard", |d| {
@@ -445,7 +445,7 @@ fn ends(d: &Document, id: u32) -> [f64; 4] {
     ["BeginX", "BeginY", "EndX", "EndY"].map(|cell| num(d, id, cell))
 }
 
-/// The gate found two sample drawings whose container move was refused whole because a member's end is guarded. The container now moves with every member that
+/// A container moves with every member that
 /// can move; the member a GUARD holds is left where it was, still a member, and the move's answer names it and the cell. One undo step takes all of it back.
 #[test]
 fn a_container_moves_with_its_free_members_and_leaves_the_one_a_guard_holds_with_a_note() {
@@ -472,7 +472,7 @@ fn a_container_moves_with_its_free_members_and_leaves_the_one_a_guard_holds_with
     assert_eq!(doc(&s), &before, "which takes all of it back");
 }
 
-/// A shape named whose own end is guarded still refuses the move in words, as before, and a member on a locked layer still refuses the container's: only a
+/// A shape named whose own end is guarded still refuses the move in words, and a member on a locked layer still refuses the container's: only a
 /// follower a GUARD holds is left.
 #[test]
 fn a_guarded_shape_named_and_a_locked_member_still_refuse_the_move() {
@@ -513,4 +513,16 @@ fn a_shape_the_move_locks_leave_where_it_is_joins_no_container_in_a_move_of_seve
             assert_eq!(boxed(doc(&s), inside), was, "it stays where it was");
         }
     }
+}
+
+/// ("a format command from the window (fill, line, font, shadow, a style applied) is refused for the shape"), and its project rule (the lock bars the
+/// format commands aimed at the shape). Catches `container.style` aimed at a container with `LockFormat`, which fills its box all the same.
+#[test]
+fn a_container_whose_format_is_locked_keeps_its_style() {
+    let (mut s, _a, _b, c) = two_in_a_container();
+    run(&mut s, "sheet.set_cell", json!({"page": 1, "id": c, "cell": "LockFormat", "formula": "1"}));
+    let before = snapshot(&s);
+    let _ = s.execute("container.style", &json!({"ids": [c], "style": "tint-strip-centre"}));
+    assert_eq!(num(doc(&s), c, "FillPattern"), 0.0, "the box is not filled");
+    assert_eq!(snapshot(&s).document, before.document, "nothing changed");
 }

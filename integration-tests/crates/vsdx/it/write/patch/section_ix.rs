@@ -1,4 +1,4 @@
-//! **`IX` on a section appears only on `Geometry`, and always there.** In the corpus 89,008 `Connection`
+//! **`IX` on a section appears only on `Geometry`, and always there**. In the corpus 89,008 `Connection`
 //! sections, in 1,412 files, none carry it. So a writer writes no `IX` on any other section, a `Connection` section in particular, also on an instance whose rows are a part of its master's
 //! and merge with them by their own row `IX`; the rows keep theirs.
 //!
@@ -12,8 +12,8 @@ use diacraft_doc::{CellAddr, CellEdit, Document, Owner, RowKey, SheetRef, Value,
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, cell, shape, shape_with};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, write_with};
 
-use crate::model_writer::{model_write, text_of};
 use crate::read_ok;
+use crate::write::model::model_writer::{model_write, text_of};
 
 const PAGE: &str = "/visio/pages/page1.xml"; // brand-ok: a part name the format defines
 

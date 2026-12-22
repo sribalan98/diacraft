@@ -1,4 +1,4 @@
-//! The scan's finding 1: **what an edit unshares is charged by the edit.** A drawing of many shapes that hold one sheet is a sheet and a pointer for
+//! **What an edit unshares is charged by the edit.** A drawing of many shapes that hold one sheet is a sheet and a pointer for
 //! each shape, and an open counts what a file holds; the edit of a shape makes the shape's own copy of what it changes, and the edit of every shape makes a copy for
 //! each. `Session::edit_if` refuses an edit that would make the drawing hold more than an open takes, in words, and puts nothing of it into the document. Each case runs
 //! in a child under `ulimit -v 3000000`, where the loop that unshares every shape of the drawing below is 12 GB and aborts the process without the guard. The drawings that
@@ -87,7 +87,7 @@ fn diagram(n: usize) -> Document {
             let mut section = Section::new("Geometry", Some(0));
             for r in 0..5u32 {
                 let mut row = Row { ix: Some(r + 1), row_type: Some(Arc::from(if r == 0 { "MoveTo" } else { "LineTo" })), ..Row::default() };
-                row.cells.insert(CellName::new("X"), v(&format!("{}", (i as u32 + r) % 7)));
+                row.cells.insert(CellName::new("X"), v(&format!("{}", (u32::try_from(i).unwrap() + r) % 7)));
                 row.cells.insert(CellName::new("Y"), v(&format!("{r}")));
                 section.rows.push(Arc::new(row));
             }
@@ -342,7 +342,7 @@ fn scenario_undo_redo() {
     );
 }
 
-/// **The history is held beside the drawing** (the review's first finding): the shapes of a drawing that were unshared to a gigabyte, and edited again,
+/// **The history is held beside the drawing**: the shapes of a drawing that were unshared to a gigabyte, and edited again,
 /// are two copies of each sheet, one in the drawing and one in the step before the edit. The guard of the drawing alone let that grow to the address space and the process
 /// aborted at the 85th edit; the count of the session's documents lets the oldest steps go before it refuses.
 fn scenario_reedit() {
@@ -434,11 +434,11 @@ fn scenario_values() {
     assert!((10..=200).contains(&steps), "the steps that fit beside the drawing: {steps}");
 }
 
-/// **The save of a model that shares as a `.vsdx`** (the review's second finding): the writer made the tree of every shape, shared or not, with no cap, and
+/// **The save of a model that shares as a `.vsdx`**: the writer made the tree of every shape, shared or not, with no cap, and
 /// the read-back that refuses a part past the reader's caps came after the tree of ten thousand shapes of a thousand rows (100 million items) was made, and the process aborted.
 /// The writer is held to the caps of the read-back while it makes each part, and refuses in words.
 fn scenario_save_vsdx_duplicates(scenario: &str) {
-    // The kept trees make a part past what a `.diacraft` save writes, so the guard of refuses an edit that builds them in a drawing that saves so: the drawing
+    // The kept trees make a part past what a `.diacraft` save writes, so the guard refuses an edit that builds them in a drawing that saves so: the drawing
     // stands in a working copy, which nobody saves as a `.diacraft` file and the guard does not judge.
     let mut s = Session::working_copy();
     s.execute("file.new", &serde_json::json!({})).expect("a new drawing");
@@ -468,7 +468,7 @@ fn scenario_save_vsdx_duplicates(scenario: &str) {
     assert!(status_kib("VmPeak") >> 10 < 2_500, "the save took {} MiB", status_kib("VmPeak") >> 10);
 }
 
-/// The `.odg` writer of a drawing that shares (the second finding of says to check it): one shape of a thousand rows in ten thousand places, saved as an
+/// The `.odg` writer of a drawing that shares: one shape of a thousand rows in ten thousand places, saved as an
 /// `.odg`, ends as a save or in words and does not abort.
 fn scenario_save_odg_duplicates() {
     let mut s = blank_session();
@@ -560,7 +560,7 @@ fn model_guard_child() {
 #[cfg(target_os = "linux")]
 fn run(scenario: &str) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact model_guard::model_guard_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact io::disk::model_guard::model_guard_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("guard: no abort"), "{scenario}: {text}");

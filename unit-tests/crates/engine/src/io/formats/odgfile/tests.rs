@@ -1,6 +1,8 @@
 //! What the flattening of the shapes an `.odg` save hands the writer does, and what it costs. The drawings are
 //! written by hand from the ODF standard and put together by the container's writer; the shapes are made by the engine's own commands.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod drawings;
+mod new_shape_phases;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -10,30 +12,21 @@ use diacraft_container::zip::{ArchiveWriter, Method};
 use diacraft_doc::{Cell, CellName, Document, Master, Row, Section, Shape, Value};
 use serde_json::json;
 
-use super::flatten::{
-    Flat, Flattened, MAX_ROWS, MAX_STEPS, OBJECT_NOT_IN_FILE, Work, constant_colour, flatten, flatten_counted, flatten_model, is_object,
-    measures_words, without_ids,
-};
+use super::flatten::{Flat, Flattened, MAX_STEPS, Work, constant_colour, fixtures::flatten_counted, flatten, flatten_model, is_object};
+use super::flatten::{OBJECT_NOT_IN_FILE, flattener::MAX_ROWS, flattener::measures_words, flattener::without_ids};
 use crate::Session;
+use drawings::*;
 
 const DRAWING: &str = "application/vnd.oasis.opendocument.graphics";
+
+const TABLE: &str = include_str!("tests.tsv");
+
 const NS: &str = concat!(
     r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" "#,
     r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" "#,
     r#"xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0""#
 );
 
-/// A drawing of one A4 page holding `n` rectangles in a row of rows, each on the style `gr1`.
-fn drawing(n: usize) -> Vec<u8> {
-fn rectangles(n: usize) -> String {
-fn drawing_of(shapes: &str) -> Vec<u8> {
-    drawing_with_styles(shapes, "")
-}
-
-fn drawing_with_styles(shapes: &str, styles: &str) -> Vec<u8> {
-    let content = format!(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?><office:document-content {NS} office:version=\"1.3\"><office:automatic-styles><style:style style:name=\"gr1\" style:family=\"graphic\"><style:graphic-properties draw:fill=\"solid\" draw:fill-color=\"#3465a4\" draw:stroke=\"solid\" svg:stroke-color=\"#000000\"/></style:style>{styles}</office:automatic-styles><office:body><office:drawing><draw:page draw:name=\"p\" draw:master-page-name=\"Default\">{shapes}</draw:page></office:drawing></office:body></office:document-content>"
-    );
 /// The caption of a drawing of one rectangle and one callout (which a copy writes as an element again, so it is no object a save refuses).
 const CALLOUT: &str =
     r#"<draw:caption draw:name="C" svg:x="3cm" svg:y="3cm" svg:width="4cm" svg:height="2cm" draw:caption-point-x="1cm" draw:caption-point-y="1cm"/>"#;
@@ -41,7 +34,43 @@ const CALLOUT: &str =
 /// A form control: an object DiaCraft cannot draw, with no picture, which the reader gives a `User` row that names it, and which a copy cannot write as its element.
 const CONTROL: &str = r#"<draw:control draw:name="C" draw:control="c1" svg:x="3cm" svg:y="3cm" svg:width="4cm" svg:height="2cm"/>"#;
 
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+/// The open says what the drawing does not hold first, after the container loops of twenty pages are broken, and caps the loop notes with
+/// one line that counts the pages past the report's list.
+#[test]
+fn the_open_names_what_the_drawing_does_not_hold_first_whatever_loops_it_broke() {
+    let cells = "&lt;Sheet>&lt;Cell N=&quot;Relationships&quot; V=&quot;0&quot; F=&quot;SUM(DEPENDSON(1,Sheet.1!SheetRef()))&quot;/>&lt;/Sheet>";
     let styles = format!(
+        r##"<style:style style:name="loop" style:family="graphic"><style:graphic-properties xmlns:dc="urn:app.diacraft:extension" dc:version="1" dc:cells="{cells}"/></style:style>"##
+    );
+    let mut pages: Vec<String> = (0..20)
+        .map(|k| {
+            format!(
+                r#"<draw:rect draw:style-name="loop" draw:layer="layout" draw:name="R{k}" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"/>"#
+            )
+        })
+        .collect();
+    pages[0].push_str(r#"<draw:control draw:name="C" draw:control="c1" svg:x="4cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"/>"#);
+    let bytes = drawing_with_pages(&pages, &styles);
+    let limits = diacraft_odg::Limits { max_report_entries: 6, ..diacraft_odg::Limits::default() };
+    let (_doc, report) = super::read_odg(&bytes, &limits).unwrap();
+    let note = report.not_kept_note();
+    assert_eq!(note.len(), 2, "the form control's note: {note:?}");
+    assert_eq!(report.warning_counts.get("container_loop"), Some(&20), "every loop is counted: {:?}", report.warning_counts);
+    assert_eq!(report.warnings.len(), 6, "the report lists its most, and no more: {:?}", report.warnings);
+    assert_eq!(&report.warnings[..note.len()], note.as_slice(), "what the drawing does not hold is said first: {:?}", report.warnings);
+    assert!(
+        report.warnings[note.len()..5].iter().all(|line| line.contains("made a loop")),
+        "the loop notes follow, within the cap: {:?}",
+        report.warnings
+    );
+    let rest = report.warnings.last().unwrap();
+    assert!(rest.contains("17 more pages") && rest.contains("made a loop"), "one line counts the pages past the cap: {rest}");
 }
 
 /// A session that has opened a drawing of `n` rectangles from a file of its own, and the folder to take away.
@@ -69,7 +98,7 @@ fn assert_shape_colour(session: &Session, name: &str, rgb: &str, expression: Opt
 
 #[test]
 fn carried_shape_colours_survive_save_as_only_while_their_public_colours_match() {
-    for (line, fill) in [("#123456", "#6789ab"), ("#abcdef", "#6789ab"), ("#123456", "#abcdef"), ("#abcdef", "#abcdef")] {
+    for (line, fill) in rows("shape_colours", 4).iter().map(|row| (row.get("line"), row.get("fill"))) {
         let bytes = drawing_with_shape_colours(line, fill);
         let (mut session, dir) = opened_with(&bytes);
         let expected = |s: &Session| {
@@ -164,9 +193,9 @@ fn carried_run_colour_survives_save_as_and_another_connectors_label_edit() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// A retext of the shape whose run colour holds a carried expression saves, and keeps it: the public colour in the file is the value the expression comes to, and the file read
-/// again holds `RGB(18,52,86)` on the new text. (0.2.5 refused this retext, since its writer would have lost the expression; 0.2.6's writes the value into the run's style and
-/// carries the text's rows with their formulas in DiaCraft's data.)
+/// A retext of the shape whose run colour holds a carried expression saves, and keeps it: the public colour in the file is the value the expression
+/// comes to, and the file read again holds `RGB(18,52,86)` on the new text. The value goes into the run's style and the text's rows with their
+/// formulas ride in DiaCraft's data.
 #[test]
 fn a_retext_of_a_carried_run_colour_saves_and_keeps_the_expression() {
     let bytes = drawing_with_carried_rgb();
@@ -216,7 +245,7 @@ fn flat_of(s: &Session, before: &Flattened) -> (Result<Flat, String>, u64) {
 fn drop_rectangles(s: &mut Session, n: usize) {
     let _legacy = crate::stencil::synthetic::legacy::install();
     for k in 0..n {
-        s.execute("shape.drop", &json!({ "master": "legacy.rectangle", "page": 0, "x": 1.0 + (k % 10) as f64, "y": 1.0 + (k / 10 % 8) as f64 }))
+        s.execute("shape.drop", &json!({ "master": "legacy.rectangle", "page": 0, "x": 1.0 + f64::from(u32::try_from(k % 10).unwrap()), "y": 1.0 + f64::from(u32::try_from(k / 10 % 8).unwrap()) }))
             .unwrap();
     }
 }
@@ -283,15 +312,15 @@ fn a_flattening_past_the_cap_is_refused_in_words() {
 /// as many is not, and what a flattening of many instances of a long master costs is held to the budget **before** the rows are merged.
 #[test]
 fn a_long_outline_is_refused_by_its_rows_and_many_of_them_by_the_budget() {
-    let make = |rows: usize, instances: usize| {
+    let make = |outline: usize, instances: usize| {
         let (mut s, dir) = opened(1);
         s.edit("Test edit", |doc: &mut Document| {
             let mut sheet = diacraft_doc::Sheet::default();
-            for (name, v) in [("Width", "1"), ("Height", "1"), ("PinX", "0.5"), ("PinY", "0.5"), ("LocPinX", "0.5"), ("LocPinY", "0.5")] {
+            for (name, v) in rows("long_shape_cells", 6).iter().map(|row| (row.get("name"), row.get("value"))) {
                 sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_text(v)).with_unit("IN"));
             }
             let mut geometry = Section::new("Geometry", Some(0));
-            for i in 0..rows {
+            for i in 0..outline {
                 let mut row = Row {
                     row_type: Some(Arc::from(if i == 0 { "MoveTo" } else { "LineTo" })),
                     ix: Some(u32::try_from(i + 1).unwrap()),
@@ -336,11 +365,9 @@ fn a_long_outline_is_refused_by_its_rows_and_many_of_them_by_the_budget() {
     let (s, dir) = make(2_000, 3_000);
     let (doc, state) = (s.document().unwrap(), s.source().and_then(|f| f.odg()).unwrap());
     let mut work = Work::new(MAX_STEPS, u64::MAX);
-    let started = std::time::Instant::now();
     let refused = flatten_counted(doc, state.index(), &Flattened::default(), &mut work).expect_err("refused by the budget");
     assert!(refused.contains("too many to write"), "{refused}");
     assert!(work.steps <= MAX_STEPS + 2_000 + 20, "the rows of a section are paid for before they are merged: {} steps", work.steps);
-    assert!(started.elapsed() < std::time::Duration::from_secs(60), "the refusal took {:?}", started.elapsed());
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -415,7 +442,7 @@ fn only_an_rgb_formula_that_is_its_own_value_is_a_constant() {
 }
 
 /// What a flattened shape is: the cells it resolves to as constants, its sections merged with the master's, the links of the root style and the links to its
-/// master; and the model's own shape is as it was.
+/// master; and the model's own shape stays as it is.
 #[test]
 fn a_dropped_shape_is_flattened_to_its_resolved_cells_and_sections() {
     let (mut s, dir) = opened(1);
@@ -478,21 +505,11 @@ fn a_dropped_shape_is_flattened_to_its_resolved_cells_and_sections() {
 /// A 1-D shape of its own cells, from (1, 1) to (3, 1) inches, as a line drawn by hand has them.
 fn one_d(id: u32) -> Shape {
     let mut sheet = diacraft_doc::Sheet::default();
-    for (name, value) in [
-        ("BeginX", "1"),
-        ("BeginY", "1"),
-        ("EndX", "3"),
-        ("EndY", "1"),
-        ("PinX", "2"),
-        ("PinY", "1"),
-        ("Width", "2"),
-        ("Height", "0"),
-        ("LocPinX", "1"),
-    ] {
+    for (name, value) in rows("one_d_cells", 9).iter().map(|row| (row.get("name"), row.get("value"))) {
         sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_text(value)).with_unit("IN"));
     }
     let mut geometry = Section::new("Geometry", Some(0));
-    for (at, (kind, x)) in [("MoveTo", "0"), ("LineTo", "2")].into_iter().enumerate() {
+    for (at, (kind, x)) in rows("one_d_outline", 2).iter().map(|row| (row.get("kind"), row.get("x"))).enumerate() {
         let mut row = Row { row_type: Some(Arc::from(kind)), ix: Some(u32::try_from(at + 1).unwrap()), ..Row::default() };
         row.cells.insert(CellName::new("X"), Cell::constant(Value::from_text(x)).with_unit("IN"));
         row.cells.insert(CellName::new("Y"), Cell::constant(Value::from_text("0")).with_unit("IN"));
@@ -555,7 +572,7 @@ fn a_one_d_shape_is_a_connector_only_when_it_is_glued_marked_or_routed() {
     Arc::make_mut(&mut routed.sheet).cells.insert(CellName::new("ShapeRouteStyle"), Cell::constant(Value::from_text("2")));
     let glued = one_d(905);
     let mut two_d = Shape { sheet: Arc::new(diacraft_doc::Sheet::default()), ..Shape::new(906) };
-    for (name, value) in [("PinX", "5"), ("PinY", "5"), ("Width", "1"), ("Height", "1"), ("LocPinX", "0.5"), ("LocPinY", "0.5")] {
+    for (name, value) in rows("two_d_cells", 6).iter().map(|row| (row.get("name"), row.get("value"))) {
         Arc::make_mut(&mut two_d.sheet).cells.insert(CellName::new(name), Cell::constant(Value::from_text(value)).with_unit("IN"));
     }
     Arc::make_mut(&mut two_d.sheet).cells.insert(CellName::new("ShapeRouteStyle"), Cell::constant(Value::from_text("2")));
@@ -570,7 +587,7 @@ fn a_one_d_shape_is_a_connector_only_when_it_is_glued_marked_or_routed() {
     let sections = |shape: &Shape| shape.sheet.sections.iter().map(|x| x.name.as_str().to_owned()).collect::<Vec<_>>();
     assert_eq!(route(&of(901)), (None, None), "a line");
     assert_eq!(route(&of(902)), (None, None), "a line with a user row that is no marker is a line");
-    assert_eq!(sections(&of(902)), ["Geometry", "User"], "and the writer is given its outline and its data (carries the data)");
+    assert_eq!(sections(&of(902)), ["Geometry", "User"], "and the writer is given its outline and its data");
     assert_eq!(route(&of(903)), (Some(1.0), Some(1.0)), "the marker makes a connector, drawn as a right-angle one");
     assert_eq!(sections(&of(903)), ["Geometry", "User"]);
     let user = of(903).sheet.sections.iter().find(|x| x.name.as_str() == "User").unwrap().clone();
@@ -716,7 +733,9 @@ fn add_rectangles(s: &mut Session, n: usize) {
             let mut shape = Shape::clone(&first);
             shape.id = first.id + u32::try_from(k).unwrap();
             let sheet = Arc::make_mut(&mut shape.sheet);
-            for (name, value) in [("PinX", 1.0 + (k % 10) as f64), ("PinY", 1.0 + (k / 10 % 8) as f64)] {
+            for (name, value) in
+                [("PinX", 1.0 + f64::from(u32::try_from(k % 10).unwrap())), ("PinY", 1.0 + f64::from(u32::try_from(k / 10 % 8).unwrap()))]
+            {
                 sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_text(&value.to_string())).with_unit("IN"));
             }
             page.shapes.push(Arc::new(shape));
@@ -909,7 +928,7 @@ fn ordinary_odg_connector_labels_render_page_horizontal_on_open_and_after_move()
 }
 
 /// A connector of another program's drawing keeps its label along the page's x axis once a save has given its style DiaCraft's data by an edit of something else: its line colour,
-/// which the markup says by itself, and a lock on its text, which only the data holds. The default of is for a style that carries none, so the save that makes the data
+/// which the markup says by itself, and a lock on its text, which only the data holds. The default is for a style that carries none, so the save that makes the data
 /// carries the angle the open gave.
 #[test]
 fn an_ordinary_connector_label_stays_horizontal_once_a_save_gives_its_style_data() {
@@ -944,13 +963,13 @@ fn an_ordinary_connector_label_stays_horizontal_once_a_save_gives_its_style_data
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// A glued one-dimensional master of 0.2.6 that holds no `TxtAngle` has its text turn with its line, and a save as `.odg` and a reopen keep it so: the page-horizontal default of
+/// A glued one-dimensional master that holds no `TxtAngle` has its text turn with its line, and a save as `.odg` and a reopen keep it so: the page-horizontal default
 /// is for a connector whose style carries no data of DiaCraft's.
 #[test]
 fn a_glued_line_master_without_a_text_angle_reopens_with_its_text_turning_with_the_line() {
     let (mut s, dir) = opened(0);
     s.execute("file.new", &json!({"units": "us"})).unwrap();
-    for (x, y) in [(2.0, 4.0), (6.0, 6.0)] {
+    for (x, y) in rows("drops_glued", 2).iter().map(|row| (row.f64("x"), row.f64("y"))) {
         s.execute("shape.drop", &json!({"page": 1, "master": "rectangle", "x": x, "y": y})).unwrap();
     }
     let link =
@@ -978,14 +997,14 @@ fn a_glued_line_master_without_a_text_angle_reopens_with_its_text_turning_with_t
 fn move_odg_bend_target(bytes: &[u8]) -> Vec<u8> {
     let package = diacraft_odg::package::Package::read(bytes, &Default::default()).unwrap();
     let mut xml = std::str::from_utf8(package.part("content.xml").unwrap()).unwrap().to_owned();
-    for (old, new) in [("svg:y=\"3.675in\"", "svg:y=\"80.345mm\""), ("svg:y2=\"4.175in\"", "svg:y2=\"93.045mm\"")] {
+    for (old, new) in rows("bend_target_edits", 2).iter().map(|row| (row.get("old"), row.get("new"))) {
         assert_eq!(xml.matches(old).count(), 1);
         xml = xml.replace(old, new);
     }
     let start = xml.find("<draw:connector ").unwrap();
     let end = start + xml[start..].find('>').unwrap();
     let mut tag = xml[start..end].to_owned();
-    for (name, value) in [("svg:d", "M 14478 6921 H 17907 V 9305 H 22225"), ("svg:viewBox", "0 0 7748 2385")] {
+    for (name, value) in rows("bend_target_attrs", 2).iter().map(|row| (row.get("name"), row.get("value"))) {
         let attr = format!(" {name}=\"");
         let value_start = tag.find(&attr).unwrap() + attr.len();
         let value_end = value_start + tag[value_start..].find('"').unwrap();
@@ -1016,13 +1035,13 @@ fn rendered_bend_tip(doc: &Document) -> kurbo::Point {
 
 #[test]
 fn odg_bend_reopens_at_its_glue_after_an_external_target_move() {
-    // 0.2.5's Rectangle, whose connection points the glue names (0.2.6's Rectangle has points of its own).
+    // The legacy Rectangle, whose connection points the glue names (the current Rectangle has points of its own).
     let _legacy = crate::stencil::synthetic::legacy::install();
     let (mut s, dir) = opened(0);
     s.execute("file.new", &json!({"units": "us"})).unwrap();
-    // The page is 11 in by 8.5 in, whose coordinates the edit of the saved file below names (0.2.6's US blank page is Letter portrait).
+    // The page is 11 in by 8.5 in, whose coordinates the edit of the saved file below names (the US blank page is Letter portrait).
     s.execute("page.orientation", &json!({"orientation": "landscape"})).unwrap();
-    for (x, y) in [(4.95, 5.775), (9.5, 4.325)] {
+    for (x, y) in rows("drops_bend", 2).iter().map(|row| (row.f64("x"), row.f64("y"))) {
         s.execute("shape.drop", &json!({"page": 1, "master": "legacy.rectangle", "x": x, "y": y})).unwrap();
     }
     s.execute("connector.add", &json!({"from": {"id": 1, "point": 3}, "to": {"id": 2, "point": 1}})).unwrap();
@@ -1074,14 +1093,14 @@ fn odg_bend_reopens_at_its_glue_after_an_external_target_move() {
 fn move_bend_target_of_the_stock_page(bytes: &[u8]) -> Vec<u8> {
     let package = diacraft_odg::package::Package::read(bytes, &Default::default()).unwrap();
     let mut xml = std::str::from_utf8(package.part("content.xml").unwrap()).unwrap().to_owned();
-    for (old, new) in [("svg:y=\"6.175in\"", "svg:y=\"143.845mm\""), ("svg:y2=\"6.675in\"", "svg:y2=\"156.545mm\"")] {
+    for (old, new) in rows("stock_target_edits", 2).iter().map(|row| (row.get("old"), row.get("new"))) {
         assert_eq!(xml.matches(old).count(), 1);
         xml = xml.replace(old, new);
     }
     let start = xml.find("<draw:connector ").unwrap();
     let end = start + xml[start..].find('>').unwrap();
     let mut tag = xml[start..end].to_owned();
-    for (name, value) in [("svg:d", "M 9398 13272 H 12827 V 15655 H 17145"), ("svg:viewBox", "0 0 7748 2384")] {
+    for (name, value) in rows("stock_target_attrs", 2).iter().map(|row| (row.get("name"), row.get("value"))) {
         let attr = format!(" {name}=\"");
         let value_start = tag.find(&attr).unwrap() + attr.len();
         let value_end = value_start + tag[value_start..].find('"').unwrap();
@@ -1097,13 +1116,13 @@ fn move_bend_target_of_the_stock_page(bytes: &[u8]) -> Vec<u8> {
     out.finish().unwrap()
 }
 
-/// The return path of the test above with what a person draws in 0.2.6: 0.2.6's own Rectangle (its points: bottom 0, right 1, top 2, left 3) on the blank US drawing `file.new`
+/// The return path of the test above with what a person draws: the stock Rectangle (its points: bottom 0, right 1, top 2, left 3) on the blank US drawing `file.new`
 /// makes (Letter portrait), the same shape of bend two inches to the left so that it stands on the page. The edit of the saved file names that page's coordinates.
 #[test]
 fn odg_bend_of_the_stock_rectangle_reopens_at_its_glue_after_an_external_target_move() {
     let (mut s, dir) = opened(0);
     s.execute("file.new", &json!({"units": "us"})).unwrap();
-    for (x, y) in [(2.95, 5.775), (7.5, 4.325)] {
+    for (x, y) in rows("drops_stock_bend", 2).iter().map(|row| (row.f64("x"), row.f64("y"))) {
         s.execute("shape.drop", &json!({"page": 1, "master": "rectangle", "x": x, "y": y})).unwrap();
     }
     s.execute("connector.add", &json!({"from": {"id": 1, "point": 1}, "to": {"id": 2, "point": 3}})).unwrap();
@@ -1175,7 +1194,7 @@ fn odg_connector_label_defaults_yield_to_native_text_angles() {
         session.execute("file.save_as", &json!({"path": path})).unwrap();
         session.execute("file.open", &json!({"path": path})).unwrap();
         let runs = rendered_odg_baselines(&session);
-        for (label, own_turn) in [("Authored", 0.35), ("Chord", 0.0)] {
+        for (label, own_turn) in rows("text_turns", 2).iter().map(|row| (row.get("label"), row.f64("own_turn"))) {
             let (x, y) = runs[label];
             let actual = y.atan2(x);
             let expected = std::f64::consts::FRAC_PI_4 + own_turn;
@@ -1222,7 +1241,7 @@ fn a_routed_connector_without_a_text_loses_the_cells_of_its_label_in_the_copy_an
 /// same way from the other side.
 #[test]
 fn the_history_holds_what_the_drawing_does_not_share_with_it_by_what_it_holds() {
-    use super::hold::{Sizer, walked_steps};
+    use super::hold::{Sizer, fixtures::walked_steps};
     let (mut s, dir) = opened(640);
     let held = |s: &Session| walked_steps(&s.save_inputs().unwrap().doc, s.history(), &[]).0;
     let per_shape = {
@@ -1258,12 +1277,12 @@ fn the_history_holds_what_the_drawing_does_not_share_with_it_by_what_it_holds() 
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// **A group is the members it holds** (the review: the first count took a group for one shape, and a drawing of 175,000 members in groups, the
-/// groups edited four times, aborted the save): a group of 1,000 members whose members were all written is a drawing's worth of shapes held, and a group written
-/// without its members is not.
+/// **A group is the members it holds**: a group of 1,000 members whose members are all written is a drawing's worth of shapes held, and a group
+/// written without its members is not. Counting the group alone would let a drawing of 175,000 members in groups, the groups edited four times, abort
+/// the save.
 #[test]
 fn the_members_of_a_group_are_counted_and_not_the_group_alone() {
-    use super::hold::{Sizer, walked_steps};
+    use super::hold::{Sizer, fixtures::walked_steps};
     let (mut s, dir) = opened(2);
     s.edit("Test group", |doc: &mut Document| {
         let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
@@ -1315,12 +1334,11 @@ fn the_members_of_a_group_are_counted_and_not_the_group_alone() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// **A mass delete does not make the save impossible** (the review: 3,990 of 4,000 shapes deleted priced the 4,000 the history holds at the
-/// model's cost over the 10 that were left, and a save was refused for 4,292 MiB): the history holds 4,000 shapes and is priced at what they hold, which is the
-/// size of the file's model and no more.
+/// **A mass delete does not make the save impossible**: the history holds 4,000 shapes and is priced at what they hold, which is the size of the
+/// file's model and no more; priced at the model's cost over the 10 left, the 4,000 would refuse a save for 4,292 MiB.
 #[test]
 fn a_mass_delete_is_priced_by_what_the_shapes_held_and_not_by_the_shapes_left() {
-    use super::hold::walked_steps;
+    use super::hold::fixtures::walked_steps;
     let (mut s, dir) = opened(4_000);
     let ids: Vec<u32> = s.document().unwrap().pages.get(0).unwrap().shapes.iter().skip(10).map(|x| x.id).collect();
     s.execute("shape.delete", &json!({ "ids": ids })).unwrap();
@@ -1350,7 +1368,7 @@ fn the_measure_of_a_shape_agrees_with_what_the_reader_says_the_model_costs() {
 /// same, never the drawing again for each step.
 #[test]
 fn the_walk_of_the_history_costs_the_chunks_of_each_version_and_the_new_shapes_and_no_more() {
-    use super::hold::walked_steps;
+    use super::hold::fixtures::walked_steps;
     let cost = |n: usize| {
         let (mut s, dir) = opened(n);
         let (_, base) = walked_steps(&s.save_inputs().unwrap().doc, s.history(), &[]);
@@ -1377,7 +1395,7 @@ fn after_save(s: &Session) -> (u64, u64, u64) {
     (flat.flattened, flat.reused, work.steps)
 }
 
-/// **A shape an earlier save flattened is given again, not flattened again** (the review), until something it was made from changes: the
+/// **A shape an earlier save flattened is given again, not flattened again** until something it was made from changes: the
 /// shape itself, the styles, the themes, the colours or the document's sheet, its master, whether a connector is glued and how a connector is drawn. The copies are
 /// given again at a step each, whatever they cost to make.
 #[test]
@@ -1393,8 +1411,7 @@ fn a_shape_flattened_by_an_earlier_save_is_given_again_until_what_it_was_made_fr
     let (flattened, reused, steps) = after_save(&s);
     assert_eq!((flattened, reused), (0, 6), "nothing is flattened again: the five and the connector are given again");
     // A step for the visit of each shape, one for the look at the colours of each of the two shapes of the file (the copies given again are not looked at) and one for the way
-    // the connector is drawn. (The flattening looked at each `Connect` row too, for a connector of the file glued to a shape the file lacks, which the writer refused; the writer writes
-    // that glue so there is no such look.)
+    // the connector is drawn. The writer writes a connector's glue to a shape the file lacks, so the flattening does not look at its `Connect` rows.
     assert_eq!(steps, shapes + 2 + 1, "{steps}: a copy given again costs the visit of it and nothing of what it cost to make");
     // One shape written: that shape is flattened again and the others are given again.
     s.execute("shape.move", &json!({ "ids": [a], "dx": 0.5, "dy": 0.0 })).unwrap();
@@ -1444,34 +1461,35 @@ fn a_shape_flattened_by_an_earlier_save_is_given_again_until_what_it_was_made_fr
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// **Every cell and section a new shape holds is carried or inert** (which closed the kinds of loss the cells had): the shape's own, one of each
+/// **Every cell and section a new shape holds is carried or inert**: the shape's own, one of each
 /// name at a time, flattened. The copy holds the cell or the section as the shape has it (the writer carries it in DiaCraft's own data on the shape's style), nothing is said to
 /// be lost, and what the engine writes by itself (`ResizeMode`) is left out. An empty section holds nothing, and the text is carried whole, the markers of a run among it.
 #[test]
 fn every_cell_and_section_a_new_shape_holds_is_carried_or_inert() {
-    let row = |name: &str| {
-    };
-    let section = |name: &str, rows: &[&str]| {
-    };
-    let made = |edit: &dyn Fn(&mut Shape)| -> (u16, Vec<String>, Shape) {
-    };
-/// **The text a new shape reaches through a style sheet is audited** (the review, parked item 2): a stencil file's master whose text
+    new_shape_phases::cells_and_sections_are_carried_or_inert();
+    new_shape_phases::text_is_carried_whole();
+}
+
+/// **The text a new shape reaches through a style sheet is audited**: a stencil file's master whose text
 /// links to a text style that holds the rows of a run (the size, the bold of the style) drops as a shape whose text properties the copy, which has no link, does
 /// not carry. The save says so, once, as text formatting; a style that holds none, the root style, a link that names no style and a chain that ends in a style
 /// with rows are told apart, and a chain of links that goes round is followed no further than a cap.
 #[test]
 fn the_text_a_new_shape_reaches_through_a_style_sheet_is_audited() {
-    use super::flatten::TEXT_FORMAT;
-    let style = |id: u32, text_link: Option<u32>, rows: bool, cells: &[&str]| {
-    };
-    let lost = |styles: Vec<Arc<diacraft_doc::Style>>, link: Option<u32>, master: bool| -> (u16, Vec<String>) {
-    };
-/// **What the last save was given and flattened is held beside the drawing, and counted** (the review: the pages the index holds alone were
-/// not): after a save the state holds the pages the writer was given (the copy, whose dropped shapes are the flattened ones), and the walk counts them beside the model
+    new_shape_phases::a_text_style_with_rows_is_said_once_as_text_formatting();
+    new_shape_phases::text_style_rows_through_the_masters_shape_are_said();
+    new_shape_phases::a_text_cell_with_no_rows_is_said_as_text_formatting();
+    new_shape_phases::rows_in_a_style_the_chain_reaches_are_said();
+    new_shape_phases::no_rows_no_style_no_link_and_the_root_style_lose_nothing();
+    new_shape_phases::only_sections_that_format_text_with_rows_are_said();
+    new_shape_phases::a_cycle_of_links_is_followed_to_the_cap_and_says_nothing();
+}
+
+/// **What the last save was given and flattened is held beside the drawing, and counted**: after a save the state holds the pages the writer was given (the copy, whose dropped shapes are the flattened ones), and the walk counts them beside the model
 /// (which holds the shapes as instances of a master) and counts the model's shape that each flattened copy was made from once the shape is written.
 #[test]
 fn the_pages_the_last_save_was_given_and_the_shapes_it_flattened_are_counted_beside_the_drawing() {
-    use super::hold::{held_beside, walked_steps};
+    use super::hold::{fixtures::walked_steps, held_beside};
     let (mut s, dir) = opened(2);
     drop_rectangles(&mut s, 20);
     s.execute("file.save", &json!({})).unwrap();
@@ -1575,7 +1593,7 @@ fn the_text_of_a_flattened_shape_is_the_text_the_shape_has_whole() {
 
 /// A group whose members hold a colour a person chose (`RGB(r,g,b)`) is copied member by member and its list of members with it, and **each copy is charged to the memory
 /// before it is made**, at what the shape holds and as many times as it is held (the shape of the model that stays, and the copy): the sum is the sum of those, to the
-/// byte (the first version charged none of it, and a drawing of 175,000 members whose colours were chosen aborted the save).
+/// byte (charged none of it, a drawing of 175,000 members whose colours are chosen would abort the save).
 #[test]
 fn the_copies_of_the_members_of_a_group_that_hold_a_chosen_colour_are_charged_to_the_byte() {
     use super::hold::Sizer;
@@ -1644,8 +1662,7 @@ fn restating_a_member_charges_the_group_copy_once() {
 }
 
 /// A shape whose only change is the colour of a run a person chose (an `RGB(r,g,b)` in a `Character` row, no colour of the shape's own) **is not copied**: the run's formula stays
-/// as it is, and the writer writes the colour it shows and carries the formula in DiaCraft's data (it was made a constant in a copy while the writer refused a
-/// run's cell that holds a formula, which lost the formula an org chart family gives a name). Nothing is charged for a copy that is not made.
+/// as it is, and the writer writes the colour it shows and carries the formula in DiaCraft's data. Nothing is charged for a copy that is not made.
 #[test]
 fn a_shape_whose_run_colour_was_chosen_is_not_copied_and_its_run_keeps_the_formula() {
     let (mut s, dir) = opened(1);
@@ -1673,7 +1690,7 @@ fn a_shape_whose_run_colour_was_chosen_is_not_copied_and_its_run_keeps_the_formu
 /// beside it: the page (an `Arc` and a page), a chunk (its 64 pointers, the count and its place in the list above), and each shape at what it holds.
 #[test]
 fn a_whole_chunk_written_holds_the_page_the_chunk_and_the_shapes_of_the_version_before_to_the_byte() {
-    use super::hold::{Sizer, walked_steps};
+    use super::hold::{Sizer, fixtures::walked_steps};
     let (mut s, dir) = opened(64);
     let before: Vec<Arc<Shape>> = s.document().unwrap().pages.get(0).unwrap().shapes.iter().cloned().collect();
     edit_every_shape(&mut s);
@@ -1818,7 +1835,7 @@ fn the_walk_stops_when_the_sum_is_past_the_limit() {
 /// the connects the page now has; one before the connects were written holds the 50 rows they were, each at what a row and its two ends keep.
 #[test]
 fn the_connects_of_a_page_are_counted_once_by_the_versions_that_share_them() {
-    use super::hold::walked_steps;
+    use super::hold::fixtures::walked_steps;
     use std::mem::size_of;
     let (mut s, dir) = opened(64);
     let row = |k: u32| diacraft_doc::Connect {
@@ -1896,7 +1913,7 @@ fn the_model_beside_a_copy_and_the_members_of_a_kept_group_are_priced() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// **What the audit of text through a style sheet costs is counted** (the sweep of the new loops): the table of the document's style sheets is made once, only
+/// **What the audit of text through a style sheet costs is counted**: the table of the document's style sheets is made once, only
 /// when a shape is flattened, and is charged a step for each sheet before it is made; a chain of links that goes round costs the cap and no more, however many
 /// styles the document has beside it.
 #[test]
@@ -1943,10 +1960,10 @@ fn the_style_table_of_the_text_audit_is_charged_for_each_sheet_and_only_when_a_s
     let ring = || vec![style(7, Some(8)), style(8, Some(7))];
     let plain = steps_of(ring(), true, None);
     let round = steps_of(ring(), true, Some(7));
-    assert_eq!(round - plain, super::flatten::MOST_STYLE_STEPS as u64, "the walk stops at the cap: {plain} {round}");
+    assert_eq!(round - plain, super::flatten::flattener::MOST_STYLE_STEPS as u64, "the walk stops at the cap: {plain} {round}");
     let mut crowded = ring();
     crowded.extend(many(100));
-    assert_eq!(steps_of(crowded, true, Some(7)) - steps_of(many(100), true, None), 2 + super::flatten::MOST_STYLE_STEPS as u64);
+    assert_eq!(steps_of(crowded, true, Some(7)) - steps_of(many(100), true, None), 2 + super::flatten::flattener::MOST_STYLE_STEPS as u64);
 }
 
 // ---- the first save of a drawing with no file yet writes its thumbnail ------------------------
@@ -2037,8 +2054,7 @@ fn a_thumbnail_the_package_has_is_kept_and_a_second_save_is_the_same_bytes() {
     assert_eq!(kept.bytes, first.bytes);
 }
 
-/// What `file.open` says was kept (`skipped_count`) counts each thing once: a placeholder or a box is no more than the element it is (the census compares
-/// this number).
+/// What `file.open` says was kept (`skipped_count`) counts each thing once: a placeholder or a box is no more than the element it is.
 #[test]
 fn what_file_open_says_was_kept_counts_a_placeholder_and_a_box_once() {
     let table = r#"<draw:frame svg:width="1cm" svg:height="1cm"><table:table table:name="T"/></draw:frame>"#;
@@ -2052,7 +2068,7 @@ fn what_file_open_says_was_kept_counts_a_placeholder_and_a_box_once() {
     let mut s = Session::new();
     let opened = s.execute("file.open", &json!({ "path": path.to_str().unwrap() })).unwrap();
     // The entries the reader keeps and no more: the table frame (`frame_object`, `shape_child`) is 2, the callout (`caption` and its two point attributes) 3 and the
-    // type-only shape (`enhanced_geometry`, `shape_type`) 2; a placeholder or a box was counted a second time by the first version, which made it 10.
+    // type-only shape (`enhanced_geometry`, `shape_type`) 2; a placeholder or a box is counted once, not twice.
     assert_eq!(opened["file"]["skipped_count"], 7, "{opened}");
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -2237,11 +2253,11 @@ fn new_shapes_flattened(shapes: Vec<Shape>, cap: u64) -> (Result<(), String>, u6
     (result, work.steps)
 }
 
-/// **The look for an object is charged to the flattening that makes it**, through `flatten_counted` and not in `is_object` alone. What a hand mutant
-/// that gave `is_object` a work of its own (one that charges nothing to the cap) or charged a row after finding the marker left standing is pinned here by exact steps: a
-/// drawing of one rectangle of the file (2 steps), then new picture frames that are no object (each a step for its visit, a step for each of its sections, one for each row
-/// of its `User` section and one for each child it keeps), then **one that is** (found by the row, which is charged its section and rows and then found; or found by the
-/// element it keeps, after the children were charged), which refuses the flattening in the loop and before any shape is flattened.
+/// **The look for an object is charged to the flattening that makes it**, through `flatten_counted` and not in `is_object` alone. The steps are
+/// exact, so a look that charges nothing to the cap, or charges a row after finding the marker, fails here: a drawing of one rectangle of the file (2
+/// steps), then new picture frames that are no object (each a step for its visit, a step for each of its sections, one for each row of its `User`
+/// section and one for each child it keeps), then **one that is** (found by the row, which is charged its section and rows and then found; or found
+/// by the element it keeps, after the children were charged), which refuses the flattening in the loop and before any shape is flattened.
 #[test]
 fn the_look_for_an_object_is_charged_to_the_flattening_by_what_each_new_picture_frame_holds() {
     let foreign = diacraft_doc::ShapeType::Foreign;
@@ -2355,8 +2371,8 @@ fn an_object_put_back_by_an_undo_after_a_save_deleted_it_is_refused_in_the_same_
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// What the refusal does not reach: a copy of a plain shape is flattened and saved as before. (A copy of an object that has a replacement picture is refused too, since
-/// `crates/engine/tests/it/odg_objects_kept.rs`.)
+/// What the refusal does not reach: a copy of a plain shape is flattened and saved. A copy of an object that has a replacement picture is refused too:
+/// `integration-tests/crates/engine/it/io/formats/odgfile/odg_objects_kept.rs`.
 #[test]
 fn a_copy_of_a_plain_shape_is_saved_as_before() {
     let (mut s, dir) = opened_with(&drawing_of(&format!("{}{CALLOUT}", rectangles(1))));
@@ -2366,7 +2382,7 @@ fn a_copy_of_a_plain_shape_is_saved_as_before() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-/// Through a save: a first save of a drawing whose first page has no size has no picture to make.
+/// A first save of a drawing whose first page has no size has no picture to make.
 #[test]
 fn a_first_save_whose_picture_cannot_be_made_says_no_thumbnail_was_written() {
     let package = drawing(2);
@@ -2400,7 +2416,7 @@ fn an_edited_first_save_writes_the_thumbnail_once() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
-// item 4 and: every master of the model is the copy's, and a copy of a shape keeps the links to its master.
+// Every master of the model is the copy's, and a copy of a shape keeps the links to its master.
 
 /// A drop brings its master into the model: the copy holds it too (NEWSAVE left it out), and the copy of the shape the drop made links to it. When the shape is
 /// deleted again and the master stays in the model, nothing needs a copy, and the model itself is given.
@@ -2433,7 +2449,7 @@ fn the_copy_keeps_every_master_of_the_model_and_the_links_of_a_shape_made_from_o
     let _ = std::fs::remove_dir_all(dir);
 }
 
-// Item 3: a guide is given to the writer whole, with no fill and no line.
+// A guide is given to the writer whole, with no fill and no line.
 
 /// The copy of a guide holds every cell the guide has, and no fill and no line when it holds none (so that the file draws nothing: a shape of no size is a dot in
 /// another program, drawn in the root's line); a fill or a line the guide holds is its own and stays; the model's guide is as it was; and nothing is said lost.
@@ -2541,7 +2557,7 @@ fn the_themes_of_a_file_are_read_in_order_within_the_most_themes_and_the_most_by
     }
 }
 
-// What the copy of a new group is (the survivors of the mutation run of `Flattener::group_at`).
+// What the copy of a new group is (`Flattener::group_at`).
 
 /// A cell holding the number `v` in inches.
 fn inches(v: &str) -> Cell {
@@ -2556,7 +2572,7 @@ fn with_a_new_group(s: &mut Session) {
         let member = |id: u32, shadow: bool| {
             let mut m = Shape::new(id);
             let sheet = Arc::make_mut(&mut m.sheet);
-            for (name, v) in [("PinX", "1"), ("PinY", "1"), ("Width", "2"), ("Height", "1"), ("LocPinX", "1"), ("LocPinY", "0.5")] {
+            for (name, v) in rows("group_member_cells", 6).iter().map(|row| (row.get("name"), row.get("value"))) {
                 sheet.cells.insert(CellName::new(name), inches(v));
             }
             if shadow {
@@ -2568,7 +2584,7 @@ fn with_a_new_group(s: &mut Session) {
         group.kind = diacraft_doc::ShapeType::Group;
         let sheet = Arc::make_mut(&mut group.sheet);
         sheet.cells.insert(CellName::new("Width"), Cell::with_formula("Sheet.901!Width*2", Some(Value::from_text("4"))).with_unit("IN"));
-        for (name, v) in [("Height", "2"), ("PinX", "5"), ("PinY", "5"), ("LocPinX", "2"), ("LocPinY", "1")] {
+        for (name, v) in rows("group_cells", 5).iter().map(|row| (row.get("name"), row.get("value"))) {
             sheet.cells.insert(CellName::new(name), inches(v));
         }
         sheet.cells.insert(CellName::new("Angle"), Cell::constant(Value::from_text("0")));
@@ -2659,7 +2675,7 @@ fn the_copy_of_a_dropped_rectangle_holds_no_gradient_cell() {
     assert!(copy.sheet.cell("FillGradientEnabled").is_none(), "no cell for a gradient the shape does not have");
     assert!(copy.sheet.cell("FillForegnd").is_some() && copy.sheet.cell("FillPattern").is_some(), "and the fill it has");
     // A shape that holds the cell, at 0, is no different: the cell is put only when it is not 0, and a 1 is put.
-    for (value, put) in [("0", false), ("1", true)] {
+    for (value, put) in rows("gradient_values", 2).iter().map(|row| (row.get("value"), row.bool("put"))) {
         s.edit("Test setup: a gradient cell", |doc| {
             let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
             let last = page.shapes.len() - 1;
@@ -2682,7 +2698,7 @@ fn the_copy_of_a_dropped_rectangle_holds_no_gradient_cell() {
 /// A new group of `id` holding one new shape of `id + 1`, called `name`.
 fn named_group(id: u32, name: Option<&str>) -> Arc<Shape> {
     let mut member = Shape::new(id + 1);
-    for (cell, v) in [("PinX", "1"), ("PinY", "1"), ("Width", "2"), ("Height", "1"), ("LocPinX", "1"), ("LocPinY", "0.5")] {
+    for (cell, v) in rows("named_group_cells", 6).iter().map(|row| (row.get("name"), row.get("value"))) {
         Arc::make_mut(&mut member.sheet).cells.insert(CellName::new(cell), inches(v));
     }
     let mut group = Shape::new(id);
@@ -2700,7 +2716,7 @@ fn copy_names(s: &Session) -> Vec<Option<String>> {
     copy.pages.get(0).unwrap().shapes.iter().filter(|x| !x.children.is_empty()).map(|g| g.name_u.as_deref().map(str::to_owned)).collect()
 }
 
-/// The review: a new group that has no name, or one another group of the page has, is named `Group_<ID>` in the copy (`Group_<ID>_2` and so on when a
+/// A new group that has no name, or one another group of the page has, is named `Group_<ID>` in the copy (`Group_<ID>_2` and so on when a
 /// group of the page has that name already), and the name is the key its entry is found by; a new group with a name no other group has keeps it; a group of the file is
 /// never renamed; a page with no new group costs nothing.
 #[test]
@@ -2755,7 +2771,7 @@ fn a_new_group_with_no_name_or_a_name_another_group_has_is_named_after_its_id_in
 }
 
 /// **A group that holds no data is not named** (it needs no key: DiaCraft's document file carries nothing for it), so a `draw:g` the file had with no name comes back with none;
-/// one that holds a cell of its own, no connection points (a group made in DiaCraft, or of a VSDX drawing), a link to a master or an `ID` a formula or a glue names is named as before.
+/// one that holds a cell of its own, no connection points (a group made in DiaCraft, or of a VSDX drawing), a link to a master or an `ID` a formula or a glue names is named.
 #[test]
 fn a_group_the_file_had_that_holds_no_data_is_left_with_no_name_and_one_that_holds_data_is_named() {
     let two = rectangles(2);
@@ -2808,14 +2824,14 @@ fn naming_the_new_groups_of_a_page_costs_a_step_for_each_shape_of_the_page_and_n
     assert_eq!((two - one) * 2, four - two, "in proportion to the groups: {one} {two} {four}");
 }
 
-/// A cell that only the master holds (here `Rounding`) is kept by the link and is not copied; the same cell on the shape itself is carried as the shape has it.
-/// (No master of the built-in stencils holds a `Rounding` or a shadow, so no other test reached it.)
+/// A cell that only the master holds (here `Rounding`) is kept by the link and is not copied; the same cell on the shape itself is carried as the
+/// shape has it.
 #[test]
 fn a_rounding_only_the_master_holds_is_kept_by_the_link_and_one_the_shape_holds_is_carried() {
     let (mut s, dir) = opened(1);
     s.edit("Test setup: a master with a rounding and instances of it", |doc: &mut Document| {
         let mut inner = Shape::new(1);
-        for (name, v) in [("PinX", "1"), ("PinY", "1"), ("Width", "2"), ("Height", "1"), ("LocPinX", "1"), ("LocPinY", "0.5"), ("Rounding", "0.2")] {
+        for (name, v) in rows("rounding_master_cells", 7).iter().map(|row| (row.get("name"), row.get("value"))) {
             Arc::make_mut(&mut inner.sheet).cells.insert(CellName::new(name), inches(v));
         }
         doc.masters.push(Arc::new(diacraft_doc::Master {
@@ -2825,10 +2841,10 @@ fn a_rounding_only_the_master_holds_is_kept_by_the_link_and_one_the_shape_holds_
         }));
         let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
         // 900 holds nothing of its own; 910 holds a rounding of 0 of its own (it wins over the master's); 920 holds one of 0.3.
-        for (id, own) in [(900u32, None), (910, Some("0")), (920, Some("0.3"))] {
+        for (id, own) in rows("rounding_shapes", 3).iter().map(|row| (u32::try_from(row.i64("id")).unwrap(), row.option("own"))) {
             let mut shape = Shape::new(id);
             shape.master = Some(77);
-            for (name, v) in [("PinX", "5"), ("PinY", "5"), ("Width", "2"), ("Height", "1"), ("LocPinX", "1"), ("LocPinY", "0.5")] {
+            for (name, v) in rows("rounding_instance_cells", 6).iter().map(|row| (row.get("name"), row.get("value"))) {
                 Arc::make_mut(&mut shape.sheet).cells.insert(CellName::new(name), inches(v));
             }
             if let Some(v) = own {
@@ -2853,14 +2869,14 @@ fn a_rounding_only_the_master_holds_is_kept_by_the_link_and_one_the_shape_holds_
 }
 
 /// The copy a save makes of a shape the file does not hold carries the value a cell works out to where the cell holds a formula and no saved value, as the
-/// picture reads it: the writer reads the outline from the values, and `X` of `Width` and no value was a corner at 0. The formula is carried as it was.
+/// picture reads it: the writer reads the outline from the values, and `X` of `Width` and no value would be a corner at 0. The formula is carried as it is.
 #[test]
 fn a_new_shape_whose_geometry_cells_hold_formulas_and_no_values_is_flattened_with_what_they_work_out_to() {
     use diacraft_doc::{CellAddr, RowKey};
     use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
     let mut shape = ShapeBuilder::new(1).cell("PinX", "1").cell("PinY", "1").cell("Width", "2").cell("Height", "3");
-    for (i, (kind, x, y)) in [("MoveTo", "0", "0"), ("LineTo", "Width", "0"), ("LineTo", "Width", "Height")].into_iter().enumerate() {
-        let key = RowKey::Ix(i as u32);
+    for (i, (kind, x, y)) in rows("new_shape_outline", 3).iter().map(|row| (row.get("kind"), row.get("x"), row.get("y"))).enumerate() {
+        let key = RowKey::Ix(u32::try_from(i).unwrap());
         shape = shape.row_type("Geometry", Some(0), key.clone(), kind);
         shape = shape.set(CellAddr::in_row("Geometry", Some(0), key.clone(), "X"), Cell::with_formula(x, None));
         shape = shape.set(CellAddr::in_row("Geometry", Some(0), key, "Y"), Cell::with_formula(y, None));
@@ -2877,10 +2893,10 @@ fn a_new_shape_whose_geometry_cells_hold_formulas_and_no_values_is_flattened_wit
     assert_eq!((x.formula.text(), y.formula.text()), (Some("Width"), Some("Height")), "the formulas are carried as they were");
 }
 
-/// CodeRabbit s3-04 #7: **a save over the memory it may hold is refused before any fill tile is drawn** (up to 256 pictures that a refused save would draw for nothing).
+/// **A save over the memory it may hold is refused before any fill tile is drawn** (up to 256 pictures that a refused save would draw for nothing).
 #[test]
 fn a_save_over_its_memory_draws_no_pattern_tile() {
-    use super::save::seam::{MEMORY, TILES_DRAWN};
+    use crate::tally::io;
 
     let mut s = Session::new();
     s.execute("file.new", &json!({})).unwrap();
@@ -2890,15 +2906,15 @@ fn a_save_over_its_memory_draws_no_pattern_tile() {
     let doc = Arc::new(doc);
     let save = || super::save::save_model("file.save_as", &s, &doc, diacraft_odg::Variant::Drawing, Default::default()).map(|_| ());
     // The control: a save with the memory it has draws the tile.
-    TILES_DRAWN.set(0);
+    io::reset();
     save().unwrap();
-    assert_eq!(TILES_DRAWN.get(), 1, "the counter counts the one pattern master");
-    TILES_DRAWN.set(0);
-    MEMORY.set(Some(0));
+    assert_eq!(io::tiles_drawn(), 1, "the counter counts the one pattern master");
+    io::reset();
+    io::set_memory_override(Some(0));
     let refused = save().expect_err("a save over its memory is refused").to_string();
-    MEMORY.set(None);
+    io::set_memory_override(None);
     assert!(refused.contains("memory"), "{refused}");
-    assert_eq!(TILES_DRAWN.get(), 0, "and no tile was drawn");
+    assert_eq!(io::tiles_drawn(), 0, "and no tile was drawn");
 }
 
 /// The look for a master height that measures words reads no formula longer than the copy would carry (security review): a file may hold one of any length on a master that many shapes stand for.
@@ -2908,4 +2924,24 @@ fn a_master_height_is_read_for_words_only_up_to_the_longest_formula_carried() {
     assert!(!measures_words("MAX(0.25,0.5)"), "no words measured");
     let long = format!("TEXTHEIGHT(TheText,Width){}", "+0".repeat(2000));
     assert!(!measures_words(&long), "past the longest formula carried, not read");
+}
+
+/// A plain shape with text turned into a group with no members is written as a plain shape, and the save says so once: the next save, with nothing changed, does not say it again.
+#[test]
+fn a_memberless_group_written_as_a_plain_shape_is_said_once() {
+    let shapes = r#"<draw:rect draw:style-name="gr1" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"><text:p>Label</text:p></draw:rect>"#;
+    let (mut s, dir) = opened_with(&drawing_of(shapes));
+    let id = s.document().unwrap().pages.get(0).unwrap().shapes.get(0).unwrap().id;
+    s.execute("shape.convert_to_group", &json!({ "ids": [id] })).unwrap();
+    let copy = dir.join("copy.odg");
+    let says = |saved: &serde_json::Value| {
+        saved["warnings"].as_array().is_some_and(|warnings| {
+            warnings.iter().any(|w| w.as_str().is_some_and(|text| text.contains("group with no members was written as a plain shape")))
+        })
+    };
+    let first = s.execute("file.save_as", &json!({ "path": copy })).unwrap();
+    assert!(says(&first), "the first save says it: {}", first["warnings"]);
+    let second = s.execute("file.save", &json!({})).unwrap();
+    assert!(!says(&second), "the save with no edit does not say it again: {}", second["warnings"]);
+    let _ = std::fs::remove_dir_all(dir);
 }

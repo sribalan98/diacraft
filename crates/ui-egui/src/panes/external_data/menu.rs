@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 
 use super::DataDock;
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
 
 impl DiacraftApp {
     /// The menu of the title strip.

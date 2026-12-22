@@ -76,6 +76,7 @@ fn a_cycle_is_laid_out_in_layers_with_one_connector_turned() {
     // 0 -> 1 -> 2 -> 0. Catches an endless walk, and a ring that is left in one layer.
     let g = graph(row(3), &[(0, 1), (1, 2), (2, 0)]);
     let at = layout(&g, &settings(flow(Direction::TopToBottom), 1.0, 1.0)).unwrap();
+    #[expect(clippy::cast_possible_truncation, reason = "the test's places are small numbers of units")]
     let mut layers: Vec<i64> = at.iter().map(|p| (p.1 * 1000.0).round() as i64).collect();
     layers.sort_unstable();
     layers.dedup();

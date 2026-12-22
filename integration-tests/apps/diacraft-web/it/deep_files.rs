@@ -92,10 +92,11 @@ fn the_deepest_legal_files_open_and_save_as_each_type() {
 }
 
 /// A ladder of drawings from small to the most the reader admits (twenty pages of 4,000 shapes), for the browser's memory: the page opens what fits the budget and refuses in words what does not.
-/// Written only when `DIACRAFT_WEB_FILES_OUT` is set.
+/// Written into the folder `DIACRAFT_WEB_FILES_OUT` names.
 #[test]
+#[ignore = "writes the ladder of big drawings to DIACRAFT_WEB_FILES_OUT, for the browser's memory check, run by hand"]
 fn the_ladder_of_big_drawings_is_written_for_the_browser_when_asked() {
-    let Some(out) = std::env::var_os("DIACRAFT_WEB_FILES_OUT").map(PathBuf::from) else { return };
+    let out = PathBuf::from(std::env::var_os("DIACRAFT_WEB_FILES_OUT").expect("DIACRAFT_WEB_FILES_OUT names the folder to write to"));
     std::fs::create_dir_all(&out).unwrap();
     for (pages, per_page) in [(1, 100), (2, 1000), (5, 2000), (10, 2000), (10, 4000), (20, 4000)] {
         let bytes = typical_drawing(pages, per_page, None);

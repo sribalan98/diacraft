@@ -1,9 +1,8 @@
-//! The second fix round of the content check: the non-blocking items of the narrow re-review, each pinned so that the
-//! mutant the reviewer named fails it.
+//! The remaining items of the content check, each pinned so that the mutant it covers fails it.
 //!
-//! * the href of a picture is found by its namespace, never by the written name `xlink:href` (M30, the dangerous direction: a foreign `xlink` is no href);
-//! * a style name is its element's namespace and local name, the family and the `style:name` (M34, M36);
-//! * the faces a comparison knows for sameness are those within 8 MiB, to the byte (M33);
+//! * the href of a picture is found by its namespace, never by the written name `xlink:href` (the dangerous direction: a foreign `xlink` is no href);
+//! * a style name is its element's namespace and local name, the family and the `style:name`;
+//! * the faces a comparison knows for sameness are those within 8 MiB, to the byte;
 //! * a flat file can never carry the marker a package's joined root puts on what a flat file has no place for;
 //! * a single picture of three quarters of the side budget is refused: the copy is charged as the base64 it makes.
 
@@ -11,22 +10,25 @@ use diacraft_container::canon::{ContentDiff, Found};
 use diacraft_container::xml::{self, Node, write_element};
 use diacraft_odg::{Limits, compare_content};
 
-use crate::build::{DRAWING, package, replace};
-use crate::canon::{differs, graphic, only, same};
-use crate::drawing::Drawing;
-use crate::flat::{Flat, base64_lines, frame, picture};
+use crate::compare::canon::{differs, graphic, only, same};
+use crate::package::flat::{Flat, base64_lines, frame, picture};
+use crate::support::build::{DRAWING, package, replace};
+use crate::support::drawing::Drawing;
 
 const XLINK: &str = "http://www.w3.org/1999/xlink";
 const SIMPLE: &str = r#"xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad""#;
 /// The media type the converter writes for a `.png` entry whose bytes are a PNG's.
 const MIME: &str = " draw:mime-type=\"image/png\"";
 
+// --------------------------------------------------------------------------------------------------------------------------------------------- a style name's namespace and local name
 
 const NUMBER: &str = "urn:oasis:names:tc:opendocument:xmlns:datastyle:1.0";
 
+// --------------------------------------------------------------------------------------------------------------------------------------------- the faces a comparison knows for sameness
 
 /// The most bytes of faces a comparison knows for sameness (`MOST_FACE_BYTES` of `canon.rs`, which this test names and checks by writing a face out).
 const MOST_FACE_BYTES: usize = 8 * 1024 * 1024;
+
 /// A drawing with a font face and a style of its own: the containers a package always writes are not empty, so a flat file has them too (an empty one
 /// against none is a difference the check reports, and is no part of what these tests are about).
 fn base() -> Drawing {
@@ -62,7 +64,7 @@ fn paths(d: &ContentDiff) -> Vec<String> {
     paths
 }
 
-// --------------------------------------------------------------------------------------------------------------------------------------------- M30
+// --------------------------------------------------------------------------------------------------------------------------------------------- the href of a picture is found by its namespace
 
 #[test]
 fn an_href_written_under_an_alias_of_the_link_namespace_is_an_href() {
@@ -123,7 +125,6 @@ fn of_two_href_attributes_the_one_in_the_link_namespace_is_the_href_whichever_co
     assert!(found.count >= 1, "{:?}", found.shown);
 }
 
-// --------------------------------------------------------------------------------------------------------------------------------------------- M34, M36
 fn marked(d: &ContentDiff) -> bool {
     d.shown.iter().any(|x| x.found == Found::Attribute && x.path.ends_with("@part-name-clash-0"))
 }
@@ -197,8 +198,6 @@ fn a_name_whose_prefix_the_child_binds_itself_is_the_name_in_that_namespace() {
     first.styles_auto = format!("{}{}", base().styles_auto, own(DRAW));
     same(&Flat::of(&first).bytes(), &first.bytes());
 }
-
-// --------------------------------------------------------------------------------------------------------------------------------------------- M33
 
 /// A face named `name` whose text, as the check writes it out to know whether it is one seen before, is `len` bytes (its text is the one child).
 fn face(name: &str, len: usize) -> String {

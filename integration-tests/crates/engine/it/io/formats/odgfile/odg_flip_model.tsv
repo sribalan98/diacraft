@@ -1,0 +1,54 @@
+case	kind	how	what	x	y	horizontal	vertical	route	file	refused	tag	name	para	class	from	to	point
+cases	custom	plain															
+cases	custom	turned															
+cases	custom	mirrored															
+cases	custom	mirrored-v															
+cases	custom	flipped															
+cases	custom	text-turned															
+cases	custom	glued															
+cases	custom	extruded															
+cases	rect	plain															
+cases	rect	turned															
+cases	rect	flipped															
+cases	rect	glued															
+cases	ellipse	plain															
+cases	ellipse	turned															
+cases	ellipse	glued															
+cases	ellipse	centred															
+cases	circle	centred															
+cases	polygon	plain															
+cases	polygon	turned															
+cases	polyline	plain															
+cases	path	plain															
+cases	path	flipped															
+cases	frame	plain															
+cases	frame	turned															
+cases	regular-polygon	plain															
+corners			none	3.0	2.0												
+corners			none	4.0	5.0												
+corners			none	7.0	2.0												
+corners			h	3.0	2.0												
+corners			h	6.0	5.0												
+corners			h	7.0	2.0												
+corners			v	3.0	5.0												
+corners			v	4.0	2.0												
+corners			v	7.0	5.0												
+mirrors			h			true	false										
+mirrors			v			false	true										
+mirrors			hv			true	true										
+routes_files								splice	a.odg								
+routes_files								flat	a.fodg								
+routes_files								model	out.odg								
+refused		turned	h							true							
+refused		turned	v							true							
+refused		turned	h+turn							true							
+refused		turned	move							false							
+refused		plain	h							false							
+shapes				3	2						rect	R	<text:p>Ruby</text:p>				
+shapes				3	6						ellipse	E	<text:p>Opal</text:p>				
+shapes				11	2						rect	R0	<text:p/>				
+shapes				11	6						ellipse	E0	<text:p/>				
+changes														geometry	L 21600 21600 21600 0 0 0 0 21600	L 21600 21600 21600 0 0 21600	
+changes														text	<text:p>Ruby</text:p>	<text:p>Amber</text:p>	
+points				7.5	9.0												4
+points				2.0	8.5												2

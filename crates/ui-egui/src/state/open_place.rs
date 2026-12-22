@@ -1,3 +1,5 @@
+//! The places of the Open page: Browse is a button, not a place.
+
 /// The places of the Open page: Browse is a button, not a place.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum OpenPlace {

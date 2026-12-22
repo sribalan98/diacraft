@@ -7,7 +7,7 @@ use diacraft_sheetxml::PatchError;
 use diacraft_sheetxml::build::{cell_attrs, cell_el, element_attrs, sheet_only_el};
 use diacraft_sheetxml::patch::patch_sheet_children;
 
-use super::{BIG, Main, parse, read_with};
+use crate::{BIG, Main, parse, read_with};
 
 fn read_sheet(xml: &str) -> Sheet {
     read_with::<Main>(xml, BIG).unwrap().sheet

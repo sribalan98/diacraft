@@ -1,13 +1,14 @@
 //! What a stencil file DiaCraft writes says of itself (F1 and F3).
 //!
-//! **The title** (F1; the owner's ruling of 2026-11-28): `docProps/core.xml`'s `dc:title` of a `.vssx` or `.vssm` is the stencil's own name. A title a person's file holds stays. A stencil
+//! **The title** (F1): `docProps/core.xml`'s `dc:title` of a `.vssx` or `.vssm` is the stencil's own name. A title a person's file holds stays. A stencil
 //! made new with no name of its own (the new drawing's `Untitled`, or none) has no `dc:title`, and no name is made up from the file's. A stencil saved back into itself keeps what it holds.
 //!
-//! **The prompts** (F3; the owner's ruling of 2026-11-28): a master's row has its own `Prompt`. A `Prompt` a file holds stays exactly, whoever wrote it. A master with none takes its own
+//! **The prompts** (F3): a master's row has its own `Prompt`. A `Prompt` a file holds stays exactly, whoever wrote it. A master with none takes its own
 //! alt-text description (`User.visAltDescription` of its shape), and a master with neither takes its own name. The alt text itself is never written by a default.
 //!
 //! The drawing in the session is not changed by what its stencil file says. Everything is read from the files that are written: the parts of the package, their XML and a second open and
 //! save.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -214,7 +215,7 @@ fn assert_stencil_bookkeeping(path: &str, preview: Option<&[u8]>, application: &
 
 #[test]
 fn a_stencil_prompt_fill_preserves_the_preview_after_a_native_reopen_unless_content_changed() {
-    let png = crate::pictures::real_png(2, 2);
+    let png = crate::draw::pictures::pictures::real_png(2, 2);
     for (title, attrs, page, moved, keeps_preview) in [
         ("Harbor Set", "", "Front", true, false),
         ("Untitled", "", "Front", false, false),   // The new stencil removes the document title.
@@ -225,14 +226,14 @@ fn a_stencil_prompt_fill_preserves_the_preview_after_a_native_reopen_unless_cont
     ] {
         let dir = Dir::new();
         let source = dir.write("source.vssm", &stencil_with_preview(title, attrs, page, &png));
-        let mut s = crate::native_common::opened(&source);
+        let mut s = crate::support::native_common::opened(&source);
         assert_eq!(s.content_unchanged(), Some(true));
         if moved {
             run(&mut s, "shape.move", json!({ "ids": [1], "dx": 1.0, "dy": 0.0 }));
         }
         let native = dir.path("visit.diacraft-stencil");
         save_as(&mut s, &native);
-        let mut reopened = crate::native_common::opened(&native);
+        let mut reopened = crate::support::native_common::opened(&native);
         assert!(!reopened.is_dirty());
         assert_eq!(reopened.content_unchanged(), Some(!moved));
         let out = dir.path("returned.vssm");
@@ -252,9 +253,9 @@ fn a_stencil_prompt_fill_preserves_the_preview_after_a_native_reopen_unless_cont
 #[test]
 fn a_direct_unedited_stencil_save_keeps_the_preview_and_the_missing_prompt() {
     let dir = Dir::new();
-    let png = crate::pictures::real_png(2, 2);
+    let png = crate::draw::pictures::pictures::real_png(2, 2);
     let path = dir.write("own.vssm", &stencil_with_preview("Harbor Set", "", "Front", &png));
-    let mut s = crate::native_common::opened(&path);
+    let mut s = crate::support::native_common::opened(&path);
     run(&mut s, "file.save", json!({}));
     assert_eq!(prompts_of(&path)["Harbor"], None);
     assert_eq!(title_of(&path).as_deref(), Some("Harbor Set"));
@@ -276,7 +277,7 @@ fn a_new_drawing_saved_as_a_stencil_has_no_title_and_neither_untitled_nor_the_fi
         let saved = save_as(&mut s, &path);
         let now = s.document().unwrap();
         assert!(
-            *now == crate::native_common::with_time_of(drawing, now),
+            *now == crate::support::native_common::with_time_of(drawing, now),
             "the save gives the file its metadata and leaves the drawing, but for the time of the save"
         );
         assert_eq!(saved["variant"], ext);
@@ -343,7 +344,7 @@ fn undoing_past_the_first_save_does_not_bring_untitled_back_into_the_file() {
 
 fn check_odg_stencil_adoption(drop_macros: bool) {
     let dir = Dir::new();
-    let mut drawing = crate::odg_build::Drawing::new().meta("<dc:title>Untitled</dc:title>").page("");
+    let mut drawing = crate::support::odg_build::Drawing::new().meta("<dc:title>Untitled</dc:title>").page("");
     const MODULE: &str = "Basic/Standard/Module1.xml";
     if drop_macros {
         drawing = drawing.file(MODULE, b"<script/>");
@@ -761,6 +762,7 @@ fn a_repeated_master_id_never_takes_the_prompt_the_file_gives_the_first() {
 // ----------------------------------------------------------------------------------------- F3: a master with neither: its own name
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the three masters are small, exact in f64")]
 fn a_generated_stencil_of_built_in_masters_with_no_description_gives_each_its_name() {
     for ext in ["vssx", "diacraft-stencil"] {
         let dir = Dir::new();

@@ -1,3 +1,4 @@
+//! Why a data source could not be read.
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -23,4 +24,3 @@ pub enum Error {
     #[error("{0}")]
     Xml(#[from] diacraft_opc::XmlError),
 }
-

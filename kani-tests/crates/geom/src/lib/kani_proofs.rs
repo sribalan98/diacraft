@@ -1,22 +1,12 @@
-//! Kani proof harnesses for `InfiniteLine::clip` and the helpers it is made of (`infinite.rs`). Run with `cargo xtask kani` (`docs/development.md`, Proofs).
-//! The harnesses of a spline's degree, work and knots are beside their code, in `nurbs/kani_proofs.rs`.
+//! Kani proof harnesses for `InfiniteLine::clip` and the helpers it is made of (`infinite.rs`). Run with `cargo xtask kani` (`docs/proofs.md`). The
+//! harnesses of a spline's degree, work and knots are beside their code, in `nurbs/kani_proofs.rs`.
 //!
-//! Every `f64` from `kani::any()` ranges over all 2^64 bit patterns, NaN and both infinities included, unless a harness assumes otherwise. This crate sets no Kani
-//! flags, so Kani's NaN check is on: a harness fails at any operation that makes a NaN on a path it reaches, and so each one here also proves that no NaN is made
-//! from its finite inputs.
+//! Every `f64` from `kani::any()` ranges over all 2^64 bit patterns, NaN and both infinities included, unless a harness assumes otherwise. Kani's NaN
+//! check is on in this crate, so each harness also proves that no NaN is made from its finite inputs.
 //!
-//! **How far the proofs go.** Kani cannot prove a law of `clip` over its eight numbers: with more than a few symbolic floats and a division a proof does
-//! not end (one over all eight ran 3 hours without an answer, and ones over two to four of them ran past 900 s with every solver). So the laws are proved in two
-//! narrowed ways:
-//! - the helpers on their own, each over one to three symbolic numbers: `exponent`, `power_of_two`, the shift and `scaled_to_unit`, `way`, `nearer` (one axis at a
-//!   time), and `along` (its sign and finiteness for any edge, place and step, and the order of two edges for a fixed place and step);
-//! - `clip` itself over families of lines with one symbolic number: a level or an upright line from any start or at any height, lines of a fixed slope cut by a window
-//!   with one moving side (the harness knows their exact chord), a diagonal through any point of two kinds (any number from 1 to 2, any power of two, in six harnesses
-//!), and a line
-//!   from a far point at any height through a point of the window.
-//!
-//! What these leave unproved, and the harnesses dropped for not finishing in 300 s, are named in `docs/development.md` (Proofs). Time a harness before adding it: the
-//! ones here take from under a second to about two minutes on a busy machine.
+//! **Not proved here:** a law of `clip` over its eight numbers. With more than a few symbolic floats and a division a proof does not end (over all
+//! eight, 3 hours with no answer; over two to four, past 900 s with every solver). So the helpers are proved alone, each over one to three symbolic
+//! numbers, and `clip` over families of lines with one symbolic number each.
 
 use kurbo::{Line, Point, Rect};
 
@@ -589,8 +579,8 @@ fn any_power_in(lo: u64, hi: u64, negative: bool) -> f64 {
 
 // A diagonal through (t, t) for every power of two t of either sign up to a quarter of the largest number (in the window, so worked from it, and outside it, worked from the
 // origin): `diagonal_through`. The family is proved in six harnesses, by the sign of t and three bands of its exponent field: up to 960 (t up to 2^-63),
-// 961 to 1024 (2^-62 to 2, in the window), and 1025 to 2044 (4 up to 2^1021). As one harness it took 168 to
-// 187 s at load 23 to 36 and timed out at 300 s in a gate at load 40 to 48; the six took 13 to 66 s at load 25.
+// 961 to 1024 (2^-62 to 2, in the window), and 1025 to 2044 (4 up to 2^1021). As one harness it takes 168 to
+// 187 s at load 23 to 36 and times out at 300 s in a gate at load 40 to 48; the six take 13 to 66 s at load 25.
 
 /// The diagonal through a positive power of two of an exponent field up to 960.
 #[kani::proof]

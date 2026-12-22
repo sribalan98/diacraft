@@ -1,3 +1,7 @@
+//! What a drawing is written as: a ZIP package (`.odg`, `.otg`) or one XML document (`.fodg`).
+
+use crate::package::flat::HEAD_BYTES;
+
 /// What a drawing is written as: a ZIP package (`.odg`, `.otg`) or one XML document (`.fodg`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum Form {
@@ -29,3 +33,6 @@ impl Form {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/package/flat/form/tests.rs"]
+mod tests;

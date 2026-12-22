@@ -1,19 +1,17 @@
-//! DiaCraft metafiles: Enhanced Metafiles (EMF), EMF+ and Windows Metafiles (WMF) read to a display list of filled and stroked paths,
-//! bitmaps and text runs in frame coordinates, so that the renderer needs no knowledge of the formats.
+//! DiaCraft metafiles: Enhanced Metafiles (EMF), EMF+ and Windows Metafiles (WMF) read to a display list of filled and stroked paths, bitmaps and text runs in frame coordinates, so that the renderer needs no knowledge of the formats.
 //!
 //! * **Which reader** is chosen from the bytes, never from a name or a label: [`sniff`].
-//! * **Which half of an EMF+ file** is played: the EMF+ records, with the EMF records of GetDC sections; the file's EMF records
-//!   draw it instead only when the EMF+ half cannot be played. The two are never mixed in one picture.
-//! * **Coordinates** go from logical units through the world transform, the window and viewport, and the header's device and
-//!   millimetres to device pixels, and the picture's frame (`Frame` over the device) is the rectangle the renderer stretches onto its box
-//!   A WMF's frame is the window its records set.
-//! * **Hostile input**: every length and count is checked against the bytes before it is used, no allocation is
-//!   sized from a count before that check, the caps are the named constants of [`limits`], a malformed record ends the walk with what was
-//!   drawn kept, and nothing in a file is passed to anything outside this crate. The work of a picture is charged to one budget that
-//!   nested metafiles share.
+//! * **Which half of an EMF+ file** is played: the EMF+ records, with the EMF records of GetDC sections, and the EMF records alone only when the EMF+ half
+//!   cannot be played. The two are never mixed in one picture.
+//! * **Coordinates** go to device pixels, and the picture's frame is the rectangle the renderer stretches onto its box; a WMF's frame is
+//!   the window its records set.
+//! * **Hostile input**: every length and count is checked against the bytes before it is used or sizes an allocation, the caps are [`limits`], a
+//!   malformed record ends the walk with what was drawn kept, and nothing in a file is passed outside this crate. Nested metafiles share one budget of work.
 //! * **What was left out** is in [`Picture::report`], by the names, and never dropped silently.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+
+pub mod limits;
 
 mod bmp;
 mod bytes;
@@ -23,25 +21,29 @@ mod dib;
 mod emf;
 mod gdi;
 mod geom;
-pub mod limits;
 mod model;
 mod nest;
+
+// Metafile bound the EMF+ record fields.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the EMF+ record fields and the clamped channel fit")]
 mod plus;
+#[cfg(not(any(test, feature = "test-support")))]
+mod test_support;
 mod wmf;
-pub mod work;
 mod xf;
 
-use std::fmt;
-
 pub use bmp::bmp_file_header;
-use bytes::Bytes;
-use canvas::Canvas;
 pub use dib::{PackedBitmap, packed_dib};
-use limits::Budget;
 pub use model::{
     BitmapItem, Cap, Clip, ClipPart, Detail, Drawn, Fill, Font, HAlign, Image, Item, Join, Kind, LinearPaint, Paint, Path, PathItem, Picture,
     Placement, Pt, RadialPaint, Report, Seg, Stroke, TextItem, VAlign,
 };
+pub use test_support::work;
+
+use bytes::Bytes;
+use canvas::Canvas;
+use limits::Budget;
+use std::fmt;
 
 /// What a metafile starts as, by its bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -144,6 +146,17 @@ pub(crate) fn assemble(kind: Kind, frame: Frame, items: Vec<Item>, clips: Vec<mo
     if !frame.known {
         nest::fit_to_extent(&mut pic);
     }
+    let mut kept = Vec::with_capacity(pic.items.len());
+    let mut dropped = 0usize;
+    for it in pic.items.drain(..) {
+        if nest::finite(&it.drawn) {
+            kept.push(it);
+        } else {
+            dropped += 1;
+        }
+    }
+    pic.items = kept;
+    pic.report.note_n(Detail::RecordSkipped, dropped, || "an item whose numbers are not finite".to_owned());
     if !(pic.width.is_finite() && pic.height.is_finite() && pic.width > 0.0 && pic.height > 0.0) {
         pic.width = 1.0;
         pic.height = 1.0;
@@ -151,5 +164,10 @@ pub(crate) fn assemble(kind: Kind, frame: Frame, items: Vec<Item>, clips: Vec<mo
     pic
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/metafile/test_support.rs"]
+pub mod test_support;
+
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/lib/kani_proofs.rs"]
 mod kani_proofs;

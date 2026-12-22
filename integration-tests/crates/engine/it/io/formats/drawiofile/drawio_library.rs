@@ -1,22 +1,24 @@
-//! Public issue #32: draw.io's library shapes drawn as DiaCraft's masters (with
+//! Draw.io's library shapes drawn as DiaCraft's masters (with
 //! the master the first row of the key table gives, `bpmn.text-annotation`; S-R50 to S-R56).
 //! A file with `mxgraph.flowchart.annotation_1` and `annotation_2` opens as the BPMN Text Annotation, keeps its text, place, size and turn, and is saved back under its draw.io name.
 //!
-//! public issue #32 adds the rest of draw.io's flowchart library at the end of the file: the vectors as the spec writes them, with the decision,
+//! The rest of draw.io's flowchart library is at the end of the file: the vectors as the spec writes them, with the decision,
 //! the database and the `start_1` figure, and a round trip of a page that holds every row.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, CellName, Document, Owner, Resolver, Row, Section, SectionKey, Shape, SheetRef, TextPart, Value};
-use diacraft_engine::draw::{DrawioOptions, save_drawio};
-use diacraft_engine::drawiofile::read_unattended;
-use diacraft_engine::{Session, import};
+use diacraft_engine::draw::{DrawioOptions, save_drawio_within};
+use diacraft_engine::{Session, drawiofile::read_unattended, import};
+use diacraft_mxfile::write_file::FileLimits;
 use diacraft_testkit::mxfile::{mxfile, plain_page};
 use serde_json::{Value as Json, json};
 
-use crate::drawio_save_shapes::{attr, cell, key_of, reopen, style_of};
-use crate::native_common::Dir;
+use crate::io::formats::drawiofile::drawio_save_shapes::{attr, cell, key_of, reopen, style_of};
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run};
+
+const TABLE: &str = include_str!("drawio_library.tsv");
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the files
 
@@ -29,79 +31,20 @@ const ANNOTATION_2: &str = "shape=mxgraph.flowchart.annotation_2;align=left;labe
 /// The marks the reader puts on a shape for the engine's step: none is left in a drawing.
 const MARKS: [&str; 3] = ["library_master", "library_master_points", "library_master_text"];
 
+// ------------------------------------------------------------------------------------------------------------------------------------------------ draw.io's flowchart library
 
 /// The flowchart library's names that maps to a master, and the master's id.
-const FLOWCHART_MASTERS: [(&str, &str); 29] = [
-    ("annotation_1", "bpmn.text-annotation"),
-    ("annotation_2", "bpmn.text-annotation"),
-    ("process", "process"),
-    ("decision", "decision"),
-    ("terminator", "terminator"),
-    ("data", "data"),
-    ("database", "flowchart-misc.database"),
-    ("document", "document"),
-    ("document2", "document"),
-    ("multi-document", "multiple_documents"),
-    ("predefined_process", "predefined_process"),
-    ("manual_input", "manual_input"),
-    ("manual_operation", "manual_operation"),
-    ("preparation", "preparation"),
-    ("on-page_reference", "on_page_reference"),
-    ("off-page_reference", "off_page_reference"),
-    ("display", "display"),
-    ("delay", "delay"),
-    ("internal_storage", "internal_storage"),
-    ("stored_data", "external_data"),
-    ("or", "summing_junction"),
-    ("or_2", "or"),
-    ("summing_function", "or"),
-    ("summing_junction", "summing_junction"),
-    ("collate", "flowchart-misc.collate"),
-    ("sort", "flowchart-misc.sort"),
-    ("merge_or_storage", "flowchart-misc.merge"),
-    ("extract_or_measurement", "flowchart-misc.extract"),
-    ("direct_data", "database"),
-];
+static FLOWCHART_MASTERS: std::sync::LazyLock<Vec<(&'static str, &'static str)>> =
+    std::sync::LazyLock::new(|| rows("flowchart_masters", 29).iter().map(|row| (leak(row.get("name")), leak(row.get("master")))).collect());
 
 /// The two names draws as the figure `ellipse`.
 const FLOWCHART_FIGURES: [&str; 2] = ["start_1", "start_2"];
 
+// ------------------------------------------------------------------------------------------------------------------------------------------------ draw.io's basic shapes and block arrows
 
 /// The basic library's names that maps, and the master's id.
-const BASIC_MASTERS: [(&str, &str); 31] = [
-    ("rect", "rectangle"),
-    ("isocube", "cube"),
-    ("4_point_star_2", "star_4"),
-    ("6_point_star", "decorative.star-6"),
-    ("8_point_star", "decorative.star-8"),
-    ("star", "decorative.star-5"),
-    ("acute_triangle", "triangle"),
-    ("orthogonal_triangle", "right_triangle"),
-    ("pentagon", "pentagon"),
-    ("octagon2", "octagon"),
-    ("donut", "donut"),
-    ("drop", "drop"),
-    ("no_symbol", "no_symbol"),
-    ("pointed_oval", "pointed_oval"),
-    ("pyramid", "pyramid"),
-    ("plaque", "plaque"),
-    ("frame", "frame"),
-    ("frame_corner", "frame_corner"),
-    ("diag_stripe", "diagonal_stripe"),
-    ("half_circle", "semi_circle"),
-    ("cone", "cone"),
-    ("cone2", "cone"),
-    ("diag_snip_rect", "snip_diagonal_corner_rectangle"),
-    ("diag_round_rect", "round_diagonal_corner_rectangle"),
-    ("corner_round_rect", "single_round_corner_rectangle"),
-    ("heart", "decorative.heart"),
-    ("flash", "decorative.lightning-bolt"),
-    ("smiley", "decorative.smiling-face"),
-    ("moon", "decorative.moon"),
-    ("sun", "decorative.sun"),
-    ("wave2", "decorative.wave"),
-];
-
+static BASIC_MASTERS: std::sync::LazyLock<Vec<(&'static str, &'static str)>> =
+    std::sync::LazyLock::new(|| rows("basic_masters", 31).iter().map(|row| (leak(row.get("name")), leak(row.get("master")))).collect());
 
 /// Every block arrow that has a master. The notched and the striped arrow have masters that are lines, whose ends are where the arrow's box starts and ends.
 const BLOCK_ARROWS: [ArrowCase; 13] = [
@@ -120,6 +63,9 @@ const BLOCK_ARROWS: [ArrowCase; 13] = [
     ("triadArrow", "", "arrows.left-right-up", &[]),
 ];
 
+/// The masters of that are groups: a cube, a pyramid, a half circle and a smiling face.
+static GROUPED: std::sync::LazyLock<Vec<(&'static str, &'static str)>> =
+    std::sync::LazyLock::new(|| rows("grouped", 4).iter().map(|row| (leak(row.get("name")), leak(row.get("master")))).collect());
 
 const LINE_ARROWS: [LineArrow; 2] =
     [("arrow", "dy=0.6;dx=40;notch=15;", "arrows.notched", &[("notch", "15")], 0.315), ("stripedArrow", "", "arrows.striped", &[], 0.3938)];
@@ -200,6 +146,7 @@ const NOTATION_KEYS: [&str; 6] = ["direction", "outline", "symbol", "bpmnShapeTy
 /// The fill and the line the cells of [`painted`] have.
 const NOTATION_PAINT: (&str, &str) = ("#dae8fc", "#6c8ebf");
 
+// ------------------------------------------------------------------------------------------------------------------------------------------------ the two round-trip faults of the annotations
 
 /// draw.io's own styles of the two annotations (the palette's): the second has its label on the right and says nothing of wrapping.
 const PALETTE_1: &str = "strokeWidth=2;html=1;shape=mxgraph.flowchart.annotation_1;align=left;pointerEvents=1;";
@@ -214,20 +161,33 @@ type OutlineRow = (String, Vec<(String, f64)>);
 
 /// A block arrow: its name after `mxgraph.arrows2.`, the values its style gives, the master they choose, and the values a save writes beside the name.
 type ArrowCase = (&'static str, &'static str, &'static str, &'static [(&'static str, &'static str)]);
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the arrows whose masters are lines
 
 /// One of the two block arrows whose masters are lines: draw.io's name after `mxgraph.arrows2.`, the values its style gives, DiaCraft's master, the values a save writes beside the name,
 /// and how thick the master draws the arrow, in inches.
 type LineArrow = (&'static str, &'static str, &'static str, &'static [(&'static str, &'static str)], f64);
+
 /// A way a line arrow can point: the keys of its box beside the shape's own, and where the tail and the tip then are from the box's centre, in inches, y up.
 type Pointing = (&'static [(&'static str, &'static str)], (f64, f64), (f64, f64));
 
+// ------------------------------------------------------------------------------------------------------------------------------------------------ draw.io's BPMN and C4 libraries
 
 /// A cell: its style after `shape=mxgraph.`, the master it opens as, and the values a save writes beside the name (those that chose the master).
 type NotationCase = (&'static str, &'static str, &'static [(&'static str, &'static str)]);
 
 /// BPMN and C4 cells that no row's condition meets, or whose name has no row: the style after `shape=mxgraph.`, and the values of it a save writes back beside the name.
 type BoxCase = (&'static str, &'static [(&'static str, &'static str)]);
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 /// A vertex `id` on the first layer with `style` and the label `value`, at (`x`, `y`) in px, `w` by `h`.
 pub(crate) fn lab(id: &str, style: &str, value: &str, x: f64, y: f64, w: f64, h: f64) -> String {
@@ -446,7 +406,7 @@ pub(crate) fn cell_of(doc: &Document) -> String {
 fn dlib_v3_saved_back_it_is_the_library_shape_again() {
     let (s, _dir, _) = opened("notes.drawio", &file_of(&lab("a", ANNOTATION_1, "Check the totals", 100.0, 100.0, 50.0, 100.0)));
     let doc = s.document().unwrap();
-    let saved = save_drawio(doc, &options()).expect("the drawing is saved");
+    let saved = save_drawio_within(doc, &options(), &FileLimits::default()).expect("the drawing is saved");
     let xml = String::from_utf8(saved.bytes).unwrap();
     let id = cell_of(doc);
     let style = style_of(&xml, &id);
@@ -472,7 +432,7 @@ fn dlib_v3_saved_back_it_is_the_library_shape_again() {
 fn a_turned_annotation_saved_and_reopened_keeps_its_turn_box_and_text() {
     let (s, _dir, _) = opened("notes.drawio", &file_of(&lab("a", ANNOTATION_2, "Note", 100.0, 100.0, 25.0, 90.0)));
     let doc = s.document().unwrap();
-    let xml = String::from_utf8(save_drawio(doc, &options()).unwrap().bytes).unwrap();
+    let xml = String::from_utf8(save_drawio_within(doc, &options(), &FileLimits::default()).unwrap().bytes).unwrap();
     let id = cell_of(doc);
     assert_eq!(key_of(&xml, &id, "shape").as_deref(), Some("mxgraph.flowchart.annotation_2"), "{}", style_of(&xml, &id));
     assert_eq!(key_of(&xml, &id, "rotation").as_deref(), Some("30"));
@@ -494,7 +454,7 @@ fn dlib_v4_a_changed_fill_keeps_the_name_and_an_edited_outline_drops_it() {
         (named(doc)[0].id, doc.first_foreground_page().unwrap().id)
     };
     run(&mut s, "sheet.set_cell", json!({"id": id, "page": page, "cell": "FillForegnd", "formula": "RGB(255,204,0)"}));
-    let xml = String::from_utf8(save_drawio(s.document().unwrap(), &options()).unwrap().bytes).unwrap();
+    let xml = String::from_utf8(save_drawio_within(s.document().unwrap(), &options(), &FileLimits::default()).unwrap().bytes).unwrap();
     let cell = format!("s{id}");
     assert_eq!(key_of(&xml, &cell, "shape").as_deref(), Some("mxgraph.flowchart.annotation_1"), "{}", style_of(&xml, &cell));
     assert_eq!(key_of(&xml, &cell, "fillColor").as_deref(), Some("#FFCC00"), "{}", style_of(&xml, &cell));
@@ -505,9 +465,8 @@ fn dlib_v4_a_changed_fill_keeps_the_name_and_an_edited_outline_drops_it() {
         let shape = Arc::make_mut(part.shapes.get_mut(0).expect("a shape"));
         let sheet = Arc::make_mut(&mut shape.sheet);
         let mut section = Section::new("Geometry", Some(0));
-        for (ix, (kind, x, y)) in
-            [("MoveTo", "0", "0"), ("LineTo", "Width", "0"), ("LineTo", "Width", "Height"), ("LineTo", "0", "0")].into_iter().enumerate()
-        {
+        for (ix, row) in rows("flat_outline", 4).iter().enumerate() {
+            let (kind, x, y) = (row.get("kind"), row.get("x"), row.get("y"));
             let mut row = Row { ix: Some(u32::try_from(ix + 1).unwrap()), row_type: Some(Arc::from(kind)), ..Row::default() };
             row.put_cell(&CellName::new("X"), Cell::with_formula(x, None)).unwrap();
             row.put_cell(&CellName::new("Y"), Cell::with_formula(y, None)).unwrap();
@@ -517,7 +476,7 @@ fn dlib_v4_a_changed_fill_keeps_the_name_and_an_edited_outline_drops_it() {
         Ok(())
     })
     .unwrap();
-    let xml = String::from_utf8(save_drawio(s.document().unwrap(), &options()).unwrap().bytes).unwrap();
+    let xml = String::from_utf8(save_drawio_within(s.document().unwrap(), &options(), &FileLimits::default()).unwrap().bytes).unwrap();
     let style = style_of(&xml, &cell);
     assert!(!style.contains("mxgraph.flowchart.annotation_1"), "{style}");
     assert!(style.contains("shape=stencil("), "{style}");
@@ -537,7 +496,7 @@ fn dlib_v5_a_vsdx_round_trip_keeps_the_master_and_the_name() {
     assert_eq!(master_name(doc, &all[0]).as_deref(), Some("Text Annotation"));
     assert_eq!(user(&all[0], "drawio_shape").as_deref(), Some("mxgraph.flowchart.annotation_1"));
     assert_eq!(text(&all[0]), "Check the totals");
-    let xml = String::from_utf8(save_drawio(doc, &options()).unwrap().bytes).unwrap();
+    let xml = String::from_utf8(save_drawio_within(doc, &options(), &FileLimits::default()).unwrap().bytes).unwrap();
     let id = cell_of(doc);
     assert_eq!(key_of(&xml, &id, "shape").as_deref(), Some("mxgraph.flowchart.annotation_1"), "{}", style_of(&xml, &id));
     assert_eq!(key_of(&xml, &id, "points"), None);
@@ -574,9 +533,8 @@ fn dlib_v6_three_hundred_shapes_share_one_master_and_are_counted_once_by_key() {
 /// kept of the four the reader gave a shape; with another place, the one row the reader added. The connector reads back as it was written.
 #[test]
 fn dlib_v7_a_fixed_end_is_glued_to_one_row_of_the_shape_and_saved_with_it() {
-    for (style, want, points) in
-        [("exitX=0.5;exitY=1;", (0.25, 0.0), "[[0.5,1]]"), ("exitX=0.25;exitY=0.25;exitPerimeter=0;", (0.125, 0.75), "[[0.25,0.25]]")]
-    {
+    for row in rows("fixed_rows", 2) {
+        let (style, want, points) = (row.get("style"), (row.f64("x"), row.f64("y")), row.get("points"));
         let cells =
             [lab("a", ANNOTATION_1, "Note", 100.0, 100.0, 50.0, 100.0), lab("b", "", "", 400.0, 100.0, 50.0, 100.0), link("e", style, "a", "b")]
                 .concat();
@@ -593,7 +551,7 @@ fn dlib_v7_a_fixed_end_is_glued_to_one_row_of_the_shape_and_saved_with_it() {
         assert_eq!(begin.to_part, Some(100 + rows[0].0), "{style}");
         assert_eq!(begin.to_cell.as_deref(), Some(format!("Connections.X{}", rows[0].0 + 1).as_str()));
         // Saved as `.drawio`: the row is the shape's `points`, and the end is at it.
-        let xml = String::from_utf8(save_drawio(doc, &options()).unwrap().bytes).unwrap();
+        let xml = String::from_utf8(save_drawio_within(doc, &options(), &FileLimits::default()).unwrap().bytes).unwrap();
         let cell = format!("s{}", shape.id);
         assert_eq!(key_of(&xml, &cell, "points").as_deref(), Some(points), "{}", style_of(&xml, &cell));
         let connector = page.connects.iter().find(|c| c.to_sheet == shape.id).map(|c| c.from_sheet).unwrap();
@@ -619,7 +577,7 @@ fn dlib_v8_a_points_list_is_the_shapes_own_rows_and_is_saved_as_it_was() {
     close(rows[0].2, 0.5, "Y0");
     close(rows[1].1, 0.25, "X1");
     close(rows[1].2, 0.0, "Y1");
-    let xml = String::from_utf8(save_drawio(doc, &options()).unwrap().bytes).unwrap();
+    let xml = String::from_utf8(save_drawio_within(doc, &options(), &FileLimits::default()).unwrap().bytes).unwrap();
     assert_eq!(key_of(&xml, &format!("s{}", shape.id), "points").as_deref(), Some("[[0,0.5],[0.5,1]]"));
     // `points=[]` gives none, and saves none (the library shape keeps its own).
     let style = format!("{ANNOTATION_1}points=[];");
@@ -681,7 +639,8 @@ fn dlib_v17_the_card_names_what_was_drawn_and_the_libraries_of_what_was_not() {
     for i in 0..3 {
         cells.push_str(&lab(&format!("n{i}"), ANNOTATION_1, "", f64::from(i) * 60.0, 0.0, 50.0, 100.0));
     }
-    for (library, n) in [("cisco19", 7), ("office", 3), ("mockup", 1), ("signs", 1)] {
+    for row in rows("libraries", 4) {
+        let (library, n) = (row.get("library"), u32::try_from(row.i64("n")).unwrap());
         for i in 0..n {
             cells.push_str(&lab(&format!("{library}{i}"), &format!("shape=mxgraph.{library}.thing{i};"), "", f64::from(i) * 60.0, 200.0, 50.0, 50.0));
         }
@@ -745,7 +704,7 @@ fn dlib_v20_a_copy_pasted_into_a_new_drawing_brings_the_master_and_the_name() {
     };
     run(&mut s, "edit.copy", json!({"ids": [id], "page": page}));
     // Pasted into another drawing, as the clipboard carries it between two windows.
-    let bytes = crate::clip_shapes::fragment_of(&s);
+    let bytes = crate::draw::copy::clip_shapes::fragment_of(&s);
     let mut s = blank_session();
     s.receive_clipboard(diacraft_engine::ClipboardOffer::Shapes(&bytes)).expect("the shapes are read");
     run(&mut s, "edit.paste", json!({}));
@@ -764,7 +723,7 @@ fn dlib_v20_a_copy_pasted_into_a_new_drawing_brings_the_master_and_the_name() {
 /// The text another editor copies is read by the same step, so a pasted annotation is an instance of the master too, which the paste brings in with it.
 #[test]
 fn a_pasted_diagram_with_an_annotation_brings_the_master_and_the_instance() {
-    use crate::drawio_paste::{model, paste, shapes_of};
+    use crate::io::formats::drawiofile::drawio_paste::{model, paste, shapes_of};
     use diacraft_engine::external::Kind;
 
     let cells = lab("a", ANNOTATION_1, "Pasted note", 40.0, 40.0, 50.0, 100.0);
@@ -866,7 +825,6 @@ fn in_the_browser_an_annotation_whose_stencil_failed_opens_as_a_stand_in() {
     });
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------: draw.io's flowchart library
 /// The style of a flowchart library shape named `name`.
 fn flowchart(name: &str) -> String {
     format!("shape=mxgraph.flowchart.{name};")
@@ -911,7 +869,7 @@ fn shown_points(doc: &Document, id: u32) -> usize {
 
 /// The drawing saved as `.drawio`.
 pub(crate) fn saved(doc: &Document) -> String {
-    String::from_utf8(save_drawio(doc, &options()).expect("the drawing is saved").bytes).unwrap()
+    String::from_utf8(save_drawio_within(doc, &options(), &FileLimits::default()).expect("the drawing is saved").bytes).unwrap()
 }
 
 /// 300 decisions are 300 instances of one master of the drawing, and the report counts them once by key.
@@ -1153,9 +1111,8 @@ fn a_figure_keeps_its_name_while_its_outline_is_still_the_ellipse() {
         let sheet = Arc::make_mut(&mut shape.sheet);
         sheet.remove_sections(|s| s.name.as_str() == "Geometry");
         let mut section = Section::new("Geometry", Some(0));
-        for (ix, (kind, x, y)) in
-            [("MoveTo", "0", "0"), ("LineTo", "Width", "0"), ("LineTo", "Width*0.5", "Height"), ("LineTo", "0", "0")].into_iter().enumerate()
-        {
+        for (ix, row) in rows("triangle_outline", 4).iter().enumerate() {
+            let (kind, x, y) = (row.get("kind"), row.get("x"), row.get("y"));
             let mut row = Row { ix: Some(u32::try_from(ix + 1).unwrap()), row_type: Some(Arc::from(kind)), ..Row::default() };
             let value = |text: &str| match text {
                 "Width" => 1.0,
@@ -1220,7 +1177,6 @@ fn every_flowchart_row_opens_as_its_master_or_figure_and_is_saved_back_by_its_na
     assert_eq!(check_session(&s), Ok(()));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------: draw.io's basic shapes and block arrows
 /// The cells of `styles`, six to a row, each 100 px by 80 px, with their names `c0`, `c1`, …
 fn grid(styles: &[String]) -> String {
     styles
@@ -1236,21 +1192,14 @@ fn grid(styles: &[String]) -> String {
 /// A block arrow opens as the master its `direction`, notch and shaft choose, `flipH` is the instance's `FlipX`, and one that no master draws stays a stand-in.
 #[test]
 fn dlib_v11_a_block_arrow_opens_as_the_master_its_values_choose() {
-    let cases: [(&str, Option<&str>); 7] = [
-        ("shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=0;direction=north;", Some("arrows.up")),
-        ("shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=0;flipH=1;", Some("arrows.right")),
-        ("shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=0;direction=west;", Some("arrows.left")),
-        ("shape=mxgraph.arrows2.arrow;dy=0.6;dx=40;notch=15;direction=south;", None),
-        ("shape=mxgraph.arrows2.arrow;dy=0;dx=30;notch=30;", Some("chevron")),
-        ("shape=mxgraph.arrows2.arrow;dy=0;dx=10;notch=0;", None),
-        ("shape=mxgraph.arrows2.calloutArrow;", None),
-    ];
-    let styles: Vec<String> = cases.iter().map(|(style, _)| (*style).to_owned()).collect();
+    let cases = rows("order_cases", 7);
+    let styles: Vec<String> = cases.iter().map(|row| row.get("style").to_owned()).collect();
     let (s, _dir, result) = opened("arrows.drawio", &file_of(&grid(&styles)));
     let doc = s.document().unwrap();
     let all = named(doc);
     assert_eq!(all.len(), cases.len());
-    for (shape, (style, master)) in all.iter().zip(cases) {
+    for (shape, row) in all.iter().zip(&cases) {
+        let (style, master) = (row.get("style"), row.option("master"));
         match master {
             Some(id) => assert!(is_instance_of(doc, shape, id) && !has_own_outline(shape), "{style}: an instance of {id}"),
             None => assert!(shape.master.is_none() && has_section(shape, "Geometry"), "{style}: a stand-in"),
@@ -1305,13 +1254,15 @@ fn every_basic_row_opens_as_its_master_and_is_saved_back_by_its_name() {
     assert_eq!(counted(&result, "drawio_library_shape_drawn"), Some(u64::try_from(BASIC_MASTERS.len()).unwrap()));
     assert_eq!(counted(&result, "drawio_shape_approximated"), None);
     let xml = saved(doc);
-    for (shape, (name, master)) in all.iter().zip(BASIC_MASTERS) {
+    for (shape, row) in all.iter().zip(BASIC_MASTERS.iter().copied()) {
+        let (name, master) = (row.0, row.1);
         assert!(is_instance_of(doc, shape, master) && !has_own_outline(shape), "{name}: an instance of {master}");
         let cell = format!("s{}", shape.id);
         assert_eq!(key_of(&xml, &cell, "shape"), Some(format!("mxgraph.basic.{name}")), "{}", style_of(&xml, &cell));
     }
     let back = reopen(&xml);
-    for (shape, (name, master)) in named(&back).iter().zip(BASIC_MASTERS) {
+    for (shape, row) in named(&back).iter().zip(BASIC_MASTERS.iter().copied()) {
+        let (name, master) = (row.0, row.1);
         assert!(is_instance_of(&back, shape, master), "{name}: an instance of {master} again");
     }
     assert_eq!(named(&back).len(), BASIC_MASTERS.len());
@@ -1346,10 +1297,6 @@ fn every_block_arrow_is_saved_with_the_values_that_chose_it_and_reopens_as_the_s
     assert_eq!(check_session(&s), Ok(()));
 }
 
-/// The masters of that are groups: a cube, a pyramid, a half circle and a smiling face.
-const GROUPED: [(&str, &str); 4] =
-    [("isocube", "cube"), ("pyramid", "pyramid"), ("half_circle", "semi_circle"), ("smiley", "decorative.smiling-face")];
-
 /// Whether `xml` holds a cell inside the cell `cell`.
 fn has_cells_inside(xml: &str, cell: &str) -> bool {
     xml.contains(&format!("parent=\"{cell}\""))
@@ -1366,7 +1313,8 @@ fn a_library_shape_of_a_group_master_is_saved_as_one_cell_of_its_name() {
     assert_eq!(all.len(), GROUPED.len());
     assert!(all.iter().all(|shape| !shape.children.is_empty()), "each of these masters is a group");
     let xml = saved(doc);
-    for (shape, (name, _)) in all.iter().zip(GROUPED) {
+    for (shape, row) in all.iter().zip(GROUPED.iter().copied()) {
+        let (name, _) = (row.0, row.1);
         let cell = format!("s{}", shape.id);
         assert_eq!(key_of(&xml, &cell, "shape"), Some(format!("mxgraph.basic.{name}")), "{}", style_of(&xml, &cell));
         assert!(!has_cells_inside(&xml, &cell), "{name}: no cell for a part");
@@ -1376,7 +1324,8 @@ fn a_library_shape_of_a_group_master_is_saved_as_one_cell_of_its_name() {
     assert_eq!(copy.cells, GROUPED.len(), "one cell for each shape");
     let back = reopen(&xml);
     assert_eq!(named(&back).len(), GROUPED.len());
-    for (shape, (name, master)) in named(&back).iter().zip(GROUPED) {
+    for (shape, row) in named(&back).iter().zip(GROUPED.iter().copied()) {
+        let (name, master) = (row.0, row.1);
         assert!(is_instance_of(&back, shape, master), "{name}: an instance of {master} again");
     }
     let vsdx = dir.path("parts.vsdx");
@@ -1385,7 +1334,8 @@ fn a_library_shape_of_a_group_master_is_saved_as_one_cell_of_its_name() {
     run(&mut again, "file.open", json!({"path": vsdx}));
     let doc = again.document().unwrap();
     let xml = saved(doc);
-    for (shape, (name, _)) in named(doc).iter().zip(GROUPED) {
+    for (shape, row) in named(doc).iter().zip(GROUPED.iter().copied()) {
+        let (name, _) = (row.0, row.1);
         let cell = format!("s{}", shape.id);
         assert_eq!(key_of(&xml, &cell, "shape"), Some(format!("mxgraph.basic.{name}")), "{}", style_of(&xml, &cell));
         assert!(!has_cells_inside(&xml, &cell), "{name}: no cell for a part after .vsdx");
@@ -1635,9 +1585,10 @@ fn assert_a_path_from_end_to_end(line: &Shape, what: &str) {
 /// end to the other, whichever of its ends is the one that moved.
 #[test]
 fn a_connector_on_a_line_arrow_is_drawn_from_end_to_end() {
-    let ways = [("exitX=0.5;exitY=1;exitDx=0;exitDy=0;", "a", "b"), ("entryX=0.5;entryY=1;entryDx=0;entryDy=0;", "b", "a")];
+    let ways = rows("ways", 2);
     for (name, values, ..) in LINE_ARROWS {
-        for (style, source, target) in ways {
+        for row in &ways {
+            let (style, source, target) = (row.get("style"), row.get("source"), row.get("target"));
             let cells = [
                 lab("a", &format!("shape=mxgraph.arrows2.{name};{values}"), "", 100.0, 100.0, 200.0, 60.0),
                 lab("b", "rounded=0;", "", 500.0, 300.0, 80.0, 40.0),
@@ -1669,7 +1620,7 @@ fn assert_boxed_arrows(doc: &Document, what: &str) {
     }
 }
 
-/// M-KEEP, as the owner ruled on 2026-12-11: a block arrow that stays a box keeps its direction, shaft and notch, so that a save gives draw.io the same arrow again, through `.drawio`
+/// M-KEEP: a block arrow that stays a box keeps its direction, shaft and notch, so that a save gives draw.io the same arrow again, through `.drawio`
 /// and through `.vsdx`.
 #[test]
 fn a_block_arrow_that_stays_a_box_keeps_the_values_that_drew_it_through_a_save() {
@@ -1685,7 +1636,6 @@ fn a_block_arrow_that_stays_a_box_keeps_the_values_that_drew_it_through_a_save()
     assert_boxed_arrows(again.document().unwrap(), "saved as .vsdx and opened");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------: draw.io's BPMN and C4 libraries
 /// A cell for each of `styles` (the text after `shape=mxgraph.`) with [`NOTATION_PAINT`] and the label "Box i", six to a row, 100 px by 80 px.
 fn painted(styles: &[&str]) -> String {
     styles
@@ -1745,7 +1695,7 @@ fn dlib_r23_r24_every_bpmn_and_c4_row_opens_as_its_master_with_the_files_fill_li
     assert_eq!(check_session(&s), Ok(()));
 }
 
-/// With the owner's ruling: a mapped shape is saved by its name with the values that chose its master, and only those (the file's own where a row has several), as
+/// A mapped shape is saved by its name with the values that chose its master, and only those (the file's own where a row has several), as
 /// one cell, and opens as the same master with the same fill, line and text, through `.drawio` and through `.vsdx`.
 #[test]
 fn every_bpmn_and_c4_row_is_saved_with_the_values_that_chose_it_and_reopens_as_the_same_master() {
@@ -1783,7 +1733,7 @@ fn assert_notation_boxes(doc: &Document, what: &str) {
     }
 }
 
-/// And the owner's ruling (b): a cell no row's condition meets stays a box that keeps the values that drew it, and a save writes them back, so that it
+/// A cell no row's condition meets stays a box that keeps the values that drew it, and a save writes them back, so that it
 /// reopens as the same box, through `.drawio` and through `.vsdx`.
 #[test]
 fn a_bpmn_or_c4_cell_whose_condition_is_not_met_stays_a_box_and_keeps_its_values_through_a_save() {
@@ -1803,30 +1753,28 @@ fn a_bpmn_or_c4_cell_whose_condition_is_not_met_stays_a_box_and_keeps_its_values
 
 #[test]
 fn dlib_v12_the_bpmn_events_and_the_gateway_open_as_their_masters_and_are_saved_by_their_names() {
-    let cases = [
-        ("shape=mxgraph.bpmn.event;outline=end;symbol=terminate2;", "bpmn.end-event", "mxgraph.bpmn.event"),
-        ("shape=mxgraph.bpmn.event;outline=catching;symbol=timer;", "bpmn.intermediate-event", "mxgraph.bpmn.event"),
-        ("shape=mxgraph.bpmn.gateway2;outline=none;symbol=none;gwType=exclusive;", "bpmn.gateway", "mxgraph.bpmn.gateway2"),
-    ];
-    let styles: Vec<String> = cases.iter().map(|(style, ..)| (*style).to_owned()).collect();
+    let cases = rows("bpmn_cases", 3);
+    let styles: Vec<String> = cases.iter().map(|row| row.get("style").to_owned()).collect();
     let (s, _dir, _) = opened("v12.drawio", &file_of(&grid(&styles)));
     let doc = s.document().unwrap();
     let all = named(doc);
     assert_eq!(all.len(), cases.len());
     let xml = saved(doc);
-    for (shape, (style, master, name)) in all.iter().zip(cases) {
+    for (shape, row) in all.iter().zip(&cases) {
+        let (style, master, name) = (row.get("style"), row.get("master"), row.get("name"));
         assert!(is_instance_of(doc, shape, master), "{style}: an instance of {master}");
         let id = format!("s{}", shape.id);
         assert_eq!(key_of(&xml, &id, "shape").as_deref(), Some(name), "{}", style_of(&xml, &id));
     }
     let back = reopen(&xml);
-    for (shape, (style, master, _)) in named(&back).iter().zip(cases) {
+    for (shape, row) in named(&back).iter().zip(&cases) {
+        let (style, master) = (row.get("style"), row.get("master"));
         assert!(is_instance_of(&back, shape, master), "{style}: an instance of {master} again");
     }
     assert_eq!(check_session(&s), Ok(()));
 }
 
-/// The vectors the task adds: the older gateway form, and a C4 person with its label.
+/// The vectors: the older gateway form, and a C4 person with its label.
 #[test]
 fn the_older_gateway_form_and_a_c4_person_with_a_label_open_as_their_masters() {
     let cells = [
@@ -1855,7 +1803,8 @@ fn a_call_activity_opens_as_the_call_activity_and_is_saved_with_its_type() {
     assert_eq!(counted(&result, "drawio_library_shape_drawn"), Some(2));
     assert_eq!(counted(&result, "drawio_shape_approximated"), None);
     let xml = saved(doc);
-    for (shape, (name, label)) in all.iter().zip([("bpmn.task;", "Pay"), ("bpmn.task2;", "Ship")]) {
+    for (shape, row) in all.iter().zip(rows("call_rows", 2)) {
+        let (name, label) = (row.get("name"), row.get("label"));
         assert!(is_instance_of(doc, shape, "bpmn.call-activity") && !has_own_outline(shape), "{name}");
         assert_eq!(text(shape), label);
         assert_written(&xml, shape, name, &[("bpmnShapeType", "call")], "saved");
@@ -1968,17 +1917,17 @@ fn margins_written(xml: &str, shape: &Shape) -> Vec<Option<String>> {
 /// A label in its box is where the master's text block puts it, margins and all: a master whose block is not its box (a BPMN event's under it, a C4 person's body, a cylinder's lower part)
 /// is no place for the file's spacing to move the block again, so that a label does not slip down its shape with every save and reopen, and a cell's own spacing does not change where it is.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's three shapes are exact in f64")]
 fn a_label_stays_where_the_masters_text_block_puts_it_through_saves_and_whatever_spacing_the_cell_has() {
-    let shapes = [
-        ("shape=mxgraph.bpmn.event;outline=catching;verticalAlign=top;", "A label wider than its event", 50.0, 50.0),
-        ("shape=mxgraph.c4.person2;", "Customer", 140.0, 150.0),
-        ("shape=mxgraph.flowchart.database;", "Stored data", 100.0, 120.0),
-    ];
+    let shapes = rows("label_shapes", 3);
     let file = |extra: &str| -> Vec<u8> {
         let cells: String = shapes
             .iter()
             .enumerate()
-            .map(|(n, (style, label, w, h))| lab(&format!("c{n}"), &format!("{style}{extra}"), label, 40.0 + 200.0 * n as f64, 40.0, *w, *h))
+            .map(|(n, row)| {
+                let (style, label, w, h) = (row.get("style"), row.get("label"), row.f64("w"), row.f64("h"));
+                lab(&format!("c{n}"), &format!("{style}{extra}"), label, 40.0 + 200.0 * n as f64, 40.0, w, h)
+            })
             .collect();
         file_of(&cells)
     };
@@ -2017,7 +1966,6 @@ fn a_label_stays_where_the_masters_text_block_puts_it_through_saves_and_whatever
     assert_eq!(check_session(&s), Ok(()));
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------: the two round-trip faults of the annotations
 /// A file with both annotations, 50 by 100 px, with labels wider than the box.
 fn both_annotations() -> String {
     let cells = [lab("a", PALETTE_1, "First note", 80.0, 80.0, 50.0, 100.0), lab("b", PALETTE_2, "Second note", 300.0, 80.0, 50.0, 100.0)].concat();
@@ -2044,7 +1992,7 @@ fn annotation_2_keeps_its_label_to_the_right_on_one_line_through_saves_and_reope
     assert!(first[1].1.as_deref().is_some_and(|f| f.contains("TEXTWIDTH")), "the label of annotation_2 is as wide as its text: {:?}", first[1]);
     let mut kept_style_1 = None;
     for round in 1..=3 {
-        let (xml, saved) = crate::drawio_save_shapes::save(&doc);
+        let (xml, saved) = crate::io::formats::drawiofile::drawio_save_shapes::save(&doc);
         let (one, two) = (cell_id(&doc, 0), cell_id(&doc, 1));
         let style = style_of(&xml, &two);
         assert_eq!(key_of(&xml, &two, "shape").as_deref(), Some("mxgraph.flowchart.annotation_2"), "round {round}: {style}");
@@ -2076,7 +2024,7 @@ fn a_label_below_its_box_that_is_wider_than_the_box_stays_below_it_through_saves
     let first = blocks_of(&doc);
     assert_eq!(first.len(), 1);
     for round in 1..=3 {
-        let (xml, _) = crate::drawio_save_shapes::save(&doc);
+        let (xml, _) = crate::io::formats::drawiofile::drawio_save_shapes::save(&doc);
         let id = cell_id(&doc, 0);
         let style = style_of(&xml, &id);
         assert_eq!(key_of(&xml, &id, "verticalLabelPosition").as_deref(), Some("bottom"), "round {round}: {style}");
@@ -2094,17 +2042,20 @@ fn the_margins_a_file_gives_a_label_on_the_right_are_the_margins_it_has_and_are_
     let file = String::from_utf8(file_of(&lab("b", &style, "Second note", 300.0, 80.0, 50.0, 100.0))).unwrap();
     let doc = reopen(&file);
     let shape = &named(&doc)[0];
-    for (cell, want) in [("LeftMargin", 0.12), ("RightMargin", 0.08), ("TopMargin", 0.05), ("BottomMargin", 0.06)] {
+    for row in rows("margin_cells", 4) {
+        let (cell, want) = (row.get("cell"), row.f64("margin_want"));
         close(number(shape, cell), want, cell);
     }
-    let (xml, _) = crate::drawio_save_shapes::save(&doc);
+    let (xml, _) = crate::io::formats::drawiofile::drawio_save_shapes::save(&doc);
     let id = cell_id(&doc, 0);
-    for (key, want) in [("spacingLeft", "12"), ("spacingRight", "8"), ("spacingTop", "5"), ("spacingBottom", "6")] {
+    for row in rows("spacing_keys", 4) {
+        let (key, want) = (row.get("key"), row.get("spacing_want"));
         assert_eq!(key_of(&xml, &id, key).as_deref(), Some(want), "{key}: {}", style_of(&xml, &id));
     }
     assert_eq!(key_of(&xml, &id, "labelPosition").as_deref(), Some("right"));
     let again = reopen(&xml);
-    for (cell, want) in [("LeftMargin", 0.12), ("RightMargin", 0.08), ("TopMargin", 0.05), ("BottomMargin", 0.06)] {
+    for row in rows("margin_cells", 4) {
+        let (cell, want) = (row.get("cell"), row.f64("margin_want"));
         close(number(&named(&again)[0], cell), want, cell);
     }
 }
@@ -2154,7 +2105,7 @@ fn a_draw_io_file_with_both_annotations_gains_no_data_when_it_is_opened_and_save
     let at = doc.find_shape(Owner::Page(page), named(&doc)[0].id).unwrap();
     let inherited = Resolver::new(&doc).effective_rows(&SheetRef::Shape(at), &SectionKey::new("Property", None)).map_or(0, |rows| rows.len());
     assert!(inherited >= 10, "the master gives the instance {inherited} rows of Shape Data");
-    let (xml, saved) = crate::drawio_save_shapes::save(&doc);
+    let (xml, saved) = crate::io::formats::drawiofile::drawio_save_shapes::save(&doc);
     for index in 0..2 {
         let id = cell_id(&doc, index);
         let element = cell(&xml, &id);
@@ -2194,7 +2145,7 @@ fn the_rows_a_file_brought_and_the_person_filled_in_stay_written_and_the_masters
     let file = String::from_utf8(file_of(&source)).unwrap();
     let doc = reopen(&file);
     let id = cell_id(&doc, 0);
-    let (xml, _) = crate::drawio_save_shapes::save(&doc);
+    let (xml, _) = crate::io::formats::drawiofile::drawio_save_shapes::save(&doc);
     let element = cell(&xml, &id);
     assert_eq!(attr(element, "Owner").as_deref(), Some("Ana"), "{element}");
     assert_eq!(attr(element, "Cost").as_deref(), Some("12"), "{element}");
@@ -2207,7 +2158,7 @@ fn the_rows_a_file_brought_and_the_person_filled_in_stay_written_and_the_masters
     let (mut s, _dir, _) = opened("rows.drawio", file.as_bytes());
     let shape = named(s.document().unwrap())[0].id;
     run(&mut s, "shapedata.set", json!({"id": shape, "row": "BpmnDocumentation", "value": "Reviewed"}));
-    let (xml, _) = crate::drawio_save_shapes::save(s.document().unwrap());
+    let (xml, _) = crate::io::formats::drawiofile::drawio_save_shapes::save(s.document().unwrap());
     let element = cell(&xml, &format!("s{shape}"));
     assert_eq!(attr(element, "Documentation").as_deref(), Some("Reviewed"), "{element}");
     assert_eq!(sorted(attribute_names(element)), sorted(["label", "Owner", "Cost", "Documentation", "id"].map(String::from).to_vec()), "{element}");
@@ -2225,6 +2176,7 @@ fn sweep_style(key: &str, at: usize) -> String {
 }
 
 /// Opens a page of a cell for each of `styles` and saves it: how many instances hold rows of Shape Data of their master's, and what the save wrote of data.
+#[expect(clippy::cast_precision_loss, reason = "a sweep's styles are a small count, exact in f64")]
 fn gains_no_data(styles: &[String], what: &str) -> usize {
     let cells: String = styles
         .iter()
@@ -2241,7 +2193,7 @@ fn gains_no_data(styles: &[String], what: &str) -> usize {
             Resolver::new(doc).effective_rows(&SheetRef::Shape(at), &SectionKey::new("Property", None)).is_some_and(|rows| !rows.is_empty())
         })
         .count();
-    let (xml, saved) = crate::drawio_save_shapes::save(doc);
+    let (xml, saved) = crate::io::formats::drawiofile::drawio_save_shapes::save(doc);
     assert!(
         !xml.contains("<UserObject"),
         "{what}: a cell gained data: {}",

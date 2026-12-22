@@ -1,3 +1,9 @@
+//! Kani proof of the angle the reader gives a connector's label (`put_connector_label_angle`), for each kind of element at **every** depth and
+//! **every** chord from -π to π: an angle is written exactly for a connector outside any group, with text and no transform, and it is minus the
+//! chord's, to the last bit.
+
+use super::super::*;
+use super::put_connector_label_angle;
 
 #[kani::proof]
 fn ordinary_connector_label_selects_the_inverse_chord() {

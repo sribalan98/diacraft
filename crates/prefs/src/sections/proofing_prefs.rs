@@ -1,5 +1,18 @@
+//! `[proofing]`: the options of the Spelling checks and the list of custom dictionaries.
+
+use serde::{Deserialize, Serialize};
+
+use super::{ALL_LANGUAGES, DictionaryEntry};
+use crate::files::{FileKind, FileName};
+use crate::locale::canonical_tag;
+
+/// The most custom dictionaries a person has.
+pub const MAX_DICTIONARIES: usize = 32;
+
 /// The most characters of a dictionary's name.
 pub const MAX_DICTIONARY_NAME_CHARS: usize = 64;
+
+/// `[proofing]`: the options of the Spelling checks and the list of custom dictionaries.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProofingPrefs {
@@ -25,6 +38,7 @@ pub struct ProofingPrefs {
 
 impl ProofingPrefs {
     /// Drops the dictionaries that name a file outside the folder or the same file twice, keeps `MAX_DICTIONARIES`, gives each a name and a language, and keeps one default.
+    pub(super) fn bring_into_range(&mut self) -> Vec<String> {
         let mut notes = Vec::new();
         let (mut unfit, mut repeated, mut unknown_language) = (0_usize, 0_usize, 0_usize);
         let mut seen: Vec<String> = Vec::new();
@@ -99,6 +113,7 @@ impl Default for ProofingPrefs {
         }
     }
 }
+
 /// The name a dictionary is shown by: its own, without control characters and cut, or the file's name.
 fn clean_name(name: &str, file: &FileName) -> String {
     let clean: String = name.chars().filter(|c| !c.is_control()).take(MAX_DICTIONARY_NAME_CHARS).collect();
@@ -111,4 +126,3 @@ fn language_of(text: &str) -> Option<String> {
     let text = text.trim();
     if text.is_empty() || text.eq_ignore_ascii_case(ALL_LANGUAGES) { Some(ALL_LANGUAGES.to_owned()) } else { canonical_tag(text) }
 }
-

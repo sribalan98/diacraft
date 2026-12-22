@@ -1,12 +1,13 @@
 //! DiaCraft's own connector line ends and dash styles (the approved recipes of the 0.2.6 connector boards).
 //!
 //! **The list** ([`list`], the command `shape.line_styles`) holds the 30 line ends of [`designs`] and the 20 dash styles of [`diacraft_render::DASH_STYLES`], each with its stable id, name, board
-//! position and recipe values. **Selecting** one is `shape.format`: `begin_marker` and `end_marker` copy the design's master into the drawing ([`build`]) and name it in the cell
+//! position and recipe values. **Selecting** one is `shape.format`: `begin_marker` and `end_marker` copy the design's master into the drawing (`build`) and name it in the cell
 //! `BeginArrow` or `EndArrow` (254 with `USE`); `dash_style` writes the stand-in `LinePattern`, the style's `LineCap` and the `User` row `DiaCraftDash`
-//! (`diacraft-render`'s `dash_styles.rs`). **Which design a shape has** is read back from the drawing itself ([`marker_of`], [`dash_of`]), so that it holds after a save and a reopen.
+//! (`diacraft-render`'s `dash_styles.rs`). **Which design a shape has** is read back from the drawing itself (`marker_of`, `dash_of`), so that it holds after a save and a reopen.
+
+pub mod designs;
 
 pub(crate) mod build;
-pub mod designs;
 
 pub use designs::{Cap, END_DESIGNS, EndDesign, Paint, Part, Shape, Step, end_design};
 pub use diacraft_render::{BUTT, DASH_STYLES, DashStyle, ROUND, dash_style};

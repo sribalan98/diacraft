@@ -7,9 +7,9 @@ use std::sync::Arc;
 use diacraft_doc::Document;
 use diacraft_odg::{Limits, OriginalPackage, WriteOptions, read, write_with};
 
-use crate::carry::{repack, written};
-use crate::drawing::{Drawing, meta_with};
-use crate::write_core::{open_bytes, part};
+use crate::ext::carry::{repack, written};
+use crate::support::drawing::{Drawing, meta_with};
+use crate::write::plan::write_core::{open_bytes, part};
 
 /// A new drawing with a category, a company and a manager.
 fn with_summary() -> Document {

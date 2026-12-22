@@ -1,20 +1,16 @@
-//! The text of a shape that Find can look in, and what a replacement of each would be.
+//! The text of a shape that Find can look in, and what a replacement of each would be: up to four kinds of place ([`Kind`]), in this order, the
+//! shape's name, its text, its Shape Data and its User cells.
 //!
-//! **A shape has up to four kinds of place** (Shape text, Shape data, Shape name and User-defined cell), in this order:
-//!
-//! * **name**: the shape's `Name`, or its `NameU` when it has no `Name`;
-//! * **text**: what the shape's text block shows: its characters, and the results of its fields in place (a date field shows its date, and a search finds it). A shape with no `Text` of its
-//!   own shows its master shape's, and an empty one of its own shows none. A master itself is not walked: what is found is what
-//!   a shape of a page shows;
-//! * **data**: the `Value` cell of each row of the shape's Shape Data section (`Property`), as the shape and its master together have it;
-//! * **user**: the `Value` cell of each row of its User section, the same way.
-//!
-//! A data or user cell is searched when it holds text: a cell whose formula is one quoted string, a cell that is a constant, and a cell that a formula works out
-//! (found, never replaced). A cell a formula works out that has **no saved value** is searched by what the formula works out to ([`Worked`]), and the
-//! formula's own words are not searched; one whose formula gives nothing is not a place. A cell with nothing in it is not a place.
-//!
-//! **What a replacement may do** is held with the place ([`How`]): a text's matches that touch the result of a field are left (a field is worked out, not typed over),
-//! a cell that a formula works out is left, and the others are written. The reasons are words, [`Why`].
+//! What each place is and which cells hold text are in `docs/commands/text.md`, "Find and Replace": a shape with no `Text` of its own shows its
+//! master shape's, and an empty one of its own shows none; a cell a formula works out with no saved value is
+//! searched by what the formula works out to. What a replacement may do is held with the place ([`How`]): a text's matches that touch the result of a
+//! field are left, a cell a formula works out is left, and the others are written. The reasons are words, [`Why`].
+
+mod why;
+mod within;
+
+pub use why::Why;
+pub use within::Within;
 
 use std::borrow::Cow;
 
@@ -43,7 +39,7 @@ pub enum Kind {
 
 /// How a cell of a row holds its text.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CellHow {
+pub(crate) enum CellHow {
     /// No formula: the value is the text.
     Constant,
     /// A formula that is one quoted string.
@@ -54,7 +50,7 @@ pub enum CellHow {
 
 /// How a place is written.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum How {
+pub(crate) enum How {
     Name,
     /// The text of the shape, and where its fields' results are in it (`(start, end)` in characters of what it shows).
     Text {
@@ -67,7 +63,7 @@ pub enum How {
 }
 
 /// One place of a shape, with its text.
-pub struct Source<'a> {
+pub(crate) struct Source<'a> {
     pub kind: Kind,
     /// The row's name, for a data or user cell.
     pub row: Option<String>,
@@ -109,7 +105,7 @@ impl Kind {
 }
 
 /// The text a formula that is one quoted string stands for: `"a ""b"""` is `a "b"`.
-pub fn literal_of(source: &str) -> Option<String> {
+pub(crate) fn literal_of(source: &str) -> Option<String> {
     let inner = source.trim().strip_prefix('"')?.strip_suffix('"')?;
     let mut out = String::with_capacity(inner.len());
     let mut chars = inner.chars();
@@ -123,7 +119,7 @@ pub fn literal_of(source: &str) -> Option<String> {
 }
 
 /// `text` as a formula that is one quoted string.
-pub fn quoted(text: &str) -> String {
+pub(crate) fn quoted(text: &str) -> String {
     let mut out = String::with_capacity(text.len().saturating_add(2));
     out.push('"');
     for c in text.chars() {
@@ -208,7 +204,7 @@ fn text_bytes(parts: &[TextPart]) -> usize {
 
 /// The places of the shape in `visit` that `within` asks for, in order, each with its text. Charged to `work` before they are read. `worked` is the search's one reader of the
 /// document, so that an evaluator is made once for a search however many cells it works out, and a master is mapped once however many shapes show its text.
-pub fn sources<'a>(worked: &Worked<'a>, visit: &Visit<'a, '_>, within: Within, work: &mut Work) -> Result<Vec<Source<'a>>, Refused> {
+pub(crate) fn sources<'a>(worked: &Worked<'a>, visit: &Visit<'a, '_>, within: Within, work: &mut Work) -> Result<Vec<Source<'a>>, Refused> {
     let mut out: Vec<Source<'a>> = Vec::new();
     let shape = visit.shape;
     if within.name
@@ -304,10 +300,10 @@ fn rows_of<'a>(worked: &Worked<'a>, at: &SheetRef, kind: Kind, section: &str, ou
 }
 
 /// Whether the text `new`, written to a cell that held text, still reads as text: a number would change what the cell is.
-pub fn stays_text(new: &str) -> bool {
+pub(super) fn stays_text(new: &str) -> bool {
     !matches!(diacraft_doc::Value::from_text(new).reading(), Reading::Number(_) | Reading::Infinite { .. })
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/find/source/tests.rs"]
+mod tests;

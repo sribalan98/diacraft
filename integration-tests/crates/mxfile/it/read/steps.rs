@@ -1,10 +1,10 @@
 //! The small functions of the compressed page's steps, held to their rules on every input they can have where that is small enough to try them all, and by property where it is
 //! not: the value of a Base64 character, the length rule, a group of four, a hexadecimal digit, a `%XX`, the length of a UTF-8 sequence, the character the clean
-//! keeps. Each is a function of a few bytes, so that a proof can hold it for every input (design §9); these are the tests that say what the proof must say.
+//! keeps. Each is a function of a few bytes, so that a proof can hold it for every input; these are the tests that say what the proof must say.
 
-use diacraft_mxfile::decode::{
-    StepError, b64_length_ok, b64_quad, b64_value, base64_forgiving, clean, hex_digit, keep_char, percent_byte, trim_js, uri_decode, utf8_len,
-};
+use diacraft_color::hex_digit;
+use diacraft_container::base64::sextet;
+use diacraft_mxfile::decode::{StepError, b64_length_ok, b64_quad, base64_forgiving, clean, keep_char, percent_byte, trim_js, uri_decode, utf8_len};
 use diacraft_testkit::mxfile::{base64, uri_encode};
 use proptest::prelude::*;
 
@@ -14,7 +14,7 @@ const ALPHABET: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123
 fn a_base64_character_has_a_value_exactly_when_it_is_in_the_alphabet_and_the_value_is_its_place() {
     for b in 0..=255u8 {
         let place = ALPHABET.bytes().position(|a| a == b);
-        assert_eq!(b64_value(b), place.map(|p| p as u8), "{b:#04x}");
+        assert_eq!(sextet(b), place.map(|p| p as u8), "{b:#04x}");
     }
 }
 
@@ -33,7 +33,7 @@ fn a_group_of_values_is_the_inverse_of_the_standard_encoding_and_never_more_than
     let values = |text: &str| -> [u8; 4] {
         let mut q = [0u8; 4];
         for (slot, c) in q.iter_mut().zip(text.bytes().filter(|c| *c != b'=')) {
-            *slot = b64_value(c).unwrap();
+            *slot = sextet(c).unwrap();
         }
         q
     };

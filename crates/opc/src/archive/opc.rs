@@ -1,11 +1,34 @@
+//! OPC's rules for the rows of the archive.
 
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::collections::hash_map::Entry as MapEntry;
+
+use diacraft_container::Work;
+use diacraft_container::zip::{Entry, Judge, Verdict};
+
+use crate::content_types::CONTENT_TYPES_ITEM;
+use crate::error::{OpcError, Warning};
+use crate::limits::Limits;
+use crate::name::{check_folder_name, fold, from_item_name, is_rels_part};
+
 /// How many directory items are named in a [`Warning`] each; the rest are counted in one. The items are dropped either way: this
 /// bounds what a directory of nothing but folders can make the reader keep.
 const MAX_DIRECTORY_WARNINGS: usize = 100;
 
+/// OPC's rules for the rows of the archive, in the order the checks run, which decides the error a file with several faults gives:
+///
+/// 1. **For each row, in order**: its name (refused as written and as a Unicode path field gives it, by the same rules), and a
+///    folder's data (a folder has none); a part's name as a part name, duplicates (over the names as written as well),
+///    the count of parts; then the container's encryption, method, ratio, cap and total. The content types stream is told by its
+///    name as written and is no part: it has its own cap and is not counted.
+/// 2. **After the last row**: the directory is used up (the container's), folders past the first hundred are counted in one warning,
+///    the stream is there (`missing_content_types`), and no name is the path prefix of another.
+/// 3. **Then the layout, then every entry inflated in order** (the container's).
+///
+/// A folder is dropped with a warning (the first hundred by name): it is not a part, and its name is still judged.
+pub(super) struct Opc<'l> {
+    pub(super) limits: &'l Limits,
     /// Folded part name, as written or as a Unicode path field gives it, to the index of the entry that has it. A row with no field has
     /// one name and one key: the name is not kept twice.
     seen: HashMap<String, usize>,
@@ -17,9 +40,11 @@ const MAX_DIRECTORY_WARNINGS: usize = 100;
 }
 
 impl<'l> Opc<'l> {
+    pub(super) fn new(limits: &'l Limits) -> Self {
         Opc { limits, seen: HashMap::new(), content_types_item: None, warnings: Vec::new(), directory_items: 0, unnamed_items: 0 }
     }
 
+    pub(super) fn into_warnings(self) -> Vec<Warning> {
         self.warnings
     }
 }
@@ -82,6 +107,7 @@ impl Judge for Opc<'_> {
     }
 }
 
+/// A row whose Unicode path field gives its name. The name as written still counts, because
 /// it is the name any reader that does not read the field sees, and a field must not make a name that is refused as written into one that
 /// is not:
 ///
@@ -119,6 +145,7 @@ fn unicode_path(row: &Entry, folder: bool, stream: bool, name_cap: usize) -> Res
 /// The order of the prefix check: byte by byte, with `/` before every other byte. A name and all the names under it (`a`, `a/b`,
 /// `a/b/c`) are then neighbours, which a plain byte order does not give (`a-b` sorts between `a` and `a/b`). It compares bytes and not
 /// segments (comparing `split('/')` of two names of 508 one-letter segments costs an iterator step for each, and was most of the 2
+/// seconds that 50,000 such names took, as measured), and skips the bytes the two names share a block at a time, which a
 /// byte-by-byte rank comparison does not (names that share a kilobyte are the worst case of a sort).
 pub(crate) fn slash_first(a: &str, b: &str) -> Ordering {
     const BLOCK: usize = 64;
@@ -183,3 +210,4 @@ fn check_prefixes(seen: &HashMap<String, usize>, entries: &[Entry]) -> Result<()
         open.push((name, owner));
     }
     Ok(())
+}

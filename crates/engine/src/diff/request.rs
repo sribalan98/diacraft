@@ -1,3 +1,7 @@
+//! What a comparison is asked (`drawing.compare`'s params).
+
+use super::{Kind, MOST_ITEMS};
+
 /// What a comparison is asked (`drawing.compare`'s params).
 #[derive(Clone, Debug)]
 pub struct Request {

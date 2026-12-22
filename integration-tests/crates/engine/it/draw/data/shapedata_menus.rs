@@ -4,8 +4,16 @@
 use diacraft_calc::{decode, field_picture, field_text};
 use serde_json::{Value as Json, json};
 
-use crate::shapedata::{define, fields, refused, shape};
+use crate::draw::data::shapedata::{define, fields, refused, shape};
 use crate::{blank_session, run};
+
+const TABLE: &str = include_str!("shapedata_menus.tsv");
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
 
 /// The type `id` of an answer of `shapedata.types`.
 fn of<'a>(answer: &'a Json, id: &str) -> &'a Json {
@@ -24,6 +32,10 @@ fn menu(answer: &Json, id: &str) -> Vec<(String, String)> {
 
 fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
     list.iter().map(|(picture, label)| ((*picture).to_owned(), (*label).to_owned())).collect()
+}
+
+fn table_pairs(case: &str, count: usize) -> Vec<(String, String)> {
+    rows(case, count).iter().map(|row| (row.get("picture").to_owned(), row.get("label").to_owned())).collect()
 }
 
 /// What the one field `name` of shape `id` shows.
@@ -103,33 +115,12 @@ fn a_picked_number_picture_shows_the_value_through_it() {
     assert_eq!(shown(&mut s, id, "Small"), "3/20");
 }
 
-/// The table: the picture a pick writes and the example Sunday 3 October 1993, 5:00:00 PM shows through it.
-const DATE_MENU: [(&str, &str); 17] = [
-    ("{{M/d/yyyy}}", "10/3/1993"),
-    ("{{dddd, MMMM d, yyyy}}", "Sunday, October 3, 1993"),
-    ("{{MMMM d, yyyy}}", "October 3, 1993"),
-    ("{{M/d/yy}}", "10/3/93"),
-    ("{{yyyy-MM-dd}}", "1993-10-03"),
-    ("{{d-MMM-yy}}", "3-Oct-93"),
-    ("{{M.d.yyyy}}", "10.3.1993"),
-    ("{{MMM. d, yy}}", "Oct. 3, 93"),
-    ("{{d MMMM yyyy}}", "3 October 1993"),
-    ("{{MMMM yy}}", "October 93"),
-    ("{{MMM-yy}}", "Oct-93"),
-    ("{{M/d/yyyy h:mm am/pm}}", "10/3/1993 5:00 PM"),
-    ("{{M/d/yyyy h:mm:ss am/pm}}", "10/3/1993 5:00:00 PM"),
-    ("{{h:mm am/pm}}", "5:00 PM"),
-    ("{{h:mm:ss am/pm}}", "5:00:00 PM"),
-    ("{{HH:mm}}", "17:00"),
-    ("{{HH:mm:ss}}", "17:00:00"),
-];
-
 /// A date offers seventeen formats, each written between double braces and shown as the example.
 #[test]
 fn a_date_offers_the_seventeen_pictures_each_shown_on_the_sample_day() {
     let mut s = blank_session();
     let answer = run(&mut s, "shapedata.types", json!({}));
-    assert_eq!(menu(&answer, "date"), pairs(&DATE_MENU));
+    assert_eq!(menu(&answer, "date"), table_pairs("date_menu", 17));
 }
 
 /// The entries are the field picture codes 200 to 216 in order, spelled out save at 201, 208, 213 and 214, where the menu's picture differs from the
@@ -137,7 +128,8 @@ fn a_date_offers_the_seventeen_pictures_each_shown_on_the_sample_day() {
 #[test]
 fn the_date_entries_show_what_the_field_picture_codes_200_to_216_show() {
     let sample = decode("1993-10-03T17:00:00", Some("DATE"), None);
-    for (code, (_, label)) in (200_u32..).zip(DATE_MENU) {
+    for (code, row) in (200_u32..).zip(rows("date_menu", 17)) {
+        let label = row.get("label");
         if !matches!(code, 201 | 208 | 213 | 214) {
             assert_eq!(field_text(&sample, &field_picture(code), None).as_deref(), Some(label), "code {code}");
         }
@@ -158,41 +150,23 @@ fn a_date_picture_between_double_braces_shows_the_value() {
 fn a_duration_offers_seven_elapsed_pictures_that_show_the_span() {
     let mut s = blank_session();
     let answer = run(&mut s, "shapedata.types", json!({}));
-    assert_eq!(
-        menu(&answer, "duration"),
-        pairs(&[
-            ("[w] 'ew.'", "Weeks"),
-            ("[d] 'ed.'", "Days"),
-            ("[h] 'eh.'", "Hours"),
-            ("[m] 'em.'", "Minutes"),
-            ("[s] 'es.'", "Seconds"),
-            ("[h]:[mm]", "Hours and minutes (1:23)"),
-            ("[m]:[ss]", "Minutes and seconds (0:12)"),
-        ])
-    );
+    assert_eq!(menu(&answer, "duration"), table_pairs("duration_menu", 7));
     let id = shape(&mut s);
-    // A picture, the value as typed and what it shows.
-    let cases = [
-        ("[w] 'ew.'", "3 weeks", "3 ew."),
-        ("[d] 'ed.'", "3 weeks", "21 ed."),
-        ("[h] 'eh.'", "36 hours", "36 eh."),
-        ("[m] 'em.'", "1.5 hours", "90 em."),
-        ("[s] 'es.'", "2 min", "120 es."),
-        ("[h]:[mm]", "83 min", "1:23"),
-        ("[m]:[ss]", "12 seconds", "0:12"),
-    ];
+    let cases = rows("duration_cases", 7);
     let list: Vec<Json> = cases
         .iter()
         .enumerate()
-        .map(|(n, (picture, value, _))| json!({"label": format!("D{n}"), "name": format!("D{n}"), "type": "duration", "format": picture, "value": value}))
+        .map(|(n, row)| {
+            json!({"label": format!("D{n}"), "name": format!("D{n}"), "type": "duration", "format": row.get("picture"), "value": row.get("value")})
+        })
         .collect();
     define(&mut s, id, json!(list));
-    for (n, (picture, value, expected)) in cases.iter().enumerate() {
-        assert_eq!(shown(&mut s, id, &format!("D{n}")), *expected, "{picture} of {value}");
+    for (n, row) in cases.iter().enumerate() {
+        assert_eq!(shown(&mut s, id, &format!("D{n}")), row.get("want"), "{} of {}", row.get("picture"), row.get("value"));
     }
 }
 
-/// The currency menu keeps the forms the program has until census ask 1 reads the reference's eight.
+/// The currency menu keeps the forms the program has until the reference's eight are read.
 #[test]
 fn a_currency_keeps_its_two_forms_until_the_menu_is_read() {
     let mut s = blank_session();
@@ -205,18 +179,8 @@ fn a_currency_keeps_its_two_forms_until_the_menu_is_read() {
 fn each_type_says_which_of_language_calendar_and_list_formats_are_live() {
     let mut s = blank_session();
     let answer = run(&mut s, "shapedata.types", json!({}));
-    // (type, Language, Calendar, List formats)
-    let table = [
-        ("string", true, false, true),
-        ("number", false, false, true),
-        ("currency", false, false, true),
-        ("date", true, true, true),
-        ("duration", false, false, true),
-        ("boolean", false, false, false),
-        ("fixed_list", true, false, false),
-        ("variable_list", true, false, false),
-    ];
-    for (id, language, calendar, list_formats) in table {
+    for row in rows("live_controls", 8) {
+        let (id, language, calendar, list_formats) = (row.get("type"), row.bool("language"), row.bool("calendar"), row.bool("list_formats"));
         assert_eq!(of(&answer, id)["live"], json!({"language": language, "calendar": calendar, "list_formats": list_formats}), "{id}");
         assert_eq!(menu(&answer, id).is_empty(), !list_formats, "{id}: a menu only where the button is live");
     }

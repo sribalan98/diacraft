@@ -1,5 +1,6 @@
 //! The instance is made from the drawing's master, a copy keeps no text of the stencil's ids, the open stencils are charged by
 //! what their models hold, a master of several shapes drops as a group, and a reference to a part is found by its namespace.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::collections::HashSet;
 
@@ -11,15 +12,18 @@ use diacraft_opc::{Limits, Package};
 use diacraft_testkit::package::{MasterSpec, NS_2012, NS_R, VsdxBuilder, shape, shape_with};
 use serde_json::json;
 
-use crate::stencil_open::refusal;
-use crate::stencil_open::{
+use crate::stencil::store::stencil_open::refusal;
+use crate::stencil::store::stencil_open::{
     CT_STENCIL, Dir, LOOK, box_cells, decision_master, drawing_with, group_master, guid, ids, line_master, num, open, process_master, simple_master,
     stencil_bytes,
 };
 use crate::{blank_session, check_session, run};
 
 fn cluster_stencil() -> Vec<u8> {
-    VsdxBuilder::new().document_type(CT_STENCIL).master(group_master(&crate::stencil_open::cluster_members()).attrs(&ids(301, 401))).build()
+    VsdxBuilder::new()
+        .document_type(CT_STENCIL)
+        .master(group_master(&crate::stencil::store::stencil_open::cluster_members()).attrs(&ids(301, 401)))
+        .build()
 }
 
 // ---------------------------------------------------------------------------------------------- 1: read from the drawing's master
@@ -235,7 +239,7 @@ fn what_the_open_stencils_hold_is_summed_over_the_readers_limits_for_one_file() 
     assert_eq!((items, media_mib), (12_000_000, 512), "the reader's limits for one file (`diacraft_vsdx::MAX_ITEMS` and `MAX_MEDIA_BYTES`)");
     assert_eq!(list.fits(&cost(512, items, media_mib)), Ok(()), "one file at the reader's limits fits alone");
     let id = list.next_id();
-    list.add(OpenedStencil::new(id, "A".to_owned(), None, 1_000, cost(300, 5_000_000, 100), Document::empty()));
+    list.try_add(OpenedStencil::new(id, "A".to_owned(), None, 1_000, cost(300, 5_000_000, 100), Document::empty()), None).unwrap();
     assert_eq!(list.fits(&cost(212, items - 5_000_000, media_mib - 100)), Ok(()), "to the byte, on each of the three");
     assert!(list.fits(&cost(213, 0, 0)).is_err(), "XML");
     assert!(list.fits(&cost(0, items - 5_000_000 + 1, 0)).is_err(), "items");
@@ -247,8 +251,8 @@ fn what_the_open_stencils_hold_is_summed_over_the_readers_limits_for_one_file() 
 fn a_file_of_a_few_hundred_kilobytes_that_inflates_is_charged_for_what_it_holds() {
     let dir = Dir::new();
     // Four master parts of 24 MiB of XML each (a comment of a block repeated, which deflates twenty to one): a file of under five megabytes that
-    // takes 96 MiB of XML, so five of them are 480 MiB and the sixth is past the 512 MiB one file may take. By the old measure, the size of the
-    // file, all sixteen of them (75 MB of files, 1.5 GiB of XML) would have been taken.
+    // takes 96 MiB of XML, so five of them are 480 MiB and the sixth is past the 512 MiB one file may take. The size of the file alone would take
+    // all sixteen of them (75 MB of files, 1.5 GiB of XML).
     let block: String = (0..1024).map(|i| char::from(b'a' + u8::try_from((i * 7 + i / 26) % 26).unwrap())).collect();
     let comment = format!("<!--{}-->", block.repeat(24 * 1024));
     let part = format!(
@@ -367,6 +371,11 @@ fn a_group_of_a_master_moves_whole_is_resized_with_its_members_and_saves_and_rea
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a pixel coordinate is clamped to the picture's width and height in the same expression"
+)]
 fn a_group_of_several_shapes_is_drawn_with_its_members_in_place() {
     use diacraft_render::{Renderer, View};
     let dir = Dir::new();
@@ -456,11 +465,12 @@ fn a_renewed_unique_id_is_said_in_the_notes() {
     assert!(notes.iter().any(|n| n.contains("UniqueID") && n.contains(&guid(101))), "{notes:?}");
 }
 
-/// The nine masters of that stood for the rest, dropped one after the other into an `.odg` drawing: the drop warns of nothing and one save writes
-/// all of them (the gate that refused them is gone; `odg_stencils.rs` reads each back).
+/// The nine masters that stood for the rest, dropped one after the other into an `.odg` drawing: the drop warns of nothing and one save writes
+/// all of them (`odg_stencils.rs` reads each back).
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the nine masters are small, exact in f64")]
 fn batch_masters_drop_without_a_warning_and_are_saved_to_an_odg_drawing_together() {
-    use crate::odg_build::{Dir as OdgDir, Drawing, open_drawing};
+    use crate::support::odg_build::{Dir as OdgDir, Drawing, open_drawing};
     let dir = OdgDir::new();
     let mut s = open_drawing(&dir, &Drawing::new().page(""));
     let original = dir.read("a.odg");
@@ -487,7 +497,7 @@ fn batch_masters_drop_without_a_warning_and_are_saved_to_an_odg_drawing_together
 
 #[test]
 fn a_group_of_a_copy_of_a_batch_master_and_a_rectangle_is_saved_whatever_the_master_is_called() {
-    use crate::odg_build::{Dir as OdgDir, Drawing, open_drawing};
+    use crate::support::odg_build::{Dir as OdgDir, Drawing, open_drawing};
     use std::sync::Arc;
     let dir = OdgDir::new();
     let mut s = open_drawing(&dir, &Drawing::new().page(""));
@@ -515,7 +525,7 @@ fn a_group_of_a_copy_of_a_batch_master_and_a_rectangle_is_saved_whatever_the_mas
 
 #[test]
 fn a_labeled_data_flow_is_saved_with_its_direction_and_text_and_an_unused_master_does_not_block_save() {
-    use crate::odg_build::{Dir as OdgDir, Drawing, open_drawing};
+    use crate::support::odg_build::{Dir as OdgDir, Drawing, open_drawing};
     let dir = OdgDir::new();
     let mut s = open_drawing(&dir, &Drawing::new().page(""));
     let made = run(&mut s, "shape.drop", json!({"master":"legacy.gane-sarson.data-flow","page":0,"x":3,"y":3}));

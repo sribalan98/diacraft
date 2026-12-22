@@ -1,12 +1,12 @@
 //! The content check (`diacraft_container::canon`): every rule that lets two spellings pass is paired with a planted difference it still
-//! catches, and the check itself is proved by planted differences, planted reformatting and an echo control (design section 4.3, "The
-//! checker is itself proved"). The lists are this file's own; the formats' lists are tested in their crates.
+//! catches, and the check itself is proved by planted differences, planted reformatting and an echo control. The lists are this file's own; the formats' lists
+//! are tested in their crates.
 
-use diacraft_container::canon::test_support::with_hash_mask;
 use diacraft_container::canon::{
     CanonError, ContentDiff, Difference, Entry, Found, KeyFold, Keyed, MAX_COMPARE_BYTES, MAX_COMPARE_ITEMS, MAX_QUALIFIED_BYTES, MAX_SHOWN, Name,
-    ODF_TEXT_NAMESPACE, QKind, Qualified, Rules, compare_entries, same_length, same_number,
+    ODF_TEXT_NAMESPACE, QKind, Qualified, Rules, compare_entries,
 };
+use diacraft_container::test_support::hash_mask::with_hash_mask;
 use diacraft_container::{Work, XmlLimits};
 
 const T: &str = ODF_TEXT_NAMESPACE;
@@ -101,7 +101,6 @@ const NUMBER_KEYED: Rules = Rules {
 /// A list in which `len` is a length (the strict reading) and nothing else is a number.
 const LENGTHS: Rules = Rules { lengths: &[Name { ns: "", local: "len" }], ..Rules::NONE };
 
-#[test]
 // --------------------------------------------------------------------------------------------- keys folded as the format's reader folds them
 
 /// `c` keyed by `n` folded by ASCII case, and `d` by `n` folded as a part name.
@@ -124,6 +123,7 @@ const QUALIFIED: Rules = Rules {
     ],
     ..Rules::NONE
 };
+
 fn entry<'a>(name: &'a str, xml: bool, bytes: &'a [u8]) -> Entry<'a> {
     Entry { name, xml, bytes }
 }
@@ -1080,7 +1080,7 @@ fn the_counts_of_small_inputs_are_pinned() {
         // One child against one is compared at once, with no asking whether they are the same children in another order (two steps).
         (r#"<r><e len="1.50cm" x="1"/></r>"#, r#"<r><e len="1.5cm" x="2"/></r>"#, &RULES, (20, 30)),
         ("<r><a/></r>", "<r><a/><z/></r>", &RULES, (14, 6)),
-        // One attribute under two prefixes: its values are compared in the order written and not sorted, so the sort no longer reads them (17 bytes before).
+        // One attribute under two prefixes: its values are compared as written and not sorted: 14 bytes are read, where a sort would read 17.
         (r#"<r xmlns:p="u" xmlns:q="u" p:k="1" q:k="22"/>"#, r#"<r xmlns:p="u" xmlns:q="u" p:k="22" q:k="1"/>"#, &RULES, (14, 14)),
         (
             r#"<r xmlns:m="urn:m" xmlns:a="uri" m:Ignorable="a  a"/>"#,
@@ -1177,7 +1177,6 @@ fn siblings_a_reader_takes_for_one_are_compared_in_the_order_written() {
     // A key that is missing is not an empty key.
     assert!(!under("<r><d/></r>", r#"<r><d n=""/></r>"#).same());
 }
-
 
 #[test]
 fn a_prefix_in_a_value_is_the_namespace_it_names() {

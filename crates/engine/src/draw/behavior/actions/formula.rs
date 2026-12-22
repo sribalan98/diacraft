@@ -3,6 +3,10 @@
 //! A formula that asks for code of a file is not run at all, whatever stands beside the call: half of such an item would leave the shape in a state its author never meant. The reasons name
 //! the kind of call and quote nothing of the file.
 
+mod runs;
+
+pub(super) use runs::Runs;
+
 use diacraft_formula::{Expr, Formula, Number, Qualifier};
 use diacraft_units::Unit;
 
@@ -12,12 +16,11 @@ use super::{Effect, Reason};
 const ADD_ONS: [&str; 3] = ["RUNADDON", "RUNADDONWARGS", "QUEUEMARKEREVENT"];
 /// The functions that run a macro.
 const MACROS: [&str; 2] = ["RUNMACRO", "CALLTHIS"];
+
 /// The other functions that act and that DiaCraft does not run from a menu.
 const NOT_FROM_A_MENU: [&str; 10] =
     ["HYPERLINK", "GOTOPAGE", "HELP", "PLAYSOUND", "OPENFILE", "OPENTEXTWIN", "OPENGROUPWIN", "OPENSHEETWIN", "DOOLEVERB", "DEFAULTEVENT"];
 
-pub(super) enum Runs {
-    pub(super) fn effect(self) -> Effect {
 /// What the walk met.
 #[derive(Default)]
 struct Met {
@@ -98,6 +101,7 @@ fn walk(root: &Expr, nodes: &mut usize) -> Result<Met, Reason> {
 }
 
 /// The command of a `DOCMD` with the arguments `args`: the one argument must be a plain whole number, with no unit, that DiaCraft has a command for.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the number is checked whole from 0 to u32::MAX")]
 fn command(args: &[Option<Expr>]) -> Result<Effect, Reason> {
     let [Some(Expr::Number(Number::Measured { value, unit: Unit::Unitless, power: None }))] = args else {
         return Err(Reason::CommandNotWrittenOut);
@@ -110,4 +114,5 @@ fn command(args: &[Option<Expr>]) -> Result<Effect, Reason> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/behavior/actions/formula/tests.rs"]
 mod tests;

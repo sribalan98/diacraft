@@ -2,7 +2,7 @@ use serde_json::json;
 
 use super::*;
 
-/// The words the design gives for each state (9.6): a ready language says where its dictionary comes from.
+/// The words for each state: a ready language says where its dictionary comes from.
 #[test]
 fn an_entry_with_a_state_says_it_and_one_without_says_nothing() {
     for (entry, words) in [

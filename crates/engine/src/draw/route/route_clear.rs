@@ -1,3 +1,12 @@
+//! A route goes round the boxes of the shapes its ends are glued to, and not through them (`docs/commands/connectors.md` "Round
+//! the glued shapes").
+//!
+//! A connection point faces a way ([`crate::draw::read::ConnectionPoint`]) that a flip or a turn can carry to the far side of its shape, so rules 1
+//! to 6 of [`crate::draw::route`] may lay a leg across it. Here the two boxes are known: a route that enters neither is kept, else
+//! the shortest clear candidate wins by length and [`route::BEND_COST`] for each bend, the first of a tie. An end inside its box, or leaving it
+//! inwards, has no box to leave, and with no clear candidate the route of rules 1 to 6 stands. The two boxes are the only obstacles here.
+
+use crate::draw::route::{self, BEND_COST, Dir, JOG, P, STANDOFF, Turn, directions, dot, flaws, length_of, near, step, sub, tidy};
 
 /// A leg that only grazes a box, or touches its edge, is not inside it.
 const INSET: f64 = 1.0e-6;
@@ -8,6 +17,7 @@ const CLEARANCE: f64 = 0.125;
 
 /// A shape's box on the page: its four corners, in order round it (either way).
 pub type Quad = [P; 4];
+
 /// The points of a route that stays out of the boxes: [`route::route`] (with its `turn`), or the shortest way round when that enters one.
 pub fn route_clear(b: P, bdir: Option<Dir>, e: P, edir: Option<Dir>, begin_box: Option<&Quad>, end_box: Option<&Quad>, turn: Option<Turn>) -> Vec<P> {
     let plain = route::route(b, bdir, e, edir, turn);
@@ -56,6 +66,7 @@ fn winding(quad: &Quad) -> Option<f64> {
     (area.is_finite() && area.abs() > 1.0e-12).then(|| area.signum())
 }
 
+/// Whether the segment `a` to `b` goes into the box grown by `margin` on every side (a distance).
 fn enters_beyond(a: P, b: P, quad: &Quad, margin: f64) -> bool {
     let Some(sign) = winding(quad) else { return false };
     let d = sub(b, a);
@@ -125,6 +136,9 @@ fn lines(a: f64, c: f64, boxes: &[&Quad], span: impl Fn(&Quad) -> (f64, f64)) ->
     kept
 }
 
+/// The shortest clear route of the family: out of each end by a standoff, then three middle legs (across, along, across, or the reverse) on the
+/// ends' own lines, the middle between them, or a standoff past each box and past both ends. The full standoff at both ends is tried first, and a
+/// half one where that finds nothing.
 fn around(b: P, u: Dir, e: P, v: Dir, boxes: &[&Quad]) -> Option<Vec<P>> {
     let half = STANDOFF / 2.0;
     [(STANDOFF, STANDOFF), (half, STANDOFF), (STANDOFF, half), (half, half)]
@@ -132,6 +146,7 @@ fn around(b: P, u: Dir, e: P, v: Dir, boxes: &[&Quad]) -> Option<Vec<P>> {
         .find_map(|(out, back)| shortest(b, u, e, v, boxes, out, back))
 }
 
+#[expect(clippy::cast_precision_loss, reason = "a candidate way has at most seven points, exact in f64")]
 fn shortest(b: P, u: Dir, e: P, v: Dir, boxes: &[&Quad], out: f64, back: f64) -> Option<Vec<P>> {
     let (bs, es) = (step(b, u, out), step(e, v, back));
     let xs = lines(bs.0, es.0, boxes, |q| {
@@ -171,3 +186,5 @@ fn shortest(b: P, u: Dir, e: P, v: Dir, boxes: &[&Quad], out: f64, back: f64) ->
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/route_clear/tests.rs"]
+mod tests;

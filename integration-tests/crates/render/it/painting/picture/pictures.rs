@@ -291,6 +291,7 @@ fn a_bmp_is_read_bottom_up_and_a_huge_one_is_refused_before_its_pixels_are_alloc
 
 #[test]
 fn an_ink_shape_draws_its_fallback_picture_or_nothing_with_a_warning() {
+    // R49.
     let with = foreign("Ink", "image/png", quadrants());
     let pic = draw(&one_page(vec![picture(1.0, 1.0, 2.0, 2.0, with)]));
     assert!(pic.is_red(1.3, 2.7), "its fallback picture");
@@ -348,4 +349,14 @@ fn the_caches_keep_the_parts_of_pictures_alive_and_clearing_them_lets_go() {
         let again = draw_with(&mut renderer, &doc);
         assert!(again.ink_pixels() > 0 || !again.is_white(2.0, 2.0), "{what}: still drawn after the caches were cleared");
     }
+}
+
+#[test]
+fn a_picture_box_whose_corner_overflows_is_dropped_before_it_is_decoded() {
+    let overflow = picture(1.0, 1.0, 2.0, 2.0, foreign("Bitmap", "image/png", quadrants())).cell("ImgOffsetX", "1.7e308").cell("ImgWidth", "1.7e308");
+    let mut renderer = diacraft_render::Renderer::new();
+    let pic = draw_with(&mut renderer, &one_page(vec![overflow]));
+    assert_eq!(pic.ink_pixels(), 0, "nothing is drawn");
+    assert_eq!(renderer.images_decoded(), 0, "nothing is decoded for a placement whose corner is not a number");
+    assert!(pic.r.skipped.is_empty(), "{:?}", pic.r.skipped);
 }

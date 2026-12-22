@@ -11,6 +11,7 @@ use crate::style::Style;
 
 /// The starts of a link that a line may begin with. A circle or a cross is none: there it is the first letter of a node.
 const STARTS: [&str; 7] = ["--", "==", "-.", "~~~", "<--", "<==", "<-."];
+
 /// A link before the nodes it joins are known.
 pub(super) struct Arrow<'a> {
     at: usize,
@@ -20,7 +21,6 @@ pub(super) struct Arrow<'a> {
     end: Option<Mark>,
     label: Option<Written<'a>>,
 }
-
 
 impl<'a> Parser<'a> {
     /// The link after a node, with the blanks and line ends after it. `None` where the statement goes no further.

@@ -4,6 +4,7 @@ use super::*;
 
 #[test]
 fn an_answer_with_no_notes_says_nothing() {
+    for answer in [json!({}), json!({"follow_notes": []}), json!({"follow_notes": [""]}), json!({"follow_notes": "text"}), json!([1]), json!(null)] {
         assert_eq!(words(&answer), None, "{answer}");
     }
 }

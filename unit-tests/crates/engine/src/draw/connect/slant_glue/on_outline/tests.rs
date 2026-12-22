@@ -18,7 +18,7 @@ fn polygon(points: &[P]) -> BezPath {
     path
 }
 
-fn rectangle(((x0, y0), (x1, y1)): Box2) -> Vec<BezPath> {
+pub(super) fn rectangle(((x0, y0), (x1, y1)): Box2) -> Vec<BezPath> {
     vec![polygon(&[(x0, y0), (x1, y0), (x1, y1), (x0, y1)])]
 }
 
@@ -29,16 +29,16 @@ fn diamond(((x0, y0), (x1, y1)): Box2) -> Vec<BezPath> {
 }
 
 /// The triangle of box `b` with its point at the middle of the top side.
-fn triangle(((x0, y0), (x1, y1)): Box2) -> Vec<BezPath> {
+pub(super) fn triangle(((x0, y0), (x1, y1)): Box2) -> Vec<BezPath> {
     vec![polygon(&[(x0, y0), (x1, y0), ((x0 + x1) / 2.0, y1)])]
 }
 
 /// The circle that fills the square box `b`.
-fn circle(((x0, y0), (x1, y1)): Box2) -> Vec<BezPath> {
+pub(super) fn circle(((x0, y0), (x1, y1)): Box2) -> Vec<BezPath> {
     vec![Circle::new(((x0 + x1) / 2.0, (y0 + y1) / 2.0), (x1 - x0) / 2.0).to_path(1.0e-10)]
 }
 
-fn near(got: P, want: P) -> bool {
+pub(super) fn near(got: P, want: P) -> bool {
     (got.0 - want.0).abs() <= 1.0e-6 && (got.1 - want.1).abs() <= 1.0e-6
 }
 
@@ -151,6 +151,7 @@ fn outlines_no_line_of_the_stretch_meets_near_their_sides_leave_the_ends_to_the_
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the comb's tooth index is within MAX_PIECES and exact in f64")]
 fn the_pieces_a_leg_looks_at_are_counted_and_bounded() {
     let (a, b) = (boxed(3.0, 6.0, 2.0, 1.0), boxed(6.0, 6.2, 2.0, 1.0));
     let (pa, pb) = (rectangle(a), diamond(b));
@@ -172,5 +173,4 @@ fn the_pieces_a_leg_looks_at_are_counted_and_bounded() {
     assert_eq!(on_outlines(a, b, [Edge::Box, Edge::Paths(&comb)], &mut work), None);
     assert!(work.pieces <= MAX_TRIED, "{} pieces", work.pieces);
     assert!(work.pieces > MAX_LINES * comb[0].segments().count(), "{} pieces: every line was tried", work.pieces);
-}
 }

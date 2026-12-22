@@ -1,3 +1,7 @@
+//! A path: figures made of lines and cubic curves.
+
+use super::Seg;
+
 /// A path: figures made of lines and cubic curves.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Path {

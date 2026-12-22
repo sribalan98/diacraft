@@ -1,3 +1,9 @@
+//! A record being written: its fields go in with the methods, and dropping it pads it to its size.
+
+/// A record being written: its fields go in with the methods, and dropping it pads it to its size.
+pub(crate) struct Rec<'a> {
+    pub(super) bytes: &'a mut Vec<u8>,
+    pub(super) end: usize,
 }
 
 impl Rec<'_> {
@@ -38,4 +44,3 @@ impl Drop for Rec<'_> {
         self.bytes.resize(self.end, 0);
     }
 }
-

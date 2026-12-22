@@ -2,10 +2,23 @@
 //!
 //! A formula's `Sheet.<id>!` and `<name>!` reach a shape of the same page. `Document::find_shape` walks the whole part for each call,
 //! which is a quadratic bill for a page of many shapes each naming another, so the evaluator keeps an index per part, built the first
+//! time a lookup needs it, with an explicit stack (a part is nested at most [`MAX_SHAPE_DEPTH`](diacraft_doc::MAX_SHAPE_DEPTH) deep, and nothing here recurses).
 //!
 //! A level of shapes (the top of a part, or the members of a group) is listed once for its names and, in the same pass, for the shapes with no name of their own that are
 //! instances of a master: those answer to `<stem>.<ID>`, found in a map of the master's stem and the shape's `ID`.
 
+mod peer_level;
+mod places;
+mod shape_index;
+
+pub(crate) use peer_level::PeerLevel;
+pub(crate) use places::Places;
+pub(crate) use shape_index::ShapeIndex;
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use diacraft_doc::{Master, ShapeList};
 
 /// How many shapes are walked between two charges.
 const CHARGE_EVERY: usize = 1024;

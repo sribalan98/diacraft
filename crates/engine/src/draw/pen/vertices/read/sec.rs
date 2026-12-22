@@ -1,3 +1,7 @@
+//! A `Geometry` section.
+
+use super::vr::Vr;
+use crate::draw::shapeops::CRow;
 
 /// A `Geometry` section.
 #[derive(Clone, Debug, PartialEq)]
@@ -25,4 +29,3 @@ impl Sec {
         self.rows.iter().position(|r| r.ix == row)
     }
 }
-

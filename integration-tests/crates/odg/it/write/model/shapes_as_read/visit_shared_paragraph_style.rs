@@ -1,4 +1,4 @@
-//! GATEDE7D-HELD-PSTYLE, a regression of the guard for held paragraph face names: two paragraphs of one automatic paragraph style come back from a visit through `.diacraft` each
+//! A regression of the guard for held paragraph face names: two paragraphs of one automatic paragraph style come back from a visit through `.diacraft` each
 //! with a paragraph style that carries the text properties the file's style stated (`style:font-name`, `fo:font-size`), **whether the paragraph's text is in a span or bare**. The text properties
 //! of a paragraph style are the style's, and a paragraph that names it is drawn with them: a paragraph whose style lost them is drawn in the default style's face and size.
 //!
@@ -10,9 +10,9 @@ use std::sync::Arc;
 use diacraft_doc::FaceName;
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::flat::Flat;
-use crate::visit_styles::{part, source_of, through_codec, visit};
+use crate::package::flat::Flat;
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{part, source_of, through_codec, visit};
 
 /// Two faces of two families: `Ark` (sans) and `Cove` (serif).
 const FACES: &str = concat!(
@@ -180,7 +180,7 @@ fn written_without(source: &[u8], keep: impl Fn(&FaceName) -> bool) -> Vec<u8> {
     write_with(&doc, None, &WriteOptions { content_unchanged: true, ..WriteOptions::default() }).unwrap().bytes
 }
 
-/// **A face the table lost** (the part declares no face of the name the style names, GATE1622-CROSS-FONTNAME): the paragraph whose text is bare is written with the declared face of the family its text
+/// **A face the table lost** (the part declares no face of the name the style names): the paragraph whose text is bare is written with the declared face of the family its text
 /// is in, and the paragraph whose text is all in a span, which has no text of its own on the style's row, still has the text properties of the style, in either order. A paragraph that asks second
 /// and cannot take the style as it was made is given a style of its own that carries them, and not one that lost them.
 #[test]

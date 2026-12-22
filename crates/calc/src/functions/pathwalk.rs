@@ -1,18 +1,12 @@
-//! Walking a path: the segments a section's rows draw, their lengths, the place a share of
-//! the length along, the direction there, and the place nearest a point.
+//! Walking a path: the segments a section's rows draw, their lengths, the place a share of the length along,
+//! the direction there, and the place nearest a point.
 //!
-//! **What a walk is made of.** The rows of a `Geometry` section, drawn one row at a time by `diacraft_geom::build_row_draws`, become *pieces*:
-//! each piece is a straight line, a quadratic or a cubic Bezier, and belongs to the **segment** (the drawn row, numbered from 1) that made it.
-//! A move, or a spline that does not start where the pen is, is a gap: it has no length and no place. Nothing closes a path.
+//! The rows of a `Geometry` section, drawn one row at a time by `diacraft_geom::build_row_draws`, become *pieces*: each a straight line, a quadratic or a cubic
+//! Bezier, belonging to the **segment** (the drawn row, numbered from 1) that made it. A move, or a spline that does not start where the pen is, is a gap with
+//! no length and no place, and nothing closes a path. `Rounding` cuts the corners between straight pieces by a chord ([`Walk::build`]).
 //!
-//! **`Rounding`.** Under a positive radius `r`, a corner between two straight pieces is cut at each side by `r / tan(a / 2)`, with `a`
-//! the angle between the sides, and the walk crosses from one cut to the other by a straight chord, not the arc a renderer draws. Each cut stops at
-//! half the shorter of the two sides. A corner touching a curve stays sharp and a run's open ends stay sharp; a closed run's closing corner
-//! rounds, and the walk then starts where the first side's cut ends (project rule). The chord belongs to the segment that arrives at the
-//! corner (project rule: nothing settles which of the two segments it is part of).
-//!
-//! **Cost.** Building a walk and finding a nearest place are linear in the pieces; finding the place a length along is a binary search and one
-//! curve inversion. The caller charges the work before it asks (`fn_path.rs`).
+//! **Cost.** Building a walk and finding a nearest place are linear in the pieces; finding the place a length along is a binary search and one curve inversion.
+//! The caller charges the work before it asks (`path.rs`).
 
 use diacraft_geom::kurbo::{
     CubicBez, Line, ParamCurve, ParamCurveArclen, ParamCurveDeriv, ParamCurveExtrema, ParamCurveNearest, PathSeg, Point, QuadBez, Rect, Vec2,
@@ -83,7 +77,10 @@ pub(crate) struct Walk {
 
 impl Walk {
     /// The walk of the rows `draws` drew, with `Rounding` of `rounding` (a value that is not above 0 or not a number rounds nothing). `charge` is
-    /// asked for the steps of the work before it is done, and says no when the budget is spent.
+    /// asked for the steps of the work before it is done, and says no when the budget is spent. Under a positive `r`, a corner between two straight pieces
+    /// is cut at each side by `r / tan(a / 2)`, `a` the angle between the sides, each cut at most half the shorter side, and crossed by a straight chord,
+    /// not the arc a renderer draws. A corner touching a curve and a run's open ends stay sharp. A closed run's closing corner rounds, and the
+    /// walk then starts where the first side's cut ends (project rule); the chord belongs to the segment that arrives at the corner (project rule).
     pub(crate) fn build(draws: &[RowDraw], rounding: f64, mut charge: impl FnMut(usize) -> bool) -> Result<Option<Walk>, Stop> {
         let steps: usize = draws.iter().map(|d| d.steps.len()).sum();
         if !charge(steps) {
@@ -183,7 +180,7 @@ impl Walk {
         1e-12 * self.total.max(1.0)
     }
 
-    /// The piece a length falls in: with `leaving` the one that starts there when two meet, else the one that ends there
+    /// The piece a length falls in: with `leaving` the one that starts there when two meet, else the one that ends there.
     /// Pieces of no length are never chosen. With a `row` only that segment's pieces are, and a length at its end is in
     /// its last piece. `None` for a path of no length.
     fn piece_at(&self, d: f64, leaving: bool, row: Option<u32>) -> Option<&Piece> {
@@ -388,7 +385,5 @@ fn round_run(run: Vec<Raw>, r: f64, scale: f64) -> Vec<Raw> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/calc/src/functions/pathwalk/tests.rs"]
+mod tests;

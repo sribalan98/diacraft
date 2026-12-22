@@ -1,6 +1,10 @@
 //! Works a page out once everything is on it: a page with positions keeps them, and one without has its processes laid out, each area under the one before it, its boundary events put on their
 //! activities, its connectors routed and the page fitted round the drawing.
 
+mod arranged;
+
+pub(super) use arranged::Arranged;
+
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -27,15 +31,6 @@ const MOST_LAID_OUT: usize = 64;
 /// The space between two boundary events of one activity, from middle to middle, in inches.
 const EVENT_PITCH: f64 = 0.5;
 
-pub(super) struct Arranged {
-    /// Why a page was not laid out, or not fitted, in the words of the command that would not.
-    pub(super) refused: Option<String>,
-    /// The connectors that keep a straight first guess, past the most one open routes.
-    pub(super) left_unrouted: u64,
-}
-
-impl Arranged {
-    pub(super) fn add(&mut self, page: Arranged) {
 /// The shapes of one process on a page without positions, as places in the page's list of shapes.
 #[derive(Debug)]
 struct Block {
@@ -316,6 +311,7 @@ fn lay_messages(doc: &mut Document, built: &Built) -> HashSet<u32> {
 }
 
 /// How far from its activity's middle the event at `place` of `count` on it stands.
+#[expect(clippy::cast_precision_loss, reason = "a page holds at most MAX_NODES boundary events, exact in f64")]
 pub(super) fn along_activity(place: usize, count: usize) -> f64 {
     (place as f64 + 1.0 - (count as f64 + 1.0) / 2.0) * EVENT_PITCH
 }

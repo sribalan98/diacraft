@@ -53,6 +53,8 @@ impl Bits {
             self.put(*second, 8);
         }
     }
+}
+
 /// `bytes` as a gzip stream (RFC 1952): an SVGZ when they are an SVG.
 pub fn gzip(bytes: &[u8]) -> Vec<u8> {
     use std::io::Write as _;
@@ -60,8 +62,6 @@ pub fn gzip(bytes: &[u8]) -> Vec<u8> {
     // Writing to a `Vec` does not fail.
     out.write_all(bytes).ok();
     out.finish().unwrap_or_default()
-}
-
 }
 
 /// A lossless WebP of 2 by 2 pixels ([`WEBP_2X2_PIXELS`]), written by hand from RFC 9649: the RIFF header, the `VP8L` chunk, and a bit stream with no

@@ -3,6 +3,11 @@
 //! The drawing is not changed. Pages are written in the drawing's order, background pages too, but a colour page goes back to a colour (`pages.rs`). A page's cells are written layer by layer
 //! (`layers.rs`), each layer's in drawing order, a group's members right after it. Nothing is written when the writer refuses (W-R12).
 
+mod drawing_budgets;
+
+pub use drawing_budgets::DrawingBudgets;
+
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use diacraft_doc::{Connect, Document, Owner, Page, Shape, ShapeRef, ShapeType, SheetRef};
@@ -42,12 +47,6 @@ pub struct DrawioSave {
     pub cells: usize,
 }
 
-/// Every page of `doc` as a draw.io file (M-OUT). The drawing is not changed.
-pub fn save_drawio(doc: &Document, options: &DrawioOptions) -> Result<DrawioSave, Problem> {
-    save_drawio_within(doc, options, &FileLimits::default())
-}
-
-/// [`save_drawio`] with the writer's caps given: for the tests that hold them small.
 /// One cell to write: its shape, its id, its parent's, and the layer the top-level shape it is in is written on.
 struct Entry {
     node: Node,
@@ -60,9 +59,6 @@ struct Entry {
 struct CellIds {
     /// The shapes of each `ID` that have an id.
     taken: HashMap<u32, u32>,
-    /// The id strings made, for the test that holds the cost to a count.
-    #[cfg(test)]
-    built: u64,
 }
 
 type Made = (Vec<diacraft_mxfile::write_file::Layer>, Vec<FileCell>);
@@ -71,27 +67,25 @@ impl CellIds {
     fn take(&mut self, shape: u32) -> String {
         let n = self.taken.entry(shape).or_insert(0);
         *n = n.saturating_add(1);
-        #[cfg(test)]
-        {
-            self.built += 1;
-        }
+        crate::tally::draw::id_made();
         if *n == 1 { format!("s{shape}") } else { format!("s{shape}_{n}") }
     }
 }
 
+/// Every page of `doc` as a draw.io file (M-OUT), within the writer's caps `limits`. The drawing is not changed.
 #[doc(hidden)]
 pub fn save_drawio_within(doc: &Document, options: &DrawioOptions, limits: &FileLimits) -> Result<DrawioSave, Problem> {
     save_drawio_within_budgets(doc, options, limits, DrawingBudgets::default())
 }
 
-/// [`save_drawio_within`] with the drawing's budget of geometry rows given as well: for the tests that hold it small.
-#[doc(hidden)]
-pub fn save_drawio_within_rows(doc: &Document, options: &DrawioOptions, limits: &FileLimits, rows: usize) -> Result<DrawioSave, Problem> {
-    save_drawio_within_budgets(doc, options, limits, DrawingBudgets { geometry: rows, ..DrawingBudgets::default() })
-}
 /// [`save_drawio_within`] written inside a picture of one of its pages (W-R14): the whole drawing in an SVG's `content` or a PNG's text chunk, `picture` being the export of that page.
 #[doc(hidden)]
-pub fn save_drawio_in_picture(doc: &Document, options: &DrawioOptions, limits: &FileLimits, picture: Image<'_>) -> Result<DrawioSave, Problem> {
+pub(crate) fn save_drawio_in_picture(
+    doc: &Document,
+    options: &DrawioOptions,
+    limits: &FileLimits,
+    picture: Image<'_>,
+) -> Result<DrawioSave, Problem> {
     written_drawing(doc, options, limits, DrawingBudgets::default(), Some(picture))
 }
 
@@ -127,7 +121,7 @@ fn written_drawing(
     if written_pages.len() > limits.max_pages {
         return Err(Problem::failed(format!("the drawing has {} pages, and the file holds at most {}", written_pages.len(), limits.max_pages)));
     }
-    let page_ids: data::PageIds = written_pages.iter().map(|p| (p.id, format!("p{}", p.id))).collect();
+    let page_ids = data::page_ids_of(doc, &written_pages);
     let mut written = Written::default();
     let mut pictures = picture::Pictures::new(PICTURE_BYTES);
     // The time is the drawing's own, which a save has just given it and an export has not (W-R2).
@@ -154,12 +148,13 @@ fn written_drawing(
             rows: &rows,
             point_rows: &point_rows,
             data_rows: &data_rows,
+            hidden: RefCell::new(HashMap::new()),
         };
-        let (made, back) = one_page(doc, page, mapper, limits)?;
+        let ((mut layers, page_cells), back) = one_page(doc, page, mapper, limits)?;
         (pictures, written) = back;
         let (background, background_page) = backgrounds(&reader, page, &colours, &page_ids);
-        let page_data = data::page_data(&reader, page.id, &mut written, &data_rows)?;
-        cells = cells.saturating_add(made.1.len());
+        let page_data = data::page_data(&reader, page.id, &mut written, &data_rows, &mut layers)?;
+        cells = cells.saturating_add(page_cells.len());
         file.pages.push(FilePage {
             id: format!("p{}", page.id),
             name: page.name.to_string(),
@@ -169,9 +164,10 @@ fn written_drawing(
             scale: sheet.scale,
             background,
             background_page,
-            data: page_data,
-            layers: made.0,
-            cells: made.1,
+            data: page_data.properties,
+            tags: page_data.tags,
+            layers,
+            cells: page_cells,
         });
     }
     if file.pages.is_empty() {
@@ -203,7 +199,7 @@ fn backgrounds(
     if let Some(colour) = colours.get(&back) {
         return (Some(colour.clone()), None);
     }
-    let link = page_ids.get(&back).map(|id| {
+    let link = page_ids.written.get(&back).map(|id| {
         let sheet: Sheet = pages::sheet(reader, back);
         BackgroundPage { id: id.clone(), width: PX * sheet.width / sheet.scale, height: PX * sheet.height / sheet.scale }
     });
@@ -246,10 +242,30 @@ fn one_page<'d>(
         mapper.written.note("drawio_write_order_changed", || name);
     }
     // The `Connect` rows first: a one-dimensional group that is glued is an edge, whose members are not written.
+    glue_rows(&mut mapper, page);
+    // Every cell and its id first, so that a connector names a shape written after it.
+    let entries = page_entries(&mut mapper, &tops, &places, &mut layers, limits, &page_name)?;
+    let cells = page_cells(&mut mapper, entries)?;
+    Ok(((layers.cells, cells), (mapper.pictures, mapper.written)))
+}
+
+/// Copies the page's `Connect` rows into the mapper's glue.
+fn glue_rows(mapper: &mut Mapper<'_, '_>, page: &Page) {
     for connect in page.connects.iter() {
         mapper.glue.entry(connect.from_sheet).or_default().push(Connect::clone(connect));
     }
-    // Every cell and its id first, so that a connector names a shape written after it.
+}
+
+/// The cells of the page's top-level shapes and their members, in writing order, with their ids.
+fn page_entries<'d>(
+    mapper: &mut Mapper<'_, 'd>,
+    tops: &[(Node, &'d Shape)],
+    places: &[usize],
+    layers: &mut Layers,
+    limits: &FileLimits,
+    page_name: &str,
+) -> Result<Vec<Entry>, Problem> {
+    let reader = mapper.reader;
     let mut entries: Vec<Entry> = Vec::new();
     let mut ids = CellIds::default();
     let mut order: Vec<usize> = (0..tops.len()).collect();
@@ -280,7 +296,7 @@ fn one_page<'d>(
                     mapper.count("drawio_write_layer_merged", shape);
                 }
             }
-            if edge::group_way(&mapper, &node, shape) != Some(edge::GroupWay::Line)
+            if edge::group_way(mapper, &node, shape) != Some(edge::GroupWay::Line)
                 && !parts_are_the_library_shapes(reader, &node.sheet(), shape)
                 && let Some(members) = reader.resolver().effective_members(node.at())
             {
@@ -291,6 +307,11 @@ fn one_page<'d>(
             entries.push(Entry { node, id, parent });
         }
     }
+    Ok(entries)
+}
+
+/// The page's cells, in writing order, with their origins.
+fn page_cells<'d>(mapper: &mut Mapper<'_, 'd>, entries: Vec<Entry>) -> Result<Vec<FileCell>, Problem> {
     // Only the rows of connectors that are written are kept.
     mapper.glue.retain(|from, _| mapper.ids.contains_key(from));
     let mut origins: HashMap<String, (f64, f64)> = HashMap::new();
@@ -303,10 +324,9 @@ fn one_page<'d>(
         }
         cells.push(cell, text_cell);
     }
-    Ok(((layers.cells, cells.finish()), (mapper.pictures, mapper.written)))
+    Ok(cells.finish())
 }
 
 #[cfg(test)]
-mod tests {
-        assert!(ids.built <= 2_000, "{} ids made for 2,000 shapes", ids.built);
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/copy/diagram_copy/save/tests.rs"]
+mod tests;

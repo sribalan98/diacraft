@@ -1,15 +1,20 @@
 //! An outline as an inline stencil that draw.io draws (S-W3): `<shape>` in the shape's box in px, its first drawn figure in
 //! `background` when it is filled, the others in `foreground` each with its paint; and the style value, that XML percent-encoded, deflated raw and written as Base64.
 //!
-//! A stencil is held to the reader's budget (S-R16: [`MAX_STENCIL_BYTES`] of XML and [`MAX_STENCIL_ELEMENTS`] elements), counted while it is written, and to what the reader
+//! A stencil is held to the reader's budget (S-R16: [`MAX_STENCIL_BYTES`] of XML and [`MAX_STENCIL_ELEMENTS`](crate::limits::MAX_STENCIL_ELEMENTS) elements), counted while it is written, and to what the reader
 //! builds of one (`MAX_FIGURES` figures and `MAX_STENCIL_ROWS` rows, counted as it counts them): past them it would draw the stand-in.
 
-use std::fmt::Write as _;
+mod stencil_error;
+mod xml;
+pub use stencil_error::StencilError;
+use xml::Xml;
 
-use crate::limits::{MAX_STENCIL_BYTES, MAX_STENCIL_ELEMENTS};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+use crate::limits::MAX_STENCIL_BYTES;
 use crate::model::{ARC_ROWS, MAX_FIGURES, MAX_STENCIL_ROWS, SIZE_RANGE};
+use crate::write::file::deflate;
 use crate::write::{encode_component, number};
-use crate::write_file::{base64, deflate};
 
 /// One step of a path, in the stencil's px (the box's), y down.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -52,11 +57,6 @@ pub struct Stencil {
     pub parts: Vec<Part>,
 }
 
-struct Xml {
-    text: String,
-    fn add(&mut self, markup: std::fmt::Arguments<'_>, elements: usize) -> Result<(), StencilError> {
-    fn figure(&mut self, figure: &Figure) -> Result<(), StencilError> {
-    fn paint(&mut self, paint: Paint) -> Result<(), StencilError> {
 /// Whether a figure draws anything: a path with a line or a curve after a `move` (the reader draws nothing before the first), or an ellipse with a size.
 fn draws(figure: &Figure) -> bool {
     match figure {
@@ -135,8 +135,9 @@ pub fn stencil_value(stencil: &Stencil) -> Result<String, StencilError> {
     // Percent-encoding makes at most three bytes of each.
     let encoded = encode_component(&xml, MAX_STENCIL_BYTES.saturating_mul(3)).map_err(|_| StencilError::TooLarge)?;
     let packed = deflate(encoded.as_bytes()).ok_or(StencilError::TooLarge)?;
-    Ok(format!("stencil({})", base64(&packed)))
+    Ok(format!("stencil({})", STANDARD.encode(&packed)))
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/mxfile/src/write/stencil/kani_k7.rs"]
 mod kani_k7;

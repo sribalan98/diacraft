@@ -1,20 +1,19 @@
-//! A shape's accessible title and description in the writer: the elements `svg:title` and `svg:desc`, made from the
-//! rows `visAltText` and `visAltDescription` of the shape's `User` section, in the place R48 gives them.
+//! A shape's accessible title and description in the writer: `svg:title` and `svg:desc`,
+//! made from the rows `visAltText` and `visAltDescription` of the shape's `User` section, in the place R48 gives them.
 //!
-//! **A new shape** is written with the elements its texts need ([`element`], and `shapes.rs`'s `put_alt_text`): the shape's **effective** texts, so one that takes them from its master is written
-//! with them (`.odg` has no masters). **A shape of the file** keeps an element as it was while its row is unchanged (the save is no edit); when the row's text changes, the element's
-//! text is replaced; when a row has text and the shape has no element, one is put in the place; when a row becomes empty, the element is taken out ([`Editor::alt_text`]).
-//!
-//! **Where R48 puts them.** On a shape they are its first children: before its event listeners, its glue points and its text (a custom shape's geometry too), title first. On a frame they stand
-//! after the frame's content, its event listeners and its glue points, at the end of the element. With one of the two in the file already, the other goes beside it in the schema's order: a
-//! description after the title, a title before the description. **The element is written as it is made**: the text escaped (`&`, `<`, `>`, and a carriage return as its reference, which a
-//! reader gives back), every space and line break kept, and refused in words when it holds a character XML 1.0 cannot hold.
+//! A new shape is written with the elements of its effective texts ([`element`]; `.odg` has no masters). A shape of the file keeps an element while
+//! its row is unchanged, and has it replaced, put in or taken out as the row changes (`Editor::alt_text`). On a shape the elements are its first
+//! children, title first; on a frame they end the element; one already in the file takes the other beside it in the schema's order. The text is
+//! escaped (`&`, `<`, `>`, a carriage return as its reference), every space and line break kept, and a character XML 1.0 cannot hold is refused in
+//! words.
+mod found;
 
 use diacraft_doc::alt_text::{DESCRIPTION_ROW, TITLE_ROW};
 
-use super::splice::{WORDS_XML_CHAR, has_bad_char};
-use super::{WriteError, WriteWork};
-
+use super::super::super::{WriteError, WriteWork};
+use super::super::{WORDS_XML_CHAR, has_bad_char};
+use crate::write::markup;
+use found::Found;
 
 /// What a save does to the title and the description of a shape of the file: for each, `None` leaves its element as it is, `Some(text)` writes it (an element is replaced or
 /// made) and `Some("")` takes the element out.
@@ -42,10 +41,12 @@ impl AltEdit {
     }
 }
 
+impl super::super::super::elements::frame::Editor<'_, '_> {
     /// Writes the title and the description of a shape of the file (see the module documentation): an element of a text that changed has its content replaced, a text that is now empty
     /// has its element taken out, and a text with no element has one put where the schema puts it. A shape written empty is opened for them.
-    pub(crate) fn alt_text(&mut self, shape: &super::scan::ScanShape, edit: &AltEdit) -> Result<(), WriteError> {
-        let kids: Vec<super::scan::Kid> = (shape.kids.0..shape.kids.1).filter_map(|i| self.kids.get(usize::try_from(i).ok()?).cloned()).collect();
+    pub(crate) fn alt_text(&mut self, shape: &super::super::super::markup::scan::ScanShape, edit: &AltEdit) -> Result<(), WriteError> {
+        let kids: Vec<super::super::super::markup::scan::Kid> =
+            (shape.kids.0..shape.kids.1).filter_map(|i| self.kids.get(usize::try_from(i).ok()?).cloned()).collect();
         let found = Found::of(&kids);
         let made = self.made_alt(shape, edit, &found)?;
         // A shape written empty has no place to put an element in: its tag is opened, with the elements it needs and its end tag.
@@ -71,12 +72,12 @@ impl AltEdit {
 
     /// The `svg:title` and `svg:desc` the edit makes for `shape`, each with whether it is the description: a text that is not empty and has no element (`found`). The edit is checked and
     /// charged.
-    fn made_alt(&mut self, shape: &super::scan::ScanShape, edit: &AltEdit, found: &Found) -> Result<Vec<(bool, String)>, WriteError> {
+    fn made_alt(&mut self, shape: &markup::scan::ScanShape, edit: &AltEdit, found: &Found) -> Result<Vec<(bool, String)>, WriteError> {
         edit.charge(self.work, self.limits)?;
         if [&edit.title, &edit.description].into_iter().flatten().any(|text| has_bad_char(text)) {
             return Err(WriteError::Unsupported(WORDS_XML_CHAR));
         }
-        let pfx = super::emit::Pfx::of(&mut self.scopes, shape.scope, self.work);
+        let pfx = super::super::super::markup::emit::Pfx::of(&mut self.scopes, shape.scope, self.work);
         let declare = svg_declaration(&pfx);
         Ok([(false, &edit.title), (true, &edit.description)]
             .into_iter()
@@ -91,12 +92,12 @@ impl AltEdit {
     }
 
     /// [`alt_text`](Self::alt_text) for a shape written empty whose tag is opened by another edit: the elements, which that edit puts first.
-    pub(crate) fn first_alt(&mut self, shape: &super::scan::ScanShape, edit: &AltEdit) -> Result<String, WriteError> {
+    pub(crate) fn first_alt(&mut self, shape: &super::super::super::markup::scan::ScanShape, edit: &AltEdit) -> Result<String, WriteError> {
         Ok(self.made_alt(shape, edit, &Found::of(&[]))?.into_iter().map(|(_, text)| text).collect())
     }
 
     /// Opens the tag of a shape written empty (`<draw:rect .../>`) round the elements `made`: the end of the tag is `>` and the end tag follows them. Nothing is done for none.
-    pub(super) fn open_with(&mut self, shape: &super::scan::ScanShape, made: &[(bool, String)]) {
+    pub(super) fn open_with(&mut self, shape: &super::super::super::markup::scan::ScanShape, made: &[(bool, String)]) {
         if made.is_empty() {
             return;
         }
@@ -109,11 +110,11 @@ impl AltEdit {
 
     /// Puts the new element `new` of the title (`desc` false) or the description of a shape that has none of that kind: a description after the title that stands, a title before the
     /// description that stands; with neither, a frame's go after its content and a shape's before everything else it holds (title first: the edits at one place keep the order they were made in).
-    fn put_element(&mut self, shape: &super::scan::ScanShape, found: &Found, desc: bool, new: String) {
+    fn put_element(&mut self, shape: &super::super::super::markup::scan::ScanShape, found: &Found, desc: bool, new: String) {
         match (desc, found.title, found.description) {
             (true, Some((_, end, _)), _) => self.splicer.insert(end, new),
             (false, _, Some((lead, _, _))) => self.splicer.insert(lead, new),
-            _ if shape.kind == super::scan::Kind::Frame => self.splicer.insert(shape.close_start, new),
+            _ if shape.kind == super::super::super::markup::scan::Kind::Frame => self.splicer.insert(shape.close_start, new),
             _ => self.splicer.insert_first(shape.open.1, new),
         }
     }
@@ -150,6 +151,7 @@ pub(crate) fn local_of_row(row: &str) -> Option<&'static str> {
         _ => None,
     }
 }
+
 /// The text of the sheet's own row `name` in any form (the value of its `Value` cell; an error is no text): `None` for a sheet with no such row.
 fn own<'a>(sheet: &'a diacraft_doc::Sheet, name: &str) -> Option<&'a str> {
     let section = sheet.section(&diacraft_doc::SectionKey::new(diacraft_doc::alt_text::SECTION, None))?;
@@ -191,7 +193,7 @@ pub(crate) fn without_standard_rows(sections: &[std::sync::Arc<diacraft_doc::Sec
 }
 
 /// ` xmlns:svg1="..."`, the declaration of the writer's `svg` prefix among those it makes for an element put where the shape's scope is in force: empty when the prefix is bound already.
-fn svg_declaration(pfx: &super::emit::Pfx) -> String {
+fn svg_declaration(pfx: &super::super::super::markup::emit::Pfx) -> String {
     let start = format!(" xmlns:{}=\"", pfx.svg);
     let Some(at) = pfx.declare.find(&start) else { return String::new() };
     let rest = pfx.declare.get(at..).unwrap_or_default();
@@ -199,26 +201,6 @@ fn svg_declaration(pfx: &super::emit::Pfx) -> String {
     rest.get(..end).unwrap_or_default().to_owned()
 }
 
-struct Found {
-    title: Option<Place>,
-    description: Option<Place>,
-}
-
-impl Found {
-    fn of(kids: &[super::scan::Kid]) -> Found {
-        use super::scan::Kid;
-    fn of_kind(&self, desc: bool) -> Option<Place> {
-        if desc { self.description } else { self.title }
-    }
-}
-
-impl super::frame::Editor<'_, '_> {
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        computed
-            .cells
-            .insert("Value".into(), diacraft_doc::Cell::with_formula("Prop.Name", Some(diacraft_doc::Value::from_text("x"))).with_unit("STR"));
-        let pfx = |svg: &str, declare: &str| super::super::emit::Pfx {
-}
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/shapes/alt/tests.rs"]
+mod tests;

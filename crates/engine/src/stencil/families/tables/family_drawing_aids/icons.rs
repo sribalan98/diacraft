@@ -1,15 +1,10 @@
-//! **Icon Sets** (S-R7): one shape, several icons. Each set is one master whose shown icon follows its Display Icon row (Data Icon on Filled circles): 0 shows none, 1 to 5
-//! the set's icons. Every icon is a group of paths hidden while the row holds another number (`NoShow`), drawn by DiaCraft (arrows, flags, lights, faces and marks are free figures);
-//! the shape's colour follows the row too.
+//! The Icon Sets stencil: one shape, several icons, the icon shown and the shape's colour following its Display Icon row (Data Icon on Filled
+//! circles).
 //!
-//! * Our rule: Change Icon... opens the row in the Shape Data card (a program writes the row with `shapedata.set`); a data graphic that places a set writes the same row.
-//! * A traffic signal's icons are its lamps: 1 the red lamp, 2 the yellow, 3 the green, 4 all three, and 5 none lit (the fifth was not read: it is ours). The lamps stand
-//!   green, yellow, red from the top of Traffic signal 1; red, green, yellow from the left of Traffic signal 2; and green, red, yellow from the left of Traffic signal 3. Each lamp is a
-//!   member of the group with a colour of its own.
-//! * The colour of each icon, and the kind of mark it is, are as a measurement of the reference's data graphics of 2026-12-11 read them: squares on Boxes and Lights;
-//!   circles on Filled circles, on the first three Faces and on the first, third and fifth Status icons; three circles, a triangle and a diamond on Colored shapes; triangles and a square on
-//!   Directions; arrows on the Trend arrows. The shades are ours, and so is whatever was not read: the fifth colour of Boxes, Filled circles and Lights, the third of Status icons, the second
-//!   of each Trend arrows, the marks of Flags and Ratings and the other marks of the sets above.
+//! Each icon is DiaCraft's own drawing (free figures) whose paths are hidden while the row holds another number (`NoShow`); a traffic
+//! signal's icons are its lamps, members of the group with colours of their own ([`signal`]). The rules are S-R7 with the lamps' order, and the colour and mark of each icon,
+//! restated in `docs/commands/data.md`. Change Icon... opens the
+//! row in the Shape Data card, and a program writes it with `shapedata.set`.
 
 use super::build::{Figure, formula, number};
 use super::looks;

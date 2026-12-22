@@ -1,3 +1,9 @@
+use std::sync::Arc;
+
+use diacraft_doc::{Cell, Document, Shape, ShapeList, Value};
+
+use super::super::tests::{drawing, instance, master, naming};
+use super::Uses;
 
 /// A cell of page `at` of `doc` holding `formula`.
 fn page_cell(doc: &mut Document, at: usize, cell: &str, formula: &str) {
@@ -30,6 +36,9 @@ fn a_name_that_finds_a_master_by_its_universal_name_is_said_and_one_by_its_id_is
     assert!(Uses::scan(&doc).is_named_by_universal_name(1));
     let plain = drawing(vec![master(1, "Dash")], vec![instance(1, 1)]);
     assert!(!Uses::scan(&plain).is_named_by_universal_name(1));
+}
+
+#[test]
 fn a_page_that_names_a_colour_set_uses_it() {
     let mut doc = drawing(vec![master(1, "Palette"), master(2, "Other")], vec![]);
     page_cell(&mut doc, 0, "ColorSchemeIndex", "USE(\"Palette\")+65281");
@@ -56,4 +65,3 @@ fn another_master_that_names_a_master_uses_it_and_a_master_that_names_itself_doe
     assert_eq!(uses.of(1).map(|u| (u.shapes, u.masters)), Some((1, 1)));
     assert_eq!(uses.of(2), None, "a master's own shapes do not use it");
 }
-

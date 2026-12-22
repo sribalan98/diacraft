@@ -24,10 +24,24 @@ fn a_page_is_laid_on_its_sheets_as_printing_lays_it() {
     // 25.5 by 11 inches on upright Letter with no margins: three sheets across, one down.
     let p = plan((25.5, 11.0), (8.5, 11.0), &setup(1.0, false, (1, 1), false, 0.0)).unwrap();
     assert_eq!((p.across, p.down), (3, 1));
+    // Letter on Letter with the root's quarter-inch margins: the page is the paper, so it takes one sheet, at the paper's corner.
+    let p = plan((11.0, 8.5), (11.0, 8.5), &setup(1.0, false, (1, 1), false, 0.25)).unwrap();
+    assert_eq!((p.across, p.down, p.at), (1, 1, (0.0, 0.0)));
+    // A page wider than the paper steps by the paper less both margins: 21.5 inches is two sheets.
+    let p = plan((21.5, 8.5), (11.0, 8.5), &setup(1.0, false, (1, 1), false, 0.25)).unwrap();
+    assert_eq!((p.across, p.down), (2, 1));
+    // Fit to one sheet: the page shrinks to the inside of the margins, and takes one sheet.
     let p = plan((22.0, 17.0), (11.0, 8.5), &setup(1.0, true, (1, 1), true, 0.25)).unwrap();
     assert_eq!((p.across, p.down), (1, 1));
+    assert!((p.scale - 8.0 / 17.0).abs() < 1e-12, "{p:?}");
+    // Half size: a page twice the paper takes one sheet.
     let p = plan((21.0, 16.0), (11.0, 8.5), &setup(0.5, false, (1, 1), false, 0.25)).unwrap();
     assert_eq!((p.across, p.down), (1, 1));
+    // Centred between the paper's edges, not between the margins.
+    let mut uneven = setup(1.0, false, (1, 1), true, 0.25);
+    (uneven.left, uneven.centre_y) = (1.0, false);
+    let p = plan((6.0, 4.0), (8.5, 11.0), &uneven).unwrap();
+    assert_eq!(p.at, (1.25, 0.0));
 }
 
 #[test]

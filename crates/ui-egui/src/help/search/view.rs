@@ -12,11 +12,11 @@ use super::super::candidates::{self, What};
 use super::{How, NOTHING_RECENT, Row, RowKind, RowTarget, box_id, capital, filter, items};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::icons::{self, Base, Icon};
 use crate::ribbon::controls::{ctl_enabled, reason_of};
 use crate::ribbon::spec::Ctl;
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::icons::{self, Base, Icon};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 const ROW_H: f32 = 28.0;
 const LIST_W: f32 = 380.0;

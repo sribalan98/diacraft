@@ -57,6 +57,7 @@ macro_rules! spot {
         ])
     };
 }
+
 /// A path that takes the fill and draws no line: the paper behind a figure that is open at a side.
 const PAPER: PathSpec =
     PathSpec { fill: true, segs: &[to(0.0, 0.0), on(1.0, 0.0), on(1.0, 1.0), on(0.0, 1.0), on(0.0, 0.0)], no_show: Flag::Off, no_line: Flag::On };
@@ -294,7 +295,6 @@ pub(super) static INTERRUPT: [PathSpec; 2] = [line![(0.0, 0.5), (1.0, 0.5)], lin
 
 /// A line with a small square on it.
 pub(super) static EXTERNAL_CONTROL: [PathSpec; 2] = [line![(0.0, 0.5), (1.0, 0.5)], poly![(0.37, 0.2), (0.43, 0.2), (0.43, 0.8), (0.37, 0.8)]];
-
 
 pub(super) static ELLIPSIS: [PathSpec; 3] = [spot!(0.2), spot!(0.5), spot!(0.8)];
 

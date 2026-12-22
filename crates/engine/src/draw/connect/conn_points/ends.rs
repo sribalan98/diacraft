@@ -1,4 +1,4 @@
-//! The two ends of a straight edge as the cells of its rows say them (design §4.1).
+//! The two ends of a straight edge as the cells of its rows say them.
 //!
 //! A new point on a straight edge is written as a share of the box where both ends of the edge are shares, as a plain length where both are plain lengths, and as a formula over
 //! the cells of the two ends otherwise. What each end is comes from the `Geometry` row that drew the edge (its end) and from the row before that set the pen (its start), read

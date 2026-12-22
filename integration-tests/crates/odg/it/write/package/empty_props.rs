@@ -9,7 +9,7 @@ use std::sync::Arc;
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::model_write::blank;
+use crate::write::model::document::model_write::blank;
 
 /// A drawing whose fields are the empty ones an application writes, and some that have text.
 fn drawing() -> diacraft_doc::Document {
@@ -49,12 +49,13 @@ fn a_field_another_program_gave_text_keeps_that_text() {
     // Another program sets the subject in `meta.xml`, leaving the document file as it was.
     let edited = meta.replacen("</office:meta>", "<dc:subject>Set by another program</dc:subject></office:meta>", 1);
     assert_ne!(edited, meta);
-    use crate::zipbuild::{Item, build};
+    use crate::support::zipbuild::{Item, build};
+    use crate::support::{item_deflated, item_stored};
     let items: Vec<Item> = package
         .parts()
         .map(|part| {
             let content: Vec<u8> = if part == "meta.xml" { edited.as_bytes().to_vec() } else { package.part(part).unwrap_or_default().to_vec() };
-            if part == "mimetype" { Item::stored(part, &content) } else { Item::deflated(part, &content) }
+            if part == "mimetype" { item_stored(part, &content) } else { item_deflated(part, &content) }
         })
         .collect();
     let bytes = build(&items);
@@ -62,13 +63,14 @@ fn a_field_another_program_gave_text_keeps_that_text() {
     assert_eq!(back.props.subject.as_deref(), Some("Set by another program"), "what the other program wrote wins");
 }
 
-/// **A refusal of a change of the document's own fields names the field** (the one sentence for all of them hid that 1,404 refusals were a core property written as an empty element and not the
-/// masters the sentence named): its version and a node of the root that no field reads, each said by itself, and each still saying "the document's own fields". A title and a property are
-/// no longer refused: a save into a package writes them in `meta.xml`, and the file reads back with them.
+/// **A refusal of a change of the document's own fields names the field** (with one sentence for all of them, naming the masters, 1,404 refusals of a
+/// core property written as an empty element could not be told from the rest): its version and a node of the root that no field reads, each said by
+/// itself, and each still saying "the document's own fields". A title and a property are not refused: a save into a package writes them in `meta.xml`
+/// And the file reads back with them.
 #[test]
 fn a_refusal_of_a_change_of_the_documents_own_fields_says_which_field() {
-    use crate::write_core::{open, open_bytes, real};
-    let o = open(&crate::drawing::Drawing::a4().page(&crate::write_core::custom("s1", "1cm")));
+    use crate::write::plan::write_core::{open, open_bytes, real};
+    let o = open(&crate::support::drawing::Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm")));
     let words = |doc: &diacraft_doc::Document| match real(doc, &o.bytes, &o.index) {
         Err(diacraft_odg::WriteError::Unsupported(words)) => words.to_owned(),
         Err(other) => panic!("another refusal than the writer's words: {other}"),

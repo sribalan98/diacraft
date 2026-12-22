@@ -1,5 +1,4 @@
-//! Of the review: three hand mutants of the engine that survived every test, each killed by a case that only it
-//! gets wrong. The settings are the spec's "Settings for vectors"; paper inches, y up, 96 screen points to an inch, on a 20 by 20 inch page.
+//! Three hand mutants of the engine, each killed by a case that only it gets wrong. The settings are the spec's "Settings for vectors"; paper inches, y up, 96 screen points to an inch, on a 20 by 20 inch page.
 
 use diacraft_doc::RowKey;
 use diacraft_engine::snap::{Extras, OwnFrame, Query, SnapPage, Subject, Target, Use, bounds_of, frame_of_shapes, own_points, snap_ext};

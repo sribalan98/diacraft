@@ -34,13 +34,20 @@ The boxes of a choice you have not made are greyed.
 | Metric | 1 : 1000 down to 1 : 1, then 10 : 1, 20 : 1 and 50 : 1 | 1 : 1000 |
 | Mechanical Engineering | 1/32 : 1 up to 10 : 1 | 1/32 : 1 |
 
-When you choose Pre-defined scale on a page that has no scale, or a custom one, the boxes show Metric and 1 : 1000, whatever units the page uses. While Pre-defined scale is chosen, the greyed Custom scale boxes show the scale you chose, such as 1 mm on paper = 1 m in the drawing. Cancel keeps the scale the page had, a custom one too.
+When you choose Pre-defined scale on a page that has no scale, or a custom one, the boxes show Metric and 1 : 1000, whatever units the page uses.
+
+While Pre-defined scale is chosen, the greyed Custom scale boxes show the scale you chose, such as 1 mm on paper = 1 m in the drawing. Cancel keeps the scale the page had, a custom one too.
 
 ## Give the page's size in the drawing {#page-size}
 
-Under the scale, **Page size (in measurement units)** shows how big the page is in the drawing: its width and height at the scale, in the units the page measures in. At 1/4" = 1' 0", a page of 8.5 by 11 inches is 34 by 44 feet.
+Under the scale, **Page size (in measurement units)** shows how big the page is in the drawing. It gives the width and height at the scale, in the units the page measures in. At 1/4" = 1' 0", a page of 8.5 by 11 inches is 34 by 44 feet.
 
-To make the page as big as what you draw, type its real size in the two boxes. At 1/4" = 1' 0", typing 144 ft and 96 ft makes a page of 36 by 24 inches on paper; at 1 : 25, typing 7425 mm and 5250 mm makes a page of 297 by 210 mm. A number with no unit is in the units the box shows. The page then has a custom size, which the Page Size tab shows. The boxes are greyed under **No scale (1:1)**. They follow a scale or a size you choose on the other tabs. A length a box cannot read goes back to the page's size when you leave the box.
+To make the page as big as what you draw, type its real size in the two boxes. A number with no unit is in the units the box shows. The page then has a custom size, which the Page Size tab shows.
+
+- At 1/4" = 1' 0", typing 144 ft and 96 ft makes a page of 36 by 24 inches on paper.
+- At 1 : 25, typing 7425 mm and 5250 mm makes a page of 297 by 210 mm.
+
+The boxes are greyed under **No scale (1:1)**. They follow a scale or a size you choose on the other tabs. A length a box cannot read goes back to the page's size when you leave the box.
 
 The preview at the side shows the drawing page on its printer paper ([the preview](topic:page-setup#preview)).
 
@@ -52,4 +59,4 @@ A new scale keeps the page's size on paper. A page of 11 by 8.5 inches stays tha
 
 ## From a program
 
-A program or a script sets a scale with [page.scale](cmd:page.scale), by the id of a listed scale or by two lengths and their units, and reads the page's scale with [page.setup](cmd:page.setup).
+A program or a script sets a scale with [page.scale](cmd:page.scale), by the id of a listed scale or by two lengths and their units. It reads the page's scale with [page.setup](cmd:page.setup).

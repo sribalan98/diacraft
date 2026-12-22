@@ -3,9 +3,13 @@
 //! The text is read as bytes, since every byte of the syntax is ASCII and the encoding of the rest is known only once the graph's `charset` is. Each byte is passed over
 //! once.
 
+mod token;
+
 use crate::error::Refusal;
 use crate::limits::MAX_ID_BYTES;
 use crate::notes::{Notes, class};
+
+pub(crate) use token::Token;
 
 /// Most bytes of each part of a split numeral that its case keeps.
 const CASE_BYTES: usize = 60;
@@ -239,8 +243,10 @@ pub(crate) fn html_length(bytes: &[u8]) -> Option<usize> {
     None
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/dot/src/lex/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/dot/src/lex/kani_proofs.rs"]
+mod kani_proofs;

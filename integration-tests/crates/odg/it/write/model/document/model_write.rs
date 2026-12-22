@@ -1,4 +1,4 @@
-//! The `.odg` model writer at package and document level (`write_with(doc, None, ..)`; the native-format design's §3.4, §4.4, §4.5).
+//! The `.odg` model writer at package and document level (`write_with(doc, None, ..)`).
 //! A drawing that has no file is written from the model alone: its package, `meta.xml`, `settings.xml` and manifest are written from what the
 //! model holds, its `Basic/`, `Scripts/` and object entries as they are, and its pages and shapes by the splice writer's new-shape path.
 //!
@@ -10,8 +10,8 @@ use diacraft_doc::{Cell, CellName, CustomProp, DocProps, Document, Format, Part,
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, SaveNote, Variant, WriteError, WriteOptions, Written, compare_content, read, sniff, write_with};
 
-use crate::write_core::PNG;
-use crate::write_new::{push_shape, rectangle};
+use crate::write::plan::write_core::PNG;
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 /// A4 portrait, in inches, as the engine's pages hold a size.
 const A4: (f64, f64) = (21.0 / 2.54, 29.7 / 2.54);
@@ -207,7 +207,7 @@ fn a_second_model_save_is_no_edit() {
     assert!(diff.same(), "{:?}", diff.shown);
 }
 
-/// The model with every field of the package and the document's own data, written, read again and written again, is the same content (design 4.3): the title, the properties, the fields
+/// The model with every field of the package and the document's own data, written, read again and written again, is the same content: the title, the properties, the fields
 /// of `meta.xml`, `settings.xml`, the manifest's rows, the entries and the containers' markup all come back as they were written.
 #[test]
 fn a_full_model_written_read_again_and_written_again_is_the_same_content() {
@@ -304,7 +304,7 @@ fn the_manifest_meta_and_settings_are_written_from_the_model_and_read_back_equal
     assert!(package.warnings().is_empty(), "{:?}", package.warnings());
 }
 
-/// The generator (design 4.4): with the content as it was read, the generator the model holds is written as it was, and the model's other fields with it; otherwise it is
+/// The generator: with the content as it was read, the generator the model holds is written as it was, and the model's other fields with it; otherwise it is
 /// DiaCraft's, in the place of the model's, and never written twice. A model that holds none is given DiaCraft's.
 #[test]
 fn the_generator_is_the_models_while_the_content_stamp_holds_and_diacraft_s_otherwise() {
@@ -621,18 +621,18 @@ fn odf_data_of_the_document_that_is_not_written_yet_is_said_in_a_note() {
         after.styles.iter().any(|s| &*s.name == "Strong" && &*s.family == "common:text"),
         "the style is in the file: {:?} in {}",
         after.styles.iter().map(|s| (s.family.clone(), s.name.clone())).collect::<Vec<_>>(),
-        crate::write_core::part(&save(&doc, &WriteOptions::default()).unwrap().bytes, "styles.xml")
+        crate::write::plan::write_core::part(&save(&doc, &WriteOptions::default()).unwrap().bytes, "styles.xml")
     );
     // A model with none of it says nothing.
     assert!(save(&blank(1), &WriteOptions::default()).unwrap().notes.iter().all(|n| n.class() != "document_data_unwritten"));
 }
 
-/// The second page of a file holds the markup of its element and is written with its master page (closed the refusal), and a frame of an object is written with the
+/// The second page of a file holds the markup of its element and is written with its master page, and a frame of an object is written with the
 /// element of the object it kept.
 #[test]
 fn a_second_pages_markup_and_an_object_frames_elements_are_written() {
-    use crate::build::{DRAWING, package};
-    use crate::drawing::Drawing;
+    use crate::support::build::{DRAWING, package};
+    use crate::support::drawing::Drawing;
     let model = |drawing: &Drawing| read_back(&package(DRAWING, drawing.files())).0;
     let rect = r#"<draw:rect svg:x="2cm" svg:y="3cm" svg:width="4cm" svg:height="2cm"/>"#;
     // One page of a file: the page the package is made for, so it is written.
@@ -654,7 +654,7 @@ fn a_second_pages_markup_and_an_object_frames_elements_are_written() {
     object.files.push(("ObjectReplacements/Object 1".to_owned(), PNG.to_vec()));
     let written = save(&model(&object), &WriteOptions::default()).expect("written");
     // The model path writes the frame's own markup back, the object's element among it, and says nothing of it.
-    let content = crate::write_core::part(&written.bytes, "content.xml");
+    let content = crate::write::plan::write_core::part(&written.bytes, "content.xml");
     assert!(content.contains("<draw:object ") && content.contains("xlink:href=\"./Object 1\""), "the object's element is written: {content}");
     assert!(written.notes.iter().all(|n| n.class() != "new_shape_unwritten"), "{:?}", written.notes);
 }

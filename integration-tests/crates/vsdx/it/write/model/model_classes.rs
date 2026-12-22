@@ -1,13 +1,13 @@
 //! The model writer's classes: each is a vector built in code from the class's rule and construct, since no sample file crosses.
 //! A class that is content is fixed and pinned here; one that is not is pinned as it is, with the reason beside it. F3, F4 and F7 were pinned as differences the
-//! check counted; makes them the same content, and each now says so (the check's own tests are `canon_implied_rows.rs`).
+//! check counted; the ruling makes them the same content, and each now says so (the check's own tests are `canon_implied_rows.rs`).
 
 use std::sync::Arc;
 
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
 
-use crate::model_writer::{diff, model_write, show, text_of, visit};
 use crate::read_ok;
+use crate::write::model::model_writer::{diff, model_write, show, text_of, visit};
 
 const PAGES: &str = concat!("/vi", "sio", "/pages/pages.xml");
 
@@ -21,6 +21,8 @@ const CT_WINDOWS: &str = concat!("application/vnd.ms-vi", "sio", ".windows+xml")
 const PACKAGE_RELS: &str = "http://schemas.openxmlformats.org/package/2006/relationships";
 const OFFICE_RELS: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 const PNG: [u8; 12] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
+
+const BOX: &str = r#"<Shape ID="1"><Cell N="PinX" V="1"/></Shape>"#;
 
 /// A drawing of one page named `P` whose row in the pages index is `row` (the builder's `ID="1" Name="P" NameU="P"` replaced by it).
 fn with_page_row(row: &str) -> Vec<u8> {
@@ -192,7 +194,7 @@ fn with_absent_properties() -> Vec<u8> {
 fn a_property_part_the_package_names_and_does_not_hold_is_not_made_by_a_save_of_the_drawing_as_it_was_read() {
     let source = with_absent_properties();
     let written = visit("absent properties", &source);
-    let names = crate::model_writer::parts(&written.bytes);
+    let names = crate::write::model::model_writer::parts(&written.bytes);
     for part in ["/docProps/core.xml", "/docProps/app.xml", "/docProps/custom.xml"] {
         assert!(!names.contains_key(part), "{part} was made: {:?}", names.keys().collect::<Vec<_>>());
     }
@@ -204,11 +206,11 @@ fn a_property_part_the_package_names_and_does_not_hold_is_not_made_by_a_save_of_
     // An edited save writes its bookkeeping, and makes the core and app parts for it.
     let (doc, _) = read_ok(&source);
     let edited = model_write(&doc, false);
-    let names = crate::model_writer::parts(&edited.bytes);
+    let names = crate::write::model::model_writer::parts(&edited.bytes);
     assert!(names.contains_key("/docProps/core.xml") && names.contains_key("/docProps/app.xml"), "{:?}", names.keys().collect::<Vec<_>>());
     // The control: a package that names no property part gets none either way.
     let (plain, _) = read_ok(&with_absent_properties_unnamed());
-    let names = crate::model_writer::parts(&model_write(&plain, true).bytes);
+    let names = crate::write::model::model_writer::parts(&model_write(&plain, true).bytes);
     assert!(!names.contains_key("/docProps/core.xml"), "{:?}", names.keys().collect::<Vec<_>>());
 }
 
@@ -256,8 +258,6 @@ fn handmade(shape: &str, more: impl FnOnce(diacraft_testkit::package::Pkg) -> di
     .build()
 }
 
-const BOX: &str = r#"<Shape ID="1"><Cell N="PinX" V="1"/></Shape>"#;
-
 /// The differences of a visit (the package read and written from the model with its bookkeeping kept), as (part, path, kind).
 fn visit_differences(source: &[u8]) -> Vec<(String, String, diacraft_container::canon::Found)> {
     diff(source, &visit_written(source)).shown.into_iter().map(|d| (d.part, d.path, d.found)).collect()
@@ -267,12 +267,12 @@ fn visit_differences(source: &[u8]) -> Vec<(String, String, diacraft_container::
 fn visit_written(source: &[u8]) -> Vec<u8> {
     let (doc, report) = read_ok(source);
     let variant = report.variant.unwrap_or(diacraft_vsdx::Variant { kind: diacraft_vsdx::Kind::Drawing, macro_enabled: false });
-    crate::model_writer::model_write_as(&doc, true, variant).bytes
+    crate::write::model::model_writer::model_write_as(&doc, true, variant).bytes
 }
 
 #[test]
 fn a_property_part_typed_as_the_drawing_is_written_with_its_own_type_and_is_the_same_content() {
-    // Not content (makes it so for the check): the part's role is its relationship's, which the reader reads it by; the type the writer gives a
+    // Not content (the ruling makes it so for the check): the part's role is its relationship's, which the reader reads it by; the type the writer gives a
     // part it makes from fields is the type of what it is, and a file with two parts typed as the drawing names two main parts. The type is rewritten, and the check
     // sees no difference.
     use diacraft_testkit::package::{CT_DRAWING, OD};
@@ -294,7 +294,7 @@ fn a_property_part_typed_as_the_drawing_is_written_with_its_own_type_and_is_the_
 
 #[test]
 fn a_part_with_no_content_type_is_given_one_and_its_bytes_are_kept_and_is_the_same_content() {
-    // Not content (makes it so for the check): every part of a package has a content type (ECMA-376 Part 2, 10.1.2.2), and a part a file left
+    // Not content (the ruling makes it so for the check): every part of a package has a content type (ECMA-376 Part 2, 10.1.2.2), and a part a file left
     // without one is given one. Its bytes are the same, and the check sees no difference.
     let source = handmade(BOX, |p| p.part_without_override("/extra/thing.dat", b"0123"));
     let written = visit_written(&source);
@@ -307,7 +307,7 @@ fn a_part_with_no_content_type_is_given_one_and_its_bytes_are_kept_and_is_the_sa
 
 #[test]
 fn a_row_with_no_ix_is_written_with_the_ix_it_reads_as_and_reads_back_the_same() {
-    // Not content (makes it so for the check): MS-VSDX says an absent `IX` is the count of the rows before it,
+    // Not content (the ruling makes it so for the check): MS-VSDX says an absent `IX` is the count of the rows before it,
     // which is what the reader gives the row and the writer writes; the model holds no trace of the spelling. Pinned: the writer writes the `IX` attributes, the check
     // sees no difference, and the model reads back the same.
     let geometry = r#"<Section N="Geometry" IX="0"><Row T="MoveTo"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="LineTo"><Cell N="X" V="1"/><Cell N="Y" V="0"/></Row></Section>"#;
@@ -331,7 +331,7 @@ fn a_row_with_no_ix_is_written_with_the_ix_it_reads_as_and_reads_back_the_same()
 
 #[test]
 fn a_page_whose_shapes_use_a_master_and_that_has_no_row_to_it_is_given_one_by_every_save_and_is_the_same_content() {
-    // Not content (the concern 5 keeps it so; makes it so for the check): gives a page a relationship to
+    // Not content (concern 5 keeps it so; the ruling makes it so for the check): gives a page a relationship to
     // the part of each master its shapes use, which says what the shapes' `Master` says already; the writer makes a missing one, also in a save of the drawing as it
     // was read, so that a master the writer names anew is reached. Pinned: the writer makes the page's relationships part with the one row, and the check sees no
     // difference.

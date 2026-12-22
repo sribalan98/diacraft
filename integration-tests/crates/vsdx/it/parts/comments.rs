@@ -24,6 +24,7 @@ const SOLUTION: &str = "/visio/solutions/solution1.xml";
 // their numbers, so it fits them in whatever order the part has them.
 const V32_LINK: &str = r#"<link id="4" parent="12"/>"#;
 const V33_THREADS: [(u32, Option<u32>); 4] = [(9, None), (12, Some(9)), (4, Some(9)), (2, None)];
+
 const V32_ENTRIES: [(u32, &str, &str); 4] = [
     (12, "2031-04-01T09:01:00Z", "first"),
     (4, "2031-04-01T09:02:00Z", "answer"),
@@ -32,6 +33,8 @@ const V32_ENTRIES: [(u32, &str, &str); 4] = [
 ];
 
 const V32_STAMP: &str = "035738e129078313";
+
+const BARE_AUTHORS: &str = r#"<AuthorList><AuthorEntry ID="1" Name="Ada"/><AuthorEntry ID="2" Name="Bob" Initials=""/><AuthorEntry ID="3" Name="Cy" Initials="C"/><AuthorEntry ID="4" Initials="D"/></AuthorList><CommentList><CommentEntry AuthorID="1" PageID="1" Date="2031-03-07T20:05:09Z" CommentID="1">plain</CommentEntry></CommentList>"#;
 
 pub(crate) fn comments_xml(body: &str) -> String {
     format!(r#"<Comments xmlns="{NS_2012}" xmlns:r="{NS_R}" ShowCommentTags="0">{body}</Comments>"#)
@@ -437,7 +440,7 @@ fn a_record_that_no_longer_fits_the_part_is_left_out_and_each_anchor_is_one_thre
     let edited = edit_part(&written.bytes, COMMENTS, |text| text.replacen(">one</CommentEntry>", ">changed</CommentEntry>", 1));
     let (back, report) = read_ok(&edited);
     assert_eq!(report.carry.stale, 1, "{:?}", report.carry);
-    // The comments are another program's now: none of the record's links is put on them, and they are read as a file with no record is (ruling Q7).
+    // The comments are another program's now: none of the record's links is put on them, and they are read as a file with no record is.
     assert_eq!(parents(&back), [(1, None), (2, Some(1)), (3, Some(1))]);
 }
 
@@ -647,7 +650,7 @@ fn the_cost_of_reading_comments_is_one_look_at_each_entry() {
 
 #[test]
 fn replies_a_file_cannot_hold_do_not_exist_and_a_chain_of_parents_is_not_a_part_of_the_format() {
-    // A comments part has no parent at all: an attribute that names one is kept as the unknown attribute it is. The thread is the anchor's (ruling Q7), whatever it says: comment 1,
+    // A comments part has no parent at all: an attribute that names one is kept as the unknown attribute it is. The thread is the anchor's, whatever it says: comment 1,
     // which says it answers comment 2, is the first.
     let body = r#"<CommentList><CommentEntry AuthorID="1" PageID="1" Date="d" CommentID="1" ParentID="2">a</CommentEntry><CommentEntry AuthorID="1" PageID="1" Date="d" CommentID="2" ParentID="1">b</CommentEntry></CommentList>"#;
     let (doc, _) = read_ok(&package(Some(&comments_xml(body))));
@@ -677,7 +680,7 @@ fn from_parts_keeps_what_a_reader_gives_it() {
     assert!(read(&package(None), &diacraft_vsdx::Limits::default()).is_ok());
 }
 
-// ------------------------------------------------------------------------------------------------------- the part a save writes (security scan)
+// ------------------------------------------------------------------------------------------------------- the part a save writes
 
 /// A package whose relationship of the type `comments` leads to `target` (a part that is not a comments part).
 fn package_pointing_at(target: &str) -> Vec<u8> {
@@ -727,7 +730,7 @@ fn the_part_a_read_took_is_the_one_a_save_rewrites() {
     assert_eq!(pkg.parts().filter(|p| p.to_ascii_lowercase().contains("comments")).count(), 1, "one comments part");
 }
 
-// ------------------------------------------------------------------------------------------------------- the attributes kept (security scan)
+// ------------------------------------------------------------------------------------------------------- the attributes kept
 
 #[test]
 fn the_unknown_attributes_of_the_comments_are_charged_by_the_read() {
@@ -778,7 +781,7 @@ fn comments_with_a_hundred_thousand_attributes_of_a_kilobyte_are_not_read_into_t
     assert_eq!(work::comment_entries_read(), 0);
 }
 
-// ------------------------------------------------------------------------------------------------------- the part as it was read (the sample-file check of GATE.ea42)
+// ------------------------------------------------------------------------------------------------------- the part as it was read (the sample-file check)
 
 /// The text of the model writer's comments part.
 pub(crate) fn written_part(doc: &Document) -> String {
@@ -791,8 +794,6 @@ fn author_tag(xml: &str, id: u32) -> &str {
     let at = xml.find(&format!("<AuthorEntry ID=\"{id}\"")).unwrap_or_else(|| panic!("no author {id} in {xml}"));
     &xml[at..at + xml[at..].find('>').unwrap()]
 }
-
-const BARE_AUTHORS: &str = r#"<AuthorList><AuthorEntry ID="1" Name="Ada"/><AuthorEntry ID="2" Name="Bob" Initials=""/><AuthorEntry ID="3" Name="Cy" Initials="C"/><AuthorEntry ID="4" Initials="D"/></AuthorList><CommentList><CommentEntry AuthorID="1" PageID="1" Date="2031-03-07T20:05:09Z" CommentID="1">plain</CommentEntry></CommentList>"#;
 
 #[test]
 fn an_author_with_no_initials_is_written_with_none_and_an_empty_initials_only_where_the_file_had_one() {

@@ -1,22 +1,16 @@
 //! Labels: how the text of a node, a link or a subgraph is written, and the text it shows.
 
+mod lines;
 mod markdown;
-
-use std::borrow::Cow;
+mod written;
 
 use diacraft_container::entity::decode_reference;
-use diacraft_container::text::turns_text_round;
 
 use crate::cursor::Cursor;
-use crate::error::Refusal;
-use crate::limits::{MAX_ENTITY_BYTES, MAX_LABEL_CHARS};
-struct Lines {
-    left: usize,
-    is_cut: bool,
-}
-    fn put(&mut self, c: char) {
-    fn trim(&mut self) {
-    fn finish(mut self) -> String {
+use crate::limits::MAX_ENTITY_BYTES;
+
+use lines::Lines;
+pub(crate) use written::Written;
 
 /// An entity code: the character it is, `None` for a name that is not read, and how many bytes it is long.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +34,16 @@ fn entity(raw: &str, at: usize) -> Option<Entity> {
     Some(Entity { shown, length: body.saturating_add(2) })
 }
 
+/// Takes from `cursor` the text up to the first character that `is_end` holds for and that is in no entity code: the `;` of a code ends no statement.
+pub(crate) fn take_text<'a>(cursor: &mut Cursor<'a>, is_end: impl Fn(char) -> bool) -> &'a str {
+    let raw = cursor.rest();
+    let mut at = 0_usize;
+    while let Some(next) = raw.get(at..).and_then(|rest| rest.chars().next()).filter(|next| !is_end(*next)) {
+        at = at.saturating_add(entity(raw, at).map_or(next.len_utf8(), |code| code.length));
+    }
+    cursor.take(at)
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/mermaid/src/label/tests.rs"]
 mod tests;

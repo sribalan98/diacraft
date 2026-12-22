@@ -1,6 +1,50 @@
+//! The folders automation may read and write: `diacraft-cli mcp` and `diacraft --control` with `--automation-read-root` and `--automation-write-root`
+//! keep the files an agent's commands reach to the folders the person granted ([`AutomationRoots`]). The rules and their words are `docs/mcp.md`
+//! "Keeping files to the folders you grant"; what they leave open is in `docs/gaps.md` (A2, A5, A7, A8).
+//!
+//! **Every file a command names goes through this module**: each function of `crate::file` asks [`allow`] (a write [`allow_entry`]) before it looks
+//! at the path, and reads or writes the real path it is given; a read looks at the handle it opened ([`verify_opened`]). A path is resolved before it
+//! is compared with the roots, by whole components; a hostile one costs a bounded walk ([`MOST_PATH_BYTES`], [`MOST_COMPONENTS`], `probes_made`);
+//! and automation is refused a network or device path before the file system is asked anything. A refusal names the rule and the flag, never the path
+//! ([`Refusal::words`]). **Automation** is a program's work, marked on a thread by [`confine_automation`] and in the whole process by
+//! [`confine_process`], except inside [`unconfined`]; a thread handed work carries the mark ([`ScopeHandle`]).
+
+mod request;
+
+mod access;
+mod automation_roots;
+mod network_path;
+mod refusal;
+mod restore;
+mod scope_handle;
+
+pub use scope_handle::ScopeHandle;
+
+pub use automation_roots::{AutomationRoots, MOST_COMPONENTS, MOST_PATH_BYTES, MOST_ROOTS};
+
+pub use refusal::Refusal;
+
+pub use access::Access;
 
 pub use request::{READ_ENV, READ_FLAG, RootRequest, WRITE_ENV, WRITE_FLAG};
 
+use automation_roots::same_component_with;
+use restore::Restore;
+use std::cell::{Cell, RefCell};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+
+use network_path::{Prefix, network_or_device};
+
+thread_local! {
+    /// This thread's scope; `None`: the process's ([`confine_process`]).
+    static SCOPE: RefCell<Option<Scope>> = const { RefCell::new(None) };
+    /// The calls to the file system `resolve` has made on this thread (`probes_made`).
+    static PROBES: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Set for a process that is all automation: the roots in force in every thread outside [`confine_automation`] and [`unconfined`], if any.
+static PROCESS: OnceLock<Option<Arc<AutomationRoots>>> = OnceLock::new();
 
 /// One folder that is granted: the real folder, and its name as it was given, made absolute.
 #[derive(Debug)]
@@ -11,6 +55,15 @@ struct Root {
     given: PathBuf,
     /// `resolved` without Windows' `\\?\` prefix, for people.
     shown: String,
+}
+
+/// Whose work a thread does ([`confine_automation`], [`unconfined`]).
+#[derive(Clone, Debug)]
+enum Scope {
+    /// A program's, with the roots that keep it, if any were given.
+    Automation(Option<Arc<AutomationRoots>>),
+    /// The person's.
+    Unconfined,
 }
 
 impl Root {
@@ -25,6 +78,19 @@ impl Root {
         let shown = plain(&resolved).to_string_lossy().into_owned();
         Ok(Root { resolved, given, shown })
     }
+
+    /// Whether this root lies on `share`: its real path or its given path names the same server and share.
+    fn lies_on(&self, share: Prefix<'_>) -> bool {
+        [&self.resolved, &self.given].into_iter().any(|path| {
+            let text = path.to_string_lossy();
+            network_or_device(&text).is_some_and(|prefix| prefix.same_share(share))
+        })
+    }
+}
+
+/// Marks the whole process as automation, for good, with `roots` in force when they are given. `false` when it was marked already (it stays as it was).
+pub fn confine_process(roots: Option<Arc<AutomationRoots>>) -> bool {
+    PROCESS.set(roots).is_ok()
 }
 
 fn with_scope<T>(scope: Option<Scope>, f: impl FnOnce() -> T) -> T {
@@ -32,22 +98,73 @@ fn with_scope<T>(scope: Option<Scope>, f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// Runs `f` as automation on this thread, with `roots` in force when they are given (`None`: the roots already in force, or none). A network or device path is refused then,
+/// unless a root lies on that share.
+pub fn confine_automation<T>(roots: Option<&Arc<AutomationRoots>>, f: impl FnOnce() -> T) -> T {
+    with_scope(Some(Scope::Automation(roots.cloned().or_else(current))), f)
+}
+
+/// Runs `f` as the person's work, with no roots in force on this thread: what the person at the keyboard does, and the window's own work with the paths it holds (the stencils it opened).
 pub fn unconfined<T>(f: impl FnOnce() -> T) -> T {
     with_scope(Some(Scope::Unconfined), f)
 }
 
 /// The roots in force on this thread, if any.
 pub fn current() -> Option<Arc<AutomationRoots>> {
+    SCOPE.with(|s| match &*s.borrow() {
+        Some(Scope::Automation(roots)) => roots.clone(),
+        Some(Scope::Unconfined) => None,
+        None => PROCESS.get().cloned().flatten(),
+    })
+}
+
+/// Whether this thread does a program's work.
+fn is_automation() -> bool {
+    SCOPE.with(|s| match &*s.borrow() {
+        Some(Scope::Automation(_)) => true,
+        Some(Scope::Unconfined) => false,
+        None => PROCESS.get().is_some(),
+    })
+}
+
+/// The path to use for `access` to `path`: the real path, inside a root, when roots are in force; `path` as it is when none are, unless
+/// automation asks for a share or the device space, which is refused before the file system is asked.
 pub fn allow(path: &Path, access: Access) -> Result<PathBuf, Refusal> {
     match current() {
         Some(roots) => roots.check(path, access),
+        None => without_roots(path, access),
     }
 }
 
 /// The path to write the file at `path` by: [`allow`] with the file's name kept apart from the real path of its folder, so that **a link standing at the name is refused** and
+/// never written through (see [`AutomationRoots::check_entry`]); `path` as it is when no roots are in force, except what [`allow`] refuses automation.
 pub fn allow_entry(path: &Path, access: Access) -> Result<PathBuf, Refusal> {
     match current() {
         Some(roots) => roots.check_entry(path, access),
+        None => without_roots(path, access),
+    }
+}
+
+/// A path judged with no roots in force: automation is refused a network or device path, and any other path is passed on as it is.
+fn without_roots(path: &Path, access: Access) -> Result<PathBuf, Refusal> {
+    refuse_unreached(path, access)?;
+    Ok(path.to_path_buf())
+}
+
+/// Refuses a network or device path that this thread's work may not reach, before any look at it: what [`allow`] does first, for a caller that looks at a path by
+/// other means (a `canonicalize`) before it reads or writes it. Every other path passes, roots or not.
+pub(crate) fn refuse_unreached(path: &Path, access: Access) -> Result<(), Refusal> {
+    match current() {
+        Some(roots) if barred(path, roots.of(access)) => Err(Refusal::Outside(access)),
+        None if is_automation() && barred(path, &[]) => Err(Refusal::Network(access)),
+        _ => Ok(()),
+    }
+}
+
+/// Whether `path` is a network share or a device path that none of `roots` lies on.
+fn barred(path: &Path, roots: &[Root]) -> bool {
+    let text = path.to_string_lossy();
+    network_or_device(&text).is_some_and(|prefix| !roots.iter().any(|r| r.lies_on(prefix)))
 }
 
 /// Looks at what `file` opened, when roots are in force: `checked` is the real path [`allow`] gave, and the file opened at it must be a file inside a root of the kind. A link put
@@ -122,3 +239,10 @@ fn plain(path: &Path) -> PathBuf {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/engine/src/io/disk/file_access/seams.rs"]
+pub mod seams;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/disk/file_access/tests.rs"]
+mod tests;

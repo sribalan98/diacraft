@@ -1,27 +1,22 @@
-//! Doubling and halving connection points in the window (a DiaCraft extra beyond the reference app: owner, 2026-11-26): **Ctrl+Alt+K doubles** the connection points of the edge under the
-//! pointer, or of every edge of the shapes selected when the pointer is on none, and **Ctrl+Alt+Shift+K halves** them (Command+Option+K and Shift+Command+Option+K on a Mac). The Connection Points
-//! submenu of a shape's right-click menu acts on the edge at the click, the menu of Home, Tools, Connection Point on every edge, and each row is greyed when it would do nothing
-//! (design §10).
+//! Doubling and halving connection points in the window (a DiaCraft extra beyond the reference app): **Ctrl+Alt+K doubles** the connection
+//! points of the edge under the pointer, or of every edge of the shapes selected, and **Ctrl+Alt+Shift+K halves** them.
 //!
-//! **The window decides nothing from geometry of its own.** It reads what the engine says of the shapes selected, the answer of `shape.connection_edges` (`draw::conn_points::query_edges`, read from the
-//! `&Session` as `operations.rs` reads `check_shape_ops`: the rows are drawn from a `&self`), keeps it for the drawing's generation and revision, the page, the shapes selected and the minimum distance
-//! ([`PointsView`]), and **asks again only when one of them changes, never for a frame**; and it acts through the engine's `shape.connection_points`, with `id` and `edge` for the edge it picked or `ids` for
-//! every edge. What it does itself is pick the edge nearest the pointer from the `path` the engine gave (at most 32 places along each edge), within five screen points as inches at the zoom
-//! (`HIT_REACH`), the same pick the engine makes for a program's `at` and `reach`.
-//!
-//! **Who is the target** (`window.connectionPointsDo`'s `target`): the keys' is **the pointer** (the edge under it, else every edge of the shapes selected), the right-click rows' **the menu**
-//! (the edge at the click that opened it, else every edge), the ribbon's **all** (every edge, whatever is under the pointer).
-//!
-//! **Enabled**: Double is on when the target holds an edge with room under the minimum distance (`adds` above 0) whose shape the doubling fits (the cap of 256 points), and for every edge when
-//! some shape selected can double; Halve is on when the target edge has a point a doubling made (`newest`), and for every edge when some shape selected has one. **Past the window's caps** (more than
-//! [`MAX_WINDOW_SHAPES`] shapes selected, more than [`MAX_WINDOW_EDGES`] edges in the answer, a shape with more edges than the answer lists, or a question the engine refused) **both are left on** and the
-//! engine's words say what it did. A key that is off does nothing, **and still takes its press**: egui lets an extra Alt or Shift match a shortcut (`Ctrl+Alt+Shift+K` was Small Caps too, through
-//! `Ctrl+Shift+K`), and a press that typed a character (AltGr+K is ł on a Czech, Hungarian or Slovak layout) is taken out of the frame before any shortcut runs, and is the text's (`shortcuts::let_typed_text_win`).
-//!
-//! **The minimum distance** is one of the person's settings, in paper inches (`window.connectionMinGap`, File, Options, Advanced; `InterfacePrefs::connection_min_gap`), behind
-//! [`DiacraftApp::connection_min_gap`] and `set_connection_min_gap`, the two places that read and write it: it is saved and read by the next window, and a window with no settings holds it until it closes.
+//! The rules are `docs/commands/draw.md`, "Connection points: double and halve",
+//! **The window decides nothing from geometry of its
+//! own**: it reads `shape.connection_edges` (`draw::conn_points::query_edges`, from the `&Session`, since the rows are drawn from a `&self`),
+//! keeps the answer (`PointsView`) and asks again only when the drawing, the page, the selection or the minimum distance changes, never for
+//! a frame; it acts through `shape.connection_points`. Its own part is the pick of the edge nearest the pointer within `HIT_REACH`, the pick
+//! the engine makes for a program's `at` and `reach`. The minimum distance is the person's setting ([`DiacraftApp::connection_min_gap`] and
+//! `set_connection_min_gap`, the two places that read and write it), saved for the next window.
 
-use std::cell::RefCell;
+mod act;
+mod aim;
+mod points_view;
+
+pub(crate) use points_view::PointsView;
+
+pub(crate) use act::Act;
+pub(crate) use aim::Aim;
 use std::sync::Arc;
 
 use diacraft_engine::doc::Document;
@@ -32,18 +27,19 @@ use diacraft_engine::{EngineError, Result, shown};
 use diacraft_units::Unit;
 use serde_json::{Map, Value, json};
 
-use super::HIT_REACH;
-use super::geom::{P, distance_to_segment};
 use crate::app::DiacraftApp;
-use crate::format::SELECTION_ELSEWHERE;
-use crate::measure::length_text;
+use crate::commands::{bad, number};
+use crate::edit::HIT_REACH;
+use crate::edit::geom::{P, distance_to_segment};
+use crate::features::format::SELECTION_ELSEWHERE;
+use crate::panes::measure::length_text;
 
 /// The window command the keys, the right-click rows and the ribbon's rows run.
 pub(crate) const COMMAND: &str = "window.connectionPointsDo";
 
-/// The most shapes the window reads edges of, and the most edges in one answer it keeps (design §9): past either the rows stay on and the engine's words say what happened.
+/// The most shapes the window reads edges of, and the most edges in one answer it keeps: past either the rows stay on and the engine's words say what happened.
 pub const MAX_WINDOW_SHAPES: usize = 256;
-pub const MAX_WINDOW_EDGES: usize = 16_384;
+pub(crate) const MAX_WINDOW_EDGES: usize = 16_384;
 
 /// Two edges as near as this are as near as each other: the earlier wins, as the engine's pick has it.
 const TIE: f64 = 1.0e-12;
@@ -51,14 +47,6 @@ const TIE: f64 = 1.0e-12;
 /// The words of a halving of an edge that has no point a doubling made (the engine's own).
 const NOTHING_TO_HALVE: &str = "nothing to halve: the edge has no points a doubling made";
 
-    const fn past(self) -> &'static str {
-        match self {
-            Act::Double => "doubled",
-            Act::Halve => "halved",
-        }
-    }
-}
-    fn from_word(word: &str) -> Option<Aim> {
 /// The edges a call changes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Target {
@@ -79,9 +67,6 @@ pub(crate) enum Facts {
     Read(Vec<ShapeEdges>),
 }
 
-pub struct PointsView {
-    unread: Arc<Facts>,
-    fn facts(&self, key: Key, ids: &[u32], read: impl FnOnce() -> Facts) -> Arc<Facts> {
 impl DiacraftApp {
     /// The least distance between the points a doubling makes, in paper inches (the setting of File, Options, Advanced). **The one place the window reads it**: the person's setting
     /// ([`InterfacePrefs::connection_min_gap`](crate::prefs_host::InterfacePrefs)), and in a window with no settings the one the window holds.
@@ -109,13 +94,12 @@ impl DiacraftApp {
 
     /// `window.connectionMinGap`.
     pub(crate) fn connection_min_gap_command(&mut self, p: &Map<String, Value>) -> Result<()> {
-        match p.get("inches").and_then(Value::as_f64) {
-            Some(inches) => self.set_connection_min_gap(inches),
-            None => Err(EngineError::BadParams {
+        let wrong = || EngineError::BadParams {
             cmd: "window.connectionMinGap".to_owned(),
             msg: format!("`inches` must be a number of paper inches {}", min_gap_range()),
-            }),
-        }
+        };
+        let inches = number("window.connectionMinGap", p, "inches").map_err(|_| wrong())?.ok_or_else(wrong)?;
+        self.set_connection_min_gap(inches)
     }
 
     /// What the engine says of the shapes selected: the facts kept for this drawing, revision, page, selection and minimum, or one read now (once). `Err` says in words why there is nothing to ask about.
@@ -183,7 +167,6 @@ impl DiacraftApp {
         self.connection_verdict(act, word("target").and_then(Aim::from_word).unwrap_or(Aim::Pointer))
     }
 
-
     /// `window.connectionPointsDo`: the engine's `shape.connection_points` on the edge `aim` means, or on every edge of the shapes selected.
     pub(crate) fn connection_points_window_command(&mut self, p: &Map<String, Value>) -> Result<()> {
         let (act, aim) = request_of(p)?;
@@ -202,7 +185,7 @@ impl DiacraftApp {
             }
             Target::Every | Target::Near { .. } => {
                 if ids.len() > MAX_SHAPES_PER_CALL {
-                    return Err(bad(format!("at most {MAX_SHAPES_PER_CALL} shapes may be changed in one call: {} are selected", ids.len())));
+                    return Err(bad(COMMAND, format!("at most {MAX_SHAPES_PER_CALL} shapes may be changed in one call: {} are selected", ids.len())));
                 }
                 set("ids", json!(ids));
                 if let Target::Near { at, reach } = target {
@@ -214,9 +197,6 @@ impl DiacraftApp {
         let answer = self.execute("shape.connection_points", &params)?;
         self.ui.points_note = Some(notice_of(act, &answer));
         Ok(())
-    }
-}
-
     }
 }
 
@@ -343,7 +323,7 @@ fn edge_distance(edge: &EdgeInfo, at: P, reach: f64) -> Option<f64> {
         best = best.min(distance_to_segment(at, *last, *first));
     }
     if let [only] = edge.path.as_slice() {
-        best = best.min(super::geom::distance(at, *only));
+        best = best.min(crate::edit::geom::distance(at, *only));
     }
     (best <= reach).then_some(best)
 }
@@ -366,37 +346,36 @@ pub(crate) fn nearest_edge(shapes: &[ShapeEdges], at: P, reach: f64) -> Option<(
     best.map(|(_, shape, edge)| (shape, edge))
 }
 
-fn bad(msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: COMMAND.to_owned(), msg: msg.into() }
-}
-
 /// `action` and `target` of a call of `window.connectionPointsDo`.
 fn request_of(p: &Map<String, Value>) -> Result<(Act, Aim)> {
     let word = match p.get("action") {
-        None | Some(Value::Null) => return Err(bad("missing `action`: double or halve")),
+        None | Some(Value::Null) => return Err(bad(COMMAND, "missing `action`: double or halve")),
         Some(Value::String(word)) => word.as_str(),
-        Some(_) => return Err(bad("`action` must be text: double or halve")),
+        Some(_) => return Err(bad(COMMAND, "`action` must be text: double or halve")),
     };
     let act = match Act::from_word(word) {
         Some(act) => act,
-        None if word == "set_count" => return Err(bad("set_count was dropped: double or halve")),
-        None => return Err(bad(format!("`action` must be `double` or `halve`, not `{}`", shown(word, 32)))),
+        None if word == "set_count" => return Err(bad(COMMAND, "set_count was dropped: double or halve")),
+        None => return Err(bad(COMMAND, format!("`action` must be `double` or `halve`, not `{}`", shown(word, 32)))),
     };
     let aim = match p.get("target") {
         None | Some(Value::Null) => Aim::Pointer,
         Some(Value::String(word)) => Aim::from_word(word).ok_or_else(|| {
-            bad(format!(
+            bad(
+                COMMAND,
+                format!(
                     "`target` must be `pointer` (the edge under the pointer), `all` (every edge) or `menu` (the edge at the right click), not `{}`",
                     shown(word, 32)
-            ))
+                ),
+            )
         })?,
-        Some(_) => return Err(bad("`target` must be text: pointer, all or menu")),
+        Some(_) => return Err(bad(COMMAND, "`target` must be text: pointer, all or menu")),
     };
     Ok((act, aim))
 }
 
 /// The words of the status bar for what a call did: "Connection points doubled on 1 edge of shape 3 (1 to 3)", the points of the shape in all when it was several edges, and a shape the engine left as it was.
-/// The numbers are joined by a word ("1 to 3"), as the notice has always said them, where the design's example has an arrow; the window's faces draw U+2192, so the word is the notice's own wording and not a gap in the faces.
+/// The numbers are joined by a word ("1 to 3"), as the notice has always said them, where an arrow could be; the window's faces draw U+2192, so the word is the notice's own wording and not a gap in the faces.
 fn notice_of(act: Act, answer: &Value) -> String {
     let shapes = answer["shapes"].as_array().map_or(&[][..], Vec::as_slice);
     let count = |v: &Value| v.as_array().map_or(0, Vec::len);
@@ -451,11 +430,9 @@ fn notice_of(act: Act, answer: &Value) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use diacraft_engine::draw::conn_points::DEFAULT_MIN_GAP;
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/connectors/conn_edges/tests.rs"]
+mod tests;
 
-    use super::*;
-
-    fn edge(number: u32, kind: EdgeKind, path: &[(f64, f64)], adds: u32, newest: Option<u8>) -> EdgeInfo {
-    fn shape(id: u32, edges: Vec<EdgeInfo>) -> ShapeEdges {
-}
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/connectors/conn_edges/seams.rs"]
+mod seams;

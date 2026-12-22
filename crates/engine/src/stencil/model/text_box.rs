@@ -1,10 +1,23 @@
+//! The shape the Text tool makes: a box of text on the page with no master (`docs/commands/text.md` for a vertical
+//! one).
+//!
+//! No specification gives a text box's cells, so they are DiaCraft's own, taken from what files hold: a page shape with no master is common, nameless
+//! and carries its style links. The box links to the root
+//! style, so its text is the root's. It has the pose cells of a shape made from a master and the seven text-block cells a public page prints
+//! One rectangle `Geometry` with `FillPattern` and `LinePattern` 0 of its own lets it take a fill and a line
+//! (`shape.format`). A vertical box holds `TextDirection` 1; its default size and
+//! click offset are the reference's.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, Links, Section, Shape, ShapeType, Sheet, Text, TextPart};
 
+use crate::stencil::{MasterSpec, More, Outline, SIDES, flagged_section, geometry, length, length_formula, plain, put};
 
 /// The width of a text box made without a size, in inches.
+const TEXT_BOX_WIDTH: f64 = 1.0;
+/// The height of a text box made without a size, in inches.
+pub(crate) const TEXT_BOX_HEIGHT: f64 = 0.25;
 
 /// The size of a vertical text box made without one, (width, height) in inches (what one click with the reference's tool made).
 const VERTICAL_TEXT_BOX_SIZE: (f64, f64) = (0.3194, 2.1111);
@@ -40,6 +53,7 @@ pub(crate) fn text_transform_cells(width: f64, height: f64) -> [(&'static str, C
 }
 
 /// The `Geometry` section of a text box: the rectangle that fills the box, as the Rectangle master draws it.
+pub(in crate::stencil) fn rectangle(width: f64, height: f64) -> Section {
     let spec = MasterSpec {
         identity: (0, 0),
         id: "text_box",
@@ -55,6 +69,8 @@ pub(crate) fn text_transform_cells(width: f64, height: f64) -> [(&'static str, C
 }
 
 /// The `Connection` section of a text box: the four middles of the sides.
+pub(in crate::stencil) fn sides(width: f64, height: f64) -> Section {
+    crate::stencil::connections(&MasterSpec {
         identity: (0, 0),
         id: "text_box",
         name: "Text Box",
@@ -93,3 +109,4 @@ pub(crate) fn text_box_shape(id: u32, (x, y): (f64, f64), (width, height): (f64,
     sheet.sections.push(Arc::new(sides(width, height)));
     let text = (!text.is_empty()).then(|| Arc::new(Text { parts: vec![TextPart::Chars(Arc::from(text))], ..Default::default() }));
     Shape { kind: ShapeType::Shape, sheet: Arc::new(sheet), text, ..Shape::new(id) }
+}

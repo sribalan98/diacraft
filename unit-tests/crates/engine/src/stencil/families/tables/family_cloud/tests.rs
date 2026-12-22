@@ -1,6 +1,5 @@
 //! The generic cloud family inside: every master's glyph and its credit, the import keys and what they reach, the names, the forms
-//! and the builds. The specs' own numbers are checked through the commands in `tests/it/cloud_stencils.rs`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! and the builds. The specs' own numbers are checked through the commands in `integration-tests/crates/engine/it/stencil/families/cloud_stencils.rs`.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -8,10 +7,10 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellAddr, Document, Lookup, Master, RowKey, Sheet, TextPart};
 
 use super::build::{Form, badge_lines, form_of, glyph_rows, lines_of, runs, tile_rows};
-use super::import::{rows, target_of};
 use super::{BLUE, HUES, STENCILS, glyph_of, hue_of, keywords};
 use crate::iconset::IconSeg;
 use crate::stencil::catalogue::{current, simple};
+use crate::stencil::cloud_import::{probes::target_of, rows};
 use crate::stencil::{
     MAX_ROWS, MasterSpec, Units, all_masters, builtin_of_master, builtin_stencil, ensure_master_in, find_master, stencil_of_imported,
 };
@@ -62,7 +61,7 @@ fn the_family_holds_743_masters_in_18_stencils_each_with_its_glyph_in_words_and_
 
 #[test]
 fn every_tabler_outline_the_family_draws_has_its_credit_row() {
-    let credits = include_str!("../../../../../ATTRIBUTION.md");
+    let credits = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../ATTRIBUTION.md"));
     for m in every() {
         let stem = glyph_of(m).unwrap().icon.id.trim_start_matches("tabler.");
         let row = format!("| `assets/icons/tabler/outline/{stem}.svg` | Paweł Kuna (Tabler Icons) |");

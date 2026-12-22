@@ -1,15 +1,15 @@
 //! What the format commands do in a count of steps, for the sizes a hostile file can reach. These are crate-internal tests
-//! because the counts (`counts`) are of the module's own work: a count is a bound that does not move with the speed or the load of the machine, which
-//! the timed tests of `tests/it/format_scale.rs` do.
+//! because the counts (`tally::core`) are of the module's own work: a count is a bound that does not move with the speed or the load of the machine, which
+//! the timed tests of `integration-tests/crates/engine/it/formatting/format_scale.rs` do.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, Document, Owner, RowKey, SectionKey, Shape, ShapeList, Sheet, Text, TextPart, Value};
 
-use super::counts;
 use super::quick::{QuickStyle, format_quick_style};
 use super::{Mixed, RangeLook, TextFormat, format_text, look_of_range, tab_targets, targets, targets_reached};
-use crate::draw::{NODES_WALKED, page_mut};
+use crate::draw::page_mut;
+use crate::tally::core;
 use crate::theme::{Base, Choice, follow_work, reset_follow_work};
 
 const TWELVE: &str = "0.1666666666666667";
@@ -55,14 +55,15 @@ fn rows_of(doc: &Document) -> Vec<u32> {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test's rows are a few thousand, below u32")]
 fn the_rows_a_split_leaves_behind_are_taken_out_in_one_pass_over_the_section() {
     // 3,000 rows named far above the rest: a split in the first run numbers the rows again from 0, so all of the old rows are left behind, and each
     // pass over the section would copy its rows. One pass takes them all.
     let n = 3_000;
     let mut doc = doc_with(text_with_far_rows(40_000, n), std::iter::once(0).chain(40_000..40_000 + n), None);
-    counts::reset();
+    core::reset();
     format_text(&mut doc, 1, &[1], Some((1, 2)), &bold()).unwrap();
-    assert_eq!(counts::section_passes(), 1, "one pass for the {n} rows left behind");
+    assert_eq!(core::section_passes(), 1, "one pass for the {n} rows left behind");
     let rows = rows_of(&doc);
     assert!(rows.iter().all(|ix| *ix <= n + 1), "the rows are 0 to {}, none above: {:?}", n + 1, rows.iter().max());
     assert_eq!(rows.len() as u32, n + 2, "a row for each of the runs: the three of the split run and the others");
@@ -73,10 +74,10 @@ fn a_guarded_cell_in_a_row_to_go_is_refused_before_any_row_is_taken_out() {
     let n = 50;
     // The last of the rows to go holds a guarded cell.
     let mut doc = doc_with(text_with_far_rows(40_000, n), std::iter::once(0).chain(40_000..40_000 + n), Some(40_000 + n - 1));
-    counts::reset();
+    core::reset();
     let problem = format_text(&mut doc, 1, &[1], Some((1, 2)), &bold()).unwrap_err();
     assert!(problem.message.contains("GUARD"), "{}", problem.message);
-    assert_eq!(counts::section_passes(), 0, "no row was taken out before the refusal");
+    assert_eq!(core::section_passes(), 0, "no row was taken out before the refusal");
     assert!(rows_of(&doc).contains(&(40_000 + n - 1)), "the guarded row is still there");
 }
 
@@ -90,9 +91,9 @@ fn markers_that_name_one_row_write_one_row_however_many_there_are() {
         parts.push(TextPart::Chars("a".into()));
     }
     let mut doc = doc_with(parts, [0], None);
-    counts::reset();
+    core::reset();
     format_text(&mut doc, 1, &[1], Some((1_000, 200_000)), &bold()).unwrap();
-    assert!(counts::rows_set() <= 2, "rows planned whole: {}", counts::rows_set());
+    assert!(core::rows_set() <= 2, "rows planned whole: {}", core::rows_set());
     assert_eq!(rows_of(&doc), [0, 1]);
     let shape = doc.shape(&doc.find_shape(Owner::Page(1), 1).unwrap()).unwrap();
     let markers: Vec<u32> =
@@ -110,13 +111,13 @@ fn a_text_that_names_more_rows_than_a_section_numbers_is_refused_where_it_would_
     let parts: Vec<TextPart> = (0..70_000).flat_map(|ix| [TextPart::Cp(ix), TextPart::Chars(if ix == 0 { "ab" } else { "a" }.into())]).collect();
     let mut doc = doc_with(parts, [0], None);
     let before = doc.clone();
-    counts::reset();
+    core::reset();
     for range in [Some((1, 2)), None] {
         let problem = format_text(&mut doc, 1, &[1], range, &bold()).unwrap_err();
         assert!(!problem.bad_params && problem.message.contains("too many runs or paragraphs"), "{range:?}: {}", problem.message);
         assert_eq!(doc, before, "{range:?}");
     }
-    assert_eq!(counts::rows_set(), 0, "no row was planned");
+    assert_eq!(core::rows_set(), 0, "no row was planned");
 }
 
 // ---- reading a range -----------------------------------------------------------------------------------------------------
@@ -151,11 +152,11 @@ fn markers_that_name_two_rows_read_two_rows_in_one_pass() {
     let n = 200_000;
     let cells = [("Character", 0, "Size", TWELVE), ("Character", 1, "Size", TWELVE)];
     let doc = doc_of_cells(letters(n, |i| i % 2), &cells);
-    counts::reset();
+    core::reset();
     let seen = look_range(&doc, 0, n as usize);
     assert_eq!(seen.mixed, Mixed::default());
-    assert_eq!(counts::run_rows_read(), 2, "a row read once however many markers name it");
-    assert_eq!(counts::run_parts_scanned(), 2 * n as usize, "every part once");
+    assert_eq!(core::run_rows_read(), 2, "a row read once however many markers name it");
+    assert_eq!(core::run_parts_scanned(), 2 * n as usize, "every part once");
 }
 
 #[test]
@@ -164,18 +165,18 @@ fn a_range_reads_the_runs_it_touches_and_stops_where_it_ends() {
     // fourth run, a handful of parts in, however long the text is.
     let n = 100_000;
     let doc = doc_of_cells(letters(n, |i| i), &[]);
-    counts::reset();
+    core::reset();
     look_range(&doc, 0, 3);
-    assert_eq!(counts::run_rows_read(), 3);
-    assert!(counts::run_parts_scanned() <= 8, "parts walked: {}", counts::run_parts_scanned());
+    assert_eq!(core::run_rows_read(), 3);
+    assert!(core::run_parts_scanned() <= 8, "parts walked: {}", core::run_parts_scanned());
     // A point is the character before it, one run.
-    counts::reset();
+    core::reset();
     look_range(&doc, 2, 2);
-    assert_eq!(counts::run_rows_read(), 1);
+    assert_eq!(core::run_rows_read(), 1);
     // A range in the middle reads only the runs in it.
-    counts::reset();
+    core::reset();
     look_range(&doc, 50_000, 50_010);
-    assert_eq!(counts::run_rows_read(), 10);
+    assert_eq!(core::run_rows_read(), 10);
 }
 
 #[test]
@@ -183,11 +184,11 @@ fn rows_that_agree_are_each_read_once_and_the_cost_grows_with_the_rows() {
     for n in [2_000_u32, 16_000] {
         // Rows 1 and up: nobody holds them, so each reads the defaults. (Row 0 reads the root style's, which is another size.)
         let doc = doc_of_cells(letters(n, |i| i + 1), &[]);
-        counts::reset();
+        core::reset();
         let seen = look_range(&doc, 0, n as usize);
         assert_eq!(seen.mixed, Mixed::default());
-        assert_eq!(counts::run_rows_read(), n as usize, "one read of each of the {n} rows");
-        assert_eq!(counts::run_parts_scanned(), 2 * n as usize);
+        assert_eq!(core::run_rows_read(), n as usize, "one read of each of the {n} rows");
+        assert_eq!(core::run_parts_scanned(), 2 * n as usize);
     }
 }
 
@@ -210,10 +211,10 @@ fn once_every_property_is_mixed_the_other_rows_are_not_read() {
     ];
     let n = 20_000;
     let doc = doc_of_cells(letters(n, |i| i), &cells);
-    counts::reset();
+    core::reset();
     let seen = look_range(&doc, 0, n as usize);
     assert_eq!(seen.mixed.names(), ["font", "size", "bold", "italic", "underline", "strike", "color", "case"]);
-    assert_eq!(counts::run_rows_read(), 2, "the third row and the rest were not read");
+    assert_eq!(core::run_rows_read(), 2, "the third row and the rest were not read");
 }
 
 #[test]
@@ -225,25 +226,25 @@ fn paragraph_rows_are_read_once_each_and_stop_when_every_paragraph_property_is_m
     let parts: Vec<TextPart> = (0..n).flat_map(|i| [TextPart::Pp(i), TextPart::Chars("a\n".into())]).collect();
     let same: Vec<(&str, u32, &str, &str)> = (0..n).map(|i| ("Paragraph", i, "HorzAlign", "0")).collect();
     let doc = doc_of_cells(parts.clone(), &same);
-    counts::reset();
+    core::reset();
     let seen = look_range(&doc, 0, 2 * n as usize);
     assert_eq!(seen.mixed, Mixed::default());
-    assert_eq!(counts::para_rows_read(), n as usize);
+    assert_eq!(core::para_rows_read(), n as usize);
     let mut differ = same.clone();
     differ[1] = ("Paragraph", 1, "HorzAlign", "2");
     differ.extend([("Paragraph", 1, "Bullet", "1"), ("Paragraph", 1, "Flags", "1")]);
     let doc = doc_of_cells(parts.clone(), &differ);
-    counts::reset();
+    core::reset();
     let seen = look_range(&doc, 0, 2 * n as usize);
     assert_eq!(seen.mixed.names(), ["align", "bullet", "direction"]);
-    assert_eq!(counts::para_rows_read(), 2);
+    assert_eq!(core::para_rows_read(), 2);
     let mut align_only = same;
     align_only[1] = ("Paragraph", 1, "HorzAlign", "2");
     let doc = doc_of_cells(parts, &align_only);
-    counts::reset();
+    core::reset();
     let seen = look_range(&doc, 0, 2 * n as usize);
     assert_eq!(seen.mixed.names(), ["align"]);
-    assert_eq!(counts::para_rows_read(), n as usize);
+    assert_eq!(core::para_rows_read(), n as usize);
 }
 
 #[test]
@@ -251,9 +252,9 @@ fn a_point_in_a_long_text_reads_one_run_and_one_paragraph() {
     let n = 50_000;
     let parts: Vec<TextPart> = (0..n).flat_map(|i| [TextPart::Cp(i), TextPart::Pp(i), TextPart::Chars("a\n".into())]).collect();
     let doc = doc_of_cells(parts, &[]);
-    counts::reset();
+    core::reset();
     look_range(&doc, 31_000, 31_000);
-    assert_eq!((counts::run_rows_read(), counts::para_rows_read()), (1, 1));
+    assert_eq!((core::run_rows_read(), core::para_rows_read()), (1, 1));
 }
 
 #[test]
@@ -263,10 +264,10 @@ fn a_split_before_many_runs_plans_a_row_for_each_run_and_no_more() {
     for n in [1_500_u32, 12_000] {
         let parts: Vec<TextPart> = (0..n).flat_map(|ix| [TextPart::Cp(ix), TextPart::Chars("ab".into())]).collect();
         let mut doc = doc_with(parts, 0..n, None);
-        counts::reset();
+        core::reset();
         format_text(&mut doc, 1, &[1], Some((1, 2)), &bold()).unwrap();
-        assert_eq!(counts::rows_set(), n as usize, "one row planned for each of the {n} runs");
-        assert_eq!(counts::section_passes(), 0, "no row was left behind to take out");
+        assert_eq!(core::rows_set(), n as usize, "one row planned for each of the {n} runs");
+        assert_eq!(core::section_passes(), 0, "no row was left behind to take out");
         assert_eq!(rows_of(&doc).len(), n as usize + 1, "a row for each run, and one for the piece the split cut off");
     }
 }
@@ -278,10 +279,10 @@ fn the_default_face_is_asked_of_the_font_database_once_for_all_the_runs_and_shap
     // 16,000 runs in rows that name no face: every run is shown as the default, which is asked of the database once, not once for each run.
     let n = 16_000_u32;
     let doc = doc_of_cells(letters(n, |i| i + 1), &[]);
-    counts::reset();
+    core::reset();
     let seen = look_range(&doc, 0, n as usize);
-    assert_eq!(counts::run_rows_read(), n as usize, "every row was read");
-    assert_eq!(counts::defaults_looked_up(), 1, "one question for the {n} runs");
+    assert_eq!(core::run_rows_read(), n as usize, "every row was read");
+    assert_eq!(core::defaults_looked_up(), 1, "one question for the {n} runs");
     assert!(seen.look.font.is_some() && !seen.mixed.font);
     // 4,096 shapes, none naming a face: one question again. (`look_of` reads the first run of each.)
     let mut doc = Document::new_blank();
@@ -291,11 +292,11 @@ fn the_default_face_is_asked_of_the_font_database_once_for_all_the_runs_and_shap
         page_mut(&mut doc, 1).unwrap().shapes.push(Arc::new(shape));
     }
     let ids: Vec<u32> = (1..=4_096).collect();
-    counts::reset();
+    core::reset();
     let looks = super::look_of(&doc, 1, &ids).unwrap();
     assert_eq!(looks.len(), 4_096);
-    assert_eq!(counts::run_rows_read(), 4_096);
-    assert_eq!(counts::defaults_looked_up(), 1);
+    assert_eq!(core::run_rows_read(), 4_096);
+    assert_eq!(core::defaults_looked_up(), 1);
     assert!(looks.iter().all(|l| l.font == looks[0].font && l.font.is_some()));
 }
 
@@ -303,10 +304,10 @@ fn the_default_face_is_asked_of_the_font_database_once_for_all_the_runs_and_shap
 fn a_call_in_which_every_run_names_its_face_does_not_ask_for_the_default() {
     let cells = [("Character", 0, "Font", "Quill Sans"), ("Character", 1, "Font", "Ferro Text")];
     let doc = doc_of_cells(letters(1_000, |i| i % 2), &cells);
-    counts::reset();
+    core::reset();
     let seen = look_range(&doc, 0, 1_000);
     assert!(seen.mixed.font);
-    assert_eq!(counts::defaults_looked_up(), 0);
+    assert_eq!(core::defaults_looked_up(), 0);
 }
 
 // ---- one walk of the page for the shapes a command names --------------------------------------------------------------------------
@@ -320,11 +321,11 @@ fn page_of(n: u32) -> Document {
 
 /// The counts of the walks of this thread: the shapes the walks of one pass visited, and the shapes `Document::find_shape` visited.
 fn walks() -> (usize, u64) {
-    (NODES_WALKED.with(std::cell::Cell::get), diacraft_doc::work::finds_visited())
+    (crate::tally::draw::nodes_walked(), diacraft_doc::work::finds_visited())
 }
 
 fn reset_walks() {
-    NODES_WALKED.with(|c| c.set(0));
+    crate::tally::draw::reset();
     diacraft_doc::work::reset();
 }
 
@@ -469,4 +470,17 @@ fn a_quick_style_makes_the_shapes_follow_the_theme_in_one_pass_and_walks_the_pag
     let links = |id: u32| doc.shape(&doc.find_shape(Owner::Page(1), id).unwrap()).unwrap().sheet.links;
     assert!(links(1).fill.is_some() && links(1).line.is_some() && links(1).text.is_some());
     assert!(links(2).fill.is_none(), "a shape the style was not put on is as it was");
+}
+
+#[test]
+fn the_refusal_of_a_formats_recalculation_is_told_as_past_the_steps() {
+    let mut doc = doc_with(Vec::new(), [0], None);
+    let shape = Arc::make_mut(page_mut(&mut doc, 1).unwrap().shapes.get_mut(0).unwrap());
+    let reader = Cell::with_formula("Width*2", Some(Value::from_text("4")));
+    Arc::make_mut(&mut shape.sheet).set_cell(&CellAddr::direct("Height"), reader).unwrap();
+    let written = (diacraft_doc::SheetRef::Shape(diacraft_doc::ShapeRef::top(Owner::Page(1), 0)), CellAddr::direct("Width"));
+    let _steps = crate::calc_index::SharedSteps::enter(0);
+    let refused = super::recalculate(&mut doc, 1, vec![written]).unwrap_err();
+    assert_eq!((refused.bad_params, refused.message.as_str()), (false, "the page is too large to recalculate"));
+    assert!(refused.past_steps, "{refused:?}");
 }

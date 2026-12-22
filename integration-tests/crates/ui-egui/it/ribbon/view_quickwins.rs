@@ -7,7 +7,7 @@ use egui::{Key, Modifiers, Rect, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, key, type_text};
+use crate::edit::text::editing::{edit_window, key, type_text};
 use crate::support::{Rest, Window, click, drawing_window, elements_named, press, run_command, window};
 
 // ---------------------------------------------------------------------------------------------------------- the Zoom dialog
@@ -282,7 +282,7 @@ fn the_percentage_box_takes_a_number_and_refuses_the_rest_in_words() {
     let field = rect_of(&w, "zoom.percent").center();
     click(&mut w, field);
     w.rest();
-    key(&mut w, Key::A, crate::saving::ctrl());
+    key(&mut w, Key::A, crate::files::saving::ctrl());
     type_text(&mut w, "175");
     assert_eq!(dialog(&w), "percent", "typing in the box chooses Percentage");
     ok(&mut w);
@@ -292,7 +292,7 @@ fn the_percentage_box_takes_a_number_and_refuses_the_rest_in_words() {
     open_from_ribbon(&mut w);
     let field = rect_of(&w, "zoom.percent").center();
     click(&mut w, field);
-    key(&mut w, Key::A, crate::saving::ctrl());
+    key(&mut w, Key::A, crate::files::saving::ctrl());
     type_text(&mut w, "60 %");
     ok(&mut w);
     assert_eq!(zoom_percent(&w), 60.0);
@@ -302,7 +302,7 @@ fn the_percentage_box_takes_a_number_and_refuses_the_rest_in_words() {
         let before = zoom_percent(&w);
         let field = rect_of(&w, "zoom.percent").center();
         click(&mut w, field);
-        key(&mut w, Key::A, crate::saving::ctrl());
+        key(&mut w, Key::A, crate::files::saving::ctrl());
         key(&mut w, Key::Backspace, Modifiers::NONE);
         if !bad.is_empty() {
             type_text(&mut w, bad);

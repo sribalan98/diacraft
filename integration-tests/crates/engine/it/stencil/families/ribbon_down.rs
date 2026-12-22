@@ -1,5 +1,6 @@
-//! Down Ribbon and Curved Down Ribbon are Up Ribbon and Curved Up Ribbon turned over top to bottom (S-R9, S-R10 way (c), census answer
-//!): `FlipY` 1 on the root and every other cell in the shape's own frame the same, so on the page the tails show above the front panel and the word stays upright on it.
+//! Down Ribbon and Curved Down Ribbon are Up Ribbon and Curved Up Ribbon turned over top to bottom (S-R9, S-R10 way (c)):
+//! `FlipY` 1 on the root and every other cell in the shape's own frame the same, so on the page the tails show above the front panel and the word stays upright on it.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_doc::{CellName, Document, Shape};
 use diacraft_engine::Session;
@@ -7,9 +8,9 @@ use diacraft_engine::draw::{connection_points, shape_frame};
 use diacraft_render::{Renderer, View};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
 use crate::run;
-use crate::stencils2_support::assert_reads_back_as_made;
+use crate::stencil::families::stencils2_support::assert_reads_back_as_made;
+use crate::support::native_common::Dir;
 
 const MM: f64 = 1.0 / 25.4;
 /// The box on drop (M5), inches.
@@ -78,6 +79,11 @@ impl Picture {
     }
 
     /// The pixel at the page place (`x`, `y`), inches from the page's lower left.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a page place's pixel coordinate is inside the rendered page, so it is non-negative and fits u32"
+    )]
     fn at(&self, x: f64, y: f64) -> [u8; 3] {
         let (px, py) = ((x * PPI) as u32, ((self.page_height - y) * PPI) as u32);
         assert!(px < self.width && py < self.height, "({x}, {y}) is on the page");
@@ -86,6 +92,7 @@ impl Picture {
     }
 
     /// The mean height of the dark pixels in the page box, inches from the page's bottom, and how many there are.
+    #[expect(clippy::cast_precision_loss, reason = "a box of the page holds at most a few hundred pixels, exact in f64")]
     fn dark_middle(&self, (x0, x1): (f64, f64), (y0, y1): (f64, f64)) -> (f64, usize) {
         let (mut sum, mut count) = (0.0, 0_usize);
         let step = 1.0 / PPI;
@@ -115,6 +122,8 @@ impl Picture {
             .filter(|(a, b)| a.iter().zip(b.iter()).any(|(x, y)| x.abs_diff(*y) > 8))
             .count()
     }
+}
+
 fn metric() -> Session {
     let mut s = Session::new();
     run(&mut s, "file.new", json!({"units": "metric"}));
@@ -162,8 +171,6 @@ fn number(v: &Value, key: &str) -> f64 {
 #[track_caller]
 fn near(a: f64, b: f64, what: &str) {
     assert!((a - b).abs() < 1e-3, "{what}: {a} against {b}");
-}
-
 }
 
 /// The Down master's own cells and the Up master turned over by `shape.flip` show one picture, take their words, points and handles at one place, and stay so as their handles are dragged and the

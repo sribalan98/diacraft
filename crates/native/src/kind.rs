@@ -8,6 +8,7 @@
 
 /// The first part of every media type of a `.diacraft` file: a file whose `mimetype` starts with it is recognised as one (2.3).
 pub(crate) const MEDIA_TYPE_PREFIX: &str = "application/vnd.diacraft.";
+
 /// The format version this build writes, `major.minor` (5.1): **1.1**, the version the public spec specifies. A file of a higher minor of major 1 is opened;
 /// a file of another major is refused in words.
 pub const FORMAT: (u32, u32) = (1, 1);
@@ -18,6 +19,7 @@ pub const DEFLATE_LEVEL: u32 = 6;
 
 /// Flag bit 3 of a ZIP entry: the checksum and the sizes are in a data descriptor after the data.
 const DATA_DESCRIPTOR: u16 = 0x0008;
+
 /// The kinds of file: what the package holds (1.2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -39,7 +41,6 @@ pub(crate) enum Sniffed {
     /// A file that starts as a `.diacraft` file does and names a kind this build does not know.
     UnknownKind,
 }
-
 
 impl Kind {
     /// Every kind, in the order of the spec's table.
@@ -114,7 +115,6 @@ pub(crate) fn sniff_bytes(bytes: &[u8]) -> Sniffed {
     }
     Kind::from_media_type(text).map_or(Sniffed::UnknownKind, Sniffed::Kind)
 }
-
 
 /// The kind of a `mimetype` whose data (from `rest`'s start) is followed by a data descriptor: the kind whose media type is there **and is followed by a descriptor that states
 /// its length** for both sizes, with the descriptor's signature (`PK\x07\x08`) or without it (the checksum, then the two sizes). A text that starts as a media type of this

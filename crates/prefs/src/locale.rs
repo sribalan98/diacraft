@@ -1,8 +1,8 @@
 //! Language tags and the system's language, as the settings need them.
 //!
-//! **Why not `diacraft_doc::lang`:** the document crate's tag type comes. The settings need only a well-formedness check and the canonical case, and they read
-//! values from a file anyone can write, so [`canonical_tag`] is strict and small: a language of two or three letters, then at most seven subtags of one to eight letters or digits, at
-//! most 255 bytes in all. When `diacraft_doc::lang` exists, this can call it.
+//! **Why not `diacraft_doc::lang`:** this crate does not depend on the document crate. The settings need only a well-formedness check and the
+//! canonical case, and they read values from a file anyone can write, so [`canonical_tag`] is strict and small: a language of two or three letters,
+//! then at most seven subtags of one to eight letters or digits, at most 255 bytes in all.
 
 /// The most bytes of a language tag (RFC 5646's practical limit, and the document crate's `MAX_TAG_BYTES`).
 pub const MAX_TAG_BYTES: usize = 255;

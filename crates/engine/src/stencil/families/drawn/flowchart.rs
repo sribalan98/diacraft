@@ -1,26 +1,20 @@
-//! The masters of Basic Flowchart: twenty-three symbols, DiaCraft's own drawings.
+//! The masters of Basic Flowchart: twenty-three symbols, DiaCraft's own drawings (`docs/commands/stencils.md`, "Basic Shapes and Basic Flowchart").
+//! The names are the generic ones of the public notation; Start/End and Subprocess take the
+//! reference's names, and their other names find them too. The nine extras (inventory R13) are symbols of <https://en.wikipedia.org/wiki/Flowchart>,
+//! which names ISO 5807, and of general descriptions of it.
 //!
-//! **Names** are the generic ones of the public notation, and the fourteen masters of show the reference's names where a ruling says so:
-//! Start/End (our Terminator) and Subprocess (our Predefined Process), whose former names still find them. Delay, display, internal storage, summing junction and "or", multiple documents, manual input,
-//! manual operation and preparation are DiaCraft's own extra masters (inventory R13), of the "Common symbols" and "Other symbols" tables of <https://en.wikipedia.org/wiki/Flowchart> (read
-//! 2026-11-01), which names ISO 5807, and of general descriptions of it; no source gives any drawing, which none needs, for each is a plain figure.
-//!
-//! **The fourteen masters of the spec** hold what it records of them: the seven Shape Data rows and the three menu rows of the twelve main ones, the `User` rows of the default size, the layers a
-//! drop puts them on, 8 pt text with 2 pt margins, a 0.24 pt line and `ObjType` 1; their sizes are the metric file's, with the US sizes observed for Process and Decision, their
-//! connection points the spec's M7 and their text blocks its M6, which the family of this stencil registers (`family_flowchart.rs`). The Dynamic connector of the reference, hidden there, is DiaCraft's
-//! connector. The nine extras hold no data.
-//!
-//! **Drawings** are ours: lines, circular arcs through three points and half-ellipses (`EllipticalArcTo`, which three points fix with no sign convention to get wrong), written as formulas of `Width` and
-//! `Height`. A slant or a rounded end is a share of the *height*, so that widening a symbol keeps its angles and its round ends; a bow or an inset a connection point sits on is a share of the width.
+//! The fourteen masters of the spec hold what it records, which their family registers (`family_flowchart.rs`); the
+//! extras hold no data. The drawings are lines, circular arcs through three points and half-ellipses (`EllipticalArcTo`, which three points fix with
+//! no sign convention), as formulas of `Width` and `Height`. A slant or a rounded end is a share of the height, so widening a symbol keeps its angles
+//! and round ends; a bow or an inset a connection point sits on is a share of the width.
 
-#[cfg(test)]
-pub(crate) mod b01_tests;
-pub(super) mod figures;
+pub(in crate::stencil) mod figures;
 
-use super::dress::{CharRow, Dress, FieldDef, FieldKind};
-use super::meta::{ActionRow, Catalog, Points, Size, Sizes, UserRow, UserValue, field, mm};
-use super::{Co, Flag, MasterSpec, More, Outline, PathSpec, SIDES, Seg, TextBox, Xy, fh, fw, mix, pc};
 use crate::draw::actions::{Behaviour, Literal, Local};
+use crate::stencil::dress::{CharRow, Dress, FieldDef, FieldKind};
+use crate::stencil::meta::{ActionRow, Catalog, Points, Size, Sizes, UserRow, UserValue, field, mm};
+use crate::stencil::{Co, Flag, MasterSpec, More, Outline, PathSpec, SIDES, Seg, TextBox, Xy, fh, fw, mix, pc};
+
 /// The cells the dresses of the spec's masters set besides their rows: `LockCalcWH` 1 and the theme's quick style (M13: the style variant `$v`, from 100), with a lock of the aspect where the master
 /// holds one.
 macro_rules! style_cells {
@@ -61,7 +55,6 @@ dress!(DATABASE_DRESS, DATABASE, &FLOW_DATA, style_cells!(103.0));
 dress!(EXTERNAL_DRESS, EXTERNAL_DATA, &FLOW_DATA, style_cells!(103.0));
 dress!(CUSTOM_DRESS, CUSTOM, &FLOW_DATA, style_cells!(100.0));
 
-
 /// The seven Shape Data rows of in order (the catalogue's first, M10). The items of `Status` start with an empty one.
 pub(crate) const FLOW_DATA: [FieldDef; 7] = [
     field("Cost", "Cost", FieldKind::Currency),
@@ -75,7 +68,7 @@ pub(crate) const FLOW_DATA: [FieldDef; 7] = [
 
 /// The three menu rows of the twelve main masters: Properties goes to the bottom and opens the Shape Data window; the two resize rows are hidden on a fresh drop, as the
 /// reference's are (when they show is not known). `shape.restore_default_size` puts a shape back to its `User.DefaultWidth` and `User.DefaultHeight`.
-pub(super) const FLOW_ACTIONS: [ActionRow; 3] = [
+pub(in crate::stencil) const FLOW_ACTIONS: [ActionRow; 3] = [
     ActionRow::new("Row_1", "%Properties").runs("DOCMD(1312)"),
     ActionRow::new("SetDefaultSize", "Set to Default Size").hidden().does(Behaviour::RestoreDefaultSize),
     ActionRow::new("ResizeWithText", "Resize with Text").hidden(),
@@ -123,13 +116,14 @@ const MAIN_UNKNOWN: [&str; 6] = [
     "what each control handle's drag does",
     "the theme's colours",
 ];
+
 const OTHER_UNKNOWN: [&str; 3] = ["the US file's size", "double-click and link behaviour", "the theme's colours"];
 
 /// The two sizes of Process and Decision: 1 by 0.75 inch in the US file and 25 by 15 mm in the metric one.
 const US_AND_METRIC: Sizes = Sizes::Variants { us: Size { width: 1.0, height: 0.75 }, metric: mm(25.0, 15.0) };
 
 /// The catalogue of the masters of this stencil, by identity.
-pub(super) static CATALOGS: [((u16, u16), &Catalog); 14] = [
+pub(in crate::stencil) static CATALOGS: [((u16, u16), &Catalog); 14] = [
     ((2, 1), &main_catalog(US_AND_METRIC, &DEFAULT_SIZE, 4)),
     ((2, 2), &main_catalog(US_AND_METRIC, &DEFAULT_SIZE, 4)),
     ((2, 3), &main_catalog(metric_only(25.0, 10.0), &DEFAULT_SIZE, 4)),
@@ -174,12 +168,12 @@ const SHEET_X: f64 = 0.07;
 /// The slant of a data symbol, as an x that grows with the height.
 const SLANT: Co = y(0.25);
 
-pub(super) static FLOWCHART: [MasterSpec; 23] = [
+pub(in crate::stencil) static FLOWCHART: [MasterSpec; 23] = [
     MasterSpec {
         identity: (2, 1),
         more: &PROCESS,
         id: "process",
-        name: super::names::master("process"),
+        name: crate::stencil::names::master("process"),
         width: 1.0,
         height: 0.75,
         outline: Outline::Paths { paths: &[BOX], text: TextBox::FULL },
@@ -189,7 +183,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 2),
         more: &DECISION,
         id: "decision",
-        name: super::names::master("decision"),
+        name: crate::stencil::names::master("decision"),
         width: 1.0,
         height: 0.75,
         outline: Outline::Paths {
@@ -202,7 +196,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 3),
         more: &TERMINATOR,
         id: "terminator",
-        name: super::names::master("terminator"),
+        name: crate::stencil::names::master("terminator"),
         width: inches(25.0, 10.0).0,
         height: inches(25.0, 10.0).1,
         outline: Outline::Paths {
@@ -216,7 +210,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 4),
         more: &DATA,
         id: "data",
-        name: super::names::master("data"),
+        name: crate::stencil::names::master("data"),
         width: SMALL.0,
         height: SMALL.1,
         outline: Outline::Paths {
@@ -230,7 +224,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 5),
         more: &DOCUMENT,
         id: "document",
-        name: super::names::master("document"),
+        name: crate::stencil::names::master("document"),
         width: SMALL.0,
         height: SMALL.1,
         outline: Outline::Paths { paths: &[figures::DOCUMENT], text: figures::UPPER_TEXT },
@@ -240,7 +234,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 6),
         more: &More::PLACEABLE,
         id: "multiple_documents",
-        name: super::names::master("multiple_documents"),
+        name: crate::stencil::names::master("multiple_documents"),
         width: 1.5,
         height: 1.0,
         outline: Outline::Paths {
@@ -282,7 +276,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 7),
         more: &SUBPROCESS,
         id: "predefined_process",
-        name: super::names::master("predefined_process"),
+        name: crate::stencil::names::master("predefined_process"),
         width: SMALL.0,
         height: SMALL.1,
         outline: Outline::Paths {
@@ -296,7 +290,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 8),
         more: &More::PLACEABLE,
         id: "manual_input",
-        name: super::names::master("manual_input"),
+        name: crate::stencil::names::master("manual_input"),
         width: 1.5,
         height: 0.8,
         outline: Outline::Paths {
@@ -310,7 +304,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 9),
         more: &More::PLACEABLE,
         id: "manual_operation",
-        name: super::names::master("manual_operation"),
+        name: crate::stencil::names::master("manual_operation"),
         width: 1.5,
         height: 0.8,
         outline: Outline::Paths {
@@ -324,7 +318,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 10),
         more: &More::PLACEABLE,
         id: "preparation",
-        name: super::names::master("preparation"),
+        name: crate::stencil::names::master("preparation"),
         width: 1.5,
         height: 0.8,
         outline: Outline::Paths {
@@ -346,7 +340,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 11),
         more: &ON_PAGE,
         id: "on_page_reference",
-        name: super::names::master("on_page_reference"),
+        name: crate::stencil::names::master("on_page_reference"),
         width: inches(9.0, 9.0).0,
         height: inches(9.0, 9.0).1,
         outline: Outline::Paths { paths: &[OVAL], text: TextBox::FULL },
@@ -356,7 +350,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 12),
         more: &OFF_PAGE,
         id: "off_page_reference",
-        name: super::names::master("off_page_reference"),
+        name: crate::stencil::names::master("off_page_reference"),
         width: inches(12.0, 12.0).0,
         height: inches(12.0, 12.0).1,
         outline: Outline::Paths { paths: &figures::OFF_PAGE_PATHS, text: figures::UPPER_TEXT },
@@ -366,7 +360,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 13),
         more: &DATABASE,
         id: "database",
-        name: super::names::master("database"),
+        name: crate::stencil::names::master("database"),
         width: SMALL.0,
         height: SMALL.1,
         outline: Outline::Paths { paths: &[figures::DATABASE_BODY, figures::DATABASE_RIM], text: figures::BODY_TEXT },
@@ -376,7 +370,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 14),
         more: &More::PLACEABLE,
         id: "internal_storage",
-        name: super::names::master("internal_storage"),
+        name: crate::stencil::names::master("internal_storage"),
         width: 1.0,
         height: 1.0,
         outline: Outline::Paths {
@@ -390,7 +384,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 15),
         more: &More::PLACEABLE,
         id: "delay",
-        name: super::names::master("delay"),
+        name: crate::stencil::names::master("delay"),
         width: 1.2,
         height: 0.8,
         outline: Outline::Paths {
@@ -404,7 +398,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 16),
         more: &More::PLACEABLE,
         id: "display",
-        name: super::names::master("display"),
+        name: crate::stencil::names::master("display"),
         width: 1.5,
         height: 0.8,
         outline: Outline::Paths {
@@ -418,7 +412,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 17),
         more: &More::PLACEABLE,
         id: "summing_junction",
-        name: super::names::master("summing_junction"),
+        name: crate::stencil::names::master("summing_junction"),
         width: 0.5,
         height: 0.5,
         outline: Outline::Paths {
@@ -440,7 +434,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 18),
         more: &More::PLACEABLE,
         id: "or",
-        name: super::names::master("or"),
+        name: crate::stencil::names::master("or"),
         width: 0.5,
         height: 0.5,
         outline: Outline::Paths {
@@ -454,7 +448,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 19),
         more: &EXTERNAL_DATA,
         id: "external_data",
-        name: super::names::in_table(&super::family_flowchart::basic::NAMES, "external_data"),
+        name: crate::stencil::names::in_table(&crate::stencil::family_flowchart::basic::NAMES, "external_data"),
         width: SMALL.0,
         height: SMALL.1,
         outline: Outline::Paths { paths: &[figures::EXTERNAL], text: figures::BODY_TEXT },
@@ -464,7 +458,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 20),
         more: &CUSTOM,
         id: "custom_1",
-        name: super::names::in_table(&super::family_flowchart::basic::NAMES, "custom_1"),
+        name: crate::stencil::names::in_table(&crate::stencil::family_flowchart::basic::NAMES, "custom_1"),
         width: SMALL.0,
         height: SMALL.1,
         outline: Outline::Paths { paths: &[figures::DIP], text: figures::LOW_TEXT },
@@ -474,7 +468,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 21),
         more: &CUSTOM,
         id: "custom_2",
-        name: super::names::in_table(&super::family_flowchart::basic::NAMES, "custom_2"),
+        name: crate::stencil::names::in_table(&crate::stencil::family_flowchart::basic::NAMES, "custom_2"),
         width: SMALL.0,
         height: SMALL.1,
         outline: Outline::Paths { paths: &[figures::WAIST], text: figures::NARROW_TEXT },
@@ -484,7 +478,7 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 22),
         more: &CUSTOM,
         id: "custom_3",
-        name: super::names::in_table(&super::family_flowchart::basic::NAMES, "custom_3"),
+        name: crate::stencil::names::in_table(&crate::stencil::family_flowchart::basic::NAMES, "custom_3"),
         width: SMALL.0,
         height: SMALL.1,
         outline: Outline::Paths { paths: &[figures::CUT], text: figures::CUT_TEXT },
@@ -494,13 +488,14 @@ pub(super) static FLOWCHART: [MasterSpec; 23] = [
         identity: (2, 23),
         more: &CUSTOM,
         id: "custom_4",
-        name: super::names::in_table(&super::family_flowchart::basic::NAMES, "custom_4"),
+        name: crate::stencil::names::in_table(&crate::stencil::family_flowchart::basic::NAMES, "custom_4"),
         width: SMALL.0,
         height: SMALL.1,
         outline: Outline::Paths { paths: &figures::BAND_PATHS, text: figures::NARROW_TEXT },
         points: &figures::SIDE_POINTS,
     },
 ];
+
 /// One of the Off-Page Reference's forms: the row chooses `User.ShapeAppearance` `value`, which the geometry reads (the numbers are DiaCraft's).
 const fn form_choice(row: &'static str, menu: &'static str, value: f64) -> ActionRow {
     ActionRow::new(row, menu).does(Behaviour::Choose { cell: Local::User("ShapeAppearance"), value: Literal::Number(value) })
@@ -578,3 +573,6 @@ const fn text(x: f64, y: f64, w: f64, h: f64) -> TextBox {
     TextBox { x, y, w, h }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/flowchart/b01_tests.rs"]
+pub(crate) mod b01_tests;

@@ -4,6 +4,34 @@
 //! **The window opens no file.** A path typed or chosen is read by the engine's commands (`data.preview`, `data.import`), which hold it to their caps. In the browser there is no path: the page's
 //! chooser puts the file's bytes in the engine's memory under a name (`file_host.rs`), and the box lets the file go when the dialog does.
 
+mod data_pickers;
+mod data_ui;
+mod file_kind;
+mod held_file;
+mod path_box;
+mod preview;
+mod recent;
+mod wanted;
+
+pub use data_pickers::DataPickers;
+
+pub(crate) use data_ui::DataUi;
+pub(crate) use file_kind::FileKind;
+pub(crate) use held_file::HeldFile;
+pub(crate) use path_box::{PathBox, Seen, chooser_closed};
+pub(crate) use preview::{Choice, Preview};
+pub(crate) use recent::{MOST_RECENT, Recent, tidy_files};
+pub(crate) use wanted::Wanted;
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use diacraft_engine::EngineError;
+use serde_json::{Value, json};
+
+use crate::app::DiacraftApp;
+use crate::files::file_dialog::FileDialog;
+use crate::host::file_host::FileHost;
 
 /// The most characters a path box takes.
 const PATH_MAX: usize = 4_096;
@@ -40,9 +68,15 @@ impl DiacraftApp {
         if field.choosing() {
             return Ok(());
         }
+        if let Some(busy) = self.file_dialog_busy() {
+            return Err(busy);
+        }
+        if self.has_file_host() {
+            field.choosing = self.host_chooser(ctx, FileDialog::DataFile, wanted.want());
             return Ok(());
         }
         let Some(picker) = self.ui.data.pickers.as_ref().map(|p| p.of(wanted)) else { return Err(NO_CHOOSER.to_owned()) };
+        field.choosing = Some(self.start_chooser(ctx, FileDialog::DataFile, "diacraft-data-file", move || picker())?);
         Ok(())
     }
 
@@ -67,9 +101,15 @@ impl DiacraftApp {
 
 /// The words of a refused command as a person reads them.
 pub(crate) fn words(error: &EngineError) -> String {
+    match &error.clone().without_past_steps() {
         EngineError::BadParams { msg, .. } | EngineError::Failed { msg, .. } => msg.clone(),
         other => other.to_string(),
     }
+}
+
+/// Whether a command was refused as [`EngineError::Failed`] is, a recalculation past its steps among them.
+pub(crate) fn is_failed(error: &EngineError) -> bool {
+    matches!(error.clone().without_past_steps(), EngineError::Failed { .. })
 }
 
 /// The name of the file at `path` for a sentence.
@@ -88,3 +128,6 @@ pub(crate) fn preview(app: &mut DiacraftApp, params: &Value) -> Result<Preview, 
     Ok(preview)
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/file/tests.rs"]
+mod tests;

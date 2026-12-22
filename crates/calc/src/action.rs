@@ -12,11 +12,11 @@ use std::sync::Arc;
 use diacraft_doc::{Document, FormulaSlot, SheetRef};
 use diacraft_formula::Call;
 
-use crate::commit::CommitReport;
+use crate::eval::calls::setf::{OpenCalls, SetfEffect};
+use crate::eval::values::value::Value;
 use crate::eval::{Budget, CellAddress, Env, EvalCtx, EvalOptions, Evaluator, OperandMode, SetfMode};
+use crate::propagate::commit::CommitReport;
 use crate::rules::{BAD_ARGUMENT_ERROR, MAX_SETF_QUEUED, MAX_SETF_WRITES};
-use crate::setf::{OpenCalls, SetfEffect};
-use crate::value::Value;
 
 /// What the formula of an action cell asked for, worked out and not yet done.
 #[derive(Debug, Default)]
@@ -77,7 +77,7 @@ impl ActionCalls {
     pub fn write(self, doc: &mut Document) -> ActionWrites {
         let mut report = CommitReport::default();
         let mut left = MAX_SETF_WRITES;
-        let written = crate::setf::perform(doc, self.effects, &mut left, &mut report);
+        let written = crate::eval::calls::setf::perform(doc, self.effects, &mut left, &mut report);
         ActionWrites {
             written: written.into_iter().map(|(sheet, addr)| CellAddress::new(sheet, addr)).collect(),
             dropped: self.dropped.saturating_add(report.setf_dropped),
@@ -108,6 +108,8 @@ pub fn action_calls(doc: &Document, at: &CellAddress, options: &EvalOptions, bud
 }
 
 /// `DOCMD(id)` in an action cell whose item was chosen: 0, and the number kept when it is a whole one. `None` for any other call, and in any other cell.
+// Limits the command to a whole u32.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the command is a whole from 0 to u32::MAX")]
 pub(crate) fn command(ev: &mut Evaluator<'_, '_>, c: &Call, env: &Env) -> Option<Value> {
     if ev.ctx.calls.commands.is_none() || !c.qualifiers.is_empty() || !c.is("DOCMD") {
         return None;

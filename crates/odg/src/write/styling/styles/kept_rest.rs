@@ -1,3 +1,9 @@
+//! What an automatic graphic style kept beyond the attributes of its graphic properties in ODF's namespaces: written where it stood, so that a visit gives the style back as it was.
+
+use crate::read::values::names::Ns;
+use crate::write::{markup, styling::styles::KeptAttr};
+use std::sync::Arc;
+
 /// What an automatic graphic style kept beyond the attributes of its graphic properties in ODF's namespaces: written where it stood, so that a
 /// visit gives the style back as it was. Made once for the style's name, and every style made for a shape that names it has it (a clone of it included).
 #[derive(Debug, Default)]
@@ -13,6 +19,7 @@ pub(crate) struct KeptRest {
     /// The paragraph and the text properties the style held, in that order, which is ODF's.
     pub properties: Vec<KeptProperties>,
     /// The declarations of the `style:style` element, which a properties element written for a shape may rest on.
+    pub own_bound: markup::kept::Bindings,
 }
 
 /// The `style:paragraph-properties` or the `style:text-properties` of a kept automatic graphic style.
@@ -67,4 +74,3 @@ impl KeptRest {
         attrs.saturating_add(self.graphic_children.len()).saturating_add(self.after.len()).saturating_add(properties)
     }
 }
-

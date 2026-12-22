@@ -8,7 +8,17 @@
 //! Units are the file's: EMU for widths and distances, 60000ths of a degree for angles, 100000ths for a modifier's value. What a cell makes of
 //! them is `calc`'s.
 
-use diacraft_color::{ColorTransform, Rgba, SchemeSlot};
+mod fill_to_rect;
+mod reflection_entry;
+mod theme_entries;
+
+pub use fill_to_rect::FillToRect;
+pub use reflection_entry::ReflectionEntry;
+pub use theme_entries::{
+    BevelEntry, CameraEntry, ColourVariant, EffectEntry, FillEntry, FillProps, FontProps, GlowEntry, GradientEntry, GradientKind, LightRigEntry,
+    LineEntry, LineEx, Rotation3d, Scene3dEntry, ShadowEntry, Shape3dEntry, SketchEntry, StyleLists, StyleVariant, ThemeBase, ThemeColour,
+    ThemeEntries, ThemeStop, VarStyle,
+};
 
 /// Most entries kept of one list (a fill, line or effect list, a variant list, the list of a font group). Real lists hold 3 to 7
 /// A part with more is read up to this and warned of. Labelled choice.

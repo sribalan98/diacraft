@@ -1,3 +1,7 @@
+//! A shape a move named that its locks held on an axis the move asked for.
+
+use super::MoveLock;
+
 /// A shape a move named that its locks held on an axis the move asked for.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Held {
@@ -12,6 +16,7 @@ pub struct Held {
 
 impl Held {
     /// The words for one shape held: "Sheet.4 is locked against moving left and right, so it moved up or down only".
+    pub(super) fn words(&self) -> String {
         let tail = match (self.stayed, self.axes.x, self.axes.y) {
             (true, ..) | (false, true, true) => "so it was left where it was",
             (false, true, false) => "so it moved up or down only",

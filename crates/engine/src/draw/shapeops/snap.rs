@@ -1,17 +1,9 @@
-//! Trim's touching: the end of an open path within [`MERGE`] of another path touches it.
+//! Trim's touching: the end of an open path within [`MERGE`], the closure tolerance, of another path touches it.
 //!
-//! The path library cuts a path where another meets it exactly (to the digits of the arithmetic and a millionth of a unit or so of its own reach), not where the end of a line
-//! stops 5E-6 short of one. The specification says the closure tolerance, 1E-5, decides what touches, so before the library is asked each end of an open path that
-//! lies within [`MERGE`] of a segment of another path (or of its own, farther along) is moved onto the nearest point of that segment, and the library then finds a touch.
-//!
-//! * **Only the ends of open paths move**, and only onto a segment they are not already the end of. An end within [`MERGE`] of the *end of another open path* is two ends that
-//!   meet, which cuts nothing (Join chains such paths), and it stays. An end near a vertex that is not the end of an open path (a corner of a ring, a joint of a polyline)
-//!   goes to the vertex itself.
-//! * Two paths whose middles pass within [`MERGE`] of each other without crossing, and the vertex of a ring near a path, are not moved: a touch of those is the library's own.
-//!
-//! **The work is counted.** The segments are put in a grid of at most 128 cells across the drawing, a segment in each cell its box (grown by [`MERGE`]) covers, or in a list
-//! every end looks through when it would take more than [`MAX_CELLS`] of them. Every registration, every segment an end is tried against and the nearest-point search of the
-//! few that survive are charged a step, and the command is refused in words past [`STEPS`].
+//! The library cuts only where paths meet exactly, so each end of an open path within [`MERGE`] of a segment of another path, or of its own farther
+//! along, is moved first onto the nearest point of that segment, or onto a vertex near it. An end near the end of another open path stays (Join
+//! chains those), and middles that pass close without crossing are the library's. The segments go in a grid of at most 128 cells across, or a list
+//! past [`MAX_CELLS`]; every registration, try and nearest-point search is charged a step, and the command is refused past [`STEPS`].
 
 use std::collections::HashMap;
 
@@ -58,6 +50,7 @@ struct Grid {
 }
 
 impl Grid {
+    #[expect(clippy::cast_possible_truncation, reason = "the cell is floored and clamped from 0 to 4 * ACROSS (32)")]
     fn cell(&self, p: Point) -> (i64, i64) {
         let at = |v: f64, o: f64| ((v - o) / self.size).floor().clamp(0.0, 4.0 * ACROSS) as i64;
         (at(p.x, self.origin.x), at(p.y, self.origin.y))
@@ -194,13 +187,5 @@ pub(super) fn snap_ends(runs: &mut [Run], steps: &mut u64) -> Result<usize, Prob
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let ring =
-            Run { start: p(0.0, 0.0), segs: vec![Seg::Line(p(2.0, 0.0)), Seg::Line(p(2.0, 2.0)), Seg::Line(p(0.0, 2.0)), Seg::Line(p(0.0, 0.0))] };
-        let six = Run {
-            start: p(0.0, 0.0),
-            segs: vec![Seg::Line(p(4.0, 0.0)), Seg::Line(p(4.0, 4.0)), Seg::Line(p(1.0, 4.0)), Seg::Line(p(1.0, 0.000_004))],
-        };
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/shapeops/snap/tests.rs"]
+mod tests;

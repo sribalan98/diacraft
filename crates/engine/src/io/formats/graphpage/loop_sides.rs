@@ -6,8 +6,6 @@
 use super::node::{Place, SIDES};
 use crate::draw::AT_POINT;
 
-type P = (f64, f64);
-
 /// The rows of [`SIDES`] the begin of a loop takes, in turn: right, top, left, bottom.
 const BEGIN: [usize; 4] = [3, 0, 1, 2];
 
@@ -20,6 +18,8 @@ pub(crate) struct Side {
     pub(crate) row: u32,
     pub(crate) at: P,
 }
+
+type P = (f64, f64);
 
 /// Whether two places are not one, as the engine counts it for the ends of a connector.
 pub(crate) fn is_apart(a: P, b: P) -> bool {
@@ -45,4 +45,5 @@ fn first_free(order: [usize; 4], place: &Place, taken: Option<P>) -> Side {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/graphpage/loop_sides/tests.rs"]
 mod tests;

@@ -1,3 +1,13 @@
+//! The save note in the window: what a save across the VSDX and OpenDocument formats tells the person about the data the file carries
+//! (`docs/diacraft-format.md` 7.7), and what the check after the save found.
+//!
+//! The words are the engine's, and the window keeps no copy: `diacraft_engine::across::words` for the result's `carried` field,
+//! `diacraft_engine::check::words` for its `checked`, and for a draw.io or Excalidraw write the `written` field's.
+//! **A card after the save, and no question before it**: nothing is lost (what the type has no place for rides in the file), the engine
+//! knows what a save carries only from the save, and a command never opens a dialog, so a program that runs `file.save_as` reads the result.
+//! The card is no modal and never blocks the save; the one question asked is the macro project the type cannot hold (`dialogs/ask.rs`).
+//! A save that carries something replaces the last note, one that carries nothing takes it away, and so does another drawing. The `.odg`
+//! note of what a LibreOffice save would drop is the engine's `notes`, shown once a session in the banner (`save.rs`).
 
 use diacraft_engine::across::{Carried, Target, words};
 use diacraft_engine::check::Outcome;
@@ -6,6 +16,10 @@ use diacraft_engine::file::FileFormat;
 use egui::{Align2, Color32, Context, CornerRadius, FontId, Frame, Id, Margin, Order, Rect, ScrollArea, Sense, Stroke, Ui, vec2};
 use serde_json::{Value, json};
 
+use crate::app::DiacraftApp;
+use crate::help::ScreenTips as _;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// The most characters of one part the window keeps: the engine's longest note is far below it (its classes are a fixed vocabulary), so this only holds a result that is not the engine's to a limit.
 const PART_CHARS: usize = 2000;
@@ -175,3 +189,6 @@ fn carried_parts(format: Option<FileFormat>, result: &Value) -> Vec<String> {
     words(target, &carried).iter().map(|part| diacraft_engine::shown(part, PART_CHARS)).collect()
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/files/save_note/tests.rs"]
+mod tests;

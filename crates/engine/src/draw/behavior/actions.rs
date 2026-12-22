@@ -1,32 +1,34 @@
 //! A shape's shortcut menu: the rows of its `Actions` section as a menu shows them, and which of them DiaCraft runs (ours).
 //!
-//! **No formula of a menu row is worked out to build the menu, and no code of a file is run.** An item runs a behaviour that its built-in master declares ([`own`]) when the
+//! **No formula of a menu row is worked out to build the menu, and no code of a file is run.** An item runs a behaviour that its built-in master declares (`own`) when the
 //! row holds no formula or the one the declaration gives. Any other item runs when its `Action` formula sets cells, or is the one call `DOCMD(<id>)` with a number that
-//! [`Effect::of_command_id`] has a command of ours for ([`formula`] walks it; [`set_cells`] runs it when the item is chosen). Every other item is listed and refused in words.
+//! [`Effect::of_command_id`] has a command of ours for (`formula` walks it; `set_cells` runs it when the item is chosen). Every other item is listed and refused in words.
 //!
 //! **The menu** ([`menu`]). A row that is `Invisible` or has no text is left out. The rows go by `SortKey` (numbers first, compared as numbers, then text in any letter case, empty read as 0,
-//! equal keys in row order). A row with `FlyoutChild` stands in the submenu of the nearest row above it that has none, and is left out with it ([`tree`]). The items whose text starts with a
-//! percent sign are last on the menu or in their submenu ([`label`] reads the marks). At most [`MAX_ACTIONS`] rows are read: a shape with more is refused in words.
+//! equal keys in row order). A row with `FlyoutChild` stands in the submenu of the nearest row above it that has none, and is left out with it (`tree`). The items whose text starts with a
+//! percent sign are last on the menu or in their submenu (`label` reads the marks). At most [`MAX_ACTIONS`] rows are read: a shape with more is refused in words.
 
 pub(crate) mod apply;
 mod formula;
+mod item;
 mod label;
 mod own;
+mod reason;
 pub(crate) mod set_cells;
 
-pub use label::AccessKey;
-#[cfg(test)]
-pub(crate) use own::declared_row_of;
 #[cfg(any(test, feature = "test-support"))]
-pub use own::testing;
+pub use crate::test_support::actions as testing;
+pub use item::Item;
+pub use label::AccessKey;
 pub use own::{Behaviour, Bound, Dialog, Handler, Literal, Local, MAX_STEP, Maker, RowBehaviour, drop_dialog, own_dialog_names, row_dialog};
+pub use reason::Reason;
 
 use diacraft_doc::{Document, FormulaSlot, Resolver, RowKey, SectionKey, SheetRef};
 use diacraft_formula::Formula;
 use diacraft_sort::SharedSort as _;
 
-use super::worked::{RowView, Worked};
-use super::{Problem, require_shape};
+use crate::draw::worked::{RowView, Worked};
+use crate::draw::{Problem, require_shape};
 pub(crate) use own::{declared_rows_of, row_of};
 
 /// The most `Actions` rows a shape's menu is read from.
@@ -104,7 +106,6 @@ impl Effect {
     }
 }
 
-    /// The row's `Menu` text as the cell holds it, and the label the menu shows: without its marks ([`label`]).
 /// Whether the formula of a row is the one a declaration gives: as written, without the white space at its ends and one leading `=`.
 fn same_formula(declared: &str, held: &str) -> bool {
     let plain = |text: &'_ str| {
@@ -308,12 +309,21 @@ pub(crate) fn restoring_row(doc: &Document, page: u32, id: u32) -> Result<(&'sta
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/behavior/actions/catalog_tests.rs"]
 mod catalog_tests;
+
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/behavior/actions/contract_tests.rs"]
 mod contract_tests;
+
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/behavior/actions/effect_tests.rs"]
 mod effect_tests;
+
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/behavior/actions/scale_tests.rs"]
 mod scale_tests;
+
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/behavior/actions/tests.rs"]
 mod tests;

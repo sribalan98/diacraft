@@ -1,11 +1,10 @@
 //! UML Use Case (tests first): the actor drawn as a stick figure with its name under it, the use case's ellipse, the subject that holds its use cases, the lines of the design's
 //! section 6.1, the search words, the Quick Shapes and the template.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use serde_json::json;
 
-use super::super::flowchart_tests::{blank, render, run};
-use super::super::uml_class::tests::{cached, drop_in, near, odg_notes, text_of};
+use crate::stencil::flowchart_tests::{blank, render, run};
+use crate::stencil::uml_class::tests::{cached, drop_in, near, odg_notes, text_of};
 
 use crate::Session;
 use crate::draw;
@@ -30,7 +29,7 @@ fn drop_at(s: &mut Session, master: &str, x: f64, y: f64) -> u32 {
 
 /// Whether the pixel at a place of the page (inches from its left and bottom edges) is clearly ink.
 fn dark(r: &diacraft_render::Rendered, x: f64, y: f64) -> bool {
-    let p = super::super::flowchart_tests::px(r, x, y);
+    let p = crate::stencil::flowchart_tests::px(r, x, y);
     p[3] > 128 && u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]) < 600
 }
 
@@ -57,8 +56,7 @@ fn an_actor_is_glued_to_a_use_case_by_an_association_and_the_end_follows_it() {
     let doc = s.document().unwrap();
     let after = cached(doc, link, "EndY").unwrap();
     // The association is DiaCraft's own, glued to the whole of both shapes, and the use case has no connection point: puts the end again on the ellipse the use case draws, where it
-    // is nearest the actor, and it stays on the use case, which has moved 1.5 down. It was at the middle of the use case's side, y 2.5, in 0.2.7, and at a place of
-    // the use case's box, y 2.736220472.
+    // is nearest the actor, and it stays on the use case, which has moved 1.5 down.
     let value = |id: u32, cell: &str| cached(doc, id, cell).unwrap();
     let (pin, half) = ((value(use_case, "PinX"), value(use_case, "PinY")), (value(use_case, "Width") / 2.0, value(use_case, "Height") / 2.0));
     let end = (value(link, "EndX"), after);
@@ -81,6 +79,7 @@ fn the_uml_use_case_template_is_listed_and_opens_its_stencil_beside_the_basic_sh
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the nine masters are a small index below 2^53")]
 fn a_page_of_every_master_drops_and_draws_with_nothing_skipped() {
     let mut s = blank();
     for (n, id) in MASTER_IDS.iter().enumerate() {

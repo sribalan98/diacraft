@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft in the browser (eframe web runner, WebGPU with WebGL2 as the fallback)"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -87,6 +88,10 @@ web-sys = { workspace = true, features = [
 sys-locale = { workspace = true, features = ["js"] }
 
 [dev-dependencies]
+# The window's seams that this package's tests read, behind `test-support`.
+diacraft-ui-egui = { workspace = true, features = ["test-support"] }
+# The report's check for problems, for the tests that open a profile in the browser.
+diacraft-prefs = { workspace = true, features = ["test-support"] }
 egui = { workspace = true }
 # As in diacraft-ui-egui: `egui_kittest`'s `eframe` feature drives an `eframe::App` frame by frame, and eframe
 # builds that only with a renderer. The harness itself renders nothing.
@@ -94,7 +99,11 @@ eframe = { workspace = true, features = ["wgpu"] }
 egui_kittest = { workspace = true, features = ["eframe"] }
 # Trunk.toml and Cargo.toml are read as TOML by the tests.
 toml = { workspace = true }
-# The deepest legal files and the largest drawings, built in code, for the tests that open them as the browser does (`tests/it/deep_files.rs`).
+# The deepest legal files and the largest drawings, built in code, for the tests that open them as the browser does (`integration-tests/apps/diacraft-web/it/deep_files.rs`).
 diacraft-testkit = { workspace = true }
 diacraft-container = { workspace = true }
 diacraft-formula = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/apps/diacraft-web/it/main.rs"

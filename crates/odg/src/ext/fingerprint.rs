@@ -1,50 +1,26 @@
-//! Tier 3, LibreOffice edits win: the fingerprints of the native outputs a tier-2 item determined (the `fp-` names; the normalisation list; the design's "Tier 3").
+//! Tier 3's fingerprints of the native outputs a tier-2 item determined: the `fp-` names (`docs/diacraft-format.md` 3.17, 7.5).
 //!
-//! **What a fingerprint is.** A tier-2 item (a text, a name, a link to a master, a `Geometry` section, a cell) rests on **native outputs**: the characters in
-//! the `text:p`, the `draw:name`, the path in `draw:enhanced-geometry`, the style attribute a cell was written as. When the writer writes the item it writes beside
-//! it the fingerprint of those outputs as it wrote them (`diacraft:fp-<item>` on the same `style:graphic-properties`, so that it survives a LibreOffice save as
-//! the item does). When the reader meets the item it works out the fingerprint of the outputs the file has now and compares: **the item is
-//! stale only when its outputs changed** (a path edited, a text retyped, a name changed, a line end set to another marker), and a stale item is dropped, so the
-//! native reading stands. **A change of what the item took as input does not make it stale**: a move or a resize leaves the path as it was (LibreOffice stretches
-//! the stored path to the new frame), so the `Geometry` section of a moved or resized shape is still its own.
+//! A tier-2 item rests on native outputs: the characters of the `text:p`, the `draw:name`, the path of `draw:enhanced-geometry`, a style attribute.
+//! The writer writes their fingerprint beside the item, and a reader drops the item only when they changed: a move or a resize leaves the path as it
+//! was. An item with no fingerprint is not judged, and one that is not 16 lowercase hexadecimal digits reads as none, with one warning.
 //!
-//! **What it is not.** A fingerprint says whether outputs changed. It is no integrity check and no secret: a file can hold any fingerprint it likes, which gives it
-//! nothing it could not write as tier 2 directly.
-//!
-//! **The hash.** FNV-1a over 64 bits (offset basis `0xcbf29ce484222325`, prime `0x100000001b3`), written by hand so that the file's bytes mean the same in every
-//! build of every version: `std`'s hashers promise no algorithm and a toolchain that changed one would make every file read as stale. Its text is 16 lowercase
-//! hexadecimal digits, so "a fingerprint of the wrong length" has a meaning (it is no fingerprint). Every input is length-prefixed and starts with the name of what
-//! is hashed, so that two things hash alike only when their canonical forms are the same bytes.
-//!
-//! **What an item without a fingerprint means.** Tier 2 that another program wrote has none: **no fingerprint is not judged**, and the item stands as it is. A fingerprint that is not 16 lowercase hexadecimal digits is read as none, with one warning.
-//!
-//! **Normalisation** (what a LibreOffice save rewrites with no edit, and so must not change a fingerprint): runs of white space in a path, a view box or a list of
-//! modifiers are one space; a colour's letters are lower case; a number that is a whole number is its integer. A path is hashed as its text (no
-//! attribute of the geometry is added, removed or changed by an unedited, moved, resized or restyled save). **Left out of every fingerprint**, since LibreOffice
-//! recomputes them: a connector's route, a custom shape's text areas and glue points, the frame's size and place (inputs), a marker's width
-//! (rounded to a thousandth of a centimetre), a length of any kind, `draw:text-style-name`, an empty paragraph, and a flip (`draw:mirror-horizontal` and
-//! `-vertical` are the pose cells `FlipX` and `FlipY`: a flip turns the shape and leaves the path as it is, an input like the size).
+//! **Normalisation**: what a LibreOffice save rewrites with no edit changes no fingerprint. Runs of white space are one space, a colour is lower
+//! case, and a whole number is its integer. Left out, as recomputed or inputs: a connector's route, a custom shape's text areas and glue points
+//! The frame, a marker's width, any length, `draw:text-style-name`, an empty paragraph and a flip.
 
-use diacraft_doc::{Cell, FormulaSlot, SectionKey, Sheet};
+mod digest;
+mod fp;
+mod key;
+mod outline;
+
+use diacraft_doc::{Cell, FormulaSlot, Sheet};
 
 use super::names;
-const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-const PRIME: u64 = 0x0000_0100_0000_01b3;
+pub(crate) use digest::Digest;
+pub(crate) use fp::Fp;
+pub(crate) use key::Key;
+pub(crate) use outline::Outline;
 
-pub(crate) struct Fp(u64);
-/// FNV-1a over 64 bits, fed whole fields.
-#[derive(Clone, Debug)]
-pub(crate) struct Digest(u64);
-    fn byte(&mut self, b: u8) {
-/// The FNV-1a-64 of plain bytes: the published algorithm, with no field structure (what the vectors of the unit tests pin).
-#[cfg(test)]
-fn fnv1a(bytes: &[u8]) -> u64 {
-    let mut d = Digest(OFFSET);
-    for b in bytes {
-        d.byte(*b);
-    }
-    d.0
-}
 // ------------------------------------------------------------------------------------------------------------------ the formatting of a text
 
 /// The cells of a `Character` row that the fingerprint of a text's formatting covers: what a run's style says as a value that stays what it is under a LibreOffice save (a flag, a colour, a
@@ -58,6 +34,7 @@ pub(crate) const PARAGRAPH_CELLS: [&str; 5] = ["HorzAlign", "Flags", "Bullet", "
 /// The cells of a run's row whose 0 is what no cell says: the normal case, no double underline, no line through, no overline, the normal position.
 const OFF_AT_ZERO: [&str; 6] = ["Case", "DblUnderline", "Strikethru", "DoubleStrikethrough", "Overline", "Pos"];
 
+/// The view box a new custom shape's geometry element is written with (`write/elements/shapes.rs`), and its `draw:type`: what the fingerprint of the outline of a new shape
 /// is made from beside the path it writes.
 pub(crate) const NEW_VIEW_BOX: &str = "0 0 21600 21600";
 pub(crate) const NEW_SHAPE_TYPE: &str = "non-primitive";
@@ -114,16 +91,7 @@ pub(crate) struct OutlineFp {
 /// A stretch of characters and the formatting they have: the run's row and the paragraph's, as digests, `None` for none.
 type Stretch = (Option<Fp>, Option<Fp>, u64);
 
-
 // ------------------------------------------------------------------------------------------------------------------ the items
-
-const TEXT: &str = "text";
-const FORMAT: &str = "format";
-const VSDX: &str = "vsdx";
-const FOREIGN: &str = "foreign";
-const NAME: &str = "name";
-const MASTER: &str = "master";
-const CELL: &str = "c-";
 
 // ------------------------------------------------------------------------------------------------------------------ the outputs
 
@@ -180,8 +148,8 @@ fn format_value(name: &str, cell: &Cell) -> String {
 
 /// Whether a cell says what no cell says, for the fingerprint of a formatting: **a mark that is off** ([`OFF_AT_ZERO`] at 0). Another program writes such a property or leaves it out as it sees fit,
 /// and the reader makes a cell of what a style writes of its own: LibreOffice 26.8.2.2 added `fo:text-transform="none"` beside a `fo:font-variant` and left out a `style:text-underline-style="none"` that
-/// its own default style says (measured by on a null save of an `.odg` DiaCraft wrote), which made the rows of a run that rode in DiaCraft's data stale though nothing was edited, so
-/// DiaCraft's model changed in a shape the other program did not change (the 50 of 111 bold edits that changed more than one shape).
+/// its own default style says (measured on a null save of an `.odg` DiaCraft wrote), which made the rows of a run that rode in DiaCraft's data stale though nothing was edited, so
+/// DiaCraft's model changed in a shape the other program did not change (measured: 50 of 111 bold edits changed more than one shape).
 fn is_said_as_none(name: &str, cell: &Cell) -> bool {
     OFF_AT_ZERO.contains(&name) && cell.formula.text().is_none() && cell.value.as_ref().and_then(diacraft_doc::Value::number) == Some(0.0)
 }
@@ -365,7 +333,6 @@ pub(crate) fn outline_fp(o: &Outline<'_>) -> Fp {
     outline_parts(o).whole
 }
 
-/// The view box a new custom shape's geometry element is written with (`write/shapes.rs`), and its `draw:type`: what the fingerprint of the outline of a new shape
 /// The fingerprint of the outline of a new custom shape whose `draw:enhanced-path` is `path`: the geometry element the writer makes has that path, the view box
 /// [`NEW_VIEW_BOX`] and the type [`NEW_SHAPE_TYPE`], and no equation, modifier, mirror or handle.
 pub(crate) fn new_custom_outline_fp(path: &str) -> Fp {
@@ -472,15 +439,9 @@ pub(crate) fn other_marker_fp(name: &str) -> Fp {
 }
 
 #[cfg(test)]
-mod tests {
-    fn custom<'a>(path: &'a str) -> Outline<'a> {
-    fn cell(value: Value) -> Cell {
-        assert_eq!(
-            cell_fp("FillForegnd", Some(&cell(Value::from_text("#FF0000")))),
-            cell_fp("FillForegnd", Some(&cell(Value::from_text("#ff0000"))))
-        );
-        assert_ne!(
-            cell_fp("FillForegnd", Some(&cell(Value::from_text("#ff0000")))),
-            cell_fp("FillForegnd", Some(&cell(Value::from_text("#ff0001"))))
-        );
-}
+#[path = "../../../../unit-tests/crates/odg/src/ext/fingerprint/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/odg/src/ext/fingerprint/fixtures.rs"]
+mod fixtures;

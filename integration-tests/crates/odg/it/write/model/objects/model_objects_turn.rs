@@ -1,4 +1,4 @@
-//! Items 5 and 6 of the bullet on objects written again (the owner's Q38 (b) and Q39 (a)): **a turned 3-D scene** is written into its
+//! Items 5 and 6 of the bullet on objects written again: **a turned 3-D scene** is written into its
 //! `dr3d:transform` (a stretch when the frame is not in the scene's proportions, then the turn, after the file's terms and the mirrors) in the box LibreOffice fits the scene into, worked out from
 //! the solids and the camera; **a turned callout** is written upright about the middle of its frame. `Angle` rides in DiaCraft's data in both, in a save into the file and in a copy.
 //!
@@ -6,10 +6,10 @@
 
 use diacraft_odg::{Limits, WriteOptions, Written, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::model_safe::schema_errors;
-use crate::write_core::{Open, num_of, open, part};
-use crate::write_splice_flip::{GR, attr, element, flips, id_of, keep_for_a_look, put, saved, shape_named, start_tag, style};
+use crate::support::drawing::Drawing;
+use crate::write::model::plan::model_safe::schema_errors;
+use crate::write::plan::write_core::{Open, num_of, open, part};
+use crate::write::plan::write_splice_flip::{GR, attr, element, flips, id_of, keep_for_a_look, put, saved, shape_named, start_tag, style};
 
 /// The callout.
 const CAPTION: &str = r#"<draw:caption draw:style-name="gr1" draw:layer="layout" draw:name="Q" svg:x="1in" svg:y="2in" svg:width="2in" svg:height="1in" draw:caption-point-x="-0.5in" draw:caption-point-y="2in"><text:p>CAP</text:p></draw:caption>"#;

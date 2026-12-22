@@ -39,6 +39,7 @@ fn the_free_prefixes_are_the_ones_used_where_nothing_inside_declares_them() {
     assert_eq!(free(&own), Vec::<String>::new());
     // A descendant's declaration binds its subtree only: the sibling after it, and the attribute of the root, are free.
     let inner = el("my:b", &[("xmlns:my", "urn:m")], vec![RawNode::Element(el("my:c", &[], vec![]))]);
+    let tree = el("x:a", &[("y:k", "v")], vec![RawNode::Element(inner), RawNode::Element(el("my:d", &[], vec![])), RawNode::Text(Arc::from("t"))]);
     assert_eq!(free(&tree), ["my", "x", "y"]);
     // An element name with no prefix needs the default namespace, unless the element or one above it in the markup declares it.
     assert_eq!(free(&el("a", &[], vec![])), [""]);

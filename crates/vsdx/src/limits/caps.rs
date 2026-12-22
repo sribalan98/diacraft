@@ -1,3 +1,8 @@
+//! The caps in force, with the document model's as the ceiling of the five it owns.
+
+use diacraft_doc::{MAX_MASTERS, MAX_PAGES, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, MAX_STYLES};
+
+use super::Limits;
 
 /// The caps in force, with the document model's as the ceiling of the five it owns.
 #[derive(Clone, Copy, Debug)]
@@ -25,3 +30,5 @@ impl Caps {
     /// The budgets the sheet codec takes: the cells, the items and the formula nodes of the document (`diacraft-sheetxml` charges them).
     pub(crate) fn sheets(limits: &Limits) -> diacraft_sheetxml::Caps {
         diacraft_sheetxml::Caps { cells: limits.max_cells, items: limits.max_items, formula_nodes: limits.max_formula_nodes }
+    }
+}

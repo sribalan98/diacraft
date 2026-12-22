@@ -11,7 +11,7 @@ use diacraft_engine::draw::shown_parts_with;
 use diacraft_engine::{ClipboardOffer, Session, find_command, native_fragment, param_keys};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, num, paste_step};
+use crate::draw::shapes::edit::{doc, num, paste_step};
 use crate::{blank_session, run, snapshot};
 
 /// A folder of its own under the temporary folder, removed when it goes.
@@ -235,7 +235,7 @@ fn build(version: u16, meta: &[u8], package: &[u8]) -> Vec<u8> {
     out
 }
 
-/// A version-2 fragment of two rectangles with a path length of 0 pastes both. A version-1 one (which only builds of 0.2.6 before its release wrote),
+/// A version-2 fragment of two rectangles with a path length of 0 pastes both. A version-1 one,
 /// a version-3 one (refused in words that a newer DiaCraft copied it) and one whose path length passes its meta block are refused, and none changes anything.
 #[test]
 fn an_older_a_newer_or_a_hostile_fragment_changes_nothing() {

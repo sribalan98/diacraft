@@ -199,5 +199,5 @@ impl Class {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/check/class/tests.rs"]
+mod tests;

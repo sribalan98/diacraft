@@ -6,16 +6,29 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use super::automation_roots::verify_by_identity;
+use super::seams::probes_made;
 use super::*;
 
+/// Network and device paths that no root lies on (`192.0.2.1` is an address of documentation, which no host answers).
+const UNREACHED: [&str; 7] = [
+    r"\\192.0.2.1\share\a.vsdx",
+    r"\\?\UNC\192.0.2.1\share\a.vsdx",
+    r"\\?\unc\192.0.2.1\share\a.vsdx",
+    "//192.0.2.1/share/a.vsdx",
+    r"\??\UNC\192.0.2.1\share\a.vsdx",
+    r"\\.\pipe\diacraft-no-such-pipe",
+    r"//./pipe/diacraft-no-such-pipe",
+];
+
 /// A fresh tree holding `in` (the read root, with `in/sub` and `in/a.vsdx`), `out` (the write root), `outside` (with `secret.vsdx`) and `in2`, and its roots.
-struct Tree {
-    base: PathBuf,
-    roots: Arc<AutomationRoots>,
+pub(super) struct Tree {
+    pub(super) base: PathBuf,
+    pub(super) roots: Arc<AutomationRoots>,
 }
 
 impl Tree {
-    fn new() -> Tree {
+    pub(super) fn new() -> Tree {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let base = std::env::temp_dir().join(format!("diacraft-file-access-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         let _ = std::fs::remove_dir_all(&base);
@@ -28,15 +41,15 @@ impl Tree {
         Tree { base, roots }
     }
 
-    fn p(&self, relative: &str) -> PathBuf {
+    pub(super) fn p(&self, relative: &str) -> PathBuf {
         self.base.join(relative)
     }
 
-    fn read(&self, relative: &str) -> Result<PathBuf, Refusal> {
+    pub(super) fn read(&self, relative: &str) -> Result<PathBuf, Refusal> {
         self.roots.check(&self.p(relative), Access::Read)
     }
 
-    fn write(&self, relative: &str) -> Result<PathBuf, Refusal> {
+    pub(super) fn write(&self, relative: &str) -> Result<PathBuf, Refusal> {
         self.roots.check(&self.p(relative), Access::Write)
     }
 }
@@ -90,7 +103,6 @@ fn a_root_of_one_kind_grants_only_that_kind() {
     assert_eq!(write_only.check(&t.p("out/x.vsdx"), Access::Read), Err(Refusal::NotGranted(Access::Read)));
 }
 
-#[test]
 #[test]
 fn a_sibling_that_shares_a_prefix_is_outside() {
     let t = Tree::new();
@@ -173,7 +185,7 @@ fn a_write_is_at_the_real_folder_and_the_name_and_a_link_at_the_name_is_refused(
     // With no roots in force the path is as it is.
     let file = t.p("out/ln.vsdx");
     assert_eq!(allow_entry(&file, Access::Write), Ok(file.clone()));
-    assert_eq!(confine(Some(&t.roots), || allow_entry(&file, Access::Write)), Err(Refusal::Swapped(Access::Write)));
+    assert_eq!(confine_automation(Some(&t.roots), || allow_entry(&file, Access::Write)), Err(Refusal::Swapped(Access::Write)));
 }
 
 #[test]
@@ -277,6 +289,202 @@ fn windows_style_paths_are_plain_names_here() {
             Err(why) => panic!("{text}: a file name inside the root was refused: {why}"),
         }
     }
+}
+
+/// A path of a network share or of the device space is told by its text, in either slash and with `UNC` in any case as Windows reads it, without asking the system.
+#[test]
+fn a_network_or_device_path_is_told_by_its_text_on_every_system() {
+    for text in [
+        r"\\server\share",
+        r"\\server\share\dir\a.vsdx",
+        r"\\server\share\",
+        "//server/share",
+        "//server/share/dir/a.vsdx",
+        r"\\?\UNC\server\share\dir\a.vsdx",
+        r"\\?\unc\server\share\dir\a.vsdx",
+        "//?/UnC/server/share/dir/a.vsdx",
+        r"\\server/share\dir\a.vsdx",
+        r"\??\UNC\server\share\dir\a.vsdx",
+    ] {
+        assert_eq!(network_or_device(text), Some(Prefix::Share { server: "server", share: "share" }), "{text}");
+    }
+    for text in [
+        r"\\.\pipe\diacraft-no-such-pipe",
+        r"//./pipe/diacraft-no-such-pipe",
+        r"\\.\C:\dir\a.vsdx",
+        r"\\?\GLOBALROOT\Device\HarddiskVolume1\a.vsdx",
+        r"\\?\Volume{01234567-89ab-cdef-0123-456789abcdef}\a.vsdx",
+        r"\??\pipe\diacraft-no-such-pipe",
+    ] {
+        assert_eq!(network_or_device(text), Some(Prefix::Device), "{text}");
+    }
+    for text in [
+        r"C:\Users\someone\a.vsdx",
+        "C:/Users/someone/a.vsdx",
+        r"\\?\C:\Users\someone\a.vsdx",
+        "//?/C:/Users/someone/a.vsdx",
+        r"\??\C:\Users\someone\a.vsdx",
+        "/tmp/diacraft/a.vsdx",
+        "relative/a.vsdx",
+        r"\a.vsdx",
+    ] {
+        assert_eq!(network_or_device(text), None, "{text}");
+    }
+}
+
+/// A network or device path that no granted root lies on is outside before any look at the file system, on every system.
+#[test]
+fn a_network_or_device_path_off_every_root_is_outside_before_the_file_system_is_asked() {
+    let t = Tree::new();
+    for text in [
+        r"\\192.0.2.1\share\a.vsdx",
+        r"\\?\UNC\192.0.2.1\share\a.vsdx",
+        r"\\?\unc\192.0.2.1\share\a.vsdx",
+        "//192.0.2.1/share/a.vsdx",
+        r"\\.\pipe\diacraft-no-such-pipe",
+        r"//./pipe/diacraft-no-such-pipe",
+    ] {
+        for access in [Access::Read, Access::Write] {
+            let before = probes_made();
+            let judged = t.roots.check(Path::new(text), access);
+            assert_eq!(probes_made() - before, 0, "{text}: the file system was asked about it");
+            assert_eq!(judged, Err(Refusal::Outside(access)), "{text}");
+        }
+    }
+}
+
+/// A person's own file work is not automation: in [`unconfined`], and with no scope at all, a share or device path is passed on as it is, and nothing is asked about it here.
+#[test]
+fn a_persons_share_path_is_passed_on_as_it_is() {
+    for text in UNREACHED {
+        let path = Path::new(text);
+        let before = probes_made();
+        for access in [Access::Read, Access::Write] {
+            assert_eq!(allow(path, access), Ok(path.to_path_buf()), "{text}: no scope");
+            assert_eq!(allow_entry(path, access), Ok(path.to_path_buf()), "{text}: no scope");
+            assert_eq!(unconfined(|| allow(path, access)), Ok(path.to_path_buf()), "{text}: unconfined");
+            assert_eq!(unconfined(|| allow_entry(path, access)), Ok(path.to_path_buf()), "{text}: unconfined");
+        }
+        assert_eq!(probes_made() - before, 0, "{text}");
+    }
+}
+
+/// Automation with no roots is refused a network or device path before any look at the file system, and any other path is passed on as it is.
+#[test]
+fn automation_with_no_roots_is_refused_a_network_or_device_path_before_any_probe() {
+    confine_automation(None, || {
+        assert!(current().is_none(), "automation is no root");
+        for text in UNREACHED {
+            let path = Path::new(text);
+            for access in [Access::Read, Access::Write] {
+                let before = probes_made();
+                assert_eq!(allow(path, access), Err(Refusal::Network(access)), "{text}");
+                assert_eq!(allow_entry(path, access), Err(Refusal::Network(access)), "{text}");
+                assert_eq!(probes_made() - before, 0, "{text}: the file system was asked about it");
+            }
+        }
+        let plain = Path::new("relative/a.vsdx");
+        assert_eq!(allow(plain, Access::Read), Ok(plain.to_path_buf()));
+        assert_eq!(allow_entry(plain, Access::Write), Ok(plain.to_path_buf()));
+    });
+    assert!(allow(Path::new(UNREACHED[0]), Access::Read).is_ok(), "put back after");
+}
+
+/// Automation with roots is refused a network or device path that none of them lies on, as outside, before any look at the file system.
+#[test]
+fn automation_with_roots_is_refused_a_network_or_device_path_off_every_root() {
+    let t = Tree::new();
+    for text in UNREACHED {
+        let path = Path::new(text);
+        for access in [Access::Read, Access::Write] {
+            let before = probes_made();
+            confine_automation(Some(&t.roots), || {
+                assert_eq!(allow(path, access), Err(Refusal::Outside(access)), "{text}");
+                assert_eq!(allow_entry(path, access), Err(Refusal::Outside(access)), "{text}");
+            });
+            assert_eq!(probes_made() - before, 0, "{text}: the file system was asked about it");
+        }
+    }
+}
+
+/// A root given on a share lets automation reach it, and nothing off it. Unix only, where `//dir` names a local folder, so that a share can be tried without a network.
+#[cfg(unix)]
+#[test]
+fn a_root_on_the_same_share_lets_automation_reach_it() {
+    let t = Tree::new();
+    let on_share = |relative: &str| PathBuf::from(format!("/{}", t.p(relative).display()));
+    let root = on_share("in");
+    let roots = AutomationRoots::new(&[root.as_path()], &[]).unwrap().unwrap();
+    confine_automation(Some(&roots), || {
+        assert_eq!(allow(&on_share("in/a.vsdx"), Access::Read), Ok(std::fs::canonicalize(t.p("in/a.vsdx")).unwrap()));
+        assert_eq!(allow(&on_share("outside/secret.vsdx"), Access::Read), Err(Refusal::Outside(Access::Read)), "on the share and outside the root");
+        assert_eq!(allow(Path::new("//192.0.2.1/share/a.vsdx"), Access::Read), Err(Refusal::Outside(Access::Read)), "another share");
+    });
+}
+
+/// The mark goes where the scope goes: to a thread handed it, to work repeated later, and under a card's carried scope, which never takes it off.
+#[test]
+fn the_automation_mark_goes_with_the_scope() {
+    let t = Tree::new();
+    let share = Path::new(UNREACHED[0]);
+    let refused = Err(Refusal::Network(Access::Read));
+    let (agent, person) = (confine_automation(None, ScopeHandle::capture), ScopeHandle::capture());
+    let handle = agent.clone();
+    assert_eq!(std::thread::spawn(move || handle.run(|| allow(Path::new(UNREACHED[0]), Access::Read))).join().unwrap(), refused);
+    assert!(
+        std::thread::spawn(|| allow(Path::new(UNREACHED[0]), Access::Read).is_ok()).join().unwrap(),
+        "a thread that is not given it is the person's"
+    );
+    assert_eq!(unconfined(|| agent.clone().run_replay(|| allow(share, Access::Read))), refused, "a request's work repeated stays a request's");
+    assert!(confine_automation(None, || person.clone().run_replay(|| allow(share, Access::Read))).is_ok(), "the person's work repeated stays theirs");
+    assert_eq!(confine_automation(None, || person.clone().run_beneath(|| allow(share, Access::Read))), refused, "never loosened");
+    assert_eq!(confine_automation(None, || ScopeHandle::default().run_beneath(|| allow(share, Access::Read))), refused, "never loosened");
+    assert_eq!(agent.run_beneath(|| allow(share, Access::Read)), refused, "a card a request raised is answered as a request's");
+    let with_roots = confine_automation(Some(&t.roots), ScopeHandle::capture);
+    let under_roots = confine_automation(None, || with_roots.run_beneath(|| allow(share, Access::Read)));
+    assert_eq!(under_roots, Err(Refusal::Outside(Access::Read)), "roots are tighter than none");
+    let outside = t.p("outside/secret.vsdx");
+    let kept = confine_automation(Some(&t.roots), || confine_automation(None, || allow(&outside, Access::Read)));
+    assert_eq!(kept, Err(Refusal::Outside(Access::Read)), "roots in force stay in force");
+}
+
+/// The command line's server marks its whole process: a thread that is told nothing is automation's too. Run in a process of its own, since the mark is for good.
+#[test]
+fn a_process_marked_as_automation_holds_a_thread_that_is_told_nothing() {
+    const CHILD: &str = "DIACRAFT_TEST_AUTOMATION_PROCESS";
+    const NAME: &str = "io::disk::file_access::tests::a_process_marked_as_automation_holds_a_thread_that_is_told_nothing";
+    if std::env::var_os(CHILD).is_some() {
+        assert!(confine_process(None));
+        assert!(!confine_process(None), "it is marked once");
+        let bare = std::thread::spawn(|| allow(Path::new(UNREACHED[0]), Access::Read)).join().unwrap();
+        assert_eq!(bare, Err(Refusal::Network(Access::Read)));
+        assert!(unconfined(|| allow(Path::new(UNREACHED[0]), Access::Read)).is_ok(), "the person's work is not automation");
+        assert!(current().is_none(), "marked with no roots");
+        return;
+    }
+    let this = std::env::current_exe().unwrap();
+    let child = std::process::Command::new(this).args(["--exact", NAME, "--nocapture"]).env(CHILD, "1").output().unwrap();
+    let said = String::from_utf8_lossy(&child.stdout);
+    assert!(child.status.success(), "{said}{}", String::from_utf8_lossy(&child.stderr));
+    assert!(said.contains("1 passed"), "the child did not run the test: {said}");
+}
+
+/// A root on a share lets a path of that same share be judged as any other path is; another share and any device path are refused before the system is asked.
+#[test]
+fn only_a_root_on_the_same_share_lets_a_share_path_be_judged() {
+    let root = Root {
+        resolved: PathBuf::from(r"\\?\UNC\server\share\folder"),
+        given: PathBuf::from(r"\\server\share\folder"),
+        shown: r"\\server\share\folder".to_owned(),
+    };
+    let judged = |text: &str| root.lies_on(network_or_device(text).unwrap());
+    assert!(judged(r"\\server\share\other\a.vsdx"));
+    assert!(judged(r"\\?\UNC\server\share\other\a.vsdx"));
+    assert!(judged(r"\\?\unc\SERVER\Share\other\a.vsdx"), "a share's names are read without regard to case");
+    assert!(judged("//server/share/other/a.vsdx"));
+    assert!(!judged(r"\\server\other\a.vsdx"), "another share on the same server");
+    assert!(!judged(r"\\other\share\a.vsdx"), "another server");
+    assert!(!judged(r"\\.\pipe\diacraft-no-such-pipe"), "a device is never a share");
 }
 
 #[test]
@@ -412,20 +620,18 @@ fn several_roots_each_grant_their_kind_and_one_given_twice_counts_once() {
 }
 
 #[test]
-#[test]
 fn a_scope_is_in_force_inside_confine_and_put_back_after_it() {
     let t = Tree::new();
     let outside = t.p("outside/secret.vsdx");
     assert_eq!(allow(&outside, Access::Read), Ok(outside.clone()), "nothing is checked with no roots in force");
-    confine(Some(&t.roots), || {
+    confine_automation(Some(&t.roots), || {
         assert_eq!(allow(&outside, Access::Read), Err(Refusal::Outside(Access::Read)));
         assert!(unconfined(|| allow(&outside, Access::Read)).is_ok(), "what the person does is not checked");
         assert!(allow(&outside, Access::Read).is_err(), "put back after it");
         assert!(allow(&t.p("in/a.vsdx"), Access::Read).is_ok());
     });
-    assert!(allow(&outside, Access::Read).is_ok(), "put back after confine");
-    assert!(confine(None, || allow(&outside, Access::Read)).is_ok(), "no roots to put in force is no scope");
-    let panicked = std::panic::catch_unwind(|| confine(Some(&t.roots), || panic!("boom")));
+    assert!(allow(&outside, Access::Read).is_ok(), "put back after confine_automation");
+    let panicked = std::panic::catch_unwind(|| confine_automation(Some(&t.roots), || panic!("boom")));
     assert!(panicked.is_err());
     assert!(allow(&outside, Access::Read).is_ok(), "put back after a panic");
 }
@@ -434,7 +640,7 @@ fn a_scope_is_in_force_inside_confine_and_put_back_after_it() {
 fn a_scope_goes_to_work_handed_to_another_thread_only_when_it_is_carried() {
     let t = Tree::new();
     let outside = t.p("outside/secret.vsdx");
-    confine(Some(&t.roots), || {
+    confine_automation(Some(&t.roots), || {
         let handle = ScopeHandle::capture();
         let (a, b) = (outside.clone(), outside.clone());
         let bare = std::thread::spawn(move || allow(&a, Access::Read).is_ok()).join().unwrap();
@@ -452,14 +658,14 @@ fn a_scope_goes_to_work_handed_to_another_thread_only_when_it_is_carried() {
 fn work_that_is_repeated_later_runs_in_the_scope_it_was_started_in() {
     let t = Tree::new();
     let outside = t.p("outside/secret.vsdx");
-    let (agent, person) = (confine(Some(&t.roots), ScopeHandle::capture), ScopeHandle::capture());
+    let (agent, person) = (confine_automation(Some(&t.roots), ScopeHandle::capture), ScopeHandle::capture());
     // What a request started stays under its roots, on any thread and whatever scope the thread that repeats it holds.
     assert_eq!(unconfined(|| agent.clone().run_replay(|| allow(&outside, Access::Read))), Err(Refusal::Outside(Access::Read)));
     let (handle, path) = (agent.clone(), outside.clone());
     let on_a_thread = std::thread::spawn(move || handle.run_replay(|| allow(&path, Access::Read))).join().unwrap();
     assert_eq!(on_a_thread, Err(Refusal::Outside(Access::Read)));
     // What the person started stays the person's, even repeated inside a request's scope (a request that has a drawing read reopens the person's stencils).
-    assert!(confine(Some(&t.roots), || person.clone().run_replay(|| allow(&outside, Access::Read))).is_ok());
+    assert!(confine_automation(Some(&t.roots), || person.clone().run_replay(|| allow(&outside, Access::Read))).is_ok());
 }
 
 /// A card answered after it was raised: its scope never loosens what the frame that answers it is under.
@@ -467,9 +673,12 @@ fn work_that_is_repeated_later_runs_in_the_scope_it_was_started_in() {
 fn a_carried_scope_never_loosens_what_is_in_force() {
     let t = Tree::new();
     let outside = t.p("outside/secret.vsdx");
-    let (agent, person) = (confine(Some(&t.roots), ScopeHandle::capture), ScopeHandle::capture());
+    let (agent, person) = (confine_automation(Some(&t.roots), ScopeHandle::capture), ScopeHandle::capture());
     // The person raised it, and a request's frame answers it: the frame's roots hold.
-    assert_eq!(confine(Some(&t.roots), || person.clone().run_beneath(|| allow(&outside, Access::Read))), Err(Refusal::Outside(Access::Read)));
+    assert_eq!(
+        confine_automation(Some(&t.roots), || person.clone().run_beneath(|| allow(&outside, Access::Read))),
+        Err(Refusal::Outside(Access::Read))
+    );
     // A request raised it, and the person answers it in a frame with no roots: the request's roots hold.
     assert_eq!(agent.clone().run_beneath(|| allow(&outside, Access::Read)), Err(Refusal::Outside(Access::Read)));
     // Nobody's roots anywhere: nothing is checked.
@@ -480,10 +689,10 @@ fn a_carried_scope_never_loosens_what_is_in_force() {
 #[test]
 fn a_file_swapped_for_a_link_after_the_check_is_refused_when_what_was_opened_is_looked_at() {
     let t = Tree::new();
-    let checked = confine(Some(&t.roots), || allow(&t.p("in/a.vsdx"), Access::Read)).unwrap();
+    let checked = confine_automation(Some(&t.roots), || allow(&t.p("in/a.vsdx"), Access::Read)).unwrap();
     // As it was checked: the file opened is that file.
     let file = std::fs::File::open(&checked).unwrap();
-    assert_eq!(confine(Some(&t.roots), || verify_opened(&file, &checked, Access::Read)), Ok(()));
+    assert_eq!(confine_automation(Some(&t.roots), || verify_opened(&file, &checked, Access::Read)), Ok(()));
     assert_eq!(verify_by_identity(&file, &checked), Ok(()));
     assert_eq!(verify_opened(&file, &checked, Access::Read), Ok(()), "nothing is looked at with no roots in force");
     // Swapped: a link to a file outside stands where it was, and the open follows it.
@@ -492,7 +701,7 @@ fn a_file_swapped_for_a_link_after_the_check_is_refused_when_what_was_opened_is_
         return;
     }
     let file = std::fs::File::open(&checked).unwrap();
-    assert_eq!(confine(Some(&t.roots), || verify_opened(&file, &checked, Access::Read)), Err(Refusal::Swapped(Access::Read)));
+    assert_eq!(confine_automation(Some(&t.roots), || verify_opened(&file, &checked, Access::Read)), Err(Refusal::Swapped(Access::Read)));
     assert_eq!(verify_by_identity(&file, &checked), Err(Refusal::Swapped(Access::Read)), "the check that needs no /proc agrees");
     assert_eq!(verify_opened(&file, &checked, Access::Read), Ok(()), "with no roots in force nothing is refused");
 }
@@ -501,7 +710,7 @@ fn a_file_swapped_for_a_link_after_the_check_is_refused_when_what_was_opened_is_
 #[test]
 fn a_file_opened_outside_is_refused_even_when_the_path_is_put_back() {
     let t = Tree::new();
-    let checked = confine(Some(&t.roots), || allow(&t.p("in/a.vsdx"), Access::Read)).unwrap();
+    let checked = confine_automation(Some(&t.roots), || allow(&t.p("in/a.vsdx"), Access::Read)).unwrap();
     std::fs::remove_file(&checked).unwrap();
     if !link(&t.p("outside/secret.vsdx"), &checked) {
         return;
@@ -527,7 +736,7 @@ fn lookalike(path: &Path, size: u64, stamp: std::time::SystemTime) {
 fn a_hard_link_is_the_file_that_was_opened_and_a_copy_of_the_same_size_and_time_is_not() {
     let t = Tree::new();
     std::fs::write(t.p("in/b.vsdx"), "bytes of b").unwrap();
-    let checked = confine(Some(&t.roots), || allow(&t.p("in/b.vsdx"), Access::Read)).unwrap();
+    let checked = confine_automation(Some(&t.roots), || allow(&t.p("in/b.vsdx"), Access::Read)).unwrap();
     let opened = std::fs::File::open(&checked).unwrap();
     let (size, stamp) = (opened.metadata().unwrap().len(), opened.metadata().unwrap().modified().unwrap());
     std::fs::hard_link(&checked, t.p("in/b-link.vsdx")).unwrap();
@@ -547,7 +756,7 @@ fn a_hard_link_is_the_file_that_was_opened_and_a_copy_of_the_same_size_and_time_
 fn another_file_of_the_same_size_and_time_put_in_the_place_after_the_open_is_refused() {
     let t = Tree::new();
     std::fs::write(t.p("in/b.vsdx"), "bytes of b").unwrap();
-    let checked = confine(Some(&t.roots), || allow(&t.p("in/b.vsdx"), Access::Read)).unwrap();
+    let checked = confine_automation(Some(&t.roots), || allow(&t.p("in/b.vsdx"), Access::Read)).unwrap();
     let opened = std::fs::File::open(&checked).unwrap();
     let (size, stamp) = (opened.metadata().unwrap().len(), opened.metadata().unwrap().modified().unwrap());
     assert_eq!(verify_by_identity(&opened, &checked), Ok(()), "as it was checked: the file opened is the file there");
@@ -569,7 +778,7 @@ fn another_file_of_the_same_size_and_time_put_in_the_place_after_the_open_is_ref
 #[test]
 fn a_link_standing_at_the_path_is_not_followed_by_the_look_at_its_identity() {
     let t = Tree::new();
-    let checked = confine(Some(&t.roots), || allow(&t.p("in/a.vsdx"), Access::Read)).unwrap();
+    let checked = confine_automation(Some(&t.roots), || allow(&t.p("in/a.vsdx"), Access::Read)).unwrap();
     // The file that was opened lies outside, as it would if a link had stood in the path when it was opened.
     let outside = std::fs::File::open(t.p("outside/secret.vsdx")).unwrap();
     assert!(!is_the_file_at(&outside, &checked), "another file stands at the path");
@@ -595,7 +804,7 @@ fn a_link_standing_at_the_path_is_not_followed_by_the_look_at_its_identity() {
 #[test]
 fn a_pipe_put_in_the_place_is_refused_without_waiting_for_a_writer() {
     let t = Tree::new();
-    let checked = confine(Some(&t.roots), || allow(&t.p("in/a.vsdx"), Access::Read)).unwrap();
+    let checked = confine_automation(Some(&t.roots), || allow(&t.p("in/a.vsdx"), Access::Read)).unwrap();
     let opened = std::fs::File::open(&checked).unwrap();
     std::fs::remove_file(&checked).unwrap();
     if !std::process::Command::new("mkfifo").arg(&checked).status().is_ok_and(|s| s.success()) {
@@ -616,13 +825,13 @@ fn a_folder_swapped_for_a_link_after_the_check_is_refused_at_the_open() {
     let t = Tree::new();
     std::fs::write(t.p("in/sub/b.vsdx"), "inside").unwrap();
     std::fs::write(t.p("outside/b.vsdx"), "outside").unwrap();
-    let checked = confine(Some(&t.roots), || allow(&t.p("in/sub/b.vsdx"), Access::Read)).unwrap();
+    let checked = confine_automation(Some(&t.roots), || allow(&t.p("in/sub/b.vsdx"), Access::Read)).unwrap();
     std::fs::remove_dir_all(t.p("in/sub")).unwrap();
     if !link(&t.p("outside"), &t.p("in/sub")) {
         return;
     }
     let file = std::fs::File::open(&checked).unwrap();
-    assert_eq!(confine(Some(&t.roots), || verify_opened(&file, &checked, Access::Read)), Err(Refusal::Swapped(Access::Read)));
+    assert_eq!(confine_automation(Some(&t.roots), || verify_opened(&file, &checked, Access::Read)), Err(Refusal::Swapped(Access::Read)));
     assert_eq!(verify_by_identity(&file, &checked), Err(Refusal::Swapped(Access::Read)));
 }
 
@@ -635,7 +844,7 @@ fn a_handle_the_system_places_outside_the_roots_is_refused_though_the_checked_pa
     let t = Tree::new();
     std::fs::write(t.p("outside/b.vsdx"), "x").unwrap();
     std::fs::hard_link(t.p("outside/b.vsdx"), t.p("in/b.vsdx")).unwrap();
-    let checked = confine(Some(&t.roots), || allow(&t.p("in/b.vsdx"), Access::Read)).unwrap();
+    let checked = confine_automation(Some(&t.roots), || allow(&t.p("in/b.vsdx"), Access::Read)).unwrap();
     // Opened by its name outside the roots, as a swapped folder would have it opened.
     let opened = std::fs::File::open(t.p("outside/b.vsdx")).unwrap();
     if linux_real_path(&opened).is_none() {
@@ -643,13 +852,13 @@ fn a_handle_the_system_places_outside_the_roots_is_refused_though_the_checked_pa
     }
     assert_eq!(verify_by_identity(&opened, &checked), Ok(()), "by its identity alone the handle is the file at the checked path");
     assert_eq!(
-        confine(Some(&t.roots), || verify_opened(&opened, &checked, Access::Read)),
+        confine_automation(Some(&t.roots), || verify_opened(&opened, &checked, Access::Read)),
         Err(Refusal::Swapped(Access::Read)),
         "the system says the handle is outside: the identity does not overrule it"
     );
     // The same file opened by its name inside is the file that was checked.
     let inside = std::fs::File::open(&checked).unwrap();
-    assert_eq!(confine(Some(&t.roots), || verify_opened(&inside, &checked, Access::Read)), Ok(()));
+    assert_eq!(confine_automation(Some(&t.roots), || verify_opened(&inside, &checked, Access::Read)), Ok(()));
 }
 
 #[cfg(windows)]
@@ -663,6 +872,23 @@ fn windows_refuses_device_names_and_judges_a_drive_letter_without_case() {
     let text = t.p("in/a.vsdx").to_string_lossy().into_owned();
     let lower = format!("{}{}", text[..1].to_lowercase(), &text[1..]);
     assert!(t.roots.check(Path::new(&lower), Access::Read).is_ok(), "{lower}");
+}
+
+/// A network path (`\\server\share`, `\\?\UNC\server\share`, `//server/share`) or a path of the device space (`\\.\pipe\...`) that no root lies on is refused before the file
+/// system is asked anything: asking it about such a path opens the share, which reaches the network and offers the server the person's sign-in, or connects to the pipe.
+/// (Not run on the system this was written on: the test is Windows' alone. `192.0.2.1` is an address of documentation, which no host answers.)
+#[cfg(windows)]
+#[test]
+fn a_network_or_device_path_that_no_root_lies_on_is_refused_before_the_file_system_is_asked() {
+    let t = Tree::new();
+    for text in [r"\\192.0.2.1\share\a.vsdx", r"\\?\UNC\192.0.2.1\share\a.vsdx", "//192.0.2.1/share/a.vsdx", r"\\.\pipe\diacraft-no-such-pipe"] {
+        for access in [Access::Read, Access::Write] {
+            let before = probes_made();
+            let judged = t.roots.check(Path::new(text), access);
+            assert_eq!(probes_made() - before, 0, "{text}: the file system was asked about it");
+            assert!(matches!(judged, Err(Refusal::Outside(_) | Refusal::Unusable)), "{text}: {judged:?}");
+        }
+    }
 }
 
 /// Windows folds `nope\..` away before the file system is asked (`std::path::absolute` does it, and so does the system when it opens a path), so a `..` below a folder that is

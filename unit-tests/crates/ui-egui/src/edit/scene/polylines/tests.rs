@@ -1,3 +1,5 @@
+use super::*;
+use crate::edit::scene::MAX_SHAPE_VERTICES;
 
 /// The constructor of a polyline of `vertices` vertices.
 fn polyline_text(vertices: usize) -> String {
@@ -37,4 +39,3 @@ fn a_polyline_too_long_for_its_room_costs_a_look_at_its_length() {
     page.bytes.set(5);
     assert!(page.read(&polyline_text(1), &mut 10).is_none(), "the page has looked at all it looks at");
 }
-

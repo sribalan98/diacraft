@@ -1,3 +1,8 @@
+//! The flips of the shapes above a shape, one bit for each axis: a shape flipped on an axis toggles it, so two flips of one axis cancel.
+
+use diacraft_doc::SheetRef;
+
+use crate::cells::read::Cx;
 
 /// The flips of the shapes above a shape, one bit for each axis: a shape flipped on an axis toggles it, so two flips of one axis cancel.
 ///
@@ -21,4 +26,3 @@ impl Flips {
         Flips { x: cx.flag(at, "FlipX", false), y: cx.flag(at, "FlipY", false) }
     }
 }
-

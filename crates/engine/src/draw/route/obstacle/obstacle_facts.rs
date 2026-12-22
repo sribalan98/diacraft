@@ -1,3 +1,7 @@
+//! What the router needs of a shape that may be an obstacle: the candidate the scene keeps, whose placeability depends on whether a connector is glued to it.
+
+use super::{Bounds, NotObstacle, ObjKind};
+
 /// What the router needs of a shape that may be an obstacle: the candidate the scene keeps, whose placeability depends on whether a connector is glued to it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ObstacleFacts {

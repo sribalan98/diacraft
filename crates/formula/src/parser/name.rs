@@ -286,6 +286,9 @@ impl Parser<'_> {
             }
         };
         if self.eat(']') { Ok((index, digits)) } else { self.fail(ParseErrorKind::BadIndex) }
+    }
+}
+
 /// `TRUE` or `FALSE`, in any case.
 fn boolean(name: &str) -> Option<bool> {
     if name.eq_ignore_ascii_case("TRUE") {
@@ -294,8 +297,5 @@ fn boolean(name: &str) -> Option<bool> {
         Some(false)
     } else {
         None
-    }
-}
-
     }
 }

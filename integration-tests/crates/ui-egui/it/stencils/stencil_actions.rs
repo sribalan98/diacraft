@@ -1,4 +1,4 @@
-//! 0.2.6: the window's part of a built-in master's own actions and of the dialog a person's drop asks for. The declarations are the
+//! The window's part of a built-in master's own actions and of the dialog a person's drop asks for. The declarations are the
 //! test's, given to the shipped Basic Flowchart's Decision; the shapes, the cards and the commands are the program's.
 
 use diacraft_engine::draw::actions::testing::declare;
@@ -6,8 +6,8 @@ use diacraft_engine::draw::actions::{Behaviour, Dialog, Literal, Local, RowBehav
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use serde_json::{Value, json};
 
-use crate::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, elements_named, move_to, run_command};
 
 static ASKS: Dialog = Dialog::ShapeData(&["Owner", "Status"]);

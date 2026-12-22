@@ -1,57 +1,27 @@
-//! Test-only: the adapter (`adapter.rs`, through `craft-snap`) held equal to the snapping it replaced (`oracle.rs`) on seeded random pages (commit a).
+//! Test-only: the adapter (`adapter.rs`, through `craft-snap`) held equal to the oracle (`oracle.rs`) on seeded random pages.
 //!
-//! **What "equal" means**, written before the first run. For one query the landing point (`dx`, `dy`), every hit (target, axis, anchor, shape, point, the line it
-//! lies on, the place, the span and the gap), the glue, the holds and the truncated flag are equal within a billionth of a unit (relative far from the origin).
-//! Seven things are counted apart, and none is compared as a value:
+//! **What "equal" means.** For one query the landing point (`dx`, `dy`), every hit (target, axis, anchor, shape, point, the line it lies on, the
+//! place, the span and the gap), the glue, the holds and the truncated flag are equal within [`Eps`]. A case that differs only as the harness knows
+//! is counted in its [`Class`] and not compared as a value; each class is folded out of the two results by a function of its own, with its conditions
+//! tested on a case made by hand. The pages are mirrored about a line, with exact reaches, boxes that end at one place, and turned shapes.
 //!
-//! * **ties**: where the old function offered several targets of the same rank at the same distance (within a billionth), it kept the first it was given; the
-//!   library keeps the lowest id. The result is then required to be *one of the tied offers* (the old function logs every offer, `oracle::Trace`);
-//! * **cut**: a query that met a cap (more shapes near than a query looks into) is only required to say `truncated` in both;
-//! * **row mode**: while `Policy::TODAY.spacing_row` is not the library's exact reading of today's rule, a result that holds a spacing hit in either is counted and not compared;
-//! * **today breaks the invariant**: the library re-reads an equal-gap place where the subject lands, and draws no gap of nothing. A case where the two
-//!   differ is in this class only when **today's result fails the invariant** (its claim of an equal gap is not true where the shape lands, or its hit has no
-//!   mark: a gap of 0) **and the library's passes it**;
-//! * **a flip** (a resize): today's `snap` returns a hit that, applied, leaves the box with no width or height, and its only caller (`snap_resize`) then drops the
-//!   whole snap; the library never offers such a candidate and takes the next. A case is in this class only when **today's result applied leaves a box of no size**,
-//!   the library's box has a size, and the axis today's result did not flip is equal;
-//! * **a band** (a box with places of its own): the engine lined a box up with the shapes within the larger of two inches and a pull of the box *and of the
-//!   places of the shapes that move with it*; the library measures the reach from the box, and the adapter grows it by how far those places lie outside the
-//!   box, so a shape in the thin band between the two windows is a target of the library only. A case is in this class only when the shape the library lined up with
-//!   lies **outside the old window** and every other axis is equal;
-//! * **tolerance**: the library's `Coincide` against today's billionth. A case where the two differ is in this class only when they agree again at all eight
-//!   offsets of the subject by 2e-8 (so the difference is the width of a tolerance and no more).
-//!
-//! The pages of the review's L9 (mirrored about a line, exact reaches, boxes that end at one place, and all of them with turned shapes) add classes, each folded out of the two
-//! results by a function of its own with its conditions tested on a case made by hand:
-//!
-//! * **anchor ties**: one place reached by two anchors of the subject at one distance (the old function took the first, the library the other);
-//! * **naming ties**: the same line or gap, the same landing, named by another of the shapes that have it;
-//! * **at rest**: both leave the box where it is on an axis and tell different things about it;
-//! * **the edge of a reach**: a hit exactly a pull away, which a division's last bit decides;
-//! * **the width of a tolerance on one axis**: a landing under 3e-8 inch is a hit of nothing;
-//! * **recorded, not explained** (held to a number by the test that meets it): *unmarked*, a spacing hit the library tells with no gap and draws no gap marks for, under the
-//!   harness's policy, where its neighbours have left the row at the landing and another pair holds the same centre
-//!   (`a_spacing_hit_whose_neighbours_left_the_row_is_told_without_its_gap_while_another_pair_holds_the_same_centre`). Two others of the earlier pin are gone: the marks of two spacing hits at
-//!   once were those of the first axis only, and a long pull today makes beside a hit at rest was not made by the library (`a_pull_beside_a_hit_at_rest_is_made_by_both`), so
-//!   either now is a difference and fails the harness.
-//!
-//! The tolerance is [`Eps`]: relative near the origin, a few steps of the numbers far from it (it was a billionth of the page's distance, scaled by the number compared again).
-//!
-//! The counters of work (`examined`, `visited`, `candidates`, ...) are the library's own and are not compared here; the tests that hold a cost to a number
-//! are the integration tests'.
+//! The counters of work (`examined`, `visited`, `candidates`, ...) are the library's own and are not compared here; the tests that hold a cost to a
+//! number are the integration tests'.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+mod equal_cases;
 
 use diacraft_doc::Document;
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 
-use super::adapter::{Policy, snap_with};
+use super::adapter::{Policy, fixtures::snap_with};
 use super::guides::add_guide;
 use super::oracle::{self, Offer, TRACE};
 use super::{
     Anchor, Axis, Edges, Hit, MAX_OWN_POINTS, P, Query, Rect, STRENGTH_MAX, SnapPage, SnapSettings, Snapped, Strength, Subject, Target, Use,
 };
 use crate::draw::{Turn, drop_shape, rotate_shapes};
+use equal_cases::*;
+
 const ZOOMS: &[f64] = &[96.0, 96.0, 48.0, 192.0, 768.0, 20.0, 5.5, 3.0];
 
 /// The zooms of the pages of exact reaches: 6, 8 and 12 points over each are multiples of a sixty-fourth of an inch.
@@ -60,11 +30,9 @@ const ZOOMS_EXACT: &[f64] = &[32.0, 64.0, 128.0];
 const PLAIN: Config =
     Config { lattice: false, offset: 0.0, turned: false, masters: false, zooms: ZOOMS, rows: false, mirrored: false, exact: false, coarse: false };
 
-
 /// A seeded generator: no clock, no entropy.
 struct Rng(u64);
 
-impl Rng {
 /// What a class of pages looks like.
 #[derive(Clone, Copy)]
 struct Config {
@@ -131,7 +99,7 @@ struct Case {
 
 /// How close two numbers must be to be equal. **Near the origin** a number is compared to a billionth of itself (a billionth of an inch for those under an inch). **Far from
 /// it** the numbers are known to a few steps of themselves: a step of 1e7 inches is 1.9e-9 inch, so the tolerance is a few of those, in inches, for the lines and the
-/// distances alike. (It was a billionth of the page's distance, scaled again by the number compared: at 1e7 it accepted a landing 0.01 inch off, and a line 1e5 inches off.)
+/// distances alike.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Eps {
     /// A fraction of the larger number compared, or of 1 when both are smaller.
@@ -140,9 +108,50 @@ struct Eps {
     abs: f64,
 }
 
+#[derive(Debug)]
+enum Class {
+    Equal,
+    /// The oracle offers several targets of the same rank at the same distance (within a billionth) and keeps the first it is given; the library
+    /// keeps the lowest id. The result must be one of the tied offers (the oracle logs every offer, `oracle::Trace`).
+    Tie,
+    /// A query that met a cap (more shapes near than a query looks into): both must say `truncated`.
+    Cut,
+    /// While `Policy::TODAY.spacing_row` is not the library's exact reading of the oracle's rule, a result that holds a spacing hit in either is
+    /// counted and not compared.
+    RowMode,
+    /// The library reads an equal-gap place again where the subject lands, and draws no gap of nothing: a case is here only when the oracle's result
+    /// fails that invariant (its claim of an equal gap is not true where the shape lands, or its hit has no mark: a gap of 0) and the library's
+    /// passes it.
+    TodayBreaks,
+    /// The library's `Coincide` against the oracle's billionth: the two agree again at all eight offsets of the subject by 2e-8, so the difference is
+    /// the width of a tolerance and no more. On one axis, a landing under 3e-8 inch is a hit of nothing.
+    Tolerance,
+    /// A resize whose oracle result, applied, leaves the box with no width or height (its only caller, `snap_resize`, then drops the whole snap); the
+    /// library never offers such a candidate and takes the next. Only when the library's box has a size and the axis the oracle did not flip is
+    /// equal.
+    Flip,
+    /// A box with places of its own: the oracle lines a box up with the shapes within the larger of two inches and a pull of the box and of the
+    /// places of the shapes that move with it; the library measures the reach from the box, and the adapter grows it by how far those places lie
+    /// outside the box. Only when the shape the library lined up with lies outside the oracle's window and every other axis is equal.
+    Band,
+    /// The same place from two anchors of the subject at one distance.
+    AnchorTie,
+    /// The same line and the same landing, named by another of the shapes that have the line.
+    NameTie,
+    /// Both leave the box where it is on an axis, and tell different things about it.
+    AtRest,
+    /// The old result's hit lies exactly a pull from the subject and the library's does not: a division's last bit decides.
+    EdgeOfReach,
+    /// The recorded difference of the library that is left, held to a number by the test that meets it: see [`fold_unmarked`]. The marks of two
+    /// spacing hits at once are those of each axis, and a long pull beside a hit at rest is made by both
+    /// (`a_pull_beside_a_hit_at_rest_is_made_by_both`); a difference in either fails the harness.
+    Unmarked,
+}
+
 /// A box of a row: its `ID`, its extent along the row and across it.
 type Row = (u32, (f64, f64), (f64, f64));
 
+#[expect(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "53-bit state exact in f64, draw clamped")]
 impl Rng {
     fn next(&mut self) -> f64 {
         self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
@@ -217,7 +226,7 @@ fn page_of(r: &mut Rng, c: &Config) -> (Document, Vec<Rect>) {
         let angle = if c.turned && r.chance(0.35) {
             r.between(0.0, std::f64::consts::TAU)
         } else if r.chance(0.12) {
-            std::f64::consts::FRAC_PI_2 * (1 + r.below(3)) as f64
+            std::f64::consts::FRAC_PI_2 * f64::from(u32::try_from(1 + r.below(3)).unwrap())
         } else {
             0.0
         };
@@ -230,7 +239,7 @@ fn page_of(r: &mut Rng, c: &Config) -> (Document, Vec<Rect>) {
         specs.extend(images);
     }
     for (i, (x, y, w, h, angle, flip)) in specs.into_iter().enumerate() {
-        let mut shape = ShapeBuilder::new(i as u32 + 1)
+        let mut shape = ShapeBuilder::new(u32::try_from(i).unwrap() + 1)
             .cell("PinX", &(x + off).to_string())
             .cell("PinY", &(y + off).to_string())
             .cell("Width", &w.to_string())
@@ -302,7 +311,7 @@ fn case_of(r: &mut Rng, c: &Config) -> Case {
     let (doc, boxes) = page_of(r, c);
     let zoom = c.zooms.get(r.below(c.zooms.len())).copied().unwrap_or(96.0);
     let reach = 6.0 / zoom;
-    let ids: Vec<u32> = (1..=boxes.len() as u32).collect();
+    let ids: Vec<u32> = (1..=u32::try_from(boxes.len()).unwrap()).collect();
     let moving: Vec<u32> = ids.iter().copied().filter(|_| r.chance(0.12)).collect();
     // A place near a feature: a shape's edge, middle or corner, plus a distance of about a pull.
     let b = boxes.get(r.below(boxes.len().max(1))).copied().unwrap_or(Rect { x0: 4.0, y0: 4.0, x1: 5.0, y1: 5.0 });
@@ -400,28 +409,6 @@ fn same_hit(a: &Hit, b: &Hit, eps: Eps) -> bool {
             (Some(x), Some(y)) => close(x, y, eps),
             _ => false,
         }
-}
-
-#[derive(Debug)]
-enum Class {
-    Equal,
-    Tie,
-    Cut,
-    RowMode,
-    TodayBreaks,
-    Tolerance,
-    Flip,
-    Band,
-    /// The same place from two anchors of the subject at one distance (L9).
-    AnchorTie,
-    /// The same line and the same landing, named by another of the shapes that have the line (L9).
-    NameTie,
-    /// Both leave the box where it is on an axis, and tell different things about it (L9).
-    AtRest,
-    /// The old result's hit lies exactly a pull from the subject and the library's does not (L9).
-    EdgeOfReach,
-    /// The recorded difference of the library that is left (L9): see [`fold_unmarked`].
-    Unmarked,
 }
 
 fn has_spacing(s: &Snapped) -> bool {
@@ -617,7 +604,7 @@ fn flip_class(case: &Case, old: &Snapped, new: &Snapped, eps: Eps) -> Option<Res
     Some(Ok(Class::Flip))
 }
 
-/// A box lined up, by the library, with a shape the engine's window did not reach.
+/// A box lined up, by the library, with a shape the oracle's window did not reach.
 fn band_class(page: &SnapPage, case: &Case, old: &Snapped, new: &Snapped, eps: Eps) -> Option<Result<Class, String>> {
     let Subject::Box(r) = case.subject else { return None };
     if case.own.is_empty() {
@@ -813,13 +800,12 @@ fn fold_edge(case: &Case, old: &Snapped, new: &Snapped, eps: Eps) -> Option<(Sna
     folded.then_some((o, n))
 }
 
-/// **Unmarked** (L9, recorded): both results hold the same spacing hit on an axis (the same line and landing) while the library has a hit on the other axis too, today's gap and span are
-/// told and the library's are not. A later change made the gap marks of each direction come from that direction's own hit, which removed four of the five cases the harness met at the
-/// earlier pin; the one left is another thing: the other axis's pull moves the box out of the row of the neighbours the hit names, and another pair holds the same centre there
-/// (a mirrored page), so the library keeps the hit and, under the harness's policy (a gap equal to a neighbour's, the next box beyond it, only the marks of what was snapped to), has no
-/// gap to tell or mark for the neighbours it named. The adopted policy (any gap of a band, the marks of the final box) tells and marks the gaps the box has
-/// (`a_spacing_hit_whose_neighbours_left_the_row_is_told_without_its_gap_while_another_pair_holds_the_same_centre`). The gap and span are taken out of the old hit, and the cases are
-/// counted and held to a number.
+/// **Unmarked**: both results hold the same spacing hit on an axis (the same line and landing) while the library has a hit on the other axis too, the oracle's gap and span are told and
+/// the library's are not. The gap marks of each direction come from that direction's own hit; the one case that remains has another cause: the other axis's pull moves the box out of
+/// the row of the neighbours the hit names, and another pair holds the same centre there (a mirrored page), so the library keeps the hit and, under the harness's policy (a gap equal
+/// to a neighbour's, the next box beyond it, only the marks of what was snapped to), has no gap to tell or mark for the neighbours it named. The adopted policy (any gap of a band,
+/// the marks of the final box) tells and marks the gaps the box has (`a_spacing_hit_whose_neighbours_left_the_row_is_told_without_its_gap_while_another_pair_holds_the_same_centre`).
+/// The gap and span are taken out of the hit, and the cases are counted and held to a number.
 fn fold_unmarked(_page: &SnapPage, _case: &Case, old: &Snapped, new: &Snapped, eps: Eps) -> Option<(Snapped, Snapped)> {
     let mut o = old.clone();
     let mut folded = false;
@@ -918,7 +904,7 @@ fn classify_failure(page: &SnapPage, case: &Case, old: &Snapped, new: &Snapped, 
         let left = l9_class(page, case, old, new, eps).err().unwrap_or_default();
         Err(format!(
             "{why}\n    {left}\n    library: {:?}\n    shapes: {:?}",
-            super::adapter::LAST.with(|l| l.borrow().clone().map(|r| (r.hits, r.marks))),
+            crate::tally::snap::last_recorded().map(|r| (r.hits, r.marks)),
             page.items_for_test().iter().map(|i| (i.id, i.bbox.x0, i.bbox.y0, i.bbox.x1, i.bbox.y1)).collect::<Vec<_>>()
         ))
     }
@@ -992,7 +978,7 @@ fn exact() -> bool {
 
 #[test]
 fn the_tolerance_far_from_the_origin_is_a_few_steps_and_never_a_hundredth_of_an_inch() {
-    // L9 of the review: `1e-9 * (1 + offset)` handed to a comparison that scales by the number again accepted a landing 0.01 inch off at 1e7 (and a line 1e5 inches off).
+    // A tolerance of `1e-9 * (1 + offset)` handed to a comparison that scales by the number again would accept a landing 0.01 inch off at 1e7 (and a line 1e5 inches off).
     let far = Eps::at(1.0e7);
     assert!(!close(0.03, 0.04, far) && !close(-0.03, 0.03, far), "a landing a hundredth of an inch off is not equal");
     assert!(!close(1.0e7, 1.0e7 + 1.0e-5, far), "a line a hundred thousandth of an inch off is not equal");
@@ -1074,7 +1060,7 @@ fn pages_with_the_subject_exactly_a_pull_from_a_line_or_a_place() {
 fn pages_of_boxes_that_end_at_one_place_with_equal_gaps() {
     let c = run(Config { coarse: true, rows: true, ..PLAIN }, 23, 4_000, exact());
     assert_equal("coarse rows", &c);
-    // The long pull beside a hit at rest that the library did not make is made: a case of it is a difference now, with no class to go in.
+    // The long pull beside a hit at rest is made by both: a case of it is a difference, with no class to go in.
     assert_eq!(c.unmarked, 0, "{c:?}");
     let c = run(Config { coarse: true, masters: true, ..PLAIN }, 24, 4_000, exact());
     assert_equal("coarse", &c);
@@ -1084,8 +1070,8 @@ fn pages_of_boxes_that_end_at_one_place_with_equal_gaps() {
 fn pages_of_everything_at_once_mirrored_exact_equal_and_turned() {
     let c = run(Config { mirrored: true, exact: true, turned: true, masters: true, zooms: ZOOMS_EXACT, ..PLAIN }, 25, 4_000, exact());
     assert_equal("mixed", &c);
-    // The recorded difference of the library that is left (a spacing hit whose neighbours left the row at the landing, where another pair holds the same centre): held to the
-    // number these pages meet. Five cases met the marks of the first axis only at the earlier pin, and four of them are gone.
+    // The recorded difference of the library that remains (a spacing hit whose neighbours left the row at the landing, where another pair holds the same centre): held to the
+    // number these pages meet.
     assert_eq!(c.unmarked, 1, "{c:?}");
     assert!(c.name_ties > 0, "{c:?}");
 }
@@ -1181,7 +1167,7 @@ fn a_drag_builds_its_targets_once() {
     assert!(!fresh.shapes_read(), "a grid-only snap reads no shape");
 }
 
-// ------------------------------------------------------------------------------------------------------------------ crafted inputs the brief names
+// ------------------------------------------------------------------------------------------------------------------ crafted inputs
 
 /// A page of boxes, each `(id, x0, y0, x1, y1)` in paper inches.
 fn boxes_page(boxes: &[(u32, f64, f64, f64, f64)]) -> Document {
@@ -1221,8 +1207,8 @@ fn both(doc: &Document, s: &SnapSettings, subject: Subject, moving: &[u32]) -> (
 
 #[test]
 fn a_staircase_is_no_row_in_either() {
-    // The case of the first report of this task: the subject x 4.05 to 5.05, y 0 to 1; L x 2 to 3, y 0.5 to 1.5 (it overlaps the subject across); B x 0 to 1, y 1.2 to 2.2
-    // (it overlaps L across and misses the subject's strip). The box beyond a neighbour must lie wholly beyond it, and in the strip: B is neither. `Linked` took it.
+    // A subject x 4.05 to 5.05, y 0 to 1; L x 2 to 3, y 0.5 to 1.5 (it overlaps the subject across); B x 0 to 1, y 1.2 to 2.2 (it overlaps L across and
+    // misses the subject's strip). The box beyond a neighbour must lie wholly beyond it, and in the strip: B is neither (`SpacingRow::Linked` would take it).
     let doc = boxes_page(&[(1, 2.0, 0.5, 3.0, 1.5), (2, 0.0, 1.2, 1.0, 2.2)]);
     let (old, new, verdict) = both(&doc, &dynamic_grid_only(), Subject::Box(Rect { x0: 4.05, y0: 0.0, x1: 5.05, y1: 1.0 }), &[]);
     assert!(matches!(verdict, Ok(Class::Equal)), "{verdict:?} {old:?} {new:?}");
@@ -1317,7 +1303,7 @@ fn a_page_of_a_hundred_thousand_shapes_costs_the_cap_and_a_logarithm() {
     let out = super::snap(&doc, &page, &s, &query);
     let index = page.shapes(&doc);
     let report = page.target_report().unwrap();
-    let work = super::adapter::LAST.with(|l| l.borrow().clone()).unwrap().work;
+    let work = crate::tally::snap::last_recorded().unwrap().work;
     eprintln!(
         "100,000 shapes: kind checks {} frames read {} of {} outline {:?} the app's lines {} (places {}) objects {} (so object lines {}: six an unturned object, by construction; the library's report counts the app's own only) bisection steps {} gathers {} line steps {} truncated {}",
         page.scanned,
@@ -1360,7 +1346,7 @@ fn the_cap_on_the_frames_read_is_one_number_and_the_work_follows_it_by_a_count_a
         let (index, report) = (page.shapes(&doc), page.target_report().unwrap());
         assert_eq!((index.read, index.total, report.objects as usize), (cap, 12_000, cap), "a cap of {cap}");
         assert_eq!((index.truncated, out.truncated), (cap < 12_000, cap < 12_000), "a cap of {cap}");
-        steps.push(super::adapter::LAST.with(|l| l.borrow().clone()).unwrap().work.bisect_steps);
+        steps.push(crate::tally::snap::last_recorded().unwrap().work.bisect_steps);
     }
     assert!(steps.iter().all(|s| (100..=170).contains(s)), "the same logarithm at 1,000 and at 12,000 shapes: {steps:?}");
 }
@@ -1380,6 +1366,7 @@ fn resident_kb() -> (u64, u64) {
 
 #[test]
 #[ignore = "a measurement, not a test: SNAP_MEASURE_N=<shapes> prints what reading a page of that many shapes costs when every frame is read (the cap of the frames read), with its yardsticks; run with --ignored --nocapture"]
+#[expect(clippy::cast_precision_loss, reason = "the figures are printed approximations")]
 fn measure_the_whole_read_of_a_page_of_many_shapes() {
     use std::time::Instant;
     let n: usize = std::env::var("SNAP_MEASURE_N").ok().and_then(|v| v.parse().ok()).unwrap_or(5_000);
@@ -1450,7 +1437,7 @@ fn measure_the_read_of_all_frames_of_a_hundred_thousand_shapes() {
     let started = std::time::Instant::now();
     let mut read = 0usize;
     for (i, shape) in page_ref.shapes.iter().enumerate() {
-        let at = diacraft_doc::ShapeRef { owner: diacraft_doc::Owner::Page(1), path: vec![i as u32] };
+        let at = diacraft_doc::ShapeRef { owner: diacraft_doc::Owner::Page(1), path: vec![u32::try_from(i).unwrap()] };
         if reader.corners(&at).iter().all(|p| p.0.is_finite()) && !shape.del {
             read += 1;
         }
@@ -1460,10 +1447,10 @@ fn measure_the_read_of_all_frames_of_a_hundred_thousand_shapes() {
     let mut b = craft_snap::TargetsBuilder::new(craft_snap::Limits::default());
     for i in 0..100_000u64 {
         let c = craft_snap::TurnedBox::from_rect(kurbo::Rect::new(
-            (i % 300) as f64 * 1.5,
-            (i / 300) as f64 * 1.5,
-            (i % 300) as f64 * 1.5 + 1.0,
-            (i / 300) as f64 * 1.5 + 1.0,
+            f64::from(u32::try_from(i % 300).unwrap()) * 1.5,
+            f64::from(u32::try_from(i / 300).unwrap()) * 1.5,
+            f64::from(u32::try_from(i % 300).unwrap()) * 1.5 + 1.0,
+            f64::from(u32::try_from(i / 300).unwrap()) * 1.5 + 1.0,
         ));
         let _ = b.object(craft_snap::Id(i), craft_snap::Object { frame: c, bounds: None, angle: None, parts: craft_snap::Parts::ALL });
     }
@@ -1471,7 +1458,7 @@ fn measure_the_read_of_all_frames_of_a_hundred_thousand_shapes() {
     let built = started.elapsed();
     eprintln!(
         "MEASURE: {read} frames read in {frames:?} ({:?} each); {} objects built in {built:?}; object {} bytes, line {} bytes, line places {}",
-        frames / read.max(1) as u32,
+        frames / u32::try_from(read.max(1)).unwrap(),
         targets.report().objects,
         std::mem::size_of::<craft_snap::Object>(),
         std::mem::size_of::<(f64, f64, f64, f64, f64, f64, u64)>(),
@@ -1481,12 +1468,6 @@ fn measure_the_read_of_all_frames_of_a_hundred_thousand_shapes() {
 
 // ------------------------------------------------------------------------------------------------------------------ the classes of L9, each on a case made by hand
 
-fn hit(target: Target, axis: Option<Axis>, line: f64, anchor: Anchor, shape: Option<u32>) -> Hit {
-fn result(dx: f64, dy: f64, hits: Vec<Hit>) -> Snapped {
-    Snapped { dx, dy, hits, ..Snapped::default() }
-}
-
-fn case_of_subject(doc: Document, subject: Subject, own: Vec<P>, zoom: f64) -> Case {
 #[test]
 fn a_resize_flip_accepts_a_tied_grid_edge_but_rejects_grid_over_a_guide() {
     // Pull the bottom edge up to the top. Both horizontal anchors already lie on grid lines.
@@ -1563,10 +1544,6 @@ fn an_anchor_tie_is_one_place_reached_by_two_anchors_at_one_distance_and_nothing
     // A point has the one place.
     let case = case_of_subject(page_of_nothing(), Subject::Point((4.5, 4.5)), Vec::new(), 96.0);
     assert!(!anchor_tie(&case, &old, &new, eps));
-}
-
-fn page_of_nothing() -> Document {
-    boxes_page(&[])
 }
 
 #[test]
@@ -1694,9 +1671,9 @@ fn an_unmarked_spacing_hit_is_told_by_the_library_without_its_gap_while_the_othe
 
 #[test]
 fn a_spacing_hit_whose_neighbours_left_the_row_is_told_without_its_gap_while_another_pair_holds_the_same_centre() {
-    // The one case of the mixed pages that is left in the class `unmarked`, cut down: a mirrored page of two pairs of boxes. The box is centred between 9 and 3
+    // The one case of the mixed pages that remains in the class `unmarked`, cut down: a mirrored page of two pairs of boxes. The box is centred between 9 and 3
     // (gaps 0.6875, a hit on x) and its top is pulled onto their lower edge (0.0156 down), which takes it out of their row; 5 and 11 lie across its new place, a mirror image of one
-    // another about the same centre line, with gaps of 0.844. Today's function tells the gap of 9 and 3 (0.6875), which is not true where the box lands. The library keeps the hit at the
+    // another about the same centre line, with gaps of 0.844. The oracle tells the gap of 9 and 3 (0.6875), which is not true where the box lands. The library keeps the hit at the
     // same landing and, under the harness's policy (only the marks of what was snapped to), has no gap to tell for the neighbours it named and draws none. The adopted policy tells
     // the gaps the box has (0.844, both marked) and, with its own pulls, lands the box where they hold. When the library tells the gap of the row the landing has under the harness's
     // policy too, the `unmarked` assert of the mixed page fails and the class goes.
@@ -1742,10 +1719,9 @@ fn a_spacing_hit_whose_neighbours_left_the_row_is_told_without_its_gap_while_ano
 
 #[test]
 fn a_pull_beside_a_hit_at_rest_is_made_by_both() {
-    // The reproducer of the difference the library had until a later change (it was the harness's `rest_pair` class), found by the coarse pages: two shapes, a box whose middle lies on
-    // the page's bottom margin and on the lower edge of shape 2, and a line of shape 2 that is 1.75 inch from the box's right side at 3 points to the inch (a pull of 2).
-    // Under the row rule of before the library a third shape in the row made an equal gap as near as that line, the library kept the gap alone for the direction, dropped it where
-    // the box lands and did not try the line; it now tries the next place of the direction, so both make the pull, as they do 0.25 inch nearer (a pull of 1.5).
+    // The reproducer of the difference, found by the coarse pages: two shapes, a box whose middle lies on the page's bottom margin and on the lower edge of shape 2,
+    // and a line of shape 2 that is 1.75 inch from the box's right side at 3 points to the inch (a pull of 2). A third shape in the row makes an equal gap as near
+    // as that line, gone where the box lands: the library tries the next place of the direction, so both make the pull, as they do 0.25 inch nearer (a pull of 1.5).
     let mut s = SnapSettings::none();
     s.snap = true;
     s.guides = true;
@@ -1793,8 +1769,8 @@ fn every_line_a_call_snapped_to_has_its_mark_at_that_line_whichever_of_its_queri
 
 #[test]
 fn a_crowd_of_twelve_shapes_with_three_own_places_is_no_cut_in_either_and_seventeen_are_a_cut_in_both() {
-    // The review's M2: 12 shapes round the box, 3 places of the moving shapes' own, zoom 5.5. The old function read the twelve outlines once and said nothing; the adapter asked
-    // the library twice (the outlines apart) and counted the twelve against its sixteen twice, and said `truncated`. Sixteen are the cap of the old function, so 17 are cut in both.
+    // 12 shapes round the box, 3 places of the moving shapes' own, zoom 5.5. The oracle reads the twelve outlines once and says nothing; the adapter asks the
+    // library twice (the outlines apart), and would say `truncated` if it counted the twelve against its sixteen twice. Sixteen are the cap of both: 17 are cut.
     for (n, cut) in [(12u32, false), (16, false), (17, true)] {
         let shapes: Vec<(u32, f64, f64, f64, f64)> = (0..n)
             .map(|i| {

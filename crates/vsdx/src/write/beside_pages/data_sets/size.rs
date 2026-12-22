@@ -4,14 +4,14 @@ use std::collections::{HashMap, HashSet};
 
 use diacraft_doc::data_sets::{DataSets, Key, ReadOnly};
 
-use super::super::{R, WriteError};
-use crate::data_parts::MAX_DATA_PART_BYTES;
+pub(super) use crate::parts::data_parts::MAX_DATA_PART_BYTES;
+use crate::write::{R, WriteError};
 
 /// What one `RowKeyValue`, and one `RowMap` or `RefreshConflict`, take in the part at the least, beside the key value's text.
 const LEAST_KEY_VALUE: u64 = 32;
 const LEAST_ROW_MAP: u64 = 32;
 
-const TOO_LARGE: &str = "the data sets would make a list larger than DiaCraft reads";
+pub(super) const TOO_LARGE: &str = "the data sets would make a list larger than DiaCraft reads";
 
 /// Refuses data sets whose links, conflicts and key values alone would make a list no read takes, before any element of it is made. `present`: the shapes a link may name.
 pub(super) fn check_list_size(sets: &DataSets, present: &HashSet<(u32, u32)>) -> R<()> {
@@ -42,12 +42,4 @@ pub(super) fn check_list_size(sets: &DataSets, present: &HashSet<(u32, u32)>) ->
         }
     }
     Ok(())
-}
-
-/// The bytes of a written list, when a read takes a part of their size.
-pub(super) fn within_the_cap(bytes: Vec<u8>) -> R<Vec<u8>> {
-    if bytes.len() as u64 > MAX_DATA_PART_BYTES {
-        return Err(WriteError::Limit(TOO_LARGE));
-    }
-    Ok(bytes)
 }

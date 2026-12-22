@@ -12,7 +12,7 @@ use egui::{Key, Modifiers, Vec2};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, edit_window_with, key, shape_ids, type_text};
+use crate::edit::text::editing::{drag_tile_to, edit_window, edit_window_with, key, shape_ids, type_text};
 use crate::support::{Rest, TempDir, Window, click, controlled_with, elements_named, run_command, send};
 
 const SIZE: [f32; 2] = [1280.0, 800.0];
@@ -224,7 +224,7 @@ fn enter_is_ok_unless_words_narrow_the_list() {
     assert_eq!(language_of(&mut w, id, 0, 4), "nl-NL");
 }
 
-/// Design 9.5: the person's editing languages first, a line, then every other language by name.
+/// The person's editing languages first, a line, then every other language by name.
 #[test]
 fn the_list_starts_with_the_editing_languages() {
     let mut w = edit_window(SIZE);
@@ -378,7 +378,7 @@ fn the_direction_and_vertical_buttons_follow_the_kinds_of_language_in_play() {
     assert_eq!(kind_buttons(&w), (true, true), "and vertical text");
 }
 
-/// The preferred language reads a drawing that states none: the status bar and the window's picture follow it (design 5.1).
+/// The preferred language reads a drawing that states none: the status bar and the window's picture follow it.
 #[test]
 fn the_status_bar_names_the_preferred_language_of_a_drawing_that_states_none() {
     let mut session = diacraft_testkit::fixtures::landscape_session();
@@ -433,7 +433,7 @@ fn add_a_dictionary_from_a_file_adds_the_pair_the_chooser_gives() {
 #[test]
 #[ignore = "writes pictures of the language windows to LANG_DUMP, for a person to look at"]
 fn a_look_at_the_language_windows() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("LANG_DUMP").expect("LANG_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         for width in [640.0_f32, 1024.0, 1920.0] {

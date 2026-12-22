@@ -1,4 +1,4 @@
-//! Follow-up for the masters: **a save into a file writes what a shape of the file was given by a formula, and keeps the formula.** An org chart family hides a
+//! **A save into a file writes what a shape of the file was given by a formula, and keeps the formula.** An org chart family hides a
 //! member's outline (`NoFill`, `NoShow`, by a constant or by a formula of the group's picture flag) and colours a run of its name by `RGB(r,g,b)`; a save into the `.odg` refused both ("a section
 //! that is not filled, not stroked or not shown", "a run's or a paragraph's cell that holds a formula"). The outline is written with its sets and a run's cell as the value
 //! it shows; a formula the markup cannot say rides in DiaCraft's data on the shape's style, and the file read again gives it back.
@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Document, Row, Section, Shape, Text, TextPart, Value};
 
-use crate::drawing::Drawing;
-use crate::write_core::{open, open_bytes, part, real};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{open, open_bytes, part, real};
 
 /// A custom shape `C` of the file, 4 by 2 centimetres, whose outline is the rectangle of its frame: alone on the page, or the member of a group `G` beside a rectangle.
 fn files() -> Vec<(&'static str, Drawing)> {
@@ -151,7 +151,7 @@ fn field_text(s: &mut Shape, style: f64, words: &str) {
 }
 
 /// **A format of a text that is a field alone, changed while its words stay, is saved into the file** (the names are a field of the group's data, and a family sets their run's format):
-/// the file read again holds the new format. (The save that refused the names of B04's real masters, "a text format set on a shape that has no character to carry it", is held by
+/// the file read again holds the new format. (The save that refused the names of the real masters, "a text format set on a shape that has no character to carry it", is held by
 /// `orgchart_files` on the masters: the text's rows ride whole in DiaCraft's data now, `own::shape_change`.)
 #[test]
 fn a_format_of_a_text_that_is_a_field_alone_is_saved_into_the_file() {

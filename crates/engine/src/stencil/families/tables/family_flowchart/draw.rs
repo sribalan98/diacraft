@@ -4,6 +4,8 @@
 
 use crate::stencil::{Flag, PathSpec, Point, Seg, TextBox, fh, fw, pc};
 
+#[macro_use]
+mod draw_macro {
     /// A filled polygon through shares of the box, closed: `poly![(0.0, 0.0), (1.0, 0.0), (0.5, 1.0)]`.
     macro_rules! poly {
         (($x0:expr, $y0:expr) $(, ($x:expr, $y:expr))* $(,)?) => {
@@ -25,9 +27,6 @@ use crate::stencil::{Flag, PathSpec, Point, Seg, TextBox, fh, fw, pc};
         };
     }
 
-pub(super) use line;
-pub(super) use poly;
-
     /// An ellipse that fills the part of the box between the shares `(left, bottom)` and `(right, top)`, in two halves.
     macro_rules! disc {
         ($left:expr, $bottom:expr, $right:expr, $top:expr) => {{
@@ -43,7 +42,12 @@ pub(super) use poly;
         }};
     }
 
-pub(super) use disc;
+    pub(crate) use disc;
+    pub(crate) use line;
+    pub(crate) use poly;
+}
+
+pub(super) use draw_macro::{disc, line, poly};
 
 /// The whole box.
 pub(super) const BOX: PathSpec = poly![(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];

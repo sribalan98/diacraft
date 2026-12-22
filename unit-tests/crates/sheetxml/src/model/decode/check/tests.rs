@@ -1,3 +1,11 @@
+use diacraft_container::xml::El;
+
+use super::Check;
+
+use crate::model::cost::element_bytes;
+use crate::model::decode::tests::{HUGE, document_of, part};
+use crate::model::vocab::el;
+use crate::model::{Budget, CodecError, DecodeNote, MemBlobs};
 
 /// What a check of the page `tree` and the master `master` costs a budget with everything to spend: its items and its bytes.
 fn cost_of_check(document: &El, page: &El, master: &El) -> (u64, u64) {

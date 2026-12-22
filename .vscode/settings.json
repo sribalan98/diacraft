@@ -1,0 +1,7 @@
+{
+  "rust-analyzer.vfs.extraIncludes": [
+    "${workspaceFolder}/unit-tests",
+    "${workspaceFolder}/integration-tests",
+    "${workspaceFolder}/kani-tests"
+  ]
+}

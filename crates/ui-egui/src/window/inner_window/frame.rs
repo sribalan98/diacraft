@@ -3,8 +3,8 @@
 use egui::{Area, Context, Id, Order, Rect, Sense, Shadow, Stroke, StrokeKind, Ui, UiBuilder, Vec2};
 
 use super::{Edges, Place, Window};
-use crate::theme::Tokens;
-use crate::widgets;
+use crate::window::theme::Tokens;
+use crate::window::widgets;
 
 /// How thick the strip along each side that sizes the window is, and how large the square at each corner is, in points.
 const EDGE: f32 = 4.0;

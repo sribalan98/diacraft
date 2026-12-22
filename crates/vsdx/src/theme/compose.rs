@@ -1,23 +1,13 @@
-//! A theme part made from another.
+//! A theme part made from another: a composite part, a colour set's copy, and the part of a custom colour set.
 //!
-//! **A composite part**: the theme part a page keeps, with the effect lists or the
-//! connector lists of another part in place of its own. A `.vsdx` holds a page whose effects or connectors come from another theme this way:
-//! one part, under the theme's own number, that carries each list with the number of the scheme it is of.
+//! * **A composite part** ([`compose_theme_part`]): the theme part a page keeps, with the effect lists or the connector lists of another part in place
+//!   of its own. A `.vsdx` holds a page whose effects or connectors come from another theme this way: one part, under the theme's own number, that carries each list
+//!   with the number of the scheme it is of.
+//! * **A colour set's copy** ([`compose_colour_scheme`]): a theme part with the colour scheme of another part in place of its own, whole.
+//! * **The part of a custom colour set** ([`custom_colour_part`]), numbered 65535 with the `UniqueID` of the master that holds the set.
 //!
-//! **The XML is spliced, not written again from what the reader took.** What the reader does not keep (a backdrop, a camera's zoom, another
-//! program's extension) goes with the list it is in, and whatever of the base is not replaced stays. The XML writer spells an element with
-//! nothing in it as one tag.
-//!
-//! The effect lists are `a:fmtScheme`, `vt:fmtSchemeEx`, `vt:fillStyles`, `vt:fmtSchemeLineStyles` and `vt:fontStyles`. The connector lists
-//! are `vt:fmtConnectorScheme`, `vt:fmtConnectorSchemeEx`, `vt:fmtConnectorSchemeLineStyles` and `vt:connectorFontStyles`.
-//!
-//! **A colour set's copy** ([`compose_colour_scheme`]): a theme part with the colour scheme of another part in place of its own, whole,
-//! so its colours, background, colour variants and number are the other's.
-//!
-//! **The part of a custom colour set** ([`custom_colour_part`]): a theme part with its colour scheme replaced by the set's colours,
-//! numbered 65535 with the `UniqueID` of the master that holds the set, and with no colour variants.
-//!
-//! **Bounded.** The parts are parsed within the XML limits of every part, and what is copied is walked once, with no recursion.
+//! **The XML is spliced, not written again from what the reader took**: what the reader does not keep (a backdrop, a camera's zoom, another program's extension) goes
+//! with the list it is in, and whatever of the base is not replaced stays. The parts are parsed within the XML limits of every part, and what is copied is walked once.
 
 use std::collections::BTreeSet;
 
@@ -25,8 +15,9 @@ use diacraft_color::Rgba;
 use diacraft_opc::xml::{El, Node, XmlLimits, parse_with, split_document, to_bytes};
 
 use crate::ns::Scope;
+use crate::theme::write::{ThemeWriteError, URI_BKGND, URI_COLOUR_ID};
 use crate::theme::{NS_VT, NS_VT_PLACEHOLDER};
-use crate::theme_write::{ThemeWriteError, URI_BKGND, URI_COLOUR_ID};
+
 const EFFECTS: Group =
     Group { whole: ["fmtSchemeEx", "fillStyles"], halves: [("lineStyles", "fmtSchemeLineStyles", false), ("fontStylesGroup", "fontStyles", false)] };
 
@@ -40,7 +31,6 @@ const CUSTOM_SCHEME: &str = "65535";
 
 /// The most lists of colour variants taken out of one colour scheme. A part holds one.
 const MAX_VARIANT_LISTS: usize = 16;
-
 
 /// What one kind of scheme is made of in the extensions of `a:themeElements`.
 struct Group {
@@ -284,7 +274,9 @@ fn splice_format_scheme(elements: &mut El, scope: &Scope, donor: &Parsed) -> Res
 }
 
 /// The theme part `base` with the effect lists of the part `effects`, the connector lists of the part `connectors`, or both, in place of its
-/// own, each with its scheme's number (see the module). The colours, the typefaces, the variants and the theme's own number are the base's.
+/// own, each with its scheme's number. The colours, the typefaces, the variants and the theme's own number are the base's. The effect lists
+/// are `a:fmtScheme`, `vt:fmtSchemeEx`, `vt:fillStyles`, `vt:fmtSchemeLineStyles` and `vt:fontStyles`; the connector lists are `vt:fmtConnectorScheme`,
+/// `vt:fmtConnectorSchemeEx`, `vt:fmtConnectorSchemeLineStyles` and `vt:connectorFontStyles`. The XML writer spells an element with nothing in it as one tag.
 pub fn compose_theme_part(base: &[u8], effects: Option<&[u8]>, connectors: Option<&[u8]>) -> Result<Vec<u8>, ThemeWriteError> {
     let Parsed { mut root, at, scope } = parse(base)?;
     let effects = effects.map(parse).transpose()?;
@@ -300,8 +292,9 @@ pub fn compose_theme_part(base: &[u8], effects: Option<&[u8]>, connectors: Optio
     written_over(base, &root)
 }
 
-/// The theme part `base` with the colour scheme of the part `donor` in place of its own (see the module): `a:clrScheme` whole, with the extensions
-/// that hold the background, the colour variants and the colour scheme's number. Everything else is the base's.
+/// The theme part `base` with the colour scheme of the part `donor` in place of its own: `a:clrScheme` whole, with the extensions that hold the
+/// background, the colour variants and the colour scheme's number, so its colours, background, colour variants and number are the donor's. Everything else is
+/// the base's.
 pub fn compose_colour_scheme(base: &[u8], donor: &[u8]) -> Result<Vec<u8>, ThemeWriteError> {
     let Parsed { mut root, at, scope } = parse(base)?;
     let donor = parse(donor)?;
@@ -331,13 +324,6 @@ fn named(prefix: &str, local: &str) -> String {
     if prefix.is_empty() { local.to_owned() } else { format!("{prefix}:{local}") }
 }
 
-fn set_attr(el: &mut El, name: &str, value: &str) {
-    match el.attrs.iter_mut().find(|(n, _)| n == name) {
-        Some((_, v)) => value.clone_into(v),
-        None => el.attrs.push((name.to_owned(), value.to_owned())),
-    }
-}
-
 /// `srgbClr` under the DrawingML prefix of the part.
 fn colour_element(drawing: &str, colour: Rgba) -> Node {
     let val = format!("{:02X}{:02X}{:02X}", colour.r, colour.g, colour.b);
@@ -361,7 +347,7 @@ pub fn custom_colour_part(base: &[u8], name: &str, guid: &str, colours: &CustomC
     let clr = child_at_mut(elements, found).ok_or_else(none)?;
     let scope = scope.enter(clr);
     let drawing = clr.prefix().to_owned();
-    set_attr(clr, "name", name);
+    clr.set_attr("name", name);
     let [a1, a2, a3, a4, a5, a6] = colours.accents;
     let slots = [
         ("dk1", colours.dark),
@@ -399,14 +385,14 @@ pub fn custom_colour_part(base: &[u8], name: &str, guid: &str, colours: &CustomC
     match extension(clr, &scope, "schemeID").map(|(place, ..)| place) {
         Some(place) => {
             if let Some(element) = element_mut(clr, place) {
-                set_attr(element, "schemeEnum", CUSTOM_SCHEME);
-                set_attr(element, "schemeGUID", guid);
+                element.set_attr("schemeEnum", CUSTOM_SCHEME);
+                element.set_attr("schemeGUID", guid);
             }
         }
         None => {
             let mut child = El { name: "vt:schemeID".to_owned(), ..El::default() };
-            set_attr(&mut child, "schemeEnum", CUSTOM_SCHEME);
-            set_attr(&mut child, "schemeGUID", guid);
+            child.set_attr("schemeEnum", CUSTOM_SCHEME);
+            child.set_attr("schemeGUID", guid);
             add_extension(clr, &scope, &extension_holding(&drawing, URI_COLOUR_ID, child), &scope);
         }
     }

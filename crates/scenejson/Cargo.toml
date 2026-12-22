@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "Bounded scene JSON import into editable diagram cells, and the scene JSON of a page"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -29,3 +30,8 @@ svgtypes = { workspace = true }
 [dev-dependencies]
 diacraft-sheetxml = { workspace = true }
 diacraft-calc = { workspace = true }
+diacraft-testkit-base = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/scenejson/it/main.rs"

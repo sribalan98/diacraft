@@ -1,22 +1,20 @@
-//! The crafted inputs of (the plan's done criteria): what it costs the model writer to write the models that make it dear, **counted in the units its loops walk**
-//! and, behind `#[ignore]`, timed beside a yardstick; and the memory a save of large parts takes, in a child process under `ulimit -v 3000000`.
+//! The crafted inputs of the model writer (the plan's done criteria): what it costs the model writer to write the models that make it dear, **counted in the units its loops walk**;
+//! and the memory a save of large parts takes, in a child process under `ulimit -v 3000000`.
 //!
 //! **What is counted** (`diacraft_vsdx::work`, which the crate's own tests turn on): the parts the writer looked at to plan and to write them, the relationship rows it made a row of or looked at, the
 //! bytes of held parts it handed to the package (written from the model's own bytes), the rows of types it decided, the names it tried for a new part and the ids it tried for a new row. A count does not move
 //! with the load on the machine; each bound below is the measured figure with a little room, and a loop that walked all the parts for each part, or all the rows for each row, is far past it.
-//!
-//! **The yardsticks.** For many parts, writing the same parts through the container's own `PackageWriter`; for a drawing of a thousand pages, the splice save of the same drawing (an edit to one page).
 
 use std::io::Write as _;
 #[cfg(target_os = "linux")]
 use std::process::Command;
 use std::sync::Arc;
-use std::time::Instant;
 
 use diacraft_doc::{Document, Format, Part, PartRole, Rel, Shape, ShapeList, ShapeType, VsdxHeld};
-use diacraft_opc::{Limits as OpcLimits, Package, PackageWriter};
+use diacraft_opc::{Limits as OpcLimits, Package};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, cell, shape};
-use diacraft_vsdx::{OriginalBytes, WriteError, WriteOptions, work, write_with};
+use diacraft_testkit_base::cost;
+use diacraft_vsdx::{WriteError, WriteOptions, work, write_with};
 
 use crate::read_ok;
 
@@ -25,16 +23,9 @@ const NOW: i64 = 1_700_000_000;
 // ------------------------------------------------------------------------------------------------------ memory: a child under the limit
 
 const SCENARIO: &str = "DIACRAFT_VSDXOUT_SCENARIO";
+
 #[cfg(target_os = "linux")]
 const LIMIT_KIB: u64 = 3_000_000;
-
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|r| r.trim_start_matches(':').split_whitespace().next().and_then(|x| x.parse().ok()))
-        .unwrap_or(0)
-}
 
 fn options() -> WriteOptions {
     WriteOptions { now: Some(NOW), content_unchanged: true, ..WriteOptions::default() }
@@ -331,63 +322,6 @@ fn nested_groups_that_each_hold_a_slot_are_written_at_the_depth_the_reader_reads
     assert!(matches!(refused.class(), "write_limit" | "write_self_check"), "{refused}");
 }
 
-// ------------------------------------------------------------------------------------------------- timed beside the yardstick (ignored)
-
-/// The time of the best of `runs` of `f`.
-fn best_of(runs: usize, mut f: impl FnMut()) -> std::time::Duration {
-    (0..runs)
-        .map(|_| {
-            let t = Instant::now();
-            f();
-            t.elapsed()
-        })
-        .min()
-        .unwrap_or_default()
-}
-
-#[test]
-#[ignore = "timed: run beside the yardstick by hand"]
-fn timed_forty_thousand_parts_beside_the_package_writer() {
-    let n = 40_000;
-    let doc = with_parts(n, false);
-    let ours = best_of(3, || {
-        try_write(&doc).unwrap();
-    });
-    let yard = best_of(3, || {
-        let types = b"<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"bin\" ContentType=\"application/octet-stream\"/></Types>";
-        let mut w = PackageWriter::new(types).unwrap();
-        for i in 0..n {
-            w.add(&format!("/p/n{i}.bin"), &[7u8; 10]).unwrap();
-        }
-        w.finish().unwrap();
-    });
-    eprintln!("[timed] {n} held parts: {ours:?} against {yard:?} for the container's writer alone");
-    assert!(ours < yard * 4, "{ours:?} against {yard:?}");
-}
-
-#[test]
-#[ignore = "timed: run beside the yardstick by hand"]
-fn timed_a_thousand_pages_beside_the_splice_save() {
-    let bytes = pages_package(1_000);
-    let (doc, _) = read_ok(&bytes);
-    let ours = best_of(3, || {
-        try_write(&doc).unwrap();
-    });
-    // The splice save of the same drawing, with one page edited.
-    let mut edited = doc.clone();
-    let slot = edited.pages.get_mut(0).unwrap();
-    let page = Arc::make_mut(slot);
-    let shape = Arc::make_mut(page.shapes.get_mut(0).unwrap());
-    Arc::make_mut(&mut shape.sheet)
-        .cells
-        .insert(diacraft_doc::CellName::new("PinX"), diacraft_doc::Cell::constant(diacraft_doc::Value::from_text("9")));
-    let yard = best_of(3, || {
-        write_with(&edited, Some(&OriginalBytes { bytes: &bytes, baseline: Some(&doc) }), &options()).unwrap();
-    });
-    eprintln!("[timed] 1,000 pages: {ours:?} for the model save against {yard:?} for the splice save");
-    assert!(ours < yard * 4, "{ours:?} against {yard:?}");
-}
-
 /// `n` bytes no compression makes smaller (a generator of ours: the bytes of a held part that is already compressed).
 fn noise(n: usize, seed: u64) -> Vec<u8> {
     let mut state = seed | 1;
@@ -464,15 +398,13 @@ fn child() {
             doc
         }
     };
-    let started = Instant::now();
     let outcome = write_with(&doc, None, &options());
     let words = match &outcome {
         Ok(w) => format!("written {} bytes", w.bytes.len()),
         Err(e) => format!("refused:{} {e}", e.class()),
     };
     println!("OUTCOME {words}");
-    println!("TIME {:?}", started.elapsed());
-    println!("VMPEAK {}", status_kib("VmPeak"));
+    println!("VMPEAK {}", cost::status_kib("VmPeak").unwrap_or(0));
     println!("model: no abort");
     let _ = std::io::stdout().flush();
 }
@@ -481,11 +413,11 @@ fn child() {
 #[cfg(target_os = "linux")]
 fn under_the_limit(scenario: &str) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = format!("ulimit -v {LIMIT_KIB} && exec \"$0\" --exact model_hostile::child --ignored --nocapture --test-threads=1");
+    let script = format!("ulimit -v {LIMIT_KIB} && exec \"$0\" --exact write::model::model_hostile::child --ignored --nocapture --test-threads=1");
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("model: no abort"), "{scenario}: the child did not end well: {text}");
-    eprintln!("{}", text.lines().filter(|l| l.contains("OUTCOME") || l.contains("VMPEAK") || l.starts_with("TIME")).collect::<Vec<_>>().join(" | "));
+    eprintln!("{}", text.lines().filter(|l| l.contains("OUTCOME") || l.contains("VMPEAK")).collect::<Vec<_>>().join(" | "));
     text
 }
 

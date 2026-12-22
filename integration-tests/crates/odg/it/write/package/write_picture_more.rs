@@ -7,14 +7,14 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Shape};
 use diacraft_odg::{Limits, WriteError, WriteOptions, read, write_with};
 
-use crate::build;
-use crate::drawing::Drawing;
-use crate::flat_write::small_png;
-use crate::write_core::{Open, PNG, compare, drawing_of, full_meta, open_bytes, part, part_bytes};
-use crate::write_new::{connector, glue, push_shape};
-use crate::write_picture::{
+use crate::package::flat_write::small_png;
+use crate::support::build;
+use crate::support::drawing::Drawing;
+use crate::write::package::write_picture::{
     PNG_HEAD, entry_names, frame_of, manifest_rows, named, noise, picture, pictures_of, save, save_with, shown, three, user_cell, vsdx_picture,
 };
+use crate::write::plan::write_core::{Open, PNG, compare, drawing_of, full_meta, open_bytes, part, part_bytes};
+use crate::write::shapes::write_new::{connector, glue, push_shape};
 
 /// A picture of the type `head` starts, padded to `n` bytes.
 fn of_type(head: &[u8], at: usize, n: usize) -> Vec<u8> {
@@ -165,7 +165,7 @@ fn the_same_bytes_twice_are_one_entry_named_by_both_frames_and_other_bytes_are_t
 fn a_name_the_package_its_manifest_or_the_part_already_holds_is_never_given_whatever_its_case() {
     let png = small_png();
     let dangling = "\n    <draw:custom-shape draw:name=\"Gone\" svg:x=\"1cm\" svg:y=\"1cm\" svg:width=\"1cm\" svg:height=\"1cm\"><text:p><text:a xlink:href=\"./Pictures/image4.png\" xlink:type=\"simple\">a hyperlink at the name</text:a></text:p><draw:enhanced-geometry svg:viewBox=\"0 0 21600 21600\" draw:type=\"rectangle\"/></draw:custom-shape>";
-    let d = Drawing::a4().page(&format!("{}{dangling}", crate::write_core::custom("s1", "1cm")));
+    let d = Drawing::a4().page(&format!("{}{dangling}", crate::write::plan::write_core::custom("s1", "1cm")));
     let mut files = d.files();
     files.push(("Pictures/image1.png".to_owned(), png.clone()));
     files.push(("pictures/IMAGE3.png".to_owned(), png.clone()));
@@ -226,7 +226,7 @@ fn a_picture_shaped_as_the_vsdx_reader_gives_one_is_written_with_tier_2_and_read
     assert!(!again.edited);
     let mut o2 = open_bytes(saved.bytes.clone());
     let s1 = named(&o2.doc, "s1").id;
-    crate::write_core::move_by(&mut o2.doc, 0, s1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o2.doc, 0, s1, 1.0, 0.0);
     let third = save(&o2.doc, &o2.bytes, &o2.index).unwrap();
     let (back, _) = read(&third.bytes, &Limits::default()).unwrap();
     assert_eq!(named(&back, "Picture.1").sheet.cell("ImgWidth").and_then(|c| c.formula.text()), Some("Width*1"));
@@ -267,7 +267,7 @@ fn what_a_frame_cannot_say_is_carried_as_tier_2_and_reads_back() {
     let mut o = three();
     let id = o.index.next_id(0).unwrap();
     // The outline of a rectangle (the model of a picture that was a shape), a user cell, a cell no style attribute says, a style cell with a formula, a link to a master.
-    let mut shape = crate::write_new::rectangle(id, "Picture.1", (2.0, 8.0, 3.0, 2.0));
+    let mut shape = crate::write::shapes::write_new::rectangle(id, "Picture.1", (2.0, 8.0, 3.0, 2.0));
     shape.kind = diacraft_doc::ShapeType::Foreign;
     shape.foreign = picture(id, "x", (2.0, 8.0, 3.0, 2.0), &png).foreign;
     user_cell(&mut shape, "Mark", 5.0);
@@ -474,7 +474,7 @@ fn a_copy_of_a_frame_the_file_holds_is_written_as_a_picture_of_its_own_and_the_f
     copy.id = o.index.next_id(0).unwrap();
     copy.name = Some(Arc::from("Copy"));
     copy.name_u = Some(Arc::from("Copy"));
-    crate::write_core::set_num(&mut copy, "PinX", 5.0);
+    crate::write::plan::write_core::set_num(&mut copy, "PinX", 5.0);
     push_shape(&mut o.doc, copy);
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
     assert_eq!(pictures_of(&saved.bytes), ["Pictures/a.png", "Pictures/image1.png"]);
@@ -541,7 +541,7 @@ fn a_new_picture_is_written_into_a_package_saved_as_a_template() {
 /// share a name (`content.xml` is written first, so its picture is the first).
 #[test]
 fn pictures_on_a_page_and_on_a_master_page_are_named_once_over_the_two_parts() {
-    let mut d = Drawing::a4().page(&crate::write_core::custom("s1", "1cm"));
+    let mut d = Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm"));
     d.masters = d.masters.replace(
         r#"<style:master-page style:name="Default" style:page-layout-name="PM1"/>"#,
         r#"<style:master-page style:name="Default" style:page-layout-name="PM1"><draw:rect draw:name="bg" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"/></style:master-page>"#,
@@ -662,8 +662,8 @@ fn saved_as_a_drawing(o: &Open, thumbnail: bool, limits: Limits) -> Result<diacr
     )
 }
 
-/// Makes a new drawing from a template and saves it as a drawing, and a VSDX drawing saved as an `.odg` goes into that package: a new picture is written when the save
-/// asks for the other kind, and the package says the kind it was asked for.
+/// A new drawing made from a template is saved as a drawing, and a VSDX drawing saved as an `.odg` goes into the package of a template: a new picture
+/// is written when the save asks for the other kind, and the package says the kind it was asked for.
 #[test]
 fn a_new_picture_is_written_when_a_template_is_saved_as_a_drawing() {
     let mut o = template_three();
@@ -724,7 +724,7 @@ fn a_turned_new_picture_is_written_with_a_transform_and_reads_back_in_the_same_p
             let mut o = if flat {
                 let mut d = drawing_of(3);
                 d.meta = Some(full_meta());
-                open_bytes(crate::flat::Flat::of(&d).bytes())
+                open_bytes(crate::package::flat::Flat::of(&d).bytes())
             } else {
                 three()
             };
@@ -782,16 +782,16 @@ fn a_flipped_new_picture_is_written_mirrored_and_reads_back_flipped() {
     }
 }
 
-/// Adds a page to a drawing: the shapes of the new page go through the same writer as a page's own, so a picture on an added page names a new entry beside the one a picture
+/// When a page is added to a drawing, the shapes of the new page go through the same writer as a page's own, so a picture on an added page names a new entry beside the one a picture
 /// on a page of the file names (one book for the save: the second picture is `image2`, and the same bytes on both pages are one entry).
 #[test]
 fn pictures_on_an_added_page_and_on_a_page_of_the_file_share_the_names_and_the_entries_of_the_save() {
     let (png, bmp) = (small_png(), small_bmp());
-    let mut o = open_bytes(crate::write_page_ops::pages_of(2).bytes());
+    let mut o = open_bytes(crate::write::splice::write_page_ops::pages_of(2).bytes());
     let id = o.index.next_id(0).unwrap();
     push_shape(&mut o.doc, picture(id, "OnFile", (2.0, 8.0, 3.0, 2.0), &png));
     let shapes = vec![picture(1, "OnNew", (2.0, 8.0, 3.0, 2.0), &bmp), picture(2, "OnNewAgain", (6.0, 8.0, 3.0, 2.0), &png)];
-    let page = crate::write_page_ops::new_page(&o.doc, 7, "page3", shapes);
+    let page = crate::write::splice::write_page_ops::new_page(&o.doc, 7, "page3", shapes);
     o.doc.pages.push(Arc::new(page));
     let saved = save(&o.doc, &o.bytes, &o.index).expect("pictures on an added page are written");
     assert_eq!(pictures_of(&saved.bytes), ["Pictures/image1.png", "Pictures/image2.bmp"], "the same bytes on both pages are one entry");
@@ -807,8 +807,8 @@ fn pictures_on_an_added_page_and_on_a_page_of_the_file_share_the_names_and_the_e
     assert_eq!((on("OnFile"), on("OnNew"), on("OnNewAgain")), (Some(png.clone()), Some(bmp), Some(png)));
     assert!(!save(&o.doc, &saved.bytes, &saved.index).unwrap().edited, "a second save is no edit");
     // A page that holds only a picture, and no other change: the picture is the whole edit.
-    let mut o = open_bytes(crate::write_page_ops::pages_of(1).bytes());
-    let page = crate::write_page_ops::new_page(&o.doc, 9, "page2", vec![picture(1, "Only", (2.0, 8.0, 3.0, 2.0), &small_png())]);
+    let mut o = open_bytes(crate::write::splice::write_page_ops::pages_of(1).bytes());
+    let page = crate::write::splice::write_page_ops::new_page(&o.doc, 9, "page2", vec![picture(1, "Only", (2.0, 8.0, 3.0, 2.0), &small_png())]);
     o.doc.pages.push(Arc::new(page));
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
     assert_eq!(pictures_of(&saved.bytes), ["Pictures/image1.png"]);
@@ -865,7 +865,7 @@ fn write_picture_files_for_libreoffice() {
     // The same file opened again, a shape moved, saved again.
     let mut again = open_bytes(saved.bytes.clone());
     let s1 = named(&again.doc, "s1").id;
-    crate::write_core::move_by(&mut again.doc, 0, s1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut again.doc, 0, s1, 1.0, 0.0);
     write("types_moved.odg", &save(&again.doc, &again.bytes, &again.index).unwrap().bytes);
     // A picture as the VSDX reader gives one, with a connector glued to its bottom point.
     let mut o = three();
@@ -877,7 +877,7 @@ fn write_picture_files_for_libreoffice() {
     // A flat drawing with a picture that carries tier 2.
     let mut d = drawing_of(3);
     d.meta = Some(full_meta());
-    let mut o = open_bytes(crate::flat::Flat::of(&d).bytes());
+    let mut o = open_bytes(crate::package::flat::Flat::of(&d).bytes());
     let id = o.index.next_id(0).unwrap();
     push_shape(&mut o.doc, vsdx_picture(id, "Picture.1", (3.0, 6.0, 5.0, 4.0), &small_png()));
     write("flat.fodg", &save(&o.doc, &o.bytes, &o.index).unwrap().bytes);

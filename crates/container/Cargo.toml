@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft container: a bounded, safe ZIP reader and writer and a bounded XML tree, shared by the VSDX and OpenDocument packages"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -18,7 +19,7 @@ test-support = []
 # Standalone (layer 0): no workspace crate at all. Every dependency here is pure Rust and builds for wasm32.
 [dependencies]
 # Inflate and deflate. `rust_backend` is `miniz_oxide`, which has no `unsafe` of its own and no C. The ZIP container itself is read in
-# `src/zipdir.rs` and written in `src/zipwrite.rs`: there is no ZIP library.
+# `src/zip/dir.rs` and `src/zip/read.rs` and written in `src/zip/write.rs`: there is no ZIP library.
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 # The checksum of each entry, compared with the one the archive states, and written with each entry.
 crc32fast = "1.5.6"
@@ -28,8 +29,13 @@ quick-xml = "0.42.0"
 [dev-dependencies]
 # This crate's own tests cut the hash of the content check, so they turn its `test-support` feature on, whichever package is tested.
 diacraft-container = { workspace = true, features = ["test-support"] }
+diacraft-testkit-base = { workspace = true }
 proptest = { workspace = true }
 
 # Kani stubbing (`#[kani::stub]`): the proofs of the directory's end records stub `std::fmt::format`, whose words never feed a refusal.
 [package.metadata.kani.flags]
 unstable = ["stubbing"]
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/container/it/main.rs"

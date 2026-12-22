@@ -57,7 +57,7 @@ fn a_dictionary_chooser_that_fails_is_said_and_does_not_look_like_cancel() {
     let mut app = DiacraftApp::new(Session::new(), None).with_dictionary_picker(failing);
     app.ask_for_dictionary();
     frames_until_the_chooser_answers(&mut app);
-    assert_eq!(app.notice(), Some(crate::data_file::chooser_closed()));
+    assert_eq!(app.notice(), Some(crate::features::data::file::chooser_closed()));
 }
 
 #[test]

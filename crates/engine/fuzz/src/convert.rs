@@ -1,4 +1,4 @@
-//! The law of the `convert_metafile` target, which the engine's tests include (`tests/it/metafile_convert_fuzzed.rs`): Convert to Group of a picture whose bytes are a metafile
+//! The law of the `convert_metafile` target, which the engine's tests include (`integration-tests/crates/engine/it/draw/group/metafile_convert_fuzzed.rs`): Convert to Group of a picture whose bytes are a metafile.
 //! No file is read.
 //!
 //! **The input.** A first byte that four divides leaves the rest as the file. Otherwise the rest is a recipe: an EMF whose records are drawn from a small set (brushes, pens, polygons, clips, text,
@@ -60,6 +60,7 @@ fn words(list: &[i32]) -> Vec<u8> {
     list.iter().flat_map(|n| n.to_le_bytes()).collect()
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "a recipe record's fields are a few hundred bytes, fitting u32")]
 fn record(kind: u32, fields: &[u8]) -> Vec<u8> {
     let size = 8 + fields.len().div_ceil(4) * 4;
     let mut out = kind.to_le_bytes().to_vec();
@@ -89,6 +90,7 @@ impl Bytes<'_> {
 }
 
 /// An EMF of the records `data` spells, with a frame of 80 by 40 device pixels.
+#[expect(clippy::cast_possible_truncation, reason = "at most 400 records of a few hundred bytes, inside i32")]
 fn recipe(data: &[u8]) -> Vec<u8> {
     let mut left = Bytes(data.iter());
     let mut body = Vec::new();
@@ -107,6 +109,7 @@ fn recipe(data: &[u8]) -> Vec<u8> {
     out
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "a polygon's point count is below 9")]
 fn spelled(left: &mut Bytes<'_>) -> Vec<u8> {
     let kind = left.next();
     let slot = i32::from(left.next() % 3) + 1;
@@ -159,6 +162,7 @@ fn spelled(left: &mut Bytes<'_>) -> Vec<u8> {
 }
 
 /// A string at a point, with or without an advance for each letter, its alignment and its background set before it.
+#[expect(clippy::cast_possible_truncation, reason = "the text holds at most six letters")]
 fn text(left: &mut Bytes<'_>) -> Vec<u8> {
     let align = [0, 2, 6, 8, 24, 30][usize::from(left.next()) % 6];
     let letters: Vec<u16> = (0..left.next() % 7).map(|_| [0x41, 0x69, 0x20, 0x05D0, 0xFFFE, 0xD800, 0x0A][usize::from(left.next()) % 7]).collect();

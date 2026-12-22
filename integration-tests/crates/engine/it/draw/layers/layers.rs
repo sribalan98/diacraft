@@ -1,12 +1,12 @@
 //! A page's layers and the shapes on them, through `Session::execute` as the control channel, the CLI and MCP call it. The rules are the specs'
 //! and the
-//! decisions in `docs/editing-commands.md`, "Layers".
+//! decisions in `docs/commands/page.md`, "Layers".
 
 use diacraft_doc::{CellAddr, Document, Lookup, Owner, RowKey, SectionKey};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 /// The layers `layer.list` gives for page 1.
@@ -266,7 +266,7 @@ fn a_group_keeps_its_members_layers_unless_asked_to_replace_them() {
         run(&mut s, "layer.add", json!({"name": n}));
     }
     on(&mut s, &[a], json!([0]));
-    let g = run(&mut s, "shape.group", json!({"ids": [a, b]}))["id"].as_u64().unwrap() as u32;
+    let g = u32::try_from(run(&mut s, "shape.group", json!({"ids": [a, b]}))["id"].as_u64().unwrap()).unwrap();
     // The default keeps what the members hold (the "Preserve group member layers" box, ticked).
     on(&mut s, &[g], json!([1]));
     assert_eq!(member_text(doc(&s), g).as_deref(), Some("1"));
@@ -356,9 +356,11 @@ fn a_shape_added_with_layers_active_joins_them_and_a_locked_one_is_never_joined(
     run(&mut s, "layer.add", json!({"name": "D", "lock": true}));
     let dropped = drop_shape(&mut s, "rectangle", 2.0, 3.0);
     assert_eq!(member_text(doc(&s), dropped).as_deref(), Some("0;2"), "every active layer");
-    let line = run(&mut s, "connector.add", json!({"from": {"x": 1.0, "y": 1.0}, "to": {"x": 3.0, "y": 1.0}}))["id"].as_u64().unwrap() as u32;
+    let line = u32::try_from(run(&mut s, "connector.add", json!({"from": {"x": 1.0, "y": 1.0}, "to": {"x": 3.0, "y": 1.0}}))["id"].as_u64().unwrap())
+        .unwrap();
     assert_eq!(member_text(doc(&s), line).as_deref(), Some("0;2"), "a connector too");
-    let boxed = run(&mut s, "text.box", json!({"page": 1, "x": 5.0, "y": 5.0, "width": 2.0, "height": 1.0}))["id"].as_u64().unwrap() as u32;
+    let boxed =
+        u32::try_from(run(&mut s, "text.box", json!({"page": 1, "x": 5.0, "y": 5.0, "width": 2.0, "height": 1.0}))["id"].as_u64().unwrap()).unwrap();
     assert_eq!(member_text(doc(&s), boxed).as_deref(), Some("0;2"), "and a text box");
     // A layer locked while active is no longer joined.
     run(&mut s, "layer.set", json!({"layer": "A", "lock": true}));
@@ -374,7 +376,8 @@ fn a_shape_added_with_layers_active_joins_them_and_a_locked_one_is_never_joined(
 fn a_layer_works_on_the_page_of_its_shapes_and_not_the_first() {
     let mut s = blank_session();
     run(&mut s, "page.add", json!({"name": "Second"}));
-    let on_second = run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 2, "x": 2.0, "y": 3.0}))["id"].as_u64().unwrap() as u32;
+    let on_second =
+        u32::try_from(run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 2, "x": 2.0, "y": 3.0}))["id"].as_u64().unwrap()).unwrap();
     run(&mut s, "layer.add", json!({"name": "Only on 2", "page": 2}));
     // A call that names a shape of page 2 finds the page by it.
     run(&mut s, "layer.assign", json!({"ids": [on_second], "layers": [0]}));
@@ -549,4 +552,43 @@ fn a_shape_only_on_hidden_layers_is_taken_by_neither_a_type_nor_a_region_and_one
     let by_region = run(&mut s, "select.by_region", json!({"rect": [0.0, 0.0, 10.0, 6.0]}));
     assert_eq!(by_region["ids"], json!([b, c]), "{by_region}");
     assert!(by_type.get("locked").is_none_or(|n| n == 0), "a hidden shape is not counted as a locked one: {by_type}");
+}
+
+/// `draw/protect.rs`: "DiaCraft honours every Protection lock", a lock bars every command a person or a program runs: `shape.delete` and `edit.cut` keep a shape
+/// with `LockDelete`. Catches a removal of a layer with `shapes: delete` that deletes such a shape.
+#[test]
+fn removing_a_layer_with_its_shapes_keeps_a_shape_whose_delete_is_locked() {
+    let mut s = blank_session();
+    let locked = drop_shape(&mut s, "rectangle", 1.0, 3.0);
+    let free = drop_shape(&mut s, "rectangle", 3.0, 3.0);
+    run(&mut s, "layer.add", json!({"name": "Gone"}));
+    on(&mut s, &[locked, free], json!([0]));
+    run(&mut s, "sheet.set_cell", json!({"page": 1, "id": locked, "cell": "LockDelete", "formula": "1"}));
+    assert!(s.execute("shape.delete", &json!({"ids": [locked]})).is_err(), "the Delete key keeps it");
+    let _ = s.execute("layer.delete", &json!({"layer": "Gone", "shapes": "delete"}));
+    let d = doc(&s);
+    assert!(d.find_shape(Owner::Page(1), free).is_none(), "the free shape only on the layer goes");
+    assert!(d.find_shape(Owner::Page(1), locked).is_some(), "the shape whose LockDelete is on stays");
+    assert_eq!(check_session(&s), Ok(()));
+}
+
+/// `docs/commands/page.md`: "A group that holds a shape on a locked layer, at any depth, is not deleted, cut or ungrouped". Catches a removal of a layer with
+/// `shapes: delete` that deletes a group on that layer and with it a member on a locked layer.
+#[test]
+fn removing_a_layer_with_its_shapes_keeps_a_group_that_holds_a_shape_on_a_locked_layer() {
+    let mut s = blank_session();
+    let a = drop_shape(&mut s, "rectangle", 1.0, 3.0);
+    let b = drop_shape(&mut s, "rectangle", 3.0, 3.0);
+    let group = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.group", json!({"ids": [a, b], "page": 1})));
+    run(&mut s, "layer.add", json!({"name": "Gone"}));
+    run(&mut s, "layer.add", json!({"name": "Frozen"}));
+    on(&mut s, &[group], json!(["Gone"]));
+    on(&mut s, &[b], json!(["Frozen"]));
+    run(&mut s, "layer.set", json!({"layer": "Frozen", "lock": true}));
+    assert!(s.execute("shape.delete", &json!({"ids": [group]})).is_err(), "the Delete key keeps the group");
+    let _ = s.execute("layer.delete", &json!({"layer": "Gone", "shapes": "delete"}));
+    let d = doc(&s);
+    assert!(d.find_shape(Owner::Page(1), b).is_some(), "the member on the locked layer stays");
+    assert!(d.find_shape(Owner::Page(1), group).is_some(), "and so does its group");
+    assert_eq!(check_session(&s), Ok(()));
 }

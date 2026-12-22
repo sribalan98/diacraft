@@ -1,8 +1,8 @@
 //! What the reader tells the person it did not keep: the classes, each with a count and the first cases.
 
-use diacraft_container::notes;
-
 pub use notes::{CASES_KEPT, Noted};
+
+use diacraft_container::notes;
 
 /// The classes, in the order its table has them.
 pub mod class {
@@ -72,11 +72,11 @@ pub struct Classes;
 
 /// What was not kept of a process model.
 pub type Notes = notes::Notes<Classes>;
+
 impl notes::Classes for Classes {
     const ALL: &'static [&'static str] = &class::ALL;
     const INVALID: &'static str = class::BOUNDS_INVALID;
 }
-
 
 /// A case that names an element by its id and what of it is meant: `f2: targetRef`, or the word alone for an element with no id.
 pub(crate) fn case(id: &str, word: &str) -> String {

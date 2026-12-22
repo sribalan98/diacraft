@@ -100,7 +100,7 @@ fn body(html: &str) -> Result<Read, String> {
         None => None,
     };
     // HTML whose text is a diagram's model is read up to the diagram's own cap, as draw.io's desktop app leaves a large copy
-    // Any other HTML up to the cap of HTML whose text is taken.
+    // any other HTML up to the cap of HTML whose text is taken.
     let cap = if scan.body.len() <= MAX_TEXT_HTML_BYTES {
         MAX_TEXT_HTML_BYTES
     } else if starts_with_a_drawing(scan.body) {

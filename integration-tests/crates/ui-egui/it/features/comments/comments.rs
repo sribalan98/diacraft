@@ -7,8 +7,8 @@ use egui::{Key, Modifiers, Rect, Shape, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{at, drag_tile_to, edit_window, edit_window_on, key, shape_ids, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{at, drag_tile_to, edit_window, edit_window_on, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, TempDir, Window, click, elements_named, run_command};
 
 /// The clock the session of [`two_pages_of_comments`] stands at while Thread A, the page's comment and the replies are written: 2027-01-15 08:00:59 UTC, one second
@@ -20,6 +20,7 @@ const THREAD_C_SECOND: i64 = FIRST_SECOND + 60;
 
 /// What the pane lists of [`two_pages_of_comments`] when it lists everything: page by page, a page's own comment before the comments on its shapes, replies under their comment.
 const EVERY_COMMENT: [&str; 5] = ["Page comment B", "Thread A", "Reply one", "Reply two", "Thread C"];
+
 fn rect_of(w: &Window, name: &str) -> Rect {
     w.state().element(name).unwrap_or_else(|| panic!("{name} is not drawn")).rect
 }
@@ -278,7 +279,6 @@ fn two_pages_of_comments() -> Window {
     run_command(&mut w, "window.pane", json!({"pane": "comments", "shown": true}));
     w
 }
-
 
 /// The order of the list.
 #[test]

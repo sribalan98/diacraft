@@ -1,3 +1,7 @@
+//! A count for each kind of step.
+
+use super::Step;
+
 /// A count for each kind of step.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
@@ -13,6 +17,7 @@ impl Counts {
         self.states.saturating_add(self.pushes).saturating_add(self.visits).saturating_add(self.lines)
     }
 
+    pub(super) fn add(&mut self, step: Step, n: u64) {
         let slot = match step {
             Step::State => &mut self.states,
             Step::Push => &mut self.pushes,
@@ -22,4 +27,3 @@ impl Counts {
         *slot = slot.saturating_add(n);
     }
 }
-

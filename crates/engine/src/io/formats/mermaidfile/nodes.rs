@@ -12,7 +12,7 @@ use super::look::{Look, Looks};
 use crate::draw::names::{numbered, set_name};
 use crate::graphpage::cells::put;
 use crate::graphpage::instances::{Instances, Unmade};
-use crate::graphpage::lettering::{Align, Letters, Paragraph, Ruler};
+use crate::graphpage::lettering::{Letters, Ruler, paragraphs};
 use crate::graphpage::node::{self, Place, set_size, shape_name};
 use crate::graphpage::{Meter, NoMemory};
 use crate::stencil::plain;
@@ -27,11 +27,6 @@ pub(super) struct Nodes {
     pub(super) places: Vec<Place>,
     /// Measures the labels of the links too: what it measures has one most for the whole drawing.
     pub(super) ruler: Ruler,
-}
-
-/// The lines of `label` as the paragraphs the ruler measures.
-pub(super) fn paragraphs(label: &str) -> Vec<Paragraph<'_>> {
-    label.split('\n').map(|text| Paragraph { align: Align::Centre, text }).collect()
 }
 
 /// `label` as the text of a shape, `None` for an empty one.

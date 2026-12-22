@@ -5,11 +5,11 @@
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::protect::lock;
-use crate::shapedata::{define, refused, set, shape, value_of};
-use crate::shapedata_sets::{
+use crate::draw::data::shapedata::{define, refused, set, shape, value_of};
+use crate::draw::data::shapedata_sets::{
     PROTECTED, add_from, apply, asset_and_room, listed, marker, master_and_instance, rows, sets, shown, two_shapes, with_set,
 };
+use crate::draw::protect::protect::lock;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// First part: the label of Asset's field Owner becomes Owner name. B, which Asset was applied to and whose Owner then became Bo, shows Owner name with Bo; A, which Asset was made from,

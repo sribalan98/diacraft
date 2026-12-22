@@ -3,6 +3,19 @@
 //! A picture is read in four steps: the casting prefix `<src,dst>` is cut off, the tokens `esc(n)` and `{<n>}` are replaced by the
 //! pictures, the family is decided (string, numeric, date or literal), and the value is printed by that family's rules.
 //! Every loop is over the picture or over a number's fifteen digits, and a picture is capped, so no input costs more than its length.
+
+mod cast;
+mod dec;
+mod locale;
+mod printer;
+
+pub(crate) use cast::Cast;
+pub(crate) use dec::{PictureFailure, Subject, format, lower_char, parse_cast_unit, to_lower, to_upper};
+pub(crate) use locale::Locale;
+use printer::Printer;
+
+use diacraft_units::Unit;
+
 /// The unit a cast shows in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Dst {
@@ -123,6 +136,10 @@ pub(crate) fn field_picture(code: u32) -> String {
     }
 }
 
+fn is_ch(t: &Tok, c: char) -> bool {
+    matches!(t, Tok::Ch(x) if *x == c)
+}
+
 fn pieces(toks: &[Tok]) -> Vec<Piece> {
     let mut out: Vec<Piece> = Vec::new();
     let mut after_point = false;
@@ -195,4 +212,3 @@ fn holes(pieces: &[Piece]) -> Holes {
 fn short(name: &str) -> String {
     name.chars().take(3).collect()
 }
-

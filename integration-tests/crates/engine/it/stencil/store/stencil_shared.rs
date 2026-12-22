@@ -1,5 +1,5 @@
 //! **A bundled stencil that one session has open is taken by another as it is** (`Session::adopt_bundled`): one model in memory, however many sessions hold it, and none of
-//! them writes it. The window's preview draws a master's outline from a session of its own; before this it read the stencil a second time for it.
+//! them writes it. The window's preview draws a master's outline from a session of its own.
 
 use std::sync::Arc;
 
@@ -10,7 +10,7 @@ use diacraft_engine::stencil::bundled_rows;
 use serde_json::{Value, json};
 
 use crate::run;
-use crate::stencil_open::{Dir, open, stencil_bytes};
+use crate::stencil::store::stencil_open::{Dir, open, stencil_bytes};
 
 const CHILD: &str = "DIACRAFT_STENCIL_SHARED_CHILD";
 
@@ -25,7 +25,7 @@ fn alone(name: &str) -> bool {
         return true;
     }
     let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &format!("stencil_shared::{name}"), "--nocapture", "--test-threads=1"])
+        .args(["--exact", &format!("stencil::store::stencil_shared::{name}"), "--nocapture", "--test-threads=1"])
         .env(CHILD, name)
         .output()
         .unwrap();
@@ -343,7 +343,10 @@ fn held_of(s: &Session, id: &str) -> std::sync::Arc<diacraft_engine::stencil::Op
 
 /// A stencil of one master (Process): another size and another model than `stencil_bytes`, which has three.
 fn smaller_stencil_bytes() -> Vec<u8> {
-    diacraft_testkit::package::VsdxBuilder::new().document_type(crate::stencil_open::CT_STENCIL).master(crate::stencil_open::process_master()).build()
+    diacraft_testkit::package::VsdxBuilder::new()
+        .document_type(crate::stencil::store::stencil_open::CT_STENCIL)
+        .master(crate::stencil::store::stencil_open::process_master())
+        .build()
 }
 
 /// Sets the modified time of the file at `path` an hour on, as another program's write does.

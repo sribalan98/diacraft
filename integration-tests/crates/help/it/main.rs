@@ -2,9 +2,16 @@
 //!
 //! Every input is built in code. The tests never read the repository's help tree except `embedded.rs`, which holds the embedded tree to the rules. Tests may unwrap and panic: a
 //! failing assertion is the point of a test. A test that times work is `#[ignore]`d (run with `-- --ignored`): the others count.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the tests cast bounded counts, sizes and byte values"
+)]
 
+mod alias;
 mod blocks;
 mod caps;
 mod catalog;

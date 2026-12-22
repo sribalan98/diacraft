@@ -1,3 +1,5 @@
+//! A colour, red first.
+
 /// A colour, red first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rgb {
@@ -22,4 +24,3 @@ impl Rgb {
         Some(Rgb { r: byte(0)?, g: byte(2)?, b: byte(4)? })
     }
 }
-

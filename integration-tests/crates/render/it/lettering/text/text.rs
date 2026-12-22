@@ -251,6 +251,21 @@ fn laid_out_text_is_kept_so_a_second_frame_does_not_lay_it_out_again() {
     assert_eq!(draw_with(&mut renderer, &doc).r.count(SkipKind::TextCharBudget), 1, "the same block needs room on a cache miss");
 }
 
+#[test]
+fn a_block_that_matches_a_kept_one_is_not_laid_out_again_and_one_that_differs_is() {
+    let boxed = |id: u32, x: f64, width: f64| rect(id, x, 1.0, width, 1.0).cell("FillPattern", "0").cell("LinePattern", "0").text("Same words");
+    // The layouts of a page with two boxes: the first, then `second`, whose count says whether it was found in the cache.
+    let laid = |second: ShapeBuilder| {
+        let mut renderer = diacraft_render::Renderer::new();
+        draw_with(&mut renderer, &one_page(vec![boxed(1, 0.25, 1.0), second]));
+        renderer.texts_laid_out()
+    };
+    assert_eq!(laid(boxed(2, 2.25, 1.0)), 1, "the same words in the same formats are laid out once");
+    assert_eq!(laid(boxed(2, 2.25, 1.0).row_cell("Character", None, RowKey::Ix(0), "Style", "1")), 2, "bold is laid out again");
+    assert_eq!(laid(boxed(2, 2.25, 1.0).cell("LeftMargin", "0.2")), 2, "another margin is laid out again");
+    assert_eq!(laid(boxed(2, 2.25, 1.5)), 2, "another width is laid out again");
+}
+
 /// Issue 9: a face the file names that the machine lacks is its own kind of note, and the sample says which face and what drew it. A drawing made where Liberation Sans is
 /// installed and opened where it is not (the web build) showed "1 text block drawn in a stand-in font or cut short" with the face named in neither the line nor the tooltip; and a face
 /// the machine has is no note at all (the same drawing on the desktop showed nothing).

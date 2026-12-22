@@ -1,10 +1,10 @@
-//! UML Activity (`uml-activity`, GUID series 12): the fifteen masters of the reference stencil: the control nodes, the vertical swimlane and the note, then the six hidden parts of a cross-functional structure, filled by. The descriptors, facts and figures are the family's
+//! UML Activity (`uml-activity`, GUID series 12): the fifteen masters of the reference stencil: the control nodes, the vertical swimlane and the note, then the six hidden parts of a cross-functional structure, filled. The descriptors, facts and figures are the family's
 //! (`family_software_notation`); this module holds the stencil's listing in the order the Shapes window shows it.
 
-use super::MasterSpec;
-use super::family_software_notation::masters;
+use crate::stencil::MasterSpec;
+use crate::stencil::family_software_notation::masters;
 
-pub(super) static MASTERS: [MasterSpec; 15] = [
+pub(in crate::stencil) static MASTERS: [MasterSpec; 15] = [
     masters::UML_ACTIVITY_INITIAL_NODE,
     masters::UML_ACTIVITY_ACTION,
     masters::UML_ACTIVITY_DECISION,
@@ -23,6 +23,6 @@ pub(super) static MASTERS: [MasterSpec; 15] = [
 ];
 
 /// The search words of the master with this id, space separated, or `""`: the family's words are read first (`family_software_notation::tables::words`).
-pub(super) fn keywords(_master_id: &str) -> &'static str {
+pub(in crate::stencil) fn keywords(_master_id: &str) -> &'static str {
     ""
 }

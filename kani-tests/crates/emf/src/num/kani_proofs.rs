@@ -35,6 +35,7 @@ units_of_band!(the_units_of_a_run_whose_low_is_61_to_70_are_within_half_a_unit_o
 units_of_band!(the_units_of_a_run_whose_low_is_71_to_80_are_within_half_a_unit_of_its_em, 71, 80, 84);
 units_of_band!(the_units_of_a_run_whose_low_is_81_to_90_are_within_half_a_unit_of_its_em, 81, 90, 94);
 units_of_band!(the_units_of_a_run_whose_low_is_91_to_100_are_within_half_a_unit_of_its_em, 91, 100, 104);
+
 /// The ends of an `i32` as floats: an edge past them stops at them.
 const LEAST: f64 = -2_147_483_648.0;
 const MOST: f64 = 2_147_483_647.0;
@@ -148,7 +149,6 @@ fn a_run_of_twelve_points_or_less_or_past_twelve_hundred_is_written_in_twips() {
     kani::cover!(em == i32::MIN, "the least em");
     kani::cover!(em == MAX_TEXT_HEIGHT * MAX_LOW_TWIPS_PER_UNIT + 1, "one twip past 1,200 pt");
 }
-
 
 /// `pixel_edge` by the floor (a left or top edge), for **every** float but the two infinities: 0 for a value that is not a number, the end
 /// of an `i32` past it, and otherwise the floor of `v` or, within 10⁻⁹ below a whole number, that number.

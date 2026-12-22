@@ -1,4 +1,4 @@
-//! The `.odg` model writer writes a shape back **as it was read** (the native-format design's §3.3, §3.4 and §4.4): while a shape's held values'
+//! The `.odg` model writer writes a shape back **as it was read**: while a shape's held values'
 //! stamps hold it is its own element (`draw:rect`, `draw:ellipse`, ...), on the style name the file gave it, with its lengths in the units the file wrote them in, its frame, its layer and its
 //! text style name only where the file had them. When a stamp no longer holds (the shape was edited) the shape is written from its cells, as a new shape is.
 //!
@@ -9,8 +9,8 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, RawAttrs, RawElement, Shape, Value, VsdxHeld};
 use diacraft_odg::{Limits, WriteOptions, compare_content, read, write_with};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::Drawing;
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::Drawing;
 
 const GR1: &str = r##"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#336699" draw:stroke="solid" svg:stroke-color="#000000"/></style:style>"##;
 
@@ -22,6 +22,7 @@ const ROUTED: &str = r#"<draw:connector draw:style-name="gr1" draw:type="line" s
 /// The vectors whose differences are **not** the shapes' elements, and why (said plainly, with the reason, in the report). None stays: the one that did, a bold span, whose run style the text
 /// writer wrote with every attribute its cells give (the font size, the style, the variant) where the file said only the weight, is written as the file had it.
 const NOT_YET: [(&str, &str); 0] = [];
+
 /// The model writer's options for a drawing that was not edited since it was read.
 fn unedited() -> WriteOptions {
     WriteOptions { content_unchanged: true, ..WriteOptions::default() }
@@ -48,7 +49,7 @@ fn part(bytes: &[u8], name: &str) -> String {
 #[test]
 fn a_model_save_draws_the_cached_inherited_padding_and_carries_the_cells() {
     let style = r#"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties fo:padding="2.54cm"/></style:style>"#;
-    let (_, mut doc) = read_back(&Drawing::a4().auto(style).page(&crate::visit_styles::rect("gr1")));
+    let (_, mut doc) = read_back(&Drawing::a4().auto(style).page(&crate::write::model::shapes_as_read::visit_styles::rect("gr1")));
     let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
     let shape = Arc::make_mut(page.shapes.get_mut(0).unwrap());
     let sheet = Arc::make_mut(&mut shape.sheet);
@@ -169,7 +170,7 @@ fn a_connector_read_from_an_odg_is_written_back_as_a_connector_with_its_route() 
 
 #[test]
 fn a_custom_shape_read_from_an_odg_is_written_back_as_a_custom_shape() {
-    let custom = crate::build::shape("s1", "2cm");
+    let custom = crate::support::build::shape("s1", "2cm");
     assert_written_as_read(&Drawing::a4().page(&custom), "<draw:custom-shape ");
 }
 
@@ -231,9 +232,9 @@ fn a_new_shape_beside_shapes_of_a_file_takes_a_style_name_no_shape_of_the_file_h
         .page(r#"<draw:rect draw:style-name="gr2" svg:x="2cm" svg:y="3cm" svg:width="4cm" svg:height="2cm"/><draw:rect draw:style-name="gr1" svg:x="7cm" svg:y="3cm" svg:width="4cm" svg:height="2cm"/>"#);
     let (original, mut doc) = read_back(&drawing);
     // One new shape of its own, with its own fill, before the shapes of the file.
-    let mut new = crate::write_new::rectangle(100, "Rectangle.100", (1.0, 8.0, 2.0, 2.0));
+    let mut new = crate::write::shapes::write_new::rectangle(100, "Rectangle.100", (1.0, 8.0, 2.0, 2.0));
     set_cell(&mut new, "FillForegnd", Value::from_text("#00FF00"));
-    crate::write_new::push_shape(&mut doc, new);
+    crate::write::shapes::write_new::push_shape(&mut doc, new);
     let written = save(&doc);
     let content = part(&written, "content.xml");
     assert_eq!(content.matches("style:name=\"gr1\"").count(), 1, "{content}");
@@ -436,9 +437,8 @@ fn the_attributes_a_style_kept_that_no_cell_reads_are_written_with_the_style() {
 
 /// The vectors a visit through the model writer can make the same, as the `.odg` reader holds them: the 24 vectors of `model_measure`.
 fn vectors() -> Vec<(&'static str, Drawing)> {
-    crate::model_measure::cases()
+    crate::write::model::plan::model_measure::cases()
 }
-
 
 #[test]
 fn an_odg_visit_through_diacraft_has_the_same_content() {

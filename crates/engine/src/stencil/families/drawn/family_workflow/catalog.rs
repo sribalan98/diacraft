@@ -31,11 +31,14 @@ const TABLES: [(u16, &[Def]); 12] = [
     (291, &data::TERMINATORS),
 ];
 
+static CATALOGS: [Catalog; MASTERS] = catalogs();
+
 /// The table the family registers.
 pub(super) static BY_IDENTITY: [((u16, u16), &Catalog); MASTERS] = by_identity();
 
 /// The aliases the family registers.
 pub(super) static ALIASES: [Alias; MASTERS + masters::REFERENCE_NAMES.len()] = aliases();
+
 /// What no source says of a master of `kind`: the specs' `unknown` fields and the parts of the reference master DiaCraft leaves out.
 const fn unknown(kind: Kind) -> &'static [&'static str] {
     match kind {
@@ -84,6 +87,7 @@ const fn unknown(kind: Kind) -> &'static [&'static str] {
 }
 
 /// What is known of the master `def` describes.
+#[expect(clippy::cast_possible_truncation, reason = "a workflow master's points table holds at most four points, exact in u16")]
 const fn catalog(def: &Def) -> Catalog {
     Catalog {
         sizes: Sizes::Observed { us: None, metric: Some(mm(def.mm.0, def.mm.1)) },
@@ -110,8 +114,6 @@ const fn catalogs() -> [Catalog; MASTERS] {
     }
     out
 }
-
-static CATALOGS: [Catalog; MASTERS] = catalogs();
 
 /// Each master's identity with its catalogue.
 const fn by_identity() -> [((u16, u16), &'static Catalog); MASTERS] {
@@ -148,4 +150,3 @@ const fn aliases() -> [Alias; MASTERS + masters::REFERENCE_NAMES.len()] {
     }
     out
 }
-

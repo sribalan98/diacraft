@@ -1,9 +1,33 @@
+//! Dropping a master on a page of another drawing scale: the range of eight. A scale is `PageScale` over
+//! `DrawingScale`, the ratio *r* is the master's over the page's, and *k* is the greater of *r* and 1/*r*. Within the range (*k* up to 8)
+//! the instance keeps the master's size in drawing units and nothing is written; beyond it the drop writes
+//! `DropOnPageScale` = *r*, and `Width` and `Height` as the master's times *r*.
+//!
+//! The rules are in `docs/commands/stencils.md`, "Dropping a master on a page of another drawing scale": size formulas, a
+//! one-dimensional master (DROPSCALE-1D-1), the members, what is never written, unusable scales
+//! The bounds ([`MAX_COORD`]) and what is not a drop (
+//! [`Follow::Never`]). The function that tells within from beyond ([`class_of`]) and the ones that read a scale ([`usable_length`], [`scale_of`]) are
+//! small, pure and total.
+
+mod writes;
+
+pub use writes::Follow;
+
+pub(crate) use writes::{Writes, exact_length, factor_cell, size_cells};
+
+use diacraft_calc::Changes;
+use diacraft_doc::{Cell, CellAddr, Document, Shape, ShapeRef, SheetRef, Value};
+
+use crate::draw::read::{Pose, Reader};
+use crate::draw::worked::Worked;
+use crate::draw::{MAX_COORD, Problem, checked, shape_mut};
 use crate::stencil::number_text;
 
 /// The factor of the range of eight: scales that differ by more than this are beyond it.
 pub const RANGE: f64 = 8.0;
 
 /// The relative amount above [`RANGE`] that still counts as within it.
+pub(crate) const EDGE_TOLERANCE: f64 = 1.0e-9;
 
 /// The greatest ratio, either way, that is within the range.
 const LIMIT: f64 = RANGE * (1.0 + EDGE_TOLERANCE);
@@ -116,10 +140,13 @@ pub fn usable_length(value: Option<f64>) -> f64 {
 }
 
 /// A sheet's drawing scale: its `PageScale` over its `DrawingScale`, each read by [`usable_length`]. It can overflow or underflow to a number that is not a usable ratio; the caller
+/// of `Scaling::of` says so in words.
 pub fn scale_of(paper: Option<f64>, drawing: Option<f64>) -> f64 {
     usable_length(paper) / usable_length(drawing)
 }
 
+/// The size, in drawing units, of a built-in master (drawn at 1:1) of `width` by `height` dropped on a page of `k` drawing units to a paper inch, **for a drop that is made by code
+/// and not by an instance of the master** (BPMN's Pool, `cmd/containers/swimlane.rs`): the master's own size within the range of eight, and beyond it its size on paper, which is its times the ratio,
 /// `k`; a size that would not be a usable number is the master's own, as the drop does. The command and the preview of the window take it from here.
 pub(crate) fn built_in_size(width: f64, height: f64, k: f64) -> (f64, f64) {
     built_in_fit(width, height, k).0
@@ -154,11 +181,13 @@ pub(crate) fn recalculate(doc: &mut Document, page: u32, changed: Vec<(SheetRef,
     if changed.is_empty() {
         return Ok(());
     }
+    crate::draw::settle::commit(doc, page, &Changes { cells: changed, ..Changes::default() })
 }
 
 /// After a drop beyond the range wrote `names` on the top-level shape `id`: works out again what reads them, and, for a two-dimensional shape, puts the pin where the new box has
 /// its middle at `centre` (the local pin is the master's formula, which follows the size by whatever it is: the drop never writes it).
 pub(crate) fn settle(doc: &mut Document, page: u32, id: u32, centre: Option<(f64, f64)>, names: &[&'static str]) -> Result<(), Problem> {
+    let at = crate::draw::page_index::find_shape(doc, page, id).ok_or_else(|| Problem::failed("the new shape went away"))?;
     recalculate(doc, page, names.iter().map(|name| (SheetRef::Shape(at.clone()), CellAddr::direct(name))).collect())?;
     match centre {
         Some(centre) => recentre(doc, page, &at, centre),
@@ -192,3 +221,5 @@ pub(crate) fn recentre(doc: &mut Document, page: u32, at: &ShapeRef, (x, y): (f6
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/page/drop_scale/tests.rs"]
+mod tests;

@@ -11,13 +11,13 @@ use std::collections::HashSet;
 use diacraft_doc::Document;
 use diacraft_route::{Obstacle, Point, Rect, Work, enters};
 
-use super::connectors::Which;
-use super::read::Reader;
-use super::reroute::{Reroute, dynamics_off};
-use super::route_scene::{ConnectorFacts, Pending, with_scene};
-use super::sheet::changed_pages;
-use super::style::PathStyle;
-use super::{Problem, page_index, scan, settle};
+use crate::draw::connectors::Which;
+use crate::draw::read::Reader;
+use crate::draw::reroute::{Reroute, dynamics_off};
+use crate::draw::route_scene::{ConnectorFacts, Pending, with_scene};
+use crate::draw::sheet::changed_pages;
+use crate::draw::style::PathStyle;
+use crate::draw::{Problem, page_index, scan, settle};
 
 /// The most pages one edit's landings are looked for on: an edit of more pages (a theme, a renumbering) lands nothing on any of them.
 const MAX_PAGES: usize = 64;
@@ -42,7 +42,7 @@ pub(crate) fn route_landed(doc: &mut Document, before: &Document) -> Result<(), 
         let placed = doc.clone();
         let mut moved = false;
         for &id in &asked {
-            moved |= super::glue::place_new_ends(doc, page, id, &[Which::Begin, Which::End])?;
+            moved |= crate::draw::glue::place_new_ends(doc, page, id, &[Which::Begin, Which::End])?;
         }
         // Ends put back are worked out with what reads them before the routes are made; with none, the routes are made at once.
         if moved {
@@ -77,7 +77,7 @@ fn landed_on(doc: &Document, before: &Document, page: u32) -> Result<Vec<u32>, P
 
 /// The connectors a changed obstacle asks to be routed again, each one that is routed again ([`goes_round`]) and not glued to the shape: one whose leg its box meets now and did not
 /// meet before the edit, with an end that the box does not hold ([`lands`]); and one that went round its box before the edit, which the shape left ([`went_round`]).
-fn asked(pending: &Pending, scene: &super::route_scene::Scene, work: &mut Work) -> Vec<u32> {
+fn asked(pending: &Pending, scene: &crate::draw::route_scene::Scene, work: &mut Work) -> Vec<u32> {
     let mut met: Vec<u32> = Vec::new();
     let (cx, cy) = scene.settings().clearance;
     let near = Rect { x0: -cx - NEAR, y0: -cy - NEAR, x1: cx + NEAR, y1: cy + NEAR };
@@ -167,8 +167,10 @@ fn untouched(doc: &Document, before: &Document, page: u32, met: Vec<u32>) -> Res
     Ok(met.into_iter().filter(same).collect())
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/landing/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/route/landing/kani_proofs.rs"]
+mod kani_proofs;

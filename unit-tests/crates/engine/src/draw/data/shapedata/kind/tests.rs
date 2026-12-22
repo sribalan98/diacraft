@@ -11,4 +11,3 @@ fn the_eight_types_have_their_numbers_and_words() {
     assert_eq!(Kind::from_code(8), None);
     assert_eq!(Kind::from_code(-1), None);
 }
-

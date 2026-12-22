@@ -9,9 +9,21 @@
 //! (`Disc.7!`, which finds the instance of `ID` 7 that has no name of its own, of the master whose `NameU` is `Disc`), for a rename that must leave a `NameU`
 //! as it is.
 
+mod use_kind;
+mod uses;
+
+use diacraft_doc::{Document, FormulaSlot, Sheet};
 use diacraft_formula::Qualifier;
 use diacraft_vsdx::{MasterNames, sheet_use_names};
 use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use crate::draw::data_graphic::definition;
+use crate::draw::may_name_by_id;
+use crate::stencil::{MAX_LISTED_MASTERS, MasterEntry, ModelCost, OpenedStencil};
+
+pub(crate) use use_kind::Use;
+pub(crate) use uses::{MAX_SCANNED_SHAPES, Uses};
 
 /// The id of the Document Stencil in `stencil.list` and in every command that takes a stencil.
 pub(crate) const ID: &str = "document";
@@ -126,3 +138,6 @@ fn add_stems(source: &str, stems: &mut HashSet<String>) -> bool {
     true
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/store/document_stencil/tests.rs"]
+mod tests;

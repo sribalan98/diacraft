@@ -1,6 +1,5 @@
-//! Black and white (the owner's report of 2026-11-21: the preview stayed in colour): a sheet drawn with
-//! [`PrintColor::Grayscale`] has every colour as the grey of its luma (`diacraft_color::luma`, BT.601's weights), as pixels and as what a
-//! target is told, and the colours come back with [`PrintColor::Color`].
+//! Black and white: a sheet drawn with [`PrintColor::Grayscale`] has every colour as the grey of its luma (`diacraft_color::luma`, BT.601's weights),
+//! as pixels and as what a target is told, and the colours come back with [`PrintColor::Color`].
 
 use std::sync::Arc;
 
@@ -11,9 +10,10 @@ use diacraft_render::{Paint, Pixmap, Renderer, SkipKind, Target, TextRun};
 use diacraft_testkit::build::ShapeBuilder;
 use kurbo::{Affine, BezPath, Stroke};
 
-use crate::pictures::{foreign, picture};
+use crate::painting::picture::pictures::{foreign, picture};
 use crate::support::*;
 
+const PPI: f64 = 40.0;
 
 /// Every colour a target is told, and the pixels of every picture.
 #[derive(Default)]
@@ -36,6 +36,8 @@ impl Colours {
         }
         all
     }
+}
+
 impl Target for Colours {
     fn to_px(&self) -> Affine {
         Affine::new([72.0, 0.0, 0.0, 72.0, 0.0, 0.0])
@@ -148,8 +150,6 @@ fn coloured(pixels: &[u8]) -> usize {
     pixels.as_chunks::<4>().0.iter().filter(|p| spread(p) > 0).count()
 }
 
-const PPI: f64 = 40.0;
-
 #[test]
 fn a_sheet_in_black_and_white_is_every_pixel_of_the_colour_sheet_as_its_grey() {
     let doc = colourful();
@@ -175,7 +175,6 @@ fn a_sheet_in_black_and_white_is_every_pixel_of_the_colour_sheet_as_its_grey() {
     // Colour again: the sheet is as it was.
     renderer.set_print_color(PrintColor::Color);
     assert_eq!(renderer.render_sheet(&doc, &sheet, PPI).rgba_premul, colour.rgba_premul);
-}
 }
 
 fn is_grey(c: &Rgba) -> bool {

@@ -1,7 +1,7 @@
 //! The fixed theme schemes of colours and effects, as data.
 //!
-//! Generated from the spec's two tables by a one-off script that is not in the repository (the test `theme_tables_match_the_spec`
-//! reads the same tables and fails when this file and they disagree). Colours are `0xRRGGBB`.
+//! The tables were copied from the spec's two tables and are kept by hand: the test `theme_tables_match_the_spec` reads the same
+//! tables and fails when this file and the spec disagree. Colours are `0xRRGGBB`.
 
 /// The property names of a colour scheme, in the column order of [`COLOUR_SCHEMES`].
 pub(crate) const COLOUR_PROPERTIES: [&str; 12] = [

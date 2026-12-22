@@ -1,20 +1,20 @@
-//! Which segments and shapes the pointer came near last: the sources the extension lines run out from.
+//! Which segments and shapes the pointer came near last: the sources the extension lines run out from ( `docs/commands/page.md`, "Extension lines").
 //!
-//! **The rule**. A source is the segment the pointer came within the Extensions strength of, with the place of it the pointer was nearest to, or the shape whose
-//! alignment box it came as near to or inside, for the lines of that box. The last [`MAX_HOVERED`] are held, so that the lines stay while the pointer goes along them and the lines
-//! of different shapes cross. The pointer sliding along a segment moves the place of its source and makes no second one.
-//!
-//! **Which source gives way**. The oldest, but not one whose line the pointer is on: a line that is followed past other shapes is not lost to them.
-//!
-//! **A line that is followed stays where it is.** The tangent runs through the place of the curve the pointer was nearest to, so that place moves with the pointer along the curve and
-//! not along the tangent: it stays once the pointer is nearer to a line of the segment than to the segment, beyond [`ON_SEGMENT`].
-//!
-//! **A source goes** when its shape is gone, hidden or moving, or draws nothing any more where the place was.
-//!
-//! **What it costs.** A look reads the outlines of the shapes whose box the pointer is in (within reach) and of those held, at most [`MAX_OUTLINE_SHAPES`], each once, under the
-//! budget of a query, and works out the nearest place of at most [`MAX_WEIGHED`] pieces of them, whatever the page holds.
+//! A source is the segment the pointer came within the Extensions strength of, with the place of it the pointer was nearest to, or the shape whose
+//! alignment box it came as near to or inside, for the lines of that box. The last [`MAX_HOVERED`] are held, so that the lines stay while the pointer
+//! goes along them and the lines of different shapes cross; the pointer sliding along a segment moves the place of its source and makes no second
+//! one. The oldest gives way, but not one whose line the pointer is on: a line that is followed past other shapes is not lost to them, and it stays
+//! where it is (`ON_SEGMENT`). A source goes when its shape is gone, hidden or moving, or draws nothing any more where the place was. A look reads
+//! the outlines of the shapes whose box the pointer is in (within reach) and of those held, at most [`MAX_OUTLINE_SHAPES`], each once, under the
+//! budget of a query, and weighs at most `MAX_WEIGHED` pieces of them, whatever the page holds.
 
-use std::collections::HashSet;
+mod hovered;
+mod lines;
+
+pub use hovered::Hovered;
+
+pub(in crate::snap) use lines::Lines;
+
 use std::rc::Rc;
 
 use diacraft_doc::Document;
@@ -24,14 +24,16 @@ use super::segment::{Segment, segments};
 use super::{Extension, MAX_WEIGHED, Shape, nearest, offered, offers_of};
 use crate::draw::Reader;
 use crate::snap::geometry::Budget;
-use crate::snap::index::{Item, P, Rect, ShapeIndex};
+use crate::snap::index::{Item, P, Rect};
 use crate::snap::offers::{Form, Kind, Offer};
 use crate::snap::{DEFAULT_ZOOM, MAX_CANDIDATES, MAX_OUTLINE_SHAPES, SnapPage, SnapSettings, takes_zoom};
 
 /// The most sources whose extension lines are offered at once.
 pub const MAX_HOVERED: usize = 3;
 
-/// How near a segment, in screen pixels, the pointer follows the segment and not a line out of it.
+/// How near a segment, in screen pixels, the pointer follows the segment and not a line out of it. **A line that is followed stays where it is**: the
+/// tangent runs through the place of the curve the pointer was nearest to, so that place moves with the pointer along the curve and not along the
+/// tangent; it stays once the pointer is nearer to a line of the segment than to the segment, beyond this.
 const ON_SEGMENT: f64 = 2.0;
 
 /// How far from its segment the place of a source may lie, in paper inches: it is held to a millionth of an inch.
@@ -54,11 +56,6 @@ struct Source {
     traced: bool,
 }
 
-    held: [Option<Source>; MAX_HOVERED],
-    /// Whether the lines of the newest are not shown until one is followed.
-    quiet: bool,
-}
-
 /// What a look cost.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Looked {
@@ -72,10 +69,6 @@ pub struct Looked {
     pub truncated: bool,
 }
 
-    fn of(sources: impl Iterator<Item = Source>) -> Hovered {
-    fn sources(&self) -> impl Iterator<Item = Source> + '_ {
-    index: ShapeIndex,
-    barred: HashSet<u32>,
 /// A look at the shapes of a page: what it is asked with, and what it spends.
 struct Look<'a> {
     doc: &'a Document,
@@ -108,6 +101,8 @@ pub(in crate::snap) struct Offered {
     pub newest: usize,
     /// Whether something was left out for what it costs.
     pub cut: bool,
+}
+
 impl<'a> Look<'a> {
     fn new(doc: &'a Document, page: &'a SnapPage, settings: &'a SnapSettings, moving: &'a [u32], reach: f64) -> Look<'a> {
         Look { doc, page, settings, moving, reach, budget: Budget::new(), looked: Looked::default(), read: Vec::new() }
@@ -264,8 +259,6 @@ pub fn hover(doc: &Document, page: &SnapPage, settings: &SnapSettings, before: H
         Hovered::of(held.iter().map(|h| h.source))
     };
     (hovered, look.looked)
-}
-
 }
 
 /// What the sources `hovered` offer for a place at `p`, `reach` being how far an extension line pulls, in paper inches.

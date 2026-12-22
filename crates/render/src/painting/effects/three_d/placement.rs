@@ -1,3 +1,9 @@
+//! Where the front face of a solid goes: the page's paint, and the text, go with it.
+
+use kurbo::{Affine, Point};
+
+use super::{Homography, NO_TURN};
+
 /// Where the front face of a solid goes: the page's paint, and the text, go with it.
 #[derive(Clone, Debug)]
 pub(crate) struct Placement {
@@ -24,4 +30,3 @@ impl Placement {
         self.warp.is_none() && self.affine.as_coeffs().iter().zip(Affine::IDENTITY.as_coeffs()).all(|(a, b)| (a - b).abs() <= NO_TURN)
     }
 }
-

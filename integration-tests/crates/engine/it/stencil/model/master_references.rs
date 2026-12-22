@@ -1,4 +1,4 @@
-//! The second security review: **a master that leaves its package carries no reference to a part of it.** What a master's slot keeps beside its shapes (the nodes of its
+//! **A master that leaves its package carries no reference to a part of it.** What a master's slot keeps beside its shapes (the nodes of its
 //! part's `Shapes` and `Connects`) is kept when the master is brought from a stencil or put back by a paste, and an attribute of the relationships namespace among it names a row of the part
 //! the master had. The package it is written into gives the master a part of its own, with no such row, so the reference would dangle or lead to another part.
 //! The one step both take (`stencil::refs::leave_package_for_another`) leaves such an attribute out, keeps the rest, and the answer says so. Every input is built in code.
@@ -10,9 +10,9 @@ use diacraft_engine::draw::{PasteRoute, Placement, copy_shapes, paste_shapes};
 use diacraft_testkit::package::{MasterSpec, NS_2012, NS_R, OD, PageSpec, Pkg, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::odg_build::Dir;
 use crate::run;
-use crate::stencil_open::{CT_STENCIL, Dir as StencilDir, LOOK, box_cells, open};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir as StencilDir, LOOK, box_cells, open};
+use crate::support::odg_build::Dir;
 
 /// A master whose part's `Shapes` carries an `r:id` to a picture of the part's own (a row of its relationships part, and the picture), and a comment beside the shape.
 fn master_with_a_reference() -> MasterSpec {

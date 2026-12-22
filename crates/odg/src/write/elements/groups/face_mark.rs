@@ -1,3 +1,10 @@
+//! What a face's own style says it holds ([`FACE_ATTR`](super::FACE_ATTR)): the group's figure (`1`), or its words alone (`text`).
+
+pub(crate) const FACE_VALUE: &str = "1";
+
+pub(crate) const FACE_TEXT_VALUE: &str = "text";
+
+/// What a face's own style says it holds ([`FACE_ATTR`](super::FACE_ATTR)): the group's figure (`1`), or its words alone (`text`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum FaceMark {
     /// `diacraft:face="1"`: the group's own figure, its words too when it has any.

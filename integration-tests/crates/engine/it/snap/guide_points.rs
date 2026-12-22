@@ -6,8 +6,8 @@ use diacraft_engine::Session;
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, open_drawing, part_of};
-use crate::odg_file::{assert_saves_again_as_no_edit, four, save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, four, save};
+use crate::support::odg_build::{Dir, open_drawing, part_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// Where a `.vsdx` package keeps its pages.
@@ -357,7 +357,7 @@ fn a_held_shape_copied_is_released() {
 
 #[test]
 fn moving_several_guides_by_one_offset_is_one_step_named_move_objects_a_line_across_its_own_direction_only() {
-    // Census, step 3: dragging one of several selected guides 1 in right moved all three by 1 in (two points and a vertical line), one step Move Objects.
+    // Dragging one of several selected guides 1 in right moves all three by 1 in (two points and a vertical line), one step Move Objects.
     let (mut s, [first, second, line]) = two_points_and_a_line();
     let steps = s.history().unwrap().undo_len();
     let answer = run(&mut s, "guide.move", json!({"ids": [first, second, line], "dx": 1.0, "dy": 2.0}));
@@ -439,8 +439,8 @@ fn line_and_held_rectangle(s: &mut Session) -> (u32, u32) {
 
 #[test]
 fn deleting_a_point_a_square_is_held_to_leaves_the_square_where_it_is_in_one_step_named_delete() {
-    // Census: Delete removed the point with no prompt, the square stayed at (2, 3), the step was Delete; one Ctrl+Z restored the point and the hold, so a
-    // move of the point carried the square again.
+    // Delete removes the point with no prompt, the square stays at (2, 3), the step is Delete; one Ctrl+Z restores the point and the hold, so a
+    // move of the point carries the square again.
     let (mut s, point, square) = point_and_snapped_square();
     assert!(names(&s, square, point) && !rows(&s, square).is_empty(), "the square is held");
     let steps = s.history().unwrap().undo_len();
@@ -493,7 +493,7 @@ fn deleting_several_guides_takes_a_held_point_and_free_guides_in_one_step_and_le
 
 #[test]
 fn deleting_a_line_guide_a_shape_is_glued_to_deletes_it_with_the_points_selected_with_it_and_the_shape_stays() {
-    // Census, addendum: a square glued to a vertical guide, the line selected and Delete: it went with no prompt, the square stayed where it was, the step was Delete.
+    // A square glued to a vertical guide, the line selected and Delete: it goes with no prompt, the square stays where it was, the step is Delete.
     let mut s = blank_session();
     let (line, rectangle) = line_and_held_rectangle(&mut s);
     let free_point = point_at(&mut s, 2.0, 1.0);
@@ -531,7 +531,7 @@ fn deleting_one_line_guide_a_shape_is_glued_to_is_one_step_named_delete_too() {
 
 #[test]
 fn deleting_a_line_guide_is_one_step_named_delete_as_a_points_is() {
-    // Census, step 1: a single vertical line guide, Delete, the Undo caption Delete; one Ctrl+Z restored it.
+    // A single vertical line guide, Delete, the Undo caption Delete; one Ctrl+Z restores it.
     let mut s = blank_session();
     let line = id_of(&run(&mut s, "guide.add", json!({"page": 1, "orientation": "vertical", "at": 4.0})));
     let steps = s.history().unwrap().undo_len();
@@ -546,7 +546,7 @@ fn deleting_a_line_guide_is_one_step_named_delete_as_a_points_is() {
 
 #[test]
 fn moving_a_line_guide_is_one_step_named_set_pin_and_a_points_move_stays_move_objects() {
-    // Census, step 1: a single vertical line guide dragged 1 in right: the Undo caption was Set Pin. A point's was Move Objects (read earlier).
+    // A single vertical line guide dragged 1 in right: the Undo caption is Set Pin. A point's is Move Objects.
     let mut s = blank_session();
     let line = id_of(&run(&mut s, "guide.add", json!({"page": 1, "orientation": "vertical", "at": 4.0})));
     let point = point_at(&mut s, 2.0, 3.0);
@@ -558,7 +558,7 @@ fn moving_a_line_guide_is_one_step_named_set_pin_and_a_points_move_stays_move_ob
     assert_eq!(s.history().unwrap().next_undo_label(), Some("Move Objects"));
 }
 
-/// Two points and a vertical line, as a page the census read with Select by Type › Guides: the ids of the first point, the second point and the line.
+/// Two points and a vertical line, as a page with Select by Type › Guides: the ids of the first point, the second point and the line.
 fn two_points_and_a_line() -> (Session, [u32; 3]) {
     let mut s = blank_session();
     let first = point_at(&mut s, 2.0, 3.0);

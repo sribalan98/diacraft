@@ -5,7 +5,7 @@
 use diacraft_doc::{CellAddr, Document, Lookup, RowKey, Shape};
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_drawing, rect};
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_drawing, rect};
 use crate::{blank_session, run};
 
 /// The shape `id` of the first page.
@@ -78,7 +78,7 @@ fn a_new_odg_says_the_size_of_a_text_that_states_none_once_and_reads_back_with_n
     // Read again: the words and the rows are the session's; the plain and the aligned texts hold no row of the size.
     let mut back = diacraft_engine::Session::new();
     run(&mut back, "file.open", json!({ "path": path }));
-    let (had, now) = (crate::edit::doc(&s), crate::edit::doc(&back));
+    let (had, now) = (crate::draw::shapes::edit::doc(&s), crate::draw::shapes::edit::doc(&back));
     for id in [plain, aligned] {
         assert_eq!(has_character_row(shape_of(now, id)), has_character_row(shape_of(had, id)), "shape {id}: the size is no row's");
     }
@@ -93,7 +93,7 @@ fn a_text_of_another_program_that_says_no_alignment_is_read_as_that_program_draw
     let dir = Dir::new();
     let drawing = Drawing::new().page(&rect("Words", (2.0, 3.0, 4.0, 2.0), "Hello"));
     let s = open_drawing(&dir, &drawing);
-    let d = crate::edit::doc(&s);
+    let d = crate::draw::shapes::edit::doc(&s);
     assert_eq!(root_alignment(d), Some(0.0), "no alignment said by the file: left");
     let id = id_of(d, 0, "Words");
     assert!(!has_character_row(shape_of(d, id)), "the text states no size, and none is made up");
@@ -105,7 +105,7 @@ fn a_file_that_says_its_alignment_on_the_default_graphic_style_reads_as_it_says(
     let styles = "<style:default-style style:family=\"graphic\"><style:paragraph-properties fo:text-align=\"center\"/></style:default-style>";
     let drawing = Drawing::new().common(styles).page(&rect("Words", (2.0, 3.0, 4.0, 2.0), "Hello"));
     let s = open_drawing(&dir, &drawing);
-    assert_eq!(root_alignment(crate::edit::doc(&s)), Some(1.0));
+    assert_eq!(root_alignment(crate::draw::shapes::edit::doc(&s)), Some(1.0));
 }
 
 #[test]
@@ -116,8 +116,8 @@ fn a_new_package_reads_back_with_the_alignment_its_root_had() {
     run(&mut s, "file.save_as", json!({ "path": path }));
     let mut back = diacraft_engine::Session::new();
     run(&mut back, "file.open", json!({ "path": path }));
-    assert_eq!(root_alignment(crate::edit::doc(&s)), Some(1.0));
-    assert_eq!(root_alignment(crate::edit::doc(&back)), Some(1.0), "the file DiaCraft wrote says it, and reads back as written");
+    assert_eq!(root_alignment(crate::draw::shapes::edit::doc(&s)), Some(1.0));
+    assert_eq!(root_alignment(crate::draw::shapes::edit::doc(&back)), Some(1.0), "the file DiaCraft wrote says it, and reads back as written");
 }
 
 /// A text edited in a file that says its size keeps it said: the new words are in the span of the shared style, and the save says nothing.
@@ -131,7 +131,7 @@ fn a_text_edited_in_a_file_that_says_its_size_keeps_it_said() {
     run(&mut t, "file.open", json!({ "path": path }));
     // The shape of the first plain words, found by them (the reader numbers the shapes by place).
     let id = {
-        let d = crate::edit::doc(&t);
+        let d = crate::draw::shapes::edit::doc(&t);
         let at = d.pages.get(0).and_then(|p| p.shapes.iter().position(|sh| shape_words(sh) == "Plain words")).expect("the shape is read back");
         d.pages.get(0).and_then(|p| p.shapes.get(at)).map(|sh| sh.id).expect("its id")
     };

@@ -1,3 +1,12 @@
+use super::*;
+
+use std::cell::Cell;
+
+/// Runs `save` on `s` with the picture of a save drawn against `clock`, and puts the machine's clock back after.
+fn with_clock<T>(s: &mut crate::Session, clock: fn() -> Clock, save: impl FnOnce(&crate::Session) -> T) -> T {
+    s.picture_clock = clock;
+    let out = save(s);
+    s.picture_clock = Clock::system;
     out
 }
 
@@ -20,10 +29,18 @@ fn labelled_boxes() -> crate::Session {
 }
 
 /// **A save writes the same bytes whatever the clock says.** The picture of the first page that an `.odg` and a `.diacraft` save write is drawn within a budget of
+/// work, never of time: the same drawing saved with a clock for which every deadline has passed gives the file it gives with the machine's clock.
 #[test]
 fn a_save_writes_the_same_bytes_when_every_deadline_has_passed() {
+    let mut s = labelled_boxes();
+    let doc = Arc::new(s.document().unwrap().clone());
+    let odg = |s: &crate::Session| save_model("file.save_as", s, &doc, Variant::Drawing, Options::default()).unwrap();
+    let (plain, late) = (odg(&s), with_clock(&mut s, past_every_deadline, odg));
     assert!(plain.edited && plain.warnings.is_empty() && late.warnings.is_empty(), "{:?} {:?}", plain.warnings, late.warnings);
     let odg_same = plain.bytes == late.bytes;
+    let native =
+        |s: &crate::Session| crate::nativefile::save::save("file.save_as", s, &doc, None, diacraft_native::Kind::Drawing, true, None).unwrap();
+    let (plain, late) = (native(&s), with_clock(&mut s, past_every_deadline, native));
     assert!(plain.warnings.is_empty() && late.warnings.is_empty(), "{:?} {:?}", plain.warnings, late.warnings);
     let native_same = plain.bytes == late.bytes;
     assert!(odg_same && native_same, "the same file with every deadline passed: .odg {odg_same}, .diacraft {native_same}");
@@ -50,19 +67,48 @@ fn the_same_long_text_in(count: usize) -> crate::Session {
     s
 }
 
+/// The hostile drawing: the same long text in three hundred boxes is five million glyphs to paint (laid out once). A picture drawn by the clock would
+/// stop wherever the machine's speed left it, and one drawn with no limit would take thirteen seconds for two thousand boxes. **The picture of a save
+/// is cut by its work, at the box the drawing sets, within the preview's budget**: the same bytes with every deadline passed, and the frame says what
+/// the budget left out.
 #[test]
 fn the_picture_of_a_hostile_drawing_is_cut_by_its_work_and_a_save_of_it_is_the_same_file_whatever_the_clock_says() {
+    let mut s = the_same_long_text_in(300);
     let doc = Arc::new(s.document().unwrap().clone());
     let (rendered, work) = render_thumbnail(&doc, Limits::preview(), Clock::system()).unwrap();
     assert!(work <= diacraft_render::limits::PREVIEW_MAX_WORK, "{work}");
     assert!(rendered.count(diacraft_render::SkipKind::WorkLimit) >= 1, "{:?}", rendered.skipped);
     let timed = [diacraft_render::SkipKind::FrameBudget, diacraft_render::SkipKind::TextBudget];
     assert!(timed.iter().all(|k| rendered.count(*k) == 0), "{:?}", rendered.skipped);
+    let odg = |s: &crate::Session| save_model("file.save_as", s, &doc, Variant::Drawing, Options::default()).unwrap();
+    let (plain, late) = (odg(&s), with_clock(&mut s, past_every_deadline, odg));
     assert!(plain.warnings.is_empty(), "the picture was written: {:?}", plain.warnings);
     assert!(plain.bytes == late.bytes, "the .odg of the hostile drawing written with every deadline passed is another file");
+    let native =
+        |s: &crate::Session| crate::nativefile::save::save("file.save_as", s, &doc, None, diacraft_native::Kind::Drawing, true, None).unwrap();
+    assert!(native(&s).bytes == with_clock(&mut s, past_every_deadline, native).bytes, "the .diacraft is the same file");
+}
+
+/// The clock a test gives its session is the one the picture of a save is drawn against: within the window's limits, which hold times, the picture drawn with every deadline passed is
 /// the bare paper, and another picture than the one the machine's clock gives (so the test above has a clock that reaches the renderer).
 #[test]
 fn the_clock_a_test_holds_reaches_the_picture() {
+    let mut s = labelled_boxes();
+    let doc = Arc::new(s.document().unwrap().clone());
+    let window = |clock: Clock| thumbnail_with(&doc, Limits::default(), clock).unwrap();
+    assert_ne!(window(Clock::system()), window(past_every_deadline()));
+    // And each save that draws the picture asks the session for its clock, once.
+    thread_local!(static ASKED: Cell<u32> = const { Cell::new(0) });
+    fn counted() -> Clock {
+        ASKED.set(ASKED.get() + 1);
+        past_every_deadline()
+    }
+    with_clock(&mut s, counted, |s| save_model("file.save_as", s, &doc, Variant::Drawing, Options::default()).unwrap());
+    assert_eq!(ASKED.replace(0), 1, "the save from the model");
+    with_clock(&mut s, counted, |s| {
+        crate::nativefile::save::save("file.save_as", s, &doc, None, diacraft_native::Kind::Drawing, true, None).unwrap()
+    });
+    assert_eq!(ASKED.get(), 1, "the .diacraft save");
 }
 
 /// The width and the height of a PNG, from its header: the signature, then the IHDR chunk with the two as big-endian numbers.
@@ -79,6 +125,7 @@ fn the_thumbnail_never_passes_256_pixels_whatever_the_size_of_the_page() {
         [(3.3, 2.0), (7.1, 7.1), (11.0, 8.5), (0.7, 12.3), (33.3, 3.0), (4.4, 4.4), (5.5, 1.1), (6.6, 9.9), (2.2, 2.2), (8.3, 11.7), (1.9, 1.3)]
     {
         s.execute("page.size", &serde_json::json!({ "width": w, "height": h })).unwrap();
+        let (width, height) = size_of(&thumbnail(s.document().unwrap(), Clock::system()).unwrap());
         assert!(width.max(height) <= 256 && width.max(height) >= 250, "{w} x {h} inches: {width} x {height} pixels");
     }
 }
@@ -91,12 +138,14 @@ fn the_thumbnail_is_of_the_first_page_that_is_not_a_background() {
     s.execute("page.add", &serde_json::json!({})).unwrap();
     let second_page = s.document().unwrap().pages.get(1).unwrap().id;
     s.execute("page.size", &serde_json::json!({ "page": second_page, "width": 4.0, "height": 2.0 })).unwrap();
+    let first = size_of(&thumbnail(s.document().unwrap(), Clock::system()).unwrap());
     // The first page (the blank drawing's, taller than wide) is a background: the second, 4 by 2 inches, is the picture.
     s.edit("Test edit", |doc| {
         Arc::make_mut(doc.pages.get_mut(0).unwrap()).background = true;
         Ok(())
     })
     .unwrap();
+    let second = size_of(&thumbnail(s.document().unwrap(), Clock::system()).unwrap());
     assert_ne!(first, second);
     assert!(second.0 > second.1, "the page of 4 by 2 inches: {second:?}");
     // With every page a background, the first is drawn.
@@ -105,6 +154,11 @@ fn the_thumbnail_is_of_the_first_page_that_is_not_a_background() {
         Ok(())
     })
     .unwrap();
+    assert_eq!(size_of(&thumbnail(s.document().unwrap(), Clock::system()).unwrap()), first);
+}
+
+/// The words of a render that fails say what is true of the save: on a first save no picture was written (there was none to renew), and on any other
+/// the file's own picture was kept; neither says what the other does, and both give the cause.
 #[test]
 fn the_words_of_a_picture_that_cannot_be_made_say_what_is_true_of_the_save() {
     let first = thumbnail_words(true, "the page has no size");
@@ -128,6 +182,12 @@ fn a_refusal_names_the_limit_and_what_is_held_beside_the_drawing_and_always_says
     );
     let little = refusal("file.save", &memory, 1024 * 1024, max, false).to_string();
     assert!(little.contains("more than 2900 MiB") && !little.contains("engine keeps"), "{little}");
+    // The way out of either is a file of DiaCraft's own, within the 300 characters the window shows; the words are whole.
+    for said in [&with, &little] {
+        let msg = said.split_once("the drawing could not be saved").unwrap().1;
+        let at = msg.find("Use Save As to save the drawing as a .diacraft file, which holds it.");
+        assert!(at.is_some_and(|at| at < 200) && said.ends_with('.'), "{said}");
+    }
     // Sixteen mebibytes is much, and less is not worth a sentence.
     for (held, named) in [(8 * 1024 * 1024, false), (16 * 1024 * 1024 - 1, false), (16 * 1024 * 1024, true), (17 * 1024 * 1024, true)] {
         let said = refusal("file.save", &memory, held, max, false).to_string();

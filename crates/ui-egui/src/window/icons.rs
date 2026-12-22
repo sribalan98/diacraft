@@ -7,10 +7,17 @@
 //!
 //! An [`Icon`] is a [`Base`] drawing and a [`Badge`]. [`paint`] draws it into a rectangle.
 
-use crate::theme::{self, Tokens};
+mod drawings;
+mod pen;
+
+use pen::Pen;
+
+use egui::{Color32, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, pos2};
+
+use crate::window::theme::Tokens;
+
 /// Stencil contours stay 1.35 logical points at every display scale.
 pub(crate) const STENCIL_STROKE_WIDTH: f32 = 1.35;
-
 
 /// The corner a badge sits in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +158,8 @@ pub struct Icon {
     pub badge: Badge,
 }
 
+type P = (f32, f32);
+
 impl Icon {
     /// The base drawing alone.
     pub const fn of(base: Base) -> Icon {
@@ -163,40 +172,6 @@ impl Icon {
     }
 }
 
-/// A pen over a unit square: coordinates run 0 to 1 from the top left.
-struct Pen<'a> {
-    p: &'a Painter,
-    r: Rect,
-    ink: Color32,
-    acc: Color32,
-    fill: Color32,
-    on_acc: Color32,
-    w: f32,
-}
-
-type P = (f32, f32);
-
-impl Pen<'_> {
-    fn pt(&self, q: P) -> Pos2 {
-    fn line(&self, a: P, b: P) {
-    fn acc_line(&self, a: P, b: P) {
-    fn path(&self, q: &[P]) {
-        self.p.add(Shape::line(self.pts(q), self.stroke()));
-    }
-
-    fn acc_path(&self, q: &[P]) {
-        self.p.add(Shape::line(self.pts(q), self.acc_stroke()));
-    }
-
-    fn poly(&self, q: &[P], fill: Color32) {
-    fn rect(&self, a: P, b: P, fill: Color32) {
-    fn acc_rect(&self, a: P, b: P) {
-    fn circle(&self, c: P, radius: f32, fill: Color32) {
-    fn acc_circle(&self, c: P, radius: f32) {
-    fn text(&self, c: P, s: &str, size: f32, colour: Color32) {
-    fn dashed(&self, a: P, b: P) {
-    fn dashed_line(&self, a: P, b: P) {
-    fn ellipse_pts(&self, c: P, rx: f32, ry: f32, from: f32, to: f32) -> Vec<P> {
 /// Paints `icon` into `rect`. `enabled` false draws it quiet, from the disabled colours.
 pub fn paint(painter: &Painter, rect: Rect, icon: Icon, t: &Tokens, enabled: bool) {
     let (ink, acc, fill) =
@@ -643,54 +618,54 @@ fn draw_app(pen: &Pen<'_>, base: Base) {
 
 fn draw_misc(pen: &Pen<'_>, base: Base) {
     match base {
-        Base::PagePortrait => {
-        Base::PageLandscape => {
-        Base::Printer => {
-        Base::Swatches => {
-        Base::Bucket => {
-        Base::PenLine => {
-        Base::Shadow => {
-        Base::Align => {
-        Base::Move => {
-        Base::Front | Base::Back => {
-        Base::Group => {
-        Base::Swap => {
-        Base::Magnifier => {
-        Base::Layers => {
-        Base::Select => {
-        Base::Picture => {
-        Base::Chart => {
-        Base::Container => {
-        Base::Callout | Base::Bubble => {
-        Base::Link => {
-        Base::Palette => {
-        Base::Resize => {
+        Base::PagePortrait => drawings::page_portrait(pen),
+        Base::PageLandscape => drawings::page_landscape(pen),
+        Base::Printer => drawings::printer(pen),
+        Base::Swatches => drawings::swatches(pen),
+        Base::Bucket => drawings::bucket(pen),
+        Base::PenLine => drawings::pen_line(pen),
+        Base::Shadow => drawings::shadow(pen),
+        Base::Align => drawings::align(pen),
+        Base::Move => drawings::move_arrows(pen),
+        Base::Front | Base::Back => drawings::front_back(pen, base),
+        Base::Group => drawings::group(pen),
+        Base::Swap => drawings::swap(pen),
+        Base::Magnifier => drawings::magnifier(pen),
+        Base::Layers => drawings::layers(pen),
+        Base::Select => drawings::select(pen),
+        Base::Picture => drawings::picture(pen),
+        Base::Chart => drawings::chart(pen),
+        Base::Container => drawings::container(pen),
+        Base::Callout | Base::Bubble => drawings::callout_bubble(pen),
+        Base::Link => drawings::link(pen),
+        Base::Palette => drawings::palette(pen),
+        Base::Resize => drawings::resize(pen),
         _ => draw_misc_more(pen, base),
     }
 }
 
 fn draw_misc_more(pen: &Pen<'_>, base: Base) {
     match base {
-        Base::Gear => {
-        Base::Window => {
-        Base::Eye => {
-        Base::Fit => {
-        Base::Spelling => {
-        Base::Book => {
-        Base::Globe => {
-        Base::Ruler => {
-        Base::Grid => {
-        Base::Magnet => {
-        Base::Database => {
-        Base::Table => {
-        Base::TurnLeft | Base::TurnRight => {
-        Base::AlignCenter => {
-        Base::AlignRight => {
-        Base::AlignTop => {
-        Base::AlignMiddle => {
-        Base::AlignBottom => {
-        Base::FlipH => {
-        Base::FlipV => {
+        Base::Gear => drawings::gear(pen),
+        Base::Window => drawings::window(pen),
+        Base::Eye => drawings::eye(pen),
+        Base::Fit => drawings::fit(pen),
+        Base::Spelling => drawings::spelling(pen),
+        Base::Book => drawings::book(pen),
+        Base::Globe => drawings::globe(pen),
+        Base::Ruler => drawings::ruler(pen),
+        Base::Grid => drawings::grid(pen),
+        Base::Magnet => drawings::magnet(pen),
+        Base::Database => drawings::database(pen),
+        Base::Table => drawings::table(pen),
+        Base::TurnLeft | Base::TurnRight => drawings::turn_left_right(pen, base),
+        Base::AlignCenter => drawings::align_center(pen),
+        Base::AlignRight => drawings::align_right(pen),
+        Base::AlignTop => drawings::align_top(pen),
+        Base::AlignMiddle => drawings::align_middle(pen),
+        Base::AlignBottom => drawings::align_bottom(pen),
+        Base::FlipH => drawings::flip_h(pen),
+        Base::FlipV => drawings::flip_v(pen),
         _ => {
             // A plain rounded tile for a control with no drawing of its own.
             pen.rect((0.14, 0.14), (0.86, 0.86), pen.fill);
@@ -706,5 +681,5 @@ pub fn chevron(painter: &Painter, c: Pos2, s: f32, colour: Color32) {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/icons/tests.rs"]
+mod tests;

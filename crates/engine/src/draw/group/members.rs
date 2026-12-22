@@ -1,23 +1,16 @@
-//! Add to Group and Remove from Group ("select a shape and the group together, then Add to Group"; "select the group,
-//! then click the shape to remove (a second selection inside the group), then Remove from Group").
+//! Add to Group and Remove from Group (which shapes are named; what the group becomes is ours, after a change
 //!
-//! The specifications say which shapes are named and nothing of what the group becomes. What follows is ours, after a change:
-//!
-//! * **Add** takes shapes that are in **the same list as the group** (the page's, or the group's that both are in), so a group is never put inside itself. They
-//!   become the group's front members, after the ones it has, in their drawing order (as SHAPEOPS-GROUP puts a shape an operation produces); the group keeps its
-//!   place in its list. Their cells are carried into the group's frame, which may be turned and flipped, so that each draws where it did.
-//! * **Remove** takes members of groups. Each goes **one level up**, just above the group it left, as Ungroup takes a group apart by one level. Its size and pin
-//!   stop being formulas of the group it left, and become formulas of the group it is now in, if it is in one.
-//! * A group left with one member stays a group (`shape-operations.md`, SHAPEOPS-GROUP). **A group that loses its last member is deleted in the same step**
-//!   (census wave A: removing the remaining member left the members as plain shapes on the page, one step named Remove from
-//!   Group): the members, which all go, take the group's place and keep their order, and the group goes as an Ungroup takes it away, with its own text, geometry
-//!   and cells, the formulas that name it, and the glue to it ([`super::group::release_groups`]).
-//! * Neither command routes a connector again or changes a `Connect` row but those that name a group that goes: the `ID`s stay, as for group and ungroup. The
-//!   group's frame is fitted to its members afterwards by `draw/refit.rs`, as after any edit of them.
-//!
-//! **What is refused**: a group that is a container of a design (its members draw it); taking out a member that stands for a shape of a master (it takes its
-//! cells from it); and what the lift refuses (a connector into or out of a flipped group). The locks (`LockGroup`, a locked layer) are asked by the commands
-//! before this, as they are for group and ungroup, except the members of a group on a locked layer, which are asked here.
+//! The rules are in `docs/commands/shapes.md`, "Add to Group and Remove from Group": added shapes become the group's front members, as an operation's
+//! result does (`shape-operations.md` SHAPEOPS-GROUP); a removed member goes one level up, just above its group, its size and pin tied to the group
+//! it is in then; a group that loses its last member is deleted in the same step, as an Ungroup takes it away (`release_groups`); and
+//! the group's frame is fitted afterwards. The locks are asked by the commands before this, except for a group with a member on a
+//! locked layer, which is asked here. The members of a group are listed for a program by [`list`].
+
+mod list;
+
+pub use list::Member;
+
+pub(crate) use list::direct_members;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -25,15 +18,16 @@ use std::sync::Arc;
 use diacraft_calc::Changes;
 use diacraft_doc::{Document, MAX_SHAPE_DEPTH, Owner, Shape, ShapeList, ShapeRef, ShapeType, SheetRef};
 
-use super::Problem;
-use super::arrange::{put_siblings, siblings};
-use super::group::{MAX_GROUP_DEPTH, glued_ends, levels, release_groups, reparent_changes, unglued_cells};
-use super::lift::{Affine, Lift, lift};
-use super::local::localise_geometry;
-use super::nested::{tie_to_group, untie};
-use super::read::Reader;
-use super::scan;
-use super::settle::settle_kept;
+use crate::draw::Problem;
+use crate::draw::arrange::{put_siblings, siblings};
+use crate::draw::group::{MAX_GROUP_DEPTH, glued_ends, levels, release_groups, reparent_changes, unglued_cells};
+use crate::draw::lift::{Affine, Lift, lift};
+use crate::draw::local::localise_geometry;
+use crate::draw::nested::{tie_to_group, untie};
+use crate::draw::read::Reader;
+use crate::draw::scan;
+use crate::draw::settle::settle_kept;
+
 // ---- add ---------------------------------------------------------------------------------------------------------------------------
 
 /// What Add to Group has found and checked before it writes anything: the group's place, the outermost of the shapes named with theirs, the list the group is in and the map that
@@ -54,6 +48,18 @@ struct From {
     empties: bool,
 }
 
+/// What releasing the groups that lose every member and lifting the shapes from them did.
+struct Released {
+    /// The `ID`s of the groups that go with their last members, in the order of the drawing.
+    ids_of_groups: Vec<u32>,
+    /// The same groups, as a set.
+    going_groups: BTreeSet<u32>,
+    /// The `ID`s of the connectors that were glued to a group that goes.
+    unglued: Vec<u32>,
+    /// For each lifted shape, the names of the cells written.
+    written: Vec<Vec<&'static str>>,
+}
+
 /// What `shape.remove_from_group` did.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Removed {
@@ -63,10 +69,8 @@ pub struct Removed {
     pub groups: Vec<u32>,
 }
 
-/// Takes the shapes `ids` of page `page` out of the groups they are members of. A group that loses all its members goes (see the module's header).
-
 /// A shape that holds members.
-pub(super) fn is_group(shape: &Shape) -> bool {
+pub(in crate::draw) fn is_group(shape: &Shape) -> bool {
     shape.kind == ShapeType::Group || !shape.children.is_empty()
 }
 
@@ -91,7 +95,7 @@ fn gone() -> Problem {
 /// Refuses the group at `at` if it is a container of a design, whose members draw it.
 fn refuse_design(doc: &Document, at: &ShapeRef) -> Result<(), Problem> {
     match doc.shape(at) {
-        Some(group) if super::container::is_design_group(group) => Err(Problem::failed(format!(
+        Some(group) if crate::draw::container::is_design_group(group) => Err(Problem::failed(format!(
             "shape {} is a container of a design, whose members draw it: shapes are not added to its members or removed from them (container.add_member and \
              container.remove_member put a shape in what the container holds and take it out)",
             group.id
@@ -125,7 +129,7 @@ fn check(doc: &Document, page: u32, group: u32, ids: &[u32]) -> Result<Checked, 
         }
     }
     refuse_design(doc, &group_at)?;
-    super::layers::refuse_locked_in_group(doc, page, &[group], "changed")?;
+    crate::draw::layers::refuse_locked_in_group(doc, page, &[group], "changed")?;
     // The members are one level below the group.
     let deepest = shapes.iter().filter_map(|(_, at)| doc.shape(at)).map(|shape| levels(shape)).max().unwrap_or(1);
     if group_at.path.len().saturating_add(deepest) > MAX_GROUP_DEPTH {
@@ -185,18 +189,30 @@ pub fn add_to_group(doc: &mut Document, page: u32, group: u32, ids: &[u32]) -> R
     Ok(moved.into_iter().map(|(id, _)| id).collect())
 }
 
+/// Takes the shapes `ids` of page `page` out of the groups they are members of. A group that loses all its members goes in the same step, as an
+/// Ungroup takes it away.
 pub fn remove_from_group(doc: &mut Document, page: u32, ids: &[u32]) -> Result<Removed, Problem> {
     if ids.is_empty() {
         return Ok(Removed::default());
     }
     let (_, shapes) = scan::named(doc, page, ids)?;
     let shapes = scan::outermost(shapes);
-    // The groups they leave, by path.
+    let groups = groups_left_by(doc, page, &shapes)?;
+    let items = lifts_from_group_poses(doc, &shapes);
+    untie_group_sizes(doc, &shapes, &groups)?;
+    let Released { ids_of_groups, going_groups, unglued, written } = release_and_lift(doc, page, &shapes, &groups, &items)?;
+    let carried = carried_shapes(doc, &shapes)?;
+    let moved = move_to_parent_lists(doc, page, &groups, &shapes, &carried)?;
+    tie_to_parent_groups(doc, page, &moved)?;
     let changed = reparent_changes(doc, &moved, &written).into_iter().chain(unglued_cells(doc, page, &unglued)?).collect();
     settle_kept(doc, page, &Changes { cells: changed, removed: going_groups.iter().copied().collect(), ..Changes::default() })?;
     Ok(Removed { ids: moved.into_iter().map(|(id, _)| id).collect(), groups: ids_of_groups })
+}
+
+/// The groups they leave, by path.
+fn groups_left_by(doc: &Document, page: u32, shapes: &[(u32, ShapeRef)]) -> Result<BTreeMap<Vec<u32>, From>, Problem> {
     let mut groups: BTreeMap<Vec<u32>, From> = BTreeMap::new();
-    for (id, at) in &shapes {
+    for (id, at) in shapes {
         if at.path.len() < 2 {
             return Err(Problem::bad(format!("shape {id} is not in a group")));
         }
@@ -206,7 +222,7 @@ pub fn remove_from_group(doc: &mut Document, page: u32, ids: &[u32]) -> Result<R
             )));
         }
         // A member of a data graphic is drawn for its shape, and the graphic would lose it.
-        if doc.shape(at).is_some_and(|s| super::data_graphic::is_member(doc, s)) {
+        if doc.shape(at).is_some_and(|s| crate::draw::data_graphic::is_member(doc, s)) {
             return Err(Problem::failed(format!(
                 "shape {id} is part of a data graphic and cannot be removed from the group: take the data graphic off instead (No Data Graphic, data_graphic.remove)"
             )));
@@ -223,9 +239,12 @@ pub fn remove_from_group(doc: &mut Document, page: u32, ids: &[u32]) -> Result<R
         from.empties = doc.shape(&group).is_some_and(|g| g.children.len() <= from.places.len());
     }
     let named: Vec<u32> = groups.values().map(|from| from.id).collect();
-    super::layers::refuse_locked_in_group(doc, page, &named, "changed")?;
-    // Each shape is carried by the pose of the group it leaves, read before anything is written.
-    let items: Vec<Lift> = {
+    crate::draw::layers::refuse_locked_in_group(doc, page, &named, "changed")?;
+    Ok(groups)
+}
+
+/// Each shape is carried by the pose of the group it leaves, read before anything is written.
+fn lifts_from_group_poses(doc: &Document, shapes: &[(u32, ShapeRef)]) -> Vec<Lift> {
     let reader = Reader::new(doc);
     shapes
         .iter()
@@ -234,25 +253,50 @@ pub fn remove_from_group(doc: &mut Document, page: u32, ids: &[u32]) -> Result<R
             Lift { id: *id, at: at.clone(), by: Affine::of_pose(&reader.pose(&SheetRef::Shape(group))) }
         })
         .collect()
-    };
-    // The formulas of the group's size go first: the lift leaves a width and a height as they are, and they would go on following a group the shape is not in.
+}
+
+/// The formulas of the group's size go first: the lift leaves a width and a height as they are, and they would go on following a group the shape is not in.
+fn untie_group_sizes(doc: &mut Document, shapes: &[(u32, ShapeRef)], groups: &BTreeMap<Vec<u32>, From>) -> Result<(), Problem> {
     let mut leaving: HashMap<u32, Vec<ShapeRef>> = HashMap::new();
-    for (_, at) in &shapes {
+    for (_, at) in shapes {
         let from = groups.get(up(&at.path)).map_or(0, |from| from.id);
         leaving.entry(from).or_default().push(at.clone());
     }
     for (from, members) in &leaving {
         untie(doc, *from, members)?;
     }
-    // A group that loses every member goes with the last, as an Ungroup takes a group away: the formulas that name it, the glue to it and the rows that name it, before the lift.
+    Ok(())
+}
+
+/// A group that loses every member goes with the last, as an Ungroup takes a group away: the formulas that name it, the glue to it and the rows that name it, before the lift.
+fn release_and_lift(
+    doc: &mut Document,
+    page: u32,
+    shapes: &[(u32, ShapeRef)],
+    groups: &BTreeMap<Vec<u32>, From>,
+    items: &[Lift],
+) -> Result<Released, Problem> {
     let ids_of_groups: Vec<u32> = groups.values().filter(|from| from.empties).map(|from| from.id).collect();
     let going_groups: BTreeSet<u32> = ids_of_groups.iter().copied().collect();
-    let unglued = if going_groups.is_empty() { Vec::new() } else { release_groups(doc, page, &items, &going_groups)? };
+    let unglued = if going_groups.is_empty() { Vec::new() } else { release_groups(doc, page, items, &going_groups)? };
     let going: HashSet<u32> = shapes.iter().map(|(id, _)| *id).collect();
-    let written = lift(doc, &items, &glued_ends(doc, page, &going))?;
-    // The shapes themselves, as they are now that their cells are carried: what is found again once the lists are made again.
-    let carried: Vec<Arc<Shape>> = shapes.iter().map(|(_, at)| doc.shape(at).cloned().ok_or_else(gone)).collect::<Result<_, _>>()?;
-    // The latest and deepest lists first: a list is found by the places of the shapes above it, which a change before it would move.
+    let written = lift(doc, items, &glued_ends(doc, page, &going))?;
+    Ok(Released { ids_of_groups, going_groups, unglued, written })
+}
+
+/// The shapes themselves, as they are now that their cells are carried: what is found again once the lists are made again.
+fn carried_shapes(doc: &Document, shapes: &[(u32, ShapeRef)]) -> Result<Vec<Arc<Shape>>, Problem> {
+    shapes.iter().map(|(_, at)| doc.shape(at).cloned().ok_or_else(gone)).collect::<Result<_, _>>()
+}
+
+/// The latest and deepest lists first: a list is found by the places of the shapes above it, which a change before it would move.
+fn move_to_parent_lists(
+    doc: &mut Document,
+    page: u32,
+    groups: &BTreeMap<Vec<u32>, From>,
+    shapes: &[(u32, ShapeRef)],
+    carried: &[Arc<Shape>],
+) -> Result<Vec<(u32, ShapeRef)>, Problem> {
     for (path, from) in groups.iter().rev() {
         let picked: HashSet<usize> = from.places.iter().copied().collect();
         let (taken, kept): (Vec<_>, Vec<_>) =
@@ -276,11 +320,15 @@ pub fn remove_from_group(doc: &mut Document, page: u32, ids: &[u32]) -> Result<R
         }
         put_siblings(doc, page, outer, ShapeList::from_vec(list))?;
     }
-    let now = places_of(doc, page, &carried)?;
+    let now = places_of(doc, page, carried)?;
     let moved: Vec<(u32, ShapeRef)> = shapes.iter().map(|(id, _)| *id).zip(now).collect();
-    // A shape that is still in a group (one level up) is tied to that one.
+    Ok(moved)
+}
+
+/// A shape that is still in a group (one level up) is tied to that one.
+fn tie_to_parent_groups(doc: &mut Document, page: u32, moved: &[(u32, ShapeRef)]) -> Result<(), Problem> {
     let mut inside: BTreeMap<Vec<u32>, Vec<ShapeRef>> = BTreeMap::new();
-    for (_, at) in &moved {
+    for (_, at) in moved {
         if at.path.len() > 1 {
             inside.entry(up(&at.path).to_vec()).or_default().push(at.clone());
         }
@@ -290,6 +338,7 @@ pub fn remove_from_group(doc: &mut Document, page: u32, ids: &[u32]) -> Result<R
         let Some(id) = doc.shape(&group).map(|s| s.id) else { continue };
         tie_to_group(doc, id, &group, members, None)?;
     }
+    Ok(())
 }
 
 /// Where each shape of `wanted` is on the page now, in their order: found by the very shape (what its `Arc` points at) and not by its `ID`, which a page may hold
@@ -320,5 +369,5 @@ fn places_of(doc: &Document, page: u32, wanted: &[Arc<Shape>]) -> Result<Vec<Sha
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../../kani-tests/crates/engine/src/draw/group/members/kani_proofs.rs"]
+mod kani_proofs;

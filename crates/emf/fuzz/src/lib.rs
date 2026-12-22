@@ -1,15 +1,13 @@
-//! The law of the fuzz target `emf_write`: bytes become a recipe of the calls the walk of a page makes on the EMF writer, and the
-//! writer is held to its contract on them.
+//! The law of the fuzz target `emf_write`: bytes become a recipe of the calls the walk of a page makes on the EMF writer, and the writer is held to its contract on them.
 //!
-//! **The input.** The first byte picks the area (from a hundredth of an inch to past 200 inches a side) and the byte cap (the largest, or one
-//! a picture soon reaches). Then each call takes a byte for its kind and a few for its arguments: paths of up to 24 elements whose numbers
-//! come from a table that holds the bad ones (not a number, infinite, past the coordinates a file takes), paints solid at the alphas that
-//! choose a rule or gradients with stops out of order, lines with every cap, join and dash pattern (offsets, odd, long, zero and negative
-//! entries), clips that nest past the cap, pictures mirrored and turned, and text runs whose glyphs are or are not one for one.
+//! **The input.** The first byte picks the area (from a hundredth of an inch to past 200 inches a side) and the byte cap (the largest, or one a picture soon
+//! reaches). Each call then takes a byte for its kind and a few for its arguments: paths of up to 24 elements whose numbers include the bad ones, paints solid at
+//! the alphas that choose a rule or gradients with stops out of order, lines with every cap, join and dash pattern, clips that nest past the cap, pictures
+//! mirrored and turned, and text runs whose glyphs are or are not one for one.
 //!
-//! **The properties.** The writer never panics and never hangs. It refuses a picture whole, in words, or gives bytes that are whole records
-//! of whole words, start with the header and end with `EMR_EOF`, whose header counts them, within the cap; and DiaCraft's own reader reads
-//! them with no record skipped, none cut short and no cap reached. The same recipe gives the same answer twice.
+//! **The properties.** The writer never panics and never hangs. It refuses a picture whole, in words, or gives bytes that are whole records of whole words,
+//! start with the header and end with `EMR_EOF`, whose header counts them, within the cap; and DiaCraft's own reader reads them with no record skipped, none cut
+//! short and no cap reached. The same recipe gives the same answer twice.
 
 use std::sync::{Arc, OnceLock};
 
@@ -122,6 +120,7 @@ fn face() -> &'static Face {
 }
 
 /// A text run of `TEXT`, its glyphs placed, swapped or wrong as the recipe says.
+#[expect(clippy::cast_precision_loss, reason = "a text run has a few glyphs, far below 2^53")]
 fn text_run(t: &mut EmfTarget, b: &mut Bytes<'_>) {
     let face = face();
     let mut byte_at: Vec<usize> = TEXT.char_indices().map(|(i, _)| i).collect();
@@ -165,6 +164,7 @@ fn text_run(t: &mut EmfTarget, b: &mut Bytes<'_>) {
 }
 
 /// A picture of up to 4 by 4 pixels, opaque or not.
+#[expect(clippy::cast_possible_truncation, reason = "a picture is at most 4 by 4 pixels, so the pixel index is at most 15")]
 fn picture(b: &mut Bytes<'_>) -> Arc<Pixmap> {
     let (w, h) = (u16::from(b.byte() % 4) + 1, u16::from(b.byte() % 4) + 1);
     let mut p = Pixmap::new(w, h);
@@ -185,12 +185,10 @@ pub fn play(data: &[u8]) -> (Result<Vec<u8>, ExportError>, usize) {
     let cap = CAPS[usize::from(head / 64) % 4];
     let mode = b.byte();
     let text = if mode.is_multiple_of(4) { TextMode::AsOutlines } else { TextMode::AsText };
-    // Bit 2 of the same byte writes the GDI records alone; the file is EMF+ Dual otherwise. Bits 3 and 4 pick its logical DPI
-    // 0 among them.
+    // Bit 2 of the same byte writes the GDI records alone; the file is EMF+ Dual otherwise.
     let dual = mode & 4 == 0;
-    let logical_dpi = [96, 120, 144, 0][usize::from(mode >> 3) % 4];
     let area = EmfArea { left: 0.0, bottom: 0.0, right: w, top: h };
-    let mut t = match EmfTarget::new(&area, &EmfOptions { paper: None, text, max_bytes: cap, dual, logical_dpi }) {
+    let mut t = match EmfTarget::new(&area, &EmfOptions { paper: None, text, max_bytes: cap, dual }) {
         Ok(t) => t,
         Err(e) => return (Err(e), cap),
     };
@@ -279,7 +277,7 @@ pub fn check(data: &[u8]) {
     let word = |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
     assert_eq!(word(48) as usize, bytes.len(), "the header's bytes");
     assert_eq!(word(52) as usize, recs.len(), "the header's records");
-    // No `EMR_EXTCREATEPEN` (95) and no `EMR_SETMITERLIMIT` (58) since the owner's ruling Q47 (a): a line that needs a geometric pen is its
+    // No `EMR_EXTCREATEPEN` (95) and no `EMR_SETMITERLIMIT` (58): a line that needs a geometric pen is its
     // filled outline, `EMR_POLYGON16`, `EMR_POLYPOLYGON16` (91) or their 32-bit forms (3, 8).
     let allowed = [
         1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 12, 14, 17, 18, 19, 21, 22, 24, 27, 33, 34, 36, 37, 38, 39, 40, 59, 60, 61, 62, 67, 70, 75, 81, 82, 84, 85,

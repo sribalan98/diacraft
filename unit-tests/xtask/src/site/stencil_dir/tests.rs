@@ -1,10 +1,16 @@
 //! Tests of the stencil files of the web app (`stencil_dir.rs`): the copy from the generator's folder, the check of `stencils/` against the stencil index
 //! (each point broken by a fixture of its own), the list of the builders' modules, and the check of the module's function names.
 
-use super::app;
-use super::app_tests::{Dir, out_dir_with};
-use super::stencil_dir;
-use xtask::stencils::IndexFile;
+use super::super::app;
+use super::super::app::tests::{Dir, out_dir_with};
+use super::super::stencil_dir;
+use xtask::generators::stencils::IndexFile;
+
+/// The two stencil files of the tests: their bytes, and the index's lines for them.
+pub(in crate::site) const STENCILS: [(&str, &[u8]); 2] = [("arrows", b"PK the arrows file"), ("crops-flowers", b"PK the flowers file")];
+
+/// Names of functions of the web module as the linker writes them (Rust's v0 mangling): none of a builders' module.
+pub(in crate::site) const KEPT_NAMES: [&str; 4] = [
     "_RNvNtNtCs4eoCVUFgYvk_15diacraft_engine7stencil5hooks4find",
     "_RNvNtNtCs4eoCVUFgYvk_15diacraft_engine7stencil5basic6master",
     "_RNvNtNtCs1abcdEFGH_15diacraft_ui_egui8stencils13family_garden4draw",
@@ -15,7 +21,7 @@ use xtask::stencils::IndexFile;
 type Case<'a> = (&'a str, &'a dyn Fn(&Dir), &'a str);
 
 /// A file of the stencil index for `bytes`, named as the generator names it.
-pub(super) fn index_file(id: &str, bytes: &[u8]) -> IndexFile {
+pub(in crate::site) fn index_file(id: &str, bytes: &[u8]) -> IndexFile {
     let sha256 = xtask::sha256(bytes);
     IndexFile {
         stencil: id.to_owned(),
@@ -26,17 +32,14 @@ pub(super) fn index_file(id: &str, bytes: &[u8]) -> IndexFile {
     }
 }
 
-/// The two stencil files of the tests: their bytes, and the index's lines for them.
-pub(super) const STENCILS: [(&str, &[u8]); 2] = [("arrows", b"PK the arrows file"), ("crops-flowers", b"PK the flowers file")];
-
-pub(super) fn wanted() -> Vec<IndexFile> {
+pub(in crate::site) fn wanted() -> Vec<IndexFile> {
     let mut files: Vec<IndexFile> = STENCILS.iter().map(|(id, bytes)| index_file(id, bytes)).collect();
     files.sort_by(|a, b| a.name.cmp(&b.name));
     files
 }
 
 /// Writes the generator's folder of the tests into `dir/<folder>`: the two stencil files, its table and index (which are no stencil files) and the list of the builders' modules.
-pub(super) fn generator_folder(dir: &Dir, folder: &str) {
+pub(in crate::site) fn generator_folder(dir: &Dir, folder: &str) {
     for (id, bytes) in STENCILS {
         dir.write(&format!("{folder}/{}", index_file(id, bytes).name), bytes);
     }
@@ -46,7 +49,7 @@ pub(super) fn generator_folder(dir: &Dir, folder: &str) {
 }
 
 /// The stencil index of the tests, as `crates/engine/stencil-index` holds it, in `dir/<folder>`.
-pub(super) fn index_folder(dir: &Dir, folder: &str) {
+pub(in crate::site) fn index_folder(dir: &Dir, folder: &str) {
     for (id, bytes) in STENCILS {
         let file = index_file(id, bytes);
         dir.write(
@@ -71,7 +74,7 @@ fn leb(mut value: u64, out: &mut Vec<u8>) {
 }
 
 /// A WebAssembly module whose only section is a `name` section with these function names (subsection 1), as the linker writes it.
-pub(super) fn named_module(names: &[&str]) -> Vec<u8> {
+pub(in crate::site) fn named_module(names: &[&str]) -> Vec<u8> {
     let mut functions = Vec::new();
     leb(names.len() as u64, &mut functions);
     for (index, name) in names.iter().enumerate() {
@@ -97,8 +100,6 @@ pub(super) fn named_module(names: &[&str]) -> Vec<u8> {
     module
 }
 
-/// Names of functions of the web module as the linker writes them (Rust's v0 mangling): none of a builders' module.
-pub(super) const KEPT_NAMES: [&str; 4] = [
 // ------------------------------------------------------------------------------------------------------------------------------ the copy
 
 #[test]
@@ -139,7 +140,7 @@ fn a_generators_folder_that_lacks_a_file_of_the_index_or_is_not_there_is_refused
 
 /// A finished app folder with the stencil files of [`wanted`] in `stencils/`, as `cargo xtask site --web` makes it.
 fn app_with_stencils() -> Dir {
-    let out = out_dir_with(super::app_tests::EMPTY_WASM);
+    let out = out_dir_with(super::super::app::tests::EMPTY_WASM);
     for (id, bytes) in STENCILS {
         out.write(&format!("stencils/{}", index_file(id, bytes).name), bytes);
     }
@@ -162,16 +163,15 @@ fn an_app_folder_with_exactly_the_files_of_the_index_passes_and_says_them_in_one
     // `_headers` keeps them for a year (the rule for `/stencils/*`), by the rule of a name that is the hash of its own bytes.
     assert_eq!(
         report.caching.kept,
-        2 + app::check(app_with_stencils_removed().path()).unwrap().caching.kept,
+        2 + app::check_with(app_with_stencils_removed().path(), &[]).unwrap().caching.kept,
         "the two stencil files are kept for a year"
     );
 }
 
 /// An app folder with no `stencils/`.
 fn app_with_stencils_removed() -> Dir {
-    out_dir_with(super::app_tests::EMPTY_WASM)
+    out_dir_with(super::super::app::tests::EMPTY_WASM)
 }
-
 
 #[test]
 fn the_check_refuses_a_stencil_folder_that_breaks_one_point_of_the_rule_in_words() {
@@ -219,9 +219,9 @@ fn the_check_refuses_a_stencil_folder_that_breaks_one_point_of_the_rule_in_words
     let mut files = wanted();
     files.push(big.clone());
     let error = app::check_with(out.path(), &files).map(|_| ()).unwrap_err();
-    assert!(error.contains(&big.name) && error.contains("is over the budget") && error.contains("docs/website.md"), "{error}");
+    assert!(error.contains(&big.name) && error.contains("is over the budget") && error.contains("docs/web-app.md"), "{error}");
     // With no index, the folder holds no stencil file: what the check of an app without stencils says.
-    let error = app::check(app_with_stencils().path()).map(|_| ()).unwrap_err();
+    let error = app::check_with(app_with_stencils().path(), &[]).map(|_| ()).unwrap_err();
     assert!(error.contains("the stencil index does not name it"), "{error}");
 }
 
@@ -248,13 +248,17 @@ fn the_check_of_the_folder_alone_holds_each_point_for_files_it_is_given() {
 #[test]
 fn the_list_of_the_builders_modules_is_read_and_one_that_names_nothing_or_another_path_is_refused() {
     let dir = Dir::new("builders");
-    dir.write("good.txt", "# the modules\n\ndiacraft_engine::stencil::family_garden\n  diacraft_engine::stencil::uml_class  \n");
-    assert_eq!(stencil_dir::read_builders(&dir.path().join("good.txt")).unwrap(), ["family_garden", "uml_class"]);
+    dir.write("good.txt", "# the modules\n\ndiacraft_engine::stencil::family_garden\n  diacraft_engine::stencil::uml_class  \ndiacraft_engine::stencil::families::drawn::uml::uml_state\n");
+    assert_eq!(stencil_dir::read_builders(&dir.path().join("good.txt")).unwrap(), ["family_garden", "uml_class", "families::drawn::uml::uml_state"]);
     for (text, said) in [
         ("# nothing\n", "names no module"),
         ("diacraft_engine::stencil::\n", "is not a module of diacraft_engine::stencil"),
         ("diacraft_engine::stencil::Family\n", "is not a module"),
-        ("diacraft_engine::stencil::a::b\n", "is not a module"),
+        ("diacraft_engine::stencil::a::B\n", "is not a module"),
+        ("diacraft_engine::stencil::a::\n", "is not a module"),
+        ("diacraft_engine::stencil::::a\n", "is not a module"),
+        ("diacraft_engine::stencil::a:::b\n", "is not a module"),
+        ("diacraft_engine::stencil::a::9b\n", "is not a module"),
         ("diacraft_ui_egui::stencils::x\n", "is not a module"),
         ("diacraft_engine::stencil::9x\n", "is not a module"),
     ] {
@@ -296,6 +300,74 @@ fn a_function_is_of_a_module_by_its_mangled_or_demangled_path_and_of_no_other() 
 }
 
 #[test]
+fn a_function_of_a_builders_module_below_a_folder_of_stencil_is_of_it_by_its_whole_path() {
+    let module = "families::tables::family_schedule";
+    for name in [
+        "_RNvNtNtNtNtCs4eoCVUFgYvk_15diacraft_engine7stencil8families6tables15family_schedule6finish",
+        "_RNvNtNtNtNtNtCs4eoCVUFgYvk_15diacraft_engine7stencil8families6tables15family_schedule5facts4held",
+        "_ZN15diacraft_engine7stencil8families6tables15family_schedule6finish17h0123456789abcdefE",
+        "diacraft_engine::stencil::families::tables::family_schedule::finish",
+        "<diacraft_engine[4e0c]::stencil::families::tables::family_schedule::Row as core::fmt::Debug>::fmt",
+    ] {
+        assert!(stencil_dir::is_of(name, module), "{name}");
+    }
+    // The same last name in another folder, a longer last name, the path without its folders, and another crate.
+    for name in [
+        "_RNvNtNtNtNtCs4eoCVUFgYvk_15diacraft_engine7stencil8families5drawn15family_schedule6finish",
+        "_RNvNtNtNtNtCs4eoCVUFgYvk_15diacraft_engine7stencil8families6tables17family_schedule_x6finish",
+        "_RNvNtNtCs4eoCVUFgYvk_15diacraft_engine7stencil15family_schedule6finish",
+        "diacraft_engine::stencil::family_schedule::finish",
+        "diacraft_engine::stencil::families::drawn::family_schedule::finish",
+        "my_diacraft_engine::stencil::families::tables::family_schedule::finish",
+    ] {
+        assert!(!stencil_dir::is_of(name, module), "{name}");
+    }
+}
+
+#[test]
+fn a_function_of_each_gated_module_inside_a_module_of_stencil_is_of_it() {
+    // Names of a debug build of `diacraft-stencil-gen`. Of `family_flowchart`, only `tables` compiles a function: the other modules hold constants and `const fn`s, and their names here end in
+    // `added`, as a function added to one would be named.
+    const FLOWCHART: &str = "_RNvNtNtNtCsj4JtuLdbJbx_15diacraft_engine7stencil16family_flowchart";
+    for (module, rest) in [
+        ("arrow_figures", "13arrow_figures5added"),
+        ("draw", "4draw5added"),
+        ("groups", "6groups5added"),
+        ("idef0_figures", "13idef0_figures5added"),
+        ("looks", "5looks5added"),
+        ("misc_figures", "12misc_figures5added"),
+        ("pin_figures", "11pin_figures5added"),
+        ("sdl_figures", "11sdl_figures5added"),
+        ("step_figures", "12step_figures5added"),
+        ("tables", "6tables18generated_keywords"),
+    ] {
+        let name = format!("{FLOWCHART}{rest}");
+        assert!(stencil_dir::is_of(&name, &format!("family_flowchart::{module}")), "{name}");
+    }
+    const GENERAL: &str = "_RNvNtNtNtNtCsj4JtuLdbJbx_15diacraft_engine7stencil14family_general";
+    for (module, rest) in [
+        ("blocks", "6blocks4draw4draw"),
+        ("blocks_raised", "13blocks_raised4draw3bar"),
+        ("blocks_perspective", "18blocks_perspective4draw3far"),
+        ("graph_math", "10graph_math4draw3pie"),
+        ("venn", "4venn4draw4area"),
+    ] {
+        let name = format!("{GENERAL}{rest}");
+        assert!(stencil_dir::is_of(&name, &format!("family_general::{module}")), "{name}");
+    }
+    assert!(stencil_dir::is_of("_RNvNtNtNtCsj4JtuLdbJbx_15diacraft_engine7stencil5index5write3ids", "index::write"));
+}
+
+#[test]
+fn a_web_module_with_a_function_of_a_builders_module_below_a_folder_is_refused() {
+    let builders = vec!["catalogue::keywords".to_owned()];
+    let mut names = KEPT_NAMES.to_vec();
+    names.push("_RNvNtNtNtCs4eoCVUFgYvk_15diacraft_engine7stencil9catalogue8keywords5words");
+    let error = stencil_dir::check_builders(&named_module(&names), &builders).unwrap_err();
+    assert!(error.contains("holds 1 functions") && error.contains("9catalogue8keywords"), "{error}");
+}
+
+#[test]
 fn a_module_with_a_function_of_a_builders_module_is_refused_naming_it_and_one_with_none_passes() {
     let builders = vec!["family_garden".to_owned(), "arrows".to_owned()];
     assert_eq!(stencil_dir::check_builders(&named_module(&KEPT_NAMES), &builders), Ok(KEPT_NAMES.len()));
@@ -317,7 +389,7 @@ fn a_module_with_a_function_of_a_builders_module_is_refused_naming_it_and_one_wi
 #[test]
 fn a_module_with_no_name_section_or_one_that_is_cut_off_is_an_error_and_not_a_panic() {
     let builders = vec!["arrows".to_owned()];
-    let error = stencil_dir::check_builders(super::app_tests::EMPTY_WASM, &builders).unwrap_err();
+    let error = stencil_dir::check_builders(super::super::app::tests::EMPTY_WASM, &builders).unwrap_err();
     assert!(error.contains("no `name` section"), "{error}");
     assert!(stencil_dir::check_builders(b"<!DOCTYPE html>", &builders).unwrap_err().contains("not a WebAssembly module"));
     let whole = named_module(&KEPT_NAMES);

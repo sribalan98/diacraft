@@ -1,4 +1,4 @@
-//! A save across the VSDX and OpenDocument formats routes what the target cannot say, and says so (the native-format design's sections 5.1, 5.6 and 6).
+//! A save across the VSDX and OpenDocument formats routes what the target cannot say, and says so.
 //!
 //! **Every file here is made by code**, from the standard: the VSDX files by the testkit's builder, the `.odg` files by `odg_build`, and every read-back goes through the real readers
 //! (`diacraft_vsdx::read`, `diacraft_odg::read`, or a session's `file.open`).
@@ -9,9 +9,9 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, pinned};
-use crate::odg_build::{Drawing, rect};
 use crate::run;
+use crate::support::native_common::{Dir, pinned};
+use crate::support::odg_build::{Drawing, rect};
 
 const VBA_REL: &str = "http://schemas.microsoft.com/office/2006/relationships/vbaProject";
 
@@ -142,9 +142,8 @@ fn shape_values(doc: &Document) -> Vec<(u32, String, String)> {
 
 // ------------------------------------------------------------------------------------------------------------- the two rows of the table
 
-/// **The concern 1.** A drawing of a VSDX file with style sheets was refused as an `.odg` ("a change of a style sheet the file holds, or a style sheet taken from it"): the package the model
-/// writer makes holds the root the reader makes of the file's defaults, and the splice path's rule for a style sheet of the file was applied to it. Its root is carried now, and so are style sheets whose
-/// links an OpenDocument style cannot say.
+/// **A drawing of a VSDX file with style sheets is saved as an `.odg`.** The package the model writer makes holds the root the reader makes of the file's defaults, and
+/// the splice path's rule for a style sheet of the file does not apply to it. Its root is carried, and so are style sheets whose links an OpenDocument style cannot say.
 #[test]
 fn a_vsdx_drawing_with_style_sheets_is_saved_as_an_odg_and_reads_back_with_them() {
     let dir = Dir::new();
@@ -199,8 +198,9 @@ fn an_odg_drawing_is_saved_as_a_vsdx_type_directly() {
     }
 }
 
-/// **A second Save As across formats in one session** (the concern 5): the first save made the VSDX file the drawing's own, whose baseline holds what the writer wrote where the
-/// drawing still held the `.odg`'s own form, and the splice writer refused the second ("a change to the picture of a shape"). The drawing adopts the model the file reads as, and it is clean.
+/// **A second Save As across formats in one session is written and the drawing is the file's model**: the first save makes the VSDX file the
+/// drawing's own, and the drawing adopts the model the file reads as and is clean. With the `.odg`'s own form still in the drawing, the splice writer
+/// would refuse the second ("a change to the picture of a shape").
 #[test]
 fn a_second_save_as_across_formats_in_one_session_is_written_and_the_drawing_is_the_files_model() {
     let dir = Dir::new();
@@ -212,7 +212,7 @@ fn a_second_save_as_across_formats_in_one_session_is_written_and_the_drawing_is_
         .bytes();
     run(&mut s, "file.open", json!({ "path": dir.write("a.odg", &odg) }));
     save_as(&mut s, &dir, "b.vsdx");
-    // The drawing is the model the file reads as (the one that was saved is no longer it), and it is clean.
+    // The drawing is the model the file reads as, and it is clean.
     assert_eq!(run(&mut s, "file.status", json!({}))["dirty"], false);
     let (back, report) = read_vsdx(&dir.read("b.vsdx"));
     assert_eq!(report.carry.stale, 0, "the page's own item is fresh (the concern 6): {:?}", report.carry);
@@ -290,7 +290,7 @@ fn a_vsdx_file_written_from_an_odg_names_the_classes_it_carries() {
         out["warnings"].as_array().unwrap().iter().all(|w| !w.as_str().unwrap().contains("has data a VSDX file has no place for")),
         "never a warning: {out}"
     );
-    // The words of the note are the design's, with these classes.
+    // The words of the note, with these classes.
     let said = words(Target::Vsdx, &c);
     assert_eq!(said.len(), 1);
     assert!(said[0].starts_with("This drawing has data a VSDX file has no place for (line ends, gradients, hatches, "), "{}", said[0]);
@@ -301,7 +301,7 @@ fn a_vsdx_file_written_from_an_odg_names_the_classes_it_carries() {
     assert!(carried(&save_as(&mut n, &dir, "e.odg")).classes.is_empty());
 }
 
-/// §5.6, part by part: the words are the design's, exactly, and **with nothing to say there is no note**.
+/// The note words, part by part: they are exact, and **with nothing to say there is no note**.
 #[test]
 fn the_note_words_are_exact() {
     let classes = |c: &[&str]| c.iter().map(|x| (*x).to_owned()).collect::<Vec<_>>();
@@ -328,7 +328,7 @@ fn the_note_words_are_exact() {
             "This drawing has data an OpenDocument drawing has no place for (shape data, page data, window settings). DiaCraft keeps it inside the file and reads it back. Another program that saves the file may keep this data or leave it out, and what that program changes in the drawing wins where DiaCraft can tell."
         ]
     );
-    // (The sentence is the same with no document class, what another program does is said as it was measured, and a LibreOffice save kept DiaCraft's own entries too.)
+    // (The sentence is the same with no document class: what another program does is said as it was measured, and a LibreOffice save kept DiaCraft's own entries too.)
     assert_eq!(
         words(Target::Odg, &carried(&["shape data"], false, false, 0)),
         [
@@ -351,7 +351,7 @@ fn the_note_words_are_exact() {
     }
     // The signatures.
     assert_eq!(words(Target::Vsdx, &carried(&[], false, false, 3)), ["3 digital signature(s) in this file no longer match it."]);
-    // All three, in the design's order.
+    // All three, in order.
     let all = words(Target::Odg, &carried(&["macro project"], true, false, 1));
     assert_eq!(all.len(), 3);
     assert!(
@@ -474,7 +474,7 @@ fn drop_macros_and_drop_objects_leave_the_diacraft_holding_them() {
 
 // ------------------------------------------------------------------------------------------------------------- the trip
 
-/// **§5.4's rule, by value** (`vsdx_to_odg_to_vsdx_is_the_same_model`): a VSDX drawing saved as an `.odg`, opened and saved as VSDX gives the same drawing but for what the format the trip went through
+/// **The trip's rule, by value** (`vsdx_to_odg_to_vsdx_is_the_same_model`): a VSDX drawing saved as an `.odg`, opened and saved as VSDX gives the same drawing but for what the format the trip went through
 /// chooses. What must come back **equal**: the pages and the shapes (their `ID`s and names), every cell's number, the style sheets (names, links, cells), the data no field reads (an attribute of a
 /// shape, a part of the package), and nothing may be lost. What the `.odg` says its own way, and the test lists by class: **the unit a cell shows in** (the `.odg` writes lengths in centimetres) and **the
 /// form of a geometry formula** (`Width*1` is `Width`, a row that is 0 holds no formula), which the `.odg` reader gives every shape it reads, and the style links of the shapes (the engine's flattening, said
@@ -565,7 +565,7 @@ fn no_flatten_loss_is_left_on_a_save_across() {
 
 // ------------------------------------------------------------------------------------------------------------- pictures
 
-/// **The `Img` cells** (the concern 2): a picture an `.odg` held has no `ImgOffsetX`, `ImgOffsetY`, `ImgWidth` or `ImgHeight`, and LibreOffice draws a `Foreign` shape only with them. A save to VSDX
+/// **The `Img` cells**: a picture an `.odg` held has no `ImgOffsetX`, `ImgOffsetY`, `ImgWidth` or `ImgHeight`, and LibreOffice draws a `Foreign` shape only with them. A save to VSDX
 /// gives the shape the four cells, which the picture filling the shape needs.
 #[test]
 fn a_picture_an_odg_held_gets_the_cells_of_its_box_when_it_is_saved_as_vsdx() {

@@ -8,14 +8,14 @@
 
 use diacraft_opc::name::{fold, resolve};
 
-use super::held::CT_VALIDATION;
-use super::parts::{folder_of, relative_target};
-use super::{Plan, R, Tree, WriteError};
-use crate::validation::{root, validation_type};
+use crate::parts::validation::{root, validation_type};
+use crate::write::from_model::held::CT_VALIDATION;
+use crate::write::trees::parts::{folder_of, relative_target};
+use crate::write::{Plan, R, Tree, WriteError};
 
 impl Plan<'_> {
     /// The model's validation against the baseline's: see the module documentation.
-    pub(super) fn validation(&mut self) -> R<()> {
+    pub(in crate::write) fn validation(&mut self) -> R<()> {
         let (base, doc) = (self.base, self.doc);
         if base.validation == doc.validation {
             return Ok(());

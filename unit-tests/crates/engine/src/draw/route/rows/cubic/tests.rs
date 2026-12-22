@@ -7,6 +7,8 @@ struct CurveForm {
     degree: f64,
     control: Vec<P>,
     knots: Vec<f64>,
+}
+
 fn same(a: &[P], b: &[P]) -> bool {
     a.len() == b.len() && a.iter().zip(b).all(|(p, q)| (p.0 - q.0).abs() < 1.0e-9 && (p.1 - q.1).abs() < 1.0e-9)
 }
@@ -80,8 +82,6 @@ fn drawio_curve_file(points: &[(f64, f64)]) -> Vec<u8> {
         "<mxfile><diagram name=\"Page-1\"><mxGraphModel pageWidth=\"850\" pageHeight=\"1100\" pageScale=\"1\"><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/><mxCell id=\"e\" value=\"\" style=\"curved=1;\" edge=\"1\" parent=\"1\"><mxGeometry relative=\"1\" as=\"geometry\"><Array as=\"points\">{each}</Array><mxPoint x=\"100\" y=\"200\" as=\"sourcePoint\"/><mxPoint x=\"500\" y=\"200\" as=\"targetPoint\"/></mxGeometry></mxCell></root></mxGraphModel></diagram></mxfile>"
     )
     .into_bytes()
-}
-
 }
 
 fn curve_form(rows: &[std::sync::Arc<diacraft_doc::Row>]) -> CurveForm {

@@ -9,15 +9,19 @@
 //! evaluator does not have, a formula that does not parse and an action cell (`Action` and its kin) read as the saved
 //! value too, since drawing uses it (`Value::Unsupported` carries the name up to the oracle).
 
+mod stored_cell;
+
+use stored_cell::StoredCell;
+
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, FormulaSlot, Lookup, Resolved, SheetRef, Source};
 use diacraft_units::Unit;
 
-use crate::eval::{CellAddress, Env, EvalCtx, Evaluator, OperandMode};
+use crate::eval::values::store::decode;
+use crate::eval::values::value::{CellError, Point, Rgb, Value};
+use crate::eval::{CellAddress, Env, EvalCtx, Evaluator, OperandMode, calls::setf};
 use crate::rules::{CELL_HOP_DEPTH, KEY_BYTES, LOOP_ERROR, MEMO_ENTRY_BYTES};
-use crate::store::decode;
-use crate::value::{CellError, Point, Rgb, Value};
 use diacraft_doc::ValueKind;
 use diacraft_units::Quantity;
 
@@ -33,6 +37,7 @@ pub(crate) const FAR_YEAR: &str = "<date past 9999>";
 /// The marker a saved `Themed` decodes to: no value, so a cell that reads it as an operand is not worked out. Not a
 /// name a function can have, as [`FAR_YEAR`] is not.
 pub(crate) const THEMED_MARKER: &str = "<themed>";
+
 /// What kind of cell it is, as far as evaluating it goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CellKind {
@@ -92,9 +97,21 @@ pub struct CellEval {
     /// The writes the `SETF` calls of this working-out ask for, in the order they were reached: the cell's own formula's, and those of an `EVALCELL` or a string
     /// read as a formula in it, and none of the cells it read (each holds its own). **They are asked for only when the cell is worked out as itself**
     /// ([`Evaluator::evaluate_cell`]); a cell read as an operand gives its value and asks for nothing (`setf.rs`).
-    pub(crate) setf: Vec<crate::setf::SetfEffect>,
+    pub(crate) setf: Vec<setf::SetfEffect>,
     /// The calls of this working-out that were past the most one cell keeps, counted when the cell asks.
     pub(crate) setf_over: u64,
+}
+
+/// What running a formula gave, with the flags and counters carried with it.
+struct FormulaRun {
+    raw: Value,
+    setf: Vec<setf::SetfEffect>,
+    setf_over: u64,
+    depth_limit_hits: u64,
+    tainted: bool,
+    stand_in: bool,
+    must_fail: bool,
+    no_shadow: bool,
 }
 
 /// A cell as a map key.
@@ -133,6 +150,7 @@ impl CellEval {
     }
 }
 
+impl<'d, 'c> Evaluator<'d, 'c> {
     /// The saved value and error of what [`diacraft_doc::Resolver::resolve`] found. Decoding a `V` costs its length, charged first.
     fn stored_parts(&mut self, res: &Resolved<'_>) -> (Option<Value>, Option<CellError>) {
         let vcell = res.value.cell;
@@ -237,9 +255,17 @@ impl CellEval {
         out
     }
 
+    /// Resolves the cell that holds the formula.
+    fn resolved_cell(&self, sheet: &SheetRef, addr: &CellAddr) -> Option<Resolved<'d>> {
+        self.res.resolve(sheet, addr)
+    }
+
+    /// The saved value and error of a resolved cell, with the salt of the cell under test applied.
+    fn stored_cell(&mut self, sheet: &SheetRef, addr: &CellAddr, run: bool, res: &Resolved<'_>) -> StoredCell {
+        let (saved, mut saved_error) = self.stored_parts(res);
         // The error a cell holds is its own last evaluation's. When the cell has no `V` of its own the stored value is the master's or a
         // style's, and the nearest `V` is not where the error is: a cell saved as `Inh` with an `E` and no `V` holds that `E` itself (the
-        // review's I6). Looked up only for the cell being worked out, which is the one the oracle compares.
+        // review). Looked up only for the cell being worked out, which is the one the oracle compares.
         if run
             && res.value.source != Source::Local
             && let Some(local) = self.local_cell(sheet, addr)
@@ -257,26 +283,11 @@ impl CellEval {
         // `User.Value` and `Prop.Value` are free cells, which keep the unit they are given: their `vAny` kind
         // gives a missing one 0 days and them no unit of their own (they were unlisted, and so untyped, until their batch was catalogued).
         let typed = matches!(res.default.kind, ValueKind::Length | ValueKind::Angle | ValueKind::Days) && !is_free_value(addr);
-        let stored_view = |this: &Self| saved.clone().unwrap_or_else(|| this.default_value(&res));
-        let base = |kind: CellKind, view: Value| CellEval {
-            kind,
-            raw: view.clone(),
-            view,
-            error: saved_error,
-            unsupported: None,
-            found,
-            saved: saved.clone(),
-            saved_error,
-            saved_value: saved_value.clone(),
-            saved_unit: saved_unit.clone(),
-            default_formula: false,
-            typed,
-            depth_limit_hits: 0,
-            setf: Vec::new(),
-            setf_over: 0,
-        };
-        if is_action_cell(addr) {
-            return base(CellKind::Action, stored_view(self));
+        StoredCell { saved, saved_error, found, saved_value, saved_unit, typed }
+    }
+
+    /// Runs one formula, with the `SETF` calls and depth it reached and the flags carried to its parent.
+    fn run_formula(&mut self, expr: &diacraft_formula::Expr, env: &Env, res: &Resolved<'_>, addr: &CellAddr) -> FormulaRun {
         let outer_clock = std::mem::take(&mut self.ctx.clock_touched);
         let outer_stand_in = std::mem::take(&mut self.ctx.stand_in_touched);
         let outer_fail = std::mem::take(&mut self.ctx.must_fail_touched);
@@ -284,61 +295,43 @@ impl CellEval {
         let depth_before = self.ctx.depth_seen;
         self.ctx.stats.cells_worked = self.ctx.stats.cells_worked.saturating_add(1);
         // The `SETF` calls this run reaches are this cell's, whoever read the cell: they go with its result (`setf.rs`).
-        let outer_calls = crate::setf::open_calls(&mut self.ctx);
+        let outer_calls = setf::open_calls(&mut self.ctx);
         // Reading a cell in place weighs [`CELL_HOP_DEPTH`] levels of the native depth.
         let raw = if self.enter_n(CELL_HOP_DEPTH) {
-            let raw = match crate::fn_color::custom_scheme_value(addr, expr) {
+            let raw = match crate::functions::color::custom_scheme_value(addr, expr) {
                 Some(custom) => custom,
-                None => self.eval(expr, &env),
+                None => self.eval(expr, env),
             };
             self.leave_n(CELL_HOP_DEPTH);
             raw
         } else {
             Value::Error(LOOP_ERROR)
         };
-        let crate::setf::OpenCalls { effects: setf, over: setf_over, .. } = crate::setf::close_calls(&mut self.ctx, outer_calls);
+        let setf::OpenCalls { effects: setf, over: setf_over, .. } = setf::close_calls(&mut self.ctx, outer_calls);
         let depth_limit_hits = self.ctx.depth_seen - depth_before;
         let tainted = self.ctx.clock_touched;
         self.ctx.clock_touched = outer_clock || tainted;
         let stand_in = self.ctx.stand_in_touched;
         self.ctx.stand_in_touched = outer_stand_in || stand_in;
-        let raw = self.fit_to_cell(raw, &res, addr);
+        let raw = self.fit_to_cell(raw, res, addr);
         let raw = clipping_path_result(raw, addr);
         // A formula that can only fail is the cell's own: what a cell it read reached is not carried. The no-shadow branch is, as the clock is.
         let must_fail = std::mem::replace(&mut self.ctx.must_fail_touched, outer_fail);
         let no_shadow = self.ctx.no_shadow_touched;
         self.ctx.no_shadow_touched = outer_shadow || no_shadow;
-        let (view, error, unsupported) = match &raw {
-            // A failing formula leaves its last good value to readers: the saved one. With none, the error itself.
-            Value::Error(e) => (saved.clone().unwrap_or_else(|| raw.clone()), Some(*e), None),
-            Value::Unsupported(name) => (saved.clone().unwrap_or_else(|| raw.clone()), saved_error, Some(Arc::clone(name))),
-            raw,
-            view,
-            error,
-            unsupported,
-            found,
-            saved,
-            saved_error,
-            tainted,
-            stand_in,
-            must_fail,
-            no_shadow,
-            saved_value,
-            saved_unit,
-            default_formula: is_default_formula,
-            typed,
-            depth_limit_hits,
-            setf,
-            setf_over,
-        }
+        FormulaRun { raw, setf, setf_over, depth_limit_hits, tainted, stand_in, must_fail, no_shadow }
+    }
+
     /// Works one cell out. With `run` false the cell's own formula is not run and its saved value stands (the cell as an operand in
     /// `Cached` mode); a default formula still runs, as it is what a missing cell reads.
     pub(crate) fn compute_cell(&mut self, sheet: &SheetRef, addr: &CellAddr, run: bool) -> CellEval {
-        let Some(res) = self.res.resolve(sheet, addr) else {
+        let Some(res) = self.resolved_cell(sheet, addr) else {
             // A row or section deleted here, or a sheet that is not there.
             return CellEval::failed(CellError::Ref);
         };
-        let (saved, mut saved_error) = self.stored_parts(&res);
+        let stored = self.stored_cell(sheet, addr, run, &res);
+        if is_action_cell(addr) {
+            return stored.base(CellKind::Action, stored.view(self, &res));
         }
         let formula = match res.formula.cell.map(|c| &c.formula) {
             Some(FormulaSlot::Local(f)) => Some(Arc::clone(f)),
@@ -352,17 +345,19 @@ impl CellEval {
                 Some(_) => CellKind::Constant,
                 None => CellKind::Missing,
             };
-            return base(kind, stored_view(self));
+            return stored.base(kind, stored.view(self, &res));
         };
         let is_default_formula = res.formula.cell.is_none();
         if !run && !is_default_formula {
-            return base(CellKind::Formula, stored_view(self));
+            return stored.base(CellKind::Formula, stored.view(self, &res));
         }
         let Ok(expr) = &formula.ast else {
-            return base(CellKind::ParseFailed, stored_view(self));
+            return stored.base(CellKind::ParseFailed, stored.view(self, &res));
         };
         let mut env = Env::new(res.on.clone(), res.rebind.clone());
         env.cell = Some(addr.clone());
+        let outcome = self.run_formula(expr, &env, &res, addr);
+        stored.formula(outcome, is_default_formula)
     }
 
     /// A result fitted to the cell that holds it: a bare number takes the unit the cell last held, or its
@@ -398,11 +393,11 @@ impl CellEval {
     /// are worked out first, a chain of them with an explicit stack and not by recursion, and remembered.
     ///
     /// **This is a cell worked out as itself**, and the only place a `SETF` asks for its write: the calls the working-out reached are put in the queue
-    /// here, once for the cell however many times it is asked for in one pass ([`crate::setf::ask`]). A cell that is read as an operand of another formula is worked out
+    /// here, once for the cell however many times it is asked for in one pass (`setf::ask`). A cell that is read as an operand of another formula is worked out
     /// in place for its value and asks for nothing, so a formula that reads a `SETF` cell's value (0) does not make the call write.
     pub fn evaluate_cell(&mut self, at: &CellAddress) -> Arc<CellEval> {
         let out = self.worked_out_as_itself(at);
-        crate::setf::ask(self, at, &out);
+        setf::ask(self, at, &out);
         out
     }
 
@@ -498,7 +493,6 @@ impl CellEval {
     }
 }
 
-/// Whether a text spells a path of the picture's shape: `Geometry`, a number from 1 and `.Path`, exact in case and with nothing before or after
 /// The unit a number with no `U` has in a cell that calls for a measure: the default unit of its kind.
 fn default_unit(kind: ValueKind) -> Option<Unit> {
     match kind {
@@ -516,7 +510,7 @@ pub(crate) fn is_action_cell(addr: &CellAddr) -> bool {
     }
 }
 
-impl Evaluator<'_, '_> {
+/// Whether a text spells a path of the picture's shape: `Geometry`, a number from 1 and `.Path`, exact in case and with nothing before or after.
 /// Whether the shape has that section is not asked here.
 fn spells_a_path(text: &str) -> bool {
     let Some(number) = text.strip_prefix("Geometry").and_then(|rest| rest.strip_suffix(".Path")) else { return false };
@@ -565,7 +559,6 @@ fn fit_point(p: &Point, addr: &CellAddr) -> Value {
         _ => Value::Error(CellError::Value),
     }
 }
-
 
 /// Whether a saved `V` of unit `DATE` holds a year of five digits or more (7 cells hold `30177-04-13`).
 fn is_far_year(text: &str, unit: Option<&str>) -> bool {

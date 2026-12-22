@@ -1,3 +1,7 @@
+//! What an outline is asked for.
+
+use super::super::MAX_OUTLINE_LINES;
+
 /// What an outline is asked for.
 #[derive(Clone, Debug)]
 pub struct Options {
@@ -14,4 +18,3 @@ impl Default for Options {
         Options { all: false, only: None, max_lines: MAX_OUTLINE_LINES }
     }
 }
-

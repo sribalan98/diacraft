@@ -5,7 +5,7 @@ use std::sync::Arc;
 use diacraft_doc::data_sets::{Column, Key, NewDataSet};
 use diacraft_odg::{Limits, WriteOptions, read};
 
-use crate::model_write::{blank, save};
+use crate::write::model::document::model_write::{blank, save};
 
 #[test]
 fn the_data_sets_ride_in_the_odg_and_come_back_exactly() {

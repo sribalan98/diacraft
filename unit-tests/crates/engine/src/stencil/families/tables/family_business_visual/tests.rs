@@ -14,6 +14,7 @@ use crate::Session;
 const MM_PER_INCH: f64 = 25.4;
 /// Where a test drops a shape: its centre, in page inches.
 const AT: (f64, f64) = (4.0, 5.0);
+
 /// The stencils in the order the family lists them, with how many masters each lists.
 const STENCILS: [(&str, &str, usize); 9] = [
     ("brainstorming", "Brainstorming Shapes", 5),
@@ -109,25 +110,35 @@ fn menu(s: &mut Session, id: u32) -> Vec<String> {
     items["items"].as_array().unwrap().iter().map(|i| i["label"].as_str().unwrap().to_owned()).collect()
 }
 
+/// Checks the size of the dropped shape `id` against the millimetres `v` records.
+fn check_size(s: &Session, id: u32, v: &Vector, say: &mut impl FnMut(&str, Value, Value)) {
     if let Some((mw, mh)) = v.size_mm {
-        let (gw, gh) = (cell(&s, id, "Width") * MM_PER_INCH, cell(&s, id, "Height") * MM_PER_INCH);
+        let (gw, gh) = (cell(s, id, "Width") * MM_PER_INCH, cell(s, id, "Height") * MM_PER_INCH);
         if !gw.is_finite() || !gh.is_finite() || (gw - mw).abs() > 0.001 || (gh - mh).abs() > 0.001 {
             say("size mm", json!([gw, gh]), json!([mw, mh]));
         }
     }
+}
+
+/// Checks the length of the dropped line `id` against the millimetres `v` records.
+fn check_length(s: &Session, id: u32, v: &Vector, say: &mut impl FnMut(&str, Value, Value)) {
     if let Some(mm) = v.line_mm {
-        let long = (cell(&s, id, "EndX") - cell(&s, id, "BeginX")).hypot(cell(&s, id, "EndY") - cell(&s, id, "BeginY")) * MM_PER_INCH;
+        let long = (cell(s, id, "EndX") - cell(s, id, "BeginX")).hypot(cell(s, id, "EndY") - cell(s, id, "BeginY")) * MM_PER_INCH;
         if !long.is_finite() || (long - mm).abs() > 0.01 {
             say("length mm", json!(long), json!(mm));
         }
     }
+}
+
+/// Checks the connection points of the dropped shape `id`, their count and first place, against `v`.
+fn check_points(s: &Session, id: u32, v: &Vector, say: &mut impl FnMut(&str, Value, Value)) {
     if let Some(count) = v.points {
         let points = crate::draw::connection_points(s.document().unwrap(), 1, id);
         if points.len() != count {
             say("connection points", json!(points.len()), json!(count));
         }
         if let (Some((fx, fy)), Some(first)) = (v.first_point, points.first()) {
-            let (w, h) = (cell(&s, id, "Width"), cell(&s, id, "Height"));
+            let (w, h) = (cell(s, id, "Width"), cell(s, id, "Height"));
             let (x0, y0) = (AT.0 - w / 2.0, AT.1 - h / 2.0);
             let got = ((first.x - x0) / w, (first.y - y0) / h);
             if (got.0 - fx).abs() > 0.0015 || (got.1 - fy).abs() > 0.0015 {
@@ -135,8 +146,12 @@ fn menu(s: &mut Session, id: u32) -> Vec<String> {
             }
         }
     }
+}
+
+/// Checks the Shape Data rows of the dropped shape `id` against the labels and hidden flags of `v`.
+fn check_data(s: &mut Session, id: u32, v: &Vector, say: &mut impl FnMut(&str, Value, Value)) {
     if !v.data.is_empty() {
-        let fields = run(&mut s, "shapedata.list", json!({"id": id, "page": 1, "hidden": true}));
+        let fields = run(s, "shapedata.list", json!({"id": id, "page": 1, "hidden": true}));
         let got: Vec<(String, bool)> = fields["fields"]
             .as_array()
             .unwrap()
@@ -152,38 +167,56 @@ fn menu(s: &mut Session, id: u32) -> Vec<String> {
             say("shape data", json!(got), json!(want));
         }
     }
+}
+
+/// Checks the shortcut-menu items of the dropped shape `id` against the labels of `v`.
+fn check_menu(s: &mut Session, id: u32, v: &Vector, say: &mut impl FnMut(&str, Value, Value)) {
     if !v.menu.is_empty() {
-        let got = menu(&mut s, id);
+        let got = menu(s, id);
         if got != v.menu {
             say("menu", json!(got), json!(v.menu));
         }
     }
+}
+
+/// Checks the text size and alignment of the dropped shape `id` against `v`.
+fn check_text(s: &Session, id: u32, v: &Vector, say: &mut impl FnMut(&str, Value, Value)) {
     if let Some((pt, across, down)) = v.text {
-        let words = holder(&s, id);
-        let size = held(&s, words, &CellAddr::in_row("Character", None, RowKey::Ix(0), "Size")).map(|inches| inches * 72.0);
+        let words = holder(s, id);
+        let size = held(s, words, &CellAddr::in_row("Character", None, RowKey::Ix(0), "Size")).map(|inches| inches * 72.0);
         if size.is_none_or(|got| (got - pt).abs() > 0.01) {
             say("text size pt", json!(size), json!(pt));
         }
-        let horizontal = held(&s, words, &CellAddr::in_row("Paragraph", None, RowKey::Ix(0), "HorzAlign")).unwrap_or(1.0);
-        let vertical = held(&s, words, &CellAddr::direct("VerticalAlign")).unwrap_or(1.0);
+        let horizontal = held(s, words, &CellAddr::in_row("Paragraph", None, RowKey::Ix(0), "HorzAlign")).unwrap_or(1.0);
+        let vertical = held(s, words, &CellAddr::direct("VerticalAlign")).unwrap_or(1.0);
         if (horizontal - f64::from(across)).abs() > 0.5 || (vertical - f64::from(down)).abs() > 0.5 {
             say("alignment", json!([horizontal, vertical]), json!([across, down]));
         }
     }
+}
+
+/// Checks the control handles of the dropped shape `id` against the count `v` records.
+fn check_handles(s: &mut Session, id: u32, v: &Vector, say: &mut impl FnMut(&str, Value, Value)) {
     if let Some(count) = v.handles {
-        let controls = run(&mut s, "shape.controls", json!({"id": id, "page": 1}));
+        let controls = run(s, "shape.controls", json!({"id": id, "page": 1}));
         let got = controls["handles"].as_array().map_or(0, Vec::len);
         if got != count {
             say("control handles", json!(got), json!(count));
         }
     }
+}
+
+/// Checks the layer the dropped shape `id` lies on against the layer `v` records.
+fn check_layer(s: &mut Session, v: &Vector, say: &mut impl FnMut(&str, Value, Value)) {
     if let Some(layer) = v.layer {
-        let layers = run(&mut s, "layer.list", json!({"page": 1}));
+        let layers = run(s, "layer.list", json!({"page": 1}));
         let on = layers.to_string();
         if !on.contains(layer) {
             say("layer", json!(on), json!(layer));
         }
     }
+}
+
 /// What differs between a drop of the master and its vectors, in words.
 fn differences(v: &Vector) -> Vec<String> {
     let mut s = drawing("metric");
@@ -195,6 +228,14 @@ fn differences(v: &Vector) -> Vec<String> {
             wrong.push(format!("{}: {what}: got {got}, expected {want}", v.id));
         }
     };
+    check_size(&s, id, v, &mut say);
+    check_length(&s, id, v, &mut say);
+    check_points(&s, id, v, &mut say);
+    check_data(&mut s, id, v, &mut say);
+    check_menu(&mut s, id, v, &mut say);
+    check_text(&s, id, v, &mut say);
+    check_handles(&mut s, id, v, &mut say);
+    check_layer(&mut s, v, &mut say);
     wrong
 }
 

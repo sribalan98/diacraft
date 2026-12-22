@@ -1,23 +1,22 @@
-//! owner rulings B1 and C2, 2026-11-17.
-//!
-//! **B1.** An object the file holds in an element of its own (an embedded object, a table, a 3-D scene) and a copy of one, or one an undo brings back after a save that
+//! **A copy of an object the file holds** in an element of its own (an embedded object, a table, a 3-D scene), or one an undo brings back after a save that
 //! deleted it, is **refused in words** when the drawing is saved as an `.odg`, whether or not the object has a replacement picture: its element and the files that go with
-//! it are not copied yet, and a save could only write a plain picture that has lost them. (refused an object with **no**
-//! picture, which the reader marks with a `User` row; one with a picture has no marker, and its copy was saved as a plain picture, silently.)
+//! it are not copied yet, and a save could only write a plain picture that has lost them. An object with no
+//! picture, which the reader marks with a `User` row, is refused too; one with a picture has no marker.
 //!
-//! **C2.** A new EMF picture is typed `image/emf` ([RFC 7903](https://www.rfc-editor.org/rfc/rfc7903.html), read 2026-11-17), and a row of a file that says `image/x-emf`
+//! A new EMF picture is typed `image/emf` ([RFC 7903](https://www.rfc-editor.org/rfc/rfc7903.html), read 2026-11-17), and a row of a file that says `image/x-emf`
 //! is kept as the file has it.
 
 use diacraft_container::zip::{ArchiveWriter, Method};
 use diacraft_doc::{Document, RawNode, Shape};
 use serde_json::json;
 
-use crate::odg_build::{DRAWING, Dir, Drawing, id_of, open_bytes_in, part_bytes, part_of, rect};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, refused, save, save_loose, shift};
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, refused, save, save_loose, shift};
 use crate::run;
+use crate::support::odg_build::{DRAWING, Dir, Drawing, id_of, open_bytes_in, part_bytes, part_of, rect};
 
 const LINKS: &str = "xlink:type=\"simple\" xlink:show=\"embed\" xlink:actuate=\"onLoad\"";
 
+// ---- a text frame that holds an object frame ----------------------------------------------------------------------------------------
 
 /// Where a text frame holds the frame of an object: as a direct child of its `draw:text-box`, or inside the paragraph the text is in (anchored to it, as a frame is).
 #[derive(Clone, Copy, Debug)]
@@ -170,8 +169,7 @@ fn assert_refused_as_an_object(said: &str) {
     assert!(said.contains("an object") && said.contains("not copied") && !said.contains("Object 1") && !said.contains("\"O\""), "{said}");
 }
 
-/// B1: **a copy of an object that has a replacement picture is refused in words**, and nothing is written. It has no marker row, and it was saved as a plain picture that has
-/// lost the object's element and its files (the shape still showed its picture, and nothing said the object was gone). The way out is the usual one: undo the copy.
+/// **A copy of an object that has a replacement picture is refused in words**, and nothing is written. It has no marker row. The way out is the usual one: undo the copy.
 #[test]
 fn a_copy_of_an_object_that_has_a_replacement_picture_is_refused_in_words_and_nothing_is_written() {
     let dir = Dir::new();
@@ -288,8 +286,8 @@ fn an_object_of_the_file_that_is_not_copied_keeps_its_element_its_files_and_its_
     }
 }
 
-/// C2: a new EMF picture is typed `image/emf` by the manifest row the save writes (RFC 7903), **and the row of the EMF the file already has says what the file says** (`image/x-emf`,
-/// the type the files this was seen in carry), byte for byte: the copy of the file's EMF picture is a new entry, and the old row is no business of the save.
+/// A new EMF picture is typed `image/emf` by the manifest row the save writes (RFC 7903), **and the row of the EMF the file already has says what the file says** (`image/x-emf`,
+/// the type such files carry), byte for byte: the copy of the file's EMF picture is a new entry, and the old row is no business of the save.
 #[test]
 fn a_copy_of_an_emf_picture_is_typed_image_emf_and_the_old_row_that_says_image_x_emf_is_kept() {
     let shapes = [rect("A", (2.0, 3.0, 4.0, 2.0), ""), picture_frame("E", "Pictures/e.emf", 12.0)].concat();
@@ -319,7 +317,7 @@ fn a_copy_of_an_emf_picture_is_typed_image_emf_and_the_old_row_that_says_image_x
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// With B1: a **new group holds its members' copies**, so the refusal of an object that is not in the file reaches the members too, **whether or not the
+/// A **new group holds its members' copies**, so the refusal of an object that is not in the file reaches the members too, **whether or not the
 /// object has a replacement picture** (the first has no marker row, the second has the `ODFObject` row). A group made of the file's shapes `A` and the object `O` and then
 /// duplicated is a new group holding a copy of `O`: the save refuses it in the words of an object, and writes nothing. The group that holds the file's own `O` (grouped, not
 /// copied) is no copy of an object, and is not refused for one.
@@ -362,7 +360,6 @@ fn a_copy_of_a_group_that_holds_an_object_is_refused_as_an_object_and_a_group_of
     }
 }
 
-// ---- review: a text frame that holds an object frame ----------------------------------------------------------------------------------------
 /// A text frame `T` whose `draw:text-box` holds the text "hello" and `nested`, in the place `place` says.
 fn text_frame_holding(place: Place, nested: &str) -> String {
     let inside = match place {
@@ -387,9 +384,7 @@ fn text_fixture(place: Place, nested: &str) -> Vec<u8> {
     package_of(&[rect("A", (2.0, 3.0, 4.0, 2.0), ""), text_frame_holding(place, nested)].concat(), &object_parts(png(), "image/png"))
 }
 
-/// Review: **a copy of a text frame that holds the frame of an object is refused in words**, in either place the frame can be in, and nothing is written. The
-/// copy kept the frame (when it was a direct child of the text box) with a note that one element was not written, or kept nothing of it and said nothing (when it was in the
-/// paragraph, which the reader reads only the text of): either way the copy lost an object without a word. The text frame of the file, and a move of it, are as they were.
+/// **A copy of a text frame that holds the frame of an object is refused in words**, in either place the frame can be in, and nothing is written. The text frame of the file, and a move of it, are as they were.
 #[test]
 fn a_copy_of_a_text_frame_that_holds_the_frame_of_an_object_as_a_direct_child_is_refused_in_words_and_nothing_is_written() {
     a_copy_of_a_text_frame_that_holds_the_frame_of_an_object_is_refused(Place::DirectChild);
@@ -427,7 +422,7 @@ fn a_copy_of_a_text_frame_that_holds_the_frame_of_an_object_is_refused(place: Pl
     }
 }
 
-/// Review: the same for a text frame that holds the frame of an object and **an undo brought back** after a save deleted it: it is not in the file any more,
+/// The same for a text frame that holds the frame of an object and **an undo brought back** after a save deleted it: it is not in the file any more,
 /// so it is as new as a copy.
 #[test]
 fn a_text_frame_that_holds_the_frame_of_an_object_as_a_direct_child_and_that_an_undo_brought_back_is_refused() {
@@ -459,8 +454,8 @@ fn a_text_frame_that_holds_the_frame_of_an_object_and_that_an_undo_brought_back_
     }
 }
 
-/// Controls: what holds no object is copied as before. A text frame with nothing but its text, one that holds the frame of a **picture** (in either place), and one that
-/// holds a frame that has no children at all are copies a save writes (the picture of the nested frame is not copied, as it never was: the note says an element was not
+/// Controls: what holds no object is copied. A text frame with nothing but its text, one that holds the frame of a **picture** (in either place), and one that
+/// holds a frame that has no children at all are copies a save writes (the picture of the nested frame is not copied: the note says an element was not
 /// written, in the one place the reader keeps it).
 #[test]
 fn a_copy_of_a_text_frame_that_holds_no_object_is_saved_as_before() {
@@ -482,7 +477,7 @@ fn a_copy_of_a_text_frame_that_holds_no_object_is_saved_as_before() {
     }
 }
 
-/// **a copy of a group that holds a text frame that holds the frame of an object** is refused in the words of an object too, in either place the
+/// **A copy of a group that holds a text frame that holds the frame of an object** is refused in the words of an object too, in either place the
 /// frame can be in: the members of a new group are looked at by the same `is_object` as the shapes of the page are (a text frame has no marker but the `User` row the reader
 /// gives it). The file's own `A` and `T` put into a group are saved, their elements moved into the new `draw:g` byte for byte.
 #[test]

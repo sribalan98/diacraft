@@ -1,3 +1,20 @@
+//! The ends and the length of a line or a connector, typed: what the Size & Position window's Begin X, Begin Y, End X, End Y and Length fields send
+//! (`docs/commands/shapes.md` "The ends and the length of a line").
+//!
+//! [`set_end`] puts one end at a place on the page ("Resize a 1-D shape by its
+//! endpoints"); [`set_length`] moves the free end along the line (as ROTATE-1D-1 turns it). Both are the move of `connector.reconnect` to a point
+//! ([`reconnect_connector`]): the end's cells become plain places, `Width` and `Angle` follow, the route and the label are
+//! made again, a hand edit is undone, and the place is carried into the groups' frame. A glued end is refused in words:
+//! a plain write would break its glue. **The locks** (`draw/protect.rs`): `LockBegin`, `LockEnd`, and `LockWidth` for either
+//! end, refuse in words. Both are for one shape, and Auto Size is the command's (`draw::fit_page`, in the same undo step).
+
+use diacraft_doc::{Document, SheetRef};
+
+use crate::draw::arrange::{SAME_PLACE, glued_ends};
+use crate::draw::connectors::{End, Which, reconnect_connector};
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+use crate::draw::{MAX_COORD, Problem, checked, require_shape};
 
 /// The words for an end that is glued.
 fn glued_words(id: u32, which: Which) -> String {
@@ -33,6 +50,7 @@ pub fn set_end(doc: &mut Document, page: u32, id: u32, which: Which, x: Option<f
         return Err(Problem::failed(glued_words(id, which)));
     }
     // `LockBegin`, `LockEnd`, and a line's `LockWidth`, leave the end where it is.
+    if let Some(refusal) = crate::draw::protect::end_refusal(doc, page, id, which == Which::Begin)? {
         return Err(refusal);
     }
     let (cells, to) = {
@@ -81,6 +99,7 @@ pub fn set_length(doc: &mut Document, page: u32, id: u32, length: f64) -> Result
     };
     let to = (checked("length", to.0)?, checked("length", to.1)?);
     // The end that moves is held by its own lock, and a line's `LockWidth` keeps its length.
+    if let Some(refusal) = crate::draw::protect::end_refusal(doc, page, id, which == Which::Begin)? {
         return Err(refusal);
     }
     reconnect_connector(doc, page, id, which, &End::Point { x: to.0, y: to.1 })?;
@@ -88,3 +107,5 @@ pub fn set_length(doc: &mut Document, page: u32, id: u32, length: f64) -> Result
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/place/line_ends/tests.rs"]
+mod tests;

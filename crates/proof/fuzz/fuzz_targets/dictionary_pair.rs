@@ -1,4 +1,5 @@
-//! `cargo fuzz run dictionary_pair`: any `.aff` and `.dic` bytes through the bytes interface, then checked with.
+//! `cargo fuzz run dictionary_pair`: any `.aff` and `.dic` bytes through the bytes interface, then a check and a suggestion with the dictionary they
+//! make.
 //!
 //! How the input is read and the properties it is held to are the library's (`src/lib.rs`), which the crate's tests include.
 #![no_main]

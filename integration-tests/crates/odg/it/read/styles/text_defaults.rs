@@ -11,10 +11,10 @@ use std::sync::Arc;
 use diacraft_doc::{CellAddr, Document, Lookup, Row, RowKey, Section, Shape, Text, TextPart};
 use diacraft_odg::{OriginalPackage, WriteOptions, write_with};
 
-use crate::drawing::Drawing;
-use crate::write_core::{custom, open, open_bytes, part};
-use crate::write_groups::cell;
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{custom, open, open_bytes, part};
+use crate::write::shapes::write_groups::cell;
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 fn words(text: &str) -> Arc<Text> {
     Arc::new(Text { parts: vec![TextPart::Chars(Arc::from(text))], ..Text::default() })

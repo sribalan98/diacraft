@@ -1,3 +1,5 @@
+//! A layer of the model's pages that the file's markup declares nowhere: the splice adds it to the document's layer set ("a new layer appends a `draw:layer`"), with `draw:display` from `Visible` and `Print` and `draw:protected` from `Lock`.
+
 /// A layer of the model's pages that the file's markup declares nowhere: the splice adds it to the document's layer set ("Pages, layers,
 /// package": "a new layer appends a `draw:layer`"), with `draw:display` from `Visible` and `Print` and `draw:protected` from `Lock`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -20,3 +22,6 @@ impl NewLayer {
     }
 }
 
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/odg/src/write/elements/layers/new_layer/kani_proofs.rs"]
+mod kani_proofs;

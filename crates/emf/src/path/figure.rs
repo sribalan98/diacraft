@@ -1,3 +1,7 @@
+//! A figure of a path: its start, its segments and whether it was closed.
+
+use crate::path::Seg;
+
 /// A figure of a path: its start, its segments and whether it was closed. `figure` turns it into the points of a GDI record.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Figure {
@@ -54,6 +58,8 @@ impl Figure {
 }
 
 /// A point a `t` of the way from `a` to `b`, rounded to a whole twip.
+#[expect(clippy::cast_possible_truncation, reason = "a point a third of the way between two i32 points stays within i32")]
 fn third(a: [i32; 2], b: [i32; 2], t: f64) -> [i32; 2] {
     let at = |i: usize| (f64::from(a[i]) + (f64::from(b[i]) - f64::from(a[i])) * t).round() as i32;
     [at(0), at(1)]
+}

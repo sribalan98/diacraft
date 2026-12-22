@@ -1,3 +1,10 @@
+//! What the environment of a call gives the evaluator: the clock and the file.
+
+use std::borrow::Cow;
+use std::sync::Arc;
+
+use diacraft_calc::{EvalOptions, FileInfo};
+use diacraft_doc::Document;
 
 /// What the environment of a call gives the evaluator: the clock and the file.
 #[derive(Clone, Debug, Default)]
@@ -23,6 +30,7 @@ impl Env {
         Env { now, utc_offset: 0, file, complete: true }
     }
 
+    pub(super) fn options(&self) -> EvalOptions {
         let clock = self.now.map_or_else(Default::default, |n| diacraft_calc::clock_at(n, self.utc_offset));
         let (name, directory) = self.file.clone().unzip();
         EvalOptions { clock, file: FileInfo { name, directory }, ..crate::measure::eval_options() }
@@ -30,6 +38,7 @@ impl Env {
 
     /// The document the evaluator reads: a drawing with no creation or last edit date shows the time it is made at, and one never
     /// saved has the creation time for its last save.
+    pub(super) fn document<'d>(&self, doc: &'d Document) -> Cow<'d, Document> {
         let Some(iso) = self.now.and_then(diacraft_calc::utc_iso) else { return Cow::Borrowed(doc) };
         if doc.props.created.is_some() && doc.props.modified.is_some() {
             return Cow::Borrowed(doc);
@@ -40,3 +49,4 @@ impl Env {
         props.modified.get_or_insert(made);
         Cow::Owned(copy)
     }
+}

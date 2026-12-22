@@ -19,6 +19,8 @@ struct Probe {
     max: usize,
     encode: Box<dyn Fn(usize) -> Result<(), CodecError>>,
     decode: Box<dyn Fn(usize) -> Result<(), CodecError>>,
+}
+
 fn budget() -> Budget {
     Budget::new(HUGE, HUGE, HUGE)
 }
@@ -35,8 +37,6 @@ fn root(local: &str, attrs: &[(&str, &str)], children: Vec<Node>) -> El {
 
 fn leaf(local: &str, attrs: &[(&str, &str)]) -> Node {
     Node::El(el(local, attrs, Vec::new()))
-}
-
 }
 
 fn is_limit(out: &Result<(), CodecError>, what: &'static str, max: usize) -> bool {

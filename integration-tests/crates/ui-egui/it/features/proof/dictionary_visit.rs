@@ -1,4 +1,4 @@
-//! A dictionary added in the browser (design 11.3): the page chooses one file at a time, an `.aff` or a `.dic` waits for the
+//! A dictionary added in the browser: the page chooses one file at a time, an `.aff` or a `.dic` waits for the
 //! other, the pair is used at once and the window says it is kept until the page is closed. An archive goes whole, and what is no dictionary is refused in words.
 //!
 //! The host is the test's own, standing in for the page; its files live in the engine's memory as the page's do, and each is let go of when the window is done with it.
@@ -15,8 +15,8 @@ use egui::Context;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::file_host::Memory;
-use crate::stencils::{Textures, paint, save_png};
+use crate::host::file_host::Memory;
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, click, fast_window, fast_window_with, press, run_command};
 
 const AFF: &[u8] = b"SET UTF-8\n";

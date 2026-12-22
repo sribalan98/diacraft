@@ -1,3 +1,11 @@
+//! Tier 3, a stale link to a master.
+//!
+//! An instance of a master holds only what differs from the master, and the rest is inherited: its geometry, its shape data (the `Prop` rows) and its
+//! user rows (the `User` rows). When another program edits the outline the master gave the shape, **the link is stale** (`ext::tier3::judge` takes it
+//! out), and the data was never in the markup. So **a stale link keeps the shape's own copies of the inherited shape data and user rows**: each
+//! `Prop` and `User` row of the master's counterpart that the shape does not hold itself is copied onto it. When the master is gone (a LibreOffice
+//! save drops DiaCraft's document file), the shape keeps what it holds. **Work**: one walk of each page that has a stale link, the
+//! shapes found by an index of the links by `ID`, the masters by an index made once, and each master's shapes by a map of their `ID`s made once.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -6,6 +14,7 @@ use diacraft_doc::{Document, Master, Row, Section, Shape};
 
 use crate::error::OdgError;
 use crate::index::ShapeIndex;
+use crate::read::Reader;
 
 use crate::ext::tier3::INHERITED_SECTIONS;
 use crate::index::MasterLink;
@@ -29,6 +38,7 @@ struct Hit {
 type Rows = Vec<(&'static str, Vec<Arc<Row>>)>;
 
 /// Gives each shape whose link to a master was stale and left out its own copies of the rows it inherited (see the module documentation).
+pub(in crate::read) fn keep_copies(r: &mut Reader, doc: &mut Document, index: &ShapeIndex) -> Result<(), OdgError> {
     let mut masters: Option<HashMap<u32, usize>> = None;
     for at in 0..index.pages() {
         let Some(held) = index.page(at) else { continue };
@@ -190,3 +200,5 @@ fn shape_at<'s>(shapes: &'s mut diacraft_doc::ShapeList, path: &[usize]) -> Opti
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/read/kept/links/tests.rs"]
+mod tests;

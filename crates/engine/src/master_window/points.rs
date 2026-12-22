@@ -119,4 +119,5 @@ pub(super) fn diff(old: &ShapeList, new: &ShapeList) -> Result<(Vec<PointChange>
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/master_window/points/tests.rs"]
 mod tests;

@@ -6,54 +6,46 @@
 //! delay and the one-request-at-a-time worker follow VectorCraft's `apps/vectorcraft/src/clipboard.rs` (`Reopen`, `Loads`; MIT OR Apache-2.0,
 //! `docs/provenance.md`).
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+mod link;
+mod pending;
+mod shared;
+mod told;
+
+pub use pending::Pending;
+
+use link::Link;
+use shared::Shared;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError};
-use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
+use told::Told;
 
 use web_time::Instant;
 
-use crate::{Backend, Capabilities, ClipboardError, Format, Item, MAX_OFFER_BYTES, Waker, Written};
+use crate::{Backend, Capabilities, ClipboardError, Format, Item, MAX_OFFER_BYTES, Written};
 
 /// How long a write may take on the service's thread, making its formats included.
 pub const WRITE_BUDGET: Duration = Duration::from_secs(5);
 
 /// How long a client may take to open: what the longest request may. The opener is not told by when, so a client bounds its own opening with this.
-#[cfg_attr(not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "emscripten")))), allow(dead_code))]
+#[cfg_attr(
+    not(all(unix, not(any(target_os = "macos", target_os = "ios", target_os = "android", target_os = "emscripten")))),
+    expect(dead_code, reason = "read only by the Wayland and X11 clients")
+)]
 pub(crate) const OPEN_BUDGET: Duration = WRITE_BUDGET;
 
 /// How long dropping a [`Service`] waits for its thread to hand over what it holds.
 pub const CLOSE_WAIT: Duration = Duration::from_millis(1_000);
 
-/// How long the client's close may take on the thread: less than [`CLOSE_WAIT`], so that a drop sees it end.
 /// The most requests that may wait for the thread at once.
 pub const MAX_PENDING: usize = 8;
 
-/// A request started and not waited for ([`Service::start`]), polled for its answer. Dropping it leaves the request to run; [`Pending::cancel`] stops one that
-/// has not begun.
-pub struct Pending<T> {
-    answered: mpsc::Receiver<Result<T, ClipboardError>>,
-    cancelled: Arc<AtomicBool>,
-    deadline: Option<Instant>,
-    taken: bool,
-
-struct Told(Option<Box<dyn FnOnce() + Send>>);
 struct Job {
     number: u64,
     run: Run,
 }
 
-struct Shared {
-    /// The number of the last request answered or given up by the thread.
-    done: AtomicU64,
-    /// What wakes the client while it serves.
-    waker: Mutex<Option<Waker>>,
-}
-
-impl Shared {
-    fn wake(&self) {
-    fn set_waker(&self, waker: Option<Waker>) {
 /// The clipboard of a program.
 pub struct Service {
     /// `None` once the service is closing: the thread then ends.
@@ -65,19 +57,30 @@ pub struct Service {
     stuck: u64,
     /// Heard from when the thread has ended.
     ended: mpsc::Receiver<()>,
-}
+    /// The wait at the service's end: the channel's `recv_timeout` in every program. The tests set one of their own (`test_support`).
+    pub(crate) end_wait: EndWait,
 }
 
 /// Opens a client of the system clipboard.
 pub type Opener = Box<dyn FnMut() -> Result<Box<dyn Backend>, ClipboardError> + Send>;
 
+/// Reads the time: `Instant::now` in every program. The tests set one of their own (`test_support`).
+pub(crate) type Clock = Box<dyn Fn() -> Instant + Send>;
+
 /// One request: run it with the client, or with why there is none. It sends its own answer.
 type Run = Box<dyn FnOnce(Result<&mut dyn Backend, ClipboardError>) + Send>;
 
+/// How the service waits at its end for its thread: it is given the channel the thread writes when it ends, and how long to wait.
+type EndWait = Box<dyn FnMut(&mpsc::Receiver<()>, Duration) -> Result<(), RecvTimeoutError> + Send>;
 
 impl Service {
     /// A service whose client is made by `open`, on the service's thread, when first asked for.
     pub fn new(open: Opener) -> Result<Service, ClipboardError> {
+        Service::spawn(open, Box::new(Instant::now))
+    }
+
+    /// A service whose client is made by `open`, on the service's thread, and whose time is read by `clock`.
+    pub(crate) fn spawn(open: Opener, clock: Clock) -> Result<Service, ClipboardError> {
         let (jobs, asked) = mpsc::channel();
         let (finished, ended) = mpsc::channel();
         let shared = Arc::new(Shared::default());
@@ -85,12 +88,12 @@ impl Service {
         std::thread::Builder::new()
             .name("diacraft-clipboard".to_owned())
             .spawn(move || {
-                work(asked, &seen, Link::new(open));
+                work(asked, &seen, Link::new(open, clock));
                 // Nobody listens when the program gave up waiting.
                 let _ = finished.send(());
             })
             .map_err(|e| ClipboardError::Failed(format!("no clipboard thread: {e}")))?;
-        Ok(Service { jobs: Some(jobs), shared, asked: 0, stuck: 0, ended })
+        Ok(Service { jobs: Some(jobs), shared, asked: 0, stuck: 0, ended, end_wait: Box::new(mpsc::Receiver::recv_timeout) })
     }
 
     /// The client of this machine's clipboard.
@@ -211,7 +214,7 @@ impl Service {
             return true;
         }
         self.shared.wake();
-        !matches!(self.ended.recv_timeout(wait), Err(RecvTimeoutError::Timeout))
+        !matches!((self.end_wait)(&self.ended, wait), Err(RecvTimeoutError::Timeout))
     }
 }
 
@@ -219,23 +222,6 @@ impl Drop for Service {
     fn drop(&mut self) {
         // A client that is still busy keeps its thread, which ends with the program.
         let _ = self.end(CLOSE_WAIT);
-    }
-}
-
-/// The thread's client, and the failure to open one.
-struct Link {
-    open: Opener,
-    fn new(open: Opener) -> Link {
-        Link { open, client: None, failed: None, logged: false }
-    }
-
-    fn serving(&self) -> bool {
-            if let Some((at, why)) = &self.failed
-                && at.elapsed() < RETRY
-                    self.failed = Some((Instant::now(), why.clone()));
-    fn run(&mut self, job: Job, shared: &Shared) {
-    fn serve(&mut self, shared: &Shared) {
-    fn close(&mut self, shared: &Shared) {
     }
 }
 

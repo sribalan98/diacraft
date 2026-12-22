@@ -1,6 +1,6 @@
 //! Stacking lines in the block, the margin vectors, vertical alignment and the
 //! background. Is not here: it turns drawing inches into paper inches before `lay_out` is called, which is the caller's
-//! (Task 8's) work, as are V15 (vertical text, laid out across with a note) and V16 (the order things are drawn in); see
+//! work, as are V15 (vertical text, laid out across with a note) and V16 (the order things are drawn in); see
 //! `crates/text/VECTORS.md`. Blocks are 2 inches by 1 inch with margins of 4 pt, size 12 pt and `SpLine` -1.2, so a line box is 0.2
 //! inch, unless a vector says otherwise. `y` is height from the block's bottom.
 

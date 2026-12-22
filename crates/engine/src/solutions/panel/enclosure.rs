@@ -2,24 +2,34 @@
 //!
 //! **The grid** is DiaCraft's own residential equipment (the sample the release carries): an enclosure is [`WIDTH`] wide and [`FIXED_HEIGHT`] plus a [`ROW_PITCH`] for each row of two
 //! spaces high; odd spaces stand in the left column and even ones in the right, numbered from the top; the middle of a space is at [`COLUMNS`] from the left edge and at
-//! [`FIRST_ROW`] plus a row pitch for each row above it below the top edge. Every measure is a share of the enclosure's own box, so that a page of another scale changes nothing:
+//! [`FIRST_ROW`](grid::FIRST_ROW) plus a row pitch for each row above it below the top edge. Every measure is a share of the enclosure's own box, so that a page of another scale changes nothing:
 //! `sx` is the box's width over [`WIDTH`] and `sy` its height over the height of the enclosure the stencil draws.
 //!
 //! **Hostile input.** A file can hold any text in any cell. A number that is not finite or is past [`MAX_COORD`] makes the shape none of ours, a name is cut to [`MAX_NAME_CHARS`]
 //! characters with every control character a space, and a `User.Spaces` other than 8, 12 or 24 makes the shape no enclosure.
 
+mod grid;
+mod page_parts;
+mod place;
+mod word;
+
+pub use grid::{COLUMNS, WIDTH};
+#[cfg_attr(not(test), expect(unused_imports, reason = "read by the engine's tests"))]
+pub(crate) use grid::{FIXED_HEIGHT, ROW_PITCH};
+
+pub(super) use page_parts::PageParts;
+
+pub(super) use grid::Grid;
+pub(super) use place::Place;
+
+pub(super) use crate::draw::route::distance;
+pub(super) use word::Word;
+
 use diacraft_doc::{CellAddr, Document, RowKey, SectionKey, Shape, ShapeRef, SheetRef};
 
 use crate::draw::MAX_COORD;
-use crate::draw::read::Reader;
+use crate::draw::Reader;
 use crate::draw::route::P;
-
-/// The height of an enclosure that is not its rows: what is above the first row of spaces and below the last.
-pub const FIXED_HEIGHT: f64 = 1.2;
-/// The height of one row of two spaces.
-pub const ROW_PITCH: f64 = 0.52;
-/// The middle of the first row, below the top edge.
-pub const FIRST_ROW: f64 = 1.06;
 
 /// The most characters of a circuit's or a load's name that is shown or compared.
 pub(super) const MAX_NAME_CHARS: usize = 120;
@@ -28,35 +38,12 @@ pub(super) const SAME: f64 = 1.0e-7;
 /// What a distance or a reach is allowed beyond its figure, for the last digits of a sum.
 const SLACK: f64 = 1.0e-6;
 
-pub(super) enum Word {
-    fn parse(text: &str) -> Option<Word> {
-    pub(super) fn word(self) -> &'static str {
-    pub(super) fn is_breaker(self) -> bool {
-    pub(super) fn takes_a_space(self) -> bool {
-    pub(super) fn is_symbol(self) -> bool {
-    pub(super) fn is_double(self) -> bool {
-        self == Word::Breaker2
-    }
-}
-pub(super) struct Place {
-    pub(super) fn spaces(self) -> impl Iterator<Item = u32> {
-pub(super) struct Grid {
-    pub(super) fn middle(&self, space: u32) -> P {
-    pub(super) fn centre(&self, place: Place) -> P {
-    pub(super) fn places(&self, double: bool) -> impl Iterator<Item = Place> + '_ {
-    fn near_space(&self, pin: P) -> Option<(u32, f64)> {
-/// The distance between two points.
-pub(super) fn distance(a: P, b: P) -> f64 {
-    (a.0 - b.0).hypot(a.1 - b.1)
-}
-
 /// The most top-level shapes of a page a rule reads.
 pub(super) const MAX_PAGE_SHAPES: usize = 5_000;
 /// The most enclosures, parts and symbols a rule reads.
 pub(super) const MAX_ENCLOSURES: usize = 64;
 pub(super) const MAX_PARTS: usize = 4_096;
 pub(super) const MAX_SYMBOLS: usize = 1_024;
-
 
 /// A part of a panel that is no enclosure.
 #[derive(Clone, Debug)]
@@ -76,12 +63,6 @@ pub(super) struct Part {
     pub circuit: String,
     /// `Prop.Load`, cut.
     pub load: String,
-}
-
-pub(super) struct PageParts {
-    pub(super) fn grid(&self, id: u32) -> Option<&Grid> {
-        self.grids.iter().find(|g| g.id == id)
-    }
 }
 
 /// How many of each thing the rules may still read in one edit or query (design, "Limits and hostile input"), and whether a limit stopped the reading.
@@ -145,6 +126,7 @@ pub(super) fn aim(grids: &[Grid], pin: P, double: bool) -> Option<(usize, Place)
     }
     pair.map(|(place, _)| (index, place))
 }
+
 /// The part's word, when `shape` holds the marker: its own or its master's.
 pub(super) fn word_of(reader: &Reader<'_>, at: &ShapeRef, shape: &Shape) -> Option<Word> {
     // A shape with no master and no `User` section of its own holds no marker: the resolver is not asked.
@@ -256,10 +238,5 @@ pub(super) fn read_page(reader: &Reader<'_>, doc: &Document, page: u32, budget: 
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-
-    fn grid(spaces: u32) -> Grid {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/panel/enclosure/tests.rs"]
+mod tests;

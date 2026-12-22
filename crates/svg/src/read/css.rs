@@ -9,55 +9,22 @@
 //! Precedence: `!important`, then the `style` attribute, then the selector's specificity, then the order in the sheet. A presentation
 //! attribute applies only when no declaration sets the property.
 
-use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
+mod budget;
+mod compound;
+mod selector;
+mod sheet;
+
+pub(super) use budget::Budget;
+use compound::Compound;
+use selector::Selector;
+pub(super) use sheet::{Sheet, declarations};
 
 use diacraft_container::xml::{El, Node};
-
-use super::error::ReadError;
-pub(super) struct Declaration {
-pub(super) fn declarations(s: &str) -> Result<Vec<Declaration>, ReadError> {
-struct Compound {
-    tag: Option<String>,
-    ids: Vec<String>,
-    classes: Vec<String>,
-    attrs: Vec<(String, Option<String>)>,
-    /// `:root`: only the outermost element.
-    root: bool,
-    /// An interaction state (`:hover`): nothing at rest has it.
-    never: bool,
-}
-
-impl Compound {
-    fn matches(&self, el: &El, is_root: bool) -> bool {
-    fn cost(&self, el: &El) -> u64 {
-struct Selector {
-    parts: Vec<(Compound, bool)>,
-    /// (ids, classes and attributes and states, types).
-    specificity: (u32, u32, u32),
-}
 
 fn is_ident(c: char) -> bool {
     c.is_alphanumeric() || c == '-' || c == '_'
 }
 
-type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
-    fn parse(s: &str) -> Option<Selector> {
-    fn matches(&self, path: &[&El], work: &mut Budget) -> Result<bool, ReadError> {
-pub(super) struct Budget {
-    pub(super) used: u64,
-    pub(super) fn new(max: u64) -> Budget {
-    pub(super) fn bytes(max: u64) -> Budget {
-    pub(super) fn take(&mut self, n: u64) -> Result<(), ReadError> {
-pub(super) struct Sheet {
-    pub(super) unsupported_selector: bool,
-    /// A sheet imports another.
-    pub(super) imports: bool,
-    /// A rule applies only sometimes (`@media`, `@supports`).
-    pub(super) conditional: bool,
-}
-    pub(super) fn add(&mut self, css: &str) -> Result<(), ReadError> {
-    pub(super) fn declared<'s>(&'s self, path: &[&El], inline: &'s [Declaration], work: &mut Budget) -> Result<HashMap<&'s str, &'s str>, ReadError> {
 /// The text of a `style` element, when it holds CSS.
 pub(super) fn sheet_text(el: &El) -> Option<String> {
     if el.attr("type").is_some_and(|t| !t.trim().is_empty() && !t.trim().eq_ignore_ascii_case("text/css")) {
@@ -75,4 +42,5 @@ pub(super) fn sheet_text(el: &El) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/svg/src/read/css/tests.rs"]
 mod tests;

@@ -6,14 +6,24 @@
 //! and `_ADD(a, b)` is a call, though both mean the same. Parentheses leave no node, only
 //! the shape they give. Nothing here is evaluated, and no name is looked up.
 
+mod binary_op;
+mod call;
+mod expr;
+mod implicit_measure;
+mod number;
+mod segment;
+mod unary_op;
+
+pub use binary_op::BinaryOp;
+pub use call::Call;
+pub use expr::{CellRef, Expr};
+pub use implicit_measure::ImplicitMeasure;
+pub use number::Number;
+pub use segment::{Index, Segment};
+pub use unary_op::UnaryOp;
+
 use std::sync::Arc;
 
-use diacraft_units::{Quantity, Unit};
-    /// tree holds one of them; a tree built by hand may hold any text, and then its print does not parse back.
-    /// A GUID in braces with no quotes: `{`, eight, four, four, four and twelve hexadecimal digits with hyphens between, `}`
-/// A number literal. It holds the numbers as written, never negative (a sign before a number is a [`UnaryOp`]) and always
-    /// for [`ImplicitMeasure`], which the evaluator knows. A `DT` literal is stored as written, like `DL` (M1 Ruling
-    /// 42): the units table has it so, and nothing here treats it apart.
 /// The function spelling of `%`.
 pub const PERCENT_FUNCTION: &str = "_PCT";
 
@@ -29,5 +39,4 @@ pub enum Qualifier {
         /// The argument slots, as in [`Call::args`].
         args: Vec<Option<Expr>>,
     },
-}
 }

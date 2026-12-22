@@ -1,18 +1,15 @@
-//! What Find looks for: the typed text read into a pattern, and the search of one string for it.
+//! What Find looks for: the typed text read into a [`Pattern`], and the search of one string for it (the inventory's
+//!). The special characters, their spelling, which is ours, and what Match case and Whole words do are in `docs/commands/text.md`, "Find
+//! and Replace".
 //!
-//! **The typed text.** `Find what` is literal text, with the special characters the dialog's Special list puts into it (a tab, a manual
-//! line break, an optional hyphen, and any character as a wildcard). **The spelling of those four is ours** (the specification names the characters and not what is
-//! typed for them: question): `^t` is a tab, `^l` a manual line break (U+2028, where a plain line feed ends a paragraph), `^-` an optional hyphen (U+00AD),
-//! `^?` any one character, and `^^` is a caret. A caret before any other character is a caret.
-//!
-//! **What matches.** A match is a run of characters of the text that the pattern's characters equal one for one, so its length in characters is the pattern's.
-//! *Match case* compares the characters as stored, whatever caps formatting shows (E3 of the inventory); without it a character equals its lower case when that is a single
-//! character. *Whole words only* needs a match not to touch a word character (a letter, a digit or `_`) on either side, so `for` is in `for` and not in `forest`
-//! Matches never overlap: the search goes on after the end of one.
-//!
-//! **What it costs.** A search is charged to a [`Work`] before it is done, a step for each character it passes and each character it compares, and refused in words past
-//! the limit. The pattern is at most [`MAX_PATTERN_CHARS`] characters, and the worst text for the plain loop (a long run of the pattern's first character) is
-//! charged for what it costs, so a hostile pattern and text cannot take long. A pattern that is plain text and matches case is found by `str::find`, which is linear.
+//! A search is charged to a [`Work`] before it is done, a step for each character it passes and each character it compares, and refused in words past
+//! the limit. The pattern is at most [`MAX_PATTERN_CHARS`] characters, and the worst text for the plain loop (a long run of the pattern's first
+//! character) is charged for what it costs, so a hostile pattern and text cannot take long. A pattern that is plain text and matches case is found by
+//! `str::find`, which is linear.
+
+mod work;
+
+pub use work::Work;
 
 /// The most characters of a pattern.
 pub const MAX_PATTERN_CHARS: usize = 1_024;
@@ -40,8 +37,6 @@ pub struct Pattern {
     whole_words: bool,
 }
 
-/// Whether `c` is a word character for Find whole words only: a letter, a digit or `_`.
-pub fn is_word(c: char) -> bool {
 impl Pattern {
     /// The pattern `what` names. Refused in words when it is empty or longer than [`MAX_PATTERN_CHARS`] characters.
     pub fn parse(what: &str, match_case: bool, whole_words: bool) -> Result<Pattern, String> {
@@ -226,6 +221,8 @@ impl Pattern {
     }
 }
 
+/// Whether `c` is a word character for Find whole words only: a letter, a digit or `_`.
+pub(crate) fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
@@ -242,5 +239,5 @@ fn fold(c: char) -> char {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/find/pattern/tests.rs"]
+mod tests;

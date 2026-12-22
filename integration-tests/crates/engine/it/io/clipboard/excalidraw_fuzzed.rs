@@ -4,9 +4,10 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use diacraft_render::Renderer;
 
-use crate::external_fuzzed::law::scene::scene_write;
+use crate::io::clipboard::external_fuzzed::law::scene::scene_write;
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "a byte is the low bits of the generator's state")]
 fn the_law_holds_for_drawings_made_from_bytes() {
     let mut renderer = Renderer::with_shared_fonts(diacraft_engine::measure::use_bundled_fonts());
     scene_write(&mut renderer, b"");

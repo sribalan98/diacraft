@@ -1,84 +1,76 @@
-//! Data graphics: the sixteen data graphic styles of DiaCraft's own, drawn as editable shapes beside the shapes whose data they show (`data_graphic.designs`,
-//! `data_graphic.apply`, `data_graphic.remove`, `data_graphic.list`; `docs/editing-commands.md`, "Data graphics"; the recipes are `docs/design/decorative-sets/0.2.6/MANIFEST.md`'s),
-//! and the data graphic definitions of the drawing drawn on shapes (`host`; `definition`), their Text styles (`callout`, `text_styles`), Progress bars (`progress`), the other data bars
-//! (`bar_styles`) and icon sets (`icon_set`, `own_sets`), held on the page in the reference application's saved form (`page`, `instance`). A shape has one data graphic, of either kind.
+//! Data graphics: the sixteen designs of DiaCraft's own, drawn as editable shapes beside the shapes whose data they show (`data_graphic.designs`,
+//! `data_graphic.apply`, `data_graphic.remove`, `data_graphic.list`; the recipes are `docs/design/decorative-sets/0.2.6/MANIFEST.md`'s), and the data
+//! graphic definitions of the drawing drawn on shapes. A shape has one data graphic, of either kind.
 //!
-//! * Our rule. Sixteen designs in the board order. **Five follow a field**: Estuary Gauge, Ink Reservoir, Tidal Orbit and Harbor Dial draw the number of a field between a
-//!   minimum and a maximum, and Sail Tag shows the text of a field. **The other eleven show the values of their boards**, as ordinary shapes a person may change, and read no field: no
-//!   threshold, order, count rule or rule for several fields is invented for them.
-//! * Our rule. A graphic is one group of the page's top level. The group's `User.DiaCraftDataGraphic` names the design; each member's `User.DiaCraftPart` names its part. Every
-//!   length of a member is a share of the group's, so a graphic resizes as a whole and every part stays editable.
-//! * Our rule. A graphic stands below the shape it shows, by formulas of that shape (`User.DiaCraftDataHost` names it), so it follows a move, a size, a turn and a group of it.
-//!   A graphic moved on its own stays where it is put; a move of it together with its shape is the shape's move.
-//! * `documented`, the data bar. A design that draws a number is empty at the minimum and full at the maximum, held between them:
-//!   `User.DataFraction` reads the field, `User.DataMin` and `User.DataMax`. The minimum is 0 and the maximum 100 of the field's unit unless given, which is 0% and 100% for a percentage.
-//!   A number with no value reads as 0, as a text field of it does.
-//! * Our rule. A shape has one graphic: a design applied again takes the place of the one it has. A graphic goes when its shape is deleted or cut and is copied with it.
-//! * The shape a design graphic shows is never written: no cell, no row, no text. A graphic of a definition writes its shape.
-//! * The owner's ruling of 2026-12-11. A design graphic, with every shape inside it, is on the page's `Data Graphic` layer, as the members of a definition are.
+//! The rules are in `docs/commands/data.md` "Data graphic designs" and the sections after it.
+//! A design graphic is one top-level group named by `User.DiaCraftDataGraphic` and its parts by `User.DiaCraftPart`, standing
+//! below its shape by formulas of it (`User.DiaCraftDataHost`); it never writes that shape, and a definition's graphic does. The
+//! definitions are `host` and `definition`, their styles `callout`, `text_styles`, `progress`, `bar_styles`, `icon_set` and `own_sets`, held on the
+//! page in the reference's saved form (`page`, `instance`).
 
-pub mod bar_styles;
-mod board;
-mod build;
-mod callout;
 pub mod catalog;
-mod colour;
-mod colour_text;
 pub mod data_fields;
 pub mod definition;
-mod host;
-mod icon_rule;
-mod icon_set;
-mod instance;
 pub mod legend;
 pub mod look;
-mod own_sets;
+
+mod apply_phases;
+pub(super) mod build;
+mod check;
+mod colour;
+mod colour_text;
+mod follows;
+mod host;
+mod icon_rule;
+mod instance;
 mod page;
 mod place;
-mod progress;
-mod recipes;
+mod removed;
 mod saved;
 mod settings;
-pub mod style_master;
-pub mod text_styles;
+mod styles;
 
 pub use build::UNITS_PER_INCH;
-pub(crate) use colour::theme_of_rgb;
 pub use colour::{offered_fill, open_fills, shown_fill};
-pub(crate) use host::{apply_definition, bring_definitions, carry_gap, definition_masters, holders, redraw};
+pub use follows::Follows;
 pub use own_sets::own_icon_page;
-pub(crate) use page::{has_graphic, is_member, keep_icon_numbers, only_members};
+pub use removed::Removed;
+pub use styles::{bar_styles, style_master, text_styles};
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-
 use self::build::{GAP, Graphic, Part, Share, Stand, group, member, stand_formulas, user_formula, user_number, user_text};
+use self::check::check_request;
 use super::decor::Ink;
 use super::read::Reader;
 use super::remap::sheet_refs;
 use super::shapedata::Kind;
-use super::shapes::{delete_shapes, page_stats, subtree_ids};
+use super::shapes::{delete_shapes, subtree_ids};
 use super::{Problem, fields, page_mut, require_page, units_per_inch, write_cells};
+pub(crate) use colour::theme_of_rgb;
 use diacraft_doc::{
     Cell, CellAddr, CellEdit, Document, FormulaSlot, MAX_SHAPES_PER_PAGE, Owner, Row, RowKey, SectionKey, Shape, ShapeRef, ShapeType, SheetRef, Value,
 };
 use diacraft_sort::SharedSort as _;
+pub(crate) use host::{apply_definition, bring_definitions, carry_gap, definition_masters, holders, redraw};
+pub(crate) use page::{has_graphic, is_member, keep_icon_numbers, only_members};
+use styles::{board, callout, icon_set, own_sets, progress, recipes};
 
 /// The `User` row of a graphic that names its design.
-pub const MARK_ROW: &str = "DiaCraftDataGraphic";
+pub(crate) const MARK_ROW: &str = "DiaCraftDataGraphic";
 /// The `User` row of a graphic that names the shape it shows, by a formula of that shape.
-pub const HOST_ROW: &str = "DiaCraftDataHost";
+const HOST_ROW: &str = "DiaCraftDataHost";
 /// The `User` row of a graphic that names the Shape Data row it follows.
-pub const FIELD_ROW: &str = "DiaCraftDataField";
+const FIELD_ROW: &str = "DiaCraftDataField";
 /// The `User` rows of the range of a graphic that follows a number, and the share of the range it draws.
-pub const MIN_ROW: &str = "DataMin";
-pub const MAX_ROW: &str = "DataMax";
-pub const SHARE_ROW: &str = "DataFraction";
+const MIN_ROW: &str = "DataMin";
+pub(crate) const MAX_ROW: &str = "DataMax";
+const SHARE_ROW: &str = "DataFraction";
 /// The `User` row of a member that says which part of the design it is.
 pub const PART_ROW: &str = "DiaCraftPart";
 /// The part that is the field of a design, with nothing drawn.
-pub const FIELD_PART: &str = "field";
+const FIELD_PART: &str = "field";
 /// The part of Sail Tag that holds the text.
 const TAG_PART: &str = "tag";
 /// The start of the name of the `User` row of a shape with a data graphic of a definition that works out the value of one of its items.
@@ -178,8 +170,6 @@ enum Linked {
     },
 }
 
-/// The parameters a design takes: a sample design takes none; one that follows text takes `field`; one that follows a number takes `field`, `min` and `max`.
-fn check_request(request: &Request<'_>) -> Result<(), Problem> {
 /// What a graphic of a page shows.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Info {
@@ -343,6 +333,7 @@ fn hosts(doc: &Document, page: u32, ids: &[u32], graphics: &[Found<'_>]) -> Resu
 }
 
 /// What the design follows of shape `id` at `at`, checked: the field is there, has a number where one is drawn, and the range is a range.
+#[expect(clippy::cast_precision_loss, reason = "type_number keeps only a whole number a double holds exactly")]
 fn linked(doc: &Document, at: &ShapeRef, id: u32, request: &Request<'_>) -> Result<Linked, Problem> {
     let (Some(follows), Some(named)) = (request.design.follows, request.field) else { return Ok(Linked::No) };
     let wanted = named.strip_prefix("Prop.").unwrap_or(named);
@@ -501,15 +492,8 @@ pub fn apply(doc: &mut Document, page: u32, request: &Request<'_>) -> Result<App
             hosts.iter().copied().filter(|id| named.get(*id).and_then(|at| doc.shape(at)).is_some_and(|s| page::has_graphic(doc, s))).collect();
         (plans, replaced.iter().map(|g| g.id).collect::<Vec<u32>>(), old_count, defined)
     };
-    // A graphic of a definition a shape had goes first: a shape has one data graphic.
-    if !defined.is_empty() {
-        host::strip(doc, page, &defined)?;
-        delete_shapes(doc, page, &old)?;
-        let named = super::scan::Named::of(doc, page, plans.iter().map(|p| p.0))?;
-        let reader = Reader::new(doc);
-        for (host, linked) in &plans {
-    super::settle::settle(doc, &before, page, &ids, &[])?;
-    // The text of a field is a field of the tag's text, which reads the shape's row and follows it.
+    let (base, applied) = apply_phases::place_graphics(doc, page, request, &plans, &old, old_count, &defined)?;
+    apply_phases::insert_tag_fields(doc, page, &plans, base)?;
     Ok(applied)
 }
 
@@ -539,6 +523,7 @@ pub fn remove(doc: &mut Document, page: u32, ids: &[u32]) -> Result<Removed, Pro
         (going, defined)
     };
     if !going.is_empty() {
+        crate::draw::protect::refuse_deleting_locked(doc, page, &going)?;
         delete_shapes(doc, page, &going)?;
     }
     let mut graphics = going;
@@ -777,12 +762,10 @@ pub(super) fn drop_followers<T>(doc: &Document, moved: &mut Vec<(u32, ShapeRef, 
     moved.retain(|(id, ..)| graphic_hosts.get(id).is_none_or(|host| !hosts_moved.contains(host)));
 }
 
-#[cfg(kani)]
-mod kani_proofs {
-}
-
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../unit-tests/crates/engine/src/draw/data_graphic/tests.rs"]
+mod tests;
 
-}
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/engine/src/draw/data_graphic/kani_proofs.rs"]
+mod kani_proofs;

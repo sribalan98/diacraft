@@ -1,3 +1,15 @@
+//! The key of a stream, and its length.
+
+use std::hash::{DefaultHasher, Hasher};
+
+use super::Sink;
+
+/// The key of a stream, and its length.
+pub(super) struct Hashing {
+    pub(super) a: DefaultHasher,
+    pub(super) b: DefaultHasher,
+    pub(super) len: u64,
+    pub(super) relative: bool,
 }
 
 impl Sink for Hashing {
@@ -11,4 +23,3 @@ impl Sink for Hashing {
         self.relative = true;
     }
 }
-

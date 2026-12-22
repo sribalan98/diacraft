@@ -9,8 +9,8 @@ use diacraft_engine::external::{self, External, Kind, Read};
 use diacraft_engine::{ClipboardOffer, EngineError, Received, Session};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, num, paste_step};
-use crate::external_paste::{Scratch, jpeg_header, png_bytes};
+use crate::draw::shapes::edit::{doc, num, paste_step};
+use crate::io::clipboard::external_paste::{Scratch, jpeg_header, png_bytes};
 use crate::{blank_session, run, snapshot};
 
 /// A rectangle at the top left, and a group of a rectangle and a label at the bottom right, on a drawing of 2 in by 1 in.
@@ -18,6 +18,7 @@ const DRAWING: &str = "<svg xmlns='http://www.w3.org/2000/svg' width='192' heigh
     <rect width='96' height='48' fill='#cc0000'/>\
     <g transform='translate(96 48)'><rect width='96' height='48' fill='#0000cc'/>\
     <text x='48' y='30' font-size='12' text-anchor='middle'>Label</text></g></svg>";
+
 pub(crate) fn read_of(kind: Kind, bytes: &[u8]) -> Arc<External> {
     match external::read(kind, bytes) {
         Ok(Read::Content(external)) => Arc::from(external),
@@ -95,8 +96,9 @@ fn with_no_place_it_goes_to_the_middle_and_each_paste_of_the_same_content_steps_
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's three pastes are exact in f64")]
 fn content_pasted_at_a_place_is_stepped_on_from_it() {
-    // As a copy of DiaCraft's (census): the next paste of the same content with no place goes a step from where the one before put it.
+    // As a copy of DiaCraft's: the next paste of the same content with no place goes a step from where the one before put it.
     let mut s = blank_session();
     let step = paste_step(doc(&s), 1);
     let jpeg = read_of(Kind::Jpeg, &jpeg_header(96, 96));
@@ -134,6 +136,7 @@ fn text_becomes_a_text_box_that_holds_its_lines() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's three pictures are exact in f64")]
 fn the_pictures_of_a_list_of_files_come_a_step_apart_in_one_undo_step() {
     let scratch = Scratch::new("paste-command");
     for name in ["a.png", "b.png", "c.png"] {
@@ -231,7 +234,6 @@ fn what_another_program_puts_there_leaves_the_sessions_own_copy_but_not_its_clai
     assert_eq!(made.len(), 1, "the shapes copied are the session's still");
     assert_eq!(doc(&s).page(1).unwrap().shapes.len(), 2);
 }
-
 
 #[test]
 fn an_svg_goes_on_the_page_as_editable_shapes_at_its_size_on_paper_whatever_the_drawing_scale() {

@@ -1,5 +1,5 @@
 //! Snap strength: the six pulls of the Snap & Glue dialog's Advanced tab, in screen pixels, are the document's settings. A kind of target
-//! pulls a shape only within its strength at the zoom of the query, and the grid and the ruler no longer pull from any distance.
+//! pulls a shape only within its strength at the zoom of the query, and the grid and the ruler pull only within theirs too.
 //!
 //! Distances are chosen well away from the boundary of a pull, so that no test rests on the rounding of a pixel. The grid's lines at 96 screen points to an inch are a
 //! quarter inch apart (`snap_commands.rs`).
@@ -26,6 +26,7 @@ const STRENGTHS: [(&str, u64); 6] = [
 
 /// One screen pixel at 96 points to an inch, in inches.
 const PX: f64 = 1.0 / 96.0;
+
 /// A scratch folder under `TMPDIR`, removed on drop.
 struct Dir(PathBuf);
 
@@ -417,14 +418,15 @@ fn stretched_right(s: &mut Session, ids: &[u32], right: f64) -> f64 {
 
 /// A resize of several shapes snaps its moved side by the strengths as a resize of one shape does (`snap_resize_set` and `snap_resize_ext` are
 /// one function for a box square to the page): the grid pulls the side within its strength and leaves it where it was put past it, and the reach follows `strength_grid`.
-/// It holds the merge of into: before a change the grid pulled from any distance.
+/// The grid pulls only within its strength.
 #[test]
 fn a_set_resize_pulls_its_moved_side_within_the_grids_strength_as_a_resize_of_one_shape_does() {
     let mut s = alone(&["grid"]);
     // The distances below are to the lines of a page in decimal inches, 0.2 inch apart at 100% (a new drawing is in fractional inches).
     run(&mut s, "page.units", json!({"units": "IN"}));
     // Two rectangles of 1.5 by 1 put down with no snap: their joint box is 1.25 to 5.75 across and 1.5 to 3.5 up.
-    let (a, b) = (crate::edit::drop_shape(&mut s, "rectangle", 2.0, 2.0), crate::edit::drop_shape(&mut s, "rectangle", 5.0, 3.0));
+    let (a, b) =
+        (crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 2.0, 2.0), crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 5.0, 3.0));
     let (set, one) = (vec![a, b], vec![b]);
     for (what, ids) in [("the set", &set), ("one shape", &one)] {
         let landed = stretched_right(&mut s, ids, 7.04);
@@ -577,7 +579,6 @@ fn data_of_another_version_refuses_a_change_of_strength_in_words() {
     assert!(matches!(err, EngineError::Failed { .. }) && err.to_string().contains("DiaCraft data is of a version"), "{err}");
     assert_eq!(snapshot(&s).document, before.document, "nothing changed");
 }
-
 
 /// A rectangle from (3, 6) to (3.5, 6.5), the shape.
 fn rectangle(s: &mut Session) {

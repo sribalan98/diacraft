@@ -20,6 +20,7 @@ pub(crate) const H: f64 = 0.05;
 
 /// A line of the gallery: from, to, weight in points, whether the diamond is at its begin and at its end, and the size class.
 type GalleryLine = ((f64, f64), (f64, f64), f64, bool, bool, i64);
+
 /// A horizontal line 3 inches long from (0.5, `y`) to (3.5, `y`), weight `weight`, a flat cap, with `number` at the end at size class `size`.
 fn ended(id: u32, y: f64, weight: f64, number: i64, size: i64) -> ShapeBuilder {
     geometry_of(shape_at(id, 0.5, y, 3.0, 0.0), vec![("MoveTo", vec![("X", 0.0), ("Y", 0.0)]), ("LineTo", vec![("X", 3.0), ("Y", 0.0)])])
@@ -668,7 +669,6 @@ fn a_custom_end_whose_master_has_no_size_or_whose_weight_is_huge_or_no_number_is
     }
     assert!(works.iter().all(|w| *w < 1_000), "{works:?}");
 }
-
 
 /// The diamond on lines of several weights and size classes, at the end and at both ends, and a fan of lines at other angles: the page to look at (`DIACRAFT_CUSTOM_ENDS_GALLERY=/absolute/path.png`
 /// writes it as a picture).

@@ -1,6 +1,4 @@
-//! Kani proofs of group K3 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
-//!
-//! The budget a picture spends, `Budget`, proved by induction. The base: a new budget starts at every cap with no cap reached. The step:
+//! Kani proofs of the budget a picture spends, `Budget`, by induction. The base: a new budget starts at every cap with no cap reached. The step:
 //! from **any** state in which no counter is above its cap and **any** reached cap (or none), one call of any of its methods with **any**
 //! count keeps every counter at or below its cap, never makes one grow, and keeps a cap already reached as the first one. So no sequence
 //! of calls, however long, grants more than a cap. Beside the induction, the exact law of each call: a take grants exactly when what is

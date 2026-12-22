@@ -15,7 +15,7 @@ use diacraft_testkit::package::{MasterSpec, PageSpec, Pkg, VsdxBuilder, cell, sh
 use diacraft_vsdx::{Kind, Limits, OriginalBytes, Variant, WriteOptions, Written, compare_content, holds, holds_of, read, write_with};
 
 use crate::read_ok;
-use crate::round_trip::{check, flat, seed, zipped};
+use crate::write::patch::round_trip::{check, flat, seed, zipped};
 
 const NOW: i64 = 1_700_000_000;
 const VBA_REL: &str = "http://schemas.microsoft.com/office/2006/relationships/vbaProject";

@@ -14,10 +14,10 @@ use diacraft_doc::{Document, Owner, ShapeRef, SheetRef};
 use diacraft_text::Laid;
 use kurbo::Affine;
 
-use crate::canvas::Canvas;
-use crate::frame::{Flips, Frame, local_transform};
-use crate::layers::{LayerTable, members_of};
-use crate::read::{Cx, eval_ctx, sheet_of};
+use crate::cells::layers::{LayerTable, members_of};
+use crate::cells::read::{Cx, eval_ctx, sheet_of};
+use crate::frames::frame::{Flips, Frame, local_transform};
+use crate::painting::canvas::Canvas;
 use crate::{PageId, Rendered, Renderer, SkipKind, View};
 
 /// A shape's text, laid out as a frame lays it out, and where its block stands.
@@ -128,7 +128,7 @@ impl Renderer {
             let empty = || Canvas::new(w, h, view.to_px);
             let mut canvas = empty();
             let mut rear = None;
-            let split = crate::frame::TextSplit { shape: &text.shape, rear: &mut rear, empty: &empty };
+            let split = crate::frames::frame::TextSplit { shape: &text.shape, rear: &mut rear, empty: &empty };
             let skips = self.walk_started(doc, page, &mut canvas, started, Some(split));
             let picture = |rgba_premul, skipped| Rendered { rgba_premul, width: view.width, height: view.height, skipped };
             if skips.has(SkipKind::Cancelled) {

@@ -7,6 +7,12 @@ use diacraft_units::Unit;
 
 use crate::{bin, n, neg, ok, within};
 
+const TABLE: &str = include_str!("print.tsv");
+
+fn rows_for(case: &str) -> Vec<diacraft_testkit_base::tsv::Row> {
+    diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect()
+}
+
 /// The text `print` gives for `src`, which must parse.
 fn printed(src: &str) -> String {
     print(&ok(src))
@@ -25,55 +31,9 @@ fn round(src: &str) -> String {
 
 #[test]
 fn simple_forms_print_in_a_fixed_shape() {
-    for (src, text) in [
-        ("1+2", "1 + 2"),
-        ("=1+2", "1 + 2"),
-        ("  Width*2  ", "Width * 2"),
-        ("IF(a>1,2,3)", "IF(a > 1, 2, 3)"),
-        ("F(1,,3)", "F(1, , 3)"),
-        ("F()", "F()"),
-        ("BOUND(,0,FALSE,1,2)", "BOUND(, 0, FALSE, 1, 2)"),
-        ("true", "TRUE"),
-        ("\"a\"\"b\"", "\"a\"\"b\""),
-        ("#ff8000", "#FF8000"),
-        ("5 GT 2", "5 _GT_ 2"),
-        ("5 _GT_ 2", "5 _GT_ 2"),
-        ("a<>b", "a <> b"),
-        ("-x", "-x"),
-        ("- - x", "--x"),
-        ("40%", "40%"),
-        ("Sheet.12!PinX", "Sheet.12!PinX"),
-        ("Pages[Site-2]!Sheet.9!EndY", "Pages[Site-2]!Sheet.9!EndY"),
-        ("'Left-Door'!Width", "'Left-Door'!Width"),
-        ("'O''Brien'!Width", "'O''Brien'!Width"),
-        ("LISTSHEETREF(2)!Width", "LISTSHEETREF(2)!Width"),
-        ("Sheet.5!SheetRef()", "Sheet.5!SheetRef()"),
-        ("Char.Size[2]", "Char.Size[2]"),
-        ("REF()", "REF()"),
-        // Changed from `"12.5 USD"`: no blank before the code, as `V` holds a currency. A reader takes either.
-        ("12.5USD", "12.5USD"),
-        ("1 in", "1 IN"),
-        ("3IN^2", "3 IN^2"),
-        ("3[cm,d]", "3[CM,D]"),
-        ("8FT 4IN", "8 FT 4 IN"),
-        ("10°15'30\"", "10°15'30\""),
-        ("10°", "10°"),
-        ("10°15'", "10°15'"),
-        ("2C4", "2C4"),
-        ("3P6", "3P6"),
-        ("5 1/2", "5.5"),
-        ("1.5E3", "1500"),
-        (".5", "0.5"),
-        // A number is written in full from 1e-5 up to under 1e16, and with an exponent beyond, where the digits would run on.
-        ("1e-4", "0.0001"),
-        ("0.00001", "0.00001"),
-        ("1e-7", "1e-7"),
-        ("1e15", "1000000000000000"),
-        ("1e16", "1e16"),
-        ("1.5e300", "1.5e300"),
-        ("123456789012345678", "1.2345678901234568e17"),
-        ("USE({4E6E1E0E-1B4F-4D5B-9A8B-0123456789AB})", "USE({4E6E1E0E-1B4F-4D5B-9A8B-0123456789AB})"),
-    ] {
+    for row in rows_for("simple_forms_print_in_a_fixed_shape") {
+        let src = row.get("src");
+        let text = row.get("text");
         assert_eq!(printed(src), text, "{src:?}");
         round(src);
     }
@@ -81,59 +41,9 @@ fn simple_forms_print_in_a_fixed_shape() {
 
 #[test]
 fn brackets_appear_where_the_ranks_need_them_and_not_elsewhere() {
-    for (src, text) in [
-        // The inner operator ranks lower than the outer one: brackets.
-        ("(1+2)*3", "(1 + 2) * 3"),
-        ("1+2*3", "1 + 2 * 3"),
-        ("(1+2)^2", "(1 + 2) ^ 2"),
-        ("(1&2)=3", "1 & 2 = 3"),
-        ("1&(2=3)", "1 & (2 = 3)"),
-        // Equal ranks run from the left: the right operand of one rank needs brackets, the left does not.
-        ("1-2-3", "1 - 2 - 3"),
-        ("1-(2-3)", "1 - (2 - 3)"),
-        ("2^3^2", "2 ^ 3 ^ 2"),
-        ("2^(3^2)", "2 ^ (3 ^ 2)"),
-        ("1/(2/3)", "1 / (2 / 3)"),
-        ("(1<2)<3", "1 < 2 < 3"),
-        ("1<(2<3)", "1 < (2 < 3)"),
-        // The sign applies to the base of a power: `-4^2` is (-4)^2 and needs none, `-(4^2)` needs them.
-        ("-4^2", "-4 ^ 2"),
-        ("(-4)^2", "-4 ^ 2"),
-        ("-(4^2)", "-(4 ^ 2)"),
-        ("2^-1", "2 ^ -1"),
-        ("2^(-1)", "2 ^ -1"),
-        ("-(1+2)", "-(1 + 2)"),
-        ("-x*3", "-x * 3"),
-        ("-(x*3)", "-(x * 3)"),
-        ("1--2", "1 - -2"),
-        ("1-(-2)", "1 - -2"),
-        // A percent takes an atom, and a sign is above it.
-        ("(1+2)%", "(1 + 2)%"),
-        ("(-3)%", "(-3)%"),
-        ("-3%", "-3%"),
-        ("-(3%)", "-3%"),
-        ("200%%", "200%%"),
-        ("2^50%", "2 ^ 50%"),
-        ("(2^50)%", "(2 ^ 50)%"),
-        ("Width%", "Width%"),
-        ("F(1)%", "F(1)%"),
-        // The operator `^` on a unit-bearing literal is printed with its blanks, which is how it reads apart from the literal's own
-        // power (a power straight after the unit). No bracket is added: it would be one more level of nesting than the text had.
-        ("(3 in)^2", "3 IN ^ 2"),
-        ("3 IN^2", "3 IN^2"),
-        ("(3 in)^x", "3 IN ^ x"),
-        ("(3 IN^2)^2", "3 IN^2 ^ 2"),
-        ("2 cm^1.5", "2 CM ^ 1.5"),
-        ("3 IN^1.", "3 IN ^ 1"),
-        ("3 IN^1e2", "3 IN ^ 100"),
-        ("3 DATE^2", "3 DATE^2"),
-        ("3 IN^-2E+2", "3 IN ^ -200"),
-        ("2^3 in", "2 ^ 3 IN"),
-        // Brackets around an operand that needs none are dropped.
-        ("((1))", "1"),
-        ("(((a)))+(b)", "a + b"),
-        ("F((1+2))", "F(1 + 2)"),
-    ] {
+    for row in rows_for("brackets_appear_where_the_ranks_need_them_and_not_elsewhere") {
+        let src = row.get("src");
+        let text = row.get("text");
         assert_eq!(printed(src), text, "{src:?}");
         round(src);
     }
@@ -143,19 +53,9 @@ fn brackets_appear_where_the_ranks_need_them_and_not_elsewhere() {
 fn a_name_that_would_read_as_something_else_is_quoted() {
     // The words, a name with a character outside letters, digits and underscores, an empty name, one starting with a digit.
     let single = |name: &str| Expr::Ref(Box::new(CellRef { qualifiers: vec![], path: vec![Segment::new(name)] }));
-    for (name, text) in [
-        ("TRUE", "'TRUE'"),
-        ("false", "'false'"),
-        ("Width", "Width"),
-        ("TRUEX", "TRUEX"),
-        ("Left-Door", "'Left-Door'"),
-        ("O'Brien", "'O''Brien'"),
-        ("", "''"),
-        ("1abc", "'1abc'"),
-        ("a b", "'a b'"),
-        ("_x1", "_x1"),
-        ("é", "é"),
-    ] {
+    for row in rows_for("a_name_that_would_read_as_something_else_is_quoted") {
+        let name = row.get("src");
+        let text = row.get("text");
         let tree = single(name);
         assert_eq!(print(&tree), text, "{name:?}");
         // The empty name does not read back: `''` is an error (a quoted name is not empty). Everything else does.

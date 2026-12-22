@@ -1,3 +1,8 @@
+//! A parsed topic.
+
+use crate::header::Header;
+
+use super::{Block, Span, Target};
 
 /// A parsed topic.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,4 +53,3 @@ impl Topic {
         self.doc.blocks.iter().filter_map(|b| if let Block::Heading { anchor, .. } = b { Some(anchor.as_str()) } else { None }).collect()
     }
 }
-

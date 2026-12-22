@@ -3,24 +3,27 @@
 //!
 //! **Units.** A card is drawn on a nominal card of [`NOMINAL`] units; one unit of a card is the smaller of its width over the nominal width and its height over the nominal height (the user
 //! cell `User.DiaCraftOrgUnit`), so a stripe of 4 units or a slot of 18 keeps its proportion when the card is resized. Reed Post's tall card has a nominal card of its own ([`TALL`]).
-//! The specifications give no cells for a chart's style, so every rule here is ours (`docs/editing-commands.md`, "Org chart style families").
+//! The specifications give no cells for a chart's style, so every rule here is ours (`docs/commands/diagrams.md`, "Org chart style families").
+
+mod slot_kind;
+
+pub(crate) use slot_kind::SlotKind;
 
 use crate::draw::decor::Ink;
 
 /// The nominal card of every family but a tall one: its width and height in units.
-pub const NOMINAL: (f64, f64) = (84.0, 34.0);
+pub(crate) const NOMINAL: (f64, f64) = (84.0, 34.0);
 
 /// The nominal card of a tall family: four wide to five high.
-pub const TALL: (f64, f64) = (34.0, 42.5);
+pub(crate) const TALL: (f64, f64) = (34.0, 42.5);
 
 /// The most a family makes a card's name and title, in inches of paper: the recipe's "11 px live name/role text" at 96 px to the inch, 8.25 points. A card is never given larger words
 /// for being larger than the nominal card.
-pub const TEXT_MOST: f64 = 11.0 / 96.0;
+pub(crate) const TEXT_MOST: f64 = 11.0 / 96.0;
 
 /// The least a family fits the words down to where they do not stand whole in the card's text block, in inches of paper (5 points), and the steps between the two (a quarter point each).
-pub const TEXT_LEAST: f64 = 5.0 / 72.0;
-pub const TEXT_STEPS: u32 = 13;
-
+pub(crate) const TEXT_LEAST: f64 = 5.0 / 72.0;
+pub(crate) const TEXT_STEPS: u32 = 13;
 
 const LEFT: At = At::units(0.0);
 const WIDE: At = At::new(1.0, 0.0, 0.0);
@@ -30,6 +33,7 @@ const MIDDLE: At = At::new(0.0, 0.5, 0.0);
 /// The padding of a card's words, in units.
 const PAD: f64 = 8.0;
 
+pub(crate) static TIDE_LEDGER: Family = Family {
     id: "tide-ledger",
     name: "Tide Ledger",
     row: 1,
@@ -49,7 +53,7 @@ const PAD: f64 = 8.0;
     backing: None,
 };
 
-pub static SHELL_LOCKET: Family = Family {
+pub(crate) static SHELL_LOCKET: Family = Family {
     id: "shell-locket",
     name: "Shell Locket",
     row: 1,
@@ -66,7 +70,7 @@ pub static SHELL_LOCKET: Family = Family {
     backing: None,
 };
 
-pub static REED_POST: Family = Family {
+pub(crate) static REED_POST: Family = Family {
     id: "reed-post",
     name: "Reed Post",
     row: 1,
@@ -87,7 +91,7 @@ pub static REED_POST: Family = Family {
     backing: None,
 };
 
-pub static FOLIO_STACK: Family = Family {
+pub(crate) static FOLIO_STACK: Family = Family {
     id: "folio-stack",
     name: "Folio Stack",
     row: 1,
@@ -104,7 +108,7 @@ pub static FOLIO_STACK: Family = Family {
     backing: Some(Backing { ink: Ink::Rust, x: 4.0, y: -4.0 }),
 };
 
-pub static HARBOR_CAPS: Family = Family {
+pub(crate) static HARBOR_CAPS: Family = Family {
     id: "harbor-caps",
     name: "Harbor Caps",
     row: 2,
@@ -121,7 +125,7 @@ pub static HARBOR_CAPS: Family = Family {
     backing: None,
 };
 
-pub static PEBBLE_LEDGE: Family = Family {
+pub(crate) static PEBBLE_LEDGE: Family = Family {
     id: "pebble-ledge",
     name: "Pebble Ledge",
     row: 2,
@@ -141,7 +145,7 @@ pub static PEBBLE_LEDGE: Family = Family {
     backing: None,
 };
 
-pub static KELP_CLIP: Family = Family {
+pub(crate) static KELP_CLIP: Family = Family {
     id: "kelp-clip",
     name: "Kelp Clip",
     row: 2,
@@ -158,7 +162,7 @@ pub static KELP_CLIP: Family = Family {
     backing: None,
 };
 
-pub static INK_LANTERN: Family = Family {
+pub(crate) static INK_LANTERN: Family = Family {
     id: "ink-lantern",
     name: "Ink Lantern",
     row: 2,
@@ -175,7 +179,7 @@ pub static INK_LANTERN: Family = Family {
     backing: None,
 };
 
-pub static ESTUARY_PAIR: Family = Family {
+pub(crate) static ESTUARY_PAIR: Family = Family {
     id: "estuary-pair",
     name: "Estuary Pair",
     row: 3,
@@ -195,7 +199,7 @@ pub static ESTUARY_PAIR: Family = Family {
     backing: None,
 };
 
-pub static WEATHERED_SAIL: Family = Family {
+pub(crate) static WEATHERED_SAIL: Family = Family {
     id: "weathered-sail",
     name: "Weathered Sail",
     row: 3,
@@ -212,7 +216,7 @@ pub static WEATHERED_SAIL: Family = Family {
     backing: None,
 };
 
-pub static QUAY_BADGE: Family = Family {
+pub(crate) static QUAY_BADGE: Family = Family {
     id: "quay-badge",
     name: "Quay Badge",
     row: 3,
@@ -229,7 +233,7 @@ pub static QUAY_BADGE: Family = Family {
     backing: None,
 };
 
-pub static SALT_PILLAR: Family = Family {
+pub(crate) static SALT_PILLAR: Family = Family {
     id: "salt-pillar",
     name: "Salt Pillar",
     row: 3,
@@ -262,7 +266,7 @@ pub static SALT_PILLAR: Family = Family {
 };
 
 /// The twelve families, in board order.
-pub static FAMILIES: [&Family; 12] = [
+pub(crate) static FAMILIES: [&Family; 12] = [
     &TIDE_LEDGER,
     &SHELL_LOCKET,
     &REED_POST,
@@ -305,24 +309,22 @@ pub enum Silhouette {
 
 /// The way the colour bands of a card run: across it from the left, or down it from the top.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Bands {
+pub(crate) enum Bands {
     Across,
     Down,
 }
 
 /// A colour stop of a banded fill, at a share of the card's extent along the bands plus a number of units. Two stops at one place make a hard edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Stop {
+pub(crate) struct Stop {
     pub ink: Ink,
     pub share: f64,
     pub units: f64,
 }
 
-}
-
 /// The inside of a card.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum CardFill {
+pub(crate) enum CardFill {
     Solid(Ink),
     Banded(Bands, &'static [Stop]),
 }
@@ -334,19 +336,11 @@ pub struct Line {
     pub units: f64,
 }
 
-pub enum SlotKind {
-    Disk,
-    Square,
-    Diamond,
-}
-
-impl SlotKind {
-    pub fn word(self) -> &'static str {
 /// A portrait slot: where its middle stands, half its size, whether it is a filled disk (a ring of the shape's line as wide as the disk's radius) or an empty outline, and the side of the
 /// square a picture is fitted in, its proportions kept.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Slot {
-    pub kind: SlotKind,
+    pub(crate) kind: SlotKind,
     pub filled: bool,
     pub x: At,
     pub y: At,
@@ -395,7 +389,7 @@ pub struct Family {
     /// Whether the card is made taller than wide.
     pub tall: bool,
     pub silhouette: Silhouette,
-    pub fill: CardFill,
+    pub(crate) fill: CardFill,
     /// The shape's line; `None` for no line at all.
     pub line: Option<Line>,
     /// Whether the card's own outline is drawn (the slot and the tick use the line whether it is or not).
@@ -405,6 +399,7 @@ pub struct Family {
     pub words: Words,
     pub backing: Option<Backing>,
 }
+
 impl At {
     pub const fn new(width: f64, height: f64, units: f64) -> At {
         At { width, height, units, round: 0.0 }
@@ -430,6 +425,8 @@ impl At {
 
 const fn stop(ink: Ink, share: f64, units: f64) -> Stop {
     Stop { ink, share, units }
+}
+
 const fn words(left: At, right: At, centred: bool, ink: Ink) -> Words {
     Words { left, right, bottom: LEFT, top_inset: 0.0, centred, ink }
 }
@@ -438,12 +435,11 @@ const fn from_right(units: f64) -> At {
     WIDE.minus(At::units(units))
 }
 
-pub static TIDE_LEDGER: Family = Family {
 /// The family of the id `id`.
-pub fn family(id: &str) -> Option<&'static Family> {
+pub(crate) fn family(id: &str) -> Option<&'static Family> {
     FAMILIES.iter().copied().find(|f| f.id == id)
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/orgchart/families/tests.rs"]
+mod tests;

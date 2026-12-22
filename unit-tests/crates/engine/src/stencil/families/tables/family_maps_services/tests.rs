@@ -1,11 +1,11 @@
 //! The building services, plant and security stencils against their specifications, through the commands a person's program runs: each spec's V1 (the masters, in
 //! order, by id and name) and V2 (the scale), the units, every master's M20 vectors ([`vectors`], read from the vectors' sentences alone), the menu rows, the ports
 //! The ducts (to 3) and the corner letters.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod vectors;
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use diacraft_doc::{CellAddr, Owner, Resolver, SheetRef};
 use serde_json::{Value, json};
@@ -15,39 +15,30 @@ use crate::Session;
 use crate::stencil::flowchart::b01_tests::{layers, menu, number, run};
 use crate::stencil::{Units, find_master};
 
+const TABLE: &str = include_str!("tests.tsv");
+
 /// The sixteen stencils and their titles (each spec's R8).
-const STENCILS: [(&str, &str); 16] = [
-    ("hvac-ductwork", "HVAC Ductwork"),
-    ("hvac-equipment", "HVAC Equipment"),
-    ("registers-grills-diffusers", "Registers Grills and Diffusers"),
-    ("hvac-controls", "HVAC Controls"),
-    ("hvac-controls-equipment", "HVAC Controls Equipment"),
-    ("plumbing", "Plumbing"),
-    ("pipes-1", "Pipes and Valves - Pipes 1"),
-    ("pipes-2", "Pipes and Valves - Pipes 2"),
-    ("valves-1", "Pipes and Valves - Valves 1"),
-    ("valves-2", "Pipes and Valves - Valves 2"),
-    ("shop-floor-machines", "Shop Floor - Machines and Equipment"),
-    ("warehouse-shipping", "Warehouse - Shipping and Receiving"),
-    ("shop-floor-storage", "Shop Floor - Storage and Distribution"),
-    ("alarm-access-control", "Alarm and Access Control"),
-    ("initiation-annunciation", "Initiation and Annunciation"),
-    ("video-surveillance", "Video Surveillance"),
-];
+static STENCILS: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("stencils", 16).iter().map(|row| (leak(row.get("stencil")), leak(row.get("title")))).collect());
 
 /// What DiaCraft does not do as a vector says, each by name: the master and the thing that differs, with the reason. A gap that closes fails the test until it is taken off.
-const GAPS: [(&str, &str); 3] = [
-    // Right-Angle, Straight and Curved Connector and Reset Connector are the window's connector rows: the spec's line holds no Actions row for them, so `shape.actions` lists none.
-    ("hvac-ductwork.flexible-duct", "menu"),
-    ("video-surveillance.wire-connecter", "menu"),
-    // The Power connection is 7.07 mm end to end on the blank page and 108.55 mm on the control-logic page, both at 1:1: no scale explains it; the blank page's is built.
-    ("hvac-controls.power-connection", "metric template page"),
-];
+static GAPS: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("gaps", 3).iter().map(|row| (leak(row.get("master")), leak(row.get("what")))).collect());
 
 /// The one-dimensional masters whose size follows a rule of their own and drop with a line or a `Height` that is not the declared size, each as
 /// a share of it: the Fan blades is a line of no length, and the Power connection is 7.07 mm falling at 45 degrees, so its `Height` is the fall.
 const OWN_RULE: [(&str, (f64, f64)); 2] =
     [("hvac-equipment.fan-blades", (0.0, 1.0)), ("hvac-controls.power-connection", (1.0, -7.07 * std::f64::consts::FRAC_1_SQRT_2 / 5.0))];
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 /// `declared`, the length and `Height` of `id`, as a drop of it makes them.
 fn as_dropped(id: &str, declared: (f64, f64)) -> (f64, f64) {
@@ -173,11 +164,12 @@ fn sentence(names: &[String]) -> String {
 
 #[test]
 fn the_sixteen_stencils_are_closed_in_a_new_drawing_and_stand_in_building_plan() {
+    assert_eq!(STENCILS.len(), 16);
     let mut s = Session::new();
     run(&mut s, "file.new", json!({"units": "metric"}));
     let answer = run(&mut s, "stencil.list", json!({}));
     let available = answer["available"].as_array().unwrap();
-    for (id, title) in STENCILS {
+    for (id, title) in STENCILS.iter().copied() {
         assert!(!answer["stencils"].as_array().unwrap().iter().any(|e| e["id"] == id), "{id}: closed in a new drawing");
         let found = available.iter().find(|e| e["id"] == id).unwrap_or_else(|| panic!("{id} is not available"));
         assert_eq!(found["name"], title, "{id}");
@@ -193,26 +185,8 @@ fn v1_each_stencil_lists_its_specs_masters_in_order_and_each_drops_by_its_name()
         want.entry(v.stencil).or_default().push(v.id);
     }
     // The counts of each spec's R1 (masters in the reference's file, none hidden).
-    let counts: BTreeMap<&str, usize> = [
-        ("hvac-ductwork", 20),
-        ("hvac-equipment", 19),
-        ("registers-grills-diffusers", 6),
-        ("hvac-controls", 24),
-        ("hvac-controls-equipment", 32),
-        ("plumbing", 22),
-        ("pipes-1", 42),
-        ("pipes-2", 28),
-        ("valves-1", 21),
-        ("valves-2", 17),
-        ("shop-floor-machines", 25),
-        ("warehouse-shipping", 19),
-        ("shop-floor-storage", 27),
-        ("alarm-access-control", 15),
-        ("initiation-annunciation", 9),
-        ("video-surveillance", 20),
-    ]
-    .into_iter()
-    .collect();
+    let count_rows = rows("counts", 16);
+    let counts: BTreeMap<&str, usize> = count_rows.iter().map(|row| (row.get("stencil"), usize::try_from(row.i64("count")).unwrap())).collect();
     assert_eq!(counts.values().sum::<usize>(), 346);
     let mut wrong = Vec::new();
     for (stencil, ids) in &want {
@@ -417,6 +391,7 @@ fn permutations(names: &[String]) -> Vec<Vec<String>> {
 
 #[test]
 fn each_master_drops_as_its_m20_vectors_say() {
+    assert_eq!(GAPS.len(), 3);
     let mut wrong = Vec::new();
     let mut tested: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     let mut named = Vec::new();
@@ -430,7 +405,7 @@ fn each_master_drops_as_its_m20_vectors_say() {
         wrong.extend(found);
     }
     println!("vectors per stencil (masters, masters that agree): {tested:?}");
-    for (id, what) in GAPS {
+    for (id, what) in GAPS.iter() {
         assert!(named.iter().any(|line| line.starts_with(&format!("{id} {what}:"))), "{id}: its {what} now agree; take the gap off the list");
     }
     assert!(wrong.is_empty(), "{} differences\n{}", wrong.len(), wrong.join("\n"));
@@ -445,7 +420,7 @@ fn undo_steps(s: &mut Session) -> usize {
 fn each_menu_row_with_an_effect_runs_through_shape_run_action_in_one_undo_step() {
     let mut wrong = Vec::new();
     let mut ran = 0usize;
-    for spec in crate::stencil::all_masters().filter(|m| super::owns(m.id)) {
+    for spec in crate::stencil::all_masters().filter(|m| super::fixtures::owns(m.id)) {
         let Some(catalog) = spec.catalog() else { continue };
         let stencil = spec.id.split('.').next().unwrap();
         for row in catalog.actions.iter().filter(|a| a.does.is_some()) {
@@ -585,10 +560,10 @@ fn the_ducts_that_arrive_read_the_points_of_each_duct_of_the_page_once() {
     let ids: Vec<u32> = (0..6).map(|k| drop_at(&mut s, "hvac-ductwork", "hvac-ductwork.straight-duct", 100.0 + 60.0 * f64::from(k), 100.0)).collect();
     let mut doc = s.document().unwrap().clone();
     let before = doc.clone();
-    crate::draw::POINT_READS.with(|c| c.set(0));
+    crate::tally::draw::reset();
     crate::stencil::hooks::ducts_arrive(&mut doc, 1, &ids[..2]).unwrap();
     assert_eq!(doc, before, "the ducts are far apart and none joins");
-    let reads = crate::draw::POINT_READS.with(std::cell::Cell::get);
+    let reads = crate::tally::draw::points_read();
     assert!(reads <= ids.len(), "{reads} reads of the points of {} ducts", ids.len());
 }
 
@@ -710,7 +685,7 @@ fn a_width_typed_into_a_ducts_shape_data_sizes_the_duct_and_the_row_keeps_follow
 /// Representative masters of each stencil: two of its first masters and its first one-dimensional master, if it has one.
 fn representatives() -> Vec<(&'static str, &'static str)> {
     let mut out: Vec<(&'static str, &'static str)> = Vec::new();
-    for (stencil, _) in STENCILS {
+    for (stencil, _) in STENCILS.iter().copied() {
         let ids: Vec<&'static str> = VECTORS.iter().filter(|v| v.stencil == stencil).map(|v| v.id).collect();
         out.extend(ids.iter().take(2).map(|id| (stencil, *id)));
         if let Some(line) = ids.iter().skip(2).find(|id| find_master(id).is_some_and(|m| m.is_fixed_1d())) {

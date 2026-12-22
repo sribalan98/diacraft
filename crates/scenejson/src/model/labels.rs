@@ -3,7 +3,7 @@ use super::cells::formula;
 use crate::{
     ImportError,
     geom::{PageTransform, Point, source_point},
-    scene::Scene,
+    scene::{Element, Scene},
     work::Budget,
 };
 use diacraft_doc::Shape;
@@ -82,7 +82,8 @@ pub(super) fn apply(scene: &Scene, shapes: &mut [Shape], plan: LabelPlan, place:
         let target = scene.elements.get(owner).ok_or_else(ImportError::malformed)?;
         let p = place.map(Point { x: e.x + e.width * 0.5, y: e.y + e.height * 0.5 })?;
         let id = shapes.get(*positions.get(&owner).ok_or_else(ImportError::malformed)?).ok_or_else(ImportError::malformed)?.id;
-        let point = if super::connectors::is_linear(target) {
+        let Some(point) = label_point(target, e, id, place, b)? else {
+            continue;
         };
         let shape = shapes.get_mut(*positions.get(&label).ok_or_else(ImportError::malformed)?).ok_or_else(ImportError::malformed)?;
         let sheet = Arc::make_mut(&mut shape.sheet);
@@ -91,6 +92,11 @@ pub(super) fn apply(scene: &Scene, shapes: &mut [Shape], plan: LabelPlan, place:
         b.note("label_approximated", &e.id)?;
     }
     Ok(())
+}
+
+fn label_point(target: &Element, e: &Element, id: u32, place: &PageTransform, b: &mut Budget<'_>) -> Result<Option<String>, ImportError> {
+    let p = place.map(Point { x: e.x + e.width * 0.5, y: e.y + e.height * 0.5 })?;
+    if super::connectors::is_linear(target) {
         let mut points = Vec::new();
         b.charge(1, u64::try_from(target.points.len()).map_err(|_| ImportError::limit())?.saturating_mul(32))?;
         for v in &target.points {
@@ -105,7 +111,7 @@ pub(super) fn apply(scene: &Scene, shapes: &mut [Shape], plan: LabelPlan, place:
             .sum();
         if total <= 1e-12 {
             b.note("label_detached", &e.id)?;
-                continue;
+            return Ok(None);
         }
         let mut distance = f64::INFINITY;
         let mut travel = 0.;
@@ -153,7 +159,7 @@ pub(super) fn apply(scene: &Scene, shapes: &mut [Shape], plan: LabelPlan, place:
         let path = format!("POINTALONGPATH(Sheet.{id}!Geometry1.Path,{t:.17},{normal:.17})");
         let angle = format!("ANGLEALONGPATH(Sheet.{id}!Geometry1.Path,{t:.17})");
         // Both offsets belong to the owner frame, so rotation and reparenting carry them together.
-            format!("PAR(PNT(PNTX({path})+({along:.17})*COS({angle}),PNTY({path})+({along:.17})*SIN({angle})))")
+        Ok(Some(format!("PAR(PNT(PNTX({path})+({along:.17})*COS({angle}),PNTY({path})+({along:.17})*SIN({angle})))")))
     } else {
         let (sin, cos) = target.angle.sin_cos();
         let (dx, dy) = (e.x + e.width * 0.5 - target.x - target.width * 0.5, e.y + e.height * 0.5 - target.y - target.height * 0.5);
@@ -161,7 +167,8 @@ pub(super) fn apply(scene: &Scene, shapes: &mut [Shape], plan: LabelPlan, place:
         let v = (-dx * sin + dy * cos + target.height * 0.5) / target.height;
         if !u.is_finite() || !v.is_finite() || target.width / 96. < 0.5e-9 || target.height / 96. < 0.5e-9 {
             b.note("label_detached", &e.id)?;
-                continue;
-            }
-            format!("PAR(PNT(Sheet.{id}!Width*{u:.17},Sheet.{id}!Height*{:.17}))", 1. - v)
+            return Ok(None);
+        }
+        Ok(Some(format!("PAR(PNT(Sheet.{id}!Width*{u:.17},Sheet.{id}!Height*{:.17}))", 1. - v)))
+    }
 }

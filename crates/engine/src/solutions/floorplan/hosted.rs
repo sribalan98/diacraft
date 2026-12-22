@@ -1,28 +1,25 @@
 //! Doors, windows, openings and wall fixtures held by a wall.
 //!
-//! **Which wall.** A shape dropped or moved onto a wall: its pin lies within the wall's length and within one thickness of its band, across. Of several, the one whose band's
-//! middle is nearest the pin.
-//!
-//! **What is written.** With `A` the way of the wall's line (`ATAN2` of its ends) and `D` the distance along it from its begin where the shape's pin goes (the foot of the pin
-//! on the line, held so that an opening's width stays on the wall), each cell a formula naming the wall by `Sheet.<id>!`:
-//! `PinX = BeginX + D*COS(A) - C*SIN(A)`, `PinY = BeginY + D*SIN(A) + C*COS(A)`, where `C` is how far across the line the pin goes: the middle of the band
-//! (`Height*0.5 - LocPinY`) for an opening, and for a fixture the side of the band it was dropped on, out by half its own height. `Angle` is `A` (plus half a turn for a fixture
-//! on the right-hand side), and an opening's `Height` is the wall's. The calculation of the edit works the values out, and the shape follows the wall from then on.
-//!
-//! **Letting go.** A shape moved where no wall is, or whose wall goes, keeps what its cells hold: each cell whose formula names a shape that is not the wall it is in now is made the
-//! constant of its value (`remap::freeze_refs`).
+//! **Which wall.** A shape dropped or moved onto a wall: its pin lies within the wall's length and within one thickness of its band, across. Of
+//! several, the one whose band's middle is nearest the pin (`wall_under`). **What is written** (`place`), each cell a formula naming the wall by
+//! `Sheet.<id>!`, with `A` the way of the wall's line (`ATAN2` of its ends), `D` the distance along it from its begin where the shape's pin goes (the
+//! foot of the pin on the line, held so that an opening's width stays on the wall) and `C` how far across the line:
+//! `PinX = BeginX + D*COS(A) - C*SIN(A)`, `PinY = BeginY + D*SIN(A) + C*COS(A)`. `C` is the middle of the band (`Height*0.5 - LocPinY`) for an
+//! opening, and for a fixture the side of the band it was dropped on, out by half its own height. `Angle` is `A` (plus half a turn for a fixture on
+//! the right-hand side), and an opening's `Height` is the wall's. The calculation of the edit works the values out, and the shape follows the wall
+//! from then on. **Letting go** (`let_go`): a shape moved where no wall is, or whose wall goes, keeps what its cells hold (`remap::freeze_refs`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, CellAddr, CellEdit, Document, FormulaSlot, Owner, SheetRef, Value};
+use diacraft_doc::{CellAddr, Document, FormulaSlot, SheetRef};
 
 use super::Kind;
+use super::formula;
 use super::kinds::on_page;
 use super::walls::{Band, bands, digits};
 use crate::draw::remap::freeze_refs;
 use crate::draw::{Problem, Reader, require_shape, settle, shape_mut, sheet_refs, write_cells};
-use crate::stencil::number_text;
 
 /// The cells of a held shape that name its wall.
 pub(super) const HELD_CELLS: [&str; 8] = ["PinX", "PinY", "Angle", "Height", "BeginX", "BeginY", "EndX", "EndY"];
@@ -37,8 +34,8 @@ pub(crate) fn arrive(doc: &mut Document, page: u32, ids: &[u32]) -> Result<(), P
     // The page's top level is read once, whatever number of shapes the edit names.
     let held: HashMap<u32, Kind> = on_page(doc, page, &masters)
         .into_iter()
-        .filter(|(_, kind)| matches!(kind, Kind::Opening | Kind::Fixture))
-        .map(|(s, kind)| (s.id, kind))
+        .filter(|(_, _, kind)| matches!(kind, Kind::Opening | Kind::Fixture))
+        .map(|(_, s, kind)| (s.id, kind))
         .collect();
     for id in ids {
         if let Some(kind) = held.get(id) {
@@ -61,12 +58,6 @@ fn wall_under(walls: &[Band], pin: (f64, f64)) -> Option<(&Band, (f64, f64))> {
             let off = |(band, (_, y)): &(&Band, (f64, f64))| (y - band.thickness / 2.0).abs();
             off(a).total_cmp(&off(b))
         })
-}
-
-/// A formula and the value it gives now, as a length cell (or an angle).
-fn formula(text: &str, value: f64, unit: &str) -> CellEdit {
-    let value = Value::from_number(value).unwrap_or_else(|| Value::from_text(&number_text(0.0)));
-    CellEdit::Cell(Cell::with_formula(text, Some(value)).with_unit(unit))
 }
 
 /// Puts the shape `id` in the wall under its pin, or lets it go of the wall it was in.
@@ -157,18 +148,16 @@ fn named_by(sheet: Option<&diacraft_doc::Sheet>) -> HashSet<u32> {
 
 /// After an edit: each held shape of the page whose cells name a shape that is no longer on the page keeps the values they hold.
 pub(super) fn let_go_of_gone(doc: &mut Document, page: u32, masters: &HashMap<u32, Kind>) -> Result<(), Problem> {
-    let held: Vec<(u32, Vec<u32>, HashSet<u32>)> = on_page(doc, page, masters)
+    let ids: HashSet<u32> = doc.page(page).map(|p| p.shapes.iter().map(|s| s.id).collect()).unwrap_or_default();
+    let held: Vec<(Vec<u32>, HashSet<u32>)> = on_page(doc, page, masters)
         .into_iter()
-        .filter(|(_, kind)| kind.is_hosted())
-        .map(|(shape, _)| (shape.id, named_by(Some(&shape.sheet))))
-        .filter(|(_, named)| !named.is_empty())
-        .filter_map(|(id, named)| {
-            let gone: HashSet<u32> = named.into_iter().filter(|n| doc.find_shape(Owner::Page(page), *n).is_none()).collect();
-            let at = doc.find_shape(Owner::Page(page), id)?;
-            (!gone.is_empty()).then_some((id, at.path, gone))
+        .filter(|(_, _, kind)| kind.is_hosted())
+        .filter_map(|(at, shape, _)| {
+            let gone: HashSet<u32> = named_by(Some(&shape.sheet)).into_iter().filter(|n| !ids.contains(n)).collect();
+            (!gone.is_empty()).then_some((at.path, gone))
         })
         .collect();
-    for (_, path, gone) in held {
+    for (path, gone) in held {
         if let Some(shape) = shape_mut(doc, page, &path) {
             shape.sheet = freeze_refs(&Arc::clone(&shape.sheet), &gone);
         }

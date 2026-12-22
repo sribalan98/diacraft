@@ -3,22 +3,21 @@
 //! Link (a dashed straight line). Actor, Use Case, Subject (now Subsystem), Association, Include, Extend and Generalization keep their ids, GUIDs and ordinals; Dependency is
 //! ordinal 10. Actor and Use Case have no connection points now: a connector glues to their outline.
 
-use super::family_software_notation::masters;
-use super::uml_class::NOTE_MORE;
-use super::{ConnectorLook, LineEnd, MasterSpec, More, Outline, Route, TextBox, kit};
+use crate::stencil::family_software_notation::masters;
+use crate::stencil::uml_class::NOTE_MORE;
+use crate::stencil::{ConnectorLook, LineEnd, MasterSpec, More, Outline, Route, TextBox, kit};
 
-/// The GUID series of this stencil's masters (design section 4.1).
+/// The GUID series of this stencil's masters.
 const SERIES: u16 = 10;
 
-
 /// The masters in the order the Shapes window lists them: the reference's eight, the Note after Subsystem, Note Link last.
-pub(super) static MASTERS: [MasterSpec; 10] = [
+pub(in crate::stencil) static MASTERS: [MasterSpec; 10] = [
     masters::UML_USECASE_ACTOR,
     masters::UML_USECASE_USE_CASE,
     masters::UML_USECASE_SUBJECT,
     MasterSpec {
         id: "uml-usecase.note",
-        name: super::names::master("uml-usecase.note"),
+        name: crate::stencil::names::master("uml-usecase.note"),
         width: 1.4,
         height: 0.8,
         identity: (SERIES, 4),
@@ -31,7 +30,7 @@ pub(super) static MASTERS: [MasterSpec; 10] = [
     masters::UML_USECASE_EXTEND,
     masters::UML_USECASE_GENERALIZATION,
     masters::UML_USECASE_DEPENDENCY,
-    line("uml-usecase.note-link", super::names::master("uml-usecase.note-link"), 9, straight(LineEnd::None, LineEnd::None, 2), &More::NONE),
+    line("uml-usecase.note-link", crate::stencil::names::master("uml-usecase.note-link"), 9, straight(LineEnd::None, LineEnd::None, 2), &More::NONE),
 ];
 
 /// A straight line with these ends.
@@ -45,7 +44,7 @@ const fn line(id: &'static str, name: &'static str, ordinal: u16, look: Connecto
 
 /// The search words of DiaCraft's extras, space separated, or `""`; the family's words of the reference's masters are read first
 /// (`family_software_notation::tables::words`).
-pub(super) fn keywords(master_id: &str) -> &'static str {
+pub(in crate::stencil) fn keywords(master_id: &str) -> &'static str {
     match master_id {
         "uml-usecase.note" => "comment annotation remark text",
         "uml-usecase.note-link" => "comment annotation anchor connector",
@@ -54,4 +53,5 @@ pub(super) fn keywords(master_id: &str) -> &'static str {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/uml/uml_usecase/tests.rs"]
 mod tests;

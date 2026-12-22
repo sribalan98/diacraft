@@ -1,29 +1,24 @@
-//! Data, Data Graphics, the gallery (owner rulings (a) and -4 (a)).
+//! Data, Data Graphics, the gallery.
 //!
-//! The window is thin. **With a field highlighted in Data Graphic Fields** the gallery reads as the census read the reference's (part 22, ask 1): **This Document (n)** (No Data Graphic, then
-//! the styles the drawing's data graphics use), **Callout (n)**, **Icon Set (n)**, **Data Bar (n)** and **Color by Value (2)** (each color represents a unique value, or a range of values), each
-//! with its tiles in the census's order, each tile's tip its name. A tile is shown when the engine draws its style: the window finds that out by giving the rectangle of a scratch drawing an
-//! item of the style, as the tile does, so a style the engine builds later is offered with no change here. The styles are the engine's style table's (`definition::ItemType::styles`); the
-//! census says which of them the reference's gallery shows and in what order, and the **More styles (n)** heading holds the other styles the engine draws (Sail Tag, Estuary Gauge, Ink
-//! Reservoir, Tidal Orbit, Harbor Dial, the traffic signals and the rest), so that every style is reachable from the gallery ((a), -4 (a)). A tile gives the highlighted
-//! field an item of its type and style on the shapes selected, or with none selected on the page's shapes that hold the field (`data_graphic.field` with `type` and `style`), in
-//! one undo step, "Apply Callout for Recordset field" (census F1739). **With no field highlighted** the type headings are not there: the gallery has This Document (No Data Graphic alone),
-//! Available Data Graphics and DiaCraft designs, and says what the headings wait for.
-//!
-//! * **Available Data Graphics (n)**: a tile for each data graphic of the drawing that is not hidden. A press applies it to the shapes selected, or with none selected to the shapes of the page
-//!   that hold its fields (`data_graphic.apply`). **A right click on a tile** opens the tile's menu under the tiles, in the census's order: **Edit...** (`window.editDataGraphic {name}`, the Edit Data Graphic
-//!   dialog of on that data graphic), **Rename...** (the Rename Data Graphic dialog, `window.renameDataGraphic`, `data_graphic_rename.rs`; its OK sends `data_graphic.rename`), **Duplicate**, **Delete** (a data graphic that shapes use is asked about first, Yes or No; `window.deleteDataGraphic`, then `data_graphic.delete`) and
-//!   **Select Shapes that use this Graphic** (`window.dataGraphicSelect`). The toolbar's **Add Gallery to Quick Access Toolbar** is not there: DiaCraft's Quick Access Toolbar is a fixed
-//!   list and takes no gallery.
-//! * **DiaCraft designs (11)**: the eleven decorative styles of 0.2.6 (`data_graphic.apply` with a `design`).
-//! * **No Data Graphic** is the first tile of This Document and takes the graphic off the shapes selected (`data_graphic.remove`). **Create New Data Graphic...** opens the New Data Graphic
-//!   dialog (`window.newDataGraphic`; the Advanced Data Graphics menu holds its own row). The control's own **More Data Graphics** row follows the menu's body and opens the same dialog.
-//!
-//! **A tile's picture is the thing itself**, made by the engine and drawn by the renderer: the rectangle of a scratch drawing with the item or the data graphic on it, cut to what is drawn.
-//! The pictures are made the first time the menu opens at a screen's scale and are kept.
+//! The window is thin. `docs/commands/data.md`, "Data Graphic Fields and the gallery", gives the groups of tiles in order, what a press on
+//! each sends (`data_graphic.field`, `data_graphic.apply`, `data_graphic.remove`) and the tile menu (to 4).
+//! The type groups hold the styles of the engine's style table (`definition::ItemType::styles`), in the order the spec gives for the reference's
+//! gallery, and More styles holds the others, so that every style is reachable from the gallery. A tile is shown when the engine draws its
+//! style, and its picture is the thing itself: the rectangle of a scratch drawing with the item or the data graphic on it, drawn by the
+//! renderer, cut to what is drawn, made the first time the menu opens at a screen's scale and kept.
 
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+mod data_graphics_state;
+mod listing;
+mod made;
+mod selected;
+
+pub(crate) use data_graphics_state::DataGraphicsState;
+
+use listing::Listing;
+use made::Made;
+use selected::Selected;
+
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use diacraft_engine::doc::Owner;
@@ -38,12 +33,12 @@ use egui::{ColorImage, Context, CornerRadius, Rect, RichText, Sense, Stroke, Str
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::ask::Card;
+use crate::dialogs::ask::Card;
 use crate::help::ScreenTips as _;
-use crate::i18n::{ribbon_label, ribbon_label_in};
 use crate::ribbon::controls::{Cx, chosen};
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::i18n::{ribbon_label, ribbon_label_in};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// The tiles in a row of the gallery, and a tile's size in points.
 const COLUMNS: usize = 4;
@@ -59,7 +54,7 @@ const PICTURE_SCALE: f32 = 2.5;
 const SAMPLE_FIELD: &str = "Sample";
 const SAMPLE_NUMBER: &str = "75";
 
-/// The styles the census read in the reference's gallery, with their order (part 22, ask 1): the names are looked up in the engine's style table, so the spelling is the table's.
+/// The styles in the reference's gallery, with their order: the names are looked up in the engine's style table, so the spelling is the table's.
 const CALLOUTS: [&str; 15] = [
     "Text callout",
     "Text callout 3",
@@ -77,8 +72,10 @@ const CALLOUTS: [&str; 15] = [
     "Icon callout 3",
     "Icon callout 4",
 ];
+
 const ICON_SETS: [&str; 10] =
     ["Icon set 1", "Icon set 2", "Icon set 3", "Icon set 4", "Boxes", "Filled circles", "Flags", "Status icons", "Colored shapes", "Lights"];
+
 const DATA_BARS: [&str; 10] = [
     "Data bar 1",
     "Data bar 2",
@@ -91,6 +88,7 @@ const DATA_BARS: [&str; 10] = [
     "Speedometer",
     "Thermometer",
 ];
+
 /// The two tiles of Color by Value: the method each names, and its words (those of Edit Item's Coloring method list).
 const COLOUR_TILES: [(&str, &str); 2] =
     [("unique", nc_!("ribbon", "Each color represents a unique value")), ("range", nc_!("ribbon", "Each color represents a range of values"))];
@@ -111,32 +109,6 @@ enum Probe {
     Nothing,
 }
 
-/// A probe as the window keeps it.
-#[derive(Clone)]
-enum Made {
-    fn of(ctx: &Context, name: String, probe: Probe) -> Made {
-    fn picture(&self) -> Option<TextureHandle> {
-/// What a listing was read for: the drawing, its revision and the page.
-type Key3 = (u64, u64, u32);
-pub struct DataGraphicsState {
-    /// The pictures of the designs' tiles, by style and by the pixels across they were drawn at.
-    pictures: HashMap<(&'static str, u32), TextureHandle>,
-    /// The pictures of the styles' tiles, by type, style and pixels.
-    styles: HashMap<(&'static str, &'static str, u32), Made>,
-    /// The pictures of the data graphics' tiles, by name, definition and pixels.
-    graphics: HashMap<(String, String, u32), Made>,
-    /// The drawing's data graphics and the shapes that have them, read again when the drawing, its revision or the page changes.
-    listed: RefCell<Option<(Key3, Arc<Listing>)>>,
-    /// The data graphic whose tile menu is open.
-    picked: Option<String>,
-    /// The Rename Data Graphic dialog (`data_graphic_rename.rs`).
-    pub(crate) renaming: Option<crate::data_graphic_rename::RenameDialog>,
-struct Listing {
-    graphics: Vec<GraphicTile>,
-    /// Each shape of the page that has a data graphic of the drawing, and its name.
-    hosts: Vec<(u32, String)>,
-}
-
 /// A data graphic of the drawing, as `data_graphic.list` answers it.
 struct GraphicTile {
     name: String,
@@ -144,17 +116,6 @@ struct GraphicTile {
     json: Value,
 }
 
-    fn users_of(&self, name: &str) -> usize {
-struct Selected {
-    page: Option<u32>,
-    ids: Vec<u32>,
-    /// The id of the design (one of the eleven) the first shape selected has.
-    design: Option<String>,
-    /// Whether a shape selected has a design or a data graphic of the drawing.
-    has_graphic: bool,
-    /// The data graphic of the drawing the first shape selected has.
-    graphic: Option<String>,
-    fn colouring_of(&self, listing: &Listing, label: &str) -> Option<&'static str> {
 /// What a tile gives when it is pressed.
 enum Gives {
     /// The highlighted field an item of this type and style; for Color by Value the method of its colours.
@@ -196,6 +157,9 @@ struct Frame {
     scale: f32,
 }
 
+// ---- what the window reads -----------------------------------------------------------------------------------------------------
+
+impl DiacraftApp {
     fn data_graphic_selection(&self, listing: &Listing) -> Selected {
         let Some(page) = self.page_on_view() else { return Selected::default() };
         let ids: Vec<u32> = if self.ui.edit.selection_page() == Some(page) { self.ui.edit.selection().to_vec() } else { Vec::new() };
@@ -300,8 +264,8 @@ struct Frame {
         out
     }
 
-    /// `window.deleteDataGraphic`: Delete of a data graphic's tile. A data graphic that shapes use is asked about first, Yes or No (the census); one that no shape uses is
-    /// deleted at once (provisional: the census did not read what happens then).
+    /// `window.deleteDataGraphic`: Delete of a data graphic's tile. A data graphic that shapes use is asked about first, Yes or No; one that no shape uses is
+    /// deleted at once (provisional: what the reference does then is not read).
     pub(crate) fn delete_data_graphic_command(&mut self, name: &str) -> diacraft_engine::Result<()> {
         const ID: &str = "window.deleteDataGraphic";
         let Some(doc) = self.session.document() else {
@@ -347,7 +311,7 @@ struct Frame {
         if answer == 0
             && let Err(e) = self.execute("data_graphic.delete", &json!({"name": name}))
         {
-            self.set_notice(&crate::shape_data::words(&e));
+            self.set_notice(&crate::dialogs::shape_data::words(&e));
         }
         ctx.request_repaint();
     }
@@ -482,7 +446,8 @@ fn first_icon_shows(session: &mut Session, page: u32) -> Option<()> {
     Some(())
 }
 
-/// What an item of `kind` and `style` draws on a shape: the picture, found by giving a scratch rectangle the item as the tile does.
+/// What an item of `kind` and `style` draws on a shape: the picture, found by giving a scratch rectangle the item as the tile does, so that a
+/// style the engine builds later is offered with no change here.
 fn probe_style(kind: ItemType, style: &str, pixels: u32) -> Probe {
     let Some((mut session, page, id)) = scratch(&[(SAMPLE_FIELD.to_owned(), kind != ItemType::Text)], kind != ItemType::ColorByValue) else {
         return Probe::Nothing;
@@ -551,9 +516,6 @@ fn draw_picture(ctx: &Context, renderer: &mut Renderer, design: &Design, pixels:
     Some(ctx.load_texture(format!("data-graphic-tile-{}-{}", design.id, pixels.0), image, TextureOptions::LINEAR))
 }
 
-// ---- what the window reads -----------------------------------------------------------------------------------------------------
-
-impl DiacraftApp {
 // ---- the menu --------------------------------------------------------------------------------------------------------------------
 
 /// Presses a tile: what it gives, to the shapes selected or the page.
@@ -639,7 +601,7 @@ fn heading(ui: &mut Ui, cx: Cx, text: &str) {
     ui.add(egui::Label::new(RichText::new(text).font(theme::font(size::LABEL)).color(cx.t.text_dim)).wrap());
 }
 
-/// A heading of a group of tiles with how many tiles it has in brackets, as the census read the reference's; the window records it as an element so that a test can read it.
+/// A heading of a group of tiles with how many tiles it has in brackets, as the reference shows it; the window records it as an element so that a test can read it.
 fn counted(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, title: &str, count: usize) {
     ui.add_space(4.0);
     let shown = format!("{} ({count})", ribbon_label_in(OWN_ROWS, title));
@@ -709,7 +671,7 @@ fn style_tile(
     })
 }
 
-/// The styles of `kind` the census read in the reference's gallery, in its order, as the style table spells them; and the others of the table, in the table's order.
+/// The styles of `kind` in the reference's gallery, in its order, as the style table spells them; and the others of the table, in the table's order.
 fn census_split(kind: ItemType) -> (Vec<&'static str>, Vec<&'static str>) {
     let read: &[&str] = match kind {
         ItemType::Text => &CALLOUTS,
@@ -805,7 +767,8 @@ fn design_tiles(app: &mut DiacraftApp, ctx: &Context, frame: &Frame) -> Vec<Tile
         .collect()
 }
 
-/// What a right click on a data graphic's tile offers, under the tiles.
+/// What a right click on a data graphic's tile offers, under the tiles, in the reference's order. The reference's Add Gallery to Quick Access
+/// Toolbar is not there: DiaCraft's Quick Access Toolbar is a fixed list and takes no gallery.
 fn graphic_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, frame: &Frame, name: &str) {
     heading(ui, cx, &format!("{name}:"));
     let known = |id: &str| crate::commands::known(id) && app.command_enabled(id).is_ok();
@@ -879,7 +842,7 @@ pub(crate) fn gallery_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, create_ro
         here.extend(style_tile(app, &ctx, &frame, used, &field, true));
     }
     group(app, ui, cx, &frame, nc_!("ribbon", "This Document"), &here);
-    // The census's headings and tiles, and after them the other styles the engine draws.
+    // The reference's headings and tiles, and after them the other styles the engine draws.
     let mut more = Vec::new();
     for (title, kind) in [
         // i18n: The heading over the styles that write a field's value as text beside the shape.
@@ -934,3 +897,7 @@ fn rest_of_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, ctx: &Context, frame
         chosen(app, ui);
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/graphic/seams.rs"]
+mod seams;

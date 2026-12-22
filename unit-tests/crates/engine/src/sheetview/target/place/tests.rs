@@ -14,3 +14,4 @@ fn a_place_on_a_document_without_it_is_not_there() {
     assert_eq!(Place::Shape { owner: Owner::Page(1), id: 3 }.sheet(&doc), None);
     assert_eq!(Place::Document.sheet(&doc), Some(SheetRef::Document));
     assert_eq!(Place::Page(1).kind(), SheetKind::Page);
+}

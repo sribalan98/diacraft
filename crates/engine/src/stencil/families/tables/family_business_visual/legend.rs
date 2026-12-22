@@ -16,6 +16,10 @@ fn strong(n: usize) -> String {
     kit::accent(n)
 }
 
+fn solid(colour: &str) -> Cell {
+    Cell::with_formula(colour, None)
+}
+
 pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figure) {
     let id = facts.id;
     if id == "legend.legend" {
@@ -23,7 +27,17 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
         return;
     }
     fig.pen.user("visLegendShape", UserValue::Number(E::N(2.0)));
-    let solid = |colour: &str| Cell::with_formula(colour, None);
+    match id {
+        "legend.to-do" | "legend.task" | "legend.done" | "legend.needs-follow-up" | "legend.delete" | "legend.do-not-do" => status_marks(fig, id),
+        "legend.priority-1"
+        | "legend.priority-2"
+        | "legend.priority-3"
+        | "legend.high-importance"
+        | "legend.low-importance"
+        | "legend.important"
+        | "legend.star" => priority_marks(fig, id),
+        "legend.idea" | "legend.question" | "legend.information" | "legend.note" | "legend.meeting" | "legend.time" => sign_marks(fig, id),
+        "legend.attention" | "legend.warning" | "legend.good" | "legend.bad" => advisory_marks(fig, id),
         _ => {
             fig.pen.path(oval(0.0, 0.0, 1.0, 1.0));
         }
@@ -33,6 +47,11 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
         for side in ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"] {
             fig.pen.number(side, 0.0);
         }
+    }
+}
+
+/// The status marks: to-do, task, done, needs follow-up, delete and do not do.
+fn status_marks(fig: &mut Figure, id: &str) {
     match id {
         "legend.to-do" => {
             fig.pen.member(part("Box", (0.0, 0.0, 1.0, 1.0), vec![kit::rounded(0.0, 0.0, 1.0, 1.0, 0.2)]));
@@ -86,6 +105,13 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
             fig.pen.path(poly(&[(0.2, 0.28), (0.28, 0.2), (0.8, 0.72), (0.72, 0.8)]));
             fig.pen.set("FillForegnd", solid(&strong(2)));
         }
+        _ => {}
+    }
+}
+
+/// The priority, importance and star marks.
+fn priority_marks(fig: &mut Figure, id: &str) {
+    match id {
         "legend.priority-1" | "legend.priority-2" | "legend.priority-3" => {
             fig.pen.path(oval(0.0, 0.0, 1.0, 1.0));
             let (shade, digit) = match id {
@@ -112,6 +138,13 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
             fig.pen.path(star(5, 0.42));
             fig.pen.set("FillForegnd", solid(&strong(3)));
         }
+        _ => {}
+    }
+}
+
+/// The sign marks: idea, question, information, note, meeting and time.
+fn sign_marks(fig: &mut Figure, id: &str) {
+    match id {
         "legend.idea" => {
             fig.pen.member(filled(part("Bulb", (0.1, 0.25, 0.9, 0.78), vec![oval(0.0, 0.0, 1.0, 1.0)]), &strong(3)));
             fig.pen.member(filled(part("Base", (0.3, 0.05, 0.7, 0.28), vec![rect(0.0, 0.0, 1.0, 1.0)]), "RGB(128,128,128)"));
@@ -158,6 +191,13 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
             fig.pen.member(filled(part("Face", (0.0, 0.0, 1.0, 1.0), vec![oval(0.0, 0.0, 1.0, 1.0)]), "RGB(255,255,255)"));
             fig.pen.member(part("Hands", (0.0, 0.0, 1.0, 1.0), vec![kit::polyline(&[(0.5, 0.85), (0.5, 0.5), (0.75, 0.5)])]));
         }
+        _ => {}
+    }
+}
+
+/// The advisory marks: attention, warning, good and bad.
+fn advisory_marks(fig: &mut Figure, id: &str) {
+    match id {
         "legend.attention" => {
             fig.pen.member(filled(
                 part(
@@ -183,6 +223,7 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
             fig.pen.member(filled(part("Cuff", (0.0, 0.0, 1.0, 1.0), vec![poly(&turn(&thumb))]), &colour));
             fig.pen.member(filled(part("Hand", (0.0, 0.0, 1.0, 1.0), vec![poly(&turn(&hand))]), &colour));
         }
+        _ => {}
     }
 }
 

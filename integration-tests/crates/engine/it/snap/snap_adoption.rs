@@ -1,8 +1,10 @@
-//! B: the changes of the design's table ("What users see change at adoption" in the craft-snap design), each on the vectors of its spec rows (the
+//! The changes of the design's table ("What users see change at adoption" in the craft-snap design), each on the vectors of its spec rows (the
 //! snapping-adoption spec: R and V numbers are in the test names). The settings are the spec's "Settings for vectors": the Snap and Glue switches, guides and the
 //! dynamic grid on, the grid and the ruler off, the options of a new drawing's Snap to list otherwise; every shape a plain rectangle with a visible line; paper
 //! inches, y up, 96 screen points to an inch, on a 20 by 20 inch page.
-
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+#[expect(clippy::cast_precision_loss, reason = "a page budget helper's averages keep their casts")]
+mod page_budget;
 use diacraft_doc::{Cell, CellAddr, Document, ForeignData, RowKey, ShapeType, Value};
 use diacraft_engine::Session;
 use diacraft_engine::draw::{Turn, connection_points, drop_shape, rotate_shapes};
@@ -25,8 +27,8 @@ const FRAME: [(f64, f64); 5] = [(0.0, 0.0), (2.0, 0.0), (2.0, 1.0), (0.0, 1.0), 
 
 /// A seeded generator: no clock, no entropy.
 struct Rng(u64);
-
 impl Rng {
+    #[expect(clippy::cast_precision_loss, reason = "a right-shifted generator word and 2^53 are exact in f64")]
     fn next(&mut self) -> f64 {
         self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
         ((self.0 >> 11) as f64) / ((1u64 << 53) as f64)
@@ -309,8 +311,8 @@ fn anchor_on(landed: Rect, axis: &str, anchor: &str) -> Option<f64> {
         _ => None,
     }
 }
-
 /// A page of eight boxes at random places with three guides near their edges, and the moving shape (id 1) at random.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a generator fraction scaled to a small count fits usize")]
 fn random_page(rng: &mut Rng) -> (Document, Rect) {
     let mut shapes: Vec<(u32, f64, f64, f64, f64)> = Vec::new();
     let (w, h) = (rng.between(0.5, 2.0), rng.between(0.5, 2.0));
@@ -972,8 +974,8 @@ fn frame_2_by_1(id: u32, pin: (f64, f64), degrees: f64) -> ShapeBuilder {
         .cell("LocPinY", "0.5")
         .cell("Angle", &degrees.to_radians().to_string())
 }
-
 /// The ellipse of the 2 by 1 frame as a polygon of `n` vertices (its extremes among them when `n` is a multiple of 4).
+#[expect(clippy::cast_precision_loss, reason = "an ellipse's vertex count is small, exact in f64")]
 fn ellipse_points(n: usize) -> Vec<(f64, f64)> {
     (0..=n)
         .map(|i| {
@@ -1116,8 +1118,8 @@ fn a_target_the_page_cannot_pay_for_lines_up_by_its_corners_counted_and_one_with
     let stays = drag(&paid, &vector_settings(), a, &[]);
     assert!(stays.dy == 0.0 && stays.hits.iter().all(|h| h.target != Target::Alignment), "{stays:?}");
 }
-
 /// A shape 2 by 1 turned 30 degrees at `pin` whose one path is a polyline of `points` points (from (0, 0), inside the frame).
+#[expect(clippy::cast_precision_loss, reason = "a polyline's point count is small, exact in f64")]
 fn turned_with_a_polyline(id: u32, pin: (f64, f64), points: usize) -> ShapeBuilder {
     let mut text = String::from("POLYLINE(1, 1");
     for i in 0..points {
@@ -1228,8 +1230,8 @@ fn measure_a_snapped_move_beside_a_plain_one_on_a_page_of_many_shapes() {
         snapped[0].1["snap"]["truncated"]
     );
 }
-
 /// Where the `i`th shape of [`turned_stock_page`] is, and how it is turned (radians): on a grid 1.5 inches apart, 100 to a row, in one of seven turns.
+#[expect(clippy::cast_precision_loss, reason = "a stock page's shape count is small, exact in f64")]
 fn turned_stock_place(i: usize) -> (f64, f64, f64) {
     ((i % 100) as f64 * 1.5 + 1.0, (i / 100) as f64 * 1.5 + 1.0, (10.0 + (i % 7) as f64 * 11.0).to_radians())
 }
@@ -1239,8 +1241,8 @@ pub fn turned_stock_page(n: usize) -> Document {
     turned_page(&historical_masters(), n)
 }
 
-/// `n` shapes (`masters` in turn), each turned, on one page. **Built in one pass** (of the re-review): dropping and then turning each shape in a document that
-/// holds the others copies the page's list and walks its shapes every time, which is quadratic, and took 72 to 94 seconds for 10,000 against the runner's 120. One of each master is
+/// `n` shapes (`masters` in turn), each turned, on one page. **Built in one pass**: dropping and then turning each shape in a document that
+/// holds the others copies the page's list and walks its shapes every time, which is quadratic and takes 72 to 94 seconds for 10,000 against the runner's 120. One of each master is
 /// dropped, so that the document holds the masters as a drop brings them, and the page is then made of instances by a builder, linear in `n` (a second or two for 10,000).
 /// [`turned_stock_page_one_at_a_time`] is the slow way, which a test holds this to.
 fn turned_page(masters: &[&'static MasterSpec], n: usize) -> Document {
@@ -1261,8 +1263,8 @@ fn turned_page(masters: &[&'static MasterSpec], n: usize) -> Document {
     doc
 }
 
-/// The historical stock shapes the page budget was set and is checked by: the first batches' masters but connectors in their stencils' order, with Basic Shapes' and Decorative Shapes' as
-/// found them (`synthetic::legacy`, test only), whose figures it drew again.
+/// The legacy stock shapes the page budget is checked by: the first batches' masters but connectors in their stencils' order, with Basic Shapes' and Decorative Shapes' as
+/// `synthetic::legacy` (test only) shapes them.
 fn historical_masters() -> Vec<&'static MasterSpec> {
     const BASIC: [&str; 12] = [
         "legacy.rectangle",
@@ -1287,7 +1289,7 @@ fn historical_masters() -> Vec<&'static MasterSpec> {
         .flat_map(|st| match st.id {
             "basic" => BASIC.into_iter().map(|id| legacy(id).unwrap()).collect::<Vec<_>>(),
             "decorative" => DECORATIVE.into_iter().map(|id| legacy(id).unwrap()).collect(),
-            // The 0.2.5 positions are no longer shipped: the Organization Chart Shapes' positions are groups which a page built in one pass does not make.
+            // The Organization Chart Shapes' positions are groups, which a page built in one pass does not make.
             "orgchart" => Vec::new(),
             // The appended Arrow Shapes and the Cross-Functional masters are no part of that page.
             _ => st.masters().iter().filter(|m| !m.is_connector() && !appended_arrow(m) && !m.id.starts_with("xfunc.")).collect(),
@@ -1295,15 +1297,15 @@ fn historical_masters() -> Vec<&'static MasterSpec> {
         .collect()
 }
 
-/// The stock shapes shipped now: the one-shape masters of every stencil of the first batches, a group's left out (the one-pass page makes each instance alone, with no members).
+/// The stock shapes shipped: the one-shape masters of every stencil of the first batches, a group's left out (the one-pass page makes each instance alone, with no members).
 fn shipped_stock_masters() -> Vec<&'static MasterSpec> {
     diacraft_engine::stencil::stencils()
         .iter()
         .filter(|st| st.default_open)
         .flat_map(|st| st.masters())
-        // The appended Arrow Shapes and the Cross-Functional masters are left out, as they are of the historical page (`appended_arrow`): they hold many more rows each and are
-        // no part of the page the budget is set by (release lead, merge 16).
-        // The org chart masters built are left out too: the positions are groups, and the team frame and the groups hold more rows each.
+        // The appended Arrow Shapes and the Cross-Functional masters are left out, as they are of the legacy page (`appended_arrow`): they hold many more rows each and are
+        // no part of the page the budget is set by.
+        // The org chart masters are left out too: the positions are groups, and the team frame and the groups hold more rows each.
         .filter(|m| !m.is_connector() && !appended_arrow(m) && !m.id.starts_with("xfunc.") && !m.id.starts_with("orgchart."))
         .filter(|m| {
             let mut doc = page_of(&[]);
@@ -1315,7 +1317,7 @@ fn shipped_stock_masters() -> Vec<&'static MasterSpec> {
 
 /// (The Cross-Functional masters, whose drop makes a structure, are left out too.)
 ///
-/// The Arrow Shapes appended after the eight the budget was measured with, which hold many more rows each and are no part of that page.
+/// The Arrow Shapes beyond the eight the budget was measured with, which hold many more rows each and are no part of that page.
 fn appended_arrow(m: &diacraft_engine::stencil::MasterSpec) -> bool {
     const FIRST: [&str; 8] =
         ["arrows.right", "arrows.left", "arrows.up", "arrows.down", "arrows.left-right", "arrows.up-down", "arrows.four-way", "arrows.bent"];
@@ -1356,8 +1358,8 @@ fn the_turned_stock_page_built_in_one_pass_is_the_one_the_commands_make() {
 
 #[test]
 fn a_page_of_five_thousand_stock_shapes_turned_is_paid_for_in_full_with_room_to_spare() {
-    // The measurement the page budget was first set by (16 times a query's): 5,000 stock shapes, each turned, spend 43,054 points and 60,498 elements and no constructor
-    // text and no spline work. 5,000 was the most the index read until a later change; it is no longer the most, and the budget is 32 times a query's (below): the room is
+    // The measurement the page budget is sized by (16 times a query's): 5,000 stock shapes, each turned, spend 43,054 points and 60,498 elements and no constructor
+    // text and no spline work. The index reads 10,000 shapes and the budget is 32 times a query's (below): the room is
     // three times the points and four times the elements.
     let doc = turned_stock_page(5_000);
     let page = SnapPage::read(&doc, 1).unwrap();
@@ -1373,7 +1375,7 @@ fn a_page_of_five_thousand_stock_shapes_turned_is_paid_for_in_full_with_room_to_
 fn a_page_of_the_most_shapes_the_index_reads_all_turned_stock_shapes_is_paid_for_in_full() {
     // The page budget is 32 times a query's, taken with the index's 10,000 shapes: a page of 10,000 stock shapes, every one turned, spends about 79,500 points and
     // 113,000 elements of the 131,072 and 524,288 (measured with the sixty-three masters of the first batches), and no text or spline work, and every one has the box round its
-    // paths (16 times paid for 7,617 of them, and the 2,383 after them kept their corners and said `truncated`).
+    // paths.
     let all = diacraft_engine::snap::index::MAX_INDEXED;
     assert_eq!(all, 10_000);
     let doc = turned_stock_page(all);
@@ -1393,8 +1395,8 @@ fn a_page_of_the_most_shapes_the_index_reads_all_turned_stock_shapes_is_paid_for
     assert!(!snap_ext(&doc, &page, &SnapSettings::of(&doc), &q, Extras::default()).truncated);
 }
 
-/// The stock shapes shipped now, as many as the index reads and each turned, are paid for in full, every box round its paths. The observed Basic and Decorative Shapes hold more points
-/// and rows than the historical stock, so the room the budget leaves them is its own: 1.4 times the points and 3.5 times the elements they spend (measured: about 90,800 points and 143,700
+/// The stock shapes shipped, as many as the index reads and each turned, are paid for in full, every box round its paths. The observed Basic and Decorative Shapes hold more points
+/// and rows than the legacy stock, so the room the budget leaves them is its own: 1.4 times the points and 3.5 times the elements they spend (measured: about 90,800 points and 143,700
 /// elements).
 #[test]
 fn a_page_of_the_most_shipped_stock_shapes_turned_is_paid_for_in_full() {
@@ -1429,8 +1431,8 @@ fn a_page_of_the_most_shapes_the_index_reads_all_turned_with_more_points_than_th
     );
     assert!(c.left_out >= index.bounds_by_corners, "{c:?}");
 }
-
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "MAX_GATHERS is a small cap that fits usize")]
 fn the_windows_a_call_reads_are_the_librarys_bound_for_a_query_times_the_queries_a_call_makes() {
     // `MAX_GATHERS` bounds every call's work in the tests that count it (`visited <= MAX_GATHERS * MAX_VISITS`): pin the number, so that a bound set too wide, or too
     // narrow for the library's, is seen.
@@ -1754,8 +1756,8 @@ fn the_box_of_the_moving_shapes_on_a_page_drawn_at_two_to_one_is_in_paper_inches
     let got = path_box_of(&doc, 1).expect("the picture is the group's box");
     assert!(same4(got, want), "{got:?} against {want:?}");
 }
-
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "MAX_INDEXED is 10,000, so the count fits u32")]
 fn a_turn_asked_at_a_zoom_that_is_no_zoom_is_asked_at_the_default_and_a_page_of_more_shapes_than_are_read_says_so() {
     let doc = turn_page(33.0);
     let page = SnapPage::read(&doc, 1).unwrap();
@@ -1768,7 +1770,7 @@ fn a_turn_asked_at_a_zoom_that_is_no_zoom_is_asked_at_the_default_and_a_page_of_
     }
     // More shapes than the index reads: matching another shape's angle needs the index, and the result says it left shapes out; the step alone does not and does not.
     let mut crowded = PageBuilder::new().cell("PageWidth", "1000").cell("PageHeight", "1000");
-    // One more than the index reads (10,000; it was 5,000).
+    // One more than the index reads (10,000).
     for i in 0..(diacraft_engine::snap::index::MAX_INDEXED as u32 + 1) {
         crowded = crowded.shape(
             ShapeBuilder::new(i + 1)
@@ -1876,7 +1878,7 @@ fn a_resize_that_keeps_proportions_tells_the_box_it_landed_in_and_no_other_snap_
     let mut s = session_of(doc.clone());
     let free = run(&mut s, "shape.resize", json!({"id": 1, "x": 2.0, "y": 2.0, "width": 4.5, "height": 2.05, "snap": {"zoom": 96.0}}));
     assert!(free["snap"]["landed"].is_null(), "{free}");
-    // (a move is not sent `keep`, which is a resize's word: it is refused in words, and a move tells no `landed`.)
+    // A move is not sent `keep`, which is a resize's word: it is refused in words, and a move tells no `landed`.
     let mut s = session_of(doc);
     let err = s.execute("shape.move", &json!({"ids": [1], "dx": 0.5, "dy": 0.5, "snap": {"zoom": 96.0, "keep": "proportions"}})).unwrap_err();
     assert!(err.to_string().contains("snap.keep") && err.to_string().contains("shape.move"), "{err}");
@@ -1986,7 +1988,7 @@ fn a_path_with_a_coordinate_that_is_no_number_gives_no_box_with_one() {
     assert!(box_of_paths.is_none_or(|b| [b.0, b.1, b.2, b.3].iter().all(|v| v.is_finite())), "{box_of_paths:?}");
 }
 
-// ---------------------------------------------------------------------------------------------------------------- what the second pass of hand mutants found nothing watching
+// ---------------------------------------------------------------------------------------------------------------- what hand mutants found nothing watching
 
 #[test]
 fn the_library_gives_a_press_with_lines_on_the_page_and_none_ahead_the_tick_it_is_told() {
@@ -2090,9 +2092,9 @@ fn the_spline_work_and_the_constructor_bytes_of_the_page_budget_each_stop_a_page
     assert!(c.bytes <= PAGE_BUILD_BYTES && c.bytes + 101_000 > PAGE_BUILD_BYTES, "the bytes are spent: {c:?}");
     assert!((41..=42).contains(&index.bounds_by_paths), "{} paid: {c:?}", index.bounds_by_paths);
 }
-
 /// A master of one shape: a `MoveTo`, a `NURBSTo` row of `tuples` tuples of the `degree` and a `PolylineTo` row of `points` points (the sample files' largest constructors
 /// are 773 tuples and 490 pairs), and `n` instances of it turned 0.5 radians on a grid of places.
+#[expect(clippy::cast_precision_loss, reason = "a constructor's tuple and point counts are small, exact in f64")]
 fn turned_instances_of_constructors(n: u32, tuples: usize, points: usize, degree: usize, padding: usize) -> Document {
     let mut nurbs = format!("NURBS({}, {degree}, 1, 1", tuples + degree);
     for i in 0..tuples {
@@ -2152,11 +2154,10 @@ fn turned_instances_of_constructors(n: u32, tuples: usize, points: usize, degree
 #[test]
 #[ignore = "a measurement, not a test: prints what the boxes round the paths of turned shapes cost, for the built-in masters one by one, for a crowded page of them and for hostile pages, with the page budget spent; run with --ignored --nocapture"]
 fn measure_what_the_page_budget_pays_for() {
-    use std::time::Instant;
-    // The built-in masters, each turned 30 degrees alone on a page: what the box round its paths costs.
-    // A crowded page: 5,000 turned shapes, the masters in turn.
-    // The same page with no shape turned, as the yardstick: the frames alone.
-    // Hostile pages: 5,000 turned instances of a master that is dear to build in one thing each.
+    page_budget::measure_masters_turned_alone();
+    let crowded = page_budget::measure_crowded_page();
+    page_budget::measure_crowded_page_unturned(&crowded);
+    page_budget::measure_hostile_pages();
 }
 
 // ---------------------------------------------------------------------------------------------------------------- row 10, a dropped master lands by its own connection points

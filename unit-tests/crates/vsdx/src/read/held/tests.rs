@@ -14,6 +14,7 @@ fn package() -> Package {
 }
 
 fn pending(name: &str, len: usize) -> PendingPart {
+    PendingPart { name: Arc::from(name), media_type: Arc::from("application/octet-stream"), role: PartRole::Other, rels: Arc::new(Vec::new()), len }
 }
 
 #[test]

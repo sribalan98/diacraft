@@ -1,3 +1,11 @@
+//! A master: a row of the masters index with its page sheet and the shapes of its part.
+
+use super::{Connects, leave_package_ext};
+use crate::parts::package::{Ext, Kept};
+use crate::parts::shape::ShapeList;
+use crate::sheet::Sheet;
+use crate::sheet::raw::{Passthrough, RawAttrs};
+use std::sync::Arc;
 
 /// A master: a row of the masters index with its page sheet and the shapes of its part.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -24,6 +32,9 @@ pub struct Master {
     /// `MasterType`, and any other attribute.
     pub raw: RawAttrs,
     pub passthrough: Passthrough,
+    /// The VSDX elements and unknown `.diacraft` content the master had no slot for (its ODF side is empty). Filled by the VSDX and `.diacraft` readers.
+    pub ext: Ext<Kept>,
+    /// The name of the master's part, beside [`Master::rel_id`]: see [`Page::part_name`](crate::parts::part::Page::part_name).
     pub part_name: Option<Arc<str>>,
 }
 
@@ -36,3 +47,6 @@ impl Master {
     pub fn leave_package(&mut self) {
         self.rel_id = None;
         self.part_name = None;
+        leave_package_ext(&mut self.ext, "MasterContents");
+    }
+}

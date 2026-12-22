@@ -35,13 +35,17 @@ More ways to select are under Select in the Editing group: see [Select shapes](t
 
 ## Connection Point {#connection-point}
 
-The Connection Point tool itself, which adds and moves single points, is not available yet. [Connection Point](ctl:ConnectionPointTool) opens a menu of two rows for the shapes selected:
+DiaCraft has no tool that adds and moves single connection points. [Connection Point](ctl:ConnectionPointTool) opens a menu of two rows for the shapes selected:
 
 - [Double Connection Points](ctl:ConnectionPointsDouble) adds a point in the middle of each stretch between points on every edge, so connectors have more places to join. Points already there never move.
 - [Halve Connection Points](ctl:ConnectionPointsHalve) takes away the points the last doubling added.
 
-Connectors stay joined through both, and each is one step of Undo. A doubling adds points to an edge only where they stay at least 3 mm apart on the printed page, and a row is greyed when it would change nothing. Lines, connectors and groups have no connection points of their own to change: select a shape inside a group. [Ctrl+Alt+K](key:Cmd+Alt+K) doubles and [Ctrl+Alt+Shift+K](key:Cmd+Alt+Shift+K) halves the points of the edge under the pointer, or of every edge when the pointer is on none. A shape's right-click menu has the same two rows under **Connection Points**.
+Connectors stay joined through both, and each is one step of Undo.
+
+A doubling adds points to an edge only where they stay at least 3 mm apart on the printed page, and a row is greyed when it would change nothing. Lines, connectors and groups have no connection points of their own to change: select a shape inside a group.
+
+[Ctrl+Alt+K](key:Cmd+Alt+K) doubles and [Ctrl+Alt+Shift+K](key:Cmd+Alt+Shift+K) halves the points of the edge under the pointer, or of every edge when the pointer is on none. A shape's right-click menu has the same two rows under **Connection Points**.
 
 ## Text Block {#text-block}
 
-[Text Block](ctl:TextBlockTool) selects the text of a shape apart from the shape: drag it to move the text, drag its handles to give it another size, or drag its round handle to turn it. The shape stays as it is. See [Type and edit text on a shape](topic:edit-text#move-or-turn-a-connector-label).
+[Text Block](ctl:TextBlockTool) selects the text of a shape apart from the shape: drag it to move the text, or drag its handles to give it another size. Drag its round handle to turn it. The shape stays as it is. See [Type and edit text on a shape](topic:edit-text#move-or-turn-a-connector-label).

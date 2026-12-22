@@ -1,5 +1,10 @@
+//! What one frame of the drawing area knows about where things are.
+
+use egui::{Pos2, Rect};
+
 use crate::canvas::page_drawing::PageSettings;
 use crate::canvas::view::View;
+use crate::edit::geom::P;
 
 /// What one frame of the drawing area knows about where things are.
 #[derive(Clone, Copy)]
@@ -17,6 +22,7 @@ impl Cx {
     }
 
     /// The screen point of a point of the page.
+    pub(crate) fn screen_at(&self, p: P) -> Pos2 {
         self.view.to_screen(self.area, p)
     }
 
@@ -25,4 +31,3 @@ impl Cx {
         f64::from(points) / self.view.scale()
     }
 }
-

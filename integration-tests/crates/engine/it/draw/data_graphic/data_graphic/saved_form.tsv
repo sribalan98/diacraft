@@ -1,0 +1,83 @@
+case	name	value	number	label	kind	row	editor	style	drawn
+master_row	Hidden	1							
+master_row	MasterType	2							
+master_row	IconSize	0							
+master_row	AlignName	0							
+master_row	MatchByName	0							
+master_row	IconUpdate	0							
+master_row	IsCustomName	1							
+master_row	IsCustomNameU	1							
+master_row	Prompt								
+page_sheet	PageWidth		8.5						
+page_sheet	PageHeight		11.0						
+page_sheet	PageScale		1.0						
+page_sheet	DrawingScale		1.0						
+page_sheet	DrawingSizeType		0.0						
+page_sheet	DrawingScaleType		0.0						
+page_sheet	DrawingResizeType		1.0						
+page_sheet	InhibitSnap		0.0						
+page_sheet	PageLockReplace		0.0						
+page_sheet	PageLockDuplicate		0.0						
+page_sheet	UIVisibility		0.0						
+page_sheet	ShdwType		0.0						
+page_sheet	ShdwObliqueAngle		0.0						
+page_sheet	ShdwScaleFactor		1.0						
+page_sheet	ShdwOffsetX		0.125						
+page_sheet	ShdwOffsetY		-0.125						
+layer	Name	Data Graphic							
+layer	NameUniv	Data Graphic							
+layer	Color	255							
+layer	ColorTrans	0							
+layer	Status	0							
+layer	Visible	1							
+layer	Print	1							
+layer	Active	0							
+layer	Lock	0							
+layer	Snap	1							
+layer	Glue	1							
+progress_shape_data		0		Minimum Value	2	msvCalloutPropMin			
+progress_shape_data		100		Maximum Value	2	msvCalloutPropMax			
+progress_shape_data		Interior		Value Position	1	msvCalloutPropValuePosition			
+progress_shape_data				Value Format	0	msvCalloutPropValueFormat			
+progress_shape_data		0.1111111111111111		Value Font Size	2	msvCalloutPropValueSize			
+progress_shape_data		Top		Label Position	1	msvCalloutPropLabelPosition			
+progress_shape_data		[Default]		Label	0	msvCalloutPropLabel			
+progress_shape_data		0.1111111111111111		Label Font Size	2	msvCalloutPropLabelSize			
+progress_shape_data		None		Callout Offset	1	msvCalloutPropOffset			
+progress_shape_data		0		Callout Width	2	msvCalloutPropWidth			
+text_shape_data		1			3	msvCalloutPropShowValue			
+text_shape_data		Left of Value			1	msvCalloutPropLabelPosition			
+text_shape_data		Bottom			1	msvCalloutPropBorder			
+text_shape_data		None			1	msvCalloutPropFill			
+text_shape_data		None			1	msvCalloutPropOffset			
+text_shape_data		0			2	msvCalloutPropWidth			
+style_prompts						msvCalloutPropShowValue	Bool		
+style_prompts						msvCalloutPropValueFormat	Format		
+style_prompts						msvCalloutPropValueSize	Font		
+style_prompts						msvCalloutPropLabelPosition	List		
+style_prompts						msvCalloutPropLabel	String		
+style_prompts						msvCalloutPropLabelSize	Font		
+style_prompts						msvCalloutPropBorder	List		
+style_prompts						msvCalloutPropFill	List		
+style_prompts						msvCalloutPropOffset	List		
+style_prompts						msvCalloutPropWidth	Number		
+styles					text			Sail Tag	true
+styles					data_bar			Estuary Gauge	true
+styles					data_bar			Ink Reservoir	true
+styles					data_bar			Tidal Orbit	true
+styles					data_bar			Harbor Dial	true
+styles					icon_set			Flags	true
+styles					icon_set			Filled circles	true
+styles					text			Heading 2	true
+styles					data_bar			Thermometer	true
+styles					icon_set			Icon set 1	true
+detail_values	Show Value	Yes							
+detail_values	Value Format								
+detail_values	Value Font Size	8 pt							
+detail_values	Label Position	Left of Value							
+detail_values	Label	Default							
+detail_values	Label Font Size	8 pt							
+detail_values	Border Type	Bottom							
+detail_values	Fill Type	None							
+detail_values	Callout Offset	None							
+detail_values	Callout Width	0							

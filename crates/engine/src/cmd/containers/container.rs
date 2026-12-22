@@ -1,13 +1,15 @@
 //! Containers: `container.add`, `container.style`, `container.heading`, `container.margin`, `container.fit`, `container.auto_resize`, `container.lock`,
 //! `container.disband`, `container.select_contents`, `container.add_member`, `container.attach_edge` and the queries `container.styles` and `container.info`. The rules are in
-//! `draw/container` and `docs/editing-commands.md` ("Containers").
+//! `draw/container` and `docs/commands/containers.md` ("Containers").
 //! Lengths are paper inches, as every command's are.
 
 use serde_json::{Value, json};
 
-use super::params::{optional_number, optional_whole, page_for, required_ids, required_number, units_per_inch};
-use super::{CommandSpec, has_document, optional_text, required_u32};
 use crate::Session;
+use crate::cmd::params::{
+    optional_bool, optional_number, optional_whole, page_for, page_scale, required_ids, required_number, target_page, units_per_inch,
+};
+use crate::cmd::{CommandSpec, has_document, optional_text, required_u32};
 use crate::draw::container::{self, Add, DESIGNS, GALLERY, Heading, MARGIN_PRESETS, Resize};
 use crate::draw::{self, Problem};
 use crate::error::{Result, bad, failed};
@@ -17,13 +19,13 @@ use crate::stencil::container::reference;
 use crate::undo_label;
 
 /// The shape a text command writes for the shape `id` on page `page`: a design container holds its heading on its title member, so the words of one go there.
-pub(super) fn text_shape(s: &Session, page: u32, id: u32) -> u32 {
+pub(in crate::cmd) fn text_shape(s: &Session, page: u32, id: u32) -> u32 {
     s.document().and_then(|doc| container::title_member(doc, page, id)).unwrap_or(id)
 }
 
 /// Puts in the answer `out` the notes of the containers on a locked layer that the command passed over, after the notes it has: only when
 /// there are some.
-pub(super) fn note_locked(doc: &diacraft_doc::Document, page: u32, locked: &[u32], out: &mut Value) -> std::result::Result<(), Problem> {
+pub(in crate::cmd) fn note_locked(doc: &diacraft_doc::Document, page: u32, locked: &[u32], out: &mut Value) -> std::result::Result<(), Problem> {
     let notes = container::locked_notes(doc, page, locked)?;
     if notes.is_empty() {
         return Ok(());
@@ -48,7 +50,8 @@ fn noted_or_refused(doc: &diacraft_doc::Document, page: u32, locked: &[u32], cha
     note_locked(doc, page, locked, out).map_err(|e| e.into_engine(cmd))
 }
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+#[expect(clippy::too_many_lines, reason = "command table")]
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "container.styles",
@@ -73,12 +76,12 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Add Container",
             ["Insert", "Diagram Parts", "Container"],
             None,
-            "style: text, optional, an id of a style or of a design in container.styles (default strip); heading: text, optional, the heading (default none); \
-             ids: array of whole numbers, optional, the shapes the container goes round and holds: it is the box that holds them with a margin and the heading, at the back of the page \
-             (shapes of the page's own list, none in a locked container, a shape of another container leaves it). Left out, an empty container is dropped at x, y and holds nothing, even over shapes; \
-             x: number, optional, the middle of an empty container in inches from the page's left edge (default the page's middle); y: number, optional, in inches from the page's bottom edge; \
-             width: number, optional, an empty container's width in inches (default 75 mm, a design's 240/72); height: number, optional, its height in inches (default 50 mm, a design's 130/72); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes, else the first page that is not a background)",
+            "style: text, optional, an id of a style or of a design in container.styles (default strip); heading: text, optional, the heading (default none); ids: array of whole numbers, \
+             optional, the shapes the container goes round and holds. It is the box that holds them with a margin and the heading, at the back of the page. They are shapes of the page's \
+             own list, none in a locked container, and a shape of another container leaves it. Left out, an empty container is dropped at x, y and holds nothing, even over shapes; x: \
+             number, optional. The middle of an empty container in inches from the page's left edge (default the page's middle); y: number, optional, in inches from the page's bottom \
+             edge; width: number, optional. An empty container's width in inches (default 75 mm, a design's 240/72); height: number, optional, its height in inches (default 50 mm, a \
+             design's 130/72); page: whole number, optional. The id of the page (default: the first page holding all the shapes, else the first page that is not a background)",
             has_document,
             add
         ),
@@ -87,9 +90,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Container Style",
             ["Container Format", "Container Styles"],
             None,
-            "ids: array of whole numbers, the containers; style: text, an id of a style or of a design in container.styles: its frame and the heading's place and alignment replace what the container had, \
-             and its size, heading text, members and settings stay (an instance of a master with no style of the gallery keeps its master's look and is refused in words, and so is a design for a swimlane part); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the containers; style: text, an id of a style or of a design in container.styles. Its frame and the heading's place and alignment \
+             replace what the container had, and its size, heading text, members and settings stay. An instance of a master with no style of the gallery keeps its master's look \
+             and is refused in words, and so is a design for a swimlane part; page: whole number, optional. The id of the page (default: the first page holding all the shapes)",
             has_document,
             style
         ),
@@ -99,7 +102,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Container Format", "Container Styles"],
             None,
             "ids: array of whole numbers, the containers (made from the gallery, an instance of a master is refused in words); side: text, optional, top, right, bottom or left, where the heading sits; \
-             rotate: true, optional, instead of side, moves the heading one side on, clockwise (Rotate Heading); \
+             rotate: true, optional, instead of side. It moves the heading one side on, clockwise (Rotate Heading); \
              page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             heading
@@ -109,10 +112,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Margins",
             ["Container Format", "Size"],
             None,
-            "ids: array of whole numbers, the containers (a cross-functional frame gives the length to every lane of its structure, in the frame's User.visMargins and each lane's \
-             User.msvSDContainerMargin); margin: a number (inches, 0 or more) or text, one of none, narrow, medium or wide (the room kept round the members, 0, 0.1, \
-             0.25 and 0.5 inches, a container that has it already is not written); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the containers. A cross-functional frame gives the length to every lane of its structure, in the \
+             frame's User.visMargins and each lane's User.msvSDContainerMargin; margin: a number (inches, 0 or more) or text. The text is \
+             one of none, narrow, medium or wide (the room kept round the members, 0, 0.1, 0.25 and 0.5 inches). A container that has it \
+             already is not written; page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             margin
         ),
@@ -121,8 +124,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Fit to Contents",
             ["Container Format", "Size"],
             None,
-            "ids: array of whole numbers, the containers: each is made the box that just holds its members with its margin and the heading's strip (a container with no member, a turned one and \
-             one that holds itself are left alone, and the answer says the last two); page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the containers. Each is made the box that just holds its members with its margin and the heading's strip. A container with no member, a turned one and \
+             one that holds itself are left alone, and the answer says the last two; page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             fit
         ),
@@ -131,8 +134,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Automatic Resize",
             ["Container Format", "Size"],
             None,
-            "ids: array of whole numbers, the containers; mode: text, none (the size stays), expand (it grows to hold a member that needs room and never shrinks) or fit (it is always the size that just holds its members); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the containers; mode: text, none (the size stays), expand (it grows for a member that needs room and never shrinks) or fit (always the size that just holds its members); \
+             page: whole number, optional. The id of the page (default: the first page holding all the shapes)",
             has_document,
             auto_resize
         ),
@@ -141,10 +144,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Lock Container",
             ["Container Format", "Membership"],
             None,
-            "ids: array of whole numbers, the containers, a cross-functional flowchart's frame among them refuses the call whole since its Lock Container is fixed; \
-             locked: true or false, optional, left out it toggles from the first container's setting: a locked container takes and loses no member \
-             (a member moves inside it, cannot be moved out of it, deleted or cut, also with another container that holds it, and a shape dropped over it does not join); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the containers. A cross-functional flowchart's frame among them refuses the call whole, as its Lock \
+             Container is fixed; locked: true or false, optional, left out it toggles from the first container's setting. A locked container takes \
+             and loses no member. A member moves inside it, cannot be moved out of it, deleted or cut, also with another container that holds it, and \
+             a shape dropped over it does not join; page: whole number, optional. The id of the page (default: the first page holding all the shapes)",
             has_document,
             lock
         ),
@@ -153,8 +156,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Disband Container",
             ["Container Format", "Membership"],
             None,
-            "ids: array of whole numbers, the containers: each frame is deleted and the shapes it held stay (members of the container that held the frame, when one did), and a locked container is refused; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the containers. Each frame is deleted and the shapes it held stay (members of the container that held the frame, when one did), and a locked container is refused; \
+             page: whole number, optional. The id of the page (default: the first page holding all the shapes)",
             has_document,
             disband
         ),
@@ -172,8 +175,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Add to Underlying Container",
             ["Container", "Add to Underlying Container"],
             None,
-            "ids: array of whole numbers, the shapes: each joins the container beneath it (the smallest one whose box holds the middle of the shape's, never a locked one, and a shape of another container leaves it); \
-             container: whole number, optional, the container instead of the one beneath, wherever the shape is (a container with Automatic Resize then grows to hold it); \
+            "ids: array of whole numbers, the shapes. Each joins the container beneath it (the smallest one whose box holds the middle of the shape's, never a locked one, and a shape of another container leaves it); \
+             container: whole number, optional. The container instead of the one beneath, wherever the shape is (a container with Automatic Resize then grows to hold it); \
              page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             add_member
@@ -183,27 +186,12 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Attach to Container Edge",
             ["Container", "Attach to Container Edge"],
             None,
-            "id: whole number, the shape; container: whole number, the container; edge: text, left, right, top or bottom: the shape becomes a member whose middle is on that edge, and stays there as the container is moved or resized; \
+            "id: whole number, the shape; container: whole number, the container; edge: text, left, right, top or bottom. The shape becomes a member whose middle is on that edge, and stays there as the container is moved or resized; \
              page: whole number, optional, the id of the page (default: the first page holding both shapes)",
             has_document,
             attach_edge
         ),
     ]
-}
-
-/// The page the command works on: the one named, else the first page holding all `ids`.
-fn target_page(s: &Session, p: &Value, ids: &[u32], cmd: &str) -> Result<u32> {
-    let named = optional_whole(p, "page", cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-    page_for(doc, named, ids, cmd)
-}
-
-fn flag(p: &Value, key: &str, cmd: &str) -> Result<Option<bool>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(b)) => Ok(Some(*b)),
-        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
-    }
 }
 
 /// → `{styles, designs, margins, resize, headings, strip_inches}`: what the gallery and the Container Format tab offer.
@@ -236,7 +224,7 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "container.info";
     let ids = required_ids(p, "ids", ID)?;
     let page = target_page(s, p, &ids, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let (found, held_by) = container::describe(doc, page, &ids).map_err(|e| e.into_engine(ID))?;
     let containers: Vec<Value> = found
         .iter()
@@ -275,7 +263,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let page = {
         let named = optional_whole(p, "page", ID)?;
-        let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+        let doc = s.document_or(ID)?;
         match (named, around.is_empty()) {
             (Some(page), _) => page,
             (None, false) => page_for(doc, None, &around, ID)?,
@@ -283,7 +271,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         }
     };
     let (setup, k, units) = {
-        let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+        let doc = s.document_or(ID)?;
         (draw::read_setup(doc, page).map_err(|e| e.into_engine(ID))?, units_per_inch(doc, page), Units::of_page(doc, page))
     };
     let x = optional_number(p, "x", ID)?.unwrap_or(setup.width / 2.0);
@@ -352,7 +340,7 @@ fn heading(s: &mut Session, p: &Value) -> Result<Value> {
     let ids = required_ids(p, "ids", ID)?;
     let page = target_page(s, p, &ids, ID)?;
     let side = optional_text(p, "side", ID)?;
-    let rotate = flag(p, "rotate", ID)?.unwrap_or(false);
+    let rotate = optional_bool(p, "rotate", ID)?.unwrap_or(false);
     let side = match (side, rotate) {
         (Some(_), true) => return Err(bad(ID, "give `side` or `rotate`, not both")),
         (Some(word), false) => Some(
@@ -389,7 +377,7 @@ fn margin(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => required_number(p, "margin", ID)?,
         None => return Err(bad(ID, "missing `margin`")),
     };
-    let k = s.document().map_or(1.0, |doc| units_per_inch(doc, page));
+    let k = page_scale(s, page);
     // Each change is one step, "Change Margin"; the length a container has already changes nothing and makes none (`Session::edit` records no step for no change).
     s.edit("Change Margin", |doc| {
         let before = doc.clone();
@@ -435,7 +423,7 @@ fn lock(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "container.lock";
     let ids = required_ids(p, "ids", ID)?;
     let page = target_page(s, p, &ids, ID)?;
-    let locked = flag(p, "locked", ID)?;
+    let locked = optional_bool(p, "locked", ID)?;
     s.edit("Lock container", |doc| {
         let now = container::lock(doc, page, &ids, locked).map_err(|e| e.into_engine(ID))?;
         Ok(json!({ "page": page, "locked": now }))
@@ -460,7 +448,7 @@ fn select_contents(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "container.select_contents";
     let ids = required_ids(p, "ids", ID)?;
     let page = target_page(s, p, &ids, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let members = container::select_contents(doc, page, &ids).map_err(|e| e.into_engine(ID))?;
     Ok(json!({ "page": page, "ids": members }))
 }

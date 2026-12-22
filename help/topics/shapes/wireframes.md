@@ -5,7 +5,13 @@ summary: Use the Dialogs, Toolbars, Controls and Wireframe stencils, set a contr
 keywords: wireframe, mockup, mock-up, user interface, ui, window, dialog, toolbar, menu, button, check box, radio button, slider, calendar, date picker, time picker, tab bar, navigation, web page, mobile, phone, card, container, placeholder
 site: no
 ---
-Thirteen stencils under **More Shapes**, **Software and Database** draw the screens of a program, a web site or a phone app before they are built. Three are in the **Software** folder and draw desktop windows: **Dialogs**, **Toolbars** and **Controls**. Ten are in the **Wireframe** folder: **Web Containers**, **Web Controls**, **Web Media**, **Web Navigation** and **Web Text and Annotations** for web pages, and **Mobile Cards and Containers**, **Mobile Controls**, **Mobile Media**, **Mobile Navigation** and **Mobile Text and Annotations** for phone screens. A new drawing does not open them; open one from **More Shapes**, or start from a wireframe template that opens it.
+Thirteen stencils under **More Shapes**, **Software and Database** draw the screens of a program, a web site or a phone app before they are built.
+
+- The **Software** folder holds **Dialogs**, **Toolbars** and **Controls**, for desktop windows.
+- The **Wireframe** folder holds **Web Containers**, **Web Controls**, **Web Media**, **Web Navigation** and **Web Text and Annotations**, for web pages.
+- It also holds **Mobile Cards and Containers**, **Mobile Controls**, **Mobile Media**, **Mobile Navigation** and **Mobile Text and Annotations**, for phone screens.
+
+A new drawing does not open them. Open one from **More Shapes**, or start from a wireframe template that opens it.
 
 Every shape is drawn in plain greys, so the screen reads as a sketch and not as a finished design. Most controls are groups of named parts (a field, its icon, its label); type on a control to change its words.
 

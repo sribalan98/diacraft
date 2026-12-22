@@ -3,8 +3,8 @@
 //! The text of a piece keeps the line breaks the page has always had, written `\n`: they are the page as a pipe gets it. A terminal gets the same words joined and broken again at
 //! its width. A key names a piece (`mcp.headless`): the command description reads the sentences by key, and a catalogue of translations is looked up by the English.
 //!
-//! The list of types of `convert` below names the types of the VSDX family by their product, as the owner allowed on 2026-11-23: the line that holds the list is an exact text of
-//! `PRODUCT_USES` in `xtask/src/brands.rs`, and of the export allowlist, so it stays one line of this file.
+//! The list of types of `convert` below names the types of the VSDX family by their product: the line that holds the list is an exact text of
+//! `PRODUCT_USES` in `xtask/src/release/brands.rs`, and of the export allowlist, so it stays one line of this file.
 
 use super::{Entry, blank, heading, lead, para, row, synopsis, usage, variable};
 

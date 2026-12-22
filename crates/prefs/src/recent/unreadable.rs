@@ -1,3 +1,7 @@
+//! Why a file's text is not a list at all: it is moved aside unread.
+
+use super::{MAX_RECENT_FILE_BYTES, RECENT_FILE};
+
 /// Why a file's text is not a list at all: it is moved aside unread.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unreadable {
@@ -19,4 +23,3 @@ impl Unreadable {
         }
     }
 }
-

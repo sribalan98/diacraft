@@ -1,41 +1,41 @@
 //! The page's clipboard: the window's system clipboard in the browser. It exists on `wasm32` only; what it decides without a browser is in
-//! `clipboard.rs` (there), where the tests run on the desktop.
+//! `clipboard.rs`, where the tests run on the desktop.
 //!
-//! **Copy and Cut.** eframe's web runner runs the window's frame inside the browser's `copy` and `cut` events (Safari lets a page write only then); a
-//! listener of ours on the window, in the capture phase, notes the event first. The frame's put (`SystemClipboard::put`) sets the event's marked HTML (and its
-//! plain text, only when the copy is text), which the browser writes when the event ends, and in the same user action writes one item through the asynchronous
-//! Clipboard API with every type the browser says it supports (`ClipboardItem.supports`, or the three sure types where a browser cannot say): the shapes as
-//! `web application/x-diacraft-shapes`, SVG, PNG and HTML. **A copy that holds shapes offers no plain text** (owner ruling): its labels
-//! travel in the HTML and in DiaCraft's own format, and plain text is offered only when the copy is text, as from a text box being edited (selected characters of a shape's text go with the HTML of their runs). That item takes
-//! the event's place when the browser lets it. A Copy from the ribbon or a menu has no event: the item alone is written, within the click's user activation.
-//! Neither can be called back: a newer copy goes on top.
-//!
-//! **Paste.** The browser's `paste` event holds the clipboard's plain text, HTML and pictures (as files) for as long as the event lasts, and nothing of a
-//! custom format; eframe makes a paste of it only when it holds text. So while the drawing takes the clipboard's keys (the window says so after each frame),
-//! a listener of ours on the window, in the capture phase, takes the event's data (the text as the browser's own strings, the files as handles, nothing
-//! copied yet), stops the event, and raises a paste the next frame takes; eframe never sees it, so one paste is never two. When a text field has the
-//! keys, the event goes on to eframe and the field. The frame's read (`SystemClipboard::read_shapes`) takes what the clipboard holds by `clipboard::resolve`,
-//! reading the asynchronous API only where that rule says. A Paste from the ribbon or a menu has no event: the asynchronous API is read, and a browser
-//! that has none (an old one, or a page that is not secure) pastes the window's own copy, as the web build always did.
-//!
-//! **Nothing leaves the page** but what the person copies, to the browser's clipboard. WebAssembly aborts on a panic, so nothing here may panic: every
-//! browser call that can fail is matched, and its failure is words for the person or a line in the console.
+//! eframe's web runner runs the frame inside the browser's `copy` and `cut` events (Safari lets a page write only then), and a capture-phase
+//! listener of ours notes the event first; the frame's put sets the event's marked HTML and, in the same user action, writes one item through
+//! the asynchronous Clipboard API. The `paste` event holds no custom format and eframe pastes only its text, so while the drawing has the keys
+//! a capture-phase listener takes the event's data, stops the event and raises a paste the next frame reads by `clipboard::resolve`: eframe
+//! never sees it, so one paste is never two. A Copy or a Paste from the ribbon has no event and uses the asynchronous API alone.
+//! `docs/commands/clipboard.md`, "The browser build's clipboard", gives the rest. Nothing leaves the page but what the person copies, and
+//! nothing here may panic: every browser call that can fail is matched, and its failure is words or a line in the console.
+
+mod browser;
+mod browser_item;
+mod reading;
+mod snapshot;
+mod writing;
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use diacraft_clipboard::{ClipboardError, Item, WRITE_BUDGET, Written};
 use diacraft_ui_egui::SystemClipboard;
-use diacraft_ui_egui::system_clipboard::{PendingOffer, PendingPut, Put, ShapesOffer, Wake};
+use diacraft_ui_egui::system_clipboard::{PendingOffer, Put, ShapesOffer, Wake};
 use js_sys::{Array, Function, JsString, Object, Promise, Reflect, Uint8Array};
 use wasm_bindgen::{JsCast as _, JsValue};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Blob, BlobPropertyBag, ClipboardEvent, DataTransfer, Event, File};
+use web_sys::{Blob, BlobPropertyBag, ClipboardEvent, DataTransfer, Event};
 use web_time::Instant;
 
-use crate::clipboard::{self, AsyncClipboard, MARK_SCAN, MAX_TYPES, Part, Source, WritePlan};
-use crate::web_files::{call, call_async, describe};
-use crate::web_page::{listen, property};
+use crate::clipboard::{self, AsyncClipboard, MARK_SCAN, MAX_TYPES, Part, WritePlan};
+use crate::files::web::{call, call_async, describe};
+use crate::page::web::{listen, property};
+
+use browser::Browser;
+use browser_item::BrowserItem;
+use reading::Reading;
+use snapshot::Snapshot;
+use writing::Writing;
 
 /// The most files of a paste event that are looked at.
 const MAX_FILES: u32 = 16;
@@ -66,6 +66,7 @@ struct State {
 /// The page's clipboard, as the window's host.
 pub struct WebClipboard;
 
+type Slot<T> = Rc<RefCell<Option<T>>>;
 
 impl SystemClipboard for WebClipboard {
     fn put(&mut self, mut item: Item, wake: Wake) -> Put {
@@ -213,13 +214,6 @@ async fn blob_bytes(blob: &Blob, cap: usize) -> Result<Vec<u8>, ClipboardError> 
     Ok(bytes.to_vec())
 }
 
-struct Snapshot {
-    types: Vec<String>,
-    strings: Vec<(String, JsString)>,
-    files: Vec<(String, File)>,
-    mark: Option<u64>,
-}
-
 /// Takes the data of a paste event.
 fn snapshot(data: &DataTransfer) -> Snapshot {
     let mut taken = Snapshot::default();
@@ -254,12 +248,6 @@ fn snapshot(data: &DataTransfer) -> Snapshot {
     taken
 }
 
-/// The first item of the asynchronous clipboard.
-struct BrowserItem {
-    item: JsValue,
-    types: Vec<String>,
-/// The browser's asynchronous clipboard.
-struct Browser;
 /// Sets the event's plain text and HTML; whether one of them was set. The event is cancelled, which is what makes the browser write them.
 fn set_event_data(event: &ClipboardEvent, plan: &WritePlan) -> bool {
     let Some(data) = event.clipboard_data() else { return false };
@@ -311,12 +299,6 @@ fn answered(answer: Result<Written, String>) -> Put {
     }
 }
 
-type Slot<T> = Rc<RefCell<Option<T>>>;
-
-/// A write through the asynchronous API on its way.
-struct Writing(Slot<Result<Written, String>>);
-/// A read on its way.
-struct Reading(Slot<ShapesOffer>);
 /// Starts the page's clipboard: the listeners for the browser's `copy`, `cut` and `paste` events, before eframe's (which are on the document).
 pub fn install(ctx: &egui::Context) -> WebClipboard {
     let _ = with(|s| s.ctx = Some(ctx.clone()));
@@ -343,5 +325,4 @@ pub fn install(ctx: &egui::Context) -> WebClipboard {
         });
     }
     WebClipboard
-}
 }

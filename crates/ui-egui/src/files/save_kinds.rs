@@ -1,5 +1,12 @@
 //! The kinds of file the Save dialog offers: which, and in what order.
 //!
+//! **Which is the engine's to say.** The window keeps no table of the saves across formats that are written: for each kind it might offer
+//! it asks [`diacraft_engine::Session::save_as_allows`], the save-path table asked without saving, and offers what it allows, so a writer
+//! wired later adds its kind with no change here. **The order is the window's** ([`save_kinds`]): the drawing's own type first, the one the
+//! dialog selects, then `STENCIL_KINDS` or `DRAWING_KINDS`.
+//! A kind is a label and an extension, which for a diagram inside a picture has two parts (`drawio.svg`):
+//! [`extension_of`] reads the type a name is called by. `.fodg` is never a kind, as no Save As writes one; `.otg`, the
+//! OpenDocument drawing template the engine writes beside the `.odg` (`odgfile::SAVE_TYPES`), is listed after it.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,6 +23,8 @@ pub(crate) const DRAWIO_PNG: &str = "drawio.png";
 /// The extension of an Excalidraw scene as the dialogs write it. (A scene inside a picture is an export only: [`ExcalidrawExport`].)
 pub(crate) const EXCALIDRAW_EXTENSION: &str = ExcalidrawExport::Scene.extension();
 
+/// Every kind a Save dialog may offer, with its label. The order of the list is the order the kinds follow the drawing's own (see [`save_kinds`]). The six VSDX types are
+/// named by their file-type labels, with the product's name (`cargo xtask brands` lets these exact labels through, and the name
 /// nowhere else in this file); DiaCraft's own types and the OpenDocument ones keep their names.
 const KINDS: [SaveKind; 15] = [
     SaveKind { label: "DiaCraft drawing (.diacraft)", extension: "diacraft" },
@@ -117,6 +126,7 @@ pub fn kind_of(extension: &str) -> Option<SaveKind> {
 /// macro project to the type that cannot hold it is refused by the engine (`EngineError::MacrosNotAllowed`), and the window offers the twin as a way out (`ask.rs`): the names are those of
 /// the VSDX file types the engine's own words name (".vsdm, .vssm or .vstm"). **A draw.io diagram and an Excalidraw scene hold no project either** (the window offers the way out it
 /// offers for `.vsdx`), so their twin is the macro-enabled drawing.
+pub(crate) fn macro_twin(extension: &str) -> Option<&'static str> {
     match extension.to_ascii_lowercase().as_str() {
         "vsdx" | "drawio" | "dio" | DRAWIO_SVG | DRAWIO_PNG | EXCALIDRAW_EXTENSION => Some("vsdm"),
         "vssx" => Some("vssm"),
@@ -144,3 +154,5 @@ pub fn save_kinds(own: &str, stencil: bool, allows: impl Fn(&str) -> bool) -> Ve
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/files/save_kinds/tests.rs"]
+mod tests;

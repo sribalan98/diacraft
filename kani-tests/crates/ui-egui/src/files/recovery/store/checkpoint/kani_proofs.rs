@@ -1,3 +1,7 @@
+//! Kani proof of the marker that names one of a recovery slot's two copies ([`Checkpoint::of_byte`]), for **every** byte: only `0` and `1` name a
+//! copy, each gives its byte back, and each copy's alternate is the other.
+
+use super::Checkpoint;
 
 /// A marker's byte names a pair only when it is `0` or `1`; the pair's own byte names it again, and its other pair is never itself and leads back to it.
 #[kani::proof]

@@ -1,0 +1,65 @@
+case	text	number	want	r	g	b
+a_legacy_size_is_read_by_the_html_rules	5	5				
+a_legacy_size_is_read_by_the_html_rules	 5	5				
+a_legacy_size_is_read_by_the_html_rules	\n\t 7	7				
+a_legacy_size_is_read_by_the_html_rules	5px	5				
+a_legacy_size_is_read_by_the_html_rules	+1	4				
+a_legacy_size_is_read_by_the_html_rules	-1	2				
+a_legacy_size_is_read_by_the_html_rules	+0	3				
+a_legacy_size_is_read_by_the_html_rules	-9	-6				
+a_legacy_size_is_read_by_the_html_rules	0	0				
+a_legacy_size_is_read_by_the_html_rules						
+a_legacy_size_is_read_by_the_html_rules	x					
+a_legacy_size_is_read_by_the_html_rules	+					
+a_legacy_size_is_read_by_the_html_rules	-x					
+a_legacy_size_is_read_by_the_html_rules	99999999999999999999	1000000				
+a_family_is_the_first_name_with_its_quotes_removed	Arial		Arial			
+a_family_is_the_first_name_with_its_quotes_removed	Arial, Helvetica		Arial			
+a_family_is_the_first_name_with_its_quotes_removed	"Times New Roman", serif		Times New Roman			
+a_family_is_the_first_name_with_its_quotes_removed	'Comic Sans MS'		Comic Sans MS			
+a_family_is_the_first_name_with_its_quotes_removed	  Verdana  		Verdana			
+a_family_is_the_first_name_with_its_quotes_removed	""					
+a_family_is_the_first_name_with_its_quotes_removed						
+a_family_is_the_first_name_with_its_quotes_removed	,Arial					
+a_family_is_the_first_name_with_its_quotes_removed	Arial￾		Arial			
+a_family_is_the_first_name_with_its_quotes_removed						
+weights_are_bold_from_600_and_normal_unbolds	bold		true			
+weights_are_bold_from_600_and_normal_unbolds	BOLD		true			
+weights_are_bold_from_600_and_normal_unbolds	bolder		true			
+weights_are_bold_from_600_and_normal_unbolds	600		true			
+weights_are_bold_from_600_and_normal_unbolds	700		true			
+weights_are_bold_from_600_and_normal_unbolds	1000		true			
+weights_are_bold_from_600_and_normal_unbolds	599		false			
+weights_are_bold_from_600_and_normal_unbolds	400		false			
+weights_are_bold_from_600_and_normal_unbolds	normal		false			
+weights_are_bold_from_600_and_normal_unbolds	lighter		false			
+weights_are_bold_from_600_and_normal_unbolds	heavy					
+weights_are_bold_from_600_and_normal_unbolds	NaN					
+weights_are_bold_from_600_and_normal_unbolds	inf					
+weights_are_bold_from_600_and_normal_unbolds	1e3		true			
+colours_are_hex_rgb_and_the_names_known	#f00			255	0	0
+colours_are_hex_rgb_and_the_names_known	#F00F			255	0	0
+colours_are_hex_rgb_and_the_names_known	#ff8000			255	128	0
+colours_are_hex_rgb_and_the_names_known	#ff800080			255	128	0
+colours_are_hex_rgb_and_the_names_known	rgb(255, 0, 0)			255	0	0
+colours_are_hex_rgb_and_the_names_known	RGB(1,2,3)			1	2	3
+colours_are_hex_rgb_and_the_names_known	rgba(10, 20, 30, 0.5)			10	20	30
+colours_are_hex_rgb_and_the_names_known	rgb(100% 0% 50%)			255	0	128
+colours_are_hex_rgb_and_the_names_known	rgb(0 0 0 / 50%)			0	0	0
+colours_are_hex_rgb_and_the_names_known	rgb(300, -4, 7.6)			255	0	8
+colours_are_hex_rgb_and_the_names_known	Orange			255	165	0
+colours_are_hex_rgb_and_the_names_known	navy			0	0	128
+colours_are_hex_rgb_and_the_names_known	grey			128	128	128
+colours_are_hex_rgb_and_the_names_known	#ff					
+colours_are_hex_rgb_and_the_names_known	#ggg					
+colours_are_hex_rgb_and_the_names_known	#fffff					
+colours_are_hex_rgb_and_the_names_known	#fffffffff					
+colours_are_hex_rgb_and_the_names_known	#					
+colours_are_hex_rgb_and_the_names_known	rgb(1,2)					
+colours_are_hex_rgb_and_the_names_known	rgb(1,2,x)					
+colours_are_hex_rgb_and_the_names_known	rgb(1,2,3					
+colours_are_hex_rgb_and_the_names_known	transparent					
+colours_are_hex_rgb_and_the_names_known	currentColor					
+colours_are_hex_rgb_and_the_names_known	inherit					
+colours_are_hex_rgb_and_the_names_known						
+colours_are_hex_rgb_and_the_names_known	rgb(NaN, 1, 2)					

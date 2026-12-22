@@ -11,16 +11,16 @@
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
+pub mod rules;
+
 mod arc;
 mod build;
 mod error;
 mod fill;
+mod finite;
 mod infinite;
-#[cfg(kani)]
-mod kani_proofs;
 mod nurbs;
 mod row;
-pub mod rules;
 mod seg;
 
 pub use arc::{ArcFallback, CURVE_TOLERANCE, CircularArc, EllipseArc, circular_arc, elliptical_arc};
@@ -30,9 +30,18 @@ pub use build::{
 };
 pub use error::{GeomError, Warning, WarningKind};
 pub use fill::{Paint, SectionFlags, combined_fill, even_odd_contains, is_closed};
+pub use finite::finite_or_zero;
 pub use infinite::InfiniteLine;
 pub use nurbs::{CurveProblem, NurbsCurve};
 pub use row::{GeomRow, MAX_CONSTRUCTOR_POINTS, MAX_CONSTRUCTOR_TEXT, Nurbs, NurbsPoint, Polyline};
 pub use rules::RunJoin;
 
 pub use kurbo;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/geom/test_support.rs"]
+pub mod test_support;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/geom/src/lib/kani_proofs.rs"]
+mod kani_proofs;

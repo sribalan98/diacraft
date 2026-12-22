@@ -1,7 +1,19 @@
+//! The colour crate's transform names and hex codec run over finite inputs, so a test that runs every input is a
+//! complete proof.
+//!
+//! **The laws.**
+//!
+//! 1. The transform names and units are the code's: each name reads back to a transform that prints the same name and value.
+//! 2. The hex codec (`Rgba::hex`, `Rgba::from_hex`): print then parse is the identity on every opaque colour, parse is case-insensitive,
+//!    and the 3-digit and 8-digit forms read as they say.
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use diacraft_color::{ColorTransform, Rgba};
+
+const COLOURS: u64 = 1 << 24;
+const BLOCK: u64 = 1 << 16;
 
 /// What a sweep found.
 #[derive(Default)]
@@ -56,11 +68,13 @@ fn sweep(work: impl Fn(std::ops::Range<u64>) -> Tally + Sync) -> Tally {
     total.into_inner().unwrap()
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "each channel is a low byte")]
 fn rgb_at(i: u64) -> Rgba {
     Rgba::rgb((i >> 16) as u8, (i >> 8) as u8, i as u8)
 }
 
 /// An alpha for colour `i` that takes every value of 0 to 255 against 65,536 colours each, with no pattern against the channels.
+#[expect(clippy::cast_possible_truncation, reason = "the alpha is a low byte")]
 fn alpha_at(i: u64) -> u8 {
     (i.wrapping_mul(0x9E37_79B1) >> 24) as u8
 }
@@ -69,6 +83,7 @@ fn rgba_at(i: u64) -> Rgba {
     rgb_at(i).with_alpha(alpha_at(i))
 }
 
+// ---- law 1: transform names -----------------------------------------------------------------------------------------------------
 
 /// The no-op transforms, by their file names (`xml_name`) and values.
 fn no_ops() -> Vec<(&'static str, ColorTransform)> {
@@ -95,6 +110,9 @@ fn the_transform_names_and_units_are_the_codes() {
     }
     assert_eq!(ColorTransform::from_xml("lumMod", Some(100_000)), Some(ColorTransform::LumMod(100_000)));
     assert_eq!(ColorTransform::from_xml("inv", None), Some(ColorTransform::Inv));
+}
+
+// ---- law 2: the hex codec -------------------------------------------------------------------------------------------------------
 
 /// Print then parse is the identity on every opaque colour, in either case, with and without the `#`; parse is case-insensitive; and the
 /// printed form is 6 upper-case digits.
@@ -149,6 +167,7 @@ fn hex_drops_alpha_and_the_eight_digit_form_keeps_it() {
 
 /// The 3-digit form reads each digit twice (`#fa0` is `#ffaa00`): all 4,096 of them, in either case.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test's channels are 0 to 15")]
 fn the_three_digit_form_doubles_each_digit() {
     for n in 0..4096u32 {
         let (r, g, b) = ((n >> 8) & 15, (n >> 4) & 15, n & 15);

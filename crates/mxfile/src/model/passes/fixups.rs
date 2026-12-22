@@ -5,23 +5,22 @@
 //!   is counted with the links that were refused (`drawio_link_dropped`). A link to a page already read is made at once and is never in the list.
 //! * **A page count** is the text of the `fld` of a `PAGECOUNT()` field and the value its `Field` row caches.
 //!
-//! **The work is one walk of each page that waits for something**, in the order the fixups were made (a page's are together): the shapes of the page are walked once, by an explicit stack
-//! of lists and the places in them, each charged as a cell of the model, to find the path of each shape a fixup names; then each shape is changed once, by its path, with all that waits in it.
-//! A shape that holds a thousand page counts has its text walked once, not a thousand times. Nothing recurses and nothing is indexed by a number the file gave: a path is made of the
-//! places of the walk.
+//! **The work is one walk of each page that waits for something**, in the order the fixups were made: the shapes of the page are walked once, by an explicit stack, each charged as a
+//! cell of the model, to find the path of each shape a fixup names; then each shape is changed once, by its path, with all that waits in it, so that a shape that holds a thousand page
+//! counts has its text walked once. Nothing recurses, and a path is made of the places of the walk, never of a number the file gave.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, CellName, Document, MAX_SHAPE_DEPTH, Shape, ShapeList, TextPart};
+use diacraft_doc::{Cell, CellName, Document, MAX_SHAPE_DEPTH, Shape, ShapeList, TextPart, Value};
 
-use super::kit::{put, value};
 use crate::error::DrawioError;
+use crate::model::contents;
 use crate::report::{Reading, Unit};
 
 /// What a shape is waiting for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum What {
+pub(in crate::model) enum What {
     /// The `SubAddress` of its `Hyperlink` row: a reference to the page that has this id.
     Link(Box<str>),
     /// The page count that its field of this `IX` shows.
@@ -32,16 +31,16 @@ pub(super) enum What {
 
 /// A shape of a page, and what it waits for.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Fixup {
+pub(in crate::model) struct Fixup {
     /// The `id` of the page in the drawing.
-    pub(super) page: u32,
+    pub(in crate::model) page: u32,
     /// The `ID` of the shape on that page.
-    pub(super) shape: u32,
-    pub(super) what: What,
+    pub(in crate::model) shape: u32,
+    pub(in crate::model) what: What,
 }
 
 /// What a fixup in the list holds, in bytes: the record, and the id of a link's page.
-pub(super) fn bytes(what: &What) -> usize {
+pub(in crate::model) fn bytes(what: &What) -> usize {
     let held = match what {
         What::Link(id) => id.len(),
         What::PageCount(_) | What::LabelCutReported => 0,
@@ -100,7 +99,7 @@ fn set_link(shape: &mut Shape, sub_address: Option<&Cell>) -> bool {
     if let Some(section) = sheet.sections.get_mut(at)
         && let Some(row) = Arc::make_mut(section).rows.first_mut()
     {
-        put(&mut Arc::make_mut(row).cells, "SubAddress", sub_address.clone());
+        Arc::make_mut(row).cells.put("SubAddress", sub_address.clone());
     }
     true
 }
@@ -125,7 +124,7 @@ fn set_count(shape: &mut Shape, ixs: &HashSet<u32>, count: usize, reading: &mut 
                 TextPart::Chars(text) => text,
                 _ => continue,
             };
-            let kept = super::lookup::cut(text, room);
+            let kept = contents::lookup::cut(text, room);
             room -= kept.len();
             if kept.len() < text.len() {
                 reading.charge(Unit::LabelSteps, u64::try_from(kept.len()).unwrap_or(u64::MAX))?;
@@ -142,7 +141,7 @@ fn set_count(shape: &mut Shape, ixs: &HashSet<u32>, count: usize, reading: &mut 
             if row.ix.is_some_and(|ix| ixs.contains(&ix))
                 && let Some(cell) = Arc::make_mut(row).cells.get_mut(&CellName::new("Value"))
             {
-                cell.value = Some(value(f64::from(u32::try_from(count).unwrap_or(u32::MAX))));
+                cell.value = Some(Value::number9(f64::from(u32::try_from(count).unwrap_or(u32::MAX))));
             }
         }
     }
@@ -179,9 +178,9 @@ fn page(
                 What::LabelCutReported => cut_reported = true,
                 What::Link(target) => {
                     let sub_address =
-                        names.get(&**target).map(|name| refs.entry(Arc::clone(name)).or_insert_with(|| super::data::page_ref_cell(name)).clone());
+                        names.get(&**target).map(|name| refs.entry(Arc::clone(name)).or_insert_with(|| contents::data::page_ref_cell(name)).clone());
                     if !set_link(shape, sub_address.as_ref()) {
-                        reading.note_lazy(super::data::warn::LINK_DROPPED, || crate::report::page_case(&page_name, &id.to_string()));
+                        reading.note_lazy(contents::data::warn::LINK_DROPPED, || crate::report::page_case(&page_name, &id.to_string()));
                     }
                 }
             }
@@ -197,7 +196,12 @@ fn page(
 ///
 /// # Errors
 /// The work of a walk is past the read's budget.
-pub(super) fn apply(doc: &mut Document, list: &[Fixup], names: &HashMap<String, Arc<str>>, reading: &mut Reading<'_>) -> Result<(), DrawioError> {
+pub(in crate::model) fn apply(
+    doc: &mut Document,
+    list: &[Fixup],
+    names: &HashMap<String, Arc<str>>,
+    reading: &mut Reading<'_>,
+) -> Result<(), DrawioError> {
     let count = doc.pages.len();
     let mut refs: HashMap<Arc<str>, Cell> = HashMap::new();
     let mut start = 0;
@@ -213,12 +217,5 @@ pub(super) fn apply(doc: &mut Document, list: &[Fixup], names: &HashMap<String, 
 }
 
 #[cfg(test)]
-mod tests {
-            section.rows.push(super::super::kit::row(ix, None, vec![("Value", super::super::kit::plain(1.0))]));
-        eprintln!(
-            "set_count of 1,000 fields in 1,000 shapes: {} ms, {:?} ms cpu",
-            start.elapsed().as_millis(),
-            cpu.zip(cpu_ms()).map(|(a, b)| b - a)
-        );
-    }
-}
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/passes/fixups/tests.rs"]
+mod tests;

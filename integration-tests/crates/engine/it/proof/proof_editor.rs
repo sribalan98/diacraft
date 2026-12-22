@@ -1,4 +1,4 @@
-//! The check of the text open in an editor (design 9.1): the words it marks, what it leaves alone, that
+//! The check of the text open in an editor: the words it marks, what it leaves alone, that
 //! it never waits for a dictionary and that of a long text it reads so much a call.
 
 use std::time::Duration;
@@ -8,9 +8,9 @@ use diacraft_engine::proof::{DictionaryLoad, EditorCheck, EditorFinding, English
 use diacraft_testkit::package::{MasterSpec, VsdxBuilder, shape_with};
 use serde_json::json;
 
-use crate::native_common::Dir;
-use crate::proof_common::{dictionary, drawing, english, page, shape, tag, texts};
+use crate::proof::proof_common::{dictionary, drawing, english, page, shape, tag, texts};
 use crate::run;
+use crate::support::native_common::Dir;
 
 /// The check of shape `id` of page 1, its dictionaries read at once.
 fn checked(s: &mut Session, id: u32, budget: usize) -> EditorCheck {
@@ -180,7 +180,7 @@ fn an_offered_english_is_loading_until_the_host_gives_it() {
     assert_eq!(got.loading, [tag("en-US")]);
     assert!(got.findings.is_empty() && got.missing.is_empty(), "{got:?}");
     assert_eq!(s.wanted_dictionaries(), [English::UnitedStates], "and no other English");
-    let words = format!("{}\n{}\n", crate::proof_common::ENGLISH.len(), crate::proof_common::ENGLISH.join("\n"));
+    let words = format!("{}\n{}\n", crate::proof::proof_common::ENGLISH.len(), crate::proof::proof_common::ENGLISH.join("\n"));
     s.register_dictionary(English::UnitedStates, b"SET UTF-8\n", words.as_bytes()).unwrap();
     let got = checked(&mut s, 1, LIVE_CHECK_BYTES);
     assert!(got.loading.is_empty());

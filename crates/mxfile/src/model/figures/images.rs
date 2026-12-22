@@ -1,40 +1,40 @@
-//! Pictures, background pages and page colours (S-R3 and S-R35 to S-R39).
+//! Pictures, background pages and page colours (S-R3, S-R35 to S-R39).
 //!
-//! **A picture** is a data address of PNG, JPEG, GIF, BMP, WebP or SVG (S-R35, S-R37): decoded once for each distinct address of the file, checked by its first bytes against what its type
-//! says, held as the bytes it decodes to (never re-encoded) and shared by every shape that shows it. It is held to [`Limits::max_picture_bytes`](crate::limits::Limits) for one and
-//! [`Limits::max_media_bytes`](crate::limits::Limits) for all of them, and to [`MAX_PICTURE_PIXELS`] pixels by what its header says; the length is checked before anything is decoded.
-//!
-//! * **`shape=image`** is a `Foreign` shape holding the picture, sized to the box, with no fill and no line (draw.io paints an image shape's own box only by `imageBackground`
-//!   and `imageBorder`, which are not read). `imageAspect` on (the default) keeps the picture's ratio inside the box, centred, by the picture cells (`ImgOffsetX`, `ImgOffsetY`,
-//!   `ImgWidth`, `ImgHeight`) as formulas of the box; off, or with no size in the header, the picture is stretched. A hidden cell's picture has a box of no size, because the renderer draws a
-//!   picture whatever its geometry says.
-//! * **An `image` on another shape** makes the shape a group of its own outline and text with one member, the picture, `imageWidth` by `imageHeight` px, flush with the side
-//!   `imageAlign` names and `imageVerticalAlign`. A `shape=image` that holds members is treated so too, its picture filling the box.
-//! * **A picture named by an address** is never fetched: the shape (or the member) is a rectangle with no fill and a thin grey line, and an `http`, `https` or `mailto`
-//!   address, or a plain relative path, is kept in its `Hyperlink` row. Nothing else that an address could name (a script, a file, a share) is kept.
-//! * **A background page** and **a page colour** are made when the last page is read, as a link may name a page that comes later.
+//! **A picture** is a data address of PNG, JPEG, GIF, BMP, WebP or SVG (S-R35, S-R37): decoded once for each distinct address of the file, checked by its first
+//! bytes against its type, held as the bytes it decodes to (never re-encoded) and shared by every shape that shows it. It is held to
+//! [`Limits::max_picture_bytes`](crate::limits::Limits) for one, [`Limits::max_media_bytes`](crate::limits::Limits) for all, and [`MAX_PICTURE_PIXELS`] pixels by
+//! its header; the length is checked before anything is decoded. **A picture named by an address is never fetched**: the shape is a rectangle with
+//! no fill and a thin grey line, and only an `http`, `https` or `mailto` address or a plain relative path is kept, in its `Hyperlink` row.
+//! A `shape=image` is a `Foreign` shape; an `image` on another shape makes it a group of itself and the picture. Background pages and
+//! page colours are made when the last page is read, as a link may name a page that comes later.
 
+mod kind;
+mod page_record;
+mod state;
+
+use kind::Kind;
+pub(in crate::model) use page_record::page;
+pub(in crate::model) use state::State;
 use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 use std::sync::Arc;
 
-use diacraft_doc::{CellAddr, Document, ForeignData, MAX_SHAPE_DEPTH, Media, RawAttrs, Section, Shape, ShapeList, ShapeType, Sheet, TextPart};
+use diacraft_doc::{Cell as DocCell, CellAddr, Document, ForeignData, MAX_SHAPE_DEPTH, Media, RawAttrs, Row, Section, Shape, ShapeList, ShapeType};
+use diacraft_doc::{Sheet, TextPart, Value, round9};
 
-use super::kit::{self, length, plain, put, round9, row, text};
 use super::outlines::Family;
-use super::pages::{self, Layout, Names};
-use super::shapes::ROOT_LINKS;
-use super::{Builder, ShapeOut, cost};
-use crate::cells::Cell;
-use crate::decode::{self, trim_js};
 use crate::error::DrawioError;
-use crate::file::PageSettings;
-use crate::geom::{PX_PER_IN, Pt};
 use crate::html::{self, Link};
+use crate::model::drawing::pages::{self, Layout, Names};
+use crate::model::{Builder, ShapeOut, passes::cost};
+use crate::model::{passes, passes::shapes::ROOT_LINKS};
+use crate::read::cells::Cell;
+use crate::read::decode::{self, trim_js};
+use crate::read::geom::{PX_PER_IN, Pt};
 use crate::report::{Reading, Unit, page_case, warn};
 use crate::style::keys::def_ref;
-use crate::style::{Colour, HAlign, Key, Spec, Style, VAlign, colour};
+use crate::style::{Colour, HAlign, Key, Style, VAlign};
 
 /// The most pixels of a picture that is kept: what the renderer decodes (`diacraft_render::limits::MAX_PICTURE_PIXELS`, a crate of this layer that this one does not use).
 const MAX_PICTURE_PIXELS: u64 = 64 << 20;
@@ -54,20 +54,6 @@ const COLOUR_PAGE_NAME: &str = "Background colour";
 /// The grey of the line of a picture's placeholder.
 const PLACEHOLDER_GREY: &str = "#808080";
 
-enum Kind {
-    Png,
-    Jpeg,
-    Gif,
-    Bmp,
-    Webp,
-    Svg,
-}
-
-impl Kind {
-    fn of_mime(mime: &str) -> Option<Kind> {
-    fn content_type(self) -> &'static str {
-    fn extension(self) -> &'static str {
-    fn is(self, b: &[u8]) -> bool {
 /// What a picture's address came to.
 #[derive(Clone, Debug)]
 enum Got {
@@ -87,7 +73,7 @@ enum Shown {
 
 /// What [`plan`] made of a cell's `image`, for [`apply`] to put on the shape.
 #[derive(Debug)]
-pub(super) struct Plan {
+pub(in crate::model) struct Plan {
     shown: Shown,
 }
 
@@ -100,42 +86,27 @@ struct Back {
     scale: f64,
 }
 
-pub(super) struct State {
-    /// The outcomes of the addresses of this page, by where their text is: the same cell style, or the same `def`, is found without a walk of the text.
-    here: HashMap<(usize, usize), Got>,
-    /// The outcomes of every address of the file, by a hash of the text with two keys of its own, and its length.
-    all: HashMap<(usize, u64, u64), Got>,
-    keys: Option<(RandomState, RandomState)>,
-    /// The bytes of the pictures held.
-    media_bytes: u64,
-    /// The pictures held, for the names of their parts.
-    held: u32,
-    /// The last shape `ID` given on this page.
-    ids: u32,
-    backs: Vec<Back>,
-    /// The id the drawing has for the page of the file's id: the first page of an id keeps it.
-    pages: HashMap<String, u32>,
-    pub(super) fn start_page(&mut self, ids: u32) {
-        self.here.clear();
-        self.ids = ids;
-    }
+/// The pages that share a background colour and drawing scale: colour, scale, largest width and height, and pages.
+struct Group(Colour, f64, f64, f64, Vec<u32>);
 
-    fn next_id(&mut self) -> u32 {
-        self.ids = self.ids.saturating_add(1);
-        self.ids
-    }
-}
 /// How the shape takes its picture.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Placing {
+pub(in crate::model) struct Placing {
     /// The shape is the picture or the placeholder itself, and not a group holding it.
-    pub(super) whole: bool,
+    pub(in crate::model) whole: bool,
     /// The cell is hidden.
-    pub(super) hidden: bool,
+    pub(in crate::model) hidden: bool,
     /// The layer its member is on, when the page has layers.
-    pub(super) layer: Option<u32>,
+    pub(in crate::model) layer: Option<u32>,
 }
 
+/// What [`apply`] puts on a shape: the picture's plan, the style, the frame's size in inches and how the shape takes it.
+pub(in crate::model) struct Placement<'a>(
+    pub(in crate::model) Plan,
+    pub(in crate::model) &'a Style,
+    pub(in crate::model) (f64, f64),
+    pub(in crate::model) Placing,
+);
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ the shape
 
@@ -143,7 +114,13 @@ pub(super) struct Placing {
 ///
 /// # Errors
 /// The work of the decoding is past the read's budget, or the picture would not fit in the memory of the model.
-pub(super) fn plan(b: &mut Builder, reading: &mut Reading<'_>, cell: &Cell, style: &Style, defs: &[String]) -> Result<Option<Plan>, DrawioError> {
+pub(in crate::model) fn plan(
+    b: &mut Builder,
+    reading: &mut Reading<'_>,
+    cell: &Cell,
+    style: &Style,
+    defs: &[String],
+) -> Result<Option<Plan>, DrawioError> {
     let Some(value) = style.text(Key::Image) else { return Ok(None) };
     let address = def_ref(value).and_then(|n| defs.get(n)).map_or(value, String::as_str);
     let shown = if address.get(..5).is_some_and(|head| head.eq_ignore_ascii_case("data:")) {
@@ -270,15 +247,11 @@ fn read_data(b: &mut Builder, reading: &mut Reading<'_>, address: &str) -> Resul
 ///
 /// # Errors
 /// The member or the link would not fit in the memory of the model, or the work of it is past the read's budget.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn apply(
+pub(in crate::model) fn apply(
     b: &mut Builder,
     reading: &mut Reading<'_>,
     out: &mut ShapeOut,
-    plan: Plan,
-    style: &Style,
-    (w, h): (f64, f64),
-    how: Placing,
+    Placement(plan, style, (w, h), how): Placement<'_>,
     members: &mut Vec<Arc<Shape>>,
 ) -> Result<(), DrawioError> {
     let Placing { whole, hidden, layer } = how;
@@ -341,14 +314,14 @@ fn member(
     let id = b.pictures.next_id();
     let mut sheet = Sheet { links: ROOT_LINKS, ..Sheet::default() };
     let cells = &mut sheet.cells;
-    put(cells, "Width", length(w));
-    put(cells, "Height", length(h));
-    put(cells, "LocPinX", b.forms().length("Width*0.5", w * 0.5)?);
-    put(cells, "LocPinY", b.forms().length("Height*0.5", h * 0.5)?);
-    put(cells, "PinX", length(round9(x)));
-    put(cells, "PinY", length(round9(y)));
+    cells.put("Width", DocCell::inches(w));
+    cells.put("Height", DocCell::inches(h));
+    cells.put("LocPinX", b.forms().length("Width*0.5", w * 0.5)?);
+    cells.put("LocPinY", b.forms().length("Height*0.5", h * 0.5)?);
+    cells.put("PinX", DocCell::inches(round9(x)));
+    cells.put("PinY", DocCell::inches(round9(y)));
     if let Some(layer) = layer {
-        put(cells, "LayerMember", text(&layer.to_string()));
+        cells.put("LayerMember", DocCell::text_constant(&layer.to_string()));
     }
     sheet.sections.push(frame_box(b, (w, h), hidden)?);
     let mut out = Shape::new(id);
@@ -374,14 +347,14 @@ fn member(
 fn frame_box(b: &mut Builder, (w, h): (f64, f64), hidden: bool) -> Result<Arc<Section>, DrawioError> {
     let mut section = Section::new("Geometry", Some(0));
     if hidden {
-        put(&mut section.cells, "NoShow", plain(1.0));
+        section.cells.put("NoShow", DocCell::number(1.0));
     }
     let corners = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)];
     for (i, (fx, fy)) in corners.into_iter().enumerate() {
         let mut forms = b.forms();
         let (cx, cy) = (forms.share("Width", fx, w)?, forms.share("Height", fy, h)?);
         let kind = if i == 0 { "MoveTo" } else { "LineTo" };
-        section.rows.push(row(u32::try_from(i + 1).unwrap_or(u32::MAX), Some(kind), vec![("X", cx), ("Y", cy)]));
+        section.rows.push(Row::indexed(u32::try_from(i + 1).unwrap_or(u32::MAX), Some(kind), vec![("X", cx), ("Y", cy)]));
     }
     Ok(Arc::new(section))
 }
@@ -392,8 +365,8 @@ fn bare(sheet: &mut Sheet) {
     for name in ["FillGradientEnabled", "FillGradientDir", "FillGradientAngle"] {
         sheet.remove_cell(&CellAddr::direct(name));
     }
-    put(&mut sheet.cells, "FillPattern", plain(0.0));
-    put(&mut sheet.cells, "LinePattern", plain(0.0));
+    sheet.cells.put("FillPattern", DocCell::number(0.0));
+    sheet.cells.put("LinePattern", DocCell::number(0.0));
 }
 
 /// A placeholder is a rectangle with no fill and a thin grey line.
@@ -402,12 +375,14 @@ fn placeholder(sheet: &mut Sheet) {
     for name in ["LineColorTrans", "ShdwPattern"] {
         sheet.remove_cell(&CellAddr::direct(name));
     }
-    put(&mut sheet.cells, "LinePattern", plain(1.0));
-    put(&mut sheet.cells, "LineColor", text(PLACEHOLDER_GREY));
-    put(&mut sheet.cells, "LineWeight", length(0.01));
+    sheet.cells.put("LinePattern", DocCell::number(1.0));
+    sheet.cells.put("LineColor", DocCell::text_constant(PLACEHOLDER_GREY));
+    sheet.cells.put("LineWeight", DocCell::inches(0.01));
 }
 
-/// The cells of a picture in a frame of `w` by `h` inches: `ImgOffsetX`, `ImgOffsetY`, `ImgWidth` and `ImgHeight`, as formulas of the box.
+/// The cells of a picture in a frame of `w` by `h` inches: `ImgOffsetX`, `ImgOffsetY`, `ImgWidth` and `ImgHeight`, as formulas of the box. `imageAspect`
+/// on (the default) keeps the picture's ratio inside the box, centred; off, or with no size in the header, the picture is stretched. A hidden cell's picture has a box
+/// of no size, because the renderer draws a picture whatever its geometry says.
 fn picture_cells(
     b: &mut Builder,
     sheet: &mut Sheet,
@@ -418,24 +393,24 @@ fn picture_cells(
 ) -> Result<(), DrawioError> {
     if hidden {
         for name in ["ImgOffsetX", "ImgOffsetY", "ImgWidth", "ImgHeight"] {
-            put(&mut sheet.cells, name, length(0.0));
+            sheet.cells.put(name, DocCell::inches(0.0));
         }
         return Ok(());
     }
     let ratio = size.filter(|_| style.flag(Key::ImageAspect)).map(|(pw, ph)| round9(pw / ph)).filter(|r| r.is_finite() && *r > 0.0);
     let Some(ratio) = ratio else {
-        put(&mut sheet.cells, "ImgOffsetX", length(0.0));
-        put(&mut sheet.cells, "ImgOffsetY", length(0.0));
-        put(&mut sheet.cells, "ImgWidth", b.forms().length("Width*1", w)?);
-        put(&mut sheet.cells, "ImgHeight", b.forms().length("Height*1", h)?);
+        sheet.cells.put("ImgOffsetX", DocCell::inches(0.0));
+        sheet.cells.put("ImgOffsetY", DocCell::inches(0.0));
+        sheet.cells.put("ImgWidth", b.forms().length("Width*1", w)?);
+        sheet.cells.put("ImgHeight", b.forms().length("Height*1", h)?);
         return Ok(());
     };
-    let r = kit::value(ratio).text().to_owned();
+    let r = Value::number9(ratio).text().to_owned();
     let (iw, ih) = (w.min(h * ratio), h.min(w / ratio));
-    put(&mut sheet.cells, "ImgWidth", b.forms().length(&format!("MIN(Width,Height*{r})"), iw)?);
-    put(&mut sheet.cells, "ImgHeight", b.forms().length(&format!("MIN(Height,Width/{r})"), ih)?);
-    put(&mut sheet.cells, "ImgOffsetX", b.forms().length("(Width-ImgWidth)*0.5", (w - iw) * 0.5)?);
-    put(&mut sheet.cells, "ImgOffsetY", b.forms().length("(Height-ImgHeight)*0.5", (h - ih) * 0.5)?);
+    sheet.cells.put("ImgWidth", b.forms().length(&format!("MIN(Width,Height*{r})"), iw)?);
+    sheet.cells.put("ImgHeight", b.forms().length(&format!("MIN(Height,Width/{r})"), ih)?);
+    sheet.cells.put("ImgOffsetX", b.forms().length("(Width-ImgWidth)*0.5", (w - iw) * 0.5)?);
+    sheet.cells.put("ImgOffsetY", b.forms().length("(Height-ImgHeight)*0.5", (h - ih) * 0.5)?);
     Ok(())
 }
 
@@ -452,7 +427,7 @@ fn keep_link(b: &mut Builder, sheet: &mut Sheet, address: Option<String>) -> Res
     b.tally.charge(cost::text_bytes(address.len()).saturating_add(cost::POINT_ROW_BYTES))?;
     let at = sheet.sections.iter().position(|s| s.name.as_str() == "Hyperlink" && s.ix.is_none());
     let name = format!("Row_{}", at.and_then(|at| sheet.sections.get(at)).map_or(0, |s| s.rows.len()).saturating_add(1));
-    let new = kit::named_row(&name, vec![("Address", text(&address))]);
+    let new = passes::kit::named_row(&name, vec![("Address", DocCell::text_constant(&address))]);
     match at.and_then(|at| sheet.sections.get_mut(at)) {
         Some(section) => Arc::make_mut(section).rows.push(new),
         None => {
@@ -607,19 +582,11 @@ fn svg_length(value: &str) -> Option<f64> {
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ the pages
 
-pub(super) fn page(b: &mut Builder, reading: &mut Reading<'_>, page: u32, source_id: &str, settings: &PageSettings) -> Result<(), DrawioError> {
-    if source_id.len() <= super::data::MAX_PAGE_ID && !b.pictures.pages.contains_key(source_id) {
-            reading.note_lazy(crate::cells::warn::ATTRIBUTE_UNREADABLE, || page_case(label, "background"));
-            None
-        }
-    }
-}
-
 /// The background pages and the page colours, when every page is read.
 ///
 /// # Errors
 /// The work of the pages is past the read's budget, or they would not fit in the memory of the model.
-pub(super) fn finish(b: &mut Builder, doc: &mut Document, reading: &mut Reading<'_>) -> Result<(), DrawioError> {
+pub(in crate::model) fn finish(b: &mut Builder, doc: &mut Document, reading: &mut Reading<'_>) -> Result<(), DrawioError> {
     let backs = std::mem::take(&mut b.pictures.backs);
     if backs.is_empty() {
         return Ok(());
@@ -661,7 +628,7 @@ pub(super) fn finish(b: &mut Builder, doc: &mut Document, reading: &mut Reading<
             Arc::make_mut(page).back_page = Some(to);
         }
     }
-    colour_pages(b, doc, reading, &at, &backs, &next)
+    colour_pages(b, doc, reading, (&at, &backs, &next))
 }
 
 /// A page that became a background page is neither numbered nor counted, so the fields that show the page's number or the count of pages, written when the page was
@@ -730,7 +697,7 @@ fn set_page_fields(shape: &mut Shape, (number, count): (usize, usize), reading: 
             let Some(ix) = row.ix else { continue };
             shown.insert(ix, now);
             if let Some(cell) = Arc::make_mut(row).cells.get_mut("Value") {
-                cell.value = Some(kit::value(f64::from(u32::try_from(now).unwrap_or(u32::MAX))));
+                cell.value = Some(Value::number9(f64::from(u32::try_from(now).unwrap_or(u32::MAX))));
             }
         }
     }
@@ -790,26 +757,21 @@ fn colour_pages(
     b: &mut Builder,
     doc: &mut Document,
     reading: &mut Reading<'_>,
-    at: &HashMap<u32, usize>,
-    backs: &[Back],
-    next: &HashMap<u32, u32>,
+    (at, backs, next): (&HashMap<u32, usize>, &[Back], &HashMap<u32, u32>),
 ) -> Result<(), DrawioError> {
-    struct Group {
-        colour: Colour,
-        scale: f64,
-        width: f64,
-        height: f64,
-        pages: Vec<u32>,
-    }
+    let groups = group_by_colour(reading, doc, at, backs, next);
     if groups.is_empty() {
         return Ok(());
     }
     // The names the file's pages have are taken before the new ones are named.
     let mut names = Names::of_pages();
-    for page in doc.pages.iter() {
-        names.unique(page.name.to_string(), reading)?;
-    }
-    for group in groups {
+    doc.pages.iter().try_for_each(|page| names.unique(page.name.to_string(), reading).map(|_| ()))?;
+    groups.into_iter().try_for_each(|group| make_colour_page((b, doc, reading, at, &mut names, group)))?;
+    Ok(())
+}
+
+/// The pages waiting for a background page, grouped by colour and drawing scale, with the largest size of each group.
+fn group_by_colour(reading: &mut Reading<'_>, doc: &Document, at: &HashMap<u32, usize>, backs: &[Back], next: &HashMap<u32, u32>) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     let mut found: HashMap<(Colour, u64), usize> = HashMap::new();
     for back in backs {
@@ -822,32 +784,35 @@ fn colour_pages(
         }
         let size = |cell: &str| page.sheet.cells.get(cell).and_then(|c| c.value.as_ref()).and_then(diacraft_doc::Value::number).unwrap_or(0.0);
         let (w, h) = (size("PageWidth"), size("PageHeight"));
-        let key = (colour, back.scale.to_bits());
-        let i = *found.entry(key).or_insert_with(|| {
-            groups.push(Group { colour, scale: back.scale, width: 0.0, height: 0.0, pages: Vec::new() });
+        let i = *found.entry((colour, back.scale.to_bits())).or_insert_with(|| {
+            groups.push(Group(colour, back.scale, 0.0, 0.0, Vec::new()));
             groups.len() - 1
         });
-        if let Some(group) = groups.get_mut(i) {
-            group.width = group.width.max(w);
-            group.height = group.height.max(h);
-            group.pages.push(back.page);
-        }
+        let Some(group) = groups.get_mut(i) else { continue };
+        group.2 = group.2.max(w);
+        group.3 = group.3.max(h);
+        group.4.push(back.page);
     }
+    groups
+}
+
+/// Adds the background page of one colour group, with its rectangle, and points its pages at it.
+fn make_colour_page(p: (&mut Builder, &mut Document, &mut Reading<'_>, &HashMap<u32, usize>, &mut Names, Group)) -> Result<(), DrawioError> {
+    let (b, doc, reading, at, names, Group(colour, scale, width, height, pages)) = p;
     let name = names.unique(COLOUR_PAGE_NAME.to_owned(), reading)?;
-        let added = if doc.pages.len() < reading.limits.max_pages { doc.add_page(Some(&name)).ok() } else { None };
-        let Some(id) = added else {
-            for page in &group.pages {
+    let Some(id) = (if doc.pages.len() < reading.limits.max_pages { doc.add_page(Some(&name)).ok() } else { None }) else {
+        for page in &pages {
             let name = at.get(page).and_then(|&i| doc.pages.get(i)).map(|p| p.name.clone()).unwrap_or_default();
             reading.note_lazy(warn::PAGE_COLOUR_DROPPED, || page_case(&name, "background"));
         }
-            continue;
+        return Ok(());
     };
     reading.report.pages = reading.report.pages.saturating_add(1);
     // The page a colour adds measures as the first page that takes it as its background page.
-        let taker = group.pages.first().and_then(|from| at.get(from)).and_then(|&i| reading.report.page_units.get(i)).copied().unwrap_or_default();
+    let taker = pages.first().and_then(|from| at.get(from)).and_then(|&i| reading.report.page_units.get(i)).copied().unwrap_or_default();
     reading.report.page_units.push(taker);
-        let rect = colour_rectangle(b, reading, &group.colour, (group.width, group.height))?;
-        let layout = Layout { origin: Pt::default(), width: group.width, height: group.height, scale: group.scale };
+    let rect = colour_rectangle(b, reading, &colour, (width, height))?;
+    let layout = Layout { origin: Pt::default(), width, height, scale };
     if let Some(slot) = doc.pages.iter().position(|p| p.id == id).and_then(|i| doc.pages.get_mut(i)) {
         let page = Arc::make_mut(slot);
         let mut sheet = pages::page_sheet(&page.sheet, &layout);
@@ -859,11 +824,10 @@ fn colour_pages(
         page.background = true;
         page.shapes = diacraft_doc::ShapeList::from_vec(vec![rect]);
     }
-        for from in group.pages {
+    for from in pages {
         if let Some(page) = at.get(&from).and_then(|&i| doc.pages.get_mut(i)) {
             Arc::make_mut(page).back_page = Some(id);
         }
-    }
     }
     Ok(())
 }
@@ -880,15 +844,15 @@ fn colour_rectangle(b: &mut Builder, reading: &mut Reading<'_>, colour: &Colour,
         ("LocPinY", "Height*0.5", h * 0.5),
     ] {
         let cell = b.forms().length(source, value)?;
-        put(&mut sheet.cells, name, cell);
+        sheet.cells.put(name, cell);
     }
-    put(&mut sheet.cells, "FillPattern", plain(1.0));
-    put(&mut sheet.cells, "FillForegnd", text(&colour.to_hex()));
+    sheet.cells.put("FillPattern", DocCell::number(1.0));
+    sheet.cells.put("FillForegnd", DocCell::text_constant(&colour.to_hex()));
     if colour.a != 255 {
-        put(&mut sheet.cells, "FillForegndTrans", plain(super::fill::with_alpha(0.0, colour.a)));
+        sheet.cells.put("FillForegndTrans", DocCell::number(super::fill::with_alpha(0.0, colour.a)));
     }
-    put(&mut sheet.cells, "LinePattern", plain(0.0));
-    put(&mut sheet.cells, "LockSelect", plain(1.0));
+    sheet.cells.put("LinePattern", DocCell::number(0.0));
+    sheet.cells.put("LockSelect", DocCell::number(1.0));
     sheet.sections.push(frame_box(b, (w, h), false)?);
     sheet.fit_string_units();
     let (bytes, items) = cost::sheet(&sheet);

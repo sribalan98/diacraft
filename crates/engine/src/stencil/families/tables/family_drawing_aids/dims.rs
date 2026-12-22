@@ -1,19 +1,9 @@
-//! **The dimensions that measure themselves** (S-R7): Dimensioning - Engineering's 26 masters and Dimensioning -
-//! Architectural's own two.
+//! The dimensions that measure themselves: Dimensioning - Engineering's 26 masters and Dimensioning - Architectural's own two.
 //!
-//! * Our rule, on S-R7: a dimension's text is a field of a `User` row the shape computes from its own cells: the distance between its ends (along x for a horizontal one,
-//!   along y for a vertical one, along the line for the others), its radius, its diameter or its angle. Moving an end or resizing the shape works it out again in the same edit, so the
-//!   label follows the length and the drawing scale (the cells are in drawing units).
-//! * Our rule: the Units row picks the unit; its first item, *Use Drawing Page's Units*, takes the page's default where Set As Page Default wrote one, and the page's drawing
-//!   unit where none is written (a foot page shows feet with decimal inches, `12ft 0.00in`). The Precision row is the number picture (`0.00`), and Units Display adds the unit's mark.
-//!   Precision & Units... opens those three rows (the Shape Data card), which leaves the text as it was when they are accepted unchanged.
-//! * Our rule, on S-R7: Set As Page Default writes the shape's unit, precision and unit display into `User` rows of the page sheet of DiaCraft's own, one set for
-//!   each stencil (`DimEng*` for Dimensioning - Engineering, `DimArch*` for Dimensioning - Architectural: the reference keeps them apart); Revert To Page Default writes the page's
-//!   precision and unit display back into the shape's rows and never its Units row (one that takes the page's units follows the page's default by itself). A dimension with a unit of its
-//!   own that is not the page's keeps every row, and so its text, through Revert.
-//! * The architectural Room measure shows millimetres until the page holds a default (`2400.00mm X 2400.00mm` at 1:48), and the page's default after Set As Page
-//!   Default (`12ft 0.00in X 9ft 0.00in` on the US Floor Plan), which Revert To Page Default keeps. The US engineering Room measure shows feet and inches (`8'-0" X 8'-0"`), which its
-//!   explicit Units keeps through both actions. These texts are the named masters' on those pages; what other masters and other pages show is DiaCraft's rule above, graded unknown.
+//! [`draw`] gives each its extension and dimension lines and the `User` rows whose field is its text, worked out from the shape's own cells in
+//! drawing units, so a move of an end or a resize works the text out again in the same edit and the label follows the drawing scale. The rules are
+//! S-R7 with (the Units, Precision and Units Display rows, and each stencil's
+//! page defaults in `DimEng*` or `DimArch*` page rows).
 
 use super::build::Figure;
 use super::looks;
@@ -28,13 +18,16 @@ pub(super) use crate::stencil::hooks::dims::{FEET_DECIMAL_INCHES, UNITS};
 pub(super) const LENGTH: [FieldText; 1] = [FieldText { formula: "User.LengthText", shown: "", char_row: 0, line_after: false }];
 /// A radius: the mark R before the length.
 pub(super) const RADIUS: [FieldText; 1] = [FieldText { formula: "\"R\"&User.LengthText", shown: "", char_row: 0, line_after: false }];
+
 /// A diameter: its sign row, then the length.
 pub(super) const DIAMETER: [FieldText; 2] = [
     FieldText { formula: "Prop.DiamSym", shown: "", char_row: 0, line_after: false },
     FieldText { formula: "User.LengthText", shown: "", char_row: 0, line_after: false },
 ];
+
 /// An angle: its degrees.
 pub(super) const ANGLE: [FieldText; 1] = [FieldText { formula: "User.AngleText", shown: "", char_row: 0, line_after: false }];
+
 /// A Room measure: its label row on the first line, its width by its height on the second.
 pub(super) const ROOM: [FieldText; 2] = [
     FieldText { formula: "Prop.Shp_text", shown: "Room :", char_row: 0, line_after: true },
@@ -97,6 +90,11 @@ IF(User.Unit=8,\"m\",IF(User.Unit=9,\"km\",\"\"))))))))";
 }
 
 /// The `User` rows of a dimension.
+///
+/// The architectural Room measure shows millimetres until its page holds a default (`2400.00mm X 2400.00mm` at 1:48),
+/// and the page's default after Set As Page Default (`12ft 0.00in X 9ft 0.00in` on the US Floor Plan), which Revert To Page Default keeps. The US
+/// engineering Room measure shows feet and inches (`8'-0" X 8'-0"`), which its explicit Units keeps through both actions ([`draw`]). These texts
+/// are the named masters' on those pages; what other masters and other pages show is the rule, graded unknown.
 fn user_rows(spec: &MasterSpec, fig: &mut Figure) {
     let measure = measure_of(spec.id);
     if measure == Measure::None {
@@ -171,3 +169,7 @@ pub(super) fn draw(spec: &MasterSpec, facts: &'static Facts, _extra: &'static Ex
     }
     let _ = (Z, E::N(0.0));
 }
+
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_drawing_aids/dims/tests.rs"]
+pub(crate) mod tests;

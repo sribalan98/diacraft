@@ -1,63 +1,26 @@
 //! Writing a ZIP archive, from entries in the order they should have (PKWARE's APPNOTE).
 //!
 //! [`ArchiveWriter`] writes each entry as it is added, so nothing is held twice, and the central directory and the end record at
-//! [`ArchiveWriter::finish`]. **What it promises**, each of which a test reads back with this crate's reader:
-//!
-//! * **The method asked for, and only stored and deflate**. [`ArchiveWriter::add`] writes the method it is given;
-//!   [`ArchiveWriter::add_smallest`] deflates and stores the entry instead when deflate does not make it smaller. A part over 4 MiB is
-//!   deflated at the fast level, since a person waits for a save and the size of the file is not content.
-//! * **Local and central headers agree**: name, flags, method, version, time, date, checksum and both sizes. No data descriptor, no
-//!   extra field, no comment, no encryption. So the first entry, if it is stored, has its name at byte 30 and its bytes right after the
-//!   name, of `mimetype`.
-//! * **Folders and names as given.** [`ArchiveWriter::add_directory`] writes a folder entry (a name that ends in a slash, no data, the
-//!   MS-DOS directory attribute), as an ODF package may hold one. A name is written as its UTF-8 bytes, spaces and all, with flag
-//!   bit 11 set when it is not ASCII; a name that would leave the package (a leading slash, a backslash, a drive letter, a `..` segment),
-//!   an empty one, a file's that ends in a slash and a folder's that does not are refused, and two entries of one name are refused at
-//!   [`ArchiveWriter::finish`]. The writer holds no reading limits, so what it writes is what this crate's reader takes back *within the
-//!   limits the reader is given*: under [`crate::Limits::default`], [`crate::zip::Plain`] refuses a name of more than 1,024 bytes (any up to
-//!   65,489 is written: a row of 46 bytes and its name, extra field and comment may take 65,535, and a longer one is
-//!   refused here as `invalid_part_name`) as `invalid_part_name`, and more than 50,000 files (up to 65,535 are written) as `too_many_parts`,
-//!   and a reader that wants them back passes larger limits. A caller that must read its own output with the defaults keeps within them;
-//!   names are not capped here but by what a header holds.
-//! * **The same entries give the same bytes.** The time is the first of January 1980, midnight, the earliest a ZIP can hold (times
-//!   are not content).
-//! * **No ZIP64.** The format needs it past 4 GiB or 65,535 entries; this crate's limits read at most 50,000 parts and 1 GiB of them, so
-//!   an archive the writer cannot hold could not be read back: `package_too_large` or `too_many_parts`, not a file of the wrong shape.
-//!
-//! **An entry copied as it is** ([`ArchiveWriter::copy`]: an entry a save did not change keeps its compressed
-//! bytes, method, flags, extra fields, dates and order, and is not deflated again). The entry comes from an [`Archive`] this crate read, so
-//! its row and its layout have been checked; the copy reads the row and the local header again from the file and keeps them **byte for
-//! byte** ([`Copied::Exact`]: the local header, the data, the data descriptor when the entry has one, and the central row with its extra
-//! field and comment, of which only the local header's offset is written anew) when they can be kept as they are, and a reader that walks
-//! the copy from local header to local header, as a streaming reader does, reads each entry as its row says:
-//!
-//! * the row gives the local header's offset in its own 32-bit field, the one field a copy writes anew (not in a ZIP64 field), and says
-//!   the entry is on disk 0;
-//! * the local header has the row's name, method and flags;
-//! * when its flags do not say a data descriptor follows the data (bit 3), it states the checksum and the two sizes as the row's own fields
-//!   state them, and sizes it leaves to a ZIP64 field (0xFFFFFFFF in both headers) are the ones its own ZIP64 record gives (both sizes,
-//!   APPNOTE 4.5.3) and the row gives;
-//! * when they do, a descriptor that states the row's checksum and sizes follows the data **in the form the local header announces**
-//!   (APPNOTE 4.3.9.2): with sizes of 8 bytes when the local header holds a ZIP64 record, of 4 bytes when it does
-//!   not, with or without its signature (4.3.9.3); and it ends by the next entry's local header, or the directory. So a zero-length entry
-//!   whose local header holds a ZIP64 record keeps its 24-byte descriptor, though its first 16 bytes also read as a short one that states
-//!   zeros; and a descriptor of the other form is not kept.
-//!
-//! Otherwise ([`Copied::Rewritten`]; the central header wins) the data is still copied as it is, compressed, never
-//! inflated, under headers written from the row: its versions, flags (but the data descriptor's bit), method, time, date, checksum, sizes,
-//! name as written and attributes, the row's extra field and comment, and the local header's extra field, each extra field with its ZIP64
-//! records left out (this writer writes no ZIP64, so the sizes and the offset are in the headers' own fields), and the local one's Unicode
-//! path records too (the reader never reads them, and one that named nothing under the local name the file had could name a path once the
-//! header holds the row's name; the row's own, which the reader checked, is kept), so that local and central headers agree. Either way the name as written is held to the rules of every name this writer writes, and the duplicate rule at
-//! [`ArchiveWriter::finish`] holds over copied names too (by the name as written, decoded as the reader decodes it, and by the name the
-//! archive kept the entry under). **What a copy does not keep**, since it writes a well-formed archive, and what
-//! [`copy_account`] counts, by why, without writing anything ([`CopyAccount`], [`Dropped`]): bytes no header announces (before the first
-//! entry, between two, after the last, and between the directory and the end records: data descriptors written where no flag says one
-//! follows are such bytes, and so is a descriptor of a form its local header does not announce), the directory's bytes after its last row,
-//! the archive's ZIP64 end records (the archive is closed by a plain end record, which counts what this writer can write), the archive's
-//! comment, bytes after the end record, and the order of a central directory that is not the order of the file (entries are written in
-//! the order they are copied). A copy of every entry in the order of the file is the file, byte for byte, exactly when the account says
-//! nothing was rewritten, reordered or left out.
+//! [`ArchiveWriter::finish`]; its documentation lists what it promises, each of which a test reads back with this crate's reader.
+//! [`ArchiveWriter::copy`] copies an entry of an archive this crate read as it is, and [`copy_account`] says,
+//! without writing anything, what such a copy rewrites and leaves out, so that a copy that is not the same file always has a stated
+//! cause.
+
+mod add;
+mod body;
+mod copy_account;
+mod copy_plan;
+mod dropped;
+mod header;
+mod packed;
+mod sink;
+mod workers;
+
+pub use add::Add;
+pub use copy_account::CopyAccount;
+pub use dropped::Dropped;
+pub use packed::Packed;
+pub use workers::Workers;
 
 use std::io::Write;
 
@@ -68,8 +31,12 @@ use crate::ContainerError;
 use crate::limits::MAX_RATIO;
 use crate::par::{self, Failed, Lane};
 use crate::work::Work;
-use crate::zipdir::{self, FLAG_UTF8_NAME, ROW_OFFSET_FIELD};
-use crate::zipread::{Archive, Entry, Method};
+use crate::zip::dir::{self as zipdir, FLAG_UTF8_NAME, ROW_OFFSET_FIELD};
+use crate::zip::read::{Archive, Entry, Method};
+use body::Body;
+use copy_plan::CopyPlan;
+use header::Header;
+use sink::Sink;
 
 /// An entry over this many bytes is deflated at the fast level.
 const FAST_ABOVE: usize = 4 * 1024 * 1024;
@@ -95,16 +62,6 @@ const SENTINEL32: u32 = 0xFFFF_FFFF;
 /// The least size of an entry that [`ArchiveWriter::add_many`] gives to a worker: a smaller one is made by the caller's thread, where the time of a hand-over is more than its compression.
 const PARALLEL_FROM: usize = 32 * 1024;
 
-/// What a compressor holds of its own while it works, besides its output: its tables, in kibibytes, counted at the most of what the backend holds.
-const COMPRESSOR_BYTES: usize = 512 * 1024;
-
-/// An entry compressed and checksummed apart from an archive, by [`pack`], to be written with [`ArchiveWriter::add_packed`].
-#[derive(Debug)]
-pub struct Packed {
-    body: PackedBody,
-    crc: u32,
-    /// The bytes the entry was packed from.
-    size: usize,
 /// An entry already written: its row of the central directory, whole, and the names the duplicate rule knows it by.
 struct Row {
     /// The row's bytes, as the directory will hold them.
@@ -119,31 +76,30 @@ pub enum Copied {
     /// Every byte as it was read: the local header, the data, the data descriptor when there is one, and the central row, of which only the
     /// offset of the local header is written anew.
     Exact,
-    /// The data as it was read, still compressed, under headers written anew from the central row (see the module documentation).
+    /// The data as it was read, still compressed, under headers written anew from the central row (see [`ArchiveWriter::copy`]).
     Rewritten,
 }
 
-/// The fields of a local header and of a central row that this writer writes.
-struct Header<'n> {
-    made_by: u16,
-    needed: u16,
-    flags: u16,
-    method: u16,
-    time: u16,
-    date: u16,
-    crc: u32,
-    compressed: u32,
-    size: u32,
-    name: &'n [u8],
-    internal: u16,
-    external: u32,
-    /// The local header's extra field, the row's, and the row's comment: none for an entry this writer makes.
-    local_extra: &'n [u8],
-    central_extra: &'n [u8],
-    comment: &'n [u8],
-    fn fits(&self) -> bool {
-    fn local(&self, out: &mut Vec<u8>) {
-    fn central(&self, offset: u32) -> Vec<u8> {
+/// An archive being written. **What it promises**:
+///
+/// * **The method asked for, and only stored and deflate**. [`ArchiveWriter::add`] writes the method it is given;
+///   [`ArchiveWriter::add_smallest`] deflates and stores the entry instead when deflate does not make it smaller. A part over 4 MiB is
+///   deflated at the fast level, since a person waits for a save and the size of the file is not content.
+/// * **Local and central headers agree**: name, flags, method, version, time, date, checksum and both sizes. No data descriptor, no
+///   extra field, no comment, no encryption. So the first entry, if it is stored, has its name at byte 30 and its bytes right after the
+///   name, of `mimetype`.
+/// * **Folders and names as given.** [`ArchiveWriter::add_directory`] writes a folder entry (a name that ends in a slash, no data, the
+///   MS-DOS directory attribute), as an ODF package may hold one. A name is written as its UTF-8 bytes, spaces and all, with flag
+///   bit 11 set when it is not ASCII; a name that would leave the package (a leading slash, a backslash, a drive letter, a `..` segment),
+///   an empty one, a file's that ends in a slash and a folder's that does not are refused, and two entries of one name are refused at
+///   [`ArchiveWriter::finish`]. The writer holds no reading limits, so the reader takes back what it writes only *within the limits it
+///   is given*: under [`crate::Limits::default`], [`crate::zip::Plain`] refuses a name of more than 1,024 bytes as `invalid_part_name`
+///   (any up to 65,489 bytes is written: a row of 46 bytes with its name, extra field and comment may take 65,535), and more than
+///   50,000 files (up to 65,535 are written) as `too_many_parts`. A caller that must read its own output with the defaults keeps within them.
+/// * **The same entries give the same bytes.** The time is the first of January 1980, midnight, the earliest a ZIP can hold (times
+///   are not content).
+/// * **No ZIP64.** The format needs it past 4 GiB or 65,535 entries; this crate's limits read at most 50,000 parts and 1 GiB of them, so
+///   an archive the writer cannot hold could not be read back: `package_too_large` or `too_many_parts`, not a file of the wrong shape.
 #[derive(Default)]
 pub struct ArchiveWriter {
     out: Vec<u8>,
@@ -163,19 +119,6 @@ pub enum Pack {
     Smallest,
     /// Deflated at this level (0 to 9) whatever the size, as [`ArchiveWriter::add_at_level`] (stored where the level would pass the ratio the reader reads).
     Level(u32),
-    /// A hook of the unit tests: an entry whose compression panics.
-    #[cfg(test)]
-    Panics,
-}
-
-/// An entry to write with [`ArchiveWriter::add_many`].
-#[derive(Clone, Copy, Debug)]
-pub struct Add<'a> {
-    /// The name, as for [`ArchiveWriter::add`].
-    /// that is made), else the entry's size and an eighth (what the output buffer grows to at the most besides a stream that does not shrink) and a few kilobytes of the compressor's own.
-    fn charge(&self) -> usize {
-/// How many threads [`ArchiveWriter::add_many`] may use, and how many bytes of compression it may have in flight at once.
-    /// The most bytes in flight, counted as [`Add`] charges an entry: an entry charged more than this is made when nothing else is in flight.
 }
 
 #[derive(Debug)]
@@ -192,34 +135,6 @@ enum Stopped {
     NoMemory,
 }
 
-/// A buffer the encoder writes into that grows by `try_reserve` and not by the abort a `Vec` makes when memory is not had (a part of 254 MB deflated into a plain `Vec` aborted the process at its 256 MiB doubling).
-/// It grows by an eighth of what it holds
-struct Sink {
-    out: Vec<u8>,
-    stopped: std::rc::Rc<std::cell::Cell<Stopped>>,
-    /// The unit tests' way to run out of memory, which a test cannot do for real: which reservations are refused.
-    #[cfg(test)]
-    refuse: Refuse,
-}
-
-/// Which reservations of a [`Sink`] the unit tests refuse.
-#[cfg(test)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Refuse {
-impl Sink {
-    fn new(room: usize) -> Sink {
-        Sink {
-            out: Vec::new(),
-            room,
-            stopped: std::rc::Rc::new(std::cell::Cell::new(Stopped::No)),
-            #[cfg(test)]
-            refuse: Refuse::Nothing,
-        }
-        #[cfg(test)]
-        if self.refuse == Refuse::Everything || (self.refuse == Refuse::TheStep && step) {
-            return false;
-        }
-        let _ = step;
 impl ArchiveWriter {
     /// An archive with no entry yet.
     pub fn new() -> ArchiveWriter {
@@ -248,20 +163,20 @@ impl ArchiveWriter {
     }
 
     /// Writes the file `name` with `data` deflated at `level` (0 to 9), **at that level whatever the size of the entry**, and as deflate even where that
-    /// is no smaller (a package of the same model gives the same bytes, the design's 1.6), **but stored where the level would make the entry a thousand times smaller and
-    /// more** ([`readable_ratio`]: this crate's reader refuses such an entry, so the package would be one it cannot read back; the same data gives the same bytes still).
+    /// is no smaller (a package of the same model gives the same bytes), **but stored where the level would make the entry a thousand times smaller and
+    /// more** (`readable_ratio`: this crate's reader refuses such an entry, so the package would be one it cannot read back; the same data gives the same bytes still).
     /// [`ArchiveWriter::add`] deflates an entry over 4 MiB at the fast level, which makes the bytes depend on a size; this does not. A level past 9 is refused as
-    /// `unsupported_compression`, and nothing is written then, nor for a name this writer would refuse.
-    pub fn add_at_level(&mut self, name: &str, data: &[u8], level: u32) -> Result<(), ContainerError> {
+    /// `unsupported_compression`, and nothing is written then, nor for a name this writer would refuse. Gives the method written.
+    pub fn add_at_level(&mut self, name: &str, data: &[u8], level: u32) -> Result<Method, ContainerError> {
         level_is_deflate(name, level)?;
         self.check(name, data.len(), false)?;
         let bytes = deflate_at(data, Compression::new(level), usize::try_from(u32::MAX).unwrap_or(usize::MAX))?;
         let body = if readable_ratio(data.len(), bytes.len()) { Body::Deflated(bytes) } else { Body::Stored(data) };
-        self.put(name, crc32fast::hash(data), data.len(), &body, false)
+        self.put(name, crc32fast::hash(data), data.len(), &body, false).map(|()| body.method())
     }
 
     /// Writes the file `name` with `data` deflated, or stored when deflate does not make it smaller (an empty entry is stored) **or would make it a thousand times smaller and more**
-    /// ([`readable_ratio`]: this crate's reader refuses an entry that inflates to more than [`MAX_RATIO`] times its size, so the package would be one the writer's caller cannot read
+    /// (`readable_ratio`: this crate's reader refuses an entry that inflates to more than [`MAX_RATIO`] times its size, so the package would be one the writer's caller cannot read
     /// back). Gives the method written.
     pub fn add_smallest(&mut self, name: &str, data: &[u8]) -> Result<Method, ContainerError> {
         self.check(name, data.len(), false)?;
@@ -342,9 +257,7 @@ impl ArchiveWriter {
             Pack::Stored => self.add(item.name, item.data, Method::Stored).map(|()| Method::Stored),
             Pack::Deflated => self.add(item.name, item.data, Method::Deflated).map(|()| Method::Deflated),
             Pack::Smallest => self.add_smallest(item.name, item.data),
-            Pack::Level(level) => self.add_at_level(item.name, item.data, level).map(|()| Method::Deflated),
-            #[cfg(test)]
-            Pack::Panics => Err(corrupt("an entry that panics is added")),
+            Pack::Level(level) => self.add_at_level(item.name, item.data, level),
         }
     }
 
@@ -371,9 +284,43 @@ impl ArchiveWriter {
     }
 
     /// Writes the entry at `index` of `archive` as it is: its compressed bytes, never inflated, and its headers byte for byte when they can
-    /// be kept, else headers written anew from its row (see the module documentation). Gives which. An index past the archive's entries,
-    /// and a row or local header that is not where the entry says, are `zip_corrupt`; a name this writer would not write is refused as
-    /// [`ArchiveWriter::add`] refuses it; and nothing is written then.
+    /// be kept, else headers written anew from its row. Gives which. An index past the archive's entries, and a row or local header that is
+    /// not where the entry says, are `zip_corrupt`; a name this writer would not write is refused as [`ArchiveWriter::add`] refuses it; and
+    /// nothing is written then.
+    ///
+    /// An entry a save did not change keeps its compressed bytes, method, flags, extra fields, dates and order. Its
+    /// row and layout were checked when it was read; the copy reads the row and the local header again and keeps them **byte for byte**
+    /// ([`Copied::Exact`]: the local header, the data, the data descriptor when the entry has one, and the central row with its extra field
+    /// and comment, of which only the local header's offset is written anew) when a reader that walks the copy from local header to local
+    /// header, as a streaming reader does, reads each entry as its row says:
+    ///
+    /// * the row gives the local header's offset in its own 32-bit field, the one field a copy writes anew (not in a ZIP64 field), and says
+    ///   the entry is on disk 0;
+    /// * the local header has the row's name, method and flags;
+    /// * when its flags do not say a data descriptor follows the data (bit 3), it states the checksum and the two sizes as the row's own
+    ///   fields state them, and sizes it leaves to a ZIP64 field (0xFFFFFFFF in both headers) are the ones its own ZIP64 record gives (both
+    ///   sizes, APPNOTE 4.5.3) and the row gives;
+    /// * when they do, a descriptor that states the row's checksum and sizes follows the data **in the form the local header announces**
+    ///   (APPNOTE 4.3.9.2): sizes of 8 bytes when the local header holds a ZIP64 record and of 4 bytes when it does not, with or without
+    ///   its signature (4.3.9.3), ending by the next entry's local header or the directory. So a zero-length entry whose local header holds
+    ///   a ZIP64 record keeps its 24-byte descriptor, though its first 16 bytes also read as a short one that states zeros; a descriptor of
+    ///   the other form is not kept.
+    ///
+    /// Otherwise ([`Copied::Rewritten`]; the central header wins) the data is still copied compressed, under headers
+    /// written from the row: its versions, flags (but the data descriptor's bit), method, time, date, checksum, sizes, name as written and
+    /// attributes, the row's extra field and comment, and the local header's extra field. Each extra field loses its ZIP64 records (this
+    /// writer writes no ZIP64), and the local one its Unicode path records too: the reader never reads them, and one that named nothing
+    /// under the local name could name a path once the header holds the row's name (the row's own, which the reader checked, is kept).
+    /// Either way the name as written is held to the rules of every name this writer writes, and the duplicate rule at
+    /// [`ArchiveWriter::finish`] holds over copied names too (by the name as written, decoded as the reader decodes it, and by the name
+    /// the archive kept the entry under).
+    ///
+    /// **What a copy does not keep**, since it writes a well-formed archive, and what [`copy_account`] counts by why ([`CopyAccount`],
+    /// [`Dropped`]): bytes no header announces (before the first entry, between two, after the last, and between the directory and the end
+    /// records; a data descriptor where no flag says one follows, or of a form its local header does not announce, is such bytes), the
+    /// directory's bytes after its last row, the archive's ZIP64 end records, its comment, bytes after the end record, and the order of a
+    /// central directory that is not the order of the file. A copy of every entry in the order of the file is the file, byte for byte,
+    /// exactly when the account says nothing was rewritten, reordered or left out.
     pub fn copy(&mut self, archive: &Archive<'_>, index: usize) -> Result<Copied, ContainerError> {
         self.copy_counted(archive, index, &mut Work::default())
     }
@@ -610,17 +557,6 @@ impl ArchiveWriter {
     }
 }
 
-struct CopyPlan<'a> {
-    row: zipdir::RowFields<'a>,
-    local: zipdir::LocalFields<'a>,
-    data_end: usize,
-    /// The length of the data descriptor after the data: 0 when the local header announces none, or the one it announces is not there.
-    descriptor: usize,
-    wrong_form: usize,
-    exact: bool,
-    fn end(&self) -> usize {
-    fn accounted_end(&self) -> usize {
-/// The plan of `entry`'s copy (see the module documentation): its headers are kept as they are when the offset, the one field written
 fn too_large() -> ContainerError {
     ContainerError::PackageTooLarge { limit: MAX_ARCHIVE }
 }
@@ -658,7 +594,7 @@ fn check_name(name: &str, raw_len: usize, folder: bool) -> Result<(), ContainerE
     Ok(())
 }
 
-/// An archive being written. See the [module documentation](self).
+/// The plan of `entry`'s copy (see [`ArchiveWriter::copy`]): its headers are kept as they are when the offset, the one field written
 /// anew, is the row's own, and the local header says what the row says, as a reader that walks the file from local header to local header
 /// reads it. Its data, and a data descriptor, must end by the next local header in the file or the directory: the layout the reader checked
 /// holds the data there, and a descriptor that ran on would be another entry's bytes.
@@ -675,7 +611,7 @@ fn plan<'a>(archive: &Archive<'a>, entry: &Entry, work: &mut Work) -> Result<Cop
     let local_zip64 = zipdir::zip64_record(local.extra, work);
     let announced = local.flags & FLAG_DESCRIPTOR != 0;
     // The descriptor's form is the local header's to say: sizes of 8 bytes with a ZIP64 record, of 4 without (APPNOTE 4.3.9.2). Trying the
-    // short form first took the first 16 bytes of a zero-length entry's 24 for a descriptor, as both state zeros.
+    // short form first took the first 16 bytes of a zero-length entry's 24 for a descriptor, as both state zeros (part (a)).
     let descriptor =
         if announced { zipdir::descriptor_len(source, data_end, room, row.crc, entry.compressed, entry.size, local_zip64.is_some()) } else { None };
     // A descriptor of the other form, where the announced one is not: told apart from bytes no flag announces.
@@ -699,13 +635,6 @@ fn plan<'a>(archive: &Archive<'a>, entry: &Entry, work: &mut Work) -> Result<Cop
     Ok(CopyPlan { row, local, data_end, descriptor: descriptor.unwrap_or(0), wrong_form, exact })
 }
 
-/// What a copy of every entry of an archive, one by one in the order the entries lie in the file (what an unedited save is),
-/// keeps and what it leaves out, worked out from the archive without writing anything: [`copy_account`]. A copy
-/// writes a well-formed archive, so what no header announces is not written, and this says how much of it there was
-    /// Entries whose headers are kept byte for byte ([`Copied::Exact`]).
-    pub exact: usize,
-    /// Entries copied under headers written anew from their rows ([`Copied::Rewritten`]): each changes the file, and its data descriptor,
-    /// descriptor of the other form is, stating the row's checksum and sizes..
 /// The bytes from `from` to `to`, none when `to` is not past `from`.
 fn span(from: usize, to: usize) -> u64 {
     u64::try_from(to.saturating_sub(from)).unwrap_or(u64::MAX)
@@ -752,15 +681,6 @@ pub fn copy_account_counted(archive: &Archive<'_>, work: &mut Work) -> Result<Co
     Ok(account)
 }
 
-/// The bytes an entry's data is written as.
-enum Body<'d> {
-    Stored(&'d [u8]),
-    Deflated(Vec<u8>),
-}
-
-impl Body<'_> {
-    fn method(&self) -> Method {
-    fn bytes(&self) -> &[u8] {
 /// The level of [`Pack::Level`] is deflate's (0 to 9): a level past it is refused as `unsupported_compression`.
 fn level_is_deflate(name: &str, level: u32) -> Result<(), ContainerError> {
     if level > 9 {
@@ -772,6 +692,7 @@ fn level_is_deflate(name: &str, level: u32) -> Result<(), ContainerError> {
 /// What the compression of the entry `name` of `data`, for `how`, makes: the bytes deflated, or stored, and the checksum, with nothing written. **It does what [`ArchiveWriter::add`],
 /// [`ArchiveWriter::add_smallest`] or [`ArchiveWriter::add_at_level`] does before it writes**, and may be called on any thread; [`ArchiveWriter::add_packed`] writes it.
 pub fn pack(name: &str, data: &[u8], how: Pack) -> Result<Packed, ContainerError> {
+    crate::fault::strike_pack(name);
     if let Pack::Level(level) = how {
         level_is_deflate(name, level)?;
     }
@@ -792,9 +713,6 @@ pub fn pack(name: &str, data: &[u8], how: Pack) -> Result<Packed, ContainerError
             let bytes = deflate_at(data, Compression::new(level), whole)?;
             if readable_ratio(data.len(), bytes.len()) { PackedBody::Deflated(bytes) } else { PackedBody::Stored }
         }
-        #[cfg(test)]
-        #[allow(clippy::panic)] // the hook of a unit test of a worker that panics
-        Pack::Panics => panic!("an entry of a test that panics"),
     };
     Ok(Packed { body, crc: crc32fast::hash(data), size: data.len() })
 }
@@ -848,8 +766,5 @@ fn deflate_into_at(data: &[u8], sink: Sink, level: Compression) -> Result<Vec<u8
 }
 
 #[cfg(test)]
-mod tests {
-    fn noise(len: usize) -> Vec<u8> {
-            Add { name: "b.bin", data: &big, how: Pack::Panics },
-    }
-}
+#[path = "../../../../unit-tests/crates/container/src/zip/write/tests.rs"]
+mod tests;

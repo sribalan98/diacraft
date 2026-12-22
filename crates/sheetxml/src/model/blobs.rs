@@ -1,14 +1,17 @@
 //! Blobs held in memory: the names of their entries, and a sink and source that keep them in a list.
 //!
-//! [`blob_path`] is the one place that says what the entry of a blob is called (`blobs/<n>.<ext>`, the design's 1.1 and the plan's NP4), so that
+//! [`blob_path`] is the one place that says what the entry of a blob is called (`blobs/<n>.<ext>`, `docs/diacraft-format.md` 2.6), so that
 //! the package and the codec cannot disagree. [`MemBlobs`] stores each distinct byte string once, numbered by first use, and is both a
 //! [`BlobSink`] and a [`BlobSource`]: the tests of the codec and the stamp of a model's content use it, and a package may use it before it
 //! writes the entries.
 
+mod stamp_bucket;
+
+pub use stamp_bucket::StampBucket;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use super::share::BUCKET_MAX;
 use super::stamp::{Stamp, stamp_of_bytes};
 use super::{BlobId, BlobSink, BlobSource, CodecError};
 
@@ -16,7 +19,7 @@ use super::{BlobId, BlobSink, BlobSource, CodecError};
 const MAX_BLOBS: usize = diacraft_container::limits::MAX_PARTS;
 
 /// A list of blobs in memory: each distinct byte string once, in the order of first use. Equal bytes are found by size, then by the stamp of the
-/// bytes, then by the bytes themselves, so that a hash collision never joins two byte strings. **At most [`BUCKET_MAX`] byte strings of one size and stamp are
+/// bytes, then by the bytes themselves, so that a hash collision never joins two byte strings. **At most [`BUCKET_MAX`](crate::model::BUCKET_MAX) byte strings of one size and stamp are
 /// compared with a new one** ([`StampBucket`]): the rest are blobs of their own, so that a file made of collisions costs a few comparisons for a byte string.
 #[derive(Debug, Default)]
 pub struct MemBlobs {
@@ -142,4 +145,5 @@ fn pointer_key(bytes: &Arc<[u8]>) -> (usize, usize) {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/blobs/tests.rs"]
 mod tests;

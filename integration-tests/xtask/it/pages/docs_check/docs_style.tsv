@@ -1,0 +1,55 @@
+case	path	kind	sentence	block	cell	limit
+pages	README.md	Plain				
+pages	ROADMAP.md	Plain				
+pages	SECURITY.md	Plain				
+pages	CONTRIBUTING.md	Plain				
+pages	.github/pull_request_template.md	Plain				
+pages	help/topics/shapes/cloud.md	HelpTopic				
+pages	docs/cli.md	Reference				
+pages	docs/mcp.md	Reference				
+pages	docs/scene-json-import.md	Reference				
+pages	docs/gaps.md	Status				
+pages	docs/target-app-parity.md	Status				
+pages	docs/file-format-parity.md	Status				
+pages	docs/hardware-parity.md	Status				
+pages	docs/ui-parity.md	Status				
+pages	docs/parity-checklist.md	Status				
+pages	docs/parity-evidence.md	Status				
+pages	docs/a-new-parity.md	Status				
+pages	docs/parity-a-new.md	Status				
+pages	docs/development.md	Contributor				
+pages	docs/releasing.md	Contributor				
+pages	docs/website.md	Contributor				
+pages	docs/web-app.md	Contributor				
+pages	docs/branding.md	Contributor				
+pages	help/README.md	Contributor				
+pages	docs/a-new-page.md	Contributor				
+pages	docs/provenance.md	Record				
+pages	ATTRIBUTION.md	Record				
+pages	docs/architecture.md	LowLevel				
+pages	docs/control-protocol.md	LowLevel				
+pages	docs/diacraft-format.md	LowLevel				
+pages	docs/editing-commands.md	LowLevel				
+pages	docs/commands/file.md	LowLevel				
+pages	docs/design/overview.md	LowLevel				
+pages	crates/mxfile/README.md	LowLevel				
+pages	some/other/page.md	LowLevel				
+pages	AGENTS.md	Rules				
+pages	public/AGENTS.md	Rules				
+pages	.hidden/agents/role.md	Rules				
+pages	NOTES.md	Rules				
+limits		Plain	30	60	25	
+limits		HelpTopic	30	60	25	
+limits		Reference	40	80	40	
+limits		Status	40	80	40	
+limits		Contributor	40	100	60	
+limits		Rules	40	100	60	
+limits		Record	40	100	60	
+limits		LowLevel	40	150	80	
+sentence_limit	README.md					30
+sentence_limit	docs/cli.md					40
+sentence_limit	docs/architecture.md					40
+paragraph_limit	README.md					60
+paragraph_limit	docs/cli.md					80
+paragraph_limit	docs/development.md					100
+paragraph_limit	docs/architecture.md					150

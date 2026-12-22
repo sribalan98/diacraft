@@ -10,6 +10,7 @@ use super::*;
 /// The shapes of page 1 in conflict and of page 2: together one more than the pane lists, so the last shape of page 2 is left out.
 const ON_PAGE_1: u32 = 4_000;
 const ON_PAGE_2: u32 = 97;
+
 fn entry(shape: u32, kind: &str, rows: &[u32], rows_left_out: Option<u32>) -> Value {
     let mut entry = json!({
         "set": 1,
@@ -63,7 +64,6 @@ fn a_matching_row_list_says_when_the_shape_could_have_more_rows() {
     assert_eq!(rows_line(2, 2), None);
     assert_eq!(rows_line(64, 64), None);
 }
-
 
 /// A window on a drawing of two pages whose data set has a deleted-row conflict for every shape, page 1's before page 2's, with the pane's list read. Also the id of page 2.
 fn window_with_more_conflicts_than_the_pane_lists() -> (DiacraftApp, u32) {

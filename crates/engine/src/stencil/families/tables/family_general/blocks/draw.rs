@@ -52,10 +52,11 @@ fn held(value: &str, least: &str, most: &str) -> String {
 }
 
 fn n9(v: f64) -> String {
-    super::super::super::number_text(v)
+    crate::stencil::number_text(v)
 }
 
 /// Three equal rectangles, each a step to the right and down behind the one before; the front one takes the text.
+#[expect(clippy::cast_possible_truncation, reason = "step is 0, 1 or 2, a whole number, so the cast is exact")]
 fn layered_box(p: &mut Pen) {
     // The front face is at the top left; the spec's text block is centred at 0.43 across and 0.596 up, 0.861 wide and 0.809 high.
     let (front_w, front_h) = (0.861, 0.809);

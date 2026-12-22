@@ -1,24 +1,26 @@
 //! A DrawingML theme part: the bytes, kept as they are, and what a viewer needs from them: the twelve
 //! colours one by one, two typefaces, and the `schemeEnum` of each of the five components.
 //!
-//! The part's bytes are the model's (`Theme::bytes`) and a write at the bytes level gives them back unchanged. What is read from them is
-//! the colour scheme (`a:clrScheme`: `dk1`, `lt1`, `dk2`, `lt2`, `accent1` to `accent6`, `hlink`, `folHlink`, each an `a:srgbClr` or an
-//! `a:sysClr`), the Latin typeface of the major and minor fonts, and the `vt:schemeID` of the colour scheme, the font scheme, the effect scheme
-//! (`vt:fmtSchemeEx`), the connector scheme (`vt:fmtConnectorSchemeEx`) and the theme (`vt:themeScheme`), **found by the child element's name
-//! in the namespace of the `vt:`** and not by the extension's URI. A part that is not XML we accept, or has no such element, is still
-//! a theme part and is kept, with nothing read from it. **A colour is read slot by slot** (`Theme::slots`): `Theme::colors` is `Some` only when
-//! all twelve were read, as no colour is invented, but one slot that is not a colour we read no longer takes the other
-//! eleven with it. The VSDX extensions of R7 that are not scheme ids are left in the bytes: selecting among them is `calc`'s and `render`'s, from
-//! the bytes.
+//! The part's bytes are the model's (`Theme::bytes`) and a write at the bytes level gives them back unchanged. What is read from them is the colour scheme
+//! (`a:clrScheme`: `dk1`, `lt1`, `dk2`, `lt2`, `accent1` to `accent6`, `hlink`, `folHlink`, each an `a:srgbClr` or an `a:sysClr`), the Latin typeface of the
+//! major and minor fonts, and the `vt:schemeID` of the colour scheme, the font scheme, the effect scheme (`vt:fmtSchemeEx`), the connector scheme
+//! (`vt:fmtConnectorSchemeEx`) and the theme (`vt:themeScheme`), **found by the child element's name in the namespace of the `vt:`** and not by the extension's
+//! URI. A part that is not XML we accept, or has no such element, is still a theme part and is kept, with nothing read from it. The VSDX extensions of
+//! R7 that are not scheme ids are left in the bytes: selecting among them is `calc`'s and `render`'s, from the bytes.
+
+pub(crate) mod compose;
+pub(crate) mod entries;
+pub(crate) mod names;
+pub(crate) mod write;
 
 use std::sync::Arc;
 
 use diacraft_color::{ColorScheme, Rgba};
-use diacraft_doc::{SchemeId, Theme};
+use diacraft_doc::{SchemeId, Theme, digits};
 use diacraft_opc::xml::{El, XmlLimits};
 
 use crate::ns::Scope;
-use crate::theme_entries::{Tally, read_entries};
+use crate::theme::entries::{Tally, read_entries};
 
 /// The twelve slots of a colour scheme, in the order `ColorScheme::colors` holds them.
 const SLOTS: [&str; 12] = ["dk1", "lt1", "dk2", "lt2", "accent1", "accent2", "accent3", "accent4", "accent5", "accent6", "hlink", "folHlink"];
@@ -119,7 +121,7 @@ fn scheme_id(holder: &El, holder_scope: &Scope, via: Option<&str>) -> Option<Sch
                 if !matches!(uri.as_deref(), Some(NS_VT | NS_VT_PLACEHOLDER)) {
                     continue;
                 }
-                let Some(scheme_enum) = id.attr("schemeEnum").and_then(plain_u32) else { continue };
+                let Some(scheme_enum) = id.attr("schemeEnum").and_then(digits) else { continue };
                 return Some(SchemeId { scheme_enum, scheme_guid: id.attr("schemeGUID").map(Arc::from) });
             }
         }
@@ -127,8 +129,6 @@ fn scheme_id(holder: &El, holder_scope: &Scope, via: Option<&str>) -> Option<Sch
     None
 }
 
-/// A number that is all digits (no sign, no blanks) and fits `u32`.
-fn plain_u32(text: &str) -> Option<u32> {
 /// Each of the twelve slots of an `a:clrScheme`: the colour it holds, or `None`.
 fn colour_slots(scheme: &El) -> [Option<Rgba>; 12] {
     let mut slots = [None; 12];
@@ -138,7 +138,8 @@ fn colour_slots(scheme: &El) -> [Option<Rgba>; 12] {
     slots
 }
 
-/// All twelve colours as a scheme, when every slot was read.
+/// All twelve colours as a scheme, when every slot was read (`Theme::colors` is `Some` only then, as no colour is invented). The slots
+/// are read one by one (`Theme::slots`), so one slot that is not a colour this reads leaves the other eleven read.
 fn colour_scheme(scheme: &El, slots: &[Option<Rgba>; 12]) -> Option<ColorScheme> {
     let mut colors = [Rgba::BLACK; 12];
     for (out, slot) in colors.iter_mut().zip(slots) {

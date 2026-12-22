@@ -1,8 +1,8 @@
 //! The generator: the stencil files, made from the source as `diacraft_doc::Document`s of masters and written with the native writer. No clock, no network: the same input
 //! gives the same bytes.
 //!
-//! The 253 downloaded crops are made into **five crop stencils of 250** (owner, 2026-12-03): the table `sets.tsv` says which crop stands in which, and [`LEFT_OUT`] are in
-//! none. A crop that is in neither, or a name of the table that is no crop of the download, stops the generator.
+//! The 253 downloaded crops are made into **five crop stencils of 250**: the table `sets.tsv` says which crop stands in which, and
+//! [`LEFT_OUT`] are in none. A crop that is in neither, or a name of the table that is no crop of the download, stops the generator.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -16,10 +16,10 @@ use super::{icon, source};
 
 pub const CLIPART: &str = "residential-electrical-clipart.diacraft-stencil";
 
-/// The owner's lists (2026-12-03): one line `title TAB crop` for each of the 250.
+/// The sets table: one line `title TAB crop` for each of the 250.
 const SETS_TABLE: &str = include_str!("sets.tsv");
 
-/// The crops of the download that no bundled stencil holds (owner, 2026-12-03). The download, its index and its CC0 credit keep all 253.
+/// The crops of the download that no bundled stencil holds. The download, its index and its CC0 credit keep all 253.
 pub const LEFT_OUT: [&str; 3] = ["Cannabis", "Hemp", "Psilocybin Mushroom"];
 
 /// The five, in the order a listing offers them.
@@ -131,7 +131,8 @@ fn plant_master(theirs: &Master, form: Form) -> Result<Master, String> {
     let name = name_of(theirs).to_owned();
     let mut of = theirs.clone();
     of.leave_package();
-    // The picture moved to the centre of the ring, so the master is a new one (the owner, 2026-12-08): a drawing that holds the older one keeps it, and a drop adds this one beside it.
+    // The picture is at the centre of the ring, where an older crop master has it elsewhere, so the master has identities of its own: a drawing that
+    // holds the older one keeps it, and a drop adds this one beside it.
     of.unique_id = of.unique_id.as_deref().map(|was| Arc::from(renewed_guid(was).as_str()));
     of.raw = RawAttrs::from_pairs(of.raw.iter().map(|(attr, value)| (attr, if attr == "BaseID" { renewed_guid(value) } else { value.to_owned() })));
     let ico = of.icon.as_deref().ok_or_else(|| format!("{name}: no icon"))?;

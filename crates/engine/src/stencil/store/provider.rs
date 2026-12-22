@@ -1,3 +1,13 @@
+//! Where the built-in masters outside the basic set come from.
+
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
+
+use crate::stencil::MasterSpec;
+
+use super::{Fetched, Files, Held, in_files};
+
 /// The environment variable that names the folder of stencil files, for tests and development.
 pub const DIR_VARIABLE: &str = "DIACRAFT_STENCILS_DIR";
 
@@ -32,6 +42,7 @@ impl Provider {
     }
 
     /// How this provider has `spec`.
+    pub(super) fn held(&self, spec: &MasterSpec) -> Held<'_> {
         let Some(found) = in_files().get(spec.id) else { return Held::Built };
         match self {
             Provider::Tables if HAS_TABLES => Held::Built,
@@ -76,6 +87,7 @@ pub fn candidates(variable: Option<&OsStr>, program: Option<&Path>) -> Vec<PathB
 
 /// The folder of [`candidates`] the stencil files are read from: the first that exists, else the one a person is told to look in (the variable's, else the one the installation the
 /// program is in has).
+fn find_folder(variable: Option<&OsStr>, program: Option<&Path>) -> PathBuf {
     if let Some(there) = candidates(variable, program).into_iter().find(|folder| folder.is_dir()) {
         return there;
     }
@@ -89,3 +101,8 @@ pub fn candidates(variable: Option<&OsStr>, program: Option<&Path>) -> Vec<PathB
         Some("MacOS") => beside.join("Resources/stencils"),
         _ => program.join("stencils"),
     }
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/store/provider/tests.rs"]
+mod tests;

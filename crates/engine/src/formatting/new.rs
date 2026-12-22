@@ -1,3 +1,7 @@
+//! What a command means to put in a cell.
+
+use super::{Rgb, look};
+use diacraft_doc::{Cell, CellAddr, FormulaSlot, SheetRef, Value};
 
 /// What a command means to put in a cell.
 #[derive(Clone, Debug)]
@@ -19,6 +23,7 @@ pub(crate) enum New {
 
 impl New {
     pub(crate) fn number(n: f64) -> New {
+        New::Value(number_text(n))
     }
 
     pub(crate) fn whole(n: u32) -> New {
@@ -27,6 +32,7 @@ impl New {
 
     /// [`New::number`] that takes the cell's unit away ([`New::Unitless`]).
     pub(crate) fn unitless(n: f64) -> New {
+        New::Unitless(number_text(n))
     }
 
     /// `old` (the cell as the sheet holds it, or nothing) with this written into it: the unit, the other attributes and the text it had are kept.
@@ -62,6 +68,12 @@ impl New {
         cell
     }
 }
+
+/// The text of a number in a cell: its value's text, or `0` for one that has no number.
+pub(crate) fn number_text(n: f64) -> String {
+    Value::from_number(n).map_or_else(|| "0".to_owned(), |v| v.text().to_owned())
+}
+
 /// The number a cell resolves to by inheritance: its saved value, if that reads as a number, and for a cell that holds a formula and no saved value what the formula works
 /// out to. `None` for a cell found nowhere, a theme marker, or text.
 pub(crate) fn resolved_number(reader: &look::Reader<'_, '_>, sheet: &SheetRef, addr: &CellAddr) -> Option<f64> {
@@ -74,4 +86,3 @@ pub(crate) fn resolved_number(reader: &look::Reader<'_, '_>, sheet: &SheetRef, a
 pub(crate) fn keeps_none(reader: &look::Reader<'_, '_>, sheet: &SheetRef, through_group: bool, pattern: &str) -> bool {
     through_group && resolved_number(reader, sheet, &CellAddr::direct(pattern)) == Some(0.0)
 }
-

@@ -1,3 +1,8 @@
+//! A rectangle of cells, from its first address to its last.
+
+use super::Address;
+use crate::{Error, MAX_CELLS, MAX_COLUMNS, MAX_ROWS};
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Area {
     pub first: Address,

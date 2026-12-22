@@ -1,3 +1,4 @@
+//! A view box (`svg:viewBox`): left, top, width and height.
 
 /// A view box (`svg:viewBox`): left, top, width and height.
 #[derive(Clone, Copy, Debug, PartialEq)]

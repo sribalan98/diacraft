@@ -1,3 +1,7 @@
+use super::super::lane;
+use super::super::tests::{Gate, OpenAll};
+use super::*;
+use std::sync::Arc;
 
 #[test]
 fn a_lane_with_nothing_given_has_nothing_to_take_and_nothing_charged() {
@@ -43,6 +47,8 @@ fn a_task_that_panics_is_an_error_in_its_place_and_the_tasks_round_it_are_not_lo
 #[test]
 fn a_lane_that_is_left_with_tasks_waiting_ends_and_joins_its_workers() {
     // One worker, one task that holds it and many behind it: the body ends without taking any, and the lane drops the ones that never began instead of waiting for them.
+    // The first task is let go only when a task behind it is dropped, and only the lane's close drops one unrun, so exactly one runs, whatever the schedule:
+    // it was a sleep of 20 ms in each task, which a caller stalled for a second would have let all run.
     use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
     let ran = Arc::new(AtomicUsize::new(0));
     let (let_go, running) = (Gate::new(), Gate::new());
@@ -68,6 +74,9 @@ fn a_lane_that_is_left_with_tasks_waiting_ends_and_joins_its_workers() {
 
 #[test]
 fn no_more_workers_are_started_than_the_tasks_in_flight_need() {
+    // One task given and taken at a time: one worker, however many are allowed and in whatever order the system runs the threads. A worker that has
+    // made its result and not yet gone back to wait is not counted busy: counted busy, under load the next task would start another (3 to 6 threads
+    // in 22 of 200 runs at load 50).
     let names = lane(31, |lane: &Lane<'_, '_, String>| {
         let mut names = std::collections::BTreeSet::new();
         for round in 0..200 {

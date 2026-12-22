@@ -99,7 +99,7 @@
             <li>Tick each set you want.</li>
             <li>Choose <strong>Apply</strong>. One step of Undo (Ctrl+Z, or ⌘Z on a Mac) takes it back.</li>
           </ol>
-          <p>The choices under the list stay greyed until a set is ticked, and <strong>Apply</strong> also until a shape is selected. <strong>Shapes selected in stencil</strong> is not available yet.</p>
+          <p>The choices under the list stay greyed until a set is ticked, and <strong>Apply</strong> also until a shape is selected. <strong>Shapes selected in stencil</strong> is greyed.</p>
           <p>When you tick a set and no other set is ticked, <strong>Remove existing data sets</strong> is ticked too. Clear it if the shapes should keep the sets they have. It stays clear when you tick a second set.</p>
           <ul>
             <li>A field the shape already has from the set takes the set's label, type, format and other settings again, and keeps its value. So does a field of the shape's own with the same row name and label as one of the set's.</li>
@@ -113,7 +113,8 @@
           <h2>Change a set</h2>
           <p>Click a set's name to choose it. Then:</p>
           <ul>
-            <li><strong>Define...</strong> opens <a href="/help/define-shape-data.html">Define a shape's data fields</a> on the set's own fields. <strong>OK</strong> changes the set and the shapes that have it, in one step. Each shape gets the label, type, format and other settings you changed, and keeps its own values. A field you add goes to the shapes. A field you take out stays on them as their own, and a later <strong>Delete</strong> leaves it.</li>
+            <li><strong>Define...</strong> opens <a href="/help/define-shape-data.html">Define a shape's data fields</a> on the set's own fields. <strong>OK</strong> changes the set and the shapes that have it, in one step. Each shape gets the label, type, format and other settings you changed, and keeps its own values.</li>
+            <li>A field you add goes to the shapes. A field you take out stays on them as their own, and a later <strong>Delete</strong> leaves it.</li>
             <li><strong>Rename</strong> turns the name into a box. Type the new name and press Enter (↩ on a Mac), or press Esc (⎋ on a Mac) to keep the old one.</li>
           </ul>
         </section>
@@ -130,7 +131,7 @@
             <li><strong>Delete</strong> on a set that such a shape has shows the same message, and does not ask Yes or No. The set stays in the list, and every shape keeps its fields.</li>
             <li><strong>OK</strong> in <strong>Define...</strong> for a set that such a shape has shows the same message and closes the dialog. The set and every shape stay as they were.</li>
           </ul>
-          <p>Choose <strong>OK</strong> to close the message. Nothing changed, so there is nothing to undo. To go on, set <code>LockCustProp</code> to 0 in the ShapeSheet of each protected shape, or leave those shapes out. See Shapes locked against changes.</p>
+          <p>Choose <strong>OK</strong> to close the message. Nothing changed, so there is nothing to undo. To go on, set <code>LockCustProp</code> to 0 in the ShapeSheet of each protected shape, or leave those shapes out. See Lock and protect shapes.</p>
         </section>
         <section id="files">
           <h2>Sets in your files</h2>

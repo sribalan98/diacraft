@@ -1,7 +1,14 @@
 //! The craft-fonts build input, run as the build script runs it: `build_input.rs` is included here, so the code under test is the
 //! file `build.rs` compiles. Nothing it does may fail a build.
 
-#[path = "../../build_input.rs"]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the test's manifest sizes are small and fit in usize on the platforms tested"
+)]
+
+#[path = "../../../../crates/fonts/build_input.rs"]
 mod under_test;
 
 use std::path::{Path, PathBuf};

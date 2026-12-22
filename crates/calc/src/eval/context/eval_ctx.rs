@@ -1,8 +1,23 @@
+//! The state of an evaluation that outlives one call: the budget left, the memo of cells worked out, and what happened.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use diacraft_doc::{CellAddr, SheetRef};
+
+use crate::eval::ScratchHold;
+use crate::eval::context::budget::Budget;
+use crate::eval::context::eval_options::EvalOptions;
+use crate::eval::context::eval_stats::EvalStats;
+use crate::eval::reading::cells::{CellEval, CellKey};
 
 /// The state of an evaluation that outlives one call: the budget left, the memo of cells worked out, and what happened.
 #[derive(Debug)]
 pub struct EvalCtx {
     pub opts: EvalOptions,
+    pub(in crate::eval) steps_left: u64,
+    pub(in crate::eval) bytes_cap: u64,
+    pub(in crate::eval) bytes_held: u64,
     pub stats: EvalStats,
     pub(crate) memo: HashMap<CellKey, Arc<CellEval>>,
     /// The cells worked out under the oracle's second reading, with the file's first theme part selected (the narrowing):
@@ -40,13 +55,22 @@ pub struct EvalCtx {
     pub(crate) no_shadow_touched: bool,
     /// Set while the oracle works a cell out a second time with the file's first theme part selected (the narrowing, a
     /// project rule): a scheme cell that gives 0 because the sheet holds none, or follows a page that holds none, reads as that part
+    /// ([`crate::rules::FIRST_THEME_PART`]). See [`Evaluator::under_first_theme_part`](crate::eval::Evaluator::under_first_theme_part).
     pub(crate) first_theme_part: bool,
     /// The writes the `SETF` calls ask for, in the order the cells that hold them were worked out as themselves (`setf.rs`): held until the commit that worked the cells
+    /// out makes them. **Only a cell worked out as itself puts its calls here** ([`crate::eval::calls::setf::ask`]); a cell read as an operand keeps them with its own result and asks
+    /// for none.
+    pub(crate) setf: Vec<crate::eval::calls::setf::SetfEffect>,
     /// The `SETF` calls past [`MAX_SETF_QUEUED`](crate::rules::MAX_SETF_QUEUED) that were dropped.
     pub(crate) setf_dropped: u64,
+    /// The calls of the cell being worked out now, in the order they were reached (`setf.rs`): [`Evaluator::compute_cell`](crate::eval::Evaluator::compute_cell) opens a list for each cell it runs and
+    /// hands it on with the cell's result ([`CellEval::setf`](crate::eval::reading::cells::CellEval)), so a call belongs to the cell that holds it, and to the cell whose
+    /// `EVALCELL` or string formula reached it.
+    pub(crate) calls: crate::eval::calls::setf::OpenCalls,
     /// The cells whose calls were asked for already, so that a cell worked out as itself twice in one pass asks once.
     pub(crate) setf_asked: HashSet<CellKey>,
     /// Declared last so dropping a reader releases its shared charge after dropping its memo and other cached data.
+    pub(in crate::eval) shared: Option<ScratchHold>,
 }
 
 /// The counters of an evaluation, kept to be put back: the salt's work changes none of what a report says of the walk before it.
@@ -65,6 +89,8 @@ impl EvalCtx {
             steps_left: budget.steps,
             bytes_cap: budget.bytes,
             bytes_held: 0,
+            shared: crate::eval::SCRATCH
+                .with_borrow(|slot| slot.as_ref().map(|allowance| ScratchHold { allowance: Arc::clone(allowance), bytes: 0 })),
             stats: EvalStats::default(),
             memo: HashMap::new(),
             theme_memo: HashMap::new(),
@@ -83,6 +109,7 @@ impl EvalCtx {
             first_theme_part: false,
             setf: Vec::new(),
             setf_dropped: 0,
+            calls: crate::eval::calls::setf::OpenCalls::default(),
             setf_asked: HashSet::new(),
         }
     }
@@ -194,6 +221,8 @@ impl EvalCtx {
     pub fn bytes_held(&self) -> u64 {
         self.bytes_held
     }
+    /// The next number of `RAND`: xorshift64*, in `[0, 1)`.
+    #[expect(clippy::cast_precision_loss, reason = "the 53 random bits are exact in f64")]
     pub(crate) fn next_random(&mut self) -> f64 {
         let mut x = self.rand_state;
         x ^= x >> 12;
@@ -211,4 +240,3 @@ impl Default for EvalCtx {
         EvalCtx::new(EvalOptions::default(), Budget::default())
     }
 }
-

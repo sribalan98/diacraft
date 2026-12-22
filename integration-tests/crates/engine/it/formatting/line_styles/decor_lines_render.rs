@@ -3,12 +3,13 @@
 //! Pixels are read at 200 to the inch from connectors laid along the page's axes. A recipe pixel is **half a line weight** (the recipes draw a 2 px shaft), so at 6 points a recipe pixel is
 //! a twenty-fourth of an inch. A design is placed by its tip on the connector's end point and turned to point out of the line: at the finish its x axis runs along the line, at the start it
 //! is turned half a turn.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_engine::Session;
 use diacraft_render::{Rendered, Renderer, SkipKind, View};
 use serde_json::{Value, json};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 const PPI: f64 = 200.0;
@@ -29,6 +30,11 @@ struct Picture {
 
 impl Picture {
     /// The pixel at the page's (`x`, `y`) inches.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a pixel coordinate is clamped to the picture's width and height just after"
+    )]
     fn rgb(&self, x: f64, y: f64) -> (u8, u8, u8) {
         let (w, h) = (self.frame.width as usize, self.frame.height as usize);
         let col = ((x * PPI) as usize).min(w - 1);
@@ -511,7 +517,7 @@ fn a_vsdx_holds_the_stand_in_pattern_the_user_row_and_the_use_of_the_master() {
     assert_eq!(master.pattern_flags, Some(2));
 }
 
-/// A drawing as an older build or another program holds it: one dashed line, an arrow of number 4 at its finish, no master and no `User` row.
+/// A drawing as another program holds it: one dashed line, an arrow of number 4 at its finish, no master and no `User` row.
 fn legacy() -> Vec<u8> {
     use diacraft_testkit::package::{PageSpec, VsdxBuilder};
     let styles = r#"<StyleSheet ID="0" NameU="No Style" Name="No Style"><Cell N="LineWeight" V="0.01"/><Cell N="LinePattern" V="1"/><Cell N="LineColor" V="0"/></StyleSheet>"#;

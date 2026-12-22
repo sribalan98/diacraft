@@ -6,8 +6,8 @@ use std::sync::Arc;
 use diacraft_doc::{Document, Shape, TextPart};
 use diacraft_odg::WriteError;
 
-use crate::drawing::Drawing;
-use crate::write_core::{Saver, compare, content_changes, open, open_bytes, part, real, shape_mut};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Saver, compare, content_changes, open, open_bytes, part, real, shape_mut};
 
 const STYLES: &str = r##"<style:style style:name="P1" style:family="paragraph"><style:paragraph-properties fo:text-align="center"/></style:style><style:style style:name="T1" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style><text:list-style style:name="L1"><text:list-level-style-bullet text:level="1" text:bullet-char="•"/></text:list-style>"##;
 
@@ -23,6 +23,8 @@ const CASES: [Case; 2] = [
     ("retext_keeps_lists_and_whitespace_elements", retext_case),
     ("a_span_is_kept_and_only_the_text_after_it_changes", a_span_is_kept_and_only_the_text_after_it_changes),
 ];
+
+type Case = (&'static str, fn(&Saver));
 
 /// A custom shape holding `inner` as its text, with an enhanced geometry after it.
 fn shape(name: &str, x: &str, inner: &str) -> String {
@@ -170,7 +172,7 @@ fn a_retext_of_a_custom_shape_writes_auto_grow_height_false_into_its_style_by_th
         )
     };
     let autos = r##"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000"/></style:style><style:style style:name="gr2" style:family="graphic"><style:graphic-properties draw:auto-grow-height="true"/></style:style>"##;
-    let run = |body: &str, edit: &dyn Fn(&mut crate::write_core::Open)| {
+    let run = |body: &str, edit: &dyn Fn(&mut crate::write::plan::write_core::Open)| {
         let d = Drawing::a4().common(r#"<style:style style:name="Box" style:family="graphic"/>"#).auto(autos).page(body);
         let mut o = open(&d);
         edit(&mut o);
@@ -179,7 +181,7 @@ fn a_retext_of_a_custom_shape_writes_auto_grow_height_false_into_its_style_by_th
         assert!(!again.edited && again.bytes == saved.bytes, "a second save is no edit");
         (o, saved)
     };
-    let retype_first = |o: &mut crate::write_core::Open, text: &str| {
+    let retype_first = |o: &mut crate::write::plan::write_core::Open, text: &str| {
         let id = o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().id;
         shape_mut(&mut o.doc, 0, id).text =
             Some(Arc::new(diacraft_doc::Text { parts: vec![TextPart::Chars(Arc::from(text))], ..Default::default() }));
@@ -286,7 +288,7 @@ fn an_edit_in_a_paragraph_with_spans_where_a_text_node_holds_a_reference_a_tab_o
     }
 }
 
-/// Review LOW: a paragraph's own style marker at offset 0 no longer refuses a character typed at the paragraph's start, which follows the
+/// A paragraph's own style marker at offset 0 does not refuse a character typed at the paragraph's start, which follows the
 /// marker; with a span after it, the character goes into the first run of raw text; a run's marker at the start is still a boundary (refused above).
 #[test]
 fn typing_at_the_start_of_a_paragraph_follows_the_paragraph_s_own_marker() {
@@ -337,8 +339,6 @@ fn an_empty_paragraph_written_as_one_tag_gets_its_text_between_a_start_and_an_en
     }
 }
 
-type Case = (&'static str, fn(&Saver));
-
 #[test]
 fn retext_keeps_lists_and_whitespace_elements() {
     retext_case(&real);
@@ -351,7 +351,7 @@ fn a_span_is_kept_and_only_the_text_after_it_changes_test() {
 
 #[test]
 fn echo_control_fails_every_retext_case() {
-    crate::write_core::echo_control(&CASES);
+    crate::write::plan::write_core::echo_control(&CASES);
 }
 
 #[test]

@@ -12,6 +12,8 @@ use diacraft_testkit::build::ShapeBuilder;
 
 use crate::support::*;
 
+const FLIPS: [(bool, bool); 4] = [(false, false), (true, false), (false, true), (true, true)];
+
 /// An `L` of 1.4 inch in a 2 by 2 inch box with its lower left corner at (`x`, `y`) and its pin at the middle, so that a flip of the shape
 /// leaves the box where it is; no fill and no line, black.
 fn letter(id: u32, x: f64, y: f64) -> ShapeBuilder {
@@ -37,8 +39,6 @@ fn group(id: u32, flip_x: bool, flip_y: bool, degrees: f64) -> ShapeBuilder {
         .cell("Angle", &degrees.to_radians().to_string())
         .group()
 }
-
-const FLIPS: [(bool, bool); 4] = [(false, false), (true, false), (false, true), (true, true)];
 
 /// How many dark pixels lie left of, right of, above and below the middle of the ink: (left, right, top, bottom).
 fn halves(pic: &Pic) -> (usize, usize, usize, usize) {

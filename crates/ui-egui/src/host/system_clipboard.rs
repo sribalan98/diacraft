@@ -1,14 +1,13 @@
 //! The system clipboard a host gives the window: the desktop app's, which holds one item in several formats where egui carries a text or an
 //! image, and says what it holds.
 //!
-//! A copy hands it one [`Item`] (`offer.rs`): the shapes in DiaCraft's format, the browser's custom format of them with its map, the pictures of the copy
-//! (`picture.rs`), and the labels' text when the copy is text alone. A copy that holds shapes or a picture offers no plain text (the item 6,
-//! the owner's ruling of 2026-11-29). A paste asks it
-//! what it holds. **Neither blocks the window**: a put that cannot end at once goes on and is polled ([`Put::Running`]), and a read is always polled. With no host
-//! (the browser, a test), or when the host cannot take the item, the labels go through egui as they did. A text field's own Copy and Paste are egui's, never the
-//! host's, with one exception: Copy and Cut of selected characters in a shape's text box hand the host their rich form beside the plain text (`label_text.rs`,
-//! `edit/text_copy.rs`). The window's side is `window.rs`.
-
+//! A copy hands it one [`Item`] (`offer.rs`): the shapes in DiaCraft's format, the browser's custom format of them with its map, the pictures of the
+//! copy (`picture.rs`), and the labels' text when the copy is text alone. A copy that holds shapes or a picture offers no plain text
+//! (the item 6). A paste asks it what it holds. **Neither blocks the window**: a put that cannot end at once goes on and is polled
+//! ([`Put::Running`]), and a read is always polled. With no host (the browser, a test), or when the host cannot take the item, the labels go through
+//! egui as they did. A text field's own Copy and Paste are egui's, never the host's, with one exception: Copy and Cut of selected characters in a
+//! shape's text box hand the host their rich form beside the plain text (`label_text.rs`, `edit/typing/text_copy.rs`). The window's side is
+//! `window.rs`.
 
 mod external;
 mod label_text;
@@ -28,9 +27,10 @@ pub use offer::{
 };
 pub use offer::{copy_item, page_picture_item};
 pub use special::{
-    Listed, OneRead, PasteFormat, Snapshot, list_formats, list_formats_on, list_paste_formats, list_paste_formats_on, paste_format_words,
-    read_format, read_format_on,
+    Listed, OneRead, PasteFormat, Snapshot, list_formats, list_formats_on, list_paste_formats, list_paste_formats_on, read_format, read_format_on,
 };
+
+pub(crate) use special::paste_format_words;
 use std::sync::Arc;
 
 use diacraft_clipboard::{Item, Written};
@@ -150,9 +150,6 @@ impl DiacraftApp {
     /// A window whose window system gives the clipboard's keys as keys (a desktop host that asks its toolkit for that), which it takes itself (`window.rs`).
     pub fn with_raw_clipboard_keys(mut self) -> DiacraftApp {
         self.board.raw_keys = true;
-        self
-    }
-
         self
     }
 }

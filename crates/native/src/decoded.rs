@@ -1,14 +1,13 @@
-//! What a read (or a write) remembers of the package it made a model from, so that the next write can copy what did not change (the public spec's 2.9).
+//! What a read (or a write) remembers of the package it made a model from, so that the next write can copy what did not change (the
+//! public spec's 2.9).
 //!
-//! **A save that changed nothing writes the file it read, and a save that changed one page rewrites that page's part and no other.** For that the write needs, for
-//! each page and master, the very `Arc` the model holds for it when the file was read or written, the entry that held it (its name, size and checksum, as the
-//! archive states and the reader verified), and the blobs its part names, each with the `Arc` of its bytes: a part is copied as it is **only when its `Arc` is still
-//! the one decoded and every blob it names is the very allocation it was** (Review Focus 1: blobs are numbered by first use, so adding a picture to page 1 renumbers
-//! the pictures, and a page 3 that is copied as it is would show the wrong one). A stamp or a size is never trusted for this, since a hash over 64 bits is easy to
-//! collide on purpose.
-//!
-//! A [`Decoded`] is cheap to hold (reference counts and a few strings for each part) and says nothing a caller can read but how many parts it remembers: it is
-//! given back to [`write`](crate::write) beside the bytes it was made from, and it is only ever used with them.
+//! **A save that changed nothing writes the file it read, and one that changed a page rewrites that page's part and no other.** For each
+//! page and master the write needs the very `Arc` the model held for it when the file was read or written, the entry that held it (its
+//! name, size and checksum, as the reader verified them), and the `Arc` of the bytes of each blob its part names. A part is copied only
+//! when its `Arc` is still the one decoded and every blob it names is the very allocation it was: blobs are numbered by first use, so
+//! adding a picture to page 1 renumbers the pictures, and a page 3 copied as it is would show the wrong one. A stamp or a size is never
+//! trusted for this, since a 64-bit hash is easy to collide on purpose. A [`Decoded`] is cheap to hold, and is only ever given back to
+//! [`write`](crate::write) beside the bytes it was made from.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,8 +19,6 @@ use diacraft_sheetxml::model::Stamp;
 /// The most distinct blob numbers one part may be remembered as naming: a package's most entries. A part that names more is never copied as it is.
 const MAX_NAMED: usize = diacraft_container::limits::MAX_PARTS;
 
-#[cfg(test)]
-pub(crate) fn blobs_named(tree: &El) -> Option<Vec<u32>> {
 /// One entry of a package as its archive states it, and as a read verified it (the size is what inflated, and the checksum is the bytes').
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct EntryRecord {
@@ -63,7 +60,7 @@ pub(crate) struct ExtraRecord {
     pub bytes: Arc<[u8]>,
 }
 
-/// What was read or written of a package, for the next write to copy from. See the [module](self).
+/// What was read or written of a package, for the next write to copy from. The module documentation of `crates/native/src/decoded.rs` says why.
 #[derive(Clone, Debug, Default)]
 pub struct Decoded {
     pub(crate) document: Option<EntryRecord>,
@@ -200,10 +197,5 @@ pub(crate) fn items_of(tree: &El) -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let many: String = (0..MAX_NAMED as u32 + 1).map(|i| format!("<b blob=\"{i}\"/>")).collect();
-        assert_eq!(blobs_named_bytes(format!("<a>{many}</a>").as_bytes()), None);
-        let fits: String = (0..MAX_NAMED as u32).map(|i| format!("<b blob=\"{i}\"/>")).collect();
-}
+#[path = "../../../unit-tests/crates/native/src/decoded/tests.rs"]
+mod tests;

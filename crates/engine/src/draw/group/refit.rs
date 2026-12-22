@@ -1,15 +1,51 @@
+//! A group's frame after an edit of its members (`docs/commands/shapes.md`, "A group fits its members"): a group that was the box of
+//! its members before the edit is that box again, in the step of the edit, unless `LockCalcWH` is set. The box is one rule: a
+//! one-dimensional member counts by its two ends and nothing else (`group::parent_points`), here, in the gate that tells whether a group was the box,
+//! in `shape.group` and in the `.odg` writer.
+//!
+//! `Session::edit_if` calls [`refit_groups`] once on the document an edit made, with the document as it was, so undo and redo hold a group and its
+//! members in one step. The groups changed are found by comparing the two documents' lists by the pointer each shape is behind, and are refitted
+//! innermost first: members carried as carries them, their ties written again for the new size, and the connectors glued
+//! to a moved frame routed again ([`crate::draw::settle::route_after_within`]). Every cap is one for the edit, summed over its groups and its pages
+//! ([`Allowance`]).
+
+mod allowance;
+mod frame;
+mod left;
+mod phases;
+mod text;
+
+pub use allowance::MAX_REROUTED;
+pub use left::Left;
+
+use allowance::Allowance;
+pub(crate) use allowance::{MAX_OWN_POINT_ROWS, MAX_REFIT_MEMBERS};
+use frame::Frame;
+use text::{contains_ci, is_half_of};
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_calc::{Budget, Changes};
 use diacraft_doc::{
+    Cell, CellAddr, Document, FormulaSlot, MAX_SHAPE_DEPTH, Owner, Page, Shape, ShapeList, ShapeRef, Sheet, SheetRef, Value, WriteOrigin,
+};
+
+use crate::draw::arrange::Rect;
+use crate::draw::group::parent_points;
+use crate::draw::lift::frame_cells;
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+use crate::draw::settle::{Rerouted, Routing, route_after_within, settle_kept_within};
+use crate::draw::{Problem, write_length};
 use diacraft_units::{Quantity, Unit};
 
 /// How near the frame a group had must be to the box of its members for it to be that box: a millionth of an inch, which is more than the nine places a
 /// cell holds and less than anything a person sees.
 const FRAME_TOLERANCE: f64 = 1.0e-6;
 
+/// The most groups left as they were (and connectors not routed again) that an answer lists one by one: the others are counted.
+pub(crate) const MAX_LEFT_LISTED: usize = 100;
 
 /// The cells that give the box of a shape in its parent's frame, besides the rows of its geometry: what a change of must make the group round it fit again.
 const BOX_CELLS: [&str; 13] =
@@ -17,6 +53,7 @@ const BOX_CELLS: [&str; 13] =
 
 /// What a call of [`refit_groups`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Refit {
     /// How many groups were written.
     pub written: usize,
     /// The groups left as they were, the first [`MAX_LEFT_LISTED`] of them.
@@ -61,6 +98,16 @@ impl Refit {
     }
 }
 
+fn note_work(n: usize) {
+    crate::tally::draw::refit_step(n);
+}
+
+fn note_commit(connects_passed: usize, steps: u64) {
+    crate::tally::draw::refit_connect_read(connects_passed);
+    crate::tally::draw::refit_commit();
+    crate::tally::draw::refit_commit_step(steps);
+}
+
 /// Whether the edit that made `new` of `old` (one shape, an `ID` in both documents) can have moved the box the shape gives its group: a cell that gives it
 /// differs, or a section of geometry (a line's route), or it is another shape (another master, deleted from its master). A new colour, a new text that leaves
 /// the size as it was, a new name: none does.
@@ -83,6 +130,7 @@ fn might_move(old: &Shape, new: &Shape) -> bool {
 /// changed): then by `ID`. `None` when an `ID` is in a list twice, which a hostile file can do and which pairs nothing for certain.
 fn compare(old: &ShapeList, new: &ShapeList) -> Option<Difference> {
     // A list that only grew at its end (a drop puts the new shape after the others) holds every shape it held at its place: none changed, and no table of `ID`s is made.
+    if crate::draw::page_index::grew_at_end(old, new) {
         return Some(Difference { changed: Vec::new(), added_or_taken: true });
     }
     if old.len() == new.len() {
@@ -218,6 +266,7 @@ fn members_box(reader: &Reader<'_>, at: &ShapeRef, members: usize) -> Option<Rec
 /// Whether a member's cells can be carried into a new frame without losing a formula that is data: its pin has no formula but a tie to the group, and a
 /// connector's ends that are not glued have none. The glued ends are carried by their cached values, and a formula that gives the pin from the ends is
 /// worked out again.
+pub(in crate::draw) fn can_be_carried(reader: &Reader<'_>, member: &ShapeRef, group_id: u32, glued: &HashSet<(u32, bool)>, id: u32) -> bool {
     let sheet = SheetRef::Shape(member.clone());
     let is_tie = |name: &str| formula_of(reader, &sheet, name).is_none_or(|f| is_tie_text(&f, group_id));
     if reader.is_one_d(&sheet) {
@@ -229,6 +278,7 @@ fn members_box(reader: &Reader<'_>, at: &ShapeRef, members: usize) -> Option<Rec
     is_tie("PinX") && is_tie("PinY")
 }
 
+/// Whether the formula is a tie to the group `group_id` (the form [`crate::draw::nested`] writes).
 fn is_tie_text(formula: &str, group_id: u32) -> bool {
     let text = formula.trim();
     ["Width", "Height"]
@@ -237,6 +287,7 @@ fn is_tie_text(formula: &str, group_id: u32) -> bool {
 }
 
 /// The ends of the connectors of the page that are glued, found in one pass over its `Connect` rows: `(ID, false)` for the begin and `(ID, true)` for the end.
+pub(in crate::draw) fn glued_on(doc: &Document, page: u32) -> (HashSet<(u32, bool)>, usize) {
     let Some(p) = doc.page(page) else { return (HashSet::new(), 0) };
     let ends = p
         .connects
@@ -327,6 +378,7 @@ fn carry_own_points(doc: &mut Document, group: &SheetRef, by: P) -> Result<Vec<(
             }
         }
     }
+    crate::tally::draw::own_point_written(wanted.len());
     let mut written = Vec::with_capacity(wanted.len());
     for (addr, value) in wanted {
         diacraft_calc::write_value(doc, group, &addr, &Quantity::new(value, Unit::Inch), WriteOrigin::Drawing)?;
@@ -356,8 +408,46 @@ fn refit_one(
     }
     let (group_id, members) = (now.id, now.children.len());
     let group = SheetRef::Shape(at.clone());
+    if phases::locked_frame(doc, &group) {
+        return Ok(Outcome::Skipped);
+    }
+    if let Some(left) = phases::reserve_members(was.children.len(), members, group_id, allowance) {
+        return Ok(left);
+    }
+    if !phases::frame_was_box(before, &was_at, was.children.len()) {
+        return Ok(Outcome::Skipped);
+    }
+    if phases::reframed_on_purpose(before, &was_at, doc, &at, members, was.children.len()) {
+        return Ok(Outcome::Skipped);
+    }
+    let Some(fit) = phases::fit_to_members(doc, &at, now, group_id, glued) else { return Ok(Outcome::Skipped) };
+    let (local_pin, writes) = match phases::own_points_and_writes(now, group_id, allowance, &fit) {
+        phases::OwnWrites::Done { local_pin, writes } => (local_pin, writes),
+        phases::OwnWrites::Left(left) => return Ok(left),
+    };
+    if crate::fault::refit_fails() {
         return Err(Problem::failed("a failure the test made"));
     }
+    let Some(stale) = phases::stale_pins(local_pin, fit.constant_pin, &fit.frame, fit.moved, !writes.is_empty()) else {
+        return Ok(Outcome::Skipped);
+    };
+    let input = phases::TrialInput {
+        doc,
+        at: &at,
+        members: &now.children,
+        group_id,
+        member_refs: &fit.member_refs,
+        moved: fit.moved,
+        rect: fit.rect,
+        glued,
+        writes: &writes,
+    };
+    let mut trial = phases::work_on_copy(input)?;
+    let held = phases::held_size(&trial.document, &group);
+    phases::write_given_pins(&mut trial.document, &group, held, stale, group_id, &trial.ties)?;
+    let own = phases::carry_group_points(&mut trial.document, &group, fit.moved, &fit.rect)?;
+    let changed = phases::member_cells(&trial.document, &now.children, &fit.member_refs, fit.moved, &trial.written, own, &group);
+    *doc = trial.document;
     Ok(Outcome::Written { group: group_id, changed })
 }
 
@@ -391,11 +481,15 @@ fn glued_to(doc: &Document, page: u32, groups: &[u32]) -> Vec<u32> {
 
 /// Refits the groups an edit left with another box of members: `before` is the document as it was and `doc` the document the edit made,
 /// which is changed. → what was written and what was left as it was, with the reasons.
+pub(crate) fn refit_groups(before: &Document, doc: &mut Document) -> Result<Refit, Problem> {
+    Ok(refit_within(before, doc, Budget::DEFAULT_STEPS))
 }
 
 /// [`refit_groups`] with `steps` for the evaluator, one budget for all the groups of the edit, whatever the pages: each commit takes what it uses from it.
 /// The groups of a page are kept together with the commit that works out what reads them, or not at all: a commit the budget does not cover leaves the page's
 /// groups as they were (and the budget spent, so that the pages after it are left too), and they are said.
+fn refit_within(before: &Document, doc: &mut Document, mut steps: u64) -> Refit {
+    let _call = crate::draw::settle::CallScope::enter();
     let mut report = Refit::default();
     let mut allowance = Allowance::new();
     let pages: Vec<Arc<Page>> = doc.pages.iter().cloned().collect();
@@ -476,5 +570,20 @@ fn glued_to(doc: &Document, page: u32, groups: &[u32]) -> Vec<u32> {
             }
         }
     }
+    report
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/group/refit/tests.rs"]
+mod tests;
+
+/// What an edit that changes the members of many groups costs (a member nested a hundred and ninety deep, a thousand sibling groups,
 /// connectors glued to their members): counted, in the work of the walk and of the boxes, the `Connect` rows passed over, the commits and the evaluator's steps.
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/group/refit/cost.rs"]
+mod cost;
+
+/// A group's own points, the work of the walks and the routing of the refit, each counted.
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/group/refit/findings.rs"]
+mod findings;

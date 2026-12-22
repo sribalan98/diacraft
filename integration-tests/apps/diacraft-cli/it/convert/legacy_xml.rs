@@ -10,6 +10,8 @@ const NAMESPACE: &str = "http://schemas.microsoft.com/visio/2003/core"; // brand
 /// A word that stands wherever a file can hold a text of its own, and in no output.
 const SECRET: &str = "Zebrafish";
 
+const CLASSES: [&str; 5] = ["vdx_macros_left_out", "vdx_element_unknown", "vdx_instance_sparse", "vdx_text_cut", "vdx_value_invalid"];
+
 /// A drawing that loses something of every kind that names its case by a text of the file.
 fn source() -> Vec<u8> {
     let long = "x".repeat(1024 * 1024 + 1);
@@ -28,8 +30,6 @@ fn run(command: &str, input: &std::path::Path, out: &std::path::Path) -> Value {
     assert!(!text(&r.stdout).contains(SECRET) && !text(&r.stderr).contains(SECRET), "{}", text(&r.stdout));
     json_lines(&r.stdout).remove(0)
 }
-
-const CLASSES: [&str; 5] = ["vdx_macros_left_out", "vdx_element_unknown", "vdx_instance_sparse", "vdx_text_cut", "vdx_value_invalid"];
 
 fn classes(notes: &Value) -> Vec<&str> {
     notes.as_array().unwrap().iter().map(|note| note["class"].as_str().unwrap()).collect()

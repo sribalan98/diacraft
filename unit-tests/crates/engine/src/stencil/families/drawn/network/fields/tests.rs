@@ -22,6 +22,7 @@ fn each_groups_count_is_the_rows_it_holds_each_row_once_and_only_the_network_nam
         assert_eq!(once.len(), rows.len(), "{groups:?}: no row twice");
     }
     // Every row starts empty but `NetworkName`, which starts as the kind the master gives.
+    let filled: Vec<(&str, &str)> = data::<22>("Kind", Groups::Computer).iter().filter(|r| !r.value.is_empty()).map(|r| (r.row, r.value)).collect();
     assert_eq!(filled, [("NetworkName", "Kind")]);
     // A group that holds no network rows has no label of fields: the firewall's text is plain.
     assert!(!Groups::Equipment.labelled() && Groups::Networked.labelled() && Groups::Backbone.labelled() && Groups::Computer.labelled());

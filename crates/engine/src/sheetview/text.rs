@@ -1,18 +1,17 @@
-//! A value as the sheet shows it: the number in the unit of its cell, and the texts of the two views of the window.
+//! A value as the sheet shows it: the number in the unit of its cell, and the texts of the two views of the window
+//! (`docs/commands/sheet.md`, "A cell's value and formula").
 //!
-//! * **Values view**: a number with **four decimals, trailing zeros kept**, in the unit of the cell (`44.5000 mm`, `0.0000 deg`, `0.0000%`); a number with no unit that
-//!   is a whole number is shown whole (an index or a code, `1`), and one that is not has its four decimals; a true-false cell reads `TRUE` or `FALSE`; text is shown without
-//!   its quotation marks; a colour reads `RGB(0, 0, 0)`.
-//! * **Formulas view**: a plain value shows with **at most four decimals and the trailing zeros dropped** (`2.5 mm`, `0.6667`); text is in quotation marks.
-//! * **The two sketch percentages**: `SketchLineChange` and `SketchFillChange` read in percent in both views, with
-//!   no zeros after the last digit (`30%`, `0.5%`).
-//!
-//! **The unit.** A value is held in the internal unit of its measure (inches, radians, days) and the cell's `U` says the unit it shows in; a cell
-//! with no `U` shows a length in inches and an angle in degrees, the implicit unit of its kind. The drawing's own unit (the page's measurement choice) is not read
-//! here: a window that shows it converts. A number whose unit the model does not know (`NURBS`, `GUID`) is shown as the number it is.
-//!
-//! **Limits of the reading.** Which cells hold an index or a code (a fill pattern) is not in the catalogue, which gives them all the kind `scalar`: a whole number with no unit
-//! is shown whole, so a real number that happens to be whole (`Transparency` 0) is shown `0` and not `0.0000`.
+//! The **Values view** shows a number with four decimals, trailing zeros kept, in the unit of the cell; the **Formulas view** shows at
+//! most four decimals with the trailing zeros dropped, and text in quotation marks. **The two sketch percentages**
+//! read in percent in both views, with no zeros after the last digit. **The unit.** A value is held in the
+//! internal unit of its measure and the cell's `U` says the unit it shows in; with no `U` a length shows in inches and an
+//! angle in degrees. The drawing's own unit is not read here: a window that shows it converts. A number whose unit the model does not know
+//! (`NURBS`, `GUID`) is shown as it is. **Which cells hold an index or a code** is not in the catalogue, which makes them all `scalar`: a whole
+//! number with no unit shows whole, so a real number that happens to be whole (`Transparency` 0) shows `0` and not `0.0000`.
+
+mod cell_value;
+
+pub use cell_value::CellValue;
 
 use diacraft_calc::Value as Calc;
 use diacraft_doc::{CellAddr, Reading, Value as Held, ValueKind};
@@ -271,7 +270,5 @@ pub(crate) fn kind_word(kind: ValueKind) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/engine/src/sheetview/text/tests.rs"]
+mod tests;

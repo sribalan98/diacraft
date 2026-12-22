@@ -1,6 +1,6 @@
-//! ODF's markup and a newer build's, held inside a shape's text (`TextPart::OdfRaw`, `TextPart::NativeRaw`), is not written into a tier-2 text
-//! (the native-format design's §3.2). Nothing fills those variants yet: fills the first, the second, and the model writers and
-//! the carriers route them. Until then the tier-2 writers leave them out and the fingerprint counts no character for them. A master body in the document file is the
+//! ODF's markup and a newer build's, held inside a shape's text (`TextPart::OdfRaw`, `TextPart::NativeRaw`), is not written into a tier-2 text.
+//! The `.odg` reader fills the first and the `.diacraft` reader the second, and the model writers and the carriers route them: the tier-2 writers
+//! leave them out and the fingerprint counts no character for them. A master body in the document file is the
 //! whole-model codec's and carries them.
 
 use std::sync::Arc;

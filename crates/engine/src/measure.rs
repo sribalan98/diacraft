@@ -1,26 +1,20 @@
 //! The faces the engine's commits measure text in.
 //!
-//! A cell that calls `TEXTWIDTH` or `TEXTHEIGHT` (`TxtWidth`, `TxtHeight` of a master's text block) is worked out again when an edit changes
-//! what it reads, and the number it gets depends on the faces the text is laid out in. The renderer lays the same text out in the machine's
-//! faces, so a block sized in other faces would be drawn in letters of another width: a window shares the renderer's font database with the
-//! commits it makes ([`set_measure_fonts`]), and every commit of the engine takes its options from [`eval_options`].
-//!
-//! **Reading the machine's faces never holds up a first frame.** Scanning the font folders can take seconds on a cold disk (the scan stops at
-//! eight seconds), so an application starts it on a thread of its own at the top of `main` ([`start_system_fonts`]) and works on while it runs.
-//! What is shared is a [`SharedFonts`], the database or the scan that is finding it. A commit that measures text waits for the scan the first
-//! time it needs the faces, and so does an export; a commit that measures no text does not wait, and a window's workers take the database when
-//! they are first asked to draw. So nothing ever measures in the bundled faces once the window can show the machine's. A scan that panics falls
-//! back to the bundled faces, with a warning.
-//!
-//! With no database set (a library, a test) the commits measure in the bundled faces, which are the same on every machine, and an export or a
-//! print builds the machine's faces for itself as it always did. The setting is a process-wide value because the commits are made deep in the
-//! editing commands, which hold a document and not a window.
+//! A cell that calls `TEXTWIDTH` or `TEXTHEIGHT` (`TxtWidth`, `TxtHeight` of a master's text block) is worked out again when an edit changes what it
+//! reads, and its number depends on the faces the text is laid out in. The renderer lays the same text out in the machine's faces, so a window shares
+//! the renderer's font database with the commits it makes ([`set_measure_fonts`]), and every commit takes its options from `eval_options`. **Reading
+//! the machine's faces never holds up a first frame**: the scan of the font folders (it stops at eight seconds) runs on a thread of its own
+//! ([`start_system_fonts`], a [`SharedFonts`]), and only a commit that measures text, or an export, waits for it, so nothing measures in the bundled
+//! faces once the window can show the machine's. With no database set (a library, a test) the commits measure in the bundled faces, the same on every
+//! machine, and an export or a print builds the machine's faces for itself ([`renderer_fonts`]).
 
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use std::thread::JoinHandle;
 
 use diacraft_calc::{EvalOptions, Fonts};
 use diacraft_fonts::FontDb;
+
+static MEASURE_FONTS: RwLock<Option<SharedFonts>> = RwLock::new(None);
 
 /// The faces text is set in: a database, or the scan on its thread that is finding it. A clone is another holder of the same faces, and every
 /// holder that asks gets the same `Arc<FontDb>`.
@@ -64,7 +58,6 @@ impl SharedFonts {
         Some(self.take(&mut scan))
     }
 
-
     /// How many holders there are (this one included).
     pub fn holders(&self) -> usize {
         Arc::strong_count(&self.0)
@@ -83,7 +76,6 @@ impl SharedFonts {
     }
 }
 
-static MEASURE_FONTS: RwLock<Option<SharedFonts>> = RwLock::new(None);
 impl std::fmt::Debug for SharedFonts {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self.0.ready.get() {
@@ -108,7 +100,6 @@ fn found(scan: impl FnOnce() -> FontDb) -> Arc<FontDb> {
         }
     }
 }
-
 
 /// What is shared now, if anything.
 fn current() -> Option<SharedFonts> {
@@ -197,8 +188,10 @@ pub fn renderer_fonts() -> Arc<FontDb> {
     measure_fonts().unwrap_or_else(|| Arc::new(FontDb::system_and_bundled()))
 }
 
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/engine/src/measure/probes.rs"]
+mod probes;
 
-}
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/measure/tests.rs"]
+mod tests;

@@ -7,8 +7,12 @@ use diacraft_engine::draw::text_view;
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{at, click_at, edit_window, key, type_text};
+use crate::edit::text::editing::{at, click_at, edit_window, key, type_text};
 use crate::support::{Rest, Window};
+
+// ---- the box opens on the text a compartment shows -----------------------------------------------------------------------------------------
+
+const ATTRIBUTES: &str = "+ attribute : Type";
 
 /// The page the window shows.
 pub(crate) fn page_of(w: &Window) -> u32 {
@@ -136,10 +140,6 @@ fn typing_all_the_text_of_the_attributes_away_leaves_them_empty() {
     assert_eq!(shown(&w, members[0]), "+ operation()", "the other compartment is as it was");
     assert_eq!(w.state().ui_panics(), 0);
 }
-
-// ----: the box opens on the text a compartment shows -------------------------------------------------------------------------
-
-const ATTRIBUTES: &str = "+ attribute : Type";
 
 /// Whether a shape holds a `Text` of its own (and not only shows its master's).
 pub(crate) fn has_own_text(w: &Window, id: u32) -> bool {

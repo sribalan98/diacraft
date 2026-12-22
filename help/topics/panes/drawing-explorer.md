@@ -49,6 +49,6 @@ Right-click the first row, a page, a shape, a style or a master, and choose **Sh
 
 The sheet opens in the ShapeSheet window, under the drawing area. See [The ShapeSheet window](topic:shapesheet-window).
 
-## What it does not do yet {#not-yet}
+## Limits {#not-yet}
 
 An item cannot be deleted or added from the tree. The tree has no Protect Document or Define Styles rows.

@@ -16,6 +16,8 @@ struct Page {
     png: Vec<u8>,
 }
 
+type Custom = (String, Option<CustomKind>, String);
+
 /// A text of any characters, the ones XML cannot hold and the ones it must escape more often than chance gives them.
 fn text() -> impl Strategy<Value = String> {
     let character = prop_oneof![4 => any::<char>(), 3 => proptest::char::range('\0', '\u{9f}'), 2 => prop::sample::select(vec!['&', '<', '>', '"', '\'', ']', '\u{fffe}', '\u{ffff}'])];
@@ -34,8 +36,6 @@ fn page() -> impl Strategy<Value = Page> {
     (text(), text(), (side(), side()), any::<bool>(), prop::collection::vec(any::<u8>(), 0..64))
         .prop_map(|(title, description, size, hidden, png)| Page { title, description, size, hidden, png })
 }
-
-type Custom = (String, Option<CustomKind>, String);
 
 fn custom() -> impl Strategy<Value = Custom> {
     let kind = prop::sample::select(vec![None, Some(CustomKind::Text), Some(CustomKind::Number), Some(CustomKind::Date), Some(CustomKind::YesNo)]);

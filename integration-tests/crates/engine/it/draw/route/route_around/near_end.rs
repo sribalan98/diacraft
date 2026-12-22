@@ -5,16 +5,16 @@ use diacraft_engine::Session;
 use serde_json::json;
 
 use super::{box_of, enters};
-use crate::edit::{doc, drop_shape, id_of, route};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, route};
 use crate::{blank_session, check_session, run, snapshot};
-
-type P = (f64, f64);
 
 /// The page's clearances: the default, one that reaches C from A's end, and the two the vector names.
 const CLEARANCES: [f64; 4] = [0.125, 0.127, 0.1875, 0.25];
 
 /// The bottom of C, 1.5 by 1 in with its middle at y 6.8768.
 const C_BOTTOM: f64 = 6.3768;
+
+type P = (f64, f64);
 
 /// A, B, 2 by 1 in at (2.25, 6.5) and (6.25, 6.5), with `PageShapeSplit` 0 and the page's `LineToNodeX` and `LineToNodeY` at `clearance`.
 fn pair(clearance: f64) -> (Session, u32, u32) {

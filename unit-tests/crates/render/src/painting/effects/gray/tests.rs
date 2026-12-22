@@ -2,6 +2,7 @@ use diacraft_color::Rgba;
 use kurbo::Point;
 
 use super::*;
+use crate::painting::target::GradientKind;
 
 #[test]
 fn a_paint_keeps_its_geometry_and_alpha_and_every_colour_becomes_its_luma() {

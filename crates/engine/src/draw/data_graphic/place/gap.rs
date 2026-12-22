@@ -1,3 +1,8 @@
+//! The room between a shape and an item that stands outside it: the length of `User.msvDGCalloutGap` of the page, in drawing units, and how many drawing units go to a paper inch, which a formula multiplies the row by (1 where the drawing's units are the paper's).
+
+use super::super::definition::{Horizontal, Position, Vertical};
+use super::super::saved::GAP_ROW;
+use crate::stencil::number_text;
 
 /// How every pin up of an item ends: half the item's own height under its top.
 const OWN_HALF: &str = "-Height*0.5";
@@ -5,10 +10,14 @@ const OWN_HALF: &str = "-Height*0.5";
 /// The room between a shape and an item that stands outside it: the length of `User.msvDGCalloutGap` of the page, in drawing units, and how many drawing units go to a paper inch,
 /// which a formula multiplies the row by (1 where the drawing's units are the paper's).
 #[derive(Clone, Copy, Debug)]
+pub(in crate::draw::data_graphic) struct Gap {
+    pub length: f64,
+    pub per_inch: f64,
 }
 
 /// A member of a stack: its shape `ID`, its width and height, and how far it stands to the right of its place (to the left where below 0), all in drawing units.
 #[derive(Clone, Copy, Debug)]
+pub(in crate::draw::data_graphic) struct Boxed {
     pub id: u32,
     pub width: f64,
     pub height: f64,
@@ -16,6 +25,7 @@ const OWN_HALF: &str = "-Height*0.5";
 }
 
 /// A formula and the number it gives now.
+pub(in crate::draw::data_graphic) type Written = (String, f64);
 
 /// Which way an outside place stands past the edge of its shape: -1 left or below, 1 right or above, 0 for the other five.
 fn way_across(h: Horizontal) -> f64 {
@@ -45,6 +55,7 @@ fn gap_term(way: f64, gap: &Gap) -> String {
 }
 
 /// The shares `(a, b)` of a pin across: `shape width * a + item width * b`.
+pub(in crate::draw::data_graphic) fn across(h: Horizontal) -> (f64, f64) {
     match h {
         Horizontal::FarLeft => (0.0, -0.5),
         Horizontal::LeftEdge => (0.0, 0.0),
@@ -57,6 +68,7 @@ fn gap_term(way: f64, gap: &Gap) -> String {
 }
 
 /// The shares `(a, c)` of the top of a stack: `shape height * a + stack height * c`.
+pub(in crate::draw::data_graphic) fn up(v: Vertical) -> (f64, f64) {
     match v {
         Vertical::Below => (0.0, 0.0),
         Vertical::BottomEdge => (0.0, 0.5),
@@ -66,6 +78,7 @@ fn gap_term(way: f64, gap: &Gap) -> String {
         Vertical::TopEdge => (1.0, 0.5),
         Vertical::Above => (1.0, 1.0),
     }
+}
 
 /// A share as a formula holds it: a negative one in parentheses.
 fn share(n: f64) -> String {
@@ -110,6 +123,14 @@ fn heights(stack: &[Boxed], own: u32) -> String {
 
 /// The pins of the member `stack[index]` of a stack at `position` against shape `host`, which is `(width, height)` drawing units; `gap` stands between them at an outside place. `None` where there
 /// is no such member.
+pub(in crate::draw::data_graphic) fn pins(
+    host: u32,
+    shape: (f64, f64),
+    position: Position,
+    stack: &[Boxed],
+    index: usize,
+    gap: &Gap,
+) -> Option<(Written, Written)> {
     let own = *stack.get(index)?;
     let before = stack.get(..index)?;
     let (a, c) = up(position.vertical);
@@ -133,6 +154,7 @@ fn heights(stack: &[Boxed], own: u32) -> String {
 /// The pin across of an item at its own place `h`, in the reference's form: it refers only to the cells its place needs, so that the formula tells Left, Center and Right
 /// apart. `shape` names the shape's width (`Sheet.4!Width`), `now` is `(that width, the item's width)`, `offset` how far the item stands to the right of its place, and `gap` the room at an
 /// outside place. A formula of no text is a number: Left Edge, where the item stands on the edge itself.
+pub(in crate::draw::data_graphic) fn own_across(shape: &str, now: (f64, f64), h: Horizontal, offset: f64, gap: &Gap) -> Written {
     let (wide, own) = now;
     let (text, value) = match h {
         Horizontal::FarLeft => ("Width*(-0.5)".to_owned(), -own * 0.5),
@@ -150,6 +172,7 @@ fn heights(stack: &[Boxed], own: u32) -> String {
 
 /// The pin up of an item alone at its own place `v`, in the reference's form, `lift` above its place: it refers only to the cells its place needs. `shape` names the shape's
 /// height (`Sheet.4!Height`) and `now` is `(that height, the item's height)`. A formula of no text is a number: Bottom Edge.
+pub(in crate::draw::data_graphic) fn own_up(shape: &str, now: (f64, f64), v: Vertical, lift: f64, gap: &Gap) -> Written {
     let (high, own) = now;
     let (text, value) = match v {
         Vertical::Below => ("Height*(-0.5)".to_owned(), -own * 0.5),
@@ -164,12 +187,18 @@ fn heights(stack: &[Boxed], own: u32) -> String {
     let text = if text.is_empty() { text } else { format!("{text}{}{}", gap_term(way, gap), plus(lift)) };
     (text, value + way * gap.length + lift)
 }
+
 /// The width of a Text callout whose Callout Width is 0, as a formula over the width of the shape it stands against, which `shape` names (`Sheet.4!Width`) and `now` is: that width where
 /// both places are inside the shape (Left, Center or Right across, and Bottom, Middle or Top up), and else the larger of that and `least` (drawing units). What it gives now comes with it. The
+/// reference gives Left with Above Shape; Below Shape, Top Edge and Bottom Edge are DiaCraft's by the far and edge places across.
+pub(in crate::draw::data_graphic) fn callout_width(shape: &str, now: f64, at: Position, least: f64) -> Written {
     let across = matches!(at.horizontal, Horizontal::Left | Horizontal::Center | Horizontal::Right);
     let up = matches!(at.vertical, Vertical::Bottom | Vertical::Middle | Vertical::Top);
     if across && up { (shape.to_owned(), now) } else { (format!("MAX({shape},{} in)", number_text(least)), now.max(least)) }
 }
+
+/// The pin up `y` of an item moved `lift` drawing units up (down where below 0). The move stands before the end every pin up of ours has, which tells it from one a person set.
+pub(in crate::draw::data_graphic) fn raised((formula, value): Written, lift: f64) -> Written {
     let moved = formula.strip_suffix(OWN_HALF).filter(|_| lift != 0.0).map(|head| format!("{head}{}{OWN_HALF}", plus(lift)));
     match moved {
         Some(moved) => (moved, value + lift),
@@ -179,6 +208,14 @@ fn heights(stack: &[Boxed], own: u32) -> String {
 
 /// The box of the border round a stack at `position` against shape `host`: its pins and its size, `pad` drawing units wider on every side than the items, and the page's `outside` gap between the
 /// stack and the shape at an outside place.
+pub(in crate::draw::data_graphic) fn border(
+    host: u32,
+    shape: (f64, f64),
+    position: Position,
+    stack: &[Boxed],
+    pad: f64,
+    outside: &Gap,
+) -> Option<[Written; 4]> {
     if stack.is_empty() {
         return None;
     }
@@ -208,3 +245,14 @@ fn heights(stack: &[Boxed], own: u32) -> String {
     ])
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/data_graphic/place/gap/tests.rs"]
+mod tests;
+
+#[cfg(any(test, kani))]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/data_graphic/place/gap/fixtures.rs"]
+mod fixtures;
+
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/engine/src/draw/data_graphic/place/gap/kani_proofs.rs"]
+mod kani_proofs;

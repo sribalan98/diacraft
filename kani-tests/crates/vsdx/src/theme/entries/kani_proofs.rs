@@ -27,6 +27,8 @@ an_attribute_reads_as! {
     an_empty_attribute_is_not_read: "" => None,
     an_attribute_of_eighteen_nines_is_its_number: "999999999999999999" => Some(Some(999_999_999_999_999_999)),
     an_attribute_of_nineteen_digits_is_not_read: "9223372036854775807" => None,
+}
+
 /// A byte of a number's text by its kind: a digit, a plus, a minus, a space or a letter.
 fn byte(kind: u8, digit: u8) -> u8 {
     match kind % 5 {
@@ -67,6 +69,4 @@ fn a_plain_number_is_digits_and_nothing_else() {
 /// An element with one attribute, `rad`.
 fn with_rad(text: &str) -> El {
     El { name: String::new(), attrs: vec![("rad".to_owned(), text.to_owned())], children: Vec::new() }
-}
-
 }

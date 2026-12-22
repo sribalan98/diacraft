@@ -1,87 +1,69 @@
-//! Containers: a frame that holds shapes, with a heading. The rules are in `docs/editing-commands.md` ("Containers").
+//! Containers: a frame that holds shapes, with a heading; the rules are in `docs/commands/containers.md` "Containers".
+//! A
+//! container is a shape typed `User.msvStructureType` = `Container` whose `Relationships` cell names its
+//! members, each naming it back; its settings are `User.DiaCraftContainer*` rows, and nothing keeps a second list.
 //!
-//! **The model is the ShapeSheet, and nothing else.** A container is a shape typed `User.msvStructureType` = `Container`; who it holds is its
-//! `Relationships` cell, `DEPENDSON(1, Sheet.<id>!SheetRef(), ...)`, and each member names it back under 4 ([`ties`] keeps both sides true). Its settings are
-//! `User.DiaCraftContainer*` rows ([`settings`]). Nothing here keeps a second list: `CONTAINERMEMBERCOUNT`, `CONTAINERCOUNT` and `CONTAINERSHEETREF` of `calc` read the same cells.
-//!
-//! * [`ties`] (`draw::ties`, **shared with the callouts**: one reader and one writer of the `Relationships` cell): the cell as a list of calls; a formula that is not one is refused in words and never rewritten.
-//! * [`page`]: one read of a page, with the work charged: **one budget for a command** ([`MAX_WORK`], the edit's).
-//! * [`membership`]: joining and leaving, the container a drop or a move puts a shape in.
-//! * [`items`]: the classifier lists of UML Class: their layout, joining and leaving, the step after an edit, and `list.*`.
-//! * [`fit`]: the box a container needs, Fit to Contents and the automatic resizing, the shapes on its edges; at most [`MAX_FITTED`] containers a command.
-//! * [`settings`]: Margins, Automatic Resize, Lock and the heading's side.
-//! * [`cycles`]: **membership is a tree**: no command makes a tie that closes a loop (`membership`'s `Graph::join` asks first), and a loop a file
-//!   holds is broken when the file is read, in words, with nothing else changed.
-//! * [`design`]: the fifteen decorative designs: a design container is a group whose members draw it, and a change between a design and an older
-//!   style moves the heading's words between the container and its title member.
-//!
-//! **What every move, copy and delete does.** Moving a container moves what it holds ([`followers`], used by `draw::move_each`), copying it copies what it holds
-//! ([`with_contents`]) and gives the copies ties among themselves ([`repair_copies`]), deleting it deletes what it holds, and a shape that is deleted leaves every tie it was named
-//! in ([`release`]), so that a new shape that is given its `ID` after a save and a reopening is not taken for a member. A shape that is dropped, moved or pasted inside a container
-//! joins it ([`arrive`]); a shape of a locked container cannot be moved out of it or deleted.
-//!
-//! A container on a locked layer is left as it is by the automatic steps, which pass over it and note it ([`locked_notes`]): it takes no
-//! member, loses none and is not fitted. A command that would take a member out of it (Add Container round the member, Add to Underlying Container, Attach to Container Edge) is
-//! refused in words; a disband of a container inside it does not give it the members. A container that holds a shape on a locked layer is not disbanded.
-//!
-//! **A container master**: an instance of a master of the container role has no `DiaCraftContainerStyle` row, so no command makes its outline again (every outline is made again only for a container that holds the row: `Settings::style`), and `container.style` and `container.heading` refuse it in words (`restyling`).
-//!
-//! Only the shapes of a page's own list are members: a member of a group is not, and a group is one shape. A turned or flipped container is not fitted.
+//! * `ties` reads and writes the `Relationships` cell, for the callouts too; `page` reads a page within the command's one budget ([`MAX_WORK`]).
+//! * `membership` joins and leaves, `items` lays out classifier lists, `fit` sizes at most [`MAX_FITTED`] containers a command, `settings` holds the
+//!   settings, `cycles` breaks a file's loops and `design` puts designs on and off.
+//! * A move takes the members (`callouts::followers`), a copy takes them (`with_contents`, `repair_copies`), a delete leaves every tie (`release`), a
+//!   drop or a move joins (`arrive`), and a locked layer's container is passed over ([`locked_notes`]).
 
+pub mod swimlane;
+pub mod swimlane_direction;
+pub mod swimlane_style;
+
+mod add_member_phases;
+mod add_phases;
 pub(crate) mod cycles;
 mod design;
 mod fit;
+mod holders;
 mod items;
 mod lists;
 mod membership;
 mod page;
+mod restyle;
 mod rooms;
 mod settings;
-pub mod swimlane;
-pub mod swimlane_direction;
+mod style_refusal;
 pub(crate) mod swimlane_pool;
-pub mod swimlane_style;
-
-#[cfg(test)]
-mod swimlane_tests;
-#[cfg(test)]
-mod tests;
-
-pub use design::{MAX_DESIGN_MEMBERS, title_member};
+pub(crate) mod ties;
 
 pub use crate::stencil::container::designs::{DESIGNS, Design as DesignSpec};
 pub use crate::stencil::container::{Frame, STYLES as GALLERY, Side as Heading, StyleSpec};
-
+pub use design::title_member;
 pub use fit::{Fitted, MAX_FITTED};
 pub use items::{ListDrag, ListInfo, ListKind, ListMover, ListPlace, MAX_DRAGGED, list_drag, list_info, list_kind, list_place};
-// `lay_out_classifier` is what the masters' drop calls.
-#[allow(unused_imports)]
+pub use lists::{Dir, MAX_LIST_MEMBERS, PHASE_BAND_INCHES};
 pub use page::MAX_WORK;
 pub use rooms::{MAX_ROOMS, Room, Rooms, read_rooms};
-pub use settings::{BAND_INCHES, DEFAULT_MARGIN_INCHES, MARGIN_PRESETS, MARGIN_SAME_INCHES, Resize};
+pub use settings::{MARGIN_PRESETS, MARGIN_SAME_INCHES, Resize};
 
-use self::design::{Ids, Place};
+pub(crate) use lists::MIN_INCHES;
+pub(crate) use settings::{BAND_INCHES, DEFAULT_MARGIN_INCHES};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::{Document, MAX_SHAPES_PER_PAGE, ShapeRef, ShapeType, SheetRef, TextPart};
-
+use self::design::Ids;
 use self::fit::refit;
-use self::membership::{Graph, arrive as arrive_in, underlying};
+use self::membership::{Graph, arrive as arrive_in};
 use self::page::{Page, Unique, Work};
+use self::restyle::Restyle;
 use self::settings::{Settings, heading_box, length_cell, number_cell, put as put_row, text_cell};
+use self::style_refusal::no_style;
 use super::shapes::{delete_shapes, page_stats};
-use super::ties;
 use super::worked::Worked;
 use super::{Problem, checked, page_mut, require_page, settle, shape_mut};
-use crate::stencil::container::designs::{self, Design, PADDING_UNITS, Parts, UNIT_INCHES};
-use crate::stencil::container::{
-    DEFAULT_STYLE, HEADING_ROW, MARGIN_ROW, Made, RESIZE_ROW, STYLE_ROW, STYLES, Side, container_shape, find_style, look, reference,
-};
+use crate::stencil::container::designs::{self, Design, UNIT_INCHES};
+use crate::stencil::container::{DEFAULT_STYLE, HEADING_ROW, MARGIN_ROW, RESIZE_ROW, STYLE_ROW, STYLES, Side, find_style, look, reference};
 use crate::stencil::swimlane::{NOT_A_PART, ROLE_ROW};
+use diacraft_doc::{Document, MAX_SHAPES_PER_PAGE, ShapeRef, ShapeType, SheetRef, TextPart};
+pub(crate) use holders::Holders;
+
+// `lay_out_classifier` is what the masters' drop calls.
 pub(crate) use items::{Zone, lay_out_classifier};
 pub(crate) use items::{classifier_lists_held, classifier_lists_of, follow_edit, insert_items, list_items, reorder_items};
-pub use lists::{Dir, MAX_LIST_MEMBERS, MIN_INCHES, PHASE_BAND_INCHES};
 pub(crate) use page::EditWork;
 /// A box on the page (and, for the Kani harnesses of the crate, `crate::kani_proofs`).
 pub(crate) use page::Rect;
@@ -91,6 +73,7 @@ const MAX_TITLE_CHARS: usize = 1_024;
 
 /// The units of the page [`design_sample`] makes: the boards' nominal container with 10 units round it.
 pub const SAMPLE_UNITS: (f64, f64) = (260.0, 150.0);
+
 /// A look a container can have: an older style of the gallery, or one of the designs.
 #[derive(Clone, Copy, Debug)]
 enum Look {
@@ -160,7 +143,7 @@ pub struct Info {
     pub members: Vec<u32>,
     /// The containers that hold it.
     pub inside: Vec<u32>,
-    /// The heading's words, the first [`MAX_TITLE_CHARS`] characters of them.
+    /// The heading's words, the first `MAX_TITLE_CHARS` characters of them.
     pub title: String,
     /// The shape that holds the heading's words: the title member of a design, else the container.
     pub text_shape: u32,
@@ -171,7 +154,7 @@ pub struct Info {
     /// Whether a selection of it brings the Container Format tab: not for a container that holds `User.msvSDContainerNoRibbon` TRUE, a cross-functional flowchart's frame, lane or
     /// phase among them, nor for a UML classifier.
     pub format_tab: bool,
-    /// Whether the window's container commands act on it: not on a list that holds the row, nor on a UML classifier, as before a change. The frame, a lane, a phase, a pool and every other
+    /// Whether the window's container commands act on it: not on a list that holds the row, nor on a UML classifier. The frame, a lane, a phase, a pool and every other
     /// container are acted on, though a selection of them brings no tab.
     pub window_acts: bool,
     /// Whether its Lock Container is fixed, so that `container.lock` refuses it: a cross-functional flowchart's frame.
@@ -189,6 +172,9 @@ struct Outline {
 
 /// A part Margins writes: its `ID`, its place in the page's list and the reference cell it holds its margin in; `None` for a container whose margin is DiaCraft's own row.
 type MarginWrite = (u32, usize, Option<lists::MarginCell>);
+
+/// For each shape that is no container, the containers that hold it.
+type HeldBy = Vec<(u32, Vec<u32>)>;
 
 impl Look {
     fn find(id: &str) -> Option<Look> {
@@ -210,8 +196,6 @@ impl Look {
     }
 }
 
-/// The refusal of a name that is no style, which lists both sets.
-fn no_style(name: &str) -> Problem {
 impl Look {
     /// The box of a container of this look that holds `content`, its heading on `side`; `k` drawing units to a paper inch.
     fn around(self, content: Rect, side: Side, k: f64) -> Rect {
@@ -236,6 +220,7 @@ impl Look {
 pub(crate) fn is_design_group(shape: &diacraft_doc::Shape) -> bool {
     shape.kind == ShapeType::Group && design::design_of(shape).is_some()
 }
+
 /// A refusal for a shape the page does not list at its top level.
 fn not_here(id: u32) -> Problem {
     Problem::bad(format!("page has no shape {id} in its own list: a shape inside a group is not put in a container"))
@@ -330,7 +315,7 @@ fn locked_holder(page: &Page<'_>, id: u32, leaving: &HashSet<u32>) -> Result<Opt
 
 /// Whether Lock Container of the container `container` holds the shape `id`, which it holds or which leaves it: it is on, and `id` is none of a flowchart's own shapes where
 /// `container` is a flowchart's frame. **A cross-functional frame's lock is inert for its flowchart's shapes** (the frame holds it on as the reference's
-/// master does, census, and the reference deletes the lanes and lists under it, census; owner ruling, 2026-12-06, Q-LOCKFRAME (a)). Every
+/// master does, and the reference deletes the lanes and lists under it). Every
 /// rule that asks a holder's lock about a shape asks here.
 fn lock_holds(page: &Page<'_>, container: u32, id: u32) -> Result<bool, Problem> {
     Ok(page.candidate(container)?.locked && !(is_flowchart_frame(page, container)? && of_a_flowchart(page, id)?))
@@ -394,22 +379,10 @@ pub fn add(doc: &mut Document, page: u32, req: Add<'_>) -> Result<Added, Problem
     super::text_edit::check_text(req.heading)?;
     require_page(doc, page)?;
     let (highest, count) = page_stats(doc, page).ok_or_else(|| Problem::bad(format!("there is no page {page}")))?;
-    let id = highest.max(req.above).checked_add(1).ok_or_else(|| Problem::failed("no shape ids are left on the page"))?;
-    let units = crate::stencil::Units::of_page(doc, page);
-    let mut ids = Ids::above(id);
-    let shape = match style {
-        Look::Older(style) => {
-            let made = Made { id, centre, size, style, side, band: BAND_INCHES * k, margin, resize: Resize::Expand.number(), heading: req.heading };
-            let mut shape = container_shape(&made);
-            Resize::Expand.number(),
-            req.heading,
-            &mut ids,
-        )?,
-    };
-        let mut at: HashMap<u32, usize> = HashMap::new();
-    Ok(Added { id, members, style: style.id(), inside, fitted: fitted.resized, locked: fitted.locked, highest: ids.highest() })
+    let id = add_phases::room_and_id(style, highest, count, req.above)?;
+    let parts = add_phases::make_container(doc, page, &req, id, style)?;
+    add_phases::insert_container(doc, page, parts)
 }
-
 
 /// A new drawing whose one page shows the design `id` on its own, with no words, on a page of [`SAMPLE_UNITS`] units: what a gallery tile is drawn from. It is the shape `container.add` makes, so a
 /// tile cannot show a design the command does not make.
@@ -451,7 +424,7 @@ fn places(doc: &Document, page: u32, ids: &[u32]) -> Result<Vec<usize>, Problem>
 }
 
 /// Automatic Resize (`container.auto_resize`): sets how the containers follow their members, and brings them to it now.
-pub fn set_resize(doc: &mut Document, page: u32, ids: &[u32], mode: Resize) -> Result<Fitted, Problem> {
+pub(crate) fn set_resize(doc: &mut Document, page: u32, ids: &[u32], mode: Resize) -> Result<Fitted, Problem> {
     let at = places(doc, page, ids)?;
     let before = doc.clone();
     for a in at {
@@ -463,12 +436,12 @@ pub fn set_resize(doc: &mut Document, page: u32, ids: &[u32], mode: Resize) -> R
 
 /// Margins (`container.margin`): the room round the members, in drawing units. The containers are brought to it now by their setting.
 ///
-/// **A cross-functional frame** (census) takes the length in its `User.visMargins` and gives
-/// it to **every lane** of its structure, in each lane's `User.msvSDContainerMargin`; its own `User.msvSDContainerMargin` is not written, and stays 0. A lane named alone takes the length in its
-/// own `msvSDContainerMargin` (ours: the census chose no length with a lane selected). **Any other container** takes the length in DiaCraft's own row, `User.DiaCraftContainerMargin`.
-/// **A part that has the length already is not written** (within
-/// [`MARGIN_SAME_INCHES`], the Margins menu's mark), so that the length marked changes nothing and is no undo step. **A lane on a locked layer is passed over**,
-/// and noted: the command's own check reaches only the shapes it names, and a frame reaches its lanes.
+/// **A cross-functional frame** takes the length in its
+/// `User.visMargins` and gives it to **every lane** of its structure, in each lane's `User.msvSDContainerMargin`; its own `User.msvSDContainerMargin` is
+/// not written, and stays 0. A lane named alone takes the length in its own `msvSDContainerMargin` (ours: not observed). **Any other container** takes
+/// the length in DiaCraft's own row, `User.DiaCraftContainerMargin`. **A part that has the length already is not written** (within
+/// [`MARGIN_SAME_INCHES`], the Margins menu's mark), so that the length marked changes nothing and is no undo step. **A lane on a locked layer is passed
+/// over**, and noted: the command's own check reaches only the shapes it names, and a frame reaches its lanes.
 pub fn set_margin(doc: &mut Document, page: u32, ids: &[u32], margin: f64) -> Result<Fitted, Problem> {
     let margin = checked("margin", margin)?;
     if margin < 0.0 {
@@ -525,7 +498,7 @@ fn margin_writes(doc: &Document, page: u32, ids: &[u32], margin: f64) -> Result<
 }
 
 /// Lock Container (`container.lock`): `locked` or, when `None`, the other way from the first container. A call that names a cross-functional flowchart's frame is refused whole,
-/// whatever it asks ([`lock_fixed`]).
+/// whatever it asks (`lock_fixed`).
 pub fn lock(doc: &mut Document, page: u32, ids: &[u32], locked: Option<bool>) -> Result<bool, Problem> {
     let (at, new) = {
         let p = require_containers(doc, page, ids)?;
@@ -602,18 +575,6 @@ fn restyle(doc: &mut Document, page: u32, at: usize, style: &StyleSpec, side: Si
     Ok(())
 }
 
-/// What a style or heading change needs of one container: where it is in the page's list, its `ID`, its size, the strip's thickness, the drawing units to a paper inch and its settings.
-struct Restyle {
-    at: usize,
-    id: u32,
-    size: (f64, f64),
-    band: f64,
-    scale: f64,
-    settings: Settings,
-}
-
-impl Restyle {
-    fn place(&self, page: u32, side: Side) -> Place {
 /// Why the container `id` takes no design, if it takes none: a part of a swimlane has its own layout, an instance of a master keeps its master's look and a group that is not a
 /// design's holds members of its own.
 fn no_design(page: &Page<'_>, id: u32) -> Result<Option<Problem>, Problem> {
@@ -685,11 +646,22 @@ fn member_ids(doc: &Document, page: u32, plan: &[Restyle], design: impl Fn(&Rest
     Ok(Ids::above(highest.max(above)))
 }
 
+/// Refuses a style change when a shape it would write holds `LockFormat`, in words that name the shape.
+fn refuse_locked_format(doc: &Document, page: u32, ids: &[u32]) -> Result<(), Problem> {
+    let (_, passed) = super::protect::split_own(doc, page, ids, super::protect::Lock::Format)?;
+    if passed.is_empty() {
+        return Ok(());
+    }
+    Err(super::protect::refusal(&passed, "styled"))
+}
+
 /// A container style (`container.style`): the look of one of the gallery's styles, or of a design, on the containers, keeping their size, heading text, members and settings. A side the heading was
 /// given stays; the old look's own side gives way to the new look's own. `above` is the `ID` the session's high-water mark keeps new members above.
 pub fn set_style(doc: &mut Document, page: u32, ids: &[u32], style_id: &str, above: u32) -> Result<Styled, Problem> {
     let style = Look::find(style_id).ok_or_else(|| no_style(style_id))?;
     let plan = restyling(doc, page, ids, false)?;
+    let targets: Vec<u32> = plan.iter().map(|r| r.id).collect();
+    refuse_locked_format(doc, page, &targets)?;
     if style.design().is_some() {
         let p = require_containers(doc, page, ids)?;
         for r in &plan {
@@ -732,12 +704,12 @@ pub fn set_style(doc: &mut Document, page: u32, ids: &[u32], style_id: &str, abo
 
 /// Heading Style (`container.heading`): the side the heading is on, or the next one round (`None`, Rotate Heading). The containers are brought to their setting. **The side a container's heading is on
 /// already is no change**: nothing of it is drawn again (a person's colours on a design's parts stay), and the call that changes no container is no undo step.
-pub fn set_heading(doc: &mut Document, page: u32, ids: &[u32], side: Option<Side>) -> Result<Fitted, Problem> {
+fn set_heading(doc: &mut Document, page: u32, ids: &[u32], side: Option<Side>) -> Result<Fitted, Problem> {
     set_heading_above(doc, page, ids, side, 0).map(|(fitted, _)| fitted)
 }
 
 /// [`set_heading`] with the `ID` the session's high-water mark keeps new members of a design above. → what the fit did and the highest `ID` given (`0` when none was).
-pub fn set_heading_above(doc: &mut Document, page: u32, ids: &[u32], side: Option<Side>, above: u32) -> Result<(Fitted, u32), Problem> {
+pub(crate) fn set_heading_above(doc: &mut Document, page: u32, ids: &[u32], side: Option<Side>, above: u32) -> Result<(Fitted, u32), Problem> {
     let mut plan = restyling(doc, page, ids, true)?;
     plan.retain(|r| side.is_none_or(|new| new != r.settings.heading));
     if plan.is_empty() {
@@ -875,14 +847,17 @@ pub(crate) fn tie_members(doc: &mut Document, page: u32, ties: &[(u32, u32)]) ->
 /// Add to Underlying Container (`container.add_member`): each shape joins the container beneath it, or `container` when one is named. A shape that is in another container
 /// leaves it. → the shapes that joined (one already in the container is left out), and the containers to fit.
 pub fn add_member(doc: &mut Document, page: u32, ids: &[u32], container: Option<u32>) -> Result<(Vec<Joined>, Fitted), Problem> {
-        return Ok((fresh.into_iter().map(|shape| Joined { shape, container: c }).collect(), Fitted::default()));
+    if let Some(done) = add_member_phases::classifier_member(doc, page, ids, container)? {
+        return Ok(done);
     }
     let mut joined: Vec<Joined> = Vec::new();
     // The lists a shape was put in: no fit follows (a list's members lie where they are).
     let mut listed: Vec<u32> = Vec::new();
+    let (graph, moved, passed, left) = add_member_phases::place_members(doc, page, ids, container, &mut joined, &mut listed)?;
     graph.write(doc, page)?;
     keep_plain_lists(doc, page, &listed)?;
     items::sync_items(doc, page, &moved)?;
+    add_member_phases::finish_member(doc, page, joined, &listed, left, passed)
 }
 
 /// A list a call put containers in is no list of lanes. Reads a list in no frame whose members are all containers as one, which a plain list becomes the
@@ -978,7 +953,7 @@ pub fn attach_edge(doc: &mut Document, page: u32, id: u32, container: u32, edge:
 /// The categories the shape `id` of page `page` names in `User.msvShapeCategories`, its own or its master's: what [`list_place`] takes of a shape being dragged.
 /// Empty for a shape that is not in the page's own list (a group's member joins nothing), for a row it lacks and for a number. At most [`page::MAX_CATEGORIES`] words. The shape is
 /// found by its `ID` among the page's top-level shapes: no sheet but its own is read.
-pub fn shape_categories(doc: &Document, page: u32, id: u32) -> Result<Vec<String>, Problem> {
+pub(crate) fn shape_categories(doc: &Document, page: u32, id: u32) -> Result<Vec<String>, Problem> {
     let Some(shapes) = doc.page(page).map(|p| &p.shapes) else { return Ok(Vec::new()) };
     let Some(at) = shapes.iter().position(|s| s.id == id).and_then(|n| u32::try_from(n).ok()) else { return Ok(Vec::new()) };
     let sheet = SheetRef::Shape(ShapeRef { owner: diacraft_doc::Owner::Page(page), path: vec![at] });
@@ -986,13 +961,13 @@ pub fn shape_categories(doc: &Document, page: u32, id: u32) -> Result<Vec<String
     page::categories_of(&super::Reader::new(doc), &work, &sheet, "msvShapeCategories")
 }
 
-/// Whether a selection of the container `id` brings the Container Format tab, and whether the window's container commands act on it (seed
-/// Census). → `(format_tab, window_acts)`.
+/// Whether a selection of the container `id` brings the Container Format tab, and whether the window's container commands act on it.
+/// → `(format_tab, window_acts)`.
 ///
 /// **No tab** for a container that holds `User.msvSDContainerNoRibbon` TRUE, its own or inherited: the lists of a cross-functional flowchart, and its frame, lanes, phases and separators, a BPMN
 /// pool and lane, a UML Activity's containers and a legend's containers all hold it. And none for a UML classifier, whatever its row says. A container with no such row, or with it FALSE, brings it.
 ///
-/// **The commands act** on every container but a list (typed `List`) that holds the row and a UML classifier, as before a change: the frame, the lanes and the phases hold the row and bring
+/// **The commands act** on every container but a list (typed `List`) that holds the row and a UML classifier: the frame, the lanes and the phases hold the row and bring
 /// no tab, and the commands act on them all the same.
 fn format_tab_and_acts(p: &Page<'_>, id: u32) -> Result<(bool, bool), Problem> {
     let no_ribbon = settings::no_ribbon(p, id)?;
@@ -1000,9 +975,6 @@ fn format_tab_and_acts(p: &Page<'_>, id: u32) -> Result<(bool, bool), Problem> {
     let a_list = p.typed(id) == Some("List");
     Ok((!no_ribbon && !classifier, !(a_list && (no_ribbon || classifier))))
 }
-
-/// For each shape that is no container, the containers that hold it.
-pub type HeldBy = Vec<(u32, Vec<u32>)>;
 
 /// What each of `ids` is: a container's settings and members, and for a shape that is no container the containers that hold it (what the window lights when a member is
 /// selected).
@@ -1093,7 +1065,7 @@ pub(crate) fn arrive_but(doc: &mut Document, page: u32, ids: &[u32], still: &Has
 }
 
 /// [`arrive_but`] with the zone a classifier list takes a shape by named: a paste gives the box alone. `copies` names, for a duplicate, the shape each of `ids` was copied from:
-/// a copy of an item of a classifier list joins that list right after its source, and takes no zone test (census answer).
+/// a copy of an item of a classifier list joins that list right after its source, and takes no zone test.
 pub(crate) fn arrive_with_zone(
     doc: &mut Document,
     page: u32,
@@ -1298,13 +1270,10 @@ pub(crate) fn changed(doc: &mut Document, page: u32, ids: &[u32]) -> Result<Fitt
 
 /// Whether the shape at `at` (`None` for one that is not on the page) holds members: its own or its master's `Relationships` has a call of code 1. A shape that is not at the
 /// top of the page's list does not.
-pub(crate) fn holds_members(reader: &super::Reader<'_>, at: Option<ShapeRef>) -> Result<bool, Problem> {
-    let Some(at) = at else { return Ok(false) };
-    if at.path.len() != 1 {
-        return Ok(false);
-    }
+pub(crate) fn holds_members(reader: &super::Reader<'_>, at: Option<ShapeRef>) -> bool {
+    let Some(at) = at.filter(|at| at.path.len() == 1) else { return false };
     let found = reader.resolver().resolve(&SheetRef::Shape(at), &diacraft_doc::CellAddr::direct("Relationships"));
-    Ok(ties::Ties::of_cell(found.and_then(|f| f.formula.cell)).holds_parts())
+    ties::Ties::of_cell(found.and_then(|f| f.formula.cell)).holds_parts()
 }
 
 /// `ids` and what the containers among them hold, nested ones too: what a copy or a delete of a container takes.
@@ -1314,11 +1283,11 @@ pub(crate) fn with_contents(doc: &Document, page: u32, ids: &[u32]) -> Result<Ve
     let mut any = false;
     {
         let reader = super::Reader::new(doc);
-        // Where each shape named is, in one walk of the page, where a search for each walked the page from its top for each.
+        // Where each shape named is, in one walk of the page, where a search for each would walk it from its top.
         let named = super::scan::Named::of(doc, page, ids.iter().copied())?;
         for id in ids {
             work.charge(4)?;
-            if holds_members(&reader, named.get(*id).cloned())? {
+            if holds_members(&reader, named.get(*id).cloned()) {
                 any = true;
                 break;
             }
@@ -1347,8 +1316,8 @@ fn flowchart_of(page: &Page<'_>, list: u32) -> Result<Option<(u32, Option<u32>)>
 }
 
 /// Whether the Lock Container of the container `id` is fixed, so that `container.lock` refuses it and the window offers none: the frame of a cross-functional flowchart, whose lock
-/// the reference holds on and offers no command for (observed, census), and no BPMN pool's frame (owner ruling, 2026-12-06,
-/// Q-LOCKFRAME (a)). The command, `container.info` and so the window ask here.
+/// the reference holds on and offers no command for (observed), and no BPMN pool's frame.
+/// The command, `container.info` and so the window ask here.
 fn lock_fixed(page: &Page<'_>, id: u32) -> Result<bool, Problem> {
     if lists::role(page, id)? != lists::Role::Frame {
         return Ok(false);
@@ -1360,7 +1329,7 @@ fn lock_fixed(page: &Page<'_>, id: u32) -> Result<bool, Problem> {
 /// Refuses a delete or a cut (`what`: "deleted", "cut") that would take a member of a locked container off the page: what goes is `split`'s shapes and the `connectors` that a
 /// delete takes with them. A container that goes is not asked about what it holds, so a locked container deleted with its members refuses nothing.
 ///
-/// **Every shape that goes is asked about, the held ones too** (owner ruling, 2026-12-06, Q-LOCKEDGE (a)): a shape that a container which goes holds, and
+/// **Every shape that goes is asked about, the held ones too**: a shape that a container which goes holds, and
 /// that a locked container which stays holds as well, is not taken away, whether or not a connector is glued to what goes. The whole command is refused.
 pub(crate) fn check_delete(doc: &Document, page: u32, split: &super::protect::Deletable, connectors: &[u32], what: &str) -> Result<(), Problem> {
     let p = Page::read(doc, page)?;
@@ -1476,3 +1445,11 @@ pub(crate) fn repair_copies(doc: &mut Document, page: u32, copies: &HashSet<u32>
     let broken = cycles::untangle_page(doc, page, Some(copies))?;
     Ok(if broken.is_empty() { Vec::new() } else { vec![cycles::loop_words(page, &broken)] })
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/draw/container/swimlane_tests.rs"]
+mod swimlane_tests;
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/draw/container/tests.rs"]
+mod tests;

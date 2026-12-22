@@ -1,3 +1,19 @@
+//! What a call writes: the cell writes, the units to put on the `Value` cells after, and how many values are written.
+
+use diacraft_doc::{Cell, CellAddr, CellEdit, CellWrite, SheetRef, Value, WriteOrigin};
+
+use super::{Field, Final, Kind, Stored, Write, cell_write, setatref_target};
+
+#[derive(Default)]
+pub(super) struct Queue {
+    pub(super) writes: Vec<Write>,
+    pub(super) unit_patches: Vec<(String, Option<String>)>,
+    pub(super) values: usize,
+}
+
+impl Queue {
+    /// The cells of a new row.
+    pub(super) fn made(&mut self, sheet: &SheetRef, f: &Final) {
         let (field, row) = (&f.field, f.field.row.as_str());
         let text_cell = |s: &str| Cell::constant(Value::from_text(s));
         let value = f.value.clone().unwrap_or_else(|| Stored::clear(field.kind));
@@ -26,6 +42,7 @@
 
     /// The cells of a row the shape has that differ from what it reads now. `linked` says the row is a field linking filled (`DataLinked` 1): a value typed into it takes it out of the
     /// link, so a refresh that does not overwrite keeps what was typed.
+    pub(super) fn changed(&mut self, sheet: &SheetRef, f: &Final, now: &Field, linked: bool) {
         let (field, row) = (&f.field, f.field.row.as_str());
         let mut put = |cell: &str, text: &str| {
             self.writes.push(cell_write(sheet, row, cell, CellEdit::Value(Value::from_text(text)), WriteOrigin::Drawing));
@@ -100,3 +117,6 @@
     }
 }
 
+fn flag_text(on: bool) -> &'static str {
+    if on { "1" } else { "0" }
+}

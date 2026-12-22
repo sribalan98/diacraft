@@ -1,3 +1,5 @@
+//! Lines on one axis: at `origin + n * pitch` for whole `n`, in paper inches.
+
 /// Lines on one axis: at `origin + n * pitch` for whole `n`, in paper inches.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Marks {
@@ -9,6 +11,7 @@ pub struct Marks {
 
 impl Marks {
     /// Lines `pitch` drawing inches apart through `origin` drawing inches, in paper inches; `None` for numbers that make no line.
+    pub(super) fn new(pitch: f64, origin: f64, k: f64) -> Option<Marks> {
         let ok = |n: f64| n.is_finite();
         if !(ok(pitch) && ok(origin) && ok(k) && pitch > 0.0 && k > 0.0) {
             return None;
@@ -30,3 +33,7 @@ impl Marks {
         line.is_finite().then_some(line)
     }
 }
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/snap/grid/marks/kani_proofs.rs"]
+mod kani_proofs;

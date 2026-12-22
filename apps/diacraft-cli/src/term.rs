@@ -1,29 +1,35 @@
 //! The terminal: whether the help and the messages are coloured, how wide the page is, and the streams they are written to.
 //!
-//! **Colour is for people and never for programs.** It goes into two things only: the help page (standard output) and the words that tell a person a command failed or was
-//! mistyped (standard error). Neither is read by a program: the JSON answers, the MCP stream and the exit statuses are the same bytes with every switch below, which the tests
-//! check. The rules, in the order they are asked:
+//! Colour is for people and never for programs. Only the help page (standard output) and the words that tell a person a command failed or
+//! was mistyped (standard error) carry it: the JSON answers, the MCP stream and the exit statuses are the same bytes under every switch,
+//! which the tests check. [`colours`] holds the rules. Each stream is judged on its own, so a person who sends the JSON to a file still sees
+//! the failures in colour, and the page is wrapped only when standard output is a terminal.
 //!
-//! 1. `--color always` colours and `--color never` does not, whatever the environment says.
-//! 2. With `auto` (the default): `NO_COLOR` set and not empty means plain; then `CLICOLOR_FORCE` set, not empty and not `0` means colour, even for a pipe; then `CLICOLOR=0` means
-//!    plain; then colour only when the stream is a terminal and `TERM` is neither empty nor `dumb` (a Windows console has no `TERM` and is fine without one).
-//!
-//! Each stream is judged on its own, so a person who sends the JSON to a file still sees the failures in colour. The page is wrapped to the terminal's width only when standard
-//! output is a terminal: a pipe, a file and a script always get the page as it is written, which is also what `docs/cli.md` shows.
-//!
-//! The streams are `anstream`'s: where colour is on, a Windows console is put in the mode that understands the codes (or, on an old console that has none, the codes are turned
-//! into its own calls), and where it is off every escape is stripped on the way out, so a message that held one could never reach a terminal as one.
+//! The streams are `anstream`'s: with colour on, a Windows console is put in the mode that reads the codes (an old console gets its own
+//! calls), and with colour off every escape is stripped on the way out, so a message can never reach a terminal holding one.
 
-use std::io::{self, IsTerminal, Write};
+mod palette;
+mod stream;
+mod when;
+
+pub use palette::Palette;
+pub use stream::Stream;
+pub use when::When;
+
+use std::io::{self, Write};
 
 use anstream::AutoStream;
-use anstyle::{AnsiColor, Color, Style};
-/// Whether to colour, by the rules in the module's text. `var` reads an environment variable (`None`: not set, or not text).
+use anstyle::Style;
+
 /// The widest the page is wrapped to, however wide the terminal: a line much longer than this is hard to read.
 const WIDEST: usize = 120;
 /// The narrowest it is wrapped to: below this a line cannot hold a few words, and the terminal wraps what is left.
 const NARROWEST: usize = 40;
 
+/// Whether to colour, by the first rule that matches. `--color always` colours and `--color never` does not, whatever the environment says.
+/// With `auto` (the default): `NO_COLOR` set and not empty is plain; then `CLICOLOR_FORCE` set, not empty and not `0` colours, even a pipe;
+/// then `CLICOLOR=0` is plain; then a stream colours only when it is a terminal and `TERM` is neither empty nor `dumb` (a Windows console has
+/// no `TERM` and is fine without one). `var` reads an environment variable (`None`: not set, or not text).
 pub fn colours(when: When, var: &dyn Fn(&str) -> Option<String>, is_terminal: bool) -> bool {
     match when {
         When::Always => return true,
@@ -94,4 +100,5 @@ pub fn message(colour: bool, text: &str) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/apps/diacraft-cli/src/term/tests.rs"]
 mod tests;

@@ -1,3 +1,36 @@
+//! The memory the process holds that a read of a file must leave room for, the reads in flight included (`docs/commands/file.md`).
+//! **The budget of a read is the process's, not a session's** (`diacraft_vsdx::Limits::max_memory`): the open drawings, the open stencils and a read
+//! beside them are in one process, so what is held is counted in one place, and every read is given what is left.
+//!
+//! * **A holder makes a [`Hold`]** for the bytes it keeps (the open drawing's file and model, each open stencil, a session's document and history),
+//!   and [`held`] is the total: the price the reader charged for each model and the file's bytes.
+//! * **A read takes a [`Reservation`] before it parses** ([`reserve_read`]): all that is left, in one step. Whoever keeps the model makes its own
+//!   [`Hold`] first and drops the reservation after; a read that fails, panics or is cancelled drops it where it stands. A read that finds the budget
+//!   held waits ([`reserve_read_waiting`]), or takes a slice beside it when it must not wait ([`reserve_read_brief`]).
+//! * A command runs on its session's [`Budget`] ([`Budget::enter`]): the process's, or a test's own (`Session::isolated`).
+
+mod budget;
+mod entered;
+mod handle;
+mod hold;
+mod reservation;
+
+pub use reservation::{Reservation, SLICE_BYTES};
+
+pub use hold::Hold;
+
+pub use budget::{Budget, read_limits, reserve_read, reserve_read_brief, reserve_read_waiting, waiting_reads};
+pub use entered::Entered;
+
+pub(crate) use budget::limits_beside;
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use web_time::Instant;
+
+/// How long a read that finds the budget held by a read that is running waits for it, unless the caller sets another (`set_read_wait`): the longest a parse is let to run
 /// (`diacraft_vsdx::timing`'s cases end in seconds), and more than the window's own progress card is willing to show.
 pub const READ_WAIT: Duration = Duration::from_secs(30);
 
@@ -12,6 +45,8 @@ thread_local! {
     static CURRENT: RefCell<Option<Budget>> = const { RefCell::new(None) };
 }
 
+/// A total of held bytes: the process has one (`PROCESS`), and a test makes its own so that what it counts is its own (`Budget::private`, or a
+/// `static` of the unit tests below).
 #[derive(Debug)]
 struct Ledger {
     /// Every byte that is held: what the holders of drawings and stencils hold, and what the reads that are running have reserved.
@@ -25,6 +60,8 @@ struct Ledger {
     /// What a waiting reader sleeps on, and what a reservation that is given back wakes ([`Ledger::reserve`]).
     gate: Mutex<()>,
     freed: Condvar,
+    /// Where a waiting reader reads the time for the end of its wait: the machine's clock, or a test's ([`Ledger::timed`]).
+    now: fn() -> Instant,
 }
 
 /// What a hold is in the ledger besides the total.
@@ -51,6 +88,11 @@ struct Taken {
 
 impl Ledger {
     const fn new() -> Ledger {
+        Ledger::timed(Instant::now)
+    }
+
+    /// A ledger whose waits read the time from `now`: [`Ledger::new`] gives the machine's clock, and a test gives one that it moves by hand.
+    const fn timed(now: fn() -> Instant) -> Ledger {
         Ledger {
             total: AtomicU64::new(0),
             reserved: AtomicU64::new(0),
@@ -58,6 +100,7 @@ impl Ledger {
             waiting: AtomicU64::new(0),
             gate: Mutex::new(()),
             freed: Condvar::new(),
+            now,
         }
     }
 
@@ -116,6 +159,7 @@ impl Ledger {
                 if kind == Kind::Reserved {
                     self.freed.notify_all();
                 }
+                seams::room_given_back();
             }
         }
     }
@@ -160,9 +204,11 @@ impl Ledger {
     /// The room and the reads that hold it are looked at under the gate, and the sleep gives the gate up in the same step, so that a read that ends is never missed.
     fn reserve(&self, budget: u64, wait: Duration, slice: u64) -> Taken {
         // A wait too long to add to the clock is no wait.
+        let deadline = (self.now)().checked_add(wait);
         let mut gate = self.locked();
         let mut counted = false;
         while self.holding() > 0 {
+            let Some(remaining) = deadline.and_then(|d| d.checked_duration_since((self.now)())).filter(|d| !d.is_zero()) else { break };
             if !counted {
                 self.waiting.fetch_add(1, Ordering::AcqRel);
                 counted = true;
@@ -187,6 +233,7 @@ impl Ledger {
     }
 }
 
+/// How long a read waits for the read that holds the budget: [`READ_WAIT`] unless it was set (`seams::set_read_wait`).
 #[must_use]
 pub fn read_wait() -> Duration {
     Duration::from_millis(READ_WAIT_MS.load(Ordering::Relaxed))
@@ -198,6 +245,11 @@ fn update(counter: &AtomicU64, change: impl Fn(u64) -> u64) {
     while let Err(now) = counter.compare_exchange_weak(seen, change(seen), Ordering::AcqRel, Ordering::Acquire) {
         seen = now;
     }
+}
+
+/// The budget the free functions of this module are on: the one entered in this thread ([`Budget::enter`]), else the process's. A session enters its
+/// own while a command runs, so the helpers deep in a command (a paste that reads a fragment, the check of a save) charge the budget of the session
+/// that runs them, and take no signature for it.
 #[must_use]
 pub fn current() -> Budget {
     CURRENT.try_with(|current| current.borrow().clone()).ok().flatten().unwrap_or_else(Budget::process)
@@ -212,6 +264,12 @@ pub fn held() -> u64 {
     current().held()
 }
 
+/// What the reads that are running have reserved ([`reserve_read`]) and the holds of drawings and stencils do not include: nothing when no file is
+/// being read. A read is given the budget less [`held`] **and** this. A read takes its reservation after its file is loaded, and not before, so a
+/// disk that does not answer holds nothing of the budget while it is waited for (a hung read thread would otherwise refuse every file after it).
+#[must_use]
+pub fn reserved() -> u64 {
+    current().reserved()
 }
 
 /// The figure of a hold, locked. Nothing that runs with the lock held can panic, and a lock that was poisoned all the same still holds the figure.
@@ -219,3 +277,15 @@ fn locked(bytes: &Mutex<u64>) -> MutexGuard<'_, u64> {
     bytes.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+#[cfg(not(any(test, feature = "test-support")))]
+mod seams {
+    pub(super) fn room_given_back() {}
+}
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/engine/src/io/disk/memory/seams.rs"]
+pub mod seams;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/disk/memory/tests.rs"]
+mod tests;

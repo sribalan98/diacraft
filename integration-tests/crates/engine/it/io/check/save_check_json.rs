@@ -1,7 +1,6 @@
 //! The save result's `checked` field as a program reads it (the CLI, the MCP server and the control channel get the engine's result as it is): plain JSON, no type of the engine's.
 //!
-//! These are the tests that fail on the commit before the check was made: a save result had no `checked` field, so each reads `null` where it wants an object. (`save_check.rs` has the types and the
-//! planted losses.)
+//! Each reads `null` where it wants an object on a save result without a `checked` field. (`save_check.rs` has the types and the planted losses.)
 
 use std::sync::Arc;
 
@@ -9,8 +8,8 @@ use diacraft_doc::{Cell, CellName, Document, Value as DocValue};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, pinned};
 use crate::run;
+use crate::support::native_common::{Dir, pinned};
 
 fn drawing(shapes: &str) -> Vec<u8> {
     VsdxBuilder::new().page(PageSpec::new(1, "Page-1").sheet(r#"<Cell N="PageWidth" V="8.5"/><Cell N="PageHeight" V="11"/>"#).shapes(shapes)).build()
@@ -51,7 +50,7 @@ fn the_result_of_a_save_across_names_the_formulas_lost_as_a_field() {
         let member = Arc::make_mut(group.children.get_mut(0).unwrap());
         Arc::make_mut(&mut member.sheet).cells.insert(CellName::new("PinX"), Cell::constant(DocValue::from_text("1")));
     };
-    let saved = diacraft_engine::check::with_tamper(plant, || saved_as(&drawing(shapes), false, "b.odg"));
+    let saved = diacraft_engine::check::seams::with_tamper(plant, || saved_as(&drawing(shapes), false, "b.odg"));
     assert_eq!(saved["checked"]["done"], true, "{saved}");
     let classes = saved["checked"]["classes"].as_array().unwrap_or_else(|| panic!("{saved}"));
     assert!(classes.contains(&json!({ "class": "formulas", "words": "1 formula is lost", "count": 1 })), "{saved}");

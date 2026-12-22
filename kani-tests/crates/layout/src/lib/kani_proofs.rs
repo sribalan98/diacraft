@@ -1,8 +1,9 @@
 //! Kani proof harnesses for the integer code of the graph layout: the budget of work every pass charges before it runs (`model::charged`, the
-//! arithmetic of `Work::charge`, taken out of it with no change of behaviour) and the lists the graph is kept in (`forest::csr`). Run with `cargo xtask kani` (`docs/development.md`, Proofs).
+//! arithmetic of `Work::charge`, taken out of it with no change of behaviour) and the lists the graph is kept in (`forest::csr`).
+//! Run with `cargo xtask kani` (`docs/proofs.md`, "Run them").
 //!
 //! **Not proved here:** the placing of the shapes (`layered`, `tree`, `round`, `pack`: many symbolic floats, sorts of lists and walks of the graph, the traps of
-//! `docs/development.md`, Proofs); the engine's `relayout::spacing::spread` (the sort of the intervals by their first edge beside six to eight floats) and its count of
+//! `docs/proofs.md`, "Traps"); the engine's `relayout::spacing::spread` (the sort of the intervals by their first edge beside six to eight floats) and its count of
 //! the connection points the connectors hold (`connectors::Held`, two hash maps: the futex trap). Their unit tests hold them.
 
 use crate::MAX_WORK;
@@ -14,7 +15,7 @@ use crate::model::charged;
 /// `model::charged` (`Work::charge`'s arithmetic, the budget of work a layout charges before each pass) for **three** charges in a row of any steps, each taken
 /// as `charge` takes it: a charge is taken exactly when the steps so far and it are within [`MAX_WORK`], and then counted to the step; a refused one leaves the count as it was;
 /// so the work charged never passes the budget and never wraps. (`Work::charge` itself ran past 300 s: its refusal is made with `format!`, the trap of
-/// `docs/development.md`, Proofs.)
+/// `docs/proofs.md`, "Traps".)
 #[kani::proof]
 fn a_layouts_work_is_charged_before_each_pass_and_never_passes_its_budget() {
     let mut used: u64 = 0;

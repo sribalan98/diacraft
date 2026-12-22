@@ -1,26 +1,20 @@
-//! The layers the model's pages have, declared in the layer set of `styles.xml` (the layer row of "Pages,
-//! layers, package"): the writer writes the union by name of all the pages' `Layer` rows as the document's layer set, **keeping the layers the package already declares, in their order,
-//! and adding the new names at the end**. A layer's `draw:display` is said by `Visible` and `Print` (`always`, `screen`, `printer`, `none`) and `draw:protected` by `Lock`.
+//! The layers of the model's pages, declared in the layer set of `styles.xml` ("Pages, layers,
+//! package").
 //!
-//! * **A layer the set already declares is left as it is**, bytes and all, unless the page's row says another `Visible`, `Print` or `Lock` than the declaration does: then its
-//!   `draw:display` or `draw:protected` is written from the row (regenerated, never a layer added twice). **The row that changed decides** (
-//!   `write::layers::deciding`): of the pages' rows of the layer, the last that differs from the declaration; a layer the set does not declare takes the first page's row, and so
-//!   does every layer of a drawing that has no `.odg` file, whose package declares none of its layers (no row is a changed one). The five layers of LibreOffice (`layout`,
-//!   `background`, `backgroundobjects`, `controls`, `measurelines`) are no rows and are never added from one.
-//! * **A drawing that has no layer row changes nothing**: the part is returned as it came, so a package whose styles hold no layer set is not given one, and a part
-//!   that already declares every layer the rows name is not written again. A package that has no layer set but a page with rows is given a set holding those layers.
-//! * **What the format cannot say stays in DiaCraft's document file**: `Active`, `Snap`, `Glue`, `Color` and `ColorTrans`, and the rows of a page whose layers differ from the union
-//!   (tier 2). A shape is written on the first of its layers when the set declares it at the row the model has (`write::layers`).
+//! [`declare`] writes the union by name of the pages' `Layer` rows: the layers the set declares keep their bytes and order, and new names go at the
+//! end. A declared layer is written again only where a row says another `Visible`, `Print` or `Lock` than the declaration, and the row that decides
+//! is [`chosen`]'s. LibreOffice's five layers are never added from a row, and a drawing with no layer row leaves the part as it came. What the format
+//! cannot say (`Active`, `Snap`, `Glue`, `Color`, `ColorTrans`, a page whose layers differ from the union) stays in DiaCraft's document file.
 //!
-//! Every row is a step charged before it is looked at, and the part is parsed and written again only when something is to be declared.
+//! Every row is a step charged before it is looked at; the part is parsed and written again only when something is to be declared.
 
 use diacraft_container::xml::{El, Node};
 use diacraft_doc::{Document, SectionKey};
 
 use super::containers::Dressed;
 use crate::limits::Limits;
-use crate::read::layers::PRODUCER_LAYERS;
-use crate::write::layers::{Flags, deciding, flags_of};
+use crate::read::{document::layers::PRODUCER_LAYERS, values};
+use crate::write::elements::layers::{Flags, deciding, flags_of};
 use crate::write::{WriteError, WriteWork};
 
 /// A layer of the model that the layer set is to declare: its name, and the first row of it on each page that has it, in the pages' order (`Visible`, `Print`, `Lock`).
@@ -72,8 +66,8 @@ fn wanted(doc: &Document, work: &mut WriteWork) -> Result<Vec<Wanted>, WriteErro
 /// missing `draw:display` is `always`, and `draw:protected` is a boolean, false when it is missing or is none).
 fn declared_flags(el: &El) -> Flags {
     let display = attr_at(el, "display").and_then(|i| el.attrs.get(i)).map_or("always", |(_, v)| v.as_str());
-    let protected = attr_at(el, "protected").and_then(|i| el.attrs.get(i)).and_then(|(_, v)| crate::read::units::boolean(v)).unwrap_or(false);
-    let (visible, print) = crate::read::layers::display_flags(display);
+    let protected = attr_at(el, "protected").and_then(|i| el.attrs.get(i)).and_then(|(_, v)| values::units::boolean(v)).unwrap_or(false);
+    let (visible, print) = crate::read::document::layers::display_flags(display);
     (visible, print, protected)
 }
 
@@ -86,7 +80,7 @@ fn chosen(w: &Wanted, was: Option<Flags>) -> Chosen {
 
 /// The flags of the row of `rows` (the first row of a layer on each page) that [`chosen`] takes: the last that differs from `was`, else the first; a visible, printed and unlocked
 /// layer for no row.
-pub(crate) fn chosen_flags(rows: &[Flags], was: Option<Flags>) -> Flags {
+fn chosen_flags(rows: &[Flags], was: Option<Flags>) -> Flags {
     let changed = was.and_then(|was| deciding(&rows.iter().map(|now| (*now, was)).collect::<Vec<_>>()));
     rows.get(changed.unwrap_or(0)).copied().unwrap_or((true, true, false))
 }
@@ -114,18 +108,6 @@ fn says(display: &str) -> Option<(bool, bool)> {
 
 fn attr_at(el: &El, name: &str) -> Option<usize> {
     el.attrs.iter().position(|(k, _)| local(k) == name)
-}
-
-/// Puts `value` in the attribute `name` of `el`: where it stands, else as `draw:<name>`.
-fn set_attr(el: &mut El, name: &str, value: &str) {
-    match attr_at(el, name) {
-        Some(at) => {
-            if let Some(slot) = el.attrs.get_mut(at) {
-                slot.1 = value.to_owned();
-            }
-        }
-        None => el.attrs.push((format!("draw:{name}"), value.to_owned())),
-    }
 }
 
 /// A new `draw:layer` named `name`. `draw:display` is written when it is not the default, and `draw:protected` when it is true.
@@ -184,19 +166,23 @@ pub(super) fn declare(dressed: Dressed, doc: &Document, limits: &Limits, work: &
         };
         let Some(Node::El(el)) = set.children.get_mut(declared) else { continue };
         let w = chosen(wanted, Some(declared_flags(el)));
-        let display = attr_at(el, "display").and_then(|i| el.attrs.get(i)).map_or("always", |(_, v)| v.as_str());
+        let display_at = attr_at(el, "display");
+        let display = display_at.and_then(|i| el.attrs.get(i)).map_or("always", |(_, v)| v.as_str());
         if says(display).is_some_and(|(visible, print)| (visible, print) != (w.visible, w.print)) {
-            set_attr(el, "display", display_of(w.visible, w.print));
+            let name = display_at.and_then(|i| el.attrs.get(i)).map_or_else(|| "draw:display".to_owned(), |(name, _)| name.clone());
+            el.set_attr(&name, display_of(w.visible, w.print));
             changed = true;
         }
-        let protected = attr_at(el, "protected").and_then(|i| el.attrs.get(i)).map(|(_, v)| v.as_str());
+        let protected_at = attr_at(el, "protected");
+        let protected = protected_at.and_then(|i| el.attrs.get(i)).map(|(_, v)| v.as_str());
         let says_protected = match protected {
             None | Some("false") => Some(false),
             Some("true") => Some(true),
             Some(_) => None,
         };
         if says_protected.is_some_and(|p| p != w.protected) {
-            set_attr(el, "protected", if w.protected { "true" } else { "false" });
+            let name = protected_at.and_then(|i| el.attrs.get(i)).map_or_else(|| "draw:protected".to_owned(), |(name, _)| name.clone());
+            el.set_attr(&name, if w.protected { "true" } else { "false" });
             changed = true;
         }
     }
@@ -211,7 +197,9 @@ pub(super) fn declare(dressed: Dressed, doc: &Document, limits: &Limits, work: &
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/model/layer_set/tests.rs"]
+mod tests;
 
-}
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/odg/src/write/model/layer_set/kani_proofs.rs"]
+mod kani_proofs;

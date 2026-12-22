@@ -1,5 +1,9 @@
 //! Linking by matching values, as one edit of the drawing: Link Data (`data.autolink`) and the link of Quick Import (`data.import` with `quick_link`).
 
+mod quick;
+
+pub(crate) use quick::Quick;
+
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -49,9 +53,6 @@ pub(crate) fn autolink(
     let linked = link(doc, page, set_id, &matched.pairs)?;
     let decorated = graphics_after_link(doc, page, set_id, &linked, above, Linked::ByHand)?;
     Ok(Auto { matched, linked, decorated, new_rules })
-}
-    pub fn linked_any(&self) -> bool {
-    pub fn highest(&self) -> Option<u32> {
 }
 
 /// The first column of the data set, from the left, in which at least one value is the text of a shape that Link Data looks at (a project rule until the reference's own is

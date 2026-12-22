@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft OPC: a bounded, safe reader for the zip-based Open Packaging Conventions package every .vsdx is"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -15,9 +16,9 @@ workspace = true
 test-support = []
 
 # Standalone (layer 0): one workspace crate of our own and no other, the container crate that an intra-layer chain orders before this one
-# (`["container", "opc"]` in xtask/src/layers.rs). Every dependency builds for wasm32.
+# (`["container", "opc"]` in xtask/src/code/layers.rs). Every dependency builds for wasm32.
 [dependencies]
-# The ZIP archive (read in its `zipdir.rs` and `zipread.rs`, with no ZIP library; written in its `zipwrite.rs`) and the bounded XML tree.
+# The ZIP archive (read in its `zip/dir.rs` and `zip/read.rs`, with no ZIP library; written in its `zip/write.rs`) and the bounded XML tree.
 # What is left here is OPC: part names, the content types stream and relationships.
 diacraft-container = { workspace = true }
 # The days of a month, for the date checks a property part is given (`dates`): all calendar work goes through jiff (AGENTS.md).
@@ -26,8 +27,13 @@ jiff = { workspace = true }
 [dev-dependencies]
 # This crate's own tests read the counts of its work, so they turn its `test-support` feature on, whichever package is tested.
 diacraft-opc = { workspace = true, features = ["test-support"] }
+diacraft-testkit-base = { workspace = true }
 proptest = { workspace = true }
-# The tests' own ZIP writer (`tests/it/zipbuild.rs`) deflates and checksums the hostile archives it builds by hand: the versions the
+# The tests' own ZIP writer (`integration-tests/crates/opc/it/zipbuild.rs`) deflates and checksums the hostile archives it builds by hand: the versions the
 # container crate uses.
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 crc32fast = "1.5.6"
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/opc/it/main.rs"

@@ -39,6 +39,6 @@ A shape is left as it is, and the status bar says why, when:
 
 When none of the shapes can change, nothing happens and the status bar says why. A drawing or a page can also be locked against replacing shapes: then Change Shape is greyed or refused.
 
-## Not available yet {#later}
+## Limits {#later}
 
 The list shows every master that fits, not only the ones related to the shapes selected. A group master's shapes are the new master's: what you edited inside the old group is not kept.

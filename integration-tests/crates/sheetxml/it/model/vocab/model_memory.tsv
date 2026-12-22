@@ -1,0 +1,30 @@
+name	reason
+document	one in a part
+props	one in a document
+comment-list	one in a document
+validation	one in a document
+data-recordsets	one in a document
+data-connections	one in the data sets
+data-connection	at most one in a data set, and 64 beside them
+data-sort	at most 64 in a document
+data-set	at most 64 in a document
+data-source	one in a data set
+data-kept	at most 256 in a data source
+data-columns	one in a data set
+data-column	at most 256 in a data set
+data-rule	at most 8 in a data set
+same	a reference: charged by the bytes of the name and a pointer, and the model of the unit is the first one's
+solution	one in a document
+shape-data-sets	one in a document
+s	a field of text, charged by its length
+vsdx	one in a slot
+manifest	one in a part
+vsdx-held	one in a document
+props-rest	one in the VSDX records
+windows	one in the VSDX records
+meta	one in the ODF data of a document
+settings	one in the ODF data of a document
+master-page-attrs	one in the ODF data of a page
+layout-props	one in the ODF data of a page
+drawing-page-style	one in the ODF data of a page
+unmapped	one in the ODF data of a style

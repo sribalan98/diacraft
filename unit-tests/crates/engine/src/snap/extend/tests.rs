@@ -9,7 +9,6 @@ use super::segment::{GoesOn, Segment, segments};
 use super::*;
 use crate::draw::Reader;
 use crate::snap::geometry::Budget;
-use crate::snap::settings::OPTIONS;
 
 fn close(a: Point, b: (f64, f64)) -> bool {
     (a - Point::new(b.0, b.1)).hypot() < 1.0e-6
@@ -39,7 +38,6 @@ fn read(shape: ShapeBuilder) -> Vec<Segment> {
     let (found, cut) = segments(&Reader::new(&doc), &ShapeRef { owner: Owner::Page(1), path: vec![0] }, 1.0, &mut Budget::new());
     assert!(!cut);
     found
-}
 }
 
 #[test]

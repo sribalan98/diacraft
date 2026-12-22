@@ -1,5 +1,5 @@
 //! The page background and border designs (`page.designs`, `page.design_background`, `page.design_border`, `page.design_title`; in
-//! `docs/editing-commands.md`), through `Session::execute` as the control channel, the CLI and MCP call them. The names, the inks and the proportions are those of DiaCraft's own design boards
+//! `docs/commands/themes.md`), through `Session::execute` as the control channel, the CLI and MCP call them. The names, the inks and the proportions are those of DiaCraft's own design boards
 //! (`docs/design/decorative-sets/0.2.6/page-decoration-implementation.md`); the pictures are not part of the program.
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, Shape, SheetRef, TextPart};
@@ -7,7 +7,7 @@ use diacraft_engine::Session;
 use diacraft_render::page_paper_size;
 use serde_json::json;
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{bad_params_msg, blank_session, run, snapshot};
 
 const BACKGROUNDS: [&str; 25] = [
@@ -452,7 +452,7 @@ fn the_title_can_be_edited_and_survives_a_change_of_design() {
 #[test]
 fn applying_a_design_keeps_the_shapes_a_person_drew_on_the_background_page_and_on_the_page() {
     let mut s = blank_session();
-    let drawn = crate::edit::drop_shape(&mut s, "rectangle", 3.0, 3.0);
+    let drawn = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 3.0, 3.0);
     let back = apply(&mut s, "page.design_background", "mica-fold", 1);
     let own =
         u32::try_from(run(&mut s, "shape.drop", json!({"master": "ellipse", "page": back, "x": 2.0, "y": 2.0}))["id"].as_u64().unwrap()).unwrap();
@@ -580,7 +580,7 @@ fn a_design_comes_back_from_a_diacraft_drawing_and_from_a_vsdx_one() {
     }
 }
 
-/// A drawing with a design is saved as an `.odg` or `.otg` (`docs/editing-commands.md`): the design stays on its background page, and the file opens with it.
+/// A drawing with a design is saved as an `.odg` or `.otg` (`docs/commands/page.md`): the design stays on its background page, and the file opens with it.
 #[test]
 fn a_drawing_with_a_design_is_saved_as_an_odg_or_otg_and_opens_with_it() {
     let dir = Dir::new();
@@ -774,4 +774,53 @@ fn a_design_page_under_another_takes_its_size_from_the_page_at_the_top_of_the_ch
     assert_eq!((size(&mut s, over), size(&mut s, under)), ((5.0, 5.0), (5.0, 5.0)), "both design pages follow in the same step");
     run(&mut s, "edit.undo", json!({}));
     assert_eq!((size(&mut s, over), size(&mut s, under)), ((20.0, 20.0), (20.0, 20.0)));
+}
+
+/// Locks a layer `Frozen` of the design page `back` and puts `ids` on it, on a group's members too unless `preserve_members`.
+fn freeze_design(s: &mut Session, back: u32, ids: &[u32], preserve_members: bool) {
+    run(s, "layer.add", json!({"name": "Frozen", "page": back}));
+    run(s, "layer.assign", json!({"ids": ids, "layers": ["Frozen"], "preserve_members": preserve_members, "page": back}));
+    run(s, "layer.set", json!({"layer": "Frozen", "lock": true, "page": back}));
+}
+
+/// Page 1 with a background design and a border design. → the design page and the shapes at its top, the background's first.
+fn designed_page(s: &mut Session) -> (u32, Vec<u32>) {
+    run(s, "page.design_background", json!({"design": slug(BACKGROUNDS[0]), "page": 1}));
+    run(s, "page.design_border", json!({"design": slug(BORDERS[0]), "page": 1}));
+    let back = background_of(s, 1).unwrap();
+    (back, doc(s).page(back).unwrap().shapes.iter().map(|shape| shape.id).collect())
+}
+
+/// A design command refuses whole, naming the shape, when a shape it would write is on a locked layer, whether the layer was given to the design's group alone or to its
+/// members too.
+#[test]
+fn a_design_command_leaves_a_design_shape_on_a_locked_layer_as_it_is() {
+    for preserve_members in [true, false] {
+        let mut s = blank_session();
+        let (back, top) = designed_page(&mut s);
+        freeze_design(&mut s, back, &top, preserve_members);
+        let before = snapshot(&s);
+        for (command, params) in [
+            ("page.design_background", json!({"design": slug(BACKGROUNDS[1]), "page": 1})),
+            ("page.design_background", json!({"design": "none", "page": 1})),
+            ("page.design_background_color", json!({"color": "#336699", "page": 1})),
+            ("page.design_border", json!({"design": slug(BORDERS[1]), "page": 1})),
+            ("page.design_border", json!({"design": "none", "page": 1})),
+            ("page.design_title", json!({"text": "Changed", "page": 1})),
+        ] {
+            let said = s.execute(command, &params).err().map(|e| e.to_string()).unwrap_or_default();
+            assert!(said.contains("shape ") && said.contains("locked"), "{command} {params} (members kept: {preserve_members}): {said}");
+            assert_eq!(snapshot(&s).document, before.document, "{command} {params}");
+        }
+    }
+}
+
+/// A design on a locked layer does not stop a change that writes none of its shapes: the background's group is on the layer, and the border is another group.
+#[test]
+fn a_design_on_a_locked_layer_does_not_stop_a_change_that_writes_none_of_its_shapes() {
+    let mut s = blank_session();
+    let (back, top) = designed_page(&mut s);
+    freeze_design(&mut s, back, &top[..1], true);
+    run(&mut s, "page.design_border", json!({"design": slug(BORDERS[1]), "page": 1}));
+    run(&mut s, "page.design_title", json!({"text": "Changed", "page": 1}));
 }

@@ -13,7 +13,10 @@ const FIVE: [&str; 5] = ["ThemeIndex", "ColorSchemeIndex", "EffectSchemeIndex", 
 
 const ROOT: [(&str, &str); 5] = [("FillForegnd", "1"), ("FillBkgnd", "0"), ("LineColor", "0"), ("ShdwForegnd", "0"), ("LineCap", "0")];
 
+const STOP_CELLS: [&str; 3] = ["GradientStopColor", "GradientStopColorTrans", "GradientStopPosition"];
+
 /// A colour as the spec prints it.
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn c(hex: &str) -> E {
     let n = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
     E::Col((n >> 16) as u8, (n >> 8) as u8, n as u8)
@@ -85,8 +88,6 @@ fn first_row_only(section: &'static str) -> impl FnOnce(StyleBuilder) -> StyleBu
             .row_cell(section, None, RowKey::Ix(0), "GradientStopPosition", "0.5")
     }
 }
-
-const STOP_CELLS: [&str; 3] = ["GradientStopColor", "GradientStopColorTrans", "GradientStopPosition"];
 
 #[test]
 fn a_stop_row_past_the_first_with_no_theme_takes_its_default_where_the_root_holds_only_row_0() {

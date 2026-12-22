@@ -1,19 +1,19 @@
-//! Through the engine (PL5's second leg): an `.odg` is opened, Save As `.diacraft`, a new session opens that file, Save As `.odg`, and the content check judges the file that
+//! Through the engine: an `.odg` is opened, Save As `.diacraft`, a new session opens that file, Save As `.odg`, and the content check judges the file that
 //! came back against the file that was opened, in the two parts that say what the drawing is (`content.xml` and `styles.xml`). A second visit of what came back is the same bytes (clock
-//! pinned). The crate-level tests of the same classes are `crates/odg/tests/it/visit_shapes.rs`.
+//! pinned). The crate-level tests of the same classes are `integration-tests/crates/odg/it/write/model/shapes_as_read/visit_shapes.rs`.
 
 use serde_json::json;
 
-use crate::native_common::{Dir, opened, pinned};
-use crate::odg_build::{GR1, GR2, P1, part_of};
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
+use crate::support::odg_build::{GR1, GR2, P1, part_of};
 
 /// The parts a visit is judged by.
 const DRAWING_PARTS: [&str; 2] = ["content.xml", "styles.xml"];
 
-/// A drawing as ODF 1.4, the version the model writer writes (the version is no class of this task), whose automatic styles are `auto` beside the ones the builder gives it and
 const POINT: &str = r#"<draw:glue-point draw:id="5" svg:x="10%" svg:y="-20%" draw:escape-direction="horizontal"/>"#;
 
+/// A drawing as ODF 1.4, the version the model writer writes (the version is no class of the visit), whose automatic styles are `auto` beside the ones the builder gives it and
 /// whose page holds `shapes`.
 fn source(auto: &str, shapes: &str) -> Vec<u8> {
     source_with("", auto, shapes)
@@ -21,7 +21,7 @@ fn source(auto: &str, shapes: &str) -> Vec<u8> {
 
 /// [`source`] with the common styles `common` (`office:styles`).
 fn source_with(common: &str, auto: &str, shapes: &str) -> Vec<u8> {
-    let mut drawing = crate::odg_build::Drawing::new().page(shapes);
+    let mut drawing = crate::support::odg_build::Drawing::new().page(shapes);
     drawing.auto = format!("{GR1}{GR2}{P1}{auto}");
     drawing.common = common.to_owned();
     let (content, styles) = (
@@ -33,7 +33,7 @@ fn source_with(common: &str, auto: &str, shapes: &str) -> Vec<u8> {
         ("styles.xml".to_owned(), styles.into_bytes()),
         ("meta.xml".to_owned(), drawing.meta_xml().into_bytes()),
     ];
-    crate::odg_build::package(crate::odg_build::DRAWING, files)
+    crate::support::odg_build::package(crate::support::odg_build::DRAWING, files)
 }
 
 /// What the content check says of the drawing that went through `.diacraft` and came back, in the drawing's two parts, and the file that came back.
@@ -69,8 +69,6 @@ fn plain(attrs: &str, x: u32) -> String {
 fn members() -> String {
     format!("{}{}", plain("", 2), plain("", 9))
 }
-
-const POINT: &str = r#"<draw:glue-point draw:id="5" svg:x="10%" svg:y="-20%" draw:escape-direction="horizontal"/>"#;
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ class 1
 

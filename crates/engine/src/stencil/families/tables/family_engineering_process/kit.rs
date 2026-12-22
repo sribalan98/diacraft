@@ -1,14 +1,10 @@
-//! **The drawing words of the mechanical and process engineering figures**: a figure is written as a short text of path words, read when the master is built, and turned into
-//! the `Geometry` sections of B02's figure builder (`family_general::figure`). Every place is a share of the box (x from the left, y from the bottom), so that a resize reshapes the figure; a
-//! one-dimensional master's places are shares of its own frame (x along the line, y across it). These are DiaCraft's own drawings: nothing is traced from another program's figure.
+//! The drawing words of the mechanical and process engineering figures: a figure is a short text of path words, read when the master is built and
+//! turned into the `Geometry` sections of the General family's figure builder (`family_general::figure`).
 //!
-//! * Our rule: a figure is paths apart at `;`. A path is a list of words: `M x y` moves, `L x y` draws a line, `A x y vx vy` draws a circular arc (in the drawing's units) to `(x, y)`
-//!   through `(vx, vy)`, `Z` closes the path; `R x0 y0 x1 y1` is a rectangle, `G x y x y ..` a closed polygon, `C cx cy r` a circle whose radius is `r` of the width, `O cx cy rx ry` an ellipse
-//!   (half axes in shares of the width and the height), `E cx cy r` a circle whose radius is `r` of the height. A closed path is filled and stroked; `~` before it strokes it only; an
-//!   open path is stroked only; `^R ..` is a box that draws nothing (a text-only figure's box). `{formula}` before a path hides it while the formula is true (`NoShow`), which is how a menu item that writes a cell changes the figure.
-//! * Our rule: a solid mark is drawn in the line's colour: `D cx cy r` is a disc (a circle, radius `r` of the width, with rings inside it) and `S x y x y ..` a solid polygon
-//!   (the polygon with smaller copies of itself about its middle), stroked only, so that a shape's one fill (white by default) never paints them over.
-//! * The reader never fails: a word it does not know, or a number it cannot read, ends that path where it stands (and [`strict`] says which, for the family's tests).
+//! Every place is a share of the box (x from the left, y from the bottom), so a resize reshapes the figure; a one-dimensional master's places are
+//! shares of its own frame (x along the line, y across it). The figures are DiaCraft's own drawings. The words are,
+//! and [`paths`] reads them; the reader never fails: a word it does not know, or a number it cannot read, ends that path
+//! where it stands, and `strict` (unit tests) says which.
 
 use crate::stencil::family_general::figure::{E, Path, Seg, h, w};
 
@@ -40,7 +36,10 @@ fn merged(paths: Vec<Path>) -> Vec<Path> {
     out
 }
 
-/// The figure's paths as texts, a solid mark written out as the stroked paths that draw it.
+/// The figure's paths as texts, a solid mark written out as the stroked paths that draw it. A solid mark is drawn in the
+/// line's colour: `D cx cy r` is a disc (a circle, radius `r` of the width, with rings inside it) and `S x y x y ..` a solid polygon (the polygon
+/// with smaller copies of itself about its middle), stroked only, so that a shape's one fill (white by default) never paints them over.
+#[expect(clippy::cast_precision_loss, reason = "a solid mark in the family's style texts has at most five points, exact in f64")]
 fn expanded(text: &str, aspect: f64) -> Vec<String> {
     // A circle as two arcs, which a stroked section can hold beside other runs: its radius `r` of the width is `r` times the aspect of the height.
     let ring = |condition: &str, cx: f64, cy: f64, r: f64| {
@@ -99,8 +98,6 @@ pub(in crate::stencil) fn cells_read(text: &str) -> Vec<&str> {
     names
 }
 
-/// Reads the whole figure, saying the first fault: the family's tests hold every master's figure to it.
-#[cfg(test)]
 /// A share of the width or the height as an expression.
 fn x(v: f64) -> E {
     w(v)
@@ -112,7 +109,14 @@ fn y(v: f64) -> E {
 
 /// One path.
 fn read(text: &str) -> Result<Path, String> {
-    let mut text = text.trim();
+    let (text, hidden, stroke_only, invisible) = read_flags(text.trim())?;
+    let words: Vec<&str> = text.split_whitespace().take(MAX_WORDS).collect();
+    read_words(&words, hidden, stroke_only, invisible)
+}
+
+/// The path's leading condition and flags, and the text of its words.
+fn read_flags(text: &str) -> Result<(&str, Option<String>, bool, bool), String> {
+    let mut text = text;
     let mut hidden = None;
     if let Some(rest) = text.strip_prefix('{') {
         let Some(end) = rest.find('}') else { return Err("an unclosed condition".to_owned()) };
@@ -130,7 +134,16 @@ fn read(text: &str) -> Result<Path, String> {
         invisible = true;
         text = rest.trim();
     }
-    let words: Vec<&str> = text.split_whitespace().take(MAX_WORDS).collect();
+    Ok((text, hidden, stroke_only, invisible))
+}
+
+/// The path the words read, with its condition and flags. A figure's paths are apart at `;`. `M x y` moves, `L x y` draws a
+/// line, `A x y vx vy` draws a circular arc (in the drawing's units) to `(x, y)` through `(vx, vy)`, and `Z` closes the path; `R x0 y0 x1 y1` is a
+/// rectangle, `G x y x y ..` a closed polygon, `C cx cy r` a circle whose radius is `r` of the width, `O cx cy rx ry` an ellipse (half axes in
+/// shares of the width and the height) and `E cx cy r` a circle whose radius is `r` of the height. A closed path is filled and stroked, an open
+/// one stroked only. Before the words ([`read_flags`]), `{formula}` hides the path while the formula is true (`NoShow`, which is how a menu item
+/// that writes a cell changes the figure), `~` strokes a closed path only, and `^R ..` is a box that draws nothing (a text-only figure's box).
+fn read_words(words: &[&str], hidden: Option<String>, stroke_only: bool, invisible: bool) -> Result<Path, String> {
     let mut at = 0;
     let mut segs: Vec<Seg> = Vec::new();
     let mut closed = false;
@@ -214,7 +227,5 @@ fn finish(path: Path, stroke_only: bool, hidden: Option<String>, alone: bool) ->
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-}
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_engineering_process/kit/tests.rs"]
+pub(super) mod tests;

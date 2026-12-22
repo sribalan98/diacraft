@@ -1,3 +1,5 @@
+//! How serious a finding is: the groups of the pane.
+
 /// How serious a finding is: the groups of the pane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Severity {

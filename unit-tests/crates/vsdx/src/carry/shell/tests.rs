@@ -1,3 +1,5 @@
+use super::*;
+use diacraft_doc::Kept;
 
 /// A face called `name_u` that holds an `.odg` declaration named `declared` (`style:name`), as the `.odg` reader makes one.
 fn declared_face(name_u: &str, declared: &str) -> FaceName {
@@ -22,6 +24,7 @@ fn declarations(doc: &Document) -> Vec<String> {
     doc.fonts.iter().map(|f| f.ext.get().and_then(|d| d.odf.raw.get("style:name")).unwrap_or("-").to_owned()).collect()
 }
 
+/// Three declarations of one family, which a VSDX table names by the family: the faces an `.odg` vector declares.
 fn model() -> Document {
     document_of(vec![
         declared_face("DejaVu Sans", "DV"),
@@ -52,6 +55,7 @@ fn faces_of_one_name_are_each_put_on_a_face_of_their_own() {
 #[test]
 fn a_face_goes_where_it_stood_though_the_faces_before_it_hold_nothing_that_rides() {
     // The second face of the name is a VSDX face of its own; only the first and the third ride.
+    let model = document_of(vec![declared_face("Liberation Mono", "Mono"), plain_face("Liberation Mono"), declared_face("Liberation Mono", "Mono2")]);
     let shell = document_shell(&model, &mut Sheets::default()).expect("two faces ride");
     assert_eq!(shell.fonts.len(), 2);
     let mut file = file_table(&model);
@@ -80,6 +84,7 @@ fn two_shell_faces_never_take_one_face_and_the_faces_the_table_lacks_are_added_t
     let mut file = document_of(vec![plain_face("DejaVu Sans"), plain_face("Liberation Mono")]);
     assert_eq!(document_put(&mut file, &shell), 0);
     assert_eq!(declarations(&file), ["DV", "Mono", "Mono1", "Mono2"], "no declaration is left out");
+    assert_eq!(file.fonts.iter().map(|f| &*f.name_u).collect::<Vec<_>>(), ["DejaVu Sans", "Liberation Mono", "Liberation Mono", "Liberation Mono"]);
     // Two shell faces that name the same place: the second finds no face of the name left, and is added.
     let mut shell = document_shell(&model, &mut Sheets::default()).expect("the faces ride");
     for face in Arc::make_mut(&mut shell.fonts).iter_mut() {

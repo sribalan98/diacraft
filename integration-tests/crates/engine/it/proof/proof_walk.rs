@@ -5,11 +5,11 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::proof_common::*;
+use crate::proof::proof_common::*;
 use crate::run;
 
 /// The drawing: A `wrod` on page 1, B `teh` on page 2, C `recieve` on background page 3, a master's `mispel`, Shape Data `speling` on A and the comment `typo` on B.
-fn v4() -> (Session, crate::native_common::Dir) {
+fn v4() -> (Session, crate::support::native_common::Dir) {
     english();
     let data = r#"<Section N="Property"><Row N="Note"><Cell N="Value" V="speling" U="STR"/><Cell N="Label" V="Note"/></Row></Section>"#;
     let builder = VsdxBuilder::new()

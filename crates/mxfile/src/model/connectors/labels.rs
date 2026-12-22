@@ -1,4 +1,4 @@
-//! Where a label of a connector is (the design's §1.6): a share of the way along the connector's route and a
+//! Where a label of a connector is: a share of the way along the connector's route and a
 //! distance to the left of its direction, then an offset in px.
 //!
 //! `x` runs from -1 at the connector's start to 1 at its end, with 0 at the middle of the way, so the label is at the fraction (`x` + 1) / 2 of the route's length, **rounded to a whole px**
@@ -8,10 +8,10 @@
 //! **The route is walked once** for all the labels of a connector: [`Way::new`] sums its lengths, and each label finds its segment by a binary search of those sums, so that a connector of
 //! ten thousand points and two thousand labels is twelve thousand steps and a few thousand more, and not twenty million.
 
-use crate::geom::Pt;
+use crate::read::geom::Pt;
 
 /// A route measured: its points and how far along the way each is.
-pub(super) struct Way<'a> {
+pub(in crate::model) struct Way<'a> {
     points: &'a [Pt],
     /// `along[i]` is the length of the way from the first point to point `i`.
     along: Vec<f64>,
@@ -21,7 +21,7 @@ pub(super) struct Way<'a> {
 
 impl<'a> Way<'a> {
     /// Measures a route of `points`: one pass.
-    pub(super) fn new(points: &'a [Pt]) -> Way<'a> {
+    pub(in crate::model) fn new(points: &'a [Pt]) -> Way<'a> {
         let mut along = Vec::with_capacity(points.len());
         let mut sum = 0.0f64;
         let mut start = None;
@@ -39,14 +39,14 @@ impl<'a> Way<'a> {
     }
 
     /// The length of the whole way.
-    pub(super) fn length(&self) -> f64 {
+    pub(in crate::model) fn length(&self) -> f64 {
         self.along.last().copied().unwrap_or(0.0)
     }
 
     /// The place of a label with the anchor `x` (-1 to 1; 0.5 for a number that is none), `y` px to the left of the way and `offset` px added on the page. `whole_px` rounds the distance
     /// along to a whole px as draw.io does; a label that is tied to the path by formula is not rounded, since the formula is not (and its cached value is then the evaluator's).
-    pub(super) fn place(&self, x: f64, y: f64, offset: Pt, whole_px: bool) -> Pt {
-        let t = crate::geom::anchor_t(x);
+    pub(in crate::model) fn place(&self, x: f64, y: f64, offset: Pt, whole_px: bool) -> Pt {
+        let t = crate::read::geom::anchor_t(x);
         let total = self.length();
         let along = t * total;
         let s = if whole_px { along.round() } else { along }.clamp(0.0, total.max(0.0));
@@ -79,5 +79,5 @@ impl<'a> Way<'a> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/connectors/labels/tests.rs"]
+mod tests;

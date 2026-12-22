@@ -1,12 +1,11 @@
-//! The window settings (the grid, the rulers, the guides and the connection points) are the drawing's, held in the model as the VSDX windows
-//! part holds them, set by `window.settings.set` and kept by every save.
+//! The window settings (the grid, the rulers, the guides and the connection points) are the drawing's, held in the model as the VSDX windows part
+//! holds them, set by `window.settings.set` and kept by every save.
 //!
 //! 1. A drawing of any format with no windows part shows a new drawing's settings: the grid, the rulers and the guides on, the connection points off.
-//! 2. A save writes the settings the drawing holds: a drawing whose grid was turned off reopens with it off, as `.diacraft`, as VSDX (from the model, and spliced into a file
-//!    that has a windows part or none) and as `.odg` (in DiaCraft's document file).
+//! 2. A save writes the settings the drawing holds: a drawing whose grid was turned off reopens with it off, as `.diacraft`, as VSDX (from the model,
+//!    and spliced into a file that has a windows part or none) and as `.odg` (in DiaCraft's document file).
 //! 3. A drawing whose settings did not change writes its windows part as it read it: a second save is no edit, and a splice save keeps the bytes.
-//! 4. The owner's ruling, 2026-11-22, "Unsaved, not undo": turning a setting marks the drawing unsaved and is no undo step; undo and redo leave the settings
-//!    alone, and no revision moves for one.
+//! 4. Turning a setting marks the drawing unsaved and is no undo step; undo and redo leave the settings alone, and no revision moves for one.
 //!
 //! Every file is built in code.
 
@@ -17,8 +16,8 @@ use diacraft_opc::{Limits, Package};
 use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder, shape};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, PINNED};
-use crate::odg_build::{Drawing, rect};
+use crate::support::native_common::{Dir, PINNED};
+use crate::support::odg_build::{Drawing, rect};
 use crate::{check_session, run};
 
 /// The relationship type of a windows part.
@@ -33,13 +32,15 @@ const WINDOWS_PART: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<Windo
 /// A new drawing's settings, as `shown` gives them.
 const NEW: (bool, bool, bool, bool) = (true, true, true, false);
 
+// ------------------------------------------------------------------------------------------------------------------------------------------
+
 /// A windows part with no `Window` at all, as 487 sample files hold one (no drawing window).
 const NO_WINDOW: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<Windows ClientWidth=\"1680\" ClientHeight=\"947\" xmlns=\"http://schemas.microsoft.com/office/visio/2012/main\" xml:space=\"preserve\"/>";
 
 /// A windows part whose one window is a stencil's, which holds no flag, with the `ID` 0 that the drawing window of a new drawing's part has.
 const STENCIL_ONLY: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\r\n<Windows ClientWidth=\"1680\" ClientHeight=\"947\" xmlns=\"http://schemas.microsoft.com/office/visio/2012/main\" xml:space=\"preserve\">\r\n  <Window ID=\"0\" WindowType=\"Stencil\" WindowState=\"1025\" Document=\"C:\\x\\BASIC_M.vssx\" ReadOnly=\"1\"/>\r\n</Windows>";
 
-/// The two windows parts of that hold no drawing window, by the name of the file each is put in.
+/// The two windows parts that hold no drawing window, by the name of the file each is put in.
 const NO_DRAWING_WINDOW: [(&str, &str); 2] = [("empty.vsdx", NO_WINDOW), ("stencil.vsdx", STENCIL_ONLY)];
 
 fn parts(bytes: &[u8]) -> BTreeMap<String, Vec<u8>> {
@@ -135,7 +136,7 @@ fn status_dirty(s: &mut Session) -> bool {
     run(s, "file.status", json!({}))["dirty"].as_bool().unwrap()
 }
 
-/// The owner's ruling, 2026-11-22: "Unsaved, not undo": turning a setting marks the drawing changed (`file.status`'s `dirty`, so a save keeps it and a close asks)
+/// Turning a setting marks the drawing changed (`file.status`'s `dirty`, so a save keeps it and a close asks)
 /// and is **no undo step**: no step is recorded, the redo steps stay, and no revision moves (the picture of the page, the snap reads and the rest are of the revision, and the
 /// grid is no part of them). A value the drawing shows already writes nothing at all.
 #[test]
@@ -227,7 +228,7 @@ fn a_setting_turned_marks_the_drawing_unsaved_until_it_is_saved() {
     let path = dir.path("a.diacraft");
     run(&mut s, "file.save_as", json!({ "path": path }));
     assert!(!s.is_dirty() && !status_dirty(&mut s));
-    // An edit and its undo are clean again, as before this task: the settings are the saved ones.
+    // An edit and its undo are clean again: the settings are the saved ones.
     run(&mut s, "shape.move", json!({"ids": [id], "dx": 1.0, "dy": 0.0}));
     assert!(s.is_dirty());
     run(&mut s, "edit.undo", json!({}));
@@ -317,7 +318,7 @@ fn a_setting_turned_then_an_edit_undone_is_kept_by_a_save_and_a_reopen() {
     assert_eq!(std::fs::read(&path).unwrap(), once, "a second save is no edit");
 }
 
-/// Test 2 of the brief: the grid turned off is off again after a save and a reopen, as `.diacraft` and as VSDX written from the model, and the other settings with it.
+/// The grid turned off is off again after a save and a reopen, as `.diacraft` and as VSDX written from the model, and the other settings with it.
 #[test]
 fn the_grid_turned_off_is_off_again_after_a_diacraft_save_and_a_vsdx_save() {
     let dir = Dir::new();
@@ -340,7 +341,7 @@ fn the_grid_turned_off_is_off_again_after_a_diacraft_save_and_a_vsdx_save() {
     assert_eq!(shown(&mut opened(&again)), want, "VSDX to .diacraft");
 }
 
-/// Test 2 of the brief, for a VSDX file saved into itself: the flag is set where the file holds it, a flag it lacks goes in, and nothing else of the part changes. A file
+/// A VSDX file saved into itself: the flag is set where the file holds it, a flag it lacks goes in, and nothing else of the part changes. A file
 /// with no windows part is given one.
 #[test]
 fn a_vsdx_file_saved_in_place_keeps_the_settings_turned() {
@@ -374,8 +375,9 @@ fn a_vsdx_file_saved_in_place_keeps_the_settings_turned() {
     assert_eq!(shown(&mut opened(&bare)), (false, true, true, false));
 }
 
-/// Test 3 of the brief: an opened VSDX file with its own windows part keeps it byte for byte on a save that changes nothing, and on a save of another edit; and every other part of
-/// the file stays as it was on the unedited save, but `docProps/app.xml`, which a save into this file built in code rewrote before this task too (measured on main `788df216`).
+/// An opened VSDX file with its own windows part keeps it byte for byte on a save that changes nothing, and on a save of another edit; and every
+/// other part of the file stays as it was on the unedited save, but `docProps/app.xml`, which a save into this file built in code rewrites with no
+/// setting turned.
 #[test]
 fn an_opened_vsdx_keeps_its_windows_part_byte_identical_when_its_settings_did_not_change() {
     let dir = Dir::new();
@@ -403,7 +405,7 @@ fn an_opened_vsdx_keeps_its_windows_part_byte_identical_when_its_settings_did_no
     assert_eq!(parts(&std::fs::read(&path).unwrap())["/visio/windows.xml"], WINDOWS_PART.as_bytes(), "turned back");
 }
 
-/// Test 4 of the brief: after a save of settings turned, a second save is no edit, in each format.
+/// After a save of settings turned, a second save is no edit, in each format.
 #[test]
 fn a_second_save_is_no_edit() {
     let dir = Dir::new();
@@ -450,7 +452,7 @@ fn an_odg_keeps_the_settings_in_diacrafts_document_file() {
     let mut s = opened(&path);
     run(&mut s, "window.settings.set", json!({ "grid": false, "rulers": false, "guides": false }));
     run(&mut s, "file.save", json!({}));
-    let file = crate::odg_build::part_of(&std::fs::read(&path).unwrap(), "DiaCraft/document.xml");
+    let file = crate::support::odg_build::part_of(&std::fs::read(&path).unwrap(), "DiaCraft/document.xml");
     assert!(file.contains("windows>") && file.contains("ShowGrid"), "{file}");
     let mut again = opened(&path);
     assert_eq!(shown(&mut again), (false, false, false, false));
@@ -502,7 +504,7 @@ fn windows_of(bytes: &[u8]) -> String {
 }
 
 /// A windows part that holds no drawing `Window` counts as no settings, so the drawing shows what a new drawing shows (the grid, the rulers and the guides on, the connection
-/// points off), as a drawing with no windows part does: an empty `Windows`, and one whose only window is a stencil's. (They opened with the grid and the rulers off.)
+/// points off), as a drawing with no windows part does: an empty `Windows`, and one whose only window is a stencil's.
 #[test]
 fn a_windows_part_with_no_drawing_window_shows_a_new_drawings_settings() {
     let dir = Dir::new();
@@ -518,8 +520,8 @@ fn a_windows_part_with_no_drawing_window_shows_a_new_drawings_settings() {
 }
 
 /// The part's bytes stay as read on an unedited save; only the settings shown changed. A save after a value shown already was set is unedited, and a second save is the
-/// same file. Every other part stays as the file had it too, but `docProps/app.xml`, which a save into a file built by the test kit rewrites with no setting turned (measured
-/// it on main `788df216`, and the test `an_opened_vsdx_keeps_its_windows_part_byte_identical_when_its_settings_did_not_change` holds it so).
+/// same file. Every other part stays as the file had it too, but `docProps/app.xml`, which a save into a file built by the test kit rewrites with no setting turned (the test
+/// `an_opened_vsdx_keeps_its_windows_part_byte_identical_when_its_settings_did_not_change` holds it so).
 #[test]
 fn a_windows_part_with_no_drawing_window_is_kept_byte_for_byte_by_an_unedited_save() {
     let dir = Dir::new();
@@ -544,9 +546,9 @@ fn a_windows_part_with_no_drawing_window_is_kept_byte_for_byte_by_an_unedited_sa
     }
 }
 
-/// A setting turned in a drawing whose windows part holds no drawing window, then saved, writes a drawing `Window` into that part as writes one for a new part
+/// A setting turned in a drawing whose windows part holds no drawing window, then saved, writes a drawing `Window` into that part as a new part's window is written
 /// (the window of a new drawing's part, for the first page, with the rulers and the grid as the drawing shows them and the setting turned), keeps everything else of the part, and a
-/// reopen shows the setting turned and the rest as before: the rulers stay on. A second save is no edit; `.diacraft` and VSDX saved from it keep the settings too.
+/// reopen shows the setting turned and the rest as it was: the rulers stay on. A second save is no edit; `.diacraft` and VSDX saved from it keep the settings too.
 #[test]
 fn a_setting_turned_in_a_part_with_no_drawing_window_writes_one_and_a_reopen_keeps_it() {
     let dir = Dir::new();
@@ -596,9 +598,9 @@ fn a_setting_turned_in_a_part_with_no_drawing_window_writes_one_and_a_reopen_kee
     }
 }
 
-/// 2026-11-22; as amended: a `Window` whose `WindowType` is the number 1 is the drawing window, as the word `Drawing` is
-/// (Learn's enumeration of window types gives `visDrawing` 1, `visStencil` 2 and `visSheet` 3). The 19 sample files whose only window is of type 1 then show that window's own settings
-/// (off where it holds no value), where had them show a new drawing's. The numbers 2 and 3 and any other are no drawing window.
+/// As amended: a `Window` whose `WindowType` is the number 1 is the drawing window, as the word `Drawing` is
+/// (Learn's enumeration of window types gives `visDrawing` 1, `visStencil` 2 and `visSheet` 3). The 19 sample files whose only window is of type 1 show that window's own settings
+/// (off where it holds no value). The numbers 2 and 3 and any other are no drawing window.
 #[test]
 fn a_window_whose_type_is_the_number_one_is_the_drawing_window_as_the_word_is() {
     let dir = Dir::new();
@@ -622,7 +624,7 @@ fn a_window_whose_type_is_the_number_one_is_the_drawing_window_as_the_word_is() 
     }
 }
 
-/// On saving: a setting turned is written into the window of type 1 (no second drawing window is made beside it), what the window shows already writes nothing, and a reopen
+/// A setting turned is written into the window of type 1 (no second drawing window is made beside it), what the window shows already writes nothing, and a reopen
 /// shows the setting turned.
 #[test]
 fn a_setting_turned_is_written_into_the_window_of_type_one_and_makes_no_second_drawing_window() {
@@ -676,8 +678,8 @@ fn shapes_of(s: &Session) -> Vec<(String, usize, std::sync::Arc<diacraft_doc::Sh
     out
 }
 
-/// Problem 2 (cause: the document file counted what a group's own markup gives it, its graphic style and its glue points, as data of DiaCraft's, which a group with no name has
-/// no key to carry, and refused the new entry): a setting turned in an `.odg` whose page holds such a group is saved, into DiaCraft's document file, which needs no entry for the
+/// The document file counted what a group's own markup gives it, its graphic style and its glue points, as data of DiaCraft's, which a group with no name has
+/// no key to carry, and refused the new entry: a setting turned in an `.odg` whose page holds such a group is saved, into DiaCraft's document file, which needs no entry for the
 /// group; the reopened drawing has the grid off and every group and member as it was; a second save is no edit.
 #[test]
 fn an_odg_with_an_unnamed_group_saves_a_setting_turned() {
@@ -691,10 +693,10 @@ fn an_odg_with_an_unnamed_group_saves_a_setting_turned() {
         let saved = s.execute("file.save", &json!({})).unwrap_or_else(|e| panic!("{name}: the save is refused: {e}"));
         assert_eq!(saved["edited"], true, "{name}: {saved}");
         let bytes = std::fs::read(&path).unwrap();
-        let file = crate::odg_build::part_of(&bytes, "DiaCraft/document.xml");
+        let file = crate::support::odg_build::part_of(&bytes, "DiaCraft/document.xml");
         assert!(file.contains("windows>") && file.contains("<ShowGrid>0</ShowGrid>"), "{name}: {file}");
         assert!(!file.contains("group"), "{name}: no entry for a group: {file}");
-        assert_eq!(crate::odg_build::content_of(&bytes), drawing.content_xml(), "{name}: the page's markup as it was");
+        assert_eq!(crate::support::odg_build::content_of(&bytes), drawing.content_xml(), "{name}: the page's markup as it was");
         // A second save is no edit.
         assert_eq!(run(&mut s, "file.save", json!({}))["edited"], false, "{name}: a second save");
         assert_eq!(std::fs::read(&path).unwrap(), bytes, "{name}");
@@ -705,7 +707,7 @@ fn an_odg_with_an_unnamed_group_saves_a_setting_turned() {
     }
 }
 
-/// What problem 2's fix leaves as it was (the rule): a group with no name whose data was changed in DiaCraft still has no key to carry it, and a save says so in words, with a
+/// A group with no name whose data was changed in DiaCraft still has no key to carry it, and a save says so in words, with a
 /// setting turned or not; the same group with its data as the markup gave it saves.
 #[test]
 fn an_unnamed_group_given_data_in_diacraft_is_still_refused_in_words() {
@@ -782,14 +784,14 @@ fn with_content(bytes: &[u8], f: impl FnOnce(&str) -> String) -> Vec<u8> {
 }
 
 /// `content` with a glue point of its own (`draw:glue-point`, ODF 1.3 Part 3 §10.3.16) given to the first group (`draw:g`), as another program gives one: data the reader builds into the
-/// group's sheet, which no entry of DiaCraft's document file holds (the form `glue.odg`).
+/// group's sheet, which no entry of DiaCraft's document file holds (`glue.odg`).
 fn glue_on_the_first_group(content: &str) -> String {
     let at = ["<draw:g>", "<draw:g "].iter().filter_map(|tag| content.find(tag)).min().expect("a group");
     let end = at + content[at..].find('>').unwrap() + 1;
     format!(r#"{}<draw:glue-point draw:id="4" svg:x="0cm" svg:y="0cm"/>{}"#, &content[..end], &content[end..])
 }
 
-/// Where meets: an `.odg` whose page holds groups with no name that **carry VSDX data** (the `.odg` a drawing whose groups hold a VSDX
+/// An `.odg` whose page holds groups with no name that **carry VSDX data** (the `.odg` a drawing whose groups hold a VSDX
 /// file's data is written as by the model writer: the item of each group in DiaCraft's document file is keyed by its place among the page's groups with no name, `nth`, and stamped by
 /// its members' names), a group alone, two on a page and one inside another; each as written, and with a glue point of its own that another program gave the first group, which the
 /// markup gives it (its entry is left out of the file a save rewrites). A setting turned is saved, and every item stays in the file (an item is no entry the markup
@@ -815,7 +817,7 @@ fn an_odg_with_unnamed_groups_that_carry_vsdx_data_saves_a_setting_turned_and_ke
         for (name, bytes) in [(format!("{form}.odg"), carried.clone()), (format!("{form}-glue.odg"), with_content(&carried, glue_on_the_first_group))]
         {
             let path = dir.write(&name, &bytes);
-            let file = crate::odg_build::part_of(&bytes, "DiaCraft/document.xml");
+            let file = crate::support::odg_build::part_of(&bytes, "DiaCraft/document.xml");
             let mut s = opened(&path);
             let want = groups_with_data(&s);
             assert!(
@@ -834,11 +836,15 @@ fn an_odg_with_unnamed_groups_that_carry_vsdx_data_saves_a_setting_turned_and_ke
             let saved = s.execute("file.save", &json!({})).unwrap_or_else(|e| panic!("{name}: the save of the setting is refused: {e}"));
             assert_eq!(saved["edited"], true, "{name}: {saved}");
             let now = std::fs::read(&path).unwrap();
-            let file = crate::odg_build::part_of(&now, "DiaCraft/document.xml");
+            let file = crate::support::odg_build::part_of(&now, "DiaCraft/document.xml");
             assert!(file.contains("<ShowGrid>0</ShowGrid>"), "{name}: the setting is in the file: {file}");
             assert_eq!(items(&file), want.len(), "{name}: every item is still in the file: {file}");
             assert!(!file.contains("<diacraft:group"), "{name}: and no entry for a group: {file}");
-            assert_eq!(crate::odg_build::content_of(&now), crate::odg_build::content_of(&bytes), "{name}: the page's markup as it was");
+            assert_eq!(
+                crate::support::odg_build::content_of(&now),
+                crate::support::odg_build::content_of(&bytes),
+                "{name}: the page's markup as it was"
+            );
             assert_eq!(run(&mut s, "file.save", json!({}))["edited"], false, "{name}: a second save");
             assert_eq!(std::fs::read(&path).unwrap(), now, "{name}");
             let mut again = opened(&path);
@@ -850,7 +856,7 @@ fn an_odg_with_unnamed_groups_that_carry_vsdx_data_saves_a_setting_turned_and_ke
     }
 }
 
-/// The black-box check of problem 2 against LibreOffice 26.8.2.2, run by hand (ignored): each `.odg` of [`an_odg_with_an_unnamed_group_saves_a_setting_turned`], saved with the grid
+/// The black-box check against LibreOffice 26.8.2.2, run by hand (ignored): each `.odg` of [`an_odg_with_an_unnamed_group_saves_a_setting_turned`], saved with the grid
 /// turned off, is copied into `$WINDOWS_GATE_LO_DIR/in`; LibreOffice converts the copies with a profile of its own in that folder, to PDF (only a missing output is a failure: headless,
 /// a package LibreOffice would offer to repair loads nothing) and to `.odg`, whose `content.xml` still holds as many groups and shapes as the file DiaCraft saved.
 #[test]
@@ -879,8 +885,8 @@ fn lo_opens_the_odg_with_an_unnamed_group_saved_with_a_setting_turned() {
                 .expect("soffice is installed");
             assert!(out.join(&made).exists(), "{name}: LibreOffice wrote no {to} ({:?}): {}", status.status, String::from_utf8_lossy(&status.stderr));
         }
-        let ours = crate::odg_build::content_of(&std::fs::read(&path).unwrap());
-        let resaved = crate::odg_build::content_of(&std::fs::read(out.join(name)).unwrap());
+        let ours = crate::support::odg_build::content_of(&std::fs::read(&path).unwrap());
+        let resaved = crate::support::odg_build::content_of(&std::fs::read(out.join(name)).unwrap());
         // A group's start tag is `<draw:g>` or `<draw:g ` (and `<draw:glue-point` is no group).
         let count = |xml: &str| {
             let groups = xml.matches("<draw:g>").count() + xml.matches("<draw:g ").count();

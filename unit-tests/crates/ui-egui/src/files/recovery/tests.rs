@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 
 /// The wait of a window that closes, long enough for any test machine: the tests that need the store's lock to come free are not about how long it takes.
 const LONG: Duration = Duration::from_secs(60);
+
 /// A folder under the temporary folder for one test's store, with a name that is unique to the process and the call, removed when it goes.
 pub(super) struct Scratch(PathBuf);
 
@@ -184,7 +185,6 @@ fn leftovers(root: &Path) -> Vec<PathBuf> {
     found.sort();
     found
 }
-
 
 /// A drawing closed without saving leaves no copy under the store when the window's end returns, though another window keeps the store's lock for a moment first
 /// (it writes a large copy): the window waits for the lock and takes its copy away, in place of a thread that the end of the process would cut short.

@@ -1,7 +1,6 @@
 use super::*;
 
 #[test]
-#[test]
 fn a_font_number_is_looked_up_in_the_newer_table_first() {
     let mut fonts = Fonts::default();
     fonts.faces.insert(4, Arc::from("Sans"));

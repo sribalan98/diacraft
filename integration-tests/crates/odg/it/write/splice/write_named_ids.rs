@@ -7,11 +7,11 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Shape};
 use diacraft_odg::WriteError;
 
-use crate::drawing::Drawing;
-use crate::flat::Flat;
-use crate::flat_write::save;
-use crate::write_core::{Open, custom, drawing_of, open, open_bytes, part, real};
-use crate::write_new::{connector, glue_part, push_shape, rectangle};
+use crate::package::flat::Flat;
+use crate::package::flat_write::save;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, custom, drawing_of, open, open_bytes, part, real};
+use crate::write::shapes::write_new::{connector, glue_part, push_shape, rectangle};
 
 const PAGE_HEIGHT_CM: f64 = 29.7;
 

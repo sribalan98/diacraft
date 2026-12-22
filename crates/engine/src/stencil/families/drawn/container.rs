@@ -1,32 +1,22 @@
-//! The shape the container gallery makes: a framed box with a heading, no master (`docs/editing-commands.md`, "Containers").
+//! The shape the container gallery makes: a framed box with a heading and no master (in
+//! `docs/commands/containers.md`). It holds its own cells, so a drawing needs no stencil to have one and a reader that does not know the shape draws
+//! it from its rows.
 //!
-//! (ours: the specifications say what a container does and that the gallery has frames with the heading in different places, and give no cell of its
-//! look). A container is a **shape with no master** (like a text box, `text_box.rs`) that holds its own cells, so that a drawing needs no stencil to have one and a file's
-//! reader that does not know the shape draws it from its rows:
-//!
-//! * **The frame** is `Geometry` rows that follow `Width` and `Height` (a rectangle, corner brackets, or only the heading's divider), with the line and fill the style gives.
-//!   The look is ours, drawn in code: no picture of another application is copied. The 14 styles of [`STYLES`] are the combinations of four frames, a tint or none, a heading
-//!   strip with a divider line or none, and the heading's alignment.
-//! * **The heading** is the shape's text, in a text block that is a strip along one side (`Txt*` cells as formulas of `Width` and `Height`), turned a quarter turn on the
-//!   left and right sides. The text is bold; its alignment is the `Paragraph` row's `HorzAlign`. "Typing with the container selected" is the text edit of the shape.
-//! * **What makes it a container** is `User.msvStructureType` = `Container` and a `Relationships` cell of ties (`draw/container`).
-//! * **The reference gallery** (`reference.rs`): a gallery style's empty container takes the reference style's size, twelve connection points, margin, text size and
-//!   margins and lock (a design and the phase style keep the four middles of the sides).
-//!
-//! Every length is in the page's drawing units. The caller gives the strip's thickness (`band`), which is fixed in the drawing, not a share of the box: a taller box has
-//! a taller body and the same heading.
+//! The frame is `Geometry` rows that follow `Width` and `Height`, in the 14 looks of [`STYLES`], drawn in code. The heading is the shape's text, in a
+//! strip along one side (`Txt*` formulas of the box), turned a quarter on the left and the right. `User.msvStructureType` `Container` and a
+//! `Relationships` cell of ties (`draw/container`) make it a container, and `reference.rs` holds the reference gallery's values. Every length is in
+//! the page's drawing units; the caller gives the strip's thickness (`band`), which is fixed, so a taller box has a taller body and the same heading.
 
 pub(crate) mod designs;
+mod phases;
 pub(crate) mod reference;
-#[cfg(test)]
-mod reference_tests;
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Links, Section, Shape, ShapeType, Sheet, Text, TextPart, Value};
 
-use super::{MasterSpec, More, Outline, SIDES, flagged_section, length, length_formula, number_text, plain, put, row};
 use crate::formatting::Rgb;
+use crate::stencil::{MasterSpec, More, Outline, SIDES, flagged_section, length, length_formula, number_text, plain, put, row};
 
 /// The gallery, in the order it shows (the specification's gallery has 14 tiles; the look of each is ours).
 pub const STYLES: [StyleSpec; 14] = [
@@ -47,27 +37,27 @@ pub const STYLES: [StyleSpec; 14] = [
 ];
 
 /// The style a new container has when none is named.
-pub const DEFAULT_STYLE: &str = "strip";
+pub(crate) const DEFAULT_STYLE: &str = "strip";
 
 /// The styles that are not in the gallery: the look of a phase of a cross-functional flowchart, a dashed separator and a divider under its label. A container that has
 /// one reads as one made from the gallery, so that its outline is made again for its size.
-pub const PHASE_STYLE: StyleSpec = style("phase", "Phase", Frame::Edge, false, true, true);
+pub(crate) const PHASE_STYLE: StyleSpec = style("phase", "Phase", Frame::Edge, false, true, true);
 
 /// The looks of the parts of a cross-functional flowchart that has a style, which are not in the gallery either: the frame with its title bar, the frame with its
 /// title bar and its edge band, and a lane whose label strip is filled.
 /// The frame's title keeps the alignment of the frame it was (`frame`, at the start), and a lane's label stays centred (`strip-centre`): a style changes no paragraph of a text.
-pub const FRAME_BAR_STYLE: StyleSpec = barred("cff-frame", "Flowchart frame", false, false, Bars::Strip);
-pub const FRAME_BAR_EDGE_STYLE: StyleSpec = barred("cff-frame-edge", "Flowchart frame with an edge band", false, false, Bars::StripAndEdge);
-pub const LANE_BAR_STYLE: StyleSpec = barred("cff-lane", "Flowchart lane", true, true, Bars::Strip);
+pub(crate) const FRAME_BAR_STYLE: StyleSpec = barred("cff-frame", "Flowchart frame", false, false, Bars::Strip);
+pub(crate) const FRAME_BAR_EDGE_STYLE: StyleSpec = barred("cff-frame-edge", "Flowchart frame with an edge band", false, false, Bars::StripAndEdge);
+pub(crate) const LANE_BAR_STYLE: StyleSpec = barred("cff-lane", "Flowchart lane", true, true, Bars::Strip);
 
 /// The ink of the frame and the heading's divider, and the tint of a tinted box.
 const INK: Rgb = Rgb(89, 89, 89);
 const TINT: Rgb = Rgb(232, 238, 247);
-/// The ink of the bars of a cross-functional flowchart's style and of its lanes' labels, #115472 (as the census read it), and the words written on them.
+/// The ink of the bars of a cross-functional flowchart's style and of its lanes' labels, #115472, and the words written on them.
 pub const BAR_INK: Rgb = Rgb(0x11, 0x54, 0x72);
-pub const BAR_TEXT: Rgb = Rgb(255, 255, 255);
+pub(crate) const BAR_TEXT: Rgb = Rgb(255, 255, 255);
 /// The edge band's thickness, a share of the heading strip's (ours).
-pub const EDGE_SHARE: f64 = 1.0 / 3.0;
+pub(crate) const EDGE_SHARE: f64 = 1.0 / 3.0;
 
 /// A line weight in inches on paper: 1 point is 1/72 inch.
 const THIN: f64 = 1.0 / 72.0;
@@ -79,11 +69,10 @@ pub(crate) const HEADING_ROW: &str = "DiaCraftContainerHeading";
 pub(crate) const MARGIN_ROW: &str = "DiaCraftContainerMargin";
 pub(crate) const RESIZE_ROW: &str = "DiaCraftContainerResize";
 pub(crate) const LOCK_ROW: &str = "DiaCraftContainerLock";
-/// The reference's cell of Lock Container, which is read first and written with [`LOCK_ROW`] (LOCKCELL; owner ruling, 2026-12-06, Q-LOCKCELL (b)).
+/// The reference's cell of Lock Container, which is read first and written with [`LOCK_ROW`].
 pub(crate) const REFERENCE_LOCK_ROW: &str = "msvSDContainerLocked";
 /// The heading strip's thickness a shape holds where it is not the strip's usual one (a lane of a cross-functional flowchart).
 pub(crate) const BAND_ROW: &str = "DiaCraftContainerBand";
-
 
 /// The side of the box the heading strip lies along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,10 +217,11 @@ const fn barred(id: &'static str, name: &'static str, strip: bool, centred: bool
 }
 
 /// The style with this id: the gallery's, the phase's and the flowchart parts'.
-pub fn find_style(id: &str) -> Option<&'static StyleSpec> {
+pub(crate) fn find_style(id: &str) -> Option<&'static StyleSpec> {
     static MORE: [StyleSpec; 4] = [PHASE_STYLE, FRAME_BAR_STYLE, FRAME_BAR_EDGE_STYLE, LANE_BAR_STYLE];
     STYLES.iter().chain(MORE.iter()).find(|s| s.id == id)
 }
+
 pub(crate) fn colour(rgb: Rgb) -> Cell {
     Cell::with_formula(&rgb.formula(), Some(Value::from_text(&rgb.hex())))
 }
@@ -268,35 +258,11 @@ fn section_filled(ix: u32, closed: bool, fill: bool, points: &[(Co, Co)]) -> Sec
 /// is the one with flags: its bars first, filled, then its outline and divider with `NoFill` 1, the order an `.odg` writes them in sets, in place too.
 pub(crate) fn look(style: &StyleSpec, side: Side, (width, height): (f64, f64), band: f64) -> Look {
     let mut geometry: Vec<Section> = Vec::new();
-    let next = |geometry: &Vec<Section>| u32::try_from(geometry.len()).unwrap_or(u32::MAX);
-    let barred = style.bars != Bars::None;
-    // The bars: the heading strip, and the edge band along the side before it. **They come first**, and the outline and the divider of a barred part take no fill
-    // after them: an `.odg` writes the sections that fill, then those that only stroke, and a reader numbers them in that order, so a part saved in place gives
-    // its own rows back.
-    if barred {
-            geometry.push(section_of(next(&geometry), true, &[(x0.clone(), y0.clone()), (x1.clone(), y0), (x1, y1.clone()), (x0, y1)]));
-        }
-    }
-    // The box: a ring that takes the fill and the outline. A style with no outline has no tint either (the gallery has none). A barred part's ring takes no fill: its bars are filled.
-            next(&geometry),
-            geometry.push(section_of(next(&geometry), true, &[a, corner.clone(), c, corner]));
-        }
-    }
-    // The separator of a phase: one edge of the box, the line that marks where the phase begins.
-    if style.frame == Frame::Edge {
-        geometry.push(section_of(next(&geometry), false, &ends));
-    }
-    // The cell that holds the place of the heading's inner edge, for the text block to follow it: the divider of the strip (its first end), else the heading bar of a barred look (the
-    // first section; the corner of it that lies on its inner edge). A style with neither has none.
-    let edge_cell = |section: u32, row: u32| format!("Geometry{}.{}{row}", section.saturating_add(1), if side.is_vertical() { "X" } else { "Y" });
-    let heading_edge: Option<String> = if style.strip {
-        Some(edge_cell(next(&geometry), 1))
-    } else if barred {
-    };
-    // The divider of the strip: along its inner edge, the whole length of the side.
-    if style.strip {
-        geometry.push(section_filled(next(&geometry), false, !barred, &ends));
-    }
+    phases::bar_sections(style, side, (width, height), band, &mut geometry);
+    phases::box_sections(style, (width, height), &mut geometry);
+    phases::separator_section(style, side, (width, height), &mut geometry);
+    let heading_edge = phases::heading_edge(style, side, &geometry);
+    phases::divider_section(style, side, (width, height), band, &mut geometry);
     text_look(style, side, (width, height), band, heading_edge.as_deref(), geometry)
 }
 
@@ -377,7 +343,7 @@ fn text_look(style: &StyleSpec, side: Side, (width, height): (f64, f64), band: f
 }
 
 /// The side an edge band lies on, beside a heading strip on `side`: the left of a strip along the top or the bottom, the top of one down a side.
-pub fn edge_side(side: Side) -> Side {
+pub(crate) fn edge_side(side: Side) -> Side {
     match side {
         Side::Top | Side::Bottom => Side::Left,
         Side::Left | Side::Right => Side::Top,
@@ -437,7 +403,7 @@ fn user_row(name: &str, value: Cell) -> Arc<diacraft_doc::Row> {
 
 /// The four middles of the sides, so that a connector can be glued to a container (a connector dragged to its edge).
 fn sides(width: f64, height: f64) -> Section {
-    super::connections(&MasterSpec {
+    crate::stencil::connections(&MasterSpec {
         identity: (0, 0),
         id: "container",
         name: "Container",
@@ -476,13 +442,9 @@ pub(crate) fn container_shape(made: &Made<'_>) -> Shape {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/container/reference_tests.rs"]
+mod reference_tests;
 
-                assert!(
-                    !style.tint || matches!(style.frame, Frame::Plain | Frame::Heavy | Frame::Dashed),
-                    "a tint needs a ring to fill: {}",
-                    style.id
-                );
-        for section in [sides(3.0, 2.0), super::super::text_box::sides(3.0, 2.0)] {
-}
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/container/tests.rs"]
+mod tests;

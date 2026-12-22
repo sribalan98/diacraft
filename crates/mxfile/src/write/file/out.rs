@@ -1,9 +1,22 @@
+//! A text of XML as it grows, within the caps: the file's, or one page's model.
+
+use std::io::Write as _;
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use diacraft_container::inflate::ratio_exceeded;
 use flate2::Compression;
 use flate2::write::DeflateEncoder;
 
+use super::{FileCell, FileLimits, FileWriteError, Names, Page, json_string, wrapper};
+use crate::error::shown;
 use crate::limits::{MAX_RATIO, RATIO_FLOOR};
 use crate::report::NAME_CHARS;
+use crate::write::{Point, Shape, encode_component, escape, escaped_len, number, share, style};
+
+/// A text of XML as it grows, within the caps: the file's, or one page's model.
+pub(super) struct Out<'a> {
+    pub(super) text: String,
+    pub(super) limits: &'a FileLimits,
     /// The page being written, as a sentence names it. Empty outside a page.
     page: String,
     /// Where the page's text began, while a page's caps are held.
@@ -13,6 +26,7 @@ use crate::report::NAME_CHARS;
 }
 
 impl<'a> Out<'a> {
+    pub(super) fn new(limits: &'a FileLimits) -> Self {
         Out { text: String::new(), limits, page: String::new(), start: None, elements: 0, items: 0 }
     }
 
@@ -47,12 +61,14 @@ impl<'a> Out<'a> {
     }
 
     /// Markup that is not an element or an attribute.
+    pub(super) fn raw(&mut self, markup: &str) -> Result<(), FileWriteError> {
         self.fits(markup.len())?;
         self.text.push_str(markup);
         Ok(())
     }
 
     /// `<name`, one element and one item.
+    pub(super) fn open(&mut self, name: &str) -> Result<(), FileWriteError> {
         self.elements = self.elements.saturating_add(1);
         self.items = self.items.saturating_add(1);
         self.raw("<")?;
@@ -60,6 +76,7 @@ impl<'a> Out<'a> {
     }
 
     /// ` name="value"`: measured as it will be written, and refused before it is held.
+    pub(super) fn attr(&mut self, name: &str, value: &str) -> Result<(), FileWriteError> {
         let length = escaped_len(value);
         if length > self.limits.max_attr_bytes || name.len() > self.limits.max_attr_bytes {
             return Err(FileWriteError::AttributeTooLarge { page: self.page.clone(), cap: self.limits.max_attr_bytes });
@@ -86,6 +103,7 @@ impl<'a> Out<'a> {
     }
 
     /// The properties of a wrapper, their names held by W-R9, in the order given.
+    pub(super) fn properties(&mut self, properties: &[(String, String)]) -> Result<(), FileWriteError> {
         let mut names = Names::default();
         for (name, value) in properties {
             let held = names.take(name);
@@ -94,12 +112,19 @@ impl<'a> Out<'a> {
         Ok(())
     }
 
+    /// The root cell `0`, a wrapper when the page has data or tags (W-R6).
+    fn root_cell(&mut self, data: &[(String, String)], tags: Option<&str>) -> Result<(), FileWriteError> {
+        let tags = tags.filter(|tags| !tags.is_empty());
+        if data.is_empty() && tags.is_none() {
             self.open("mxCell")?;
             self.attr("id", "0")?;
             return self.raw("/>");
         }
         self.open("UserObject")?;
         self.attr("label", "")?;
+        if let Some(tags) = tags {
+            self.attr("tags", tags)?;
+        }
         self.properties(data)?;
         self.attr("id", "0")?;
         self.raw(">")?;
@@ -107,12 +132,15 @@ impl<'a> Out<'a> {
         self.raw("/></UserObject>")
     }
 
+    /// One model of `cells` under the layer `1`, held to the caps of a page.
+    pub(super) fn cells_model(&mut self, cells: &[FileCell]) -> Result<(), FileWriteError> {
         self.begin_page("");
         // The model, its root, the root cell and the layer are elements the reader counts as the cells' are.
         self.open("mxGraphModel")?;
         self.raw(">")?;
         self.open("root")?;
         self.raw(">")?;
+        self.root_cell(&[], None)?;
         self.layers(&[])?;
         for cell in cells {
             self.cell(cell)?;
@@ -123,6 +151,10 @@ impl<'a> Out<'a> {
     /// A shape or a connector (W-R8), wrapped in a `UserObject` when it has a link, a tooltip, placeholders or properties.
     fn cell(&mut self, held: &FileCell) -> Result<(), FileWriteError> {
         let (cell, wrapper) = (&held.cell, &held.wrapper);
+        let wrapped = wrapper::needed(cell.link.as_deref(), wrapper);
+        if wrapped {
+            self.open("UserObject")?;
+            self.wrapper_attributes(&cell.label, cell.link.as_deref(), wrapper)?;
             self.attr("id", &cell.id)?;
             self.raw(">")?;
             self.open("mxCell")?;
@@ -247,6 +279,7 @@ impl<'a> Out<'a> {
         self.raw(">")?;
         self.open("root")?;
         self.raw(">")?;
+        self.root_cell(&page.data, page.tags.as_deref())?;
         self.layers(&page.layers)?;
         for cell in &page.cells {
             self.cell(cell)?;
@@ -259,10 +292,12 @@ impl<'a> Out<'a> {
         self.open("diagram")?;
         self.attr("id", &page.id)?;
         self.attr("name", &page.name)?;
+        self.attr(crate::read::file::UNITS_ATTRIBUTE, &page.units)?;
         self.raw(">")
     }
 
     /// A plain page: the model inside its `diagram`, whose bytes are the page's.
+    pub(super) fn plain_page(&mut self, page: &Page) -> Result<(), FileWriteError> {
         self.begin_page(&page.name);
         self.diagram_start(page)?;
         // The reader counts the elements of the model alone.
@@ -274,6 +309,7 @@ impl<'a> Out<'a> {
     }
 
     /// A compressed page (W-R4). `decoded` is the bytes of the percent-encoded texts of the pages so far, which is what the reader sums.
+    pub(super) fn compressed_page(&mut self, page: &Page, decoded: &mut usize) -> Result<(), FileWriteError> {
         let limits = self.limits;
         let mut model = Out::new(limits);
         model.begin_page(&page.name);
@@ -288,6 +324,13 @@ impl<'a> Out<'a> {
         let packed = deflate(encoded.as_bytes()).ok_or_else(too_large)?;
         self.page = model.page.clone();
         self.diagram_start(page)?;
+        self.raw(&STANDARD.encode(&packed))?;
+        self.raw("</diagram>")?;
+        self.end_page();
+        Ok(())
+    }
+}
+
 /// `data` as a raw DEFLATE stream that this crate's reader takes: stored blocks where compressing would pass the reader's ratio of output to input.
 pub(crate) fn deflate(data: &[u8]) -> Option<Vec<u8>> {
     let at = |level: Compression| {
@@ -303,3 +346,6 @@ pub(crate) fn deflate(data: &[u8]) -> Option<Vec<u8>> {
     Some(packed)
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/mxfile/src/write/file/out/tests.rs"]
+mod tests;

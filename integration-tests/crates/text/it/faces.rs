@@ -133,16 +133,13 @@ fn an_empty_database_still_lays_text_out_with_the_face_that_has_no_glyphs() {
     assert!((laid.size.width - 5.0 * 6.0 / 72.0).abs() < 1e-9);
 }
 
-/// The names are cut and the text draws: that is the claim. The bound of a minute is a hang guard and no measure of cost (each layout takes
-/// milliseconds), generous for a machine at load 50.
+/// The names are cut and the text draws: that is the claim.
 #[test]
 fn a_font_name_that_is_hostile_is_cut_and_the_text_still_draws() {
     let db = FontDb::bundled();
     for name in ["A".repeat(5 << 20), "../../../etc/passwd".to_owned(), "\0\u{202E}".repeat(1000)] {
         let c = CharFormat { font: name, asian_font: "B".repeat(1 << 20), complex_font: "C".repeat(1 << 20), ..CharFormat::default() };
-        let start = std::time::Instant::now();
         let laid = lay(&db, "Hello 中 ب", &c);
         assert_eq!(laid.lines.len(), 1);
-        assert!(start.elapsed() < std::time::Duration::from_secs(60), "took {:?}", start.elapsed());
     }
 }

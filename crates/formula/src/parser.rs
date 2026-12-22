@@ -9,13 +9,11 @@ mod bare;
 mod literal;
 mod name;
 mod number;
+mod recorder;
 
-use crate::{
-    BinaryOp, Expr, MAX_DEPTH, MAX_NESTING, MAX_NODES, MAX_SOURCE_BYTES, ParseError, ParseErrorKind, Qualifier, QuotedQualifier, RefSpan, Segment,
-    SegmentSpan, UnaryOp,
-};
+pub(crate) use recorder::Recorder;
 
-pub(crate) type Res<T> = Result<T, ParseError>;
+use crate::{BinaryOp, Expr, MAX_DEPTH, MAX_NESTING, MAX_NODES, MAX_SOURCE_BYTES, ParseError, ParseErrorKind, QuotedQualifier, RefSpan, UnaryOp};
 
 /// The longest text of an unquoted index (`[Site-2]`), in bytes. A quoted one may be as long as a name. The printer quotes what is
 /// over this, so that its text reads back.
@@ -39,20 +37,13 @@ const WORD_OPERATORS: [(&str, BinaryOp); 12] = [
     ("EQ", BinaryOp::ExactEq),
     ("NE", BinaryOp::ExactNe),
 ];
+
 /// A parsed expression and the depth of the tree it roots (a leaf is 1).
 pub(crate) struct Node {
     pub expr: Expr,
     pub depth: usize,
 }
 
-    refs: Vec<Option<RefSpan>>,
-    /// The segments of the path being read.
-    segments: Vec<SegmentSpan>,
-    /// The segments of the last path read: the path of the reference that has just been read, if it is one.
-    last_path: Vec<SegmentSpan>,
-    /// The quoted names that begin a qualifier, listed for [`crate::quoted_qualifiers`] alone.
-    quoted: Option<Vec<QuotedQualifier>>,
-    fn note_quoted(&mut self, before: &[Qualifier], part: &[Segment]) {
 pub(crate) struct Parser<'a> {
     src: &'a str,
     pos: usize,
@@ -72,6 +63,7 @@ pub(crate) struct Parser<'a> {
     looked: usize,
 }
 
+pub(crate) type Res<T> = Result<T, ParseError>;
 
 impl<'a> Parser<'a> {
     /// A parser at the start of `src`. `bare` is the second reading of a text (`bare.rs`).
@@ -351,4 +343,5 @@ fn tightness(op: BinaryOp) -> u8 {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/formula/src/parser/tests.rs"]
 mod tests;

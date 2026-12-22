@@ -44,6 +44,7 @@ macro_rules! last_knot_law {
 
 last_knot_law!(the_last_knot_is_repeated_once_at_degree_1, 1, 4);
 last_knot_law!(the_last_knot_is_repeated_3_times_at_degree_3, 3, 6);
+
 /// Any finite number.
 fn any_finite() -> f64 {
     let v: f64 = kani::any();
@@ -159,7 +160,6 @@ fn one_knot(knot: f64, degree: usize) {
         }
     }
 }
-
 
 /// A knot at 2.5 is repeated as many times as the degree for every degree from 1 to 25, and a list of no knots is refused. (A knot of any value at
 /// degree 25 runs the solver out of memory.)

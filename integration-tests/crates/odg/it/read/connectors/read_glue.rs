@@ -3,7 +3,7 @@
 
 use diacraft_doc::{CellAddr, Document, RowKey, Shape, ShapeType};
 
-use crate::drawing::{Drawing, cell, cell_at, close, cm, formula, num, odf, only, page, row_cell, row_type, rows, shape as nth};
+use crate::support::drawing::{Drawing, cell, cell_at, close, cm, formula, num, odf, only, page, row_cell, row_type, rows, shape as nth};
 
 fn read(shapes: &str) -> (Document, diacraft_odg::ReadReport) {
     Drawing::a4().page(shapes).read()
@@ -459,7 +459,7 @@ fn odg_shapes_a_group_with_no_members_a_title_and_members_on_layers() {
     assert_eq!(g.kind, ShapeType::Group);
     assert_eq!(odf(g).kept.len(), 1);
     assert_eq!(report.kept("title"), 1);
-    assert_eq!(crate::drawing::text(cell(g.children.get(0).unwrap(), "LayerMember")), "0");
+    assert_eq!(crate::support::drawing::text(cell(g.children.get(0).unwrap(), "LayerMember")), "0");
     assert!(cell(g.children.get(1).unwrap(), "LayerMember").is_none());
 }
 

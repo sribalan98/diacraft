@@ -1,4 +1,4 @@
-//! The helpers of the walk that need no drawing; the comparison itself is tested through `drawing.compare` (`tests/it/compare_drawings.rs`).
+//! The helpers of the walk that need no drawing; the comparison itself is tested through `drawing.compare` (`integration-tests/crates/engine/it/diff/compare_drawings.rs`).
 
 use super::walk::longest_increasing;
 

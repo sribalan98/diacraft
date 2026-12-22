@@ -1,12 +1,12 @@
-//! The person's editing languages as a command, `language.editing`, and the preferred one a drawing that states no language is read in (design 5.1).
+//! The person's editing languages as a command, `language.editing`, and the preferred one a drawing that states no language is read in.
 
 use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape_with};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
 use crate::run;
-use crate::stencil_open::box_cells;
+use crate::stencil::store::stencil_open::box_cells;
+use crate::support::native_common::Dir;
 
 fn tags(answer: &Value) -> Vec<String> {
     answer["editing"].as_array().expect("a list").iter().map(|l| l["tag"].as_str().expect("a tag").to_owned()).collect()

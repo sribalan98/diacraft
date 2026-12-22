@@ -6,6 +6,8 @@ fn to_nine() -> HashMap<u32, u32> {
 
 #[test]
 fn a_member_list_names_the_new_shape_and_nothing_else_does() {
+    let source =
+        "SUM(DEPENDSON(1,Sheet.1!SheetRef(),Sheet.2!SheetRef()),DEPENDSON(6,Sheet.1!SheetRef()),DEPENDSON(2,Sheet.3!SheetRef(),Sheet.1!SheetRef()))";
     let rewritten = rewrite_members(source, &to_nine()).unwrap();
     assert_eq!(
         rewritten,

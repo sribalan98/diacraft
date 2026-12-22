@@ -1,14 +1,10 @@
-//! **What a stencil file says of itself** (F1 to F3, and the
-//! owner's rulings of 2026-11-28): the title in `docProps/core.xml`, the `Prompt` of each master's row and no Quick Shapes. A save of a VSDX stencil (`.vssx`, `.vssm`) gives its writer a
-//! copy of the drawing that says them; **the drawing in the session is not changed** (the file's reading is the baseline of the next save, and what it holds is given again from there).
+//! **What a VSDX stencil file says of itself** (`.vssx`, `.vssm`): its title, the `Prompt` of each master and no Quick Shapes (
+//! in `docs/commands/file.md`; F1 to F3).
 //!
-//! * **The title**. A title a person or a file gave is the stencil's own and stays. A new drawing's `Untitled`, or a blank title, is no name: a new file is given no title (the
-//!   writer gives a stencil with none no `dc:title`), and no name is made up from the file's; a save into the drawing's own file keeps the title that file holds.
-//! * **A master's prompt**. A `Prompt` a master holds stays exactly, the empty one too, whatever it says: no text tells whether a person or a save wrote it. A master with none
-//!   takes the `Prompt` the drawing's file holds for it, else, in a save that writes the file anew or changes it, its own alt-text description (`User.visAltDescription` of its one top-level
-//!   shape), else its own name. A save with no change writes the file as it was. The alt text is only read.
-//! * **No Quick Shapes**. A standard stencil file has no place for them: the file is written without DiaCraft's `quick_shapes` data, and the drawing keeps the choice. Every
-//!   other part of DiaCraft's data is written as it is. A save with no change leaves a file that holds the choice as it is.
+//! A save gives the stencil's writer a copy of the drawing that says them ([`for_file`]), and **the drawing in the session is not changed**: the
+//! file's reading is the baseline of the next save, and [`for_session`] gives it back the drawing's title, missing prompts and Quick Shapes. A
+//! master's prompt may be made from its alt-text description (`User.visAltDescription` of its one top-level shape), which is only read. A save with
+//! no change writes the file as it was, with any Quick Shapes it holds.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -204,9 +200,5 @@ fn mark(master: &Master) -> Mark<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/cmd/file/stencil_meta/tests.rs"]
+mod tests;

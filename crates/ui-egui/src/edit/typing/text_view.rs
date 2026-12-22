@@ -1,3 +1,36 @@
+//! How the open text editor looks: **the text is edited where the shape shows it, as the shape shows it.**
+//!
+//! The rules are `docs/commands/text.md`, "Editing text in the window". The renderer lays the text out and draws it
+//! (`diacraft_render::Renderer`: `shape_text`, `render_text`) with the code that draws the page, in the shape's own formatting, in its text
+//! block, from a copy of the drawing as it will be once the characters are sent (`preview`), so a block sized from its text is that size
+//! while typing; under the editor the page is drawn again with that shape's text left out. **The text edit is egui's** (the caret, the
+//! selection, the keys and an input method's composition), given a galley whose rows and characters stand where the renderer put them
+//! (`galley`), with letters that are never seen. The selection is pale blue, the caret teal, the block outlined dotted teal, and no box is
+//! drawn over the shape. After the edit ends the committed text is drawn over the block until the page's new picture is on the screen
+//! (`Linger`).
+
+mod page_patch;
+mod placed;
+mod target;
+mod text_canvas;
+
+pub(in crate::edit) use placed::Placed;
+pub(in crate::edit) use target::Target;
+pub(in crate::edit) use text_canvas::{Marks, Source, TextCanvas, galley};
+
+use page_patch::PagePatch;
+
+use std::ops::RangeInclusive;
+use std::sync::Arc;
+
+use diacraft_engine::doc::Document;
+use diacraft_render::ShapeText;
+use egui::{ColorImage, Context, Painter, Rect, Stroke, TextureHandle, TextureOptions, vec2};
+use kurbo::{Affine, Point, Rect as PaperRect};
+
+use crate::canvas::page_drawing::PageFrame;
+use crate::edit::Cx;
+use crate::window::theme::Tokens;
 
 /// The longest side of a picture the editor draws, in device pixels, whatever the graphics back end takes.
 const MOST_SIDE_PX: f32 = 4096.0;
@@ -19,6 +52,8 @@ struct Drawn {
     rect: Rect,
 }
 
+/// What the editor paints onto: the drawing area's painter, the window's colours, the view of the page, the page on the screen, and how its grid is painted.
+pub(in crate::edit) struct Board<'a> {
     pub painter: &'a Painter,
     pub t: &'a Tokens,
     pub cx: &'a Cx,
@@ -123,6 +158,15 @@ fn upload(ctx: &Context, slot: &mut Option<Drawn>, name: &str, of: Of, rect: Rec
     *slot = Some(Drawn { of, texture, rect });
 }
 
+/// The stroke of the caret: teal once the person has pressed a key or clicked in the editor, and none before.
+pub(in crate::edit) fn caret_stroke(t: &Tokens, shown: bool) -> Stroke {
     if shown { Stroke::new(2.0, t.text_caret) } else { Stroke::NONE }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/typing/text_view/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/ui-egui/src/edit/typing/text_view/kani_proofs.rs"]
+mod kani_proofs;

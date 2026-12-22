@@ -2,8 +2,11 @@ use std::collections::HashSet;
 
 use diacraft_doc::{Cell, CellAddr, CellName, Document, Owner, Value};
 
+use super::super::tests::decision;
+use super::Units;
 use crate::stencil::{self, MasterSpec, ensure_master_in, find_master};
 
+#[test]
 fn the_two_sizes_are_the_two_the_samples_show_and_neither_is_the_other_rounded() {
     let m = decision();
     assert_eq!(m.size_in(Units::Us), (1.0, 0.75));

@@ -16,6 +16,7 @@ fn inputs(style: RouteStyle) -> Inputs {
 fn near(a: P, b: P) -> bool {
     (a.0 - b.0).abs() < 1.0e-9 && (a.1 - b.1).abs() < 1.0e-9
 }
+
 #[test]
 fn a_bump_has_the_points_each_look_needs_and_starts_and_ends_on_the_line() {
     for (look, count) in [(Look::Arc, 13), (Look::Gap, 0), (Look::Square, 4), (Look::Sides(2), 3), (Look::Sides(7), 8)] {

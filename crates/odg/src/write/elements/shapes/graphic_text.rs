@@ -1,6 +1,6 @@
 //! **The paragraph and text properties of a shape's automatic graphic style**. A text takes its formatting from its runs' styles, then its
 //! paragraphs', then its shape's graphic style: a text with no style of its own, and a shape with no text at all, are formatted by the graphic style alone. The `.odg` reader keeps each property
-//! element of an automatic graphic style as it stated it ([`crate::read`]), and the style written for a shape says it again, **each attribute the cells read from what the shape's cells say**:
+//! element of an automatic graphic style as it stated it ([`crate::read`](mod@crate::read)), and the style written for a shape says it again, **each attribute the cells read from what the shape's cells say**:
 //!
 //! * an attribute the cells only approximate (an underline other than a solid one, a font family, a lowercase transform) is written as the file had it, as is one no cell reads;
 //! * one whose group of cells row 0 of the shape lacks is left out: the shape takes it from the style its links name, or from the default; so is a size ODF 1.4 refuses (0);
@@ -13,19 +13,18 @@ use std::sync::Arc;
 use diacraft_doc::{RawAttrs, RawElement, Row, Shape, Sheet, TextGroup, TextPart};
 
 use super::Editor;
-use super::asread::attr_ns;
 use crate::ext::odf14;
-use crate::read::names::Ns;
-use crate::read::units::length;
+use crate::read::values::units::length;
+use crate::read::{styling, values::names::Ns};
 use crate::write::WriteError;
-use crate::write::emit::Pfx;
-use crate::write::kept::{Bindings, declared_by};
-use crate::write::lengths::{length_text, same};
+use crate::write::markup::emit::Pfx;
+use crate::write::markup::kept::{Bindings, declared_by};
+use crate::write::markup::lengths::{length_text, same};
+use crate::write::model::shapes_as_read::attr_ns;
 use crate::write::model::sheets::{face_named, row_zero};
-use crate::write::runs::{Props, owned};
-use crate::write::stylemap::Val;
-use crate::write::styles::{KeptProperties, KeptRest, ReadAttribute, Said, SaidElement};
-
+use crate::write::paragraphs::runs::{Props, owned};
+use crate::write::styling::stylemap::Val;
+use crate::write::styling::styles::{KeptProperties, KeptRest, ReadAttribute, Said, SaidElement};
 
 /// What row 0 of a sheet says of a paragraph's or a run's attributes, as the writer of a style asks it: the row, and its attributes for a shape with no characters.
 struct First<'a> {
@@ -36,7 +35,7 @@ struct First<'a> {
 impl Editor<'_, '_> {
     /// Takes the paragraph or text properties `element` of a kept style: the element as written, and the element as kept when a cell reads one of its attributes. `None` for one that cannot be
     /// written (the style is then not complete).
-    pub(super) fn kept_properties(
+    pub(in crate::write) fn kept_properties(
         &mut self,
         element: &RawElement,
         text: bool,
@@ -69,7 +68,7 @@ impl Editor<'_, '_> {
     }
 
     /// The paragraph and text properties elements of the graphic style of `shape`, from what the style `name` it names kept (`rest`).
-    pub(super) fn style_properties(&mut self, shape: &Shape, name: &str, rest: &KeptRest) -> Result<Vec<Arc<str>>, WriteError> {
+    pub(in crate::write) fn style_properties(&mut self, shape: &Shape, name: &str, rest: &KeptRest) -> Result<Vec<Arc<str>>, WriteError> {
         if rest.properties.is_empty() {
             return Ok(Vec::new());
         }
@@ -208,7 +207,7 @@ fn same_value(local: &str, stated: &str, said: &str) -> bool {
         return true;
     }
     match local {
-        "font-weight" | "font-weight-complex" => crate::read::props::bold(stated).is_some_and(|bold| crate::read::props::bold(said) == Some(bold)),
+        "font-weight" | "font-weight-complex" => styling::props::bold(stated).is_some_and(|bold| styling::props::bold(said) == Some(bold)),
         "text-position" => stated.split_ascii_whitespace().next() == said.split_ascii_whitespace().next(),
         _ => matches!((length(stated), length(said)), (Some(a), Some(b)) if same(a.inches, b.inches)),
     }
@@ -246,6 +245,7 @@ fn once_each(element: &RawElement) -> Option<RawElement> {
     let attrs = RawAttrs::from_pairs(element.attrs.iter().filter(|(name, _)| seen.insert(name)));
     Some(RawElement { name: element.name.clone(), attrs, children: element.children.clone() })
 }
+
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../../unit-tests/crates/odg/src/write/elements/shapes/graphic_text/tests.rs"]
+mod tests;

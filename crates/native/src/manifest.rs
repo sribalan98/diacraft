@@ -7,6 +7,7 @@
 
 use diacraft_container::ContainerError;
 use diacraft_container::xml::{El, Node, XmlLimits, to_bytes};
+use diacraft_doc::digits;
 use diacraft_sheetxml::model::{Budget, URN};
 
 use crate::error::NativeError;
@@ -57,10 +58,10 @@ impl Row {
 
 /// A whole number written in decimal digits, up to nineteen of them (what a `u64` holds of any length of digits): a version's two numbers.
 fn version_number(text: &str) -> Option<u64> {
-    if text.is_empty() || text.len() > 19 || !text.bytes().all(|b| b.is_ascii_digit()) {
+    if text.len() > 19 {
         return None;
     }
-    text.parse().ok()
+    digits(text)
 }
 
 /// `major.minor`, two whole numbers with a dot between them.
@@ -178,7 +179,5 @@ pub(crate) fn xml_limits(container: &diacraft_container::Limits, tree_items: u64
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../unit-tests/crates/native/src/manifest/tests.rs"]
+mod tests;

@@ -1,3 +1,6 @@
+use kurbo::Shape as _;
+
+use super::*;
 
 // ---- The boxes of the marks. ----
 
@@ -106,10 +109,13 @@ fn the_walk_over_a_million_segments_with_no_length_is_linear_and_finds_the_real_
     // Counted, not timed: the walk asks about each segment at most once in all (from the start until a real segment, from the end until
     // one), 1,000,002 asks for the 1,000,001 segments. A walk that began again at each step would be the square of that.
     let segments = subpaths(&p).remove(0).len();
+    crate::tally::reset_tangents();
     let ends = open(&p);
     assert!(near(ends.begin_back, 1.0, 0.0) && near(ends.end_back, -1.0, 0.0));
+    let asked = crate::tally::tangents();
     assert!((segments..=segments + 2).contains(&asked), "{asked} segments asked about, of {segments}");
 }
+
 /// The line of the tests: 10 inches along x. Its two vertices are (0, 0), where a mark's back runs toward +x, and (10, 0), toward -x.
 fn straight() -> BezPath {
     path(|p| {

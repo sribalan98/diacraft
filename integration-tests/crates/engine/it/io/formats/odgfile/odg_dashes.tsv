@@ -1,0 +1,74 @@
+case	pattern	dots1	length1	dots2	length2	distance	stencil	master	x0	line_cap	cap	word	weight	text	name	shown_as	transparency
+round	2	1	700	0	0	500											
+round	3	1	0	0	0	500											
+round	4	1	700	1	0	500											
+round	5	1	700	2	0	500											
+round	6	2	700	1	0	500											
+round	7	1	1900	1	700	500											
+round	8	1	1900	2	700	500											
+round	9	1	300	0	0	300											
+round	10	1	0	0	0	300											
+round	11	1	300	1	0	300											
+round	12	1	300	2	0	300											
+round	13	2	300	1	0	300											
+round	14	1	900	1	300	300											
+round	15	1	900	2	300	300											
+round	16	1	1500	0	0	900											
+round	17	1	0	0	0	900											
+round	18	1	1500	1	0	900											
+round	19	1	1500	2	0	900											
+round	20	2	1500	1	0	900											
+round	21	1	3900	1	1500	900											
+round	22	1	3900	2	1500	900											
+round	23	1	100	0	0	200											
+flat	2	1	800	0	0	400											
+flat	3	1	100	0	0	400											
+flat	4	1	800	1	100	400											
+flat	5	1	800	2	100	400											
+flat	6	2	800	1	100	400											
+flat	7	1	2000	1	800	400											
+flat	8	1	2000	2	800	400											
+flat	9	1	400	0	0	200											
+flat	10	1	100	0	0	200											
+flat	11	1	400	1	100	200											
+flat	12	1	400	2	100	200											
+flat	13	2	400	1	100	200											
+flat	14	1	1000	1	400	200											
+flat	15	1	1000	2	400	200											
+flat	16	1	1600	0	0	800											
+flat	17	1	100	0	0	800											
+flat	18	1	1600	1	100	800											
+flat	19	1	1600	2	100	800											
+flat	20	2	1600	1	100	800											
+flat	21	1	4000	1	1600	800											
+flat	22	1	4000	2	1600	800											
+flat	23	1	200	0	0	100											
+dashed_masters							uml-class	uml-class.realization									
+dashed_masters							uml-class	uml-class.dependency									
+dashed_masters							uml-class	uml-class.note-link									
+dashed_masters							crows-foot	crows-foot.relationship									
+dashed_masters							bpmn	bpmn.message-flow									
+dashed_masters							bpmn	bpmn.association									
+dashed_masters							chen	chen.derived-attribute									
+drawn_pages									0.6	round							
+drawn_pages									4.6	flat							
+line_masters							uml-class	uml-class.realization									
+line_masters							legacy-chen	legacy.chen.derived-attribute									
+cap_words											0	round					
+cap_words											2	square					
+black_box_weights													1.0		thin		
+black_box_weights													3.0		middle		
+black_box_weights													6.0		heavy		
+fill_patterns														2.5		1	
+fill_patterns														0.4		1	
+fill_patterns														24.5		1	
+fill_patterns														6		6	
+fill_patterns														1		1	
+fill_patterns														0		0	
+fractions	1													2.5			50.0
+fractions	1													0.4			50.0
+fractions	1													1.6			50.0
+fractions	1													22.5			50.0
+fractions	5													5			50.0
+fractions	1													1			50.0
+fractions	0													0			0.0

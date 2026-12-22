@@ -7,7 +7,7 @@ use egui::{Key, Rect, Vec2};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, press, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];

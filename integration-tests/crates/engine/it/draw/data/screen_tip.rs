@@ -3,7 +3,7 @@
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
 
 const WORDS: &str = "  “Inlet” & \"return\"\nCheck first.  ";
@@ -223,7 +223,7 @@ fn redo_puts_a_tip_back_and_a_member_of_a_group_has_its_own() {
 /// the file as it was; a tip of a member, and the group's tip in a `.diacraft` file, are kept.
 #[test]
 fn a_tip_of_an_odg_group_with_no_name_refuses_the_save_in_words_and_a_diacraft_file_keeps_it() {
-    use crate::odg_build::{Dir as OdgDir, Drawing, open_bytes_in, rect};
+    use crate::support::odg_build::{Dir as OdgDir, Drawing, open_bytes_in, rect};
 
     let [a, b] = [("A", 1.0), ("B", 4.0)].map(|(name, x)| rect(name, (x, 1.0, 2.0, 1.0), ""));
     let bytes = Drawing::new().page(&format!("<draw:g>{a}{b}</draw:g>")).bytes();

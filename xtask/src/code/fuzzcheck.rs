@@ -1,27 +1,9 @@
-//! `cargo xtask fuzz-check`, and the `fuzz check` step of `ci`: every fuzz crate of the repository is type-checked on the
-//! toolchain the gate uses.
+//! `cargo xtask fuzz-check`, and the `fuzz check` step of `ci`: every fuzz crate of the repository is type-checked on the toolchain the gate uses,
+//! and laid out as `cargo fmt --check` wants.
 //!
-//! The fuzz crates (`crates/*/fuzz/`) are workspaces of their own: cargo-fuzz wants nightly and sanitizer flags, so they
-//! stay out of the DiaCraft workspace, and nothing else the gate runs compiles them. A target whose raw string was closed
-//! early went unnoticed that way until someone built it by hand. This step runs `cargo check --all-targets --all-features` on
-//! each fuzz crate's own manifest, with `--cfg fuzzing` as a libFuzzer build has it: no nightly, no sanitizer and no linking,
-//! which is all that a compile error needs.
-//!
-//! **No C++.** `libfuzzer-sys`'s build script compiles LLVM's libFuzzer (26 C++ files in 0.4.13) unless
-//! `CUSTOM_LIBFUZZER_PATH` names a library, and a check never links one. The command names an empty file, so the build script
-//! prints its link directives and compiles nothing, and the step needs no C++ compiler.
-//!
-//! **Lock, and no network unless it is needed.** The fuzz crates' `Cargo.lock` is git-ignored. A crate's lock is made from the
-//! workspace's, again whenever the workspace's changes (a copy of the one last used is kept beside the build): the type-check
-//! sees the dependency versions that ship, and the git dependencies stay at their pinned revisions, instead of the newest of
-//! everything. The two crates the workspace does not use (`libfuzzer-sys`, `arbitrary`) are added by `cargo update --workspace`
-//! run **offline first**, from cargo's own cache, and online only when that fails: the gate must not turn red because the network
-//! is down (the licence check, `deny.rs`, keeps network-bound work out for the same reason). The fuzz manifests pin both crates
-//! to an exact version (a test in `xtask/tests/it/fuzzcheck.rs` checks it), so a release of either cannot change the step.
-//!
-//! **Every crate is accounted for.** A manifest that is not the root's, not a workspace member and not a fuzz crate would be a
-//! crate that no gate step builds, and the step fails on it by name. A fuzz crate is found by its folder's name (`fuzz`), by the
-//! `cargo-fuzz = true` line, or by its dependency on `libfuzzer-sys`, so one in a folder of any other name is still checked.
+//! The fuzz crates (`crates/*/fuzz/`) are workspaces of their own, as cargo-fuzz wants nightly and sanitizer flags, so nothing else the gate runs
+//! compiles them. docs/testing.md, "Fuzz targets", says what the step checks, what fails it, and how it does without a C++ compiler and, where
+//! cargo's cache allows, without the network.
 
 use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
@@ -55,6 +37,8 @@ pub struct Checked {
     pub crates: Vec<String>,
     /// The targets in them.
     pub targets: usize,
+}
+
 /// A line of a manifest without its comment.
 fn code_of(line: &str) -> &str {
     line.split('#').next().unwrap_or_default()
@@ -154,6 +138,25 @@ pub fn command(crate_dir: &Path, target_dir: &Path, stub: &Path) -> Command {
         .env("CUSTOM_LIBFUZZER_PATH", stub)
         .env("CARGO_ENCODED_RUSTFLAGS", flags);
     c
+}
+
+/// The `cargo fmt --check` of one fuzz crate: its own manifest, and no changes.
+pub fn fmt_command(crate_dir: &Path) -> Command {
+    let mut c = crate::cargo();
+    c.current_dir(crate_dir).args(["fmt", "--check", "--manifest-path"]).arg(crate_dir.join("Cargo.toml"));
+    c
+}
+
+/// Runs `fmt_command` on the crate: `Ok` when it is laid out, else its diff is printed and the error names the crate.
+fn check_layout(dir: &str, crate_dir: &Path) -> Result<(), String> {
+    eprintln!("$ cargo fmt --check --manifest-path {dir}/Cargo.toml");
+    let out = fmt_command(crate_dir).output().map_err(|e| format!("{dir}: failed to spawn cargo fmt: {e}"))?;
+    if out.status.success() {
+        return Ok(());
+    }
+    let output = if out.stdout.is_empty() { &out.stderr } else { &out.stdout };
+    eprint!("{}", String::from_utf8_lossy(output));
+    Err(format!("{dir}: not laid out by cargo fmt (run `cargo fmt --manifest-path {dir}/Cargo.toml`)"))
 }
 
 /// `cargo update --workspace` on the crate's manifest: it completes the lock the crate was given (the packages the crate needs and the
@@ -285,6 +288,7 @@ fn check_crate(root: &Path, dir: &str, files: &[String], workspace: &Workspace, 
     let record = target_dir.join(format!("{}.seeded-lock", dir.replace('/', "-")));
     seed_lock(root, &crate_dir, &record).map_err(|e| format!("{dir}: {e}"))?;
     resolve(|offline| run_resolve(&crate_dir, offline)).map_err(|e| format!("{dir}: {e}"))?;
+    check_layout(dir, &crate_dir)?;
     eprintln!("$ cargo check --manifest-path {dir}/Cargo.toml --all-targets --all-features ({} targets)", workspace.bins.len());
     let (ok, failed) = run_reading_errors(command(&crate_dir, target_dir, stub), &mut std::io::stderr()).map_err(|e| format!("{dir}: {e}"))?;
     if ok {
@@ -297,8 +301,6 @@ fn check_crate(root: &Path, dir: &str, files: &[String], workspace: &Workspace, 
         ));
     }
     Err(format!("{dir}: does not compile: {}", failed.join(", ")))
-}
-
 }
 
 /// Type-checks every fuzz crate under `root` into `target_dir`, skipping those whose manifest is in `members` (the workspace's own

@@ -5,7 +5,9 @@ summary: Use the Org Chart tab to set a chart's layout, lay it out again, arrang
 keywords: org chart, organization chart, organisation chart, hierarchy, layout, re-layout, arrange subordinates, reports, manager, positions, picture, photo, top to bottom, hanging
 description: Use the Org Chart tab to choose how an organization chart is laid out, lay it out again, arrange a manager's reports and put a photo on a position.
 ---
-The Org Chart tab shows while the drawing holds an organization chart, between View and Help, and goes when the last position goes. It lays the chart out for you: the positions keep their sizes, no two overlap, and the connectors between them are glued and routed again. For drawing a chart and its families of shapes, see [Organization chart families](topic:org-chart-families).
+The Org Chart tab shows while the drawing holds an organization chart, between View and Help, and goes when the last position goes.
+
+The tab lays the chart out for you. The positions keep their sizes, no two overlap, and the connectors between them are glued and routed again. For drawing a chart and its families of shapes, see [Organization chart families](topic:org-chart-families).
 
 ## Choose a layout {#layout}
 
@@ -45,10 +47,18 @@ With no position selected, or several, the tab says to select one position.
 
 ## Shapes and data {#shapes}
 
-[Change Style](ctl:OrgChartChangeStyle) moves the whole chart to another family of shapes, and [Card Styles](ctl:OrgChartCardStyles) gives it one of twelve looks. See [Organization chart families](topic:org-chart-families) and [Organization chart styles](topic:org-chart-styles). [Import](ctl:OrgChartDataImport) builds a chart from a file of employees: see [Start a drawing from a template](topic:start-from-template#template-setup). [Compare](ctl:OrgChartDataCompare), in the Organization Data group, compares the positions of this chart with another version of it: see [Compare drawings](topic:compare-drawings#org).
+[Change Style](ctl:OrgChartChangeStyle) moves the whole chart to another family of shapes, and [Card Styles](ctl:OrgChartCardStyles) gives it one of twelve looks. See [Organization chart families](topic:org-chart-families) and [Organization chart styles](topic:org-chart-styles).
+
+[Import](ctl:OrgChartDataImport) builds a chart from a file of employees: see [Start a drawing from a template](topic:start-from-template#template-setup). [Compare](ctl:OrgChartDataCompare), in the Organization Data group, compares the positions of this chart with another version of it: see [Compare drawings](topic:compare-drawings#org).
 
 Each layout, arrangement and change of picture is one step, so [Ctrl+Z](key:Cmd+Z) takes it back.
 
-## What is not available yet {#not-yet}
+## Greyed controls {#not-yet}
 
-**Fit to Page**, **Synchronize**, the Arrange group (**Move Further**, **Move Closer**, **Move**, **Move Left**, **Move Right** and **Show/Hide Subordinates**), **Height**, **Width**, **Position Type**, **Multiple Pictures...** and **Export** are not available yet. A position already on the page cannot yet be dragged onto a new manager.
+These controls are greyed, and their tip says "Not available yet":
+
+- **Fit to Page** and **Synchronize**;
+- the Arrange group: **Move Further**, **Move Closer**, **Move**, **Move Left**, **Move Right** and **Show/Hide Subordinates**;
+- **Height**, **Width**, **Position Type**, **Multiple Pictures...** and **Export**.
+
+A position already on the page cannot be dragged onto a new manager.

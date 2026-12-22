@@ -1,3 +1,13 @@
+//! The sections of the Layer Properties dialog's controls.
+
+use diacraft_engine::draw::layers::MAX_NAME_CHARS;
+use egui::{CornerRadius, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
+
+use super::{NewLayer, PropertiesDialog, Row, swatch};
+use crate::window::theme::{self, Tokens, size};
+
+/// New..., Remove and Rename...
+pub(super) fn properties_actions(ui: &mut Ui, d: &mut PropertiesDialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
     ui.horizontal(|ui| {
         let has_selection = d.selected.is_some_and(|i| i < d.rows.len());
         for (label, key, enabled) in
@@ -10,6 +20,7 @@
             }
             match key {
                 "layers.new" => d.new_layer = Some(NewLayer::default()),
+                "layers.rename" => d.rename(d.selected),
                 _ => {
                     if let Some(at) = d.selected {
                         match d.rows.get(at).map(Row::shapes) {
@@ -21,8 +32,28 @@
             }
         }
     });
+}
+
+/// The box of the layer being renamed. It asks for the keyboard until it has it, and no more: Enter, or a press elsewhere, then ends the renaming.
+pub(super) fn properties_name_box(ui: &mut Ui, d: &mut PropertiesDialog, at: usize, name: &mut String, seen: &mut Vec<(String, egui::Rect, bool)>) {
+    let edit = ui.add(egui::TextEdit::singleline(name).desired_width(140.0).char_limit(MAX_NAME_CHARS).font(theme::font(size::LABEL)));
     let edit = edit.accessible_name("Layer name");
     seen.push((format!("layers.row.{at}.name_edit"), edit.rect, true));
+    if !d.rename_focused {
+        if edit.has_focus() {
+            d.rename_focused = true;
+        } else {
+            edit.request_focus();
+            ui.ctx().request_repaint();
+        }
+    }
+    if edit.lost_focus() {
+        d.renaming = None;
+    }
+}
+
+/// The question Remove asks about a layer that has shapes.
+pub(super) fn properties_remove_question(ui: &mut Ui, t: &Tokens, d: &mut PropertiesDialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
     if let Some(at) = d.confirm {
         let (name, shapes) = d.rows.get(at).map(|r| (r.name.clone(), r.shapes())).unwrap_or_default();
         ui.add_space(4.0);
@@ -50,6 +81,16 @@
             }
         });
     }
+}
+
+/// The Layer color row: None (the colour 255) and the table's swatches.
+pub(super) fn properties_colour_row(
+    ui: &mut Ui,
+    t: &Tokens,
+    d: &mut PropertiesDialog,
+    table: &[(u8, u8, u8)],
+    seen: &mut Vec<(String, egui::Rect, bool)>,
+) {
     ui.add_space(6.0);
     let selected = d.selected.filter(|i| *i < d.rows.len());
     ui.horizontal(|ui| {
@@ -91,10 +132,18 @@
             }
         }
     });
+}
+
+/// The Transparency row, 0 to 100 percent and kept as the share the `ColorTrans` cell holds, and the Remove unreferenced layers box.
+pub(super) fn properties_transparency(ui: &mut Ui, t: &Tokens, d: &mut PropertiesDialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
+    let selected = d.selected.filter(|i| *i < d.rows.len());
     ui.horizontal(|ui| {
         ui.label(RichText::new("Transparency").font(theme::font(size::LABEL)).color(if selected.is_some() { t.text } else { t.text_dim }));
         let mut percent = selected.and_then(|i| d.rows.get(i)).map_or(0.0, |r| r.transparency * 100.0);
         let enabled = selected.is_some();
+        // The slider writes a value only when the person moves it: one that is no whole percent stays as it is.
+        let slider =
+            ui.add_enabled(enabled, egui::Slider::new(&mut percent, 0.0..=100.0).show_value(false).integer().clamping(egui::SliderClamping::Edits));
         slider.widget_info(|| egui::WidgetInfo::slider(enabled, percent, "Layer transparency".to_owned()));
         let slider = slider.accessible_name("Layer transparency");
         seen.push(("layers.transparency".to_owned(), slider.rect, enabled));

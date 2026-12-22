@@ -28,7 +28,7 @@ A `.fodg` holds its drawing in a single XML file. Save writes edits back to that
 
 DiaCraft opens and saves `.drawio` files. Choose File → Open and select a `.drawio` or `.dio` file. Plain and compressed diagrams, and diagrams kept inside `.drawio.svg` and `.drawio.png` pictures, open as new drawings with their pages, layers, shapes, connectors, text, data, pictures and page colours. Read the import summary to see which items DiaCraft simplified or left out.
 
-For example, DiaCraft routes right-angle connectors that have no waypoints itself. The shapes of the flowchart, basic, block arrow, BPMN, C4, cloud and Kubernetes libraries open as DiaCraft’s own shapes, and a shape that carries its own stencil is drawn with its outline and connection points.
+For example, DiaCraft routes right-angle connectors that have no waypoints itself. The shapes of the flowchart, basic, block arrow, BPMN, C4, cloud and Kubernetes libraries open as DiaCraft’s own shapes. A shape that carries its own stencil is drawn with its outline and connection points.
 
 Save As writes any drawing, except a stencil, as a `.drawio` file with every page. Export writes a copy with every page and leaves your drawing as it was. A card then says what the file could not keep. Formulas, master shapes and other ShapeSheet data are not in it, and DiaCraft opens its own file as a new drawing.
 
@@ -36,11 +36,15 @@ The first Save of a diagram you opened offers a `.drawio` file of the same name,
 
 ## Open an Excalidraw drawing {#scene-json}
 
-Choose File → Open and select an Excalidraw `.excalidraw` file, or a `.json` file that holds an Excalidraw scene or shapes copied in Excalidraw. It opens as a new drawing of shapes you can edit, with its text, groups, arrows, freehand strokes and pictures, and a card lists what was approximated. Save As gives it a file of its own, first offered as an Excalidraw scene; choose `.diacraft` to keep everything you add. See [Open an Excalidraw drawing](topic:open-scene-json) and [Save a page as an Excalidraw scene](topic:save-excalidraw-scenes).
+Choose File → Open and select an Excalidraw `.excalidraw` file, or a `.json` file that holds an Excalidraw scene or shapes copied in Excalidraw. It opens as a new drawing of shapes you can edit, with its text, groups, arrows, freehand strokes and pictures, and a card lists what was approximated.
+
+Save As gives it a file of its own, first offered as an Excalidraw scene; choose `.diacraft` to keep everything you add. See [Open an Excalidraw drawing](topic:open-scene-json) and [Save a page as an Excalidraw scene](topic:save-excalidraw-scenes).
 
 ## Choose another format {#another-format}
 
-Choose **File → Save As** and pick a type. Select `.diacraft` to keep editing in DiaCraft’s native format, or save a VSDX drawing as an OpenDocument drawing and an OpenDocument drawing as a VSDX type. Where the new type cannot hold part of a drawing, the save tells you what, in words. To share a finished page, use **File → Export** for PNG, SVG, PDF or an Excalidraw scene, or for a `.drawio` copy of the whole drawing.
+Choose **File → Save As** and pick a type. Select `.diacraft` to keep editing in DiaCraft’s native format, or save a VSDX drawing as an OpenDocument drawing and an OpenDocument drawing as a VSDX type. Where the new type cannot hold part of a drawing, the save tells you what, in words.
+
+To share a finished page, use **File → Export** for PNG, SVG, PDF or an Excalidraw scene, or for a `.drawio` copy of the whole drawing.
 
 | The drawing came from | Save writes | Save As can write |
 |---|---|---|

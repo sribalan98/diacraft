@@ -68,4 +68,5 @@ fn has_no_diagram(head: &[u8]) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/import/by_name/tests.rs"]
 mod tests;

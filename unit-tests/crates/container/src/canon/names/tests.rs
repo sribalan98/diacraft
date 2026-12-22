@@ -1,7 +1,15 @@
+use super::super::Definition;
+use super::*;
+use crate::canon::Name;
+use crate::limits::XmlLimits;
+use crate::xml;
+
+pub(super) const S: &str = "urn:s";
 const NAME: Name = Name { ns: S, local: "name" };
 const DEF: Name = Name { ns: S, local: "def" };
 const TAKES: &[Takes] = &[Takes { element: DEF, family: "" }];
 
+pub(super) const RULE: FreeNames = FreeNames {
     container: Name { ns: S, local: "autos" },
     definitions: &[Definition { element: DEF, family: None }],
     name: NAME,
@@ -9,11 +17,13 @@ const TAKES: &[Takes] = &[Takes { element: DEF, family: "" }];
     definition_references: &[Reference { attr: Name { ns: S, local: "ref" }, on: None, takes: TAKES, list: false }],
     scopes: &[],
 };
+pub(super) const RULES: Rules = Rules { free_names: &[RULE], ..Rules::NONE };
 
 fn parse(inner: &str) -> El {
     xml::parse_with(format!("<s:doc xmlns:s=\"{S}\"><s:autos>{inner}</s:autos></s:doc>").as_bytes(), &XmlLimits::default()).unwrap()
 }
 
+pub(super) fn doc(names: &[&str], body: &str) -> El {
     parse(&names.iter().map(|n| format!("<s:def s:name=\"{n}\"><s:p v=\"{body}\"/></s:def>")).collect::<String>())
 }
 
@@ -23,6 +33,7 @@ fn a_marker_is_the_character_no_document_holds_and_the_number() {
     assert_eq!(marker(12), "\u{4}12");
     assert!(xml::parse_with("<a v=\"\u{4}\"/>".as_bytes(), &XmlLimits::default()).is_err(), "a document cannot say the marker itself");
 }
+
 fn def_naming(refs: Vec<usize>) -> Def<'static> {
     Def { at: 0, key: ("", "", "", ""), refs, state: 0, height: 0, bad: false }
 }

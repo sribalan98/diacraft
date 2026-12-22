@@ -1,12 +1,12 @@
-//! The namespace that builds made before the first public release wrote, `urn:io.github.one_bit.diacraft:extension`, is **another program's** to the whole-model codec
-//! (the owner's ruling of 2026-12-05: no compatibility with older DiaCraft before 1.0.0). The content stamp still spells DiaCraft's namespace that way (the format's 3.17), so that
-//! no stored stamp moves. Every input is written by hand; the XML goes through the real reader at the native limits.
+//! The namespace that builds made before the first public release wrote, `urn:io.github.one_bit.diacraft:extension`, is **another program's** to the
+//! whole-model codec (no compatibility with older DiaCraft before 1.0.0). The content stamp still spells DiaCraft's namespace that way (the format's
+//! 3.17), so that no stored stamp moves. Every input is written by hand; the XML goes through the real reader at the native limits.
 use diacraft_container::Limits;
 use diacraft_container::xml::{El, parse_with};
 use diacraft_doc::Document;
 use diacraft_sheetxml::model::{Budget, MemBlobs, URN, content_stamp, decode_page, encode_page};
 
-use super::model_util::*;
+use crate::model::model_util::*;
 
 /// The namespace those builds wrote.
 const OLD: &str = "urn:io.github.one_bit.diacraft:extension";
@@ -38,7 +38,7 @@ fn an_element_of_that_namespace_inside_a_page_is_kept_as_another_programs() {
 /// `model_vectors` pins those stamps too.
 #[test]
 fn the_content_stamp_of_a_blank_drawing_is_still_the_one_stored_since_the_first_version() {
-    let decimal = diacraft_testkit::fixtures::with_decimal_inch_scale(Document::new_blank());
+    let decimal = diacraft_testkit::fixtures::with_decimal_inch_scale(diacraft_testkit::fixtures::without_page_margins(Document::new_blank()));
     let doc = diacraft_testkit::fixtures::without_root_factor(decimal);
     let stamp = content_stamp(&doc, &mut Budget::for_open(&Limits::default())).unwrap();
     assert_eq!(stamp.text(), "00ebc460d282d097");

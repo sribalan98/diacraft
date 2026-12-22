@@ -1,5 +1,4 @@
-//! The fixes of the narrow re-review: what a kept read holds is never made of a draft that is thrown away, a closed drawing keeps no read
-//! And the survivors of the re-review's mutation runs. The settings are the spec's "Settings for vectors": the grid and the ruler off, the Snap switch and the
+//! What a kept read holds is never made of a draft that is thrown away, a closed drawing keeps no read, and the survivors of mutation runs. The settings are the spec's "Settings for vectors": the grid and the ruler off, the Snap switch and the
 //! alignment box on; paper inches, y up, 96 screen points to an inch.
 
 use std::sync::Arc;
@@ -11,7 +10,7 @@ use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
 use super::snap_reads::{commands, made_ready, rects, snap};
-use super::stencil_open::{Dir, stencil_bytes};
+use crate::stencil::store::stencil_open::{Dir, stencil_bytes};
 use crate::{blank_session, run};
 
 macro_rules! master_parts {
@@ -36,6 +35,8 @@ master_parts! {
     part_3 => 2,
     part_4 => 3,
     part_5 => 4,
+}
+
 /// The parts the sweep of the stock masters is cut into, each a test of its own that nextest runs side by side: a part holds every master whose place in the catalogue leaves its number when
 /// divided by this count, so that the parts together hold each master once.
 const MASTER_PARTS: usize = 5;
@@ -97,9 +98,9 @@ fn probed(s: &mut Session) -> (Value, Document) {
     (answer, s.document().unwrap().clone())
 }
 
-/// **Of the re-review.** A `command.batch` of a snapped `shape.drop` and a step that fails puts the revision back, and the read the session kept for that revision stays. The
-/// drop took the read before its edit and asked it with the draft of the document; the read's index of the shapes, made at the first query, was made of the draft, and held the new
-/// shape. The next snapped move then lined up with a shape that is not there. The page is read as the document is before the edit, whether or not the reader had made it ready.
+/// **A failed batch leaves no draft shape in the kept read.** A `command.batch` of a snapped `shape.drop` and a step that fails puts the revision back, and the read the session kept for that revision stays. The
+/// drop takes the read before its edit and asks it with the draft of the document; the read's index of the shapes, made at the first query, would be made of the draft, and hold the new
+/// shape. The next snapped move would then line up with a shape that is not there. The page is read as the document is before the edit, whether or not the reader had made it ready.
 #[test]
 fn a_failed_batch_with_a_snapped_drop_leaves_no_phantom_shape_in_the_kept_read() {
     for ready in [false, true] {
@@ -196,8 +197,8 @@ fn no_command_that_snaps_leaves_the_shapes_of_its_draft_in_the_kept_read_when_it
     }
 }
 
-/// **Of the re-review.** A new drawing and an opened one replace the document: the reads the session kept were of the drawing that is gone, and each holds a page's index and
-/// targets. None is kept, and none is found, after either (the revision moving had made them unfound, but nothing dropped them).
+/// **A new drawing keeps no read of the closed one.** A new drawing and an opened one replace the document: the reads the session keeps would be of the drawing that is gone, and each holds a page's index and
+/// targets. None is kept, and none is found, after either (the revision moving makes them unfound, and the cache drops them too).
 #[test]
 fn a_new_drawing_and_an_opened_one_leave_no_read_of_the_one_that_was_closed() {
     let dir = Dir::new();
@@ -235,7 +236,7 @@ fn a_snap_after_an_opened_file_is_what_a_session_that_never_had_another_open_say
     assert!(!hits(&a), "the opened drawing's shape 2 is at y = 15: {a}");
 }
 
-/// M4 of the re-review: a new drawing and an opened one **move the revision** (a frontend redraws when it differs, and a read kept for the old one is not found by it), whatever
+/// A new drawing and an opened one **move the revision** (a frontend redraws when it differs, and a read kept for the old one is not found by it), whatever
 /// the cache does with its reads.
 #[test]
 fn a_new_drawing_and_an_opened_one_move_the_revision_the_snap_reads_are_kept_by() {
@@ -252,7 +253,7 @@ fn a_new_drawing_and_an_opened_one_move_the_revision_the_snap_reads_are_kept_by(
     assert!(s.revision() > new, "file.open moved it from {new} to {}", s.revision());
 }
 
-/// The compare harness of the re-review: two sessions of one drawing, `kept` with the page made ready before `edit` and `control` with no read at all; after the edit a probe of a
+/// The compare harness: two sessions of one drawing, `kept` with the page made ready before `edit` and `control` with no read at all; after the edit a probe of a
 /// snapped move answers the same in both (a stale read would line up with what was there), the documents are equal, and `kept_found` says whether the command found a kept read.
 fn compare(what: &str, before: impl Fn(&mut Session), edit: impl Fn(&mut Session), y2: f64, expect_found: bool) -> Value {
     let (mut kept, mut control) = (session_with(scene(y2)), session_with(scene(y2)));
@@ -275,7 +276,7 @@ fn move_by(s: &mut Session, id: u32, dy: f64) {
     run(s, "shape.move", json!({"ids": [id], "dx": 0.0, "dy": dy, "page": 1}));
 }
 
-/// The re-review's soundness cases (held in the re-review, and kept): after every kind of edit a snap on a read kept before it answers what a session with no read answers, and finds
+/// The soundness cases: after every kind of edit a snap on a read kept before it answers what a session with no read answers, and finds
 /// no kept read where the revision moved.
 #[test]
 fn every_kind_of_edit_leaves_no_stale_read() {
@@ -392,7 +393,7 @@ fn the_reader_and_a_command_at_once_agree() {
     });
 }
 
-/// **M5 of the re-review** (`shape.rs`, the cap of a snapped move): 512 shapes are snapped, 513 are refused in words, by a release, by a press of an arrow key and by a place.
+/// **The cap of a snapped move** (`shape.rs`): 512 shapes are snapped, 513 are refused in words, by a release, by a press of an arrow key and by a place.
 #[test]
 fn a_snapped_move_of_more_than_512_shapes_is_refused_in_words_and_512_is_not() {
     let mut page = PageBuilder::new().cell("PageWidth", "400").cell("PageHeight", "400");
@@ -412,7 +413,7 @@ fn a_snapped_move_of_more_than_512_shapes_is_refused_in_words_and_512_is_not() {
     assert!(e.contains(words), "{e}");
 }
 
-/// **M6 of the re-review** (`pin_of`, which divides by the page's scale to say paper inches): a shape at (10, 10) drawing units with its pin off the middle of its box is at (10, 10)
+/// **`pin_of`**, which divides by the page's scale to say paper inches: a shape at (10, 10) drawing units with its pin off the middle of its box is at (10, 10)
 /// paper inches on a page drawn at 1 to 1, at (5, 5) at 2 to 1 and at (20, 20) at 1 to 2; a turn's angle mark is drawn there.
 #[test]
 fn the_pin_of_a_shape_is_in_paper_inches_on_a_page_at_any_scale() {
@@ -507,7 +508,7 @@ fn the_pin_of_a_shape_whose_place_overflows_on_one_axis_is_none() {
     assert!(x > 1.0e308 && x.is_finite() && (y - 5.0).abs() < 1e-9, "the group's own pin is where it is: {x}, {y}");
 }
 
-// ---------------------------------------------------------------------------------------------------------------- the re-review of F3's failed-batch cases, taken in
+// ---------------------------------------------------------------------------------------------------------------- the failed-batch cases, taken in
 
 /// The page made ready by `kind` for the shapes `moving`, as the window's reader does it: the page the session keeps.
 fn ready_for(s: &Session, moving: &[u32], kind: Kind) -> Arc<SnapPage> {
@@ -544,7 +545,7 @@ fn no_draft_shape_in_the_index(s: &Session, reads: &[Arc<SnapPage>], what: &str)
     }
 }
 
-/// **The matrix of the re-review:** batches of every shape around a snapped drop (the drop first, last and between edits, two drops, a nested batch, a place, an undo and a new drawing
+/// **The matrix of failed batches:** batches of every shape around a snapped drop (the drop first, last and between edits, two drops, a nested batch, a place, an undo and a new drawing
 /// after it), each run cold and made ready for four kinds of query, on a session with a kept read and on a control with none: the batch ends as it does on the control, the document
 /// and the revision are as they were, no read indexes a shape of the drop, and the probe afterwards answers what the control's does.
 #[test]
@@ -613,8 +614,6 @@ fn no_stock_master_leaves_a_draft_shape(part: usize) {
             no_draft_shape_in_the_index(&s, &[page], id);
         }
     }
-}
-
 }
 
 #[test]

@@ -1,5 +1,15 @@
 //! Plain `f64` geometry, x right and y up, and the number checks every input passes before any arithmetic.
 
+mod dir;
+mod dir_set;
+mod point;
+mod rect;
+
+pub use dir::{DIRS, Dir};
+pub use dir_set::DirSet;
+pub use point::Point;
+pub use rect::Rect;
+
 /// The farthest a coordinate may be from the origin: a point or a box beyond it (or not a finite number) is left out or refused.
 pub const MAX_COORD: f64 = 1.0e6;
 
@@ -7,7 +17,7 @@ pub const MAX_COORD: f64 = 1.0e6;
 pub const EPS: f64 = 1.0e-9;
 
 /// A number that is finite and within [`MAX_COORD`].
-pub fn coord_ok(v: f64) -> bool {
+pub(crate) fn coord_ok(v: f64) -> bool {
     v.is_finite() && v.abs() <= MAX_COORD
 }
 
@@ -16,8 +26,6 @@ pub fn clean(v: f64, cap: f64) -> f64 {
     if v.is_finite() && v > 0.0 { v.min(cap) } else { 0.0 }
 }
 
-    /// Whether both numbers are finite and within [`MAX_COORD`].
-    /// Whether every number is finite and within [`MAX_COORD`] and the corners are the right way round.
 /// The bends a move from heading `from` to heading `to` makes: 0 for the same way, 1 for a quarter turn, `None` for a reversal (a route never turns back on itself).
 pub const fn turn_cost(from: Dir, to: Dir) -> Option<u8> {
     match (to.index() + 4 - from.index()) % 4 {
@@ -27,7 +35,6 @@ pub const fn turn_cost(from: Dir, to: Dir) -> Option<u8> {
     }
 }
 
-    pub const fn is_any(self) -> bool {
 /// The sign of `v` with a dead band of [`EPS`]: -1, 0 or 1.
 pub fn sign(v: f64) -> i8 {
     if v > EPS {
@@ -40,4 +47,5 @@ pub fn sign(v: f64) -> i8 {
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/route/src/geom/kani_k9.rs"]
 mod kani_k9;

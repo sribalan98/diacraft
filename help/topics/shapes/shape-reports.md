@@ -5,7 +5,9 @@ summary: Run one of ten reports on the page, as a table or a CSV file: count its
 keywords: report, shape report, schedule, door schedule, window schedule, equipment list, valve list, table, inventory, count shapes, bill of materials, quantity, master name, shape data, csv, spreadsheet, export, comma separated
 site: no
 ---
-A shape report lists the shapes of one kind on the page, with their text and their Shape Data, one row each, or, in the Inventory report, counts the shapes of the page by the master they come from. DiaCraft places the list on the page as a table that you can move, restyle and type in, or writes it as a CSV file that a spreadsheet opens.
+A shape report lists the shapes of one kind on the page, one row each, with their text and their Shape Data. The Inventory report counts the shapes of the page by their master instead.
+
+DiaCraft places the list on the page as a table that you can move, restyle and type in, or writes it as a CSV file that a spreadsheet opens.
 
 ## Run a report
 
@@ -21,7 +23,8 @@ A table appears in the middle of the page and is selected. One undo step takes i
 
 Choose **CSV file** in the Run Report step to write the rows of the report to a file instead of placing a table.
 
-- **Save report as** holds the file's name. It starts as the report's name with `.csv`, in the folder of your drawing's file or the folder you last wrote a report to. Type another name, or choose **Browse** to pick the place with the system's Save dialog. A name without a type gets `.csv`. Another type is refused, because a report is written as CSV and nothing else.
+- **Save report as** holds the file's name. It starts as the report's name with `.csv`, in the folder of your drawing's file or the folder you last wrote a report to.
+- Type another name, or choose **Browse** to pick the place with the system's Save dialog. A name without a type gets `.csv`. Another type is refused: a report is written as CSV only.
 - **Separator** is a comma (the default), a semicolon or a tab. Choose the semicolon if your spreadsheet uses a comma as its decimal mark.
 - **Pages** is **This page** (the page on view) or **All pages**. With all pages the file gets a first column, **Page**, with the name of each shape's page. Background pages are not read.
 
@@ -33,15 +36,15 @@ In the browser the file is handed to you as a download, or written to the file y
 
 - The file is UTF-8 and begins with a byte order mark, so that a spreadsheet opens it correctly in any language setting.
 - The first line holds the headings of the report's columns. Every line ends with a carriage return and a line feed, the last one too.
-- A cell is the text the table would show, not cut at 160 characters. A cell of more than 32,767 characters, the most a spreadsheet's cell holds, ends in an ellipsis, and the run says how many were cut.
-- A cell that holds the separator, a double quote or a line break, or begins or ends with a blank, is put in double quotes, and a quote inside it is written twice.
-- A cell that a spreadsheet would run as a formula (it begins with `=`, `+`, `-`, `@` or a tab, and is not a plain number such as `-5`) gets a single quote before it, so it shows as the text it is. The run says how many cells were changed so.
+- A cell is the text the table would show, not cut at 160 characters. A spreadsheet's cell holds at most 32,767 characters. A longer cell ends in an ellipsis, and the run says how many were cut.
+- A cell is put in double quotes when it holds the separator, a double quote or a line break, or begins or ends with a blank. A quote inside it is written twice.
+- A cell that begins with `=`, `+`, `-`, `@` or a tab, and is not a plain number such as `-5`, gets a single quote before it. A spreadsheet then shows it as text, not as a formula. The run says how many cells were changed so.
 
 Programs can write the same file with [Export Shape Report to CSV](cmd:report.export), and `diacraft-cli report` does it from a terminal.
 
 ## Count the shapes of a page {#inventory}
 
-The **Inventory** report counts the shapes of the page that come from a master: one row for each master's name, under **Master Name**, with how many shapes of it the page holds, under **Quantity**. Connectors count too. Use it for a bill of materials: how many valves, breakers or chairs a plan holds.
+The **Inventory** report counts the shapes of the page that come from a master. It has one row for each master's name, under **Master Name**, with the number of its shapes under **Quantity**. Connectors count too. Use it for a bill of materials: how many valves, breakers or chairs a plan holds.
 
 - The rows go by name from A to Z. A name is read as text, so "16-Point Star" comes before "5-Point Star", and two names that differ only in capital letters are two rows, next to each other.
 - A connector drawn with the Connector tool counts in the row **Dynamic connector**, with the shapes of a master of that name. A line drawn with the Line tool does not count.
@@ -70,9 +73,18 @@ When a page holds shapes but none of them counts, DiaCraft says so and adds what
 | Valve list | valves |
 | Instrument list | instruments |
 
-Each report but the Inventory lists the shape's text first, then the Shape Data fields of its kind in a fixed order. A field that is hidden on a shape is left empty, except the space an asset belongs to in the Move report. These columns are DiaCraft's own choice and may change.
+Each report but the Inventory lists the shape's text first, then the Shape Data fields of its kind in a fixed order. These columns are DiaCraft's own choice. A field that is hidden on a shape is left empty, except the space an asset belongs to in the Move report.
 
-The four lists for process drawings each start with **Displayed Text**, which is always there. It is the shape's text or, when the shape has none, its tag, such as **E-1**. A valve with no number has the tag **V-0**. It shows nothing there unless it has text of its own. The rows of these four lists go by **Displayed Text** from A to Z, not by the order of the page. Tags are read as text, so **E-10** comes before **E-2**. The Equipment list goes on with **Description**, **Manufacturer**, **Material** and **Model**. The Pipeline list goes on with **Description**, **Line Size**, **Schedule**, **Design Pressure**, **Design Temperature** and **Quantity**, which is 1 for each pipeline. The Instrument list goes on with **Description**, **Connection Size**, **Service**, **Manufacturer** and **Model**. The Valve list goes on with **Description**, **Line Size**, **Valve Class**, **Manufacturer** and **Model**. None of them has a tag column, and a field that holds nothing stays empty.
+The four lists for process drawings each start with **Displayed Text**, which is always there. It is the shape's text or, when the shape has none, its tag, such as **E-1**. A valve with no number has the tag **V-0**, and shows nothing there unless it has text of its own.
+
+The rows of these four lists go by **Displayed Text** from A to Z, not by the order of the page. Tags are read as text, so **E-10** comes before **E-2**. None of the lists has a tag column, and a field that holds nothing stays empty.
+
+| List | Columns after Displayed Text |
+|---|---|
+| Equipment list | **Description**, **Manufacturer**, **Material**, **Model** |
+| Pipeline list | **Description**, **Line Size**, **Schedule**, **Design Pressure**, **Design Temperature**, **Quantity**, which is 1 for each pipeline |
+| Instrument list | **Description**, **Connection Size**, **Service**, **Manufacturer**, **Model** |
+| Valve list | **Description**, **Line Size**, **Valve Class**, **Manufacturer**, **Model** |
 
 ## Drop a report shape {#drop}
 
@@ -86,6 +98,6 @@ A CSV file reads at most 20,000 shapes on a page and 200,000 in all, and holds a
 
 A report's own table is never listed by a later report.
 
-## What is not available yet {#not-yet}
+## What reports leave out {#not-yet}
 
-You cannot make, change, remove or browse for report definitions yet. A report cannot be written to a workbook, a web page or an XML file (a CSV file opens in a spreadsheet), and you cannot choose subtotals, grouping or sorting yourself. Programs can run a report with [Run Shape Report](cmd:report.run) and list the reports with [List Shape Reports](cmd:report.list).
+You cannot make, change, remove or browse for report definitions. A report cannot be written to a workbook, a web page or an XML file; a CSV file opens in a spreadsheet. You cannot choose subtotals, grouping or sorting yourself. Programs can run a report with [Run Shape Report](cmd:report.run) and list the reports with [List Shape Reports](cmd:report.list).

@@ -1,3 +1,7 @@
+//! How much work and memory an evaluation may use.
+
+/// How much work and memory an evaluation may use. A step is meant to stand for a bounded cost, and does wherever work is charged:
+/// a node of a formula, a cell read, each [`rules::UNITS_PER_STEP`](crate::rules::UNITS_PER_STEP)
 /// bytes of text a function reads, copies, builds or parses, and each place walked, listed or copied (a shape, a master, a style, a tie, a
 /// binding, an item of a list), charged before the work is done or, for a listing that is built once and kept (`names.rs`, `shapes.rs`),
 /// as it is built. Past the steps or the bytes the run ends as `budget_exhausted` and no more is worked out.
@@ -32,4 +36,3 @@ impl Default for Budget {
         Budget { steps: Budget::DEFAULT_STEPS, bytes: Budget::DEFAULT_BYTES }
     }
 }
-

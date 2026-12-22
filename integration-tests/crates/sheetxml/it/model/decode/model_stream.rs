@@ -13,8 +13,8 @@ use diacraft_sheetxml::model::{
 use diacraft_testkit::model::{ModelSize, any_document};
 use proptest::prelude::*;
 
-use super::model_diff::first_difference;
-use super::model_util::{Packed, native_limits, pack};
+use crate::model::model_diff::first_difference;
+use crate::model::model_util::{Packed, native_limits, pack};
 
 const HUGE: u64 = 1 << 40;
 
@@ -27,6 +27,7 @@ struct Bytes {
 
 /// What a decode gave: the drawing, the notes, and what was left of the budget (items, bytes, blob bytes).
 type Opened = Result<(Document, Vec<DecodeNote>, (u64, u64, u64)), CodecError>;
+
 impl Bytes {
     fn of(p: &Packed) -> Bytes {
         Bytes { pages: p.pages.clone(), masters: p.masters.clone(), asked: Vec::new() }
@@ -59,7 +60,6 @@ impl PartSource for Bytes {
         Ok(self.masters.get(index).map(|b| Cow::Borrowed(b.as_slice())))
     }
 }
-
 
 /// Opens the parts of `p` with its pages as `pages` says, as a stream of the children of each part and as the trees of the parts, each within a budget of its own (the same).
 fn both(p: &Packed, pages: &[Vec<u8>], budget: &Budget) -> (Opened, Opened) {

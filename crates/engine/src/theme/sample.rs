@@ -1,16 +1,10 @@
-//! The sample drawing a tile of the Effects and Connectors menus shows (the design of the theme schemes).
-//! A window renders it with the renderer of the canvas, so a tile shows what a press on it gives, save that an
-//! Effects sample limits its soft edges to [`TILE_SOFT_EDGES_SHARE`] of the rectangle's shorter side.
+//! The sample drawing a tile of the Effects and Connectors menus shows (`docs/commands/themes.md`).
 //!
-//! The sample is a drawing of its own: one page of 1.0 by 0.75 inches that selects what the page on view selects, but with the scheme's number in the
-//! one cell of its kind. It holds the part `theme.effects` or `theme.connectors` would give the page, made in memory and never added to the
-//! drawing, and, where the page's colours or typefaces are another part's, that part (a colour set's colours are in the first). A page whose colours
-//! are a custom set keeps them in the sample too: its sample has the set's master, the set's part and the formula that names the master. An Effects
-//! sample is one rectangle; a Connectors sample is two squares and the connector between them. Each follows the `Theme` style as a shape put on a
-//! themed page does.
-//!
-//! **Bounded**: at most three shapes, three parts and one master, nothing of the drawing is copied but those, and the recalculation is held to
-//! [`PREVIEW_STEPS`].
+//! A window renders it with the renderer of the canvas, so a tile shows what a press on it gives, save that an Effects sample limits its soft edges
+//! to [`TILE_SOFT_EDGES_SHARE`] of the rectangle's shorter side. It is one page that selects what the page on view selects, with the scheme's number
+//! in the one cell of its kind, and holds the part the command would give the page, made in memory and never added to the drawing, with the parts of
+//! the page's colours, typefaces or custom set ([`scheme_sample`]). Each shape follows the `Theme` style as a shape put on a themed page does.
+//! **Bounded**: at most three shapes, three parts and one master, and the recalculation is held to [`PREVIEW_STEPS`].
 
 use std::sync::Arc;
 
@@ -34,7 +28,7 @@ const SIZE: (f64, f64) = (1.0, 0.75);
 /// Two opposite corners of the rectangle of an Effects sample: 0.6 by 0.4 inches at the centre.
 const RECTANGLE: [(f64, f64); 2] = [(0.2, 0.175), (0.8, 0.575)];
 /// The most of a sample's shorter side that a tile lets its soft edges take: **one eighth** (0.05 inch, 3.6 points, of the Effects rectangle).
-/// **A project rule for tiles** (owner ruling (a)) until the census reads the reference's tile. It limits the sample alone: a press on
+/// **A project rule for tiles** until the reference's tile is read. It limits the sample alone: a press on
 /// the tile still gives the scheme's full size.
 const TILE_SOFT_EDGES_SHARE: f64 = 1.0 / 8.0;
 /// The cell of a shape's soft edges size, a length (`SoftEdgesSize`).
@@ -48,6 +42,7 @@ const LEFT: u32 = 1;
 
 /// One of the scheme ids a part carries.
 type SchemeOf = fn(&Theme) -> Option<&SchemeId>;
+
 /// The sample drawing for the tile of `scheme` in the menu of `kind`, in the theme of page `page` of `doc`. The drawing `doc` is not changed. A page
 /// with no theme has no sample.
 pub fn scheme_sample(doc: &Document, page: u32, kind: ListKind, scheme: &OfferedScheme) -> Result<Document, Problem> {
@@ -114,7 +109,6 @@ fn rectangle(sample: &mut Document, corners: [(f64, f64); 2]) -> Result<u32, Pro
     follow_page_theme(sample, PAGE, made.id)?;
     Ok(made.id)
 }
-
 
 fn colour_scheme(theme: &Theme) -> Option<&SchemeId> {
     theme.color_scheme_id.as_ref()

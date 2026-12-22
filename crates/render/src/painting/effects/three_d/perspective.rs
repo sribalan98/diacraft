@@ -1,23 +1,22 @@
 //! A turned solid seen in perspective (`RotationType` 2 with a `Perspective` above 0: `shape-effects.md`
 //!). The looks are DiaCraft's own.
 //!
-//! The eye is on the view axis through the shape's pin, in front of it, at the distance from which the sphere about the pin that holds the shape's
-//! frame and its depth fills the field of view: the sphere's radius over the sine of half the field. A point of the solid, `(u, v, z)` inches from the
-//! pin with `z` toward the viewer, is turned about the pin and seen at its turned `x` and `y` times `eye / (eye - z)`. A straight edge stays straight
-//! under this, so the solid's outline is flattened and each point projected; its faces are made by DiaCraft, with no help from `craft-effects`, which
-//! projects about the middle of the solid's thickness. The front face is a plane, so it moves by a homography, which the shape's paint and text follow.
-//!
-//! Nothing is drawn nearer the eye than a tenth of its distance: a solid that comes so close is drawn flat, and said.
-//!
-//! A solid with a bevel (`build_bevelled`) is built by `craft-effects` as triangles, unturned, one part for each bevel as `build_straight` does, and
-//! each corner is turned and projected here: the triangles turned away are left out, the rest painted from the farthest, and each part's ends last.
+//! The eye stands on the view axis through the pin (`Camera`). Each point of the solid is projected, and the front face, a plane, moves by a
+//! [`Homography`] that the shape's paint and text follow. Nothing is drawn nearer the eye than a tenth of its distance (`NEAR`): a solid that
+//! comes so close is drawn flat, and said.
+
+mod camera;
+mod homography;
+
+use camera::Camera;
+pub(crate) use homography::Homography;
 
 use craft_effects::{Extrude, FillRule, MeshPart, View, extrude_mesh};
 use kurbo::{Affine, BezPath, PathEl, Point, Rect};
 
 use super::{End, Face, MAX_REACH_POINTS, MAX_THICKNESS_POINTS, NEAR, POINTS, Placement, Role, Site, Solid, SolidLook, cross, dot, signed_area};
-use crate::bevel::Light;
-use crate::effects::Silhouette;
+use crate::painting::effects::Silhouette;
+use crate::painting::effects::bevel::Light;
 
 /// The most points of an outline a solid in perspective is made of.
 const MAX_POINTS: usize = 60_000;
@@ -40,6 +39,12 @@ enum Of {
     Wall,
     Band,
 }
+
+/// The flattened rings of an outline, each in inches from the pin.
+type Rings = Vec<Vec<Point>>;
+
+/// A seen wall: how near it is, the light on it and its corners.
+type Wall = (f64, Light, [Point; 4]);
 
 /// A count of the points that flattening `path` to `tolerance` makes, from the bend of each curve (what kurbo's subdivision comes to), made
 /// before anything is flattened. `None` once it passes `limit`, or when a point is not a number: the work of the flattening is bounded by the
@@ -69,20 +74,6 @@ fn flat_points(path: &BezPath, tolerance: f64, limit: usize) -> Option<usize> {
     Some(total)
 }
 
-    pin: Point,
-    /// Takes `(u, v, 1)` to `(x, y, w)`: the point is seen at `(x / w, y / w)` from the pin.
-    m: [[f64; 3]; 3],
-    /// The smallest `w` that is divided by: a point nearer the eye than this is held at it.
-    smallest: f64,
-struct Camera {
-    /// The eye's distance in front of the pin, in inches.
-    eye: f64,
-    turn: [[f64; 3]; 3],
-    fn new(look: &SolidLook, half: f64, reach: f64) -> Result<Camera, String> {
-    fn view(&self, u: f64, v: f64, z: f64) -> [f64; 3] {
-    fn seen(&self, p: [f64; 3]) -> Option<Point> {
-    fn homography(&self, pin: Point, z: f64) -> Homography {
-    fn placement(&self, look: &SolidLook, site: &Site) -> Result<Placement, String> {
 /// Where the front face of the solid of `look`, seen with half a field of view of `half` radians, goes.
 pub(super) fn place(look: &SolidLook, half: f64, site: &Site) -> Result<Placement, String> {
     Camera::new(look, half, site.reach)?.placement(look, site)
@@ -169,9 +160,12 @@ fn cap_of(rings: &[Vec<Point>]) -> BezPath {
 }
 
 /// The solid of `look`, which is seen in perspective with half a field of view of `half` radians, made of the outline `silhouette` (paper inches,
-/// filled by the winding rule). `place` is where its front face goes.
+/// filled by the winding rule). `place` is where its front face goes. A straight edge stays straight in perspective, so the outline is
+/// flattened and each point projected. DiaCraft makes the faces: `craft-effects` projects about the middle of the solid's thickness.
 pub(super) fn build(look: &SolidLook, half: f64, silhouette: &BezPath, site: &Site, place: &Placement) -> Result<Solid, String> {
-    let too_close = || "it comes too close to the eye".to_owned();
+    let (camera, rings) = checked_rings(look, half, silhouette, site)?;
+    let (near, far) = project_rings(&camera, look, site, &rings)?;
+    let (mut walls, back) = seen_walls(&camera, look, &rings, &near, &far);
     // The farthest first: a wall can hide another of a shape that is not convex. The back is the nearest end, and goes after them.
     walls.sort_by(|a, b| a.0.total_cmp(&b.0));
     let front = cap_of(&near);
@@ -210,6 +204,10 @@ pub(super) fn build(look: &SolidLook, half: f64, silhouette: &BezPath, site: &Si
         contour: None,
         contour_look: look.contour,
     })
+}
+
+/// The camera and the outline's rings, after its bounds and the points they flatten to are checked.
+fn checked_rings(look: &SolidLook, half: f64, silhouette: &BezPath, site: &Site) -> Result<(Camera, Rings), String> {
     let camera = Camera::new(look, half, site.reach)?;
     let bounds = silhouette.control_box();
     if !(silhouette.is_finite() && [bounds.x0, bounds.y0, bounds.x1, bounds.y1].iter().all(|c| c.abs() <= FAR)) {
@@ -221,11 +219,16 @@ pub(super) fn build(look: &SolidLook, half: f64, silhouette: &BezPath, site: &Si
         return Err(format!("its outline has more than {MAX_POINTS} points"));
     }
     let rings = rings_of(silhouette, site.pin, tolerance)?;
+    Ok((camera, rings))
+}
+
+/// Each ring on the front face and on the back, as it is seen from the pin.
+fn project_rings(camera: &Camera, look: &SolidLook, site: &Site, rings: &[Vec<Point>]) -> Result<(Rings, Rings), String> {
+    let too_close = || "it comes too close to the eye".to_owned();
     let thick = look.front - look.back > 0.0;
-    // Each ring on the front face and on the back, as it is seen from the pin.
-    let mut near: Vec<Vec<Point>> = Vec::new();
-    let mut far: Vec<Vec<Point>> = Vec::new();
-    for ring in &rings {
+    let mut near: Rings = Vec::new();
+    let mut far: Rings = Vec::new();
+    for ring in rings {
         let project = |z: f64| -> Option<Vec<Point>> {
             ring.iter().map(|p| camera.seen(camera.view(p.x, p.y, z)).map(|s| Point::new(site.pin.x + s.x, site.pin.y + s.y))).collect()
         };
@@ -234,13 +237,24 @@ pub(super) fn build(look: &SolidLook, half: f64, silhouette: &BezPath, site: &Si
             far.push(project(look.back).ok_or_else(too_close)?);
         }
     }
-    // The walls that are seen, each with how near it is and the light on it.
-    let mut walls: Vec<(f64, Light, [Point; 4])> = Vec::new();
+    Ok((near, far))
+}
+
+/// The walls that are seen, each with how near it is and the light on it, and the back face when the eye is on its outer side.
+fn seen_walls(
+    camera: &Camera,
+    look: &SolidLook,
+    rings: &[Vec<Point>],
+    near: &[Vec<Point>],
+    far: &[Vec<Point>],
+) -> (Vec<Wall>, Option<(BezPath, Light)>) {
+    let thick = look.front - look.back > 0.0;
+    let mut walls: Vec<Wall> = Vec::new();
     let mut back = None;
     if thick {
         // A wall is seen when the eye is on its outer side: to the right of its edge, the material being to the left.
         let middle = (look.front + look.back) / 2.0;
-        for ((ring, near), far) in rings.iter().zip(&near).zip(&far) {
+        for ((ring, near), far) in rings.iter().zip(near).zip(far) {
             for (((a, b), (near_a, near_b)), (far_a, far_b)) in pairs(ring).zip(pairs(near)).zip(pairs(far)) {
                 let outward = camera.view(b.y - a.y, -(b.x - a.x), 0.0);
                 let at = camera.view((a.x + b.x) / 2.0, (a.y + b.y) / 2.0, middle);
@@ -261,9 +275,10 @@ pub(super) fn build(look: &SolidLook, half: f64, silhouette: &BezPath, site: &Si
         }
         // The back face is seen when the eye is on its outer side, the other side of the shape's plane from the front's.
         if look.back - camera.eye * camera.turn[2][2] > 1.0e-9 * camera.eye {
-            back = Some((cap_of(&far), light_on(look, camera.view(0.0, 0.0, -1.0), 1.0)));
+            back = Some((cap_of(far), light_on(look, camera.view(0.0, 0.0, -1.0), 1.0)));
         }
     }
+    (walls, back)
 }
 
 /// The light on a face whose normal in the camera's view, y up, is `normal`, of any length; `along` is how much of it lies along the solid's depth.
@@ -275,7 +290,9 @@ fn light_on(look: &SolidLook, normal: [f64; 3], along: f64) -> Light {
 }
 
 /// The solid of `look`, which has a bevel and is seen in perspective with half a field of view of `half` radians, made of the outline `silhouette`
-/// (paper inches, filled by the winding rule). `place` is where its front face goes.
+/// (paper inches, filled by the winding rule). `place` is where its front face goes. `craft-effects` builds it as triangles, unturned, one
+/// part for each bevel as `build_straight` does; each corner is turned and projected here, the triangles turned away are left out, the
+/// rest are painted from the farthest, and each part's ends last.
 pub(super) fn build_bevelled(look: &SolidLook, half: f64, silhouette: &BezPath, site: &Site, place: &Placement) -> Result<Solid, String> {
     let camera = Camera::new(look, half, site.reach)?;
     let pin = site.pin;
@@ -413,14 +430,5 @@ fn triangle_of(
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use diacraft_color::Rgba;
-
-    use super::*;
-    use crate::bevel::Shading;
-    use crate::three_d::{rotation, view_of};
-
-    fn look(turn: [[f64; 3]; 3], (front, back, lift): (f64, f64, f64)) -> SolidLook {
-}
+#[path = "../../../../../../unit-tests/crates/render/src/painting/effects/three_d/perspective/tests.rs"]
+mod tests;

@@ -1,5 +1,5 @@
-//! **A save into the file writes a flip of any shape of the file** (the bullet on flips, items 1 to 5; owner's ruling of 2026-12-05). The splice writer refused such a
-//! flip before ("a flip, a scale or a shear of a shape's frame"). The vectors are.
+//! **A save into the file writes a flip of any shape of the file** (the bullet on flips, items 1 to 5). A flip of a shape's frame is written,
+//! not refused as "a flip, a scale or a shear of a shape's frame". The vectors are.
 //!
 //! **What is asserted is the standard markup** (element name, mirrors, transform, `style:mirror`, glue ids, the path) and DiaCraft's reading of it. `ODGSPLICEFLIP_OUT` names a folder into which the files are
 //! written, for a look by LibreOffice (headless).
@@ -9,8 +9,9 @@ use std::f64::consts::{FRAC_PI_6, PI};
 use diacraft_doc::{Cell, CellName, Document, Shape, Value};
 use diacraft_odg::{Written, read};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, num_of, open, open_bytes, part, real, shape_mut};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, num_of, open, open_bytes, part, real, shape_mut};
+
 /// An automatic graphic style that says nothing of `draw:auto-grow-height`, so that a frame fitted to its text is seen (the engine tests' `GR1` hides it).
 pub(crate) const GR: &str = r##"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#3465a4" draw:stroke="solid" svg:stroke-color="#000000" svg:stroke-width="0.05cm"/></style:style>"##;
 
@@ -21,6 +22,7 @@ const TRIANGLE: &str = r#"<draw:custom-shape draw:style-name="gr1" draw:layer="l
 
 const PLAIN: [&str; 7] = ["polygon", "polyline", "path", "section", "circle", "regular", "box"];
 
+const PICTURE: &str = r#"<draw:frame draw:style-name="gr1" draw:layer="layout" draw:name="Pic" svg:x="3cm" svg:y="3cm" svg:width="1.2in" svg:height="0.6in"><draw:image xlink:href="Pictures/corner.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"><text:p/></draw:image></draw:frame>"#;
 
 /// Writes a flip or any other number cell of the shape, whether it had the cell or not.
 pub(crate) fn put(doc: &mut Document, id: u32, name: &str, value: f64) {
@@ -455,8 +457,6 @@ fn corner_png() -> Vec<u8> {
     png.extend(chunk(b"IEND", &[]));
     png
 }
-
-const PICTURE: &str = r#"<draw:frame draw:style-name="gr1" draw:layer="layout" draw:name="Pic" svg:x="3cm" svg:y="3cm" svg:width="1.2in" svg:height="0.6in"><draw:image xlink:href="Pictures/corner.png" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"><text:p/></draw:image></draw:frame>"#;
 
 /// The picture, and a rectangle that shares its style.
 fn picture_drawing() -> Drawing {

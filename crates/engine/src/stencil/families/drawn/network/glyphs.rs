@@ -1,16 +1,12 @@
-//! The glyph kit of the network stencils: a device is a front-view pictogram drawn in code, inside an **icon box** whose size in inches is the master's.
+//! The glyph kit of the network stencils: a device is a front-view pictogram drawn in code inside an icon box whose size in inches is the master's
+//! (`docs/provenance.md`, "Original material that could be taken for copied"). Every glyph
+//! is plain geometry of generic metaphors (ports, drive bays, a screen, signal arcs, bricks, a globe, a cloud), and nothing is traced or copied from
+//! an icon set or a maker's mark.
 //!
-//! **Original figures** (`docs/provenance.md`, "Original material that could be taken for copied"). Every glyph is plain geometry made by a function from rectangles, circles, arcs and
-//! strokes, in inches of its icon box, and nothing is traced, measured or copied from any icon set or any maker's mark. The forms are generic metaphors that every network diagram uses:
-//! a low box with a row of ports, a tower with drive bays, a screen on a stand, signal arcs for radio, a wall of bricks for a firewall, a globe for the internet and a cloud of arcs. No vendor's mark is drawn and no
-//! letter is set in the style of one.
-//!
-//! **How a glyph is built.** The body is one or more closed, filled sections that take the style's fill. The details (ports, bays, slots, bricks, arrows, vents) are stroke-only
-//! sections, `NoFill` 1, in the line colour, so a device follows every theme and a format a person applies. A coordinate is a share of the box ([`Pane::x`] and [`Pane::y`]), written to nine
-//! places so that a cell's cached value is what its formula gives, and an arc is the arc of an ellipse whose axes follow the box's (a circle at the default size, stretched with the box).
-//! Everything stays inside the box (`every_glyphs_strokes_lie_inside_its_icon_box`), and a master is held to the caps of the catalogue (64 sections, 1,024 rows).
-//!
-//! The kit is `pub(in crate::stencil)` so that Cloud Services draws its services from the same pieces.
+//! The body is one or more closed, filled sections that take the style's fill; the details are stroke-only sections (`NoFill` 1) in the line colour,
+//! so a device follows a theme and a person's format. A coordinate is a share of the box ([`Pane::x`], [`Pane::y`]) written to nine places, so that a
+//! cell's cached value is what its formula gives, and an arc follows the box's axes. Every stroke lies inside the box, and a master keeps to the
+//! catalogue's caps (64 sections, 1,024 rows). The kit is `pub(in crate::stencil)` so that Cloud Services draws its services from the same pieces.
 
 use crate::stencil::maths::SameMaths;
 use crate::stencil::{Co, Flag, OwnedPath, Seg, fh, fr, fw};
@@ -28,8 +24,7 @@ pub(in crate::stencil) const ACCESS_POINT: Pane = Pane::new(0.9, 0.8);
 pub(in crate::stencil) const BALANCER: Pane = Pane::new(1.0, 0.6);
 pub(in crate::stencil) const MODEM: Pane = Pane::new(1.0, 0.5);
 pub(in crate::stencil) const INTERNET: Pane = Pane::new(0.9, 0.9);
-#[cfg(test)]
-pub(in crate::stencil) const ETHERNET: Pane = Pane::new(6.0, 0.12);
+
 pub(in crate::stencil) const SERVER: Pane = Pane::new(0.6, 1.0);
 pub(in crate::stencil) const DESKTOP: Pane = Pane::new(1.0, 0.9);
 pub(in crate::stencil) const LAPTOP: Pane = Pane::new(1.1, 0.75);
@@ -190,6 +185,7 @@ fn stroke(runs: Vec<Run>) -> OwnedPath {
 }
 
 /// `n` small rectangles of `size` (width, height) in a row from (`x`, `y`) at `pitch`: ports, bays and slots.
+#[expect(clippy::cast_precision_loss, reason = "a glyph row numbers at most eight ports, exact in f64")]
 fn row_of(p: Pane, (x, y): P2, n: usize, pitch: f64, (w, h): P2) -> Vec<Run> {
     (0..n).map(|i| rect(p, (x + pitch * i as f64, y, x + pitch * i as f64 + w, y + h))).collect()
 }
@@ -448,6 +444,5 @@ pub(in crate::stencil) fn user() -> Vec<OwnedPath> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-}
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/network/glyphs/tests.rs"]
+mod tests;

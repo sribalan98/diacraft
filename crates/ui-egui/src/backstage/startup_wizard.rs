@@ -5,55 +5,40 @@
 //! File > New (`stencil_wait.rs`): the setup is hidden while it waits, and Cancel brings it back
 //! as it was.
 
+mod job;
+mod setup;
+
+use job::Job;
+pub(crate) use setup::Setup;
+
+use std::any::Any;
 use std::sync::{
     Arc,
-    mpsc::{self, Receiver, TryRecvError},
+    mpsc::{self, TryRecvError},
 };
 
 use diacraft_engine::{
     EngineError,
     startup_wizard::{Prepared, Progress, StartupWizard},
-    stencil::Units,
     template,
 };
 use egui::{Context, Id};
 use serde_json::{Value, json};
 
-use crate::{app::DiacraftApp, save::Then, state::BackstagePage, theme::Tokens};
-
-pub(crate) struct Setup {
-    spec: &'static template::TemplateSpec,
-    body: Box<dyn Body>,
-    units: Units,
-    pub(super) error: Option<String>,
-    job: Option<Job>,
-    /// The stencils the last wait could not get, and their words: a setup whose drawing needs one says so.
-    failed: Vec<(String, String)>,
-    /// Ribbon imports are one undoable edit to the original page and drawing.
-    existing: Option<(u32, u64)>,
-    scope: diacraft_engine::file_access::ScopeHandle,
-}
-
-struct Job {
-    progress: Arc<Progress>,
-    revision: u64,
-    done: Receiver<diacraft_engine::Result<Prepared>>,
-    /// The parameters it runs with, to run it again once a stencil's file it needs has come, and how many times it has waited.
-    params: Arc<Value>,
-    waits: u8,
-            StartupWizard::OrganizationChart => {
-                Box::new(crate::org_import::Import::new(existing.is_none(), app.ui.new_page.employee_picker.clone(), app.hosting.host.clone()))
-            }
-    fn parameters(&self, completion: Value) -> Value {
+use crate::{app::DiacraftApp, files::chooser::Chooser, files::save::Then, state::BackstagePage, window::theme::Tokens};
 
 /// Each feature keeps its own Rust controls and draft. Advancing returns no completion while
 /// another screen remains. On its last screen it returns {input: ...} for its engine command.
-pub(crate) trait Body: Send {
+/// A body is `Any`, so that the tests' support tells which feature's it is.
+pub(crate) trait Body: Send + Any {
     fn show(&mut self, ui: &mut egui::Ui);
-    fn dismiss(&self) -> bool {
+    /// Whether the body asked for a file since the window last looked: the window then starts the chooser (`chooses`), since the body cannot.
+    fn asks_for_file(&mut self) -> bool {
         false
     }
-    fn choosing_file(&self) -> bool {
+    /// The chooser of the file the body asked for, or why there is none.
+    fn chooses(&mut self, _chooser: Result<Chooser, String>) {}
+    fn dismiss(&self) -> bool {
         false
     }
     fn forward_label(&self) -> &'static str {
@@ -65,13 +50,14 @@ pub(crate) trait Body: Send {
     fn advance(&mut self) -> Result<Option<Value>, String>;
 }
 
+/// What the wizard's buttons chose.
+struct WizardPresses {
+    back: bool,
+    cancel: bool,
+    next: bool,
 }
 
 impl DiacraftApp {
-    pub fn choosing_employee_file(&self) -> bool {
-        self.ui.new_page.wizard.as_ref().is_some_and(|s| s.body.choosing_file())
-    }
-
     pub(crate) fn close_wizard(&mut self) {
         self.ui.new_page.wizard = None;
         if matches!(self.saving.asking, Some(Then::FinishWizard(_))) {
@@ -92,8 +78,28 @@ impl DiacraftApp {
         }
         let Some(mut setup) = self.ui.new_page.wizard.take() else { return };
         let working = setup.job.is_some();
-        let (mut back, mut cancel, mut finish) = (false, false, false);
-        egui::Modal::new(Id::unique("template_setup")).backdrop_color(t.scrim).frame(Self::card_frame(&t)).show(ctx, |ui| {
+        let pressed = self.wizard_body(ctx, &t, &mut setup, working);
+        if setup.body.asks_for_file() {
+            let chooser = self.choose_employee_file(ctx);
+            setup.body.chooses(chooser);
+        }
+        if pressed.back {
+            self.wizard_back(setup);
+            return;
+        }
+        if pressed.cancel {
+            self.wizard_cancel(setup);
+        } else if pressed.next {
+            self.wizard_advance(ctx, setup);
+        } else {
+            self.poll_setup(ctx, setup);
+        }
+    }
+
+    /// The wizard's modal: its progress, its body, its error and its buttons. → what the buttons chose.
+    fn wizard_body(&mut self, ctx: &Context, t: &Tokens, setup: &mut Setup, working: bool) -> WizardPresses {
+        let mut pressed = WizardPresses { back: false, cancel: false, next: false };
+        egui::Modal::new(Id::unique("template_setup")).backdrop_color(t.scrim).frame(Self::card_frame(t)).show(ctx, |ui| {
             ui.set_width((ctx.content_rect().width() - 60.0).clamp(180.0, 400.0));
             ui.heading(setup.spec.name);
             ui.add_space(6.0);
@@ -125,39 +131,44 @@ impl DiacraftApp {
             }
             ui.add_space(12.0);
             ui.horizontal_wrapped(|ui| {
-                crate::widgets::dialog_help(ui, "template_setup", None);
-                for (key, label, pressed) in [
-                    ("wizard.back", "Back", &mut back),
-                    ("wizard.cancel", "Cancel", &mut cancel),
-                    ("wizard.finish", setup.body.forward_label(), &mut finish),
+                crate::window::widgets::dialog_help(ui, "template_setup", None);
+                for (key, label, target) in [
+                    ("wizard.back", "Back", &mut pressed.back),
+                    ("wizard.cancel", "Cancel", &mut pressed.cancel),
+                    ("wizard.finish", setup.body.forward_label(), &mut pressed.next),
                 ] {
                     let enabled = !working || key == "wizard.cancel";
                     let button = ui.add_enabled(enabled, egui::Button::new(label));
                     self.note(key, button.rect, enabled);
-                    *pressed = button.clicked();
+                    *target = button.clicked();
                 }
             });
         });
-        cancel |= setup.body.dismiss();
-        cancel |= ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        if back {
+        pressed.cancel |= setup.body.dismiss();
+        pressed.cancel |= ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        pressed
+    }
+
+    /// Back: back within the wizard, or to the New page when it is on its first screen.
+    fn wizard_back(&mut self, mut setup: Setup) {
         if setup.body.back() {
             setup.error = None;
             self.ui.new_page.wizard = Some(setup);
         } else if setup.existing.is_none() {
             self.ui.backstage = Some(BackstagePage::New);
         }
-            return;
-        }
-        if cancel {
+    }
+
+    /// Cancel: closes the wizard and, when nothing was done to the start's drawing, leaves it as it was.
+    fn wizard_cancel(&mut self, setup: Setup) {
         self.close_wizard();
         self.ui.backstage = None;
         // A first-screen cancellation with no previous drawing leaves the selected empty page.
         // The start's drawing with nothing done to it counts as none: the revision it was made at, no file, no change, no stencil file, and exactly the built-in stencils a
         // blank drawing opens, as the catalogue's entry for it says (so a change of that list is no change here). A person who opened or closed a stencil has begun to work in it.
         let untouched_start = self.ui.new_page.initial_blank == Some(self.session.revision())
-                && self.session.path().is_none()
-                && !self.is_dirty()
+            && self.session.drawing_path().is_none()
+            && !self.drawing_has_unsaved_work()
             && self.session.stencils().open_builtins() == template::BLANK.default_start().stencils
             && self.session.stencils().iter().next().is_none();
         if setup.existing.is_none()
@@ -166,7 +177,10 @@ impl DiacraftApp {
         {
             self.set_notice(&error.to_string());
         }
-        } else if finish {
+    }
+
+    /// Finish: advances the body, finishes an employee import, or asks to make the drawing.
+    fn wizard_advance(&mut self, ctx: &Context, mut setup: Setup) {
         match setup.scope.clone().run_beneath(|| setup.body.advance()) {
             Ok(Some(completion)) => {
                 if let Some((page, revision)) = setup.existing {
@@ -185,9 +199,6 @@ impl DiacraftApp {
                 self.ui.new_page.wizard = Some(setup);
             }
         }
-        } else {
-            self.poll_setup(ctx, setup);
-        }
     }
 
     /// Takes the answer of the setup's drawing, if it has come: the drawing is made, or the setup says why not, or it waits for a stencil's file the drawing needs.
@@ -204,7 +215,9 @@ impl DiacraftApp {
                 self.wait_in_setup(ctx, setup, params, &stencil, waits);
                 return;
             }
-            Ok(done) => done.and_then(|ready| self.session.accept_wizard(ready)).map_err(|error| error.to_string()),
+            Ok(done) => done
+                .and_then(|ready| self.close_the_drawings_windows().and_then(|()| self.session.accept_wizard(ready)))
+                .map_err(|error| error.to_string()),
             Err(TryRecvError::Disconnected) => Err("Drawing creation stopped. Choose Finish to try again.".to_owned()),
             Err(TryRecvError::Empty) => {
                 self.ui.new_page.wizard = Some(setup);
@@ -226,7 +239,7 @@ impl DiacraftApp {
     fn wait_in_setup(&mut self, ctx: &Context, mut setup: Setup, params: Arc<Value>, stencil: &str, waits: u8) {
         setup.job = None;
         let said = setup.failed.iter().find(|(id, _)| id == stencil).map(|(_, words)| words.clone());
-        let give_up = said.is_some() || waits >= crate::stencil_host::MOST_RERUNS;
+        let give_up = said.is_some() || waits >= crate::host::stencil_host::MOST_RERUNS;
         if give_up {
             setup.error = Some(said.unwrap_or_else(|| format!("{} is not loaded yet.", diacraft_engine::stencil::store::title_of(stencil))));
         }
@@ -294,8 +307,12 @@ impl Body for StartupWizard {
     fn advance(&mut self) -> Result<Option<Value>, String> {
         Ok(Some(json!({"empty": true})))
     }
-#[cfg(all(test, not(target_arch = "wasm32")))]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::panic)]
-    use super::*;
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/startup_wizard/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/startup_wizard/seams.rs"]
+mod seams;

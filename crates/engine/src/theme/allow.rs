@@ -1,16 +1,12 @@
-//! Allow Themes: the Quick Styles menu's check item, which keeps a theme off the shapes selected.
+//! Allow Themes (`docs/commands/themes.md`): the Quick Styles menu's check item, which
+//! keeps a theme off the shapes selected.
 //!
-//! * **Clearing it** ([`set_allowed`] with `allow` false) **pins** each shape named to the theme it shows and locks it, and writes nothing else, so that the shape looks as it did and a
-//!   later theme, variant or colour set leaves it (the planner of `apply.rs` passes over a shape whose matching lock is set). On the shape itself, as plain
-//!   values with no formula: **1** in the six locks ([`LOCKS`]: `LockThemeColors`, `LockThemeEffects`, `LockThemeConnectors`, `LockThemeFonts`, `LockThemeIndex` and `LockVariation`), and in the
-//!   seven cells that select a theme (`apply::SELECTORS`) **what the shape reads now** (the number its own cells and styles give, or, where those say "the page's" (65534), the nearest
-//!   enclosing group's, as `calc` reads them, else the page's; 0 where none says one). A shape that shows a custom colour set keeps the formula that names the set's master in its colour
-//!   scheme cell (ours: a bare 65535 names no master and would show the theme's own colours instead).
-//! * **Ticking it again** (`allow` true; the reference's gesture) takes the six locks and the seven numbers away from each shape that reads as cleared (any of the locks on), where they are
-//!   plain values, so the shape holds none of them and follows its page again; a shape with no lock on is left as it is. A lock that a formula holds stays and the shape is named in the
-//!   answer; one that a master or a style gives is answered with a 0 of the shape's own, because nothing of the shape's own can be taken away.
+//! Clearing it ([`set_allowed`] with `allow` false) pins each shape named to the theme it shows: 1 in the six [`LOCKS`], and in the seven cells that
+//! select a theme (`apply::SELECTORS`) the numbers the shape reads now, as plain values, so that a later theme, variant or colour set passes over it.
+//! Ticking it again takes those values away from each shape that reads as cleared, so that it follows its page again.
 //!
-//! One edit, so one undo step ("Allow Themes", `undo_label.rs`). A call that writes nothing is no step. Bounded by the number of shapes named (the command's `MAX_IDS`).
+//! One edit, so one undo step ("Allow Themes", `undo_label.rs`); a call that writes nothing is no step. Bounded by the number of shapes named (the
+//! command's `MAX_IDS`).
 
 use std::collections::HashSet;
 
@@ -24,7 +20,7 @@ use crate::draw::worked::Worked;
 use crate::draw::{Problem, require_shape_ref};
 
 /// The six locks that clearing Allow Themes sets: the Protection dialog's theme boxes (From theme colors, effects, connectors, fonts and index) and `LockVariation`.
-pub const LOCKS: [&str; 6] = ["LockThemeColors", "LockThemeEffects", "LockThemeConnectors", "LockThemeFonts", "LockThemeIndex", "LockVariation"];
+const LOCKS: [&str; 6] = ["LockThemeColors", "LockThemeEffects", "LockThemeConnectors", "LockThemeFonts", "LockThemeIndex", "LockVariation"];
 
 /// The same six, as the Protection code names them, in the order of [`LOCKS`].
 const LOCK_KINDS: [Lock; 6] = [Lock::ThemeColors, Lock::ThemeEffects, Lock::ThemeConnectors, Lock::ThemeFonts, Lock::ThemeIndex, Lock::Variation];
@@ -35,7 +31,6 @@ const FOLLOW_PAGE: f64 = 65_534.0;
 /// The page's colour scheme cell and the formula a custom colour set puts in it.
 const COLOURS: &str = "ColorSchemeIndex";
 
-/// The writes that pin one shape: what it does not hold already of the six locks and the seven numbers. `page_formula` is the formula of the page's colour scheme cell, which names a custom set.
 /// What a call did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Allowed {
@@ -139,7 +134,7 @@ pub(super) fn named_shapes(doc: &Document, page: u32, ids: &[u32]) -> Result<Vec
 }
 
 /// Clears (`allow` false) or ticks (`allow` true) Allow Themes for the shapes `ids` of page `page`. A shape that is not on the page is an error and nothing changes.
-pub fn set_allowed(doc: &mut Document, page: u32, ids: &[u32], allow: bool) -> Result<Allowed, Problem> {
+pub(crate) fn set_allowed(doc: &mut Document, page: u32, ids: &[u32], allow: bool) -> Result<Allowed, Problem> {
     let shapes = named_shapes(doc, page, ids)?;
     if allow { tick(doc, page, &shapes) } else { clear(doc, page, &shapes) }
 }
@@ -160,6 +155,7 @@ pub fn themes_allowed(doc: &Document, page: u32, ids: &[u32]) -> bool {
 }
 
 /// A number as a whole number of a selector cell: 0 for one that is not.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the number is checked whole from 0 to u32::MAX")]
 fn whole(n: f64) -> u32 {
     if n.is_finite() && n >= 0.0 && n.fract() == 0.0 && n <= f64::from(u32::MAX) { n as u32 } else { 0 }
 }
@@ -176,6 +172,9 @@ fn value_write(at: &ShapeRef, name: &str, number: u32) -> (SheetRef, CellWrite) 
     (SheetRef::Shape(at.clone()), CellWrite { addr: CellAddr::direct(name), edit, origin: WriteOrigin::Drawing })
 }
 
+/// The writes that pin one shape: what it does not hold already of the six locks and the seven numbers. `page_formula` is the formula of the page's
+/// colour scheme cell, which names a custom set: a shape that shows one keeps that formula in its colour scheme cell (ours: a bare 65535 names no
+/// master and would show the theme's own colours instead).
 fn pin_writes(doc: &Document, reading: &Reading<'_>, at: &ShapeRef, page_formula: Option<&str>) -> Vec<(SheetRef, CellWrite)> {
     let mut writes: Vec<(SheetRef, CellWrite)> = Vec::new();
     for lock in LOCKS {
@@ -309,5 +308,5 @@ fn tick(doc: &mut Document, page: u32, shapes: &[(u32, ShapeRef)]) -> Result<All
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../kani-tests/crates/engine/src/theme/allow/kani_proofs.rs"]
+mod kani_proofs;

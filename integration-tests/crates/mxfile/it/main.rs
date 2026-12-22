@@ -4,43 +4,20 @@
 //! holds the reader to them), or by `diacraft_testkit::mxfile`, the tests' own encoder (the forward steps: URI-encode, raw DEFLATE at level 9, Base64), or as a hostile
 //! case that no honest writer makes (`hostile.rs`). No file made by any other program is read, and none is committed. A test compares the XML a page decodes to, never
 //! the compressed bytes. Tests may unwrap and panic: a failing assertion is the point of a test.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the tests cast sizes and counts bounded by the draw.io limits, and small test vectors"
+)]
 
-mod counting;
-mod door;
-mod edge_hostile;
-mod edge_vectors;
-mod embed_vectors;
-mod embed_write;
-mod file_vectors;
-mod fuzz;
-mod hostile;
-mod html_document;
-mod label_fuzz;
-mod label_hostile;
-mod label_table;
-mod library_cloud;
-mod library_marks;
-mod library_turned;
-mod mapping_hostile;
-mod mapping_vectors;
-mod memory_counted;
-mod page_fuzz;
-mod picture_vectors;
-mod props;
-mod sniff;
-mod stencil_vectors;
-mod steps;
-mod style_hostile;
-mod style_props;
-mod style_vectors;
-mod text_direction;
-mod text_hostile;
-mod text_vectors;
-mod write_file;
-mod write_html;
-mod write_stencil;
+mod html;
+mod model;
+mod read;
+mod style;
+mod write;
 
 /// The allocator of this binary: the system's, with a count of what is asked for and given back, for `memory_counted`. Every call goes on to the system's unchanged.
 #[global_allocator]

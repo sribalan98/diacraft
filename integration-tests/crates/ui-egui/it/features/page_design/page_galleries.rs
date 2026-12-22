@@ -7,7 +7,7 @@ use egui::Shape as Paint;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, move_to, press, run_command};
 
 /// The galleries and their last design.
@@ -146,7 +146,7 @@ fn a_borders_shortcut_menu_holds_hide_footer_and_choosing_it_hides_the_footer_in
 #[test]
 #[ignore = "writes pictures of the galleries to GALLERY_DUMP, for a person to look at"]
 fn a_look_at_the_galleries() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("GALLERY_DUMP").expect("GALLERY_DUMP names the folder to write to"));
     for (control, family, last) in GALLERIES {
         let textures = Textures::default();

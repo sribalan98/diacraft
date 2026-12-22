@@ -18,9 +18,12 @@ fn constant(value: Option<&str>, formula: FormulaSlot) -> Cell {
     Cell { formula, value: value.map(Value::from_text), ..Cell::new() }
 }
 
+fn formula(source: &str, value: Option<&str>) -> Cell {
+    Cell::with_formula(source, value.map(Value::from_text))
+}
+
 #[test]
 fn a_stamp_of_a_cell_says_what_cell_same_says() {
-    let formula = |source: &str, value: Option<&str>| Cell::with_formula(source, value.map(Value::from_text));
     let mut pairs: Vec<(Cell, Cell)> = vec![
         // A formula: its text, and not what a calculation made of it.
         (formula("Width*0.5", Some("2")), formula("Width*0.5", Some("2"))),
@@ -41,7 +44,13 @@ fn a_stamp_of_a_cell_says_what_cell_same_says() {
         (constant(Some("1"), FormulaSlot::Absent), constant(Some("1"), FormulaSlot::NoFormula)),
         (formula("No Formula", None), constant(None, FormulaSlot::NoFormula)),
     ];
-    // A constant and a `No Formula` one: equal text, or numbers that are equal; the unit it shows in is no edit.
+    constant_and_no_formula_pairs(&mut pairs);
+    kept_attributes_and_content_pairs(&mut pairs);
+    the_pairs_hold_both_answers(&pairs);
+}
+
+/// A constant and a `No Formula` one: equal text, or numbers that are equal; the unit it shows in is no edit.
+fn constant_and_no_formula_pairs(pairs: &mut Vec<(Cell, Cell)>) {
     for slot in [FormulaSlot::Absent, FormulaSlot::NoFormula] {
         for (a, b) in [
             (Some("0.01"), Some("0.01")),
@@ -68,7 +77,10 @@ fn a_stamp_of_a_cell_says_what_cell_same_says() {
         pairs.push((with_unit("IN"), with_unit("CM")));
         pairs.push((with_unit("IN"), constant(Some("2.54"), slot.clone())));
     }
-    // What a cell keeps beside its value and inside it (`raw`, `extra`), which `cell_same` compares too ("as `cell_same` is").
+}
+
+/// What a cell keeps beside its value and inside it (`raw`, `extra`), which `cell_same` compares too ("as `cell_same` is").
+fn kept_attributes_and_content_pairs(pairs: &mut Vec<(Cell, Cell)>) {
     let raw = |pairs: &[(&str, &str)], mut cell: Cell| {
         cell.raw = diacraft_doc::RawAttrs::from_pairs(pairs.iter().copied());
         cell
@@ -103,12 +115,15 @@ fn a_stamp_of_a_cell_says_what_cell_same_says() {
         pairs.push((with_node(0, "c", base.clone()), with_node(0, "d", base.clone())));
         pairs.push((with_node(0, "c", base.clone()), base));
     }
+}
+
+/// The pairs hold both answers, a good many of each.
+fn the_pairs_hold_both_answers(pairs: &[(Cell, Cell)]) {
     let mut same = 0;
-    for (a, b) in &pairs {
+    for (a, b) in pairs {
         assert_eq!(stamp_of(a) == stamp_of(b), cell_same(a, b), "{a:?} and {b:?}");
         assert_eq!(stamp_of(b) == stamp_of(a), cell_same(b, a), "{b:?} and {a:?}");
         same += usize::from(cell_same(a, b));
     }
-    // The pairs hold both answers, a good many of each.
     assert!(same > 20 && pairs.len() - same > 20, "{same} of {} are the same", pairs.len());
 }

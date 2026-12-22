@@ -1,17 +1,11 @@
 //! The status bar's notice: what the window tells a person in words, in the room the language takes (`status_bar.rs`).
 //!
-//! **A notice has a lifetime**. The status bar's specification says nothing of notices, so the rule is ours: a notice goes
-//! [`LIFETIME`] after the window first shows it, by the window's clock (`clock.rs`), or when the next command that changes something succeeds, whichever is
-//! first. A query (`document.inspect`, a program polling) is not something done and leaves it; so does a command that fails, whose caller says why in a
-//! notice of its own. So a notice hides the language for [`LIFETIME`] at most. Before a change a refusal stayed through `file.new` and every later action.
-//!
-//! The time runs from the first frame whose status bar draws the notice, and not from when it was set: a notice set before the window is up (a busy
-//! control port), or while the File view covers the status bar, is shown for its whole time. The frame that draws it asks for one more at the moment it
-//! ends, and no frame before that: the window does not repaint while it waits, and `Harness::run`, which fails on a window that repaints for ever, settles.
-//!
-//! **A notice of work under way** ("Exporting plan.png...", "Saving Drawing1...", "Sending Drawing1 to Office laser...") has no lifetime: it stays while the
-//! export or the print runs (the status bar shows the state of a print in the background), and goes when the work ends, unless the
-//! work's own answer ("Exported plan.png.") has taken its place. A command does not take it away either: the work still goes.
+//! The status bar's specification says nothing of notices, so the rule is ours (`docs/control-protocol.md`): a notice goes
+//! [`LIFETIME`] after the window first shows it, by the window's clock, or when the next command that changes something succeeds
+//! (`ends_a_notice`); a query or a failed command leaves it. The time runs from the first frame whose status bar draws the notice, so one set
+//! before the window is up, or while the File view covers the bar, is shown for its whole time, and the window asks for one frame when it ends
+//! and none before. A notice of work under way (an export, a print, a command that waits for a stencil's file) has no lifetime: it stays while
+//! the work runs, unless the work's own answer has taken its place.
 
 use std::time::Duration;
 
@@ -157,5 +151,5 @@ pub(crate) fn ends_at(shown_at: Duration) -> Duration {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/window/notice/tests.rs"]
+mod tests;

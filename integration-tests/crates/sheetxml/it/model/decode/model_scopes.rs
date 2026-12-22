@@ -1,8 +1,7 @@
 //! The tables a namespace declaration makes. A frame of the scope of a part holds the prefixes its element declares, and the table of
-//! open frames holds each of them again; the first version of the prefix lookup built **337 bytes for each prefix declared before any charge** (a root of
-//! 5.8 million prefixes and a part of 5 million shapes was 12 million items, and aborted the process). The decoder now refuses an element that declares more than
-//! [`MAX_PREFIXES_PER_ELEMENT`], charges what the frame costs before it makes it, and a frame keeps a bounded number of answers; these tests measure the
-//! figures it charges with and hold every place that makes a frame to the charge.
+//! open frames holds each of them again. The decoder refuses an element that declares more than [`MAX_PREFIXES_PER_ELEMENT`], charges what the frame
+//! costs before it makes it (`FRAME_BYTES`, and `PREFIX_BYTES` for each prefix beside the bytes of its name and namespace), and a frame keeps a
+//! bounded number of answers; these tests measure the figures it charges with and hold every place that makes a frame to the charge.
 #[cfg(target_os = "linux")]
 use std::process::Command;
 
@@ -10,7 +9,8 @@ use diacraft_container::xml::El;
 use diacraft_sheetxml::model::{Budget, CodecError, MemBlobs, URN, decode_page};
 use diacraft_sheetxml::ns::{FRAME_BYTES, MAX_PREFIXES_PER_ELEMENT, PREFIX_BYTES, Scope, Vocabulary, frame_bytes};
 
-use super::model_util::native_limits;
+use crate::model::model_util::native_limits;
+use crate::support::status_kib;
 
 const HUGE: u64 = 1 << 40;
 
@@ -29,14 +29,6 @@ impl Vocabulary for Any {
     fn reads(self, _uri: Option<&str>) -> bool {
         true
     }
-}
-
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|r| r.trim_start_matches(':').split_whitespace().next().and_then(|x| x.parse().ok()))
-        .unwrap_or(0)
 }
 
 fn declaring(prefixes: &[(String, String)]) -> El {
@@ -96,7 +88,7 @@ fn a_frame_costs_no_more_than_it_is_charged_for_the_prefixes_it_declares_and_the
                 continue;
             }
             let out = Command::new(&exe)
-                .args(["--exact", "model_scopes::scopes_child", "--ignored", "--nocapture", "--test-threads=1"])
+                .args(["--exact", "model::decode::model_scopes::scopes_child", "--ignored", "--nocapture", "--test-threads=1"])
                 .env(CHILD, format!("{k}:{mode}"))
                 .output()
                 .unwrap();
@@ -241,8 +233,8 @@ fn declarations_child() {
     let scenario = std::env::var(SCENARIO).unwrap_or_default();
     let limit = diacraft_sheetxml::model::OPEN_ITEMS as usize;
     let (document, trees): (El, Vec<El>) = match scenario.as_str() {
-        // The reviewer's case: a root that declares 5.8 million prefixes and a part of 5 million shapes, 10.8 million items that the decoder built tables for
-        // before it charged any (337 bytes for each prefix), and aborted the process.
+        // A root that declares 5.8 million prefixes and a part of 5 million shapes: the root declares more than the most prefixes an element may, and the
+        // decoder refuses it in words before it makes a table.
         "a_root_of_millions_of_prefixes_and_a_part_of_shapes" => {
             let n = 5_800_000;
             let mut a = format!("<page xmlns=\"{URN}\"");
@@ -250,19 +242,19 @@ fn declarations_child() {
                 a.push_str(&format!(" xmlns:p{i}=\"u\""));
             }
             a.push_str("><shape/></page>");
-            let ta = super::model_table::parse(&a);
+            let ta = crate::model::vocab::model_table::parse(&a);
             drop(a);
-            let tb = super::model_table::parse(&format!("<page xmlns=\"{URN}\">{}</page>", "<shape/>".repeat(5_000_000)));
-            (super::model_table::parse(&format!("<document xmlns=\"{URN}\"><page-ref/><page-ref/></document>")), vec![ta, tb])
+            let tb = crate::model::vocab::model_table::parse(&format!("<page xmlns=\"{URN}\">{}</page>", "<shape/>".repeat(5_000_000)));
+            (crate::model::vocab::model_table::parse(&format!("<document xmlns=\"{URN}\"><page-ref/><page-ref/></document>")), vec![ta, tb])
         }
         // Shapes that each declare as many as an element may, one after another: a frame for each, and none of them given back.
         "shapes_that_each_declare_the_most_prefixes" => {
             let k = MAX_PREFIXES_PER_ELEMENT;
             let shapes: String = (0..(limit / (k + 2)).min(3_000)).map(|i| format!("<shape id=\"{i}\"{}/>", decls(k))).collect();
             // A page is as many shapes as a tree of an open may have items for (2 million), and the pool of the model (1,344 MiB) is spent by four of them.
-            let page = super::model_table::parse(&format!("<page xmlns=\"{URN}\">{shapes}</page>"));
+            let page = crate::model::vocab::model_table::parse(&format!("<page xmlns=\"{URN}\">{shapes}</page>"));
             (
-                super::model_table::parse(&format!("<document xmlns=\"{URN}\">{}</document>", "<page-ref/>".repeat(4))),
+                crate::model::vocab::model_table::parse(&format!("<document xmlns=\"{URN}\">{}</document>", "<page-ref/>".repeat(4))),
                 vec![page.clone(), page.clone(), page.clone(), page],
             )
         }
@@ -272,8 +264,8 @@ fn declarations_child() {
             let open: String = (0..depth).map(|i| format!("<shape id=\"{i}\"{}>", decls(k))).collect();
             let close = "</shape>".repeat(depth);
             (
-                super::model_table::parse(&format!("<document xmlns=\"{URN}\"><page-ref/></document>")),
-                vec![super::model_table::parse(&format!("<page xmlns=\"{URN}\">{open}{close}</page>"))],
+                crate::model::vocab::model_table::parse(&format!("<document xmlns=\"{URN}\"><page-ref/></document>")),
+                vec![crate::model::vocab::model_table::parse(&format!("<page xmlns=\"{URN}\">{open}{close}</page>"))],
             )
         }
         other => panic!("no scenario {other:?}"),
@@ -296,7 +288,7 @@ fn declarations_child() {
 #[cfg(target_os = "linux")]
 fn run_declarations(scenario: &str) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact model_scopes::declarations_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact model::decode::model_scopes::declarations_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("declarations: no abort"), "{scenario}: {text}");

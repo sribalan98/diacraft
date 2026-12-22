@@ -1,3 +1,9 @@
+//! One `RuleSet`.
+
+use super::Rule;
+use crate::parts::package::Kept;
+use std::sync::Arc;
+
 /// One `RuleSet`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RuleSet {
@@ -26,4 +32,3 @@ impl RuleSet {
         self.rules.iter().find(|r| r.id == id)
     }
 }
-

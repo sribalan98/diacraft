@@ -1,9 +1,33 @@
+use std::sync::Arc;
+
+use diacraft_doc::{Shape, ShapeList};
+
+use super::*;
+use crate::file::FileFormat;
+
+/// `shapes` as the shapes of a page or of a group.
+pub(super) fn list_of(shapes: Vec<Shape>) -> ShapeList {
+    ShapeList::from_vec(shapes.into_iter().map(Arc::new).collect())
+}
+
+/// The group `id` of `members`.
+pub(super) fn group(id: u32, members: Vec<Shape>) -> Shape {
+    let mut shape = Shape::new(id);
+    shape.children = list_of(members);
+    shape
+}
+
+/// `levels` shapes, each but the last the group that holds the next one, their `ID`s 1 and up from the top.
+pub(super) fn chain(levels: u32) -> Shape {
+    (1..levels).rev().fold(Shape::new(levels), |inner, id| group(id, vec![inner]))
+}
 
 fn given(boxed: u64) -> onto::Given {
     onto::Given { doc: None, left: hold::Left::default(), boxed, dressed: 0, routable: 0, fielded: 0, texts: 0, unlinked: 0, stringed: 0 }
 }
 
 /// **A drawing with no pictures of an `.odg` is never made another model by a save** (a new drawing is saved as it is), and a `.diacraft` drawing, or one with no working
+/// file (made from a template), is when the writer is given pictures an `.odg` holds (`boxed`). Over every working file and a drawing with none, some and many such pictures.
 #[test]
 fn only_an_odg_drawing_and_a_drawing_of_odg_pictures_become_the_model_their_vsdx_file_reads_as() {
     for boxed in [0, 1, 7, u64::MAX] {
@@ -15,6 +39,7 @@ fn only_an_odg_drawing_and_a_drawing_of_odg_pictures_become_the_model_their_vsdx
     }
 }
 
+/// A `.diacraft` drawing, or one with no working file, whose field rows are given the `Type`, the `Format` or the unit they lacked becomes the model its file reads as (the file holds
 /// the cells and the drawing does not: a Save into the file would take them out of the file again); a VSDX drawing's file stays its own.
 #[test]
 fn a_drawing_whose_field_rows_were_given_what_they_lacked_becomes_the_model_its_vsdx_file_reads_as() {
@@ -27,6 +52,7 @@ fn a_drawing_whose_field_rows_were_given_what_they_lacked_becomes_the_model_its_
     }
 }
 
+/// A `.diacraft` drawing, or one with no working file, whose `User` and `Field` text is given the unit `STR` becomes the model its file reads as (the file holds the units and the
 /// drawing does not: a Save into a file whose program is not DiaCraft would take them out of the file again); a VSDX drawing's file stays its own.
 #[test]
 fn a_drawing_whose_user_and_field_text_was_given_the_unit_becomes_the_model_its_vsdx_file_reads_as() {

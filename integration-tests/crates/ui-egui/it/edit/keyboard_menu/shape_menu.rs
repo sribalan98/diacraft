@@ -1,6 +1,6 @@
 //! The right-click menu of a file's shape (item 1):
 //! its submenus, separators, ticks and greyed items, the letters that choose an item, and the status bar's words for what an item could not do. What an item does to the drawing is the
-//! engine's (`crates/engine/tests/it/action_set_cells.rs`).
+//! engine's (`integration-tests/crates/engine/it/draw/actions/action_set_cells.rs`).
 
 use diacraft_doc::{Document, RowKey};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
@@ -9,7 +9,7 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Key, Modifiers, Pos2, Rect};
 use serde_json::json;
 
-use crate::editing::{at, edit_window_on, key};
+use crate::edit::text::editing::{at, edit_window_on, key};
 use crate::support::{Rest, Window, click, elements_named, move_to, run_command};
 
 /// A door's menu: two submenus, a ticked item, items of every kind, and one at the bottom.
@@ -244,7 +244,7 @@ fn a_submenu_is_beside_its_menu_and_inside_the_window() {
 #[test]
 #[ignore = "writes pictures of a shape's own menu and its submenu to SHAPE_MENU_SHOTS, for a person to look at"]
 fn a_look_at_a_shapes_own_menu() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("SHAPE_MENU_SHOTS").expect("SHAPE_MENU_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     for (theme, size) in [("light", [1280.0, 900.0]), ("dark", [1280.0, 900.0]), ("light", [640.0, 480.0])] {

@@ -1,5 +1,12 @@
+//! The drawing order of a list of shapes, by band.
+
+use super::{RESERVED_BAND, Stack};
+use crate::draw::read::Reader;
 use diacraft_doc::{Document, Owner, ShapeRef, SheetRef};
 
+/// The band of each of the `len` shapes of a list (`None` for the reserved -32768), by inheritance.
+#[expect(clippy::cast_possible_truncation, reason = "the level is rounded and clamped to -1e9 to 1e9 (0 for a non-number)")]
+pub(super) fn bands_of(doc: &Document, page: u32, parent: &[u32], len: usize) -> Vec<Option<i64>> {
     let reader = Reader::new(doc);
     (0..len)
         .map(|i| {
@@ -13,6 +20,7 @@ use diacraft_doc::{Document, Owner, ShapeRef, SheetRef};
 
 /// The new order of a list of `selected.len()` shapes: for each place, bottom first, the place the shape there had. `bands` is each shape's band
 /// (`None` for none).
+pub(in crate::draw) fn restack(selected: &[bool], bands: &[Option<i64>], to: Stack) -> Vec<usize> {
     let n = selected.len();
     match to {
         Stack::Front => to_front(selected, bands),
@@ -93,3 +101,4 @@ fn step(selected: &[bool], bands: &[Option<i64>], up: bool) -> Vec<usize> {
         }
     }
     order
+}

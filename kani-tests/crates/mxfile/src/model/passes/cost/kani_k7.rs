@@ -1,17 +1,10 @@
-//! Kani proofs of group K7 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of the prices of the memory a draw.io read holds (`held`, `slot`, `text_bytes`, `word`, `media`, `buffer`, `nodes`), each against the
+//! law of the module's documentation, written here in 128-bit numbers, where nothing wraps: exact, saturated at `usize::MAX` and never wrapped, never
+//! less than the bytes priced, and never less for more bytes. From `usize::MAX - 22` on, the rounding up of `word` would pass `usize::MAX`, so such a
+//! length costs `usize::MAX`.
 //!
-//! The prices of the memory a draw.io read holds, each against the law of the module's documentation, written here in 128-bit numbers, where nothing wraps:
-//! - **`held`, `slot` and `text_bytes`**, for **every** `usize`: the bytes, an eighth of them, a sixteenth of them and (but for `slot`) a block of 24, exactly, saturated at
-//!   `usize::MAX` and never wrapped; so a price is never less than the bytes it prices, and more bytes never cost less.
-//! - **`word` and `media`**, for every length a text or a slice can have (at most `isize::MAX` bytes): the counts in front of an `Arc` and the text, rounded up to a multiple
-//!   of eight, priced as `held` prices it; never less than the bytes, and a longer text never costs less. `word` of **every** `usize` is never less than the counts and
-//!   the text (from `usize::MAX - 22` on, the rounding up passed `usize::MAX` and wrapped; such a length now costs `usize::MAX`).
-//! - **`buffer`**, for every capacity and for each size the reader asks it of (a pointer to a section or a row, a part of a text): nothing for no capacity, else the price of
-//!   the capacity times the size, saturated; never less than the bytes, and more room never costs less. The size is a type's at every call, so a product of two free
-//!   numbers is not proved (out of reach: a second multiplier restated).
-//! - **`nodes`**, for every number of cells (its loop runs at most 25 times, unwind 27): nothing for none, one leaf for up to eleven, and at least a leaf for every six
-//!   cells after that, never wrapped. That a map of one cell more never costs less (`nodes(n + 1) >= nodes(n)`) is out of reach: two chains of 64-bit divisions by six
-//!   ran past 600 s, and so did the 32-bit form (the report of this task says so).
+//! **Not proved here:** `buffer` for a product of two free numbers (a second multiplier restated; the size is a type's at every call), and that
+//! `nodes` of one cell more never costs less (two chains of 64-bit divisions by six run past 600 s, and so does the 32-bit form).
 
 use std::mem::size_of;
 use std::sync::Arc;
@@ -51,6 +44,7 @@ macro_rules! buffer_harness {
 buffer_harness!(a_list_of_sections_is_priced_by_its_capacity_and_grows_with_it, size_of::<Arc<Section>>());
 buffer_harness!(a_list_of_rows_is_priced_by_its_capacity_and_grows_with_it, size_of::<Arc<Row>>());
 buffer_harness!(a_list_of_text_parts_is_priced_by_its_capacity_and_grows_with_it, size_of::<TextPart>());
+
 /// The largest `usize`, in the numbers the laws are written in.
 const MAX: u128 = usize::MAX as u128;
 
@@ -160,7 +154,6 @@ fn a_picture_is_its_bytes_its_record_and_two_names_and_grows_with_its_bytes() {
     }
     kani::cover!(len == 0, "an empty picture");
 }
-
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ nodes
 

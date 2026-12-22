@@ -7,10 +7,11 @@ use std::sync::Arc;
 use diacraft_doc::{CellName, Document, Shape, Text, TextPart};
 use diacraft_odg::{SaveNote, WriteOptions, write_with};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{custom, open, open_bytes, real};
-use crate::write_groups::{cell, group, member, num};
-use crate::write_new::{connector, glue, glue_part, push_shape};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{custom, open, open_bytes, real};
+use crate::write::shapes::write_groups::{cell, group, member, num};
+use crate::write::shapes::write_new::{connector, glue, glue_part, push_shape};
+
 /// How the connector of a case is glued.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Glue {
@@ -23,7 +24,6 @@ enum Glue {
     /// Its two ends to a connection point of each of two groups.
     Two,
 }
-
 
 /// A group named `name` of two members that take up exactly its frame, (`x0`, 12) to (`x0` + 8, 18) centimetres on the page, with its local pin at its bottom left corner by `Width*0` and
 /// `Height*0` (a UML classifier's), holding `words` when there are any; `margin` makes the frame that many centimetres wider than the members' box.
@@ -73,7 +73,7 @@ fn frame_notes(notes: &[SaveNote]) -> Vec<&SaveNote> {
 }
 
 /// A drawing holding a cornered group (two for [`Glue::Two`]) and a connector glued as `how` says. → the drawing as opened and the names of the groups.
-fn drawn(how: Glue, words: Option<&str>, margin: f64) -> (crate::write_core::Open, Vec<&'static str>) {
+fn drawn(how: Glue, words: Option<&str>, margin: f64) -> (crate::write::plan::write_core::Open, Vec<&'static str>) {
     let mut o = open(&Drawing::a4().page(&custom("s1", "1cm")));
     let first = o.index.next_id(0).unwrap();
     let g = cornered(first, "Class", 3.0, words, margin);
@@ -162,7 +162,7 @@ fn two_groups_joined_by_a_connector_both_keep_their_corner_pins() {
     }
 }
 
-/// A glued group whose frame is **not** the box of its members keeps its frame too (the owner's Q36 (a); it kept no frame and said so before): another program ends the
+/// A glued group whose frame is **not** the box of its members keeps its frame too: another program ends the
 /// connector on the members' box, and DiaCraft reads the group back on the frame the session has, its connection points with it.
 #[test]
 fn a_glued_group_whose_frame_is_larger_than_its_members_box_keeps_its_frame() {

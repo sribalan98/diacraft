@@ -7,8 +7,8 @@
 use diacraft_formula::{BinaryOp, Currency};
 use diacraft_units::{Quantity, Unit};
 
+use crate::eval::values::value::{CellError, Value};
 use crate::rules::COMPARE_TOLERANCE;
-use crate::value::{CellError, Value};
 
 /// An operand of `vDoubleEx`: a number, or a currency with its code.
 #[derive(Clone, Copy, Debug)]
@@ -178,6 +178,7 @@ pub(crate) fn div(a: Operand, b: Operand, call: bool) -> Value {
 }
 
 /// `POW(base, exponent)` and `base ^ exponent`.
+#[expect(clippy::cast_possible_truncation, reason = "the dimension is a whole from -128 to 127")]
 pub(crate) fn pow(base: Quantity, exponent: Quantity) -> Value {
     let (b, e) = (base.stored, exponent.stored);
     if b == 0.0 {
@@ -208,7 +209,7 @@ pub(crate) fn pow(base: Quantity, exponent: Quantity) -> Value {
 
 /// The symbol and exact comparisons on two stored numbers (and the exact family).
 ///
-/// **Two infinities of one sign are equal** (our ruling: leaves infinity open, so the comparisons follow IEEE for an infinite number): `=`,
+/// **Two infinities of one sign are equal** (our rule: leaves infinity open, so the comparisons follow IEEE for an infinite number): `=`,
 /// `>=` and `<=` hold and `<>`, `>` and `<` do not. The gap `inf - inf` is NaN, which made every symbol comparison of two equal infinities false, `<>` too,
 /// so `(1E308*10) = (1E308*10)` was FALSE. An infinity against a number, or against the other infinity, is the plain order, which the gap gives
 /// (`inf - 5` is `inf`). Two finite numbers equal to the last bit are as before (their gap is 0), and **NaN, which no cell holds (`finish` makes `#NUM!` of
@@ -244,5 +245,5 @@ pub(crate) fn percent(q: Quantity) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/calc/src/eval/values/ops/tests.rs"]
+mod tests;

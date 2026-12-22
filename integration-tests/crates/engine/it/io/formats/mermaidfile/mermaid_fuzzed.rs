@@ -1,6 +1,6 @@
 //! The fuzz target `mermaid_open` of `crates/engine/fuzz` run here: its law (`fuzz/src/graph.rs`, which `external_fuzzed` includes) held to crafted texts and to texts made of the syntax's words.
 
-use crate::external_fuzzed::law::graph as law;
+use crate::io::clipboard::external_fuzzed::law::graph as law;
 
 #[test]
 fn the_law_holds_for_crafted_texts() {
@@ -20,6 +20,7 @@ fn the_law_holds_for_crafted_texts() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the round's kind is 0 to 4 and a byte is the state's low bits")]
 fn the_law_holds_for_texts_made_of_the_syntaxs_words() {
     let words = u8::try_from(law::flowchart::WORDS.len()).unwrap();
     let mut state = 0x2545_F491_4F6C_DD1D_u64;

@@ -1,3 +1,20 @@
+//! The selection writer: cells, as the engine maps a selection to them, written as the XML of one model (`mxGraphModel`, its root cell `0` and its layer `1` first) and percent-encoded as a URI component, the text a copy puts on the clipboard.
+//!
+//! It writes only what it is given (a box in px, a style's keys, a label, a link, a connector's ends and points), the inverse of the reader's
+//! mapping, as the reader reads it. Every value is escaped for an attribute, and the characters XML cannot hold are left out.
+//! Every number is finite, rounded to a hundredth of a px, a share to four decimals. A style's keys never hold `;` or `=`, and its values never `;`, so a style
+//! reads back as it was written (S-R1, W-R10). The writer of whole files ([`crate::write_file`]) shares its cell, escaping, numbers and style strings.
+//!
+//! **Budgets.** At most [`MAX_CELLS`] cells; the XML and its encoding each at most the bytes the caller gives, checked as they grow, so that nothing past the
+//! cap is ever held. A write past either is refused, with what was passed.
+
+mod capped;
+
+use capped::Capped;
+
+use std::fmt::Write as _;
+
+use crate::read::decode::keep_char;
 
 /// The most cells one write takes (the root and the layer not counted): the model's most shapes on a page, less the two cells the writer adds, which the reader counts with them.
 pub const MAX_CELLS: usize = diacraft_doc::MAX_SHAPES_PER_PAGE - 2;
@@ -251,3 +268,5 @@ fn unreserved(b: u8) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/mxfile/src/write/selection/tests.rs"]
+mod tests;

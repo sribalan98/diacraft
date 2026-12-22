@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn the_style_words_are_read_back() {
@@ -6,4 +7,3 @@ fn the_style_words_are_read_back() {
     }
     assert_eq!(ScreenTipStyle::from_word("loud"), None);
 }
-

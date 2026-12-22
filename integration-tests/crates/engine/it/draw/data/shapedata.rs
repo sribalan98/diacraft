@@ -1,7 +1,7 @@
 //! The Shape Data of a shape (`shapedata.list`, `shapedata.set`, `shapedata.define`, `shapedata.types`), through `Session::execute` as the control channel, the CLI and
 //! MCP call them. A field is a row of the shape's `Property` section ("one row per data item on a shape") with the cells `Label`, `Prompt`, `Type`, `Format`, `Value`,
 //! `SortKey`, `Invisible`, `Verify` (the Ask on drop cell), `LangID` and `Calendar`; has the rows this follows. The decisions the specs leave open are in
-//! `docs/editing-commands.md`, "Shape Data".
+//! `docs/commands/data.md`, "Shape Data".
 
 use std::sync::Arc;
 
@@ -9,8 +9,8 @@ use diacraft_doc::{Cell, Document, Master, Owner, Row, RowKey, Section, SectionK
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::hyperlinks::edit_shape;
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The message of a refusal in words.
@@ -596,8 +596,8 @@ fn a_shape_with_more_rows_than_are_read_is_refused_before_any_is_read() {
 
 #[test]
 fn a_file_with_a_text_past_the_cap_is_cut_and_a_call_that_reads_too_much_is_refused() {
-    // The rows past what a call reads are more text than a part of a `.diacraft` file holds: the drawing stands for one read from a `.vsdx` file.
-    let mut s = crate::model_guard::foreign_session("shapedata-text");
+    // The rows past what a call reads are more text than a part of a `.diacraft` file holds : the drawing stands for one read from a `.vsdx` file.
+    let mut s = crate::io::disk::model_guard::foreign_session("shapedata-text");
     let id = shape(&mut s);
     let huge = "x".repeat(200_000);
     with_rows(&mut s, id, &[("Big", &[("Label", huge.as_str()), ("Value", huge.as_str()), ("Type", "0")])]);

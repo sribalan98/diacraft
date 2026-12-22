@@ -1,13 +1,21 @@
 //! The hyperlinks of a shape (`hyperlink.set`, `hyperlink.list`, `hyperlink.follow`), through `Session::execute` as the control channel, the CLI and MCP call
 //! them. The rules are the specs': a link is a named row of the shape's `Hyperlink` section (`Address`, `SubAddress`, `Description`, `Default`, `NewWindow`,
-//! `Invisible`), and say how it is made and followed. The decisions the specs leave open are in `docs/editing-commands.md`, "Hyperlinks".
+//! `Invisible`), and say how it is made and followed. The decisions the specs leave open are in `docs/commands/clipboard.md`, "Links".
 
 use diacraft_doc::{Document, Owner, RowKey, SectionKey};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
+
+const TABLE: &str = include_str!("hyperlinks.tsv");
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
 
 /// The names of the rows of the `Hyperlink` section of shape `id` on page 1, in order.
 fn row_names(d: &Document, id: u32) -> Vec<String> {
@@ -280,36 +288,22 @@ fn a_follow_to_a_shape_the_page_does_not_hold_shows_the_page_and_says_so() {
 fn a_web_or_mail_address_is_followed_as_the_address_and_nothing_else_is() {
     let mut s = blank_session();
     let id = drop_shape(&mut s, "rectangle", 3.0, 3.0);
-    let cases = [
-        ("https://example.org/a", "", "web", "https://example.org/a"),
-        ("http://example.org/a b", "", "web", "http://example.org/a%20b"),
-        ("https://example.org/a", "part", "web", "https://example.org/a#part"),
-        ("ftp://files.example.org/pub", "", "web", "ftp://files.example.org/pub"),
-        ("mailto:me@example.org", "", "mail", "mailto:me@example.org"),
-        ("HTTPS://Example.org/Up", "", "web", "HTTPS://Example.org/Up"),
-    ];
-    for (n, (address, sub, kind, url)) in cases.iter().enumerate() {
+    let cases = rows("web_or_mail", 6);
+    for (n, row) in cases.iter().enumerate() {
+        let (address, sub, kind, url) = (row.get("address"), row.get("sub"), row.get("kind"), row.get("url"));
         let name = format!("Row_{}", n + 1);
-        let mut links: Vec<Json> =
-            (0..n).map(|k| json!({"name": format!("Row_{}", k + 1), "address": cases[k].0, "sub_address": cases[k].1})).collect();
+        let mut links: Vec<Json> = (0..n)
+            .map(|k| json!({"name": format!("Row_{}", k + 1), "address": cases[k].get("address"), "sub_address": cases[k].get("sub")}))
+            .collect();
         links.push(json!({"address": address, "sub_address": sub}));
         run(&mut s, "hyperlink.set", json!({"id": id, "links": links}));
         let go = run(&mut s, "hyperlink.follow", json!({"id": id, "link": name}));
-        assert_eq!(go["kind"], *kind, "{address}");
-        assert_eq!(go["url"], *url, "{address}");
+        assert_eq!(go["kind"], kind, "{address}");
+        assert_eq!(go["url"], url, "{address}");
     }
     // What a click must not do: open a file or a program, or run a script. Each is refused in words and nothing is followed. The addresses are put in as a file holds them.
-    for (address, words_have) in [
-        ("file:///usr/bin/something", "web"),
-        ("javascript:alert(1)", "web"),
-        ("ms-msdt:/id", "web"),
-        ("data:text/html,x", "web"),
-        ("C:\\Windows\\system32\\calc.exe", "file"),
-        ("../other.vsdx", "file"),
-        ("https://", "address"),
-        ("http://exa\u{202e}mple.org", "control"),
-        ("https://exa\u{7}mple.org", "control"),
-    ] {
+    for row in rows("click_refused", 9) {
+        let (address, words_have) = (row.get("address"), row.get("want"));
         raw_link(&mut s, id, address, "");
         let words = refused(&mut s, "hyperlink.follow", json!({"id": id}));
         assert!(words.contains(words_have), "{address}: {words}");
@@ -330,33 +324,17 @@ fn followed(s: &mut Session, id: u32, address: &str, sub_address: &str) -> Resul
 
 #[test]
 fn a_sub_address_is_held_to_the_rules_of_the_address_and_the_fragment_is_percent_encoded() {
-    // The review's first finding: the sub-address was joined to the address after only the address was looked at, and only spaces were escaped.
+    // The sub-address is held to the rules of the address before it is joined to it, and every unsafe character of it is escaped, not only a space.
     let mut s = blank_session();
     let id = drop_shape(&mut s, "rectangle", 3.0, 3.0);
-    for (sub, why) in [
-        ("part\u{202e}evil", "a direction mark"),
-        ("part\nnext", "a line break"),
-        ("part\u{7}bell", "a control character"),
-        ("part\u{200b}zero", "a zero-width mark"),
-        ("part%0Anext", "a line break written as a percent sequence"),
-        ("part%E2%80%AEevil", "a direction mark written as percent sequences"),
-        ("part%00nul", "a nul written as a percent sequence"),
-        ("part%ZZ", "a percent sign that starts no sequence"),
-        ("part%FF", "bytes that are no text"),
-        ("100%", "a percent sign at the end"),
-    ] {
+    for row in rows("sub_refused", 10) {
+        let (sub, why) = (row.get("sub"), row.get("why"));
         let words = followed(&mut s, id, "https://example.org/a", sub).expect_err(why);
         assert!(words.contains("sub-address"), "{why}: {words}");
     }
     // A fragment is written with every character that is not safe as a percent sequence, a character of the text as its bytes.
-    for (sub, url) in [
-        ("a\"b<c>d", "https://example.org/a#a%22b%3Cc%3Ed"),
-        ("a b", "https://example.org/a#a%20b"),
-        ("`{|}^\\", "https://example.org/a#%60%7B%7C%7D%5E%5C"),
-        ("caf\u{e9}", "https://example.org/a#caf%C3%A9"),
-        ("a%41b", "https://example.org/a#a%41b"),
-        ("sec-1.2_x~y/z?q=1&r=2:@!$'()*+,;", "https://example.org/a#sec-1.2_x~y/z?q=1&r=2:@!$'()*+,;"),
-    ] {
+    for row in rows("sub_encoded", 6) {
+        let (sub, url) = (row.get("sub"), row.get("url"));
         let go = followed(&mut s, id, "https://example.org/a", sub).unwrap_or_else(|w| panic!("{sub}: {w}"));
         assert_eq!(go["url"], url, "{sub}");
     }
@@ -369,30 +347,16 @@ fn a_sub_address_is_held_to_the_rules_of_the_address_and_the_fragment_is_percent
 
 #[test]
 fn a_mail_link_is_followed_with_recipients_a_subject_a_body_and_copies_and_nothing_else() {
-    // The review's second finding: the whole mailto: URL went to the mail client, with parameters some clients honour to attach a local file.
+    // The followed mailto: URL has only the recipients, subject, body and copies: no parameter some clients honour to attach a local file.
     let mut s = blank_session();
     let id = drop_shape(&mut s, "rectangle", 3.0, 3.0);
-    for (address, url) in [
-        ("mailto:a@b.example", "mailto:a@b.example"),
-        ("mailto:a@b.example?subject=x&body=y", "mailto:a@b.example?subject=x&body=y"),
-        ("mailto:a@b.example,c@d.example?cc=e@f.example&bcc=g@h.example", "mailto:a@b.example,c@d.example?cc=e@f.example&bcc=g@h.example"),
-        ("MAILTO:a@b.example?SUBJECT=Hello%20there", "mailto:a@b.example?subject=Hello%20there"),
-        ("mailto:a@b.example?subject=Hello there", "mailto:a@b.example?subject=Hello%20there"),
-        ("mailto:?subject=x", "mailto:?subject=x"),
-        ("mailto:a@b.example?body=a%26b", "mailto:a@b.example?body=a%26b"),
-    ] {
+    for row in rows("mail_followed", 7) {
+        let (address, url) = (row.get("address"), row.get("url"));
         let go = followed(&mut s, id, address, "").unwrap_or_else(|w| panic!("{address}: {w}"));
         assert_eq!((go["kind"].as_str(), go["url"].as_str()), (Some("mail"), Some(url)), "{address}");
     }
-    for (address, named) in [
-        ("mailto:a@b.example?attach=/etc/passwd", "attach"),
-        ("mailto:a@b.example?attachment=/etc/passwd", "attachment"),
-        ("mailto:a@b.example?subject=x&Attach=%2Fetc%2Fpasswd", "Attach"),
-        ("mailto:a@b.example?in-reply-to=x", "in-reply-to"),
-        ("mailto:a@b.example?x-run=calc", "x-run"),
-        ("mailto:a@b.example?subject", "subject"),
-        ("mailto:a@b.example?subject=x&&body=y", "empty"),
-    ] {
+    for row in rows("mail_refused", 7) {
+        let (address, named) = (row.get("address"), row.get("want"));
         let words = followed(&mut s, id, address, "").expect_err(address);
         assert!(words.contains(named), "{address}: {words}");
     }
@@ -416,7 +380,7 @@ fn a_mail_link_is_followed_with_recipients_a_subject_a_body_and_copies_and_nothi
 
 #[test]
 fn a_web_address_is_read_the_way_the_browser_reads_it_or_refused() {
-    // The review's third round, first finding: an address whose percent sequences did not decode was checked as it was written, and the browser decodes it another way.
+    // An address whose percent sequences did not decode was checked as it was written, and the browser decodes it another way.
     let mut s = blank_session();
     let id = drop_shape(&mut s, "rectangle", 3.0, 3.0);
     for address in [
@@ -439,11 +403,8 @@ fn a_web_address_is_read_the_way_the_browser_reads_it_or_refused() {
         assert!(words.contains("address") && words.contains("percent"), "{address}: {words}");
     }
     // What decodes is followed, as it was written.
-    for (address, url) in [
-        ("https://example.org/caf%C3%A9", "https://example.org/caf%C3%A9"),
-        ("https://example.org/a%20b?q=%26x", "https://example.org/a%20b?q=%26x"),
-        ("https://example.org/100%25", "https://example.org/100%25"),
-    ] {
+    for row in rows("web_decoded", 3) {
+        let (address, url) = (row.get("address"), row.get("url"));
         let go = followed(&mut s, id, address, "").unwrap_or_else(|w| panic!("{address}: {w}"));
         assert_eq!(go["url"], url, "{address}");
     }
@@ -451,20 +412,11 @@ fn a_web_address_is_read_the_way_the_browser_reads_it_or_refused() {
 
 #[test]
 fn a_recipient_cannot_make_a_query_the_parameter_list_never_saw() {
-    // The review's third round, second finding: `?`, `&`, `=` and `,` stayed as they were in a recipient, so a recipient could re-make a query.
+    // `?`, `&`, `=` and `,` stayed as they were in a recipient, so a recipient could re-make a query.
     let mut s = blank_session();
     let id = drop_shape(&mut s, "rectangle", 3.0, 3.0);
-    for (address, url) in [
-        // A recipient that holds the marks written as percent sequences: written again as percent sequences, with no query.
-        ("mailto:a@b.example%3Fattach=/etc/passwd", "mailto:a@b.example%3Fattach%3D/etc/passwd"),
-        ("mailto:a@b.example%3Fattach%3D/etc/passwd", "mailto:a@b.example%3Fattach%3D/etc/passwd"),
-        ("mailto:a%26b%23c%25d@x.example", "mailto:a%26b%23c%25d@x.example"),
-        ("mailto:a%2Cb@x.example", "mailto:a%2Cb@x.example"),
-        // A value too: a question mark in it is written as a percent sequence.
-        ("mailto:a@b.example?subject=a%3Fattach=1", "mailto:a@b.example?subject=a%3Fattach%3D1"),
-        ("mailto:a@b.example?subject=a?b", "mailto:a@b.example?subject=a%3Fb"),
-        ("mailto:a@b.example?cc=c@d.example,e@f.example", "mailto:a@b.example?cc=c@d.example,e@f.example"),
-    ] {
+    for row in rows("recipient_query", 7) {
+        let (address, url) = (row.get("address"), row.get("url"));
         let go = followed(&mut s, id, address, "").unwrap_or_else(|w| panic!("{address}: {w}"));
         let got = go["url"].as_str().unwrap();
         assert_eq!(got, url, "{address}");
@@ -588,7 +540,7 @@ fn junk_parameters_are_refused_in_words() {
     check_session(&s).unwrap();
 }
 
-// ----: the list of schemes, the window's last check, the user part --------------------------------------------------------------------------------------
+// ---- the list of schemes, the window's last check, the user part --------------------------------------------------------------------------------------
 
 #[test]
 fn the_schemes_that_may_open_are_one_list_of_five() {
@@ -669,23 +621,8 @@ fn an_http_address_with_a_user_part_is_not_followed_and_an_ftp_one_is() {
 fn every_address_a_follow_writes_passes_the_last_check() {
     let mut s = blank_session();
     let id = drop_shape(&mut s, "rectangle", 3.0, 3.0);
-    for (address, sub) in [
-        ("https://example.org/a", ""),
-        ("http://example.org/a b", ""),
-        ("https://example.org/a", "part one"),
-        ("https://example.org/a<b>{c}|d^e`f\"g", ""),
-        ("ftp://files.example.org/pub", ""),
-        ("HTTPS://Example.org/Up", ""),
-        ("https://example.org/caf\u{e9}", "caf\u{e9}"),
-        ("https://example.org/#old", "new"),
-        ("mailto:me@example.org", ""),
-        ("MAILTO:a@b.example?SUBJECT=Hello there&body=a%26b", ""),
-        ("mailto:a@b.example%3Fattach=/etc/passwd", ""),
-        ("mailto:a%2Cb@x.example,c@d.example?cc=e@f.example", ""),
-        ("mailto:?subject=x", ""),
-        ("mailto:a@b.example,%20", ""),
-        ("mailto:a@b.example?subject=", ""),
-    ] {
+    for row in rows("follow_passes", 15) {
+        let (address, sub) = (row.get("address"), row.get("sub"));
         let go = followed(&mut s, id, address, sub).unwrap_or_else(|w| panic!("{address}: {w}"));
         let url = go["url"].as_str().unwrap();
         assert_eq!(diacraft_engine::draw::links::check_opening(url), Ok(()), "{address} became {url}");
@@ -697,7 +634,7 @@ fn every_address_a_follow_writes_passes_the_last_check() {
     }
 }
 
-/// A backslash is looked for in the address as the drawing holds it, in every kind of address, since `url` reads `https:\\host\share` and `https://host\..\x` as addresses.
+/// A backslash is looked for in the address as the drawing holds it, in every kind of address, since `url` reads `https:\\host\share` and `https://host\..\x` as addresses .
 #[test]
 fn an_address_with_a_backslash_is_not_followed() {
     let mut s = blank_session();
@@ -714,7 +651,7 @@ fn an_address_with_a_backslash_is_not_followed() {
     assert_eq!(followed(&mut s, id, "https://example.org/", "a\\b").unwrap()["url"], "https://example.org/#a%5Cb");
 }
 
-/// An address or sub-address longer than the engine reads (4,096 characters) is refused in words, never cut and followed.
+/// An address or sub-address longer than the engine reads (4,096 characters) is refused in words, never cut and followed .
 #[test]
 fn a_cut_address_is_refused_and_never_followed() {
     let mut s = blank_session();
@@ -736,7 +673,7 @@ fn a_cut_address_is_refused_and_never_followed() {
     assert!(check_opening(&format!("{at_limit}a")).unwrap_err().contains("8192"));
 }
 
-/// The shortcut menu's order and names (Q74 (a)): not the invisible ones, the lowest `SortKey` first, links of one key in row order,
+/// The shortcut menu's order and names: not the invisible ones, the lowest `SortKey` first, links of one key in row order,
 /// each called by its description, or by where it goes when it has none.
 #[test]
 fn a_list_says_each_links_place_in_the_shortcut_menu_and_what_the_menu_calls_it() {

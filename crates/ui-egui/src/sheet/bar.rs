@@ -1,4 +1,4 @@
-//! The formula bar (design 5.2, 5.8): directly under the ribbon body and above the sheet, window-wide, with the reference name of the selected cell, the cancel and
+//! The formula bar: directly under the ribbon body and above the sheet, window-wide, with the reference name of the selected cell, the cancel and
 //! accept buttons **before the text**, the formula and the value it works out to, and at the right end the `fx` button.
 //!
 //! It shows while a sheet tab is open and acts on the active tab; it goes when the last tab closes (a bar that came and went with the keyboard focus would move the whole window each
@@ -12,11 +12,11 @@ use super::cell::{self, CELL_PAD, Ink};
 use super::edit::{self, EditState};
 use super::grid::Note;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, text_width};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, text_width};
 
 /// The height of the bar, in points.
-pub const BAR_H: f32 = 30.0;
+pub(crate) const BAR_H: f32 = 30.0;
 
 /// The width of the cancel, accept and `fx` buttons, in points.
 const BUTTON_W: f32 = 26.0;
@@ -24,12 +24,12 @@ const BUTTON_W: f32 = 26.0;
 /// The room at the sides and between the parts, in points.
 const GAP: f32 = 6.0;
 
-/// The least the formula's own box is wide, in points (design 10: the bar keeps its two buttons and 120 points of text).
-pub const TEXT_MIN: f32 = 120.0;
+/// The least the formula's own box is wide, in points (the bar keeps its two buttons and 120 points of text).
+pub(crate) const TEXT_MIN: f32 = 120.0;
 
 /// What the bar shows of the selected cell.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct BarText {
+pub(crate) struct BarText {
     /// The reference name (`Geometry1.X2`), or empty with no cell selected.
     pub reference: String,
     /// The formula, whole.
@@ -39,8 +39,6 @@ pub struct BarText {
     pub error: bool,
 }
 
-/// The width of the box of the reference name in a bar `width` points wide: a fifth of it, between 90 and 180.
-pub fn name_width(width: f32) -> f32 {
 /// What a press in the bar asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Press {
@@ -52,19 +50,23 @@ pub enum Press {
     Begin,
 }
 
+/// What the bar is given: the selected cell's text, and the edit if one is open in this tab.
+pub(crate) struct BarIn<'a> {
     pub text: &'a BarText,
     pub edit: Option<&'a mut EditState>,
 }
 
 /// What the bar did in the frame.
 #[derive(Default)]
-pub struct BarOut {
+pub(crate) struct BarOut {
     pub notes: Vec<Note>,
     pub press: Option<Press>,
     /// Where the bar's formula box is, for the line under it.
     pub formula: Option<Rect>,
 }
 
+/// The width of the box of the reference name in a bar `width` points wide: a fifth of it, between 90 and 180.
+pub(crate) fn name_width(width: f32) -> f32 {
     if width.is_finite() { (width * 0.2).clamp(90.0, 180.0) } else { 90.0 }
 }
 
@@ -96,10 +98,8 @@ pub(super) fn live_text(edit: &EditState) -> Option<(String, Ink)> {
     Some((format!("= {}", live.value), Ink::Dim))
 }
 
-/// What the bar is given: the selected cell's text, and the edit if one is open in this tab.
-pub struct BarIn<'a> {
 /// The line under the bar that says what is wrong with a refused text, drawn over the top of what lies below (no layout moves when it comes and goes). → where it was drawn.
-pub fn fault_line(ctx: &egui::Context, bar: Rect, t: &Tokens, words: &str) -> Rect {
+pub(crate) fn fault_line(ctx: &egui::Context, bar: Rect, t: &Tokens, words: &str) -> Rect {
     let rect = Rect::from_min_size(bar.left_bottom(), vec2(bar.width(), 22.0));
     egui::Area::new(egui::Id::unique("sheet_bar_fault")).order(egui::Order::Foreground).fixed_pos(rect.min).interactable(false).show(ctx, |ui| {
         let (rect, resp) = ui.allocate_exact_size(rect.size(), Sense::hover());
@@ -118,17 +118,32 @@ pub fn fault_line(ctx: &egui::Context, bar: Rect, t: &Tokens, words: &str) -> Re
 
 /// Draws the bar in `rect`. → the controls drawn, and what a press in it asked for.
 pub fn paint(ui: &mut Ui, rect: Rect, t: &Tokens, input: BarIn<'_>) -> BarOut {
-    let BarIn { text, mut edit } = input;
+    let BarIn { text, edit } = input;
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, t.panel_fill);
     painter.hline(rect.x_range(), rect.bottom() - 0.5, Stroke::new(1.0, t.separator));
     let mut out = BarOut::default();
     out.notes.push(Note { name: "sheet.bar".to_owned(), rect, enabled: true });
-    let (top, h) = (rect.top() + 3.0, rect.height() - 6.0);
-    let font = cell::font();
     let editing = edit.is_some();
+    let reference = edit.as_ref().map_or(text.reference.as_str(), |e| e.reference.as_str());
 
-    // The reference name, then the two buttons.
+    let (formula, fx) = reference_and_buttons(ui, &painter, rect, t, reference, editing, &mut out);
+    formula_and_value(ui, &painter, t, text, edit, formula, &mut out);
+    fx_button(ui, &painter, fx, t, &mut out);
+    out
+}
+
+/// The reference name, then the two buttons. → the formula box and the `fx` button.
+fn reference_and_buttons(
+    ui: &mut Ui,
+    painter: &egui::Painter,
+    rect: Rect,
+    t: &Tokens,
+    reference: &str,
+    editing: bool,
+    out: &mut BarOut,
+) -> (Rect, Rect) {
+    let (top, h) = (rect.top() + 3.0, rect.height() - 6.0);
     let name = Rect::from_min_size(pos2(rect.left() + GAP, top), vec2(name_width(rect.width()), h));
     let cancel = Rect::from_min_size(pos2(name.right() + GAP, rect.top()), vec2(BUTTON_W, rect.height()));
     let accept = Rect::from_min_size(pos2(cancel.right() + 2.0, rect.top()), vec2(BUTTON_W, rect.height()));
@@ -140,7 +155,6 @@ pub fn paint(ui: &mut Ui, rect: Rect, t: &Tokens, input: BarIn<'_>) -> BarOut {
         painter.rect(r, CornerRadius::same(3), t.input_fill, Stroke::new(1.0, t.input_border), StrokeKind::Inside);
     };
     boxed(name);
-    let reference = edit.as_ref().map_or(text.reference.as_str(), |e| e.reference.as_str());
     let resp = ui.interact(name, ui.scope_id().with("sheet_bar_name"), Sense::hover());
     resp.widget_info(|| WidgetInfo::labeled(Role::Label, true, format!("Reference: {reference}")));
     let galley = cell::cut(ui, reference, t.text, name.width() - 2.0 * CELL_PAD);
@@ -168,16 +182,31 @@ pub fn paint(ui: &mut Ui, rect: Rect, t: &Tokens, input: BarIn<'_>) -> BarOut {
     }
     out.notes.push(Note { name: "sheet.bar.cancel".to_owned(), rect: cancel, enabled: editing });
     out.notes.push(Note { name: "sheet.bar.accept".to_owned(), rect: accept, enabled: editing });
+    (formula, fx)
+}
 
-    // The formula, and at the right of its box the value it works out to when there is room for both.
+/// The formula, and at the right of its box the value it works out to when there is room for both.
+fn formula_and_value(
+    ui: &mut Ui,
+    painter: &egui::Painter,
+    t: &Tokens,
+    text: &BarText,
+    mut edit: Option<&mut EditState>,
+    formula: Rect,
+    out: &mut BarOut,
+) {
+    let font = cell::font();
+    let editing = edit.is_some();
+    let boxed = |r: Rect| {
+        painter.rect(r, CornerRadius::same(3), t.input_fill, Stroke::new(1.0, t.input_border), StrokeKind::Inside);
+    };
     boxed(formula);
     let inner = Rect::from_min_max(pos2(formula.left() + CELL_PAD, formula.top()), pos2(formula.right() - CELL_PAD, formula.bottom()));
     let beside = edit
         .as_deref()
         .and_then(live_text)
         .or_else(|| (!text.value.is_empty()).then(|| (format!("= {}", text.value), if text.error { Ink::Error } else { Ink::Dim })));
-    // The value keeps at most two fifths of the box: a long one is cut at the box's edge, as a cell's text is, and the formula keeps the rest.
-    let value_w = beside.as_ref().map_or(0.0, |(v, _)| text_width(ui, &v.chars().take(80).collect::<String>(), &font)).min(inner.width() * 0.4);
+    let (value_w, show_value, text_room) = value_room(ui, &font, inner, beside.as_ref());
     let text_rect = Rect::from_min_size(formula.min, vec2(text_room + 2.0 * CELL_PAD, formula.height()));
     let in_bar = edit.as_ref().is_some_and(|e| e.in_bar);
     if let (true, Some(e)) = (in_bar, edit.as_deref_mut()) {
@@ -213,18 +242,25 @@ pub fn paint(ui: &mut Ui, rect: Rect, t: &Tokens, input: BarIn<'_>) -> BarOut {
             enabled: false,
         });
     }
+}
 
-    // `fx` (its use is Insert Function, which a later task builds).
+/// The value keeps at most two fifths of the box: a long one is cut at the box's edge, as a cell's text is, and the formula keeps the rest.
+fn value_room(ui: &Ui, font: &egui::FontId, inner: Rect, beside: Option<&(String, Ink)>) -> (f32, bool, f32) {
+    let value_w = beside.map_or(0.0, |(v, _)| text_width(ui, &v.chars().take(80).collect::<String>(), font)).min(inner.width() * 0.4);
     let show_value = beside.is_some() && inner.width() - value_w - GAP >= TEXT_MIN;
     let text_room = if show_value { inner.width() - value_w - GAP } else { inner.width() };
+    (value_w, show_value, text_room)
+}
+
+/// `fx` (its use is Insert Function, which a later task builds).
+fn fx_button(ui: &mut Ui, painter: &egui::Painter, fx: Rect, t: &Tokens, out: &mut BarOut) {
     let resp = ui.interact(fx, ui.scope_id().with("sheet_bar_fx"), Sense::hover());
     widgets::name_button(&resp, false, "Insert function");
     painter.text(fx.center(), Align2::CENTER_CENTER, "fx", theme::font_strong(size::LABEL), label_colour(t, false));
     resp.screen_tip("Insert function (not available yet)");
     out.notes.push(Note { name: "sheet.bar.fx".to_owned(), rect: fx, enabled: false });
-    out
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/sheet/bar/tests.rs"]
+mod tests;

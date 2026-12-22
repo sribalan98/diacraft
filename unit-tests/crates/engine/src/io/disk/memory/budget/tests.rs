@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn limits_beside_what_is_held_are_the_budget_less_it_and_never_under_nothing() {
@@ -9,4 +10,3 @@ fn limits_beside_what_is_held_are_the_budget_less_it_and_never_under_nothing() {
     // Every other limit is the reader's own.
     assert_eq!(limits_beside(1_000).max_items, diacraft_vsdx::Limits::default().max_items);
 }
-

@@ -1,14 +1,43 @@
+//! The pictures of a copy: the PNG, SVG, PDF and EMF a window offers other programs beside the shapes.
+//! The rules are `docs/commands/clipboard.md`'s.
+//!
+//! A copy keeps a view of its drawing that holds only what it copied (a group's member carried out of its groups, as a paste carries it), with what
+//! the drawing holds for them; a picture asked for later is of that view. A picture of shapes is the box of what they draw and a pixel of margin, at
+//! 96 pixels to the inch, and the four formats of one copy share the box.
+//!
+//! A picture past its bounds (pixels, inches, the EMF writer's caps, the distance from the page's corner, its bytes: [`ClipboardPicture::raster`]),
+//! or one the renderer cannot finish, is refused, never given in part; one write of the clipboard takes at most [`PICTURE_TIME`].
+
+mod area;
+mod clipboard_picture;
+mod extent;
+mod picture_error;
+mod taken;
+
+pub use clipboard_picture::ClipboardPicture;
+pub use picture_error::PictureError;
+
+pub(super) use taken::Taken;
+
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use diacraft_color::Rgba;
+use diacraft_doc::{Document, Owner, ShapeRef};
+use diacraft_fonts::FontDb;
+use diacraft_render::export::{export_limits, unpremultiply};
+use diacraft_render::{Limits, Parallel, Renderer, SkipKind, Skipped, View, default_threads, page_paper_size};
+
 // std's `Instant` panics in the browser, where the web build makes these pictures for its clipboard; elsewhere it is std's.
 use web_time::Instant;
 
+use super::carry_out;
 use crate::draw::Problem;
 use crate::draw::arrange::Rect;
 use crate::draw::lift::{Affine as LiftBy, Lift};
 use crate::draw::read::units_per_inch;
+use area::Area;
 
 /// The pixels to the inch of every picture of a copy.
 pub const PICTURE_PPI: f64 = 96.0;
@@ -18,6 +47,7 @@ pub const MAX_PICTURE_SIDE: u32 = 16_384;
 pub const MAX_PICTURE_PIXELS: u64 = 16_000_000;
 /// The longest the pictures of one write of the clipboard take to make, all of them together: below the three seconds a window waits for a copy before it
 /// says that a cut cannot go with it.
+pub(crate) const PICTURE_TIME: Duration = Duration::from_secs(2);
 /// The farthest from the page's lower-left corner that a picture of shapes reaches, in inches.
 const MAX_REACH_INCHES: f64 = 40_000.0;
 
@@ -78,6 +108,7 @@ impl Shared {
         made
     }
 
+    fn renderer(made: &mut Made, paper: Option<Rgba>, until: Instant) -> (Renderer, Limits) {
         let fonts = Arc::clone(made.fonts.get_or_insert_with(crate::measure::renderer_fonts));
         renderer(fonts, paper, until)
     }
@@ -120,6 +151,7 @@ impl Shared {
             }
             Scope::Shapes { bounds, .. } => {
                 reach(bounds, units_per_inch(&view, page))?;
+                let (mut renderer, _) = Self::renderer(made, None, until);
                 let mut ink = extent::Extent::new();
                 complete(&renderer.draw_onto(&view, page, &mut ink))?;
                 let [x0, y0, x1, y1] = ink.whole_pixels().ok_or(PictureError::Nothing)?;
@@ -143,6 +175,11 @@ impl Shared {
         view.page(self.taken.page).map(|p| p.name.to_string())
     }
 
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the pixels are at least 1 and within MAX_PICTURE_SIDE (16,384) after within_bitmap"
+    )]
     fn raster(&self, made: &mut Made, budget: &PictureBudget) -> Result<Arc<Raster>, PictureError> {
         if let Some(raster) = &made.raster {
             return Ok(Arc::clone(raster));
@@ -155,6 +192,7 @@ impl Shared {
         let view = self.view(made)?;
         let layout = area.layout(PICTURE_PPI);
         let view_px = View { to_px: layout.to_px, width: width as u32, height: height as u32 };
+        let (mut renderer, _) = Self::renderer(made, self.paper(), until);
         // The picture of a whole page is the PNG `file.export` writes of it: thin outlines at the drawing's own coordinates, not snapped to pixels.
         if matches!(self.taken.scope, Scope::Page) {
             renderer.set_snap_strokes(false);
@@ -184,6 +222,8 @@ impl Shared {
     }
 }
 
+/// A bitmap of `width` by `height` pixels is within the bounds of one, or why not.
+#[expect(clippy::cast_precision_loss, reason = "MAX_PICTURE_PIXELS (16,000,000) is far below 2^53, exact in f64")]
 fn within_bitmap(width: f64, height: f64) -> Result<(), PictureError> {
     let side = f64::from(MAX_PICTURE_SIDE);
     if !(width.is_finite() && height.is_finite()) || width > side || height > side || width * height > MAX_PICTURE_PIXELS as f64 {
@@ -258,9 +298,14 @@ fn renderer(fonts: Arc<FontDb>, paper: Option<Rgba>, until: Instant) -> (Rendere
     renderer.set_paper(paper);
     renderer.set_parallel(Parallel::with_threads(default_threads()));
     (renderer, limits)
+}
+
 /// The box `bounds`, in drawing units of which `k` make an inch, is within what a picture reaches.
 fn reach(bounds: &Rect, k: f64) -> Result<(), PictureError> {
     let far = [bounds.x0, bounds.y0, bounds.x1, bounds.y1].iter().any(|c| !(c / k).is_finite() || (c / k).abs() > MAX_REACH_INCHES);
     if far { Err(PictureError::TooLarge(format!("the shapes lie more than {MAX_REACH_INCHES:.0} inches from the page's corner"))) } else { Ok(()) }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/copy/clipboard/picture/tests.rs"]
+mod tests;

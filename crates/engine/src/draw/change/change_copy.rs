@@ -1,22 +1,12 @@
 //! `ReplaceCopyCells`: the cells a swap carries over, named by the new master.
 //!
-//! **The form.** The new master's own `ReplaceCopyCells` holds a `DEPENDSON` call whose arguments each name one cell (every one of the 206 cells in the files is such a
-//! call; one that holds none, or says `No Formula`, names nothing). It is read on the master only, so an old shape's own copy of the cell changes nothing, and a
-//! master of several top-level shapes (a group) says nothing, as it says nothing of the locks.
+//! The rules are in `docs/commands/shapes.md`, "Data, format and text": the cell is read on the master's one shape, each cell its
+//! `DEPENDSON` call names is carried as a value or a formula after the merge and the shape data, so it beats the locks, and only the value is copied
+//! where the master gives the result no such cell; a cell the old shape only inherits goes as the constant it has, as shape
+//! data does. A formula carried names the shapes that took new `ID`s by the new ones (`change_ids.rs`).
 //!
-//! **What a swap does with it.** Each cell named is carried from the old shape to the result, **whatever section it belongs to, as a value or as a formula** (a formula
-//! that names other cells is carried as it is), and **beats the protection locks and the three `ReplaceLock` cells**: the list is carried after the merge and after the
-//! shape data, so it has the last word. Where the new master gives the result no such cell **only the value is copied** (no formula, and the row is
-//! made). A cell the old shape holds only from its own master or a style is carried as the constant it has now, as shape data is (a cell with `F="Inh"` is
-//! no cell of its own). A formula carried names the shapes that took new `ID`s in the change by the new ones (`change_ids.rs`).
-//!
-//! **What the specification leaves open is ours.** An argument that is no cell reference (a number, a string, a function), a reference to a cell of another shape
-//! (`Sheet.5!Width`, `ThePage!...`) and a reference to a cell the old shape lacks (no row is made for it) are skipped, and the swap goes on. **At most
-//! [`MAX_COPY_CELLS`] references are read**, in the order the call lists them. A cell of `Geometry` or `Connection` is carried only where the new master has the row (a row of one
-//! cell would draw nothing right).
-//!
-//! **What it costs.** The list is read once for a change, from a formula the model already holds; each old shape locates the references with the evaluator's own reading
-//! ([`diacraft_calc::Locator`]) within a budget of [`LOCATE_STEPS`], and writes at most [`MAX_COPY_CELLS`] cells.
+//! At most [`MAX_COPY_CELLS`] references are read, in the order the call lists them, and each old shape locates them with the evaluator's own reading
+//! ([`diacraft_calc::Locator`]) within [`LOCATE_STEPS`] steps.
 
 use std::sync::Arc;
 
@@ -24,25 +14,25 @@ use diacraft_calc::{Budget, EvalCtx, EvalOptions, Locator};
 use diacraft_doc::{Cell, CellAddr, Document, FormulaSlot, Resolver, ShapeRef, SheetRef};
 use diacraft_formula::{CellRef, Expr};
 
-use super::change::kept_cell;
-use super::{Problem, shape_mut};
+use crate::draw::change::kept_cell;
+use crate::draw::{Problem, shape_mut};
 
 /// The most references of a list that are read.
-pub(super) const MAX_COPY_CELLS: usize = 256;
+pub(in crate::draw) const MAX_COPY_CELLS: usize = 256;
 
 /// The steps of the evaluator one old shape's references may take to be located.
 const LOCATE_STEPS: u64 = 100_000;
 
 /// A cell to carry: where it goes, the cell as the old shape has it, and whether the new master gives the result the cell too.
-pub(super) struct Carried {
+pub(in crate::draw) struct Carried {
     addr: CellAddr,
-    pub(super) cell: Cell,
+    pub(in crate::draw) cell: Cell,
     gives: bool,
 }
 
 /// The references of the `DEPENDSON` calls of the `ReplaceCopyCells` cell of the master shape `sheet`, up to [`MAX_COPY_CELLS`], in the order they are
 /// listed. No such cell, `No Formula` and a formula with no such call give none.
-pub(super) fn list_of(doc: &Document, sheet: &SheetRef) -> Vec<CellRef> {
+pub(in crate::draw) fn list_of(doc: &Document, sheet: &SheetRef) -> Vec<CellRef> {
     let res = Resolver::new(doc);
     let Some(found) = res.resolve(sheet, &CellAddr::direct("ReplaceCopyCells")) else { return Vec::new() };
     let Some(FormulaSlot::Local(formula)) = found.formula.cell.map(|c| &c.formula) else { return Vec::new() };
@@ -80,7 +70,7 @@ fn holds(res: &Resolver<'_>, sheet: &SheetRef, addr: &CellAddr) -> bool {
 
 /// The cells of `list` that the old shape `old` has, as it has them, read before anything is changed. `new_sheet` is the new master's shape, which says for each whether the
 /// result is given the cell too.
-pub(super) fn carried(doc: &Document, old: &ShapeRef, new_sheet: Option<&SheetRef>, list: &[CellRef]) -> Vec<Carried> {
+pub(in crate::draw) fn carried(doc: &Document, old: &ShapeRef, new_sheet: Option<&SheetRef>, list: &[CellRef]) -> Vec<Carried> {
     let Some(new_sheet) = new_sheet else { return Vec::new() };
     let old_sheet = SheetRef::Shape(old.clone());
     let res = Resolver::new(doc);
@@ -112,7 +102,7 @@ pub(super) fn carried(doc: &Document, old: &ShapeRef, new_sheet: Option<&SheetRe
 
 /// Gives the changed shape the cells the list named, after everything else is written: the cell as the old shape had it where the new master gives the result the cell
 /// too, and its value alone where it does not.
-pub(super) fn put(doc: &mut Document, page: u32, at: &ShapeRef, cells: &[Carried]) -> Result<(), Problem> {
+pub(in crate::draw) fn put(doc: &mut Document, page: u32, at: &ShapeRef, cells: &[Carried]) -> Result<(), Problem> {
     if cells.is_empty() {
         return Ok(());
     }

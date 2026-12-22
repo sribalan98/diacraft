@@ -7,8 +7,13 @@
 //! changes a page makes a new one, and an Undo or a Redo gives back the very pages a step left. At most [`MOST_KEPT`] are kept, the oldest going first. A command
 //! joins by [`crate::commands::reopens_editor_on_undo`].
 
-use diacraft_engine::Session;
-use diacraft_engine::doc::{Owner, Page};
+mod closed_editors;
+mod mark;
+
+pub(in crate::edit) use closed_editors::ClosedEditors;
+use mark::Mark;
+
+use diacraft_engine::doc::Owner;
 use diacraft_engine::draw::text_edit_refusal;
 
 use crate::app::DiacraftApp;
@@ -20,15 +25,6 @@ pub(crate) struct Editor {
     /// The shape whose text it edits: a member of the shape selected, when a group sends its text to one.
     shape: u32,
     selected: Vec<u32>,
-}
-struct Mark {
-    fn of(session: &Session) -> Option<Mark> {
-    fn is(&self, other: &Mark) -> bool {
-pub(super) struct ClosedEditors(VecDeque<(Mark, Editor)>);
-
-impl ClosedEditors {
-    fn keep(&mut self, mark: Mark, editor: Editor) {
-    fn closed_by(&self, now: &Mark) -> Option<&Editor> {
 }
 
 /// What a command's step means for an editor: worked out before the command runs, and acted on after it.

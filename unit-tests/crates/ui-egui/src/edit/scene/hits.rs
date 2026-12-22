@@ -4,7 +4,6 @@
 //! paints nothing is still the shape's** (a path with neither fill nor line is neither hidden nor absent): the text box of the Text tool, a shape with no line and no fill and
 //! the box a group's name is typed in are met inside their outlines, and a paint that is clear still finds the click. **A shape that shows text and has no geometry
 //! shown is met in its text block.** These tests hold that for the Text tool's box, for shapes of every no-paint kind, for the label of every group the engine has and for a connector's text.
-#![allow(clippy::unwrap_used)]
 
 use diacraft_engine::Session;
 use serde_json::json;
@@ -125,7 +124,7 @@ fn picture_at(s: &mut Session, page: u32, x: f64, y: f64, name: &str) -> u32 {
 }
 
 /// **A picture is met inside the box it is drawn in, even where its shape's geometry is hidden** (`NoShow`): the pointer does not pass over what the page shows. An org chart
-/// position's picture member draws no frame of its own (after census CM11), and an inserted picture given a hidden outline is the same case. The box is the one the
+/// position's picture member draws no frame of its own, and an inserted picture given a hidden outline is the same case. The box is the one the
 /// renderer draws in (`ImgOffsetX`, `ImgOffsetY`, `ImgWidth`, `ImgHeight`), cut to the shape's frame; a picture of no size is passed over, as a shape with hidden geometry and no
 /// picture is.
 #[test]
@@ -246,7 +245,7 @@ fn label_problem(master: &crate::stencils::MasterInfo) -> Result<usize, String> 
     Ok(clicks)
 }
 
-/// The groups between the top-level shape `top` and the member `id`, and `id` itself, outermost first: the shapes the clicks after the first select, one for each level
+/// The groups between the top-level shape `top` and the member `id`, and `id` itself, outermost first: the shapes the clicks after the first select, one for each level.
 /// `None` when `id` is not a member the scene offers under `top`.
 fn branch_of(scene: &Scene, top: u32, id: u32) -> Option<Vec<u32>> {
     let mut branch = vec![id];
@@ -290,8 +289,8 @@ fn every_label_of_every_master_is_met_in_its_text_block_and_the_clicks_after_it_
     for master in masters.iter().filter(|m| {
         !m.id.starts_with("xfunc.separator")
             && !crate::stencils::runs_report(m)
-            && !diacraft_engine::schedule::follows_another(&m.id)
-            && !diacraft_engine::schedule::builds_on_drop(&m.id)
+            && !diacraft_engine::schedule::seams::follows_another(&m.id)
+            && !diacraft_engine::test_support::builds_on_drop(&m.id)
     }) {
         match label_problem(master) {
             Ok(n) => looked += n,

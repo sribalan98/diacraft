@@ -1,3 +1,19 @@
+//! The text of one `d` attribute, read a byte at a time.
+
+use super::{MAX_COORD, SAME, clip, decimal};
+use crate::generators::icons::svg::builder::Builder;
+use crate::generators::icons::svg::pen::Pen;
+use crate::generators::icons::svg::pt::Pt;
+use crate::generators::icons::svg::seg::Seg;
+
+/// The text of one `d` attribute, read a byte at a time.
+pub(super) struct PathData<'a> {
+    pub(super) bytes: &'a [u8],
+    next: usize,
+}
+
+impl<'a> PathData<'a> {
+    pub(super) fn new(text: &'a str) -> PathData<'a> {
         PathData { bytes: text.as_bytes(), next: 0 }
     }
 
@@ -87,6 +103,7 @@
     }
 
     /// Reads the whole data into runs.
+    pub(super) fn draw(mut self, builder: &mut Builder) -> Result<(), String> {
         let origin = Pt::new(0.0, 0.0);
         let mut pen = Pen { at: origin, start: origin, run: None, fresh: false, cubic: None, quad: None };
         let mut moved = false;

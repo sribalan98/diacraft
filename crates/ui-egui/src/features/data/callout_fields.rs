@@ -8,12 +8,13 @@
 
 use std::collections::HashSet;
 
-use diacraft_engine::{EngineError, Result};
+use diacraft_engine::Result;
 use egui::{Context, Id, Key, Modifiers, RichText, Ui, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
+use crate::commands::bad;
+use crate::window::theme::{self, Tokens, size};
 
 const COMMAND: &str = "window.calloutFields";
 
@@ -28,7 +29,7 @@ struct FieldRow {
 
 /// The dialog while it is open.
 #[derive(Clone, Debug)]
-pub struct CalloutFieldsDialog {
+pub(crate) struct CalloutFieldsDialog {
     page: u32,
     id: u32,
     rows: Vec<FieldRow>,
@@ -41,20 +42,23 @@ pub struct CalloutFieldsDialog {
 impl CalloutFieldsDialog {
     /// The params of the `callout.fields` that OK sends. The rows are matched by name through sets, so that many rows cost many looks and not their square.
     fn params(&self) -> Value {
-        let on: HashSet<&str> = self.rows.iter().filter(|r| r.on).map(|r| r.row.as_str()).collect();
-        let mut rows: Vec<&str> = self.chosen.iter().map(String::as_str).filter(|name| on.contains(name)).collect();
+        let on: HashSet<&str> =
+            self.rows.iter().inspect(|_| crate::work::count(|w| w.callout_rows_seen += 1)).filter(|r| r.on).map(|r| r.row.as_str()).collect();
+        let mut rows: Vec<&str> = self
+            .chosen
+            .iter()
+            .inspect(|_| crate::work::count(|w| w.callout_rows_seen += 1))
+            .map(String::as_str)
+            .filter(|name| on.contains(name))
+            .collect();
         let mut taken: HashSet<&str> = rows.iter().copied().collect();
-        for r in self.rows.iter().filter(|r| r.on) {
+        for r in self.rows.iter().inspect(|_| crate::work::count(|w| w.callout_rows_seen += 1)).filter(|r| r.on) {
             if taken.insert(&r.row) {
                 rows.push(&r.row);
             }
         }
         json!({"id": self.id, "page": self.page, "rows": rows, "labels": self.labels, "separator": self.separator})
     }
-}
-
-fn bad(msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: COMMAND.to_owned(), msg: msg.into() }
 }
 
 impl DiacraftApp {
@@ -81,12 +85,12 @@ impl DiacraftApp {
 
     /// `window.calloutFields {id?}`: opens the dialog for the data callout named, or for the one shape selected on the page on view.
     pub(crate) fn callout_fields_command(&mut self, p: &Map<String, Value>) -> Result<()> {
-        let page = self.current_page().ok_or_else(|| bad("no document open"))?;
+        let page = self.current_page().ok_or_else(|| bad(COMMAND, "no document open"))?;
         let id = match p.get("id") {
-            Some(v) => v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| bad("`id` is a shape's number"))?,
+            Some(v) => v.as_u64().and_then(|n| u32::try_from(n).ok()).ok_or_else(|| bad(COMMAND, "`id` is a shape's number"))?,
             None => match self.selection() {
                 [one] => *one,
-                _ => return Err(bad("select one data callout, or give its `id`")),
+                _ => return Err(bad(COMMAND, "select one data callout, or give its `id`")),
             },
         };
         self.try_open_callout_fields(page, id)
@@ -140,7 +144,7 @@ impl DiacraftApp {
             });
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "callout_fields", None);
+                crate::window::widgets::dialog_help(ui, "callout_fields", None);
                 for (label, key, is_ok) in [("OK", "callout_fields.ok", true), ("Cancel", "callout_fields.cancel", false)] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect, true));
@@ -150,7 +154,7 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -209,16 +213,5 @@ fn rows(ui: &mut Ui, t: &Tokens, dialog: &mut CalloutFieldsDialog, seen: &mut Ve
 }
 
 #[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    use super::*;
-    use crate::clock::Clock;
-    /// CodeRabbit s5-12 #2: OK matches the rows by a map. Matching each name against every row takes seconds at this count. The machine's own time is measured, on
-    /// purpose, through the real clock.
-        let clock = Clock::real();
-        let params = dialog.params();
-        let took = clock.now();
-        assert!(took < Duration::from_secs(2), "took {took:?}");
-    }
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/callout_fields/tests.rs"]
+mod tests;

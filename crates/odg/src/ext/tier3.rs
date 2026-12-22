@@ -1,30 +1,29 @@
-//! Tier 3: which of a shape's tier-2 items LibreOffice's edits have made stale, and their removal (the design's "Tier 3").
+//! Tier 3: which of a shape's tier-2 items another program's edits have made stale, and their removal ( `docs/diacraft-format.md` 7.5).
 //!
-//! The reader decodes the extension a shape's style carries ([`super::payload::decode`]), works out the fingerprints of the outputs the file's native markup has
-//! now ([`Natives`]), and [`judge`] compares each item's fingerprint (`diacraft:fp-<item>`, [`super::fingerprint`]) with the native one: **an item whose outputs
-//! changed is stale and is dropped, so that what the markup says stands (native outputs win)**; an item whose outputs are as they were stays, whatever its inputs
-//! did (a move, a resize). The items without a fingerprint, and those of a key this build does not judge, stay as they always did.
+//! The reader decodes what a shape's style carries ([`super::payload::decode`]), makes the fingerprints of the outputs the markup has now
+//! ([`Natives`]), and [`judge`] compares each item's own (`diacraft:fp-<item>`, [`super::fingerprint`]) with them: **an item whose outputs changed is
+//! stale and is dropped, so that the markup stands**. An item with no fingerprint stays.
 //!
-//! **A position is the markup's, and what the cells say of it is judged by computing it again**: the cells that carry a frame (the pin's place in the shape,
-//! the size, the ends of a line) are tier 2 when the shape's pin is not its centre or a formula sets one of them, and they compute a position that the markup says too
-//! (`svg:x`, `svg:y`, `svg:width`, `svg:height`). **The edge of an unturned shape is the markup's** (`PinX - LocPinX` is the left edge, the pin's place `LocPinX` being the
-//! one carried): the reader gives the pin the markup's edge plus the carried place, so that a move in LibreOffice is kept and the pin stays where it was in the shape, and
-//! the pin's position, which the markup cannot say beside the frame, is never carried by a new shape. A carried size, or end of a line, that is not the markup's is stale
-//! (the shape was resized): it is taken out, so that the native frame stands. This needs no fingerprint (the frame cells compare with the native frame directly, within
-//! LibreOffice's grid of 0.01 mm, 0.0008 inch), so it works for a file DiaCraft wrote before tier 3 as well, and a save of the shape by DiaCraft, which writes the cells
-//! and the frame together, keeps them as they were.
-//!
-//! **The work.** Each fingerprint is one look, and the native fingerprints are made once for a shape and only for the keys the shape's fingerprints name
-//! ([`needs`]); the items of every stale key are taken out in one pass over each list, never one pass for each key (a shape may hold thousands of sections).
-use diacraft_doc::{Cell, Cells, Section, SectionKey, Sheet, Value};
-use diacraft_sort::SharedSort as _;
+//! **A carried frame is judged by computing it again**: a carried size or line end that is not the markup's within [`FRAME_TOLERANCE`] is stale
+//! ([`stale_pose`]), and the pin is the markup's edge plus the carried place ([`derive_pins`]). [`needs()`] says which natives to make.
+mod held;
+mod natives;
+mod needs;
+
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
+
+use diacraft_doc::{Cell, SectionKey, Sheet, Value};
 
 use super::fingerprint::{
-    Fp, Key, OutlineFp, OutlineKind, cell_fp, is_custom_end, is_fingerprinted_cell, is_shadow_cell, join_outline, name_fp, picture_fp, plain_of,
-    shadow_fp, text_fp, vsdx_fp,
+    Fp, Key, OutlineKind, cell_fp, is_custom_end, is_fingerprinted_cell, is_shadow_cell, join_outline, name_fp, picture_fp, plain_of, shadow_fp,
+    text_fp, vsdx_fp,
 };
 use super::names::Gone;
 use super::payload::Tier2;
+use held::Held;
+pub(crate) use natives::Natives;
+pub(crate) use needs::Needs;
 
 /// The `Geometry` sections are the shape's outline; every other section has no native output.
 const OUTLINE_SECTION: &str = "Geometry";
@@ -32,21 +31,6 @@ const OUTLINE_SECTION: &str = "Geometry";
 /// The sections that hold the rows a text's markers name.
 const TEXT_ROWS: [&str; 3] = Tier2::TEXT_ROWS;
 
-/// What a tier 2 holds, indexed once for a pass over its fingerprints: a shape may hold thousands of sections, each with a fingerprint, and a search of the sections
-/// for each fingerprint would be a pass over them for each (the review found that pattern three times). The sections are by their keys (the first of a key
-/// is the one a search finds), the removals of sections and cells are sets, and the flags say what else is held.
-struct Held<'a> {
-    sections: HashMap<(&'a str, Option<u32>), &'a Arc<Section>>,
-    sections_removed: HashSet<(&'a str, Option<u32>)>,
-    cells: &'a Cells,
-    cells_removed: HashSet<&'a str>,
-}
-
-impl<'a> Held<'a> {
-    fn of(t: &'a Tier2) -> Held<'a> {
-    fn holds(&self, key: &Key) -> bool {
-    fn keys(&self) -> Vec<Key> {
-    fn changed_from(&self, was: &Held<'_>, key: &Key) -> bool {
 /// How far a cell's value may be from the markup's frame before the frame is taken to have changed: LibreOffice keeps lengths on a grid of 0.01 mm, which is
 /// 0.0004 inch, and two roundings may add.
 pub(crate) const FRAME_TOLERANCE: f64 = 0.0008;
@@ -72,7 +56,6 @@ pub(crate) const TURN_TOLERANCE: f64 = 1.75e-4;
 /// shape data was lost).
 pub(crate) const INHERITED_SECTIONS: [&str; 2] = [crate::sections::PROPERTY, crate::sections::USER];
 
-
 /// The kind of judgement a key is given.
 enum Native {
     /// The fingerprint of the outputs now.
@@ -90,7 +73,6 @@ struct SegmentDraws {
     size: (f64, f64),
 }
 
-/// What the cells of a carried segment and the one `Geometry` section it carries draw, by the map the writer placed the polyline by (`write::poly::segs_of`). `None` for a carried frame or
 /// What a judgement found.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Verdict {
@@ -223,7 +205,7 @@ pub(crate) fn stale_pose(t: &Tier2, native: &Sheet) -> Vec<&'static str> {
     if !one_d && carries_segment(t) {
         return out;
     }
-    // **A 3-D scene DiaCraft turned** is written in the box LibreOffice fits it into, not in its frame (`write::scene_turn`): the frame rides in the style beside the turn, which the markup does
+    // **A 3-D scene DiaCraft turned** is written in the box LibreOffice fits it into, not in its frame (`write::elements::shapes::objects::scene_turn`): the frame rides in the style beside the turn, which the markup does
     // not say, and is not the box's. (A scene another program moved or resized keeps the frame DiaCraft's data holds, a known limit.)
     if !one_d && crate::read::is_scene(native) && carried_turn_disagrees(t, native) {
         return out;
@@ -240,15 +222,16 @@ pub(crate) fn stale_pose(t: &Tier2, native: &Sheet) -> Vec<&'static str> {
 }
 
 /// Whether a tier 2 carries the frame of a segment: the four cells of its ends. On the element of a line or a connector the reader makes them itself; on any other element, and in what this
-/// build writes only a polyline or a path of a one-dimensional shape, it is a segment written as the outline it draws (`write::poly`, [`super::native::Frame::Segment`]).
+/// build writes only a polyline or a path of a one-dimensional shape, it is a segment written as the outline it draws (`write::splice::shapes::poly`, [`super::native::Frame::Segment`]).
 pub(crate) fn carries_segment(t: &Tier2) -> bool {
     END_CELLS.iter().all(|name| t.cells.contains_key(*name))
 }
 
+/// What the cells of a carried segment and the one `Geometry` section it carries draw, by the map the writer placed the polyline by (`write::splice::shapes::poly::segs_of`). `None` for a carried frame or
 /// geometry that draws nothing the writer says: no section or more than one, a cell that holds no number, a row the writer does not say.
 fn segment_draws(t: &Tier2) -> Option<SegmentDraws> {
     let mut sheet = Sheet::default();
-    for name in crate::write::own::POSE_CELLS {
+    for name in crate::write::elements::own::POSE_CELLS {
         if let Some(cell) = t.cells.get(name) {
             sheet.cells.insert(diacraft_doc::CellName::new(name), cell.clone());
         }
@@ -259,9 +242,9 @@ fn segment_draws(t: &Tier2) -> Option<SegmentDraws> {
         return None;
     }
     sheet.sections.push(Arc::clone(section));
-    let route = crate::write::poly::segs_of(&sheet, &crate::read::Affine::IDENTITY, &mut 0)?;
-    let [x0, y0, x1, y1] = crate::write::poly::extent(&route)?;
-    let ends = crate::write::poly::ends_of(&route);
+    let route = crate::write::splice::shapes::poly::segs_of(&sheet, &crate::read::Affine::IDENTITY, &mut 0)?;
+    let [x0, y0, x1, y1] = crate::write::splice::shapes::poly::extent(&route)?;
+    let ends = crate::write::splice::shapes::poly::ends_of(&route);
     Some(SegmentDraws { ends, centre: ((x0 + x1) / 2.0, (y0 + y1) / 2.0), size: (x1 - x0, y1 - y0) })
 }
 
@@ -307,7 +290,7 @@ fn segment_stale(t: &Tier2, native: &Sheet) -> bool {
 /// The keys of every item a segment's polyline stands for: the frame cells (the carried ones and those said gone), the `Geometry` sections, which go stale together, since the geometry is in
 /// the frame's own axes, and the link to the master whose line it is.
 fn segment_keys(t: &Tier2) -> Vec<Key> {
-    let mut keys: Vec<Key> = crate::write::own::POSE_CELLS.iter().map(|name| Key::Cell((*name).to_owned())).collect();
+    let mut keys: Vec<Key> = crate::write::elements::own::POSE_CELLS.iter().map(|name| Key::Cell((*name).to_owned())).collect();
     if t.master.is_some() || t.master_shape.is_some() {
         keys.push(Key::Master);
     }
@@ -536,7 +519,7 @@ fn take_out(t: &mut Tier2, keys: &[Key]) {
     let text_row = |name: &str| text && TEXT_ROWS.contains(&name);
     t.sections.retain(|s| !sections.contains(&(s.name.as_str(), s.ix)) && !text_row(s.name.as_str()));
     t.cells.retain(|n, _| !cells.contains(n.as_str()));
-    // (The record of an extrusion made from inherited values is named as a cell that no sheet holds, `read::extrude`.)
+    // (The record of an extrusion made from inherited values is named as a cell that no sheet holds, `read::elements::extrude`.)
     if cells.contains(super::names::INHERITED_EXTRUSION) {
         t.inherited_extrusion = None;
     }
@@ -703,52 +686,5 @@ pub(crate) fn restamp(t: &mut Tier2, was: &Tier2, natives: Option<&Natives>, out
 }
 
 #[cfg(test)]
-mod tests {
-    fn outline_key(ix: Option<u32>) -> Key {
-        Key::Section(SectionKey::new(OUTLINE_SECTION, ix))
-    }
-
-    fn fp(n: u64) -> Fp {
-    fn whole(n: u64) -> OutlineFp {
-    fn with(t: &mut Tier2, key: &Key, fp: Fp) {
-        t.fps.insert(key.attr(), fp.text());
-    }
-
-    fn text() -> Text {
-    fn cell(n: f64) -> Cell {
-    fn full() -> (Tier2, Natives) {
-            let want: HashSet<Key> =
-                if what == "outline" { HashSet::from([Key::Master, outline_key(Some(0))]) } else { HashSet::from([key.clone()]) };
-    /// The master link that went is given back for the shape's own copies of what it inherited (`stale_master_link_keeps_shape_data`).
-    /// The file's natives: a fingerprint is the output's own wherever the save leaves the output as the file has it, and a missing one is stamped (the review's
-    ///). A name given in DiaCraft is carried while `draw:name` is not rewritten, so the fingerprint is the file's own `draw:name`'s whether the name changed or
-    /// A save that writes a custom shape's path and nothing else of the outline makes the outline's fingerprint again from the new path and the file's other parts
-    /// (the probe of the review: an outline edit in DiaCraft, then the path edited in LibreOffice); any other write of the outline, or another kind of element,
-        use super::super::fingerprint::{join_outline, path_part};
-    fn sheet_of(cells: &[(&str, f64)]) -> Sheet {
-    fn carried(cells: &[(&str, f64)]) -> Tier2 {
-        let base = || Tier2 {
-            name: Some("a".into()),
-            name_u: Some("u".into()),
-            master: Some(1),
-            master_shape: Some(2),
-            text: Some(text()),
-            ..Tier2::default()
-        };
-        let moved =
-            sheet_of(&[("PinX", 14.0), ("PinY", 5.0), ("LocPinX", 2.0), ("LocPinY", 1.0), ("Width", 4.0), ("Height", 2.0), ("Angle", quarter)]);
-    /// **Of the review.** A turn the style carries that is the markup's (a formula `30 deg` whose value is the markup's angle, within LibreOffice's grid of 0.01
-        let native =
-            sheet_of(&[("PinX", 9.0), ("PinY", 5.0), ("LocPinX", 2.0), ("LocPinY", 1.0), ("Width", 4.0), ("Height", 2.0), ("Angle", quarter)]);
-        // The review's probe D as LibreOffice wrote it: a carried angle of 0.5 radian (a formula `28.6479 deg`) and the markup's 0.50004.
-        assert!(
-            (number(t.cells.get("PinY")).unwrap() - 3.0).abs() < 1e-9 && (number(t.cells.get("PinX")).unwrap() - 9.0).abs() < 1e-9,
-            "{:?}",
-            t.cells
-        );
-    /// **Of the review.** A carried pin is compared with the edge by the place worked out with the markup's size (`Width*0.25` of the width now), and not by the
-    /// place's cached value (of the width it was written at): a file of carries `PinX` with `LocPinX` `Width*0.25`, and LibreOffice widened the shape from 4 to 8 with
-    /// The carried frame of a segment 1.5 inch long from (3.25, 3) to (4.75, 3), whose geometry in its own frame is a vee 0.1 deep (the box of its outline: 3.25 to 4.75 by 3.0 to 3.1).
-    fn segment() -> Tier2 {
-    fn polyline_box(by: f64) -> Sheet {
-}
+#[path = "../../../../unit-tests/crates/odg/src/ext/tier3/tests.rs"]
+mod tests;

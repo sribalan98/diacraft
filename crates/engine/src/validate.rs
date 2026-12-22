@@ -1,22 +1,12 @@
-//! Check Diagram: the rules of a drawing's active rule sets worked out on its targets, and the
-//! issues they raise. The model is `diacraft_doc::Validation`; the commands are `cmd/process.rs`; the rule sets DiaCraft ships are [`rule_sets`].
+//! Check Diagram (`docs/commands/diagrams.md`
+//!): the rules of a drawing's active rule sets worked out on its targets, and the issues they raise. The model is
+//! `diacraft_doc::Validation`; the commands are `cmd/diagrams/process.rs`; the rule sets DiaCraft ships are [`rule_sets`].
 //!
-//! **The evaluation.** [`run`] reads the drawing and gives the validation it would hold after a check; it changes nothing (the command puts the result in the model, in one undo step).
-//!
-//! * **Which rules.** Every rule of every set that is enabled. A rule is *run* when it is `OverlappingShapes` of the DiaCraft Rule Set (served by code, [`crate::draw::overlap`]), or when its
-//!   expressions are not both empty and every function they call is one the evaluator has or one that only acts ([`diacraft_calc::knows_function`], [`diacraft_calc::is_action_function`]). **Any other
-//!   rule is not run**: its issues in the file are kept as they are, and [`how_it_runs`] says why.
-//! * **Which targets.** A rule's target kind says: 0 the top-level shapes of every foreground page (a deleted-member marker and a guide are no target), 1 every foreground page, 2 the document.
-//!   A background page and the masters are not looked at. A shape on a locked layer or on a hidden layer is checked.
-//! * **What a target does.** The filter is worked out on the target's sheet: only TRUE (or a number that is not 0) makes the rule apply, and a filter that cannot be worked out, or an empty one with a
-//!   test, applies (an empty filter says nothing against the target; a filter that is an error says the rule does not apply). The test is worked out next: FALSE (or 0) raises an issue, and a
-//!   test that cannot be worked out raises one too. An empty test raises none.
-//! * **Cost and cuts.** One evaluation, with its own step budget, for each rule: its lookups (the glue of a page, the ties of a shape) are shared between its targets. A rule that runs
-//!   the budget out stops at that target (counted as failed for a test and as not applying for a filter) and its remaining targets are not looked at, and `notes` names the rule. The
-//!   check as a whole stops at [`MAX_ISSUES`] issues, [`MAX_TARGETS`] targets and [`MAX_CHECK_STEPS`] steps (each rule is given what is left, at most one evaluation's budget) and says
-//!   so ([`Cut`]); a page's overlapping shapes are measured once in a check.
-//! * **What it keeps.** An issue raised again for the same rule, page and shape keeps its `ID`, its `Ignored` and what the file kept on it; an issue of a rule that was run and is not raised
-//!   now is gone; the issues of a rule that was not run, of a set that is not active and of a rule the model no longer has stay as they are.
+//! [`run`] reads the drawing and gives the validation it would hold after a check; it changes nothing. A rule runs when it is `OverlappingShapes` of
+//! the DiaCraft Rule Set ([`crate::draw::overlap`]), or when its expressions are not both empty and call only functions the evaluator has or that
+//! only act ([`diacraft_calc::knows_function`], [`diacraft_calc::is_action_function`]); any other rule is kept, not run, and [`how_it_runs`] says
+//! why. Each rule has one evaluation with its own step budget, and the check stops at [`MAX_ISSUES`] issues, [`MAX_TARGETS`] targets and
+//! [`MAX_CHECK_STEPS`] steps ([`Cut`]).
 
 pub mod rule_sets;
 
@@ -61,7 +51,7 @@ pub enum Runs {
 /// What a check made.
 #[derive(Debug)]
 pub struct Checked {
-    /// The validation after the check: the rule sets as they were, the issues as the module documentation says, and the time of the check.
+    /// The validation after the check: the rule sets as they were, the issues as a check leaves them, and the time of the check.
     pub validation: Validation,
     /// How many issues the rules that were run raised (the ignored ones too).
     pub raised: usize,
@@ -296,7 +286,7 @@ pub fn run(doc: &Document, now: Option<i64>) -> Checked {
     Checked { validation, raised, targets: targets_seen, cut, notes, rules_run }
 }
 
-/// The validation after a check: see the module documentation, "What it keeps". A new issue takes the next number no issue has; when none is left, the check raises no more
+/// The validation after a check (what it keeps). A new issue takes the next number no issue has; when none is left, the check raises no more
 /// and the second value is true. Every lookup is by a map, so the work grows with the issues and the rules, never with their product.
 fn merge(old: &Validation, found: &Raised, now: Option<i64>) -> (Validation, bool) {
     let by_key: HashMap<Key, &Arc<Issue>> = old.issues.iter().map(|i| ((i.rule_set, i.rule, i.page, i.shape), i)).collect();

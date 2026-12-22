@@ -1,4 +1,4 @@
-//! The inside of a hollow line end in an SVG file (the owner's ruling of 2026-11-26): the marks are paths, as they are on the screen (the writer has no `<marker>`
+//! The inside of a hollow line end in an SVG file: the marks are paths, as they are on the screen (the writer has no `<marker>`
 //! elements, so there is no marker to reuse), and the inside of a hollow mark is one more path painted with the shape's fill, written **before** the outline of the mark. The pages
 //! here are 4 by 4 inches at 96 pixels to the inch, so paper inch `(x, y)` (y up) is at pixel `(96 x, 384 - 96 y)`.
 

@@ -39,8 +39,10 @@ pub(super) fn centre(geometry: &Geometry) -> Point {
     (geometry.x + geometry.width * 0.5, geometry.y + geometry.height * 0.5)
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/graphmlfile/plane/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/engine/src/io/formats/graphmlfile/plane/kani_proofs.rs"]
+mod kani_proofs;

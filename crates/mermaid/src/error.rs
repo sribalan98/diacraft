@@ -1,6 +1,10 @@
 //! Why a text is refused, in words.
 
+mod refusal;
+
 use std::fmt;
+
+pub(crate) use refusal::Refusal;
 
 /// What kind of trouble a refusal is.
 #[derive(Clone, Debug, PartialEq, Eq)]

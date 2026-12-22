@@ -13,7 +13,7 @@ use diacraft_testkit::package::{PageSpec, VsdxBuilder, cell};
 use diacraft_testkit::theme::ThemeXml;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, check_session, run, snapshot};
 
 // ---- and the round trips -----------------------------------------------------------------------------------------------------------
@@ -24,6 +24,7 @@ const ROOT: &str = r##"<StyleSheet ID="0" NameU="No Style" Name="No Style"><Cell
 /// A rich effect style of a part another program made: a reflection and a bevel, and XML the reader does not keep.
 const RICH: &str = "<a:effectStyle><a:effectLst><a:reflection endPos=\"45000\" algn=\"bl\"/></a:effectLst><a:scene3d><a:camera prst=\"orthographicFront\" zoom=\"80000\"/>\
 <a:lightRig rig=\"threePt\" dir=\"t\"/></a:scene3d><a:sp3d><a:bevelT w=\"63500\" h=\"25400\"/></a:sp3d></a:effectStyle>";
+
 /// A scratch folder under `TMPDIR`, removed on drop.
 struct Dir(std::path::PathBuf);
 
@@ -229,7 +230,7 @@ fn connectors_of_another_theme_change_the_connector_and_not_the_box() {
     let (mut s, a) = session_with_box();
     let b = drop_shape(&mut s, "legacy.rectangle", 7.0, 4.0);
     run(&mut s, "theme.apply", json!({"theme": "tidepool"}));
-    let c = run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap() as u32;
+    let c = u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap()).unwrap();
     let before = (look(&mut s, a), look(&mut s, c));
     let r = run(&mut s, "theme.connectors", json!({"scheme": "inkstone"}));
     assert_eq!(r["changed_pages"], json!([1]));
@@ -239,7 +240,7 @@ fn connectors_of_another_theme_change_the_connector_and_not_the_box() {
     let (mut t, a2) = session_with_box();
     let b2 = drop_shape(&mut t, "legacy.rectangle", 7.0, 4.0);
     run(&mut t, "theme.apply", json!({"theme": "inkstone"}));
-    let c2 = run(&mut t, "connector.add", json!({"from": {"id": a2}, "to": {"id": b2}}))["id"].as_u64().unwrap() as u32;
+    let c2 = u32::try_from(run(&mut t, "connector.add", json!({"from": {"id": a2}, "to": {"id": b2}}))["id"].as_u64().unwrap()).unwrap();
     let (now, inkstone) = (look(&mut s, c), look(&mut t, c2));
     let ends =
         |l: &Value| (l["weight"].clone(), l["rounding"].clone(), l["begin_arrow"].clone(), l["end_arrow"].clone(), l["end_arrow_size"].clone());
@@ -291,7 +292,6 @@ fn a_part_of_a_file_that_holds_a_mixed_choice_is_saved_as_it_was() {
     assert_eq!(theme_parts(&second), [composite]);
     assert_eq!(numbers(&opened(&second), 1), [40, 40, 41, 41, 40, 0, 0]);
 }
-
 
 #[test]
 fn a_page_of_a_files_theme_keeps_its_effects_whole_when_it_takes_other_connectors() {

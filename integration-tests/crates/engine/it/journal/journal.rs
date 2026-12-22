@@ -12,6 +12,7 @@ use crate::{check_session, run};
 /// One leaf of the `BTreeMap` a `serde_json::Map` is built on: room for eleven keys and eleven values and the node's own
 /// words, allocated whole for the first entry of an object. 632 bytes on a 64-bit target, as measured in the final review.
 const LEAF: usize = 11 * (std::mem::size_of::<String>() + std::mem::size_of::<Value>()) + 16;
+
 fn ids(journal: &Journal) -> Vec<&str> {
     journal.entries().iter().map(|(id, _)| id.as_str()).collect()
 }
@@ -132,9 +133,8 @@ fn the_budget_is_64_mib() {
     assert_eq!(JOURNAL_MAX_BYTES, 64 * 1024 * 1024);
 }
 
-/// The case behind the budget: a legal batch of 256 `comment.author` calls with 255-character names is
-/// about 275 KB of JSON, so 11,000 of them would be about 3 GB. Run through real commands, the journal
-/// stays under its budget. (The review measured it with `page.rename`, whose names a command now holds to 31 characters.)
+/// The case behind the budget: a legal batch of 256 `comment.author` calls with 255-character names is about 275 KB of JSON, so 11,000 of them would
+/// be about 3 GB. Run through real commands, the journal stays under its budget. (Not `page.rename`: a command holds a page's name to 31 characters.)
 #[test]
 fn legal_batches_with_long_names_cannot_grow_the_journal_past_its_budget() {
     let mut s = blank_session();
@@ -156,7 +156,6 @@ fn legal_batches_with_long_names_cannot_grow_the_journal_past_its_budget() {
     assert!(most_bytes > JOURNAL_MAX_BYTES / 2, "the budget was reached, not just never approached");
     assert_eq!(s.journal().last().map(|e| e.0.as_str()), Some("command.batch"), "and the newest entry is there");
 }
-
 
 /// What a value takes in memory at the least, counted here and not by `entry_bytes`: a node for every value, the text of every
 /// string and key, a leaf for every object that has an entry, and one more leaf for every eleven entries after the first.

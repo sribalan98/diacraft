@@ -1,3 +1,8 @@
+//! Kani proofs of the byte code of the objects a save writes, in `objects.rs`: a compound file by its first bytes (`is_compound`), a character of an inline object's
+//! base64 (`sextet`) and the cap of an object's part (`too_large`). `foreign.rs` declares them and they reach the functions as `super::objects`. Run with
+//! `cargo xtask kani` (`docs/proofs.md`, "Run them").
+
+use super::objects::{is_compound, sextet, too_large};
 
 /// The bytes a compound file begins with.
 const COMPOUND_SIGNATURE: [u8; 8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
@@ -63,3 +68,6 @@ fn a_base64_character_is_its_place_in_the_alphabet_and_any_other_byte_is_refused
 fn an_object_is_too_large_exactly_when_it_is_past_the_cap_of_a_part() {
     let len: usize = kani::any();
     let cap = diacraft_container::limits::MAX_PART_BYTES;
+    assert!(too_large(len) == (len as u64 > cap));
+    assert!(!too_large(cap as usize) && too_large(cap as usize + 1));
+}

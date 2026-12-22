@@ -1,3 +1,7 @@
+//! How a part's words stand and look.
+
+use super::{INK, LINK, MUTED, PAPER};
+
 /// How a part's words stand and look.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::stencil) struct Style {
@@ -21,4 +25,3 @@ impl Style {
     pub(in crate::stencil) const LINK: Style = Style { colour: LINK, underline: true, ..Style::TEXT };
     pub(in crate::stencil) const WHITE: Style = Style { colour: PAPER, ..Style::TEXT };
 }
-

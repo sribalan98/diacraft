@@ -1,59 +1,13 @@
 //! Writing a recalculation back: results as cached values, through the document model's `write_batch` under the `Evaluation` origin.
 //!
-//! **What is written**. A formula cell gets its new result as `V`, with its `U` when the result's kind is one a
-//! unit carries (`DATE`, `CY`, `PNT`, `NURBS`, `POLYLINE`, `MULTIDIM`, `STR`, `BOOL`), and `E` when the formula
-//! failed, with its formula left exactly as it is. A cell whose result agrees with its saved value is not rewritten: its `V` text stays
-//! as the file had it (`1.50` stays `1.50`), and only a stale `E` is cleared, so a second commit changes nothing.
-//! A cell an instance does not hold, whose inherited formula gives a result that differs from the master's saved value, is added as `F`
-//! `Inh` with that value, in a local row and section made as files do (`COMMIT_ADDS_DIFFERING_INHERITED_CELLS`); where the result equals
-//! the source's nothing is added, and a cell already in the file stays. The formula text is never copied down.
+//! A formula cell gets its result as `V`, with `U` and `E` as say, and its formula left exactly as it is. A result that agrees
+//! with the saved value is not rewritten, so a second commit changes nothing; an unknown result, a spent budget and the native depth limit write nothing.
+//! [`commit`] and [`commit_in`] work out every formula cell of the document or of one page; [`commit_changed`] works out the cells an edit changed and the
+//! cells that read them, and **the chain goes on from a cell only if it was written** (`affected.rs`). A pass over the whole page that answers an edit
+//! ([`crate::Changes::whole_page`]) is measured from the document the edit started from ([`crate::Changes::since`]). [`write_value`] writes a number
+//! through a cell's `BOUND` or `SETATREF`.
 //!
-//! **What is not written.** A cell whose result is unknown (an unsupported function, a formula that does not parse, an action cell), a
-//! cell whose saved value is `Themed` or a date past the year 9999, a cell the chain gives no formula to, a cell whose evaluation met the
-//! native depth limit, and every cell once the budget is spent: a spent budget or the depth limit is not a result, so no `E` is put on a
-//! cell for it. A real cycle is a result (`rules::LOOP_ERROR`) and is written.
-//!
-//! **An elliptical arc's `C` and `D`** (`_ELLIPSE_THETA`, `_ELLIPSE_ECC`) are the pair the application saved for the arguments the file had, and the rule
-//! differs from it raw in 2.6% of the angles and 0.5% of the ratios. A commit keeps a saved pair whose rule's pair names the same ellipse
-//! (`compare::names_the_saved_ellipse`), and a pass over the whole page that answers an edit which changed no argument of an arc
-//! (`Changes::arcs_untouched`) does not work them out at all, so that a theme applied or a style edited does not turn the arcs of the reciprocal family
-//! into another curve. A resize writes the rule's pair, because the cells read `Width` and `Height`.
-//!
-//! **Which cells.** [`commit`] and [`commit_in`] work out every formula cell of the document or of one page. [`commit_changed`] works out the cells an
-//! edit changed and the cells that read them, transitively ([`crate::changes_between`] finds the first, `affected.rs` the rest), so that a cell the
-//! edit did not reach keeps the value and the text the file had even where this evaluator would give another result. **The chain goes on from a
-//! cell only if it was written** (of the M3 review): a reader that comes out as it was, or that cannot be worked out, passes nothing on.
-//! The cells are written by the same rules.
-//!
-//! **A pass over the whole page that answers an edit** ([`crate::Changes::whole_page`]: a style, the theme, a master's cell changed, which the comparison
-//! cannot follow cell by cell) works out every formula cell the page holds, as [`commit_in`] does, and **is measured from the document the edit started
-//! from** ([`crate::Changes::since`]). It used to give every instance on the page each cell it inherits whose result is not its master's
-//! saved value, the edit's or not, and to leave the master's own cell as it was: an instance at its master's size then held a copy of the very cell the edit
-//! changed (its master still held the value from before the edit), and one of another size the cells its file had left to its master. Now:
-//! * **the masters' cells.** Each formula cell of a master shape an instance of the page inherits from is worked out where the edit changed its result
-//!   (it differs from the one it has in the document before), and written by the rules above, so that an instance that leaves the cell to its master reads
-//!   the new value through it. A master's cell the edit did not change keeps the value its file saved.
-//! * **an instance's inherited cells.** An instance is given a cell it does not hold only where the edit changed what the cell works out to on it, and the
-//!   result is neither its master's saved value nor what the master's own cell works out to (for "the source's" value after the evaluation). A cell
-//!   the edit did not change stays as its file left it, whatever this evaluator gives for it: the cell of a size other than the master's that a file left to
-//!   the master, a colour this evaluator works out otherwise than the file did.
-//!
-//! The cells worked out in the document before are charged to the commit's budget. With no document before, a pass over the whole page gives no
-//! inherited cell to any instance and works out no master. [`commit`] and [`commit_in`] answer no edit, and give every instance its differing cells.
-//!
-//! **What it costs.** All the writes go through [`diacraft_doc::Document::write_batch`] in chunks, so the lookups of the document (the maps of
-//! pages, masters, styles and shapes) are built once for a chunk and not once for a write. A chunk the model refuses (a row deleted here) is
-//! written again one by one, and the refused ones counted. The writes not yet made are held memory, accounted, and past the budget's memory
-//! the commit stops adding and ends as `budget_exhausted`; what it had gathered is still made.
-//!
-//! **What [`commit_changed`] costs beyond the cells it works out** is finding the cells that read the ones the edit changed. [`commit_changed_with`] is
-//! given a [`crate::ReaderIndex`], which holds the readers of the page's cells through other sheets from the edit before and is put right by what the
-//! edit replaced (`index.rs`), so a commit costs what the edit touched; `commit_changed` makes one for the commit and drops it, which costs a walk of every
-//! formula of the page (the cost of every commit before a change). A graph that is kept is charged to the commit's memory at its start, as it was when it
-//! was made, so it is within the budget a commit is given and a commit whose budget cannot hold it ends as `memory_exhausted`.
-//!
-//! **A write through a formula** ([`write_value`]): the cell with `BOUND` keeps the call and takes the written number as its first argument;
-//! the cell with `SETATREF` keeps its formula and the number goes to the cell the call names, up to ten calls deep.
+//! `docs/recalculation.md`, "Writing the results back", gives the rules, the arcs' `C` and `D`, and what a commit costs.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -62,22 +16,22 @@ use diacraft_doc::{
     CellAddr, CellEdit, CellWrite, DocError, Document, FormulaSlot, Lookup, MAX_SHAPE_DEPTH, Owner, Shape, ShapeList, ShapeRef, SheetRef, Text,
     TextPart, Value as DocValue, WriteOrigin, WriteOutcome,
 };
-use diacraft_formula::{Call, Expr, Number};
+use diacraft_formula::{Call, Expr, Number, ends_degrees_literal};
 use diacraft_units::{Quantity, Unit, parse_unit};
 
-use crate::affected::Affected;
-use crate::cells::{CellEval, CellKind, MAX_MEMO_ENTRIES};
-use crate::changes::Changes;
+use crate::eval::calls::setf::{self, SetfEffect};
+use crate::eval::reading::cells::{CellEval, CellKind, MAX_MEMO_ENTRIES};
+use crate::eval::values::store::{decode, encode, number_text};
+use crate::eval::values::value::Value;
 use crate::eval::{Budget, CellAddress, EvalCtx, EvalOptions, EvalStats, Evaluator, OperandMode, SetfMode};
-use crate::index::ReaderIndex;
+use crate::propagate::affected::Affected;
+use crate::propagate::changes::Changes;
+use crate::propagate::index::ReaderIndex;
 use crate::recalc::{for_each_formula_cell, for_each_formula_slot, walk_page, walk_sheets};
 use crate::rules::{
     CHARACTER_ROW_MEMO_ENTRIES, COMMIT_ADDS_DIFFERING_INHERITED_CELLS, KEY_BYTES, MAX_SETATREF_CHAIN, MEASURE_MEMO_ENTRIES, MEMO_ENTRY_BYTES,
     PARAGRAPH_ROW_MEMO_ENTRIES,
 };
-use crate::setf::SetfEffect;
-use crate::store::{decode, encode, number_text};
-use crate::value::Value;
 
 /// How many writes go in one batch.
 const CHUNK: usize = 4096;
@@ -138,8 +92,10 @@ enum Inherited<'b> {
     All,
     /// None is, and no master is worked out: a pass that answers an edit and is not told what the edit started from.
     Unknown,
-    /// The pass answers an edit that started from this document (see the module documentation).
+    /// The pass answers an edit that started from this document (`docs/recalculation.md`, "A pass over the whole page that answers an edit").
     Since(&'b Document),
+}
+
 /// How a pass works out an inherited cell: whether it leaves the arcs' pairs be, and the evaluator of the document the edit started from when it answers
 /// an edit measured from one.
 struct Pass<'a, 'd, 'c> {
@@ -147,12 +103,27 @@ struct Pass<'a, 'd, 'c> {
     was: Option<&'a mut Evaluator<'d, 'c>>,
 }
 
+enum Plan {
+    Skip,
+    Same,
+    Write(CellEdit),
+}
+
 enum Redirect {
     /// The formula to rewrite, and the unit its cell shows.
-    Bound(Expr, Unit),
+    Bound(Arc<diacraft_formula::Formula>, Unit),
     /// The cell a `SETATREF` names.
     Target(SheetRef, CellAddr),
     Plain,
+}
+
+/// What the scanner is inside of, within a `[...]` index.
+#[derive(Clone, Copy)]
+enum Bracket {
+    Start,
+    Raw,
+    Quoted,
+    AfterQuoted,
 }
 
 impl CommitReport {
@@ -306,7 +277,7 @@ fn walk_scope_shapes(doc: &Document, scope: Scope, f: &mut dyn FnMut(&diacraft_d
     }
 }
 
-/// Works out every formula cell of `doc` live and writes the results back (see the module documentation). The document is changed only by
+/// Works out every formula cell of `doc` live and writes the results back (`docs/recalculation.md`, "What is written"). The document is changed only by
 /// those writes.
 pub fn commit(doc: &mut Document, budget: &Budget, options: EvalOptions) -> CommitReport {
     commit_in(doc, budget, options, Scope::Document)
@@ -317,12 +288,8 @@ pub fn commit(doc: &mut Document, budget: &Budget, options: EvalOptions) -> Comm
 pub fn commit_in(doc: &mut Document, budget: &Budget, options: EvalOptions, scope: Scope) -> CommitReport {
     let (mut report, effects) = commit_scope(doc, budget, options.clone(), scope, false, Inherited::All);
     // The `SETF` calls the working-out reached write when it has ended, and what they changed is worked out again (`setf.rs`).
-    crate::setf::settle(doc, budget, effects, &mut report, &mut |doc, left, _| {
-        commit_scope(doc, left, options.clone(), scope, false, Inherited::Unknown)
-    });
+    setf::settle(doc, budget, effects, &mut report, &mut |doc, left, _| commit_scope(doc, left, options.clone(), scope, false, Inherited::Unknown));
     report
-}
-
 }
 
 /// [`commit_in`], and with `arcs_untouched` a pass that leaves the `C` and `D` of every elliptical arc as the file has them, unworked: the edit it
@@ -374,10 +341,10 @@ fn commit_scope(
 }
 
 /// [`commit_in`] for what an edit changed on page `page` ([`Changes`], from [`crate::changes_between`]): the cells it wrote and the cells that
-/// read them, transitively, and no others ([`crate::affected`] says what reads what). A cell not worked out keeps its saved value and its text,
+/// read them, transitively, and no others (`docs/recalculation.md`, "What reads what"). A cell not worked out keeps its saved value and its text,
 /// byte for byte, whatever this evaluator would give for it; a cell that is worked out is written only where the result differs, as
 /// in [`commit_in`]. When `changes` says [`Changes::whole_page`] every formula cell of the page is worked out, as `commit_in` with [`Scope::Page`] does, and the
-/// cells the instances inherit and the masters' cells as the module documentation says, measured from [`Changes::since`].
+/// cells the instances inherit and the masters' cells as `docs/recalculation.md` says, measured from [`Changes::since`].
 pub fn commit_changed(doc: &mut Document, budget: &Budget, options: EvalOptions, page: u32, changes: &Changes) -> CommitReport {
     commit_changed_with(&mut ReaderIndex::new(), doc, budget, options, page, changes)
 }
@@ -397,7 +364,7 @@ pub fn commit_changed_with(
 ) -> CommitReport {
     let (mut report, effects) = changed_pass(index, doc, budget, options.clone(), page, changes);
     // The `SETF` calls the working-out reached write when it has ended, and the cells they wrote and what reads them are worked out again (`setf.rs`).
-    crate::setf::settle(doc, budget, effects, &mut report, &mut |doc, left, written| written_pass(index, doc, left, &options, page, written));
+    setf::settle(doc, budget, effects, &mut report, &mut |doc, left, written| written_pass(index, doc, left, &options, page, written));
     report
 }
 
@@ -509,7 +476,7 @@ fn changed_pass(
                 _ => false,
             };
             // Only a cell whose value is to be written has changed: the cells that read it are next. A cell that comes out as it was, or that
-            // this evaluator cannot work out, keeps its readers as the file had them (of the M3 review).
+            // this evaluator cannot work out, keeps its readers as the file had them.
             if wrote {
                 work.changed(&mut ev, &(sheet, addr));
             }
@@ -586,7 +553,7 @@ pub(crate) fn work_inherited(
 }
 
 /// [`work_inherited`] for a [`Pass`]: measured from the document before, the cell is planned only where the edit changed its result, and only where that
-/// result is not what the master's own cell works out to either (the module documentation).
+/// result is not what the master's own cell works out to either (`docs/recalculation.md`, "A pass over the whole page that answers an edit").
 fn work_inherited_in(
     ev: &mut Evaluator<'_, '_>,
     pass: Pass<'_, '_, '_>,
@@ -631,12 +598,6 @@ fn work_inherited_in(
     report.added += 1;
     pending.push(Pending { sheet: sheet.clone(), write: CellWrite { addr, edit, origin: WriteOrigin::Evaluation }, added: true });
     true
-}
-
-enum Plan {
-    Skip,
-    Same,
-    Write(CellEdit),
 }
 
 /// Whether a unit is one that says what kind a value is, as opposed to one that says how a number is shown: the first is written, the
@@ -870,9 +831,9 @@ pub(crate) fn apply(doc: &mut Document, pending: Vec<Pending>, report: &mut Comm
 
 /// Sets a cell to a value as a write from the drawing window or a program does, with the formulas of surviving: a cell
 /// whose formula is `BOUND(...)` keeps it and takes `value` as its first argument; one whose formula is `SETATREF(target...)` keeps
-/// it and `value` goes to the cell it names, following up to [`MAX_SETATREF_CHAIN`] such calls. Any other cell is written as the
-/// model writes it, by `origin`. The formula of the cell with `BOUND` is rewritten (printed), and its saved value is left for the next
-/// recalculation.
+/// it and `value` goes to the cell it names, following up to `MAX_SETATREF_CHAIN` such calls. Any other cell is written as the
+/// model writes it, by `origin`. The formula of the cell with `BOUND` is rewritten in place: only the bytes of its first argument change, and
+/// its saved value is left for the next recalculation.
 pub fn write_value(doc: &mut Document, sheet: &SheetRef, addr: &CellAddr, value: &Quantity, origin: WriteOrigin) -> Result<WriteOutcome, DocError> {
     let mut sheet = sheet.clone();
     let mut addr = addr.clone();
@@ -883,10 +844,15 @@ pub fn write_value(doc: &mut Document, sheet: &SheetRef, addr: &CellAddr, value:
             redirect(&mut ev, &sheet, &addr)
         };
         match step {
-            Redirect::Bound(expr, unit) => {
-                let rewritten = rewrite_bound(&expr, value, unit);
-                let formula = diacraft_formula::parse(&diacraft_formula::print(&rewritten));
-                return doc.write_cell(&sheet, &addr, CellEdit::Formula { formula: Arc::new(formula), value: None }, origin);
+            Redirect::Bound(formula, unit) => {
+                let rewritten = match formula.ast.as_ref() {
+                    Ok(Expr::Call(call)) => rewrite_bound(&formula.source, call, value, unit),
+                    _ => None,
+                };
+                let Some(rewritten) = rewritten else {
+                    return Err(DocError::Limit { what: "formula text", max: diacraft_formula::MAX_SOURCE_BYTES });
+                };
+                return doc.write_cell(&sheet, &addr, CellEdit::Formula { formula: Arc::new(rewritten), value: None }, origin);
             }
             Redirect::Target(next_sheet, next_addr) => {
                 sheet = next_sheet;
@@ -905,7 +871,7 @@ fn redirect(ev: &mut Evaluator<'_, '_>, sheet: &SheetRef, addr: &CellAddr) -> Re
     let Ok(Expr::Call(call)) = &formula.ast else { return Redirect::Plain };
     if call.is("BOUND") && call.qualifiers.is_empty() && call.args.len() >= 5 {
         let unit = cell.unit.as_deref().and_then(parse_unit).unwrap_or(Unit::DrawingDefault);
-        return Redirect::Bound(Expr::Call(call.clone()), unit);
+        return Redirect::Bound(Arc::clone(formula), unit);
     }
     if call.is("SETATREF")
         && call.qualifiers.is_empty()
@@ -919,17 +885,244 @@ fn redirect(ev: &mut Evaluator<'_, '_>, sheet: &SheetRef, addr: &CellAddr) -> Re
     Redirect::Plain
 }
 
-/// The `BOUND` call with its first argument the written number, in the unit the cell shows.
-fn rewrite_bound(expr: &Expr, value: &Quantity, unit: Unit) -> Expr {
-    let Expr::Call(call) = expr else { return expr.clone() };
-    let mut call: Call = (**call).clone();
-    let literal = if unit.measure() == diacraft_units::Measure::None || matches!(unit, Unit::DrawingDefault | Unit::Unitless) {
+/// The number a write gives as the first argument of a `BOUND` call, in the unit its cell shows.
+fn written_number(value: &Quantity, unit: Unit) -> Number {
+    match unit {
+        Unit::DegreesMinutesSeconds => degrees_minutes_seconds_number(value.value_in(unit).unwrap_or(value.stored)),
+        Unit::FeetInches => {
+            let (feet, inches) = compound_parts(value.value_in(unit).unwrap_or(value.stored), 12.0);
+            Number::FeetInches { feet, inches }
+        }
+        Unit::CiceroDidot => {
+            let (ciceros, didots) = compound_parts(value.value_in(unit).unwrap_or(value.stored), 12.0);
+            Number::CiceroDidot { ciceros, didots }
+        }
+        Unit::PicaPoints => {
+            let (picas, points) = compound_parts(value.value_in(unit).unwrap_or(value.stored), 12.0);
+            Number::PicaPoints { picas, points }
+        }
+        _ if unit.measure() == diacraft_units::Measure::None || matches!(unit, Unit::DrawingDefault | Unit::Unitless) => {
             Number::with_unit(value.stored, Unit::DrawingDefault)
-    } else {
-        Number::with_unit(value.value_in(unit).unwrap_or(value.stored), unit)
-    };
-    if let Some(first) = call.args.first_mut() {
-        *first = Some(Expr::Number(literal));
+        }
+        _ => Number::with_unit(value.value_in(unit).unwrap_or(value.stored), unit),
     }
-    Expr::Call(Box::new(call))
+}
+
+/// A compound value in its smaller unit as whole first units and what is left, rounded and carried at the boundary as degrees, minutes and seconds are.
+fn compound_parts(total: f64, per_first: f64) -> (f64, f64) {
+    let sign = if total.is_sign_negative() { -1.0 } else { 1.0 };
+    let scaled = total.abs() / per_first;
+    let mut whole = scaled.trunc();
+    let mut rest = (scaled - whole) * per_first;
+    if (rest - rest.round()).abs() <= 1e-9 {
+        rest = rest.round();
+    }
+    if rest >= per_first {
+        rest = 0.0;
+        whole += 1.0;
+    }
+    (sign * whole, rest)
+}
+
+/// The text of the first argument a write gives a `BOUND` call, in the unit its cell shows.
+fn written_argument(value: &Quantity, unit: Unit) -> String {
+    diacraft_formula::print(&Expr::Number(written_number(value, unit)))
+}
+
+/// A number of degrees as the degrees, minutes and seconds literal of a cell whose unit is degrees-minutes-seconds.
+fn degrees_minutes_seconds_number(degrees: f64) -> Number {
+    let sign = if degrees.is_sign_negative() { -1.0 } else { 1.0 };
+    let magnitude = degrees.abs();
+    let mut whole = magnitude.trunc();
+    let minute_units = (magnitude - whole) * 60.0;
+    let mut minutes = minute_units.trunc();
+    let mut seconds = (minute_units - minutes) * 60.0;
+    if (seconds - seconds.round()).abs() <= 1e-9 {
+        seconds = seconds.round();
+    }
+    if seconds >= 60.0 {
+        seconds = 0.0;
+        minutes += 1.0;
+    }
+    if minutes >= 60.0 {
+        minutes = 0.0;
+        whole += 1.0;
+    }
+    Number::DegreesMinutesSeconds { degrees: sign * whole, minutes, seconds }
+}
+
+/// The `BOUND` formula with only the bytes of its first argument replaced, or when that cannot be done, the call printed with its
+/// first argument replaced. `None` only when the printed formula is longer than the source limit.
+fn rewrite_bound(source: &str, call: &Call, value: &Quantity, unit: Unit) -> Option<diacraft_formula::Formula> {
+    rewrite_bound_in_place(source, call, value, unit).or_else(|| printed_bound(call, value, unit))
+}
+
+/// The `BOUND` formula with only the bytes of its first argument replaced, when the text reads back as the same call and arguments.
+fn rewrite_bound_in_place(source: &str, call: &Call, value: &Quantity, unit: Unit) -> Option<diacraft_formula::Formula> {
+    let (start, end) = first_argument_span(source)?;
+    let argument = written_argument(value, unit);
+    let kept = source.len().checked_sub(end.checked_sub(start)?)?;
+    let length = kept.checked_add(argument.len())?;
+    if length > diacraft_formula::MAX_SOURCE_BYTES {
+        return None;
+    }
+    let mut text = String::with_capacity(length);
+    text.push_str(source.get(..start)?);
+    text.push_str(&argument);
+    text.push_str(source.get(end..)?);
+    let formula = diacraft_formula::parse(&text);
+    let Some(Expr::Call(rewritten)) = formula.ast.as_ref().ok() else { return None };
+    if rewritten.qualifiers != call.qualifiers
+        || rewritten.name != call.name
+        || rewritten.args.len() != call.args.len()
+        || !matches!(rewritten.args.first(), Some(Some(_)))
+        || rewritten.args.get(1..) != call.args.get(1..)
+    {
+        return None;
+    }
+    Some(formula)
+}
+
+/// The call with its first argument replaced in the tree and printed, as a formula of its own: the way a write worked before the
+/// text was changed in place. `None` when the printed text is longer than the source limit.
+fn printed_bound(call: &Call, value: &Quantity, unit: Unit) -> Option<diacraft_formula::Formula> {
+    let mut call = call.clone();
+    *call.args.first_mut()? = Some(Expr::Number(written_number(value, unit)));
+    let printed = diacraft_formula::print(&Expr::Call(Box::new(call)));
+    if printed.len() > diacraft_formula::MAX_SOURCE_BYTES {
+        return None;
+    }
+    Some(diacraft_formula::parse(&printed))
+}
+
+/// Where the first argument of the opening `BOUND` call sits in `source`, without the white space around it.
+fn first_argument_span(source: &str) -> Option<(usize, usize)> {
+    let bytes = source.as_bytes();
+    let mut at = skip_space(source, 0)?;
+    if bytes.get(at) == Some(&b'=') {
+        at = skip_space(source, at + 1)?;
+    }
+    if !source.get(at..)?.get(..5)?.eq_ignore_ascii_case("BOUND") {
+        return None;
+    }
+    let open = skip_space(source, at + 5)?;
+    if bytes.get(open) != Some(&b'(') {
+        return None;
+    }
+    let end = first_argument_end(source, open + 1)?;
+    let content = source.get(open + 1..end)?;
+    if content.trim().is_empty() {
+        return Some((end, end));
+    }
+    let lead = content.len() - content.trim_start().len();
+    let trail = content.len() - content.trim_end().len();
+    Some((open + 1 + lead, end - trail))
+}
+
+/// `from` moved past the white space after it.
+fn skip_space(source: &str, from: usize) -> Option<usize> {
+    let rest = source.get(from..)?;
+    Some(from + rest.len() - rest.trim_start().len())
+}
+
+/// Where the first argument starting at `from` ends: at the comma or closing bracket outside strings, quoted names, brackets and nested brackets.
+fn first_argument_end(source: &str, mut at: usize) -> Option<usize> {
+    let bytes = source.as_bytes();
+    let mut depth = 0usize;
+    let mut bracket: Option<Bracket> = None;
+    while at < bytes.len() {
+        if let Some(state) = bracket {
+            let (next, closed) = advance_bracket(source, &mut at, state)?;
+            bracket = if closed { None } else { Some(next) };
+            continue;
+        }
+        match *bytes.get(at)? {
+            b'"' if ends_degrees_literal(bytes, at) => at = at.checked_add(1)?,
+            b'\'' if ends_degrees_literal(bytes, at) => at = at.checked_add(1)?,
+            b'"' => at = after_quoted(bytes, at + 1, b'"')?,
+            b'\'' => at = after_quoted(bytes, at + 1, b'\'')?,
+            b'[' => {
+                bracket = Some(Bracket::Start);
+                at += 1;
+            }
+            b'(' => {
+                depth = depth.checked_add(1)?;
+                at += 1;
+            }
+            b')' if depth == 0 => return Some(at),
+            b')' => {
+                depth -= 1;
+                at += 1;
+            }
+            b',' if depth == 0 => return Some(at),
+            _ => at += 1,
+        }
+    }
+    None
+}
+
+/// One step inside a `[...]` index: its name may be in quotes, and after it only white space and `]` stand.
+fn advance_bracket(source: &str, at: &mut usize, state: Bracket) -> Option<(Bracket, bool)> {
+    let bytes = source.as_bytes();
+    let b = *bytes.get(*at)?;
+    match state {
+        Bracket::Start => {
+            let ch = source.get(*at..)?.chars().next()?;
+            if ch.is_whitespace() {
+                *at += ch.len_utf8();
+                Some((Bracket::Start, false))
+            } else if b == b'\'' {
+                *at += 1;
+                Some((Bracket::Quoted, false))
+            } else {
+                Some((Bracket::Raw, false))
+            }
+        }
+        Bracket::Raw => {
+            *at += 1;
+            Some((Bracket::Raw, b == b']'))
+        }
+        Bracket::Quoted => {
+            if b == b'\'' {
+                if bytes.get(*at + 1) == Some(&b'\'') {
+                    *at = at.checked_add(2)?;
+                    Some((Bracket::Quoted, false))
+                } else {
+                    *at = at.checked_add(1)?;
+                    Some((Bracket::AfterQuoted, false))
+                }
+            } else {
+                *at = at.checked_add(1)?;
+                Some((Bracket::Quoted, false))
+            }
+        }
+        Bracket::AfterQuoted => {
+            let ch = source.get(*at..)?.chars().next()?;
+            if ch.is_whitespace() {
+                *at += ch.len_utf8();
+                Some((Bracket::AfterQuoted, false))
+            } else if b == b']' {
+                *at = at.checked_add(1)?;
+                Some((Bracket::AfterQuoted, true))
+            } else {
+                None
+            }
+        }
+    }
+}
+
+/// `at` moved past a string or quoted name that ends with `quote`, whose pairs are two `quote`s.
+fn after_quoted(bytes: &[u8], mut at: usize, quote: u8) -> Option<usize> {
+    loop {
+        let b = *bytes.get(at)?;
+        if b == quote {
+            if bytes.get(at + 1) == Some(&quote) {
+                at = at.checked_add(2)?;
+            } else {
+                return at.checked_add(1);
+            }
+        } else {
+            at = at.checked_add(1)?;
+        }
+    }
 }

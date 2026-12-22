@@ -17,6 +17,7 @@ fn reading(master: &str) -> Vec<String> {
 fn a_master_whose_fill_and_text_are_theme_formulas_names_those_cells_and_a_plain_master_names_none() {
     let person = reading("c4.person");
     assert!(person.iter().any(|a| a.contains("FillForegnd")), "the fill: {person:?}");
+    assert!(person.iter().any(|a| a.contains("Character") && a.contains("Color")), "the text colour of a row of the Character section: {person:?}");
     assert!(reading("rectangle").is_empty(), "a master with no theme formula costs nothing");
     assert!(reading("c4.infrastructure-node").iter().all(|a| !a.contains("FillForegnd")), "the infrastructure node keeps the style's fill");
 }
@@ -31,6 +32,7 @@ fn a_shape_with_very_many_cells_that_read_the_theme_names_at_most_the_cap() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "MAX_SHAPES is 256, so the member count fits u32")]
 fn the_places_of_a_shape_are_it_first_and_its_members_up_to_the_cap() {
     let at = ShapeRef::top(Owner::Page(1), 0);
     let mut shape = Shape::new(1);

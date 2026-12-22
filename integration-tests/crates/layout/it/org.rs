@@ -15,7 +15,9 @@ fn boss_and_reports(kids: usize) -> (Vec<Node>, Vec<(u32, u32)>) {
     let mut nodes = vec![node(2.0, 1.0, 0.0, 10.0)];
     let mut edges = Vec::new();
     for k in 0..kids {
+        #[expect(clippy::cast_precision_loss, reason = "the test's number of reports is small")]
         nodes.push(node(2.0, 1.0, 5.0 * k as f64, 0.0));
+        #[expect(clippy::cast_possible_truncation, reason = "the test's number of reports is small")]
         edges.push((0, k as u32 + 1));
     }
     (nodes, edges)
@@ -152,7 +154,9 @@ fn a_bad_graph_is_refused_in_words() {
 fn a_chain_of_a_hundred_thousand_costs_no_stack_and_is_charged() {
     // Catches a layout that recurses (a chain this deep overflows the stack) and one that is not charged.
     let n = 100_000_usize;
+    #[expect(clippy::cast_precision_loss, reason = "the test's chain holds 100,000 shapes")]
     let nodes: Vec<Node> = (0..n).map(|i| node(2.0, 1.0, 0.0, -(i as f64))).collect();
+    #[expect(clippy::cast_possible_truncation, reason = "the test's chain holds 100,000 shapes")]
     let edges: Vec<(u32, u32)> = (1..n as u32).map(|i| (i - 1, i)).collect();
     let g = graph(nodes, edges);
     let mut work = Work::new();
@@ -190,6 +194,7 @@ fn too_much_work_is_refused_before_it_is_done() {
 fn forest() -> impl Strategy<Value = (Vec<Node>, Vec<(u32, u32)>, Vec<u8>)> {
     (1_usize..40).prop_flat_map(|n| {
         let shapes = proptest::collection::vec((0.2_f64..6.0, 0.2_f64..4.0, -30.0_f64..30.0, -30.0_f64..30.0), n);
+        #[expect(clippy::cast_possible_truncation, reason = "the proptest holds at most 40 shapes")]
         let joins = proptest::collection::vec((0..n as u32, 0..n as u32), 0..(2 * n));
         let spreads = proptest::collection::vec(0_u8..3, n);
         (shapes, joins, spreads).prop_map(|(s, e, sp)| (s.into_iter().map(|(w, h, x, y)| Node { width: w, height: h, x, y }).collect(), e, sp))

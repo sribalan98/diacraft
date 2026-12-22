@@ -10,10 +10,10 @@
 use diacraft_doc::Document;
 use serde_json::{Map, Value, json};
 
-use super::effects::{optional_bool, optional_colour, optional_number, target_page, theme_param};
-use super::params::required_ids;
-use super::{CommandSpec, has_document, optional_text};
 use crate::Session;
+use crate::cmd::effects::theme_param;
+use crate::cmd::params::{optional_bool, optional_colour, optional_number, required_ids, target_page};
+use crate::cmd::{CommandSpec, has_document, optional_text};
 use crate::draw::Problem;
 use crate::error::{Result, bad, shown};
 use crate::formatting::{
@@ -25,8 +25,8 @@ use crate::formatting::{
 /// What the params docs say of the shapes named and their page, the same for the five. The doc is split on `;` into one entry for each parameter, so no description holds one.
 macro_rules! ids_doc {
     () => {
-        "ids: array of whole numbers, the shapes to set it on (a group is written itself, and its members keep their own). A shape with LockFormat is not formatted and is listed in the answer's locked, with says, the words of why, a call of only such shapes is refused in words, and a shape on a locked layer refuses the whole call; \
-         page: whole number, optional, the id of the page (default: the first page holding all the shapes); "
+        "ids: array of whole numbers, the shapes to set it on (a group is written itself, and its members keep their own). A shape with LockFormat is not formatted and is listed in the answer's locked, with says, the words \
+         of why. A call of only such shapes is refused in words, and a shape on a locked layer refuses the whole call; page: whole number, optional. The id of the page (default: the first page holding all the shapes); "
     };
 }
 
@@ -36,14 +36,15 @@ macro_rules! theme_doc {
         concat!(
             "; theme: object, optional, {cells, quick} as shape.formatting gives it in effects_theme.",
             $effect,
-            ", how the effect follows the theme, as the Format Painter passes it on: cells names the cells that are the call THEMEVAL() (",
+            ", how the effect follows the theme, as the Format Painter passes it on. Its cells names the cells that are the call THEMEVAL() (",
             $cells,
-            ") and quick the whole numbers the call reads on the shape (QuickStyleEffectsMatrix, QuickStyleShadowColor and the scheme cells such as ThemeIndex, from 0 to 65535). A cell named that the shape reads the theme in already is left as it is, one the shape holds a value in where its master or a style calls the theme is taken out so that it reads the call, and any other is written as the call. A number is written where the shape holds another, and a setting given beside them for a cell named is not written to it"
+            "). Its quick is the whole numbers the call reads on the shape (QuickStyleEffectsMatrix, QuickStyleShadowColor and the scheme cells such as ThemeIndex, from 0 to 65535). A cell named that the shape reads the theme in already is left as it is. One the shape holds a value in where its master or a style calls the theme is taken out so that it reads the call, and any other is written as the call. A number is written where the shape holds another, and a setting given beside them for a cell named is not written to it"
         )
     };
 }
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+#[expect(clippy::too_many_lines, reason = "command table")]
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "shape.reflection",
@@ -52,10 +53,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             concat!(
                 ids_doc!(),
-                "preset: text, optional, none to take the reflection away (no other preset is available yet), and the settings below replace what it wrote; \
-                 transparency: number, optional, how clear the mirror copy is where it starts, in percent from 0 (opaque) to 100; \
+                "preset: text, optional, none to take the reflection away (no other preset is available), and the settings below replace what it wrote; \
+                 transparency: number, optional. How clear the mirror copy is where it starts, in percent from 0 (opaque) to 100; \
                  size: number, optional, how much of the shape the copy shows, in percent from 0 (none) to 100; \
-                 blur: number, optional, in points on the paper from 0 to 100; \
+                 blur: number, optional. It is in points on the paper from 0 to 100; \
                  distance: number, optional, the gap below the shape in points on the paper from 0 to 100. A number outside its range is held to it",
                 theme_doc!("reflection", "ReflectionBlur, ReflectionDist, ReflectionSize, ReflectionTrans")
             ),
@@ -69,10 +70,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             concat!(
                 ids_doc!(),
-                "preset: text, optional, none to take the glow away (no other preset is available yet), and the settings below replace what it wrote; \
-                 colour: text, optional, the colour of the glow as #RRGGBB; \
+                "preset: text, optional, none to take the glow away (no other preset is available), and the settings below replace what it wrote; \
+                 colour: text, optional. The colour of the glow as #RRGGBB; \
                  size: number, optional, how far the glow reaches in points on the paper from 0 (none) to 150; \
-                 transparency: number, optional, how clear the colour is, in percent from 0 (opaque) to 100. A number outside its range is held to it",
+                 transparency: number, optional. How clear the colour is, in percent from 0 (opaque) to 100. A number outside its range is held to it",
                 theme_doc!("glow", "GlowColor, GlowColorTrans, GlowSize")
             ),
             has_document,
@@ -85,8 +86,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             concat!(
                 ids_doc!(),
-                "preset: text, optional, none to take the soft edges away (no other preset is available yet), and the size replaces what it wrote; \
-                 size: number, optional, how wide the faded band is in points on the paper from 0 (none) to 100. A number outside its range is held to it",
+                "preset: text, optional, none to take the soft edges away (no other preset is available), and the size replaces what it wrote; \
+                 size: number, optional. How wide the faded band is in points on the paper from 0 (none) to 100. A number outside its range is held to it",
                 theme_doc!("soft_edges", "SoftEdgesSize")
             ),
             has_document,
@@ -99,20 +100,19 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             concat!(
                 ids_doc!(),
-                "top: text, optional, the top bevel: none, round, relaxed_inset, cross, slant, angle, soft_round, convex, divot, riblet or hard_edge; \
-                 top_width: number, optional, in points from 0 to 1584; \
-                 top_height: number, optional, in points from 0 to 1584; \
-                 bottom: text, optional, the bottom bevel, as top; \
-                 bottom_width: number, optional, in points from 0 to 1584; \
-                 bottom_height: number, optional, in points from 0 to 1584; \
-                 depth_colour: text, optional, the colour of the sides as #RRGGBB; \
-                 depth_size: number, optional, how deep the shape is in points from 0 to 1584; \
-                 contour_colour: text, optional, the colour of the outline round the faces as #RRGGBB; \
-                 contour_size: number, optional, in points from 0 to 1584; \
-                 material: text, optional, matte, warm_matte, plastic, metal, dark_edge, soft_edge, flat, wireframe, powder, translucent_powder or clear; \
-                 lighting: text, optional, three_point, balance, soft, harsh, flood, contrasting, morning, sunrise, sunset, chilly, freezing, flat, two_point, glow or bright_room; \
-                 lighting_angle: number, optional, in degrees from 0 to 359.9; \
-                 reset: boolean, optional, true to set every 3-D Format cell to none, the depth white and the contour black, before the settings given. A number outside its range is held to it",
+                "top: text, optional. The top bevel: none, round, relaxed_inset, cross, slant, angle, soft_round, \
+                 convex, divot, riblet or hard_edge; top_width: number, optional, in points from 0 to 1584; \
+                 top_height: number, optional, in points from 0 to 1584; bottom: text, optional. The bottom bevel, as \
+                 top; bottom_width: number, optional, in points from 0 to 1584; bottom_height: number, optional, in \
+                 points from 0 to 1584; depth_colour: text, optional. The colour of the sides as #RRGGBB; depth_size: \
+                 number, optional, how deep the shape is in points from 0 to 1584; contour_colour: text, optional. \
+                 The colour of the outline round the faces as #RRGGBB; contour_size: number, optional, in points from \
+                 0 to 1584; material: text, optional. It is matte, warm_matte, plastic, metal, dark_edge, soft_edge, \
+                 flat, wireframe, powder, translucent_powder or clear; lighting: text, optional. It is three_point, \
+                 balance, soft, harsh, flood, contrasting, morning, sunrise, sunset, chilly, freezing, flat, \
+                 two_point, glow or bright_room; lighting_angle: number, optional, in degrees from 0 to 359.9; reset: \
+                 boolean, optional. With true every 3-D Format cell is set to none, the depth white and the contour \
+                 black, before the settings given. A number outside its range is held to it",
                 theme_doc!(
                     "bevel",
                     "BevelTopType, BevelTopWidth, BevelTopHeight, BevelContourColor, BevelContourSize, BevelMaterialType, BevelLightingType, BevelLightingAngle"
@@ -128,14 +128,14 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             None,
             concat!(
                 ids_doc!(),
-                "preset: text, optional, none to take the 3-D rotation away (no other preset is available yet), and the settings below replace what it wrote; \
-                 x: number, optional, the turn about the vertical axis in degrees from 0 to 359.9; \
-                 y: number, optional, the turn about the horizontal axis in degrees from 0 to 359.9; \
-                 z: number, optional, the turn about the view axis in degrees from 0 to 359.9; \
-                 perspective: number, optional, the field of view in degrees from 0 to 120, which above 0 makes the rotation a perspective one; \
-                 keep_text_flat: boolean, optional, true to leave the text out of the turn; \
-                 distance_from_ground: number, optional, in points from -4000 to 4000; \
-                 reset: boolean, optional, true to set every 3-D Rotation cell to none before the settings given. A number outside its range is held to it"
+                "preset: text, optional, none to take the 3-D rotation away (no other preset is available), and the \
+                 settings below replace what it wrote; x: number, optional. The turn about the vertical axis in degrees \
+                 from 0 to 359.9; y: number, optional, the turn about the horizontal axis in degrees from 0 to 359.9; z: \
+                 number, optional. The turn about the view axis in degrees from 0 to 359.9; perspective: number, \
+                 optional. The field of view in degrees from 0 to 120, which above 0 makes the rotation a perspective \
+                 one; keep_text_flat: boolean, optional, true to leave the text out of the turn; distance_from_ground: \
+                 number, optional. It is in points from -4000 to 4000; reset: boolean, optional. With true every 3-D \
+                 Rotation cell is set to none before the settings given. A number outside its range is held to it"
             ),
             has_document,
             shape_rotation_3d
@@ -181,12 +181,12 @@ fn apply(
     write: impl Fn(&mut Document, &[u32]) -> std::result::Result<usize, Problem>,
 ) -> Result<Value> {
     // A shape with LockFormat is passed over and listed, and a call every shape of which has it is refused.
-    let (ids, passed) = super::protect::formattable(s, page, ids, cmd)?;
+    let (ids, passed) = crate::cmd::protect::formattable(s, page, ids, cmd)?;
     let mut out = s.edit_if(label, |doc| {
         let formatted = write(doc, &ids).map_err(|problem| problem.into_engine(cmd))?;
         Ok((json!({ "page": page, "formatted": formatted }), formatted > 0))
     })?;
-    super::protect::note(&passed, "formatted", &mut out);
+    crate::cmd::protect::note(&passed, "formatted", &mut out);
     Ok(out)
 }
 
@@ -310,7 +310,7 @@ fn bevel_json(b: &BevelLook) -> Value {
 }
 
 /// The keys `shape.formatting` adds for the five effects, each `null` while its effect is not active.
-pub(super) fn effects_json(fx: &EffectLooks) -> Vec<(&'static str, Value)> {
+pub(in crate::cmd) fn effects_json(fx: &EffectLooks) -> Vec<(&'static str, Value)> {
     vec![
         (
             "reflection",

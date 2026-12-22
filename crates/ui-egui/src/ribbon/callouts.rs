@@ -1,14 +1,12 @@
 //! Insert, Diagram Parts, Callout: the gallery of callout tiles and the decorative designs under them.
 //!
-//! *"Gallery: 14 tiles in rows of four, four, four and two ... A hover previews; a click inserts."* The menu holds the engine's tiles (`callout.styles`) as pictures **of the callouts themselves**, drawn
-//! by the renderer from the callout the command makes (`diacraft_engine::draw::callout_preview`), so a tile cannot show a figure the command does not make. The pictures are made when the menu opens, at the
-//! screen's scale for the designs, and kept as textures; they are on white paper in either theme, as a page is. A press on a tile, or Enter on the tile the keyboard is on, sends the window command
-//! `window.callout {style}` (`insert_callout.rs`), which adds a callout tied to the shape selected, or one at the middle of the view when none is, and closes the menu.
-//!
-//! **Three looks.** The pointer's tile has an accent ring inside it, the keyboard's tile a dashed ring round it, and the tile of the callout selected (the one shape selected, when it is a callout of a
-//! tile) a heavier ring, a corner mark and, to a screen reader, "pressed". Choosing a tile adds another callout; it never changes the design of the one selected.
-//!
-//! **The page shows the callout while the pointer rests on a tile** (`gallery_preview.rs`), made on a copy of the drawing where a press would put it.
+//! The menu holds the engine's tiles (`callout.styles`) as pictures of the callouts themselves, drawn by the renderer from the callout the
+//! command makes (`diacraft_engine::draw::callout_preview`), so a tile cannot show a figure the command does not make; they are made when the
+//! menu opens, at the screen's scale for the designs, kept as textures, and on white paper in either theme, as a page is. A press on a tile, or
+//! Enter on the keyboard's tile, sends `window.callout {style}` (`insert/callout.rs`), which adds a callout tied to the shape selected, or at the
+//! middle of the view, and closes the menu; it never changes the design of the callout selected. The pointer's tile has an accent ring inside
+//! it, the keyboard's a dashed ring round it, and the selected callout's a heavier ring, a corner mark and "pressed" for a screen reader. The
+//! page shows the callout while the pointer rests on a tile (`gallery_preview.rs`).
 
 use diacraft_engine::draw::callout_preview::{preview, preview_page};
 use diacraft_engine::draw::callouts;
@@ -20,14 +18,14 @@ use serde_json::json;
 use super::controls::{Cx, chosen};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, size};
-use crate::widgets;
+use crate::window::theme::{self, size};
+use crate::window::widgets;
 
 /// The basic tiles in a row of the menu: four, four, four and two for the fourteen.
 pub const COLUMNS: usize = 4;
 
 /// The decorative designs in a row.
-pub const DESIGN_COLUMNS: usize = 3;
+pub(crate) const DESIGN_COLUMNS: usize = 3;
 
 /// A basic tile's size in the menu, in points: the picture is 120 by 70 pixels, shown at this size.
 const TILE: egui::Vec2 = vec2(66.0, 40.0);
@@ -45,7 +43,7 @@ pub(super) const WIDTH: f32 = COLUMNS as f32 * (TILE.x + 2.0 * PAD) + 16.0;
 const PICTURE_PPI: f64 = 50.0;
 
 /// A tile: the id the command takes, its name, and its picture once made.
-pub struct CalloutTile {
+pub(crate) struct CalloutTile {
     pub id: &'static str,
     pub name: &'static str,
     /// Whether it is one of the decorative designs.
@@ -55,7 +53,7 @@ pub struct CalloutTile {
 
 /// What the window keeps of the gallery: the tiles, made for the screen's scale, and what the tile of the callout selected is.
 #[derive(Default)]
-pub struct CalloutsState {
+pub(crate) struct CalloutsState {
     pub tiles: Vec<CalloutTile>,
     /// The pixels a design's tile was last drawn at: a screen of another scale draws them again. A tile that could not be drawn stays without a picture.
     made: Option<u32>,
@@ -73,9 +71,10 @@ struct Look {
     /// Whether it is the tile of the callout selected.
     current: bool,
     enabled: bool,
+}
+
 /// What the style of the callout selected was asked of: the drawing, its revision, the page and the shape.
 type Asked = (u64, u64, u32, u32);
-
 
 impl CalloutsState {
     /// Makes the pictures when there are none, and the designs' again when the screen's scale changed.
@@ -126,7 +125,6 @@ fn picture(ctx: &Context, style: &'static CalloutStyle, ppi: f64) -> Option<Text
     // The paper is opaque, so the straight bytes are the premultiplied ones.
     let image = ColorImage::from_rgba_premultiplied([picture.width as usize, picture.height as usize], &picture.rgba);
     Some(ctx.load_texture(format!("callout-tile-{}-{}", style.id, picture.width), image, TextureOptions::LINEAR))
-}
 }
 
 fn tile(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, look: Look) {

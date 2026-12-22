@@ -1,3 +1,10 @@
+//! Applying a task action to a chart's model: its tasks, their dates, and the links between them.
+
+use jiff::civil::Date;
+
+use super::super::dates;
+use super::{Action, Chart, MAX_TASKS, Task, days_between, default_task};
+use crate::draw::Problem;
 
 /// Moves the timescale so that it begins on `start`, keeping its length.
 fn scroll(chart: &mut Chart, start: Date) -> Result<(), Problem> {
@@ -181,3 +188,4 @@ fn indent(chart: &mut Chart, k: usize) -> Result<(), Problem> {
     }
     task.level += 1;
     Ok(())
+}

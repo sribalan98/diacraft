@@ -1,3 +1,11 @@
+//! **A turn and flips as the page shows them**: the flips are the product of the shape's own and of every group's round it, one axis at a time (factors `1` and `-1`), and the turn is what is left once they are undone, in (-pi, pi].
+
+use crate::write::elements::own::cell_number;
+
+use crate::write::elements::own::flips_of;
+
+use diacraft_doc::Sheet;
+
 /// How far a page turn may be from 0 and still be none (radians): a turn that a member and the group round it undo (`a + (-a)`, or the nine places a drawing's copy holds
 /// each angle at) is no turn.
 pub(crate) const NO_TURN: f64 = 1e-9;
@@ -47,4 +55,3 @@ pub(crate) fn wrap_turn(angle: f64) -> f64 {
     let r = angle.rem_euclid(2.0 * PI);
     if r > PI { r - 2.0 * PI } else { r }
 }
-

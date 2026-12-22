@@ -1,10 +1,22 @@
+//! Which cells of a shape a record is for: one end of a 1-D shape, the pin, or the angle.
+
+use crate::parts::part::Connect;
 
 /// `FromPart` of a 1-D shape's begin point.
 pub const FROM_BEGIN: u32 = 9;
+
 /// `FromPart` of a 1-D shape's end point.
 pub const FROM_END: u32 = 12;
+
+/// `FromPart` of a shape's angle.
+pub(crate) const FROM_ANGLE: u32 = 13;
+
+/// `FromPart` of a shape's pin.
+pub(crate) const FROM_PIN: u32 = 14;
+
 /// Which cells of a shape a record is for: one end of a 1-D shape, the pin, or the angle. A file's `Connect` row for one of them stops a record being derived for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(super) enum Glued {
     Begin,
     End,
     Pin,
@@ -36,12 +48,14 @@ impl Glued {
     }
 
     /// What a record of the file is for: its `FromCell` says, and its `FromPart` where it has no `FromCell`.
+    pub(super) fn of_record(connect: &Connect) -> Option<Glued> {
         match connect.from_cell.as_deref() {
             Some(cell) => Glued::of_cell(cell),
             None => Glued::of_part(connect.from_part?),
         }
     }
 
+    pub(super) fn cell_name(self) -> &'static str {
         match self {
             Glued::Begin => "BeginX",
             Glued::End => "EndX",
@@ -50,6 +64,7 @@ impl Glued {
         }
     }
 
+    pub(super) fn part_code(self) -> u32 {
         match self {
             Glued::Begin => FROM_BEGIN,
             Glued::End => FROM_END,
@@ -58,4 +73,3 @@ impl Glued {
         }
     }
 }
-

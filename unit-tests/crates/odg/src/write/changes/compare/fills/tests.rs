@@ -1,3 +1,8 @@
+use super::super::*;
+use crate::write::changes::compare::fills::MOST_STYLE_STEPS;
+use crate::write::changes::compare::tests::*;
+use diacraft_doc::{Cell, Document};
+use std::sync::Arc;
 
 /// A style sheet `id` holding `cells`, whose line link is `line` and fill link `fill`.
 fn style(id: u32, line: Option<u32>, fill: Option<u32>, cells: &[(&str, f64)]) -> Arc<diacraft_doc::Style> {

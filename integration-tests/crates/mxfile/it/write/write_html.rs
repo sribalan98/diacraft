@@ -5,8 +5,8 @@ use diacraft_mxfile::write_file::{File, FileCell, FileLimits, Page, Wrapper, wri
 use diacraft_mxfile::write_html::{Align, Paragraph, Run, Script, html_label, placeholder_text};
 use diacraft_mxfile::{Limits, Read, read};
 
-use crate::mapping_vectors::shapes_model::only;
-use crate::text_vectors::text;
+use crate::model::mapping_vectors::shapes_model::only;
+use crate::model::text_vectors::text;
 
 fn run(text: &str) -> Run {
     Run { text: text.to_owned(), ..Run::default() }
@@ -167,7 +167,7 @@ fn s_w4_a_text_that_ends_in_a_line_break_keeps_the_line() {
 
 #[test]
 fn s_w4_a_space_beside_a_line_break_is_kept_so_that_the_label_reopens_with_it() {
-    // The lead's ruling of 2026-12-04 on a gap of S-W4: HTML folds a space beside a `br` away.
+    // S-W4: HTML folds a space beside a `br` away.
     for runs in [vec![run("a \n b")], vec![run("a "), run("\n"), run(" b")]] {
         let value = html_label(&[para(runs)]);
         assert_eq!(value, "<div>a&nbsp;<br>&nbsp;b</div>");

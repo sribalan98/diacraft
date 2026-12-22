@@ -1,3 +1,14 @@
+//! The model writer's view: the rows the model holds for the parts pages had, and the parts the plan writes.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use diacraft_doc::{Document, ForeignData, Media, Placed, Shape};
+use diacraft_opc::name::{fold, resolve};
+
+use super::lead::Lead;
+use super::sources::Sources;
+use super::{Book, Leads, ObjectLead, R};
 
 /// The most rows of one `Id` from parts that are not written that the search for a shape whose page is gone looks at (`ModelLeads::gone_row`). Past it the shape is given its picture: a
 /// drawing whose taken-out pages hold more rows of one `Id` than this is a hostile one, and the search must not cost the shapes times those rows.
@@ -6,6 +17,18 @@ const MAX_GONE_TRIES: usize = 64;
 /// The model writer's view: the rows the model holds for the parts pages had, and the parts the plan writes. **Every lookup is in a map made once** (the security scan):
 /// the held rows of a part by `Id`, the rows of parts that are not written by `Id`, the targets each held part's own rows reach; and the answer for a shape whose page is gone is kept for its
 /// `Id` and picture. Each row put in a map and each one looked at is counted in `work::model_rows_walked`, with the writer's other rows.
+pub(in crate::write) struct ModelLeads<'b, 'a> {
+    pub(super) book: &'b Book<'a>,
+    pub(super) sources: Sources,
+    pub(super) written: HashSet<String>,
+    /// The held rows of each part a shape came from, by the folded part and then by `Id` (the first of an `Id`), each part's rows mapped once.
+    pub(super) held_by_id: HashMap<String, HashMap<&'a str, &'a diacraft_doc::Rel>>,
+    /// The rows held from parts that are not written (a page taken out), by `Id`, made when a shape's page is first not found: where a copy whose source is gone finds its row.
+    pub(super) gone_rows: Option<HashMap<&'a str, Vec<&'a diacraft_doc::Rel>>>,
+    /// The parts each held part's own rows reach, folded, by the folded name of the held part: made once, with `gone_rows`.
+    pub(super) reaches: Option<HashMap<String, HashSet<String>>>,
+    /// The answers of `gone_row`, by `Id` and the folded part of the picture.
+    pub(super) gone_found: HashMap<(String, String), Option<Lead>>,
 }
 
 impl<'a> ModelLeads<'_, 'a> {
@@ -75,6 +98,7 @@ impl<'a> ModelLeads<'_, 'a> {
         found
     }
 }
+
 impl ModelLeads<'_, '_> {
     /// Where the held row of `Id` `id` of the part `source` leads, when it leads outside or to a part the plan writes.
     fn held_lead(&mut self, source: &str, id: &str) -> Option<Lead> {
@@ -124,3 +148,4 @@ impl Leads for ModelLeads<'_, '_> {
     fn object(&mut self, shape: &Arc<Shape>) -> R<Option<ObjectLead>> {
         Ok(self.book.object_lead(shape))
     }
+}

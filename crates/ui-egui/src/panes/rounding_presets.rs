@@ -6,10 +6,10 @@ use diacraft_units::Unit;
 use serde_json::json;
 
 use crate::app::DiacraftApp;
-use crate::format::Mix;
+use crate::features::format::Mix;
+use crate::panes::format_fx::ChoiceList;
 use crate::panes::size_position::MAX_SHAPES;
-use crate::theme::Tokens;
-
+use crate::window::theme::Tokens;
 
 /// The presets of a page in inches or feet (or any ruler that is not metric).
 pub(super) const IMPERIAL: [Preset; 6] = [
@@ -36,7 +36,6 @@ pub(super) struct Preset {
     pub label: &'static str,
     pub inches: f64,
 }
-}
 
 impl DiacraftApp {
     /// The **Rounding presets** list, above the Rounding size box. It is quiet where the box is: nothing is selected, or more shapes than one command takes.
@@ -52,11 +51,24 @@ impl DiacraftApp {
         };
         let shown = paper.and_then(|held| list.iter().find(|p| micro(p.inches) == held)).map(|p| p.label.to_owned());
         let items: Vec<(String, serde_json::Value)> = list.iter().map(|p| (p.label.to_owned(), json!({"rounding": p.inches}))).collect();
-        self.choice_list(ui, t, "Rounding presets", "pane.format.line.rounding.presets", shown, &items, "format.shape", enabled);
+        self.choice_list(
+            ui,
+            t,
+            ChoiceList {
+                label: "Rounding presets",
+                name: "pane.format.line.rounding.presets",
+                shown,
+                items: &items,
+                command: "format.shape",
+                enabled,
+            },
+        );
     }
+}
+
 /// The list a page whose ruler is in `unit` offers.
 pub(super) fn presets_for(unit: Unit) -> &'static [Preset; 6] {
-    if crate::operations_dialog::is_metric(unit) { &METRIC } else { &IMPERIAL }
+    if crate::dialogs::operations::is_metric(unit) { &METRIC } else { &IMPERIAL }
 }
 
 /// A length on paper in millionths of an inch, as a whole number that compares.
@@ -65,4 +77,5 @@ pub(super) fn micro(inches: f64) -> i64 {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/panes/rounding_presets/tests.rs"]
 mod tests;

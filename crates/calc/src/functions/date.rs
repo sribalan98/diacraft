@@ -10,13 +10,11 @@ use diacraft_formula::{currency_by_code, currency_by_id};
 use jiff::civil::{Date, DateTime, Time};
 use jiff::{SignedDuration, Span};
 
-use crate::convert::{signed_int, signed_long};
+use crate::eval::calls::convert::{signed_int, signed_long};
+use crate::eval::calls::registry::{FnDef, Slots, eager};
+use crate::eval::values::store::{EPOCH, datetime_to_serial, serial_to_datetime};
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Evaluator, Site};
-use crate::registry::{FnDef, eager};
-use crate::store::{EPOCH, datetime_to_serial, serial_to_datetime};
-use crate::value::{CellError, Value};
-
-type Slots<'a> = &'a [Option<Value>];
 
 const MONTHS: [&str; 12] = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
@@ -49,11 +47,18 @@ struct Parsed {
     time: Option<Time>,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+enum Tok {
+    Num(String),
+    Word(String),
+    Punct(char),
+}
+
 impl Evaluator<'_, '_> {
     /// A date argument as a serial: a string is read and anything else by `vDouble`. `name` is the function, for the
     /// unsupported value a string that needs the clock gives where there is none.
     fn serial_of(&mut self, site: &Site<'_>, slots: Slots<'_>, i: usize, name: &str) -> Result<f64, Value> {
-        let v = crate::convert::slot(slots, i)?;
+        let v = crate::eval::calls::convert::slot(slots, i)?;
         if let Value::Text(s) = v {
             return self.parse_serial(s, name);
         }
@@ -101,22 +106,17 @@ impl Evaluator<'_, '_> {
 fn value_error() -> Value {
     Value::Error(CellError::Value)
 }
+
 /// A date from a year, a month and a day as the parser has them: `None` for one the calendar does not have, which includes a year past 9999.
 fn ymd(year: i32, month: u32, day: u32) -> Option<Date> {
     Date::new(i16::try_from(year).ok()?, i8::try_from(month).ok()?, i8::try_from(day).ok()?).ok()
 }
 
 /// The month a word names: the full name or its first three letters, with `sept` also.
+#[expect(clippy::cast_possible_truncation, reason = "the month table has twelve entries")]
 fn month_of(word: &str) -> Option<u32> {
     let w = word.to_ascii_lowercase();
     MONTHS.iter().position(|m| *m == w || (w.len() >= 3 && m.starts_with(w.as_str()) && w.len() <= m.len())).map(|i| i as u32 + 1)
-}
-
-#[derive(Clone, Debug, PartialEq)]
-enum Tok {
-    Num(String),
-    Word(String),
-    Punct(char),
 }
 
 fn tokens(s: &str) -> Vec<Tok> {
@@ -179,19 +179,21 @@ fn year_of(text: &str, value: u32) -> Option<i32> {
     Some(if text.len() <= 2 { if v < 30 { 2000 + v } else { 1900 + v } } else { v })
 }
 
-/// The time in a token list, removed from it: `h:mm`, `h:mm:ss`, each with an optional `a`, `am`, `p` or `pm`, or an hour and one of those
+/// The time in a token list, removed from it: `h:mm`, `h:mm:ss`, each with an optional `a`, `am`, `p` or `pm`, or an hour and one of those.
 /// `Err` for a time that is not one (a minute past 59).
 fn take_time(toks: &mut Vec<Tok>) -> Result<Option<Time>, ()> {
     let mut at = None;
-    for i in 0..toks.len() {
-        if num(&toks[i]).is_some() && matches!(toks.get(i + 1), Some(Tok::Punct(':'))) && toks.get(i + 2).and_then(num).is_some() {
+    let mut i = 0;
+    while let Some(tok) = toks.get(i) {
+        if num(tok).is_some() && matches!(toks.get(i + 1), Some(Tok::Punct(':'))) && toks.get(i + 2).and_then(num).is_some() {
             at = Some(i);
             break;
         }
-        if num(&toks[i]).is_some() && toks.get(i + 1).and_then(ampm).is_some() {
+        if num(tok).is_some() && toks.get(i + 1).and_then(ampm).is_some() {
             at = Some(i);
             break;
         }
+        i += 1;
     }
     let Some(i) = at else { return Ok(None) };
     let hour = toks.get(i).and_then(num).ok_or(())?;
@@ -255,29 +257,36 @@ fn parse_text(text: &str) -> Option<Parsed> {
             return None;
         }
         let n: Vec<u32> = numbers.iter().map(|x| x.parse().ok()).collect::<Option<_>>()?;
-        if numbers.len() == 3 {
-            if numbers[0].len() == 4 { (year_of(numbers[0], n[0]), n[1], n[2]) } else { (year_of(numbers[2], n[2]), n[0], n[1]) }
-        } else {
-            (None, n[0], n[1])
+        match (numbers.as_slice(), n.as_slice()) {
+            ([y, _, d], [ny, nm, nd]) => {
+                if y.len() == 4 {
+                    (year_of(y, *ny), *nm, *nd)
+                } else {
+                    (year_of(d, *nd), *ny, *nm)
+                }
+            }
+            ([_, _], [nm, nd]) => (None, *nm, *nd),
+            _ => return None,
         }
     } else {
         if words.len() != 1 || toks.iter().any(|t| matches!(t, Tok::Punct(':' | '/'))) {
             return None;
         }
-        let month = month_of(words[0])?;
+        let [word] = words.as_slice() else { return None };
+        let month = month_of(word)?;
         let n: Vec<u32> = numbers.iter().map(|x| x.parse().ok()).collect::<Option<_>>()?;
-        match n.as_slice() {
-            [] => return None,
-            [one] => {
-                if *one >= 32 || numbers[0].len() == 4 {
-                    (year_of(numbers[0], *one), month, 1)
+        match (numbers.as_slice(), n.as_slice()) {
+            ([], []) => return None,
+            ([num], [one]) => {
+                if *one >= 32 || num.len() == 4 {
+                    (year_of(num, *one), month, 1)
                 } else {
                     (None, month, *one)
                 }
             }
-            [first, second] => {
+            ([first_num, second_num], [first, second]) => {
                 let (day, year_text, year) =
-                    if *first <= 31 && numbers[0].len() <= 2 { (*first, numbers[1], *second) } else { (*second, numbers[0], *first) };
+                    if *first <= 31 && first_num.len() <= 2 { (*first, second_num, *second) } else { (*second, first_num, *first) };
                 (year_of(year_text, year), month, day)
             }
             _ => return None,
@@ -294,6 +303,8 @@ fn date_value(serial: f64) -> Value {
     Value::date(serial)
 }
 
+// Keep the month 1 to 12.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the month is 1 to 12")]
 fn date(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let year = match ev.arg_double(site, slots, 0).and_then(signed_long) {
         Ok(y) => y,
@@ -351,6 +362,8 @@ fn timevalue(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> V
 
 /// `TIME(hour, minute, second)`: the offsets added up as a fraction of a day, whole days gone. A negative argument is kept, and
 /// 65536 or more wraps.
+// Keeps total seconds below 2^53.
+#[expect(clippy::cast_precision_loss, reason = "total seconds stay below 2^53")]
 fn time(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let mut total = 0i64;
     for (i, unit) in [(0usize, 3600i64), (1, 60), (2, 1)] {
@@ -452,6 +465,8 @@ fn doclastprint(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, _: Slots<'_>) -> Value
 
 /// `CY(value [, cyID])`: the amount with a code, a number being an ID (`-1` and no argument the undefined currency) and a string a
 /// code with its case folded. An amount beyond a 64-bit count of ten-thousandths is `#VALUE!`.
+// Cuts the currency id with a saturating cast.
+#[expect(clippy::cast_possible_truncation, reason = "the currency id is cut with a saturating cast")]
 fn cy(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     let amount = match ev.arg_double(site, slots, 0) {
         Ok(q) => q.stored,
@@ -485,4 +500,3 @@ fn cy(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Value {
     };
     Value::Currency { amount, currency }
 }
-

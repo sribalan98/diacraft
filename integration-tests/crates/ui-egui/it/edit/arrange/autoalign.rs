@@ -4,7 +4,7 @@
 use diacraft_engine::draw::shape_corners;
 use serde_json::json;
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, move_to, press, run_command};
 
 /// The squares within a page 8.5 high: three in a row, the fourth under the third, and a loose one.
@@ -29,6 +29,7 @@ const FLOW: [P; 15] = [
     (4.6, 3.3),
     (4.3, 2.0),
 ];
+
 const FLOW_PAIRS: [(usize, usize); 15] =
     [(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11), (11, 12), (12, 13), (13, 14), (2, 7)];
 
@@ -66,7 +67,7 @@ fn diagram(w: &mut Window, spacing: f64, size: P, at: &[P], pairs: &[(usize, usi
     let ids: Vec<u32> = at
         .iter()
         .map(|&(x, y)| {
-            let id = crate::editing::legacy_drop(w, "rectangle", x, y);
+            let id = crate::edit::text::editing::legacy_drop(w, "rectangle", x, y);
             run_command(w, "shape.resize", json!({"id": id, "x": x - size.0 / 2.0, "y": y - size.1 / 2.0, "width": size.0, "height": size.1}));
             id
         })
@@ -172,7 +173,7 @@ fn both_are_greyed_in_a_drawing_with_no_shape() {
 #[test]
 #[ignore = "writes pictures of Auto Align to AUTO_ALIGN_SHOTS, for a person to look at"]
 fn a_look_at_auto_align() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("AUTO_ALIGN_SHOTS").expect("AUTO_ALIGN_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     let cases: [Case; 4] = [

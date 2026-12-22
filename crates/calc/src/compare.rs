@@ -1,34 +1,13 @@
-//! Comparing a result with the file: the one comparer of the oracle. Nothing else in the project decides that two values
-//! agree.
+//! Comparing a result with the file: the one comparer of the oracle. Nothing else in the project decides that two values agree.
 //!
-//! **`E` comes first.** A cell is compared by its error and then by its value: the error words must be the same (or both absent), and the
-//! values are compared only when the file saved a typed `V` and the result is not itself an error, since the saved `V` of a failing cell
-//! is the last good value. A cell that saved an `E` and no usable `V` (empty, absent, `Themed`, a date past
-//! the year 9999) is still compared by its `E`.
+//! **`E` comes first.** A cell is compared by its error and then by its value: the error words must be the same (or both absent), and the values are compared
+//! only when the file saved a typed `V` and the result is not itself an error, since the saved `V` of a failing cell is the last good value.
+//! A cell that saved an `E` and no usable `V` (empty, absent, `Themed`, a date past the year 9999) is still compared by its `E`.
 //!
-//! **What agrees.** Numbers within a relative [`ORACLE_TOLERANCE`] with a floor of 1 on the size ("Numbers
-//! agree when they differ by at most 1E-9 times the larger of 1 and their sizes"), or the geometry batch's own; infinity only with itself;
-//! a date within a second; **text exactly** (no trimming, no case folding: the census says exact); a colour by its channels, one step apart
-//! where `MSOTINT` made it, or through the colour table for a number, which is an index only when it is a whole number within the tolerance
-//! (1.75 is not index 1); a Boolean as the number it is. `ATAN2` gets the two allowances of and no cell else
-//! does.
-//!
-//! **By the curve (`_ELLIPSE_THETA` and `_ELLIPSE_ECC`).** The `C` and `D` of an `EllipticalArcTo` row are
-//! one fact written in two cells: the direction of an axis of the arc's ellipse and the ratio of that half-axis to the other. The rule that fills them
-//! (R3 of each function) agrees with 97% of saved `C` and 99.5% of saved `D` by raw value, and every miss names the same ellipse in other words: the
-//! other end of the axis (an angle and the same angle plus pi), the other axis with the reciprocal ratio, any angle for a circle, whichever angle
-//! rounding chose for an ellipse that is nearly one. So a raw match agrees, and so does a pair that names the same ellipse as the file's within the
-//! comparison's tolerance (`same_curve_as_saved`): the file's pair is the cell's saved value with its partner's in the row, the computed pair is the
-//! calculation's value with the other number of the pair that the rule gives along it. A pair that names another ellipse differs, a ratio held as its
-//! reciprocal included, and the rule is for these two functions in the `C` and `D` of `EllipticalArcTo` and `RelEllipticalArcTo`
-//! rows (the `D` reading the row's own `C`) and no other cell. A cell that agrees only through it is counted (`RecalcReport::agreed_by_curve`, and with
-//! the allowances in `agreed_by_allowance`), and the real-file salt does not call it a miss when the arc is a circle or the angles are whole half turns
-//! apart (`by_design`) and does when the agreement is any wider than that. A commit keeps a saved pair that names the computed pair's ellipse the
-//! same way (`names_the_saved_ellipse`).
-//!
-//! **What the allowances cost.** The relative size above 1, the geometry tolerance, the colour step and the `ATAN2` allowances each let a
-//! cell agree that an absolute 1E-9 would not. [`agrees_strictly`] asks the stricter question, and the report counts the cells that agree
-//! only through an allowance (`RecalcReport::agreed_by_allowance`) so that a score can be read both ways (the review's M8: scores err low).
+//! **What agrees** is `values_agree`'s, kind by kind: numbers within a relative [`ORACLE_TOLERANCE`], `ATAN2`'s two allowances
+//! And the `C` and `D` of an elliptical arc by the ellipse they name together (`same_curve_as_saved`).
+//! Each allowance lets a cell agree that an absolute 1E-9 would not: [`agrees_strictly`] asks the stricter question, and the report counts the cells that agree
+//! only through one (`RecalcReport::agreed_by_allowance`, `agreed_by_curve`), so that a score can be read both ways (scores err low).
 
 use std::sync::Arc;
 
@@ -36,19 +15,19 @@ use diacraft_doc::{CellAddr, CellName, Document, Formula, FormulaSlot};
 use diacraft_formula::Expr;
 use diacraft_units::Unit;
 
-use crate::cells::CellEval;
+use crate::eval::reading::cells::CellEval;
+use crate::eval::values::value::{Rgb, Value};
 use crate::eval::{CellAddress, Env, Evaluator};
-use crate::fn_ellipse::ecc;
+use crate::functions::ellipse::ecc;
 use crate::recalc::DifferenceKind;
 use crate::rules::{
     ATAN2_NO_LENGTH, ATAN2_PI_TOLERANCE, ATAN2_TURN_TOLERANCE, GEOMETRY_COMPARE_TOLERANCE, NON_FINITE_AGREES_ONLY_IF_EQUAL, ORACLE_TOLERANCE,
 };
-use crate::value::{Rgb, Value};
+
 /// The functions that give a direction from minus pi to pi, whose result at the half turn is either of the two ends: the file may hold one and the
 /// calculation the other, and they are one direction ("minus pi and plus pi
 /// count as one direction", 2 `ANGLEALONGPATH` cells and 3 `ANGLETOPAR` cells).
 const DIRECTION_FUNCTIONS: [&str; 3] = ["ANGLEALONGPATH", "ANGLETOLOC", "ANGLETOPAR"];
-
 
 /// How two values are compared: the tolerance of numbers, whether it is relative to their size, and how far a colour channel may be.
 #[derive(Clone, Copy)]
@@ -79,6 +58,8 @@ struct ArcCell {
     partner: &'static str,
     formula: Arc<Formula>,
     env: Env,
+}
+
 impl Comparison {
     /// The oracle's own: [`ORACLE_TOLERANCE`], relative, and no colour step.
     pub fn standard() -> Comparison {
@@ -156,8 +137,9 @@ pub(crate) fn agrees(doc: &Document, saved: &Value, computed: &Value) -> bool {
 }
 
 /// The palette index a saved number is, or `None` when it is not one. A number stands for a colour only as an exact index (within the
-/// comparison's tolerance of a whole number), never by being cut: a computed 1.75 is not index 1 and is not index 2 (the cut,
-/// `as i64`, made 0.75 agree with index 0 and 1.75 with index 1). A number a palette cannot have as an index (non-finite, or past 1E9) is none.
+/// comparison's tolerance of a whole number), never by being cut: a computed 1.75 is not index 1 and is not index 2 (a cut,
+/// `as i64`, would make 0.75 agree with index 0 and 1.75 with index 1). A number a palette cannot have as an index (non-finite, or past 1E9) is none.
+#[expect(clippy::cast_possible_truncation, reason = "a palette index is below 1e9 before rounding")]
 fn palette_index(x: f64, how: Comparison) -> Option<i64> {
     if !x.is_finite() || x.abs() >= 1.0e9 {
         return None;
@@ -172,7 +154,8 @@ fn channels_close(a: &Rgb, b: &Rgb, step: i32) -> bool {
     near(a.r, b.r) && near(a.g, b.g) && near(a.b, b.b)
 }
 
-/// Whether a computed value is the saved one, within the tolerance.
+/// Whether a computed value is the saved one, within the tolerance: numbers by [`close`], a date within a second, text exactly (no trimming, no case
+/// folding), a colour by its channels or through the colour table for a number ([`palette_index`]), and a Boolean as the number it is.
 pub(crate) fn values_agree(doc: Option<&Document>, computed: &Value, saved: &Value, how: Comparison) -> bool {
     match (computed, saved) {
         (Value::Number(a), Value::Number(b)) => {
@@ -187,7 +170,7 @@ pub(crate) fn values_agree(doc: Option<&Document>, computed: &Value, saved: &Val
         (Value::Bool(a), Value::Number(n)) | (Value::Number(n), Value::Bool(a)) => close(f64::from(u8::from(*a)), n.stored, how),
         (Value::Text(a), Value::Text(b)) => a == b,
         (Value::Text(t), Value::Number(n)) | (Value::Number(n), Value::Text(t)) => {
-            crate::strnum::parse_decimal(t).is_some_and(|x| close(x, n.stored, how))
+            crate::eval::values::strnum::parse_decimal(t).is_some_and(|x| close(x, n.stored, how))
         }
         (Value::Color(a), Value::Color(b)) => channels_close(a, b, how.colour_step),
         (Value::Color(c), Value::Number(n)) | (Value::Number(n), Value::Color(c)) => palette_index(n.stored, how)
@@ -329,8 +312,6 @@ fn by_design(computed: (f64, f64), saved: (f64, f64)) -> bool {
     let off = (computed.0 - saved.0).rem_euclid(std::f64::consts::PI);
     let half_turns = off <= tolerance || std::f64::consts::PI - off <= tolerance;
     half_turns && (computed.1 - saved.1).abs() <= tolerance * computed.1.abs().max(saved.1.abs()).max(1.0)
-}
-
 }
 
 /// The arc pair `at` is part of, if it is one: the names of the cell, the section and the call first (nothing is read for any other cell), then the

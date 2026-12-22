@@ -1,16 +1,20 @@
 //! The path work: the areas operands fill, laid together by `craft-pathops`, and what it refuses (SHAPEOPS-CAPS).
 //!
-//! Everything here takes and gives `kurbo::BezPath`s, in a frame the caller chose near the origin, and knows nothing of a document. The library's own limits hold
-//! (its `Limits` defaults, never raised, and its README's "Known limits"); each call is a `try_` form, so that a refusal reaches the person in words and does not
-//! come back as an empty result that looks like "nothing is left". A panic inside the library's sweep is caught inside it (not on the web, where the build aborts:
-//! the reading in [`super::operand`] keeps what goes in well inside its limits).
+//! Everything here takes and gives `kurbo::BezPath`s, in a frame the caller chose near the origin, and knows nothing of a document; the library works on craft-geom's
+//! `PathData`, which each call converts to and from. The library's own limits hold (its `Limits` defaults, never raised, and its README's "Known limits"); each call is
+//! a checked form, so that a refusal reaches the person in words and does not come back as an empty result that looks like "nothing is left". The reading in
+//! [`super::operand`] keeps what goes in well inside those limits.
 //!
 //! **Fill rules.** An operand's fill is the rings of its sections that take the fill together, filled by the odd-crossings rule, so each goes in with
 //! [`FillRule::EvenOdd`]. The library's contours come back counter-clockwise for an outer boundary and clockwise for a hole, which [`super::rows::clean`] checks.
 
-use craft_pathops::{FillRule, PathOpsError, PathfinderOp, Shape, try_pathfinder_with, try_unite_all_with};
+use craft_geom::{FillRule, PathData};
+use craft_pathops::{
+    Limits, MAX_CROSSINGS, MAX_SWEEP_WORK, PathOpsError, PathfinderOp, Shape, try_pathfinder_checked, try_split_at_crossings, try_unite_all_with,
+};
 use kurbo::{BezPath, ParamCurve, PathEl, PathSeg, Point, Rect, Shape as _, Vec2};
 
+use super::offset::SCALE;
 use super::runs::{Run, runs_of};
 use super::{MERGE, PRECISION};
 use crate::draw::Problem;
@@ -18,7 +22,7 @@ use crate::draw::Problem;
 /// The key a cutting line has in a Divide, which no operand has: the faces it covers (none, it fills nothing) would be keyed by it.
 const CUT: u64 = u64::MAX;
 
-/// What a refusal of the library is in words: the three the brief names, and any the library may add.
+/// What a refusal of the library is in words.
 pub(super) fn refusal(error: PathOpsError) -> Problem {
     let why = match error {
         PathOpsError::TooComplex => {
@@ -27,44 +31,53 @@ pub(super) fn refusal(error: PathOpsError) -> Problem {
         PathOpsError::Degenerate => "the shapes are too degenerate to combine (coordinates too large for the sweep, or a shape it cannot take)",
         PathOpsError::NonFinite => "a shape's geometry holds a number that is not finite",
         PathOpsError::OpenPath => "a path of the shapes could not be closed",
-        _ => "the path library refused the shapes",
     };
     Problem::failed(why)
 }
 
-fn eo(path: &BezPath) -> (&BezPath, FillRule) {
-    (path, FillRule::EvenOdd)
+/// The path library's limits for a call given `work` of its sweep, at most its own limit for one call: its defaults, with that work and the same share of its limit on the
+/// places where lines cross, which it counts before it sweeps, so that a call past its share of crossings is refused at once and not after it has swept up to its share.
+pub(in crate::draw) fn sweep_limits(work: u64) -> Limits {
+    let work = work.min(MAX_SWEEP_WORK);
+    let crossings = u128::from(MAX_CROSSINGS) * u128::from(work) / u128::from(MAX_SWEEP_WORK);
+    Limits::default().with_sweep_work(work).with_crossings(u64::try_from(crossings).unwrap_or(MAX_CROSSINGS).max(1))
+}
+
+/// A fill as the library takes it: the odd-crossings rule.
+fn filled(path: &BezPath, key: u64) -> Shape {
+    Shape::new(PathData::from_bezpath(path), FillRule::EvenOdd, key)
 }
 
 /// The shape that is the union of the fills: one path with a contour for each boundary, holes included.
 pub(super) fn union(fills: &[BezPath]) -> Result<BezPath, Problem> {
-    let inputs: Vec<(&BezPath, FillRule)> = fills.iter().map(eo).collect();
-    try_unite_all_with(&inputs, PRECISION).map_err(refusal)
+    let paths: Vec<PathData> = fills.iter().map(PathData::from_bezpath).collect();
+    let inputs: Vec<(&PathData, FillRule)> = paths.iter().map(|p| (p, FillRule::EvenOdd)).collect();
+    try_unite_all_with(&inputs, PRECISION).map(|united| united.to_bezpath()).map_err(refusal)
 }
 
 /// The area every one of the fills covers.
 pub(super) fn intersect(fills: &[BezPath]) -> Result<BezPath, Problem> {
-    let shapes: Vec<Shape> = fills.iter().map(|f| Shape::new(f.clone(), FillRule::EvenOdd, 0)).collect();
-    let made = try_pathfinder_with(PathfinderOp::Intersect, &shapes, PRECISION).map_err(refusal)?;
+    let shapes: Vec<Shape> = fills.iter().map(|f| filled(f, 0)).collect();
+    let made = try_pathfinder_checked(PathfinderOp::Intersect, &shapes, PRECISION).map_err(refusal)?;
     Ok(only_path(made))
 }
 
 /// `first` less the union of `others`. Everything else of `first` is what is left, holes included.
 pub(super) fn subtract(first: &BezPath, others: &[BezPath]) -> Result<BezPath, Problem> {
     // The keys name nothing here: the result has the back-most one, which is the first shape's.
-    let mut shapes = vec![Shape::new(first.clone(), FillRule::EvenOdd, 0)];
-    shapes.extend(others.iter().map(|f| Shape::new(f.clone(), FillRule::EvenOdd, 1)));
-    let made = try_pathfinder_with(PathfinderOp::MinusFront, &shapes, PRECISION).map_err(refusal)?;
+    let mut shapes = vec![filled(first, 0)];
+    shapes.extend(others.iter().map(|f| filled(f, 1)));
+    let made = try_pathfinder_checked(PathfinderOp::MinusFront, &shapes, PRECISION).map_err(refusal)?;
     Ok(only_path(made))
 }
 
 /// The faces of the fills laid together, cut by the cutting lines: each is one path, outer boundary and holes, in the order SHAPEOPS-ORDER gives: by the top
 /// of its box, highest first, then by its left side, leftmost first.
 pub(super) fn fragment(fills: &[BezPath], cuts: &[BezPath]) -> Result<Vec<BezPath>, Problem> {
-    let mut shapes: Vec<Shape> = fills.iter().enumerate().map(|(i, f)| Shape::new(f.clone(), FillRule::EvenOdd, i as u64)).collect();
-    shapes.extend(cuts.iter().flat_map(open_pieces).map(|piece| Shape::new(piece, FillRule::EvenOdd, CUT)));
-    let made = try_pathfinder_with(PathfinderOp::Divide, &shapes, PRECISION).map_err(refusal)?;
-    let faces: Vec<BezPath> = made.into_iter().filter(|s| s.key != CUT && !s.path.elements().is_empty()).map(|s| s.path).collect();
+    let mut shapes: Vec<Shape> = fills.iter().enumerate().map(|(i, f)| filled(f, i as u64)).collect();
+    shapes.extend(cuts.iter().flat_map(open_pieces).map(|piece| filled(&piece, CUT)));
+    let made = try_pathfinder_checked(PathfinderOp::Divide, &shapes, PRECISION).map_err(refusal)?;
+    let faces: Vec<BezPath> = made.into_iter().filter(|s| s.key != CUT && !s.path.is_empty()).map(|s| s.path.to_bezpath()).collect();
     Ok(in_order(faces))
 }
 
@@ -73,47 +86,61 @@ pub(super) fn fragment(fills: &[BezPath], cuts: &[BezPath]) -> Result<Vec<BezPat
 /// stretch that holds its start comes last). A path nothing cuts is its own single stretch, and a stretch that two paths run along is kept once, in the place of the
 /// earlier path.
 ///
-/// This is the library's Pathfinder **Outline**, not its `Trim`, which is the illustration app's operation (it removes what a shape in front hides of one behind). Outline
-/// cuts each path where three or more of its edges meet in the planar map of all of them (a crossing, the end of a path on another, a place a path meets itself), keeps each
-/// piece's own segments (a line stays a line, a curve is cut exactly where it is crossed), and gives a path nothing crosses as itself. Its refusals are the library's
-/// (`try_`): too many segments, too many places where they cross, a number that is not finite.
+/// This is the library's `try_split_at_crossings`, not its `Trim`, which is the illustration app's operation (it removes what a shape in front hides of one behind), nor
+/// its Pathfinder Outline, which closes an open path as the filled operations do, so that the places an open path crosses are lost. It cuts each path where three or
+/// more edges meet in the planar map of all of them, every edge whatever it fills (a crossing, the end of a path on another, a place a path meets itself), keeps each
+/// piece's own segments (a line stays a line, a curve is cut exactly where it is crossed), keeps an open path open, and gives a path nothing crosses as itself. Its
+/// refusals are the library's: too many segments, too many places where they cross, a number that is not finite; and no piece at all for paths that reach somewhere,
+/// which is the library finding no map it can sweep (coordinates too large for it), refused as too degenerate.
 ///
-/// **Two things are done for the library's sake.**
+/// **Every path goes in as one shape**, a subpath each. The library holds the windings of every shape it is given for each piece of the sweep that lies across it, which
+/// is about 90 bytes for the square of the number of *shapes* when they lie across one another's heights: 20,000 separate segments, given as 20,000 shapes, took 24 GB and
+/// were killed. One shape holding them costs what the paths do. Nothing here needs a shape's key, and which path a piece came from is told by where it is.
 ///
-/// * **Every path goes in as one shape**, a subpath each. The library holds the windings of every shape it is given for each piece of the sweep that lies across it, which
-///   is about 90 bytes for the square of the number of *shapes* when they lie across one another's heights: 20,000 separate segments, given as 20,000 shapes, took 24 GB and
-///   were killed. One shape holding them costs what the paths do (32,000 take a second). Nothing here needs a shape's key, and which path a piece came from is told by where
-///   it is.
-/// * **A marker path is added far from the drawing, and its piece taken out again.** A drawing of closed paths only is cut by the filled arrangement of its shapes, whose
-///   edges that cancel under a fill rule (the shared side of two squares) are no edges, so that the corners they meet at are no places where three edges meet; one open path
-///   makes the library cut by the planar map of all the paths, every edge of them whatever it fills, which is what Trim is. The marker is a vertical segment one reach of the
-///   drawing beyond its top right corner, which no path of the drawing can meet.
+/// **A closed path goes in closed** ([`push_run`]): the library cuts an open path at its two ends, so a closed path given open would be cut at its start as well.
+///
+/// **The cut is made at [`SCALE`] times the size**, as Offset's work is, at the precision scaled with it, and the pieces are scaled back. The library's sweep puts a
+/// crossing within its tolerance of where it is, a tolerance that is never under 1E-6 whatever the size, and cuts a path there only when the crossing lies within a ten
+/// millionth of the drawing's size of it: in a drawing a few inches across a crossing could lie too far from both paths to cut either. At a thousand times the size it
+/// lies a thousand times closer.
 pub(super) fn trim_pieces(runs: &[Run]) -> Result<Vec<Run>, Problem> {
     let mut all = BezPath::new();
     for run in runs {
-        for el in run.path().elements() {
-            all.push(*el);
-        }
+        push_run(&mut all, run, SCALE);
     }
     let rect = bounds([&all]).ok_or_else(|| Problem::failed("the shapes have no geometry to cut"))?;
-    let reach = rect.width().max(rect.height()).max(1.0);
-    let (from, to) = (Point::new(rect.x1 + reach, rect.y1 + reach), Point::new(rect.x1 + reach, rect.y1 + 2.0 * reach));
-    all.move_to(from);
-    all.line_to(to);
-    let made = try_pathfinder_with(PathfinderOp::Outline, &[Shape::new(all, FillRule::EvenOdd, 0)], PRECISION).map_err(refusal)?;
-    let is_marker = |piece: &Run| {
-        let (a, b) = (piece.start, piece.end());
-        (a.distance(from) <= MERGE && b.distance(to) <= MERGE) || (a.distance(to) <= MERGE && b.distance(from) <= MERGE)
-    };
-    Ok(made.iter().flat_map(|piece| runs_of(&piece.path)).filter(|piece| !is_marker(piece)).collect())
+    let made = try_split_at_crossings(&[filled(&all, 0)], PRECISION * SCALE).map_err(refusal)?;
+    if made.is_empty() && (rect.width() > 0.0 || rect.height() > 0.0) {
+        return Err(refusal(PathOpsError::Degenerate));
+    }
+    Ok(made.iter().flat_map(|piece| runs_of(&piece.path.to_bezpath())).map(|piece| piece.scaled(1.0 / SCALE)).collect())
+}
+
+/// `run` at `k` times its size added to `all` as a subpath: a closed run (its ends within the tolerance at its own size) with its last point put on its start and a
+/// close, so that the library takes it as a loop; an open run as it is.
+fn push_run(all: &mut BezPath, run: &Run, k: f64) {
+    let closed = run.closed();
+    let run = run.scaled(k);
+    let path = run.path();
+    let last = path.elements().len().saturating_sub(1);
+    for (i, el) in path.elements().iter().enumerate() {
+        all.push(match *el {
+            PathEl::LineTo(_) if closed && i == last => PathEl::LineTo(run.start),
+            PathEl::CurveTo(a, b, _) if closed && i == last => PathEl::CurveTo(a, b, run.start),
+            other => other,
+        });
+    }
+    if closed {
+        all.close_path();
+    }
 }
 
 /// The one path a pathfinder result holds, or an empty path for none.
 fn only_path(made: Vec<Shape>) -> BezPath {
     let mut all = BezPath::new();
     for shape in made {
-        for el in shape.path.elements() {
-            all.push(*el);
+        for sub in &shape.path.subpaths {
+            sub.to_bezpath_into(&mut all);
         }
     }
     all
@@ -121,6 +148,7 @@ fn only_path(made: Vec<Shape>) -> BezPath {
 
 /// The faces by the top of their boxes, highest first, then by their left sides, leftmost first. The sides are compared to a hundred-millionth, as whole
 /// numbers, so that the order is a total one (a comparison with a tolerance is not, and a sort given one may panic) and two edges a rounding apart tie.
+#[expect(clippy::cast_possible_truncation, reason = "the coordinate is rounded and saturates at i64's range")]
 fn in_order(mut faces: Vec<BezPath>) -> Vec<BezPath> {
     fn key(path: &BezPath) -> (std::cmp::Reverse<i64>, i64) {
         let rect = path.bounding_box();
@@ -263,7 +291,5 @@ pub(super) fn bounds<'a>(paths: impl IntoIterator<Item = &'a BezPath>) -> Option
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/shapeops/ops/tests.rs"]
+mod tests;

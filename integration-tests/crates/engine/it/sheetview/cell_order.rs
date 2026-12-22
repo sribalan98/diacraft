@@ -10,8 +10,8 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{DIR, MasterSpec, PageSpec, VsdxBuilder, cell, cell_f, shape, shape_with};
 use serde_json::json;
 
-use crate::native_common::{Dir, opened, pinned};
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
 
 /// The cells a new sheet or a new cell of these goes in first, in this order.
 const FIRST_TEN: [&str; 10] = ["PinX", "PinY", "Width", "Height", "LocPinX", "LocPinY", "Angle", "FlipX", "FlipY", "ResizeMode"];
@@ -49,6 +49,7 @@ const PAGES_PART: &str = "pages/pages.xml";
 /// The order of a new row of the `Property` section, as most rows of a file hold it.
 const PROPERTY_ORDER: [&str; 11] =
     ["Value", "Prompt", "Label", "Format", "SortKey", "Type", "Invisible", "Verify", "DataLinked", "LangID", "Calendar"];
+
 // ------------------------------------------------------------------------------------------------------------------------ the written bytes
 
 /// The bytes of the part `name`, a path below the drawing's own folder, of the package `bytes`.
@@ -267,7 +268,6 @@ fn a_new_cell_goes_among_the_ten_or_after_the_cells_the_sheet_holds() {
     run(&mut p, "sheet.set_cells", writes);
     assert_eq!(cells(&shape_el(&saved(&mut p, &patched_dir, "patched.vsdx"), PAGE_PART, 1)), want, "patched into the file");
 }
-
 
 #[test]
 fn a_new_shape_data_row_takes_the_order_of_its_section() {

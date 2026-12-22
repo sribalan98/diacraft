@@ -1,42 +1,21 @@
-//! What a sheet window needs to know about the sections of a sheet, as data and small functions: which display group a cell directly under a
-//! sheet belongs to, the order the sections are shown in, what each section allows (rows, insert, delete), the number a reference gives a row
-//! and the spelling of a section in a reference.
+//! What a sheet window needs to know about a sheet's sections, as data and small functions: the display group of a cell directly under a sheet, the
+//! order of the sections, what each allows (rows, insert, delete), the number a reference gives a row and a section's spelling in a reference.
 //!
-//! [`DISPLAY_ORDER`] holds the sections of the index: the same sections, each with the index's element and kind,
-//! and each lists the index's cells, named as the catalogue names them (the `N` of a file, else the label; a tab stop's number left off). A test
-//! reads the index and fails when the table and the index disagree (`catalogue_spec.rs`), as it does for the catalogue itself.
+//! [`DISPLAY_ORDER`] holds the sections, each with the index's element, kind and cells, named as the catalogue names
+//! them (the `N` of a file, else the label; a tab stop's number left off); a test fails when the table and the index disagree (`catalogue_spec.rs`).
+//! Its order is the window's, one for every kind of sheet (`docs/commands/sheet.md`, "Which sections show, in which order").
 //!
-//! **The order of the sections is the window's, not the index's** (settled by the window's spec). It is one fixed order for
-//! every kind of sheet, because the orders the spec publishes agree wherever they overlap, so a single total order satisfies all of them and no
-//! per-kind order is needed:
-//!
-//! - the heads of the three sheets that have their own groups come first: Document Properties, Style Properties (a project rule: first)
-//!   and the page's Page Properties, Page Layout and Ruler & Grid. A sheet holds the head of its own kind only, so these never meet;
-//! - then a shape's order from R2: 1-D Endpoints above Shape Transform, then the sections of rows User-defined Cells, Shape Data, Hyperlinks,
-//!   Connection Points, Actions, Controls, each Geometry section and Scratch, then Protection, Miscellaneous, Group Properties, Line Format, Fill
-//!   Format, Text Fields, Character, Paragraph, Tabs, Annotation, Text Block Format, Text Transform, Layer Membership, Events, Foreign Image Info,
-//!   Image Properties, Glue Info, Alignment, Shape Layout and Action Tag (the 2010 window's Smart tags);
-//! - a page's Layers and Print Properties follow Scratch (the sections of rows, then Layers, then Print Properties, which comes before Theme
-//!   Properties); the sections of rows keep the order on a page too (a project rule where no image shows both);
-//! - the sections added in 2013 close the shape's list: R2 places Bevel Properties, 3-D Rotation Properties, the two gradients' stops, Theme
-//!   Properties and Quick Style, and R3 (a project rule where no image places them) puts Gradient Properties and Additional Effect Properties
-//!   before them and Change Shape Behavior after them;
-//! - last, a section a file defines itself (MasterSelectors, and by name any other, which a window lists after this table) and Reviewer, which is
-//!   the document's and comes last.
-//!
-//! **The cells of a section follow R12 where it names them** (how a window lays the section out: Shape Transform's Width, Height and Angle first,
-//! Geometry's five own cells above its columns X, Y, A to E, the column titles of the sections of rows) and the index's order for the rest.
-//!
-//! **Design calls.** What a section allows (what may be added and deleted) is a design call of the sheet window where the window's
-//! spec does not say (R14 settles what a shape inserts), so a reader of the window must not take every rule for the reference application's. The
-//! rules live here and nowhere else, so an answer is an edit of this table.
-//!
-//! **Never a panic.** Every function answers `None` or an empty rule for a name it does not know, and the number functions use checked
-//! arithmetic.
+//! **Design calls.** What a section allows is a design call of the sheet window where the window's spec does not say (R14 settles what
+//! a shape inserts), so a reader must not take every rule for the reference application's. The rules live here and nowhere else, so an answer is an
+//! edit of this table. Every function answers `None` or an empty rule for a name it does not know, and the number functions use checked arithmetic.
+
+mod section_rules;
+mod sheet_kind;
+
+pub use section_rules::SectionRules;
+pub use sheet_kind::SheetKind;
 
 use std::sync::OnceLock;
-
-use crate::sheet_ref::SheetRef;
 
 /// The most rows of a gradient the application reads (the index: "rows past the tenth are ignored").
 const MAX_GRADIENT_STOPS: u32 = 10;
@@ -61,8 +40,23 @@ const STOPS: SectionRules = SectionRules { rows_addable: true, insertable: false
 const SHAPE_BLOCK: SectionRules =
     SectionRules { rows_addable: false, insertable: true, deletable: true, kinds: &[SheetKind::Shape], row_limit: None };
 
-/// The index's sections in the window's order (of the window's spec, one order for every kind of sheet; see the module
-/// documentation), with what each section allows and its cells in the window's order and the index's after.
+/// The index's sections in the window's order, with what each section allows, and its cells in the window's order where R12 names them
+/// (Shape Transform's Width, Height and Angle first, Geometry's five own cells above its columns X, Y, A to E, the column titles of the sections of
+/// rows) and the index's order after.
+///
+/// **The order is the window's, not the index's**. It is one order for every
+/// kind of sheet: the orders the spec publishes agree wherever they overlap, so one total order satisfies all of them.
+///
+/// - First the heads of the three sheets with groups of their own: Document Properties, Style Properties (a project rule: first) and the
+///   page's Page Properties, Page Layout and Ruler & Grid. A sheet holds the head of its own kind only, so these never meet.
+/// - Then a shape's order from R2: 1-D Endpoints above Shape Transform, the sections of rows (User-defined Cells to Scratch, each Geometry section
+///   among them), and the groups from Protection to Action Tag (the 2010 window's Smart tags).
+/// - A page's Layers and Print Properties follow Scratch (Print Properties comes before Theme Properties); the sections of rows keep the order
+///   on a page too (a project rule where no image shows both).
+/// - The sections added in 2013 close the shape's list as R2 places them, with Gradient Properties and Additional Effect Properties before them and
+///   Change Shape Behavior after them (a project rule where no image places them).
+/// - Last, a section a file defines itself (MasterSelectors, and by name any other, which a window lists after this table), and Reviewer, the
+///   document's.
 pub static DISPLAY_ORDER: &[DisplaySection] = &[
     DisplaySection {
         label: "Document Properties",
@@ -702,8 +696,6 @@ pub enum SectionKind {
     Rows,
 }
 
-/// so [`SectionRules::insertable`] and [`SectionRules::deletable`] are equal in every section today; they are two fields so that a ruling can
-/// split them.
 /// One section of the index's Sections table.
 #[derive(Debug)]
 pub struct DisplaySection {
@@ -795,4 +787,5 @@ pub fn next_row_number(taken: &[u32]) -> Option<u32> {
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/doc/src/catalogue/display/kani_proofs.rs"]
 mod kani_proofs;

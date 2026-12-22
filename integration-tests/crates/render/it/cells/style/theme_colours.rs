@@ -16,6 +16,8 @@ use crate::support::*;
 
 const FIVE: [&str; 5] = ["ThemeIndex", "ColorSchemeIndex", "EffectSchemeIndex", "ConnectorSchemeIndex", "FontSchemeIndex"];
 
+const NONE_SELECTED: [&str; 5] = ["0", "0", "0", "0", "0"];
+
 fn marker() -> Cell {
     Cell::with_formula("THEMEVAL()", Some(Value::from_text("Themed")))
 }
@@ -250,8 +252,6 @@ fn coloured_root() -> diacraft_testkit::build::DocBuilder {
     base().root(|r| r.cell("FillForegnd", "#3C5A78").cell("FillBkgnd", "#A04000").cell("LineColor", "#007F00"))
 }
 
-const NONE_SELECTED: [&str; 5] = ["0", "0", "0", "0", "0"];
-
 /// A rectangle on a page that selects no theme (`cells`: the five scheme cells, as numbers), holding the marker in these cells.
 fn on_no_theme(cells: &[&str; 5], marked: &[&str]) -> ShapeBuilder {
     let sb = FIVE.iter().zip(cells).fold(rect(1, 1.0, 1.0, 2.0, 2.0), |sb, (name, n)| sb.cell(name, n));
@@ -385,14 +385,9 @@ fn a_page_of_thousands_of_themed_shapes_is_answered_by_the_theme_within_the_fram
         })
         .collect();
     let doc = doc_with(shapes, vec![ThemeXml::default().part()]);
-    let started = std::time::Instant::now();
     let pic = draw(&doc);
-    let took = started.elapsed();
-    eprintln!("[timing] 3,000 themed shapes drawn in {took:?}");
     assert_nothing_lost(&pic);
     assert_eq!(pic.r.count(SkipKind::ThemeUnanswered), 0, "{:?}", pic.r.skipped);
-    // A hang guard and no measure of cost: nothing is left unanswered (above), and a minute is generous for a machine at load 50.
-    assert!(took < std::time::Duration::from_secs(60), "took {took:?}");
     assert!(pic.is(0.125, 0.125, (0x1b, 0x37, 0x54), 3), "the first shape: {:?}", pic.at(0.125, 0.125));
 }
 

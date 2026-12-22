@@ -1,3 +1,7 @@
+use super::*;
+use crate::write::markup::scan::Scopes;
+use crate::write::{LenUnit, elements};
+use std::collections::HashMap;
 
 /// The definition of a style `source` that is the whole of the part, its name between the quotes at `name_value`.
 fn definition(source: &str) -> StyleDef {
@@ -112,12 +116,14 @@ fn what_an_edit_puts_is_no_longer_said_to_be_gone_and_what_it_does_not_put_still
         ],
         ..crate::ext::payload::Tier2::default()
     };
+    let mut d = elements::own::Tier2Delta::default();
     d.cells.insert(CellName::new("A"), Cell::constant(Value::from_text("1")));
     d.sections.push(std::sync::Arc::new(Section::new("User", None)));
     add_edit(&mut t1, &d);
     assert_eq!(t1.gone, [Gone::Cell("B".to_owned()), Gone::Section(SectionKey::new("Property", None)), Gone::Name]);
     assert!(t1.cells.contains_key("A") && t1.sections.iter().any(|s| s.name.as_str() == "User"));
     // What it takes out is carried as gone, and is no longer carried.
+    let mut d = elements::own::Tier2Delta::default();
     d.removed_cells.push("A".to_owned());
     d.removed_sections.push(SectionKey::new("User", None));
     add_edit(&mut t1, &d);
@@ -211,6 +217,7 @@ fn a_style_is_an_orphan_once_when_something_named_it_and_nothing_does() {
     book.mark_removed(0);
     assert!(book.orphans().is_empty(), "a style taken out is not taken out again");
 }
+
 /// A shape of a master that holds a text of its own with nothing in it carries that text, because the markup says no text and a shape with a master reads none as its
 /// master's; a shape with no master, and a text with something in it, are as they were.
 #[test]

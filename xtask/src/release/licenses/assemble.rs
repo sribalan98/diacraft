@@ -1,6 +1,19 @@
 //! Turning what cargo says (which crates each program is built from, on each platform) and what is on disk (each crate's licence files) into the entries and
 //! texts of the notices, and into the list of problems the check fails on. No command is run here, so the tests can feed it a made-up registry.
 
+mod allowed;
+mod builder;
+mod inputs;
+mod kept;
+
+pub use allowed::Allowed;
+pub use builder::STANDARD;
+pub use inputs::Inputs;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+
+use builder::Builder;
+
 /// One package of the lock, as `cargo metadata` describes it.
 #[derive(Debug, Clone)]
 pub struct Package {
@@ -144,3 +157,4 @@ fn used_in(pkg: &Package, builds: &[Build]) -> Vec<(String, Vec<usize>)> {
         }
     }
     programs
+}

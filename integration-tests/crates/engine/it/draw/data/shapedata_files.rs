@@ -6,7 +6,7 @@ use serde_json::{Value as Json, json};
 
 use diacraft_engine::Session;
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 /// Opens the file `path` in a session of its own.
@@ -60,7 +60,7 @@ fn define_all(s: &mut Session, id: u32, page: u32) {
 /// A drawing of two shapes, the first with the fields.
 fn made() -> Session {
     let mut s = blank_session();
-    let a = run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 2.0, "y": 3.0}))["id"].as_u64().unwrap() as u32;
+    let a = u32::try_from(run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 2.0, "y": 3.0}))["id"].as_u64().unwrap()).unwrap();
     run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 6.0, "y": 3.0}));
     define_all(&mut s, a, 1);
     s
@@ -88,7 +88,7 @@ fn fields_come_back_from_a_new_drawing_saved_in_each_format() {
         assert_eq!(got, want, "{ext}: the fields, their values, formats, prompts, order and flags");
         // The second shape has none.
         assert_eq!(fields_at(&mut back, 1), json!([]), "{ext}");
-        // What a field shows is the value through its format, after the reopen as before.
+        // What a field shows is the value through its format, after the reopen.
         let page = first_page(&back);
         let first_id = ids(&back)[0];
         let shown: Vec<String> = run(&mut back, "shapedata.list", json!({"id": first_id, "page": page}))["fields"]

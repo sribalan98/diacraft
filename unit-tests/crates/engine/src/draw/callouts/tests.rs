@@ -55,6 +55,7 @@ fn tie_cell(shape: &mut Shape, formula: &str) {
 
 fn doc_of(shapes: Vec<Shape>) -> Document {
     let mut doc = Document::new_blank();
+    crate::draw::page_mut(&mut doc, 1).unwrap().shapes = diacraft_doc::ShapeList::from_vec(shapes.into_iter().map(Arc::new).collect());
     doc
 }
 
@@ -113,6 +114,9 @@ fn moving_2000_shapes_that_each_have_a_callout_looks_up_no_shape_for_the_callout
     let cost = |tied: bool| {
         let mut doc = pairs(n, tied);
         diacraft_doc::work::reset();
+        crate::tally::draw::reset();
+        assert_eq!(crate::draw::move_shapes(&mut doc, 1, &ids, 1.0, 0.0).unwrap(), ids.len(), "the callouts are not counted among the shapes moved");
+        (diacraft_doc::work::finds_visited(), crate::tally::draw::nodes_walked(), doc)
     };
     let (plain_finds, plain_walked, _) = cost(false);
     let (finds, walked, doc) = cost(true);
@@ -159,6 +163,9 @@ fn copying_a_callout_whose_formula_names_8000_shapes_that_are_not_copied_is_one_
     tie_cell(&mut shape, &format!("SUM(DEPENDSON(3,{}),DEPENDSON(6,{}))", targets.join(","), targets.join(",")));
     let copied: HashMap<u32, u32> = [(1, 1)].into_iter().collect();
     assert_eq!(Ties::of_shape(&shape).expect("the formula parses").targets(CALLOUTS).len(), n as usize);
+    crate::tally::draw::reset();
+    let cut = cut_uncopied(1, &shape.sheet, &copied).unwrap();
+    let scanned = crate::tally::draw::marks_scanned();
     assert!(scanned <= 8 * n as usize, "{scanned} marks looked at for {} in the formula", 2 * n);
     let ties = Ties::of_shape(&Shape { sheet: cut, ..Shape::new(1) }).unwrap();
     assert!(ties.targets(CALLOUTS).is_empty() && ties.targets(TARGET).is_empty(), "no shape that is not copied is named by the copy");
@@ -170,9 +177,11 @@ fn a_callout_for_each_of_3000_shapes_finds_the_shapes_with_one_walk_of_the_page_
     let mut doc = doc_of((1..=n).map(|id| boxed(id, f64::from(id % 50), f64::from(id / 50))).collect());
     let ids: Vec<u32> = (1..=n).collect();
     diacraft_doc::work::reset();
+    crate::tally::draw::reset();
     let added = add_callouts(&mut doc, 1, &crate::stencil::CALLOUT_STYLES[2], &ids, None, "Text", 0).unwrap();
     assert_eq!(added.len(), n as usize);
     assert_eq!(diacraft_doc::work::finds_visited(), 0, "no shape is looked for from the top of the page");
+    assert!(crate::tally::draw::nodes_walked() <= 2 * n as usize, "one walk of the page for the targets");
     let target = doc.shape(&doc.find_shape(Owner::Page(1), 7).unwrap()).unwrap();
     assert_eq!(Ties::of_shape(target).unwrap().targets(CALLOUTS), [n + 7]);
 }
@@ -212,6 +221,9 @@ fn deleting_4000_callouts_a_file_ties_to_one_shape_that_stays_is_one_pass_over_i
     }
     let mut doc = doc_of(shapes);
     let ids: Vec<u32> = (2..=n + 1).collect();
+    crate::tally::draw::reset();
+    crate::draw::delete_shapes(&mut doc, 1, &ids).unwrap();
+    let scanned = crate::tally::draw::marks_scanned();
     assert!(scanned <= 8 * n as usize, "{scanned} marks looked at to take {n} callouts out of one shape's ties");
     assert!(doc.find_shape(Owner::Page(1), 1).is_some());
     let target = doc.shape(&doc.find_shape(Owner::Page(1), 1).unwrap()).unwrap();
@@ -255,6 +267,9 @@ fn a_container_that_moves_takes_its_members_and_what_is_tied_to_them_each_once_w
     shapes.extend([callout4, callout5, inner, seven, callout8]);
     let mut doc = doc_of(shapes);
     let at = doc.find_shape(Owner::Page(1), 1).unwrap();
+    crate::tally::draw::reset();
+    let walked = followers(&doc, 1, &[(1, at, (1.0, 0.0))]).unwrap();
+    let reads = crate::tally::draw::ties_read();
     let mut ids: Vec<u32> = walked.iter().map(|(id, _, _)| *id).collect();
     ids.sort_unstable();
     assert_eq!(ids, [2, 3, 4, 5, 6, 7, 8], "the members, the callouts of the members and the callouts of those, the container inside too");
@@ -289,11 +304,15 @@ fn containers_a_thousand_deep_move_with_two_walks_of_the_page_and_a_container_th
     }
     let mut doc = doc_of(shapes);
     diacraft_doc::work::reset();
+    crate::tally::draw::reset();
+    assert_eq!(crate::draw::move_shapes(&mut doc, 1, &[1], 1.0, 0.0).unwrap(), 1);
+    let walked = crate::tally::draw::nodes_walked();
     assert!(walked <= 4 * n as usize, "one walk for the first round and one index for the rest, not one for each of {n} levels: {walked}");
     assert!(diacraft_doc::work::finds_visited() <= 2, "the shape named is looked for, the rest are not: {}", diacraft_doc::work::finds_visited());
     assert!((1..=n).all(|id| (pin_x(&doc, id) - (f64::from(id % 50) + 1.0)).abs() < 1e-9), "every level went the distance once");
     // A formula with anything else in it is not read as a container's list: its members stay.
     let mut odd = doc_of(vec![boxed(1, 0.0, 0.0), boxed(2, 1.0, 0.0)]);
+    tie_cell(crate::draw::page_mut(&mut odd, 1).unwrap().shapes.get_mut(0).map(Arc::make_mut).unwrap(), "IF(1,DEPENDSON(1,Sheet.2!SheetRef()),0)");
     crate::draw::move_shapes(&mut odd, 1, &[1], 1.0, 0.0).unwrap();
     assert!((pin_x(&odd, 2) - 1.0).abs() < 1e-9, "no member of a formula that is not a list of ties");
 }
@@ -314,6 +333,7 @@ fn many_containers_that_hold_the_same_shapes_name_each_once_in_the_walk() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "MAX_FOLLOWING is the engine's cap of 20,000 shapes, below u32")]
 fn more_than_the_most_that_follow_an_edit_are_refused_in_words_with_nothing_moved() {
     let n = MAX_FOLLOWING as u32 + 1;
     let members: Vec<u32> = (2..=n + 1).collect();
@@ -348,10 +368,15 @@ fn a_loop_of_containers_put_in_by_hand_moves_each_once_with_each_shapes_ties_rea
         .collect();
     let mut doc = doc_of(shapes);
     let at = doc.find_shape(Owner::Page(1), 1).unwrap();
+    crate::tally::draw::reset();
+    crate::tally::draw::reset();
+    let walked = followers(&doc, 1, &[(1, at, (1.0, 0.0))]).unwrap();
+    let reads = crate::tally::draw::ties_read();
     let mut ids: Vec<u32> = walked.iter().map(|(id, _, _)| *id).collect();
     ids.sort_unstable();
     assert_eq!(ids, (2..=n).collect::<Vec<u32>>(), "every other container of the loop, each once");
     assert!(reads <= walked.len() + 1, "the ties of each shape are read once: {reads} reads for {} shapes", walked.len() + 1);
+    let nodes = crate::tally::draw::nodes_walked();
     assert!(nodes <= 4 * n as usize, "one walk for the first round and one index for the rest: {nodes}");
     crate::draw::move_shapes(&mut doc, 1, &[1], 1.0, 0.0).unwrap();
     assert!((1..=n).all(|id| (pin_x(&doc, id) - (f64::from(id % 50) + 1.0)).abs() < 1e-9), "each went the distance once");

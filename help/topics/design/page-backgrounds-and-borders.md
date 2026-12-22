@@ -33,6 +33,7 @@ A program or a script can add the paper to the page on view, or take it off, wit
 - Choose the same design again to draw it afresh, which undoes your changes to its shapes.
 - Choose the blank tile at the top of the gallery to remove that design.
 - A change for one page, a design or its title, leaves other pages that use the same background page as they are.
+- When a shape that the change would remove or rewrite is on a locked layer, nothing changes, and a message names the shape and its layer. A design group on a locked layer also keeps its title and the colour of its ground.
 
 ## Colour the background
 
@@ -42,7 +43,9 @@ Every background design stands on a ground: plain paper, a pale tint, or a gradi
 2. On the Design tab, open [Backgrounds](ctl:BackgroundsGallery), then point at [Background Color](ctl:BackgroundColor) at the foot of the menu.
 3. Choose a colour, or choose More Colors... to type one.
 
-A plain ground takes the colour. A gradient ground takes it as its first colour and keeps its second. The other shapes of the design keep their colours. A theme colour changes when the theme of the background page changes, for example when you give a theme to all pages; a standard or typed colour stays. Use Default gives the design its own colour back, and so does choosing a design again.
+A plain ground takes the colour. A gradient ground takes it as its first colour and keeps its second. The other shapes of the design keep their colours.
+
+A theme colour changes when the theme of the background page changes, for example when you give a theme to all pages; a standard or typed colour stays. Use Default gives the design its own colour back, and so does choosing a design again.
 
 [Background Color](ctl:BackgroundColor) is greyed while the page shows no background design. It is also greyed when the design lies over a background page of your own, because the design then has no ground. Each choice is one step that [Cmd+Z](key:Cmd+Z) takes back. If another page uses the same background page, that page keeps its colour.
 
@@ -88,6 +91,6 @@ To show the background behind a page, show that page, open Page Setup on Page Pr
 - An `.odg` save refuses a new background page that holds comments, and it writes nothing. Delete the comments, or save the drawing as a DiaCraft drawing or as `.vsdx`.
 - A background page of an `.odg` drawing that you opened cannot be renamed in that file. Use Save As to save the drawing as a DiaCraft drawing.
 
-## Not available yet
+## Limits
 
 A new page does not take the latest design by itself.

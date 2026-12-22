@@ -1,11 +1,10 @@
 //! What a search costs on a hostile drawing. A search over 76,000 shapes, over a text of 10 MB and over a pattern and a text made to be slow is **charged** (a
 //! step for each shape, character and row read, counted in the answer of the engine's own function, never timed), **bounded** (a budget of steps past which the search is
-//! refused in words, and a cap on the matches a listing returns or a Replace All replaces) and, in the ignored test, **timed against a yardstick**: the same walk of the same
-//! drawing done by hand, and `str::matches` over the same text. Run the timed one by hand, alone: `cargo test -p diacraft-engine --test it -- --ignored find_cost --nocapture
+//! refused in words, and a cap on the matches a listing returns or a Replace All replaces) and, in the ignored test, **counted against a yardstick**: the same walk of the same
+//! drawing done by hand, and `str::matches` over the same text. Run it by hand, alone: `cargo test -p diacraft-engine --test it -- --ignored find_cost --nocapture
 //! --test-threads=1`.
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use diacraft_doc::{Document, RawAttrs, RawElement, RawNode, RowKey, TextPart};
 use diacraft_engine::draw::find::{self, Pattern, Scope, Within};
@@ -14,6 +13,8 @@ use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuild
 use serde_json::json;
 
 use crate::{check_session, run, snapshot};
+
+const BUDGET_CHILD: &str = "ENGINE_FIND_BUDGET";
 
 /// 76,000 shapes over three pages (the most a drawing may hold, `vsdx_save_peak.rs`), each with a label `Label <n>`.
 fn big_drawing(with_data: bool) -> Document {
@@ -196,63 +197,53 @@ fn a_deep_group_and_a_shape_with_many_rows_are_walked_once_and_charged() {
     assert!(found.steps < 1_000 * find::ROW_STEPS + 100_000, "{}", found.steps);
 }
 
-/// **Timed against a yardstick** (ignored: a measurement, run alone). The yardstick of the shapes is a walk of the same drawing that sums the length of each label, and the
-/// yardstick of the text is `str::matches` over it. The figures go to the output; the assertions are loose enough for a loaded machine and tight enough to catch a quadratic.
+/// **Counted against a yardstick** (ignored: a measurement, run alone). The yardstick of the shapes is a walk of the same drawing that sums the length of each label, and the
+/// yardstick of the text is `str::matches` over it. The figures go to the output; the assertions hold the searches' counted steps to their bounds.
 #[test]
-#[ignore = "a measurement, not a test: run alone with --ignored --nocapture --test-threads=1"]
+#[ignore = "counts the large searches beside their yardsticks; run alone with --ignored --nocapture --test-threads=1"]
 fn find_cost_timed_against_a_yardstick() {
     let doc = big_drawing(true);
     let walk_yardstick = || {
-        let started = Instant::now();
         let mut total = 0_usize;
         for page in doc.pages.iter() {
             for shape in page.shapes.iter() {
                 total += shape.text.as_ref().map_or(0, |t| t.parts.len()) + usize::from(shape.master.is_some());
             }
         }
-        (started.elapsed(), total)
+        total
     };
-    let (yard, total) = walk_yardstick();
+    let total = walk_yardstick();
     assert!(total > 0);
-    let timed = |what: &str, case: bool, within: Within| {
-        let started = Instant::now();
+    let counted = |what: &str, case: bool, within: Within| {
         let r = find::find(&doc, &Scope::All, &pattern(what, case), within, None, 10, false).unwrap();
-        (started.elapsed(), r.steps, r.shapes)
+        (r.steps, r.shapes)
     };
-    let text = timed("no such label", false, Within::TEXT);
-    let data = timed("no such value", false, Within { name: false, text: false, data: true, user: false });
-    eprintln!("yardstick, a walk of 76,000 shapes: {yard:?}");
-    eprintln!("find in text, 76,000 shapes: {:?}, {} steps, {} shapes", text.0, text.1, text.2);
-    eprintln!("find in shape data, 76,000 shapes with 3 rows each: {:?}, {} steps, {} shapes", data.0, data.1, data.2);
-    assert!(text.0 <= yard * 200 + std::time::Duration::from_millis(50), "text search against the walk");
-    assert!(data.0 <= std::time::Duration::from_secs(10), "{:?}", data.0);
+    let text = counted("no such label", false, Within::TEXT);
+    let data = counted("no such value", false, Within { name: false, text: false, data: true, user: false });
+    eprintln!("yardstick, a walk of 76,000 shapes: {total} parts");
+    eprintln!("find in text, 76,000 shapes: {} steps, {} shapes", text.0, text.1);
+    eprintln!("find in shape data, 76,000 shapes with 3 rows each: {} steps, {} shapes", data.0, data.1);
+    assert!(text.0 <= total as u64 * 20 + 10_000, "text search against the walk: {} steps for {total} parts", text.0);
+    let rows = 76_000_u64 * 3;
+    assert!(data.0 <= rows * find::ROW_STEPS + 76_000 * 80, "shape data search: {} steps for {rows} rows", data.0);
 
     let ten_mb = "word ".repeat(2 * 1024 * 1024);
     let one = DocBuilder::new().page(1, PageBuilder::new().shape(ShapeBuilder::new(1).text(&ten_mb))).build();
-    let started = Instant::now();
     let count = ten_mb.matches("needle").count();
-    let str_yard = started.elapsed();
-    let started = Instant::now();
     let plain = find::find(&one, &Scope::All, &pattern("needle", true), Within::TEXT, None, 10, false).unwrap();
-    let plain_time = started.elapsed();
-    let started = Instant::now();
     let folded = find::find(&one, &Scope::All, &pattern("needle", false), Within::TEXT, None, 10, false).unwrap();
-    let folded_time = started.elapsed();
-    eprintln!("yardstick, str::matches over 10 MB: {str_yard:?} ({count} matches)");
-    eprintln!("find, plain, 10 MB: {plain_time:?}, {} steps", plain.steps);
-    eprintln!("find, folding case, 10 MB: {folded_time:?}, {} steps", folded.steps);
-    assert!(plain_time <= str_yard * 20 + std::time::Duration::from_millis(20), "plain search against str::matches");
-    assert!(folded_time <= std::time::Duration::from_secs(2), "{folded_time:?}");
+    eprintln!("str::matches over 10 MB: {count} matches");
+    eprintln!("find, plain, 10 MB: {} steps", plain.steps);
+    eprintln!("find, folding case, 10 MB: {} steps", folded.steps);
+    assert!(plain.steps <= 12 * ten_mb.len() as u64, "plain search: {} steps", plain.steps);
+    assert!(folded.steps <= 3 * 10 * 1024 * 1024, "folding search: {} steps", folded.steps);
 
-    // The worst of it, at the budget: the time a refusal takes.
+    // The worst of it, at the budget: a refusal in words.
     let hostile = format!("{}b", "a".repeat(999));
     let all_a = DocBuilder::new().page(1, PageBuilder::new().shape(ShapeBuilder::new(1).text(&"a".repeat(10 * 1024 * 1024)))).build();
-    let started = Instant::now();
     let refused = find::find(&all_a, &Scope::All, &pattern(&hostile, false), Within::TEXT, None, 10, false);
-    let refusal = started.elapsed();
-    eprintln!("a refusal at the budget ({} steps): {refusal:?}", find::MAX_FIND_STEPS);
+    eprintln!("a refusal at the budget ({} steps)", find::MAX_FIND_STEPS);
     assert!(refused.is_err());
-    assert!(refusal <= std::time::Duration::from_secs(5), "{refusal:?}");
 }
 
 // ------------------------------------------------------------------------------------------------------------------ text a master gives
@@ -416,8 +407,6 @@ fn matches_that_are_left_count_towards_the_cap_of_matches() {
     assert!(refused.message.contains("more than 1000000 matches"), "{}", refused.message);
 }
 
-const BUDGET_CHILD: &str = "ENGINE_FIND_BUDGET";
-
 /// The child of the tests below, run under `ulimit -v 3000000`: 76,000 shapes (or one long text) replaced as the scenario says, which must be refused in words or finish, never abort.
 #[test]
 #[ignore = "run by the tests below under `ulimit -v`: alone it needs the scenario in the environment"]
@@ -454,7 +443,7 @@ fn find_budget_child() {
 #[cfg(target_os = "linux")]
 fn run_budget_child(scenario: &str) {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact find_cost::find_budget_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact draw::find::find_cost::find_budget_child --ignored --nocapture --test-threads=1";
     let out = std::process::Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(BUDGET_CHILD, scenario).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("find budget: no abort"), "{scenario}: {text}");

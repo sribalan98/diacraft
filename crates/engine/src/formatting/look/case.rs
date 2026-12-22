@@ -1,3 +1,4 @@
+//! How the letters of a run are shown: the four items of Change Case.
 
 /// The `Style` bit of small capitals.
 pub(crate) const SMALL_CAPS_BIT: u32 = 8;
@@ -42,6 +43,7 @@ impl Case {
     }
 
     /// The case a run shows, from its `Case` cell and its `Style` bits: a capital case wins over small capitals, which draw no smaller capital under it.
+    #[expect(clippy::cast_possible_truncation, reason = "a case cell is rounded to a whole number")]
     pub fn from_cells(case: f64, style: u32) -> Case {
         match case.round() as i64 {
             1 => Case::AllCaps,
@@ -51,3 +53,7 @@ impl Case {
         }
     }
 }
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/formatting/look/case/kani_proofs.rs"]
+mod kani_proofs;

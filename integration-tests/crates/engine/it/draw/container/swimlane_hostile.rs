@@ -6,9 +6,9 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellAddr, RowKey, Shape, Value};
 use serde_json::json;
 
-use crate::container::boxed;
-use crate::edit::{doc, num};
-use crate::shapeops::{error_of, rect, session_with};
+use crate::draw::container::container::boxed;
+use crate::draw::shapeops::shapeops::{error_of, rect, session_with};
+use crate::draw::shapes::edit::{doc, num};
 use crate::{check_session, run, snapshot};
 
 /// The most members of a list that are laid out (`draw::container::MAX_LIST_MEMBERS`, spelled out so that the test is its own yardstick).
@@ -47,6 +47,7 @@ fn part(id: u32, at: (f64, f64, f64, f64), calls: &[(u32, Vec<u32>)], kind: &str
 }
 
 /// A frame (1) that holds a list (2) of `n` thin lanes (3 up), one under the next.
+#[expect(clippy::cast_precision_loss, reason = "the test's lanes number at most 10,000, exact in f64")]
 fn many_lanes(n: u32) -> Vec<Shape> {
     let lanes: Vec<u32> = (3..3 + n).collect();
     let height = f64::from(n) * 0.01;
@@ -127,6 +128,7 @@ fn a_list_that_holds_a_lane_that_holds_the_list_is_moved_each_shape_once_and_lai
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the ten thousand phases are indexed below ten thousand, exact in f64")]
 fn a_list_of_ten_thousand_phases_is_refused_in_words_when_a_separator_is_added() {
     let phases: Vec<u32> = (4..4 + 10_000).collect();
     let mut shapes = vec![

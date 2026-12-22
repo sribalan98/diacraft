@@ -1,3 +1,14 @@
+//! `[autocorrect]`: the options of AutoCorrect and AutoFormat As You Type, all on at first (the owner, O3).
+
+use serde::{Deserialize, Serialize};
+
+/// The most entries of each AutoCorrect exception list.
+pub const MAX_EXCEPTIONS: usize = 1_000;
+
+/// The most characters of an exception (typed text of at most 64 characters).
+pub const MAX_EXCEPTION_CHARS: usize = 64;
+
+/// `[autocorrect]`: the options of AutoCorrect and AutoFormat As You Type, all on at first (the owner, O3).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AutoCorrectPrefs {
@@ -24,6 +35,7 @@ pub struct AutoCorrectExceptions {
 }
 
 impl AutoCorrectPrefs {
+    pub(super) fn bring_into_range(&mut self) -> Vec<String> {
         let mut notes = Vec::new();
         for (list, name) in [(&mut self.exceptions.initial_caps, "initial caps"), (&mut self.exceptions.first_letter, "first letter")] {
             let before = list.len();
@@ -64,4 +76,3 @@ impl Default for AutoCorrectPrefs {
         }
     }
 }
-

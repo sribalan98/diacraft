@@ -9,10 +9,11 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Row, Section, Shape, TextPart, Value};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::{Drawing, meta_with, row_cell, text};
-use crate::model_text::{chars, doc_with, row, section};
-use crate::write_core::{Open, open, open_bytes, part, real, shape_mut};
-use crate::write_runs::{id_of, set_parts, set_row, shape, the_shape};
+use crate::support::drawing::{Drawing, meta_with, row_cell, text};
+use crate::write::model::text_model::model_text::{chars, doc_with, row, section};
+use crate::write::plan::write_core::{Open, open, open_bytes, part, real, shape_mut};
+use crate::write::text::write_runs::{id_of, set_parts, set_row, shape, the_shape};
+
 const LATIN: &str = r#"fo:language="en" fo:country="US""#;
 const ASIAN: &str = r#"style:language-asian="ja" style:country-asian="JP""#;
 const COMPLEX: &str = r#"style:language-complex="ar" style:country-complex="EG""#;
@@ -22,6 +23,7 @@ const NIHONGO: &str = "\u{65E5}\u{672C}\u{8A9E}";
 /// U+0639: an Arabic letter, of the complex script type.
 const AIN: &str = "\u{0639}";
 
+const T1_AS_READ: &str = r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:language="de" fo:country="CH" style:language-asian="ja" style:country-asian="JP" style:language-complex="hi" style:country-complex="IN"/></style:style>"#;
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ helpers
 
@@ -158,7 +160,7 @@ fn the_languages_of_a_paragraph_style_and_of_the_default_style_are_read() {
     let o = open(&Drawing::a4().common(defaults).page(&labelled("Hola")));
     let root = o.doc.styles.iter().find(|s| s.id == 0).expect("the root style");
     let cell = diacraft_doc::CellAddr::in_row("Character", None, diacraft_doc::RowKey::Ix(0), "LangID");
-    assert_eq!(text(crate::drawing::cell_at(&root.sheet, &cell)), "es-ES", "the root's language is the default style's");
+    assert_eq!(text(crate::support::drawing::cell_at(&root.sheet, &cell)), "es-ES", "the root's language is the default style's");
     assert_eq!(langs(the_shape(&o.doc)), [("Hola".to_owned(), None)], "the run inherits it: no cell of its own");
 }
 
@@ -218,8 +220,6 @@ fn two_runs() -> Drawing {
     let t2 = r#"<style:style style:name="T2" style:family="text"><style:text-properties fo:font-weight="bold"/></style:style>"#;
     Drawing::a4().auto(&t1).auto(t2).page(&labelled(&format!("{}{}", span("T1", "Hallo"), span("T2", "x"))))
 }
-
-const T1_AS_READ: &str = r#"<style:style style:name="T1" style:family="text"><style:text-properties fo:language="de" fo:country="CH" style:language-asian="ja" style:country-asian="JP" style:language-complex="hi" style:country-complex="IN"/></style:style>"#;
 
 /// An unedited run's attributes are as read, when another run of the shape is edited.
 #[test]
@@ -354,7 +354,7 @@ fn a_right_to_left_paragraph_is_aligned_by_start_and_end() {
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ the model writer
 
 fn with_language(tag: &str, doc_lang_id: bool, core: bool) -> Document {
-    let mut doc = crate::model_write::blank(1);
+    let mut doc = crate::write::model::document::model_write::blank(1);
     if core {
         Arc::make_mut(&mut doc.props).language = Some(Arc::from(tag));
     }
@@ -390,7 +390,7 @@ fn a_new_drawing_writes_its_language_in_dc_language_and_on_the_default_graphic_s
     let written = write_with(&doc, None, &WriteOptions::default()).unwrap_or_else(|e| panic!("{e}"));
     assert!(meta_of(&written.bytes).contains("<dc:language>de-DE</dc:language>"), "{}", meta_of(&written.bytes));
     // A drawing in no language writes none, as before: its default graphic style (the root's text defaults; before, none was made) holds no language.
-    let written = write_with(&crate::model_write::blank(1), None, &WriteOptions::default()).unwrap();
+    let written = write_with(&crate::write::model::document::model_write::blank(1), None, &WriteOptions::default()).unwrap();
     assert!(!meta_of(&written.bytes).contains("dc:language") && !part(&written.bytes, "styles.xml").contains("fo:language"));
 }
 
@@ -455,7 +455,7 @@ fn the_model_writer_writes_a_run_s_language_into_its_triplet() {
 fn no_proofing_rides_in_diacraft_s_data_and_is_read_back() {
     let no_proofing = |shape: &Shape| shape.sheet.cell("NoProofing").and_then(|c| c.value.as_ref()).and_then(Value::number);
     // From nothing.
-    let mut doc = crate::model_write::blank(1);
+    let mut doc = crate::write::model::document::model_write::blank(1);
     {
         let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
         let shape = Arc::make_mut(page.shapes.get_mut(0).unwrap());

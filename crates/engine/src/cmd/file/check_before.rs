@@ -1,4 +1,4 @@
-//! `file.check_compatibility` (plan PL8): what a save would carry and lose, answered **with no file written and nothing in the session changed**.
+//! `file.check_compatibility`: what a save would carry and lose, answered **with no file written and nothing in the session changed**.
 //!
 //! A save is two halves (`Made` in `cmd/file.rs`): the file made in memory (the target judged, the writer run, the file read back and compared, `carried` and `checked` made of what was read back),
 //! and the file committed (the disk write through the crash-safe replacement, then the session told the drawing is saved). This command is the first half alone, so that **what it answers is what
@@ -12,10 +12,11 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use super::{flag, make_save};
+use super::make_save;
 use crate::Result;
 use crate::Session;
 use crate::across::Options;
+use crate::cmd::params::optional_bool;
 use crate::cmd::{CommandSpec, has_document, required_text};
 use crate::error::{bad, failed};
 
@@ -25,10 +26,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         "Check Compatibility",
         ["File", "Info"],
         None,
-        "path: where the drawing would be written, as file.save_as takes it (its extension says which kind of file it is), or left out to mean the drawing's own file, as file.save saves it; \
-         drop_macros: true to leave the macro project out of the file, as file.save_as takes it (false when left out, and only with a path); \
-         drop_objects: true to leave the embedded objects of the other format out of the file, as file.save_as takes it (false when left out, and only with a path); \
-         force: true to ask as a save with force would, which writes over the drawing's own file even if something else has changed it on the disk since the drawing was opened or last saved (false when left out)",
+        "path: where the drawing would be written, as file.save_as takes it (its extension says which kind of file it is). Left out, it means the drawing's own file, as file.save saves \
+         it; drop_macros: true to leave the macro project out of the file, as file.save_as takes it. It is false when left out, and given only with a path; drop_objects: true to leave \
+         the embedded objects of the other format out of the file, as file.save_as takes it. It is false when left out, and given only with a path; force: true to ask as a save with \
+         force would. Such a save writes over the drawing's own file even if something else has changed it on the disk after the drawing was opened or last saved (false when left out)",
         has_document,
         check_compatibility
     )]
@@ -46,8 +47,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
 /// * `bytes` is the size of the file the save would write.
 fn check_compatibility(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "file.check_compatibility";
-    let force = flag(p, "force", ID)?;
-    let (drop_macros, drop_objects) = (flag(p, "drop_macros", ID)?, flag(p, "drop_objects", ID)?);
+    let force = optional_bool(p, "force", ID)?.unwrap_or(false);
+    let (drop_macros, drop_objects) = (optional_bool(p, "drop_macros", ID)?.unwrap_or(false), optional_bool(p, "drop_objects", ID)?.unwrap_or(false));
     let (path, by_extension, options) = match p.get("path") {
         None | Some(Value::Null) => {
             // As `file.save`: the drawing's own file, in its own format, and a Save has no choice of what to leave out.

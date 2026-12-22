@@ -1,3 +1,7 @@
+//! One paragraph format as the layout reads it.
+
+use crate::formats::Sanitizer;
+use crate::model::ParaFormat;
 
 /// How the alignment cell reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

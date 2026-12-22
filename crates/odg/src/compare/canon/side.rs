@@ -1,7 +1,25 @@
+//! One side's manifest rows (each full path, and the media type it states, `None` for none) and the names of its entries and the folders they stand under.
+
+use super::Scopes;
+use crate::ns::MANIFEST;
+use diacraft_container::canon::Entry;
+use diacraft_container::xml::{El, Node};
+use std::collections::{HashMap, HashSet};
+
+/// One side's manifest rows (each full path, and the media type it states, `None` for none) and the names of its entries and the folders they stand under.
+pub(super) struct Side<'e> {
+    pub(super) rows: HashMap<String, Option<String>>,
+    pub(super) names: HashSet<&'e str>,
+    folders: HashSet<&'e str>,
+}
+
+impl<'e> Side<'e> {
+    pub(super) fn of(root: &El, entries: &[Entry<'e>]) -> Side<'e> {
         Side { rows: rows_of(root), names: entries.iter().map(|e| e.name).collect(), folders: folders_of(entries) }
     }
 
     /// The paths of the rows of this side that name nothing ([`derived_rows`]), given the other side.
+    pub(super) fn derived(&self, other: &Side<'_>) -> HashSet<String> {
         let plain = |path: &str, media: &Option<String>| {
             path.ends_with('/')
                 && self.folders.contains(path)
@@ -53,4 +71,3 @@ fn folders_of<'p>(entries: &[Entry<'p>]) -> HashSet<&'p str> {
     }
     folders
 }
-

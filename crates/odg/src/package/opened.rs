@@ -1,3 +1,11 @@
+//! A package opened for a save to splice an edit into it: the archive, with nothing inflated but the manifest and `mimetype`, and what the package says of itself.
+
+use super::Manifest;
+use crate::package::ALWAYS_READ;
+use crate::package::MANIFEST_PATH;
+use crate::package::MIMETYPE_PATH;
+use diacraft_container::zip::Archive;
+
 /// A package opened for a save to splice an edit into it: the archive, with nothing inflated but the manifest and `mimetype`, and what the
 /// package says of itself. The writer inflates the parts it changes and copies every other entry as it is.
 pub(crate) struct Opened<'a> {
@@ -25,4 +33,3 @@ impl Opened<'_> {
             .fold(0, |sum, e| sum.saturating_add(e.size))
     }
 }
-

@@ -1,6 +1,7 @@
 use super::*;
 
 /// The turns, mirrors and boxes a shape of the file can have, with the sizes the checks use.
+pub(super) fn places() -> Vec<(Place, (f64, f64))> {
     let mut out = Vec::new();
     for degrees in [0.0_f64, 30.0, 45.0, 90.0, 135.0, 180.0, 270.0, -60.0, 359.0] {
         for flip in [(false, false), (true, false), (false, true), (true, true)] {

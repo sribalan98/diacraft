@@ -1,3 +1,5 @@
+//! What an employee file would make before it is imported: the employees, the pages, and the managers that are missing or unreachable.
+
 pub struct Preview {
     pub employees: usize,
     pub pages: usize,
@@ -10,4 +12,3 @@ impl Preview {
         self.missing != 0 || self.unreachable != 0
     }
 }
-

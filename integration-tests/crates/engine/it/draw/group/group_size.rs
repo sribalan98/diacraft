@@ -10,13 +10,14 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape};
-use crate::group_geometry::{PAGE, assert_same_picture, cells_dump, four, group, local_dump, render, shape_of};
-use crate::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, open, with_stencil};
+use crate::draw::group::group_geometry::{PAGE, assert_same_picture, cells_dump, four, group, local_dump, render, shape_of};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, LOOK, box_cells, open, with_stencil};
 use crate::{check_session, run};
 
 /// The four cells, by name, and the cell of the group each follows.
 pub(crate) const FOLLOWS: [(&str, &str); 4] = [("Width", "Width"), ("Height", "Height"), ("PinX", "Width"), ("PinY", "Height")];
+
 /// A cell a shape holds itself, directly under it.
 pub(crate) fn own(d: &Document, id: u32, name: &str) -> Option<Cell> {
     shape_of(d, id).sheet.cells.get(&CellName::new(name)).cloned()
@@ -24,9 +25,8 @@ pub(crate) fn own(d: &Document, id: u32, name: &str) -> Option<Cell> {
 
 /// What a cell is now by inheritance: its number.
 pub(crate) fn number(d: &Document, id: u32, name: &str) -> f64 {
-    crate::edit::num(d, id, name)
+    crate::draw::shapes::edit::num(d, id, name)
 }
-
 
 /// The factor of a formula `Sheet.<group>!<cell>*<factor>`, when it is one.
 pub(crate) fn factor(formula: &str, group: u32, cell: &str) -> Option<f64> {
@@ -457,6 +457,7 @@ fn steps_of_grouping(n: u32) -> (u64, u64, u64) {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's counted steps and rows are below 2^53, exact in f64")]
 fn grouping_a_thousand_instances_costs_in_proportion_to_the_instances_and_commits_once() {
     let (small_commits, small, small_rows) = steps_of_grouping(250);
     let (large_commits, large, large_rows) = steps_of_grouping(1_000);
@@ -481,7 +482,7 @@ fn grouping_four_thousand_instances_the_most_one_command_names_is_done() {
 
 #[test]
 fn groups_inside_groups_sixty_deep_tie_each_instance_to_its_own_group_and_stay_valid() {
-    // Each step groups the group so far with a new instance. (The work of a level does not grow with the depth: a unit test of `draw/nested.rs` counts it.)
+    // Each step groups the group so far with a new instance. (The work of a level does not grow with the depth: a unit test of `draw/group/nested.rs` counts it.)
     let mut s = four();
     let mut inner = group(&mut s, &[1, 2]);
     for depth in 0..60 {
@@ -525,10 +526,10 @@ fn a_file_that_holds_these_cells_is_untouched_by_an_unrelated_edit_and_reads_bac
     // Saved, read back, saved again: the same.
     let path = dir.path("out.vsdx");
     // Every Save As writes its time: the two saves compared below read one pinned clock.
-    s.pin_clock(Some(crate::native_common::PINNED));
+    s.pin_clock(Some(crate::support::native_common::PINNED));
     run(&mut s, "file.save_as", json!({"path": path}));
     let mut t = Session::isolated();
-    t.pin_clock(Some(crate::native_common::PINNED));
+    t.pin_clock(Some(crate::support::native_common::PINNED));
     run(&mut t, "file.open", json!({"path": path}));
     for (k, id) in [21, 22].into_iter().enumerate() {
         assert_eq!(cells_dump(doc(&t), id), was[k], "member {id} as saved");

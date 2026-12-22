@@ -45,7 +45,7 @@ An inside line that would vanish, because the distance is more than half the sha
 
 1. Choose Fit Curve. The **Fit Curve** dialog opens.
 2. Type the **Tolerance**: how far the new path may be from the old one, in the units of the page. A larger tolerance gives fewer pieces.
-3. Tick **Periodic splines** to let a closed path be smooth where it closes, **Circular arcs** to draw what is round as arcs, and **Break at abrupt changes** to keep sharp corners.
+3. Tick **Periodic splines** to let a closed path be smooth where it closes. Tick **Circular arcs** to draw what is round as arcs, and **Break at abrupt changes** to keep sharp corners.
 4. Choose **OK**.
 
 A tolerance of 0 changes nothing. Fit Curve is on the Draw tab only.

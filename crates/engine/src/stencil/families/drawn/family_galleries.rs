@@ -1,26 +1,21 @@
-//! **The data graphic legend's parts** (0.2.6): a hidden stencil of six masters, series 750, from which a legend of the
-//! data graphics is built: an outer list, a field container and an inner list (the structures), and the colour-by-value, icon and text items (the entries). None is offered in More Shapes or the
-//! Shapes window; each drops by its id. The masters are DiaCraft's own drawings of the words of the spec (M18): nothing is traced.
+//! The data graphic legend's parts: the hidden stencil [`STENCIL`] (`data-legend`, series 750) of six
+//! masters from which Insert Legend builds a legend (`draw/data_graphic/legend.rs`): an outer list, a field container and an inner list, and the
+//! colour-by-value, icon and text items. No listing offers them, and each drops by its id. The masters are DiaCraft's own drawings of the spec's
+//! words (M18).
 //!
-//! * (the lead's decision on the spec's Q1). The spec names the stencil `legend`, which the Legend Shapes of Business already use, so this stencil is [`STENCIL`] (`data-legend`), and
-//!   its masters `data-legend.outer-list` and so on. The id is written once, in the macro [`legend_id`]: a ruling that renames it is one change.
-//! * S-R4, M4, M9, M12. Each part carries the structure cells the tester read (`User.msvStructureType`, the categories it requires, excludes and names, the list's direction
-//!   and spacing, the container's margin), its role (`User.msvDGLegendShapeType`) and its locks. The outer list and the field container are groups of a body and a heading that shows the
-//!   legend's text (`User.msvDGLegendText`, a field); the inner list is one shape; an entry is a group of its mark (a swatch, an icon or none) and its label.
-//! * S-R7, in `draw/container`. The outer list takes only a part of the category `LegendContainer` (a field container), so an ordinary shape dropped on it does
-//!   not join it, and Add to Underlying Container naming it is refused; a field container and an inner list take an ordinary shape when the call names them.
-//! * S-R3. Every part has the metric and the US size the tester read, each a variant of its own.
-//! * **The legend built of them** (`draw/data_graphic/legend.rs`): Insert Legend drops the parts by their ids and lays the lists out once, when the legend is made. **Not built** (each
-//!   spec field that is `not seen`): the reference's own entries, which the census has not read yet, and the layout of a list of anything but lanes after an edit (a list's members lie where they are put).
+//! The id is written once, in the macro [`legend_id`]. Each part carries the structure cells, role and locks the tester read
+//! and a metric and a US size, each a variant. The outer list takes only a part of the category `LegendContainer`,
+//! so an ordinary shape dropped on it does not join it; a field container and an inner list take one the call names (S-R7).
+//! Not built: the reference's own entries, and the layout of a list after an edit.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, CellName, Row, RowKey, Rows, Section, Shape, ShapeType, Sheet, Text, TextPart, Value};
 
-use super::family::{Alias, Family};
-use super::family_general::figure::{self, Facts, Kind, Member, Path, Pen};
-use super::meta::{Catalog, Points, Size, Sizes, UserRow, UserValue, mm};
-use super::{MASTER_SHAPE_ID, MasterSpec, More, Outline, StencilSpec, Units, number_text, tree};
+use crate::stencil::family::{Alias, Family};
+use crate::stencil::family_general::figure::{self, Facts, Kind, Member, Path, Pen};
+use crate::stencil::meta::{Catalog, Points, Size, Sizes, UserRow, UserValue, mm};
+use crate::stencil::{MASTER_SHAPE_ID, MasterSpec, More, Outline, StencilSpec, Units, number_text, tree};
 
 /// The id of the stencil, written once.
 macro_rules! legend_id {
@@ -56,7 +51,7 @@ macro_rules! container_rows {
 /// The stencil's id.
 pub(crate) const STENCIL: &str = legend_id!();
 
-/// The series of the stencil: the first of the band 750 to 759 (`` brief).
+/// The series of the stencil: the first of the band 750 to 759.
 const SERIES: u16 = 750;
 
 /// A master the stencil does not show: a part a command builds.
@@ -106,6 +101,7 @@ const OUTER_OWN: [UserRow; 8] = [
     text("msvDGLegendShapeType", "OuterList"),
     text("msvDGLegendText", ""),
 ];
+
 static OUTER_ROWS: [UserRow; 21] = join(container_rows!("0", "1", "LegendContainer"), OUTER_OWN);
 
 const FIELD_OWN: [UserRow; 5] = [
@@ -115,6 +111,7 @@ const FIELD_OWN: [UserRow; 5] = [
     text("msvDGLegendShapeType", "Container"),
     text("msvDGLegendText", ""),
 ];
+
 // The margin is 0.1875 in (M12).
 static FIELD_ROWS: [UserRow; 18] = join(container_rows!("0.1875", "2", ""), FIELD_OWN);
 
@@ -143,6 +140,7 @@ static CBV_ROWS: [UserRow; 5] = [
     text("msvDGLegendShapeType", "CBVItem"),
     value("Size", "0.196850394"),
 ];
+
 static ICON_ROWS: [UserRow; 6] = [
     text("msvShapeCategories", "NonCFF"),
     text("msvDGLegendText", ""),
@@ -151,6 +149,7 @@ static ICON_ROWS: [UserRow; 6] = [
     value("msvDGLegendIconWidth", "0.196850394"),
     value("msvDGLegendIconHeight", "0.196850394"),
 ];
+
 static TEXT_ROWS: [UserRow; 4] =
     [text("msvShapeCategories", "NonCFF"), text("msvDGLegendText", ""), value("msvNoSubprocess", "1"), text("msvDGLegendShapeType", "TextItem")];
 
@@ -188,7 +187,7 @@ static FACTS: [Facts; 6] = [
     facts(5, Kind::Group(1), &["LockGroup"], "legend text entry"),
 ];
 
-pub(super) static FAMILY: Family = Family {
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &STENCIL_NAMES,
     master_names: &NAMES,
@@ -200,12 +199,6 @@ pub(super) static FAMILY: Family = Family {
     ..Family::EMPTY
 };
 
-/// The ids of the six parts, in order.
-#[cfg(test)]
-pub(super) fn own_ids() -> impl Iterator<Item = &'static str> {
-    PARTS.iter().map(|part| part.0)
-}
-
 /// The share of an entry's width its mark takes, and where its label starts (M6: the label's block is 0.706 of the box from 0.294).
 const MARK_SHARE: f64 = 0.294;
 /// The share of a structure's height its heading takes (M4: 0.295 in of 1 in).
@@ -214,6 +207,7 @@ const HEADING_SHARE: f64 = 0.295;
 /// One part: id, name, the reference's name (the import key), its place in the reference, the metric size in millimetres, the US size in inches.
 type Part = (&'static str, &'static str, &'static str, u16, (f64, f64), (f64, f64));
 
+#[expect(clippy::cast_possible_truncation, reason = "PARTS holds six parts, so a place in it fits u16")]
 const fn master(place: usize) -> MasterSpec {
     let (id, name, _, _, size, _) = PARTS[place];
     MasterSpec {
@@ -265,6 +259,7 @@ const fn catalog(place: usize, user: &'static [UserRow]) -> Catalog {
 }
 
 /// What the spec records of each part for the pen: its kind, sizes and locks (M4, M5, M9).
+#[expect(clippy::cast_possible_truncation, reason = "PARTS holds six parts, so a place in it fits u16")]
 const fn facts(place: usize, kind: Kind, locks: &'static [&'static str], search: &'static str) -> Facts {
     let (id, name, imported, reference_place, metric_mm, us) = PARTS[place];
     Facts {
@@ -446,4 +441,9 @@ fn finish(spec: &MasterSpec, _units: Units, shape: &mut Shape) {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/family_galleries/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/family_galleries/fixtures.rs"]
+pub(in crate::stencil) mod fixtures;

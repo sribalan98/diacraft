@@ -1,3 +1,7 @@
+//! A table read from a data source: its headings, its rows of cells, and how many formulas had no saved result.
+
+use crate::{Cell, Error};
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Table {
     /// One for each column. Read with headings, none is empty and no two are equal ignoring case.
@@ -19,4 +23,3 @@ impl Table {
         Ok(index)
     }
 }
-

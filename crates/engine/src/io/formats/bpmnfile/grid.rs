@@ -1,6 +1,10 @@
 //! Where everything on a page stands before a layout moves it: where the file says, or, for a page without positions, each process in an area of its own, a pool's steps in columns by how far
 //! they are along and in rows by their lane.
 
+mod pool_frame;
+
+pub(super) use pool_frame::PoolFrame;
+
 use diacraft_bpmn::model::{Area, Frame, Kind, Node, Page, Place, Point, Pool};
 
 use super::arrange::along_activity;
@@ -31,16 +35,6 @@ const LETTER: f64 = 0.06;
 /// The size of a shape whose master is not there, which no build lacks.
 const PLAIN_SIZE: (f64, f64) = (1.0, 0.75);
 
-pub(super) struct PoolFrame {
-    pub(super) frame: Frame,
-    pub(super) strip: f64,
-    pub(super) lanes: Vec<f64>,
-    pub(super) is_vertical: bool,
-}
-
-impl PoolFrame {
-    /// The box of the lane at `lane`.
-    pub(super) fn lane(&self, lane: usize) -> Option<Frame> {
 /// Where everything on a page stands, in the order of the page's lists.
 #[derive(Debug, Default)]
 pub(super) struct Frames {
@@ -114,6 +108,7 @@ fn placed(node: &Node) -> Frame {
     }
 }
 
+#[expect(clippy::cast_precision_loss, reason = "a pool holds at most MAX_LANES lanes, exact in f64")]
 fn placed_pool(pool: &Pool) -> PoolFrame {
     let frame = match pool.place {
         Place::At(frame) => frame,
@@ -135,6 +130,7 @@ fn is_named_below(kind: &Kind) -> bool {
 }
 
 /// The room a shape takes in a column: its own size, and that of the name under it.
+#[expect(clippy::cast_precision_loss, reason = "a BPMN label holds at most MAX_TEXT_CHARS characters, exact in f64")]
 fn room(node: &Node, size: (f64, f64)) -> (f64, f64) {
     let text = node.label.text.trim();
     if text.is_empty() || !is_named_below(&node.kind) {
@@ -238,6 +234,12 @@ fn stand_in_pool(page: &Page, area: &Area, columns: &Columns, (pool, length, top
 }
 
 /// Puts the shapes of `area`, which has no pool, in a grid read as a page is, in the order of the file, its upper left corner at (0, `top`). → the bottom of the area.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "an area holds at most MAX_NODES shapes, exact in f64, and its grid's column count fits usize"
+)]
 fn stand_in_grid(area: &Area, top: f64, made: &mut Frames) -> f64 {
     let mut all: Vec<usize> = area.steps.iter().map(|step| step.node).chain(area.loose.iter().copied()).collect();
     all.sort_unstable();
@@ -257,4 +259,5 @@ fn stand_in_grid(area: &Area, top: f64, made: &mut Frames) -> f64 {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/bpmnfile/grid/tests.rs"]
 mod tests;

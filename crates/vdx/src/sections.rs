@@ -137,4 +137,5 @@ pub(crate) fn geometry_row_cell(name: &str) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/vdx/src/sections/tests.rs"]
 mod tests;

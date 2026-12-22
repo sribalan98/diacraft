@@ -1,9 +1,30 @@
+//! Cells that hold a formula and no saved value, read as the picture draws them, for the readers that edit and pick (
+//! `docs/commands/themes.md` "Cells with no saved value").
+//!
+//! A [`Worked`] gives a cell's saved number, or the answer of its formula where no value is saved on the way to it ([`Worked::number_of`],
+//! [`diacraft_doc::Resolved::holds_unsaved_formula`]), and asks the theme for a number that holds the marker `Themed`; nothing is written to the
+//! document. Its evaluator is made at the first such cell and kept for the reader's life, and the answers are kept per cell. The steps of one
+//! operation's readers come from one [`WorkedBudget`], a [`CHUNK`] at a time; past them, or past [`MAX_GIVE_UPS`] cells given up, a cell is read as
+//! saved, and an evaluator past [`WORKED_BYTES`] is made again. A formula that gives no [`Answer`] is read by [`Worked::unanswered`], as the renderer
+//! reads it. A reader keeps at most [`MAX_ANSWER_TEXT`] bytes of one answer's text and [`MAX_ANSWER_BYTES`] in all; [`counts`] are for the tests.
+
+mod held;
+mod row_view;
+mod worked_budget;
+mod worked_scope;
+
+pub use row_view::RowView;
+pub use worked_budget::WorkedBudget;
+pub use worked_scope::WorkedScope;
+
+use held::Held;
 use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_calc::{Budget, CellAddress, CellError, EvalCtx, EvalOptions, Evaluator, OperandMode, Value as Calc};
 use diacraft_color::Rgba;
+use diacraft_doc::{CellAddr, Document, EffectiveRow, Resolved, Resolver, SectionKey, SheetRef, Value};
 use diacraft_geom::GeomRow;
 use diacraft_render::CellValue;
 
@@ -127,6 +148,11 @@ impl<'a> Worked<'a> {
     }
 
     /// The document this reader reads.
+    pub(crate) fn document(&self) -> &'a Document {
+        self.doc
+    }
+
+    /// How many times the reader has been asked what a cell that holds a formula and no saved value works out to, whether it worked the cell out, found the answer it had kept or had none.
     /// A reading that leaves this count where it found it read saved cells only: what it gave depends on those cells and the styles and masters they inherit from, and on
     /// nothing else in the document, so it gives the same again for the same cells.
     pub fn consulted(&self) -> u64 {
@@ -160,6 +186,11 @@ impl<'a> Worked<'a> {
         value.number()
     }
 
+    /// The number a cell whose value is the marker `Themed` reads as, **the picture's reading** (`crates/render/src/cells/read.rs`):
+    /// the theme's answer, the cell's own formula (`THEMEVAL()`) worked out on `sheet`, and where
+    /// the theme gives no answer (an error, a function the evaluator lacks, steps that ran out) the root style's cell of the same name. `#N/A`, a
+    /// colour and a text are no number. The marker has no number of its own: without this, every reader of this kind would read a themed
+    /// `FillPattern` or `LinePattern` as 0, and a draw.io file of a themed drawing would be written with no fill and no line.
     fn themed_number(&self, sheet: &SheetRef, addr: &CellAddr) -> Option<f64> {
         match self.answer(sheet, addr) {
             Some(Answer::Number(n)) => Some(n),
@@ -231,12 +262,19 @@ impl<'a> Worked<'a> {
         reads
     }
 
+    /// **The one rule for a formula that cannot be worked out** (an error, a function the evaluator lacks, steps that ran out, a formula that needed
+    /// more than a part of them), which is the picture's: the cell reads as a cell that holds no value anywhere on the way, and that is **the root
+    /// style's value for a shape's cell that the root style holds** ([`Resolver::root_standin`], the very function the renderer's reading and the
+    /// formatting controls call), and the reader's own default for any other. This gives the root's value, if there is one: `found` is what the
+    /// resolver gave for the cell, which the caller has found to hold a formula and no saved value. Were the renderer to read a formula that failed
+    /// as the root's value and these readers as saved, a cell would be drawn one way and picked, moved or reported another.
     pub fn unanswered(&self, sheet: &SheetRef, addr: &CellAddr, found: &Resolved<'_>) -> Option<&'a Value> {
         self.resolver().root_standin(sheet, addr, found)?.value.cell?.value.as_ref()
     }
 
     /// The resolver of this reader's document, made when it is first asked for: the one that finds the stand-in of a cell whose formula gave no value ([`Worked::unanswered`]), and that
     /// the readers that have no resolver of their own (a master's sizes, a page's scale) find their cells with.
+    pub(crate) fn resolver(&self) -> &Resolver<'a> {
         self.res.get_or_init(|| Resolver::new(self.doc))
     }
 
@@ -408,3 +446,6 @@ fn context(steps: u64, bytes: u64) -> EvalCtx {
     EvalCtx::new(EvalOptions { operands: OperandMode::Live, ..EvalOptions::default() }, Budget { steps, bytes })
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/sheet/worked/tests.rs"]
+mod tests;

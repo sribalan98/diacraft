@@ -7,7 +7,7 @@ use diacraft_engine::Session;
 use diacraft_engine::theme;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 fn session_with_rectangle() -> (Session, u32) {
@@ -43,6 +43,7 @@ fn palette(s: &mut Session) -> Value {
     run(s, "theme.colors", json!({}))
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn rgb(hex: &str) -> (u8, u8, u8) {
     let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
     ((v >> 16) as u8, (v >> 8) as u8, v as u8)

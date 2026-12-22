@@ -1,3 +1,21 @@
+//! A request started and not waited for ([`Service::start`](crate::Service::start)), polled for its answer.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::TryRecvError;
+use std::sync::{Arc, mpsc};
+
+use web_time::Instant;
+
+use crate::ClipboardError;
+
+/// A request started and not waited for ([`Service::start`](crate::Service::start)), polled for its answer. Dropping it leaves the request to run; [`Pending::cancel`] stops one that
+/// has not begun.
+pub struct Pending<T> {
+    pub(super) answered: mpsc::Receiver<Result<T, ClipboardError>>,
+    pub(super) cancelled: Arc<AtomicBool>,
+    #[cfg_attr(not(any(test, feature = "test-support")), expect(dead_code, reason = "read by the test-support overdue helper"))]
+    pub(crate) deadline: Option<Instant>,
+    pub(super) taken: bool,
 }
 
 impl<T> Pending<T> {
@@ -21,3 +39,4 @@ impl<T> Pending<T> {
     pub fn cancel(&self) {
         self.cancelled.store(true, Ordering::SeqCst);
     }
+}

@@ -4,7 +4,7 @@
 //! The picture is fitted to the box and written as relative rows by the Icons family's finisher pieces (`family_icons::build`): one
 //! factor for both sides, centred, every point a cell. No section of an icon is filled, the line is the set's stroke at the drop
 //! size with round ends, and its colour follows the theme; a grouped master's picture is its members (`group.rs`), whose body
-//! alone is filled. The text as each folder's spec places it (module docs of the family).
+//! alone is filled. The text as each folder's spec places it.
 
 use std::sync::Arc;
 
@@ -99,9 +99,8 @@ pub(super) fn finish(glyph: &Glyph, kind: Kind, below: Option<f64>, grouped: boo
         }
         return;
     };
-    // The group holds its own words (the owner's rulings of 2026-11-30 (icons and cursors as groups)): it is the text edit target,
-    // so typing on it stays on it, and no part holds a text block. A Wireframe master's caption reads the group's own Reposition Text handle and angle;
-    // a cursor's text is the whole shape, as its default block is.
+    // The group holds its own words: it is the text edit target, so typing on it stays on it, and no part holds a text block. A Wireframe master's
+    // caption reads the group's own Reposition Text handle and angle; a cursor's text is the whole shape, as its default block is.
     match kind {
         Kind::Wireframe => caption_cells(sheet, drop_factor(Factor::Shape)),
         Kind::Cursor | Kind::Icon => {}

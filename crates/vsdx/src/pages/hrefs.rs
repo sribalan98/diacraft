@@ -1,4 +1,4 @@
-//! The links of an `.odg` to a page by its name, when the writer renames the page (`page_names.rs`, `page_follow.rs`).
+//! The links of an `.odg` to a page by its name, when the writer renames the page (`pages/names.rs`, `pages/follow.rs`).
 //!
 //! **An `.odg` page link is markup the model keeps**, and a VSDX file carries it in DiaCraft's own part: a `text:a` round some text (a run of the text's ODF data) and a `draw:a` round a shape (a node of
 //! the page's kept markup), each with an `xlink:href` of the form `#<page>` ("links to a page by its name"). A page the writer renames is named by DiaCraft and not by the person, so the

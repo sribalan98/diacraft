@@ -1,3 +1,7 @@
+use super::*;
+
+/// Below the least zoom a snap takes, the reach of an alignment would be no number (an infinity, which `craft_snap::Reach::Document` reads as no reach), so nothing
+/// would line up; from it up the reach is a distance for the strongest pulls. Such a zoom is refused by the commands and stands for the default in a query.
 #[test]
 fn a_zoom_is_taken_exactly_where_the_strongest_pull_is_a_distance_on_the_page() {
     let strongest = Strength { points: STRENGTH_MAX, geometry: STRENGTH_MAX, guides: STRENGTH_MAX, ..Strength::default() };

@@ -1,5 +1,21 @@
+//! The text of a metafile picture as labels: the size, the place, the turn and the room of a run, laid out in the faces the drawing is set in.
+
+mod setter;
+
+pub(super) use setter::Setter;
+
+use std::rc::Rc;
+
+use diacraft_container::xml::xml_char;
+use diacraft_metafile as mf;
 use diacraft_svg::read::NoteKind;
 use diacraft_svg::shapes::{Alt, Anchor, Axes, Colour, Ink, Item, Measured, PX_PER_IN, Paint, Run, ShapeItem, TextItem, TextLine};
+use diacraft_text::Laid;
+use kurbo::{Affine, BezPath, Point, Rect, Vec2};
+
+use super::Map;
+use super::notes::{Notes, Said};
+
 /// How far a letter's width and height, as the picture stretches them, may be from one another, and how far from square, and still be the font's own. The size of a picture's frame in whole
 /// millimetres makes a hundredth or two of it.
 const STRETCHED: f64 = 0.03;
@@ -149,4 +165,3 @@ fn letters(t: &mf::TextItem) -> (String, Option<Vec<[f64; 2]>>) {
         mf::Placement::Flow { .. } => (t.text.chars().filter(|c| kept(*c)).collect(), None),
     }
 }
-

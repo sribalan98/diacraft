@@ -1,16 +1,17 @@
 //! A space that ends a paragraph of a drawing is part of its text. Each route a person can take (`file.open`, the visit through `.diacraft`, Save As
 //! `.odg` from the model and from the file, the conversion to VSDX, a move saved in place) keeps every paragraph and every boundary between paragraphs as the file holds
-//! them, and the white space that lays a file out still reads as nothing. The paragraphs of a written file are read here from its XML by this file's own walk, and not by
+//! them, and the white space that lays a file out reads as nothing. The paragraphs of a written file are read here from its XML by this file's own walk, and not by
 //! the `odg` crate's reader, so that a space only DiaCraft's own data held would not pass.
 
 use diacraft_container::xml::{El, Node};
 use diacraft_doc::{Document, TextPart};
 use serde_json::json;
 
-use crate::native_common::{Dir, opened, pinned};
-use crate::odg_build::{Drawing, id_of, part_of};
+use crate::io::check::save_check_misses::{all, parse};
 use crate::run;
-use crate::save_check_misses::{all, parse};
+use crate::support::native_common::{Dir, opened, pinned};
+use crate::support::odg_build::{Drawing, id_of, part_of};
+
 /// The text of each shape of the vector as the model holds it: its paragraphs joined by U+000A.
 const VECTOR_TEXTS: [(&str, &str); 2] = [("Box", "Alpha \n\nBeta\n"), ("Note", "Gamma \nDelta")];
 
@@ -238,7 +239,6 @@ fn a_move_saved_in_place_leaves_the_paragraphs_as_the_file_holds_them() {
     assert!(content.contains("<text:p>Gamma </text:p><text:p>Delta</text:p>"), "the frame's text is its bytes: {content}");
     texts_are(&opened(&dir.path("a.odg")), &VECTOR_TEXTS, "the saved file opened again");
 }
-
 
 #[test]
 fn the_encodings_of_white_space_at_the_ends_of_paragraphs_are_kept_by_every_route() {

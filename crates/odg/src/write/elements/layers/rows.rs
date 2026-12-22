@@ -1,7 +1,24 @@
+//! The rows of one `Layer` section, by row and by name.
+
+use crate::read::document::layers::PRODUCER_LAYERS;
+use crate::write::elements::layers::ROW_BYTES;
+use crate::write::elements::layers::starved;
+use crate::write::{WriteError, WriteWork};
+use diacraft_doc::Section;
+use std::collections::HashMap;
+
 /// The rows of one `Layer` section, by row and by name.
 #[derive(Clone, Debug, Default)]
+pub(super) struct Rows {
+    /// The `Name` of each row, by the row's `IX`.
+    pub(super) by_ix: HashMap<u32, String>,
+    /// The first row of each name that is no layer of LibreOffice's.
+    pub(super) first: HashMap<String, u32>,
+}
+
 impl Rows {
     /// The rows of `section`, each a step, the names' bytes and the maps' entries charged to the memory a save may hold **before** they are made.
+    pub(super) fn of(section: Option<&Section>, work: &mut WriteWork) -> Result<Rows, WriteError> {
         let mut rows = Rows::default();
         let Some(section) = section else { return Ok(rows) };
         let count = section.rows.len();
@@ -26,4 +43,3 @@ impl Rows {
         Ok(rows)
     }
 }
-

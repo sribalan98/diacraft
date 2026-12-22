@@ -5,6 +5,11 @@
 //! records of GetDC sections), and what DiaCraft's own reader spends when it plays that half (its EMF+ records, every EMF record's words, and
 //! the GDI records of the sections).
 
+mod out;
+mod rec;
+
+pub(crate) use out::Out;
+pub(crate) use rec::Rec;
 
 /// Record types (MS-EMF §2.1.1), the ones the writer writes and no others.
 pub(crate) mod ty {
@@ -51,29 +56,10 @@ pub(crate) mod ty {
     pub const ALPHABLEND: u32 = 114;
 }
 
-    bytes: Vec<u8>,
-    records: u32,
-    points: u64,
-    /// What the reader will spend on what is written so far (`READER_POINTS`, `READER_WORK`).
-    reader_points: u64,
-    reader_work: u64,
-    dual: bool,
-    pub(crate) section: bool,
-    plus_points: u64,
-    plus_reader_points: u64,
-    plus_reader_work: u64,
-    reader_records: u64,
-    cap: usize,
-/// A record being written: its fields go in with the methods, and [`Out::end`] pads it to its size.
-pub(crate) struct Rec<'a> {
-    bytes: &'a mut Vec<u8>,
-    end: usize,
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-}
+#[path = "../../../unit-tests/crates/emf/src/records/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/emf/src/records/kani_k10.rs"]
 mod kani_k10;

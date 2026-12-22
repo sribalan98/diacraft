@@ -12,11 +12,11 @@ use std::sync::Arc;
 use diacraft_doc::{Document, MAX_MASTERS};
 use serde_json::{Value, json};
 
-use super::clipboard::can_paste;
-use super::master_window::Change;
-use super::masters::{self, Target};
-use super::params::{optional_whole, required_ids};
-use super::{CommandSpec, has_document, optional_text, required_text, required_u32};
+use crate::cmd::clipboard::can_paste;
+use crate::cmd::master_window::Change;
+use crate::cmd::masters::{self, Target, apart};
+use crate::cmd::params::{optional_whole, required_ids};
+use crate::cmd::{CommandSpec, has_document, optional_text, required_text, required_u32};
 use crate::draw;
 use crate::error::{Result, bad, failed, shown};
 use crate::session::DocId;
@@ -24,7 +24,6 @@ use crate::stencil::master_add::{self, MAX_STENCIL_MASTERS, Scratch};
 use crate::stencil::{self, Units, document_stencil};
 use crate::{Session, undo_label};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
 /// What a step that adds masters is called, and what it puts them at.
 struct Adding<'a> {
     cmd: &'static str,
@@ -41,21 +40,23 @@ struct Source {
     position: usize,
 }
 
+#[expect(clippy::too_many_lines, reason = "command table")]
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "master.new",
             "New Master",
             ["Home", "Shapes"],
             None,
-            "stencil: text, optional, the id of the stencil that gets the master: `document` or left out for the drawing's own masters (the Document Stencil), or a stencil open for editing (stencil.new, stencil.edit), \
-             and no other stencil; \
-             name: text, optional, 1 to 255 characters with no control character, which no other master of the stencil holds in any case (default: Master.n, the first of Master.0, Master.1 and so on that no master holds); \
-             prompt: text, optional, at most 512 characters with no control character, the tile's tooltip; \
-             keywords: text, optional, at most 1000 characters with no control character, the words a shape search finds the master by (its ShapeKeywords cell); \
-             icon_size: whole number from 0 to 4, optional, the size of the master's icon as the file keeps it: 1 normal, 2 tall, 3 wide, 4 double; \
-             align_name: whole number from 0 to 3, optional, where the master's name stands under its icon as the file keeps it: 1 left, 2 centre, 3 right; \
-             match_by_name: true or false, optional, whether a shape is matched to the master by name. \
-             The master has no shapes and a page sheet with the size and the scale of the stencil's page, goes last, and is one undo step named New Master in the stencil's document. The answer is {stencil, id, name}",
+            "stencil: text, optional, the id of the stencil that gets the master. It is `document` or left out for the drawing's own masters (the Document \
+             Stencil). It may also be a stencil open for editing (stencil.new, stencil.edit), and no other stencil; name: text, optional, 1 to 255 characters \
+             with no control character. No other master of the stencil holds it in any case (default: Master.n, the first of Master.0, Master.1 and so on \
+             that no master holds); prompt: text, optional. At most 512 characters with no control character, the tile's tooltip; keywords: text, optional, \
+             at most 1000 characters with no control character. They are the words a shape search finds the master by (its ShapeKeywords cell); icon_size: \
+             whole number from 0 to 4, optional. The size of the master's icon as the file keeps it: 1 normal, 2 tall, 3 wide, 4 double; align_name: whole \
+             number from 0 to 3, optional. Where the master's name stands under its icon as the file keeps it: 1 left, 2 centre, 3 right; match_by_name: true \
+             or false, optional, whether a shape is matched to the master by name. The master has no shapes and a page sheet with the size and the scale of \
+             the stencil's page, goes last, and is one undo step named `New Master` in the stencil's document. The answer is {stencil, id, name}",
             has_document,
             new
         ),
@@ -64,13 +65,13 @@ struct Source {
             "Add Master",
             ["Home", "Shapes"],
             None,
-            "stencil: text, optional, as master.new takes it; \
-             page: whole number, the id of the page the shapes are on, in the document that is active; \
-             shapes: array of whole numbers, 1 to 4096 ids of the shapes, each a group with its members; \
-             name: text, optional, as master.new takes it (default: the name of the master the first shape stands for, else Master.n); \
-             at: whole number, optional, the place among the stencil's masters counted from 0, past the end is last (default: last). \
-             The shapes are copied into one new master, made plain (a master's shapes name no master), with the lower-left corner of their joint box at the origin of the master's page and the page the size of that box, \
-             with the styles, colours and faces they use brought into the stencil. The shapes on the page are not changed. One undo step named Add Master in the stencil's document. The answer is {stencil, id, name}",
+            "stencil: text, optional, as master.new takes it; page: whole number. The id of the page the shapes are on, in the document that is \
+             active; shapes: array of whole numbers, 1 to 4096 ids of the shapes, each a group with its members; name: text, optional, as \
+             master.new takes it. The default is the name of the master the first shape stands for, else Master.n; at: whole number, optional. \
+             The place among the stencil's masters counted from 0, past the end is last (default: last). The shapes are copied into one master \
+             made for them, plain (a master's shapes name no master). The lower-left corner of their joint box is at the origin of the master's \
+             page and the page is the size of that box, and the styles, colours and faces they use are brought into the stencil. The shapes on \
+             the page are not changed. One undo step named Add Master in the stencil's document. The answer is {stencil, id, name}",
             has_document,
             from_shapes
         ),
@@ -79,10 +80,10 @@ struct Source {
             "Copy Master",
             ["Home", "Shapes"],
             None,
-            "from: text, the id of the stencil the masters are copied from: `document` for the drawing's own masters, a built-in or bundled stencil, a stencil file that is open, or a stencil open for editing, which may be the one copied into; \
-             masters: array of the masters to copy, 1 to 256, each the master's id (a whole number or its text) or its name as shape.drop takes it; \
+            "from: text, the id of the stencil the masters are copied from. It is `document` for the drawing's own masters, a built-in or bundled stencil, a stencil file that is open, or a stencil open for editing, which may be the one copied into; \
+             masters: array of the masters to copy. They are 1 to 256, each the master's id (a whole number or its text) or its name as shape.drop takes it; \
              stencil: text, optional, as master.new takes it; \
-             at: whole number, optional, the place of the first copy among the stencil's masters counted from 0, past the end is last (default: last). \
+             at: whole number, optional. The place of the first copy among the stencil's masters counted from 0, past the end is last (default: last). \
              Each copy is added, whatever the stencil holds, and keeps its name where the stencil holds none like it, else the name with .1, .2 and so on. It keeps its BaseID and has a UniqueID of its own when the stencil holds one that starts as it does. \
              One undo step named Add Master in the stencil's document. The answer is {stencil, added: [{id, name}], notes}",
             has_document,
@@ -105,10 +106,10 @@ struct Source {
             "Paste",
             ["Home", "Shapes"],
             None,
-            "stencil: text, optional, as master.new takes it; \
-             at: whole number, optional, the place of the first master among the stencil's masters counted from 0, past the end is last (default: last). \
-             When every shape on the clipboard is an instance of a master that holds nothing of its own but its place, as stencil.copy leaves them, the masters they stand for are added, one for each and in order, as master.copy_to adds them. \
-             Any other copy of shapes becomes one new master, as master.from_shapes makes it. One undo step named Paste in the stencil's document. The answer is {stencil, added: [{id, name}]}",
+            "stencil: text, optional, as master.new takes it; at: whole number, optional, the place of the first master among the stencil's masters counted from 0, past \
+             the end is last (default: last). When every shape on the clipboard is an instance of a master that holds nothing of its own but its place, as stencil.copy \
+             leaves them, the masters they stand for are added. That is one for each, in order, as master.copy_to adds them. Any other copy of shapes becomes one master \
+             made for it, as master.from_shapes makes it. One undo step named Paste in the stencil's document. The answer is {stencil, added: [{id, name}]}",
             can_paste,
             paste
         ),
@@ -118,7 +119,7 @@ struct Source {
             ["Home", "Shapes"],
             None,
             "stencil: text, optional, as master.new takes it; \
-             masters: array of the masters to move, 1 to 256, each the master's id (a whole number or its text) or its name; \
+             masters: array of the masters to move, 1 to 256. Each is the master's id (a whole number or its text) or its name; \
              to: whole number, the place the first of them is put at among the stencil's other masters counted from 0, past the end is last. \
              The masters keep their order in the stencil, whatever order they are named in. A move that changes nothing is no undo step, and a move is one named Move Master in the stencil's document. The answer is {stencil, moved, changed}",
             has_document,
@@ -158,17 +159,6 @@ fn free_name(doc: &Document) -> String {
     let held = masters::held_names(doc, usize::MAX, format!("master.{}", doc.masters.len()).len());
     let free = (0..=doc.masters.len()).find(|n| !held.contains(&format!("master.{n}")));
     format!("Master.{}", free.unwrap_or(doc.masters.len()))
-}
-
-/// `wanted` when no master of `doc` holds it, else the first of `wanted.1`, `wanted.2` and so on that none does.
-fn apart(doc: &Document, wanted: &str) -> String {
-    if !masters::taken(doc, usize::MAX, wanted) {
-        return wanted.to_owned();
-    }
-    let last = doc.masters.len().saturating_add(1);
-    let held = masters::held_names(doc, usize::MAX, format!("{wanted}.{last}").to_lowercase().len());
-    let free = (1..=last).map(|k| format!("{wanted}.{k}")).find(|name| !held.contains(&name.to_lowercase()));
-    free.unwrap_or_else(|| format!("{wanted}.{last}"))
 }
 
 /// The text a new master's identity is made from: the name, how many masters there are, the time, and a number the process makes at random where it can, so that two stencils made on one second
@@ -215,7 +205,7 @@ fn new(s: &mut Session, p: &Value) -> Result<Value> {
     let target = masters::resolve(s, optional_text(p, "stencil", ID)?, ID)?;
     let given = change.name.take();
     s.in_document(ID, &target.owner(), |s| {
-        let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+        let doc = s.document_or(ID)?;
         room(s, doc, &target, 1, ID)?;
         let name = match given {
             Some(name) if masters::taken(doc, usize::MAX, &name) => return Err(bad(ID, format!("{} is taken in this stencil", shown(&name)))),
@@ -247,7 +237,7 @@ fn from_shapes(s: &mut Session, p: &Value) -> Result<Value> {
     let at = place_of(optional_whole(p, "at", ID)?);
     let target = masters::resolve(s, optional_text(p, "stencil", ID)?, ID)?;
     // The shapes are on a page of the document that is active, which is not the stencil's when the stencil is another document.
-    let source = s.document().ok_or_else(|| failed(ID, "no document open"))?.clone();
+    let source = s.document_or(ID)?.clone();
     let clip = draw::copy_shapes(&source, page, &shapes).map_err(|problem| problem.into_engine(ID))?;
     let scratch = master_add::paste_apart(&source, &clip, Some(page)).map_err(|problem| problem.into_engine(ID))?;
     let adding = Adding { cmd: ID, label: undo_label::ADD_MASTER, target: &target, at };
@@ -257,7 +247,7 @@ fn from_shapes(s: &mut Session, p: &Value) -> Result<Value> {
 /// Adds the master the shapes of `scratch` make to the active document.
 fn made_of_shapes(s: &mut Session, scratch: &Scratch, given: Option<String>, adding: &Adding<'_>) -> Result<Value> {
     let Adding { cmd, label, target, at } = *adding;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     room(s, doc, target, 1, cmd)?;
     let name = match given {
         Some(name) if masters::taken(doc, usize::MAX, &name) => return Err(bad(cmd, format!("{} is taken in this stencil", shown(&name)))),
@@ -293,8 +283,8 @@ fn source_master(s: &mut Session, from: &str, key: &str, units: Units) -> Result
         let position = scratch.masters.iter().position(|m| m.id == id).ok_or_else(|| failed(ID, "the master could not be had"))?;
         return Ok(Source { doc: scratch, position });
     }
-    let opened =
-        super::stencils::stencil_for_use(s, from, ID)?.ok_or_else(|| bad(ID, format!("no stencil `{}` is open (see stencil.list)", shown(from))))?;
+    let opened = crate::cmd::stencils::stencil_for_use(s, from, ID)?
+        .ok_or_else(|| bad(ID, format!("no stencil `{}` is open (see stencil.list)", shown(from))))?;
     let entry = opened
         .find(key)
         .cloned()
@@ -319,7 +309,7 @@ fn copy_to(s: &mut Session, p: &Value) -> Result<Value> {
 /// Adds a copy of each of `sources` to the active document, in order, from the place the step names.
 fn copies_in_active(s: &mut Session, sources: &[Source], adding: &Adding<'_>) -> Result<Value> {
     let Adding { cmd, label, target, at } = *adding;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     room(s, doc, target, sources.len(), cmd)?;
     let (added, notes) = s.edit(label, |doc| {
         let (mut ids, mut notes) = (Vec::with_capacity(sources.len()), Vec::new());
@@ -347,7 +337,7 @@ fn cut(s: &mut Session, p: &Value) -> Result<Value> {
     let target = masters::resolve(s, optional_text(p, "stencil", ID)?, ID)?;
     let before = s.clipboard().cloned();
     let entries: Vec<Value> = keys.iter().map(|key| json!({ "master": key, "stencil": target.id() })).collect();
-    super::stencil_copy::copy(s, &json!({ "masters": entries }))?;
+    crate::cmd::stencil_copy::copy(s, &json!({ "masters": entries }))?;
     let done = s.in_document(ID, &target.owner(), |s| masters::delete_in_active(s, &keys, &target, undo_label::CUT_MASTER));
     match done {
         Ok(deleted) => Ok(json!({ "stencil": target.id(), "cut": deleted["deleted"] })),
@@ -365,7 +355,7 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     let at = place_of(optional_whole(p, "at", ID)?);
     let target = masters::resolve(s, optional_text(p, "stencil", ID)?, ID)?;
     let clip = s.clipboard().filter(|clip| !clip.is_empty()).cloned().ok_or_else(|| failed(ID, "The clipboard holds no shapes."))?;
-    let base = s.document().ok_or_else(|| failed(ID, "no document open"))?.clone();
+    let base = s.document_or(ID)?.clone();
     let page = (!clip.is_foreign()).then(|| clip.source_page());
     let scratch = master_add::paste_apart(&base, &clip, page).map_err(|problem| problem.into_engine(ID))?;
     let adding = Adding { cmd: ID, label: undo_label::PASTE_MASTER, target: &target, at };
@@ -388,7 +378,7 @@ fn move_masters(s: &mut Session, p: &Value) -> Result<Value> {
     let to = place_of(Some(required_u32(p, "to", ID)?)).unwrap_or(usize::MAX);
     let target = masters::resolve(s, optional_text(p, "stencil", ID)?, ID)?;
     s.in_document(ID, &target.owner(), |s| {
-        let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+        let doc = s.document_or(ID)?;
         let listed = document_stencil::opened(doc);
         let places = keys.iter().map(|key| masters::position(&listed, key, ID, &target)).collect::<Result<Vec<usize>>>()?;
         let changed = s.edit_if(undo_label::MOVE_MASTER, |doc| {
@@ -400,4 +390,5 @@ fn move_masters(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/cmd/stencils/master_add/tests.rs"]
 mod tests;

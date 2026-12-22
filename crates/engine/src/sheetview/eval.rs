@@ -1,8 +1,8 @@
-//! The dry run (`sheet.evaluate`, design 7.3): a text worked out on a sheet as the formula of a cell would be, with nothing written.
+//! The dry run (`sheet.evaluate`): a text worked out on a sheet as the formula of a cell would be, with nothing written.
 //!
 //! The text is cut as a write cuts it (step 1): white space at its ends goes, and one leading `=`. A parse error is reported with its
 //! kind and its **byte offset in the text as given**, so that a window can mark the fault where it was typed, and in words that name the character it is at. The work is held
-//! to [`EVALUATE_STEPS`](super::EVALUATE_STEPS) steps of the evaluator, counted and never timed; past them the answer says `budget_exhausted`.
+//! to [`EVALUATE_STEPS`] steps of the evaluator, counted and never timed; past them the answer says `budget_exhausted`.
 
 use diacraft_calc::{Budget, EvalOptions, EvalResult, evaluate_text_with};
 use diacraft_doc::{CellAddr, Document, SheetRef};
@@ -43,7 +43,7 @@ impl Fault {
 }
 
 /// The text as a write reads it: cut of white space at both ends and of one leading `=`, and the bytes cut at the front.
-pub fn cut_text(text: &str) -> (&str, usize) {
+pub(crate) fn cut_text(text: &str) -> (&str, usize) {
     let trimmed = text.trim();
     let body = trimmed.strip_prefix('=').unwrap_or(trimmed);
     let front = text.len().saturating_sub(text.trim_start().len()).saturating_add(trimmed.len().saturating_sub(body.len()));
@@ -51,7 +51,7 @@ pub fn cut_text(text: &str) -> (&str, usize) {
 }
 
 /// The sentence for a parse error at `offset` of `text`.
-pub fn fault_words(kind: ParseErrorKind, text: &str, offset: usize) -> String {
+pub(crate) fn fault_words(kind: ParseErrorKind, text: &str, offset: usize) -> String {
     let at = text.get(..offset).map_or_else(|| text.chars().count(), |before| before.chars().count()).saturating_add(1);
     match kind {
         ParseErrorKind::Empty => "the formula is empty".to_owned(),
@@ -75,7 +75,7 @@ pub fn fault_words(kind: ParseErrorKind, text: &str, offset: usize) -> String {
 }
 
 /// The fault of a parse error in the text `given`, whose cut body begins `front` bytes in.
-pub fn fault_of(error: &ParseError, given: &str, front: usize) -> Fault {
+pub(crate) fn fault_of(error: &ParseError, given: &str, front: usize) -> Fault {
     let offset = error.offset.saturating_add(front).min(given.len());
     Fault { kind: error.kind.name(), offset, words: fault_words(error.kind, given, offset) }
 }
@@ -109,7 +109,5 @@ pub fn evaluate(doc: &Document, sheet: &SheetRef, at: Option<&CellAddr>, given: 
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/engine/src/sheetview/eval/tests.rs"]
+mod tests;

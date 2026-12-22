@@ -1,3 +1,10 @@
+//! One end glued to a connector or a line: the markup cannot say such glue, so the end is written free and its `Connect` row is carried in DiaCraft's data.
+
+use super::names::{self};
+use diacraft_sheetxml::passthrough::canonical_u32;
+use std::sync::Arc;
+
+/// One end glued to a connector or a line: the markup cannot say such glue, so the end is written free and its `Connect` row is carried in DiaCraft's data. The row is
 /// the form the engine makes for an end glued to a connection point (`from_cell` `BeginX` or `EndX`, `to_cell` `Connections.X<n>`), with the parts its two cells have.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Glue {
@@ -30,6 +37,7 @@ impl Glue {
         }
     }
 
+    pub(super) fn token(&self) -> String {
         let part = |p: Option<u32>| p.map_or_else(|| "_".to_owned(), |p| p.to_string());
         let (x, y) = self.at;
         format!(
@@ -42,6 +50,7 @@ impl Glue {
         )
     }
 
+    pub(super) fn parse(token: &str) -> Option<Glue> {
         let (begin, rest) = match token.split_at_checked(1)? {
             ("b", rest) => (true, rest),
             ("e", rest) => (false, rest),
@@ -65,3 +74,6 @@ impl Glue {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/ext/payload/glue/tests.rs"]
+mod tests;

@@ -7,7 +7,7 @@ use egui::{Key, Modifiers, Rect, Shape as Paint};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value as Json, json};
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, elements_named, move_to, press, run_command};
 
 fn undo_steps(w: &Window) -> usize {

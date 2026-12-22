@@ -1,6 +1,9 @@
 //! Edit Item, the dialog of one item of a data graphic (vectors). The pointer
 //! and the keys are given to egui as a person's would be; what is checked is the drawing the commands changed, what the dialog holds and what the window drew.
 
+mod look_at_edit_item;
+mod readings;
+
 use diacraft_engine::formatting::Rgb;
 use diacraft_ui_egui::DiacraftApp;
 use diacraft_ui_egui::render_worker::bundled_drawer;
@@ -8,8 +11,8 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, key, type_text};
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{edit_window, key, type_text};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, click, elements_named, run_command};
 
 /// Tall enough for the whole dialog.
@@ -201,7 +204,7 @@ fn a_number_field_coloured_by_ranges_starts_with_four_ranges_and_keeps_a_reverse
     assert!(!is_enabled(&w, "dgitem.delete"), "Delete waits for a row");
     click_on(&mut w, "dgitem.insert");
     assert_eq!(ranges(&dialog(&w)["item"]).len(), 5);
-    // With no row used, Insert goes after the first row (F1778) and the new row is the active one.
+    // With no row used, Insert goes after the first row and the new row is the active one.
     let inserted = dialog(&w)["item"]["assignments"][1].clone();
     assert_eq!(
         (inserted["from"].as_str(), inserted["to"].as_str(), inserted["fill"].as_str()),
@@ -444,7 +447,7 @@ fn offered_for(values: &[&str]) -> Vec<String> {
 
 #[test]
 fn the_ranges_offered_split_the_span_to_the_largest_value_rounded_up_to_its_first_digit_as_the_reference_reads_them() {
-    // Three shapes with 5, 12 and 250 (the census's Score field): the span is 0 to 300, not 0 to 250.
+    // Three shapes with 5, 12 and 250 (the Score field): the span is 0 to 300, not 0 to 250.
     assert_eq!(offered_for(&["5", "12", "250"]), ["225 to 300", "150 to 225", "75 to 150", "0 to 75"]);
     assert_eq!(offered_for(&["0.2", "0.5", "0.9"]), ["0.675 to 0.9", "0.45 to 0.675", "0.225 to 0.45", "0 to 0.225"]);
     assert_eq!(offered_for(&["-30", "10", "40"]), ["22.5 to 40", "5 to 22.5", "-12.5 to 5", "-30 to -12.5"]);
@@ -1092,7 +1095,6 @@ fn each_type_keeps_its_own_style_and_details_while_displayed_as_changes() {
 /// The Details list of a data bar style as a measurement read it, caption and shown value (an empty text where the row shows none; `8 pt` where it read `8pt`).
 fn as_read(style: &str) -> Vec<(&'static str, &'static str)> {
     let ends = [("Minimum Value", "0"), ("Maximum Value", "100")];
-    let single = |rows: &[(&'static str, &'static str)]| ends.iter().chain(rows).copied().collect::<Vec<_>>();
     let several = [
         ("Label 1", "[Default]"),
         ("Field 2", "[Not used]"),
@@ -1105,38 +1107,17 @@ fn as_read(style: &str) -> Vec<(&'static str, &'static str)> {
         ("Label 5", "[Default]"),
     ];
     let head = [("Value Format", ""), ("Value Font Size", "8 pt"), ("Label Font Size", "8 pt")];
-    let people = || {
-    };
     match style {
-        "Progress bar" => single(&[
-        ]),
-        "Data bar 1" | "Speedometer" => single(&[
-        ]),
-        "Data bar 2" => single(&[
-        ]),
-        "Data bar 3" => single(&[
-        ]),
-        "Data bar 4" => single(&[
-        ]),
-        "Progress circle" => single(&[
-        ]),
-        "Star rating" => single(&[
-        ]),
-        "Multi-bar graph" => {
-            let mut rows = single(&[
-                ("Value Format", ""),
-                ("Value Font Size", "8 pt"),
-                ("Label Font Size", "8 pt"),
-                ("Callout Height", "0"),
-                ("Value Position", "Interior"),
-                ("Label Position", "Not Shown"),
-                ("Callout Offset", "None"),
-            ]);
-            rows.extend(several);
-            rows
-        }
-        "People rating" | "Stacked bar 1" => people(),
-        "Thermometer" | "Stacked bar 2" => {
+        "Progress bar" => readings::progress_bar(&ends),
+        "Data bar 1" | "Speedometer" => readings::data_bar_1_or_speedometer(&ends),
+        "Data bar 2" => readings::data_bar_2(&ends),
+        "Data bar 3" => readings::data_bar_3(&ends),
+        "Data bar 4" => readings::data_bar_4(&ends),
+        "Progress circle" => readings::progress_circle(&ends),
+        "Star rating" => readings::star_rating(&ends),
+        "Multi-bar graph" => readings::multi_bar_graph(&ends, &several),
+        "People rating" | "Stacked bar 1" => readings::people_rating_or_stacked_bar_1(&head, &several),
+        "Thermometer" | "Stacked bar 2" => readings::thermometer_or_stacked_bar_2(&head, &several),
         other => panic!("no reading of {other}"),
     }
 }
@@ -1478,11 +1459,8 @@ fn a_look_at_more_fields_with_and_without_a_shape() {
 #[test]
 #[ignore = "writes pictures of the Edit Item dialog to DGITEM_DUMP, for a person to look at"]
 fn a_look_at_edit_item() {
-
-    use crate::stencils::{Textures, paint, save_png};
-
-    let dir = std::path::PathBuf::from(std::env::var_os("DGITEM_DUMP").expect("DGITEM_DUMP names the folder to write to"));
     for (theme, size) in [("light", [900.0_f32, 900.0_f32]), ("dark", [900.0, 900.0]), ("light", [420.0, 640.0])] {
+        look_at_edit_item::look_at_edit_item_at(theme, size);
     }
 }
 

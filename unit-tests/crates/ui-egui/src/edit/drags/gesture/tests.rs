@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn a_stationary_drag_relands_on_the_new_displays_grid() {
     let mut session = diacraft_engine::Session::new();
+    // US units: a blank drawing takes the system's measurement region, and the grid steps below are in inches. Decimal inches: a new US drawing measures in
     // fractional inches, whose grid steps are eighths.
     session.execute("file.new", &json!({"units": "us"})).unwrap();
     session.execute("page.units", &json!({"units": "IN"})).unwrap();

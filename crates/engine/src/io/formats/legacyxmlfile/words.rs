@@ -68,4 +68,5 @@ pub(super) fn from_report(name: &str, report: &Report) -> Imported {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/legacyxmlfile/words/tests.rs"]
 mod tests;

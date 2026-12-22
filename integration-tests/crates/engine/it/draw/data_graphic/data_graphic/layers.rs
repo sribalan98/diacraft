@@ -1,4 +1,4 @@
-//! Built: data graphics shown and hidden by the page's Data Graphic layer (the owner's ruling of 2026-12-11),
+//! Data graphics shown and hidden by the page's Data Graphic layer,
 //! through `Session::execute` as the control channel, the CLI and MCP call the commands.
 
 use diacraft_doc::Shape;
@@ -7,8 +7,8 @@ use diacraft_engine::draw::layers::{Standing, page_standing};
 use serde_json::{Value as Json, json};
 
 use super::{doc, shape, user_of};
-use crate::edit::drop_shape;
-use crate::native_common::{Dir, opened};
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::{Dir, opened};
 use crate::{blank_session, check_session, run, snapshot};
 
 const LAYER: &str = "Data Graphic";

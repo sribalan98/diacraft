@@ -1,3 +1,8 @@
+//! A file of the settings: its kind and a plain name ending in the kind's extension.
+
+use super::{FileKind, PrefsError};
+use crate::shown;
+
 /// The most characters of a file's name before its extension.
 pub const MAX_STEM_CHARS: usize = 64;
 

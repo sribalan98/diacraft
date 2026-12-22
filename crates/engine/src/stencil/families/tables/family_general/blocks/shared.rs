@@ -67,8 +67,8 @@ pub(in crate::stencil) static MEMBERS: [Member; 41] = [
     shared(11),
     shared(12),
 ];
+
 /// A shared connector as Blocks lists it.
 const fn shared(at: usize) -> Member {
     Member::with(SHARED_WITH_BLOCKS[at], &COPY)
 }
-

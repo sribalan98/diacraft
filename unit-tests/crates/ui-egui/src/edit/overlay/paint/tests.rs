@@ -27,6 +27,8 @@ fn the_preview_of_a_group_draws_what_its_members_paint_and_nothing_of_the_marker
 /// 2,500 shapes stretched as one paint no more previews than a drag draws, 2,000 in all: the shapes share the one allowance.
 #[test]
 fn two_thousand_five_hundred_shapes_stretched_as_one_paint_two_thousand_previews_in_all() {
+    let mut session = diacraft_engine::Session::new();
+    session.execute("file.new", &json!({})).unwrap();
     let page = session.document().unwrap().pages.get(0).unwrap().id;
     let drops: Vec<serde_json::Value> = (0..2_500_usize)
         .map(|i| {

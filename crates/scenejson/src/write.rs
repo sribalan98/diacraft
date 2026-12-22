@@ -5,25 +5,21 @@
 //! [`Scene`] it gives is written as a file, as clipboard text, or inside a picture ([`carrier`]).
 
 pub mod carrier;
+
 mod identity;
 mod json;
 mod look;
 mod order;
 mod place;
+mod scene;
+mod write_error;
 
-use std::fmt;
 pub use identity::{Group, Kept, Stream};
 pub use json::SOURCE;
 pub use look::{Ink, Look, corner_is_kept};
 pub use place::{BoxKind, Place, is_a_dot, is_too_long};
-    fn complex(words: String) -> Self {
-        Self { class: "scenejson_too_complex", words }
-    }
-    fn large(words: String) -> Self {
-        Self { class: "scenejson_too_large", words }
-    }
-    fn number() -> Self {
-    fn memory() -> Self {
+pub use scene::Scene;
+pub use write_error::WriteError;
 
 use crate::Limits;
 use crate::scene::{Binding, Corner, Element};
@@ -54,6 +50,7 @@ pub enum Align {
     Center,
     Right,
 }
+
 /// Where a text stands down its box.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VerticalAlign {
@@ -61,6 +58,7 @@ pub enum VerticalAlign {
     Middle,
     Bottom,
 }
+
 /// A text as it is laid out.
 #[derive(Debug, Clone)]
 pub struct Words {
@@ -87,9 +85,11 @@ pub struct Picture<'a> {
     pub mime: &'static str,
     pub bytes: &'a [u8],
 }
+
 /// A picture that is among the files of its scene, by its place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Filed(usize);
+
 /// The part of a picture that shows: from its top left, in its own pixels.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Crop {
@@ -414,31 +414,28 @@ impl<'l> Writer<'l> {
     }
 }
 
-    elements: Vec<(Element, json::Written)>,
-    files: json::Files,
-    now: i64,
-    most: usize,
 /// The number of the family that a text of the face `face` is written in, and whether it is the face's own.
 fn family_of(face: &str) -> (&'static tables::Family, bool) {
-    const OTHERWISE: &str = "Liberation Sans";
     let called = |name: &str| tables::FAMILIES.iter().find(|family| family.name.eq_ignore_ascii_case(name.trim()));
     match called(face) {
         Some(family) => (family, true),
-        None => (called(OTHERWISE).unwrap_or(&tables::FAMILIES[0]), false),
+        None => (tables::OTHERWISE_FAMILY, false),
     }
 }
+
 /// The name of the family a text of the face `face` is written in: the face's own, or the one in its place.
 pub fn family_name(face: &str) -> &'static str {
     family_of(face).0.name
 }
+
 /// Whether a scene has a family for the face `face`.
 pub fn has_family(face: &str) -> bool {
     family_of(face).1
 }
+
 /// What draws the line end `end` of a drawing (`BeginArrow`, `EndArrow`), `None` for none, and whether that is only the nearest kind.
 pub fn arrowhead(end: f64) -> (Option<&'static str>, bool) {
     tables::head_for(end)
-}
 }
 
 /// A count with commas between its thousands, as a person reads it.
@@ -455,4 +452,5 @@ fn grouped(n: usize) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/scenejson/src/write/tests.rs"]
 mod tests;

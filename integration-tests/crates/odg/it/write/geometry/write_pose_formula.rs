@@ -1,4 +1,4 @@
-//! The review: a formula set on a pose cell whose value stays the same is an edit.
+//! A formula set on a pose cell whose value stays the same is an edit.
 //!
 //! The frame writes the pose cells' values (a move, a resize, a turn). `shape.pin` sets `LocPinX` to a formula whose value leaves the shape where it was: the frame
 //! has nothing to write, and the save was no edit at all (`edited` false, no note), and the formula was gone when the file was read again. What the markup cannot say
@@ -10,8 +10,8 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, Shape};
 use diacraft_odg::WriteError;
 
-use crate::drawing::Drawing;
-use crate::write_core::{custom, open, open_bytes, part, real, shape_mut};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{custom, open, open_bytes, part, real, shape_mut};
 
 /// The cell with a formula of its own and the value and the unit `old` has.
 fn with_formula(old: &Cell, formula: &str) -> Cell {
@@ -128,7 +128,7 @@ fn the_end_formulas_that_go_with_a_glue_are_the_connections_and_carry_nothing() 
     assert!(!after.contains("draw:end-shape"), "the end is unglued: {after}");
 }
 
-/// Item 7: the pin's place edited as a constant, with the pin compensating and the frame on the page as it was. The frame has nothing to say
+/// The pin's place edited as a constant, with the pin compensating and the frame on the page as it was. The frame has nothing to say
 /// (the shape stands where it stood), and `LocPinX` is a pose cell whose value the frame writes: the edit was no edit at all, and the place was the centre again
 /// when the file was read. What the markup cannot say is the extension's: the place (no longer `Width*0.5`) is carried, the pin the markup's edge and it give is
 /// the model's, and a second save is no edit. The first edit takes the place from a formula to a constant; the second edits the constant, which is the case the

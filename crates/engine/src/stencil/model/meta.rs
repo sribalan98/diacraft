@@ -1,38 +1,36 @@
-//! What a built-in master carries besides its figure (plan 0.2.6): its sizes by the units of the page, its Shape Data, `User` and shortcut-menu rows, its
-//! layers, the keys a translation table looks its words up by, and what nobody knows yet. **A family writes it** ([`super::family::Family::catalog`], by the identity of the master); the
-//! first one in the catalogue is the Basic Flowchart's Decision (checklist FLW1), which `flowchart.rs` holds. A master with no entry is built and
-//! listed as it was.
+//! What a built-in master carries besides its figure: its sizes by the units of the page, its Shape Data, `User` and shortcut-menu rows, its layers,
+//! the keys a translation table looks its words up by, and what nobody knows yet.
 //!
-//! * Our rule: a master with a US and a metric size is dropped at the size of the units of **the page it is dropped on**: metric when the
-//!   unit the page's drawing scale shows is a metric length (`DrawingScale`'s `U`: `MM`, `CM`, `M` or `KM`), else the unit its page scale shows, else US, which is what a new drawing's page is.
-//! * Our rule: each size of such a master ([`Sizes::Variants`]) is a master of its own in a drawing, with the identity of its units ([`MasterSpec::guid_for`]): a drawing that holds
-//!   both holds both sizes, none rounded into the other. A drawing made by an older DiaCraft keeps its master and its shapes as they are; the master counts as another program's, and a new drop
-//!   beside it copies the new master.
-//! * Our rule: sizes a source gives that make no such pair ([`Sizes::Observed`]: one unit known, or both without a variant) are **evidence, not a variant**: the master has one
-//!   identity, drops at its own size (which the family writes), and a listing says them as `observed`. No metadata but [`Sizes::Variants`] changes an identity.
-//! * Our rule, from M11: a menu row holds the name the source gives, the percent sign of an item that goes to the bottom included.
-//!   **What an item does is held only where it is known.** A row with no effect known has no `Action` formula, so no program runs it and a window shows it greyed. Whether the item is
-//!   **hidden** (`Invisible`) and whether it is **disabled** (`Disabled`) are two cells, each written as the family says ([`ActionRow`]). `Properties` opens the Shape Data window
-//!   (`DOCMD(1312)`): DiaCraft's reading of the label, since the sample reading names the label and says nothing of the effect.
-//! * **Not known** ([`Catalog::unknown`]): what no source says is listed in words, and nothing of it is invented.
-//! * Our rule: a `User` row that holds the width or the height the master is built at ([`UserValue::Width`], [`UserValue::Height`]) holds
-//!   that length **times the factor of the drop scale**, so a shape dropped beyond the range of eight holds its default size on paper. The formula reads no size of the shape, so a resize
-//!   leaves it, and a value a person types replaces it. A length a family writes in a [`UserValue::Formula`], in its finisher's formulas or in a membership's cells, the family scales.
+//! A family writes it ([`crate::stencil::family::Family::catalog`], by the identity of the master), and a master with no entry is built and listed as
+//! it was. The rules are in `docs/commands/stencils.md` ("The catalogue of a master", "Stencil families"):
+//! ([`MasterSpec::guid_for`]), ([`Sizes::Observed`]: sizes that make no variant pair are evidence, which a
+//! listing says as `observed`, and no metadata but [`Sizes::Variants`] changes an identity), (README M11).
+//! What no
+//! source says is listed in words ([`Catalog::unknown`]), and nothing of it is invented.
 
 #![allow(
     dead_code,
     reason = "the vocabulary the families of 0.2.6 are written in, and the data its other owners read (layers, menu effects): a part of it is used when the task that needs it lands"
 )]
 
-use diacraft_doc::{Cell, CellName, Document, FormulaSlot, Page, Row, SectionKey, Shape, Sheet, Value};
-
-use super::dress::{FieldDef, FieldKind};
-use super::group_master::{self, Factor};
-use super::look::Flag;
-use super::{MasterSpec, catalogue, number_text, put};
-use crate::draw::actions::{Behaviour, Dialog};
-
+mod action_row;
+mod catalog;
 pub(crate) mod renewed;
+mod units;
+
+pub use units::Units;
+
+use diacraft_doc::{Cell, CellName, FormulaSlot, Row, SectionKey, Shape, Sheet, Value};
+
+pub(crate) use action_row::ActionRow;
+
+use crate::stencil::dress::{FieldDef, FieldKind};
+use crate::stencil::group_master::{self, Factor};
+use crate::stencil::look::Flag;
+use crate::stencil::{MasterSpec, catalogue, number_text, put};
+pub(crate) use catalog::{Catalog, Points};
+
+const MM_PER_INCH: f64 = 25.4;
 
 /// A size in inches.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -41,7 +39,6 @@ pub struct Size {
     pub height: f64,
 }
 
-const MM_PER_INCH: f64 = 25.4;
 /// What a source says of a master's sizes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Sizes {
@@ -139,7 +136,7 @@ impl Pattern {
     }
 
     /// The pattern the stencil index writes as `word` (`index/write.rs`): the kind and how it is laid, with `-scaled` after it.
-    pub(super) fn of_word(word: &str) -> Option<Pattern> {
+    pub(in crate::stencil) fn of_word(word: &str) -> Option<Pattern> {
         let (word, scaled) = word.strip_suffix("-scaled").map_or((word, false), |rest| (rest, true));
         Some(match word {
             "fill-repeat" => Pattern::Fill { tiling: Tiling::Repeat, scaled },
@@ -154,8 +151,6 @@ impl Pattern {
     }
 }
 
-/// A field of a data row with no known default and no known prompt (M10: neither is known).
-pub(super) const fn field(row: &'static str, label: &'static str, kind: FieldKind) -> FieldDef {
 impl MasterSpec {
     /// What the catalogue holds of the master, for the other parts of the engine that act on it (the layers of a drop, the effect of a menu item).
     pub(crate) fn catalog(&self) -> Option<&'static Catalog> {
@@ -192,12 +187,12 @@ impl MasterSpec {
     /// the roads' base width. Only the site and map stencils declare one.
     pub(crate) fn page_data(&self) -> &'static [FieldDef] {
         match self.record() {
-            Some(record) => super::records::page_data(record),
+            Some(record) => crate::stencil::records::page_data(record),
             None => tables_page_data(self),
         }
     }
 
-    /// The size this master has on a page of `units`, in drawing units: the size its family gives ([`MasterSpec::declared_size_in`]) as its drawing scale reads it (`scale.rs`).
+    /// The size this master has on a page of `units`, in drawing units: the size its family gives (`MasterSpec::declared_size_in`) as its drawing scale reads it (`scale.rs`).
     pub fn size_in(&self, units: Units) -> (f64, f64) {
         if let Some(record) = self.record() {
             let built = match units {
@@ -206,7 +201,7 @@ impl MasterSpec {
             };
             return built.unwrap_or_else(|| self.declared_size_in(units));
         }
-        super::scale::drawing_size(self, units, self.declared_size_in(units))
+        crate::stencil::scale::drawing_size(self, units, self.declared_size_in(units))
     }
 
     /// The size this master's family gives it for a page of `units`: the variant's, or its own (a master with one size). For a master of a scaled stencil it is read by the basis of the
@@ -257,14 +252,12 @@ impl MasterSpec {
         (self.identity.0, renewed::ordinal_of(self.id).unwrap_or(self.identity.1))
     }
 
-    /// Every identity a drawing may hold this master by, which are the ones a drop writes ([`MasterSpec::guid_for`]): each size's for a master with two sizes, else the one. An identity an older
-    /// DiaCraft wrote for the master is none of them (no compatibility with older versions before 1.0.0; owner, 2026-12-05).
+    /// Every identity a drawing may hold this master by, which are the ones a drop writes ([`MasterSpec::guid_for`]): each size's for a master with
+    /// two sizes, else the one. An identity another version of DiaCraft wrote for the master is none of them: before 1.0.0 no version owes another
+    /// compatibility.
     pub(crate) fn identities(&self) -> Vec<String> {
         if self.has_unit_sizes() { vec![self.guid_for(Units::Us), self.guid_for(Units::Metric)] } else { vec![self.guid()] }
     }
-
-    #[cfg(feature = "stencil-tables")]
-    #[cfg(feature = "stencil-tables")]
 
     /// What no source says of this master yet, in words; empty for a master the catalogue holds nothing of.
     #[cfg(feature = "stencil-tables")]
@@ -284,7 +277,7 @@ impl MasterSpec {
     /// The report a drop of this master runs: `Some` for a report master, which places no shape of its own. The window draws such a
     /// master's tile from its own figure and never runs the report for it, and a sweep that drops every master passes it over.
     pub fn report(&self) -> Option<&'static crate::report::Report> {
-        super::hooks::report_of(self)
+        crate::stencil::hooks::report_of(self)
     }
 
     /// The word of the group a drop of this master places in its place: `Some` for a master whose drop places no shape of it, as a report master places none. The
@@ -294,27 +287,30 @@ impl MasterSpec {
     }
 
     /// The group a drop of this master places, as a family declares it.
-    pub(crate) fn built_group(&self) -> Option<&'static super::family::BuiltGroup> {
-        super::hooks::built_of(self)
+    pub(crate) fn built_group(&self) -> Option<&'static crate::stencil::family::BuiltGroup> {
+        crate::stencil::hooks::built_of(self)
     }
+}
 
 /// A size given in millimetres.
 pub(crate) const fn mm(width: f64, height: f64) -> Size {
     Size { width: width / MM_PER_INCH, height: height / MM_PER_INCH }
 }
 
+/// A field of a data row with no known default and no known prompt (M10: neither is known).
+pub(in crate::stencil) const fn field(row: &'static str, label: &'static str, kind: FieldKind) -> FieldDef {
     FieldDef { row, label, kind, value: "", prompt: "" }
 }
 
 /// What the catalogue holds of a master, `None` for a master it holds nothing of.
-pub(super) fn catalog_of(spec: &MasterSpec) -> Option<&'static Catalog> {
+pub(in crate::stencil) fn catalog_of(spec: &MasterSpec) -> Option<&'static Catalog> {
     catalogue::current().catalog_of(spec)
 }
 
 /// The Shape Data rows a drop puts on the page, as the tables give them: only the site and map stencils declare one.
 #[cfg(feature = "stencil-tables")]
 fn tables_page_data(spec: &MasterSpec) -> &'static [FieldDef] {
-    super::family_maps_site::page_data(spec)
+    crate::stencil::family_maps_site::page_data(spec)
 }
 
 #[cfg(not(feature = "stencil-tables"))]
@@ -323,15 +319,13 @@ fn tables_page_data(_: &MasterSpec) -> &'static [FieldDef] {
 }
 
 /// The `PatternFlags` the master `spec` is built with: its declared pattern's, else a hidden line end's (`line_ends.rs`), else 0.
-pub(super) fn pattern_flags_of(spec: &MasterSpec) -> u32 {
-    spec.pattern().map_or_else(|| super::line_ends::pattern_flags(spec), Pattern::flags)
-}
-
+pub(in crate::stencil) fn pattern_flags_of(spec: &MasterSpec) -> u32 {
+    spec.pattern().map_or_else(|| crate::stencil::line_ends::pattern_flags(spec), Pattern::flags)
 }
 
 /// The text of a built-in identity ([`MasterSpec::guid`]): the series and the ordinal, and in the second group `variant`, 0 or the units of a master with two sizes
 /// ([`MasterSpec::guid_for`]).
-pub(super) fn guid_text(series: u16, variant: u16, ordinal: u16) -> String {
+pub(in crate::stencil) fn guid_text(series: u16, variant: u16, ordinal: u16) -> String {
     format!("{{D1AC{series:04X}-{variant:04X}-4000-8000-{ordinal:012X}}}")
 }
 
@@ -400,7 +394,7 @@ fn default_length(inches: f64) -> Cell {
 /// Puts what the catalogue holds besides its data on the master's shape, which was built at `size` for `units`: the exact size where the catalogue says one (all its digits, so that no size is
 /// rounded into the other), the unit the lengths of a metric variant show, the menu rows and the `User` rows. → whether the values the formulas gave must be worked out again (the size is no
 /// whole number of the nine decimals the builder rounds to).
-pub(super) fn dress_master(catalog: &Catalog, units: Units, size: (f64, f64), shape: &mut Shape) -> bool {
+pub(in crate::stencil) fn dress_master(catalog: &Catalog, units: Units, size: (f64, f64), shape: &mut Shape) -> bool {
     let sheet = std::sync::Arc::make_mut(&mut shape.sheet);
     let exact = catalog.sizes != Sizes::Own;
     if exact {
@@ -421,7 +415,7 @@ pub(super) fn dress_master(catalog: &Catalog, units: Units, size: (f64, f64), sh
 
 /// Takes the cached value of every formula cell of a shape and its members away, but an action's (an action cell is never worked out) and a line end drawn from a master (`USE`,
 /// whose value no recalculation gives).
-pub(super) fn forget_values(shape: &mut Shape) {
+pub(in crate::stencil) fn forget_values(shape: &mut Shape) {
     fn forget(cell: &mut Cell) {
         if matches!(&cell.formula, FormulaSlot::Local(f) if !f.source.starts_with("USE(")) {
             cell.value = None;
@@ -444,13 +438,13 @@ pub(super) fn forget_values(shape: &mut Shape) {
 }
 
 /// A length constant in inches with every digit of its number ([`number_text`] rounds to nine places, which would make 25 mm a hair less than 25 mm).
-pub(super) fn exact_length(n: f64) -> Cell {
+pub(in crate::stencil) fn exact_length(n: f64) -> Cell {
     let value = Value::from_number(n).unwrap_or_else(|| Value::from_text(&number_text(n)));
     Cell::constant(value).with_unit("IN")
 }
 
 /// Makes every length of the sheet that shows inches show millimetres: the stored numbers stay inches.
-pub(super) fn show_in_millimetres(sheet: &mut Sheet) {
+pub(in crate::stencil) fn show_in_millimetres(sheet: &mut Sheet) {
     fn change(cell: &mut Cell) {
         if cell.unit.as_deref() == Some("IN") {
             cell.unit = Some("MM".into());
@@ -466,5 +460,10 @@ pub(super) fn show_in_millimetres(sheet: &mut Sheet) {
     }
 }
 
+#[cfg(all(test, feature = "stencil-tables"))]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/model/meta/probes.rs"]
+mod probes;
+
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/model/meta/tests.rs"]
 mod tests;

@@ -1,3 +1,4 @@
+//! What went wrong in a parse.
 
 /// What went wrong in a parse.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -63,6 +64,7 @@ impl ParseErrorKind {
         }
     }
 
+    pub(super) fn message(self) -> &'static str {
         match self {
             ParseErrorKind::Empty => "the formula is empty",
             ParseErrorKind::TooLong => "the formula is too long",
@@ -83,3 +85,4 @@ impl ParseErrorKind {
             ParseErrorKind::BadGuid => "a { that is not a GUID as the one argument of USE",
         }
     }
+}

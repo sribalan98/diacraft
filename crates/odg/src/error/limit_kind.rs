@@ -1,3 +1,5 @@
+//! A cap of this crate's that a package passed.
+
 /// A cap of this crate's that a package passed. Each has a class word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LimitKind {
@@ -57,4 +59,3 @@ impl LimitKind {
         }
     }
 }
-

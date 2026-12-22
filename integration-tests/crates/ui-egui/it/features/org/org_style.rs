@@ -5,7 +5,7 @@
 use egui::{Key, Modifiers, Rect, Shape};
 use serde_json::{Value as Json, json};
 
-use crate::editing::{edit_window, key};
+use crate::edit::text::editing::{edit_window, key};
 use crate::support::{Rest, Window, click, elements_named, press, run_command};
 
 const NAMES: [&str; 13] = [

@@ -1,5 +1,11 @@
 //! The windows that can float and the memory of where each stood: the Shapes window and the task panes.
 
+mod floats;
+
+pub use floats::Floats;
+
+use egui::{Rect, Vec2, vec2};
+
 use crate::panes::Pane;
 use crate::stencils::metrics::MIN_WIDTH;
 
@@ -44,6 +50,7 @@ impl Window {
     }
 
     /// Whether the window can float. The Help pane lays itself out over dialogs and stays docked.
+    pub(crate) fn can_float(self) -> bool {
         !matches!(self, Window::Pane(Pane::Help))
     }
 

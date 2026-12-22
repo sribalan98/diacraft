@@ -9,8 +9,12 @@
 //! A picture is drawn on a **canvas** of any size and fitted into its master's box with one scale in both directions, centred, so that a circle is a circle at the size the master is dropped at.
 //! What the pen records is a list of [`Part`]s, each one `Geometry` section: a filled closed path, or one or more strokes. The builder ([`super::build`]) makes the members from them.
 
-use crate::stencil::maths::SameMaths;
+mod ink;
+mod part;
 
+use crate::stencil::maths::SameMaths;
+pub(in crate::stencil) use ink::Ink;
+pub(in crate::stencil) use part::Part;
 
 /// How an ink is lightened or darkened: the faces of the relief take the same ink a step lighter or darker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,7 +59,6 @@ pub(in crate::stencil) type At = (f64, f64);
 
 /// The line a part draws: its ink and its weight in points, `None` for the master's own weight.
 pub(in crate::stencil) type Stroke = (Ink, Option<f64>);
-
 
 impl Pen {
     /// A pen on a canvas of 100 by 100.
@@ -190,11 +193,12 @@ impl Pen {
     /// A stroked circle (or ellipse) that paints no fill.
     pub(in crate::stencil) fn ring(&mut self, ink: Ink, pt: Option<f64>, centre: At, rx: f64, ry: f64) {
         self.part(Look { fill: None, line: Some((ink, pt)) }, ellipse_path(centre, rx, ry));
+    }
+}
+
 impl Default for Pen {
     fn default() -> Pen {
         Pen { width: 100.0, height: 100.0, parts: Vec::new() }
-    }
-}
     }
 }
 

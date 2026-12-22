@@ -1,3 +1,8 @@
+//! `[language]`: the person's editing languages.
+
+use serde::{Deserialize, Serialize};
+
+use crate::locale::{canonical_tag, tag_of_locale};
 
 /// The most editing languages a person has.
 pub const MAX_EDITING_LANGUAGES: usize = 32;
@@ -15,6 +20,7 @@ pub struct LanguagePrefs {
 }
 
 impl LanguagePrefs {
+    /// The editing languages of a profile that has none, taken from the system: its language, or **none** when it names none. `locale` is what the
     /// system says, in the POSIX or BCP 47 spelling (`de_DE.UTF-8`, `zh-Hans-CN`); `C`, `POSIX`, nothing and what is not a language give an empty list and not `en-US`: `en-US` saved
     /// by a first run under `LANG=C` would stay for good and a run under a real locale would never decide. A program that needs a language meanwhile reads [`LanguagePrefs::preferred`].
     pub fn default_for(locale: Option<&str>) -> LanguagePrefs {
@@ -27,6 +33,7 @@ impl LanguagePrefs {
     }
 
     /// Keeps the tags that are language tags, in canonical case, once each, at most `MAX_EDITING_LANGUAGES`.
+    pub(super) fn bring_into_range(&mut self) -> Vec<String> {
         let before = self.editing.len();
         let mut kept: Vec<String> = Vec::with_capacity(before.min(MAX_EDITING_LANGUAGES));
         for tag in std::mem::take(&mut self.editing) {
@@ -48,4 +55,3 @@ impl LanguagePrefs {
         notes
     }
 }
-

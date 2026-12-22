@@ -3,7 +3,7 @@
 pub mod checks;
 pub mod edits;
 pub mod inputs;
-#[path = "../../../testkit/src/package.rs"]
+#[path = "../../../testkit/src/build/package.rs"]
 pub mod package;
 pub mod plan;
 pub mod seeds;

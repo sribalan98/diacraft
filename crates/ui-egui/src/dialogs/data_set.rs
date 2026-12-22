@@ -1,28 +1,27 @@
-//! The dialogs of the Shape Data Sets window (`panes/shape_data_sets.rs`): **Add Shape Data Set** (and its Help) and the
-//! question before a set is deleted.
+//! The dialogs of the Shape Data Sets window (`panes/shape_data_sets.rs`): Add Shape Data Set (and its
+//! Help) and the question before a set is deleted.
 //!
-//! **Add Shape Data Set** holds a **Name** box; three options, **Create a new set**, **Create a new set from the selected shape** (chosen when the dialog opens with one shape selected, else greyed with
-//! the first chosen) and **Create a new set from an existing set** (greyed in a drawing with no set); the **Existing set** list, live with the third option only; and **OK**, **Cancel** and **Help**. OK
-//! sends one `shapedata.set_add`. With the name blank it says that a name is required, in a message whose OK returns to the dialog with what was typed kept; a name the engine refuses, one another set
-//! has above all, is refused in the dialog's own words. Enter in the Name box is OK. The Existing set list holds the sets of the drawing the window shows (a DiaCraft window holds one drawing).
-//!
-//! **Delete** asks Yes or No first, and Yes sends one `shapedata.set_delete`, which takes the fields the set gave away from the shapes that have it. When a shape the set was applied to has `LockCustProp`
-//! on, Delete asks nothing: it shows **Shape Data definitions are protected**, a message with only an OK, and sends nothing (census part 34). Apply shows the same message when
-//! `shapedata.set_apply` is refused for the same lock (`panes/shape_data_sets.rs`).
+//! Add Shape Data Set holds a Name box; the options Create a new set, Create a new set from the selected shape (chosen when the dialog opens with one
+//! shape selected, else greyed) and Create a new set from an existing set (greyed in a drawing with no set); the Existing set list of the drawing's
+//! sets, live with the third option only; and OK, Cancel and Help. OK sends one `shapedata.set_add`. A blank name brings a message that a name is
+//! required, whose OK returns to the dialog with what was typed kept; a name the engine refuses is refused in the dialog's own words. Enter in the
+//! Name box is OK. Delete asks Yes or No, and Yes sends one `shapedata.set_delete`, which takes the set's fields from the shapes that have it. When a
+//! shape the set was applied to has `LockCustProp` on, Delete asks nothing and shows "Shape Data definitions are protected" with only an OK, sending
+//! nothing; Apply shows the same when `shapedata.set_apply` is refused for that lock.
 
 use std::sync::Arc;
 
 use diacraft_engine::doc::MAX_SET_NAME_CHARS;
 use diacraft_engine::draw::shapedata_sets::{PROTECTED_DETAIL, PROTECTED_HEADING, delete_is_protected};
 use diacraft_engine::{EngineError, Result, shown};
-use egui::{Context, Id, Key, Modifiers, RichText, TextEdit, vec2};
+use egui::{Context, Id, Key, Modifiers, RichText, TextEdit, Ui, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::ask::Card;
-use crate::insert_links::heading;
-use crate::shape_data::words;
-use crate::theme::{self, Tokens, size};
+use crate::dialogs::ask::Card;
+use crate::dialogs::shape_data::words;
+use crate::insert::links::heading;
+use crate::window::theme::{self, Tokens, size};
 
 /// What a new set is made from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,7 +33,7 @@ enum SetSource {
 
 /// The Add Shape Data Set dialog while it is open.
 #[derive(Clone, Debug)]
-pub struct AddSetDialog {
+pub(crate) struct AddSetDialog {
     name: String,
     source: SetSource,
     /// The one shape selected when the dialog opened: its page and `ID`.
@@ -50,10 +49,13 @@ pub struct AddSetDialog {
     focus_name: bool,
 }
 
+/// What a frame of the Add Shape Data Set dialog asked: OK or Cancel.
 #[derive(Default)]
 struct Pressed {
     ok: bool,
     cancel: bool,
+}
+
 impl SetSource {
     /// The word `shapedata.set_add` takes.
     fn word(self) -> &'static str {
@@ -181,7 +183,7 @@ impl DiacraftApp {
         let Some(mut d) = self.ui.shape_data.add_set.take() else { return };
         let screen = ctx.content_rect();
         let width = (screen.width() - 60.0).clamp(280.0, 380.0);
-        let (mut ok, mut cancel) = (false, false);
+        let mut press = Pressed::default();
         // A list that is open closes on Escape in the frame it is pressed, before the dialog could see it; the message over the dialog takes the keys while it is up.
         let list_open = egui::Popup::is_any_open(ctx);
         let covered = d.asking_name;
@@ -190,7 +192,30 @@ impl DiacraftApp {
             ui.set_width(width);
             ui.label(RichText::new("Add Shape Data Set").font(theme::font(size::TAB + 1.0)).color(t.text));
             ui.add_space(8.0);
-            heading(ui, &t, "Name");
+            press.ok |= add_set_name(ui, &t, &mut d, covered, &mut seen);
+            add_set_sources(ui, &t, &mut d, &mut seen);
+            add_set_existing(ui, &t, &mut d, &mut seen);
+            add_set_footer(ui, &t, &d, &mut press, &mut seen);
+        });
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
+        self.note_add_set_seen(seen);
+        add_set_keys(ctx, covered, list_open, &mut press);
+        self.finish_add_set_dialog(ctx, t, d, covered, press);
+    }
+
+    /// Notes the rects the dialog drew, for the control channel.
+    fn note_add_set_seen(&mut self, seen: Vec<(String, egui::Rect, bool)>) {
+        for (name, rect, enabled) in seen {
+            self.note(name, rect, enabled);
+        }
+    }
+
+    /// Puts the dialog back and closes it or adds the set; the name-required card stays over it when it is up.
+    fn finish_add_set_dialog(&mut self, ctx: &Context, t: Tokens, d: AddSetDialog, covered: bool, press: Pressed) {
+        self.ui.shape_data.add_set = Some(d);
+        if press.cancel {
+            self.close_add_data_set();
+        } else if press.ok {
             self.apply_add_data_set();
             ctx.request_repaint();
         }
@@ -208,7 +233,7 @@ impl DiacraftApp {
             buttons: &[("OK", "setname.ok", true)],
             cancel: 0,
         };
-        let entered = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+        let entered = crate::window::widgets::take_default_enter(ctx);
         if (self.show_card(ctx, t, &card).is_some() || entered)
             && let Some(d) = self.ui.shape_data.add_set.as_mut()
         {
@@ -243,7 +268,7 @@ impl DiacraftApp {
         }
     }
 
-    /// The message that Shape Data definitions are protected (census part 34): Delete or Apply was refused for `LockCustProp`, nothing was changed, and its OK, Enter and Escape close it.
+    /// The message that Shape Data definitions are protected: Delete or Apply was refused for `LockCustProp`, nothing was changed, and its OK, Enter and Escape close it.
     fn set_protected_card(&mut self, ctx: &Context, t: Tokens) {
         let card = Card {
             id: "card_shape_data_protected",
@@ -252,10 +277,17 @@ impl DiacraftApp {
             buttons: &[("OK", "setprotected.ok", true)],
             cancel: 0,
         };
-        let entered = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+        let entered = crate::window::widgets::take_default_enter(ctx);
         if self.show_card(ctx, t, &card).is_some() || entered {
             self.ui.shape_data.set_protected = false;
             ctx.request_repaint();
+        }
+    }
+}
+
+/// The Name box. → whether Enter in it asked for OK.
+fn add_set_name(ui: &mut Ui, t: &Tokens, d: &mut AddSetDialog, covered: bool, seen: &mut Vec<(String, egui::Rect, bool)>) -> bool {
+    heading(ui, t, "Name");
     let name = ui.add(
         TextEdit::singleline(&mut d.name)
             .id(Id::unique("add_shape_data_set_name"))
@@ -270,9 +302,11 @@ impl DiacraftApp {
         name.request_focus();
         d.focus_name = false;
     }
-            if !covered && name.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                ok = true;
-            }
+    !covered && name.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter))
+}
+
+/// The three choices of what a new set is made from.
+fn add_set_sources(ui: &mut Ui, t: &Tokens, d: &mut AddSetDialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
     ui.add_space(8.0);
     let words_of = |text: &str| RichText::new(text).font(theme::font(size::LABEL)).color(t.text);
     let choices = [
@@ -288,10 +322,14 @@ impl DiacraftApp {
             d.error = None;
         }
     }
+}
+
+/// The Existing set list, live with the third choice only.
+fn add_set_existing(ui: &mut Ui, t: &Tokens, d: &mut AddSetDialog, seen: &mut Vec<(String, egui::Rect, bool)>) {
     ui.add_space(4.0);
     let from_set = d.source == SetSource::Set;
     ui.indent("add_shape_data_set_existing", |ui| {
-                heading(ui, &t, "Existing set");
+        heading(ui, t, "Existing set");
         let chosen = d.sets.get(d.existing).map_or_else(String::new, |n| n.to_string());
         let list = ui
             .add_enabled_ui(from_set, |ui| {
@@ -312,6 +350,10 @@ impl DiacraftApp {
         list.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, from_set, "Existing set"));
         seen.push(("setadd.existing".to_owned(), list.response.rect, from_set));
     });
+}
+
+/// The refusal of OK, Help, OK and Cancel.
+fn add_set_footer(ui: &mut Ui, t: &Tokens, d: &AddSetDialog, press: &mut Pressed, seen: &mut Vec<(String, egui::Rect, bool)>) {
     if let Some(error) = &d.error {
         ui.add_space(4.0);
         let said = ui.add(egui::Label::new(RichText::new(error.as_str()).font(theme::font(size::LABEL)).color(t.notice_text)).wrap());
@@ -319,32 +361,25 @@ impl DiacraftApp {
     }
     ui.add_space(10.0);
     ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "add_shape_data_set", None);
+        crate::window::widgets::dialog_help(ui, "add_shape_data_set", None);
         for (label, key, is_ok) in [("OK", "setadd.ok", true), ("Cancel", "setadd.cancel", false)] {
             let button = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
             seen.push((key.to_owned(), button.rect, true));
             if button.clicked() {
-                        if is_ok { ok = true } else { cancel = true }
-                    }
-                }
-            });
-        });
-        crate::ask::keep_centred(ctx, modal.response.rect);
-        for (name, rect, enabled) in seen {
-            self.note(name, rect, enabled);
-        }
-    if !covered && !list_open {
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-                cancel = true;
-        }
-        if ctx.memory(|m| m.focused().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
-                ok = true;
+                if is_ok { press.ok = true } else { press.cancel = true }
             }
         }
-        self.ui.shape_data.add_set = Some(d);
-        if cancel {
-            self.close_add_data_set();
-        } else if ok {
+    });
+}
+
+/// Escape is Cancel and Enter is OK, while no list or the name-required card takes them.
+fn add_set_keys(ctx: &Context, covered: bool, list_open: bool, press: &mut Pressed) {
+    if !covered && !list_open {
+        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            press.cancel = true;
+        }
+        if ctx.memory(|m| m.focused().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+            press.ok = true;
         }
     }
 }

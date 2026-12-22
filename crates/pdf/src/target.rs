@@ -37,7 +37,7 @@ const BYTES_PER_PAINT: u64 = 96;
 /// What a glyph costs, in bytes. (Public to `text.rs`.)
 pub(crate) const BYTES_PER_GLYPH: u64 = 48;
 
-/// A straight-sided path of more elements than this is cut to the sheet's printable part before it is written (see
+/// A straight-sided path of more elements than this is cut to the sheet before it is written (see
 /// [`PdfTarget::with_print_limits`]): a polyline of thousands of points across thirty tiles would otherwise be written whole on each.
 const CUT_ABOVE_ELEMENTS: usize = 64;
 
@@ -82,7 +82,7 @@ pub(crate) struct PdfTarget<'a> {
 /// What a sheet of a print is held to.
 #[derive(Clone, Copy)]
 struct PrintLimits {
-    /// The sheet's printable part, in paper inches: what is written is cut to it.
+    /// What the sheet is clipped to, in paper inches: what is written is cut to it.
     clip: Rect,
     /// The bytes the sheet may cost: what the print may still spend.
     budget: u64,
@@ -138,8 +138,8 @@ impl<'a> PdfTarget<'a> {
         !limits.spent
     }
 
-    /// The path as it is to be written on a print's sheet: `None` when none of it can show (it, with the stroke's reach, misses the sheet's
-    /// printable part), cut to the part when it is straight-sided and long, else as it is. An export writes every path as it is, and so does a
+    /// The path as it is to be written on a print's sheet: `None` when none of it can show (it, with the stroke's reach, misses what the
+    /// sheet is clipped to), cut to it when it is straight-sided and long, else as it is. An export writes every path as it is, and so does a
     /// print inside a transform (a reflection's mirror), where a path's own inches are not the sheet's.
     fn fitted<'p>(&self, path: &'p BezPath, stroke: Option<&kurbo::Stroke>) -> Option<Cow<'p, BezPath>> {
         let Some(limits) = self.print.as_ref().filter(|_| self.moved == 0) else { return Some(Cow::Borrowed(path)) };
@@ -634,7 +634,5 @@ fn dash_of(stroke: &kurbo::Stroke, k: f64) -> Option<StrokeDash> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../unit-tests/crates/pdf/src/target/tests.rs"]
+mod tests;

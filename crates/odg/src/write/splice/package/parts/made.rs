@@ -1,3 +1,10 @@
+//! The package or flat document a save has made, opened for the checks of what it wrote.
+
+use super::super::super::super::{WriteError, WriteWork};
+use crate::limits::Limits;
+use crate::package::Opened;
+use crate::write::splice::package::parts::package_part;
+use std::borrow::Cow;
 
 /// The package or flat document a save has made, opened for the checks of what it wrote.
 pub(crate) enum Made<'b> {
@@ -27,3 +34,5 @@ impl<'b> Made<'b> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/odg/src/write/splice/package/parts/made/tests.rs"]
+mod tests;

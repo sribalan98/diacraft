@@ -1,26 +1,25 @@
-//! Lists: shapes that hold their members **in a sequence**, and the layout that keeps the sequence: the lanes of a cross-functional flowchart and its phases.
+//! Lists of lanes and phases: shapes that hold their members in a sequence, and the layout that keeps it (`docs/commands/containers.md` "Swimlanes").
+//! A list is a shape typed `List` that holds its
+//! members under code 2 of its `Relationships` cell in the order the formula names them, each naming it back under 5.
 //!
-//! **What a list is.** A shape typed `List` (`User.msvStructureType`) holds its members under code 2 of its `Relationships` cell, **in the order the
-//! formula names them** (a writer must not sort it; reads the place in that order), and each member names the list under code 5 (both sides). The lists
-//! DiaCraft makes say so with a row of ours, `User.DiaCraftListDirection` (0: the members lie one under the next, 1: side by side). **A list of lanes that another program wrote is laid out
-//! too** ([`FileParts`]): what each of its shapes is, and which way it runs, are read from the file's own cells and boxes, and no row of DiaCraft's is
-//! written into them. A list of anything else that a file holds (a legend's, say) is left as it is: its members move with it, and nothing lays it out.
-//!
-//! (ours: the specifications say a list arranges its members in sequence, and that a lane's width changes and the lanes after it
-//! make room; they give no rule of the arrangement). A list of lanes is laid out in **one pass, in memory**: the members lie one
-//! after the other in their order, the first at the list's top left corner, each as thick as it is (never less than [`MIN_INCHES`]), **all as long as the longest** (or as long as a command
-//! says); a lane that moves to a new place takes what it holds with it, by the same walk a move of a container does. The list is the box of its members, and the frame that holds the lists
-//! is the box of them (with a pool's name strip, and a styled structure's bars, outside them: `strips`). The phases lie across the lanes: a band [`PHASE_BAND_INCHES`] thick along the lanes' first side, each phase as wide as it is, **the last taking what the lanes'
-//! length leaves** (or the phase after the one that was resized: a phase made wider takes the room from the next one, and the length of the lanes is not changed by it), and as high as the
-//! band and the lanes together. A list is read from the cells it has: nothing keeps a second copy of the layout.
-//!
-//! **A structure that runs from right to left** ([`right_to_left`]) is the same layout seen in a mirror: the first phase (or, for lanes that stand side by side, the
-//! first lane) is at the right, the band of phases of standing lanes is at their right side, and a part that grows is anchored at its right edge. The frame's title down a side (a pool's name strip, a
-//! Side Title style's bar) is on the other side, and its box moved by the title's thickness ([`side_title`]); a title across the top and the edge band of the frame stay on their sides.
-//!
-//! **What runs it.** The commands of `swimlane.*`, and the same steps that keep containers in order: a lane moved is put in its place by where its middle lies (a drag of its header reorders it at
-//! the place it is let go), a lane resized, a lane deleted, a lane fitted to its contents ([`after_move`], [`after_resize`], [`after_delete`]). Each is charged to the edit's one budget
-//! (`page::Work`), and a list of more than [`MAX_LIST_MEMBERS`] members is refused in words and not laid out.
+//! DiaCraft's lists say their direction in `User.DiaCraftListDirection` (0 one under the next, 1 side by side); a list of lanes a file holds is read
+//! from its own cells and boxes ([`FileParts`]) and given no row of ours. The layout is one pass in memory: the lanes lie in order from the list's
+//! top left corner, at least [`MIN_INCHES`] thick and all as long as the longest, and the phases lie across them, titled in a band
+//! [`PHASE_BAND_INCHES`] thick along their first side; right to left is the same layout in a mirror ([`right_to_left`], [`side_title`]).
+//! [`after_move`], [`after_resize`] and [`after_delete`] run it within the edit's one budget (`page::Work`), and a list of more than
+//! [`MAX_LIST_MEMBERS`] members is refused in words.
+
+mod dir;
+mod margin_cell;
+mod plan;
+mod plan_phases;
+mod role;
+
+pub use dir::Dir;
+
+pub(super) use margin_cell::MarginCell;
+pub(super) use plan::Plan;
+pub(crate) use role::Role;
 
 use std::collections::{HashMap, HashSet};
 
@@ -33,25 +32,24 @@ use crate::draw::shapes::{move_each, resize_cells};
 use crate::draw::{Problem, settle};
 use crate::stencil::container::{Bars, EDGE_SHARE, Side, StyleSpec, edge_side, find_style};
 use crate::stencil::swimlane::{
-    BPMN_POOL_ROW, DIRECTION_ROW, FRAME, FRAME_MARGIN_ROW, LANE, LANE_MARGIN_ROW, LANES, LIST_DIRECTION_ROW, PHASE, PHASE_BAND_ROW, PHASES, POOL,
-    RIGHT_TO_LEFT_ROW, ROLE_ROW,
+    BPMN_POOL_ROW, DIRECTION_ROW, FRAME_MARGIN_ROW, LIST_DIRECTION_ROW, PHASE_BAND_ROW, POOL, RIGHT_TO_LEFT_ROW, ROLE_ROW,
 };
 
 /// The most members of a list that are laid out. A list of more is refused in words (a file may hold a list of any length, and it is moved with its members as any other).
 pub const MAX_LIST_MEMBERS: usize = 512;
 
 /// The least a lane is thick and a phase is wide, in paper inches.
-pub const MIN_INCHES: f64 = 0.4;
+pub(crate) const MIN_INCHES: f64 = 0.4;
 
 /// The thickness of the band a phase list lies in, along the first side of the lanes, in paper inches, when the list says none of its own.
 pub const PHASE_BAND_INCHES: f64 = 0.35;
 
 /// The least and the most paper inches a phase list's own band may be: `swimlane.create` takes no other, and a list that says otherwise has the usual one.
-pub const PHASE_BAND_LIMITS: (f64, f64) = (0.1, 4.0);
+pub(super) const PHASE_BAND_LIMITS: (f64, f64) = (0.1, 4.0);
+
 /// Boxes that differ by less than this (in drawing units) are the same.
 const EPS: f64 = 1.0e-9;
 
-    fn from_word(word: &str) -> Role {
 const NAMES: [(&str, Named); 6] = [
     ("Swimlane List", Named::Lanes),
     ("Phase List", Named::Phases),
@@ -149,18 +147,6 @@ struct Write {
     outline: Option<Outline>,
 }
 
-/// What a layout does: shapes to move (with what they hold) and boxes to write.
-pub(super) struct Plan {
-    moves: Vec<(u32, (f64, f64))>,
-    writes: Vec<Write>,
-}
-
-impl Plan {
-    pub(super) fn is_empty(&self) -> bool {
-        self.moves.is_empty() && self.writes.is_empty()
-    }
-}
-
 /// The members of a list in the order they have and in the order their middles lie.
 pub(super) struct Order {
     pub now: Vec<u32>,
@@ -225,7 +211,6 @@ impl Screen {
     }
 }
 
-
 /// The band of a phase list that holds the length `held` (its `User.DiaCraftPhaseBand`) in drawing units where a paper inch is `k` of them: `held` where it is
 /// a length within [`PHASE_BAND_LIMITS`], else [`PHASE_BAND_INCHES`]. A number that is none (not finite) is no length.
 pub(super) fn band_of(held: Option<f64>, k: f64) -> f64 {
@@ -281,7 +266,7 @@ fn row(name: &str) -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(name), "Value")
 }
 
-/// The role a shape's own (or inherited) `User.DiaCraftSwimlane` row gives it: `None` for a shape with no such row, which may still be a part by the file's own cells ([`role`]). The read
+/// The role a shape's own (or inherited) `User.DiaCraftSwimlane` row gives it: `None` for a shape with no such row, which may still be a part by the file's own cells ([`role()`]). The read
 /// is charged.
 pub(super) fn own_role(page: &Page<'_>, id: u32) -> Result<Option<Role>, Problem> {
     page.work.charge(4)?;
@@ -308,10 +293,6 @@ pub(super) fn is_pool(page: &Page<'_>, id: u32) -> Result<bool, Problem> {
     Ok(found.and_then(|f| page.reader.worked().text_of(&sheet, &row(ROLE_ROW), &f).map(|text| text.trim() == POOL)).unwrap_or(false))
 }
 
-/// Which of the reference's cells holds a part's margin (census).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum MarginCell {
-    pub(super) fn row(self) -> &'static str {
 /// The reference cell that holds the margin of `id`: a cross-functional frame's `User.visMargins` and a lane's `User.msvSDContainerMargin`, for the parts DiaCraft made and
 /// for those a file's own cells make. `None` for any other container, which keeps DiaCraft's own row, and for **the parts of a pool DiaCraft made** (its frame's own row says
 /// `pool`, its lanes hold `User.BPMNPool`), whose own rows and BPMN's cells hold different lengths. The reads are charged.
@@ -348,7 +329,7 @@ pub(super) fn is_file_frame(page: &Page<'_>, id: u32) -> Result<bool, Problem> {
 }
 
 /// A cross-functional frame's own `User.visMargins`, in drawing units, when it holds a finite length: **the margin a lane added later takes** (`swimlane.insert`, R260 "A new lane's
-/// margin, and the margin Insert > Page gives", observed census). `None` where the frame holds none, so that a new lane's starting margin stands. The read is charged.
+/// margin, and the margin Insert > Page gives"). `None` where the frame holds none, so that a new lane's starting margin stands. The read is charged.
 pub(super) fn frame_margin(page: &Page<'_>, frame: u32) -> Result<Option<f64>, Problem> {
     page.work.charge(4)?;
     let Some(sheet) = page.sheet(frame) else { return Ok(None) };
@@ -589,7 +570,7 @@ fn file_list_role(page: &Page<'_>, list: u32) -> Result<Role, Problem> {
 }
 
 /// The role of a shape typed `List` that a container names as its list: its own row's, or the file's cells' ([`file_list_role`]). **It never asks the role of another container**, so
-/// a chain of containers each naming the next as its list, or two that name each other, is one step and not a walk down the chain (the security scan's finding: the role of a
+/// a chain of containers each naming the next as its list, or two that name each other, is one step and not a walk down the chain (the role of a
 /// container followed the role of the shape it names, one call for each link, and a file of such a chain overflowed the stack).
 fn list_role(page: &Page<'_>, list: u32) -> Result<Role, Problem> {
     if page.typed(list) != Some("List") {
@@ -759,38 +740,14 @@ fn turned(page: &Page<'_>, id: u32) -> bool {
 pub(super) fn plan(page: &Page<'_>, s: &Structure, trigger: Trigger, anchor: Anchor) -> Result<Option<Plan>, Problem> {
     let k = page.k;
     let Some(dir) = direction(page, s.lanes)? else { return Ok(None) };
-    let seen = |b: Screen| if mirror { b.mirrored() } else { b };
-        old.push((*id, seen(b)));
+    let Some(mut layout) = plan_phases::place_mirror(page, s, trigger, dir, k, anchor)? else { return Ok(None) };
+    if !plan_phases::place_phases(&mut layout)? {
+        return Ok(None);
     }
-    let list_now = screen_of(page, s.lanes)?.map(seen);
-    // The phases, when there are some: their boxes and where the length takes up the difference.
-        let Some(b) = screen_of(page, *id)? else { return Ok(None) };
-        phases.push((*id, seen(b)));
-    }
-    // How long the lanes are.
-    let longest = old.iter().map(|(_, b)| b.cross(dir)).fold(0.0_f64, f64::max).max(least);
-    let mut len = match trigger {
-        Trigger::Length(x) => x.max(least),
-        _ => longest,
-    };
-    // A phase's width is along the lanes: the way the phase list runs, which is across the way the lanes lie.
-    // The lanes, one after the other.
-    for (id, o) in &old {
-            writes.push(Write { id: *id, to: seen(to).rect(), outline: outline_of(page, *id)? });
-        Some(now) => write_for(page, s.lanes, seen(now), seen(lanes_box))?,
-        None => Some(Write { id: s.lanes, to: seen(lanes_box).rect(), outline: None }),
-    };
-    writes.extend(list_write);
-        Some(list) => screen_of(page, list)?.map(seen),
-            if let Some(write) = write_for(page, *id, seen(*o), seen(to))? {
-                writes.push(write);
-            }
-        }
-        if let Some(band_box) = band_box {
-            if let Some(write) = write_for_list(page, list, seen(band_box))? {
-        let now = seen(real);
-        let to = with_strip(page, frame, seen(to))?;
-    Ok(Some(Plan { moves, writes }))
+    plan_phases::lane_length(&mut layout);
+    plan_phases::phase_widths(&mut layout)?;
+    let Some(lanes_box) = plan_phases::place_lanes(&mut layout)? else { return Ok(None) };
+    Ok(Some(plan_phases::finish(layout, lanes_box)?))
 }
 
 /// A write of the box `to` for the list `id` (a list that has no box is given one).
@@ -995,24 +952,9 @@ pub(super) fn holding_lists(page: &Page<'_>, ids: &[u32]) -> Result<Vec<u32>, Pr
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/container/lists/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-    //! Kani harnesses of the band of a list of phases ([`band_of`]) and of a structure seen in a mirror (
-    //! [`Screen::mirrored`], [`mirrored_side`]).
-    //!
-    //! * `a_held_band_from_a_tenth_to_four_inches_is_kept_and_any_other_is_the_usual_one_at_eight_scales`,
-    //!   `a_held_number_that_is_not_finite_gives_the_usual_band_at_eight_scales` and `the_band_is_a_number_from_a_tenth_to_four_inches_at_eight_scales`, for any held
-    //!   number or none, at each of the eight scales in [`KS`];
-    //! * `the_band_is_a_number_for_any_k`, for any finite `k` above 0, and `a_held_number_that_is_not_finite_gives_the_usual_band_for_any_power_of_two_k`
-    //!   (where four inches of paper are more drawing units than the largest number, `k` above 4.49e307, the most band is an infinity, and a held
-    //!   infinity was within the limits; a held number is now a band only where it is finite);
-    //! * `a_box_mirrored_twice_is_the_box`, bit for bit, for any box; `a_mirrored_box_keeps_its_top_its_bottom_and_its_order` and `a_mirrored_box_keeps_its_width`;
-    //! * `a_side_mirrored_twice_is_the_side_and_only_left_and_right_change_places`.
-    //!
-    //! **Not proved here:** that a held band within the limits is kept, that the band is within them, and that a held number that is not finite gives exactly the
-    //! usual band, for any finite `k` above 0. With `k` a free number, each ran past 600 seconds (the checker works through the products by `k` as circuits); the
-    //! scales are fixed numbers or powers of two instead.
-}
+#[path = "../../../../../kani-tests/crates/engine/src/draw/container/lists/kani_proofs.rs"]
+mod kani_proofs;

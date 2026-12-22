@@ -11,16 +11,16 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, RowKey, Shape, Sheet, Value};
 
-use super::dress::{CellSet, RowCell};
-use super::family_software_notation::masters;
-use super::group_master::{Factor, MemberFrame, MemberSpec};
-use super::kit::{self, GRID3};
-use super::{
+use crate::stencil::dress::{CellSet, RowCell};
+use crate::stencil::family_software_notation::masters;
+use crate::stencil::group_master::{Factor, MemberFrame, MemberSpec};
+use crate::stencil::kit::{self, GRID3};
+use crate::stencil::{
     CharRow, Co, ConnectorLook, Dress, Flag, LineEnd, MasterSpec, More, Outline, PathSpec, Route, Seg, TextBox, TextSpec, Units, drop_factor, fh, fw,
     meta, number_text, plain,
 };
 
-/// The GUID series of this stencil's masters (design section 4.1).
+/// The GUID series of this stencil's masters.
 const SERIES: u16 = 9;
 
 const Z: Co = fw(0.0);
@@ -84,6 +84,7 @@ static DATA_TYPE_MEMBERS: [MemberSpec; 3] = [
     keyword("Keyword", DATA_TYPE_FRAMES[0], &DATA_TYPE_KEYWORD),
     name_under("Name", DATA_TYPE_FRAMES[1], &DATA_TYPE_NAME),
 ];
+
 static OBJECT_MEMBERS: [MemberSpec; 2] = [boxed("Slots", OBJECT_FRAMES[1], &SLOTS), boxed("Name", OBJECT_FRAMES[0], &OBJECT_NAME)];
 
 static CLASSIFIER_DRESS: Dress = Dress { select_mode: Some(1), text_edit_target: Some(false), obj_type: Some(1), ..Dress::NONE };
@@ -97,9 +98,11 @@ static CLASSIFIER_MORE: More = More { dress: Some(&CLASSIFIER_DRESS), hidden: fa
 /// The whole box.
 const OUTLINE_FRAME: MemberFrame =
     MemberFrame::Formulas { pin_x: "Sheet.5!Width*0.5", pin_y: "Sheet.5!Height*0.5", width: "Sheet.5!Width", height: "Sheet.5!Height" };
+
 /// The header band, `User.HdrHgt` tall, hanging from the top edge by its own local pin at its top middle: [`finish_classifier`] writes that local pin, so its pin is the group's top edge.
 const HEADER_FRAME: MemberFrame =
     MemberFrame::Formulas { pin_x: "Sheet.5!Width*0.5", pin_y: "Sheet.5!Height", width: "Sheet.5!Width", height: "Sheet.5!User.HdrHgt" };
+
 /// The keyword line, `User.StereoTypeHgt` tall, at the top of the header: it keeps that size while it is hidden.
 const KEYWORD_FRAME: MemberFrame = MemberFrame::Formulas {
     pin_x: "Sheet.5!Width*0.5",
@@ -107,7 +110,8 @@ const KEYWORD_FRAME: MemberFrame = MemberFrame::Formulas {
     width: "Sheet.5!Width",
     height: "Sheet.5!User.StereoTypeHgt",
 };
-/// The template parameter box (census answer). While `User.TemplateParm` is on, it is as wide and as tall as its words need, and at least 12 x 3 mm (the frame writes the lengths in
+
+/// The template parameter box. While `User.TemplateParm` is on, it is as wide and as tall as its words need, and at least 12 x 3 mm (the frame writes the lengths in
 /// inches, times the drop factor); while it is off, it is 0 x 0. Its local pin is its middle (the group master's own), its middle is on the classifier's top edge, and its right edge is 3 mm in from the
 /// classifier's right edge, so a longer text widens it leftwards. This template's 0.5 share of the width and 3 mm step are written as constants: the theme property that picks them in the reference's formula
 /// is not read. Nothing reads back into the box's size, so the header, which reads its height, makes no loop.
@@ -120,6 +124,7 @@ const PARAMETER_FRAME: MemberFrame = MemberFrame::Formulas {
 
 // The locks of the parts: every part holds `LockDelete`; the outline, the keyword line and the box also their place and their angle; the header band also its size and its words.
 const OUTLINE_LOCKS: [(&str, f64); 4] = [("LockDelete", 1.0), ("LockMoveX", 1.0), ("LockMoveY", 1.0), ("LockRotate", 1.0)];
+
 const HEADER_LOCKS: [(&str, f64); 7] = [
     ("LockDelete", 1.0),
     ("LockWidth", 1.0),
@@ -129,15 +134,17 @@ const HEADER_LOCKS: [(&str, f64); 7] = [
     ("LockRotate", 1.0),
     ("LockTextEdit", 1.0),
 ];
+
 /// The keyword line holds a line of words in a box no taller than its own, so no margin above or below.
 const WORDS_CELLS: [(&str, f64); 6] =
     [("LockDelete", 1.0), ("LockMoveX", 1.0), ("LockMoveY", 1.0), ("LockRotate", 1.0), ("TopMargin", 0.0), ("BottomMargin", 0.0)];
+
 /// The box's locks. Its margins at top and bottom are written by [`finish_classifier`], in points.
 const PARAMETER_LOCKS: [(&str, f64); 4] = OUTLINE_LOCKS;
 /// The box's top and bottom margins, in points: measured. With them, `TEXTHEIGHT` of one 10 point line is the reference's box height, 5.6457 mm. The side margins stay the style's 4 points.
 const PARAMETER_MARGIN_PT: f64 = 2.0;
 
-// The look of the parts as measured (census answer), each depending on the theme's Embellishment. The parts hold no line weight of their own, so each reads the theme's, as the keyword line
+// The look of the parts as measured, each depending on the theme's Embellishment. The parts hold no line weight of their own, so each reads the theme's, as the keyword line
 // does (`THEMEVAL()`, from its style).
 
 /// The body (the outline's fill): near white whatever the theme's colours are, white where the Embellishment is 1.
@@ -155,6 +162,7 @@ static HEADER_DRESS: Dress = Dress { fill: Some(HEADER_FILL), line_pattern: Some
 static CLASS_KEYWORD_DRESS: Dress = keyword_line("\u{ab}Stereotype\u{bb}");
 static INTERFACE_KEYWORD_DRESS: Dress = keyword_line("\u{ab}Interface\u{bb}");
 static ENUMERATION_KEYWORD_DRESS: Dress = keyword_line("\u{ab}Enumeration\u{bb}");
+
 /// The box's corners are square: it holds a `Rounding` of 0 of its own, and keeps `User.Rounding` as a row nothing reads.
 static PARAMETER_DRESS: Dress = Dress {
     text: TextSpec::Plain("parameter"),
@@ -169,6 +177,7 @@ static PARAMETER_DRESS: Dress = Dress {
 /// The keyword line draws nothing of its own, and hides with its words.
 const KEYWORD_PATHS: [PathSpec; 1] =
     [PathSpec { fill: false, segs: &RECT_SEGS, no_show: Flag::Formula("NOT(Sheet.5!User.StereoType)"), no_line: Flag::On }];
+
 const PARAMETER_PATHS: [PathSpec; 1] =
     [PathSpec { fill: true, segs: &RECT_SEGS, no_show: Flag::Formula("NOT(Sheet.5!User.TemplateParm)"), no_line: Flag::Off }];
 
@@ -208,26 +217,29 @@ const US_MARGIN_IN: f64 = 0.03125;
 const US_LEAST_HEADER_IN: f64 = 0.4375;
 /// `User.WidthMin`.
 const US_WIDTH_MIN_IN: f64 = 1.0167;
+
 /// The template parameter box's frame: at least 0.5 x 0.125 in, and its right edge 0.125 in in from the Class's.
 const US_PARAMETER_FRAME: [(&str, &str); 3] = [
     ("PinX", concat!("GUARD(Sheet.5!Width-Width*0.5-", scaled!("0.125"), ")")),
     ("Width", concat!("GUARD(IF(Sheet.5!User.TemplateParm,MAX(", scaled!("0.5"), ",TEXTWIDTH(TheText)),0))")),
     ("Height", concat!("GUARD(IF(Sheet.5!User.TemplateParm,MAX(", scaled!("0.125"), ",TEXTHEIGHT(TheText,Width)),0))")),
 ];
+
 /// The box's `User.Rounding`.
 const US_ROUNDING: &str = scaled!("0.125");
 
+/// A Separator's line pattern: 23 unless the theme's Embellishment is 1, then the theme's.
 const SEPARATOR_PATTERN: &str = r#"GUARD(IF(THEMEPROP("Embellishment")<>1,23,THEMEVAL()))"#;
 /// A Separator's line weight: 1.5 pt for an Embellishment of 1, 0.75 pt for 3, and else the theme's.
 const SEPARATOR_WEIGHT: &str = r#"IF(THEMEPROP("Embellishment")=1,1.5 pt,IF(THEMEPROP("Embellishment")=3,0.75 pt,THEMEVAL()))"#;
 
-/// A Separator's line follows the theme's Embellishment, and its `User.ItemIndex` is its place in its list, counted from 1, and -1 outside any list (census answer). The index has no
 // ---- the note -------------------------------------------------------------------------------------------------------------------------
 
 /// A note's text is plain, flush left and at the top, as a comment's is. (The Use Case stencil's note is this one.)
-pub(super) static NOTE_DRESS: Dress =
+pub(in crate::stencil) static NOTE_DRESS: Dress =
     Dress { text: TextSpec::Plain("Note"), chars: &LIST_CHARS, rows: &[LEFT], locks: &AT_TOP, obj_type: Some(1), ..Dress::NONE };
-pub(super) static NOTE_MORE: More = More { dress: Some(&NOTE_DRESS), hidden: false, brings: &[] };
+
+pub(in crate::stencil) static NOTE_MORE: More = More { dress: Some(&NOTE_DRESS), hidden: false, brings: &[] };
 
 // ---- the lines ------------------------------------------------------------------------------------------------------------------------
 
@@ -242,13 +254,15 @@ const NOTE_LINK: ConnectorLook = ConnectorLook {
     compound: None,
 };
 
+/// The masters in the order the Shapes window lists them: the reference's sixteen, Data Type and Object after Enumeration, Note Link last.
+pub(in crate::stencil) static MASTERS: [MasterSpec; 19] = [
     masters::UML_CLASS_CLASS,
     masters::UML_CLASS_MEMBER,
     masters::UML_CLASS_SEPARATOR,
     masters::UML_CLASS_INTERFACE,
     masters::UML_CLASS_ENUMERATION,
-    classifier("uml-class.data-type", super::names::master("uml-class.data-type"), 5, (1.6, 0.96), &DATA_TYPE_MEMBERS, &CLASSIFIER_MORE),
-    classifier("uml-class.object", super::names::master("uml-class.object"), 6, (1.6, 0.8), &OBJECT_MEMBERS, &CLASSIFIER_MORE),
+    classifier("uml-class.data-type", crate::stencil::names::master("uml-class.data-type"), 5, (1.6, 0.96), &DATA_TYPE_MEMBERS, &CLASSIFIER_MORE),
+    classifier("uml-class.object", crate::stencil::names::master("uml-class.object"), 6, (1.6, 0.8), &OBJECT_MEMBERS, &CLASSIFIER_MORE),
     masters::UML_CLASS_PACKAGE,
     masters::UML_CLASS_PACKAGE_COLLAPSED,
     masters::UML_CLASS_NOTE,
@@ -260,7 +274,7 @@ const NOTE_LINK: ConnectorLook = ConnectorLook {
     masters::UML_CLASS_REALIZATION,
     masters::UML_CLASS_DEPENDENCY,
     masters::UML_CLASS_COMPOSITE,
-    line("uml-class.note-link", super::names::master("uml-class.note-link"), 15, NOTE_LINK, &More::NONE),
+    line("uml-class.note-link", crate::stencil::names::master("uml-class.note-link"), 15, NOTE_LINK, &More::NONE),
 ];
 
 const fn list(text: &'static str) -> Dress {
@@ -425,7 +439,7 @@ fn finish_us_class(shape: &mut Shape) {
 /// an optional and an other fragment of UML Sequence are groups whose own words are their guard, the alternative fragment one whose own words are its operator, and a Node and
 /// a Node Instance groups whose own words are their name, as an Artifact, a Deployment Spec, a Component and their instances are: they ask the theme for its colour
 /// the same way.
-pub(super) fn ask_the_theme(id: &str, shape: &mut Shape) {
+pub(in crate::stencil) fn ask_the_theme(id: &str, shape: &mut Shape) {
     if !matches!(
         id,
         "uml-class.class"
@@ -461,9 +475,9 @@ pub(super) fn ask_the_theme(id: &str, shape: &mut Shape) {
 }
 
 /// A Member is at least 6.35 mm tall on paper, and else as tall as its words need at its width. Its words start at its left edge, and its block grows with them. Its
-/// `User.ContainerMargin` is the margin of the list that holds it, and 0 on its own (census answer). Its words and line contrast with the page and its fill is wholly clear; its
-/// geometry, the box of its words, draws neither a fill nor a line. It holds no `FillBkgndTrans` of its own, so the fill's background reads the style's, as the reference's Member does (census
-/// The owner's ruling (a)); an `.odg` gives its one opacity to the marks' cell alone for a solid fill, so a Save As reads back no cell the drawing lacks.
+/// `User.ContainerMargin` is the margin of the list that holds it, and 0 on its own. Its words and line contrast with the page and its fill is wholly clear; its
+/// geometry, the box of its words, draws neither a fill nor a line. It holds no `FillBkgndTrans` of its own, so the fill's background reads the style's, as the reference's Member does;
+/// an `.odg` gives its one opacity to the marks' cell alone for a solid fill, so a Save As reads back no cell the drawing lacks.
 fn finish_member(shape: &mut Shape) {
     let factor = drop_factor(Factor::Shape);
     let sheet = Arc::make_mut(&mut shape.sheet);
@@ -477,7 +491,7 @@ fn finish_member(shape: &mut Shape) {
     }
 }
 
-/// A Separator's line pattern: 23 unless the theme's Embellishment is 1, then the theme's (census answer).
+/// A Separator's line follows the theme's Embellishment, and its `User.ItemIndex` is its place in its list, counted from 1, and -1 outside any list. The index has no
 /// unit, and neither has the pattern. Its line is the theme's first line style of a 1-D shape: `QuickStyleType` 1 and the line, fill and effect matrices 1.
 fn finish_separator(shape: &mut Shape) {
     let sheet = Arc::make_mut(&mut shape.sheet);
@@ -519,11 +533,9 @@ const fn classifier(
     }
 }
 
-/// The masters in the order the Shapes window lists them: the reference's sixteen, Data Type and Object after Enumeration, Note Link last.
-pub(super) static MASTERS: [MasterSpec; 19] = [
 /// The search words of DiaCraft's extras, space separated, or `""`; the family's words of the reference's masters are read first
 /// (`family_software_notation::tables::words`).
-pub(super) fn keywords(master_id: &str) -> &'static str {
+pub(in crate::stencil) fn keywords(master_id: &str) -> &'static str {
     match master_id {
         "uml-class.data-type" => "datatype primitive value type classifier",
         "uml-class.object" => "instance slot snapshot",
@@ -533,8 +545,13 @@ pub(super) fn keywords(master_id: &str) -> &'static str {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/uml/uml_class/dress_tests.rs"]
 mod dress_tests;
+
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/uml/uml_class/hostile_tests.rs"]
 mod hostile_tests;
+
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/uml/uml_class/tests.rs"]
 pub(crate) mod tests;

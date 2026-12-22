@@ -5,7 +5,7 @@
 
 use std::f64::consts::PI;
 
-use super::super::family_general::figure::{E, Path, Pen, UserValue, Z, f, h, mm, w};
+use crate::stencil::family_general::figure::{E, Path, Pen, UserValue, Z, f, h, mm, w};
 use crate::stencil::maths::SameMaths;
 
 /// The corner radius and the cut a rounded or cut rectangle starts with, in millimetres (M12: 4 mm).
@@ -19,6 +19,7 @@ const CORNERS: [&str; 4] = ["TopLeft", "TopRight", "BotLeft", "BotRight"];
 
 /// The `User` rows that say whether each corner is cut.
 const SNIP_ROWS: [&str; 4] = ["CTypeTopLeftSnip", "CTypeTopRightSnip", "CTypeBotLeftSnip", "CTypeBotRightSnip"];
+
 /// Draws the Basic Shapes master `id` (the ids of `facts.rs`).
 pub(in crate::stencil) fn draw(id: &str, p: &mut Pen) {
     p.line_points(0.24);
@@ -99,7 +100,7 @@ fn held(value: &str, least: &str, most: &str) -> String {
 /// Half an ellipse on the bottom edge of the box, one member.
 fn half_disc(p: &mut Pen) {
     let arc = Path::from(Z, Z).line(w(1.0), Z).arc((Z, Z), (w(0.5), h(1.0)), f("Width*0.5/Height"));
-    p.member(super::super::family_general::figure::Member::new("Arc", vec![arc]));
+    p.member(crate::stencil::family_general::figure::Member::new("Arc", vec![arc]));
 }
 
 /// Two arcs that meet at the top and the bottom; the handle holds the left arc's middle and mirrors it on the right.
@@ -245,9 +246,8 @@ fn star(p: &mut Pen, n: u32) {
 
 /// A number as a formula holds it, to nine places.
 fn n9(v: f64) -> String {
-    super::super::number_text(v)
+    crate::stencil::number_text(v)
 }
-
 
 /// The text of the corner's `User` value the spec records, if it does.
 fn recorded(p: &Pen, name: &str) -> Option<&'static str> {
@@ -332,7 +332,7 @@ fn cornered(p: &mut Pen) {
 
 /// A box seen from the front and above to the right: the front face is the group, the top and side faces are members in a lighter and a darker tint.
 fn cube(p: &mut Pen) {
-    use super::super::family_general::figure::Member;
+    use crate::stencil::family_general::figure::Member;
     p.handle_at(0, Z, h(0.8));
     p.user("Depth", UserValue::Length(f(held(&format!("Height-{}", p.hy(0)), "0", "MIN(Width,Height)*0.5"))));
     let d = "User.Depth";
@@ -373,7 +373,7 @@ fn cube(p: &mut Pen) {
 
 /// A cylinder standing up: the body is the group, the top face a member.
 fn can(p: &mut Pen) {
-    use super::super::family_general::figure::Member;
+    use crate::stencil::family_general::figure::Member;
     p.handle_at(0, w(0.5), h(0.8));
     p.user("Rim", UserValue::Length(f(held(&format!("(Height-{})*0.5", p.hy(0)), "Height*0.01", "Height*0.4"))));
     let ratio = f("Width*0.5/User.Rim");
@@ -408,7 +408,7 @@ fn cone(p: &mut Pen) {
 
 /// A cone standing on its point under an elliptical top face: the body is the group, the face a member.
 fn inverted_cone(p: &mut Pen) {
-    use super::super::family_general::figure::Member;
+    use crate::stencil::family_general::figure::Member;
     p.handle_at(0, w(0.499), Z);
     p.handle_at(1, w(0.5), h(1.0));
     p.user("Apex", UserValue::Length(f(held(&p.hx(0), "0", "Width"))));
@@ -426,7 +426,7 @@ fn inverted_cone(p: &mut Pen) {
 
 /// A square pyramid seen from the front and to one side: two faces in different tints.
 fn pyramid(p: &mut Pen) {
-    use super::super::family_general::figure::Member;
+    use crate::stencil::family_general::figure::Member;
     p.handle_at(0, w(0.276), h(1.0));
     p.user("Apex", UserValue::Length(f(held(&p.hx(0), "0", "Width"))));
     p.path(Path::polygon(vec![(Z, h(0.2)), (w(0.572), Z), (f("User.Apex"), h(1.0))]));
@@ -437,7 +437,7 @@ fn pyramid(p: &mut Pen) {
 
 /// A funnel: the body and its mouth are members.
 fn funnel(p: &mut Pen) {
-    use super::super::family_general::figure::Member;
+    use crate::stencil::family_general::figure::Member;
     p.handle_at(0, w(0.5), h(1.0));
     p.user("Mouth", UserValue::Length(f(held(&format!("{}-Height*0.88", p.hy(0)), "Height*0.01", "Height*0.4"))));
     let g = "Sheet.5!User.Mouth";
@@ -576,7 +576,7 @@ fn chevron(p: &mut Pen) {
 
 /// A toothed wheel with a round hole.
 fn gear(p: &mut Pen) {
-    use super::super::family_general::figure::Member;
+    use crate::stencil::family_general::figure::Member;
     p.handle_at(0, w(0.769), h(0.5));
     p.user("Hole", UserValue::Length(f(held(&format!("{}-Width*0.5", p.hx(0)), "Width*0.05", "Width*0.34"))));
     // Eight teeth, at every 45 degrees, each a flat tip: the tip of a tooth on an axis reaches the box, and a diagonal tip reaches the points the spec records.
@@ -619,7 +619,7 @@ fn no_symbol(p: &mut Pen) {
 }
 
 /// A curved stroke bowing out to one side, as tall as the box.
-#[allow(
+#[expect(
     clippy::approx_constant,
     reason = "the middle of each quarter arc is written to four places in the formula, as the catalogue's stamps hold it"
 )]

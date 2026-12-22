@@ -6,8 +6,8 @@ use diacraft_doc::{FormulaSlot, Owner};
 use diacraft_engine::{Session, theme};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::odg_build::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The six locks that Allow Themes sets, in the order of the Protection dialog's boxes (`From theme colors` to `From theme index`) and `LockVariation`.
@@ -19,7 +19,7 @@ const SELECTORS: [&str; 7] =
 
 // ---- helpers ----------------------------------------------------------------------------------------------------------------------------
 
-/// A drawing with two rectangles P1 and P2 and Tidepool applied, as the census fixture had Ion.
+/// A drawing with two rectangles P1 and P2 and Tidepool applied.
 fn themed_pair() -> (Session, u32, u32) {
     let mut s = blank_session();
     let p1 = drop_shape(&mut s, "rectangle", 3.0, 6.0);
@@ -155,6 +155,7 @@ fn every_theme_command_leaves_a_pinned_shape_as_it_is() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the seven guarded locks are exact in f64")]
 fn each_of_the_locks_keeps_the_number_it_guards_even_when_the_others_are_off() {
     // A shape with a number of its own (a shape pasted from a drawing with another theme) keeps it while the matching lock is set, and takes the page's number when it is not.
     let (mut s, ..) = themed_pair();

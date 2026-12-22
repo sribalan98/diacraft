@@ -50,9 +50,9 @@ pub struct Item {
     /// The bytes in hand: never more than [`MAX_ITEM_BYTES`].
     held: usize,
 }
+
 /// Makes the bytes of a promised format, once.
 pub type Renderer = Box<dyn FnOnce(&RenderBudget) -> Result<Vec<u8>, String> + Send>;
-
 
 impl Item {
     /// An item with no format.

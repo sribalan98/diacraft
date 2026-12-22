@@ -8,9 +8,9 @@ use diacraft_doc::{CellAddr, CellName, EffectiveRow, Resolved, Resolver, Section
 use diacraft_geom::kurbo::{BezPath, Size};
 use diacraft_geom::{BuiltPaths, GeomRow, Nurbs, Polyline, SectionFlags, build_paths};
 
-use crate::limits::MAX_GEOMETRY_SECTIONS;
-use crate::read::{Cx, Val};
-use crate::skips::SkipKind;
+use crate::cells::read::{Cx, Val};
+use crate::frames::limits::MAX_GEOMETRY_SECTIONS;
+use crate::frames::skips::SkipKind;
 
 /// The paths of one `Geometry` section, in the shape's own frame (drawing units, x right, y up).
 pub(crate) struct SectionPaths {
@@ -154,7 +154,7 @@ fn section_rows(cx: &Cx<'_, '_>, at: &SheetRef, key: &SectionKey, rows: &[Effect
 pub(crate) fn build(cx: &Cx<'_, '_>, at: &SheetRef, size: Size, rows_left: usize, who: &dyn Fn() -> String) -> Option<ShapeGeometry> {
     let res: &Resolver<'_> = &cx.res;
     let keys = res.effective_sections(at, "Geometry")?;
-    // Listing the sections of a sheet costs about 279 microseconds for 1,024 of them (the Task 4 review): each counts as a row.
+    // Listing the sections of a sheet costs about 279 microseconds for 1,024 of them: each counts as a row.
     let mut out = ShapeGeometry { has_geometry: !keys.is_empty(), rows: keys.len().min(MAX_GEOMETRY_SECTIONS), ..ShapeGeometry::default() };
     if keys.len() > MAX_GEOMETRY_SECTIONS {
         cx.note_n(SkipKind::SectionsCut, keys.len() - MAX_GEOMETRY_SECTIONS, who);

@@ -5,11 +5,11 @@ use std::sync::Arc;
 
 use diacraft_doc::{NewComment, Shape, ShapeList, ShapeType};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Open, custom, open, open_bytes, part, real};
-use crate::write_groups::{group, member, num};
-use crate::write_groups_face::faced;
-use crate::write_new::{connector, glue_part, push_shape};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Open, custom, open, open_bytes, part, real};
+use crate::write::shapes::write_groups::{group, member, num};
+use crate::write::shapes::write_groups_face::faced;
+use crate::write::shapes::write_new::{connector, glue_part, push_shape};
 
 /// The `draw:id` of the one `draw:g` of the content.
 fn group_id_in(content: &str) -> String {

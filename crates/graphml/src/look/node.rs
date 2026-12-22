@@ -1,6 +1,7 @@
 //! The look of a node.
 
 use diacraft_color::Rgba;
+use diacraft_container::xml::El;
 
 use super::{Geometry, Line, NodeLook, kind, line, measure};
 use crate::error::Error;
@@ -28,13 +29,13 @@ pub(crate) enum Group {
 pub(crate) struct Found<'a> {
     pub(crate) look: NodeLook,
     /// `None` when the node has no element for a label, which is not a label with no text.
-    pub(crate) labels: Option<Vec<At<'a>>>,
+    pub(crate) labels: Option<Vec<&'a El>>,
     pub(crate) group: Group,
 }
 
 /// Reads the look `drawn` gives the node `id`. `as_group` is what the node itself says it is.
 pub(crate) fn read<'a>(drawn: At<'a>, (id, as_group): (&str, Group), notes: &mut Notes) -> Result<Found<'a>, Error> {
-    let (active, others) = active(drawn, notes)?;
+    let (active, all) = active(drawn, notes)?;
     let mut group = as_group;
     if is_group(&active) && group == Group::No {
         group = Group::Open;
@@ -46,36 +47,50 @@ pub(crate) fn read<'a>(drawn: At<'a>, (id, as_group): (&str, Group), notes: &mut
     let mut chosen = active;
     if group == Group::Closed {
         notes.add(class::GROUP_OPENED, id);
-        if is_closed(&chosen)? != Some(false) {
-            let mut all = others;
-            let open = all.iter().map(is_closed).collect::<Result<Vec<_>, _>>()?.iter().position(|closed| *closed == Some(false));
-            if !all.is_empty() {
-                chosen = all.swap_remove(open.unwrap_or(0));
-            }
+        if let Some(all) = all
+            && is_closed(&chosen)? != Some(false)
+            && let Some(open) = open_one(&all)?
+        {
+            chosen = open;
         }
     }
     let (look, labels) = one(&chosen, id, notes)?;
     Ok(Found { look, labels, group })
 }
 
-/// The look in use among those `drawn` holds, and all of them in order when it holds several.
-fn active<'a>(drawn: At<'a>, notes: &mut Notes) -> Result<(At<'a>, Vec<At<'a>>), Error> {
+/// The look in use among those `drawn` holds, and the element that holds them all when there are several to choose from.
+fn active<'a>(drawn: At<'a>, notes: &mut Notes) -> Result<(At<'a>, Option<At<'a>>), Error> {
     if !matches!(drawn.name(), "ProxyAutoBoundsNode" | "ProxyShapeNode") {
-        return Ok((drawn, Vec::new()));
+        return Ok((drawn, None));
     }
-    let Some(list) = drawn.looks()?.into_iter().find(|child| child.name() == "Realizers") else { return Ok((drawn, Vec::new())) };
-    let (mut all, again) = (list.looks()?, list.looks()?);
+    let Some(list) = drawn.look("Realizers")? else { return Ok((drawn, None)) };
+    let mut count = 0_usize;
+    for look in list.looks() {
+        look?;
+        count = count.saturating_add(1);
+    }
     let index = list.attr("active").map_or(Some(0), |text| {
-        let index = text.trim().parse::<usize>().ok().filter(|index| *index < all.len());
+        let index = text.trim().parse::<usize>().ok().filter(|index| *index < count);
         if index.is_none() {
             notes.invalid("active", text);
         }
         index
     });
-    if all.is_empty() {
-        return Ok((drawn, Vec::new()));
+    let Some(active) = list.looks().nth(index.unwrap_or(0)).transpose()? else { return Ok((drawn, None)) };
+    Ok((active, Some(list)))
+}
+
+/// The look of `all` that a closed group is drawn by: the first that is an open one's, else the first.
+fn open_one<'a>(all: &At<'a>) -> Result<Option<At<'a>>, Error> {
+    let mut first = None;
+    for look in all.looks() {
+        let look = look?;
+        if is_closed(&look)? == Some(false) {
+            return Ok(Some(look));
+        }
+        first.get_or_insert(look);
     }
-    Ok((all.swap_remove(index.unwrap_or(0)), again))
+    Ok(first)
 }
 
 fn is_group(el: &At<'_>) -> bool {
@@ -84,21 +99,22 @@ fn is_group(el: &At<'_>) -> bool {
 
 /// What the state of `el` says of it. `None` when it says nothing.
 fn is_closed(el: &At<'_>) -> Result<Option<bool>, Error> {
-    Ok(el.looks()?.iter().find(|child| child.name() == "State").and_then(|state| state.attr("closed")).and_then(flag))
+    Ok(el.look("State")?.and_then(|state| state.attr("closed")).and_then(flag))
 }
 
 /// The look and the labels of the one element `el`.
-fn one<'a>(el: &At<'a>, id: &str, notes: &mut Notes) -> Result<(NodeLook, Option<Vec<At<'a>>>), Error> {
+fn one<'a>(el: &At<'a>, id: &str, notes: &mut Notes) -> Result<(NodeLook, Option<Vec<&'a El>>), Error> {
     let mut look = NodeLook { geometry: None, outline: Outline::Box, fill: None, line: Line::USUAL };
     let mut shape = None;
     let mut labels = Vec::new();
-    for child in el.looks()? {
+    for child in el.looks() {
+        let child = child?;
         match child.name() {
-            "Geometry" => look.geometry = look.geometry.or(geometry(&child, notes)),
+            "Geometry" => look.geometry = look.geometry.or(geometry(child.el, notes)),
             "Fill" => look.fill = fill(&child, id, notes),
             "BorderStyle" => look.line = line(&child, notes),
             "Shape" => shape = child.attr("type"),
-            "NodeLabel" => labels.push(child),
+            "NodeLabel" => labels.push(child.el),
             "Image" if child.attr("href").is_some() => notes.add(class::EXTERNAL_IGNORED, "href"),
             // Insets, bounds, shadows and the state steer how the program that wrote the file draws and resizes.
             _ => {}
@@ -117,7 +133,7 @@ fn one<'a>(el: &At<'a>, id: &str, notes: &mut Notes) -> Result<(NodeLook, Option
 }
 
 /// The box `el` gives. `None` without a place.
-fn geometry(el: &At<'_>, notes: &mut Notes) -> Option<Geometry> {
+fn geometry(el: &El, notes: &mut Notes) -> Option<Geometry> {
     let (x, y) = (measure(el, "x", notes), measure(el, "y", notes));
     let mut side = |name: &str| {
         let text = el.attr(name).unwrap_or_default();

@@ -6,9 +6,9 @@ use diacraft_doc::Document;
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::draw_tools::{flag, kinds, local, near, near_p, num_of, num0, on_page, rows, shape_of};
-use crate::edit::{doc, drop_shape, id_of};
-use crate::shapeops::{Build, session_with};
+use crate::draw::pen::draw_tools::{flag, kinds, local, near, near_p, num_of, num0, on_page, rows, shape_of};
+use crate::draw::shapeops::shapeops::{Build, session_with};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 // ----: Edit Points on a drawn line -----------------------------------------------------------------------------------
@@ -688,7 +688,7 @@ fn a_shape_with_several_sections_lists_and_edits_each_and_the_others_stay() {
 
 #[test]
 fn a_moved_vertex_is_saved_and_opened_again_in_diacraft_vsdx_and_odg_with_its_rows_and_what_it_draws() {
-    use crate::native_common::{Dir, opened};
+    use crate::support::native_common::{Dir, opened};
     let dir = Dir::new();
     for ext in ["diacraft", "vsdx", "odg"] {
         let mut s = blank_session();

@@ -12,6 +12,7 @@ fn a_failed_info_is_kept_for_the_dialog_to_say() {
     assert!(words.contains("999"), "{words}");
 }
 
+/// As the Card Styles cache (`org_style_ui.rs`), the family pictures are kept for one width.
 #[test]
 fn the_cache_holds_the_pictures_of_one_width() {
     let ctx = egui::Context::default();

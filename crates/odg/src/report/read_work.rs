@@ -1,3 +1,5 @@
+//! What a read cost, in the units each loop walks: a test holds a read to these and not to a time.
+
 /// What a read cost, in the units each loop walks: a test holds a read to these and not to a time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ReadWork {
@@ -28,6 +30,7 @@ pub struct ReadWork {
     pub name_bytes: u64,
     /// Style property values parsed: each value a style holds as a length, a percentage, a colour, a size and so on, once, when its style is
     /// read, whatever the number of runs, paragraphs, list items and shapes that show it. A value is read into its typed form then, and
+    /// every use reads the typed form (`read/styling/typed.rs`).
     pub value_parses: u64,
     /// Levels of list styles visited to choose the one a list's depth names: the most a binary search of the style's levels can take, for
     /// each list that has a style.

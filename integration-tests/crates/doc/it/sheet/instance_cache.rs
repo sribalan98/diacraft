@@ -1,6 +1,6 @@
 //! `Resolved::inherits_instance_cache`: **a value a shape takes from its master or a style is not its own answer** where the formula calls a function whose answer is
 //! the shape's. A reader works such a cell
-//! out on the shape (`needs_working_out`), as it does a cell that holds a formula and no value; `SHAPETEXT` is no such call (the owner's ruling of 2026-12-09).
+//! out on the shape (`needs_working_out`), as it does a cell that holds a formula and no value; `SHAPETEXT` is no such call.
 
 use diacraft_doc::{Cell, CellAddr, Document, Owner, Resolver, ShapeRef, SheetRef, Value};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
@@ -53,7 +53,7 @@ fn a_value_of_the_shapes_own_a_marker_another_formula_and_a_constant_stand() {
     assert_eq!(read(&doc(call("THEMEVAL()", "1"), Some(own)), &shape()), (false, false), "its own value");
     assert_eq!(read(&doc(call("THEMEVAL()", "Themed"), None), &shape()), (false, false), "the marker has its own reading");
     assert_eq!(read(&doc(call("GUARD(Width*0.5)", "1"), None), &shape()), (false, false), "a formula of none of them");
-    // `SHAPETEXT` is not one of them (the owner's ruling of 2026-12-09): an instance's cell that calls it keeps the value its file holds.
+    // `SHAPETEXT` is not one of them: an instance's cell that calls it keeps the value its file holds.
     assert_eq!(read(&doc(call("GUARD(SHAPETEXT(TheText))", "1"), None), &shape()), (false, false), "the shape's text is no call that answers for it");
     assert_eq!(read(&doc(Cell::constant(Value::from_text("1")), None), &shape()), (false, false), "a constant");
     // A master shape's own cell is its own answer.

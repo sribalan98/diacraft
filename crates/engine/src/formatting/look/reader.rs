@@ -1,5 +1,14 @@
+//! Reads cells of one document as the renderer does.
+
+use super::super::Rgb;
+use super::UnsavedBudget;
 use diacraft_calc::{Budget, CellAddress, CellError, EvalCtx, EvalOptions, Evaluator, OperandMode, Value as Calc};
 use diacraft_color::Rgba;
+use diacraft_doc::{CellAddr, Document, Reading, Resolved, Resolver, RowKey, SheetRef, Value as Held};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::sync::Arc;
+
 /// A bound on a length a file writes as `1.#INF`: past every page, short of overflowing arithmetic.
 const BIG: f64 = 1.0e15;
 
@@ -14,6 +23,7 @@ pub(crate) enum Val {
 
 /// Reads cells of one document as the renderer does.
 pub(crate) struct Reader<'a, 'c> {
+    pub(super) doc: &'a Document,
     pub res: Resolver<'a>,
     ev: RefCell<Evaluator<'a, 'c>>,
     themed: RefCell<HashMap<(SheetRef, CellAddr), Val>>,
@@ -50,6 +60,7 @@ impl<'a, 'c> Reader<'a, 'c> {
 
     /// What the cell holds **as a saved value would say it**, for the planners that decide what to write: its saved value, found by inheritance, and for a cell that holds a
     /// formula and no value saved anywhere on the way the answer of the formula, worked out as the picture does (`None` when it gives none: an error, a cell the theme
+    /// leaves empty). A cell that holds the marker is its marker, as ever: `Themed` is a value the planners ask about.
     pub(crate) fn held(&self, at: &SheetRef, addr: &CellAddr) -> Option<Held> {
         let found = self.res.resolve(at, addr)?;
         if self.needs_working_out(at, addr, &found) { self.worked(at, addr, &found) } else { found.value.cell.and_then(|c| c.value.clone()) }
@@ -97,6 +108,7 @@ impl<'a, 'c> Reader<'a, 'c> {
     /// What the cell holds, found by inheritance.
     pub(crate) fn val(&self, at: &SheetRef, addr: &CellAddr) -> Val {
         let Some(found) = self.res.resolve(at, addr) else { return Val::Missing };
+        // A formula with no value saved anywhere on the way is worked out, as the renderer does (`crates/render/src/cells/read.rs`): the controls show what
         // the picture draws.
         if self.needs_working_out(at, addr, &found) {
             return self.unsaved(at, addr, &found);
@@ -216,6 +228,7 @@ impl<'a, 'c> Reader<'a, 'c> {
     }
 
     /// A colour cell: `#rrggbb`, or an index of the fixed palette or the document's table; an index that names nothing is colour 0.
+    #[expect(clippy::cast_possible_truncation, reason = "a palette index is checked from 0 to 1e9 before rounding")]
     pub(crate) fn colour(&self, at: &SheetRef, addr: &CellAddr) -> Option<Rgb> {
         match self.val(at, addr) {
             Val::Colour(c) => Some(c),
@@ -245,3 +258,6 @@ fn unsaved_ctx(steps: u64) -> EvalCtx {
     EvalCtx::new(EvalOptions { operands: OperandMode::Live, ..EvalOptions::default() }, Budget::with_steps(steps))
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/formatting/look/reader/probes.rs"]
+mod probes;

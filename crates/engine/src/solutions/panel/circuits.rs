@@ -1,15 +1,13 @@
-//! **Circuits and schematic symbols**.
+//! **Circuits and schematic symbols**: a symbol belongs to the breakers, on any
+//! page, whose `Circuit` is the same text as its own (trimmed, letter case aside); its label says their spaces and its name, and `User.Spaces` holds
+//! the spaces as text.
 //!
-//! A symbol belongs to the breakers, on any page, whose `Circuit` is the same text as its own (trimmed, letter case aside). Its label is the spaces and its name, "Spaces 5 and 7 ·
-//! Studio equipment"; `User.Spaces` holds the spaces as text. Two breakers of one name are named together, "Spaces 3 and 9 · Kitchen (2 breakers)"; a name no breaker has is "no breaker
-//! with this name", and a name whose breakers are in no space is "No space · Kitchen".
-//!
-//! **A person's words are not lost without a word.** The rules write nothing on a symbol with no name and take nothing off it. When a name is cleared, the label goes only while it is
-//! still what the rules wrote for the old name, which is worked out from the drawing as the edit found it. A named symbol shows its label: when that takes other words off a
-//! symbol that was there before the edit, a notice quotes them. A symbol the edit brought (a drop, a paste) is labelled without a notice.
-//!
-//! **A renamed circuit** renames its symbols: when an edit gives a breaker another name and no breaker keeps the old one, every symbol of the old name takes the new one, in the edit's
-//! undo step. When another breaker keeps it, the symbols stay with it and a notice says so. A symbol that is renamed changes only itself, and no connection is touched.
+//! **A person's words are not lost without a word.** The rules write nothing on a symbol with no name and take nothing off it. When a name is
+//! cleared, the label goes only while it is still what the rules wrote for the old name, which is worked out from the drawing as the edit found it.
+//! When a named symbol's label takes other words off a symbol that was there before the edit, a notice quotes them; a symbol the edit brought (a
+//! drop, a paste) is labelled without a notice. **A renamed circuit** renames its symbols, in the edit's undo step, when no breaker keeps the old
+//! name; when another breaker keeps it, the symbols stay with it and a notice says so. A symbol that is renamed changes only itself, and no
+//! connection is touched.
 
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
@@ -278,7 +276,5 @@ pub(super) fn follow(doc: &mut Document, before: &Document, found: &mut Survey, 
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/panel/circuits/tests.rs"]
+mod tests;

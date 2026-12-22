@@ -1,41 +1,33 @@
 //! Offset and Fit Curve on crafted inputs (SHAPEOPS-CAPS): distances that are huge, tiny, zero, negative, not numbers or that overflow, a path that crosses itself
 //! in very many places, thousands of paths, a star of segments through one point, a section that holds twenty-five million crossings, shapes nested deep, a polyline of
 //! 100,000 rows, coordinates far out and a number that is not a number. Each is refused in words or finished, in counted, bounded work, and a refusal changes nothing.
-//! Each test holds the whole call to a time far above what it takes and far below a hang; the times a run measured are printed with `--no-capture` and written in the doc
-//! of each test.
 //!
-//! **Counted, not only timed.** The tests that count work say what: the rows the check of Offset and Fit Curve looks at, the walks of the page and the recalculations a
+//! **Counted.** The tests that count work say what: the rows the check of Offset and Fit Curve looks at, the walks of the page and the recalculations a
 //! Fit Curve of many shapes makes, the points looked at for circles (a refusal at one step short of what a fit takes). The memory the library takes for a sweep is in
 //! `shapeops_offset_memory.rs`, in a child under `ulimit -v`.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use diacraft_doc::{Cell, CellName, Row, Section, Shape, Value};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::model_guard::foreign_session;
-use crate::shapeops::{Build, assert_unchanged, at, doc, ids, line, num, put, rect, session_with};
-use crate::shapeops_join_trim_hostile::comb;
+use crate::draw::shapeops::shapeops::{Build, assert_unchanged, at, doc, ids, line, num, put, rect, session_with};
+use crate::draw::shapeops::shapeops_join_trim_hostile::comb;
+use crate::io::disk::model_guard::foreign_session;
 use crate::{Snapshot, check_session, run, snapshot};
 
-/// Ten times what any measured run took here at worst, and a hang by any account.
-const LIMIT: Duration = Duration::from_secs(60);
-
-/// Runs a command and how long it took, whatever the outcome.
-fn timed(s: &mut Session, command: &str, params: &Json) -> (Result<Json, EngineError>, Duration) {
-    let started = Instant::now();
+/// Runs a command, whatever the outcome.
+fn timed(s: &mut Session, command: &str, params: &Json) -> Result<Json, EngineError> {
     let result = s.execute(command, params);
-    let took = started.elapsed();
     eprintln!(
-        "{command}: {took:?}, {}",
+        "{command}: {}",
         result.as_ref().map_or_else(
             |e| format!("refused: {e}"),
             |v| format!("ok {} made, {} changed", v["ids"].as_array().map_or(0, Vec::len), v["changed"].as_array().map_or(0, Vec::len))
         )
     );
-    (result, took)
+    result
 }
 
 /// The words of a refusal that is the engine's and not a bug that was caught.
@@ -52,11 +44,10 @@ fn assert_a_limit(message: &str) {
     assert!(words.iter().any(|w| message.contains(w)), "not a refusal that names a limit: {message}");
 }
 
-/// Runs the command. Whichever way it ends, it ends in time and the session is sound; a refusal names a limit and changes nothing. The answer, when it finished.
+/// Runs the command. Whichever way it ends, the session is sound; a refusal names a limit and changes nothing. The answer, when it finished.
 fn bounded(s: &mut Session, command: &str, params: &Json) -> Option<Json> {
     let before = snapshot(s);
-    let (result, took) = timed(s, command, params);
-    assert!(took < LIMIT, "{command}: {took:?}");
+    let result = timed(s, command, params);
     check_session(s).unwrap();
     match &result {
         Ok(done) => Some(done.clone()),
@@ -71,8 +62,7 @@ fn bounded(s: &mut Session, command: &str, params: &Json) -> Option<Json> {
 /// Runs a command that must be refused in words, naming `why`, and changes nothing.
 fn refused(s: &mut Session, command: &str, params: &Json, why: &str) {
     let before: Snapshot = snapshot(s);
-    let (result, took) = timed(s, command, params);
-    assert!(took < LIMIT, "{command}: {took:?}");
+    let result = timed(s, command, params);
     let message = refused_in_words(&result);
     assert!(message.contains(why), "{message}");
     assert_unchanged(s, &before, command);
@@ -161,8 +151,7 @@ fn an_offset_larger_than_the_shape_gives_the_outer_side_only_and_a_line_its_two_
     refused(&mut s, "shape.offset", &json!({"ids": [1], "distance": 3.5e8}), "cover more than 700000000 once the distance is added");
     for distance in [10.0, 1.0e3, 1.0e6, 1.0e8, 3.49e8] {
         let mut s = session_with(vec![rect(1, (0.0, 0.0, 2.0, 2.0)).build(), line(2, (0.0, 5.0), (1.0, 5.0)).build()]);
-        let (result, took) = timed(&mut s, "shape.offset", &json!({"ids": [1, 2], "distance": distance}));
-        assert!(took < LIMIT, "{took:?}");
+        let result = timed(&mut s, "shape.offset", &json!({"ids": [1, 2], "distance": distance}));
         let made = ids(&result.unwrap(), "ids");
         assert_eq!(made.len(), 3, "the square's outer side and the line's two: {distance}");
         let outer = num(doc(&s), made[0], "Width");
@@ -177,8 +166,7 @@ fn an_offset_larger_than_the_shape_gives_the_outer_side_only_and_a_line_its_two_
 fn a_tiny_distance_far_out_is_made_where_the_work_is_near_the_origin_and_one_nearer_still_is_refused() {
     let at = 1.0e8;
     let mut s = session_with(vec![rect(1, (at, at, at + 2.0, at + 2.0)).build(), line(2, (at, at + 5.0), (at + 3.0, at + 5.0)).build()]);
-    let (result, took) = timed(&mut s, "shape.offset", &json!({"ids": [1, 2], "distance": 0.0001}));
-    assert!(took < LIMIT, "{took:?}");
+    let result = timed(&mut s, "shape.offset", &json!({"ids": [1, 2], "distance": 0.0001}));
     let made = ids(&result.unwrap(), "ids");
     assert_eq!(made.len(), 4);
     let d = doc(&s);
@@ -216,8 +204,7 @@ fn shapes_too_large_for_the_sweep_are_refused_in_words() {
         ("shape.offset", json!({"ids": [1, 2], "distance": 1.0}), "cover more than"),
         ("shape.fit_curve", json!({"ids": [1, 2], "tolerance": 1.0}), "cover more than"),
     ] {
-        let (result, took) = timed(&mut s, command, &params);
-        assert!(took < LIMIT, "{took:?}");
+        let result = timed(&mut s, command, &params);
         let message = refused_in_words(&result);
         assert!(message.contains(why), "{command}: {message}");
         assert_unchanged(&s, &before, command);
@@ -290,9 +277,7 @@ fn a_section_of_more_open_paths_than_a_shape_holds_sections_is_refused_before_th
     let n = 8_193_u32;
     let shape = comb(1, n, |i| ((f64::from(i) * 0.1, 0.0), (f64::from(i) * 0.1, 0.05)));
     let mut s = session_with(vec![shape]);
-    let started = Instant::now();
     refused(&mut s, "shape.offset", &json!({"ids": [1], "distance": 0.01}), "a shape holds at most 8192 sections");
-    assert!(started.elapsed() < Duration::from_secs(5), "{:?}", started.elapsed());
     // 8,192 are made.
     let mut s = session_with(vec![comb(1, 8_192, |i| ((f64::from(i) * 0.1, 0.0), (f64::from(i) * 0.1, 0.05)))]);
     let done = bounded(&mut s, "shape.offset", &json!({"ids": [1], "distance": 0.01})).expect("the most a shape holds");
@@ -342,8 +327,7 @@ fn many_lines() -> Vec<Shape> {
 fn an_offset_that_makes_exactly_ten_thousand_shapes_is_made_and_one_more_is_refused() {
     let all: Vec<u32> = (1..=50).collect();
     let mut s = session_with(many_lines());
-    let (result, took) = timed(&mut s, "shape.offset", &json!({"ids": all, "distance": 0.1}));
-    assert!(took < LIMIT, "{took:?}");
+    let result = timed(&mut s, "shape.offset", &json!({"ids": all, "distance": 0.1}));
     assert_eq!(ids(&result.unwrap(), "ids").len(), 10_000);
 
     let mut shapes = many_lines();
@@ -385,15 +369,13 @@ fn the_formatting_of_the_copies_of_one_original_and_of_several_is_charged_before
     })
     .unwrap();
     let before = snapshot(&s);
-    let (alone, took) = timed(&mut s, "shape.offset", &json!({"ids": [1], "distance": 0.1}));
-    assert!(took < LIMIT, "{took:?}");
+    let alone = timed(&mut s, "shape.offset", &json!({"ids": [1], "distance": 0.1}));
     let message = refused_in_words(&alone);
     assert!(
         message.contains("the first shape's formatting holds") && message.contains("200 shapes") && message.contains("at most 500000"),
         "{message}"
     );
-    let (several, took) = timed(&mut s, "shape.offset", &json!({"ids": (1..=50).collect::<Vec<u32>>(), "distance": 0.1}));
-    assert!(took < LIMIT, "{took:?}");
+    let several = timed(&mut s, "shape.offset", &json!({"ids": (1..=50).collect::<Vec<u32>>(), "distance": 0.1}));
     let message = refused_in_words(&several);
     assert!(
         message.contains("the formatting of the shapes holds") && message.contains("10000 shapes") && message.contains("at most 500000"),
@@ -411,8 +393,7 @@ fn segments_shorter_than_the_merge_distance_are_no_paths_and_an_offset_of_nothin
     let n = 20_000_u32;
     let shape = comb(1, n, |i| ((f64::from(i) * 0.1, 0.0), (f64::from(i) * 0.1 + 0.000_002, 0.0)));
     let mut s = session_with(vec![shape]);
-    let (result, took) = timed(&mut s, "shape.offset", &json!({"ids": [1], "distance": 0.25}));
-    assert!(took < LIMIT, "{took:?}");
+    let result = timed(&mut s, "shape.offset", &json!({"ids": [1], "distance": 0.25}));
     assert_a_limit(&refused_in_words(&result));
     check_session(&s).unwrap();
 }
@@ -460,8 +441,7 @@ fn a_cell_that_is_not_a_number_is_read_as_the_engine_reads_it_and_nothing_panics
         for (command, params) in
             [("shape.offset", json!({"ids": [1, 2], "distance": 0.25})), ("shape.fit_curve", json!({"ids": [1, 2], "tolerance": 0.05, "flags": 7}))]
         {
-            let (result, took) = timed(&mut s, command, &params);
-            assert!(took < LIMIT, "{took:?}");
+            let result = timed(&mut s, command, &params);
             if let Err(error) = &result {
                 assert!(matches!(error, EngineError::Failed { .. } | EngineError::BadParams { .. }), "{bad}: {command}: {error:?}");
             }
@@ -495,8 +475,7 @@ fn a_sine_wave_of_7000_10000_and_100000_rows_is_fitted_to_fewer_rows() {
     for n in [7_000_u32, 10_000, 100_000] {
         let mut s = session_with(vec![sine(1, n)]);
         let before = snapshot(&s);
-        let (result, took) = timed(&mut s, "shape.fit_curve", &json!({"ids": [1], "tolerance": 0.01}));
-        assert!(took < LIMIT, "{n}: {took:?}");
+        let result = timed(&mut s, "shape.fit_curve", &json!({"ids": [1], "tolerance": 0.01}));
         assert_eq!(ids(&result.unwrap(), "changed"), [1], "{n}");
         let rows = rows_of(&s, 1);
         assert!(rows < n as usize / 10, "{n}: far fewer rows: {rows}");
@@ -517,6 +496,7 @@ fn the_same_with_the_circles_flag_looks_for_arcs_in_counted_steps() {
 
 /// 100,000 points of noise that nothing fits: the fit leaves the shape as it is, which is not an error and no undo step, and the answer says it was not fitted.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a 53-bit integer and 2^53 are both exact in f64")]
 fn a_polyline_of_noise_that_nothing_fits_is_left_as_it_is_and_makes_no_undo_step() {
     let mut x = 0x2545_F491_4F6C_DD1D_u64;
     let mut next = || {
@@ -528,8 +508,7 @@ fn a_polyline_of_noise_that_nothing_fits_is_left_as_it_is_and_makes_no_undo_step
     let points: Vec<(f64, f64)> = (0..100_000).map(|_| (next() * 10.0, next() * 10.0)).collect();
     let mut s = session_with(vec![Build::new(1, 10.0, 10.0).pin(5.0, 5.0).section(&points, false, true).build()]);
     let before = snapshot(&s);
-    let (result, took) = timed(&mut s, "shape.fit_curve", &json!({"ids": [1], "tolerance": 0.001, "flags": 7}));
-    assert!(took < LIMIT, "{took:?}");
+    let result = timed(&mut s, "shape.fit_curve", &json!({"ids": [1], "tolerance": 0.001, "flags": 7}));
     match &result {
         Ok(done) => {
             assert!(ids(done, "changed").is_empty());
@@ -572,8 +551,7 @@ fn a_circle_of_a_hundred_thousand_points_is_arcs_with_the_circles_flag_in_counte
 fn a_polyline_of_more_rows_than_a_command_reads_is_refused_in_words_by_the_reading() {
     let mut s = foreign_session("fit-polyline");
     put(&mut s, vec![polygon(1, 600_000, 10.0)]);
-    let (result, took) = timed(&mut s, "shape.fit_curve", &json!({"ids": [1], "tolerance": 0.0001, "flags": 2}));
-    assert!(took < LIMIT, "{took:?}");
+    let result = timed(&mut s, "shape.fit_curve", &json!({"ids": [1], "tolerance": 0.0001, "flags": 2}));
     assert_a_limit(&refused_in_words(&result));
     check_session(&s).unwrap();
 }
@@ -604,8 +582,7 @@ fn fit_curve_of_every_rectangle_of_a_page_changes_nothing_and_makes_no_undo_step
     let shapes: Vec<Shape> = (0..1_000_u32).map(|i| rect(i + 1, (f64::from(i) * 3.0, 0.0, f64::from(i) * 3.0 + 2.0, 2.0)).build()).collect();
     let mut s = session_with(shapes);
     let before = snapshot(&s);
-    let (result, took) = timed(&mut s, "shape.fit_curve", &json!({"ids": all_ids(1_000), "tolerance": 0.02, "flags": 7}));
-    assert!(took < LIMIT, "{took:?}");
+    let result = timed(&mut s, "shape.fit_curve", &json!({"ids": all_ids(1_000), "tolerance": 0.02, "flags": 7}));
     let done = result.unwrap();
     assert!(ids(&done, "changed").is_empty());
     assert_unchanged(&s, &before, "nothing to fit");

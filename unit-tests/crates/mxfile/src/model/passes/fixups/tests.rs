@@ -82,6 +82,7 @@ fn the_fields_that_read_the_page_count_are_given_it_in_text_and_value_and_no_oth
     let sheet = Arc::make_mut(&mut shape.sheet);
     let mut section = diacraft_doc::Section::new("Field", None);
     for ix in 0..6u32 {
+        section.rows.push(diacraft_doc::Row::indexed(ix, None, vec![("Value", diacraft_doc::Cell::number(1.0))]));
     }
     sheet.sections.push(Arc::new(section));
     let (limits, ixs) = (Limits::default(), HashSet::from([1u32, 4]));
@@ -113,3 +114,5 @@ fn timed_a_thousand_fields_in_each_of_a_thousand_shapes_are_given_the_count_in_o
         shape.text = Some(Arc::new(diacraft_doc::Text { parts, ..diacraft_doc::Text::default() }));
         set_count(&mut shape, &ixs, 9, &mut reading).unwrap();
     }
+    eprintln!("set_count of 1,000 fields in 1,000 shapes: {} ms, {:?} ms cpu", start.elapsed().as_millis(), cpu.zip(cpu_ms()).map(|(a, b)| b - a));
+}

@@ -1,0 +1,68 @@
+case	formula	result	number	unit	dim	text	sheet
+the_page_functions	PAGENAME()&"!"	t				Roof!	roof:0
+the_page_functions	PAGENAME(750)&"!"	t				Dach!	roof:0
+the_page_functions	PAGENAME(1)&"!"	t				Roof!	roof:0
+the_page_functions	PAGENAME(9999)&"!"	t				Roof!	roof:0
+the_page_functions	PAGENAME()&"!"	t				Cellar!	cellar
+the_page_functions	PAGENAME()&"!"	t				Ground!	ground
+the_page_functions	Pages[Dach]!ThePage!PAGENAME()	t				Roof	ground
+the_page_functions	PAGENAME()&"!"	t				Valve!	valve
+the_page_functions	PAGENAME(750)&"!"	t				Schieber!	valve
+the_page_functions	Pages[Nowhere]!ThePage!PAGENAME()	err				#REF!	ground
+the_page_functions	PAGENUMBER()+0	n	1.0				ground
+the_page_functions	PAGENUMBER()+0	n	2.0				roof:0
+the_page_functions	PAGENUMBER()+0	n	0.0				cellar
+the_page_functions	PAGENUMBER()+0	n	1.0				valve
+the_page_functions	PAGENUMBER()+0	n	3.0				fan
+the_page_functions	PAGENUMBER()=0	b				true	cellar
+the_page_functions	PAGECOUNT()+0	n	2.0				roof:0
+the_page_functions	PAGECOUNT()+0	n	2.0				valve
+the_page_functions	BKGPAGENAME()&"!"	t				Cellar!	ground
+the_page_functions	BKGPAGENAME(750)&"!"	t				Keller!	ground
+the_page_functions	BKGPAGENAME()&"!"	t				<no background>!	roof:0
+the_page_functions	BKGPAGENAME(750)&"!"	t				<no background>!	roof:0
+the_page_functions	BKGPAGENAME(7/0)	err				#DIV/0!	ground
+names_and_ids	MASTERNAME()&"!"	t				Valve!	roof:0
+names_and_ids	MASTERNAME(750)&"!"	t				Schieber!	roof:0
+names_and_ids	MASTERNAME()&"!"	t				Pump.17!	roof:1
+names_and_ids	MASTERNAME()&"!"	t				Fan!	member
+names_and_ids	MASTERNAME()&"!"	t				<no master>!	valve
+names_and_ids	MASTERNAME()&"!"	t				<no master>!	roof:2
+names_and_ids	MASTERNAME(750)&"!"	t				<no master>!	roof:2
+names_and_ids	NAME()&"!"	t				Door!	roof:2
+names_and_ids	NAME(750)&"!"	t				Tuer!	roof:2
+names_and_ids	NAME()&"!"	t				Valve.41!	roof:0
+names_and_ids	NAME()&"!"	t				Pump.42!	roof:1
+names_and_ids	NAME()&"!"	t				Sheet.45!	member
+names_and_ids	NAME("x")&"!"	t				Door!	roof:2
+names_and_ids	ID()*1	n	41.0				roof:0
+names_and_ids	ID()*1	n	45.0				member
+names_and_ids	Sheet.43!ID()	n	43.0				roof:0
+names_and_ids	Sheet.777777!ID()	err				#REF!	roof:0
+document_properties	CATEGORY()	t				Survey	roof:0
+document_properties	COMPANY()	t				Noor Ltd	roof:0
+document_properties	CREATOR()	t				J. Noor	roof:0
+document_properties	DESCRIPTION()	t				First issue	roof:0
+document_properties	HYPERLINKBASE()	t				https://example.org/docs/	roof:0
+document_properties	KEYWORDS()	t				pipes valves	roof:0
+document_properties	KEYWORD()	t				pipes valves	roof:0
+document_properties	MANAGER()	t				R. Okafor	roof:0
+document_properties	SUBJECT()	t				Wiring	roof:0
+document_properties	TITLE()	t				Plant A	roof:0
+document_properties	CATEGORY()	t				Survey	cellar
+document_properties	CATEGORY()	t				Survey	fan
+document_properties	VERSION()+0	n	16.0				roof:0
+document_properties	TITLE(1)	err				#VALUE!	roof:0
+document_properties	HASCATEGORY()	err				#VALUE!	roof:0
+document_properties	TYPE()*1	n	72.0				roof:0
+document_properties	TYPE()*1	n	72.0				member
+document_properties	TYPEDESC()&"!"	t				Group!	roof_shape:3
+document_properties	TYPEDESC()&"!"	t				Shape!	roof:0
+document_properties	TYPEDESC()&"!"	t				Page!	page:8
+document_properties	TYPEDESC()&"!"	t				Document!	document
+document_properties	TYPEDESC()&"!"	t				Style!	style:0
+document_properties	TYPE()*1	n	70.0				page:8
+document_properties	TYPE()*1	n	79.0				document
+document_properties	TYPE()*1	n	74.0				style:0
+document_properties	IS1D()	err				#REF!	page:8
+document_properties	IS1D()	b				false	roof:0

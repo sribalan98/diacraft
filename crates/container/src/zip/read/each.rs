@@ -1,3 +1,20 @@
+//! The pieces of [`Archive::inflate_each`](super::Archive::inflate_each): the one-at-a-time read, the runs of entries and a worker's run.
+
+use crate::ContainerError;
+use crate::work::Work;
+use crate::zip::dir::corrupt;
+
+use super::{Archive, Bounds, Entry, InflateJob, Piece, Probed, RUN_BYTES, Stop, inflate_core, run_of};
+
+impl<'a> Archive<'a> {
+    /// [`Archive::inflate_each`](super::Archive::inflate_each) one entry at a time, into the results already reserved for it.
+    pub(super) fn inflate_each_serial(
+        &mut self,
+        indices: &[usize],
+        tolerate: &(dyn Fn(&ContainerError) -> bool + Sync),
+        work: &mut Work,
+        mut out: Vec<Result<Vec<u8>, ContainerError>>,
+    ) -> Vec<Result<Vec<u8>, ContainerError>> {
         for &index in indices {
             match self.inflate(index, work) {
                 Ok(data) => out.push(Ok(data)),
@@ -10,6 +27,12 @@
                 }
             }
         }
+        out
+    }
+}
+
+/// Entries are given to the workers in runs of about a megabyte, in order, each run with one buffer: a package of thousands of small entries is a few tasks and not thousands.
+pub(super) fn runs_of(jobs: &[InflateJob]) -> Vec<(&[InflateJob], usize)> {
     let mut runs: Vec<(&[InflateJob], usize)> = Vec::new();
     let (mut from, mut size) = (0usize, 0u64);
     for (at, job) in jobs.iter().enumerate() {
@@ -22,6 +45,18 @@
     if from < jobs.len() {
         runs.push(run_of(jobs.get(from..).unwrap_or(&[])));
     }
+    runs
+}
+
+/// A worker's run: each entry inflated through one buffer of its own, stopping at the first error the caller does not tolerate.
+pub(super) fn inflate_run(
+    run: &[InflateJob],
+    entries: &[Entry],
+    bytes: &[u8],
+    max_ratio: u64,
+    max_package: u64,
+    tolerate: &(dyn Fn(&ContainerError) -> bool + Sync),
+) -> Piece {
     let mut scratch: Vec<u8> = Vec::new();
     let mut piece: Piece = Vec::with_capacity(run.len());
     for job in run {
@@ -47,3 +82,4 @@
         }
     }
     piece
+}

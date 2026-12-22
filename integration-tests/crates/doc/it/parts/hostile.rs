@@ -14,6 +14,7 @@ use proptest::prelude::*;
 
 /// A shape the fuzz makes: its `ID`, `Master`, `MasterShape`, line and fill links, and cells as a name and a kind.
 type ShapeSpec = (u32, Option<u32>, Option<u32>, Option<u32>, Option<u32>, Vec<(&'static str, u8)>);
+
 /// A chain of `depth` nested shapes, built from the inside out with no recursion (a recursive builder would be the stack overflow
 /// this test is about).
 fn nested(depth: usize) -> ShapeList {
@@ -179,7 +180,6 @@ fn enormous_names_and_values_are_held_and_a_write_of_a_name_that_big_is_refused(
     let e = doc.write_cell(&at, &CellAddr::direct(&big), CellEdit::Value(Value::from_text("1")), WriteOrigin::Automation);
     assert!(matches!(e, Err(diacraft_doc::DocError::BadName(_))));
 }
-
 
 /// A random document: styles linked at random (to each other, to themselves, to nothing, to the root), masters of random shapes, and
 /// shapes with random `Master` and `MasterShape` and random cells.

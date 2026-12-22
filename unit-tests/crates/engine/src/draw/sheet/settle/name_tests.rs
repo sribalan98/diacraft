@@ -1,7 +1,5 @@
 //! A change of master name through the session edit that settles names.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use std::sync::Arc;
 
 use diacraft_doc::{Document, Owner, Section, SectionKey};
@@ -19,7 +17,7 @@ fn id(answer: Value) -> u32 {
 
 fn drawing(second_page: bool) -> Session {
     let mut s = Session::new();
-    // US units: a blank drawing takes the system's measurement region and these tests read a width in inches.
+    // US units: a blank drawing takes the system's measurement region, and these tests read a width in inches.
     run(&mut s, "file.new", json!({"units": "us"}));
     if second_page {
         run(&mut s, "page.add", json!({"name": "Other"}));
@@ -125,12 +123,12 @@ fn a_name_driven_resize_reports_the_connector_left_past_the_edits_budget() {
         },
     };
     for tries in [1, 0] {
-        super::ATTEMPTED.with(|n| n.set(0));
-        super::ROUTED.with(|n| n.set(0));
+        crate::tally::draw::reset();
+        crate::tally::draw::reset();
         let answer = s.run_spec(&rename, &json!({"tries": tries})).unwrap();
         assert_eq!(run(&mut s, "sheet.cell", json!({"page": 1, "id": a, "cell": "Width"}))["value"], 5.0);
-        assert_eq!(super::ATTEMPTED.with(std::cell::Cell::get), tries);
-        assert_eq!(super::ROUTED.with(std::cell::Cell::get), tries);
+        assert_eq!(crate::tally::draw::connectors_attempted(), tries);
+        assert_eq!(crate::tally::draw::connectors_routed(), tries);
         if tries == 0 {
             let left = answer["groups_left"].as_array().expect("the answer lists the connector left past the budget");
             assert_eq!(left.len(), 1);

@@ -1,9 +1,14 @@
+//! What a search found, and what it cost.
+
+use super::{Group, MAX_KEYWORD_BYTES, MAX_SEARCHED_BYTES, MAX_SEARCHED_MASTERS, Stop};
+
 /// What a search found, and what it cost.
 #[derive(Clone, Debug)]
 pub struct Outcome {
     pub groups: Vec<Group>,
     /// All the masters that matched, listed or not.
     pub matches: usize,
+    /// The masters in `groups`: at most [`MAX_LISTED`](crate::stencil::catalogue::search::MAX_LISTED).
     pub listed: usize,
     /// The masters looked at.
     pub searched: usize,
@@ -45,4 +50,3 @@ impl Outcome {
         notes
     }
 }
-

@@ -1,8 +1,6 @@
 //! Unit tests of what the swimlane answers read: the work a read of a lane's label may do is the command's budget, charged for each part of the text it walks; and what a file's own
 //! cells make of a list is read once for a page read, with the reading of a frame's lists stopped at the third.
 
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, CellName, RowKey, Shape, ShapeType, Text, TextPart, Value};

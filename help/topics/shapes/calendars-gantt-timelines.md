@@ -18,7 +18,9 @@ Drag **Month**, **Week**, **Multiple week**, **Day**, **Thumbnail month** or **Y
 - **Shade weekends**: tints Saturdays and Sundays. **Show the title**: the band with the month and year.
 - **Language of the names** (thumbnail month and year): the language of the month and weekday names.
 
-Click **OK** to build the calendar again with what you chose: one step that [Cmd+Z](key:Cmd+Z) takes back. **Cancel** keeps the calendar as the drop built it. A box for a number that holds anything but a number, in this dialog and the others of the Schedule stencils, keeps the dialog open and says which box it is. To change a calendar later, right-click it and choose **Configure...**.
+Click **OK** to build the calendar again with what you chose: one step that [Cmd+Z](key:Cmd+Z) takes back. **Cancel** keeps the calendar as the drop built it. To change a calendar later, right-click it and choose **Configure...**.
+
+In this dialog and the others of the Schedule stencils, a number box that holds anything but a number keeps the dialog open and says which box it is.
 
 Drop an **Appointment** or a **Multi-day event** on a day of a calendar: it takes that day. Its dialog sets the subject, the place, the date and the times. The 32 small pictures (Clock, Note, Travel-air, Birthday, Sunny and the others) mark a day. **Moon phases** shows the phase you pick on its menu.
 
@@ -44,9 +46,17 @@ Each command builds the chart again as one step. To change a task's dates, open 
 
 ## Timelines {#timelines}
 
-Drag **Block timeline**, **Line timeline** or **Cylindrical timeline** onto the page. The timeline runs from the first day of this month for six months, and the **Timeline** dialog opens: the start, the finish, how often the marks are (days, weeks, months, quarters or years, at most 100 marks), the day weeks begin on and the month the fiscal year begins in. Each mark shows its date. After you move a timeline, open **Configure Timeline...** and click **OK** to bring its marks, milestones and intervals with it.
+Drag **Block timeline**, **Line timeline** or **Cylindrical timeline** onto the page. The timeline runs from the first day of this month for six months, and the **Timeline** dialog opens:
 
-Drop a milestone or an interval on a timeline: it takes its date from the place it lands. The **Today marker** stands on today's date, and **Elapsed time** runs from the timeline's start to today. Right-click a timeline, a milestone or an interval to change its form: a block or a line, a diamond or a pin, a bracket or a block.
+- the start and the finish;
+- how often the marks are: days, weeks, months, quarters or years, at most 100 marks;
+- the day weeks begin on, and the month the fiscal year begins in.
+
+Each mark shows its date. After you move a timeline, open **Configure Timeline...** and click **OK** to bring its marks, milestones and intervals with it.
+
+Drop a milestone or an interval on a timeline: it takes its date from the place it lands. The **Today marker** stands on today's date, and **Elapsed time** runs from the timeline's start to today.
+
+Right-click a timeline, a milestone or an interval to change its form: a block or a line, a diamond or a pin, a bracket or a block.
 
 The **Synchronized milestone**, the **Synchronized interval** and the **Expanded timeline** follow another milestone, interval or timeline. On a page with nothing to follow, DiaCraft does not drop them and says why.
 
@@ -54,8 +64,8 @@ The **Synchronized milestone**, the **Synchronized interval** and the **Expanded
 
 **PERT 1** has cells for the early start, the duration, the early finish, the late start, the slack and the late finish around the task's name. **PERT 2** has cells for the scheduled and the actual start and finish. Type the values in the cells. Join the boxes with the connectors of the stencil.
 
-## What is not built yet {#limits}
+## Limits {#limits}
 
 - A moved milestone keeps its date: configure it again to put it back on its date.
 - A task's dates changed in Shape Data move its bar the next time the chart is built.
-- Menu items whose effect is not known yet are shown but cannot be chosen.
+- Some menu items are shown greyed and cannot be chosen.

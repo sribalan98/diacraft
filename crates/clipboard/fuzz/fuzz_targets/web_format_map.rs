@@ -2,7 +2,7 @@
 //!
 //! The properties: nothing panics; a map past its cap finds nothing; a number found is one of the numbered formats, and the map written for it finds it again.
 //!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); no corpus is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); no corpus is committed.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;

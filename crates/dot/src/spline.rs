@@ -61,8 +61,10 @@ pub fn read(text: &str) -> Option<(Path, bool)> {
     is_curve_count(path.points.len()).then_some((path, more))
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/dot/src/spline/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/dot/src/spline/kani_proofs.rs"]
+mod kani_proofs;

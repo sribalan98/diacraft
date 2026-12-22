@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft metafiles: EMF, EMF+ and WMF pictures read to a display list of paths, bitmaps and text runs, with every length and count checked"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -20,3 +21,7 @@ test-support = []
 # This crate's own tests read the counts of its work, so they turn its `test-support` feature on, whichever package is tested.
 diacraft-metafile = { workspace = true, features = ["test-support"] }
 proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/metafile/it/main.rs"

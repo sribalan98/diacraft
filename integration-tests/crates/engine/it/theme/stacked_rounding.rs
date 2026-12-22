@@ -1,23 +1,20 @@
-//! Bug 5 of the launch pictures: **a shape that is a stack of pieces sharing edges is not rounded piece by piece by a theme.**
-//!
-//! A theme with rounded corners (Tidepool, Plumline) gives every shape that follows its `Theme` style a `Rounding` through `THEMEVAL` (each corner of
-//! an outline between two straight sides is an arc of that radius, for the stroke and the fill alike). A class is seven pieces that stand one under the next, and each piece rounded all four
-//! of its corners: a notch in every join, and white wedges where a keyword's fill meets its name's. The pieces now hold `Rounding` 0 themselves (a cell of the shape outranks its style), so a
-//! stack reads as one box with square corners under every theme: the model has no `Rounding` for the outer corners alone, so the stack is square, and the spec's rule for one shape
-//! (a rectangle is rounded) is unchanged.
+//! **A shape that is a stack of pieces sharing edges is not rounded piece by piece by a theme.** A theme with rounded corners (Tidepool, Plumline)
+//! gives every shape that follows its `Theme` style a `Rounding` through `THEMEVAL`; a class of seven pieces that
+//! each rounded all four corners would show a notch in every join and white wedges where a keyword's fill meets its name's. The pieces hold
+//! `Rounding` 0 themselves (a cell of the shape outranks its style), so a stack reads as one box with square corners under every theme; the spec's
+//! rule for one shape (a rectangle is rounded) is unchanged.
 //!
 //! * Every piece of the seven masters of compartments reads a `Rounding` of its own, 0, under each theme and each variant, and with no theme.
-//! * The picture of each stack under a theme with rounded corners is the picture of the same stack with every `Rounding` written 0: the theme rounds nothing of it.
-//! * The same for the lanes of a pool and of a cross-functional flowchart, which also stand one under the next.
-//! * The same for the UML package (a tab on a body, one shape of two paths).
-//! * A control: a rectangle under the same theme is still rounded (the comparison sees rounding where there is some).
+//! * The picture of each stack under a theme with rounded corners is the picture of the same stack with every `Rounding` written 0, and so for the
+//!   lanes of a pool and of a cross-functional flowchart and for the UML package (a tab on a body, one shape of two paths).
+//! * A control: a rectangle under the same theme is still rounded.
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, SheetRef};
 use diacraft_engine::Session;
 use diacraft_render::{Renderer, View};
 use serde_json::json;
 
-use crate::edit::doc;
+use crate::draw::shapes::edit::doc;
 use crate::{blank_session, run};
 
 /// The masters made of compartments: UML Class's five and Crow's Foot's two.
@@ -36,6 +33,7 @@ const ROUNDED: [&str; 2] = ["tidepool", "plumline"];
 
 /// What makes a drawing of lanes, with a theme or none.
 type Maker = fn(Option<&str>) -> Session;
+
 /// The `ID`s of every shape of page 1, at any depth, in document order.
 fn all_ids(d: &Document) -> Vec<u32> {
     let mut out = Vec::new();
@@ -169,7 +167,6 @@ fn a_package_is_not_rounded_tab_by_body_by_a_theme() {
         assert_eq!(off, 0, "the package under {theme}: {off} values of the picture are the theme's rounding of its tab and its body");
     }
 }
-
 
 /// The lanes of a BPMN pool: a pool dropped, and two more lanes under its first.
 fn pool_session(theme: Option<&str>) -> Session {

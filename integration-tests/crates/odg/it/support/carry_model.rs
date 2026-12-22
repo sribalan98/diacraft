@@ -7,8 +7,8 @@ use diacraft_doc::{
     Text, TextPart, Value, VsdxRest,
 };
 
-use crate::model_write::blank;
-use crate::write_new::{push_shape, rectangle};
+use crate::write::model::document::model_write::blank;
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 pub(crate) fn raw_el(name: &str, attrs: &[(&str, &str)], children: Vec<RawNode>) -> RawElement {
     RawElement { name: Arc::from(name), attrs: RawAttrs::from_pairs(attrs.iter().copied()), children }
@@ -90,8 +90,20 @@ pub(crate) fn vsdx_model() -> Document {
         sheet.sections.push(Arc::new(user));
     }
     push_shape(&mut doc, plain);
-    // A picture of the VSDX file: foreign data beyond its type (the attributes that ride, a relationship, text, an element, a slot).
-    let mut picture = crate::write_picture::vsdx_picture(2, "Photo", (6.0, 3.0, 2.0, 2.0), &crate::write_core::PNG);
+    picture_of_the_vsdx_file(&mut doc);
+    shape_with_a_text_part(&mut doc);
+    shapes_of_every_kind_and_a_deleted_member_marker(&mut doc);
+    group_of_two_members(&mut doc);
+    page_data(&mut doc);
+    style_sheet_with_data(&mut doc);
+    document_data(&mut doc);
+    package_parts(&mut doc);
+    doc
+}
+
+/// A picture of the VSDX file: foreign data beyond its type (the attributes that ride, a relationship, text, an element, a slot).
+fn picture_of_the_vsdx_file(doc: &mut Document) {
+    let mut picture = crate::write::package::write_picture::vsdx_picture(2, "Photo", (6.0, 3.0, 2.0, 2.0), &crate::write::plan::write_core::PNG);
     {
         let mut foreign = (**picture.foreign.as_ref().unwrap()).clone();
         foreign.attrs = RawAttrs::from_pairs([("ForeignType", "Bitmap"), ("CompressionType", "PNG"), ("ObjectWidth", "2"), ("ObjectHeight", "2")]);
@@ -101,8 +113,11 @@ pub(crate) fn vsdx_model() -> Document {
         picture.foreign = Some(Arc::new(foreign));
         picture.raw = RawAttrs::from_pairs([("OriginalID", "9")]);
     }
-    push_shape(&mut doc, picture);
-    // A shape with a text that holds a part of VSDX's own, and the slot of the text.
+    push_shape(doc, picture);
+}
+
+/// A shape with a text that holds a part of VSDX's own, and the slot of the text.
+fn shape_with_a_text_part(doc: &mut Document) {
     let mut texty = rectangle(3, "Text", (2.0, 8.0, 3.0, 1.0));
     {
         let mut text = Text {
@@ -116,22 +131,28 @@ pub(crate) fn vsdx_model() -> Document {
         text.ext.make_mut().vsdx = rest(vec![("Text", kept(&[("xml:space", "preserve")], Vec::new()))]);
         texty.text = Some(Arc::new(text));
     }
-    push_shape(&mut doc, texty);
-    // Shapes of every kind, and a deleted-member marker with the ID a file gives one, which has no element and rides whole in the page's entry. Its place among the shapes is no ID of theirs:
-    // the reader numbers by place the shapes that carry none.
+    push_shape(doc, texty);
+}
+
+/// Shapes of every kind, and a deleted-member marker with the ID a file gives one, which has no element and rides whole in the page's entry. Its place among the shapes is no ID of theirs:
+/// the reader numbers by place the shapes that carry none.
+fn shapes_of_every_kind_and_a_deleted_member_marker(doc: &mut Document) {
     for (id, kind) in [(4, ShapeType::Unspecified), (5, ShapeType::Other(Arc::from("Custom"))), (6, ShapeType::Foreign)] {
         let mut s = rectangle(id, &format!("Kind{id}"), (2.0 + f64::from(id), 10.0, 1.0, 1.0));
         s.kind = kind;
-        push_shape(&mut doc, s);
+        push_shape(doc, s);
     }
     {
         let mut marker = rectangle(u32::MAX, "Marker", (2.0, 10.0, 1.0, 1.0));
         marker.kind = ShapeType::Unspecified;
         marker.del = true;
         marker.master_shape = Some(3);
-        push_shape(&mut doc, marker);
+        push_shape(doc, marker);
     }
-    // A group of two members, with data on the group and on a member.
+}
+
+/// A group of two members, with data on the group and on a member.
+fn group_of_two_members(doc: &mut Document) {
     let mut group = rectangle(7, "Group", (2.0, 12.0, 4.0, 2.0));
     group.kind = ShapeType::Group;
     group.raw = RawAttrs::from_pairs([("OriginalID", "70")]);
@@ -139,9 +160,11 @@ pub(crate) fn vsdx_model() -> Document {
     let mut first = rectangle(8, "MemberA", (2.0, 12.0, 1.0, 1.0));
     first.raw = RawAttrs::from_pairs([("UniqueID", "{A}")]);
     group.children = diacraft_doc::SharedVec::from_vec(vec![Arc::new(first), Arc::new(rectangle(9, "MemberB", (4.0, 12.0, 1.0, 1.0)))]);
-    push_shape(&mut doc, group);
-    // The page: the attributes and elements of its part and of its row, the relationship and the part it was read from, its slot.
-    {
+    push_shape(doc, group);
+}
+
+/// The page: the attributes and elements of its part and of its row, the relationship and the part it was read from, its slot.
+fn page_data(doc: &mut Document) {
     let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
     page.raw = RawAttrs::from_pairs([("ViewScale", "-1"), ("ViewCenterX", "4.25")]);
     page.passthrough.push(0, raw_node("PageSheetNote", &[("a", "b")], Vec::new()));
@@ -151,15 +174,18 @@ pub(crate) fn vsdx_model() -> Document {
         rest(vec![("PageContents", kept(&[("xml:space", "preserve")], Vec::new())), ("Rel", kept(&[("r:id", "rId3")], Vec::new()))]);
     Arc::make_mut(&mut page.sheet).raw = RawAttrs::from_pairs([("PageSheetAttr", "1")]);
 }
-    // A style sheet with data of its own.
-    {
-        let mut style = crate::write_styles_new::style_sheet(1, "Fancy", 0);
+
+/// A style sheet with data of its own.
+fn style_sheet_with_data(doc: &mut Document) {
+    let mut style = crate::write::styles::write_styles_new::style_sheet(1, "Fancy", 0);
     style.raw = RawAttrs::from_pairs([("IsCustomName", "1")]);
     style.passthrough.push(0, raw_node("StyleNote", &[("k", "v")], Vec::new()));
     style.ext.make_mut().vsdx = rest(vec![("StyleSheet", kept(&[("x", "y")], Vec::new()))]);
     doc.styles.push(Arc::new(style));
 }
-    // The document: its slot, its elements, a face, the properties an `.odg` has no field for, the package's relationships and rows, and the rest of its properties parts.
+
+/// The document: its slot, its elements, a face, the properties an `.odg` has no field for, the package's relationships and rows, and the rest of its properties parts.
+fn document_data(doc: &mut Document) {
     doc.ext.make_mut().vsdx =
         rest(vec![("VisioDocument", kept(&[("xml:space", "preserve")], Vec::new())), ("Colors", kept(&[("k", "1")], Vec::new()))]);
     doc.passthrough.push(0, raw_node("DocumentSettings", &[("TopPage", "0")], Vec::new()));
@@ -199,7 +225,10 @@ pub(crate) fn vsdx_model() -> Document {
         windows: None,
         shape_data_sets_unread: false,
     }));
-    // The parts of the package: a macro project with its relationship, an embedding, a part of custom XML, the thumbnail (which is no loss), and two parts that hold equal bytes.
+}
+
+/// The parts of the package: a macro project with its relationship, an embedding, a part of custom XML, the thumbnail (which is no loss), and two parts that hold equal bytes.
+fn package_parts(doc: &mut Document) {
     for part in [
         vsdx_part(
             "/vbaProject.bin",
@@ -213,21 +242,20 @@ pub(crate) fn vsdx_model() -> Document {
             "application/vnd.openxmlformats-officedocument.oleObject",
             PartRole::Embedding,
             Vec::new(),
-            &crate::write_core::PNG,
+            &crate::write::plan::write_core::PNG,
         ),
         vsdx_part("/customXml/item1.xml", "application/xml", PartRole::CustomXml, Vec::new(), b"<item/>"),
-        vsdx_part("/docProps/thumbnail.png", "image/png", PartRole::Thumbnail, Vec::new(), &crate::write_core::PNG),
+        vsdx_part("/docProps/thumbnail.png", "image/png", PartRole::Thumbnail, Vec::new(), &crate::write::plan::write_core::PNG),
         vsdx_part(
             "/visio/embeddings/oleObject2.bin",
             "application/vnd.openxmlformats-officedocument.oleObject",
             PartRole::Embedding,
             Vec::new(),
-            &crate::write_core::PNG,
+            &crate::write::plan::write_core::PNG,
         ),
     ] {
         doc.parts.push(part);
     }
-    doc
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------ what of the model is VSDX's
@@ -347,6 +375,18 @@ fn shapes_data(label: &str, list: &diacraft_doc::ShapeList, out: &mut Vec<String
 pub(crate) fn vsdx_data_of(doc: &Document) -> Vec<String> {
     let mut out = Vec::new();
     side("doc", &doc.ext, &mut out);
+    doc_passthrough_and_held_vsdx(doc, &mut out);
+    font_data(doc, &mut out);
+    part_data(doc, &mut out);
+    custom_property_data(doc, &mut out);
+    named_value_data(doc, &mut out);
+    page_data_of(doc, &mut out);
+    master_data(doc, &mut out);
+    style_data(doc, &mut out);
+    out
+}
+
+fn doc_passthrough_and_held_vsdx(doc: &Document, out: &mut Vec<String>) {
     if !doc.passthrough.is_empty() {
         out.push(format!("doc passthrough: {:?}", doc.passthrough));
     }
@@ -355,18 +395,30 @@ pub(crate) fn vsdx_data_of(doc: &Document) -> Vec<String> {
         // The windows part is DiaCraft's document file's own (the window settings).
         out.push(format!("doc held: {:?} {:?} {:?} windows {:?}", held.rels, held.content_types, held.props_rest, held.windows.take()));
     }
+}
+
+fn font_data(doc: &Document, out: &mut Vec<String>) {
     for (i, f) in doc.fonts.iter().enumerate() {
         if !f.raw.is_empty() {
             out.push(format!("font {i} raw {:?}", f.raw));
         }
-        side(&format!("font {i}"), &f.ext, &mut out);
+        side(&format!("font {i}"), &f.ext, out);
     }
+}
+
+fn part_data(doc: &Document, out: &mut Vec<String>) {
     for p in doc.parts.iter().filter(|p| p.format != Format::Odf && p.role != PartRole::Thumbnail) {
         out.push(format!("part {:?} {} {} {:?} {:?} {:?}", p.format, p.name, p.media_type, p.role, p.rels, &p.bytes[..]));
     }
+}
+
+fn custom_property_data(doc: &Document, out: &mut Vec<String>) {
     for c in doc.props.custom.iter().filter(|c| c.format != Format::Odf) {
         out.push(format!("custom {c:?}"));
     }
+}
+
+fn named_value_data(doc: &Document, out: &mut Vec<String>) {
     for (name, v) in [
         ("category", &doc.props.category),
         ("company", &doc.props.company),
@@ -377,6 +429,9 @@ pub(crate) fn vsdx_data_of(doc: &Document) -> Vec<String> {
             out.push(format!("props {name}: {v}"));
         }
     }
+}
+
+fn page_data_of(doc: &Document, out: &mut Vec<String>) {
     for p in doc.pages.iter() {
         let l = format!("page {}", p.id);
         out.push(format!("{l} fields: {:?} {:?} {:?} {:?} {:?}", p.name_u, p.background, p.back_page, p.rel_id, p.part_name));
@@ -386,16 +441,19 @@ pub(crate) fn vsdx_data_of(doc: &Document) -> Vec<String> {
         if !p.passthrough.is_empty() {
             out.push(format!("{l} passthrough: {:?}", p.passthrough));
         }
-        side(&l, &p.ext, &mut out);
-        sheet_data(&l, &p.sheet, &mut out);
+        side(&l, &p.ext, out);
+        sheet_data(&l, &p.sheet, out);
         for (i, c) in p.connects.iter().enumerate() {
             if !c.raw.is_empty() {
                 out.push(format!("{l} connect {i} raw {:?}", c.raw));
             }
-            side(&format!("{l} connect {i}"), &c.ext, &mut out);
+            side(&format!("{l} connect {i}"), &c.ext, out);
         }
-        shapes_data(&l, &p.shapes, &mut out);
+        shapes_data(&l, &p.shapes, out);
     }
+}
+
+fn master_data(doc: &Document, out: &mut Vec<String>) {
     for m in doc.masters.iter() {
         let l = format!("master {}", m.id);
         out.push(format!(
@@ -408,10 +466,13 @@ pub(crate) fn vsdx_data_of(doc: &Document) -> Vec<String> {
         if !m.passthrough.is_empty() {
             out.push(format!("{l} passthrough: {:?}", m.passthrough));
         }
-        side(&l, &m.ext, &mut out);
-        sheet_data(&l, &m.sheet, &mut out);
-        shapes_data(&l, &m.shapes, &mut out);
+        side(&l, &m.ext, out);
+        sheet_data(&l, &m.sheet, out);
+        shapes_data(&l, &m.shapes, out);
     }
+}
+
+fn style_data(doc: &Document, out: &mut Vec<String>) {
     for s in doc.styles.iter() {
         let l = format!("style {}", s.id);
         if !s.raw.is_empty() {
@@ -420,10 +481,9 @@ pub(crate) fn vsdx_data_of(doc: &Document) -> Vec<String> {
         if !s.passthrough.is_empty() {
             out.push(format!("{l} passthrough: {:?}", s.passthrough));
         }
-        side(&l, &s.ext, &mut out);
-        sheet_data(&l, &s.sheet, &mut out);
+        side(&l, &s.ext, out);
+        sheet_data(&l, &s.sheet, out);
     }
-    out
 }
 
 /// The two lists of data are the same, or the entries only one of them has (cut), for a message.

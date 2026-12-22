@@ -1,4 +1,4 @@
-//! The Line menu's Dashes list has 23 rows, and every one can be reached. Before a change the list was cut at 330 points and scrolled with a bar
+//! The Line menu's Dashes list has 23 rows, and every one can be reached. The list was cut at 330 points and scrolled with a bar
 //! that showed only under the pointer: in a window 900 points tall rows 13 to 23 were hidden, and the audit found rows 19 to 23 only by the wheel
 //! (section 8). Now the list is as tall as the window lets it be (all 23 rows show at 800 points and more), and in a window too short for it the
 //! list scrolls with a bar that is always drawn.
@@ -7,7 +7,7 @@ use egui::{Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, Touch
 
 use diacraft_engine::formatting::look_of;
 
-use crate::editing::{edit_window, shape_ids, three_shapes};
+use crate::edit::text::editing::{edit_window, shape_ids, three_shapes};
 use crate::support::{Rest, Window, click, elements_named, move_to};
 
 /// How many dash patterns the list offers.

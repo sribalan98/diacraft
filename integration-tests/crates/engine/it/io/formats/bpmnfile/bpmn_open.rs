@@ -4,7 +4,7 @@ use diacraft_engine::stencil::store::{self, Provider, Why, with_provider};
 use diacraft_engine::{EngineError, Session, draw};
 use serde_json::json;
 
-use crate::{native_common::Dir, run};
+use crate::{run, support::native_common::Dir};
 
 const HEADER: &str = r#"<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:d="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:c="http://www.omg.org/spec/DD/20100524/DC" xmlns:p="http://www.omg.org/spec/DD/20100524/DI">"#;
 

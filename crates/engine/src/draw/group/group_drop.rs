@@ -4,20 +4,19 @@
 //!   some shape dragged has `IsDropSource` 1. A plain group in front of it is not looked at, and nor are the groups inside it. A container in front of the group takes the shape,
 //!   and the group is not offered.
 //! * **What joins** ([`join`]): the shapes of the page's top level with `IsDropSource` 1 that are no connector, line or guide, in the order they are drawn, as Add to Group adds them
-//!   (`draw/members.rs`): they draw where they were let go and the group is fitted. What Add to Group refuses (`LockGroup`, a locked layer, a container of a design) is refused
+//!   (`draw/group/members.rs`): they draw where they were let go and the group is fitted. What Add to Group refuses (`LockGroup`, a locked layer, a container of a design) is refused
 //!   here too: the shapes then only move, and a note says why.
 //! * **What never joins**: a paste, a typed position, an arrow key, Align and every command of a program name no group, so none joins. The commands that place shapes
 //!   take the group as `into_group`, which the window sends with the drag or the drop.
 
 use diacraft_doc::{CellAddr, Document, Owner, ShapeRef, SheetRef};
 
-use super::Problem;
-use super::behavior_tab::{Kind, kind_of};
-use super::members::{add_to_group, check_add, is_group};
-use super::protect::split_ungroup;
-use super::read::{Reader, units_per_inch};
-use super::scan;
-
+use crate::draw::Problem;
+use crate::draw::behavior_tab::{Kind, kind_of};
+use crate::draw::members::{add_to_group, check_add, is_group};
+use crate::draw::protect::split_ungroup;
+use crate::draw::read::{Reader, units_per_inch};
+use crate::draw::scan;
 
 /// What a drop made of the shapes let go.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -32,6 +31,7 @@ pub struct Joined {
 
 /// A point in paper inches, x right and y up.
 type P = (f64, f64);
+
 /// Whether a cell of the shape reads 1: its number is not 0, and a cell no sheet on the way holds reads 0.
 fn on(reader: &Reader<'_>, sheet: &SheetRef, name: &str) -> bool {
     reader.is_set(sheet, &CellAddr::direct(name)) && reader.number(sheet, name) != 0.0
@@ -78,7 +78,7 @@ pub fn target_at(doc: &Document, page: u32, ids: &[u32], at: P) -> Option<u32> {
     let reader = Reader::new(doc);
     let k = units_per_inch(doc, page);
     let point = (at.0 * k, at.1 * k);
-    let may_hold_containers = super::page_index::ask(|index| index.may_hold_containers(doc, page));
+    let may_hold_containers = crate::draw::page_index::ask(|index| index.may_hold_containers(doc, page));
     let dragged: std::collections::HashSet<u32> = ids.iter().copied().collect();
     for (i, shape) in list.iter().enumerate().rev() {
         if dragged.contains(&shape.id) {
@@ -99,7 +99,7 @@ pub fn target_at(doc: &Document, page: u32, ids: &[u32], at: P) -> Option<u32> {
             let joins = ids.is_empty() || eligible(doc, page, shape.id, ids).is_ok_and(|joining| !joining.is_empty());
             return joins.then_some(shape.id);
         }
-        if may_hold_containers && super::container::holds_members(&reader, Some(place)).unwrap_or(false) {
+        if may_hold_containers && crate::draw::container::holds_members(&reader, Some(place)) {
             return None;
         }
     }
@@ -126,7 +126,7 @@ fn why_not(doc: &Document, page: u32, group: u32, ids: &[u32]) -> Result<Option<
     }
     let (free, passed) = split_ungroup(doc, page, &[group])?;
     if free.is_empty()
-        && let Some(words) = super::protect::passed_words(&passed, "joined by the shapes dropped on it")
+        && let Some(words) = crate::draw::protect::passed_words(&passed, "joined by the shapes dropped on it")
     {
         return Ok(Some(words));
     }
@@ -149,4 +149,5 @@ pub fn join(doc: &mut Document, page: u32, group: u32, ids: &[u32]) -> Result<Jo
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/group/group_drop/tests.rs"]
 mod tests;

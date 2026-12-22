@@ -1,6 +1,8 @@
 use super::*;
 use crate::draw::route_scene::LegsState;
 
+const LEVEL: [(f64, f64); 2] = [(0.0, 4.0), (8.0, 4.0)];
+
 fn connector(ours: bool, setting: Reroute, style: PathStyle, legs: &[(f64, f64)]) -> ConnectorFacts {
     let points: Vec<Point> = legs.iter().map(|&(x, y)| Point::new(x, y)).collect();
     ConnectorFacts {
@@ -19,8 +21,6 @@ fn connector(ours: bool, setting: Reroute, style: PathStyle, legs: &[(f64, f64)]
 fn obstacle(x0: f64, y0: f64, x1: f64, y1: f64) -> Obstacle {
     Obstacle { id: 5, rect: Rect { x0, y0, x1, y1 }, pass_level: false, pass_upright: false }
 }
-
-const LEVEL: [(f64, f64); 2] = [(0.0, 4.0), (8.0, 4.0)];
 
 #[test]
 fn a_connector_goes_round_what_lands_on_it_when_it_is_ours_right_angle_or_curved_and_set_freely_or_as_needed() {

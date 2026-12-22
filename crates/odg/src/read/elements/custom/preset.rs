@@ -1,3 +1,12 @@
+//! Preset shape geometry for custom shapes whose `draw:type` is `ooxml-<name>` and that have no path, ported from DeckCraft
+//! (`docs/provenance.md` has the row and what changed). Each outline is a construction of its own from the look of the shape and the meaning of its
+//! adjust values, not a copy of ECMA-376's formula tables, so it may differ from the annex's by the shape's fine detail; the adjust values are in the
+//! file convention (ratios in 1/100,000, angles in 1/60,000 degree).
+//!
+//! **Bounded work.** A preset's path has a fixed number of segments, and `kurbo` cuts its arcs into cubic segments to a tolerance, whose number grows
+//! with the sixth root of the arc's radius over the tolerance. [`geometry_of`] builds a preset in a box of at most 1,000 design units on a side
+//! whatever the frame's size (the reader takes shares of it), and holds each adjust value to [`MOST_ADJUST`], so a hostile value cannot make a radius
+//! that cuts an arc into millions of segments. A value that is not finite is 0.
 mod build;
 mod builder;
 mod catalog;
@@ -7,6 +16,8 @@ mod shapes;
 use build::build;
 use builder::{Corner, Dir, Pb, corner_rect, fill, fill_eo, fill_only, mid_sites, orient, shade, simple, stroke_only, vis};
 use catalog::Handle;
+pub(crate) use catalog::{FillMode, Geometry};
+use kurbo::{Arc, BezPath, Point, Vec2};
 
 /// The largest an adjust value may be: ECMA-376's own values stay under a million.
 pub(crate) const MOST_ADJUST: f64 = 1.0e8;

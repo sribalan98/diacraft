@@ -6,7 +6,7 @@ use diacraft_doc::{Owner, TextPart};
 use egui::{Key, Modifiers, Rect, Shape};
 use serde_json::{Value as Json, json};
 
-use crate::editing::{edit_window, key, type_text};
+use crate::edit::text::editing::{edit_window, key, type_text};
 use crate::support::{Rest, Window, click, elements_named, move_to, press, run_command};
 
 /// The fifteen designs in board order, as the gallery lists them after the older styles.

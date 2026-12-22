@@ -1,36 +1,23 @@
-//! The validation functions: the twelve functions a rule's filter and test may use, and the **set**, the one
-//! value they make and take ([`Value::Set`]).
+//! The validation functions: the twelve functions a rule's filter and test may use, and the
+//! **set**, the one value they make and take ([`Value::Set`]).
 //!
-//! **Only in a validation evaluation.** A function here works only when [`EvalOptions::validation`](crate::EvalOptions::validation) is set, which the check of a diagram sets and nothing else
-//! does. In any other evaluation (a cell's formula, the formula bar, the oracle) each is [`Value::Unsupported`], **as a function the evaluator does not have is**: the saved value stands and
-//! nothing here runs.
+//! **Only in a validation evaluation.** A function here works only when [`EvalOptions::validation`](crate::EvalOptions::validation) is set, which the check of a
+//! diagram sets and nothing else does. In any other evaluation (a cell's formula, the formula bar, the oracle) each is [`Value::Unsupported`], **as a function
+//! the evaluator does not have is**: the saved value stands and nothing here runs.
 //!
-//! **What each answers** (the numbers are the reference's, the code is ours):
-//!
-//! * `ROLE()`: 0 for an element, 1 a connector (a shape with an end cell, as `IS1D` reads), 2 a container or a list (`User.msvStructureType`, or a `Relationships` cell with ties of code 1 or 2),
-//!   4 a callout (`User.msvStructureType` or a tie of code 6); `#REF!` on a page, a master's sheet or the document.
-//! * `ONLAYER(name)`: whether the shape is on the layer called `name` (`Name` or `NameUniv`, compared without regard to ASCII letter case: project rule, `unknown`); on a page, whether the
-//!   page has the layer; `#REF!` on the document. A shape's layers are read from its `LayerMember` cell, as the layers' commands read them.
-//! * `GLUEDSHAPES(direction)` and `CONNECTEDSHAPES(direction)`: sets from the page's `Connect` records, indexed once for a page and charged by their count. A connector glued to a shape at
-//!   one end is the shape's incoming one-dimensional shape when it is the connector's **end** that is glued, outgoing when its **begin** is.
-//! * `CONTAINERMEMBERS()`, `LISTMEMBERS()`, `CALLOUTS()`, `PARENTCONTAINERS()` and `ONBOUNDARYOF()`: the live targets of the shape's `Relationships` ties of codes 1 and 2 (nested ones
-//!   followed, each once), 2, 3, 4 (followed upward, each once) and 7 to 10.
-//! * `SHAPESONPAGE()`: the top-level shapes of the target's page (a qualifier names another), guides and deleted-member markers left out.
-//! * `AGGCOUNT(set)`: the number of shapes in a set. `FILTERSET(set, expression)`: those for which the text `expression` works out TRUE (a number that is not 0 counts) in the shape's own sheet;
-//!   an expression that cannot be worked out leaves the shape out. **Nested evaluations stop at [`MAX_NESTED_EVALUATIONS`]** and the step budget stops a run that is too long.
+//! What each answers is the (the numbers are the reference's, the code is ours), and [`DEFS`] says how each reads the drawing. **Nested evaluations stop
+//! at [`MAX_NESTED_EVALUATIONS`]**, and the step budget stops a run that is too long.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::{CellAddr, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Owner, RowKey, SectionKey, ShapeList, ShapeRef, ShapeType, SheetRef};
 
-use crate::convert::slot;
+use crate::eval::calls::convert::{bad_argument, slot};
+use crate::eval::calls::registry::{FnDef, Slots, eager};
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Env, Evaluator, Site};
-use crate::registry::{FnDef, eager};
-use crate::rules::{BAD_ARGUMENT_ERROR, LOOP_ERROR, MAX_NESTED_EVALUATIONS};
-use crate::value::{CellError, Value};
-
-type Slots<'a> = &'a [Option<Value>];
+use crate::rules::{LOOP_ERROR, MAX_NESTED_EVALUATIONS};
 
 /// The most layers of a page that `ONLAYER` reads on a page's sheet: the engine's own cap for a layer table.
 const MAX_LAYER_ROWS: usize = 4_096;
@@ -41,10 +28,18 @@ const MAX_MEMBER_NUMBERS: usize = 1_024;
 /// The most shapes a set holds. A project rule: a page holds at most [`MAX_SHAPES_PER_PAGE`] shapes, and a set is never bigger than one page of them.
 const MAX_SET: usize = MAX_SHAPES_PER_PAGE;
 
-fn bad() -> Value {
-    Value::Error(BAD_ARGUMENT_ERROR)
-}
-
+/// The validation functions, and how each reads the drawing (what each answers):
+///
+/// * `ROLE()`: 1 for a shape with an end cell, as `IS1D` reads; 2 for a container or a list (`User.msvStructureType`, or a `Relationships` cell with ties of
+///   code 1 or 2); 4 for a callout (`User.msvStructureType` or a tie of code 6); 0 else; `#REF!` on a page, a master's sheet or the document.
+/// * `ONLAYER(name)`: `Name` or `NameUniv` compared without regard to ASCII letter case (project rule); a shape's layers are read from its `LayerMember`
+///   cell, as the layers' commands read them.
+/// * `GLUEDSHAPES` and `CONNECTEDSHAPES`: sets from the page's `Connect` records, indexed once for a page and charged by their count. A connector glued to a
+///   shape at one end is the shape's incoming one-dimensional shape when its **end** is glued, outgoing when its **begin** is.
+/// * `CONTAINERMEMBERS()`, `LISTMEMBERS()`, `CALLOUTS()`, `PARENTCONTAINERS()` and `ONBOUNDARYOF()`: the live targets of the shape's `Relationships` ties of
+///   codes 1 and 2 (nested ones followed, each once), 2, 3, 4 (followed upward, each once) and 7 to 10.
+/// * `SHAPESONPAGE()`: the top-level shapes of the target's page, guides and deleted-member markers left out.
+/// * `FILTERSET(set, expression)`: a number that is not 0 counts as TRUE, and an expression that cannot be worked out leaves the shape out.
 pub(crate) static DEFS: &[FnDef] = &[
     eager("AGGCOUNT", 1, 1, aggcount),
     eager("CALLOUTS", 0, 0, callouts),
@@ -164,6 +159,7 @@ fn reference() -> Value {
 fn set_value(items: Vec<SheetRef>) -> Value {
     Value::Set(Arc::new(items))
 }
+
 /// The function answers as an unknown one does, outside a validation evaluation.
 fn closed(ev: &Evaluator<'_, '_>, name: &'static str) -> Option<Value> {
     if ev.options().validation { None } else { Some(Value::unsupported(name)) }
@@ -255,10 +251,10 @@ fn onlayer(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> Val
 /// The direction argument of `GLUEDSHAPES` and `CONNECTEDSHAPES`: a whole number from 0 to `most` (at most 5), else the bad-argument error.
 fn direction(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>, most: u32) -> Result<u32, Value> {
     let n = ev.arg_double(site, slots, 0)?.stored;
-    [0_u32, 1, 2, 3, 4, 5].into_iter().take_while(|d| *d <= most).find(|d| f64::from(*d) == n).ok_or_else(bad)
+    [0_u32, 1, 2, 3, 4, 5].into_iter().take_while(|d| *d <= most).find(|d| f64::from(*d) == n).ok_or_else(bad_argument)
 }
 
-/// The shapes a connector or a shape is glued to or by, as `GLUEDSHAPES` says: see the module documentation.
+/// The shapes a connector or a shape is glued to or by, as `GLUEDSHAPES` says: see [`DEFS`].
 fn glued(ev: &mut Evaluator<'_, '_>, me: &SheetRef, direction: u32) -> Result<Vec<SheetRef>, Value> {
     let Some(page) = Evaluator::page_of(me) else { return Err(reference()) };
     let Some(id) = ev.shape_id(me) else { return Err(reference()) };
@@ -268,7 +264,7 @@ fn glued(ev: &mut Evaluator<'_, '_>, me: &SheetRef, direction: u32) -> Result<Ve
     let mut out: Vec<SheetRef> = Vec::new();
     let mut seen: HashSet<u32> = HashSet::new();
     for (other, begin) in links.map_or(&[][..], Vec::as_slice) {
-        // Incoming is the glued end of the connector (its end), outgoing its begin: direction 1 and 4 mean the begin or the end, in the order the module documentation says.
+        // Incoming is the glued end of the connector (its end), outgoing its begin: direction 1 and 4 mean the begin or the end, as the doc of `DEFS` says.
         let keep = match direction {
             0 | 3 => true,
             1 => !*begin,
@@ -512,10 +508,11 @@ fn shapesonpage(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, _: Slots<'_>) -> Va
 fn set_arg(slots: Slots<'_>, i: usize) -> Result<Arc<Vec<SheetRef>>, Value> {
     match slot(slots, i)? {
         Value::Set(s) => Ok(Arc::clone(s)),
-        _ => Err(bad()),
+        _ => Err(bad_argument()),
     }
 }
 
+#[expect(clippy::cast_precision_loss, reason = "a set holds far fewer than 2^53 sheets")]
 fn aggcount(ev: &mut Evaluator<'_, '_>, _: &Site<'_>, slots: Slots<'_>) -> Value {
     if let Some(v) = closed(ev, "AGGCOUNT") {
         return v;
@@ -571,4 +568,3 @@ fn filterset(ev: &mut Evaluator<'_, '_>, site: &Site<'_>, slots: Slots<'_>) -> V
     }
     set_value(out)
 }
-

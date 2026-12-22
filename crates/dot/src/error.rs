@@ -1,6 +1,10 @@
 //! Why a file is refused, in words.
 
+mod refusal;
+
 use std::fmt;
+
+pub(crate) use refusal::Refusal;
 
 /// What kind of trouble a refusal is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,9 +34,3 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
-    /// The refusal with its line in `source`.
-/// The line byte `at` of `source` is on, from 1: a line ends at LF, at CR LF or at a CR alone.
-fn line_of(source: &[u8], at: usize) -> usize {
-    let before = source.get(..at.min(source.len())).unwrap_or(source);
-#[cfg(test)]
-mod tests;

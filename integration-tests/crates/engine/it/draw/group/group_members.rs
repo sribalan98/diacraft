@@ -10,14 +10,16 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_render::{Rendered, Renderer, View};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of};
-use crate::edit_foreign::Dir;
-use crate::protect::{box_at, lock};
+use crate::draw::protect::protect::{box_at, lock};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::draw::shapes::edit_foreign::Dir;
 use crate::{Snapshot, bad_params_msg, blank_session, check_session, run, snapshot};
 
-type P = (f64, f64);
-
 const TOL: f64 = 1.0e-8;
+
+const PX_PER_INCH: f64 = 100.0;
+
+type P = (f64, f64);
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < TOL
@@ -92,8 +94,6 @@ fn assert_frame(what: &str, d: &Document, id: u32, want: (f64, f64, f64, f64)) {
         "{what}: group {id} has the box {got:?}, want {want:?}"
     );
 }
-
-const PX_PER_INCH: f64 = 100.0;
 
 fn render(s: &Session) -> Rendered {
     let d = s.document().unwrap();
@@ -455,7 +455,7 @@ fn a_removal_that_cannot_be_made_is_refused_in_words_and_changes_nothing() {
     assert!(bad_params_msg(&e).contains("not in a group"), "{e}");
 }
 
-/// As ruled by the census: removing the last member of a group deletes the
+/// Removing the last member of a group deletes the
 /// group in the same step, named Remove from Group, and a single Undo brings the group back with the member in it.
 #[test]
 fn the_last_member_removed_deletes_the_group_in_the_same_undo_step() {
@@ -463,7 +463,7 @@ fn the_last_member_removed_deletes_the_group_in_the_same_undo_step() {
     let g = group(&mut s, &[a, b]);
     let (ca, cb) = (corners(doc(&s), a), corners(doc(&s), b));
     let picture = render(&s);
-    // The first member goes: the group stays with the other, as before.
+    // The first member goes: the group stays with the other.
     let r = remove(&mut s, &[a]);
     assert_eq!(r.get("deleted"), None, "no group went with the first member: {r}");
     assert_eq!((top(doc(&s)), members(doc(&s), g)), (vec![g, a, c], vec![b]));

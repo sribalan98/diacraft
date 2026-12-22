@@ -1,11 +1,15 @@
 //! The instances a page is made of: the master each comes from, brought into the drawing once, and the `ID` and the name each goes by.
 
+mod unmade;
+
+pub(crate) use unmade::Unmade;
+
 use std::collections::HashSet;
 
 use diacraft_doc::{Document, Shape};
 
 use super::{Meter, NoMemory};
-use crate::draw::{Problem, names, page_stats};
+use crate::draw::{names, page_stats};
 use crate::stencil::{MasterSpec, Units, ensure_master_in, find_master};
 
 /// What the model holds for a master, which a drawing has once.

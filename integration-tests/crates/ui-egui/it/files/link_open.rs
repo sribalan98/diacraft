@@ -13,9 +13,12 @@ use egui::{Modifiers, OutputCommand, Pos2};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value as Json, json};
 
-use crate::editing::{at, click_with, edit_window_with, hold};
-use crate::splash::PROJECT_URL;
+use crate::edit::text::editing::{at, click_with, edit_window_with, hold};
 use crate::support::{Rest, TempDir, Window, button, call, controlled_with, move_to, run_command, window};
+use crate::window::splash::splash::PROJECT_URL;
+
+const ADDRESS: &str = "https://example.org/a";
+
 // ---- the activation token ------------------------------------------------------------------------------------------------------------------------------------
 
 /// A stand-in for the window system: whether a token can come, the token it holds (handed out once), and how often it was asked.
@@ -28,7 +31,6 @@ struct Source {
 
 #[derive(Clone, Default)]
 struct StandIn(Arc<Mutex<Source>>);
-
 
 /// The addresses an opener was handed, in order.
 type Log = Arc<Mutex<Vec<String>>>;
@@ -458,7 +460,7 @@ fn a_click_that_does_not_follow_opens_nothing() {
     let (mut w, log, id) = linked("https://example.org/a");
     let other = drop_rectangle(&mut w, 7.0, 6.0);
     // A plain click selects; the Hyperlinks dialog and the right-click menu open nothing; a Ctrl+click with another shape selected only adds to the selection.
-    crate::editing::click_at(&mut w, 3.0, 6.0);
+    crate::edit::text::editing::click_at(&mut w, 3.0, 6.0);
     assert_eq!(w.state().selection(), [id].as_slice());
     run_command(&mut w, "window.hyperlinks", json!({}));
     crate::support::press(&mut w, "links.ok");
@@ -473,7 +475,7 @@ fn a_click_that_does_not_follow_opens_nothing() {
         );
     }
     w.rest();
-    crate::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
+    crate::edit::text::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
     w.state_mut().execute("edit.select", &json!({"ids": [other]})).unwrap();
     w.rest();
     click_with(&mut w, (3.0, 6.0), Modifiers::COMMAND);
@@ -683,13 +685,13 @@ fn a_link_with_no_description_shows_its_address_and_other_menus_keep_hyperlink()
     w.rest();
     right_click(&mut w, (3.0, 6.0));
     w.get_by_label("https://example.org/plain");
-    crate::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
+    crate::edit::text::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
     w.state_mut().execute("edit.select", &json!({"ids": []})).unwrap();
     w.rest();
     right_click(&mut w, (7.0, 6.0));
     w.get_by_label("Hyperlink...");
     assert!(w.state().element("menu.Link.Row_1").is_none());
-    crate::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
+    crate::edit::text::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
     w.state_mut().execute("edit.select", &json!({"ids": [linked, plain]})).unwrap();
     w.rest();
     right_click(&mut w, (3.0, 6.0));
@@ -722,8 +724,6 @@ fn token_recorder() -> (UrlOpener, Handed) {
 fn with_tokens(log: &Handed) -> Vec<(String, Option<String>)> {
     log.lock().unwrap().clone()
 }
-
-const ADDRESS: &str = "https://example.org/a";
 
 fn expected(token: Option<&str>) -> Vec<(String, Option<String>)> {
     vec![(ADDRESS.to_owned(), token.map(str::to_owned))]
@@ -856,7 +856,7 @@ fn a_licence_name_of_the_splash_is_opened_with_a_token_too() {
 #[test]
 #[ignore = "writes pictures of the link menu to LINK_MENU_DUMP, for a person to look at"]
 fn pictures_of_the_link_menu() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("LINK_MENU_DUMP").expect("LINK_MENU_DUMP names the folder to write to"));
     for (size, width) in [([1280.0_f32, 860.0_f32], "wide"), ([700.0, 600.0], "narrow")] {
         for theme in ["light", "dark"] {
@@ -886,7 +886,7 @@ fn pictures_of_the_link_menu() {
             let shot = |w: &Window, name: &str| save_png(&dir.join(format!("{width}-{theme}-{name}.png")), paint(w, &textures));
             right_click(&mut w, (3.0, 6.0));
             shot(&w, "1-menu");
-            crate::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
+            crate::edit::text::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
             w.state_mut().execute("edit.select", &json!({"ids": []})).unwrap();
             w.rest();
             click_with(&mut w, (3.0, 6.0), Modifiers::COMMAND);

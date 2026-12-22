@@ -1,7 +1,7 @@
-//! What makes no content for VSDX packages (the classes F1 and F2): an empty container and an absent one, an empty
+//! What is no content for VSDX packages (classes F1 and F2): an empty container and an absent one, an empty
 //! relationships part and none, and the order of a shape's sections, text and foreign data among themselves. Each case that the check now calls the same
-//! has a control beside it that real content in the same place still differs. Every package is built in code (`diacraft-testkit`). Holds
-//! the rules to the words: only a relationships part (by its name) is let go when it holds nothing, and a container only under its known parent.
+//! has a control beside it that real content in the same place still differs. Every package is built in code (`diacraft-testkit`). This holds
+//! the rules as stated: only a relationships part (by its name) is let go when it holds nothing, and a container only under its known parent.
 
 use diacraft_container::canon::{ContentDiff, Found};
 use diacraft_testkit::package::{CT_RELS, MasterSpec, PageSpec, Pkg, VsdxBuilder};
@@ -19,6 +19,7 @@ const PROPERTY: &str = r#"<Section N="Property"><Row N="Cost"><Cell N="Value" V=
 const TEXT: &str = "<Text>Hello</Text>";
 const FOREIGN: &str = r#"<ForeignData ForeignType="Bitmap"/>"#;
 
+// ------------------------------------------------------------------------------------------------------------ only what the ruling names
 
 /// The root of a page part, in the format's namespace.
 const PAGE_ROOT: &str = concat!("<PageContents xmlns=\"http://schemas.microsoft.com/office/vi", "sio", "/2012/main\">");
@@ -196,7 +197,6 @@ fn the_order_of_the_sections_and_every_other_child_of_a_shape_is_still_content()
     differs(&shape_with(rows_a), &shape_with(rows_b), "two rows swapped");
 }
 
-// ------------------------------------------------------------------------------------------------------------ only what names
 /// A one-page package whose page part holds `inner`.
 fn page_part(inner: &str) -> Vec<u8> {
     let part = format!("<?xml version=\"1.0\"?>{PAGE_ROOT}{inner}</PageContents>");
@@ -230,7 +230,7 @@ fn a_part_that_is_not_a_relationships_part_is_a_part_whatever_its_root_holds() {
 
 #[test]
 fn an_empty_relationships_part_named_in_any_case_is_the_same_as_none() {
-    // OPC folds a part name by ASCII case: `_RELS` and `.RELS` name a relationships part too (the own case, the control of the test above).
+    // OPC folds a part name by ASCII case: `_RELS` and `.RELS` name a relationships part too (the ruling's own case, the control of the test above).
     let base = one_page(BOX);
     let without = base.build();
     for name in [PAGE1_RELS, concat!("/vi", "sio", "/pages/_RELS/page1.xml.RELS"), "/_rels/extra.xml.rels"] {
@@ -241,7 +241,7 @@ fn an_empty_relationships_part_named_in_any_case_is_the_same_as_none() {
 
 #[test]
 fn a_listed_container_outside_its_known_parent_is_content() {
-    // Names each container with its parent: the document part's four under `VisioDocument`, `Connects` and `Shapes` under a page's or a master's root,
+    // Each container is named with its parent: the document part's four under `VisioDocument`, `Connects` and `Shapes` under a page's or a master's root,
     // and a group's `Shapes` under its `Shape`. Anywhere else an empty one is an element of the part, which a save keeps.
     let base = VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(BOX));
     let plain = base.build();

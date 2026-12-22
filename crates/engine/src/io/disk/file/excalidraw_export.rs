@@ -1,3 +1,8 @@
+//! One page as an Excalidraw scene: alone, or inside the picture of the page.
+
+use super::EXCALIDRAW_SAVE_TYPE;
+use std::path::Path;
+
 /// One page as an Excalidraw scene: alone, or inside the picture of the page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ExcalidrawExport {

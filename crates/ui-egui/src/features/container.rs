@@ -1,42 +1,37 @@
-//! Containers in the window: the Insert tab's Container gallery, the Container Format tab that shows while a container is selected, the right-click row that adds a
-//! shape to the container beneath it, and the light a container gives when one of its members is selected.
+//! Containers in the window: the Insert tab's Container gallery, the Container Format tab that shows while a container is selected, the
+//! right-click row that adds a shape to the container beneath it, and the light a container gives when one of its members is selected.
 //!
-//! **A container that holds `User.msvSDContainerNoRibbon` TRUE gets no Container Format tab**: the reference's Swimlane List, and the frame, the lanes, the phases and the
-//! separators of a cross-functional flowchart, a pool and its lane, a UML activity's containers and a legend's containers (census); a UML classifier gets none either. The
-//! engine says so for each container selected (`container.info`'s `format_tab`); the tab shows only while one that brings it is selected ([`DiacraftApp::container_selected`]). **The commands
-//! act all the same**: the engine says too (`window_acts`) which containers the window's commands leave out, a list that holds the row and a classifier, and those it says it of are left out of
-//! what the tab shows and acts on.
-//!
-//! **The window holds no container state of its own.** What the tab shows (the style, the heading's side, the resizing, the margin, the lock) is read from the engine with
-//! `container.info` for the shapes selected, once for each revision of the drawing, page and selection ([`DiacraftApp::refresh_container_view`]); and every press is a command of
-//! the engine (`container.add`, `container.style`, `container.heading`, `container.margin`, `container.fit`, `container.auto_resize`, `container.lock`, `container.disband`,
-//! `container.select_contents`, `container.add_member`) sent by the window command `window.containerAdd` or `window.containerDo`, which add what only the window knows: the shapes
-//! selected, the page on view and the middle of the view (an empty container is dropped there).
-//!
-//! **The gallery** has the older styles, whose tiles are drawn here in the theme's colours from the engine's table (`diacraft_engine::draw::container::GALLERY`): a frame, a strip and a mark for the
-//! heading; and the designs, whose tiles are **pictures of the designs themselves**, drawn by the renderer from `draw::container::design_sample` when the gallery first opens at a
-//! screen's scale and then kept. No picture file is in the program, and no picture of another application is copied. The keyboard walks the tiles (the menu's arrows), the tile that has the focus has a
-//! ring inside it, and Enter chooses it.
+//! `docs/commands/containers.md`, says which containers bring no tab (a UML classifier) and that
+//! the commands act on them all the same; `docs/commands/window.md` gives `window.containerAdd` and `window.containerDo`. The window holds
+//! no container state of its own: what the tab shows is read with `container.info` for the shapes selected, once for each revision, page
+//! and selection ([`DiacraftApp::refresh_container_view`]), and every press is a `container.*` command of the engine, sent by one of the two
+//! window commands with what only the window knows: the shapes selected, the page on view and the middle of the view, where an empty
+//! container is dropped.
 
-use std::collections::{HashMap, HashSet};
+mod choice;
+mod pictures;
+
+use choice::Choice;
+use pictures::Pictures;
+
+use std::collections::HashSet;
 
 use diacraft_engine::EngineError;
 use diacraft_engine::draw::container::{DESIGNS, DesignSpec, Frame, GALLERY, SAMPLE_UNITS, StyleSpec, design_sample};
 use diacraft_engine::stencil::Units;
 use diacraft_i18n::tc;
 use diacraft_render::{Renderer, View};
-use egui::{
-    ColorImage, Context, CornerRadius, Painter, Pos2, Rect, RichText, Sense, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, pos2, vec2,
-};
+use egui::{ColorImage, Context, CornerRadius, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui, pos2, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
+use crate::commands::optional_text;
 use crate::edit::Cx as Canvas;
 use crate::help::ScreenTips as _;
-use crate::ribbon::controls::{Cx, chosen};
+use crate::ribbon::controls::Cx;
 use crate::ribbon::spec::{CONTAINER_MARGIN_ITEMS_METRIC, CONTAINER_MARGIN_ITEMS_US, Ctl, Mark};
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::theme::Tokens;
+use crate::window::widgets;
 
 /// The most shapes the tab asks the engine about at once (a selection of more is not one a container's tab is read for).
 const MAX_ASKED: usize = 4_096;
@@ -101,9 +96,10 @@ pub(crate) struct Facts {
 
 /// What the Container Format tab shows of the selection.
 #[derive(Debug, Default)]
-pub struct ContainerView {
-    /// The drawing's revision, the page and the selection this was read for.
-    key: Option<(u64, u32, Vec<u32>)>,
+pub(crate) struct ContainerView {
+    /// The drawing's generation and revision, the page and the selection this was read for: a session that is opened starts its revision again, so the revision alone
+    /// would match what was read for the drawing it replaced.
+    key: Option<(u64, u64, u32, Vec<u32>)>,
     /// The containers among the shapes selected.
     pub(crate) containers: Vec<Facts>,
     /// For a shape selected that is no container, the containers that hold it (they are lit).
@@ -112,12 +108,13 @@ pub struct ContainerView {
     pictures: Pictures,
 }
 
-struct Pictures {
-    kept: HashMap<(&'static str, u32), TextureHandle>,
+/// One design's tile: the choice it makes, the design, its picture, whether it can be used and whether it is current.
+struct DesignTile<'a> {
+    choice: &'a Choice<'a>,
+    design: &'a DesignSpec,
     picture: Option<TextureHandle>,
     enabled: bool,
     current: bool,
-) {
 }
 
 impl DiacraftApp {
@@ -129,7 +126,7 @@ impl DiacraftApp {
             return;
         };
         let selection: Vec<u32> = self.selection().iter().copied().take(MAX_ASKED).collect();
-        let key = (self.session.revision(), page, selection.clone());
+        let key = (self.ui.generation, self.session.revision(), page, selection.clone());
         if self.ui.container.key.as_ref() == Some(&key) {
             return;
         }
@@ -303,12 +300,11 @@ impl DiacraftApp {
 
     /// `window.containerDo` and `window.containerAdd` from a map of parameters.
     pub(crate) fn container_window_command(&mut self, id: &str, p: &Map<String, Value>) -> diacraft_engine::Result<()> {
-        let text = |key: &str| p.get(key).and_then(Value::as_str);
         if id == "window.containerAdd" {
-            return self.container_add(text("style"));
+            return self.container_add(optional_text(id, p, "style")?);
         }
-        let op = text("op").ok_or_else(|| refused(id, "missing `op`"))?;
-        self.container_do(op, text("value"))
+        let op = optional_text(id, p, "op")?.ok_or_else(|| refused(id, "missing `op`"))?;
+        self.container_do(op, optional_text(id, p, "value")?)
     }
 
     /// Whether every container selected is locked (what Lock Container shows pressed).
@@ -400,6 +396,8 @@ fn ids_in(list: &Value) -> Vec<u32> {
 
 fn refused(cmd: &str, msg: &str) -> EngineError {
     EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.to_owned() }
+}
+
 // ---- the tiles ---------------------------------------------------------------------------------------------------------------------------------
 
 /// The rings of a tile: the accent round the look the container has or the one under the pointer, a quiet line otherwise, and inside the tile the keyboard's focus is on a pair of rings (the accent
@@ -461,12 +459,6 @@ fn paint_style(painter: &Painter, t: &Tokens, r: Rect, style: &StyleSpec, enable
     painter.rect_filled(Rect::from_min_size(pos2(x, at_y), bar), 1.0, ink);
 }
 
-/// What a tile of a gallery does when it is chosen.
-struct Choice<'a> {
-    ctl: &'a Ctl,
-    adds: bool,
-    fn offer(&self, app: &mut DiacraftApp, ui: &Ui, resp: &egui::Response, enabled: bool, id: &str) {
-    fn press(&self, app: &mut DiacraftApp, ui: &Ui, id: &str) {
 /// A tile's place and response: pressed by the pointer or by Enter while it can be used.
 fn allocate(ui: &mut Ui, size: egui::Vec2, enabled: bool, current: bool, name: &str) -> (Rect, egui::Response) {
     let (r, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
@@ -474,7 +466,7 @@ fn allocate(ui: &mut Ui, size: egui::Vec2, enabled: bool, current: bool, name: &
     (r, resp)
 }
 
-/// The rows of the Margins menu for a page of `units`: the census's nine lengths, in millimetres or in inches.
+/// The rows of the Margins menu for a page of `units`: the nine lengths the spec gives, in millimetres or in inches.
 fn margin_items(units: Units) -> &'static [Ctl] {
     match units {
         Units::Metric => CONTAINER_MARGIN_ITEMS_METRIC,
@@ -487,7 +479,7 @@ fn page_units(app: &DiacraftApp) -> Units {
     app.session.document().map_or(Units::Us, |doc| app.page_on_view().map_or(Units::Us, |page| Units::of_page(doc, page)))
 }
 
-/// The Margins menu of the Container Format tab: the nine lengths of the page's units, the one every container selected has marked (`container_ui.rs`).
+/// The Margins menu of the Container Format tab: the nine lengths of the page's units, the one every container selected has marked.
 pub(crate) fn margins_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
     for item in margin_items(page_units(app)) {
         crate::ribbon::controls::menu_row(app, ui, cx, item);
@@ -496,6 +488,11 @@ pub(crate) fn margins_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
 
 /// The gallery's tiles in a menu, under a control: a press on one sends the control's command with its style. The Insert tab's control adds a container (`window.containerAdd`); the
 /// Container Format tab's changes the look of the containers selected (`window.containerDo`), and marks the one they have. The older styles come first, then the designs.
+///
+/// The older styles' tiles are drawn here in the theme's colours from the engine's table (`diacraft_engine::draw::container::GALLERY`); the
+/// designs' tiles are pictures of the designs themselves, drawn by the renderer from `draw::container::design_sample` when the gallery first
+/// opens at a screen's scale and then kept. No picture file is in the program. The keyboard walks the tiles (the menu's arrows), and Enter
+/// chooses the one that has the focus.
 pub(crate) fn style_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, ctl: &Ctl) {
     let adds = ctl.command == Some("window.containerAdd");
     let enabled = ctl.command.is_some_and(|c| app.command_enabled(c).is_ok());
@@ -506,7 +503,7 @@ pub(crate) fn style_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, ctl: &Ctl) 
     };
     let designs_enabled = enabled && (adds || app.ui.container.containers.iter().all(|f| f.takes_designs));
     let choice = Choice { ctl, adds };
-    heading(ui, cx, tc!("ribbon", "Styles"));
+    widgets::dim_heading(ui, &cx.t, tc!("ribbon", "Styles"));
     for row in GALLERY.chunks(COLUMNS) {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
@@ -526,7 +523,7 @@ pub(crate) fn style_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, ctl: &Ctl) 
         ui.add_space(GAP / 2.0);
     }
     ui.add_space(2.0);
-    heading(ui, cx, tc!("ribbon", "Designs"));
+    widgets::dim_heading(ui, &cx.t, tc!("ribbon", "Designs"));
     // The pixels a tile takes on this screen, so that a picture is as sharp as the screen is.
     let pixels = (DESIGN_TILE.x * ui.ctx().pixels_per_point()).round().clamp(32.0, 512.0) as u32;
     let pictures = app.design_tiles(ui.ctx(), pixels);
@@ -536,7 +533,8 @@ pub(crate) fn style_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, ctl: &Ctl) 
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = GAP;
             for (design, picture) in row {
-                design_tile(app, ui, cx, &choice, design, picture, designs_enabled, current.as_deref() == Some(design.id));
+                let tile = DesignTile { choice: &choice, design, picture, enabled: designs_enabled, current: current.as_deref() == Some(design.id) };
+                design_tile(app, ui, cx, tile);
             }
         });
         ui.add_space(GAP / 2.0);
@@ -544,13 +542,8 @@ pub(crate) fn style_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, ctl: &Ctl) 
 }
 
 /// One design's tile: its picture, quiet when a design cannot be put on what is selected.
-#[allow(clippy::too_many_arguments, reason = "what one tile is drawn from")]
-fn design_tile(
-    app: &mut DiacraftApp,
-    ui: &mut Ui,
-    cx: Cx,
-    choice: &Choice<'_>,
-    design: &DesignSpec,
+fn design_tile(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, tile: DesignTile<'_>) {
+    let DesignTile { choice, design, picture, enabled, current } = tile;
     let (r, resp) = allocate(ui, DESIGN_TILE, enabled, current, design.name);
     let t = &cx.t;
     ui.painter().rect_filled(r, CornerRadius::same(3), t.input_fill);
@@ -574,13 +567,13 @@ fn design_tile(
     }
 }
 
-fn heading(ui: &mut Ui, cx: Cx, text: &str) {
-    ui.label(RichText::new(text).font(theme::font(size::LABEL)).color(cx.t.text_dim));
-}
-
 /// The width the gallery's menu needs, in points.
 pub(crate) const fn menu_width() -> f32 {
     let older = COLUMNS as f32 * TILE.x + (COLUMNS as f32 - 1.0) * GAP;
     let designs = DESIGN_COLUMNS as f32 * DESIGN_TILE.x + (DESIGN_COLUMNS as f32 - 1.0) * GAP;
     (if older > designs { older } else { designs }) + 16.0
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/features/container/tests.rs"]
+mod tests;

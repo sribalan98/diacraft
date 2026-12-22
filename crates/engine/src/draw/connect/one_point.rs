@@ -4,8 +4,8 @@
 
 use diacraft_doc::Document;
 
-use super::Problem;
-use super::connectors::{End, TO_PART_BASE, Which};
+use crate::draw::Problem;
+use crate::draw::connectors::{End, TO_PART_BASE, Which};
 
 /// What the refusal says to do instead.
 const INSTEAD: &str = "name two different points, or none";

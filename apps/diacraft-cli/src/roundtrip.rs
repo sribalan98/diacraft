@@ -1,48 +1,31 @@
 //! `diacraft-cli roundtrip`: opens a drawing, stencil or template, optionally moves one shape, saves it, and says what the save changed.
 //!
-//! This is the tool for the sample-file round trip of the VSDX formats: a file is opened as `file.open` opens it (a template as the file itself,
-//! not as a new drawing), saved as `file.save_as` saves it to `--out`, and the two packages are compared **part by part** (byte for byte, with
-//! the parts a save regenerates told apart) and **model by model** (the file read back equals the file read, and with `--move` which cells of
-//! which shapes differ). One line of JSON is printed.
+//! The harness of the VSDX sample-file round trip: a file is opened as `file.open` opens it (a template as the file itself), saved as
+//! `file.save_as` saves it, and the two are compared part by part and model by model. `--out` is never the input. A file that does not open
+//! is a report with the class of the refusal and status 0, as for `oracle`, so a run over a set of sample files goes on.
 //!
-//! **What may cross to a person who must not see the file** (`AGENTS.md`: a hash, a category, cell and function names, an error class): the
-//! SHA-256 of the input, the variant, counts, part names when they are package structure (`diacraft_vsdx::part_label`: any other part is called by
-//! its role), page and shape `ID`s (numbers), the spec's own spelling of a cell name (any other is `(unlisted)`) and the 17 predefined sections.
-//! **No formula, no cell value, no text, no name a person made up** (a row's name, a page's name, a part's name that is not package structure).
-//! **No word the engine or the writer said is copied, cleaned or cut:** an error is told by its class (`error`, a fixed word for the kind of
-//! `EngineError`, and `problem` for the kind of trouble opening was) and a warning by its class (a fixed word from the table of `warning_class.rs`, `other` for a
-//! text it does not know). A part's name can hold a person's words and a message names parts; taking the names out of a message cannot be made
-//! sure of (a name inside a name, a name that is a word of the message, the escaped forms), so no text of a message reaches the line at all.
-//!
-//! The file is read once for its hash and its parts, and again by the session; `--out` is never the input (the sample files are not to be written).
-//! A file that does not open is a report with the class of the refusal and the exit status is 0, as for `oracle`: a run over a set of sample files goes on.
-//!
-//! **An OpenDocument drawing** (`.odg`, `.otg`, or bytes that say they are one) goes to [`odg`] instead: before its reader exists, it
-//! is copied entry by entry through the package writer and compared with itself, part by part and element by element.
-//!
-//! **`--via diacraft`** goes to [`native`] for either format: the file is sent through `.diacraft` and back in the engine, and the line
-//! reports the content check of the file and what came back. `compare --content` is [`native`]'s too.
+//! The line may cross to a person who must not see the file (`AGENTS.md`, clean-room rule 3): no formula, value, text or made-up name, and
+//! no word of an engine or writer message, since a part's name can hold a person's words and cannot be taken out of a message with
+//! certainty. Errors and warnings are told by class (`warning_class.rs`). An OpenDocument drawing goes to [`odg`]; `--via diacraft` and
+//! `compare --content` go to [`native`].
 
 mod native;
 mod odg;
 mod save_time;
 
-/// For the Kani harnesses of the crate (`crate::kani_proofs`).
-#[cfg(kani)]
-pub(crate) use native::half_of;
-
 use std::path::Path;
 
 use diacraft_doc::{Document, Master, Owner, Page, Resolver, Shape, ShapeList, ShapeRef, Sheet, SheetRef, alt_text};
-use diacraft_engine::EngineError;
 use diacraft_engine::file::{package_file_cap, read_file};
 use diacraft_engine::memory::{self, Hold};
+use diacraft_engine::{EngineError, Session};
 use diacraft_opc::{Limits as OpcLimits, Package};
 use diacraft_vsdx::{Limits, part_label};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use crate::args::{CompareArgs, RoundtripArgs, Via};
-use crate::oracle::{cell_word, section_word, sha256_hex};
+use crate::oracle::{cell_word, section_word};
 use crate::warning_class::warning_class;
 use crate::{Failure, write_line};
 
@@ -74,7 +57,7 @@ fn engine_error(e: &EngineError) -> (&'static str, Option<&'static str>) {
         EngineError::UnknownCommand(_) => ("unknown_command", None),
         EngineError::Disabled { .. } => ("disabled", None),
         EngineError::BadParams { .. } => ("bad_params", None),
-        EngineError::Failed { .. } => ("failed", None),
+        EngineError::Failed { .. } | EngineError::PastSteps { .. } => ("failed", None),
         EngineError::CannotOpen { problem, .. } => ("cannot_open", Some(problem.word())),
         EngineError::ChangedOnDisk { .. } => ("changed_on_disk", None),
         EngineError::MacrosNotAllowed { .. } => ("macros_not_allowed", None),
@@ -122,32 +105,55 @@ pub fn run(args: RoundtripArgs) -> Result<(), Failure> {
     if odg::is_odg(Path::new(&args.file), &bytes) {
         return odg::run(&args, &bytes);
     }
-    let mut report = json!({ "sha256": sha256_hex(&bytes), "bytes": bytes.len() });
-    let (before, read_report) = match diacraft_vsdx::read(&bytes, &limits) {
+    let sha256: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+    let mut report = json!({ "sha256": sha256, "bytes": bytes.len() });
+    let Some((before, _held)) = read_vsdx(&bytes, &limits, &mut report)? else {
+        return Ok(());
+    };
+    let Some(mut session) = open_and_move(&args, &before, &mut report)? else {
+        return Ok(());
+    };
+    let Some(saved) = save_as(&args, &mut session, &mut report)? else {
+        return Ok(());
+    };
+    let after_bytes = save_fields(&args, &limits, &bytes, &saved, &mut report)?;
+    content_diff_and_read_back(&before, &bytes, &after_bytes, &mut report);
+    write_line(&line(&report)?)
+}
+
+/// Reads the VSDX package and holds its model and bytes for the rest of the run; a refusal is a report of its own.
+fn read_vsdx(bytes: &[u8], limits: &Limits, report: &mut Value) -> Result<Option<(Document, Hold)>, Failure> {
+    let (before, read_report) = match diacraft_vsdx::read(bytes, limits) {
         Ok(read) => read,
         Err(e) => {
             report["opened"] = json!(false);
             report["refusal"] = json!({ "class": e.class() });
-            return write_line(&line(&report)?);
+            write_line(&line(report)?)?;
+            return Ok(None);
         }
     };
     // The model that was read and the file it was read from are held for the rest of the run, beside the session's read of the same file and the read of what it saved: the memory a read
     // may use is the process's, less what is held (`diacraft_engine::memory`). Three reads of a file of 80,000 shapes were a process of 5 GB.
-    let _held = Hold::new(u64::try_from(bytes.len()).unwrap_or(u64::MAX).saturating_add(read_report.stats.memory_bytes));
+    let held = Hold::new(u64::try_from(bytes.len()).unwrap_or(u64::MAX).saturating_add(read_report.stats.memory_bytes));
     report["variant"] = json!(read_report.variant.map(|v| v.extension()));
     report["opened"] = json!(true);
     report["read_warning_count"] = json!(read_report.warning_counts.values().sum::<u64>());
+    Ok(Some((before, held)))
+}
 
+/// Opens the file in a session, as the file itself, and moves the first shape when `--move` asks; a refusal is a report of its own.
+fn open_and_move(args: &RoundtripArgs, before: &Document, report: &mut Value) -> Result<Option<Session>, Failure> {
     let mut session = crate::new_session();
     // A template is opened as the file itself: a round trip is about the file, not about a new drawing made from it.
     if let Err(e) = session.execute("file.open", &json!({ "path": args.file, "edit_template": true })) {
         report["opened"] = json!(false);
         let (error, problem) = engine_error(&e);
         report["refusal"] = json!({ "class": "engine", "error": error, "problem": problem });
-        return write_line(&line(&report)?);
+        write_line(&line(report)?)?;
+        return Ok(None);
     }
     if let Some((dx, dy)) = args.shift {
-        match first_shape(&before) {
+        match first_shape(before) {
             Some((page, id)) => match session.execute("shape.move", &json!({ "ids": [id], "dx": dx, "dy": dy, "page": page })) {
                 Ok(moved) => report["moved"] = json!({ "page": page, "shape": id, "dx": dx, "dy": dy, "moved": moved["moved"] }),
                 Err(e) => report["moved"] = json!({ "page": page, "shape": id, "error": engine_error(&e).0 }),
@@ -155,15 +161,26 @@ pub fn run(args: RoundtripArgs) -> Result<(), Failure> {
             None => report["moved"] = json!({ "error": "the file has no shape on any page to move" }),
         }
     }
+    Ok(Some(session))
+}
+
+/// Saves the drawing to `--out`; a refusal is a report of its own.
+fn save_as(args: &RoundtripArgs, session: &mut Session, report: &mut Value) -> Result<Option<Value>, Failure> {
     let saved = match session.execute("file.save_as", &json!({ "path": args.out })) {
         Ok(saved) => saved,
         Err(e) => {
             report["saved"] = json!(false);
             report["save_error"] = json!({ "error": engine_error(&e).0 });
-            return write_line(&line(&report)?);
+            write_line(&line(report)?)?;
+            return Ok(None);
         }
     };
     report["saved"] = json!(true);
+    Ok(Some(saved))
+}
+
+/// The save's fields in the line, the bytes saved read back and the two packages compared part by part.
+fn save_fields(args: &RoundtripArgs, limits: &Limits, bytes: &[u8], saved: &Value, report: &mut Value) -> Result<Vec<u8>, Failure> {
     // The fields are picked, not copied, and a warning is told by its class and never by its words: the writer's words name parts.
     let warnings: Vec<&'static str> =
         saved["warnings"].as_array().map(|w| w.iter().filter_map(Value::as_str).map(warning_class).take(MOST_LISTED).collect()).unwrap_or_default();
@@ -176,25 +193,29 @@ pub fn run(args: RoundtripArgs) -> Result<(), Failure> {
         "warnings": warnings,
     });
     let after_bytes =
-        read_file(Path::new(&args.out), package_file_cap(&limits)).map_err(|e| Failure::Message(format!("cannot read what was saved: {e}")))?;
+        read_file(Path::new(&args.out), package_file_cap(limits)).map_err(|e| Failure::Message(format!("cannot read what was saved: {e}")))?;
     report["out_bytes"] = json!(after_bytes.len());
-    report["parts"] = compare_packages(&bytes, &after_bytes);
+    report["parts"] = compare_packages(bytes, &after_bytes);
+    Ok(after_bytes)
+}
+
+/// The content difference of the two packages and the read-back comparison of the two models.
+fn content_diff_and_read_back(before: &Document, bytes: &[u8], after_bytes: &[u8], report: &mut Value) {
     // The time of the Save As is a change of `docProps/core.xml` that every round trip has: it is named among the parts as expected.
-    if let Ok(diff) = diacraft_vsdx::compare_content(&bytes, &after_bytes, &Limits::default()) {
-        let (_, expected) = save_time::split(native::Format::Vsdx, diff, &after_bytes);
+    if let Ok(diff) = diacraft_vsdx::compare_content(bytes, after_bytes, &Limits::default()) {
+        let (_, expected) = save_time::split(native::Format::Vsdx, diff, after_bytes);
         report["parts"]["expected"] = save_time::told(native::Format::Vsdx, &expected);
     }
     // The read of what was saved leaves room for the model that was read, the file, and the session's drawing, and holds what it is given while it runs (`diacraft_engine::memory`).
     let reading = memory::reserve_read();
-    match diacraft_vsdx::read(&after_bytes, &reading.limits()) {
+    match diacraft_vsdx::read(after_bytes, &reading.limits()) {
         Ok((after, _)) => {
-            report["model"] = compare_models(&before, &after, Written::RelIds);
-            report["changed"] = changed_cells(&before, &after);
+            report["model"] = compare_models(before, &after, Written::RelIds);
+            report["changed"] = changed_cells(before, &after);
         }
         Err(e) => report["model"] = json!({ "reads_back": false, "class": e.class() }),
     }
     drop(reading);
-    write_line(&line(&report)?)
 }
 
 fn line(report: &Value) -> Result<String, Failure> {
@@ -520,7 +541,5 @@ fn sheet_diff(a: &Sheet, b: &Sheet) -> (Vec<String>, Vec<String>, Vec<String>) {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../unit-tests/apps/diacraft-cli/src/roundtrip/tests.rs"]
+mod tests;

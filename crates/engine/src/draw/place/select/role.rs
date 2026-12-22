@@ -1,3 +1,5 @@
+//! What a shape does: the roles of the Select by Type dialog's heading ("shapes, connectors or containers", Q6 of the spec).
+
 /// What a shape does: the roles of the Select by Type dialog's heading ("shapes, connectors or containers", Q6 of the spec).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -26,4 +28,3 @@ impl Role {
         Role::ALL.into_iter().find(|r| r.word().eq_ignore_ascii_case(word.trim()))
     }
 }
-

@@ -171,7 +171,7 @@ pub(crate) fn write_script(dir: &TempDir, rel: &str, text: &str) {
     std::fs::set_permissions(dir.path().join(rel), std::fs::Permissions::from_mode(0o755)).unwrap();
 }
 
-/// A command line that writes completions and manual pages as the one of does (`completions SHELL --program NAME`, `man --list`, `man PAGE`), for the tests of the .deb and the
+/// A command line that writes completions and manual pages as the real command line does (`completions SHELL --program NAME`, `man --list`, `man PAGE`), for the tests of the .deb and the
 /// .rpm, which hand it to the script as `EXTRAS_CLI`: the real one is a program of the build that has those commands, and a program here is no program (the start of one) or a copy
 /// of `true`, which the script cannot ask, so that what a test says of the completions does not depend on the machine's CPU or on what it can run. `pages` is what `man --list`
 /// prints, as `printf` reads it (`diacraft-cli\ndiacraft\n`).
@@ -284,7 +284,7 @@ fn the_installer_names_no_portable_marker() {
     assert!(files > 0, "no `<File>` element was found in packaging/windows/diacraft.wxs");
 }
 
-/// What the launchers read is `diacraft-<version>-...` with a version that starts with a digit, so the tag's `v` is in no file name and not in what a download says of its own name
+/// What the launchers read is `diacraft-<version>-...` with a version that starts with a digit, so the tag's `v` is in no file name and not in what a download says of its own name.
 /// The workflow gives the version, and the script leaves the `v` out of a tag it is given all the same. A label that is no tag is kept as it is.
 #[test]
 fn the_v_of_a_tag_is_in_no_file_name_and_a_label_is_kept() {
@@ -342,7 +342,7 @@ fn a_file_that_is_not_a_program_of_the_platform_is_refused_by_name() {
 /// build links (`windows_aarch64_msvc` where x64 has `windows_x86_64_msvc`), so a download of a CPU the file does not name would carry a list that may miss a crate.
 #[test]
 fn the_notices_cover_every_target_the_release_builds_a_download_for() {
-    use xtask::licenses::policy::OUTPUTS;
+    use xtask::release::licenses::policy::OUTPUTS;
     let workflow = std::fs::read_to_string(xtask::root().join(".github/workflows/release.yml")).unwrap();
     let mut built: Vec<String> = Vec::new();
     for line in workflow.lines() {

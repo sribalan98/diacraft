@@ -1,3 +1,25 @@
+//! The phases of adding shapes to a container: a classifier list, the lists put in and left, the graph write and the fit.
+
+use diacraft_doc::Document;
+
+use super::fit::{Fitted, refit};
+use super::membership::{Graph, underlying};
+use super::page::{Page, Unique};
+use super::{
+    Joined, Problem, frozen_words, items, lists, lock_holds, lock_shuts_out, locked_words, membership, none_under, not_a_container, not_admitted,
+    not_here, takes_by_call,
+};
+
+/// The graph, the items moved, the containers passed over and the lists left.
+type PlacedMembers = (Graph, Vec<u32>, Vec<u32>, Vec<u32>);
+
+/// A classifier list takes the shapes at its end and is laid out; `None` when the container is not one.
+pub(super) fn classifier_member(
+    doc: &mut Document,
+    page: u32,
+    ids: &[u32],
+    container: Option<u32>,
+) -> Result<Option<(Vec<Joined>, Fitted)>, Problem> {
     // A classifier list takes the shapes at its end and is laid out.
     if let Some(c) = container
         && {
@@ -6,6 +28,20 @@
         }
     {
         let fresh = items::insert_items(doc, page, c, ids, None)?;
+        return Ok(Some((fresh.into_iter().map(|shape| Joined { shape, container: c }).collect(), Fitted::default())));
+    }
+    Ok(None)
+}
+
+/// Puts the shapes in the named lists or containers, and gives the graph, the items moved, the containers passed over and the lists left.
+pub(super) fn place_members(
+    doc: &Document,
+    page: u32,
+    ids: &[u32],
+    container: Option<u32>,
+    joined: &mut Vec<Joined>,
+    listed: &mut Vec<u32>,
+) -> Result<PlacedMembers, Problem> {
     // The lists a shape was taken out of, to be laid out again.
     let mut left: Vec<u32> = Vec::new();
     let (graph, passed, moved) = {
@@ -93,6 +129,18 @@
         // A container on a locked layer the shapes were over, passed over for the one under it, is noted.
         (graph, p.passed_over(), moved)
     };
+    Ok((graph, moved, passed, left))
+}
+
+/// Closes the lists a shape left and fits the containers that took shapes.
+pub(super) fn finish_member(
+    doc: &mut Document,
+    page: u32,
+    joined: Vec<Joined>,
+    listed: &[u32],
+    left: Vec<u32>,
+    passed: Vec<u32>,
+) -> Result<(Vec<Joined>, Fitted), Problem> {
     // The lists a shape left close up.
     for old in &left {
         items::lay_out_classifier(doc, page, *old)?;
@@ -105,3 +153,4 @@
     let to_fit = to_fit.into_vec();
     let fitted = if to_fit.is_empty() { Fitted::default() } else { refit(doc, page, &to_fit, false)? };
     Ok((joined, fitted.passed(passed)))
+}

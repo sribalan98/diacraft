@@ -1,5 +1,11 @@
+//! A built-in template: its name, category and description, the start of each of its two unit systems, and its seed.
+
+use super::{Seed, Start};
+use crate::stencil::Units;
+
 /// The words people search for that a template's name, category and description do not hold, by template ID: File > New and `template.list {query}` match them
 /// beside those fields. Each ID names a template of the catalogue.
+pub(in crate::template) const KEYWORDS: &[(&str, &str)] =
     &[("gantt_chart", "project schedule"), ("basic_network", "lan topology"), ("organization_chart", "hierarchy reporting")];
 
 #[derive(Clone, Copy, Debug)]
@@ -12,8 +18,10 @@ pub struct TemplateSpec {
     pub second: Option<Start>,
     pub seed: Option<Seed>,
 }
+
 impl TemplateSpec {
     /// This template's search keywords, or none.
+    pub(in crate::template) fn keywords(&self) -> &'static str {
         KEYWORDS.iter().find(|(id, _)| *id == self.id).map_or("", |(_, words)| *words)
     }
 
@@ -41,9 +49,11 @@ pub fn system_units() -> Units {
     measurement_units(locale.as_deref().unwrap_or_default())
 }
 
+pub(in crate::template) fn measurement_units(locale: &str) -> Units {
     let Some(tag) = diacraft_prefs::tag_of_locale(locale) else { return Units::Metric };
     let region = tag.split('-').skip(1).take_while(|s| s.len() > 1).find(|s| s.len() == 2);
     match region {
         Some("US" | "LR" | "MM") => Units::Us,
         _ => Units::Metric,
     }
+}

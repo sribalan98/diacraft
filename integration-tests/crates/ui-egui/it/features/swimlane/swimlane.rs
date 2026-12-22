@@ -5,7 +5,7 @@
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value as Json, json};
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, elements_named, press, run_command};
 
 const TAB: &str = "Cross-Functional Flowchart";
@@ -164,7 +164,7 @@ fn the_orientation_menu_turns_the_structure_and_marks_the_one_it_has_and_move_la
     assert!(e.to_string().contains("needs a `value`"), "{e}");
 }
 
-// Census F43: the tab's Arrange group holds Direction after Orientation, a menu of Left to Right and Right to Left, both
+// In: the tab's Arrange group holds Direction after Orientation, a menu of Left to Right and Right to Left, both
 // enabled, with the way the structure runs marked; Right to Left mirrors the structure in one undo step, "Change Direction".
 #[test]
 fn the_direction_menu_marks_the_way_the_flowchart_runs_and_right_to_left_mirrors_it_in_one_step() {
@@ -216,7 +216,7 @@ fn the_direction_menu_marks_the_way_the_flowchart_runs_and_right_to_left_mirrors
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// Census answer: with a pool's frame selected the tab shows and Direction is enabled, Left to Right marked; Right to Left moves the pool's name strip to the right edge in
+// With a pool's frame selected the tab shows and Direction is enabled, Left to Right marked; Right to Left moves the pool's name strip to the right edge in
 // one undo step, "Change Direction", and one Undo puts it back.
 #[test]
 fn the_direction_menu_is_live_for_a_pool_and_right_to_left_moves_its_name_strip_in_one_step() {
@@ -359,7 +359,7 @@ fn marked_margins(w: &Window) -> Vec<&'static str> {
         .collect()
 }
 
-// Census: the tab's Margins marks the frame's User.visMargins, the length chosen goes to the frame's
+// In: the tab's Margins marks the frame's User.visMargins, the length chosen goes to the frame's
 // User.visMargins and to every lane's User.msvSDContainerMargin in one undo step, "Change Margin", and the length already marked makes no step.
 #[test]
 fn the_margins_menu_marks_the_frames_vis_margins_and_its_length_goes_to_every_lane_in_one_step() {
@@ -462,7 +462,7 @@ fn the_page_button_copies_the_lanes_and_orientation_of_the_structure_on_view() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// Step B (census): the tab's Page always gives the new page one phase, whatever the structure on view has, so a structure of one
+// Step B: the tab's Page always gives the new page one phase, whatever the structure on view has, so a structure of one
 // phase gives the new page a list of phases holding one phase.
 #[test]
 fn the_page_button_gives_one_phase_when_the_structure_on_view_has_one() {
@@ -486,7 +486,7 @@ fn the_page_button_gives_one_phase_when_the_structure_on_view_has_one() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// Step B (census): a structure of two phases still gives the new page one phase.
+// Step B: a structure of two phases still gives the new page one phase.
 #[test]
 fn the_page_button_gives_one_phase_when_the_structure_on_view_has_two() {
     let mut w = edit_window([1400.0, 900.0]);
@@ -508,7 +508,7 @@ fn the_page_button_gives_one_phase_when_the_structure_on_view_has_two() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// Step B (census): the page and its structure, one phase, join in the one undo step, "New Page".
+// Step B: the page and its structure, one phase, join in the one undo step, "New Page".
 #[test]
 fn one_undo_after_the_page_button_leaves_one_page() {
     let mut w = edit_window([1400.0, 900.0]);
@@ -537,7 +537,7 @@ fn one_undo_after_the_page_button_leaves_one_page() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// The tab's Page copies each lane's title, the lanes' length and thickness (so the frame's size) and the
+// In: the tab's Page copies each lane's title, the lanes' length and thickness (so the frame's size) and the
 // structure's style, besides the lane count and the orientation, in the same one undo step. The new page's size is the printer paper's.
 #[test]
 fn the_page_button_copies_the_titles_the_sizes_and_the_style_of_the_structure_on_view() {
@@ -598,7 +598,7 @@ fn press_page_on(w: &mut Window) -> (u32, Json, Json) {
     (new, setup, copied)
 }
 
-// Census: the new page is the printer paper's size in landscape, and the new frame keeps
+// In: the new page is the printer paper's size in landscape, and the new frame keeps
 // the copied width when the page on view is wide enough.
 #[test]
 fn the_page_button_makes_the_printers_paper_size_a_letter_landscape_page() {
@@ -619,7 +619,7 @@ fn the_page_button_makes_the_printers_paper_size_a_letter_landscape_page() {
 }
 
 /// A window with a structure of two lanes 10.5 in long on a page of `size` (`page.size`'s params), held `orientation`, printing on Letter paper held `paper`: what the trials set
-/// (census). → the window and the page on view's width in inches.
+/// → the window and the page on view's width in inches.
 fn page_trial(size: Json, orientation: &str, paper: &str) -> (Window, f64) {
     let mut w = edit_window([1400.0, 900.0]);
     w.state_mut().execute("swimlane.create", &json!({"x": 1.0, "y": 8.0, "length": 10.5, "thickness": 1.5, "lanes": 2})).unwrap();
@@ -646,7 +646,7 @@ fn page_gives(mut w: Window, (width, height, orientation): (f64, f64, &str), fra
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// Census: an A4 portrait page printing on Letter landscape paper gives an
+// An A4 portrait page printing on Letter landscape paper gives an
 // 11 by 8.5 in landscape page, and the new frame is the narrower of the page on view's width and the paper's, less twice the new frame's margin: 8.268 - 0.5 = 7.768 in.
 #[test]
 fn the_page_button_makes_the_printers_paper_size_landscape_from_an_a4_portrait_page_and_caps_the_frame() {
@@ -655,7 +655,7 @@ fn the_page_button_makes_the_printers_paper_size_landscape_from_an_a4_portrait_p
     page_gives(w, (11.0, 8.5, "landscape"), 7.768);
 }
 
-// Census: an A5 portrait page on Letter landscape paper: an 11 by 8.5 in page and a frame of 5.827 - 0.5 = 5.327 in.
+// An A5 portrait page on Letter landscape paper: an 11 by 8.5 in page and a frame of 5.827 - 0.5 = 5.327 in.
 #[test]
 fn the_page_button_caps_the_frame_by_an_a5_portrait_page_on_view() {
     let (w, on_view) = page_trial(json!({"preset": "a5"}), "portrait", "landscape");
@@ -663,7 +663,7 @@ fn the_page_button_caps_the_frame_by_an_a5_portrait_page_on_view() {
     page_gives(w, (11.0, 8.5, "landscape"), 5.327);
 }
 
-// Census: portrait printer paper under an 11 by 8.5 in landscape page gives a portrait page, 8.5 by 11 in, in the paper's own orientation, and a frame of
+// Portrait printer paper under an 11 by 8.5 in landscape page gives a portrait page, 8.5 by 11 in, in the paper's own orientation, and a frame of
 // 8.5 - 0.5 = 8 in, the paper's width as held less twice the margin.
 #[test]
 fn the_page_button_takes_portrait_paper_as_held_and_caps_the_frame_by_its_width() {
@@ -672,7 +672,7 @@ fn the_page_button_takes_portrait_paper_as_held_and_caps_the_frame_by_its_width(
     page_gives(w, (8.5, 11.0, "portrait"), 8.0);
 }
 
-// Observed census: with the frame at 0.5 in, the tab's Page makes a
+// In observed: with the frame at 0.5 in, the tab's Page makes a
 // new frame and the same number of lanes at 0.5 in, and the Margins menu marks 0.5 in on the new page.
 #[test]
 fn the_page_button_gives_the_new_frame_and_lanes_the_margin_of_the_structure_on_view() {
@@ -706,7 +706,7 @@ fn the_page_button_gives_the_new_frame_and_lanes_the_margin_of_the_structure_on_
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// Census; DiaCraft's reading for the drawn bar: the frame on a page the tab's Page made holds a heading height of
+// In (DiaCraft's reading for the drawn bar): the frame on a page the tab's Page made holds a heading height of
 // 0.5 in, as a new US frame does, and draws its title bar that thick above its lists, with the edge band, a third of it, to their left.
 #[test]
 fn the_page_buttons_new_frame_draws_its_title_bar_as_thick_as_its_heading_height() {
@@ -714,7 +714,7 @@ fn the_page_buttons_new_frame_draws_its_title_bar_as_thick_as_its_heading_height
     select(&mut w, &[made["frame"].as_u64().unwrap() as u32]);
     let (new, _setup, copied) = press_page_on(&mut w);
     let id = |key: &str| copied[key].as_u64().unwrap_or_else(|| panic!("no {key}: {copied}")) as u32;
-    // The tab's Page gives the new page one phase whatever the structure on view has (step B, census), so the frame holds the lane list and the phase list.
+    // The tab's Page gives the new page one phase whatever the structure on view has (step B), so the frame holds the lane list and the phase list.
     let (frame, lane_list, phase_list) = (id("frame"), id("lane_list"), id("phase_list"));
     inches_are(user_number_on(&w, new, frame, "visHeadingHeight"), 0.5);
     let doc = w.state().session().document().unwrap();
@@ -726,7 +726,7 @@ fn the_page_buttons_new_frame_draws_its_title_bar_as_thick_as_its_heading_height
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// Census: a custom 30 by 10 in page still gives a Letter landscape new page, not 30 by 10 in.
+// A custom 30 by 10 in page still gives a Letter landscape new page, not 30 by 10 in.
 #[test]
 fn the_page_button_makes_the_printers_paper_size_from_a_custom_page() {
     let mut w = edit_window([1400.0, 900.0]);
@@ -775,7 +775,7 @@ fn undo_steps(w: &Window) -> usize {
     w.state().session().history().map_or(0, |h| h.undo_len())
 }
 
-// (owner ruling 2026-11-30, CFF Q3 (a)): the tab's Design group holds Style, a gallery of the engine's styles in its table's order, with the structure's own marked;
+// In: the tab's Design group holds Style, a gallery of the engine's styles in its table's order, with the structure's own marked;
 // a tile puts its style on the structure in one undo step, "Apply Style", and the mark moves to it.
 #[test]
 fn the_style_gallery_holds_a_tile_for_each_style_marks_the_structures_style_and_a_tile_applies_its_own_in_one_undo_step() {
@@ -787,7 +787,7 @@ fn the_style_gallery_holds_a_tile_for_each_style_marks_the_structures_style_and_
     assert!(enabled(&w, &format!("ribbon.{TAB}.SwimlaneStyles")), "Style is live while the page has swimlanes");
     press(&mut w, &format!("ribbon.{TAB}.SwimlaneStyles"));
     w.rest();
-    // One tile for each style of the engine's table, in its order (the count and the list are the table's, not pinned here: lead, 2026-11-30).
+    // One tile for each style of the engine's table, in its order (the count and the list are the table's, not pinned here).
     let table = diacraft_engine::draw::container::swimlane_style::FLOWCHART_STYLES;
     let tiles = elements_named(&w, "menu.swimlane.style.");
     let names: Vec<String> = tiles.iter().map(|t| t.0.clone()).collect();
@@ -829,7 +829,7 @@ fn the_style_gallery_holds_a_tile_for_each_style_marks_the_structures_style_and_
 #[test]
 #[ignore = "writes pictures of the Style gallery to CFF_STYLE_DUMP, for a person to look at"]
 fn a_look_at_the_style_gallery() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("CFF_STYLE_DUMP").expect("CFF_STYLE_DUMP names the folder to write to"));
     for (width, theme) in [(1400.0_f32, "light"), (800.0, "dark")] {
         let textures = Textures::default();
@@ -877,7 +877,7 @@ fn words_colour(w: &Window, id: u32) -> String {
         .unwrap_or_default()
 }
 
-// (DiaCraft's reading: R260 leaves the title's colour open): a title typed in the window on a new flowchart's frame is white on its #115472 bar, as a style puts it on a
+// DiaCraft's reading: R260 leaves the title's colour open. A title typed in the window on a new flowchart's frame is white on its #115472 bar, as a style puts it on a
 // title, in one undo step.
 #[test]
 fn a_title_typed_on_a_new_frame_in_the_window_is_white_on_its_bar() {
@@ -886,8 +886,8 @@ fn a_title_typed_on_a_new_frame_in_the_window_is_white_on_its_bar() {
     select(&mut w, &[frame]);
     w.rest();
     let steps = undo_steps(&w);
-    crate::editing::type_text(&mut w, "Hiring process");
-    crate::editing::key(&mut w, egui::Key::Escape, egui::Modifiers::NONE);
+    crate::edit::text::editing::type_text(&mut w, "Hiring process");
+    crate::edit::text::editing::key(&mut w, egui::Key::Escape, egui::Modifiers::NONE);
     assert_eq!(info(&mut w)["frame"].as_u64(), Some(u64::from(frame)));
     let text: String = {
         let doc = w.state().session().document().unwrap();
@@ -905,7 +905,7 @@ fn a_title_typed_on_a_new_frame_in_the_window_is_white_on_its_bar() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// ---- no Container Format tab for a list that asks for none (seed) ---------------------------------------
+// ---- no Container Format tab for a list that asks for none ---------------------------------------
 
 fn has_container_tab(w: &Window) -> bool {
     tabs(w).iter().any(|t| t == "Container Format")
@@ -930,7 +930,7 @@ fn a_selected_part_of_a_cross_functional_flowchart_brings_no_container_format_ta
         let id = |v: &Json| v.as_u64().unwrap() as u32;
         let (frame, lane_list, phase_list) = (id(&made["frame"]), id(&made["lane_list"]), id(&made["phase_list"]));
         let (lane, phase) = (ids(&made["lanes"])[0], ids(&made["phases"])[0]);
-        // The lists are no container to the window's commands (as built them); the frame, the lane and the phase hold the row too and bring no tab, though the commands act on them.
+        // The lists are no container to the window's commands (as built); the frame, the lane and the phase hold the row too and bring no tab, though the commands act on them.
         for (list, shown) in [(lane_list, false), (phase_list, false), (frame, true), (lane, true), (phase, true)] {
             select(&mut w, &[list]);
             w.rest();
@@ -944,7 +944,7 @@ fn a_selected_part_of_a_cross_functional_flowchart_brings_no_container_format_ta
         run_command(&mut w, "window.containerDo", json!({"op": "select_contents"}));
         let selection: Vec<u64> = w.state().window_state()["selection"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
         assert!(selection.contains(&u64::from(lane_list)) && !selection.contains(&u64::from(frame)), "{orientation}: {selection:?}");
-        // An ordinary container brings the tab, and with a part beside it the tab acts on both, as before.
+        // An ordinary container brings the tab, and with a part beside it the tab acts on both.
         let plain = w.state_mut().execute("container.add", &json!({"x": 12.0, "y": 2.0})).unwrap()["id"].as_u64().unwrap() as u32;
         select(&mut w, &[plain]);
         w.rest();
@@ -972,7 +972,7 @@ fn a_selected_part_of_a_cross_functional_flowchart_brings_no_container_format_ta
     }
 }
 
-// The owner's ruling of 2026-12-10: a lane has Insert 'Swimlane' Before and Insert 'Swimlane' After as rows of its own, first in its menu, and DiaCraft keeps a Swimlane
+// A lane has Insert 'Swimlane' Before and Insert 'Swimlane' After as rows of its own, first in its menu, and DiaCraft keeps a Swimlane
 // submenu, a deliberate addition of its own, holding Insert Separator and Rotate Lane Label, on a lane and on a phase.
 #[test]
 fn the_swimlane_submenu_is_diacrafts_deliberate_addition_holding_the_separator_and_the_label_turn_on_lanes_and_phases() {
@@ -1032,5 +1032,5 @@ fn a_phases_menu_has_no_insert_row_and_its_swimlane_submenu_still_adds_a_separat
 
 /// Shift+F10 with the keyboard on the drawing: the menu of what is selected.
 fn shift_f10(w: &mut Window) {
-    crate::editing::key(w, egui::Key::F10, egui::Modifiers::SHIFT);
+    crate::edit::text::editing::key(w, egui::Key::F10, egui::Modifiers::SHIFT);
 }

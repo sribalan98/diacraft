@@ -214,7 +214,7 @@ fn one_segment_to_the_end(sheet: &Sheet) -> bool {
     first.row_type.as_deref() == Some("MoveTo") && last.cells.get("X").and_then(|c| c.formula.text()) == Some("Width*1")
 }
 
-/// [`is_drawn_line_at`] for the shape `id` of page `page`: the window asks it before it offers a drawn line what it offered a shape with a box (a connector's start on it, an AutoConnect
+/// `is_drawn_line_at` for the shape `id` of page `page`: the window asks it before it offers a drawn line what it offered a shape with a box (a connector's start on it, an AutoConnect
 /// arrow let go on it, the marks of Edit Points).
 pub fn is_drawn_line(doc: &Document, page: u32, id: u32) -> bool {
     let reader = Reader::new(doc);

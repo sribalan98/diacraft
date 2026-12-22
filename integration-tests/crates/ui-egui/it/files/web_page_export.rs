@@ -13,9 +13,12 @@ use egui::{Context, Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window_with, key};
-use crate::saving::ctrl;
-use crate::support::{Rest, TempDir, Window, press, run_command};
+use crate::dialogs::enter_key::focus_on;
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, key};
+use crate::files::saving::ctrl;
+use crate::host::automation_roots::pump;
+use crate::support::{Rest, TempDir, Window, call, controlled_with, press, run_command};
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the browser's way
 
 /// Memory files for this thread while a test runs, and nothing left in the store after it.
@@ -27,7 +30,6 @@ struct Page {
     delivered: Mutex<Vec<(String, Vec<u8>)>>,
     picks: Mutex<VecDeque<String>>,
 }
-
 
 type Opened = Arc<Mutex<Vec<PathBuf>>>;
 
@@ -101,7 +103,7 @@ fn opener(opened: &Opened, answer: Result<(), String>) -> FileOpener {
 }
 
 /// A window on a drawing with three pages, "Page-1" (with a rectangle) on view, "Second" and "Third", whose Export dialog answers `path`.
-fn window_with(path: PathBuf, opener: Option<FileOpener>) -> Window {
+pub(crate) fn window_with(path: PathBuf, opener: Option<FileOpener>) -> Window {
     let picker = picker(path);
     let mut w = edit_window_with([1280.0, 900.0], |app| {
         let app = app.with_export_picker(picker);
@@ -119,7 +121,7 @@ fn window_with(path: PathBuf, opener: Option<FileOpener>) -> Window {
     w
 }
 
-fn start_export(w: &mut Window) {
+pub(crate) fn start_export(w: &mut Window) {
     run_command(w, "window.backstage", json!({"page": "Home"}));
     press(w, "backstage.Export");
     w.rest();
@@ -148,7 +150,7 @@ fn help_on_the_card_opens_its_section_of_the_topic() {
     let help = w.state().window_state()["help"].clone();
     assert_eq!(
         (help["context"].as_str(), help["topic"].as_str(), help["anchor"].as_str()),
-        (Some("dialog:web_page"), Some("export-a-web-page"), Some("card")),
+        (Some("dialog:web_page"), Some("export-a-drawing"), Some("card")),
         "{help}"
     );
     assert!(w.state().web_page_card_open(), "F1 leaves the card open");
@@ -204,6 +206,22 @@ fn the_name_of_a_web_page_opens_the_card_and_ok_writes_every_page_and_shows_it()
     assert_eq!((w.state().session().revision(), w.state().is_dirty()), (revision, dirty), "an export is not an edit");
     assert!(w.state().session().path().is_none() && w.state().open_error().is_none());
     assert_eq!(w.state().ui_panics(), 0);
+}
+
+/// The card is about the drawing it was opened for: when a program puts a new drawing in its place, the new one is not written to the name chosen for the old one.
+#[test]
+fn the_card_of_a_drawing_that_was_replaced_writes_nothing() {
+    let dir = TempDir::new("webpage-replaced");
+    let target = dir.file("plan.html");
+    let mut w = window_with(target.clone(), None);
+    start_export(&mut w);
+    assert!(w.state().web_page_card_open(), "the card is asked");
+    run_command(&mut w, "file.new", json!({}));
+    if w.state().element("webpage.ok").is_some() {
+        press(&mut w, "webpage.ok");
+        w.rest();
+    }
+    assert!(!target.exists(), "the new drawing was exported under the name chosen for the old one");
 }
 
 /// "Current page" writes the page on view alone, and the choice is the card's for the session.
@@ -375,7 +393,7 @@ fn in_the_browser_the_page_is_asked_for_and_handed_over_as_a_download() {
 #[test]
 #[ignore = "writes pictures of the Save as Web Page card to WEBPAGE_CARD_DUMP, for a person to look at"]
 fn a_look_at_the_web_page_card() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = PathBuf::from(std::env::var_os("WEBPAGE_CARD_DUMP").expect("WEBPAGE_CARD_DUMP names the folder to write to"));
     let scratch = TempDir::new("webpage-look");
     for theme in ["light", "dark"] {
@@ -411,4 +429,37 @@ fn a_look_at_the_web_page_card() {
         w.rest();
         save_png(&dir.join(format!("{theme}-card-refused.png")), paint(&w, &textures));
     }
+}
+
+/// The card's tick for the browser is the person's (`docs/control-protocol.md`: a click or a key a program sends opens nothing). OK pressed through the channel writes the page,
+/// starts no browser and says so; OK the person presses starts it as before.
+#[test]
+fn ok_of_the_card_pressed_by_a_program_writes_the_page_and_starts_no_browser() {
+    let dir = TempDir::new("webpage-program");
+    let (target, opened) = (dir.file("plan.html"), Opened::default());
+    let (chooser, shows) = (picker(target.clone()), opener(&opened, Ok(())));
+    let (mut w, tx) = controlled_with(move |app| app.with_export_picker(chooser).with_file_opener(shows));
+    run_command(&mut w, "file.new", json!({}));
+    start_export(&mut w);
+    assert!(w.state().web_page_card_open(), "the card is asked");
+    call(&mut w, &tx, "ui.click", json!({"element": "webpage.ok"})).unwrap();
+    pump(&mut w);
+    assert!(target.exists(), "the page is written");
+    assert!(opened.lock().unwrap().is_empty(), "a program's press started the browser");
+    assert_eq!(w.state().notice(), Some("Exported plan.html. Only a person's click opens the browser."));
+    start_export(&mut w);
+    press(&mut w, "webpage.ok");
+    w.rest();
+    assert_eq!(opened.lock().unwrap().len(), 1, "the person's OK shows the page");
+}
+
+/// Enter on a button of the card presses that button, and not OK as well.
+#[test]
+fn enter_on_the_help_button_of_the_card_does_not_press_ok_as_well() {
+    let dir = TempDir::new("webpage-enter");
+    let mut w = window_with(dir.file("plan.html"), None);
+    start_export(&mut w);
+    focus_on(&mut w, "dialog.help.web_page", "Help");
+    key(&mut w, Key::Enter, Modifiers::NONE);
+    assert!(w.state().web_page_card_open() && !dir.file("plan.html").exists(), "Enter on Help pressed OK too");
 }

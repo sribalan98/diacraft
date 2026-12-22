@@ -1,3 +1,5 @@
+//! An error value.
+
 /// An error value. [`CellError::Name`] is outside MS-VSDX's list; files hold it in `E` (17 cells),
 /// and a reader keeps it, but nothing here makes one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -64,4 +66,3 @@ impl CellError {
         })
     }
 }
-

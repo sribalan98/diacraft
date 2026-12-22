@@ -8,10 +8,12 @@ use std::sync::{Arc, Mutex};
 use diacraft_testkit::scenejson::{encoded, rect};
 use serde_json::{Value, json};
 
-use crate::clipboard::{enabled, right_click, system_copies, three};
-use crate::drawio_save_ui::{Asked, export, export_picker, extensions, last, note, open_with_the_dialog, save, save_as, two_pages, window_with};
-use crate::editing::{at, edit_window, edit_window_with};
-use crate::fixture;
+use crate::edit::clipboard::clipboard::{enabled, right_click, system_copies, three};
+use crate::edit::text::editing::{at, edit_window, edit_window_with};
+use crate::files::drawio_save_ui::{
+    Asked, export, export_picker, extensions, last, note, open_with_the_dialog, save, save_as, two_pages, window_with,
+};
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, press, run_command};
 
 fn scene_of(path: &Path) -> Value {

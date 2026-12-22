@@ -1,3 +1,14 @@
+//! The shapes of one page.
+
+use crate::PageSource;
+
+use crate::index::SavedPage;
+
+use diacraft_doc::Page;
+
+use std::collections::HashMap;
+
+use std::sync::Arc;
 
 /// The shapes of one page.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -27,6 +38,7 @@ pub struct PageShapes {
     shape_colour_formulas: HashMap<(u32, &'static str), Arc<str>>,
     /// Sorted row keys, shared by successive saves of shapes whose text did not change.
     run_colour_rows: HashMap<u32, Arc<[RunColourRow]>>,
+    /// The keys of the tier-2 items of each shape that tier 3 found stale (the native outputs they rested on changed) and the reader dropped, by the shape's `ID`.
     /// A save that rewrites such a shape's extension takes these items out of what the style carries, so that an edit of the shape cannot bring a stale
     /// item back as a current one.
     stale: std::collections::HashMap<u32, Vec<crate::ext::fingerprint::Key>>,
@@ -41,13 +53,16 @@ pub struct PageShapes {
     /// The page as the model had it when a save made or changed it: what the next save compares the model with, in place of what the file
     /// reads as. A save writes less of a new shape than a read gives it back (a read adds sections, formulas and attributes of its own), so the file
     /// read again is not the model saved; the model saved is.
+    pub(super) saved: Option<SavedPage>,
     /// The route the file holds of each connector whose route a save **kept** (a hop in the model, which the `.odg` has no place for; the route rows),
     /// by the connector's `ID`: its corners on the page, in inches, y up, hops and points on a leg taken out, as bits (`write::route::corners`). The model as saved
     /// (`saved`) holds the route the model has; the file holds this one. The next save compares the model's route with this one, and not with the baseline's, so a route that
+    /// lost its hop is written when it is not the file's (the milestone-1 rerun's review). A route a save writes has no entry: the file holds the model's.
     kept_routes: Arc<HashMap<u32, Vec<(u64, u64)>>>,
     /// The `ID` the model's page had when this index was made: a save finds the entry of a page of the model by it, since the pages of a model are
     /// added, taken away and put in another order by their `ID`s. `None` for an entry made without one, which is no page's by `ID` (every `u32` is an `ID` a page may
     /// have: a file's document file can give a page `4294967295`, so no value of the number stands for "none").
+    pub(super) page_id: Option<u32>,
     /// The page has a layer set of its own, whose rows it reads in place of the document's: a layer a save declares in the document's set is
     /// no layer of this page's markup. Said by the reader; an entry a save makes says false.
     own_layers: bool,
@@ -306,6 +321,8 @@ impl PageShapes {
     }
 
     /// Whether this character row of `id` already held a colour expression in the file.
+    #[cfg_attr(not(any(test, kani)), expect(dead_code, reason = "the colour lookup proof and tests read it"))]
+    pub(crate) fn has_run_colour_formula(&self, id: u32, section: Option<u32>, row: Option<u32>) -> bool {
         self.run_colour_rows.get(&id).is_some_and(|rows| rows.binary_search(&(section, row)).is_ok())
     }
 
@@ -398,6 +415,7 @@ impl PageShapes {
     }
 
     /// The ordinal of the element of the own figure of the group numbered `group`, when it has one.
+    pub(crate) fn face_of_group(&self, group: u32) -> Option<u32> {
         self.faces.iter().find(|(_, g)| *g == group).map(|(face, _)| *face)
     }
 
@@ -436,3 +454,14 @@ impl PageShapes {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/odg/src/index/page_shapes/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/odg/src/index/page_shapes/fixtures.rs"]
+mod fixtures;
+
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/odg/src/index/page_shapes/kani_proofs.rs"]
+mod kani_proofs;

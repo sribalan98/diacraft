@@ -50,6 +50,18 @@ fn a_replaced_set_keeps_the_issues_of_the_rules_it_still_has() {
 }
 
 #[test]
+fn a_replaced_set_keeps_each_issue_with_the_rule_it_named_and_drops_the_issues_of_a_rule_it_lost() {
+    // The set is imported again without its first rule: B is numbered 1 now. Its issue stays with B, and A's issue goes with A.
+    let mut v = Validation::new();
+    let id = v.import_rule_set(set("Flow", &["A", "B"])).unwrap();
+    let of_a = v.add_issue(Issue { rule_set: id, rule: 1, ..Issue::default() }).unwrap();
+    let of_b = v.add_issue(Issue { rule_set: id, rule: 2, ..Issue::default() }).unwrap();
+    v.import_rule_set(set("Flow", &["B"])).unwrap();
+    let kept: Vec<(u32, Option<&str>)> = v.issues.iter().map(|issue| (issue.id, v.rule(id, issue.rule).map(|rule| &*rule.name_u))).collect();
+    assert_eq!(kept, vec![(of_b, Some("B"))], "issue {of_a} was A's and issue {of_b} was B's");
+}
+
+#[test]
 fn a_second_set_takes_the_next_id() {
     let mut v = Validation::new();
     v.import_rule_set(set("One", &["A"])).unwrap();

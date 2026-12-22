@@ -3,7 +3,7 @@
 use egui::{Id, LayerId, Order, Pos2, Rect, Response, Stroke, StrokeKind, Ui, Vec2};
 
 use super::Window;
-use crate::theme::Tokens;
+use crate::window::theme::Tokens;
 
 /// What the title asked for in this frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,7 +21,7 @@ pub enum Gesture {
 /// window, from its corner; `canvas` is the drawing area, the only place a docked window is let go to float.
 ///
 /// While a docked window is dragged out of its dock, its outline follows the pointer.
-pub fn title_input(
+pub(crate) fn title_input(
     ui: &Ui,
     response: &Response,
     window: Window,

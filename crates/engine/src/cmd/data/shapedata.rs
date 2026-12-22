@@ -1,31 +1,31 @@
-//! The Data tab's side of the engine: the Shape Data of a shape (`shapedata.list`, `shapedata.set`, `shapedata.define`, `shapedata.types`). The rules are named in `draw/shapedata.rs`
-//! and in `docs/editing-commands.md`, "Shape Data".
+//! The Data tab's side of the engine: the Shape Data of a shape (`shapedata.list`, `shapedata.set`, `shapedata.define`, `shapedata.types`). The rules are named in `draw/data/shapedata.rs`
+//! and in `docs/commands/data.md`, "Shape Data".
 
 use diacraft_units::Unit;
 use serde_json::{Map, Value, json};
 
-use super::params::{optional_whole, page_for};
-use super::{CommandSpec, has_document, required_u32};
 use crate::Session;
+use crate::cmd::params::{optional_bool, optional_whole, target_page};
+use crate::cmd::{CommandSpec, has_document, required_u32};
 use crate::draw::shapedata::{self, Applied, Field, FieldSpec, Kind, MAX_FIELDS, MAX_VALUES};
-use crate::error::{Result, bad, failed};
+use crate::error::{Result, bad};
 use crate::undo_label;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "shapedata.list",
             "Shape Data",
             ["Data", "Show/Hide"],
             None,
-            "id: whole number, the shape, whose Shape Data section (its own rows, and those it takes from its master) is listed in the order the Shape Data window shows: by SortKey ignoring case, \
-             then row order, the fields with no key last, and each field's value as typed (value, with unit and formula when it has them) and as shown through its Format (shown). \
-             The list is at most 512 fields and the answer says how many are hidden (hidden, left out unless asked for). Answers {page, id, name, fields, hidden}, each field {row, label, type, type_code, \
-             format, value, unit, formula, shown, prompt, sort_key, invisible, ask, lang_id, calendar, calendar_name, items}, where type is unknown for a Type cell that holds no number from 0 to 7 \
-             (type_code is the whole number it holds, null for a fraction or a text, and the value is a string's), ask is the Verify cell, lang_id is the LangID cell's text (a tag such as en-US, \
-             or a number a file holds, kept as it is), calendar_name is the name of the calendar number and a date never set (a plain 0 with no unit) shows nothing, and items is a list's items; \
-             hidden: true or false, optional (default false), true lists the fields whose Invisible cell is on too; \
-             page: whole number, optional, the id of the page (default: the first page with the shape)",
+            "id: whole number, the shape, whose Shape Data section (its own rows, and those it takes from its master) is listed in the order the Shape Data window shows. That is by \
+             SortKey ignoring case, then row order, the fields with no key last. Each field's value is given as typed (value, with unit and formula when it has them) and as shown \
+             through its Format (shown). The list is at most 512 fields and the answer says how many are hidden (hidden, left out unless asked for). Answers {page, id, name, \
+             fields, hidden}, each field {row, label, type, type_code, format, value, unit, formula, shown, prompt, sort_key, invisible, ask, lang_id, calendar, calendar_name, \
+             items}. Its type is unknown for a Type cell that holds no number from 0 to 7 (type_code is the whole number it holds, null for a fraction or a text, and the value is a \
+             string's). Its ask is the Verify cell, and lang_id the LangID cell's text (a tag such as en-US, or a number a file holds, kept as it is). Its calendar_name is the name \
+             of the calendar number, and a date never set (a plain 0 with no unit) shows nothing. Its items is a list's items; hidden: true or false, optional (default false). True \
+             lists the fields whose Invisible cell is on too; page: whole number, optional, the id of the page (default: the first page with the shape)",
             has_document,
             list
         ),
@@ -34,14 +34,14 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Enter Shape Data",
             ["Data", "Show/Hide"],
             None,
-            "id: whole number, the shape; \
-             row: text, the name of one of the shape's rows (the name formulas read, Prop.<row>), with value; \
-             value: text, or a number, or true or false, read as its field's type (a string and a list item as they are, a number with a unit or without, true or false, a date such as 2026-03-04 or 3/4/2026 \
-             with a time after it if wanted, a duration such as 36 hours, a currency such as $1,234.50), an empty text clears the field, a fixed list takes only its items, and a variable list takes a new value \
-             into its Format. The value replaces any formula the Value cell has, even one under GUARD, and what reads Prop.<row> is worked out again. A text that is no value of the type is refused in words; \
-             values: array of objects {row, value}, optional, instead of row and value: at most 512 values that are all set in one undo step; \
-             page: whole number, optional, the id of the page (default: the first page with the shape). \
-             Answers {page, id, changed, values, fields}: the fields as shapedata.define gives them. A value that is the one a field has is no undo step",
+            "id: whole number, the shape; row: text, the name of one of the shape's rows (the name formulas read, Prop.<row>), with value; value: text, \
+             or a number, or true or false, read as its field's type. A string and a list item are read as they are, a number with a unit or without, \
+             and true or false. A date is read such as 2026-03-04 or 3/4/2026, with a time after it if wanted, a duration such as 36 hours and a \
+             currency such as $1,234.50. An empty text clears the field, a fixed list takes only its items, and a variable list adds a value it lacks \
+             to its Format. The value replaces any formula the Value cell has, even one under GUARD, and what reads Prop.<row> is worked out again. A \
+             text that is no value of the type is refused in words; values: array of objects {row, value}, optional, instead of row and value. At most \
+             512 values, all set in one undo step; page: whole number, optional, the id of the page (default: the first page with the shape). Answers \
+             {page, id, changed, values, fields}: the fields as shapedata.define gives them. A value that is the one a field has is no undo step",
             has_document,
             set
         ),
@@ -50,20 +50,20 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Define Shape Data",
             ["Data", "Show/Hide"],
             None,
-            "id: whole number, the shape; \
-             fields: array of objects, the shape's whole list of fields, each a row of its Property section. A field that gives row keeps that row (the cells it gives change and the others stay), a field \
-             with no row is a new row after the others, and a row the list leaves out is taken away, hidden or not. A field gives label (text, the caption the window shows), name (text, only for a new field: \
-             the row's name, letters, digits and underscores, not starting with a digit, default: the label made into one, else Property1, Property2 and so on, and a row is never renamed), \
-             type (text: string, fixed_list, number, boolean, variable_list, date, duration or currency, default string, and a value is read again as the new type when it can be, else kept as it was, \
-             and a Type cell of an unknown type is kept as written unless a type is given), \
-             format (text, the picture the value is shown through, or for a list its items apart at semicolons), value (read as shapedata.set reads it), prompt (text, shown as a tip on the field), \
-             sort_key (text, the fields are listed by it ignoring case and the unkeyed last), invisible (true or false, a hidden field keeps its value and leaves the window), \
-             ask (true or false, Ask on drop, the Verify cell), lang_id (text, a language tag such as en-US: letters and digits apart at hyphens, the first part 2 to 8 letters, a new field has none unless \
-             one is given) and calendar (whole number from 0 to 13, the calendars shapedata.types lists, which only a date reads, default 0 for a new field). \
-             At most 512 fields and 4096 characters of each text but a value and a format, which take 32768. One undo step. A list that changes nothing is no undo step. \
-             Answers {page, id, changed, fields, notes}: every field, hidden ones too, in the order listed, and notes are what a change of type left as it was. \
-             A shape whose LockCustProp is set keeps its fields: the call is refused in words (its values are still entered by shapedata.set); \
-             page: whole number, optional, the id of the page (default: the first page with the shape)",
+            "id: whole number, the shape; fields: array of objects, the shape's whole list of fields, each a row of its Property section. A field that gives row keeps \
+             that row (the cells it gives change and the others stay). A field with no row is added as a row after the others, and a row the list leaves out is taken \
+             away, hidden or not. A field gives label (text, the caption the window shows) and name (text, only for a field added: the row's name, letters, digits and \
+             underscores, not starting with a digit). The name's default is the label made into one, else Property1, Property2 and so on, and a row is never renamed. Its \
+             type is a text: string, fixed_list, number, boolean, variable_list, date, duration or currency, default string. A value is read again as the type given when \
+             it can be, else kept as it was, and a Type cell of an unknown type is kept as written unless a type is given. It also gives format (text, the picture the \
+             value is shown through, or for a list its items apart at semicolons), value (read as shapedata.set reads it) and prompt (text, shown as a tip on the field). \
+             Then come sort_key (text, the fields are listed by it ignoring case and the unkeyed last) and invisible (true or false, a hidden field keeps its value and \
+             leaves the window). Then comes ask (true or false, Ask on drop, the Verify cell). The field's lang_id is a text, a language tag such as en-US: letters and \
+             digits apart at hyphens, the first part 2 to 8 letters, and a field added has none unless one is given. Last comes calendar (whole number from 0 to 13, the \
+             calendars shapedata.types lists, which only a date reads, default 0 for a field added). At most 512 fields and 4096 characters of each text but a value and a \
+             format, which take 32768. One undo step. A list that changes nothing is no undo step. Answers {page, id, changed, fields, notes}: every field, hidden ones \
+             too, in the order listed, and notes are what a change of type left as it was. A shape whose LockCustProp is set keeps its fields: the call is refused in \
+             words (its values are still entered by shapedata.set); page: whole number, optional, the id of the page (default: the first page with the shape)",
             has_document,
             define
         ),
@@ -72,25 +72,18 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Shape Data Types",
             ["Data", "Show/Hide"],
             None,
-            "page: whole number, optional, the id of the page whose drawing unit the examples of a number are in (default: the first page that is not a background); \
-             calendar: whole number, optional, the calendar a date field holds, which date_calendars lists after Gregorian when it is one of 1 to 13. \
-             Answers {types, calendars, date_calendars}: the eight types as {code, id, label, list, formats, live}, where formats is the menu of the List formats button as {picture, label} \
-             (the picture a pick writes into Format and the words the menu shows, a date's an example, none for a list and a truth value) and live is {language, calendar, list_formats}, \
-             which of those three controls apply to the type, the fourteen calendars as {code, name} and date_calendars, the calendars a date field's Calendar box offers",
+            "page: whole number, optional. The id of the page whose drawing unit the examples of a number are in (default: the first page that is not a background); calendar: \
+             whole number, optional. The calendar a date field holds, which date_calendars lists after Gregorian when it is one of 1 to 13. Answers {types, calendars, \
+             date_calendars}: the eight types as {code, id, label, list, formats, live}, the fourteen calendars as {code, name} and date_calendars, the calendars a date field's \
+             Calendar box offers. A type's formats is the menu of the List formats button as {picture, label}: the picture a pick writes into Format and the words the menu \
+             shows, a date's an example, none for a list and a truth value. Its live is {language, calendar, list_formats}, which of those three controls apply to the type",
             has_document,
             types
         ),
     ]
 }
 
-/// The page the command works on (see [`page_for`]).
-fn target_page(s: &Session, p: &Value, id: u32, cmd: &str) -> Result<u32> {
-    let named = optional_whole(p, "page", cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-    page_for(doc, named, &[id], cmd)
-}
-
-pub(super) fn field_json(f: &Field) -> Value {
+pub(in crate::cmd) fn field_json(f: &Field) -> Value {
     let mut out = json!({
         "row": f.row,
         "label": f.label,
@@ -113,15 +106,6 @@ pub(super) fn field_json(f: &Field) -> Value {
         map.insert("items".to_owned(), json!(f.items));
     }
     out
-}
-
-/// A flag the call gives, `None` when it leaves it out.
-fn flag(p: &Value, key: &str, cmd: &str) -> Result<Option<bool>> {
-    match p.get(key) {
-        None | Some(Value::Null) => Ok(None),
-        Some(Value::Bool(on)) => Ok(Some(*on)),
-        Some(_) => Err(bad(cmd, format!("`{key}` must be true or false"))),
-    }
 }
 
 /// A text a value or a sort key is given as: text, a number or true or false, as the text it would be typed as.
@@ -173,7 +157,7 @@ fn flag_of(map: &Map<String, Value>, key: &str, cmd: &str, n: usize) -> Result<O
 }
 
 /// The fields a `fields` param gives, each key checked.
-pub(super) fn specs_of(p: &Value, cmd: &str) -> Result<Vec<FieldSpec>> {
+pub(in crate::cmd) fn specs_of(p: &Value, cmd: &str) -> Result<Vec<FieldSpec>> {
     let Some(Value::Array(items)) = p.get("fields") else {
         return Err(bad(cmd, "`fields` must be an array of fields"));
     };
@@ -265,7 +249,7 @@ fn values_of(p: &Value, cmd: &str) -> Result<Vec<FieldSpec>> {
 
 /// The list the shape has now, every field, as the answers give it.
 fn answer(s: &Session, page: u32, id: u32, applied: &Applied, cmd: &str) -> Result<Value> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let listed = shapedata::read_fields(doc, page, id).map_err(|p| p.into_engine(cmd))?;
     Ok(json!({
         "page": page,
@@ -281,9 +265,9 @@ fn answer(s: &Session, page: u32, id: u32, applied: &Applied, cmd: &str) -> Resu
 fn list(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shapedata.list";
     let id = required_u32(p, "id", ID)?;
-    let all = flag(p, "hidden", ID)?.unwrap_or(false);
-    let page = target_page(s, p, id, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let all = optional_bool(p, "hidden", ID)?.unwrap_or(false);
+    let page = target_page(s, p, &[id], ID)?;
+    let doc = s.document_or(ID)?;
     let listed = shapedata::read_fields(doc, page, id).map_err(|e| e.into_engine(ID))?;
     let name = shapedata::shape_title(doc, page, id).map_err(|e| e.into_engine(ID))?;
     let hidden = if all { 0 } else { listed.hidden() };
@@ -296,7 +280,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shapedata.set";
     let id = required_u32(p, "id", ID)?;
     let specs = values_of(p, ID)?;
-    let page = target_page(s, p, id, ID)?;
+    let page = target_page(s, p, &[id], ID)?;
     let applied = s.edit_if(undo_label::SHAPE_DATA, |doc| {
         let applied = shapedata::apply(doc, page, id, &specs, false).map_err(|problem| problem.into_engine(ID))?;
         let changed = applied.changed;
@@ -310,10 +294,10 @@ fn define(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shapedata.define";
     let id = required_u32(p, "id", ID)?;
     let specs = specs_of(p, ID)?;
-    let page = target_page(s, p, id, ID)?;
+    let page = target_page(s, p, &[id], ID)?;
     // A shape whose LockCustProp is on keeps its fields: Define Shape Data is refused in words. Its values are still entered (shapedata.set), and the
     // ShapeSheet's rows are never barred.
-    super::protect::free_of(s, page, &[id], crate::draw::protect::Lock::CustProp, ID, "given other fields")?;
+    crate::cmd::protect::free_of(s, page, &[id], crate::draw::protect::Lock::CustProp, ID, "given other fields")?;
     let applied = s.edit_if("Define Shape Data", |doc| {
         let applied = shapedata::apply(doc, page, id, &specs, true).map_err(|problem| problem.into_engine(ID))?;
         let changed = applied.changed;
@@ -324,7 +308,7 @@ fn define(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// The unit the page measures in (its `DrawingScale`'s), the inch for a drawing with no page. A page named that is not there is refused.
 fn drawing_unit(s: &Session, named: Option<u32>, cmd: &str) -> Result<Unit> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let page = match named {
         Some(id) => Some(doc.page(id).ok_or_else(|| bad(cmd, format!("there is no page {id}")))?),
         None => doc.first_foreground_page().map(AsRef::as_ref),

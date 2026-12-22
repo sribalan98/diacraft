@@ -1,17 +1,16 @@
-//! What a save costs (plan, Review Focus 1): counted in the unit each loop walks, at two sizes that differ by 4, so that a linear loop gives
-//! a ratio of 4 and a quadratic one of 16 (a seconds bound is machine-specific, and the timed ratios of the first version measured fixed costs at
-//! their small size: counts every one). Each test builds the crafted input a review tries: many namespace declarations,
-//! scopes of their own beside them, many shapes behind the edit, many entries the manifest lacks, a meta part of many declarations.
+//! What a save costs: counted in the unit each loop walks, at two sizes that differ by 4, so that a linear loop gives a ratio of 4 and a quadratic
+//! one of 16 (a seconds bound is machine-specific, and fixed costs at a small size hide a ratio, so every unit is counted). Each test builds the
+//! crafted input: many namespace declarations, scopes of their own beside them, many shapes behind the edit, many entries the manifest lacks, a meta
+//! part of many declarations.
 
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 
 use diacraft_doc::Document;
 use diacraft_odg::{Limits, OriginalPackage, WriteError, WriteOptions, WriteWork, Written, write_counted};
 
-use crate::build::{DRAWING, write};
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Open, PNG, drawing_of, move_by, open, open_bytes, part, set_num};
+use crate::support::build::{DRAWING, write};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Open, PNG, drawing_of, move_by, open, open_bytes, part, set_num};
 
 /// The save of `o`'s model with `limits`, counted.
 fn save(o: &Open, limits: Limits) -> (Result<Written, WriteError>, WriteWork) {
@@ -47,8 +46,8 @@ fn widen(doc: &mut Document, depth: usize) {
 
 #[test]
 fn a_fresh_prefix_costs_one_walk_of_the_declarations_and_the_cap_holds_inside_it() {
-    // The review's input: 50,000 declarations on the root and deep nesting, and a shape that needs a prefix of ODF's own. Looking each candidate up
-    // by a walk of the chain was quadratic in the declarations and not charged to the step cap.
+    // The input: 50,000 declarations on the root and deep nesting, and a shape that needs a prefix of ODF's own. Looking each candidate up by a walk
+    // of the chain would be quadratic in the declarations: they are walked once, and the walk is charged to the step cap.
     let steps = |n: usize| {
         let mut o = open(&crowded(n, 20));
         widen(&mut o.doc, 20);
@@ -67,12 +66,10 @@ fn a_fresh_prefix_costs_one_walk_of_the_declarations_and_the_cap_holds_inside_it
     // A cap below what one walk costs refuses the save, and quickly: the cap is held inside the walk.
     let mut o = open(&crowded(20_000, 20));
     widen(&mut o.doc, 20);
-    let started = Instant::now();
     let (refused, work) = save(&o, Limits { max_write_steps: 30_000, ..Limits::default() });
     assert_eq!(refused.err().map(|e| e.class()), Some("write_limit"));
-    println!("COST fresh prefix, cap 30,000: stopped at {} steps in {:?}", work.scope_steps, started.elapsed());
+    println!("COST fresh prefix, cap 30,000: stopped at {} steps", work.scope_steps);
     assert!(work.scope_steps < 200_000, "{} steps past a cap of 30,000", work.scope_steps);
-    assert!(started.elapsed() < Duration::from_secs(5));
 }
 
 /// A drawing whose root declares `declarations` prefixes besides ODF's own, and whose page holds `shapes` rectangles with no `svg:x`, each declaring
@@ -95,9 +92,9 @@ fn scoped(declarations: usize, shapes: usize, hostile: bool) -> Drawing {
 
 #[test]
 fn prefix_lookups_cost_the_scopes_and_the_declarations_and_never_their_product() {
-    // The review's input: 50,000 declarations on the root and 40,000 rectangles that each declare a prefix of their own, all moved. A
-    // shape that declares a prefix was a scope of its own, and its lookups walked the whole chain behind it: scopes times declarations, 15.6 s and
-    // refused at 400 million steps. Sizes of four times each: counted steps grow by four, and a product would grow by sixteen.
+    // The input: 50,000 declarations on the root and 40,000 rectangles that each declare a prefix of their own, all moved. A shape that declares a
+    // prefix is a scope of its own, and its lookups do not walk the whole chain behind it: scopes times declarations would take 15.6 s and be refused
+    // at 400 million steps. Sizes of four times each: counted steps grow by four, and a product would grow by sixteen.
     for hostile in [false, true] {
         let cost = |declarations: usize, shapes: usize| {
             let mut o = open(&scoped(declarations, shapes, hostile));
@@ -105,11 +102,10 @@ fn prefix_lookups_cost_the_scopes_and_the_declarations_and_never_their_product()
                 let page = Arc::make_mut(o.doc.pages.get_mut(0).unwrap());
                 for k in 0..page.shapes.len() {
                     let shape = Arc::make_mut(page.shapes.get_mut(k).unwrap());
-                    let x = crate::write_core::num_of(shape, "PinX");
+                    let x = crate::write::plan::write_core::num_of(shape, "PinX");
                     set_num(shape, "PinX", x + cm(0.1));
                 }
             }
-            let started = Instant::now();
             let (saved, work) = save(&o, Limits::default());
             let saved = saved.unwrap_or_else(|e| panic!("{declarations} declarations, {shapes} shapes, hostile {hostile}: {e:?}"));
             assert!(saved.edited);
@@ -119,11 +115,7 @@ fn prefix_lookups_cost_the_scopes_and_the_declarations_and_never_their_product()
             let prefix = if hostile { "m1" } else { "svg" };
             let last = format!("draw:name=\"s{}\" svg:width=\"1cm\" svg:height=\"1cm\" {prefix}:x=\"", shapes - 1);
             assert!(after.contains(&last), "{prefix}: {}", &after[after.len().saturating_sub(300)..]);
-            println!(
-                "COST chained scopes, hostile {hostile}, {declarations} declarations and {shapes} shapes: {} scope steps in {:?}",
-                work.scope_steps,
-                started.elapsed()
-            );
+            println!("COST chained scopes, hostile {hostile}, {declarations} declarations and {shapes} shapes: {} scope steps", work.scope_steps);
             work.scope_steps
         };
         let (small, big) = (cost(2_500, 2_000), cost(10_000, 8_000));
@@ -185,13 +177,13 @@ fn unlisted(n: usize) -> Vec<u8> {
     for k in 0..n {
         files.push((format!("Pictures/p{k}.png"), PNG.to_vec()));
     }
-    files.push(("META-INF/manifest.xml".to_owned(), crate::build::manifest(DRAWING, &rows).into_bytes()));
+    files.push(("META-INF/manifest.xml".to_owned(), crate::support::build::manifest(DRAWING, &rows).into_bytes()));
     write(Some(DRAWING), &files)
 }
 
 #[test]
 fn many_files_the_manifest_lacks_get_their_rows_with_a_few_looks_each() {
-    // Counted (the timed ratio of the first version measured fixed costs at its small size and was no guard): every entry of the package
+    // Counted, not timed (a timed ratio measures fixed costs at its small size and is no guard): every entry of the package
     // is looked up in the manifest's rows, the dropped entries and the names queued, once each, however many entries the package has. A look through
     // the rows for each entry would be the entries' square. **The looks are counted, and so are the comparisons of names they make**
     // (the units walked: a set that is looked up compares a name about once, one that is searched compares as many as it has), because a look that
@@ -282,14 +274,15 @@ fn a_meta_part_of_many_declarations_and_elements_is_edited_with_a_few_looks_for_
 }
 
 // ----------------------------------------------------------------------------------------------------------------------------------------
-// The splice, counted in the units it walks (plan, `splice_cost_is_linear_in_the_part`; the review's crafted inputs).
+// The splice, counted in the units it walks (plan, `splice_cost_is_linear_in_the_part`; crafted inputs).
 
 /// A drawing of `pages` pages that hold `n` custom shapes between them, `n / pages` on each, each shape `s{k}`.
 fn pages_of(n: usize, pages: usize) -> Drawing {
     let per = n / pages;
     let mut d = Drawing::a4();
     for p in 0..pages {
-        let shapes: String = (0..per).map(|k| crate::write_core::custom(&format!("s{}", p * per + k + 1), &format!("{}mm", (k % 150) + 1))).collect();
+        let shapes: String =
+            (0..per).map(|k| crate::write::plan::write_core::custom(&format!("s{}", p * per + k + 1), &format!("{}mm", (k % 150) + 1))).collect();
         d = d.page(&shapes);
     }
     d
@@ -338,10 +331,11 @@ fn splice_cost_is_linear_in_the_part() {
 
 #[test]
 fn white_space_before_the_edit_is_copied_once_and_not_walked() {
-    // The review's input: megabytes of white space between the shapes before the edit. It is bytes copied and scanned, once each, and no element.
+    // The input: megabytes of white space between the shapes before the edit. It is bytes copied and scanned, once each, and no element.
     let build = |spaces: usize| {
         let gap = " ".repeat(spaces);
-        let shapes = format!("{gap}{}{gap}{}", crate::write_core::custom("a", "1cm"), crate::write_core::custom("b", "2cm"));
+        let shapes =
+            format!("{gap}{}{gap}{}", crate::write::plan::write_core::custom("a", "1cm"), crate::write::plan::write_core::custom("b", "2cm"));
         open(&Drawing::a4().page(&shapes))
     };
     let (mut small, mut big) = (build(1 << 20), build(4 << 20));
@@ -378,7 +372,7 @@ fn many_edits_in_one_save_cost_in_proportion_to_the_edits() {
 fn nesting_is_followed_with_a_stack_and_never_recursion() {
     // A shape 90 groups deep (two levels of XML each stay under the container's 200) moved: only it changes, and the file reads back.
     let depth = 90;
-    let body = format!("{}{}{}", "<draw:g>".repeat(depth), crate::write_core::custom("deep", "2cm"), "</draw:g>".repeat(depth));
+    let body = format!("{}{}{}", "<draw:g>".repeat(depth), crate::write::plan::write_core::custom("deep", "2cm"), "</draw:g>".repeat(depth));
     let mut o = open(&Drawing::a4().page(&body));
     let mut shape_id = 1;
     {
@@ -398,7 +392,7 @@ fn nesting_is_followed_with_a_stack_and_never_recursion() {
         group = Arc::make_mut(group.children.get_mut(0).unwrap());
     }
     let member = Arc::make_mut(group.children.get_mut(0).unwrap());
-    let x = crate::write_core::num_of(member, "PinX");
+    let x = crate::write::plan::write_core::num_of(member, "PinX");
     set_num(member, "PinX", x + cm(1.0));
     let (saved, _) = save(&o, Limits::default());
     let after = part(&saved.unwrap().bytes, "content.xml");

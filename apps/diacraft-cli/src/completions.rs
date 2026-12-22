@@ -5,12 +5,12 @@
 //! (the list `commands` prints, with each label). `refine` then makes the file arguments complete by their types: a drawing where a drawing is read, a picture where a picture is
 //! written, and always the folders.
 
+mod refine;
+
 use diacraft_engine::Session;
 
 use crate::args::{CompletionsArgs, Program};
 use crate::cli::{self, CommandId};
-
-mod refine;
 
 /// The script `args` asks for.
 pub fn script(args: &CompletionsArgs) -> Result<String, String> {
@@ -33,4 +33,5 @@ fn registry() -> Vec<CommandId> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/apps/diacraft-cli/src/completions/tests.rs"]
 mod tests;

@@ -108,7 +108,7 @@ impl ThemeXml {
         )
     }
 
-    /// The part as a custom colour set's is: its colour scheme numbered 65535, with `guid`, the `UniqueID` of the set's master
+    /// The part as a custom colour set's is: its colour scheme numbered 65535, with `guid`, the `UniqueID` of the set's master.
     /// The other four numbers stay.
     pub fn custom_part(&self, guid: &str) -> Arc<Theme> {
         let mine = format!("<vt:schemeID schemeEnum=\"65535\" schemeGUID=\"{guid}\"/>");
@@ -132,16 +132,16 @@ impl ThemeXml {
 impl Default for ThemeXml {
     fn default() -> Self {
         let ph = |mods: &[(&str, i32)]| scheme_clr("phClr", mods);
-        let black = |alpha: i32| srgb_clr("000000", &[("alpha", alpha)]);
+        let fonts = default_fonts();
         ThemeXml {
             scheme: 40,
             colours: ["111111", "fefefe", "202020", "dddddd", "204060", "506070", "214365", "708090", "a0b0c0", "c0d0e0", "0563c1", "954f72"],
             background: "ffffff",
             major_font: "Major Sans",
             minor_font: "Minor Sans",
-            fills,
-            lines,
-            effects,
+            fills: default_fills(),
+            lines: default_lines(),
+            effects: default_effects(),
             connector_fills: vec![solid(&ph(&[])), solid(&ph(&[("shade", 50000)])), solid(&ph(&[("tint", 50000)]))],
             connector_lines: vec![
                 ln(6350, "flat", &solid(&ph(&[])), "solid"),
@@ -149,7 +149,7 @@ impl Default for ThemeXml {
                 ln(44450, "flat", &solid(&ph(&[])), "dash"),
             ],
             connector_effects: vec![effect(None), effect(None), effect(None)],
-            line_styles,
+            line_styles: default_line_styles(),
             connector_line_styles: vec![
                 line_style(0, 0, 2, 0, 2, 3),
                 line_style(0, 0, 2, 5, 3, 1),
@@ -182,36 +182,49 @@ impl Default for ThemeXml {
     }
 }
 
+fn default_fills() -> Vec<String> {
+    let ph = |mods: &[(&str, i32)]| scheme_clr("phClr", mods);
     // Fills: 1 solid; 2 solid, shade 75000; 3 a gradient of two stops at 90 degrees; 4 a gradient of three stops with a tint
     // and a shade; 5 no fill; 6 a solid naming `lt1`.
-        let fills = vec![
+    vec![
         solid(&ph(&[])),
         solid(&ph(&[("shade", 75000)])),
         gradient(&[(0, ph(&[("tint", 50000)])), (100_000, ph(&[("shade", 50000)]))], 5_400_000),
         gradient(&[(0, ph(&[("tint", 60000)])), (50_000, ph(&[("satMod", 150000)])), (100_000, ph(&[("shade", 80000)]))], 0),
         "<a:noFill/>".to_owned(),
         solid(&scheme_clr("lt1", &[])),
-        ];
-        // Lines: weights 0.75, 1, 1.5, 2, 3 and 4.5 points; 2 has a shade of 87000.
-        let lines = vec![
+    ]
+}
+
+fn default_lines() -> Vec<String> {
+    let ph = |mods: &[(&str, i32)]| scheme_clr("phClr", mods);
+    // Lines: weights 0.75, 1, 1.5, 2, 3 and 4.5 points; 2 has a shade of 87000.
+    vec![
         ln(9525, "flat", &solid(&ph(&[])), "solid"),
         ln(12700, "rnd", &solid(&ph(&[("shade", 87000)])), "solid"),
         ln(19050, "sq", &solid(&ph(&[("shade", 95000)])), "sysDash"),
         ln(25400, "flat", &solid(&ph(&[])), "sysDot"),
         ln(38100, "flat", &gradient(&[(0, ph(&[])), (100_000, ph(&[("shade", 50000)]))], 2_700_000), "solid"),
         ln(57150, "rnd", "<a:noFill/>", "solid"),
-        ];
-        // Effects: 1 none; 2 an outer shadow of 12700 EMU at 90 degrees; 3 a shadow of 38100 at 45 degrees, 40 percent black.
-        let effects = vec![
+    ]
+}
+
+fn default_effects() -> Vec<String> {
+    let black = |alpha: i32| srgb_clr("000000", &[("alpha", alpha)]);
+    // Effects: 1 none; 2 an outer shadow of 12700 EMU at 90 degrees; 3 a shadow of 38100 at 45 degrees, 40 percent black.
+    vec![
         effect(None),
         effect(Some((50800, 12700, 5_400_000, &black(38000)))),
         effect(Some((76200, 38100, 2_700_000, &srgb_clr("303030", &[("alpha", 40000)])))),
         effect(None),
         effect(None),
         effect(None),
-        ];
-        // Seven positions: position n+1 is entry n, so position 1 holds a pattern no entry has.
-        let line_styles = vec![
+    ]
+}
+
+fn default_line_styles() -> Vec<String> {
+    // Seven positions: position n+1 is entry n, so position 1 holds a pattern no entry has.
+    vec![
         line_style(0, 0, 2, 0, 2, 5),
         line_style(0, 0, 2, 4, 2, 1),
         line_style(114_300, 1, 3, 2, 4, 9),
@@ -219,15 +232,21 @@ impl Default for ThemeXml {
         line_style(0, 0, 2, 0, 2, 2),
         line_style(0, 0, 2, 0, 2, 23),
         line_style(57_150, 0, 2, 0, 2, 1),
-        ];
-        let fonts = vec![
+    ]
+}
+
+fn default_fonts() -> Vec<String> {
+    let ph = |mods: &[(&str, i32)]| scheme_clr("phClr", mods);
+    vec![
         font_props(0, &ph(&[])),
         font_props(0, &ph(&[])),
         font_props(0, &ph(&[])),
         font_props(17, &scheme_clr("lt1", &[])),
         font_props(0, &scheme_clr("lt1", &[])),
         font_props(17, &scheme_clr("lt1", &[])),
-        ];
+    ]
+}
+
 /// An `a:schemeClr` with these modifiers, as `(name, value)`.
 pub fn scheme_clr(val: &str, mods: &[(&str, i32)]) -> String {
     let inner: String = mods.iter().map(|(n, v)| format!("<a:{n} val=\"{v}\"/>")).collect();
@@ -291,6 +310,8 @@ pub fn style_variant(embellishment: u32, styles: &[(u32, u32, u32, u32)]) -> Str
     let items: String =
         styles.iter().map(|(f, l, e, t)| format!("<vt:varStyle fillIdx=\"{f}\" lineIdx=\"{l}\" effectIdx=\"{e}\" fontIdx=\"{t}\"/>")).collect();
     format!("<vt:variationStyleScheme embellishment=\"{embellishment}\">{items}</vt:variationStyleScheme>")
+}
+
 fn ext(uri: &str, body: &str) -> String {
     format!("<a:ext uri=\"{uri}\">{body}</a:ext>")
 }
@@ -306,8 +327,6 @@ fn lists(fills: &[String], lines: &[String], effects: &[String]) -> String {
         lines.concat(),
         effects.concat()
     )
-}
-
 }
 
 /// The composed theme as a part: schemes all 40.

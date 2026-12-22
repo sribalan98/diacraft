@@ -10,11 +10,11 @@ use std::sync::Arc;
 use diacraft_doc::{CellEdit, Document, Value};
 use diacraft_formula::{Formula, page_index_text};
 
-use super::links::{PageNamed, page_in};
+use crate::draw::links::{PageNamed, page_in};
 
 /// The edit that writes the `SubAddress` of a link whose `Address` is `address`: the formula that names the page when `sub_address` names one of this drawing, else the text alone.
 /// The value is `sub_address` either way.
-pub(super) fn sub_address_edit(doc: &Document, address: &str, sub_address: &str) -> CellEdit {
+pub(in crate::draw) fn sub_address_edit(doc: &Document, address: &str, sub_address: &str) -> CellEdit {
     let value = Value::from_text(sub_address);
     match reference(doc, address, sub_address) {
         Some(formula) => CellEdit::Formula { formula: Arc::new(formula), value: Some(value) },

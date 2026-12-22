@@ -1,12 +1,11 @@
-//! The reader keeps the package, `meta.xml`, `settings.xml` and the font faces in the model, so that a drawing opened from an `.odg` can be saved as `.diacraft` without
-//! losing what the `.odg` holds beside its drawing (the native-format design's §3.4 and §4.2). Every input is built here, by hand, from the ODF standard (Part 2 for the package and the
-//! manifest, Part 3 for `meta.xml`, `settings.xml` and the font faces).
+//! The reader keeps the package, `meta.xml`, `settings.xml` and the font faces in the model, so that a drawing opened from an `.odg` can be saved as
+//! `.diacraft` without losing what the `.odg` holds beside its drawing (`docs/design/native-format.md`). Every input is built here, by hand, from the
+//! ODF standard (Part 2 for the package and the manifest, Part 3 for `meta.xml`, `settings.xml` and the font faces).
 //!
 //! * the font faces: one face for each distinct declaration, the declaration held exactly;
-//! * `meta.xml`: the fields both formats say are the title and the properties, the rest is kept whole where it stood;
-//! * `settings.xml`: the whole tree;
-//! * the roots, `mimetype`, and the manifest's rows, on the parts they name and by name;
-//! * the package entries nothing reads: the parts of the model, their bytes the package's own.
+//! * `meta.xml`: the fields both formats say are the title and the properties, the rest kept whole where it stood; `settings.xml`: the whole tree;
+//! * the roots, `mimetype`, and the manifest's rows, on the parts they name and by name; the package entries nothing reads: the parts of the model,
+//!   their bytes the package's own.
 //!
 //! The crafted inputs and their costs are in `held_package_cost.rs`, and the memory of the largest in `held_package_memory.rs`.
 
@@ -16,9 +15,9 @@ use diacraft_doc::{Document, Format, PartRole, RawNode};
 use diacraft_odg::{Limits, read, read_partial};
 use diacraft_sheetxml::model::{Budget, MemBlobs, decode, encode};
 
-use crate::build::{DRAWING, write};
-use crate::drawing::{Drawing, NS, without_package};
-use crate::write_core::{open_bytes, real};
+use crate::support::build::{DRAWING, write};
+use crate::support::drawing::{Drawing, NS, without_package};
+use crate::write::plan::write_core::{open_bytes, real};
 
 /// The manifest's namespace declaration.
 const MANIFEST_NS: &str = r#"xmlns:manifest="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0""#;
@@ -137,7 +136,7 @@ fn the_face_table_of_a_flat_drawing_is_the_package_s() {
     let mut d = Drawing::a4().page("");
     d.fonts = r#"<style:font-face style:name="F" svg:font-family="F" style:font-pitch="fixed"/>"#.to_owned();
     let package = read_ok(&d.bytes()).0;
-    let flat = read_ok(&crate::flat::Flat::of(&d).bytes()).0;
+    let flat = read_ok(&crate::package::flat::Flat::of(&d).bytes()).0;
     assert_eq!(package.fonts.len(), 1);
     assert_eq!(package.fonts, flat.fonts);
 }
@@ -263,7 +262,7 @@ fn settings_are_held_whole() {
         r#"<config:config-item config:name="IsSnapToGrid" config:type="boolean">true</config:config-item>"#,
     );
     let mut d = Drawing::a4().page("");
-    d.settings = Some(crate::drawing::settings(items));
+    d.settings = Some(crate::support::drawing::settings(items));
     let (doc, _) = d.read();
     let odf = &doc.ext.get().expect("data").odf;
     let root = odf.settings.as_ref().expect("the tree");
@@ -290,7 +289,7 @@ fn settings_are_held_whole() {
 #[test]
 fn a_settings_part_past_the_cap_is_an_entry_sharing_the_packages_bytes() {
     let mut d = Drawing::a4().page("");
-    let settings = crate::drawing::settings(&r#"<config:config-item config:name="N" config:type="int">1</config:config-item>"#.repeat(40));
+    let settings = crate::support::drawing::settings(&r#"<config:config-item config:name="N" config:type="int">1</config:config-item>"#.repeat(40));
     d.settings = Some(settings.clone());
     let limits = Limits { max_small_part_bytes: 1_000, ..Limits::default() };
     let (doc, report) = read(&d.bytes(), &limits).expect("reads");
@@ -327,8 +326,8 @@ fn rows() -> String {
 
 fn with_rows() -> Vec<u8> {
     let mut d = Drawing::a4().page(r#"<draw:frame svg:width="2cm" svg:height="2cm"><draw:image xlink:href="Pictures/a.png"/></draw:frame>"#);
-    d.meta = Some(crate::drawing::meta("G/1"));
-    d.settings = Some(crate::drawing::settings(""));
+    d.meta = Some(crate::support::drawing::meta("G/1"));
+    d.settings = Some(crate::support::drawing::settings(""));
     let png = [0x89, b'P', b'N', b'G', 13, 10, 26, 10];
     package_with_rows(
         &d,
@@ -458,7 +457,7 @@ fn the_package_data_comes_back_from_the_codec_the_same() {
     let mut d = Drawing::a4().page("");
     d.fonts = r#"<style:font-face style:name="Big" svg:font-family="Big"><svg:font-face-src><svg:font-face-uri xlink:href="Fonts/f.ttf"/></svg:font-face-src></style:font-face>"#.to_owned();
     d.meta = Some(full_meta());
-    d.settings = Some(crate::drawing::settings(r#"<config:config-item config:name="N" config:type="int">1</config:config-item>"#));
+    d.settings = Some(crate::support::drawing::settings(r#"<config:config-item config:name="N" config:type="int">1</config:config-item>"#));
     let bytes = package_with_rows(&d, &[("Fonts/f.ttf", b"abc"), ("Extra/unnamed.bin", b"zz"), ("Configurations2/", b"")], &rows());
     let (doc, _) = read_ok(&bytes);
     assert!(doc.parts.len() == 3 && doc.fonts.len() == 1 && doc.title.as_ref() == "My title", "the model holds the data the codec is to give back");
@@ -491,11 +490,11 @@ fn a_splice_save_keeps_the_package_as_it_was() {
     // An edit: every entry the model keeps is in the saved file with its bytes.
     let mut doc = o.doc.clone();
     let id = doc.pages.get(0).and_then(|p| p.shapes.get(0)).map(|s| s.id).expect("a shape");
-    crate::write_core::move_by(&mut doc, 0, id, 0.5, 0.0);
+    crate::write::plan::write_core::move_by(&mut doc, 0, id, 0.5, 0.0);
     let saved = real(&doc, &o.bytes, &o.index).unwrap();
     assert!(saved.edited);
     for part in o.doc.parts.iter().filter(|p| &*p.name != "Thumbnails/thumbnail.png" && !p.name.ends_with('/')) {
-        assert_eq!(crate::write_core::part_bytes(&saved.bytes, &part.name), part.bytes.as_ref(), "{}", part.name);
+        assert_eq!(crate::write::plan::write_core::part_bytes(&saved.bytes, &part.name), part.bytes.as_ref(), "{}", part.name);
     }
     let again = open_bytes(saved.bytes.clone());
     assert_eq!(without_package(&again.doc).pages, without_package(&doc).pages);

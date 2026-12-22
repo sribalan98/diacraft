@@ -1,15 +1,17 @@
 //! Compare Drawings: `drawing.compare` lists the changes between the drawing on view and another drawing file.
-//! The walk is [`crate::diff`]; the rules are named there and in `docs/editing-commands.md`, "Compare Drawings".
+//! The walk is [`crate::diff`]; the rules are named there and in `docs/commands/review.md`, "Compare Drawings".
 //!
 //! **A query: it changes nothing.** The other file is read by `file.open` in a session of its own that the person never sees (on the same memory budget, under the same folder roots), and
 //! the session is dropped when the answer is made. No undo step is recorded and nothing is marked unsaved. **The one file it may write is the results file** (`results`): the listed items
-//! as CSV through the writer of `diacraft_data`, judged before the comparison (`.csv` only, no link, the folder roots in force) and written whole or not at all.
+//! as CSV through the writer of `diacraft_data`, judged before the comparison (`.csv` only, no link, the folder roots in force) and written whole or not at all. A `results` file is
+//! refused inside a batch or other undo group, which could not take it back when a later step fails.
 
 use std::path::{Path, PathBuf};
 
 use diacraft_data::{Separator, write_table};
 use serde_json::{Value, json};
 
+use super::params::optional_bool;
 use super::{CommandSpec, has_document, optional_text, required_text};
 use crate::Session;
 use crate::diff::{self, Item, Kind, MOST_ITEMS, Request};
@@ -28,19 +30,19 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         "Compare Drawings",
         ["Review", "Compare"],
         None,
-        "other: text, the path of the other drawing, any file that file.open reads, which is read in a session of its own and is never changed; \
-         this_is: text, optional, newer (the default: this drawing is the newer of the two and the answer says what was changed in it) or older (it is the older one and the answer says what was changed in the other); \
-         pages: array of whole numbers, optional, the ids of the pages of this drawing to compare (default: every page); \
-         kinds: array of text, optional, the ids of the kinds of change to keep, such as moved, text or shape_added (default: every kind); \
-         formulas: true or false, optional, whether a formula that gives the same value is a change of the kind formula (default false); \
-         limit: whole number, optional, from 1 to 10000, the most items to list (default 10000, and counts holds every change that was found); \
-         scope: text, optional, drawing (the default) or org, where only the positions of an organization chart are compared, with the kinds position_added, position_removed, name, title, data, reports_to and position_type; \
-         results: text, optional, the path of a file that ends in .csv, which the listed items are also written to as CSV, with the header Page, Shape ID, Shape name, Shape text, Kind, Item, Was, Now (Was is always the older drawing's value), \
-         whole or not at all, and never over a link, a folder or a file the folder rules do not let a program write. \
-         Answers {this, other, this_is, same, total, counts, items, cut, notes}: this and other are {name, pages, shapes}, same is true when nothing differs, total is the number of changes found, \
-         counts the number of each kind, items at most limit of {kind, words, page, shape, other, item, was, now} in the page order and the shape order of this drawing, then the shapes only the other drawing holds, \
-         was the older drawing's value and now the newer one's as plain text, cut whether the walk or the list stopped at a limit, and notes what a person is told besides. \
-         It changes nothing in either drawing, records no undo step and opens no dialog",
+        "other: text, the path of the other drawing, any file that file.open reads, which is read in a session of its own and is never changed; this_is: text, optional. It is \
+         newer (the default: this drawing is the newer of the two and the answer says what was changed in it). It may be older: it is the older one and the answer says what \
+         was changed in the other; pages: array of whole numbers, optional. The ids of the pages of this drawing to compare (default: every page); kinds: array of text, \
+         optional. The ids of the kinds of change to keep, such as moved, text or shape_added (default: every kind); formulas: true or false, optional. Whether a formula that \
+         gives the same value is a change of the kind formula (default false); limit: whole number, optional, from 1 to 10000. It is the most items to list (default 10000, and \
+         counts holds every change that was found); scope: text, optional. It is drawing (the default) or org, where only the positions of an organization chart are compared, \
+         with the kinds position_added, position_removed, name, title, data, reports_to and position_type; results: text, optional. The path of a file that ends in .csv, which \
+         the listed items are also written to as CSV, with the header `Page, Shape ID, Shape name, Shape text, Kind, Item, Was, Now`. Its `Was` is always the older drawing's \
+         value. It is written whole or not at all, and never over a link, a folder or a file the folder rules do not let a program write. Answers {this, other, this_is, same, \
+         total, counts, items, cut, notes}. Its this and other are {name, pages, shapes}, same is true when nothing differs, total is the number of changes found and counts \
+         the number of each kind. Its items are at most limit of `{kind, words, page, shape, other, item, was, now}` in the page order and the shape order of this drawing, \
+         then the shapes only the other drawing holds. In them `was` is the older drawing's value and `now` the newer one's as plain text. Its cut says whether the walk or the \
+         list stopped at a limit, and notes what a person is told besides. It changes nothing in either drawing, records no undo step and opens no dialog",
         has_document,
         run
     )]
@@ -117,11 +119,7 @@ fn request(p: &Value) -> Result<Request> {
         Some("org") => true,
         Some(other) => return Err(bad(ID, format!("`scope` is drawing or org, not `{}`", shown(other)))),
     };
-    let formulas = match p.get("formulas") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(_) => return Err(bad(ID, "`formulas` must be true or false")),
-    };
+    let formulas = optional_bool(p, "formulas", ID)?.unwrap_or(false);
     let limit = bounded(p, "limit", 1, MOST_ITEMS as u64)?.unwrap_or(MOST_ITEMS);
     Ok(Request { this_is_newer, pages: page_ids(p)?, kinds: kind_ids(p)?, formulas, limit, org })
 }
@@ -187,6 +185,9 @@ fn plural(n: usize, noun: &str) -> String {
 
 fn run(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "drawing.compare";
+    if s.in_group() && optional_text(p, "results", ID)?.is_some() {
+        return Err(failed(ID, format!("`{ID}` cannot run inside a batch or other undo group with `results`")));
+    }
     let other_path = required_text(p, "other", ID)?;
     let request = request(p)?;
     // The results file is judged before the other drawing is read, so that a path that cannot be written is told at once.

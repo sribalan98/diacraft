@@ -1,6 +1,6 @@
 //! What Auto Align reads of a page: the shapes that connectors join, and the connectors between them.
 //!
-//! The shapes are those Auto Space spaces ([`read_autospace`]), and the joined ones on a locked layer beside them: these stay, and the shapes joined to them line up with them
+//! The shapes are those Auto Space spaces ([`read_autospace`]), and the joined ones on a locked layer beside them: these stay, and the shapes joined to them line up with them.
 //! A connector that leads to a shape that goes along with another (a container's member, a callout) joins nothing here.
 
 use std::collections::{HashMap, HashSet};

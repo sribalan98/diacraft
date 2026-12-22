@@ -90,6 +90,7 @@ const FILLS: [(&str, &str); 55] = [
     ("dolomite", "M 0 0.25 L 1 0.25; M 0 0.75 L 1 0.75; M 0.3 0.25 L 0.35 0.75; M 0.8 0.75 L 0.85 1; M 0.8 0 L 0.85 0.25"),
     ("none", ""),
 ];
+
 /// The dashes of one period of a line pattern, as shares of the period: (dash, gap) pairs in order; a dot is a dash of 0.02.
 fn period(family: &str) -> (&'static [(f64, f64)], usize) {
     const BORDER: [(f64, f64); 3] = [(0.5, 0.12), (0.02, 0.12), (0.02, 0.22)];
@@ -113,6 +114,7 @@ fn period(family: &str) -> (&'static [(f64, f64)], usize) {
 }
 
 /// Draws a line pattern's tile.
+#[expect(clippy::cast_precision_loss, reason = "the line pattern repeats at most eight times, exact in f64")]
 pub(super) fn draw_line(spec: &MasterSpec, facts: &'static Facts, _extra: &'static Extra, _units: Units, fig: &mut Figure) {
     let short = spec.id.split('.').nth(1).unwrap_or("");
     if short == "pattern-help" {
@@ -136,7 +138,6 @@ pub(super) fn draw_line(spec: &MasterSpec, facts: &'static Facts, _extra: &'stat
     looks::words(fig, "^R 0 0 1 1");
     let _ = facts;
 }
-
 
 /// Draws a fill pattern's tile.
 pub(super) fn draw_fill(spec: &MasterSpec, facts: &'static Facts, _extra: &'static Extra, _units: Units, fig: &mut Figure) {

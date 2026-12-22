@@ -13,8 +13,8 @@ use diacraft_engine::snap::{
 use diacraft_testkit::build::{DocBuilder, PageBuilder};
 use serde_json::json;
 
-use crate::shapeops::{Build, put};
-use crate::snap_container::{page_of, rect};
+use crate::draw::shapeops::shapeops::{Build, put};
+use crate::snap::snap_container::{page_of, rect};
 use crate::{blank_session, check_session, run};
 
 /// A shape `size` with its pin at `pin` and one connection row for each of `points` (in the shape's frame, numbered from 0).

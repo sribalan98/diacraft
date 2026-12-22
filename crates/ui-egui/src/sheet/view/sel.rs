@@ -1,3 +1,6 @@
+//! A cell or a row of a sheet, by what names it and not by its place: a place changes when lines are folded or sections are hidden.
+
+use diacraft_engine::doc::RowKey;
 
 /// A cell or a row of a sheet, by what names it and not by its place: a place changes when lines are folded or sections are hidden.
 #[derive(Clone, Debug, PartialEq, Eq)]

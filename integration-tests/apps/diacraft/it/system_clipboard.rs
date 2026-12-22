@@ -33,9 +33,10 @@ struct Platform {
     hold_read: Option<mpsc::Receiver<()>>,
 }
 
+struct Client(u32, Shared);
+
 type Shared = Arc<Mutex<Platform>>;
 
-struct Client(u32, Shared);
 // ---- two windows through the adapter and the service ------------------------------------------------------------------------------------------
 
 type Window = Harness<'static, DiacraftApp>;
@@ -166,7 +167,6 @@ fn a_read_answers_what_the_system_holds() {
     assert_eq!(answer(one.read_shapes(true, wake()).unwrap()), ShapesOffer::Own);
     assert_eq!(answer(two.read_shapes(true, wake()).unwrap()), ShapesOffer::Shapes(b"s".to_vec()));
 }
-
 
 fn window(session: Session, id: u32, platform: &Shared) -> Window {
     let app = DiacraftApp::new(session, None).with_inline_pictures(bundled_drawer()).with_system_clipboard(Box::new(desktop(id, platform)));

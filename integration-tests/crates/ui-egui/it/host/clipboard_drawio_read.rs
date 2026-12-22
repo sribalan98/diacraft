@@ -1,15 +1,12 @@
-//! A paste of what draw.io's desktop app puts on the clipboard gives its shapes, never a text box that holds its encoded markup
-//! (by the order).
-//!
-//! A Windows tester saw draw.io desktop 32.7 on Windows 11 offer a copied rectangle as, in this order: `HTML Format` (CF_HTML), whose fragment's `<span>` holds
-//! the diagram's model percent-encoded as a URI component; `UnicodeText`, the same text; then Chromium's internal formats, `Locale`, `Text` and `OEMText`. The
-//! tests compose that clipboard from those words, with a diagram written here (a rectangle, an ellipse and a connector between them), and read it as the window
-//! reads a system's clipboard (`read_offer_on`), by the names the Windows backend lists (`CF_UNICODETEXT`, `CF_TEXT`, and `format <n>` for a standard format
-//! it has no name for).
-//!
-//! **Assumptions** (no tester has seen them): draw.io's desktop app on macOS and Linux offers the same pair, the HTML holding the encoded text beside the plain
-//! text, under those systems' names; the `<span>`'s style, the names of Chromium's internal formats and the `<meta>` before the HTML on macOS and Linux are
-//! this file's own composition of what a browser writes, not bytes anyone captured. No test reaches a real clipboard.
+//! A paste of what draw.io's desktop app puts on the clipboard gives its shapes, never a text box that holds its encoded markup (by
+//! the order). A Windows tester saw draw.io desktop 32.7 on Windows 11 offer a copied rectangle as, in this order: `HTML Format`
+//! (CF_HTML), whose fragment's `<span>` holds the diagram's model percent-encoded as a URI component; `UnicodeText`, the same text; then Chromium's
+//! internal formats, `Locale`, `Text` and `OEMText`. The tests compose that clipboard from those words, with a diagram written here (a rectangle, an
+//! ellipse and a connector between them), and read it as the window reads a system's clipboard (`read_offer_on`), by the names the Windows backend
+//! lists (`CF_UNICODETEXT`, `CF_TEXT`, and `format <n>` for a standard format it has no name for). **Assumptions** (no tester has seen them):
+//! draw.io's desktop app on macOS and Linux offers the same pair, the HTML holding the encoded text beside the plain text, under those systems'
+//! names; the `<span>`'s style, the names of Chromium's internal formats and the `<meta>` before the HTML on macOS and Linux are this file's own
+//! composition of what a browser writes, not bytes anyone captured. No test reaches a real clipboard.
 
 use std::sync::Arc;
 
@@ -23,8 +20,8 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use diacraft_ui_egui::system_clipboard::{Platform, ShapesOffer};
 use serde_json::json;
 
-use crate::clipboard_external_read::{Clip, read};
-use crate::clipboard_shapes::{Host, Shared, blank, paste, shapes, window};
+use crate::edit::clipboard::clipboard_shapes::{Host, Shared, blank, paste, shapes, window};
+use crate::host::clipboard_external_read::{Clip, read};
 use crate::support::{Rest, run_command};
 
 /// The diagram: a rectangle "Start", an ellipse "End" and a right-angle connector from the first to the second, as an editor's copy writes its model.
@@ -205,7 +202,7 @@ fn the_window_pastes_a_drawio_desktop_copy_as_its_shapes() {
 fn a_look_at_a_pasted_drawio_desktop_copy() {
     let dir = std::path::PathBuf::from(std::env::var_os("DRAWIO_PASTE_DUMP").expect("DRAWIO_PASTE_DUMP names the folder to write to"));
     let encoded = encoded();
-    let textures = crate::stencils::Textures::default();
+    let textures = crate::stencils::stencils::Textures::default();
     let desk = Shared::default();
     let app = DiacraftApp::new(blank(), None).with_inline_pictures(bundled_drawer()).with_system_clipboard(Box::new(Host(1, Arc::clone(&desk))));
     let mut w = egui_kittest::Harness::builder()
@@ -223,7 +220,7 @@ fn a_look_at_a_pasted_drawio_desktop_copy() {
     run_command(&mut w, "view.zoom", json!({"percent": 150}));
     w.rest();
     assert_eq!(shapes(&w), 3, "{:?}", w.state().notice());
-    crate::stencils::save_png(&dir.join("drawio-desktop-paste.png"), crate::stencils::paint(&w, &textures));
+    crate::stencils::stencils::save_png(&dir.join("drawio-desktop-paste.png"), crate::stencils::stencils::paint(&w, &textures));
 }
 
 /// A PNG of noise, `width` by `height` pixels of RGB, that deflate cannot shrink: about three bytes a pixel.

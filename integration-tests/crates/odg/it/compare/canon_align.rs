@@ -8,12 +8,16 @@
 use diacraft_container::canon::{ContentDiff, Found};
 use diacraft_odg::{Limits, compare_content};
 
-use crate::build::{DRAWING, replace, with_manifest, write};
-use crate::canon::{at, diff, graphic, shape_with};
-use crate::drawing::Drawing;
-use crate::flat::Flat;
+use crate::compare::canon::{at, diff, graphic, shape_with};
+use crate::package::flat::Flat;
+use crate::support::build::{DRAWING, replace, with_manifest, write};
+use crate::support::drawing::Drawing;
+
 const FONTS: &str = r#"<style:font-face style:name="Mono" svg:font-family="Mono"/>"#;
 
+// ------------------------------------------------------------------------------------------------------------------- a DOCTYPE in the manifest
+
+const DOCTYPE: &str = r#"<!DOCTYPE manifest:manifest PUBLIC "-//OpenOffice.org//DTD Manifest 1.0//EN" "Manifest.dtd">"#;
 
 /// The differences as `(kind, path)`, sorted.
 fn seen(d: &ContentDiff) -> Vec<(&'static str, String)> {
@@ -47,7 +51,7 @@ fn without_decls(d: &Drawing) -> Vec<u8> {
     let content = files.iter().find(|(n, _)| n == "content.xml").map(|(_, b)| String::from_utf8(b.clone()).unwrap()).unwrap();
     let without = content.replace(&format!("<office:font-face-decls>{}</office:font-face-decls>", d.fonts), "");
     assert_ne!(without, content, "the declarations were there to leave out");
-    crate::build::package(DRAWING, replace(files, "content.xml", without.into_bytes()))
+    crate::support::build::package(DRAWING, replace(files, "content.xml", without.into_bytes()))
 }
 
 // ------------------------------------------------------------------------------------------------------------------- an element the written file adds
@@ -163,8 +167,6 @@ fn pages_written_in_another_order_are_one_order_and_what_changed_inside_a_page_i
     let d = diff(&a.bytes(), &c.bytes());
     assert_eq!((d.count, d.shown.first().map(|x| x.found)), (1, Some(Found::Order)), "{:?}", d.shown);
 }
-
-// ------------------------------------------------------------------------------------------------------------------- a DOCTYPE in the manifest
 
 /// A package of `d` whose manifest is as an old writer writes it: with a DOCTYPE after the XML declaration, and the same rows as the package of `d` has.
 fn with_doctype(d: &Drawing, change: impl Fn(String) -> String) -> Vec<u8> {

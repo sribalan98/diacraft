@@ -1,23 +1,13 @@
-//! The live preview of a theme or a variant ("pointing at a tile previews it on the page"), and of the
-//! other menus and galleries (`gallery_preview.rs`): the engine's command of the press on a copy.
+//! The live preview of a theme or a variant ("pointing at a tile previews it on the page"),
+//! and of the other menus and galleries (`ribbon/gallery_preview.rs`): the engine's command of the press on a copy.
 //!
-//! **A preview is not an edit.** While a tile of the Themes gallery, a tile of the Variants strip, a row of its Colors menu or a tile of its Effects or Connectors sub-menu is under the pointer, the page shows what a press on it would
-//! make, and **when the pointer goes the page is as it was**. The engine makes the preview as **a copy of the drawing** with the theme applied (`Session::preview_theme`: the code `theme.apply`
-//! and `theme.variant` run, on a copy, under a budget of shapes and steps, `theme/preview.rs`) or the command run (`Session::preview_command`), so nothing in the session changes: no undo step,
-//! no new revision, no unsaved mark, and the redo stack is kept (a theme applied for real would clear it). The window draws the copy on a render worker of its own, in place of the page's
-//! picture, at the view the page has.
-//!
-//! **The copy is made off the window's thread.** The window's part is cheap: it counts the page's shapes and takes what the work reads of the session (`Session::prepare_preview`), and it
-//! hands the work to the preview worker (`preview_worker.rs`), which runs the command or applies the theme on its own thread. **The page shows nothing new until the answer comes**, and an
-//! answer for a tile the pointer has left is dropped. A page of a thousand shapes and as many connectors takes seconds to align; the window goes on drawing meanwhile.
-//!
-//! **How a frame goes.** Each tile under the pointer *asks* while the ribbon is drawn ([`DiacraftApp::ask_theme_preview`]); the drawing area, drawn after it, takes the ask: the work is
-//! sent when the tile is not the one the window already holds, or waits for (the same drawing, revision, page and tile), and the picture of the copy is asked of the render worker when
-//! the answer is taken in. **Moving to another tile asks for another picture and stops the one being drawn** (the renderer reads its cancel between shapes: `render_worker.rs`), and
-//! the preview of the tile before stays on the page while the next is made, for [`HOLD`] at most, so that the page does not flicker between tiles that are quick to make.
-//! **A frame with no ask ends the preview**: the copy and its pictures are let go, and the page's own picture, which was never touched, is what shows.
-//!
-//! **A page past the budget** (`MAX_PREVIEW_SHAPES`) has no preview: the engine refuses in words, which the status bar says once for the tile, and the tile still applies the theme.
+//! `docs/commands/themes.md` gives the rules. A preview is not an edit: the engine makes it as a copy of
+//! the drawing (`Session::preview_theme`, `Session::preview_command`, under the budget of `theme/preview.rs`), so nothing in the session
+//! changes, and when the pointer goes the page is as it was. The window's part is cheap (`Session::prepare_preview`); the copy is made on the
+//! preview worker's thread (`canvas/preview_worker.rs`) and drawn on a render worker of its own, in place of the page's picture. Each tile
+//! under the pointer asks while the ribbon is drawn ([`DiacraftApp::ask_theme_preview`]), the drawing area takes the ask, and a frame with
+//! no ask ends the preview. Moving to another tile stops the picture being drawn (`canvas/render_worker.rs`), and the one before stays
+//! for [`HOLD`] at most.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,8 +20,8 @@ use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
 use crate::canvas::picture::{Pictures, Want};
-use crate::gallery_preview::Pointing;
-use crate::preview_worker::{Made, PreviewHold, PreviewWorker};
+use crate::canvas::preview_worker::{Made, PreviewHold, PreviewWorker};
+use crate::ribbon::gallery_preview::Pointing;
 
 /// How long the preview of the tile before stays on the page while the next is being made, by the window's clock: past it the page shows its own picture until the next preview comes.
 const HOLD: Duration = Duration::from_millis(150);
@@ -60,7 +50,7 @@ struct Pending {
 }
 
 /// What the window holds of a preview.
-pub struct ThemePreview {
+pub(crate) struct ThemePreview {
     /// What a tile under the pointer asked for in this frame: set while the ribbon is drawn and taken by the drawing area.
     asked: Option<Asked>,
     /// The row or tile of a menu the pointer is on, for the rows and tiles that wait before they preview.
@@ -104,7 +94,6 @@ impl ThemePreview {
             made: 0,
         }
     }
-
 
     /// Lets go of the copy and its pictures: nothing is previewed.
     fn end(&mut self) {
@@ -166,7 +155,6 @@ impl DiacraftApp {
     pub(crate) fn ask_command_preview(&mut self, command: &'static str, params: Value) {
         self.ui.theme_preview.asked = Some(Asked::Command { command, params });
     }
-
 
     /// Takes in the preview that has come, asks for the one that is wanted, and draws what is to be shown. → whether a picture of a preview is on the screen, in place of the page's own: the caller
     /// paints that.
@@ -274,9 +262,13 @@ impl DiacraftApp {
         })
     }
 }
+
 impl Default for ThemePreview {
     fn default() -> ThemePreview {
         ThemePreview::new()
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/features/theme_preview/seams.rs"]
+mod seams;

@@ -9,8 +9,8 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellAddr, Document, RowKey, Value};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::visit_styles::{assert_same, part, source_of, through_codec, visit};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{assert_same, part, source_of, through_codec, visit};
 
 fn text_box(paragraphs: &str) -> String {
     format!(r#"<draw:frame svg:x="1cm" svg:y="1cm" svg:width="5cm" svg:height="2cm"><draw:text-box>{paragraphs}</draw:text-box></draw:frame>"#)
@@ -359,7 +359,7 @@ fn a_paragraph_style_that_names_a_declared_face_comes_back() {
 }
 
 /// A weight ODF 1.4 lists no value for (an earlier version took any text) is written as the value it lists nearest, and the text the file had rides in DiaCraft's own attribute beside it, as the
-/// held values of do: in a span's style that states it, and in the text properties of a paragraph style. A second visit gives the same bytes.
+/// held values do: in a span's style that states it, and in the text properties of a paragraph style. A second visit gives the same bytes.
 #[test]
 fn a_weight_odf_1_4_lists_no_value_for_is_written_as_one_it_lists_and_comes_back() {
     let drawing = Drawing::a4()

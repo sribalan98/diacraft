@@ -6,7 +6,7 @@
 //! turns into cubic Beziers (arcs, ellipses, rational splines), which compares within `CURVE_EPS`: those are
 //! approximations bounded by the crate's tolerance, and the exact figures (centre, radii, sweep, control points, knots)
 //! are compared within 1E-9 where the crate returns them.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
 
 mod arcs;
@@ -107,6 +107,7 @@ pub fn y_at_x(path: &BezPath, x: f64) -> Vec<f64> {
     crossings(path, |pt| pt.x - x, |pt| pt.y)
 }
 
+#[expect(clippy::cast_precision_loss, reason = "the test's steps are 2,000")]
 fn crossings(path: &BezPath, side: impl Fn(Point) -> f64, value: impl Fn(Point) -> f64) -> Vec<f64> {
     const STEPS: usize = 2000;
     let mut found = Vec::new();

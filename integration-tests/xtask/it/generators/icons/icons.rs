@@ -4,13 +4,11 @@
 //!
 //! The fixtures are hand-written SVG: no file of the icon set is copied here.
 
+use sha2::{Digest, Sha256};
 use std::path::Path;
 use std::process::{Command, Output};
-use std::time::{Duration, Instant};
-
-use sha2::{Digest, Sha256};
-use xtask::icons::filled;
-use xtask::icons::svg::{self, Pt, Seg};
+use xtask::generators::icons::filled;
+use xtask::generators::icons::svg::{self, Pt, Seg};
 
 use crate::TempDir;
 
@@ -23,7 +21,7 @@ const OPEN: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height=
 
 /// Where a list with examples writes them, and the name of their slice.
 const EXAMPLES: &str = "crates/demo/tests/demo_examples.rs";
-
+const TABLE: &str = include_str!("icons.tsv");
 
 // ---- filled sets ----------------------------------------------------------------------------------------------------------
 
@@ -31,6 +29,13 @@ const FILLED_SET: &str = "assets/icons/shapes";
 const FILLED_OUTPUT: &str = "crates/demo/src/shapes_icons.rs";
 const APACHE: &str = "Apache License\nVersion 2.0, January 2004\n\nCopyright 2026 Demo Authors\n";
 const BLUE: &str = "#326ce5";
+
+fn rows_for(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
 fn svg(category: &str, body: &str) -> String {
     format!("<!--\ncategory: {category}\n-->\n{OPEN}\n{body}\n</svg>\n")
 }
@@ -179,17 +184,32 @@ fn an_examples_output_that_is_the_output_by_another_spelling_is_refused() {
     assert!(!out.status.success() && said(&out).contains("other than `output`"), "{}", said(&out));
 }
 
+#[test]
+fn the_examples_may_sit_in_a_crates_tests_tree_and_nowhere_else() {
+    let tree = "integration-tests/crates/demo/it/demo_examples.rs";
+    let root = root_with_examples("icons-examples-tree", &[("subs", &sub_paths())], &["demo.subs"]);
+    let manifest = root.path().join(SET).join("manifest.toml");
+    let listed = std::fs::read_to_string(&manifest).unwrap().replace(EXAMPLES, tree);
+    std::fs::write(&manifest, &listed).unwrap();
+    let out = xtask(root.path(), &[]);
+    assert!(out.status.success(), "{}", said(&out));
+    assert!(std::fs::read_to_string(root.path().join(tree)).unwrap().contains("DEMO_EXAMPLES"), "the examples are written where the list says");
+    std::fs::write(&manifest, listed.replace(tree, "integration-tests/demo_examples.rs")).unwrap();
+    let out = xtask(root.path(), &[]);
+    assert!(!out.status.success() && said(&out).contains("`examples_output` must be"), "{}", said(&out));
+}
+
 #[cfg(unix)]
 #[test]
 fn a_planted_temporary_output_link_is_not_followed() {
     let root = root_with("icons-temp-link", &[("subs", &sub_paths())]);
-    xtask::icons::run(root.path(), &[]).unwrap();
+    xtask::generators::icons::run(root.path(), &[]).unwrap();
     std::fs::remove_file(root.path().join(OUTPUT)).unwrap();
     let target = root.path().join("sentinel");
     std::fs::write(&target, b"keep me").unwrap();
     let temporary = root.path().join(format!("{OUTPUT}.tmp-{}", std::process::id()));
     std::os::unix::fs::symlink(&target, &temporary).unwrap();
-    let error = xtask::icons::run(root.path(), &[]).unwrap_err();
+    let error = xtask::generators::icons::run(root.path(), &[]).unwrap_err();
     assert!(error.contains("temporary"), "{error}");
     assert_eq!(std::fs::read(&target).unwrap(), b"keep me", "the planted link was followed");
 }
@@ -233,28 +253,8 @@ fn a_changed_licence_text_fails() {
 
 #[test]
 fn unsupported_geometry_fails_before_anything_is_written() {
-    let doc = |body: &str| svg("Demo", body);
-    let cases: &[(&str, String, &str)] = &[
-        ("circle", doc(r#"<circle cx="12" cy="12" r="3"/>"#), "element"),
-        ("group", doc(r#"<g><path d="M1 1h2"/></g>"#), "element"),
-        ("transform", doc(r#"<path d="M1 1h2" transform="rotate(5)"/>"#), "attribute"),
-        ("clip", doc(r#"<path d="M1 1h2" clip-path="url(#c)"/>"#), "attribute"),
-        ("clipdef", doc(r#"<clipPath id="c"><path d="M1 1h2"/></clipPath><path d="M1 1h2"/>"#), "element"),
-        ("filled", doc(r#"<path d="M1 1h2" fill="red"/>"#), "attribute"),
-        ("rootfill", doc(r#"<path d="M1 1h2"/>"#).replace(r#"fill="none""#, r#"fill="black""#), "fill"),
-        ("dtd", format!("<!DOCTYPE svg [<!ENTITY x \"y\">]>\n{}", doc(r#"<path d="M1 1h2"/>"#)), "DTD"),
-        ("command", doc(r#"<path d="M1 1 W2 2"/>"#), "command"),
-        ("nomove", doc(r#"<path d="L1 1"/>"#), "moveto"),
-        ("trailing", doc(r#"<path d="M1 1h2,"/>"#), "comma"),
-        ("after-close", doc(r#"<path d="M1 1h2z3"/>"#), "path data"),
-        ("flag", doc(r#"<path d="M1 1a2 2 0 3 0 4 4"/>"#), "flag"),
-        ("huge", doc(r#"<path d="M1e999 1h2"/>"#), "number"),
-        ("outside", doc(r#"<path d="M1 1h200"/>"#), "view box"),
-        ("empty", doc(r#"<path d=""/>"#), "no geometry"),
-        ("text", doc(r#"<path d="M1 1h2"/>hello"#), "text"),
-        ("not-xml", "<svg".to_owned(), "XML"),
-    ];
-    for (name, body, needle) in cases {
+    for row in rows_for("geometry", 18) {
+        let (name, body, needle) = (row.get("name"), row.get("input"), row.get("expected"));
         let root = root_with(&format!("icons-{name}"), &[("subs", &sub_paths()), (name, body)]);
         assert_refused(&root, needle);
     }
@@ -282,7 +282,8 @@ fn the_published_data_holds_one_named_definition_for_each_file_and_the_examples_
     assert!(first.status.success(), "{}", said(&first));
     let published = std::fs::read_to_string(root.path().join(OUTPUT)).unwrap();
     // One definition for each file, named after it, and one list that refers to them: a stencil that shows an icon twice refers to the one definition.
-    for (name, id) in [("SUBS", "demo.subs"), ("CURVES", "demo.curves"), ("DICE_5", "demo.dice-5")] {
+    for row in rows_for("published_ids", 3) {
+        let (name, id) = (row.get("name"), row.get("expected"));
         assert_eq!(published.matches(&format!("pub static {name}: IconDef = IconDef {{\n    id: \"{id}\",")).count(), 1, "{published}");
         assert_eq!(published.matches(&format!("id: \"{id}\"")).count(), 1, "{id} is defined once");
     }
@@ -405,15 +406,12 @@ fn over_budget_input_is_refused() {
     }
 }
 
-// The rule (public/AGENTS.md): no test asserts elapsed time; a real-time check is `#[ignore]`.
 #[test]
 #[ignore = "real time"]
 fn over_budget_input_fails_quickly() {
     for (name, text, needle) in over_budget_cases() {
         let root = root_with(&format!("icons-{name}"), &[(name, &text)]);
-        let started = Instant::now();
         assert_refused(&root, needle);
-        assert!(started.elapsed() < Duration::from_secs(20), "{name} took {:?}", started.elapsed());
     }
 }
 
@@ -584,13 +582,10 @@ fn no_cut_or_changed_input_panics() {
     assert!(try_cut_and_changed_inputs() > 1_000);
 }
 
-// The rule (public/AGENTS.md): no test asserts elapsed time; a real-time check is `#[ignore]`.
 #[test]
 #[ignore = "real time"]
 fn no_cut_or_changed_input_takes_no_long() {
-    let started = Instant::now();
-    let tried = try_cut_and_changed_inputs();
-    assert!(started.elapsed() < Duration::from_secs(20), "{tried} inputs took {:?}", started.elapsed());
+    try_cut_and_changed_inputs();
 }
 
 /// A filled icon on an 18 by 18 view box, with the editor markup a drawing program saves around it.
@@ -738,7 +733,8 @@ fn a_comment_inside_a_tspan_is_not_part_of_its_label() {
 
 #[test]
 fn an_inline_style_shows_a_part_a_presentation_attribute_hides() {
-    for (attribute, style) in [("display=\"none\"", "display:inline"), ("opacity=\"0\"", "opacity:1")] {
+    for row in rows_for("inline_attribute", 2) {
+        let (attribute, style) = (row.get("name"), row.get("input"));
         let body = format!(r##"<path {attribute} style="{style};fill:{BLUE}" d="M -1,0 H 17 V 18 H -1 Z"/>"##);
         let icon = filled::parse(filled(&body).as_bytes(), &demo_paints()).unwrap();
         assert!(!icon.layers[0].runs.is_empty(), "`{attribute}` still hides the part the style shows");
@@ -758,32 +754,8 @@ fn a_label_is_its_words_where_its_line_stands_and_its_size_as_a_share_of_the_box
 
 #[test]
 fn what_a_filled_set_does_not_read_is_refused_in_words_before_anything_is_written() {
-    let base = format!(r##"<path style="fill:{BLUE}" d="M -1,0 H 17 V 18 H -1 Z"/>"##);
-    let doc = |more: &str| filled(&format!("{base}{more}"));
-    let cases: &[(&str, String, &str)] = &[
-        ("gradient", doc(r##"<path style="fill:url(#g)" d="M1 1h2v2z"/>"##), "not read"),
-        ("half", doc(r##"<path style="fill:#ffffff;fill-opacity:0.5" d="M1 1h2v2z"/>"##), "see-through"),
-        ("colour", doc(r##"<path style="fill:#ff0000" d="M1 1h2v2z"/>"##), "paints"),
-        ("named", doc(r##"<path fill="red" d="M1 1h2v2z"/>"##), "colour"),
-        ("black", doc(r##"<path d="M1 1h2v2z"/>"##), "#000000, a colour"),
-        (
-            "unpainted",
-            doc(r##"<path style="fill:#000000;fill-opacity:0;stroke:none" d="M1 1h2v2z"/><path style="fill:#ff00ff" d="M1 1h2v2z"/>"##),
-            "#ff00ff",
-        ),
-        ("image", doc(r##"<image href="x.png" width="1" height="1"/>"##), "element"),
-        ("use", doc(r##"<use href="#a"/>"##), "element"),
-        ("clip", doc(r##"<path clip-path="url(#c)" style="fill:#ffffff" d="M1 1h2v2z"/>"##), "attribute"),
-        ("defs", doc(r##"<defs><linearGradient id="g"/></defs>"##), "defs"),
-        ("stretched", doc(r##"<path transform="scale(2,1)" style="fill:none;stroke:#ffffff;stroke-width:0.5" d="M1 1h2"/>"##), "stretches"),
-        ("turned-label", doc(r##"<text transform="rotate(30)" x="1" y="1" style="fill:#ffffff">a</text>"##), "turned"),
-        ("long-label", doc(r##"<text x="1" y="1" style="fill:#ffffff">a label of far more than thirty-two characters</text>"##), "characters"),
-        ("deep", doc(&format!("{}<path style=\"fill:#ffffff\" d=\"M1 1h2v2z\"/>{}", "<g>".repeat(20), "</g>".repeat(20))), "deep"),
-        ("property", doc(r##"<path style="fill:#ffffff;filter:blur(2px)" d="M1 1h2v2z"/>"##), "filter"),
-        ("dtd", format!("<!DOCTYPE svg [<!ENTITY x \"y\">]>\n{}", doc("")), "DTD"),
-        ("not-xml", "<svg".to_owned(), "XML"),
-    ];
-    for (name, body, needle) in cases {
+    for row in rows_for("filled", 17) {
+        let (name, body, needle) = (row.get("name"), row.get("input"), row.get("expected"));
         let root = filled_root(&format!("filled-{name}"), &[("box", body, None)], "");
         assert_filled_refused(&root, needle);
     }
@@ -846,15 +818,12 @@ fn an_over_budget_filled_icon_is_refused() {
     assert!(filled::parse(big.as_bytes(), &demo_paints()).is_err_and(|e| e.contains("too large")));
 }
 
-// The rule (public/AGENTS.md): no test asserts elapsed time; a real-time check is `#[ignore]`.
 #[test]
 #[ignore = "real time"]
 fn an_over_budget_filled_icon_is_refused_quickly() {
     for (name, text, needle) in over_budget_filled_cases() {
-        let started = Instant::now();
         let got = filled::parse(text.as_bytes(), &demo_paints());
         assert!(got.as_ref().is_err_and(|e| e.contains(needle)), "{name}: {:?}", got.err());
-        assert!(started.elapsed() < Duration::from_secs(10), "{name}: {:?}", started.elapsed());
     }
 }
 

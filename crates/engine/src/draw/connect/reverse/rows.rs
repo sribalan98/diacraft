@@ -1,7 +1,15 @@
+//! The path rows walked the other way.
+
+use diacraft_geom::GeomRow;
+use kurbo::Point;
+
+use crate::draw::shapeops::CRow;
+
 // ------------------------------------------------------------------ the path
 
 /// The geometry crate's rows as the path of a shape can be reversed: `Ellipse`, `InfiniteLine`, the spline rows and the relative Bezier rows are not carried over, and a
 /// constructor that cannot be read is not guessed.
+pub(super) fn reversible(rows: &[GeomRow]) -> bool {
     rows.iter().all(|row| match row {
         GeomRow::MoveTo { .. }
         | GeomRow::RelMoveTo { .. }
@@ -22,6 +30,7 @@
 }
 
 /// The point a row of a path ends at, for the rows [`reverse_rows`] carries over.
+pub(super) fn end_of(row: &CRow) -> Option<Point> {
     match row {
         CRow::Move(to)
         | CRow::Line(to)
@@ -41,6 +50,7 @@ fn reverse_row(row: &CRow, back: Point) -> Option<CRow> {
         CRow::Arc { bow, .. } => CRow::Arc { to: back, bow: -bow },
         CRow::EllipticalArc { mid, angle, ratio, .. } => CRow::EllipticalArc { to: back, mid: *mid, angle: *angle, ratio: *ratio },
         CRow::Polyline { points, .. } => CRow::Polyline { to: back, points: points.iter().rev().copied().collect() },
+        CRow::Nurbs { knots, last_knot, degree, points, .. } => super::reverse_nurbs(back, knots, *last_knot, *degree, points)?,
         CRow::Move(_) | CRow::Ellipse { .. } | CRow::Cubic { .. } | CRow::Quad { .. } | CRow::SplineStart { .. } | CRow::SplineKnot { .. } => {
             return None;
         }
@@ -49,6 +59,7 @@ fn reverse_row(row: &CRow, back: Point) -> Option<CRow> {
 
 /// A path walked the other way: each run of rows (a `MoveTo` and what follows it) goes back from its last point to its first, and the runs go in the other order, so
 /// the first row is the point the path ended at. `None` for a path with a row [`end_of`] does not know, or one that does not start with a `MoveTo`.
+pub(super) fn reverse_rows(rows: &[CRow]) -> Option<Vec<CRow>> {
     let mut runs: Vec<(Point, Vec<&CRow>)> = Vec::new();
     for row in rows {
         match row {
@@ -71,4 +82,3 @@ fn reverse_row(row: &CRow, back: Point) -> Option<CRow> {
     }
     Some(out)
 }
-

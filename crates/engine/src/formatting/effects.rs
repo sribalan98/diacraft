@@ -1,28 +1,23 @@
 //! Gradients and shadows: `shape.gradient` and `shape.shadow` write the cells, and [`fx_look`] reads them back as the controls show them.
 //!
-//! **A gradient** is a flag (`FillGradientEnabled`, `LineGradientEnabled`), a layout
-//! (`FillGradientDir`, 0 linear, 1 to 7 radial, 8 to 12 rectangular, 13 along the path), an angle (`FillGradientAngle`, radians, only for the linear
-//! layout), `RotateGradientWithShape` for a fill, and up to ten stops, the rows of `FillGradient` or `LineGradient` keyed by `IX` from 0, each with
-//! `GradientStopColor`, `GradientStopColorTrans` and `GradientStopPosition`. The stops are written **in position order, from `IX` 0** (a position
-//! lower than the one before is not allowed), and a row of the shape's style or master that the new list does not reach is **deleted here** (`Del`:
-//! "a two-stop gradient keeps two rows and marks the other eight `Del`"), so a shape that follows the `Theme` style, which holds ten rows, keeps no stop it
-//! was not given. A gradient turned **on** makes sure the shape paints a fill at all: a `FillPattern` that is not 1 to 40 becomes 1 (ours:
-//! pattern 0 paints nothing whatever else is set, so a gradient on it would be a command that does nothing), and for a line `LinePattern` 1 to 23. **Not for a member reached
-//! through a group that draws none**, and a fill gradient leaves a member filled with its own line colour (`formatting/mod.rs`).
-//! A gradient turned **on with no stops** keeps the ones the shape has, or, when it has none, is made of two: the colour the shape has now, and a lighter
-//! one (ours: no specification says what Gradient fill starts as).
-//!
-//! **A shadow** is the cells `ShdwPattern` (1 on, 0 off), `ShapeShdwType` (1, the outline
-//! moved: the pane's shadow is an outer one), `ShdwForegnd` and `ShdwForegndTrans`, `ShapeShdwScaleFactor` (size), `ShapeShdwBlur`, and the offset in `ShapeShdwOffsetX`
-//! and `ShapeShdwOffsetY`, paper inches along the page's axes, y up. **The pane's distance and angle** are that offset in polar form: the distance in
-//! points, and the angle in degrees **clockwise from the right as seen on the page** (ours: leaves the sense open,
-//! and a theme's own `ShadowDirection` is DrawingML's bearing, clockwise from the right, which `ShapeShdwOffsetX` agrees with as the distance times its cosine and
-//! `ShapeShdwOffsetY` as the negated distance times its sine; so 90 is straight down, and what a theme gives and what the pane shows agree).
-//! Any shadow setting turns the shadow on unless `on` is false (ours). A shadow that is off is turned on with every cell written (the preset's
-//! values where a setting is not given); one that is on has only the settings given written, so a shadow that follows its theme keeps following it for the rest.
-//! **A shadow that follows the theme** (`shadow_theme` of `shape.formatting`, `theme` of `shape.shadow`) is the cells of the shadow that hold the call
-//! `THEMEVAL()`, which the theme answers from the entry and the colour the shape's Quick Style cells name: a [`ThemeLink`] says which cells and which numbers, so that the Format Painter
-//! can give another shape the same link and not the shadow's worked-out values (ours: the reference does the same for a shadow it takes from a theme).
+//! `docs/commands/format.md`, "Transparency, patterns, gradients and shadows", states the rules. **A gradient**
+//! is a flag, a layout, an angle and up to ten stops, written **in position order from `IX` 0**, and a row
+//! of the shape's style or master that the new list does not reach is **deleted here** (`Del`). One turned on makes the shape paint
+//! But not a member reached through a group that draws none, and leaves a member filled with its
+//! own line colour (`formatting.rs`); with no stops it is made of two. **A shadow** is the
+//! `Shdw` and `ShapeShdw` cells, its offset in paper inches along the page's axes, y up, which the pane shows as a distance and an angle
+//! clockwise from the right; any setting turns it on, and one that follows the theme is a
+//! [`ThemeLink`](super::ThemeLink) the Format Painter passes on.
+
+mod gradient_format;
+mod gradient_kind;
+mod shadow_format;
+
+pub use shadow_format::ShadowFormat;
+
+pub use gradient_format::GradientFormat;
+
+pub use gradient_kind::GradientKind;
 
 use std::collections::BTreeMap;
 
@@ -31,13 +26,19 @@ use diacraft_sort::SharedSort as _;
 
 use super::look::{Reader, eval_ctx, pattern_shown};
 use super::shape_cells::{MAX_STOP_ROWS, effective_stop_rows, row_addr, share, stop_rows};
-use super::theme_link::{ThemeLink, ThemedEffect, calls_theme, link_of, linked, plan_theme_link};
+use super::theme_link::{ThemedEffect, calls_theme, link_of, linked, plan_theme_link};
 use super::{Edits, New, Rgb, fill_is_line, holds_exactly, holds_row, keeps_none, targets, targets_reached};
 use crate::draw::Problem;
 
 /// The most stops a gradient has.
 pub const MAX_GRADIENT_STOPS: usize = MAX_STOP_ROWS;
 
+/// The least and the most a shadow's size is, as a percent of the shape's. `shape.shadow` holds a number to the range.
+pub(crate) const SHADOW_SIZE_RANGE: (f64, f64) = (0.0, 200.0);
+/// The most a shadow's blur is, in points. `shape.shadow` holds a number to the range.
+pub(crate) const SHADOW_MAX_BLUR_POINTS: f64 = 100.0;
+/// The most a shadow's distance is, in points.
+pub(crate) const SHADOW_MAX_POINTS: f64 = 1_000.0;
 
 /// What a shadow starts as when it is turned on and a setting is not given: black, 60 percent clear, the size of the shape, 4 points blurred, 4 points away
 /// at 45 degrees (down and to the right). **Ours**: no specification gives a default shadow (lists the presets as not described).
@@ -198,6 +199,7 @@ pub fn format_gradient(doc: &mut Document, page: u32, ids: &[u32], target: Gradi
 
 /// What a gradient writes for one shape. **A shape reached through a group** (`through_group`) that is filled with its own line colour is left alone by a fill gradient, and one that draws no
 /// line or no fill is not made to.
+#[expect(clippy::cast_possible_truncation, reason = "a gradient holds at most MAX_GRADIENT_STOPS stops, so its row indexes fit u32")]
 fn plan_gradient(
     doc: &Document,
     r: &Reader<'_, '_>,
@@ -270,12 +272,6 @@ fn plan_gradient(
     }
 }
 
-/// The least and the most a shadow's size is, as a percent of the shape's. `shape.shadow` holds a number to the range.
-pub const SHADOW_SIZE_RANGE: (f64, f64) = (0.0, 200.0);
-/// The most a shadow's blur is, in points. `shape.shadow` holds a number to the range.
-pub const SHADOW_MAX_BLUR_POINTS: f64 = 100.0;
-/// The most a shadow's distance is, in points.
-pub const SHADOW_MAX_POINTS: f64 = 1_000.0;
 /// The presets of the Shadow gallery, by the words `shape.shadow` takes for `preset`: `none`, and an outer shadow in each direction (ours:
 /// the galleries' contents are `named` only). A preset is the starting shadow in a direction, and `center` has no distance and a
 /// wider blur.
@@ -321,6 +317,7 @@ pub fn format_shadow(doc: &mut Document, page: u32, ids: &[u32], f: &ShadowForma
     Ok(formatted)
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "a shadow type is a whole number cell rounded to i64")]
 fn plan_shadow(doc: &Document, r: &Reader<'_, '_>, page: u32, sheet: &SheetRef, f: &ShadowFormat, edits: &mut Edits) {
     let direct = CellAddr::direct;
     if f.on == Some(false) {
@@ -399,6 +396,7 @@ pub(crate) fn polar_of(x: f64, y: f64) -> (f64, f64) {
 
 /// The shadow a shape shows, if it shows one: `ShdwPattern` is not 0. A shape whose own `ShapeShdwType` is 0 takes the type, offsets and scale of the page
 /// (a scale of 0 reads 1).
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "shadow types are whole cells; the kind is checked from 1 to 3")]
 pub(super) fn shadow_of(r: &Reader<'_, '_>, sheet: &SheetRef, page: u32) -> Option<ShadowLook> {
     let direct = CellAddr::direct;
     if r.num(sheet, &direct("ShdwPattern"), 0.0) == 0.0 {
@@ -452,6 +450,7 @@ fn stops_of(r: &Reader<'_, '_>, sheet: &SheetRef, section: &str) -> Vec<StopLook
 }
 
 /// The gradient of a shape's fill or line, if it paints one: the flag is on (and, for a fill, the pattern is not 0).
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the pattern is whole; the direction is clamped to 0 to 13")]
 fn gradient_of(r: &Reader<'_, '_>, sheet: &SheetRef, target: GradientTarget) -> Option<GradientLook> {
     let direct = CellAddr::direct;
     let pattern = r.num(sheet, &direct("FillPattern"), 0.0).round() as i64;
@@ -526,6 +525,7 @@ fn legacy_gradient(r: &Reader<'_, '_>, sheet: &SheetRef, pattern: i64) -> Gradie
 /// **What is not painted is not shown**: a shape that paints no fill reads no transparency, ground or gradient of its fill, one that draws no line none of
 /// its line's, and one that paints neither has no shadow (a shadow takes the shape's fill and strokes). So the look of a shape does not change with a theme variant
 /// for what the picture does not draw: a text box has no fill and no line, and the same look in every variant.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "patterns are whole; pattern, cap and compound clamp to 254, 2, 4")]
 pub(super) fn fx_look(r: &Reader<'_, '_>, sheet: &SheetRef, page: u32) -> super::look::FxLook {
     let direct = CellAddr::direct;
     let percent = |name: &str| rounded(r.num(sheet, &direct(name), 0.0) * 100.0, 2);
@@ -573,3 +573,7 @@ fn pattern_master(r: &Reader<'_, '_>, sheet: &SheetRef, cell: &str) -> Option<St
     let master = r.doc().masters.iter().find(|m| m.name_u.as_deref() == Some(&**name) || m.unique_id.as_deref() == Some(&**name))?;
     master.name_u.as_deref().map(str::to_owned)
 }
+
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/engine/src/formatting/effects/kani_proofs.rs"]
+mod kani_proofs;

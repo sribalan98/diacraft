@@ -204,6 +204,7 @@ fn ruler_numbers_are_short() {
     assert_eq!(ruler_label(-1.25), "-1.25");
 }
 
+/// On an unscaled page a ruler in decimal miles or kilometres has ticks a few millionths of the unit apart. Each number written must
 /// differ from the others and stand where the tick it names falls.
 #[test]
 fn a_ruler_in_decimal_miles_or_kilometres_writes_numbers_that_differ() {

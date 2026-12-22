@@ -11,7 +11,6 @@ use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 /// The most steps a cell holding `THEMEVAL()` and no value takes: twice the 25 it took where this was written, at 100 and at 1,000 shapes.
 const STEPS_A_THEME_CELL: u64 = 50;
 
-// ---- a context of its own -------------------------------------------------------------------------------------------------------
 fn user(name: &str) -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(name), "Value")
 }
@@ -147,6 +146,7 @@ fn an_unsaved_theme_call_costs_a_few_steps_a_cell_and_the_cost_does_not_grow_wit
     assert!(large <= STEPS_A_THEME_CELL, "{large} steps a cell against {STEPS_A_THEME_CELL}");
 }
 
+// a context of its own -------------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_cell_worked_out_in_a_context_of_its_own_spends_that_contexts_steps_and_leaves_the_evaluators_alone() {
@@ -182,7 +182,7 @@ fn the_budget_of_a_context_of_its_own_running_out_does_not_end_the_evaluators() 
     assert!(!ctx.stats.budget_exhausted, "{:?}", ctx.stats);
 }
 
-// ---- an evaluator that holds its context ---------------------------------------------------------------------------------------
+// an evaluator that holds its context ---------------------------------------------------------------------------------------
 
 #[test]
 fn an_evaluator_that_holds_its_context_works_cells_out_and_keeps_its_memo_from_one_cell_to_the_next() {

@@ -18,5 +18,5 @@ pub(crate) const CONTROL: &str = "Control";
 pub(crate) const USER: &str = "User";
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/odg/src/sections/tests.rs"]
+mod tests;

@@ -4,8 +4,8 @@
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::edit::{drop_shape, route};
-use crate::shapeops::{built, doc, num, pose_map};
+use crate::draw::shapeops::shapeops::{built, doc, num, pose_map};
+use crate::draw::shapes::edit::{drop_shape, route};
 use crate::{check_session, run};
 
 const MM: f64 = 25.4;

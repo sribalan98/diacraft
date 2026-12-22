@@ -1,5 +1,5 @@
-//! **A save as VSDX keeps the picture on a master**, whatever the drawing came from. A drawing that came from no VSDX file (a new one, an `.odg`, a `.diacraft` drawing) was
-//! written with each master's part holding the shapes and no picture, so the picture was gone and the instances that show it showed nothing. What the writer writes is read in
+//! **A save as VSDX keeps the picture on a master**, whatever the drawing came from. A drawing that came from no VSDX file (a new one, an `.odg`, a `.diacraft` drawing) is
+//! written with each master's part holding the shapes and the picture; without it the picture is gone and the instances that show it show nothing. What the writer writes is read in
 //! `diacraft-vsdx`'s tests; here the person's routes are walked, and the page is drawn before the save and after the file opens again.
 //!
 //! The master with a picture comes into a new drawing the way a person brings one: a paste of an instance copied from another drawing. Every file is built in code.
@@ -10,17 +10,17 @@ use std::sync::Arc;
 use diacraft_doc::{Document, Master, Media, Owner, Shape, ShapeList, ShapeType};
 use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, OD, PageSpec, Pkg, VsdxBuilder, shape};
-
 use diacraft_testkit::picture::{SVG_RED, webp_2x2};
 use serde_json::{Value as Json, json};
 
-use crate::clip_shapes::{fragment_of, paste_from};
-use crate::edit::{doc, id_of};
-use crate::native_common::Dir;
+use crate::draw::copy::clip_shapes::{fragment_of, paste_from};
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
 
 /// The size of the source pages (an export needs one).
 const PAGE: &str = r#"<Cell N="PageWidth" V="8"/><Cell N="PageHeight" V="6"/>"#;
+
 /// The colours of the pictures: the page is drawn with them wherever a master's picture shows.
 const RED: [u8; 3] = [200, 30, 30];
 const BLUE: [u8; 3] = [30, 60, 200];
@@ -189,7 +189,7 @@ fn a_master_pasted_into_a_drawing_read_from_a_vsdx_file_keeps_its_picture_on_a_s
     assert_eq!(master_rels(&dir.read("target.vsdx")), [Some(coloured(RED))]);
 }
 
-/// The loss fixed on this route (the master's picture gone from the file, silently) is what the check after the save into the file names: the loss is planted in the file read back.
+/// The loss on this route (the master's picture gone from the file, silently) is what the check after the save into the file names: the loss is planted in the file read back.
 #[test]
 fn a_master_picture_lost_by_a_save_into_the_file_is_named() {
     let dir = Dir::new();
@@ -203,7 +203,7 @@ fn a_master_picture_lost_by_a_save_into_the_file_is_named() {
     let mut s = Session::isolated();
     run(&mut s, "file.open", json!({ "path": target }));
     paste_from(&mut s, &fragment);
-    let saved = diacraft_engine::check::with_tamper(
+    let saved = diacraft_engine::check::seams::with_tamper(
         |doc| {
             for at in 0..doc.masters.len() {
                 let Some(slot) = doc.masters.get_mut(at) else { continue };

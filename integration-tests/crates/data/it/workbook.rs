@@ -1,4 +1,4 @@
-use diacraft_data::{Cell, Format, Source, SourceKind};
+use diacraft_data::{Cell, Error, Format, MAX_CELLS, MAX_COLUMNS, MAX_ROWS, Source, SourceKind};
 use diacraft_opc::PackageWriter;
 
 // Generated locally from independent XML parts. Relative paths and names differ from common defaults.
@@ -14,7 +14,6 @@ fn workbook(rows: &str, names: &str) -> Vec<u8> {
     workbook_with(rows, names, "", "", "<sst><si><t>Category</t></si></sst>")
 }
 
-#[allow(clippy::unwrap_used, reason = "a fixture that fails to build must fail its test")]
 fn workbook_with(rows: &str, names: &str, more_sheets: &str, more_rels: &str, strings: &str) -> Vec<u8> {
     let mut zip = PackageWriter::new(br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>"#).unwrap();
     let root = format!(r#"<Relationships xmlns="{RELS}"><Relationship Id="rW" Type="{DOC}/officeDocument" Target="book/main.xml"/></Relationships>"#);
@@ -173,4 +172,114 @@ fn a_range_of_a_sheet_whose_name_needs_quotes_is_written_with_them() {
         assert_eq!(written, "'Year''s data'!B2:C3", "{typed}");
         assert_eq!(table.rows.len(), 2, "{typed}");
     }
+}
+
+/// `count` rows of `width` cells that each hold a number, which is the count of its row.
+fn numbered_rows(count: usize, width: usize) -> String {
+    (1..=count).map(|row| format!("<row>{}</row>", format!("<c><v>{row}</v></c>").repeat(width))).collect()
+}
+
+/// The cell that each cell of row `row` of [`numbered_rows`] is.
+fn number(row: usize) -> Cell {
+    Cell::Number(f64::from(u32::try_from(row).unwrap()))
+}
+
+/// The rows a table may have are those of the range, and not those of the sheet round it.
+#[test]
+fn a_named_range_of_a_few_rows_opens_in_a_sheet_of_more_rows_than_a_table_may_have() {
+    let count = MAX_ROWS + 20;
+    let names = format!(
+        r#"<definedName name="Top">'Year''s data'!$A$1:$A$3</definedName><definedName name="End">'Year''s data'!$A${}:$A${count}</definedName>"#,
+        count - 2
+    );
+    let source = Source::open(Format::Xlsx, &workbook(&numbered_rows(count, 1), &names)).unwrap();
+    for (index, first) in [(2, 1), (3, count - 2)] {
+        let table = source.table(index, false).unwrap();
+        let want: Vec<Vec<Cell>> = (first..first + 3).map(|row| vec![number(row)]).collect();
+        assert_eq!(table.rows, want, "{}", source.choices()[index].name);
+    }
+}
+
+/// The cells a table may have are those of the range, and not those of the sheet round it.
+#[test]
+fn a_typed_range_of_a_few_cells_opens_in_a_sheet_of_more_cells_than_a_table_may_have() {
+    let count = MAX_CELLS / MAX_COLUMNS + 1;
+    let source = Source::open(Format::Xlsx, &workbook(&numbered_rows(count, MAX_COLUMNS), "")).unwrap();
+    for (typed, first) in [("A1:B3".to_owned(), 1), (format!("IU{}:IV{count}", count - 2), count - 2)] {
+        let (_, table) = source.range_table(&typed).unwrap();
+        let want: Vec<Vec<Cell>> = (first..first + 3).map(|row| vec![number(row); 2]).collect();
+        assert_eq!(table.rows, want, "{typed}");
+    }
+}
+
+/// The rows and cells of a whole sheet are those of its data: a cell that only has a format is none of the table's.
+#[test]
+fn a_whole_sheet_opens_whose_rows_past_the_data_hold_only_formats() {
+    let data = numbered_rows(3, 2);
+    for (rows, width) in [(MAX_ROWS, 1), (MAX_CELLS / MAX_COLUMNS, MAX_COLUMNS)] {
+        let formats = format!("<row>{}</row>", r#"<c s="1"/>"#.repeat(width)).repeat(rows);
+        let table = Source::open(Format::Xlsx, &workbook(&format!("{data}{formats}"), "")).unwrap().table(0, false).unwrap();
+        let want: Vec<Vec<Cell>> = (1..=3).map(|row| vec![number(row); 2]).collect();
+        assert_eq!(table.rows, want, "{rows} rows of {width}");
+    }
+}
+
+/// A table past a cap is refused by what it is, wherever it is asked for: a whole sheet by its data, and a range by its corners.
+#[test]
+fn a_table_of_more_rows_columns_or_cells_than_the_caps_is_refused() {
+    #[track_caller]
+    fn refused(found: Result<diacraft_data::Table, Error>) {
+        assert!(matches!(found, Err(Error::Limit("table dimensions"))), "{:?}", found.map(|table| table.rows.len()));
+    }
+    let full = MAX_CELLS / MAX_COLUMNS;
+    for (rows, width) in [(MAX_ROWS + 1, 1), (1, MAX_COLUMNS + 1), (full + 1, MAX_COLUMNS)] {
+        refused(Source::open(Format::Xlsx, &workbook(&numbered_rows(rows, width), "")).unwrap().table(0, false));
+    }
+    let names = format!(r#"<definedName name="Long">'Year''s data'!$A$1:$A${}</definedName>"#, MAX_ROWS + 1);
+    let source = Source::open(Format::Xlsx, &workbook(CELLS, &names)).unwrap();
+    refused(source.table(2, false));
+    for typed in [format!("B2:B{}", MAX_ROWS + 2), "A1:IW1".to_owned(), format!("A1:IV{}", full + 1)] {
+        refused(source.range_table(&typed).map(|(_, table)| table));
+    }
+    // And each opens at the cap.
+    for (rows, width) in [(MAX_ROWS, 1), (1, MAX_COLUMNS), (full, MAX_COLUMNS)] {
+        let table = Source::open(Format::Xlsx, &workbook(&numbered_rows(rows, width), "")).unwrap().table(0, false).unwrap();
+        assert_eq!((table.rows.len(), table.rows[0].len()), (rows, width));
+    }
+}
+
+/// The rows and cells round a range hold nothing of the table, and are still those of a sheet: in order, and each where it says it is.
+#[test]
+fn a_range_is_refused_when_the_rows_or_cells_round_it_are_out_of_order() {
+    let rows = |more: &str| workbook(&format!("{}{more}", numbered_rows(3, 1)), "");
+    let first_two = |more: &str| Source::open(Format::Xlsx, &rows(more)).unwrap().range_table("A1:A2").map(|(_, table)| table.rows.len());
+    assert_eq!(first_two(r#"<row r="9"><c r="C9"/></row>"#).unwrap(), 2);
+    for (more, words) in [
+        (r#"<row r="3"/>"#, "invalid worksheet row order or number"),
+        (r#"<row r="1048577"/>"#, "invalid worksheet row order or number"),
+        (r#"<row r="9"><c r="C9"/><c r="B9"/></row>"#, "invalid cell address or order"),
+        (r#"<row r="9"><c r="C8"/></row>"#, "invalid cell address or order"),
+    ] {
+        let refused = first_two(more).unwrap_err();
+        assert!(matches!(refused, Error::Invalid(why) if why == words), "{more}: {refused}");
+    }
+}
+
+/// What bounds a sheet that no table counts is the parser's cap of a part, 1,000,000 elements, attributes and texts.
+#[test]
+fn a_sheet_past_the_cap_of_the_parser_is_refused_whatever_is_asked_of_it() {
+    let rows = format!("{}<row>{}</row>", numbered_rows(3, 1), "<c/>".repeat(1_000_000));
+    let source = Source::open(Format::Xlsx, &workbook(&rows, "")).unwrap();
+    for found in [source.table(0, false), source.range_table("A1:A2").map(|(_, table)| table)] {
+        assert!(matches!(found, Err(Error::Xml(_))), "{:?}", found.map(|table| table.rows.len()));
+    }
+}
+
+/// The texts of a workbook are those of all its sheets, and no table takes more of them than it has cells.
+#[test]
+fn a_range_opens_in_a_workbook_of_more_texts_than_a_table_may_have_cells() {
+    let strings = format!("<sst>{}<si><t>Last</t></si></sst>", "<si><t>a</t></si>".repeat(MAX_CELLS));
+    let rows = format!(r#"<row><c t="s"><v>{MAX_CELLS}</v></c></row>"#);
+    let source = Source::open(Format::Xlsx, &workbook_with(&rows, "", "", "", &strings)).unwrap();
+    assert_eq!(source.table(0, false).unwrap().rows, [[Cell::Text("Last".into())]]);
 }

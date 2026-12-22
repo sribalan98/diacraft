@@ -100,4 +100,5 @@ fn kept(c: char) -> char {
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/scenejson/src/model/text/kani_proofs.rs"]
 mod kani_proofs;

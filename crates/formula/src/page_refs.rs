@@ -8,6 +8,7 @@
 use std::ops::Range;
 
 use crate::Index;
+use crate::ends_degrees_literal;
 use crate::parser::{MAX_INDEX_BYTES, MAX_NAME_BYTES};
 
 /// The word before the bracket, in any case.
@@ -33,8 +34,16 @@ pub fn page_index_spans(source: &str) -> Vec<PageIndexSpan> {
     let (mut at, mut in_text, mut in_name) = (0_usize, false, false);
     while let Some(&b) = bytes.get(at) {
         match b {
-            b'"' if !in_name => in_text = !in_text,
-            b'\'' if !in_text => in_name = !in_name,
+            b'"' if !in_name => {
+                if in_text || !ends_degrees_literal(bytes, at) {
+                    in_text = !in_text;
+                }
+            }
+            b'\'' if !in_text => {
+                if in_name || !ends_degrees_literal(bytes, at) {
+                    in_name = !in_name;
+                }
+            }
             b'P' | b'p' if !in_text && !in_name && starts_qualifier(bytes, at) => {
                 let open = at + WORD.len();
                 if bytes.get(at..open).is_some_and(|word| word.eq_ignore_ascii_case(WORD))

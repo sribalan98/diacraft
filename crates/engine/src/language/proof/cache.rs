@@ -39,7 +39,6 @@ pub(crate) struct Cache {
 /// The findings of one paragraph, in its characters.
 pub(crate) type Findings = Arc<[Finding]>;
 
-
 impl Cache {
     /// A cache of at most `entries` paragraphs and about `bytes` bytes.
     pub(crate) fn bounded(entries: usize, bytes: usize) -> Cache {
@@ -120,5 +119,7 @@ impl Default for Cache {
         Cache::bounded(CACHE_PARAGRAPHS, CACHE_BYTES)
     }
 }
+
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/language/proof/cache/tests.rs"]
 mod tests;

@@ -1,0 +1,255 @@
+case	formula	result	number	unit	dim	text
+all_and_abs	ABS("-2")	n	2.0			
+all_and_abs	SQRT("81")	n	9.0			
+all_and_abs	ABS(TRUE)	n	1.0			
+all_and_abs	SUM(TRUE, TRUE, FALSE)	n	2.0			
+all_and_abs	SUM(1, 7/0)	err				#DIV/0!
+all_and_abs	LN(NA())	err				#N/A
+all_and_abs	BITAND(NA(), 1)	err				#N/A
+all_and_abs	ABS(-7.5)	n	7.5			
+all_and_abs	ABS(7.5)	n	7.5			
+all_and_abs	ABS(-3 cm)	u	1.1811023622047243	CM		
+bit_functions	BITAND(12, 6)	n	4.0			
+bit_functions	BITAND(240, 60)	n	48.0			
+bit_functions	BITAND(65537, 65537)	n	1.0			
+bit_functions	BITAND(12.9, 6.9)	n	4.0			
+bit_functions	BITNOT(6)	n	65529.0			
+bit_functions	BITNOT(0)	n	65535.0			
+bit_functions	BITNOT(65535)	n	0.0			
+bit_functions	BITNOT(65536)	n	65535.0			
+bit_functions	BITNOT(6.9)	n	65529.0			
+bit_functions	BITOR(12, 6)	n	14.0			
+bit_functions	BITOR(240, 15)	n	255.0			
+bit_functions	BITOR(65536, 1)	n	1.0			
+bit_functions	BITOR(12.9, 6.9)	n	14.0			
+bit_functions	BITXOR(12, 6)	n	10.0			
+bit_functions	BITXOR(240, 60)	n	204.0			
+bit_functions	BITXOR(7, 7)	n	0.0			
+bit_functions	BITXOR(65537, 3)	n	2.0			
+bit_functions	BITXOR(12.9, 5.9)	n	9.0			
+bound_vectors	BOUND(5, 0, FALSE, 1, 10)	n	5.0			
+bound_vectors	BOUND(15, 0, FALSE, 1, 10)	n	10.0			
+bound_vectors	BOUND(-3, 0, FALSE, 1, 10)	n	1.0			
+bound_vectors	BOUND(18, 0, FALSE, 10, 10, FALSE, 20, 20, FALSE, 30, 30)	n	20.0			
+bound_vectors	BOUND(3, 0, FALSE, 1, 1, FALSE, 5, 5)	n	1.0			
+bound_vectors	BOUND(15, 0, TRUE, 1, 10, FALSE, 20, 30)	n	20.0			
+bound_vectors	BOUND(15, 1, FALSE, 1, 10)	n	15.0			
+bound_vectors	BOUND(3, 1, FALSE, 1, 10)	n	1.0			
+bound_vectors	BOUND(8, 1, FALSE, 1, 10)	n	10.0			
+bound_vectors	BOUND(5.5, 1, FALSE, 1, 10)	n	10.0			
+bound_vectors	BOUND(6, 1, FALSE, 0, 10, FALSE, 4, 5)	n	10.0			
+bound_vectors	BOUND(99, 2, FALSE, 1, 10)	n	99.0			
+bound_vectors	BOUND(5 cm, 0, FALSE, 1 in, 1 in)	u	1.0	CM		
+bound_vectors	BOUND(5, 3, FALSE, 1, 10)	err				#VALUE!
+bound_vectors	BOUND(5, 0, FALSE, 1)	err				#VALUE!
+bound_vectors	BOUND(PNT(1, 2), 0, FALSE, 0, 1)	err				#VALUE!
+bound_vectors	BOUND(3, 0, "1=0", 1, 1, FALSE, 8, 8)	n	1.0			
+bound_vectors	BOUND(3, 0, 2, 1, 1, FALSE, 8, 8)	n	8.0			
+bound_angles	BOUND(-6691341.024733973 rad, 2, FALSE, 0, 0)	bits	6.28318530659751			
+bound_angles	BOUND(2.0074633507824903E+34 rad, 2, FALSE, 0, 0)	bits	4.580409425979788			
+bound_angles	BOUND(1E300 rad, 2, FALSE, 0, 0)	bits	5.559758606652565			
+bound_angles	BOUND(-1E300 rad, 2, FALSE, 0, 0)	bits	0.7234267005270212			
+bound_angles	BOUND(1.7976931348623157E308 rad, 2, FALSE, 0, 0)	bits	0.5806531521201137			
+bound_angles	BOUND(-1.7976931348623157E308 rad, 2, FALSE, 0, 0)	bits	5.7025321550594725			
+bound_angles	BOUND(-0.5 rad, 2, FALSE, 0, 0)	bits	5.783185307179586			
+bound_angles	BOUND(7 rad, 2, FALSE, 0, 0)	bits	0.7168146928204138			
+ceiling_and_floor	CEILING(4.1)	n	5.0			
+ceiling_and_floor	CEILING(-4.1)	n	-5.0			
+ceiling_and_floor	CEILING(7.1, 0.5)	n	7.5			
+ceiling_and_floor	CEILING(-7.1, -0.5)	n	-7.5			
+ceiling_and_floor	CEILING(3.7, 0.25)	n	3.75			
+ceiling_and_floor	CEILING(10, 5)	n	10.0			
+ceiling_and_floor	CEILING(3, 0)	n	0.0			
+ceiling_and_floor	CEILING(0, 2)	n	0.0			
+ceiling_and_floor	CEILING(3, -2)	err				#NUM!
+ceiling_and_floor	CEILING(-3, 2)	err				#NUM!
+ceiling_and_floor	CEILING("goat", 2)	err				#VALUE!
+ceiling_and_floor	CEILING(1.2 in)	u	2.0	IN		
+ceiling_and_floor	FLOOR(4.9)	n	4.0			
+ceiling_and_floor	FLOOR(-4.9)	n	-4.0			
+ceiling_and_floor	FLOOR(7.9, 0.5)	n	7.5			
+ceiling_and_floor	FLOOR(-7.9, -0.5)	n	-7.5			
+ceiling_and_floor	FLOOR(3.7, 0.5)	n	3.5			
+ceiling_and_floor	FLOOR(10, 5)	n	10.0			
+ceiling_and_floor	FLOOR(3, 0)	n	0.0			
+ceiling_and_floor	FLOOR(0, 2)	n	0.0			
+ceiling_and_floor	FLOOR(3, -2)	err				#NUM!
+ceiling_and_floor	FLOOR(-3, 2)	err				#NUM!
+ceiling_and_floor	FLOOR("goat", 2)	err				#VALUE!
+ceiling_and_floor	FLOOR(1.8 in)	u	1.0	IN		
+int_and_logs	INT(8.6)	n	8.0			
+int_and_logs	INT(-8.6)	n	-9.0			
+int_and_logs	INT(8.6 in)	u	8.0	IN		
+int_and_logs	INTUP(8.1)	n	9.0			
+int_and_logs	INTUP(-8.1)	n	-8.0			
+int_and_logs	INTUP(5)	n	5.0			
+int_and_logs	INTUP(8.1 in)	u	9.0	IN		
+int_and_logs	LN(1)	n	0.0			
+int_and_logs	LN(42)	n	3.7376696182833684			
+int_and_logs	LN(0)	err				#NUM!
+int_and_logs	LN(-5)	err				#NUM!
+int_and_logs	LN(1 in)	u	0.0	IN		
+int_and_logs	LOG10(1000)	n	3.0			
+int_and_logs	LOG10(42)	n	1.6232492903979006			
+int_and_logs	LOG10(0)	err				#NUM!
+int_and_logs	LOG10(-5)	err				#NUM!
+int_and_logs	LOG10(1 in)	u	0.0	IN		
+magnitude_max_min	MAGNITUDE(1, 6, 1, 8)	n	10.0			
+magnitude_max_min	MAGNITUDE(2, 3, 1, 8)	n	10.0			
+magnitude_max_min	MAGNITUDE(1, -6, 1, 8)	n	10.0			
+magnitude_max_min	MAGNITUDE(1, 3 in, 1, 4 in)	n	5.0			
+magnitude_max_min	MAGNITUDE(1, 2 in^2, 1, 1)	err				#DIM!
+magnitude_max_min	MAGNITUDE(1, 1, 1, 2 in^2)	err				#DIM!
+magnitude_max_min	MAX(2 ft, 30 in, 1 yd)	u	36.0	YD		
+magnitude_max_min	MAX(-3, -8)	n	-3.0			
+magnitude_max_min	MAX(12 in, 1 ft)	u	12.0	IN		
+magnitude_max_min	MAX(7)	n	7.0			
+magnitude_max_min	MIN(2 ft, 30 in, 1 yd)	u	24.0	FT		
+magnitude_max_min	MIN(-3, -8)	n	-8.0			
+magnitude_max_min	MIN(1 ft, 12 in)	u	12.0	FT		
+magnitude_max_min	MIN(7)	n	7.0			
+modulus_pi_pow	MODULUS(7, 3)	n	1.0			
+modulus_pi_pow	MODULUS(7, -3)	n	-2.0			
+modulus_pi_pow	MODULUS(-7, 3)	n	2.0			
+modulus_pi_pow	MODULUS(-7, -3)	n	-1.0			
+modulus_pi_pow	MODULUS(5, 1.4)	n	0.8			
+modulus_pi_pow	MODULUS(5, -1.4)	n	-0.6			
+modulus_pi_pow	MODULUS(7 in, 3)	u	1.0	IN		
+modulus_pi_pow	MODULUS(7, 0)	err				#DIV/0!
+modulus_pi_pow	PI()	n	3.141592653589793			
+modulus_pi_pow	2*PI()	n	6.283185307179586			
+modulus_pi_pow	(10 in / 2)^2 * PI()	d	78.53981633974483	IN	2	
+modulus_pi_pow	POW(3, 4)	n	81.0			
+modulus_pi_pow	3^4	n	81.0			
+modulus_pi_pow	POW(5, 2)	n	25.0			
+modulus_pi_pow	POW(2, -2)	n	0.25			
+modulus_pi_pow	POW(9, 0.5)	n	3.0			
+modulus_pi_pow	POW(-2, 3)	n	-8.0			
+modulus_pi_pow	POW(7, 0)	n	1.0			
+modulus_pi_pow	POW(0, 3)	n	0.0			
+modulus_pi_pow	POW(0, 0)	err				#NUM!
+modulus_pi_pow	POW(0, -1)	err				#DIV/0!
+modulus_pi_pow	POW(-8, 0.5)	err				#DIM!
+modulus_pi_pow	POW(-2, -2)	n	0.25			
+modulus_pi_pow	POW(-8, -0.5)	err				#DIM!
+modulus_pi_pow	POW(3 in, 2)	d	9.0	IN	2	
+modulus_pi_pow	POW(2 in, 1)	u	2.0	IN		
+modulus_pi_pow	POW(2 in, 0)	n	1.0			
+modulus_pi_pow	POW(50%, 2)	u	0.25	PER		
+modulus_pi_pow	POW(2 in, 1.5)	err				#DIM!
+modulus_pi_pow	POW(2 in, 128)	err				#DIM!
+modulus_pi_pow	-3^2	n	9.0			
+modulus_pi_pow	-(3^2)	n	-9.0			
+modulus_pi_pow	2^-1	n	0.5			
+modulus_pi_pow	2^3^2	n	64.0			
+modulus_pi_pow	2^(3^2)	n	512.0			
+modulus_pi_pow	20/2/5	n	2.0			
+round_sign_sqrt_sum_trunc	ROUND(8.765, 1)	n	8.8			
+round_sign_sqrt_sum_trunc	ROUND(8.765, 0)	n	9.0			
+round_sign_sqrt_sum_trunc	ROUND(1234.5, -2)	n	1200.0			
+round_sign_sqrt_sum_trunc	ROUND(123.654, 2)	n	123.65			
+round_sign_sqrt_sum_trunc	ROUND(1234.5678, 16)	n	1234.5678			
+round_sign_sqrt_sum_trunc	ROUND(1234.5678, -9)	n	1234.5678			
+round_sign_sqrt_sum_trunc	ROUND(123456789012, -8)	n	123500000000.0			
+round_sign_sqrt_sum_trunc	ROUND(1E300, 16)	n	1e300			
+round_sign_sqrt_sum_trunc	ROUND(8.765, 1.9)	n	8.8			
+round_sign_sqrt_sum_trunc	ROUND(2.345 in, 1)	u	2.3	IN		
+round_sign_sqrt_sum_trunc	SIGN(-4)	n	-1.0			
+round_sign_sqrt_sum_trunc	SIGN(4)	n	1.0			
+round_sign_sqrt_sum_trunc	SIGN(0)	n	0.0			
+round_sign_sqrt_sum_trunc	SIGN(5E-10)	n	0.0			
+round_sign_sqrt_sum_trunc	SIGN(5E-10, 0)	n	1.0			
+round_sign_sqrt_sum_trunc	SIGN(2E-9)	n	1.0			
+round_sign_sqrt_sum_trunc	SIGN(0.5, 1)	n	0.0			
+round_sign_sqrt_sum_trunc	SIGN(-0.5, 1)	n	0.0			
+round_sign_sqrt_sum_trunc	SIGN(1, 1)	n	0.0			
+round_sign_sqrt_sum_trunc	SIGN(0.5, -1)	n	0.0			
+round_sign_sqrt_sum_trunc	SIGN(2, -1)	n	1.0			
+round_sign_sqrt_sum_trunc	SIGN(-3 cm)	n	-1.0			
+round_sign_sqrt_sum_trunc	SQRT(81)	n	9.0			
+round_sign_sqrt_sum_trunc	SQRT(2)	n	1.4142135623730951			
+round_sign_sqrt_sum_trunc	SQRT(-4)	err				#NUM!
+round_sign_sqrt_sum_trunc	SQRT(4 in)	err				#DIM!
+round_sign_sqrt_sum_trunc	SQRT(1 ft^3)	err				#DIM!
+round_sign_sqrt_sum_trunc	SQRT(9 in^2)	u	3.0	IN		
+round_sign_sqrt_sum_trunc	SQRT(16 in^4)	d	4.0	IN	2	
+round_sign_sqrt_sum_trunc	SUM(4, 8, 15)	n	27.0			
+round_sign_sqrt_sum_trunc	SUM(2.5)	n	2.5			
+round_sign_sqrt_sum_trunc	SUM(1 ft, 12 in)	u	24.0	FT		
+round_sign_sqrt_sum_trunc	SUM(12 in, 1 ft)	u	24.0	IN		
+round_sign_sqrt_sum_trunc	TRUNC(8.769, 2)	n	8.76			
+round_sign_sqrt_sum_trunc	TRUNC(8.769, 0)	n	8.0			
+round_sign_sqrt_sum_trunc	TRUNC(1299, -2)	n	1200.0			
+round_sign_sqrt_sum_trunc	TRUNC(123.654, -1)	n	120.0			
+round_sign_sqrt_sum_trunc	TRUNC(1.5, 16)	n	1.5			
+round_sign_sqrt_sum_trunc	TRUNC(1.5, -309)	n	1.5			
+round_sign_sqrt_sum_trunc	TRUNC(1299, -308)	n	0.0			
+round_sign_sqrt_sum_trunc	TRUNC(1E300, 16)	n	1e300			
+round_sign_sqrt_sum_trunc	TRUNC(8.769, 2.9)	n	8.76			
+round_sign_sqrt_sum_trunc	TRUNC(8.769 in, 2)	u	8.76	IN		
+mod_and_underscore_mod_follow_the_community_report	MOD(5, 2)	n	1.0			
+mod_and_underscore_mod_follow_the_community_report	MOD(-5, 2)	n	1.0			
+mod_and_underscore_mod_follow_the_community_report	MOD(5, 0)	err				#DIV/0!
+mod_and_underscore_mod_follow_the_community_report	_MOD(-PI()/4, 2*PI())	n	0.7853981633974483			
+mod_and_underscore_mod_follow_the_community_report	_MOD(5, 2)	n	1.0			
+mod_and_underscore_mod_follow_the_community_report	_MOD(5, 0)	err				#DIV/0!
+modulus_exact	MODULUS(-1E-20, 1)	bits	0.9999999999999999			
+modulus_exact	MODULUS(-1E-17, 1)	bits	0.9999999999999999			
+modulus_exact	MODULUS(-5E-17, 1)	bits	0.9999999999999999			
+modulus_exact	MODULUS(-1E-20, -1)	bits	-1e-20			
+modulus_exact	MODULUS(1E-20, -1)	bits	-0.9999999999999999			
+modulus_exact	MODULUS(-2, 3E38)	bits	2.9999999999999997e38			
+modulus_exact	MODULUS(2, -3E38)	bits	-2.9999999999999997e38			
+modulus_exact	MODULUS(1E308, 1E-308)	bits	3.498445546245627e-309			
+modulus_exact	MODULUS(-1E308, 3)	bits	1.0			
+modulus_exact	MODULUS(1E308, -3)	bits	-1.0			
+modulus_exact	MODULUS(-1E308, -3)	bits	-2.0			
+modulus_exact	MODULUS(1E308, 3)	bits	2.0			
+modulus_exact	MODULUS(1E308, 1E-300)	bits	3.0195000970293847e-301			
+modulus_exact	MODULUS(3, 1E-320)	bits	3.715e-321			
+modulus_exact	MODULUS(-1E-320, 1)	bits	0.9999999999999999			
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	INT(1.5 ft)	u	12.0	FT		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	INT(-1.5 ft)	u	-24.0	FT		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	INTUP(1.2 ft)	u	24.0	FT		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	ROUND(1.26 ft, 1)	u	15.6	FT		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	TRUNC(1.79 ft, 1)	u	20.4	FT		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	MODULUS(7 ft, 3)	u	12.0	FT		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	MODULUS(7 ft, 2 ft)	u	12.0	FT		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	MODULUS(450 deg, 360 deg)	u	1.5707963267948966	DEG		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	LN(2 ft)	u	8.317766166719343	FT		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	LOG10(100 ft)	u	24.0	FT		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	SQRT(4 ft^2)	u	24.0	FT		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	POW(2 ft, 2)	d	576.0	FT	2	
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	POW(50%, 2)	u	0.25	PER		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	INT(10.5 deg)	u	0.17453292519943295	DEG		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	INT(12.5%)	u	0.12	PER		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	INT(8.6 in)	u	8.0	IN		
+the_non_linear_functions_work_on_the_number_shown_in_its_unit	MODULUS(7 in, 3)	u	1.0	IN		
+sqrt_of_an_area_is_the_power_of_the_unit_whatever_the_non_linear_rule	SQRT(1 acre)	u	2504.5239068533565	DL		
+sqrt_of_an_area_is_the_power_of_the_unit_whatever_the_non_linear_rule	POW(1 acre, 0.5)	u	2504.5239068533565	DL		
+sqrt_of_an_area_is_the_power_of_the_unit_whatever_the_non_linear_rule	SQRT(4 acre)	u	5009.047813706713	DL		
+sqrt_of_an_area_is_the_power_of_the_unit_whatever_the_non_linear_rule	SQRT(1 ha)	u	3937.007874015748	DL		
+sqrt_of_an_area_is_the_power_of_the_unit_whatever_the_non_linear_rule	POW(1 ha, 0.5)	u	3937.007874015748	DL		
+sqrt_of_an_area_is_the_power_of_the_unit_whatever_the_non_linear_rule	SQRT(9 ft^2)	u	36.0	FT		
+sqrt_of_an_area_is_the_power_of_the_unit_whatever_the_non_linear_rule	SQRT(16 in^4)	d	4.0	IN	2	
+ceiling_and_floor_round_the_number_as_shown_in_its_unit	CEILING(Height+3 mm,1)	u	0.6299212598425197	MM		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit	MAX(10 mm,CEILING(Height+3 mm,1))	u	0.6299212598425197	MM		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit	FLOOR(Height+3 mm,1)	u	0.5905511811023623	MM		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit	CEILING(Height+0.1,0.25)	u	0.75	DL		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit	FLOOR(Height+0.1,0.25)	u	0.5	DL		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit	CEILING(Height)	u	1.0	DL		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	CEILING(1.2 ft)	u	24.0	FT		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	FLOOR(1.8 ft)	u	12.0	FT		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	CEILING(-15.2 mm,-1)	u	-0.6299212598425197	MM		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	FLOOR(-15.7 mm,-1)	u	-0.5905511811023623	MM		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	CEILING(15.2 mm)	u	0.6299212598425197	MM		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	CEILING(-15.2 mm)	u	-0.6299212598425197	MM		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	FLOOR(15.7 mm)	u	0.5905511811023623	MM		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	CEILING(15.7 mm,2 mm)	u	0.6299212598425197	MM		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	CEILING(15.7 mm,1 pt)	u	0.625	MM		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	FLOOR(15.7 mm,1 pt)	u	0.6111111111111112	MM		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	CEILING(15.7 mm,0)	u	0.0	MM		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	CEILING(15.7 mm,-1)	err				#NUM!
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	FLOOR(-15.7 mm,1)	err				#NUM!
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	CEILING(16 mm,1)	u	0.6299212598425197	MM		
+ceiling_and_floor_round_the_number_as_shown_in_its_unit_2	FLOOR(16 mm,1)	u	0.6299212598425197	MM		

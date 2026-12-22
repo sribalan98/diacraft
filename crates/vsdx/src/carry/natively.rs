@@ -1,3 +1,6 @@
+//! What a save wrote as real VSDX, and the carrier therefore leaves out (`write/foreign/objects.rs`): **the parts of the other format that went natively** as embeddings (their bytes are the embedding's, and ride nowhere else), by the allocation of the part, and **the shapes whose object frame went natively**, by the allocation of the shape, whose item then holds no `draw:object-ole` element: the model read from the file holds the embedding, and no markup that names an entry that is no longer there.
+
+/// What a save wrote as real VSDX, and the carrier therefore leaves out (`write/foreign/objects.rs`): **the parts of the other format that went natively** as embeddings (their bytes are the
 /// embedding's, and ride nowhere else), by the allocation of the part, and **the shapes whose object frame went natively**, by the allocation of the shape, whose item then holds no `draw:object-ole`
 /// element: the model read from the file holds the embedding, and no markup that names an entry that is no longer there. A part that a frame which did not go natively names too is not in the set.
 #[derive(Default)]
@@ -22,4 +25,3 @@ impl Natively {
             .collect()
     }
 }
-

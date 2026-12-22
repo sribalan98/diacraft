@@ -1,9 +1,20 @@
+//! The vectors one layer's placing uses, kept between layers.
+
+use super::{Skeleton, separation};
+use crate::place::place_row;
+
 /// The vectors one layer's placing uses, kept between layers.
 #[derive(Default)]
+pub(super) struct Row {
+    pub(super) want: Vec<f64>,
+    pub(super) weight: Vec<f64>,
+    pub(super) sep: Vec<f64>,
+    pub(super) out: Vec<f64>,
 }
 
 impl Row {
     /// The shapes `members` of one layer moved as near as the order and the spaces allow to the mean place of their neighbours in the layer above (`above`) or below.
+    pub(super) fn relax(&mut self, sk: &Skeleton, members: &[u32], above: bool, gap: f64, x: &mut [f64]) {
         self.want.clear();
         self.weight.clear();
         self.sep.clear();
@@ -37,4 +48,3 @@ impl Row {
         }
     }
 }
-

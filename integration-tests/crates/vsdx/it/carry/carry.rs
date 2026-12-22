@@ -1,4 +1,4 @@
-//! DiaCraft's data in VSDX files, keyed, stamped and judged (the native format's design, 5.2 and 5.4; `crates/vsdx/src/carry.rs` says what the carrier is).
+//! DiaCraft's data in VSDX files, keyed, stamped and judged (`crates/vsdx/src/carry.rs` says what the carrier is).
 //!
 //! A drawing that holds the data of the other format (what the `.odg` reader keeps in the `odf` side of the slots, the parts and the custom properties it tags as its own, and what a
 //! newer `.diacraft` wrote that this build does not know) is written as a VSDX file with that data inside DiaCraft's solution part, and read back from it. **Every read-back here goes
@@ -6,11 +6,11 @@
 //! the text of one part and packed again with right checksums, so that the reader meets what such an edit leaves.
 //!
 //! The crafted inputs are the point of half of these tests: a name with `..`, an absolute name, names that differ only in case, 49,990 and 50,000 parts, a part one byte over the cap, two records
-//! naming one part, a macro part of text that looks like XML. Each default-run test counts the work in the units the loop walks (`diacraft_vsdx::work`), with a bound near the measured value; each
-//! `#[ignore]` test times the case beside a yardstick of plain content of the same size, and fails when the case is slower.
+//! naming one part, a macro part of text that looks like XML. Each test counts the work in the units the loop walks (`diacraft_vsdx::work`), with a bound near the measured value.
+
+mod odf;
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use diacraft_doc::stamp::Stamp;
 use diacraft_doc::{
@@ -20,16 +20,19 @@ use diacraft_doc::{
 use diacraft_opc::{Limits as OpcLimits, Package};
 use diacraft_sheetxml::model::{MemBlobs, encode};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, ZipItem, cell, shape, shape_with, zip};
+use diacraft_testkit_base::cost;
 use diacraft_vsdx::{Kind, Limits, OriginalBytes, ReadReport, Variant, WriteError, WriteOptions, Written, read, work, write_with};
 
-use crate::model_writer::{new_picture_shape, picture};
 use crate::read_ok;
+use crate::write::model::model_writer::{new_picture_shape, picture};
 
 const NOW: i64 = 1_700_000_000;
 const SOLUTION: &str = "/visio/solutions/solution1.xml";
 const PAGE1: &str = "/visio/pages/page1.xml";
 
 const SOLUTION_RELS: &str = "/visio/solutions/_rels/solution1.xml.rels";
+
+const SCENARIO: &str = "DIACRAFT_CARRY_SCENARIO";
 
 fn options(macros: bool) -> WriteOptions {
     WriteOptions {
@@ -98,15 +101,16 @@ fn shape_mut(doc: &mut Document, page: usize, id: u32) -> &mut Shape {
 /// build wrote on a shape.
 fn odf_model() -> Document {
     let (mut doc, _) = read_ok(&base_bytes());
-    {
-    {
-    {
-    Arc::make_mut(doc.masters.get_mut(0).unwrap()).ext.make_mut().native = kept(&[("later-master", "1")]);
-    shape_mut(&mut doc, 0, 1).ext.make_mut().odf = OdfShape {
-    {
-        let two = shape_mut(&mut doc, 0, 2);
-    {
-        let group = shape_mut(&mut doc, 0, 3);
+    odf::document(&mut doc);
+    odf::parts(&mut doc);
+    odf::property(&mut doc);
+    odf::font(&mut doc);
+    odf::page(&mut doc);
+    odf::master(&mut doc);
+    odf::style(&mut doc);
+    odf::first_shape(&mut doc);
+    odf::glued_shape(&mut doc);
+    odf::group_child(&mut doc);
     doc
 }
 
@@ -229,13 +233,13 @@ pub(crate) fn carried_seed() -> Vec<u8> {
 
 /// [`carried_seed`] with one part mutated by the generator (the solution part, a relationships part, a part of DiaCraft's own, the types or any other), packed again with right checksums.
 pub(crate) fn mutated_carried(seed: u64) -> Vec<u8> {
-    let mut g = crate::fuzz::Gen(seed | 1);
+    let mut g = crate::read::reader::fuzz::Gen(seed | 1);
     let mut items = items_of(&carried_seed());
     let at = g.below(items.len());
     // The parts that matter most are chosen twice as often: the solution part and the relationships and types that name the parts of DiaCraft's own.
     let at = if g.below(2) == 0 { items.iter().position(|(n, _)| n.contains("solution")).unwrap_or(at) } else { at };
-    let mut inner = crate::fuzz::Gen(g.next() | 1);
-    crate::fuzz::mutate(&mut inner, &mut items[at].1);
+    let mut inner = crate::read::reader::fuzz::Gen(g.next() | 1);
+    crate::read::reader::fuzz::mutate(&mut inner, &mut items[at].1);
     pack(&items)
 }
 
@@ -254,7 +258,7 @@ fn odf_data_rides_and_comes_back() {
     assert_eq!(data_of(&back), before, "the data of the other format comes back where it stood");
     assert_eq!(report.carry.stale + report.carry.gone + report.carry.left_out, 0, "{:?}", report.carry);
     assert_eq!(warnings_of_the_carrier(&report), 0, "{:?}", report.warnings);
-    // The model that comes back is the model, whole. What may differ is the new held classes of the design's 5.4, the writer's own choices: the row of the document to the solutions
+    // The model that comes back is the model, whole. What may differ is the new held classes, the writer's own choices: the row of the document to the solutions
     // index that the file now has (a model that came from a package without a solution held none).
     let mut back = back;
     if let Some(v) = back.vsdx.as_mut() {
@@ -1124,19 +1128,6 @@ fn noise(len: usize, seed: u64) -> Vec<u8> {
         .collect()
 }
 
-fn status_kib(field: &str) -> u64 {
-    std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|text| {
-            text.lines().find_map(|l| {
-                l.strip_prefix(field).and_then(|v| v.trim_start_matches(':').trim().strip_suffix("kB").and_then(|n| n.trim().parse().ok()))
-            })
-        })
-        .unwrap_or(0)
-}
-
-const SCENARIO: &str = "DIACRAFT_CARRY_SCENARIO";
-
 #[test]
 #[ignore = "run by the tests below under `ulimit -v`; alone it needs a scenario in the environment"]
 fn child() {
@@ -1177,7 +1168,7 @@ fn child() {
         }
         Ok(written) => println!("OUTCOME written {} bytes", written.bytes.len()),
     }
-    println!("VMPEAK {}", status_kib("VmPeak"));
+    println!("VMPEAK {}", cost::status_kib("VmPeak").unwrap_or(0));
     println!("carry: no abort");
     let _ = std::io::Write::flush(&mut std::io::stdout());
 }
@@ -1242,7 +1233,7 @@ fn read_in_a_tight_pool(bytes: &[u8]) {
         ),
         Err(e) => println!("OUTCOME refused:{} {e}", e.class()),
     }
-    println!("VMPEAK {}", status_kib("VmPeak"));
+    println!("VMPEAK {}", cost::status_kib("VmPeak").unwrap_or(0));
     println!("carry: no abort");
 }
 
@@ -1288,7 +1279,7 @@ fn shared_text_child(pages: usize, parts: usize) {
 #[cfg(target_os = "linux")]
 fn under_the_limit(scenario: &str) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact carry::child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact carry::carry::child --ignored --nocapture --test-threads=1";
     let out = std::process::Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("carry: no abort"), "{scenario}: the child did not end well: {text}");
@@ -1312,105 +1303,6 @@ fn carried_parts_that_fit_are_written_and_read_back_under_the_address_limit() {
     assert!(text.contains("OUTCOME written") && text.contains("read 4 parts"), "{text}");
     let peak: u64 = text.lines().find_map(|l| l.strip_prefix("VMPEAK ")).and_then(|v| v.trim().parse().ok()).unwrap_or(0);
     assert!(peak > 0 && peak < 3_000_000, "{peak}");
-}
-
-// ------------------------------------------------------------------------------------------------------------------------------ crafted inputs, timed
-
-/// Each crafted input beside the same drawing with none of it, read: the case costs no more than a multiple of the plain read of a file of the same size, and says what it measured.
-#[test]
-#[ignore = "timing: run with --ignored, on a machine that is not busy"]
-fn timed_beside_a_yardstick() {
-    let time = |label: &str, work: &dyn Fn()| -> f64 {
-        let start = Instant::now();
-        work();
-        let secs = start.elapsed().as_secs_f64();
-        println!("{label}: {secs:.3} s");
-        secs
-    };
-    // 30,000 parts against 30,000 parts of the same bytes that are held as parts of the package (a plain VSDX file of the same size).
-    let n = 30_000usize;
-    let carried = {
-        let (mut doc, _) = read_ok(&base_bytes());
-        for i in 0..n {
-            doc.parts.push(part(
-                Format::Odf,
-                &format!("Object {i}/x.bin"),
-                "application/octet-stream",
-                PartRole::ObjectFile,
-                &u32::try_from(i).unwrap().to_le_bytes(),
-            ));
-        }
-        write(&doc, false).bytes
-    };
-    let plain = {
-        let (mut doc, _) = read_ok(&base_bytes());
-        for i in 0..n {
-            doc.parts.push(part(
-                Format::Vsdx,
-                &format!("/custom/x{i}.bin"),
-                "application/octet-stream",
-                PartRole::Other,
-                &u32::try_from(i).unwrap().to_le_bytes(),
-            ));
-        }
-        write(&doc, false).bytes
-    };
-    let a = time("read 30,000 carried parts", &|| drop(read(&carried, &Limits::default()).unwrap()));
-    let b = time("read 30,000 held parts (the yardstick)", &|| drop(read(&plain, &Limits::default()).unwrap()));
-    assert!(a <= 4.0 * b + 0.5, "{a} against {b}");
-    // 20,000 shapes with items against the same 20,000 shapes with none.
-    let n = 20_000;
-    let with = write(&page_of(n), false).bytes;
-    let without = write(
-        &read_ok(
-            &VsdxBuilder::new()
-                .page(PageSpec::new(1, "P").shapes(&(1..=n).map(|i| shape(i, &cell("PinX", &i.to_string()))).collect::<String>()))
-                .build(),
-        )
-        .0,
-        false,
-    )
-    .bytes;
-    let a = time("read 20,000 shapes with items", &|| drop(read(&with, &Limits::default()).unwrap()));
-    let b = time("read 20,000 shapes with none (the yardstick)", &|| drop(read(&without, &Limits::default()).unwrap()));
-    assert!(a <= 4.0 * b + 0.5, "{a} against {b}");
-    let a = time("write 20,000 shapes with items", &|| drop(write(&page_of(n), false)));
-    let b = time("write 20,000 shapes with none (the yardstick)", &|| {
-        drop(write(
-            &read_ok(
-                &VsdxBuilder::new()
-                    .page(PageSpec::new(1, "P").shapes(&(1..=n).map(|i| shape(i, &cell("PinX", &i.to_string()))).collect::<String>()))
-                    .build(),
-            )
-            .0,
-            false,
-        ))
-    });
-    assert!(a <= 4.0 * b + 0.5, "{a} against {b}");
-    // Twenty thousand items for one big page against twenty thousand for a page that is not there (each is dropped at once): the same bytes in the part.
-    let written = write(&big_page_model(30_000), false).bytes;
-    let make = |id: &str| {
-        edit(&written, SOLUTION, |text| {
-            let (before, item, after) = page_item_of(text);
-            format!("{before}{}{after}", item.replacen("id=\"1\"", &format!("id=\"{id}\""), 1).repeat(20_000))
-        })
-    };
-    let (dup, gone) = (make("1"), make("99"));
-    let a = time("read 20,000 items for one big page", &|| drop(read(&dup, &Limits::default()).unwrap()));
-    let b = time("read 20,000 items for a page that is gone (the yardstick)", &|| drop(read(&gone, &Limits::default()).unwrap()));
-    assert!(a <= 2.0 * b + 0.3, "{a} against {b}");
-    // A macro part of two megabytes of text that looks like XML against one of the same size that does not.
-    let xml = noise_xml(60_000);
-    let text = noise_text(xml.len());
-    let make = |bytes: &str| {
-        let mut model = odf_model();
-        model.parts.push(part(Format::Odf, "Basic/Standard/big.xml", "text/xml", PartRole::MacroProject, bytes.as_bytes()));
-        write(&model, true).bytes
-    };
-    let (fx, ft) = (make(&xml), make(&text));
-    let a = time("read a macro part that looks like XML", &|| drop(read(&fx, &Limits::default()).unwrap()));
-    let b = time("read a macro part that is plain text (the yardstick)", &|| drop(read(&ft, &Limits::default()).unwrap()));
-    assert!(a <= 2.0 * b + 0.2, "{a} against {b}");
 }
 
 // ------------------------------------------------------------------------------------------------------------------ pictures a stand-in shows

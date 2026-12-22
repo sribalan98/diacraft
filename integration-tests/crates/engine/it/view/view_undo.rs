@@ -1,5 +1,4 @@
-//! Which extends the owner's of 2026-11-22, "Unsaved, not undo": the settings of View > Visual Aids that are the document's follow the
-//! rule the window settings follow (`window_settings.rs`).
+//! The settings of View > Visual Aids that are the document's follow the rule the window settings follow (`window_settings.rs`): unsaved, not undo.
 //!
 //! 1. `autoconnect.set` and `snap.set` (the switches, the options of the words of `DocumentSettings`, Dynamic Grid and the snap strengths) make **no undo step** and make the
 //!    drawing **unsaved**. A value the drawing holds already changes nothing.
@@ -13,8 +12,8 @@
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, PINNED, vsdx_drawing};
-use crate::odg_build::{Drawing, rect};
+use crate::support::native_common::{Dir, PINNED, vsdx_drawing};
+use crate::support::odg_build::{Drawing, rect};
 use crate::{check_session, run};
 
 /// The settings under test: a command, what turns one thing, and what turns it back.
@@ -88,8 +87,9 @@ fn cases() -> Vec<Case> {
     ]
 }
 
-/// Item 1 of the brief: each toggle makes no undo step and marks the drawing unsaved; a value the drawing holds already is no edit. `autoconnect.set` moves no revision (the page and
-/// its reads are not made of it), and `snap.set` moves the revision once (a Snap & Glue option decides which targets the snap reads, so the reads kept for the old one are not found).
+/// Each toggle makes no undo step and marks the drawing unsaved; a value the drawing holds already is no edit. `autoconnect.set` moves no revision
+/// (the page and its reads are not made of it), and `snap.set` moves the revision once (a Snap & Glue option decides which targets the snap reads, so
+/// the reads kept for the old one are not found).
 #[test]
 fn a_toggle_makes_no_undo_step_and_marks_the_drawing_unsaved() {
     for case in cases() {
@@ -125,7 +125,7 @@ fn a_toggle_makes_no_undo_step_and_marks_the_drawing_unsaved() {
     }
 }
 
-/// Item 1: a value the drawing shows already is no edit at all, for each command: no document change, no step, not unsaved.
+/// A value the drawing shows already is no edit at all, for each command: no document change, no step, not unsaved.
 #[test]
 fn a_value_held_already_is_no_edit() {
     let mut s = new_drawing();
@@ -136,8 +136,9 @@ fn a_value_held_already_is_no_edit() {
     assert_eq!((s.revision(), undo_steps(&s), s.is_dirty()), (revision, 0, false));
 }
 
-/// Item 2: Ctrl+Z after a toggle and a move undoes only the move; at the start of the history the setting is as it was turned; redo brings the shape back and leaves the setting;
-/// a setting turned between an undo and its redo keeps the redo and is not taken back by it. For each setting, in a new drawing and in one from a file that held none of them.
+/// Ctrl+Z after a toggle and a move undoes only the move; at the start of the history the setting is as it was turned; redo brings the shape back and
+/// leaves the setting; a setting turned between an undo and its redo keeps the redo and is not taken back by it. For each setting, in a new drawing
+/// and in one from a file that held none of them.
 #[test]
 fn undo_after_a_toggle_and_a_move_undoes_only_the_move() {
     let dir = Dir::new();
@@ -284,8 +285,8 @@ fn guides_page_cells_and_shape_edits_stay_undo_steps() {
     assert!(s.is_dirty());
 }
 
-/// Item 3: a toggle, a save and a reopen keeps the value: `.diacraft`, VSDX written from the model, and VSDX and `.odg` saved into their own files. Also with an edit and its undo
-/// between the toggle and the save (the undo goes back to a document made before the toggle). A second save is no edit.
+/// A toggle, a save and a reopen keeps the value: `.diacraft`, VSDX written from the model, and VSDX and `.odg` saved into their own files. Also with
+/// an edit and its undo between the toggle and the save (the undo goes back to a document made before the toggle). A second save is no edit.
 #[test]
 fn a_toggle_then_a_save_and_a_reopen_keeps_the_value_in_every_format() {
     for case in cases() {
@@ -342,8 +343,8 @@ fn a_toggle_then_a_save_and_a_reopen_keeps_the_value_in_every_format() {
     }
 }
 
-/// Item 3: the data goes out of a file when the setting is back where a drawing that held none has it: a drawing whose AutoConnect box is on holds nothing of it, and a drawing
-/// whose Snap & Glue options are all the defaults holds no `snap` child of DiaCraft's data.
+/// The data goes out of a file when the setting is back where a drawing that held none has it: a drawing whose AutoConnect box is on holds nothing of
+/// it, and a drawing whose Snap & Glue options are all the defaults holds no `snap` child of DiaCraft's data.
 #[test]
 fn a_setting_turned_back_takes_its_data_out_and_stays_unsaved_until_a_save() {
     let mut s = new_drawing();

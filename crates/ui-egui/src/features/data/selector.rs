@@ -2,7 +2,13 @@
 //! and rows to keep and the key that tells the rows apart. **Finish** sends one `data.import` with what was chosen and brings up the External Data window.
 //!
 //! The dialog reads a file only through `data.preview`, so what it shows is what an import would make. Select Columns, Select Rows and Select Custom Range are boxes over the page: they
-//! change the choices only at their OK. The grid of a custom range is the sheet as `data.preview` reads it, read only (owner's ruling: DiaCraft has no spreadsheet to drag in).
+//! change the choices only at their OK. The grid of a custom range is the sheet as `data.preview` reads it, read only (no spreadsheet to drag in).
+
+mod boxed;
+mod page;
+
+use boxed::Boxed;
+use page::Page;
 
 use std::collections::BTreeSet;
 
@@ -12,9 +18,9 @@ use egui::{
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::data_file::{self, FileKind, PathBox, Preview, Seen, Wanted};
+use crate::features::data::file::{self as data_file, FileKind, PathBox, Preview, Seen, Wanted};
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The rows Select Rows lists: as many as a data set can hold.
 const ALL_ROWS: usize = 16_384;
@@ -30,7 +36,7 @@ const ROW_H: f32 = 22.0;
 const SHOWN_CHARS: usize = 40;
 
 /// The sources of the first page, in the reference's order with the text file after the workbook: the word the controls are named by, the label, and the kind of file DiaCraft reads for it. The
-/// sources DiaCraft does not read are greyed (the owner's rulings).
+/// sources DiaCraft does not read are greyed.
 const SOURCES: [(&str, &str, Option<FileKind>); 7] = [
     ("excel", "Excel workbook", Some(FileKind::Workbook)),
     ("csv", "Text file (CSV)", Some(FileKind::Text)),
@@ -44,18 +50,6 @@ const SOURCES: [(&str, &str, Option<FileKind>); 7] = [
 /// The tip of a source that is greyed.
 const NOT_READ: &str = "Not available in DiaCraft";
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Page {
-    Source,
-    File,
-    Table,
-    Choose,
-    Key,
-}
-
-impl Page {
-    fn word(self) -> &'static str {
-    fn back(self) -> Option<Page> {
 /// The radio buttons of the delimiter: its value, the word its control is named by and its label.
 const DELIMITERS: [(Delimiter, &str, &str); 4] = [
     (Delimiter::Comma, "comma", "Comma"),
@@ -66,7 +60,6 @@ const DELIMITERS: [(Delimiter, &str, &str); 4] = [
 
 /// The encodings a text file is read in: what `data.import` takes and what the list says.
 const ENCODINGS: [(&str, &str); 3] = [("utf-8", "UTF-8"), ("utf-16", "UTF-16"), ("windows-1252", "Windows-1252")];
-
 
 /// The delimiter chosen on a text file's page; `Told` while the one the file was read with stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -109,10 +102,6 @@ enum KeyPick {
     Columns(BTreeSet<usize>),
 }
 
-/// A box over a page: it changes the choices only at its OK.
-enum Boxed {
-    fn word(&self) -> &'static str {
-    fn title(&self) -> &'static str {
 /// The box of a custom range.
 struct RangeBox {
     /// The range field.
@@ -172,6 +161,8 @@ struct View<'a> {
     recent: &'a [String],
     /// The height a list of the dialog may take.
     list_h: f32,
+}
+
 impl Selector {
     fn new() -> Selector {
         Selector {
@@ -198,7 +189,6 @@ impl Selector {
         let kind = FileKind::of_path(&file.path);
         Selector { page: Page::File, kind, file, ..Selector::new() }
     }
-
 
     fn path(&self) -> &str {
         self.file.path.trim()
@@ -651,7 +641,7 @@ impl Selector {
         if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
             acts.push(if in_box { Act::BoxCancel } else { Act::Cancel });
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        if crate::window::widgets::take_default_enter(ctx) {
             if in_box {
                 acts.push(Act::BoxOk);
             } else if self.next_enabled() {
@@ -694,7 +684,7 @@ impl Selector {
     fn buttons(&self, ui: &mut Ui, seen: &mut Seen, acts: &mut Vec<Act>) {
         ui.horizontal_wrapped(|ui| {
             // The dialog's help button and F1 open the topic's section on the dialog.
-            crate::widgets::dialog_help(ui, "data_selector", None);
+            crate::window::widgets::dialog_help(ui, "data_selector", None);
             if self.boxed.is_some() {
                 if button(ui, seen, "OK", "data.box.ok", true) {
                     acts.push(Act::BoxOk);
@@ -833,7 +823,7 @@ impl Selector {
                 shown == Delimiter::Other,
                 TextEdit::singleline(&mut self.options.other).desired_width(24.0).char_limit(1).font(theme::font(size::LABEL)),
             );
-            crate::widgets::name_button(&typed, shown == Delimiter::Other, "Other delimiter");
+            crate::window::widgets::name_button(&typed, shown == Delimiter::Other, "Other delimiter");
             seen.push(("data.selector.otherDelimiter".to_owned(), typed.rect, shown == Delimiter::Other));
             if typed.changed() {
                 acts.push(Act::OtherTyped);
@@ -989,7 +979,7 @@ impl DiacraftApp {
             ui.set_width(width);
             selector.draw(ui, &View { t: &t, recent: &recent, list_h }, &mut seen, &mut acts);
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         seen.push(("data.selector.dialog".to_owned(), modal.response.rect, true));
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
@@ -1002,8 +992,6 @@ impl DiacraftApp {
         }
         self.ui.data.selector = Some(selector);
     }
-}
-
 }
 
 /// A line over a page's controls.
@@ -1119,7 +1107,7 @@ fn range_box(ui: &mut Ui, view: &View<'_>, range: &mut RangeBox, seen: &mut Seen
                 .font(theme::font(size::LABEL))
                 .char_limit(512),
         );
-        crate::widgets::name_button(&field, true, "Range");
+        crate::window::widgets::name_button(&field, true, "Range");
         seen.push(("data.range.field".to_owned(), field.rect, true));
     });
     ui.add_space(4.0);
@@ -1263,9 +1251,13 @@ pub(crate) fn said_of_import(answer: &Value, path: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/selector/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../../kani-tests/crates/ui-egui/src/features/data/selector/kani_proofs.rs"]
+mod kani_proofs;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/selector/seams.rs"]
+mod seams;

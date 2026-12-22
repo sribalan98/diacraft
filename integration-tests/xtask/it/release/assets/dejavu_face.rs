@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use xtask::assets::{attributed, is_asset};
+use xtask::release::assets::{attributed, is_asset};
 use xtask::sha256;
 
 /// The two faces, from `ttf/` of `dejavu-fonts-ttf-2.37.tar.bz2` (SHA-256 `fa9ca4d13871dd122f61258a80d01751d603b4d3ee14095d65453b4e846e17d7`).

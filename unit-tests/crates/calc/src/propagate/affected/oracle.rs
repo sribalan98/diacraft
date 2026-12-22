@@ -1,52 +1,10 @@
-//! **The oracle: the walk of the whole page that every edit made before a change, kept as it was** (only this note, the visibility of a few items and
-//! the doc comments that say what `index.rs` now does are changed; and gave it the rule of `affected.rs` for a reference that finds no sheet, which
-//! the index keeps the `ID` of, and `changes_between`'s shape-by-shape comparison of a list that repeats an `ID`, which this walk shares; and gave it the rule that a
-//! reference which is only the argument of `GETREF` or `GETVAL` is no reader, `facts.links()`, which the index takes too). It lists the readers of other sheets by asking every formula of the page for each
-//! edit, which the index kept from one edit to the next replaced. The tests of `affected/tests.rs` hold the index to this walk: the same cells handed
-//! out, in the same order, over generated pages and edits, and the same document after a commit.
+//! **The oracle**: a walk of the whole page for every edit, which finds the readers of other sheets by asking every formula of the page, where the
+//! reader index (`index.rs`) keeps them from one edit to the next. The tests of `affected/tests.rs` hold the index to this walk: the same cells
+//! handed out, in the same order, over generated pages and edits, and the same document after a commit.
 //!
-//! Which cells an edit can have changed: the cells it wrote and every cell that reads one of them, again and again until nothing more does
-//! **A cell passes the change on only if it changed** (of the M3 review): the cells that read a cell the edit
-//! wrote are worked out, and the cells that read one of those only if working it out planned a write ([`Affected::changed`]).
-//!
-//! **Why.** A command that moves a shape used to work out every formula on the page and write the result of each that differed from the saved
-//! `V`. On a file from another application that rewrites cells nobody touched wherever this evaluator and the other application disagree, and the
-//! writer then saves them. Now a command works out the cells it changed, and the cells that read them, and no others
-//! ([`crate::commit_changed`]); a cell not on that list keeps its saved value, byte for byte. A cell worked out that comes out as it was (a
-//! result that agrees with the saved value) or that this evaluator cannot work out passes nothing on: the cells that read only it are not on the
-//! list, since nothing they read changed, though this evaluator might give them another result than the file's (a width a rounding away from the
-//! one the file saved, from the two ends that did not move).
-//!
-//! **When the walk is by the whole page instead.** `changes_between` cannot compare a page in which two shapes of one list hold one `ID`, and
-//! reports [`Changes::whole_page`]: every formula of the page is worked out, which writes more, and does so without a word. The
-//! editing commands name the `ID` of a shape they make above every one on the page, so only a file with duplicates is met by it.
-//!
-//! **What reads what.** A cell reads another when
-//!
-//! * its formula names it: unqualified (`Width`, `Geometry1.X2`: a cell of the cell's own sheet), or qualified (`Sheet.12!PinX`, `ThePage!User.Row`),
-//!   found as the evaluator finds it ([`Evaluator::locate`]), so a name in a formula found on a master is read for the instance
-//!   A row is told by its key; where a section's rows may be keyed by name or by place the key is dropped, and a name
-//!   that reaches any row of that section reads every row of it: more cells are worked out than needed and none fewer (the references that are the argument of
-//!   `GETREF` or `GETVAL` are no reads, as `affected.rs` says: this walk takes [`crate::facts::Facts::links`] too);
-//! * its formula calls a function that carries a point or an angle from one frame to another (`PAR`, `LOC`, `LOCTOLOC`, `LOCTOPAR`,
-//!   `ANGLETOLOC`, `ANGLETOPAR`), which reads the pose cells (`PinX`, `PinY`, `LocPinX`, `LocPinY`, `Angle`, `FlipX`, `FlipY`) of its own shape and
-//!   its groups, and of every shape its references name and their groups. This is how a connector glued by `PAR(PNT(Sheet.4!Connections.X1, ...))`
-//!   follows the shape it is glued to;
-//! * a `Connect` row says its end is glued to a shape: the end's cells read the pose of that shape, whatever their formulas are;
-//! * it inherits a formula that reads the cell: an instance's `Inh` cell, or a cell it does not hold at all and gets from its master, with the
-//!   master's references read on the instance.
-//!
-//! **What is always worked out.** A cell that reads what its text does not name: a reference with a call before it (`LISTSHEETREF()!Width`),
-//! or a function that reads the members of a list, a container or a callout, or a string as a formula ([`crate::facts::Facts::dynamic`]), is
-//! worked out after every edit that changed anything, and so is a cell with a reference that finds no sheet after an edit that took a shape out
-//! (it may have named it). **A section written whole** (`Changes::sections`: a route replaces the rows of a connector's `Geometry` section) wakes the readers of any cell of it,
-//! which a reference to a `Geometry` cell is listed under (`some_of`), as `affected.rs` says. **What is not followed.** What `THEMEVAL`, `TEXTWIDTH` and the like read of the sheet's theme cells and text: the
-//! editing commands change none of those, and a caller whose edit does sets [`Changes::whole_page`].
-//!
-//! **What it costs.** The references of a formula are found once for each formula (they are kept under the formula's address, `facts.rs`); the
-//! cells of a sheet that read one of its own cells are found when a change first reaches the sheet, once for a sheet and once for a master shape,
-//! whatever the number of its instances; and the references to other sheets, the frame functions and the `Connect` rows are listed once for the
-//! page. Each step is charged to the budget.
+//! It shares `affected.rs`'s rule for a reference that finds no sheet, `changes_between`'s shape-by-shape comparison of a list that repeats an `ID`,
+//! and the rule that a reference which is only the argument of `GETREF` or `GETVAL` is no reader (`facts.links()`). What reads what, what is always
+//! worked out, what is not followed and what the walk costs are `docs/recalculation.md`'s ("Only what an edit reached", "What reads what").
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::rc::Rc;
@@ -54,11 +12,11 @@ use std::sync::Arc;
 
 use diacraft_doc::{CellAddr, CellName, Document, Formula, FormulaSlot, Keying, Owner, Rebind, RowKey, SectionKey, ShapeRef, SheetRef, keying};
 
-use crate::changes::{Changes, each_cell, end_cells};
+use crate::eval::references::refs::address_of;
 use crate::eval::{Env, Evaluator};
 use crate::facts::{PATH_FUNCTIONS, TEXT_MEASURES, TextRead, reach};
+use crate::propagate::changes::{Changes, each_cell, end_cells};
 use crate::recalc::walk_page;
-use crate::refs::address_of;
 use crate::row_numbers::numbered_form;
 use crate::rules::KEY_BYTES;
 
@@ -91,9 +49,9 @@ pub(super) struct Graph {
     master_cross: HashMap<SheetRef, Rc<Formulas>>,
 }
 
-/// The cells to work out for an edit, found as they are worked out (of the M3 review). The edit's own cells ([`Changes`]) and the cells
+/// The cells to work out for an edit, found as they are worked out. The edit's own cells ([`Changes`]) and the cells
 /// that are always worked out are there from the start; **the readers of a cell are noted when the cell changed**: for a cell the edit wrote, or
-/// that is new, at once; for any other, when working it out ([`crate::commit_changed`]) planned a write ([`Affected::changed`]). A reader that comes
+/// that is new, at once; for any other, when working it out ([`crate::propagate::commit_changed`]) planned a write ([`Affected::changed`]). A reader that comes
 /// out as it was ends the chain, and so does a cell this evaluator cannot work out (a function it does not know): what reads those keeps the
 /// value the file saved, whatever this evaluator would give for it. A connector end glued by a function that `calc` cannot work out, and
 /// so left as it was, does not pass a move on to the width and the pin that read it, which would come out a rounding away from the file's own.
@@ -197,6 +155,9 @@ impl Graph {
         let list = Rc::new(list);
         self.master_cross.insert(sheet, Rc::clone(&list));
         list
+    }
+}
+
 impl Affected {
     /// The cells to start from for `changes` on page `page`: the cells changed, the cells of a shape that is new, the cells that read a shape
     /// that was taken out, and the cells that are always worked out.
@@ -356,7 +317,7 @@ fn place_of(addr: &CellAddr) -> KeyCell {
     // A row named in another letter case is the same row, so a reader of `User.tally9` reads the cell of `Tally9`.
     let row = match &addr.row {
         _ if either => None,
-        Some(RowKey::Name(name)) if name.chars().any(char::is_uppercase) => Some(RowKey::Name(crate::row_names::fold(name).into())),
+        Some(RowKey::Name(name)) if name.chars().any(char::is_uppercase) => Some(RowKey::Name(crate::eval::references::row_names::fold(name).into())),
         other => other.clone(),
     };
     (addr.section.clone(), row, addr.cell.clone())
@@ -483,7 +444,7 @@ fn classify(ev: &mut Evaluator<'_, '_>, graph: &mut Graph, sheet: &SheetRef, add
                     frames.push(target);
                 }
             }
-            Err(_) => graph.dangling.push((reader.clone(), super::plain_sheet_id(r, env))),
+            Err(_) => graph.dangling.push((reader.clone(), crate::propagate::affected::plain_sheet_id(r, env))),
         }
     }
     // A text measure reads the formats, tab stops and margins of the sheet that holds the text, and the scale of the page or master it is on.
@@ -518,8 +479,6 @@ fn classify(ev: &mut Evaluator<'_, '_>, graph: &mut Graph, sheet: &SheetRef, add
             }
             graph.cross.entry(key).or_default().push(reader.clone());
         }
-    }
-}
     }
 }
 

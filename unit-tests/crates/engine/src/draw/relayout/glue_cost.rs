@@ -11,7 +11,7 @@ use super::{Request, Routing, relayout};
 use crate::draw::connectors::{Reglue, reglue_all};
 use crate::draw::page_mut;
 
-fn cells(shape: &mut Shape, list: &[(&str, &str)]) {
+pub(super) fn cells(shape: &mut Shape, list: &[(&str, &str)]) {
     let mut sheet = diacraft_doc::Sheet::default();
     for (name, value) in list {
         sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_text(value)).with_unit("IN"));
@@ -43,7 +43,7 @@ fn boxed(id: u32, x: f64, y: f64, points: u32) -> Shape {
     shape
 }
 
-fn line(id: u32) -> Shape {
+pub(super) fn line(id: u32) -> Shape {
     let mut line = Shape::new(id);
     cells(&mut line, &[("BeginX", "0"), ("BeginY", "0"), ("EndX", "2"), ("EndY", "0"), ("PinX", "1"), ("PinY", "0")]);
     line
@@ -63,7 +63,7 @@ fn glue(id: u32, (from, a): (u32, u32), (to, b): (u32, u32)) -> [Connect; 2] {
     [row("BeginX", 9, from, a), row("EndX", 12, to, b)]
 }
 
-fn doc_of(shapes: Vec<Shape>, rows: Vec<Connect>) -> Document {
+pub(super) fn doc_of(shapes: Vec<Shape>, rows: Vec<Connect>) -> Document {
     let mut doc = Document::new_blank();
     let page = page_mut(&mut doc, 1).unwrap();
     page.shapes = ShapeList::from_vec(shapes.into_iter().map(Arc::new).collect());
@@ -71,7 +71,7 @@ fn doc_of(shapes: Vec<Shape>, rows: Vec<Connect>) -> Document {
     doc
 }
 
-fn request() -> Request {
+pub(super) fn request() -> Request {
     Request {
         style: Style::Flowchart(Direction::TopToBottom),
         avenue: (0.5, 0.5),
@@ -135,6 +135,7 @@ fn a_relayout_of_ten_thousand_connectors_on_a_hub_costs_a_few_reads_of_its_point
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test's shapes number about 6,000, below u32")]
 fn the_held_points_are_kept_by_connector_so_that_ten_thousand_connectors_over_a_thousand_shapes_cost_a_few_passes() {
     // 1,000 shapes of four points, 5,000 connectors between neighbours: every shape's points are read once for the call (4,000 rows), and the passes over the held points are not one for
     // each connector (counted by the rows merged here, and by the call finishing: a list of every shape's points walked for each connector is 5,000 times 1,000).

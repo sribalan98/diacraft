@@ -1,64 +1,64 @@
-//! **The store of built-in masters** (point 4, of the stencils-on-demand design): the one seam through which the engine gets a built-in
-//! master that it puts in a drawing. [`super::ensure_master`] reads it here, and so every caller of a built master does: a drop, a connector, Change Shape, AutoConnect, the pattern masters of
-//! `shape.format`, the drop preview and the masters a template or a feature adds for itself. So does the question whether a drop makes a group ([`super::drops_as_group`]).
+//! The store of built-in masters: the one seam through which the engine gets a built-in master it puts in a drawing (`docs/architecture.md`, "The
+//! store"; `docs/commands/stencils.md`, "Stencils that come with DiaCraft").
 //!
-//! **Providers** ([`Provider`]):
-//! * [`Provider::Tables`] builds the master from the tables. The basic set is built that way in every program. Only a build with the feature `stencil-tables` holds the tables of the other
-//!   stencils (tests, and the generator that writes the files).
-//! * [`Provider::Files`] reads the pre-built `.diacraft-stencil` files of a folder, synchronously, the first time a master of a stencil is needed, and keeps the stencil for the
-//!   provider's life, so that sessions share it. **It keeps the file's bytes and its document part, and reads a master's part when that master is asked for** (
-//!   [`diacraft_native::LazyPackage`]), the last used kept. What it keeps is charged to the memory budget. It is what a shipped desktop, command line and MCP server use.
-//! * [`Provider::Fetched`] is fed by the page: the browser. A master of a stencil whose file has not come answers [`Why::NotLoaded`] and changes nothing, and the store notes the
-//!   request ([`take_wanted`]); the page fetches the file and hands it over ([`supply`], or [`fail`] with the words of what went wrong), and the window runs the command again.
-//! * [`Provider::Missing`] reads no file and is never asked for: a program that has no way to have a stencil's file (a test's).
-//!
-//! **Which one** ([`current`]): the one [`with_provider`] runs with, else the process's own, chosen once. A build with the tables uses them unless [`DIR_VARIABLE`] names a folder; a build
-//! without them reads the first folder of [`candidates`] that exists, and a browser build is [`Provider::Fetched`].
-//!
-//! **What is not read from a file:** the basic set ([`BASIC_SET`]) and the hidden line ends, which stay built in as tables (the owner's ruling on the basic set), and any master that the stencil
-//! index holds in no stencil (a test's synthetic one). What a listing says needs no master and reads no file.
-//!
-//! **A file is read as a file from anywhere**: its size and then its SHA-256 must be the index's before a byte is parsed, the reader's own limits and the memory budget hold it, and
-//! each part as it is inflated; only the parts the index names are read, each only with the identity it should have and naming no master the index does not list. A failure is words
-//! ([`Unavailable`]), never a panic, and is not kept: the next ask tries once more.
+//! [`super::ensure_master`] reads it, and so does every caller of a built master (a drop, a connector, Change Shape, AutoConnect, the pattern masters
+//! of `shape.format`, the drop preview, the masters a template or a feature adds) and `super::drops_as_group`. The [`Provider`] is the one
+//! [`with_provider`] runs with, else the process's own ([`current`]): the tables, the files of the first of [`candidates`] that exists, or the
+//! browser's ([`Provider::Fetched`]). The basic set ([`BASIC_SET`]) and the hidden line ends stay built in as tables. A file is held to the index's
+//! size and SHA-256 before a byte is parsed, then read as a file from anywhere, only the parts the index names, each with the identity it should have
+//! and naming no master the index does not list; a failure is words ([`Unavailable`]), never a panic, and is not kept, so the next ask tries again.
 
-#[cfg(test)]
-mod tests;
 pub mod bundled_rows;
 #[cfg(feature = "stencil-tables")]
+pub mod files;
+
+pub(super) mod bring;
+pub(super) mod cloud_import;
+pub(crate) mod document_stencil;
+pub(crate) mod editable;
+pub(super) mod files_part;
+pub(super) mod icon;
+pub(super) mod instance;
+pub(crate) mod link_frame;
+pub(super) mod loaded;
+pub(crate) mod master_add;
+pub(super) mod opened;
+#[cfg(feature = "stencil-tables")]
+pub(super) mod own_frames;
+pub(super) mod provider;
+pub(super) mod slots;
+pub(super) mod unavailable;
+
+pub use files_part::Files;
+pub use provider::{DIR_VARIABLE, Provider, candidates};
+pub use unavailable::Unavailable;
 
 use std::borrow::Cow;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::ffi::OsStr;
-use std::fmt;
-use std::path::{Path, PathBuf};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError};
 
-use diacraft_doc::{DocError, Master, Shape};
+use diacraft_doc::{DocError, Master};
 use diacraft_native::{LazyPackage, NativeError};
 use diacraft_sheetxml::model::held_bytes_of;
 use sha2::{Digest as _, Sha256};
 
-use super::{MAX_OPEN_ITEMS, MAX_OPEN_XML_BYTES, MasterSpec, Units, build_master_in, bundled_rows, catalogue, index, master_shape};
-use crate::file::OwnFileError;
+use super::{MAX_OPEN_ITEMS, MAX_OPEN_XML_BYTES, MasterSpec, Units, build_master_in, catalogue, index, master_shape};
 use crate::memory::Hold;
+use loaded::Loaded;
+use slots::Slots;
 
-/// The stencils that stay built in, as tables (the owner's ruling of 2026-12-07 on the basic set): Basic Shapes and Basic Flowchart Shapes. The hidden line ends
+/// The stencils that stay built in, as tables: Basic Shapes and Basic Flowchart Shapes. The hidden line ends
 /// the program draws with are in no stencil, and stay built in too.
 pub const BASIC_SET: [&str; 2] = [super::STENCIL_ID, super::FLOWCHART_ID];
 
 /// The largest stencil file read: the largest of today's catalogue is under 1 MiB.
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
-pub fn find_folder(variable: Option<&OsStr>, program: Option<&Path>) -> PathBuf {
 thread_local! {
     /// The provider this thread chose while [`with_provider`] runs.
     static CHOSEN: RefCell<Option<Provider>> = const { RefCell::new(None) };
-}
-
 }
 
 /// The master the index holds in a stencil's file and what has to be done to have it.
@@ -73,7 +73,6 @@ enum Held<'a> {
     Not(&'static InFile),
 }
 
-    fn held(&self, spec: &MasterSpec) -> Held<'_> {
 /// Why a built-in master could not be had.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Why {
@@ -114,6 +113,9 @@ pub enum MasterError {
 struct InFile {
     stencil: &'static index::Stencil,
     master: &'static index::Master,
+}
+
+// ---- the files a page fetches -----------------------------------------------------------------------------------------------------------------------------------------------
 
 /// The stencil files a page fetched and handed over, and which it has been asked for: what [`Provider::Fetched`] has. One slot for each stencil of the index outside the basic set.
 ///
@@ -123,14 +125,6 @@ struct InFile {
 #[derive(Debug, Default)]
 pub struct Fetched {
     inner: Mutex<Slots>,
-}
-
-/// The slots of [`Fetched`], and the order the stencils were asked for in.
-#[derive(Debug, Default)]
-struct Slots {
-    slots: HashMap<&'static str, Slot>,
-    /// The stencils whose slot is [`Slot::Wanted`], in the order they were asked for.
-    queue: VecDeque<&'static str>,
 }
 
 /// Where one stencil's file stands.
@@ -155,7 +149,6 @@ struct Kept {
     _hold: Hold,
 }
 
-    fn want(&mut self, id: &'static str) {
 /// Where a stencil's file stands, as the window reads it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LoadState {
@@ -288,8 +281,6 @@ pub fn current() -> Provider {
     CHOSEN.try_with(|chosen| chosen.borrow().clone()).ok().flatten().unwrap_or_default()
 }
 
-}
-
 /// The masters the files hold, by id: those of every stencil of the index outside the basic set (a bundled stencil's masters are not in the index). Made once.
 fn in_files() -> &'static HashMap<&'static str, InFile> {
     static IN_FILES: LazyLock<HashMap<&'static str, InFile>> = LazyLock::new(|| {
@@ -303,22 +294,6 @@ fn in_files() -> &'static HashMap<&'static str, InFile> {
     &IN_FILES
 }
 
-    dir: PathBuf,
-    /// The stencils read, by id.
-    loaded: Mutex<HashMap<&'static str, Arc<Loaded>>>,
-}
-struct Loaded {
-    file: LazyPackage,
-    /// Where each master of the file is in its list, by its `ID`: the first of an `ID`.
-    positions: HashMap<u32, usize>,
-    /// What the file's bytes and document part take of the memory budget.
-    base: u64,
-    /// `base` and the masters kept parsed, for as long as the stencil is kept.
-    hold: Hold,
-    fn stencil(&self, record: &'static index::Stencil) -> Result<Arc<Loaded>, Unavailable> {
-    fn part(&self, record: &'static index::Stencil, spec: &MasterSpec, units: Units) -> Result<Arc<Master>, Unavailable> {
-    fn bytes(&self, record: &index::Stencil) -> Result<Vec<u8>, Why> {
-    fn part(&self, record: &index::Stencil, spec: &MasterSpec, units: Units) -> Result<Arc<Master>, Why> {
 fn unavailable(record: &'static index::Stencil, why: Why) -> Unavailable {
     Unavailable { stencil: &record.id, title: &record.title, why }
 }
@@ -432,7 +407,6 @@ pub(crate) fn bundled_bytes(row: &'static bundled_rows::Bundled) -> Result<Cow<'
     }
 }
 
-// ---- the files a page fetches ------------------------------------------------------------------------------------------------------------------------------------
 /// Whether `bytes` are the file the index holds for `record`: the same size, and the same SHA-256.
 fn check_fetched(record: &index::Stencil, bytes: &[u8]) -> Result<(), Why> {
     let file = record.file.as_ref().ok_or(Why::OtherVersion)?;
@@ -476,7 +450,7 @@ pub fn has_file(id: &str) -> bool {
 
 /// The stencils whose files a drop of the master `master` needs: the stencil that holds it, then those of the masters it brings, each once. Empty for a master of no file (the
 /// basic set, a line end, a master the index does not hold).
-pub fn files_of_master(master: &str) -> Vec<&'static str> {
+pub(crate) fn files_of_master(master: &str) -> Vec<&'static str> {
     let brought = super::find_any(master).map(brings).unwrap_or_default();
     let mut found: Vec<&'static str> = Vec::new();
     for id in std::iter::once(master).chain(brought) {
@@ -491,7 +465,7 @@ pub fn files_of_master(master: &str) -> Vec<&'static str> {
 
 /// The failure of a stencil whose file the master `master` needs, if one of them failed under this thread's provider: what a template's seed says when it leaves that shape out.
 /// Asks for nothing.
-pub fn failure_of_master(master: &str) -> Option<Unavailable> {
+pub(crate) fn failure_of_master(master: &str) -> Option<Unavailable> {
     files_of_master(master).into_iter().find_map(|id| match load_state(id) {
         LoadState::Failed(failure) => Some(failure),
         _ => None,
@@ -499,7 +473,7 @@ pub fn failure_of_master(master: &str) -> Option<Unavailable> {
 }
 
 /// Whether this thread's provider has files to wait for (the browser's, [`Provider::Fetched`]): with any other, every stencil is ready.
-pub fn waits_for_files() -> bool {
+pub(crate) fn waits_for_files() -> bool {
     fetching().is_some()
 }
 
@@ -564,3 +538,7 @@ pub fn fail(id: &str, why: Why) {
         fetched.slots().slots.insert(&record.id, Slot::Failed(unavailable(record, why)));
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/stencil/store/tests.rs"]
+mod tests;

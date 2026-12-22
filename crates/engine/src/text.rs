@@ -21,12 +21,6 @@ fn escape(ch: char) -> String {
     }
 }
 
-// How many characters of the text `shown` has looked at, for the test that holds a huge text to a count. Not kept outside tests.
-#[cfg(test)]
-thread_local! {
-    static WALKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 /// `text` for a message, a log line or a window: control, line-separator and direction characters escaped (see
 /// above), every other character as it is (an apostrophe, a backslash, an accent made of a combining mark, the joiner
 /// in an emoji, other scripts), cut at `most` characters of the escaped text with `…` when there was more.
@@ -39,8 +33,7 @@ pub fn shown(text: &str, most: usize) -> String {
     let mut out = String::new();
     let mut width = 0_usize;
     for ch in text.chars() {
-        #[cfg(test)]
-        WALKED.with(|c| c.set(c.get() + 1));
+        crate::tally::core::text_walked();
         let piece = if is_dangerous(ch) { escape(ch) } else { ch.to_string() };
         let len = piece.chars().count();
         if width.saturating_add(len) > most {
@@ -54,12 +47,5 @@ pub fn shown(text: &str, most: usize) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{WALKED, shown};
-        WALKED.with(|c| c.set(0));
-        assert_eq!(WALKED.with(std::cell::Cell::get), 65, "the characters looked at");
-        WALKED.with(|c| c.set(0));
-        let _ = shown(&escapes, 64);
-        assert_eq!(WALKED.with(std::cell::Cell::get), 11, "ten escapes of six characters fit in 64, and the eleventh does not");
-    }
-}
+#[path = "../../../unit-tests/crates/engine/src/text/tests.rs"]
+mod tests;

@@ -1,3 +1,8 @@
+//! A dialog a frame drew, with its help button.
+
+use diacraft_help::tables::Place;
+use egui::Rect;
+
 /// A dialog a frame drew, with its help button.
 #[derive(Clone, Debug)]
 pub(crate) struct DrawnDialog {
@@ -14,6 +19,7 @@ pub(crate) struct DrawnDialog {
 
 impl DrawnDialog {
     /// The places of the dialog, the tab on view first.
+    pub(super) fn places(&self) -> Vec<Place> {
         let whole = Place::Dialog { id: self.dialog.to_owned(), tab: None };
         match &self.tab {
             Some(tab) => vec![Place::Dialog { id: self.dialog.to_owned(), tab: Some(tab.clone()) }, whole],
@@ -21,4 +27,3 @@ impl DrawnDialog {
         }
     }
 }
-

@@ -239,14 +239,6 @@ impl SnapPage {
         self.targets.builds()
     }
 
-    /// What the last target set built (`adapter.rs`).
-    #[cfg(test)]
-    pub(super) fn target_report(&self) -> Option<craft_snap::BuildReport> {
-    #[cfg(test)]
-    pub(super) fn items_for_test(&self) -> &[super::index::Item] {
-        self.shapes.get().map_or(&[], |s| s.items())
-    }
-
     /// Whether the shapes have been read into an index yet.
     pub fn shapes_read(&self) -> bool {
         self.shapes.get().is_some()
@@ -315,3 +307,7 @@ fn guide_line(reader: &Reader<'_>, at: &ShapeRef, k: f64) -> Option<Line> {
         (x.is_finite() && y.is_finite() && angle.is_finite()).then_some(Line::Slanted((x, y), angle))
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/snap/page/probes.rs"]
+mod probes;

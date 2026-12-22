@@ -1,5 +1,5 @@
 //! A drawing with a background page saved as `.odg`: every background page is a `style:master-page` of `styles.xml` that holds its
-//! shapes, a page of another size names a copy made for its size, a background of a background is kept in DiaCraft's data (Q34 (b)), and the file reads back as the drawing was.
+//! shapes, a page of another size names a copy made for its size, a background of a background is kept in DiaCraft's data, and the file reads back as the drawing was.
 //!
 //! **Every read-back goes through the real reader (`read`) and every file through the real writer (`write_with`).**
 
@@ -10,11 +10,12 @@ use diacraft_doc::{Cell, CellAddr, CellName, Document, Page, Row, Section, Shape
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, WriteOptions, Written, read, write_with};
 
-use crate::write_core::{Open, num_of, open_bytes, part, real, set_num};
-use crate::write_new::rectangle;
+use crate::write::plan::write_core::{Open, num_of, open_bytes, part, real, set_num};
+use crate::write::shapes::write_new::rectangle;
+
+// ------------------------------------------------------------------------------------------------------------------------------ margins and orientation make no copy
 
 const MARGINS: [&str; 4] = ["PageLeftMargin", "PageRightMargin", "PageTopMargin", "PageBottomMargin"];
-
 
 // ------------------------------------------------------------------------------------------------------------------------------ the drawings
 
@@ -289,7 +290,7 @@ fn a_move_of_the_background_s_rectangle_after_a_reopen_changes_its_svg_x_alone()
     let mut o = open_bytes(saved.bytes.clone());
     let at = o.doc.pages.iter().position(|p| p.background).unwrap();
     let id = o.doc.pages.get(at).unwrap().shapes.get(0).unwrap().id;
-    crate::write_core::move_by(&mut o.doc, at, id, 2.54, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, at, id, 2.54, 0.0);
     let moved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("{e}"));
     let (before, after) = (part(&o.bytes, "styles.xml"), part(&moved.bytes, "styles.xml"));
     assert_eq!(after, before.replacen("svg:x=\"1in\"", "svg:x=\"2in\"", 1), "only that attribute changes");
@@ -335,7 +336,7 @@ fn num_of_page(doc: &Document, page: &str, cell: &str) -> f64 {
 
 // ------------------------------------------------------------------------------------------------------------------------------ V128: a chain
 
-// Q34 (b), the owner's ruling of 2026-12-05 14:32 UTC: a master page holds its own background page's shapes alone, and the chain is DiaCraft's data.
+// A master page holds its own background page's shapes alone, and the chain is DiaCraft's data.
 #[test]
 fn a_background_of_a_background_keeps_one_level_in_the_markup_and_the_chain_in_diacraft_s_data() {
     let doc = v128();
@@ -368,7 +369,7 @@ fn a_move_of_the_far_background_s_shape_changes_its_own_master_page_alone() {
     let mut o = open_bytes(saved.bytes.clone());
     let at = o.doc.pages.iter().position(|p| &*p.name == "C").unwrap();
     let id = o.doc.pages.get(at).unwrap().shapes.get(0).unwrap().id;
-    crate::write_core::move_by(&mut o.doc, at, id, 2.54, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, at, id, 2.54, 0.0);
     let moved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("{e}"));
     let (before, after) = (part(&o.bytes, "styles.xml"), part(&moved.bytes, "styles.xml"));
     assert_eq!(master(&after, "B"), master(&before, "B"));
@@ -501,7 +502,6 @@ fn a_page_whose_back_page_names_no_background_page_is_refused_in_words() {
     }
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------ Q33B: margins and orientation make no copy
 fn set_page_cell(doc: &mut Document, at: usize, name: &str, value: f64, unit: Option<&str>) {
     let cell = Cell::read(None, Some(&value.to_string()), unit, None, &mut 1_000);
     Arc::make_mut(&mut page_mut(doc, at).sheet).set_cell(&CellAddr::direct(name), cell).expect("a cell the page takes");
@@ -512,7 +512,7 @@ fn paper_of(doc: &Document, page: &str) -> [f64; 5] {
     ["PageLeftMargin", "PageRightMargin", "PageTopMargin", "PageBottomMargin", "PrintPageOrientation"].map(|cell| num_of_page(doc, page, cell))
 }
 
-/// The owner's ruling Q33B (b) of 2026-12-05: only a different width or height makes a copy. A page design has margins 0 behind a page with margins of its own: the page names the background page's
+/// Only a different width or height makes a copy. A page design has margins 0 behind a page with margins of its own: the page names the background page's
 /// own master page, and its margins and orientation are in DiaCraft's data.
 #[test]
 fn a_page_that_differs_only_in_margins_names_the_background_s_own_master_page_and_keeps_its_own() {
@@ -584,7 +584,7 @@ fn pages_of_one_size_and_other_margins_share_one_copy_and_keep_their_own() {
     let mut o = open_bytes(saved.bytes.clone());
     let at = o.doc.pages.iter().position(|p| p.background).expect("a background page");
     let id = o.doc.pages.get(at).expect("it").shapes.get(0).expect("a shape").id;
-    crate::write_core::move_by(&mut o.doc, at, id, 2.54, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, at, id, 2.54, 0.0);
     let moved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(left(&read_back(&moved.bytes)), [0.25, 0.5, 0.75, 0.0], "after an edit of the background page");
 }

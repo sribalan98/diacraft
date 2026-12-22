@@ -10,15 +10,16 @@
 
 use std::collections::HashSet;
 
-use diacraft_doc::{Cell, CellAddr, CellEdit, Document, FormulaSlot, Owner, SheetRef, Value};
+use diacraft_doc::{CellAddr, Document, FormulaSlot, Owner, SheetRef};
 use diacraft_units::{Measure, Unit, parse_unit};
 
 use super::Kind;
+use super::formula;
 use super::kinds::kind_on_page;
 use super::walls::digits;
 use crate::draw::fields::{Env, insert_field, plan};
 use crate::draw::{Follow, Problem, Reader, drop_shape_from, require_shape, set_length, settle, sheet_refs, write_cells};
-use crate::stencil::{find_master, number_text, stencil_of_guid};
+use crate::stencil::{find_master, stencil_of_guid};
 
 /// The longest text read as a length.
 const MAX_TYPED: usize = 64;
@@ -36,7 +37,6 @@ fn dimension_master(doc: &Document, at: &diacraft_doc::ShapeRef) -> (&'static st
     }
 }
 
-fn formula(text: &str, value: f64, unit: &str) -> CellEdit {
 /// Add a Dimension.
 pub(super) fn add_dimension(doc: &mut Document, page: u32, id: u32) -> Result<(), Problem> {
     let at = require_shape(doc, page, id)?;
@@ -91,8 +91,8 @@ pub(super) fn add_dimension(doc: &mut Document, page: u32, id: u32) -> Result<()
 pub(super) fn refresh(doc: &mut Document, page: u32, masters: &std::collections::HashMap<u32, Kind>) -> Result<(), Problem> {
     let dims: Vec<u32> = super::kinds::on_page(doc, page, masters)
         .into_iter()
-        .filter(|(shape, kind)| *kind == Kind::Dimension && shape.text.is_some())
-        .map(|(shape, _)| shape.id)
+        .filter(|(_, shape, kind)| *kind == Kind::Dimension && shape.text.is_some())
+        .map(|(_, shape, _)| shape.id)
         .collect();
     if dims.is_empty() {
         return Ok(());
@@ -147,5 +147,5 @@ pub(crate) fn typed_length(doc: &mut Document, page: u32, id: u32, text: &str) -
 }
 
 #[cfg(test)]
-mod unit_tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/floorplan/dims/unit_tests.rs"]
+mod unit_tests;

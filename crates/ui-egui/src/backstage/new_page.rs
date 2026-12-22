@@ -1,6 +1,15 @@
 //! File > New shows the catalogue and its Featured links. The chosen template and units travel
 //! together through the unsaved-changes prompt to the engine.
 
+mod detail;
+mod gallery;
+mod new_tab;
+
+pub(crate) use new_tab::NewTab;
+
+use detail::{DetailChoice, create_from_detail, detail_body};
+use gallery::{new_detail, new_headings, new_samples};
+
 use std::sync::Arc;
 
 use egui::text::LayoutJob;
@@ -8,12 +17,12 @@ use egui::{Align2, CornerRadius, Painter, Pos2, Rect, Role, Sense, Stroke, Strok
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
+use crate::backstage::template_art;
+use crate::backstage::template_previews;
 use crate::help::ScreenTips as _;
-use crate::icons::{self, Base, Icon};
-use crate::template_art;
-use crate::template_previews;
-use crate::theme::{self, Tokens, folio, size};
-use crate::widgets::{self, paint_button_bg, text_width, tip};
+use crate::window::icons::{self, Base, Icon};
+use crate::window::theme::{self, Tokens, folio, size};
+use crate::window::widgets::{self, paint_button_bg, text_width, tip};
 
 use diacraft_engine::stencil::Units;
 
@@ -40,21 +49,6 @@ const VARIANT_H: f32 = 118.0;
 const VARIANT_GAP: f32 = 10.0;
 const MAX_VARIANTS: usize = 8;
 
-pub enum NewTab {
-    Personal,
-    #[default]
-    Featured,
-    Templates,
-    Samples,
-}
-
-impl NewTab {
-    const ALL: [NewTab; 4] = [NewTab::Featured, NewTab::Templates, NewTab::Personal, NewTab::Samples];
-    const fn works(self) -> bool {
-        !matches!(self, NewTab::Personal)
-    }
-}
-
 /// A template as a tile shows it: what `template.list` says of it, and the first colours of its theme.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Card {
@@ -79,11 +73,22 @@ struct CardStart {
     accents: Vec<(u8, u8, u8)>,
 }
 
+/// One tile of the gallery: its place, key, name, category, hover words, state and picture.
+pub(crate) struct Tile<'a, F> {
+    pub(crate) r: Rect,
+    pub(crate) key: &'a str,
+    pub(crate) title: &'a str,
+    pub(crate) category: Option<&'a str>,
+    pub(crate) hover: &'a str,
+    pub(crate) enabled: bool,
+    pub(crate) picture: F,
+}
+
 /// What the window remembers of the New page: the heading on view, and the templates the engine listed.
 #[derive(Default)]
-pub struct NewPageState {
+pub(crate) struct NewPageState {
     pub tab: NewTab,
-    pub(crate) wizard: Option<crate::startup_wizard::Setup>,
+    pub(crate) wizard: Option<crate::backstage::startup_wizard::Setup>,
     pub(crate) wizard_worker: std::sync::Weak<()>,
     pub(crate) initial_blank: Option<u64>,
     pub(crate) employee_picker: Option<crate::FilePicker>,
@@ -103,7 +108,7 @@ pub struct NewPageState {
     /// The id of the template whose detail is open, in place of the gallery.
     pub detail: Option<String>,
     /// The Sample Diagrams page.
-    pub samples: crate::sample_page::SamplePageState,
+    pub samples: crate::backstage::sample_page::SamplePageState,
 }
 
 impl NewPageState {
@@ -168,24 +173,14 @@ impl DiacraftApp {
     /// The New page: its headings and the tiles of the one chosen.
     pub(crate) fn new_page(&mut self, ui: &mut Ui, t: &Tokens, body: Rect) {
         ui.painter().text(body.left_top(), Align2::LEFT_TOP, "New", theme::font(26.0), t.text);
-            let on = self.ui.new_page.tab == tab;
-            self.note(format!("backstage.heading.{heading}"), r, enabled);
-            if resp.menu_tip(tip(heading, enabled)).clicked() && enabled {
-                self.ui.new_page.tab = tab;
-                self.ui.new_page.close_detail();
-                if tab == NewTab::Samples {
-                    self.ui.new_page.query.clear();
+        let y = new_headings(self, ui, t, body);
         let area = Rect::from_min_max(pos2(body.left(), y + 42.0), body.max);
         let tab = self.ui.new_page.tab;
         let cards = self.template_cards();
-        // The detail of a template, in place of the gallery (a template the engine no longer lists has none to show).
-        let detail = self.ui.new_page.detail.clone().and_then(|id| cards.iter().find(|c| c.id == id).cloned());
-        if self.ui.new_page.detail.is_some() && (detail.is_none() || !matches!(tab, NewTab::Featured | NewTab::Templates)) {
-            self.ui.new_page.detail = None;
-            self.template_detail(ui, t, area, &card);
+        if new_detail(self, ui, t, area, tab, &cards) {
             return;
         }
-            self.sample_page(ui, t, area);
+        if new_samples(self, ui, t, area, tab) {
             return;
         }
         ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
@@ -226,8 +221,8 @@ impl DiacraftApp {
         });
     }
 
-    /// The search row above the Featured and Templates galleries: the box, with its words in it until something is typed, and the magnifier button after it
-    /// (the owner's ruling of 2026-12-12). The templates are searched as the words are typed. → whether the person asked to go on to the
+    /// The search row above the Featured and Templates galleries: the box, with its words in it until something is typed, and the magnifier button after it.
+    /// The templates are searched as the words are typed. → whether the person asked to go on to the
     /// first result: Down in the box, or the magnifier with words typed. The magnifier with none puts the keyboard in the box.
     fn template_search_row(&mut self, ui: &mut Ui, t: &Tokens) -> bool {
         let search_id = ui.scope_id().with("template-search");
@@ -311,7 +306,7 @@ impl DiacraftApp {
             }
             let words = if card.description.is_empty() { card.name.clone() } else { format!("{}: {}", card.name, card.description) };
             let picture = |painter: &Painter, pic: Rect, _: &Tokens| paint_preview(painter, pic, card);
-            if self.tile(ui, t, cell(n), &key, &card.name, Some(&card.category), &words, enabled, picture) {
+            if self.tile(ui, t, Tile { r: cell(n), key: &key, title: &card.name, category: Some(&card.category), hover: &words, enabled, picture }) {
                 self.ui.new_page.detail = Some(card.id.clone());
                 self.ui.new_page.units = None;
                 self.ui.new_page.variant = None;
@@ -320,19 +315,8 @@ impl DiacraftApp {
     }
 
     /// One tile of the gallery: its picture over its name, and under that its category when it has one. → whether it was pressed.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn tile(
-        &mut self,
-        ui: &mut Ui,
-        t: &Tokens,
-        r: Rect,
-        key: &str,
-        title: &str,
-        category: Option<&str>,
-        hover: &str,
-        enabled: bool,
-        picture: impl FnOnce(&Painter, Rect, &Tokens),
-    ) -> bool {
+    pub(crate) fn tile(&mut self, ui: &mut Ui, t: &Tokens, tile: Tile<'_, impl FnOnce(&Painter, Rect, &Tokens)>) -> bool {
+        let Tile { r, key, title, category, hover, enabled, picture } = tile;
         let resp = ui.interact(r, ui.scope_id().with(("new_tile", key)), if enabled { Sense::click() } else { Sense::hover() });
         widgets::name_button(&resp, enabled, title);
         if resp.gained_focus() {
@@ -391,39 +375,17 @@ impl DiacraftApp {
         let enabled = self.command_enabled("file.new").is_ok();
         // The units of the last drawing made from a template, where this one has them, else the system's.
         let made = self.ui.new_page.made_units.filter(|made| card.starts.iter().any(|v| v.units == *made));
-        let mut selected = self.ui.new_page.units.or(made).unwrap_or(card.units);
-        let mut marked = self.ui.new_page.variant.as_deref().and_then(|id| card.choices.iter().position(|(c, _)| c == id)).unwrap_or(0);
+        let selected = self.ui.new_page.units.or(made).unwrap_or(card.units);
+        let marked = self.ui.new_page.variant.as_deref().and_then(|id| card.choices.iter().position(|(c, _)| c == id)).unwrap_or(0);
         let title = card.choices.get(marked).map_or_else(|| card.name.clone(), |(_, name)| name.clone());
         let mut preview = card.clone();
         if let Some(start) = card.starts.iter().find(|v| v.units == selected) {
             preview.page = start.page;
             preview.accents.clone_from(&start.accents);
         }
-        let mut create = false;
-        let mut close = false;
-                paint_preview(ui.painter(), picture.shrink(10.0), &preview);
-                self.note("backstage.detail.picture", picture, true);
-                    ui.add(egui::Label::new(egui::RichText::new(&title).font(theme::font(size::TAB + 8.0)).color(t.text)).wrap());
-                        self.note(format!("backstage.detail.units.{}", start.units.word()), response.rect, true);
-                            Units::Metric => {
-                                (diacraft_units::Unit::Millimetre.from_internal(w), diacraft_units::Unit::Millimetre.from_internal(h), "mm")
-                            }
-                    below = self.variant_tiles(ui, t, pos2(picture.left(), below), width, &card.choices, &mut marked) + 18.0;
-                    self.note(key, r, usable);
-        self.note("backstage.detail", area, true);
-        self.ui.new_page.units = Some(selected);
-        self.ui.new_page.variant = card.choices.get(marked).map(|(id, _)| id.clone());
-        if create {
-            // The detail stays open until the drawing is made: a question about unsaved changes can still be cancelled, and Cancel leaves the detail as it was.
-            if let Some(setup) = crate::startup_wizard::Setup::new(self, &card.id, selected, None) {
-                self.ui.new_page.wizard = Some(setup);
-                self.ui.backstage = None;
-                let variant = card.choices.get(marked).filter(|_| marked > 0).map(|(id, _)| id.clone());
-                self.ask_then(ui.ctx(), crate::save::Then::Template(card.id.clone(), selected, variant));
-            }
-        } else if close {
-            self.ui.new_page.detail = None;
-        }
+        let mut choice = DetailChoice { enabled, selected, marked, title, preview };
+        let pressed = detail_body(self, ui, t, area, card, &mut choice);
+        create_from_detail(self, ui, card, &choice, pressed);
     }
 
     /// The variants of a template at `at`, `width` points wide: a row of tiles that wraps, each a small picture over its name. The one marked wears the accent; the one the
@@ -640,11 +602,9 @@ fn boxes(painter: &Painter, inner: Rect, first: egui::Color32, second: egui::Col
 }
 
 #[cfg(test)]
-mod tests {
-    /// A pair of digits is two hexadecimal digits, and not a sign and one digit: `u8::from_str_radix` takes `+f` for 15, so `#+f+f+f` was read as a grey (
-    /// the counterexample of `a_tiles_colour_is_read_exactly_from_a_hash_and_six_hexadecimal_digits`).
-    /// CodeRabbit s5-13 #8: a `template.list` that fails leaves no card. The New page still offers its Blank drawing tile, which starts a blank drawing.
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/new_page/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/ui-egui/src/backstage/new_page/kani_proofs.rs"]
 mod kani_proofs;

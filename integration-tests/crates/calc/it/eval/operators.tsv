@@ -1,0 +1,171 @@
+case	formula	result	number	unit	dim	text
+all_vectors	_ADD(13, 29)	n	42.0			
+all_vectors	13+29	n	42.0			
+all_vectors	_FGT(13, 29)	b				false
+all_vectors	13>29	b				false
+all_vectors	7 ft*3	u	252.0	FT		
+all_vectors	3+2.54 cm	u	4.0	CM		
+all_vectors	TRUE+TRUE	n	2.0			
+all_vectors	(9>4)*6	n	6.0			
+all_vectors	"7"*6	n	42.0			
+all_vectors	"3 in"*2	u	6.0	IN		
+all_vectors	" 25%"*8	n	2.0			
+all_vectors	"1/8 in"*2	u	0.25	IN		
+all_vectors	"2FT 3IN"+1 in	u	28.0	F_I		
+all_vectors	"3 sq. ft."*1	d	432.0	FT	2	
+all_vectors	4+"goat"	err				#VALUE!
+all_vectors	4-"goat"	err				#VALUE!
+all_vectors	4*"goat"	err				#VALUE!
+all_vectors	4/"goat"	err				#VALUE!
+all_vectors	"goat"=0	b				true
+all_vectors	"goat"=1	b				false
+all_vectors	"goat">-1	b				true
+all_vectors	(7/0)+1	err				#DIV/0!
+all_vectors	1-NA()	err				#N/A
+all_vectors	NA()&"x"	err				#N/A
+all_vectors	(7/0)=1	err				#DIV/0!
+all_vectors	-NA()	err				#N/A
+all_vectors	1 ft=12 in	b				true
+all_vectors	1 in=2.54 cm	b				true
+all_vectors	1 ft=12	b				true
+all_vectors	1=1+5E-10	b				true
+all_vectors	1=1+2E-9	b				false
+all_vectors	1E-10=9E-10	b				true
+all_vectors	1000000000=1000000000.5	b				false
+add_vectors	5 + 2	n	7.0			
+add_vectors	11+0.5	n	11.5			
+add_vectors	1 in+1 cm	u	1.3937007874015748	IN		
+add_vectors	1 in+2.54 cm	u	2.0	IN		
+add_vectors	2.54 cm+1 in	u	2.0	CM		
+add_vectors	1 DL+2.54 cm	u	2.0	CM		
+add_vectors	2.54 cm+1 DL	u	2.0	CM		
+add_vectors	3 IN^2+1	d	4.0	IN	2	
+add_vectors	3 IN^2+1 IN	u	4.0	IN		
+add_vectors	1 ACRE+2	u	6272642.0	AC		
+add_vectors	1 ACRE+1 IN	u	6272641.0	DL		
+add_vectors	"3"+4	n	7.0			
+add_vectors	TRUE+4	n	5.0			
+add_vectors	SQRT(POW(3 DL,2)+POW(4 DL,2))	u	5.0	DL		
+add_vectors	POW(2 DL,2)+POW(2.54 cm,2)	d	5.0	CM	2	
+cat_vectors	"dog" & "house"	t				doghouse
+cat_vectors	"sea"&"shell"&"s"	t				seashells
+cat_vectors	2 * 5 & " cents"	t				10 cents
+cat_vectors	7&8	t				78
+cat_vectors	1+2&3	t				33
+cat_vectors	_CAT("x",5)	t				x5
+cat_vectors	_CAT("x",NA())	err				#N/A
+cat_vectors	25&"x"	t				25x
+cat_vectors	25 mm&"x"	t				25MMx
+div_vectors	5 / 2	n	2.5			
+div_vectors	90/3/6	n	5.0			
+div_vectors	1cm/4	u	0.09842519685039369	CM		
+div_vectors	6 in/2	u	3.0	IN		
+div_vectors	6 in/2 in	n	3.0			
+div_vectors	1 ft/1 in	n	12.0			
+div_vectors	6/2 in	u	3.0	IN		
+div_vectors	_DIV(6, 2 in)	d	3.0	IN	-1	
+div_vectors	6 IN^2/2 IN	u	3.0	IN		
+div_vectors	0/0	err				#DIV/0!
+div_vectors	3 in/0 cm	err				#DIV/0!
+div_vectors	1/1E-12	n	1000000000000.0			
+div_vectors	3 in/50%	n	6.0			
+div_vectors	50%/2	u	0.25	PER		
+div_vectors	50%/50%	n	1.0			
+exact_family_vectors	3+5E-10 _EQ_ 3	b				false
+exact_family_vectors	1 ft _EQ_ 12 in	b				true
+exact_family_vectors	5 EQ 2	b				false
+exact_family_vectors	0.1+0.2 _EQ_ 0.3	b				false
+exact_family_vectors	3 _GE_ 3+5E-10	b				false
+exact_family_vectors	3 _GE_ 3	b				true
+exact_family_vectors	5 GE 2	b				true
+exact_family_vectors	3+5E-10 _GT_ 3	b				true
+exact_family_vectors	3 _GT_ 3	b				false
+exact_family_vectors	5 GT 2	b				true
+exact_family_vectors	3+5E-10 _LE_ 3	b				false
+exact_family_vectors	3 _LE_ 3	b				true
+exact_family_vectors	5 LE 2	b				false
+exact_family_vectors	3 _LT_ 3+5E-10	b				true
+exact_family_vectors	3 _LT_ 3	b				false
+exact_family_vectors	5 LT 2	b				false
+exact_family_vectors	3+5E-10 _NE_ 3	b				true
+exact_family_vectors	1 ft _NE_ 12 in	b				false
+exact_family_vectors	5 NE 2	b				true
+tolerance_family_vectors	5 = 2	b				false
+tolerance_family_vectors	3=3+5E-10	b				true
+tolerance_family_vectors	3=3+2E-9	b				false
+tolerance_family_vectors	1E-9=0	b				true
+tolerance_family_vectors	5 >= 2	b				true
+tolerance_family_vectors	5>=5	b				true
+tolerance_family_vectors	3>=3+5E-10	b				true
+tolerance_family_vectors	3>=3+2E-9	b				false
+tolerance_family_vectors	0>=1E-9	b				true
+tolerance_family_vectors	5 > 2	b				true
+tolerance_family_vectors	3+5E-10>3	b				false
+tolerance_family_vectors	3+2E-9>3	b				true
+tolerance_family_vectors	1E-9>0	b				false
+tolerance_family_vectors	5 <= 2	b				false
+tolerance_family_vectors	2<=5	b				true
+tolerance_family_vectors	3+5E-10<=3	b				true
+tolerance_family_vectors	3+2E-9<=3	b				false
+tolerance_family_vectors	1E-9<=0	b				true
+tolerance_family_vectors	5 < 2	b				false
+tolerance_family_vectors	3<3+5E-10	b				false
+tolerance_family_vectors	3<3+2E-9	b				true
+tolerance_family_vectors	0<1E-9	b				false
+tolerance_family_vectors	5 <> 2	b				true
+tolerance_family_vectors	3<>3+5E-10	b				false
+tolerance_family_vectors	3<>3+2E-9	b				true
+tolerance_family_vectors	1E-9<>0	b				false
+mul_vectors	5 * 2	n	10.0			
+mul_vectors	4*25	n	100.0			
+mul_vectors	3 in*2	u	6.0	IN		
+mul_vectors	2*3 in	u	6.0	IN		
+mul_vectors	3 in*2 in	d	6.0	IN	2	
+mul_vectors	2.54 cm*2.54 cm	d	1.0	CM	2	
+mul_vectors	3 in*50%	u	1.5	IN		
+mul_vectors	50%*3 in	u	1.5	PER		
+mul_vectors	50%*2	n	1.0			
+mul_vectors	2*50%	n	1.0			
+mul_vectors	50%*50%	u	0.25	PER		
+mul_vectors	1 ACRE*2	u	12545280.0	AC		
+mul_vectors	1 ACRE*1 IN	d	6272640.0	DL	3	
+mul_vectors	1 IN^100*1 IN^27	d	1.0	IN	127	
+mul_vectors	1 IN^100*1 IN^28	err				#DIM!
+mul_vectors	"4"*TRUE	n	4.0			
+mul_vectors	"2 ft"*3	u	72.0	FT		
+pct_vectors	37%	u	0.37	PER		
+pct_vectors	_PCT(37)	u	0.37	PER		
+pct_vectors	_PCT("50")	u	0.5	PER		
+pct_vectors	_PCT(TRUE)	u	0.01	PER		
+pct_vectors	_PCT("goat")	err				#VALUE!
+pct_vectors	_PCT(7/0)	err				#DIV/0!
+pct_vectors	(20+30)%	u	0.5	PER		
+pct_vectors	2+50%	any	2.5			
+sub_vectors	5 - 2	n	3.0			
+sub_vectors	20-5-3	n	12.0			
+sub_vectors	1 ft-6 in	u	6.0	FT		
+sub_vectors	6 in-1 ft	u	-6.0	IN		
+sub_vectors	10-2.54 cm	u	9.0	CM		
+sub_vectors	1 DL-2.54 cm	u	0.0	CM		
+sub_vectors	2.54 cm-1 DL	u	0.0	CM		
+sub_vectors	3 IN^2-1 IN	u	2.0	IN		
+sub_vectors	1 ACRE-1 IN	u	6272639.0	DL		
+sub_vectors	SQRT(POW(5 DL,2)-POW(3 DL,2))	u	4.0	DL		
+signs_vectors	-37	n	-37.0			
+signs_vectors	-(3 in)	u	-3.0	IN		
+signs_vectors	_UMINUS(2 ft)	u	-24.0	FT		
+signs_vectors	-4^2	n	16.0			
+signs_vectors	0-4^2	n	-16.0			
+signs_vectors	2^-3	n	0.125			
+signs_vectors	-TRUE	n	-1.0			
+signs_vectors	-"3"	n	-3.0			
+signs_vectors	-"3 in"	u	-3.0	IN		
+signs_vectors	-"goat"	err				#VALUE!
+signs_vectors	2*-3	n	-6.0			
+signs_vectors	5--3	n	8.0			
+signs_vectors	--5	n	5.0			
+signs_vectors	+37	n	37.0			
+signs_vectors	_UPLUS(2 ft)	u	24.0	FT		
+signs_vectors	+TRUE	n	1.0			
+signs_vectors	+"3 in"	u	3.0	IN		
+signs_vectors	+"3"	n	3.0			

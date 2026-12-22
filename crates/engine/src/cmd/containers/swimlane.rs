@@ -1,34 +1,39 @@
 //! Swimlanes: `swimlane.create`, `swimlane.insert`, `swimlane.insert_phase`, `swimlane.move`, `swimlane.resize`, `swimlane.orientation`, `swimlane.direction`,
 //! `swimlane.rotate_label`, `swimlane.style` and the query `swimlane.info`: the Cross-Functional Flowchart's lanes and phases. The rules are in `draw/container/swimlane.rs`,
-//! `draw/container/lists.rs`, `draw/container/swimlane_direction.rs` and `docs/editing-commands.md` ("Swimlanes").
+//! `draw/container/lists.rs`, `draw/container/swimlane_direction.rs` and `docs/commands/containers.md` ("Swimlanes").
 //! Lengths are paper inches, as every command's are.
+
+mod create_params;
+mod drops;
 
 use serde_json::{Value, json};
 
-use super::params::{optional_number, optional_whole, page_for, required_ids, units_per_inch};
-use super::{CommandSpec, has_document, optional_text, required_u32};
+pub(in crate::cmd) use drops::{drop_lane, drop_part, drop_pool};
+
 use crate::Session;
-use crate::draw::container::swimlane::{self, Create, DEFAULT_THICKNESS_INCHES, Inserted, MAX_NEW, POOL_LANE_LABEL, Place, PoolCreate, Sizes};
+use crate::cmd::params::{optional_number, optional_whole, page_for, page_scale, required_ids};
+use crate::cmd::{CommandSpec, has_document, optional_text, required_u32};
+use crate::draw::container::swimlane::{self, Create, Inserted, MAX_NEW, Place, Sizes};
 use crate::draw::container::swimlane_direction;
 use crate::draw::container::swimlane_style::{self, FlowchartStyle, find_flowchart_style};
 use crate::draw::container::{Dir, MIN_INCHES};
 use crate::draw::{self, Problem};
-use crate::error::{Result, bad, failed};
+use crate::error::{Result, bad};
 use crate::stencil::swimlane::{LANE_LABEL, PHASE_LABEL};
-use crate::stencil::{MasterSpec, xfunc};
 use crate::undo_label;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+#[expect(clippy::too_many_lines, reason = "command table")]
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "swimlane.info",
             "Swimlane Properties",
             ["Cross-Functional Flowchart"],
             None,
-            "ids: array of whole numbers, optional, the shapes to tell the part of (each that is the frame, a list, a lane or a phase of a structure is listed in `selected` with its role); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes, else the first page that is not a background). Each structure tells its `style`, \
-             the id of the Style gallery's look its frame names, or null for one that names none (a pool, another program's), its `margin`, the frame's \
-             margin in inches as the Margins menu marks it, and its `direction`, left_to_right or right_to_left",
+            "ids: array of whole numbers, optional, the shapes to tell the part of. Each that is the frame, a list, a lane or a phase of a structure is listed in \
+             `selected` with its role; page: whole number, optional. The id of the page (default: the first page holding all the shapes, else the first page that is \
+             not a background). Each structure tells its `style`, the id of the Style gallery's look its frame names, or null for one that names none (a pool, another \
+             program's). It tells its `margin`, the frame's margin in inches as the Margins menu marks it, and its `direction`, left_to_right or right_to_left",
             has_document,
             info
         ),
@@ -37,18 +42,18 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Add Swimlanes",
             ["Cross-Functional Flowchart"],
             None,
-            "orientation: text, optional, horizontal (lanes one under the next, the default) or vertical (side by side); lanes: whole number, optional, 1 to 256 (default 3); \
-             phases: whole number, optional, 0 to 256 (default 0, no list of phases); x: number, optional, the left edge of the first lane in inches from the page's left edge (default 0.5); \
-             y: number, optional, the top edge of the first lane in inches from the page's bottom edge (default 0.5 inch below the page's top); length: number, optional, how long every lane is in inches \
-             (default the page's width less 1 inch for horizontal lanes, its height less 1 for vertical ones); thickness: number, optional, how thick each lane is in inches (default 1.25); \
-             label: text, optional, the lane label (default Function); labels: array of texts, optional, each lane's own title, the first lane first, at most as many as the lanes \
-             (the others take `label`, and with no `lanes` there are as many lanes as titles); thicknesses: array of numbers, optional, each lane's own thickness in inches, at least 0.4, the \
-             first lane first, at most as many as the lanes (the others take `thickness`, and with no `lanes` and no `labels` there are as many lanes as thicknesses); phase_label: text, \
-             optional, the phase label (default Phase); style: text, optional, one of the Style gallery's eight looks \
-             (`swimlane.style`, default no-fill-1, Style No Fill 1); margin: number, optional, the margin round the frame's lists and round what each lane holds, in inches, for the new \
-             frame and every new lane (default a new structure's: 0.25 in a US-units drawing, 7.5 mm in a metric one); phase_band: number, optional, how thick the band of the phases' titles is, in inches from 0.1 to 4 \
-             (default 0.35, and the structure keeps it); page: whole number, optional, the id of the page \
-             (default: the first page that is not a background). A frame that holds a list of lanes and, for phases, a list of phases is made at the back of the page, and it takes no shape that lies under it",
+            "orientation: text, optional, horizontal (lanes one under the next, the default) or vertical (side by side); lanes: whole number, optional, 1 to 256 (default 3); phases: \
+             whole number, optional, 0 to 256. Its default, 0, is no list of phases; x: number, optional. The left edge of the first lane in inches from the page's left edge (default \
+             0.5); y: number, optional. The top edge of the first lane in inches from the page's bottom edge (default 0.5 inch below the page's top); length: number, optional. Every \
+             lane's length in inches (default the page's width less 1 inch for horizontal lanes, its height less 1 for vertical ones); thickness: number, optional. Each lane's \
+             thickness in inches (default 1.25); label: text, optional, the lane label (default Function); labels: array of texts, optional. Each lane's own title, the first lane \
+             first, at most as many as the lanes (the others take `label`, and with no `lanes` there are as many lanes as titles); thicknesses: array of numbers, optional. Each lane's \
+             own thickness in inches, at least 0.4, the first lane first, at most as many as the lanes. The others take `thickness`, and with no `lanes` and no `labels` there are as \
+             many lanes as thicknesses; phase_label: text, optional, the phase label (default Phase); style: text, optional. One of the Style gallery's eight looks (`swimlane.style`, \
+             default no-fill-1, Style No Fill 1); margin: number, optional. The margin round the frame's lists and round what each lane holds, in inches, for the frame and every lane \
+             made. By default it is the margin a structure is made with: 0.25 in a US-units drawing, 7.5 mm in a metric one; phase_band: number, optional. The thickness of the band of \
+             the phases' titles, in inches from 0.1 to 4 (default 0.35, and the structure keeps it); page: whole number, optional. The id of the page (default: the first page that is \
+             not a background). A frame that holds a list of lanes and, for phases, a list of phases is made at the back of the page, and it takes no shape that lies under it",
             has_document,
             create
         ),
@@ -57,9 +62,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Insert Swimlane",
             ["Cross-Functional Flowchart", "Insert", "Swimlane"],
             None,
-            "lane: whole number, optional, a lane (the new lane goes before or after it) or another part of the structure (it goes at the end), and left out it is the page's first structure, at the end; \
-             where: text, optional, before or after (default after); label: text, optional, the label (default Function); page: whole number, optional, the id of the page \
-             (default: the page that has the shape named). The new lane is as thick as the lane next to it, and the lanes after it, with what they hold, make room",
+            "lane: whole number, optional, a lane (the lane added goes before or after it) or another part of the structure (it goes at the end). Left out, it is the page's first structure, at the end; \
+             where: text, optional, before or after (default after); label: text, optional, the label (default Function); page: whole number, optional. The id of the page \
+             (default: the page that has the shape named). The lane added is as thick as the lane next to it, and the lanes after it, with what they hold, make room",
             has_document,
             insert
         ),
@@ -68,9 +73,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Insert Separator",
             ["Cross-Functional Flowchart", "Insert", "Separator"],
             None,
-            "phase: whole number, optional, the phase to split (default the last of the structure that the shape named belongs to, or of the page's first); where: text, optional, before or after (default after): the new phase is the \
-             first or the second part; at: number, optional, where to split, in inches from the page's left edge (horizontal lanes) or bottom edge (vertical lanes) (default the middle of the phase); \
-             label: text, optional, the new phase's label (default Phase); page: whole number, optional, the id of the page. A structure with no phases is given a list of two. The length of the lanes is not changed",
+            "phase: whole number, optional, the phase to split (default the last of the structure that the shape named belongs to, or of the page's first); where: text, optional, before or after (default after). The \
+             phase added is the first or the second part; at: number, optional, where to split, in inches from the page's left edge (horizontal lanes) or bottom edge (vertical lanes) (default the middle of the phase); \
+             label: text, optional. The added phase's label (default Phase); page: whole number, optional, the id of the page. A structure with no phases is given a list of two. The length of the lanes is not changed",
             has_document,
             insert_phase
         ),
@@ -79,7 +84,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Move Swimlane",
             ["Cross-Functional Flowchart", "Arrange"],
             None,
-            "lane: whole number, a lane or a phase; to: whole number, its place in its list, from 0: it takes what it holds, and the others make room (dragging a lane by its header does the same); \
+            "lane: whole number, a lane or a phase; to: whole number, its place in its list, from 0. It takes what it holds, and the others make room (dragging a lane by its header does the same); \
              page: whole number, optional, the id of the page (default: the page that has the shape)",
             has_document,
             move_lane
@@ -89,9 +94,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Resize Swimlane",
             ["Cross-Functional Flowchart", "Arrange"],
             None,
-            "id: whole number, the shape: a lane, a phase, the list of lanes or the frame; size: number, optional, a lane's thickness or a phase's width in inches, at least 0.4 (a phase made wider takes the room \
-             from the next one, and the length of the lanes does not change); length: number, optional, how long the lanes are in inches, all of them, and the last phase takes the difference; \
-             page: whole number, optional, the id of the page (default: the page that has the shape)",
+            "id: whole number, the shape: a lane, a phase, the list of lanes or the frame; size: number, optional, a lane's thickness or a phase's width in inches, at \
+             least 0.4. A phase made wider takes the room from the next one, and the length of the lanes does not change; length: number, optional. The lanes' length \
+             in inches, all of them, and the last phase takes the difference; page: whole number, optional, the id of the page (default: the page that has the shape)",
             has_document,
             resize
         ),
@@ -100,8 +105,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Swimlane Orientation",
             ["Cross-Functional Flowchart", "Arrange"],
             None,
-            "orientation: text, horizontal (lanes one under the next) or vertical (side by side); id: whole number, optional, any shape that is a part of the structure (default the page's first): it is turned over its \
-             diagonal about its top left corner, the k-th lane staying the k-th, and what a lane holds staying in it; page: whole number, optional, the id of the page",
+            "orientation: text, horizontal (lanes one under the next) or vertical (side by side); id: whole number, optional, any shape that is a part of the structure (default the page's first). The \
+             structure is turned over its diagonal about its top left corner, the k-th lane staying the k-th, and what a lane holds staying in it; page: whole number, optional, the id of the page",
             has_document,
             orientation
         ),
@@ -110,11 +115,11 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Swimlane Direction",
             ["Cross-Functional Flowchart", "Arrange", "Direction"],
             None,
-            "direction: text, left_to_right or right_to_left; id: whole number, optional, any shape that is a part of the structure (default the page's first); page: whole number, optional, the id \
-             of the page. Right to Left is the structure seen in a mirror: the lanes' labels go to their right end, the phases swap their order and keep their widths, what the lanes hold goes to \
-             the mirrored place, standing lanes run from the right with their phase labels at the right, and the frame keeps its box unless its title is down a side (a Side Title style's bar, a pool's \
-             name strip): that title goes to the other side and the box moves by its width (the page grows for it when its Auto Size is on). The page's routing flows the same way where its style takes a direction and the lanes lie across \
-             the page, and standing lanes leave it. A pool turns as any other structure. One undo step, and none for the direction it has already. A structure another program drew is refused",
+            "direction: text, left_to_right or right_to_left; id: whole number, optional, any shape that is a part of the structure (default the page's first); page: whole number, optional, the id of the \
+             page. Right to Left is the structure seen in a mirror. The lanes' labels go to their right end, the phases swap their order and keep their widths, and what the lanes hold goes to the mirrored \
+             place. Standing lanes run from the right with their phase labels at the right. The frame keeps its box unless its title is down a side (a Side Title style's bar, a pool's name strip). That title \
+             goes to the other side and the box moves by its width (the page grows for it when its Auto Size is on). The page's routing flows the same way where its style takes a direction and the lanes lie \
+             across the page, and standing lanes leave it. A pool turns as any other structure. One undo step, and none for the direction it has already. A structure another program drew is refused",
             has_document,
             direction
         ),
@@ -123,7 +128,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Rotate Lane Label",
             ["Cross-Functional Flowchart", "Design"],
             None,
-            "ids: array of whole numbers, lanes (a frame or a list names all its lanes): the label's strip goes from the left of the lane to its top, or back, and the text turns with it and stays; \
+            "ids: array of whole numbers, lanes (a frame or a list names all its lanes). The label's strip goes from the left of the lane to its top, or back, and the text turns with it and stays; \
              page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             rotate_label
@@ -134,7 +139,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Cross-Functional Flowchart", "Design", "Style"],
             None,
             "style: text, one of the Style gallery's twelve tiles: no-fill-1, no-fill-2, no-fill-3, fill-1, fill-2, fill-3 (the title bar across the top), side-no-fill-1, side-no-fill-2, \
-             side-no-fill-3, side-fill-1, side-fill-2, side-fill-3 (down the left); id: whole number, optional, any shape that is a part of the structure (default the page's first); page: whole \
+             side-no-fill-3, side-fill-1, side-fill-2, side-fill-3 (down the left); id: whole number, optional. Any shape that is a part of the structure (default the page's first); page: whole \
              number, optional, the id of the page. The frame fills its title bar and, but for an ordinary 2, an edge band beside it, and grows outside its lists for them. The lists take the \
              inside's fill (none for No Fill, #7098AA for with Fill), and each lane fills its label strip. Every style draws a #0C445E line on every edge of the frame and the lanes, and a 3 \
              is its 1 with lane title bands a fifth wider (12 mm). One undo step, and none for the style the structure has. A pool is refused",
@@ -193,7 +198,7 @@ fn style(s: &mut Session, p: &Value) -> Result<Value> {
     let page = page_of(s, p, &ids, ID)?;
     // The style the structure has already changes nothing and is no undo step (applying the start style "changed nothing and made no undo step").
     let has = {
-        let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+        let doc = s.document_or(ID)?;
         swimlane_style::style_of_structure(doc, page, named).map_err(|e| e.into_engine(ID))?
     };
     if has.is_some_and(|h| h.id == style.id) {
@@ -218,7 +223,7 @@ fn style(s: &mut Session, p: &Value) -> Result<Value> {
 /// The page the command works on: the one named, else the first page holding all `ids`, else the first page that is not a background.
 fn page_of(s: &Session, p: &Value, ids: &[u32], cmd: &str) -> Result<u32> {
     let named = optional_whole(p, "page", cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     match (named, ids.is_empty()) {
         (Some(page), _) => Ok(page),
         (None, false) => page_for(doc, None, ids, cmd),
@@ -268,8 +273,8 @@ fn settle_new(doc: &mut diacraft_doc::Document, page: u32, ids: &[u32], follow: 
     grow_for_structure(doc, page, ids)
 }
 
-/// Asks Auto Size (`draw::fit_page`: whole sheets of the printer paper) to take in the shapes `ids` **and the frame and the lists of the structure each is a part of**
-/// (ours, issue 4 of the demo video). Looks at the shapes a command named or made, and no others; a lane inserted before another, a lane made
+/// Asks Auto Size (`draw::fit_page`: whole tiles of the printer paper) to take in the shapes `ids` **and the frame and the lists of the structure each is a part of**
+/// (ours). Looks at the shapes a command named or made, and no others; a lane inserted before another, a lane made
 /// thicker and a structure turned over its diagonal put the lanes after it where there was none, and the lane that is pushed past the edge is not the one that was made. A list is the box of its
 /// lanes and the frame the box of its lists, so these two take in the lane that lies furthest. With Auto Size off nothing grows, as for any other shape (the page is the person's to size).
 fn grow_for_structure(doc: &mut diacraft_doc::Document, page: u32, ids: &[u32]) -> std::result::Result<(), Problem> {
@@ -322,7 +327,7 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => required_ids(p, "ids", ID)?,
     };
     let page = page_of(s, p, &ids, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let found = swimlane::describe(doc, page).map_err(|e| e.into_engine(ID))?;
     let selected = swimlane::roles_of(doc, page, &ids).map_err(|e| e.into_engine(ID))?;
     let structures: Vec<Value> = found
@@ -350,68 +355,38 @@ fn info(s: &mut Session, p: &Value) -> Result<Value> {
 /// Makes a structure → `{page, frame, lane_list, lanes, phase_list, phases}`.
 fn create(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "swimlane.create";
-    let page = page_of(s, p, &[], ID)?;
-    let dir = match optional_text(p, "orientation", ID)? {
-        None => Dir::Down,
-        Some(word) => dir_of(word, ID)?,
-    };
-    let labels = text_list(p, "labels", ID)?;
-    let thicknesses = number_list(p, "thicknesses", ID)?;
-    let lanes = whole_in(p, "lanes", ID, if given > 0 { given } else { 3 }, MAX_NEW)?;
-    let phases = whole_in(p, "phases", ID, 0, MAX_NEW)?;
-    if lanes == 0 {
-        return Err(bad(ID, format!("`lanes` must be from 1 to {MAX_NEW}")));
-    }
-    if labels.len() > lanes {
-        return Err(bad(ID, format!("`labels` holds {} titles, more than the {lanes} lanes", labels.len())));
-    }
-    if thicknesses.len() > lanes {
-        return Err(bad(ID, format!("`thicknesses` holds {} thicknesses, more than the {lanes} lanes", thicknesses.len())));
-    }
-    let (setup, k) = {
-        let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
-        (draw::read_setup(doc, page).map_err(|e| e.into_engine(ID))?, units_per_inch(doc, page))
-    };
-    let x = optional_number(p, "x", ID)?.unwrap_or(0.5);
-    let y = optional_number(p, "y", ID)?.unwrap_or(setup.height - 0.5);
-    let length = optional_number(p, "length", ID)?.unwrap_or((room - 1.0).max(4.0));
-    let thickness = optional_number(p, "thickness", ID)?.unwrap_or(DEFAULT_THICKNESS_INCHES);
-    let margin = optional_number(p, "margin", ID)?;
-    let phase_band = optional_number(p, "phase_band", ID)?;
-    let lane_label = optional_text(p, "label", ID)?.unwrap_or(LANE_LABEL);
-    let phase_label = optional_text(p, "phase_label", ID)?.unwrap_or(PHASE_LABEL);
-    let style = optional_style(p, ID)?;
+    let params = create_params::params_of(s, p, ID)?;
     let made = s.edit("Add swimlanes", |doc| {
         let made = swimlane::create(
             doc,
-            page,
+            params.page,
             Create {
-                dir,
-                lanes,
-                phases,
-                left: x * k,
-                top: y * k,
-                length: length * k,
-                thickness: thickness * k,
-                lane_label,
-                phase_label,
-                lane_labels: &labels,
-                thicknesses: &thick,
-                margin,
-                phase_band,
-                above,
+                dir: params.dir,
+                lanes: params.lanes,
+                phases: params.phases,
+                left: params.x * params.k,
+                top: params.y * params.k,
+                length: params.length * params.k,
+                thickness: params.thickness * params.k,
+                lane_label: params.lane_label,
+                phase_label: params.phase_label,
+                lane_labels: &params.labels,
+                thicknesses: &params.thick,
+                margin: params.margin,
+                phase_band: params.phase_band,
+                above: params.above,
             },
         )
         .map_err(|e| e.into_engine(ID))?;
         // A new structure is Style No Fill 1 (`swimlane::create`); another style named is put on it in the same step.
-        if let Some(style) = style.filter(|st| st.id != swimlane_style::DEFAULT_FLOWCHART_STYLE) {
-            swimlane_style::apply(doc, page, Some(made.frame), style).map_err(|e| e.into_engine(ID))?;
+        if let Some(style) = params.style.filter(|st| st.id != swimlane_style::DEFAULT_FLOWCHART_STYLE) {
+            swimlane_style::apply(doc, params.page, Some(made.frame), style).map_err(|e| e.into_engine(ID))?;
         }
         let mut all = vec![made.frame, made.lane_list];
         all.extend(&made.lanes);
         all.extend(made.phase_list);
         all.extend(&made.phases);
-        settle_new(doc, page, &all, follow).map_err(|e| e.into_engine(ID))?;
+        settle_new(doc, params.page, &all, params.follow).map_err(|e| e.into_engine(ID))?;
         Ok(made)
     })?;
     let highest = [made.frame, made.lane_list]
@@ -421,18 +396,17 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         .chain(made.phases.iter().copied())
         .max()
         .unwrap_or(0);
-    s.note_id(page, highest);
+    s.note_id(params.page, highest);
     Ok(json!({
-        "page": page,
+        "page": params.page,
         "frame": made.frame,
         "lane_list": made.lane_list,
         "lanes": made.lanes,
         "phase_list": made.phase_list,
         "phases": made.phases,
-        "orientation": dir_word(dir),
+        "orientation": dir_word(params.dir),
     }))
 }
-
 fn inserted_json(page: u32, done: &Inserted) -> Value {
     let mut out = json!({ "page": page, "id": done.id, "list": done.list, "index": done.index });
     if let (Some(map), Some(made)) = (out.as_object_mut(), done.made.as_ref()) {
@@ -468,7 +442,7 @@ fn insert_phase(s: &mut Session, p: &Value) -> Result<Value> {
     let ids: Vec<u32> = target.into_iter().collect();
     let page = page_of(s, p, &ids, ID)?;
     let place = place_of(p, ID)?;
-    let k = s.document().map_or(1.0, |doc| units_per_inch(doc, page));
+    let k = page_scale(s, page);
     let at = optional_number(p, "at", ID)?.map(|a| a * k);
     let label = optional_text(p, "label", ID)?.unwrap_or(PHASE_LABEL);
     let above = s.id_floor(page);
@@ -511,7 +485,7 @@ fn resize(s: &mut Session, p: &Value) -> Result<Value> {
     if size.is_none() && length.is_none() {
         return Err(bad(ID, "give `size` (a lane's thickness or a phase's width) or `length` (the lanes' length), in inches"));
     }
-    let k = s.document().map_or(1.0, |doc| units_per_inch(doc, page));
+    let k = page_scale(s, page);
     s.edit_if("Resize swimlane", |doc| {
         let changed =
             swimlane::resize(doc, page, id, Sizes { size: size.map(|v| v * k), length: length.map(|v| v * k) }).map_err(|e| e.into_engine(ID))?;
@@ -533,7 +507,7 @@ fn orientation(s: &mut Session, p: &Value) -> Result<Value> {
     let id = match named {
         Some(id) => id,
         None => {
-            let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+            let doc = s.document_or(ID)?;
             let found = swimlane::describe(doc, page).map_err(|e| e.into_engine(ID))?;
             found.first().map(|st| st.lane_list).ok_or_else(|| bad(ID, "the page has no swimlanes: `swimlane.create` makes a structure of lanes"))?
         }
@@ -563,7 +537,7 @@ fn direction(s: &mut Session, p: &Value) -> Result<Value> {
     let id = match named {
         Some(id) => id,
         None => {
-            let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+            let doc = s.document_or(ID)?;
             let found = swimlane::describe(doc, page).map_err(|e| e.into_engine(ID))?;
             found.first().map(|st| st.lane_list).ok_or_else(|| bad(ID, "the page has no swimlanes: `swimlane.create` makes a structure of lanes"))?
         }
@@ -601,17 +575,4 @@ fn second_half(st: &swimlane::StructureInfo, (x, y): (f64, f64), [x0, y0, x1, y1
 /// Whether the paper-inch point (`x`, `y`) is in the box `r` (left, bottom, right, top).
 fn within(r: &Option<[f64; 4]>, x: f64, y: f64) -> bool {
     r.is_some_and(|[x0, y0, x1, y1]| x >= x0 && x <= x1 && y >= y0 && y <= y1)
-}
-pub(super) fn drop_part(s: &mut Session, spec: &MasterSpec, page: u32, x: f64, y: f64) -> Result<Value> {
-    const ID: &str = "shape.drop";
-    let found = {
-        let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
-    let k = s.document().map_or(1.0, |doc| units_per_inch(doc, page));
-    let k = s.document().map_or(1.0, |doc| units_per_inch(doc, page));
-pub(super) fn drop_pool(s: &mut Session, page: u32, (x, y): (f64, f64), (width, height): (f64, f64), inch: f64) -> Result<Value> {
-    let k = s.document().map_or(1.0, |doc| units_per_inch(doc, page));
-pub(super) fn drop_lane(s: &mut Session, page: u32, x: f64, y: f64) -> Result<Option<Value>> {
-    const ID: &str = "shape.drop";
-    let found = {
-        let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
 }

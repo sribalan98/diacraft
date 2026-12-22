@@ -1,87 +1,48 @@
-//! DiaCraft container: the bounded ZIP archive and the bounded XML tree that both of DiaCraft's package formats are made of. The VSDX
-//! package (`diacraft-opc`, Open Packaging Conventions) and the OpenDocument package (`.odg`) are each a ZIP archive of XML parts and
-//! other files, and this crate reads and writes that layer once, for both (a standalone crate at layer 0, which `opc`
-//! uses through the intra-layer chain `["container", "opc"]`).
+//! DiaCraft container: the bounded ZIP archive and the bounded XML tree that both of DiaCraft's package formats are made of, VSDX (through
+//! `diacraft-opc`) and OpenDocument, read and written once for both.
 //!
-//! This is the front door for hostile files, and it is standalone (no workspace dependency). It opens no file and no network connection:
-//! names are keys, and nothing a name says reaches a file system.
-//!
-//! * [`zip::Archive`] reads an archive: the end record, the ZIP64 records and the central directory, from the public PKWARE APPNOTE with
-//!   no ZIP library (the library first used spent minutes on a file of a megabyte whose tail was end-record signatures, and
-//!   690 MB on a file of 64 MB of empty extra fields, before any limit applied). Each row is put to a [`zip::Judge`], the caller's rules
-//!   for names (OPC's part names, or [`zip::Plain`]'s exact names for ODF), and then to this crate's own: the count, encryption (refused),
-//!   the method (stored or deflate), the ratio, the caps and the total, before anything is inflated; then the layout (no two entries
-//!   share a byte); then each entry is inflated when asked, within its limit, and checked against its size and checksum.
-//! * [`zip::ArchiveWriter`] writes one: the method asked for, local and central headers that agree, no extra field, folders and names
-//!   with spaces as given, and the same bytes for the same entries. It also copies an entry of an archive it read as it is
-//!   ([`zip::ArchiveWriter::copy`]): its compressed bytes, flags, extra fields, dates and attributes, byte for byte
-//!   when its headers agree, so that a package copied entry by entry comes back the same file; and [`zip::copy_account`] says, without
-//!   writing anything, what such a copy rewrites and leaves out of an archive, so that a copy that is not the same file
-//!   always has a stated cause.
-//! * [`par`] runs tasks on worker threads and gives the results back **in the order the tasks were given** (`std::thread::scope`, no pool; a task that panics is an error in its
-//!   place; the threads are made only when a task needs one and never on the web), and [`zip::ArchiveWriter::add_many`] writes the entries of an archive compressed on threads: **the archive is
-//!   byte for byte the one that adding them one after another writes, at any number of threads**. How many threads work may use is the caller's to say ([`par::default_threads`] is the
-//!   default of an app: the cores less one, or `DIACRAFT_THREADS`).
-//! * [`xml`] is a tree that keeps what a save needs to write back unchanged (attribute order, prefixes and declarations, white space,
-//!   comments and instructions), with no DTD, no entity and nothing fetched, and with depth, items and attribute sizes bounded; and the
-//!   writer of such a tree ([`xml::to_bytes`]). A document of any number of children is read as a stream, one child of the root's tree at a
-//!   time ([`xml::XmlText`], [`xml::Pull`] and [`xml::PullLimits`]), and written child by child ([`xml::RootWriter`]).
-//!
-//! * [`inflate`] inflates a slice: raw DEFLATE and zlib streams that are not entries of an archive (a page of a draw.io file, a text chunk of a PNG), within a cap on the
-//!   output and a ratio of output to input, charged before each chunk is kept, with the bytes made counted in [`Work::inflated`]. Every inflate of bytes that are
-//!   not an archive's entries has this one home.
-//!
-//! * [`entity`] decodes the character references of a label's markup (`&amp;`, `&#946;`), for the readers whose labels are HTML or text that may hold one.
-//!
-//! * [`text`] tells the characters a label leaves out because they could make it read as another: those that turn text round, and the two noncharacters.
-//!
-//! * [`notes`] counts what a reader of another program's file did not keep as it was, by class and with the first cases of each, for the sentences a person is told.
-//!
-//! * [`canon`] is the content check: whether two packages say the same thing, under the rules of the design's section 4.3 (spacing,
-//!   attribute order, prefixes and comments ignored; numbers by value where a format says; keyed siblings as sets), configured by each
-//!   format's own lists.
-//!
-//! **Nothing panics, and memory that runs out while an entry is inflated is an error** ([`ContainerError::OutOfMemory`]), not an abort.
-//! Every limit is a named constant with the rule that sets it ([`limits`]) and a field of [`Limits`]; what a read cost is counted in a
-//! [`Work`], in the units each loop walks, for the tests that hold a cost to a count. Every error has a [`class`](ContainerError::class),
-//! the snake-case word, which keeps for ODF.
-//!
-//! The rules of the reader in full, and what each costs, are in `zipdir.rs` and `zipread.rs`, moved here from `diacraft-opc`
-//! with the reading unchanged; `diacraft-opc`'s documentation keeps the measured costs of its package reads.
+//! It is the front door for hostile files and stands alone at layer 0: it opens no file and no network connection, and a name is a key
+//! that never reaches a file system. [`zip`] reads and writes archives, [`xml`] is the tree a save writes back unchanged, [`canon`] the
+//! content check, [`par`] the threads, [`inflate`] every stream that is not an archive's entry, and [`base64`], [`entity`], [`text`],
+//! [`line_read`] and [`notes`] the small readers the formats share. **Nothing panics, and memory that runs out while an entry is
+//! inflated is an error** ([`ContainerError::OutOfMemory`]). Every limit is a constant of [`limits`] and a field of [`Limits`]; what a
+//! read cost is counted in a [`Work`], in the units each loop walks. Every error has a [`class`](ContainerError::class), the word of
+//! Which keeps for ODF.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "header lengths are checked against the ZIP u16 cap by `fits`, and sizes are checked against MAX_PART_BYTES and MAX_PACKAGE_BYTES before the cast"
+)]
 
-use std::fmt;
-
+pub mod base64;
 pub mod canon;
 pub mod entity;
-pub mod inflate;
 pub mod limits;
+pub mod line_read;
 pub mod notes;
 pub mod par;
 pub mod png_text;
-pub mod spare;
 pub mod text;
 pub mod work;
 pub mod xml;
-mod xml_out;
-pub mod xml_scan;
-mod zipdir;
-mod zipread;
-mod zipwrite;
+pub mod zip;
 
-#[cfg(kani)]
-mod kani_proofs;
+#[cfg(not(test))]
+mod fault;
+#[cfg(not(any(test, feature = "test-support")))]
+mod test_support;
 
 pub use limits::{Limits, XmlLimits};
+pub use par::spare;
 pub use work::Work;
 pub use xml::XmlError;
+pub use xml::scan as xml_scan;
+pub use zip::inflate;
 
-/// The ZIP layer: reading an archive and writing one.
-pub mod zip {
-    pub use crate::zipread::{Archive, Detached, Entry, IntoDone, IntoJob, Judge, Method, Plain, Verdict, directory_rows};
-    pub use crate::zipwrite::{Add, ArchiveWriter, Copied, CopyAccount, Dropped, Pack, Packed, Workers, copy_account, copy_account_counted, pack};
-}
+use std::fmt;
 
 /// Why an archive could not be read or written. Every error has a [`class`](ContainerError::class): the snake-case word of the error
 /// table in where the spec names one, so that a harness compares classes and not wording; where
@@ -181,3 +142,15 @@ impl std::error::Error for ContainerError {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/container/src/lib/fault.rs"]
+mod fault;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/container/test_support.rs"]
+pub mod test_support;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/container/src/lib/kani_proofs.rs"]
+mod kani_proofs;

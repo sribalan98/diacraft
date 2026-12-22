@@ -8,7 +8,7 @@
 
 use diacraft_doc::{Cell, CellName, Row, TextGroup, Value, stamp_text_group};
 
-use super::{no_palette, owned, row_props};
+use super::{fixtures::no_palette, owned, row_props};
 
 /// One cell: its name and the values (text, unit) it takes.
 pub(super) type Options = (&'static str, Vec<(&'static str, &'static str)>);

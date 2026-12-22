@@ -1,7 +1,7 @@
 //! The sentences of a write of a scene.
 
 /// Every class of the table, in order, each with its one and its many sentence: `{n}` is the count, and `{names}` the names of the cases.
-pub const SCENE_CLASSES: &[(&str, &str, &str)] = &[
+pub(super) const SCENE_CLASSES: &[(&str, &str, &str)] = &[
     ("excalidraw_write_pages_left_out", "1 other page was not saved: {names}.", "{n} other pages were not saved: {names}."),
     ("excalidraw_write_hidden_left_out", "1 shape on hidden layers was not saved.", "{n} shapes on hidden layers were not saved."),
     ("excalidraw_write_shape_dropped", "1 line too long for the file was left out.", "{n} lines too long for the file were left out."),

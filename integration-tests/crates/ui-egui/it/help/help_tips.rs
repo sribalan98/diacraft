@@ -14,7 +14,7 @@ use egui::{Key, Pos2, Rect, Role, Vec2, pos2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, edit_window_with, key_without_waiting, shape_ids};
+use crate::edit::text::editing::{drag_tile_to, edit_window, edit_window_with, key_without_waiting, shape_ids};
 use crate::support::{Rest, Window, click, move_to, press, run_command, stepped_window};
 
 const SIZE: [f32; 2] = [1400.0, 900.0];
@@ -32,6 +32,7 @@ const OUTSIDE_THE_RIBBON: [&str; 10] = [
     "app.about",
     "window.options",
 ];
+
 // ------------------------------------------------------------------------------------------------ helpers
 
 /// Every text the last frame painted, with where its galley starts.
@@ -513,7 +514,7 @@ fn options_general_and_advanced_apply_the_tip_settings_on_ok_only() {
 
 // ------------------------------------------------------------------------------------------------ coverage
 
-/// A command a person can run from a list of commands: it has a label and a menu path, it takes nothing it must be given, and it is not a query
+/// A command a person can run from a list of commands: it has a label and a menu path, it takes nothing it must be given, and it is not a query.
 /// A key of a params doc is optional when it says so, or says what happens without it.
 fn runnable(menu: &[&str], params: &str) -> bool {
     !menu.is_empty()
@@ -523,7 +524,6 @@ fn runnable(menu: &[&str], params: &str) -> bool {
                 .filter(|part| part.contains(':'))
                 .all(|part| part.contains("optional") || part.contains("without it") || part.contains("default")))
 }
-
 
 /// The keys the table must describe: every built ribbon control that runs a command (menu rows and launchers too), the Quick Access Toolbar's and the File view's
 /// commands, and every runnable command no control reaches. A key is the control's id where the control fixes parameters, else its id or its command's.

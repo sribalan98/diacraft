@@ -8,6 +8,7 @@ fn job() -> PrintJob {
         collate: true,
         duplex: Duplex::LongEdge,
         grayscale: true,
+        paper: Some((8.5, 11.0)),
     }
 }
 
@@ -21,12 +22,24 @@ fn the_choices_become_the_spoolers_job_and_the_sheets_keep_their_size() {
     assert_eq!(spooler.title, "plan.vsdx");
     assert!(spooler.grey_pages, "a black and white print is a PDF made grey, which a driver with no grey option still prints");
     assert_eq!(spooler.driver_settings, None, "no driver dialog is opened, so no driver's settings travel");
+    assert_eq!(spooler.windows_route, craft_print::WindowsRoute::Xps, "the pages reach a Windows driver as vectors");
     let colour = spooler_job(&PrintJob { grayscale: false, ..job() });
     assert!(!colour.grey_pages && !colour.grayscale, "a colour print is neither");
     let default = spooler_job(&PrintJob { duplex: Duplex::PrinterDefault, ..job() });
     assert_eq!(default.duplex, None, "the printer's own setting stands");
     assert_eq!(spooler_job(&PrintJob { duplex: Duplex::OneSided, ..job() }).duplex, Some(craft_print::Duplex::Off));
     assert_eq!(spooler_job(&PrintJob { duplex: Duplex::ShortEdge, ..job() }).duplex, Some(craft_print::Duplex::ShortEdge));
+}
+
+/// The spooler is asked for the sheets' paper by its CUPS name, so a queue whose own paper is another prints the sheet on the paper it was made for.
+#[test]
+fn the_job_names_the_paper_of_its_sheets() {
+    let media = |paper| spooler_job(&PrintJob { paper, ..job() }).options;
+    let named = |name: &str| vec![("media".to_owned(), name.to_owned())];
+    assert_eq!(media(Some((8.5, 11.0))), named("na_letter_8.5x11in"));
+    assert_eq!(media(Some((210.0 / 25.4, 297.0 / 25.4))), named("iso_a4_210x297mm"));
+    assert_eq!(media(Some((7.0, 10.0))), named("Custom.504x720"), "a size with no name goes in points");
+    assert_eq!(media(None), Vec::<(String, String)>::new(), "no paper named, the printer's own");
 }
 
 /// Where a real printer would be reached, said without reaching it: `command_preview` describes the job and starts nothing.
@@ -51,6 +64,11 @@ fn a_job_is_the_lp_command_for_the_printer_with_the_options_chosen() {
             "-o",
             "print-color-mode=monochrome",
             "-o",
+            "fit-to-page=false",
+            "-o",
+            "print-scaling=none",
+            "-o",
+            "media=na_letter_8.5x11in"
         ]
     );
 }

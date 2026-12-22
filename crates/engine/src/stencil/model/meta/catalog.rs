@@ -1,3 +1,10 @@
+//! What the catalogue holds of a master.
+
+use crate::draw::actions::Dialog;
+use crate::stencil::dress::FieldDef;
+
+use super::{ActionRow, Pattern, Sizes, UserRow};
+
 /// What the catalogue holds of a master.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Catalog {
@@ -29,6 +36,7 @@ pub(crate) enum Points {
     /// What the master's source gives: this many, wherever it puts them (the master's own tests hold their places).
     Observed(u16),
 }
+
 impl Catalog {
     /// An entry that holds nothing: the base of a family's table.
     pub(crate) const NONE: Catalog = Catalog {
@@ -44,4 +52,3 @@ impl Catalog {
         pattern: None,
     };
 }
-

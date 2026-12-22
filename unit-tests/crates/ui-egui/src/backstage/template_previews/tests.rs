@@ -1,3 +1,7 @@
+use super::seams::all;
+use super::*;
+
+/// All the pictures together are at most 600,000 bytes: the browser downloads them with the program.
 #[test]
 fn the_pictures_together_are_within_the_cap() {
     let total: usize = all().map(|(_, png)| png.len()).sum();
@@ -25,6 +29,7 @@ fn every_picture_reads_as_two_sizes_of_a_drawing_on_the_frames_paper() {
     }
 }
 
+/// Every template the catalogue lists has its picture, but the Blank drawing, which keeps its plain page.
 #[test]
 fn every_template_but_the_blank_drawing_has_a_picture() {
     let missing: Vec<&str> =
@@ -39,6 +44,9 @@ fn bytes_that_are_no_picture_of_the_layout_read_as_none() {
     let mut bytes = Vec::new();
     {
         let mut encoder = png::Encoder::new(&mut bytes, 4, 4);
+        encoder.set_color(png::ColorType::Rgb);
+        encoder.set_depth(png::BitDepth::Eight);
+        let mut writer = encoder.write_header().unwrap();
         writer.write_image_data(&[200; 48]).unwrap();
     }
     assert!(decode(&bytes).is_none(), "a PNG of another size");

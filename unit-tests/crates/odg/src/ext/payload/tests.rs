@@ -10,6 +10,7 @@ fn heavy(cells: usize) -> Vec<(String, String)> {
     encode(&t).ok().flatten().unwrap_or_default()
 }
 
+/// The bytes of a fragment are charged before it is parsed, in the writer's decode too: the reader of a style charges the
 /// bytes of each attribute it reads, so a read of a drawing never shows the charge of the fragment, but the writer's decode has no such read before it: a value of
 /// 400,000 bytes (white space after the root, which parses) costs the items they stand for, and a budget under them refuses it.
 #[test]
@@ -69,6 +70,8 @@ fn an_overlay_replaces_the_section_of_a_key_puts_the_others_last_and_takes_out_w
         s.cells.insert(CellName::new("V"), diacraft_doc::Cell::constant(diacraft_doc::Value::from_number(7.0).unwrap()));
         Arc::new(s)
     }];
+    let gone =
+        vec![Gone::Section(SectionKey::new("S1", None)), Gone::Section(SectionKey::new("S4", None)), Gone::Section(SectionKey::new("Nothing", None))];
     assert!(overlay(&mut sheet, Cells::new(), put, &gone).is_ok());
     let names: Vec<(&str, Option<u32>)> = sheet.sections.iter().map(|s| (s.name.as_str(), s.ix)).collect();
     assert_eq!(names, [("S0", None), ("S2", None), ("S3", None), ("New", None), ("Geometry", Some(2))]);
@@ -145,6 +148,7 @@ fn a_list_of_removals_is_read_to_a_cap_and_charged_for_what_it_reads() {
     assert_eq!(decode_free(&limits, u64::MAX, &few).map(|(t, took)| (t.gone.len(), took)).ok(), Some((2, 2)));
 }
 
+pub(super) fn glue(begin: bool, to_sheet: u32) -> Glue {
     Glue {
         begin,
         to_sheet,

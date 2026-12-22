@@ -1,15 +1,12 @@
-//! What `shape.formatting` says of a shape's reflection, glow, soft edges, bevel and 3-D rotation: each **only while it is active**, as the shadow is shown
-//! only when a shape shows one.
+//! What `shape.formatting` says of a shape's reflection, glow, soft edges, bevel and 3-D rotation: each **only while it is active**
+//! As the shadow is shown only when a shape shows one.
 //!
-//! **Active**: a glow, reflection or soft edge with a size above 0, a bevel with a top or a bottom type other than 0, a 3-D turn with a `RotationType` other than 0. The cells
-//! are read as the renderer reads them: found by inheritance, a theme marker asked of the theme (the bottom bevel and the 3-D turn have no theme entry
-//! and read the root's).
+//! **Active**: a glow, reflection or soft edge with a size above 0, a bevel with a top or a bottom type other than 0, a 3-D turn with a
+//! `RotationType` other than 0. The cells are read as the renderer reads them: found by inheritance, a theme marker asked of the theme ( the bottom bevel and the 3-D turn have no theme entry and read the root's).
 //!
-//! **What is not painted is not shown**: a shape that paints no fill and no line shows no glow, soft edges or bevel (they take its silhouette); its
-//! reflection and its turn still show when it has words, which both take part in. **A group answers with its own cells**, which is what the commands write, whether
-//! or not its own sheet paints anything.
-//!
-//! **Units** are the commands': percent, points and degrees.
+//! **What is not painted is not shown**: a shape that paints no fill and no line shows no glow, soft edges or bevel (they take its
+//! silhouette); its reflection and its turn still show when it has words, which both take part in. **A group answers with its own cells**,
+//! which is what the commands write, whether or not its own sheet paints anything. **Units** are the commands': percent, points and degrees.
 
 use diacraft_doc::{CellAddr, ShapeRef, SheetRef};
 
@@ -128,6 +125,7 @@ impl Default for EffectFields {
 }
 
 /// A cell's number as a table number: 0 for none, a number past the table capped.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the table number is clamped to 0 to 255")]
 fn table(n: f64) -> u8 {
     if n.is_finite() { n.round().clamp(0.0, 255.0) as u8 } else { 0 }
 }
@@ -198,4 +196,5 @@ pub(super) fn effect_looks(r: &Reader<'_, '_>, at: &ShapeRef) -> EffectLooks {
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/engine/src/formatting/fx_read/kani_proofs.rs"]
 mod kani_proofs;

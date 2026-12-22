@@ -1,3 +1,7 @@
+//! What `deny.toml` allows: the licences of everything, and more for a named crate.
+
+use std::collections::{BTreeMap, BTreeSet};
+
 /// What `deny.toml` allows: the licences of everything, and more for a named crate.
 #[derive(Debug, Clone, Default)]
 pub struct Allowed {
@@ -11,4 +15,3 @@ impl Allowed {
         self.global.contains(id) || self.per_crate.get(krate).is_some_and(|set| set.contains(id))
     }
 }
-

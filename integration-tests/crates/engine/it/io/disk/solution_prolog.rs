@@ -1,17 +1,17 @@
 //! A Save As to a VSDX type writes DiaCraft's solution part with **no XML declaration**, whatever format the drawing came from, and the data in it comes back through the file and through a
 //! `.diacraft` file and an `.odg` (the check of the files in the VSDX application: it logs an invalid parameter for a part that starts with a declaration, and drops it when it saves).
 //!
-//! The writers' own bytes are tested in `crates/vsdx/tests/it/solution_prolog.rs`; these go through a session, as a person saves: Save As from a drawing made new, from a `.diacraft` file, from an
-//! `.odg`, and a save into a file whose part starts with a declaration (only builds before 0.2.4 wrote one). Every file is built in code.
+//! The writers' own bytes are tested in `integration-tests/crates/vsdx/it/write/solution_rows/solution_prolog.rs`; these go through a session, as a person saves: Save As from a drawing made new, from a `.diacraft` file, from an
+//! `.odg`, and a save into a file whose part starts with a declaration. Every file is built in code.
 
 use diacraft_engine::Session;
 use diacraft_opc::{Limits, Package};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, pinned};
-use crate::odg_build::{Drawing, rect};
 use crate::run;
+use crate::support::native_common::{Dir, pinned};
+use crate::support::odg_build::{Drawing, rect};
 
 const SOLUTION: &str = "/visio/solutions/solution1.xml";
 
@@ -20,6 +20,7 @@ const DECLARED_PART: &str = concat!(
     "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\r\n",
     r#"<SolutionXML Name="DiaCraft"><dc:Data xmlns:dc="urn:app.diacraft:extension" dc:version="1"><dc:snap strength_grid="40"/></dc:Data></SolutionXML>"#
 );
+
 /// The solution part of the package, which must have one.
 fn solution(bytes: &[u8]) -> String {
     let pkg = Package::read(bytes, &Limits::default()).unwrap();
@@ -101,7 +102,6 @@ fn a_save_as_from_an_odg_writes_the_part_with_no_declaration_and_the_data_comes_
     assert_starts_at_the_root(&solution(&dir.read("d.vsdx")), "an .odg trip");
     assert_eq!(settings(&mut open(&dir, "d.vsdx")), want);
 }
-
 
 /// A save that writes nothing of DiaCraft's data leaves a part that starts with a declaration as it was; a save of the data writes it with none.
 #[test]

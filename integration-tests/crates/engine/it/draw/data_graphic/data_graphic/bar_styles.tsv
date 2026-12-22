@@ -1,0 +1,121 @@
+case	detail	value
+progress	Minimum Value	0
+progress	Maximum Value	100
+progress	Value Position	Interior
+progress	Value Format	
+progress	Value Font Size	8 pt
+progress	Label Position	Top
+progress	Label	Default
+progress	Label Font Size	8 pt
+progress	Callout Offset	None
+progress	Callout Width	0
+bar_1	Minimum Value	0
+bar_1	Maximum Value	100
+bar_1	Value Format	
+bar_1	Value Font Size	8 pt
+bar_1	Label	Default
+bar_1	Label Font Size	8 pt
+bar_1	Callout Offset	None
+bar_1	Callout Width	0
+bar_1	Value Position	Interior
+bar_1	Label Position	Top
+bar_2	Minimum Value	0
+bar_2	Maximum Value	100
+bar_2	Value Format	
+bar_2	Value Font Size	14 pt
+bar_2	Label	Default
+bar_2	Label Font Size	6 pt
+bar_2	Value Position	Left
+bar_2	Label Position	Left
+bar_2	Callout Offset	None
+bar_2	Callout Width	0
+bar_3	Minimum Value	0
+bar_3	Maximum Value	100
+bar_3	Value Format	
+bar_3	Value Font Size	6 pt
+bar_3	Label	Default
+bar_3	Label Font Size	6 pt
+bar_3	Callout Offset	None
+bar_3	Callout Width	0
+bar_3	Value Position	Interior
+bar_3	Label Position	Left
+bar_4	Minimum Value	0
+bar_4	Maximum Value	100
+bar_4	Value Format	
+bar_4	Value Font Size	8 pt
+bar_4	Label	Default
+bar_4	Label Font Size	8 pt
+bar_4	Callout Offset	None
+bar_4	Callout Width	0
+bar_4	Label Position	Top
+bar_4	Value Position	Not Shown
+circle	Minimum Value	0
+circle	Maximum Value	100
+circle	Value Format	
+circle	Value Font Size	8 pt
+circle	Label	Default
+circle	Label Font Size	8 pt
+circle	Label Position	Bottom
+circle	Value Position	Right
+circle	Callout Offset	None
+circle	Callout Height	0
+people	Value Format	
+people	Value Font Size	8 pt
+people	Label Font Size	8 pt
+people	Callout Offset	None
+people	Label 1	Default
+people	Field 2	[Not used]
+people	Label 2	Default
+people	Field 3	[Not used]
+people	Label 3	Default
+people	Field 4	[Not used]
+people	Label 4	Default
+people	Field 5	[Not used]
+people	Label 5	Default
+people	Value Position	Interior
+people	Label Position	Not Shown
+people	Callout Width	0
+thermometer	Value Format	
+thermometer	Value Font Size	8 pt
+thermometer	Label Font Size	8 pt
+thermometer	Label 1	Default
+thermometer	Field 2	[Not used]
+thermometer	Label 2	Default
+thermometer	Field 3	[Not used]
+thermometer	Label 3	Default
+thermometer	Field 4	[Not used]
+thermometer	Label 4	Default
+thermometer	Field 5	[Not used]
+thermometer	Label 5	Default
+thermometer	Value Position	Interior
+thermometer	Label Position	Not Shown
+thermometer	Callout Offset	None
+thermometer	Callout Height	0
+stars	Minimum Value	0
+stars	Maximum Value	100
+stars	Value Format	
+stars	Value Font Size	8 pt
+stars	Label	Default
+stars	Label Font Size	8 pt
+stars	Callout Offset	None
+stars	Callout Width	0
+stars	Value Position	Not Shown
+stars	Label Position	Top
+graph	Minimum Value	0
+graph	Maximum Value	100
+graph	Value Format	
+graph	Value Font Size	8 pt
+graph	Label Font Size	8 pt
+graph	Callout Height	0
+graph	Value Position	Interior
+graph	Label Position	Not Shown
+graph	Callout Offset	None
+graph	Label 1	Default
+graph	Field 2	[Not used]
+graph	Label 2	Default
+graph	Field 3	[Not used]
+graph	Label 3	Default
+graph	Field 4	[Not used]
+graph	Label 4	Default
+graph	Field 5	[Not used]
+graph	Label 5	Default

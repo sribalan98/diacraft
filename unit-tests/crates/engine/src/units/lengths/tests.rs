@@ -1,10 +1,8 @@
 //! The field's lengths and angles: what is typed, what is shown, and back.
 
-#![allow(clippy::unwrap_used)]
-
 use super::*;
 
-fn len(text: &str) -> Result<f64, String> {
+pub(super) fn len(text: &str) -> Result<f64, String> {
     parse_length(text, Unit::Inch)
 }
 
@@ -51,7 +49,6 @@ fn the_four_operations_work_with_units_and_plain_numbers() {
     assert!(near(parse_length("1 + 2", Unit::Foot).unwrap(), 36.0));
 }
 
-#[test]
 #[test]
 fn an_angle_takes_degrees_radians_and_arithmetic() {
     assert!(near(parse_angle("90").unwrap(), 90.0));
@@ -101,7 +98,9 @@ fn what_is_shown_is_read_back_as_it_was() {
     }
 }
 
-/// R17 (owner ruling 2026-11-30): the list's twenty, in order, and the `U` each gives the page.
+// ---- measurement units ----------------------------------------------------------------------------------------------------------------
+
+/// The list's twenty, in order, and the `U` each gives the page.
 #[test]
 fn the_measurement_units_list_holds_the_twenty_in_order() {
     let listed: Vec<(&str, &str)> = MEASURE_UNITS.iter().map(|m| (m.name, m.unit.code())).collect();

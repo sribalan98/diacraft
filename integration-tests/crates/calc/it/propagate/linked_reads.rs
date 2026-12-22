@@ -10,8 +10,8 @@ use diacraft_calc::{Budget, EvalOptions, Fonts, changes_between, commit_changed}
 use diacraft_doc::{CellAddr, CellEdit, Document, Lookup, Owner, RowKey, SheetRef, Value as DocValue, WriteOrigin};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 
-use crate::path_functions::{earc, ln, mv, section};
-use crate::text_measure::{TERM, em, parts, pt, shape};
+use crate::functions::path_functions::{earc, ln, mv, section};
+use crate::functions::text_measure::{TERM, em, parts, pt, shape};
 
 /// The length of the curve of a move to (0, 0) and an elliptical arc to (4, 0) through (2, 1) with a ratio of 2, 4.8442 and some.
 const CURVE: f64 = 4.844_2;

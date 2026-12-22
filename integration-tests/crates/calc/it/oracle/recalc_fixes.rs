@@ -39,6 +39,9 @@ impl Calculator for Echo {
         }
         Arc::new(e)
     }
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn c(hex: &str) -> E {
     let n = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
     E::Col((n >> 16) as u8, (n >> 8) as u8, n as u8)
@@ -154,7 +157,7 @@ fn a_variant_colour_with_no_theme_is_the_tables_accent_colour() {
     expect("case", with_root(&[], "-", r#"THEMEVAL("variantcolor2")"#), c("9dbb61"));
     // A default replaces the table.
     expect("default", with_root(&[], "0", r#"THEMEVAL("VariantColor1",RGB(1,2,3))"#), c("010203"));
-    // The seventh is the table's `Dark`, black (settled: 39 cells in files with no theme part hold it).
+    // The seventh is the table's `Dark`, black (settled by a sample: 39 cells in files with no theme part hold it).
     expect("seventh", with_root(&[], "0", r#"THEMEVAL("VariantColor7")"#), c("000000"));
     // An eighth is no name at all.
     expect("eighth", with_root(&[], "0", r#"THEMEVAL("VariantColor8")"#), E::Err(diacraft_calc::CellError::Value));
@@ -195,8 +198,8 @@ fn a_bare_call_with_no_theme_in_a_cell_the_table_does_not_cover_is_not_an_error(
 
 #[test]
 fn a_bare_call_in_an_uncovered_cell_under_a_theme_is_the_root_styles_cell_too() {
-    // As rewrote it: "a host in no table gives the root style's cell of the host's own name, with or without a theme, and no
-    // call with no argument gives `#VALUE!`". (kept `#VALUE!` under a theme, and the rule has moved.)
+    // As it now reads: "a host in no table gives the root style's cell of the host's own name, with or without a theme, and no
+    // call with no argument gives `#VALUE!`". (`#VALUE!` was kept under a theme before, and the rule has moved.)
     let shape = bare_in_uncovered("40");
     let mut doc = DocBuilder::new().page(1, PageBuilder::new().shape(shape)).build();
     doc.themes.push(ThemeXml::default().part());
@@ -338,8 +341,6 @@ fn every_kind() -> Document {
 
 pub(crate) fn salted(doc: &Document, calc: &mut dyn Calculator, policy: SaltPolicy) -> diacraft_calc::RecalcReport {
     recalc_all_salted(doc, &Budget::default(), EvalOptions { operands: OperandMode::Cached, ..EvalOptions::default() }, calc, Some(policy))
-}
-
 }
 
 #[test]

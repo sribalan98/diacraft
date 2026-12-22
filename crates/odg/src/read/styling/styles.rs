@@ -1,3 +1,33 @@
+//! The styles of a drawing as ODF holds them: every `style:style` and `style:default-style` of the families the
+//! model maps (`graphic`, `paragraph`, `text`), by family and name, with the properties of each that the model has a cell for, the common elements
+//! those properties name (dashes, markers, gradients, list styles, font faces), the page layouts, and the layer set. What the model has no cell for
+//! is counted (`kept`), and its bytes stay in the file.
+//!
+//! **Lookup**: a reference from `content.xml` is looked for in its automatic styles and then in `office:styles`, and one from `styles.xml` in
+//! its own automatic styles and then in `office:styles`. A parent is looked for in `office:styles` and then, breaking the standard with a warning
+//! In the automatic styles of the style's own file; a name that finds no style resolves as if absent, with one warning per name.
+//! **Chains** (`StyleSet::chain`): a style, its parent, the parent's parent, ..., at most [`MAX_CHAIN`] steps and never round a cycle, each step
+//! counted.
+mod collect;
+mod family;
+mod kind;
+mod odf_style;
+mod p;
+mod resolved;
+mod resolver;
+mod style_set;
+
+use crate::read::Reader;
+use crate::read::values::names::Ns;
+use crate::read::values::units::Length;
+use collect::Collect;
+pub(crate) use family::Family;
+pub(crate) use kind::Kind;
+pub(crate) use odf_style::OdfStyle;
+pub(crate) use p::P;
+pub(crate) use resolved::Resolved;
+pub(crate) use resolver::Resolver;
+pub(crate) use style_set::{Dash, PageLayout, Run, StyleSet, mirrors_said};
 
 /// Most styles a chain holds: the start and 64 parents (as for VSDX styles).
 pub(crate) const MAX_CHAIN: usize = 65;
@@ -88,6 +118,10 @@ pub(crate) struct Dia {
     pub glue_own: bool,
     /// `diacraft:face`: a custom shape that names the style is a group's face, its own figure (`1`) or its words alone (`text`),
     /// which the reader folds into the group and makes no shape of.
+    pub face: Option<crate::write::elements::groups::FaceMark>,
+    /// `diacraft:box`, `diacraft:frame` and `diacraft:turn`, as the attributes have them: the frame a flat drawing keeps for a group on the group's own style, read as an
+    /// entry's attributes are. Each at most `MOST_FRAME_TEXT` bytes; a longer one reads as none.
+    pub group_frame: [Option<String>; 3],
 }
 
 /// An attribute of the `Style` group of a style sheet's text properties, as the file wrote it.
@@ -132,6 +166,7 @@ pub(crate) fn reads(paragraph: bool, ns: Ns, local: &str) -> bool {
     (if paragraph { PARAGRAPH } else { TEXT }).iter().any(|(owner, name, _)| *owner == ns && *name == local)
 }
 
+/// The attribute of `style:text-properties` the property `p` is, by namespace and local name, when the model maps it: what a held spelling names ([`crate::read::kept::held`]).
 pub(crate) fn text_attribute(p: P) -> Option<(Ns, &'static str)> {
     TEXT.iter().find(|(_, _, q)| *q == p).map(|(ns, local, _)| (*ns, *local))
 }
@@ -144,4 +179,3 @@ pub(crate) fn list_level<'s>(r: &mut Reader, levels: &'s [ListLevel], number: u3
     let at = levels.partition_point(|l| l.level < number);
     levels.get(at).filter(|l| l.level == number)
 }
-

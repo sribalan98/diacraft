@@ -1,8 +1,8 @@
 //! Kani proof harnesses for the number code of the command line: the centre of a page's extent that `roundtrip --via diacraft --edit add` drops a shape at
-//! (`roundtrip::native::half_of`). The crate is a binary: `src/main.rs` declares this file, which `cargo xtask kani` reads as it reads a library's
-//! `src/lib.rs`. Run with `cargo xtask kani` (`docs/development.md`, Proofs).
+//! (`roundtrip::native::half_of`). The crate is a binary; `src/roundtrip/native.rs`, a module of it, declares this file. Run with `cargo xtask kani`
+//! (`docs/proofs.md`, "Run them").
 
-use crate::roundtrip::half_of;
+use super::half_of;
 
 /// `half_of`: for **every** `Option<f64>`, the centre is a finite number that is not below 0; it is 0 exactly for no figure, NaN, either infinity, either
 /// zero and a negative figure, which are no extent; and for any other figure it is half of it to the last bit, so no larger than the figure. Two-sided: a figure above 0 is

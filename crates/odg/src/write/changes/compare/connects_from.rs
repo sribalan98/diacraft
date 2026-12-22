@@ -1,5 +1,21 @@
+//! The connections of a page's model by the shape they are from, indexed when a shape first asks.
+
+use crate::ext::payload::Glue;
+use crate::read::Affine;
+use crate::write::changes::compare::end_named;
+use crate::write::elements::own::{self};
+use crate::write::{WriteError, WriteWork};
+use diacraft_doc::{Connect, Page, Shape};
+use std::collections::HashMap;
+
 /// The connections of a page's model by the shape they are from, indexed when a shape first asks.
 #[derive(Default)]
+pub(super) struct ConnectsFrom<'a>(Option<HashMap<u32, Vec<&'a Connect>>>);
+
+impl<'a> ConnectsFrom<'a> {
+    /// What the model glues each end of the 1-D shape `shape` to, with the places the ends are drawn at on the page through `outer`: what DiaCraft's data may carry of its glue is held to it.
+    /// An end with no place is left out. The connections of the page are looked at once, and those of the shape counted.
+    pub(super) fn glue_of(&mut self, page: &'a Page, shape: &Shape, outer: &Affine, work: &mut WriteWork) -> Result<Vec<Glue>, WriteError> {
         if self.0.is_none() {
             work.charge_steps(page.connects.len())?;
             let mut from: HashMap<u32, Vec<&Connect>> = HashMap::new();
@@ -22,4 +38,3 @@
             .collect())
     }
 }
-

@@ -11,6 +11,7 @@
 
 use super::icons::Icon;
 use super::{Style, UP, lift, picture_side, room};
+use crate::draw::data_graphic::definition::{ColoringMethod, Item, ItemType, Position};
 
 /// The move of an item of the style `$name` for every Vertical Offset word of [`WORDS`] and for none: what the word says when `$heading`, else none. So the move is always
 /// 0 or one step either way, and only a Heading moves.
@@ -56,6 +57,7 @@ only_a_heading_moves! {
     a_heading_4_is_no_heading_and_never_moves: "Heading 4", false;
     a_heading_in_small_letters_is_no_heading_and_never_moves: "heading 1", false;
 }
+
 /// Every style but the Headings, whose number [`any_style`] leaves free.
 const STYLES: [Style; 20] = [
     Style::Picture(Icon::Mobile),

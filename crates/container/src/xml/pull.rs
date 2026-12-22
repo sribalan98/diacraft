@@ -1,3 +1,10 @@
+//! The children of the root of a document, read one at a time ([`XmlText::pull`](crate::xml::XmlText::pull)(crate::xml::XmlText::pull)).
+
+use super::{El, Parser, XmlError};
+
+/// The children of the root of a document, read one at a time ([`XmlText::pull`](crate::xml::XmlText::pull)).
+pub struct Pull<'t> {
+    pub(super) parser: Parser<'t>,
 }
 
 impl Pull<'_> {
@@ -26,6 +33,7 @@ impl Pull<'_> {
         self.parser.last_child_nodes
     }
 
+    /// The events read so far, in the units of [`Work::xml_events`](crate::work::Work::xml_events).
     pub fn events(&self) -> u64 {
         self.parser.events
     }
@@ -37,4 +45,3 @@ impl Pull<'_> {
         usize::try_from(self.parser.reader.buffer_position()).unwrap_or(usize::MAX)
     }
 }
-

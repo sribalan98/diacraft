@@ -1,6 +1,7 @@
 //! The core Flowchart families against their specifications, through the commands a person's program runs: each master's place in its stencil and its name, and on a drop on a
 //! metric page its size, connection points, Shape Data, menu, text and layers. The expected values are the specifications' own test vectors (`vectors.rs`).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod vectors;
 
 use std::collections::BTreeMap;
 
@@ -9,8 +10,6 @@ use serde_json::{Value, json};
 
 use crate::Session;
 use crate::stencil::flowchart::b01_tests::{blank, layers, menu, metric, number, run};
-
-mod vectors;
 
 /// What DiaCraft does not do as a vector says, each by name: the master and the thing that differs. A gap that closes fails the test until it is taken off.
 const GAPS: [(&str, &str); 9] = [
@@ -30,7 +29,7 @@ const GAPS: [(&str, &str); 9] = [
     ("bpmn.data-object", "shape data"),
 ];
 
-/// The stencils this task adds: nothing is listed in them but the specification's masters.
+/// The stencils that list nothing but the specification's masters.
 const NEW: [&str; 5] = ["flowchart-misc", "idef0", "sdl", "pin-marking", "process-steps"];
 
 /// What the vectors of one master expect.
@@ -113,9 +112,10 @@ fn row_of(s: &mut Session, id: u32, label: &str) -> String {
     items["items"].as_array().unwrap().iter().find(|i| i["label"] == label).map_or_else(String::new, |i| i["row"].as_str().unwrap().to_owned())
 }
 
+/// Drops `v` on a blank metric page: a Separator is dropped onto the Swimlane of its direction, where it splits the phase.
+fn drop_figure(v: &Vector) -> Result<(Session, u32), Vec<String>> {
     let mut s = blank();
     metric(&mut s);
-    // A Separator on a bare page is refused: it is dropped onto the flowchart a Swimlane of its direction makes, where it splits the phase.
     let lane = match v.id {
         "xfunc.separator" => Some("xfunc.swimlane"),
         "xfunc.separator-vertical" => Some("xfunc.swimlane-vertical"),
@@ -126,17 +126,29 @@ fn row_of(s: &mut Session, id: u32, label: &str) -> String {
     }
     let answer = match s.execute("shape.drop", &json!({"master": v.id, "page": 1, "x": 4.0, "y": 4.0})) {
         Ok(answer) => answer,
-        Err(why) => return vec![format!("{}: not dropped: {why}", v.id)],
+        Err(why) => return Err(vec![format!("{}: not dropped: {why}", v.id)]),
     };
-    let mut id = u32::try_from(answer["id"].as_u64().unwrap()).unwrap();
-    // A pool's drop makes the structure and answers its frame. Pool / Lane's size is the frame's, and its other vectors are of its lane (M19).
-    let frame = id;
+    let id = u32::try_from(answer["id"].as_u64().unwrap()).unwrap();
+    Ok((s, id))
+}
+
+/// The frame of a drop and the shape its vectors describe: a pool's drop makes the structure, its size is the frame's and its other vectors are of its lane.
+fn frame_and_lane(s: &mut Session, v: &Vector, frame: u32) -> (u32, u32) {
     if v.id == "bpmn.pool" {
-        let info = run(&mut s, "swimlane.info", json!({"page": 1}));
-        id = u32::try_from(info["structures"][0]["lanes"][0]["id"].as_u64().unwrap()).unwrap();
+        let info = run(s, "swimlane.info", json!({"page": 1}));
+        let lane = u32::try_from(info["structures"][0]["lanes"][0]["id"].as_u64().unwrap()).unwrap();
+        return (frame, lane);
     }
+    (frame, frame)
+}
+
 /// What differs between a drop and its vectors, in words.
 fn differences(v: &Vector) -> Vec<String> {
+    let (mut s, id) = match drop_figure(v) {
+        Ok(dropped) => dropped,
+        Err(wrong) => return wrong,
+    };
+    let (frame, id) = frame_and_lane(&mut s, v, id);
     let mut wrong = Vec::new();
     let mut say = |what: &str, got: Value, want: Value| wrong.push(format!("{} {what}: {got} expected {want}", v.id));
     if let Some((w, h)) = v.size_mm {

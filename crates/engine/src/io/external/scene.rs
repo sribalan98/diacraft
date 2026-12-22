@@ -1,13 +1,7 @@
 //! Pasted scene JSON: the text an editor's copy puts on the clipboard, read by the reader of its files and pasted as shapes.
 //!
-//! Our rule. *What is claimed.* Text whose root object has the type `excalidraw`, `excalidraw/clipboard` or `excalidraw-api/clipboard`, by the
-//! reader's own sniff ([`diacraft_scenejson::sniff`]), which looks at no more than that. Any other text, JSON or not, is the text it is.
-//!
-//! Our rule. *Refusal.* A claimed text that the reader will not read is **refused, and the paste ends there**: it is never
-//! pasted as the JSON it was. A scene with no shapes is nothing to paste.
-//!
-//! Our rule. *Budgets.* At most [`MAX_SCENE_BYTES`] of text, the reader's own cap, so that what Copy as Excalidraw writes pastes back; no more
-//! elements than a copy holds shapes; and the memory of a brief read. Only the first page's shapes are pasted.
+//! What is claimed ([`is_scene`], by the reader's own sniff, [`diacraft_scenejson::sniff`]), what is refused and the budgets ([`MAX_SCENE_BYTES`])
+//! are in `docs/commands/clipboard.md`. Only the first page's shapes are pasted.
 
 use diacraft_scenejson::ErrorKind;
 
@@ -50,4 +44,5 @@ pub(super) fn read(text: &str) -> Result<Option<Read>, String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/external/scene/tests.rs"]
 mod tests;

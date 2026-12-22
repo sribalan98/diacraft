@@ -1,3 +1,7 @@
+//! A `Geometry` section.
+
+use super::{E, h, w};
+
 /// One row of a path.
 #[derive(Clone, Debug)]
 pub(in crate::stencil) enum Seg {

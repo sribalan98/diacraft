@@ -10,7 +10,7 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use serde_json::json;
 
 use super::{COSTS, SIZE, click_on, refresh};
-use crate::file_host::{Memory, Page};
+use crate::host::file_host::{Memory, Page};
 use crate::support::{Rest, Window, fast_window, run_command};
 
 /// A window with a file host on a drawing whose data set `costs.csv` came from the browser, the set's id, and Configure Refresh open on it.

@@ -1,3 +1,4 @@
+use super::super::*;
 
 #[test]
 fn the_form_is_told_by_the_first_bytes() {
@@ -15,4 +16,3 @@ fn the_form_is_told_by_the_first_bytes() {
     assert_eq!(Form::of(&[b"\xEF\xBB\xBF".to_vec(), vec![b'\n'; 10], b"<a/>".to_vec()].concat()), Form::Flat);
     assert_eq!(Form::of(b"\xEF\xBB\xBFx<a/>"), Form::Package);
 }
-

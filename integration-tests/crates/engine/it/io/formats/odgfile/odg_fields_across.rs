@@ -1,17 +1,18 @@
 //! The field rows of a drawing saved across to VSDX say what the VSDX specifications need.
 //!
-//! The `.odg` reader makes a field row of the `Value` cell alone (a formula and the text the field shows, with no unit), and an older build made a field with an empty `Format`, and a master
-//! of the Organization Chart Shapes with one. A program that reads the file takes a text with no unit for a number it cannot read and an empty picture for no text at all
-//! So **the model a VSDX writer is given has them** (`across::fields`): the `Type` of the field's kind, the `Format` of
-//! `STR` on a text, and a date with the unit of a date. The tests read **the bytes of the file written**, saved as a VSDX file from an `.odg`, from the
-//! `.diacraft` file written from it and from an old drawing; and the file read back and saved again is the file.
+//! The `.odg` reader makes a field row of the `Value` cell alone (a formula and the text the field shows, with no unit), and a drawing can hold field
+//! rows with an empty `Format`. A program that reads the file takes a text with no unit for a number it cannot read and an empty picture for no text
+//! at all, so **the model a VSDX writer is given has them** (`across::fields`): the
+//! `Type` of the field's kind, the `Format`, `STR` on a text, and a date with the unit of a date. The tests read
+//! **the bytes of the file written**, saved as a VSDX file from an `.odg`, from the `.diacraft` file written from it and from an old drawing; and the
+//! file read back and saved again is the file.
 
 use diacraft_engine::Session;
 use diacraft_opc::xml::{El, Node, parse};
 use serde_json::json;
 
-use crate::odg_build::{DRAWING, Dir, Drawing, open_bytes_in, package, rect};
 use crate::run;
+use crate::support::odg_build::{DRAWING, Dir, Drawing, open_bytes_in, package, rect};
 
 /// A rectangle whose text is five fields: the page number, the page count, the file name, a date and a time, as a producer caches what each shows.
 const FIELDS: &str = r#"<draw:custom-shape draw:style-name="gr1" draw:text-style-name="P1" draw:layer="layout" draw:name="fields" svg:width="9cm" svg:height="2cm" svg:x="8cm" svg:y="3cm"><text:p>Page <text:page-number>5</text:page-number> of <text:page-count>7</text:page-count> in <text:file-name>plan.odg</text:file-name> on <text:date>11/27/2026 3:28 PM</text:date> at <text:time>3:28 PM</text:time></text:p><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="non-primitive" draw:enhanced-path="M 0 0 L 21600 0 21600 21600 0 21600 0 0 Z N"/></draw:custom-shape>"#;
@@ -230,7 +231,7 @@ fn the_drawing_becomes_what_the_file_reads_as_and_a_save_into_the_file_keeps_eac
     assert_five_rows("the file opened and saved as another VSDX file", &again);
 }
 
-/// Changes every row of every `Field` section of the model itself, past the commands' checks, as an older build left them: `f` is given each row and whether it is a master's.
+/// Changes every row of every `Field` section of the model itself, past the commands' checks: `f` is given each row and whether it is a master's.
 fn old_rows(s: &mut Session, mut f: impl FnMut(&mut diacraft_doc::Row, bool)) {
     use std::sync::Arc;
     fn rows_of(shape: &mut diacraft_doc::Shape, f: &mut dyn FnMut(&mut diacraft_doc::Row)) {
@@ -261,7 +262,7 @@ fn old_rows(s: &mut Session, mut f: impl FnMut(&mut diacraft_doc::Row, bool)) {
 
 #[test]
 fn an_old_drawings_empty_formats_and_unit_less_texts_are_given_what_a_new_one_makes_when_it_is_saved_as_vsdx() {
-    use crate::edit::id_of;
+    use crate::draw::shapes::edit::id_of;
     let dir = Dir::new();
     let mut s = Session::isolated();
     run(&mut s, "file.new", json!({"template": "organization_chart"}));
@@ -271,7 +272,8 @@ fn an_old_drawings_empty_formats_and_unit_less_texts_are_given_what_a_new_one_ma
     // A field of a text and a field of a number, as `text.insert_field` made them before: with no picture.
     run(&mut s, "text.insert_field", json!({"id": boss, "category": "document", "field": "creator"}));
     run(&mut s, "text.insert_field", json!({"id": boss, "category": "page", "field": "page_number"}));
-    // The drawing as an older build left it: the master's field rows with an empty `Format` and no unit, the shape's own rows with no unit on a text, and the two fields with no picture.
+    // The drawing as a sparse file holds it: the master's field rows with an empty `Format` and no unit, the shape's own rows with no unit on a
+    // text, and the two fields with no picture.
     old_rows(&mut s, |row, master| {
         let blank = |row: &mut diacraft_doc::Row, name: &str| {
             if let Some(cell) = row.cells.get_mut(name) {
@@ -294,7 +296,7 @@ fn an_old_drawings_empty_formats_and_unit_less_texts_are_given_what_a_new_one_ma
     let saved = run(&mut s, "file.save_as", json!({ "path": dir.path("old.vsdx") }));
     assert_checked_clean(&saved);
     let bytes = dir.read("old.vsdx");
-    // The master: a picture for each of its two fields, which says it is a text. A position is a group (revised 2026-11-30): the title's field is the group's own
+    // The master: a picture for each of its two fields, which says it is a text. A position is a group: the title's field is the group's own
     // (the first `Field` section of the file), the name's its `name` member's (the second).
     let master = part(&bytes, "/masters/master1.xml");
     let rows: Vec<Cells> = [field_rows_of(&master, 0), field_rows_of(&master, 1)].concat();
@@ -339,7 +341,7 @@ fn dated_shape(session: &Session) -> &diacraft_doc::Shape {
 
 /// The standard field elements, their stated values, displayed text and the author's independent attribute.
 fn assert_dated_xml(bytes: &[u8]) {
-    let xml = crate::odg_build::part_of(bytes, "content.xml");
+    let xml = crate::support::odg_build::part_of(bytes, "content.xml");
     let root = parse(xml.as_bytes()).unwrap();
     let p = ["body", "drawing", "page", "custom-shape", "p"].into_iter().fold(&root, |parent, name| parent.child(name).unwrap());
     let fields: Vec<_> = p.elements().collect();

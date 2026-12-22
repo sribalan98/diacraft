@@ -1,4 +1,4 @@
-//! The addendum from the review (item 5): tests for the paths of the reader's held part that no test reached. Each is built in code from the spec.
+//! Tests for the paths of the reader's held part that no test reached. Each is built in code from the spec.
 //!
 //! * **The rows of the parts the model rebuilds** (a theme, `windows.xml`, the pages index): held with the model, and written back from it.
 //! * **The role of a held part**: from the type of the relationship that reaches it first, else from its content type, else none.
@@ -8,8 +8,8 @@ use diacraft_doc::PartRole;
 use diacraft_testkit::package::{CT_SOLUTION, CT_SOLUTIONS, NS_2012, NS_R, OD, PageSpec, Pkg, VIS, VsdxBuilder};
 use diacraft_testkit::theme::ThemeXml;
 
-use crate::model_writer::{DOC, MS, SIG, text_of, visit};
 use crate::read_ok;
+use crate::write::model::model_writer::{DOC, MS, SIG, text_of, visit};
 
 const WINDOWS: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<Windows xmlns=\"http://schemas.microsoft.com/office/visio/2012/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" ClientWidth=\"1280\" ClientHeight=\"720\"><Window ID=\"0\" WindowType=\"Drawing\" Page=\"1\"/></Windows>";
 
@@ -51,7 +51,7 @@ fn the_rows_of_a_theme_and_of_windows_xml_are_held_with_the_model_and_written_ba
         "the parts only those rows reach are held"
     );
     let written = visit("rows of a theme and of windows.xml", &bytes);
-    let pkg = crate::model_writer::package(&written.bytes);
+    let pkg = crate::write::model::model_writer::package(&written.bytes);
     for (source, target) in [("/visio/windows.xml", "/visio/media/w.png"), ("/visio/theme/theme1.xml", "/visio/media/t.png")] {
         let rows = pkg.rels(source).unwrap();
         assert_eq!(rows.get("rId1").and_then(|r| r.target.as_deref()), Some(target), "the row of {source} is written");
@@ -193,7 +193,7 @@ fn the_index_and_the_part_of_diacraft_s_solution_are_rebuilt_or_held_by_what_the
         assert_eq!(held("/visio/solutions/solutions.xml"), c.held.0, "{}: the index", c.name);
         assert_eq!(held("/visio/solutions/solution1.xml"), c.held.1, "{}: the part", c.name);
         // And a model save of the drawing writes both either way, with the data of the model.
-        let written = crate::model_writer::model_write(&doc, false);
+        let written = crate::write::model::model_writer::model_write(&doc, false);
         assert!(text_of(&written.bytes, "/visio/solutions/solution1.xml").contains("alignment_box"), "{}", c.name);
         assert_eq!(read_ok(&written.bytes).0.diacraft, doc.diacraft, "{}", c.name);
     }

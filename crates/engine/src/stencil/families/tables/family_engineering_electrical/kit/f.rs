@@ -1,3 +1,7 @@
+//! A frame of a symbol on its line: an origin, the unit way along the line, the unit way across it (to the left), and half the line's length between its points.
+
+use super::P;
+
 /// A frame of a symbol on its line: an origin, the unit way along the line, the unit way across it (to the left), and half the line's length between its points.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::stencil) struct F {
@@ -18,4 +22,3 @@ impl F {
         list.iter().map(|(s, t)| self.at(*s, *t)).collect()
     }
 }
-

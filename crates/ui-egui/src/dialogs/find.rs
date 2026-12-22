@@ -1,29 +1,33 @@
 //! The Find and Replace dialogs: Home > Editing > Find > Find... and Replace....
 //!
-//! **Non-modal.** Unlike the other dialogs of the window, a Find dialog does not shade the window or take its keys and pointer: it is a window that floats over the drawing area, which
-//! can be moved, and the drawing under it can be clicked, scrolled and edited while it is open (Find Next needs the drawing to be seen as it moves from one match to the next).
-//! It is closed by its close button, Escape in its text box, and `window.find {close: true}`. It is not in [`DiacraftApp::is_modal_open`].
-//!
-//! **What the specification gives**: the Find dialog has **Find what** (a box that keeps earlier searches), **Special** (a tab character, a manual line break, an optional
-//! hyphen and any character as a wildcard), the group **Search in** with the scope **Selection**, **Current page**, **All pages** and what to search, **Shape text**, **Shape data**,
-//! **Shape name** and **User-defined cell**, the group **Options** with **Match case** and **Find whole words only**, a **Found in** line, and **Find Next**. The Replace dialog has
-//! **Find what** and **Replace with** (both with history), **Special**, the scope as **Search**, the same options, and **Replace**, **Replace All** and **Find Next**, and does not
-//! list what to search: **it replaces shape text** (the engine's `edit.replace` can do the other three, which the dialog leaves to a program). **Match character width** and **Match Kana type**
-//! are for Japanese text and appear only when the Regional option for Kana is on: the window has no such option, so they are left out.
-//!
-//! **Defaults** are not stated. Ours, the ones that lose nothing and surprise least: the scope is the current page, and the search is in shape text alone.
-//!
-//! **What the buttons do.** The dialog only asks the engine. Find Next is `edit.find` from the place of the match it is at (with a limit of one, and going round to the start when it reaches
-//! the end), then the window shows the match's page (`page.select`) and selects its shape (`edit.select`), and moves the view to it when it is out of sight. Replace is `edit.replace` of the
-//! match it is at, then Find Next from after the new text; with no match to be at it finds one first. Replace All is one `edit.replace`, and one undo step. `window.find` does what the
-//! buttons do for a program (`action`).
+//! A Find dialog is not modal: it floats over the drawing area, which can be clicked, scrolled and edited while it is open, as Find Next needs
+//! the drawing to be seen as it moves from one match to the next; it is not in [`DiacraftApp::is_modal_open`]. The boxes are.
+//! The Replace dialog replaces shape text alone, and leaves the other three places `edit.replace` can search to a program. Match character
+//! width and Match Kana type are left out: they show only with the Regional option for Kana, which the window does not have. The dialog only
+//! asks the engine: Find Next is `edit.find` from the match it is at, Replace is `edit.replace` of that match, and Replace All is one
+//! `edit.replace`, one undo step. `window.find` does what the buttons do for a program. `docs/commands/text.md`, "Find and Replace", gives the
+//! rules, and `docs/commands/window.md` the dialog's elements.
+
+mod action;
+mod command;
+mod mode;
+mod scope;
+mod text_row;
+mod window;
+
+pub use action::Action;
+pub use mode::Mode;
+pub use scope::Scope;
+
+use command::find_params;
+use window::{Asked, find_buttons, find_found_in, find_options, find_search, find_what_and_replace, note_find_window};
 
 use diacraft_sort::SharedSort as _;
-use egui::{Context, Id, Key, RichText, Ui, pos2, vec2};
+use egui::{Context, Id, RichText, Ui, pos2, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 use diacraft_engine::{EngineError, Result, shown};
 
 /// How many earlier searches a box keeps.
@@ -37,16 +41,8 @@ const DIALOG_W: f32 = 340.0;
 const DIALOG_H: f32 = 340.0;
 
 /// The characters the Special list puts into Find what, with the words it is drawn with (a tab, a manual line break, an optional hyphen and any character).
-pub const SPECIALS: [(&str, &str); 4] = [("Tab character", "^t"), ("Manual line break", "^l"), ("Optional hyphen", "^-"), ("Any character", "^?")];
-    const fn title(self) -> &'static str {
-        match self {
-            Mode::Find => "Find",
-            Mode::Replace => "Replace",
-        }
-    }
-}
-    const ALL: [Scope; 3] = [Scope::Selection, Scope::Page, Scope::All];
-    const fn caption(self) -> &'static str {
+pub(crate) const SPECIALS: [(&str, &str); 4] =
+    [("Tab character", "^t"), ("Manual line break", "^l"), ("Optional hyphen", "^-"), ("Any character", "^?")];
 
 /// What the line under the options says.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -78,7 +74,7 @@ pub struct FindDialog {
 
 /// The dialog and what it keeps between openings.
 #[derive(Default)]
-pub struct FindState {
+pub(crate) struct FindState {
     pub dialog: Option<FindDialog>,
     /// The searches earlier, newest first.
     history: Vec<String>,
@@ -87,6 +83,8 @@ pub struct FindState {
 }
 
 impl FindDialog {
+    /// A dialog in `mode` with the defaults R19 leaves open, ours: the scope is the current page and the search is in shape text alone, the
+    /// choices that lose nothing and surprise least.
     fn new(mode: Mode) -> FindDialog {
         FindDialog {
             mode,
@@ -163,38 +161,14 @@ impl DiacraftApp {
 
     /// `window.find`: opens the dialog, sets what is given, closes it, and does what a button does.
     pub(crate) fn find_command(&mut self, p: &Map<String, Value>) -> Result<()> {
+        let params = find_params(p)?;
+        if params.close {
             self.close_find_dialog();
             return Ok(());
         }
-            None => self.ui.find.dialog.as_ref().map_or(Mode::Find, |d| d.mode),
-            Some(word) => Mode::from_name(&word).ok_or_else(|| bad("`mode` must be find or replace".to_owned()))?,
-            if let Some(what) = what {
-                d.what = what;
-                d.current = None;
-            }
-            if let Some(with) = with {
-                d.with = with;
-            }
-            if let Some(scope) = scope {
-                d.scope = scope;
-                d.current = None;
-            }
-            if let Some([text, data, name, user]) = places {
-            if let Some(case) = case {
-                d.match_case = case;
-                d.current = None;
-            }
-            if let Some(whole) = whole {
-                d.whole_words = whole;
-                d.current = None;
-            }
-        }
-        match action {
-            Some(Action::Next) => self.find_next(),
-            Some(Action::Replace) => self.replace_current(),
-            Some(Action::ReplaceAll) => self.replace_all(),
-            None => {}
-        }
+        let action = params.action;
+        self.apply_find_params(params);
+        self.run_find_action(action);
         Ok(())
     }
 
@@ -481,8 +455,7 @@ impl DiacraftApp {
         let history = self.ui.find.history.clone();
         let with_history = self.ui.find.with_history.clone();
         let mut open = true;
-        let mut action: Option<Action> = None;
-        let mut close = false;
+        let mut asked = Asked::default();
         let mut seen: Vec<(String, egui::Rect, bool)> = Vec::new();
         let default = self.find_default_pos();
         let frame = egui::Frame::new()
@@ -503,33 +476,20 @@ impl DiacraftApp {
             .show(ctx, |ui| {
                 ui.set_width(DIALOG_W);
                 ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
-                text_row(ui, &t, "Find what:", "find.what", &mut d.what, &history, focus, &mut seen, &mut action, &mut close);
-                    text_row(ui, &t, "Replace with:", "find.with", &mut d.with, &with_history, false, &mut seen, &mut action, &mut close);
-                }
-                ui.add_space(2.0);
-                group(ui, &t, if d.mode == Mode::Find { "Search in" } else { "Search" }, |ui| {
-                group(ui, &t, "Options", |ui| {
-                        let whole =
-                            ui.checkbox(&mut d.whole_words, RichText::new("Find whole words only").font(theme::font(size::LABEL)).color(t.text));
-                // The Found in line, which also says what a button did or why it could not.
-                    crate::widgets::dialog_help_in(ui, "find", None, window.or_else(|| Some(ui.clip_rect())));
-                        let b =
-                            ui.add_enabled(ready, egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(78.0, 24.0)));
-                                Some(a) => action = Some(a),
-                                None => close = true,
-                            }
-                        }
-                    }
-                });
+                find_what_and_replace(ui, &t, &mut d, &history, &with_history, &mut asked, &mut seen);
+                find_search(ui, &t, &mut d, has_selection, &mut seen);
+                find_options(ui, &t, &mut d, &mut seen);
+                find_found_in(ui, &t, &d, &mut seen);
+                find_buttons(ui, &d, &mut asked, &mut seen);
             });
-        for (name, rect, enabled) in seen {
-            self.note(name, rect, enabled);
+        note_find_window(shown, &mut seen);
+        self.note_find_seen(seen);
+        if self.restore_find_window(d, open, asked.close) {
+            self.run_find_action(asked.action);
         }
-        if !open || close {
-            self.ui.find.dialog = None;
-            return;
-        }
-        self.ui.find.dialog = Some(d);
+    }
+}
+
 fn remember(list: &mut Vec<String>, text: &str) {
     if text.is_empty() {
         return;
@@ -539,24 +499,8 @@ fn remember(list: &mut Vec<String>, text: &str) {
     list.truncate(HISTORY);
 }
 
-}
-
 /// A titled group of controls, with a line of its name above.
 fn group(ui: &mut Ui, t: &Tokens, name: &str, body: impl FnOnce(&mut Ui)) {
     ui.label(RichText::new(name).font(theme::font(size::LABEL)).color(t.text_dim));
     ui.indent(name, |ui| body(ui));
-#[allow(clippy::too_many_arguments)]
-fn text_row(
-    ui: &mut Ui,
-    t: &Tokens,
-    caption: &str,
-    name: &str,
-    text: &mut String,
-    history: &[String],
-    focus: bool,
-    seen: &mut Vec<(String, egui::Rect, bool)>,
-    action: &mut Option<Action>,
-    close: &mut bool,
-) {
-        crate::icons::chevron(ui.painter(), rect.center(), 3.5, t.text_dim);
 }

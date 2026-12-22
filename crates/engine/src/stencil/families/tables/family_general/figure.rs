@@ -1,21 +1,22 @@
-//! **The builder of the General batch's observed figures**: the Basic, Blocks, Decorative, Graph and Math and Venn Diagram masters whose facts `/` records.
+//! The builder of the General batch's observed figures: the Basic, Blocks, Decorative, Graph and Math and Venn Diagram masters whose facts
+//! `/` records.
 //!
-//! A family module holds two things. Its `facts.rs` is the numbers and words the spec records for each master: its sizes by units, its connection points, its control handles, its locks, its
-//! menu rows and its search words. Its drawing functions are **our own geometry**, written from the spec's words about the look (M18) and nothing else: nothing is traced from, or measured on,
-//! another application's drawing.
-//!
-//! A drawing function writes into a [`Pen`]. [`apply`] puts what the pen holds on a master's shape: the `Geometry` sections, the `Connection` points, the `Control` rows, the `User` rows,
-//! the protection cells and the members of a group, and it finishes the shortcut-menu rows the catalogue has written (their flyouts, separators and ticks). Every coordinate that is no
-//! constant is a **formula** (`Width*0.5`, `Controls.Row_1`), with no cached value: the master's build works it out, so a table never repeats a number a formula computes, and a resize or
-//! a handle moved reshapes the figure.
-//!
-//! * Our rule: a control handle is a row of the `Control` section at the place the spec records, with the behaviour codes (`XCon`, `YCon`) it records. A figure reads the
-//!   handle, held to its limits, so that a handle written beyond the box leaves a figure that still draws. DiaCraft's window drags no control handle yet (a gap of `docs/gaps.md`): the cell
-//!   is edited in the ShapeSheet.
-//! * Our rule: the menu rows are the catalogue's. A row declares an effect (`tables.rs`) only where it is a write of a cell our own geometry reads, or the
-//!   Shape Data card; its tick follows that cell. No row holds an `Action` formula: the declared effects run when the shared dispatch of the shortcut menu runs them, and a row with no
-//!   known effect stays greyed.
-//! * Our rule: a fixed length (a corner radius, a depth) is written times the factor that a drop beyond the range of eight of the page's drawing scale wrote.
+//! A family module holds its spec's facts (`facts.rs`: sizes by units, connection points, control handles, locks, menu rows and search words) and
+//! drawing functions that are DiaCraft's own geometry, written from the spec's words about the look (M18). A drawing function writes into a [`Pen`],
+//! and [`apply`] puts what the pen holds on a master's shape. Every coordinate that is no constant is a formula (`Width*0.5`, `Controls.Row_1`) with
+//! no cached value, which the master's build works out, so a table never repeats a number a formula computes and a resize or a moved handle reshapes
+//! the figure. The rules are a figure reads its handle held to its limits;
+//! is on [`mm`].
+
+mod e;
+mod member;
+mod path;
+mod pen;
+
+pub(in crate::stencil) use e::E;
+pub(in crate::stencil) use member::Member;
+pub(in crate::stencil) use path::{Path, Seg};
+pub(in crate::stencil) use pen::{Pen, UserValue};
 
 use std::sync::Arc;
 
@@ -26,12 +27,11 @@ use crate::stencil::maths::SameMaths;
 use crate::stencil::meta::{Units, exact_length};
 use crate::stencil::{MASTER_SHAPE_ID, number_text};
 
+const MM_PER_INCH: f64 = 25.4;
+
 /// The constant 0.
 pub(in crate::stencil) const Z: E = E::N(0.0);
 
-    fn plus(&self, other: &E) -> E {
-    fn cell(&self) -> Cell {
-    fn number_cell(&self) -> Cell {
 /// The row of a member's text handle.
 const TEXT_HANDLE: &str = "Row_1";
 
@@ -59,7 +59,6 @@ pub(in crate::stencil) struct Mark {
 }
 
 /// A control handle as the spec records it (M8): the place as shares of the box (inches for a one-dimensional master) and its two behaviour codes.
-#[allow(dead_code, reason = "a transcription of the spec: whether a handle shows is held by its codes")]
 #[derive(Clone, Copy, Debug)]
 pub(in crate::stencil) struct Handle {
     pub name: Option<&'static str>,
@@ -72,18 +71,20 @@ pub(in crate::stencil) struct Handle {
 }
 
 /// A shortcut-menu row as the spec records it (M11): its label and how the menu shows it.
-#[allow(dead_code, reason = "a transcription of the spec: the catalogue writes how a row shows")]
 #[derive(Clone, Copy, Debug)]
 pub(in crate::stencil) struct Act {
     pub label: &'static str,
+    #[cfg_attr(not(test), expect(dead_code, reason = "the catalogue writes how a row shows; the tests read it"))]
     pub hidden: bool,
     pub flyout: bool,
     pub separator: bool,
-    pub checked: bool,
 }
 
 /// What the spec records of a master. The drawing reads the points, handles, locks, rows and `User` values; the family's tests hold the catalogue's names, sizes and order to the rest.
-#[allow(dead_code, reason = "the names, places and sizes are an independent transcription that the tests hold the catalogue's tables to")]
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the names, places and sizes are an independent transcription that the tests hold the catalogue's tables to")
+)]
 #[derive(Debug)]
 pub(in crate::stencil) struct Facts {
     pub id: &'static str,
@@ -118,14 +119,9 @@ impl Facts {
         (self.metric_mm.0 / MM_PER_INCH, self.metric_mm.1 / MM_PER_INCH)
     }
 
-    #[cfg(test)]
     pub(in crate::stencil) fn one_d(&self) -> bool {
         matches!(self.kind, Kind::OneD(_))
     }
-
-    /// A one-dimensional figure with no height of its own.
-    #[cfg(test)]
-const MM_PER_INCH: f64 = 25.4;
 }
 
 /// `Width*k`.
@@ -187,16 +183,8 @@ fn constant_number(n: f64) -> Cell {
     Cell::constant(Value::from_text(&number_text(n)))
 }
 
-    users: Vec<(&'static str, UserValue)>,
-    handles: Vec<(usize, E, E)>,
-    points: Vec<(usize, E, E)>,
-    /// The rows whose tick follows a cell: the label and the formula.
-    ticks: Vec<(&'static str, String)>,
-    cells: Vec<(&'static str, Cell)>,
-    text_size: Option<f64>,
-    /// The words the shape shows on drop.
-    words: Option<&'static str>,
-/// The text of a fixed length of `mm` millimetres on the master's paper, which follows the page's drop scale.
+/// The text of a fixed length of `mm` millimetres on the master's paper, which follows the page's drop scale (ours: a fixed
+/// length, a corner radius or a depth, is written times the factor that a drop beyond the range of eight of the page's drawing scale wrote).
 pub(in crate::stencil) fn mm(mm: f64) -> String {
     format!("{}*{}", number_text(mm / MM_PER_INCH), drop_factor(Factor::Shape))
 }
@@ -536,7 +524,9 @@ fn member_shape(place: usize, member: &Member) -> Shape {
     }
 }
 
-/// Puts what the pen holds on the shape of a master, in the place of whatever geometry and points it had.
+/// Puts what the pen holds on the shape of a master, in the place of whatever geometry and points it had: the `Geometry` sections, the `Connection`
+/// points, the `Control` rows, the `User` rows, the protection cells and the members of a group; and it finishes the shortcut-menu rows the
+/// catalogue has written (their flyouts, separators and ticks).
 pub(in crate::stencil) fn apply(pen: Pen, shape: &mut Shape) {
     let sheet = Arc::make_mut(&mut shape.sheet);
     let sized = pen.text_size.is_some();
@@ -563,4 +553,9 @@ pub(in crate::stencil) fn apply(pen: Pen, shape: &mut Shape) {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_general/figure/harness_tests.rs"]
 pub(crate) mod harness_tests;
+
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_general/figure/fixtures.rs"]
+mod fixtures;

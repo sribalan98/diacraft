@@ -1,3 +1,7 @@
+//! What the step keeps from one run to the next, for the session.
+
+use std::path::PathBuf;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Choices {
     /// CSV file, and not Table on the page.
@@ -15,4 +19,3 @@ impl Default for Choices {
         Choices { csv: false, separator: "comma", all_pages: false, folder: None }
     }
 }
-

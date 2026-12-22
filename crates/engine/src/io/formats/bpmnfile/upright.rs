@@ -11,7 +11,6 @@ const CLEAR: f64 = 0.05;
 /// Where a flow may stand in its share of a shape's width, the first choice first.
 const CHOICES: [f64; 3] = [0.5, 0.25, 0.75];
 
-
 /// A message flow between a shape and a pool, by their places among the boxes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Message {
@@ -25,6 +24,7 @@ pub(super) struct Message {
 
 /// A box on the page: its middle and its size.
 pub(super) type Box = (Point, (f64, f64));
+
 fn left(one: &Box) -> f64 {
     one.0.0 - one.1.0 / 2.0
 }
@@ -78,6 +78,7 @@ pub(super) fn paths(messages: &[Message], shapes: &[Box], pools: &[Box]) -> Vec<
                 && !shapes.iter().enumerate().any(|(place, one)| is_in_the_way(*x, place, message.shape, one))
                 && !pools.iter().enumerate().any(|(place, one)| is_in_the_way(*x, place, message.pool, one) && !passes(one))
         };
+        #[expect(clippy::cast_precision_loss, reason = "a page holds at most MAX_LINKS message flows, exact in f64")]
         let choices = CHOICES.map(|share| left(shape) + shape.1.0 * (before as f64 + share) / all as f64);
         if let Some(x) = choices.into_iter().find(is_clear) {
             let (at_shape, at_pool) = ((x, start), (x, end));
@@ -88,4 +89,5 @@ pub(super) fn paths(messages: &[Message], shapes: &[Box], pools: &[Box]) -> Vec<
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/bpmnfile/upright/tests.rs"]
 mod tests;

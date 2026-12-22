@@ -1,30 +1,13 @@
-//! Kani proof harnesses for the number and byte code of the window: when a notice goes (`notice::ends_at`), how tall a submenu's list may be
-//! (`ribbon::controls::submenu_height`), the colour of a template's tile (`new_page::parse_hex`), the art of a line end (`ribbon::line_ends::art`)
-//! and the width of a strength's slider (`snap_dialog::slider_width`); and, where an arrow key takes the AutoConnect flyout
-//! (`edit::autoconnect::tile_after`), the start splash's timer and size (`splash::Splash::tick`, `ended`, `panel_size`), and the macro-enabled twin of a
-//! VSDX type (`save_kinds::macro_twin`); and, a gradient stop's opacity and a percent's hundredths (`format_fx::alpha_of`, `hundredths`);
-//! and, the splash's size in points at every density and the picture it is drawn from on a dense screen (`panel_size`, `drawn_from_cover`); and,
-//! what a start does about an update (`help::update::start_step`); and, where the rows of a template's small picture are read
-//! (`template_previews::decode`). Run with `cargo xtask kani` (`docs/development.md`, Proofs).
+//! Kani proof harnesses for the number and byte code of the window: `notice::ends_at`, `ribbon::controls::submenu_height`, `new_page::parse_hex`,
+//! `ribbon::line_ends::art`, `snap_dialog::slider_width`, `edit::connectors::autoconnect::tile_after`, the splash (`Splash::tick`, `ended`, `panel_size`,
+//! `drawn_from_cover`), `save_kinds::macro_twin`, `format_fx::alpha_of` and `hundredths`, `help::update::start_step` and `template_previews::decode`.
+//! Run with `cargo xtask kani` (`docs/proofs.md`). The update notice's version reader has its proofs in `help/update/kani_proofs.rs`.
 //!
-//! The version reader of the update notice (`help::update::version_of_bytes`: which texts are a version, and its numbers) has its proofs beside it, in
-//! `help/update/kani_proofs.rs`.
-//!
-//! **Not proved:** that the splash panel lies inside the window with its margin (`panel_size`: a division and a product taken back to the window, 102 s and 192 s in
-//! two forms, where its laws here take half a second; the unit and window tests of `splash.rs` hold it).
-//!
-//! **Not proved:** that two percents in order have hundredths in order (`hundredths` twice: two products and two roundings, the second circuit, past 300 s);
-//! `comments_ui::age_of` (`split_once`, the memchr trap); the number boxes of the Define Shape Data dialog (`Draft::json`: took them out while the batch ran);
-//! `font_list::tidy` (names sorted and deduplicated, strings); the `new_page::number_words` (`format!` of a number), `Legs::nudge_target` and `more_rows`
-//! (strings and structs).
-//!
-//! **Not proved:** `Arrow::on_knob` and `grab_at` (a square root of a sum of two squares against a reach, which Kani's model of `sqrt` does not
-//! settle, and the order of two tests; took the circle handle and the two functions out while the batch ran); `edit::draw::push_point` and `region::push_point` (the bound is one comparison of a
-//! stroke's length, and a stroke of `MOST_POINTS` points is a vector of that many symbolic points); `edit::geom::box_inside` (comparisons, as the engine's `select::box_inside` proved
-//! there); the cleaners of the build's release and year (`apps/diacraft/build_info.rs`, a module of the build scripts, and `trim`, `parse` and `jiff`).
-//!
-//! **Not proved here**: the grid of the template tiles (the columns a width holds, `new_page.rs`), which is worked inside the painting of the page and is no function of
-//! its own; `ribbon::design::strip_tiles`, a `const fn` of a flag and an enum of many variants with three answers, which its unit test enumerates.
+//! **Not proved here:** the splash panel inside the window with its margin (102 and 192 s) and two percents in order with their hundredths in order
+//! (past 300 s), each a second circuit; `features::comments::age_of` (the memchr trap); `font_list::tidy`, `new_page::number_words`, `Legs::nudge_target`
+//! and `more_rows` (strings, `format!`, structs); `edit::drawing::draw::push_point` and `region::push_point` (a stroke of `MOST_POINTS` symbolic points);
+//! `edit::geom::box_inside` (as the engine's `select::box_inside`); the cleaners of the build's release and year (`apps/diacraft/build_info.rs`); the
+//! grid of the template tiles; `ribbon::design::strip_tiles` (its unit test enumerates it).
 
 use std::time::Duration;
 
@@ -148,7 +131,7 @@ fn a_line_end_has_a_picture_exactly_from_one_to_forty_five() {
 /// row's sum one: Kani's NaN check would stop at it), and it is 60 in a dialog with no room past its label (76), its number box (46) and its gaps.
 ///
 /// **Not proved: that a wider row's slider is what the row leaves to the last bit.** The harness would work the row's sum again beside the code's, the second circuit of
-/// `docs/development.md` (Proofs): it took 121 s, where this one takes under a second.
+/// `docs/proofs.md` ("Traps"): it took 121 s, where this one takes under a second.
 #[kani::proof]
 fn a_strength_slider_is_never_under_sixty_points_or_a_nan() {
     let (width, gap): (f32, f32) = (kani::any(), kani::any());
@@ -162,14 +145,14 @@ fn a_strength_slider_is_never_under_sixty_points_or_a_nan() {
     kani::cover!(slider == f32::INFINITY, "a gap so far below 0 that the slider is past every number");
 }
 
-// ---: the keys of the AutoConnect flyout and the start splash's timer and size ---
+// --- The keys of the AutoConnect flyout and the start splash's timer and size ---
 
-/// `edit::autoconnect::tile_after` (where an arrow key takes the keyboard in the flyout's strip of tiles) for **every** tile, count and key of the five it is given
+/// `edit::connectors::autoconnect::tile_after` (where an arrow key takes the keyboard in the flyout's strip of tiles) for **every** tile, count and key of the five it is given
 /// (the four arrows and another): right and down go on one, left and up go back one, and any other key stays; the ends stay, so **a tile in the strip stays in it**, and no press moves
 /// more than one tile. It never wraps at the largest place.
 #[kani::proof]
 fn an_arrow_key_takes_the_flyout_one_tile_on_or_back_and_never_out_of_the_strip() {
-    use crate::edit::autoconnect::tile_after;
+    use crate::edit::connectors::autoconnect::tile_after;
     use egui::Key;
     let (i, count, pick): (usize, usize, u8) = (kani::any(), kani::any(), kani::any());
     let key = match pick {
@@ -232,7 +215,7 @@ fn the_start_splash_goes_when_its_time_is_used_up_by_frames_with_the_pointer_awa
 /// `splash::panel_size` (the panel's size in a window, the same at every pixel density) for a window of **every** size, a number or not: never a size that is no
 /// number, always some size, never wider or taller than the picture's size in points (never scaled up), the picture's size exactly in a window with room for it and its margin (16 points
 /// each side), and smaller than the picture in a window without that room. **Not proved here: that the panel lies inside the window with its margin** (the unit and window tests of
-/// `splash.rs` hold it): that is a division and a product taken back to the window, which Kani settles slowly (measured on 0.68.0, 2026-11-24: 102 s stated against the room worked again,
+/// `splash.rs` hold it): that is a division and a product taken back to the window, which Kani settles slowly (on Kani 0.68.0: 102 s stated against the room worked again,
 /// 192 s as one sum against the window, where this harness takes half a second).
 #[kani::proof]
 fn the_splash_panel_is_its_pictures_size_in_points_or_smaller_to_fit_in_every_window_and_never_no_number() {
@@ -276,7 +259,7 @@ fn the_splash_is_drawn_from_the_cover_exactly_above_one_pixel_to_the_point_at_it
 #[kani::proof]
 #[kani::unwind(6)]
 fn a_vsdx_type_has_its_macro_enabled_twin_in_any_case_and_a_twin_has_none() {
-    use crate::save_kinds::macro_twin;
+    use crate::files::save_kinds::macro_twin;
     let raw: [u8; 4] = kani::any();
     let Ok(text) = std::str::from_utf8(&raw) else { return };
     let got = macro_twin(text);
@@ -295,11 +278,13 @@ fn a_vsdx_type_has_its_macro_enabled_twin_in_any_case_and_a_twin_has_none() {
     kani::cover!(got == Some("vstm"), "a template's twin");
 }
 
+// ---- A gradient stop's opacity and a percent's hundredths ----
+
 /// `format_fx::alpha_of` (the opacity a gradient stop's transparency is drawn with) for **every** number: fully opaque for no number, an infinity and every
 /// transparency of 0 or below, clear from 100 up, and in between half way at 50 (127.5 rounded up).
 #[kani::proof]
 fn a_stops_opacity_is_full_for_no_transparency_and_none_from_a_hundred_percent() {
-    use crate::format_fx::alpha_of;
+    use crate::features::format_fx::alpha_of;
     let t: f64 = kani::any();
     let a = alpha_of(t);
     if !t.is_finite() || t <= 0.0 {
@@ -308,9 +293,6 @@ fn a_stops_opacity_is_full_for_no_transparency_and_none_from_a_hundred_percent()
     if t.is_finite() && t >= 100.0 {
         assert!(a == 0);
     }
-    if t > 0.0 && t < 100.0 {
-        assert!(a <= 255);
-    }
     assert!(alpha_of(50.0) == 128);
     kani::cover!((a > 0) & (a < 255), "a stop seen through");
 }
@@ -318,7 +300,7 @@ fn a_stops_opacity_is_full_for_no_transparency_and_none_from_a_hundred_percent()
 /// The same `alpha_of` for **every** two transparencies: the more see-through a stop, the less opaque it is drawn, never more.
 #[kani::proof]
 fn a_more_transparent_stop_is_never_drawn_more_opaque() {
-    use crate::format_fx::alpha_of;
+    use crate::features::format_fx::alpha_of;
     let (t, u): (f64, f64) = (kani::any(), kani::any());
     kani::assume(t.is_finite() && u.is_finite() && t <= u);
     assert!(alpha_of(u) <= alpha_of(t));
@@ -330,7 +312,7 @@ fn a_more_transparent_stop_is_never_drawn_more_opaque() {
 /// in order have hundredths in order ran past 300 s: two products and two roundings, the second circuit.)
 #[kani::proof]
 fn hundredths_of_a_percent_have_its_sign_and_none_for_no_number() {
-    use crate::format_fx::hundredths;
+    use crate::features::format_fx::hundredths;
     let p: f64 = kani::any();
     let h = hundredths(p);
     if !p.is_finite() {
@@ -353,14 +335,14 @@ fn hundredths_of_a_percent_have_its_sign_and_none_for_no_number() {
     kani::cover!(h == i64::MIN, "the least");
 }
 
-// ----: the notice after an update (the owner's ruling (a)) ----
+// ---- The notice after an update ----
 
 /// `help::update::start_step` (what a start does about an update) for **every** version the settings record and version of the build (each none, or any three numbers) and
 /// either answer to whether settings were stored: a first start, with no settings stored, says nothing and keeps its version unsaved; settings stored with no version, or none
-/// that reads, are an update from an older DiaCraft, said and written ((a)); a build newer than the one recorded, the first part that differs deciding, says so and
+/// that reads, are an update from an older DiaCraft, said and written; a build newer than the one recorded, the first part that differs deciding, says so and
 /// writes its version; one that is the same or older, or whose own version does not read, says nothing and leaves the record as it is.
 #[kani::proof]
-fn a_start_says_an_update_and_records_its_version_as_the_rule_and_the_owners_ruling_say() {
+fn a_start_says_an_update_and_saves_its_version_exactly_for_a_newer_build_or_stored_settings_with_no_version() {
     use crate::help::update::{Record, start_step};
     let recorded: Option<(u32, u32, u32)> = kani::any();
     let running: Option<(u32, u32, u32)> = kani::any();

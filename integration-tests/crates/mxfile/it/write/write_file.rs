@@ -11,11 +11,11 @@ use diacraft_mxfile::write_stencil::{Figure, Paint, Part, Segment, Stencil, sten
 use diacraft_mxfile::{Limits, Read, decode, read};
 use proptest::prelude::*;
 
-use crate::mapping_vectors::shapes_model::{S, only, top};
-use crate::text_vectors::named_rows;
+use crate::model::mapping_vectors::shapes_model::{S, only, top};
+use crate::model::text_vectors::named_rows;
+
 const V24_PLAN_MODEL: &str = r#"<mxGraphModel page="1" pageScale="1" pageWidth="850" pageHeight="1100"><root><mxCell id="0"/><mxCell id="1" parent="0"/><mxCell id="s1" value="Alpha" style="rounded=0;whiteSpace=wrap;" vertex="1" parent="1"><mxGeometry x="40" y="40" width="120" height="60" as="geometry"/></mxCell></root></mxGraphModel>"#;
 const V24_NOTES_MODEL: &str = r#"<mxGraphModel page="1" pageScale="1" pageWidth="850" pageHeight="1100"><root><mxCell id="0"/><mxCell id="1" parent="0"/></root></mxGraphModel>"#;
-
 
 // ---------------------------------------------------------------------------------------------------------------------------------------------------- builders
 
@@ -197,6 +197,7 @@ fn v26_cell() -> FileCell {
         tooltip: Some("Line 1\nLine 2".to_owned()),
         link_new_window: true,
         placeholders: true,
+        tags: None,
         properties: [("Cost", "12"), ("cost center", "7"), ("id", "x"), ("1st", "a"), ("xmlns", "b"), ("Cost", "13")]
             .into_iter()
             .map(|(n, v)| (n.to_owned(), v.to_owned()))
@@ -235,6 +236,37 @@ fn w_r8_a_cell_is_wrapped_for_a_tooltip_placeholders_or_properties_alone_and_a_n
     assert!(!plain.contains("UserObject") && !plain.contains("linkTarget"), "{plain}");
     // A shape with no text has no value.
     assert!(plain.contains(r#"<mxCell id="s1" style="rounded=0;whiteSpace=wrap;" vertex="1" parent="1">"#), "{plain}");
+}
+
+#[test]
+fn w_r8_tags_are_written_after_placeholders_and_before_properties() {
+    let mut c = vertex("s1", "1", "Box");
+    c.wrapper = Wrapper {
+        placeholders: true,
+        tags: Some("red blue".to_owned()),
+        properties: vec![("Cost".to_owned(), "12".to_owned())],
+        ..Wrapper::default()
+    };
+    let xml = written(&file(vec![page("p0", "Plan", vec![c])]));
+    assert!(xml.contains(r#"<UserObject label="Box" placeholders="1" tags="red blue" Cost="12" id="s1">"#), "{xml}");
+    let read = read_back(xml.as_bytes());
+    let shape = only(&read);
+    let rows = named_rows(&shape.sheet, "Property");
+    assert!(rows.iter().any(|(name, cells)| name == "drawio_tags" && cells["Value"].text == "red blue"), "{rows:?}");
+    assert!(rows.iter().all(|(name, _)| name != "tags"), "{rows:?}");
+}
+
+#[test]
+fn w_r8_a_wrapper_with_empty_or_no_tags_writes_no_tags_attribute() {
+    let tagged = |tags: Option<&str>| {
+        let mut c = vertex("s1", "1", "");
+        c.wrapper = Wrapper { tags: tags.map(str::to_owned), ..Wrapper::default() };
+        written(&file(vec![page("p0", "Plan", vec![c])]))
+    };
+    let plain = tagged(None);
+    assert!(!plain.contains("UserObject") && !plain.contains("tags"), "{plain}");
+    let empty = tagged(Some(""));
+    assert!(!empty.contains("UserObject") && !empty.contains("tags"), "{empty}");
 }
 
 #[test]
@@ -323,7 +355,8 @@ fn v26_of_the_style_spec_a_picture_address_is_kept_whole_in_a_style() {
 // ----------------------------------------------------------------------------------------------------------------------------------------------------, pages
 
 fn v28_page() -> Page {
-    let layer = |id: &str, name: &str, visible: bool, locked: bool| Layer { id: id.to_owned(), name: name.to_owned(), visible, locked };
+    let layer =
+        |id: &str, name: &str, visible: bool, locked: bool| Layer { id: id.to_owned(), name: name.to_owned(), visible, locked, ..Layer::default() };
     Page {
         data: vec![("Owner".to_owned(), "Ann".to_owned())],
         layers: vec![layer("1", "Base", true, false), layer("L2", "Notes", false, false), layer("L3", "Locked", true, true)],
@@ -364,9 +397,48 @@ fn v28_the_root_holds_the_data_the_layers_and_the_cells_each_after_its_parent() 
 }
 
 #[test]
+fn w_r6_the_root_wrapper_writes_the_page_tags_after_label_and_properties_after_tags() {
+    let xml = written(&file(vec![Page { tags: Some("draft review".to_owned()), ..v28_page() }]));
+    let root = &xml[xml.find("<root>").expect("the root")..];
+    assert!(root.starts_with(r#"<root><UserObject label="" tags="draft review" Owner="Ann" id="0"><mxCell/></UserObject>"#), "{root}");
+    let read = read_back(xml.as_bytes());
+    let page = read.doc.pages.get(0).expect("a page");
+    let rows = named_rows(&page.sheet, "Property");
+    assert!(rows.iter().any(|(name, cells)| name == "drawio_tags" && cells["Value"].text == "draft review"), "{rows:?}");
+    assert!(rows.iter().all(|(name, _)| name != "tags"), "{rows:?}");
+}
+
+#[test]
+fn w_r6_a_page_with_only_empty_tags_writes_the_plain_root_cell() {
+    for tags in [None, Some(String::new())] {
+        let xml = written(&file(vec![Page { tags, ..page("p0", "Plan", Vec::new()) }]));
+        assert!(xml.contains(r#"<root><mxCell id="0"/><mxCell id="1" parent="0"/></root>"#), "{xml}");
+    }
+}
+
+#[test]
 fn w_r6_a_page_with_no_layer_has_one_with_no_name() {
     let xml = written(&file(vec![page("p0", "Plan", Vec::new())]));
     assert!(xml.contains(r#"<root><mxCell id="0"/><mxCell id="1" parent="0"/></root>"#), "{xml}");
+}
+
+#[test]
+fn a_layer_with_data_is_in_a_wrapper_and_one_without_is_not() {
+    let data = Wrapper { tags: Some("draft".to_owned()), properties: vec![("Owner".to_owned(), "Ann".to_owned())], ..Wrapper::default() };
+    let layers = vec![
+        Layer { id: "1".to_owned(), visible: true, ..Layer::default() },
+        Layer {
+            id: "L2".to_owned(),
+            name: "Notes".to_owned(),
+            locked: true,
+            link: Some("https://example.com".to_owned()),
+            wrapper: data,
+            visible: false,
+        },
+    ];
+    let xml = written(&file(vec![Page { layers, ..page("p0", "Plan", Vec::new()) }]));
+    let head = r#"<root><mxCell id="0"/><mxCell id="1" parent="0"/><UserObject label="Notes" link="https://example.com" tags="draft" Owner="Ann" id="L2"><mxCell style="locked=1;" parent="0" visible="0"/></UserObject></root>"#;
+    assert!(xml.contains(head), "{xml}");
 }
 
 #[test]
@@ -406,7 +478,7 @@ fn w_r2_and_r5_vars_and_background_pages_and_colours() {
 
 #[test]
 fn w_r5_the_page_scale_keeps_four_decimals_where_other_numbers_keep_two() {
-    // The lead's ruling of 2026-12-03 on a gap of W-R10: a hundredth would write a scale under 0.005 as 0.
+    // W-R10: a hundredth would write a scale under 0.005 as 0.
     let mut p = page("p0", "Plan", Vec::new());
     p.scale = 1.0 / 48.0;
     p.width = 850.123;
@@ -509,10 +581,8 @@ fn v30_more_cells_than_the_cap_are_refused_counting_the_root_and_the_layers() {
     assert_eq!(refused, FileWriteError::TooManyCells { page: "Plan".to_owned(), cells: 6, cap: 5 });
     assert!(refused.to_string().contains("Plan") && refused.to_string().contains('5'), "{refused}");
     let mut two_layers = page("p0", "Plan", cells(3));
-    two_layers.layers = vec![
-        Layer { id: "1".to_owned(), name: String::new(), visible: true, locked: false },
-        Layer { id: "L2".to_owned(), name: String::new(), visible: true, locked: false },
-    ];
+    two_layers.layers =
+        vec![Layer { id: "1".to_owned(), visible: true, ..Layer::default() }, Layer { id: "L2".to_owned(), visible: true, ..Layer::default() }];
     assert_eq!(write_file(&file(vec![two_layers]), &limits), Err(FileWriteError::TooManyCells { page: "Plan".to_owned(), cells: 6, cap: 5 }));
 }
 
@@ -635,7 +705,7 @@ fn any_cell(n: usize) -> impl Strategy<Value = FileCell> {
         .prop_map(move |(label, link, tooltip, new_window, placeholders, properties)| {
             let mut c = vertex(&format!("s{n}"), "1", &label);
             c.cell.link = link;
-            c.wrapper = Wrapper { tooltip, link_new_window: new_window, placeholders, properties };
+            c.wrapper = Wrapper { tooltip, link_new_window: new_window, placeholders, tags: None, properties };
             c
         })
 }
@@ -696,6 +766,7 @@ fn a_model_of_cells_holds_their_wrappers_as_a_file_page_does() {
         tooltip: Some("a \"tip\"".to_owned()),
         link_new_window: true,
         placeholders: true,
+        tags: None,
         properties: vec![("Cost".to_owned(), "12".to_owned()), ("id".to_owned(), "7".to_owned())],
     };
     let cells = vec![wrapped, vertex("3", "1", "")];
@@ -839,6 +910,6 @@ fn a_plain_label_that_ends_in_a_line_break_reads_back_with_it() {
     // As a text whose one paragraph ends in a break is written: plain, its line breaks line feeds.
     for (label, want) in [("one\n", "one\u{2028}"), ("one\ntwo\n\n", "one\u{2028}two\u{2028}\u{2028}")] {
         let bytes = write_file(&file(vec![page("p0", "P", vec![vertex("s1", "1", label)])]), &FileLimits::default()).expect("written");
-        assert_eq!(crate::text_vectors::text(&only(&read_back(&bytes))), want, "{label:?}");
+        assert_eq!(crate::model::text_vectors::text(&only(&read_back(&bytes))), want, "{label:?}");
     }
 }

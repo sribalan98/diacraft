@@ -1,3 +1,13 @@
+//! The path a one-dimensional shape draws, on the page, in drawing units: straight pieces, in order, each at least two points, and the pieces apart where the path lifts its pen.
+
+use diacraft_doc::{ShapeRef, SheetRef};
+use kurbo::PathEl;
+
+use crate::draw::read::Reader;
+use crate::draw::reroute::MAX_CROSSING_ROWS;
+use crate::draw::route::{P, distance, dot, sub};
+use crate::snap::geometry::{self, Budget, Purpose};
+
 /// The most straight pieces of a path that are read: a path of more is not glued to (no connector or line a person draws has so many).
 const MAX_POINTS: usize = 65_536;
 
@@ -7,6 +17,7 @@ const FLATNESS: f64 = 1.0e-3;
 /// The path a one-dimensional shape draws, on the page, in drawing units: straight pieces, in order, each at least two points, and the pieces apart where the path lifts its pen.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct DrawnPath {
+    pub(super) pieces: Vec<Vec<P>>,
 }
 
 impl DrawnPath {
@@ -22,6 +33,7 @@ impl DrawnPath {
     pub(crate) fn of(reader: &Reader<'_>, at: &ShapeRef, k: f64) -> Option<DrawnPath> {
         let sheet = SheetRef::Shape(at.clone());
         if reader.is_routed(&sheet)
+            && let Ok(Some(points)) = crate::draw::hand::base_route_within(reader, &sheet, &reader.pose(&sheet), MAX_CROSSING_ROWS)
         {
             let on_page: Vec<P> = points.iter().map(|p| reader.parent_to_page(at, *p)).collect();
             return DrawnPath::from_pieces(vec![on_page]);
@@ -113,3 +125,7 @@ impl DrawnPath {
         Some(if total > 0.0 { (along / total).clamp(0.0, 1.0) } else { 0.0 })
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/connect/connector_glue/drawn_path/tests.rs"]
+mod tests;

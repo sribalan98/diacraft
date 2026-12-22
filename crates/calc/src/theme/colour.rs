@@ -7,7 +7,7 @@
 
 use diacraft_color::ColorTransform;
 
-use crate::value::Rgb;
+use crate::eval::values::value::Rgb;
 
 /// A colour on channels from 0 to 1.
 type Chan = [f64; 3];
@@ -109,6 +109,8 @@ fn step(c: Chan, alpha: &mut f64, m: ColorTransform) -> Chan {
     }
 }
 
+// Rounds the channel to 0..255.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the channel is rounded to 0..255")]
 fn byte(x: f64) -> u8 {
     if x.is_finite() { (x.clamp(0.0, 1.0) * 255.0).round() as u8 } else { 0 }
 }

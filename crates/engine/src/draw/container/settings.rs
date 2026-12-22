@@ -1,19 +1,16 @@
-//! A container's settings: how it resizes, its margin, whether it is locked, where its heading sits and its style.
+//! A container's settings: how it resizes, its margin, whether it is locked, where its heading sits and its style, as `User.DiaCraftContainer*` rows
+//! of ours (`docs/commands/containers.md` "Settings, locks and the tab"). A container with none of them, as a file holds it,
+//! expands as needed, with a quarter inch of margin, unlocked and with no strip of ours.
 //!
-//! The specifications name the settings of the Container Format tab (Margins, Fit to Contents, Automatic Resize with None, Expand as Needed and Always Fit to Contents, Heading
-//! Style, Lock Container) and no cell a file holds them in. So they are `User` rows of ours, `User.DiaCraftContainer*`, on the container (`stencil/container.rs`), and a
-//! container that has none of them (one a file holds) has the defaults: it expands as needed, with a margin of a quarter inch, unlocked, with no strip of ours.
-//! **A frame of a cross-functional flowchart that a file holds and that has no margin cell** keeps the room it had round its lists: the margin of a quarter inch is the one the
-//! Margins menu marks, and the automatic refit that expands as needed does not add it to such a frame (`fit.rs` `plan_one`), or a lane that goes would grow the frame at the right and below.
-//!
-//! **The margin of a cross-functional frame and of its lanes** (census) is the reference's
-//! cell alone: the frame's `User.visMargins`, which the Margins menu marks, and a lane's `User.msvSDContainerMargin` ([`super::lists::margin_cell`]). A part that holds no such cell has the
-//! default margin. Every other container reads DiaCraft's own row, `User.DiaCraftContainerMargin`.
-//!
-//! **The title bar of a cross-functional frame** (DiaCraft's reading of R260 "The frame's heading height", census) is as thick as its
-//! `User.visHeadingHeight`: 0.5 in on a new US frame, 10 mm on a metric one, a file's own value on an opened one. The layout grows the frame outside its lists by it
-//! And a style puts the bar on at that thickness. A pool and every other container keep their strip: `User.DiaCraftContainerBand`, else 0.3 in. A frame with no style
-//! has no bar (the frame is the box of its lists) until a style is put on.
+//! A cross-functional frame and its lanes keep their margin in the reference's cells alone: the frame's
+//! `User.visMargins` and a lane's `User.msvSDContainerMargin` ([`super::lists::margin_cell`]). A file's frame with no margin cell keeps the room it
+//! had round its lists: the refit that expands as needed does not add the quarter inch to it (`fit.rs` `plan_one`). The frame's
+//! title bar is as thick as its `User.visHeadingHeight`; a pool and every other container keep their strip,
+//! `User.DiaCraftContainerBand`, else 0.3 in.
+
+mod resize;
+
+pub use resize::Resize;
 
 use diacraft_doc::{Cell, CellAddr, Document, RowKey, Value};
 
@@ -25,12 +22,12 @@ use crate::stencil::container::{BAND_ROW, HEADING_ROW, LOCK_ROW, MARGIN_ROW, REF
 use crate::stencil::swimlane::{FRAME_HEADING_ROW, FRAME_MARGIN_ROW, LANE_MARGIN_ROW};
 
 /// The thickness of the heading strip, in paper inches (ours).
-pub const BAND_INCHES: f64 = 0.3;
+pub(crate) const BAND_INCHES: f64 = 0.3;
 
 /// The margin a container has when it holds none of its own, in paper inches.
-pub const DEFAULT_MARGIN_INCHES: f64 = 0.25;
+pub(crate) const DEFAULT_MARGIN_INCHES: f64 = 0.25;
 
-/// Two margins closer than this, in paper inches, are the same length: the Margins menu marks a length this near (`container_ui.rs`), and a choice this near what a container has is no change.
+/// Two margins closer than this, in paper inches, are the same length: the Margins menu marks a length this near (`crates/ui-egui/src/features/container.rs`), and a choice this near what a container has is no change.
 pub const MARGIN_SAME_INCHES: f64 = 1.0e-6;
 
 /// The presets of the Margins menu, in paper inches (the specification does not describe its choices: these are ours).
@@ -194,4 +191,5 @@ pub(super) fn text_cell(text: &str) -> Cell {
 }
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/container/settings/kani_proofs.rs"]
 mod kani_proofs;

@@ -1,5 +1,5 @@
-//! Pasted SVG (the owner's ruling that a pasted SVG becomes editable shapes): the shapes of the SVG reader (`diacraft_svg::read`),
-//! taken as a copy of the shapes of a drawing of its own in the shapes format, so that a paste brings them as it brings another drawing's
+//! Pasted SVG becomes editable shapes: the shapes of the SVG reader (`diacraft_svg::read`),
+//! taken as a copy of the shapes of a drawing of its own in the shapes format, so that a paste brings them as it brings another drawing's.
 //! **An SVG whose root carries [`PAGE_PICTURE_ATTRIBUTE`] is passed over** (ours): it is the SVG of Copy Page as Picture, which is a
 //! picture, so the paste takes the bitmap or the metafile beside it ([`Read::Skipped`]). An SVG that is not one, or draws nothing, lets the next format be tried. **Content with no editable mapping passes it over**
 //! ([`Read::Skipped`]): the next format, such as the picture a program offers beside it, is tried, and the reader's words are said only
@@ -30,7 +30,7 @@ fn root_start(svg: &[u8]) -> Option<usize> {
     matches!(head.get(start.saturating_add(4)), Some(b' ' | b'\t' | b'\r' | b'\n' | b'>' | b'/')).then_some(start)
 }
 
-/// Whether `svg`'s root element carries [`PAGE_PICTURE_ATTRIBUTE`]: looked for in the root's start tag alone, within its first [`ROOT_SCAN`] bytes.
+/// Whether `svg`'s root element carries [`PAGE_PICTURE_ATTRIBUTE`]: looked for in the root's start tag alone, within its first `ROOT_SCAN` bytes.
 pub fn is_page_picture(svg: &[u8]) -> bool {
     let Some(start) = root_start(svg) else { return false };
     let Some(head) = svg.get(start..svg.len().min(ROOT_SCAN)) else { return false };
@@ -38,7 +38,7 @@ pub fn is_page_picture(svg: &[u8]) -> bool {
     head.get(..end).is_some_and(|tag| find(tag, PAGE_PICTURE_ATTRIBUTE.as_bytes()).is_some())
 }
 
-/// `svg` with [`PAGE_PICTURE_ATTRIBUTE`] on its root element: `None` when it has no root element in its first [`ROOT_SCAN`] bytes or has the attribute already.
+/// `svg` with [`PAGE_PICTURE_ATTRIBUTE`] on its root element: `None` when it has no root element in its first `ROOT_SCAN` bytes or has the attribute already.
 pub fn mark_page_picture(svg: &[u8]) -> Option<Vec<u8>> {
     if is_page_picture(svg) {
         return None;
@@ -70,5 +70,5 @@ pub(super) fn read(bytes: &[u8]) -> Result<Read, String> {
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../../kani-tests/crates/engine/src/io/external/svg/kani_proofs.rs"]
+mod kani_proofs;

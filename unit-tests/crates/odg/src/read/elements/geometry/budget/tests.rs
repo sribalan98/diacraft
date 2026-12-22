@@ -1,3 +1,6 @@
+use super::super::*;
+use super::*;
+use crate::read::elements::geometry::tests::*;
 
 #[test]
 fn numbers_run_together_and_flags_compress() {
@@ -98,4 +101,3 @@ fn the_budget_is_charged_per_command() {
     let mut budget = Budget::new(4);
     assert!(path("M0 0 L1 1 2 2 3 3", &vb(1.0, 1.0), (1.0, 1.0), &mut budget).unwrap().is_ok());
 }
-

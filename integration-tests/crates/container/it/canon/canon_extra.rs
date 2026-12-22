@@ -1,7 +1,7 @@
-//! In the container's content check (second round): attributes and elements of a namespace that count as nothing when only the second document has them
+//! The orientation rule in the container's content check (second round): attributes and elements of a namespace that count as nothing when only the second document has them
 //! (`Rules::ignored_when_extra`), copies of one definition that count as one, and references from one definition to another that are resolved, bounded, a circle or a chain too long
 //! compared as written (`FreeNames::definition_references`, with `Takes` of more than one kind and lists of names). The vocabulary is this file's own: the ODF lists are in
-//! `crates/odg/tests/it/canon_extra_carrier.rs`. The check is oriented by the first rule, so no test here asks for the symmetric count of a document that has such markup.
+//! `integration-tests/crates/odg/it/compare/canon_extra_carrier.rs`. The check is oriented by the first rule, so no test here asks for the symmetric count of a document that has such markup.
 
 use diacraft_container::canon::{
     ContentDiff, Definition, Entry, Found, FreeNames, KeyFold, Keyed, MAX_CHAIN, Name, Reference, Rules, SAME_FAMILY, Takes, compare_entries,
@@ -9,9 +9,6 @@ use diacraft_container::canon::{
 use diacraft_container::{Work, XmlLimits};
 
 const Q: &str = "urn:q";
-const fn n(local: &'static str) -> Name {
-    Name { ns: "", local }
-}
 
 const DEF_A: &[Takes] = &[Takes { element: n("Def"), family: "a" }];
 const SAME: &[Takes] = &[Takes { element: n("Def"), family: SAME_FAMILY }];
@@ -48,6 +45,10 @@ const RULES: Rules = Rules {
     free_names: &[FREE],
     ..Rules::NONE
 };
+
+const fn n(local: &'static str) -> Name {
+    Name { ns: "", local }
+}
 
 fn compare(rules: &Rules, source: &str, written: &str) -> (ContentDiff, Work) {
     let a = [Entry { name: "/p.xml", xml: true, bytes: source.as_bytes() }];

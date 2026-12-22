@@ -1,8 +1,9 @@
 //! The Embellishments stencil: the 41 original ornaments of DiaCraft's four approved boards, reached through the public commands as a person reaches them: `stencil.list`,
 //! `stencil.open`, `stencil.search` and `shape.drop`, then resized, undone, saved and read again. The expected names, board places, sizes, inks and weights below are the manifest's recipes
 //! (`docs/design/decorative-sets/0.2.6/MANIFEST.md`, "Embellishments"), written here by hand: a change of an ornament is a change of this table too.
-
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 mod functional;
+mod resize_check;
 
 use diacraft_doc::{CellAddr, Document, EffectiveRow, FormulaSlot, Owner, Resolver, ShapeRef, SheetRef};
 use diacraft_engine::Session;
@@ -11,9 +12,11 @@ use diacraft_engine::stencil::work;
 use diacraft_render::{Renderer, View};
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, open_drawing};
-use crate::odg_file::four;
+use crate::io::formats::odgfile::odg_file::four;
 use crate::run;
+use crate::support::odg_build::{Dir, open_drawing};
+
+use resize_check::stretched_size;
 
 const STENCIL: &str = "embellishments";
 /// The inks of the boards, as the cells hold them.
@@ -575,7 +578,7 @@ fn a_new_session_offers_embellishments_closed_under_general_and_keeps_decorative
     // It stands directly in General: the category and nothing under it, in a drawing's own listing.
     assert_eq!(found["category_path"], json!([{ "id": "general", "name": "General" }]), "{found}");
     assert!(!ids(&listed["stencils"]).contains(&STENCIL), "closed in a new session: {listed}");
-    // Decorative Shapes is open by default, under General, with its earlier masters that stand there still (moved its two stars and its cross to Basic Shapes, where its
+    // Decorative Shapes is open by default, under General, with the masters that stand there (two of its stars and its cross are in Basic Shapes, where its
     // family's tests find them by their ids).
     let decorative = listed["stencils"].as_array().unwrap().iter().find(|e| e["id"] == "decorative").expect("Decorative Shapes is open");
     assert_eq!((decorative["name"].as_str(), decorative["category"].as_str()), (Some("Decorative Shapes"), Some("General")));
@@ -627,7 +630,7 @@ fn opening_it_lists_the_forty_one_ornaments_in_the_boards_order_with_their_sizes
         assert!((m["height"].as_f64().unwrap() - h).abs() < 1e-6, "{}: height {} and {h}", o.name, m["height"]);
     }
     let page = page_of(&s);
-    crate::stencil_meta::make_metric(&mut s, page);
+    crate::stencil::model::stencil_meta::make_metric(&mut s, page);
     for o in &ORNAMENTS[18..] {
         let id = drop(&mut s, o.id, 3.0, 4.0);
         let frame = shape_frame(s.document().unwrap(), page, id).unwrap();
@@ -671,8 +674,8 @@ fn each_is_found_by_name_and_by_words_while_closed_and_listing_and_search_build_
 }
 
 // ---- 2. drop: identity, geometry, paint ------------------------------------------------------------------------------------------------------
-
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the ornament list holds 41 entries, exact in f64")]
 fn every_ornament_drops_by_id_and_name_with_an_identity_of_its_own_and_editable_geometry_in_its_inks() {
     let mut s = new_drawing();
     let mut guids = std::collections::BTreeSet::new();
@@ -827,7 +830,7 @@ fn a_resize_at_two_aspects_carries_every_point_and_arc_and_keeps_the_weights() {
         // The shape's own size (the table's, to the millionth a master holds it to), which a ratio of an arc's axes is compared from.
         let own = shape_frame(s.document().unwrap(), page, id).unwrap();
         let (w, h) = (own.width, own.height);
-        // A master that holds `LockAspect` is sized in proportion by a resize of one shape (owner ruling 2026-11-30): one factor, the changing axis's, else the
+        // A master that holds `LockAspect` is sized in proportion by a resize of one shape: one factor, the changing axis's, else the
         // geometric mean of the two; its stretch is then the same on both axes.
         let aspect = {
             let doc = s.document().unwrap();
@@ -843,11 +846,7 @@ fn a_resize_at_two_aspects_carries_every_point_and_arc_and_keeps_the_weights() {
                 "shape.resize",
                 json!({ "id": id, "x": frame.pin_x - size.0 / 2.0, "y": frame.pin_y - size.1 / 2.0, "width": size.0, "height": size.1 }),
             );
-            let (size, sx, sy) = if aspect {
-                (size, size.0 / w, size.1 / h)
-            } else {
-                (size, sx, sy)
-            };
+            let (size, sx, sy) = stretched_size(size, &frame, (w, h), aspect, (sx, sy));
             let doc = s.document().unwrap();
             let after = shape_frame(doc, page, id).unwrap();
             assert!((after.width - size.0).abs() < 1e-6 && (after.height - size.1).abs() < 1e-6, "{}: {after:?}", o.name);
@@ -961,13 +960,13 @@ fn page_size(doc: &Document, page: u32) -> (f64, f64) {
     let cell = |name: &str| doc.page(page).unwrap().sheet.cell(name).and_then(|c| c.value.as_ref()).and_then(|v| v.number()).unwrap();
     (cell("PageWidth"), cell("PageHeight"))
 }
-
+#[expect(clippy::cast_possible_truncation, reason = "each channel is the low byte of a 24-bit colour")]
 fn rgb(hex: &str) -> [u8; 3] {
     let n = u32::from_str_radix(&hex[1..], 16).unwrap();
     [(n >> 16) as u8, (n >> 8) as u8, n as u8]
 }
-
 /// The colour of the render at (`x`, `y`) inches of the page, 96 pixels to the inch, on a white sheet.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a pixel is inside the rendered page, non-negative and fits usize")]
 fn pixel(frame: &diacraft_render::Rendered, page_height: f64, x: f64, y: f64) -> [u8; 3] {
     let col = (x * 96.0).floor() as usize;
     let row = ((page_height - y) * 96.0).floor() as usize;
@@ -979,8 +978,8 @@ fn pixel(frame: &diacraft_render::Rendered, page_height: f64, x: f64, y: f64) ->
 fn is_ink(got: [u8; 3], hex: &str) -> bool {
     got.iter().zip(rgb(hex)).all(|(g, w)| (i32::from(*g) - i32::from(w)).abs() <= 3)
 }
-
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a board slot is a small index, exact in f64")]
 fn compositions_at_two_aspects_show_their_inks_where_the_boards_put_them() {
     // (ornament, a point as shares of its box, the ink there).
     let probes: [(&str, (f64, f64), &str); 12] = [
@@ -1078,8 +1077,8 @@ fn picture(doc: &Document) -> Picture {
         })
         .collect()
 }
-
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the ornament list holds 41 entries, exact in f64")]
 fn every_ornament_keeps_its_sizes_inks_and_weights_through_the_three_formats_and_a_second_save_changes_nothing() {
     for ext in ["diacraft", "vsdx", "odg"] {
         let mut s = new_drawing();

@@ -6,7 +6,7 @@ use diacraft_opc::{Limits, Package};
 use diacraft_testkit::package::{MasterSpec, NS_2012, NS_R, VsdxBuilder, shape_with};
 use serde_json::json;
 
-use crate::stencil_open::{CT_STENCIL, Dir, box_cells, ids, open, refusal};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, box_cells, ids, open, refusal};
 use crate::{blank_session, check_session, run};
 
 fn part_with(shapes: &str) -> String {

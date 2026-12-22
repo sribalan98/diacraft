@@ -1,3 +1,10 @@
+//! What an adapter is, for [`adapter_order`](crate::graphics::adapter_order): read from wgpu, or written by a test.
+
+use eframe::wgpu::{self, Backend, DeviceType};
+
+use super::{Key, key_of};
+
+/// What an adapter is, for [`adapter_order`](crate::graphics::adapter_order): read from wgpu, or written by a test.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Candidate {
     pub name: String,
@@ -24,3 +31,8 @@ impl Candidate {
         format!("{} ({:?}, {:?})", self.name.trim(), self.backend, self.device_type)
     }
 
+    /// What names the adapter in the [`Memory`](crate::graphics::Memory) of a start: its name and back end (the same GPU through another back end is another adapter).
+    pub fn key(&self) -> Key {
+        key_of(&self.name, self.backend)
+    }
+}

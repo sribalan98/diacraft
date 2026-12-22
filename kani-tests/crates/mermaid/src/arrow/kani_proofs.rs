@@ -36,7 +36,7 @@ fn the_end_of_a_solid_link_is_a_run_of_its_line_and_its_mark() {
         let starts = bytes[0] == line && bytes[1] == line;
         assert!(!starts || (bytes[2] != line && at_end(bytes[2]).is_none()));
     }
-    // Every condition is worked out before the first cover, which a branch would split (`docs/development.md`, "A cover that short-circuits").
+    // Every condition is worked out before the first cover, which a branch would split (`docs/proofs.md`, "Traps": a cover that short-circuits).
     let (longest, shortest, none) = (found == Some((Some(Mark::Cross), 7)), found == Some((None, 3)), found.is_none());
     kani::cover!(longest, "the longest, with a mark");
     kani::cover!(shortest, "the shortest, with none");

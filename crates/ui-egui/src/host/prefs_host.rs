@@ -1,8 +1,32 @@
 //! The window's settings: its type of `config.toml`, and how the window holds, saves and tells of the profile.
 //!
+//! `docs/architecture.md`, "The person's settings", gives the store. The window holds a `Profile<WindowPrefs>` behind the engine's
+//! [`Profile`]: on the desktop craft-settings keeps `config.toml` in the platform's config folder, in the browser the same text is a
+//! `localStorage` key behind a [`PrefsHost`] (`apps/diacraft-web/src/prefs/web.rs`), and in a test it is in memory (`Profile::in_memory`);
+//! the rest of the window is the same code on all three. A program that drives the window changes the same settings through the engine's
+//! commands and the profile's `update`, each change named. [`WindowPrefs`] holds the engine's sections (`[proofing]`, `[autocorrect]`,
+//! `[language]`) and the window's own, the fields of [`InterfacePrefs`] (`[interface]`) and of the sections beside it.
+
+mod interface_prefs;
+mod window_prefs;
+
 pub use diacraft_engine::prefs::{
     Change, Edit, FileHost, FileKind, FileName, LocaleSource, MemoryHost, PrefsError, PrefsHost, Profile, ProfileChange, Report, Tick, changes_json,
 };
+pub use interface_prefs::InterfacePrefs;
+pub use window_prefs::WindowPrefs;
+
+use diacraft_engine::doc::lang;
+use diacraft_engine::proof::{ProofingSetup, installed_packs_dir};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use interface_prefs::{DEFAULT_RECOVERY_MINUTES, MOST_RECOVERY_MINUTES};
+use serde_json::json;
+
+use crate::app::DiacraftApp;
+
+impl DiacraftApp {
+    /// Gives the window its settings: it saves what changed after a quiet period (the engine's `tick`, once a frame, which also asks for the frame
+    /// that saves an idle window), and when it closes. The program that opens the profile tells the person what its [`Report`] says
     /// (`with_notice`), once. The session works by the settings it holds a copy of (Apply Theme to New Shapes).
     #[must_use]
     pub fn with_prefs(mut self, profile: Profile<WindowPrefs>) -> DiacraftApp {
@@ -10,6 +34,7 @@ pub use diacraft_engine::prefs::{
         self.session.set_editing_languages(&profile.session_languages());
         self.session.set_proofing(proofing_setup(&profile));
         self.start_drawing_in_preferred_language();
+        self.ui.data.recent = crate::features::data::file::Recent::from_stored(&profile.get().interface.data_files);
         self.prefs = Some(profile);
         self.resolve_language();
         self
@@ -41,6 +66,7 @@ pub use diacraft_engine::prefs::{
     }
 
     /// Whether the title bar's search box is collapsed to a magnifier (`InterfacePrefs::collapse_search`).
+    pub(crate) fn search_collapsed(&self) -> bool {
         self.prefs().map_or(self.ui.collapse_search, |profile| profile.get().interface.collapse_search)
     }
 
@@ -61,6 +87,7 @@ pub use diacraft_engine::prefs::{
     }
 
     /// Turns Run in developer mode on or off, and keeps the choice with the person's settings.
+    pub(crate) fn set_developer_mode(&mut self, on: bool) {
         match self.prefs_mut() {
             Some(profile) => {
                 profile.update(|prefs| prefs.interface.developer_mode = on);
@@ -181,3 +208,6 @@ fn proofing_setup(profile: &Profile<WindowPrefs>) -> ProofingSetup {
     setup
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/host/prefs_host/tests.rs"]
+mod tests;

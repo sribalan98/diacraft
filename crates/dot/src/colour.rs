@@ -1,6 +1,6 @@
 //! Colours: `#rrggbb` and its kin, hue, saturation and value, and names in a colour scheme.
 
-use diacraft_color::{Rgba, css_named, x11_named};
+use diacraft_color::{Rgba, css_named, hex_digit, x11_named};
 
 use crate::value::leading_number;
 
@@ -79,16 +79,6 @@ fn single(text: &str, scheme: Scheme) -> Option<Paint> {
     scheme.look_up(text)
 }
 
-/// The value of a hexadecimal digit.
-fn hex_digit(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
-}
-
 /// The digits of `#rgb`, or of `#rrggbb` and `#rrggbbaa`, whose pairs may have white space between them.
 pub(crate) fn hex(digits: &[u8]) -> Option<Rgba> {
     if let [r, g, b] = digits {
@@ -152,8 +142,10 @@ pub(crate) fn hsv_to_rgb(h: f64, s: f64, v: f64) -> [u8; 3] {
     [channel(r), channel(g), channel(b)]
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/dot/src/colour/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/dot/src/colour/kani_proofs.rs"]
+mod kani_proofs;

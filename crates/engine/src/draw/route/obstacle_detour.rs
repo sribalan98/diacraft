@@ -8,20 +8,22 @@
 
 mod curve;
 mod lane;
+mod obstacle_routing;
 mod spot;
 
 use diacraft_doc::ShapeRef;
 use diacraft_route::{Dir, DirSet, End, Outcome, Point, Rect, Request, Wires, Work, enters_any, route};
 
-use super::connectors::EndFacts;
-use super::label;
-use super::read::Reader;
-use super::route::{self as first_try, P};
-use super::route_clear;
-use super::route_scene::Scene;
-use super::style::PathStyle;
+use crate::draw::connectors::EndFacts;
+use crate::draw::label;
+use crate::draw::read::Reader;
+use crate::draw::route::{self as first_try, P};
+use crate::draw::route_clear;
+use crate::draw::route_scene::Scene;
+use crate::draw::style::PathStyle;
 
-pub(super) use lane::Lanes;
+pub(in crate::draw) use lane::Lanes;
+pub(in crate::draw) use obstacle_routing::ObstacleRouting;
 
 /// Membership checks in the router are linear in the exemptions. A stack of many boxes covering the ends keeps the old route.
 const MAX_EXEMPT: usize = 16;
@@ -33,7 +35,7 @@ const LABEL_STEPS: u64 = 2_000;
 const SAME_COST: f64 = 1.0e-6;
 
 /// The connector a second try is asked for.
-pub(super) struct Asked<'a> {
+pub(in crate::draw) struct Asked<'a> {
     pub id: u32,
     pub style: PathStyle,
     /// The path the two ends give, in page coordinates, after resolving glue and routing round the glued shapes.
@@ -47,7 +49,7 @@ pub(super) struct Asked<'a> {
 
 /// A way past the shapes.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Way {
+pub(in crate::draw) struct Way {
     /// Its corners, the two ends among them.
     pub corners: Vec<P>,
     /// The control points of the curve a curved connector draws along it, when they are more than its corners.
@@ -58,7 +60,7 @@ pub(super) struct Way {
 
 /// What the second try came to.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) enum Second {
+pub(in crate::draw) enum Second {
     /// The first path meets no shape.
     Clear,
     Past(Way),
@@ -70,20 +72,13 @@ pub(super) enum Second {
 
 /// Why a search for a way was given up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum GivenUp {
+pub(in crate::draw) enum GivenUp {
     /// The work of the edit, or of one route, ran out.
     Work,
     /// The way has more corners than a route may have.
     Corners,
 }
 
-/// What the routings of one round share. The scene is refreshed only if a connector of the round needs it.
-pub(super) struct ObstacleRouting<'a> {
-    scene: &'a mut Scene,
-    work: &'a mut Work,
-    pub(super) fn new(scene: &'a mut Scene, work: &'a mut Work, lanes: Option<&'a Lanes>) -> ObstacleRouting<'a> {
-    pub(super) fn may_turn(&self, id: u32, style: PathStyle) -> bool {
-    pub(super) fn try_route(&mut self, reader: &Reader<'_>, page: u32, asked: &Asked<'_>) -> Second {
 /// The obstacles one connector has to pass.
 struct Field<'a, 'r> {
     scene: &'a Scene,
@@ -283,6 +278,7 @@ fn sides(quad: &route_clear::Quad) -> Option<[(Point, Dir); 4]> {
 }
 
 /// What a route along `corners` costs, its length and `bend` for each corner between its ends, and how many corners those are.
+#[expect(clippy::cast_precision_loss, reason = "the router's route holds at most MAX_ROUTE_POINTS (48) corners, exact in f64")]
 fn price(corners: &[P], bend: f64) -> (f64, usize) {
     let length: f64 = corners.windows(2).filter_map(|leg| Some((leg.get(1)?.0 - leg.first()?.0).hypot(leg.get(1)?.1 - leg.first()?.1))).sum();
     let bends = corners.len().saturating_sub(2);
@@ -319,8 +315,10 @@ fn router_way(dir: first_try::Dir) -> Dir {
     }
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/obstacle_detour/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/route/obstacle_detour/kani_proofs.rs"]
+mod kani_proofs;

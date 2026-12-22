@@ -1,3 +1,6 @@
+use super::super::crossing;
+use super::super::tests::{near, pt};
+use super::*;
 
 #[test]
 fn a_ray_from_the_centre_meets_a_box_an_ellipse_and_a_polygon() {

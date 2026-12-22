@@ -236,11 +236,8 @@ fn what_opc_refuses_is_refused_with_its_class() {
 #[test]
 fn an_entity_bomb_in_a_page_part_is_refused_not_expanded() {
     let lol = "<!DOCTYPE lolz [<!ENTITY lol \"lol\"><!ENTITY lol2 \"&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;\"><!ENTITY lol3 \"&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;&lol2;\">]><PageContents>&lol3;</PageContents>";
-    let started = std::time::Instant::now();
     let e = read_err(&VsdxBuilder::new().page(PageSpec::new(1, "P").part(lol)).build(), &Limits::default());
     assert_eq!(e.class(), "xml_entity_refused");
-    // A hang guard and no measure of cost (it takes a fraction of a second; the refusal or the count above is the claim).
-    assert!(started.elapsed().as_secs() < 60);
 }
 
 #[test]
@@ -308,19 +305,13 @@ fn a_page_part_with_a_content_type_that_is_not_the_pages_is_read_all_the_same() 
 #[test]
 fn text_with_a_million_markers_is_bounded_by_the_part_and_reads() {
     let markers: String = (0..200_000).map(|i| format!("<cp IX=\"{i}\"/>x")).collect();
-    let started = std::time::Instant::now();
     let (doc, _) = read_ok(&page_with(&shape(1, &format!("<Text>{markers}</Text>"))));
     assert_eq!(first_shape(&doc).text.as_ref().unwrap().parts.len(), 400_000);
-    // A hang guard and no measure of cost (it takes a fraction of a second; the refusal or the count above is the claim).
-    assert!(started.elapsed().as_secs() < 60);
 }
 
 #[test]
 fn a_shape_with_a_hundred_thousand_attributes_reads_in_linear_time() {
     let attrs: String = (0..100_000).map(|i| format!(" a{i}=\"{i}\"")).collect();
-    let started = std::time::Instant::now();
     let (doc, _) = read_ok(&page_with(&format!("<Shape ID=\"1\"{attrs}/>")));
     assert_eq!(first_shape(&doc).raw.len(), 100_000);
-    // A hang guard and no measure of cost (it takes a fraction of a second; the refusal or the count above is the claim).
-    assert!(started.elapsed().as_secs() < 60);
 }

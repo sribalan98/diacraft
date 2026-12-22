@@ -1,7 +1,19 @@
+use super::*;
+
+const TABLE: &str = include_str!("tests.tsv");
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
 #[test]
 fn an_attribute_of_the_standards_namespaces_is_refused_on_a_properties_element_unless_the_schemas_of_1_2_and_1_4_give_it_there() {
     const DRAW: &str = "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0";
     // The five the schemas give: the two of a paragraph's properties, `relative-tab-stop-position` (1.4's), and the two of a text's.
+    for row in rows("properties", 5) {
+        let (holder, local) = (row.get("holder"), row.get("local"));
         assert!(!refused_on_properties(holder, TEXT_URI, local), "{holder} {local}");
     }
     // Another element's, the same name on the other element, a name of 1.0, and the standard's other namespaces (a graphic's own, the W3C's) are refused.
@@ -49,6 +61,8 @@ fn a_weight_is_the_nearest_the_schema_lists_on_the_side_of_600_it_is_on() {
     for taken in ["normal", "bold", "100", "200", "300", "400", "500", "600", "700", "800", "900"] {
         assert_eq!(w(taken), None, "{taken}");
     }
+    for row in rows("nearest", 23) {
+        let (value, nearest) = (row.get("value"), row.get("nearest"));
         assert_eq!(w(value), Some(nearest), "{value:?}");
     }
 }

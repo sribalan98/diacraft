@@ -1,7 +1,13 @@
+use super::*;
+
+use std::sync::atomic::AtomicUsize;
 
 static HUNG: AtomicUsize = AtomicUsize::new(0);
 static BLOCKED: AtomicUsize = AtomicUsize::new(0);
 
+static GATE: AtomicUsize = AtomicUsize::new(0);
+
+// ------------------------------------------------------------------------------------------------ the open thread beside a drawing that is held
 
 const CHILD_FIRST: &str = "DIACRAFT_UI_OPEN_FIRST";
 const CHILD_SECOND: &str = "DIACRAFT_UI_OPEN_SECOND";
@@ -30,6 +36,7 @@ fn every_problem_has_words_that_name_the_file_and_no_class() {
 }
 
 /// The words for a file that is no drawing list every type `file.open` opens, the diagram's two among them, by their extensions and with no name of the format (the
+/// words of a refusal hold no product's name: the label of the Open dialog is the one place).
 #[test]
 fn the_words_for_a_file_that_is_no_drawing_name_the_two_types_of_a_diagram() {
     let said = refusal_text("notes.drawio", OpenProblem::NotAPackage);
@@ -69,6 +76,7 @@ fn a_newer_version_of_the_format_is_told_by_its_version_and_every_other_refusal_
         "{said}"
     );
     // Another reason, or the same words under another kind, is told as the kind says.
+    assert_eq!(refusal_words("a", OpenProblem::NotAPackage, "this is not a drawing file (not_zip): x"), refusal_text("a", OpenProblem::NotAPackage));
     assert_eq!(refusal_words("a", OpenProblem::Damaged, newer), refusal_text("a", OpenProblem::Damaged));
     assert_eq!(refusal_words("a", OpenProblem::NotAPackage, ""), refusal_text("a", OpenProblem::NotAPackage));
 }
@@ -79,6 +87,7 @@ fn a_legacy_xml_name_with_no_xml_is_told_in_the_engine_s_words() {
     let words = diacraft_engine::legacyxmlfile::NO_XML;
     assert_eq!(refusal_words("a.vdx", OpenProblem::NotAPackage, words), format!("a.vdx cannot be read: {words}."));
     assert_eq!(refusal_words("a.vdx", OpenProblem::Damaged, words), refusal_text("a.vdx", OpenProblem::Damaged));
+    assert_eq!(refusal_words("a.vdx", OpenProblem::NotAPackage, "this is not a legacy XML drawing"), refusal_text("a.vdx", OpenProblem::NotAPackage));
 }
 
 #[test]
@@ -92,6 +101,7 @@ fn a_mermaid_file_is_refused_in_the_engine_s_words_with_the_line() {
 
 #[test]
 fn a_failure_says_the_old_drawing_is_still_open_only_when_there_is_one() {
+    let failure = Failure::Refused(EngineError::CannotOpen { cmd: "file.open".into(), problem: OpenProblem::Damaged, msg: "raw reader text".into() });
     let with = failure_text("a.vsdx", &failure, true);
     assert!(with.contains("still open") && with.contains("damaged") && !with.contains("raw reader text"), "{with}");
     assert!(!failure_text("a.vsdx", &failure, false).contains("still open"));
@@ -110,6 +120,7 @@ fn panicking(_: &Path, _: bool) -> Result<Opened, Failure> {
 }
 
 /// As [`wait_for_the_reading`], for a read that takes as long as the machine makes it (two parses of 80,000 shapes, one after the other, on a loaded one): a hang is still an end, after
+/// two minutes of looks (the window reads no time of its own: `integration-tests/crates/ui-egui/it/window/clock/clock.rs`).
 fn wait_for_a_long_reading(app: &mut DiacraftApp, ctx: &Context) {
     for _ in 0..24_000 {
         app.advance_open(ctx);
@@ -132,6 +143,7 @@ fn wait_for_the_reading(app: &mut DiacraftApp, ctx: &Context) {
     panic!("the reading did not end");
 }
 
+/// A panic in reading shows an error, the app goes on, and the old document is kept.
 #[test]
 fn a_panic_in_reading_is_a_message_and_the_old_document_stays() {
     let mut session = Session::new();
@@ -175,6 +187,7 @@ fn a_second_open_while_one_is_read_is_told_to_wait_and_starts_nothing() {
     assert_eq!(app.opening_now().map(|(n, _)| n), Some("first.vsdx"));
     wait_for_the_reading(&mut app, &ctx);
 }
+
 /// A disk that does not answer: blocked until the test lets it go (and for at most thirty seconds, so a failing test ends).
 fn hung(_: &Path, _: bool) -> Result<Opened, Failure> {
     for _ in 0..3000 {
@@ -197,6 +210,7 @@ fn quick(_: &Path, _: bool) -> Result<Opened, Failure> {
     Ok(Opened { session, result: json!({}), stencil_notes: Vec::new() })
 }
 
+/// An open on a hung network mount does not leave "Opening..." up for ever, and a later Open is not told to wait. Cancel lets
 /// the person go on; the hung thread's answer, if it ever comes, is thrown away; a caller on the control channel is told.
 #[test]
 fn an_open_on_a_hung_disk_can_be_cancelled_and_the_next_open_goes_through() {
@@ -250,6 +264,7 @@ fn gated(_: &Path, _: bool) -> Result<Opened, Failure> {
     Ok(Opened { session, result: json!({}), stencil_notes: Vec::new() })
 }
 
+/// The window takes no edits meanwhile, rather than asking when the file arrives: while a file is being read the
 /// drawing under the progress card takes no drag, no key and no click on the toolbar, so nothing the person did is replaced without a word.
 #[test]
 fn while_a_file_is_read_the_window_takes_no_edits_from_the_person() {
@@ -384,6 +399,7 @@ fn window_child() {
 fn cancelled_child() {
     let Ok(path) = std::env::var(CHILD_FIRST) else { return };
     // The wait for the cancelled thread is as long as a loaded machine needs to parse 80,000 shapes (the product's is 30 seconds).
+    diacraft_engine::memory::seams::set_read_wait(Duration::from_secs(120));
     let mut app = DiacraftApp::new(Session::new(), None);
     let ctx = Context::default();
     app.start_open(&ctx, PathBuf::from(&path), None, OpenKind::Open { edit_template: false }).unwrap();
@@ -413,6 +429,7 @@ fn cancelled_child() {
 /// Runs `cancelled_child` under the limit on `first`, and then `second` (the same file when there is none): what it printed.
 fn run_cancelled_child(first: &Path, second: Option<&Path>) -> String {
     let exe = std::env::current_exe().unwrap();
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact files::file_open::tests::cancelled_child --ignored --nocapture --test-threads=1";
     let mut command = std::process::Command::new("/bin/sh");
     command.arg("-c").arg(script).arg(exe).env(CHILD_FIRST, first);
     if let Some(second) = second {
@@ -432,6 +449,7 @@ fn run_cancelled_child(first: &Path, second: Option<&Path>) -> String {
 )]
 fn a_small_file_opened_after_a_cancelled_read_of_80000_shapes_waits_for_it_and_is_opened() {
     // The wait is what this holds: the next Open after a Cancel, while the cancelled thread still parses, finds the budget held, and is read when that thread ends (a read that was
+    // refused for it, or that took the part of the budget a drawing gave back, is a file that main opens and this does not).
     let dir = std::env::temp_dir().join(format!("diacraft-ui-cancel-small-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let (big, small) = (dir.join("big.vsdx"), dir.join("small.vsdx"));
@@ -451,6 +469,8 @@ fn a_small_file_opened_after_a_cancelled_read_of_80000_shapes_waits_for_it_and_i
     ignore = "macOS cannot limit a process's address space (`ulimit -v` fails there), and this test runs its child under that limit"
 )]
 fn a_file_opened_while_a_cancelled_read_still_parses_is_read_or_refused_in_words_and_does_not_abort() {
+    // Cancel, then Open, while the cancelled thread still parses (`MAX_READERS` lets four live): a read holds the budget while it runs, so two
+    // reads of 80,000 shapes do not make a process of 3.3 GB that aborts under `ulimit -v 3000000`.
     let dir = std::env::temp_dir().join(format!("diacraft-ui-cancel-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let bytes = diacraft_testkit::package::typical_drawing(20, 4_000, None);
@@ -474,6 +494,7 @@ fn a_file_opened_while_a_cancelled_read_still_parses_is_read_or_refused_in_words
 )]
 fn a_file_the_open_thread_reads_beside_the_drawing_of_80000_shapes_the_window_holds_is_refused_in_words_and_the_drawing_stays_open() {
     // File > Open, `diacraft FILE` and the control channel's `file.open` read in a session of their own on a thread while the window's session holds the drawing: the second
+    // read was given the whole budget, and the process, 3.3 GB, aborted under `ulimit -v 3000000`. The ledger of the engine holds the first.
     let dir = std::env::temp_dir().join(format!("diacraft-ui-open-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let bytes = diacraft_testkit::package::typical_drawing(20, 4_000, None);
@@ -482,6 +503,9 @@ fn a_file_the_open_thread_reads_beside_the_drawing_of_80000_shapes_the_window_ho
     std::fs::write(&second, &bytes).unwrap();
     drop(bytes);
     let exe = std::env::current_exe().unwrap();
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact files::file_open::tests::window_child --ignored --nocapture --test-threads=1";
+    let out =
+        std::process::Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(CHILD_FIRST, &first).env(CHILD_SECOND, &second).output().unwrap();
     let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
     let _ = std::fs::remove_dir_all(&dir);
     assert!(out.status.success(), "the window's open thread aborted under `ulimit -v 3000000`: {:?}\n{stdout}\n{stderr}", out.status);

@@ -1,3 +1,9 @@
+use diacraft_engine::Session;
+
+use super::*;
+
+pub(super) fn look_at_edit_item_at(theme: &str, size: [f32; 2]) {
+    let dir = std::path::PathBuf::from(std::env::var_os("DGITEM_DUMP").expect("DGITEM_DUMP names the folder to write to"));
     let textures = Textures::default();
     let mut session = Session::new();
     session.execute("file.new", &json!({})).unwrap();
@@ -76,3 +82,4 @@
     click_on(&mut w, "field.formula");
     type_text(&mut w, "Width+Height");
     shot(&mut w, "11-field-custom");
+}

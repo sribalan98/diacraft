@@ -43,6 +43,7 @@ pub(super) static EXTRAS: [Extra; 14] = [
     Extra { identity: (2, 22), ..Extra::NONE },
     Extra { identity: (2, 23), ..Extra::NONE },
 ];
+
 /// The search words of the masters of Basic Flowchart that the specification gives, by id.
 pub(super) fn keywords(id: &str) -> &'static str {
     match id {
@@ -60,4 +61,3 @@ pub(super) fn keywords(id: &str) -> &'static str {
         _ => "",
     }
 }
-

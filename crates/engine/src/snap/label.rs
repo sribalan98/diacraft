@@ -10,10 +10,10 @@ use diacraft_units::Unit;
 pub type Labelled = ((f64, f64), (f64, f64), (f64, f64));
 
 /// A box in screen units: left, top, right, bottom.
-pub type LabelBox = [f64; 4];
+type LabelBox = [f64; 4];
 
 /// The unit a length is shown in, and its short name. A compound unit (`F_I`, `P_PT`) shows in its larger unit with decimals; a unit of the Measurement units list shows
-/// in itself, with the short name of (`crate::lengths`; added the typographic units and the units of time, a day being a drawing inch);
+/// in itself, with the short name of `crate::lengths`; its units include the typographic units and the units of time, a day being a drawing inch;
 /// any other (the nautical mile, the implicit units) shows in inches (ours: the specification names no other).
 fn shown_in(unit: Unit) -> (Unit, String) {
     match unit {
@@ -69,5 +69,5 @@ pub fn place(lines: &[Labelled], avoid: &[LabelBox]) -> Vec<LabelBox> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/engine/src/snap/label/tests.rs"]
+mod tests;

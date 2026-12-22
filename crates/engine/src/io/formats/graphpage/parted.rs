@@ -5,10 +5,10 @@
 
 use std::borrow::Cow;
 
-type P = (f64, f64);
-
 /// How far apart the two ends of a path are kept, in inches.
 pub(crate) const APART: f64 = 2.0e-5;
+
+type P = (f64, f64);
 
 /// `path`, its end moved a hair along the side it meets when it is where the path begins, as a file has it for a loop whose two ends meet its node at one point. The last leg stays square
 /// where the path has a leg between the first and the last to take the move up.
@@ -41,4 +41,5 @@ pub(crate) fn parted_end(from: P, between: &[P], to: P) -> Option<(Vec<P>, P)> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/graphpage/parted/tests.rs"]
 mod tests;

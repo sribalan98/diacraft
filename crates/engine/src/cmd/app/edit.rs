@@ -5,11 +5,11 @@ use std::collections::HashSet;
 use diacraft_doc::Document;
 use serde_json::{Value, json};
 
-use super::{CommandSpec, can_redo, can_undo};
+use crate::cmd::{CommandSpec, can_redo, can_undo};
 use crate::history::Selected;
 use crate::{Result, Session, draw};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!("edit.undo", "Undo", ["Edit"], Some("Cmd+Z"), "none", can_undo, undo),
         cmd!("edit.redo", "Redo", ["Edit"], Some("Cmd+Shift+Z"), "none", can_redo, redo),

@@ -1,4 +1,4 @@
-//! The input and the properties of the fuzz target `mxfile_embed`: bytes become an image that may hold a diagram, and the unwrapping is held to its contract
+//! The input and the properties of the fuzz target `mxfile_embed`: bytes become an image that may hold a diagram, and the unwrapping is held to its contract.
 //! It is part of the library, so that the reader's own tests include it and hold seeds and random inputs to the same law.
 //!
 //! **The input.** The first byte picks what the rest is: 0, a file as it is; 1, an SVG whose `content` is the rest, escaped as an attribute value; 2, an SVG whose `content` is

@@ -1,3 +1,5 @@
+//! What a value can be of.
+
 /// What a value can be of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Domain {
@@ -12,6 +14,7 @@ pub(crate) enum Domain {
 }
 
 impl Domain {
+    pub(super) fn of(name: &str) -> Option<Domain> {
         Some(match name {
             "graphml" => Domain::Root,
             "graph" => Domain::Graph,

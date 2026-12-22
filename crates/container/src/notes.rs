@@ -78,4 +78,5 @@ impl<C> Default for Notes<C> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/container/src/notes/tests.rs"]
 mod tests;

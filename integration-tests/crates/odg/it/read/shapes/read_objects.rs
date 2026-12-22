@@ -1,9 +1,10 @@
 //! The objects DiaCraft cannot draw, read as `Foreign` shapes
-//! on their frames with the replacement image when there is one, and counted by kind; and the three tests the plan names for this task.
+//! on their frames with the replacement image when there is one, and counted by kind; a shape known by the name of its type alone, and a connector
+//! glued to a glue point.
 
 use diacraft_doc::ShapeType;
 
-use crate::drawing::{Drawing, cell, close, cm, formula, num, odf, only, page, row_cell, rows, shape};
+use crate::support::drawing::{Drawing, cell, close, cm, formula, num, odf, only, page, row_cell, rows, shape};
 
 const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 

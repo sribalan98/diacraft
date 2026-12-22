@@ -9,8 +9,8 @@ use diacraft_doc::{
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, WriteError, WriteOptions, read, write_with};
 
-use crate::model_write::blank;
-use crate::write_core::PNG;
+use crate::write::model::document::model_write::blank;
+use crate::write::plan::write_core::PNG;
 
 const PAGE: &str = "/visio/pages/page1.xml";
 const OBJECT: &str = "/visio/embeddings/oleObject1.bin";
@@ -181,7 +181,7 @@ fn an_object_that_is_not_carried_natively_rides_in_the_carrier_and_comes_back_by
     assert!(matches!(&refused, WriteError::Unsupported(w) if w.contains("does not draw")), "{refused}");
 }
 
-/// **The drawing as the file the model writer wrote holds it of what rides.** The model writer writes a carried object as an object frame and takes the VSDX embedding (and the
+/// **The drawing as the file the model writer wrote holds what rides.** The model writer writes a carried object as an object frame and takes the VSDX embedding (and the
 /// relationship that named it) out of what rides; a drawing saved into that file with the embedding still riding was an edit with identical bytes, and an edit wrote the object a second time in
 /// DiaCraft's own folder. `without_carried_objects` gives the drawing as the file has it: no embedding, no relationship, the same shapes and pages; `None` where nothing was carried.
 #[test]

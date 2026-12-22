@@ -1,3 +1,13 @@
+//! The text a field shows: the result of the `Value` cell of a `Field` row, put through the row's
+//! `Format` picture, which `FORMAT` reads too.
+//!
+//! [`field_text`] gives it, with the project rules for what the specs leave open, and a field whose value is a colour shows the
+//! number that names it ([`colour_as_number`]).
+//!
+//! **A text a shape inherits from its master** shows, in each field, the shape's own
+//! `Field` row of that `IX`, not the characters stored in the master's `fld`. [`inherited_parts`] is **the one reader of such a text** (project rule
+//!): the renderer, the engine's text readers (the editors, Find, copy as text, `text.update_fields`) and the text measure read it, and it reads what
+//! was saved, as a viewer does.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -10,13 +20,27 @@ use jiff::SignedDuration;
 use jiff::civil::DateTime;
 
 use crate::eval::Clock;
+use crate::eval::values::store::{datetime_to_serial, decode, serial_to_iso};
+use crate::eval::values::strnum::format_number;
+use crate::eval::values::value::Value;
+use crate::functions::picture::{self, Cast, Locale, Subject};
 
 /// The most distinct fields of one inherited text that [`inherited_parts`] works out for a shape (as many as a shape holds, the engine's `MAX_FIELDS`): a field past them
 /// shows the master's characters.
+pub(crate) const MAX_INHERITED_FIELDS: usize = 1_024;
+
+/// The `Type` of a date field.
+const DATE_TYPE: f64 = 5.0;
 
 /// What a reader of cells works out for a cell it asks of: the cell's value when the reader works it out on its shape in place of reading it as saved
+/// (`Evaluator::needs_working_out`), and `None` when it reads the cell as saved. The text a field shows is read through one (`saved_field_text_with`).
 pub type Worker<'w> = &'w mut dyn FnMut(&SheetRef, &CellAddr) -> Option<Value>;
 
+/// The text `value` shows through the picture `picture` (a `Field` row's `Format`), in the marks of the language `language` (`en-US` when `None`); `None` when it is no text this can say.
+/// The specs say only that `Format` turns the value into text, so these are project rules. An empty picture leaves a text as it is and a number as plain digits
+/// (the form). A date or a duration with no picture is `None`, and the caller keeps the text the field shows, since no document says what
+/// the default picture of a date is. A length whose cell names no unit shows in inches. An error, a colour, a point or an unsupported
+/// function's value has no text.
 pub fn field_text(value: &Value, picture: &str, language: Option<&str>) -> Option<String> {
     let subject = match value {
         Value::Text(text) => Subject::Text(text.to_string()),
@@ -41,6 +65,7 @@ pub fn field_text(value: &Value, picture: &str, language: Option<&str>) -> Optio
 
 /// The value a field shows, for a row whose `Type` is `type_cell`: **a `Type` 5 (date) row whose value is a plain number with no unit is a date serial** (days since 1899-12-30),
 /// and any other value is itself.
+pub(crate) fn as_field_value(value: Value, type_cell: Option<f64>) -> Value {
     match value {
         Value::Number(q) if type_cell == Some(DATE_TYPE) && q.unit == Unit::Unitless => Value::date(q.stored),
         other => other,
@@ -75,6 +100,9 @@ fn saved<'a>(res: &Resolver<'a>, sheet: &SheetRef, addr: &CellAddr) -> Option<(&
     let held = cell.value.as_ref()?;
     Some((held.text(), cell.unit.as_deref(), found.value.source == Source::Local))
 }
+
+/// The text the field `ix` of a text that the shape `at` inherits from its master shows, in the marks of `language`: the shape's `Field` row of that `IX`, its
+/// `Value` as saved through its `Format` ([`field_text`], `as_field_value`). `None` when the shape holds no cell of the row (the master's characters are its displayed form),
 /// when no value is saved, and when the value has no text: the caller shows the master's characters.
 pub fn saved_field_text(res: &Resolver<'_>, at: &ShapeRef, ix: u32, language: Option<&str>) -> Option<String> {
     saved_field_text_with(res, at, ix, language, &mut |_, _| None)
@@ -82,6 +110,7 @@ pub fn saved_field_text(res: &Resolver<'_>, at: &ShapeRef, ix: u32, language: Op
 
 /// [`saved_field_text`] for a reader that **works the cells out that follow a call that answers for the shape**: where `worked` gives the
 /// value of the row's `Value` cell, that value is the shape's own answer, as a value the shape holds is, and not the master's cache.
+pub(crate) fn saved_field_text_with(res: &Resolver<'_>, at: &ShapeRef, ix: u32, language: Option<&str>, worked: Worker<'_>) -> Option<String> {
     let sheet = SheetRef::Shape(at.clone());
     let value_addr = field_addr(ix, "Value");
     let (value, own_value) = match worked(&sheet, &value_addr) {
@@ -98,16 +127,22 @@ pub fn saved_field_text(res: &Resolver<'_>, at: &ShapeRef, ix: u32, language: Op
     }
     // The picture is the text `Format` holds: one that looks like a number (`0.0`) is a picture, and no number.
     let picture = format.map_or("", |f| f.0);
+    let type_cell = kind.and_then(|k| crate::eval::values::strnum::parse_decimal(k.0));
     let held = colour_as_number(res.document(), as_field_value(value, type_cell));
     field_text(&held, picture, language)
 }
 
 /// **The parts of a master's text as the shape `at` that inherits them shows them**: each field shows the shape's own row ([`saved_field_text`]), and the
+/// master's stored characters where that gives none. The language is the drawing's. Borrowed when no field shows other characters; at most `MAX_INHERITED_FIELDS` distinct
+/// fields are worked out, each once however often the text names it. It reads what was saved, as a viewer does: the row's `Value` found by inheritance (the
+/// instance's own row merged over the master's) through the row's `Format`, a `Type` 5 row's plain number as a date serial. A row the shape does not
+/// hold is the master's, and the master's stored characters stand, as they do for a value that has no text.
 pub fn inherited_parts<'p>(res: &Resolver<'_>, at: &ShapeRef, parts: &'p [TextPart]) -> Cow<'p, [TextPart]> {
     inherited_parts_with(res, at, parts, &mut |_, _| None)
 }
 
 /// [`inherited_parts`] through a reader that works out the cells a field's value follows ([`saved_field_text_with`]).
+pub(crate) fn inherited_parts_with<'p>(res: &Resolver<'_>, at: &ShapeRef, parts: &'p [TextPart], worked: Worker<'_>) -> Cow<'p, [TextPart]> {
     if !parts.iter().any(|p| matches!(p, TextPart::Fld { .. })) {
         return Cow::Borrowed(parts);
     }
@@ -140,6 +175,7 @@ pub fn inherited_text(res: &Resolver<'_>, at: &ShapeRef, master: &Arc<Text>) -> 
     inherited_text_with(res, at, master, &mut |_, _| None)
 }
 
+/// [`inherited_text`] through a reader that works out the cells a field's value follows (`saved_field_text_with`).
 pub fn inherited_text_with(res: &Resolver<'_>, at: &ShapeRef, master: &Arc<Text>, worked: Worker<'_>) -> Arc<Text> {
     match inherited_parts_with(res, at, &master.parts, worked) {
         Cow::Borrowed(_) => Arc::clone(master),
@@ -171,3 +207,5 @@ pub fn utc_iso(unix_seconds: i64) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/calc/src/functions/field_text/tests.rs"]
+mod tests;

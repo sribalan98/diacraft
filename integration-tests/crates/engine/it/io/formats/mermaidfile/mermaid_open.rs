@@ -6,10 +6,10 @@ use diacraft_engine::Session;
 use diacraft_engine::external::{self, Content, External, Kind, Read};
 use serde_json::{Value, json};
 
-use crate::drawio_paste::{paste, shapes_of, words_of};
-use crate::edit::doc;
-use crate::external_paste::cf_html;
-use crate::native_common::{Dir, pinned};
+use crate::draw::shapes::edit::doc;
+use crate::io::clipboard::external_paste::cf_html;
+use crate::io::formats::drawiofile::drawio_paste::{paste, shapes_of, words_of};
+use crate::support::native_common::{Dir, pinned};
 use crate::{blank_session, run, snapshot};
 
 /// The words `bytes` as the file `name` are refused in. The drawing that was open stays as it is.

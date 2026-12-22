@@ -37,8 +37,5 @@ pub fn start(fonts: SharedFonts) -> Started {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    /// And -2: the desktop's start gives the drawing the browser's does, `start_session`'s: one `file.new` with no parameters, nothing to save.
-}
+#[path = "../../../unit-tests/apps/diacraft/src/startup/tests.rs"]
+mod tests;

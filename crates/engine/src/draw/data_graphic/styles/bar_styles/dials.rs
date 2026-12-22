@@ -6,8 +6,8 @@
 
 use std::f64::consts::PI;
 
-use super::super::build::{Part, Share};
 use super::{Body, Grows, Pieces, Together};
+use crate::draw::data_graphic::build::{Part, Share};
 use crate::draw::decor::Ink;
 use crate::stencil::number_text;
 

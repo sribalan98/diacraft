@@ -1,16 +1,15 @@
-//! **The PNG that stands for an SVG or a WebP picture, made in this one place** (owner ruling of 2026-12-04).
-//! `odg` and `vsdx` draw nothing, so the engine draws the PNG and
-//! hands it to both writers in the drawing's stand-ins (`diacraft_doc::standin::StandIns`); the renderer shows the same PNG.
+//! **The PNG that stands for an SVG or a WebP picture, made in this one place** (`docs/commands/clipboard.md`
+//!). `odg` and `vsdx` draw nothing, so the engine draws the PNG and hands it to
+//! both writers in the drawing's stand-ins (`diacraft_doc::standin::StandIns`); the renderer shows the same PNG.
 //!
-//! * **A WebP** is decoded and encoded as a PNG of its own size.
-//! * **An SVG** is read by DiaCraft's SVG reader (`diacraft_svg::read`, with its budgets) and drawn by the renderer at the frame's size on
-//!   paper, 150 pixels to the inch, the longer side at most 4,096 pixels, on a transparent ground. A drawing of nothing is a transparent PNG.
-//! * **What cannot be drawn** (a reader's refusal, a budget passed, a WebP that does not decode) is the renderer's placeholder, a pale box
-//!   with a cross, at the frame's size, and a save says, once for each picture, which shapes got one: the first by name and how many more. Nothing is refused for it.
-//! * **A PNG a file held is kept** (`StandIns::from_file`): a save writes it again and draws nothing.
-//! * **Bounds.** An open draws within [`OPEN`], so that a drawing of many pictures opens as fast and holds as little: a picture past it has no
-//!   stand-in and shows the renderer's placeholder; a save draws its PNG for the file it writes. A save draws within [`SAVE`]; a picture past
-//!   that gets a small placeholder and is noted.
+//! A WebP is decoded and encoded as a PNG of its own size, and an SVG is read by DiaCraft's SVG reader (`diacraft_svg::read`, with its budgets) and
+//! drawn by the renderer. What cannot be drawn is the renderer's placeholder, and a save says which shapes got one; nothing is refused for it. A PNG
+//! a file held is kept (`StandIns::from_file`). An open draws within [`OPEN`], and a save draws within [`SAVE`] the PNG of every picture for its
+//! file.
+
+mod failure;
+
+pub(crate) use failure::{Failure, odg_words, vsdx_words};
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -24,6 +23,7 @@ use diacraft_doc::{Document, MAX_SHAPE_DEPTH, Media, Owner, Shape, ShapeList, Sh
 use diacraft_render::export::{encode_png, unpremultiply};
 use diacraft_render::{Limits, Renderer, SkipKind, View};
 use kurbo::Affine;
+
 // std's `Instant` panics in the browser, where the web build saves these formats.
 use web_time::Instant;
 
@@ -33,6 +33,7 @@ use crate::draw::Reader;
 /// two seconds for all of them.
 pub(crate) const OPEN: Bounds =
     Bounds { drawn: 128, pixels: 16 * 1024 * 1024, input: 8 * 1024 * 1024, frame: Duration::from_secs(1), total: Duration::from_secs(2) };
+
 /// The bounds of a save: 1,024 pictures, 64 million pixels, 256 MiB of originals, 10 seconds for each and a minute for all of them.
 pub(crate) const SAVE: Bounds =
     Bounds { drawn: 1024, pixels: 64 * 1024 * 1024, input: 256 * 1024 * 1024, frame: Duration::from_secs(10), total: Duration::from_secs(60) };
@@ -41,6 +42,7 @@ pub(crate) const SAVE: Bounds =
 const MAX_WEBP_PIXELS: u64 = 64 * 1024 * 1024;
 /// The size of the placeholder given past the bounds of a call.
 const SMALL: (u32, u32) = (64, 64);
+
 /// A PNG of one pale pixel, written out whole: what stands where even the placeholder could not be encoded, so that a part is never empty.
 const ONE_PALE_PIXEL: &[u8] = &[
     0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
@@ -59,8 +61,6 @@ pub(crate) struct Bounds {
     pub total: Duration,
 }
 
-}
-
 /// A picture that needs a stand-in: the largest frame that shows it, in pixels, and the shapes that do.
 struct Wanted {
     media: Arc<Media>,
@@ -74,6 +74,8 @@ struct Wanted {
 /// What a call has drawn, of its bounds.
 pub(crate) struct Budget {
     bounds: Bounds,
+    /// Where the call reads the time: the machine's clock, or a test's ([`Budget::timed`]).
+    now: fn() -> Instant,
     /// When the call began.
     since: Instant,
     /// The pictures drawn.
@@ -86,7 +88,17 @@ pub(crate) struct Budget {
 
 impl Budget {
     fn new(bounds: Bounds) -> Budget {
-        Budget { bounds, since: Instant::now(), drawn: 0, pixels: 0, input: 0 }
+        Budget::timed(bounds, Instant::now)
+    }
+
+    /// A call whose time is read from `now`: [`Budget::new`] gives the machine's clock, and a test gives one that it moves by hand.
+    fn timed(bounds: Bounds, now: fn() -> Instant) -> Budget {
+        Budget { bounds, now, since: now(), drawn: 0, pixels: 0, input: 0 }
+    }
+
+    /// The time since the call began.
+    fn spent(&self) -> Duration {
+        (self.now)().saturating_duration_since(self.since)
     }
 
     /// Whether `w` is within what is left, and takes it when it is. An SVG costs the pixels of its frame; a WebP is decoded at its own size,
@@ -100,7 +112,7 @@ impl Budget {
         let drawn = self.drawn.saturating_add(1);
         let pixels = self.pixels.saturating_add(u64::from(width).saturating_mul(u64::from(height)));
         let input = self.input.saturating_add(w.media.bytes.len() as u64);
-        let late = self.since.elapsed() >= self.bounds.total;
+        let late = self.spent() >= self.bounds.total;
         if drawn > self.bounds.drawn || pixels > self.bounds.pixels || input > self.bounds.input || late {
             return false;
         }
@@ -111,7 +123,7 @@ impl Budget {
     /// The stand-in of `w`, and whether it is the picture (and not the placeholder).
     fn draw(&self, w: &Wanted) -> (Arc<Media>, bool) {
         // Each picture has what is left of the time of the call, and no more than its own.
-        let left = self.bounds.total.saturating_sub(self.since.elapsed()).min(self.bounds.frame);
+        let left = self.bounds.total.saturating_sub(self.spent()).min(self.bounds.frame);
         match draw(&w.media.bytes, w.kind, w.size, left) {
             Ok(png) => (png_media(png), true),
             Err(_) => (png_media(placeholder(w.size)), false),
@@ -353,7 +365,8 @@ fn encode(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
 
 /// The renderer's placeholder of a picture it does not draw: a pale box with a gray outline and a cross.
 fn placeholder((width, height): (u32, u32)) -> Vec<u8> {
-    let (w, h) = (width.max(1) as usize, height.max(1) as usize);
+    let (width, height) = (width.max(1), height.max(1));
+    let (w, h) = (width as usize, height as usize);
     let mut rgba = [232u8, 232, 232, 255].repeat(w.saturating_mul(h));
     let mut put = |x: usize, y: usize, shade: u8| {
         if x < w
@@ -377,7 +390,7 @@ fn placeholder((width, height): (u32, u32)) -> Vec<u8> {
         put(0, y, 150);
         put(w - 1, y, 150);
     }
-    placeholder_png(w as u32, h as u32, &rgba)
+    placeholder_png(width, height, &rgba)
 }
 
 /// The PNG of the placeholder's pixels. A buffer of the size asked, at most 4,096 a side, encodes; should it ever not, one pale pixel stands.
@@ -386,11 +399,5 @@ fn placeholder_png(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-        let broken =
-            Wanted { media: png_media(b"RIFF\0\0\0\0WEBPnone".to_vec()), kind: Original::Webp, size: (20, 10), first: String::new(), more: 0 };
-        assert!(!budget.admit(&w(len as usize + 1, (1, 1))), "past the bytes");
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/export/picture_standin/tests.rs"]
+mod tests;

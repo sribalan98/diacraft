@@ -2,7 +2,7 @@
 //! group has, so that DiaCraft's document file can find its data by it. The helpers that compare the drawing the session holds with the file read again are the parent's.
 
 use super::*;
-use crate::odg_build::{Drawing, part_of};
+use crate::support::odg_build::{Drawing, part_of};
 
 /// Both acts that make every member of a position again.
 const ACTS: [(&str, Edit); 2] = [("a chart's family changed", change_family), ("Change Shape on a position", change_shape)];

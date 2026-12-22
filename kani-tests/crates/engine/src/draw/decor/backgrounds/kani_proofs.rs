@@ -42,6 +42,8 @@ edge_law! {
     a_fibre_stays_on_a_page_of_any_width: 0.02, 4.5, false,
     a_speck_stays_on_a_page_of_any_height: 0.005, 0.6, true,
     a_speck_stays_on_a_page_of_any_width: 0.005, 0.6, false,
+}
+
 /// `f64::powi` of 10 to the powers [`rounded_to`] is given, exactly.
 fn power_of_ten(base: f64, n: i32) -> f64 {
     assert!(base == 10.0 && (n == 3 || n == 4));
@@ -149,6 +151,4 @@ fn edge_law(margin: f64, reach: f64, high: bool) {
     let far = at(1.0 - margin, reach).value(page);
     assert!((near > 0.0) & (far < side));
     kani::cover!(far > 1.0e11, "a huge page");
-}
-
 }

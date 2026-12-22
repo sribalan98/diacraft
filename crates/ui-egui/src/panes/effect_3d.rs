@@ -1,17 +1,18 @@
 //! The 3-D Format and 3-D Rotation sections of the Format Shape pane's Effects tab.
 //!
-//! **3-D Format** has the Top and Bottom bevel galleries (No Bevel and the ten bevels whose numbers are known: Cutout and Round Convex wait, since which of the numbers 8
-//! and 12 each is no source says), each with Width and Height; Depth and Contour with a colour and a size; the Material and Lighting galleries by their groups; the
-//! lighting's Angle; and Reset. **3-D Rotation** has Presets (so far No Rotation alone: no tile ships until its values are measured), X, Y and Z with their nudge buttons,
-//! Perspective with Narrow and Widen, Keep text flat, Distance from ground and Reset.
-//!
-//! **A bevel tile writes the type alone**: what width and height a bevel of the reference starts with is not measured, so none is made up.
-//!
-//! **Every control works on a shape with no effect** (a field of an effect that is off writes its cell and nothing else), so the fields show what the cells hold
-//! (`EffectFields`). With several shapes selected a field whose values differ is blank, its buttons are quiet and no tile is marked; a value typed then writes all of them.
-//! A typed number past its range is held to it by the engine, which is the one place the ranges are applied. A text that is no number is refused in words.
-//!
-//! **An angle's buttons go round the circle**: from 0, a step back is 350 degrees. A length's buttons stop at the ends of its range.
+//! 3-D Format holds the Top and Bottom bevels with Width and Height, Depth, Contour, Material, Lighting with its Angle, and Reset; 3-D Rotation
+//! holds Presets, X, Y and Z, Perspective, Keep text flat, Distance from ground and Reset. Only what is known ships: the bevel galleries leave out
+//! Cutout and Round Convex (no source says which of the numbers 8 and 12 each is), Presets holds No Rotation alone until the reference's values
+//! are measured, and a bevel tile writes the type alone, with no made-up width or height. Every control works on a shape with no effect
+//! So a field shows what its cell holds (`EffectFields`). With several shapes a field whose values differ is blank, its buttons are
+//! quiet and no tile is marked, and a value typed writes all of them. The engine holds a typed number to its range, and a text that is no number
+//! is refused in words. An angle's buttons go round the circle (a step back from 0 is 350 degrees), and a length's stop at its range's ends.
+
+mod gallery;
+mod of;
+
+use gallery::Gallery;
+use of::Of;
 
 use diacraft_engine::formatting::{
     ANGLE_MAX_DEGREES, BEVEL_MAX_POINTS, EffectFields, GROUND_MAX_POINTS, PERSPECTIVE_MAX_DEGREES, Rgb, bevel_type, lighting_type, material_type,
@@ -20,13 +21,14 @@ use egui::{Align2, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::format::Mix;
+use crate::features::format::Mix;
 use crate::help::ScreenTips as _;
 use crate::panes::effect_art::{self, Face};
 use crate::panes::effect_fields::Measure;
 use crate::panes::fields::{BoxLook, Field, LABEL_W, Target, label_column};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour};
+use crate::panes::format_fx::ChoiceList;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour};
 
 /// Until the reference's step is read, an angle's button steps this far, in degrees.
 const TURN: f64 = 10.0;
@@ -40,20 +42,19 @@ const BOX_ROOM: f32 = LABEL_W + 74.0;
 const TILE: f32 = 40.0;
 const PER_ROW: usize = 4;
 
-enum Of {
-    const fn command(self) -> &'static str {
-    const fn engine(self) -> &'static str {
-    const fn reset_name(self) -> &'static str {
 static TOP_ROWS: [Num; 2] = [
     size_row("top bevel width", "Width", "pane.format.bevel.top.width", "top_width", |f| f.bevel.top_width),
     size_row("top bevel height", "Height", "pane.format.bevel.top.height", "top_height", |f| f.bevel.top_height),
 ];
+
 static BOTTOM_ROWS: [Num; 2] = [
     size_row("bottom bevel width", "Width", "pane.format.bevel.bottom.width", "bottom_width", |f| f.bevel.bottom_width),
     size_row("bottom bevel height", "Height", "pane.format.bevel.bottom.height", "bottom_height", |f| f.bevel.bottom_height),
 ];
+
 static DEPTH_SIZE: Num = size_row("depth size", "Size", "pane.format.bevel.depth.size", "depth_size", |f| f.bevel.depth_size);
 static CONTOUR_SIZE: Num = size_row("contour size", "Size", "pane.format.bevel.contour.size", "contour_size", |f| f.bevel.contour_size);
+
 static LIGHT_ANGLE: Num = Num {
     label: "Angle",
     spoken: "lighting angle",
@@ -163,7 +164,6 @@ const LIGHTS: Gallery = Gallery {
     zero: "None",
 };
 
-    fn name_of(&self, n: u8) -> &'static str {
 /// One of the two buttons of a number: its name among the pane's elements, its mark and what it adds.
 #[derive(Clone, Copy)]
 struct Nudge {
@@ -199,16 +199,6 @@ enum Art {
     Bevel,
     Material,
     Light,
-}
-struct Gallery {
-    art: Art,
-    groups: &'static [(&'static str, &'static [(&'static str, &'static str)])],
-    /// The number of a word.
-    number: fn(&str) -> Option<u8>,
-    /// What the button says for a 0 that no tile stands for.
-    zero: &'static str,
-}
-
 }
 
 impl DiacraftApp {
@@ -265,7 +255,18 @@ impl DiacraftApp {
             _ => None,
         };
         let items = [("No Rotation".to_owned(), json!({"preset": "none"}))];
-        self.choice_list(ui, t, "Presets", "pane.format.rotation.presets", shown, &items, Of::Rotation.command(), selected);
+        self.choice_list(
+            ui,
+            t,
+            ChoiceList {
+                label: "Presets",
+                name: "pane.format.rotation.presets",
+                shown,
+                items: &items,
+                command: Of::Rotation.command(),
+                enabled: selected,
+            },
+        );
         for row in &ROTATION_ROWS {
             self.number_row(ui, t, row, selected);
         }
@@ -403,7 +404,7 @@ impl DiacraftApp {
                 theme::font(size::LABEL),
                 label_colour(t, selected),
             );
-            crate::icons::chevron(ui.painter(), pos2(rect.right() - 8.0, rect.center().y), 2.5, label_colour(t, selected));
+            crate::window::icons::chevron(ui.painter(), pos2(rect.right() - 8.0, rect.center().y), 2.5, label_colour(t, selected));
             self.note(name.to_owned(), rect, selected);
             if selected {
                 egui::Popup::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClick).show(|ui| {
@@ -450,6 +451,8 @@ impl DiacraftApp {
         self.note(format!("{gallery}.{word}"), rect, true);
         resp.screen_tip(name).clicked()
     }
+}
+
 const fn nudge(part: &'static str, face: Face, delta: f64) -> Nudge {
     Nudge { part, face, delta }
 }

@@ -1,6 +1,5 @@
-// The names of the format's cells, functions, reserved user rows and update triggers, sorted (names only), made by a script from the
-// ShapeSheet specification's index; a test of the repository fails when this list and the index differ.
-
+//! The names of the format's cells, functions, reserved user rows and update triggers, sorted (names only), made by a script from the
+//! ShapeSheet specification's index; a test of the repository fails when this list and the index differ.
 pub const CELLS: &[&str] = &[
     "A",
     "Action",
@@ -418,7 +417,6 @@ pub const CELLS: &[&str] = &[
     "YRulerOrigin",
     "ZOrderChanged",
 ];
-
 pub const FUNCTIONS: &[&str] = &[
     "ABS",
     "ACOS",
@@ -703,7 +701,6 @@ pub const FUNCTIONS: &[&str] = &[
     "_WALKGLUE",
     "_XFTRIGGER",
 ];
-
 pub const RESERVED_USER_ROWS: &[&str] = &[
     "msvShapeCategories",
     "msvThemeAccentColor",
@@ -750,7 +747,6 @@ pub const RESERVED_USER_ROWS: &[&str] = &[
     "msvThemeTextColor",
     "visUSEType",
 ];
-
 pub const TRIGGERS: &[&str] = &[
     "CategoryChanged",
     "Path",

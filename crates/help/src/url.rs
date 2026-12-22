@@ -1,16 +1,13 @@
 //! The web addresses a help link may open, and the address of a feedback page.
 //!
-//! A link is allowed when it is one of the host's sites exactly, or one of them followed by `/`, `?` or `#`: nothing between the scheme and the host, no user name, no port
-//! (the default one too), no look-alike host that only ends with an allowed name. An address with a space, a control character, a backslash, a character that is not ASCII or
-//! an `@` anywhere is refused outright, and so is one with an escape (`%` and two hex digits) that is broken.
+//! A link is allowed when it is one of the host's sites exactly, or one of them followed by `/`, `?` or `#`: nothing between the scheme and
+//! the host, no user name, no port, no look-alike host that only ends with an allowed name. A space, a control character, a backslash, a
+//! character that is not ASCII, an `@` anywhere or a broken escape refuses it.
 //!
-//! **The path is read the way a browser reads it.** A browser takes the segments `.` and `..` out of a path before it asks for the address, so a path that holds one can leave
-//! the folder the host's site names (`https://example.org/docs/../secret`). No segment of the path may be a dot segment in any spelling: with its dots escaped (`%2e`, `%2E`,
-//! mixed), escaped twice or three times (`%252e`), or with parameters after it (`..;x`). A path that holds an escaped slash, backslash or control character is refused, since a
-//! server may read it as a separator. The query and the fragment are no part of the path and are left as they are. An address that passes is one that no reader takes anywhere
-//! else than where it reads.
-//!
-//! The address of a feedback page names a repository's `issues/new` page with a body filled in, percent-encoded, at most [`MAX_FEEDBACK_BODY_BYTES`] of it.
+//! The path is read the way a browser reads it. A browser takes the segments `.` and `..` out of a path before it asks for the address, so a
+//! dot segment can leave the folder the site names (`https://example.org/docs/../secret`): no segment may be one in any spelling
+//! (`segment_ok`), and no escaped separator or control character may stand in the path. The query and the fragment are left as they are.
+//! A feedback address is a repository's `issues/new` page with a body, percent-encoded, of at most [`MAX_FEEDBACK_BODY_BYTES`].
 
 use crate::{MAX_FEEDBACK_BODY_BYTES, host};
 
@@ -54,7 +51,8 @@ fn escapes_ok(text: &str) -> bool {
         .all(|(i, &b)| b != b'%' || (bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit) && bytes.get(i + 2).is_some_and(u8::is_ascii_hexdigit)))
 }
 
-/// Whether a segment of a path is no dot segment however it is spelled, and holds no escaped separator or control character.
+/// Whether a segment of a path is no dot segment however it is spelled, and holds no escaped separator or control character. A spelling is
+/// the dots escaped (`%2e`, `%2E`, mixed), escaped twice or three times (`%252e`), or with parameters after them (`..;x`).
 fn segment_ok(segment: &str) -> bool {
     let mut text = segment.as_bytes().to_vec();
     for round in 0..DECODE_ROUNDS {

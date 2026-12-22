@@ -1,3 +1,7 @@
+use diacraft_doc::{PartRole, Passthrough, Placed, RawAttrs, RawElement, RawNode};
+
+use super::super::tests::{chain, group, list_of};
+use super::*;
 
 const BOTH: Options = Options { drop_macros: true, drop_objects: true };
 
@@ -22,6 +26,7 @@ fn holding(parts: Vec<Arc<Part>>) -> Document {
 fn names(doc: &Document) -> Vec<String> {
     doc.parts.iter().map(|p| p.name.to_string()).collect()
 }
+
 #[test]
 fn the_union_of_two_asks_leaves_out_what_either_asks_and_nothing_is_asked_by_default() {
     let macros = Options { drop_macros: true, drop_objects: false };
@@ -74,9 +79,11 @@ fn restore_keeps_the_drawing_as_it_is_when_a_shape_that_was_left_out_is_not_in_t
 }
 
 /// **A list a Save As rebuilds keeps its shapes one for one**: the unknown nodes among the shapes of a page and of a group are counted by the shapes before them, and a
+/// rebuild that gives each shape back as itself or as the shape it was, in its place, leaves every count right. The rebuild is held to that here: no shape comes or goes, whichever
 /// shapes it changes, and the nodes it does not touch are the very nodes.
 #[test]
 fn a_rebuilt_list_holds_the_same_shapes_in_the_same_places_so_the_nodes_among_them_stay_after_the_shapes_they_followed() {
+    use diacraft_doc::Kept;
 
     use super::super::hold::rewrite_shapes;
 
@@ -145,4 +152,42 @@ fn an_odg_save_as_has_something_to_leave_out_only_of_another_formats_macro_proje
     let embedding = holding(vec![part(Format::Vsdx, "/visio/embeddings/oleObject1.bin", PartRole::Embedding, b"o")]);
     assert!(odg_leaves_out(&embedding, Options { drop_macros: false, drop_objects: true }).unwrap());
     assert!(!odg_leaves_out(&embedding, Options::default()).unwrap(), "nothing asked, nothing to leave out");
+}
+
+/// A frame of an `.odg` that holds an object, with `ID` `id`.
+fn odf_object(id: u32) -> Shape {
+    let mut shape = Shape::new(id);
+    let object = RawElement { name: Arc::from("draw:object"), attrs: RawAttrs::new(), children: Vec::new() };
+    shape.ext.make_mut().odf.kept.kept = Passthrough::from_nodes(vec![Placed { after: 0, node: RawNode::Element(object) }]);
+    shape
+}
+
+#[test]
+fn frames_of_finds_the_objects_at_any_depth_and_counts_a_step_for_every_shape() {
+    let list = list_of(vec![odf_object(1), group(2, vec![Shape::new(3), odf_object(4)]), Shape::new(5)]);
+    let mut steps = 10;
+    let mut found: Vec<u32> = frames_of(&list, &mut steps).unwrap().into_keys().collect();
+    found.sort_unstable();
+    assert_eq!((found, steps), (vec![1, 4], 15));
+}
+
+#[test]
+fn frames_of_takes_the_shapes_in_document_order_and_counts_a_step_before_it_refuses_it() {
+    // The group holds object 7 and two shapes, and another object 7 stands after it: the second one is the fifth shape in document order.
+    let list = list_of(vec![group(1, vec![odf_object(7), Shape::new(2), Shape::new(3)]), odf_object(7), Shape::new(4)]);
+    let mut steps = MAX_STEPS - 4;
+    assert_eq!(frames_of(&list, &mut steps).err(), Some(TOO_BIG), "four steps are left, and the second object is past them");
+    assert_eq!(steps, MAX_STEPS + 1);
+    let mut steps = MAX_STEPS - 5;
+    assert_eq!(frames_of(&list, &mut steps).err(), Some("two shapes of a page have one ID"));
+}
+
+#[test]
+fn frames_of_refuses_a_group_past_the_depth_of_the_model_at_the_deepest_shape_it_allows() {
+    let most = u32::try_from(MAX_SHAPE_DEPTH).unwrap();
+    let mut steps = 0;
+    assert!(frames_of(&list_of(vec![chain(most)]), &mut steps).unwrap().is_empty());
+    let mut steps = 0;
+    assert_eq!(frames_of(&list_of(vec![chain(most + 1)]), &mut steps).err(), Some(TOO_BIG));
+    assert_eq!(steps, u64::from(most), "the group at the deepest level is counted, its member is not");
 }

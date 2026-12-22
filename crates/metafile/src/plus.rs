@@ -6,6 +6,10 @@
 //!
 //! A record type outside is not guessed at: a record the crate has no reading for would draw wrongly, and R5 exists for it.
 
+mod cursor;
+
+use cursor::Cursor;
+
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -130,6 +134,10 @@ pub(crate) struct Plus {
     failed: Option<String>,
 }
 
+trait RectF {
+    fn rect_f(&self, at: usize) -> Option<[f64; 4]>;
+}
+
 /// Where the reading of a region has got to, and what the tree it makes costs to evaluate.
 struct RegionWalk {
     at: usize,
@@ -158,7 +166,6 @@ struct RawLayout {
 
 /// Colour stops: an offset and a colour each.
 type Stops = Arc<[(f64, [u8; 4])]>;
-
 
 impl Plus {
     pub fn new(depth: u32, dual: bool, origin: P) -> Plus {
@@ -284,7 +291,7 @@ impl Plus {
                     self.state.scale = s;
                 }
             }
-            // The two records of other numbers in the range are not state records.
+            // BeginContainer (0x4027), which no top-level part holds, makes the EMF+ half unplayable.
             _ => self.fail(|| format!("EMF+ record type {typ:#06x}")),
         }
     }
@@ -743,6 +750,7 @@ fn lerp(a: [u8; 4], b: [u8; 4], t: f64) -> [u8; 4] {
     }
     c
 }
+
 fn f32_at(c: &[u8], at: usize) -> f32 {
     c.get(at..at + 4).and_then(|s| <[u8; 4]>::try_from(s).ok()).map_or(0.0, f32::from_le_bytes)
 }
@@ -762,10 +770,6 @@ fn merge_positions(units: &[u16], at: &[P]) -> Vec<P> {
 /// A rectangle `(x, y, width, height)` as left, top, right, bottom.
 fn rect_ltrb(r: [f64; 4]) -> [f64; 4] {
     [r[0], r[1], r[0] + r[2], r[1] + r[3]]
-}
-
-trait RectF {
-    fn rect_f(&self, at: usize) -> Option<[f64; 4]>;
 }
 
 /// A linear gradient given in some space, taken through `xf` (see `nest::linear`).
@@ -930,16 +934,6 @@ fn parse_path_gradient(b: Bytes, d: usize, limit: u64) -> Option<(Brush, usize)>
         },
         at,
     ))
-}
-
-/// A cursor over the optional data of an object: each piece is taken only when it is all there.
-struct Cursor {
-    at: usize,
-    len: usize,
-    fn take(&mut self, n: usize) -> Option<usize> {
-    fn take_if(&mut self, flags: u32, bit: u32, n: usize) -> Option<Option<usize>> {
-        if flags & bit == 0 { Some(None) } else { self.take(n).map(Some) }
-    }
 }
 
 fn parse_pen(b: Bytes, limit: u64) -> Option<Pen> {
@@ -1235,6 +1229,9 @@ fn raw_bitmap(w: i32, h: i32, stride: i32, format: u32, data: &[u8], cv: &mut Ca
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/plus/kani_k3.rs"]
 mod kani_k3;
+
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/plus/kani_k5.rs"]
 mod kani_k5;

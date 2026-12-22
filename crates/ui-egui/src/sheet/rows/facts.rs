@@ -1,3 +1,9 @@
+//! What the selection is, for the controls: the section it is in, the row it is or is a cell of, and whether it is a cell.
+
+use diacraft_engine::doc::RowKey;
+
+use super::{Add, Op, SectionFact};
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Facts {
     pub section: Option<SectionFact>,
@@ -60,3 +66,6 @@ impl Facts {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/sheet/rows/facts/tests.rs"]
+mod tests;

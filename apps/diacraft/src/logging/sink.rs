@@ -1,5 +1,11 @@
+//! Where lines go besides standard error: kept in memory until a file is attached, then appended to it until it reaches its size limit.
+
+use std::fs::File;
+use std::io::Write;
+
 /// Records kept in memory until the log file is attached.
 pub const MAX_PENDING: usize = 512;
+
 /// Where lines go besides standard error: kept in memory until a file is attached, then appended to it until
 /// it reaches its size limit.
 pub struct Sink {
@@ -80,4 +86,3 @@ impl Sink {
         }
     }
 }
-

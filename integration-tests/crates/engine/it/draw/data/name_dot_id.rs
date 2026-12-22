@@ -6,8 +6,8 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape_with};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, num};
-use crate::stencil_open::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape, num};
+use crate::stencil::store::stencil_open::Dir;
 use crate::{blank_session, check_session, run};
 
 /// One shape of a drawing built here: its `ID`, its `NameU` (and `Name`), its `Width`, and the cells it holds besides (XML).
@@ -65,7 +65,7 @@ fn entered(s: &mut Session, typed: &str, kept: &str, value: f64) {
 
 #[test]
 fn a_typed_formula_reads_a_shape_by_its_whole_name_and_drops_quotes_it_does_not_need() {
-    // V61 and census answer, cases 1, 3 and 5.
+    // V61, cases 1, 3 and 5.
     let dir = Dir::new();
     let mut s = four(&dir, "Rectangle.3");
     entered(&mut s, "=Step.3!Width", "Step.3!Width", 30.0);

@@ -1,3 +1,8 @@
+//! What the link of Quick Import found.
+
+use std::sync::Arc;
+
+use super::Auto;
 
 /// What the link of Quick Import found.
 #[derive(Debug)]
@@ -12,12 +17,15 @@ pub(crate) enum Quick {
 
 impl Quick {
     /// Whether a shape was linked.
+    pub(crate) fn linked_any(&self) -> bool {
         matches!(self, Quick::Linked { auto, .. } if !auto.linked.is_empty())
     }
 
     /// The highest `ID` the graphics given by the link took, for a link that was made.
+    pub(crate) fn highest(&self) -> Option<u32> {
         match self {
             Quick::Linked { auto, .. } => Some(auto.decorated.highest),
             Quick::NoColumn | Quick::Refused { .. } => None,
         }
     }
+}

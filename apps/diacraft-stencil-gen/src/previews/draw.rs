@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 use super::picture::{ONCE, Rgb, TWICE};
 use super::recipe::{Recipe, Step};
 
-/// The paper of the frame the pictures are shown in (the Quayside Folio's, `crates/ui-egui/src/theme.rs` `folio::PAPER`).
+/// The paper of the frame the pictures are shown in (the Quayside Folio's, `crates/ui-egui/src/window/theme.rs` `folio::PAPER`).
 pub const PAPER: [u8; 3] = [0xEF, 0xE9, 0xDC];
 
 /// The time the drawings are made at, in seconds since 1970: 1 March 2027, 00:00 UTC. A calendar, a Gantt chart or a timeline dropped takes today's date
@@ -41,10 +41,38 @@ pub struct Drawing {
     pub page: u32,
 }
 
+struct Steps {
+    page: u32,
+    stencils: &'static [&'static str],
+    own: HashMap<String, String>,
+}
+
+impl Steps {
+    fn stencil_of(&self, master: &str) -> Result<String, String> {
+        self.own
+            .get(&master.to_ascii_lowercase())
+            .cloned()
+            .ok_or_else(|| format!("`{master}` is no master of the template's stencils ({})", self.stencils.join(", ")))
+    }
+
+    fn run_step(
+        &self,
+        s: &mut Session,
+        step: &Step,
+        shapes: &mut HashMap<String, u32>,
+        places: &mut HashMap<String, (f64, f64)>,
+    ) -> Result<(), String> {
+        let run = |s: &mut Session, command: &str, params: Value| s.execute(command, &params).map_err(|e| said(command, e));
+        let id_of = |name: &str| shapes.get(name).copied().ok_or_else(|| format!("no shape is called `{name}`"));
+        match step {
+            Step::Drop { name, master, x, y } => {
+                let stencil = self.stencil_of(master)?;
+                let answer = run(s, "shape.drop", json!({ "master": master, "stencil": stencil, "page": self.page, "x": x, "y": y }))?;
+                shapes.insert(name.clone(), made_id(&answer).ok_or_else(|| "the drop made no shape".to_owned())?);
                 places.insert(name.clone(), (*x, *y));
             }
             Step::Size { name, width, height } => {
-                let mut params = json!({ "ids": [id_of(name)?], "page": page });
+                let mut params = json!({ "ids": [id_of(name)?], "page": self.page });
                 if let Some(map) = params.as_object_mut() {
                     if let Some(w) = width {
                         map.insert("width".to_owned(), json!(w));
@@ -53,52 +81,51 @@ pub struct Drawing {
                         map.insert("height".to_owned(), json!(h));
                     }
                 }
-                run(&mut s, "shape.size", params).map_err(at)?;
+                run(s, "shape.size", params)?;
             }
             Step::Link { from, to, master: None } => {
-                run(&mut s, "connector.add", json!({ "from": { "id": id_of(from)? }, "to": { "id": id_of(to)? }, "page": page })).map_err(at)?;
+                run(s, "connector.add", json!({ "from": { "id": id_of(from)? }, "to": { "id": id_of(to)? }, "page": self.page }))?;
             }
             Step::Link { from, to, master: Some(master) } => {
-                let stencil = stencil_of(master).map_err(at)?;
+                let stencil = self.stencil_of(master)?;
                 let (a, b) = (places.get(from).copied().unwrap_or_default(), places.get(to).copied().unwrap_or_default());
                 let middle = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-                let answer = run(&mut s, "shape.drop", json!({ "master": master, "stencil": stencil, "page": page, "x": middle.0, "y": middle.1 }))
-                    .map_err(at)?;
-                let link = made_id(&answer).ok_or_else(|| at("the drop made no connector".to_owned()))?;
+                let answer = run(s, "shape.drop", json!({ "master": master, "stencil": stencil, "page": self.page, "x": middle.0, "y": middle.1 }))?;
+                let link = made_id(&answer).ok_or_else(|| "the drop made no connector".to_owned())?;
                 for (end, shape) in [("begin", from), ("end", to)] {
-                    run(&mut s, "connector.reconnect", json!({ "id": link, "end": end, "target": { "id": id_of(shape)? }, "page": page }))
-                        .map_err(at)?;
+                    run(s, "connector.reconnect", json!({ "id": link, "end": end, "target": { "id": id_of(shape)? }, "page": self.page }))?;
                 }
             }
             Step::Line { name, master, from, to } => {
-                let stencil = stencil_of(master).map_err(at)?;
+                let stencil = self.stencil_of(master)?;
                 let middle = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
-                let answer = run(&mut s, "shape.drop", json!({ "master": master, "stencil": stencil, "page": page, "x": middle.0, "y": middle.1 }))
-                    .map_err(at)?;
-                let line = made_id(&answer).ok_or_else(|| at("the drop made no shape".to_owned()))?;
+                let answer = run(s, "shape.drop", json!({ "master": master, "stencil": stencil, "page": self.page, "x": middle.0, "y": middle.1 }))?;
+                let line = made_id(&answer).ok_or_else(|| "the drop made no shape".to_owned())?;
                 for (end, (x, y)) in [("begin", from), ("end", to)] {
-                    run(&mut s, "shape.set_end", json!({ "id": line, "end": end, "x": x, "y": y, "page": page })).map_err(at)?;
+                    run(s, "shape.set_end", json!({ "id": line, "end": end, "x": x, "y": y, "page": self.page }))?;
                 }
                 shapes.insert(name.clone(), line);
                 places.insert(name.clone(), middle);
             }
             Step::Name { name, id } => {
-                let held = s.document().and_then(|d| d.page(page)).is_some_and(|p| p.shapes.iter().any(|shape| shape.id == *id));
+                let held = s.document().and_then(|d| d.page(self.page)).is_some_and(|p| p.shapes.iter().any(|shape| shape.id == *id));
                 if !held {
-                    return Err(at(format!("the page holds no shape {id}")));
+                    return Err(format!("the page holds no shape {id}"));
                 }
                 shapes.insert(name.clone(), *id);
             }
             Step::Cell { name, cell, formula } => {
-                run(&mut s, "sheet.set_cell", json!({ "id": id_of(name)?, "page": page, "cell": cell, "formula": formula })).map_err(at)?;
+                run(s, "sheet.set_cell", json!({ "id": id_of(name)?, "page": self.page, "cell": cell, "formula": formula }))?;
             }
             Step::Run { command, params } => {
-                let params = with_ids(params, &shapes).map_err(at)?;
-                run(&mut s, command, params).map_err(at)?;
+                let params = with_ids(params, shapes)?;
+                run(s, command, params)?;
             }
         }
+        Ok(())
     }
-    Ok((s, page, spec.first.stencils))
+}
+
 fn said(step: &str, e: impl std::fmt::Display) -> String {
     format!("{step}: {e}")
 }
@@ -157,17 +184,19 @@ pub fn make(recipe: &Recipe) -> Result<Drawing, String> {
 
 /// [`make`]'s session, with the drawing open, its page and the template's stencils.
 fn session(recipe: &Recipe) -> Result<(Session, u32, &'static [&'static str]), String> {
+    let (spec, mut s, page) = open(recipe)?;
+    let own = own_masters(&mut s, spec.first.stencils)?;
+    let steps = Steps { page, stencils: spec.first.stencils, own };
     let mut shapes: HashMap<String, u32> = HashMap::new();
     let mut places: HashMap<String, (f64, f64)> = HashMap::new();
-    let run = |s: &mut Session, command: &str, params: Value| s.execute(command, &params).map_err(|e| said(command, e));
     for (n, step) in recipe.steps.iter().enumerate() {
         let at = |e: String| format!("{}, step {}: {e}", recipe.template, n + 1);
-        let id_of = |name: &str| shapes.get(name).copied().ok_or_else(|| at(format!("no shape is called `{name}`")));
-        match step {
-            Step::Drop { name, master, x, y } => {
-                let stencil = stencil_of(master).map_err(at)?;
-                let answer = run(&mut s, "shape.drop", json!({ "master": master, "stencil": stencil, "page": page, "x": x, "y": y })).map_err(at)?;
-                shapes.insert(name.clone(), made_id(&answer).ok_or_else(|| at("the drop made no shape".to_owned()))?);
+        steps.run_step(&mut s, step, &mut shapes, &mut places).map_err(at)?;
+    }
+    Ok((s, page, spec.first.stencils))
+}
+
+fn open(recipe: &Recipe) -> Result<(&'static diacraft_engine::template::TemplateSpec, Session, u32), String> {
     let spec = diacraft_engine::template::templates()
         .iter()
         .find(|t| t.id == recipe.template)
@@ -176,12 +205,7 @@ fn session(recipe: &Recipe) -> Result<(Session, u32, &'static [&'static str]), S
     s.pin_clock(Some(MADE_AT));
     s.execute("file.new", &json!({ "template": spec.id, "units": spec.first.units.word() })).map_err(|e| said("file.new", e))?;
     let page = s.document().and_then(|d| d.first_foreground_page()).map(|p| p.id).ok_or("the new drawing has no page")?;
-    let own = own_masters(&mut s, spec.first.stencils)?;
-    let stencil_of = |master: &str| -> Result<String, String> {
-        own.get(&master.to_ascii_lowercase())
-            .cloned()
-            .ok_or_else(|| format!("`{master}` is no master of the template's stencils ({})", spec.first.stencils.join(", ")))
-    };
+    Ok((spec, s, page))
 }
 
 /// What the author of a recipe looks at (`--pages`): the page drawn whole with its words and a line every inch (from the lower left corner, as the steps
@@ -231,13 +255,6 @@ pub fn pages(recipe: &Recipe) -> Result<(Rgb, String, String), String> {
     Ok((picture, serde_json::to_string_pretty(&inspect).unwrap_or_default(), masters))
 }
 
-/// The masters a recipe places, each once, in the order it first places them.
-#[cfg(test)]
-pub fn masters_of(recipe: &Recipe) -> Vec<&str> {
-    let mut seen = std::collections::HashSet::new();
-    recipe.steps.iter().filter_map(Step::master).filter(|m| seen.insert(*m)).collect()
-}
-
 /// A renderer that draws no words, within the limits of a picture that goes into a file, on no paper.
 pub fn renderer() -> Renderer {
     let mut renderer = Renderer::new();
@@ -283,6 +300,7 @@ pub fn ink_box(renderer: &mut Renderer, doc: &Document, page: u32) -> Result<(f6
     if left > right || top > bottom || width == 0 || height == 0 {
         return Err("the drawing draws nothing".to_owned());
     }
+    #[expect(clippy::cast_precision_loss, reason = "a pixel's place in a picture, far below what a real holds exactly")]
     let inches = |px: usize| px as f64 / ppi;
     Ok((inches(left), h - inches(bottom + 1), inches(right + 1), h - inches(top)))
 }

@@ -1,4 +1,4 @@
-//! **A group that is turned or flipped is written** (owner's ruling of 2026-12-05). A `draw:g` has no frame, angle or pin of its own, so each member is written at its
+//! **A group that is turned or flipped is written**. A `draw:g` has no frame, angle or pin of its own, so each member is written at its
 //! pose on the page (page flips the product of the flips of the shape and of every group round it, page turn what is left), a group's face at the group's page pose, and the group's page turn and flips in its entry
 //! of DiaCraft's document file as `turn="a fx fy"` beside `box` and `frame`. The reader reads such a group in the axes of that turn. The vectors are.
 //!
@@ -11,13 +11,13 @@ use std::sync::Arc;
 use diacraft_doc::{CellName, Document, Row, Section, Shape, ShapeList, ShapeType, Text, TextPart};
 use diacraft_odg::{Limits, ReadReport, WriteOptions, Written, read, write_with};
 
-use crate::carry::repack;
-use crate::drawing::Drawing;
-use crate::flat::Flat;
-use crate::flat_write::{picture_shape, small_png};
-use crate::write_core::{Open, custom, open, open_bytes, part, real, set_num};
-use crate::write_groups::{cell, unkept};
-use crate::write_new::{connector, glue_part, push_shape, rectangle};
+use crate::ext::carry::repack;
+use crate::package::flat::Flat;
+use crate::package::flat_write::{picture_shape, small_png};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, custom, open, open_bytes, part, real, set_num};
+use crate::write::shapes::write_groups::{cell, unkept};
+use crate::write::shapes::write_new::{connector, glue_part, push_shape, rectangle};
 
 /// A Letter page, 8.5 by 11 inches, with the one custom shape `s1`.
 fn letter() -> Drawing {
@@ -277,7 +277,7 @@ fn v118_a_flipped_group_with_text_writes_its_member_and_face_mirrored_and_its_tu
     assert_attr(&entry, "turn", Some("0 0 1"));
     assert_attr(&entry, "box", Some("0 1 2 2"));
     assert_attr(&entry, "frame", Some("2 2 1 1"));
-    // The turn is in the entry's attribute alone, and no cell of the entry's sheet (an older build would turn the group twice).
+    // The turn is in the entry's attribute alone, and no cell of the entry's sheet (so the group is not turned twice).
     assert!(!part(&written.bytes, "DiaCraft/document.xml").contains("N=\"FlipY\""), "{}", part(&written.bytes, "DiaCraft/document.xml"));
     let (back, report) = reread(&written);
     assert!(report.warnings.is_empty(), "{:?}", report.warnings);
@@ -322,7 +322,7 @@ fn v119_a_turned_group_writes_its_members_turned_and_reads_back_turned() {
     assert!(at(h, &[0]).sheet.cell("Angle").is_none() && at(h, &[1]).sheet.cell("Angle").is_none(), "no turn of the member's own");
     assert_no_edit("V119", &back);
     // Without DiaCraft's document file the group is the upright box of its members, which keep the turn the page shows.
-    let bare = crate::carry::repack(&written.bytes, "DiaCraft/document.xml", |_| "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<x/>".to_owned());
+    let bare = crate::ext::carry::repack(&written.bytes, "DiaCraft/document.xml", |_| "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<x/>".to_owned());
     let upright = open_bytes(bare);
     let h = group_of(&upright.doc);
     assert_frame("H without the file", h, (4.25, 4.0), (1.0, 3.0), 0.0, (0.0, 0.0));
@@ -391,7 +391,7 @@ fn v121_a_moved_flipped_group_keeps_its_entry_and_reads_back_moved() {
     let (_, written) = saved(|first| v118_group(first, Vec::new()));
     let (mut back, _) = reread(&written);
     let id = group_of(&back.doc).id;
-    set_num(crate::write_core::shape_mut(&mut back.doc, 0, id), "PinX", 6.5);
+    set_num(crate::write::plan::write_core::shape_mut(&mut back.doc, 0, id), "PinX", 6.5);
     let moved = real(&back.doc, &back.bytes, &back.index).unwrap_or_else(|e| panic!("not saved: {e}"));
     assert_eq!(moved.notes, []);
     let shapes = customs(&g_of(&part(&moved.bytes, "content.xml"), 0));
@@ -413,7 +413,7 @@ fn v121_a_turn_of_a_group_of_the_file_is_written_there() {
     let (_, written) = saved(v119_group);
     let (mut back, _) = reread(&written);
     let id = group_of(&back.doc).id;
-    let h = crate::write_core::shape_mut(&mut back.doc, 0, id);
+    let h = crate::write::plan::write_core::shape_mut(&mut back.doc, 0, id);
     set_num(h, "Angle", 120f64.to_radians());
     let turned = real(&back.doc, &back.bytes, &back.index).unwrap_or_else(|e| panic!("not saved: {e}"));
     assert_eq!(turned.notes, []);
@@ -440,7 +440,7 @@ fn v121_a_flip_back_of_a_group_of_the_file_is_written_by_both_paths() {
     let (back, _) = reread(&written);
     let mut doc = back.doc.clone();
     let id = group_of(&doc).id;
-    set_num(crate::write_core::shape_mut(&mut doc, 0, id), "FlipY", 0.0);
+    set_num(crate::write::plan::write_core::shape_mut(&mut doc, 0, id), "FlipY", 0.0);
     // The save into the file: T without its mirror, the face unflipped and the entry with no `turn`.
     let spliced = real(&doc, &back.bytes, &back.index).unwrap_or_else(|e| panic!("not written: {e}"));
     // The model path (the drawing saved as another drawing) writes the same markup.
@@ -531,7 +531,7 @@ fn flat_saved(build: impl FnOnce(u32) -> Shape) -> Written {
     real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("not saved: {e}"))
 }
 
-/// V123 (amended for the owner's Q36 (a), 2026-12-05, 17:12 UTC): a turn in a flat `.fodg` rides on the group's own automatic style with its `box` and `frame`, so there is no note and the group
+/// A turn in a flat `.fodg` rides on the group's own automatic style with its `box` and `frame`, so there is no note and the group
 /// reads back turned as V119 reads it.
 #[test]
 fn v123_a_turn_in_a_flat_file_rides_on_the_groups_own_style_and_reads_back_turned() {
@@ -557,7 +557,7 @@ fn v123_a_faced_flipped_group_of_a_flat_file_keeps_its_pose_by_its_face() {
     assert_frame("T flat", at(g, &[0]), (1.0, 1.5), (2.0, 1.0), 0.0, (0.0, 0.0));
 }
 
-/// The third case (the owner's Q36 (a); Q36C (a): an entry keyed by place, and no name added): an unnamed turned group in an unnamed group keeps its turn in its entry, and says nothing.
+/// The third case (an entry keyed by place, and no name added): an unnamed turned group in an unnamed group keeps its turn in its entry, and says nothing.
 #[test]
 fn v123_an_unnamed_turned_group_inside_an_unnamed_group_keeps_its_turn_in_an_entry_keyed_by_its_place() {
     let mut o = open(&letter());
@@ -612,7 +612,7 @@ fn ownership_v119_the_turn_text_the_warnings_of_a_bad_one_and_the_drift_that_is_
     // A turn moved by 1E-13 radian is no edit.
     let mut doc = back.doc.clone();
     let id = group_of(&doc).id;
-    set_num(crate::write_core::shape_mut(&mut doc, 0, id), "Angle", FRAC_PI_2 + 1e-13);
+    set_num(crate::write::plan::write_core::shape_mut(&mut doc, 0, id), "Angle", FRAC_PI_2 + 1e-13);
     let same = real(&doc, &back.bytes, &back.index).unwrap();
     assert!(!same.edited && same.bytes == back.bytes, "1E-13 of drift is an edit");
 }
@@ -659,7 +659,7 @@ fn v125_a_picture_in_a_flipped_group_is_written_mirrored_and_in_a_turned_one_tur
             let what = format!("{what}, {step}");
             let id = group_of(&held.doc).id;
             // (A read leaves out a turn or flip of 0, so the cell is put, not only set.)
-            put(crate::write_core::shape_mut(&mut held.doc, 0, id), cell, to);
+            put(crate::write::plan::write_core::shape_mut(&mut held.doc, 0, id), cell, to);
             let saved = real(&held.doc, &held.bytes, &held.index).unwrap_or_else(|e| panic!("{what}: not saved: {e}"));
             let (read, report) = reread(&saved);
             assert!(report.warnings.is_empty(), "{what}: {:?}", report.warnings);
@@ -827,7 +827,7 @@ fn a_members_carried_turn_stays_its_own_when_a_save_into_the_file_turns_the_grou
         });
         let (mut back, _) = reread(&written);
         let id = group_of(&back.doc).id;
-        set_num(crate::write_core::shape_mut(&mut back.doc, 0, id), "Angle", angle);
+        set_num(crate::write::plan::write_core::shape_mut(&mut back.doc, 0, id), "Angle", angle);
         let turned = real(&back.doc, &back.bytes, &back.index).unwrap_or_else(|e| panic!("{what}: not saved: {e}"));
         let again = open_bytes(turned.bytes.clone());
         let member = at(group_of(&again.doc), &[0]);
@@ -863,7 +863,7 @@ fn a_pictures_own_flip_in_an_upright_group_reads_back_as_the_model_has_it() {
         for (step, (x, y)) in [("off", (0.0, 0.0)), ("on again", (flip_x, flip_y))] {
             let what = format!("{what}, {step}");
             let id = group_of(&held.doc).id;
-            let group = crate::write_core::shape_mut(&mut held.doc, 0, id);
+            let group = crate::write::plan::write_core::shape_mut(&mut held.doc, 0, id);
             let member = Arc::make_mut(group.children.get_mut(0).unwrap());
             put(member, "FlipX", x);
             put(member, "FlipY", y);
@@ -894,7 +894,7 @@ fn v125_a_flip_of_a_member_of_a_posed_group_of_the_file_reads_back_as_its_own() 
                 let what = format!("{pose} group, {member}, flips {flip_x} {flip_y}");
                 let (mut back, _) = reread(&written);
                 let id = group_of(&back.doc).id;
-                let group = crate::write_core::shape_mut(&mut back.doc, 0, id);
+                let group = crate::write::plan::write_core::shape_mut(&mut back.doc, 0, id);
                 let shape = Arc::make_mut(group.children.get_mut(k).unwrap());
                 put(shape, "FlipX", flip_x);
                 put(shape, "FlipY", flip_y);

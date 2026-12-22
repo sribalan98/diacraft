@@ -1,3 +1,6 @@
+use super::super::tests::{formula_of, used};
+use super::super::{Operator, read};
+use super::*;
 
 #[test]
 fn the_bounds_of_between_and_not_between_are_numbers_in_the_formula_and_any_operand_may_be_written_there() {
@@ -9,6 +12,7 @@ fn the_bounds_of_between_and_not_between_are_numbers_in_the_formula_and_any_oper
         let chain = read(&formula_of(&text), |_| None).expect("read with no row at all");
         let held = &chain.rules[1];
         assert_eq!(held.operator, operator, "{text}");
+        assert_eq!((held.first.as_ref().map(|o| o.text.as_str()), held.second.as_ref().map(|o| o.text.as_str())), (Some("30"), Some("59")), "{text}");
     }
     // A number and a text written in the formula are operands as a row's are, and both forms of contains are read.
     let chain = read(&formula_of("IF(STRSAME(User.f,\"On\"),0,IF(User.f>=60,1,-1))"), |_| None).expect("a chain");
@@ -25,4 +29,3 @@ fn the_bounds_of_between_and_not_between_are_numbers_in_the_formula_and_any_oper
     }
     assert!(master_formula("User.f", &[used(0, Operator::Contains, "a", "a", false)]).contains("NOT(ISERRVALUE(FIND("));
 }
-

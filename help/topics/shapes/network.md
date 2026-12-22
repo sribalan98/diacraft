@@ -40,7 +40,7 @@ To change how tall a rack or a piece of equipment is, change **Height in U's** i
 
 **LDAP Objects** has one shape for each kind of directory entry, such as Country / Region, Organization and Person. Each shows its kind below it. Join the entries with the **Directory connector**.
 
-## What is not done yet {#limits}
+## Limits {#limits}
 
 - The **Legend** of Network and Peripherals does not count the shapes on the page.
-- Some right-click items are shown greyed, because what they do is not known yet.
+- Some right-click items are shown greyed and do nothing.

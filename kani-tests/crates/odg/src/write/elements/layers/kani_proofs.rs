@@ -1,3 +1,8 @@
+//! Kani harness of the row of a layer that decides the flags it is written with (`deciding`).
+//!
+//! **Not proved here** (maps and sets, strings: traps of `docs/proofs.md`): `PageLayers::of`, `reflagged` and `layers_text`. The unit tests
+//! hold them.
+
 /// A layer row's flags, `Visible`, `Print` and `Lock`.
 type Flags3 = (bool, bool, bool);
 
@@ -6,6 +11,7 @@ type Flags3 = (bool, bool, bool);
 #[kani::proof]
 #[kani::unwind(6)]
 fn the_row_of_a_layer_that_changed_last_decides_its_flags_and_none_when_none_changed() {
+    use super::deciding;
     let all: [(Flags3, Flags3); 4] = kani::any();
     let n: usize = kani::any();
     kani::assume(n <= 4);
@@ -27,4 +33,3 @@ fn the_row_of_a_layer_that_changed_last_decides_its_flags_and_none_when_none_cha
     kani::cover!(got.is_some_and(|i| i + 1 < n), "a changed row before an unchanged one");
     kani::cover!(got.is_none() & (n == 4), "four rows, none changed");
 }
-

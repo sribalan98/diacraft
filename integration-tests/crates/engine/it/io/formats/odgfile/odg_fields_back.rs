@@ -1,8 +1,7 @@
 //! A field row that holds a `Format` and a `Type` is still the ODF field of its kind in an `.odg` the model writer makes.
 //!
-//! A VSDX file DiaCraft writes gives each field row a `Type` and a `Format`, and a unit on a date. The model writer of the `.odg` wrote a field as its
-//! element only when the row held its `Value` and nothing else, so **an `.odg` saved from that VSDX file had its fields as plain text**, and so had an `.odg` saved from a drawing whose fields
-//! were made in DiaCraft (whose rows always held a `Format`). The element is written whatever the row holds: the file cannot say a `Type` or a `Format`, so DiaCraft's extension carries them,
+//! A VSDX file DiaCraft writes gives each field row a `Type` and a `Format`, and a unit on a date. The model writer of the `.odg` writes a field as its
+//! element whatever the row holds: the file cannot say a `Type` or a `Format`, so DiaCraft's extension carries them,
 //! as it carries a cell no attribute holds. The tests read **the bytes of the files written**: an `.odg` saved as a VSDX file and that file saved as an `.odg`, the same through a `.diacraft`
 //! file, and the fields a person makes.
 
@@ -10,15 +9,15 @@ use diacraft_doc::{Document, TextPart};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape};
-use crate::odg_build::{DRAWING, Dir, Drawing, open_bytes_in, package, part_of, rect};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::run;
+use crate::support::odg_build::{DRAWING, Dir, Drawing, open_bytes_in, package, part_of, rect};
+
 /// What the five fields of a shape come back as when the `.odg` is read: the formulas, in order.
 const FORMULAS: [&str; 5] = ["PAGENUMBER()", "PAGECOUNT()", "NOW()", "NOW()", "FILENAME()"];
 
 /// The `Field` rows of every shape of every page, as `(formula of Value, Value's text, Type, Format)`.
 type Row4 = (Option<String>, Option<String>, Option<String>, Option<String>);
-
 
 /// A rectangle whose text is five fields: the page number, the page count, a date, a time and the file name, as a producer caches what each shows. The date has its value.
 fn fields_shape(name: &str) -> String {
@@ -207,6 +206,7 @@ fn the_rows_the_element_cannot_say_ride_in_the_file_and_come_back() {
 }
 
 /// A drawing a person makes: a shape for each field, saved to a `.diacraft` file (whose name `FILENAME()` shows) and then as an `.odg`.
+#[expect(clippy::cast_precision_loss, reason = "the test's fields are a small count, exact in f64")]
 fn made_drawing(dir: &Dir, fields: &[(&str, &str)]) -> Session {
     let mut s = Session::isolated();
     run(&mut s, "file.new", json!({}));

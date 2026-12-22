@@ -1,11 +1,11 @@
 //! What a dress may say beyond its other fields: row cells (`dress::RowCell`). A cell of a row of a section is set by a number or a formula; the section and the row are made when
 //! the dress has none of them, a row the dress made keeps its other cells, and a list is read no further than [`MAX_ROW_CELLS`].
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use diacraft_doc::{CellName, FormulaSlot, Row, Section};
 
-use super::super::dress::{CellSet, MAX_ROW_CELLS, RowCell};
-use super::super::{CharRow, Dress, MasterSpec, More, Outline, TextSpec, build_master};
+use crate::stencil::dress::{CellSet, MAX_ROW_CELLS, RowCell};
+use crate::stencil::fixtures::build_master;
+use crate::stencil::{CharRow, Dress, MasterSpec, More, Outline, TextSpec};
 
 /// A dress with a `Character` row of its own, a formula in that row's `Style`, and cells of a section it makes: rows 0 and 2 named in the order 0, 2, 1.
 static DRESS: Dress = Dress {
@@ -19,6 +19,7 @@ static DRESS: Dress = Dress {
     ],
     ..Dress::NONE
 };
+
 static MORE: More = More { dress: Some(&DRESS), hidden: false, brings: &[] };
 
 static FORTY: [RowCell; 40] = forty();
@@ -29,7 +30,9 @@ static FORTY_MORE: More = More { dress: Some(&FORTY_DRESS), hidden: false, bring
 static SAME: [RowCell; 20] = [RowCell { section: "Paragraph", ix: 0, cell: "SpAfter", set: CellSet::Number(1.0) }; 20];
 static SAME_DRESS: Dress = Dress { rows: &SAME, ..Dress::NONE };
 static SAME_MORE: More = More { dress: Some(&SAME_DRESS), hidden: false, brings: &[] };
+
 /// Forty row cells, one for each of forty rows of a section.
+#[expect(clippy::cast_possible_truncation, reason = "the test's forty rows are numbered from 0 to 39, below u32")]
 const fn forty() -> [RowCell; 40] {
     let mut out = [RowCell { section: "Paragraph", ix: 0, cell: "SpAfter", set: CellSet::Number(1.0) }; 40];
     let mut i = 0;

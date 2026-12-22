@@ -5,9 +5,15 @@
 //! allow: a topic that breaks a rule of the format still reads (what breaks a rule is read as plainly as it can be) and comes back with its [`Problem`]s, each with a
 //! line, so that one parser serves the checker (any problem fails) and the program (a topic that cannot be read is skipped, the rest are shown).
 
+mod block;
+mod topic;
+
+pub use block::{Block, CodeLang, Item, List, Text};
+pub use topic::{Doc, Topic};
+
 use crate::chord::Chord;
-use crate::header::{self, Header};
-use crate::{Code, MAX_LINE_BYTES, MAX_TOPIC_BYTES, Problem, block, inline};
+use crate::header;
+use crate::{Code, MAX_LINE_BYTES, MAX_TOPIC_BYTES, Problem, inline};
 
 /// A piece of a run of text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -62,6 +68,18 @@ pub struct Parsed {
 
 /// Reads a topic. A file over the cap, a line over the cap, a header over the cap or with no usable `id` and `title`, and a file with no header are refused; anything else
 /// reads, with its problems.
+///
+/// ```
+/// use diacraft_help::{Block, Span, Target, parse};
+///
+/// let src = "---\nid: demo\ntitle: Demo\nsummary: A demo.\nkeywords: demo\nsite: no\n---\n## Start\n\nSee [help](topic:use-help) and press [Back](key:Alt+Left).\n";
+/// let parsed = parse(src).unwrap();
+/// assert!(parsed.problems.is_empty());
+/// assert!(matches!(parsed.topic.doc.blocks.first(), Some(Block::Heading { anchor, .. }) if anchor == "start"));
+/// let links = parsed.topic.links();
+/// assert!(matches!(links.first(), Some((_, Target::Topic { id, .. })) if id == "use-help"));
+/// assert!(matches!(parsed.topic.doc.blocks.get(1), Some(Block::Para(t)) if matches!(t.spans.first(), Some(Span::Text(_)))));
+/// ```
 pub fn parse(src: &str) -> Result<Parsed, Problem> {
     if src.len() > MAX_TOPIC_BYTES {
         return Err(Problem::new(0, Code::TopicTooLarge, ""));
@@ -71,7 +89,7 @@ pub fn parse(src: &str) -> Result<Parsed, Problem> {
     }
     let mut problems = Vec::new();
     let (header, body, body_line) = header::read(src, &mut problems)?;
-    let doc = block::parse_body(body, body_line, &mut problems);
+    let doc = crate::block::parse_body(body, body_line, &mut problems);
     Ok(Parsed { topic: Topic { header, body: body.to_owned(), doc }, problems })
 }
 

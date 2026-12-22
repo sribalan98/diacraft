@@ -18,9 +18,9 @@ use egui::{Key, Modifiers, ViewportCommand, ViewportEvent, ViewportId};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::key;
-use crate::fixture;
-use crate::saving::ctrl_shift;
+use crate::edit::text::editing::key;
+use crate::files::fixture;
+use crate::files::saving::ctrl_shift;
 use crate::support::{Rest, TempDir, Window, call, click, commands, fast_window, press, run_command, window};
 
 const VBA_REL: &str = "http://schemas.microsoft.com/office/2006/relationships/vbaProject";
@@ -183,7 +183,7 @@ fn a_save_that_is_not_refused_asks_nothing() {
     let bytes = with_macros(DRAWING_WITH_MACROS);
     let (mut w, path) = window_on(&dir, "plan.vsdm", &bytes, dir.file("again.vsdm"));
     run_command(&mut w, "shape.move", json!({"ids": [1], "dx": 1.0, "dy": 0.0}));
-    key(&mut w, Key::S, crate::saving::ctrl());
+    key(&mut w, Key::S, crate::files::saving::ctrl());
     w.rest();
     assert!(!w.state().macros_prompt_open() && !w.state().is_dirty(), "Save keeps the type and the project");
     assert!(parts(&path).iter().any(|p| p.to_ascii_lowercase().contains("vba")));
@@ -234,7 +234,7 @@ fn cancelling_the_card_cancels_the_new_that_waited_for_the_save() {
     let dir = TempDir::new("macros-new");
     let (mut w, _) = window_on(&dir, "plan.vstm", &with_macros(TEMPLATE_WITH_MACROS), dir.file("out.vsdx"));
     run_command(&mut w, "shape.move", json!({"ids": [1], "dx": 1.0, "dy": 0.0}));
-    key(&mut w, Key::N, crate::saving::ctrl());
+    key(&mut w, Key::N, crate::files::saving::ctrl());
     press(&mut w, "prompt.save");
     w.rest();
     assert!(w.state().macros_prompt_open());
@@ -277,7 +277,7 @@ fn what_waited_on_a_cancelled_save_does_not_come_back_with_a_later_one() {
     let chooser = picker_answering(vec![dir.file("out.vsdx"), dir.file("kept.vstm")]);
     let (mut w, _) = window_choosing(&dir, "plan.vstm", &with_macros(TEMPLATE_WITH_MACROS), chooser);
     run_command(&mut w, "shape.move", json!({"ids": [1], "dx": 1.0, "dy": 0.0}));
-    key(&mut w, Key::N, crate::saving::ctrl());
+    key(&mut w, Key::N, crate::files::saving::ctrl());
     press(&mut w, "prompt.save");
     w.rest();
     assert!(w.state().macros_prompt_open());
@@ -385,7 +385,7 @@ fn what_waited_on_the_save_goes_when_the_drawing_is_replaced_under_the_card() {
     let dir = TempDir::new("macros-replaced-after");
     let (mut w, tx, _) = controlled_on_macros(&dir, ("plan.vstm", TEMPLATE_WITH_MACROS), vec![dir.file("out.vsdx"), dir.file("kept.vsdx")]);
     run_command(&mut w, "shape.move", json!({"ids": [1], "dx": 1.0, "dy": 0.0}));
-    key(&mut w, Key::N, crate::saving::ctrl());
+    key(&mut w, Key::N, crate::files::saving::ctrl());
     press(&mut w, "prompt.save");
     w.rest();
     assert!(w.state().macros_prompt_open(), "the save met the macros, and the New waits for it");

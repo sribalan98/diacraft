@@ -1,3 +1,10 @@
+//! A number literal.
+
+use diacraft_units::{Quantity, Unit};
+
+use super::ImplicitMeasure;
+
+/// A number literal. It holds the numbers as written, never negative (a sign before a number is a [`UnaryOp`](super::UnaryOp)) and always
 /// finite. [`Number::quantity`] gives the stored value.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Number {
@@ -52,6 +59,7 @@ pub enum Number {
         points: f64,
     },
 }
+
 impl Number {
     /// A plain number: no unit.
     pub const fn plain(value: f64) -> Number {
@@ -67,6 +75,8 @@ impl Number {
     /// evaluator tracks (and the note on `Quantity`).
     ///
     /// An implicit literal gives the number in the unit written: which unit it is shown in follows the document's default
+    /// for [`ImplicitMeasure`], which the evaluator knows. A `DT` literal is stored as written, like `DL`:
+    /// the units table has it so, and nothing here treats it apart.
     pub fn quantity(&self) -> Option<Quantity> {
         match *self {
             Number::Measured { power: Some(_), .. } => None,
@@ -78,4 +88,3 @@ impl Number {
         }
     }
 }
-

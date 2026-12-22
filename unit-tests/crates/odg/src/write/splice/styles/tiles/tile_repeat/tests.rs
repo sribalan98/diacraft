@@ -1,3 +1,7 @@
+use super::super::super::tiles::*;
+use super::*;
+
+/// A tile named longer than a name may be is not taken: its name is not copied for as long as the save runs.
 #[test]
 fn a_tile_whose_name_is_past_the_cap_is_not_taken() {
     let png: Arc<[u8]> = Arc::from(&b"\x89PNG"[..]);

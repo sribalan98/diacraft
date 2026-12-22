@@ -1,26 +1,19 @@
-//! **A drawing an edit allows can be saved as a `.diacraft` file**.
+//! **A drawing an edit allows can be saved as a `.diacraft` file** (`docs/diacraft-format.md` 6.4, "A drawing that Save writes as a `.diacraft`
+//! file").
 //!
-//! The count that guards an edit ([`held`](super::held)) is of the memory the model holds, and it allows 1.5 GiB. A `.diacraft` save is held to what the open of its file is
-//! charged, which is more than the count for the same drawing and has a smaller pool (960 MiB of model, and up to 1,344 MiB when the drawing has no pictures), to the pictures and
-//! parts it may keep, to the bytes and items of one part, of the package and of one shape, and to the caps of the model (rows in a section, and the rest). So an edit could leave a
-//! drawing that no save would write. No cheap figure says what a save refuses, and a second copy of the decoder's prices would drift from them: **the edit is judged by the save's
-//! own check** ([`save_check_within`]), which makes every part, reads it as an open reads it and throws it away, and cheap figures of the drawing ([`save_figures`]) say when.
-//!
-//! **The figures** are never under what the save makes of a drawing ([`save_growth`] adds what each edit copies, with nothing taken away; a walk of the drawing whole is made when
-//! the figures come near a cap, and once for a drawing not yet measured). While every figure is clear of its cap, no check is made.
-//!
-//! **When the check is made.** When a figure comes near: the charge past [`THRESHOLD_BYTES`], another past its cap less an eighth of it (the pictures and parts, and the count of the
-//! package's parts, past the cap itself: they are counted exactly). The check is made within caps that leave the same eighth, and [`MARGIN_BYTES`] of the open's pool, and again only
-//! when the figures have grown by as much ([`STEP_BYTES`] of the charge). An edit that follows another document than the last one checked (an undo, a redo) is judged afresh.
-//!
-//! **The caps of the model** (rows in a section, cells in a row, sections in a sheet, names, pages, styles, masters, definitions, shapes in a part and their depth) are read off what
-//! the edit made, with no check: an edit that passes one is refused.
-//!
-//! **Which drawings.** Those whose Save writes a `.diacraft` file: a new drawing and one opened from a `.diacraft` file. A drawing opened from a file of another format keeps the
-//! edit's own figure, and a Save As of it to `.diacraft` is refused in words when it does not fit.
+//! The count that guards an edit ([`held`](super::held)) allows 1.5 GiB of model, but a `.diacraft` save is held to what the open of its file is
+//! charged: a smaller pool (960 MiB of model, 1,344 MiB with no pictures), the pictures and parts it keeps, the bytes and items of a part, a package
+//! and a shape, and the model's caps. No cheap figure says what a save refuses, and a copy of the decoder's prices would drift from them: **the edit
+//! is judged by the save's own check** ([`save_check_within`]). Cheap figures of the drawing ([`save_figures`], never under what the save makes:
+//! [`save_growth`]) say when: past [`THRESHOLD_BYTES`] of charge or near another cap, with [`MARGIN_BYTES`] of the open's pool kept, and again after
+//! [`STEP_BYTES`] more. The caps of the model are read off what the edit made, with no check. A drawing opened from another format keeps the edit's
+//! own figure, and a Save As of it to `.diacraft` is refused in words when it does not fit.
 
-use std::collections::VecDeque;
-use std::sync::{Arc, Weak};
+mod judgements;
+
+pub(crate) use judgements::Judgements;
+
+use std::sync::Arc;
 
 use diacraft_doc::Document;
 use diacraft_sheetxml::model::{
@@ -30,8 +23,8 @@ use diacraft_sheetxml::model::{
 use crate::file::{FileFormat, OpenFile};
 
 /// **How many bytes an open is charged, at the most, for each byte of the figure's charge** ([`SaveFigures::charge`]), as measured and rounded up. The figure counts what the
-/// count of memory counts, a shape, a text and a row in every place the file says them, a formula's parsed nodes and the strings a file says again. Measured on beast,
-/// 2026-12-05, as the bytes a decode spends of its budget over the figure's charge: see `tests` of this module for the masters of every built-in stencil, the page duplicated, the
+/// count of memory counts, a shape, a text and a row in every place the file says them, a formula's parsed nodes and the strings a file says again. Measured
+/// as the bytes a decode spends of its budget over the figure's charge: see `tests` of this module for the masters of every built-in stencil, the page duplicated, the
 /// text copied and the formula of many terms. To measure again: find the least pool a [`save_check_within`] passes in, for two sizes of a drawing, and take the differences.
 pub(crate) const CHARGE_PER_HELD: u64 = 4;
 
@@ -70,8 +63,6 @@ pub(crate) struct Verdict {
     checked: Option<SaveFigures>,
 }
 
-    checked: Option<(Weak<Document>, SaveFigures)>,
-    fn checked(&self, doc: &Arc<Document>) -> Option<SaveFigures> {
 /// An edit, as the guard judges it: the document it started from and the one it made.
 pub(crate) struct Judged<'a> {
     pub before: &'a Arc<Document>,
@@ -161,8 +152,6 @@ fn near_cap(figure: u64, cap: u64) -> bool {
 /// Whether a Save of a drawing that stands on `source` writes a `.diacraft` file: a new drawing, which has no file, or one made from a template, and a `.diacraft` file.
 pub(crate) fn saves_as_diacraft(source: Option<&OpenFile>) -> bool {
     matches!(source.and_then(OpenFile::format), None | Some(FileFormat::Diacraft))
-}
-
 }
 
 /// **Whether a save has the memory it needs beside what the process holds**: `now` is what the process holds before the edit, `after` what it holds

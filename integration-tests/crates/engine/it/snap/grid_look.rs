@@ -5,6 +5,7 @@
 //! **Two sets of numbers.** The reference application was measured at 125% display scaling (120 dpi) and at 100% (96 dpi). The zoom is in
 //! DiaCraft's logical points (96 to a paper inch at 100%), the "device px" are the screen's pixels (logical times the display scale): each table below
 //! is one scaling, and each row says which pixels it counts.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_engine::Session;
 use diacraft_engine::snap::{Axis, GridCells, SnapPage};
@@ -556,6 +557,7 @@ fn each_line_of_a_major_takes_the_observed_gray() {
 
 /// The lines start at the grid's origin and not at the ruler's zero, on each axis.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "a grid line's index is a small whole number of pitches")]
 fn the_lines_fall_at_the_grid_origin_plus_whole_pitches_whatever_the_ruler_zero() {
     let (cells, k) = Fx::Origin.cells();
     let x = cells.look(Axis::X, k, zoom_of(100.0), 1.25).unwrap();
@@ -766,6 +768,11 @@ fn mixed_densities_follow_fine_across_and_coarse_up() {
 
 /// On Origin37 the majors fall at 0.37 in plus whole multiples of the major on each axis.
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    reason = "a grid line's index is a small whole number of pitches, exact in f64"
+)]
 fn the_majors_are_counted_from_the_grid_origin() {
     let (cells, k) = Fx::Origin37.cells();
     let index = |m: diacraft_engine::snap::Marks, v: f64| ((v - m.origin) / m.pitch).round() as i64;
@@ -832,8 +839,8 @@ fn a_wide_fixed_grid_keeps_its_spacing_at_every_zoom() {
 
 fn session(steps: &[(&str, Value)]) -> Session {
     let mut s = diacraft_testkit::fixtures::landscape_session();
-    // The run's fixtures were made by DiaCraft 0.2.4, whose new page held `DrawingScale` in decimal inches; a new drawing is in fractional inches
-    // so the fixture says so, as its file did.
+    // The run's fixtures are Letter pages in decimal inches at 1:1, whose `DrawingScale` is in decimal inches; a new drawing is in fractional inches,
+    // so the fixture says so.
     s.execute("page.units", &json!({"units": "IN"})).unwrap_or_else(|e| panic!("page.units: {e}"));
     for (id, params) in steps {
         s.execute(id, params).unwrap_or_else(|e| panic!("{id}: {e}"));
@@ -852,7 +859,7 @@ fn page_look(s: &Session, percent: f64, scaling: f64) -> (f64, u32, f64) {
 /// The fixtures made by the commands a person would use, read back from the page: the snap's grid is the same as the tables'.
 #[test]
 fn the_fixtures_made_by_the_commands_read_as_the_tables_say() {
-    // A: a Letter page in decimal inches at 1:1, with no grid cells of its own (the run's new drawing; a new drawing is in fractional inches).
+    // A: a Letter page in decimal inches at 1:1, with no grid cells of its own (a new drawing is in fractional inches; this fixture is in decimal inches).
     let a = session(&[]);
     assert!(same(page_look(&a, 100.0, 1.25).0, 0.1) && same(page_look(&a, 100.0, 1.0).0, 0.2));
     // B: A4 at 1 mm to 1 mm.

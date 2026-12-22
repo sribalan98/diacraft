@@ -1,3 +1,12 @@
+//! One search's view of the scene at one clearance.
+
+use crate::buckets::{Leg, Obstacle, Obstacles, Wires};
+use crate::geom::{DIRS, Dir, EPS, Point, Rect};
+use crate::work::Work;
+use crate::{End, Overlap, Request, Separate};
+
+use super::Clean;
+
 /// How an end leaves: by which way, how long its stub is, where the stub ends, and whether the first move out must go straight on (a stub of no length).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Leave {
@@ -259,6 +268,7 @@ impl<'a> Sc<'a> {
         if way == flow.opposite() && along > EPS { c } else { 0.0 }
     }
 }
+
 /// Whether the straight run `a` to `b` goes into the inside of the box `g`.
 fn enters_open(a: Point, b: Point, g: &Rect) -> bool {
     let (x0, x1, y0, y1) = (a.x.min(b.x), a.x.max(b.x), a.y.min(b.y), a.y.max(b.y));
@@ -284,4 +294,3 @@ fn entry(at: Point, way: Dir, g: &Rect) -> f64 {
         d0
     }
 }
-

@@ -1,4 +1,4 @@
-//! The room of a save, for the engine that holds the process's memory (the review's finding on the save meter).
+//! The room of a save, for the engine that holds the process's memory.
 use diacraft_native::{Limits, State, WriteOptions, write};
 
 use crate::util::*;

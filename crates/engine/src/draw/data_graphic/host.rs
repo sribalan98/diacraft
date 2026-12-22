@@ -1,24 +1,16 @@
-//! A data graphic definition drawn on shapes:
-//! `data_graphic.apply` with a `graphic`, the redraw an edit of a definition makes, and `data_graphic.remove`. The owner's ruling of 2026-12-10 gives the shape the
-//! reference's own structure, and its ruling of 2026-12-11 the reference's saved form: the page holds what [`super::page`] and [`super::instance`] say.
+//! A data graphic definition drawn on shapes: `data_graphic.apply` with a `graphic`, the redraw an edit of a definition makes, and
+//! `data_graphic.remove`.
+//! The shape has the reference's own structure, and the drawing its saved form ([`super::page`], [`super::instance`]).
 //!
-//! * A shape that has a data graphic names it and holds a member for each item the graphic draws on it, after any members of its own, in the order
-//!   the definition master saves them: the border first where Show border is on, then the items, the last of the list first. A shape that drew at least one becomes a group, keeping its
-//!   `ID`, frame, geometry, text and connections; its `LockCalcWH` is 1, so that the group is never fitted to the items that stand outside it, and its `DisplayMode` 1 where it has no
-//!   members of its own, so the items are drawn over it. A graphic that draws nothing on a shape (Color by Value alone) leaves it as it was but for its rows. Taking the
-//!   graphic off leaves the shape a group.
-//! * An item reads a Shape Data field by its label (`{Cost}`) or a ShapeSheet expression, which is worked out in the shape's own sheet (the `User` row
-//!   `DiaCraftDgValue` and the item's number, and for the second to fifth values of a data bar `F` and the value's number). An item whose field the shape lacks draws nothing on it.
-//! * Drawn: the Text callout (`callout`), the other 23 Text styles of the reference (`text_styles`) and DiaCraft's Sail Tag (Text); the thirteen data bar styles (`progress`,
-//!   `bar_styles`) and DiaCraft's Estuary Gauge, Ink Reservoir, Tidal Orbit and Harbor Dial (Data Bar); the eighteen icon sets (`icon_set`, `own_sets`). Color by Value colours the shape. An item
-//!   of another style draws nothing yet. `Show border` draws a rectangle round the items at the default position.
-//! * A redraw keeps the member of each item that stays, with its `ID`, and puts it at the item's place in the order, so that a move in the list moves no
-//!   shape on the page but in that order. A member whose item's style changed, and a member whose master is not the one its place in the order asks for, give a new member with a new
-//!   `ID`; members the definition does not ask for are taken out. Which item a member draws is told by its place before the change, as far as the masters agree.
-//! * A member keeps its pins when a redraw finds that a person moved it: a pin holds no formula, or one that reads no cell of the shape or of its
-//!   members. A member whose pins read them in a form DiaCraft does not write (a reference file's) keeps them too, until an edit changes its item's position or style. **A pin that is one
-//!   of the forms DiaCraft writes for its item's place is DiaCraft's** (an own place's pins refer only to the cells it needs, and Left Edge and Bottom Edge are the number 0), though
-//!   it reads no cell of the shape.
+//! The rules are in `docs/commands/data.md` "Data graphics on shapes". The shape holds a member for each item
+//! drawn, after its own, and becomes a group with `LockCalcWH` 1; an item reads a field by its label, or an expression worked out in the shape's own
+//! sheet through `User.DiaCraftDgValue`; a redraw keeps the member and `ID` of each item that stays, and a member a person moved keeps its pins.
+
+mod ids;
+mod picture;
+
+use self::ids::Ids;
+use self::picture::picture_of;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -390,8 +382,6 @@ fn setting(item: &Item, name: &str, otherwise: f64) -> f64 {
     settings::text(item, name).and_then(diacraft_calc::parse_decimal).filter(|v| v.is_finite()).unwrap_or(otherwise)
 }
 
-/// The picture the value of a field is shown by: the one `asked` names, else the field's own, else its kind's.
-fn picture_of(asked: Option<&str>, field: Option<&Field>) -> String {
 /// What an item that shows a field's text reads, its value through the picture `asked` names.
 fn text_link(asked: Option<&str>, source: String, field: Option<&Field>) -> Linked {
     let row = field.map(|f| f.row.clone());
@@ -665,13 +655,6 @@ fn offset_step(units: Units, k: f64) -> f64 {
     settings::offset_amount(units) * k
 }
 
-/// The ids a page gives next: one above the highest it holds and above `above`.
-struct Ids {
-    next: u32,
-    /// The suffixes of the `visDGField` rows the drawing holds, and those this drawing gives.
-    suffixes: HashSet<u32>,
-    fn suffix(&mut self) -> u32 {
-    fn take(&mut self, count: usize) -> Result<u32, Problem> {
 fn number_cell(formula: String, value: f64) -> Cell {
     Cell::with_formula(&formula, Some(Value::from_text(&crate::stencil::number_text(value)))).with_unit("IN")
 }
@@ -683,11 +666,6 @@ fn pin_cell((formula, value): place::Written) -> Cell {
     } else {
         number_cell(formula, value)
     }
-}
-
-fn set(shape: &mut Shape, name: &str, cell: Cell) -> Result<(), Problem> {
-    shape.counted_sheet().set_cell(&CellAddr::direct(name), cell)?;
-    Ok(())
 }
 
 /// Names a member: as the member it takes the place of was named, else by its style while no shape of the page has that name, and else with its `ID` after a dot, and no `NameU`, as the
@@ -764,8 +742,8 @@ fn items_on(host: u32, drawing: &Drawing<'_>, listed: &[Field]) -> (Vec<(String,
 /// Writes on `member` the pins the member of `key` keeps, if it keeps them. → whether it did.
 fn put_kept_pins(on: &Around<'_>, member: &mut Shape, key: Key) -> Result<bool, Problem> {
     let Some((x, y)) = kept_pins(on.held.old, key, on.drawing.was, on.drawing.definition) else { return Ok(false) };
-    set(member, "PinX", without_gone(x, on.held.gone))?;
-    set(member, "PinY", without_gone(y, on.held.gone))?;
+    saved::set_cell(member, "PinX", without_gone(x, on.held.gone))?;
+    saved::set_cell(member, "PinY", without_gone(y, on.held.gone))?;
     Ok(true)
 }
 
@@ -829,11 +807,11 @@ fn item_member(on: &Around<'_>, n: usize, given: &mut HashSet<String>) -> Result
     } else {
         (format!("{} in", crate::stencil::number_text(b.width)), b.width)
     };
-    set(&mut member, "Width", number_cell(across.0, across.1))?;
-    set(&mut member, "Height", number_cell(format!("{} in", crate::stencil::number_text(b.height)), b.height))?;
+    saved::set_cell(&mut member, "Width", number_cell(across.0, across.1))?;
+    saved::set_cell(&mut member, "Height", number_cell(format!("{} in", crate::stencil::number_text(b.height)), b.height))?;
     if !put_kept_pins(on, &mut member, d.slot.key)? {
-        set(&mut member, "PinX", pin_cell(x))?;
-        set(&mut member, "PinY", pin_cell(y))?;
+        saved::set_cell(&mut member, "PinX", pin_cell(x))?;
+        saved::set_cell(&mut member, "PinY", pin_cell(y))?;
     }
     let shows = Shows { source: &d.source, value: d.value.as_deref(), label: &d.label };
     let default = d.default.then_some(drawing.definition.default_position);
@@ -943,6 +921,7 @@ fn draw(doc: &mut Document, page_id: u32, jobs: &[Job], definition: &Definition,
     if !gone.is_empty() {
         let mut going: Vec<u32> = gone.iter().copied().collect();
         going.sort_unstable();
+        crate::draw::protect::refuse_deleting_locked(doc, page_id, &going)?;
         delete_shapes(doc, page_id, &going)?;
     }
     for at in places_of(doc, page_id, &hosts)? {
@@ -1092,6 +1071,7 @@ pub(super) fn strip(doc: &mut Document, page_id: u32, hosts: &[u32]) -> Result<V
     let members: Vec<u32> =
         places.iter().filter_map(|at| doc.shape(at)).flat_map(|h| h.children.iter().filter(|c| page::is_member(doc, c)).map(|c| c.id)).collect();
     if !members.is_empty() {
+        crate::draw::protect::refuse_deleting_locked(doc, page_id, &members)?;
         delete_shapes(doc, page_id, &members)?;
     }
     // Found again: taking members out moves the shapes that stood after them in their lists.
@@ -1342,7 +1322,5 @@ pub(crate) fn bring_definitions(doc: &mut Document, carried: &[Arc<Master>], sha
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-    //!   a system call, which Kani does not model: the harness failed at once. `take` is two `checked_add`s on a `u32` and keeps `next` when it refuses, as reading it
-    //!   shows.
-}
+#[path = "../../../../../kani-tests/crates/engine/src/draw/data_graphic/host/kani_proofs.rs"]
+mod kani_proofs;

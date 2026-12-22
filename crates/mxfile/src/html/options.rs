@@ -1,3 +1,5 @@
+//! What a label is read against: the cell it belongs to.
+
 /// What a label is read against: the cell it belongs to.
 #[derive(Debug, Clone, Copy)]
 pub struct Options<'a> {
@@ -13,3 +15,4 @@ impl Default for Options<'_> {
     fn default() -> Self {
         Options { font_px: 12.0, math: false, cell: "" }
     }
+}

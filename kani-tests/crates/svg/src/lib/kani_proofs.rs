@@ -1,5 +1,5 @@
 //! Kani proof harnesses for the SVG crate's web page: the writer's last look at a link's address (`html::allowed_href`), on hostile
-//! texts. Run with `cargo xtask kani` (`docs/development.md`, Proofs).
+//! texts. Run with `cargo xtask kani` (`docs/proofs.md`, "Run them").
 //!
 //! **Not proved here:** addresses with characters past ASCII (whether one is a control character or a blank is Unicode's table: the rule read off it would be the code's
 //! own), and addresses of other lengths than those below; `html::lang_attr` (it trims by Unicode's table, the trap of a text through `trim`) and `html::cell` (a cut by
@@ -36,6 +36,8 @@ macro_rules! href_harnesses {
 href_harnesses! {
     an_address_of_seven_characters_is_allowed_exactly_as_an_anchor_or_a_scheme_with_more: 7,
     an_address_of_nine_characters_is_allowed_exactly_as_an_anchor_or_a_scheme_with_more: 9,
+}
+
 /// Whether `b` is a byte no address in a link may hold: a control character, a blank, a quote, an angle bracket, a backslash or a backtick.
 fn refused(b: u8) -> bool {
     b < 0x20 || b == 0x7F || matches!(b, b' ' | b'"' | b'<' | b'>' | b'\\' | b'`')
@@ -44,6 +46,4 @@ fn refused(b: u8) -> bool {
 /// Whether `bytes` start with `scheme`, letters in any case.
 fn starts_with_scheme(bytes: &[u8], scheme: &[u8]) -> bool {
     bytes.len() > scheme.len() && bytes.iter().zip(scheme).all(|(b, s)| b.to_ascii_lowercase() == *s)
-}
-
 }

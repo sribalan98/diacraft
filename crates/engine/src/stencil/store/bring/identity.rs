@@ -1,3 +1,9 @@
+//! Whether a master's ids say which master it is among the masters of its own document: `UniqueID` is "different on each master" and `BaseID` is kept by a copy, so each can be on more than one master of a hostile or a hand-copied file.
+
+use diacraft_doc::Document;
+
+use super::same_guid;
+
 /// Whether a master's ids say which master it is among the masters of its own document: `UniqueID` is "different on each master" and
 /// `BaseID` is kept by a copy, so each can be on more than one master of a hostile or a hand-copied file.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,3 +29,6 @@ impl Identity {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/store/bring/identity/tests.rs"]
+mod tests;

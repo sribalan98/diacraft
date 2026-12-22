@@ -1,3 +1,7 @@
+//! One of the fifteen designs.
+
+use super::{Drawing, Frame, Ink, Side};
+
 /// One of the fifteen designs.
 #[derive(Debug)]
 pub struct Design {
@@ -19,6 +23,7 @@ pub struct Design {
     pub(crate) align: u8,
     /// The room beside the words, in units.
     pub(crate) padding: f64,
+    pub(super) draw: fn(&Frame) -> Drawing,
 }
 
 /// A design is the design of its id: the table holds each once.
@@ -27,4 +32,3 @@ impl PartialEq for Design {
         self.id == other.id
     }
 }
-

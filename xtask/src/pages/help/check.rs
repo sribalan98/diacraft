@@ -1,14 +1,13 @@
 //! `cargo xtask help check`: every file of the help tree held to the rules of the format.
 //!
-//! The topics are read by `diacraft_help::parse`, the very code the program reads them with, so a topic that passes is a topic the Help pane can draw. On top of
-//! what one topic says about itself, the check holds the tree together: ids are unique and named by their file, none that was published is lost, every link goes
-//! somewhere that exists, every topic is in a section or unlisted, the three tables name only topics, controls, commands and places that exist, the allowed web
-//! prefixes of the program are the site's, and the words follow the project's rules about names (`cargo xtask brands`).
-//!
-//! What a control or a command is comes from the source code, by text: [`Known::scan`] reads the ribbon's declarations and the command registries, so that this tool
-//! needs none of the window's or the engine's code. Where a set is [`None`] the check does not look at the names of that kind (the window's own coverage test holds
-//! dialogs, panes and the File view's pages to the real ones).
+//! The topics are read by `diacraft_help::parse`, the very code the program reads them with, so a topic that passes is a topic the Help pane can
+//! draw. [`check`] says what holds the tree together. What a control or a command is comes from the source code, by text ([`Known::scan`]), so this
+//! tool needs none of the window's or the engine's code.
 
+mod ids;
+mod known;
+
+pub use known::Known;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::Path;
@@ -16,7 +15,8 @@ use std::path::Path;
 use diacraft_help::tables::{Map, MapTarget, Place, Sections, Tips};
 use diacraft_help::{Problem, Topic, header, host, parse};
 
-use crate::brands;
+use crate::release::brands;
+use ids::Ids;
 
 /// The most bytes of any one file of the help tree that is read: a larger file is reported and not read.
 const MAX_FILE_BYTES: usize = 1024 * 1024;
@@ -47,7 +47,6 @@ pub struct Tree {
     pub unreadable: Vec<String>,
 }
 
-/// What exists in the window and the engine, by name: `None` where the check does not look.
 /// What the site says that the program must agree with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SiteInfo {
@@ -59,27 +58,14 @@ pub struct SiteInfo {
     pub repository: String,
 }
 
-/// The ribbon's declarations, by text.
-const RIBBON: &str = "crates/ui-egui/src/ribbon/spec.rs";
-/// The folder of the engine's commands.
-const ENGINE_COMMANDS: &str = "crates/engine/src/cmd";
-/// The window's panes.
-const PANES: &str = "crates/ui-egui/src/panes.rs";
-/// The pages of the File view.
-const BACKSTAGE: &str = "crates/ui-egui/src/state.rs";
-const FLOOR_GROUPS: usize = 20;
-const FLOOR_TABS: usize = 10;
-const FLOOR_COMMANDS: usize = 150;
-const FLOOR_DIALOGS: usize = 40;
-const FLOOR_PANES: usize = 6;
-const FLOOR_PAGES: usize = 4;
+// ------------------------------------------------------------------------------------------------ what exists, by text
 
 /// `cargo xtask help check`.
 pub fn run(root: &Path) -> Result<(), String> {
     let known = Known::scan(root)?;
     let tree = read_tree(root)?;
     let mut found = check(&tree, &known, &read_site(root)?);
-    found.extend(crate::help::whatsnew::stale(root)?);
+    found.extend(crate::pages::help::whatsnew::stale(root)?);
     if found.is_empty() {
         let rows = |t: &Option<String>| t.as_deref().map_or(0, |t| t.lines().filter(|l| !l.is_empty() && !l.starts_with('#')).count());
         println!(
@@ -177,29 +163,6 @@ pub fn read_site(root: &Path) -> Result<SiteInfo, String> {
     Ok(SiteInfo { domain: field("domain")?, app_url: field("app_url")?, repository: field("repository")? })
 }
 
-// ------------------------------------------------------------------------------------------------ what exists, by text
-
-        let ribbon = read_source(root, RIBBON)?;
-        let mut commands: BTreeSet<String> = ids_after(&read_source(root, WINDOW_COMMANDS)?, "UiCommand {", Some("id:")).into_iter().collect();
-        let engine = root.join(ENGINE_COMMANDS);
-        let mut files: Vec<_> = std::fs::read_dir(&engine)
-            .map_err(|e| format!("help: cannot list {ENGINE_COMMANDS}: {e}"))?
-            .filter_map(Result::ok)
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "rs"))
-            .collect();
-        files.sort();
-        for file in files {
-            let text = std::fs::read_to_string(&file).map_err(|e| format!("help: cannot read {}: {e}", file.display()))?;
-            commands.extend(ids_after(&text, "cmd!(", None));
-        }
-        let controls: BTreeSet<String> = ids_after(&ribbon, "c(", None).into_iter().collect();
-        let groups: BTreeSet<String> = ids_after(&ribbon, "g(", None).into_iter().collect();
-        let tabs: BTreeSet<String> = ids_after(&ribbon, "Tab {", Some("id:")).into_iter().collect();
-                    "help: the scan of the source found only {count} {what} (at least {floor} are expected): a declaration changed its shape, so update the scan in xtask/src/help/check.rs"
-                ));
-            }
-        }
 // ------------------------------------------------------------------------------------------------ the check
 
 /// A problem as a line: `path:line: words (text)`.
@@ -214,7 +177,12 @@ fn stem(path: &str) -> &str {
     name.strip_suffix(".md").unwrap_or(name)
 }
 
-/// One problem per line, each `path:line: what`, for the whole tree; empty when it is right.
+/// One problem per line, each `path:line: what`, for the whole tree; empty when it is right. On top of what one topic says about itself:
+///
+/// - ids are unique and named by their file, and none that was published is lost (a topic that lists it in `aliases` holds it);
+/// - every link goes somewhere that exists, and every topic is in a section or unlisted;
+/// - the three tables name only topics, controls, commands and places that exist;
+/// - the web prefixes the program allows are the site's, and the words follow the rules about names (`cargo xtask brands`).
 pub fn check(tree: &Tree, known: &Known, site: &SiteInfo) -> Vec<String> {
     let mut out: Vec<String> = tree.unreadable.clone();
     let mut topics: Vec<(String, Topic)> = Vec::new();
@@ -246,11 +214,13 @@ pub fn check(tree: &Tree, known: &Known, site: &SiteInfo) -> Vec<String> {
         topics.push((path.clone(), parsed.topic));
     }
     out.extend(missing_files(tree));
-    check_links(&topics, &by_id, known, &mut out);
-    check_published(tree, &by_id, &mut out);
-    check_sections(tree, &topics, &by_id, &mut out);
+    let aliases = check_aliases(tree, &topics, &by_id, &mut out);
+    let ids = Ids { topics: &topics, by_id: &by_id, aliases };
+    check_links(&ids, known, &mut out);
+    check_published(tree, &ids, &mut out);
+    check_sections(tree, &ids, &mut out);
     check_tips(tree, known, &mut out);
-    check_map(tree, &topics, &by_id, known, &mut out);
+    check_map(tree, &ids, known, &mut out);
     check_site(site, &mut out);
     check_names(tree, &mut out);
     out
@@ -269,10 +239,42 @@ fn generated(id: &str) -> bool {
     host::GENERATED_TOPICS.contains(&id)
 }
 
+/// The ids of `published.txt`, each with its line.
+fn published_ids(text: &str) -> impl Iterator<Item = (usize, &str)> {
+    text.lines().enumerate().map(|(n, line)| (n + 1, line.trim())).filter(|(_, id)| !id.is_empty() && !id.starts_with('#'))
+}
+
+/// The `aliases` of every topic held to their rules: an id is one topic's own or one topic's alias, names an id that was published, and the topic that lists it is
+/// published, since its page is what the old address opens. The answer is the aliases that stand, each to the topic that lists it.
+fn check_aliases(tree: &Tree, topics: &[(String, Topic)], by_id: &BTreeMap<String, usize>, out: &mut Vec<String>) -> BTreeMap<String, usize> {
+    let published: BTreeSet<&str> = tree.published.as_deref().map_or_else(BTreeSet::new, |text| published_ids(text).map(|(_, id)| id).collect());
+    let mut aliases: BTreeMap<String, usize> = BTreeMap::new();
+    for (index, (path, topic)) in topics.iter().enumerate() {
+        let header = &topic.header;
+        for alias in &header.aliases {
+            let at = format!("{path}:{}: the alias `{}`", header.lines.aliases, alias.id);
+            if by_id.contains_key(&alias.id) || generated(&alias.id) {
+                out.push(format!("{at} is the id of a topic: an id is one topic's own or one topic's alias"));
+            } else if let Some(&first) = aliases.get(&alias.id) {
+                let other = topics.get(first).map_or("another topic", |(p, _)| p.as_str());
+                out.push(format!("{at} is listed twice: first by {other}"));
+            } else {
+                if !published.contains(alias.id.as_str()) {
+                    out.push(format!("{at} is no id of {}/published.txt: an alias is the id of a topic that was published", host::HELP_TREE));
+                } else if !header.site.publish {
+                    out.push(format!("{at} was published, so `{}` must be published: without its page the old address stops working", header.id));
+                }
+                aliases.insert(alias.id.clone(), index);
+            }
+        }
+    }
+    aliases
+}
+
 /// Every link of every topic goes to something that exists.
-fn check_links(topics: &[(String, Topic)], by_id: &BTreeMap<String, usize>, known: &Known, out: &mut Vec<String>) {
+fn check_links(ids: &Ids<'_>, known: &Known, out: &mut Vec<String>) {
     use diacraft_help::Target;
-    for (path, topic) in topics {
+    for (path, topic) in ids.topics {
         let own = topic.anchors();
         for (line, target) in topic.links() {
             let at = |what: String| format!("{path}:{line}: {what}");
@@ -282,7 +284,7 @@ fn check_links(topics: &[(String, Topic)], by_id: &BTreeMap<String, usize>, know
                         if anchor.is_some() {
                             out.push(at(format!("`{id}` is made by the program and has no fixed anchors")));
                         }
-                    } else if let Some((_, other)) = by_id.get(id).and_then(|&i| topics.get(i)) {
+                    } else if let Some((_, other)) = ids.find(id) {
                         if let Some(anchor) = anchor
                             && !other.anchors().contains(&anchor.as_str())
                         {
@@ -409,26 +411,22 @@ fn escapes(b: u8) -> bool {
     matches!(b, b'*' | b'[' | b']' | b'(' | b')' | b'`' | b'|' | b'\\')
 }
 
-/// An id that was published is still there.
-fn check_published(tree: &Tree, by_id: &BTreeMap<String, usize>, out: &mut Vec<String>) {
+/// An id that was published is still there: a topic's own, or an alias of one.
+fn check_published(tree: &Tree, ids: &Ids<'_>, out: &mut Vec<String>) {
     let Some(text) = &tree.published else { return };
     let path = format!("{}/published.txt", host::HELP_TREE);
     let mut seen = BTreeSet::new();
-    for (n, line) in text.lines().enumerate() {
-        let id = line.trim();
-        if id.is_empty() || id.starts_with('#') {
-            continue;
-        }
+    for (line, id) in published_ids(text) {
         if !seen.insert(id.to_owned()) {
-            out.push(format!("{path}:{}: the id `{id}` is listed twice", n + 1));
-        } else if !by_id.contains_key(id) && !generated(id) {
-            out.push(format!("{path}:{}: the topic `{id}` was published and is gone: a published id never disappears, so restore the topic (it may move to another file)", n + 1));
+            out.push(format!("{path}:{line}: the id `{id}` is listed twice"));
+        } else if ids.find(id).is_none() && !generated(id) {
+            out.push(format!("{path}:{line}: the topic `{id}` was published and is gone: a published id never disappears, so restore the topic (it may move to another file), or list `{id}` in the `aliases:` of the topic it was merged into"));
         }
     }
 }
 
 /// The sections name topics that exist, and every topic is in a section or unlisted.
-fn check_sections(tree: &Tree, topics: &[(String, Topic)], by_id: &BTreeMap<String, usize>, out: &mut Vec<String>) {
+fn check_sections(tree: &Tree, ids: &Ids<'_>, out: &mut Vec<String>) {
     let Some(text) = &tree.sections else { return };
     let path = format!("{}/{}", host::HELP_TREE, host::SECTIONS_FILE);
     let (sections, problems) = Sections::parse(text);
@@ -437,12 +435,17 @@ fn check_sections(tree: &Tree, topics: &[(String, Topic)], by_id: &BTreeMap<Stri
     for section in sections.sections() {
         for (id, line) in section.topics.iter().zip(&section.lines) {
             listed.insert(id.as_str());
-            if !by_id.contains_key(id) && !generated(id) {
-                out.push(format!("{path}:{line}: the section `{}` lists the topic `{id}`, which does not exist", section.title));
+            if !ids.by_id.contains_key(id) && !generated(id) {
+                let why = match ids.find(id) {
+                    // Listed, the home would show the topic under an id it has no more.
+                    Some((_, topic)) => format!("which is now part of `{}`: list that", topic.header.id),
+                    None => "which does not exist".to_owned(),
+                };
+                out.push(format!("{path}:{line}: the section `{}` lists the topic `{id}`, {why}", section.title));
             }
         }
     }
-    for (file, topic) in topics {
+    for (file, topic) in ids.topics {
         if !listed.contains(topic.header.id.as_str()) && !topic.header.unlisted {
             out.push(format!(
                 "{file}: the topic `{}` is in no section of {}: add a row there, or write `unlisted: yes` in its header",
@@ -466,7 +469,7 @@ fn check_tips(tree: &Tree, known: &Known, out: &mut Vec<String>) {
     }
 }
 
-fn check_map(tree: &Tree, topics: &[(String, Topic)], by_id: &BTreeMap<String, usize>, known: &Known, out: &mut Vec<String>) {
+fn check_map(tree: &Tree, ids: &Ids<'_>, known: &Known, out: &mut Vec<String>) {
     let Some(text) = &tree.map else { return };
     let path = format!("{}/{}", host::HELP_TREE, host::MAP_FILE);
     let (map, problems) = Map::parse(text);
@@ -493,7 +496,7 @@ fn check_map(tree: &Tree, topics: &[(String, Topic)], by_id: &BTreeMap<String, u
                 if anchor.is_some() {
                     out.push(format!("{path}:{}: `{id}` is made by the program and has no fixed anchors", row.line));
                 }
-            } else if let Some((_, topic)) = by_id.get(id).and_then(|&i| topics.get(i)) {
+            } else if let Some((_, topic)) = ids.find(id) {
                 if let Some(anchor) = anchor
                     && !topic.anchors().contains(&anchor.as_str())
                 {

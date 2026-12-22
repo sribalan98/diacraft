@@ -1,6 +1,18 @@
+//! What a style's chain gives each property: the nearest style within [`MAX_CHAIN`] steps that sets it.
+
+use crate::read::styling::styles::Found;
+use crate::read::styling::styles::Key;
+use crate::read::styling::styles::Kind;
+use crate::read::styling::styles::MAX_CHAIN;
+use crate::read::styling::styles::P;
+use diacraft_sort::SharedSort as _;
+
 /// What a style's chain gives each property: the nearest style within [`MAX_CHAIN`] steps that sets it. Sorted by key.
 #[derive(Debug, Default)]
 pub(crate) struct Resolved {
+    pub(super) entries: Vec<(Key, Found)>,
+    /// The nearest style that holds tab stops.
+    pub(super) tabs: Option<Found>,
 }
 
 impl Resolved {
@@ -42,4 +54,3 @@ impl Resolved {
         Resolved { entries, tabs }
     }
 }
-

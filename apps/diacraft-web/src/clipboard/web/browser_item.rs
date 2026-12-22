@@ -1,3 +1,18 @@
+//! The first item of the asynchronous clipboard.
+
+use diacraft_clipboard::ClipboardError;
+use wasm_bindgen::{JsCast as _, JsValue};
+use web_sys::Blob;
+
+use crate::clipboard::{self, MARK_SCAN, Source};
+use crate::files::web::{call_async, describe};
+
+use super::blob_bytes;
+
+/// The first item of the asynchronous clipboard.
+pub(super) struct BrowserItem {
+    pub(super) item: JsValue,
+    pub(super) types: Vec<String>,
 }
 
 impl BrowserItem {
@@ -30,4 +45,3 @@ impl Source for BrowserItem {
         clipboard::mark_of(&String::from_utf8_lossy(&bytes))
     }
 }
-

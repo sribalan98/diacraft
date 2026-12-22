@@ -1,25 +1,22 @@
 //! The Text callout, the style a Text item has unless another is named: the value of a field as text, its label beside it, a border and a fill.
 //!
-//! * Our rule: the reference's drawing is not described, and DiaCraft's look is its own. A callout is as wide as its Callout Width says, 1.25 inches where it says 0 (the
-//!   default). Left of Value gives the label the left half, against the value, and the value the right half; Right of Value the other way round; Above Value and Below Value give each a line of
-//!   its own. The value is not drawn where Show Value is No, and the label not where Label Position is Not Shown or the label is empty.
-//! * Border Type Bottom is a thin line under the callout, Outline a rectangle round it; Fill Type Filled fills it white.
-//! * Census step 2a. Where the style is Text callout and Callout Width is 0, the callout is as wide as the shape it stands against
-//!   where both its places are inside the shape (Left, Center or Right across; Bottom, Middle or Top up), and else the larger of that and the least width its page's units give: its member's
-//!   `Width` is a formula over the shape's `Width`, so it follows the shape when it is sized. The parts are drawn as shares of the member, so they are laid out to that width. Read: Left with
-//!   Above Shape (1.25 inches on a shape 1 inch wide, and 30 mm on a metric drawing). Below Shape, Top Edge and Bottom Edge are DiaCraft's rule until read, and so is a shape wider than the
-//!   least width (census step 2b and 2c).
+//! Where the label and the value stand and how wide a callout is are in `docs/commands/data.md`, "Text callout, Progress bar and icon
+//! sets": with Callout Width 0 the shape's width where both its places are inside the shape, else at least `least_width`, by a formula over the
+//! shape's `Width` (read for Left with Above Shape, DiaCraft's own for the other places). The parts are drawn as shares of the member, so
+//! they are laid out to its width.
+//!
+//! Our rule. Border Type Bottom is a thin line under the callout, Outline a rectangle round it; Fill Type Filled fills it white.
 
-use super::board::{Board, label_of, line_of, words};
-use super::build::{Part, UNITS_PER_INCH};
-use super::definition::{Item, ItemType};
-use super::settings;
-use super::{FIELD_PART, Linked, TAG_PART};
+use crate::draw::data_graphic::board::{Board, label_of, line_of, words};
+use crate::draw::data_graphic::build::{Part, UNITS_PER_INCH};
+use crate::draw::data_graphic::definition::{Item, ItemType};
+use crate::draw::data_graphic::settings;
+use crate::draw::data_graphic::{FIELD_PART, Linked, TAG_PART};
 use crate::draw::decor::Ink;
 use crate::stencil::Units;
 
 /// The least width of a callout on a drawing in US units, in inches of paper, where Callout Width says none or 0.
-pub(super) const WIDTH: f64 = 1.25;
+pub(in crate::draw::data_graphic) const WIDTH: f64 = 1.25;
 /// The least width of a callout on a metric drawing, in inches of paper, where Callout Width says none or 0: 30 mm.
 const LEAST_METRIC: f64 = 30.0 / 25.4;
 /// The narrowest and widest a Callout Width makes one.
@@ -32,7 +29,7 @@ const BETWEEN: f64 = 4.0;
 
 /// The least width of a callout whose Callout Width says none or 0, in inches of paper, by the units of the page it stands on: 1.25 inches on a drawing in US units and 30 mm on a
 /// metric one, as a Callout Offset moves by the page's units.
-pub(super) fn least_width(units: Units) -> f64 {
+pub(in crate::draw::data_graphic) fn least_width(units: Units) -> f64 {
     match units {
         Units::Us => WIDTH,
         Units::Metric => LEAST_METRIC,
@@ -40,21 +37,21 @@ pub(super) fn least_width(units: Units) -> f64 {
 }
 
 /// How wide `item` is, in units: what its Callout Width says, 1.25 inches where that is 0.
-pub(super) fn width_of(item: &Item) -> f64 {
+pub(in crate::draw::data_graphic) fn width_of(item: &Item) -> f64 {
     let said = settings::inches(item, "Callout Width", 0.0, (0.0, WIDTHS.1));
     if said > 0.0 { said.max(WIDTHS.0) * UNITS_PER_INCH } else { WIDTH * UNITS_PER_INCH }
 }
 
 /// Whether the width of `item` is the shape's it stands against: a Text callout whose Callout Width says 0. Its member's `Width` is then a formula over the shape's (`place::callout_width`),
 /// and the parts of the callout, which are shares of the member's width, follow it. Every other style, and a callout whose Callout Width says a number, is as wide as [`width_of`] says.
-pub(super) fn follows_shape(item: &Item) -> bool {
+pub(in crate::draw::data_graphic) fn follows_shape(item: &Item) -> bool {
     item.kind == ItemType::Text
         && item.style.eq_ignore_ascii_case("Text callout")
         && settings::inches(item, "Callout Width", 0.0, (0.0, WIDTHS.1)) <= 0.0
 }
 
 /// The callout of `item`: `name` is what its field is called, `tag` the formula and picture its value is shown by, `linked` what it reads.
-pub(super) fn draw(item: &Item, name: &str, tag: (String, Option<String>), linked: Linked) -> Board {
+pub(in crate::draw::data_graphic) fn draw(item: &Item, name: &str, tag: (String, Option<String>), linked: Linked) -> Board {
     let width = width_of(item);
     let label_points = settings::points(item, "Label Font Size", 8.0);
     let value_points = settings::points(item, "Value Font Size", 8.0);
@@ -121,5 +118,5 @@ pub(super) fn draw(item: &Item, name: &str, tag: (String, Option<String>), linke
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../../../kani-tests/crates/engine/src/draw/data_graphic/styles/callout/kani_proofs.rs"]
+mod kani_proofs;

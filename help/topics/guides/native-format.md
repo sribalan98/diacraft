@@ -18,7 +18,9 @@ A new drawing defaults to `.diacraft` the first time you save. Reopen it to edit
 
 ## What the file keeps {#what-it-keeps}
 
-Each file is a ZIP package. It contains XML for the pages, reusable shapes, styles and connections, along with the drawing’s pictures. A shape cell can store a formula, its last calculated value and its unit. The package can also keep details from imported drawings, such as a VSDX relationship or an OpenDocument style name, without embedding the entire source file.
+Each file is a ZIP package. It contains XML for the pages, reusable shapes, styles and connections, along with the drawing’s pictures. A shape cell can store a formula, its last calculated value and its unit.
+
+The package can also keep details from imported drawings, such as a VSDX relationship or an OpenDocument style name, without embedding the entire source file.
 
 ```sh
 $ unzip -Z1 review.diacraft

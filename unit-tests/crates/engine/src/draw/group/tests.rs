@@ -31,8 +31,14 @@ fn document_with_a_group_of(members: u32) -> Document {
 /// The count of work an ungroup of a group of `members` does in the steps that pair a member with the cells written under it.
 fn work_of_ungrouping(members: u32) -> usize {
     let mut doc = document_with_a_group_of(members);
+    crate::tally::draw::reset();
     let taken = ungroup_shapes(&mut doc, 1, &[1]).unwrap();
     assert_eq!(taken.members.len(), usize::try_from(members).unwrap());
+    crate::tally::draw::group_steps()
+}
+
+#[test]
+#[expect(clippy::cast_precision_loss, reason = "the work counts of 1,000 and 4,000 members are exact in f64")]
 fn the_work_of_an_ungroup_grows_with_the_members_and_not_with_their_square() {
     // Each member is handled a fixed number of times (found, paired with its cells, named as changed): four times the members is about four
     // times the work. A search of the written cells for each member would make it sixteen.
@@ -50,6 +56,10 @@ fn the_cells_to_work_out_after_a_hundred_thousand_members_are_listed_in_one_pass
     let doc = document_with_a_group_of(members);
     let shapes: Vec<(u32, ShapeRef)> = (0..members).map(|k| (k + 2, ShapeRef { owner: Owner::Page(1), path: vec![0, k] })).collect();
     let written: Vec<Vec<&'static str>> = (0..members).map(|_| vec!["PinX", "PinY", "Angle"]).collect();
+    crate::tally::draw::reset();
+    let cells = reparent_changes(&doc, &shapes, &written);
+    assert_eq!(crate::tally::draw::group_steps(), 4 * usize::try_from(members).unwrap());
+    assert_eq!(cells.len(), (POSE_CELLS.len() + 3) * usize::try_from(members).unwrap());
 }
 
 #[test]
@@ -90,6 +100,10 @@ fn the_new_paths_of_the_members_cost_a_step_for_each_member_and_a_few_for_each_g
         .map(|place| (u32::try_from(place + 1).unwrap(), ShapeRef { owner: Owner::Page(1), path: vec![u32::try_from(place).unwrap()] }))
         .collect();
     let counts: Vec<usize> = (0..small).map(|_| 1).chain([big]).collect();
+    crate::tally::draw::reset();
+    let paths = member_paths(&rebuilt, &groups, &counts);
+    let work = crate::tally::draw::group_steps();
+    eprintln!("the paths of {} members of {} groups: {work} steps", paths.len(), groups.len());
     assert_eq!(paths.len(), small + big);
     // Where the groups before it put it: the last group's first member is where the group was, the groups before having one member each.
     assert_eq!(paths.get(small).map(|at| at.path.clone()), Some(vec![u32::try_from(small).unwrap()]));
@@ -106,6 +120,9 @@ fn the_new_paths_of_the_members_of_one_group_a_hundred_levels_deep_cost_in_propo
         [(group[..depth - 1].to_vec(), [(0, 50_000)].into_iter().collect())].into_iter().collect();
     let rebuilt = Rebuilt::new(by_list);
     let groups = vec![(1_u32, ShapeRef { owner: Owner::Page(1), path: group })];
+    crate::tally::draw::reset();
+    let paths = member_paths(&rebuilt, &groups, &[50_000]);
+    let work = crate::tally::draw::group_steps();
     assert_eq!(paths.len(), 50_000);
     assert_eq!(paths.last().map(|at| at.path.len()), Some(depth));
     assert_eq!(paths.last().and_then(|at| at.path.last().copied()), Some(49_999));
@@ -116,6 +133,9 @@ fn the_new_paths_of_the_members_of_one_group_a_hundred_levels_deep_cost_in_propo
 fn an_ungroup_past_the_cap_on_members_is_refused_in_words_before_any_is_handled() {
     let mut doc = document_with_a_group_of(u32::try_from(MAX_UNGROUP_MEMBERS).unwrap() + 1);
     let before = doc.clone();
+    crate::tally::draw::reset();
     let problem = ungroup_shapes(&mut doc, 1, &[1]).unwrap_err();
     assert!(!problem.bad_params && problem.message.contains("at most 50000 members") && problem.message.contains("50001"), "{problem:?}");
     assert_eq!(doc, before);
+    assert_eq!(crate::tally::draw::group_steps(), 0, "nothing was handled");
+}

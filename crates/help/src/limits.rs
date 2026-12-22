@@ -1,3 +1,6 @@
+//! The bounds of the help crate: every size a text may reach, the same for every path the text arrives by.
+
+// ---- the caps. Only this file sets them; a later change comes with a counted test that shows why.
 
 /// The most bytes of one topic's file (header and body): past it the checker refuses the topic and the app shows "This topic cannot be shown".
 pub const MAX_TOPIC_BYTES: usize = 256 * 1024;
@@ -47,6 +50,8 @@ pub const MAX_MAP_ROWS: usize = 5_000;
 pub const MAX_DESCRIPTION_CHARS: usize = 400;
 /// The most keywords of a tip.
 pub const MAX_KEYWORDS: usize = 32;
+/// The most `aliases` of one topic: the rest are dropped.
+pub const MAX_ALIASES: usize = 32;
 /// The most bytes of a help catalog's file (a catalog is refused whole past it).
 pub const MAX_CATALOG_BYTES: usize = 2 * 1024 * 1024;
 /// The most rows of a help catalog: the rest are skipped.

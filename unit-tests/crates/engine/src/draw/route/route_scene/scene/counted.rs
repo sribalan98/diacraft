@@ -1,4 +1,4 @@
-//! What a scene costs, by count and never by time: a page of 10,000 shapes and 10,000 connectors (the design's section 3.2 and 3.3). The counts are the scene's own
+//! What a scene costs, by count and never by time: a page of 10,000 shapes and 10,000 connectors. The counts are the scene's own
 //! ([`Reads`]), held beside the ones the readers keep (poses read, rows the model merged), which no code of the scene writes.
 
 use diacraft_doc::{Cell, CellName, Document, Value};
@@ -71,7 +71,7 @@ fn a_second_put_right_reads_no_shape_it_did_not_change() {
     assert_eq!((scene.obstacles().len(), scene.wires().len(), scene.wires().leg_count()), (SHAPES as usize, SHAPES as usize, 2 * SHAPES as usize));
     // A move of one shape.
     diacraft_doc::work::reset();
-    let poses = crate::draw::read::POSES_READ.with(std::cell::Cell::get);
+    let poses = crate::tally::draw::poses_read();
     shift(&mut doc, 4_321, 0.0, 0.25);
     let before = scene.reads();
     let mut work = plenty();
@@ -80,10 +80,7 @@ fn a_second_put_right_reads_no_shape_it_did_not_change() {
     assert_eq!(changed.obstacles.len(), 1);
     assert_eq!(work.spent(), tops + 1, "the work of the walk and the read");
     assert_eq!(diacraft_doc::work::rows_merged(), 0, "no row of any route was merged: the model's own count");
-    assert!(
-        crate::draw::read::POSES_READ.with(std::cell::Cell::get) - poses <= 8,
-        "the poses of one shape's four corners were read, and no other shape's"
-    );
+    assert!(crate::tally::draw::poses_read() - poses <= 8, "the poses of one shape's four corners were read, and no other shape's");
     // The same page again: nothing.
     let before = scene.reads();
     scene.put_right(&doc, 1, &mut plenty());
@@ -207,20 +204,20 @@ fn an_edit_that_moves_every_shape_reads_each_once() {
     assert_eq!(delta(scene.reads(), before).shapes, 1, "and the edit after it reads one shape");
 }
 
-/// A group's members are charged to the work **before** each is read: a put right with one step left for them reads one member, however many the group holds (the walk used to read up to the
-/// shape cap, 10,000 of them, and charge them after), and work that is refused is no cut of the shape cap.
+/// A group's members are charged to the work **before** each is read: a put right with one step left for them reads one member, however many the
+/// group holds (not up to the shape cap, 10,000 of them, with the charge after), and work that is refused is no cut of the shape cap.
 #[test]
 fn a_wide_group_is_not_read_past_the_work_the_put_right_has_left() {
     let members: Vec<_> = (1..=5_000u32).map(|k| placeable(100_000 + k, (f64::from(k % 100), f64::from(k / 100), 0.5, 0.5))).collect();
     let doc = page(vec![super::build::group(1, (0.0, 0.0, 100.0, 60.0), "8", members)], Vec::new());
-    crate::draw::obstacle::MEMBER_REFS.with(|c| c.set(0));
-    let poses = crate::draw::read::POSES_READ.with(std::cell::Cell::get);
+    crate::tally::draw::reset();
+    let poses = crate::tally::draw::poses_read();
     // One pointer walked, the group looked at, and one step for the members.
     let mut work = Work::new(3);
     let mut scene = Scene::new(1);
     let changed = scene.put_right(&doc, 1, &mut work);
-    let refs = crate::draw::obstacle::MEMBER_REFS.with(std::cell::Cell::get);
-    let read = crate::draw::read::POSES_READ.with(std::cell::Cell::get) - poses;
+    let refs = crate::tally::draw::member_refs();
+    let read = crate::tally::draw::poses_read() - poses;
     assert!(changed.incomplete && !scene.is_complete(), "three steps are not a group of 5,000 members");
     assert_eq!(work.spent(), 3, "no more work than it was given");
     assert!(refs <= 3, "{refs} references to members were made with one step left for them");

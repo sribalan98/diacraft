@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use self::copy::{Added, Picked, add_copy};
 use self::target::{Destination, Landing};
-use super::{CommandSpec, always, has_document, optional_text};
+use crate::cmd::{CommandSpec, always, has_document, optional_text, refuse_in_group};
 use crate::error::{Result, bad, failed, shown};
 use crate::file_access::Access;
 use crate::session::DocId;
@@ -25,7 +25,10 @@ use crate::{Session, undo_label};
 /// The most files `stencil.my_shapes` names: a last count says how many more there are.
 const MAX_LISTED_FILES: usize = 256;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+/// The label of the undo step that adds masters to a stencil that is open for editing.
+pub(in crate::cmd::stencils::my_shapes) const STEP: &str = undo_label::ADD_TO_MY_SHAPES;
+
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "stencil.my_shapes",
@@ -41,12 +44,12 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Add to My Shapes",
             ["Home", "Shapes"],
             None,
-            "stencil: text, optional, the id of the stencil the masters are copied from: `document` or left out for the drawing's own masters, a built-in or bundled stencil, an open stencil file, or a stencil open for editing, as shape.drop takes it; \
-             masters: array of the masters to copy, 1 to 256, each the master's id (a whole number or its text) or its name; \
-             to: where they go, `favorites` for the stencil called Favorites, made as Favorites.diacraft-stencil the first time, the name of a file of My Shapes with its type (see stencil.my_shapes), or {new: name} for a new stencil of that name, which gets .diacraft-stencil when the name says no type and is refused when the file is there. \
-             Every master is added as a copy that is never matched with one the stencil holds, and a name the stencil holds gains .1, .2 and so on. \
-             A target that is open for editing keeps the change unsaved, in one undo step named Add to My Shapes. Any other target is read, changed and written at once, and a stencil open from it to read only is listed again. \
-             Nothing is changed when any master cannot be copied",
+            "stencil: text, optional, the id of the stencil the masters are copied from. It is `document` or left out for the drawing's own masters, a built-in or bundled stencil, an open stencil file, \
+             or a stencil open for editing, as shape.drop takes it; masters: array of the masters to copy, 1 to 256. Each is the master's id (a whole number or its text) or its name; to: where they go. \
+             It is `favorites` for the stencil called Favorites, made as Favorites.diacraft-stencil the first time, or the name of a file of My Shapes with its type (see stencil.my_shapes). It may also \
+             be `{new: name}` for a stencil made with that name, which gets .diacraft-stencil when the name says no type and is refused when the file is there. Every master is added as a copy that is \
+             never matched with one the stencil holds, and a name the stencil holds gains .1, .2 and so on. A target that is open for editing keeps the change unsaved, in one undo step named Add to My \
+             Shapes. Any other target is read, changed and written at once, and a stencil open from it to read only is listed again. Nothing is changed when any master cannot be copied",
             has_document,
             add
         ),
@@ -73,7 +76,7 @@ fn list(s: &mut Session, _: &Value) -> Result<Value> {
 }
 
 /// The files of My Shapes the store has, when the folders automation may reach let it be looked at.
-pub(in crate::cmd::my_shapes) fn files_of(s: &Session, cmd: &str) -> Result<Vec<diacraft_prefs::MyShapesFile>> {
+pub(in crate::cmd::stencils::my_shapes) fn files_of(s: &Session, cmd: &str) -> Result<Vec<diacraft_prefs::MyShapesFile>> {
     place::permit(s, None, Access::Read).map_err(|e| failed(cmd, e.to_string()))?;
     s.my_shapes_store().list().map_err(|e| failed(cmd, format!("My Shapes could not be listed: {e}")))
 }
@@ -83,10 +86,13 @@ pub(in crate::cmd::my_shapes) fn files_of(s: &Session, cmd: &str) -> Result<Vec<
 /// Copies the masters into a stencil of My Shapes → `{to, title, created, added: [{id, name, from}], open, unsaved}`.
 fn add(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "master.add_to_my_shapes";
-    let keys = super::masters::master_keys(p, ID)?;
+    let keys = crate::cmd::masters::master_keys(p, ID)?;
     let to = Destination::of(p, ID)?;
-    let picked = pick(s, optional_text(p, "stencil", ID)?, &keys)?;
     let settled = target::settle(s, &to)?;
+    if matches!(settled.landing, Landing::Disk { .. }) {
+        refuse_in_group(s, ID)?;
+    }
+    let picked = pick(s, optional_text(p, "stencil", ID)?, &keys)?;
     let title = settled.name.stem().to_owned();
     let added = match settled.landing {
         Landing::Editing(id) => target::add_to_open(s, &id, &picked, &title)?,
@@ -105,7 +111,7 @@ fn pick(s: &mut Session, from: Option<&str>, keys: &[String]) -> Result<Vec<Pick
         None | Some(stencil::document_stencil::ID) => pick_from_document(s, keys),
         Some(id) if stencil::named_stencil(id).is_some() => pick_built_in(s, id, keys),
         Some(id) => {
-            let opened = super::stencils::stencil_for_use(s, id, ID)?
+            let opened = crate::cmd::stencils::stencil_for_use(s, id, ID)?
                 .ok_or_else(|| bad(ID, format!("no stencil `{}` is open (see stencil.list)", shown(id))))?;
             keys.iter().map(|key| from_listing(&opened, key, ID)).collect()
         }
@@ -114,7 +120,7 @@ fn pick(s: &mut Session, from: Option<&str>, keys: &[String]) -> Result<Vec<Pick
 
 fn pick_from_document(s: &Session, keys: &[String]) -> Result<Vec<Picked>> {
     const ID: &str = "master.add_to_my_shapes";
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let listed = stencil::document_stencil::opened(doc);
     keys.iter().map(|key| from_listing(&listed, key, ID)).collect()
 }
@@ -148,13 +154,11 @@ fn pick_built_in(s: &Session, id: &str, keys: &[String]) -> Result<Vec<Picked>> 
 }
 
 /// Adds the masters to `doc`, one after the other, and says what was added. `title` is what the stencil is called.
-pub(in crate::cmd::my_shapes) fn add_all(doc: &mut Document, picked: &[Picked], title: &str) -> Result<Vec<Added>> {
+pub(in crate::cmd::stencils::my_shapes) fn add_all(doc: &mut Document, picked: &[Picked], title: &str) -> Result<Vec<Added>> {
     const ID: &str = "master.add_to_my_shapes";
     picked.iter().map(|one| add_copy(doc, one, title).map_err(|why| failed(ID, why))).collect()
 }
 
-/// The label of the undo step that adds masters to a stencil that is open for editing.
-pub(in crate::cmd::my_shapes) const STEP: &str = undo_label::ADD_TO_MY_SHAPES;
-
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/cmd/stencils/my_shapes/tests.rs"]
 mod tests;

@@ -1,6 +1,6 @@
 //! The shared editing of a shape's `Control` rows, its control handles.
 //! `shape.controls` lists the handles of one shape and `shape.move_control` is the drag
-//! of one, in one undo step. The fixtures are the Embellishments rows the ornament task made (Silt Chain's Length, Pebble Sill's Depth, Drift Knot's hidden Corner and the
+//! of one, in one undo step. The fixtures are the Embellishments rows (Silt Chain's Length, Pebble Sill's Depth, Drift Knot's hidden Corner and the
 //! four frames' Thickness) and synthetic shapes made with the ShapeSheet commands.
 //!
 //! **Observed and designed are kept apart.** (Silt Chain, the native Greek border construction) and (Pebble Sill, the native Button ornament construction) are
@@ -138,10 +138,11 @@ fn with_control(s: &mut Session, (x, y): (f64, f64), (xcon, ycon): (u32, u32)) -
 // ---- the listing ----------------------------------------------------------------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the seven ornament rows are indexed below seven, exact in f64")]
 fn the_listing_gives_each_ornament_row_its_place_axes_glue_tip_and_visibility() {
     let mut s = drawing();
     metric(&mut s);
-    // (master, row, tip, visible): the table read on the rows made (XCon 2; YCon 1, or 6 for the hidden Corner).
+    // (master, row, tip, visible): the table read on the rows (XCon 2; YCon 1, or 6 for the hidden Corner).
     let rows = [
         ("embellishments.silt-chain", "Length", "Border length", true),
         ("embellishments.pebble-sill", "Depth", "Plinth depth", true),
@@ -275,7 +276,7 @@ fn ch_v7_dragging_silt_chain_length_raises_its_height_in_one_undo_step() {
     assert_eq!(s.document().cloned(), document, "one undo puts the drawing back");
 }
 
-/// The direct edit of the Length cell is another operation: a typed X changes the run and asks no change of height (the ornament task's model, kept apart).
+/// The direct edit of the Length cell is another operation: a typed X changes the run and asks no change of height (the model, kept apart).
 #[test]
 fn a_typed_silt_chain_length_changes_no_height() {
     let mut s = drawing();
@@ -305,7 +306,7 @@ fn ch_v8_a_positive_drag_of_pebble_sill_depth_moves_h1_x_up_from_one_millimetre(
 
 // ---- the designed effects on the fixtures --------------------------------------------------------------------------------------------------
 
-/// The ornament task's handoff: Pebble Sill's Depth set to 0.07 W (0.7 mm) makes the plinth shallower. Here the drag makes the edit (one undo step), the second instance
+/// Pebble Sill's Depth set to 0.07 W (0.7 mm) makes the plinth shallower. Here the drag makes the edit (one undo step), the second instance
 /// is untouched, and one undo puts every geometry row back.
 #[test]
 fn a_drag_of_pebble_sill_depth_reshapes_it_in_one_undo_step_and_undo_puts_it_back() {
@@ -349,7 +350,7 @@ fn the_four_thickness_handles_drag_along_x_and_change_the_frame() {
     }
 }
 
-/// Drift Knot's Corner is hidden (YCon 6): no drag reaches it, in words, and nothing changes. The typed edit of the sheet still turns the knot (the ornament task's test).
+/// Drift Knot's Corner is hidden (YCon 6): no drag reaches it, in words, and nothing changes. The typed edit of the sheet still turns the knot.
 #[test]
 fn the_hidden_drift_knot_corner_is_refused_and_changes_nothing() {
     let mut s = drawing();

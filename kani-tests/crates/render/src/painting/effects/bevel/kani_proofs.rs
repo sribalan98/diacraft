@@ -1,3 +1,15 @@
+//! Kani proof harnesses for a bevel: the type a cell's number is drawn as, the colour of a lit face (`Shading::colour`) and the light on
+//! a face (`Shading::light`: its share, its gloss, and a normal that is no number). Each takes its rig and its material from the real tables,
+//! `diacraft_doc::bevel::rig` and `material`, by a symbolic number.
+//!
+//! **The direction of a key** is a sine and a cosine, which Kani over-approximates by any number from −1 to 1, so the laws of `light` are proved for
+//! a key from any direction, not only the one the rig and the angle give. The power and the root `light` takes are stubbed (below).
+//!
+//! **Not proved here:** `Shading::light` of a face whose normal is a number, for a rig of one key on a material with a specular share (400 s) and for
+//! the rig of two keys, `BevelLightingType` 13 (260 to 270 s, too near the 300 s a harness is given); `diacraft_doc::bevel::profile` (sines and
+//! cosines; the unit tests read every profile); `table_number` and `Light::mean` (one guard each). A normal that is no number is proved for every rig.
+use super::shading::DARK_EDGE;
+use super::*;
 
 /// The `BevelLightingType` numbers of a rig of one key: 1 to 11, 14 and 15, and -1, 0 and 16, which take the stand-in rig (1).
 const ONE_KEY: [i64; 16] = [-1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 15, 16];
@@ -88,6 +100,8 @@ fn a_root_from_0_up(square: f64) -> f64 {
 }
 
 /// A face of the rigs `lightings` and the materials `materials`, turned by any angle (NaN and the infinities too), with a normal whose components are each from −1 to 1
+/// or NaN and any `along`, and the light `light` gives it. The harnesses of `light` are split by the rig's keys (one, two, none) and by whether the material has a
+/// specular share: every rig and material at once takes 400 to 500 s.
 fn lit_face(lightings: &[i64], materials: &[i64]) -> (Shading, Light) {
     let shading = Shading::of(pick(lightings), pick(materials), kani::any());
     let normal = [any_component(), any_component(), any_component()];

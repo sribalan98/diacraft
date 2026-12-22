@@ -1,16 +1,22 @@
-//! **A bevel and a 3-D turn as ODF's extrusion** (the owner's ruling (b); the extrusion and
+//! **A bevel and a 3-D turn as ODF's extrusion** (the extrusion and
 //! `draw:secondary-fill-color` rows): which attributes of a custom shape's `draw:enhanced-geometry` the effect cells make, and the fingerprints DiaCraft's data holds of them. The
 //! light and material numbers are [`diacraft_doc::bevel`]'s, the tables, which the 3-D drawing reads too.
 //!
 //! ODF's extrusion has no bevel and no contour: the profiles, the contour, `KeepTextFlat`, `DistanceFromGround` and `RotationZAngle` are in DiaCraft's data only.
 //!
 //! **Reading it back** is [`cells_of`]'s mapping, judged part by part ([`Part`]) by the fingerprints a save left ([`JUDGED`], and the [`Record`] of an extrusion made
-//! from inherited values). The reader that applies them is `read::extrude`.
+//! from inherited values). The reader that applies them is `read::elements::extrude`.
+mod part;
+mod record;
+mod said;
 
 use diacraft_doc::{Cell, Sheet, Stamp, Value, bevel, stamp_cells};
 
 use crate::ext::fingerprint::{Digest, Fp};
-use crate::read::names::Ns;
+use crate::read::{values, values::names::Ns};
+pub(crate) use part::Part;
+pub(crate) use record::{MOST_RECORD_BYTES, Record};
+pub(crate) use said::Said;
 
 /// **The signs and axes that wait for a measurement** (the effects work's fifth research ask, gestures 4 to 7), in one place: a measured answer changes these and nothing else of the writer.
 pub(crate) mod provisional {
@@ -48,10 +54,13 @@ pub(crate) const SWITCHES: [&str; 3] = ["BevelTopType", "BevelBottomType", "Rota
 
 const ON: [Name; 1] = [(Ns::Draw, "extrusion")];
 const DEPTH: [Name; 1] = [(Ns::Draw, "extrusion-depth")];
+
 const TURN: [Name; 4] =
     [(Ns::Draw, "extrusion-rotation-angle"), (Ns::Dr3d, "projection"), (Ns::Draw, "extrusion-skew"), (Ns::Draw, "extrusion-viewpoint")];
+
 /// `secondary-fill-color` is the attribute of the shape's style; the others are the geometry's.
 const COLOUR: [Name; 2] = [(Ns::Draw, "extrusion-color"), (Ns::Draw, SECONDARY)];
+
 const LIGHT: [Name; 6] = [
     (Ns::Draw, "extrusion-first-light-direction"),
     (Ns::Draw, "extrusion-first-light-level"),
@@ -60,6 +69,7 @@ const LIGHT: [Name; 6] = [
     (Ns::Draw, "extrusion-second-light-level"),
     (Ns::Draw, "extrusion-brightness"),
 ];
+
 const MATERIAL: [Name; 6] = [
     (Ns::Draw, "extrusion-metal"),
     (Ns::Draw, "extrusion-diffusion"),
@@ -102,7 +112,6 @@ const SAYS: [(&[&str], &[Name]); 6] = [
 /// Every part, in the order a record holds their fingerprints.
 pub(crate) const PARTS: [Part; 6] = [Part::On, Part::Depth, Part::Turn, Part::Colour, Part::Light, Part::Material];
 
-    fn at(self) -> usize {
 /// The most a depth is written as, in points, and a viewpoint's distance, in inches: far past any drawing, and short in text.
 const MOST: f64 = 1_000_000.0;
 
@@ -249,7 +258,7 @@ fn canonical(value: &str) -> String {
             out.push('%');
         } else if let Some(n) = plain_number(word) {
             out.push_str(&decimal(n, 3));
-        } else if let Some(length) = crate::read::units::length(word) {
+        } else if let Some(length) = crate::read::values::units::length(word) {
             out.push_str(&decimal((length.inches * 2540.0).round(), 0));
             out.push_str("hmm");
         } else {
@@ -370,17 +379,6 @@ fn read_cell(name: &'static str, value: f64, unit: &str) -> Option<Read> {
     Some((name, if unit.is_empty() { cell } else { cell.with_unit(unit) }))
 }
 
-impl Said<'_> {
-    fn get(&self, ns: Ns, local: &'static str) -> Option<String> {
-        (self.value)((ns, local))
-    }
-
-    fn flag(&self, local: &'static str, otherwise: bool) -> bool {
-        self.get(Ns::Draw, local).as_deref().and_then(crate::read::units::boolean).unwrap_or(otherwise)
-    }
-
-    /// A percentage, as its number.
-    fn share(&self, local: &'static str) -> Option<f64> {
 /// **The cells the markup's attributes of `part` give**, each with its value and unit.
 pub(crate) fn cells_of(part: Part, said: &Said<'_>) -> Vec<Read> {
     let cells = match part {
@@ -398,7 +396,7 @@ pub(crate) fn cells_of(part: Part, said: &Said<'_>) -> Vec<Read> {
 fn depth_cell(said: &Said<'_>) -> Option<Read> {
     let depth = said
         .get(Ns::Draw, "extrusion-depth")
-        .and_then(|t| t.split_ascii_whitespace().next().and_then(crate::read::units::length))
+        .and_then(|t| t.split_ascii_whitespace().next().and_then(crate::read::values::units::length))
         .map_or(odf_default::DEPTH_INCHES, |l| l.inches);
     read_cell("BevelDepthSize", (depth - said.heights).clamp(0.0, MOST / 72.0), "PT")
 }
@@ -429,7 +427,7 @@ fn turn_cells(said: &Said<'_>) -> [Option<Read>; 4] {
 fn perspective_angle(said: &Said<'_>) -> f64 {
     let along = said
         .get(Ns::Draw, "extrusion-viewpoint")
-        .and_then(|t| t.trim().strip_suffix(')')?.split_ascii_whitespace().next_back().and_then(crate::read::units::length))
+        .and_then(|t| t.trim().strip_suffix(')')?.split_ascii_whitespace().next_back().and_then(crate::read::values::units::length))
         .map_or(odf_default::VIEWPOINT_INCHES, |l| l.inches);
     let d = along / provisional::VIEWPOINT[2];
     if d > 0.0 && said.side > 0.0 { 2.0 * (said.side / (2.0 * d)).atan() } else { 0.0 }
@@ -491,7 +489,7 @@ pub(crate) fn viewpoint_moved(was: &Sheet, now: &Sheet) -> bool {
 /// Whether the distance of the viewpoint `held` is another than the one of the shape's perspective now (never for a view that has none).
 pub(crate) fn viewpoint_stale(sheet: &Sheet, held: Option<&str>) -> bool {
     let Some(d) = perspective_distance(sheet) else { return false };
-    let along = held.and_then(|text| text.trim().strip_suffix(')')?.split_ascii_whitespace().next_back().and_then(crate::read::units::length));
+    let along = held.and_then(|text| text.trim().strip_suffix(')')?.split_ascii_whitespace().next_back().and_then(values::units::length));
     along.is_none_or(|z| (z.inches - d * provisional::VIEWPOINT[2]).abs() > 0.001)
 }
 
@@ -510,6 +508,7 @@ fn number(sheet: &Sheet, name: &str) -> f64 {
 }
 
 /// A cell that holds a type: a whole number.
+#[expect(clippy::cast_possible_truncation, reason = "a finite cell's rounded value saturates at i64's range")]
 fn kind(sheet: &Sheet, name: &str) -> i64 {
     // (A cast of a float saturates.)
     number(sheet, name).round() as i64
@@ -575,5 +574,5 @@ fn viewpoint(d: f64, held: Option<&str>) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/odg/src/extrusion/tests.rs"]
+mod tests;

@@ -1,11 +1,12 @@
 //! What the transparency, pattern, gradient, shadow, cap, compound and Quick Style commands write is **saved and opened again in the three formats**
 //! (`.diacraft`, VSDX and `.odg`): from a new drawing (the model writers) and from a drawing read from a file and edited, saved in its own format (the splice). What must
 //! come back is what `shape.formatting` says of each shape, which is what the picture draws; a Quick Style's shapes keep following the theme.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 fn reopened(path: &str) -> Session {
@@ -29,7 +30,7 @@ fn looks(s: &mut Session) -> Vec<Value> {
     let ids = shape_ids(s);
     let mut out = run(s, "shape.formatting", json!({"ids": ids, "page": page}))["shapes"].as_array().cloned().unwrap();
     for look in &mut out {
-        // The text's own face and size are not what this task writes.
+        // The keys of the text are left out: the tests format the shapes and not their text.
         if let Some(map) = look.as_object_mut() {
             for key in [
                 "font",
@@ -55,6 +56,7 @@ fn looks(s: &mut Session) -> Vec<Value> {
 }
 
 /// Four shapes, each formatted one way: a transparent fill and line with a cap, a pattern, a gradient with three stops, and a shadow.
+#[expect(clippy::cast_possible_truncation, reason = "a shape id from the engine is a whole number within u32")]
 fn made() -> Session {
     let mut s = blank_session();
     let ids: Vec<u32> = [2.0, 4.5, 7.0, 9.5]
@@ -159,6 +161,7 @@ fn the_formatting_comes_back_from_a_drawing_read_from_a_file_and_edited_in_its_o
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "a shape id from the engine is a whole number within u32")]
 fn a_quick_style_keeps_following_the_theme_after_a_save_in_each_format() {
     for ext in ["diacraft", "vsdx", "odg"] {
         let mut s = blank_session();

@@ -33,13 +33,47 @@ struct Setup {
     ends: Vec<Leave>,
 }
 
+struct Grid<'a> {
+    xs: &'a [f64],
+    ys: &'a [f64],
+}
+
+#[derive(PartialEq)]
+struct Item(f64, usize);
+
+impl Grid<'_> {
+    fn at(&self, i: usize, j: usize) -> Point {
+        Point::new(self.xs[i], self.ys[j])
+    }
+
+    fn index_of(&self, p: Point) -> (Option<usize>, Option<usize>) {
+        (self.xs.iter().position(|v| *v == p.x), self.ys.iter().position(|v| *v == p.y))
+    }
+
+    fn id(&self, i: usize, j: usize, h: Dir) -> usize {
+        (i * self.ys.len() + j) * 4 + h.index()
+    }
+
+    fn blocked(&self, zones: &[(Rect, bool, bool)], a: Point, b: Point) -> bool {
+        let level = a.y == b.y;
+        zones.iter().any(|(z, pl, pu)| {
             if level {
                 !pl && a.y > z.y0 && a.y < z.y1 && a.x.min(b.x) < z.x1 && a.x.max(b.x) > z.x0
             } else {
                 !pu && a.x > z.x0 && a.x < z.x1 && a.y.min(b.y) < z.y1 && a.y.max(b.y) > z.y0
             }
         })
-    };
+    }
+
+    fn step(&self, i: usize, j: usize, m: Dir) -> Option<(usize, usize)> {
+        match m {
+            Dir::Right => (i + 1 < self.xs.len()).then(|| (i + 1, j)),
+            Dir::Left => i.checked_sub(1).map(|i| (i, j)),
+            Dir::Up => (j + 1 < self.ys.len()).then(|| (i, j + 1)),
+            Dir::Down => j.checked_sub(1).map(|j| (i, j)),
+        }
+    }
+}
 
 impl Eq for Item {}
 
@@ -256,8 +290,6 @@ pub fn cost_of(case: &Case, points: &[Point]) -> f64 {
     cost
 }
 
-#[derive(PartialEq)]
-struct Item(f64, usize);
 fn lines(mut v: Vec<f64>) -> Vec<f64> {
     v.sort_by(f64::total_cmp);
     v.dedup();
@@ -270,6 +302,12 @@ pub fn best(case: &Case, level: Clearance) -> Option<f64> {
     if su.begins.is_empty() || su.ends.is_empty() {
         return None;
     }
+    let (xs, ys) = grid_lines(case, &su);
+    let dist = shortest(case, &su, &xs, &ys);
+    pick_goal(case, &su, &xs, &ys, &dist)
+}
+
+fn grid_lines(case: &Case, su: &Setup) -> (Vec<f64>, Vec<f64>) {
     let s = &case.settings;
     let mut xs = vec![case.request.begin.at.x, case.request.end.at.x];
     let mut ys = vec![case.request.begin.at.y, case.request.end.at.y];
@@ -306,14 +344,13 @@ pub fn best(case: &Case, level: Clearance) -> Option<f64> {
     let m = s.margin;
     xs.extend([key_x.iter().copied().fold(f64::INFINITY, f64::min) - m, key_x.iter().copied().fold(f64::NEG_INFINITY, f64::max) + m]);
     ys.extend([key_y.iter().copied().fold(f64::INFINITY, f64::min) - m, key_y.iter().copied().fold(f64::NEG_INFINITY, f64::max) + m]);
-    let (xs, ys) = (lines(xs), lines(ys));
+    (lines(xs), lines(ys))
+}
+
+fn shortest(case: &Case, su: &Setup, xs: &[f64], ys: &[f64]) -> Vec<f64> {
+    let grid = Grid { xs, ys };
     let (nx, ny) = (xs.len(), ys.len());
-    let at = |i: usize, j: usize| Point::new(xs[i], ys[j]);
-    let index_of = |p: Point| (xs.iter().position(|v| *v == p.x), ys.iter().position(|v| *v == p.y));
-    let id = |i: usize, j: usize, h: Dir| (i * ny + j) * 4 + h.index();
-    let blocked = |a: Point, b: Point| {
-        let level = a.y == b.y;
-        su.zones.iter().any(|(z, pl, pu)| {
+    let s = &case.settings;
     let mut dist = vec![f64::INFINITY; nx * ny * 4];
     let mut heap = BinaryHeap::new();
     let push = |dist: &mut Vec<f64>, heap: &mut BinaryHeap<Item>, node: usize, d: f64| {
@@ -322,28 +359,20 @@ pub fn best(case: &Case, level: Clearance) -> Option<f64> {
             heap.push(Item(d, node));
         }
     };
-    let step = |i: usize, j: usize, m: Dir| -> Option<(usize, usize)> {
-        match m {
-            Dir::Right => (i + 1 < nx).then(|| (i + 1, j)),
-            Dir::Left => i.checked_sub(1).map(|i| (i, j)),
-            Dir::Up => (j + 1 < ny).then(|| (i, j + 1)),
-            Dir::Down => j.checked_sub(1).map(|j| (i, j)),
-        }
-    };
     for b in &su.begins {
-        let (Some(i), Some(j)) = index_of(b.vertex) else { continue };
+        let (Some(i), Some(j)) = grid.index_of(b.vertex) else { continue };
         let g0 = b.stub + wire_cost(case, case.request.begin.at, b.vertex) + lean_cost(case, b.way);
         if b.straight {
             // The first move goes straight out of the end.
-            if let Some((ni, nj)) = step(i, j, b.way) {
-                let (from, to) = (at(i, j), at(ni, nj));
-                if !blocked(from, to) {
+            if let Some((ni, nj)) = grid.step(i, j, b.way) {
+                let (from, to) = (grid.at(i, j), grid.at(ni, nj));
+                if !grid.blocked(&su.zones, from, to) {
                     let d = g0 + (to.x - from.x).abs() + (to.y - from.y).abs() + wire_cost(case, from, to);
-                    push(&mut dist, &mut heap, id(ni, nj, b.way), d);
+                    push(&mut dist, &mut heap, grid.id(ni, nj, b.way), d);
                 }
             }
         } else {
-            push(&mut dist, &mut heap, id(i, j, b.way), g0);
+            push(&mut dist, &mut heap, grid.id(i, j, b.way), g0);
         }
     }
     while let Some(Item(d, node)) = heap.pop() {
@@ -356,19 +385,25 @@ pub fn best(case: &Case, level: Clearance) -> Option<f64> {
             if m == h.opposite() {
                 continue;
             }
-            let Some((ni, nj)) = step(i, j, m) else { continue };
-            let (from, to) = (at(i, j), at(ni, nj));
-            if blocked(from, to) {
+            let Some((ni, nj)) = grid.step(i, j, m) else { continue };
+            let (from, to) = (grid.at(i, j), grid.at(ni, nj));
+            if grid.blocked(&su.zones, from, to) {
                 continue;
             }
             let turn = if m == h { 0.0 } else { s.bend };
             let nd = d + turn + (to.x - from.x).abs() + (to.y - from.y).abs() + wire_cost(case, from, to);
-            push(&mut dist, &mut heap, id(ni, nj, m), nd);
+            push(&mut dist, &mut heap, grid.id(ni, nj, m), nd);
         }
     }
+    dist
+}
+
+fn pick_goal(case: &Case, su: &Setup, xs: &[f64], ys: &[f64], dist: &[f64]) -> Option<f64> {
+    let grid = Grid { xs, ys };
+    let s = &case.settings;
     let mut answer: Option<f64> = None;
     for goal in &su.ends {
-        let (Some(i), Some(j)) = index_of(goal.vertex) else { continue };
+        let (Some(i), Some(j)) = grid.index_of(goal.vertex) else { continue };
         let base = goal.stub + wire_cost(case, goal.vertex, case.request.end.at);
         for a in DIRS {
             let extra = if a == goal.way.opposite() {
@@ -378,7 +413,7 @@ pub fn best(case: &Case, level: Clearance) -> Option<f64> {
             } else {
                 continue;
             };
-            let d = dist[id(i, j, a)];
+            let d = dist[grid.id(i, j, a)];
             if d.is_finite() {
                 let total = d + extra + base;
                 answer = Some(answer.map_or(total, |x| x.min(total)));
@@ -390,6 +425,7 @@ pub fn best(case: &Case, level: Clearance) -> Option<f64> {
 
 /// The cheapest route over the unit lattice from `-margin` to `size + margin`, for scenes of whole numbers with no clearance and no wires: the length plus a bend for each
 /// turn, every lattice point a vertex. `None` when there is none.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the oracle's lattice is 32 cells wide, holding whole-number points")]
 pub fn lattice(case: &Case, size: i32, margin: i32) -> Option<f64> {
     let lo = -margin;
     let w = (size + 2 * margin + 1) as usize;

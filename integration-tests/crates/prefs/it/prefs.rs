@@ -487,6 +487,25 @@ fn hostile_values_are_brought_into_range_and_the_person_is_told() {
 }
 
 #[test]
+fn values_another_program_wrote_are_in_range_once_a_save_has_taken_them_in() {
+    let tmp = TempDir::new();
+    let (mut p, _) = open(tmp.path());
+    p.flush().unwrap();
+    std::fs::write(
+        tmp.config(),
+        "schema_version = 1\n[proofing]\ndictionaries = [{ name = \"Bad\", file = \"../evil.dic\", language = \"all\", default = true }]\n",
+    )
+    .unwrap();
+    p.update(|e| e.proofing.hide_errors = true);
+    p.flush().unwrap();
+    let proofing = &p.get().proofing;
+    assert!(proofing.hide_errors, "the change this program made");
+    for entry in &proofing.dictionaries {
+        assert!(FileName::new(FileKind::Dictionary, &entry.file).is_ok(), "{:?} is no name for a dictionary", entry.file);
+    }
+}
+
+#[test]
 fn a_word_added_by_two_profiles_in_turn_keeps_both_words() {
     let tmp = TempDir::new();
     let (mut a, _) = open(tmp.path());
@@ -503,6 +522,49 @@ fn a_word_added_by_two_profiles_in_turn_keeps_both_words() {
     assert_eq!(String::from_utf8(a.read_file(&custom).unwrap().unwrap()).unwrap(), "beta\ngamma\n");
     assert!(tmp.path().join("proofing").join("dictionaries").join("Custom.dic").is_file());
     assert_eq!(a.list_files(FileKind::Dictionary).unwrap(), vec![custom.clone()]);
+}
+
+#[test]
+fn a_word_list_whose_extension_is_in_capitals_is_read_where_it_is_listed() {
+    let tmp = TempDir::new();
+    let (p, _) = open(tmp.path());
+    let folder = tmp.path().join("proofing").join("dictionaries");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("words.DIC"), "alpha\n").unwrap();
+    let listed = p.list_files(FileKind::Dictionary).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(p.read_file(&listed[0]).unwrap().as_deref(), Some(&b"alpha\n"[..]), "{} is listed", listed[0].file());
+}
+
+#[test]
+fn a_word_added_to_a_list_in_capitals_goes_into_that_file() {
+    let tmp = TempDir::new();
+    let (mut p, _) = open(tmp.path());
+    let folder = tmp.path().join("proofing").join("dictionaries");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("words.DIC"), "alpha\n").unwrap();
+    let listed = p.list_files(FileKind::Dictionary).unwrap();
+    p.add_word(&listed[0], "beta").unwrap();
+    let files: Vec<PathBuf> = std::fs::read_dir(&folder).unwrap().map(|e| e.unwrap().path()).collect();
+    assert_eq!(files.len(), 1, "one file holds the list: {files:?}");
+    assert_eq!(std::fs::read_to_string(&files[0]).unwrap(), "alpha\nbeta\n");
+    p.remove_file(&listed[0]).unwrap();
+    assert!(p.list_files(FileKind::Dictionary).unwrap().is_empty(), "the file the folder holds is removed");
+}
+
+#[test]
+fn other_files_in_the_folder_do_not_hide_a_dictionary() {
+    let tmp = TempDir::new();
+    let (p, _) = open(tmp.path());
+    let folder = tmp.path().join("proofing").join("dictionaries");
+    std::fs::create_dir_all(&folder).unwrap();
+    for n in 0..2_000 {
+        std::fs::write(folder.join(format!("note{n}.txt")), "").unwrap();
+    }
+    for n in 0..20 {
+        std::fs::write(folder.join(format!("words{n:02}.dic")), "alpha\n").unwrap();
+    }
+    assert_eq!(p.list_files(FileKind::Dictionary).unwrap().len(), 20);
 }
 
 #[test]

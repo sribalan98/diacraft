@@ -1,0 +1,26 @@
+media_type	extension
+image/png	png
+image/jpeg	jpg
+image/jpg	jpg
+image/gif	gif
+image/bmp	bmp
+image/tiff	tif
+image/webp	webp
+image/svg+xml	svg
+image/x-emf	emf
+image/emf	emf
+image/x-wmf	wmf
+image/wmf	wmf
+application/pdf	pdf
+application/zip	zip
+application/xml	xml
+text/xml	xml
+application/vnd.example+xml	xml
+IMAGE/PNG	png
+  image/png ; charset=x	png
+application/xmlx	bin
+text/xmlx	bin
+application/vnd.example+xmlx	bin
+application/octet-stream	bin
+	bin
+../../etc/passwd	bin

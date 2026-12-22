@@ -1,27 +1,19 @@
-//! **A theme reaches an instance through its master** (the owner's ruling of 2026-11-27, "Link masters to the theme").
+//! A theme reaches an instance through its master (`docs/commands/themes.md`).
 //!
-//! The VSDX application reads an instance's own `LineStyle`, `FillStyle` and `TextStyle` before its master's cells of that family (observed on the project's
-//! test PC): an instance linked to the `Theme` style itself read the style's `THEMEVAL()` for its line ends, pattern and fill, a solid line with no ends, whatever its master held.
-//! The files it writes link their masters' shapes to the `Theme` style and leave the instances with none (links sit on master shapes, instances usually
-//! carry none; most `Themed` values an instance inherits sit over a master's cell). So a shape that stands for a shape of a master (an instance, or a member of one) follows
-//! the theme by **its master's shape** following the `Theme` style for the family, and keeps no link of its own; a shape with no master links the style itself, as before.
-//!
-//! **One master serves every page.** The style's cells are worked out on the instance, and their scheme cells hold 65534, which reads the instance's own page
-//! So two pages of two themes or variants share the master; a page that selects no theme reads the root style's cells
-//! through the same style, which is what an instance of a master on the root drew. **No master is copied.**
-//!
-//! **What would change a shape the pass does not theme** keeps the master as it is: a shape that reads the family through the master's shape (it has no link of its own for it)
-//! and is not one the pass themes, on a page that selects a theme or under a sheet that selects one of its own (a shape on a locked layer; a shape of
-//! another page that does not follow its page's theme, a paste from a page with none, say). The shapes the pass themes then link the style themselves, as before, so nothing
-//! draws otherwise than it did. A shape that holds a plain 0 as its own colour scheme reads no theme (one made while Apply Theme to New Shapes was off), so the link
-//! changes nothing of it and it keeps no master from following. [`can_follow`] finds those shapes in one walk of the drawing, made only when a master's shape is still to be linked.
+//! An instance's own `LineStyle`, `FillStyle` and `TextStyle` are read before its master's cells of that family, and the files the VSDX application
+//! writes link their masters' shapes to the `Theme` style and leave the instances with none. So a shape that stands for a
+//! shape of a master follows the theme by that master shape following the style for the family, and keeps no link of its own; a shape with no master
+//! links the style itself. **One master serves every page**: the style's cells are worked out on the instance, and its scheme cells hold
+//! 65534, which reads the instance's own page.
+//! A master whose link would change a shape the pass does not theme is left as it is ([`can_follow`]).
 
+mod master_index;
+
+use self::master_index::MasterIndex;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_doc::{
-    CellAddr, Document, FormulaSlot, Links, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Owner, RawAttrs, Shape, ShapeList, ShapeRef, Sheet, SheetRef, Value,
-};
+use diacraft_doc::{CellAddr, Document, FormulaSlot, Links, MAX_SHAPE_DEPTH, Owner, RawAttrs, Shape, ShapeList, ShapeRef, Sheet, SheetRef, Value};
 
 use crate::draw::Problem;
 use crate::draw::worked::{Answer, Worked};
@@ -47,8 +39,6 @@ pub(super) struct MasterShape {
 #[derive(Default)]
 pub(super) struct Masters(HashMap<u32, MasterIndex>);
 
-impl Masters {
-    /// The shape of a master that `shape` stands for, and that shape's links: the master's first top-level shape for an instance, the shape `MasterShape` names for a member of one
 /// What a look at the other shapes of the masters is given: the master's shapes and families a pass would have follow the `Theme` style (`wanted`), the pages whose every shape the
 /// pass planned (`covered`: their shapes that read through a master and are not themed are the pass's `held`, the shapes on locked layers), and the shapes the pass themes on the
 /// other pages (`themed`, by page and place).
@@ -62,6 +52,8 @@ pub(super) struct Census<'a> {
 /// For each family (line, fill, text), whether a master's shape follows the `Theme` style for it: what [`can_follow`] gives and [`link`] writes.
 pub(super) type Families = BTreeMap<MasterShape, [bool; 3]>;
 
+impl Masters {
+    /// The shape of a master that `shape` stands for, and that shape's links: the master's first top-level shape for an instance, the shape `MasterShape` names for a member of one.
     /// `above` is the master of the nearest ancestor that has one. `None` for a shape that stands for none, or names a shape the master does not hold.
     pub(super) fn stands_for(&mut self, doc: &Document, shape: &Shape, above: Option<u32>) -> Option<(MasterShape, Links)> {
         let (m, id) = match (shape.master, shape.master_shape, above) {
@@ -110,12 +102,6 @@ pub(super) fn drop_raw_links(sheet: &mut Sheet) {
     }
 }
 
-struct MasterIndex {
-    /// The first top-level shape that is not deleted: what an instance of the master stands for.
-    first: Option<(Vec<u32>, Links)>,
-    /// Every shape by `ID` (the first of an `ID` met): what a member names by `MasterShape`.
-    by_id: HashMap<u32, (Vec<u32>, Links)>,
-    fn of(doc: &Document, id: u32) -> MasterIndex {
 /// Whether this sheet selects a theme of its own. Zero selects none. On a shape, 65534 follows its page or group. Read a local formula without a saved value at its address.
 /// An error or nonnumeric selector keeps the master as it is. On a page a present but empty scheme cell also protects the master.
 fn selects(sheet: &Sheet, page: bool, worked: &Worked<'_>, at: impl Fn() -> SheetRef) -> bool {
@@ -133,7 +119,8 @@ fn selects(sheet: &Sheet, page: bool, worked: &Worked<'_>, at: impl Fn() -> Shee
     })
 }
 
-/// Whether the shape holds a plain 0 as its own colour scheme: whatever it inherits, `THEMEVAL` finds no theme on it.
+/// Whether the shape holds a plain 0 as its own colour scheme: whatever it inherits, `THEMEVAL` finds no theme on it (one made while Apply Theme to
+/// New Shapes was off), so a master's link changes nothing of it and it keeps no master from following.
 fn reads_no_theme(sheet: &Sheet) -> bool {
     sheet.cell("ColorSchemeIndex").is_some_and(|cell| cell.formula == FormulaSlot::Absent && cell.value.as_ref().and_then(Value::number) == Some(0.0))
 }
@@ -247,7 +234,5 @@ pub(super) fn link(doc: &mut Document, follow: &Families, theme: u32) -> Result<
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/engine/src/theme/masters/tests.rs"]
+mod tests;

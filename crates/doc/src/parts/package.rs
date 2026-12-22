@@ -1,3 +1,24 @@
+//! Format tags, the extension slot, and the package-level data the model holds beside its cells.
+//!
+//! The model is the only record of a drawing that came from a foreign file, so everything that file holds and no field rebuilds has a home here, as
+//! plain data with no parsing and no I/O (`docs/design/native-format.md`, "Where a construct goes"). Each format's data is tagged and never overrides
+//! a cell. The `raw` and `passthrough` fields (and [`crate::TextPart::Raw`]) are VSDX's, ODF's kept markup and held values are the
+//! [`odf`](crate::odf) side of each object's [`Ext`] slot, and what a newer DiaCraft wrote and this build does not know is the `native` side, which
+//! no writer of either format emits. A part is tagged by [`Format`]. The VSDX reader fills [`Format::Vsdx`] parts, [`VsdxHeld`], the `vsdx` side and
+//! the part names; the `.odg` reader fills [`Format::Odf`] parts and the `odf` side; the `.diacraft` reader fills [`Format::Native`] parts and the
+//! `native` side. Each model writer writes its own format's data natively and sends the other's to its carrier.
+
+mod ext;
+mod part;
+mod vsdx_held;
+
+pub use ext::{Ext, ExtData, ExtSide, VsdxRest};
+pub use part::{CustomProp, Format, KEPT_BLOB, Part, PartRole};
+pub use vsdx_held::{ContentTypeRow, DIACRAFT_APPLICATION, VsdxHeld};
+
+use std::sync::Arc;
+
+use crate::sheet::raw::{Passthrough, RawAttrs};
 
 /// The most parts a document holds in [`crate::Document::parts`]: 50,000, the package cap on entries. A project rule (the native format's global
 /// constraints); checked at the door by [`crate::Document::check_limits`].
@@ -28,4 +49,3 @@ pub struct Rel {
     /// `TargetMode="External"`.
     pub external: bool,
 }
-

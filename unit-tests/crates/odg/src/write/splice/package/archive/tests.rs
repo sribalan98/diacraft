@@ -1,3 +1,4 @@
+use super::super::super::package::archive::*;
 
 const TWICE: &str = r#"<a x="1" x="2"/>"#;
 

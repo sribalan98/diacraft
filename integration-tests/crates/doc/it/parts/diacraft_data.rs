@@ -97,7 +97,7 @@ fn the_prefix_of_the_data_element_is_the_one_a_new_child_takes() {
 
 #[test]
 fn data_of_another_version_is_kept_and_not_interpreted_or_changed() {
-    // An unknown `dc:version` must be kept and not interpreted, and a save by an older build must not lose it.
+    // An unknown `dc:version` must be kept and not interpreted, and a save must not lose it.
     let mut doc = Document::new_blank();
     doc.diacraft = Some(data("2", vec![child("dc:snap", &[("alignment_box", "1")])]));
     let before = doc.diacraft.clone();

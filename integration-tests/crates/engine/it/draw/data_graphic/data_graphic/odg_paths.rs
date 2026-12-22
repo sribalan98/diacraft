@@ -1,10 +1,10 @@
 //! Read only the standard outlines and frames from a copy of the saved drawing stripped of its private attributes.
 
 use super::{apply_to, host};
-use crate::conn_points_files::without_extension_attributes;
-use crate::native_common::{Dir, opened};
-use crate::odg_build::content_of;
-use crate::save_check_misses::{all, graphic_styles, parse};
+use crate::draw::connect::conn_points::conn_points_files::without_extension_attributes;
+use crate::io::check::save_check_misses::{all, graphic_styles, parse};
+use crate::support::native_common::{Dir, opened};
+use crate::support::odg_build::content_of;
 use crate::{blank_session, run};
 use diacraft_engine::Session;
 use serde_json::json;

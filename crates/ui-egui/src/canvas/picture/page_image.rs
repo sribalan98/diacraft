@@ -1,5 +1,12 @@
+//! A picture of a page, drawn and uploaded.
+
+use egui::{Rect, TextureHandle, pos2};
+
+use super::Coverage;
+
 /// A picture of a page, drawn and uploaded.
 pub struct PageImage {
+    pub(super) texture: TextureHandle,
     pub page: u32,
     pub revision: u64,
     pub generation: u64,
@@ -31,4 +38,3 @@ impl PageImage {
         Rect::from_min_max(at(self.covers.x0, self.covers.y1), at(self.covers.x1, self.covers.y0))
     }
 }
-

@@ -6,23 +6,23 @@ use diacraft_sheetxml::model::vocab::{AttrDef, ELEMENTS, Kind};
 use diacraft_sheetxml::model::{BlobId, BlobSource, Budget, CodecError, URN, decode, part_lists};
 use std::sync::Arc;
 
-use super::model_util::native_limits;
+use crate::model::model_util::native_limits;
 
 const HUGE: u64 = 1 << 40;
 
 /// The one blob the tests name: a byte `x`, number 0.
-pub(super) struct OneBlob;
-
+pub(crate) struct OneBlob;
 
 /// Which part an element is tested in.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Root {
+pub(crate) enum Root {
     Document,
     Page,
     Master,
 }
 
-pub(super) fn dx(s: &str) -> String {
+/// The trees of a document and the parts it names: what a decode is given.
+pub(crate) struct Prepared {
     pub document: El,
     pub pages: Vec<El>,
     pub masters: Vec<El>,
@@ -33,10 +33,12 @@ impl BlobSource for OneBlob {
         (id.0 == 0).then(|| Arc::from(&b"x"[..]))
     }
 }
+
+pub(crate) fn dx(s: &str) -> String {
     s.replace("xmlns:QD=", "xmlns:diacraft=").replace("QD:", "diacraft:")
 }
 
-pub(super) fn parse(xml: &str) -> El {
+pub(crate) fn parse(xml: &str) -> El {
     parse_with(xml.as_bytes(), &native_limits()).unwrap_or_else(|e| panic!("{e}: {xml}"))
 }
 
@@ -48,27 +50,46 @@ fn blob_record() -> String {
     )
 }
 
-/// The text of the element `name` with `attrs`, in the part where it stands, and the part: the document part when it is the document's, else a page or a master.
-pub(super) fn context(name: &str, attrs: &str) -> Option<(Root, String)> {
+fn doc(inner: &str) -> (Root, String) {
     let blob_record = blob_record();
-    let doc = |inner: &str| (Root::Document, format!("<QD:document xmlns:QD=\"{URN}\">{blob_record}{inner}</QD:document>"));
-    let page = |inner: &str| (Root::Page, format!("<QD:page xmlns:QD=\"{URN}\">{inner}</QD:page>"));
-    let shape = |inner: &str| page(&format!("<QD:shape id=\"1\">{inner}</QD:shape>"));
-    let text = |inner: &str| shape(&format!("<QD:text>{inner}</QD:text>"));
-    let in_sheet = |inner: &str| page(&format!("<QD:sheet>{inner}</QD:sheet>"));
-    let in_text_style = |inner: &str| {
+    (Root::Document, format!("<QD:document xmlns:QD=\"{URN}\">{blob_record}{inner}</QD:document>"))
+}
+
+fn page(inner: &str) -> (Root, String) {
+    (Root::Page, format!("<QD:page xmlns:QD=\"{URN}\">{inner}</QD:page>"))
+}
+
+fn shape(inner: &str) -> (Root, String) {
+    page(&format!("<QD:shape id=\"1\">{inner}</QD:shape>"))
+}
+
+fn text(inner: &str) -> (Root, String) {
+    shape(&format!("<QD:text>{inner}</QD:text>"))
+}
+
+fn in_sheet(inner: &str) -> (Root, String) {
+    page(&format!("<QD:sheet>{inner}</QD:sheet>"))
+}
+
+fn in_text_style(inner: &str) -> (Root, String) {
     shape(&format!("<QD:text><QD:ext><QD:odf><QD:paragraph><QD:text-style>{inner}</QD:text-style></QD:paragraph></QD:odf></QD:ext></QD:text>"))
-    };
-    let in_odf = |inner: &str| doc(&format!("<QD:ext><QD:odf>{inner}</QD:odf></QD:ext>"));
-    let el_child = "<QD:el name=\"x\"/>";
+}
+
+fn in_odf(inner: &str) -> (Root, String) {
+    doc(&format!("<QD:ext><QD:odf>{inner}</QD:odf></QD:ext>"))
+}
+
 // A data set of one column called `x`, with `inner` in it.
-    let data_set = |inner: &str| {
+fn data_set(inner: &str) -> (Root, String) {
     doc(&format!(
         "<QD:data-recordsets><QD:data-set id=\"1\"><QD:data-columns><QD:data-column name=\"x\" field=\"x\" label=\"x\"/></QD:data-columns>{inner}</QD:data-set></QD:data-recordsets>"
     ))
-    };
+}
+
+fn document_context(name: &str, attrs: &str) -> Option<(Root, String)> {
+    let el_child = "<QD:el name=\"x\"/>";
     let out = match name {
-        "document" => (Root::Document, format!("<QD:document xmlns:QD=\"{URN}\" {attrs}>{blob_record}</QD:document>")),
+        "document" => (Root::Document, format!("<QD:document xmlns:QD=\"{URN}\" {attrs}>{}</QD:document>", blob_record())),
         "page-ref" => doc(&format!("<QD:page-ref {attrs}/>")),
         "master-ref" => doc(&format!("<QD:master-ref {attrs}/>")),
         "blob" => (Root::Document, format!("<QD:document xmlns:QD=\"{URN}\"><QD:blob {attrs}/></QD:document>")),
@@ -117,6 +138,13 @@ pub(super) fn context(name: &str, attrs: &str) -> Option<(Root, String)> {
         "definition" => in_odf(&format!("<QD:definition {attrs}>{el_child}</QD:definition>")),
         "kept-style" => in_odf(&format!("<QD:kept-style {attrs}>{el_child}</QD:kept-style>")),
         "layer" => in_odf(&format!("<QD:layer {attrs}>{el_child}</QD:layer>")),
+        _ => return None,
+    };
+    Some(out)
+}
+
+fn page_context(name: &str, attrs: &str) -> Option<(Root, String)> {
+    let out = match name {
         "odf-raw" => text(&format!("<QD:odf-raw {attrs}><QD:txt>YQ==</QD:txt></QD:odf-raw>")),
         "page" => (Root::Page, format!("<QD:page xmlns:QD=\"{URN}\" {attrs}/>")),
         "master" => (Root::Master, format!("<QD:master xmlns:QD=\"{URN}\" {attrs}/>")),
@@ -150,11 +178,17 @@ pub(super) fn context(name: &str, attrs: &str) -> Option<(Root, String)> {
         "held-style" => in_text_style(&format!("<QD:held-style {attrs}/>")),
         _ => return None,
     };
-    Some((out.0, dx(&out.1)))
+    Some(out)
+}
+
+/// The text of the element `name` with `attrs`, in the part where it stands, and the part: the document part when it is the document's, else a page or a master.
+pub(crate) fn context(name: &str, attrs: &str) -> Option<(Root, String)> {
+    let (root, text) = document_context(name, attrs).or_else(|| page_context(name, attrs))?;
+    Some((root, dx(&text)))
 }
 
 /// What a test gives an attribute that it has to give one.
-pub(super) fn sample(element: &str, a: &AttrDef) -> String {
+pub(crate) fn sample(element: &str, a: &AttrDef) -> String {
     match (element, a.name) {
         ("part", "format") | ("custom", "format") => "vsdx",
         ("part", "role") => "thumbnail",
@@ -185,15 +219,13 @@ pub(super) fn sample(element: &str, a: &AttrDef) -> String {
 }
 
 /// What the attributes of an element are, as text: the ones given, each with its sample.
-pub(super) fn attrs_text(element: &str, names: &[&AttrDef]) -> String {
+pub(crate) fn attrs_text(element: &str, names: &[&AttrDef]) -> String {
     names.iter().map(|a| format!("{}=\"{}\"", a.name, sample(element, a))).collect::<Vec<_>>().join(" ")
 }
 
-/// The trees of a document and the parts it names: what a decode is given.
-pub(super) struct Prepared {
 /// Parses the part `text` and the document it belongs to (the document itself when it is one), and an empty page or master of the ID the list gives for every
 /// other part the list names.
-pub(super) fn prepare(root: Root, text: &str) -> Result<Prepared, CodecError> {
+pub(crate) fn prepare(root: Root, text: &str) -> Result<Prepared, CodecError> {
     let blob_record = blob_record();
     let document_text = match root {
         Root::Document => text.to_owned(),
@@ -214,7 +246,7 @@ pub(super) fn prepare(root: Root, text: &str) -> Result<Prepared, CodecError> {
 }
 
 /// Decodes what [`prepare`] made, within `budget`.
-pub(super) fn run(prepared: &Prepared, budget: &mut Budget) -> Result<(), CodecError> {
+pub(crate) fn run(prepared: &Prepared, budget: &mut Budget) -> Result<(), CodecError> {
     let (p, m): (Vec<&El>, Vec<&El>) = (prepared.pages.iter().collect(), prepared.masters.iter().collect());
     decode(&prepared.document, &p, &m, &OneBlob, budget, &mut Vec::new()).map(|_| ())
 }

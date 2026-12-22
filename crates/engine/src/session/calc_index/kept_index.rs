@@ -1,5 +1,11 @@
+//! The index a session keeps: shared with the thread that is editing for the time of an edit.
+
+use diacraft_calc::ReaderIndex;
+use std::sync::{Arc, Mutex, PoisonError};
+
 /// The index a session keeps: shared with the thread that is editing for the time of an edit.
 #[derive(Debug, Default)]
+pub(crate) struct KeptIndex(pub(super) Arc<Mutex<ReaderIndex>>);
 
 impl KeptIndex {
     /// What the index is charged, as accounted: what the session counts of it ([`ReaderIndex::held_bytes`]).
@@ -12,4 +18,3 @@ impl KeptIndex {
         self.0.lock().unwrap_or_else(PoisonError::into_inner).clear();
     }
 }
-

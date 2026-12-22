@@ -4,13 +4,13 @@
 //! nothing written. Every drawing is made by code.
 
 use diacraft_doc::PartRole;
-use diacraft_engine::file::with_drawio_caps;
+use diacraft_engine::file::seams::with_drawio_caps;
 use diacraft_engine::{EngineError, Session};
 use diacraft_mxfile::write_file::FileLimits;
 use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder, shape};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, pinned};
+use crate::support::native_common::{Dir, pinned};
 use crate::{Snapshot, check_session, run, snapshot};
 
 /// The relationship type that names a VBA project.
@@ -212,7 +212,7 @@ fn a_drawing_that_stands_on_a_drawio_file_is_saved_as_the_other_types_from_the_m
 #[test]
 fn save_of_another_formats_file_called_drawio_is_refused_with_the_way_out() {
     let dir = Dir::new();
-    let path = dir.write("plan.drawio", &crate::native_common::vsdx_drawing());
+    let path = dir.write("plan.drawio", &crate::support::native_common::vsdx_drawing());
     let mut s = Session::isolated();
     run(&mut s, "file.open", json!({ "path": path, "edit_template": true }));
     let before = std::fs::read(&path).expect("the file");

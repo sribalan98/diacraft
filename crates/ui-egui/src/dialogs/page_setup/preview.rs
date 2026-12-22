@@ -1,31 +1,25 @@
-//! The Preview of the Page Setup dialog: on the Print Setup, Page Size and Drawing
-//! Scale tabs, a thumbnail of the printer paper with the drawing page on it, to scale, and three read-only lines under it, **Printer paper**,
-//! **Drawing page** and **Print zoom**.
+//! The Preview of the Page Setup dialog: on the Print Setup, Page Size and Drawing Scale tabs, a
+//! thumbnail of the printer paper with the drawing page on it, to scale, and the read-only lines Printer paper, Drawing page and Print zoom.
 //!
-//! **Everything is read from the draft.** [`Outcome::of`] takes the commands OK would send for the page's setup (`Dialog::setup_commands`) and works out what they make of
-//! the page by the rules the engine's page commands follow (`draw/page_setup.rs`; and Fit to Drawing's plan, `draw/fit_drawing.rs`),
-//! so the Preview shows what OK will do before it is pressed. **The sheets and the print zoom are printing's**: [`plan`] lays the
-//! page on its sheets as `diacraft_render::print::plan_page` does (the printable part of a sheet inside its margins, the zoom or the fit to
-//! sheets, the centring), from the page's print cells as `PrintSetup` reads them. The dialog writes none of those cells (no command does yet), so
-//! they are the page's own.
-//!
-//! Choices no specification settles (ours): the lines are written `Letter: 11 in x 8.5 in, Landscape`, `11 in x 8.5 in, Landscape` and `None`,
-//! `75% of normal size` or `Fit to 2 sheets across by 1 down`; a page that takes several sheets is drawn on their printable parts laid edge to
-//! edge, with the margins round the outside, the lines between the sheets in the page-break colour; a draft OK would refuse (a typed number that
-//! is no number) shows the page as it is.
+//! Everything is read from the draft: [`Outcome::of`] takes the commands OK would send (`Dialog::setup_commands`) and works out what they make
+//! of the page by the engine's rules (and Fit to Drawing's plan).
+//! The sheets and the print zoom are printing's: [`plan`] cuts the page into sheets by printing's rule from the
+//! page's print cells, which the dialog does not write. Ours: the lines' words (`Letter: 11 in x 8.5 in, Landscape`, `75% of normal size`,
+//! `Fit to 2 sheets across by 1 down`); a page of several sheets is drawn on the span they cover, the margins round the outside and the lines
+//! where a sheet begins in the page-break colour; a draft OK would refuse shows the page as it is.
 
 use diacraft_engine::draw::paper::{DEFAULT_PAPER, Orientation, paper, scale_preset, size_preset};
 use diacraft_engine::draw::{MIN_PAGE_INCHES, length_unit};
 use diacraft_engine::lengths::page_unit;
-use diacraft_render::print::{MAX_SHEETS_PER_PAGE, MIN_PRINTABLE_INCHES, PrintSetup};
+use diacraft_render::print::{Cut, MAX_SHEETS_PER_PAGE, MIN_PRINTABLE_INCHES, PrintSetup};
 use diacraft_units::{Measure, Unit};
 use egui::text::LayoutJob;
 use egui::{CornerRadius, Painter, Rect, Stroke, StrokeKind, TextFormat, Ui, vec2};
 use serde_json::{Value, json};
 
 use super::{Dialog, draft_units, heading};
-use crate::measure::{length_text, number_text};
-use crate::theme::{self, Tokens, size};
+use crate::panes::measure::{length_text, number_text};
+use crate::window::theme::{self, Tokens, size};
 
 /// How wide the Preview's column is, the gap before it, and the least width a tab needs for the Preview to sit at the right of its controls
 /// (narrower, it goes under them).
@@ -40,10 +34,7 @@ const THUMB_PAD: f32 = 8.0;
 /// The most lines between sheets the thumbnail draws each way: a page of 1,024 sheets is a grey wash at this size.
 const MAX_SHEET_LINES: u32 = 64;
 
-/// How far past a whole number of sheets a page may reach and still take that many: printing's own slack (`diacraft_render::print`).
-const TILE_SLACK: f64 = 1.0e-6;
-
-/// Two lengths closer than this, in inches, are the same (the engine's `SAME` in `draw/page_setup.rs`).
+/// Two lengths closer than this, in inches, are the same (the engine's `SAME` in `crates/engine/src/draw/page/page_setup.rs`).
 const SAME: f64 = 1.0e-9;
 
 /// What OK would make of the page: its size on paper and its printer paper.
@@ -60,23 +51,15 @@ pub(super) struct Outcome {
     pub(super) paper_way: Orientation,
 }
 
+/// How a page lies on its sheets: the scale it prints at, the sheets across and down, the way they are cut, and where the page's top left
+/// corner is on the span the sheets cover together (in inches).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Plan {
     pub(super) scale: f64,
     pub(super) across: u32,
     pub(super) down: u32,
-    pub(super) printable: (f64, f64),
+    pub(super) cut: Cut,
     pub(super) at: (f64, f64),
-}
-
-/// How many printable lengths of `printable` a printed length `length` takes, never fewer than 1 (printing's `tiles`).
-fn tiles(length: f64, printable: f64) -> u64 {
-    let n = length / printable;
-    if !n.is_finite() {
-        return u64::MAX;
-    }
-    // `n` is finite; the cast saturates.
-    ((n - TILE_SLACK).ceil().max(1.0)) as u64
 }
 
 impl Outcome {
@@ -147,8 +130,6 @@ impl Outcome {
     }
 }
 
-/// How a page lies on its sheets: the scale it prints at, the sheets across and down, the printable part of one sheet, and where the page's top
-/// left corner is in the printable parts laid edge to edge (all in inches).
 /// The drawing units to a paper inch a `page.scale`'s parameters give, if they give a scale: a listed scale's, or the custom lengths' with their units.
 fn scale_ratio(params: &Value) -> Option<f64> {
     let (paper, drawing) = match params["preset"].as_str() {
@@ -203,29 +184,25 @@ fn code(v: &Value) -> Option<u32> {
 /// Lays a page of `page` inches on sheets of `sheet` inches as printing does (`diacraft_render::print::plan_page`), with the page's print cells
 /// `print`. `None` where printing refuses: margins that leave no room, a page that has no size, or more sheets than a page may take.
 pub(super) fn plan(page: (f64, f64), sheet: (f64, f64), print: &PrintSetup) -> Option<Plan> {
-    let printable = (sheet.0 - print.left - print.right, sheet.1 - print.top - print.bottom);
-    if !(printable.0 >= MIN_PRINTABLE_INCHES && printable.1 >= MIN_PRINTABLE_INCHES) {
+    let cut = Cut::new(sheet, print);
+    if !(cut.across.step() >= MIN_PRINTABLE_INCHES && cut.down.step() >= MIN_PRINTABLE_INCHES) {
         return None;
     }
-    let scale = if print.fit {
-        (f64::from(print.pages_x) * printable.0 / page.0).min(f64::from(print.pages_y) * printable.1 / page.1)
-    } else {
-        print.scale_x
-    };
+    let scale = cut.scale(page, print);
     let printed = (page.0 * scale, page.1 * scale);
     if !(scale.is_finite() && scale > 0.0 && printed.0.is_finite() && printed.1.is_finite()) {
         return None;
     }
-    let (across, down) = (tiles(printed.0, printable.0), tiles(printed.1, printable.1));
+    let (across, down) = cut.sheets(page, scale);
     if across.saturating_mul(down) > MAX_SHEETS_PER_PAGE {
         return None;
     }
     let (across, down) = (u32::try_from(across).ok()?, u32::try_from(down).ok()?);
     let at = (
-        if print.centre_x { (f64::from(across) * printable.0 - printed.0) / 2.0 } else { 0.0 },
-        if print.centre_y { (f64::from(down) * printable.1 - printed.1) / 2.0 } else { 0.0 },
+        if print.centre_x { (cut.across.covered(across) - printed.0) / 2.0 } else { 0.0 },
+        if print.centre_y { (cut.down.covered(down) - printed.1) / 2.0 } else { 0.0 },
     );
-    Some(Plan { scale, across, down, printable, at })
+    Some(Plan { scale, across, down, cut, at })
 }
 
 /// The Print zoom line: "None" at 100%, else the zoom, or the sheets the page is fitted to (`OnPage`), as printing reads the cells.
@@ -344,19 +321,15 @@ fn show(ui: &mut Ui, t: &Tokens, dialog: &Dialog, seen: &mut Vec<(String, Rect, 
     }
 }
 
-/// Paints the thumbnail in `rect`: the paper (the sheets the page takes, their printable parts edge to edge and the margins round them), and the
-/// page at the size it prints, where it lands; all fitted and centred in the tokens' colours.
+/// Paints the thumbnail in `rect`: the paper (the span the page's sheets cover together, the margins round it), and the page at the size it
+/// prints, where it lands; all fitted and centred in the tokens' colours.
 fn paint(painter: &Painter, rect: Rect, t: &Tokens, outcome: &Outcome, plan: Option<&Plan>, print: Option<&PrintSetup>) {
     painter.rect(rect, CornerRadius::same(3), t.canvas_fill, Stroke::new(1.0, t.input_border), StrokeKind::Inside);
     let inside = rect.shrink(THUMB_PAD);
     let (left, right, top, bottom) = print.map_or((0.0, 0.0, 0.0, 0.0), |p| (p.left, p.right, p.top, p.bottom));
     // The paper in inches, where the page's top left lands on it, and the page as it prints.
     let (paper, at, printed) = match plan {
-        Some(p) => (
-            (f64::from(p.across) * p.printable.0 + left + right, f64::from(p.down) * p.printable.1 + top + bottom),
-            (left + p.at.0, top + p.at.1),
-            (outcome.page.0 * p.scale, outcome.page.1 * p.scale),
-        ),
+        Some(p) => ((p.cut.across.covered(p.across), p.cut.down.covered(p.down)), p.at, (outcome.page.0 * p.scale, outcome.page.1 * p.scale)),
         None => (outcome.sheet, (0.0, 0.0), outcome.page),
     };
     let span = (paper.0.max(at.0 + printed.0), paper.1.max(at.1 + printed.1));
@@ -369,15 +342,15 @@ fn paint(painter: &Painter, rect: Rect, t: &Tokens, outcome: &Outcome, plan: Opt
     let paper_rect = Rect::from_min_max(to(0.0, 0.0), to(paper.0, paper.1));
     painter.rect(paper_rect, CornerRadius::ZERO, t.page_fill, Stroke::new(1.0, t.page_border), StrokeKind::Inside);
     if let Some(p) = plan {
-        // The printable parts, and the lines where one sheet ends and the next begins.
+        // The margins, and the lines where the next sheet begins.
         let printable = Rect::from_min_max(to(left, top), to(paper.0 - right, paper.1 - bottom));
         painter.rect_stroke(printable, CornerRadius::ZERO, Stroke::new(1.0, t.page_break), StrokeKind::Inside);
         for i in 1..p.across.min(MAX_SHEET_LINES) {
-            let x = left + f64::from(i) * p.printable.0;
+            let x = f64::from(i) * p.cut.across.step();
             painter.line_segment([to(x, 0.0), to(x, paper.1)], Stroke::new(1.0, t.page_break));
         }
         for j in 1..p.down.min(MAX_SHEET_LINES) {
-            let y = top + f64::from(j) * p.printable.1;
+            let y = f64::from(j) * p.cut.down.step();
             painter.line_segment([to(0.0, y), to(paper.0, y)], Stroke::new(1.0, t.page_break));
         }
     }
@@ -388,12 +361,5 @@ fn paint(painter: &Painter, rect: Rect, t: &Tokens, outcome: &Outcome, plan: Opt
 }
 
 #[cfg(test)]
-mod tests {
-        // Letter on Letter with the root's quarter-inch margins: the page is larger than the printable part, so it takes four sheets.
-        let p = plan((11.0, 8.5), (11.0, 8.5), &setup(1.0, false, (1, 1), false, 0.25)).unwrap();
-        assert_eq!((p.across, p.down), (2, 2));
-        // Fit to one sheet: the page shrinks to the printable part, keeping its proportions, and takes one sheet.
-        assert!((p.scale - (8.0 / 17.0_f64).min(10.5 / 22.0)).abs() < 1e-12, "{p:?}");
-        assert!(p.at.0 >= 0.0 && p.at.1 >= 0.0, "centred inside: {p:?}");
-        // Half size: a page twice the printable part takes one sheet.
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/dialogs/page_setup/preview/tests.rs"]
+mod tests;

@@ -1,7 +1,6 @@
-//! Where the words of the UML masters stand, and the stick man (the owner's rulings (a) and (a) of 2026-12-09): an actor's name is one line under the
+//! Where the words of the UML masters stand, and the stick man: an actor's name is one line under the
 //! figure, a heading, a name compartment, a tab and a tag hold the words their spec rows name, and the stick figure is a round head over a torso, arms and legs that meet. Every test reads a real
 //! drop through the commands a person uses.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef, TextPart};
 use serde_json::{Value, json};
@@ -15,6 +14,7 @@ const LEFT: &str = "TxtPinX-TxtLocPinX";
 const BOTTOM: &str = "TxtPinY-TxtLocPinY";
 const RIGHT: &str = "TxtPinX-TxtLocPinX+TxtWidth";
 const TOP: &str = "TxtPinY-TxtLocPinY+TxtHeight";
+
 // ---- the stick man ----------------------------------------------------------------------------------------------------------------------
 
 /// What the shape's `Geometry` sections draw: the circles (centre, x radius, y radius) and the open strokes, each as its points. A closed outline (the unseen box of a figure) is left out, and so is
@@ -206,7 +206,6 @@ fn an_actor_lifelines_figure_stands_on_the_box_where_its_name_is_not() {
     run(&mut s, "shape.set_text", json!({"id": id, "text": "Customer"}));
     assert!(holds(&mut s, id, "TEXTHEIGHT(TheText,TxtWidth)<=TxtHeight+0.001"), "the name is one line in its block");
 }
-
 
 #[test]
 fn the_words_of_a_heading_a_name_compartment_a_tab_and_a_front_face_stand_in_that_part_of_the_figure() {

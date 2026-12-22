@@ -142,12 +142,12 @@ template calendar
 # A month of its own, so that the picture is the same whatever today is.
 drop month calendar.month 4.5 4.0
 run calendar.configure {"id": "@month", "month": 3, "year": 2027}
-# Days of the month, which the page shows from 11 to 21.4 inches across once the month is built: a column is 1.5 inches, a row 1.3.
-drop pin calendar.pushpin 13.25 6.3
-drop meet calendar.meeting 16.25 5.0
-drop air calendar.travel-air 11.75 3.7
-drop work calendar.appointment 14.75 2.4
-drop cake calendar.birthday 19.25 2.4
+# Days of the month, which the page shows from 10.5 to 20.9 inches across once the month is built: a column is 1.5 inches, a row 1.3.
+drop pin calendar.pushpin 12.75 6.3
+drop meet calendar.meeting 15.75 5.0
+drop air calendar.travel-air 11.25 3.7
+drop work calendar.appointment 14.25 2.4
+drop cake calendar.birthday 18.75 2.4
 
 template gantt_chart
 # The frame builds five tasks on the drawing's day (the generator's pinned day); their bars are shapes 104 to 120 of the chart.
@@ -645,17 +645,17 @@ drop i4 legend.priority-1 7.6 2.9
 
 template business_frameworks
 drop forces business-frameworks.porters-five-forces-one 2.6 4.0
-drop chain business-frameworks.value-chain 7.0 4.0
+drop chain business-frameworks.value-chain 6.5 4.0
 
 template cause_and_effect_diagram
 drop frame cause-effect.fish-frame 4.0 4.0
-drop effect cause-effect.effect 7.6 4.0
-drop c1 cause-effect.category-1 2.0 6.0
-drop c2 cause-effect.category-1 4.4 6.0
-drop c3 cause-effect.category-2 2.0 2.0
-drop c4 cause-effect.category-2 4.4 2.0
-drop p1 cause-effect.primary-cause-1 2.8 5.0
-drop p2 cause-effect.primary-cause-2 5.2 3.0
+drop effect cause-effect.effect 7.1 4.0
+drop c1 cause-effect.category-1 1.5 6.0
+drop c2 cause-effect.category-1 3.9 6.0
+drop c3 cause-effect.category-2 1.5 2.0
+drop c4 cause-effect.category-2 3.9 2.0
+drop p1 cause-effect.primary-cause-1 2.3 5.0
+drop p2 cause-effect.primary-cause-2 4.7 3.0
 
 template charts_and_graphs
 drop bars charting.bar-graph-1 2.4 4.4

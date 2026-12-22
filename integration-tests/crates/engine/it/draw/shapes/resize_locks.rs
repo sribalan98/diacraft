@@ -1,7 +1,7 @@
 //! A shape with one size lock is sized along its other axis: `LockHeight` keeps the shape's own height and the stretch sizes its
 //! width, `LockWidth` the reverse; both locks, or one of them with `LockAspect`, leave the shape alone and list it in `locked`.
 //!
-//! Numbers are paper inches on pages of the default scale. A shape's middle goes where the stretch of the joint box puts it, locked or not (the rule of `draw/scale.rs`, which
+//! Numbers are paper inches on pages of the default scale. A shape's middle goes where the stretch of the joint box puts it, locked or not (the rule of `draw/place/scale.rs`, which
 //! a shape with `LockAspect` already follows), so the expected places are worked out from the corners the shapes had before the command.
 
 use diacraft_doc::{CellAddr, CellEdit, Document, Owner, SheetRef, Value, WriteOrigin};
@@ -9,18 +9,20 @@ use diacraft_engine::draw::shape_corners;
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::group_geometry::{group, shape_of};
+use crate::draw::group::group_geometry::{group, shape_of};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
 use crate::{blank_session, check_session, run, snapshot};
 
+// ---- What the window draws of a resize is what these commands leave -----------------------------------------------------------------------------
 
 use diacraft_engine::draw::protect::SizeLocks;
 use diacraft_engine::draw::{left_alone, set_factors};
 
-const EACH: [(&str, bool); 2] = [("not turned", false), ("turned a quarter", true)];
-type P = (f64, f64);
-
 const TOL: f64 = 1.0e-7;
+
+const EACH: [(&str, bool); 2] = [("not turned", false), ("turned a quarter", true)];
+
+type P = (f64, f64);
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < TOL
@@ -277,8 +279,6 @@ fn a_group_with_lock_height_and_a_height_formula_keeps_the_formula_after_a_width
     }
     assert_eq!(check_session(&s), Ok(()));
 }
-
-// ----: what the window draws of a resize is what these commands leave -----------------------------------------------------------------------------
 
 /// Every combination of the three size locks.
 fn combinations() -> Vec<SizeLocks> {

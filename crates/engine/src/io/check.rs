@@ -1,32 +1,12 @@
-//! The check after a save (2026-11-22).
+//! The check after a save: the file written is read back with the reader a person's Open uses and compared with the drawing that was saved, **class
+//! by class** ([`Class`]), after a save by a model writer and after a save that splices into a VSDX or an `.odg` drawing's own file. The save
+//! result's `checked` field says each class that differs, with its count, and the save card says the same in words ([`words`]). **A save is never
+//! held back by it**: the file is written, and the card says what differs.
 //!
-//! **What it is.** After a save through a **model writer** (the VSDX writer, the `.odg` writer and the `.diacraft` writer, when the drawing came from a file of another format), and after a save
-//! that **splices into a VSDX or an `.odg` drawing's own file**, the engine reads
-//! the file it wrote back with the reader a person's Open uses, and compares what it read with the drawing that was saved, **class by class** ([`Class`]). The save result's `checked` field
-//! says each class that differs, with the count of what differs in it (a program reads it), and the save card says the same in words ([`words`]) after the note's sentences about the data the file
-//! carries. **A save is never held back by it**: the file is written, and the card says what differs. This is the 0.2 meaning of "ship safe: nothing is lost silently" for the `.odg` and for a
-//! crossing between the formats; the Compatibility Checker **before** a save (Continue or Cancel) stays a 0.3 item.
-//!
-//! **What it does not check.** In a save that splices into the drawing's own `.odg` a shape the save rewrote is not asked for the markup it held (the splice wrote it again from
-//! the shape's cells), the shapes are paired by their place and their numbers are not compared (an `.odg` numbers its shapes by where they stand), and no group of allowances is said. In a VSDX file written (a splice or the model writer) the parts the drawing holds as bytes are the drawing's own in what
-//! is compared, and in a splice so are the font table and the elements of the document that no field reads (the writer hands back the drawing so, as the next save's baseline), so a loss there is not
-//! told. A splice keeps every part the edits did not touch, byte for byte, and
-//! refuses a change it cannot write. DiaCraft's own carrier (the `DiaCraft/` entries of an `.odg`, the `visio/solutions` parts of a VSDX file) is not compared as content: what it carries is
-//! compared where it comes back, in the model.
-//!
-//! **The same content is no loss.** A number in another unit, a colour in another spelling, `Width*1` for `Width`, a value a style sheet gives where the drawing held it on the shape, a style
-//! link written as the values it gives (for a VSDX drawing through an `.odg`; for an `.odg`) are one flag, `as_values`, that the card says once: "written as values the file format
-//! holds". **A formula that does not come back as a formula is a loss**, even when its value comes back, and the check counts it. One exception (the owner's ruling of
-//! 2026-12-07): in an `.odg`, a fill or line formula that is `RGB(r,g,b)` of three fixed numbers is no loss when the file holds that colour.
-//!
-//! **What it costs.** One read of the file written and one walk of both drawings, charged in steps before any table is built, against [`compare::budget`] (at least [`compare::MAX_STEPS`], and
-//! more in proportion to what the drawings hold). A check that cannot finish (the reader
-//! refuses the file, the walk is past its budget) says so, in words, with the reason: "the file was written; DiaCraft could not check it".
-//!
-//! * [`class`]: the classes, their stable ids and words.
-//! * [`cells`]: when two cells are the same content, and the class a cell that differs is told in.
-//! * [`kept`]: whether what a format keeps beside the cells came back.
-//! * [`compare`]: the walk.
+//! What is no loss, what is not checked and the words are in `docs/diacraft-format.md` 7.7 ("The check after the save") and `docs/commands/file.md`.
+//! One read of the file and one walk of both drawings, charged in steps before any table is built (`compare::budget`): a
+//! check that cannot finish says why, in words. `class` holds the classes, their stable ids and words; `cells` when two cells are the same content;
+//! `kept` whether what a format keeps beside the cells came back; `compare` the walk.
 
 pub(crate) mod cells;
 mod class;
@@ -34,18 +14,14 @@ mod comments;
 pub(crate) mod compare;
 mod kept;
 pub(crate) mod meter;
-#[cfg(test)]
-mod tests;
+
+pub use class::{ALL, Class};
 
 use std::cell::RefCell;
 
 use diacraft_doc::{Document, Owner};
 use serde_json::{Value, json};
 
-pub use class::{ALL, Class};
-/// For the Kani harnesses of the crate (`crate::kani_proofs`).
-#[cfg(kani)]
-pub(crate) use {cells::close, compare::Tally, meter::Meter};
 /// The most characters of a reason the result keeps: the reader's refusals are a sentence and a number.
 const REASON_CHARS: usize = 300;
 
@@ -53,10 +29,6 @@ thread_local! {
     /// A test's way to plant a loss: a function that changes the drawing read back before it is compared (never set outside a test).
     static TAMPER: RefCell<Option<Tamper>> = const { RefCell::new(None) };
 }
-
-/// Runs `run` with `tamper` applied to the drawing every check in this thread reads back, so that a test can plant a loss in any class and see the save name it. Test support: it is
-/// `#[doc(hidden)]`, nothing in the engine sets it, and it works in the calling thread only.
-#[doc(hidden)]
 
 /// The shapes and pages a save into the drawing's own `.odg` has rewritten since the file was read, by `ID`: what the drawing still holds of the markup of each is the file's earlier
 /// text, which the splice replaced, in every save after the first as in the one that rewrote it. The engine keeps it with the file (`OdgState`).
@@ -113,7 +85,6 @@ type Tamper = Box<dyn FnMut(&mut Document)>;
 pub(crate) type Shown<'a> = (&'a diacraft_odg::ShownEffects, &'a diacraft_odg::ShownEffects);
 
 impl Outcome {
-
     /// The result's `checked` field: `{done, classes: [{class, words, count}], as_values, reason}`. `done` is false for a check that could not finish, and then `reason` says why.
     pub fn to_json(&self) -> Value {
         match self {
@@ -184,12 +155,12 @@ fn tampered(after: &Document) -> Option<Document> {
     })
 }
 
-/// Compares `before`, the drawing a model writer was given, with `after`, what its file reads back as, within the steps a comparison of drawings of their size may take ([`compare::budget`]).
+/// Compares `before`, the drawing a model writer was given, with `after`, what its file reads back as, within the steps a comparison of drawings of their size may take (`compare::budget`).
 pub fn compare(before: &Document, after: &Document, macros_left_out: bool) -> Outcome {
     compare_within(before, after, macros_left_out, compare::budget(before, after))
 }
 
-/// [`compare`] with the most steps it may take given.
+/// [`compare()`] with the most steps it may take given.
 pub(crate) fn compare_within(before: &Document, after: &Document, macros_left_out: bool, max_steps: u64) -> Outcome {
     let changed = tampered(after);
     let after = changed.as_ref().unwrap_or(after);
@@ -228,24 +199,6 @@ fn unread(class: &str) -> Outcome {
 #[doc(hidden)]
 pub fn explain(before: &Document, after: &Document) -> Vec<String> {
     let mut walk = compare::Compare::new(before, after, false, compare::budget(before, after));
-    walk.trace_on = true;
-    let _ = walk.run();
-    walk.trace
-}
-
-/// [`explain`] for an `.odg` the model writer made ([`check_odg`]).
-#[doc(hidden)]
-pub fn explain_odg(before: &Document, after: &Document) -> Vec<String> {
-    let mut walk = compare::Compare::new(before, after, false, compare::budget(before, after)).for_odg_model();
-    walk.trace_on = true;
-    let _ = walk.run();
-    walk.trace
-}
-
-/// [`explain`] for a save that splices into the drawing's own `.odg` ([`check_odg_splice`]): the first places that differ, for a test or a person finding why a card says what it says.
-#[doc(hidden)]
-pub fn explain_splice(before: &Document, baseline: Option<&Document>, (earlier, said): (&Rewritten, &Said), after: &Document) -> Vec<String> {
-    let mut walk = compare::Compare::new(before, after, false, compare::budget(before, after)).for_splice(baseline, earlier, said);
     walk.trace_on = true;
     let _ = walk.run();
     walk.trace
@@ -305,3 +258,15 @@ pub(crate) fn check_native(before: &Document, bytes: &[u8], macros_left_out: boo
         Err(e) => unread(e.class()),
     }
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/engine/src/io/check/probes.rs"]
+mod probes;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/engine/src/io/check/seams.rs"]
+pub mod seams;
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/io/check/tests.rs"]
+mod tests;

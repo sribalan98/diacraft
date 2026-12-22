@@ -1,7 +1,7 @@
-//! **LOCKCELL** (owner ruling, 2026-12-06 00:54 UTC, Q-LOCKCELL (b): the reference's cell is read, and both are written): Lock Container is the reference's `User.msvSDContainerLocked`,
-//! else DiaCraft's `User.DiaCraftContainerLock`, and Lock Container writes both. A cross-functional flowchart's frame holds TRUE in both, as the reference's master does (census
-//! F1242), and its lock holds none of the flowchart's own shapes: the lists, the lanes, the phases and what the lanes hold
-//! (observed, census; owner ruling, 2026-12-06, Q-LOCKFRAME (a)).
+//! **LOCKCELL** (the reference's cell is read, and both are written): Lock Container is the reference's `User.msvSDContainerLocked`,
+//! else DiaCraft's `User.DiaCraftContainerLock`, and Lock Container writes both. A cross-functional flowchart's frame holds TRUE in both, as the reference's master does
+//! (F1242), and its lock holds none of the flowchart's own shapes: the lists, the lanes, the phases and what the lanes hold
+//! (observed).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -10,13 +10,13 @@ use diacraft_doc::{Cell, CellAddr, Document, Owner, Resolver, RowKey, Shape, She
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::container::{add_container, boxed, info, members, ties};
-use crate::edit::{doc, drop_shape};
-use crate::odg_build::Dir;
-use crate::protect::{
+use crate::draw::container::container::{add_container, boxed, info, members, ties};
+use crate::draw::container::swimlane_cells::{master, model, of_master, opened, sample, shape_at, tied, typed};
+use crate::draw::protect::protect::{
     BOTH, Chart, a_chart, a_chart_with_no_phases, box_at, drop_in, lock_delete, locked_container_words, on_page, one, put_ties, refused, set,
 };
-use crate::swimlane_cells::{master, model, of_master, opened, sample, shape_at, tied, typed};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 const THEIRS: &str = "msvSDContainerLocked";
@@ -41,6 +41,8 @@ type Done = (Result<(), String>, Left);
 
 /// An edit of a flowchart: the session, the flowchart, and a rectangle in each of its two lanes.
 type EditFn = dyn Fn(&mut Session, &Chart, u32, u32) -> Result<(), String>;
+
+type Edit = Box<EditFn>;
 
 /// The number the `User` row `row` of the shape `id` holds, its own or inherited; `None` when it has no such row.
 fn cell_of(s: &Session, id: u32, row: &str) -> Option<f64> {
@@ -93,8 +95,8 @@ fn reopened(path: &str) -> Session {
     s
 }
 
-/// Q-LOCKCELL: a container that the reference locked, by its cell alone, its own or its master's, opens locked: its member cannot be deleted. Opening writes nothing, and Lock
-/// Container then writes both cells.
+/// A container that the reference locked, by its cell alone, its own or its master's, opens locked: its member cannot be deleted. Opening writes
+/// nothing, and Lock Container then writes both cells.
 #[test]
 fn a_container_the_reference_locked_by_its_cell_alone_opens_locked() {
     for inherited in [false, true] {
@@ -122,7 +124,7 @@ fn a_container_the_reference_locked_by_its_cell_alone_opens_locked() {
     }
 }
 
-/// Q-LOCKCELL: where the two cells differ (the reference changed its own after DiaCraft wrote both), the reference's cell wins, and opening leaves both as read.
+/// Where the two cells differ (the reference changed its own after DiaCraft wrote both), the reference's cell wins, and opening leaves both as read.
 #[test]
 fn where_the_two_cells_of_a_file_differ_the_references_wins() {
     for (theirs, ours, on) in [("0", "1", false), ("1", "0", true)] {
@@ -141,7 +143,7 @@ fn where_the_two_cells_of_a_file_differ_the_references_wins() {
     assert!(locked(&mut s, 1));
 }
 
-/// Q-LOCKCELL: a lock DiaCraft sets is written in both cells and comes back from a saved drawing in each format, and so does its removal.
+/// A lock DiaCraft sets is written in both cells and comes back from a saved drawing in each format, and so does its removal.
 #[test]
 fn a_lock_diacraft_sets_is_written_in_both_cells_and_saved() {
     for ext in ["diacraft", "vsdx", "odg"] {
@@ -164,20 +166,21 @@ fn a_lock_diacraft_sets_is_written_in_both_cells_and_saved() {
     }
 }
 
-/// Q-LOCKCELL: a classifier is read by the same cells as every container: under the reference's cell its items cannot be deleted.
+/// A classifier is read by the same cells as every container: under the reference's cell its items cannot be deleted.
 #[test]
 fn a_class_the_references_cell_locks_loses_no_item() {
     let mut s = blank_session();
     let class = u32::try_from(run(&mut s, "shape.drop", json!({"master": "uml-class.class", "page": 1, "x": 4.0, "y": 6.0}))["id"].as_u64().unwrap())
         .unwrap();
-    let item = crate::swimlane::codes(doc(&s), class)[&2][0];
+    let item = crate::draw::container::swimlane::codes(doc(&s), class)[&2][0];
     run(&mut s, "sheet.add_row", json!({"id": class, "page": 1, "section": "User", "name": "msvSDContainerLocked"}));
     set(&mut s, class, "User.msvSDContainerLocked", "TRUE");
     let words = refused(&mut s, "shape.delete", json!({"ids": [item], "page": 1}));
     assert!(words.contains(&locked_container_words(item, class, "deleted")), "{words}");
 }
 
-/// Q-LOCKCELL: every cross-functional flowchart DiaCraft makes holds TRUE in both cells of its frame, saved too; its lists, lanes and phases and a BPMN pool's frame do not.
+/// Every cross-functional flowchart DiaCraft makes holds TRUE in both cells of its frame, saved too; its lists, lanes and phases and a BPMN pool's
+/// frame do not.
 #[test]
 fn a_flowcharts_frame_holds_true_in_both_cells() {
     let (mut s, c) = a_chart(2);
@@ -194,7 +197,7 @@ fn a_flowcharts_frame_holds_true_in_both_cells() {
 
     let mut s = blank_session();
     run(&mut s, "shape.drop", json!({"master": "xfunc.swimlane", "page": 1, "x": 4.0, "y": 6.0}));
-    let frame = one(&crate::swimlane::structure(&mut s), "frame");
+    let frame = one(&crate::draw::container::swimlane::structure(&mut s), "frame");
     assert_eq!(both(&s, frame), ON, "a Swimlane dropped on a blank page");
 
     let mut s = blank_session();
@@ -221,6 +224,7 @@ fn a_chart_with_shapes(frame: Frame) -> (Session, Chart, u32, u32) {
 }
 
 /// The shapes of page 1 by their `ID`s, each with its box and its ties: what an edit left.
+#[expect(clippy::cast_possible_truncation, reason = "a box coordinate is within MAX_COORD, so a millionth of an inch fits an i64")]
 fn left(s: &Session) -> Left {
     let page = doc(s).pages.iter().find(|p| !p.background).unwrap();
     page.shapes
@@ -243,8 +247,6 @@ fn outcome(frame: Frame, edit: &EditFn) -> Done {
 fn try_edit(s: &mut Session, id: &str, params: Json) -> Result<(), String> {
     s.execute(id, &params).map(|_| ()).map_err(|e| e.to_string())
 }
-
-type Edit = Box<EditFn>;
 
 /// A delete and a cut of each selection of the flowchart's own shapes that the lock rules know, with the locks that make them choose.
 fn removals() -> Vec<(String, Edit)> {
@@ -294,7 +296,7 @@ fn removals() -> Vec<(String, Edit)> {
     out
 }
 
-/// Q-LOCKCELL with Q-LOCKFRAME (a): the frame's lock, as made, written on or written off, makes no difference to what a Delete or a Cut of the flowchart's own shapes does.
+/// The frame's lock, as made, written on or written off, makes no difference to what a Delete or a Cut of the flowchart's own shapes does.
 #[test]
 fn the_frames_lock_asks_nothing_of_a_delete_or_a_cut_of_the_flowcharts_own_shapes() {
     for (what, edit) in removals() {
@@ -303,13 +305,13 @@ fn the_frames_lock_asks_nothing_of_a_delete_or_a_cut_of_the_flowcharts_own_shape
             assert_eq!(outcome(frame, &edit), off, "{what}, the frame {frame:?}");
         }
     }
-    // The list of two free lanes selected takes the whole flowchart (census), the lock on its frame notwithstanding.
+    // The list of two free lanes selected takes the whole flowchart, the lock on its frame notwithstanding.
     let (mut s, c) = a_chart(2);
     run(&mut s, "shape.delete", json!({"ids": [c.l], "page": 1}));
     assert!(c.all().into_iter().all(|id| !on_page(&s, id)));
 }
 
-/// Q-LOCKCELL with Q-LOCKFRAME (a), the other lock rules: a move of a list or of a shape in a lane, a lane inserted, a Separator that splits the phase and a Disband do the same
+/// The other lock rules: a move of a list or of a shape in a lane, a lane inserted, a Separator that splits the phase and a Disband do the same
 /// whether the frame's lock is on or off.
 #[test]
 fn the_frames_lock_holds_none_of_the_flowcharts_own_shapes_in_a_move_a_disband_or_an_insert() {
@@ -348,7 +350,7 @@ fn the_frames_lock_holds_none_of_the_flowcharts_own_shapes_in_a_move_a_disband_o
     assert!(locked(&mut s, frame), "the fixture");
     let (x0, y0, x1, y1) = boxed(doc(&s), lanes[0]);
     run(&mut s, "shape.drop", json!({"master": "xfunc.separator", "page": 1, "x": (x0 + x1) / 2.0, "y": (y0 + y1) / 2.0}));
-    let phases = one(&crate::swimlane::structure(&mut s), "phase_list");
+    let phases = one(&crate::draw::container::swimlane::structure(&mut s), "phase_list");
     assert!(members(&mut s, frame).contains(&phases), "the frame holds its new list of phases");
 }
 
@@ -364,7 +366,7 @@ fn the_frames_lock_still_holds_a_shape_that_is_no_part_of_the_flowchart() {
     assert!(!members(&mut s, c.d).contains(&over), "dropped over the title strip of a locked frame");
 
     let r = box_at(&mut s, 9.0, 2.0);
-    let mut of_d = crate::swimlane::codes(doc(&s), c.d);
+    let mut of_d = crate::draw::container::swimlane::codes(doc(&s), c.d);
     of_d.entry(1).or_default().push(r);
     put_ties(&mut s, c.d, &of_d);
     put_ties(&mut s, r, &BTreeMap::from([(4, vec![c.d])]));

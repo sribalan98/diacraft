@@ -1,3 +1,12 @@
+//! The rows of one section of a sheet by `IX`, and what each comes to once asked.
+
+use crate::write::paragraphs::runs::Props;
+use crate::write::paragraphs::runs::row_props_with;
+use crate::write::paragraphs::runs::slot_number;
+use diacraft_doc::{Row, Sheet};
+use diacraft_fonts::script::FontSlot;
+use std::collections::HashMap;
+use std::sync::Arc;
 
 /// The rows of one section of a sheet by `IX`, and what each comes to once asked.
 pub(crate) struct Rows<'a> {
@@ -53,4 +62,3 @@ impl<'a> Rows<'a> {
         Ok(made)
     }
 }
-

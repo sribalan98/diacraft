@@ -8,8 +8,8 @@ use diacraft_doc::{Document, Format, PartRole};
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, SaveNote, WriteError, WriteOptions, read, write_with};
 
-use crate::carry::{repack, written};
-use crate::carry_model::{vsdx_data_of, vsdx_model, vsdx_part};
+use crate::ext::carry::{repack, written};
+use crate::support::carry_model::{vsdx_data_of, vsdx_model, vsdx_part};
 
 // ------------------------------------------------------------------------------------------------------------------------------ helpers
 
@@ -70,7 +70,7 @@ fn without_the_data(bytes: &[u8]) -> Vec<u8> {
 }
 
 fn doc_with_parts(parts: Vec<Arc<diacraft_doc::Part>>) -> Document {
-    let mut doc = crate::model_write::blank(1);
+    let mut doc = crate::write::model::document::model_write::blank(1);
     for part in parts {
         doc.parts.push(part);
     }
@@ -163,7 +163,7 @@ fn a_vba_project_goes_only_where_the_design_says() {
     assert!(back.parts.iter().all(|p| p.role != PartRole::MacroProject), "a project the caller left out is not in the file");
     assert!(back.parts.iter().any(|p| &*p.name == "/visio/embeddings/oleObject1.bin"), "the rest of the data rides");
     assert!(dropped.notes.iter().any(|n| matches!(n, SaveNote::MacroProjectLeftOut { parts: 1 })), "{:?}", dropped.notes);
-    // What rides says so: the structured note (the design's 5.6) has the macro project among its classes.
+    // What rides says so: the structured note has the macro project among its classes.
     let said = written_notes(&model);
     assert!(said.iter().any(|n| matches!(n, SaveNote::Carried { macros: true, objects: true, document_level: true, .. })), "{said:?}");
 }
@@ -359,7 +359,7 @@ fn lo_files() {
     });
     std::fs::write(format!("{dir}/unlisted.odg"), &unlisted).unwrap();
     // The same drawing with no data at all: the plain file.
-    std::fs::write(format!("{dir}/plain.odg"), written(&crate::model_write::blank(2))).unwrap();
+    std::fs::write(format!("{dir}/plain.odg"), written(&crate::write::model::document::model_write::blank(2))).unwrap();
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------ a file that carries data
@@ -399,7 +399,11 @@ fn an_unedited_save_of_a_file_that_carries_data_is_no_edit_and_an_edit_keeps_the
 /// relationship with them: the model a VSDX writer is given has what its writer reads (`ForeignType`, then the attributes that rode).
 #[test]
 fn the_attributes_of_a_vsdx_objects_foreign_data_come_back_in_the_foreign_data() {
-    let mut doc = crate::model_ole::drawing(crate::model_ole::compound(crate::model_ole::CLASS), crate::write_core::PNG.to_vec(), true);
+    let mut doc = crate::write::model::objects::model_ole::drawing(
+        crate::write::model::objects::model_ole::compound(crate::write::model::objects::model_ole::CLASS),
+        crate::write::plan::write_core::PNG.to_vec(),
+        true,
+    );
     let attrs =
         [("ForeignType", "Object"), ("ObjectType", "33280"), ("ShowAsIcon", "0"), ("ObjectWidth", "2"), ("ObjectHeight", "1"), ("MappingMode", "8")];
     {
@@ -420,21 +424,22 @@ fn the_attributes_of_a_vsdx_objects_foreign_data_come_back_in_the_foreign_data()
     assert!(foreign.picture.is_some(), "the replacement picture is the markup's");
 }
 
-/// For a shape written into a file: its text is written as plain characters, the formatting is DiaCraft's data, and the stamp covers that formatting too (the plain text's): a formatting
+/// The rule of the stamp (a carried item stands only while its stamp holds), for a shape written into a file: its text is written as plain
+/// characters, the formatting is DiaCraft's data, and the stamp covers that formatting too (the plain text's): a formatting
 /// edit made in another program changes the markup and not the characters, and the file wins.
 #[test]
 fn a_formatting_edit_of_a_text_put_into_a_file_wins_over_what_was_carried() {
-    use crate::drawing::Drawing;
-    use crate::model_text::{chars, row, section};
-    use crate::write_core::{custom, open, real};
+    use crate::support::drawing::Drawing;
+    use crate::write::model::text_model::model_text::{chars, row, section};
+    use crate::write::plan::write_core::{custom, open, real};
     use diacraft_doc::{Text, TextPart};
     let mut o = open(&Drawing::a4().page(&custom("s1", "1cm")));
     let id = o.index.next_id(0).unwrap();
-    let mut shape = crate::write_new::rectangle(id, "Typed", (2.0, 8.0, 3.0, 1.0));
+    let mut shape = crate::write::shapes::write_new::rectangle(id, "Typed", (2.0, 8.0, 3.0, 1.0));
     shape.text =
         Some(Arc::new(Text { parts: vec![chars("plain "), TextPart::Cp(1), chars("it"), TextPart::Cp(0), chars(" end")], ..Text::default() }));
     Arc::make_mut(&mut shape.sheet).sections.push(Arc::new(section("Character", vec![row(1, &[("Style", 2.0)])])));
-    crate::write_new::push_shape(&mut o.doc, shape);
+    crate::write::shapes::write_new::push_shape(&mut o.doc, shape);
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("not saved: {e}"));
     let xml = text_of(&saved.bytes, "content.xml");
     assert!(xml.contains("diacraft:fp-format="), "the carried text is stamped with its formatting: {xml}");
@@ -488,12 +493,12 @@ fn a_formatting_edit_of_a_text_put_into_a_file_wins_over_what_was_carried() {
 /// finds each shape by its page's place and its `ID`).
 #[test]
 fn the_formatting_of_each_pages_carried_text_is_stamped_by_its_page() {
-    use crate::model_text::{chars, row, section};
+    use crate::write::model::text_model::model_text::{chars, row, section};
     use diacraft_doc::{Text, TextPart};
-    let mut doc = crate::model_write::blank(0);
+    let mut doc = crate::write::model::document::model_write::blank(0);
     doc.add_page(Some("Second")).unwrap();
     for at in 0..2 {
-        let mut shape = crate::write_new::rectangle(1, &format!("Typed{at}"), (2.0, 8.0, 3.0, 1.0));
+        let mut shape = crate::write::shapes::write_new::rectangle(1, &format!("Typed{at}"), (2.0, 8.0, 3.0, 1.0));
         shape.text = Some(Arc::new(Text { parts: vec![TextPart::Cp(1), chars("italic"), TextPart::Cp(0), chars(" end")], ..Text::default() }));
         // The rows differ, so the texts name styles of their own (equal rows share one).
         let cells: &[(&str, f64)] = if at == 0 { &[("Style", 2.0)] } else { &[("Size", 14.0 / 72.0)] };

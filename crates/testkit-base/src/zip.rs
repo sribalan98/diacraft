@@ -1,7 +1,6 @@
 //! A zip writer for tests, written by hand so that it can build what no honest writer would: a size the header lies about, a name that
 //! is not valid UTF-8, an encrypted flag, a method nobody supports, a Unicode path field for any name, a directory of rows full of extra
-//! records, end records that claim what is not there. It is the `opc` crate's test writer (`crates/opc/tests/it/zipbuild.rs`), cut to
-//! what these tests use: this crate is what both read through.
+//! records, end records that claim what is not there.
 //!
 //! The format is PKWARE's APPNOTE, which is public.
 
@@ -93,6 +92,7 @@ impl Item {
     }
 
     /// An honest deflated entry.
+    #[expect(clippy::expect_used, reason = "a fixture that cannot be built fails its test, as an assertion does")]
     pub fn deflated(name: &str, content: &[u8]) -> Item {
         let mut enc = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
         enc.write_all(content).expect("deflate into memory");
@@ -158,9 +158,11 @@ pub fn extra_record(id: u16, body: &[u8]) -> Vec<u8> {
 fn u16le(out: &mut Vec<u8>, v: u16) {
     out.extend_from_slice(&v.to_le_bytes());
 }
+
 fn u32le(out: &mut Vec<u8>, v: u32) {
     out.extend_from_slice(&v.to_le_bytes());
 }
+
 fn u64le(out: &mut Vec<u8>, v: u64) {
     out.extend_from_slice(&v.to_le_bytes());
 }
@@ -301,3 +303,7 @@ pub fn many_entries(names: impl Iterator<Item = Vec<u8>>, extra: usize) -> Vec<u
     close(&mut out, &Opts { zip64: true, ..Opts::default() }, count, len, start);
     out
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/testkit-base/src/zip/tests.rs"]
+mod tests;

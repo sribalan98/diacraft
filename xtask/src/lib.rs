@@ -5,26 +5,19 @@
 //! The commands are in `main.rs`; the checks are modules here so the integration tests can reach them.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the tooling casts bounded counts, sizes and generated coordinates"
+)]
 
-pub mod assets;
-pub mod brands;
 pub mod ci;
-pub mod deny;
-pub mod docs_check;
-pub mod fuzzcheck;
-pub mod help;
-pub mod i18n;
-pub mod icons;
-pub mod kani;
-pub mod langdata;
-pub mod layers;
-pub mod licenses;
-pub mod mcp;
-pub mod parity;
-pub mod previews;
-pub mod stats;
-pub mod stencils;
-pub mod version;
+pub mod code;
+pub mod generators;
+pub mod layout;
+pub mod pages;
+pub mod release;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -128,3 +121,7 @@ pub fn require_nextest(installed: bool, run: impl FnOnce() -> Result<(), String>
     }
     run()
 }
+
+#[cfg(test)]
+#[path = "../../unit-tests/xtask/test_support.rs"]
+mod test_support;

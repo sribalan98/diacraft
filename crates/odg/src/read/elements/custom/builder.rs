@@ -1,13 +1,90 @@
+//! What a path is made of, and the command that made the last row.
+
+use crate::read::{Reader, cost};
+
+use crate::read::values::cells::{self, round9};
+
+use super::super::geometry::Budget;
+
+use super::Ctx;
+
+use super::Q;
+
+use super::Space;
+
+use crate::error::OdgError;
+
+use crate::read::elements::custom::Axis;
+
+use crate::read::elements::custom::PathFault;
+
+use crate::read::elements::custom::RowOut;
+
+use crate::read::elements::custom::error_cell;
+
+use crate::read::elements::custom::formula_cell;
+
+use crate::read::elements::custom::paren;
+
+use diacraft_doc::Cell;
+
+use std::f64::consts::PI;
 
 /// What a path is made of, and the command that made the last row.
+pub(super) struct Builder<'x, 'r, 'a> {
+    pub(super) r: &'x mut Reader<'r>,
+    pub(super) ctx: &'x mut Ctx<'a>,
+    pub(super) budget: &'x mut Budget,
+    pub(super) space: Space,
+    pub(super) done: Vec<Sec>,
+    pub(super) cur: Option<Sec>,
+    /// Where the current set of subpaths begins in `done`, and the set's flags (`F`, `S`).
+    pub(super) set_from: usize,
+    pub(super) set_no_fill: bool,
+    pub(super) set_no_line: bool,
+    pub(super) pen: Pt,
+}
+
+/// A subpath being built.
+pub(super) struct Sec {
+    pub(super) rows: Vec<RowOut>,
+    pub(super) start: Pt,
     /// A full ellipse that is the whole subpath: its centre and half-axes (one `Ellipse` row).
     ellipse: Option<(Pt, Pt)>,
+    pub(super) no_fill: bool,
+    pub(super) no_line: bool,
+}
+
+/// How an arc's move-or-line prologue starts.
+enum ArcStart {
+    /// A subpath of its own begins at the arc's start.
+    Jump,
+    /// The pen is already at the arc's start.
+    FromPen,
+    /// A line goes to the arc's start when the pen is elsewhere.
+    LineTo,
+}
+
+/// One arc: its centre and half-axes, the ray it starts at and its sweep in radians, how it starts and whether a whole turn is one `Ellipse` row.
+struct ArcSpec {
+    c: Pt,
+    rad: Pt,
+    start: Q,
+    sweep: Q,
+    start_kind: ArcStart,
+    whole_ellipse: bool,
+}
+
+/// A point of the geometry.
+type Pt = (Q, Q);
+
 impl Builder<'_, '_, '_> {
     fn new_section(&mut self, at: Pt) -> Result<(), PathFault> {
         self.close_section()?;
         if self.done.len() + 1 > diacraft_doc::MAX_SECTIONS_PER_SHEET.saturating_sub(4) {
             return Err(OdgError::TooComplex { what: "subpaths in one shape", max: diacraft_doc::MAX_SECTIONS_PER_SHEET as u64 }.into());
         }
+        self.r.take_items(cost::SECTION)?;
         let mut sec = Sec { rows: Vec::new(), start: at.clone(), ellipse: None, no_fill: false, no_line: false };
         let cells = vec![("X", self.abs(Axis::X, &at.0)), ("Y", self.abs(Axis::Y, &at.1))];
         self.push_row_to(&mut sec, "MoveTo", cells)?;
@@ -43,6 +120,7 @@ impl Builder<'_, '_, '_> {
             return Err(OdgError::TooComplex { what: "rows in one subpath", max: diacraft_doc::MAX_ROWS_PER_SECTION as u64 }.into());
         }
         // The formulas the cells hold were parsed when the cells were made, and are charged by their nodes with these items.
+        self.r.take_items(cost::ROW)?;
         self.r.take_cells(cells.len())?;
         sec.rows.push((ty, cells));
         Ok(())
@@ -100,6 +178,7 @@ impl Builder<'_, '_, '_> {
         }
     }
 
+    pub(super) fn line_to(&mut self, p: &Pt) -> Result<(), PathFault> {
         let cells = vec![("X", self.abs(Axis::X, &p.0)), ("Y", self.abs(Axis::Y, &p.1))];
         self.push_row("LineTo", cells)?;
         self.pen = p.clone();
@@ -107,6 +186,7 @@ impl Builder<'_, '_, '_> {
     }
 
     /// Whether the pen is at `p` (within the view box's rounding).
+    pub(super) fn at(&self, p: &Pt) -> bool {
         let near = |a: f64, b: f64| (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0);
         near(self.pen.0.v, p.0.v) && near(self.pen.1.v, p.1.v)
     }
@@ -126,6 +206,28 @@ impl Builder<'_, '_, '_> {
     }
 
     /// One arc, from the ray `start` (radians) sweeping `sweep` (radians, positive clockwise as seen) on the ellipse of half-axes `rad`
+    /// about `c`: a line to its start (or a move, `Jump`), then one `EllipticalArcTo` for each piece of at most half a turn.
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "the sweep is cut to at most one turn, so pieces is 1 or 2 and k is at most it"
+    )]
+    fn arc(&mut self, spec: ArcSpec) -> Result<(), PathFault> {
+        let ArcSpec { c, rad, start, sweep, start_kind, whole_ellipse } = spec;
+        // An arc of no radius or no sweep makes no row, and no point of it is worked out unless a section begins at it: its expressions are
+        // not built for nothing (340,000 such arcs of long parameters would cost seconds the items never charge for).
+        let degenerate = rad.0.v.abs() < 1e-12 || rad.1.v.abs() < 1e-12 || sweep.v == 0.0 || sweep.err.is_some() || start.err.is_some();
+        match start_kind {
+            ArcStart::Jump => self.new_section(ray_point(&c, &rad, &start))?,
+            ArcStart::LineTo if !degenerate => {
+                self.ensure()?;
+                let first = ray_point(&c, &rad, &start);
+                if !self.at(&first) {
+                    self.line_to(&first)?;
+                }
+            }
+            ArcStart::FromPen | ArcStart::LineTo => self.ensure()?,
         }
         if degenerate {
             return Ok(());
@@ -140,6 +242,7 @@ impl Builder<'_, '_, '_> {
         for k in 1..=pieces {
             let (end_angle, mid_angle) =
                 (start.add(&sweep.scaled(k as f64 / pieces as f64)), start.add(&sweep.scaled((k as f64 - 0.5) / pieces as f64)));
+            let (end, mid) = (ray_point(&c, &rad, &end_angle), ray_point(&c, &rad, &mid_angle));
             let cells = vec![
                 ("X", self.abs(Axis::X, &end.0)),
                 ("Y", self.abs(Axis::Y, &end.1)),
@@ -151,6 +254,7 @@ impl Builder<'_, '_, '_> {
             self.push_row("EllipticalArcTo", cells)?;
             self.pen = end;
         }
+        if whole_ellipse
             && whole
             && let Some(sec) = self.cur.as_mut()
         {
@@ -160,6 +264,7 @@ impl Builder<'_, '_, '_> {
     }
 
     /// Ends the current set of subpaths: its flags go on its sections (`F` not filled, `S` not stroked, both not shown).
+    pub(super) fn end_set(&mut self) -> Result<(), PathFault> {
         self.close_section()?;
         let (fill, line) = (self.set_no_fill, self.set_no_line);
         for sec in self.done.iter_mut().skip(self.set_from) {
@@ -173,6 +278,7 @@ impl Builder<'_, '_, '_> {
     }
 
     /// One group of parameters of `command`.
+    pub(super) fn group(&mut self, command: char, args: &[Q]) -> Result<(), PathFault> {
         let p = |i: usize| args.get(i).cloned().unwrap_or_else(|| Q::num(0.0));
         match command {
             'M' => self.new_section((p(0), p(1)))?,
@@ -214,6 +320,8 @@ impl Builder<'_, '_, '_> {
                 let sweep_deg = t1.sub(&t0);
                 let wrapped = Q { v: sweep_deg.v.rem_euclid(360.0), ..sweep_deg.clone() };
                 let sweep = if full { Q::num(360.0).to_radians() } else { wrapped.to_radians() };
+                let start_kind = if command == 'U' { ArcStart::Jump } else { ArcStart::LineTo };
+                self.arc(ArcSpec { c, rad, start: t0.to_radians(), sweep, start_kind, whole_ellipse: command == 'U' })?;
             }
             'A' | 'B' | 'V' | 'W' => self.box_arc(command, args)?,
             'G' => self.swing(args)?,
@@ -238,6 +346,8 @@ impl Builder<'_, '_, '_> {
         let raw = if clockwise { end.sub(&start) } else { start.sub(&end) };
         let swing = Q { v: raw.v.rem_euclid(turn), ..raw };
         let sweep = if clockwise { swing } else { swing.neg() };
+        let start_kind = if matches!(command, 'B' | 'V') { ArcStart::Jump } else { ArcStart::LineTo };
+        self.arc(ArcSpec { c, rad, start, sweep, start_kind, whole_ellipse: false })
     }
 
     /// `G`: an arc starting at the pen, on the ellipse of half-axes `wR`, `hR`, the pen at ray angle `st`, sweeping `sw` degrees.
@@ -250,6 +360,7 @@ impl Builder<'_, '_, '_> {
         let pen = self.pen.clone();
         let c = (pen.0.sub(&offset.0), pen.1.sub(&offset.1));
         self.ensure()?;
+        self.arc(ArcSpec { c, rad, start, sweep: p(3).to_radians(), start_kind: ArcStart::FromPen, whole_ellipse: false })
     }
 
     /// `X` and `Y`: a quarter ellipse from the pen to `to`, the first tangent to the x axis (`X`) or the y axis (`Y`).
@@ -268,6 +379,9 @@ impl Builder<'_, '_, '_> {
         while turn < -PI {
             turn += 2.0 * PI;
         }
+        self.arc(ArcSpec { c, rad, start, sweep: Q::num(turn), start_kind: ArcStart::FromPen, whole_ellipse: false })
+    }
+}
 
 /// The point where the ray from `c` at angle `theta` (radians, the y axis down, so clockwise as seen) meets the ellipse of half-axes `r`.
 /// It is worked out through the ellipse's parameter, `tau = ATAN2(wR*SIN(theta), hR*COS(theta))` (the parameter of the point on the ray), as
@@ -276,4 +390,3 @@ fn ray_point(c: &Pt, r: &Pt, theta: &Q) -> Pt {
     let tau = r.0.mul(&theta.sin()).atan2(&r.1.mul(&theta.cos()));
     (c.0.add(&r.0.mul(&tau.cos())), c.1.add(&r.1.mul(&tau.sin())))
 }
-

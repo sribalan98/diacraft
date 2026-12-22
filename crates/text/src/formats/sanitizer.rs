@@ -1,3 +1,6 @@
+//! Tracks whether any number had to be replaced.
+
+use crate::limits::MAX_LENGTH;
 
 /// Tracks whether any number had to be replaced.
 #[derive(Debug, Default)]

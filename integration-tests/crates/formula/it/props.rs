@@ -42,8 +42,7 @@ const LITERAL_UNITS: [Unit; 27] = [
 ];
 
 /// Pieces of formula text: put together at random they give formulas that parse, ones that nearly do, and ones that do not.
-fn piece() -> impl Strategy<Value = String> {
-    prop::sample::select(vec![
+const PIECES: &[&str] = &[
     "0",
     "1",
     "2",
@@ -149,8 +148,8 @@ fn piece() -> impl Strategy<Value = String> {
     "?",
     "é",
     "\u{0}",
-    ])
-    .prop_map(str::to_string)
+];
+
 /// A number a literal can hold: finite, not negative, and from the places that break reading and printing.
 fn value() -> impl Strategy<Value = f64> {
     prop_oneof![
@@ -295,6 +294,8 @@ fn expr() -> impl Strategy<Value = Expr> {
     })
 }
 
+fn piece() -> impl Strategy<Value = String> {
+    prop::sample::select(PIECES).prop_map(str::to_string)
 }
 
 fn soup() -> impl Strategy<Value = String> {

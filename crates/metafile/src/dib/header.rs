@@ -1,3 +1,26 @@
+//! The header of a device-independent bitmap: its size, row order, bits per pixel, masks and palette.
+
+use crate::bytes::Bytes;
+use crate::limits::{MAX_BITMAP_PIXELS, MAX_BITMAP_SIDE};
+
+use super::{BI_BITFIELDS, Refusal};
+
+const BI_RGB: u32 = 0;
+
+pub(super) struct Header {
+    pub(super) w: u32,
+    pub(super) h: u32,
+    pub(super) top_down: bool,
+    pub(super) bpp: u32,
+    pub(super) masks: [u32; 3],
+    pub(super) pal_off: usize,
+    pub(super) pal_n: usize,
+    /// A 32-bit pixel's alpha mask; 0 for none.
+    pub(super) alpha: u32,
+}
+
+impl Header {
+    pub(super) fn read(info: Bytes) -> Result<Header, Refusal> {
         let bad = || Refusal::Undecodable;
         let size = info.count(0).ok_or_else(bad)?;
         let w = info.i32(4).ok_or_else(bad)?;
@@ -31,4 +54,3 @@
         Ok(Header { w, h: height, top_down: h < 0, bpp, masks, pal_off, pal_n, alpha: 0 })
     }
 }
-

@@ -19,6 +19,7 @@ fn the_keyboard_goes_on_with_right_and_down_back_with_left_and_up_and_stays_at_t
         }
     }
 }
+
 #[test]
 fn a_flyout_stays_inside_the_drawing_area_whatever_the_arrow_and_the_count() {
     let area = Rect::from_min_max(pos2(0.0, 0.0), pos2(400.0, 300.0));

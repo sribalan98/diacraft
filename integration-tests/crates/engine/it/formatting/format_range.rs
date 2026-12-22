@@ -12,7 +12,7 @@ use diacraft_engine::Session;
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::drop_shape;
+use crate::draw::shapes::edit::drop_shape;
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 /// 12, 11 and 8 points in inches on paper, as a file writes them.
@@ -22,9 +22,9 @@ const EIGHT: &str = "0.1111111111111111";
 
 /// Calibri, 12 points, bold and underlined (`Style` 5), not struck, black.
 const BASE: Look = Look { font: "Calibri", size: TWELVE, style: "5", strike: "0", color: "#000000" };
+
 /// The properties of the answer that a range is about, in the order the reply lists them.
 const PROPS: [&str; 8] = ["font", "size", "bold", "italic", "underline", "strike", "color", "align"];
-
 
 /// The cells of one `Character` row.
 #[derive(Clone, Copy)]
@@ -274,7 +274,7 @@ fn a_run_whose_row_holds_no_cell_reads_what_it_inherits_and_agrees_with_one_that
     none_mixed(&a);
     assert_eq!(
         state(&a),
-        json!({"font": crate::face_query::shown_default(), "size": 12.0, "bold": false, "italic": false, "underline": false, "strike": false, "color": "#000000", "align": "center"})
+        json!({"font": crate::formatting::look::face_query::shown_default(), "size": 12.0, "bold": false, "italic": false, "underline": false, "strike": false, "color": "#000000", "align": "center"})
     );
     assert_eq!(mixed(&ask(&mut s, 0, 6)), ["bold"]);
 }

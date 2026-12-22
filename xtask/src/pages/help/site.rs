@@ -1,16 +1,14 @@
-//! The website's pages made from the help tree (design section 11.1): `cargo xtask help --write` writes each published topic as the page at its `path`, and
-//! `cargo xtask help check` fails on a page that is not what its topic makes.
+//! The website's pages made from the help tree: `cargo xtask help --write` writes each published topic as a page, and `cargo xtask help check` fails
+//! on a page that is not what its topic makes.
 //!
-//! **Where a page's parts come from.** Its words are the topic's. Its head's other tags, its masthead, closing section and footer are those of `site/browser.html`, so
-//! that a change to the pages' frame is made in one place; and what `cargo xtask site --write` keeps in step (canonical address, social tags, structured data,
-//! repository and app links) is made by the [`Finish`] the command gives, which is that very code.
-//!
-//! **Where the pages are.** A topic's page is `site/<path>.html`, `help/<id>` when the header has no `path` (the help home, `home`, is `help/index`). The guides' index is the
-//! topic at `guides/index`: its first list says which guides there are and their order; the pages under `guides/` take their place, route and next guide from it.
-//!
-//! **Published ids.** Each id that was ever published is a line of `help/published.txt`; the write appends the new ones, and refuses a topic that was published and now says
-//! `site: no`, since its address would stop working.
+//! The words are the topic's, and the frame is that of `site/browser.html`, so that a change to the frame is made in one place. What
+//! `cargo xtask site --write` keeps in step is made by the [`Finish`] the command gives, which is that very code. docs/website.md, "Help pages and
+//! guides", says where a page is and what it takes from where.
 
+mod frame;
+mod pictures;
+
+pub use pictures::{Picture, Pictures};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::Read as _;
@@ -22,9 +20,13 @@ use diacraft_help::{Block, Span, Target, Text, Topic, host, md, parse};
 use super::check;
 use super::keys::Keys;
 use super::site_html::{Context, attribute, escape, words};
+use frame::Frame;
 
 /// The mark of a page this module made, on its `<html>` element.
 pub const MARK: &str = "data-generated=\"help\"";
+/// How a redirect page starts: what the site's checks take it by (`cargo xtask site` neither finishes such a page nor lists it in the sitemap).
+const REDIRECT_START: &str = "<!DOCTYPE html>\n<html lang=\"en\" data-generated=\"help\" data-redirect=\"\">\n";
+
 /// What follows the name of a page in its `<title>`.
 const SUFFIX: &str = " · DiaCraft";
 /// The longest `<title>` the site keeps: what a result of a search shows whole.
@@ -33,12 +35,14 @@ const MAX_TITLE: usize = 60;
 const MAX_PAGE_BYTES: u64 = 1_000_000;
 /// The most files of the site that are looked at.
 const MAX_SITE_FILES: usize = 10_000;
+
 /// The accessible names of the guides' tables (the section's heading names any other table).
 const TABLE_NAMES: [(&str, &str, &str); 3] = [
     ("file-formats", "another-format", "What each drawing can be saved as"),
     ("command-line", "read-the-result", "Exit statuses"),
     ("native-format", "what-it-keeps", "The entries of a .diacraft file"),
 ];
+
 /// The words of a small number.
 const NUMBERS: [&str; 11] = ["none", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 
@@ -61,6 +65,7 @@ pub struct Built {
     /// Why nothing may be written: a published topic that stops being published.
     refused: Vec<String>,
 }
+
 /// What a published topic's page is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -86,8 +91,7 @@ struct Source {
     kind: Kind,
 }
 
-    fn read(root: &Path) -> Result<Pictures, String> {
-    fn preload(&self, name: &str) -> Result<String, String> {
+// ------------------------------------------------------------------------------------------------ the frame
 
 // ------------------------------------------------------------------------------------------------ the build
 
@@ -119,8 +123,15 @@ struct Tree<'a> {
     sections: Sections,
 }
 
-/// The ids of the guides: the topics the first list of the guides' index links, which must be the published pages under `guides/`.
-fn guide_order(sources: &BTreeMap<String, Source>) -> Result<Vec<String>, String> {
+/// A merged topic whose old address sends the reader on.
+struct Redirect {
+    /// The id it had.
+    id: String,
+    /// The id of the topic that lists it.
+    owner: String,
+    /// The page's file under `site/`.
+    name: String,
+}
 
 /// Gives a page as the site's own generator keeps it: `(the page, its name under `site/`)`.
 pub type Finish<'a> = dyn Fn(&str, &str) -> Result<String, String> + 'a;
@@ -128,6 +139,9 @@ pub type Finish<'a> = dyn Fn(&str, &str) -> Result<String, String> + 'a;
 /// The published topics with their pages, and for every topic of the tree whether it is published.
 type Published = (BTreeMap<String, Source>, BTreeMap<String, bool>);
 
+/// Whether `html` is a redirect page this module made for a merged topic.
+pub fn is_redirect(html: &str) -> bool {
+    html.starts_with(REDIRECT_START)
 }
 
 /// The first `len` bytes of a file (fewer when it is shorter).
@@ -152,19 +166,6 @@ fn read_page(path: &Path) -> Result<Option<String>, String> {
     Ok(Some(out))
 }
 
-// ------------------------------------------------------------------------------------------------ the frame
-struct Frame {
-    /// The lines of its head.
-    head: Vec<String>,
-    /// From `<body>` to the masthead: the link that skips to the content.
-    opening: String,
-    masthead: String,
-    closing: String,
-    footer: String,
-}
-impl Frame {
-    fn read(root: &Path) -> Result<Frame, String> {
-    fn head(&self, title: &str, description: &str, preloads: &str) -> String {
 fn body(topic: &Topic) -> Body<'_> {
     let blocks = topic.doc.blocks.as_slice();
     let lead = match blocks.first() {
@@ -264,6 +265,48 @@ fn h1(topic: &Topic, cx: &Context<'_>) -> Result<String, String> {
     Ok(cx.inlines(&spans))
 }
 
+/// A redirect for each entry of the `aliases` of the published topics: a page under `help/` or `guides/` that no topic and no other alias has.
+fn redirects(sources: &BTreeMap<String, Source>) -> Result<Vec<Redirect>, String> {
+    let mut names: BTreeSet<String> = sources.values().map(|s| s.name.clone()).collect();
+    let mut out = Vec::new();
+    for (owner, source) in sources {
+        for alias in &source.topic.header.aliases {
+            let path = alias.path_or_default();
+            let mut parts = path.split('/');
+            let under = matches!(
+                (parts.next(), parts.next(), parts.next()),
+                (Some("help" | "guides"), Some(last), None) if last != "index"
+            );
+            if !under {
+                return Err(format!(
+                    "{}: the alias `{}` is at `{path}`, and an alias's page is under help/ or guides/, not their index",
+                    source.file, alias.id
+                ));
+            }
+            let name = format!("{path}.html");
+            if !names.insert(name.clone()) {
+                return Err(format!("{}: the alias `{}` is at the page `{path}`, which another topic or alias has", source.file, alias.id));
+            }
+            out.push(Redirect { id: alias.id.clone(), owner: owner.clone(), name });
+        }
+    }
+    Ok(out)
+}
+
+/// The page at the old address of a merged topic: it sends the reader to `target`, and says so to a reader and a search engine that do not follow. It
+/// holds a refresh to the topic's page, a plain link to it and its canonical address, and no script.
+fn redirect_page(domain: &str, target: &Source) -> String {
+    let header = &target.topic.header;
+    let title = escape(&header.title);
+    let href = attribute(&target.address);
+    let canonical = attribute(&format!("{domain}/{}", header.site.address(&header.id)));
+    format!(
+        "{REDIRECT_START}<head>\n  <meta charset=\"utf-8\" />\n  <title>Page moved{SUFFIX}</title>\n  <meta http-equiv=\"refresh\" content=\"0; url={href}\" />\n  <link rel=\"canonical\" href=\"{canonical}\" />\n</head>\n<body>\n  <p>This page has moved to <a href=\"{href}\">{title}</a>.</p>\n</body>\n</html>\n"
+    )
+}
+
+/// The ids of the guides: the topics the first list of the guides' index links, which must be the published pages under `guides/`. A link by an alias names the topic.
+fn guide_order(sources: &BTreeMap<String, Source>, moved: &BTreeMap<String, String>) -> Result<Vec<String>, String> {
     let guides: Vec<&Source> = sources.values().filter(|s| s.kind == Kind::Guide).collect();
     let index = sources.values().find(|s| s.kind == Kind::Guides);
     let Some(index) = index else {
@@ -272,20 +315,23 @@ fn h1(topic: &Topic, cx: &Context<'_>) -> Result<String, String> {
             None => Ok(Vec::new()),
         };
     };
-    let listed: Vec<String> = body(&index.topic)
+    let mut listed: Vec<String> = Vec::new();
+    for id in body(&index.topic)
         .sections
         .first()
         .and_then(|s| s.blocks.iter().find_map(|b| if let Block::List(list) = b { Some(list) } else { None }))
-        .map(|list| {
-            list.items
-                .iter()
+        .into_iter()
+        .flat_map(|list| list.items.iter())
         .filter_map(|item| match item.text.spans.first() {
-                    Some(Span::Link { target: Target::Topic { id, .. }, .. }) => Some(id.clone()),
-                    _ => None,
-                })
-                .collect()
+            Some(Span::Link { target: Target::Topic { id, .. }, .. }) => Some(moved.get(id).unwrap_or(id)),
+            _ => None,
         })
-        .unwrap_or_default();
+    {
+        // Two links of the list may name one guide once a guide is merged into another.
+        if !listed.contains(id) {
+            listed.push(id.clone());
+        }
+    }
     for id in &listed {
         if !sources.get(id).is_some_and(|s| s.kind == Kind::Guide) {
             return Err(format!("{}: the index lists `{id}`, which is no published guide (a topic with `path: guides/<name>`)", index.file));
@@ -512,7 +558,8 @@ fn sources(tree: &check::Tree) -> Result<Published, String> {
     Ok((sources, every))
 }
 
-/// The ids of `published.txt` and the new text with what is published now, and why nothing may be written.
+/// The ids of `published.txt` and the new text with what is published now, and why nothing may be written: a topic that was published and says
+/// `site: no` is refused, since its address would stop working.
 fn published(old: &str, sources: &BTreeMap<String, Source>, every: &BTreeMap<String, bool>) -> (String, Vec<String>) {
     let listed: BTreeSet<&str> = old.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
     let refused = listed
@@ -544,19 +591,28 @@ pub fn build(root: &Path, keys: &Keys, finish: &Finish<'_>) -> Result<Built, Str
     }
     let (sources, every) = sources(&read)?;
     let (published, refused) = published(read.published.as_deref().unwrap_or_default(), &sources, &every);
+    let moved_pages = redirects(&sources)?;
+    let moved: BTreeMap<String, String> = moved_pages.iter().map(|r| (r.id.clone(), r.owner.clone())).collect();
     let mut pages = Vec::new();
     if !sources.is_empty() {
         let frame = Frame::read(root)?;
         let pictures = Pictures::read(root)?;
-        let links: BTreeMap<String, String> = sources.iter().map(|(id, s)| (id.clone(), s.address.clone())).collect();
+        let mut links: BTreeMap<String, String> = sources.iter().map(|(id, s)| (id.clone(), s.address.clone())).collect();
+        links.extend(moved.iter().filter_map(|(id, owner)| Some((id.clone(), sources.get(owner)?.address.clone()))));
         let cx = Context { keys, links: &links, pictures: &pictures };
-        let tree =
-            Tree { guides: guide_order(&sources)?, sources: &sources, sections: Sections::parse(read.sections.as_deref().unwrap_or_default()).0 };
+        let guides = guide_order(&sources, &moved)?;
+        let tree = Tree { guides, sources: &sources, sections: Sections::parse(read.sections.as_deref().unwrap_or_default()).0 };
         for source in sources.values() {
             let page = render(source, &tree, &cx, &frame, &pictures).and_then(|raw| finish(&raw, &source.name));
             let html = page.map_err(|e| format!("{}: {e}", source.file))?;
             pages.push(Page { name: source.name.clone(), html });
         }
+    }
+    if !moved_pages.is_empty() {
+        let domain = check::read_site(root)?.domain;
+        let domain = domain.trim_end_matches('/');
+        // A redirect page is whole as it is made: the site's finishing gives a page the tags and data of a page to read.
+        pages.extend(moved_pages.into_iter().filter_map(|r| Some(Page { html: redirect_page(domain, sources.get(&r.owner)?), name: r.name })));
     }
     pages.sort_by(|a, b| a.name.cmp(&b.name));
     Ok(Built { pages, published, refused })
@@ -619,7 +675,9 @@ pub fn write(root: &Path, keys: &Keys, finish: &Finish<'_>) -> Result<(), String
         println!("help: wrote {}/published.txt", host::HELP_TREE);
     }
     for name in orphans(root, &built)? {
-        println!("help: site/{name} was made from a topic, and no topic makes it now: delete it");
+        println!(
+            "help: site/{name} was made from a topic, and no topic makes it now: delete it, or give the merged topic its page in `aliases: id=folder/name`"
+        );
     }
     println!("help: {} pages, {changed} written; now run `cargo xtask site --write`", built.pages.len());
     Ok(())
@@ -639,7 +697,9 @@ pub fn verify(root: &Path, keys: &Keys, finish: &Finish<'_>) -> Result<Vec<Strin
         found.push(format!("{list}: does not list every published topic: run `cargo xtask help --write`"));
     }
     for name in orphans(root, &built)? {
-        found.push(format!("site/{name}: was made from a topic, and no topic makes it now: delete it"));
+        found.push(format!(
+            "site/{name}: was made from a topic, and no topic makes it now: delete it, or give the merged topic its page in `aliases: id=folder/name`"
+        ));
     }
     Ok(found)
 }

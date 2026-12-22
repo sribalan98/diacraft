@@ -70,6 +70,7 @@ fn every_mutator_changes_the_text_and_says_what_it_did_and_a_part_with_nothing_t
     let none = Profile::default();
     let mut rng = Rng::new(2);
     assert!(
+        formula(SAMPLE, &none, &mut rng).is_none() && chain(SAMPLE, &none, &mut rng).is_none() && reference_loop(SAMPLE, &none, &mut rng).is_none()
     );
     assert!(huge_number("<a b=\"c\"/>", &none, &mut rng).is_none(), "no number in the part");
 }

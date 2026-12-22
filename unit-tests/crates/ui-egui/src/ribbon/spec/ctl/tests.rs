@@ -3,7 +3,8 @@
 
 use std::collections::BTreeSet;
 
-use super::*;
+use super::super::*;
+use crate::window::i18n::RIBBON_GROUP;
 
 /// The list of the words to translate, as `cargo xtask i18n extract` writes it.
 const LIST: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../i18n/app/source.tsv"));

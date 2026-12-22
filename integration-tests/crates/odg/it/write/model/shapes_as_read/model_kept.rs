@@ -1,5 +1,4 @@
-//! The markup a shape kept of the file it was read from, as the model writer writes it back (`write_with(doc, None, ..)`, the security scan's three findings on
-//!). A name or a value XML cannot hold is refused in words and never written; a prefix is written only where it stands for the namespace it was read in (declared again on the
+//! The markup a shape kept of the file it was read from, as the model writer writes it back (`write_with(doc, None, ..)`, the security scan's three findings). A name or a value XML cannot hold is refused in words and never written; a prefix is written only where it stands for the namespace it was read in (declared again on the
 //! element where the place binds it otherwise), and markup whose namespace the model does not know is left out and said; and the children a page kept are taken from the cap of the
 //! document's data by their size. Every file written is read again by a namespace-aware walk of the test's own and by the real reader.
 
@@ -10,8 +9,8 @@ use diacraft_container::xml::{El, Node};
 use diacraft_doc::{Document, Kept, RawAttrs, RawElement, RawNode};
 use diacraft_odg::{Limits, SaveNote, WriteError, WriteOptions, Written, read, write_with};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::Drawing;
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::Drawing;
 
 const MY: &str = "urn:example:my";
 const OTHER: &str = "urn:example:other";
@@ -172,7 +171,7 @@ fn kept_markup_whose_prefix_only_a_sibling_declares_is_left_out_and_said_and_the
     assert_eq!(left, [1], "the one attribute left out is said: {:?}", written.notes);
     // And the file reads back with the sibling's element in the namespace it was read in.
     let (back, _) = read(&written.bytes, &Limits::default()).unwrap();
-    let kept = crate::drawing::odf(crate::drawing::shape(&back, 0, 0));
+    let kept = crate::support::drawing::odf(crate::support::drawing::shape(&back, 0, 0));
     assert!(kept.kept.iter().any(|p| matches!(&p.node, RawNode::Element(e) if &*e.name == "my:a")), "{kept:?}");
 }
 

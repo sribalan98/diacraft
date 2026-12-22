@@ -1,3 +1,23 @@
+//! The line ends and the pattern of a tile.
+//!
+//! The tile of a one-dimensional master of DiaCraft's own is a short line with the marks its cells resolve to, as `stencil.list` gives
+//! them ([`Ends`]); the window knows no master by name. What is drawn, and how, is:
+//! each mark is the kind in the box, with its tip on the end vertex; the
+//! line stops short of a solid or hollow mark, follows the pattern and never dashes a mark; a custom end is
+//! number 4, and pattern 0 is drawn solid. On a tile the unit `S` is [`UNIT`] of the figure's longest side, whatever the line's
+//! weight, made smaller when two marks would take more than `MARKS_SHARE` of a short line, and the colours are the stencil ink and fill
+//! tokens alone.
+
+mod mark;
+mod piece;
+
+use mark::Mark;
+pub(crate) use piece::paint;
+use piece::{Piece, mark};
+
+use serde_json::Value;
+
+use crate::edit::geom::{self, P};
 
 /// A mark's unit `S` on a tile, as a share of the figure's longest side: the Triangle (number 4, 2 `S` long and 2 across) is 0.18 of the line long, as the head of the
 /// Data Flow's tile always was.
@@ -23,6 +43,7 @@ pub struct Ends {
     pub pattern: u8,
 }
 
+// ---- the marks ------------------------------------------------------------------------------------------------------------------------------
 
 // ---- the marks on a line ---------------------------------------------------------------------------------------------------------------
 
@@ -163,3 +184,6 @@ pub(crate) fn decorate(lines: &mut Vec<Vec<P>>, ends: Ends) -> Decor {
 
 // ---- the pattern -----------------------------------------------------------------------------------------------------------------------
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/stencils/tile_ends/tests.rs"]
+mod tests;

@@ -258,8 +258,9 @@ fn three_numbers(text: &str, separator: char, widths: [usize; 3]) -> Option<[i16
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/odg/src/read/values/units/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/odg/src/read/values/units/kani_proofs.rs"]
 mod kani_proofs;

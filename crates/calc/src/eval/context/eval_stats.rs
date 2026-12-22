@@ -1,3 +1,5 @@
+//! What an evaluation did that a report may show: counts, no formula and no value.
+
 /// What an evaluation did that a report may show: counts, no formula and no value.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EvalStats {
@@ -7,6 +9,7 @@ pub struct EvalStats {
     pub cycles: u64,
     /// Times the native depth limit was reached.
     pub depth_limit_hits: u64,
+    /// Whether the budget ran out, of steps or of memory. Everything after that gives [`LOOP_ERROR`](crate::rules::LOOP_ERROR).
     pub budget_exhausted: bool,
     /// Whether it was the memory that ran out (`budget_exhausted` is then set too).
     pub memory_exhausted: bool,
@@ -33,3 +36,4 @@ impl EvalStats {
         self.theme_fallbacks = self.theme_fallbacks.saturating_add(next.theme_fallbacks);
         self.cells_worked = self.cells_worked.saturating_add(next.cells_worked);
     }
+}

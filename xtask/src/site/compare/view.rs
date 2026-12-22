@@ -1,18 +1,45 @@
+//! What the page needs to write itself: the data, the repository the links go to, the release, and the names of the tools.
+
+use super::{Area, Basis, CHECKLIST, DRAWIO, Evidence, Only, OnlyCell, Reference, Row, Score, Source, capital, day};
+use crate::help::site_html::attribute;
+use crate::site::compare::comparison::Comparison;
+use crate::site::compare::edition::Edition;
+use crate::site::compare::us::Us;
+use crate::site::compare::value::Value;
+use std::collections::BTreeSet;
+
+const LIBREOFFICE: &str = "LibreOffice Draw";
+
+const OURS: &str = "DiaCraft";
+
+/// What the page needs to write itself: the data, the repository the links go to, the release, and the names of the tools.
+pub(super) struct View<'a> {
+    pub(super) cmp: &'a Comparison,
+    pub(super) repository: &'a str,
+    pub(super) version: &'a str,
+    /// The reference app, as a page of the site may name it.
+    pub(super) reference: String,
 }
 
 impl View<'_> {
     fn td(&self, column: &str, class: &str, inner: &str) -> String {
+        format!("<td role=\"cell\" data-col=\"{}\" class=\"{class}\">{inner}</td>", attribute(column))
     }
 
     /// The link to a file of the repository on GitHub, marked as `cargo xtask site --write` marks the links it keeps current.
     fn repo_link(&self, path: &str, text: &str) -> String {
         format!(
             "<a data-repo=\"/blob/HEAD/{}\" href=\"https://github.com/{}/blob/HEAD/{}\">{}</a>",
+            attribute(path),
+            attribute(self.repository),
+            attribute(path),
+            attribute(text)
         )
     }
 
     /// A sentence that says what was read, with the name of the reference app where the data says "the reference app".
     fn sentence(&self, text: &str) -> String {
+        attribute(&capital(&text.replace("the reference app", &self.reference)))
     }
 
     /// The list of sources of a cell: an address is a link, a sentence is text.
@@ -23,6 +50,7 @@ impl View<'_> {
         let mut out = String::from("<ul class=\"cmp-src\">");
         for source in sources {
             match source {
+                Source::Link(url) => out.push_str(&format!("<li><a href=\"{}\">{}</a></li>", attribute(url), attribute(&link_label(url)))),
                 Source::Text(text) => out.push_str(&format!("<li>{}</li>", self.sentence(text))),
             }
         }
@@ -53,6 +81,7 @@ impl View<'_> {
     /// The DiaCraft cell of the row `id`: the mark, what the checklist says in numbers, the link to it, and the row's id, which a correction can name.
     fn us_cell(&self, id: &str, us: &Us) -> String {
         let mut inner = mark(us.value(), true);
+        let named = format!("<p class=\"cmp-read\">Row id {}</p>", attribute(id));
         match us {
             Us::Checklist { items, .. } => {
                 let count = |wanted: Score| items.iter().filter(|(_, score)| *score == wanted).count();
@@ -76,6 +105,8 @@ impl View<'_> {
     fn row(&self, row: &Row) -> String {
         format!(
             "<tr role=\"row\"><th scope=\"row\" role=\"rowheader\" id=\"{}\">{}</th>{}{}{}{}</tr>\n",
+            attribute(&row.id),
+            attribute(&row.feature),
             self.reference_cell(&row.reference),
             self.evidence_cell(DRAWIO, "cmp-io", &row.drawio),
             self.evidence_cell(LIBREOFFICE, "cmp-lo", &row.libreoffice),
@@ -89,15 +120,20 @@ impl View<'_> {
             "<thead role=\"rowgroup\"><tr role=\"row\"><th scope=\"col\" role=\"columnheader\">Feature</th><th scope=\"col\" role=\"columnheader\"><b>{}</b></th>\
              <th scope=\"col\" role=\"columnheader\"><b>{DRAWIO}</b></th><th scope=\"col\" role=\"columnheader\"><b>LibreOffice®</b> Draw</th>\
              <th scope=\"col\" role=\"columnheader\" class=\"cmp-us\"><b>{OURS}</b></th></tr></thead>",
+            attribute(&self.reference)
         )
     }
 
     fn area(&self, at: usize, area: &Area) -> String {
         let rows: Vec<&Row> = self.cmp.rows.iter().filter(|row| row.area == at).collect();
+        let label = attribute(&area.label);
         let mut out = format!(
             "<section class=\"cmp-area\" id=\"area-{key}\"><details open=\"open\"><summary><h2>{label}</h2><span class=\"cmp-count\">{n} rows</span></summary>\n\
              <div class=\"cmp-scroll\" role=\"region\" aria-label=\"{label}: the comparison\" tabindex=\"0\">\n\
              <table class=\"cmp-table\" role=\"table\"><caption class=\"visually-hidden\">{label}: each feature in {reference}, {DRAWIO}, {LIBREOFFICE} and {OURS}</caption>\n{head}\n<tbody role=\"rowgroup\">\n",
+            key = attribute(&area.key),
+            n = rows.len(),
+            reference = attribute(&self.reference),
             head = self.thead()
         );
         for row in rows {
@@ -107,14 +143,20 @@ impl View<'_> {
         out
     }
 
+    pub(super) fn areas(&self) -> String {
         self.cmp.areas.iter().enumerate().map(|(at, area)| self.area(at, area)).collect()
     }
 
+    pub(super) fn toc(&self) -> String {
+        let mut out = String::new();
+        for area in &self.cmp.areas {
+            out.push_str(&format!("<li><a href=\"#area-{}\"><span>{}</span></a></li>\n", attribute(&area.key), attribute(&area.label)));
         }
         out.push_str("<li><a href=\"#only\"><span>Only in DiaCraft</span></a></li>\n");
         out
     }
 
+    pub(super) fn facts(&self) -> String {
         let mut days: BTreeSet<String> = self.cmp.reference_read.clone();
         for row in &self.cmp.rows {
             days.insert(row.libreoffice.read.clone());
@@ -125,11 +167,14 @@ impl View<'_> {
             "<div><dt>Rows</dt><dd><b>{}</b></dd></div>\n<div><dt>Areas</dt><dd><b>{}</b></dd></div>\n<div><dt>Sources read</dt><dd>{}</dd></div>\n<div><dt>DiaCraft</dt><dd>Release <b>{}</b></dd></div>\n",
             self.cmp.rows.len(),
             self.cmp.areas.len(),
+            attribute(&read.join(" · ")),
+            attribute(self.version)
         )
     }
 
     /// The line that says where the cells come from and when they were read, and where to report a correction. It names the copy of
     /// LibreOffice Draw run as a black box only when a cell of it, in a row or in the list of what only DiaCraft has, rests on one.
+    pub(super) fn asof(&self) -> String {
         let (mut io, mut lo) = (BTreeSet::new(), BTreeSet::new());
         for row in &self.cmp.rows {
             io.insert(row.drawio.read.clone());
@@ -150,15 +195,20 @@ impl View<'_> {
              <a data-repo=\"/issues/new\" href=\"https://github.com/{repository}/issues/new\">Report a correction</a> on GitHub with the row, the cell and a public source.</p>\n",
             all_phrase = days_phrase(&all),
             others_phrase = days_phrase(&others),
+            reference = attribute(&self.reference),
             reference_phrase = days_phrase(&self.cmp.reference_read),
             reviewed = day(&self.cmp.reviewed, true),
+            version = attribute(self.version),
+            repository = attribute(self.repository)
         )
     }
 
     /// What each caption under a cell of the reference app means, for the captions the table uses.
+    pub(super) fn editions(&self) -> String {
         let used: BTreeSet<Edition> = self.cmp.rows.iter().map(|row| row.reference.edition).collect();
         let mut out = String::new();
         for (caption, meaning) in used.into_iter().filter_map(Edition::caption) {
+            out.push_str(&format!("<li><strong>{caption}:</strong> {}.</li>\n", attribute(meaning)));
         }
         out
     }
@@ -168,6 +218,7 @@ impl View<'_> {
         let note = if cell.note.is_empty() { String::new() } else { format!("{}. ", self.sentence(&cell.note)) };
         format!(
             "<div><dt>{}</dt><dd>{note}{}<span class=\"cmp-read\">Read {}</span></dd></div>",
+            attribute(name),
             self.source_list(&cell.sources),
             day(&cell.read, false)
         )
@@ -177,6 +228,8 @@ impl View<'_> {
         let docs: Vec<String> = item.docs.iter().map(|path| self.repo_link(path, path.strip_prefix("docs/").unwrap_or(path))).collect();
         format!(
             "<li id=\"{}\"><p class=\"cmp-only-name\">{}</p><dl class=\"cmp-others\">{}{}{}</dl><p class=\"cmp-docs\">In DiaCraft: {}</p></li>\n",
+            attribute(&item.id),
+            attribute(&item.feature),
             self.only_tool(&self.reference, &item.reference),
             self.only_tool(DRAWIO, &item.drawio),
             self.only_tool(LIBREOFFICE, &item.libreoffice),
@@ -184,6 +237,7 @@ impl View<'_> {
         )
     }
 
+    pub(super) fn only(&self) -> String {
         self.cmp.only.iter().map(|item| self.only_item(item)).collect()
     }
 }
@@ -231,3 +285,5 @@ fn link_label(url: &str) -> String {
 
 /// A details element of a cell: the label, and what it opens.
 fn why(label: &str, body: &str) -> String {
+    format!("<details class=\"cmp-why\"><summary>{}</summary>{body}</details>", attribute(label))
+}

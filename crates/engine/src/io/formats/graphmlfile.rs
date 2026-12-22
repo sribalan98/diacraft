@@ -1,8 +1,8 @@
 //! Opens a GraphML file as a new drawing of shapes and glued connectors.
 //!
-//! The reader ([`diacraft_graphml`]) says what the file holds; here each of its graphs becomes a page: each node a shape ([`nodes`]), a group of the file a container round its members
-//! ([`frames`]), each edge a connector glued to its two shapes ([`edges`]) and the values of both Shape Data ([`values`]). A page stands as the file's layout says or is laid out
-//! ([`arrange`]). What could not be kept is told on the card ([`words`]).
+//! The reader ([`diacraft_graphml`]) says what the file holds; here each of its graphs becomes a page: each node a shape (`nodes`), a group of the file a container round its members
+//! (`frames`), each edge a connector glued to its two shapes (`edges`) and the values of both Shape Data (`values`). A page stands as the file's layout says or is laid out
+//! (`arrange`). What could not be kept is told on the card (`words`).
 //!
 //! An import is a new drawing, as a draw.io file's is: the session keeps no file and no bytes, and the drawing opens clean with nothing to undo. A file is read as GraphML when its name ends
 //! in `.graphml` and no other reader has claimed its bytes.
@@ -24,6 +24,7 @@ use diacraft_doc::{Connects, Document};
 use diacraft_graphml::notes::class;
 use diacraft_graphml::{Drawing, ErrorKind, Graph, Notes};
 
+use crate::Session;
 use crate::drawiofile::Done;
 use crate::error::{Result, cannot_open};
 use crate::graphpage::arrange::Drawn;
@@ -32,7 +33,6 @@ use crate::graphpage::refusal::{Refusal, Trouble};
 use crate::graphpage::{Meter, NoMemory};
 use crate::import::Imported;
 use crate::memory::Reservation;
-use crate::{HeldMemory, Session};
 
 /// The longest the drawing's name is, in characters.
 const NAME_CHARS: usize = 128;
@@ -180,12 +180,9 @@ pub(crate) fn open(s: &mut Session, cmd: &str, path: &str, bytes: Vec<u8>, reser
 /// # Errors
 /// The words of the refusal.
 pub fn read_unattended(bytes: &[u8], name: &str) -> std::result::Result<Option<(Document, Imported)>, String> {
-    if !is_ours(name, bytes) {
-        return Ok(None);
-    }
-    let reservation = crate::memory::reserve_read();
-    read(bytes, name, reservation.bytes()).map(Some).map_err(|refusal| refusal.said(&HeldMemory::default(), 0))
+    super::read_unattended(|| is_ours(name, bytes), |room| read(bytes, name, room), |refusal, held, reads| refusal.said(held, reads))
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/graphmlfile/tests.rs"]
 mod tests;

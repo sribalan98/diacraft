@@ -5,7 +5,7 @@
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use serde_json::{Value as Json, json};
 
-use crate::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
+use crate::edit::text::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
 use crate::support::{Window, move_to, press, run_command};
 
 /// A right click of the pointer at a place of the window, as a person gives it.
@@ -161,7 +161,7 @@ fn a_programs_drop_opens_no_dialog() {
 fn type_over(w: &mut Window, name: &str, text: &str) {
     let at = w.state().element(name).unwrap_or_else(|| panic!("{name} is not drawn")).rect.center();
     crate::support::click(w, at);
-    key(w, Key::A, crate::saving::ctrl());
+    key(w, Key::A, crate::files::saving::ctrl());
     if text.is_empty() {
         key(w, Key::Delete, Modifiers::NONE);
     } else {
@@ -169,7 +169,7 @@ fn type_over(w: &mut Window, name: &str, text: &str) {
     }
 }
 
-/// CodeRabbit s5-14 #5: text that is no number in a number box is refused in words, naming the box, and the dialog stays open with nothing sent. An empty box
+/// Text that is no number in a number box is refused in words, naming the box, and the dialog stays open with nothing sent. An empty box
 /// is left out, as before.
 #[test]
 fn a_number_box_that_holds_no_number_keeps_the_dialog_open_in_words() {

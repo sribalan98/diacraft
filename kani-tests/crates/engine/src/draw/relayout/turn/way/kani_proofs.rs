@@ -1,3 +1,9 @@
+//! Kani proofs that turns and flips of a vector undo each other bit for bit ([`Way::turned`]), for every two `f64`, NaN and the infinities included:
+//! four right turns, a left and a right turn in either order, and each flip applied twice.
+
+use super::super::P;
+use super::super::kani_proofs::any_vector;
+use super::Way;
 
 /// Whether two vectors are the same bit for bit (`-0.0` is not `0.0`, and a NaN is the same as itself).
 fn same(a: P, b: P) -> bool {
@@ -33,3 +39,4 @@ fn each_flip_applied_twice_is_no_flip() {
     assert!(same(way.turned(way.turned(v)), v));
     kani::cover!(!same(way.turned(v), v) & (way == Way::FlipHorizontal), "a horizontal flip moves a vector");
     kani::cover!(!same(way.turned(v), v) & (way == Way::FlipVertical), "a vertical flip moves a vector");
+}

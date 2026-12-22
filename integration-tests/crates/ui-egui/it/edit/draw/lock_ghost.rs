@@ -1,4 +1,4 @@
-//! In the window: the ghost of a move goes only where the release puts each shape, and a
+//! The ghost of a move goes only where the release puts each shape, and a
 //! sizing handle that a size lock holds takes no press. The pointer is given to egui as a person's would be; what is
 //! checked is what the last frame painted, the preview of the drag, the cursor and the drawing the release leaves.
 
@@ -8,7 +8,7 @@ use diacraft_ui_egui::theme::Tokens;
 use egui::{CursorIcon, Modifiers, Pos2, Rect, Shape};
 use serde_json::{Value, json};
 
-use crate::editing::{at, edit_window, frame_of, hold};
+use crate::edit::text::editing::{at, edit_window, frame_of, hold};
 use crate::support::{Rest, Window, button, fast_window_with, move_to, run_command};
 
 // ---- sizing handles that a size lock holds ----------------------------------------------------------------------------------------------------------------------
@@ -246,7 +246,7 @@ pub(crate) fn middle_of(w: &Window, id: u32) -> (f64, f64) {
     (x + width / 2.0, y + height / 2.0)
 }
 
-/// ' sighting: a press on the middle of a selected small Member that keeps its height moves it, and starts no resize preview.
+/// A press on the middle of a selected small Member that keeps its height moves it, and starts no resize preview.
 #[test]
 fn a_press_on_the_middle_of_a_small_member_locked_in_height_moves_it() {
     let (mut w, id) = small_member(&["height"]);
@@ -281,7 +281,7 @@ fn a_small_shape_with_no_lock_keeps_the_order_the_sizing_handle_wins_over_its_mi
 #[test]
 #[ignore = "writes pictures of the drags to LOCK_GHOST_DUMP, for a person to look at"]
 fn a_look_at_the_ghosts_of_a_move_and_the_handles_of_a_locked_shape() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("LOCK_GHOST_DUMP").expect("LOCK_GHOST_DUMP names the folder to write to"));
     let look = || {
         let textures = Textures::default();

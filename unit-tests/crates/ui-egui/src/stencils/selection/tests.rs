@@ -1,5 +1,14 @@
+use super::*;
+
+impl Selection {
+    /// Keeps the selected masters that are among `listed`.
+    fn retain_listed(&mut self, listed: &std::collections::HashSet<String>) {
+        self.keys.retain(|k| listed.contains(k));
+    }
+}
 
 /// Basic Shapes at three columns: the Quick Shapes (four) and, in their own rows, the other eight.
+pub(super) fn grid() -> Grid {
     let mut grid = Grid::default();
     for row in [&["a", "b", "c"][..], &["d"], &["e", "f", "g"], &["h", "i", "j"], &["k", "l"]] {
         grid.row(row.iter().map(|s| (*s).to_owned()));

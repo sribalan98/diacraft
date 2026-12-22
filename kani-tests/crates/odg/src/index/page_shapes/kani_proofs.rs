@@ -1,7 +1,18 @@
+//! Kani harnesses of a page's colour lookups (`matches_shape_colour_formula`, `has_run_colour_formula`), run with the hasher's seed fixed.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use super::PageShapes;
+use crate::PageSource;
+
 /// The map constructor reads a thread-local `Cell<(u64, u64)>` seeded by the OS.
 /// Supply its zero seeds to this harness and run the actual hasher and map operations.
+#[expect(dead_code, reason = "the stub's stand-in for `LocalKey::with`: only `kani::stub` names it")]
 struct FixedHashSeed<T>(std::marker::PhantomData<T>);
 
+impl<T: From<(u64, u64)> + 'static> FixedHashSeed<T> {
+    #[expect(dead_code, reason = "the stub's stand-in for `LocalKey::with`: only `kani::stub` names it")]
     fn with<F, R>(_: &'static std::thread::LocalKey<T>, f: F) -> R
     where
         F: FnOnce(&T) -> R,
@@ -10,6 +21,7 @@ struct FixedHashSeed<T>(std::marker::PhantomData<T>);
     }
 }
 
+/// An accepted local expression is matched by its exact source, cell name and shape ID.
 #[kani::proof]
 #[kani::stub(std::thread::LocalKey::with, FixedHashSeed::with)]
 #[kani::unwind(3)]
@@ -59,4 +71,3 @@ fn run_colour_lookup_matches_recorded_rows() {
     kani::cover!(found, "a recorded row is accepted");
     kani::cover!(!found, "an unrecorded row is rejected");
 }
-

@@ -400,7 +400,7 @@ fn both_window_commands_are_in_the_registry() {
 #[test]
 #[ignore = "writes pictures of the translated window to LANGUAGE_DUMP, for a person to look at"]
 fn a_look_at_the_language_page_and_the_ribbon() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("LANGUAGE_DUMP").expect("LANGUAGE_DUMP names the folder to write to"));
     for (language, theme, width) in [
         ("de", "light", 1280.0),

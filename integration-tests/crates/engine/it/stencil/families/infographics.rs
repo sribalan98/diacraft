@@ -3,15 +3,15 @@
 //! `shape.move_control`, `shape.actions`, `shape.run_action`, `container.add_member`, `edit.undo` and the saves. Each spec's inventory (SV1), units (SV2)
 //! and every master's M20 vector are checked against the numbers the specs give (`infographics/vectors.rs`), never against DiaCraft's own tables.
 
+mod vectors;
+
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef, TextPart};
 use diacraft_engine::Session;
 use diacraft_engine::draw::{shape_frame, shown_parts_with};
 use serde_json::{Value, json};
 
 use crate::snapshot;
-use crate::stencil_open::Dir;
-
-mod vectors;
+use crate::stencil::store::stencil_open::Dir;
 use vectors::{KEYS, VECTORS};
 
 const MM: f64 = 25.4;
@@ -151,7 +151,7 @@ fn sv1_search_finds_each_master_by_its_name_and_by_a_reference_name_that_is_word
 fn sv1_a_drawing_that_names_the_reference_master_drops_diacrafts() {
     let mut s = blank("metric");
     for (n, (id, name, key)) in KEYS.iter().enumerate() {
-        #[allow(clippy::cast_precision_loss, reason = "74 masters")]
+        #[expect(clippy::cast_precision_loss, reason = "74 masters")]
         let (x, y) = (1.0 + (n % 8) as f64 * 1.2, 1.0 + (n / 8) as f64 * 0.8);
         let p = page(&s);
         let shape = id_of(&run(&mut s, "shape.drop", json!({ "stencil": stencil_of(id), "master": key, "x": x, "y": y, "page": p })));
@@ -189,7 +189,7 @@ fn sv2_with_no_us_size_known_each_master_drops_at_its_metric_size_in_a_us_drawin
     for units in ["us", "metric"] {
         let mut s = blank(units);
         for (n, v) in VECTORS.iter().enumerate() {
-            #[allow(clippy::cast_precision_loss, reason = "74 masters")]
+            #[expect(clippy::cast_precision_loss, reason = "74 masters")]
             let shape = drop(&mut s, v.id, 1.0 + (n % 6) as f64 * 1.5, 1.0 + (n / 6) as f64 * 0.7);
             let f = shape_frame(s.document().unwrap(), page(&s), shape).unwrap();
             let (w, h) = v.box_mm;
@@ -205,7 +205,7 @@ fn m20_each_master_drops_with_its_box_points_handles_data_menu_and_locks() {
     let mut bad = Vec::new();
     let mut s = blank("metric");
     for (n, v) in VECTORS.iter().enumerate() {
-        #[allow(clippy::cast_precision_loss, reason = "74 masters")]
+        #[expect(clippy::cast_precision_loss, reason = "74 masters")]
         let (x, y) = (1.0 + (n % 6) as f64 * 1.5, 1.0 + (n / 6) as f64 * 0.7);
         let id = drop(&mut s, v.id, x, y);
         let p = page(&s);

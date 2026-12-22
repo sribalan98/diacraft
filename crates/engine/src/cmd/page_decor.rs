@@ -1,9 +1,9 @@
 //! Design, Backgrounds: the commands behind the Backgrounds and the Borders & Titles galleries. The designs and the rules of the shapes they make are in `draw/decor` and in
-//! `docs/editing-commands.md`, "Page designs".
+//! `docs/commands/themes.md`, "Page designs".
 
 use serde_json::{Value, json};
 
-use super::page_setup::target_page;
+use super::params::page_or_first;
 use super::{CommandSpec, always, has_document, optional_text, required_text};
 use crate::Session;
 use crate::draw::decor::{self, Family};
@@ -45,9 +45,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Background Color",
             ["Design", "Backgrounds"],
             None,
-            "color: text, the colour of the ground of the page's background design: #RRGGBB, a colour of the theme of the page the design is drawn on as theme:accent1 \
-             (with a shade as theme:accent1:40 lighter or theme:accent1:-25 darker), which follows that theme, or default for the design's own colour; \
-             page: whole number, optional, the id of the page (default: the first page that is not a background)",
+            "color: text, the colour of the ground of the page's background design. It is #RRGGBB, a colour of the theme of the page the design is drawn \
+             on as theme:accent1, or default for the design's own colour. A theme colour may have a shade as theme:accent1:40 lighter or theme:accent1:-25 \
+             darker, and it follows that theme; page: whole number, optional, the id of the page (default: the first page that is not a background)",
             has_document,
             background_color
         ),
@@ -56,8 +56,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Border Title",
             ["Design", "Backgrounds"],
             None,
-            "text: text, the words of the title of the page's border design (a new line is `\\n`, and an empty text clears them); \
-             page: whole number, optional, the id of the page (default: the first page that is not a background)",
+            "text: text, the words of the title of the page's border design (a line break is `\\n`, and an empty text clears them); \
+             page: whole number, optional. The id of the page (default: the first page that is not a background)",
             has_document,
             title
         ),
@@ -101,7 +101,7 @@ fn answer(doc: &diacraft_doc::Document, page: u32) -> Value {
 }
 
 fn apply(s: &mut Session, p: &Value, family: Family, cmd: &'static str, label: &'static str) -> Result<Value> {
-    let page = target_page(s, p, cmd)?;
+    let page = page_or_first(s, p, cmd)?;
     let word = required_text(p, "design", cmd)?;
     let id = (!word.eq_ignore_ascii_case("none")).then_some(word);
     // The new shapes' ids are above every id the session has given on the pages concerned.
@@ -114,6 +114,7 @@ fn apply(s: &mut Session, p: &Value, family: Family, cmd: &'static str, label: &
         let before = doc.clone();
         let applied = decor::set_design(doc, page, family, id, above).map_err(|e| e.into_engine(cmd))?;
         if applied.changed {
+            decor::locks::refuse_written(&before, doc, page).map_err(|e| e.into_engine(cmd))?;
             crate::draw::settle_pages(doc, &before).map_err(|e| e.into_engine(cmd))?;
             crate::draw::fields::refresh_all_after_edit(doc, &crate::draw::fields::Env::none());
         }
@@ -144,7 +145,7 @@ fn border(s: &mut Session, p: &Value) -> Result<Value> {
 /// nothing changed, when the page shows no background design or its design has no ground.
 fn background_color(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.design_background_color";
-    let page = target_page(s, p, ID)?;
+    let page = page_or_first(s, p, ID)?;
     let word = required_text(p, "color", ID)?;
     let paint = crate::formatting::parse_paint(word, "color", false).map_err(|e| e.into_engine(ID))?;
     s.edit_if("Background Color", |doc| {
@@ -152,6 +153,7 @@ fn background_color(s: &mut Session, p: &Value) -> Result<Value> {
         let changed = decor::set_ground_colour(doc, page, paint).map_err(|e| e.into_engine(ID))?;
         // A design page copied for this page is a new page, which formulas that read pages see.
         if changed {
+            decor::locks::refuse_written(&before, doc, page).map_err(|e| e.into_engine(ID))?;
             crate::draw::settle_pages(doc, &before).map_err(|e| e.into_engine(ID))?;
             crate::draw::fields::refresh_all_after_edit(doc, &crate::draw::fields::Env::none());
         }
@@ -162,7 +164,7 @@ fn background_color(s: &mut Session, p: &Value) -> Result<Value> {
 /// Sets the title words of the border design of a page → what the page shows.
 fn title(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "page.design_title";
-    let page = target_page(s, p, ID)?;
+    let page = page_or_first(s, p, ID)?;
     let text = optional_text(p, "text", ID)?.ok_or_else(|| bad(ID, "missing `text`"))?;
     if s.document().is_some_and(|d| decor::title_target(d, page).is_none()) {
         return Err(failed(ID, format!("page {page} has no border design to give a title: apply one with page.design_border")));
@@ -172,6 +174,7 @@ fn title(s: &mut Session, p: &Value) -> Result<Value> {
         let changed = decor::set_title(doc, page, text).map_err(|e| e.into_engine(ID))?;
         // A design page copied for this page is a new page, which formulas that read pages see.
         if changed {
+            decor::locks::refuse_written(&before, doc, page).map_err(|e| e.into_engine(ID))?;
             crate::draw::settle_pages(doc, &before).map_err(|e| e.into_engine(ID))?;
             crate::draw::fields::refresh_all_after_edit(doc, &crate::draw::fields::Env::none());
         }

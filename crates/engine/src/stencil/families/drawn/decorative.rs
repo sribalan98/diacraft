@@ -3,8 +3,8 @@
 //! old ones (`meta.rs`); the 5-Point and 6-Point Stars and the Cross moved to Basic Shapes and are found here by their former ids and names (`family_general.rs`). The 8-Point Star's and the Burst's vertices alternate the stated radii at equal
 //! angular steps.
 
-pub(super) mod draw;
-pub(super) mod facts;
+pub(in crate::stencil) mod draw;
+pub(in crate::stencil) mod facts;
 mod masters;
 
-pub(super) use masters::MASTERS;
+pub(in crate::stencil) use masters::MASTERS;

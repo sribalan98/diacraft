@@ -1,9 +1,18 @@
+//! What the tries of one start remember between them: the adapter the last try chose, those a window could not be made on, and those left out.
+
+use std::sync::{Mutex, PoisonError};
+
+use crate::marker::Store;
+
+use super::Key;
 
 /// What the tries of one start remember between them: the adapter the last try chose, those a window could not be made on, and those left out. A later try leaves the failed ones and the
+/// left-out ones out. **Left out** are the adapters an earlier start ended while testing ([`marker`](crate::marker), read when the start began), and those whose test did not return in this start
 /// ([`Memory::leave_out`], which also puts them in the file for the next start).
 #[derive(Debug, Default)]
 pub struct Memory {
     state: Mutex<MemoryState>,
+    pub(super) store: Store,
 }
 
 #[derive(Debug, Default)]
@@ -42,6 +51,7 @@ impl Memory {
         all
     }
 
+    /// The test of `key` did not return in time: it is left out of every later try of this start, and of the next starts (the list file of [`marker`](crate::marker)).
     pub fn leave_out(&self, key: &Key) {
         {
             let mut state = self.state();
@@ -72,4 +82,3 @@ impl Memory {
         self.state().failed.clone()
     }
 }
-

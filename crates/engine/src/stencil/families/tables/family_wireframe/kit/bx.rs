@@ -1,3 +1,10 @@
+//! A box `(x0, y0)` to `(x1, y1)` in shares, in which a glyph is drawn in its own unit square.
+
+use crate::stencil::family_general::figure::Path;
+use crate::stencil::maths::SameMaths;
+
+use super::{line, oval};
+
 /// A box `(x0, y0)` to `(x1, y1)` in shares, in which a glyph is drawn in its own unit square.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::stencil) struct Bx(pub f64, pub f64, pub f64, pub f64);
@@ -42,4 +49,3 @@ impl Bx {
         self.line(&points)
     }
 }
-

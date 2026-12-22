@@ -530,6 +530,7 @@ mod links {
 // ------------------------------------------------------------------------------------------------------------------------ edit and save, again and again
 
 /// One round of the sequence a person does: drop a shape, save in place. Every round must save.
+#[expect(clippy::cast_precision_loss, reason = "the test's round number is a small count, exact in f64")]
 fn drop_and_save(s: &mut Session, round: usize) {
     run(s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 2.0 + round as f64, "y": 3.0}));
     assert!(s.is_dirty(), "round {round}");
@@ -562,8 +563,7 @@ fn rounds_keep_the_document_part(s: &mut Session, path: &str, rounds: usize, wha
 
 #[test]
 fn a_drawing_saved_as_a_file_and_edited_can_be_saved_in_place_again_and_again() {
-    // `file.new`, `file.save_as`, then a shape dropped and a save, over and over: the second in-place save used to fail with "a change to the unknown
-    // elements of the document", because the file the first one read back held the skeleton's `DocumentSettings`, which the drawing's model does not.
+    // `file.new`, `file.save_as`, then a shape dropped and a save, over and over: the second in-place save is written like the first, though the file the first one read back holds the skeleton's `DocumentSettings`, which the drawing's model does not.
     let dir = Dir::new();
     let mut s = blank_session();
     let path = dir.path("loop.vsdx");
@@ -665,7 +665,7 @@ fn applying_a_theme_to_a_single_quoted_crlf_file_adds_its_row_and_keeps_every_ot
 }
 
 /// An unedited save of a file whose document part has two `StyleSheet` rows of one `Name` (with `ID`s 4 and 5, beside the root style's 0) says nothing, as its open does:
-/// the styles carry no data of the other format, so none is left out. A save of such a file once said "the data of 2 pages, masters or styles was left out".
+/// the styles carry no data of the other format, so none is left out.
 #[test]
 fn an_unedited_save_of_a_file_whose_styles_share_a_name_says_nothing_as_its_open_does() {
     let dir = Dir::new();

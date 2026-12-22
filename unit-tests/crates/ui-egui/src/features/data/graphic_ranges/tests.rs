@@ -1,3 +1,6 @@
+use super::*;
+
+const NONE: [&str; 4] = ["75 to 100", "50 to 75", "25 to 50", "0 to 25"];
 
 /// The four ranges of `values`, each as "bottom to top".
 fn rows(values: &[&str]) -> Vec<String> {

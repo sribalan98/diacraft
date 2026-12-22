@@ -1,4 +1,4 @@
-//! The face a shape's text is shown in (gap U21): `shape.formatting` names the face the renderer draws the text in, as the
+//! The face a shape's text is shown in: `shape.formatting` names the face the renderer draws the text in, as the
 //! document or the theme gives its name, and the same function reads it for both. Each test asks the query and then draws the page with a renderer
 //! given the same faces, and checks that the face the query names is the face the renderer drew with.
 //!
@@ -19,7 +19,7 @@ use diacraft_testkit::theme::ThemeXml;
 use kurbo::{Affine, BezPath, Stroke};
 use serde_json::json;
 
-use crate::native_common::{Dir, opened};
+use crate::support::native_common::{Dir, opened};
 use crate::{blank_session, run};
 
 const REGULAR: FontStyle = FontStyle { bold: false, italic: false };
@@ -274,7 +274,7 @@ fn the_marker_with_no_theme_reads_the_root_styles_face() {
 fn a_shape_with_no_face_of_its_own_under_a_theme_is_shown_in_the_themes_font() {
     // A theme applied to a shape with text: the shape follows the `Theme` style, whose `Font` is the theme's call, and holds no face itself.
     let mut s = blank_session();
-    let id = crate::edit::drop_shape(&mut s, "rectangle", 3.0, 4.0);
+    let id = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 3.0, 4.0);
     run(&mut s, "shape.set_text", json!({"id": id, "text": "Hello"}));
     run(&mut s, "theme.apply", json!({"theme": "tidepool"}));
     let theme_font = diacraft_engine::theme::catalogue().iter().find(|t| t.id == "tidepool").unwrap().def.minor_font.clone();
@@ -413,7 +413,7 @@ fn runs_that_differ_in_face_are_mixed_and_runs_that_draw_alike_are_not() {
 #[test]
 fn the_command_answers_a_name_for_every_shape_and_never_null() {
     let mut s = blank_session();
-    let id = crate::edit::drop_shape(&mut s, "rectangle", 3.0, 4.0);
+    let id = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 3.0, 4.0);
     let said = run(&mut s, "shape.formatting", json!({"ids": [id]}))["shapes"][0]["font"].clone();
     // The shape has no text and names no face; the default's name is a string.
     assert_eq!(said, json!(shown_default()));

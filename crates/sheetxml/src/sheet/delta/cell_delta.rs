@@ -1,3 +1,6 @@
+//! The cells of a container that differ from what a reader would rebuild.
+
+use diacraft_doc::{Cell, CellName};
 
 /// The cells of a container that differ from what a reader would rebuild.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -16,3 +19,4 @@ impl CellDelta<'_> {
     pub fn is_empty(&self) -> bool {
         self.changed.is_empty() && self.removed.is_empty()
     }
+}

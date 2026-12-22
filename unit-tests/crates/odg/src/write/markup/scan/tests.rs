@@ -1,3 +1,4 @@
+use super::*;
 
 const OFFICE: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
 
@@ -58,6 +59,7 @@ fn a_version_before_1_2_is_legacy_and_so_is_none_and_what_is_no_version() {
 #[test]
 fn the_scan_gives_the_version_the_root_declares_and_where_a_page_that_is_an_empty_element_ends() {
     let scan = |text: &str| {
+        scan_part_asking(text.as_bytes(), PartKind::Content, &Ask { styles: true, ..Ask::default() }, &Limits::default(), &mut WriteWork::default())
             .unwrap()
     };
     let pages = "<draw:page draw:name=\"a\"/><draw:page draw:name=\"b\"></draw:page><draw:page draw:name=\"c\"> </draw:page>";
@@ -95,6 +97,7 @@ fn the_font_faces_are_scanned_only_when_the_styles_are_asked_for() {
     let ask = Ask { styles: true, ..Ask::default() };
     let asked = scan_part_asking(part.as_bytes(), PartKind::Content, &ask, &limits, &mut WriteWork::default()).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(asked.faces.len(), 1);
+    assert_eq!((asked.faces[0].name.as_str(), asked.faces[0].family.as_str()), ("Mono", "DejaVu Sans Mono"), "the quotes are taken off the family");
 }
 
 /// The bindings a new shape's kept markup is written against are those in force on the element that holds the pages (the first `office:drawing`: the root's declarations under the

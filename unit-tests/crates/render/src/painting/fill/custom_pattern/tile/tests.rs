@@ -1,3 +1,7 @@
+use kurbo::Point;
+
+use super::super::tests::tile;
+use super::*;
 
 #[test]
 fn a_scaled_tile_is_measured_in_the_drawings_units_and_an_unscaled_one_on_paper() {
@@ -13,3 +17,4 @@ fn a_scaled_tile_is_measured_in_the_drawings_units_and_an_unscaled_one_on_paper(
     };
     assert!((step(false) - 1.0).abs() < 1e-9);
     assert!((step(true) - 0.5).abs() < 1e-9);
+}

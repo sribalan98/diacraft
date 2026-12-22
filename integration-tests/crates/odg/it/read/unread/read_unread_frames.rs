@@ -1,14 +1,16 @@
 //! A coordinate, a size or a transform that is no value the reader reads is read as absent, said once in the report, and not held as text (found by the hostile-file sweeps).
 //!
-//! **The bug.** A shape holds the text of its frame (`svg:x1` to `svg:y2` of a segment, `svg:x`, `svg:y`, `svg:width`, `svg:height` and `draw:transform` of a shape placed by a transform,
-//! the centre and radii of a circle) beside the cells that stand for it, and the writer of a drawing from the model gives the text back while the cells are as the read made them. A
-//! `svg:y2` of `infcm`, `NaNcm`, `1e999cm` or `1e308cm` is no length (a length is a decimal number and a unit: ODF 1.4, 18.3.18), so the reader read the end as absent and still held the
-//! text, and the save wrote it back; the check of the bytes made then refused it ("the reader does not read what the save wrote as y2"), so a drawing that opened could not be saved as an
-//! `.odg`. The text the reader does not read is no longer held: what is saved is what the cells say, and the report says that an attribute was read as absent.
+//!
+//! A shape holds the text of its frame (`svg:x1` to `svg:y2` of a segment, `svg:x`, `svg:y`, `svg:width`, `svg:height` and `draw:transform` of a
+//! shape placed by a transform, the centre and radii of a circle) beside the cells that stand for it, and the writer of a drawing from the model
+//! gives the text back while the cells are as the read made them. A `svg:y2` of `infcm`, `NaNcm`, `1e999cm` or `1e308cm` is no length (a length is a
+//! decimal number and a unit: ODF 1.4, 18.3.18), so the reader reads the end as absent and does not hold the text: what is saved is what the cells
+//! say, and the report says that an attribute was read as absent. Were the text held and written back, the check of the bytes made would refuse the
+//! save ("the reader does not read what the save wrote as y2"), and a drawing that opens could not be saved as an `.odg`.
 
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::{Drawing, close, cm};
+use crate::support::drawing::{Drawing, close, cm};
 
 /// What is no length: the four of the sweep, and a plain number, a comma and an exponent.
 const NOT_LENGTHS: [&str; 7] = ["infcm", "NaNcm", "1e999cm", "1e308cm", "5", "1,5cm", "1e2cm"];
@@ -40,7 +42,7 @@ fn read_with_notes(d: &Drawing) -> (diacraft_doc::Document, u64, Vec<String>) {
 #[track_caller]
 fn saved_from_the_model(what: &str, doc: &diacraft_doc::Document, unread: Option<&str>) -> Vec<u8> {
     let written = write_with(doc, None, &WriteOptions::default()).unwrap_or_else(|e| panic!("{what}: the save was refused: {e}"));
-    let text = String::from_utf8_lossy(&crate::write_core::part_bytes(&written.bytes, "content.xml")).into_owned();
+    let text = String::from_utf8_lossy(&crate::write::plan::write_core::part_bytes(&written.bytes, "content.xml")).into_owned();
     if let Some(unread) = unread {
         assert!(!text.contains(&format!("=\"{unread}\"")), "{what}: the text that is no value is not written back: {text}");
     }
@@ -56,7 +58,7 @@ fn an_end_of_a_line_that_is_no_length_is_read_as_absent_said_once_and_the_drawin
         assert_eq!(words.len(), 1, "{bad}: said once: {words:?}");
         assert!(!words[0].contains(bad), "{bad}: the words hold none of the file's text: {}", words[0]);
         let shape = doc.pages.get(0).unwrap().shapes.get(0).unwrap();
-        close(crate::write_core::num_of(shape, "EndX"), cm(5.0));
+        close(crate::write::plan::write_core::num_of(shape, "EndX"), cm(5.0));
         saved_from_the_model(bad, &doc, Some(bad));
     }
     // The control: a line whose ends are all lengths says nothing, and is held as it was.

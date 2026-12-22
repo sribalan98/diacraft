@@ -7,14 +7,18 @@
 //! formula makes is shown as the formula's text and typing replaces it with the text typed; a text a `GUARD` protects, or a file made longer than the box takes, is shown and takes no typing.
 //! A page has no master to inherit from.
 
+mod text;
+
+use text::Text;
+
 use diacraft_engine::doc::Document;
-use diacraft_engine::draw::alt_text::{self as engine, Part, Target};
+use diacraft_engine::draw::alt_text::{self as engine, Target};
 use egui::{RichText, Ui};
 use serde_json::{Value, json};
 
 use super::Dialog;
-use crate::panes::alt_text::{BOX_CHARS, GUARD_WORDS, first_chars, long_words, normalise};
-use crate::theme::{self, Tokens, size};
+use crate::panes::alt_text::BOX_CHARS;
+use crate::window::theme::{self, Tokens, size};
 
 /// The names of the two boxes in `ui.elements`.
 pub(super) const TITLE_BOX: &str = "pagesetup.alttext.title";
@@ -23,17 +27,6 @@ pub(super) const DESCRIPTION_BOX: &str = "pagesetup.alttext.description";
 /// The rows the Description box shows.
 const DESCRIPTION_ROWS: usize = 6;
 
-struct Text {
-    shown: String,
-    was: String,
-    read_only: Option<String>,
-    /// A formula makes the text: the box shows it.
-    formula: bool,
-}
-
-impl Text {
-    fn of(part: &Part) -> Text {
-    fn changed(&self, one_line: bool) -> Option<String> {
 /// The tab's draft.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Alt {
@@ -119,8 +112,5 @@ pub(super) fn tab(ui: &mut Ui, t: &Tokens, dialog: &mut Dialog, seen: &mut Vec<(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn part(text: &str, length: usize) -> Part {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/dialogs/page_setup/alt_text/tests.rs"]
+mod tests;

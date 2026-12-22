@@ -20,3 +20,6 @@ pub fn with_hash_mask<R>(mask: u64, f: impl FnOnce() -> R) -> R {
     f()
 }
 
+pub(crate) fn mask() -> u64 {
+    MASK.with(Cell::get)
+}

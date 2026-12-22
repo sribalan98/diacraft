@@ -1,3 +1,7 @@
+//! The collector that fills the lists of a report, each bounded.
+
+use super::ReadReport;
+
 /// The collector that fills the lists of a report, each bounded.
 pub(crate) struct Notes {
     pub report: ReadReport,
@@ -28,3 +32,5 @@ impl diacraft_sheetxml::Diagnostics for Notes {
     fn formula_error(&mut self, class: &'static str) {
         let n = self.report.formula_errors.entry(class).or_insert(0);
         *n = n.saturating_add(1);
+    }
+}

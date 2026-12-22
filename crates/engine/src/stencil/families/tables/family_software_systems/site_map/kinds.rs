@@ -5,15 +5,16 @@
 //!   gives the id of the Web Site Map master that stands for it: the node, or its hidden link form. Letter case and spaces round it are ignored. **What it does not know is a plain
 //!   page**: an empty, unknown or overlong kind gives the HTML node, never an error.
 
-#![allow(dead_code, reason = "the site map wizard reads it; it lands after the family, and the family's tests read it now")]
-
 /// The longest kind read, in bytes: past it the kind is a plain page.
+#[cfg_attr(not(test), expect(dead_code, reason = "the site map wizard's, which is not built: the family's tests read it"))]
 const MOST: usize = 2_048;
 
 /// The node of a plain page, which an unknown kind gives.
+#[cfg_attr(not(test), expect(dead_code, reason = "the site map wizard's, which is not built: the family's tests read it"))]
 const PLAIN: &str = "html";
 
 /// The nodes by the words, media types and file extensions that name them. A word is the node's own name or a common word for its kind.
+#[cfg_attr(not(test), expect(dead_code, reason = "the site map wizard's, which is not built: the family's tests read it"))]
 const NAMES: [(&str, &[&str]); 38] = [
     ("home", &["home", "home page", "homepage", "start page", "index"]),
     ("html", &["html", "page", "web page", "webpage", "hypertext", "text/html", "application/xhtml+xml", "htm", "xhtml", "shtml"]),
@@ -137,9 +138,11 @@ const NAMES: [(&str, &[&str]); 38] = [
 ];
 
 /// The node of a media type's family when no type of it is listed.
+#[cfg_attr(not(test), expect(dead_code, reason = "the site map wizard's, which is not built: the family's tests read it"))]
 const FAMILIES: [(&str, &str); 4] = [("image/", "graphic-bitmap"), ("audio/", "audio"), ("video/", "video"), ("text/", "text")];
 
 /// The node a name stands for, if it is one of [`NAMES`] (or a node's id, with hyphens or spaces).
+#[cfg_attr(not(test), expect(dead_code, reason = "the site map wizard's, which is not built: the family's tests read it"))]
 fn named(word: &str) -> Option<&'static str> {
     let spaced = word.replace(['-', '_'], " ");
     NAMES
@@ -149,6 +152,7 @@ fn named(word: &str) -> Option<&'static str> {
 }
 
 /// The node of an address's path: its file's extension, else a plain page.
+#[cfg_attr(not(test), expect(dead_code, reason = "the site map wizard's, which is not built: the family's tests read it"))]
 fn of_path(path: &str) -> &'static str {
     let path = path.split(['?', '#']).next().unwrap_or("");
     let last = path.rsplit('/').next().unwrap_or("");
@@ -159,6 +163,7 @@ fn of_path(path: &str) -> &'static str {
 }
 
 /// The node of `kind`.
+#[cfg_attr(not(test), expect(dead_code, reason = "the site map wizard's, which is not built: the family's tests read it"))]
 fn node_of(kind: &str) -> &'static str {
     let kind = kind.trim();
     if kind.is_empty() || kind.len() > MOST {
@@ -200,6 +205,7 @@ fn node_of(kind: &str) -> &'static str {
 
 /// **The id of the Web Site Map master for a page or link of `kind`**: the node (`web-site-map.html`) or, with `links`, its hidden link form
 /// (`web-site-map.html-links`). An unknown kind gives the plain page's.
+#[cfg_attr(not(test), expect(dead_code, reason = "the site map wizard's, which is not built: the family's tests read it"))]
 pub(crate) fn site_map_master(kind: &str, links: bool) -> &'static str {
     let stem = node_of(kind);
     let id = |node: &'static str, link: &'static str| if links { link } else { node };
@@ -245,5 +251,6 @@ pub(crate) fn site_map_master(kind: &str, links: bool) -> &'static str {
     }
 }
 
-/// The kinds the function knows, with the node each gives: for the tests and the wizard's documentation.
 #[cfg(test)]
+#[path = "../../../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_software_systems/site_map/kinds/tests.rs"]
+pub(in crate::stencil::families::tables::family_software_systems) mod tests;

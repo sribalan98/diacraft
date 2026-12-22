@@ -1,6 +1,8 @@
 //! The data parts of a package, read into the model and written from it (vectors).
 //! Every file here is made in the test; none is a sample's bytes.
 
+mod rewrite;
+
 use std::sync::Arc;
 
 use diacraft_doc::Document;
@@ -13,11 +15,9 @@ use diacraft_testkit::package::{NS_2012, NS_R, PageSpec, Pkg, VIS, VsdxBuilder, 
 use diacraft_vsdx::{Limits, OriginalBytes, Written, write_with};
 use proptest::prelude::*;
 
-use crate::canon_implied_rows::repacked;
-use crate::model_writer::{model_write, options, parts};
+use crate::canon::canon_implied_rows::repacked;
+use crate::write::model::model_writer::{model_write, options, parts};
 use crate::{read_ok, read_with};
-
-mod rewrite;
 
 const CONNECTIONS: &str = "/visio/data/connections.xml";
 const RECORDSETS: &str = "/visio/data/recordsets.xml";
@@ -711,7 +711,7 @@ fn drs_v9_a_new_choice_replaces_the_attribute_and_a_choice_not_changed_writes_wh
 
 #[test]
 fn drs_v9_a_replace_links_key_of_diacrafts_own_part_is_neither_read_nor_written_again() {
-    // A file an older build saved holds the rule in the item of DiaCraft's own part, and its list has no `ReplaceLinks`.
+    // A file with the rule in the item of DiaCraft's own part and no `ReplaceLinks` in its list.
     let original = base().build();
     let (mut doc, _) = read_ok(&original);
     let id = add_costs(&mut doc, key(&["ID"]));

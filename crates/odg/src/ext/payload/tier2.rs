@@ -1,3 +1,10 @@
+//! A shape's tier 2.
+
+use super::names::Gone;
+use crate::ext::payload::Glue;
+use diacraft_doc::{Cells, Section, ShapeType, Text};
+use std::sync::Arc;
+
 /// A shape's tier 2.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Tier2 {
@@ -42,6 +49,7 @@ impl Tier2 {
     /// characters whose formatting the markup cannot say whole, so its rows ride over what the markup gives. They are the text's formatting, and are judged by its fingerprint (`fp-format`).
     pub(crate) fn carries_text_rows(&self) -> bool {
         self.sections.iter().any(|s| Tier2::TEXT_ROWS.contains(&s.name.as_str()))
+            || self.gone.iter().any(|g| matches!(g, super::super::names::Gone::Section(k) if Tier2::TEXT_ROWS.contains(&k.name.as_str())))
     }
 
     /// Whether it carries nothing beside the id: no cell, section, text, name, master or removal.
@@ -62,3 +70,7 @@ impl Tier2 {
             && self.gone.is_empty()
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/ext/payload/tier2/tests.rs"]
+mod tests;

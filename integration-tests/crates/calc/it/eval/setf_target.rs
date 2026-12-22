@@ -26,6 +26,8 @@ const CHAIN: u32 = 200;
 struct Held {
     formula: String,
     saved: String,
+}
+
 fn user(name: &str) -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(name), "Value")
 }
@@ -44,7 +46,7 @@ fn with_formula(shape: ShapeBuilder, name: &str, formula: &str, saved: &str) -> 
     shape.row_formula("User", None, RowKey::name(name), "Value", formula, saved)
 }
 
-/// `C1` is `Height`, and each of `C2` to `C<CHAIN>` is the one before plus 1: a chain that costs [`CHAIN`] formulas to work out. `Height` is 1, so `C<n>` holds `n`.
+/// `` is `Height`, and each of `` to `C<CHAIN>` is the one before plus 1: a chain that costs [`CHAIN`] formulas to work out. `Height` is 1, so `C<n>` holds `n`.
 fn with_chain(mut shape: ShapeBuilder) -> ShapeBuilder {
     shape = shape.cell("Height", "1");
     shape = with_formula(shape, "C1", "Height", "1");
@@ -52,8 +54,6 @@ fn with_chain(mut shape: ShapeBuilder) -> ShapeBuilder {
         shape = with_formula(shape, &format!("C{k}"), &format!("User.C{}+1", k - 1), &k.to_string());
     }
     shape
-}
-
 }
 
 /// A target that holds a constant formula: one formula, as the chain's twin is, and nothing behind it.

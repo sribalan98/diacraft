@@ -1,3 +1,5 @@
+//! The binary operators, with the ranks.
+
 /// The binary operators, with the ranks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BinaryOp {
@@ -107,4 +109,3 @@ impl BinaryOp {
         }
     }
 }
-

@@ -1,4 +1,4 @@
-//! Shape effects in a PDF and a print (the owner's ruling (a)): a blur is the effect's shape under a soft mask made
+//! Shape effects in a PDF and a print: a blur is the effect's shape under a soft mask made
 //! from a grey picture of the blur at 300 dots per inch on paper, cut to the effect's reach, the shape and its text staying vector; an effect
 //! with no blur stays vector; and what is still left out says so.
 //!
@@ -18,11 +18,13 @@ use kurbo::{Point, Rect};
 use crate::readback::{PaintedPicture, Seen, read_page};
 use crate::support::*;
 
+/// The effect kinds a PDF draws as effects, neither left out nor hard-edged.
 const EFFECT_KINDS: [SkipKind; 6] =
     [SkipKind::Glow, SkipKind::SoftEdges, SkipKind::Reflection, SkipKind::ShadowInner, SkipKind::BlurFlattened, SkipKind::ShadowApproximate];
 
 /// A drawing of one shape, and the places of it, in points, that are compared.
 type Compared = (&'static str, ShapeBuilder, &'static [(f64, f64)]);
+
 /// A length in points as the inches a cell holds.
 fn pt(v: f64) -> String {
     (v / 72.0).to_string()
@@ -68,7 +70,6 @@ fn exported(shapes: Vec<ShapeBuilder>) -> (Exported, Seen) {
     export(&one_page(shapes), &plain())
 }
 
-/// The effect kinds a PDF used to leave out or draw hard-edged.
 fn no_effect_rows(out: &Exported) {
     for kind in EFFECT_KINDS {
         assert_eq!(out.count(kind), 0, "{kind:?}: {:?}", out.skipped);
@@ -394,7 +395,6 @@ fn ppm(bytes: &[u8]) -> (usize, usize, &[u8]) {
     assert_eq!((fields[0].as_str(), fields[3].as_str()), ("P6", "255"));
     (fields[1].parse().expect("a width"), fields[2].parse().expect("a height"), &bytes[at + 1..])
 }
-
 
 /// Another reader draws the PDF as the page is drawn: poppler, where the machine has it, against the canvas at the same 150 pixels to the
 /// inch, at places in the soft parts of each effect.

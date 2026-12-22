@@ -1,3 +1,9 @@
+//! A style property: its text as written and what it reads as.
+
+use super::super::styles::P;
+use crate::read::Reader;
+use crate::read::styling::typed::Typed;
+
 /// A style property: its text as written and what it reads as.
 #[derive(Debug)]
 pub(crate) struct Prop {
@@ -11,4 +17,3 @@ impl Prop {
         Prop { typed: Typed::of(r, p, text), text: text.to_owned() }
     }
 }
-

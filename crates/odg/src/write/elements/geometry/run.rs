@@ -1,5 +1,13 @@
+//! The rows of a section from one `MoveTo` to the next: a run of the stroke.
+
+use crate::write::elements::geometry::Piece;
+use crate::write::elements::geometry::Pt;
+
 /// The rows of a section from one `MoveTo` to the next: a run of the stroke.
 #[derive(Clone, Debug, PartialEq)]
+pub(super) struct Run {
+    pub(super) start: Pt,
+    pub(super) pieces: Vec<Piece>,
 }
 
 impl Run {
@@ -11,3 +19,7 @@ impl Run {
     }
 
     /// A run that goes on and ends where it began.
+    pub(super) fn closed(&self) -> bool {
+        !self.pieces.is_empty() && self.end() == self.start
+    }
+}

@@ -1,3 +1,37 @@
+//! The shapes of a page as they are placed, one after another.
+
+use super::super::Current;
+use super::super::Problem;
+use super::super::breaks::Breaks;
+use super::super::breaks::delta_off;
+use super::super::carry_out;
+use super::super::current;
+use super::super::moves_of;
+use super::super::scope;
+use super::super::scope::Alignment;
+use super::super::scope::Closing;
+use super::super::scope::Piece;
+use super::super::spacing;
+use super::super::spacing::Spaced;
+use super::super::spacing::within_line;
+use super::super::turn::overlap;
+use super::super::turn::rect_at;
+use super::Below;
+use super::pair;
+use super::pair::Lie;
+use super::pair::Link;
+use super::spots::Spots;
+use super::stack;
+use super::stack::Along;
+use super::walk;
+use super::walk::Step;
+use crate::draw::move_lock::MoveLock;
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+use diacraft_doc::Document;
+use diacraft_doc::SheetRef;
+use std::collections::HashSet;
+
 /// What [`autoalign`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Aligned {
@@ -29,6 +63,7 @@ struct Placing<'a> {
     below: Below,
     spots: Spots,
     /// The link that reaches each shape.
+    pub(super) by: Vec<Option<usize>>,
     /// The new middle of each shape, where it stands until it is placed.
     put: Vec<P>,
     /// Whether a shape is lined up itself, or below one that is: the others stay where they are.
@@ -259,3 +294,6 @@ pub fn autoalign_space(doc: &mut Document, page: u32, ids: Option<&[u32]>, gap: 
     })
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/relayout/align/placing/tests.rs"]
+mod tests;

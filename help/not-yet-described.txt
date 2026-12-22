@@ -1,5 +1,5 @@
 # Controls and commands with no row in tips.tsv yet, one key a line: the id of a ribbon control or of a command.
-# The coverage test (crates/ui-egui/tests/it/help_tips.rs) lets these through. A key that gets a row, or whose control is gone, must be
+# The coverage test (integration-tests/crates/ui-egui/it/help/help_tips.rs) lets these through. A key that gets a row, or whose control is gone, must be
 # taken off. The last content task removes this file.
 ArrowPair1
 ArrowPair10

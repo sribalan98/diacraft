@@ -1,13 +1,28 @@
+//! What `shape.placement` answered for a selection.
+
+use std::sync::Arc;
+
+use serde_json::Value;
+
+use super::{End, Place};
+
 /// What `shape.placement` answered for a selection.
 #[derive(Debug)]
+pub(in crate::panes) struct Placements {
+    pub(super) shapes: Vec<Place>,
 }
 
 /// What the window keeps of the last `shape.placement` it asked: for which revision, page and shapes, and the answer.
 #[derive(Default)]
+pub(crate) struct PlacementCache {
+    /// The drawing's generation and revision, the page and the shapes the answer is for.
+    pub(super) key: Option<(u64, u64, u32, Vec<u32>)>,
+    pub(super) read: Option<Arc<Placements>>,
 }
 
 impl Placements {
     /// Reads the answer. `None` where it does not have the shape.
+    pub(super) fn read(answer: &Value) -> Option<Placements> {
         let shapes = answer.get("shapes")?.as_array()?;
         let mut read = Vec::with_capacity(shapes.len());
         for s in shapes {
@@ -39,3 +54,8 @@ fn end_of(v: Option<&Value>) -> Option<End> {
     let glued_to =
         v.get("glued").filter(|g| g.is_object()).map(|g| g.get("id").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).unwrap_or(0));
     Some(End { x: number(v, "x")?, y: number(v, "y")?, glued_to })
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/panes/size_position/placements/tests.rs"]
+mod tests;

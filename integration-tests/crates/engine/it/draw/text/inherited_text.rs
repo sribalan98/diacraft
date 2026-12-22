@@ -17,7 +17,7 @@ use diacraft_engine::stencil::all_masters;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use serde_json::json;
 
-use crate::edit::{doc, id_of};
+use crate::draw::shapes::edit::{doc, id_of};
 use crate::{blank_session, run};
 
 const ATTRIBUTES: &str = "+ attribute : Type";
@@ -432,7 +432,7 @@ fn an_edited_placeholder_keeps_the_run_it_showed_through_the_three_files() {
         "the run is the one the master's text showed"
     );
     for file in ["a.diacraft", "a.vsdx", "a.odg"] {
-        let dir = crate::stencil_open::Dir::new();
+        let dir = crate::stencil::store::stencil_open::Dir::new();
         let path = dir.path(file);
         run(&mut s, "file.save_as", json!({"path": path}));
         let mut t = Session::isolated();

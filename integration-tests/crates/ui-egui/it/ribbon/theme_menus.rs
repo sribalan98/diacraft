@@ -10,13 +10,15 @@ use egui::accesskit::Toggled;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, elements_named, move_to, run_command};
 
 // ---- Embellishment ----------------------------------------------------------------------------------------------------------------------------
 
 const LEVELS: [(&str, &str); 4] =
     [("EmbellishmentAutomatic", "Automatic"), ("EmbellishmentLow", "Low"), ("EmbellishmentMedium", "Medium"), ("EmbellishmentHigh", "High")];
+
+const NEW_SHAPES: &str = "Apply Theme to New Shapes";
 
 /// A new drawing on the Design tab, wide and tall enough for every group and every menu in full.
 fn design_window() -> Window {
@@ -93,7 +95,7 @@ fn open_embellishment(w: &mut Window) {
 
 fn close_menus(w: &mut Window) {
     for _ in 0..3 {
-        crate::editing::key(w, egui::Key::Escape, egui::Modifiers::NONE);
+        crate::edit::text::editing::key(w, egui::Key::Escape, egui::Modifiers::NONE);
     }
     w.rest();
 }
@@ -308,8 +310,6 @@ fn colours(w: &Window, id: u32) -> String {
     format!("{:?} {:?}", look.fill, look.line)
 }
 
-const NEW_SHAPES: &str = "Apply Theme to New Shapes";
-
 /// Opens the Themes menu and presses its check item, which was as `was` says.
 fn flip(w: &mut Window, was: bool) {
     click_on(w, "ribbon.Design.ThemesGallery.more");
@@ -422,7 +422,7 @@ fn a_tiles_picture_is_made_once_and_kept_until_the_pages_theme_changes() {
 #[test]
 #[ignore = "writes pictures of the theme menus to THEME_MENUS_DUMP, for a person to look at"]
 fn a_look_at_the_theme_menus() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("THEME_MENUS_DUMP").expect("THEME_MENUS_DUMP names the folder to write to"));
     for (ppp, scale, theme, width, height) in [
         (1.0_f32, "100", "light", 1280.0_f32, 800.0_f32),

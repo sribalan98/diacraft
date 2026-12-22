@@ -1,4 +1,4 @@
-//! The look gaps that the fixes noted and left. Each test drops one master through the public commands, sets what a person would set (a control
+//! What a master looks like once a person has set it. Each test drops one master through the public commands, sets what a person would set (a control
 //! handle, a size, a Shape Data row) and reads the cells and the `Geometry` the drawing is painted from. Every length is in inches, in the shape's frame; the rules are in `/`
 //! (M8 handle places, M18 looks) and the sizes are those of each master's own picture.
 
@@ -6,8 +6,8 @@ use diacraft_doc::{CellAddr, RowKey, SheetRef};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::master_looks_b::{Part, Row, Section, all_sections, at, drop_master, group_cell, parts, read, resize, session, set};
 use crate::run;
+use crate::stencil::model::master_looks_b::{Part, Row, Section, all_sections, at, drop_master, group_cell, parts, read, resize, session, set};
 
 const EPS: f64 = 1.0e-6;
 const MM: f64 = 1.0 / 25.4;

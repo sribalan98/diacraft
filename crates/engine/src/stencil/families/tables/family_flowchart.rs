@@ -1,19 +1,20 @@
-//! The family of the core Flowchart stencils (`family.rs`; series 256 to 279 for its new ones): Miscellaneous Flowchart Shapes, IDEF0 Diagram Shapes, SDL Diagram Shapes, Pin
-//! Marking Shapes and Process Steps as new stencils, and what is known of the masters of Basic Flowchart and Arrow Shapes. Every value comes from the clean per-master specifications under
-//! `/` (`basic.rs`, `tables.rs`); every drawing is DiaCraft's own, written from each master's own look words (M18).
+//! The family of the core Flowchart stencils (`family.rs`; series 256 to 279 for the stencils it adds): Miscellaneous Flowchart Shapes, IDEF0 Diagram
+//! Shapes, SDL Diagram Shapes, Pin Marking Shapes and Process Steps as new stencils, and what is known of the masters of Basic Flowchart and Arrow
+//! Shapes. Every value comes from the clean per-master specifications under `/` (`basic.rs`, `tables.rs`); every drawing is
+//! DiaCraft's own, written from each master's own look words (M18).
 
 #[cfg(feature = "stencil-tables")]
 mod arrow_figures;
-pub(super) mod basic;
-pub(super) mod controls;
+pub(in crate::stencil) mod basic;
+pub(in crate::stencil) mod controls;
 #[cfg(feature = "stencil-tables")]
-pub(super) mod draw;
+pub(in crate::stencil) mod draw;
 #[cfg(feature = "stencil-tables")]
 mod groups;
 #[cfg(feature = "stencil-tables")]
 mod idef0_figures;
 #[cfg(feature = "stencil-tables")]
-pub(super) mod looks;
+pub(in crate::stencil) mod looks;
 #[cfg(feature = "stencil-tables")]
 mod misc_figures;
 #[cfg(feature = "stencil-tables")]
@@ -23,20 +24,17 @@ mod sdl_figures;
 #[cfg(feature = "stencil-tables")]
 mod step_figures;
 #[cfg(feature = "stencil-tables")]
-pub(super) mod tables;
-#[cfg(test)]
-mod tests;
-
+pub(in crate::stencil) mod tables;
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, Row, Section, Shape, Value};
 
-use super::family::{Alias, Family};
-use super::meta::{Catalog, Units};
-use super::{MasterSpec, StencilSpec, flowchart, number_text, put};
+use crate::stencil::family::{Alias, Family};
+use crate::stencil::meta::{Catalog, Units};
+use crate::stencil::{MasterSpec, StencilSpec, flowchart, number_text, put};
 #[cfg(feature = "stencil-tables")]
-use super::{bpmn, names, tree, xfunc};
+use crate::stencil::{bpmn, names, tree, xfunc};
 use controls::{Handle, Outline};
 
 /// The Cross-Functional Flowchart masters' text margins (4 pt on every side), by identity.
@@ -49,29 +47,41 @@ static XFUNC_EXTRAS: [Extra; 7] = {
 };
 
 #[cfg(feature = "stencil-tables")]
+const CORE_NAMES_HELD: usize = basic::NAMES.len() + xfunc::NAMES.len();
+
+#[cfg(feature = "stencil-tables")]
 const CORE_NAMES: [(&str, &str); CORE_NAMES_HELD] = joined(basic::NAMES, xfunc::NAMES);
+
 #[cfg(feature = "stencil-tables")]
 const NAMES_HELD: usize = CORE_NAMES_HELD + tables::NAMES.len();
+
 #[cfg(feature = "stencil-tables")]
 static MASTER_NAMES: [(&str, &str); NAMES_HELD] = joined(CORE_NAMES, tables::NAMES);
+
 #[cfg(feature = "stencil-tables")]
 const CORE_CATALOG_HELD: usize = flowchart::CATALOGS.len() + xfunc::CATALOGS.len();
+
 #[cfg(feature = "stencil-tables")]
 static CORE_CATALOG: [((u16, u16), &Catalog); CORE_CATALOG_HELD] = joined(flowchart::CATALOGS, xfunc::CATALOGS);
+
 #[cfg(feature = "stencil-tables")]
 const OLDER_CATALOG_HELD: usize = CORE_CATALOG_HELD + bpmn::tables::CATALOGS.len();
+
 #[cfg(feature = "stencil-tables")]
 static OLDER_CATALOG: [((u16, u16), &Catalog); OLDER_CATALOG_HELD] = joined(CORE_CATALOG, bpmn::tables::CATALOGS);
+
 #[cfg(feature = "stencil-tables")]
 const CATALOG_HELD: usize = OLDER_CATALOG_HELD + tables::GENERATED_CATALOG.len();
+
 #[cfg(feature = "stencil-tables")]
 static CATALOG: [((u16, u16), &Catalog); CATALOG_HELD] = joined(OLDER_CATALOG, tables::GENERATED_CATALOG);
+
 #[cfg(feature = "stencil-tables")]
 const ALIASES_HELD: usize = basic::ALIASES.len() + tables::GENERATED_ALIASES.len();
+
 #[cfg(feature = "stencil-tables")]
 static ALIASES: [Alias; ALIASES_HELD] = joined(basic::ALIASES, tables::GENERATED_ALIASES);
 
-#[cfg(feature = "stencil-tables")]
 /// The stencils this family adds, closed in a new session, in the Flowchart folder.
 #[cfg(feature = "stencil-tables")]
 static STENCILS: [StencilSpec; 5] = [
@@ -88,11 +98,11 @@ static STENCILS: [StencilSpec; 5] = [
 /// What every program has of the core Flowchart family: what the catalogue knows of the masters of Basic Flowchart Shapes, and their finishing. Names, aliases and search words are
 /// the stencil index's.
 #[cfg(not(feature = "stencil-tables"))]
-pub(super) static FAMILY: Family = Family { catalog: &flowchart::CATALOGS, finish: Some(finish), ..Family::EMPTY };
+pub(in crate::stencil) static FAMILY: Family = Family { catalog: &flowchart::CATALOGS, finish: Some(finish), ..Family::EMPTY };
 
 /// The core Flowchart family.
 #[cfg(feature = "stencil-tables")]
-pub(super) static FAMILY: Family = Family {
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &tables::STENCIL_NAMES,
     master_names: &MASTER_NAMES,
@@ -103,9 +113,10 @@ pub(super) static FAMILY: Family = Family {
     finish: Some(finish),
     ..Family::EMPTY
 };
+
 /// What the finisher puts on a master besides its dress and its catalogue rows.
 #[derive(Clone, Copy)]
-pub(super) struct Extra {
+pub(in crate::stencil) struct Extra {
     pub identity: (u16, u16),
     /// Text margins, in points (M6).
     pub margin_pt: f64,
@@ -144,7 +155,7 @@ pub(super) struct Extra {
 }
 
 impl Extra {
-    pub(super) const NONE: Extra = Extra {
+    pub(in crate::stencil) const NONE: Extra = Extra {
         identity: (0, 0),
         margin_pt: 2.0,
         margins: None,
@@ -322,7 +333,6 @@ const fn joined<T: Copy, const A: usize, const B: usize, const N: usize>(a: [T; 
 }
 
 #[cfg(feature = "stencil-tables")]
-const CORE_NAMES_HELD: usize = basic::NAMES.len() + xfunc::NAMES.len();
 /// The search words of a master of this family, by id.
 fn keywords(id: &str) -> &'static str {
     match basic::keywords(id) {
@@ -331,3 +341,6 @@ fn keywords(id: &str) -> &'static str {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_flowchart/tests.rs"]
+mod tests;

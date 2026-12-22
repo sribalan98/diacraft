@@ -4,11 +4,11 @@
 use serde_json::json;
 
 use super::{box_of, drawn, enters, label_box, number_or_zero, overlap};
-use crate::dot_open::open_graph;
-use crate::edit::{doc, drop_shape, id_of, route};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, route};
+use crate::io::formats::dotfile::dot_open::open_graph;
 use crate::{blank_session, run};
 
-/// The graphs of the brief: a line past a rank (`a -> c`), and a state machine whose `reset and clear` passes `running`.
+/// The two graphs of the tests: a line past a rank (`a -> c`), and a state machine whose `reset and clear` passes `running`.
 const PAST: &str = "digraph { a -> b -> c; a -> c [label=\"past b\"] }";
 const STATES: &str = "digraph machine { rankdir=LR; node [shape=circle]; start [shape=point]; start -> idle; idle -> running [label=\"start pressed\"]; \
                       running -> idle [label=\"stop\"]; running -> running [label=\"tick\"]; running -> paused [label=\"pause\"]; \

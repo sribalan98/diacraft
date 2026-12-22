@@ -40,6 +40,7 @@ fn the_amount_of_an_offset_is_an_eighth_of_an_inch_on_a_us_drawing_and_3_mm_on_a
 
 #[test]
 fn a_table_has_each_row_and_caption_once_and_every_list_its_default_among_its_choices() {
+    let more = [&BAR_1[..], &BAR_2[..], &BAR_3[..], &BAR_4[..], &CIRCLE[..], &STARS[..], &GRAPH[..], &PEOPLE[..], &THERMOMETER[..], &BAR_MORE[..]];
     for table in [&TEXT_CALLOUT[..], &DATA_BAR[..], &NUMBER_DESIGN[..]].into_iter().chain(more) {
         for (n, detail) in table.iter().enumerate() {
             assert!(table.iter().skip(n + 1).all(|d| d.row != detail.row && d.caption != detail.caption), "{}", detail.caption);

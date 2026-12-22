@@ -14,20 +14,8 @@ all-features = true
 unmaintained = "all"
 unsound = "all"
 # `cargo deny` reports an ignore that no crate in the lock needs any more (`unused-ignored-advisory`, a warning): delete that entry.
-# Each reason names the day it was read (2026-11-21; the RustSec database of 2026-11-19) and what blocks the removal.
+# Each reason names the day it was read and what blocks the removal.
 ignore = [
-    # The three zbus crates reach us through `eframe` -> `egui-winit` -> `accesskit_winit` 0.34 -> `accesskit_unix` 0.24.1 -> `atspi` 0.29 and `zbus` 5.19
-    # (Linux screen-reader support). The three were merged into `zbus` 6.0, and `accesskit_unix` (0.24.1, the newest) still asks `zbus ^5.19`.
-    { id = "RUSTSEC-2026-0370", reason = "2026-11-21: `zvariant` 5.15, merged into zbus 6.0; reached through egui's accessibility (accesskit_unix 0.24.1 asks zbus ^5.19). Drop when accesskit_unix moves to zbus 6." },
-    { id = "RUSTSEC-2026-0371", reason = "2026-11-21: `zbus_names` 4.3, merged into zbus 6.0; reached through egui's accessibility (accesskit_unix 0.24.1 asks zbus ^5.19). Drop when accesskit_unix moves to zbus 6." },
-    { id = "RUSTSEC-2026-0372", reason = "2026-11-21: `zvariant_derive` 5.15, merged into zbus 6.0; reached through egui's accessibility (accesskit_unix 0.24.1 asks zbus ^5.19). Drop when accesskit_unix moves to zbus 6." },
-    # `proc-macro-error` 1.0.4 is Windows only: `craft-print` -> `winprint` -> `fmt-derive` 0.1.2 (the newest, unchanged since 2024-05) -> `fmt-derive-proc`.
-    { id = "RUSTSEC-2024-0370", reason = "2026-11-21: `proc-macro-error` 1.0.4, Windows only, through craft-print's winprint -> fmt-derive 0.1.2 (the newest). Drop when the winprint fork drops fmt-derive." },
-    # `chrono` 0.4.45 has no replacement version ("all versions affected"; its maintainer is winding it down). DiaCraft's own code uses jiff. What is left reaches the lock
-    # only through the build dependencies of `winprint` (Windows, `craft-print`'s printing): `sigstore-verify`, `sigstore-trust-root`, `-tsa` and `-types` use it, for the PDFium
-    # download that runs only with winprint's `pdfium` feature, which `craft-print` leaves off. A build dependency is in no DiaCraft binary. The blocker is the one of
-    # `webpki-root-certs` (below): winprint's build dependencies are not optional.
-    { id = "RUSTSEC-2026-0543", reason = "2026-11-21: `chrono` 0.4.45, unmaintained, no patched version; DiaCraft's own code uses jiff, and what is left is a build dependency of winprint (Windows, through sigstore). Drop when the winprint fork makes those build-dependencies optional." },
 ]
 
 [licenses]
@@ -64,36 +52,34 @@ allow-wildcard-paths = true
 unknown-registry = "deny"
 unknown-git = "deny"
 unused-allowed-source = "allow"
-# Every Git source is a repository of the intergrado organisation (the owner's ruling of 2026-11-29), pinned to an immutable revision in Cargo.toml.
+# Every Git source is a repository of the intergrado organisation, pinned to an immutable revision in Cargo.toml.
 # Cargo.toml and Cargo.lock write some of the URLs with `.git` and this list without it; cargo-deny compares them without the suffix (checked with a real
 # run: dropping the egui line makes `cargo deny check sources` fail).
 allow-git = [
     # The fork of storytold/craft-libs, at immutable revisions pinned in Cargo.toml: the shared libraries `craft-atomic`, `craft-pdf`, `craft-print`, `craft-window` and
-    # `craft-settings`, with the patched `krilla`, its `subsetter` and `hayro-*`; `craft-pathops` (the shape operations) and the `linesweeper` it sweeps with (vendored there,
-    # MIT OR Apache-2.0), from its `pathops` branch until storytold/craft-libs#4286 merges; `craft-effects` (the 3-D solids), from its `craft-effects` branch, which
-    # is the `pathops` branch with that crate added; and `craft-snap` (the snapping), from its `craft-snap` branch. The pull requests of the last two are not opened yet.
+    # `craft-settings`, with the patched `krilla`, its `subsetter` and `hayro-*`; `craft-geom`, `craft-pathops` (the shape operations) with the `linesweeper` it sweeps with
+    # (vendored there, MIT OR Apache-2.0) and `craft-effects` (the 3-D solids), from its `diacraft/pathops-guards` branch, which is storytold's craft-pathops with DiaCraft's
+    # limits added (offered as storytold/craft-libs#9852 to #9857) and craft-effects on it; and `craft-snap` (the snapping), from its `craft-snap` branch. The pull
+    # requests of craft-effects and craft-snap are not opened yet.
     "https://github.com/intergrado/craft-libs",
-    # `craft-print` (the system's printing) names storytold's winprint fork, which holds its Windows spooler calls, at immutable revisions of its own (BSD-3-Clause,
-    # MIT OR Apache-2.0). A patch table for that address in Cargo.toml takes the same revisions from this fork of ArcticLampyrid/winprint.rs.
+    # `craft-print` (the system's printing) names storytold's winprint fork, which holds its Windows spooler calls (BSD-3-Clause, MIT OR Apache-2.0). A patch table
+    # for that address in Cargo.toml takes its packages from this fork of ArcticLampyrid/winprint.rs, at immutable revisions.
     "https://github.com/intergrado/winprint.rs",
     # `rfd` (the native file dialogs), at one immutable revision pinned in the `patch.crates-io` table of Cargo.toml (MIT): the Save dialog's chosen format sets the
     # extension of the name it returns, which rfd 0.18.0 does not do, also on a Mac where an installed application declares a type that prefers another extension.
     # The entry goes when the next rfd release holds the changes and the patch line is deleted.
     "https://github.com/intergrado/rfd",
-    # `clipboard-win` (the Windows clipboard), at one immutable revision pinned in the `patch.crates-io` table of Cargo.toml
-    # (BSL-1.0, unchanged): 5.4.3 plus a safe setter that puts an EMF as a metafile handle and a safe getter that reads the EMF behind one. The entry goes when
-    # a clipboard-win release holds both and the patch line is deleted.
+    # `clipboard-win` (the Windows clipboard), at one immutable revision pinned in the `patch.crates-io` table of Cargo.toml (BSL-1.0, unchanged): 5.5.0 plus two safe
+    # calls that size and read the EMF behind the clipboard's metafile handle. The entry goes when a clipboard-win release holds them and the patch line is deleted.
     "https://github.com/intergrado/clipboard-win",
-    # The maintained 0.37 suite, the Windows Ctrl+LeftAlt text fix and epaint on the workspace's font stack are pinned together in Cargo.toml.
+    # storytold's maintained 0.37 `next` line, the Windows Ctrl+LeftAlt text fix and epaint on the workspace's font stack, pinned together by revision in Cargo.toml.
     "https://github.com/intergrado/egui",
-    # The maintained 0.30.13 branch with Finder document delivery, pinned by revision for storytold/winit#51.
+    # storytold's maintained 0.30.13 branch with Finder document delivery (storytold/winit#51) and the click's serial on Wayland activation tokens, pinned by revision.
+    # KDE's window blur, whose protocol files are LGPL, is behind the fork's `wayland-kde-blur` feature, which is off.
     "https://github.com/intergrado/winit",
+    # AccessKit (egui's accessibility) at its 0.24.2 release of `accesskit_unix`, with the Linux adapter moved to zbus 6, and atspi, which that adapter reaches
+    # the desktop's accessibility bus through, with the open move to zbus 6 (odilia-app/atspi#391). Both pinned by revision in the `patch.crates-io` table of
+    # Cargo.toml, so that zbus 5's unmaintained `zvariant`, `zvariant_derive` and `zbus_names` are in no build. The entries go when releases hold the move.
+    "https://github.com/intergrado/accesskit",
+    "https://github.com/intergrado/atspi",
 ]
-
-# winprint (`craft-print`'s Windows spooler) lists `reqwest` as a build-dependency for a PDFium download that only runs with its `pdfium`
-# feature, which `craft-print` leaves off. The certificate bundle `reqwest` brings is CDLA-Permissive-2.0 data (a permissive licence for data,
-# the kind AGENTS.md allows), compiled into winprint's Windows build script and into no DiaCraft binary. One crate, one licence: nothing else is
-# allowed CDLA-Permissive-2.0. Remove when winprint makes those build-dependencies optional.
-[[licenses.exceptions]]
-crate = "webpki-root-certs"
-allow = ["CDLA-Permissive-2.0"]

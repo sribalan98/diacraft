@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use diacraft_engine::measure::SharedFonts;
 
-use crate::render_worker::{MakeDrawer, bundled_drawer, shared_drawer, system_drawer};
+use crate::canvas::render_worker::{MakeDrawer, bundled_drawer, shared_drawer, system_drawer};
 
 /// What a source makes its drawers from.
 enum Drawers {
@@ -66,4 +66,5 @@ impl PictureSource {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/canvas/picture/source/tests.rs"]
 mod tests;

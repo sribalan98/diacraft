@@ -117,6 +117,8 @@ impl<'t> Scope<'t> {
             (local == "href" && xlink).then_some(value.as_str())
         })
     }
+}
+
 /// What one reading of `el` costs, in bytes: its attributes, its children, the text in it, and the text of a title or a description it
 /// holds (which are read for its name).
 pub(super) fn read_cost(el: &El) -> u64 {
@@ -152,6 +154,4 @@ fn looks_like_xml(bytes: &[u8]) -> bool {
     }
     let body = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes);
     body.iter().find(|b| !b.is_ascii_whitespace()) == Some(&b'<')
-}
-
 }

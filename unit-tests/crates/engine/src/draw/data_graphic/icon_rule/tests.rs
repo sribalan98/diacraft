@@ -1,6 +1,10 @@
+use super::*;
+
+pub(super) fn formula_of(source: &str) -> Expr {
     diacraft_formula::parse(source).ast.expect("a formula")
 }
 
+pub(super) fn used(value: usize, operator: Operator, first: &str, second: &str, numeric: bool) -> Used {
     let refer = |row: &str| Refer { refer: format!("User.{row}"), numeric, inline: None };
     Used { value, operator, first: refer(first), second: refer(second) }
 }
@@ -35,9 +39,11 @@ fn the_chain_of_the_census_case_reads_back_as_its_three_rules() {
     let chain = read(&formula_of(&text), rows).expect("a chain");
     assert_eq!(chain.field_row.as_deref(), Some("visDGField3"));
     let operators: Vec<Operator> = chain.rules.iter().map(|r| r.operator).collect();
+    assert_eq!(operators, [Operator::GreaterThanOrEqualTo, Operator::Between, Operator::LessThan, Operator::NotUsed, Operator::NotUsed], "{text}");
     assert_eq!(chain.rules[1].second.as_ref().map(|o| o.text.as_str()), Some("59"));
     assert!(read(&formula_of(&text), |_| None).is_none(), "an operand with no row is not read");
 }
+
 #[test]
 fn every_operator_of_the_forms_reads_back_as_itself() {
     for (operator, numeric) in [

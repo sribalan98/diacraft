@@ -1,27 +1,25 @@
-//! Edit Points: the vertices of a drawn shape are listed ([`list`]) and edited ([`move_vertex`],
-//! [`add_vertex`], [`delete_vertex`], [`bend_segment`], [`set_eccentricity`]). Every edit is a write of `Geometry` cells, one undo step for the command that makes it.
+//! Edit Points (`docs/commands/draw.md` "Edit Points"): the vertices of a drawn
+//! shape are listed ([`list`]) and edited (`move_vertex`, `add_vertex`, `delete_vertex`, `bend_segment`, `set_eccentricity`). Every edit is a write
+//! of `Geometry` cells, one undo step. The path is read in the shape's own frame (`read`, as Combine carries the rows, so a turned or flipped shape
+//! is edited where its vertices lie), an edit is made on those rows (`geometry`), and `write` writes them back: with `LockCalcWH` clear and
+//! the path's box changed the box is refitted and every row written again as the shares of it (as writes them), else only the rows
+//! that changed. An instance takes the written rows as its own, a vertex taken out of a master's row is a local row with `Del`, and
+//! a `GUARD` or a formula of another cell refuses the edit in words.
 //!
-//! **The path is read in the shape's own frame** ([`read`]): the rows of each `Geometry` section carried to absolute points, as Combine carries them, so a turned or flipped shape is
-//! edited where its vertices lie on the page (a point of the page goes through the shape's pose). **An edit is made on those rows** ([`geometry`] for the figures) and
-//! **written back by [`write`]**: with `LockCalcWH` clear the box is refitted to the path when the path's box changed and every row of every section is written again as the shares
-//! of the new box, the pin moved so that nothing else moves (as `continue` writes them); with `LockCalcWH` set, or the path's box unchanged, only the rows that changed
-//! are written, as the shares of the kept box. An instance of a master takes the written rows as its own and the master is never changed; a vertex taken out of a row the master holds
-//! is a local row with `Del`. A cell that holds a `GUARD`, or a formula of another cell, is not overwritten: the edit is refused in words that name it.
-//!
-//! **What an edit changes is worked out apart from writing it** (the `plan_` functions give the rows a section is to have), so that the window can ask what a drag would make
-//! ([`outline`]) with the very numbers the release will send. **The lists and the outline are in paper inches on the page**, the edits' places too at the commands' edge; inside, the
-//! page's drawing units.
+//! What an edit changes is worked out apart from writing it (the `plan_` functions), so [`outline`] shows a drag with the numbers its release sends.
+//! The lists and the outline are in paper inches on the page; inside, the page's drawing units.
 
 mod geometry;
 mod read;
 mod write;
+
+pub use self::write::Done;
 
 use diacraft_doc::Document;
 use kurbo::Point;
 
 use self::read::{MAX_ROWS, Sec, Vr};
 pub(crate) use self::read::{Model, holds_guard, holds_number, read_paths};
-pub use self::write::Done;
 use self::write::{Change, commit};
 pub(crate) use self::write::{move_pin, rewrite_rows};
 use crate::draw::pen::bounds;
@@ -82,7 +80,7 @@ pub struct Listing {
     /// Whether the shape's points may be edited at all.
     pub editable: bool,
     pub reason: Option<String>,
-    /// The shape has more than [`MAX_ROWS`] rows, and its list was cut.
+    /// The shape has more than `MAX_ROWS` rows, and its list was cut.
     pub cut: bool,
     pub sections: Vec<ListedSection>,
 }
@@ -106,6 +104,8 @@ pub enum Draft {
     Bend { section: u32, row: u32, to: P, reach: f64 },
     /// The elliptical arc of the row takes an axis angle and a ratio.
     Eccentricity { section: u32, row: u32, angle: f64, ratio: f64 },
+}
+
 /// A point of the page, in paper inches (in the lists and the outline) or in drawing units (inside).
 pub type P = (f64, f64);
 
@@ -455,8 +455,6 @@ pub(crate) fn set_eccentricity(doc: &mut Document, page: u32, id: u32, section: 
     let (model, si, at) = prepared(doc, page, id, section, row)?;
     let change = plan_eccentricity(&model, si, at, angle, ratio)?;
     commit(doc, &model, change)
-}
-
 }
 
 /// A place of the page in drawing units, from inches.

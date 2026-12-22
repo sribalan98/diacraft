@@ -155,9 +155,9 @@ fn d_geometry_the_ratio_of_a_relative_row_is_not_scaled() {
 /// Given a shape turned by `Angle` 90 degrees, with an arc whose `C` is 0 and `D` is 2, expect the same local curve as when unturned, and
 /// then the shape's turn on top. Subtracting `Angle` from `C` gives another ellipse.
 ///
-/// Only a part of this vector is `geom`'s, and it is not the part the vector names: `geom` takes no `Angle`, so it cannot subtract one, and "the same local
-/// curve, then the shape's turn on top" is Task 8's. What is checked here is that `C` is used as given, in the local frame (the arc's rotation is `C`), and that
-/// another `C` is another ellipse, which is what the naive reading would give.
+/// Only a part of this vector is `geom`'s, and it is not the part the vector names: `geom` takes no `Angle`, so it cannot subtract one, and "the same
+/// local curve, then the shape's turn on top" is the renderer's work. What is checked here is that `C` is used as given, in the local frame (the
+/// arc's rotation is `C`), and that another `C` is another ellipse, which is what the naive reading would give.
 #[test]
 fn earc_c_is_used_as_given_in_the_shapes_own_frame() {
     let local = elliptical_arc(pt(1.0, 0.0), pt(0.0, 1.0), pt(-1.0, 0.0), 0.0, 2.0).unwrap();

@@ -2,7 +2,7 @@
 //!
 //! The charge is an estimate **by counts, at prices measured from the process's resident memory** and rounded up (the allocator's own figure is no use: it depends on the allocator), so that
 //! the gate can hold each price and the sum of a scene's parts by pure counts (`each_price_is_pinned_and_they_add_up`), which do not move with the allocator. What a scene really holds is
-//! measured by `measure_what_a_scene_holds` (ignored: from the repository, `cargo nextest run -p diacraft-engine --lib --run-ignored only --no-capture -E 'test(/route_scene::tests::memory::/)'`),
+//! measured by `measure_what_a_scene_holds` (ignored: from the repository, `cargo nextest run -p diacraft-engine --lib --run-ignored only --no-capture -E 'test(/route_scene::price::tests::/)'`),
 //! and `a_scene_is_charged_more_than_it_holds_in_memory` holds the charge over it for the dearest pages the caps allow. **To check the prices** when a part changes, run the first and set
 //! them from it, and see the second pass.
 
@@ -70,3 +70,7 @@ pub(crate) fn price(parts: &Parts) -> u64 {
     .into_iter()
     .fold(0u64, |sum, (count, each)| sum.saturating_add(count.saturating_mul(each)))
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/route/route_scene/price/tests.rs"]
+mod tests;

@@ -1,3 +1,11 @@
+//! An item the walk finds: a shape, a text or a group.
+
+use std::rc::Rc;
+
+use kurbo::{BezPath, Point, Vec2};
+
+use crate::read::scene::{Colour, Ink, Line};
+use crate::read::style::Anchor;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Paint {
@@ -106,3 +114,4 @@ impl Item {
             Item::Group(g) => &mut g.alt,
         }
     }
+}

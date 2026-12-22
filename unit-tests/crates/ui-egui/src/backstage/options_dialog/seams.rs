@@ -1,3 +1,9 @@
+//! What the Options dialog shows the tests, behind the `test-support` feature: its boxes, the refusal's words and the editing languages.
+
+use super::OptionsDialog;
+use crate::app::DiacraftApp;
+
+impl OptionsDialog {
     /// The words OK was refused with, on whichever page they are said.
     fn refusal(&self) -> Option<&str> {
         #[cfg(not(target_arch = "wasm32"))]
@@ -8,6 +14,7 @@
     }
 }
 
+impl DiacraftApp {
     /// What the dialog's Developer box shows now (`None`: the dialog is closed). For tests and agents.
     pub fn options_dialog_shows_developer(&self) -> Option<bool> {
         self.ui.options_dialog.as_ref().map(|d| d.developer)
@@ -48,3 +55,4 @@
     pub fn options_dialog_recent_text(&self) -> Option<String> {
         self.ui.options_dialog.as_ref().map(|d| d.recent.clone())
     }
+}

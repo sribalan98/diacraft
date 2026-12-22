@@ -10,8 +10,8 @@ use diacraft_engine::diff::{self, Kind, Request};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-use crate::edit::{doc, drop_shape, id_of};
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::support::native_common::Dir;
 use crate::{blank_session, run, snapshot};
 
 /// What a fixture holds: the ids of its rectangle, ellipse and connector.

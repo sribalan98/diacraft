@@ -163,7 +163,7 @@ fn a_line_gradient_stop_of_a_master_answers_for_the_instance() {
 
 #[test]
 fn a_masters_ground_and_shadow_colours_answer_as_fill_color_2_and_shadow_color() {
-    // `FillBkgnd` answers as `FillColor2` (a gradient entry gives the selected colour, a solid `phClr` `#4d4d4d` until the census question on the tint
+    // `FillBkgnd` answers as `FillColor2` (a gradient entry gives the selected colour, a solid `phClr` `#4d4d4d` until the tint question
     // answers), and `ShdwForegnd` as `ShadowColor`, here the effect entry's `phClr` of `QuickStyleShadowColor` 3, accent 2.
     let cells = |matrix: &'static str| {
         let inst = quick(

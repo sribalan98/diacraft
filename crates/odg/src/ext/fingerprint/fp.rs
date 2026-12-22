@@ -1,9 +1,11 @@
+//! A fingerprint: 64 bits.
 
 /// The number of hexadecimal digits of a fingerprint's text.
 pub(crate) const DIGITS: usize = 16;
 
 /// A fingerprint: 64 bits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct Fp(pub(super) u64);
 
 impl Fp {
     /// The 16 lowercase hexadecimal digits the file holds.
@@ -20,3 +22,6 @@ impl Fp {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/ext/fingerprint/fp/tests.rs"]
+mod tests;

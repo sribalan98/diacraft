@@ -1,3 +1,18 @@
+use super::*;
+use crate::sheet::cell::FormulaSlot;
+use crate::sheet::name::CellName;
+use crate::sheet::value::Value;
+use crate::sheet::{Row, Section};
+
+impl Sheet {
+    fn lacks_string_units(&self) -> bool {
+        sheet_lacks_with(self, lacks_any)
+    }
+
+    fn fit_untyped_string_units(&mut self) -> bool {
+        self.fit_with(lacks_untyped)
+    }
+}
 
 fn text(t: &str) -> Cell {
     Cell::constant(Value::from_text(t))
@@ -105,6 +120,7 @@ fn a_sheet_is_given_the_unit_of_its_untyped_texts_alone_and_shares_the_rest() {
     assert!(sheet.lacks_untyped_string_units());
     assert!(sheet.fit_untyped_string_units());
     let unit = |section: usize, name: &str| {
+        sheet.sections.get(section).and_then(|s| s.rows.first()).and_then(|r| r.cells.get(name)).and_then(|c| c.unit.as_deref().map(str::to_owned))
     };
     assert_eq!((unit(0, "Value"), unit(0, "Prompt")), (Some("STR".to_owned()), None), "the value of the user row, and not its prompt");
     assert_eq!((unit(1, "Value"), unit(1, "Label")), (None, None), "the property row is not touched");
@@ -155,6 +171,9 @@ fn a_sheet_leaves_the_value_of_a_typed_field_row_and_gives_the_unit_to_the_strin
 }
 
 /// A drawing that came from a package of a VSDX file whose extended properties say `application` (or say none).
+fn from_a_package(application: Option<&str>) -> crate::parts::document::Document {
+    use crate::parts::package::{Kept, VsdxHeld};
+    use crate::sheet::raw::{Passthrough, Placed, RawAttrs, RawElement, RawNode};
     let mut held = VsdxHeld::default();
     let mut kept = Kept::default();
     if let Some(name) = application {
@@ -162,12 +181,14 @@ fn a_sheet_leaves_the_value_of_a_typed_field_row_and_gives_the_unit_to_the_strin
         kept.kept = Passthrough::from_nodes(vec![Placed { after: 0, node: RawNode::Element(element) }]);
     }
     held.props_rest.push((Arc::from("Properties"), kept));
+    let mut doc = crate::parts::document::Document::empty();
     doc.vsdx = Some(Arc::new(held));
     doc
 }
 
 #[test]
 fn the_units_are_diacraft_s_to_state_in_a_drawing_of_no_package_or_of_a_package_that_names_diacraft() {
+    assert!(units_are_ours_to_state(&crate::parts::document::Document::empty()), "a drawing that came from no package");
     assert!(units_are_ours_to_state(&from_a_package(Some("DiaCraft"))));
     assert!(units_are_ours_to_state(&from_a_package(Some("  DiaCraft\n"))), "white space round the name is none");
     for other in ["Other Writer 9", "Quill Draw 3", "diacraft", "DiaCraft 2", ""] {
@@ -179,5 +200,14 @@ fn the_units_are_diacraft_s_to_state_in_a_drawing_of_no_package_or_of_a_package_
 #[test]
 fn the_application_a_package_names_is_read_from_what_the_reader_held_of_it() {
     assert_eq!(
+        from_a_package(Some("Other Writer 9")).vsdx.as_deref().and_then(crate::parts::package::VsdxHeld::application).as_deref(),
+        Some("Other Writer 9")
+    );
+    assert_eq!(from_a_package(None).vsdx.as_deref().and_then(crate::parts::package::VsdxHeld::application), None);
     // A name is cut to 64 characters, as the report of a read is.
     let long = "x".repeat(200);
+    assert_eq!(
+        from_a_package(Some(&long)).vsdx.as_deref().and_then(crate::parts::package::VsdxHeld::application).map(|n| n.chars().count()),
+        Some(64)
+    );
+}

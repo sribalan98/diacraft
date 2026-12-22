@@ -1,5 +1,4 @@
 //! Tests of the DevTools client (`cdp.rs`): the frames it writes and reads, and a call against a stand-in browser on a loopback socket. Tests may unwrap and panic.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
@@ -7,7 +6,7 @@ use std::thread;
 
 use serde_json::{Value, json};
 
-use super::cdp::{
+use super::super::cdp::{
     Cdp, Frame, MAX_MESSAGE, check_handshake_response, encode_text_frame, handshake_request, parse_active_port, read_frame, read_message,
 };
 

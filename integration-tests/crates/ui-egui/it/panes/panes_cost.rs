@@ -9,7 +9,7 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use diacraft_ui_egui::work;
 use serde_json::json;
 
-use crate::fixture;
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, fast_window, move_to, run_command};
 
 const THUMB_POINT_BUDGET: usize = work::THUMB_POINT_BUDGET;

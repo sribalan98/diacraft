@@ -1,6 +1,7 @@
 //! The depth the document file is parsed at, the namespace a master declares, the memory a save holds for its trees, and the depth of the file it makes.
 
 use super::*;
+use crate::write::Structure;
 
 /// The document file is parsed at the container's ceiling whatever the caller's default depth says, and a caller's own higher depth stays; no other limit moves.
 #[test]

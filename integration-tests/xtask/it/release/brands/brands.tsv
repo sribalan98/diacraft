@@ -1,0 +1,18 @@
+case	input	expected
+label_use	Save it as a Visio drawing	other words
+label_use	file.save_visio	an identifier
+label_use	visio_drawing	an identifier
+label_use	visio drawing (.vsdx)	another case
+label_use	Visio Drawing (.vsdx) for Visio	the name again beside the label
+label_use	Microsoft Visio Drawing (.vsdx)	the company beside the label
+whole_word	draw.io	true
+whole_word	a draw.io file	true
+whole_word	(draw.io)	true
+whole_word	draw.io-style	true
+whole_word	draw.io, diagrams.net	true
+whole_word	withdraw.io	false
+whole_word	draw.iota	false
+whole_word	drawio	false
+whole_word	draw io	false
+whole_word	draw.ios	false
+whole_word		false

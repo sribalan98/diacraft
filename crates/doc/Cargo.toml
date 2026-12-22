@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft document model: the ShapeSheet of pages, masters, styles and shapes, and how a cell inherits"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -15,7 +16,7 @@ workspace = true
 unstable = ["stubbing"]
 
 [features]
-# Counts of the work the model does (`work`), for the tests that hold a cost to a count and not to a time. Never part of the app.
+# Counts of the work the model does (`work`) and the model's test helpers, for the tests that hold a cost to a count and not to a time. Never part of the app.
 test-support = []
 
 [dependencies]
@@ -30,6 +31,11 @@ thiserror = { workspace = true }
 diacraft-doc = { workspace = true, features = ["test-support"] }
 # The testkit depends on this crate; Cargo allows that cycle for a dev-dependency (the engine does the same).
 diacraft-testkit = { workspace = true }
+diacraft-testkit-base = { workspace = true }
 # The test of the first day of the week reads the system's locale of dates as the window does: the settings' crate gives the tag, this one the day.
 diacraft-prefs = { workspace = true }
 proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/doc/it/main.rs"

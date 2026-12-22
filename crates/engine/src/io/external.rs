@@ -1,12 +1,34 @@
+//! Data another program put on the system clipboard, read and checked (what each
+//! kind becomes and when a format is refused are `docs/commands/clipboard.md` "Another program's data").
+//!
+//! A window hands [`read`] the bytes of one format, with its [`Kind`]; [`read`] gives what a paste inserts ([`External`]), says that this format
+//! holds nothing to paste, passes it over ([`Read::Skipped`]), or refuses it in words, which ends the paste. It runs on the clipboard's own thread,
+//! never on a window's: pictures are decoded and re-encoded there and files are read there. The insertion is `edit.paste_external`
+//! (`draw/copy/external.rs`): one undo step, nothing of it on a refusal. Each kind has its reader (`svg`, `drawio`, `scene`, `mermaid`, `html`,
+//! `files`) and its budget ([`Kind::cap`]).
 
 pub(crate) mod bitmap;
 mod drawio;
 mod files;
 mod first_page;
 mod html;
+mod kind;
+mod mermaid;
+mod rtf;
+mod scene;
+mod svg;
+mod text;
+
+pub use drawio::MAX_DRAWIO_BYTES;
+pub use files::{FileSet, MAX_FILE_BYTES, MAX_FILES, PastedFile, list_paths};
+pub use kind::{Kind, MAX_MARKUP_BYTES, MAX_SVG_BYTES, MAX_TEXT_BYTES};
 pub use scene::{MAX_SCENE_BYTES, is_scene};
 pub use svg::{PAGE_PICTURE_ATTRIBUTE, is_page_picture, mark_page_picture};
 
+use files::MAX_LIST_BYTES;
+use std::sync::Arc;
+
+use crate::draw::pictures::Info;
 
 /// A picture to insert: its bytes as the drawing is to hold them, and what their header says.
 #[derive(Clone, Debug, PartialEq)]
@@ -19,6 +41,7 @@ pub struct Picture {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Content {
     Picture(Picture),
+    /// Text with LF line ends, not empty, within [`MAX_TEXT_CHARS`](crate::draw::MAX_TEXT_CHARS).
     Text(Arc<str>),
     /// Shapes read from an SVG, in the shapes format of the clipboard, pasted as a copy of another drawing's.
     Shapes(Arc<[u8]>),

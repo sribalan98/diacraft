@@ -184,6 +184,7 @@ fn the_references_of_a_swapped_formula_to_its_own_ends_name_the_other_end() {
     assert_eq!(swapped_refs("BeginX").as_deref(), Some("EndX"));
     assert_eq!(swapped_refs("SQRT((EndX-BeginX)^2+(EndY-BeginY)^2)").as_deref(), Some("SQRT((BeginX-EndX)^2+(BeginY-EndY)^2)"));
     // A swap turns the arguments, so the begin's formula names `BegTrigger` first again.
+    assert_eq!(swapped_refs("_WALKGLUE(EndTrigger,BegTrigger,WalkPreference)").as_deref(), Some("_WALKGLUE(BegTrigger,EndTrigger,WalkPreference)"));
     // Any letter case, and the text of the formula is otherwise kept.
     assert_eq!(swapped_refs("1 + beginy * 2").as_deref(), Some("1 + EndY * 2"));
     // Another shape's cell, a string, a row's cell and a formula with none are left as they are.
@@ -250,6 +251,7 @@ fn the_words_name_the_shapes_and_cap_the_list() {
     assert!(locked.refusal(1).contains("shape 8") && locked.refusal(1).contains("LockBegin or LockEnd"));
     let many = Reversal { locked: vec![1, 2, 3, 4, 5], ..Reversal::default() };
     assert!(many.refusal(5).contains("and 2 more"), "{}", many.refusal(5));
+    let done = Reversal { reversed: vec![3, 4], locked: vec![8], skipped: vec![NotReversed { id: 9, why: String::new() }], geometry_kept: vec![4] };
     let says = done.says();
     assert!(says.contains("Reversed 2 shapes") && says.contains("shape 4 could not be reversed") && says.contains("shapes 8, 9"), "{says}");
     assert!(Reversal { reversed: vec![3], ..Reversal::default() }.says().starts_with("Reversed shape 3"));

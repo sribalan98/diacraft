@@ -1,5 +1,11 @@
+//! The params docs of the list, clipboard, group and stencil commands, and of `shape.members`, name the keys they take.
+
+use crate::cmd::command_sweep::keys;
+
+#[test]
 fn the_params_docs_name_the_keys_of_the_clipboard_group_and_stencil_commands() {
     // The clipboard commands and group and ungroup: the shapes are `ids`, and `edit.paste` takes the place of the copies.
+    assert_eq!(keys("shape.members"), ["id", "page"]);
     assert_eq!(keys("list.info"), ["id", "page"]);
     assert_eq!(keys("list.insert"), ["list", "ids", "at", "page"]);
     assert_eq!(keys("list.reorder"), ["list", "ids", "at", "page"]);
@@ -31,4 +37,3 @@ fn the_params_docs_name_the_keys_of_the_clipboard_group_and_stencil_commands() {
     assert_eq!(keys("stencil.reset"), ["stencil"]);
     assert_eq!(keys("stencil.icon"), ["stencil", "master"]);
 }
-

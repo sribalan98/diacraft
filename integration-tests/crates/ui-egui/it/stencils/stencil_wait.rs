@@ -1,4 +1,4 @@
-//! Templates wait, a draw.io diagram waits, and a drawing's prefetch, in the browser (of the stencils-on-demand design).
+//! Templates wait, a draw.io diagram waits, and a drawing's prefetch, in the browser.
 //!
 //! File > New from a template whose stencils' files have not all come shows a card, "Loading 2 stencils for Block Diagram…", with Cancel, and makes the drawing once every file is ready or
 //! failed. A draw.io diagram whose annotation is drawn with the BPMN stencil's Text Annotation waits for that stencil's file the same way (issue #32). A drawing that opens needs no file, and
@@ -20,7 +20,7 @@ use egui::Context;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::stencil_fetch::{Fake, browser_window, file, first_page, has_tile, in_the_browser, shapes_on_page};
+use crate::host::stencil_fetch::{Fake, browser_window, file, first_page, has_tile, in_the_browser, shapes_on_page};
 use crate::support::{Rest, Window, press, run_command, window};
 
 /// A folder of this test's own under the temporary folder, removed when it is dropped.
@@ -95,6 +95,8 @@ impl Drop for Memory {
     fn drop(&mut self) {
         memfs::use_on_this_thread(false);
     }
+}
+
 /// Draws `n` frames, one by one: the card's spinner asks for the next at once, so the window never rests while the card is up.
 pub(crate) fn frames(w: &mut Window, n: usize) {
     for _ in 0..n {
@@ -233,7 +235,7 @@ fn a_template_whose_seed_stencil_failed_opens_without_that_shape_and_says_so() {
     });
 }
 
-/// The stop-gap of is gone: `file.new {template}` that a program runs and that answers `not_loaded` waits for the template's whole list with the card, and runs once
+/// The stop-gap is gone: `file.new {template}` that a program runs and that answers `not_loaded` waits for the template's whole list with the card, and runs once
 /// more when it is here.
 #[test]
 fn a_programs_new_drawing_from_a_template_waits_with_the_card_and_runs_once_more() {
@@ -420,7 +422,7 @@ fn opening_a_drawing_shows_its_shapes_at_once_and_fetches_its_three_stencils_las
 #[test]
 #[ignore = "writes pictures of the card to STENCIL_WAIT_DUMP, for a person to look at"]
 fn a_look_at_the_card_while_stencils_load() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = PathBuf::from(std::env::var_os("STENCIL_WAIT_DUMP").expect("STENCIL_WAIT_DUMP names the folder to write to"));
     let folder = Folder::new("pictures");
     let drawio = folder.write("Quarterly notes.drawio", &annotation_file());

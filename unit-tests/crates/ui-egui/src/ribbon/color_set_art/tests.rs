@@ -28,6 +28,7 @@ fn every_piece_lies_in_the_design_box_names_an_ink_of_a_set_and_is_a_polygon_tha
                     assert!(points.len() >= 3, "{id} piece {n}");
                     let xy: Vec<(f64, f64)> = points.iter().map(|(x, y)| (f64::from(*x), f64::from(*y))).collect();
                     for (x, y) in &xy {
+                        assert!((0.0..=f64::from(ART_WIDTH)).contains(x) && (0.0..=f64::from(ART_HEIGHT)).contains(y), "{id} piece {n}: ({x}, {y})");
                     }
                     // A simple polygon's triangles add up to its own area: a crossed edge does not.
                     let triangles: f64 = triangulate(&xy).iter().map(|t| doubled(&[xy[t[0]], xy[t[1]], xy[t[2]]])).sum();

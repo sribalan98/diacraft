@@ -1,3 +1,9 @@
+//! Where a face's bytes live.
+
+use std::sync::Arc;
+
+use skrifa::font::Blob;
+
 /// Where a face's bytes live.
 #[derive(Clone)]
 pub(crate) enum FontBytes {
@@ -6,6 +12,7 @@ pub(crate) enum FontBytes {
 }
 
 impl FontBytes {
+    pub(super) fn get(&self) -> &[u8] {
         match self {
             FontBytes::Static(b) => b,
             FontBytes::Shared(b) => b.as_slice(),

@@ -1,9 +1,12 @@
+use std::path::PathBuf;
+
 // Only the tests of a named pipe wait on a channel, and they are Unix's.
 #[cfg(unix)]
 use std::time::Duration;
 
 use super::*;
 
+use super::fixtures::read_opened;
 
 /// The smallest flat drawing the reader takes: the root says it is a drawing, and the body holds a drawing with one page.
 const SMALL_FLAT: &str = concat!(
@@ -39,10 +42,12 @@ fn a_file_past_the_most_of_its_names_reader_is_refused_from_its_first_bytes() {
     assert_eq!(read, 0, "any other file is refused from its size");
 }
 
+pub(super) fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("diacraft-engine-file-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     dir.join(name)
 }
+
 /// `file_len` is the look at the path that comes before a read takes its room: a regular file gives its size, a link is followed, and a path that names nothing, a folder
 /// and a pipe are refused at once, **without opening anything**, so that the window's open thread does not wait on a pipe's writer while it asks how large the file is.
 #[test]
@@ -80,6 +85,7 @@ fn the_size_of_a_file_is_looked_at_without_opening_it_and_a_path_that_is_no_file
 #[cfg(unix)]
 #[test]
 fn a_file_swapped_for_a_link_after_the_check_is_not_read_under_roots() {
+    use crate::file_access::{Access, AutomationRoots, Refusal, allow, confine_automation};
     let base = scratch("roots-swap");
     let _ = std::fs::remove_dir_all(&base);
     std::fs::create_dir_all(base.join("in")).unwrap();
@@ -88,13 +94,23 @@ fn a_file_swapped_for_a_link_after_the_check_is_not_read_under_roots() {
     std::fs::write(base.join("outside/secret.bin"), b"SECRET").unwrap();
     let roots = AutomationRoots::new(&[&base.join("in")], &[]).unwrap().unwrap();
     // The reads: inside, and outside.
+    assert_eq!(confine_automation(Some(&roots), || read_file(&base.join("in/a.bin"), 100)).unwrap(), b"inside");
+    assert!(matches!(
+        confine_automation(Some(&roots), || read_file(&base.join("outside/secret.bin"), 100)),
         Err(FileError::Refused(Refusal::Outside(Access::Read)))
     ));
+    assert!(matches!(confine_automation(Some(&roots), || file_len(&base.join("outside/secret.bin"))), Err(FileError::Refused(_))));
+    // The swap: checked as the file inside, then a link to the file outside put in its place, then opened.
+    confine_automation(Some(&roots), || {
         let checked = allow(&base.join("in/a.bin"), Access::Read).unwrap();
         std::fs::remove_file(&checked).unwrap();
         std::os::unix::fs::symlink(base.join("outside/secret.bin"), &checked).unwrap();
         assert_eq!(read_opened(&checked, 100), Err(FileError::Refused(Refusal::Swapped(Access::Read))), "the secret was not read");
     });
+    assert_eq!(read_opened(&base.join("in/a.bin"), 100).unwrap(), b"SECRET", "with no roots in force nothing is looked at: the check is the roots'");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn an_open_file_holds_its_bytes_and_the_model_it_was_read_as_and_its_clones_hold_the_one_figure() {
     // (The process's total is shared with the tests that run in this binary at the same time: the figure of the file's own hold is what is exact; the total is the engine's
@@ -119,6 +135,8 @@ fn an_open_file_shows_its_size_and_not_its_bytes() {
     let copy = open.clone();
     assert!(Arc::ptr_eq(&open.shared(), &copy.shared()), "a clone shares the bytes");
 }
+
+/// A drawing comes from a flat file when its file is XML and the drawing is read as an OpenDocument one: the bytes decide, and not the name; neither does a file of
 /// another kind whose bytes are not a package (no VSDX file is XML), nor a package of an `.odg` called `.fodg`.
 #[test]
 fn a_drawing_is_from_a_flat_file_by_the_bytes_of_its_file_and_not_by_its_name() {

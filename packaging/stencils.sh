@@ -1,5 +1,5 @@
 # shellcheck shell=bash disable=SC2034 # the variables this file sets are read by the scripts that source it
-# What the packages share about the stencil files (of the stencils-on-demand design): a stencil outside the basic set is one pre-built
+# What the packages share about the stencil files: a stencil outside the basic set is one pre-built
 # `.diacraft-stencil` file that a program reads from the disk when a master of it is first needed, and a package that holds none gives a program that cannot draw them. The
 # package scripts (package.sh, the .deb, .rpm, AppImage and .msi scripts, mcp-bundle.sh) put the files in, and the scripts that look at a package (smoke.sh, check-rpm.sh,
 # check-msi.sh, mcp-bundle-check.sh) look at them. Each reads this file with `source`; it is not run on its own, and it changes no shell option. The script that reads it defines

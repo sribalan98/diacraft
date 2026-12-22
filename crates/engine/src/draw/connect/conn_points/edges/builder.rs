@@ -1,9 +1,24 @@
+//! What the edges of a section are collected in.
+
+use diacraft_geom::is_closed;
+use diacraft_geom::kurbo::{ParamCurve, ParamCurveArea, Point, Rect, Vec2};
+
+use super::{Edge, EdgeKind, Flow, OutlineWork, Piece, Raw, Section, SectionCost, Skip, is_line, piece_len, seg_box, tangent};
+
+/// An edge shorter than this, in inches of the shape's own frame, is no edge.
+pub(crate) const MIN_EDGE: f64 = 1.0e-6;
 
 /// How far, in degrees, two curved pieces may turn at their join for the join to be smooth: a run of curved rows is one closed edge only when every join is.
+pub(crate) const CORNER_TURN: f64 = 1.0;
 
 /// The most edges one shape lists or changes: past it the query says `truncated`.
 pub const MAX_EDGES_PER_SHAPE: usize = 4_096;
 
+/// What the edges of a section are collected in.
+pub(super) struct Builder {
+    pub(super) edges: Vec<Edge>,
+    pub(super) truncated: bool,
+    pub(super) sections: Vec<SectionCost>,
 }
 
 impl Builder {
@@ -26,6 +41,7 @@ impl Builder {
     }
 
     /// Makes the edges of one run: a closed curve, or each straight step and each row's curved steps.
+    pub(super) fn emit_run(&mut self, run: &[Raw], sect: &Section<'_>, work: &mut OutlineWork) -> Result<Flow, Skip> {
         // Which way the run turns, when it ends where it began: the side that is outside, for a point's way out.
         let area = match (run.first(), run.last()) {
             (Some(first), Some(last)) if is_closed(first.seg.start(), last.seg.end()) => Some(run.iter().map(|p| p.seg.signed_area()).sum::<f64>()),
@@ -101,4 +117,3 @@ fn smooth_all_round(run: &[Raw], floor: f64) -> bool {
     let cos_turn = CORNER_TURN.to_radians().cos();
     !ends.is_empty() && ends.iter().zip(ends.iter().cycle().skip(1)).all(|((_, end), (start, _))| end.dot(*start) >= cos_turn)
 }
-

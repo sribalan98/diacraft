@@ -6,6 +6,18 @@
 //!
 //! **A line that is written as a box.** A draw.io arrow whose master in DiaCraft is a line ([`is_boxed_line`]) goes back as the vertex it was: as long as the line and as high as the shape.
 
+mod gradient_direction;
+mod mapper;
+
+pub(super) use mapper::{
+    Drawn, Mapper, Place, gradient_stops, is_boxed_line, keeps_library_name, paint, paint_at, parts_are_the_library_shapes, user_text,
+};
+
+use diacraft_doc::{Member, ShapeRef, SheetRef};
+
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+
 /// A shape of the page as the walk reaches it: a shape of the page, or a master's member that an instance leaves out (which has no sheet of the instance's, and is read from the master's).
 #[derive(Clone, Debug)]
 pub(super) struct Node {
@@ -167,4 +179,3 @@ fn within_a_turn(radians: f64) -> f64 {
     let turn = radians.rem_euclid(std::f64::consts::TAU);
     if turn.is_finite() && (turn - std::f64::consts::TAU).abs() >= 1e-9 { turn } else { 0.0 }
 }
-

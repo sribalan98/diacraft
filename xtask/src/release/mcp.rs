@@ -1,16 +1,9 @@
-//! `cargo xtask mcp-server-json`: the entry of DiaCraft's MCP server in the official MCP Registry, the `server.json` that `mcp-publisher publish` sends.
+//! `cargo xtask mcp-server-json`: the entry of DiaCraft's MCP server in the official MCP Registry, the `server.json` that `mcp-publisher publish`
+//! sends.
 //!
-//! **Why a command and not a file in the repository.** An entry that offers a bundle to install names the file by its address and its SHA-256, and the hash exists only once the
-//! release has built the file. So the file is made from the release's `SHA256SUMS.txt`, after the release is published (docs/releasing.md, "Publish the MCP server to the
-//! registry"), and is never edited by hand. It is made for the checkout of the tag: the version, the repository and the list of the bundles are the checkout's, and sums of
-//! another release are refused by name.
-//!
-//! **The bundles** are the six files `packaging/mcp-bundle.sh` makes, one for each system and CPU the downloads are built for. The format of a bundle names the system a
-//! bundle is for (`compatibility.platforms`) and has no word for a CPU, so each is a file of its own, told apart by its name; the registry's entry has no field for a system or a
-//! CPU either, and holds the six side by side.
-//!
-//! **The name** `app.diacraft/diacraft` is the reverse of the domain `diacraft.app`, which the file `/.well-known/mcp-registry-auth` of that site proves (docs/website.md, "The
-//! registry's proof of the domain").
+//! The entry names each bundle by its address and its SHA-256, and the hash exists only once the release has built the file. So the entry is made
+//! from the release's `SHA256SUMS.txt` on the checkout of its tag, and is never edited by hand. docs/releasing.md has the steps ("Publish the MCP
+//! server to the registry").
 
 use std::fs;
 use std::io::Read;
@@ -21,7 +14,8 @@ use serde_json::json;
 /// The schema the entry says it follows: the registry's, of the 12th of December 2025.
 pub const SCHEMA: &str = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json";
 
-/// The name of the server in the registry: the reverse of the domain `diacraft.app`, then the server's own name.
+/// The name of the server in the registry: the reverse of the domain `diacraft.app`, then the server's own name. The file
+/// `/.well-known/mcp-registry-auth` of that site proves the domain (docs/web-app.md, "The registry's proof of the domain").
 pub const REGISTRY_NAME: &str = "app.diacraft/diacraft";
 
 /// What the registry lists first. At most 100 characters (the registry's limit).
@@ -39,6 +33,8 @@ pub const MAX_LINES: usize = 200;
 /// The most of the root `Cargo.toml` that is read, in bytes: the workspace's own is some 14 thousand.
 const MAX_MANIFEST: usize = 1024 * 1024;
 
+/// The six bundles of a release, which `packaging/mcp-bundle.sh` makes, in the order the entry lists them. The registry's entry has no field for a
+/// system or a CPU, so it holds the six side by side, told apart by their names.
 pub const BUNDLES: [Bundle; 6] = [
     Bundle { os: "linux", cpu: "x86_64", platform: "linux" },
     Bundle { os: "linux", cpu: "aarch64", platform: "linux" },
@@ -64,7 +60,6 @@ pub struct Bundle {
     pub platform: &'static str,
 }
 
-/// The six bundles of a release, in the order the entry lists them.
 /// The name of the file of `bundle` in the release of `version` (the tag without its `v`): `diacraft-mcp-<version>-<system>-<cpu>.mcpb`.
 pub fn bundle_name(version: &str, bundle: &Bundle) -> String {
     format!("{PREFIX}{version}-{}-{}.mcpb", bundle.os, bundle.cpu)
@@ -124,7 +119,7 @@ fn github_address(repository: &str) -> Result<String, String> {
 /// The `server.json` of the release of `version`, from the text of its `SHA256SUMS.txt`: one `mcpb` package for each of the [`BUNDLES`], by the address of its file in the release
 /// of the repository `repository` and its SHA-256. Refuses sums that miss a bundle, name one twice or one that is not listed, or are of another release.
 pub fn server_json(sums: &str, version: &str, repository: &str) -> Result<String, String> {
-    crate::version::validate(version)?;
+    crate::release::version::validate(version)?;
     let repository = github_address(repository)?;
     let lines = parse_sums(sums)?;
     // Sums of another release say so by the name of a bundle with another version in it.
@@ -143,7 +138,7 @@ pub fn server_json(sums: &str, version: &str, repository: &str) -> Result<String
     let wanted: Vec<String> = BUNDLES.iter().map(|bundle| bundle_name(version, bundle)).collect();
     if let Some((_, name)) = lines.iter().find(|(_, name)| name.starts_with(PREFIX) && !wanted.contains(name)) {
         return Err(format!(
-            "`{name}` is one of the bundles of the sums and not one of the bundles of this command (the six of BUNDLES in xtask/src/mcp.rs): is the list of it out of date?"
+            "`{name}` is one of the bundles of the sums and not one of the bundles of this command (the six of BUNDLES in xtask/src/release/mcp.rs): is the list of it out of date?"
         ));
     }
     let mut packages = Vec::new();
@@ -207,7 +202,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<(), String> {
     };
     let sums = read_bounded(Path::new(sums), MAX_SUMS)?;
     let manifest = read_bounded(&root.join("Cargo.toml"), MAX_MANIFEST)?;
-    let version = crate::version::read(&manifest)?;
+    let version = crate::release::version::read(&manifest)?;
     let text = server_json(&sums, &version, &workspace_repository(&manifest)?)?;
     match out {
         Some(out) => fs::write(out, text).map_err(|e| format!("{out}: {e}"))?,

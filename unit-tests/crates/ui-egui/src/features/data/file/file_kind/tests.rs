@@ -9,4 +9,3 @@ fn a_files_name_says_what_it_is() {
         assert_eq!(FileKind::of_path(text), FileKind::Text, "{text}");
     }
 }
-

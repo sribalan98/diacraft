@@ -1,3 +1,6 @@
+//! What `data.preview` answered.
+
+use serde_json::Value;
 
 /// What `data.preview` answered.
 #[derive(Clone, Debug, Default)]
@@ -31,6 +34,9 @@ pub(crate) struct Choice {
     pub sheet: String,
     pub worksheet: bool,
 }
+
+impl Preview {
+    pub(super) fn of(answer: &Value) -> Preview {
         let entries: Vec<&Value> = answer["choices"].as_array().into_iter().flatten().collect();
         let ranges: Vec<&str> = entries.iter().filter(|e| e["kind"] == "named_range").filter_map(|e| e["name"].as_str()).collect();
         Preview {
@@ -71,3 +77,6 @@ fn choice_of(entry: &Value, names: &[&str]) -> Choice {
     Choice { name, label, selection, sheet, worksheet }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/ui-egui/src/features/data/file/preview/tests.rs"]
+mod tests;

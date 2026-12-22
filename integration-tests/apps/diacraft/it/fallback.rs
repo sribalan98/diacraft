@@ -198,16 +198,26 @@ fn each_windows_try_asks_wgpu_for_the_back_ends_it_means() {
 }
 
 #[test]
-fn the_usual_try_is_the_configuration_the_window_always_had() {
+fn the_usual_try_keeps_the_back_ends_eframe_and_the_environment_give() {
     let usual = configure_rung(base(), System::Windows, &GraphicsEnv::default(), Rung::Usual, Arc::default());
-    let before = diacraft_desktop::graphics::configure(base(), System::Windows, &GraphicsEnv::default());
+    let eframe = base();
     assert_eq!(
         create_new(&usual).instance_descriptor.backends,
-        create_new(&before).instance_descriptor.backends,
+        create_new(&eframe).instance_descriptor.backends,
         "the back ends are eframe's and the environment's"
     );
-    assert_eq!(create_new(&usual).instance_descriptor.flags, create_new(&before).instance_descriptor.flags);
-    assert_eq!(create_new(&usual).power_preference, create_new(&before).power_preference);
+    assert_eq!(create_new(&usual).instance_descriptor.flags, create_new(&eframe).instance_descriptor.flags);
+    assert_eq!(create_new(&usual).power_preference, PowerPreference::HighPerformance);
+
+    let mac = configure_rung(base(), System::MacOs, &GraphicsEnv::default(), Rung::Usual, Arc::default());
+    assert_eq!(create_new(&mac).instance_descriptor.backends, create_new(&eframe).instance_descriptor.backends, "the back ends are eframe's");
+    assert_eq!(
+        create_new(&mac).instance_descriptor.flags,
+        create_new(&eframe).instance_descriptor.flags.difference(InstanceFlags::VALIDATION_INDIRECT_CALL),
+        "macOS leaves out the check of indirect draws"
+    );
+    assert_eq!(create_new(&mac).power_preference, PowerPreference::LowPower);
+
     // Linux's usual try is eframe's own choice.
     let linux = configure_rung(base(), System::Other, &GraphicsEnv::default(), Rung::Usual, Arc::default());
     assert!(create_new(&linux).native_adapter_selector.is_none());

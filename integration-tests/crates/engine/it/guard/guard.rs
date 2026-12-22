@@ -10,6 +10,7 @@ use crate::{check_session, run, session_with_history, snapshot};
 
 static RECURSE: CommandSpec =
     CommandSpec { id: "test.recurse", label: "Test", menu: &[], shortcut: None, params: "none", enabled: always, run: recurse, journal: true };
+
 fn spec(id: &'static str, run: Run) -> CommandSpec {
     CommandSpec { id, label: "Test", menu: &[], shortcut: None, params: "none", enabled: always, run, journal: true }
 }
@@ -104,7 +105,6 @@ fn a_failing_command_undoes_the_edits_it_made() {
 fn recurse(s: &mut Session, _: &Value) -> Result<Value> {
     s.run_spec(&RECURSE, &json!({}))
 }
-
 
 #[test]
 fn runaway_recursion_is_refused_instead_of_overflowing_the_stack() {

@@ -8,8 +8,10 @@ use diacraft_doc::{Cell, CellAddr, Document, RowKey, Value as DocValue};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
 use diacraft_testkit::theme::ThemeXml;
 
-use crate::recalc_fixes::{Echo, salted};
+use crate::oracle::recalc_fixes::{Echo, salted};
 use crate::{E, mismatch};
+
+const TABLE: &str = include_str!("oracle_leave_outs.tsv");
 
 const FIVE: [&str; 5] = ["ThemeIndex", "ColorSchemeIndex", "EffectSchemeIndex", "ConnectorSchemeIndex", "FontSchemeIndex"];
 
@@ -23,6 +25,24 @@ const EIGHT: [&str; 8] = [
     "VariationStyleIndex",
     "EmbellishmentIndex",
 ];
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn pairs(case: &str, count: usize) -> Vec<(&'static str, &'static str)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter().map(|r| (leak(r.get("name")), leak(r.get("value")))).collect()
+}
+
+fn numbers(case: &str, count: usize) -> Vec<(&'static str, f64)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter().map(|r| (leak(r.get("name")), r.f64("value"))).collect()
+}
+
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn c(hex: &str) -> E {
     let n = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
     E::Col((n >> 16) as u8, (n >> 8) as u8, n as u8)
@@ -65,56 +85,7 @@ fn scored(shape: ShapeBuilder, themes: usize) -> RecalcReport {
 
 /// A root style holding a different number in each cell a name maps to.
 fn root(r: StyleBuilder) -> StyleBuilder {
-    let direct: [(&str, &str); 38] = [
-        ("LineWeight", "0.0104"),
-        ("FillPattern", "7"),
-        ("LinePattern", "9"),
-        ("LineCap", "2"),
-        ("FillGradientEnabled", "1"),
-        ("Rounding", "0.25"),
-        ("FillForegndTrans", "0.4"),
-        ("FillBkgndTrans", "0.45"),
-        ("ShdwPattern", "5"),
-        ("ShapeShdwOffsetX", "0.11"),
-        ("ShapeShdwOffsetY", "0.12"),
-        ("ShdwForegndTrans", "0.78"),
-        ("ShapeShdwObliqueAngle", "1.5"),
-        ("ShapeShdwScaleFactor", "1.25"),
-        ("UseGroupGradient", "1"),
-        ("CompoundType", "3"),
-        ("FillGradientAngle", "0.5"),
-        ("FillGradientDir", "13"),
-        ("ShapeShdwBlur", "0.07"),
-        ("RotateGradientWithShape", "1"),
-        ("BeginArrow", "4"),
-        ("BeginArrowSize", "5"),
-        ("EndArrow", "13"),
-        ("EndArrowSize", "6"),
-        ("LineGradientEnabled", "1"),
-        ("LineGradientDir", "10"),
-        ("LineGradientAngle", "0.3"),
-        ("SketchEnabled", "1"),
-        ("GlowSize", "0.2"),
-        ("BevelTopType", "3"),
-        ("BevelTopWidth", "0.3"),
-        ("BevelTopHeight", "0.31"),
-        ("BevelContourSize", "0.32"),
-        ("BevelMaterialType", "8"),
-        ("ReflectionSize", "0.4"),
-        ("ReflectionTrans", "0.41"),
-        ("ReflectionDist", "0.42"),
-        ("ReflectionBlur", "0.43"),
-    ];
-    let more: [(&str, &str); 7] = [
-        ("SoftEdgesSize", "0.5"),
-        ("LineColorTrans", "0.6"),
-        ("ShapeShdwType", "2"),
-        ("BevelLightingType", "9"),
-        ("GlowColorTrans", "0.7"),
-        ("SketchAmount", "0.8"),
-        ("BevelLightingAngle", "0.9"),
-    ];
-    let r = direct.iter().chain(more.iter()).fold(r, |r, (n, v)| r.cell(n, v));
+    let r = pairs("root", 45).into_iter().fold(r, |r, (n, v)| r.cell(n, v));
     r.row_cell("Character", None, RowKey::Ix(0), "Font", "Root Face")
         .row_cell("Character", None, RowKey::Ix(0), "AsianFont", "Asian Face")
         .row_cell("Character", None, RowKey::Ix(0), "ComplexScriptFont", "Complex Face")
@@ -134,69 +105,10 @@ fn named(formula: &str) -> Value {
 #[test]
 fn themeval_every_name_with_no_theme_reads_the_root_styles_cell_it_maps_to() {
     // The names of the table's third row, by the cell each reads: a different number in each cell of the root.
-    let cases: &[(&str, f64)] = &[
-        ("LineWeight", 0.0104),
-        ("ConnectorWeight", 0.0104),
-        ("FillPattern", 7.0),
-        ("LinePattern", 9.0),
-        ("ConnectorPattern", 9.0),
-        ("LineCap", 2.0),
-        ("FillGradientEnabled", 1.0),
-        ("LineRounding", 0.25),
-        ("ConnectorRounding", 0.25),
-        ("FillTransparency", 0.4),
-        ("FillTransparencyBkgnd", 0.45),
-        ("ShadowPattern", 5.0),
-        ("ShadowXOffset", 0.11),
-        ("ShadowYOffset", 0.12),
-        ("ShadowTransparency", 0.78),
-        ("ShadowDirection", 1.5),
-        ("ShadowMagnification", 1.25),
-        ("UseGroupGradient", 1.0),
-        ("LineCompoundType", 3.0),
-        ("LineCompoundtype", 3.0),
-        ("FillGradientAngle", 0.5),
-        ("FillGradientDir", 13.0),
-        ("ShadowBlur", 0.07),
-        ("RotateGradientWithShape", 1.0),
-        ("ConnectorBegin", 4.0),
-        ("LineBegin", 4.0),
-        ("ConnectorBeginSize", 5.0),
-        ("LineBeginSize", 5.0),
-        ("ConnectorEnd", 13.0),
-        ("LineEnd", 13.0),
-        ("ConnectorEndSize", 6.0),
-        ("LineEndSize", 6.0),
-        ("LineGradientEnabled", 1.0),
-        ("LineGradientDir", 10.0),
-        ("LineGradientAngle", 0.3),
-        ("SketchEnabled", 1.0),
-        ("GlowSize", 0.2),
-        ("BevelTopType", 3.0),
-        ("BevelTopWidth", 0.3),
-        ("BevelTopHeight", 0.31),
-        ("BevelContourSize", 0.32),
-        ("BevelMaterial", 8.0),
-        ("ReflectionSize", 0.4),
-        ("ReflectionTrans", 0.41),
-        ("ReflectionDist", 0.42),
-        ("ReflectionBlur", 0.43),
-        ("SoftEdgesSize", 0.5),
-        ("SketchAmount", 0.8),
-        ("BevelLightingAngle", 0.9),
-        // The Learn names and their MS-VSDX twins (the table's fifth row).
-        ("LineColorTrans", 0.6),
-        ("ConnectorTransparency", 0.6),
-        ("ShadowType", 2.0),
-        ("BevelLighting", 9.0),
-        ("BevelLightingType", 9.0),
-        ("GlowTransparency", 0.7),
-        ("GlowColorTrans", 0.7),
-        ("TextStyle", 17.0),
-    ];
+    let cases = numbers("themeval_names", 57);
     for (name, want) in cases {
-        for spelled in [(*name).to_owned(), name.to_ascii_lowercase(), name.to_ascii_uppercase()] {
-            expect(&spelled, named(&format!("THEMEVAL(\"{spelled}\")")), E::Any(*want));
+        for spelled in [name.to_owned(), name.to_ascii_lowercase(), name.to_ascii_uppercase()] {
+            expect(&spelled, named(&format!("THEMEVAL(\"{spelled}\")")), E::Any(want));
         }
     }
     // The fonts read the root style's `Font`, `ComplexScriptFont` and `AsianFont` (the table's second row).
@@ -328,39 +240,18 @@ fn shadowed(entry: &str, cells: &[(&str, &str)]) -> ShapeBuilder {
     cells.iter().fold(base, |s, (name, saved)| s.formula(name, "THEMEVAL()", saved))
 }
 
-const SHADOW_CELLS: [(&str, &str); 9] = [
-    ("ShdwForegnd", "#aabbcc"),
-    ("ShdwForegndTrans", "0.78"),
-    ("ShapeShdwOffsetX", "0.11"),
-    ("ShapeShdwOffsetY", "0.12"),
-    ("ShapeShdwType", "3"),
-    ("ShdwPattern", "1"),
-    ("ShapeShdwBlur", "0.07"),
-    ("ShapeShdwScaleFactor", "1.5"),
-    ("ShapeShdwObliqueAngle", "1.5"),
-];
-
 #[test]
 fn every_shadow_property_a_theme_answers_on_the_no_shadow_branch_is_left_out() {
-    // 72,458 cells in the class 2: the theme part holds no outer shadow, and the files save a colour and 0.78.
-    let r = scored(shadowed("1", &SHADOW_CELLS), 1);
+    // 72,458 cells in the corpus's class 2: the theme part holds no outer shadow, and the files save a colour and 0.78.
+    let cells = pairs("shadow_cells", 9);
+    let r = scored(shadowed("1", &cells), 1);
     assert_eq!((r.skipped.theme_no_shadow, r.agreed, r.differed.len()), (9, 0, 0), "{r:?}");
     assert_eq!(r.accounted(), r.cells, "{r:?}");
     // The entry decides and not the saved value: a saved `#000000`, which agrees with what the branch gives, is left out too.
     let r = scored(shadowed("1", &[("ShdwForegnd", "#000000"), ("ShdwPattern", "0")]), 1);
     assert_eq!((r.skipped.theme_no_shadow, r.agreed, r.differed.len()), (2, 0, 0), "{r:?}");
     // The properties by their own names, in a cell of another kind.
-    for (name, saved) in [
-        ("ShadowColor", "#112233"),
-        ("ShadowTransparency", "0.78"),
-        ("ShadowXOffset", "0.3"),
-        ("ShadowYOffset", "0.3"),
-        ("ShadowType", "2"),
-        ("ShadowPattern", "1"),
-        ("ShadowBlur", "0.2"),
-        ("ShadowMagnification", "1.5"),
-        ("ShadowDirection", "1.5"),
-    ] {
+    for (name, saved) in pairs("shadow_names", 9) {
         let shape = shadowed("1", &[]).set(user("S"), cell(&format!("THEMEVAL(\"{name}\")"), saved, None, None));
         let r = scored(shape, 1);
         assert_eq!((r.skipped.theme_no_shadow, r.agreed + r.differed.len() as u64), (1, 0), "{name}: {r:?}");
@@ -466,7 +357,7 @@ fn a_reference_to_a_cell_its_section_can_never_hold_is_left_out() {
     // The same of another section whose cells the catalogue lists in full.
     let r = failing("Scratch.Q1", "5", None);
     assert_eq!((r.skipped.formula_must_fail, r.differed.len()), (1, 0), "{r:?}");
-    // `User` is catalogued and its rows hold `Value` and `Prompt` only: judged as `Scratch` is.
+    // `User` is catalogued, and its rows hold `Value` and `Prompt` only: judged as `Scratch` is.
     let r = failing("User.Row.Zork", "5", None);
     assert_eq!((r.skipped.formula_must_fail, r.differed.len()), (1, 0), "{r:?}");
     // A section the specs have not catalogued yet is not judged.
@@ -490,7 +381,7 @@ fn only_a_cells_own_formula_counts_and_not_a_cell_it_reads() {
 
 #[test]
 fn an_echo_still_fails_the_real_salt_over_cells_that_only_the_new_rules_make_agree() {
-    // Each cell here differed or was unanswered before a change (a case-blind row, a call before a colour, a seventh variant colour, a bare call in a
+    // Each cell here differed or was unanswered (a case-blind row, a call before a colour, a seventh variant colour, a bare call in a
     // cell no table covers, a colour of a group's theme): the salt puts a wrong value in and the evaluator catches it where an echo does not.
     let member = ShapeBuilder::new(2)
         .links(Some(2), Some(2), Some(2))
@@ -521,4 +412,3 @@ fn an_echo_still_fails_the_real_salt_over_cells_that_only_the_new_rules_make_agr
     let echo = salted(&doc, &mut Echo, policy);
     assert!(!echo.real_salt.passed() && echo.real_salt.missed > 0, "an echo agrees with every salted cell: {:?}", echo.real_salt);
 }
-

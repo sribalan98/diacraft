@@ -1,9 +1,14 @@
+//! Kani harnesses of the numbers and names a saved data graphic is read by: an item's number ([`item_number`]), the default position ([`point`]), the
+//! rows of a Color by Value item ([`colour_row_parts`]), the suffix of a field row ([`suffix_number`]), a member's style ([`style_in`]), the place a
+//! member's edges fit ([`fitting`]), the parts of a `visDGColorItem` text ([`up_to`]) and the order of an icon set's operand rows
+//! ([`operand_order`]). Each harness says its law; what is not proved is the last section of this file.
 //!
 //! Called: `item_number`, `point`, `colour_row_parts`, `suffix_number`, `style_in`, `fitting`, `up_to(&str, &str) -> Option<(&str, &str)>`,
 //! `operand_order(Option<&Operand>, Option<&Operand>) -> Ordering`, `Operand`'s fields, `Horizontal::value`, `Vertical::value` and [`MAX_NUMBER`].
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
+use super::{MAX_NUMBER, NEAR, Operand, OperandKind, colour_row_parts, fitting, item_number, operand_order, point, style_in, suffix_number, up_to};
 
 macro_rules! up_to_rejoins {
     ($name:ident, $stop:literal, $text:expr, $unwind:literal) => {
@@ -40,6 +45,11 @@ macro_rules! up_to_rejoins {
     };
 }
 
+// [`up_to`], a `visDGColorItem` text: for any part of a concrete text and each stop the reading uses, the part before, the stop and the part after
+// are the text, and the stop is the first in it; with none, the text has none (the stops of three and four characters over texts of eight characters:
+// eleven ran past 600 s).
+up_to_rejoins!(a_text_is_rejoined_round_its_first_quote, "'", COLOUR_TEXT, 14);
+
 // The stops of three and four characters, over the whole of `COLOUR_TEXT`, ran past 600 s: shorter texts, each with a part of the stop before the stop.
 up_to_rejoins!(a_text_is_rejoined_round_its_first_comma_in_quotes, "','", "'','x','", 10);
 up_to_rejoins!(a_text_is_rejoined_round_the_first_end_of_a_part, "',u)", "',u',u)x", 10);
@@ -67,6 +77,7 @@ const NAME: &[u8; 6] = b"a.1.2b";
 
 /// A text of the kind `up_to` reads in a `visDGColorItem` text: quotes, commas and the end of a bracketed part, some of them overlapping.
 const COLOUR_TEXT: &str = "x','y',u)'z";
+
 /// The bits of the numbers the texts that begin with `1` and with `2` write, for [`literal_by_digit`].
 static LITERALS: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
 
@@ -96,6 +107,9 @@ fn given(at: usize) -> Option<f64> {
     GIVEN[at].load(Ordering::Relaxed).then(|| f64::from_bits(BITS[at].load(Ordering::Relaxed)))
 }
 
+/// `diacraft_calc::parse_decimal` is put out of the way by [`any_decimal`], which gives any finite `f64` (as `parse_decimal` does) or none and keeps
+/// what it gave. Whatever it gives, a number read is a whole number from 1 to [`MAX_NUMBER`], the cast to an integer is exact, and every such number
+/// is read. What `parse_decimal` reads is its own harnesses' and tests' affair.
 #[kani::proof]
 #[kani::stub(diacraft_calc::parse_decimal, any_decimal)]
 fn an_item_number_is_a_whole_number_from_1_to_the_most() {
@@ -115,6 +129,7 @@ fn an_item_number_is_a_whole_number_from_1_to_the_most() {
     kani::cover!(parsed.is_some_and(|n| (n > 1.0) & (n < 2.0)), "a fraction");
 }
 
+/// As `an_item_number_is_a_whole_number_from_1_to_the_most`, with a point's numbers from 0 to 6.
 #[kani::proof]
 #[kani::stub(diacraft_calc::parse_decimal, any_decimal)]
 fn a_point_is_two_whole_numbers_from_0_to_6() {
@@ -134,6 +149,8 @@ fn a_point_is_two_whole_numbers_from_0_to_6() {
     kani::cover!((h == Some(7.0)) & read.is_none(), "past 6");
 }
 
+/// For row names at the limits (1,000,000,000, one more, past 32 bits, 0, leading zeros), the number read is the decimal digits after `DiaCraft`
+/// exactly when from 1 to [`MAX_NUMBER`].
 #[kani::proof]
 #[kani::unwind(26)]
 fn a_colour_row_number_is_at_most_the_most() {
@@ -143,6 +160,8 @@ fn a_colour_row_number_is_at_most_the_most() {
     assert_eq!(colour_row_parts(name).map(|(n, _)| n), number);
 }
 
+/// For a list of suffixes at the limit of 32 bits (eight and nine digits, small letters, leading zeros, a sign), a suffix is read exactly as its
+/// value when that fits.
 #[kani::proof]
 #[kani::unwind(12)]
 fn a_field_suffix_fits_32_bits() {
@@ -152,6 +171,8 @@ fn a_field_suffix_fits_32_bits() {
     assert_eq!(suffix_number(suffix), number);
 }
 
+/// A member's style is its name, or the part of it before a last dot that has only digits after it (any part of a concrete name of six characters;
+/// one of nine took 475 s).
 #[kani::proof]
 #[kani::unwind(8)]
 fn a_style_is_a_name_less_a_dot_and_digits_at_its_end() {
@@ -172,6 +193,7 @@ fn a_style_is_a_name_less_a_dot_and_digits_at_its_end() {
     kani::cover!((from == 0) & (to == 6) & (style.len() == 6), "a name ending in a letter");
 }
 
+/// For any seven lower edges, the middle value where it fits, else the first that does, and none only where none fits.
 #[kani::proof]
 #[kani::unwind(9)]
 fn the_middle_place_wins_and_else_the_first_that_fits() {
@@ -248,6 +270,9 @@ fn word(o: &Option<Operand>, w: &str) -> bool {
     o.as_ref().is_some_and(|o| o.text == w)
 }
 
+/// [`operand_order`], the order of an icon set's operand rows: for any three operands, none or a value or a field of one of four texts, the order is
+/// transitive. `icon_rule::literal` is put out of the way by [`literal_by_digit`] (any two numbers, so the law holds for any `literal` that is a
+/// function of the text), and `str::to_lowercase` by [`ascii_lowercase`], the same on the ASCII texts here.
 #[kani::proof]
 #[kani::stub(crate::draw::data_graphic::icon_rule::literal, literal_by_digit)]
 #[kani::stub(str::to_lowercase, ascii_lowercase)]
@@ -268,3 +293,18 @@ fn operands_are_in_a_transitive_order() {
     kani::cover!(word(&a, "2") & word(&b, "1") & ab.is_lt() & bc.is_lt(), "numbers in a row");
     kani::cover!(word(&a, "ABC") & word(&b, "abc") & c.is_none() & ac.is_lt(), "two cases of a word, then none");
 }
+
+// --- Not proved here ---
+
+// That the operand order is reflexive and antisymmetric and puts an empty operand last, over any two operands of six texts, is proved in 246 s but
+// not kept, as too near the 300 s of `cargo xtask kani`; the three laws over three operands of six texts ran out of memory.
+//
+// **Not proved here:**
+// * that a point is read only from a text of the form `PNT(`, a comma and `)` (`point` over texts picked from a list, `parse_decimal` stood in for):
+//   out of memory over nine texts of up to 14 characters, and 274 s over five of up to eight, too near the 300 s of `cargo xtask kani`, so not kept;
+// * that any row name gives a number from 1 to [`MAX_NUMBER`] that is its digits, and a setting that ends the name (`colour_row_parts` over symbolic
+//   characters): past 600 s at three characters and out of memory at two;
+// * that a suffix of any characters is read exactly when it is hexadecimal digits, as their value: proved over three symbolic bytes in 340 s and over
+//   four in 450 s, past the 300 s `cargo xtask kani` gives a harness, so not kept;
+// * `lowest_free` (the lowest number a `HashSet` lacks): a `HashSet` draws its keys at random from the system, which Kani does not model. It has no
+//   unit test of its own.

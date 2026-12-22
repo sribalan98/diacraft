@@ -1,6 +1,6 @@
-//! Page Setup's Page Properties tab has a live **Measurement units** list of the twenty of owner ruling, 2026-11-30. A choice
+//! Page Setup's Page Properties tab has a live **Measurement units** list of the twenty. A choice
 //! sends `page.units` on OK: the rulers and Size & Position count in the units chosen, the drawing scale is unchanged, and it is one undo step. Cancel sends nothing. A new
-//! US drawing measures in fractional inches (the owner's ruling of 2026-11-30), so the box opens on Inches.
+//! US drawing measures in fractional inches, so the box opens on Inches.
 
 use diacraft_ui_egui::canvas::page_drawing::page_settings;
 use diacraft_units::Unit;
@@ -8,8 +8,8 @@ use egui::{Key, Modifiers, accesskit::Role};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, frame_of, key, shape_ids, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{drag_tile_to, edit_window, frame_of, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, elements_named, press, run_command};
 
 /// The list, in its order.

@@ -7,7 +7,6 @@
 //! * **A master of many shapes** (an instance that is a group of thousands of members) costs the same for each member: the lookup of the master's shape for a member is by `ID`, never a scan.
 //! * **A deep group master** costs the steps of its shapes and no more (no walk of the master from the top for each level).
 //! * **Past the budget** the save is refused in words, and the work stops at the step that passes the cap: it is not done to the end and refused after.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape_with};
 
@@ -140,6 +139,7 @@ fn flattened(bytes: &[u8], cap: u64) -> (u64, Result<u64, String>) {
 
 /// The steps follow the instances, and are within a small constant of the steps of as many plain shapes that hold what an instance shows.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the step counts are small whole numbers, exact in f64")]
 fn a_master_used_many_times_costs_the_steps_of_each_instance_and_a_small_constant_of_plain_shapes() {
     let mut per = Vec::new();
     for n in [250u32, 500, 1_000] {
@@ -156,6 +156,7 @@ fn a_master_used_many_times_costs_the_steps_of_each_instance_and_a_small_constan
 
 /// A master of thousands of shapes costs the same for each member: the master's shape for a member is found by its `ID` in a map, not by a scan of the master's shapes for each.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the step counts are small whole numbers, exact in f64")]
 fn a_group_master_of_many_shapes_costs_the_same_for_each_member() {
     let mut per = Vec::new();
     for members in [200u32, 400, 800] {

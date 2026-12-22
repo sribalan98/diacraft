@@ -1,15 +1,11 @@
-//! The `Theme` style: the style sheet a shape follows to take its values from the theme (and its kin).
+//! The `Theme` style: the style sheet a shape follows to take its values from the theme (and its kin; `docs/commands/themes.md`).
 //!
-//! **What it holds**, the same as the style of the same name in files does: each format cell the theme answers holds the call `THEMEVAL()` with
-//! the marker `Themed` as its value (the host cell's own property), so a shape that follows the style
-//! asks the theme each time it draws; the ten rows of `FillGradient` hold the same for the stops of a gradient entry; and the scheme cells hold
-//! 65534, which sends a shape to its page's cells. The Quick Style cells say which entry of the theme's lists a shape takes:
-//! **100 in all four matrices and in the fill, line and shadow colours** (the first style of the page's style variant and the first colour of its
-//! colour variant), 0 for the font colour (`dk1`). These numbers are ours: no spec says what a new shape's Quick Style cells hold, and the choice
-//! is what makes a variant one click. A style that a file already holds under the name `Theme` is used as it is.
-//!
-//! **No theme.** With the page's scheme cells at 0 the same cells answer with the root style's, so a shape that follows this
-//! style and a page with no theme draw as a shape that follows no style does. That is what "No theme" relies on.
+//! It holds what the style of that name in files does: `THEMEVAL()` with the marker `Themed` as its value in each format cell the theme answers
+//! ([`THEMED`]) and in the ten rows of `FillGradient`, and 65534 in the scheme cells, which sends a shape to
+//! its page. Its Quick Style numbers are ours ([`NUMBERS`]): 100 in the four matrices and in the fill, line and shadow colours, 0 for
+//! the font colour, which makes a variant one click. With the page's scheme cells at 0 the cells answer with the root style's, so a
+//! shape that follows the style draws as one that follows none: that is "No theme". A style a file holds under the name `Theme` already is used as it
+//! is.
 
 use std::sync::Arc;
 
@@ -172,7 +168,7 @@ pub fn theme_style_id(doc: &Document) -> Option<u32> {
 
 /// [`theme_style_id`], making the style when the document has none (based as `base` says), and **filling it in when it has none of what makes it the `Theme` style**: a file
 /// another program saved keeps the empty common style the first save made and drops the document file that held its cells, so the style the drawing finds by name has no cell,
-/// and a shape that follows it follows nothing (`theme.apply` answered that it added the theme and changed no look). Its links stay what
+/// and a shape that follows it follows nothing (`theme.apply` would add the theme and change no look). Its links stay what
 /// they are. Gives the style's `ID` and whether the style was made or filled in. Fails at the style cap, with the document as it was.
 pub(super) fn ensure_theme_style(doc: &mut Document, base: Base) -> Result<(u32, bool), Problem> {
     if let Some(at) = doc.styles.iter().position(|s| s.name_u.as_deref() == Some(THEME_STYLE_NAME)) {

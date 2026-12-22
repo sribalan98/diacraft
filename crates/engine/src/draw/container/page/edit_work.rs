@@ -1,3 +1,9 @@
+//! For as long as it lives, the reads of containers that this thread's edit makes share one budget (`Session::edit_if` takes it around the command's closure).
+
+use super::EDIT;
+use super::MAX_WORK;
+use std::cell::Cell as Counter;
+use std::rc::Rc;
 
 /// For as long as it lives, the reads of containers that this thread's edit makes share one budget (`Session::edit_if` takes it around the command's closure). One taken while
 /// another lives leaves the other's in place.
@@ -31,4 +37,3 @@ impl Drop for EditWork {
         }
     }
 }
-

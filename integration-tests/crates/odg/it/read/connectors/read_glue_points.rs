@@ -1,24 +1,13 @@
 //! What the reader makes of the glue points of polygons, polylines, paths and frames, of the ways out of glue points on turned shapes, and of a
-//! `draw:transform` whose translation has no unit, against what LibreOffice 26.8.2.2 draws of the same markup (a black box: hand-written flat drawings converted to SVG
-//! with its own profile, each connector's end and last leg measured; LibreOffice was never given a file of anyone else's). Each oracle below is written from that
-//! measurement, not from the reader:
-//!
-//! - **A polygon's, a polyline's and a path's glue points** are on the box of the outline it draws, on the page: the four standard points at the middles of its sides,
-//!   numbered on the page (0 top, 1 right, 2 bottom, 3 left, whatever the turn and the flips); a `draw:glue-point` in the page's axes from that box, as on a custom
-//!   shape. A curve's box is its own extent, not its control points' ([`outline_box`]). Every end of 196 within 0.001 inch.
-//! - **A frame has no glue point of its own** in LibreOffice: a connector that names a `draw:glue-point` of a text frame or a picture frame is glued to the frame as a whole
-//!   (its saved copy has no `draw:glue-point` and the connector no `draw:end-glue-point`). Found that this holds only for a point that comes **before** the
-//!   frame's text box or picture, as this file's drawings had it: one after them (where the standard puts it) LibreOffice places as a custom shape's. By (an end
-//!   glued to a glue point follows it, whatever kind of point it is) the element is a row in either order, placed so.
-//! - **A way out** (`draw:escape-direction` `left`, `right`, `up`, `down`) is the page's own direction, on custom shapes, rectangles and polygons turned 0, 30, 90 and 135
-//!   degrees, mirrored, and flipped by their transform; a polygon's standard points leave its box outwards on the page.
-//! - **A translation with no unit** (`matrix (a b c d e f)`'s `e` and `f`, `translate`'s) is hundredths of a millimetre.
+//! `draw:transform` whose translation has no unit, against what LibreOffice 26.8.2.2 draws of the same markup (a black box: hand-written flat
+//! drawings converted to SVG with its own profile, each connector's end and last leg measured; LibreOffice was never given a file of anyone else's).
+//! Each test's oracle is written from that measurement, not from the reader.
 //!
 //! The model's side is worked out from its cells: a local point (y up) goes to the page by the flips about the local pin, the turn and the pin.
 
 use diacraft_doc::{Document, Shape};
 
-use crate::drawing::{Drawing, cm, page};
+use crate::support::drawing::{Drawing, cm, page};
 
 const PAGE_H: f64 = 29.7 / 2.54;
 const W: f64 = 3.0 / 2.54;
@@ -30,6 +19,8 @@ const SCALE_X: (&str, Lin) = ("scale (-1 1) ", [-1.0, 0.0, 0.0, 1.0]);
 
 /// Three `draw:glue-point` elements: 5 in LibreOffice's own form (shares of the box from its centre, -30% and 20%), 6 and 7 from the box's top left and bottom right.
 const POINTS: &str = r#"<draw:glue-point draw:id="5" svg:x="-3cm" svg:y="2cm" draw:escape-direction="auto"/><draw:glue-point draw:id="6" svg:x="0.5cm" svg:y="0.3cm" draw:align="top-left" draw:escape-direction="auto"/><draw:glue-point draw:id="7" svg:x="-0.4cm" svg:y="-0.2cm" draw:align="bottom-right" draw:escape-direction="auto"/>"#;
+
+const IDS: [u32; 7] = [0, 1, 2, 3, 5, 6, 7];
 
 /// A frame of `W` by `H` whose transform is `prefix` (its text and its map), then `rotate (deg)`, then the translation that puts the frame's centre at `centre` (inches,
 /// y down).
@@ -257,11 +248,13 @@ fn on_box(b: (f64, f64, f64, f64), id: u32) -> (f64, f64) {
     }
 }
 
-const IDS: [u32; 7] = [0, 1, 2, 3, 5, 6, 7];
-
 /// Bug 1: the four standard glue points and three `draw:glue-point` elements of polygons, polylines and a path, turned and flipped by their transform, are where
 /// LibreOffice ends its connectors: on the box of the outline on the page. The reader had them on the frame, turning with it (0.15 to 1.21 inch off when turned, and
 /// off on an outline that does not fill its frame even unturned).
+/// **A polygon's, a polyline's and a path's glue points** are on the box of the outline it draws, on the page: the four standard points at the
+/// middles of its sides, numbered on the page (0 top, 1 right, 2 bottom, 3 left, whatever the turn and the flips); a `draw:glue-point` in the page's
+/// axes from that box, as on a custom shape. A curve's box is its own extent, not its control points' ([`outline_box`]). Every end of 196 within
+/// 0.001 inch.
 #[test]
 fn gluef2_the_glue_points_of_a_polygon_a_polyline_and_a_path_are_on_the_box_of_its_outline_on_the_page() {
     let mut checked = 0;
@@ -320,6 +313,8 @@ fn gluef2_a_turned_polygons_rows_are_formulas_of_its_size() {
 
 /// The ways out of glue points (`draw:escape-direction`) on turned, mirrored and flipped shapes are the page's own directions, and a polygon's standard points leave the
 /// box of its outline outwards on the page. The reader kept them in the shape's frame, so they turned with it.
+/// **A way out** (`draw:escape-direction` `left`, `right`, `up`, `down`) is the page's own direction, on custom shapes, rectangles and polygons
+/// turned 0, 30, 90 and 135 degrees, mirrored, and flipped by their transform; a polygon's standard points leave its box outwards on the page.
 #[test]
 fn gluef2_a_glue_points_way_out_is_the_pages_own_direction_on_a_turned_or_flipped_shape() {
     let ways = [(5, "left", (-1.0, 0.0)), (6, "right", (1.0, 0.0)), (7, "up", (0.0, 1.0)), (8, "down", (0.0, -1.0))];
@@ -378,11 +373,16 @@ fn gluef2_a_glue_points_way_out_is_the_pages_own_direction_on_a_turned_or_flippe
     assert_eq!(checked, 8 * 4 + 6 * 4 + 6 * 8);
 }
 
-/// Bug 2: glued a connector that names a frame's `draw:glue-point` to the frame as a whole, which nothing then moved
+/// Bug 2, as the rule has it: an earlier reader glued a connector that names a frame's `draw:glue-point` to the frame as a whole, which nothing then moved
 /// with the frame. A connector end glued to a glue point of a shape follows that point whatever kind of point it is, so a frame's `draw:glue-point` elements are rows,
-/// placed where LibreOffice 26.8.2.2 places a frame's point that follows its content (in the page's axes from the box the frame takes up, as a custom shape's: measured by
-/// Turned 0 and 30 degrees), and an end that names one is glued to its row. The elements stay held beside their rows, and nothing is said. The points come
-/// before the frame's content here, as in the drawings (LibreOffice drops such a point; the reader reads it all the same).
+/// placed where LibreOffice 26.8.2.2 places a frame's point that follows its content (in the page's axes from the box the frame takes up, as a custom
+/// shape's: measured, turned 0 and 30 degrees), and an end that names one is glued to its row. The elements stay held beside their rows, and nothing
+/// is said. The points come before the frame's content here, as in the earlier drawings (LibreOffice drops such a point; the reader reads it all the
+/// same). **A frame has no glue point of its own** in LibreOffice: a connector that names a `draw:glue-point` of a text frame or a picture frame is
+/// glued to the frame as a whole (its saved copy has no `draw:glue-point` and the connector no `draw:end-glue-point`). This holds only for a point
+/// that comes **before** the frame's text box or picture, as this file's drawings had it: one after them (where the standard puts it) LibreOffice
+/// places as a custom shape's. An end glued to a glue point follows it, whatever kind of point it is: the element is a row in either order, placed
+/// so.
 #[test]
 fn gluef2_a_frames_glue_point_elements_are_rows_in_its_own_frame_and_a_connector_to_one_is_glued_to_it() {
     let png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNgAAAAAgABSK+kcQAAAABJRU5ErkJggg==";
@@ -421,7 +421,7 @@ fn gluef2_a_frames_glue_point_elements_are_rows_in_its_own_frame_and_a_connector
             near(glued_end(&doc, "c5"), (centre.0 - 0.3 * bw, centre.1 + 0.2 * bh), 1e-6, &format!("{what}, point 5"));
             near(glued_end(&doc, "c6"), (centre.0 - bw / 2.0 + cm(0.5), centre.1 - bh / 2.0 + cm(0.3)), 1e-6, &format!("{what}, point 6"));
             // The elements stay in the frame's kept markup, each held beside its row.
-            let kept = format!("{:?}", crate::drawing::odf(s));
+            let kept = format!("{:?}", crate::support::drawing::odf(s));
             assert!(kept.matches("glue-point").count() >= 2, "{what}: {kept}");
         }
     }
@@ -429,6 +429,7 @@ fn gluef2_a_frames_glue_point_elements_are_rows_in_its_own_frame_and_a_connector
 
 /// Bug 3: a `draw:transform` whose translation is a plain number (`matrix (a b c d 0 0)`, `matrix (1 0 0 1 2000 3000)`, `translate (2000)`) is read as LibreOffice reads it,
 /// hundredths of a millimetre, and not dropped whole as unreadable (the reader read the shape as if it had no transform, square at the page's corner).
+/// `matrix (a b c d e f)`'s `e` and `f`, and `translate`'s.
 #[test]
 fn gluef2_a_translation_with_no_unit_is_hundredths_of_a_millimetre() {
     let (s30, c30) = 30f64.to_radians().sin_cos();

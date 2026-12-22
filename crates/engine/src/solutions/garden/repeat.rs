@@ -29,19 +29,19 @@ pub(crate) fn repeat(doc: &mut Document, page: u32, id: u32, rows: u32, columns:
         return Err(no_plant());
     }
     let sheet = SheetRef::Shape(ShapeRef { owner: Owner::Page(page), path: at.path.clone() });
+    let found = parts::read(doc, page);
     let spacing = {
         let reader = Reader::new(doc);
         if parts::kind_of(&reader, &sheet) != Some(Kind::Plant) {
             return Err(no_plant());
         }
-        let found = parts::read(doc, page);
         let Some(plant) = found.plant(id) else { return Err(no_plant()) };
         let Some(spacing) = plant.spacing_inches() else {
             return Err(Problem::failed("the plant has no spacing: set Spacing in its Shape Data first"));
         };
         spacing
     };
-    let used: BTreeSet<u32> = parts::read(doc, page).plants.iter().map(|p| p.block).filter(|n| *n != 0).collect();
+    let used: BTreeSet<u32> = found.plants.iter().map(|p| p.block).filter(|n| *n != 0).collect();
     let block = (used.len() < MAX_BLOCKS)
         .then(|| blocks::free_number(&used))
         .flatten()

@@ -1,4 +1,4 @@
-//! The person's custom dictionaries as the commands change them (design 6.2) and the proofing options.
+//! The person's custom dictionaries as the commands change them and the proofing options.
 //!
 //! Every change is made to what the session holds and recorded for the host to save. A dictionary is named by its name or its file. **The first Add makes `Custom.dic`**,
 //! for all languages, when there is none. Removing a dictionary from the list leaves its file as it is.
@@ -20,7 +20,7 @@ const MOST_TRIES: usize = 2 * MAX_DICTIONARIES;
 
 /// One dictionary as a list shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DictionaryInfo {
+pub(crate) struct DictionaryInfo {
     pub name: String,
     pub file: String,
     pub language: String,
@@ -284,8 +284,8 @@ impl Proofing {
     pub(crate) fn ignored(&self) -> &[String] {
         &self.ignored_words
     }
-fn refused(error: impl std::fmt::Display) -> Problem {
-    Problem::failed(error.to_string())
 }
 
+fn refused(error: impl std::fmt::Display) -> Problem {
+    Problem::failed(error.to_string())
 }

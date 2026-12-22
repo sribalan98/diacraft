@@ -1,10 +1,10 @@
-//! A `.diacraft` file is recognised by its bytes before either other reader looks (the design's 1.2): `file.open` asks `diacraft_native::sniff` first,
+//! A `.diacraft` file is recognised by its bytes before either other reader looks: `file.open` asks `diacraft_native::sniff` first,
 //! then `diacraft_odg::sniff`, then the VSDX reader, and neither of the others can claim a `.diacraft` file.
 
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::native_common::{Dir, made, vsdx_drawing};
+use crate::support::native_common::{Dir, made, vsdx_drawing};
 use crate::{blank_session, run};
 
 /// The bytes of a `.diacraft` file a session wrote.

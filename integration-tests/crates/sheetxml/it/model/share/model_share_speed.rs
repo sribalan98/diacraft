@@ -10,7 +10,7 @@
 use diacraft_container::xml::parse_with;
 use diacraft_sheetxml::model::{Budget, MemBlobs, URN, decode_page};
 
-use super::model_util::native_limits;
+use crate::model::model_util::native_limits;
 
 const D: &str = "diacraft";
 
@@ -86,7 +86,13 @@ fn distinct_shapes_of_a_diacraft_page_are_walked_as_fast_after_a_decode_that_sha
         (0..3)
             .map(|_| {
                 let out = std::process::Command::new(std::env::current_exe().unwrap())
-                    .args(["--exact", "model_share_speed::walk_of_a_decoded_page_child", "--ignored", "--nocapture", "--test-threads=1"])
+                    .args([
+                        "--exact",
+                        "model::share::model_share_speed::walk_of_a_decoded_page_child",
+                        "--ignored",
+                        "--nocapture",
+                        "--test-threads=1",
+                    ])
                     .env("SHARE_SPEED_N", "12000")
                     .env("SHARE_SPEED_SHARING", sharing)
                     .output()

@@ -1,4 +1,4 @@
-//! The words marked in the open text editor (design 9.1): what the engine found in the text as typed, and which of it is shown.
+//! The words marked in the open text editor: what the engine found in the text as typed, and which of it is shown.
 //!
 //! **The word being typed is not marked until the caret leaves it**: while the last thing to happen was typing and the caret is in or at the end of a word, that
 //! word has no mark. Moving the caret, selecting or clicking ends that, and coming back does not hide the mark again. Typing into a marked word makes it the word
@@ -89,7 +89,7 @@ impl EditorMarks {
     }
 
     /// The marked word the menu is about: the one a right press was on, or for the keyboard the one at the caret.
-    pub fn menu_mark(&self, caret: Option<usize>) -> Option<Mark> {
+    pub(crate) fn menu_mark(&self, caret: Option<usize>) -> Option<Mark> {
         match &self.asked {
             // The press moved the caret, so the word is marked whether or not it was being typed.
             Asked::Press(word) => word.as_ref().and_then(|chars| self.all().find(|mark| mark.chars == *chars)).cloned(),
@@ -98,12 +98,12 @@ impl EditorMarks {
     }
 
     /// The suggestions kept for `word` in `language`.
-    pub fn kept_suggestions(&self, word: &str, language: &Tag) -> Option<Vec<String>> {
+    pub(crate) fn kept_suggestions(&self, word: &str, language: &Tag) -> Option<Vec<String>> {
         self.suggestions.as_ref().filter(|(kept, of, _)| kept == word && of == language).map(|(.., found)| found.clone())
     }
 
     /// Keeps the suggestions `found` for `word` in `language`.
-    pub fn keep_suggestions(&mut self, word: &str, language: &Tag, found: &[String]) {
+    pub(crate) fn keep_suggestions(&mut self, word: &str, language: &Tag, found: &[String]) {
         self.suggestions = Some((word.to_owned(), language.clone(), found.to_vec()));
     }
 
@@ -130,7 +130,7 @@ impl EditorMarks {
     }
 
     /// What the editor says under the text: that a dictionary is on its way, else why one will not come.
-    pub fn status_words(&self) -> Option<String> {
+    pub(crate) fn status_words(&self) -> Option<String> {
         if self.loading.is_empty() {
             return self.note.clone();
         }
@@ -176,4 +176,5 @@ pub(crate) fn marks_of(text: &str, findings: &[EditorFinding]) -> Vec<Mark> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/marks/tests.rs"]
 mod tests;

@@ -12,6 +12,7 @@ pub const AFF: &str = "SET UTF-8\nTRY abcdefghijklmnopqrstuvwxyzé\n";
 
 pub const ENGLISH: &[&str] = &["the", "cat", "sat", "dog", "bird", "a", "apple", "NASA", "colour", "and", "of", "one", "two"];
 pub const GERMAN: &[&str] = &["die", "Katze", "Hund", "und"];
+
 /// Holds the lock for the life of a test: craft-proof's dictionaries are shared by the process.
 pub fn held() -> MutexGuard<'static, ()> {
     HELD.lock().unwrap_or_else(PoisonError::into_inner)
@@ -21,7 +22,6 @@ pub fn held() -> MutexGuard<'static, ()> {
 pub fn dic(words: &[&str]) -> String {
     format!("{}\n{}\n", words.len(), words.join("\n"))
 }
-
 
 pub fn tag(text: &str) -> Tag {
     parse(text).expect("a tag")

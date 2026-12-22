@@ -254,5 +254,5 @@ fn plain_to_custom(before: &Held, after: &Held) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/check/kept/tests.rs"]
+mod tests;

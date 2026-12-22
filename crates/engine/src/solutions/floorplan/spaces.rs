@@ -8,15 +8,16 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use craft_pathops::{FillRule, PathfinderOp, Shape as PathShape, try_pathfinder_with, try_unite_all_with};
-use diacraft_doc::{Cell, CellAddr, CellEdit, CellName, Document, Owner, Row, Section, ShapeRef, SheetRef, Value};
+use craft_geom::{FillRule, PathData};
+use craft_pathops::{PathfinderOp, Shape as PathShape, try_pathfinder_checked, try_unite_all_with};
+use diacraft_doc::{Cell, CellAddr, CellEdit, CellName, Document, Row, Section, ShapeRef, SheetRef, Value};
 use diacraft_geom::{Bound, rules};
-use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape as _, Size, Vec2};
+use kurbo::{BezPath, PathEl, Point, Rect, Shape as _, Size};
 
 use super::Kind;
 use super::kinds::{kind_on_page, masters_of, on_page};
 use super::walls::{Band, bands, stretched};
-use crate::draw::{Pose, Problem, Reader, require_shape, shape_mut, write_cells};
+use crate::draw::{Problem, Reader, require_shape, shape_mut, write_cells};
 use crate::stencil::number_text;
 
 /// The precision handed to the path library, as the shape operations hand it.
@@ -36,17 +37,18 @@ const NO_AREA: f64 = 1.0e-9;
 /// The tolerance a curve of an outline is flattened to.
 const FLATTEN: f64 = 1.0e-4;
 
-/// A shape's own frame to the page's: the steps of `Pose::up` as one map.
-fn pose_map(pose: &Pose) -> Affine {
-    let flip = Affine::scale_non_uniform(if pose.flip_x { -1.0 } else { 1.0 }, if pose.flip_y { -1.0 } else { 1.0 });
-    Affine::translate(Vec2::new(pose.pin.0, pose.pin.1)) * Affine::rotate(pose.angle) * flip * Affine::translate(Vec2::new(-pose.loc.0, -pose.loc.1))
-}
-
 /// A filled section an area is not read from: its number (`Geometry1` is 1) and why. A change that replaces a shape's sections would take it away unread.
 #[derive(Clone, Copy)]
 struct Unread {
     section: u32,
     too_long: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Op {
+    Union,
+    Subtract,
+    Intersect,
 }
 
 impl Unread {
@@ -66,7 +68,7 @@ fn area_of(reader: &Reader<'_>, at: &ShapeRef) -> (Option<BezPath>, Option<Unrea
     let res = reader.resolver();
     let Some(Ok(keys)) = res.effective_sections_within(&sheet, "Geometry", MAX_SECTIONS) else { return (None, None) };
     let size = Size::new(reader.number(&sheet, "Width"), reader.number(&sheet, "Height"));
-    let map = pose_map(&reader.pose(&sheet));
+    let map = reader.pose(&sheet).to_affine();
     let flag = |ix: Option<u32>, name: &str| reader.addr_number(&sheet, &CellAddr::in_section("Geometry", ix, name)) != 0.0;
     let mut all = BezPath::new();
     let mut unread: Option<Unread> = None;
@@ -152,7 +154,7 @@ fn length_formula(of: &str, share: f64, size: f64) -> Cell {
 fn reshape(doc: &mut Document, page: u32, at: &ShapeRef, outline: &BezPath) -> Result<(), Problem> {
     let sheet = SheetRef::Shape(at.clone());
     let pose = Reader::new(doc).pose(&sheet);
-    let into = pose_map(&pose).inverse();
+    let into = pose.to_affine().inverse();
     let local: Vec<Vec<Point>> = rings(outline).into_iter().map(|r| r.into_iter().map(|p| into * p).collect()).collect();
     let Some(bounds) = local.iter().flatten().fold(None::<Rect>, |b, p| Some(b.map_or_else(|| Rect::from_points(*p, *p), |b| b.union_pt(*p)))) else {
         return Err(Problem::failed("nothing would be left of the shape"));
@@ -229,9 +231,10 @@ pub(super) fn auto_size(doc: &mut Document, page: u32, id: u32) -> Result<(), Pr
         return Ok(());
     }
     stretched(&mut walls);
-    let paths: Vec<BezPath> = walls.iter().map(Band::path).collect();
-    let inputs: Vec<(&BezPath, FillRule)> = paths.iter().map(|p| (p, FillRule::NonZero)).collect();
-    let united = try_unite_all_with(&inputs, PRECISION).map_err(|_| Problem::failed("the walls round the space could not be put together"))?;
+    let paths: Vec<PathData> = walls.iter().map(|wall| PathData::from_bezpath(&wall.path())).collect();
+    let inputs: Vec<(&PathData, FillRule)> = paths.iter().map(|p| (p, FillRule::NonZero)).collect();
+    let united =
+        try_unite_all_with(&inputs, PRECISION).map_err(|_| Problem::failed("the walls round the space could not be put together"))?.to_bezpath();
     let pin = Reader::new(doc).pose(&SheetRef::Shape(at.clone())).pin;
     let pin = Point::new(pin.0, pin.1);
     if united.winding(pin) != 0 {
@@ -262,18 +265,18 @@ fn overlapping(doc: &Document, page: u32, id: u32, kind: Kind, area: &BezPath, w
     let reader = Reader::new(doc);
     let bounds = area.bounding_box();
     let mut out = Vec::new();
-    for (shape, k) in on_page(doc, page, &masters) {
+    for (at, shape, k) in on_page(doc, page, &masters) {
         if k != kind || shape.id == id || out.len() >= MAX_OTHERS {
             continue;
         }
-        let Some(at) = doc.find_shape(Owner::Page(page), shape.id) else { continue };
         let (other, unread) = area_of(&reader, &at);
         let Some(other) = other else { continue };
         if bounds.intersect(other.bounding_box()).area() <= NO_AREA {
             continue;
         }
-        let both = [PathShape::new(area.clone(), FillRule::EvenOdd, 0), PathShape::new(other.clone(), FillRule::EvenOdd, 1)];
-        let common = try_pathfinder_with(PathfinderOp::Intersect, &both, PRECISION).map(|made| made.iter().map(|s| s.path.area().abs()).sum::<f64>());
+        let both = [filled(area, 0), filled(&other, 1)];
+        let common = try_pathfinder_checked(PathfinderOp::Intersect, &both, PRECISION)
+            .map(|made| made.iter().map(|s| s.path.to_bezpath().area().abs()).sum::<f64>());
         if common.is_ok_and(|a| a > NO_AREA) {
             if let Some(unread) = unread {
                 return Err(unread.refusal(shape.id, what));
@@ -284,20 +287,20 @@ fn overlapping(doc: &Document, page: u32, id: u32, kind: Kind, area: &BezPath, w
     Ok(out)
 }
 
+/// A shape's area as the path library takes it: the odd-crossings rule.
+fn filled(path: &BezPath, key: u64) -> PathShape {
+    PathShape::new(PathData::from_bezpath(path), FillRule::EvenOdd, key)
+}
+
 /// The path of the shapes a pathfinder gave, together.
 fn together(made: Vec<PathShape>) -> BezPath {
     let mut all = BezPath::new();
     for shape in made {
-        all.extend(shape.path);
+        for sub in &shape.path.subpaths {
+            sub.to_bezpath_into(&mut all);
+        }
     }
     all
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Op {
-    Union,
-    Subtract,
-    Intersect,
 }
 
 /// Union, Subtract or Intersect of the space `id` with the shapes of its kind that overlap it.
@@ -320,19 +323,19 @@ fn combine(doc: &mut Document, page: u32, id: u32, op: Op) -> Result<(), Problem
     let refused = |_| Problem::failed("the path library could not combine the shapes");
     let outline = match op {
         Op::Union => {
-            let mut all: Vec<(&BezPath, FillRule)> = vec![(&area, FillRule::EvenOdd)];
-            all.extend(others.iter().map(|(_, _, p)| (p, FillRule::EvenOdd)));
-            try_unite_all_with(&all, PRECISION).map_err(refused)?
+            let paths: Vec<PathData> = std::iter::once(&area).chain(others.iter().map(|(_, _, p)| p)).map(PathData::from_bezpath).collect();
+            let all: Vec<(&PathData, FillRule)> = paths.iter().map(|p| (p, FillRule::EvenOdd)).collect();
+            try_unite_all_with(&all, PRECISION).map_err(refused)?.to_bezpath()
         }
         Op::Subtract => {
-            let mut shapes = vec![PathShape::new(area.clone(), FillRule::EvenOdd, 0)];
-            shapes.extend(others.iter().map(|(_, _, p)| PathShape::new(p.clone(), FillRule::EvenOdd, 1)));
-            together(try_pathfinder_with(PathfinderOp::MinusFront, &shapes, PRECISION).map_err(refused)?)
+            let mut shapes = vec![filled(&area, 0)];
+            shapes.extend(others.iter().map(|(_, _, p)| filled(p, 1)));
+            together(try_pathfinder_checked(PathfinderOp::MinusFront, &shapes, PRECISION).map_err(refused)?)
         }
         Op::Intersect => {
-            let mut shapes = vec![PathShape::new(area.clone(), FillRule::EvenOdd, 0)];
-            shapes.extend(others.iter().map(|(n, _, p)| PathShape::new(p.clone(), FillRule::EvenOdd, u64::from(*n))));
-            together(try_pathfinder_with(PathfinderOp::Intersect, &shapes, PRECISION).map_err(refused)?)
+            let mut shapes = vec![filled(&area, 0)];
+            shapes.extend(others.iter().map(|(n, _, p)| filled(p, u64::from(*n))));
+            together(try_pathfinder_checked(PathfinderOp::Intersect, &shapes, PRECISION).map_err(refused)?)
         }
     };
     if outline.area().abs() <= NO_AREA {

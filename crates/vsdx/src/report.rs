@@ -1,40 +1,21 @@
 //! What the reader says about a file it opened: the kind of package, what the model did not take, what was odd, and the sizes that
-//! want confirmed against real files.
+//! wants confirmed against real files.
 //!
 //! **Nothing here holds a formula, a cell value or a shape's text.** A warning's text holds words, numbers (an `ID`, a count) and part
 //! names, which are the package's structure; a class word (`warning_counts`, `skipped_counts`) is a fixed string. A name a user made up,
 //! a page name, a master name, is not in a message.
 
+mod namespace_use;
+mod notes;
+mod variant;
+
+pub use namespace_use::NamespaceUse;
+pub use variant::{Kind, Variant};
+
+pub(crate) use notes::Notes;
+
 use std::collections::BTreeMap;
 
-use crate::ns::Ns;
-
-        let (kind, macro_enabled) = match content_type {
-            "application/vnd.ms-visio.drawing.main+xml" => (Kind::Drawing, false), // brand-ok: a content type the format defines
-            "application/vnd.ms-visio.drawing.macroEnabled.main+xml" => (Kind::Drawing, true), // brand-ok: a content type the format defines
-            "application/vnd.ms-visio.stencil.main+xml" => (Kind::Stencil, false), // brand-ok: a content type the format defines
-            "application/vnd.ms-visio.stencil.macroEnabled.main+xml" => (Kind::Stencil, true), // brand-ok: a content type the format defines
-            "application/vnd.ms-visio.template.main+xml" => (Kind::Template, false), // brand-ok: a content type the format defines
-            "application/vnd.ms-visio.template.macroEnabled.main+xml" => (Kind::Template, true), // brand-ok: a content type the format defines
-            _ => return None,
-        };
-        Some(Variant { kind, macro_enabled })
-        match (self.kind, self.macro_enabled) {
-            (Kind::Drawing, false) => "application/vnd.ms-visio.drawing.main+xml", // brand-ok: a content type the format defines
-            (Kind::Drawing, true) => "application/vnd.ms-visio.drawing.macroEnabled.main+xml", // brand-ok: a content type the format defines
-            (Kind::Stencil, false) => "application/vnd.ms-visio.stencil.main+xml", // brand-ok: a content type the format defines
-            (Kind::Stencil, true) => "application/vnd.ms-visio.stencil.macroEnabled.main+xml", // brand-ok: a content type the format defines
-            (Kind::Template, false) => "application/vnd.ms-visio.template.main+xml", // brand-ok: a content type the format defines
-            (Kind::Template, true) => "application/vnd.ms-visio.template.macroEnabled.main+xml", // brand-ok: a content type the format defines
-        }
-        match (self.kind, self.macro_enabled) {
-            (Kind::Drawing, false) => "vsdx",
-            (Kind::Drawing, true) => "vsdm",
-            (Kind::Stencil, false) => "vssx",
-            (Kind::Stencil, true) => "vssm",
-            (Kind::Template, false) => "vstx",
-            (Kind::Template, true) => "vstm",
-        }
 /// Something in the file that the model has no place for. It is not lost: the package keeps every part as bytes, and a write at the tree
 /// level patches the part's own tree. This says the *model* does not hold it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,7 +33,7 @@ pub enum DiacraftPart {
     Absent,
     /// Read: the `dc:version` it states (cut to 32 characters), and how many elements its payload holds.
     Loaded { version: String, children: usize },
-    /// A solution named `DiaCraft` that is not in the shape of R27, or is too large: kept, and not loaded
+    /// A solution named `DiaCraft` that is not in the shape of R27, or is too large: kept, and not loaded.
     /// The word says why.
     Unreadable(&'static str),
 }
@@ -76,7 +57,7 @@ pub struct CarryReport {
     pub parts_kept: u64,
 }
 
-/// Sizes, for the sample-file run: the maxima that confirm or move the caps of and of [`crate::Limits`].
+/// Sizes, for the sample-file run: the maxima that confirm or move the caps of the model and of [`crate::Limits`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stats {
     /// Parts in the package, and the bytes of all of them inflated.
@@ -158,8 +139,8 @@ pub struct ReadReport {
     pub document_part: String,
     /// `Application` of `docProps/app.xml`, cut to 64 characters: the writer, per the census's definition. `None` without the part.
     pub application: Option<String>,
-    /// What the model has no slot for: the first [`crate::MAX_REPORT_ENTRIES`], the rest only counted in `skipped_counts`. **Empty since
-    /// **Every place the reader used to drop something is held in the model now (`held.rs`: the parts, the relationships, the rest of the
+    /// What the model has no slot for: the first [`crate::MAX_REPORT_ENTRIES`], the rest only counted in `skipped_counts`. **The reader leaves it
+    /// empty**: what it reads into no field is held in the model (`held.rs`: the parts, the relationships, the rest of the
     /// properties, and the elements and attributes of each place `unheld.rs` names, in the `vsdx` side of the extension slots), and the test
     /// `no_position_drops_silently` injects each kind of thing at each position and fails on one that is not in the model.
     pub skipped: Vec<Skipped>,
@@ -167,7 +148,7 @@ pub struct ReadReport {
     pub warnings: Vec<String>,
     /// Every warning by class word, exactly counted.
     pub warning_counts: BTreeMap<&'static str, u64>,
-    /// Every skipped item by class word, exactly counted. Empty as [`ReadReport::skipped`] is.
+    /// Every skipped item by class word, exactly counted. Empty, as [`ReadReport::skipped`] is.
     pub skipped_counts: BTreeMap<&'static str, u64>,
     /// Parts the document holds beside its model (`Document::parts`): every part of the package that no field of the model rebuilds, kept as bytes with
     /// its content type and its relationships.
@@ -208,8 +189,5 @@ pub fn check_extension(variant: Option<Variant>, extension: &str) -> Option<Stri
         (Some(v), Some(n)) => Some(format!("the extension says a {}, and the package is a {}", n.kind_word_macros(), v.kind_word_macros())),
         (Some(v), None) => Some(format!("the extension is not one of a drawing package's, and the package is a {}", v.kind_word_macros())),
         (None, _) => None,
-    }
-}
-
     }
 }

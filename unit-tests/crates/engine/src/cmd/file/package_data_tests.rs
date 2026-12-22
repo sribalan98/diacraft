@@ -15,4 +15,3 @@ fn a_file_that_cannot_be_read_again_refuses_the_save_in_words_and_a_drawing_of_n
     assert!(words.contains("3072 MiB") && words.contains("1024 MiB") && words.ends_with("Nothing was written"), "{words}");
     assert!(no_room_words(u64::MAX, 0).is_some() && no_room_words(1, 0).is_some());
 }
-

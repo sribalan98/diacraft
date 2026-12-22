@@ -1,10 +1,34 @@
 //! Metafile pictures: the display list of `diacraft-metafile` drawn through the [`Target`] seam, so that the window, the PNG, the SVG and
 //! the PDF all get the same picture.
 //!
+//! The items are filled and stroked paths (solid colours and the gradients of EMF+), bitmaps (decoded once, when the picture is kept, however
+//! many items draw them) and text. Text goes through the font database: the family is found ignoring case, the letters are placed where the
+//! file says (by the advances it gives, or the face's when it gives none), sized from the em or the cell, and written as outlines.
+//! What the crate left out (`Picture::report`) and what is left out here (a symbol font that cannot be found, a bitmap that does not decode,
+//! the frame's time running out) become one row for the picture, naming the first detail of the list.
+
+mod decode_room;
+mod meta_picture;
+mod meta_text;
+
+pub(crate) use decode_room::DecodeRoom;
+pub(crate) use meta_picture::{MAX_DECODING_FRAMES, MetaPicture};
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use diacraft_color::Rgba;
+use diacraft_fonts::{Cover, Face};
 use diacraft_metafile as mf;
 use kurbo::{Affine, BezPath, Point, Rect, Stroke};
 use vello_cpu::Pixmap;
 
+use crate::frames::frame::{Frame, ShapeCtx};
+use crate::frames::limits::{
+    MAX_DASHES, MAX_GRADIENT_STOPS, MAX_METAFILE_ITEMS_PER_FRAME, MAX_STROKE_PX, MIN_DASH_PERIOD_PX, WORK_PER_DASH, WORK_PER_META_ITEM,
+};
+use crate::frames::skips::SkipKind;
+use crate::painting::target::{Gradient, GradientKind, GradientStop, Paint, Refused, Target};
 
 /// The most glyphs one metafile picture draws in a frame. A text run is at most 65,536 characters (the crate's cap), and each glyph is a
 /// path to build and fill.
@@ -54,6 +78,30 @@ struct Drawing {
     stops: HashMap<usize, Vec<GradientStop>>,
 }
 
+/// What placing and painting the glyphs of a metafile text needs.
+struct TextInk<'a> {
+    t: &'a mf::TextItem,
+    face: &'a Face,
+    to_paper: Affine,
+    ascent: f64,
+    descent: f64,
+    em: f64,
+    right: [f64; 2],
+    up: [f64; 2],
+    first: [f64; 2],
+    end: [f64; 2],
+    color: Rgba,
+    glyphs: &'a [Option<(Face, u32)>],
+    origins: &'a [[f64; 2]],
+    chars: &'a [char],
+    synthetic_bold: bool,
+}
+
+impl<T: Target> Frame<'_, '_, '_, T> {
+    /// Draws a metafile into the box of a picture shape (the caller has cut to the frame or the clipping path: `clip`). The picture's frame
+    /// (device pixels, y down, origin at its top-left corner) is stretched onto the box, top edge to top edge, each axis on its own,
+    /// and the picture adds the clips of its own items. A clip is pushed once for the run of items that share it, and the frame's
+    /// time budget is checked between small groups of items.
     pub(crate) fn draw_metafile(&mut self, sc: &ShapeCtx<'_>, meta: &MetaPicture, box_local: Rect, clip: &BezPath, who: &dyn Fn() -> String) {
         let pic = &meta.pic;
         let (pw, ph) = (pic.width, pic.height);
@@ -297,14 +345,18 @@ struct Drawing {
 
     fn meta_text(&mut self, t: &mf::TextItem, to_paper: Affine, drawing: &mut Drawing, who: &dyn Fn() -> String) {
         let started = self.clock.now();
+        let Some((face, synthetic_italic, synthetic_bold, chars)) = self.text_room(t, drawing, who) else { return };
         let (ascent, descent) = (face.ascent_share(), face.descent_share());
         // The size is an em, or the cell of a line: the cell is the face's ascent and descent together.
         let em = if t.cell && ascent + descent > 0.0 { t.size / (ascent + descent) } else { t.size };
+        let slant = if synthetic_italic { SLANT } else { 0.0 };
         let right = [t.basis[0] * em, t.basis[1] * em];
         let up = [t.basis[2] * em + right[0] * slant, t.basis[3] * em + right[1] * slant];
+        let glyphs = self.glyphs_of(&face, t.font.symbol, &chars, started, drawing);
         // The advance of each character in ems, from the glyph's own face.
         let advance = |g: &Option<(Face, u32)>| g.as_ref().map_or(0.5, |(f, gid)| f.advance(*gid) / f.units_per_em().max(1.0));
         let shares: Vec<f64> = glyphs.iter().map(advance).collect();
+        let mut origins = meta_text::origins_of(&t.placement, right, &shares);
         // Where the reference point sits against the line: the baseline is an ascent below the top, or a descent above the bottom.
         let lift = match t.v_align {
             mf::VAlign::Top => -ascent,
@@ -323,6 +375,25 @@ struct Drawing {
         }
         let (first, last) = (origins.first().copied().unwrap_or([0.0; 2]), origins.last().copied().unwrap_or([0.0; 2]));
         let end = [last[0] + right[0] * shares.last().copied().unwrap_or(0.0), last[1] + right[1] * shares.last().copied().unwrap_or(0.0)];
+        let ink = TextInk {
+            t,
+            face: &face,
+            to_paper,
+            ascent,
+            descent,
+            em,
+            right,
+            up,
+            first,
+            end,
+            color,
+            glyphs: &glyphs,
+            origins: &origins,
+            chars: &chars,
+            synthetic_bold,
+        };
+        self.paint_glyphs(&ink, drawing);
+        self.paint_rules(&ink, drawing);
         self.text_time += self.clock.since(started);
     }
 
@@ -465,3 +536,6 @@ fn flat_of(p: &mf::Paint) -> Rgba {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/painting/picture/metafile/tests.rs"]
+mod tests;

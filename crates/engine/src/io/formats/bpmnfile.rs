@@ -1,8 +1,8 @@
 //! Opens a BPMN 2.0 model as a new drawing made of the BPMN masters DiaCraft ships.
 //!
 //! The reader ([`diacraft_bpmn`]) says what each page shows, in plain values; here that becomes a drawing. Each element is an instance of its master with the Shape Data that says its kind
-//! ([`rows`]), each pool the structure a Pool's drop makes ([`pools`]), each flow a connector glued to its two ends ([`links`]). A page with positions is drawn where the file says, and one
-//! without is laid out ([`grid`], [`arrange`]). What could not be kept is told on the card ([`words`]).
+//! (`rows`), each pool the structure a Pool's drop makes (`pools`), each flow a connector glued to its two ends (`links`). A page with positions is drawn where the file says, and one
+//! without is laid out (`grid`, `arrange`). What could not be kept is told on the card (`words`).
 //!
 //! An import is a new drawing, as a draw.io file's is: the session keeps no file and no bytes, and the drawing opens clean with nothing to undo. A file is read as BPMN when its name ends in
 //! `.bpmn` and no other reader has claimed its bytes. DiaCraft writes no BPMN file.
@@ -208,9 +208,9 @@ pub(crate) fn open(s: &mut Session, cmd: &str, path: &str, bytes: Vec<u8>, reser
 /// # Errors
 /// The words of the refusal.
 pub fn read_unattended(bytes: &[u8], name: &str) -> std::result::Result<Option<(Document, Imported)>, String> {
-    if !is_ours(name, bytes) {
-    read(bytes, name, reservation.bytes()).map(Some).map_err(|refusal| refusal.said(&HeldMemory::default(), 0))
+    super::read_unattended(|| is_ours(name, bytes), |room| read(bytes, name, room), |refusal, held, reads| refusal.said(held, reads))
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/bpmnfile/tests.rs"]
 mod tests;

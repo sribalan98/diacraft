@@ -1,3 +1,20 @@
+//! What the model has no field for in an element the reader types, held in the `vsdx` side of the owner's extension slot.
+//!
+//! An element the reader reads into a typed place with no field for the rest (`Colors`, `ColorEntry`, `Rel`, `Shapes`, `Text`, `Connects`, a part's root,
+//! ...) may also hold a foreign attribute, a namespace declaration, a comment or a child. So that a read drops none of them, each is held as a [`Kept`]
+//! under the element's local name (`docs/diacraft-format.md` 3.12 and 3.13), each node after as many of the element's typed children as came before it.
+//! [`Reader::put_rest`] says which object holds which element's entry, and [`Reader::put_mark`] the entries that say how the file spelt what the model holds
+//! as a field. The standard declarations of a part's root are not held ([`is_standard_declaration`]), and blank text between elements is layout, as
+//! everywhere (`passthrough.rs`). Every attribute, node and slot is charged to the read's pool before it is made (`cost.rs`); a file past the pool is
+//! refused in words.
+
+mod kept_order;
+mod tree_figures;
+mod xml_metrics;
+
+pub(crate) use kept_order::KeptOrder;
+pub(crate) use tree_figures::TreeFigures;
+pub(crate) use xml_metrics::XmlMetrics;
 
 use std::sync::Arc;
 
@@ -7,6 +24,8 @@ use diacraft_sheetxml::price;
 
 use crate::error::VsdxError;
 use crate::ns::{NS_REL, Scope, ScopeExt};
+use crate::read::cost;
+use crate::read::reader::Reader;
 
 impl Reader<'_> {
     /// Holds the attributes of `el` that `held` does not name, the declarations among them, in `kept.raw`. **The items of the attributes are the caller's**
@@ -61,6 +80,11 @@ impl Reader<'_> {
     }
 
     /// Puts `kept` in the `vsdx` side of `slot` under `key` **whether or not it holds anything**: an entry that says a thing was so (a `PageSheet` that was not there, a text that came before a `Rel`).
+    ///
+    /// These entries say how the file spelt what the model holds as a field and not as a spelling, so that a save gives the same content: `NoPageSheet` on a row of the
+    /// pages index or the masters index that had no `PageSheet`, `NoFaceNames` on the document whose part had no `FaceNames`, `NoName` on a row of the pages index that
+    /// had no `Name` (the model's name is then the `NameU`, and a writer writes no `Name` while it still is), `TextFirst` on a `ForeignData` whose text came before its
+    /// `Rel`, and `KeptOrder` ([`Reader::put_order`]). The entries of the property parts are in `VsdxHeld::props_rest` (`held.rs`).
     pub(crate) fn put_mark<T: Default + Clone + PartialEq>(&mut self, slot: &mut Ext<T>, key: &str, kept: Kept) -> Result<(), VsdxError> {
         let have = slot.get().map_or(0, |data| data.vsdx.0.len());
         let record = if slot.is_empty() { cost::ext_data_bytes::<T>() } else { 0 };
@@ -81,6 +105,13 @@ impl Reader<'_> {
 
     /// Puts `kept` in the `vsdx` side of `slot` under `key`, if it holds anything. The record of the slot is made at the first entry, and both are
     /// charged before they are made.
+    ///
+    /// Which object holds which element's entry, and under which key: the document holds those of the document part's root (`VisioDocument`), `Colors`,
+    /// `ColorEntry/<IX>`, `FaceNames` and `StyleSheets`, and of the roots of the pages index and the masters index (`Pages`, `Masters`); a font holds its
+    /// `FaceName`; a page or a master holds the `Rel` of its row, the root of its part (`PageContents` or `MasterContents`), its `Shapes` and its `Connects`;
+    /// a group's shape holds its `Shapes`; a text holds its `Text` (the attributes: its parts are its comments and children); a `ForeignData` holds its `Rel`;
+    /// a connect holds `Connect` (its attributes are its `raw`). A key comes up twice on one owner only for a colour entry whose `IX` is used twice, and the
+    /// entries are then in the order of the file.
     pub(crate) fn put_rest<T: Default + Clone + PartialEq>(&mut self, slot: &mut Ext<T>, key: &str, kept: Kept) -> Result<(), VsdxError> {
         if kept.raw.is_empty() && kept.kept.is_empty() {
             return Ok(());
@@ -127,6 +158,9 @@ pub(crate) fn is_standard_declaration(name: &str, value: &str) -> bool {
 
 /// The bytes of memory a tree holds: each element's node and the allocations behind it (its name, its list of attributes and each name and value in it, its list
 /// of children, and each text, comment and instruction among them), at the capacity each has and as the allocator hands them out. **The root is counted too.**
+/// The container's parser makes a list of attributes with one place for each attribute its scan of the tag counts, and a list of children with room for four at its
+/// first child that grows by an eighth when it is full and is cut to its length when its element ends with two places or more to spare: this is what the tree
+/// holds and not what an average item costs. No recursion.
 pub(crate) fn tree_bytes(root: &El) -> u64 {
     use diacraft_sheetxml::model::cost::chunk;
     // An allocation of a string or a list: nothing when it has no room at all.
@@ -169,3 +203,5 @@ pub fn part_label(role: &'static str, name: &str) -> Arc<str> {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/vsdx/src/read/unheld/tests.rs"]
+mod tests;

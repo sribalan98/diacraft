@@ -1,11 +1,32 @@
+//! Line jumps: where two connectors cross, one of them hops over the other (`docs/commands/connectors.md` "Line jumps";  and its sisters).
+//!
+//! A jump is rows of the connector that carries it, written when connectors are routed ([`refresh`], [`rewrite`]), never at open and never by the
+//! renderer. The docs page says who takes part, which connector carries a jump, and its size, room, look and side; at most [`MAX_PARTICIPANTS`]
+//! connectors take part. A connector whose rows come out the same, numbers compared as numbers (`-0` is `0`), is not written,
+//! and one on a locked layer takes no jump and loses none. An arc's `A` is the half chord, negative to the left of the leg's
+//! way, in the connector's own frame.
+
+use std::collections::{BTreeSet, HashSet};
+use std::sync::Arc;
+
 use diacraft_doc::{Cell, CellAddr, Document, Owner, Row, ShapeRef, SheetRef, Value};
 
+use crate::draw::Problem;
+use crate::draw::connectors::{inherited_rows, route_section_rows, write_route};
+use crate::draw::hand::{MAX_ROWS, route_of_rows};
+use crate::draw::read::{Pose, Reader};
+use crate::draw::route::P;
+use crate::draw::rows::{self, Seg};
+use crate::draw::scan;
+use crate::draw::style::{PathStyle, path_style};
+use crate::draw::worked::Worked;
 
 /// The most connectors that take part; a page with more has no jumps made, so that the work is the connectors and their crossings and no more.
 pub const MAX_PARTICIPANTS: usize = 2_000;
 
 /// The size of a jump when the page's cells are absent, as the root style of every file holds them (0.125 inch, 2/3).
 const DEFAULT_SPACING: f64 = 0.125;
+pub(in crate::draw) const DEFAULT_FACTOR: f64 = 2.0 / 3.0;
 
 /// The most legs a connector that takes part has, and the most points all of them have between them: a connector with more is no route a person
 /// drew or an application made, and a page of them has no jumps made.
@@ -16,6 +37,7 @@ const MAX_TOTAL_POINTS: usize = 100_000;
 const MAX_WORK: u64 = 4_000_000;
 
 /// The most rows of routes one rebuild reads: the routes of the connectors that take part and the old routes of those routed, counted over each
+/// connector and its master before any row is merged. Four rows for each of the `MAX_TOTAL_POINTS` points a pass takes, room for the jumps on the legs; past it
 /// nothing is written.
 pub const MAX_JUMP_ROWS: usize = 4 * MAX_TOTAL_POINTS;
 
@@ -47,6 +69,10 @@ struct Part {
     follow_width: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Side {
+    First,
+    Second,
 }
 
 /// A jump on a leg: how far along it the crossing is (a length), the leg's look and side.
@@ -79,12 +105,18 @@ fn spend(work: &mut u64, n: usize) -> bool {
         return false;
     }
     *work -= n;
+    crate::tally::draw::pair_tested(n);
+    true
+}
+
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the number is rounded and clamped from 0 to 1000")]
 fn whole(n: f64) -> u32 {
     if n.is_finite() && n >= 0.0 { n.round().min(1000.0) as u32 } else { 0 }
 }
 
 /// How far a line jump of page `page` stands off the line it is drawn on, in drawing units: half the longer of its two chords, as an arc's bow, a square's corners and a
 /// two-sided jump's point stand.
+pub(in crate::draw) fn height(reader: &Reader<'_>, page: u32) -> f64 {
     let settings = Settings::of_page(reader, page);
     let half = (settings.spacing.0 * settings.factor.0).abs().max((settings.spacing.1 * settings.factor.1).abs()) / 2.0;
     if half.is_finite() { half } else { 0.0 }
@@ -108,6 +140,8 @@ fn follows_width(rows: &[diacraft_doc::EffectiveRow<'_>]) -> bool {
         .is_some_and(|text| text.replace(' ', "").eq_ignore_ascii_case("Width*1"))
 }
 
+/// The route of the connector at `sheet`, as [`base_route`](super::hand::base_route) gives it, and whether its last row follows `Width`
+/// ([`follows_width`]), read once and charged to `rows_left`.
 /// `None` when the rows it holds, counted over the connector and its master before any is merged, are more than are left: the pass is given up.
 /// `Some(None)` for a connector that takes no part: no route, more rows than a route is read for (refused before any is read), or rows that are not a path of lines.
 fn route_read(reader: &Reader<'_>, sheet: &SheetRef, pose: &Pose, rows_left: &mut usize) -> Option<Option<(Vec<P>, bool)>> {
@@ -222,6 +256,8 @@ fn carrier(choice: Option<Side>, first: u32, second: u32) -> Option<Side> {
         Some(side) => Some(other(side)).filter(|o| may(*o) && pushed(*o)),
         None => [Side::First, Side::Second].into_iter().find(|s| may(*s) && pushed(*s)),
     }
+}
+
 /// The unit vector of a leg, from its start to its end.
 fn unit(leg: (P, P)) -> Option<(P, f64)> {
     let (dx, dy) = (leg.1.0 - leg.0.0, leg.1.1 - leg.0.1);
@@ -424,12 +460,14 @@ pub(crate) fn refresh(doc: &mut Document, before: &Document, page: u32, rerouted
     // `POINTALONGPATH`, a text that shows its length), is worked out now, and nothing else is (`Changes::only_if_read`). A recalculation that runs out of its budget is no refusal of
     // the edit, whose jumps are made: what reads the routes holds what it held, as it did before it was worked out here, so the result is let go.
     if !rewritten.is_empty() {
+        let _ = crate::draw::settle::recalculate_written(doc, page, &rewritten, Vec::new());
     }
     Ok(())
 }
 
 /// [`refresh`] without the recalculation of what reads the routes it writes, which is then the caller's to make: a routing works it out with the routes it wrote itself, within the steps it was
 /// given. → the connectors whose routes were written.
+pub(in crate::draw) fn rewrite(doc: &mut Document, before: &Document, page: u32, rerouted: &[u32], all: bool) -> Result<Vec<ShapeRef>, Problem> {
     let writes = {
         let reader = Reader::new(doc);
         let settings = Settings::of_page(&reader, page);
@@ -473,6 +511,7 @@ pub(crate) fn refresh(doc: &mut Document, before: &Document, page: u32, rerouted
         let everyone: Vec<&Part> = parts.iter().collect();
         // A connector on a locked layer takes no jump and loses none: its route is rows of its own, which a locked shape does not have written.
         // It still crosses the others, which carry a jump over it as the page's code gives them one.
+        let mut locks = crate::draw::layers::Locks::default();
         let worked = Worked::new(doc);
         for &i in &affected {
             let Some(me) = parts.get(i) else { continue };
@@ -483,6 +522,13 @@ pub(crate) fn refresh(doc: &mut Document, before: &Document, page: u32, rerouted
             }
             let others: Vec<&Part> = everyone.iter().enumerate().filter(|(j, _)| *j != i).map(|(_, p)| *p).collect();
             let Some(path) = path_of(me, &others, &settings, &mut work) else { return Ok(Vec::new()) };
+            // A connector is rewritten only when its route changes: a hop is made, taken away or moved. One that has no hop and needs none keeps the
+            // rows it has, though they are not the rows this writes. For a connector the command did not route, which the rebuild reached because its
+            // legs cross the old or the new route of one that was, they are a route a file made, or a point on a leg, which a rebuild takes out:
+            // rewriting them changes a connector nobody touched, and a save of the drawing writes its path again. For one the command routed they are
+            // the router's rows, which are the router's numbers: the rows this works out are worked out from the points they give, snapped and
+            // rounded again, and a unit in the ninth place from the router's, so that a page of right angles that cross nothing would be written
+            // again after the router, and again by every rebuild after that (32 of 48 routes, and more at the second rebuild).
             if is_plain(&path) {
                 // The look at the rows is charged to the budget of the rebuild, before it is made.
                 if !spend(&mut work, route_row_count(doc, &me.at)) {
@@ -505,9 +551,12 @@ pub(crate) fn refresh(doc: &mut Document, before: &Document, page: u32, rerouted
     let mut rewritten: Vec<ShapeRef> = Vec::with_capacity(writes.len());
     for (path, rows, inherited) in writes {
         write_route(doc, page, &path, rows, &inherited)?;
+        crate::tally::draw::jump_route_written();
         rewritten.push(ShapeRef { owner: Owner::Page(page), path });
     }
     Ok(rewritten)
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/jumps/tests.rs"]
+mod tests;

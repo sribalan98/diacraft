@@ -3,9 +3,13 @@
 //! [`Preface`] gives the lines that are left one at a time, so that finding a header looks at no more of a text than it needs to. [`Source`] joins them for the parser and keeps the line each
 //! had in the text as it was given.
 
-use crate::error::{Error, Refusal};
-use crate::notes::{Notes, class};
+mod lines;
+mod source;
 
+use crate::error::{Error, Refusal};
+
+use lines::Lines;
+pub(crate) use source::Source;
 
 /// The lines of a text that the parser reads.
 pub(crate) struct Preface<'a> {
@@ -82,14 +86,10 @@ fn is_fence(line: &str) -> bool {
     line.trim() == "---"
 }
 
-/// The lines of a text, each ended by LF, CR LF or a CR alone.
-struct Lines<'a> {
-    rest: Option<&'a str>,
-    /// The number of the line given last.
-    number: u32,
 fn refused(line: u32, words: &str) -> Error {
     Refusal::syntax(0, words).placed_at(line)
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/mermaid/src/preface/tests.rs"]
 mod tests;

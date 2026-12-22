@@ -1,5 +1,7 @@
 //! The base64 text of a picture or an icon (RFC 4648 section 4), with the line breaks writers put in it and the padding optional.
 
+use diacraft_container::base64::sextet;
+
 /// Why a text does not decode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refused {
@@ -7,18 +9,6 @@ pub(crate) enum Refused {
     Invalid,
     /// More bytes than the caller takes.
     TooLong,
-}
-
-/// The six bits a character stands for.
-pub(crate) const fn digit(byte: u8) -> Option<u8> {
-    match byte {
-        b'A'..=b'Z' => Some(byte - b'A'),
-        b'a'..=b'z' => Some(byte - b'a' + 26),
-        b'0'..=b'9' => Some(byte - b'0' + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
-    }
 }
 
 /// A decoder fed one character at a time: it holds the bits of at most one group.
@@ -45,7 +35,7 @@ impl Decoder {
             self.padding += 1;
             return Ok(None);
         }
-        let Some(value) = digit(byte) else { return Err(Refused::Invalid) };
+        let Some(value) = sextet(byte) else { return Err(Refused::Invalid) };
         if self.padding > 0 {
             return Err(Refused::Invalid);
         }
@@ -87,7 +77,9 @@ pub(crate) fn decode<'t>(pieces: impl Iterator<Item = &'t str> + Clone, most: us
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/vdx/src/base64/tests.rs"]
 mod tests;
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/vdx/src/base64/kani_proofs.rs"]
 mod kani_proofs;

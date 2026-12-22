@@ -1,45 +1,23 @@
-//! Kani proofs of group K1 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
-//!
-//! What they prove, for **every** value of the bytes they are given and **every** offset and length, up to `usize::MAX` (ranks 3 to 5 of the
-//! survey; rank 6 is out of reach, below):
-//!
-//! * **The reads** (`Fields::take`, `u16`, `u32`, `u64`): each is `Ok` exactly when its bytes are inside the slice, reads them little-endian, and
-//!   moves the cursor past them; a read that fails leaves the cursor where it was and is `zip_corrupt`; no start wraps or panics.
-//! * **The extra field areas** (`extra_record`, `extra_fields`, `zip64_record`, `zip64_sizes`), held to a model walk by offsets ([`records`]):
-//!   each record's body is the bytes its header counts, inside the area; the first ZIP64 record and the first Unicode path record are the ones
-//!   given; each record walked is counted, and the walk ends after N / 4 records at most; the ZIP64 sizes are given exactly for 16 bytes or more.
-//! * **The headers a copy reads again** (`local_header`, `local_fields`, `row_fields`): what is read is the bytes at the fixed places of the
-//!   header, the name, the extra field and the comment lie one after the other inside the file, and the data starts after them with no wrap;
-//!   a central row is read exactly when its fields fill the length the entry gives it.
-//! * **The data descriptor** (`descriptor_len`): the length given is the one of a model of the two forms, the signed form tried first, so a
-//!   descriptor is kept exactly when its bytes state this checksum and these sizes in the form announced and end at or before the limit.
-//!
-//! Bounds: areas of 4 and 8 bytes for the walks (one harness each), 12 for the reads; a local header of 30 bytes with 8 after it for
-//! `local_header` (lengths at most 4) and 4 after it for `local_fields` (lengths at most 2), a row of 46 with 4 after it (lengths at most 2),
-//! signatures in place and every other byte any; a descriptor of 24 bytes at offsets that are multiples of 4 or past 12. The first bounds of
-//! `local_fields`, `row_fields` and the descriptor (every offset) ran past 300 s; these are the smaller retry. The model reads numbers byte by
-//! byte (`le2`, `le4`, `le8`) and compares signatures as numbers, and parts of a slice by address and length (`core::ptr::eq`), so that no
+//! Kani proofs of the field reads, the extra field areas, the headers a copy reads again and the data descriptor of a ZIP archive, for **every**
+//! value of the bytes they are given and **every** offset and length up to `usize::MAX`, each against a model: the walks by offsets ([`records`]),
+//! the numbers byte by byte (`le2`, `le4`, `le8`), signatures as numbers and parts of a slice by address and length (`core::ptr::eq`), so that no
 //! comparison of slices (a `memcmp` loop) is needed.
 //!
-//! Out of reach of `cargo xtask kani`'s 300 s for each harness, and so not here: the walks of 12 bytes (`extra_fields` and `zip64_record`,
-//! proved in 288 and 290 s, too near the limit); what a header written anew keeps (`row_extra_kept`, `local_extra_kept`, through `without`,
-//! a `Vec` of a length the solver does not know): one record of 5 bytes proved in 381 and 438 s, 6 and 10 bytes past 300 s, two records of 9
-//! bytes out of a 20 GB slot.
+//! Bounds: areas of 4 and 8 bytes for the walks, 12 for the reads, a local header of 30 bytes with 8 or 4 after it, a row of 46 with 4 after it, and
+//! a descriptor of 24 bytes at offsets that are multiples of 4 or past 12; over every offset, `local_fields`, `row_fields` and the descriptor run
+//! past 300 s. **Not proved here**, past the 300 s `cargo xtask kani` gives a harness: the walks of 12 bytes (`extra_fields`, `zip64_record`: 288 and
+//! 290 s) and what a header written anew keeps (`row_extra_kept`, `local_extra_kept`, through `without`: 381 s for one record of 5 bytes).
 
 use core::ptr;
 
+use super::rows::extra_fields;
 use super::{
-    DESCRIPTOR_SIGNATURE, EXTRA_UNICODE_PATH, EXTRA_ZIP64, Fields, LOCAL_SIGNATURE, ROW_OFFSET_FIELD, ROW_SIGNATURE, descriptor_len, extra_fields,
-    extra_record, local_fields, local_header, row_fields, zip64_record, zip64_sizes,
+    DESCRIPTOR_SIGNATURE, EXTRA_UNICODE_PATH, EXTRA_ZIP64, Fields, LOCAL_SIGNATURE, descriptor_len, extra_record, local_fields, local_header,
+    zip64_record, zip64_sizes,
 };
 use crate::ContainerError;
 use crate::work::Work;
 
-/// The bytes the reads and the single record are given.
-const AREA: usize = 12;
-
-/// The number of two bytes at `at`, the first the low one. Called only where the bytes are there.
-fn le2(bytes: &[u8], at: usize) -> u16 {
 /// The fixed-width reads, one harness each: `Fields::$read` from **any** start in 12 bytes of any value is `Ok` exactly when its `$width` bytes are
 /// there, is the number they make little-endian (put together byte by byte here), and moves the cursor by `$width`; otherwise `zip_corrupt`, with
 /// the cursor where it was. So the conversion of the bytes taken to an array never fails.
@@ -75,6 +53,8 @@ read_law! {
     a_u64_is_read_little_endian_exactly_when_its_eight_bytes_are_there_from_any_start: u64, 8, le8;
 }
 
+/// The bytes the reads and the single record are given.
+pub(super) const AREA: usize = 12;
 
 /// The most records an area of [`AREA`] bytes or fewer can hold: four bytes each at least.
 const MOST: usize = AREA / 4;
@@ -92,6 +72,7 @@ struct Record {
     id: u16,
     end: usize,
 }
+
 /// What a walk of an area met, for the covers of each size.
 struct Walked {
     /// Records walked.
@@ -101,11 +82,13 @@ struct Walked {
     unicodes: usize,
 }
 
+/// The number of two bytes at `at`, the first the low one. Called only where the bytes are there.
+pub(super) fn le2(bytes: &[u8], at: usize) -> u16 {
     u16::from(bytes[at]) | (u16::from(bytes[at + 1]) << 8)
 }
 
 /// The number of four bytes at `at`, little-endian.
-fn le4(bytes: &[u8], at: usize) -> u32 {
+pub(super) fn le4(bytes: &[u8], at: usize) -> u32 {
     u32::from(le2(bytes, at)) | (u32::from(le2(bytes, at + 2)) << 16)
 }
 
@@ -115,7 +98,7 @@ fn le8(bytes: &[u8], at: usize) -> u64 {
 }
 
 /// Whether the four bytes at `at` are there and are `signature`.
-fn stands(bytes: &[u8], at: usize, signature: &[u8]) -> bool {
+pub(super) fn stands(bytes: &[u8], at: usize, signature: &[u8]) -> bool {
     at.checked_add(4).is_some_and(|end| end <= bytes.len()) && le4(bytes, at) == le4(signature, 0)
 }
 
@@ -126,6 +109,8 @@ fn same(a: Option<&[u8]>, b: Option<&[u8]>) -> bool {
         (Some(a), Some(b)) => ptr::eq(a, b),
         _ => false,
     }
+}
+
 /// `extra_record` of an area of **any** length up to 12 bytes of any value: `Ok` exactly when the area holds a header of four bytes and the body
 /// its size counts, and then the id is the header's first number, the body is the bytes after the header up to its size, and what follows is the
 /// rest of the area; otherwise `zip_corrupt` (bytes too few to be a record, or a body that runs past the area).
@@ -334,7 +319,6 @@ fn a_local_headers_fields_are_its_bytes_and_its_name_and_extra_field_lie_one_aft
     }
     kani::cover!(head & !ok, "a name or an extra field that runs past the file");
     kani::cover!(at.checked_add(30).is_none(), "an offset near the largest one");
-}
 }
 
 /// The model of one form of a data descriptor at `at`, whatever the limit: its length (12 or 20 bytes, and 4 more for the signed form; 8-byte

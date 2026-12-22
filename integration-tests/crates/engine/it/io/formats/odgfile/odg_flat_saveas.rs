@@ -4,15 +4,14 @@
 //! check (`diacraft_odg::compare_content`, which is what `compare --content` runs). The flat drawings are written by hand from the standard (`Drawing::flat_xml`).
 
 use diacraft_engine::{EngineError, Session};
+use diacraft_testkit_base::base64::base64_lines;
 use serde_json::{Value, json};
 
-use crate::native_common::{opened as opened_pinned, pinned, status};
-use crate::odg_build::{Dir, Drawing, rect};
-use crate::odg_file::{edit_cases, four, shift};
+use crate::io::formats::odgfile::odg_file::{edit_cases, four, shift};
+use crate::support::native_common::{opened as opened_pinned, pinned, status};
+use crate::support::odg_build::{Dir, Drawing, rect};
 use crate::{check_session, run};
 
-/// The flat drawing as it states its version: `office:version="1.4"`, the one a package written from the model states on every part, so that the version, which
-/// makes no content of, is no difference whether or not the check has that ruling yet.
 /// The settings of a flat drawing, as a program that keeps its view in the file writes them (the `config` vocabulary of ODF Part 3, section 3.10).
 const SETTINGS: &str = concat!(
     "<office:settings><config:config-item-set config:name=\"ooo:view-settings\">",
@@ -21,12 +20,14 @@ const SETTINGS: &str = concat!(
     "</config:config-item-set></office:settings>"
 );
 
+/// The flat drawing as it states its version: `office:version="1.4"`, the one a package written from the model states on every part, so that the version
+/// is no difference of content.
 fn flat_with_settings(flat: Vec<u8>) -> Vec<u8> {
     String::from_utf8(flat).expect("a flat drawing is text").replacen("office:version=\"1.3\"", "office:version=\"1.4\"", 1).into_bytes()
 }
 
 /// The flat drawing with an `office:settings` after its `office:meta` (the order) and the `config` namespace on its root. A drawing that has none is written an empty `settings.xml` by the
-/// model writer, which makes the same as none: the fixtures have settings, so that what they say is not left to that ruling.
+/// model writer, which counts as none: the fixtures have settings, so that what they say is not left to that.
 fn with_settings(flat: Vec<u8>) -> Vec<u8> {
     String::from_utf8(flat)
         .expect("a flat drawing is text")
@@ -51,26 +52,12 @@ fn png() -> Vec<u8> {
     out
 }
 
-/// Base64 by RFC 4648 in lines of 72 characters (what a flat file holds a picture as).
-fn base64(bytes: &[u8]) -> String {
-    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut text = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = u32::from_be_bytes([0, chunk[0], chunk.get(1).copied().unwrap_or(0), chunk.get(2).copied().unwrap_or(0)]);
-        for k in 0..4usize {
-            text.push(if k <= chunk.len() { char::from(alphabet[((n >> (18 - 6 * k)) & 63) as usize]) } else { '=' });
-        }
-    }
-    let lines: Vec<&str> = text.as_bytes().chunks(72).map(|c| std::str::from_utf8(c).expect("base64 is ASCII")).collect();
-    lines.join("\n")
-}
-
 /// A flat drawing of a rectangle and a picture, inline as `office:binary-data`: the bytes of the picture, and the file.
 fn with_a_picture() -> (Vec<u8>, Vec<u8>) {
     let picture = png();
     let frame = format!(
         "<draw:frame draw:style-name=\"gr2\" draw:layer=\"layout\" draw:name=\"Pic\" svg:width=\"4cm\" svg:height=\"3cm\" svg:x=\"2cm\" svg:y=\"9cm\"><draw:image draw:mime-type=\"image/png\"><office:binary-data>{}</office:binary-data></draw:image></draw:frame>",
-        base64(&picture)
+        base64_lines(&picture, 72, "\n")
     );
     let drawing = Drawing::new().page(&format!("{}{frame}", rect("A", (2.0, 3.0, 4.0, 2.0), "hello")));
     (picture, fixture(drawing.flat_bytes()))
@@ -78,7 +65,7 @@ fn with_a_picture() -> (Vec<u8>, Vec<u8>) {
 
 /// The two-page drawing of the flat tests, with a connector glued to both shapes of the second page.
 fn two_pages() -> Vec<u8> {
-    fixture(crate::odg_flat::two_pages().flat_bytes())
+    fixture(crate::io::formats::odgfile::odg_flat::two_pages().flat_bytes())
 }
 
 /// The drawings the tests save: a name, the flat file.
@@ -86,10 +73,10 @@ fn flats() -> Vec<(&'static str, Vec<u8>)> {
     vec![("four rectangles", fixture(four().flat_bytes())), ("two pages with a glued connector", two_pages()), ("a picture", with_a_picture().1)]
 }
 
-/// The drawings of [`flats`] that are **the same content** as the package the model writer makes of them: all of them. A drawing of two pages that share an automatic style was not, before
-/// (second round): the writer gives the shapes of the second page styles of their own, copies of the shared one that carry DiaCraft's own markup
-/// (`diacraft:version` and `diacraft:id` on the style's graphic properties), and the markup counted. Copies of one style count as one now and DiaCraft's markup
-/// counts as nothing when the written file adds it.
+/// The drawings of [`flats`] that are **the same content** as the package the model writer makes of them: all of them. The writer gives
+/// the shapes of the second page styles of their own, copies of the shared one that carry DiaCraft's own markup
+/// (`diacraft:version` and `diacraft:id` on the style's graphic properties). Copies of one style count as one and DiaCraft's
+/// markup counts as nothing when the written file adds it.
 fn same_content_flats() -> Vec<(&'static str, Vec<u8>)> {
     flats()
 }
@@ -170,7 +157,7 @@ fn what_the_flat_writer_refuses_is_saved_as_diacraft() {
 // ------------------------------------------------------------------------------------------------------------------ Save As `.odg`
 
 /// A drawing opened from a flat file is saved as an `.odg` package that has **the same content** by the content check: the flat file is compared with the package as the check reads a
-/// flat file against a package, and finds nothing that differs. The package is the drawing's own file now, reads back as the drawing, and a save after it is no edit.
+/// flat file against a package, and finds nothing that differs. The package is the drawing's own file, reads back as the drawing, and a save after it is no edit.
 /// (A drawing of two pages that share an automatic style is the same content too: `same_content_flats`.)
 #[test]
 fn a_flat_drawing_saved_as_odg_is_the_same_content_by_the_content_check() {
@@ -193,15 +180,14 @@ fn a_flat_drawing_saved_as_odg_is_the_same_content_by_the_content_check() {
         assert!(!s.source().is_some_and(diacraft_engine::file::OpenFile::is_flat), "{what}: the drawing stands on the package now");
         // It reads back as the drawing, in the same picture, and the next save is the file's own bytes.
         let mut t = opened_pinned(&dir.path("plan.odg"));
-        crate::odg_flat::assert_same_model(&dir, &mut s, &mut t, what);
+        crate::io::formats::odgfile::odg_flat::assert_same_model(&dir, &mut s, &mut t, what);
         let again = run(&mut s, "file.save", json!({}));
         assert_eq!((again["form"].as_str(), again["edited"].as_bool()), (Some("package"), Some(false)), "{what}: {again}");
         assert_eq!(dir.read("plan.odg"), written, "{what}: a save that changes nothing is the file");
     }
 }
 
-/// The version the flat file states is no difference of content: a flat drawing of 1.3 is the same content as the package that says 1.4 (brought the check to the
-/// ruling; before it, **the only thing that differed was the version attribute**, and nothing else of the drawing was lost).
+/// The version the flat file states is no difference of content: a flat drawing of 1.3 is the same content as the package that says 1.4.
 #[test]
 fn a_flat_drawing_of_another_version_is_the_same_content() {
     let dir = Dir::new();
@@ -213,8 +199,7 @@ fn a_flat_drawing_of_another_version_is_the_same_content() {
 }
 
 /// A flat drawing that has no `office:settings` is written an empty `settings.xml`, which counts as none: the drawing is the same content as the package that holds the empty
-/// part (brought the check to the ruling; before it, **the only thing that differed was the settings part**, which held nothing, and the rest of the drawing, its generator
-/// included, was the same).
+/// part.
 #[test]
 fn a_flat_drawing_with_no_settings_is_the_same_content_as_the_package_with_an_empty_settings_part() {
     let dir = Dir::new();
@@ -224,7 +209,7 @@ fn a_flat_drawing_with_no_settings_is_the_same_content_as_the_package_with_an_em
     run(&mut s, "file.save_as", json!({ "path": dir.path("plan.odg") }));
     let written = dir.read("plan.odg");
     assert_eq!(content_differences(&flat, &written), (0, Vec::new()), "an empty settings part is none");
-    let settings = crate::odg_build::part_of(&written, "settings.xml");
+    let settings = crate::support::odg_build::part_of(&written, "settings.xml");
     assert!(!settings.contains("config-item"), "and it holds no setting: {settings}");
 }
 
@@ -250,7 +235,7 @@ fn the_meta_and_the_settings_of_a_flat_drawing_come_back() {
     assert_eq!(&*s.document().unwrap().title, "A plan", "the flat file's title is the drawing's");
     run(&mut s, "file.save_as", json!({ "path": dir.path("plan.odg") }));
     let written = dir.read("plan.odg");
-    let meta = crate::odg_build::part_of(&written, "meta.xml");
+    let meta = crate::support::odg_build::part_of(&written, "meta.xml");
     for part in [
         "<meta:generator>TestWriter/1</meta:generator>",
         "<dc:title>A plan</dc:title>",
@@ -262,9 +247,9 @@ fn the_meta_and_the_settings_of_a_flat_drawing_come_back() {
     ] {
         assert!(meta.contains(part), "meta.xml keeps {part}: {meta}");
     }
-    assert!(crate::odg_build::part_of(&written, "settings.xml").contains("ZoomFactor"), "settings.xml keeps the settings");
+    assert!(crate::support::odg_build::part_of(&written, "settings.xml").contains("ZoomFactor"), "settings.xml keeps the settings");
     assert_eq!(content_differences(&flat, &written), (0, Vec::new()));
-    // The `.diacraft` file, from a session of its own (the first stands on the package now, whose own data the next save takes).
+    // The `.diacraft` file, from a session of its own (the first stands on the package, whose own data the next save takes).
     let mut other = opened_flat(&dir, "other.fodg", &flat);
     run(&mut other, "file.save_as", json!({ "path": dir.path("plan.diacraft") }));
     let t = opened_pinned(&dir.path("plan.diacraft"));
@@ -282,15 +267,15 @@ fn the_picture_of_a_flat_drawing_comes_back_in_both_forms() {
     let mut s = opened_flat(&dir, "plan.fodg", &flat);
     run(&mut s, "file.save_as", json!({ "path": dir.path("plan.odg") }));
     let written = dir.read("plan.odg");
-    let content = crate::odg_build::part_of(&written, "content.xml");
+    let content = crate::support::odg_build::part_of(&written, "content.xml");
     assert!(!content.contains("office:binary-data"), "the picture is no longer inline: {content}");
     let href = content.split("xlink:href=\"").nth(1).and_then(|rest| rest.split('"').next()).expect("the frame names an entry").to_owned();
     assert!(href.starts_with("Pictures/"), "{href}");
-    assert_eq!(crate::odg_build::part_bytes(&written, &href), Some(picture.clone()), "the entry is the very bytes of the picture");
-    let manifest = crate::odg_build::part_of(&written, "META-INF/manifest.xml");
+    assert_eq!(crate::support::odg_build::part_bytes(&written, &href), Some(picture.clone()), "the entry is the very bytes of the picture");
+    let manifest = crate::support::odg_build::part_of(&written, "META-INF/manifest.xml");
     assert!(manifest.contains(&href) && manifest.contains("image/png"), "the manifest has a row for it: {manifest}");
     // The `.odg` reads back with the picture, and so does the `.diacraft` file.
-    let (doc, report) = crate::odg_build::read_back(&written);
+    let (doc, report) = crate::support::odg_build::read_back(&written);
     assert!(report.warnings.iter().all(|w| !w.contains("picture")), "{:?}", report.warnings);
     let bytes_of = |doc: &diacraft_doc::Document| -> Vec<Vec<u8>> {
         doc.pages
@@ -318,7 +303,7 @@ fn an_edited_flat_drawing_is_saved_as_odg_with_the_edit() {
             Err(e) => panic!("{what}: {e}"),
         };
         assert_eq!(saved["form"], "package", "{what}");
-        crate::odg_file::assert_reopens_as_saved(&dir, &mut s, "plan.odg", 0);
+        crate::io::formats::odgfile::odg_file::assert_reopens_as_saved(&dir, &mut s, "plan.odg", 0);
     }
 }
 
@@ -444,7 +429,7 @@ fn a_flat_file_called_odg_is_made_a_package_by_a_save_as_over_its_name() {
     assert_eq!(content_differences(&flat, &dir.read("plan.odg")), (0, Vec::new()));
 }
 
-/// A flat drawing saved in place keeps what Save As needs of the file it is now: the file written by an edited Save is the flat file, and the package saved from it afterwards holds the edit.
+/// A flat drawing saved in place keeps what Save As needs of the file it is: the file written by an edited Save is the flat file, and the package saved from it afterwards holds the edit.
 #[test]
 fn a_flat_drawing_saved_in_place_and_then_as_odg_holds_both() {
     let dir = Dir::new();
@@ -455,6 +440,6 @@ fn a_flat_drawing_saved_in_place_and_then_as_odg_holds_both() {
     run(&mut s, "file.save_as", json!({ "path": dir.path("plan.odg") }));
     assert_eq!(dir.read("plan.fodg"), after_save, "the flat file is as the save left it");
     let mut t = opened_pinned(&dir.path("plan.odg"));
-    crate::odg_flat::assert_same_model(&dir, &mut s, &mut t, "the edit saved in place and then as an .odg");
+    crate::io::formats::odgfile::odg_flat::assert_same_model(&dir, &mut s, &mut t, "the edit saved in place and then as an .odg");
     assert_eq!(content_differences(&after_save, &dir.read("plan.odg")).0, 0, "the package is the content of the flat file as it was saved");
 }

@@ -1,10 +1,25 @@
+//! What the search counts as it goes.
+
+use super::budget::Budget;
+use super::{By, Entry, Held, Query};
+
 /// The most bytes of one search-words cell that are read; the rest of it is not looked at.
 pub const MAX_KEYWORD_BYTES: usize = 4_096;
+
+/// What the search counts as it goes.
+pub(super) struct Collector {
+    pub(super) matches: usize,
+    pub(super) searched: usize,
+    pub(super) tokens: u64,
+    pub(super) bytes: usize,
+    pub(super) keywords_cut: usize,
+    pub(super) budget: Budget,
 }
 
 impl Collector {
     /// Reads one master: `name` and its own search words `keywords`, and then, if those do not decide, the subject words of its stencil → whether it matches, and by what.
     /// Charged first; `None` when the budget is out (nothing was read).
+    pub(super) fn look(&mut self, query: &Query, name: &str, keywords: &[&str], subject: &str) -> Option<Option<By>> {
         let (bytes, was_cut) = bytes_of(name, keywords);
         // A stencil's subject words are DiaCraft's own and short: they are never cut.
         let bytes = bytes.saturating_add(subject.len());
@@ -30,6 +45,14 @@ impl Collector {
     }
 
     /// Counts a match and holds it, to be put in order and listed when the whole search is done.
+    pub(super) fn hold<'a>(&mut self, held: &mut Vec<Held<'a>>, master: Entry<'a>, by: By) {
+        self.matches += 1;
+        held.push(Held { master, by });
+    }
+}
+
+/// `text` cut to at most `most` bytes, at a character.
+pub(in crate::stencil) fn cut(text: &str, most: usize) -> &str {
     if text.len() <= most {
         return text;
     }
@@ -47,3 +70,6 @@ fn bytes_of(name: &str, keywords: &[&str]) -> (usize, bool) {
     (bytes, was_cut)
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/catalogue/search/collector/tests.rs"]
+mod tests;

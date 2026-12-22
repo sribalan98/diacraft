@@ -7,8 +7,8 @@ use diacraft_engine::Session;
 use diacraft_engine::{EngineError, OpenProblem};
 use serde_json::{Value, json};
 
-use crate::odg_build::{DRAWING, Dir, TEMPLATE, id_of, open_bytes_in, open_drawing, package, part_bytes, part_of};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four, refused, save, shift};
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four, refused, save, shift};
+use crate::support::odg_build::{DRAWING, Dir, TEMPLATE, id_of, open_bytes_in, open_drawing, package, part_bytes, part_of};
 use crate::{check_session, run, snapshot};
 
 /// The signature of a signed drawing is kept as bytes by an edited save and no longer matches what it signed: said, as a signed
@@ -55,6 +55,11 @@ fn decode(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
 /// An edited save writes a picture of the first page, rendered by the engine, as the package's thumbnail (at most 256 pixels on its long
 /// side); an unedited save keeps the file's own, byte for byte.
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the thumbnail is at most 256 pixels a side and the sampled point lies on its page"
+)]
 fn odg_thumbnail_is_regenerated_on_an_edited_save() {
     let dir = Dir::new();
     let old = small_png(2, 2, [250, 0, 250, 255]);
@@ -180,7 +185,7 @@ fn an_odg_is_saved_as_an_odg_and_save_as_another_odg_makes_it_the_drawings_file(
     );
 }
 
-/// A drawing template (`.otg`) is opened as a new drawing made from it (it was refused until then): the open document is replaced, and the new drawing has no file.
+/// A drawing template (`.otg`) is opened as a new drawing made from it: the open document is replaced, and the new drawing has no file.
 /// (`native_odg.rs` holds the rest of the `.otg` rows.)
 #[test]
 fn an_odg_template_opens_as_a_new_drawing_and_replaces_the_open_document() {

@@ -4,16 +4,18 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use xtask::licenses::assemble::{Allowed, Assembly, Build, Inputs, Package, assemble};
-use xtask::licenses::classify::{class_of_id, classes, standard_text};
-use xtask::licenses::files::{Place, discover, is_licence_name, is_notice_name, read_listed, read_text};
-use xtask::licenses::gather::{allowed_from, packages_from, parse_tree};
-use xtask::licenses::render::{counts, render};
-use xtask::licenses::spdx::{self, Expr, choose, parse};
+use xtask::release::licenses::assemble::{Allowed, Assembly, Build, Inputs, Package, assemble};
+use xtask::release::licenses::classify::{class_of_id, classes, standard_text};
+use xtask::release::licenses::files::{Place, discover, is_licence_name, is_notice_name, read_listed, read_text};
+use xtask::release::licenses::gather::{allowed_from, packages_from, parse_tree};
+use xtask::release::licenses::render::{counts, render};
+use xtask::release::licenses::spdx::{self, Expr, choose, parse};
 
 use crate::TempDir;
 
 const REGISTRY: &str = "registry+https://github.com/rust-lang/crates.io-index";
+const TABLE: &str = include_str!("licenses.tsv");
+
 // -------------------------------------------------------------------------------------------------------------------------------- assemble
 
 /// The files of a made-up crate, each as (path in the crate, text).
@@ -22,6 +24,20 @@ type Files<'a> = &'a [(&'a str, String)];
 /// A made-up crate: its name, its licence expression, its files.
 type Spec<'a> = (&'a str, Option<&'a str>, Files<'a>);
 
+fn rows_for(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn place(name: &str) -> Place {
+    match name {
+        "Own" => Place::Own,
+        "Nested" => Place::Nested,
+        "Above" => Place::Above,
+        other => panic!("unknown place {other:?}"),
+    }
+}
 
 fn mit_text(holder: &str) -> String {
     format!(
@@ -182,8 +198,8 @@ fn the_gpl_that_names_the_lgpl_is_the_gpl_and_the_lgpl_is_the_lgpl() {
                 Everyone is permitted to copy and distribute verbatim copies of the GNU General Public License";
     assert_eq!(classes(lgpl), ["LGPL-family"]);
     assert_eq!(classes("GNU AFFERO GENERAL PUBLIC LICENSE\nVersion 3"), ["AGPL-family"]);
-    for (id, class) in [("GPL-2.0-only", "GPL-family"), ("LGPL-2.1-or-later", "LGPL-family"), ("AGPL-3.0", "AGPL-family"), ("MIT", "MIT")] {
-        assert_eq!(class_of_id(id), class);
+    for row in rows_for("id_class", 4) {
+        assert_eq!(class_of_id(row.get("name")), row.get("want"));
     }
     assert_eq!(class_of_id("Apache-2.0 WITH LLVM-exception"), "Apache-2.0");
 }
@@ -205,9 +221,8 @@ fn a_standard_text_names_the_holders_and_only_the_short_licences_have_one() {
     let mit = standard_text("MIT", "Alice, Bob").unwrap();
     assert!(mit.contains("Copyright (c) Alice, Bob") && !mit.contains('@'), "{mit}");
     assert_eq!(classes(&mit), ["MIT"]);
-    for (class, expected) in
-        [("BSD-2-Clause", "BSD-2-Clause"), ("BSD-3-Clause", "BSD-3-Clause"), ("ISC", "ISC"), ("Zlib", "Zlib"), ("BSL-1.0", "BSL-1.0")]
-    {
+    for row in rows_for("standard", 5) {
+        let (class, expected) = (row.get("name"), row.get("want"));
         let text = standard_text(class, "Alice").unwrap();
         assert_eq!(classes(&text), [expected], "{class}");
         assert!(text.contains("Alice"), "{class}");
@@ -248,22 +263,14 @@ fn a_licence_file_is_told_by_its_name_and_a_source_file_that_has_one_is_not() {
 fn a_crates_own_licences_its_licences_folder_and_the_nested_ones_are_found_and_the_tests_are_not() {
     let dir = TempDir::new("files-find");
     let krate = dir.path().join("c");
-    for (rel, text) in [
-        ("LICENSE-MIT", "own mit"),
-        ("NOTICE", "own notice"),
-        ("licenses/MIT.txt", "licences folder"),
-        ("c_src/lib/LICENSE", "nested c"),
-        ("src/copying.rs", "not a licence"),
-        ("tests/data/LICENSE", "in the tests"),
-        ("docs/LICENSE", "in the docs"),
-        ("target/LICENSE", "in a build folder"),
-        ("README.md", "not a licence"),
-    ] {
-        dir.write(&format!("c/{rel}"), text);
+    for row in rows_for("discovery", 12) {
+        dir.write(&format!("c/{}", row.get("name")), row.get("text"));
     }
     let found = discover(&krate, None).unwrap();
     let got: Vec<(&str, Place)> = found.iter().map(|f| (f.rel.as_str(), f.place)).collect();
-    assert_eq!(got, [("LICENSE-MIT", Place::Own), ("NOTICE", Place::Own), ("licenses/MIT.txt", Place::Own), ("c_src/lib/LICENSE", Place::Nested)]);
+    let rows = rows_for("found_own", 4);
+    let want: Vec<(&str, Place)> = rows.iter().map(|row| (row.get("name"), place(row.get("place")))).collect();
+    assert_eq!(got, want);
 }
 
 #[test]
@@ -276,7 +283,9 @@ fn a_crate_in_a_checkout_gets_the_files_of_the_folders_above_it_up_to_the_checko
     let root = dir.path().join("checkouts/repo-abc/1234567");
     let found = discover(&root.join("crates/x"), Some(&root)).unwrap();
     let got: Vec<(&str, Place)> = found.iter().map(|f| (f.rel.as_str(), f.place)).collect();
-    assert_eq!(got, [("LICENSE-APACHE", Place::Own), ("LICENSE-MIT", Place::Above), ("NOTICE", Place::Above)]);
+    let rows = rows_for("found_above", 3);
+    let want: Vec<(&str, Place)> = rows.iter().map(|row| (row.get("name"), place(row.get("place")))).collect();
+    assert_eq!(got, want);
 }
 
 #[test]
@@ -466,34 +475,41 @@ fn a_gnu_text_that_is_the_other_half_of_an_or_is_left_out_and_one_that_is_not_of
 }
 
 #[test]
-fn a_nested_licence_is_listed_and_a_reviewed_one_outside_the_list_is_listed_with_a_note() {
-    let lgpl = "GNU LESSER GENERAL PUBLIC LICENSE\nVersion 2.1, February 1999".to_owned();
+fn a_nested_licence_is_listed_with_its_crate() {
     let (_dir, inputs) = registry(
         "asm-nested",
-        &[
-            (
-                "wayland-protocols-plasma",
-                Some("MIT"),
-                &[("LICENSE.txt", mit_text("2015 Elinor")), ("plasma-wayland-protocols/COPYING.LIB", lgpl.clone())],
-            ),
-            (
+        &[(
             "libmimalloc-sys",
             Some("MIT"),
             &[("LICENSE.txt", mit_text("2019 Octavian")), ("c_src/mimalloc/v2/LICENSE", mit_text("2018 the allocator's authors"))],
-            ),
-        ],
+        )],
     );
     let mut inputs = inputs;
-    inputs.packages[1].native = true;
+    inputs.packages[0].native = true;
     let a = assemble(&inputs);
     assert!(a.problems.is_empty(), "{}", problems(&a));
-    let plasma = a.entries.iter().find(|e| e.name == "wayland-protocols-plasma").unwrap();
-    assert_eq!(plasma.texts.len(), 2);
-    assert!(plasma.notes.iter().any(|n| n.contains("COPYING.LIB") && n.contains("Lesser General Public License")), "{:?}", plasma.notes);
     let mimalloc = a.entries.iter().find(|e| e.name == "libmimalloc-sys").unwrap();
     assert_eq!(mimalloc.texts.len(), 2, "the crate's and the C library's");
     assert!(mimalloc.notes.iter().any(|n| n.starts_with("C code:") && n.contains("mimalloc")), "{:?}", mimalloc.notes);
     assert!(text_of(&a, "libmimalloc-sys").iter().any(|t| t.contains("the allocator's authors")));
+}
+
+/// The winit fork builds KDE's blur protocol only with a feature no build turns on, so the LGPL protocol files of `wayland-protocols-plasma` are in no
+/// program, and the policy reviews none of them: a build that brings them back fails the check.
+#[test]
+fn the_lgpl_protocol_files_of_wayland_protocols_plasma_fail_the_check() {
+    let lgpl = "GNU LESSER GENERAL PUBLIC LICENSE\nVersion 2.1, February 1999".to_owned();
+    let (_dir, inputs) = registry(
+        "asm-plasma",
+        &[("wayland-protocols-plasma", Some("MIT"), &[("LICENSE.txt", mit_text("2015 Elinor")), ("plasma-wayland-protocols/COPYING.LIB", lgpl)])],
+    );
+    let a = assemble(&inputs);
+    assert_eq!(a.problems.len(), 1, "{}", problems(&a));
+    assert!(
+        a.problems[0].starts_with("wayland-protocols-plasma 1.0.0: plasma-wayland-protocols/COPYING.LIB is GNU Lesser General Public License text"),
+        "{}",
+        a.problems[0]
+    );
 }
 
 #[test]
@@ -770,7 +786,7 @@ fn the_committed_notices_hold_no_crate_the_programs_are_not_built_from() {
     for name in ["glutin 0.32", "egui_glow", "hayro-interpret"] {
         assert!(!text.contains(&format!("\n{name}")), "`{name}` is listed, and `cargo build -p diacraft -p diacraft-cli` does not compile it");
     }
-    // The TLS stack and its C libraries are a build dependency of the Windows print library's build script, and in no program.
+    // No program holds a TLS stack or the C libraries of one.
     for name in ["ring ", "aws-lc-sys ", "aws-lc-rs ", "rustls "] {
         assert!(!text.contains(&format!("\n{name}")), "`{name}` is listed, and no program holds it");
     }
@@ -830,7 +846,7 @@ fn desktop_and_web_inputs() -> (TempDir, Inputs) {
 /// web in the second, with `diacraft-web` as the web target's only program.
 #[test]
 fn the_policy_has_one_file_for_the_downloads_and_one_for_the_web_build() {
-    use xtask::licenses::policy::{OUTPUTS, TARGETS};
+    use xtask::release::licenses::policy::{OUTPUTS, TARGETS};
     assert_eq!(OUTPUTS.len(), 2);
     assert_eq!((OUTPUTS[0].file, OUTPUTS[1].file), ("THIRD-PARTY-LICENSES.txt", "THIRD-PARTY-LICENSES-WEB.txt"));
     assert_eq!(OUTPUTS[1].triples, ["wasm32-unknown-unknown"]);
@@ -863,7 +879,7 @@ fn the_inputs_of_a_file_keep_the_builds_of_its_platforms_only() {
 #[test]
 fn the_web_file_lists_the_web_crates_only_and_says_it_is_the_web_builds() {
     let (_dir, inputs) = desktop_and_web_inputs();
-    let (text, assembly) = xtask::licenses::notices_for(&inputs, &xtask::licenses::policy::OUTPUTS[1]).unwrap();
+    let (text, assembly) = xtask::release::licenses::notices_for(&inputs, &xtask::release::licenses::policy::OUTPUTS[1]).unwrap();
     let names: Vec<&str> = assembly.entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["shared", "wasm-glue"], "no crate of the desktop build alone");
     assert!(text.starts_with("DiaCraft: third-party licences (the web build)\n"), "{text}");
@@ -873,7 +889,7 @@ fn the_web_file_lists_the_web_crates_only_and_says_it_is_the_web_builds() {
     assert!(!text.contains("wayland-ish") && !text.contains("diacraft-cli") && !text.contains("libmimalloc"), "{text}");
     assert!(text.ends_with("End of the third-party licences.\n"));
     // The downloads' file is the other way round, and its first line is the one it always had.
-    let (desktop, assembly) = xtask::licenses::notices_for(&inputs, &xtask::licenses::policy::OUTPUTS[0]).unwrap();
+    let (desktop, assembly) = xtask::release::licenses::notices_for(&inputs, &xtask::release::licenses::policy::OUTPUTS[0]).unwrap();
     let names: Vec<&str> = assembly.entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, ["shared", "wayland-ish"]);
     assert!(desktop.starts_with("DiaCraft: third-party licences\n"), "{desktop}");
@@ -892,12 +908,12 @@ fn a_list_entry_for_a_desktop_crate_is_stale_in_the_downloads_file_and_not_in_th
     // `libmimalloc-sys` is named in `NATIVE_CODE` and here has no build dependency on `cc`: stale where the lists are checked.
     let checked = assemble(&inputs);
     assert!(problems(&checked).contains("NATIVE_CODE lists libmimalloc-sys"), "{}", problems(&checked));
-    let unchecked = xtask::licenses::assemble::assemble_with(&inputs, false);
+    let unchecked = xtask::release::licenses::assemble::assemble_with(&inputs, false);
     assert!(unchecked.problems.is_empty(), "{}", problems(&unchecked));
     // A crate that compiles C code, and that no list names, is refused either way.
     inputs.packages[1].native = true;
     for check_lists in [true, false] {
-        let a = xtask::licenses::assemble::assemble_with(&inputs, check_lists);
+        let a = xtask::release::licenses::assemble::assemble_with(&inputs, check_lists);
         assert!(problems(&a).contains("shiny-sys") && problems(&a).contains("NATIVE_CODE"), "check_lists {check_lists}: {}", problems(&a));
     }
 }
@@ -906,7 +922,7 @@ fn a_list_entry_for_a_desktop_crate_is_stale_in_the_downloads_file_and_not_in_th
 fn a_file_whose_platforms_have_no_build_is_an_error_naming_it() {
     let (_dir, mut inputs) = desktop_and_web_inputs();
     inputs.builds.truncate(1);
-    let problems = xtask::licenses::notices_for(&inputs, &xtask::licenses::policy::OUTPUTS[1]).unwrap_err();
+    let problems = xtask::release::licenses::notices_for(&inputs, &xtask::release::licenses::policy::OUTPUTS[1]).unwrap_err();
     assert_eq!(problems.len(), 1);
     assert!(problems[0].contains("THIRD-PARTY-LICENSES-WEB.txt") && problems[0].contains("wasm32-unknown-unknown"), "{}", problems[0]);
 }

@@ -1,4 +1,4 @@
-//! Item 2: the Snap & Glue words of `DocumentSettings` in DiaCraft's document file ("the other snap and glue flags are tier 2
+//! The Snap & Glue words of `DocumentSettings` in DiaCraft's document file ("the other snap and glue flags are tier 2
 //! in DiaCraft's document file"; the child is `words`, proposed in the report).
 //!
 //! The words are the four children of the model's `DocumentSettings` node (`Document::snap_words`). A package compared the whole of the document's unknown nodes and
@@ -10,14 +10,14 @@ use diacraft_doc::{Document, RawAttrs, RawElement, RawNode, SnapWords};
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, WriteError, read};
 
-use crate::docfile_cost::{file_of, items, package_with};
-use crate::drawing::Drawing;
-use crate::write_core::{open, open_bytes, part, real};
+use crate::ext::docfile_cost::{file_of, items, package_with};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{open, open_bytes, part, real};
 
 const PATH: &str = "DiaCraft/document.xml";
 
-fn base() -> crate::write_core::Open {
-    open(&Drawing::a4().page(&crate::write_core::custom("s1", "1cm")))
+fn base() -> crate::write::plan::write_core::Open {
+    open(&Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm")))
 }
 
 fn words(glue: Option<&str>, snap: Option<&str>, extensions: Option<&str>, dynamic: Option<&str>) -> SnapWords {
@@ -25,7 +25,7 @@ fn words(glue: Option<&str>, snap: Option<&str>, extensions: Option<&str>, dynam
     SnapWords { glue: word(glue), snap: word(snap), extensions: word(extensions), dynamic_grid: word(dynamic), angles: Vec::new() }
 }
 
-fn refusal(doc: &Document, o: &crate::write_core::Open) -> String {
+fn refusal(doc: &Document, o: &crate::write::plan::write_core::Open) -> String {
     match real(doc, &o.bytes, &o.index) {
         Err(WriteError::Unsupported(words)) => words.to_owned(),
         Err(other) => panic!("another refusal than the writer's words: {other}"),
@@ -121,7 +121,7 @@ fn a_changed_word_rewrites_the_file_and_no_word_takes_it_out() {
 }
 
 /// The words are all the package compares of the unknown nodes that hold them: a `DocumentSettings` the model made for the words is no change of anything else, and
-/// **another node, or another child of `DocumentSettings`, is still refused in words**. (Before this task the words were refused with it.)
+/// **another node, or another child of `DocumentSettings`, is still refused in words**.
 #[test]
 fn only_the_words_are_set_free_of_the_comparison_of_the_documents_unknown_nodes() {
     let o = base();
@@ -151,10 +151,10 @@ fn only_the_words_are_set_free_of_the_comparison_of_the_documents_unknown_nodes(
 /// A flat drawing has no document file: its whole `passthrough` is compared, the words included, and a change of them is refused in words and never dropped.
 #[test]
 fn a_change_of_the_words_is_refused_in_a_flat_drawing() {
-    let flat = crate::flat_write::three().bytes();
+    let flat = crate::package::flat_write::three().bytes();
     let mut o = open_bytes(flat);
     o.doc.set_snap_words(&words(Some("9"), None, None, None));
-    match crate::flat_write::save(&o.doc, &o.bytes, &o.index) {
+    match crate::package::flat_write::save(&o.doc, &o.bytes, &o.index) {
         Err(WriteError::Unsupported(words)) => assert!(words.contains("document's own fields"), "{words}"),
         Err(other) => panic!("another refusal than the writer's words: {other}"),
         Ok(saved) => panic!("a save that dropped the words: {} bytes", saved.bytes.len()),

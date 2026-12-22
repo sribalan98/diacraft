@@ -35,11 +35,11 @@ pub const MAX_STENCILS: usize = 16;
 
 /// The built-in samples, in the order the gallery shows them.
 pub static SAMPLES: [Sample; 5] = [
-    Sample { id: "order_process", script: include_str!("../../../samples/order_process.jsonl") },
-    Sample { id: "organization_chart", script: include_str!("../../../samples/organization_chart.jsonl") },
-    Sample { id: "system_overview", script: include_str!("../../../samples/system_overview.jsonl") },
-    Sample { id: "office_network", script: include_str!("../../../samples/office_network.jsonl") },
-    Sample { id: "office_floor_plan", script: include_str!("../../../samples/office_floor_plan.jsonl") },
+    Sample { id: "order_process", script: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../samples/order_process.jsonl")) },
+    Sample { id: "organization_chart", script: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../samples/organization_chart.jsonl")) },
+    Sample { id: "system_overview", script: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../samples/system_overview.jsonl")) },
+    Sample { id: "office_network", script: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../samples/office_network.jsonl")) },
+    Sample { id: "office_floor_plan", script: include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../samples/office_floor_plan.jsonl")) },
 ];
 
 /// One built-in sample: its id and its script.
@@ -211,5 +211,5 @@ pub fn build(budget: &Budget, script: &Script, units: Units) -> Result<Document,
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/engine/src/template/sample/tests.rs"]
+mod tests;

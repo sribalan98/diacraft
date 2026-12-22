@@ -14,7 +14,7 @@ use egui::{Event, Key, Modifiers, PointerButton, Pos2};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::{at, key, shape_ids};
+use crate::edit::text::editing::{at, key, shape_ids};
 use crate::support::{Rest, Window, click, fast_window, move_to, run_command};
 
 const SIZE: [f32; 2] = [1280.0, 900.0];
@@ -462,7 +462,7 @@ fn the_question_asks_before_a_link_takes_anothers_place() {
     assert_eq!(question(&w)["row"], 2);
     w.get_by_label("This shape is already linked to a row of keys.");
     w.get_by_label("Replace the link?");
-    // Yes and then No, as the census read them.
+    // Yes and then No.
     let (yes, no) = (w.get_by_role_and_label(Role::Button, "Yes").rect(), w.get_by_role_and_label(Role::Button, "No").rect());
     assert!(yes.right() < no.left(), "Yes comes first");
     assert_eq!((drawn(&w, "link_replace.replace").rect, drawn(&w, "link_replace.cancel").rect), (yes, no));
@@ -564,7 +564,7 @@ fn a_row_or_a_set_that_is_not_there_is_refused() {
 #[test]
 #[ignore = "writes pictures of Link Data to LINKDATA_DUMP, for a person to look at"]
 fn a_look_at_link_data() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("LINKDATA_DUMP").expect("LINKDATA_DUMP names the folder to write to"));
     for (theme, width, height) in [("light", 1280.0_f32, 900.0_f32), ("dark", 1280.0, 900.0), ("light", 640.0, 420.0)] {
         let (s, set) = keys_session();

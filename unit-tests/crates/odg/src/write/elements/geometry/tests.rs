@@ -27,6 +27,7 @@ fn row(kind: &str, cells: &[(&str, &str, Option<&str>)]) -> Arc<Row> {
     Arc::new(r)
 }
 
+pub(super) fn sheet(rows: Vec<Arc<Row>>) -> Sheet {
     let mut s = Sheet::default();
     let mut section = Section::new("Geometry", Some(0));
     for r in rows {
@@ -355,6 +356,7 @@ fn a_new_outline_writes_a_set_for_each_kind_of_section_and_a_subpath_for_each_ru
     // One section of two open runs is a ring with `S` and its runs with `F`.
     let runs = [("MoveTo", 0, 0), ("LineTo", 8, 0), ("LineTo", 8, 8), ("MoveTo", 0, 4), ("LineTo", 4, 4)];
     let o = new_outline(&framed(vec![eighths(0, &[], &runs)])).unwrap();
+    assert_eq!(o.path, "M 0 21600 L 21600 21600 21600 0 L 0 10800 L 10800 10800 Z S N M 0 21600 L 21600 21600 21600 0 M 0 10800 L 10800 10800 F N");
     assert_eq!((o.subpaths, o.reader_form), (3, false));
     // Runs that are all closed stay in the set as subpaths, and are not one section for the reader.
     let closed = [("MoveTo", 0, 0), ("LineTo", 4, 0), ("LineTo", 0, 0), ("MoveTo", 4, 4), ("LineTo", 8, 4), ("LineTo", 4, 4)];
@@ -559,6 +561,8 @@ fn a_whole_ellipse_is_u_from_0_to_360_whatever_its_size_and_a_turned_one_is_curv
     assert_eq!(flat.path.matches(" C ").count(), 16, "{}", flat.path);
 }
 
+/// A shape 2 by 1 with the connection rows `rows` (X and Y as a coordinate each, then the way out).
+pub(super) fn with_points(rows: &[(Coordinate<'_>, Coordinate<'_>, (f64, f64))]) -> Sheet {
     let mut sheet = Sheet::default();
     for (name, v) in [("Width", "2"), ("Height", "1")] {
         sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_text(v)));
@@ -643,6 +647,7 @@ fn a_glue_point_element_is_in_centimetres_from_the_centre_with_y_down_and_an_esc
     assert_eq!(at(0.5, 0.5, Some((1.0, 1.0)))[3].1, "auto", "a way that is none of the four axes");
     assert!(glue_point_attributes(0, &GluePoint { x: 1e300, y: 0.5, way: None }, &frame).is_none(), "a place out of range is no element");
 }
+
 // ---- PolylineTo (odg-shapes R33, sections-geometry) -------------------------------------------------------------------------------
 
 /// A `Geometry` section `ix` of a `RelMoveTo` to the share `start` and one `PolylineTo` to the end cells `end` (value, formula) through the constructor `a`.

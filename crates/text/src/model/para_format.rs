@@ -1,3 +1,5 @@
+//! One `Paragraph` row's cells and the `Tabs` row beside it, resolved.
+
 /// One tab stop of a `Tabs` row: where, and how text sits on it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TabStop {

@@ -9,7 +9,6 @@ use egui::text_edit::TextEditState;
 use egui::{Context, Galley, Id, Key, LayerId, Modifiers, Order, PointerButton, Pos2, Rect, Response, Ui, ViewportCommand};
 
 use crate::app::DiacraftApp;
-use crate::ribbon::controls::Cx;
 use crate::ribbon::spec::Ctl;
 
 impl DiacraftApp {
@@ -19,12 +18,12 @@ impl DiacraftApp {
     }
 
     /// Whether the menu of the open text is up: it has the keyboard, and Escape is its.
-    pub(super) fn text_menu_up(&self, ctx: &Context) -> bool {
+    pub(in crate::edit) fn text_menu_up(&self, ctx: &Context) -> bool {
         self.text_menu_shown() && egui::Popup::is_any_open(ctx)
     }
 
     /// Looks for the click or the key that asks for the menu of the open text, once the box has been drawn. `drawing` is the drawing area's response.
-    pub(super) fn text_menu_input(&mut self, ctx: &Context, drawing: &Response) {
+    pub(in crate::edit) fn text_menu_input(&mut self, ctx: &Context, drawing: &Response) {
         if self.ui.edit.key_menu.is_none() && !egui::Popup::is_any_open(ctx) {
             self.ui.edit.text_menu = false;
         }
@@ -50,7 +49,7 @@ impl DiacraftApp {
 
     /// The place at the top of the open text's menu for the rows of one word, above `spec::TEXT_MENU`: those of the marked word the right press was on, or of the one at
     /// the box's caret for the keyboard (`proof/menu.rs`). The menu asks the clipboard for its formats for Paste.
-    pub(crate) fn text_menu_word_rows(&mut self, ui: &mut Ui, _cx: Cx) {
+    pub(crate) fn text_menu_word_rows(&mut self, ui: &mut Ui) {
         self.keep_text_paste_probe(ui.ctx());
         self.spelling_menu_rows(ui);
     }
@@ -75,6 +74,9 @@ impl DiacraftApp {
             ctx.send_viewport_cmd(ViewportCommand::RequestPaste);
         }
         ours
+    }
+}
+
 /// The id of the area the text box is drawn in.
 pub(crate) fn text_area_id() -> Id {
     Id::unique("shape_text_area")
@@ -87,7 +89,7 @@ fn on_the_text(ctx: &Context, at: Pos2) -> bool {
 
 /// The selection a right press of this frame leaves in the box: the characters selected, where the press is on them, and else the caret at the press. egui's box moves its caret to a press of
 /// any button, and tells it only while it has the keyboard, which an open menu takes from it. `shown` is the layout of the words and where its origin is on the screen, `rect` the box.
-pub(super) fn selection_after_right_press(
+pub(in crate::edit) fn selection_after_right_press(
     ctx: &Context,
     rect: Option<Rect>,
     shown: Option<(&Galley, Pos2)>,
@@ -100,7 +102,7 @@ pub(super) fn selection_after_right_press(
 }
 
 /// Selects the characters `from..to` of the box `field` again, where its caret is not on them already.
-pub(super) fn select_again(ctx: &Context, field: Id, (from, to): (usize, usize)) {
+pub(in crate::edit) fn select_again(ctx: &Context, field: Id, (from, to): (usize, usize)) {
     let mut state = TextEditState::load(ctx, field).unwrap_or_default();
     let kept = state.cursor.char_range().is_some_and(|range| {
         let [a, b] = range.sorted_cursors();
@@ -109,8 +111,5 @@ pub(super) fn select_again(ctx: &Context, field: Id, (from, to): (usize, usize))
     if !kept {
         state.cursor.set_char_range(Some(CCursorRange::two(CCursor::new(from), CCursor::new(to))));
         state.store(ctx, field);
-    }
-}
-
     }
 }

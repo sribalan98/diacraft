@@ -74,6 +74,8 @@ impl Look {
     pub(super) fn per_cent_shown(&self, row: &str) -> String {
         format!("{}%", number_text((default_share(self.id, row) * 100.0).round()))
     }
+}
+
 /// The highlight colour: the page theme's first accent (M18: "DiaCraft's accent colour").
 pub(super) fn highlight() -> String {
     accent(1)
@@ -102,8 +104,6 @@ pub(super) fn own_share(row: &str) -> String {
 /// The text a field shows of a share: its whole per cent and a per cent sign (`33%`).
 pub(super) fn per_cent_text(share: &str) -> String {
     format!("ROUND(({share})*100,0)&\"%\"")
-}
-
 }
 
 /// A member over the whole box of the group that paints nothing and holds the group's words: its path is the box, with no fill and no line, so

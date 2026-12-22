@@ -38,6 +38,7 @@ static MASTERS: [MasterSpec; 3] = [
         points: &[pt(0.2, 0.0, 0.0, -1.0), pt(0.25, 0.0, 0.0, -1.0)],
     },
 ];
+
 const POINT_INCHES: f64 = 5.0 / 25.4;
 
 static STENCILS: [StencilSpec; 1] = [StencilSpec::closed("span-fixtures", "Span Test Shapes", &tree::GENERAL, &MASTERS)];
@@ -97,7 +98,4 @@ pub fn install() -> Installed {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+mod tests;

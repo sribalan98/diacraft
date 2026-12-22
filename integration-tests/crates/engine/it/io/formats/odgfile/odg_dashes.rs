@@ -10,74 +10,44 @@ use diacraft_odg::package::Package;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
+
+const TABLE: &str = include_str!("odg_dashes.tsv");
 
 /// What the table of gives each pattern as ODF says it, for a round or projecting cap: `(pattern, dots1, length1, dots2, length2, distance)` with the lengths
 /// and the distance in percent of the weight. A mark of 0 is a dot, and `dots2` of 0 says no second kind of mark.
-const ROUND: [(u32, u32, u32, u32, u32, u32); 22] = [
-    (2, 1, 700, 0, 0, 500),
-    (3, 1, 0, 0, 0, 500),
-    (4, 1, 700, 1, 0, 500),
-    (5, 1, 700, 2, 0, 500),
-    (6, 2, 700, 1, 0, 500),
-    (7, 1, 1900, 1, 700, 500),
-    (8, 1, 1900, 2, 700, 500),
-    (9, 1, 300, 0, 0, 300),
-    (10, 1, 0, 0, 0, 300),
-    (11, 1, 300, 1, 0, 300),
-    (12, 1, 300, 2, 0, 300),
-    (13, 2, 300, 1, 0, 300),
-    (14, 1, 900, 1, 300, 300),
-    (15, 1, 900, 2, 300, 300),
-    (16, 1, 1500, 0, 0, 900),
-    (17, 1, 0, 0, 0, 900),
-    (18, 1, 1500, 1, 0, 900),
-    (19, 1, 1500, 2, 0, 900),
-    (20, 2, 1500, 1, 0, 900),
-    (21, 1, 3900, 1, 1500, 900),
-    (22, 1, 3900, 2, 1500, 900),
-    (23, 1, 100, 0, 0, 200),
-];
+static ROUND: std::sync::LazyLock<Vec<DashRow>> = std::sync::LazyLock::new(|| dash_rows("round", 22));
 
 /// The same under a flat cap: each mark a weight longer and each gap a weight shorter.
-const FLAT: [(u32, u32, u32, u32, u32, u32); 22] = [
-    (2, 1, 800, 0, 0, 400),
-    (3, 1, 100, 0, 0, 400),
-    (4, 1, 800, 1, 100, 400),
-    (5, 1, 800, 2, 100, 400),
-    (6, 2, 800, 1, 100, 400),
-    (7, 1, 2000, 1, 800, 400),
-    (8, 1, 2000, 2, 800, 400),
-    (9, 1, 400, 0, 0, 200),
-    (10, 1, 100, 0, 0, 200),
-    (11, 1, 400, 1, 100, 200),
-    (12, 1, 400, 2, 100, 200),
-    (13, 2, 400, 1, 100, 200),
-    (14, 1, 1000, 1, 400, 200),
-    (15, 1, 1000, 2, 400, 200),
-    (16, 1, 1600, 0, 0, 800),
-    (17, 1, 100, 0, 0, 800),
-    (18, 1, 1600, 1, 100, 800),
-    (19, 1, 1600, 2, 100, 800),
-    (20, 2, 1600, 1, 100, 800),
-    (21, 1, 4000, 1, 1600, 800),
-    (22, 1, 4000, 2, 1600, 800),
-    (23, 1, 200, 0, 0, 100),
-];
+static FLAT: std::sync::LazyLock<Vec<DashRow>> = std::sync::LazyLock::new(|| dash_rows("flat", 22));
+
 /// The masters of DiaCraft's own stencils whose line is dashed or dotted, as the drawings a person makes with them hold them: the UML realization, dependency and note link, an ERD
 /// relationship (whose pattern follows its `Identifying` data), BPMN's message flow and association and Chen's derived attribute. Each is dropped on a page and the drawing saved as `.odg`.
-const DASHED_MASTERS: [(&str, &str); 7] = [
-    ("uml-class", "uml-class.realization"),
-    ("uml-class", "uml-class.dependency"),
-    ("uml-class", "uml-class.note-link"),
-    ("crows-foot", "crows-foot.relationship"),
-    ("bpmn", "bpmn.message-flow"),
-    ("bpmn", "bpmn.association"),
-    ("chen", "chen.derived-attribute"),
-];
+static DASHED_MASTERS: std::sync::LazyLock<Vec<(&'static str, &'static str)>> =
+    std::sync::LazyLock::new(|| rows("dashed_masters", 7).iter().map(|row| (leak(row.get("stencil")), leak(row.get("master")))).collect());
 
-#[test]
+type DashRow = (u32, u32, u32, u32, u32, u32);
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+fn dash_rows(case: &str, count: usize) -> Vec<DashRow> {
+    rows(case, count)
+        .iter()
+        .map(|row| {
+            let number = |column: &str| u32::try_from(row.i64(column)).unwrap();
+            (number("pattern"), number("dots1"), number("length1"), number("dots2"), number("length2"), number("distance"))
+        })
+        .collect()
+}
 
 fn reopened(path: &str) -> Session {
     let mut s = Session::isolated();
@@ -108,12 +78,15 @@ fn lines(s: &mut Session) -> Vec<(u64, u64, String)> {
 }
 
 /// A rectangle for each pattern from 2 to 23, dropped in rows of eight and set to the pattern.
+#[expect(clippy::cast_precision_loss, reason = "the test's 22 patterns are a small count, exact in f64")]
 fn rectangles(s: &mut Session, cap: Option<&str>) -> Vec<u32> {
     let mut ids = Vec::new();
     for (k, n) in (2..=23u32).enumerate() {
         let (c, r) = ((k % 8) as f64, (k / 8) as f64);
-        let id =
-            run(s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 1.2 + 1.2 * c, "y": 1.0 + 1.0 * r}))["id"].as_u64().unwrap() as u32;
+        let id = u32::try_from(
+            run(s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 1.2 + 1.2 * c, "y": 1.0 + 1.0 * r}))["id"].as_u64().unwrap(),
+        )
+        .unwrap();
         let mut format = json!({"ids": [id], "pattern": n});
         if let Some(cap) = cap {
             format["line_cap"] = json!(cap);
@@ -318,9 +291,15 @@ fn a_diacraft_file_saved_as_odg_writes_the_dashes_too() {
     assert_eq!(back.iter().map(|l| l.1).collect::<Vec<_>>(), (2..=23u64).collect::<Vec<_>>());
 }
 
+#[test]
+#[expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    reason = "the stencil table's patterns are a small count, exact in f64 and below u32"
+)]
 fn the_dashed_and_dotted_lines_of_the_stencils_are_dashes_in_an_odg_and_come_back() {
     let mut s = blank_session();
-    for (k, (stencil, master)) in DASHED_MASTERS.iter().enumerate() {
+    for (k, &(stencil, master)) in DASHED_MASTERS.iter().enumerate() {
         run(&mut s, "stencil.open", json!({ "id": stencil }));
         run(&mut s, "shape.drop", json!({"master": master, "page": 1, "x": 2.0 + 1.5 * k as f64, "y": 2.0 + 0.8 * k as f64}));
     }
@@ -345,8 +324,8 @@ fn the_dashed_and_dotted_lines_of_the_stencils_are_dashes_in_an_odg_and_come_bac
 }
 
 /// Two rectangles on one page of a hand-made drawing that no program of ours wrote: `A` on the automatic style `gr1` (a solid line) and `B` on `gr1` too.
-fn plain_drawing() -> crate::odg_build::Drawing {
-    use crate::odg_build::{Drawing, rect};
+fn plain_drawing() -> crate::support::odg_build::Drawing {
+    use crate::support::odg_build::{Drawing, rect};
     Drawing::new().page(&format!("{}{}", rect("A", (2.0, 2.0, 4.0, 2.0), ""), rect("B", (8.0, 2.0, 4.0, 2.0), "")))
 }
 
@@ -439,8 +418,8 @@ fn a_drawing_with_the_same_dash_on_two_shapes_defines_it_once_and_a_second_save_
 
 /// A hand-made drawing whose common styles define a dash of another make (absolute lengths, as LibreOffice writes its own: 0.15 cm marks and gaps on a 0.05 cm line are the table's 3, 3) and
 /// one of DiaCraft's own, and whose shapes `A` (the other make's) and `B` (ours, pattern 4) draw with them.
-fn drawing_with_dashes() -> crate::odg_build::Drawing {
-    use crate::odg_build::{Drawing, rect_on};
+fn drawing_with_dashes() -> crate::support::odg_build::Drawing {
+    use crate::support::odg_build::{Drawing, rect_on};
     let common = concat!(
         r#"<draw:stroke-dash draw:name="Fine_20_Dots" draw:display-name="Fine Dots" draw:style="rect" draw:dots1="1" draw:dots1-length="0.15cm" draw:distance="0.15cm"/>"#,
         r#"<draw:stroke-dash draw:name="DiaCraft_20_dash_20_4" draw:display-name="DiaCraft dash 4" draw:style="rect" draw:dots1="1" draw:dots1-length="700%" draw:dots2="1" draw:dots2-length="0%" draw:distance="500%"/>"#
@@ -515,8 +494,8 @@ fn pattern_cells(s: &Session) -> Vec<(Option<f64>, Option<String>)> {
 }
 
 /// A hand-made drawing whose common style `Dashed` is solid and whose shape `A` follows it: the style sheet a program of another make wrote.
-fn drawing_with_a_style_sheet() -> crate::odg_build::Drawing {
-    use crate::odg_build::{Drawing, rect_on};
+fn drawing_with_a_style_sheet() -> crate::support::odg_build::Drawing {
+    use crate::support::odg_build::{Drawing, rect_on};
     let common = r##"<style:style style:name="Dashed" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#3465a4" draw:stroke="solid" svg:stroke-width="0.05cm" svg:stroke-color="#000000"/></style:style>"##;
     let mut drawing = Drawing::new().common(common);
     drawing.auto.push_str(r#"<style:style style:name="gr3" style:family="graphic" style:parent-style-name="Dashed"/>"#);
@@ -526,7 +505,7 @@ fn drawing_with_a_style_sheet() -> crate::odg_build::Drawing {
 #[test]
 fn a_style_sheet_whose_line_pattern_was_edited_is_a_dash_with_its_definition_in_a_drawing_saved_anew() {
     let dir = Dir::new();
-    let mut s = crate::odg_build::open_bytes_in(&dir, "a.odg", &drawing_with_a_style_sheet().bytes());
+    let mut s = crate::support::odg_build::open_bytes_in(&dir, "a.odg", &drawing_with_a_style_sheet().bytes());
     let doc = s.document().unwrap();
     let id =
         doc.styles.iter().find(|st| st.name.as_deref() == Some("Dashed")).map(|st| st.id).expect("the common style is a style sheet of the model");
@@ -572,19 +551,21 @@ fn a_pattern_the_table_has_no_row_for_is_carried_whole_and_the_pattern_a_formula
     assert_eq!(content.matches("draw:stroke=\"dash\"").count(), 1, "{content}");
     assert!(content.contains("draw:stroke-dash=\"DiaCraft_20_dash_20_5\""), "{content}");
     check_definitions(&styles, &ROUND, "", &[5]);
-    // Every number comes back as it was, and the formula beside the one that has one (a new shape's style cells were written as the constants they work out to, so
-    // a formula in a pattern cell was lost; the dash shows the value and DiaCraft's data carries the formula).
+    // Every number comes back as it was, and the formula beside the one that has one: a pattern cell's formula shows its value, and DiaCraft's data carries the formula.
     let back = pattern_cells(&reopened(&path));
     assert_eq!(back.iter().map(|c| c.0).collect::<Vec<_>>(), want);
     assert_eq!(back[3], (Some(5.0), Some("GUARD(5)".to_owned())), "the formula comes back with its value: {back:?}");
 }
 
 /// A page of lines for the black-box look: 22 connectors with the patterns 2 to 23 under a round cap (left) and under a flat one (right), at the weight `weight` points.
+#[expect(clippy::cast_precision_loss, reason = "the 22 patterns are a small count, exact in f64")]
 fn lines_page(weight: f64) -> Session {
     let mut s = blank_session();
+    let pages = rows("drawn_pages", 2);
     for (k, n) in (2..=23u32).enumerate() {
         let y = 0.7 + 0.33 * k as f64;
-        for (x0, cap) in [(0.6, "round"), (4.6, "flat")] {
+        for row in &pages {
+            let (x0, cap) = (row.f64("x0"), row.get("line_cap"));
             let id = run(&mut s, "connector.add", json!({"from": {"x": x0, "y": y}, "to": {"x": x0 + 3.6, "y": y}}))["id"].as_u64().unwrap();
             run(&mut s, "shape.format", json!({"ids": [id], "pattern": n, "weight": weight, "line_cap": cap}));
         }
@@ -630,6 +611,7 @@ fn a_page_of_connectors_is_written_as_dashes_in_both_forms_and_read_back() {
 /// set to an empty folder, then `soffice --headless --convert-to png` on each `.odg` and look at the pictures side by side.
 #[test]
 #[ignore = "a black-box check against LibreOffice, run by hand with ODG_DASHES_DIR set to an empty folder"]
+#[expect(clippy::cast_precision_loss, reason = "the test's five patterns are exact in f64")]
 fn lo_draws_the_dashes_diacraft_draws() {
     let folder = std::path::PathBuf::from(std::env::var("ODG_DASHES_DIR").expect("set ODG_DASHES_DIR to an empty folder"));
     std::fs::create_dir_all(&folder).unwrap();
@@ -688,11 +670,12 @@ fn own_formula(s: &Session, id: u32, cell: &str) -> Option<String> {
 #[test]
 fn a_formula_the_master_gives_a_new_shape_for_its_pattern_and_its_ends_is_kept_beside_their_values() {
     // An ERD relationship follows its Shape Data: the master holds `IF(Prop.Identifying,1,2)` for the pattern and a formula of `Prop.BeginCardinality` and
-    // `Prop.EndCardinality` for each end. The save of a new shape flattened them to the constants they work out to, so after the file was opened again the line no longer followed its
-    // data. The dash and the markers show the values. The line takes the formulas from its master again, which the file carries, and holds each cell as an inherited one with the value it shows.
+    // `Prop.EndCardinality` for each end. The dash and the markers show the values. The line takes the formulas from its master again, which the file carries, and holds each cell as an inherited one with the value it shows.
     let mut s = blank_session();
     run(&mut s, "stencil.open", json!({"id": "crows-foot"}));
-    let line = run(&mut s, "shape.drop", json!({"master": "crows-foot.relationship", "page": 1, "x": 3.0, "y": 3.0}))["id"].as_u64().unwrap() as u32;
+    let line =
+        u32::try_from(run(&mut s, "shape.drop", json!({"master": "crows-foot.relationship", "page": 1, "x": 3.0, "y": 3.0}))["id"].as_u64().unwrap())
+            .unwrap();
     run(&mut s, "shapedata.set", json!({"id": line, "row": "Identifying", "value": "0"}));
     let now = (resolved(&s, line, "LinePattern"), resolved(&s, line, "BeginArrow"), resolved(&s, line, "EndArrow"));
     assert_eq!(now, (2.0, 29.0, 25.0), "dashed, zero or many to exactly one");
@@ -731,11 +714,13 @@ fn a_formula_the_master_gives_a_new_shape_for_its_pattern_and_its_ends_is_kept_b
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's two masters are exact in f64")]
 fn a_pattern_formula_that_is_only_a_number_is_no_data_of_ours_and_an_own_one_is_kept_in_any_drawing() {
     // A formula that is a bare number says what a constant says: the masters of the UML and Chen stencils hold `2` and `3` for their dashed lines, and a copy of one of them must
     // not carry a formula for it. Any other formula a person gives a shape's pattern is carried, in a drawing that is no VSDX file too.
     let mut s = blank_session();
-    for (k, (stencil, master)) in [("uml-class", "uml-class.realization"), ("legacy-chen", "legacy.chen.derived-attribute")].iter().enumerate() {
+    for (k, row) in rows("line_masters", 2).iter().enumerate() {
+        let (stencil, master) = (row.get("stencil"), row.get("master"));
         // Chen's Derived Attribute switches its dots by a formula: the first batch's, a test-only legacy master, holds the bare number.
         if !stencil.starts_with("legacy") {
             run(&mut s, "stencil.open", json!({ "id": stencil }));
@@ -782,7 +767,8 @@ fn a_new_shape_that_takes_its_cap_from_the_theme_style_names_the_dash_for_that_c
 fn a_new_shape_that_takes_a_round_or_a_square_cap_from_the_theme_style_states_it_and_names_the_table_s_own_form() {
     // The cap the style gives is stated as it is (a file that states none is drawn butt by another program), and the dash is the form of that cap: the table's own for a round or a
     // projecting cap, which a flat one alone changes.
-    for (cap, word) in [(0, "round"), (2, "square")] {
+    for row in rows("cap_words", 2) {
+        let (cap, word) = (row.i64("cap"), row.get("word"));
         let dir = Dir::new();
         let path = dir.write("a.odg", &plain_drawing().bytes());
         let mut s = reopened(&path);
@@ -814,15 +800,15 @@ fn a_fraction_in_a_pattern_cell_reads_as_the_solid_line_and_the_foreground_fill_
     let page = page_id(&s);
     run(&mut s, "sheet.set_cells", json!({"page": page, "writes": [{"id": id, "cell": "LineColorTrans", "formula": "0.5"}]}));
     let look = |s: &mut Session| run(s, "shape.formatting", json!({"ids": [id], "page": page}))["shapes"][0].clone();
-    for (text, pattern, transparency) in
-        [("2.5", 1, 50.0), ("0.4", 1, 50.0), ("1.6", 1, 50.0), ("22.5", 1, 50.0), ("5", 5, 50.0), ("1", 1, 50.0), ("0", 0, 0.0)]
-    {
+    for row in rows("fractions", 7) {
+        let (text, pattern, transparency) = (row.get("text"), row.i64("pattern"), row.f64("transparency"));
         run(&mut s, "sheet.set_cells", json!({"page": page, "writes": [{"id": id, "cell": "LinePattern", "formula": text}]}));
         let shown = look(&mut s);
         assert_eq!(shown["pattern"], pattern, "LinePattern {text}: {shown}");
         assert_eq!(shown["line_transparency"], transparency, "LinePattern {text}: the transparency of a line that is drawn: {shown}");
     }
-    for (text, shown_as) in [("2.5", 1), ("0.4", 1), ("24.5", 1), ("6", 6), ("1", 1), ("0", 0)] {
+    for row in rows("fill_patterns", 6) {
+        let (text, shown_as) = (row.get("text"), row.i64("shown_as"));
         run(&mut s, "sheet.set_cells", json!({"page": page, "writes": [{"id": id, "cell": "FillPattern", "formula": text}]}));
         let shown = look(&mut s);
         assert_eq!(shown["fill_pattern"], shown_as, "FillPattern {text}: {shown}");
@@ -833,10 +819,12 @@ fn a_fraction_in_a_pattern_cell_reads_as_the_solid_line_and_the_foreground_fill_
 /// DiaCraft's own picture. Run by hand with `ODGDASH_FOLLOW_DIR` set to an empty folder, then `soffice --headless --convert-to png` on the `.odg` files.
 #[test]
 #[ignore = "a black-box check against LibreOffice, run by hand with ODGDASH_FOLLOW_DIR set to an empty folder"]
+#[expect(clippy::cast_precision_loss, reason = "the test's four patterns are exact in f64")]
 fn lo_draws_the_dash_of_a_shape_that_takes_its_cap_from_the_theme_style() {
     let folder = std::path::PathBuf::from(std::env::var("ODGDASH_FOLLOW_DIR").expect("set ODGDASH_FOLLOW_DIR to an empty folder"));
     std::fs::create_dir_all(&folder).unwrap();
-    for (name, weight) in [("thin", 1.0), ("middle", 3.0), ("heavy", 6.0)] {
+    for row in rows("black_box_weights", 3) {
+        let (name, weight) = (row.get("name"), row.f64("weight"));
         let path = folder.join(format!("theme_cap_{name}.odg")).to_str().unwrap().to_owned();
         std::fs::write(&path, plain_drawing().bytes()).unwrap();
         let mut s = reopened(&path);

@@ -7,9 +7,9 @@ use diacraft_engine::draw::shape_corners;
 use diacraft_engine::{EngineError, Session};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of};
-use crate::protect::{lock, set};
-use crate::{blank_session, check_session, run};
+use crate::draw::protect::protect::{lock, set};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::{blank_session, check_session, run, snapshot};
 
 type P = (f64, f64);
 
@@ -283,4 +283,44 @@ fn a_plain_group_takes_no_drop_and_a_plain_shape_is_no_drop() {
     put(&mut s, sq, "IsDropSource", 1.0);
     run(&mut s, "shape.move", json!({"ids": [sq], "dx": 0.5, "dy": 0.0, "into_group": g}));
     assert!(top(doc(&s)).contains(&sq), "the group does not accept drops");
+}
+
+/// A shape on a locked layer is not edited; `shape.add_to_group` is refused for a `group` on one, `cmd/shape/locked.rs`. Catches `into_group` naming a group on a locked layer:
+/// the registry reads `id`, `ids` and `group`, not `into_group`, and the group's own check reads only its members' layers, so the square joins the locked group (its members and box change).
+#[test]
+fn a_shape_moved_over_a_group_on_a_locked_layer_does_not_join_it() {
+    let (mut s, g, sq) = drawing();
+    run(&mut s, "layer.add", json!({"name": "Frozen"}));
+    run(&mut s, "layer.assign", json!({"ids": [g], "layers": ["Frozen"]}));
+    run(&mut s, "layer.set", json!({"layer": "Frozen", "lock": true}));
+    assert!(s.execute("shape.add_to_group", &json!({"group": g, "ids": [sq]})).is_err(), "Add to Group refuses the locked group");
+    let _ = s.execute("shape.move", &json!({"ids": [sq], "dx": -3.0, "dy": 3.0, "into_group": g}));
+    assert_eq!(members(doc(&s), g).len(), 2, "the group on the locked layer keeps its members");
+    assert!(top(doc(&s)).contains(&sq), "the square stays on the page");
+}
+
+/// A shape dropped with `into_group` naming a group on a locked layer is refused, and nothing changes.
+#[test]
+fn a_shape_dropped_over_a_group_on_a_locked_layer_does_not_join_it() {
+    let (mut s, g, _) = drawing();
+    run(&mut s, "layer.add", json!({"name": "Frozen"}));
+    run(&mut s, "layer.assign", json!({"ids": [g], "layers": ["Frozen"]}));
+    run(&mut s, "layer.set", json!({"layer": "Frozen", "lock": true}));
+    let before = snapshot(&s);
+    let r = s.execute("shape.drop", &json!({"master": "rectangle", "page": 1, "x": 3.0, "y": 8.0, "into_group": g}));
+    assert!(r.is_err(), "the group is on a locked layer: {r:?}");
+    assert_eq!(snapshot(&s).document, before.document, "nothing changed");
+}
+
+/// A copy made with `into_group` naming a group on a locked layer is refused, and nothing changes.
+#[test]
+fn a_copy_duplicated_over_a_group_on_a_locked_layer_does_not_join_it() {
+    let (mut s, g, sq) = drawing();
+    run(&mut s, "layer.add", json!({"name": "Frozen"}));
+    run(&mut s, "layer.assign", json!({"ids": [g], "layers": ["Frozen"]}));
+    run(&mut s, "layer.set", json!({"layer": "Frozen", "lock": true}));
+    let before = snapshot(&s);
+    let r = s.execute("shape.duplicate", &json!({"ids": [sq], "dx": -3.0, "dy": 3.0, "into_group": g}));
+    assert!(r.is_err(), "the group is on a locked layer: {r:?}");
+    assert_eq!(snapshot(&s).document, before.document, "nothing changed");
 }

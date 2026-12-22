@@ -7,7 +7,7 @@ use diacraft_sheetxml::PatchError;
 use diacraft_sheetxml::build::{cell_attrs, cell_el, row_attrs, section_attrs, sheet_is_empty, sheet_only_el, with_prefix};
 use diacraft_sheetxml::patch::{patch_sheet_children, patch_sheet_only};
 
-use super::{BIG, Main, parse, read_with};
+use crate::{BIG, Main, parse, read_with};
 
 const RICH: &str = concat!(
     r#"<PageSheet LineStyle="3" TextStyle="007" UniqueID="{X}">"#,
@@ -20,6 +20,9 @@ const RICH: &str = concat!(
     r#"<Trigger N="t"/><x:foreign xmlns:x="urn:z"/>"#,
     r#"</PageSheet>"#
 );
+
+/// A sheet whose style link and row number the file wrote as text no number gives back: `raw` keeps them, beside the numbers they read as.
+const ODD_NUMBERS: &str = r#"<PageSheet LineStyle="03"><Section N="Connection"><Row IX="01"><Cell N="X" V="1"/></Row></Section></PageSheet>"#;
 
 const LAID_OUT: &str = "<PageSheet>\n  <Cell N=\"A\" V=\"1.50\" Odd=\"1\"/>\n  <Cell N=\"B\" V=\"2\"/>\n  <Section N=\"User\">\n    <Row N=\"r\">\n      <Cell N=\"Value\" V=\"x\"/>\n    </Row>\n  </Section>\n</PageSheet>";
 
@@ -88,6 +91,27 @@ fn a_prefix_is_put_before_the_elements_that_have_none_and_an_empty_prefix_change
     assert_eq!(el, before);
     with_prefix(&mut el, "e");
     assert_eq!(text_of(&el), r#"<e:Section N="User"><e:Row N="a"><e:Cell N="V"><q:keep/><e:deep><e:Cell/></e:deep></e:Cell></e:Row></e:Section>"#);
+}
+
+/// An edit that numbers the row again and links another style, as a command does: it writes the typed fields and leaves `raw` as the file gave it.
+fn renumber_and_relink(sheet: &mut Sheet) {
+    sheet.links.line = Some(7);
+    let section = std::sync::Arc::make_mut(&mut sheet.sections[0]);
+    std::sync::Arc::make_mut(&mut section.rows[0]).ix = Some(5);
+}
+
+#[test]
+fn a_typed_number_an_edit_changed_is_written_as_the_edit_left_it_and_not_as_the_text_the_file_gave() {
+    let mut sheet = read_sheet(ODD_NUMBERS);
+    assert_eq!((sheet.links.line, sheet.sections[0].rows[0].ix), (Some(3), Some(1)));
+    // Unedited, the file's text comes back.
+    let written = sheet_only_el("PageSheet", &sheet);
+    assert_eq!(written.attr("LineStyle"), Some("03"));
+    renumber_and_relink(&mut sheet);
+    // Edited, the text the file gave is stale: a writer that gives it back saves another number than the model holds.
+    let back = read_sheet(&text_of(&sheet_only_el("PageSheet", &sheet)));
+    assert_eq!(back.links.line, Some(7), "the style link the edit made is lost: the file's LineStyle=\"03\" was written");
+    assert_eq!(back.sections[0].rows[0].ix, Some(5), "the row number the edit made is lost: the file's IX=\"01\" was written");
 }
 
 // ------------------------------------------------------------------------------------------------------------------ the patcher
@@ -331,4 +355,12 @@ fn an_error_found_before_the_first_edit_leaves_the_tree_as_it_was_and_never_empt
     let e = patch_sheet_only::<Main, PatchError>(&mut page, &sc, "PageSheet", &[], &one, &two).unwrap_err();
     assert!(matches!(e, PatchError::Mismatch(_)), "{e:?}");
     assert_eq!(text_of(&page), before);
+}
+
+#[test]
+fn a_save_into_the_file_writes_the_row_number_an_edit_changed_and_not_the_text_the_file_gave() {
+    // The same edit through the patcher: a save into the file compares the two models' attributes, where `raw` gives `IX="01"` on both sides.
+    let out = patched(ODD_NUMBERS, renumber_and_relink).unwrap();
+    let back = read_sheet(&out);
+    assert_eq!(back.sections[0].rows[0].ix, Some(5), "the row number the edit made is lost in {out}");
 }

@@ -3,8 +3,8 @@
 
 use serde_json::json;
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
 use crate::support::opened::{Opened, assert_near};
 
 /// The sides of a node, in the order a loop's begin takes them.

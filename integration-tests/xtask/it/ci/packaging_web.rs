@@ -685,7 +685,7 @@ fn the_smoke_test_fails_in_words_for_a_zip_whose_stencil_files_are_not_the_index
 /// The words the smoke test says the app tells a person for a stencil file answered 404 are the engine's for that answer (`stencil::store`, `Why::Server`), which the window shows.
 #[test]
 fn the_smoke_tests_words_for_a_missing_stencil_file_are_the_engines() {
-    let engine = std::fs::read_to_string(xtask::root().join("crates/engine/src/stencil/store.rs")).unwrap();
+    let engine = crate::module_text("crates/engine/src/stencil/store");
     assert!(
         engine.contains("Why::Server(status) => return write!(f, \"{} could not be loaded: the server answered {status}.\", self.title)"),
         "the engine's words changed"
@@ -693,7 +693,7 @@ fn the_smoke_tests_words_for_a_missing_stencil_file_are_the_engines() {
     let script = std::fs::read_to_string(xtask::root().join("packaging/web-smoke.sh")).unwrap();
     assert!(script.contains("$(stencil_title \"$gone_name\") could not be loaded: the server answered 404."), "the script's words");
     // The page fetches the files from `stencils/` beside it: the folder the zip holds and the script asks.
-    let page = std::fs::read_to_string(xtask::root().join("apps/diacraft-web/src/stencils.rs")).unwrap();
+    let page = crate::module_text("apps/diacraft-web/src/stencils");
     assert!(page.contains("pub const STENCIL_DIR: &str = \"stencils/\";"), "the page's folder");
     assert!(script.contains("/tools/diacraft/stencils/$asked_name"), "the script's folder");
 }

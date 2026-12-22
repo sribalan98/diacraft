@@ -1,3 +1,4 @@
+use egui::pos2;
 
 use super::*;
 
@@ -80,6 +81,7 @@ fn an_image_too_large_for_a_texture_gives_up_its_margin_and_then_its_edge() {
 #[test]
 fn no_image_is_planned_past_the_back_ends_texture_limit() {
     for max_side in [2048.0_f32, 1024.0, 512.0] {
+        for (width, height, ppp) in [(2200.0, 800.0, 1.0), (1000.0, 1000.0, 1.5), (3000.0, 3000.0, 1.0), (800.0, 600.0, 2.0), (1700.0, 700.0, 1.0)] {
             let w = Want { area: Rect::from_min_size(pos2(0.0, 0.0), vec2(width, height)), ppp, max_side, ..want() };
             if let Some(p) = plan(&w) {
                 assert!(
@@ -110,6 +112,7 @@ fn hostile_numbers_make_no_plan() {
     assert!(plan(&Want { page_rect: Rect::from_min_size(pos2(f32::NAN, 0.0), vec2(1.0, 1.0)), ..want() }).is_none());
     assert!(plan(&Want { area: Rect::from_min_size(pos2(0.0, 0.0), vec2(0.5, 0.5)), ..want() }).is_none());
 }
+
 #[test]
 fn a_picture_asked_for_again_has_twice_the_time_for_each_asking_and_the_web_thread_has_neither() {
     let at_rest = limits_for(false, false, 0);

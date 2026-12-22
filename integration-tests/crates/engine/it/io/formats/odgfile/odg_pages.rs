@@ -4,8 +4,8 @@
 use diacraft_doc::Document;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, content_of, names_of, open_drawing, read_back, rect};
-use crate::odg_file::{assert_saves_again_as_no_edit, refused, save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, refused, save};
+use crate::support::odg_build::{Dir, Drawing, content_of, names_of, open_drawing, read_back, rect};
 use crate::{check_session, run};
 
 /// A drawing of two pages: `A` and `B` on the first, `C` on the second.
@@ -68,7 +68,7 @@ fn a_page_taken_away_and_a_page_moved_are_saved_and_the_next_edit_of_the_pages_t
     // by its place would read the entry of the page that stands there in the file (whose shapes have the `ID` the new shape has) and leave the new shape as it is.
     let moved = s.document().unwrap().pages.get(0).unwrap().id;
     let dropped = run(&mut s, "shape.drop", json!({ "master": "ellipse", "page": moved, "x": 6.0, "y": 2.0 }));
-    // With a thing the save has no attribute for, which the flattening of a new shape carries in DiaCraft's own data (it does it of a shape it takes for the file's no more): the
+    // With a thing the save has no attribute for, which the flattening of a new shape carries in DiaCraft's own data (not of a shape it takes for the file's own): the
     // file read again holds the rounding only if the new shape was flattened as a new shape is.
     run(&mut s, "shape.format", json!({ "ids": [dropped["id"].clone()], "page": moved, "rounding": 0.3 }));
     let saved = save(&mut s);
@@ -161,7 +161,7 @@ fn named_pages(names: &[Option<&str>]) -> Drawing {
 #[test]
 fn a_page_added_without_a_name_is_called_page_n_for_the_first_n_no_page_has_and_saves() {
     // A file read from an `.odg` numbers its pages from 0, so `Page-{ID}` would name the second page `Page-1` beside a first page that has the name: the name is the
-    // next one that is free. A drawing whose pages are called otherwise, and one made new, name the page as they did.
+    // next one that is free. A drawing whose pages are called otherwise, and one made new, name the page the same way.
     for (names, wanted) in [
         (vec![Some("Page-1")], "Page-2"),
         (vec![None, None], "Page-3"),

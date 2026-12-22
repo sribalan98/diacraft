@@ -44,6 +44,8 @@ fn a_property_a_read_gives_back_is_what_was_written() {
 /// The generator is found by the prefix the root binds to the meta namespace, and by it alone.
 #[test]
 fn a_generator_is_told_by_the_prefix_the_root_binds() {
+    let element =
+        |name: &str| RawNode::Element(diacraft_doc::RawElement { name: Arc::from(name), attrs: diacraft_doc::RawAttrs::new(), children: Vec::new() });
     let generator = element("m:generator");
     assert!(is_generator(&generator, &["m"]));
     assert!(!is_generator(&generator, &["meta"]), "another prefix");

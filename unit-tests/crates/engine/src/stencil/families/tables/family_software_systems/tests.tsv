@@ -1,0 +1,45 @@
+case	kind	stem	stencil	count
+kinds	home	home		
+kinds	text/html; charset=utf-8	html		
+kinds	website	website		
+kinds	search	search		
+kinds	image map	image-map		
+kinds	text/css	style-sheet		
+kinds	application/javascript	script-client-side		
+kinds	.php	script-server-side		
+kinds	application/soap+xml	web-services		
+kinds	application/xml	xml		
+kinds	application/rss+xml	rss		
+kinds	image/png	graphic-bitmap		
+kinds	image/svg+xml	graphic-vector		
+kinds	audio/mpeg	audio		
+kinds	video/mp4	video		
+kinds	multimedia	multimedia		
+kinds	.jar	applet		
+kinds	plug-in	plug-in		
+kinds	.exe	program		
+kinds	https://example.org/files/set.zip	archive		
+kinds	text/plain	text		
+kinds	.odt	document		
+kinds	text/csv	spreadsheet		
+kinds	.odp	presentation		
+kinds	project	project		
+kinds	.vsdx	diagram		
+kinds	application/pdf	publication		
+kinds	database	database		
+kinds	file:///share/notes	file		
+kinds	application/octet-stream	generic		
+kinds	ftp://example.org/pub	ftp		
+kinds	mailto:someone@example.org	mailto		
+kinds	news:comp.lang	newsgroup		
+kinds	telnet://host	telnet		
+kinds	Gold circle	gold-circle		
+kinds	purple-diamond	purple-diamond		
+kinds	BLUE TRIANGLE	blue-triangle		
+kinds	green square	green-square		
+sizes			com-ole	16
+sizes			conceptual-web-site	19
+sizes			enterprise-application	19
+sizes			language-level	12
+sizes			memory-objects	14
+sizes			web-site-map	79

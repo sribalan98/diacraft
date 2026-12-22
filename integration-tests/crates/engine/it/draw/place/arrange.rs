@@ -12,11 +12,9 @@ use diacraft_render::{Rendered, Renderer, View};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of, num, route};
-use crate::edit_foreign::{Dir, opened};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num, route};
+use crate::draw::shapes::edit_foreign::{Dir, opened};
 use crate::{Snapshot, bad_params_msg, blank_session, check_session, run, snapshot};
-
-type P = (f64, f64);
 
 /// How near two numbers of a page, in inches, are the same: a cell holds nine places.
 const TOL: f64 = 1.0e-8;
@@ -28,6 +26,10 @@ const LINE: &str = r##"<Cell N="LinePattern" V="1"/><Cell N="LineColor" V="#0000
 
 /// A box turned 30 degrees, as a file holds an angle: radians to thirteen places, `U` `DEG` and the formula `30 deg`.
 const THIRTY: &str = r#"<Cell N="Angle" V="0.5235987755983" U="DEG" F="30 deg"/>"#;
+
+const PX_PER_INCH: f64 = 100.0;
+
+type P = (f64, f64);
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < TOL
@@ -322,7 +324,7 @@ fn glued_to(d: &Document, c: u32) -> Vec<(String, u32)> {
 
 #[test]
 fn an_angle_is_reached_exactly_by_a_connector_glued_at_its_begin_and_a_repeat_changes_nothing() {
-    // The review's case: the begin glued at (2, 2.5), the end free at (6, 5). The free end turns about the glued end, whatever the angle and
+    // The begin glued at (2, 2.5), the end free at (6, 5). The free end turns about the glued end, whatever the angle and
     // however long the line: the angle was 61 degrees and then 75.5 when the end swung about the pin.
     for (end, length) in [((6.0, 5.0), 4.717), ((60.0, 45.0), 71.904)] {
         let mut s = blank_session();
@@ -662,17 +664,16 @@ fn a_flipped_connector_mirrors_its_free_ends() {
     assert!(near(num(d, c, "BeginY"), 5.0) && near(num(d, c, "EndY"), 3.0));
 }
 
-const PX_PER_INCH: f64 = 100.0;
-
 fn render(s: &Session) -> Rendered {
     let d = s.document().unwrap();
     Renderer::new().render(d, 1, &View::fit_page(d, 1, PX_PER_INCH).unwrap())
 }
 
 /// The ink of each pixel column of a rectangle of the page (left, bottom to right, top, inches): how many dark pixels the column holds.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "pixel coordinates clamp to the frame's width and height")]
 fn ink_columns(r: &Rendered, left: f64, bottom: f64, right: f64, top: f64) -> Vec<usize> {
     let (width, height) = (r.width as usize, r.height as usize);
-    let page_height = height as f64 / PX_PER_INCH;
+    let page_height = f64::from(r.height) / PX_PER_INCH;
     let (c0, c1) = ((left * PX_PER_INCH) as usize, ((right * PX_PER_INCH) as usize).min(width));
     let (r0, r1) = (((page_height - top) * PX_PER_INCH) as usize, (((page_height - bottom) * PX_PER_INCH) as usize).min(height));
     (c0..c1)
@@ -687,7 +688,6 @@ fn ink_columns(r: &Rendered, left: f64, bottom: f64, right: f64, top: f64) -> Ve
         })
         .collect()
 }
-
 #[test]
 fn the_text_of_a_flipped_shape_is_where_it_was_and_not_mirrored() {
     let mut s = blank_session();
@@ -717,11 +717,12 @@ fn the_text_of_a_flipped_shape_is_where_it_was_and_not_mirrored() {
 }
 
 /// How many pixel columns and rows of a rectangle of the page (inches) hold ink.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "pixel coordinates clamp to the frame's width and height")]
 fn ink_extent(r: &Rendered, left: f64, bottom: f64, right: f64, top: f64) -> (usize, usize) {
     let columns = ink_columns(r, left, bottom, right, top).iter().filter(|n| **n > 0).count();
     // The rows are the columns of the page seen from the side: count them straight.
     let (width, height) = (r.width as usize, r.height as usize);
-    let page_height = height as f64 / PX_PER_INCH;
+    let page_height = f64::from(r.height) / PX_PER_INCH;
     let (c0, c1) = ((left * PX_PER_INCH) as usize, ((right * PX_PER_INCH) as usize).min(width));
     let (r0, r1) = (((page_height - top) * PX_PER_INCH) as usize, (((page_height - bottom) * PX_PER_INCH) as usize).min(height));
     let rows = (r0..r1)
@@ -824,12 +825,11 @@ fn a_member_of_a_turned_group_is_still_not_resized_turned_or_flipped() {
 fn five() -> Session {
     let mut s = blank_session();
     for (i, master) in ["legacy.rectangle", "legacy.circle", "legacy.hexagon", "legacy.triangle", "legacy.ellipse"].into_iter().enumerate() {
-        drop_shape(&mut s, master, 1.5 + 2.0 * i as f64, 2.0);
+        drop_shape(&mut s, master, 1.5 + 2.0 * f64::from(u32::try_from(i).unwrap()), 2.0);
     }
     assert_eq!(order(doc(&s)), [1, 2, 3, 4, 5]);
     s
 }
-
 fn put(s: &mut Session, ids: &[u32], to: &str) -> Json {
     run(s, "shape.order", json!({"ids": ids, "to": to}))
 }
@@ -906,15 +906,15 @@ fn an_order_is_one_undo_step_and_a_save_keeps_it() {
 }
 
 /// Shapes 1, 2 and 3 with these `DisplayLevel`s, in that order.
+#[expect(clippy::cast_precision_loss, reason = "the three shapes of a band are exact in f64")]
 fn banded(levels: [&str; 3]) -> (Session, Dir) {
     let shapes: String = levels
         .iter()
         .enumerate()
-        .map(|(i, level)| file_box(1 + i as u32, 2.0 + i as f64, 3.0, &format!(r#"<Cell N="DisplayLevel" V="{level}"/>"#)))
+        .map(|(i, level)| file_box(u32::try_from(i).unwrap() + 1, 2.0 + i as f64, 3.0, &format!(r#"<Cell N="DisplayLevel" V="{level}"/>"#)))
         .collect();
     open_page(&shapes, "")
 }
-
 #[test]
 fn a_shape_is_moved_within_its_band_and_never_past_a_higher_one() {
     // Bands 0, 0 and 25000; Bring to Front on the first puts it just before the third.
@@ -1253,7 +1253,7 @@ fn the_label_of_a_turned_connector_stays_upright() {
 
 #[test]
 fn what_each_arrange_command_costs_on_a_page_of_500_shapes_and_300_connectors() {
-    use crate::edit_cost::{COLUMNS, CONNECTORS, big_page};
+    use crate::draw::shapes::edit_cost::{COLUMNS, CONNECTORS, big_page};
     let mut s = big_page();
     assert_eq!(doc(&s).page(1).unwrap().shapes.len(), 500 + CONNECTORS);
     // The fifth shape of the sixth row has a connector on each side.

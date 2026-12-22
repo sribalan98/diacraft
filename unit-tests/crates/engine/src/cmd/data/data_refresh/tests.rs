@@ -69,6 +69,9 @@ fn a_short_list_of_conflicts_leaves_nothing_out() {
 fn the_conflicts_of_a_page_are_listed_without_a_read_of_the_page_for_each() {
     const SHAPES: u32 = 500;
     let mut session = drawing(SHAPES, 2, (1..=SHAPES).map(repeated).collect());
+    let before = crate::tally::draw::shapes_read();
+    let answer = ask(&mut session, "data.conflicts", &json!({}));
+    let read = crate::tally::draw::shapes_read() - before;
     assert_eq!(answer["conflicts"].as_array().unwrap().len(), 500);
     assert!(read <= 1_000, "{read} shapes were read to find 500");
 }

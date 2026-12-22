@@ -1,3 +1,16 @@
+//! The scenario files the memory-price tests read.
+
+use super::*;
+
+pub(super) fn scenario_unknown_million() -> Vec<u8> {
+    VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shape(1, &"<z/>".repeat(1_000_000)))).build()
+}
+
+pub(super) fn scenario_unknown_one_part_of_six_million() -> Vec<u8> {
+    VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shape(1, &"<z/>".repeat(5_990_000)))).build()
+}
+
+pub(super) fn scenario_unknown_four_parts() -> Vec<u8> {
     let part = format!("<PageContents xmlns=\"{NS_2012}\"><Shapes>{}</Shapes></PageContents>", shape(1, &"<z/>".repeat(4_990_000)));
     let mut b = VsdxBuilder::new();
     for k in 1..=4u32 {
@@ -5,54 +18,86 @@
     }
     b.build()
 }
+
+pub(super) fn scenario_empty_cells_million() -> Vec<u8> {
     let cells: String = (0..1_000).map(|i| format!("<Cell N=\"C{i}\"/>")).collect();
     let shapes: String = (0..1_000).map(|i| shape(i, &cells)).collect();
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shapes)).build()
 }
+
+pub(super) fn scenario_empty_cells_four_parts() -> Vec<u8> {
     let cells: String = (0..2_490).map(|i| format!("<Cell N=\"C{i}\"/>")).collect();
     let shapes: String = (0..1_000).map(|i| shape(i, &cells)).collect();
     pages_of(&shapes, 4)
 }
+
+pub(super) fn scenario_empty_rows_million() -> Vec<u8> {
     let rows: String = (0..1_000).map(|i| format!("<Row N=\"r{i}\"/>")).collect();
     let section = format!("<Section N=\"User\">{rows}</Section>");
     let shapes: String = (0..1_000).map(|i| shape(i, &section)).collect();
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shapes)).build()
 }
+
+pub(super) fn scenario_valued_cells() -> Vec<u8> {
     let cells: String = (0..1_000).map(|i| format!("<Cell N=\"C{i}\" V=\"{i}\" U=\"IN\" F=\"Width*{i}\"/>")).collect();
     let shapes: String = (0..700).map(|i| shape(i, &cells)).collect();
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shapes)).build()
 }
+
+pub(super) fn scenario_kept_attributes() -> Vec<u8> {
     let cells: String = (0..1_000)
         .map(|i| format!("<Cell N=\"C{i}\" V=\"{i}\" a=\"aaaa\" b=\"bbbbbbbb\" c=\"cccccccccccc\" d=\"d\" e=\"eeeeeeeeeeeeeeeeeeee\"/>"))
         .collect();
     let shapes: String = (0..400).map(|i| shape(i, &cells)).collect();
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shapes)).build()
 }
+
+pub(super) fn scenario_empty_shapes_million() -> Vec<u8> {
     let shapes: String = (0..1_000_000u32).map(|i| format!("<Shape ID=\"{i}\"/>")).collect();
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shapes)).build()
 }
+
+pub(super) fn scenario_sections() -> Vec<u8> {
     let inner: String = (0..8_192).map(|i| format!("<Section N=\"S{i}\"/>")).collect();
     let shapes: String = (0..100).map(|i| format!("<Shape ID=\"{i}\">{inner}</Shape>")).collect();
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shapes)).build()
 }
+
+pub(super) fn scenario_text() -> Vec<u8> {
     let text: String = (0..2_000).map(|i| format!("<cp IX=\"{i}\"/>some words here <fld IX=\"{i}\">F{i}</fld><pp IX=\"{i}\"/>")).collect();
     let shapes: String = (0..200).map(|i| shape(i, &format!("<Text>{text}</Text>"))).collect();
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shapes)).build()
 }
+
+pub(super) fn scenario_connects() -> Vec<u8> {
     let connects: String = (0..500_000)
         .map(|i| format!("<Connect FromSheet=\"{i}\" FromCell=\"BeginX\" FromPart=\"9\" ToSheet=\"1\" ToCell=\"PinX\" ToPart=\"3\"/>"))
         .collect();
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shape(1, "")).connects(&connects)).build()
 }
+
+pub(super) fn scenario_pages_sharing_one_part() -> Vec<u8> {
+    crate::read::reader::timing::pages_sharing_one_part(1_000, 1_500)
+}
+
+pub(super) fn scenario_masters() -> Vec<u8> {
+    VsdxBuilder::new().without_masters_part().with(masters_pkg(30_000)).build()
+}
+
+pub(super) fn scenario_master_instances() -> Vec<u8> {
     let master = MasterSpec::new(1, "M").shapes(&typical_shape(1));
     let members: String = (0..20_000).map(|i| shape_with(i + 100, " Master=\"1\"", "")).collect();
     VsdxBuilder::new().master(master).page(PageSpec::new(1, "P").shapes(&members)).build()
 }
+
+pub(super) fn scenario_long_formulas() -> Vec<u8> {
     let cells: String =
         (0..1_000).map(|i| format!("<Cell N=\"C{i}\" V=\"1\" F=\"(Width+Height)*(PinX-PinY)+(Width+Height)*(PinX-PinY)+{i}\"/>")).collect();
     let shapes: String = (0..800).map(|i| shape(i, &cells)).collect();
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shapes)).build()
 }
+
+pub(super) fn scenario_pictures() -> Vec<u8> {
     // Three pictures of 90 MiB each, shown by a shape each: the bytes are what a photograph is, noise.
     let mut seed = 0x9E37_79B9_7F4A_7C15u64;
     let mut noise = |n: usize| -> Vec<u8> {
@@ -65,6 +110,7 @@
             })
             .collect()
     };
+    let one = |k: u32| format!("<Shape ID=\"{k}\" Type=\"Foreign\"><ForeignData ForeignType=\"Bitmap\"><Rel r:id=\"rId{k}\"/></ForeignData></Shape>");
     let shapes: String = (1..=3u32).map(one).collect();
     let mut page = PageSpec::new(1, "P").shapes(&shapes);
     let mut pkg = Pkg::new();
@@ -78,6 +124,8 @@
     }
     VsdxBuilder::new().page(page).with(pkg).build()
 }
+
+pub(super) fn scenario_long_values(name: &str) -> Vec<u8> {
     // Cells of nearly 1 MiB each (an attribute may be a MiB), 150 to a page of 150 MiB: the pages are the package, and each value is held by the tree
     // and by the model while its part is read.
     let pages: u32 = if name == "long_values_600" { 4 } else { 6 };
@@ -89,6 +137,8 @@
     }
     b.pkg().stored().build()
 }
+
+pub(super) fn scenario_formula_strings(name: &str) -> Vec<u8> {
     // Cells whose formula is one string literal of a million characters: the text is in the part, in the tree, in the formula, and in the one node of its tree
     // (the strings of a tree are copies of the text), 120 to a page of 120 MB.
     let pages: u32 = if name == "formula_strings_3" { 3 } else { 8 };
@@ -100,8 +150,12 @@
     }
     b.build()
 }
+
+pub(super) fn scenario_document_passthrough() -> Vec<u8> {
     VsdxBuilder::new().document_extra(&"<z/>".repeat(3_000_000)).page(PageSpec::new(1, "P").shapes(&"<Shape ID=\"1\"/>".repeat(10))).build()
 }
+
+pub(super) fn scenario_cell_extra() -> Vec<u8> {
     let cells: String = (0..1_000)
         .map(|i| {
             if i % 2 == 0 {
@@ -114,13 +168,19 @@
     let shapes: String = (0..400).map(|i| shape(i, &cells)).collect();
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shapes)).build()
 }
+
+pub(super) fn scenario_deep_groups() -> Vec<u8> {
     let inner = shape(9999, &"<Cell N=\"X\" V=\"1\"/>".repeat(8));
     let members: String = (0..2_000).map(|i| nested_shapes(60, &shape(i, "")) + &inner).collect();
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&members)).build()
 }
+
+pub(super) fn scenario_styles_65k() -> Vec<u8> {
     let styles: String = (1..=65_535u32).map(|i| format!("<StyleSheet ID=\"{i}\" Name=\"S{i}\" NameU=\"S{i}\" LineStyle=\"0\" FillStyle=\"0\" TextStyle=\"0\"><Cell N=\"LineWeight\" V=\"0.01\"/></StyleSheet>")).collect();
     VsdxBuilder::new().more_styles(&styles).build()
 }
+
+pub(super) fn scenario_foreign_many() -> Vec<u8> {
     let one = |k: u32| {
         format!(
             "<Shape ID=\"{k}\" Type=\"Foreign\"><ForeignData ForeignType=\"Bitmap\" CompressionType=\"PNG\"><Rel r:id=\"rId{k}\"/></ForeignData></Shape>"
@@ -129,6 +189,9 @@
     let shapes: String = (1..=200_000u32).map(one).collect();
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shapes)).build()
 }
+
+// The parts of a diagram's shape, each alone in 80,000 shapes (four pages of 20,000), to see which price is high.
+pub(super) fn scenario_typ(name: &str) -> Vec<u8> {
     let direct = |formulas: bool| {
         [
             cell_u("PinX", "1.5", "IN"),
@@ -171,6 +234,9 @@
     let shapes: String = (0..20_000u32).map(inner).collect();
     pages_of(&shapes, 4)
 }
+
+// 200,000 cells in 200 shapes, with the formula `f` (or none): what a node of a tree costs is the difference between a file with and a file without.
+pub(super) fn scenario_fn(name: &str) -> Vec<u8> {
     let f = match name {
         "fn_none" => String::new(),
         "fn_refs" => " F=\"Sheet.1!Width+Sheet.2!Height+Sheet.3!PinX+Prop.A.B.Value\"".to_owned(),
@@ -182,6 +248,32 @@
     let shapes: String = (0..200).map(|i| shape(i, &cells)).collect();
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shapes)).build()
 }
+
+pub(super) fn scenario_typical_20k() -> Vec<u8> {
+    typical_pages(5_000, 4)
+}
+
+pub(super) fn scenario_typical_60k() -> Vec<u8> {
+    typical_pages(20_000, 3)
+}
+
+pub(super) fn scenario_typical_80k() -> Vec<u8> {
+    typical_pages(20_000, 4)
+}
+
+pub(super) fn scenario_typical_100k() -> Vec<u8> {
+    typical_pages(20_000, 5)
+}
+
+pub(super) fn scenario_typical_120k() -> Vec<u8> {
+    typical_pages(20_000, 6)
+}
+
+pub(super) fn scenario_typical_140k() -> Vec<u8> {
+    typical_pages(20_000, 7)
+}
+
+pub(super) fn scenario_gigabyte(name: &str) -> Vec<u8> {
     // 16 page parts of some 63 MiB: a gigabyte of XML in all, a little under the package cap of 1 GiB. Each part is `shapes` shapes with two cells: 400,000 are 3.6
     // million items, which the pool left by a gigabyte of package (1.45 GB) cannot hold at the dearest a tree can be (1.3 GB and the room for the text): the first part is
     // refused before it is parsed (`gigabyte_dear_parts`). 200,000 are 1.8 million items, 0.7 GB at the bound: each is read until the pool is spent (`gigabyte`). The
@@ -202,8 +294,10 @@
     }
     b.build()
 }
+
 // Three parts of 256 MiB the drawing does not read, stored: a file of 805 MB held by the caller, inflated into a package of 805 MB, and each part copied into the
 // model as a part the document holds, which is 2.4 GB beside the process's own.
+pub(super) fn scenario_embeddings(name: &str) -> Vec<u8> {
     let (n, size) = if name == "embeddings_three_stored" { (3, 256 * 1024 * 1024) } else { (5, 200 * 1024 * 1024) };
     let zeros = vec![0u8; size];
     let mut pkg = Pkg::new();
@@ -212,6 +306,8 @@
     }
     VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shape(1, ""))).with(pkg).pkg().stored().build()
 }
+
+pub(super) fn scenario_pictures_gigabyte() -> Vec<u8> {
     // Four pictures of 250 MiB that no compression takes anything from, stored: a file of a gigabyte, held by the caller, inflated into a package of a
     // gigabyte, and each picture copied into the model when a shape shows it.
     let mut seed = 0x2545_F491_4F6C_DD1Du64;
@@ -225,6 +321,7 @@
             })
             .collect()
     };
+    let one = |k: u32| format!("<Shape ID=\"{k}\" Type=\"Foreign\"><ForeignData ForeignType=\"Bitmap\"><Rel r:id=\"rId{k}\"/></ForeignData></Shape>");
     let shapes: String = (1..=4u32).map(one).collect();
     let mut page = PageSpec::new(1, "P").shapes(&shapes);
     let mut pkg = Pkg::new();
@@ -238,6 +335,8 @@
     }
     VsdxBuilder::new().page(page).with(pkg).pkg().stored().build()
 }
+
+pub(super) fn scenario_every_budget() -> Vec<u8> {
     // Every kind of thing a file can ask for, each in a part of its own and at a size that is a share of the pool: unknown elements kept in a part, empty
     // cells, cells with values, units and formulas, rows, the text of 200 shapes, the shapes of a diagram, connects, thirty thousand masters, twenty
     // thousand styles, two pictures of 100 MB, and a theme. The pool is spent in the last page, so every kind is in the model when it is refused.
@@ -264,6 +363,8 @@
             })
             .collect()
     };
+    let picture =
+        |k: u32| format!("<Shape ID=\"{k}\" Type=\"Foreign\"><ForeignData ForeignType=\"Bitmap\"><Rel r:id=\"rId{k}\"/></ForeignData></Shape>");
     let image = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
     let styles: String = (1..=20_000u32).map(|i| format!("<StyleSheet ID=\"{i}\" Name=\"S{i}\" LineStyle=\"0\" FillStyle=\"0\" TextStyle=\"0\"><Cell N=\"LineWeight\" V=\"0.01\"/></StyleSheet>")).collect();
     let theme = format!("<a:theme xmlns:a=\"urn:x\" name=\"{}\"><a:themeElements/></a:theme>", "t".repeat(1_000_000));
@@ -294,6 +395,8 @@
         .stored()
         .build()
 }
+
+pub(super) fn scenario_chains_after_unknown_elements() -> Vec<u8> {
     // Seven pages of unknown elements (11 million of them: the pool is nearly spent on the model), then a page of 31,500 chains of 190 nested elements, one child
     // each: 5,985,000 items that cost 335 bytes each in the tree, where a bound of 224 an item let it be parsed (it aborted under the limit).
     let mut b = VsdxBuilder::new();
@@ -302,6 +405,18 @@
     }
     b.page(PageSpec::new(8, "L").part(&chains_part(31_500))).build()
 }
+
 // Empty cells in two pages (1,250 or 1,750 in each of a thousand shapes: 2.5 million or 3.5 million), then a page of 125 million characters in UTF-16: 250 MB in the
 // package and 375 MB of text, which the parse decoded into a string of its own and copied again for the one line break written as CR LF, and nothing counted
 // (with 2.5 million cells it aborted under the limit).
+pub(super) fn scenario_utf16_text_after_cells_2500k() -> Vec<u8> {
+    utf16_text_after_cells(1_250)
+}
+
+pub(super) fn scenario_utf16_text_after_cells_3500k() -> Vec<u8> {
+    utf16_text_after_cells(1_750)
+}
+
+pub(super) fn scenario_utf16_text_alone() -> Vec<u8> {
+    utf16_text_page(VsdxBuilder::new().page(PageSpec::new(1, "L").part("<PageContents/>")).pkg(), 1, 125_000_000).build()
+}

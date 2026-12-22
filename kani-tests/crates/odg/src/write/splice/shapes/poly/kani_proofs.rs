@@ -1,6 +1,9 @@
+//! Kani proofs of a piece of a cubic held in the box of its ends (`held_in_its_box`), at its last halving for every cubic, and
+//! at the one before it for every cubic level with the x axis.
 //!
 //! **Not proved here:** `roots` (two pushes at most, by reading), `split` (its two halves share `middle`, by reading) and `cubic_pieces` as a whole (a square root, a sort
 //! of the cuts and the halving's recursion to the twelfth halving).
+use super::super::super::shapes::poly::*;
 
 /// A point of a cubic: two finite numbers.
 fn any_point() -> (f64, f64) {

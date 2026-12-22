@@ -1,7 +1,6 @@
 //! Chen's Database Notation: the eleven masters, each figure's geometry (a weak entity's inner border, the inner diamond and ellipse, the associative entity's diamond), the dotted
 //! derived attribute and the underlined key attribute, the double line of total participation, the Quick Shapes, the search words and the template. The catalogue's invariants
-//! (`stencil/catalogue_tests.rs`) and the five per-stencil checks (`tests/it/stencils2_chen.rs`) run on every master beside these.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! and the five per-stencil checks (`integration-tests/crates/engine/it/stencil/families/stencils2_chen.rs`) run on every master beside these.
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef};
 use serde_json::{Value, json};
@@ -80,6 +79,7 @@ fn every_two_dimensional_master_holds_objtype_1_and_the_two_lines_hold_none() {
 // ---- the figures ------------------------------------------------------------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the character style value is a small whole number from 0 to 4")]
 fn a_key_attributes_text_is_underlined() {
     // The underline bit (4) in the Character row 0's Style; no other figure's text is underlined.
     let style = |s: &Session, id: u32| resolved(s.document().unwrap(), id, &CellAddr::in_row("Character", None, RowKey::Ix(0), "Style"));
@@ -101,9 +101,9 @@ fn a_key_attributes_text_is_underlined() {
 
 #[test]
 fn total_participation_is_a_double_line_of_3_points_with_no_ends_and_stays_a_routed_connector() {
-    // Weight 3 points, `CompoundType` 1; the renderer draws it as two bands of 1 point with a gap of 1 point (`crates/render/tests/it/lines.rs` holds the bands themselves).
+    // Weight 3 points, `CompoundType` 1; the renderer draws it as two bands of 1 point with a gap of 1 point (`integration-tests/crates/render/it/painting/line/lines.rs` holds the bands themselves).
     let look = master("chen.total-participation").look().copied().unwrap();
-    assert_eq!((look.numbers(), look.route, look.compound, look.weight_pt), ((0, 0, 1), super::super::Route::Straight, Some(1), Some(3.0)));
+    assert_eq!((look.numbers(), look.route, look.compound, look.weight_pt), ((0, 0, 1), crate::stencil::Route::Straight, Some(1), Some(3.0)));
     let mut s = session();
     let id = put(&mut s, "chen.total-participation", (5.0, 5.0));
     let doc = s.document().unwrap();
@@ -118,6 +118,7 @@ fn total_participation_is_a_double_line_of_3_points_with_no_ends_and_stays_a_rou
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the sample pixel is in the frame, positive and small")]
 fn total_participation_draws_two_bands_with_a_gap_and_is_no_approximation() {
     // The weight is 3 points, 0.04167 inch: at 400 pixels to the inch a band is 5.6 pixels, and the middle of the line is the gap between them.
     let mut s = session();

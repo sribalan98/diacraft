@@ -1,10 +1,15 @@
 //! The namespaces of the format, and where an element stands in them.
 
+mod legacy;
+mod space;
+
 use diacraft_container::xml::El;
-use diacraft_sheetxml::{Vocabulary, ns};
+use diacraft_sheetxml::ns;
 
 use crate::error::Error;
 
+pub(crate) use legacy::Legacy;
+pub(crate) use space::Space;
 
 /// The root element of the format.
 pub(crate) const ROOT: &str = "VisioDocument"; // brand-ok: the root element the format defines
@@ -28,6 +33,3 @@ pub(crate) fn enter(sc: &Scope, el: &El) -> Result<(Scope, Space), Error> {
 pub(crate) fn is_root(el: &El) -> bool {
     el.is(ROOT) && enter(&Scope::empty(), el).is_ok_and(|(_, space)| space == Space::Core)
 }
-
-#[cfg(test)]
-mod tests;

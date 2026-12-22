@@ -6,31 +6,32 @@ use std::collections::HashMap;
 
 use serde_json::{Value, json};
 
-use super::data_graphic::{named, page_of};
-use super::data_graphic_json as json_of;
-use super::params::{optional_bool, optional_whole};
-use super::{CommandSpec, has_document, optional_text, required_text};
 use crate::Session;
+use crate::cmd::data_graphic::{floors, named};
+use crate::cmd::data_graphic_json as json_of;
+use crate::cmd::params::{optional_bool, optional_whole, target_page};
+use crate::cmd::{CommandSpec, has_document, optional_text, required_text};
 use crate::draw::data_graphic;
 use crate::draw::data_graphic::catalog;
 use crate::draw::data_graphic::definition::{self, Definition, MAX_ITEMS, Position};
 use crate::error::{Result, bad, failed, shown};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+#[expect(clippy::too_many_lines, reason = "command table")]
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "data_graphic.define",
             "New Data Graphic",
             ["Data", "Data Graphics"],
             None,
-            "items: array of 0 to 32 objects, the items of the data graphic in the order they are drawn, each as data_graphic.item takes one; \
-             name: text, optional, 1 to 255 characters, the name of the data graphic: a name the drawing has already, in any letter case, replaces that definition (default: Data Graphic, then Data Graphic.<n>, n the number of the new master); \
-             default_position: object, optional, where the items go that use the default position, {horizontal, vertical}: horizontal is a number from 0 to 6 or far_left, left_edge, left, center, right, right_edge or far_right, \
-             vertical is a number from 0 to 6 or below, bottom_edge, bottom, middle, top, top_edge or above (default far_right and middle); \
-             show_border: boolean, optional, show a border round the items at the default position (default false); \
-             hides_text: boolean, optional, hide the shape's text when the data graphic is applied (default false); \
-             hidden: boolean, optional, hide the data graphic from the gallery (default false). \
-             The drawing keeps the definition, and every shape that has one of that name is drawn again",
+            "items: array of 0 to 32 objects, the items of the data graphic in the order they are drawn, each as data_graphic.item takes one; name: \
+             text, optional, 1 to 255 characters, the name of the data graphic. A name the drawing has already, in any letter case, replaces that \
+             definition (default: Data Graphic, then Data Graphic.<n>, n the number of the master it makes); default_position: object, optional. Where \
+             the items go that use the default position, {horizontal, vertical}. Its horizontal is a number from 0 to 6 or far_left, left_edge, left, \
+             center, right, right_edge or far_right. Its vertical is a number from 0 to 6 or below, bottom_edge, bottom, middle, top, top_edge or above \
+             (default far_right and middle); show_border: boolean, optional. Show a border round the items at the default position (default false); \
+             hides_text: boolean, optional, hide the shape's text when the data graphic is applied (default false); hidden: boolean, optional, hide the \
+             data graphic from the gallery (default false). The drawing keeps the definition, and every shape that has one of that name is drawn again",
             has_document,
             define
         ),
@@ -39,16 +40,15 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Edit Data Graphic",
             ["Data", "Data Graphics"],
             None,
-            "name: text, the data graphic to change; \
-             items: array, optional, the new list of items, each as data_graphic.item takes one; \
-             default_position: object, optional, {horizontal, vertical} as data_graphic.define takes it, a part left out staying as it is; \
-             show_border: boolean, optional; \
-             hides_text: boolean, optional; \
-             scope: text, optional, all (the default) draws every shape that has the data graphic again, selected gives the change to the shapes of ids alone: they get a copy of the data graphic \
-             under the next free Data Graphic name, and the others keep it as it was; \
-             ids: array of 1 to 256 whole numbers, optional, the shapes for scope selected; \
-             page: whole number, optional, with ids, the id of their page (default: the first page holding them). \
-             It answers name, the data graphic that was changed, changed and items. A call that changes nothing is no undo step",
+            "name: text, the data graphic to change; items: array, optional, the whole list of items, each as \
+             data_graphic.item takes one; default_position: object, optional. {horizontal, vertical} as \
+             data_graphic.define takes it, a part left out staying as it is; show_border: boolean, optional; \
+             hides_text: boolean, optional; scope: text, optional. With all (the default) every shape that has \
+             the data graphic is drawn again. With selected the change goes to the shapes of ids alone. They get \
+             a copy of the data graphic under the next free Data Graphic name, and the others keep it as it was; \
+             ids: array of 1 to 256 whole numbers, optional. The shapes for scope selected; page: whole number, \
+             optional, with ids, the id of their page (default: the first page holding them). It answers name, \
+             the data graphic that was changed, changed and items. A call that changes nothing is no undo step",
             has_document,
             edit
         ),
@@ -57,16 +57,16 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Edit Item",
             ["Data", "Data Graphics"],
             None,
-            "name: text, the data graphic; \
-             item: object, the item: type is text, data_bar, icon_set or color_by_value, and field is a Shape Data label in braces like {Cost} or a ShapeSheet expression like Sheet.5!Width. \
-             For the first three types, style is the name of a style of the type (default Text callout, Progress bar and Boxes), details an object of the style's settings by name (a setting left out keeps its default), \
-             use_default_position true or false, and horizontal and vertical the item's own position as in data_graphic.define (an item at the default position uses the default). \
-             An icon_set item takes rules, exactly 5 objects {operator, operands}: operator is not_used, equals, does_not_equal, greater_than, greater_than_or_equal_to, less_than, less_than_or_equal_to, between, not_between, contains or does_not_contain, \
-             and operands holds one value, or two for between and not_between, each a text, a number or {kind, value} with kind value, date, expression or field. \
-             A color_by_value item takes coloring_method, unique (the default) or range, and assignments, up to 256 objects {value, fill, text_color} for unique or {from, to, fill, text_color} for range, \
-             with fill a colour like #3C78D8 or theme:accent2 and text_color a colour or default, and a range row may leave fill out, and any row may give it as null (no colour: a range row shows the drawing theme's fill mixed with white by its place, a unique-value row colours nothing), \
-             and other_assignments, the rows of the method the item does not use, in the same form, kept with the item. Every type takes tag, a text the application does not use; \
-             index: whole number, optional, the item to replace, counting from 1 (default: a new item is added at the end)",
+            "name: text, the data graphic; item: object, the item: type is text, data_bar, icon_set or color_by_value, and field is a Shape Data label in braces like {Cost} or a ShapeSheet \
+             expression like Sheet.5!Width. For the first three types, style is the name of a style of the type (default Text callout, Progress bar and Boxes), and details an object of the \
+             style's settings by name (a setting left out keeps its default). The item's use_default_position is true or false, and horizontal and vertical are its own position as in \
+             data_graphic.define (an item at the default position uses the default). An icon_set item takes rules, exactly 5 objects {operator, operands}. The operator is not_used, equals, \
+             does_not_equal, greater_than, greater_than_or_equal_to, less_than, less_than_or_equal_to, between, not_between, contains or does_not_contain. The operands hold one value, or \
+             two for between and not_between, each a text, a number or {kind, value} with kind value, date, expression or field. A color_by_value item takes coloring_method, unique (the \
+             default) or range, and assignments, up to 256 objects {value, fill, text_color} for unique or {from, to, fill, text_color} for range. In them fill is a colour like #3C78D8 or \
+             theme:accent2 and text_color a colour or default. A range row may leave fill out, and any row may give it as null (no colour: a range row shows the drawing theme's fill mixed \
+             with white by its place, a unique-value row colours nothing). It also takes other_assignments, the rows of the method the item does not use, in the same form, kept with the \
+             item. Every type takes tag, a text the application does not use; index: whole number, optional, the item to replace, counting from 1 (default: an item is added at the end)",
             has_document,
             item
         ),
@@ -75,7 +75,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Rename Data Graphic",
             ["Data", "Data Graphics"],
             None,
-            "name: text, the data graphic to rename; to: text, its new name, 1 to 255 characters. \
+            "name: text, the data graphic to rename; to: text, the name it takes, 1 to 255 characters. \
              The shapes that have the data graphic keep it, and its items stay. A name another master of the drawing has is refused, in any letter case, and the name it has already is no undo step. \
              It answers from, name and changed",
             has_document,
@@ -96,9 +96,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Delete Data Graphic",
             ["Data", "Data Graphics"],
             None,
-            "name: text, the data graphic to delete. \
-             It takes the graphic off every shape that has it, on every page, as data_graphic.remove does (the shapes and their data stay, and a shape coloured by its value gets its own colours back), \
-             and then takes the data graphic out of the drawing, in one undo step. The masters of its styles stay. A shape on a locked layer that has it refuses the delete. It answers name and shapes, how many shapes had it",
+            "name: text, the data graphic to delete. It takes the graphic off every shape that has it, on every page, as data_graphic.remove does: the shapes \
+             and their data stay, and a shape coloured by its value gets its own colours back. Then it takes the data graphic out of the drawing, in one undo \
+             step. The masters of its styles stay. A shape on a locked layer that has it refuses the delete. It answers name and shapes, how many shapes had it",
             has_document,
             delete
         ),
@@ -132,7 +132,7 @@ fn needed<'a>(p: &'a Value, key: &str, cmd: &str) -> Result<&'a Value> {
 /// The definition `name` names.
 fn existing(s: &Session, p: &Value, cmd: &str) -> Result<Definition> {
     let name = required_text(p, "name", cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     definition::find(doc, name).ok_or_else(|| failed(cmd, format!("there is no data graphic called `{}`", shown(name))))
 }
 
@@ -144,11 +144,6 @@ fn place(p: &Value, key: &str, len: usize, cmd: &str) -> Result<usize> {
         .and_then(|n| n.checked_sub(1))
         .filter(|at| *at < len)
         .ok_or_else(|| bad(cmd, format!("`{key}` is a number from 1 to {len}: the data graphic has {len} items")))
-}
-
-/// The id of each page that new shapes are to be above.
-fn floors(s: &Session) -> HashMap<u32, u32> {
-    s.document().map(|doc| doc.pages.iter().map(|p| (p.id, s.id_floor(p.id))).collect()).unwrap_or_default()
 }
 
 /// Tells the session the ids a redraw gave.
@@ -190,7 +185,7 @@ fn define(s: &mut Session, p: &Value) -> Result<Value> {
             definition::check_name(name).map_err(|e| bad(ID, e))?;
             name.to_owned()
         }
-        None => definition::next_name(s.document().ok_or_else(|| failed(ID, "no document open"))?),
+        None => definition::next_name(s.document_or(ID)?),
     };
     let new = Definition {
         hidden: optional_bool(p, "hidden", ID)?.unwrap_or(false),
@@ -223,7 +218,7 @@ fn selected(s: &Session, p: &Value, cmd: &str) -> Result<Option<(u32, Vec<u32>)>
         None | Some("all") => Ok(None),
         Some("selected") => {
             let ids = named(p, cmd)?;
-            let page = page_of(s, p, &ids, cmd)?;
+            let page = target_page(s, p, &ids, cmd)?;
             Ok(Some((page, ids)))
         }
         Some(_) => Err(bad(cmd, "`scope` is all or selected")),

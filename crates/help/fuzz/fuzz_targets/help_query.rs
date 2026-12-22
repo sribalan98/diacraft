@@ -4,7 +4,7 @@
 //! kinds in order, and none from past the 2,000 scored; a search of the topics gives at most 50; folding twice is folding once for the text it is given the second time as
 //! plain letters (it does not grow); an address that `allowed` lets through has no dot segment in its path, in any spelling, alone or behind either site, and the readers of a key and a place give an answer for any text.
 //!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); no corpus is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); no corpus is committed.
 #![no_main]
 
 use std::sync::OnceLock;
@@ -64,7 +64,14 @@ fuzz_target!(|data: &[u8]| {
     let mut candidates: Vec<Candidate<'_>> = labels
         .iter()
         .enumerate()
-        .map(|(n, label)| Candidate { label, place, keywords, english: (n % 2 == 0).then_some(english), order: n as u32, recent: (n % 3 == 0).then_some(n as u32) })
+        .map(|(n, label)| Candidate {
+            label,
+            place,
+            keywords,
+            english: (n % 2 == 0).then_some(english),
+            order: n as u32,
+            recent: (n % 3 == 0).then_some(n as u32),
+        })
         .collect();
     // More candidates than the cap scores, so that the cap is reached.
     candidates.extend((0..MAX_SCORED + 10).map(|n| Candidate { label: "Align", order: 100 + n as u32, ..Candidate::default() }));
@@ -93,7 +100,14 @@ fuzz_target!(|data: &[u8]| {
                     let name = piece.split(';').next().unwrap_or_default();
                     assert!(name != "." && name != "..", "{url}");
                 }
-                path = path.replace("%2e", ".").replace("%2E", ".").replace("%25", "%").replace("%2f", "/").replace("%2F", "/").replace("%5c", "/").replace("%5C", "/");
+                path = path
+                    .replace("%2e", ".")
+                    .replace("%2E", ".")
+                    .replace("%25", "%")
+                    .replace("%2f", "/")
+                    .replace("%2F", "/")
+                    .replace("%5c", "/")
+                    .replace("%5C", "/");
             }
         }
     }

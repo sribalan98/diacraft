@@ -1,6 +1,7 @@
 //! The tangent masters' connection points follow their radii and Arc tangents draws a belt (S-R8), and each arrow of Circular
 //! arrows holds its words on itself. Each test drops one master through the public commands, sets what a person would set and
 //! reads the cells, the `Geometry` and the picture. Lengths are in inches, angles in degrees; a tangent figure's frame has its first circle at the begin point and its second at the end.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_doc::{CellAddr, RowKey, Shape, SheetRef};
 use diacraft_engine::Session;
@@ -8,10 +9,10 @@ use diacraft_engine::draw::{connection_points, shown_text_view};
 use diacraft_render::{Renderer, View};
 use serde_json::{Value, json};
 
-use crate::endfill_roundtrip::render;
-use crate::master_looks_b::{Section, all_sections, at, doc, drop_master, group_cell, read, resize, session, set};
-use crate::native_common::{Dir, opened};
+use crate::draw::place::endfill_roundtrip::render;
 use crate::run;
+use crate::stencil::model::master_looks_b::{Section, all_sections, at, doc, drop_master, group_cell, read, resize, session, set};
+use crate::support::native_common::{Dir, opened};
 
 const EPS: f64 = 1.0e-6;
 /// The brief's tolerance for a tangent against its radius, in degrees.
@@ -24,13 +25,16 @@ const CIRCLE_TANGENTS: Tangents = Tangents {
     lines: &[Line { first: 1, second: 2, above: true, crosses: false }, Line { first: 3, second: 4, above: false, crosses: false }],
     centres: (5, 6),
 };
+
 const ARC_TANGENTS: Tangents = Tangents {
     master: "drawing-tools.arc-tangents",
     lines: &[Line { first: 4, second: 1, above: true, crosses: false }, Line { first: 3, second: 2, above: false, crosses: false }],
     centres: (5, 6),
 };
+
 const OPPOSITE_TANGENT: Tangents =
     Tangents { master: "drawing-tools.opposite-tangent", lines: &[Line { first: 1, second: 2, above: true, crosses: true }], centres: (3, 4) };
+
 /// One tangent line: the connection point (from 1) on the first circle, the one on the second, and whether its end on the first circle is above the axis.
 struct Line {
     first: usize,
@@ -57,7 +61,6 @@ struct Arc {
     from: f64,
     sweep: f64,
 }
-
 
 /// The connection points of the shape in its own frame, as `sheet.read` lists them.
 fn points(s: &mut Session, id: u32) -> Vec<(f64, f64)> {
@@ -279,6 +282,8 @@ fn check_belt(s: &Session, id: u32, when: &str) {
 }
 
 /// The picture is dark at every outer sample of the two circles and white at every inner one (the line made thick enough to see).
+#[expect(clippy::cast_possible_truncation, reason = "a sample point lies on the page, so its pixels fit i64")]
+#[expect(clippy::cast_precision_loss, reason = "a picture's height is a small count, exact in f64")]
 fn check_picture(s: &Session, id: u32, when: &str) {
     let width = group_cell(s, id, "Width");
     let (r1, r2) = (radius(s, id, "Row_1"), radius(s, id, "Row_2"));
@@ -399,7 +404,10 @@ fn check_words(s: &Session, id: u32, count: u32, when: &str) {
     for k in 1..=count {
         let name = format!("Circle {k}");
         let member = member_id(s, id, &name);
-        let part = crate::master_looks_b::parts(s, id).into_iter().skip(1).find(|p| doc(s).shape(&p.at).is_some_and(|shape| shape.id == member));
+        let part = crate::stencil::model::master_looks_b::parts(s, id)
+            .into_iter()
+            .skip(1)
+            .find(|p| doc(s).shape(&p.at).is_some_and(|shape| shape.id == member));
         let arrow: Vec<Section> = part.unwrap().sections.into_iter().filter(|g| !g.hidden).collect();
         assert_eq!(arrow.len(), 1, "{when}: {name} draws one arrow");
         let places = polar(width, height, &arrow[0]);

@@ -1,3 +1,8 @@
+//! Kani proof of the zoom a link's `ExtraInfo` asks for (`zoom_of`), for **every** ASCII text of eight characters: one is read only after `zoom=` in
+//! lower case, with digits alone after it.
+
+use super::*;
+
 /// `zoom_of` for **every** ASCII text of eight characters: a zoom only when the text starts with `zoom=` exactly (in lower case) and goes on with digits.
 #[kani::proof]
 #[kani::unwind(12)]

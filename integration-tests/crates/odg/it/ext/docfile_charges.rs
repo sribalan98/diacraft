@@ -1,12 +1,12 @@
-//! The review: each charge the reader makes for what a document file puts into the model has a test that fails when the
+//! Each charge the reader makes for what a document file puts into the model has a test that fails when the
 //! charge is taken out.
 //!
 //! The file is built by hand, as a hostile file is. A charge for bytes is on top of the backstop (the file's size, one item for 64 bytes, charged once for the
 //! whole file), so a test of one holds the growth of the items to about twice what the backstop alone makes of the same bytes: with the branch's charge gone the
 //! growth is the backstop's, and under the bound.
 
-use crate::docfile_cost::{file_of, items};
-use crate::drawing::Drawing;
+use crate::ext::docfile_cost::{file_of, items};
+use crate::support::drawing::Drawing;
 use diacraft_odg::{Limits, read};
 
 const NS: &str = "urn:app.diacraft:extension";
@@ -15,7 +15,7 @@ const NS: &str = "urn:app.diacraft:extension";
 fn items_with_pages(file: &str, pages: usize) -> u64 {
     let mut drawing = Drawing::a4();
     for k in 0..pages {
-        drawing = drawing.page(&crate::write_core::custom(&format!("s{k}"), "1cm"));
+        drawing = drawing.page(&crate::write::plan::write_core::custom(&format!("s{k}"), "1cm"));
     }
     drawing.files.push(("DiaCraft/document.xml".to_owned(), file.as_bytes().to_vec()));
     match read(&drawing.bytes(), &Limits::default()) {
@@ -99,13 +99,13 @@ fn the_removals_of_an_entry_are_charged_one_item_for_each_token() {
     let _ = NS;
 }
 
-/// The review, M14: the style sheets are indexed by their names once, when the first entry for one is met, and the index is charged for
+/// The style sheets are indexed by their names once, when the first entry for one is met, and the index is charged for
 /// what it holds (one item for each style sheet) before it is made. A file with an entry for a style costs the items of the styles the drawing has more than one without it.
 #[test]
 fn the_index_of_the_style_sheets_by_name_is_charged_for_the_styles_it_holds() {
     let cost = |file: &str, styles: usize| {
         let common: String = (0..styles).map(|k| format!(r#"<style:style style:name="S{k}" style:family="graphic"/>"#)).collect();
-        let mut drawing = Drawing::a4().common(&common).page(&crate::write_core::custom("s0", "1cm"));
+        let mut drawing = Drawing::a4().common(&common).page(&crate::write::plan::write_core::custom("s0", "1cm"));
         drawing.files.push(("DiaCraft/document.xml".to_owned(), file.as_bytes().to_vec()));
         match read(&drawing.bytes(), &Limits::default()) {
             Ok((_, report)) => report.work.items,

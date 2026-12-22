@@ -1,3 +1,4 @@
+use super::*;
 
 /// The one walk of the index of styles counts every key it asks about, whatever it keeps, and the counts add up.
 #[test]
@@ -12,4 +13,3 @@ fn a_walk_of_the_index_of_styles_counts_each_key_it_asks_about() {
     assert_eq!((keys.len(), keys.walked), (0, 13));
     assert_eq!(StyleKeys::default().walked, 0);
 }
-

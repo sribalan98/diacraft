@@ -20,15 +20,17 @@ mod walk;
 /// When an editor's check reads a dictionary that is not ready: on a thread of its own (a window) or in the call itself (a test).
 pub use diacraft_proof::Load as DictionaryLoad;
 pub use diacraft_proof::{English, installed_packs_dir};
-pub use dictionaries::{Changed, DictionaryInfo};
-pub use editor::{EditorCheck, EditorFinding, LIVE_CHECK_BYTES, MAX_EDITOR_FINDINGS};
+pub use dictionaries::Changed;
+pub use editor::{EditorCheck, EditorFinding, LIVE_CHECK_BYTES};
 pub use edits::{Aim, Replaced};
+pub use state::{Counts, ProfileSink, Proofing, ProofingSetup};
+pub use walk::{Ask, Found, MAX_SHAPES_PER_CALL, MAX_WALK_BYTES, MIN_WALK_BYTES, Position, Walked};
+
 pub(crate) use edits::{Watch, change, change_all, delete, delete_all};
 pub(crate) use install::{install, remove_pair};
 pub(crate) use passed::Place;
 pub(crate) use scope::Reading;
 pub(crate) use shape_text::{from_spans, read as read_shape_text};
-pub use state::{Counts, ProfileSink, Proofing, ProofingSetup};
-pub use walk::MAX_FINDINGS;
-pub use walk::{Ask, DEFAULT_WALK_BYTES, Found, MAX_SHAPES_PER_CALL, MAX_WALK_BYTES, MIN_WALK_BYTES, Position, Walked};
+pub(crate) use walk::DEFAULT_WALK_BYTES;
+pub(crate) use walk::MAX_FINDINGS;
 pub(crate) use walk::{Within, collect, next};

@@ -32,7 +32,6 @@ fn steps_at_one_rank_of_a_lane_are_stacked_clear_of_each_other_and_inside_the_la
 }
 
 #[test]
-#[test]
 fn events_on_one_activity_stand_beside_each_other_on_its_lower_edge() {
     let events = |count: usize| (0..count).map(|_| r#"<boundaryEvent attachedToRef="t"/>"#).collect::<String>();
     for (count, wanted) in [(1, vec![0.0]), (2, vec![-0.25, 0.25]), (3, vec![-0.5, 0.0, 0.5])] {

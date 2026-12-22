@@ -1,3 +1,12 @@
+//! What a delete or a cut reads of the containers and the lists of a page (`draw::protect::deletable_with`, which holds the rule): one read of the page, its work charged.
+
+use diacraft_doc::{Document, ShapeRef};
+
+use super::page::Page;
+use super::settings::Settings;
+use super::{flowchart_of, is_flowchart_frame, is_pool_frame, lists, lock_holds};
+use crate::draw::{Problem, require_page};
+
 /// What a delete or a cut reads of the containers and the lists of a page (`draw::protect::deletable_with`, which holds the rule): one read of the page, its work charged.
 pub(crate) struct Holders<'a>(Page<'a>);
 
@@ -74,4 +83,3 @@ impl<'a> Holders<'a> {
         Ok(!self.0.containers_of(id)?.is_empty() || self.0.list_of(id)?.is_some())
     }
 }
-

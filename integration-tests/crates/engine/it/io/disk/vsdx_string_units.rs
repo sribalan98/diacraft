@@ -1,18 +1,12 @@
-//! The `Value` of a `User` or `Field` row that holds a text **DiaCraft made** says `STR` in the VSDX file a save writes. A text a VSDX file holds with no unit stays so
-//! (owner, 2026-12-07).
+//! The `Value` of a `User` or `Field` row that holds a text **DiaCraft made** says `STR` in the VSDX file a save writes; a text a VSDX file holds
+//! with no unit stays so. No `Type` cell in those rows says the value is a string, so the unit alone does, and the program that opens a file says "an
+//! element in this file contains data that is invalid or inappropriate for the expected type of data" once for each such cell.
 //!
-//! Gave the unit to the cells a build makes. The release gate then opened the files the CLI wrote of the demo drawings, whose `User` rows of containers
-//! and swimlanes held their text with no unit (`V="Container" F="&quot;Container&quot;"`, `V="frame"`, `V="phase"`), and `Field` rows of a VSDX file that held
-//! the cached text of an instance's own cell with none (`V="web-01" F="Inh"`). No `Type` cell in those rows says the value is a string, so the unit alone does, and the program that opens a file
-//! says "an element in this file contains data that is invalid or inappropriate for the expected type of data" once for each such cell.
-//!
-//! * **A Save As from a `.diacraft` file** (the model writer) gives every such cell the unit in a drawing whose units are DiaCraft's to state (no VSDX package, or one that names DiaCraft), and the
-//!   drawing becomes the model the file reads as, so the next save into the file holds them.
-//! * **A save into a VSDX file** gives no unit to a cell the file holds without one, whoever the file names, so another program's cells are the same after every save.
-//! * **No other cell is given a unit**: a `Property` row's `Value` is typed by its `Type`, and the cells of a text kind carry none in the files of the program that opens them,
-//!   so the trip of a file of another program through the model does not change them.
-//!
-//! Every test reads **the bytes a save wrote**: the files with no unit are made here, by taking the units out of the bytes a save wrote.
+//! **A Save As from a `.diacraft` file** (the model writer) gives every such cell the unit in a drawing whose units are DiaCraft's to state (no VSDX
+//! package, or one that names DiaCraft), and the drawing becomes the model the file reads as, so the next save into the file holds them. **A save
+//! into a VSDX file** gives no unit to a cell the file holds without one, whoever the file names. **No other cell is given a unit** (a `Property`
+//! row's `Value` is typed by its `Type`, and the cells of a text kind carry none). Every test reads **the bytes
+//! a save wrote**; the files with no unit are made by taking the units out of them.
 
 use diacraft_container::zip::{Archive, ArchiveWriter, Method};
 use diacraft_engine::Session;
@@ -20,9 +14,9 @@ use diacraft_opc::xml::{El, Node, parse};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::edit::id_of;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::id_of;
 use crate::run;
+use crate::support::native_common::Dir;
 
 /// The `Value` of every `User` and `Field` row, over every page, master and the document of a VSDX package, that holds a text and says no unit.
 fn unitless_text_cells(bytes: &[u8]) -> Vec<String> {
@@ -146,7 +140,7 @@ fn opened(path: &str) -> Session {
 /// A page with a container round two squares, a swimlane structure and the org chart's positions that hold fields: what the demo drawings hold.
 fn drawing() -> Session {
     let mut s = Session::isolated();
-    // US units: a drawing takes the system's measurement region and the container's margin is read in inches below.
+    // US units: a drawing takes the system's measurement region, and the container's margin is read in inches below.
     run(&mut s, "file.new", json!({"template": "organization_chart", "units": "us"}));
     let a = id_of(&run(&mut s, "shape.drop", json!({"master": "orgchart.executive", "page": 1, "x": 2.0, "y": 6.0})));
     run(&mut s, "shapedata.set", json!({"id": a, "row": "Name", "value": "Ann Lee"}));
@@ -177,7 +171,7 @@ fn a_diacraft_file_whose_text_cells_say_no_unit_saves_as_a_vsdx_file_whose_text_
     run(&mut s, "file.save_as", json!({ "path": dir.path("out.vsdx") }));
     let bytes = dir.read("out.vsdx");
     assert_every_text_says_str("Save As of a .diacraft file with no unit", &bytes);
-    // The cells the gate named, in the page the container and the swimlanes are on.
+    // The cells of the vector, in the page the container and the swimlanes are on.
     let page = part(&bytes, "/pages/page1.xml");
     for name in ["msvStructureType", "DiaCraftContainerStyle", "DiaCraftSwimlane"] {
         assert!(page.contains(&format!("N=\"{name}\"")), "the control: the page holds the row {name}:\n{page}");

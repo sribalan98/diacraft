@@ -5,79 +5,56 @@
 //! part, a custom colour scheme and the properties not worked out (a test below pins the first): the saved value then stands, and the oracle
 //! counts the cell under `unsupported` and never as agreed.
 
-use diacraft_calc::CellError::{DivZero, Value};
+use diacraft_calc::CellError::Value;
 use diacraft_calc::{EvalCtx, Evaluator};
 use diacraft_doc::{ColorEntry, RowKey};
 use diacraft_testkit::build::ShapeBuilder;
-use diacraft_units::Unit;
 
 use crate::{E, check_table, check_table_on, eval, eval_on, mismatch, probe};
 
+const TABLE: &str = include_str!("colour.tsv");
+
 /// A colour as the spec prints it.
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn c(hex: &str) -> E {
     let n = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
     E::Col((n >> 16) as u8, (n >> 8) as u8, n as u8)
 }
 
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn vectors(case: &str) -> Vec<(&'static str, &'static str, E)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "n" => E::N(r.f64("number")),
+                "u" => E::U(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap()),
+                "b" => E::B(r.bool("text")),
+                "t" => E::T(leak(r.get("text"))),
+                "col" => c(r.get("text")),
+                "any" => E::Any(r.f64("number")),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                "unsupported" => E::Unsupported,
+                other => panic!("colour.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
+}
+
 #[test]
 fn rgb_and_the_conversions() {
-    check_table(&[
-        ("ALL", "RGB(255,0,0)", c("#ff0000")),
-        ("ALL", "\"x\"&RGB(1,2,3)", E::T("xRGB(1, 2, 3)")),
-        ("ALL", "RGB(1,2,3)+1", c("#010203")),
-        ("RGB", "RGB(1,2,3)", c("#010203")),
-        ("RGB", "RGB(257,2,3)", c("#010203")),
-        ("RGB", "RGB(1.9,2.9,3.9)", c("#010203")),
-        ("RGB", "RGB(-1,2,3)", c("#ff0203")),
-        ("CONV", "HUE(RGB(200,100,50))", E::N(13.0)),
-        ("CONV", "LUM(RGB(200,100,50))", E::N(118.0)),
-        ("CONV", "SAT(RGB(200,100,50))", E::N(144.0)),
-        ("CONV", "SAT(RGB(33,71,223))", E::N(178.0)),
-        ("CONV", "HUE(RGB(128,128,128))", E::N(160.0)),
-        ("CONV", "LUM(RGB(128,128,128))", E::N(120.0)),
-        ("CONV", "SAT(RGB(128,128,128))", E::N(0.0)),
-        ("CONV", "HUE(RGB(255,0,0))", E::N(0.0)),
-        ("CONV", "LUM(RGB(255,0,0))", E::N(120.0)),
-        ("CONV", "SAT(RGB(255,0,0))", E::N(240.0)),
-        ("CONV", "HSL(70,90,100)", c("#569342")),
-        ("CONV", "HSL(0,0,120)", c("#808080")),
-        ("HSL", "HSL(160,240,120)", c("#0000ff")),
-        ("HSL", "HSL(70.9,90.9,100.9)", c("#569342")),
-        ("HSL", "HSL(300,240,120)", c("#e6ff00")),
-        ("HSL", "HSL(250,240,120)", c("#ff0000")),
-        ("HSL", "HSL(0,0,120)", c("#808080")),
-    ]);
+    check_table(&vectors("rgb_and_the_conversions"));
 }
 
 #[test]
 fn the_parts_of_a_colour() {
-    check_table(&[
-        ("BLUE", "BLUE(13)", E::N(128.0)),
-        ("BLUE", "BLUE(RGB(10,20,30))", E::N(30.0)),
-        ("BLUE", "BLUE(\"word\")", E::N(0.0)),
-        ("GREEN", "GREEN(11)", E::N(128.0)),
-        ("GREEN", "GREEN(RGB(10,20,30))", E::N(20.0)),
-        ("GREEN", "GREEN(\"word\")", E::N(0.0)),
-        ("RED", "RED(22)", E::N(51.0)),
-        ("RED", "RED(RGB(10,20,30))", E::N(10.0)),
-        ("RED", "RED(\"word\")", E::N(0.0)),
-        ("HUE", "HUE(7)", E::N(120.0)),
-        ("HUE", "HUE(RGB(134,147,67))", E::N(47.0)),
-        ("HUE", "HUE(HSL(10,20,30))", E::N(10.0)),
-        ("LUM", "LUM(6)", E::N(120.0)),
-        ("LUM", "LUM(HSL(10,20,30))", E::N(30.0)),
-        ("LUM", "LUM(RGB(200,100,50))", E::N(118.0)),
-        ("SAT", "SAT(8)", E::N(240.0)),
-        ("SAT", "SAT(HSL(10,20,30))", E::N(20.0)),
-        ("SAT", "SAT(RGB(33,71,223))", E::N(178.0)),
-        ("HUEDIFF", "HUEDIFF(RGB(0,0,255),RGB(255,0,0))", E::N(160.0)),
-        ("HUEDIFF", "HUEDIFF(RGB(255,0,0),RGB(0,0,255))", E::N(-160.0)),
-        ("LUMDIFF", "LUMDIFF(RGB(150,175,207),RGB(191,206,225))", E::N(-28.0)),
-        ("LUMDIFF", "LUMDIFF(RGB(191,206,225),RGB(150,175,207))", E::N(28.0)),
-        ("LUMDIFF", "LUMDIFF(RGB(10,20,30),RGB(10,20,30))", E::N(0.0)),
-        ("SATDIFF", "SATDIFF(RGB(200,100,50),RGB(128,128,128))", E::N(144.0)),
-        ("SATDIFF", "SATDIFF(RGB(128,128,128),RGB(200,100,50))", E::N(-144.0)),
-    ]);
+    check_table(&vectors("the_parts_of_a_colour"));
 }
 
 #[test]
@@ -104,51 +81,12 @@ fn a_colour_table_entry_and_a_missing_index() {
 
 #[test]
 fn tint_shade_tone_and_blend() {
-    check_table(&[
-        ("BLEND", "BLEND(RGB(0,0,0),RGB(200,100,40),0.25)", c("#32190a")),
-        ("BLEND", "BLEND(RGB(0,0,0),RGB(200,100,40),1.5)", E::Err(Value)),
-        ("BLEND", "BLEND(RGB(0,0,0),RGB(200,100,40),-0.1)", E::Err(Value)),
-        ("BLEND", "BLEND(RGB(10,20,30),RGB(200,100,40),0)", c("#0a141e")),
-        ("BLEND", "BLEND(RGB(10,20,30),RGB(200,100,40),1)", c("#c86428")),
-        ("TINT", "TINT(RGB(10,20,30),37)", c("#1e3c59")),
-        ("TINT", "TINT(RGB(254,254,254),37)", c("#fefefe")),
-        ("TINT", "TINT(RGB(153,153,153),28)", c("#b5b5b5")),
-        ("TINT", "TINT(RGB(200,100,50),-50)", c("#74391d")),
-        ("TINT", "TINT(RGB(10,20,30),300)", c("#ffffff")),
-        ("SHADE", "SHADE(RGB(64,88,102),53)", c("#1f2930")),
-        ("SHADE", "SHADE(RGB(255,193,1),-28)", c("#fece3d")),
-        ("SHADE", "SHADE(RGB(10,20,30),300)", c("#000000")),
-        ("TONE", "TONE(RGB(200,100,50),30)", c("#b96842")),
-        ("TONE", "TONE(RGB(200,100,50),-30)", c("#d85e23")),
-        ("TONE", "TONE(RGB(120,110,100),30)", c("#766f67")),
-        ("MSOTINT", "MSOTINT(RGB(0,0,0),25)", c("#3f3f3f")),
-        ("MSOTINT", "MSOTINT(RGB(71,115,197),40)", c("#90abdc")),
-        ("MSOTINT", "MSOTINT(RGB(255,255,255),-35)", c("#a5a5a5")),
-        ("MSOTINT", "MSOTINT(RGB(200,100,50),150)", c("#ffffff")),
-        ("MSOTINT", "MSOTINT(RGB(200,100,50),-150)", c("#000000")),
-        ("MSOSHADE", "MSOSHADE(RGB(200,100,50),30)", c("#8c4522")),
-        ("MSOSHADE", "MSOSHADE(RGB(200,100,50),-30)", c("#da916d")),
-        ("MSOSHADE", "MSOSHADE(RGB(200,100,50),150)", c("#000000")),
-    ]);
+    check_table(&vectors("tint_shade_tone_and_blend"));
 }
 
 #[test]
 fn theme_wrappers() {
-    check_table(&[
-        ("THEMEGUARD", "THEMEGUARD(2+3)", E::N(5.0)),
-        ("THEMEGUARD", "THEMEGUARD(3 cm)", E::U(3.0 / 2.54, Unit::Centimetre)),
-        ("THEMEGUARD", "THEMEGUARD(7/0)", E::Err(DivZero)),
-        ("THEMERESTORE", "THEMERESTORE(5)", E::N(0.0)),
-        ("THEMERESTORE", "RGB(1,2,3)+THEMERESTORE(9)", c("#010203")),
-        ("THEMERESTORE", "THEMERESTORE(1/0)", E::N(0.0)),
-        ("CELLISTHEMED", "CELLISTHEMED(TRUE)", E::B(true)),
-        ("CELLISTHEMED", "CELLISTHEMED(FALSE)", E::B(false)),
-        ("CELLISTHEMED", "CELLISTHEMED(1/0)", E::Err(DivZero)),
-        ("CELLISTHEMED", "CELLISTHEMED(2)", E::B(true)),
-        ("USE", "USE(\"Some Master\")", E::N(254.0)),
-        ("USE", "USE({00000000-1111-2222-3333-444444444444})", E::N(254.0)),
-        ("formula-language V53", "USE(\"{00000000-1111-2222-3333-444444444444}\")", E::N(254.0)),
-    ]);
+    check_table(&vectors("theme_wrappers"));
 }
 
 #[test]
@@ -174,11 +112,7 @@ fn theme_with_a_colour_as_its_argument_is_unsupported_and_with_a_text_that_is_no
     // The reference's Color by Value rows call THEME with an RGB colour, which no page documents; the saved value stands.
     let setup = |s: ShapeBuilder| s.row_cell("User", None, RowKey::name("msvThemeColors"), "Value", "5");
     check_table_on(setup, &[("THEME", "THEME(RGB(191,64,64))", E::Unsupported), ("THEME", "THEME(RGB(0,0,0))", E::Unsupported)]);
-    check_table(&[
-        ("THEME", "THEME(RGB(191,159,64))", E::Unsupported),
-        ("THEME", "THEME(\"#bf4040\")", E::Err(Value)),
-        ("THEME", "THEME(1)", E::Err(Value)),
-    ]);
+    check_table(&vectors("theme_with_a_colour_as_its_argument_is_unsupported_and_with_a_text_that_is_no_property_it_is_an_error"));
 }
 
 #[test]
@@ -191,19 +125,7 @@ fn themeval_with_no_theme() {
             .cell("ConnectorSchemeIndex", "0")
             .cell("FontSchemeIndex", "0")
     };
-    check_table_on(
-        none,
-        &[
-            ("THEMEVAL", "THEMEVAL(\"FillColor\")", c("#96afcf")),
-            ("THEMEVAL", "THEMEVAL(\"FillColor\",RGB(1,2,3))", c("#010203")),
-            ("THEMEVAL", "THEMEVAL(\"FillPattern\",7)", E::N(7.0)),
-            ("THEMEVAL", "THEMEVAL(\"AccentColor\")", c("#c05046")),
-            ("THEMEVAL", "THEMEVAL(\"accentcolor3\")", c("#ab9ac0")),
-            ("THEMEVAL", "THEMEVAL(\"LineColor\")", c("#1f477d")),
-            ("THEMEVAL", "THEMEVAL(\"NoSuchProperty\")", E::Err(Value)),
-            ("THEMEVAL", "THEMEVAL(2)", c("#c05046")),
-        ],
-    );
+    check_table_on(none, &vectors("themeval_with_no_theme"));
     // 65534 and a page that holds no scheme cell is no theme either.
     let by_page = |s: ShapeBuilder| s.cell("ThemeIndex", "65534").cell("ColorSchemeIndex", "65534").cell("FontSchemeIndex", "65534");
     check_table_on(by_page, &[("THEMEVAL", "THEMEVAL(\"FillColor\")", c("#96afcf"))]);
@@ -226,14 +148,7 @@ fn a_theme_with_no_part_to_answer_is_unsupported() {
     assert_eq!(mismatch(&v, &E::Unsupported), None, "{v:?}");
     // THEMECBV: the stop is checked first, and no theme leaves the colour as it is.
     let none = |s: ShapeBuilder| s.cell("ThemeIndex", "0").cell("ColorSchemeIndex", "0");
-    check_table_on(
-        none,
-        &[
-            ("THEMECBV", "THEMECBV(RGB(0,255,0),2)", c("#00ff00")),
-            ("THEMECBV", "THEMECBV(RGB(0,255,0),11)", E::Err(Value)),
-            ("THEMECBV", "THEMECBV(RGB(0,255,0),0)", E::Err(Value)),
-        ],
-    );
+    check_table_on(none, &vectors("a_theme_with_no_part_to_answer_is_unsupported"));
 }
 
 #[test]

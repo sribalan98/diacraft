@@ -1,14 +1,17 @@
-//! Pages, master pages and layers, and what `meta.xml` and `settings.xml`
-//! give (the generator; the scale).
+//! Pages, master pages and layers, and the generator.
 //!
-//! * **A page** takes its size, margins and orientation from its master page's layout, `draw:name` as its names (`Page-<n>` for a page
-//!   with none, `n` its ordinal from 1, our choice: the form a new page of DiaCraft's takes), and `ID`s 0, 1, 2, ... in document order.
-//!   `PageScale` and `DrawingScale` are `ScaleNumerator` and `ScaleDenominator` in the unit of `fo:page-width`, 1 and 1 when absent.
-//! * **A master page holding shapes** is a background page (`Background` 1) named after its display name, holding them, and every page on it
-//!   has `BackPage` naming it. Background pages take the `ID`s after the drawing's pages, in master page order. DiaCraft's document file says which master page is a background page
-//!   with no shapes, and which is a copy of one made for another page size (no page of its own: a page on it has the `BackPage` of the one it is a copy of).
-//! * **Layers**: the layer set of `office:master-styles`, less LibreOffice's five, is a `Layer` row on every page, in set order;
-//!   a page with a layer set of its own has those rows instead.
+//! * **A page** takes its size, margins and orientation from its master page's layout, its names from `draw:name` (`Page-<n>` with none, `n`
+//!   from 1), and `ID`s 0, 1, 2, ... in document order; `PageScale` and `DrawingScale` are `ScaleNumerator` and `ScaleDenominator` in the unit of
+//!   `fo:page-width`, 1 when absent.
+//! * **A master page holding shapes** is a background page (`Background` 1) named after its display name, and every page on it has `BackPage` naming
+//!   it; background pages take the `ID`s after the drawing's pages, in master page order. DiaCraft's document file says which master page is a
+//!   background page with no shapes, and which copies one for another page size (its pages have the `BackPage` of the one it copies).
+//! * **Layers**: the layer set of `office:master-styles`, less LibreOffice's five, is a `Layer` row on every page, in set order; a page
+//!   with a layer set of its own has those rows instead.
+
+mod assemble_pages;
+mod content_pages;
+mod styles_part;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -16,21 +19,20 @@ use std::sync::Arc;
 use diacraft_container::xml::El;
 use diacraft_doc::{Cell, CellName, Document, OdfPage, Page, RawAttrs, RawElement, SharedVec, Sheet};
 
-use super::Reader;
-use super::alt;
-use super::cells;
 use super::flat::Taken;
-use super::geometry::Budget;
 use super::layers::{self, Layer};
-use super::names::{Names, Ns};
-use super::shapes::{self, Cx, PageCx};
-use super::styles::{File, PageLayout, StyleSet};
-use super::units::{self, LenUnit, Length};
-use super::unread::{self, Link};
-use crate::error::{LimitKind, Missing, OdgError};
-use crate::flat::Child;
+use crate::error::{Missing, OdgError};
 use crate::index::{PageShapes, PageSource, ShapeIndex};
-use crate::report::shown;
+use crate::read::elements::alt;
+use crate::read::elements::geometry::Budget;
+use crate::read::elements::shapes::{self, Cx, PageCx};
+use crate::read::kept::unread::{self, Link};
+use crate::read::styling::styles::{File, PageLayout, StyleSet};
+use crate::read::values::cells;
+use crate::read::values::names::{Names, Ns};
+use crate::read::values::units::{self, LenUnit, Length};
+use crate::read::{Reader, cost};
+use crate::report::shown_plain;
 
 /// The cells of a page that a layout gives (size, margins and orientation): a page's stamp covers them, as the reader set them.
 const PAGE_CELLS: [&str; 7] =
@@ -133,6 +135,16 @@ struct PageOdf<'a> {
     /// The `draw:master-page-name` a page wrote, as written (a name the drawing may not have).
     written_master: Option<&'a str>,
 }
+
+/// What reading one `draw:page` takes: its element, bindings, read context, master pages, drawing scale and ordinal.
+struct PageInput<'a, 't, 'c, 'm> {
+    names: &'a mut Names<'t>,
+    cx: &'a mut Cx<'c>,
+    el: &'t El,
+    masters: &'a MasterIndex<'m>,
+    scale: Option<&'a (f64, f64)>,
+    ordinal: usize,
+}
 impl PartialEq for FileMasters {
     fn eq(&self, _: &FileMasters) -> bool {
         true
@@ -140,7 +152,6 @@ impl PartialEq for FileMasters {
 }
 
 impl Eq for FileMasters {}
-
 
 /// `meta:generator` of `meta.xml`, cut short.
 pub(crate) fn generator(r: &mut Reader, tree: &El) -> Result<Option<String>, OdgError> {
@@ -175,7 +186,7 @@ pub(crate) fn generator_of<'t>(r: &mut Reader, names: &mut Names<'t>, meta: &'t 
         r.saw_element();
         let i = names.enter(item);
         if found.is_none() && names.is(item, Ns::Meta, "generator") {
-            found = Some(shown(&item.text()));
+            found = Some(shown_plain(&item.text()));
         }
         names.leave(i);
     }
@@ -252,7 +263,7 @@ pub(crate) fn read_styles_part<'t>(
 ) -> Result<Masters<'t>, OdgError> {
     let mut masters = Masters { list: Vec::new(), holder: None };
     let auto = if flat.is_some() { File::Content } else { File::Styles };
-    // What no field reads is kept for the `.diacraft` copy of a packaged drawing; a flat drawing is never saved as one.
+    // What no field reads is held for a copy to write back (`unread.rs`). A flat drawing's is counted, not held: the open's note tells it.
     let hold = flat.is_none();
     // How many children of the root the reader has read, for the place of one it keeps.
     let mut read_before = 0usize;
@@ -281,14 +292,7 @@ pub(crate) fn read_styles_part<'t>(
                 read_before += 1;
             }
             (Ns::Office, "master-styles") => {
-                            // names was lost, as were the children of the others (a theme, notes). One that holds shapes is a background page, which keeps them as a page does.
-                            if !master.holds_shapes && !r.marks.marks(&master.name) {
-                                set.doc.keep_style(r, names, super::odfdoc::Container::Master, item)?;
-                            hold_child(r, hold, &path, read_in, item)?;
-                        }
-                    }
-                    names.leave(m);
-                }
+                styles_part::read_master_styles(r, names, tree, set, child, hold, &mut masters)?;
                 read_before += 1;
             }
             // A flat drawing's other children are counted by the flat reader, which tells them (`flat.rs`).
@@ -514,7 +518,7 @@ pub(crate) fn read_master_pages<'t>(
             read.index.set_own_layers(master.layers.is_some());
             names.leave(mark);
             // The page itself, its sheet, its names and its places, before it is made.
-            r.take_items(super::cost::PAGE)?;
+            r.take_items(cost::PAGE)?;
             let mut page = Page::new(0, &name);
             page.background = true;
             page.sheet = Arc::new(sheet);
@@ -573,6 +577,9 @@ pub(crate) fn read_content_styles<'t>(r: &mut Reader, names: &mut Names<'t>, tre
     Ok(())
 }
 
+/// Each master page by name, the first of a name where two share one, and each one's page layout.
+fn master_index<'m, 'c: 'm>(r: &mut Reader<'_>, cx: &Cx<'c>, masters: &'m [MasterOut]) -> MasterIndex<'m> {
+    let mut by_name: HashMap<&'m str, usize> = HashMap::with_capacity(masters.len());
     for (at, master) in masters.iter().enumerate() {
         by_name.entry(master.name.as_str()).or_insert(at);
     }
@@ -586,15 +593,9 @@ pub(crate) fn read_content_styles<'t>(r: &mut Reader, names: &mut Names<'t>, tre
             })
         })
         .collect();
-    let masters = MasterIndex { list: masters, by_name, layouts };
-    // What no field reads is kept for the `.diacraft` copy of a packaged drawing; a flat drawing is never saved as one.
-    let hold = flat.is_none();
-    let mut read_before = 0usize;
-                        drawing = true;
-                                if pages.len() >= most {
-                                let ordinal = pages.len();
-                                pages.push(read_page(r, names, cx, page, &masters, scale, ordinal)?);
-    if !drawing {
+    MasterIndex { list: masters, by_name, layouts }
+}
+
 /// Step 4's second half: the drawing's pages, each with its shapes.
 pub(crate) fn read_content_pages<'t>(
     r: &mut Reader,
@@ -605,27 +606,19 @@ pub(crate) fn read_content_pages<'t>(
     scale: Option<&(f64, f64)>,
     flat: Option<&Taken<'t>>,
 ) -> Result<Vec<PageOut>, OdgError> {
-    let mut pages = Vec::new();
-    let mut drawing = false;
-    let most = r.limits.max_pages.min(diacraft_doc::MAX_PAGES);
     // Each master page by name, the first of a name where two share one: a page's master page is one lookup.
-    let mut by_name: HashMap<&str, usize> = HashMap::with_capacity(masters.len());
+    let masters = master_index(r, cx, masters);
+    // What no field reads is kept for a copy to write back (`unread.rs`). A flat drawing's is counted, not held: the open's note tells it.
+    let mut state = content_pages::ContentRead { names, cx, scale, flat, hold: flat.is_none(), pages: Vec::new(), drawing: false };
+    content_pages::read_children(r, tree, &mut state, &masters)?;
+    if !state.drawing {
         return Err(OdgError::NoDrawingContent { missing: if flat.is_some() { Missing::FlatBody } else { Missing::DrawingBody } });
     }
-    Ok(pages)
+    Ok(state.pages)
 }
 
 /// One `draw:page`.
-#[allow(clippy::too_many_arguments)]
-fn read_page<'t>(
-    r: &mut Reader,
-    names: &mut Names<'t>,
-    cx: &mut Cx<'_>,
-    el: &'t El,
-    masters: &MasterIndex<'_>,
-    scale: Option<&(f64, f64)>,
-    ordinal: usize,
-) -> Result<PageOut, OdgError> {
+fn read_page<'t>(r: &mut Reader, PageInput { names, cx, el, masters, scale, ordinal }: PageInput<'_, 't, '_, '_>) -> Result<PageOut, OdgError> {
     let attrs = names.attrs(el);
     r.saw_attrs(attrs.len());
     let master_name = attrs.peek(Ns::Draw, "master-page-name").map(str::to_owned);
@@ -654,7 +647,7 @@ fn read_page<'t>(
         r.document_layers = Some(sheet.section(&diacraft_doc::SectionKey::new("Layer", None)).cloned());
     }
     // The page's own `svg:title` and `svg:desc` are the rows `visAltText` and `visAltDescription` of its sheet. **Only read, never taken out of the markup**: the
-    // page keeps its elements as it always did, and DiaCraft's own data says the rest (no `.odg` of the corpus has one on a page, so a page is written no element of its own).
+    // page keeps its elements, and DiaCraft's own data says the rest (no `.odg` of the corpus has one on a page, so a page is written no element of its own).
     alt::find(names, el).put(r, &mut sheet)?;
     let name = attrs.peek(Ns::Draw, "name").map_or_else(|| format!("Page-{}", ordinal + 1), str::to_owned);
     // What DiaCraft's document file says of the groups of this page, found by the page's name and its number among the pages of that name.
@@ -676,7 +669,7 @@ fn read_page<'t>(
     let gone = pcx.groups.values().filter(|e| e.item.is_some()).count();
     r.report.carry.gone = r.report.carry.gone.saturating_add(gone as u64);
     // The page itself, its sheet, its names and its places, before it is made.
-    r.take_items(super::cost::PAGE)?;
+    r.take_items(cost::PAGE)?;
     let mut page = Page::new(0, &name);
     page.sheet = Arc::new(sheet);
     page.shapes = SharedVec::from_vec(read.shapes);
@@ -713,7 +706,7 @@ fn keep_page_markup(
     if raw.is_empty() && passthrough.is_empty() && !has_odf {
         return Ok(());
     }
-    r.take_items(super::cost::EXT_PAGE)?;
+    r.take_items(cost::EXT_PAGE)?;
     // The name the page wrote is a string of its own.
     r.take_bytes(odf.written_master.map_or(0, str::len))?;
     let stamp = has_odf.then(|| diacraft_doc::stamp_cells(&page.sheet, &PAGE_CELLS));
@@ -745,14 +738,10 @@ pub(crate) fn assemble(
     for (at, m) in masters.iter().enumerate() {
         first_of.entry(m.name.as_str()).or_insert(at);
     }
-    if pages.len().saturating_add(backgrounds) > most {
-    // Each background page's `ID`, in the order of its master page; a page's back page is the first master page of the name it gives.
-    let mut next = u32::try_from(pages.len()).unwrap_or(u32::MAX);
-    let mut ids: Vec<Option<u32>> = Vec::with_capacity(masters.len());
-    for (m, original) in masters.iter().zip(&original) {
-    let first_page = pages.len();
-    r.report.masters = FileMasters(infos);
-    for (m, id) in masters.into_iter().zip(ids) {
+    let (original, backgrounds) = assemble_pages::background_copies(&masters, &first_of, pages.len(), most)?;
+    let (ids, back_page_of) = assemble_pages::background_ids(pages.len(), &masters, &first_of, &original);
+    r.report.masters = assemble_pages::master_infos(r, &masters, &ids, &original, &first_of, pages.len())?;
+    assemble_pages::place_pages(r, doc, index, pages, masters, &ids, &back_page_of)?;
     r.report.stats.pages = doc.pages.len();
     r.report.stats.background_pages = backgrounds;
     Ok(())

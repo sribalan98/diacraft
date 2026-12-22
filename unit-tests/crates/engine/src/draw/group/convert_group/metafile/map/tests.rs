@@ -1,7 +1,6 @@
 use super::*;
 
 #[test]
-#[test]
 fn a_frame_unit_is_the_box_over_the_frame_each_way_and_lengths_take_the_smaller() {
     let picture = mf::Picture {
         kind: mf::Kind::Emf,

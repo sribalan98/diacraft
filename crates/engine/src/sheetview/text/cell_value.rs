@@ -1,3 +1,5 @@
+//! A value of a cell, typed: what a program reads in the `value` of a cell.
+
 use serde_json::{Number, Value};
 
 /// A value of a cell, typed: what a program reads in the `value` of a cell.

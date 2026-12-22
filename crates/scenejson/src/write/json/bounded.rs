@@ -1,5 +1,11 @@
+//! Text that stops at a size: what the reader takes of a file.
+
+use std::io;
 
 /// Text that stops at a size: what the reader takes of a file.
+pub(super) struct Bounded {
+    pub(super) text: Vec<u8>,
+    pub(super) most: usize,
 }
 impl io::Write for Bounded {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
@@ -13,3 +19,4 @@ impl io::Write for Bounded {
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
+}

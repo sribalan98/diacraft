@@ -5,8 +5,8 @@ use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
 use super::doc;
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The refusal of a command in words, and the drawing, its history and its journal as they were.

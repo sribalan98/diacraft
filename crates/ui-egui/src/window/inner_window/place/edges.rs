@@ -1,3 +1,5 @@
+//! The edges of a window a drag holds: one for a side, two for a corner.
+
 /// The edges of a window a drag holds: one for a side, two for a corner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Edges {
@@ -33,3 +35,4 @@ impl Edges {
             _ => egui::CursorIcon::ResizeVertical,
         }
     }
+}

@@ -95,6 +95,8 @@ pub struct Seen {
     pub open_clips: i32,
     pub pages: usize,
     pub size: (f64, f64),
+}
+
 impl PaintedPicture {
     /// The grey sample (of a grey picture) nearest the device point `at`.
     pub fn at(&self, at: Point) -> u8 {
@@ -113,8 +115,6 @@ impl PaintedPicture {
     pub fn pixels(&self) -> u64 {
         u64::from(self.width) * u64::from(self.height)
     }
-}
-
 }
 
 impl Seen {

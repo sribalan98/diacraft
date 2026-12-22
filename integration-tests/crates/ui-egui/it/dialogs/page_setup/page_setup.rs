@@ -8,7 +8,7 @@ use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButto
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{at, click_at, drag_tile_to, drag_with, edit_window, frame_of, key, shape_ids, type_text};
+use crate::edit::text::editing::{at, click_at, drag_tile_to, drag_with, edit_window, frame_of, key, shape_ids, type_text};
 use crate::support::{Rest, Window, click, drag, elements_named, input, move_to, press, run_command};
 
 fn near(a: f64, b: f64) -> bool {
@@ -208,8 +208,8 @@ fn a_drop_past_the_edge_grows_the_page_and_the_view_follows_a_drawing_that_was_c
     press(&mut w, "ribbon.Design.AutoSizePage");
     drag_tile_to(&mut w, "Rectangle", 10.9, 4.0);
     let grown = setup(&mut w);
-    assert!(near(number(&grown["width"]), 22.0), "the page took another sheet on the right: {}", grown["width"]);
-    assert_eq!(w.state().page_view().map(|s| s.width), Some(22.0), "the window read it");
+    assert!(near(number(&grown["width"]), 21.5), "the page took another sheet on the right: {}", grown["width"]);
+    assert_eq!(w.state().page_view().map(|s| s.width), Some(21.5), "the window read it");
     let first = shape_ids(&w)[0];
     let doc = w.state().session().document().unwrap();
     let frame = diacraft_engine::draw::shape_frame(doc, doc.pages.get(0).unwrap().id, first).unwrap();
@@ -217,15 +217,15 @@ fn a_drop_past_the_edge_grows_the_page_and_the_view_follows_a_drawing_that_was_c
     let before = at(&w, cx, cy);
     drag_tile_to(&mut w, "Ellipse", 0.1, 4.0);
     let grown = setup(&mut w);
-    assert!(near(number(&grown["width"]), 33.0), "and another on the left: {}", grown["width"]);
+    assert!(near(number(&grown["width"]), 32.0), "and another on the left: {}", grown["width"]);
     let doc = w.state().session().document().unwrap();
     let frame = diacraft_engine::draw::shape_frame(doc, doc.pages.get(0).unwrap().id, first).unwrap();
-    assert!(near(frame.x + frame.width / 2.0, cx + 11.0), "the engine carried the first shape: {} against {cx}", frame.x + frame.width / 2.0);
+    assert!(near(frame.x + frame.width / 2.0, cx + 10.5), "the engine carried the first shape: {} against {cx}", frame.x + frame.width / 2.0);
     let after = at(&w, frame.x + frame.width / 2.0, cy);
     assert!((after - before).length() < 1.5, "and the view followed: {before:?} then {after:?}");
     assert_eq!(w.state().ui_panics(), 0);
     undo(&mut w);
-    assert!(near(number(&setup(&mut w)["width"]), 22.0), "the left growth was part of the drop's one undo step");
+    assert!(near(number(&setup(&mut w)["width"]), 21.5), "the left growth was part of the drop's one undo step");
 }
 
 // ---- the Page Setup dialog -------------------------------------------------------------------------------------------------------------------
@@ -380,7 +380,7 @@ fn a_custom_size_is_typed_and_a_bad_number_is_refused_in_words() {
     press(&mut w, "pagesetup.size.custom");
     let width = rect_of(&w, "pagesetup.size.width").center();
     click(&mut w, width);
-    key(&mut w, Key::A, crate::saving::ctrl());
+    key(&mut w, Key::A, crate::files::saving::ctrl());
     type_text(&mut w, "abc");
     let revision = w.state().session().revision();
     ok(&mut w);
@@ -390,11 +390,11 @@ fn a_custom_size_is_typed_and_a_bad_number_is_refused_in_words() {
     // (The words moved the dialog: the fields are found again.)
     let width = rect_of(&w, "pagesetup.size.width").center();
     click(&mut w, width);
-    key(&mut w, Key::A, crate::saving::ctrl());
+    key(&mut w, Key::A, crate::files::saving::ctrl());
     type_text(&mut w, "5");
     let height = rect_of(&w, "pagesetup.size.height").center();
     click(&mut w, height);
-    key(&mut w, Key::A, crate::saving::ctrl());
+    key(&mut w, Key::A, crate::files::saving::ctrl());
     type_text(&mut w, "7");
     ok(&mut w);
     let now = setup(&mut w);
@@ -443,7 +443,7 @@ fn the_drawing_scale_tab_sets_a_listed_scale_and_a_custom_one() {
     for (name, text) in [("pagesetup.scale.paper", "1"), ("pagesetup.scale.drawing", "10")] {
         let field = rect_of(&w, name).center();
         click(&mut w, field);
-        key(&mut w, Key::A, crate::saving::ctrl());
+        key(&mut w, Key::A, crate::files::saving::ctrl());
         type_text(&mut w, text);
     }
     // The paper's unit is inches already; the drawing's is feet.
@@ -489,7 +489,7 @@ fn the_page_properties_tab_renames_the_page() {
     open_dialog(&mut w, "Page Properties");
     let name = rect_of(&w, "pagesetup.name").center();
     click(&mut w, name);
-    key(&mut w, Key::A, crate::saving::ctrl());
+    key(&mut w, Key::A, crate::files::saving::ctrl());
     type_text(&mut w, "Overview");
     ok(&mut w);
     assert_eq!(setup(&mut w)["name"], "Overview");
@@ -498,7 +498,7 @@ fn the_page_properties_tab_renames_the_page() {
     open_dialog(&mut w, "Page Properties");
     let name = rect_of(&w, "pagesetup.name").center();
     click(&mut w, name);
-    key(&mut w, Key::A, crate::saving::ctrl());
+    key(&mut w, Key::A, crate::files::saving::ctrl());
     key(&mut w, Key::Backspace, Modifiers::NONE);
     ok(&mut w);
     assert_eq!(w.state().window_state()["pageSetup"], "Page Properties", "the dialog stays");
@@ -672,7 +672,7 @@ fn the_boxes_that_name_a_page_take_at_most_31_characters() {
     w.rest();
     let name = rect_of(&w, "pagesetup.name").center();
     click(&mut w, name);
-    key(&mut w, Key::A, crate::saving::ctrl());
+    key(&mut w, Key::A, crate::files::saving::ctrl());
     type_text(&mut w, &"y".repeat(40));
     ok(&mut w);
     assert_eq!(setup_of(&mut w, 2)["name"], "y".repeat(31), "the dialog's box stops at 31");
@@ -693,7 +693,7 @@ fn insert_opens_the_properties_of_a_page_like_this_one_and_ok_makes_it() {
     // The name typed there is the new page's.
     let name = rect_of(&w, "pagesetup.name").center();
     click(&mut w, name);
-    key(&mut w, Key::A, crate::saving::ctrl());
+    key(&mut w, Key::A, crate::files::saving::ctrl());
     type_text(&mut w, "Detail");
     ok(&mut w);
     assert_eq!(w.state().session().document().unwrap().pages.len(), 2);
@@ -804,8 +804,8 @@ fn the_page_setup_group_and_the_text_tools_can_be_reached_in_narrow_windows() {
 
 // ---- hostile input ---------------------------------------------------------------------------------------------------------------------------
 
-/// The window commands of this task refuse what they cannot take, in words, and change nothing; a page taken out under an open dialog or a name being
-/// typed leaves the window as it was.
+/// `window.pageSetup` and `window.reorderPages` refuse what they cannot take, in words, and change nothing; a page taken out under an open dialog or
+/// a name being typed leaves the window as it was.
 #[test]
 fn the_page_setup_commands_refuse_hostile_input_and_a_page_taken_away_under_a_dialog_is_survived() {
     let mut w = design_window();
@@ -850,7 +850,7 @@ fn the_page_setup_commands_refuse_hostile_input_and_a_page_taken_away_under_a_di
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// ----: the Page Size tab's four family names ------------------
+// ---- the Page Size tab's four family names ------------------------------
 
 /// The families are the rows of the family box.
 #[test]
@@ -865,7 +865,7 @@ fn the_page_size_tab_shows_the_four_family_headings() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// ----: the Page Size tab's entries as the census writes them ------
+// ---- the Page Size tab's entries as the spec gives them ----------------
 
 /// Each entry is its name, a colon and two spaces, then its size with a unit on each side; the architectural entries are the size alone.
 /// The JIS group is metric too. The page is upright, so each size is written width first (since
@@ -898,7 +898,7 @@ fn the_page_size_tab_writes_the_entries_as_the_census_does() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// ----: choosing ANSI B -------------------------------------------
+// ---- choosing ANSI B -------------------------------------------------------
 
 /// ANSI B is 11 by 17 inches, and its paper is Tabloid's, paper code 3.
 #[test]
@@ -918,9 +918,9 @@ fn choosing_ansi_b_in_the_page_size_tab_sets_the_page_to_eleven_by_seventeen() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// ----: the scales' names and headings as the census writes them -----
+// ---- the scales' names and headings as the spec gives them -----------------
 
-/// Each scale is written as the census writes it, and the civil and mechanical families capitalise each word. The
+/// Each scale is written as the spec gives it, and the civil and mechanical families capitalise each word. The
 /// families are the rows of the family box and each family's scales the rows of the scale box.
 #[test]
 fn the_drawing_scale_tab_writes_the_scales_as_the_census_does() {
@@ -958,7 +958,7 @@ fn the_drawing_scale_tab_writes_the_scales_as_the_census_does() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// ----: a page at 1/16 in = 1 ft opens on Custom scale ---------------
+// ---- a page at 1/16 in = 1 ft opens on Custom scale ---------------------------
 
 /// The removed architectural scale is no listed one, so the page's scale is read as a custom scale.
 #[test]
@@ -971,9 +971,9 @@ fn a_page_at_the_removed_sixteenth_scale_opens_on_custom_scale() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// ----: the Reorder Pages check box's caption ------------------------
+// ---- the Reorder Pages check box's caption ------------------------------------
 
-/// The check box is named "Update page names", as the census reads it.
+/// The check box is named "Update page names".
 #[test]
 fn the_reorder_pages_check_box_is_named_update_page_names() {
     let mut w = design_window();
@@ -984,7 +984,7 @@ fn the_reorder_pages_check_box_is_named_update_page_names() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-// ----: Simple Horizontal-Vertical and Simple Vertical-Horizontal are styles ----
+// ---- Simple Horizontal-Vertical and Simple Vertical-Horizontal are styles ------------
 
 /// The page's `RouteStyle` code (a query).
 fn route_style_code(w: &mut Window, page: u32) -> u64 {

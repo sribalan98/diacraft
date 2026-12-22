@@ -1,38 +1,21 @@
-//! Group and ungroup.
+//! Group and ungroup (a group is a `Shape` of `Type` `Group` whose `Shapes` hold its members; a member's cells are in the frame of its group).
+//! Members are carried between frames by [`super::lift`].
 //!
-//! (ours; a group is a `Shape` of `Type` `Group` whose `Shapes` hold its members; a member's cells are in the frame of its group).
-//! `shape.group` makes a group whose frame is the box that holds the members, in the frame
-//! they are in (the page's, or the group's they are in): its pin is the middle of the box, its `LocPinX` and `LocPinY` are half its `Width` and
-//! `Height` by formula (`Width*0.5`), its angle is 0. The members' cells are carried into it ([`super::lift`]: a move by minus the
-//! box's lower-left corner), so that each draws where it did. The group stands in the list where the topmost of its members stood, and the members
-//! keep the order they had. The shapes named must be in one list (the page's, or one group's members); a shape named with a group it is in is left
-//! to the group.
-//!
-//! the reference application renders Group live for one rectangle and greyed for a whole group.
-//! One shape alone makes a group that holds it, framed as any group is. One shape alone is refused when it is a group or a guide.
-//!
-//! (A) (what the reference application does: Group on one member of a group takes it out of the group and
-//! makes a new group that holds it alone, in front of everything on the page, in one undo step, **Group**). A member named alone is taken out as Remove from Group
-//! takes it ([`super::members::remove_from_group`], with its refusals), so it goes one level up, and a group
-//! left with no member goes with it. The new group is made there and brought to the front of that list. The reference was read for a group of
-//! the page: for a group inside a group, the front of the list the group is in is ours.
-//!
-//! `shape.ungroup` is the opposite for each group named: its members go to the list the group was in, in the place of the group, in their order,
-//! and their cells are carried out through the group's pose, which may be turned and flipped. The group's own cells go with it. **A connector
-//! glued to the group itself is left with that end a plain point where it was** (which this is for the group's shape). A group named
-//! with a group it is in is not ungrouped in the same call. A group that holds no members, which Convert to Group makes of a plain shape (
-//! (B), `draw/convert_group.rs`), has nothing to take apart: an ungroup of no group that has members, with such a group among them, is refused in words.
-//!
-//! A shape whose only members are its data graphic's was no group before its graphic: Ungroup of it takes nothing apart, leaves it as it is, and
-//! still makes one undo step, named "Ungroup". **A shape that holds members of its own besides the graphic's is taken apart as any group is**
-//! (the reading of B): its own members and its graphic's take its place and draw where they did, in one undo step named "Ungroup"; the
-//! shape goes, and with it its Shape Data, its data graphic's rows and its colours. Each of the graphic's members is left a shape of the page: an instance of
-//! its style's master that shows what it showed (the cells that read the shape are the constants of what they gave, `release_groups`, and so is the number
-//! of an icon, `data_graphic::keep_icon_numbers`), on the page's Data Graphic layer. It is no member of any shape's data graphic, so no list names a host
-//! for it.
-//!
-//! Neither command routes a connector again, and neither changes a Connect row: the `ID`s of the members stay, a glue is to a shape by its `ID`, and
-//! a formula that reaches a member by `Sheet.<id>` or by `PAR(PNT(...))` finds it where it is.
+//! The rules are in `docs/commands/shapes.md`, "Group and Ungroup": the frame and place of a new group, one shape alone,
+//! Group on one member, which takes it out as [`super::members::remove_from_group`] does and brings the new group to the front,
+//! and Ungroup, which leaves a connector glued to the group a plain point. A shape
+//! with a data graphic is ungrouped as `docs/commands/data.md`, "Data graphics on shapes", says (`release_groups`,
+//! `data_graphic::keep_icon_numbers`). Neither command routes a connector again or changes a `Connect` row: glue is by `ID`, and a formula that
+//! reaches a member by `Sheet.<id>` or `PAR(PNT(...))` finds it where it is.
+
+pub mod convert_group;
+pub mod group_drop;
+
+pub(super) mod lift;
+pub(super) mod local;
+pub(super) mod members;
+pub(super) mod nested;
+pub(super) mod refit;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
@@ -65,20 +48,6 @@ pub const MAX_GROUP_DEPTH: usize = 90;
 /// takes are capped, but one id may name a group of any number of members, and each member is carried, written and worked out.
 pub const MAX_UNGROUP_MEMBERS: usize = 50_000;
 
-// What the cells of a command cost to work out, for the tests that hold it to a count: one for each shape and cell it handles. Not kept outside tests.
-#[cfg(test)]
-thread_local! {
-    static WORK: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-fn note_work(n: usize) {
-    WORK.with(|w| w.set(w.get().saturating_add(n)));
-}
-
-#[cfg(not(test))]
-fn note_work(_: usize) {}
-
 /// What `shape.group` made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Grouped {
@@ -92,7 +61,7 @@ pub struct Grouped {
 
 /// What `shape.ungroup` did.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct Ungrouped {
+pub(crate) struct Ungrouped {
     /// How many groups were taken apart.
     pub groups: usize,
     /// The `ID`s of the shapes that were their members, in the order of the drawing.
@@ -159,6 +128,10 @@ impl Rebuilt {
     }
 }
 
+fn note_work(n: usize) {
+    crate::tally::draw::group_step(n);
+}
+
 /// Which ends of the connectors among `ids` are glued: `(ID, false)` for the begin and `(ID, true)` for the end. One pass over the page's `Connect`
 /// rows.
 pub(super) fn glued_ends(doc: &Document, page: u32, ids: &HashSet<u32>) -> HashSet<(u32, bool)> {
@@ -212,7 +185,7 @@ fn group_shape(id: u32, rect: &Rect, members: Vec<Arc<Shape>>) -> Shape {
 
 /// The cells to work out after shapes have a new parent: the pose cells of each, the cells it wrote, and the cells of its own that carry a point
 /// between frames. `shapes` is each shape's `ID` and where it is now, and `written` the names of the cells written under each, in the same order
-/// ([`lift`] gives them so): one pass, linear in the shapes and the cells.
+/// ([`lift()`] gives them so): one pass, linear in the shapes and the cells.
 pub(super) fn reparent_changes(doc: &Document, shapes: &[(u32, ShapeRef)], written: &[Vec<&'static str>]) -> Vec<(SheetRef, CellAddr)> {
     let mut changed: Vec<(SheetRef, CellAddr)> = Vec::new();
     for ((_, at), names) in shapes.iter().zip(written) {
@@ -282,7 +255,7 @@ fn take_out(doc: &mut Document, page: u32, id: u32, at: &ShapeRef) -> Result<Sha
 }
 
 /// Makes a group of the shapes named ((A)), with an `ID` above `above` and above every `ID` on the page.
-pub fn group_shapes(doc: &mut Document, page: u32, ids: &[u32], above: u32) -> Result<Grouped, Problem> {
+pub(crate) fn group_shapes(doc: &mut Document, page: u32, ids: &[u32], above: u32) -> Result<Grouped, Problem> {
     let (scan, shapes) = scan::named(doc, page, ids)?;
     let shapes = scan::outermost(shapes);
     // The one member named alone, and where it is: it is taken out of its group before the new one is made.
@@ -355,7 +328,7 @@ fn group_list(doc: &mut Document, page: u32, shapes: Vec<(u32, ShapeRef)>, id: u
     let group_ref = ShapeRef { owner: Owner::Page(page), path };
     let moved: Vec<(u32, ShapeRef)> =
         (0..shapes.len()).map(|k| (shapes.get(k).map_or(0, |(id, _)| *id), group_ref.child(u32::try_from(k).unwrap_or(u32::MAX)))).collect();
-    // An instance that becomes a member carries its master's geometry itself (kept by so that a reader that does not know
+    // An instance that becomes a member carries its master's geometry itself (so that a reader that does not know
     // the master draws it) and holds its size and its pin as formulas of the group, as a file's nested instance does. The formulas keep
     // the numbers the cells held, so nothing that reads them is worked out again.
     let members: Vec<ShapeRef> = moved.iter().map(|(_, at)| at.clone()).collect();
@@ -413,7 +386,7 @@ pub(crate) fn ungroup_names_a_graphic(doc: &Document, page: u32, ids: &[u32]) ->
 /// Takes apart the groups among the shapes named. A shape named that holds no members is left alone; when none holds any the document
 /// is not touched, and the call is refused in words if one of them is a group with no members. A shape whose only members are its data graphic's is left
 /// as it is; one that holds members of its own besides them is taken apart with them, and its graphic's members stay shapes of the page.
-pub fn ungroup_shapes(doc: &mut Document, page: u32, ids: &[u32]) -> Result<Ungrouped, Problem> {
+pub(crate) fn ungroup_shapes(doc: &mut Document, page: u32, ids: &[u32]) -> Result<Ungrouped, Problem> {
     let (_, shapes) = scan::named(doc, page, ids)?;
     let (with_members, rest): (Vec<_>, Vec<_>) =
         scan::outermost(shapes).into_iter().partition(|(_, at)| doc.shape(at).is_some_and(|s| !s.children.is_empty()));
@@ -616,35 +589,5 @@ fn replace_groups_by_members(doc: &mut Document, page: u32, groups: &[(u32, Shap
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        WORK.with(|w| w.set(0));
-        WORK.with(|w| w.get())
-    }
-
-    #[test]
-        WORK.with(|w| w.set(0));
-        let started = std::time::Instant::now();
-        let cells = reparent_changes(&doc, &shapes, &written);
-        let took = started.elapsed();
-        assert_eq!(WORK.with(|w| w.get()), 4 * usize::try_from(members).unwrap());
-        assert_eq!(cells.len(), (POSE_CELLS.len() + 3) * usize::try_from(members).unwrap());
-        // A hang guard and no measure of cost: the count above is the claim (a step for each member and each cell).
-        assert!(took < std::time::Duration::from_secs(60), "{took:?}");
-        eprintln!("listing the cells of 100,000 members: {took:?}");
-        WORK.with(|w| w.set(0));
-        let started = std::time::Instant::now();
-        let paths = member_paths(&rebuilt, &groups, &counts);
-        let took = started.elapsed();
-        let work = WORK.with(|w| w.get());
-        eprintln!("the paths of {} members of {} groups: {work} steps, {took:?}", paths.len(), groups.len());
-        // A hang guard and no measure of cost: the count above is the claim.
-        assert!(took < std::time::Duration::from_secs(60), "{took:?}");
-        WORK.with(|w| w.set(0));
-        let paths = member_paths(&rebuilt, &groups, &[50_000]);
-        let work = WORK.with(|w| w.get());
-        WORK.with(|w| w.set(0));
-        assert_eq!(WORK.with(|w| w.get()), 0, "nothing was handled");
-    }
-}
+#[path = "../../../../unit-tests/crates/engine/src/draw/group/tests.rs"]
+mod tests;

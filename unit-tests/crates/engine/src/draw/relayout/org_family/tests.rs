@@ -1,3 +1,4 @@
+use super::*;
 
 /// Every family the gallery lists names the stencil that holds its masters, which the window opens when it is chosen; a word that is no family names none.
 #[test]

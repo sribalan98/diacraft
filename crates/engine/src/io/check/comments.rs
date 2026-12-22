@@ -16,6 +16,7 @@ use super::meter::Stop;
 
 /// The place of each shape among its page's shapes, by `ID`, for each page that has a comment on a shape.
 type Orders = HashMap<u32, HashMap<u32, usize>>;
+
 /// The place of each shape of `page` among its shapes, in pre-order, by `ID`: the first shape of the page that has an `ID` is the one the number names.
 fn order(page: &Page, step: &mut dyn FnMut(usize) -> Result<(), Stop>) -> Result<HashMap<u32, usize>, Stop> {
     let mut out: HashMap<u32, usize> = HashMap::new();
@@ -29,7 +30,6 @@ fn order(page: &Page, step: &mut dyn FnMut(usize) -> Result<(), Stop>) -> Result
     }
     Ok(out)
 }
-
 
 fn lines(text: &str) -> String {
     text.replace("\r\n", "\n").replace(['\r', '\u{2028}'], "\n")

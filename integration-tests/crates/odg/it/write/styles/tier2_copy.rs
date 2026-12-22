@@ -1,20 +1,20 @@
-//! The review: an edit of a shape that was read as a copy.
+//! An edit of a shape that was read as a copy.
 //!
 //! A LibreOffice copy and paste makes a second shape whose style repeats the first's `diacraft:id` (and the first's data). The reader gives the later shape its own
-//! number and none of the data, and the index names it a copy. A save that **edits** the copy and adds a cell used to decode the style it names (the first shape's
-//! data, its `ID` among it), keep the `ID`, and write it again: the duplicate was written anew, and when the file was read the copy was a copy again, and the edit
-//! was gone. An edit of a copy gives it a tier 2 of its own (what the edit adds, its own `ID`) in a style that does not repeat the other shape's, and what is written
-//! is read back and compared, so that a duplicate written by an edit is a refused save and not a lost edit.
+//! number and none of the data, and the index names it a copy. A save that **edits** the copy gives it a tier 2 of its own (what the edit adds, its own `ID`) in a style
+//! that does not repeat the other shape's, and what is written is read back and compared, so that a duplicate written by an edit is a refused save and not a lost edit.
+//! A save that decoded the style it names (the first shape's data, its `ID` among it), kept the `ID` and wrote it again would write the duplicate anew, and on a read
+//! the copy would be a copy again and the edit gone.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Value};
 use diacraft_odg::SaveNote;
 
-use crate::docfile::rebuild;
-use crate::drawing::Drawing;
-use crate::write_core::{custom, move_by, open, open_bytes, part, real, shape_mut};
-use crate::write_new::{push_shape, rectangle};
+use crate::ext::docfile::rebuild;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{custom, move_by, open, open_bytes, part, real, shape_mut};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 /// A saved drawing whose new shape carries tier 2 (a user cell `Comment`), and the shape's id.
 fn saved_with_tier2() -> (Vec<u8>, u32) {
@@ -59,7 +59,7 @@ fn ids_of(content: &str) -> Vec<String> {
     content.split("diacraft:id=\"").skip(1).map(|r| r.split('"').next().unwrap_or_default().to_owned()).collect()
 }
 
-/// The edit of the review (probe RV1): a cell added to the copy. The copy keeps it, has an `ID` of its own, the first shape keeps its data and its `ID`, nothing is
+/// Probe RV1: a cell added to the copy. The copy keeps it, has an `ID` of its own, the first shape keeps its data and its `ID`, nothing is
 /// a copy any more, and a second save is no edit. Both shapes of a paste: the copy on a style of its own, and on the original's.
 #[test]
 fn an_edit_that_adds_a_cell_to_a_copy_gives_it_an_id_and_data_of_its_own() {

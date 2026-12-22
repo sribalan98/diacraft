@@ -1,12 +1,11 @@
-//! the review, through the command the review found it by: `shape.pin` puts a shape's pin at another place of its box and gives the pin cells
-//! formulas, with the shape drawing where it did. The `.odg` save used to be no edit at all (the frame has nothing to write), and the formulas were gone when the file was
-//! read again. They are carried now, so that the file reads back as the session holds it.
+//! Through `shape.pin`, which puts a shape's pin at another place of its box and gives the pin cells
+//! formulas, with the shape drawing where it did: the `.odg` save carries the formulas, so that the file reads back as the session holds it.
 
 use serde_json::json;
 
-use crate::odg_build::{Dir, content_of, id_of, open_drawing, read_back};
-use crate::odg_file::{four, save};
+use crate::io::formats::odgfile::odg_file::{four, save};
 use crate::run;
+use crate::support::odg_build::{Dir, content_of, id_of, open_drawing, read_back};
 
 fn formula(doc: &diacraft_doc::Document, name: &str, cell: &str) -> Option<String> {
     let shape = doc.pages.get(0).unwrap().shapes.iter().find(|s| s.name_u.as_deref() == Some(name)).unwrap();
@@ -33,8 +32,7 @@ fn a_pin_put_at_another_place_is_saved_with_its_formulas_and_the_file_reads_back
     let (doc, _) = read_back(&bytes);
     assert_eq!(formula(&doc, "A", "LocPinX"), held_x, "the pin's formulas are in the file");
     assert_eq!(formula(&doc, "A", "LocPinY"), held_y);
-    // The pin's position reads back as the session holds it too, and not as the frame's centre (the pin is the markup's edge plus the place that is carried; before it,
-    // the file said the formulas and read the pin at the centre, half a shape from where the session had it).
+    // The pin's position reads back as the session holds it too, and not as the frame's centre (the pin is the markup's edge plus the place that is carried).
     for cell in ["PinX", "PinY"] {
         let (held, back) = (value(s.document().unwrap(), "A", cell).unwrap(), value(&doc, "A", cell).unwrap());
         assert!((held - back).abs() < 1e-9, "{cell}: the session holds {held}, the file reads {back}");

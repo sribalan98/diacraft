@@ -8,7 +8,7 @@ use std::sync::Arc;
 use diacraft_doc::{Connect, Document, Shape, Value};
 use diacraft_mxfile::{Anchor, Read, ToRoute};
 
-use crate::mapping_vectors::shapes_model::{S, close, only, read_cells, read_with, top, vtx, warning};
+use crate::model::mapping_vectors::shapes_model::{S, close, only, read_cells, read_with, top, vtx, warning};
 
 /// The height of the page in inches.
 const PAGE_H: f64 = 11.0;
@@ -17,12 +17,14 @@ const PAGE_H: f64 = 11.0;
 
 const RIGHT_ANGLE: &str = "edgeStyle=orthogonalEdgeStyle;";
 
+const VECTORS: &str = include_str!("edge_vectors.tsv");
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------: an end on another connector
 
 /// The middle of its own path, as the added row of a floating end holds it.
 const MIDDLE_X: &str = "PNTX(POINTALONGPATH(Geometry1.Path,0.5))";
 const MIDDLE_Y: &str = "PNTY(POINTALONGPATH(Geometry1.Path,0.5))";
+
 /// One row of a `Connection` section.
 #[derive(Debug)]
 struct Cp {
@@ -46,37 +48,33 @@ struct NurbsConstructor {
 // ------------------------------------------------------------------------------------------------------------------------------------------------: the line ends
 
 /// The codes of the marks: `(name, code filled, code hollow, approximate filled, approximate hollow)` (the table).
-const MARKS: [(&str, u32, u32, bool, bool); 29] = [
-    ("classic", 5, 17, false, false),
-    ("classicThin", 5, 17, false, false),
-    ("block", 4, 16, false, false),
-    ("blockThin", 4, 16, false, false),
-    ("open", 1, 1, false, false),
-    ("openThin", 1, 1, false, false),
-    ("oval", 10, 20, false, false),
-    ("circle", 10, 20, false, false),
-    ("box", 11, 21, false, false),
-    ("diamond", 22, 22, true, false),
-    ("diamondThin", 22, 22, true, false),
-    ("doubleBlock", 39, 40, false, false),
-    ("ERone", 24, 24, false, false),
-    ("ERmandOne", 25, 25, false, false),
-    ("ERmany", 27, 27, false, false),
-    ("ERoneToMany", 28, 28, false, false),
-    ("ERzeroToOne", 30, 30, false, false),
-    ("ERzeroToMany", 29, 29, false, false),
-    ("dash", 24, 24, true, true),
-    ("baseDash", 24, 24, true, true),
-    ("cross", 1, 1, true, true),
-    ("circlePlus", 1, 1, true, true),
-    ("halfCircle", 1, 1, true, true),
-    ("async", 1, 1, true, true),
-    ("openAsync", 1, 1, true, true),
-    ("manyOptional", 1, 1, true, true),
-    ("none", 0, 0, false, false),
-    ("banana", 0, 0, false, false),
-    ("", 0, 0, false, false),
-];
+fn marks() -> Vec<(&'static str, u32, u32, bool, bool)> {
+    diacraft_testkit_base::tsv::rows(VECTORS)
+        .into_iter()
+        .filter(|r| r.get("case") == "marks")
+        .map(|r| {
+            (
+                leak(r.get("name")),
+                u32::try_from(r.i64("filled")).unwrap(),
+                u32::try_from(r.i64("hollow")).unwrap(),
+                r.bool("approx_filled"),
+                r.bool("approx_hollow"),
+            )
+        })
+        .collect()
+}
+
+fn route_cases(case: &str) -> Vec<(&'static str, f64, f64, &'static str)> {
+    diacraft_testkit_base::tsv::rows(VECTORS)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| (leak(r.get("style")), r.f64("route_style"), r.f64("line_route"), leak(r.get("what"))))
+        .collect()
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ builders
 
@@ -239,7 +237,7 @@ fn oracle(doc: &Document) -> (Vec<String>, Vec<String>) {
     use diacraft_calc::{Budget, EvalOptions, OperandMode, recalc_all_with};
     let report = recalc_all_with(doc, &Budget::default(), EvalOptions { operands: OperandMode::Live, ..EvalOptions::default() });
     // `TEXTWIDTH(TheText)` is the one formula the reader cannot work out: it is the width of a text it does not measure (the margins of an empty one, here), so its cached value is 0 and
-    // the engine's finish works it out (design §1.9). The two cells that follow it are left out of the comparison.
+    // the engine's finish works it out. The two cells that follow it are left out of the comparison.
     let differed = report
         .differed
         .iter()
@@ -353,7 +351,7 @@ fn distance_to_segment(p: (f64, f64), a: (f64, f64), b: (f64, f64)) -> f64 {
     (p.0 - (a.0 + t * dx)).hypot(p.1 - (a.1 + t * dy))
 }
 
-/// And the design's property: **every glued end lies on its shape's outline within 0.5 px**, for each polygon of the table, in each `direction`, turned and mirrored, whichever way it
+/// And the property: **every glued end lies on its shape's outline within 0.5 px**, for each polygon of the table, in each `direction`, turned and mirrored, whichever way it
 /// aims. The outline here is what the shape's own `Geometry` rows draw (the first section's points, as shares of its box), and the end is carried back into the shape's box by the turn and the
 /// mirror the test works out for itself, so the rows, the turn and the end are three things that agree.
 #[test]
@@ -603,15 +601,8 @@ fn v12_a_right_angle_connector_passes_each_waypoint_and_arrives_the_way_its_fixe
 /// The writer tells a right-angle route from a straight one by `ShapeRouteStyle` alone, because `ConLineRouteExt` is 1 on both.
 #[test]
 fn m_edge_r3_the_route_cells_are_one_and_one_for_right_angle_two_and_one_for_straight_and_one_and_two_for_curved() {
-    let curved_over_right_angle = format!("{RIGHT_ANGLE}curved=1;");
-    let routes = [
-        (RIGHT_ANGLE, (1.0, 1.0), "right angle"),
-        ("", (2.0, 1.0), "straight, no style"),
-        ("edgeStyle=none;", (2.0, 1.0), "straight, none"),
-        ("curved=1;", (1.0, 2.0), "curved"),
-        (curved_over_right_angle.as_str(), (1.0, 2.0), "curved over right angle"),
-    ];
-    for (style, (route_style, line_route), what) in routes {
+    let routes = route_cases("m_edge_r3_the_route_cells_are_one_and_one_for_right_angle_two_and_one_for_straight_and_one_and_two_for_curved");
+    for (style, route_style, line_route, what) in routes {
         let read = read_cells(&format!("{}{}", s_and_t(), edge("e", style, "a", "b", "")));
         let c = only_connector(&read);
         assert_eq!((num(&c, "ShapeRouteStyle"), num(&c, "ConLineRouteExt")), (Some(route_style), Some(line_route)), "{what}");
@@ -1004,7 +995,7 @@ fn m_edge_r1_a_connector_has_the_frame_cells_and_marker_connector_add_writes() {
     }
 }
 
-/// The owner's ruling of 2026-11-26: a connector DiaCraft makes has No Fill (`FillPattern` 0), so that a hollow line end takes the fill of the shape it belongs to and is see-through until a fill is
+/// A connector DiaCraft makes has No Fill (`FillPattern` 0), so that a hollow line end takes the fill of the shape it belongs to and is see-through until a fill is
 /// picked. A draw.io file gives a connector no fill, so every connector the reader makes has the cell, whatever its style says.
 #[test]
 fn an_imported_connector_has_no_fill_whatever_its_style_says_and_has_no_fill_colour() {
@@ -1178,9 +1169,10 @@ fn every_kind_of_imported_connector_is_edited_by_the_engine_without_a_refusal() 
 
 #[test]
 fn v13_each_mark_is_the_line_end_the_table_names_filled_or_hollow_and_the_approximations_are_counted() {
+    let table = marks();
     let mut cells = String::new();
     let mut expected = 0u64;
-    for (i, (name, _, _, approx_filled, approx_hollow)) in MARKS.iter().enumerate() {
+    for (i, (name, _, _, approx_filled, approx_hollow)) in table.iter().enumerate() {
         let y = f64::from(u32::try_from(i).unwrap()) * 30.0;
         for (k, fill) in [1, 0].into_iter().enumerate() {
             let id = format!("e{i}_{k}");
@@ -1198,8 +1190,8 @@ fn v13_each_mark_is_the_line_end_the_table_names_filled_or_hollow_and_the_approx
     }
     let read = read_cells(&cells);
     let found = connectors(&read);
-    assert_eq!(found.len(), MARKS.len() * 2);
-    for (i, (name, filled, hollow, _, _)) in MARKS.iter().enumerate() {
+    assert_eq!(found.len(), table.len() * 2);
+    for (i, (name, filled, hollow, _, _)) in table.iter().enumerate() {
         for (k, want) in [*filled, *hollow].into_iter().enumerate() {
             let c = &found[2 * i + k];
             let s = S(c);
@@ -1351,8 +1343,12 @@ fn m_edge_r7_the_first_label_cell_is_the_text_of_a_connector_with_none_and_the_o
     close(c.n("TxtPinY"), 0.06, "6 px to the left of the way");
     let (_, cases) = warning(&read, "drawio_not_read_yet");
     assert!(!cases.iter().any(|c| c.starts_with("edges") || c.starts_with("text")), "connectors and text are no stub any more: {cases:?}");
-    assert_eq!(crate::text_vectors::text(&shapes[0]), "First", "the first label cell is the text of the connector, which has no label of its own");
-    assert_eq!(crate::text_vectors::text(&shapes[1]), "Second", "and the other is a shape of its own with its text");
+    assert_eq!(
+        crate::model::text_vectors::text(&shapes[0]),
+        "First",
+        "the first label cell is the text of the connector, which has no label of its own"
+    );
+    assert_eq!(crate::model::text_vectors::text(&shapes[1]), "Second", "and the other is a shape of its own with its text");
 }
 
 #[test]
@@ -1380,7 +1376,7 @@ fn m_edge_r7_labels_past_the_cap_of_a_page_are_loose_text_shapes_at_their_anchor
     let read = read_cells(&cells);
     assert_eq!(warning(&read, "drawio_label_not_tied").0, 1);
     let limits = diacraft_mxfile::Limits { max_tied_labels: 3, ..diacraft_mxfile::Limits::default() };
-    let xml = crate::mapping_vectors::shapes_model::model(
+    let xml = crate::model::mapping_vectors::shapes_model::model(
         "",
         &format!(
             "{}{}",
@@ -1523,7 +1519,7 @@ fn a_hidden_connector_hides_its_additional_labels() {
 
 #[test]
 fn a_sole_hidden_layer_keeps_its_shapes_and_labels_hidden_without_a_layer_row() {
-    use crate::mapping_vectors::shapes_model::{model, read_xml};
+    use crate::model::mapping_vectors::shapes_model::{model, read_xml};
 
     let cells = format!(
         "{}{}{}",
@@ -1551,7 +1547,7 @@ fn a_sole_hidden_layer_keeps_its_shapes_and_labels_hidden_without_a_layer_row() 
 
 #[test]
 fn a_tied_labels_page_offset_recalculates_in_its_rotated_group() {
-    use crate::mapping_vectors::shapes_model::model;
+    use crate::model::mapping_vectors::shapes_model::model;
     use diacraft_mxfile::{Limits, read};
 
     for (rotation, pin) in [(0, (0.6, 0.5)), (90, (1.0, 0.1))] {
@@ -1575,7 +1571,7 @@ fn a_tied_labels_page_offset_recalculates_in_its_rotated_group() {
 
 #[test]
 fn page_tiles_include_the_position_and_box_of_connector_labels() {
-    use crate::mapping_vectors::shapes_model::model;
+    use crate::model::mapping_vectors::shapes_model::model;
     use diacraft_mxfile::{Limits, read};
     let page_size = |drawing: &Read| {
         let page = drawing.doc.pages.get(0).unwrap();
@@ -1623,7 +1619,7 @@ fn page_tiles_include_the_position_and_box_of_connector_labels() {
 /// The extent of a page holds a label turned a quarter by `horizontal=0` as it is turned, so that a page fitted round a drawing holds it.
 #[test]
 fn page_tiles_hold_a_vertical_connector_label_as_it_is_turned() {
-    use crate::mapping_vectors::shapes_model::model;
+    use crate::model::mapping_vectors::shapes_model::model;
     use diacraft_mxfile::{Limits, read};
     let ends = free((100.0, 100.0), (700.0, 100.0));
     let height = |style: &str| {
@@ -1644,7 +1640,7 @@ fn m_edge_r7_a_connectors_own_label_turns_a_quarter_for_horizontal_0() {
     let ends = free((100.0, 100.0), (300.0, 100.0));
     let read = read_cells(&edge_labelled("e", "horizontal=0;", "Flow", "", &ends));
     let edge = only_connector(&read);
-    assert_eq!(crate::text_vectors::text(&edge), "Flow");
+    assert_eq!(crate::model::text_vectors::text(&edge), "Flow");
     close(S(&edge).n("TxtAngle"), std::f64::consts::FRAC_PI_2, "draw.io's -90 degrees: the text reads bottom to top");
     assert_eq!(S(&edge).u("TxtAngle").as_deref(), Some("DEG"));
 }
@@ -1654,7 +1650,7 @@ fn m_edge_r7_a_connectors_own_label_with_no_horizontal_key_stays_level() {
     let ends = free((100.0, 100.0), (300.0, 100.0));
     let read = read_cells(&edge_labelled("e", "", "Flow", "", &ends));
     let edge = only_connector(&read);
-    assert_eq!(crate::text_vectors::text(&edge), "Flow");
+    assert_eq!(crate::model::text_vectors::text(&edge), "Flow");
     close(S(&edge).n("TxtAngle"), 0.0, "no horizontal key: the text stays level");
 }
 
@@ -1686,7 +1682,7 @@ fn an_edge_child_vertex_uses_its_upright_box_for_placement_and_page_tiles() {
         let shapes = top(&read);
         assert_eq!(shapes.len(), 3, "the first label remains the connector's own editable text");
         let c = S(&shapes[2]);
-        assert_eq!(crate::text_vectors::text(c.0), "Bay");
+        assert_eq!(crate::model::text_vectors::text(c.0), "Bay");
         // The actual connector retains its imported attachment and waypoint. Carry the text pin out of its frame.
         close(c.n("BeginX"), 2.758, "the connector keeps its source point");
         let (sin, cos) = c.n("Angle").sin_cos();
@@ -1714,9 +1710,9 @@ fn plain_edge_children_keep_their_own_rotation() {
     let shapes = top(&drawing);
     assert_eq!(shapes.len(), 5);
     let (edge, second, third) = (S(&shapes[2]), S(&shapes[3]), S(&shapes[4]));
-    assert_eq!(crate::text_vectors::text(edge.0), "First");
-    assert_eq!(crate::text_vectors::text(second.0), "Second");
-    assert_eq!(crate::text_vectors::text(third.0), "Third");
+    assert_eq!(crate::model::text_vectors::text(edge.0), "First");
+    assert_eq!(crate::model::text_vectors::text(second.0), "Second");
+    assert_eq!(crate::model::text_vectors::text(third.0), "Third");
     assert!(!third.has("Angle"), "an additional plain label without rotation needs no Angle cell");
     let extra_angle = if second.has("Angle") { second.n("Angle") } else { 0.0 };
     near(
@@ -1729,7 +1725,7 @@ fn plain_edge_children_keep_their_own_rotation() {
 
 #[test]
 fn another_shaped_edge_child_keeps_the_box_and_the_tied_or_loose_edit_behavior() {
-    use crate::mapping_vectors::shapes_model::model;
+    use crate::model::mapping_vectors::shapes_model::model;
     use diacraft_mxfile::{Limits, read};
     let xml = model(r#"pageWidth="600" pageHeight="400""#, &vertical_child("", 82.0, "ellipse", true));
     for cap in [0, 1] {
@@ -1737,13 +1733,13 @@ fn another_shaped_edge_child_keeps_the_box_and_the_tied_or_loose_edit_behavior()
         let shapes = top(&drawing);
         assert_eq!(shapes.len(), 4);
         let (edge, child) = (S(&shapes[2]), S(&shapes[3]));
-        assert_eq!(crate::text_vectors::text(edge.0), "Wire");
+        assert_eq!(crate::model::text_vectors::text(edge.0), "Wire");
         // The wire's own text is still centred on its full imported route, including the lead on the terminal face.
         let (sin, cos) = edge.n("Angle").sin_cos();
         let (tx, ty) = (edge.n("TxtPinX"), edge.n("TxtPinY"));
         near((edge.n("BeginX") + tx * cos - ty * sin, edge.n("BeginY") + tx * sin + ty * cos), (0.86, 0.942), "ordinary connector text");
         close(edge.n("Angle") + edge.n("TxtAngle"), 0.0, "ordinary connector text is upright");
-        assert_eq!(crate::text_vectors::text(child.0), "Bay");
+        assert_eq!(crate::model::text_vectors::text(child.0), "Bay");
         near((child.n("PinX"), child.n("PinY")), (0.86, 0.99), "centre in the four-inch page");
         assert_eq!(child.f("PinX").is_some(), cap == 1);
         assert_eq!(warning(&drawing, "drawio_label_not_tied").0, u64::from(cap == 0));

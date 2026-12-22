@@ -1,70 +1,44 @@
-//! Reverse Ends.
+//! Reverse Ends: the begin and the end of a one-dimensional shape swapped, so that the flow runs the other way, with the drawing kept.
 //!
-//! The cells and the swap are the specifications'; the path, the label and the words are ours. Reverse Ends swaps the begin and the end of a
-//! one-dimensional shape, so that the flow runs the other way, and **keeps the drawing**: the connector is the same line from the same shape to the same shape, walked the
-//! other way. For each shape named that has a begin and an end:
-//!
-//! * **The ends.** `BeginX` and `EndX`, `BeginY` and `EndY` change cells, each with its formula and its cached value and unit, so the glue formulas (`PAR(PNT(Sheet.4!...))`)
-//!   travel with the ends they place. A reference in a swapped formula to the shape's own `BeginX`, `BeginY`, `EndX`, `EndY`, `BegTrigger` or `EndTrigger` names the other cell
-//!   after (`BeginX` names `BegTrigger` first, so the `_WALKGLUE` formulas keep their text and the triggers swap), and **`BegTrigger` and `EndTrigger` swap**
-//!   (each names the shape its end is glued to) when the shape has both; a shape that has one only, as a connector made here with one end glued to the whole of a shape
-//!   Has it go to the other end, which holds 0 where it was.
-//! * **The glue.** The page's `Connect` rows of the shape swap `FromCell` (`BeginX` and `EndX`, `BeginY` and `EndY`) and `FromPart` (7 and 10, 8 and 11, 9 and 12) and keep
-//!   everything else: both ends stay glued to the same shapes and the same points, or the whole shape.
-//! * **The frame.** `Width`, `Angle`, `PinX` and `PinY` follow by their formulas (`Angle` turns by a half turn), through one recalculation of what the swap wrote and what reads
-//!   it, as the cells of a group moved are worked out: no end is placed by the engine's rule and no route is made again, so nothing about the shape's route or glue is guessed.
-//! * **The path.** The rows of every `Geometry` section are carried from the frame the shape had to the frame it has, and **walked the other way**: the first row is the point
-//!   the path ended at, and each row goes back to the point the one before it came from. A line stays a line, an arc keeps the side it bows to on the page (`A` changes sign),
-//!   an elliptical arc keeps its middle point, a polyline's points and a spline's control points, knots and weights go in the other order. So **a fixed route and a hand-edited
-//!   leg are the same line**, `ConFixedCode` stays, and the last row follows `Width` as it did. A path that its own rows already draw the other way (a straight line) is left
-//!   as it is, formulas and all. Line ends (`BeginArrow`, `EndArrow`, their sizes and every other format cell) stay on their own cells: the renderer puts them on the path's first
-//!   and last vertex, so **the arrow ends up at the other end**, as the documentation says.
-//! * **The label.** The text block keeps its place on the page and its direction there: `TxtPinX` and `TxtPinY` are carried through the frame, and `TxtAngle` is worked out
-//!   so that the block lies as it did (a label the connector keeps upright stays upright). A cell already right is not written. A pin that a formula drives keeps the
-//!   formula, as on a reroute: the number goes to the cell a `SETATREF` names or to the control a plain reference reads, and any other formula
-//!   places the text in the new frame. The place a dragged label keeps for the next reroute is turned over with the ends, and so is an imported label's
-//!   anchor: the fraction `f` of the route becomes `1 - f` and the offset changes its side. The station a collapsed bend keeps, measured from the begin
-//!   too, becomes `1 - f`.
-//! * **Many shapes** are one edit. A shape that has no begin and end is left alone and listed, one whose `LockBegin` or `LockEnd` is on (acts on the shapes it can, and
-//!   lists the locked ones) and one with a cell that `GUARD` protects likewise; a shape on a locked layer is refused by the registry (`cmd/locked.rs`).
-//! * **A path this command cannot read** (a row of a kind it does not carry over, a section of more rows than a call reads) is left as it is, and the shape is listed in
-//!   [`Reversal::geometry_kept`]: its ends and glue swap, and it is drawn from its new begin as its own rows say.
-//!
-//! **What it costs.** One walk of the page finds the shapes. The rows read are at most [`MAX_SHAPE_ROWS`] for a shape and [`MAX_REVERSE_ROWS`] for the call, counted before any
-//! is merged, and at most [`MAX_SECTIONS`] sections for a shape; past them the path is kept as it is. One batch of cell writes swaps the ends, one pass over the page's `Connect`
-//! rows swaps the glue, and one commit works out the cells that read the ends, whatever the number of shapes.
+//! The rules are in `docs/commands/connectors.md`, "Reverse Ends": the end cells and the triggers swap, with their formulas; the
+//! `Connect` rows swap `FromCell` and `FromPart`; the frame follows by its formulas through one recalculation, so no end is placed and no route made;
+//! the `Geometry` rows are carried to the new frame and walked the other way; the label keeps its place on the page. A locked or
+//! guarded shape is left alone and listed, and a path it cannot read keeps its rows ([`Reversal::geometry_kept`]). One walk of the page finds the
+//! shapes; at most [`MAX_SHAPE_ROWS`] rows of a shape, [`MAX_REVERSE_ROWS`] for the call and [`MAX_SECTIONS`] sections of a shape are read; one batch
+//! of writes, one pass over the `Connect` rows and one commit do the rest.
+
+mod phases;
+mod rows;
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
-use diacraft_calc::Changes;
 use diacraft_doc::{
     Cell, CellAddr, CellEdit, CellName, CellWrite, Connect, Connects, Document, EffectiveRow, FormulaSlot, Row, RowKey, SectionKey, Shape, ShapeRef,
-    SheetRef, Value, WriteOrigin, WriteOutcome,
+    SheetRef, Value, WriteOrigin,
 };
 use diacraft_geom::GeomRow;
 use kurbo::{Affine, Point};
 
-use super::connectors::write_section;
-use super::hand;
-use super::label;
-use super::read::{Pose, Reader};
-use super::route::P;
-use super::rows::{BOW_UNIT, length, plain, polyline_text, put};
-use super::scan;
-use super::settle::{recalculate_sections, route_after, settle_kept};
-use super::shapeops::{CRow, NurbsKnots, carry};
-use super::{Problem, page_mut, require_page};
+use self::rows::{end_of, reverse_rows, reversible};
+use crate::draw::label;
+use crate::draw::read::{Pose, Reader};
+use crate::draw::route::P;
+use crate::draw::rows::{BOW_UNIT, length, plain, polyline_text, put};
+use crate::draw::scan;
+use crate::draw::settle::{route_after, settle_kept};
+use crate::draw::shapeops::{CRow, NurbsKnots, carry};
+use crate::draw::{Problem, page_mut, require_page};
 use crate::stencil::number_text;
 
 /// The cells that swap, each with the one it swaps with: the place of the begin and the end (the two coordinates) and the triggers that name the shapes they are glued to.
 const PAIRS: [(&str, &str); 3] = [("BeginX", "EndX"), ("BeginY", "EndY"), ("BegTrigger", "EndTrigger")];
 
 /// The most rows of paths a call reads in all, counted before any is merged: past it the path of a shape is kept as it is.
-pub const MAX_REVERSE_ROWS: usize = 200_000;
+pub(crate) const MAX_REVERSE_ROWS: usize = 200_000;
 
 /// The most rows one section of a shape's path may have to be reversed.
-const MAX_SHAPE_ROWS: usize = super::hand::MAX_ROWS;
+const MAX_SHAPE_ROWS: usize = crate::draw::hand::MAX_ROWS;
 
 /// The most `Geometry` sections a shape may have to have its path reversed.
 const MAX_SECTIONS: usize = 16;
@@ -153,8 +127,6 @@ struct Written {
     kept: bool,
 }
 
-}
-
 impl Reversal {
     /// Why nothing was reversed, in words: the reason of the one shape named, or the first few of the several.
     pub fn refusal(&self, named: usize) -> String {
@@ -206,6 +178,8 @@ fn listed(ids: &[u32]) -> String {
 
 fn protected_words(id: u32) -> String {
     format!("shape {id} has its begin or end protected (LockBegin or LockEnd), so it is left as it is")
+}
+
 // ------------------------------------------------------------------ the formulas
 
 /// The cell a reference to `name` names after a swap, if `name` is one of the cells that swap (in any letter case).
@@ -267,10 +241,9 @@ fn moved_cell(reader: &Reader<'_>, shape: &Shape, sheet: &SheetRef, name: &str) 
     Some(Cell { value: Some(value), unit, ..Cell::default() })
 }
 
-fn reversible(rows: &[GeomRow]) -> bool {
-fn end_of(row: &CRow) -> Option<Point> {
 /// A clamped spline walked the other way: its control points, weights and knots go in the other order, the knots mirrored on the span they cover. `back` is where the reversed
 /// row ends (where the row started); `None` for a spline whose knots are not clamped at its start, since its mirror is not a row the file format writes.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the degree is a whole number from 1 to 25")]
 fn reverse_nurbs(back: Point, knots: &NurbsKnots, last_knot: f64, degree: f64, via: &[(Point, f64, f64)]) -> Option<CRow> {
     let whole = degree.round();
     if !(degree.is_finite() && (degree - whole).abs() < SAME && (1.0..=25.0).contains(&whole)) {
@@ -322,8 +295,6 @@ fn reverse_nurbs(back: Point, knots: &NurbsKnots, last_knot: f64, degree: f64, v
     })
 }
 
-        CRow::Nurbs { knots, last_knot, degree, points, .. } => reverse_nurbs(back, knots, *last_knot, *degree, points)?,
-fn reverse_rows(rows: &[CRow]) -> Option<Vec<CRow>> {
 fn near_point(a: Point, b: Point) -> bool {
     (a.x - b.x).abs() < SAME && (a.y - b.y).abs() < SAME
 }
@@ -542,13 +513,6 @@ fn judge(reader: &Reader<'_>, doc: &Document, id: u32, at: &ShapeRef, budget: &m
 
 // ------------------------------------------------------------------ the writes
 
-/// An angle brought to the range from just over -pi to pi.
-fn wrapped(a: f64) -> f64 {
-    let turn = std::f64::consts::TAU;
-    let r = a.rem_euclid(turn);
-    if r > std::f64::consts::PI { r - turn } else { r }
-}
-
 /// The sections of the shape's reversed path, or `None` when a row cannot be carried over.
 fn reversed_path(plan: &Plan, sections: &[OldSection], map: Affine) -> Option<Vec<NewSection>> {
     let mut out = Vec::new();
@@ -591,7 +555,7 @@ fn label_writes(plan: &Plan, label: &Label, map: Affine, new: &Pose, reader: &Re
             put(addr, want);
         }
     }
-    let want = wrapped(turn);
+    let want = label::wrapped(turn);
     // A label laid along its line keeps following it: its formula is turned over with the ends, and not replaced by the angle it shows now.
     let laid = reader
         .resolver()
@@ -604,7 +568,7 @@ fn label_writes(plan: &Plan, label: &Label, map: Affine, new: &Pose, reader: &Re
         let formula = diacraft_formula::parse(&formula).into();
         let edit = CellEdit::Formula { formula, value: Some(Value::from_text(&number_text(want))) };
         writes.push((plan.sheet.clone(), CellWrite { addr: CellAddr::direct("TxtAngle"), edit, origin: WriteOrigin::Drawing }));
-    } else if want.is_finite() && wrapped(reader.number(&plan.sheet, "TxtAngle") - want).abs() > SAME {
+    } else if want.is_finite() && label::wrapped(reader.number(&plan.sheet, "TxtAngle") - want).abs() > SAME {
         put(CellAddr::direct("TxtAngle"), want);
     }
     writes
@@ -635,17 +599,14 @@ pub fn reverse_ends(doc: &mut Document, page: u32, ids: &[u32]) -> Result<Revers
     }
     let reversed: HashSet<u32> = plans.iter().map(|p| p.id).collect();
     // The ends, with their formulas and values, swap in one batch of cell writes.
-    swap_connects(doc, page, &reversed)?;
+    let changed = phases::swap_end_cells(doc, page, &plans, &reversed)?;
     // What reads the ends is worked out again, and nothing else is: no end is placed by the engine's rule and no route is made again.
-    settle_kept(doc, page, &Changes { cells: changed, ..Changes::default() })?;
+    phases::settle_end_readers(doc, page, changed)?;
     // The frame is what the recalculation made it: the path and the label are carried to it.
-    let written: Vec<Written> = {
-    };
-    // The sections of the paths that were written, whole: the cells that read them (a shape tied to the path by `POINTALONGPATH`) are worked out after the write, and not by the
-    // recalculation of the swap, which read the path as it was (the same work a leg moved by hand and the jumps are given).
-        super::fields::refresh_changed(doc, page, &label_cells);
-    }
-    follow_connectors_glued_to_them(doc, &before, page, &reversed, &plans)?;
+    let written = phases::carry_to_frame(doc, &plans);
+    // The sections of the paths that were written, whole: the cells that read them (a shape tied to the path by `POINTALONGPATH`) are worked out
+    // after the write, and not by the recalculation of the swap, which reads the old one (the same work a leg moved by hand and the jumps are given).
+    phases::write_reversed_paths(doc, &before, page, &reversed, &plans, written, &mut out)?;
     Ok(out)
 }
 
@@ -698,9 +659,9 @@ fn swapped_part(part: u32) -> u32 {
 /// where it moved, as a connector is when the shape it is glued to moves. Only the connectors glued to a reversed shape are looked at, in one pass over the page's rows.
 fn follow_connectors_glued_to_them(doc: &mut Document, before: &Document, page: u32, reversed: &HashSet<u32>, plans: &[Plan]) -> Result<(), Problem> {
     // The rows of plain values that ends are glued to are placed again on the reversed path, so that a glued end stays where it is on the page (the project rule).
-    let rows = super::connector_glue::place_again(doc, before, page, &reversed.iter().copied().collect())?;
+    let rows = crate::draw::connector_glue::place_again(doc, before, page, &reversed.iter().copied().collect())?;
     if !rows.is_empty() {
-        settle_kept(doc, page, &super::connector_glue::changes_of(rows))?;
+        settle_kept(doc, page, &crate::draw::connector_glue::changes_of(rows))?;
     }
     let followers: BTreeSet<u32> = {
         let Some(p) = doc.page(page) else { return Ok(()) };
@@ -733,13 +694,5 @@ fn follow_connectors_glued_to_them(doc: &mut Document, before: &Document, page: 
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        assert_eq!(
-            swapped_refs("_WALKGLUE(EndTrigger,BegTrigger,WalkPreference)").as_deref(),
-            Some("_WALKGLUE(BegTrigger,EndTrigger,WalkPreference)")
-        );
-        let done =
-            Reversal { reversed: vec![3, 4], locked: vec![8], skipped: vec![NotReversed { id: 9, why: String::new() }], geometry_kept: vec![4] };
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/connect/reverse/tests.rs"]
+mod tests;

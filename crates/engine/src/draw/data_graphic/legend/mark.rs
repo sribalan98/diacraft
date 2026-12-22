@@ -1,8 +1,12 @@
+//! What the mark of an entry is.
+
 const SWATCH_ITEM: &str = "data-legend.color-by-value-item";
 const ICON_ITEM: &str = "data-legend.icon-item";
 const TEXT_ITEM: &str = "data-legend.text-item";
+
 /// What the mark of an entry is.
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Mark {
     /// A square of this colour (`#rrggbb` or a colour of the theme).
     Swatch(String),
     Icon,
@@ -13,6 +17,7 @@ const TEXT_ITEM: &str = "data-legend.text-item";
 }
 
 impl Mark {
+    pub(super) fn master(&self) -> &'static str {
         match self {
             Mark::Swatch(_) | Mark::Bar => SWATCH_ITEM,
             Mark::Icon => ICON_ITEM,
@@ -21,3 +26,6 @@ impl Mark {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/data_graphic/legend/mark/tests.rs"]
+mod tests;

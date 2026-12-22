@@ -1,7 +1,19 @@
+use super::fixtures::{Entry, Recording};
+use super::*;
+
+impl Share {
+    /// The key of the unit `root`, in the scope `sc` inside it.
+    fn key(&self, root: &El, sc: &Scope<Ours>) -> u128 {
+        self.keyer.key_len(root, sc).0
+    }
+
+    /// The stream of the unit `root`, in the scope `sc` inside it, of `len` bytes (what [`Share::key_len`] said).
+    fn stream(&self, root: &El, sc: &Scope<Ours>, len: u64) -> Box<[u8]> {
         let mut out = Recording(Vec::with_capacity(usize::try_from(len).unwrap_or(0)));
         walk(root, sc, &mut out);
         out.0.into_boxed_slice()
     }
+}
 
 fn el(name: &str, attrs: &[(&str, &str)], children: Vec<Node>) -> El {
     El { name: name.to_owned(), attrs: attrs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(), children }
@@ -151,6 +163,7 @@ fn the_names_of_a_part_are_one_map_for_both_kinds_given_once_and_taken_back_with
     assert!(defs.insert("b".to_owned(), section(3)));
     assert_eq!(defs.len(), 2);
     // What a name names is of one kind.
+    let kind = |name: &str| defs.get(name).map(|d| (<Sheet as Unit>::of_kind(d).map(|d| d.items), <Section as Unit>::of_kind(d).map(|d| d.items)));
     assert_eq!(kind("a"), Some((Some(1), None)));
     assert_eq!(kind("b"), Some((None, Some(3))));
     assert_eq!(kind("c"), None);
@@ -172,6 +185,7 @@ fn a_key_holds_at_most_a_few_different_units_and_a_unit_past_them_is_not_entered
     let mut share = Share::new(Sharing::Keep);
     for i in 0..BUCKET_MAX {
         assert!(share.sheets.has_room(1), "{i}");
+        assert!(share.sheets.put(1, entry(i as u64, &[u8::try_from(i).unwrap()])), "{i}");
     }
     assert!(!share.sheets.has_room(1));
     assert!(!share.sheets.put(1, entry(99, b"more")));

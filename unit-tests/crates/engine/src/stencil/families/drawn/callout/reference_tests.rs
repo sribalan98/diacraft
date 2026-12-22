@@ -1,7 +1,6 @@
 //! The Callouts gallery (and, for a US drawing): the fourteen basic tiles of `callout.insert` take the size on drop, the absence of
 //! connection points, the leader's first place and the lock of the reference style each is nearest to (M5, M7, M8, M9, M19), and a callout of a drawing read from a file offers the
 //! nearest tile by its master's name (M20). The eighteen decorative designs are not changed.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
 
@@ -49,9 +48,9 @@ const NEAREST: [(&str, &str); 14] = [
     ("Notch", "header_box"),
     ("Price Tag", "double_box"),
 ];
+
 /// A tile: its id, the size on drop in millimetres, the leader's first place in shares of the box, whether its text is held to the left and whether its proportions are locked.
 type Tile = (&'static str, (f64, f64), (f64, f64), bool, bool);
-
 
 /// A blank drawing, whose page measures in inches.
 fn session() -> Session {

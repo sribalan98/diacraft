@@ -5,8 +5,8 @@
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::doc;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::doc;
+use crate::support::native_common::Dir;
 use crate::{bad_params_msg, blank_session, check_session, page_names, run, snapshot};
 
 const WORDS: &str = "a page name must be at most 31 characters";

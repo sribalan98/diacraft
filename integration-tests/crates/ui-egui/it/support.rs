@@ -121,6 +121,8 @@ impl Rest for Window {
     fn advance(&mut self, by: Duration) {
         self.state().clock().advance(by);
     }
+}
+
 /// The app with a clock that stands still until the test advances it ([`Rest::advance`]), unless the test gave it a clock of its own. **Every window of the
 /// tests has one**: the window's timed work (a picture drawn again at rest, a failed drawing asked for again, an edit's outline kept while the picture
 /// catches up) then happens when the test lets time pass and not when the machine is slow (`clock.rs`).
@@ -153,7 +155,7 @@ fn test_clock() -> Clock {
 /// Lays the window's text out as the shipped window does. **A test window is stricter than the app**: `egui_kittest` turns on egui's `MissingGlyphPolicy::Panic`, so that
 /// a character no face draws (a label of ours with an arrow the bundled faces lack) is a failing test and not a box nobody sees. The shipped window never sets it, and
 /// egui's own default, which eframe keeps on the desktop and in the browser, is `Tofu`: a box, no panic. A test that puts a person's text in front of the window (a name
-/// typed, pasted or read from a file, in any script) calls this first, or it fails on the harness and not on the window (`tests/it/glyphs.rs`).
+/// typed, pasted or read from a file, in any script) calls this first, or it fails on the harness and not on the window (`integration-tests/crates/ui-egui/it/window/fonts/glyphs.rs`).
 pub fn as_shipped(window: &Window) {
     window.ctx.set_missing_glyph_policy(egui::MissingGlyphPolicy::Tofu);
 }
@@ -330,8 +332,6 @@ pub fn working(window: &Window) -> bool {
         || app.opening_web_page()
         || app.previewing_now()
         || app.picture_state()["busy"].as_bool().unwrap_or(false)
-}
-
 }
 
 /// Clicks the button named `name`, and gives the two frames its answer needs. Not [`Rest::rest`]: the click may start a dialog or a file

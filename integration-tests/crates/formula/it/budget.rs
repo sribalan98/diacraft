@@ -1,5 +1,5 @@
 //! A budget of nodes across formulas: the limits of the crate are per formula, so a document of many cells needs its own total
-//! (`Limits` of the reader, Task 5). `Expr::node_count` says what a tree costs by the count `MAX_NODES` limits, and
+//! (`Limits` of the reader, the reader task). `Expr::node_count` says what a tree costs by the count `MAX_NODES` limits, and
 //! `parse_with_budget` refuses a formula that would pass a budget.
 
 use diacraft_formula::{Expr, MAX_NODES, ParseErrorKind, parse, parse_with_budget};
@@ -77,7 +77,7 @@ fn a_budget_cannot_raise_the_limit_of_the_crate() {
 
 #[test]
 fn a_small_budget_stops_a_large_formula_early() {
-    // The case of the review: `F(A,A,...)` of 130 KB is 65,000 names, 130,002 nodes, which cost about 9.4 million bytes as a tree.
+    // The case: `F(A,A,...)` of 130 KB is 65,000 names, 130,002 nodes, which cost about 9.4 million bytes as a tree.
     // With a budget the tree is not built past it: the parse stops at the node that passes the budget, and the offset says where.
     let src = format!("F({})", vec!["A"; 65_000].join(","));
     assert!(src.len() > 128_000);

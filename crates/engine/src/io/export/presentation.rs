@@ -3,18 +3,19 @@
 //!
 //! `diacraft-pptx` writes the file and knows nothing of a drawing. This module decides what it is given: which pages, each page's picture, its description and whether it is marked hidden,
 //! and the document's properties. The pages are drawn one after another, as the PNG export draws a page, so one picture at a time is held as pixels. What can be refused is refused before the
-//! first page is drawn, and no clock and no count of pixels ends an export: the slides, the bytes of the file and each page's own limits bound it.
+//! first page is drawn; the slides, the bytes of the file, the time of the whole export (read before each page) and each page's own limits bound it.
 
 use std::borrow::Cow;
+use std::time::Duration;
 
 use diacraft_color::Rgba;
 use diacraft_container::xml::{El, parse};
 use diacraft_doc::{CellAddr, Document, Format, MAX_PAGES, Resolver, SheetRef, alt_text};
 use diacraft_pptx::{CustomKind, CustomProperty, Deck, MAX_SLIDES, Properties, SLIDE_HEIGHT, SLIDE_WIDTH, Slide};
 use diacraft_render::export::{ExportError, export_png_on_white};
-use diacraft_render::{Renderer, Skipped, page_paper_size};
-use diacraft_svg::merge_skipped;
+use diacraft_render::{Renderer, Skipped, merge_skipped, page_paper_size};
 use serde_json::{Value, json};
+use web_time::Instant;
 
 use crate::cmd::properties::{held_custom, kind_of};
 use crate::draw::worked::Worked;
@@ -48,6 +49,9 @@ pub struct Request<'a> {
     pub pick: Pick<'a>,
     /// The time of the export, in seconds since 1970; `None` when there is no clock.
     pub at: Option<i64>,
+    /// The most time the whole export may take, read before each page is drawn: past it the export fails in words and writes nothing. The default is
+    /// [`MAX_EXPORT_TIME`](crate::webpage::MAX_EXPORT_TIME).
+    pub max_time: Duration,
 }
 
 /// A finished presentation and what it holds.
@@ -92,6 +96,7 @@ impl Presentation {
 
 /// Writes the pages `request` picks of `doc` as a presentation, drawn by `renderer` (its faces and its threads are the caller's).
 pub fn make(doc: &Document, renderer: &mut Renderer, request: &Request<'_>) -> Result<Presentation, Failure> {
+    let deadline = Instant::now().checked_add(request.max_time);
     let pages = pick_pages(doc, request.pick)?;
     let sizes = pages
         .iter()
@@ -104,6 +109,9 @@ pub fn make(doc: &Document, renderer: &mut Renderer, request: &Request<'_>) -> R
     let (mut hidden, mut skipped) = (Vec::new(), Vec::new());
     renderer.set_paper(Some(Rgba::WHITE));
     for ((id, name), size) in pages.iter().zip(sizes) {
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            return Err(Failure::Failed(format!("the presentation took more than {} seconds", request.max_time.as_secs())));
+        }
         let drawn = export_png_on_white(renderer, doc, *id, resolution(size)).map_err(|why| not_drawn(name, &why))?;
         let sheet = SheetRef::Page(*id);
         let marked = worked.number_at(&res, &sheet, &CellAddr::direct("UIVisibility")).is_some_and(|mark| mark != 0.0);
@@ -185,3 +193,7 @@ fn custom_kind(value_type: &str) -> Option<CustomKind> {
         _ => Some(CustomKind::Text),
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/export/presentation/tests.rs"]
+mod tests;

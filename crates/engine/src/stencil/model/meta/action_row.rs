@@ -1,3 +1,7 @@
+//! One row of a master's `Actions` section.
+
+use crate::draw::actions::Behaviour;
+use crate::stencil::look::Flag;
 
 /// One row of a master's `Actions` section.
 #[derive(Clone, Copy, Debug)]
@@ -60,4 +64,3 @@ impl ActionRow {
         ActionRow { disabled: Flag::Formula(formula), ..self }
     }
 }
-

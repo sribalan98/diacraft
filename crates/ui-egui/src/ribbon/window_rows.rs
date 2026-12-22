@@ -7,8 +7,8 @@ use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 
 use super::controls::{self, Cx};
 use crate::app::DiacraftApp;
-use crate::theme::{self, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::theme::{self, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The least width of the menu, in points: room for a drawing's name, a colon and a number.
 pub(crate) const WIDTH: f32 = 240.0;

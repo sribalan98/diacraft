@@ -1,9 +1,33 @@
+//! A stencil file that was opened: its bytes and document part, and a master's part read when it is asked for.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use diacraft_doc::{Master, Shape};
+use diacraft_native::LazyPackage;
+
+use crate::memory::Hold;
+use crate::stencil::index;
+use crate::stencil::{MasterSpec, Units};
+
+use super::{Why, why};
 
 /// A stencil file that was opened: its bytes and document part, and a master's part read when it is asked for.
 #[derive(Debug)]
+pub(super) struct Loaded {
+    pub(super) file: LazyPackage,
+    /// Where each master of the file is in its list, by its `ID`: the first of an `ID`.
+    pub(super) positions: HashMap<u32, usize>,
+    /// What the file's bytes and document part take of the memory budget.
+    pub(super) base: u64,
+    /// `base` and the masters kept parsed, for as long as the stencil is kept.
+    pub(super) hold: Hold,
+}
+
 impl Loaded {
     /// The master `spec` is on a page of `units`, as the file holds it. The index says which part a master and units read, so no part is chosen by name and none
     /// the index does not name is read; the part must be the master it should be, and name only masters the index lists.
+    pub(super) fn part(&self, record: &index::Stencil, spec: &MasterSpec, units: Units) -> Result<Arc<Master>, Why> {
         let part = record.parts.iter().find(|part| part.master == spec.id).ok_or(Why::WrongFile)?;
         let number = if units == Units::Metric { part.metric } else { part.us };
         let position = *self.positions.get(&number).ok_or(Why::WrongFile)?;
@@ -33,4 +57,3 @@ fn names_only_listed(master: &Master, record: &index::Stencil) -> bool {
     }
     true
 }
-

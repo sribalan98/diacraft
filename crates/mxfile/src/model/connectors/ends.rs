@@ -1,56 +1,39 @@
-//! The ends of a connector (S-R30 and S-R31): where each end is on the page, and
-//! what it is glued to.
+//! The ends of a connector (S-R30, S-R31): where each end is, and its glue.
 //!
-//! An end is one of four things:
-//!
-//! * **Floating** (the style names no point for it): it lies where the line from the end shape's centre toward the next point of the route (the first waypoint for the source, the last for the
-//!   target, else the other end) crosses the shape's outline ([`perimeter`](super::perimeter)); it is glued to **the whole shape** (`ToPart` 3, plain values), and the engine places it by its
-//!   own rule when the shape moves.
-//! * **Fixed** (`exitX` and `exitY`, or `entryX` and `entryY`): it lies at that point of the shape's box plus its `Dx` and `Dy` px, moved to the outline along the ray from the centre when
-//!   `exitPerimeter` or `entryPerimeter` is on (the default); it is glued by **point glue** to the `Connection` row at that place (within 0.5 px, as the page sees the rows), or to a row the
-//!   reader adds there ([`points`](super::points)). The shape's turn and mirror carry the point with the shape.
-//! * **Constrained** (`portConstraint` on the shape, or the connector's `sourcePortConstraint` or `targetPortConstraint`; the words `north`, `south`, `east` and `west` are looked for anywhere
-//!   in the value): a floating end that may use only some sides is glued by point glue to the side that is nearest the next point of the route, at the point of that side's middle on the
-//!   outline, so that it stays on that side when the shape moves. A value with none of the words, or all four, is no constraint.
-//! * **On another connector**: glued by point glue to a connection point added to that connector ([`onto`](super::onto)), placed before these.
-//! * **Free**: it lies at its `sourcePoint` or `targetPoint`, with plain values and no glue. **So does an end that names no shape** (a cell that is no shape, one the page does not have, a
-//!   connector it cannot be placed on, or nothing, with no point), at its point, or else at the first waypoint (for the source) or the last (for the target), or else at the other end's place,
-//!   or else at the page's origin, and the end is counted in `drawio_end_unresolved`.
-//!
-//! **Work.** Each end is charged to [`Unit::ModelItems`] before it is placed: its steps and the pieces of the outline it walks. A shape's rows are looked up in a grid that is built once, when
-//! a fixed end first names the shape.
+//! * **Floating** (the style names no point): where the line from the shape's centre toward the next point of the route crosses its outline
+//!   ([`perimeter`]), glued to the whole shape (`ToPart` 3), so that the engine places it by its own rule when the shape moves.
+//! * **Fixed** (`exitX` and `exitY`, or `entryX` and `entryY`): that point of the box plus `Dx` and `Dy` px, moved to the outline when the perimeter is on, glued
+//!   by point glue to the `Connection` row there or to one the reader adds ([`points`](super::points)). **Constrained** ([`port_sides`]): a floating end at the
+//!   middle of the allowed side nearest the next point, by point glue, so that it stays on that side when the shape moves.
+//! * **On another connector** ([`onto`](super::onto)), placed before these. **Free**: at its own point, with no glue. An end that names no shape is
+//!   free at its point, the nearest waypoint, the other end or the page's origin, and is counted in `drawio_end_unresolved`.
 
-use super::Builder;
+mod conn;
+mod placing;
+mod tgt;
+mod which;
+
+use crate::model::Builder;
+pub(in crate::model) use conn::Conn;
+use placing::Placing;
 use std::collections::hash_map::Entry;
+use tgt::Tgt;
+pub(in crate::model) use which::Which;
 
 use super::edges::Page;
-use super::outlines::Family;
-use super::perimeter::{self, Outline, Xf};
+use super::perimeter::{self, Xf};
 use super::points::{Grid, outward};
 use super::route::Axis;
-use super::shapes::{Turned, figure_of};
-use super::stencil;
-use super::walk::Walk;
-use crate::cells::{Cell, CellId, Graph, Link, Role};
 use crate::error::DrawioError;
-use crate::geom::{Pt, clamp_px};
+use crate::model::figures::outlines::Family;
+use crate::model::figures::stencil;
+use crate::model::passes::shapes::{Turned, figure_of};
+use crate::model::passes::walk::Walk;
+use crate::read::cells::{CellId, Graph, Link, Role};
+use crate::read::geom::{Pt, clamp_px};
 use crate::report::{Reading, Unit};
 use crate::style::{Key, Style};
 
-pub(super) enum Which {
-    Source,
-    Target,
-}
-
-impl Which {
-    pub(super) fn index(self) -> usize {
-        match self {
-            Which::Source => 0,
-            Which::Target => 1,
-        }
-    }
-
-    fn other(self) -> Which {
 const NORTH: u8 = 1;
 const SOUTH: u8 = 2;
 const EAST: u8 = 4;
@@ -59,10 +42,11 @@ const WEST: u8 = 8;
 /// The longest value of a port constraint that is looked at, in characters.
 const MOST_CONSTRAINT_CHARS: usize = 256;
 
+const BOTH: [Which; 2] = [Which::Source, Which::Target];
 
 /// What an end is attached to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Glue {
+pub(in crate::model) enum Glue {
     /// Nothing: plain values.
     Free,
     /// The whole of the shape with this `ID`.
@@ -73,20 +57,20 @@ pub(super) enum Glue {
 
 /// An end, placed.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct End {
+pub(in crate::model) struct End {
     /// Where it is on the page, in px.
-    pub(super) at: Pt,
-    pub(super) glue: Glue,
+    pub(in crate::model) at: Pt,
+    pub(in crate::model) glue: Glue,
     /// The axis the route leaves along (a source) or arrives along (a target) when the end is fixed on a side: the axis of that side's normal.
-    pub(super) axis: Option<Axis>,
+    pub(in crate::model) axis: Option<Axis>,
     /// Whether the end has a place of the file's: false for an unresolved end that has no point, which has the place a guess gives it.
-    pub(super) placed: bool,
+    pub(in crate::model) placed: bool,
 }
 
 /// The two ends of a connector, and which of them name no shape and hold no place of their own.
-pub(super) struct Resolved {
-    pub(super) ends: [End; 2],
-    pub(super) unresolved: [bool; 2],
+pub(in crate::model) struct Resolved {
+    pub(in crate::model) ends: [End; 2],
+    pub(in crate::model) unresolved: [bool; 2],
 }
 
 /// The place `exitX` and `exitY` (or `entryX` and `entryY`) name.
@@ -97,19 +81,6 @@ struct Fixed {
     dx: f64,
     dy: f64,
     perimeter: bool,
-}
-
-/// A shape an end names: what its outline and its rows are measured with.
-struct Tgt<'a> {
-    index: usize,
-    id: u32,
-    cell: &'a Cell,
-    style: &'a Style,
-    family: Family,
-    group: bool,
-    xf: Xf,
-    /// The cell's box as the file draws it, for a shape whose frame `direction` turns: `xf` is that frame, and the sides a `portConstraint` names are the box's.
-    cell_xf: Option<Xf>,
 }
 
 /// What a connector's cells say about one end.
@@ -123,12 +94,16 @@ struct Spec<'a> {
     unresolved: bool,
 }
 
+/// What the ends of a connector are placed against: the page's cells and what the first pass made of them.
+pub(in crate::model) struct Ctx<'a> {
+    pub(in crate::model) graph: &'a Graph,
+    pub(in crate::model) walk: &'a Walk,
 }
 
 impl Page {
     /// Whether the cell is a group: whether any child of it is a shape, a port or a connector, or a cell that is neither and holds one (such a cell hands its own to its parent). Each shape's
     /// children are looked at once, whatever number of connectors ask; the cells looked at are charged.
-    pub(super) fn is_group(&mut self, reading: &mut Reading<'_>, graph: &Graph, cid: CellId) -> Result<bool, DrawioError> {
+    pub(in crate::model) fn is_group(&mut self, reading: &mut Reading<'_>, graph: &Graph, cid: CellId) -> Result<bool, DrawioError> {
         if let Some(known) = self.groups.get(&cid.index()) {
             return Ok(*known);
         }
@@ -152,7 +127,6 @@ impl Page {
     }
 }
 
-    fn outline(&self) -> Outline {
 impl Builder {
     /// The shape that cell `cid` is, for an end to name: `None` for a cell that is no shape (a layer, a connector, a label, a cell with neither flag, one left out).
     fn target<'a>(reading: &mut Reading<'_>, page: &mut Page, cx: &Ctx<'a>, cid: CellId) -> Result<Option<Tgt<'a>>, DrawioError> {
@@ -240,7 +214,7 @@ impl Builder {
             return Ok(End { at, glue: Glue::Point(tgt.id, ix), axis, placed: true });
         }
         let label = &self.label;
-        reading.note_lazy(super::warn::TOO_MANY_CONNECTIONS, || crate::report::page_case(label, &tgt.cell.id));
+        reading.note_lazy(crate::model::warn::TOO_MANY_CONNECTIONS, || crate::report::page_case(label, &tgt.cell.id));
         Ok(End { at, glue: Glue::Whole(tgt.id), axis, placed: true })
     }
 
@@ -342,7 +316,8 @@ impl Builder {
     }
 
     /// Places the two ends of the connector `conn`: see the module's rules. `given` are the ends that were placed on another connector, which the others aim at.
-    pub(super) fn resolve_ends(
+    /// Each end is charged to `Unit::ModelItems` before it is placed: its steps and the pieces of the outline it walks.
+    pub(in crate::model) fn resolve_ends(
         &mut self,
         reading: &mut Reading<'_>,
         page: &mut Page,
@@ -378,7 +353,7 @@ impl Builder {
 
 /// The sides a `portConstraint` value allows (S-R30): `north`, `south`, `east` and `west` are looked for anywhere in it (at most its first 256 characters), and 0 is returned when it holds
 /// none of them or all four, which is no constraint.
-pub(super) fn port_sides(text: &str) -> u8 {
+pub(in crate::model) fn port_sides(text: &str) -> u8 {
     let cut = text.char_indices().nth(MOST_CONSTRAINT_CHARS).map_or(text.len(), |(i, _)| i);
     let seen = text.get(..cut).unwrap_or(text);
     let mut bits = 0u8;
@@ -407,39 +382,6 @@ fn side_axis(tgt: &Tgt<'_>, local: Pt) -> Axis {
     if px.abs() >= py.abs() { Axis::Level } else { Axis::Upright }
 }
 
-/// What the ends of a connector are placed against: the page's cells and what the first pass made of them.
-pub(super) struct Ctx<'a> {
-    pub(super) graph: &'a Graph,
-    pub(super) walk: &'a Walk,
-}
-
-/// The connector whose ends are placed.
-pub(super) struct Conn<'a> {
-    pub(super) cell: &'a Cell,
-    /// Its style, resolved as a connector's.
-    pub(super) style: &'a Style,
-    /// Where the origin of its geometry is on the page.
-    pub(super) frame: Pt,
-    /// Its waypoints, on the page.
-    pub(super) mids: &'a [Pt],
-    /// Its route is a loop.
-    pub(super) looped: bool,
-    fn way_ref(&self, w: Which) -> Option<Pt> {
-struct Placing {
-    ends: [Option<End>; 2],
-    anchors: [Option<Pt>; 2],
-}
-
-impl Placing {
-    fn set(&mut self, w: Which, end: Option<End>, anchor: Option<Pt>) {
-    fn end(&self, w: Which) -> Option<End> {
-        self.ends.get(w.index()).copied().flatten()
-    }
-
-    fn anchor(&self, w: Which) -> Option<Pt> {
-    fn toward(&self, conn: &Conn<'_>, w: Which, tgt: &Tgt<'_>) -> Pt {
-const BOTH: [Which; 2] = [Which::Source, Which::Target];
-
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/connectors/ends/tests.rs"]
+mod tests;

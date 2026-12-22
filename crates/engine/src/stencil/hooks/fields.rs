@@ -36,9 +36,6 @@ pub(super) fn has_fields(id: &str) -> bool {
     id.split_once('.').is_some_and(|(stencil, _)| STENCILS.contains(&stencil))
 }
 
-/// The bytes the Drawing Aids' hook data takes in the program.
-#[cfg(test)]
-pub(super) fn table_bytes() -> usize {
 /// Whether the master a shape of a drawing comes from is one of the stencils with fields (its stencil, by the identity the drawing holds).
 fn ours(doc: &Document, shape: &Shape) -> bool {
     let stencil = shape.master.and_then(|m| doc.master(m)).and_then(|m| m.raw.get("BaseID").or(m.unique_id.as_deref()).and_then(stencil_of_guid));
@@ -107,3 +104,7 @@ pub(super) fn refresh_page(doc: &mut Document, page: u32) {
         let _ = crate::draw::fields::refresh(doc, crate::draw::fields::Scope::Page(page), &crate::draw::fields::Env::none(), false);
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/hooks/fields/tests.rs"]
+pub(super) mod tests;

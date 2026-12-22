@@ -152,4 +152,5 @@ pub(super) fn line(stroke: &mf::Stroke, segments: usize, map: &Map, notes: &mut 
 }
 
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/draw/group/convert_group/metafile/outline/tests.rs"]
 mod tests;

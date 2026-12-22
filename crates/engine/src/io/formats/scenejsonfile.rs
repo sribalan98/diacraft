@@ -2,6 +2,7 @@
 mod finish;
 mod room;
 pub(crate) mod words;
+
 // What the open of a scene was: the same as the open of a draw.io file, whose types these are.
 pub(crate) use crate::drawiofile::{Done, Outcome};
 use crate::import::Imported;
@@ -103,5 +104,5 @@ pub fn read_unattended(bytes: &[u8], name: &str) -> std::result::Result<Option<(
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/formats/scenejsonfile/tests.rs"]
+mod tests;

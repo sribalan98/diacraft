@@ -71,7 +71,7 @@ fn one_after_another(entries: &[(String, Vec<u8>, Pack)]) -> (Vec<u8>, Vec<Metho
             Pack::Stored => writer.add(name, data, Method::Stored).map(|()| Method::Stored),
             Pack::Deflated => writer.add(name, data, Method::Deflated).map(|()| Method::Deflated),
             Pack::Smallest => writer.add_smallest(name, data),
-            Pack::Level(level) => writer.add_at_level(name, data, *level).map(|()| Method::Deflated),
+            Pack::Level(level) => writer.add_at_level(name, data, *level),
         };
         methods.push(method.expect("an entry is added"));
     }
@@ -99,6 +99,19 @@ fn the_archive_is_byte_for_byte_the_one_entries_added_one_after_another_make_at_
             bytes.len(),
             expected.len()
         );
+    }
+}
+
+/// A level stores an entry it would make smaller than the ratio a reader takes: the methods given say so on one thread as on many.
+#[test]
+fn the_methods_given_are_the_ones_the_archive_holds_at_any_number_of_threads() {
+    let past = b"<a/>".repeat(262_144);
+    let entries = [("a.xml".to_owned(), past.clone(), Pack::Level(6)), ("b.xml".to_owned(), past, Pack::Level(6))];
+    for threads in [1, 4] {
+        let (bytes, methods) = many(&entries, Workers::new(threads));
+        let archive = Archive::read(&bytes, &Limits::default()).unwrap();
+        let held: Vec<Method> = archive.entries().iter().map(|entry| entry.compression().unwrap()).collect();
+        assert_eq!(methods, held, "{threads} threads");
     }
 }
 
@@ -151,7 +164,7 @@ fn a_refusal_is_the_first_of_the_sequence_in_its_place_and_what_came_before_it_i
             Pack::Stored => alone.add(name, data, Method::Stored),
             Pack::Deflated => alone.add(name, data, Method::Deflated),
             Pack::Smallest => alone.add_smallest(name, data).map(|_| ()),
-            Pack::Level(l) => alone.add_at_level(name, data, *l),
+            Pack::Level(l) => alone.add_at_level(name, data, *l).map(|_| ()),
         };
         if let Err(e) = r {
             expected = Some(e);

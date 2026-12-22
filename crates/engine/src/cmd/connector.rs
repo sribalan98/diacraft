@@ -9,7 +9,7 @@ use super::snap_params::{self, Ask};
 use super::{CommandSpec, has_document, optional_text, required_text, required_u32};
 use crate::Session;
 use crate::draw::{self, ConnectorInfo, End, EndGlue, Which};
-use crate::error::{Result, bad, failed};
+use crate::error::{Result, bad};
 use crate::formatting::{Align, TextFormat, VAlign, format_text};
 use crate::snap::{Glue, SnapPage, Subject, Use};
 use crate::undo_label;
@@ -32,14 +32,14 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Add Connector",
             ["Home", "Tools"],
             None,
-            "from: object, the begin: {id, point} for a shape (point: the connection point's number from 0, optional, else the nearest, and a shape with no connection point is glued \
-             to as a whole, at the place of its box nearest the other end, where a point named is refused, and a connector or a line with none is glued at the point of its path nearest the other end), \
-             {id, x, y} for a place on a connector or a line (glued at the point of its path nearest that place in inches, to the connection point it has there or to one added for the end, \
-             refused on any other shape, on the connector itself and where it would make a loop) or {x, y} for a free place in inches; \
-             to: object, the end, the same way; page: whole number, optional, the id of the page (default: the first page with the shapes named, else the first page that is not a background); \
-             snap: true or {zoom, scaling, view}, optional, snap an end given as {x, y} by the document's Snap & Glue settings: onto a connection point it is glued to (snap.settings); \
-             context: text, optional, tool or flowchart: the Dynamic connector of the flowchart notation, with 8 pt centred text on the layer Connector (made if the page lacks it): \
-             tool is what the Connector tool sends, and flowchart also takes from given as {x, y} with no to, the end 1 inch to the right of it and 1 inch below",
+            "from: object, the begin: {id, point} for a shape, {id, x, y} for a place on a connector or a line, or {x, y} for a free place in inches. In {id, point}, point is the \
+             connection point's number from 0, optional, else the nearest. A shape with no connection point is glued to as a whole, at the place of its box nearest the other end, where a \
+             point named is refused. A connector or a line with none is glued at the point of its path nearest the other end. {id, x, y} is glued at the point of its path nearest that \
+             place in inches, to the connection point it has there or to one added for the end. It is refused on any other shape, on the connector itself and where it would make a loop; \
+             to: object, the end, the same way; page: whole number, optional. The id of the page (default: the first page with the shapes named, else the first page that is not a \
+             background); snap: true or {zoom, scaling, view}, optional. Snap an end given as {x, y} by the document's Snap & Glue settings: onto a connection point it is glued to \
+             (snap.settings); context: text, optional, tool or flowchart. It is the Dynamic connector of the flowchart notation, with 8 pt centred text on the layer Connector (made if the \
+             page lacks it). The value tool is what the Connector tool sends, and flowchart also takes from given as {x, y} with no to, the end 1 inch to the right of it and 1 inch below",
             has_document,
             add
         ),
@@ -48,12 +48,12 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Reconnect Connector",
             ["Home", "Tools"],
             None,
-            "id: whole number, the connector; end: text, begin or end; target: object, where that end goes: {id, point}, {id, x, y} or {x, y}, as connector.add's from \
-             (a connector or a line with no connection point named by {id} alone is glued at the point of its path nearest where this end is now). \
-             An end whose LockBegin or LockEnd is set, and either end of a line whose LockWidth is set, is not moved: refused in words (glue still moves it with its shape); \
-             page: whole number, optional, the id of the page (default: the first page with the connector); \
-             snap: true or {zoom, scaling, view, hovered}, optional, snap a target given as {x, y}, as connector.add's does, hovered being at most 3 places of shapes the pointer came near, \
-             [{shape, x, y}] with the last one first, along whose extension lines the target is pulled while the options for them are on",
+            "id: whole number, the connector; end: text, begin or end; target: object, where that end goes: {id, point}, {id, x, y} or {x, y}, as \
+             connector.add's from. A connector or a line with no connection point named by {id} alone is glued at the point of its path nearest where this \
+             end is. An end whose LockBegin or LockEnd is set, and either end of a line whose LockWidth is set, is not moved: refused in words (glue still \
+             moves it with its shape); page: whole number, optional. The id of the page (default: the first page with the connector); snap: true or {zoom, \
+             scaling, view, hovered}, optional. Snap a target given as {x, y}, as connector.add's does. Its hovered is at most 3 places of shapes the \
+             pointer came near, [{shape, x, y}] with the last one first, along whose extension lines the target is pulled while the options for them are on",
             has_document,
             reconnect
         ),
@@ -62,10 +62,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Reverse Ends",
             ["Home", "Tools"],
             Some("Cmd+Alt+R"),
-            "id: whole number, optional, the connector or line to reverse (give id or ids, not both); \
-             ids: array of whole numbers, optional, the connectors and lines to reverse in one undo step, at most 4096 (a shape that is no connector or line is left alone and listed in the result's skipped, \
-             and one whose begin or end is protected (LockBegin or LockEnd) is left alone and listed in the result's locked); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes named)",
+            "id: whole number, optional, the connector or line to reverse (give id or ids, not both); ids: array of whole numbers, optional, \
+             the connectors and lines to reverse in one undo step, at most 4096. A shape that is no connector or line is left alone and \
+             listed in the result's skipped. One whose begin or end is protected (LockBegin or LockEnd) is left alone and listed in the \
+             result's locked; page: whole number, optional. The id of the page (default: the first page holding all the shapes named)",
             has_document,
             reverse_ends
         ),
@@ -138,7 +138,7 @@ fn dress_flowchart(doc: &mut diacraft_doc::Document, page: u32, id: u32) -> Resu
 fn add(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "connector.add";
     let named = optional_whole(p, "page", ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     // Whether the connector takes the Dynamic connector's text and layer, and whether a start with no end takes its drop's diagonal.
     let (dynamic, flowchart) = match optional_text(p, "context", ID)? {
         None => (false, false),
@@ -177,7 +177,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     if let (Some(map), false) = (out.as_object_mut(), passed.is_empty()) {
         map.insert("notes".into(), json!(passed));
     }
-    // (A curved connector on a drawing saved as an `.odg` was told so here, while the save refused it: the writer writes it as cubics.)
+    // A curved connector on a drawing saved as an `.odg` is written as cubics.
     Ok(out)
 }
 
@@ -191,7 +191,7 @@ fn reconnect(s: &mut Session, p: &Value) -> Result<Value> {
         _ => return Err(bad(ID, "`end` must be `begin` or `end`")),
     };
     let named = optional_whole(p, "page", ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let page = page_for(doc, named, &[id], ID)?;
     let k = units_per_inch(doc, page);
     let target = end_of(p, "target", ID, k)?;
@@ -224,13 +224,13 @@ fn named_shapes(p: &Value, cmd: &str) -> Result<Vec<u32>> {
     }
 }
 
-/// Reverse Ends (`draw/reverse.rs`) → `{page, reversed, ids, says, locked?, skipped?, geometry_kept?}`, and for one connector reversed also `{id, begin, end}` as
+/// Reverse Ends (`draw/connect/reverse.rs`) → `{page, reversed, ids, says, locked?, skipped?, geometry_kept?}`, and for one connector reversed also `{id, begin, end}` as
 /// `connector.reconnect` answers: the glue each end has now. A call that reverses nothing is refused in words.
 fn reverse_ends(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "connector.reverse_ends";
     let ids = named_shapes(p, ID)?;
     let named = optional_whole(p, "page", ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let page = page_for(doc, named, &ids, ID)?;
     s.edit_if(undo_label::SWAP_ENDS, |doc| {
         let done = draw::reverse_ends(doc, page, &ids).map_err(|e| e.into_engine(ID))?;

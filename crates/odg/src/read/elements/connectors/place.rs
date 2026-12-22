@@ -1,3 +1,9 @@
+//! The box a shape's `draw:glue-point` lengths are measured in, and how the model's frame stands to the page.
+
+use crate::read::Boxed;
+use crate::read::elements::connectors::Extent;
+use crate::read::elements::connectors::Linear;
+
 /// The box a shape's `draw:glue-point` lengths are measured in, and how the model's frame stands to the page.
 ///
 /// **LibreOffice 26.8.2.2 places such a point in the page's axes, from the box the shape takes up on the page, and turns and mirrors it with nothing**: a point
@@ -31,11 +37,13 @@ impl Place {
     }
 
     /// The turn's sine and cosine, with what is past twelve places left out: a quarter turn read from radians is a quarter turn.
+    pub(super) fn sin_cos(&self) -> (f64, f64) {
         let snap = |v: f64| if v.abs() < 1.0e-12 { 0.0 } else { v };
         (snap(self.angle.sin()), snap(self.angle.cos()))
     }
 
     /// The box on the page about the pin, for a shape of `w` by `h` (inches).
+    pub(super) fn extent(&self, (w, h): (f64, f64)) -> Extent {
         let (s, c) = self.sin_cos();
         match self.boxed {
             Boxed::Outline(e) => e,
@@ -63,6 +71,7 @@ impl Place {
 
     /// A point of the page about the pin (`x`, `y`, page axes, y up) in the shape's own frame, from its bottom left: back through the turn, then the flips, plus half the
     /// size.
+    pub(super) fn local(&self, x: Linear, y: Linear) -> (Linear, Linear) {
         let (s, c) = self.sin_cos();
         let (fx, fy) = (if self.flip.0 { -1.0 } else { 1.0 }, if self.flip.1 { -1.0 } else { 1.0 });
         let lx = x.times(c).plus(y.times(s)).times(fx);
@@ -71,6 +80,7 @@ impl Place {
     }
 
     /// A direction of the page (y up) in the shape's own frame: back through the turn, then the flips. What is past twelve places is left out.
+    pub(super) fn local_direction(&self, (dx, dy): (f64, f64)) -> (f64, f64) {
         let (s, c) = self.sin_cos();
         let (fx, fy) = (if self.flip.0 { -1.0 } else { 1.0 }, if self.flip.1 { -1.0 } else { 1.0 });
         let snap = |v: f64| {
@@ -113,3 +123,11 @@ impl Place {
         (snap(ax * c - ay * s), snap(ax * s + ay * c))
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/read/elements/connectors/place/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/odg/src/read/elements/connectors/place/kani_proofs.rs"]
+mod kani_proofs;

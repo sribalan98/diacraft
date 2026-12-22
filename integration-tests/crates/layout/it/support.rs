@@ -9,7 +9,9 @@ pub fn node(w: f64, h: f64, x: f64, y: f64) -> Node {
 
 /// `count` shapes of 2 by 1, put in a row at the places a person would have left them (x = 5 i, y = 0).
 pub fn row(count: usize) -> Vec<Node> {
-    (0..count).map(|i| node(2.0, 1.0, 5.0 * i as f64, 0.0)).collect()
+    #[expect(clippy::cast_precision_loss, reason = "a test row holds a few shapes")]
+    let nodes = (0..count).map(|i| node(2.0, 1.0, 5.0 * i as f64, 0.0)).collect();
+    nodes
 }
 
 pub fn graph(nodes: Vec<Node>, edges: &[(u32, u32)]) -> Graph {

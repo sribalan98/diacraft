@@ -1,9 +1,16 @@
+//! The original a save splices into: a package opened, or a flat document's bytes.
+
+use super::super::super::super::{WriteError, WriteWork};
+use crate::package::Opened;
+use crate::write::splice::package::parts::package_part;
+use std::borrow::Cow;
 
 /// The original a save splices into: a package opened, or a flat document's bytes.
 pub(crate) enum Source<'s, 'o> {
     Package(&'s mut Opened<'o>),
     Flat(&'s [u8]),
 }
+
 impl<'s> Source<'s, '_> {
     /// Whether the original is a flat document.
     pub(crate) fn is_flat(&self) -> bool {

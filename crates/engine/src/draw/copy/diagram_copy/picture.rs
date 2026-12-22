@@ -61,5 +61,5 @@ pub(super) fn address(content_type: &str, bytes: &[u8]) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/copy/diagram_copy/picture/tests.rs"]
+mod tests;

@@ -1,25 +1,18 @@
-//! Paper, page sizes and drawing scales: the tables behind page setup.
+//! Paper, page sizes and drawing scales: the tables behind page setup (`docs/commands/page.md`, "Size, paper and orientation" and "Drawing scale").
 //!
-//! **Sources.** The number `PaperKind` holds is a Windows paper code (which gives no list of the codes). The
-//! codes and sizes below are from two public pages, both read 2026-11-07: the numbers from Microsoft's Excel VBA reference for the
-//! `XlPaperSize` enumeration (<https://learn.microsoft.com/en-us/office/vba/api/excel.xlpapersize>), which uses the Windows codes, and the
-//! sizes from the `DEVMODE` structure's page (<https://learn.microsoft.com/en-us/windows/win32/api/wingdi/ns-wingdi-devmodea>). The sizes of
-//! the named page sizes are ISO 216 (A0 to A6), the JIS B4 and B5, the North American loose sizes, ANSI engineering A to E and the ARCH sizes, as the Wikipedia
-//! article <https://en.wikipedia.org/wiki/Paper_size> gives them (read 2026-11-07). Which sizes a gallery offers, their ids and their names, and
-//! the drawing scales that follow, are **ours**: no specification lists them.
+//! The number `PaperKind` holds is a Windows paper code; the codes and their sizes are those of.
+//! The named page sizes are ISO 216 (A0 to A6), the JIS B4 and B5, the North American loose sizes, ANSI
+//! engineering A to E and the ARCH sizes, as <https://en.wikipedia.org/wiki/Paper_size> gives them. Which sizes a gallery offers, their ids and their
+//! names, and the drawing scales that follow, are **ours**: no specification lists them.
 //!
 //! Every size here is **portrait** (width at most height), in paper inches; a page or a sheet in landscape is the same size turned.
-
-use diacraft_units::Unit;
 
 // The paper table, the code of the paper a page prints on when its sheet names none, and the way a sheet is held are the print's own
 // (`diacraft_render::print`): Page Setup and Print read the same table, so a page set to a paper prints on that paper.
 pub use diacraft_render::print::{DEFAULT_PAPER, Orientation, PAPERS, Paper, paper};
 
-const fn mm(n: f64) -> f64 {
-    n / 25.4
-}
-
+use Unit::{Foot as Ft, Inch as In, Millimetre as Mm};
+use diacraft_units::Unit;
 
 /// The page sizes the Size gallery offers, in its order.
 pub const SIZES: &[SizePreset] = &[
@@ -54,8 +47,6 @@ pub const SIZES: &[SizePreset] = &[
 /// How near a page's size is to a named size for it to be that size: 0.002 inch (0.05 mm), so that a file's 8.268 by 11.693 is A4.
 pub const SIZE_TOLERANCE: f64 = 0.002;
 
-/// The named size a rectangle of `width` by `height` paper inches is, in either orientation.
-pub fn size_named(width: f64, height: f64) -> Option<&'static SizePreset> {
 /// The drawing scales the page setup offers, in its order. Choosing one writes `PageScale` and `DrawingScale` (`V` in inches, `U` the unit named
 /// here) and `DrawingScaleType`; the shapes' own cells are not changed.
 pub const SCALES: &[ScalePreset] = &[
@@ -137,6 +128,10 @@ pub struct ScalePreset {
     pub drawing: (f64, Unit),
 }
 
+const fn mm(n: f64) -> f64 {
+    n / 25.4
+}
+
 const fn size(
     id: &'static str,
     name: &'static str,
@@ -147,12 +142,15 @@ const fn size(
 ) -> SizePreset {
     SizePreset { id, name, group, width, height, paper_kind, size_type }
 }
+
 /// The size named `id` (in any case).
 pub fn size_preset(id: &str) -> Option<&'static SizePreset> {
     let id = id.trim();
     SIZES.iter().find(|s| s.id.eq_ignore_ascii_case(id))
 }
 
+/// The named size a rectangle of `width` by `height` paper inches is, in either orientation.
+pub(super) fn size_named(width: f64, height: f64) -> Option<&'static SizePreset> {
     let (short, long) = if width <= height { (width, height) } else { (height, width) };
     SIZES.iter().find(|s| (s.width - short).abs() <= SIZE_TOLERANCE && (s.height - long).abs() <= SIZE_TOLERANCE)
 }
@@ -160,8 +158,6 @@ pub fn size_preset(id: &str) -> Option<&'static SizePreset> {
 const fn scale(id: &'static str, name: &'static str, kind: u8, paper: (f64, Unit), drawing: (f64, Unit)) -> ScalePreset {
     ScalePreset { id, name, kind, paper, drawing }
 }
-
-use Unit::{Foot as Ft, Inch as In, Millimetre as Mm};
 
 /// The scale named `id` (in any case).
 pub fn scale_preset(id: &str) -> Option<&'static ScalePreset> {
@@ -183,7 +179,5 @@ pub fn scale_family(kind: u8) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/page/paper/tests.rs"]
+mod tests;

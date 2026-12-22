@@ -1,6 +1,6 @@
 //! The language written into a drawing's cells: the document's language, and what a new drawing is made in.
 //!
-//! The document's language is two cells that always agree (`DocLangID` of the document sheet and the core properties' language), and changing it rewrites no run
+//! The document's language is two cells that always agree (`DocLangID` of the document sheet and the core properties' language), and changing it rewrites no run.
 //! A **new** drawing also states the language on its root style, the `LangID` of the `Character` row 0 and the shape's own `LangID`, so that every run with no cell
 //! of its own reads it. Nothing of the person's settings goes into a drawing but this one language.
 

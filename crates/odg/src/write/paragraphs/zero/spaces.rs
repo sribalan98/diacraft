@@ -1,3 +1,7 @@
+//! The writer of the characters of a paragraph that holds elements, in one pass over its characters in pieces: [`Spaces::text`] for each piece of characters and [`Spaces::field`] for the characters a field element stands for.
+
+use crate::read::kept::readback::MOST_SPACES;
+
 /// What stands just before the next character as the writer writes a paragraph's content (the reader's white space state).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Last {
@@ -55,6 +59,7 @@ impl<'a> Spaces<'a> {
         let (p, declare) = (self.prefix, self.declare);
         let mut plain = String::new();
         let flush = |plain: &mut String, out: &mut String| {
+            out.push_str(&diacraft_container::xml::escape::minimal_text(plain));
             plain.clear();
         };
         let mut it = piece.chars().peekable();
@@ -106,6 +111,7 @@ impl<'a> Spaces<'a> {
         self.last = Last::Field;
     }
 
+    /// Notes that an element was written that shows `len` characters **the last of which is no white space** (the model writer's fields, [`crate::write::model::text_model`]): a space after it
     /// is a space the reader reads, as after a character, and is written plain.
     pub(crate) fn shown(&mut self, len: usize) {
         self.at = self.at.saturating_add(len);
@@ -114,3 +120,5 @@ impl<'a> Spaces<'a> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/paragraphs/zero/spaces/tests.rs"]
+mod tests;

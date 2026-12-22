@@ -1,14 +1,14 @@
 //! One link given to several shapes at once (`hyperlink.add`), as Insert, Links, Link does with more than one shape selected ("With
-//! several shapes", census F379). The two rectangles of F379 are linked in **one undo step**, "Insert Hyperlinks", and one Undo clears both.
+//! several shapes"). The two rectangles are linked in **one undo step**, "Insert Hyperlinks", and one Undo clears both.
 //!
-//! The brief's provisional rule, still open at the census: the links are **added**: a shape keeps the links it holds and gains the new ones after
+//! Provisional: the links are **added**: a shape keeps the links it holds and gains the new ones after
 //! them. A shape on a locked layer is passed over and named in `skipped`; with every shape named on one the call is refused in words.
 
 use diacraft_doc::{Document, Owner, RowKey, SectionKey};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 const WEB: &str = "https://example.org/start";
@@ -50,7 +50,7 @@ fn two_rectangles() -> (Session, u32, u32) {
     (s, a, b)
 }
 
-/// F379: two rectangles selected, one link typed, OK. Both are linked, in one undo step named "Insert Hyperlinks", and one Undo clears both.
+/// Two rectangles selected, one link typed, OK. Both are linked, in one undo step named "Insert Hyperlinks", and one Undo clears both.
 #[test]
 fn two_rectangles_gain_the_link_in_one_undo_step_and_one_undo_clears_both() {
     let (mut s, a, b) = two_rectangles();
@@ -199,7 +199,7 @@ fn the_add_is_refused_whole_for_a_bad_link_an_unknown_shape_or_too_many_links() 
     assert_eq!(snapshot(&s), before);
 }
 
-/// The params doc names the keys the command takes, in order (kept here, out of the sweep's tests, which are at their size).
+/// The params doc names the keys the command takes, in order (kept here, not in `command_sweep.rs`, which is at its size).
 #[test]
 fn the_params_doc_names_the_keys_of_hyperlink_add() {
     let keys = diacraft_engine::param_keys(diacraft_engine::find_command("hyperlink.add").unwrap().params).unwrap();

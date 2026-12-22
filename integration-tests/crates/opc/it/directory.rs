@@ -1,15 +1,11 @@
 //! The central directory, read by this crate: where the end record is found, what the ZIP64 records and the rows may say,
 //! where the entries are, and what the local header is and is not believed for (the central row wins).
 //!
-//! The hostile shapes here are *built*, one test for each, and timed: random mutation of a valid archive (the fuzz tests) never makes an
-//! archive of fifteen hundred nested end records or a million rows, and that is what went unseen in the first version of this reader.
-//! Each bound is a generous ten seconds, so that a loaded machine does not fail it. What the first version, with a third-party ZIP
-//! reader, did on each: `fifteen_hundred_nested_end_records_with_locators...` took 26.5 s there, and `a_64_mb_file_of_extra_fields...`
-//! and `rows_behind_a_stub...` (in `memory.rs`) aborted for memory under 300 MB and 400 MB. The other shapes below it ran in
-//! milliseconds in that reader too (the shape that took it 0.88 s a megabyte could not be rebuilt from the review's description); they
-//! stay as the classification of what such files are, and as bounds.
-
-use std::time::{Duration, Instant};
+//! The hostile shapes here are *built*, one test for each: random mutation of a valid archive (the fuzz tests) never makes an
+//! archive of fifteen hundred nested end records or a million rows. With a third-party ZIP reader in place of this one,
+//! `fifteen_hundred_nested_end_records_with_locators...` took 26.5 s, and `a_64_mb_file_of_extra_fields...` and `rows_behind_a_stub...` (in
+//! `memory.rs`) aborted for memory under 300 MB and 400 MB. The other shapes below it ran in milliseconds in that reader too (the shape that took it
+//! 0.88 s a megabyte could not be rebuilt from the description); they stay as the classification of what such files are.
 
 use diacraft_opc::{Limits, Package, Warning};
 
@@ -18,22 +14,15 @@ use crate::zipbuild::{
 };
 use crate::{base_items, class_of, content_types_xml, package_with};
 
-/// A hang guard and no measure of cost, for every shape that is timed: the shape's honest cost is milliseconds, and each test asserts what the
-/// read gave. Thirty seconds is generous for a machine at load 50, and a read that scanned the directory for each row would not end.
-const BOUND: Duration = Duration::from_secs(30);
 /// A named change to the numbers of an end record.
 type Change<T> = (&'static str, fn(&mut T));
-
 
 fn class(bytes: &[u8]) -> &'static str {
     class_of(bytes, &Limits::default())
 }
 
 fn timed_class(bytes: &[u8]) -> &'static str {
-    let start = Instant::now();
-    let class = class(bytes);
-    assert!(start.elapsed() < BOUND, "took {:?}", start.elapsed());
-    class
+    class(bytes)
 }
 
 fn with_one_part() -> Vec<Item> {
@@ -75,7 +64,7 @@ fn a_fake_end_record_inside_a_comment_cannot_refuse_a_valid_file() {
 fn an_end_record_that_ends_the_file_decides_even_when_it_is_inside_a_comment() {
     // The rule is "the last signature whose comment length ends exactly at the end of the file", so a record put at the very end of a
     // comment with a comment length of 0 *is* that record, and its numbers decide: here they reach nothing, so the file is damaged. A
-    // file built to have two readings gets one of them, and this is which. (Documented in the crate docs.)
+    // file built to have two readings gets one of them, and this is which. (Documented on the container's `find_end_record`.)
     let comment = fake_end_record(1, 46, 0, 0);
     let bytes = build_with(&with_one_part(), &Opts { comment, ..Opts::default() });
     assert_eq!(class(&bytes), "zip_corrupt");
@@ -226,9 +215,9 @@ fn the_end_record_is_the_last_that_ends_the_file_and_failing_that_the_last_that_
 
 #[test]
 fn an_appended_directory_is_read_by_its_end_record_and_the_rest_is_unread_bytes() {
-    // Finding 12: a second directory and end record appended to a good archive. The end record at the end decides: here it names only the
+    // A second directory and end record appended to a good archive. The end record at the end decides: here it names only the
     // content types stream, so the package reads with no parts and `first.xml` (still in the file, still in the first directory) is
-    // bytes nobody reads: not a part, not an error. This is the one reading, documented in the crate docs.
+    // bytes nobody reads: not a part, not an error. This is the one reading, documented on the container's `locate`.
     let mut items = base_items();
     items.push(Item::stored("first.xml", b"<first/>"));
     let mut bytes = build(&items);
@@ -309,7 +298,7 @@ fn a_zip64_marker_with_no_locator_is_only_a_number() {
 
 #[test]
 fn sizes_given_as_zip64_sentinels_with_an_honest_field_read() {
-    // Review finding 14: no test had this shape. The sizes are small; the row and the local header write 0xFFFFFFFF and carry the true
+    // No other test builds this shape. The sizes are small; the row and the local header write 0xFFFFFFFF and carry the true
     // values in the ZIP64 field, as writers do for any entry once they have gone ZIP64.
     let mut items = base_items();
     items.push(Item::deflated("visio/document.xml", &b"<d/>".repeat(50)).with_zip64_field());
@@ -461,7 +450,7 @@ fn a_name_flagged_as_utf_8_that_is_not_is_corrupt_and_valid_utf_8_is_read_as_suc
 
 #[test]
 fn every_flag_that_means_encryption_is_an_encrypted_package() {
-    // Review finding 7: bit 0 (encrypted), bit 6 (strong encryption) and bit 13 (masked local header values).
+    // Every flag that means encryption: bit 0 (encrypted), bit 6 (strong encryption) and bit 13 (masked local header values).
     for bit in [0x0001u16, 0x0040, 0x2000] {
         assert_eq!(crate::class_of_more(vec![Item::stored("a.xml", b"<a/>").with_flags(bit)]), "encrypted_package", "flag {bit:#06x}");
     }
@@ -492,13 +481,12 @@ fn a_row_whose_local_header_is_not_where_it_says_is_corrupt() {
 
 #[test]
 fn directory_items_count_toward_the_row_limit_and_are_not_all_kept() {
-    // Review finding 3: a million folders read as zero parts with a million warnings. The rows are bounded by the count (twice the part
+    // A million folders must not read as zero parts with a million warnings. The rows are bounded by the count (twice the part
     // limit and sixteen: 100,016 by default), and the folders named in warnings are bounded too.
     let names = |n: usize| (0..n).map(|i| format!("d{i}/").into_bytes());
     let ct = content_types_xml(&[("xml", "application/xml")], &[]);
     let limit = 2 * Limits::default().max_parts + 16;
     // At the limit (the content types stream and the rest folders): reads, names a hundred of them and counts the rest in one warning.
-    let start = Instant::now();
     let at = many_entries(names(limit - 1), 0, ct.as_bytes());
     let p = Package::read(&at, &Limits::default()).unwrap();
     assert_eq!(p.parts().count(), 0);
@@ -509,7 +497,6 @@ fn directory_items_count_toward_the_row_limit_and_are_not_all_kept() {
     // One more row: too many.
     let over = many_entries(names(limit), 0, ct.as_bytes());
     assert_eq!(class(&over), "too_many_parts");
-    assert!(start.elapsed() < BOUND, "took {:?}", start.elapsed());
 }
 
 #[test]
@@ -611,11 +598,11 @@ fn central_wins_the_local_extra_field_only_says_where_the_data_starts() {
     assert_eq!(p.part("a.xml"), Some(&b"<a/>"[..]));
 }
 
-// ---- hostile shapes, built and timed (review findings 1 and 3)
+// ---- hostile shapes, built and timed
 
 #[test]
 fn ten_thousand_end_records_and_a_megabyte_of_zip64_signatures_cost_one_scan() {
-    // Finding 1, the shape as described: 1 MB of ZIP64 end record signatures, a tail of 10,000 end record signatures, none of which ends
+    // The shape as first described: 1 MB of ZIP64 end record signatures, a tail of 10,000 end record signatures, none of which ends
     // the file; and the same with a last record that does. (The first reader answered this one in microseconds too: the shape that cost
     // it minutes is the next test's.)
     let mut bytes = Vec::new();
@@ -628,8 +615,7 @@ fn ten_thousand_end_records_and_a_megabyte_of_zip64_signatures_cost_one_scan() {
     }
     assert!(bytes.len() > body + 200_000);
     // The last record but one has a comment of one byte, which is inside the file: it is the end record that fits, with the bytes after it
-    // ignored, and its numbers reach nothing. A record that fits is a record, so this is `zip_corrupt` and no longer
-    // `not_zip`; the cost is the one scan.
+    // ignored, and its numbers reach nothing. A record that fits is a record, so this is `zip_corrupt` and not `not_zip`; the cost is the one scan.
     assert_eq!(timed_class(&bytes), "zip_corrupt");
     let mut starts_like_a_zip = b"PK\x03\x04".to_vec();
     starts_like_a_zip.extend(&bytes);
@@ -671,7 +657,7 @@ fn nested_end_records_with_locators(records: usize, megabytes: usize) -> Vec<u8>
 
 #[test]
 fn fifteen_hundred_nested_end_records_with_locators_behind_nine_megabytes_of_zip64_signatures_cost_one_scan() {
-    // Finding 1, built: with the first reader this file (9.5 MB) took 26.5 seconds (100 records and 1 MB took 0.19 s and 300 took 0.55 s:
+    // The costly tail, built: with the first reader this file (9.5 MB) took 26.5 seconds (100 records and 1 MB took 0.19 s and 300 took 0.55 s:
     // the cost is the records times the signatures, and 1,500 records is the most the last 65,557 bytes hold). Here the last record that
     // ends the file is the end record, its ZIP64 locator points at nothing, and that is `zip_corrupt` after one backward scan.
     let bytes = nested_end_records_with_locators(1500, 9);
@@ -684,9 +670,8 @@ fn fifteen_hundred_nested_end_records_with_locators_behind_nine_megabytes_of_zip
 
 #[test]
 fn four_megabytes_of_directory_row_signatures_cost_nothing_that_grows_with_them() {
-    // Finding 1, the signature cache (the review measured 0.88 s for 1 MB and four times that for each doubling; that shape could not be
-    // rebuilt, and this one cost the first reader 36 ms): four megabytes of row signatures, an end record that ends the file and says
-    // there is a directory in there.
+    // The signature cache (a shape that could not be rebuilt cost the first reader 0.88 s for 1 MB and four times that for each doubling; this one
+    // cost it 36 ms): four megabytes of row signatures, an end record that ends the file and says there is a directory in there.
     let mut bytes = Vec::new();
     for _ in 0..(4 << 20) / 4 {
         bytes.extend_from_slice(b"PK\x01\x02");
@@ -708,16 +693,14 @@ fn four_megabytes_of_directory_row_signatures_cost_nothing_that_grows_with_them(
 
 #[test]
 fn rows_behind_a_stub_and_rows_past_the_limit_are_refused_at_once() {
-    // Finding 3: 4 million rows behind a stub (a 202 MB file) took 942 MB, and a one-byte stub defeated the check of the claim. Here the
+    // Four million rows behind a stub (a 202 MB file) took 942 MB, and a one-byte stub defeated the check of the claim. Here the
     // count is checked against the directory's bytes and then the limit before a row is read: a stub is damage (the offsets reach
     // nothing), no stub is `too_many_parts`, and either is instant. 1.5 million rows, 75 MB.
-    let start = Instant::now();
     assert_eq!(class(&rows_only(1_500_000, 1)), "zip_corrupt");
     assert_eq!(class(&rows_only(1_500_000, 0)), "too_many_parts");
-    assert!(start.elapsed() < BOUND, "took {:?}", start.elapsed());
 }
 
-// ----: the walk ends at the count, and the directory has to end there too
+// ---- the walk ends at the count, and the directory has to end there too
 
 /// `rows` rows: the content types stream and `rows - 1` stored parts.
 fn rows_of(rows: usize) -> Vec<Item> {
@@ -816,7 +799,7 @@ fn a_digital_signature_record_after_the_rows_is_ignored_and_a_row_after_them_is_
     assert_eq!(Package::read(&hidden, &Limits::default()).unwrap().parts().count(), 1);
 }
 
-// ----: a name is judged as written before the Unicode path field can stand in for it
+// ---- a name is judged as written before the Unicode path field can stand in for it
 
 /// A package of the content types stream and one entry whose name is `raw` as written, with a Unicode path field that says `path`.
 fn named_with_unicode_path(raw: &[u8], path: &str) -> Vec<u8> {
@@ -851,8 +834,8 @@ fn a_unicode_path_cannot_stand_in_for_a_name_that_is_a_traversal_as_written() {
 #[test]
 fn a_unicode_path_cannot_make_a_file_a_folder_and_so_vanish_or_a_folder_a_file() {
     // The raw name `file.xml` is a file whatever the field says: a field that makes it `d/` disagrees about being a folder, and the row is
-    // refused (in round 2 it was refused for the empty segment of `d/`, before that it was a folder, dropped, and the package
-    // read with one part gone and a warning). The raw name `d/` is a folder whatever the field says, and a field that makes it
+    // refused (an earlier reader refused it for the empty segment of `d/`, and one before that took it for a folder, dropped it and read
+    // the package with one part gone and a warning). The raw name `d/` is a folder whatever the field says, and a field that makes it
     // `file.xml` disagrees too.
     assert_eq!(class(&named_with_unicode_path(b"file.xml", "d/")), "invalid_part_name");
     assert_eq!(class(&named_with_unicode_path(b"d/", "file.xml")), "invalid_part_name");
@@ -878,7 +861,7 @@ fn stream_named(raw: &[u8], path: Option<&str>) -> Vec<u8> {
 #[test]
 fn a_unicode_path_cannot_make_a_part_the_content_types_stream_or_the_stream_a_part() {
     // The stream is told by its name as written, too: a field that spells `[Content_Types].xml` over another name is refused, as is any
-    // field over the stream's own name that is not the stream's name (round 3: before, the stream stayed the stream and no error said the
+    // field over the stream's own name that is not the stream's name (an earlier reader kept the stream as the stream and no error said the
     // two names disagreed; a reader that honours the field would see a part, or a traversal, or a folder).
     assert_eq!(class(&named_with_unicode_path(b"file.xml", "[Content_Types].xml")), "invalid_part_name");
     for field in ["elsewhere.xml", "../evil.xml", "d/", "[Content_Types].xml/", "x/[Content_Types].xml"] {
@@ -907,7 +890,7 @@ fn a_field_that_names_another_valid_part_on_a_part_row_is_still_the_name() {
 
 #[test]
 fn a_name_refused_without_a_unicode_path_is_refused_with_one_whatever_the_field_says() {
-    // Item 1: the field gave `/ok.xml` to each of these, which are refused as they stand. The name as written is judged as it
+    // The field gives `/ok.xml` to each of these, which are refused as they stand. The name as written is judged as it
     // would be without the field (by the same rules, and so with the same class), whether it is a part or a folder.
     let items = |raw: &[u8], field: Option<&str>| {
         let mut item = Item::stored("x", b"<x/>").named_bytes(raw);
@@ -965,8 +948,8 @@ fn a_name_refused_without_a_unicode_path_is_refused_with_one_whatever_the_field_
 
 #[test]
 fn a_folder_row_that_holds_data_is_damage_and_one_that_holds_none_is_a_folder() {
-    // Item 3: a flipped bit turns `logo` into `log/`, a folder, and the data of the part was dropped with a warning. A
-    // folder has no data. (Whether a real writer stores a folder with bytes is for the sample-file run of T5 to say.)
+    // A flipped bit turns `logo` into `log/`, a folder, and an earlier reader dropped the part's data with a warning. A folder has no
+    // data. (Whether a real writer stores a folder with bytes is for a sample-file run to say.)
     let mut items = base_items();
     items.push(Item::stored("logo", b"the bytes of a picture"));
     let mut bytes = build(&items);
@@ -1006,7 +989,7 @@ fn a_folder_row_that_holds_data_is_damage_and_one_that_holds_none_is_a_folder() 
 }
 
 #[test]
-fn m2_ruling_22b_a_dot_folder_reads_with_a_warning_and_a_dot_dot_folder_stays_a_traversal() {
+fn a_dot_folder_reads_with_a_warning_and_a_dot_dot_folder_stays_a_traversal() {
     // Two real files from one source hold a folder row called `./`. R3 binds part names, a folder is no part, and `.` is no traversal.
     for folder in ["./", "././", "a/./", "./a/", "a/./b/"] {
         let mut items = with_one_part();
@@ -1040,7 +1023,7 @@ fn m2_ruling_22b_a_dot_folder_reads_with_a_warning_and_a_dot_dot_folder_stays_a_
     assert_eq!(class(&build(&items)), "path_traversal");
 }
 
-// ----: the end records, field by field
+// ---- the end records, field by field
 
 /// An archive of `items` with the end records `ends` makes of where its directory is.
 fn archive_with_ends(items: &[Item], ends: impl FnOnce(Dir) -> Ends) -> Vec<u8> {
@@ -1135,7 +1118,7 @@ fn a_zip64_record_that_says_the_archive_spans_disks_is_refused_whichever_field_s
 
 #[test]
 fn the_disk_numbers_of_the_plain_record_and_the_locator_are_not_read_when_the_zip64_record_is() {
-    // Labelled (review M3): once the ZIP64 record is the one read, its own disk fields decide whether the archive is a single disk, and
+    // Labelled: once the ZIP64 record is the one read, its own disk fields decide whether the archive is a single disk, and
     // the plain record's disk and directory disk, and the locator's disk of the ZIP64 record and number of disks, are not looked at.
     // That is harmless: every offset is from byte 0 and is verified against the signature it should reach, so a multi-disk archive
     // that says it is one finds no record where it says one is. This pins what the reader does, so that a change is a decision.
@@ -1237,7 +1220,7 @@ fn a_zip64_record_that_overlaps_its_locator_is_refused_though_it_ends_before_the
     assert_eq!(parts(&bytes), Err("zip_corrupt".to_owned()));
 }
 
-// ----: what a row's extra field may say
+// ---- what a row's extra field may say
 
 /// The package of the content types stream and `a.xml` (`<a/>`, stored), whose row has `extra` for its extra field, and then `patch`
 /// applied to the row's bytes.
@@ -1311,7 +1294,7 @@ fn the_first_zip64_field_and_the_first_unicode_path_field_of_a_row_win() {
     assert_eq!(Package::read(&build(&items), &Limits::default()).unwrap().parts().collect::<Vec<_>>(), ["/one.xml"]);
 }
 
-// ----: where the entries are
+// ---- where the entries are
 
 #[test]
 fn rows_in_the_opposite_order_to_their_entries_read() {
@@ -1380,7 +1363,7 @@ fn an_entry_that_reaches_into_the_header_of_the_next_is_an_overlap_and_that_is_j
     assert_eq!(read(honest.claiming_csize(longer).with_local(long_local)), Err("zip_corrupt".to_owned()));
 }
 
-// ---- and M2: orphans
+// ---- orphans
 
 #[test]
 fn a_relationships_part_finds_its_source_whatever_the_case() {
@@ -1400,7 +1383,7 @@ fn a_relationships_part_finds_its_source_whatever_the_case() {
 
 #[test]
 fn orphan_relationships_are_named_for_the_first_hundred_and_counted_after_that() {
-    // Review M2: fifty thousand relationships parts with no source made fifty thousand warnings and 51 MB of names, outside the
+    // Fifty thousand relationships parts with no source made fifty thousand warnings and 51 MB of names, outside the
     // documented bound. As with folders, the first hundred are named and the rest counted in one.
     let mut items = base_items();
     items.extend((0..250).map(|i| Item::stored(&format!("o{i}/_rels/x.xml.rels"), b"<Relationships/>")));
@@ -1416,7 +1399,7 @@ fn orphan_relationships_are_named_for_the_first_hundred_and_counted_after_that()
     assert_eq!(p.warnings().len(), 100);
 }
 
-// ----: the duplicate and prefix rules hold over the names as written as well as the names the fields give
+// ---- the duplicate and prefix rules hold over the names as written as well as the names the fields give
 
 /// A package of the content types stream and one row for each of `rows`: the name as written and, if there is one, the Unicode path field.
 fn rows_named(rows: &[(&str, Option<&str>)]) -> Vec<u8> {

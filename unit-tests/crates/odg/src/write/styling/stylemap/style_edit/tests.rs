@@ -1,3 +1,7 @@
+use super::super::*;
+use super::*;
+use crate::write::styling::fx::{Fill, HatchKey};
+use crate::write::styling::stylemap::tests::*;
 
 #[test]
 fn every_style_cell_is_its_attributes_when_it_is_set_and_when_it_is_gone() {
@@ -38,6 +42,7 @@ fn every_style_cell_is_its_attributes_when_it_is_set_and_when_it_is_gone() {
 }
 
 /// `FillBkgndTrans` has no attribute: it passes only beside a `FillForegndTrans` change to the same value, and only where the fill is a hatch over its ground, the one fill whose ground the
+/// reader gives the opacity.
 #[test]
 fn a_fill_backgrounds_transparency_is_written_only_beside_the_marks_of_a_hatch() {
     let beside_fill = |name: &'static str, v: Option<&str>, fx: Option<Fill>| StyleEdit {
@@ -123,6 +128,7 @@ fn a_cell_becomes_the_attribute_odg_styles_gives_it_and_what_has_no_attribute_is
     );
     assert!(one("LinePattern", "24").is_err(), "a pattern past the table has no dash");
     assert_eq!(one("LineWeight", "0.0118"), Ok(vec![("stroke-width", Val::Length(0.0118))]));
+    assert_eq!(one("LineCap", "2"), Ok(vec![("stroke-linecap", Val::Text("square".into())), ("stroke-linejoin", Val::Text("miter".into()))]), "V7");
     assert_eq!(one("LineCap", "0").map(|o| o.len()), Ok(2));
     assert_eq!(one("VerticalAlign", "2"), Ok(vec![("textarea-vertical-align", Val::Text("bottom".into()))]));
     assert!(one("Comment", "x").is_err(), "a cell no row of the table names");
@@ -166,6 +172,7 @@ fn a_colour_set_or_a_gradient_turned_off_states_the_fill_the_edit_decided_once()
         diamonds: Vec::new(),
         parent: None,
     };
+    let ops = |cell: &'static str, e: &StyleEdit| ops_for(cell, e.changes.iter().find(|(n, _)| *n == cell).and_then(|(_, v)| v.as_ref()), e).unwrap();
     let fill = |kind: &str| {
         let mut ops = vec![
             (Draw, "fill", text(kind)),

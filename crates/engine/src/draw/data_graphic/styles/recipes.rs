@@ -4,8 +4,8 @@
 
 use std::f64::consts::PI;
 
-use super::build::{Part, Share, share_ref};
-use super::{Design, Follows};
+use crate::draw::data_graphic::build::{Part, Share, share_ref};
+use crate::draw::data_graphic::{Design, Follows};
 use crate::draw::decor::Ink;
 
 /// A keyline: the outline of an element.
@@ -21,7 +21,7 @@ const UPRIGHT: (f64, f64) = (32.0, 120.0);
 const RADIAL: (f64, f64) = (48.0, 48.0);
 
 /// Every design in board order: `data-01` fills three rows of three (the last cell empty), then `data-02`.
-pub(super) static DESIGNS: [Design; 16] = [
+pub(in crate::draw::data_graphic) static DESIGNS: [Design; 16] = [
     Design {
         id: "estuary-gauge",
         name: "Estuary Gauge",

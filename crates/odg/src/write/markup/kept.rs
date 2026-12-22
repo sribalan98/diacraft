@@ -1,15 +1,13 @@
-//! The markup a drawing kept of the file it was read from, checked before the model writer puts it in a part (the security scan's findings): its names
-//! are qualified names of XML Namespaces 1.0, its declarations are ones that standard allows, and the prefixes it uses that it does not declare itself are found, so that a writer puts it
-//! only where each of them stands for the namespace the markup was read in.
+//! The markup a drawing kept of the file it was read from, checked before the model writer puts it in a part (the security scan's findings on the
+//! model writer): its names are qualified names of XML Namespaces 1.0, its declarations are ones that standard allows, and the prefixes it uses but
+//! does not declare are found, so that a writer puts it only where each stands for the namespace the markup was read in.
 //!
-//! **What the model knows of the namespace of a kept name.** The reader keeps a name as written, prefix and all. It keeps the declarations of the roots of the parts and of their containers
-//! (`OdfDoc::roots`) and those a kept element makes itself, and **not** a declaration a page, a group or a shape makes on its own start tag. So where the model knows the namespace of a kept
-//! name, it is the one the declarations it holds bind its prefix to above the place it was read: the model writer writes those declarations on the root and the containers of the part it
-//! makes, so the binding in force on the element that holds the pages there (`office:drawing`, `office:master-styles`) is the one a shape's kept name was read with, and the binding in force
-//! on a container is the one an element kept in it was. **A prefix those do not bind is one whose namespace the model does not know**: the markup is left out and said, never written where
-//! its prefix is unbound or bound to a namespace it may not have had (a declaration a sibling's kept element makes binds nothing where the shape is).
-//!
-//! Every walk here keeps its own stack (no input makes it recurse) and counts what it walks, for the caller to charge; the trees it walks were bounded by the caller first.
+//! The reader keeps a name as written, prefix and all, with the declarations of the roots of the parts and of their containers (`OdfDoc::roots`) and
+//! those a kept element makes itself, and not one a page, a group or a shape makes on its own start tag. The model writer writes those declarations
+//! on the root and the containers of the part it makes, so the binding in force where the pages are (`office:drawing`, `office:master-styles`) is the
+//! one a shape's kept name was read with. **A prefix they do not bind has a namespace the model does not know** ([`need_of`], [`declared_by`]): the
+//! markup is left out and said, never written where its prefix is unbound or bound to a namespace it may not have had. Every walk keeps its own stack
+//! (no input makes it recurse) and counts what it walks for the caller to charge; the caller bounded the trees first.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -17,7 +15,7 @@ use diacraft_container::xml::{El, Node, is_name};
 use diacraft_doc::{RawAttrs, RawElement, RawNode};
 
 /// The XML namespace, which the prefix `xml` is bound to without a declaration (XML Namespaces 1.0, section 3).
-pub(crate) const XML_URI: &str = "http://www.w3.org/XML/1998/namespace";
+pub(crate) use crate::ns::XML as XML_URI;
 
 /// The namespace of the declarations themselves, to which no prefix may be bound.
 const XMLNS_URI: &str = "http://www.w3.org/2000/xmlns/";
@@ -252,9 +250,9 @@ pub(crate) fn need_of(read: Option<&str>, here: Option<&str>, writer_on_tag: boo
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/markup/kept/tests.rs"]
+mod tests;
 
-        let tree =
-            el("x:a", &[("y:k", "v")], vec![RawNode::Element(inner), RawNode::Element(el("my:d", &[], vec![])), RawNode::Text(Arc::from("t"))]);
-}
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/odg/src/write/markup/kept/kani_proofs.rs"]
+mod kani_proofs;

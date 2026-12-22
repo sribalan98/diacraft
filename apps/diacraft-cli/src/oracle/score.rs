@@ -1,14 +1,11 @@
 //! The score of one file, as the harness reports it: `diacraft-calc`'s report turned into numbers and words that may cross.
 //!
-//! **What crosses** (AGENTS.md: a hash, a category, a score, cell and function names, an error class, expected and actual values; no formula
-//! text and no text content): names only from the spec's own lists (`names.rs`) and counted without being named when not listed; a number, a
-//! colour, a Boolean, a date, a currency, a point and the numbers of a path as the value they are; **a text only as its length** (`<text:12>`),
-//! because a label a person typed is content; an error as one of the six error words; a sheet by ids and fixed words; a row by its `IX`, and
-//! a named row as "named" and no more.
+//! What crosses (`AGENTS.md`, clean-room rule 3): names only from the spec's own lists (`names.rs`), any other name counted and never named;
+//! a number, a colour, a Boolean, a date, a currency, a point and a path's numbers as their values; a text only as its length (`<text:12>`),
+//! since a label a person typed is content; an error as one of the six error words; a sheet by ids and fixed words; a row by its `IX`.
 //!
-//! **What the report is honest about**: every formula cell is in exactly one of compared, left out (by reason) or not calculated (by
-//! function, or the budget), the cells that hold no formula are counted, and the score has a coverage beside it: a score over one easy cell
-//! is a score, and the coverage says it is one cell.
+//! Every formula cell is in exactly one of compared, left out (by reason) or not calculated (by function, or the budget), the cells with
+//! no formula are counted, and the score has its coverage beside it: a score over one easy cell is a score, and the coverage says it is one.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -72,7 +69,7 @@ impl Summary {
     pub(super) fn of(r: &RecalcReport) -> Summary {
         Summary {
             agreed: r.agreed,
-            differed: r.differed.len() as u64 + r.differed_unlisted,
+            differed: (r.differed.len() as u64).saturating_add(r.differed_unlisted),
             formula_cells: r.cells,
             cells_in_document: r.cells_in_document(),
             left_out: r.left_out(),
@@ -130,7 +127,11 @@ pub fn left_out_counts(s: &Skipped) -> [(&'static str, u64); 16] {
 pub fn calc_json(r: &RecalcReport, control: &Control) -> Json {
     let s = Summary::of(r);
     let left_out: BTreeMap<&str, u64> = left_out_counts(&r.skipped).into_iter().collect();
-    // Functions the evaluator lacks, named only when the spec lists them.
+    let (unsupported, unsupported_unlisted) = unsupported_functions(r);
+    let (by_function, by_function_unlisted) = by_function_scores(r);
+    let (stale_by_function, stale_unlisted) = stale_theme_colours(r);
+    let by_cell = by_cell_scores(r);
+    let (listed_differences, kinds) = differences_and_kinds(r);
     json!({
         "available": true,
         "control": control.json(),
@@ -175,38 +176,60 @@ pub fn calc_json(r: &RecalcReport, control: &Control) -> Json {
     })
 }
 
+/// Functions the evaluator lacks, named only when the spec lists them.
+fn unsupported_functions(r: &RecalcReport) -> (BTreeMap<&'static str, u64>, u64) {
     let mut unsupported: BTreeMap<&'static str, u64> = BTreeMap::new();
     let mut unsupported_unlisted = 0u64;
     for (name, n) in &r.unsupported {
         match listed(FUNCTIONS, name) {
-            Some(known) => *unsupported.entry(known).or_insert(0) += n,
-            None => unsupported_unlisted += n,
+            Some(known) => {
+                let e = unsupported.entry(known).or_insert(0);
+                *e = e.saturating_add(*n);
+            }
+            None => unsupported_unlisted = unsupported_unlisted.saturating_add(*n),
         }
     }
+    (unsupported, unsupported_unlisted)
+}
+
+/// Each function's agreed and differed counts, listed by the spec's names and unlisted in all.
+fn by_function_scores(r: &RecalcReport) -> (BTreeMap<&'static str, [u64; 2]>, [u64; 2]) {
     let mut by_function: BTreeMap<&'static str, [u64; 2]> = BTreeMap::new();
     let mut by_function_unlisted = [0u64; 2];
     for (name, score) in &r.by_function {
         match listed(FUNCTIONS, name) {
             Some(known) => {
                 let e = by_function.entry(known).or_insert([0, 0]);
-                e[0] += score.agreed;
-                e[1] += score.differed;
+                e[0] = e[0].saturating_add(score.agreed);
+                e[1] = e[1].saturating_add(score.differed);
             }
             None => {
-                by_function_unlisted[0] += score.agreed;
-                by_function_unlisted[1] += score.differed;
+                by_function_unlisted[0] = by_function_unlisted[0].saturating_add(score.agreed);
+                by_function_unlisted[1] = by_function_unlisted[1].saturating_add(score.differed);
             }
         }
     }
-    // The stale colours left out (schema 7), by the spec's names of the functions their formulas call, so that a jump in the count can be traced.
+    (by_function, by_function_unlisted)
+}
+
+/// The stale colours left out (schema 7), by the spec's names of the functions their formulas call, so that a jump in the count can be traced.
+fn stale_theme_colours(r: &RecalcReport) -> (BTreeMap<&'static str, u64>, u64) {
     let mut stale_by_function: BTreeMap<&'static str, u64> = BTreeMap::new();
     let mut stale_unlisted = 0u64;
     for (name, n) in &r.stale_theme_colour_by_function {
         match listed(FUNCTIONS, name) {
-            Some(known) => *stale_by_function.entry(known).or_insert(0) += n,
-            None => stale_unlisted += n,
+            Some(known) => {
+                let e = stale_by_function.entry(known).or_insert(0);
+                *e = e.saturating_add(*n);
+            }
+            None => stale_unlisted = stale_unlisted.saturating_add(*n),
         }
     }
+    (stale_by_function, stale_unlisted)
+}
+
+/// Each cell's agreed and differed counts, named by the spec's lists.
+fn by_cell_scores(r: &RecalcReport) -> BTreeMap<String, [u64; 2]> {
     let mut by_cell: BTreeMap<String, [u64; 2]> = BTreeMap::new();
     for ((section, cell), score) in &r.by_cell {
         let section = if section.is_empty() { "" } else { section_name_word(section) };
@@ -216,11 +239,17 @@ pub fn calc_json(r: &RecalcReport, control: &Control) -> Json {
             None => UNLISTED.to_owned(),
         };
         let e = by_cell.entry(key).or_insert([0, 0]);
-        e[0] += score.agreed;
-        e[1] += score.differed;
+        e[0] = e[0].saturating_add(score.agreed);
+        e[1] = e[1].saturating_add(score.differed);
     }
-    let listed_differences = select(&r.differed);
-    let kinds = outcome_counts(&r.differed);
+    by_cell
+}
+
+/// The differences listed and their counts by kind.
+fn differences_and_kinds(r: &RecalcReport) -> (Vec<&Difference>, Json) {
+    (select(&r.differed), outcome_counts(&r.differed))
+}
+
 /// The classes of difference, counted over the differences kept (the comparer keeps at most `MAX_DIFFERENCES`): the value only, the error
 /// the file saved and the calculation did not give, the error it gave and the file did not save, two errors that are not the same, and both.
 fn outcome_counts(differed: &[Difference]) -> Json {
@@ -376,3 +405,7 @@ pub fn difference_json(d: &Difference) -> Json {
         "actual": { "v": shown(&d.actual, d.actual_class), "e": d.actual_error.as_deref().map(error_word) },
     })
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/apps/diacraft-cli/src/oracle/score/tests.rs"]
+mod tests;

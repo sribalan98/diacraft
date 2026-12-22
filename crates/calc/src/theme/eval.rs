@@ -1,20 +1,13 @@
-//! What a theme part answers.
-//! The effects beside the
-//! shadow are in `theme_effects.rs`.
+//! What a theme part answers: the parts a call reads by the sheet's scheme numbers, and the entry and the colour the Quick Style cells pick.
 //!
-//! **The route.** A call finds its parts by the scheme numbers of the sheet (`vt:schemeID`'s `schemeEnum`, never a part's place; a number no part holds takes the first part):
-//! the colour scheme's part for colours, the theme scheme's part for the style variants
-//! a Quick Style matrix of 100 to 103 reads, and the effect scheme's or the connector scheme's for the lists (a 1-D shape is
-//! a connector at `QuickStyleType` 0). The Quick Style matrix of the property's family then picks an entry and the Quick Style colour
-//! cell picks the colour that stands for `phClr`.
-//!
-//! **What stands where the theme cannot say.** A matrix of 0 and a cell the entry does not give take the root style's cell; a colour
-//! past a list takes the no-theme table. A part, list or entry that could not be read (the reader left it `None`) and a
-//! property this evaluator does not work out are [`Value::Unsupported`], so the saved value stands; a stop colour past its entry's list is `#N/A`
-//! (project rule), which the renderer reads as a row with no colour, and its transparency and position take the root style's cell.
-//!
-//! **Budget.** Every part walked, every entry's modifier and every candidate of the contrast step costs a step, before the work; every list
-//! is capped by the reader, so a call is bounded whatever the file holds.
+//! The rules are;
+//! the effects beside the shadow are in `effects.rs`. A
+//! call finds its parts by the scheme numbers of the sheet, never a part's place: the colour scheme's part, the theme scheme's for
+//! the style variants a Quick Style matrix of 100 to 103 reads, and the effect or connector scheme's for the lists (a 1-D shape is a
+//! connector at `QuickStyleType` 0). Where the theme cannot say, the root style's cell or the no-theme table stands; a part, list or
+//! entry the reader left `None`, and a property this evaluator does not work out, are [`Value::Unsupported`]; a stop colour past its entry's list is `#N/A`
+//! (project rule), with its transparency and position the root style's. Every part walked, every modifier and every candidate of the
+//! contrast step costs a step, before the work, and every list is capped by the reader.
 
 use diacraft_color::{ColorTransform, SchemeSlot};
 use diacraft_doc::{
@@ -24,11 +17,11 @@ use diacraft_doc::{
 use diacraft_units::{Quantity, Unit};
 
 use crate::eval::Evaluator;
-use crate::fn_color::{THEMEVAL_COLOURS, rgb_of, to_hls};
+use crate::eval::values::value::{CellError, Rgb, Value};
+use crate::functions::color::{THEMEVAL_COLOURS, rgb_of, to_hls};
 use crate::rules::LOOP_ERROR;
-use crate::theme_colour::apply;
-use crate::theme_names::{P, StopWhat, root_cell, table_name};
-use crate::value::{CellError, Rgb, Value};
+use crate::theme::colour::apply;
+use crate::theme::names::{P, StopWhat, root_cell, table_name};
 
 /// EMU in an inch.
 const EMU_PER_INCH: f64 = 914_400.0;
@@ -39,8 +32,6 @@ pub(crate) const DIR_PER_DEGREE: f64 = 60_000.0;
 /// MS-VSDX's contrast limits, 16.66 and 72.92 percent, on the 0 to 240 scale (our reading).
 const CONTRAST_GAP: i64 = 40;
 const DARK_BACKGROUND_TOP: i64 = 175;
-
-pub(crate) type Out<T> = Result<T, Value>;
 
 /// The number of a colour scheme a master gives.
 const CUSTOM_SCHEME: f64 = 65535.0;
@@ -76,7 +67,6 @@ const RADIAL_ORIGINS: [(u8, i128, i128); 7] =
 
 /// The rectangular origins in its table's order: bottom-right, bottom-left, centre, top-right, top-left.
 const RECTANGULAR_ORIGINS: [(u8, i128, i128); 5] = [(8, 100_000, 100_000), (9, 0, 100_000), (10, 50_000, 50_000), (11, 100_000, 0), (12, 0, 0)];
-
 
 /// The Quick Style colour cell that stands for `phClr` in an entry of a family.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +144,8 @@ enum QuickNumber {
     },
 }
 
+pub(crate) type Out<T> = Result<T, Value>;
+
 impl QColour {
     fn cell(self) -> &'static str {
         match self {
@@ -162,9 +154,6 @@ impl QColour {
             QColour::Font => "QuickStyleFontColor",
             QColour::Shadow => "QuickStyleShadowColor",
         }
-    }
-}
-
     }
 }
 
@@ -196,10 +185,11 @@ impl<'d> Evaluator<'d, '_> {
             .iter()
             .any(|cell| self.res.resolve(sheet, &CellAddr::direct(cell)).is_some_and(|r| r.formula.cell.is_some() || r.value.cell.is_some()))
     }
-
     /// The parts and the kind of shape a call on `sheet` reads. `None` where the file has no theme part at all. A
     /// custom colour scheme (65535) reads its colours from the master the cell names, and the theme's own where there is none
     /// Which is counted.
+    // Cuts QuickStyleType with saturation.
+    #[expect(clippy::cast_possible_truncation, reason = "QuickStyleType is cut with saturation")]
     pub(crate) fn select(&mut self, sheet: &SheetRef, cells: [f64; 5]) -> Out<Sel<'d>> {
         let doc: &'d Document = self.doc;
         if doc.themes.is_empty() {
@@ -434,8 +424,9 @@ impl<'d> Evaluator<'d, '_> {
             _ => Err(unsupported()),
         }
     }
-
     /// `TextColor`, `LineColor` and `FillColor` after the contrast step of `QuickStyleVariation`: bit 2, 4 or 8.
+    // Cuts QuickStyleVariation.
+    #[expect(clippy::cast_possible_truncation, reason = "QuickStyleVariation is cut")]
     fn stepped(&mut self, sel: &Sel<'d>, p: P) -> Out<Value> {
         let base = self.base_colour(sel, p)?;
         let Value::Color(c) = base else { return Ok(base) };
@@ -625,7 +616,8 @@ impl<'d> Evaluator<'d, '_> {
             _ => self.gradient_property(p, Some(entry)),
         }
     }
-
+    // Directions and EMU lengths are below 2^53.
+    #[expect(clippy::cast_precision_loss, reason = "directions and EMU lengths are below 2^53")]
     fn shadow_property(&mut self, sel: &Sel<'d>, p: P) -> Out<Value> {
         let entry = match self.effect_entry(sel)? {
             Found::Root => return self.fallback(p, true),
@@ -724,8 +716,8 @@ impl<'d> Evaluator<'d, '_> {
         variant.embellishment.map(whole).ok_or_else(unsupported)
     }
 
-    /// `THEMEPROP("Multiformat")`: 1 where the variant `VariationColorIndex` picks is not `monotone`, which is also where it states none (M1
-    ///); 0 where it is (our reasoning).
+    /// `THEMEPROP("Multiformat")`: 1 where the variant `VariationColorIndex` picks is not `monotone`, which is also where it states none;
+    /// 0 where it is (our reasoning).
     pub(crate) fn multiformat(&mut self, sel: &Sel<'d>) -> Out<Value> {
         if sel.custom.is_some() {
             return Ok(Value::num(1.0));
@@ -734,7 +726,6 @@ impl<'d> Evaluator<'d, '_> {
         let variant = sel.colour.entries.colour_variants.get(at).and_then(Option::as_ref).ok_or_else(unsupported)?;
         Ok(Value::num(if variant.monotone { 0.0 } else { 1.0 }))
     }
-
     /// A `Quick Style` value as the property (`THEMEVAL(101)`): the colour it names, with no entry's modifiers.
     pub(crate) fn quick_property(&mut self, sel: &Sel<'d>, number: f64) -> Out<Value> {
         self.quick_colour(sel, number).map(Value::Color)
@@ -748,6 +739,7 @@ pub(crate) fn unsupported() -> Value {
 fn spent() -> Value {
     Value::Error(LOOP_ERROR)
 }
+
 /// The theme's own colours where a custom set cannot be read: the part of the page's theme whose colour scheme has the theme's number, else
 /// the first part of the page's theme that is no custom set's, else the first part that is none, else the first part. The first of these is asked for
 /// because a colour set's copy of the theme is no custom set's and holds other colours.
@@ -763,6 +755,8 @@ fn own_colours(doc: &Document, theme: f64) -> Option<&Theme> {
         .map(|t| &**t)
 }
 
+// EMU lengths are below 2^53.
+#[expect(clippy::cast_precision_loss, reason = "EMU lengths are below 2^53")]
 pub(crate) fn length(emu: i64) -> Value {
     Value::Number(Quantity::new(emu as f64 / EMU_PER_INCH, Unit::DrawingDefault))
 }
@@ -774,14 +768,15 @@ pub(crate) fn whole(n: u32) -> Value {
 fn rgb(c: diacraft_color::Rgba) -> Rgb {
     Rgb { r: c.r, g: c.g, b: c.b }
 }
-
 /// A whole, non-negative cell value as an index; anything else is none.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a matrix index is below 1e9 and whole")]
 fn index_of(x: f64) -> Option<usize> {
     (x.is_finite() && x >= 0.0 && x.fract() == 0.0 && x < 1.0e9).then_some(x as usize)
 }
-
 /// The reading of [`Evaluator::matrix_number`] of the number `m` in a Quick Style matrix cell, its fraction cut. `None` where the list is empty
 /// (`no_list`) and the number is any but 0; a number that is not finite names no entry whether or not there is a list.
+// Cuts a matrix number with saturation.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the matrix number is cut with saturation")]
 fn matrix_asks(m: f64, no_list: bool) -> Option<Asked> {
     if !m.is_finite() {
         return Some(Asked::Plain(Picked::Past));
@@ -837,7 +832,6 @@ fn lists_part(doc: &Document, theme: f64, colours: f64, number: f64, id: fn(&The
     });
     part_of_lists(parts, PartNumbers { theme: scheme(theme), colours: scheme(colours), lists: scheme(number) })
 }
-
 /// The choice of [`lists_part`] among `parts`, by their numbers and the numbers the page asks for (`wanted`). The flag says that no part holds the
 /// lists' number, and the first part stands in. `None` for no part.
 fn part_of_lists<T: Copy>(parts: impl Iterator<Item = (T, PartNumbers)>, wanted: PartNumbers) -> Option<(T, bool)> {
@@ -865,7 +859,6 @@ fn part_of_lists<T: Copy>(parts: impl Iterator<Item = (T, PartNumbers)>, wanted:
         None => stand_in.map(|part| (part, true)),
     }
 }
-
 /// The part a scheme number selects: the first whose id has that `schemeEnum`; a number no part holds takes the first part,
 /// and the flag says that it did.
 fn part_for(doc: &Document, number: f64, id: fn(&Theme) -> Option<&SchemeId>) -> Option<(&Theme, bool)> {
@@ -874,11 +867,15 @@ fn part_for(doc: &Document, number: f64, id: fn(&Theme) -> Option<&SchemeId>) ->
     match found {
         Some(t) => Some((&**t, false)),
         None => doc.themes.get(0).map(|t| (&**t, true)),
+    }
+}
 /// The scale and the angle (radians, clockwise from straight up) of the oblique shadow a theme shadow is, or `None` for a simple one.
 /// A shadow with a horizontal skew `kx` or a vertical scale `sy` other than identity is oblique: with `k` the skew taken in radians and `s` the
 /// scale as a share, the scale is √(k² + s²) and the angle −atan2(k, s). Drawn by the oblique shear, the shadow then stands at
 /// `s` of the shape's height and its top leans `k` of that height to the left: the skew read in radians, not through its tangent.
 /// `ky` and `sx` alone leave a simple shadow, and so does a skew or a scale that is no finite number.
+// Fits skew below 2^53.
+#[expect(clippy::cast_precision_loss, reason = "skew stays below 2^53")]
 pub(crate) fn oblique_shadow(shadow: &ShadowEntry) -> Option<(f64, f64)> {
     if shadow.skew_x == 0 && (shadow.scale_y - 1.0).abs() <= f64::EPSILON {
         return None;
@@ -888,7 +885,6 @@ pub(crate) fn oblique_shadow(shadow: &ShadowEntry) -> Option<(f64, f64)> {
     let (scale, angle) = (k.hypot(s), -k.atan2(s));
     (scale.is_finite() && angle.is_finite()).then_some((scale, angle))
 }
-
 /// `FillGradientDir` (or `LineGradientDir`) of a theme gradient's kind: 0 for `a:lin` and for an entry that
 /// states neither, 13 for a `shape` path, and for `circle` and `rect` the radial or rectangular origin nearest to the focus of `a:fillToRect`
 /// (the centre where the part has none).
@@ -900,9 +896,8 @@ pub(crate) fn gradient_direction(kind: GradientKind) -> u8 {
         GradientKind::Shape { .. } => 13,
     }
 }
-
 /// The direction of the origin in `origins` nearest to the focus of `rect`. Distances are squared and in 200000ths of the box,
-/// whole numbers, so a tie is exact: a focus as near to several origins takes the centre if it is one of them, else the first in the table's order
+/// whole numbers, so a tie is exact: a focus as near to several origins takes the centre if it is one of them, else the first in the table's order.
 /// A square past what an `i128` holds saturates, which only a focus far outside the box reaches. `None` where `origins` is empty.
 pub(crate) fn nearest_origin(origins: &[(u8, i128, i128)], rect: FillToRect) -> Option<u8> {
     const CENTRE: i128 = 50_000;
@@ -924,8 +919,9 @@ pub(crate) fn nearest_origin(origins: &[(u8, i128, i128)], rect: FillToRect) -> 
     }
     best.map(|(dir, _, _)| dir)
 }
-
 /// The reading of a `Quick Style` colour number, its fraction cut; `None` for a number that names no colour.
+// Cuts a colour number with saturation.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the colour number is cut with saturation")]
 fn quick_asks(number: f64) -> Option<QuickNumber> {
     if !number.is_finite() {
         return None;
@@ -938,7 +934,6 @@ fn quick_asks(number: f64) -> Option<QuickNumber> {
         _ => return None,
     })
 }
-
 /// The place in [`CUSTOM_COLOUR_ROWS`] of the row that gives a slot of the scheme: the dark and light colours and the six accents. `tx1` and
 /// `bg1` name the slots of `dk1` and `lt1` in every scheme, so they take the same rows; a set has no row for
 /// `dk2`, `lt2` or their aliases.
@@ -955,7 +950,6 @@ fn custom_row_of(slot: SchemeSlot) -> Option<usize> {
         _ => return None,
     })
 }
-
 /// The slot of a colour scheme that `Quick Style` colour 0 to 7 names: `dk1`, `lt1`, `accent1` to `accent6`.
 fn slot_of(n: usize) -> SchemeSlot {
     match n {
@@ -969,6 +963,6 @@ fn slot_of(n: usize) -> SchemeSlot {
         _ => SchemeSlot::Accent6,
     }
 }
-
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/calc/src/theme/eval/kani_proofs.rs"]
 mod kani_proofs;

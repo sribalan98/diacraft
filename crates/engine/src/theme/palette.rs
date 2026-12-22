@@ -1,24 +1,17 @@
-//! The colours a theme gives a colour palette, and what picking one writes.
+//! The colours a theme gives a colour palette, and what picking one writes ( `docs/commands/themes.md`).
 //!
-//! **A theme pick is a formula, so that the colour follows the theme** (ours: no source gives what a
-//! palette pick writes, and the specifications are silent on the form). A pick of a theme colour writes the cell as `THEMEGUARD(THEMEVAL("AccentColor2"))`, or with a
-//! tint `THEMEGUARD(MSOTINT(THEMEVAL("AccentColor2"),40))`:
-//!
-//! * `THEMEVAL("<name>")` is the call that answers a scheme colour of the page's theme (`Dark`, `Light`, `AccentColor` to `AccentColor6`,
-//!   `BackgroundColor`) or a colour of the page's colour variant (`VariantColor1` to `VariantColor7`), and a theme that changes re-evaluates it (the
-//!   recalculation of a theme works the whole page out again: `apply.rs`);
-//! * `MSOTINT(colour, percent)` is the tint of a shade row (above 0 the lightness rises by that share of the room to the top, below 0 it falls by that
-//!   share of itself, so "Lighter 40%" is 40 and "Darker 25%" is -25);
-//! * `THEMEGUARD(...)` is the wrapper that marks a format cell as following the theme. It evaluates to its argument, and a later format replaces the
-//!   formula, as it does a `THEMEVAL()`.
-//!
-//! A **Standard Colors** pick is not one of these: it is the fixed colour `RGB(r,g,b)`, which no theme changes.
-//!
-//! **The palette** is [`colours`]: **ten columns** (the six published images of the desktop palette show ten, the first four white, black, white and
-//! black in every theme and the last six the accents) with the shade rows of each, seven variant colours and ten standard colours. **The third and fourth columns repeat the first two**
-//! (Light and Dark), until a source settles what they are, and a pick of one writes the form of the first two: no file shows a pick of a third or a fourth column as anything but a `Light` or
-//! a `Dark` form. Background is no column, though a command may still name it (`theme:background`). Each swatch is **worked out by the evaluator**, on a copy of the
-//! drawing with the formula in a scratch cell of the page, so a swatch shows the colour the cell will hold: what the palette shows and what a pick writes cannot differ.
+//! A theme pick is a formula, so that the colour follows the theme: `THEMEGUARD(THEMEVAL("AccentColor2"))`, or with a tint
+//! `THEMEGUARD(MSOTINT(THEMEVAL("AccentColor2"),40))`.
+//! A Standard Colors pick is the fixed colour `RGB(r,g,b)`, which no theme changes. The palette is [`colours`]:
+//! ten [`COLUMNS`], the third and fourth repeating Light and Dark, with the shade rows of each, seven variant colours and ten standard colours. Each
+//! swatch is worked out by the evaluator, on a copy of the drawing with the formula in a scratch cell of the page ([`evaluate_picks`]), so what the
+//! palette shows and what a pick writes cannot differ.
+
+mod swatch;
+mod theme_pick;
+
+pub use swatch::Swatch;
+pub use theme_pick::ThemePick;
 
 use diacraft_calc::{Budget, CellAddress, EvalCtx, EvalOptions, Evaluator, OperandMode, Value as Calc};
 use diacraft_doc::{Cell, CellAddr, CellEdit, CellWrite, Document, SheetRef, WriteOrigin};
@@ -31,10 +24,11 @@ use crate::formatting::Rgb;
 const PALETTE_STEPS: u64 = 4_000_000;
 
 /// The prefix of a theme pick in a command's parameter: `theme:accent2:40`.
-pub const PICK_PREFIX: &str = "theme:";
+pub(crate) const PICK_PREFIX: &str = "theme:";
 
 /// The largest tint a pick holds, in percent (holds `delta` to -100 to 100).
-pub const MAX_TINT: i8 = 100;
+const MAX_TINT: i8 = 100;
+
 /// The columns of the Theme Colors section, left to right: ten. The third and fourth repeat the first two until a source settles what they are.
 pub const COLUMNS: [ThemeSlot; 10] = [
     ThemeSlot::Light,
@@ -63,7 +57,6 @@ pub const STANDARD_COLOURS: [(&str, Rgb); 10] = [
     ("Dark Blue", Rgb(0x17, 0x35, 0x8F)),
     ("Purple", Rgb(0x7B, 0x3F, 0xB5)),
 ];
-
 
 /// A colour a theme names.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,7 +96,7 @@ pub struct Palette {
 
 impl ThemeSlot {
     /// The name `THEMEVAL` is asked for the colour by (`AccentColor` is the first accent: there is no `AccentColor1`).
-    pub fn themeval_name(self) -> String {
+    fn themeval_name(self) -> String {
         match self {
             ThemeSlot::Light => "Light".to_owned(),
             ThemeSlot::Dark => "Dark".to_owned(),
@@ -159,7 +152,6 @@ impl ThemeSlot {
     }
 }
 
-pub fn shade_label(tint: i8) -> Option<String> {
 /// The tints of a column's five shade rows under its colour (the colour itself is the top row). Accents are lightened three times and darkened twice, light colours
 /// darkened five times and dark colours lightened five times (the tints the files saved by the reference app of the sample files hold are 80, 60, 40, -25 and -50 on an accent, 5 to 50 on
 /// `Dark` and -5 to -50 on `Light`).
@@ -173,7 +165,7 @@ pub fn shades(slot: ThemeSlot) -> [i8; 5] {
 
 /// The name of a colour in words, for a swatch's tooltip: `Turquoise` ("Turquoise, Accent 6, Darker 25%"). The names are ours, by hue,
 /// with `Light` or `Dark` in front of a hue that is very light or dark, and the greys by lightness.
-pub fn colour_name(Rgb(r, g, b): Rgb) -> String {
+fn colour_name(Rgb(r, g, b): Rgb) -> String {
     let (r, g, b) = (f64::from(r) / 255.0, f64::from(g) / 255.0, f64::from(b) / 255.0);
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let (l, d) = ((max + min) / 2.0, max - min);
@@ -225,7 +217,7 @@ pub fn evaluate_picks(doc: &Document, page: u32, picks: &[ThemePick]) -> Result<
 }
 
 /// The colours the formulas `formulas` work out to on `page` of `doc`, in order, as [`evaluate_picks`] does for the formulas of picks: each in a scratch cell of a copy of the page's sheet.
-pub fn evaluate_colour_formulas(doc: &Document, page: u32, formulas: &[String]) -> Result<Vec<Option<Rgb>>, Problem> {
+pub(crate) fn evaluate_colour_formulas(doc: &Document, page: u32, formulas: &[String]) -> Result<Vec<Option<Rgb>>, Problem> {
     if doc.page(page).is_none() {
         return Err(Problem::bad(format!("there is no page {page}")));
     }
@@ -290,5 +282,5 @@ pub fn colours(doc: &Document, page: u32) -> Result<Palette, Problem> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/engine/src/theme/palette/tests.rs"]
+mod tests;

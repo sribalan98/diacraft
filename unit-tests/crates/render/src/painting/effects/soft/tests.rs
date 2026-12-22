@@ -2,6 +2,8 @@ use diacraft_color::Rgba;
 use kurbo::Shape as _;
 
 use super::*;
+use crate::frames::par::record::Recorder;
+use crate::painting::target::Paint;
 
 fn black() -> Paint {
     Paint::Solid(Rgba::BLACK)

@@ -1,16 +1,12 @@
-//! Our rule, the owner's rulings of 2026-11-30: a master of Cursors and of the Wireframe folder's
-//! three stencils (Common Icons, Web and Media Icons, Cursors and Gestures) is a group of DiaCraft's own parts, not the reference's layout of members
-//! The Software folder's icons stay one shape, as the reference's are. Its picture is split by part:
+//! The parts of a grouped software master: a master of Cursors and of
+//! the Wireframe folder's three stencils is a group of DiaCraft's own parts, never the reference's layout of members; the Software folder's icons
+//! stay one shape.
 //!
-//! * **Body**: the closed shapes of the picture, filled with the theme's light colour and drawn with no line, behind the rest (a pointer's body, a
-//!   fingertip, an hourglass's bulbs). A picture with no closed shape has none.
-//! * **Outline**: the strokes of the closed shapes; in a picture with no closed shape, its longest stroke.
-//! * **Detail**: the other strokes and the dots (an arrowhead, a question mark, the rays of a tap). A picture whose strokes are all the outline's has none.
-//!
-//! So a master is a group of 1 to 3 members (a cursor of 2 or 3; a single stroke, as Remove's, is one). Each member stands over the whole group (its frame `GUARD`ed formulas of the group's, so a click or a
-//! drag takes the group), its points shares of that box placed by the one fit of the whole picture, so the parts stand where the single picture
-//! drew them. The group keeps the size, the menu, the `User` rows, the locks, the handle **and the words** (the owner's rulings of 2026-11-30:
-//! it is the text edit target, its block on its own handle); the members hold the line and the fill, and none a text block.
+//! The picture is split by part ([`parts`]): **Body**, its closed shapes, filled with the theme's light colour and drawn with no line, behind the
+//! rest; **Outline**, the strokes of the closed shapes, or the longest stroke of a picture with none; **Detail**, the other strokes and the dots. A
+//! master is a group of 1 to 3 members, each over the whole group (its frame `GUARD`ed formulas of the group's, so a click or a drag takes the
+//! group), its points shares of that box placed by the one fit of the whole picture. The group keeps the size, the menu, the `User` rows, the locks,
+//! the handle and the words (it is the text edit target); the members hold the line and the fill, and none a text block.
 
 use std::sync::Arc;
 

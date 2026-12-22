@@ -1,5 +1,6 @@
-//! The classic Network stencils of (`/`): the five per-stencil checks of `stencils2_support.rs` on each of the sixteen new stencils (Network and Peripherals
+//! The classic Network stencils (`/`): the five per-stencil checks of `stencils2_support.rs` on each of the sixteen new stencils (Network and Peripherals
 //! and Computers and Monitors keep `stencils2_network.rs` and `stencils2_computers.rs`), and the old ids and names of the masters the batch moved, which name nothing.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, SheetRef};
 use diacraft_engine::Session;
@@ -8,7 +9,8 @@ use diacraft_render::{Renderer, View};
 use serde_json::json;
 
 use crate::run;
-use crate::stencils2_support as support;
+use crate::stencil::families::stencils2_support as support;
+
 macro_rules! round_trip_per_stencil {
     ($($part:ident => $stencil:literal),* $(,)?) => {
         $(
@@ -43,7 +45,6 @@ round_trip_per_stencil! {
     network_room => "network-room",
     ldap => "ldap",
 }
-
 
 /// The sixteen stencils the batch adds.
 const STENCILS: [&str; 16] = [
@@ -82,6 +83,7 @@ const MOVED: [&str; 14] = [
     "computers.printer",
     "computers.user",
 ];
+
 #[test]
 fn every_master_of_the_classic_network_stencils_is_dropped_labelled_resized_turned_copied_undone_and_redone() {
     for id in STENCILS {
@@ -111,6 +113,7 @@ fn read(doc: &Document, page: u32, id: u32, name: &str) -> f64 {
 /// Each master of Rack-mounted Equipment, labelled with its name, draws with nothing skipped, and its ink lies inside its box (a piece of equipment's panel, above its line) and its
 /// label's block (beside the panel), grown by a line's weight and a pixel.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a page render's pixel bounds are small, exact in f64")]
 fn every_master_of_the_rack_draws_its_panel_and_its_label_inside_their_boxes() {
     const PPI: f64 = 100.0;
     let stencil = builtin_stencil("rack-equipment").unwrap();
@@ -188,7 +191,6 @@ fn the_accent_masters_of_the_classic_network_stencils_follow_three_themes() {
         support::theme(id);
     }
 }
-
 
 #[test]
 fn a_drop_by_an_old_id_or_an_old_name_of_a_moved_master_is_refused_as_no_master() {

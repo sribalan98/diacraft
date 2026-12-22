@@ -33,6 +33,7 @@ fn subtree_widths(f: &Forest, items: &[Item], gap: f64) -> Vec<f64> {
         if kids.is_empty() {
             continue;
         }
+        #[expect(clippy::cast_precision_loss, reason = "a layout holds at most MAX_NODES shapes")]
         let total: f64 = kids.iter().map(|&k| width[k as usize]).sum::<f64>() + gap * (kids.len() - 1) as f64;
         width[v as usize] = width[v as usize].max(total);
     }
@@ -52,6 +53,7 @@ fn span_starts(f: &Forest, width: &[f64], gap: f64) -> Vec<f64> {
         if kids.is_empty() {
             continue;
         }
+        #[expect(clippy::cast_precision_loss, reason = "a layout holds at most MAX_NODES shapes")]
         let total: f64 = kids.iter().map(|&k| width[k as usize]).sum::<f64>() + gap * (kids.len() - 1) as f64;
         let mut at = start[v as usize] + (width[v as usize] - total) / 2.0;
         for &k in kids {
@@ -120,6 +122,7 @@ pub(crate) fn compact(
         })
         .collect();
     // The roots are met in the order of their places along the run.
+    #[expect(clippy::cast_possible_truncation, reason = "a layout holds at most MAX_NODES shapes")]
     let mut reading: Vec<u32> = (0..items.len() as u32).collect();
     reading.shared_sort_by(|&a, &b| {
         let (p, q) = (&items[a as usize], &items[b as usize]);

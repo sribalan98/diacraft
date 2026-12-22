@@ -10,7 +10,7 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::{shape_corners, shown_parts_with};
 use serde_json::{Value as Json, json};
 
-use crate::drawio_save_shapes::{key_of, reopen, save, style_of};
+use crate::io::formats::drawiofile::drawio_save_shapes::{key_of, reopen, save, style_of};
 use crate::{blank_session, run};
 
 macro_rules! sweep_parts {
@@ -54,6 +54,8 @@ sweep_parts! {
     part_22 => 21,
     part_23 => 22,
     part_24 => 23,
+}
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the sweep
 
 /// The parts the sweep of the templates is cut into, each a test of its own (the templates `k` with `k % SWEEP_PARTS == part`), so that each part runs in parallel and within its limit.
@@ -234,7 +236,7 @@ fn a_themed_flowchart_saved_as_a_drawio_file_keeps_its_fill_and_line_and_is_draw
 }
 
 /// For a themed look: a Quick Style whose theme entry gives a shadow is written `shadow=1` and counted (`drawio_write_shadow_approximated`), and one that gives a
-/// gradient is written with `gradientColor`, as DiaCraft draws each. Before the fix the marker read 0 for `ShdwPattern` and `FillGradientEnabled`: no shadow and no gradient, and no word.
+/// gradient is written with `gradientColor`, as DiaCraft draws each. The marker `Themed` is no number: reading it as 0 would leave `ShdwPattern` and `FillGradientEnabled` at 0, with no shadow, no gradient and no word.
 #[test]
 fn a_themed_shadow_and_gradient_are_written_and_the_shadow_is_counted() {
     let (mut s, page) = from_template("basic_flowchart", "us");
@@ -477,8 +479,6 @@ fn sweep(part: usize) {
         unmatched.len(),
         said(&unmatched)
     );
-}
-
 }
 
 #[test]

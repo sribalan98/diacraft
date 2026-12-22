@@ -1,59 +1,13 @@
-//! The built-in stencils and their masters: seven stencils of fifty-eight original masters, thirteen more registered and filled by family (STENCIL2), and the eighteen original
-//! ornaments of the Embellishments. New figures follow, and the ornaments the recipes of
-//! `docs/design/decorative-sets/0.2.6/MANIFEST.md`.
+//! The built-in stencils and their masters. [`stencils`] is the one list a command, a query or a window reads: the shipped stencils
+//! (`StencilSpec::shipped`) of the first batches and of each family (`family.rs`), in the Shapes window's order. A shipped program holds the tables
+//! of the basic set alone; the others compile with the feature `stencil-tables`, and their stencils are descriptors of the stencil index
+//! (`docs/architecture.md`, "Built-in stencils").
 //!
-//! **Original figures.** Each outline is plain mathematics (a rectangle, an ellipse, a regular polygon fitted to its box, arcs through three
-//! points), and its name, default size and connection points are our choice.
-//! Nothing here is traced, measured or copied from another application's stencil. The flowchart names are the generic ones of the public
-//! notation, read on 2026-11-01 from <https://en.wikipedia.org/wiki/Flowchart> (terminal, process, decision, input/output, predefined
-//! process, on-page and off-page connectors, database, document, multiple documents, manual operation, manual input, preparation) and
-//! from general descriptions of ISO 5807 flowcharts (delay, display, internal storage, summing junction, or). The drawings are ours.
-//!
-//! **Formulas of `Width` and `Height`**: a vertex is a share of the box, written as a formula
-//! (`Width*0.809`) with the value it gives at the master's default size. An instance of another size inherits the formula and
-//! evaluates it on itself, so a resize moves every vertex and every connection point with it. A share of 0
-//! is a plain `0`, and a share of 1 is `Width` or `Height`. A flowchart master may also keep a slant or a rounded end the same size
-//! while the box grows: `Width-Height*0.25` is a vertex a quarter of the height in from the right, at any width.
-//!
-//! **Fixed lengths follow the page's drop scale** (owner 2026-11-27; `docs/editing-commands.md`). A master dropped on a page whose
-//! drawing scale is beyond the range of eight of its own keeps its size on paper, and a figure must look the same on paper as at 1:1, so **a length a master's formulas hold as a constant (the
-//! head of a lifeline, a rounded box's corner, a package's tab, the markers of BPMN, the label bands of C4) is written times the factor the drop wrote**: `0.4*IF(DropOnPageScale>0,DropOnPageScale,1)`
-//! on a shape of one piece, and `0.4*IF(Sheet.5!DropOnPageScale>0,Sheet.5!DropOnPageScale,1)` in a member of a group, which no drop writes a factor on. A cell found nowhere reads
-//! 0, so the formula falls back to 1 where there is none, and a drawing whose root style has no such cell keeps the lengths it had. The one place that makes the text is `Co::formula` for the
-//! coordinates of an outline and of a connection point, `scaled!` for a table of member frames, and `dress` for the margin of a container (`group_master::drop_factor` is the factor). A share of
-//! the width or the height already follows the size and is written as it was, and so is anything that is no length: a ratio, an angle, a count, a text size or a line weight.
-//!
-//! **Connection points**: rows of the `Connection` section, `IX` 0 up, each with `X`,
-//! `Y`, `DirX`, `DirY` (the way a connector leaves) and `Type` 0. Every two-dimensional master has at least four, and each lies on its outline.
-//!
-//! **Text block**: the seven `Text Transform` cells with the formulas a public page prints as the ones written on creation
-//! So a label sits in the middle of the shape and follows its size. A Basic Flowchart master may
-//! narrow the block to the part of the shape that holds text (the inside of a diamond, the body of a document).
-//!
-//! **Several paths**: a master of more than one `Geometry` section draws the strokes
-//! that are not part of its fill (the rims of a predefined process, the front edge of a database) as sections with `NoFill` 1.
-//!
-//! **Stencils from files**: `opened` holds the stencils a session has opened (`stencil.open`), `bring` is the one place that decides
-//! whether a document already holds a master and copies one in with the styles, colours and faces it depends on, `instance` drops an opened
-//! master on a page, and `icon` looks at a master's icon. The built-in stencils above are the same kind of thing to a window: a name and a list
-//! of masters. **Which built-in stencils are open** is the session's, in `opened`: all by default, the ones a template names after `file.new {template}`,
-//! `stencil.open {id}` opens one more by hand and `stencil.close {id}` closes one; `shape.drop` searches every built-in stencil whether or not it is open.
-//!
-//! **A catalogue of registered and shipped stencils**. The stencils of the first batches ([`LEGACY_STENCILS`]) and then those each family registers (`family.rs`)
-//! are every stencil the project plans, the second batch's thirteen with no masters yet. A stencil is
-//! **shipped** when it has masters (`StencilSpec::shipped`): [`stencils`] gives the shipped ones in catalogue order and is the only list a command, a query or a window reads, so a stencil that is
-//! not shipped is in no listing, search, `stencil.open` or `template.list` answer. A stencil is **open by default** (`StencilSpec::default_open`) in a new session: the seven of the first batches
-//! are, the thirteen new ones are closed and a template opens its own.
-//!
-//! **A master is data** (`MasterSpec`): an outline (a polygon, an ellipse, paths, geometry made by a function, a one-dimensional figure, a group), its connection points, and optional extras
-//! ([`dress::More`]): a [`dress::Dress`] (look, text, Shape Data, `User` rows, locks and role), a hidden flag and the masters it brings. A **connector master** holds its line ends, pattern and route
-//! as a [`look::ConnectorLook`] on its own shape, and its instances inherit them. **A group master** (`Outline::Group`: [`group_master`]) is a `Group` with no geometry of its own and members that follow it
-//! by guarded formulas (compartments as tall as their text among them); it is dropped through `instance.rs`, with every member listed, as a stencil file's group master is. **A container master** is a master whose dress has the
-//! container role: a container like any other, whose outline no container command makes again.
-//!
-//! **What a shipped program holds**: the tables and builders of the basic set (Basic Shapes, Basic Flowchart Shapes and the hidden line ends) and
-//! nothing of any other stencil. Those are descriptors made of the stencil index (`records.rs`), and their masters are read from their `.diacraft-stencil` files (`store.rs`).
-//! The tables of the others, and the code that builds masters from them, compile only with the feature `stencil-tables`, which tests and the generator turn on.
+//! A master is data ([`MasterSpec`]): an outline, its connection points and its extras (`dress::More`), drawn in DiaCraft's own plain geometry after
+//! and the recipes of `docs/design/decorative-sets/0.2.6/MANIFEST.md`. A
+//! vertex is a formula of `Width` and `Height`, a stroke inside a fill a section with `NoFill` 1;
+//! a 2-D master has at least four connection points on its outline and the text block. A fixed length follows
+//! the drop scale: `Co::formula`, `scaled!` and `dress` write it times `group_master::drop_factor`.
 
 // The helpers of the builders that only the tables of the feature use are unused without it; with it, and in every test build, an unused one is still reported.
 #![cfg_attr(
@@ -61,10 +15,8 @@
     allow(dead_code, unused_imports, unused_macros, reason = "the tables of the stencil-tables feature use them")
 )]
 
-use std::sync::{Arc, LazyLock};
-
-use diacraft_doc::{Cell, CellName, DocError, Document, Links, Master, Row, Section, Shape, ShapeList, ShapeType, Sheet, Value};
-
+#[macro_use]
+mod scaled_macro {
     /// A length of a member's frame that follows the page's drop scale, as the text of a formula: `scaled!("0.08")` is `0.08*IF(Sheet.5!DropOnPageScale>0,Sheet.5!DropOnPageScale,1)`
     /// (a drop beyond the range of eight writes the factor on the group, `Sheet.5`, and no member holds one). A table of frames is `&'static str`, so the
     /// text is made at compile time; `group_master::drop_factor` holds the same text (a test says they are one). Only a length is written so: a share of the group's width or height is not.
@@ -73,213 +25,205 @@ use diacraft_doc::{Cell, CellName, DocError, Document, Links, Master, Row, Secti
             concat!($length, "*IF(Sheet.5!DropOnPageScale>0,Sheet.5!DropOnPageScale,1)")
         };
     }
+}
 
-#[cfg(feature = "stencil-tables")]
-mod arrows;
-mod basic;
-#[cfg(feature = "stencil-tables")]
-mod bpmn;
-mod bring;
-mod c4;
-mod callout;
-mod catalogue;
-#[cfg(feature = "stencil-tables")]
-mod chen;
-#[cfg(feature = "stencil-tables")]
-mod cloud;
-mod cloud_import;
-#[cfg(feature = "stencil-tables")]
-mod computers;
-mod crows_foot;
-#[cfg(feature = "stencil-tables")]
-mod decorative;
-pub(crate) mod document_stencil;
-mod drawn;
-pub(crate) mod dress;
-pub(crate) mod editable;
-#[cfg(feature = "stencil-tables")]
-mod embellishments;
-pub(crate) mod family;
-#[cfg(feature = "stencil-tables")]
-mod family_business_org;
-#[cfg(feature = "stencil-tables")]
-mod family_business_process;
-#[cfg(feature = "stencil-tables")]
-mod family_business_visual;
-#[cfg(feature = "stencil-tables")]
-mod family_cloud;
-#[cfg(feature = "stencil-tables")]
-mod family_drawing_aids;
-#[cfg(feature = "stencil-tables")]
-mod family_engineering_electrical;
-#[cfg(feature = "stencil-tables")]
-mod family_engineering_process;
-#[cfg(feature = "stencil-tables")]
-mod family_extras;
-mod family_flowchart;
-#[cfg(feature = "stencil-tables")]
-mod family_galleries;
-#[cfg(feature = "stencil-tables")]
-mod family_garden;
-mod family_general;
-#[cfg(feature = "stencil-tables")]
-mod family_icons;
-#[cfg(feature = "stencil-tables")]
-mod family_infographics;
-#[cfg(feature = "stencil-tables")]
-mod family_kubernetes;
-#[cfg(feature = "stencil-tables")]
-mod family_maps_building;
-#[cfg(feature = "stencil-tables")]
-mod family_maps_services;
-#[cfg(feature = "stencil-tables")]
-mod family_maps_site;
-#[cfg(feature = "stencil-tables")]
-mod family_network;
-#[cfg(feature = "stencil-tables")]
-mod family_residential;
-#[cfg(feature = "stencil-tables")]
-mod family_schedule;
-#[cfg(feature = "stencil-tables")]
-mod family_software_icons;
-#[cfg(feature = "stencil-tables")]
-mod family_software_notation;
-mod family_wireframe;
-#[cfg(feature = "stencil-tables")]
-mod family_workflow;
-#[cfg(feature = "stencil-tables")]
-pub mod files;
-mod flowchart;
-#[cfg(feature = "stencil-tables")]
-mod gane_sarson;
-pub(crate) mod group_master;
+pub mod store;
+
+pub(crate) mod catalogue;
+mod cell_values;
+pub(super) mod families;
 pub(crate) mod hooks;
-mod icon;
 #[cfg(feature = "stencil-tables")]
 pub(crate) mod icon_data;
-pub mod index;
-mod instance;
-#[cfg(feature = "stencil-tables")]
-mod keywords;
-pub(crate) mod kit;
-mod line_ends;
-pub(crate) mod link_frame;
-pub(crate) mod look;
-pub(crate) mod master_add;
-mod maths;
-mod meta;
-mod names;
-#[cfg(feature = "stencil-tables")]
-mod network;
-mod opened;
-pub(crate) mod orgchart;
-#[cfg(feature = "stencil-tables")]
-mod own_frames;
-mod picture;
-mod pool_data;
-pub mod quick;
-mod records;
-pub(crate) mod refs;
-pub(crate) mod scale;
-mod search;
-pub mod store;
-mod subject_words;
-pub(crate) mod swimlane;
-#[cfg(feature = "test-support")]
-pub mod synthetic;
+mod master_parts;
+mod master_spec;
+mod model;
+mod room;
+mod stencil_spec;
 mod text_box;
-pub mod tree;
-#[cfg(feature = "stencil-tables")]
-mod uml_activity;
-mod uml_component;
-#[cfg(feature = "stencil-tables")]
-mod uml_sequence;
-#[cfg(feature = "stencil-tables")]
-mod uml_state;
-#[cfg(feature = "stencil-tables")]
-mod uml_usecase;
-mod unique;
-pub mod work;
-pub mod xfunc;
+
+pub use bring::{Identity, Refusal, find_same_master};
+pub use callout::{CalloutStyle, STYLES as CALLOUT_STYLES};
+pub use catalogue::index;
+pub use catalogue::quick;
+pub use catalogue::work;
+pub use cell_values::number_text;
+pub use master_spec::{MasterSpec, ensure_master, ensure_master_in, find_master};
+pub use meta::{Size, Units};
+pub use model::tree;
 pub use names::{FOLDER_NAMES, MASTER_NAMES, STENCIL_NAMES};
 #[cfg(feature = "stencil-tables")]
 pub use names::{master_names, stencil_names};
 pub use opened::{
-    AddError, Awaited, IconError, IconState, MAX_LISTED_MASTERS, MAX_OPEN_ITEMS, MAX_OPEN_MEDIA_BYTES, MAX_OPEN_STENCILS, MAX_OPEN_XML_BYTES,
-    MasterEntry, ModelCost, OpenedStencil, OpenedStencils, models_parsed,
+    AddError, Awaited, MAX_OPEN_ITEMS, MAX_OPEN_MEDIA_BYTES, MAX_OPEN_STENCILS, MAX_OPEN_XML_BYTES, ModelCost, OpenedStencil, OpenedStencils,
+    models_parsed,
 };
+pub use search::{MAX_KEYWORD_BYTES, MAX_LISTED, MAX_QUERY_CHARS, MAX_QUERY_WORDS, MAX_SEARCHED_BYTES, MAX_SEARCHED_MASTERS, MAX_WORD_CHARS};
+pub use search::{Outcome as SearchOutcome, Stop as SearchStop};
+pub use stencil_spec::{FLOWCHART_NAME, STENCIL_NAME, StencilSpec};
+pub use store::MasterError;
+pub use store::bundled_rows;
+#[cfg(feature = "stencil-tables")]
+pub use store::files;
+pub use text_box::{text_box_click_offset, text_box_size};
+pub use tree::{Folder, MAX_FOLDER_DEPTH};
+
+pub(crate) use bring::{Brought, bring_master};
+pub(crate) use cell_values::{length, length_formula, plain, share};
+pub(crate) use editable::NEW_STENCIL_TYPE;
+pub(crate) use families::drawn::xfunc;
+pub(crate) use instance::{MAX_LISTED_MEMBERS, OpenedDrop, drop_opened, drop_opened_following, drop_own};
+pub(crate) use opened::{IconError, MAX_LISTED_MASTERS, MasterEntry};
+pub(crate) use search::{Query as SearchQuery, answer as search_answer, search as search_stencils};
+use std::sync::Arc;
+pub(crate) use stencil_spec::{FLOWCHART_ID, STENCIL_ID};
+pub(crate) use text_box::TEXT_BOX_HEIGHT;
 
 use basic::MASTERS;
-
-pub use bring::{Brought, Identity, MAX_BRING_NODES, Refusal, bring_master, find_same_master};
 pub(crate) use bring::{bring_added, bring_carried, bring_shapes, guid_key, left_out_words, used_by};
-pub use callout::{CALLOUT_HEIGHT, CALLOUT_TEXT, CALLOUT_WIDTH, CalloutStyle, STYLES as CALLOUT_STYLES, find_style as find_callout_style};
-pub(crate) use callout::{CalloutFrame, callout_shape, free_tip_cells, tied_tip_cells};
+pub(crate) use callout::find_style as find_callout_style;
+pub(crate) use callout::{CALLOUT_HEIGHT, CALLOUT_TEXT, CALLOUT_WIDTH, CalloutFrame, callout_shape, free_tip_cells, tied_tip_cells};
+use catalogue::records;
+use catalogue::search;
+use catalogue::subject_words;
+use diacraft_doc::{Cell, CellName, Document, Links, Master, Row, Section, Shape, Sheet, Value};
 pub(crate) use drawn::{DrawnFrame, drawn_line_shape, drawn_shape};
-#[allow(unused_imports)]
+pub(crate) use dress::{CharRow, Dress, FieldDef, FieldKind, FieldText, More, PartKind, Role, TextSpec, join_page_data};
+#[cfg(feature = "stencil-tables")]
+use families::drawn::arrows;
+use families::drawn::basic;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::bpmn;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::c4;
+use families::drawn::callout;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::chen;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::cloud;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::computers;
+pub(crate) use families::drawn::container;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::crows_foot;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::decorative;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::embellishments;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::family_galleries;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::family_garden;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::family_residential;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::family_workflow;
+use families::drawn::flowchart;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::gane_sarson;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::network;
+pub(crate) use families::drawn::orgchart;
+pub(crate) use families::drawn::swimlane;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::uml::uml_activity;
+#[cfg(feature = "stencil-tables")]
+pub(crate) use families::drawn::uml::uml_class;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::uml::uml_component;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::uml::uml_sequence;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::uml::uml_state;
+#[cfg(feature = "stencil-tables")]
+use families::drawn::uml::uml_usecase;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_business_org;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_business_process;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_business_visual;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_cloud;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_drawing_aids;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_engineering_electrical;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_engineering_process;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_extras;
+use families::tables::family_flowchart;
+use families::tables::family_general;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_icons;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_infographics;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_kubernetes;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_maps_building;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_maps_services;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_maps_site;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_network;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_schedule;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_software_icons;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_software_notation;
+#[cfg(feature = "stencil-tables")]
+pub(crate) use families::tables::family_software_systems;
+#[cfg(feature = "stencil-tables")]
+use families::tables::family_wireframe;
 pub(crate) use family::{Alias, Built, BuiltGroup, Context, Family, Member, ShapeChange};
+use group_master::{Factor, MemberSpec, drop_factor};
 pub(crate) use instance::{attach_members, drop_group_master};
-#[allow(unused_imports)]
+use kit::SIDES;
 pub(crate) use look::{ConnectorLook, Flag, LineEnd, Route};
+use master_spec::MAX_BRING_DEPTH;
+pub(crate) use master_spec::{
+    builtin_master_id, builtin_of_master, builtin_of_shape, drops_as_group, drops_filled, find_any, is_builtin_guid, stencil_of_guid,
+    stencil_of_imported,
+};
+pub(crate) use meta::{ActionRow, Catalog, Points, Sizes, UserRow, UserValue, mm};
+use model::{drawn, line_ends, maths, meta, names, picture, pool_data, unique};
+pub(crate) use model::{dress, family, group_master, kit, look, refs, scale};
 pub(crate) use names::master as master_name;
 pub(crate) use opened::{Listing, Remade, note_model_parse};
 pub(crate) use picture::picture_shape;
-pub use search::{
-    MAX_KEYWORD_BYTES, MAX_LISTED, MAX_QUERY_CHARS, MAX_QUERY_WORDS, MAX_SEARCHED_BYTES, MAX_SEARCHED_MASTERS, MAX_WORD_CHARS,
-    Outcome as SearchOutcome, Query as SearchQuery, QueryProblem, Stop as SearchStop, answer as search_answer, search as search_stencils,
-};
-pub use store::MasterError;
-pub use text_box::{TEXT_BOX_HEIGHT, TEXT_BOX_WIDTH, text_box_click_offset, text_box_size};
+use room::Room;
+use stencil_spec::{ARROWS_ID, BASIC_STENCIL, FLOWCHART_STENCIL, shipped_stencils};
+use store::bring;
+use store::cloud_import;
+pub(crate) use store::document_stencil;
+pub(crate) use store::editable;
+use store::icon;
+use store::instance;
+pub(crate) use store::link_frame;
+pub(crate) use store::master_add;
+use store::opened;
+use text_box::TextBox;
 pub(crate) use text_box::{text_box_shape, text_transform_cells};
-pub use tree::{Folder, MAX_FOLDER_DEPTH};
+pub(crate) use unique::{prefix_key, renewed, unique_id_for};
 
 /// The `ID` of the one shape in each master's part. Shapes in master parts have an `ID` of at least 4 in
 /// every sample, so ours is 5.
 pub const MASTER_SHAPE_ID: u32 = 5;
 
-/// The id and the name of the stencil.
-pub const STENCIL_ID: &str = "basic";
-/// The id of the flowchart stencil.
-pub const FLOWCHART_ID: &str = "flowchart";
 /// The most `Geometry` sections, rows and connection points one master may hold (the catalogue test holds every master to them, and a build never goes past them).
 pub(crate) const MAX_SECTIONS: usize = 64;
 pub(crate) const MAX_ROWS: usize = 1_024;
 pub(crate) const MAX_POINTS: usize = 128;
 
-    identity: (u16, u16),
-    outline: Outline,
-    points: &'static [Point],
-    /// What the master wears besides its outline: `More::NONE` for the masters of the first seven stencils.
-    more: &'static More,
-}
-
-/// A stencil: a named list of masters. A family writes one with [`StencilSpec::closed`] and the words it needs more (`also`, `quick`, `members`).
-    also: &'static [&'static Folder],
-    masters: &'static [MasterSpec],
-    quick: Option<&'static [&'static str]>,
-    /// The stencil with its own default Quick Shapes: the masters of these ids, in order, at most [`quick::MAX_QUICK_PER_STENCIL`]; an empty list is a default of none.
-    #[allow(
-        dead_code,
-        reason = "the vocabulary the families of 0.2.6 are written in: no shipped family names a default yet, and a build without tests has no other caller"
-    )]
-    #[allow(
-    pub fn category(&self) -> &'static str {
-    pub fn also_in(&self) -> &'static [&'static Folder] {
-    pub fn shown_masters(&self) -> usize {
-    /// stencil does not)"). The rule the strip follows is `stencil/quick.rs`.
-    pub fn feeds_strip(&self) -> bool {
-        self.id != ARROWS_ID
-    }
-}
-
-/// The id of the Arrow Shapes stencil, which does not feed the AutoConnect strip.
-const ARROWS_ID: &str = "arrows";
-
 /// The stencils of the first batches that a shipped program has tables of: the basic set. Every other stencil is a descriptor of the stencil index (`records.rs`).
 #[cfg(not(feature = "stencil-tables"))]
 static LEGACY_STENCILS: [StencilSpec; 2] = [BASIC_STENCIL, FLOWCHART_STENCIL];
 
-/// The stencils of the first batches, in the order the Shapes window lists them: the seven open in a new session, the thirteen of the second batch (STENCIL2: UML, BPMN, C4, network,
+/// The stencils of the first batches, in the order the Shapes window lists them: the seven open in a new session, the thirteen of the second batch (UML, BPMN, C4, network,
 /// cloud, crow's foot and Chen), registered with no masters and closed by default, which a family task fills, and the Embellishments, closed by default.
 #[cfg(feature = "stencil-tables")]
 static LEGACY_STENCILS: [StencilSpec; 21] = [
@@ -364,10 +308,6 @@ static LEGACY_STENCILS: [StencilSpec; 21] = [
     StencilSpec::closed("embellishments", names::stencil("embellishments"), &tree::GENERAL, &embellishments::MASTERS).quick(embellishments::QUICK),
 ];
 
-/// **Every stencil the project registers**, in the order the Shapes window lists them: the stencils of the first batches ([`LEGACY_STENCILS`]) and then each family's (`family::FAMILIES`).
-/// A stencil with no masters is not shipped ([`StencilSpec::shipped`]): nothing reads it but [`registered`], which the catalogue's own tests use.
-static ALL_STENCILS: LazyLock<Vec<StencilSpec>> =
-    LazyLock::new(|| LEGACY_STENCILS.iter().chain(family::FAMILIES.iter().flat_map(|f| f.stencils.iter())).copied().collect());
 /// An outline or connection coordinate, written as a formula: shares of width, height and their minimum, a fixed length in inches, and a corner radius that gives way when the box is small.
 ///
 /// The value is `w * Width + h * Height + min * MIN(Width,Height) + k + rs * MIN(rad, MIN(Width,Height) * 0.25)`. The last term is **the corner radius**: a rounded box keeps a corner of
@@ -435,20 +375,7 @@ struct OwnedPath {
     no_line: Flag,
 }
 
-struct TextBox {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-}
-
-impl TextBox {
-    /// The whole box.
-    const FULL: TextBox = TextBox { x: 0.0, y: 0.0, w: 1.0, h: 1.0 };
-}
-
 /// The outline of a master.
-#[allow(dead_code, reason = "Fixed1D, Code and Group are built by the families as they land (STENCIL2)")]
 enum Outline {
     /// A real one-dimensional directed connector, constructed by the existing connector path, with its look: the Data Flow's is [`ConnectorLook::DATA_FLOW`].
     Connector(ConnectorLook),
@@ -458,17 +385,22 @@ enum Outline {
     /// Vertices as shares of the box, in order; the path returns to the first.
     Polygon(&'static [(f64, f64)]),
     /// The ellipse that fills the box.
+    #[cfg_attr(not(feature = "test-support"), expect(dead_code, reason = "read by the synthetic catalogue of `test-support`"))]
     Ellipse,
     /// One or more paths, one `Geometry` section each, and where the text goes.
     Paths { paths: &'static [PathSpec], text: TextBox },
     /// Paths made by a function when the master is built, for figures with repeats. **Capped**: [`MAX_SECTIONS`] sections of [`MAX_ROWS`] rows in all ([`caps_problem`]).
     Code { build: fn() -> Vec<OwnedPath>, text: TextBox },
-    /// A group of members (builds it: until then the master has its top-level shape and no members).
+    /// A group of members (the top-level shape is a `Group`; `group_master` builds its members).
     Group { members: &'static [MemberSpec], text: TextBox },
     /// No outline in the program: the master is a record of the stencil index (`records.rs`), which answers what is asked of it. Its drawing is in its stencil's file.
     Record(&'static index::Master),
 }
 
+/// A point of an outline.
+type Xy = (Co, Co);
+
+impl Co {
     /// The sum of two coordinates. Both may not hold a corner radius: the first one's is kept.
     const fn plus(self, o: Co) -> Co {
         let (rad, rs) = if self.rs != 0.0 { (self.rad, self.rs + if o.rad == self.rad { o.rs } else { 0.0 }) } else { (o.rad, o.rs) };
@@ -542,9 +474,6 @@ enum Outline {
     }
 }
 
-/// A point of an outline.
-type Xy = (Co, Co);
-
 /// [`drops_filled`] as the tables answer it: what the generator writes into the index. No master of the basic set is one.
 #[cfg(feature = "stencil-tables")]
 fn tables_drop_filled(spec: &MasterSpec) -> bool {
@@ -558,16 +487,7 @@ fn tables_drop_filled(spec: &MasterSpec) -> bool {
 fn tables_drop_filled(_: &MasterSpec) -> bool {
     false
 }
-#[allow(unused_imports)]
-pub(crate) use meta::{ActionRow, Catalog, Points, Sizes, UserRow, UserValue, mm};
-pub use meta::{Size, Units};
-pub(crate) use unique::{prefix_key, renewed, unique_id_for};
-// The words a family's table is written in (STENCIL2): the family modules import them from here, and a stub names none yet.
-#[allow(unused_imports)]
-pub(crate) use dress::{CharRow, Dress, FieldDef, FieldKind, FieldText, More, PartKind, Role, TextSpec, join_page_data};
-pub use editable::NEW_STENCIL_TYPE;
-pub use icon::{IconFormat, IconInfo, IconProblem, MAX_ICON_BYTES, decode as decode_icon, inspect as inspect_icon};
-pub use instance::{MAX_LISTED_MEMBERS, OpenedDrop, drop_opened, drop_opened_following, drop_own};
+
 /// A share `w` of `Width`.
 const fn fw(w: f64) -> Co {
     Co { w, h: 0.0, min: 0.0, k: 0.0, rad: 0.0, rs: 0.0 }
@@ -584,19 +504,15 @@ const fn mix(w: f64, h: f64) -> Co {
 }
 
 /// A fixed length of `k` inches.
-#[allow(dead_code, reason = "the kit and the families use it as they land")]
 const fn fk(k: f64) -> Co {
     Co { w: 0.0, h: 0.0, min: 0.0, k, rad: 0.0, rs: 0.0 }
 }
 
-#[allow(dead_code, reason = "the kit and the families use it as they land")]
 /// `coeff` times the corner radius `rad` inches (`MIN(rad, MIN(Width,Height)*0.25)`).
 const fn fr(rad: f64, coeff: f64) -> Co {
     Co { w: 0.0, h: 0.0, min: 0.0, k: 0.0, rad, rs: coeff }
 }
 
-impl Co {
-    #[allow(dead_code, reason = "the kit and the families use it as they land")]
 const fn pt(fx: f64, fy: f64, dx: f64, dy: f64) -> Point {
     Point { x: fw(fx), y: fh(fy), dx, dy }
 }
@@ -606,26 +522,10 @@ const fn pc(x: Co, y: Co, dx: f64, dy: f64) -> Point {
     Point { x, y, dx, dy }
 }
 
-use group_master::{Factor, MemberSpec, drop_factor};
-use kit::SIDES;
-
 /// The masters of Basic Shapes, in the order the Shapes window lists them. The other stencils are in [`stencils`].
 pub fn masters() -> &'static [MasterSpec] {
     &MASTERS
 }
-
-/// Basic Shapes, of the basic set.
-const BASIC_STENCIL: StencilSpec = StencilSpec::new(STENCIL_ID, STENCIL_NAME, &tree::GENERAL, &MASTERS, true).quick(&[
-/// Basic Flowchart Shapes, of the basic set.
-const FLOWCHART_STENCIL: StencilSpec = StencilSpec::new(FLOWCHART_ID, FLOWCHART_NAME, &tree::FLOWCHART, &flowchart::FLOWCHART, true).quick(&[
-    "process",
-    "decision",
-    "predefined_process",
-    "terminator",
-    "document",
-    "data",
-]);
-
 
 /// The stencils among `all` that are shipped, in the order given.
 fn shipped_among(all: &[StencilSpec]) -> Vec<StencilSpec> {
@@ -637,25 +537,17 @@ fn default_open_among(all: &[StencilSpec]) -> Vec<&'static str> {
     all.iter().filter(|s| s.shipped() && s.default_open).map(|s| s.id).collect()
 }
 
-/// Every registered stencil, shipped or not, in catalogue order: for the catalogue's own tests, which hold the registration to its rules before a family fills it.
-#[cfg(test)]
-pub(crate) fn registered() -> &'static [StencilSpec] {
-    &ALL_STENCILS
-}
-
 /// The built-in stencils that are shipped, in the order the Shapes window lists them. **The one list a command, a query or a window reads** (`catalogue`).
 pub fn stencils() -> &'static [StencilSpec] {
     catalogue::current().stencils()
 }
 
-/// The stencils among [`ALL_STENCILS`] that are shipped: the filter is made once.
-fn shipped_stencils() -> &'static [StencilSpec] {
 /// The ids of the stencils a new session has open, in catalogue order: the shipped ones that are open by default.
 pub(crate) fn default_open_ids() -> Vec<&'static str> {
     default_open_among(stencils())
 }
 
-/// Every master of every shipped stencil. A hidden master (the custom line ends) is in no stencil and so is not here ([`find_any`] finds it).
+/// Every master of every shipped stencil. A hidden master (the custom line ends) is in no stencil and so is not here (`find_any` finds it).
 pub fn all_masters() -> impl Iterator<Item = &'static MasterSpec> {
     catalogue::current().masters()
 }
@@ -835,20 +727,6 @@ fn stencils_not_in<'a>(open: &'a [&'static str]) -> impl Iterator<Item = &'stati
     stencils().iter().filter(move |s| !open.contains(&s.id))
 }
 
-    fn record(&self) -> Option<&'static index::Master> {
-    fn is_scaled(&self) -> bool {
-    fn observed_sizes(&self) -> Option<Sizes> {
-    fn ends(&self) -> Option<(u8, u8, u8)> {
-    /// ([`MasterSpec::unique_id`]). Ours: no spec gives a form.
-    /// The ordinal is the one the master writes: for the masters `meta::renewed` lists (the 119, the 21, those 0.2.7 changed and Basic Shapes' masters that hold no `ObjType`) it is not the one the descriptor
-    /// declares ([`MasterSpec::written_identity`]).
-    pub fn connection_offsets_at(&self, width: f64, height: f64) -> Vec<(f64, f64)> {
-    fn look(&self) -> Option<&ConnectorLook> {
-    fn dress(&self) -> Option<&'static Dress> {
-    pub fn is_container(&self) -> bool {
-    pub fn on_strip(&self) -> bool {
-    fn text_box(&self) -> TextBox {
-    pub fn control_drag_writes(&self, doc: &diacraft_doc::Document, page: u32, id: u32, row: &str, delta: (f64, f64)) -> Option<serde_json::Value> {
 /// The shipped built-in stencil with this exact id (a stencil that is registered and has no masters is no stencil to any caller).
 pub fn builtin_stencil(id: &str) -> Option<&'static StencilSpec> {
     catalogue::current().stencil(id)
@@ -883,7 +761,6 @@ pub fn find_master_in(stencil: &StencilSpec, key: &str) -> Option<&'static Maste
     catalogue::current().find_in(stencil, &catalogue::simple(key))
 }
 
-    let rounded = (n * 1.0e9).round() / 1.0e9;
 fn put(cells: &mut std::collections::BTreeMap<CellName, Cell>, name: &str, cell: Cell) {
     cells.insert(CellName::new(name), cell);
 }
@@ -1083,7 +960,7 @@ fn outline_size(outline: &Outline) -> (usize, usize) {
 }
 
 /// How many sections, rows and connection points the master would have, before the caps cut them: `(sections, rows, points)`. **A group master's are its members' together** (and its own points).
-#[allow(dead_code, reason = "read by the catalogue's tests")]
+#[cfg_attr(not(test), expect(dead_code, reason = "read by the catalogue's tests"))]
 fn size_of(spec: &MasterSpec) -> (usize, usize, usize) {
     let (sections, rows) = outline_size(&spec.outline);
     match &spec.outline {
@@ -1097,7 +974,7 @@ fn size_of(spec: &MasterSpec) -> (usize, usize, usize) {
 
 /// What is wrong with the master's size, in words: more than [`MAX_SECTIONS`] `Geometry` sections, [`MAX_ROWS`] rows or [`MAX_POINTS`] connection points. The catalogue's test calls it for
 /// every master, so a master made by code that grows past what the engine reads is found by a test and not by a drawing.
-#[allow(dead_code, reason = "read by the catalogue's tests")]
+#[cfg_attr(not(test), expect(dead_code, reason = "read by the catalogue's tests"))]
 pub(crate) fn caps_problem(spec: &MasterSpec) -> Option<String> {
     let (sections, rows, points) = size_of(spec);
     let mut said = Vec::new();
@@ -1143,10 +1020,8 @@ fn master_shape(spec: &MasterSpec, units: Units) -> Shape {
     let (w, h) = spec.size_in(units);
     // Linked to the root style, as the shapes of real files are, so that the look is read from it (a shape with no link reads none).
     let mut sheet = Sheet { links: Links { line: Some(0), fill: Some(0), text: Some(0) }, ..Sheet::default() };
-    if let Some(look) = spec.look() {
-    // **Splitting** (the owner's ruling of 2026-11-30; the reference's masters hold 1): a two-dimensional master may cut a connector it
-    // lands on (`ShapeSplit`), and a connector master may be cut (`ShapeSplittable`), so that a drawing saved from DiaCraft splits wherever it is opened; a figure drawn along a line (`Fixed1D`)
-    // holds neither (`draw/connector_split.rs`).
+    master_parts::frame_cells(spec, units, &mut sheet);
+    master_parts::connector_cells(spec, &mut sheet);
     sheet.sections.extend(geometry_at(spec, (w, h)).into_iter().map(Arc::new));
     sheet.sections.push(Arc::new(connections_at(spec, (w, h))));
     // A group of compartments is as tall as they are, and holds what that needs; a dress says otherwise below (`group_master`).
@@ -1162,8 +1037,7 @@ fn master_shape(spec: &MasterSpec, units: Units) -> Shape {
         Some(text) => Some(text),
         None => spec.dress().and_then(|dress| dress::decorate(dress, &mut sheet, Factor::Shape)).map(Arc::new),
     };
-    let (kind, children) = match &spec.outline {
-    };
+    let (kind, children) = master_parts::members_of(spec);
     let mut shape = Shape {
         id: MASTER_SHAPE_ID,
         name: Some(Arc::from(spec.name)),
@@ -1174,16 +1048,7 @@ fn master_shape(spec: &MasterSpec, units: Units) -> Shape {
         children,
         ..Shape::new(MASTER_SHAPE_ID)
     };
-    embellishments::paint(spec, &mut shape);
-    // The rows and the exact size a master of the catalogue holds besides its figure and its dress (`meta`).
-    let dressed = meta::catalog_of(spec).is_some_and(|catalog| meta::dress_master(catalog, units, (w, h), &mut shape));
-        finish(spec, units, &mut shape);
-        cap_shape(&mut shape);
-    own_frames::apply(spec, units, &mut shape);
-    // A one-dimensional master whose size cells hold the run of its ends or a thickness of their own.
-    let framed = link_frame::apply(spec, &mut shape);
-        meta::forget_values(&mut shape);
-    uml_class::ask_the_theme(spec.id, &mut shape);
+    master_parts::finish_master(spec, units, &mut shape);
     shape
 }
 
@@ -1202,15 +1067,6 @@ fn cap_shape(shape: &mut Shape) {
     }
 }
 
-/// What is left of the caps of one master ([`cap_shape`]).
-struct Room {
-    geometry: usize,
-    geometry_rows: usize,
-    points: usize,
-}
-
-impl Room {
-    fn cut(&mut self, shape: &mut Shape) {
 /// Whether a sheet holds a formula that has no value yet: a cell a dress or a flag gave as a formula alone.
 fn has_unsettled(sheet: &Sheet) -> bool {
     let bare = |cell: &Cell| matches!(cell.formula, diacraft_doc::FormulaSlot::Local(_)) && cell.value.is_none();
@@ -1239,12 +1095,6 @@ fn settle_values(master: Master) -> Master {
         Some(settled) => (**settled).clone(),
         None => master,
     }
-}
-
-/// The master `spec` describes, as it is written into a US drawing under `id`: what the catalogue's tests read.
-#[cfg(test)]
-fn build_master(spec: &MasterSpec, id: u32) -> Master {
-    build_master_in(spec, id, Units::Us)
 }
 
 /// The master `spec` describes, as it is written under `id` into a drawing whose page is of `units`.
@@ -1304,7 +1154,7 @@ fn build_master_in(spec: &MasterSpec, id: u32, units: Units) -> Master {
     master
 }
 
-/// **For every master the catalogue builds** (0.2.5's, carried to the stencils of 0.2.6, whose families build their text rows with [`row`] and not
+/// **For every master the catalogue builds** (each family builds its text rows with [`row`] and not
 /// [`text_row`]): each `Character` and `Paragraph` row of `IX` 1 or more of `shape` and of every shape inside it holds every text cell of the root's table, so that a reader of the file takes
 /// none of them from the styles, which hold row 0 alone. A cell a row holds is never changed, and a sheet with no such row is not copied.
 fn whole_text_rows(shape: &mut Shape) {
@@ -1332,23 +1182,46 @@ fn whole_text_rows(shape: &mut Shape) {
     }
 }
 
-/// The most masters a master brings in a chain (a master that brings another that brings another): a chain past it is left as far as it went.
-const MAX_BRING_DEPTH: usize = 4;
-
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/stencil/batch_tests.rs"]
 mod batch_tests;
+
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/stencil/catalogue_tests.rs"]
 mod catalogue_tests;
+
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/stencil/flowchart_tests.rs"]
 mod flowchart_tests;
+
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/stencil/group_master_tests.rs"]
 mod group_master_tests;
+
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/stencil/lazy_tests.rs"]
 mod lazy_tests;
+
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/stencil/registry_tests.rs"]
 mod registry_tests;
+
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/stencil/series_tests.rs"]
 mod series_tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/engine/src/stencil/synthetic/synthetic.rs"]
+pub mod synthetic;
+
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/stencil/tests.rs"]
 mod tests;
+
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/stencil/tree_tests.rs"]
 mod tree_tests;
+
+#[cfg(test)]
+#[path = "../../../unit-tests/crates/engine/src/stencil/fixtures.rs"]
+pub(crate) mod fixtures;

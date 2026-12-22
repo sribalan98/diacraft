@@ -28,5 +28,22 @@ fn the_step_says_what_it_holds() {
     step.edited();
     assert!(step.message.is_none());
 }
+
+/// The report's file starts beside the drawing's file, and a name typed with no folder goes there, with one of the drawing's masters open in front of it.
+#[test]
+fn a_report_behind_a_master_window_goes_beside_the_drawing() {
+    let folder = std::env::temp_dir().join(format!("diacraft-report-master-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
     let mut session = diacraft_engine::Session::new();
     session.execute("file.new", &json!({})).unwrap();
+    session.execute("shape.drop", &json!({"page": 1, "master": "rectangle", "x": 2.0, "y": 2.0})).unwrap();
+    session.execute("file.save_as", &json!({"path": folder.join("plan.vsdx").to_str().unwrap()})).unwrap();
+    let mut app = DiacraftApp::new(session, None);
+    let master = app.session().document().and_then(|doc| doc.masters.iter().next().map(|master| master.id)).expect("a master");
+    app.execute("master.edit", &json!({"master": master})).unwrap();
+    let started = app.default_report_path("Shape list");
+    let typed = app.report_target("r.csv", None);
+    std::fs::remove_dir_all(&folder).ok();
+    assert_eq!(Path::new(&started).parent(), Some(folder.as_path()), "the box starts in {started}");
+    assert_eq!(typed, Ok(folder.join("r.csv").to_string_lossy().into_owned()));
+}

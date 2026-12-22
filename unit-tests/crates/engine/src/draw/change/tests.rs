@@ -63,6 +63,9 @@ fn merging_the_sections_of_two_sheets_costs_a_few_steps_for_each_section() {
         let mut taken = sections("S", n / 2);
         taken.extend(sections("B", n / 2));
         let base = Sheet { sections: taken, ..Sheet::default() };
+        crate::tally::draw::reset();
+        let merged = merge(&old, &base).expect("within the limit");
+        let steps = crate::tally::draw::merge_steps();
         assert_eq!(merged.sections.len(), n + n / 2);
         assert!(steps <= 4 * (n + n), "{n} sections each side: {steps} steps");
     }

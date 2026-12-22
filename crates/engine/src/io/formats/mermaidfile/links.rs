@@ -8,11 +8,12 @@ use diacraft_mermaid::{Flowchart, Link, Mark, Stroke};
 
 use super::ROUTES;
 use super::look::{Look, Looks};
-use super::nodes::{Nodes, paragraphs, text};
+use super::nodes::{Nodes, text};
 use crate::draw::{Beside, EndGlue, ImportedEnd, TextExtent, imported_connector};
 use crate::graphpage::arrange::{Drawn, Named};
 use crate::graphpage::cells::{PER_INCH, points, put};
 use crate::graphpage::instances::{Instances, Unmade};
+use crate::graphpage::lettering::paragraphs;
 use crate::graphpage::lettering::{Letters, Ruler, letters_height, set_edge_block};
 use crate::graphpage::node::{self, Bundles};
 use crate::graphpage::path::{self, append, follow_width};
@@ -124,6 +125,7 @@ fn straight(connector: &mut Shape, (from, to): ((f64, f64), (f64, f64))) {
 }
 
 /// The look of a connector: its line, its marks and how it is routed. → how far in from its end the longer of its marks reaches, in inches.
+#[expect(clippy::cast_precision_loss, reason = "a line end's number is 0, 4, 10 or 23, exact in f64")]
 fn dress(connector: &mut Shape, link: &Link, look: &Look) -> f64 {
     let sheet = Arc::make_mut(&mut connector.sheet);
     match link.stroke {

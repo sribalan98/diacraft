@@ -1,3 +1,6 @@
+//! One leg of a wire, level or upright, with its ends in order.
+
+use crate::geom::{Point, Rect};
 
 /// One leg of a wire, level or upright, with its ends in order.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -14,4 +17,3 @@ impl Leg {
         Rect { x0: self.a.x, y0: self.a.y, x1: self.b.x, y1: self.b.y }
     }
 }
-

@@ -1,5 +1,10 @@
+use super::*;
 
 const PNG: PictureType = PictureType { media: "image/png", ext: "png" };
+
+fn arc(bytes: &[u8]) -> Arc<[u8]> {
+    Arc::from(bytes)
+}
 
 /// The book holds the names the package has, in every spelling the reader resolves, and a link that is no path in the package counts as held; a path that names no entry is not held, and
 /// is made a link out of the package.
@@ -184,6 +189,7 @@ fn new_picture(name: &str, bytes: &[u8], media: &'static str) -> NewPicture {
 #[test]
 fn the_names_tried_over_a_save_are_the_ones_in_the_way_once_and_one_for_each_picture() {
     let (limits, mut work) = (Limits::default(), WriteWork::default());
+    let mut book = PictureBook { cursor: 1, parts_left: 10_000, bytes_left: 1 << 30, rows_left: 10_000, part_cap: 1 << 20, ..PictureBook::default() };
     let held = 500u64;
     for n in 1..=held {
         book.taken.insert(format!("pictures/image{n}.png"));
@@ -332,6 +338,7 @@ fn what_the_package_made_refused_as_is_said_in_the_words_of_its_cause() {
     use crate::{LimitKind, OdgError};
     let limits = Limits { max_manifest_entries: 7, ..Limits::default() };
     let why = |e: OdgError| made_error(&e, &limits);
+    assert!(matches!(why(OdgError::Limit { kind: LimitKind::ManifestEntries, max: 7 }), WriteError::Limit { what: "rows of a manifest", max: 7 }));
     let class = |e: OdgError| why(e).class();
     assert_eq!(class(OdgError::Limit { kind: LimitKind::ManifestEntries, max: 7 }), "write_limit");
     assert_eq!(class(OdgError::EncryptedPackage), "write_self_check", "any other refusal is the save's own fault");

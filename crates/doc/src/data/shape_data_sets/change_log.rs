@@ -1,9 +1,21 @@
+//! The `Change_Log` element.
+
+use super::{CHANGE_LOG, LogItem, LogList, MAX_LOG_ITEMS, NAME, ShapeDataSetsError, attrs_with, element, local, other_attrs, read_children};
+use crate::parts::package::Kept;
+use crate::sheet::raw::RawElement;
+use std::sync::Arc;
+
+const ITEM: &str = "Item";
+
+/// The `Change_Log` element. What it is for is not known: it is kept, and DiaCraft adds an entry to `New_Items` when it adds a set and writes nothing else.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChangeLog {
     pub lists: Vec<LogList>,
     pub kept: Kept,
 }
 
+impl ChangeLog {
+    pub(super) fn read(el: &RawElement) -> Result<ChangeLog, ShapeDataSetsError> {
         let mut lists: Vec<LogList> = Vec::new();
         let mut items = 0usize;
         let kept = read_children(el, |list| {
@@ -31,6 +43,7 @@ pub struct ChangeLog {
         Ok(ChangeLog { lists, kept: Kept { raw: el.attrs.clone(), kept } })
     }
 
+    pub(super) fn write(&self) -> RawElement {
         let lists = self
             .lists
             .iter()
@@ -46,4 +59,3 @@ pub struct ChangeLog {
         element(CHANGE_LOG, self.kept.raw.clone(), lists, &self.kept.kept)
     }
 }
-

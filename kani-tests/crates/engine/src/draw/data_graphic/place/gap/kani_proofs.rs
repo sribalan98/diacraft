@@ -29,6 +29,7 @@ macro_rules! stack_of {
 
 // Lengths on a grid: shapes up to almost 32 inches in eighths, items up to almost 8 inches in thirty-seconds.
 stack_of!(a_stack_of_two_on_a_grid_stands_one_under_the_other, 2, on_grid(0.125), on_grid(0.03125));
+
 // The smaller form, for three members, whose grid ran past 600 s, and for heights past the grid: lengths picked from short lists.
 stack_of!(a_stack_of_two_of_picked_heights_stands_one_under_the_other, 2, picked(&SHAPE_HEIGHTS), picked(&ITEM_HEIGHTS));
 stack_of!(a_stack_of_three_of_picked_heights_stands_one_under_the_other, 3, picked(&SHAPE_HEIGHTS), picked(&ITEM_HEIGHTS));
@@ -39,6 +40,7 @@ const ITEM_HEIGHTS: [f64; 6] = [0.0, 0.25, 0.375, 1.0, 2.75, 63.984375];
 /// The heights of a shape, for the smaller form.
 const SHAPE_HEIGHTS: [f64; 3] = [0.0, 1.0, 1000.5];
 
+#[expect(dead_code, reason = "the stub's stand-in for `std::fmt::format`: only `kani::stub` names it")]
 fn no_text(_: std::fmt::Arguments<'_>) -> String {
     String::new()
 }
@@ -109,6 +111,7 @@ fn picked(lengths: &[f64]) -> f64 {
     kani::assume(pick < lengths.len());
     lengths[pick]
 }
+
 /// The pins up of every member of `stack` at `vertical` on a shape `height` high, checked: the first member's top is the top of the stack where `up` puts it, each member
 /// stands under the one before and touches it (the bottom of one is the top of the next), and there is no member past the last.
 fn stands_as_one_box<const N: usize>(height: f64, vertical: Vertical, stack: &[Boxed; N]) {
@@ -126,4 +129,3 @@ fn stands_as_one_box<const N: usize>(height: f64, vertical: Vertical, stack: &[B
         assert!(ys[n - 1] - stack[n - 1].height * 0.5 == ys[n] + stack[n].height * 0.5);
     }
 }
-

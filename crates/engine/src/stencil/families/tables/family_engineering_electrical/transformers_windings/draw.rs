@@ -213,6 +213,7 @@ pub(in crate::stencil) fn transductor(c: &mut Cv) {
 }
 
 /// A regulator: a circle, two windings inside and an arrow; `turning` draws the arrow round.
+#[expect(clippy::cast_precision_loss, reason = "a regulator has two or three windings, exact in f64")]
 fn regulator(c: &mut Cv, windings: usize, turning: bool) {
     let o = c.mid();
     let r = c.w.min(c.h) * 0.42;

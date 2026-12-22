@@ -13,7 +13,6 @@ fn dialog(unit: Unit, k: f64, spacing: &str) -> ArrayDialog {
 }
 
 #[test]
-#[test]
 fn what_apply_made_is_what_the_fields_still_hold() {
     let mut d = dialog(Unit::Inch, 1.0, "1");
     assert!(!d.made(), "nothing was applied");

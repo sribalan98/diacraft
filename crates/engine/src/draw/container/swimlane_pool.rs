@@ -74,4 +74,5 @@ pub(crate) fn shapes(pool: &Pool<'_>, first: u32) -> Option<(Vec<Shape>, Created
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/container/swimlane_pool/tests.rs"]
 mod tests;

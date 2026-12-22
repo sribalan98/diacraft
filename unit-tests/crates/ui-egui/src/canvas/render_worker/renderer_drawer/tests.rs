@@ -1,3 +1,5 @@
+use super::super::tests::job;
+use super::*;
 
 /// What a document's frames work out is kept for the next frame of that very document, and a changed document gets a cache of its own: the cache is never used for a
 /// document it was not made for, so an edit leaves nothing out of date behind.
@@ -22,4 +24,3 @@ fn the_drawer_keeps_one_cache_for_a_document_and_makes_another_for_the_next_docu
     drawer.clear_caches();
     assert!(drawer.renderer.worked_cache().is_none() && drawer.cache.is_none());
 }
-

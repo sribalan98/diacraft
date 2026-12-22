@@ -1,54 +1,44 @@
-//! The solid of a 3-D turn (`shape-effects.md`).
+//! The solid of a 3-D turn or a bevel (`shape-effects.md`).
 //!
-//! The shape's silhouette is the front face. `BevelDepthSize` extrudes it backward, and until the bevel profiles are drawn the heights of
-//! an active top and bottom bevel count in that depth with flat edges. The solid is turned by `RotationXAngle` about the vertical axis,
-//! then `RotationYAngle` about the horizontal and `RotationZAngle` about the view axis, about the shape's pin, and seen in a parallel view
-//! (`RotationType` 1) or an oblique one (3 to 6: the depth sheared toward the top left, top right, bottom left or bottom right corner at 45
-//! degrees and half length). The sense of each angle is DiaCraft's own reading of "counterclockwise": a right-handed turn with x right, y up
-//! and z toward the viewer.
-//!
-//! `craft-effects` builds the solid, leaves out the faces turned away and orders the rest back to front. It turns about three axes in an
-//! order of its own and projects straight along the view, so DiaCraft composes the turn the specification gives, with the oblique shear
-//! after it, into a pure turn followed by a map of the picture plane: every straight projection is one such pair, and it is exact.
-//!
-//! A turned shape keeps its 2-D frame for selection, handles, snapping and glue, which are worked from the cells.
-//!
-//! `RotationType` 2 with a `Perspective` above 0 is seen in perspective (`perspective.rs`): the eye on the view axis through the pin, the solid's
-//! outline flattened and each point projected, its front face moved by a homography. `DistanceFromGround` lifts the solid off the ground plane that
-//! the pin is on, before it is turned about the pin. Text goes with the front face, or, with `KeepTextFlat`, stays unturned at the place its block's
-//! middle is seen.
-//!
-//! A **bevel** (`bevel.rs`) slopes the front face's edge up to a smaller flat face standing the bevel's height above the shape's plane, and the bottom
-//! bevel slopes the back face's edge in; the heights count in the depth. A bevel is drawn as a solid whether or not the shape is turned (`RotationType`
-//! 0 is a parallel view with no turn). `craft-effects` gives one bevel to a solid, so a solid with two is built as two stacked ones, the bottom one
-//! built upside down. Seen in perspective, a bevelled solid is built by `craft-effects` as triangles, unturned, which `perspective.rs` turns and projects.
-//!
-//! Every face is **lit** by where it faces (`bevel.rs`): the walls and the back in the depth colour, a bevel's faces in the shape's colour, and the
-//! front face in its own paint where a top bevel is drawn or the shape is turned. Seen face on with no top bevel, the front face is the flat shape's,
-//! as it is with no solid at all.
+//! The shape's silhouette is the front face, and `BevelDepthSize` extrudes it backward; the heights of an active top and bottom bevel count
+//! in that depth. The solid is lifted by `DistanceFromGround`, turned about the shape's pin (`rotation`) and seen in a parallel or oblique
+//! view (`view_of`) or in perspective (`perspective.rs`). A bevel (`bevel.rs`) is drawn as a solid whether or not the shape is turned:
+//! `RotationType` 0 is a parallel view with no turn. `craft-effects` builds the solid, leaves out the faces turned away and orders the rest
+//! back to front; each face is lit by where it faces (`role_of`, `bevel.rs`). Text goes with the front face, or with `KeepTextFlat` stays
+//! unturned where its block's middle is seen. A turned shape keeps its 2-D frame for selection, handles, snapping and glue, which are worked
+//! from the cells.
 
-use std::borrow::Cow;
+mod carried;
+mod perspective;
+mod placement;
+mod solid;
+mod solid_look;
+mod text_move;
+
 use std::f64::consts::{FRAC_1_SQRT_2, FRAC_PI_3, TAU};
 
 use craft_effects::{Bevel, BevelShape, Extrude, Facet, FillRule, PlanarFace, View, extrude};
 use diacraft_color::Rgba;
 use diacraft_doc::{ShapeType, SheetRef};
+use diacraft_geom::finite_or_zero;
 use kurbo::{Affine, BezPath, Join, Point, Rect, Stroke};
 
-use crate::bevel::{self, Light, Shading};
-use crate::effects::{Mirrored, Silhouette, Wanted};
-use crate::frame::{Frame, ShapeCtx};
-use crate::geometry::ShapeGeometry;
-use crate::limits::{MAX_SILHOUETTE_ELEMENTS, WORK_PER_SILHOUETTE_ELEMENT};
-use crate::read::Cx;
-use crate::skips::SkipKind;
-use crate::style::{FillLook, GlowLook, LineLook, ReflectionLook, ShadowLook};
-use crate::target::{Paint, Refused, Target};
-use crate::text::TextBlock;
-
-mod perspective;
-
+use crate::cells::geometry::ShapeGeometry;
+use crate::cells::read::Cx;
+use crate::cells::style::{FillLook, GlowLook, LineLook, ReflectionLook, ShadowLook};
+use crate::frames::frame::{Frame, ShapeCtx};
+use crate::frames::limits::{MAX_SILHOUETTE_ELEMENTS, WORK_PER_SILHOUETTE_ELEMENT};
+use crate::frames::skips::SkipKind;
+use crate::lettering::text::TextBlock;
+use crate::painting::effects::bevel::{self, Light, Shading};
+use crate::painting::effects::{Mirrored, Silhouette, Wanted};
+use crate::painting::target::{Paint, Refused, Target};
+use carried::Carried;
 pub(crate) use perspective::Homography;
+pub(crate) use placement::Placement;
+pub(crate) use solid::Solid;
+pub(crate) use solid_look::SolidLook;
+pub(crate) use text_move::TextMove;
 
 /// The points of an inch: the solid is built in points.
 const POINTS: f64 = 72.0;
@@ -86,25 +76,8 @@ const UPRIGHT: f64 = 1.0e-6;
 /// A face turned away from the viewer by more than this (the cosine of the angle to the view) is hidden, and not drawn, as `craft-effects` leaves it out of a closed solid.
 const HIDDEN: f64 = 0.02;
 
-    m: [[f64; 3]; 2],
-    turn: [[f64; 3]; 3],
-    shear: (f64, f64),
-    front: f64,
-    back: f64,
-    /// The lift, which is in `front` and `back`.
-    lift: f64,
-    eye: Option<f64>,
-    top: Option<Bevel>,
-    bottom: Option<Bevel>,
-    /// How the faces are lit.
-    shading: Shading,
-    /// Whether the front face is lit: where a top bevel is drawn or the shape is turned. Seen face on with neither, it is the flat shape's.
-    lit_face: bool,
-    /// The colour and size, in paper inches, of the band round the outline (`BevelContourColor`, `BevelContourSize`).
-    contour: Option<(Rgba, f64)>,
 /// The turn of half a turn about the vertical axis: what puts a solid built with its bevel in front upside down, the bevel behind.
 const FLIP: [[f64; 3]; 3] = [[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
-
 
 /// A turn read from a shape's cells.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -117,9 +90,6 @@ pub(crate) struct Turn {
     pub bevel_left_out: Option<&'static str>,
 }
 
-/// A number that is not one is 0.
-fn finite_or_zero(v: f64) -> f64 {
-    if v.is_finite() { v } else { 0.0 }
 /// Where a turned shape is on paper, in paper inches.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Site {
@@ -150,7 +120,6 @@ pub(crate) struct Face {
     pub role: Role,
 }
 
-    contour_look: Option<(Rgba, f64)>,
 /// Where a part of a solid ends: the face a viewer takes it for.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum End {
@@ -174,7 +143,6 @@ struct Part {
     far: End,
 }
 
-    fn parts(&self) -> Vec<Part> {
 /// What a solid's front face is painted from: the shape as it is drawn flat.
 pub(crate) struct FrontArt<'a, 'p> {
     pub sc: &'a ShapeCtx<'p>,
@@ -202,6 +170,7 @@ pub(crate) struct Turned {
     /// How its text goes, for a shape whose face is seen somewhere else than flat; `None` when the shape is drawn flat.
     pub text: Option<TextMove>,
 }
+
 impl<T: Target> Frame<'_, '_, '_, T> {
     /// Draws a turned or bevelled shape as its solid, with its effects, from the back, and says what of the turn is left out (`left_out`).
     /// Not `drawn` when the shape is to be drawn flat instead: it has nothing to make a solid of, or one cannot be built, which is said. A shape with
@@ -511,7 +480,6 @@ impl<T: Target> Frame<'_, '_, '_, T> {
         self.draw_line(line, stroke, (at.to_paper, at.page_scale()), art.fill, 0.0, who);
     }
 }
-}
 
 /// The kind of view a `RotationType` stands for: 1 to 6 as they are, and -1 for a value that is no kind of view.
 fn kind_of(kind: f64) -> i8 {
@@ -669,7 +637,8 @@ fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-/// The turn, radians: `x` about the vertical axis, then `y` about the horizontal, then `z` about the view.
+/// The turn, radians: `x` about the vertical axis, then `y` about the horizontal, then `z` about the view. The sense of each
+/// angle is DiaCraft's reading of "counterclockwise": a right-handed turn with x right, y up and z toward the viewer.
 fn rotation(x: f64, y: f64, z: f64) -> [[f64; 3]; 3] {
     let ((sx, cx), (sy, cy), (sz, cz)) = (x.sin_cos(), y.sin_cos(), z.sin_cos());
     let about_vertical = [[cx, 0.0, sx], [0.0, 1.0, 0.0], [-sx, 0.0, cx]];
@@ -678,7 +647,8 @@ fn rotation(x: f64, y: f64, z: f64) -> [[f64; 3]; 3] {
     product(&about_view, &product(&about_horizontal, &about_vertical))
 }
 
-/// The turn and then the view: straight along the view, or oblique with the depth shown toward `corner` at half length along the diagonal.
+/// The turn and then the view: straight along the view (`RotationType` 1), or oblique with the depth shown toward `corner` at 45 degrees
+/// and half length along the diagonal (3 to 6: the top left, top right, bottom left or bottom right corner).
 fn view_of(turn: &[[f64; 3]; 3], corner: Option<(f64, f64)>) -> [[f64; 3]; 2] {
     let (across, up) = shear_of(corner);
     // A point `z` in front of the shape's plane is seen `z` times these the other way: what is behind goes toward the corner.
@@ -687,7 +657,9 @@ fn view_of(turn: &[[f64; 3]; 3], corner: Option<(f64, f64)>) -> [[f64; 3]; 2] {
 }
 
 /// A view as a pure turn and a map of the picture plane: `m = map * the first two rows of turn`, the map lower triangular as
-/// `[[map[0], 0], [map[1], map[2]]]` and the turn's third row toward the viewer.
+/// `[[map[0], 0], [map[1], map[2]]]` and the turn's third row toward the viewer. `craft-effects` turns about three axes in an order of its
+/// own and projects straight along the view, so the turn the specification gives, with the oblique shear after it, is handed over as
+/// such a pair: every straight projection is one, and it is exact.
 fn split(m: &[[f64; 3]; 2]) -> Option<([f64; 3], [[f64; 3]; 3])> {
     let [first, second] = *m;
     let a = dot(first, first).sqrt();
@@ -800,6 +772,7 @@ fn build_straight(look: &SolidLook, silhouette: &BezPath, pin: Point, place: &Pl
         contour_look: look.contour,
     })
 }
+
 /// Whether a bevel's profile has a piece that descends toward the face: its height share, which `craft-effects` counts from the face outward, rises again somewhere.
 fn has_groove(bevel: Bevel) -> bool {
     match bevel.shape {
@@ -812,7 +785,7 @@ fn has_groove(bevel: Bevel) -> bool {
 }
 
 /// What a facet of `part` is, turned by `turn` to the view, and the light on it; `None` for one that is not drawn. A bevel's faces are the shape's own colour; its upright pieces are
-/// walls. The front face is not lit where the shape is seen face on with no top bevel, so that a bottom bevel, which lies behind it, changes nothing of how it looks face on
+/// walls. The front face is not lit where the shape is seen face on with no top bevel, so that a bottom bevel, which lies behind it, changes nothing of how it looks face on.
 /// `relight` takes a normal of `craft-effects`' view to the one the light is in.
 fn role_of(facet: &Facet, part: &Part, turn: &[[f64; 3]; 3], (look, relight): (&SolidLook, &[[f64; 3]; 3])) -> Option<Role> {
     let lit = |normal: [f64; 3], along: f64| look.shading.light(to_light(relight, normal), along);
@@ -889,15 +862,6 @@ fn under_of(solid: &Solid, base: Option<Rgba>) -> Option<(BezPath, Rgba)> {
         .then(|| (paths_of(solid, |role| matches!(role, Role::Wall(_) | Role::Back(_))), shading.colour(solid.color, Light::mean(&walls))))
 }
 
-struct Carried {
-    fill: BezPath,
-    stroke: BezPath,
-}
-
-impl Carried {
-    fn of(warp: &Homography, to_paper: Affine, to_face: Affine, art: &FrontArt<'_, '_>) -> Option<Carried> {
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/render/src/painting/effects/three_d/tests.rs"]
+mod tests;

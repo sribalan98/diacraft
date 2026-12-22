@@ -58,7 +58,7 @@ fn a_layer_with_no_cells_at_all_keeps_the_defaults_of_its_flags() {
     assert_eq!((layer["visible"].as_bool(), layer["lock"].as_bool()), (Some(true), Some(false)));
 }
 
-// ----: a layer's colour and a shape's list of layers -------------------------------------------------------------------------------
+// ---- a layer's colour and a shape's list of layers -------------------------------------------------------------------------------
 
 /// A page with one layer, 0, named and with `colour` as its `Color` cell.
 fn page_with_a_coloured_layer(colour: Cell) -> Document {

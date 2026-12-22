@@ -1,15 +1,22 @@
 //! The control server: a loopback JSON-lines transport between a client and the window.
 //!
-//! One request a line, one answer a line: `{"id":1,"method":"ui.inspect","params":{}}` is answered by
-//! `{"id":1,"ok":true,"result":…}` or `{"id":1,"ok":false,"error":"…"}`. The server reads requests and
-//! nothing else. A line that is not a JSON object with a string `method` (an HTTP request line from a web
-//! page's cross-origin `fetch`, a stray `nc`, binary junk) gets one error reply and the connection is
-//! closed, so nothing after it runs. Lines are bounded ([`MAX_LINE`]), so are the open connections
-//! ([`MAX_CONNECTIONS`]) and every wait ([`Limits`]), and `serde_json`'s recursion limit bounds how deep a
-//! value may nest: junk never reaches the window. See `docs/control-protocol.md`.
+//! One request a line, one answer a line (`docs/control-protocol.md`). The server reads requests and nothing else: a line that is not a JSON
+//! object with a string `method` (an HTTP request line from a web page's cross-origin `fetch`, a stray `nc`, binary junk) gets one error
+//! reply and the connection is closed, so nothing after it runs. The lines ([`MAX_LINE`]), the open connections ([`MAX_CONNECTIONS`]), every
+//! wait ([`Limits`]) and the nesting of a value (`serde_json`'s recursion limit) are bounded, so junk never reaches the window.
 //!
-//! The window is the other end of a channel: each request becomes a [`ControlRequest`] on the inbox
-//! [`Server::spawn`] returns, and the server waits for its answer.
+//! The window is the other end of a channel: each request becomes a [`ControlRequest`] on the inbox [`Server::spawn`] returns, and the server
+//! waits for its answer.
+
+mod clock;
+mod connection_slot;
+mod control_error;
+mod deadlines;
+mod limits;
+
+pub use clock::Clock;
+pub use control_error::ControlError;
+pub use limits::Limits;
 
 use std::io::{self, BufRead, BufReader, BufWriter, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
@@ -18,15 +25,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
+use diacraft_container::line_read::{Next, read_line};
 use diacraft_engine::{guard, shown};
 use diacraft_ui_egui::{ControlInbox, ControlReply, ControlRequest, Ticket};
 use serde_json::{Value, json};
 
-mod deadlines;
+use connection_slot::ConnectionSlot;
 use deadlines::{DeadlineReader, DeadlineWriter};
-
-#[cfg(test)]
-mod tests;
 
 /// Longest accepted request line, in bytes without the newline. Requests are small JSON objects; a longer
 /// line is refused and the connection closed.
@@ -57,6 +62,9 @@ pub struct Server {
     listener: TcpListener,
     addr: SocketAddr,
     limits: Limits,
+    clock: Clock,
+}
+
 /// What starting the control channel for the app came to.
 pub struct Started {
     /// The inbox, if the channel is on.
@@ -82,8 +90,6 @@ enum Line {
     Reject(String),
 }
 
-}
-
 impl Server {
     /// Binds `127.0.0.1:port` (`0` lets the system pick one). The loopback only: the port has no password.
     pub fn bind(port: u16) -> Result<Server, ControlError> {
@@ -93,12 +99,18 @@ impl Server {
         };
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(bind_error)?;
         let addr = listener.local_addr().map_err(bind_error)?;
-        Ok(Server { listener, addr, limits: Limits::default() })
+        Ok(Server { listener, addr, limits: Limits::default(), clock: Clock::default() })
     }
 
     /// With other time limits. The tests use short ones.
     pub fn with_limits(mut self, limits: Limits) -> Server {
         self.limits = limits;
+        self
+    }
+
+    /// With the time of the deadlines read from `clock`. The tests step their own.
+    pub fn with_clock(mut self, clock: Clock) -> Server {
+        self.clock = clock;
         self
     }
 
@@ -116,11 +128,11 @@ impl Server {
     /// for a repaint so the window looks at its inbox even if it was idle.
     pub fn spawn(self, ctx: egui::Context) -> Result<ControlInbox, ControlError> {
         let (tx, inbox) = channel();
-        let Server { listener, limits, .. } = self;
+        let Server { listener, limits, clock, .. } = self;
         // The thread runs as long as the process does: nothing joins it.
         std::thread::Builder::new()
             .name("diacraft-control-accept".into())
-            .spawn(move || accept_loop(listener, tx, ctx, limits))
+            .spawn(move || accept_loop(listener, tx, ctx, limits, clock))
             .map_err(|e| ControlError::Thread(e.to_string()))?;
         Ok(inbox)
     }
@@ -146,9 +158,9 @@ pub fn start(port: u16, ctx: egui::Context) -> Started {
     }
 }
 
-fn accept_loop(listener: TcpListener, tx: Sender<ControlRequest>, ctx: egui::Context, limits: Limits) {
+fn accept_loop(listener: TcpListener, tx: Sender<ControlRequest>, ctx: egui::Context, limits: Limits, clock: Clock) {
     let open = Arc::new(AtomicUsize::new(0));
-    accept_each(&listener, |stream| admit(stream, &open, &tx, &ctx, limits));
+    accept_each(&listener, |stream| admit(stream, &open, &tx, &ctx, limits, &clock));
 }
 
 /// Calls `each` with every connection `listener` accepts, for as long as the listener lives. A panic in `each` is
@@ -175,18 +187,19 @@ fn accept_each(listener: &TcpListener, mut each: impl FnMut(TcpStream)) {
 }
 
 /// Gives a new connection a place and a thread, or tells it there is none.
-fn admit(stream: TcpStream, open: &Arc<AtomicUsize>, tx: &Sender<ControlRequest>, ctx: &egui::Context, limits: Limits) {
+fn admit(stream: TcpStream, open: &Arc<AtomicUsize>, tx: &Sender<ControlRequest>, ctx: &egui::Context, limits: Limits, clock: &Clock) {
     let Some(slot) = acquire_slot(open) else {
-        refuse(stream, limits.write);
+        refuse(stream, limits.write, clock.clone());
         return;
     };
-    let (tx, ctx) = (tx.clone(), ctx.clone());
+    let (tx, ctx, clock) = (tx.clone(), ctx.clone(), clock.clone());
     // A thread that cannot start drops the closure, and with it the slot.
     let spawned = std::thread::Builder::new().name("diacraft-control".into()).spawn(move || {
         let _slot = slot;
         // A panic while serving one connection is logged and ends that connection (the stream is dropped as it unwinds).
         // The window never sees it: the panic is in this thread, which holds nothing of the window's but the channel.
-        if let Err(reason) = guard::catch_panic(|| serve(stream, limits, |method, params| ask_window(&tx, &ctx, limits.reply, method, params))) {
+        if let Err(reason) = guard::catch_panic(|| serve(stream, limits, clock, |method, params| ask_window(&tx, &ctx, limits.reply, method, params)))
+        {
             log::error!("control server: a connection ended with a panic ({}); it was closed", shown(&reason, MOST_REASON));
         }
     });
@@ -196,17 +209,14 @@ fn admit(stream: TcpStream, open: &Arc<AtomicUsize>, tx: &Sender<ControlRequest>
 }
 
 /// Tells a client over the limit so, and closes.
-fn refuse(stream: TcpStream, write: Duration) {
-    let mut out = DeadlineWriter::new(stream, write);
+fn refuse(stream: TcpStream, write: Duration, clock: Clock) {
+    let mut out = DeadlineWriter::new(stream, write, clock);
     let reply = json!({"ok": false, "error": format!("too many control connections (at most {MAX_CONNECTIONS}); close one and connect again")});
     // Best effort: the connection is dropped either way, and a peer that cannot read the reason loses nothing.
     if out.begin_reply().and_then(|()| write_line(&mut out, &reply)).is_ok() {
         out.finish();
     }
 }
-
-/// One of the [`MAX_CONNECTIONS`] places; returned when dropped.
-struct ConnectionSlot(Arc<AtomicUsize>);
 
 fn acquire_slot(open: &Arc<AtomicUsize>) -> Option<ConnectionSlot> {
     let mut n = open.load(Ordering::SeqCst);
@@ -284,29 +294,19 @@ fn parse_line(bytes: &[u8]) -> Line {
 /// Reads one `\n`-terminated line of at most `max` bytes into `buf` (newline, and a `\r` before it, taken off).
 /// `Ok(false)` at the end of the stream; `Err` when the line is too long or the read fails.
 fn read_bounded_line(reader: &mut impl BufRead, buf: &mut Vec<u8>, max: usize) -> Result<bool, String> {
-    buf.clear();
-    // `take` bounds what is buffered for one line: a peer cannot make the server hold more than `max`.
-    let limit = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(1);
-    let n = reader.take(limit).read_until(b'\n', buf).map_err(|e| match e.kind() {
+    // `max` bytes and `\r\n` are the longest line taken. That many with no newline are over the limit already, and any
+    // refusal closes the connection, so no byte past them is waited for.
+    let longest = u64::try_from(max).unwrap_or(u64::MAX).saturating_add(2);
+    let next = read_line(&mut reader.take(longest), buf, max).map_err(|e| match e.kind() {
         // The line's deadline ran out (Windows reports it as TimedOut, Unix as WouldBlock).
         io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock => "request line not completed in time; closing the connection".to_owned(),
         _ => format!("cannot read the request line ({e}); closing the connection"),
     })?;
-    if n == 0 {
-        return Ok(false);
+    match next {
+        Next::End => Ok(false),
+        Next::Line { .. } => Ok(true),
+        Next::TooLong { .. } => Err(format!("request line longer than {max} bytes; closing the connection")),
     }
-    if buf.last() == Some(&b'\n') {
-        buf.pop();
-        if buf.last() == Some(&b'\r') {
-            buf.pop();
-        }
-        return Ok(true);
-    }
-    if buf.len() > max {
-        return Err(format!("request line longer than {max} bytes; closing the connection"));
-    }
-    // The last line, without a newline, before the end of the stream.
-    Ok(true)
 }
 
 /// Writes `value` and a newline through a buffer of [`REPLY_CHUNK`] bytes, then flushes.
@@ -327,10 +327,10 @@ fn reply_line(id: Value, reply: ControlReply) -> Value {
 
 /// Serves one connection until the peer closes it, sends something that is not a request, or `handle` returns
 /// `None` (the window is gone). `handle` gets `(method, params)` and returns the answer.
-fn serve(stream: TcpStream, limits: Limits, mut handle: impl FnMut(String, Value) -> Option<ControlReply>) {
+fn serve(stream: TcpStream, limits: Limits, clock: Clock, mut handle: impl FnMut(String, Value) -> Option<ControlReply>) {
     let Ok(read_half) = stream.try_clone() else { return };
-    let mut reader = BufReader::new(DeadlineReader::new(read_half, limits.idle, limits.line));
-    let mut out = DeadlineWriter::new(stream, limits.write);
+    let mut reader = BufReader::new(DeadlineReader::new(read_half, limits.idle, limits.line, clock.clone()));
+    let mut out = DeadlineWriter::new(stream, limits.write, clock);
     let mut line = Vec::new();
     loop {
         let buffered = !reader.buffer().is_empty();
@@ -375,3 +375,7 @@ fn send(out: &mut DeadlineWriter, value: &Value) -> io::Result<()> {
     out.begin_reply()?;
     write_line(out, value)
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/apps/diacraft/src/control_server/tests.rs"]
+mod tests;

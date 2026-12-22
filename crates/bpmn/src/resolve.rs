@@ -278,6 +278,9 @@ impl<'a> Model<'a> {
             };
             self.shows.push(found.filter(|process| shown.insert(*process)));
         }
+    }
+}
+
 impl Raw<'_> {
     pub(crate) fn owner(&self, reference: &Ref<'_>) -> Option<Owner> {
         reference.id.and_then(|id| self.owners.get(id)).copied()
@@ -304,8 +307,5 @@ fn data_text(name: &str, state: &str) -> Arc<str> {
         (name, "") => name.into(),
         ("", state) => format!("[{state}]").into(),
         (name, state) => format!("{name}\n[{state}]").into(),
-    }
-}
-
     }
 }

@@ -1,9 +1,23 @@
+//! What a value cell holds: its text and unit.
+
+use diacraft_units::{Measure, Unit, parse_unit};
+use std::sync::Arc;
+
 /// What a value cell holds: its text and unit. Two are the same value when their numbers or texts are, and their units are.
 #[derive(Clone, Debug)]
+pub(in crate::solutions::garden) struct Held {
+    pub text: String,
+    pub unit: Option<Arc<str>>,
+}
+
+impl Held {
+    /// The finite number the text is.
+    pub(in crate::solutions::garden) fn number(&self) -> Option<f64> {
         self.text.trim().parse::<f64>().ok().filter(|n| n.is_finite())
     }
 
     /// The unit when it is one of a length.
+    pub(in crate::solutions::garden) fn length_unit(&self) -> Option<Unit> {
         self.unit.as_deref().and_then(parse_unit).filter(|u| u.measure() == Measure::Length)
     }
 }
@@ -21,4 +35,3 @@ impl PartialEq for Held {
         unit && text
     }
 }
-

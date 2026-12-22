@@ -2,7 +2,7 @@
 //! tests (`windows.rs`), which are ignored and run by hand on Windows.
 //!
 //! Tests may unwrap and panic: a failing assertion is the point of a test.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
 
 mod fake;

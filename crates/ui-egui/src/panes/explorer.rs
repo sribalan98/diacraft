@@ -1,21 +1,21 @@
-//! Drawing Explorer: a tree of the document: the foreground pages and the background pages, each with
-//! its Shapes and Layers folders, the styles, the masters and the patterns. A row for a page goes to that page (`page.select`), a row for a shape selects it
-//! (`window.explorerPick`), F2 renames (`window.explorerRename`), and folders open and close (`window.explorerBranch`).
+//! Drawing Explorer: a tree of the document: the foreground and background pages, each
+//! with its Shapes and Layers folders, the styles, the masters and the patterns.
 //!
-//! **The work is bounded** (counted by tests, `work.rs`): the tree is worked out from the document once for each revision of the drawing, a folder's names are
-//! read when it is open, and only the rows in view are drawn.
-//!
-//! **A right click on the drawing (the first row), a page, a shape, a style or a master opens its ShapeSheet** (the Drawing Explorer row): the
-//! document's, the page's, the shape's, the style's, and the master's first top-level shape (DiaCraft has no master window, so the explorer
-//! opens the shape of the master, where its cells are).
-//!
-//! Choices no specification settles (ours): a master whose pattern flags name a fill pattern, a line pattern or a line end is listed under that name and not under
-//! Masters; a page the sheet's `UIVisibility` hides from lists is listed all the same, as the page tabs list it.
+//! A page's row goes to the page (`page.select`), a shape's selects it (`window.explorerPick`), F2 renames (`window.explorerRename`) and folders
+//! open and close (`window.explorerBranch`). A right click on the drawing, a page, a shape, a style or a master opens its ShapeSheet
+//! A master's is its first top-level shape's. The work is bounded (counted by tests through
+//! `test_support/work.rs`): the tree is made once for each revision, a folder's names are read when it is open, and only the rows in view are
+//! drawn. Ours, where no specification settles it: a master whose pattern flags name a fill pattern, a line pattern or a line end is listed
+//! under that name and not under Masters, and a page `UIVisibility` hides is listed, as the page tabs list it.
 
+mod branch;
 mod commands;
 mod rename;
 mod rows;
+mod sheet_of;
 mod tree;
+
+pub use branch::Branch;
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,27 +23,21 @@ use egui::{Align2, Key, Modifiers, Sense, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::edit::keyboard_menu::{MenuAgain, opened_again};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg};
+use crate::edit::keyboard::keyboard_menu::{MenuAgain, opened_again};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
 
 use diacraft_engine::EngineError;
 use diacraft_engine::doc::{CellAddr, Document, Resolver, ShapeType, SheetRef};
 use rename::Naming;
 use rows::{Glyph, Look, ROW_H, element_of};
+use sheet_of::SheetOf;
 use tree::{Line, Node, Tree};
-
-    const fn unfolded_at_first(self) -> bool {
-    fn of_master(flags: Option<u32>) -> Branch {
-    fn at(self) -> usize {
-        Branch::ALL.iter().position(|b| *b == self).unwrap_or(0)
-    }
-}
 
 /// What the tree remembers: the branches and folders the person has folded or opened, the tree as it was made for the last revision, the row last picked and the
 /// name being typed.
 #[derive(Default)]
-pub struct ExplorerState {
+pub(crate) struct ExplorerState {
     chosen: HashMap<Branch, bool>,
     open: HashSet<Node>,
     /// Counts the folds and unfolds, so that the rows are laid out again after one.
@@ -99,8 +93,6 @@ impl ExplorerState {
     }
 }
 
-enum SheetOf {
-    fn of(node: Node) -> Option<SheetOf> {
 impl DiacraftApp {
     /// The window state's word for the branches that are unfolded.
     pub(crate) fn explorer_state(&self) -> Value {
@@ -358,5 +350,5 @@ fn refusal_words(e: &EngineError) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/panes/explorer/tests.rs"]
+mod tests;

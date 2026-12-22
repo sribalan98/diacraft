@@ -6,7 +6,7 @@ use diacraft_doc::{Cell, CellAddr, CellEdit, Document, Owner, RowKey, ShapeRef, 
 use diacraft_render::{CellValue, Paint, Renderer, read_cell};
 use diacraft_testkit::build::{MasterBuilder, ShapeBuilder, StyleBuilder};
 
-use crate::export::{Op, Recorder};
+use crate::output::export::export::{Op, Recorder};
 use crate::support::*;
 
 /// The labels of the master group's four members, in the order the master lists them (shape `ID`s 6 to 9).
@@ -18,6 +18,7 @@ const TOGGLED: u32 = 6;
 
 /// The four labels of one instance and the control's.
 const TOGGLED_TEXTS: [&str; 5] = ["Alpha", "Beta", "Control", "Delta", "Gamma"];
+
 #[test]
 fn an_instance_draws_its_masters_geometry_and_takes_a_local_cell_over_the_masters() {
     let master = MasterBuilder::new().shape(
@@ -166,7 +167,6 @@ fn inked(doc: &Document) -> Vec<u32> {
     let dark = |x: f64, y: f64| (0..200).any(|i| (0..200).any(|j| pic.is_dark(x + (f64::from(i) + 0.5) / PPI, y + (f64::from(j) + 0.5) / PPI)));
     (0..INSTANCES).filter(|&n| dark(corner(n).0, corner(n).1)).collect()
 }
-
 
 #[test]
 fn member_labels_a_group_masters_hide_text_hides_come_back_only_in_the_instance_that_turns_the_groups_cell_off() {

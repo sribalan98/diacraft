@@ -2,7 +2,7 @@
 //! built by the testkit, read by the `.vsdx` reader, saved a part at a time as `.diacraft` parts (`diacraft_sheetxml::model::save_parts`, at the limits of an open),
 //! let go, and opened a part at a time from the bytes of the parts, in a child under `ulimit -v 3000000`; the child prints what it measured on a `NATIVE` line.
 //!
-//! **What this reader admits today is not what 3 GB holds** (will lower its caps: 20 million items, 16 million cells, 2 million shapes): a package that
+//! **What this reader admits today is not what 3 GB holds** (the caps are to be lowered to 20 million items, 16 million cells, 2 million shapes): a package that
 //! the reader admits may not be read under the address limit at all, and the line says so, as the reader's own `read=` result.
 use std::process::Command;
 
@@ -10,17 +10,28 @@ use diacraft_container::Limits as ContainerLimits;
 use diacraft_container::xml::{El, parse_with, to_bytes};
 use diacraft_sheetxml::model::{Budget, CodecError, MemBlobs, PartRole, PartSource, decode_from, open_limits, save_parts, save_parts_bytes};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
+use diacraft_testkit_base::cost;
 use diacraft_vsdx::{Limits, read};
 
 const SCENARIO: &str = "VSDX_NATIVE_CAPACITY_SCENARIO";
 
-/// A line of `/proc/self/status`, in kibibytes.
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|r| r.trim_start_matches(':').split_whitespace().next().and_then(|x| x.parse().ok()))
-        .unwrap_or(0)
+struct Prepared {
+    doc: diacraft_doc::Document,
+    limits: ContainerLimits,
+    stream: bool,
+    blobs: MemBlobs,
+    document: Vec<u8>,
+    parts: Vec<Vec<u8>>,
+    written: u64,
+    saved: Result<(), CodecError>,
+    held_mib: u64,
+    shapes: usize,
+    package_mib: usize,
+    build_peak: u64,
+    read_peak: u64,
+    save_peak: u64,
+}
+
 struct FromBytes<'a> {
     pages: &'a [Vec<u8>],
     limits: &'a ContainerLimits,
@@ -44,8 +55,6 @@ impl PartSource for FromBytes<'_> {
     fn page_bytes(&mut self, index: usize, _name: &str) -> Result<Option<std::borrow::Cow<'_, [u8]>>, CodecError> {
         Ok(if self.stream { self.pages.get(index).map(|b| std::borrow::Cow::Borrowed(b.as_slice())) } else { None })
     }
-}
-
 }
 
 /// A shape of the kind a diagram has, as a file of the format spells it: fourteen cells (two with formulas), a path of five rows of two cells, and a text.
@@ -99,6 +108,9 @@ fn part_items(bytes: &[u8]) -> (u64, u64) {
 fn native_child() {
     let spec = std::env::var(SCENARIO).unwrap_or_default();
     let (n, pages) = spec.split_once(':').map(|(n, p)| (n.parse::<usize>().unwrap_or(1000), p.parse::<usize>().unwrap_or(1))).expect("shapes:pages");
+    let Some(prepared) = prepare(&spec, n, pages) else { return };
+    let Prepared { doc, limits, stream, blobs, document, parts, written, saved, held_mib, shapes, package_mib, build_peak, read_peak, save_peak } =
+        prepared;
     let outcome = match &saved {
         Ok(()) => {
             drop(doc);
@@ -127,9 +139,12 @@ fn native_child() {
     };
     println!(
         "NATIVE {spec} shapes={shapes} package={package_mib} MiB build_peak={build_peak} MiB read_peak={read_peak} MiB save_peak={save_peak} MiB final_peak={} MiB: {outcome}",
-        status_kib("VmPeak") >> 10
+        cost::status_kib("VmPeak").unwrap_or(0) >> 10
     );
     println!("native capacity child: no abort");
+}
+
+fn prepare(spec: &str, n: usize, pages: usize) -> Option<Prepared> {
     // The package: one part for each page, the shapes of each made when the page is added and the text let go once it is in the archive.
     let per = n.div_ceil(pages);
     let mut builder = VsdxBuilder::new();
@@ -139,7 +154,7 @@ fn native_child() {
     }
     let bytes = builder.build();
     drop(builder);
-    let build_peak = status_kib("VmPeak") >> 10;
+    let build_peak = cost::status_kib("VmPeak").unwrap_or(0) >> 10;
     let (doc, _report) = match read(&bytes, &Limits::default()) {
         Ok(read) => read,
         Err(e) => {
@@ -147,15 +162,15 @@ fn native_child() {
                 "NATIVE {spec} package={} MiB build_peak={build_peak} MiB read={} VmPeak {} MiB",
                 bytes.len() >> 20,
                 e.class(),
-                status_kib("VmPeak") >> 10
+                cost::status_kib("VmPeak").unwrap_or(0) >> 10
             );
             println!("native capacity child: no abort");
-            return;
+            return None;
         }
     };
     let package_mib = bytes.len() >> 20;
     drop((bytes, _report));
-    let read_peak = status_kib("VmPeak") >> 10;
+    let read_peak = cost::status_kib("VmPeak").unwrap_or(0) >> 10;
     println!("STAGE the reader admitted the package: {} shapes, VmPeak {read_peak} MiB", doc.pages.iter().map(|p| p.shapes.len()).sum::<usize>());
     let limits = open_limits();
     let held_mib = diacraft_sheetxml::model::held_bytes_of([&doc], u64::MAX) >> 20;
@@ -183,13 +198,14 @@ fn native_child() {
             Ok(())
         })
     };
-    let save_peak = status_kib("VmPeak") >> 10;
+    let save_peak = cost::status_kib("VmPeak").unwrap_or(0) >> 10;
     let shapes = doc.pages.iter().map(|p| p.shapes.len()).sum::<usize>();
+    Some(Prepared { doc, limits, stream, blobs, document, parts, written, saved, held_mib, shapes, package_mib, build_peak, read_peak, save_peak })
 }
 
 fn child(spec: &str) -> String {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact native_capacity::native_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact read::cost::native_capacity::native_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, spec).output().expect("run /bin/sh");
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let line = text.lines().find_map(|l| l.find("NATIVE ").map(|at| l[at..].to_owned()));

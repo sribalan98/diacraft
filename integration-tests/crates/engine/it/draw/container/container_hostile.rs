@@ -1,4 +1,4 @@
-//! Containers on hostile drawings (the security scan's three findings): ties that name thousands of shapes, containers nested a thousand deep, thousands of
+//! Containers on hostile drawings: ties that name thousands of shapes, containers nested a thousand deep, thousands of
 //! containers that hold the same shapes. Each is built by hand (a file may hold anything) and held to a **count of work or a refusal in words**, never a long run: the
 //! costs are the steps the command charges (`diacraft_engine::draw::container::MAX_WORK` is the most one command may charge) and the number of containers one command
 //! fits (`MAX_FITTED`). A time is measured only by the tests marked `#[ignore]`, against a plain pass over the same shapes (run them with `--ignored`).
@@ -9,8 +9,8 @@ use diacraft_doc::{Cell, CellAddr, RowKey, Shape, Value};
 use diacraft_engine::draw::container::MAX_FITTED;
 use serde_json::json;
 
-use crate::edit::{doc, num};
-use crate::shapeops::{error_of, put, rect, session_with};
+use crate::draw::shapeops::shapeops::{error_of, put, rect, session_with};
+use crate::draw::shapes::edit::{doc, num};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The `Relationships` cell of a shape that holds the shapes under 1 and is held by the containers under 4.
@@ -70,6 +70,7 @@ fn containers_nested_a_thousand_deep_are_all_fitted_when_the_innermost_member_gr
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the ten members are indexed below ten, exact in f64")]
 fn a_fit_that_would_resize_more_containers_than_one_command_may_is_refused_in_words() {
     // Ten thousand containers that hold the same shapes: a shape moved in them is in all, and fitting them all is more than a command does.
     let containers: Vec<u32> = (1..=10_000).collect();
@@ -91,6 +92,7 @@ fn a_fit_that_would_resize_more_containers_than_one_command_may_is_refused_in_wo
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the 20,000 members are indexed below 20,000, exact in f64")]
 fn a_container_that_holds_as_many_shapes_as_a_formula_can_name_is_read_in_one_pass() {
     // The members are named once each, and asked about by an index: no list is searched for a shape for each of the others.
     // A formula is read as naming 20,000 shapes at most (`MAX_TIE_MARKS`, below the parser's node budget): a container holds that many.
@@ -122,6 +124,7 @@ fn seconds(f: impl FnOnce()) -> f64 {
 
 #[test]
 #[ignore = "a time, against a plain pass over the same shapes: run with --ignored"]
+#[expect(clippy::cast_precision_loss, reason = "the 20,000 members are indexed below 20,000, exact in f64")]
 fn the_reads_of_a_container_of_many_shapes_cost_a_small_multiple_of_a_plain_pass() {
     const N: u32 = 20_000;
     let members: Vec<u32> = (2..=N + 1).collect();
@@ -158,7 +161,7 @@ fn a_container_that_a_formula_cannot_name_all_the_members_of_is_refused_in_words
         format!("SUM(DEPENDSON(1,{}))", list.join(","))
     };
     // The most shapes a formula is read as naming (`MAX_TIE_MARKS`, below the parser's node budget), less a thousand.
-    let held = diacraft_engine::draw::callouts::MAX_TIE_MARKS as u32 - 1_000;
+    let held = u32::try_from(diacraft_engine::draw::callouts::MAX_TIE_MARKS).unwrap() - 1_000;
     assert!(diacraft_formula::parse(&names(held)).is_parsed());
     let outside: Vec<u32> = (1..=2_000).collect();
     let mut container =

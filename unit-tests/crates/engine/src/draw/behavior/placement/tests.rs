@@ -1,3 +1,4 @@
+use super::Placement;
 
 #[test]
 fn a_choice_is_what_the_flags_say_by_mask() {

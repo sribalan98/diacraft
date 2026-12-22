@@ -1,3 +1,8 @@
+use kurbo::Point;
+
+use super::super::tests::look;
+use super::*;
+use crate::painting::effects::three_d::rotation;
 
 #[test]
 fn the_homography_of_the_front_plane_is_the_projection_of_its_points() {
@@ -24,4 +29,3 @@ fn a_solid_that_comes_near_the_eye_cannot_be_seen_and_one_far_from_it_can() {
     let nothing = look(rotation(0.4, 0.2, 0.0), (0.0, 0.0, 0.0));
     assert!(Camera::new(&nothing, 0.5, 0.0).is_err(), "a frame with no size has no eye");
 }
-

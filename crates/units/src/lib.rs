@@ -13,9 +13,6 @@
 
 use std::f64::consts::PI;
 
-#[cfg(kani)]
-mod kani_proofs;
-
 macro_rules! units {
     ($($(#[$doc:meta])* $variant:ident = ($code:expr, $suffix:expr, $measure:ident, $mul:expr, $div:expr)),* $(,)?) => {
         /// A unit: every suffix and `U` value of R22, the areas of R26, the compound units of R29 and the date, and the absence
@@ -178,8 +175,6 @@ struct Row {
     div: f64,
 }
 
-}
-
 /// A number as a cell stores it, in the internal unit of its measure, with the unit it is shown in and the power of that
 /// unit (its dimension).
 ///
@@ -236,8 +231,7 @@ impl Quantity {
     /// A number as shown in `unit` to the power `dim`: the stored number is that many internal units to the power (the inverse of
     /// [`Quantity::shown`]). A power of 0 is a plain number.
     pub fn from_shown(shown: f64, unit: Unit, dim: i8) -> Self {
-        let q = Quantity { stored: 0.0, unit, dim };
-        Quantity::with_dim(scaled(shown, q.scale(unit)), unit, dim)
+        Quantity::with_dim(applied_with_power(shown, unit, dim, true), unit, dim)
     }
 
     /// The power of the unit: 0 for a plain number, 1 for a unit, 2 for an area, and any other for a multidimensional value.
@@ -251,25 +245,16 @@ impl Quantity {
         self.dim != self.unit.natural_dim()
     }
 
-    /// How many stored units one shown unit is, to the power of the dimension: 1 for a plain number and an area unit (an acre holds
-    /// square inches already), and the unit's factor to the power otherwise.
-    fn scale(self, unit: Unit) -> f64 {
-        match unit.measure() {
-            Measure::None | Measure::Area => unit.base_per_unit(),
-            _ => unit.base_per_unit().powi(i32::from(self.dim)),
-        }
-    }
-
     /// The number as shown in its own unit, to the power of the dimension.
     pub fn shown(self) -> f64 {
-        per_scale(self.stored, self.scale(self.unit))
+        applied_with_power(self.stored, self.unit, self.dim, false)
     }
 
     /// The number as shown in another unit of the same measure, or `None` for a unit of another measure (a length is not an
     /// angle). This is how a drawing unit that is not inches shows an implicit `DL` value. A multidimensional value is shown in
     /// the other unit to its own power.
     pub fn value_in(self, unit: Unit) -> Option<f64> {
-        (unit.measure() == self.unit.measure()).then(|| per_scale(self.stored, self.scale(unit)))
+        (unit.measure() == self.unit.measure()).then(|| applied_with_power(self.stored, unit, self.dim, false))
     }
 
     /// The same stored number shown in another unit of the same measure, with the same dimension, or `None` for another measure.
@@ -298,6 +283,7 @@ impl Quantity {
         Quantity::new(Unit::Pica.to_internal(picas) + Unit::Point.to_internal(points), Unit::PicaPoints)
     }
 }
+
 impl Unit {
     /// The value of the `U` attribute that holds this unit, empty for [`Unit::Unitless`]. Percent is `PER`, the acre `AC`.
     pub fn code(self) -> &'static str {
@@ -369,6 +355,33 @@ fn per_scale(x: f64, scale: f64) -> f64 {
     if x == 0.0 || !x.is_finite() { x } else { x / scale }
 }
 
+/// Applies the factor of `unit` raised to `dim` to `x`: multiplied when `inward` is true (a shown number stored), divided otherwise
+/// (a stored number shown). The power is applied as two factors whose exponents are at most 64, each of which fits a double, so a
+/// power whose single factor overflows or underflows still keeps a result that fits. A zero and a number that is not finite pass
+/// through as they are.
+fn applied_with_power(x: f64, unit: Unit, dim: i8, inward: bool) -> f64 {
+    if x == 0.0 || !x.is_finite() {
+        return x;
+    }
+    match unit.measure() {
+        Measure::None | Measure::Area => {
+            let factor = unit.base_per_unit();
+            if inward { scaled(x, factor) } else { per_scale(x, factor) }
+        }
+        _ => {
+            let magnitude = dim.unsigned_abs();
+            let first_power = magnitude / 2;
+            let second_power = magnitude - first_power;
+            let base = unit.base_per_unit();
+            let first = base.powi(i32::from(first_power));
+            let second = base.powi(i32::from(second_power));
+            let multiply = inward == (dim >= 0);
+            let step = |value: f64, factor: f64| if multiply { scaled(value, factor) } else { per_scale(value, factor) };
+            step(step(x, first), second)
+        }
+    }
+}
+
 /// The unit a suffix or `U` value names, in any case, or `None`. Accepts every suffix of R22, every `U` value (`IN_F`,
 /// `PER`, `AC`, `F_I`, `AD`, `C_D`, `P_PT`, `DATE`), and the longer spellings. White space around the text is
 /// ignored. Not units: an empty text (a cell with no `U` is [`Unit::Unitless`], which the caller chooses), a power (`IN^2`,
@@ -386,3 +399,8 @@ pub fn parse_unit(text: &str) -> Option<Unit> {
         .filter(|u| *u != Unit::Unitless)
         .find(|u| named(u.code()) || u.suffix().is_some_and(named))
         .or_else(|| EXTRA_SPELLINGS.iter().find(|(spelling, _)| named(spelling)).map(|(_, unit)| *unit))
+}
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/units/src/lib/kani_proofs.rs"]
+mod kani_proofs;

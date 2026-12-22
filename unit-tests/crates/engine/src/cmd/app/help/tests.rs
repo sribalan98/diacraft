@@ -1,6 +1,5 @@
 //! What needs a help tree of the test's own: a translated topic from a catalog built here (the engine ships no other language), a published topic's address, and the writing of
 //! a topic back into Help Markdown.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use diacraft_help::{Block, Bundle, List, Parts, Topic, embedded, from_parts, parse};
 use serde_json::{Value, json};
@@ -63,6 +62,18 @@ fn a_published_topic_has_the_address_of_its_page_and_a_link_is_listed_once() {
     assert!(topic_answer(&help, "local", "en").unwrap().get("url").is_none());
     let rows = topics_found(&help, "en", "demo", 10);
     assert_eq!(rows.first().map(|r| r["url"].clone()), Some(json!("https://diacraft.dev/help/demo")), "{rows:?}");
+}
+
+#[test]
+fn a_merged_topics_id_answers_with_the_topic_that_lists_it() {
+    let merged = DEMO.replacen("keywords: demo, sample\n", "keywords: demo, sample\naliases: old-demo\n", 1);
+    let help = from_parts(&Parts { topics: &[("demo.md", &merged)], tips: "", map: "", sections: "", catalogs: &[("de", "demo", GERMAN)] });
+    assert!(help.problems().is_empty(), "{:?}", help.problems());
+    for lang in ["en", "de"] {
+        assert_eq!(topic_answer(&help, "old-demo", lang).unwrap(), topic_answer(&help, "demo", lang).unwrap(), "{lang}");
+    }
+    assert_eq!(topic_answer(&help, "old-demo", "en").unwrap()["id"], "demo");
+    assert_eq!(topics_found(&help, "en", "old demo", 10).first().map(|r| r["id"].clone()), Some(json!("demo")));
 }
 
 #[test]

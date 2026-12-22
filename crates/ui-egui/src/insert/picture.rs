@@ -4,55 +4,53 @@
 //! drawing hold more pictures than a file may. The new picture is the selection. A GIF and a TIFF are kept and drawn as a placeholder, and the engine's note says so in the status bar. The window
 //! command is `window.insertPicture {path?}`: no `path` is the chooser, a `path` the file, with no dialog (a program's way).
 //!
-//! This file also holds [`InsertState`], the window's state for the Insert tab: the picture chooser, the dialogs of Link, Field and Symbol, and the address a click is to open.
+//! This file also holds `InsertState`, the window's state for the Insert tab: the picture chooser, the dialogs of Link, Field and Symbol, and the address a click is to open.
 
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
-use std::time::Duration;
+use std::path::Path;
 
-use diacraft_engine::{EngineError, Result, guard};
+use diacraft_engine::{EngineError, Result};
 use egui::Context;
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::data_file::chooser_closed;
-use crate::file_open::FilePicker;
-
-/// How often the window looks again at the chooser's thread if the thread has not woken it.
-const POLL: Duration = Duration::from_millis(250);
+use crate::features::data::file::chooser_closed;
+use crate::files::chooser::{self, Answer, Chooser};
+use crate::files::file_dialog::FileDialog;
+use crate::files::file_open::FilePicker;
+use crate::host::file_host::Want;
 
 /// What the window keeps for the Insert tab.
 #[derive(Default)]
-pub struct InsertState {
+pub(crate) struct InsertState {
     /// The chooser of the picture file: the desktop app's native dialog (`with_picture_picker`).
     pub picker: Option<FilePicker>,
     /// The chooser of the file a hyperlink's Address points at (`with_link_file_picker`): the system's picker titled Link to File.
     pub link_picker: Option<FilePicker>,
     /// That chooser on its thread, until it answers (`insert_links.rs`).
-    pub link_pick: Option<Receiver<Option<PathBuf>>>,
+    pub link_pick: Option<Chooser>,
     /// Local File... asked for that chooser: the next frame shows it.
     pub want_link_file: bool,
     /// The chooser on its thread, until it answers.
-    pub pick: Option<Receiver<Option<PathBuf>>>,
+    pub pick: Option<Chooser>,
     /// A command asked for the chooser: the next frame shows it.
     pub want_dialog: bool,
     /// The chooser is for the picture of this position of the org chart (`org_ui.rs`), and not for a picture of its own on the page.
     pub org_target: Option<u32>,
     /// The Hyperlinks dialog while it is open (`insert_links.rs`).
-    pub links: Option<crate::insert_links::LinksDialog>,
+    pub links: Option<crate::insert::links::LinksDialog>,
     /// The ScreenTip dialog while it is open (`insert_screen_tip.rs`).
-    pub(crate) screen_tip: Option<crate::insert_screen_tip::ScreenTipDialog>,
+    pub(crate) screen_tip: Option<crate::insert::screen_tip::ScreenTipDialog>,
     /// The tip of the shape the pointer was last on (`insert_screen_tip.rs`).
-    pub(crate) screen_tip_hover: Option<crate::insert_screen_tip::ScreenTipRead>,
+    pub(crate) screen_tip_hover: Option<crate::insert::screen_tip::ScreenTipRead>,
     /// The Field dialog while it is open (`insert_field.rs`).
-    pub field: Option<crate::insert_field::FieldDialog>,
+    pub field: Option<crate::insert::field::FieldDialog>,
     /// The Symbol dialog while it is open (`insert_symbol.rs`).
-    pub symbol: Option<crate::insert_symbol::SymbolDialog>,
+    pub symbol: Option<crate::insert::symbol::SymbolDialog>,
     /// A web or mail address a person's click on a link (or `window.followLink` of a program started with `--automation-open-links`) asked to open: the next frame hands it to the system
     /// (`link_open.rs`), which the window has a context for and a command has not.
     pub open_url: Option<String>,
     /// How an address is handed to the system (`link_open.rs`).
-    pub(crate) links_out: crate::link_open::LinkOpening,
+    pub(crate) links_out: crate::files::link_open::LinkOpening,
     /// The last address handed to the system, for `ui.inspect` (`openedUrl`) and the tests.
     pub last_url: Option<String>,
     /// What the engine said of the picture just inserted (a GIF or a TIFF is drawn as a placeholder): put in the status bar once the command that inserted it has ended, which would take a
@@ -89,7 +87,7 @@ impl DiacraftApp {
         // With a host (the browser) the page chooses the file and puts it in the engine's memory (`file_host.rs`).
         if self.has_file_host() {
             if self.can_pick_picture() {
-                self.ui.insert.pick = self.host_choose(ctx, crate::file_host::Want::Picture);
+                self.ui.insert.pick = self.host_chooser(ctx, FileDialog::Picture, Want::Picture);
             }
             return;
         }
@@ -100,19 +98,9 @@ impl DiacraftApp {
         if !self.can_pick_picture() {
             return;
         }
-        let (tx, rx) = channel();
-        let wake = ctx.clone();
-        let spawned = std::thread::Builder::new().name("diacraft-picture-dialog".into()).spawn(move || {
-            // A chooser that failed answers nothing, so that the window says it closed: an answer of no file would look like Cancel.
-            if let Ok(chosen) = guard::catch_panic(|| picker()) {
-                // A chooser whose window was closed has nobody to answer: the send fails and nothing is lost.
-                let _ = tx.send(chosen);
-            }
-            wake.request_repaint();
-        });
-        match spawned {
-            Ok(_) => self.ui.insert.pick = Some(rx),
-            Err(e) => self.set_notice(&format!("The file dialog could not be started: {e}")),
+        match self.start_chooser(ctx, FileDialog::Picture, "diacraft-picture-dialog", move || picker()) {
+            Ok(chooser) => self.ui.insert.pick = Some(chooser),
+            Err(words) => self.set_notice(&words),
         }
     }
 
@@ -127,12 +115,10 @@ impl DiacraftApp {
         if let Some(url) = self.ui.insert.open_url.take() {
             self.open_address(ctx, &url);
         }
-        let Some(rx) = &self.ui.insert.pick else { return };
-        match rx.try_recv() {
-            Ok(chosen) => {
-                self.ui.insert.pick = None;
+        let Some(answer) = chooser::answered(&mut self.ui.insert.pick, ctx) else { return };
         let target = self.ui.insert.org_target.take();
-                if let Some(path) = chosen {
+        match answer {
+            Answer::Chosen(path) => {
                 let done = match target {
                     Some(id) => self.org_picture_file(id, &path),
                     None => self.insert_picture_file(&path),
@@ -144,23 +130,19 @@ impl DiacraftApp {
                 // The picture is in the drawing now, or was refused: what the host kept of the file is not needed.
                 self.release_file(&path);
             }
-        ctx.request_repaint();
-    }
-            Err(TryRecvError::Empty) => ctx.request_repaint_after(POLL),
-            Err(TryRecvError::Disconnected) => {
-                self.ui.insert.pick = None;
-                self.set_notice(chooser_closed());
-            }
+            Answer::Failed => self.set_notice(chooser_closed()),
+            Answer::Nothing => {}
         }
+        ctx.request_repaint();
     }
 
     /// `insert.picture` of the file at `path` on the page on view, and the new picture is the selection. → the engine's answer; a refusal is the engine's, in words that hold nothing of the file.
     /// A format that is kept and drawn as a placeholder says so in the status bar.
-    pub fn insert_picture_file(&mut self, path: &Path) -> Result<Value> {
+    pub(crate) fn insert_picture_file(&mut self, path: &Path) -> Result<Value> {
         self.insert_picture_at(path, None)
     }
 
-    /// [`DiacraftApp::insert_picture_file`] with the picture's middle at `centre` (paper inches of the page on view), or, with none, at the middle of the page.
+    /// `DiacraftApp::insert_picture_file` with the picture's middle at `centre` (paper inches of the page on view), or, with none, at the middle of the page.
     pub(crate) fn insert_picture_at(&mut self, path: &Path, centre: Option<(f64, f64)>) -> Result<Value> {
         const ID: &str = "window.insertPicture";
         let text = path.to_str().ok_or_else(|| EngineError::BadParams { cmd: ID.to_owned(), msg: "the name of the file is not text".to_owned() })?;
@@ -202,6 +184,12 @@ impl DiacraftApp {
                 None => self.insert_picture_file(Path::new(path)),
             };
         }
+        if self.in_control_request {
+            return Err(EngineError::Disabled {
+                cmd: "window.insertPicture".to_owned(),
+                reason: "a program's call opens no file dialog: give a `path`".to_owned(),
+            });
+        }
         if !self.can_pick_picture() {
             let why = match self.file_dialog_busy() {
                 _ if self.ui.insert.picker.is_none() && !self.has_file_host() => "there is no file dialog in this build: give a `path`".to_owned(),
@@ -223,6 +211,5 @@ pub(crate) fn capitalised(words: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/insert/picture/tests.rs"]
+mod tests;

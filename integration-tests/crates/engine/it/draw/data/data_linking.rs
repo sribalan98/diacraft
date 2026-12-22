@@ -17,9 +17,9 @@ use diacraft_doc::{CellAddr, CellEdit, Owner, Resolver, SheetRef, Value, WriteOr
 use diacraft_engine::{Session, data_cell_number, data_cell_shown};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::hyperlinks::edit_shape;
-use crate::shapedata::{cell, define, refused, set as type_value, value_of};
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::data::shapedata::{cell, define, refused, set as type_value, value_of};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, run, snapshot};
 
 fn row_cells(texts: &[&str]) -> Vec<Option<Box<str>>> {
@@ -118,7 +118,7 @@ fn number(s: &Session, id: u32, name: &str) -> f64 {
 /// The shapes `ids` are centred in a line that goes down and right from `first` by `step` inches each way.
 fn assert_places(s: &Session, ids: &[u32], first: (f64, f64), step: f64) {
     for (n, &id) in ids.iter().enumerate() {
-        let along = n as f64 * step;
+        let along = f64::from(u32::try_from(n).unwrap()) * step;
         let (x, y) = (number(s, id, "PinX"), number(s, id, "PinY"));
         assert!((x - first.0 - along).abs() < 1e-9 && (first.1 - y - along).abs() < 1e-9, "shape {n} is at {x}, {y}");
     }
@@ -618,7 +618,7 @@ fn link_data_refuses_rules_that_say_nothing() {
 
 #[test]
 fn rows_dropped_on_the_page_become_linked_rectangles_each_down_and_right_of_the_one_before_as_one_step() {
-    // And the name of the step as the census read them: 3 % of the 11 inches of a Letter page.
+    // And the name of the step: 3 % of the 11 inches of a Letter page.
     let mut s = blank_session();
     letter_landscape(&mut s);
     let set = costs(&mut s);
@@ -658,7 +658,7 @@ fn in_a_metric_drawing_each_dropped_shape_is_8_91_millimetres_down_and_right_of_
 
 #[test]
 fn one_row_dropped_on_the_page_is_a_step_of_its_own_name() {
-    // One row dropped read Drop On Page, several read Drop Many Linked Shapes.
+    // One row dropped is Drop On Page, several are Drop Many Linked Shapes.
     let mut s = blank_session();
     letter_landscape(&mut s);
     let set = costs(&mut s);
@@ -855,7 +855,7 @@ fn an_imported_csv_links_to_shapes_by_their_text() {
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
-// ----: a column's unit and currency reach the linked fields ----------------------------------------------
+// ---- a column's unit and currency reach the linked fields ----------------------------------------------
 
 #[test]
 fn a_new_unit_or_currency_of_a_column_rewrites_the_linked_values() {

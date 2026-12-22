@@ -1,3 +1,5 @@
+use super::*;
+use crate::test_support::dialogs::boxed_options;
 
 #[test]
 fn the_dialog_has_a_box_for_every_option_but_the_dynamic_grid_and_none_twice() {

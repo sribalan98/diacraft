@@ -24,8 +24,8 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{click_at, click_with, drag_with, edit_window, edit_window_with, frame_of, key, shape_ids, three_shapes, type_text};
-use crate::fixture;
+use crate::edit::text::editing::{click_at, click_with, drag_with, edit_window, edit_window_with, frame_of, key, shape_ids, three_shapes, type_text};
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, click, elements_named, fast_window, move_to, press, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -352,7 +352,7 @@ fn the_font_list_is_found_off_the_windows_thread_and_a_family_chosen_is_the_font
     assert!(w.state().element("font.loading").is_none());
     let items = elements_named(&w, "font.item.");
     let names: Vec<&str> = items.iter().map(|(n, ..)| n.as_str()).collect();
-    // The shapes' cells name no face, so `shape.formatting` names the face they are drawn in: with nothing shared with the engine, that is the bundled
+    // The shapes' cells name no face, so `shape.formatting` names the face they are drawn in: with none shared with the engine, that is the bundled
     // default, `Ubuntu`. The machine's list lacks it: the list holds it first, as it holds any face the shapes have that the machine lacks, and then the
     // families found, sorted. (The name is pinned here and not read back from the engine or the window: a name that changed would not fail a test that
     // computed it.)
@@ -409,7 +409,7 @@ fn repaint_soon(w: &Window) -> bool {
     delay.is_some_and(|d| d <= Duration::from_millis(200))
 }
 
-/// **The Font box names the face the shapes are drawn in, and reads it again when the scan of the machine's faces ends** (gap U21). The scan is held:
+/// **The Font box names the face the shapes are drawn in, and reads it again when the scan of the machine's faces ends**. The scan is held:
 /// the box (and the Text dialog's face box) name the bundled default, and the window asks for a frame every tenth of a second. The scan is let go, and with no
 /// edit, no click and no change of selection, only frames, both boxes name the default of the faces the scan found; the window stops asking.
 #[test]
@@ -581,7 +581,7 @@ fn on_a_mac_the_flips_and_the_text_dialog_have_keys_the_mac_does_not_reserve() {
     assert!(!w.state().window_state()["textDialog"].is_null(), "Command+T opens the Text dialog");
     hit(&mut w, "textdialog.cancel");
     assert!(w.state().window_state()["textDialog"].is_null());
-    // Elsewhere the keys are the other systems' as before.
+    // Elsewhere the keys are the other systems'.
     w.ctx.set_os(egui::os::OperatingSystem::Windows);
     key(&mut w, Key::H, CTRL);
     assert_eq!(flips(&w), (false, true), "Ctrl+H flips back on Windows");
@@ -616,7 +616,7 @@ fn on_a_mac_center_and_the_font_sizes_are_on_keys_every_common_layout_has() {
     key(&mut w, Key::Comma, command | Modifiers::ALT);
     key(&mut w, Key::Comma, command | Modifiers::ALT);
     assert!((size(&w) - 11.0).abs() < 1e-3, "Option+Command+, is smaller: {}", size(&w));
-    // Elsewhere the keys are the other systems' as before.
+    // Elsewhere the keys are the other systems'.
     for os in [egui::os::OperatingSystem::Windows, egui::os::OperatingSystem::Nix] {
         w.ctx.set_os(os);
         press(&mut w, "ribbon.Home.AlignLeft");
@@ -700,7 +700,7 @@ fn the_rotation_handle_turns_the_shape_in_finer_steps_the_further_the_pointer_is
 fn a_turned_shape_is_resized_from_its_handles_along_its_own_axes() {
     let (mut w, ids) = three();
     // The grid of a quarter inch at every zoom, whose lines these numbers are on (the measured grid's own pitches are `grid_look.rs`'s).
-    crate::grid_look::quarter_inch_grid(&mut w);
+    crate::canvas::grid_look::quarter_inch_grid(&mut w);
     click_at(&mut w, 3.0, 6.0);
     key(&mut w, Key::L, CTRL);
     assert!((angle_of(&w, ids[0]) - 90.0).abs() < 1e-6);
@@ -797,7 +797,7 @@ fn a_second_click_on_a_selected_group_selects_the_member_and_the_member_moves_al
 #[test]
 fn characters_selected_in_the_text_box_are_formatted_and_the_box_stays_open() {
     let dir = TempDir::new("range");
-    let (mut w, _) = crate::text_edit::labelled_window(&dir, |app| app);
+    let (mut w, _) = crate::edit::text::text_edit::labelled_window(&dir, |app| app);
     w.set_size(egui::vec2(WIDE[0], WIDE[1]));
     w.rest();
     click_at(&mut w, 3.0, 6.0);
@@ -907,7 +907,7 @@ fn controls_agree_with_the_command(w: &mut Window, a: usize, b: usize) {
 
 /// The label with `cd` given a face, a size and a colour of its own, in a window wide enough for the Home tab.
 fn label_with_two_looks(dir: &TempDir) -> Window {
-    let (mut w, _) = crate::text_edit::labelled_window(dir, |app| app);
+    let (mut w, _) = crate::edit::text::text_edit::labelled_window(dir, |app| app);
     w.set_size(egui::vec2(WIDE[0], WIDE[1]));
     w.rest();
     let page = page_id(&w);
@@ -998,7 +998,7 @@ fn a_press_over_a_range_acts_on_those_characters() {
 #[test]
 fn a_caret_shows_the_run_before_it() {
     let dir = TempDir::new("range-point");
-    let (mut w, _) = crate::text_edit::labelled_window(&dir, |app| app);
+    let (mut w, _) = crate::edit::text::text_edit::labelled_window(&dir, |app| app);
     w.set_size(egui::vec2(WIDE[0], WIDE[1]));
     w.rest();
     for at in [0, 1, 2, 3, 4] {
@@ -1033,7 +1033,7 @@ fn a_caret_shows_the_run_before_it() {
 #[test]
 fn the_alignment_buttons_read_the_paragraphs_of_the_range() {
     let dir = TempDir::new("range-align");
-    let (mut w, _) = crate::text_edit::labelled_window(&dir, |app| app);
+    let (mut w, _) = crate::edit::text::text_edit::labelled_window(&dir, |app| app);
     w.set_size(egui::vec2(WIDE[0], WIDE[1]));
     w.rest();
     let page = page_id(&w);
@@ -1054,7 +1054,7 @@ fn the_alignment_buttons_read_the_paragraphs_of_the_range() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// A style cell that is the theme's is answered by the engine, which the window no longer reads for itself: the controls show what the command says.
+/// A style cell that is the theme's is answered by the engine, which the window does not read for itself: the controls show what the command says.
 #[test]
 fn a_themed_style_cell_is_read_through_the_engine() {
     let dir = TempDir::new("themed-style");
@@ -1084,7 +1084,7 @@ fn a_themed_style_cell_is_read_through_the_engine() {
 #[test]
 fn what_was_typed_is_sent_before_the_characters_are_formatted() {
     let dir = TempDir::new("typed");
-    let (mut w, _) = crate::text_edit::labelled_window(&dir, |app| app);
+    let (mut w, _) = crate::edit::text::text_edit::labelled_window(&dir, |app| app);
     click_at(&mut w, 3.0, 6.0);
     key(&mut w, Key::F2, Modifiers::NONE);
     key(&mut w, Key::End, Modifiers::NONE);
@@ -1108,7 +1108,7 @@ fn what_was_typed_is_sent_before_the_characters_are_formatted() {
 fn the_font_lists_box_keeps_its_keys_while_the_shapes_text_box_is_open() {
     let dir = TempDir::new("two-boxes");
     let scan: diacraft_ui_egui::font_list::Scan = Arc::new(|| vec!["Test Sans".to_owned()]);
-    let (mut w, _) = crate::text_edit::labelled_window(&dir, |app| app.with_font_scan(scan));
+    let (mut w, _) = crate::edit::text::text_edit::labelled_window(&dir, |app| app.with_font_scan(scan));
     w.set_size(egui::vec2(WIDE[0], WIDE[1]));
     w.rest();
     click_at(&mut w, 3.0, 6.0);
@@ -1173,7 +1173,7 @@ fn the_home_tab_with_a_selection_fits_at_narrow_and_wide_windows() {
 }
 
 /// The page's picture is held to the back end's texture limit (egui's `max_texture_side`, 2,048 in this harness; a WebGL context can be lower still),
-/// not to a fixed 8,192: a page with shapes in a window wider than that used to make egui panic, which on the web nothing catches.
+/// not to a fixed 8,192: a page with shapes in a window wider than that does not make egui panic, which on the web nothing catches.
 #[test]
 fn the_pages_picture_is_held_to_the_back_ends_texture_limit() {
     for size in [[2400.0_f32, 700.0], [3000.0, 1200.0]] {
@@ -1224,7 +1224,7 @@ fn every_control_that_carries_parameters_names_a_command_that_takes_them() {
 /// the map names are confirmed.
 #[test]
 fn the_new_controls_keep_their_captions_marked_as_ours_unless_the_map_gives_them() {
-    let ours: Vec<&str> = diacraft_ui_egui::ribbon::spec::unconfirmed_captions().into_iter().map(|(_, _, id)| id).collect();
+    let ours: Vec<&str> = diacraft_ui_egui::test_support::ribbon::unconfirmed_captions().into_iter().map(|(_, _, id)| id).collect();
     for id in ["AlignShapesLeft", "ShapesRotateRight", "ShapesFlipVertical", "LineWeight075", "LinePattern4", "EndArrow13", "BeginArrowMenu"] {
         assert!(ours.contains(&id), "{id} has a caption that is ours");
     }

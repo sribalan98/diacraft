@@ -1,3 +1,17 @@
+//! A content types stream as a tree, with its rows found the way OPC's reader finds them: the first row of a key wins.
+
+use std::collections::{HashMap, HashSet};
+
+use diacraft_container::Work;
+use diacraft_container::xml::{El, Node, XmlLimits, parse_counted, to_bytes};
+use diacraft_opc::Package;
+use diacraft_opc::name::{fold, is_rels_part, lenient_decode};
+
+use crate::parts::props::{CT_APP, CT_CORE, CT_CUSTOM};
+use crate::report::Variant;
+
+use super::{Adjusted, OD, PK, count};
+
 /// The relationships media type: what the `Default` for `rels` gives (ECMA-376 Part 2, 10.1.2.2).
 const CT_RELS: &str = "application/vnd.openxmlformats-package.relationships+xml";
 
@@ -21,6 +35,10 @@ struct TypeRow {
 /// What a row gives the parts both packages hold: how many it gives a type to, and how many of them are no difference by the rules above.
 #[derive(Clone, Copy, Default)]
 struct Serves {
+    pub(super) parts: u32,
+    explained: u32,
+}
+
 impl Stream {
     fn read(package: &Package, limits: &XmlLimits, work: &mut Work) -> Option<Stream> {
         let root = parse_counted(package.content_types_bytes(), limits, work).ok()?;
@@ -70,6 +88,8 @@ fn property_kinds(packages: [&Package; 2]) -> HashMap<String, Option<&'static st
     }
     kinds
 }
+
+pub(super) fn content_types(a: &Package, b: &Package, limits: &XmlLimits, work: &mut Work, out: &mut (Adjusted, Adjusted)) {
     if a.content_types_bytes() == b.content_types_bytes() {
         return;
     }

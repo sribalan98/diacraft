@@ -1,31 +1,35 @@
 //! The window in a page of a browser: a window of its own, the keys the browser keeps, and full screen.
 //!
-//! A browser keeps some keys for itself and never passes them to the page: Ctrl+N, Ctrl+T, Ctrl+W (with Shift too) and Ctrl+Tab open, close and switch its tabs and windows. **In a tab, DiaCraft cannot
-//! have them**: a press of Ctrl+N opens another browser window and the page is not told. There are two ways to get the keys, and the web build offers both:
-//!
-//! * **A window of its own.** A page that is installed as a web app (or opened with `--app`) is in a window with no tabs, and there the browser passes every key to the page first (Chromium's
-//!   `IsReservedCommandOrKey` is `false` in "Apps mode"). The page takes the keys it uses by calling `preventDefault()` on them (`apps/diacraft-web/src/keys.rs`), and the window runs their commands.
-//!   The File view's Home page offers it: a button where the browser gives an install prompt (Chrome, Edge), and the steps in words where it does not (Safari, Firefox).
-//! * **Full screen with the keyboard locked.** In full screen a browser passes the keys it keeps as well, and the Keyboard Lock API asks for the rest. The View tab's Full Screen command enters it
-//!   (it needs a click, which the command's press is) and says how to leave: hold Esc.
-//!
-//! * **Asking before the page is left**. A tab that is closed or reloaded loses a drawing that has unsaved changes with no word, unless the page asks the browser to ask: while the drawing has changes,
-//!   the window tells the host ([`PageHost::guard_leaving`]), and the browser shows its own box, "Leave site?", when the person closes the tab, reloads the page or goes elsewhere. A saved drawing, a new one and an
-//!   idle page ask nothing. The window's own Close (Ctrl+W) asks DiaCraft's question first and clears the guard before it closes the window, so the person answers once.
-//!
-//! The window sees all this as a [`PageHost`] (`DiacraftApp::with_page_host`), the page's side of it. **The rest of the window is the same code**: a command asks the host, and the host answers from
-//! the browser. A window with no host (the desktop) has none of these commands (they say why they cannot run) and its keys are as they were. The window knows nothing of the browser: the host is a
-//! trait, and the tests of this flow run on the desktop with a host of their own.
+//! A browser tab keeps Ctrl+N, Ctrl+T, Ctrl+W and Ctrl+Tab for itself and never passes them to the page. `docs/web-app.md`, "Keys", gives
+//! the two ways the web build offers to get them, a window of its own and full screen with the keyboard locked, and the guard that asks
+//! before a page with unsaved changes is left ([`PageHost::guard_leaving`]). The window sees all this as a [`PageHost`]
+//! (`DiacraftApp::with_page_host`), the page's side of it, and the rest of the window is the same code: a command asks the host, and the
+//! host answers from the browser. A window with no host (the desktop) has none of these commands, which say why they cannot run. The window
+//! knows nothing of the browser: the host is a trait, and the tests of this flow run on the desktop with a host of their own.
 
 use std::sync::Arc;
 
 use crate::app::DiacraftApp;
 
+/// **The browsers and kinds of window where Alt and F10 alone show KeyTips**: one row for each, and only after a
+/// measurement on DiaCraft's own web build shows that the page gets both of the key's events (the press and the release) and that the browser then
+/// does nothing of its own with them once the page has called `preventDefault()`. **No row yet: the measurement is not made** (`docs/website.md`,
+/// "KeyTips in the browser"). The browser version takes only Alt+Period, or Control+Period on a Mac, until then.
+pub const ALT_KEYS_SAFE: &[(Browser, WindowKind)] = &[];
+
+/// What a browser's install steps say, where it gives no prompt.
+pub(crate) const SAFARI_STEPS: &str = "In Safari, choose File, then Add to Dock. DiaCraft then opens in a window of its own from the Dock.";
+/// Firefox has none on Linux or macOS.
+pub(crate) const FIREFOX_STEPS: &str = "Firefox has no windows of their own for web apps on Linux or macOS. Chrome and Edge do: open this page in one of them and use Open in its own window.";
+/// A Chromium browser that gave no prompt: the install is where the browser keeps it.
+pub(crate) const CHROMIUM_STEPS: &str = "Use the install button at the end of the address bar, or the browser's menu, to open DiaCraft in a window of its own. If it is installed already, open it from there.";
+/// Any other browser.
+pub(crate) const OTHER_STEPS: &str = "This browser may not open web apps in windows of their own. In Chrome or Edge, DiaCraft can open in one.";
 
 /// How to leave full screen, as the status bar says it on entering.
-pub const LEAVE_WORDS: &str = "Full screen. Hold Esc to leave it.";
+pub(crate) const LEAVE_WORDS: &str = "Full screen. Hold Esc to leave it.";
 /// Said when the browser let the page into full screen and gave it no keyboard lock.
-pub const UNLOCKED_WORDS: &str = "Full screen, but this browser kept its keys (Ctrl+N, Ctrl+W and the like). Hold Esc to leave it.";
+pub(crate) const UNLOCKED_WORDS: &str = "Full screen, but this browser kept its keys (Ctrl+N, Ctrl+W and the like). Hold Esc to leave it.";
 
 /// The browser a page is in, as far as what it can do for the window differs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -49,11 +53,6 @@ pub enum WindowKind {
     OwnWindow,
 }
 
-/// **The browsers and kinds of window where Alt and F10 alone show KeyTips** (the owner's ruling (a), 2026-12-07): one row for each, and only after a measurement on
-/// DiaCraft's own web build shows that the page gets both of the key's events (the press and the release) and that the browser then does nothing of its own with them once the page has called
-/// `preventDefault()`. **No row yet: the measurement is not made** (`docs/website.md`, "KeyTips in the browser"). The browser version takes only Alt+Period, or Control+Period on a Mac, until then.
-pub const ALT_KEYS_SAFE: &[(Browser, WindowKind)] = &[];
-
 /// What the window can offer to open it in a window of its own.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Offer {
@@ -72,6 +71,7 @@ pub trait PageHost: Send + Sync {
     fn browser(&self) -> Browser;
 
     /// Whether the page is in a window of its own: an installed web app, or a window opened with `--app`. A tab is not, and nor is a tab in full screen.
+    /// There the browser passes every key to the page first (Chromium's `IsReservedCommandOrKey` is `false` in its apps mode).
     fn own_window(&self) -> bool;
 
     /// Whether the browser gave the page an install prompt that has not been used: the page can ask it to open the app in a window of its own.
@@ -131,17 +131,6 @@ impl Page {
     }
 }
 
-/// What a browser's install steps say, where it gives no prompt.
-pub const SAFARI_STEPS: &str = "In Safari, choose File, then Add to Dock. DiaCraft then opens in a window of its own from the Dock.";
-/// Firefox has none on Linux or macOS.
-pub const FIREFOX_STEPS: &str = "Firefox has no windows of their own for web apps on Linux or macOS. Chrome and Edge do: open this page in one of them and use Open in its own window.";
-/// A Chromium browser that gave no prompt: the install is where the browser keeps it.
-pub const CHROMIUM_STEPS: &str = "Use the install button at the end of the address bar, or the browser's menu, to open DiaCraft in a window of its own. If it is installed already, open it from there.";
-/// Any other browser.
-pub const OTHER_STEPS: &str = "This browser may not open web apps in windows of their own. In Chrome or Edge, DiaCraft can open in one.";
-
-/// What the window offers in `browser`, given whether the page is in a window of its own and whether the browser gave an install prompt.
-pub fn offer_for(browser: Browser, own_window: bool, can_prompt: bool) -> Offer {
 impl DiacraftApp {
     /// Gives the window the page's side of its place in the browser ([`PageHost`]). With one, the window runs the commands that open it in a window of its own, put it in full screen and close it, and
     /// takes Ctrl+W (Cmd+W on a Mac) to close it as the browser would; without one (the desktop) these say why they cannot run.
@@ -228,7 +217,7 @@ impl DiacraftApp {
         }
     }
 
-    /// Tells the host whether the drawing has unsaved changes, when that has changed since it was last told ([`PageHost::guard_leaving`]): the browser asks before the page is left while it has. Runs at the
+    /// Tells the host whether the drawing, or a stencil open for editing, has unsaved changes, when that has changed since it was last told ([`PageHost::guard_leaving`]): the browser asks before the page is left while it has. Runs at the
     /// start of every frame and again at the end of the window's drawing, so that an edit, a save or a new drawing is known to the browser in the frame that made it, and not one later.
     pub(crate) fn sync_leave_guard(&mut self) {
         let Some(host) = self.page.host().cloned() else { return };
@@ -260,7 +249,8 @@ impl DiacraftApp {
         }
         self.page.was_full = Some(now);
         if std::mem::take(&mut self.page.close_asked) {
-            self.ask_then(ctx, crate::save::Then::Close);
+            self.forget_close_answers();
+            self.ask_then(ctx, crate::files::save::Then::Close);
         }
     }
 
@@ -283,13 +273,13 @@ impl DiacraftApp {
     /// A tooltip for a control of the command `id`: `label`, and the command's key as this window has it (`Ctrl+N`, or `⌘N` on a Mac) when the key reaches the window; where the browser keeps the key
     /// (in a tab), what keeps it, and not the key: a tooltip never shows a key that opens a browser tab. The desktop window's tooltips are unchanged.
     pub fn tip_with_key(&self, ctx: &egui::Context, label: &str, enabled: bool, id: &str) -> String {
-        let base = crate::widgets::tip(label, enabled);
+        let base = crate::window::widgets::tip(label, enabled);
         if !self.in_browser() {
             return base;
         }
-        let Some(shortcut) = crate::shortcuts::shortcut_of(ctx.os(), id, true) else { return base };
+        let Some(shortcut) = crate::commands::shortcuts::shortcut_of(ctx.os(), id, true) else { return base };
         let key = ctx.format_shortcut(&shortcut);
-        if !crate::shortcuts::kept_by_browser(ctx.os(), &shortcut) || self.browser_keys_reach_window() {
+        if !crate::commands::shortcuts::kept_by_browser(ctx.os(), &shortcut) || self.browser_keys_reach_window() {
             return format!("{base} ({key})");
         }
         format!("{base} ({key} belongs to the browser in a tab; open DiaCraft in its own window, or in full screen, to use it)")
@@ -324,6 +314,8 @@ pub fn alt_keys_safe_in(rows: &[(Browser, WindowKind)], browser: Browser, own_wi
     rows.contains(&(browser, kind))
 }
 
+/// What the window offers in `browser`, given whether the page is in a window of its own and whether the browser gave an install prompt.
+pub(crate) fn offer_for(browser: Browser, own_window: bool, can_prompt: bool) -> Offer {
     if own_window {
         Offer::None
     } else if can_prompt {
@@ -337,9 +329,11 @@ pub fn alt_keys_safe_in(rows: &[(Browser, WindowKind)], browser: Browser, own_wi
         })
     }
 }
+
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/host/page_host/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/ui-egui/src/host/page_host/kani_k23.rs"]
 mod kani_k23;

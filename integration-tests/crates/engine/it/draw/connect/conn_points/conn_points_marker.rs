@@ -1,6 +1,6 @@
-//! What a halving takes when the marker holds a term that breaks a rule (the findings of the review of the public 0.2.4 pull request on the marker of
-//!). **A halving never removes an original** (owner, 2026-11-26): a row that two terms name is named by neither, whatever the
-//! generation each gives (a term of generation 0, 256 or 2^32 still names its row), and a number and a name that name the one row are two terms for it.
+//! What a halving takes when the marker holds a term that breaks a rule. **A halving never removes an original**:
+//! a row that two terms name is named by neither, whatever the generation each gives (a term of generation 0, 256 or 2^32 still names its
+//! row), and a number and a name that name the one row are two terms for it.
 //!
 //! The tests go through the command, on the Rectangle doubled on its top (rows 4 and 5 added, the top's points being rows 4, 0 and 5 in the order along it), once with its
 //! rows numbered and once with them named (`Row_1` to `Row_6`, a number naming a row by its place there).
@@ -13,74 +13,54 @@ use proptest::prelude::*;
 use serde_json::json;
 
 use crate::blank_session;
-use crate::conn_points::{act, marker_text, params, places, points, put_cell, put_marker, rect};
-use crate::conn_points_edges::{page_of, rectangle, session_with};
+use crate::draw::connect::conn_points::conn_points::{act, marker_text, params, places, points, put_cell, put_marker, rect};
+use crate::draw::connect::conn_points::conn_points_edges::{page_of, rectangle, session_with};
+
+const TABLE: &str = include_str!("conn_points_marker.tsv");
 
 /// The Rectangle's rows by number, the places of rows 0 to 5 being their `IX`. Row 0 and rows 4 and 5 are the top's points; `X2` is the left side's; `X99` is no row.
-const BY_NUMBER: [Spelling; 5] = [
-    ("Connections.X1", Some(0), false),
-    ("Connections.X5", Some(4), false),
-    ("Connections.X6", Some(5), false),
-    ("Connections.X2", Some(1), false),
-    ("Connections.X99", None, false),
-];
+static BY_NUMBER: std::sync::LazyLock<Vec<Spelling>> = std::sync::LazyLock::new(|| spellings("by_number", 5));
 
 /// The rows: a number names a row by its place, a name in any case names the row.
-const BY_NAME: [Spelling; 11] = [
-    ("Connections.X1", Some(0), false),
-    ("Connections.Row_1.X", Some(0), true),
-    ("Connections.X5", Some(4), false),
-    ("Connections.Row_5.X", Some(4), true),
-    ("Connections.row_5.X", Some(4), true),
-    ("Connections.X6", Some(5), false),
-    ("Connections.ROW_6.X", Some(5), true),
-    ("Connections.Row_6.X", Some(5), true),
-    ("Connections.X2", Some(1), false),
-    ("Connections.X99", None, false),
-    ("Connections.Row_2.X", Some(1), true),
-];
+static BY_NAME: std::sync::LazyLock<Vec<Spelling>> = std::sync::LazyLock::new(|| spellings("by_name", 11));
 
 /// The generations a term may write: those of a point, and those no point has.
 const GENERATIONS: [u64; 7] = [0, 1, 2, 3, 255, 256, 4_294_967_296];
 
 /// The rows of a section whose names differ in letter case, by place: row 0 and the rows 4 to 8 are the top's points (`Row_5`, `ROW_5` and `row_5` three rows of one name in
 /// three cases, as are `Row_6` and `ROW_6`); rows 1 to 3 are the other sides'.
-const CASED_ROWS: [(&str, f64, f64); 9] = [
-    ("Row_1", 1.0, 1.0),
-    ("Row_2", 0.0, 0.5),
-    ("Row_3", 1.0, 0.0),
-    ("Row_4", 2.0, 0.5),
-    ("Row_5", 1.5, 1.0),
-    ("ROW_5", 1.25, 1.0),
-    ("row_5", 1.75, 1.0),
-    ("Row_6", 0.5, 1.0),
-    ("ROW_6", 0.25, 1.0),
-];
+static CASED_ROWS: std::sync::LazyLock<Vec<(&'static str, f64, f64)>> = std::sync::LazyLock::new(|| cased_rows("cased_rows", 9));
 
 /// The places of the top's points among [`CASED_ROWS`].
 const CASED_TOP: [usize; 6] = [0, 4, 5, 6, 7, 8];
 
 /// What names a row of [`CASED_ROWS`]: a number by its place, a name by the exact spelling first (`ROW_5` the row `ROW_5`, `row_5` the row `row_5`), and with no exact
 /// spelling the first row of any case (`rOw_5` the row `Row_5`, `row_6` the row `Row_6`).
-const BY_CASE: [Spelling; 15] = [
-    ("Connections.X1", Some(0), false),
-    ("Connections.Row_1.X", Some(0), true),
-    ("Connections.row_1.X", Some(0), true),
-    ("Connections.X5", Some(4), false),
-    ("Connections.Row_5.X", Some(4), true),
-    ("Connections.ROW_5.X", Some(5), true),
-    ("Connections.row_5.X", Some(6), true),
-    ("Connections.rOw_5.X", Some(4), true),
-    ("Connections.X6", Some(5), false),
-    ("Connections.X7", Some(6), false),
-    ("Connections.Row_6.X", Some(7), true),
-    ("Connections.ROW_6.X", Some(8), true),
-    ("Connections.row_6.X", Some(7), true),
-    ("Connections.X8", Some(7), false),
-    ("Connections.X99", None, false),
-];
+static BY_CASE: std::sync::LazyLock<Vec<Spelling>> = std::sync::LazyLock::new(|| spellings("by_case", 15));
+
 /// What a term of the property names: the spelling, the row it is (by place) and whether it is spelled by the row's name.
 type Spelling = (&'static str, Option<usize>, bool);
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+fn spellings(case: &str, count: usize) -> Vec<Spelling> {
+    rows(case, count)
+        .iter()
+        .map(|row| (leak(row.get("spelling")), row.option("row").map(|text| text.parse().unwrap()), row.bool("by_name")))
+        .collect()
+}
+
+fn cased_rows(case: &str, count: usize) -> Vec<(&'static str, f64, f64)> {
+    rows(case, count).iter().map(|row| (leak(row.get("name")), row.f64("x"), row.f64("y"))).collect()
+}
 
 /// The Rectangle doubled on its top, rows numbered (rows 0 to 3 its own, rows 4 and 5 the two added).
 fn numbered() -> (Session, u32) {
@@ -125,7 +105,7 @@ fn a_term_that_gives_no_generation_still_names_its_row_so_a_row_named_twice_is_a
         ("0*(4294967296*Connections.X5+1*Connections.X5+1*Connections.X6)", vec![5]),
         ("0*(1*Connections.X6+0*Connections.X6+1*Connections.X5)", vec![4]),
         ("0*(1*Connections.X5+0*Connections.X5)", vec![]),
-        // The review's own: row 0, the top's middle, named twice with a term of generation 0 beside the left side's row 1: every point is an original.
+        // Row 0, the top's middle, named twice with a term of generation 0 beside the left side's row 1: every point is an original.
         ("0*(1*Connections.X1+0*Connections.X1+1*Connections.X2)", vec![]),
         // A term that names no row does not count against one that does.
         ("0*(1*Connections.X5+0*Connections.X99+1*Connections.X6)", vec![4, 5]),
@@ -153,7 +133,7 @@ fn a_number_and_a_name_that_name_the_one_row_are_two_terms_for_it() {
     }
 }
 
-// ----: names that differ only in letter case are different rows (the exact spelling first, then any case) -------------------------
+// ---- Names that differ only in letter case are different rows (the exact spelling first, then any case) -------------------------
 
 /// The rows' names, in the section's order.
 fn names_of(s: &Session, id: u32) -> Vec<String> {
@@ -204,15 +184,7 @@ fn a_halving_keeps_an_original_row_that_differs_from_an_added_one_only_in_letter
 #[test]
 fn a_halving_keeps_an_original_whose_row_comes_before_the_added_row_of_the_same_name_in_another_case() {
     // `ROW_5` is the section's first row, an original on the top; `Row_5` and `Row_6` are the added points the marker names. A name read in any case finds `ROW_5` first.
-    let rows = [
-        ("ROW_5", 1.25, 1.0),
-        ("Row_1", 1.0, 1.0),
-        ("Row_2", 0.0, 0.5),
-        ("Row_3", 1.0, 0.0),
-        ("Row_4", 2.0, 0.5),
-        ("Row_5", 1.5, 1.0),
-        ("Row_6", 0.5, 1.0),
-    ];
+    let rows = cased_rows("original_before_added", 7);
     let (mut s, id) = cased(&rows);
     put_marker(&mut s, id, "0*(1*Connections.Row_5.X+1*Connections.Row_6.X)");
     act(&mut s, id, "halve", json!({"edge": 2}));
@@ -224,15 +196,7 @@ fn a_halving_keeps_an_original_whose_row_comes_before_the_added_row_of_the_same_
 fn a_halving_drops_the_term_of_the_row_it_takes_and_not_that_of_a_row_that_spells_the_name_in_another_case() {
     // `Row_5` is of the first doubling and `Row_6` of the second: the halving takes `Row_6`, the newest, and the older `Row_5` stays. `ROW_6`, the section's first row, is an
     // original on the top, which a name read in any case would find before `Row_6`.
-    let rows = [
-        ("ROW_6", 0.25, 1.0),
-        ("Row_1", 1.0, 1.0),
-        ("Row_2", 0.0, 0.5),
-        ("Row_3", 1.0, 0.0),
-        ("Row_4", 2.0, 0.5),
-        ("Row_5", 1.5, 1.0),
-        ("Row_6", 0.5, 1.0),
-    ];
+    let rows = cased_rows("original_after_doubling", 7);
     let (mut s, id) = cased(&rows);
     put_marker(&mut s, id, "0*(1*Connections.Row_5.X+2*Connections.Row_6.X)");
     act(&mut s, id, "halve", json!({"edge": 2}));
@@ -318,7 +282,6 @@ fn halved_down(mut s: Session, id: u32, text: &str) -> Result<Vec<String>, Strin
     }
     Ok(gone)
 }
-
 
 fn case_names() -> Vec<&'static str> {
     CASED_ROWS.iter().map(|r| r.0).collect()

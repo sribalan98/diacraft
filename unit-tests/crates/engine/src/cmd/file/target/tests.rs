@@ -1,3 +1,4 @@
+use super::Target;
 
 /// `Target::of` takes a draw.io file's two names in any case, and no other name is one (W-R1).
 #[test]
@@ -14,4 +15,3 @@ fn a_drawio_name_is_drawio_or_dio_in_any_case_and_nothing_else() {
     }
     assert_eq!(Target::of(Some(crate::file::DRAWIO_OTHER_TYPE)), Target::Drawio);
 }
-

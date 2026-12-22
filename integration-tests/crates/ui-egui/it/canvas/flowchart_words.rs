@@ -1,5 +1,5 @@
 //! In the window: the words on the Basic Flowchart's Start/End and Decision are painted apart from the shape's fill, as the engine's look of them says
-//! (`engine/tests/it/theme_text_on_fill.rs`). The window draws the page with the same renderer as an export, so this paints the window and reads its pixels.
+//! (`integration-tests/crates/engine/it/theme/theme_text_on_fill.rs`). The window draws the page with the same renderer as an export, so this paints the window and reads its pixels.
 //!
 //! Set `FLOWLABEL_SHOTS` to a folder to have the painted window written there as `flowchart-words.png`.
 
@@ -9,8 +9,8 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::Rect;
 use serde_json::json;
 
-use crate::editing::at;
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::at;
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, run_command};
 
 /// Where the shapes are dropped, in page inches: Start/End, Decision and Process, each with its word, about the middle of the page so that they stay

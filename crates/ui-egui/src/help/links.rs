@@ -10,7 +10,7 @@ use super::{OUTLINE, Outline};
 use crate::app::DiacraftApp;
 use crate::commands::{find_ui_command, known};
 use crate::ribbon::spec::{self, Ctl, Group, Slot, Tab};
-use crate::theme::Tokens;
+use crate::window::theme::Tokens;
 
 /// A control of the ribbon, where it is.
 pub(super) struct Found {
@@ -28,7 +28,7 @@ impl DiacraftApp {
         let Some(found) = control(id) else { return };
         let label = found.ctl.label;
         if !spec::visible_tabs(self.tab_context()).iter().any(|t| t.id == found.tab.id) {
-            // Where the control is, and why its tab is not showing (owner ruling).
+            // Where the control is, and why its tab is not showing.
             self.set_notice(&format!("{label} is on the {} tab, {}.", found.tab.label, why_hidden(found.tab.id)));
             return;
         }
@@ -59,6 +59,8 @@ impl DiacraftApp {
         let painter = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("help_outline")));
         painter.rect_stroke(rect.expand(2.0), CornerRadius::same(4), Stroke::new(2.0, t.accent), StrokeKind::Outside);
         self.note("help.outline", rect.expand(2.0), true);
+    }
+}
 
 /// The system as the help's keys name it.
 fn platform(os: OperatingSystem) -> Platform {
@@ -68,6 +70,7 @@ fn platform(os: OperatingSystem) -> Platform {
         _ => Platform::Linux,
     }
 }
+
 /// The controls of a group with the control of its row each is in, the rows of menus too, and the launcher.
 pub(super) fn controls_of(group: &'static Group) -> Vec<(&'static Ctl, &'static Ctl)> {
     fn inside(top: &'static Ctl, ctl: &'static Ctl, out: &mut Vec<(&'static Ctl, &'static Ctl)>) {
@@ -105,7 +108,7 @@ pub(super) fn control(id: &str) -> Option<Found> {
 /// A key written as the window writes keys everywhere else (`Ctrl+Shift+Z`; on a Mac the signs where the faces have them, else `Shift+Cmd+Z`), from the
 /// registry's way of writing it.
 pub(super) fn key_text(ctx: &Context, key: &str) -> String {
-    match crate::shortcuts::parse(key) {
+    match crate::commands::shortcuts::parse(key) {
         Some(shortcut) => ctx.format_shortcut(&shortcut),
         None => Chord::parse(key).map_or_else(|| key.to_owned(), |chord| chord.display(platform(ctx.os()))),
     }
@@ -120,7 +123,7 @@ fn with_key(ctx: &Context, label: &str, key: Option<&str>) -> String {
 
 /// What a link to the control `ctl` says: its label, and its key in brackets.
 pub(super) fn control_text(ctx: &Context, web: bool, ctl: &Ctl) -> String {
-    let key = ctl.command.and_then(|command| crate::shortcuts::key_for(ctx.os(), web, command, ctl.args));
+    let key = ctl.command.and_then(|command| crate::commands::shortcuts::key_for(ctx.os(), web, command, ctl.args));
     with_key(ctx, ctl.label, key)
 }
 
@@ -138,7 +141,7 @@ pub(super) fn command_text(ctx: &Context, web: bool, id: &str) -> Option<String>
         return None;
     }
     let label = command_label(id)?;
-    Some(with_key(ctx, label, crate::shortcuts::key_for(ctx.os(), web, id, "")))
+    Some(with_key(ctx, label, crate::commands::shortcuts::key_for(ctx.os(), web, id, "")))
 }
 
 /// Why the tab `id` is not on the tab row.
@@ -150,8 +153,5 @@ fn why_hidden(id: &str) -> &'static str {
         "TabFormat" => "which shows while a container is selected",
         "TabShapeSheetDesign" => "which shows while a ShapeSheet window has the focus",
         _ => "which is not showing now",
-    }
-}
-
     }
 }

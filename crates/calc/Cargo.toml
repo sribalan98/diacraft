@@ -6,11 +6,12 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft recalculation: an evaluator of ShapeSheet formulas over the document model, and an oracle that scores it against saved values"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
 
-# Kani (`cargo kani`, `docs/development.md` Proofs). Kani's default `--nan-check` fails a harness at any operation that produces a NaN (`inf - inf`,
+# Kani (`cargo kani`, `docs/proofs.md`). Kani's default `--nan-check` fails a harness at any operation that produces a NaN (`inf - inf`,
 # `0 * inf`), even where the code turns it into `#NUM!` the next line, and the proofs of `ops.rs` are about that: what comes out when an operand
 # is infinite. `--no-overflow-checks` is the only flag that switches it off, and what it drops is that NaN check: Kani still checks integer add and shift
 # overflow and division by zero (measured on 0.68.0), so the harnesses assert what they mean to hold. These flags apply to a run pointed at this
@@ -48,6 +49,11 @@ diacraft-text = { workspace = true, features = ["test-support"] }
 # The testkit depends on the engine, which will depend on this crate: Cargo allows that cycle for a dev-dependency (the doc crate's
 # own tests do the same).
 diacraft-testkit = { workspace = true }
+diacraft-testkit-base = { workspace = true }
 
 # The properties that hold the walks and the dependency index to the answers of the ones they replaced.
 proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/calc/it/main.rs"

@@ -17,7 +17,7 @@ The tiles come in five groups:
 
 | Group | Tiles |
 |---|---|
-| Flowchart | Top to bottom, bottom to top, left to right and right to left: the shapes in steps along the flow, with as few crossings as DiaCraft can find |
+| Flowchart | Top to bottom, bottom to top, left to right and right to left. The shapes stand in steps along the flow, with few crossings |
 | Hierarchy | The same four directions: each shape above or beside the shapes it leads to |
 | Compact Tree | Down and right, up and right, right and down, left and down: an outline, each level set off from the one before |
 | Radial | One shape at the middle and the others on rings round it |
@@ -38,16 +38,25 @@ The layout is one step, called Lay Out Shapes: [Ctrl+Z](key:Cmd+Z) puts every sh
 
 ## More choices {#options}
 
-[More Layout Options...](ctl:LayoutMoreOptions), at the foot of the gallery, opens the **Configure Layout** dialog. There you choose the style, the direction, the alignment of a parent over the shapes under it, the spacing between shapes, the style and look of the connectors, whether the page grows to fit the drawing, and whether the settings go to the selection or the page. A preview shows the result before you choose **OK** or **Apply**.
+[More Layout Options...](ctl:LayoutMoreOptions), at the foot of the gallery, opens the **Configure Layout** dialog. There you choose:
+
+- the style and the direction;
+- the alignment of a parent over the shapes under it;
+- the spacing between shapes;
+- the style and look of the connectors;
+- whether the page grows to fit the drawing;
+- whether the settings go to the selection or the page.
+
+A preview shows the result before you choose **OK** or **Apply**.
 
 The page keeps the style you chose, so a later layout starts from it.
 
-The arrow at the lower right of the Layout group, [Layout & Routing](ctl:PageSetupLayoutAndRoutingDialog), opens Page Setup on its **Layout and Routing** tab, which sets how the page's connectors are routed and where they jump.
+The arrow at the lower right of the Layout group, [Layout & Routing](ctl:PageSetupLayoutAndRoutingDialog), opens Page Setup on its **Layout and Routing** tab. The tab sets how the page's connectors are routed and where they jump.
 
 ## The connectors {#connectors}
 
 [Connectors](ctl:ConnectorsGallery) beside Re-Layout Page sets the style of the connectors selected, or of new connectors on the page, and turns line jumps on and off. See [Connector styles and line jumps](topic:connectors-and-line-jumps).
 
-## What is not available yet {#not-yet}
+## Limits {#not-yet}
 
 A tile does not show its layout on the page while the pointer rests on it.

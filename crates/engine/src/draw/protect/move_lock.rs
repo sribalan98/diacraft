@@ -1,3 +1,23 @@
+//! The move locks: where a move a person asks for meets `LockMoveX` and `LockMoveY` (`docs/commands/shapes.md` "The move locks").
+//!
+//! This is the one place the rule is: every move a person asks for (`shape.move`, `shape.place`, `shape.align`) goes through [`MoveLock::hold`] for
+//! each shape it names. An axis is one of the frame the shape's pin is in, and a cell an axis holds is not written. Nothing else that changes a place
+//! reads a lock: glue, guides, the layouts, a drop, a paste, a resize, a turn, a write in the ShapeSheet. Auto Align reads them for itself
+//! (`relayout/align.rs`). A locked member goes with its group, and a shape that follows one named goes the distance that shape went. The
+//! answer lists the shapes held, with words ([`held_words`]); a move the locks held to nothing is no undo step.
+
+mod drag_holds;
+mod held;
+
+pub use drag_holds::{DragHolds, MAX_LISTED};
+pub use held::Held;
+
+use diacraft_doc::{Document, ShapeRef, SheetRef};
+
+use crate::draw::Problem;
+use crate::draw::read::Reader;
+use crate::draw::route::P;
+use crate::draw::scan;
 
 /// The most characters of a shape's name the words hold.
 const NAME_CHARS: usize = 64;
@@ -13,6 +33,7 @@ pub struct MoveLock {
 
 impl MoveLock {
     /// No lock.
+    pub(crate) const NONE: MoveLock = MoveLock { x: false, y: false };
 
     /// The locks of the shape `sheet` as they work out now (its own cells, its master's, its styles').
     pub(crate) fn of(reader: &Reader<'_>, sheet: &SheetRef) -> MoveLock {
@@ -21,6 +42,7 @@ impl MoveLock {
     }
 
     /// Whether either axis is held.
+    pub(crate) fn any(self) -> bool {
         self.x || self.y
     }
 
@@ -87,6 +109,9 @@ pub fn drag_holds(doc: &Document, page: u32, ids: &[u32]) -> Result<DragHolds, P
     let mut out = DragHolds::default();
     if ids.is_empty() {
         return Ok(out);
+    }
+    let named = scan::Named::of(doc, page, ids.iter().copied())?;
+    let reader = Reader::new(doc);
     let (mut found, mut all) = (false, (true, true));
     for id in ids {
         let Some(at) = named.get(*id) else { continue };
@@ -129,3 +154,5 @@ pub fn held_words(held: &[Held]) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/protect/move_lock/tests.rs"]
+mod tests;

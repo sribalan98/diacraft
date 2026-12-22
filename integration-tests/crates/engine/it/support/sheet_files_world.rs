@@ -255,6 +255,7 @@ pub const EXTENSIONS: [&str; 6] = ["vsdx", "vsdm", "vssx", "vssm", "vstx", "vstm
 
 /// An element of a part as [`records`] gives it: its path and its own attributes and text.
 pub type Record = (String, String);
+
 /// The part a macro-enabled type holds: the project, as bytes, and the relationship from the document part that names it.
 fn macro_project() -> Pkg {
     const PROJECT: &str = "/visio/vbaProject.bin"; // brand-ok: a part name the format defines
@@ -420,7 +421,6 @@ pub fn records(part: &[u8]) -> Vec<Record> {
 fn allowed(path: &str, allowed: &[&str]) -> bool {
     allowed.iter().any(|a| if a.ends_with('/') { path.starts_with(a) } else { path == *a || path.starts_with(&format!("{a}/")) })
 }
-
 
 /// What differs between two versions of a part, as records: those only the first has, and those only the second has, in the order of their parts.
 pub fn differing_records(before: &[u8], after: &[u8]) -> (Vec<Record>, Vec<Record>) {

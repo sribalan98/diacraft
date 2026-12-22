@@ -7,7 +7,7 @@ use diacraft_calc::{Budget, Changes, CommitReport, EvalOptions, commit_changed};
 use diacraft_doc::{CellAddr, Document, Lookup, Owner, RowKey, SectionKey, SheetRef};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 
-use crate::path_functions::{ln, mv, section};
+use crate::functions::path_functions::{ln, mv, section};
 
 fn user(name: &str) -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(name), "Value")

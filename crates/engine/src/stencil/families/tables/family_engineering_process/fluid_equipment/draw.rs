@@ -3,6 +3,7 @@
 //! one-dimensional part's places are shares of its line's frame.
 
 /// The figure of master `id` in the family's drawing words; "" for a master of another stencil.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(in crate::stencil) fn figure(id: &str) -> &'static str {
     match id {
         // Pump: the triangle points out; motor: in; pump-motor: both (Machine 1, 2, 3; 0 is a pump).

@@ -1,3 +1,9 @@
+use super::*;
+
+/// The most a number is (`format.shape`'s own limit).
+const MAX_NUMBER: u8 = 45;
+
+/// How many units of a mark's size the farthest of its points lies behind the tip: what a picture of it must leave room for.
 fn reach(art: &Art) -> f32 {
     let far = |points: &[At]| points.iter().map(|p| p.0).fold(f32::MIN, f32::max);
     art.pieces

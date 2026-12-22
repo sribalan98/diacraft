@@ -1,3 +1,7 @@
+//! A colour picked from a theme: the colour and a tint of it, in percent (0 is the colour itself, above 0 lighter, below 0 darker).
+
+use super::{MAX_TINT, PICK_PREFIX, ThemeSlot};
+
 /// A colour picked from a theme: the colour and a tint of it, in percent (0 is the colour itself, above 0 lighter, below 0 darker).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ThemePick {
@@ -46,10 +50,10 @@ impl ThemePick {
 }
 
 /// The shade a tint is: `Lighter 40%`, `Darker 25%`, and none for the colour itself.
+fn shade_label(tint: i8) -> Option<String> {
     match tint {
         0 => None,
         t if t > 0 => Some(format!("Lighter {t}%")),
         t => Some(format!("Darker {}%", -i16::from(t))),
     }
 }
-

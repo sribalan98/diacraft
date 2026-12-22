@@ -1,63 +1,27 @@
-//! Master matching, and bringing a master from one document into another (of the second M3 slice).
+//! Master matching, and bringing a master from one document into another, for a drop from an opened stencil and a paste between drawings: the one
+//! place that decides whether two masters are the same ([`find_same_master`]) and copies one in with what it depends on ([`bring_master`]).
 //!
-//! **One place.** A master of an opened stencil dropped on a page, and a later paste from one drawing into another, both need to know
-//! whether the target already holds the master, and if not to copy it in with what it depends on. That is [`bring_master`], and
-//! [`find_same_master`] is the matching it starts with. Nothing else decides whether two masters are the same.
-//!
-//! # Matching (ours)
-//!
-//! `BaseID` names a master across drawings and `UniqueID` names it in one; a copy keeps both, and keeps its `UniqueID` unless the target holds
-//! it already. A master `M` of the source is **the same** as a master `D` of the target when
-//!
-//! 1. `M`'s `UniqueID` is on no other master of its document and `D` has it, and their `BaseID`s are equal where both have one (the copy this
-//!    code made earlier, or the same master from the same file); or else
-//! 2. `M`'s `BaseID` is on no other master of its document and `D` has it (the same master by another drawing's `UniqueID`). Of several such
-//!    `D` the one with `M`'s `NameU` is taken, else the first.
-//!
-//! An id that two masters of the source hold says nothing about either (and copies inside a stencil keep their `BaseID`), so a master
-//! whose ids are both shared is matched by what it holds instead: a master of the target that has its `UniqueID` or `BaseID` and is, once
-//! copied, exactly what would be added, is the one. The target's master is used as it is: whether the target's differs from the stencil's
-//! is not looked at, since `BaseID` is the identity.
-//!
-//! # What is copied with a master
-//!
-//! A master's shapes refer to things outside it. For each, what is done (ours; the specs say only that a move "must
-//! carry its styles and any theme, and map IDs"):
-//!
-//! * **Styles** (`LineStyle`, `FillStyle`, `TextStyle` of every shape and of the master's page sheet, and the links of the styles
-//!   they reach): each style the master reaches is looked for in the target by name and definition (its sheet, with its own links mapped);
-//!   if the target has it that is used, and if not it is added under a free `ID` (one above the highest). Only the copy's links are
-//!   rewritten. The root style (`ID` 0) is the target's root whatever either holds. A link to a style the source lacks is dropped, and a
-//!   cycle of styles is cut where it closes. Styles are never merged by name alone: V11 adds the style when the target's differs.
-//! * **The colour table**: a colour cell (`FillForegnd`, `LineColor`, `Color` and the others of `COLOUR_CELLS`) that holds a plain whole number
-//!   above 23 names a table entry. The entry is found in the target by its colour; if it is not there it is added under the same number when
-//!   that is free, else under the lowest free number up to 253, and the cells of the copy are rewritten to it.
-//! * **Face names**: a `Font`, `AsianFont` or `ComplexScriptFont` cell of a `Character` row names a face by its `NameU`; a face the target
-//!   lacks is added to its table with the attributes it had.
-//! * **A copy keeps no text of the stencil's ids**: the model keeps an `ID="05"`, a `LineStyle="03"`, a `Master` that is not the plain text of its number in
-//!   `raw`, which wins on a write; the copy's master and styles have the `ID` the drawing gave them, a sheet whose link was rewritten keeps no text of the
-//!   old one, and a master's shape names no master.
-//! * **Themes** are not copied (until the writer can add a theme part): the writer cannot add a theme part, and a master has none of its own (a custom scheme rides in `User`
-//!   rows of its shape, which are copied). Its themed cells read the target's theme.
-//! * **Pictures, objects, embedded packages and any other reference to a part of the stencil's file** (a shape's `ForeignData` with a relationship,
-//!   and anything the model keeps as the file had it that names a relationship, in the master, its page sheet, its shapes, its text and the styles it
-//!   reaches): the master is **refused**, since a copy would name a relationship the saved drawing cannot write. A relationship
-//!   attribute is found by its namespace's URI and not by its prefix (`refs.rs`).
-//! * **Other masters named by `USE()`** are not followed; the answer says the master has such formulas.
-//! * **Data connections and recordsets** of the stencil are not copied; the shape's own data rows are cells and are.
-//! * **The master's part and relationship** are the target's to make: the copy has no `r:id`. What the master's own slot keeps beside its fields (the nodes of its part's `Shapes`
-//!   and `Connects`, the prefixes the part's root declared, its ODF data) is copied, and walked and charged as the kept parts of its shapes are (`Survey::master_slot`).
-//!
-//! # Cost
-//!
-//! The copy walks the master once to see what it uses and, if a style or colour changes, once more to rewrite; a shape that nothing changes
-//! is shared with the source (an `Arc`), not copied. Every node, cell and style visited is charged to a meter of [`MAX_BRING_NODES`], not
-//! counted by calls, and a master past it is refused before anything is changed. No walk is recursive without the depth bound of the model
-//! ([`MAX_SHAPE_DEPTH`]), and the style walk is iterative (a chain of tens of thousands of styles costs a vector, not a stack).
+//! The rules are `docs/commands/stencils.md`; the specs say only that a move "must
+//! carry its styles and any theme, and map IDs". A style is added when the target's differs, a face goes by `NameU`, themes
+//! are not copied, `USE()` is not followed, a master's shape names no master, and a reference to a part of the stencil's file
+//! refuses the master (`refs.rs`). The target makes the copy's part and relationship (it has no `r:id`); what its slot keeps is copied and charged as
+//! its shapes' kept parts are (`Survey::master_slot`). **Cost:** an unchanged shape is shared (an `Arc`), every node, cell and style is charged to
+//! [`MAX_BRING_NODES`] and a master past it is refused before anything changes, a recursive walk stops at [`MAX_SHAPE_DEPTH`], and the style walk is
+//! iterative.
+
+mod cells;
+mod fingerprint;
+mod identity;
+mod maps;
+mod meter;
+mod print;
+mod refusal;
+
+pub use identity::Identity;
+pub use refusal::Refusal;
 
 use std::collections::hash_map::RandomState;
 use std::collections::{BTreeSet, HashMap, HashSet};
-use std::fmt;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::sync::Arc;
 
@@ -66,27 +30,22 @@ use diacraft_doc::{
     RawAttrs, RawNode, Row, Section, Shape, ShapeList, Sheet, Style, Text, TextPart, Value,
 };
 
-use super::{refs, unique};
+use crate::stencil::{refs, unique};
+use cells::{calls_use, plain_index};
+use fingerprint::Fingerprint;
+use maps::Maps;
+use meter::Meter;
+use print::Print;
 
 /// The most shapes, cells, rows and styles one copy visits, all together. Real masters hold a few hundred; the largest the reader will take
 /// holds millions, and this stops a copy of one from holding the engine.
-pub const MAX_BRING_NODES: usize = 3_000_000;
+const MAX_BRING_NODES: usize = 3_000_000;
 
 /// The most shapes, cells, rows and styles the paste of a copy from another drawing visits, all together: the most shapes a copy holds, with their cells.
 pub(crate) const MAX_PASTE_NODES: usize = 40_000_000;
 
 /// The most face names a drawing's table holds after a copy.
-pub const MAX_FACES: usize = 4_096;
-
-// What the tests count of the work a copy does, for this thread: sheets compared with a style of the drawing, sheets fingerprinted, colour-table
-// entries examined, and steps put on the stack of the walk of kept text. A test states the work as a count, which does not move with the load of the machine.
-#[cfg(test)]
-thread_local! {
-    static SHEET_COMPARES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static SHEETS_FINGERPRINTED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static COLOUR_ENTRIES_EXAMINED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    static STEPS_PUSHED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
+pub(crate) const MAX_FACES: usize = 4_096;
 
 /// The links a sheet's attributes may keep as text (`LineStyle="03"`), and that a rewritten link must not leave behind: raw wins on a write.
 const LINK_ATTRS: [&str; 3] = ["LineStyle", "FillStyle", "TextStyle"];
@@ -109,22 +68,18 @@ const COLOUR_CELLS: [&str; 11] = [
 /// The cells of a `Character` row that name a face.
 const FACE_CELLS: [&str; 3] = ["Font", "AsianFont", "ComplexScriptFont"];
 
-/// A GUID as it is compared: trimmed, in capitals.
-pub fn guid_key(text: &str) -> String {
 /// What a copy did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Brought {
     /// The master's `ID` in the target.
-    pub id: u32,
+    pub(crate) id: u32,
     /// Whether it was copied in (and not found).
-    pub added: bool,
-    pub styles_added: usize,
-    pub colours_added: usize,
-    pub faces_added: usize,
+    pub(crate) added: bool,
+    pub(crate) styles_added: usize,
+    pub(crate) colours_added: usize,
+    pub(crate) faces_added: usize,
     /// Things a person should know about the copy, in words.
-    pub notes: Vec<String>,
-}
-/// The `ID` of the master of `doc` that is the same as `source` (see the module documentation), if there is one.
+    pub(crate) notes: Vec<String>,
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------- the plan
@@ -139,14 +94,6 @@ struct Plan {
     notes: Vec<String>,
 }
 
-/// Counts what a copy visits against what it may.
-struct Meter {
-    used: usize,
-    budget: usize,
-}
-
-impl Meter {
-    fn charge(&mut self, n: usize) -> Result<(), Refusal> {
 /// What the master's shapes and the styles they reach use.
 struct Survey {
     meter: Meter,
@@ -163,9 +110,9 @@ struct Survey {
 
 /// What shapes and masters of `from` use outside themselves: the styles they reach (dependencies first), and the colour numbers and faces their cells and those styles name.
 pub(crate) struct Used {
-    pub styles: Vec<Arc<Style>>,
-    pub colours: BTreeSet<u32>,
-    pub faces: BTreeSet<String>,
+    pub(crate) styles: Vec<Arc<Style>>,
+    pub(crate) colours: BTreeSet<u32>,
+    pub(crate) faces: BTreeSet<String>,
 }
 
 /// The styles of a document by `ID`, the first of two with one `ID` being the one found.
@@ -174,9 +121,6 @@ type StylesById<'a> = HashMap<u32, &'a Arc<Style>>;
 /// Where a style of the source goes in the target: its `ID` there, or `None` for no link.
 type StyleMap = HashMap<u32, Option<u32>>;
 
-/// A colour cell's whole number above 23 when it holds only that: no formula, no theme.
-fn plain_index(cell: &Cell) -> Option<u32> {
-fn calls_use(source: &str) -> bool {
 /// A style's names: what two styles must share to be the same one.
 type StyleName<'a> = (Option<&'a str>, Option<&'a str>);
 
@@ -236,7 +180,7 @@ impl Survey {
 
     /// Walks kept nodes in `scope`, which holds the declarations of the elements they are kept in. **Iterative, with one scope for the whole walk**:
     /// an element's declarations are pushed when it is entered and taken back when it is left, so an element of K declarations and N children costs
-    /// K and N and not K times N (S7), and the declarations are charged to the meter and capped. **A node is charged when it is put on the walk's
+    /// K and N and not K times N, and the declarations are charged to the meter and capped. **A node is charged when it is put on the walk's
     /// stack**, so a wide element is refused by the meter before its children are stacked and not after. The scope is as it was when the walk ends.
     fn walk<'a>(&mut self, scope: &mut refs::Scope<'a>, nodes: impl Iterator<Item = &'a RawNode>) -> Result<(), Refusal> {
         /// What the walk still has to do: enter a node, or leave the element whose bindings are cut back to a mark.
@@ -247,8 +191,7 @@ impl Survey {
         let mut work: Vec<Step<'a>> = Vec::new();
         for node in nodes {
             self.meter.charge(1)?;
-            #[cfg(test)]
-            STEPS_PUSHED.with(|c| c.set(c.get().saturating_add(1)));
+            crate::tally::stencil::steps_pushed(1);
             work.push(Step::Enter(node));
         }
         while let Some(step) = work.pop() {
@@ -270,8 +213,7 @@ impl Survey {
                 if !element.children.is_empty() {
                     self.meter.charge(element.children.len())?;
                     work.push(Step::Leave(mark));
-                    #[cfg(test)]
-                    STEPS_PUSHED.with(|c| c.set(c.get().saturating_add(element.children.len())));
+                    crate::tally::stencil::steps_pushed(element.children.len());
                     work.extend(element.children.iter().map(Step::Enter));
                 } else {
                     scope.cut_back(mark);
@@ -298,8 +240,8 @@ impl Survey {
     }
 
     /// **What the copy keeps of the master's own slot** (`Master::leave_package` has taken out what names a place in the stencil's package): the nodes its `Shapes` and its `Connects` hold beside
-    /// the shapes and the rows, the prefixes the root of its part declared, whether its row had a `PageSheet`, its ODF data and unknown `.diacraft` content (the security
-    /// review). Each entry is charged and its attributes and nodes walked as every other kept part is, before the copy keeps them: the meter bounds them, and a relationship among them is
+    /// the shapes and the rows, the prefixes the root of its part declared, whether its row had a `PageSheet`, its ODF data and unknown `.diacraft` content.
+    /// Each entry is charged and its attributes and nodes walked as every other kept part is, before the copy keeps them: the meter bounds them, and a relationship among them is
     /// counted in `pictures` (the caller takes them out, `refs::leave_package_for_another`, and says so). The prefixes of the root are in scope for every entry, as they are in the part.
     fn master_slot(&mut self, master: &Master) -> Result<(), Refusal> {
         let Some(slot) = master.ext.get() else { return Ok(()) };
@@ -463,6 +405,8 @@ impl Survey {
     }
 }
 
+/// A GUID as it is compared: trimmed, in capitals.
+pub(crate) fn guid_key(text: &str) -> String {
     text.trim().to_ascii_uppercase()
 }
 
@@ -470,6 +414,7 @@ fn same_guid(a: &str, b: &str) -> bool {
     a.trim().eq_ignore_ascii_case(b.trim())
 }
 
+/// The `ID` of the master of `doc` that is the same as `source` by its ids (`docs/commands/stencils.md`), if there is one.
 pub fn find_same_master(doc: &Document, source: &Master, identity: Identity) -> Option<u32> {
     let (unique, base) = (source.unique_id.as_deref(), source.raw.get("BaseID"));
     if identity.unique_is_unique
@@ -499,10 +444,11 @@ pub fn find_same_master(doc: &Document, source: &Master, identity: Identity) -> 
     None
 }
 
-/// Brings master `position` of `from` into `doc`: the master of `doc` that is the same, or a copy added with what it depends on (see the
-/// module documentation). `doc` may be changed when this fails after it has begun to add; it fails before then for every reason but a
-/// limit met while adding, which is checked first, so a caller that edits a copy (as `Session::edit` does) loses nothing.
-pub fn bring_master(doc: &mut Document, from: &Document, position: usize, identity: Identity) -> Result<Brought, Refusal> {
+/// Brings master `position` of `from` into `doc`: the master of `doc` that is the same, or a copy added with what it depends on (
+/// `docs/commands/stencils.md`: styles, colour table entries and faces). `doc` may be changed when this fails after it has begun to add; it fails
+/// before then for every reason but a limit met while adding, which is checked first, so a caller that edits a copy (as `Session::edit` does) loses
+/// nothing.
+pub(crate) fn bring_master(doc: &mut Document, from: &Document, position: usize, identity: Identity) -> Result<Brought, Refusal> {
     bring_with(doc, from, position, identity, MAX_BRING_NODES)
 }
 
@@ -559,6 +505,8 @@ fn same_content(a: &Master, b: &Master) -> bool {
         && a.connects == b.connects
         && a.raw == b.raw
         && a.passthrough == b.passthrough
+}
+
 /// The styles the survey's links reach in `from`, dependencies before the styles that are based on them, and the styles by `ID` (the first of
 /// two with one `ID` is the one found, as everywhere). Iterative. A link to a style that is not there ends where it is; a cycle is cut where it
 /// closes. The sheets of the styles are surveyed on the way (their colours and faces).
@@ -614,14 +562,6 @@ fn style_closure<'a>(from: &'a Document, roots: &BTreeSet<u32>, sv: &mut Survey)
     Ok((by_id, order))
 }
 
-/// What a copy maps: the style of the source to the style of the target (`None`: no link), and the colour numbers that change.
-struct Maps {
-    styles: StyleMap,
-    colours: HashMap<u32, u32>,
-    /// Whether any colour number changes.
-    recolours: bool,
-    fn links(&self, links: Links) -> Links {
-    fn is_identity(&self, roots: &BTreeSet<u32>) -> bool {
 /// A colour as the tables compare it: trimmed, in capitals.
 fn rgb_key(rgb: &str) -> String {
     rgb.trim().to_ascii_uppercase()
@@ -633,8 +573,7 @@ fn rgb_key(rgb: &str) -> String {
 fn plan_colours(doc: &Document, from: &Document, used: &BTreeSet<u32>, meter: &mut Meter) -> Result<(HashMap<u32, u32>, Vec<ColorEntry>), Refusal> {
     let examined = from.colors.len().saturating_add(doc.colors.len());
     meter.charge(examined.saturating_add(used.len()))?;
-    #[cfg(test)]
-    COLOUR_ENTRIES_EXAMINED.with(|c| c.set(c.get().saturating_add(examined)));
+    crate::tally::stencil::colour_table_examined(examined);
     let mut source: HashMap<u32, &ColorEntry> = HashMap::with_capacity(from.colors.len());
     for entry in from.colors.iter() {
         source.entry(entry.ix).or_insert(entry);
@@ -690,32 +629,13 @@ fn plan_faces(doc: &Document, from: &Document, names: &BTreeSet<String>) -> Resu
     Ok(added)
 }
 
-/// What a fingerprint of a sheet is made of, how many nodes it visited and how many bytes of text it hashed.
-struct Fingerprint<H: Hasher> {
-    h: H,
-    nodes: usize,
-    bytes: usize,
-}
-struct Print {
-    hash: u64,
-    nodes: usize,
-    bytes: usize,
-    fn cost(&self) -> usize {
-        self.nodes.saturating_add(self.bytes / 32)
-    }
-    fn text(&mut self, text: &str) {
-    fn maybe(&mut self, text: Option<&str>) {
-    fn attrs(&mut self, raw: &RawAttrs) {
-    fn kept(&mut self, kept: &Passthrough) {
-    fn cell(&mut self, name: &str, cell: &Cell) {
 /// A hash of **everything `Sheet == Sheet` compares**, and how many nodes it visited and bytes of text it hashed: the links, the sheet's kept attributes and elements, its cells
 /// (each by formula, value, unit, error, kept attributes and kept content), its sections and rows with their keys, flags, names, kept attributes and
 /// elements, and their cells. Two sheets that are equal hash alike, and two that differ in anything the comparison looks at land together only by
 /// chance, so a bucket holds the one or two sheets that are the same and not every sheet of a name (a hash that left out the kept attributes put 45,000
 /// styles that differed only there in one bucket, 9e8 comparisons).
 fn fingerprint(random: &RandomState, sheet: &Sheet) -> Print {
-    #[cfg(test)]
-    SHEETS_FINGERPRINTED.with(|c| c.set(c.get().saturating_add(1)));
+    crate::tally::stencil::sheet_fingerprinted();
     let mut f = Fingerprint { h: random.build_hasher(), nodes: 1, bytes: 0 };
     (sheet.links.line, sheet.links.fill, sheet.links.text).hash(&mut f.h);
     f.attrs(&sheet.raw);
@@ -805,8 +725,7 @@ fn plan_styles(
         let mut found = None;
         for candidate in hashed.get(&name).and_then(|group| group.get(&print.hash)).into_iter().flatten() {
             meter.charge(print.cost())?;
-            #[cfg(test)]
-            SHEET_COMPARES.with(|c| c.set(c.get().saturating_add(1)));
+            crate::tally::stencil::sheet_compared();
             if *candidate.sheet == *sheet {
                 found = Some(candidate.id);
                 break;
@@ -976,7 +895,7 @@ fn plan(doc: &Document, from: &Document, source: &Master, budget: usize, carried
     // attributes of its part's root but the prefixes it declared. The drawing's package names its own parts, and two masters from two stencils would otherwise name one. What is
     // the master's own stays: the nodes its `Shapes` and `Connects` hold beside the shapes, and whether its row had a `PageSheet`. **What stays is charged and walked before it is kept**
     // (`Survey::master_slot`): it is the master's content as its shapes are. **A reference among it to a part of the stencil's package is taken out, and the answer says so**
-    // (`refs::leave_package_for_another`, the second security review): the master's part in the drawing has no row for it, and the rest of what the master keeps is worth keeping.
+    // (`refs::leave_package_for_another`): the master's part in the drawing has no row for it, and the rest of what the master keeps is worth keeping.
     let mut master = source.clone();
     master.leave_package();
     let pictures = sv.pictures;
@@ -1091,7 +1010,7 @@ pub(crate) fn left_out_words(n: usize, whose: &str) -> String {
 /// The `UniqueID` of the copy: the source's if the target holds none like it, else one of ours that it does not. **"Like it" is the first three groups**: the VSDX
 /// application keeps no more of a `UniqueID`, so a master whose `UniqueID` starts as the copy's is the same master there, and the copy gets one of its own then (a hash of the source's, of a
 /// version 4 form, whose first three groups no master of the target has). A text that is no GUID of five groups is held whole.
-pub(super) fn unique_id_for(doc: &Document, source: Option<&str>) -> Option<Arc<str>> {
+pub(in crate::stencil) fn unique_id_for(doc: &Document, source: Option<&str>) -> Option<Arc<str>> {
     let source = source?;
     let taken: HashSet<String> = doc.masters.iter().filter_map(|m| m.unique_id.as_deref()).map(unique::prefix_key).collect();
     if !taken.contains(&unique::prefix_key(source)) {
@@ -1135,4 +1054,5 @@ fn apply(doc: &mut Document, plan: Plan) -> Result<Brought, Refusal> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/store/bring/tests.rs"]
 mod tests;

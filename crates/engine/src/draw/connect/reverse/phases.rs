@@ -1,7 +1,20 @@
+//! The phases of `reverse_ends`: the swap, its settlement, the carried frame and the written paths.
 
 use std::collections::HashSet;
 
 use diacraft_calc::Changes;
+use diacraft_doc::{CellAddr, CellEdit, CellWrite, Document, SectionKey, SheetRef, WriteOrigin, WriteOutcome};
+
+use super::{Path, Plan, Reversal, Written, follow_connectors_glued_to_them, label_writes, reversed_path, swap_connects, transfer};
+use crate::draw::Problem;
+use crate::draw::connectors::write_section;
+use crate::draw::hand;
+use crate::draw::label;
+use crate::draw::read::Reader;
+use crate::draw::settle::{recalculate_sections, settle_kept};
+
+/// Swaps the ends of the shapes in `plans`, with their formulas and values, in one batch of cell writes, and their `Connect` rows.
+pub(super) fn swap_end_cells(doc: &mut Document, page: u32, plans: &[Plan], reversed: &HashSet<u32>) -> Result<Vec<(SheetRef, CellAddr)>, Problem> {
     let writes: Vec<(SheetRef, CellWrite)> = plans
         .iter()
         .flat_map(|plan| {
@@ -17,6 +30,17 @@ use diacraft_calc::Changes;
             return Err(Problem::failed("a cell of an end is protected by GUARD and cannot be swapped"));
         }
     }
+    swap_connects(doc, page, reversed)?;
+    Ok(changed)
+}
+
+/// Works out again what reads the ends, and nothing else: no end is placed by the engine's rule and no route is made again.
+pub(super) fn settle_end_readers(doc: &mut Document, page: u32, changed: Vec<(SheetRef, CellAddr)>) -> Result<(), Problem> {
+    settle_kept(doc, page, &Changes { cells: changed, ..Changes::default() })
+}
+
+/// Carries the path and the label of each shape to the frame the recalculation made it.
+pub(super) fn carry_to_frame(doc: &Document, plans: &[Plan]) -> Vec<Written> {
     let reader = Reader::new(doc);
     plans
         .iter()
@@ -40,6 +64,18 @@ use diacraft_calc::Changes;
             Written { path: plan.at.path.clone(), sections, label, kept }
         })
         .collect()
+}
+
+/// Writes the sections of the paths, works out what reads them, writes the labels and places the connectors glued to the shapes.
+pub(super) fn write_reversed_paths(
+    doc: &mut Document,
+    before: &Document,
+    page: u32,
+    reversed: &HashSet<u32>,
+    plans: &[Plan],
+    written: Vec<Written>,
+    out: &mut Reversal,
+) -> Result<(), Problem> {
     let mut label_cells: Vec<(SheetRef, CellAddr)> = Vec::new();
     let mut label_batch: Vec<(SheetRef, CellWrite)> = Vec::new();
     let mut rewritten: Vec<(SheetRef, SectionKey)> = Vec::new();
@@ -62,3 +98,8 @@ use diacraft_calc::Changes;
     if !rewritten.is_empty() || !label_cells.is_empty() {
         // The cells that read the paths written and the label cells written, and what reads those, in one commit that is none when nothing reads them.
         recalculate_sections(doc, page, rewritten, label_cells.clone())?;
+        crate::draw::fields::refresh_changed(doc, page, &label_cells);
+    }
+    follow_connectors_glued_to_them(doc, before, page, reversed, plans)?;
+    Ok(())
+}

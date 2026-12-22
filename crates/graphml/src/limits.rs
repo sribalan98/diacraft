@@ -14,8 +14,9 @@ pub(crate) const MAX_XML_ITEMS: usize = 4_000_000;
 /// Most bytes of one attribute's value.
 pub(crate) const MAX_ATTRIBUTE_BYTES: usize = 1 << 20;
 
-/// Most steps of the look-ups that find the namespace of each name. A real file takes a few for an element; a name whose prefix many open elements beside
-/// it declare is looked for among them all each time it is asked, which a file can make grow with the square of its size.
+/// Most steps of the look-ups that find the namespace of each name. A real file takes a few for an element. A name is looked for among the open elements
+/// that declare its prefix, and only those held open beside it count toward this: the reader lets go of each element before it goes on to the next, so that
+/// no file comes near it, and one that did would be refused and not cost the square of its size.
 pub(crate) const MAX_NAMESPACE_STEPS: usize = 64_000_000;
 
 /// Most graphs at the top, each of which is a page.

@@ -1,9 +1,9 @@
-//! A page-sized master and AutoConnect (census).
+//! A page-sized master and AutoConnect.
 //!
 //! A Title Blocks frame or zone grid takes the page's size and stands on its middle. Let go on an arrow it is dropped with no connector. Held, its ghost is the 4 in square with the
 //! master's own figure inside. Pointed at in the flyout, its ghost is the page's size on the page's middle. Clicked, it is made there and joined, and the step is "Drop On Page".
 //!
-//! The census's drawing: a metric A4 portrait page, a rectangle at (45, 145) mm, AutoConnect on, Title Blocks the stencil on view.
+//! The drawing: a metric A4 portrait page, a rectangle at (45, 145) mm, AutoConnect on, Title Blocks the stencil on view.
 
 use diacraft_engine::draw::shape_corners;
 use diacraft_ui_egui::edit::autoconnect::{ARROWS_DELAY, FLYOUT_DELAY};
@@ -11,26 +11,26 @@ use diacraft_ui_egui::theme::Tokens;
 use egui::{Color32, Pos2, Rect, Shape, vec2};
 use serde_json::json;
 
-use crate::autoconnect::{arrow, flyout, flyout_tiles, glide, glued, rectangle_at, rest_at, show_arrows};
-use crate::editing::{at, edit_window, edit_window_with, shape_ids};
-use crate::selection_look::painted;
+use crate::edit::autoconnect::autoconnect::{arrow, flyout, flyout_tiles, glide, glued, rectangle_at, rest_at, show_arrows};
+use crate::edit::select_look::selection_look::painted;
+use crate::edit::text::editing::{at, edit_window, edit_window_with, shape_ids};
 use crate::support::{Rest, TempDir, Window, button, click, move_to, run_command};
-
-/// Millimetres in inches.
-fn mm(v: f64) -> f64 {
-    v / 25.4
-}
 
 /// The metric A4 portrait page, in paper inches.
 const WIDE: f64 = 210.0 / 25.4;
 const HIGH: f64 = 297.0 / 25.4;
-/// The census's rectangle, in millimetres.
+/// The rectangle, in millimetres.
 const RECT: (f64, f64) = (45.0, 145.0);
 
 /// The margins between the box of a page-sized master and its border, in drawing millimetres, as the built-in master's own handles hold them (`family_drawing_aids/facts.rs`): the Frame, 0.048 and 0.034 of
 /// the A4 master, and the zone grids, 0.024 and 0.017.
 const FRAME_MARGIN: (f64, f64) = (0.048 * 210.0, 0.034 * 297.0);
 const ZONE_MARGIN: (f64, f64) = (0.024 * 210.0, 0.017 * 297.0);
+
+/// Millimetres in inches.
+fn mm(v: f64) -> f64 {
+    v / 25.4
+}
 
 fn page_id(w: &Window) -> u32 {
     w.state().session().document().unwrap().pages.get(0).unwrap().id
@@ -44,7 +44,7 @@ fn last(w: &Window) -> Option<String> {
     w.state().session().history().and_then(|h| h.next_undo_label()).map(str::to_owned)
 }
 
-/// A new metric drawing (A4 portrait) at 50%, the census's rectangle on it, and `stencil` on view. → the window and the rectangle's `ID`.
+/// A new metric drawing (A4 portrait) at 50%, the rectangle on it, and `stencil` on view. → the window and the rectangle's `ID`.
 fn drawing(stencil: &str) -> (Window, u32) {
     drawing_at_scale(stencil, 1.0)
 }
@@ -248,7 +248,7 @@ fn the_held_ghost_of_a_plain_master_has_nothing_inside_its_outline() {
 
 #[test]
 fn the_flyouts_preview_of_a_page_sized_master_is_the_page_on_its_middle() {
-    // The drawing as the census had it, and the same page at a drawing scale of 1 to 4: the paper is what the preview is on either way.
+    // The drawing, and the same page at a drawing scale of 1 to 4: the paper is what the preview is on either way.
     for scale in [1.0, 4.0] {
         let (mut w, _) = drawing_at_scale("title-blocks", scale);
         let mut from = open_the_right_flyout(&mut w);
@@ -345,9 +345,9 @@ fn frames_file(dir: &TempDir) -> std::path::PathBuf {
     path
 }
 
-/// The census's drawing with the stencil file at `path` open and on view.
+/// The drawing with the stencil file at `path` open and on view.
 fn drawing_with_file(path: std::path::PathBuf) -> (Window, u32) {
-    let mut w = edit_window_with([1400.0, 900.0], |app| app.with_stencil_picker(crate::stencil_files::picker(path)));
+    let mut w = edit_window_with([1400.0, 900.0], |app| app.with_stencil_picker(crate::stencils::stencil_files::picker(path)));
     run_command(&mut w, "file.new", json!({"units": "metric"}));
     w.rest();
     run_command(&mut w, "view.zoom", json!({"percent": 50}));
@@ -404,7 +404,7 @@ fn a_stencil_files_page_sized_master_is_held_previewed_and_dropped_like_the_buil
 #[test]
 #[ignore = "writes pictures of the ghosts to ACPREVIEW_DUMP, for a person to look at"]
 fn a_look_at_a_page_sized_master_and_autoconnect() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("ACPREVIEW_DUMP").expect("ACPREVIEW_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         let textures = Textures::default();

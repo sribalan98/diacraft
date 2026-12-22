@@ -1,8 +1,18 @@
+use super::*;
+use crate::ShapeIndex;
+use crate::write::Structure;
 use diacraft_doc::{Cell, CellName, Page, Value};
 
 /// The entries of a page's groups, made with no memory held (a test of the entries is no save).
+pub(super) fn groups_of(page: &Page, nth: u32, steps: &mut Steps) -> Vec<El> {
     group_entries(page, nth, steps, &mut Gate::none()).unwrap()
 }
+
+pub(super) fn constant(text: &str) -> Cell {
+    Cell::constant(Value::from_text(text))
+}
+
+pub(super) fn sheet_with(cells: &[(&str, &str)]) -> Arc<Sheet> {
     let mut s = Sheet::default();
     for (name, text) in cells {
         s.cells.insert(CellName::new(name), constant(text));
@@ -10,10 +20,12 @@ use diacraft_doc::{Cell, CellName, Page, Value};
     Arc::new(s)
 }
 
+pub(super) fn native_page(id: u32, sheet: Arc<Sheet>) -> NativePage {
     NativePage { id, name_u: None, sheet }
 }
 
 /// A document of one page, called `P`, with `id`, `name_u` and `sheet`.
+pub(super) fn document(id: u32, name_u: Option<&str>, sheet: Arc<Sheet>) -> Document {
     let mut doc = Document::empty();
     let mut page = Page::new(id, "P");
     page.name_u = name_u.map(Arc::from);
@@ -21,17 +33,22 @@ use diacraft_doc::{Cell, CellName, Page, Value};
     doc.pages.push(Arc::new(page));
     doc
 }
+
+/// A document that holds one master called `name`, against one that holds nothing: a save has a file to write.
+pub(super) fn with_master(name: &str) -> Document {
     let mut doc = Document::empty();
     doc.masters.push(Arc::new(diacraft_doc::Master { id: 1, name: Some(Arc::from(name)), ..diacraft_doc::Master::default() }));
     doc
 }
 
+pub(super) fn planned(doc: &Document, old: Option<&[u8]>, limits: &crate::Limits) -> Result<Option<Change>, crate::write::WriteError> {
     let (st, none) = (Structure::identity(doc.pages.len()), ShapeIndex::default());
     let elements = Elements { st: &st, held: &none, fresh: &none };
     let entries = crate::write::Entries::default();
     plan(doc, &Document::empty(), &Native::default(), (&elements, &entries), old, limits, &mut crate::write::WriteWork::default())
 }
 
+pub(super) fn refused_for(r: &Result<Option<Change>, crate::write::WriteError>, words: &str) -> bool {
     matches!(r, Err(crate::write::WriteError::Unsupported(w)) if w.contains(words))
 }
 
@@ -129,6 +146,7 @@ fn glue_row(ix: Option<u32>, x: Option<&str>, y: Option<&str>) -> Arc<diacraft_d
 }
 
 /// The four rows the reader gives every shape, numbered 0 to 3, in a section named `name`.
+pub(super) fn four_rows(name: &str) -> diacraft_doc::Section {
     let mut section = diacraft_doc::Section::new(name, None);
     for (ix, (x, y)) in
         [(Some("Width*0.5"), Some("Height")), (None, Some("Height*0.5")), (Some("Width*0.5"), None), (Some("Width"), Some("Height*0.5"))]
@@ -243,6 +261,11 @@ fn a_groups_own_glue_points_are_what_the_markup_gives_on_the_model_path_only() {
 
 /// Whether the sections of two sheets are the same (the `Arc`s need not be).
 fn sheet_sections_equal(a: &Sheet, b: &Sheet) -> bool {
+    a.sections.len() == b.sections.len() && a.sections.iter().zip(b.sections.iter()).all(|(x, y)| x.rows.len() == y.rows.len() && x.name == y.name)
+}
+
+/// A page of groups, one for each of `names` (a group of id 10, 20, ... holding a shape of the next id), each with the cell `Cost` when `cost` says so.
+pub(super) fn page_of_groups(names: &[Option<&str>], cost: Option<&str>) -> Page {
     let groups: Vec<Arc<diacraft_doc::Shape>> = names
         .iter()
         .enumerate()
@@ -302,3 +325,4 @@ fn a_group_needs_a_key_when_it_holds_data_no_connection_points_a_link_to_a_maste
     let full = groups_needing_a_key(&many, u64::MAX);
     let short = groups_needing_a_key(&many, full.steps / 2);
     assert!(short.over && short.ids.len() < full.ids.len() && short.steps <= full.steps / 2, "{short:?} {full:?}");
+}

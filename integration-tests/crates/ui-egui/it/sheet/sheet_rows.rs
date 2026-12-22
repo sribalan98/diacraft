@@ -4,14 +4,14 @@
 //! The design is the ShapeSheet window's (5.8 for Edit Formula, 5.12 for the rows and sections, 5.13 for the tab) and the spec of the window is
 //! (for what Insert Section lists and where Insert Row puts a row, R24 for the Editing group, R42 for Ctrl+E). The window adds and
 //! deletes rows and sections only through the engine's `sheet.add_row`, `sheet.delete_row`, `sheet.add_section` and `sheet.delete_section`; what a test asks of the engine's own
-//! rules is what `crates/engine/tests/it/sheet_rows.rs` holds, and these tests hold what the window sends, greys, shows and says.
+//! rules is what `integration-tests/crates/engine/it/sheetview/sheet_rows.rs` holds, and these tests hold what the window sends, greys, shows and says.
 
 use diacraft_doc::{DISPLAY_ORDER, RowKey};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use egui::{Event, Key, Modifiers, Rect};
 use serde_json::{Value, json};
 
-use crate::sheet_window::{geometry_shape, is_drawn, one_page, open_shape, overlaps, rect_of, right_click, sheet, window_on};
+use crate::sheet::sheet_window::{geometry_shape, is_drawn, one_page, open_shape, overlaps, rect_of, right_click, sheet, window_on};
 use crate::support::{Rest, Window, press, run_command};
 
 // ---- the windows these tests open and the keys they press ------------------------------------------------------------------------------
@@ -124,7 +124,7 @@ fn card(w: &Window) -> Value {
     sheet(w)["card"].clone()
 }
 
-// ---- Insert Section (design 5.12) ------------------------------------------------------------------------------------------
+// ---- Insert Section ------------------------------------------------------------------------------------------
 
 /// The labels a card of Insert Section lists for any sheet: every section a sheet of some kind can take, with a Geometry section as the three kinds it comes in.
 fn insertable_somewhere() -> Vec<String> {

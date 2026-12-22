@@ -1,13 +1,31 @@
+//! Copy and Cut of selected label text.
+//!
+//! The text box is egui's, and egui does all a person sees of a copy or a cut: it takes the characters selected, takes them out of the box
+//! for a cut and keeps the change in the box's own undo, but what it would put on the system clipboard is plain text. So the window lets egui
+//! do that, reads back which characters egui took ([`Watch`]), and puts the engine's offers for those characters there in place of egui's
+//! copy: Rich Text Format on a desktop and HTML in a browser, with the plain text beside either (`system_clipboard/label_text.rs`). Nothing
+//! is sent to the drawing: a cut is sent with the rest of the edit, as one step of Undo. **Home > Copy and Cut do the same while characters
+//! are selected in the box** (`docs/commands/clipboard.md`, "Copy and Cut while a text box is open"): the command asks the
+//! box ([`Asked`]), which is handed the event its key sends when it is next drawn.
+
+mod asked;
+mod watch;
+
+pub(in crate::edit) use asked::Asked;
+pub(in crate::edit) use watch::Watch;
 
 use std::ops::Range;
 
 use diacraft_engine::draw::shown_text_view;
 use diacraft_engine::formatting::{TextOffers, copy_offers, copy_offers_in};
 use diacraft_engine::measure::SharedFonts;
+use egui::{Context, Event, OutputCommand};
 
 use super::text::{changed_range, is_storable, storable};
 use crate::app::DiacraftApp;
 
+/// What egui took from the box in a frame.
+pub(in crate::edit) struct Taken {
     /// The box's characters before it.
     text: String,
     /// The characters of `text` taken.
@@ -36,6 +54,7 @@ impl DiacraftApp {
 
     /// Puts on the system clipboard the engine's offers for what egui took from the box of a shape, and takes back the plain copy egui made. When the engine
     /// cannot read the shape's text, egui's copy stands.
+    pub(in crate::edit) fn copy_label_text(&mut self, ctx: &Context, taken: &Taken) {
         let Some(offers) = self.label_offers(taken) else { return };
         let mut at = 0_usize;
         ctx.output_mut(|o| {
@@ -69,6 +88,8 @@ impl DiacraftApp {
     }
 }
 
+/// Takes the event the box was handed ([`Asked::hand_over`]) out of the frame, once the box has read it: it is the box's alone.
+pub(in crate::edit) fn take_back(ctx: &Context, handed: Option<Event>) {
     let Some(handed) = handed else { return };
     ctx.input_mut(|i| {
         if let Some(at) = i.events.iter().rposition(|event| *event == handed) {
@@ -82,3 +103,6 @@ fn stored_place(text: &str, at: usize) -> usize {
     text.chars().take(at).filter(|c| is_storable(*c)).count()
 }
 
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/ui-egui/src/edit/typing/text_copy/kani_proofs.rs"]
+mod kani_proofs;

@@ -11,7 +11,7 @@ use diacraft_engine::formatting::{TextOffers, copy_offers};
 use proptest::prelude::*;
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{bad_params_msg, blank_session, run, snapshot};
 
 // ---- a small reader of the writer's own RTF -----------------------------------------------------------------------------------------
@@ -45,107 +45,146 @@ struct State {
     dest: String,
 }
 
+/// The reader's place in the writer's own RTF: its tables, its current formatting and the runs it has made.
+struct Reader {
+    chars: Vec<char>,
+    at: usize,
+    stack: Vec<State>,
+    state: State,
+    fonts: Vec<String>,
+    colours: Vec<(u8, u8, u8)>,
+    pending: (u8, u8, u8),
+    out: Vec<Seen>,
+    units: Vec<u16>,
+    new_stretch: bool,
+}
+
+impl Reader {
+    fn new(rtf: &str) -> Reader {
+        Reader {
+            chars: rtf.chars().collect(),
+            at: 0,
+            stack: Vec::new(),
+            state: State::default(),
+            fonts: Vec::new(),
+            colours: Vec::new(),
+            pending: (0u8, 0u8, 0u8),
+            out: Vec::new(),
+            units: Vec::new(),
             // A `\par` ends the stretch it follows, whatever the next one's format is.
-    let mut new_stretch = false;
-    while at < chars.len() {
-        let c = chars[at];
-        at += 1;
+            new_stretch: false,
+        }
+    }
+
+    fn next_literal(&mut self) -> Option<char> {
+        let c = self.chars[self.at];
+        self.at += 1;
         let mut literal = None;
         match c {
-            '{' => stack.push(state.clone()),
-            '}' => state = stack.pop().expect("balanced braces"),
+            '{' => self.stack.push(self.state.clone()),
+            '}' => self.state = self.stack.pop().expect("balanced braces"),
             '\\' => {
-                let next = chars[at];
+                let next = self.chars[self.at];
                 if next.is_ascii_alphabetic() {
-        let mut word = String::new();
-                    while at < chars.len() && chars[at].is_ascii_alphabetic() {
-                        word.push(chars[at]);
-                        at += 1;
-        }
-        let mut digits = String::new();
-                    while at < chars.len() && (chars[at].is_ascii_digit() || chars[at] == '-') {
-                        digits.push(chars[at]);
-                        at += 1;
-                    }
-                    if at < chars.len() && chars[at] == ' ' {
-                        at += 1;
-        }
-        let n: i64 = digits.parse().unwrap_or(0);
-        match word.as_str() {
-                        "fonttbl" | "colortbl" => state.dest = word,
-                        "f" => state.font = n,
-                        "fs" => state.half_points = n,
-                        "cf" => state.colour = n,
-                        "b" => state.bold = true,
-                        "i" => state.italic = true,
-                        "ul" => state.underline = true,
-                        "plain" => (state.bold, state.italic, state.underline) = (false, false, false),
-                        "pard" => (state.rtl, state.align) = (false, "ql".to_owned()),
-                        "rtlpar" => state.rtl = true,
-                        "ql" | "qc" | "qr" | "qj" | "qd" => state.align = word,
-                        "red" => pending.0 = u8::try_from(n).unwrap(),
-                        "green" => pending.1 = u8::try_from(n).unwrap(),
-                        "blue" => pending.2 = u8::try_from(n).unwrap(),
-            "tab" => literal = Some('\t'),
-            "line" => literal = Some('\u{2028}'),
-            "par" => {
-                            out.last_mut().expect("a paragraph has characters in these vectors").text.push('\n');
-                            new_stretch = true;
-            }
-            "u" => {
-                            units.push(u16::try_from((n + 65_536) % 65_536).unwrap());
-                            assert_eq!(chars[at], '?', "every \\u has its fallback");
-                            at += 1;
-            }
-            _ => {}
-        }
+                    literal = self.word();
                 } else {
-                    at += 1;
+                    self.at += 1;
                     literal = Some(next);
                 }
             }
-            ';' if state.dest == "colortbl" => colours.push(std::mem::take(&mut pending)),
-            ';' if state.dest == "fonttbl" => {}
+            ';' if self.state.dest == "colortbl" => self.colours.push(std::mem::take(&mut self.pending)),
+            ';' if self.state.dest == "fonttbl" => {}
             other => literal = Some(other),
         }
-        let decoded: Vec<char> = if units.is_empty() || (0xD800..0xDC00).contains(units.last().unwrap()) {
+        literal
+    }
+
+    fn word(&mut self) -> Option<char> {
+        let mut word = String::new();
+        while self.at < self.chars.len() && self.chars[self.at].is_ascii_alphabetic() {
+            word.push(self.chars[self.at]);
+            self.at += 1;
+        }
+        let mut digits = String::new();
+        while self.at < self.chars.len() && (self.chars[self.at].is_ascii_digit() || self.chars[self.at] == '-') {
+            digits.push(self.chars[self.at]);
+            self.at += 1;
+        }
+        if self.at < self.chars.len() && self.chars[self.at] == ' ' {
+            self.at += 1;
+        }
+        let n: i64 = digits.parse().unwrap_or(0);
+        let mut literal = None;
+        match word.as_str() {
+            "fonttbl" | "colortbl" => self.state.dest = word,
+            "f" => self.state.font = n,
+            "fs" => self.state.half_points = n,
+            "cf" => self.state.colour = n,
+            "b" => self.state.bold = true,
+            "i" => self.state.italic = true,
+            "ul" => self.state.underline = true,
+            "plain" => (self.state.bold, self.state.italic, self.state.underline) = (false, false, false),
+            "pard" => (self.state.rtl, self.state.align) = (false, "ql".to_owned()),
+            "rtlpar" => self.state.rtl = true,
+            "ql" | "qc" | "qr" | "qj" | "qd" => self.state.align = word,
+            "red" => self.pending.0 = u8::try_from(n).unwrap(),
+            "green" => self.pending.1 = u8::try_from(n).unwrap(),
+            "blue" => self.pending.2 = u8::try_from(n).unwrap(),
+            "tab" => literal = Some('\t'),
+            "line" => literal = Some('\u{2028}'),
+            "par" => {
+                self.out.last_mut().expect("a paragraph has characters in these vectors").text.push('\n');
+                self.new_stretch = true;
+            }
+            "u" => {
+                self.units.push(u16::try_from((n + 65_536) % 65_536).unwrap());
+                assert_eq!(self.chars[self.at], '?', "every \\u has its fallback");
+                self.at += 1;
+            }
+            _ => {}
+        }
+        literal
+    }
+
+    fn emit(&mut self, literal: Option<char>) {
+        let decoded: Vec<char> = if self.units.is_empty() || (0xD800..0xDC00).contains(self.units.last().unwrap()) {
             Vec::new()
         } else {
-            char::decode_utf16(units.drain(..)).map(|c| c.unwrap()).collect()
+            char::decode_utf16(self.units.drain(..)).map(|c| c.unwrap()).collect()
         };
         for c in literal.into_iter().chain(decoded) {
-            if state.dest == "fonttbl" {
-                let index = usize::try_from(state.font).unwrap();
-                if fonts.len() <= index {
-                    fonts.resize(index + 1, String::new());
+            if self.state.dest == "fonttbl" {
+                let index = usize::try_from(self.state.font).unwrap();
+                if self.fonts.len() <= index {
+                    self.fonts.resize(index + 1, String::new());
                 }
-                fonts[index].push(c);
+                self.fonts[index].push(c);
                 continue;
             }
-            if state.dest == "colortbl" {
+            if self.state.dest == "colortbl" {
                 continue;
             }
             let seen = Seen {
                 text: String::new(),
-                font: fonts.get(usize::try_from(state.font).unwrap()).cloned().unwrap_or_default(),
-                half_points: state.half_points,
+                font: self.fonts.get(usize::try_from(self.state.font).unwrap()).cloned().unwrap_or_default(),
+                half_points: self.state.half_points,
                 // Colour 0 is the automatic colour, which the writer never names.
-                rgb: colours.get(usize::try_from(state.colour).unwrap()).copied().unwrap_or_default(),
-                bold: state.bold,
-                italic: state.italic,
-                underline: state.underline,
-                align: state.align.clone(),
-                rtl: state.rtl,
+                rgb: self.colours.get(usize::try_from(self.state.colour).unwrap()).copied().unwrap_or_default(),
+                bold: self.state.bold,
+                italic: self.state.italic,
+                underline: self.state.underline,
+                align: self.state.align.clone(),
+                rtl: self.state.rtl,
             };
-            let ended = std::mem::take(&mut new_stretch);
-            match out.last_mut() {
+            let ended = std::mem::take(&mut self.new_stretch);
+            match self.out.last_mut() {
                 Some(last) if !ended && (Seen { text: String::new(), ..last.clone() }) == seen => last.text.push(c),
-                _ => out.push(Seen { text: c.to_string(), ..seen }),
+                _ => self.out.push(Seen { text: c.to_string(), ..seen }),
             }
         }
     }
-    assert!(stack.is_empty(), "balanced braces");
-    out
+}
+
 /// A rectangle holding `text`.
 fn shape_with(text: &str) -> (Session, u32) {
     let mut s = blank_session();
@@ -189,15 +228,13 @@ fn html_text(offers: &TextOffers) -> Option<String> {
 
 /// Reads what the writer writes: its font and colour tables, its paragraphs and its run groups. A character past ASCII is not expected raw.
 fn runs(rtf: &str) -> Vec<Seen> {
-    let chars: Vec<char> = rtf.chars().collect();
-    let mut at = 0;
-    let mut stack: Vec<State> = Vec::new();
-    let mut state = State::default();
-    let mut fonts: Vec<String> = Vec::new();
-    let mut colours: Vec<(u8, u8, u8)> = Vec::new();
-    let mut pending = (0u8, 0u8, 0u8);
-    let mut out: Vec<Seen> = Vec::new();
-    let mut units: Vec<u16> = Vec::new();
+    let mut reader = Reader::new(rtf);
+    while reader.at < reader.chars.len() {
+        let literal = reader.next_literal();
+        reader.emit(literal);
+    }
+    assert!(reader.stack.is_empty(), "balanced braces");
+    reader.out
 }
 
 /// Whether the braces of an RTF document balance and the first group is the whole of it.

@@ -43,6 +43,7 @@ const EXPECTED: [&str; 16] = [
     "shape 12.User[None].row1(Some(\"Len\")None).Value",
     "shape 12.Width",
 ];
+
 /// A scratch folder under `TMPDIR`, removed on drop.
 struct Dir(std::path::PathBuf);
 
@@ -224,7 +225,6 @@ fn differing(before: &BTreeMap<String, String>, after: &BTreeMap<String, String>
     out.sort();
     out
 }
-
 
 #[test]
 fn moving_a_shape_changes_its_own_cells_and_those_that_read_them_and_no_other() {

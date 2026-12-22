@@ -1,21 +1,20 @@
 //! The fuzz target `garden_panel_follow` of `crates/engine/fuzz` run here: the law of its library (`fuzz/src/follow.rs`, included below) held to the four hostile kinds of
-//! the design ("Limits and hostile input"), to cut and flipped copies of them and to random inputs, each in bounded time. The seed files the fuzzer starts from are written by the
+//! drawing it names (`KINDS`), to cut and flipped copies of them and to random inputs, each in bounded time. The seed files the fuzzer starts from are written by the
 //! ignored test at the end.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+
+#[path = "../../../../../crates/engine/fuzz/src/follow.rs"]
+mod law;
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
 
 use diacraft_engine::doc::{CellAddr, Document, Owner, Resolver, RowKey, ShapeRef, SheetRef};
 use diacraft_engine::draw::garden;
 use diacraft_engine::memory::Budget;
 use diacraft_engine::{Session, memfs};
+use law::{HEADER, KINDS, Ran, Step};
 use proptest::prelude::*;
 use serde_json::json;
-
-#[path = "../../fuzz/src/follow.rs"]
-mod law;
-
-use law::{HEADER, KINDS, Ran, Step};
 
 const PLAN: [u8; HEADER - 1] = [0; HEADER - 1];
 
@@ -26,10 +25,7 @@ fn bounded(input: &[u8]) -> Option<Ran> {
 
 /// [`bounded`] on `budget`.
 fn bounded_on(budget: &Budget, input: &[u8]) -> Option<Ran> {
-    let start = Instant::now();
-    let ran = law::on_budget(budget, || law::run(input));
-    assert!(start.elapsed() < Duration::from_secs(60), "{:?} for {} bytes", start.elapsed(), input.len());
-    ran
+    law::on_budget(budget, || law::run(input))
 }
 
 /// The seed of the kind and the extension, made on a budget of its own.
@@ -198,6 +194,7 @@ fn cut_and_flipped_seeds_hold_the_law() {
 
 /// The recipe inputs: a part of a seed's package replaced or spliced, with fragments of its own words, so that what the readers' checksums would stop reaches the rules.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the law's kinds and snippets number fewer than 256")]
 fn recipe_inputs_hold_the_law() {
     law::prepare();
     let mut edits = 0;

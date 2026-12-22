@@ -1,49 +1,32 @@
-//! Writing the document's comments as a page's `office:annotation` elements (ODF 1.4 Part 3 §14.1; `read/comments.rs` reads them back).
+//! Writing the document's comments as a page's `office:annotation` elements (ODF 1.4 Part 3 §14.1; `read/document/comments.rs` reads them back).
 //!
-//! **What a save writes.** A page whose comments are not what the file's annotations read as has **all the annotations the reader took** taken out and its comments written
-//! anew, at the end of the page (the schema's `draw-page` puts them after the shapes, the animations and the notes); the other annotation elements of the page (the ones the
-//! model cannot hold exactly, which the reader left in the markup) are not touched, and a page whose comments are as the file has them is not touched at all: its annotation
-//! elements keep their bytes. The index says which elements the reader took ([`crate::PageShapes::comments`]), so no scan has to decide it again.
+//! A page whose comments differ from what its annotations read as has all the annotations the reader took ([`crate::PageShapes::comments`]) taken out
+//! and its comments written anew at the page's end; the annotations the reader left in the markup stay, and a page whose comments are unchanged keeps
+//! its bytes. An annotation holds `dc:creator`, `dc:date`, `meta:creator-initials`, a `text:p` for each line, its place and DiaCraft's own
+//! attributes; a comment the model made sits at its marker. A comment's shape is the number the shape will be read with
+//! A new shape a comment is on is named and keeps its `ID`, and a save that renumbers a page writes the comment of a shape
+//! with no `ID` of its own as a comment of the page, so a tie never names another shape.
 //!
-//! **One annotation** is `dc:creator`, `dc:date` and `meta:creator-initials` (the schema's order), a `text:p` for each line of the text (`text::encode`: runs of spaces are
-//! `text:s`, a tab is `text:tab`), `svg:x` and `svg:y` (and `svg:width` and `svg:height` when the file gave them) and DiaCraft's own attributes: `diacraft:version`, `id`, `shape`,
-//! `parent`, `done` and `edited` (`read/comments.rs`). LibreOffice shows an annotation by its place on the page, so **a comment the model made is written at its marker**: the
-//! top right corner of the box round the shape it is on, or inside the page's top right corner for a comment on the page. A comment read from a file keeps
-//! the place the file gave.
-//!
-//! **The shape a comment is on is a number**, the shape's `ID`, and an `.odg` keeps no `ID` unless a shape is named by something: a file's shapes are
-//! numbered by the reader in document order. So a comment's `diacraft:shape` is **the number the shape will be read with** (the tie): a new shape a comment is on is named
-//! ([`PageDiff::tied`](super::compare::PageDiff), `referenced` in `shapes.rs`) and keeps its `ID`; a shape of the file is read with the number the reader gave it when the
-//! save leaves the page's numbering alone or when the shape carries its `ID` in DiaCraft's data; **a save that renumbers the page's shapes writes the comment of a shape that
-//! has no `ID` of its own as a comment of the page**, and the next save that does not renumber them ties it again (it is a difference then, and the page's comments are written
-//! anew), so a tie is never one to another shape.
-//!
-//! **Cost.** The comments are grouped by page once; each page's comments are looked at once; the bytes and tree items of a page's annotations are worked out and charged
-//! before any is made, and the shapes a page's comments are on are found by one walk of the page.
+//! The comments are grouped by page once, and a page's annotation bytes and items are worked out and charged before any is made.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::{Comment, Comments, Page, Shape};
 
-use super::emit::Pfx;
-use super::frame::Editor;
-use super::lengths;
-use super::own;
-use super::scan::ScanPage;
-use super::scan::{DIACRAFT_URI, OFFICE_URI};
-use super::splice::{WORDS_CARRIAGE_RETURN, WORDS_XML_CHAR, escape_value, has_bad_char};
-use super::text::escape_text;
-use super::{WriteError, WriteWork};
+use super::super::super::elements::frame::Editor;
+use super::super::super::elements::own;
+use super::super::super::markup::emit::Pfx;
+use super::super::super::markup::lengths;
+use super::super::super::markup::scan::DIACRAFT_URI;
+use super::super::super::markup::scan::ScanPage;
+use super::super::super::{WriteError, WriteWork};
+use super::super::{escape_value, writable_text};
 use crate::index::PageShapes;
 use crate::limits::Limits;
+use crate::ns::{DC, META, OFFICE};
 use crate::read::Affine;
-use crate::read::comments::KEPT_ATTRS;
-
-/// The namespace of the elements of Dublin Core, `dc:creator` and `dc:date`.
-const DC_URI: &str = "http://purl.org/dc/elements/1.1/";
-/// The namespace of the elements of `meta`, `meta:creator-initials`.
-const META_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
+use crate::read::document::comments::KEPT_ATTRS;
 
 /// How far inside the page's top right corner the marker of a page's comment is, in inches (`engine::draw::comments::MARKER_INSET`).
 const MARKER_INSET: f64 = 0.3;
@@ -94,6 +77,16 @@ pub(crate) struct Ties<'a> {
     pub deleted: &'a [u32],
     /// The save adds, takes out or reorders the page's shapes.
     pub restructured: bool,
+}
+
+/// The prefixes the annotations are written under, and the declarations the page's own start tag needs.
+struct Prefixes {
+    pfx: Pfx,
+    dia: String,
+    declare: String,
+    office: String,
+    dc: String,
+    meta: String,
 }
 
 impl ByPage {
@@ -257,14 +250,6 @@ fn marker_places(page: &Page, wanted: &HashSet<u32>, limits: &Limits, work: &mut
     Ok(found)
 }
 
-/// Whether a string can be written in the file.
-fn writable(text: &str) -> Result<(), WriteError> {
-    if text.contains('\r') {
-        return Err(WriteError::Unsupported(WORDS_CARRIAGE_RETURN));
-    }
-    Ok(())
-}
-
 /// The tree items a comment's annotation is: the element, its attributes, its three fields with their texts, and each paragraph with what is in it.
 fn items_of(c: &Entry, text: &str) -> u64 {
     let mut items: u64 = 16;
@@ -344,14 +329,21 @@ pub(crate) fn markup(
     scope: u32,
     page_declared: &[String],
     page: &Page,
-    (height, unit): (f64, crate::read::units::LenUnit),
+    (height, unit): (f64, crate::read::values::units::LenUnit),
     edit: &CommentEdit,
 ) -> Result<Block, WriteError> {
     if edit.list.is_empty() {
         return Ok(Block::default());
     }
-    // The prefixes: the places `svg` and `text`, the extension's, and the three names ODF's elements of an annotation are in. **What the place does not bind is declared once, on the
-    // page's own start tag**, and never on each annotation (a part holds at most 100,000 declarations, and a page may hold as many comments).
+    let names = prefixes(ed, scope, page_declared);
+    let bytes = count_bytes(ed, &names, edit)?;
+    let out = annotations(ed, page, (height, unit), edit, &names, bytes)?;
+    finish_block(names.declare, out, bytes)
+}
+
+/// The prefixes: the places `svg` and `text`, the extension's, and the three names ODF's elements of an annotation are in. **What the place does not bind is declared once, on the
+/// page's own start tag**, and never on each annotation (a part holds at most 100,000 declarations, and a page may hold as many comments).
+fn prefixes(ed: &mut Editor<'_, '_>, scope: u32, page_declared: &[String]) -> Prefixes {
     let pfx = Pfx::of(&mut ed.scopes, scope, ed.work);
     let (dia, dia_declare) = match ed.scopes.prefix_for(scope, DIACRAFT_URI, ed.work) {
         Some(p) => (p, String::new()),
@@ -373,31 +365,47 @@ pub(crate) fn markup(
             }
         }
     };
-    let (office, dc, meta) = (name(holder.office, "office", OFFICE_URI), name(holder.dc, "dc", DC_URI), name(holder.meta, "meta", META_URI));
-    // The strings a file can hold, and what the whole will be, before any of it is made: **what is written is counted by its shape and the prefixes it is written under** (a newline
-    // is a paragraph's two tags, a tab an element, a run of spaces another, a name written in each attribute), never by the text's length.
-    let (mut bytes, mut items) = (declare.len() as u64, 0_u64);
-    let prefix_most = pfx.svg.len().max(dia.len()).max(pfx.text.len()).max(office.len()).max(dc.len()).max(meta.len()) as u64;
+    let (office, dc, meta) = (name(holder.office, "office", OFFICE), name(holder.dc, "dc", DC), name(holder.meta, "meta", META));
+    Prefixes { pfx, dia, declare, office, dc, meta }
+}
+
+/// The strings a file can hold, and what the whole will be, before any of it is made: **what is written is counted by its shape and the prefixes it is written under** (a newline
+/// is a paragraph's two tags, a tab an element, a run of spaces another, a name written in each attribute), never by the text's length.
+fn count_bytes(ed: &mut Editor<'_, '_>, names: &Prefixes, edit: &CommentEdit) -> Result<u64, WriteError> {
+    let (mut bytes, mut items) = (names.declare.len() as u64, 0_u64);
+    let prefix_most =
+        names.pfx.svg.len().max(names.dia.len()).max(names.pfx.text.len()).max(names.office.len()).max(names.dc.len()).max(names.meta.len()) as u64;
     for e in &edit.list {
         let c = &*e.comment;
         for s in [&*c.text, &*c.date, &*e.creator, &*e.initials] {
-            writable(s)?;
+            writable_text(s).map_err(WriteError::Unsupported)?;
         }
         if let Some(d) = &c.edit_date {
-            writable(d)?;
+            writable_text(d).map_err(WriteError::Unsupported)?;
         }
         for (_, v) in odf_attrs(&c.raw) {
-            writable(v)?;
+            writable_text(v).map_err(WriteError::Unsupported)?;
         }
         let text = normal(&c.text);
-        bytes = bytes.saturating_add(entry_bytes(e, &text, prefix_most, pfx.text.len() as u64));
+        bytes = bytes.saturating_add(entry_bytes(e, &text, prefix_most, names.pfx.text.len() as u64));
         items = items.saturating_add(items_of(e, &text));
     }
     ed.work.charge_tree_items(items, ed.limits)?;
     ed.work.charge_steps(edit.list.len())?;
     ed.work.hold(bytes, "memory for the annotations of a page")?;
     ed.work.comment_bytes_held = ed.work.comment_bytes_held.saturating_add(bytes);
-    // Where the comments the model made go: on the shapes' markers, or inside the page's corner.
+    Ok(bytes)
+}
+
+/// Where the comments the model made go: on the shapes' markers, or inside the page's corner.
+fn annotations(
+    ed: &mut Editor<'_, '_>,
+    page: &Page,
+    (height, unit): (f64, crate::read::values::units::LenUnit),
+    edit: &CommentEdit,
+    names: &Prefixes,
+    bytes: u64,
+) -> Result<String, WriteError> {
     let wanted: HashSet<u32> = edit
         .list
         .iter()
@@ -410,9 +418,26 @@ pub(crate) fn markup(
     out.try_reserve(usize::try_from(bytes.min(1 << 31)).unwrap_or(0))
         .map_err(|_| WriteError::Limit { what: "memory for the annotations of a page", max: bytes })?;
     for e in &edit.list {
+        write_annotation(&mut out, e, names, height, unit, width, &places);
+    }
+    Ok(out)
+}
+
+/// One annotation's element, its place, its attributes, its fields and its paragraphs.
+fn write_annotation(
+    out: &mut String,
+    e: &Entry,
+    names: &Prefixes,
+    height: f64,
+    unit: crate::read::values::units::LenUnit,
+    width: f64,
+    places: &HashMap<u32, (f64, f64)>,
+) {
     let c = &*e.comment;
     let raw = odf_attrs(&c.raw);
     let has = |name: &str| raw.iter().any(|(n, _)| *n == name);
+    let (office, dc, meta, dia) = (&names.office, &names.dc, &names.meta, &names.dia);
+    let pfx = &names.pfx;
     out.push_str(&format!("<{office}:annotation"));
     // The place: the file's own, else the marker of the shape or the page's corner, in the page's unit and from the page's top.
     if !has("svg:x") || !has("svg:y") {
@@ -450,40 +475,43 @@ pub(crate) fn markup(
     }
     out.push('>');
     if !e.creator.is_empty() {
-            out.push_str(&format!("<{dc}:creator>{}</{dc}:creator>", escape_text(&e.creator)));
+        out.push_str(&format!("<{dc}:creator>{}</{dc}:creator>", diacraft_container::xml::escape::minimal_text(&e.creator)));
     }
     if !c.date.is_empty() {
-            out.push_str(&format!("<{dc}:date>{}</{dc}:date>", escape_text(&c.date)));
+        out.push_str(&format!("<{dc}:date>{}</{dc}:date>", diacraft_container::xml::escape::minimal_text(&c.date)));
     }
     if !e.initials.is_empty() {
-            out.push_str(&format!("<{meta}:creator-initials>{}</{meta}:creator-initials>", escape_text(&e.initials)));
+        out.push_str(&format!("<{meta}:creator-initials>{}</{meta}:creator-initials>", diacraft_container::xml::escape::minimal_text(&e.initials)));
     }
     if !c.text.is_empty() {
         for line in normal(&c.text).split('\n') {
-                out.push_str(&format!("<{p}:p>{}</{p}:p>", super::text::encode(line, &pfx.text, ""), p = pfx.text));
+            out.push_str(&format!("<{p}:p>{}</{p}:p>", super::super::super::paragraphs::text::encode(line, &pfx.text, ""), p = pfx.text));
         }
     }
     out.push_str(&format!("</{office}:annotation>"));
 }
-    // What was held was counted from the shape of the text: a count that is under what was written is a fault of this module, and the save is refused.
-    if (out.len() + declare.len()) as u64 > bytes {
+
+/// What was held was counted from the shape of the text: a count that is under what was written is a fault of this module, and the save is refused.
+fn finish_block(declare: String, text: String, bytes: u64) -> Result<Block, WriteError> {
+    if (text.len() + declare.len()) as u64 > bytes {
         return Err(WriteError::Mismatch("the annotations of a page came to more bytes than were counted for them"));
     }
-    Ok(Block { declare, text: out })
+    Ok(Block { declare, text })
 }
 
 /// Takes the annotations the reader took out of the page `scan` (a page the file has) and gives the text of the page's comments, to put at the end of the page. `scope` is the
-/// scope the page's children see; `new_page` says the page is one the save writes, which has nothing to take out.
+/// scope the page's children see; `new_page` says the page is one the save writes, which has nothing to take out. A page the model writer composes has no file on record to check the scan's
+/// annotations against: the page holds the kept markup's annotation elements, which the scan is not asked to note when none is taken out.
 pub(crate) fn prepare(
     ed: &mut Editor<'_, '_>,
     scan: &ScanPage,
     scope: u32,
-    diff: &super::compare::PageDiff,
+    diff: &super::super::super::changes::compare::PageDiff,
     edit: &CommentEdit,
     new_page: bool,
 ) -> Result<Block, WriteError> {
     if !new_page {
-        if scan.annotations.len() != edit.total as usize {
+        if !ed.work.model_path && scan.annotations.len() != edit.total as usize {
             return Err(WriteError::Mismatch("the part holds other annotations than the file was read with"));
         }
         for &place in &edit.remove {
@@ -504,8 +532,12 @@ pub(crate) fn places_after(edit: &CommentEdit) -> (Vec<u32>, u32) {
 
 /// [`places_after`]'s arithmetic: of `total` annotation children, `removed` taken out and `wrote` written, the first place of those written (the count kept) and the count after
 /// the save, each held at `u32::MAX`.
-pub(crate) fn counts_after(total: u32, removed: usize, wrote: usize) -> (u32, u32) {
+fn counts_after(total: u32, removed: usize, wrote: usize) -> (u32, u32) {
     let kept = total.saturating_sub(u32::try_from(removed).unwrap_or(u32::MAX));
     let wrote = u32::try_from(wrote).unwrap_or(u32::MAX);
     (kept, kept.saturating_add(wrote))
 }
+
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/odg/src/write/splice/shapes/comments/kani_proofs.rs"]
+mod kani_proofs;

@@ -6,10 +6,16 @@
 //! the caps are the spec's, every size is checked against the bytes the record holds before anything is allocated, and the raster operations
 //! are the spec's.
 
-use crate::bytes::Bytes;
-use crate::limits::{Budget, MAX_BITMAP_PIXELS, MAX_BITMAP_SIDE};
+mod blend;
+mod header;
 
-const BI_RGB: u32 = 0;
+use crate::bytes::Bytes;
+use crate::limits::Budget;
+
+use header::Header;
+
+pub(crate) use blend::Blend;
+
 const BI_BITFIELDS: u32 = 3;
 
 pub(crate) const SRCCOPY: u32 = 0x00CC_0020;
@@ -39,20 +45,6 @@ pub(crate) struct Decoded {
     pub rgba: Vec<u8>,
 }
 
-struct Header {
-    w: u32,
-    h: u32,
-    top_down: bool,
-    bpp: u32,
-    masks: [u32; 3],
-    pal_off: usize,
-    pal_n: usize,
-    /// A 32-bit pixel's alpha mask; 0 for none.
-    alpha: u32,
-}
-
-impl Header {
-    fn read(info: Bytes) -> Result<Header, Refusal> {
 /// A packed device-independent bitmap decoded to straight RGBA, rows from the top.
 pub struct PackedBitmap {
     pub width: u32,
@@ -253,6 +245,7 @@ fn field(v: u32, mask: u32) -> u8 {
 /// Applies a blend to decoded pixels. The picture has no destination pixels, so the raster operations that combine with them are
 /// drawn as they look over white paper: `SRCAND` leaves white pixels out and draws the rest, `SRCPAINT` and `SRCINVERT`
 /// leave black pixels out. Returns false for a raster operation this crate does not draw.
+#[expect(clippy::cast_possible_truncation, reason = "a channel times a constant over 255 is at most 255")]
 pub(crate) fn prepare(img: &mut Decoded, blend: Blend) -> bool {
     match blend {
         Blend::Rop(SRCCOPY) => true,
@@ -308,4 +301,5 @@ fn unpremultiply(p: &mut [u8]) {
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/dib/kani_k4.rs"]
 mod kani_k4;

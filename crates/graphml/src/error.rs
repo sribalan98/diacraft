@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use diacraft_container::xml::{XmlError, XmlText};
+use diacraft_container::xml::{XmlError, XmlText, offset_in_text};
 
 /// Most characters of what the parser says that a refusal holds.
 const MAX_PARSER_CHARS: usize = 160;
@@ -60,7 +60,6 @@ impl Error {
     }
 }
 
-/// The line and the column, both from 1, that `offset` bytes into the text of `bytes` is at. The parser counts from the text it decoded, which holds no byte order mark.
 impl fmt::Display for Error {
     fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
         out.write_str(&self.words)
@@ -74,7 +73,9 @@ fn quoted(message: &str) -> String {
     message.escape_debug().take(MAX_PARSER_CHARS).collect()
 }
 
+/// The line and the column, both from 1, that `offset` bytes into the text of `bytes` is at. The parser counts the bytes of a byte order mark, which is no part of the text.
 fn place(bytes: &[u8], offset: usize) -> (usize, usize) {
+    let offset = offset_in_text(bytes, offset);
     match XmlText::new(bytes) {
         Ok(text) => place_in(text.as_str().as_bytes(), offset),
         // Bytes that are no text in their encoding are counted as they are.
@@ -92,4 +93,5 @@ fn place_in(text: &[u8], offset: usize) -> (usize, usize) {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/graphml/src/error/tests.rs"]
 mod tests;

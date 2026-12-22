@@ -9,7 +9,7 @@
 #             named as its version: a launcher wants the version to start with a digit, so no file name has the tag's `v`.
 #   OUT_DIR   where the archive is written; created when it is not there.
 #   BIN_DIR   a folder holding the release binaries `diacraft` and `diacraft-cli` (with `.exe` on Windows): one folder, of one architecture. There is no
-#             universal macOS download (the owner, 2026-11-25): each architecture's programs are packaged on their own. The folder also holds
+#             universal macOS download: each architecture's programs are packaged on their own. The folder also holds
 #             `stencils/`, the stencil files of the build, which `cargo xtask stencils` writes beside the built programs: a program reads the stencils outside
 #             the basic set from these files, so every download carries them, and the script stops, with the command that writes them, when the folder is not there or
 #             holds files that are not the build's (the stencil index names each with its size and SHA-256: packaging/stencils.sh).
@@ -27,8 +27,8 @@
 #            diacraft-NAME-macos-CPU.dmg         a disk image of that same folder, with a link to Applications beside the app
 #            CPU is read from the header of the program (never from the machine the script runs on, which may be a cross build's), and written as a file name has it
 #            (common.sh, `file_arch`): Linux x86_64 or aarch64, Windows x64 or arm64, macOS x86_64 or arm64.
-#   web      diacraft-NAME-web.zip               a folder (diacraft-NAME-web) holding the web app as the build made it, to put on a web server of the person's own at any path
-#                                                The page, the loader, the program in parts and its data, `stencils/` (the stencil files the page fetches the first time a
+#   web      diacraft-NAME-web.zip               a folder (diacraft-NAME-web) holding the web app as the build made it, to put on a web server of the person's own at any path:
+#                                                the page, the loader, the program in parts and its data, `stencils/` (the stencil files the page fetches the first time a
 #                                                stencil outside the basic set is opened: exactly the files the stencil index names, or the script stops),
 #                                                a README that says how to serve it, and the licence files
 #                                                (LICENSE-MIT, LICENSE-APACHE, NOTICE, ATTRIBUTION.md, THIRD-PARTY-LICENSES-WEB.txt). Not the files of the project's own site, which are
@@ -154,7 +154,7 @@ windows)
     add_language_packs "${bin_dirs[0]}/language-packs" "$dir/language-packs"
     need "$dir/diacraft.exe" "$dir/diacraft-cli.exe" "$dir/README.txt"
     need_licences "$dir"
-    # The portable marker (owner ruling 2026-11-29): an empty file named `portable` beside the programs makes craft-settings keep the settings and the logs in
+    # The portable marker: an empty file named `portable` beside the programs makes craft-settings keep the settings and the logs in
     # `config\` beside them. `need` refuses an empty file, so it is checked here. The .msi, which installs elsewhere, carries no marker.
     : >"$dir/portable"
     [ -f "$dir/portable" ] && [ ! -s "$dir/portable" ] || die "the portable marker was not written: $dir/portable"

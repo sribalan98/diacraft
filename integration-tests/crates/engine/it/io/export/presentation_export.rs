@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 
 use crate::{blank_session, check_session, run, snapshot};
 
+const TABLE: &str = include_str!("presentation_export.tsv");
+
 /// 18:30:00 UTC on 12 December 2026.
 const NOW: i64 = 1_797_100_200;
 const NOW_TEXT: &str = "2026-12-12T18:30:00Z";
@@ -33,6 +35,7 @@ enum Ink {
 
 /// A page of a drawing built at random: its name, its size on paper, whether it is a background, whether it is marked hidden, its alt text and the label of its one shape.
 type BuiltPage = (String, (f64, f64), bool, bool, Option<String>, String);
+
 impl Dir {
     fn new() -> Dir {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -56,6 +59,24 @@ impl Drop for Dir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+fn table_pairs(case: &str, count: usize) -> Vec<(String, String)> {
+    rows(case, count).iter().map(|row| (row.get("name").to_owned(), row.get("value").to_owned())).collect()
+}
+
+fn custom_rows(case: &str, count: usize) -> Vec<(&'static str, &'static str, &'static str)> {
+    rows(case, count).iter().map(|row| (leak(row.get("name")), leak(row.get("type")), leak(row.get("value")))).collect()
 }
 
 /// The drawing `bytes` opened from `plan.vsdx`, with the clock at [`NOW`].
@@ -158,8 +179,8 @@ fn created(date: &str) -> String {
 /// A filled square with no line, half an inch a side.
 fn grey_square() -> String {
     let corner = |row: &str, ix: u32, x: &str, y: &str| format!("<Row T=\"{row}\" IX=\"{ix}\">{}{}</Row>", cell("X", x), cell("Y", y));
-    let cells = [("PinX", "1"), ("PinY", "1"), ("Width", "0.5"), ("Height", "0.5"), ("LocPinX", "0"), ("LocPinY", "0"), ("LinePattern", "0")];
-    let cells: String = cells.iter().map(|(name, value)| cell(name, value)).collect();
+    let cells = rows("grey_square_cells", 7);
+    let cells: String = cells.iter().map(|row| cell(row.get("name"), row.get("value"))).collect();
     let path =
         corner("MoveTo", 1, "0", "0") + &corner("LineTo", 2, "0.5", "0") + &corner("LineTo", 3, "0.5", "0.5") + &corner("LineTo", 4, "0", "0.5");
     shape(
@@ -306,7 +327,8 @@ fn a_picture_is_described_by_the_pages_alt_text() {
     let mut s = open(&dir, &drawing);
     let (_, package) = export(&mut s, &dir, json!({}));
     assert_eq!(titles(&package), [r#"<b>A & "B"</b>"#, "Titled", "Plain"]);
-    for (number, expected) in [(1, "Line 1\nLine 2"), (2, "Short"), (3, "Plain")] {
+    for row in rows("alt_texts", 3) {
+        let (number, expected) = (row.i64("number"), row.get("expected"));
         let slide = tree(&package, &format!("/ppt/slides/slide{number}.xml"));
         assert_eq!(find(&slide, "p:nvPicPr").child("cNvPr").unwrap().attr("descr"), Some(expected), "slide {number}");
     }
@@ -324,17 +346,7 @@ fn pairs(list: &[(&str, &str)]) -> Vec<(String, String)> {
 #[test]
 fn the_deck_holds_every_property_a_save_writes() {
     let dir = Dir::new();
-    let wanted = [
-        ("dc:title", "Garden plan"),
-        ("dc:subject", "Beds"),
-        ("dc:creator", "Ada Example"),
-        ("cp:keywords", "soil, sun"),
-        ("dc:description", "First draft"),
-        ("cp:lastModifiedBy", "Ben Example"),
-        ("cp:lastPrinted", "2026-11-20T08:00:00Z"),
-        ("cp:category", "Plans"),
-        ("dc:language", "en-GB"),
-    ];
+    let wanted = table_pairs("properties", 9);
     let given: String = wanted.iter().map(|(name, text)| format!("<{name}>{text}</{name}>")).collect();
     let app = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"><Manager>Cy Example</Manager><Company>Example Works</Company><HyperlinkBase>https://example.org/</HyperlinkBase><AppVersion>16.0000</AppVersion></Properties>"#;
     let drawing = VsdxBuilder::new()
@@ -344,23 +356,15 @@ fn the_deck_holds_every_property_a_save_writes() {
         .build();
     let mut s = open(&dir, &drawing);
     let (_, package) = export(&mut s, &dir, json!({}));
-    let mut expected = pairs(&wanted);
-    expected.extend(pairs(&[("dcterms:created", "2026-11-03T09:15:00Z"), ("dcterms:modified", NOW_TEXT)]));
+    let mut expected = wanted.clone();
+    let mut dates = table_pairs("saved_core_dates", 1);
+    dates.extend(pairs(&[("dcterms:modified", NOW_TEXT)]));
+    expected.extend(dates);
     expected.sort();
     let mut written = fields(&package, "/docProps/core.xml");
     written.sort();
     assert_eq!(written, expected);
-    assert_eq!(
-        fields(&package, "/docProps/app.xml"),
-        pairs(&[
-            ("Manager", "Cy Example"),
-            ("Company", "Example Works"),
-            ("HyperlinkBase", "https://example.org/"),
-            ("Application", "DiaCraft"),
-            ("Slides", "1"),
-            ("HiddenSlides", "0"),
-        ])
-    );
+    assert_eq!(fields(&package, "/docProps/app.xml"), table_pairs("app_fields", 6));
     let folder = dir.0.to_str().unwrap();
     for part in package.parts().filter(|name| !name.ends_with(".png")) {
         assert!(!std::str::from_utf8(package.part(part).unwrap()).unwrap().contains(folder), "{part} names a folder of the person's");
@@ -381,16 +385,19 @@ fn a_new_drawing_has_the_time_of_the_export_and_a_damaged_date_is_not_copied() {
     })
     .unwrap();
     let (_, package) = export(&mut s, &dir, json!({}));
-    let now = [("dc:title", "Untitled"), ("dcterms:created", NOW_TEXT), ("dcterms:modified", NOW_TEXT)];
-    assert_eq!(fields(&package, "/docProps/core.xml"), pairs(&now));
-    assert_eq!(fields(&package, "/docProps/app.xml"), pairs(&[("Application", "DiaCraft"), ("Slides", "1"), ("HiddenSlides", "0")]));
+    let mut now = table_pairs("new_now_fields", 1);
+    now.extend(pairs(&[("dcterms:created", NOW_TEXT), ("dcterms:modified", NOW_TEXT)]));
+    assert_eq!(fields(&package, "/docProps/core.xml"), now);
+    assert_eq!(fields(&package, "/docProps/app.xml"), table_pairs("new_drawing_fields", 3));
     assert!(package.part("/docProps/custom.xml").is_none());
 
     let damaged = core(&(created("yesterday") + "<cp:lastPrinted>2026-11-20</cp:lastPrinted>"));
     let mut s = open(&dir, &VsdxBuilder::new().core(&damaged).page(PageSpec::new(1, "A").sheet(&size_cells(4.0, 3.0))).build());
     let (_, package) = export(&mut s, &dir, json!({}));
     let written = fields(&package, "/docProps/core.xml");
-    assert_eq!(written, pairs(&[("dc:title", ""), ("dcterms:created", NOW_TEXT), ("dcterms:modified", NOW_TEXT)]));
+    let mut want = table_pairs("damaged_core_fields", 1);
+    want.extend(pairs(&[("dcterms:created", NOW_TEXT), ("dcterms:modified", NOW_TEXT)]));
+    assert_eq!(written, want);
 }
 
 /// The custom properties `rows` (name, type, value) of a drawing of one page, exported.
@@ -424,19 +431,7 @@ fn with_custom(dir: &Dir, rows: &[(&str, &str, &str)]) -> (Value, Package) {
 #[test]
 fn the_custom_properties_of_the_drawing_are_in_the_deck() {
     let dir = Dir::new();
-    let (answer, package) = with_custom(
-        &dir,
-        &[
-            ("Plot", "lpwstr", "12 b"),
-            ("Beds", "i4", "7"),
-            ("Area", "r8", "18.5"),
-            ("Fenced", "bool", "true"),
-            ("Planted", "filetime", "2026-04-01T00:00:00Z"),
-            ("plot", "lpwstr", "13"),
-            ("Parts", "vector", ""),
-            ("BuildNumberEdited", "i4", "1073745925"),
-        ],
-    );
+    let (answer, package) = with_custom(&dir, &custom_rows("custom_rows", 8));
     let root = tree(&package, "/docProps/custom.xml");
     let written: Vec<(String, String, String, String)> = root
         .elements()
@@ -445,14 +440,10 @@ fn the_custom_properties_of_the_drawing_are_in_the_deck() {
             (el.attr("pid").unwrap().to_owned(), el.attr("name").unwrap().to_owned(), value.name.clone(), value.text())
         })
         .collect();
-    let expected = [
-        ("2", "Plot", "vt:lpwstr", "12 b"),
-        ("3", "Beds", "vt:i4", "7"),
-        ("4", "Area", "vt:r8", "18.5"),
-        ("5", "Fenced", "vt:bool", "true"),
-        ("6", "Planted", "vt:filetime", "2026-04-01T00:00:00Z"),
-    ]
-    .map(|(pid, name, ty, value)| (pid.to_owned(), name.to_owned(), ty.to_owned(), value.to_owned()));
+    let expected: Vec<(String, String, String, String)> = rows("written_custom", 5)
+        .iter()
+        .map(|row| (row.get("pid").to_owned(), row.get("name").to_owned(), row.get("type").to_owned(), row.get("value").to_owned()))
+        .collect();
     assert_eq!(written, expected);
     assert_eq!(answer["properties_left_out"], json!(["plot", "Parts"]));
     for part in package.parts().filter(|name| !name.ends_with(".png")) {
@@ -542,7 +533,6 @@ fn a_deck_of_250_pages_has_pictures_as_large_as_a_deck_of_one() {
         assert_eq!(png.get(16..24), Some([2_400_u32.to_be_bytes(), 2_400_u32.to_be_bytes()].concat().as_slice()), "slide {number}");
     }
 }
-
 
 fn built_page() -> impl Strategy<Value = BuiltPage> {
     let name = "[^\\x00-\\x1f]{1,40}|[ -~]{30,255}";

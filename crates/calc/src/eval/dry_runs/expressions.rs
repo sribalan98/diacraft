@@ -6,21 +6,21 @@
 //! document is only borrowed). Its budget is the one it is made with, and [`Evaluation::exhausted`] says when it has run out: the caller counts the target it stopped on as failed and goes no
 //! further with the rule.
 
+mod evaluation;
+
+pub use evaluation::Evaluation;
+
 use std::sync::Arc;
 
-use diacraft_doc::{Document, SheetRef};
-use diacraft_formula::{Expr, Formula, ParseError, Qualifier};
+use diacraft_formula::{Expr, Formula, Qualifier};
 
-use crate::eval::{Budget, Env, EvalCtx, EvalOptions, Evaluator, OperandMode, SetfMode};
-use crate::registry::lookup;
-use crate::value::{CellError, Value};
-
+use crate::eval::calls::registry::lookup;
 
 /// The functions that act (the reference's page lists them as ones a rule may call and should not): a validation evaluation does nothing for each, and the call is TRUE. `SETF` and
 /// `SETATREF` are not here: the evaluator has them, and a validation evaluation never writes what they ask (`SetfMode::Inert`).
 const ACTION_FUNCTIONS: [&str; 8] = ["CALLTHIS", "DOCMD", "GOTOPAGE", "HYPERLINK", "OPENFILE", "PLAYSOUND", "RUNADDON", "RUNADDONWARGS"];
 
-/// Whether `name` is a function that acts, which a validation evaluation does nothing for (see [`ACTION_FUNCTIONS`]).
+/// An expression, parsed. A text that does not parse is an expression too: it keeps its parse error, and working it out gives an error value, as a text that cannot be worked
 /// out does.
 #[derive(Clone, Debug)]
 pub struct Expression {
@@ -32,12 +32,6 @@ impl Expression {
     #[must_use]
     pub fn parse(text: &str) -> Expression {
         Expression { formula: Arc::new(diacraft_formula::parse(text)) }
-    }
-
-    /// Why the text does not parse, if it does not.
-    #[must_use]
-    pub fn syntax_error(&self) -> Option<ParseError> {
-        self.formula.ast.as_ref().err().copied()
     }
 
     /// The name of every function the expression calls, as written, in the order met, each name once (without regard to letter case). A text that does not parse calls none.
@@ -79,10 +73,9 @@ impl Expression {
 pub fn knows_function(name: &str) -> bool {
     lookup(name).is_some()
 }
+
+/// Whether `name` is a function that acts, which a validation evaluation does nothing for (see `ACTION_FUNCTIONS`).
 #[must_use]
 pub fn is_action_function(name: &str) -> bool {
     ACTION_FUNCTIONS.iter().any(|f| f.eq_ignore_ascii_case(name))
-}
-
-/// An expression, parsed. A text that does not parse is an expression too: it gives [`Expression::syntax_error`], and working it out gives an error value, as a text that cannot be worked
 }

@@ -1,6 +1,6 @@
-//! Part B: **a decode and a save hold one part's tree at a time.** An open asks its source for a part, reads it, lets the tree go, and asks for the
-//! next ([`PartSource`]); a save makes a part, checks it as an open would read it, hands it over and lets it go ([`save_parts`]). The first figures of the open
-//! budget were sized for every part's tree held at once.
+//! **A decode and a save hold one part's tree at a time.** An open asks its source for a part, reads it, lets the tree go, and asks for the next
+//! ([`PartSource`]); a save makes a part, checks it as an open would read it, hands it over and lets it go ([`save_parts`]). The first figures of the
+//! open budget were sized for every part's tree held at once.
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -109,6 +109,9 @@ impl PartSource for Pictures {
 impl diacraft_sheetxml::model::BlobSource for Pictures {
     fn get(&self, _id: diacraft_sheetxml::model::BlobId) -> Option<Arc<[u8]>> {
         Some(Arc::clone(&self.blob))
+    }
+}
+
 fn malformed(part: &str, why: &'static str) -> CodecError {
     CodecError::Malformed { part: part.to_owned(), why }
 }
@@ -379,9 +382,6 @@ proptest! {
             (Err(a), Err(b)) => prop_assert_eq!(a, b),
             (a, b) => prop_assert!(false, "a part at a time says {a:?} and the save of every part says {:?}", b.map(|_| ())),
         }
-    }
-}
-
     }
 }
 

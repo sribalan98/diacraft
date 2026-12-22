@@ -1,39 +1,13 @@
 //! Where a drag of the window lands: the engine's snap, asked while the drag goes on, and the marks drawn of what it snapped to.
 //!
-//! **The window does not snap by itself.** A move, a resize, a turn, a drop and a connector's free end are sent with `snap: {zoom, scaling, view, ...}` and the engine
-//! snaps them by the document's Snap and Glue settings, guides and other shapes included, and holds a box pulled to a guide to it. The preview
-//! asks the engine the same question first, through the same functions the commands call (`diacraft_engine::snap`: `snap_ext`, `bounds_of`, `frame_of_shapes`,
-//! `own_points`, `dropped_points`, `snap_resize_ext`, `snap_turn`) with the same words, so that it shows where the release lands
-//! (`docs/editing-commands.md`, "Snap, grid and guides"):
-//!
-//! * a **move** snaps the box of the shapes where the drag puts them, with their own connection points pulled with it, as `shape.move` does; the box is the one the
-//!   command aligns by (`bounds_of`: for a shape turned by other than whole quarter turns, the box round the paths it draws), and **one turned shape
-//!   also lines up its own sides** (`frame_of_shapes`), the box, the points and the frame worked out once for the drag ([`MoveSubject`]) and moved by the
-//!   distance at each move. **Shift keeps the move to the page axis the whole drag has gone farther along** (`lock`), and the free axis snaps;
-//! * a **resize** is `snap_resize_ext`, as `shape.resize`'s: a shape that is turned or flipped is snapped along its own axes, a corner keeps the
-//!   proportions and a side only with Shift (`keep`), and a width or height stops at that of a shape in the view (`view`);
-//! * a **turn** by the rotation handle is `snap_turn`, as `shape.rotate`'s with `snap: {zoom, radius}`: another shape's angle within reach, else the
-//!   step the distance from the pin gives;
-//! * a **drop** snaps the box of the master at the pointer, with the master's own connection points pulled with it as `shape.drop` pulls the new shape's
-//!   (`dropped_points` for a stock master and `dropped_points_of_file` for a master of a stencil file);
-//! * a connector's **free end** snaps as the end of a connector (`Use::Connect`), and is drawn glued where it lands on a connection point;
-//! * a **drawing tool's point**, and the end of a line that is dragged, is pulled along the extension lines of the shapes the pointer came near too (`extend.rs`);
-//! * a **text box** of the Text tool is dragged out from the corner the press landed at, its moved sides snapped as a resize's are, with the width or height of a shape in the view
-//!   (`text_box_snap`), and the Text Block tool's drags snap places (their commands take no `snap`, so what is sent is what the snap gave).
-//!
-//! **What the snap draws is the engine's marks** ([`Mark`], `snap.marks`): every line the landed box lies on from the box to the nearest aligned shape (along a turned
-//! shape's own side too), every equal gap with its value, the places met, the sizes and the angles; `paint.rs` draws each by its segment.
-//!
-//! **The page as the snap reads it is kept** ([`SnapCache`]: the guides, the grid, the settings) while the drawing, its revision and the page stay as they are, and
-//! **what the snap asks of the shapes of the page (their index and the target set) is made by [`SnapReader`](crate::snap_reader::SnapReader), off the window's thread
-//! **A drag begins by asking for it, the first frames go as the pointer made them (no snap is asked or sent: the preview is the release), and the moves after
-//! that are queries (the review: 36 ms a move when each move read the page again; 81 ms for the first on 5,000 shapes).
-//!
-//! **Alt held turns snapping off for the drag** (the window's own, as the docs say): nothing is asked and no `snap` is sent. A connector's end, and the end of a line a drawing tool
-//! draws, is still glued to a connection point it is on (`point_under`, `edit/gesture.rs`): the glue is not a snap.
-//!
-//! Lengths are paper inches, as the editing commands have them. What is sent is rounded to a millionth of an inch ([`super::inch`]), and the preview is
-//! worked out from the rounded numbers, so that it is the release to the last digit the engine sees.
+//! The window snaps nothing by itself (`docs/commands/page.md`, "Snapping in the window"): each drag is sent with `snap`, and the preview asks
+//! the engine the same question first, through the functions the command calls (`diacraft_engine::snap`), so it shows where the release lands.
+//! A move snaps the box `bounds_of` gives with the shapes' own points (one turned shape lines up its own sides too), a resize
+//! is `snap_resize_ext`, a turn `snap_turn`, a drop the master's box with its points, a connector's free end a place that
+//! glues, and a drawing tool's point is pulled along extension lines too (`extend.rs`). The marks are the engine's, drawn by `paint.rs`.
+//! The page as the snap reads it is kept (`SnapCache`), and its index of the shapes is made off the window's thread by
+//! [`SnapReader`](crate::snap_reader::SnapReader): until it is ready a drag goes as the pointer made it, and the release without `snap`.
+//! Alt held turns snapping off. Lengths are sent rounded to a millionth of an inch (`crate::edit::inch`), so the preview is the release.
 
 use std::sync::Arc;
 
@@ -44,16 +18,14 @@ use diacraft_engine::snap::{
 
 use diacraft_engine::draw::LegSubject;
 
-use super::Cx;
-use super::geom::P;
 use crate::app::DiacraftApp;
-use crate::snap_reader::{Job, Kind, PageKey, Warm};
-
-/// A length as the window sends it: rounded to a millionth of an inch, as [`super::inch`] writes it.
+use crate::canvas::snap_reader::{Job, Kind, PageKey, Warm};
+use crate::edit::Cx;
+use crate::edit::geom::P;
 
 /// Where a place lands: the place, the connection point it is glued to (`Use::Connect` only), and what it snapped to.
 #[derive(Clone, Debug, PartialEq)]
-pub struct PointSnap {
+pub(crate) struct PointSnap {
     pub at: P,
     pub glued: Option<(u32, u32)>,
     pub marks: Vec<Mark>,
@@ -62,7 +34,7 @@ pub struct PointSnap {
 /// The page as the snap reads it, kept while the document and the page stay as they are: what the guides are drawn from, the grid's lines, and every
 /// snap of a drag (`SnapPage`'s own advice: made when a drag begins and again after an edit). Keyed by the drawing's generation as well as the
 /// revision, since an opened file's session counts its revisions from 1 again.
-pub struct SnapCache {
+pub(crate) struct SnapCache {
     key: PageKey,
     /// Shared with the reader's thread, which makes its index of the shapes and its set of targets there.
     pub page: Arc<SnapPage>,
@@ -80,7 +52,7 @@ pub struct SnapCache {
 /// What a move snaps, worked out once for the drag (not at each move of the pointer: finding each shape is a walk of the page): the shapes that move,
 /// the box they align by now, their own connection points now and, for one turned shape, its own frame now, at the drawing's generation and revision it was read at.
 #[derive(Clone, Debug)]
-pub struct MoveSubject {
+pub(crate) struct MoveSubject {
     pub key: (u64, u64),
     /// The shapes that move (for a copy, the shapes copied).
     pub ids: Vec<u32>,
@@ -104,7 +76,7 @@ impl SnapCache {
     }
 
     /// Whether the page is ready for `want`.
-    pub fn is_ready_for(&self, want: &Warm) -> bool {
+    pub(crate) fn is_ready_for(&self, want: &Warm) -> bool {
         self.warm.contains(want)
     }
 }
@@ -207,7 +179,6 @@ impl DiacraftApp {
         let framed = self.session.document().is_some_and(|doc| frame_of_shapes(doc, page, ids).is_some());
         self.snap_ready(page, ids, Kind::Box { framed })
     }
-
 
     /// The display's scaling the window draws at: its device pixels to a point (egui's `pixels_per_point`, 1 at 100% and 1.25 at 125%), as the last frame
     /// had it. The grid drawn at a zoom depends on it, and so do the lines a drag snaps to: every
@@ -385,12 +356,13 @@ impl DiacraftApp {
     }
 }
 
+/// A length as the window sends it: rounded to a millionth of an inch, as `crate::edit::inch` writes it.
 pub fn sent(v: f64) -> f64 {
     (v * 1.0e6).round() / 1.0e6
 }
 
 /// Notes that the reader has made a page ready for `done`, in the list of what it is ready for (`SnapCache::warm`). **The page is ready for the shapes of the last answer only**
-/// (of the re-review): the engine holds one set of targets for a page, the one it built last, and that set leaves out the shapes that moved in the request
+/// The engine holds one set of targets for a page, the one it built last, and that set leaves out the shapes that moved in the request
 /// it was built for, so what was made ready for other shapes (a drag of another shape at the same revision, which was cancelled) is no longer ready, and a window that still said
 /// it was would build that set on its own thread. The kinds of query the one landing asks for (the Text tool's two) move the same shapes, and stay, **each once**: there are as
 /// many as there are kinds of query (seven), so the list is short and needs no cap.
@@ -403,7 +375,7 @@ fn note_ready(warm: &mut Vec<Warm>, done: Warm) {
 
 /// A mark as `ui.inspect` tells it, so that a client reads what the window draws: `{mark: "line" | "gap" | "place" | "size" | "angle" | "extension", ...}` with the segment of a line or a
 /// gap (`from`, `to`), the `points` of an extension line and the `label` of a gap, a size or an angle, as the preview paints them. Lengths are paper inches, rounded to a millionth.
-pub fn mark_json(mark: &Mark) -> serde_json::Value {
+pub(crate) fn mark_json(mark: &Mark) -> serde_json::Value {
     use serde_json::json;
     let at = |p: P| json!([sent(p.0), sent(p.1)]);
     match mark {
@@ -437,6 +409,7 @@ pub fn view_of(cx: &Cx) -> [f64; 4] {
     let (lo, hi) = cx.view.visible(cx.area);
     [sent(lo.0), sent(lo.1), sent(hi.0), sent(hi.1)]
 }
+
 /// Runs a query of the snap, and counts the index of a page's shapes and the sets of targets it made on this thread (the engine's own counts, `snap::counts`): there should be
 /// none, since the reader made them before the query was asked (a test of the window holds both counts to 0).
 fn counting_builds<T>(query: impl FnOnce() -> T) -> T {
@@ -451,6 +424,9 @@ fn counting_builds<T>(query: impl FnOnce() -> T) -> T {
 }
 
 #[cfg(test)]
-mod tests {
-    /// What a page is ready for after each answer (of the re-review): the kinds of one landing stay together, an answer that comes twice is one
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/drags/snapping/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/drags/snapping/seams.rs"]
+mod seams;

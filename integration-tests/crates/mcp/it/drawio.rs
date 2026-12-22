@@ -165,9 +165,9 @@ fn scenejson_open_is_the_engine_open() {
     let outside = other.write("outside.json", &bytes);
     let roots = AutomationRoots::new(&[folder.path()], &[folder.path()]).unwrap().unwrap();
     let mut server = Server::new();
-    let denied = file_access::confine(Some(&roots), || server.run("file.open", json!({"path":outside}))).unwrap_err();
+    let denied = file_access::confine_automation(Some(&roots), || server.run("file.open", json!({"path":outside}))).unwrap_err();
     assert!(denied.contains("--automation-read-root"), "{denied}");
-    let opened = file_access::confine(Some(&roots), || server.run("file.open", json!({"path":path}))).unwrap();
+    let opened = file_access::confine_automation(Some(&roots), || server.run("file.open", json!({"path":path}))).unwrap();
     assert_eq!(opened["file"]["variant"], "excalidraw");
     assert_eq!(opened["file"]["form"], "scene");
     assert_eq!(opened["title"], "scene");

@@ -7,9 +7,9 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape_with};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
 use crate::run;
-use crate::stencil_open::box_cells;
+use crate::stencil::store::stencil_open::box_cells;
+use crate::support::native_common::Dir;
 
 /// A core part and a document sheet that say the drawing is in German (Germany).
 const GERMAN_CORE: &str = concat!(

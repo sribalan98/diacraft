@@ -1,4 +1,4 @@
-//! **The flips a save into the file still refused** (the bullet on flips, item 6; owner's rulings Q32B (a) and Q37 (b) of 2026-12-05): a caption, a dimension line, a text
+//! **The flips a save into the file writes** (the bullet on flips, item 6): a caption, a dimension line, a text
 //! box that holds more than its text, an element with no content flipped beside a change of its text, outlines of NURBS, splines and infinite lines, a turn of a plain element whose transform flips it, and a
 //! 3-D scene. Embedded objects, tables and form controls stay refused, in new words. The vectors are.
 //!
@@ -9,9 +9,9 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Row, Section, ShapeType, Text, TextPart, Value};
 use diacraft_odg::WriteError;
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, num_of, open, part, real, set_num, shape_mut};
-use crate::write_splice_flip::{
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, num_of, open, part, real, set_num, shape_mut};
+use crate::write::plan::write_splice_flip::{
     GR, attr, connected, drawing, element, flips, geometry, id_of, keep_for_a_look, put, same_turn, saved, shape_named, start_tag, style,
 };
 
@@ -39,6 +39,7 @@ pub(crate) const PLAIN_TRIANGLE: &str = r#"<draw:custom-shape draw:style-name="g
 
 const FLIPPED_RECT: &str = r#"<draw:rect draw:style-name="gr1" draw:layer="layout" draw:name="R" svg:width="2in" svg:height="1in" draw:transform="scale (1 -1) translate (1in 3in)"/>"#;
 const FLIPPED_ACROSS: &str = r#"<draw:ellipse draw:style-name="gr1" draw:layer="layout" draw:name="R" svg:width="2in" svg:height="1in" draw:transform="scale (-1 1) translate (3in 2in)"/>"#;
+
 pub(crate) fn content(bytes: &[u8]) -> String {
     part(bytes, "content.xml")
 }
@@ -135,7 +136,7 @@ fn v129_a_turn_of_a_flipped_caption_is_written_upright_with_its_angle_in_data_an
     let o3 = again(&o2, &doc);
     let text = content(&o3.bytes);
     let turned = element(&text, "Q");
-    // The owner's Q39 (a): a callout's frame is written upright about its middle, its turn riding in DiaCraft's data, so no `draw:transform` says it.
+    // A callout's frame is written upright about its middle, its turn riding in DiaCraft's data, so no `draw:transform` says it.
     assert_eq!(attr(start_tag(&turned), "draw:transform"), None, "{turned}");
     assert_eq!(point_of(&text), ("2.5in".to_owned(), "2in".to_owned()));
     let q = shape_named(&o3.doc, "Q");
@@ -359,7 +360,7 @@ fn v133_a_flip_of_a_custom_shape_whose_outline_is_a_nurbs_writes_it_as_bezier_pi
     let path = path_of(&text, "N");
     assert!(path.contains("C 5400 0 16200 0 21600 21600"), "the cubic of the spline, exactly: {path}");
     assert_eq!(attr(geometry(&element(&text, "N")), "draw:mirror-vertical").as_deref(), Some("true"));
-    crate::write_splice_flip::same_outline(shape_named(&doc, "N"), shape_named(&back.doc, "N"), "the rows come back");
+    crate::write::plan::write_splice_flip::same_outline(shape_named(&doc, "N"), shape_named(&back.doc, "N"), "the rows come back");
 
     // A weight of 2 is no polynomial: Béziers fitted within 1E-4 of the diagonal.
     let mut doc = with(&o, id, &[("FlipY", 1.0)]);
@@ -381,7 +382,7 @@ fn v133_a_flip_of_a_custom_shape_whose_outline_is_a_nurbs_writes_it_as_bezier_pi
         let off = drawn.iter().map(|p| (p.0 - x / w).hypot(p.1 - y / w)).fold(f64::MAX, f64::min);
         assert!(off < 1e-4 * 5f64.sqrt() + 1e-3, "at {t}: {off} in from the curve");
     }
-    crate::write_splice_flip::same_outline(shape_named(&doc, "N"), shape_named(&back.doc, "N"), "the rows come back");
+    crate::write::plan::write_splice_flip::same_outline(shape_named(&doc, "N"), shape_named(&back.doc, "N"), "the rows come back");
 }
 
 #[test]
@@ -406,10 +407,9 @@ fn v133_a_spline_a_turned_elliptical_arc_and_an_infinite_line_are_written_by_the
         keep_for_a_look(&format!("v133_{}.odg", what.replace(' ', "_")), &written.bytes);
         let path = path_of(&content(&written.bytes), "N");
         assert!(path.contains(wanted), "{what}: {path}");
-        crate::write_splice_flip::same_outline(shape_named(&doc, "N"), shape_named(&back.doc, "N"), what);
+        crate::write::plan::write_splice_flip::same_outline(shape_named(&doc, "N"), shape_named(&back.doc, "N"), what);
     }
 }
-
 
 #[test]
 fn v134_a_turn_or_a_resize_of_a_plain_element_whose_transform_flips_it_writes_the_frame_flipped() {

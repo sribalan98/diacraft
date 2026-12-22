@@ -5,7 +5,8 @@
 
 use diacraft_odg::{DiffCounts, DiffWork, Limits, PackageDiff, diff_packages_counted};
 
-use crate::build::{drawing, page, shape};
+use crate::support::build::{drawing, page, shape};
+use crate::support::{item_deflated, item_stored};
 
 fn cost(a: &[u8], b: &[u8]) -> (PackageDiff, DiffWork) {
     let mut work = DiffWork::default();
@@ -146,20 +147,20 @@ fn a_comparison_parses_the_manifests_and_the_parts_that_differ_and_nothing_else(
 // ---- The copy's walk of the local headers' extra fields and the reason words of what a copy leaves out.
 
 /// A package of `mimetype`, `content.xml`, `styles.xml`, the manifest and `folders` folders whose local headers each hold `records` empty
-/// extra records (the review's shape: 2,000 folders of 16,383 made 131 MB).
+/// extra records (2,000 folders of 16,383 made 131 MB).
 fn empty_records(folders: usize, records: usize) -> Vec<u8> {
-    use crate::build::{DRAWING, files, manifest};
-    use crate::zipbuild::{Item, build};
+    use crate::support::build::{DRAWING, files, manifest};
+    use crate::support::zipbuild::build;
     let area: Vec<u8> = (0..records).flat_map(|_| [0x99u8, 0x99, 0, 0]).collect();
-    let mut items = vec![Item::stored("mimetype", DRAWING.as_bytes())];
+    let mut items = vec![item_stored("mimetype", DRAWING.as_bytes())];
     for (name, bytes) in files("") {
-        items.push(Item::deflated(&name, &bytes));
+        items.push(item_deflated(&name, &bytes));
     }
     for k in 0..folders {
-        items.push(Item::stored(&format!("d{k}/"), b"").with_local_extra(&area));
+        items.push(item_stored(&format!("d{k}/"), b"").with_local_extra(&area));
     }
     let rows = [("content.xml", "text/xml"), ("styles.xml", "text/xml"), ("meta.xml", "text/xml"), ("settings.xml", "text/xml")];
-    items.push(Item::deflated("META-INF/manifest.xml", manifest(DRAWING, &rows).as_bytes()));
+    items.push(item_deflated("META-INF/manifest.xml", manifest(DRAWING, &rows).as_bytes()));
     build(&items)
 }
 

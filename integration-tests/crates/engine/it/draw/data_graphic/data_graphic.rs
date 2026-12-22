@@ -1,8 +1,7 @@
 //! The sixteen data graphic styles (`data_graphic.designs`, `data_graphic.apply`, `data_graphic.remove`, `data_graphic.list`), through `Session::execute` as the control channel, the CLI
 //! and MCP call them. The names, the board places, the inks, the proportions and the values shown are those of DiaCraft's own design boards
 //! (`docs/design/decorative-sets/0.2.6/MANIFEST.md`, "Data graphic styles"); the pictures are not part of the program. Five of the sixteen follow a Shape Data field; the other eleven show the
-//! boards' sample values (`docs/editing-commands.md`, "Data graphics").
-
+//! boards' sample values (`docs/commands/data.md`, "Data graphic designs").
 
 mod after_link;
 mod bar_styles;
@@ -29,8 +28,11 @@ mod types;
 use std::collections::BTreeMap;
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, SectionKey, Shape, ShapeType, SheetRef, TextPart};
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
+use diacraft_engine::{Session, draw::shapedata::type_number};
+use serde_json::{Value as Json, json};
+
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 const DESIGNS: [Recipe; 16] = [
@@ -67,6 +69,7 @@ const OCHRE: &str = "#cca252";
 /// The sixteen designs in board order: name, board, row, column, the logical field, and what a design follows (`min_max`: the number of a field between a minimum and a maximum; `text`:
 /// the text of a field; nothing for a design that shows its sample).
 type Recipe = (&'static str, &'static str, u64, u64, (f64, f64), Option<&'static str>);
+
 /// The fill and the line of a part, by their inks.
 type Inks = (Option<String>, Option<String>);
 
@@ -271,7 +274,7 @@ fn the_designs_are_the_sixteen_of_the_boards_with_their_places_fields_inks_and_w
 /// The recipe table of the manifest: the names, the board places and the inks of each design.
 #[test]
 fn the_names_places_and_inks_are_those_of_the_recipe_table_of_the_manifest() {
-    let manifest = include_str!("../../../../docs/design/decorative-sets/0.2.6/MANIFEST.md");
+    let manifest = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/design/decorative-sets/0.2.6/MANIFEST.md"));
     let section = manifest.split("## Data graphic styles").nth(1).and_then(|t| t.split("## Embellishments").next()).expect("the section");
     let recipes: Vec<(String, String, u64, u64, Vec<String>)> = section
         .lines()
@@ -517,7 +520,7 @@ fn a_changed_value_changes_the_designs_that_follow_it_and_no_other_and_no_other_
     // Each shape has its own values, and five graphics follow five different ones.
     let mut hosts = Vec::new();
     for (k, design) in ["estuary-gauge", "ink-reservoir", "tidal-orbit", "harbor-dial", "sail-tag"].iter().enumerate() {
-        let id = host(&mut s, 2.0 + k as f64 * 1.5, 7.0);
+        let id = host(&mut s, 2.0 + u32::try_from(k).unwrap() as f64 * 1.5, 7.0);
         let typed = format!("{}", 10 * (k + 1));
         run(&mut s, "shapedata.set", json!({"id": id, "row": "Progress", "value": typed}));
         run(&mut s, "shapedata.set", json!({"id": id, "row": "Owner", "value": format!("owner {k}")}));
@@ -528,7 +531,7 @@ fn a_changed_value_changes_the_designs_that_follow_it_and_no_other_and_no_other_
     // The other eleven, on shapes of their own with the same data.
     let mut samples = Vec::new();
     for (k, design) in DESIGNS.iter().filter(|d| d.5.is_none()).enumerate() {
-        let id = host(&mut s, 1.0 + k as f64 * 0.7, 3.0);
+        let id = host(&mut s, 1.0 + u32::try_from(k).unwrap() as f64 * 0.7, 3.0);
         let g = apply(&mut s, &slug(design.0), json!({"ids": [id]}));
         samples.push((slug(design.0), id, g));
     }
@@ -732,8 +735,8 @@ fn shingle_stack_is_two_columns_of_five_blocks_six_teal_from_the_bottom() {
     let inks: Vec<&str> = blocks.iter().map(|b| b.2.as_str()).collect();
     assert_eq!(&inks[..6], [TEAL; 6], "the six from the bottom");
     assert_eq!(&inks[6..], [MIST; 4], "the four above");
-    let columns: std::collections::BTreeSet<i64> = blocks.iter().map(|b| b.1.round() as i64).collect();
-    let rows_of: std::collections::BTreeSet<i64> = blocks.iter().map(|b| b.0.round() as i64).collect();
+    let columns: std::collections::BTreeSet<i64> = blocks.iter().map(|b| type_number(b.1.round()).unwrap()).collect();
+    let rows_of: std::collections::BTreeSet<i64> = blocks.iter().map(|b| type_number(b.0.round()).unwrap()).collect();
     assert_eq!((columns.len(), rows_of.len()), (2, 5), "two columns of five");
     assert!(all.values().all(|m| line(&s, m.id) == Some((INK.to_owned(), 1.5))), "thin ink outlines: the blocks are small");
 }
@@ -1086,7 +1089,7 @@ fn several_shapes_take_a_design_each_with_their_own_value_in_one_step() {
     let mut s = blank_session();
     let ids: Vec<u32> = (0..3)
         .map(|k| {
-            let id = host(&mut s, 2.0 + k as f64 * 2.0, 5.0);
+            let id = host(&mut s, 2.0 + u32::try_from(k).unwrap() as f64 * 2.0, 5.0);
             run(&mut s, "shapedata.set", json!({"id": id, "row": "Progress", "value": format!("{}", 25 * (k + 1))}));
             id
         })
@@ -1103,7 +1106,7 @@ fn several_shapes_take_a_design_each_with_their_own_value_in_one_step() {
         .collect();
     assert_eq!(made.iter().map(|m| m.1).collect::<Vec<_>>(), ids);
     for (k, (g, _)) in made.iter().enumerate() {
-        close(drawn_share(&s, "tidal-orbit", *g), 0.25 * (k as f64 + 1.0), "its own value");
+        close(drawn_share(&s, "tidal-orbit", *g), 0.25 * (u32::try_from(k).unwrap() as f64 + 1.0), "its own value");
     }
     // A repeated ID is one shape.
     run(&mut s, "data_graphic.remove", json!({"ids": ids}));
@@ -1287,7 +1290,7 @@ fn the_graphics_of_a_drawing_come_back_from_a_diacraft_drawing_and_from_a_vsdx_o
         let mut made: Vec<(String, u32, u32)> = Vec::new();
         for (k, design) in ["estuary-gauge", "ink-reservoir", "tidal-orbit", "harbor-dial", "sail-tag", "reef-beads", "kelp-spark"].iter().enumerate()
         {
-            let id = host(&mut s, 2.0 + (k % 4) as f64 * 2.0, 8.0 - (k / 4) as f64 * 3.0);
+            let id = host(&mut s, 2.0 + u32::try_from(k % 4).unwrap() as f64 * 2.0, 8.0 - u32::try_from(k / 4).unwrap() as f64 * 3.0);
             let g = apply_to(&mut s, design, id);
             made.push((design.to_string(), id, g));
         }
@@ -1333,7 +1336,7 @@ fn the_graphics_of_a_drawing_come_back_from_an_odg_as_shapes_that_draw_the_same(
     let mut s = blank_session();
     let mut made: Vec<(String, u32, u32)> = Vec::new();
     for (k, design) in ["estuary-gauge", "tidal-orbit", "harbor-dial", "sail-tag", "mica-meter"].iter().enumerate() {
-        let id = host(&mut s, 2.0 + (k % 3) as f64 * 2.5, 8.0 - (k / 3) as f64 * 3.0);
+        let id = host(&mut s, 2.0 + u32::try_from(k % 3).unwrap() as f64 * 2.5, 8.0 - u32::try_from(k / 3).unwrap() as f64 * 3.0);
         let g = apply_to(&mut s, design, id);
         made.push((design.to_string(), id, g));
     }

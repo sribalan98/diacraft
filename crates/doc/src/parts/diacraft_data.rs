@@ -9,15 +9,12 @@
 
 use std::sync::Arc;
 
-use crate::document::Document;
-use crate::raw::{RawAttrs, RawElement, RawNode};
+use crate::parts::document::Document;
+use crate::sheet::raw::{RawAttrs, RawElement, RawNode, local_name};
 
 /// The namespace of the payload of the DiaCraft part, and of DiaCraft's own markup in every format: the one that is read and written.
 /// It must not vary once a release has written it. (APPID: it is based on the domain `diacraft.app`, as the application's id `app.diacraft` is.)
 pub const DIACRAFT_URN: &str = "urn:app.diacraft:extension";
-
-/// A child of the DiaCraft data as [`Document::set_diacraft_child_with`] takes it: its attributes, and the nodes it holds.
-pub type DataChild<'a> = (&'a [(&'a str, &'a str)], Vec<RawNode>);
 
 /// The `version` this build reads and writes. Data of another version is kept as it is and not interpreted.
 pub const DIACRAFT_VERSION: &str = "1";
@@ -26,19 +23,18 @@ pub const DIACRAFT_VERSION: &str = "1";
 const PREFIX: &str = "dc";
 
 /// The child of the data that holds the Page Breaks box (View, Show, Page Breaks) where the drawing's window does not: its attribute `on` is `1` for a box
-/// turned on. Puts the box in the drawing window's `ShowPageBreaks` where a drawing has a VSDX place for it ([`crate::WindowFlags::page_breaks`]),
-/// and reads the window first.
+/// turned on. The engine puts the box in the drawing window's `ShowPageBreaks` where a drawing has a VSDX place for it
+/// ([`crate::WindowFlags::page_breaks`]), and reads the window first.
 pub const PAGE_BREAKS_CHILD: &str = "page_breaks";
 
-/// An element or attribute name without its prefix.
-fn local(name: &str) -> &str {
-    name.rsplit_once(':').map_or(name, |(_, local)| local)
+/// A child of the DiaCraft data as [`Document::set_diacraft_child_with`] takes it: its attributes, and the nodes it holds.
+pub(crate) type DataChild<'a> = (&'a [(&'a str, &'a str)], Vec<RawNode>);
 
 impl Document {
     /// What the data says of the Page Breaks box ([`PAGE_BREAKS_CHILD`]): `Some(true)` for `on` `1` or `true`, `Some(false)` for `0` or `false` (blanks round them aside),
     /// `None` when it holds no such child or another value.
     pub fn page_breaks_in_data(&self) -> Option<bool> {
-        crate::window_flags::value_of(self.diacraft_child(PAGE_BREAKS_CHILD)?.attrs.get("on")?)
+        crate::parts::window_flags::value_of(self.diacraft_child(PAGE_BREAKS_CHILD)?.attrs.get("on")?)
     }
 
     /// The child of the DiaCraft data called `local` (by its name without the prefix), if the document has the data, the data is of the version this
@@ -49,7 +45,7 @@ impl Document {
             return None;
         }
         data.children.iter().find_map(|c| match c {
-            RawNode::Element(el) if local(&el.name) == local_name => Some(el),
+            RawNode::Element(el) if crate::sheet::raw::local_name(&el.name) == local_name => Some(el),
             _ => None,
         })
     }
@@ -96,7 +92,7 @@ impl Document {
         if version(current) != Some(DIACRAFT_VERSION) {
             return false;
         }
-        let at = current.children.iter().position(|c| matches!(c, RawNode::Element(el) if local(&el.name) == local_name));
+        let at = current.children.iter().position(|c| matches!(c, RawNode::Element(el) if crate::sheet::raw::local_name(&el.name) == local_name));
         let mut next = current.clone();
         let mut emptied = false;
         match (at, child) {
@@ -139,8 +135,7 @@ fn prefix(name: &str) -> Option<&str> {
 /// The `version` the data states: the attribute called `version` in the prefix of the element's own name.
 fn version(data: &RawElement) -> Option<&str> {
     let want = prefix(&data.name);
-    data.attrs.iter().find(|(name, _)| local(name) == "version" && prefix(name) == want).map(|(_, value)| value)
-}
+    data.attrs.iter().find(|(name, _)| local_name(name) == "version" && prefix(name) == want).map(|(_, value)| value)
 }
 
 /// Names each element of `nodes`, to any depth, in `prefix` where it has no prefix of its own. A walk with no recursion, one step for each element.

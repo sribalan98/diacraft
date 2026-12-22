@@ -3,7 +3,7 @@
 //! `window`'s, which are ignored unless asked for: they start the app on this machine's screen.
 //!
 //! Tests may unwrap and panic: a failing assertion is the point of a test.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
 
 mod allocator;

@@ -1,8 +1,24 @@
+//! The reader of a number field's entry: numbers with units, summed, in the field's own unit by default.
+
+use super::{Field, Token};
+use diacraft_units::{Unit, parse_unit};
+
 /// The deepest parentheses nest.
 const MAX_DEPTH: usize = 16;
 
 /// A value of the arithmetic: a number in the base unit (inches, degrees) and its dimension (1 for a length or an angle, 0 for a plain number).
 #[derive(Clone, Copy, Debug)]
+pub(super) struct Value {
+    pub(super) number: f64,
+    pub(super) dimension: u8,
+}
+
+pub(super) struct Parser<'a> {
+    pub(super) tokens: &'a [Token],
+    pub(super) at: usize,
+    pub(super) field: Field,
+    /// The factor of the field's own unit to the base unit: what a plain number in a sum means.
+    pub(super) default: f64,
 }
 
 impl Parser<'_> {
@@ -10,6 +26,7 @@ impl Parser<'_> {
         self.tokens.get(self.at)
     }
 
+    pub(super) fn expression(&mut self, depth: usize) -> Result<Value, String> {
         let mut left = self.term(depth)?;
         while let Some(op) = self.peek().cloned() {
             match op {
@@ -156,3 +173,6 @@ fn capital(words: &str) -> String {
     chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default()
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/units/lengths/parser/tests.rs"]
+mod tests;

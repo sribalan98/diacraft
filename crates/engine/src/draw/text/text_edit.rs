@@ -1,32 +1,20 @@
-//! The text of a shape: a range of its characters replaced, and nothing else of it touched (of the M3 review).
+//! The text of a shape: a range of its characters replaced, and nothing else of it touched (`docs/commands/text.md` "The text of a
+//! shape").
 //!
-//! A shape's text is kept in parts (`TextPart`): the characters, the `cp`, `pp` and `tp` markers that start a run, a paragraph and a tab list,
-//! and the `fld` fields with the text they display. The markers and the rows they name must stay in step, so an edit of the text changes
-//! the characters and **no marker and no field**: typing over `cd` to give `ce` changes the character data and nothing else.
-//!
-//! **The editable text** is the characters of the text the shape shows, the parts that are `Chars` put end to end; a field is not in it (it is not typed over:
-//! its result is the field's), and neither is a marker. **The text a shape shows is its own, and when it holds none its master's** ([`shown_parts`]): a UML compartment that has
-//! not been typed in holds no text and shows `+ attribute : Type`, and those are its characters. A **range** `start..end` is counted in characters (Unicode scalar values, not bytes)
-//! of the editable text; `start == end` is a point. [`set_text_range`] replaces the characters of a range with new ones, and **a shape that shows its master's text takes it as its own
-//! with the change made**, markers and fields in their places, and goes on inheriting while nothing is changed:
-//!
-//! * every marker and every field stays, in its place, whatever the range covers (ours: no specification says what typing over a
-//!   selection that holds a field does, and keeping the field is the edit that loses nothing);
-//! * the new characters join **the run of the first character replaced**; at a point they join the run of the character before it (so characters
-//!   typed at the end of a run are that run's, and not the next one's), and at the start of the text the run of the first character. A text with
-//!   no characters yet takes them after its leading markers, ahead of any field;
-//! * a part left with no characters is taken out, its markers staying, so the next characters typed after the marker are the run's own;
-//! * a text left with nothing in it is no `Text`, **unless the shape shows its master's text** (a member of a group master, a shape of a master with a label): then it is a `Text` of its own with
-//!   nothing in it, which shows nothing, and not the master's placeholder coming back ([`kept_text`]).
+//! The text is kept in parts (`TextPart`): the characters, the `cp`, `pp` and `tp` markers that start a run, a paragraph and a tab list, and the
+//! `fld` fields. The editable text is the characters the shape shows, its own or its master's ([`shown_parts`]), counted in Unicode scalar
+//! values. [`set_text_range`] replaces a range: every marker and field stays in its place, the new characters join the run of the first character
+//! replaced (at a point, of the one before), a part left with no characters goes, and a shape that shows its master's text takes it as its own with
+//! the change made ([`kept_text`]).
 
 use std::borrow::Cow;
 use std::sync::Arc;
 
 use diacraft_doc::{Document, Ext, OdfText, Owner, Resolver, ShapeRef, ShapeType, SheetRef, Text, TextPart};
 
-use super::read::Reader;
-use super::settle::{route_recalculated, settle_text};
-use super::{MAX_TEXT_CHARS, Problem, require_shape, shape_mut};
+use crate::draw::read::Reader;
+use crate::draw::settle::{route_recalculated, settle_text};
+use crate::draw::{MAX_TEXT_CHARS, Problem, require_shape, shape_mut};
 
 /// What a shape's text is for an editor: its characters, and where its fields sit among them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,7 +44,7 @@ pub fn text_view(doc: &Document, page: u32, id: u32) -> Option<TextView> {
     Some(view_of(shape.text.iter().flat_map(|t| t.parts.iter())))
 }
 
-/// The text of shape `id` on a page **as an editor shows it** ([`TextView`]): the text the shape shows, its own and when it holds none its master's ([`shown_parts`]). The text box of the
+/// The text of shape `id` on a page **as an editor shows it** ([`TextView`]): the text the shape shows, its own and when it holds none its master's (`shown_parts`). The text box of the
 /// window opens on these characters, and a range of `shape.set_text`, `text.insert` and `text.format` counts them. `None` for a page or shape that is not there.
 pub fn shown_text_view(doc: &Document, page: u32, id: u32) -> Option<TextView> {
     let at = doc.find_shape(Owner::Page(page), id)?;
@@ -99,7 +87,7 @@ fn view_of<'a>(parts: impl Iterator<Item = &'a TextPart>) -> TextView {
 
 /// The characters XML cannot hold are refused: the controls other than a line break and a tab (the C0 range, DEL and the C1 range), and U+FFFE
 /// and U+FFFF, which no XML document may contain (a save would otherwise fail naming only the page). Too long a text is refused too.
-pub(super) fn check_text(text: &str) -> Result<(), Problem> {
+pub(in crate::draw) fn check_text(text: &str) -> Result<(), Problem> {
     if text.chars().take(MAX_TEXT_CHARS + 1).count() > MAX_TEXT_CHARS {
         return Err(Problem::bad(format!("`text` must be at most {MAX_TEXT_CHARS} characters")));
     }
@@ -185,14 +173,14 @@ pub(crate) fn kept_over(parts: Vec<TextPart>, ext: Ext<OdfText>, over_master: im
 }
 
 /// Replaces the text of a shape. Empty text takes the text away. Text is kept as given, line breaks included; other control characters are
-/// refused (see [`check_text`]), and so is more than [`MAX_TEXT_CHARS`] characters.
+/// refused (see `check_text`), and so is more than [`MAX_TEXT_CHARS`] characters.
 ///
 /// **The whole text goes**: the one run of `text` is all that is left, and the markers and fields with it. The exception is a text the shape
 /// already shows (its characters with the results of its fields in place): then nothing is touched, since replacing it would only lose the runs
 /// and fields of text that did not change. An editor that knows what changed uses [`set_text_range`]. → whether the text changed.
 ///
 /// **Empty text on a shape that shows its master's text** (a member of a group master, a shape of a master that has a label) leaves the shape a `Text` of its own with nothing in it, so that it
-/// shows nothing and not the master's placeholder (`kept_text`); on a shape that has no master text to show, it leaves none, as it always did.
+/// shows nothing and not the master's placeholder (`kept_text`); on a shape that has no master text to show, it leaves none.
 pub fn set_text(doc: &mut Document, page: u32, id: u32, text: &str) -> Result<bool, Problem> {
     check_text(text)?;
     let at = require_shape(doc, page, id)?;
@@ -338,4 +326,5 @@ pub(crate) fn replaced(parts: &[TextPart], start: usize, end: usize, text: &str)
 }
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/text/text_edit/kani_proofs.rs"]
 mod kani_proofs;

@@ -12,7 +12,7 @@ use diacraft_testkit::model::{ModelSize, any_document};
 use proptest::prelude::*;
 use std::sync::Arc;
 
-use super::model_util::native_limits;
+use crate::model::model_util::native_limits;
 
 const HUGE: u64 = 1 << 40;
 
@@ -62,7 +62,7 @@ proptest! {
 // ------------------------------------------------------------------------------------------------------------------------------------- a save is what an open takes
 
 /// A shape of the kind a drawing has, as the codec writes it: eight cells, two with formulas, a text and a path of five rows of two cells.
-pub(super) fn typical_shape_xml(id: u32) -> String {
+pub(crate) fn typical_shape_xml(id: u32) -> String {
     let d = "diacraft";
     let cells = format!(
         "<{d}:Cell N=\"PinX\" V=\"{}\"/><{d}:Cell N=\"PinY\" V=\"{}\"/><{d}:Cell N=\"Width\" V=\"1\"/><{d}:Cell N=\"Height\" V=\"0.75\"/><{d}:Cell N=\"LocPinX\" V=\"0.5\" F=\"Width*0.5\"/><{d}:Cell N=\"LocPinY\" V=\"0.375\" F=\"Height*0.5\"/><{d}:Cell N=\"Angle\" V=\"0\"/>",
@@ -224,7 +224,7 @@ fn saved_and_opened(doc: &Document, limits: &Limits) -> Result<(Document, u64), 
 
 #[test]
 fn two_pages_of_50000_shapes_are_saved_a_part_at_a_time_and_the_open_takes_them() {
-    // The review's drawing: two pages of 50,000 shapes, 8.6 million items if each shape's sheet is written out. A drawing that shares says each
+    // The drawing: two pages of 50,000 shapes, 8.6 million items if each shape's sheet is written out. A drawing that shares says each
     // page's sheet once, and a page of it is the shapes and what is each its own: saved, as a part at a time and as every part held at once, and read back as it was.
     let doc = drawing(2, 50_000);
     let (back, items) = saved_and_opened(&doc, &open_limits()).expect("a drawing the open budget takes");
@@ -450,7 +450,7 @@ fn a_drawing_that_spends_the_pool_of_the_models_bytes_before_the_items_is_refuse
 }
 
 #[test]
-#[ignore = "a measurement, by hand: `cargo test -p diacraft-sheetxml --test it model_save::capacity -- --ignored --nocapture`"]
+#[ignore = "a measurement, by hand: `cargo test -p diacraft-sheetxml --test it model::save::model_save::capacity -- --ignored --nocapture`"]
 fn capacity_in_typical_shapes() {
     // What one shape of the kind a drawing has costs the open: its items, and the model the budget is charged for it.
     let one = drawing(1, 1_000);

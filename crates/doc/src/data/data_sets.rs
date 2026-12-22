@@ -1,8 +1,45 @@
 //! Data sets: the tables a drawing imports from local files and links to its shapes (part A).
 //!
+//! **A data set is a snapshot stored in the drawing**, shown with the source file absent; the link runs one way, from the file to the
+//! drawing. Ids are never given again: neither [`DataSets::next_id`] nor [`DataSet::next_row_id`] moves back. [`DataSets`] holds
+//! each [`DataSet`] behind an `Arc` and its rows in a [`SharedVec`](crate::SharedVec), so a clone takes a count and an edit of a setting copies no
+//! row, and a map from shape to row links a shape to at most one row of a set. [`WindowState`] is view state, changed as no
+//! undo step. A set read from a `.vsdx` keeps what no field says ([`FileRecord`], [`SetsRecord`]) for its save, and one
+//! DiaCraft cannot read in full is [`ReadOnly`]. The caps ([`MAX_DATA_SETS`] and its kin) hold at each door: [`DataSets::add`]
+//! is the import's, [`DataSet::new`] and [`DataSets::from_parts`] are a file reader's.
+
+mod column;
+mod column_type;
+mod connection;
+mod data_set;
+mod key_value;
+mod link_replace;
+mod markup;
+mod read_only;
+mod settings;
+mod source_kind;
+
+pub use column::{Column, DEFAULT_COLUMN_WIDTH};
+pub use column_type::ColumnType;
+pub use connection::Connection;
+pub use data_set::{DataSet, LinkRule, LinkTarget};
+pub use key_value::KeyValue;
+pub use link_replace::LinkReplace;
+pub use markup::{DataRecord, RecordMarkup};
+pub use read_only::ReadOnly;
+pub use settings::{OPTION_KEY_FIXED, OPTION_NO_COPIED_LINKS, OPTION_NOT_IN_WINDOW, Settings};
+pub use source_kind::SourceKind;
+
+use crate::sheet::raw::{Passthrough, RawAttrs};
+use crate::{TextProblem, check_text, page_name_key};
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 /// Most data sets a drawing holds.
 pub const MAX_DATA_SETS: usize = 64;
+
+/// Most data connections a connections list holds, and the most connections no data set names that a drawing keeps.
+pub const MAX_DATA_CONNECTIONS: usize = 1_024;
 
 /// Most columns a data set holds.
 pub const MAX_DATA_COLUMNS: usize = 256;
@@ -349,9 +386,12 @@ impl DataSets {
     }
 
     /// Takes the data set out with its rows, columns, links and conflicts, and gives it. Its id is not given again. When its tab was in front, the tab to its right comes to the front, or the one to
+    /// its left when it was the last; a set the window does not show has no tab.
     pub fn remove(&mut self, id: u32) -> Option<Arc<DataSet>> {
         let at = self.sets.iter().position(|s| s.id == id)?;
         if self.window.active == Some(id) {
+            let shown: HashSet<u32> = self.sets.iter().filter(|s| s.settings().shown_in_window()).map(|s| s.id()).collect();
+            let order: Vec<u32> = self.tab_order().into_iter().filter(|id| shown.contains(id)).collect();
             let tab = order.iter().position(|&t| t == id);
             let beside = tab.and_then(|t| order.get(t.saturating_add(1)).or_else(|| order.get(t.checked_sub(1)?)));
             self.window.active = beside.copied();
@@ -439,8 +479,38 @@ impl DataSets {
             }
             let originals: Vec<(u32, u32)> = set.links_on_page(from).collect();
             let set = Arc::make_mut(set);
+            if set.read_only.is_some() {
+                continue;
+            }
+            let rows: HashSet<u32> = set.rows.iter().map(|row| row.id).collect();
+            let mut counts: HashMap<u32, usize> = HashMap::new();
+            for &row in set.links.values() {
+                let count = counts.entry(row).or_insert(0);
+                *count = count.saturating_add(1);
+            }
+            let links = Arc::make_mut(&mut set.links);
             for (shape, row) in originals {
                 // A row full already is left as it is, which is no failure of the copy.
+                if !rows.contains(&row) {
+                    continue;
+                }
+                let before = links.get(&(to, shape)).copied();
+                if before == Some(row) {
+                    any = true;
+                    continue;
+                }
+                if counts.get(&row).copied().unwrap_or(0) >= MAX_ROW_LINKS {
+                    continue;
+                }
+                if let Some(old) = before
+                    && let Some(count) = counts.get_mut(&old)
+                {
+                    *count = count.saturating_sub(1);
+                }
+                links.insert((to, shape), row);
+                let count = counts.entry(row).or_insert(0);
+                *count = count.saturating_add(1);
+                any = true;
             }
         }
         any

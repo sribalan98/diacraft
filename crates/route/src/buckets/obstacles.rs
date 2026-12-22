@@ -1,3 +1,13 @@
+//! The obstacles of a page, in buckets.
+
+use std::collections::BTreeMap;
+
+use crate::geom::{Point, Rect};
+use crate::work::Work;
+
+use super::index::Index;
+use super::{MAX_QUERY_VISITS, cell_for};
+
 /// A box a route goes round, with what may pass through it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Obstacle {
@@ -136,6 +146,7 @@ impl Obstacles {
     }
 
     /// [`Obstacles::query`] into a vector the caller keeps, which it empties first. `true` when the query was cut.
+    pub(crate) fn query_into(&self, window: &Rect, work: &mut Work, hits: &mut Vec<Obstacle>) -> bool {
         self.query_capped(window, work, hits, MAX_QUERY_VISITS)
     }
 
@@ -155,6 +166,7 @@ impl Obstacles {
         cut
     }
 }
+
 /// The obstacle as it is kept, or `None` for a box that is no obstacle (not finite, beyond the limit, or of no area).
 fn kept(o: &Obstacle) -> Option<Obstacle> {
     let rect = Rect::of(Point::new(o.rect.x0, o.rect.y0), Point::new(o.rect.x1, o.rect.y1));
@@ -167,4 +179,3 @@ fn kept(o: &Obstacle) -> Option<Obstacle> {
         && o.rect.y1.is_finite();
     ok.then_some(Obstacle { rect, ..*o })
 }
-

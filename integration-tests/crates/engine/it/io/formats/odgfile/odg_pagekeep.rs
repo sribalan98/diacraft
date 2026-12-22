@@ -1,5 +1,5 @@
-//! (corrected 2026-11-20; the bullet on a page height change and the connectors no edit touched, the `svg:x1` and `svg:d`
-//! rows), driven by the commands a person has: **a change of the page's height keeps `PinY`, so every shape and every connector end moves down the page
+//! A page's height change through the commands a person has (the bullet on a page height change and the connectors no edit touched, the `svg:x1` and `svg:d`
+//! rows): **a change of the page's height keeps `PinY`, so every shape and every connector end moves down the page
 //! by what the page grew, and a connector no edit touched keeps its own path through it, shifted** (the first absolute `M` of LibreOffice's form moves and its relative steps do
 //! not; in a path of absolute points every point moves), its `svg:viewBox` as it was, its `draw:line-skew` kept, and its ends moved as R8 says. A width change moves nothing.
 //!
@@ -10,13 +10,15 @@
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_drawing, read_back};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, save};
-use crate::odg_untouched_routes::{
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, save};
+use crate::io::formats::odgfile::odg_untouched_routes::{
     Told, attr_of, check_told, connector_named, has_hop, page_cell, page_corners, path_number, same_route, size_page, warnings,
 };
-use crate::odg_untouched_twins::{K2_BOX, K2_SKEW, ends_are, inches, k2_tag, move_t_off_the_leg, twin_drawing, vertical_lines_hop};
+use crate::io::formats::odgfile::odg_untouched_twins::{
+    K2_BOX, K2_SKEW, ends_are, inches, k2_tag, move_t_off_the_leg, twin_drawing, vertical_lines_hop,
+};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_drawing, read_back};
 
 /// K2's path in the vectors (its begin at (4, 10) cm) moved `dh` inches down the page, in LibreOffice's form: the `M` moves, the relative steps do not.
 fn k2_vector_path(dh: f64) -> String {
@@ -29,7 +31,7 @@ fn k1_path(dh: f64) -> String {
     format!("M 2500 {y} L 14000 {y}")
 }
 
-/// The page's height now less the file's, inches.
+/// The page's height less the file's, inches.
 fn grew(s: &Session, was: f64) -> f64 {
     page_cell(s, "PageHeight") - was
 }
@@ -107,7 +109,7 @@ fn chains_of_height_changes_and_saves_and_undos_shift_the_paths_by_each_and_back
 }
 
 /// A hop that K1 gives K2 (`connector.line_jumps` with `code` 2), kept through several changes of the height, an undo across them, the hop going and coming back: **the save
-/// that keeps the file's path for the hop says the route could not be written, once, and the saves after it that change the page's height say nothing** (a
+/// that keeps the file's path for the hop says the route could not be written, once, and the saves after it that change the page's height say nothing (a
 /// route kept through a height change is not named again); K2's path is the file's, shifted by what the page is taller than the file's, with its skew and view box, after every
 /// save; a save that takes the hop away writes nothing of K2 and says nothing (the file holds the route the model has); and the hop coming back is said once. The property
 /// `check_told` holds every save to the route the file reopens with.
@@ -163,7 +165,7 @@ fn a_hop_kept_through_height_changes_saves_and_undos_has_its_path_shifted_each_t
 }
 
 /// A connector the page's height edit and an edit of its own both touch is routed anew, and the skew goes with the route: U moved 1 cm right and the page 2 cm taller in one
-/// save. The path is written from the cells in the page of now, which begins where U's bottom is, 2 cm further down the page; K1, which no edit touched, keeps its path shifted.
+/// save. The path is written from the cells in the current page, which begins where U's bottom is, 2 cm further down the page; K1, which no edit touched, keeps its path shifted.
 #[test]
 fn a_connector_an_edit_touched_is_written_anew_in_the_save_that_changes_the_height_and_the_others_keep_their_paths_shifted() {
     let dir = Dir::new();

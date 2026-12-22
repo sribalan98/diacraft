@@ -1,10 +1,10 @@
 //! A letter the named face lacks is drawn in the face the fallback finds, and a PNG and an SVG of the page use the one face the layout
-//! chose (public issue 20).
+//! chose.
 //!
-//! The issue: a label `OK ✔ NO ✘ END` in a face with neither mark. The fallback found a colour emoji face for the check mark, whose glyphs
-//! are pictures with blank outlines. The SVG named that face and a viewer drew the mark; the PNG, drawn from outlines, drew nothing there,
-//! and the export said nothing was left out. The fallback now passes over a face whose glyph has no outline: the mark is drawn in a face with
-//! its outline, which the SVG names too, and a mark only picture faces have is reported as `MissingGlyphs` by both.
+//! A label `OK ✔ NO ✘ END` in a face with neither mark: a colour emoji face for the check mark has glyphs that are pictures with blank
+//! outlines, so an SVG that names it draws the mark in a viewer while a PNG drawn from outlines draws nothing there and says nothing was left
+//! out. The fallback therefore passes over a face whose glyph has no outline: the mark is drawn in a face with its outline, which the SVG names
+//! too, and a mark only picture faces have is reported as `MissingGlyphs` by both.
 //!
 //! Every face is built in code (`diacraft_fonts::synth`), the picture face with an `sbix` table of our own making: no face of the machine
 //! is read.
@@ -115,7 +115,7 @@ fn the_issues_text_names_and_draws_the_outline_face_for_the_check_and_says_the_c
 
 #[test]
 fn a_mark_the_picture_face_and_an_outline_face_both_have_is_drawn_in_the_png_and_named_in_the_svg() {
-    // The check mark alone: the picture face has it as a picture, the outline face as a box. Before the fix the PNG had no ink at all.
+    // The check mark alone: the picture face has it as a picture, the outline face as a box. The PNG has ink.
     let doc = label("\u{2714}");
     let pic = png(&doc);
     assert!(ink(&pic) > 100, "the check mark is drawn: {} pixels of ink", ink(&pic));
@@ -139,7 +139,8 @@ fn a_mark_only_the_picture_face_has_is_missing_in_both_and_its_box_is_drawn() {
 
 #[test]
 fn a_mark_whose_picture_has_only_points_for_an_outline_is_drawn_in_the_png_in_the_face_the_svg_names() {
-    // The Mac result of the first fix: the PNG had no ink where the check mark is, the SVG named the colour face, and nothing was reported.
+    // The Mac's faces, on every system: the PNG has ink where the check mark is, the SVG names the face the PNG draws and not the colour face, and
+    // nothing is reported.
     let doc = label("\u{2714}");
     let pic = png_in(point_fonts(), &doc);
     assert!(ink(&pic) > 100, "the check mark is drawn: {} pixels of ink", ink(&pic));

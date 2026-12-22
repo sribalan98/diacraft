@@ -1,3 +1,39 @@
+//! The text of a shape (S-R22 to S-R27): a label read by [`html`] becomes the shape's `Text`, the rows its markers name and the cells of its text block.
+//!
+//! * **The text** is the label's characters, a line feed between paragraphs and U+2028 inside them. Each format a run has is a `Character` row, numbered in the
+//!   order the formats first come (row 0 is the cell's style), and each alignment a `Paragraph` row; a marker (`cp`, `pp`) stands where a run or a
+//!   paragraph changes row, so that a text that uses only row 0 has none.
+//! * **The placeholders** are [`placeholders`](super::placeholders)'s; a field shows the text the engine's refresh would show, and a page count waits for
+//!   [`fixups`](crate::model::passes::fixups).
+//! * **The text block**: the margins, always written as the root style has 4 points, the alignment, the background and where the block is.
+//! * **The budget.** This writer charges its pass over the runs and the parts it makes, and holds each new `Character` row to the memory of the model **before
+//!   it is made**. Past 65,536 formats a run takes the row of the run before, and the label is counted (`drawio_label_format_dropped`).
+
+mod emit;
+mod look;
+mod parts;
+mod rows;
+mod turn;
+
+use emit::Emit;
+use look::Look;
+use parts::Parts;
+use rows::Rows;
+use std::hash::Hash;
+use std::sync::Arc;
+pub(in crate::model) use turn::Turn;
+
+use diacraft_doc::{Cell as ModelCell, Cells, Row, Section, Text, TextPart, Value, root_text, round9};
+
+use super::placeholders::Expander;
+use crate::error::DrawioError;
+use crate::html::{self, Align, Options};
+use crate::model::passes::fixups::What;
+use crate::model::passes::kit::Forms;
+use crate::model::{Builder, PageFacts, ShapeOut, contents::data, passes::cost};
+use crate::read::cells::{Cell, CellId};
+use crate::report::{Reading, Unit, page_case};
+use crate::style::{HAlign, Key, Paints, Style, VAlign};
 
 /// The class words of the warnings of the text (M-WARN).
 pub(crate) mod warn {
@@ -9,6 +45,7 @@ pub(crate) mod warn {
 
 /// Where the text block of a shape is.
 #[derive(Debug, Clone, Copy, PartialEq)]
+pub(in crate::model) enum Block {
     /// The shape's own box, `w` by `h` inches, and the height in px of a swimlane's header when the shape is one: this writer places the block, in the frame `turn` says.
     Own { w: f64, h: f64, header: Option<f64>, turn: Turn },
     /// The text of a label cell that is a shape of its own: the connector pass gave the block its box, and the background is this writer's.
@@ -18,6 +55,16 @@ pub(crate) mod warn {
 }
 
 /// What a text is written from.
+pub(in crate::model) struct TextIn<'a> {
+    /// The cell whose label is the text.
+    pub(in crate::model) cell: &'a Cell,
+    pub(in crate::model) cid: CellId,
+    /// The style the text's look is read from, and the colours it resolved to.
+    pub(in crate::model) style: &'a Style,
+    pub(in crate::model) paints: &'a Paints,
+    pub(in crate::model) block: Block,
+    /// The cell is the shape being made: the properties it has are the shape's rows.
+    pub(in crate::model) own: bool,
 }
 
 /// What a row of `Paragraph` is keyed by: the alignment and the direction (`Flags`), so that two paragraphs of one alignment and two directions are two rows.
@@ -73,12 +120,29 @@ fn align_code(a: Align) -> u8 {
 
 /// A cell holding a size in px as the model holds a font's size: inches, shown in points.
 fn points(px: f64) -> ModelCell {
+    ModelCell::number(px / 100.0).with_unit("PT")
 }
 
 /// The row of `Character` that holds `key`.
 fn char_row(ix: usize, key: &CharKey) -> Arc<Row> {
     let hex = format!("#{:02X}{:02X}{:02X}", key.rgb[0], key.rgb[1], key.rgb[2]);
     let mut cells: Vec<(&str, ModelCell)> = vec![
+        ("Font", ModelCell::text_constant(&key.font)),
+        ("Size", points(f64::from_bits(key.px))),
+        ("Style", ModelCell::number(f64::from(key.bits))),
+        ("Color", ModelCell::text_constant(&hex)),
+    ];
+    if key.strike {
+        cells.push(("Strikethru", ModelCell::number(1.0)));
+    }
+    if key.pos != 0 {
+        cells.push(("Pos", ModelCell::number(f64::from(key.pos))));
+    }
+    let trans = f64::from_bits(key.trans);
+    if trans > 0.0 {
+        cells.push(("ColorTrans", ModelCell::number(trans)));
+    }
+    text_row(ix, "Character", cells)
 }
 
 /// The rows each run and paragraph of the label names. Each new row of `Character` is held to the memory of the model before it is made.
@@ -155,6 +219,7 @@ fn emit<'a>(b: &mut Builder, reading: &mut Reading<'_>, label: &html::Label, pla
 ///
 /// # Errors
 /// The work of the label or of its placeholders is past the read's budget, or the rows and parts do not fit in the memory of the model.
+pub(in crate::model) fn write(
     b: &mut Builder,
     reading: &mut Reading<'_>,
     out: &mut ShapeOut,
@@ -216,6 +281,9 @@ fn emit<'a>(b: &mut Builder, reading: &mut Reading<'_>, label: &html::Label, pla
 
 /// The row of `Paragraph` that holds `key`: `HorzAlign`, and `Flags` 1 for a right-to-left paragraph (a left-to-right one says nothing of the direction).
 fn paragraph_row(ix: usize, key: &ParaKey) -> Arc<Row> {
+    let mut cells: Vec<(&str, ModelCell)> = vec![("HorzAlign", ModelCell::number(f64::from(key.align)))];
+    if key.flags != 0 {
+        cells.push(("Flags", ModelCell::number(f64::from(key.flags))));
     }
     text_row(ix, "Paragraph", cells)
 }
@@ -229,6 +297,7 @@ fn text_row(ix: usize, section: &str, own: Vec<(&str, ModelCell)>) -> Arc<Row> {
         .filter(|c| ix > 0 && c.section == Some(section) && !own.iter().any(|(name, _)| *name == c.name))
         .map(|c| (c.name, ModelCell::constant(Value::from_text(c.value))))
         .collect();
+    Row::indexed(u32::try_from(ix).unwrap_or(u32::MAX), None, own.into_iter().chain(rest).collect())
 }
 
 /// The sections of the rows the text names: `Character`, `Paragraph` and `Field`.
@@ -250,6 +319,17 @@ fn sections(out: &mut ShapeOut, plan: &Plan, fields: Vec<Arc<Row>>) {
 fn block_cells(forms: &mut Forms<'_>, cells: &mut Cells, style: &Style, paints: &Paints, block: Block) -> Result<(), DrawioError> {
     let m = style.margins();
     for (name, px) in [("LeftMargin", m.left), ("RightMargin", m.right), ("TopMargin", m.top), ("BottomMargin", m.bottom)] {
+        cells.put(name, ModelCell::inches(round9(px / 100.0)));
+    }
+    cells.put("VerticalAlign", ModelCell::number(f64::from(valign(style.vertical_align()))));
+    if let (Some(c), true) = (paints.label_background, block != Block::Connector) {
+        cells.put("TextBkgnd", ModelCell::text_constant(&format!("#{:02X}{:02X}{:02X}", c.r, c.g, c.b)));
+        if c.a < 255 {
+            cells.put("TextBkgndTrans", ModelCell::number(round9(1.0 - f64::from(c.a) / 255.0)));
+        }
+    }
+    if style.flag(Key::NoLabel) {
+        cells.put("HideText", ModelCell::number(1.0));
     }
     if let Block::Own { w, h, header, turn } = block {
         own_block(forms, cells, style, (w, h), header, turn)?;
@@ -259,6 +339,7 @@ fn block_cells(forms: &mut Forms<'_>, cells: &mut Cells, style: &Style, paints: 
 
 /// Whether the label of a shape of `style` is in its box and is not turned: the text block is then the box's own and the cells of `own_block` that place it are the block of a shape that
 /// has no place of its own for it (S-R50: a master's own text block shows for a library shape).
+pub(in crate::model) fn label_in_box(style: &Style) -> bool {
     style.flag(Key::Horizontal) && style.vertical_label_position() == VAlign::Middle && style.label_position() == HAlign::Center
 }
 
@@ -267,6 +348,7 @@ fn block_cells(forms: &mut Forms<'_>, cells: &mut Cells, style: &Style, paints: 
 fn pin_cell(forms: &mut Forms<'_>, name: &str, share: f64, side: f64) -> Result<ModelCell, DrawioError> {
     let near = |to: f64| (share - to).abs() < 1e-9;
     let formula = if near(0.0) {
+        return Ok(ModelCell::inches(0.0));
     } else if near(0.5) {
         format!("{name}*0.5")
     } else if near(1.0) {
@@ -279,6 +361,8 @@ fn pin_cell(forms: &mut Forms<'_>, name: &str, share: f64, side: f64) -> Result<
     forms.length(&formula, share * side)
 }
 
+/// The text block of a shape's own box, in the frame `turn` says: the block is as it is in the cell's box on the page, so a flip of the frame does not move it
+/// and a frame turned by `direction` carries it level.
 fn own_block(
     forms: &mut Forms<'_>,
     cells: &mut Cells,
@@ -295,6 +379,7 @@ fn own_block(
     let width = if style.wraps() { across_name.to_owned() } else { format!("MAX({across_name},TEXTWIDTH(TheText))") };
     let quarters = turn.text_quarters(turned);
     if quarters != 0 {
+        cells.put("TxtAngle", ModelCell::angle(f64::from(quarters) * std::f64::consts::FRAC_PI_2));
     }
     if let Some(px) = header {
         return header_block(forms, cells, (turned, w, h), (px, &width));
@@ -302,6 +387,10 @@ fn own_block(
     let (place_v, place_h) = (style.vertical_label_position(), style.label_position());
     let outside = place_v != VAlign::Middle || place_h != HAlign::Center;
     if outside || turned || turn.swaps() || !style.wraps() {
+        cells.put("TxtWidth", forms.length(&width, across)?);
+    }
+    if outside || turned || turn.swaps() {
+        cells.put("TxtHeight", forms.length(down_name, down)?);
     }
     if outside {
         let right = match place_h {
@@ -315,6 +404,10 @@ fn own_block(
             VAlign::Bottom => 1.0,
         };
         let (x, y) = turn.pin((right, down_by));
+        cells.put("TxtPinX", pin_cell(forms, "Width", x, frame_w)?);
+        cells.put("TxtPinY", pin_cell(forms, "Height", y, frame_h)?);
+        cells.put("TxtLocPinX", forms.length("TxtWidth*0.5", across * 0.5)?);
+        cells.put("TxtLocPinY", forms.length("TxtHeight*0.5", down * 0.5)?);
     } else if !turned && !style.wraps() {
         // A block that is as wide as its text is placed as the label is aligned: its left edge on the box's left edge, its right edge on the right, or the middle on the middle.
         let right = match style.align() {
@@ -326,9 +419,11 @@ fn own_block(
         // The middle of a side is where the block is without a pin of its own.
         for (name, share, side, cell) in [("Width", x, frame_w, "TxtPinX"), ("Height", y, frame_h, "TxtPinY")] {
             if (share - 0.5).abs() > 1e-9 {
+                cells.put(cell, pin_cell(forms, name, share, side)?);
             }
         }
         // The block's own pin is a place of the block, which no flip moves.
+        cells.put("TxtLocPinX", if right < 0.0 { ModelCell::inches(0.0) } else { forms.length("TxtWidth", w)? });
     }
     Ok(())
 }
@@ -338,3 +433,16 @@ fn header_block(forms: &mut Forms<'_>, cells: &mut Cells, (turned, w, h): (bool,
     let room = if turned { w } else { h };
     let s = round9((px / 100.0).clamp(0.0, room.max(0.0)));
     let across = if turned { h } else { w };
+    cells.put("TxtWidth", forms.length(width, across)?);
+    cells.put("TxtHeight", ModelCell::inches(s));
+    if turned {
+        cells.put("TxtPinX", ModelCell::inches(round9(s * 0.5)));
+        cells.put("TxtPinY", forms.length("Height*0.5", h * 0.5)?);
+    } else {
+        cells.put("TxtPinX", forms.length("Width*0.5", w * 0.5)?);
+        cells.put("TxtPinY", forms.length(&format!("Height-{}", Value::number9(s * 0.5).text()), round9(h - s * 0.5))?);
+    }
+    cells.put("TxtLocPinX", forms.length("TxtWidth*0.5", across * 0.5)?);
+    cells.put("TxtLocPinY", forms.length("TxtHeight*0.5", s * 0.5)?);
+    Ok(())
+}

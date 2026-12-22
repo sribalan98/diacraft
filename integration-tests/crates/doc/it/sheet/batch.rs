@@ -1,4 +1,4 @@
-//! Writes in a batch, the evaluation origin and a write into a deleted row: what `calc`'s commit (Task 6) writes with.
+//! Writes in a batch, the evaluation origin and a write into a deleted row: what `calc`'s commit writes with.
 
 use std::sync::Arc;
 
@@ -28,7 +28,7 @@ fn cached(v: &str) -> CellEdit {
 
 #[test]
 fn a_write_into_a_deleted_row_is_an_error_whatever_wrote_it_and_nothing_changes() {
-    // The review: a write into a `Del` row returned `Ok(Written)`, and then the row read as gone, so the edit was lost without a word.
+    // A write into a `Del` row is an error, so the edit is not lost without a word.
     let doc = DocBuilder::new()
         .page(
             1,
@@ -133,7 +133,7 @@ fn an_evaluation_commits_to_a_guarded_cell_and_leaves_its_formula() {
 
 #[test]
 fn an_evaluation_may_write_a_cached_result_and_nothing_else() {
-    // The review: under the evaluation origin a value or a clear removed a guard that no other origin may. Only a cached result leaves
+    // Under the evaluation origin a value or a clear cannot remove a guard that no other origin may. Only a cached result leaves
     // the formula as it is, which is why a guard does not stop it; every other edit is refused, and nothing changes.
     let doc = guarded();
     let guard = CellAddr::direct("LocPinX");
@@ -229,7 +229,7 @@ fn master_sheet() -> SheetRef {
     SheetRef::Shape(ShapeRef { owner: Owner::Master(1), path: vec![0] })
 }
 
-/// An instance of a master, whose fill comes from style 1, which holds a guarded fill colour (the cells the review's four cases use).
+/// An instance of a master, whose fill comes from style 1, which holds a guarded fill colour (the cells the four cases use).
 fn differential_doc() -> Document {
     DocBuilder::new()
         .style(1, StyleBuilder::new().cell("EnableFillProps", "1").formula("FillForegnd", "GUARD(3)", "3"))
@@ -378,8 +378,8 @@ mod random {
     proptest! {
         #![proptest_config(ProptestConfig { cases: 400, ..ProptestConfig::default() })]
 
-        /// The same writes in one batch and one by one agree, whatever mix of sheets, cells, edits and origins: the shapes the review found
-        /// (a guard added or forced away, a master cell written then cleared, a style flag switched) are four of them.
+        /// The same writes in one batch and one by one agree, whatever mix of sheets, cells, edits and origins: a guard added or forced away, a
+        /// master cell written then cleared and a style flag switched are among them.
         #[test]
         fn a_batch_and_the_same_writes_one_by_one_agree(
             steps in proptest::collection::vec((0usize..3, 0usize..7, any::<u8>(), any::<u8>(), 0usize..7), 1..10)
@@ -417,7 +417,7 @@ fn a_batch_is_all_or_nothing() {
 
 #[test]
 fn a_batch_builds_the_lookups_once_where_a_loop_of_writes_builds_them_each_time() {
-    // The review: a write builds a resolver, and with 65,536 styles a cell in a family builds a map of them for the one write. The commit
+    // A write builds a resolver, and with 65,536 styles a cell in a family builds a map of them for the one write. The commit
     // writes many cells of one sheet, which a batch does with one resolver. The claim is relative (the batch against the loop on the
     // same document) and it is counted, not timed: the lookups the resolvers built (`diacraft_doc::work`), which does not move with the load.
     let mut doc = DocBuilder::new().page(1, PageBuilder::new().shape(ShapeBuilder::new(10).links(Some(1), None, None))).build();

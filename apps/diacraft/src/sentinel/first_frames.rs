@@ -1,8 +1,16 @@
+//! The plugin of [`watch`](crate::sentinel::watch): it holds the sentinel until the window is ready, and does nothing after.
+
+use std::sync::Arc;
+
+use super::Sentinel;
 
 /// The frames that must be over before the window is ready. The window's program paints a frame after the frame's pass and before the next one begins, so the third pass
 /// begins with two frames behind it, one of them painted even where the first only laid the window out.
 const FRAMES_UNTIL_READY: u64 = 2;
 
+/// The plugin of [`watch`](crate::sentinel::watch): it holds the sentinel until the window is ready, and does nothing after.
+pub(super) struct FirstFrames {
+    pub(super) sentinel: Option<Arc<Sentinel>>,
 }
 
 impl egui::Plugin for FirstFrames {
@@ -25,3 +33,4 @@ impl egui::Plugin for FirstFrames {
             ui.ctx().request_repaint();
         }
     }
+}

@@ -1,3 +1,14 @@
+//! **A group's frame that is not the box of its members, kept in DiaCraft's document file**.
+
+use super::super::own;
+use crate::write::elements::groups::ATTR_FRAME;
+use crate::write::elements::groups::ATTR_MEMBERS_BOX;
+use crate::write::elements::groups::ATTR_TURN;
+use crate::write::elements::groups::Box4;
+use crate::write::elements::groups::four_numbers;
+use crate::write::elements::groups::parse_turn;
+use crate::write::elements::groups::tolerance;
+
 /// **A group's frame that is not the box of its members, kept in DiaCraft's document file**. A `draw:g` has no frame, and the reader makes a group's frame the
 /// box of its members, so a group whose frame is something else (its own geometry drawn wider than its members, as a face's disc round its two eyes; a margin; a pin set away
 /// from the middle) read back as that box, and the figure it draws itself was drawn in the wrong frame. The group's entry keeps the frame: the box its members take up in its own frame,
@@ -35,6 +46,7 @@ impl KeptFrame {
         out
     }
 
+    /// The frame the attribute values say: four numbers each for the box and the frame, finite and within `MOST_FRAME_NUMBER`, a box whose far corner is not before its near one and a size
     /// that is not below 0, and the turn when there is a `turn` ([`parse_turn`]). `None` for anything else (a file another program or a person changed), which keeps no frame.
     pub(crate) fn parse(members: &str, frame: &str, turn: Option<&str>) -> Option<KeptFrame> {
         let [x0, y0, x1, y1] = four_numbers(members)?;
@@ -62,3 +74,6 @@ fn trillionth(v: f64) -> f64 {
     if kept == 0.0 { 0.0 } else { kept }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/elements/groups/kept_frame/tests.rs"]
+mod tests;

@@ -1,8 +1,14 @@
-//! One paragraph checked: craft-proof's answer with DiaCraft's filters over it (design 7.2).
+//! One paragraph checked: craft-proof's answer with DiaCraft's filters over it.
 //!
 //! The paragraph's text and its spans of language come in characters; the findings go out in characters. A span of no language, of a language with no dictionary ready and
 //! the text no span covers are not checked (the languages with no dictionary are named). craft-proof reads the text with the spelling options, grammar off and the text
 //! as a fragment; the person's custom words and the drawing's Ignore All list then drop findings.
+
+mod options;
+mod words;
+
+pub use options::Options;
+pub use words::Words;
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -11,7 +17,6 @@ use craft_proof::ProofLang;
 use diacraft_doc::lang::{Effective, Tag};
 
 use crate::budget::{MAX_DOC_LANGUAGES, MAX_PIECE_BYTES, MAX_SUGGESTIONS, MAX_TEXT_CHARS_CHECKED, MAX_WORD_CHARS};
-use crate::dicts::{CustomDictionaries, IgnoreList};
 use crate::filters::{mask, pieces};
 use crate::offsets::Offsets;
 use crate::sources::{Sources, Why};
@@ -51,10 +56,6 @@ pub struct Finding {
     pub kind: Kind,
     /// The shape that holds the word refuses a text change. The check says `false`; the caller knows the shape.
     pub locked: bool,
-}
-impl Options {
-    fn for_engine(self) -> craft_proof::Options {
-    fn take(&self, word: &str, language: Option<&Tag>, options: &Options) -> bool {
 }
 
 /// What a check read: the bytes of text and the words.

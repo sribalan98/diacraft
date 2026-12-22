@@ -11,10 +11,10 @@ use diacraft_ui_egui::theme::Tokens;
 use egui::{Pos2, Rect, Shape};
 use serde_json::json;
 
-use crate::autoconnect::{arrow, glide, rectangle_at, show_arrows};
-use crate::editing::{at, click_at, edit_window, frame_of, shape_ids};
-use crate::fixture::{page_with, placed};
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::autoconnect::autoconnect::{arrow, glide, rectangle_at, show_arrows};
+use crate::edit::text::editing::{at, click_at, edit_window, frame_of, shape_ids};
+use crate::files::fixture::{page_with, placed};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, TempDir, Window, button, fast_window, move_to, press, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -245,7 +245,7 @@ fn triangle_vsdx() -> Vec<u8> {
 /// A window at 100% on the triangle drawing, read from a file.
 fn triangle_window() -> (Window, TempDir) {
     let dir = TempDir::new("polyline-shape");
-    let path = crate::fixture::write(dir.path(), "triangle.vsdx", &triangle_vsdx());
+    let path = crate::files::fixture::write(dir.path(), "triangle.vsdx", &triangle_vsdx());
     let mut session = diacraft_engine::Session::new();
     session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
     let mut w = fast_window(DiacraftApp::new(session, None).with_inline_pictures(bundled_drawer()), WIDE);
@@ -263,7 +263,7 @@ fn the_reading_holds_a_long_polyline_and_leaves_one_past_the_limit_straight() {
             r#"<Section N="Geometry" IX="0"><Row T="RelMoveTo" IX="1"><Cell N="X" V="0"/><Cell N="Y" V="0"/></Row><Row T="PolylineTo" IX="2"><Cell N="X" V="0"/><Cell N="Y" V="0"/><Cell N="A" V="POLYLINE(0,0{a})" U="POLYLINE"/></Row></Section>"#
         );
         let dir = TempDir::new("polyline-long");
-        let path = crate::fixture::write(dir.path(), "long.vsdx", &page_with(&shape(1, &[placed(1.0, 1.0, 2.0, 2.0), row].concat())));
+        let path = crate::files::fixture::write(dir.path(), "long.vsdx", &page_with(&shape(1, &[placed(1.0, 1.0, 2.0, 2.0), row].concat())));
         let mut session = diacraft_engine::Session::new();
         session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
         let doc = session.document().unwrap();
@@ -576,7 +576,7 @@ fn a_look_at_the_page_reading() {
     // A file shape with a polyline.
     let textures = Textures::default();
     let file = TempDir::new("polyline-look");
-    let path = crate::fixture::write(file.path(), "triangle.vsdx", &triangle_vsdx());
+    let path = crate::files::fixture::write(file.path(), "triangle.vsdx", &triangle_vsdx());
     let mut session = diacraft_engine::Session::new();
     session.execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
     let mut w = painted(session, &textures, 100);
@@ -630,6 +630,10 @@ fn frame(w: &mut Window) {
     let _ = w.ctx.tessellate(shapes, 1.0);
 }
 
+/// The bundled stencils of crops: every one of the table but the clipart, which has few masters.
+fn open_the_crops_page(
+    session: &mut diacraft_engine::Session,
+) -> (Vec<&'static diacraft_engine::stencil::store::bundled_rows::Bundled>, Vec<diacraft_ui_egui::stencils::MasterInfo>, Scene) {
     let rows: Vec<_> = diacraft_engine::stencil::bundled_rows::rows().iter().filter(|row| row.masters > 20).collect();
     for row in &rows {
         session.execute("stencil.open", &json!({"id": row.id})).unwrap();
@@ -647,13 +651,17 @@ fn frame(w: &mut Window) {
     for half in steps.chunks(200) {
         session.execute("command.batch", &json!({"commands": half, "label": "Plants"})).unwrap();
     }
+    let session: &diacraft_engine::Session = session;
     let scene = |session: &diacraft_engine::Session| Scene::build(session.document().unwrap(), page, session.revision()).unwrap();
-    let built = scene(&session);
+    let built = scene(session);
     let points: usize = built.items.iter().chain(&built.members).flat_map(|i| i.outline.iter()).map(Vec::len).sum();
     println!("shapes {} members {} outline points {points}", built.items.len(), built.members.len());
-    println!("scene build: {:.2} ms", middle_ms(21, || drop(scene(&session))));
+    println!("scene build: {:.2} ms", middle_ms(21, || drop(scene(session))));
+    (rows, crops, built)
+}
 
-    // A thousand places over the page, the same for every run: what a click and the second click on a crop ask.
+/// A thousand places over the page, the same for every run: what a click and the second click on a crop ask.
+fn measure_places_and_frames(session: diacraft_engine::Session, built: &Scene) {
     let places: Vec<(f64, f64)> = (0..1000_u64)
         .map(|i| {
             let (a, b) = ((i * 7919 + 13) % 1000, (i * 104_729 + 7) % 1000);
@@ -680,8 +688,11 @@ fn frame(w: &mut Window) {
     for (what, ids) in [("one crop", vec![first]), ("all 400", shape_ids(&w))] {
         w.state_mut().select(&ids);
         w.rest();
-        let from =
-            crate::selection_look::handles(&w).into_iter().map(|(c, _)| c).max_by(|a, b| (a.x - a.y).total_cmp(&(b.x - b.y))).expect("a handle");
+        let from = crate::edit::select_look::selection_look::handles(&w)
+            .into_iter()
+            .map(|(c, _)| c)
+            .max_by(|a, b| (a.x - a.y).total_cmp(&(b.x - b.y)))
+            .expect("a handle");
         let to = from + egui::vec2(30.0, -30.0);
         drag_held(&mut w, from, to);
         let mut step = 0.0_f32;
@@ -702,8 +713,13 @@ fn frame(w: &mut Window) {
         button(&mut w, to, false);
         w.rest();
     }
+}
 
-    // The outline of a tile or a drag's preview: each master dropped on the scratch drawing and read.
+/// The outline of a tile or a drag's preview: each master dropped on the scratch drawing and read.
+fn read_the_tile_outlines(
+    rows: &[&'static diacraft_engine::stencil::store::bundled_rows::Bundled],
+    crops: &[diacraft_ui_egui::stencils::MasterInfo],
+) {
     let mut scratches: Vec<_> = rows
         .iter()
         .map(|row| (row.id, diacraft_ui_egui::stencils::Scratch::open_bundled(row.id, &diacraft_engine::Session::new()).unwrap()))
@@ -721,11 +737,15 @@ fn frame(w: &mut Window) {
     times.sort_by(|a, b| b.0.total_cmp(&a.0));
     let total: f64 = times.iter().map(|t| t.0).sum();
     println!("figures of {} masters: {total:.0} ms in all, middle {:.2} ms, slowest {:?}", times.len(), times[times.len() / 2].0, &times[..3]);
+}
+
 /// What a page of 400 bundled crops costs the window: the reading of its scene, a hit test, a frame at rest and frames of a resize of one crop and of all of them, and what the
 /// outline of each master of the stencil costs for a tile. Prints; asserts nothing.
 #[test]
 #[ignore = "measures the cost of the pointer's reading of a page of 400 crops, and prints it"]
 fn measure_a_page_of_400_crops() {
     let mut session = diacraft_testkit::fixtures::landscape_session();
-    // The bundled stencils of crops: every one of the table but the clipart, which has few masters.
+    let (rows, crops, built) = open_the_crops_page(&mut session);
+    measure_places_and_frames(session, &built);
+    read_the_tile_outlines(&rows, &crops);
 }

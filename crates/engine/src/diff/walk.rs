@@ -1,5 +1,7 @@
 //! The walk of two drawings: pages, the shapes on them, masters, styles and the drawing's own data.
 
+mod pair;
+
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -401,20 +403,9 @@ impl<'d> Walk<'d> {
         let (olds, news) = (live(old), live(new));
         let mut o2n: Vec<Option<usize>> = vec![None; old.len()];
         let mut n2o: Vec<Option<usize>> = vec![None; new.len()];
-        let link = |o: usize, n: usize, o2n: &mut Vec<Option<usize>>, n2o: &mut Vec<Option<usize>>| {
-        };
-        // By `ID`: the n-th shape of one `ID` against the n-th of the other; two shapes that carry different `UniqueID`s are two shapes that were given one number.
-        let mut by_id: HashMap<u32, VecDeque<usize>> = HashMap::new();
-        for n in &news {
-        for o in &olds {
-                link(*o, front, &mut o2n, &mut n2o);
-            }
-        }
-        // By `UniqueID`.
-                link(o, n, &mut o2n, &mut n2o);
-            }
-        }
-        // The order of the paired: the shapes that are not in the longest run that keeps the order were put elsewhere in the stack.
+        pair::pair_by_id(old, new, &olds, &news, &mut o2n, &mut n2o);
+        pair::pair_by_unique(old, new, &olds, &news, &mut o2n, &mut n2o);
+        let moved = pair::moved_pairs(&olds, &o2n);
         let node_of = |o: Option<usize>, n: Option<usize>, this: &mut PageCx<'d>| -> Result<Node<'d>, Stop> {
             let old_shape = o.and_then(|i| old.get(i).map(|s| (i, s)));
             let new_shape = n.and_then(|i| new.get(i).map(|s| (i, s)));
@@ -434,10 +425,7 @@ impl<'d> Walk<'d> {
             }
             Ok(Node { old: old_shape, new: new_shape, kids, moved: o.and_then(|o| moved.get(&o).copied()) })
         };
-        let mut nodes = Vec::new();
-        // This drawing's list, in its order; then the shapes only the other drawing holds, in its order.
-        let (this_live, other_live, this_to_other, other_to_this) =
-            if self.req.this_is_newer { (&news, &olds, &n2o, &o2n) } else { (&olds, &news, &o2n, &n2o) };
+        self.ordered_nodes(&olds, &news, &o2n, &n2o, cx, node_of)
     }
 
     /// The changes of the nodes of a list, depth first; `path_*` is where the list is in each drawing.
@@ -1103,5 +1091,5 @@ fn page_ref(page: &Page) -> PageRef {
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../kani-tests/crates/engine/src/diff/walk/kani_proofs.rs"]
+mod kani_proofs;

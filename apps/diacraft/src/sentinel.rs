@@ -1,22 +1,23 @@
-//! A start that never became ready is reported by the next one (issue 17). A graphics driver that crashes or hangs while the window is made leaves no error to tell, and
-//! nothing runs on the way out. So a start leaves a **mark** before the window is made, and takes it away when it is over; a mark that is still there when another start
-//! looks, and that no running process holds, is a start that did not finish.
+//! A start that never became ready is reported by the next one: a graphics driver that crashes or hangs while the window is made leaves no
+//! error to tell, and nothing runs on the way out.
 //!
-//! - **A mark is a file of its own** in the [`FOLDER`] beside the log, named by the time and the process, that its start holds locked (`File::try_lock`) for as long as it
-//!   runs. The system lets go of the lock when the process ends, however it ends. So a start never reports or removes the mark of another that is still going, a hanging one
-//!   included: that one is reported once it has ended. A mark is locked before it gets its name, so none is ever seen unlocked while its start lives.
-//! - **[`Sentinel::ready`]** (the window has drawn, [`watch`]) removes the start's own mark and the earlier ones it reports.
-//! - **[`Sentinel::failed`]** (the start ended with an error the person was told) removes its own mark only: the earlier ones were shown in no window, and are reported again.
-//!   A start that ends by a panic that is caught drops the sentinel, which does the same.
-//! - A report is logged by every start that finds the mark, and shown in the status bar ([`Sentinel::notice`]) by the first whose window is ready.
-//!
-//! Marks are a help, never a condition: a folder that cannot be made or read, or a file system with no locks, means no mark and no report, and the start goes on. At most
-//! [`MOST_ENTRIES`] entries of the folder are looked at, only plain files, and [`MOST_BYTES`] of each are read. A run that keeps no settings (`DIACRAFT_NO_PREFS`) has no
-//! folder, so it leaves and reads nothing.
+//! So a start leaves a mark, a file of its own in [`FOLDER`] beside the log, locked (`File::try_lock`) for as long as it runs; the system lets
+//! go of the lock however the process ends. A mark no running process holds is a start that did not finish, and a mark is locked before it
+//! gets its name, so a start never reports or removes the mark of another that is still going. [`Sentinel::ready`] (the window has drawn,
+//! [`watch`]) removes this start's mark and the ones it reports; [`Sentinel::failed`] removes its own only, so the earlier ones are reported
+//! again. Every start that finds a mark logs it, and the first whose window is ready shows it ([`Sentinel::notice`]).
+//! Marks are a help, never a condition: no folder or no locks means no mark and no report. At most [`MOST_ENTRIES`] entries are looked at,
+//! only plain files, and [`MOST_BYTES`] of each; a run that keeps no settings (`DIACRAFT_NO_PREFS`) leaves and reads nothing.
+
+mod first_frames;
+mod mark;
+
+use first_frames::FirstFrames;
+use mark::Mark;
 
 use std::fs::File;
 use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -42,13 +43,6 @@ const MAKING: &str = "new";
 /// The most characters of each word of a mark that are shown: the file is a file, and may hold anything.
 const MOST_WORD_CHARS: usize = 40;
 
-/// A mark this process holds locked.
-#[derive(Debug)]
-struct Mark {
-    path: PathBuf,
-    /// Held for the lock, which closing the file lets go of.
-    _locked: File,
-    fn remove(self) {
 #[derive(Debug, Default)]
 struct State {
     own: Option<Mark>,
@@ -196,8 +190,4 @@ fn notice_for(count: usize, logs: &Path) -> Option<String> {
 /// Calls [`Sentinel::ready`] once the window of `ctx` has drawn, and asks for the frames it takes.
 pub fn watch(ctx: &egui::Context, sentinel: Arc<Sentinel>) {
     ctx.add_plugin(FirstFrames { sentinel: Some(sentinel) });
-}
-/// The plugin of [`watch`]: it holds the sentinel until the window is ready, and does nothing after.
-struct FirstFrames {
-    sentinel: Option<Arc<Sentinel>>,
 }

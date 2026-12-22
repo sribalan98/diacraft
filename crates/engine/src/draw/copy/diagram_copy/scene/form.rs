@@ -13,6 +13,7 @@ use crate::draw::hand::route_of_section;
 const ROUGH: f64 = 2.0;
 /// The most points of one line, as the reader takes them.
 const MOST_POINTS: usize = 20_000;
+
 /// What a shape draws of its own, without its text.
 pub(super) enum Form {
     Nothing,
@@ -45,7 +46,6 @@ pub(super) struct Part {
     pub fill: bool,
     pub line: bool,
 }
-
 
 impl<'d> Mapper<'_, 'd> {
     /// What the shape of `node`, on the page `sheet`, draws.

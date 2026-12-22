@@ -1,3 +1,6 @@
+//! What a file is to a data set, as `data.import` names it.
+
+use std::path::Path;
 
 /// What a file is to a data set, as `data.import` names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -29,3 +32,6 @@ impl FileKind {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/ui-egui/src/features/data/file/file_kind/tests.rs"]
+mod tests;

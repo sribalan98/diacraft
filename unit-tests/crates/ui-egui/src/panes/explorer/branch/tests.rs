@@ -11,4 +11,3 @@ fn a_master_is_listed_under_what_its_pattern_flags_say() {
     assert_eq!(Branch::of_master(Some(4100)), Branch::FillPatterns);
     assert_eq!(Branch::of_master(Some(20484)), Branch::FillPatterns);
 }
-

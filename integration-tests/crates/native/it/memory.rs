@@ -1,5 +1,5 @@
 //! A refusal is not an abort: each case runs in a child process under `ulimit -v 3000000` (an address space of about 3 GB, which an abort for memory would pass), and ends as a
-//! read or as a refusal in words. A process that is out of memory aborts, and a child that aborts fails the parent. The pattern is `crates/engine/tests/it/odg_memory.rs`.
+//! read or as a refusal in words. A process that is out of memory aborts, and a child that aborts fails the parent. The pattern is `integration-tests/crates/engine/it/io/formats/odgfile/odg_memory.rs`.
 //!
 //! The parents run the children one at a time and are in the `memory-heavy` group of `.config/nextest.toml`.
 #![cfg(target_os = "linux")]
@@ -30,12 +30,14 @@ const MANIFEST_PEAK_KIB: u64 = 123_000;
 
 /// The peak a save of a small drawing may reach beside a preview that inflates to 100 MiB (KiB): the code that inflated whatever the entry held measured 111,600 here and this code 10,700.
 const SAVE_PEAK_KIB: u64 = 60_000;
+
 /// What a child needs besides its scenario: the address space it is held to, bytes for its standard input, and the environment variables to set.
 struct Run<'a> {
     limit_kib: u64,
     stdin: &'a [u8],
     env: &'a [(&'a str, &'a str)],
 }
+
 /// How a read or a write ended, for the `RESULT` line: `ok`, or `refused <class> <words>`.
 fn how<T>(result: &Result<T, diacraft_native::NativeError>) -> String {
     match result {
@@ -109,8 +111,24 @@ fn package_with_page(page: Vec<u8>) -> Vec<u8> {
 fn child() {
     let scenario = std::env::var(SCENARIO).expect("run by a parent test, with the scenario in the environment");
     match scenario.as_str() {
+        "blobs_near_the_pool" => blobs_near_the_pool(),
+        "records_past_the_pool" => records_past_the_pool(),
+        "attributes_of_a_million_bytes" => attributes_of_a_million_bytes(),
+        "file_over_the_cap" => file_over_the_cap(),
+        "save_beside_a_full_process" => save_beside_a_full_process(),
+        "read_beside_a_full_process" => read_beside_a_full_process(),
+        "blob_read_peak" => blob_read_peak(),
+        "extra_read_peak" => extra_read_peak(),
+        "manifest_rows_peak" => manifest_rows_peak(),
+        "vm_size" => vm_size(),
+        "blob_in_a_short_address_space" => blob_in_a_short_address_space(),
+        "save_after_a_preview_that_inflates_past_its_size" => save_after_a_preview_that_inflates_past_its_size(),
+        other => panic!("no scenario {other}"),
+    }
+}
+
 // Two pictures of 150 MiB: the blobs near their pool. Written, and read again: each ends as a package or a refusal in words.
-        "blobs_near_the_pool" => {
+fn blobs_near_the_pool() {
     let (a, b) = (patterned(1, 150 << 20), patterned(2, 150 << 20));
     let doc = drawing_of(vec![page_showing(1, &[&a, &b])]);
     let written = write(&doc, &State::default(), None, &WriteOptions::default());
@@ -121,13 +139,12 @@ fn child() {
     }
     println!("RESULT {line}");
 }
+
 // Records that state blobs of 900 MiB in all, where the entries are a few bytes: refused by the sum, before a blob is fetched.
-        "records_past_the_pool" => {
+fn records_past_the_pool() {
     let stamp = stamp_of_bytes(&PICTURE).text();
     let list: String = (0..3)
-                .map(|i| {
-                    format!("<diacraft:blob id=\"{i}\" path=\"blobs/0.png\" media-type=\"image/png\" size=\"{}\" stamp=\"{stamp}\"/>", 300 << 20)
-                })
+        .map(|i| format!("<diacraft:blob id=\"{i}\" path=\"blobs/0.png\" media-type=\"image/png\" size=\"{}\" stamp=\"{stamp}\"/>", 300 << 20))
         .collect();
     let mut items = vector_5();
     let document = String::from_utf8(entry(&package(&items), "document.xml"))
@@ -136,8 +153,9 @@ fn child() {
     replace(&mut items, "document.xml", document.into_bytes());
     println!("RESULT {}", how(&read(&package(&items), &Limits::default())));
 }
+
 // A model part of 120 attributes of a million bytes: a part just under the cap, and then one over it.
-        "attributes_of_a_million_bytes" => {
+fn attributes_of_a_million_bytes() {
     let under = package_with_page(heavy_page(120, 1_000_000));
     let mut line = how(&read(&under, &Limits::default()));
     drop(under);
@@ -145,28 +163,32 @@ fn child() {
     line = format!("{line} then {}", how(&read(&over, &Limits::default())));
     println!("RESULT {line}");
 }
+
 // A file larger than any package may be, as a slice of zeros: refused before it is read.
-        "file_over_the_cap" => {
+fn file_over_the_cap() {
     let bytes = vec![0u8; 600 << 20];
     println!("RESULT {}", how(&read(&bytes, &Limits::default())));
 }
+
 // A save beside a process that holds nearly all of the memory: refused for memory, in words, and not made.
-        "save_beside_a_full_process" => {
+fn save_beside_a_full_process() {
     let a = patterned(3, 100 << 20);
     let doc = drawing_of(vec![page_showing(1, &[&a])]);
     let beside = Limits::beside(MAX_MEMORY - (50 << 20));
     println!("RESULT {}", how(&write(&doc, &State::default(), None, &WriteOptions { limits: beside, ..WriteOptions::default() })));
 }
+
 // A read beside the same process: the pools shrink, and a drawing with a picture of 100 MiB is refused for memory.
-        "read_beside_a_full_process" => {
+fn read_beside_a_full_process() {
     let a = patterned(3, 100 << 20);
     let bytes = write_doc(&drawing_of(vec![page_showing(1, &[&a]), Page::new(2, "x")]));
     drop(a);
     let beside = Limits::beside(MAX_MEMORY - (150 << 20));
     println!("RESULT {}", how(&read(&bytes, &beside)));
 }
+
 // A read of a picture of 120 MiB: the file, and the one copy of the picture. The peak is the file and the picture (and what a process has), not the picture twice.
-        "blob_read_peak" => {
+fn blob_read_peak() {
     let bytes = {
         let picture = patterned(1, 120 << 20);
         write_doc(&drawing_of(vec![page_showing(1, &[&picture])]))
@@ -178,8 +200,9 @@ fn child() {
     let result = read(&bytes, &Limits::default());
     println!("RESULT {} peak={}", how(&result), peak_kib());
 }
+
 // A read of a part of an unknown role of 120 MiB, which deflates to a few hundred kilobytes: the one copy of the part, held by the model.
-        "extra_read_peak" => {
+fn extra_read_peak() {
     let bytes = {
         let mut doc = drawing_of(vec![Page::new(1, "One")]);
         doc.parts = diacraft_doc::SharedVec::from_vec(vec![extra_part("notes/big.bin", plain(2, 120 << 20))]);
@@ -192,8 +215,9 @@ fn child() {
     let result = read(&bytes, &Limits::default());
     println!("RESULT {} peak={}", how(&result), peak_kib());
 }
+
 // A manifest of 40,000 rows, each with a path of a thousand bytes, that name nothing (blob rows may): the plan the read makes of it is not a second copy.
-        "manifest_rows_peak" => {
+fn manifest_rows_peak() {
     let bytes = {
         let rows: Vec<(String, String, String)> = (0..40_000)
             .map(|i| (format!("b/{i:06}{}", "x".repeat(990)), "blob".to_owned(), String::new()))
@@ -216,19 +240,24 @@ fn child() {
     let notes = result.as_ref().map(|(_, o)| o.notes.len()).unwrap_or(0);
     println!("RESULT {} notes={notes} peak={}", how(&result), peak_kib());
 }
+
 // What the process holds before it does anything: the parent sets the room of the next child from it.
-        "vm_size" => println!("RESULT {}", vm_size_kib()),
+fn vm_size() {
+    println!("RESULT {}", vm_size_kib());
+}
+
 // A package read from standard input in an address space that cannot hold its blob: the read ends as a refusal in words, and the process does not abort.
-        "blob_in_a_short_address_space" => {
+fn blob_in_a_short_address_space() {
     use std::io::Read;
     let mut bytes = Vec::new();
     std::io::stdin().read_to_end(&mut bytes).expect("the package on standard input");
     eprintln!("the child holds {} KiB of address space and reads a package of {} bytes", vm_size_kib(), bytes.len());
     println!("RESULT {}", how(&read(&bytes, &Limits::default())));
 }
+
 // A package of another tool's zipping whose preview states 1 KB and inflates to 100 MiB, read from standard input and saved again: the preview is left out, and the save
 // does not make the allocation of what the entry inflates to.
-        "save_after_a_preview_that_inflates_past_its_size" => {
+fn save_after_a_preview_that_inflates_past_its_size() {
     use std::io::Read;
     let mut bytes = Vec::new();
     std::io::stdin().read_to_end(&mut bytes).expect("the package on standard input");
@@ -241,10 +270,6 @@ fn child() {
     let kept = written.as_ref().map(|w| names(&w.bytes).contains(&"preview.png".to_owned())).unwrap_or(false);
     println!("RESULT {} preview={kept} peak={}", how(&written), peak_kib());
 }
-        other => panic!("no scenario {other}"),
-    }
-}
-
 
 /// Runs the child's `scenario` under `ulimit -v 3000000`: whether it ended well, and the line it printed.
 fn run_child(scenario: &str) -> (bool, String) {
@@ -353,7 +378,7 @@ fn reported_peak(line: &str) -> Option<u64> {
 
 #[test]
 fn a_picture_is_held_once_while_it_is_read_under_ulimit_v() {
-    // M1: the entry is inflated into the allocation the model holds it in. The file (120 MB, stored) and the picture (120 MB) and what a process has: under 300 MB, where a
+    // The entry is inflated into the allocation the model holds it in. The file (120 MB, stored) and the picture (120 MB) and what a process has: under 300 MB, where a
     // vector that was converted held the picture twice for the copy.
     let (ok, line) = run_child("blob_read_peak");
     assert!(ok, "the child aborted or failed");
@@ -364,7 +389,7 @@ fn a_picture_is_held_once_while_it_is_read_under_ulimit_v() {
 
 #[test]
 fn a_part_of_an_unknown_role_is_held_once_while_it_is_read_under_ulimit_v() {
-    // M1: the same for a package part kept as bytes. The file is small (the part deflates), so the peak is the part and what a process has: under 200 MB.
+    // The same for a package part kept as bytes. The file is small (the part deflates), so the peak is the part and what a process has: under 200 MB.
     let (ok, line) = run_child("extra_read_peak");
     assert!(ok, "the child aborted or failed");
     let Some(peak) = reported_peak(&line) else { return };
@@ -374,7 +399,7 @@ fn a_part_of_an_unknown_role_is_held_once_while_it_is_read_under_ulimit_v() {
 
 #[test]
 fn the_plan_of_a_manifest_of_forty_thousand_rows_holds_no_second_copy_of_them_under_ulimit_v() {
-    // M3: the rows are indexed by their place, and not cloned (a path of a thousand bytes, 40,000 times, is 40 MB each time it is copied).
+    // The rows are indexed by their place, and not cloned (a path of a thousand bytes, 40,000 times, is 40 MB each time it is copied).
     let (ok, line) = run_child("manifest_rows_peak");
     assert!(ok, "the child aborted or failed");
     let Some(peak) = reported_peak(&line) else { return };
@@ -382,6 +407,7 @@ fn the_plan_of_a_manifest_of_forty_thousand_rows_holds_no_second_copy_of_them_un
     assert!(peak < MANIFEST_PEAK_KIB, "the rows were copied: {peak} KiB");
 }
 
+// ------------------------------------------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_blob_that_the_address_space_cannot_hold_is_refused_in_words_and_the_process_does_not_abort() {

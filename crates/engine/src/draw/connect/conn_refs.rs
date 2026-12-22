@@ -1,36 +1,36 @@
-//! Every reference to a shape's connection rows, kept when rows move or go (design §6).
+//! Every reference to a shape's connection rows, kept when rows move or go:
+//! the page's `Connect` rows (point glue, `ToPart` 100 plus `IX`, and a shape's own outward point,
+//! `FromPart` 100 or more) and the formulas that name a row (`Sheet.9!Connections.DirY12`, `Connections.Row_3.X`).
 //!
-//! A row of a shape's `Connection` section is named in two places: **the `Connect` rows of the page** (point glue, `ToPart` 100 plus the row's `IX` with `ToCell`
-//! `Connections.X<IX + 1>`, and the glue of a shape's own outward point, whose `FromPart` is 100 or more) and **the formulas** that say `Connections.X5`,
-//! `Sheet.9!Connections.DirY12` or `Connections.Row_3.X`, among them the two cells of a glued connector's end. A command that removes a row, or lets one move up to
-//! close the gap, gives a [`RowMap`], which says for each old row what became of it, and these functions bring every reference along:
-//!
-//! * [`renumber_page`] walks every cell of every shape of the page (members of groups too) and the page's own sheet **once for the call**, and rewrites the number or
-//!   name of each reference to a row of the shape in the formula text, character for character elsewhere (`diacraft_calc::row_refs`). It does not touch a
-//!   trigger (`_XFTRIGGER(Sheet.5!EventXFMod)` names the shape, no row), skips a formula with no `Connections` in it after one byte scan, and is not made at all for a
-//!   map that moves nothing (a doubling only appends rows). The shape's marker `User.DiaCraftAddedPoints` is a list and not a reference to follow: its terms of
-//!   moved rows are renumbered and its terms of removed rows dropped, never mapped to a successor (`conn_marker`).
-//! * [`renumber_connects`] renumbers the `Connect` rows, the part and the cell together.
-//!
-//! **A removed row's references go to its successor**, the remaining row the caller chose for it (design §6.3), and an end that must choose for itself (two
-//! connectors on one removed point, one arriving from the left and one from the right) says so with [`RowMap::glue_end`]. A row with no successor that something
-//! names is refused in words.
-//!
-//! **Hostile pages.** The walk is bounded by a [`ScanWork`]: the formulas it looks at ([`MAX_SCAN_CELLS`]) and their bytes ([`MAX_SCAN_BYTES`]), both counted as it goes
-//! and refused in words when passed, and the `Connect` rows it rewrites ([`MAX_RENUMBERED_ENDS`]). It plans every edit before it makes one, and copies only what it
-//! changes (a shape that names no row that moved keeps its sheet).
+//! For a [`RowMap`], [`renumber_page`] walks every cell of the page once and rewrites each reference in the formula text (`diacraft_calc::row_refs`),
+//! triggers and formulas with no `Connections` left alone, and [`renumber_connects`] renumbers the `Connect` rows; the marker
+//! `User.DiaCraftAddedPoints` is renumbered by `conn_marker`. A removed row's references go to the successor the caller chose ([`RowMap::glue_end`]
+//! for an end that chooses for itself); a row with no successor that something names is refused in words. The walk is bounded by a [`ScanWork`]
+//! ([`MAX_SCAN_CELLS`], [`MAX_SCAN_BYTES`], [`MAX_RENUMBERED_ENDS`]), plans every edit before it makes one, and copies only what it changes.
+
+mod at;
+mod fate;
+mod place;
+mod scan_work;
+mod walk;
+
+pub use fate::Fate;
+pub use place::Place;
+pub use scan_work::{MAX_RENUMBERED_ENDS, MAX_SCAN_BYTES, MAX_SCAN_CELLS, ScanWork};
 
 use std::cell::Cell as Flag;
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_calc::row_refs::{self, CONNECTIONS, RowName, RowRefError, RowTarget};
-use diacraft_doc::{Cell, CellAddr, CellName, Connect, Connects, Document, FormulaSlot, MAX_SHAPE_DEPTH, Row, Section, ShapeList, ShapeRef, Sheet};
+use diacraft_doc::{Cell, CellName, Connect, Connects, Document, MAX_SHAPE_DEPTH, ShapeList, ShapeRef, Sheet};
 use diacraft_sort::SharedSort as _;
 
-use super::conn_marker::{self, Found, MARKER_ROW};
-use super::connectors::TO_PART_BASE;
-use super::{Problem, Which, page_mut, require_page, require_shape, shape_mut};
+use self::at::At;
+use self::walk::Walk;
+use crate::draw::conn_marker::{self, Found};
+use crate::draw::connectors::TO_PART_BASE;
+use crate::draw::{Problem, Which, page_mut, require_page, require_shape, shape_mut};
 
 /// The most rows a [`RowMap`] holds: a section's rows at most.
 pub const MAX_MAPPED_ROWS: usize = 65_536;
@@ -38,22 +38,12 @@ pub const MAX_MAPPED_ROWS: usize = 65_536;
 /// What a refusal of the walk says when it ran past its cells or its bytes.
 const TOO_MANY: &str = "the page holds too many formulas to look through for references to the points";
 
-    fn charge_cell(&mut self, bytes: usize) -> Result<(), Problem> {
-    fn bytes_left(&self) -> usize {
-    fn charge_end(&mut self, shape: u32) -> Result<(), Problem> {
 /// One old row of the map: its `IX` (or its place, for a section keyed by name), its name if it has one, and its fate.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RowEntry {
     pub index: u32,
     pub name: Option<String>,
     pub fate: Fate,
-}
-
-#[cfg(test)]
-thread_local! {
-    /// The looks [`RowMap::entry_named`] has made in its maps of names on this thread (at most two for a reference, whatever the number of rows of the name): what the
-    /// tests that count the cost of a named reference read.
-    static NAMED_LOOKS: Flag<usize> = const { Flag::new(0) };
 }
 
 /// What a reference to a row becomes.
@@ -70,7 +60,7 @@ enum Moved {
     Gone,
 }
 
-/// For every row of a shape's `Connection` section before a change, what became of it (design §6.3). Rows the map does not list are rows the shape never had.
+/// For every row of a shape's `Connection` section before a change, what became of it. Rows the map does not list are rows the shape never had.
 #[derive(Clone, Debug)]
 pub struct RowMap {
     /// The rows by old `IX`.
@@ -125,6 +115,8 @@ enum Text {
     Same,
     New(String),
     Gone,
+}
+
 /// Where a cell is in a sheet, to find it again when it is written.
 #[derive(Clone, Copy, Debug)]
 enum Spot {
@@ -133,13 +125,6 @@ enum Spot {
     Row(usize, usize),
 }
 
-/// A cell's place and its section and row, for the words of a refusal and the marker's skip.
-struct At<'a> {
-    spot: Spot,
-    section: Option<&'a Section>,
-    row: Option<&'a Row>,
-    fn is_marker(&self, name: &CellName) -> bool {
-    fn address(&self, name: &CellName) -> CellAddr {
 /// A formula to write, and where.
 struct Edit {
     spot: Spot,
@@ -157,15 +142,6 @@ struct Plan {
     end_cells: usize,
 }
 
-/// The walk over a page's formulas: whose rows moved, how, and what it has cost.
-struct Walk<'a> {
-    map: &'a RowMap,
-    target: u32,
-    work: &'a mut ScanWork,
-    /// The cells of a connector's end that were rewritten.
-    end_cells: usize,
-    fn sheet(&mut self, sheet: &Sheet, owner: Option<u32>) -> Result<Vec<Edit>, Problem> {
-    fn cell(&mut self, edits: &mut Vec<Edit>, at: &At<'_>, name: &CellName, cell: &Cell, owner: Option<u32>) -> Result<(), Problem> {
 /// One side of a `Connect` row that names a row of the shape, after it is renumbered: its part and its cell together, and the row's `IX` before and after.
 struct Side {
     part: u32,
@@ -221,13 +197,11 @@ impl RowMap {
     /// case, however many rows share the name: a section may hold 65,536 rows of one name, and a formula may name it in any case as often as its bytes allow.
     fn entry_named(&self, name: &str) -> Option<&RowEntry> {
         let exact = self.exact.get(name);
-        #[cfg(test)]
-        NAMED_LOOKS.with(|n| n.set(n.get().saturating_add(1)));
+        crate::tally::draw::named_look();
         let at = match exact {
             Some(at) => Some(at),
             None => {
-                #[cfg(test)]
-                NAMED_LOOKS.with(|n| n.set(n.get().saturating_add(1)));
+                crate::tally::draw::named_look();
                 // A name with no capital is its own lower case; any other costs the copy of the name the formula's scan has just been charged for.
                 if name.bytes().any(|b| b.is_ascii_uppercase()) { self.folded.get(&name.to_ascii_lowercase()) } else { self.folded.get(name) }
             }
@@ -318,8 +292,6 @@ pub fn part_of(index: u32) -> Option<u32> {
 /// The `IX` a part of 100 or more names: the inverse of [`part_of`]. `None` for a part below 100, which names no row.
 pub fn index_of(part: u32) -> Option<u32> {
     part.checked_sub(TO_PART_BASE)
-}
-    fn row_name(&self) -> RowName {
 }
 
 /// A text renumbered by `map` for `target`: the bytes it takes are charged to `work`.
@@ -413,7 +385,7 @@ fn write_edits(sheet: &mut Sheet, edits: Vec<Edit>) {
     }
 }
 
-/// Brings the formulas of the page that name rows of shape `shape` along with `map`, and the shape's marker (design §6.4, §6.5). Every formula cell of every shape
+/// Brings the formulas of the page that name rows of shape `shape` along with `map`, and the shape's marker. Every formula cell of every shape
 /// of page `page`, members too, and the page's own sheet, is looked at once, and only a cell whose text names a row that moves is rewritten, by the number or name
 /// of the row and no other byte. The shape's own unqualified references name its own rows; those of any other sheet name them by `Sheet.<id>!`.
 ///
@@ -465,7 +437,7 @@ fn renumber_marker(doc: &mut Document, at: &ShapeRef, map: &RowMap, done: &mut R
 }
 
 /// Which end a `Connect` row is of, by the cell it names.
-fn which_of(from_cell: Option<&str>) -> Option<Which> {
+pub(in crate::draw::connect) fn which_of(from_cell: Option<&str>) -> Option<Which> {
     match from_cell {
         Some("BeginX" | "BeginY") => Some(Which::Begin),
         Some("EndX" | "EndY") => Some(Which::End),
@@ -563,11 +535,5 @@ pub fn renumber_connects(doc: &mut Document, page: u32, shape: u32, map: &RowMap
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        NAMED_LOOKS.with(|n| n.set(0));
-        let looks = NAMED_LOOKS.with(Flag::get);
-        let map =
-            RowMap::new(vec![RowEntry { index: 4, name: None, fate: Fate::removed_to(0) }, RowEntry { index: 5, name: None, fate: Fate::Kept(4) }])
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/connect/conn_refs/tests.rs"]
+mod tests;

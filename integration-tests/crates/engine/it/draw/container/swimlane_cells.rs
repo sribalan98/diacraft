@@ -1,4 +1,4 @@
-//! **Swimlanes held in the cells another program writes are laid out as DiaCraft's own** (`docs/editing-commands.md`). Every vector is a model built by hand
+//! **Swimlanes held in the cells another program writes are laid out as DiaCraft's own** (`docs/commands/containers.md`). Every vector is a model built by hand
 //! here with the cells the specifications give for lists and containers and none of DiaCraft's rows: a shape typed `List` by `User.msvStructureType` that holds containers under code 2 of its
 //! `Relationships`, each naming it back under 5, in the formula's order, a frame that holds the lists under code 1
 //! (B1), and, in the second family, the masters the cross-functional samples are made of (C2: `CFF Container`, `Swimlane List`, `Phase List`, `Swimlane`,
@@ -12,11 +12,11 @@ use diacraft_engine::Session;
 use diacraft_testkit::fixtures::blank_document;
 use serde_json::{Value as Json, json};
 
-use crate::container::{assert_box, boxed, members};
-use crate::edit::doc;
-use crate::odg_build::Dir;
+use crate::draw::container::container::{assert_box, boxed, members};
+use crate::draw::container::swimlane::{structure, user_text};
+use crate::draw::shapes::edit::doc;
 use crate::run;
-use crate::swimlane::{structure, user_text};
+use crate::support::odg_build::Dir;
 
 type Box4 = (f64, f64, f64, f64);
 
@@ -321,7 +321,7 @@ fn a_files_phase_list_that_runs_from_right_to_left_is_laid_out_from_the_right_an
 
 /// **A frame of a file keeps the room it had round its lists** when a lane of the structure is deleted or cut. The samples' frame stands half an inch
 /// to the left of the lists and half an inch above them and has none at the right and below, so after any one of its lanes goes the lanes close the gap and the frame is the lists'
-/// box with that room: it does not take the 0.25 in margin that a container with no margin of its own has by default, which a new frame of DiaCraft's takes from alone.
+/// box with that room: it does not take the 0.25 in margin that a container with no margin of its own has by default, which a new frame of DiaCraft's takes alone.
 #[test]
 fn a_lane_deleted_or_cut_from_a_files_flowchart_leaves_its_frame_the_room_it_had_round_its_lists() {
     for lane in [4, 5, 6] {
@@ -337,8 +337,8 @@ fn a_lane_deleted_or_cut_from_a_files_flowchart_leaves_its_frame_the_room_it_had
     }
 }
 
-/// A frame of a file that holds its own margin, `User.visMargins`, keeps it: the refit that expands as needed holds the lists with that margin, as it did, so the frame stands
-/// 0.25 in from them at the right and below once a lane has gone. Only a frame with no margin of its own was changed.
+/// A frame of a file that holds its own margin, `User.visMargins`, keeps it: the refit that expands as needed holds the lists with that margin, so the frame stands
+/// 0.25 in from them at the right and below once a lane has gone.
 #[test]
 fn a_files_frame_that_holds_its_own_margin_keeps_it_when_a_lane_goes() {
     let (mut s, _dir, _path) = opened(&sample_with_margin(true, Some(0.25)));

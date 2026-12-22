@@ -7,14 +7,14 @@
 use diacraft_engine::snap::{Extension, Hovered, Use, hover};
 use egui::Painter;
 
-use super::Cx;
-use super::geom::P;
 use super::gesture::{Gesture, Mode};
 use super::snapping::{Mark, sent};
 use crate::app::DiacraftApp;
+use crate::canvas::snap_reader::Kind;
+use crate::edit::Cx;
 use crate::edit::Tool;
-use crate::snap_reader::Kind;
-use crate::theme::Tokens;
+use crate::edit::geom::P;
+use crate::window::theme::Tokens;
 
 /// What the pointer was followed for: its place, Alt, the zoom, the page, the document's revision and how many answers the page's reader has given.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -29,7 +29,7 @@ struct Key {
 
 /// The shapes the pointer came near, for a drawing tool or a dragged end.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Extend {
+pub(in crate::edit) struct Extend {
     key: Option<Key>,
     /// For the place under the pointer now.
     now: Hovered,
@@ -43,7 +43,7 @@ pub(super) struct Extend {
 
 impl Extend {
     /// The shapes for a place of a drawing tool: the press's, or the pointer's.
-    pub fn for_tool(&self, press: bool) -> Hovered {
+    pub(crate) fn for_tool(&self, press: bool) -> Hovered {
         match (self.of_end, press) {
             (true, _) => Hovered::default(),
             (false, true) => self.pressed,
@@ -52,7 +52,7 @@ impl Extend {
     }
 
     /// The shapes for the end of a line that is dragged.
-    pub fn for_end(&self) -> Hovered {
+    pub(crate) fn for_end(&self) -> Hovered {
         if self.of_end { self.now } else { Hovered::default() }
     }
 
@@ -74,7 +74,7 @@ impl DiacraftApp {
     }
 
     /// The pointer is at `at` on the page: the sources it has now, as the engine has them. Worked out once for each place of the pointer. → whether it was worked out.
-    pub(super) fn extend_follow(&mut self, cx: &Cx, at: P, alt: bool) -> bool {
+    pub(in crate::edit) fn extend_follow(&mut self, cx: &Cx, at: P, alt: bool) -> bool {
         let Some((using, moving)) = self.extends() else {
             if self.ui.edit.extend.key.is_some() {
                 self.ui.edit.extend = Extend::default();
@@ -105,7 +105,7 @@ impl DiacraftApp {
 
     /// The lines of the newest source, and the one the place under the pointer is on, shown while a drawing tool is on and no button is down.
     /// None while the pointer is off the drawing (`at`).
-    pub(super) fn extend_preview(&mut self, cx: &Cx, at: Option<P>, alt: bool) {
+    pub(in crate::edit) fn extend_preview(&mut self, cx: &Cx, at: Option<P>, alt: bool) {
         let Some(at) = at else {
             self.ui.edit.extend.marks.clear();
             self.ui.edit.extend.key = None;
@@ -126,15 +126,15 @@ impl DiacraftApp {
         &self.ui.edit.extend.marks
     }
 
-    pub(super) fn paint_extension_marks(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
+    pub(in crate::edit) fn paint_extension_marks(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
         if self.ui.edit.gesture.is_none() {
-            super::paint::paint_marks(painter, t, cx, &self.ui.edit.extend.marks);
+            crate::edit::overlay::paint::paint_marks(painter, t, cx, &self.ui.edit.extend.marks);
         }
     }
 
     /// Where the ends of a stroke of the Pencil or the Freeform tool come to on the extension lines, if one does: the ends of a stroke that is a straight line go there when it is
     /// drawn (a bent one is drawn as the pointer made it). `marks` takes what is shown for it. → the two ends, and whether a tangent holds the last.
-    pub(super) fn extend_stroke(&mut self, cx: &Cx, g: &Gesture, (start, end): (P, P), marks: &mut Vec<Mark>) -> Option<((P, P), bool)> {
+    pub(in crate::edit) fn extend_stroke(&mut self, cx: &Cx, g: &Gesture, (start, end): (P, P), marks: &mut Vec<Mark>) -> Option<((P, P), bool)> {
         let mut land = |p: P, press: bool| {
             if g.alt || self.ui.edit.extend.for_tool(press).is_empty() {
                 return None;
@@ -150,14 +150,14 @@ impl DiacraftApp {
             (first, last) => Some(((first.map_or(start, |(at, _)| at), last.map_or(end, |(at, _)| at)), last.is_some_and(|(_, on)| on))),
         }
     }
+}
+
 /// Whether one of `marks` is an extension line the place was pulled to.
 fn follows(marks: &[Mark]) -> bool {
     marks.iter().any(|mark| matches!(mark, Mark::Extension { hit: true, .. }))
 }
 
 /// Whether one of `marks` is a tangent the place was pulled to.
-pub(super) fn on_tangent(marks: &[Mark]) -> bool {
+pub(in crate::edit) fn on_tangent(marks: &[Mark]) -> bool {
     marks.iter().any(|mark| matches!(mark, Mark::Extension { kind: Extension::Tangent, hit: true, .. }))
-}
-
 }

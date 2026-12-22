@@ -1,0 +1,53 @@
+case	name	x	y	margin_mm	margin_us	text_pt	side_pt	end_pt	top_first	style
+top_first		0.25	1.0							
+top_first		0.5	1.0							
+top_first		0.75	1.0							
+top_first		1.0	0.75							
+top_first		1.0	0.5							
+top_first		1.0	0.25							
+top_first		0.75	0.0							
+top_first		0.5	0.0							
+top_first		0.25	0.0							
+top_first		0.0	0.25							
+top_first		0.0	0.5							
+top_first		0.0	0.75							
+left_first		0.0	0.25							
+left_first		0.0	0.5							
+left_first		0.0	0.75							
+left_first		1.0	0.25							
+left_first		1.0	0.5							
+left_first		1.0	0.75							
+left_first		0.25	0.0							
+left_first		0.5	0.0							
+left_first		0.75	0.0							
+left_first		0.25	1.0							
+left_first		0.5	1.0							
+left_first		0.75	1.0							
+styles	frame			3.0	0.125	12.0	6.0	4.0	true	
+styles	frame-centre			6.0	0.25	10.0	4.0	4.0	false	
+styles	strip			3.0	0.125	12.0	6.0	4.0	true	
+styles	strip-centre			6.0	0.25	10.0	4.0	4.0	false	
+styles	tint			6.0	0.25	10.0	4.0	4.0	false	
+styles	tint-strip			3.0	0.125	12.0	6.0	4.0	true	
+styles	tint-strip-centre			6.0	0.25	10.0	4.0	4.0	false	
+styles	dashed			4.0	0.15	10.0	4.0	4.0	false	
+styles	dashed-strip			3.0	0.125	12.0	6.0	4.0	true	
+styles	brackets			3.0	0.125	10.0	4.0	4.0	false	
+styles	brackets-centre			9.0	0.375	10.0	4.0	4.0	false	
+styles	heavy			3.0	0.125	12.0	6.0	4.0	true	
+styles	heavy-tint			3.0	0.125	12.0	6.0	4.0	true	
+styles	underline			3.0	0.125	12.0	6.0	4.0	true	
+nearest	Plain									frame
+nearest	Notch									frame-centre
+nearest	Waves									tint
+nearest	Wire									dashed
+nearest	Belt									heavy
+nearest	Classic									strip
+nearest	Full sail									strip-centre
+nearest	Corners									brackets
+nearest	Alternating									tint-strip
+nearest	Banner									heavy-tint
+nearest	Picture Frame									brackets-centre
+nearest	Snapshot									tint-strip-centre
+nearest	Intersection									underline
+nearest	Translucent									dashed-strip

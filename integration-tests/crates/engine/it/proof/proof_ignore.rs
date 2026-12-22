@@ -5,9 +5,9 @@ use diacraft_engine::Session;
 use diacraft_engine::proof::{DictionaryLoad, LIVE_CHECK_BYTES};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
-use crate::proof_common::*;
+use crate::proof::proof_common::*;
 use crate::run;
+use crate::support::native_common::Dir;
 
 fn ignore(s: &mut Session, id: u32, start: usize, end: usize, word: &str) -> Value {
     run(s, "spelling.ignore", json!({ "id": id, "start": start, "end": end, "word": word }))

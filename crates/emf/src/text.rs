@@ -1,29 +1,28 @@
 //! Letters as EMF text where a GDI font can say them, else outlines.
 //!
-//! **When a run is text.** Its letters and glyphs are one for one in reading order and are the face's own glyphs for their characters, its colour is
-//! opaque, it is neither stretched, mirrored nor slanted, it has no made-up bold or slant, every glyph stands on one baseline, and its em is at least
-//! a twip. GDI text in `GM_COMPATIBLE` mode can turn but not mirror, slant or stretch, so such a run answers `false` and the walk draws its outlines.
-//!
-//! **Where the letters go.** The reference point is the first glyph's origin; each character's advance comes from the rounded places of the
-//! glyphs along the baseline, not from rounded steps, so a paster that draws another face keeps every letter where DiaCraft laid it. A
-//! control character is not written: the run is split around it, and each piece is its own record.
-//!
-//! **A run above 12 pt** is written in units of a whole number d of twips (owner ruling 2026-12-03, Q58 (a)), because the reference
-//! diagramming program's Ungroup reads no font height above 240 logical units: its font, reference point and advances are in those units,
-//! between two `EMR_SETVIEWPORTEXTEX`, and its font is its own. The records of a run of 12 pt or less keep their units.
-//!
-//! **The box of each text record** (`Bounds`) is the piece's own cell in device pixels, whatever d is: along the baseline from the
-//! reference point over the piece's advances, and across it from the face's ascent above the baseline to its descent below. The same
-//! program's Ungroup reads it, and the whole picture there moved every label down.
+//! **When a run is text**: its letters and glyphs are one for one in reading order and are the face's own, its colour is opaque, it is neither stretched, mirrored
+//! nor slanted, it has no made-up bold or slant, every glyph stands on one baseline and its em is at least a twip. GDI text in `GM_COMPATIBLE` mode can turn but
+//! not mirror, slant or stretch, so any other run answers `false` and the walk draws its outlines.
+//! **Where the letters go**: each advance comes from the rounded places of the glyphs, not from rounded steps, so that a paster that draws another face keeps every
+//! letter where DiaCraft laid it; a control character splits the run, and each piece is its own record.
+//! **A run above 12 pt** is in units of a whole number d of twips between two `EMR_SETVIEWPORTEXTEX`, because the reference app's Ungroup reads no font
+//! height above 240 logical units. **The box of each text record** (`Bounds`) is the piece's own cell in device pixels, whatever d is, because that
+//! Ungroup places the text by it.
+
+mod piece;
+mod written;
+
+pub(crate) use written::Written;
 
 use diacraft_color::Rgba;
-use diacraft_render::TextRun;
-use kurbo::{Affine, Point, Rect, Vec2};
+use diacraft_render::{GenericFamily, TextRun, generic_family};
+use kurbo::{Affine, Point};
 
 use crate::limits::{MAX_TEXT_UNITS, MAX_TWIPS};
 use crate::num::{TextCell, advances, color_ref, round_within, text_units};
 use crate::records::{Out, ty};
 use crate::target::EmfTarget;
+use piece::Piece;
 
 /// The most UTF-16 units of a face's family name a `LogFont` holds, its NUL aside.
 const MAX_FAMILY_UNITS: usize = 31;
@@ -47,7 +46,6 @@ pub(crate) struct FontKey {
     family: Vec<u16>,
 }
 
-/// The generic family to fall back on, a guess from the face's name: the SVG writer's.
 /// A glyph checked for text: its character, and its place along the baseline from the first glyph, in twips.
 struct Letter {
     c: char,
@@ -56,13 +54,12 @@ struct Letter {
     advance: f64,
 }
 
+/// `PitchAndFamily` of the face named `family`: the generic family a paster falls back on.
 fn pitch_and_family(family: &str) -> u8 {
-    let k = family.to_ascii_lowercase();
-    if ["mono", "courier", "hack", "consolas", "cousine", "typewriter"].iter().any(|m| k.contains(m)) {
-        MODERN_FIXED
-        ROMAN_VARIABLE
-    } else {
-        SWISS_VARIABLE
+    match generic_family(family) {
+        GenericFamily::Monospace => MODERN_FIXED,
+        GenericFamily::Serif => ROMAN_VARIABLE,
+        GenericFamily::SansSerif => SWISS_VARIABLE,
     }
 }
 
@@ -83,20 +80,6 @@ pub(crate) fn write_font(out: &mut Out, slot: u32, key: &FontKey) {
     r.u32(DESIGN_VECTOR).u32(0);
 }
 
-struct Piece {
-    at: [i32; 2],
-    units: Vec<u16>,
-    advances: Vec<i32>,
-    bounds: [i32; 4],
-    fn length(&self) -> i64 {
-/// A run as written: its font, its pieces, its units and its colour, kept to be drawn again over a see-through fill (as
-/// amends it).
-pub(crate) struct Written {
-    key: FontKey,
-    pieces: Vec<Piece>,
-    /// The twips to a unit of the font's height and of the pieces, 1 for a run of 12 pt or less.
-    unit: i32,
-    fn bbox(&self) -> Rect {
 /// Draws `w` again in `color`: its font, the colour and its records, as it was first written.
 ///
 /// A run in units above a twip is drawn between the map of its units and the map back to twips, with a font made after the one and
@@ -205,6 +188,7 @@ fn pieces(letters: &[Letter], to_twips: Affine, unit: i32) -> Option<Vec<Piece>>
 }
 
 /// Writes `run` as text and answers `true`, or answers `false` and writes nothing. `to_px` takes paper inches to twips.
+#[expect(clippy::cast_possible_truncation, reason = "atan2's angle in tenths of a degree is within ±1800 when finite")]
 pub(crate) fn write_run(t: &mut EmfTarget, run: &TextRun<'_>, to_px: Affine) -> bool {
     let face = run.face;
     let family: Vec<u16> = face.family().encode_utf16().collect();
@@ -253,8 +237,8 @@ pub(crate) fn write_run(t: &mut EmfTarget, run: &TextRun<'_>, to_px: Affine) -> 
     let weight = if face.weight() == 0 { 400 } else { i32::from(face.weight()) };
     let key = FontKey { height: -height, escapement, weight, italic: face.is_italic(), pitch: pitch_and_family(face.family()), family };
     let written = Written { key, pieces, unit, color: run.color };
-    // In an EMF+ Dual file a run is GDI only, in a GetDC section, as the reference app writes its own text (owner ruling 2026-11-30, Q43-A
-    // revised): both kinds of player draw it once, and there is no EMF+ text.
+    // In an EMF+ Dual file a run is GDI only, in a GetDC section, as the reference app writes its own text:
+    // both kinds of player draw it once, and there is no EMF+ text.
     t.gdi_only();
     redraw(t, &written, run.color);
     let bbox = written.bbox();
@@ -263,6 +247,8 @@ pub(crate) fn write_run(t: &mut EmfTarget, run: &TextRun<'_>, to_px: Affine) -> 
 }
 
 /// `EMR_EXTTEXTOUTW` of one piece, in units of `unit` twips.
+// Gives the string offset.
+#[expect(clippy::cast_possible_truncation, reason = "OFF_STRING is a constant record offset that fits u32")]
 fn write_text(t: &mut EmfTarget, piece: &Piece, unit: i32) {
     let n = piece.units.len();
     let string = (n * 2).next_multiple_of(4);
@@ -295,12 +281,5 @@ fn write_text(t: &mut EmfTarget, piece: &Piece, unit: i32) {
 }
 
 #[cfg(test)]
-        let key = FontKey { height: -em, escapement, weight: 400, italic: false, pitch: SWISS_VARIABLE, family: vec![u16::from(b'a')] };
-                p.bounds = TextCell { at, length: p.length(), unit, height: em, escapement, ascent: 0.8, descent: 0.2 }.bounds();
-#[cfg(test)]
-mod tests {
-    }
-}
-
-#[cfg(kani)]
-mod kani_proofs;
+#[path = "../../../unit-tests/crates/emf/src/text/tests.rs"]
+mod tests;

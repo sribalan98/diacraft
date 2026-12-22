@@ -1,3 +1,17 @@
+//! What this crate's tests and the crates above use that the program does not: the work counters, the comments and validation
+//! helpers, the held groups' rows, the instance test, the row completion and the value's number.
+
+#[path = "test_support/work.rs"]
+pub mod work;
+
+use std::sync::Arc;
+
+use crate::data::comments::{Comment, CommentError, Comments};
+use crate::data::validation::{Issue, MAX_ISSUES, Validation, ValidationError};
+use crate::sheet::root_text::{RootCell, complete_row_valued};
+use crate::{HeldGroup, Row, Shape, Value};
+
+impl Comments {
     /// Marks a comment done or not done, and sets its edit date.
     ///
     /// # Errors
@@ -14,6 +28,9 @@
         *slot = Arc::new(next);
         Ok(())
     }
+}
+
+impl Validation {
     /// Adds an issue at the end with a new id, and returns the id.
     ///
     /// # Errors
@@ -27,6 +44,9 @@
         self.issues.push(Arc::new(issue));
         Ok(id)
     }
+}
+
+impl HeldGroup {
     /// The sections whose **own row** a value of the group rests on, whole: the row the value is held on, stamped by [`crate::stamp::stamp_row`] with every cell it
     /// holds. `Connection` for [`HeldGroup::Glue`] ("that row's cells (`stamp_row`)"); none for the others.
     pub fn whole_rows(self) -> &'static [&'static str] {
@@ -53,9 +73,14 @@
     }
 }
 
+impl Shape {
     /// Whether the shape is an instance: it names a master.
     pub fn is_instance(&self) -> bool {
         self.master.is_some()
+    }
+}
+
+impl Value {
     /// The value after an evaluation gave `n`: this very value, text and all, when it already reads as `n` (a zero keeps its sign), and
     /// the number otherwise. A NaN changes nothing, and neither does an evaluation of a value that comes from the theme: `Themed` stays,
     /// in its own spelling, because the evaluation reads the theme in memory and the file goes on saying where the value comes from.
@@ -68,7 +93,12 @@
         }
         Value::from_number(n).unwrap_or_else(|| self.clone())
     }
+}
+
+/// [`complete_row_cells`](crate::root_text::complete_row_cells) for a row of the model, **for the cells `wanted` says yes to** (a writer leaves out a cell the
+/// row takes from a master's row of its `IX`), through [`Row::put_cell`], so that the nodes kept among its cells stay where they stood (a cell goes in ahead of
+/// the nodes that followed the cell before it). A cell the row holds is never changed, and a cell the row cannot take (a row at the most cells it may hold) is
+/// left out, as it is now. → how many were put in.
 pub fn complete_row_with(section: &str, row: &mut Row, mut wanted: impl FnMut(&RootCell) -> bool) -> usize {
     complete_row_valued(section, row, |cell| wanted(cell).then_some(cell.value))
 }
-

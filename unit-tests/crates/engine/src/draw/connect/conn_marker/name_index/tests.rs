@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn a_name_names_the_row_that_spells_it_so_before_the_first_of_any_case() {
@@ -13,4 +14,3 @@ fn a_name_names_the_row_that_spells_it_so_before_the_first_of_any_case() {
     assert_eq!(index.find(""), None);
     assert_eq!(NameIndex::new([]).find("Tally"), None);
 }
-

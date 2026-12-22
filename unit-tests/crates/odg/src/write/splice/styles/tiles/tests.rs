@@ -1,3 +1,4 @@
+use super::super::super::styles::tiles::*;
 
 #[test]
 fn a_use_formula_gives_its_name_and_nothing_else_does() {
@@ -7,4 +8,3 @@ fn a_use_formula_gives_its_name_and_nothing_else_does() {
         assert_eq!(used_name(other), None, "{other}");
     }
 }
-

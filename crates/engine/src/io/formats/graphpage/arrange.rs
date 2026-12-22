@@ -1,19 +1,21 @@
 //! Where the nodes and the connectors of a page stand: its values worked out, its connectors routed, and a graph with no layout of its own laid out by Re-Layout Page's flowchart style with
 //! the page fitted round it.
 
-use std::collections::{HashMap, HashSet};
+mod drawn;
+
+pub(crate) use drawn::{Drawn, Named, to_margins};
+
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_calc::{Budget, ReaderIndex, Scope, changes_between_with, commit_changed_with, commit_in};
-use diacraft_doc::{Cell, Document, Shape, ShapeList, Value};
+use diacraft_doc::{Document, Shape, ShapeList};
 use diacraft_layout::{Direction, Style};
 
-use super::cells::put;
-use super::{LABEL_SPACE, NoMemory};
+use super::NoMemory;
 use crate::draw::relayout::{self, Request, Routing};
-use crate::draw::{self, Beside, MAX_ROUTED_PER_EDIT, TextExtent};
+use crate::draw::{self, MAX_ROUTED_PER_EDIT};
 use crate::drawiofile::room::Room;
-use crate::stencil::number_text;
 
 /// The white space round a drawing that an import lays out, on every side of the page, in inches. A file that gives the places keeps them, with none.
 pub(crate) const MARGIN: f64 = 0.5;
@@ -97,7 +99,6 @@ fn work_out_in_parts(doc: &mut Document, page: u32, together: usize) -> Option<(
     Some(())
 }
 
-    let Ok(Some(plan)) = draw::plan_around(doc, page, None, round, margin) else { return };
 /// Routes the connectors `ids`, as many as one open routes. → how many keep the straight line they have.
 pub(crate) fn route(doc: &mut Document, page: u32, ids: &[u32]) -> u64 {
     let tried = ids.get(..ids.len().min(MAX_ROUTED_PER_EDIT)).unwrap_or(ids);
@@ -121,7 +122,7 @@ pub(crate) fn part(doc: &mut Document, page: u32, drawn: &Drawn) {
 pub(crate) fn fit(doc: &mut Document, page: u32, drawn: &Drawn, margin: f64) -> Result<(), String> {
     let before = doc.clone();
     let round = draw::texts_box(doc, page, &drawn.texts);
-    draw::fit_around(doc, page, round, margin).map(|_| ()).map_err(|problem| {
+    draw::fit_around(doc, page, round, Some(margin)).map(|_| ()).map_err(|problem| {
         *doc = before;
         problem.message
     })
@@ -169,4 +170,5 @@ fn lay_out_with(doc: &mut Document, page: u32, flowing: &Flowing, drawn: &Drawn,
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/graphpage/arrange/tests.rs"]
 mod tests;

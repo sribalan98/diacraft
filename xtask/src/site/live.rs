@@ -1,72 +1,34 @@
-//! The check after a deploy: `cargo xtask deploy-check <BASE_URL> [<BASE_URL>]` asks each deployed site what it sends, and compares that with what `_headers` says it should.
-//! The website is two sites, the pages (`https://diacraft.dev`) and the web app at the root of its own (`https://diacraft.app`), each a Pages project of its own: the command takes the address of one
-//! or of both, and checks each as a site (the two have no file in common, and the same rules).
+//! The check after a deploy: `cargo xtask deploy-check <BASE_URL> [<BASE_URL>]` asks each deployed site what it sends, and holds that to what
+//! `_headers` says.
 //!
-//! **Why a command of xtask and not a script.** The project has no shell scripts and no handwritten JavaScript: its tools are Rust, they are tested with the rest, and they share what they
-//! know. This one shares `cache::name_hash`, the shape of a name that is a hash of its own file, with the offline check, so what the offline check holds to `_headers` and what this holds
-//! to the deployed site are one rule. It runs `curl` (as `site --web` runs `trunk`), which every machine of the project has, and so needs no HTTP or TLS library of its own.
-//!
-//! **What it fetches.** The start page of the site (`/`: the home page of the pages, the app's page of the app), the pages of the site it links to (pictures are on those too), and every file they load: the style, the pictures (`<img>`,
-//! `srcset`, the share picture, the style's `url()`), the web manifests and their icons, the app's script, its glue, its snippets and, from the module's `manifest.json`, the parts of
-//! the module and the data. A link to another site (the pages' to the app) is not followed: that is the other site's check. Each is fetched once with
-//! `Accept-Encoding: br, gzip`, as a browser asks (the answer is not decoded: what comes is what a browser is sent), and again with `If-None-Match` and the `ETag` it was given.
-//!
-//! **What Pages does to a link with an extension.** The pages link each other as `/privacy.html`, so that they also work on a plain file server, and Cloudflare Pages answers such a link
-//! with a 308 to the same address without the extension (`/privacy`), which it serves. That answer is right: a page whose address ends in `.html` and that answers 308 to its own address without it
-//! (`/index.html` to `/`, `/dir/index.html` to `/dir/`), as a path or as the site's own address, is not a failure; the check follows it once and checks the target as it checks any file, and finds
-//! what the target loads. Any other 308, any other redirect and a redirect of a path that is not a page are answers that are not 200, as they were.
-//!
-//! **The registry's proof of the domain.** On the app's site (the start page that has the app's canvas) the check also asks for `/.well-known/mcp-registry-auth`, the file the official MCP
-//! Registry fetches to see that the owner of the domain publishes the server `app.diacraft/diacraft`. Nothing links it, and the web app answers every path that has no file with its page, so a file that a
-//! deploy left out (Cloudflare Pages might leave out a name that starts with a dot) would be an answer of `200` and HTML, which the registry refuses. It **fails** unless the answer is a `200` with no redirect,
-//! a type of `text/plain`, and a body that is a record (`app::registry_record`).
-//!
-//! **One stencil file.** On the app's site the check also asks for one stencil file of the stencil index of this tree (the smallest: `stencils/<name>`), which
-//! nothing links: the page fetches it when a person first opens the stencil. It **fails** unless the answer is a `200` that is kept for a year (its name carries the first 16 digits of its SHA-256, so
-//! the rule of a hashed name holds it) and its bytes are the file the index names, by size and SHA-256. A deploy that left the folder out is answered with the app's page (a `200` of HTML), which
-//! the digest finds.
-//!
-//! **A path with no file.** On the app's site the check also asks for a stencil file that no release has. It **fails** unless the answer is a `404`: a site with no
-//! `404.html` is taken by Cloudflare Pages for a single-page app and sends the start page with a `200`, and the app would then read a missing stencil file as one of another version.
-//!
-//! **What it says.** For each: the status, `Cache-Control`, `Content-Encoding`, `ETag`, whether the second request got `304`, and the bytes that came. It **fails** on a status that is not 200
-//! and on a wrong `Cache-Control` (a file named by its hash must be `immutable` for a year; any other must not be kept at all) and **warns** when a text or WebAssembly file of 1 KiB
-//! or more comes back uncompressed, when there is no `ETag` or the second request does not get `304`, and when a file that must be asked about says nothing about it.
+//! The pages and the web app are two sites with no file in common, so each address is checked alone. docs/website.md, "The check after a deploy",
+//! says what is asked for, what fails and what warns.
 
+mod curl;
+mod report;
+mod response;
 use std::collections::BTreeSet;
-use std::io::Read;
-use std::process::{Command, Stdio};
 
 use serde_json::Value;
 
-use xtask::stencils::IndexFile;
+use xtask::generators::stencils::IndexFile;
 
 use super::{app, cache, links, stencil_dir};
-
+use curl::Curl;
+pub(super) use report::Report;
+pub(super) use response::Response;
 pub(super) const USAGE: &str = "usage: cargo xtask deploy-check <BASE_URL> [<BASE_URL>]   (the pages, then the app; each https://host, or http://host:port for a server of your own; no path)";
-
 /// The most sites one run checks: the pages and the app.
 const MAX_SITES: usize = 2;
 
 /// The most files the check looks at, the most text it reads of one, and the most output it takes from one `curl`.
 const MAX_URLS: usize = 200;
 const MAX_BODY: u64 = 2 * 1024 * 1024;
-const MAX_HEAD: u64 = 256 * 1024;
 /// A file that comes back as is, and is smaller, is not worth warning of.
 const COMPRESS_FROM: u64 = 1024;
 
-pub(super) struct Response {
-    pub(super) status: u16,
-    pub(super) headers: Vec<(String, String)>,
-    pub(super) size: u64,
-    pub(super) body: Vec<u8>,
-    pub(super) fn header(&self, name: &str) -> Option<&str> {
-        self.headers.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
-    }
-}
 /// A stencil file that no release has: its name has the shape of one, and its digits are none's.
 pub(super) const MISSING_FILE: &str = "/stencils/no-such-stencil.0000000000000000.diacraft-stencil";
-
 
 /// How a path of the site is fetched: `if_none_match` is an `ETag` to send, and `body` says whether the text is wanted (decoded) or only the head and the size (as sent, with the
 /// compressed forms asked for).
@@ -110,31 +72,8 @@ pub(super) struct Entry {
     pub(super) findings: Vec<Finding>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Report {
-    pub(super) entries: Vec<Entry>,
-}
-
-impl Report {
-    /// The files with a failure.
-    pub(super) fn failures(&self) -> usize {
-    pub(super) fn warnings(&self) -> usize {
-    pub(super) fn lines(&self) -> Vec<String> {
 // ------------------------------------------------------------------------------------------------------------------------------------ curl
 
-/// `curl`, against one site.
-pub(super) struct Curl {
-    base: String,
-}
-
-/// `https://host` or `http://host:port`, with no path and nothing that could pass as an option or a second address.
-pub(super) fn parse_base(text: &str) -> Result<String, String> {
-impl Curl {
-    pub(super) fn new(base: &str) -> Result<Curl, String> {
-        Ok(Curl { base: parse_base(base)? })
-    }
-}
-pub(super) fn parse_response(raw: &[u8]) -> Result<Response, String> {
 // ------------------------------------------------------------------------------------------------------------------------ what to fetch
 
 /// A reference of a page as a path of the site, or nothing for what is not a file of it: an empty one, a fragment, `data:` and the other schemes, one with a space or a backslash.
@@ -297,7 +236,8 @@ fn compressible(path: &str) -> bool {
         || [".wasm", ".js", ".mjs", ".css", ".html", ".json", ".webmanifest", ".txt", ".svg", ".xml"].iter().any(|end| lower.ends_with(end))
 }
 
-/// What is wrong with a response to a request for `path`; `conditional` is the status of the request that carried its `ETag`.
+/// What is wrong with a response to a request for `path`; `conditional` is the status of the request that carried its `ETag`. A file that must be
+/// asked about on every visit and says nothing about it (no `Cache-Control`, or one that does not say to ask again) is a warning.
 fn judge(path: &str, response: &Response, conditional: Option<u16>) -> Vec<Finding> {
     let mut findings = Vec::new();
     let mut say = |level: Level, text: String| findings.push(Finding { level, text });
@@ -397,7 +337,9 @@ pub(super) fn check(fetch: &dyn Fetch) -> Result<Report, String> {
     check_with(fetch, None)
 }
 
-/// Looks at a site: finds its files from its start page, `/`, and asks for each; on the app's site also for the registry's proof of the domain and for `stencil`, a file of the stencil index.
+/// Looks at a site: finds its files from its start page, `/`, and asks for each; on the app's site also for the registry's proof of the domain, for
+/// `stencil`, a file of the stencil index, and for a file that no release has. A link to another site is not followed: that is the other site's
+/// check.
 pub(super) fn check_with(fetch: &dyn Fetch, stencil: Option<&IndexFile>) -> Result<Report, String> {
     let home = fetch.get("/", None, true).map_err(|e| format!("the start page `/`: {e}"))?;
     if home.status != 200 {
@@ -486,7 +428,7 @@ fn missing_file(fetch: &dyn Fetch) -> Entry {
 }
 
 /// One stencil file of the app's site: probed as any file is (a status that is not 200, or a cache header that does not keep it for a year, is a failure), and its bytes held to the index's size
-/// and SHA-256.
+/// and SHA-256. Nothing links the file: the page fetches it when a person first opens the stencil.
 fn stencil_file(fetch: &dyn Fetch, stencil: &IndexFile) -> Entry {
     let path = format!("/{}/{}", stencil_dir::DIR, stencil.name);
     let (mut entry, _) = probe(fetch, &path, false);
@@ -515,7 +457,7 @@ fn stencil_file(fetch: &dyn Fetch, stencil: &IndexFile) -> Entry {
 }
 
 /// The registry's proof of the domain, asked for as the registry asks: a plain request, no redirect followed. It is probed as any file is (a status that is not 200 is a failure), and its type and body are
-/// held to what the registry reads.
+/// held to what the registry reads. Nothing links the file, and a deploy might leave out a name that starts with a dot, so the check asks for it by name.
 fn registry_proof(fetch: &dyn Fetch) -> Entry {
     let path = format!("/{}", app::REGISTRY_AUTH_PATH);
     let (mut entry, _) = probe(fetch, &path, false);
@@ -611,7 +553,11 @@ fn probe(fetch: &dyn Fetch, path: &str, follow: bool) -> (Entry, Option<String>)
     (entry, None)
 }
 
-/// `cargo xtask deploy-check <BASE_URL> [<BASE_URL>]`: each site given is checked on its own, in the order given, and the run fails if any of them has a failure.
+/// `cargo xtask deploy-check <BASE_URL> [<BASE_URL>]`: each site given is checked on its own, in the order given, and the run fails if any of them
+/// has a failure.
+///
+/// It is a command and not a script, so that it shares [`cache::name_hash`] with the offline check: one rule says which names `_headers` keeps for a
+/// year. It runs `curl`, and so needs no HTTP or TLS library.
 pub(super) fn run(args: &[&str]) -> Result<(), String> {
     if args.is_empty() || args.len() > MAX_SITES {
         return Err(USAGE.into());
@@ -623,7 +569,7 @@ pub(super) fn run(args: &[&str]) -> Result<(), String> {
         return Err(format!("both addresses are {}: the pages and the app are two sites, each at an address of its own\n{USAGE}", first.base));
     }
     // One stencil file of this tree's index, which the app's site must serve as the index names it.
-    let files = xtask::stencils::index_files(&xtask::root().join(xtask::stencils::INDEX))?;
+    let files = xtask::generators::stencils::index_files(&xtask::root().join(xtask::generators::stencils::INDEX))?;
     let stencil = chosen_stencil(&files);
     let mut failures = 0;
     for (n, curl) in sites.iter().enumerate() {
@@ -640,3 +586,7 @@ pub(super) fn run(args: &[&str]) -> Result<(), String> {
         failures => Err(format!("deploy-check: {failures} files failed, above")),
     }
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/xtask/src/site/live/tests.rs"]
+mod tests;

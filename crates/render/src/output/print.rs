@@ -1,69 +1,45 @@
 //! Printing: where a page lands on paper, sheet by sheet, and the drawing of one sheet.
 //!
-//! A page is printed on **sheets** of paper. The paper is the page's own setting, apart from the page's size:
-//! `PaperKind` names it, `PrintPageOrientation` turns it, and the four margins are blank strips on the sheet. A page larger than the
-//! printable part of a sheet is cut into **tiles**, one to a sheet, left to right and then down; a smaller one takes a single sheet.
-//! [`plan_page`] works all of that out from the page's `Print Properties` cells and the drawing's header and footer, and [`plan_job`] does it for the pages of
-//! a print. [`Renderer::render_sheet`] and [`draw_sheet`] then draw one sheet: the preview takes the pixels and a PDF writer takes the
-//! vectors, from the same plan and through the same walk, so a preview shows what the printer is given.
-//!
-//! **The rules** (the cells are; each choice that no specification settles is named **ours**):
-//!
-//! * **Paper.** `PaperKind` is a Windows paper code; [`PAPERS`] has the sizes of the codes we know. A code that is not in
-//!   it (0, 256 and 32767 are in files) prints on US Letter (**ours**, as a new drawing's page is Letter).
-//! * **Orientation.** `PrintPageOrientation` 2 turns the sheet sideways and 1 holds it upright. 0 ("as the printer is set", and no printer is
-//!   asked here), a missing cell and any other number hold the sheet the way the page's own size is, landscape when it is wider than tall
-//!   (**ours**, and Auto Size's: `draw::page_setup`, so that the sheets a page grows by are the sheets it prints on). A new
-//!   drawing, whose page holds no such cell, therefore prints on one landscape sheet. The page is never turned to fit the sheet once the cell
-//!   says 1: a landscape page on upright paper takes two sheets across.
-//! * **Margins** (`PageLeftMargin` and the three others, 0.25 inch in the root style) are inches on the sheet as it comes out of the printer, at
-//!   whatever scale the page prints. Drawing ink stops at these margins; a header or footer may
-//!   reserve a wider strip for its own ink.
-//! * **Scale.** `OnPage` off: the page prints at `ScaleX` (**ours**: `ScaleY` is not read, as Learn says the two are always equal and no file
-//!   differs). `OnPage` on: `PagesX` by `PagesY` sheets are filled, the page enlarged or reduced to the largest size that fits them,
-//!   and only the sheets its proportions need are used. A count of 0 is read as 1 (**ours**). A scale that is not above
-//!   0 reads as 1.
-//! * **Centring.** `CenterX` and `CenterY` centre the scaled page on the printable part of the sheets it covers, across and down (with the root's equal margins, the sheet's middle is the printable part's).
-//!   Off, the page starts at the top left corner of the
-//!   printable part.
-//! * **Tile order** (**ours**: no specification gives it): left to right, then down, like the lines of a page of text.
-//! * **Bounds.** A page takes at most [`MAX_SHEETS_PER_PAGE`] sheets and a print at most [`MAX_SHEETS_PER_JOB`] and [`MAX_PAGES_PER_JOB`]
-//!   pages; past them the print is refused in words, not cut short, since a print with sheets missing is worse than none.
-//!
-//! **What a printed sheet leaves out or adds** is the page as the PDF export draws it (no grid, ruler or guide), with two
-//! differences: the paper is the printer's, so none is drawn, and a **non-printing shape** (`NonPrinting` 1) and a shape whose listed layers
-//! all have `Print` 0 are left off. On paper a
-//! layer's `Visible` does not count: a hidden layer with `Print` 1 prints. A group with `NonPrinting` 1 is left off whole, with
-//! its members (**ours**: the cell is the group's). `PrintGrid` is not printed yet. Headers and footers use physical paper offsets, not
-//! drawing coordinates.
-//!
-//! **A part of a page, or some of its shapes**. [`plan_view`] plans **Current View**: the
-//! part of a page the window shows, cut to the page, tiled at the page's scale from the printable corner, and nothing outside it drawn
-//! ([`Sheet::area`]). A sheet whose [`Sheet::shapes`] names shapes is **Print Selection**'s: the walk draws those top shapes of the page with
-//! what is in them, and leaves the other shapes and the background pages off. [`job_of`] numbers the sheets of plans made either way.
-//!
-//! **Colour or black and white** ([`PrintColor`], [`Renderer::set_print_color`]): in black and white every colour a sheet draws is the grey of its
-//! luma, by BT.601's weights (`gray.rs`; **ours**), the same in the preview's pixels and in the PDF.
+//! A page prints on sheets of the paper its `Print Properties` cells name, cut into tiles when it is longer than a sheet.
+//! [`plan_page`], [`plan_view`] (**Current View**) and [`plan_job`] work out the sheets, and [`Sheet::shapes`] marks a
+//! sheet of **Print Selection**. [`Renderer::render_sheet`] (the preview's pixels) and [`draw_sheet`] (a PDF
+//! writer's vectors) draw one sheet from the same plan through the same walk, so a preview shows what the printer is given. A sheet is the
+//! page as the PDF export draws it, on no paper, with non-printing shapes left off. Each choice that no specification settles is marked
+//! **ours** on the item it shapes.
 
+mod cut;
 mod header_footer;
+mod job_plan;
+mod orientation;
+mod print_color;
+mod print_error;
+mod sheet;
+mod way;
 
+pub use cut::Cut;
 pub use header_footer::PrintFields;
+pub use job_plan::{JobPlan, Run};
+pub use orientation::Orientation;
+pub use print_color::PrintColor;
+pub use print_error::PrintError;
+pub use sheet::Sheet;
+pub use way::{SHEET_TOLERANCE, Way};
 
-use std::fmt;
 use std::sync::Arc;
 
 use diacraft_doc::{Document, SheetRef};
-use kurbo::{Affine, BezPath, Rect, Shape as _};
+use kurbo::{Affine, BezPath, Rect};
 
-use crate::export::{ExportError, export_limits};
-use crate::gray::Grayed;
-use crate::limits::{MAX_VIEW_PIXELS, MAX_VIEW_SIDE};
-use crate::read::{Cx, eval_ctx};
-use crate::skips::{SkipKind, Skipped, Skips};
-use crate::target::Target;
+use crate::cells::read::{Cx, eval_ctx};
+use crate::frames::limits::{MAX_VIEW_PIXELS, MAX_VIEW_SIDE};
+use crate::frames::skips::{SkipKind, Skipped, Skips};
+use crate::output::export::{ExportError, export_limits};
+use crate::painting::effects::gray::Grayed;
+use crate::painting::target::Target;
 use crate::{Limits, PageId, Rendered, Renderer, page_paper_size};
 
-/// The most sheets one page takes. A page of 100 sheets is a wall; this is a drawing 32 sheets wide and 32 tall.
+/// The most sheets one page takes. A page of 100 sheets is a wall; this is a drawing 32 sheets wide and 32 tall. A print past this or
+/// [`MAX_SHEETS_PER_JOB`] or [`MAX_PAGES_PER_JOB`] is refused in words, not cut short: a print with sheets missing is worse than none.
 pub const MAX_SHEETS_PER_PAGE: u64 = 1_024;
 
 /// The most sheets in one print, whatever the pages: each sheet is a walk of its page, so the cost is the sheets times the shapes.
@@ -72,7 +48,8 @@ pub const MAX_SHEETS_PER_JOB: usize = 4_096;
 /// The most pages in one print.
 pub const MAX_PAGES_PER_JOB: usize = 1_024;
 
-/// The paper a code that is not in [`PAPERS`] prints on: US Letter (**ours**).
+/// The paper a code that is not in [`PAPERS`] prints on: US Letter (**ours**, as a new drawing's page is Letter). Files hold such
+/// codes: 0, 256 and 32767.
 pub const DEFAULT_PAPER: u32 = 1;
 
 /// The least printable width or height a sheet may be left with after its margins, in inches. Margins that leave less print nothing.
@@ -81,11 +58,6 @@ pub const MIN_PRINTABLE_INCHES: f64 = 0.1;
 /// A margin is read as at most this many inches; a number past it is a hostile file's, and no sheet is that large.
 const MAX_MARGIN_INCHES: f64 = 1_000.0;
 
-/// How far past a whole number of sheets a page may reach and still take that many: float noise in a width, not a sliver of drawing.
-const TILE_SLACK: f64 = 1.0e-6;
-
-/// How a print's colours come out: as the drawing has them, or as greys (the Print view's **Black and white**). [`Renderer::set_print_color`]
-/// sets it for the sheets a renderer draws ([`Renderer::render_sheet`] and [`draw_sheet`]).
 /// The papers whose size we know, by the Windows paper code `PaperKind` holds. **Source:** the codes and their sizes are
 /// those of Microsoft's public `XlPaperSize` page (Excel VBA reference, which uses the Windows codes; read 2026-11-07) and, for the
 /// loose North American and ISO sizes, the standards the names stand for (ISO 216; the Wikipedia article "Paper size", read 2026-11-07). B5
@@ -128,12 +100,6 @@ pub struct Paper {
     pub height: f64,
 }
 
-const fn mm(n: f64) -> f64 {
-    n / 25.4
-}
-
-}
-
 /// What a page's `Print Properties` cells say. Each field is read as the sheet holds it, with a
 /// missing or hostile cell turned into the value the root style holds, so a setup is always one a plan can use.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -142,6 +108,9 @@ pub struct PrintSetup {
     pub paper_kind: u32,
     /// `PrintPageOrientation` as the cell holds it: 0 as the printer is set (and 0 when the page holds none), 1 upright, 2 sideways.
     pub orientation_code: i64,
+    /// `PageLeftMargin` and the three below it, 0.25 inch in the root style: inches on the sheet as it comes out of the printer, at
+    /// whatever scale the page prints. Nothing is cut at them: they set the band two
+    /// neighbouring sheets share, a fit's scale and the border a preview shows ([`Sheet::printable`]).
     pub left: f64,
     pub right: f64,
     pub top: f64,
@@ -150,11 +119,14 @@ pub struct PrintSetup {
     pub centre_y: bool,
     /// `OnPage`: fit the page to `PagesX` by `PagesY` sheets and ignore `ScaleX`.
     pub fit: bool,
+    /// A count of 0 is read as 1 (**ours**). With `fit`, only the sheets the page's proportions need are used.
     pub pages_x: u32,
     pub pages_y: u32,
+    /// The scale without `fit`; one not above 0 reads as 1.
     pub scale_x: f64,
+    /// Read and not used (**ours**): the reference documentation says the two scales are always equal, and no file differs.
     pub scale_y: f64,
-    /// `PrintGrid`: read and kept, but the grid is not printed yet.
+    /// `PrintGrid`: read and kept for Page Setup's box; no print draws the grid.
     pub print_grid: bool,
 }
 
@@ -170,7 +142,7 @@ pub struct PagePlan {
     pub orientation: Orientation,
     /// The sheet in inches as it comes out, across and down.
     pub sheet_size: (f64, f64),
-    /// The printable part of a sheet, across and down.
+    /// A sheet inside its margins, across and down.
     pub printable_size: (f64, f64),
     /// The page's size on paper at scale 1 (its width and height times the drawing scale), and the scale it prints at.
     pub page_size: (f64, f64),
@@ -178,23 +150,13 @@ pub struct PagePlan {
     /// The tiles across and down.
     pub across: u32,
     pub down: u32,
+    /// The sheets in tile order, left to right and then down like the lines of a page of text (**ours**: no specification gives it).
     pub sheets: Vec<Sheet>,
     /// **Current View**: the part of the page the print keeps, in page paper inches (y up), cut to the page ([`plan_view`]). `None`: the
     /// whole page.
     pub area: Option<Rect>,
 }
 
-/// A page's tiles: how many printable widths of `size` it takes, never fewer than 1.
-fn tiles(size: f64, printable: f64) -> u64 {
-    let n = size / printable;
-    if !n.is_finite() {
-        return u64::MAX;
-    }
-    // `n` is finite and positive; the cast saturates.
-    ((n - TILE_SLACK).ceil().max(1.0)) as u64
-}
-
-/// Works out how `page` prints. See the module documentation for the rules.
 impl PrintSetup {
     /// The setup of `page`, or `None` for a page the document lacks.
     pub fn of(doc: &Document, page: PageId) -> Option<PrintSetup> {
@@ -237,32 +199,15 @@ impl PrintSetup {
     }
 
     /// The sheet's way round for a page of `page` inches across and down: sideways for 2, upright for 1, and for anything else (0, a missing cell,
-    /// a number no list has) the way the page itself is held, landscape when it is wider than tall.
+    /// a number no list has) the way the page itself is held, landscape when it is wider than tall. That last is **ours** and Auto Size's
+    /// (`draw::page_setup`), so the sheets a page grows by are the sheets it prints on, and a new drawing prints on one
+    /// landscape sheet. Once the cell says 1 the page is never turned to fit: a landscape page on upright paper takes two sheets across.
     pub fn orientation(&self, page: (f64, f64)) -> Orientation {
         match self.orientation_code {
             2 => Orientation::Landscape,
             1 => Orientation::Portrait,
             _ if page.0 > page.1 => Orientation::Landscape,
             _ => Orientation::Portrait,
-        }
-    }
-}
-
-    /// Which sheet of the print this is, from 0. Set by [`plan_job`]; [`plan_page`] numbers from 0 within the page.
-    /// Where ink may land on the sheet, in sheet inches (origin at the sheet's top left, y down): the sheet inside its margins.
-    /// **Current View** ([`plan_view`]): the part of the page the print keeps, in page paper inches (y up). What lies outside it is not drawn,
-    labels: Option<Arc<header_footer::Labels>>,
-}
-
-impl Sheet {
-    fn sheet_to_page(&self) -> Option<Affine> {
-    /// The printable part of the sheet in page paper inches: the clip that cuts off what the margins and the neighbouring tiles own, and
-    /// what lies outside the part in view of a print of a view.
-    /// The same as a rectangle: a sheet's transform only scales and moves, so the printable part is still a rectangle in page paper inches.
-        let printable = back.transform_rect_bbox(self.printable);
-        match self.area {
-            Some(area) => printable.intersect(area),
-            None => printable,
         }
     }
 }
@@ -279,8 +224,8 @@ impl Renderer {
         self.print_color
     }
 
-    /// Draws `sheet` of a print as pixels at `px_per_inch`: the sheet's size, rounded up, with its page where the plan puts it and ink only
-    /// inside the sheet's margins. The paper is not drawn (the sheet is transparent where nothing is), so a preview lays its own white
+    /// Draws `sheet` of a print as pixels at `px_per_inch`: the sheet's size, rounded up, with its page where the plan puts it, out to the
+    /// sheet's edges. The paper is not drawn (the sheet is transparent where nothing is), so a preview lays its own white
     /// under it. Drawn within the renderer's own limits and cancel, as [`Renderer::render`] is; the walk is the print's (see the module
     /// documentation). In black and white ([`Renderer::set_print_color`]) each pixel is the grey of the colour sheet's: the luma is a weighted
     /// mean, so that is what turning each colour before blending gives, and a shadow keeps its blur. Never panics: a view that is too large or
@@ -312,8 +257,8 @@ impl Renderer {
         }
         let to_px = Affine::scale(px_per_inch) * sheet.to_sheet;
         let kept_only = std::mem::replace(&mut self.only, only_of(sheet));
+        let (kept_paper, kept_print) = (self.paper, self.print);
         let drawn = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let (kept_paper, kept_print) = (self.paper, self.print);
             self.paper = None;
             self.print = true;
             let drawn = self.rasterise(doc, sheet.page, pw, ph, to_px, Some(sheet));
@@ -336,11 +281,16 @@ impl Renderer {
         self.caches.clear();
         self.share_caches.clear();
         // The flags a panic left set are put back: the next sheet is drawn as the caller set the renderer.
-        self.print = false;
+        self.paper = kept_paper;
+        self.print = kept_print;
         let mut skips = Skips::default();
         skips.note(SkipKind::Recovered, || bug);
         Rendered { rgba_premul: blank(), width, height, skipped: skips.into_list() }
     }
+}
+
+const fn mm(n: f64) -> f64 {
+    n / 25.4
 }
 
 /// The paper a code names, if it is in [`PAPERS`].
@@ -348,25 +298,20 @@ pub fn paper(kind: u32) -> Option<&'static Paper> {
     PAPERS.iter().find(|p| p.kind == kind)
 }
 
+/// Works out how `page` prints, by the rules on [`PrintSetup`], [`Cut`] and [`Way`].
 pub fn plan_page(doc: &Document, page: PageId) -> Result<PagePlan, PrintError> {
-    plan_page_with_gutters(doc, page, header_footer::gutters(doc))
-}
-
-fn plan_page_with_gutters(doc: &Document, page: PageId, gutters: [f64; 2]) -> Result<PagePlan, PrintError> {
-    let mut plan = untiled(doc, page, gutters)?;
+    let mut plan = untiled(doc, page)?;
     let (pw, ph) = plan.page_size;
     tile(&mut plan, Rect::new(0.0, 0.0, pw, ph))?;
     Ok(plan)
 }
 
 /// The plan of `page`'s paper, margins and scale, with no sheets yet: what [`tile`] cuts into sheets.
-fn untiled(doc: &Document, page: PageId, [top, bottom]: [f64; 2]) -> Result<PagePlan, PrintError> {
+fn untiled(doc: &Document, page: PageId) -> Result<PagePlan, PrintError> {
     let found = doc.page(page).ok_or(PrintError::NoSuchPage(page))?;
     let name = Arc::clone(&found.name);
     let (pw, ph) = page_paper_size(doc, page).ok_or_else(|| PrintError::NoPageSize { name: name.to_string() })?;
-    let mut setup = PrintSetup::of(doc, page).ok_or(PrintError::NoSuchPage(page))?;
-    setup.top = setup.top.max(top);
-    setup.bottom = setup.bottom.max(bottom);
+    let setup = PrintSetup::of(doc, page).ok_or(PrintError::NoSuchPage(page))?;
     let known = paper(setup.paper_kind);
     let paper = known.unwrap_or(&LETTER);
     let orientation = setup.orientation((pw, ph));
@@ -378,13 +323,7 @@ fn untiled(doc: &Document, page: PageId, [top, bottom]: [f64; 2]) -> Result<Page
     if !(printable_w >= MIN_PRINTABLE_INCHES && printable_h >= MIN_PRINTABLE_INCHES) {
         return Err(PrintError::NoPrintableArea { name: name.to_string(), width: printable_w.max(0.0), height: printable_h.max(0.0) });
     }
-    let scale = if setup.fit {
-        let across = f64::from(setup.pages_x) * printable_w / pw;
-        let down = f64::from(setup.pages_y) * printable_h / ph;
-        across.min(down)
-    } else {
-        setup.scale_x
-    };
+    let scale = Cut::new((sw, sh), &setup).scale((pw, ph), &setup);
     if !(scale.is_finite() && scale > 0.0) {
         return Err(PrintError::NoPageSize { name: name.to_string() });
     }
@@ -407,34 +346,34 @@ fn untiled(doc: &Document, page: PageId, [top, bottom]: [f64; 2]) -> Result<Page
 }
 
 /// Cuts `extent` (page paper inches, y up) of the page of `plan` into the plan's tiles, at its scale, and sets its sheets: the top left corner
-/// of `extent` lands at the top left corner of the printable part of the first sheet, or the extent is centred on the sheets it covers when
-/// the page says so. The whole page is the extent of a page's print, and the part in view a view's.
+/// of `extent` lands at the top left corner of the first sheet, or the extent is centred on the span its sheets hold together when the page says
+/// so. The whole page is the extent of a page's print, and the part in view a view's.
 fn tile(plan: &mut PagePlan, extent: Rect) -> Result<(), PrintError> {
     let (scale, setup) = (plan.scale, &plan.setup);
-    let ((sw, sh), (printable_w, printable_h)) = (plan.sheet_size, plan.printable_size);
+    let (sw, sh) = plan.sheet_size;
+    let cut = Cut::new((sw, sh), setup);
     let (dw, dh) = (extent.width() * scale, extent.height() * scale);
     if !(dw.is_finite() && dh.is_finite() && dw > 0.0 && dh > 0.0) {
         return Err(PrintError::NoPageSize { name: plan.name.to_string() });
     }
-    let (across, down) = (tiles(dw, printable_w), tiles(dh, printable_h));
+    let (across, down) = cut.sheets((extent.width(), extent.height()), scale);
     let needed = across.saturating_mul(down);
     if needed > MAX_SHEETS_PER_PAGE {
         return Err(PrintError::TooManySheets { name: plan.name.to_string(), needed });
     }
     // Both counts are at most the cap now: their product is, and neither is 0.
     let (across, down) = (u32::try_from(across).unwrap_or(1), u32::try_from(down).unwrap_or(1));
-    let (assembled_w, assembled_h) = (f64::from(across) * printable_w, f64::from(down) * printable_h);
-    let ox = if setup.centre_x { (assembled_w - dw) / 2.0 } else { 0.0 };
-    let oy = if setup.centre_y { (assembled_h - dh) / 2.0 } else { 0.0 };
+    let ox = if setup.centre_x { (cut.across.covered(across) - dw) / 2.0 } else { 0.0 };
+    let oy = if setup.centre_y { (cut.down.covered(down) - dh) / 2.0 } else { 0.0 };
     let printable = Rect::new(setup.left, setup.top, sw - setup.right, sh - setup.bottom);
     let area = plan.area;
     let mut sheets = Vec::with_capacity(usize::try_from(needed).unwrap_or(1));
     for row in 0..down {
         for col in 0..across {
-            // A point of the page, y up, lands on the sheet at its tile's offset from the assembled printable area, y down: the extent's
-            // left edge at the printable part's left, its top at the printable part's top.
-            let tx = setup.left + ox - extent.x0 * scale - f64::from(col) * printable_w;
-            let ty = setup.top + oy + extent.y1 * scale - f64::from(row) * printable_h;
+            // A point of the page, y up, lands on its tile's sheet, y down: the extent's left edge at the sheet's left edge and its top at the
+            // sheet's top, and each next tile a step further along.
+            let tx = ox - extent.x0 * scale - f64::from(col) * cut.across.step();
+            let ty = oy + extent.y1 * scale - f64::from(row) * cut.down.step();
             sheets.push(Sheet {
                 page: plan.page,
                 number: sheets.len(),
@@ -459,13 +398,13 @@ fn tile(plan: &mut PagePlan, extent: Rect) -> Result<(), PrintError> {
 
 /// Works out how **the part `area` of `page`** prints (**Current View**): `area` is in page paper
 /// inches from the page's lower left corner (y up), what the window shows of the page. It is cut to the page, so a view that shows the whole
-/// page and the room round it prints as the page does (**ours**). The part prints on the page's paper, held the page's way, inside its
-/// margins and **at the page's own print scale** (**ours**: the part is as large on paper as it is in a print of the whole page), from the top
-/// left corner of the printable part (or centred, when the page says so), on as many sheets as it needs. Nothing outside it is drawn
-/// ([`Sheet::area`]). A part that shows none of the page, or is not a rectangle of numbers, is refused in words.
+/// page and the room round it prints as the page does (**ours**). The part prints on the page's paper, held the page's way, **at the page's own
+/// print scale** (**ours**: the part is as large on paper as it is in a print of the whole page), from the paper's top left corner (or centred,
+/// when the page says so), on as many sheets as it needs. Nothing outside it is drawn ([`Sheet::area`]). A part that shows none of the page, or
+/// is not a rectangle of numbers, is refused in words.
 pub fn plan_view(doc: &Document, page: PageId, area: Rect) -> Result<PagePlan, PrintError> {
     // Only the part in view is cut into sheets: a page too large to print whole prints its part.
-    let mut plan = untiled(doc, page, header_footer::gutters(doc))?;
+    let mut plan = untiled(doc, page)?;
     let (pw, ph) = plan.page_size;
     let finite = [area.x0, area.y0, area.x1, area.y1].iter().all(|n| n.is_finite());
     let cut = area.abs().intersect(Rect::new(0.0, 0.0, pw, ph));
@@ -500,11 +439,10 @@ pub fn plan_job(doc: &Document, pages: &[PageId]) -> Result<JobPlan, PrintError>
     if pages.len() > MAX_PAGES_PER_JOB {
         return Err(PrintError::TooLarge(format!("it has more than {MAX_PAGES_PER_JOB} pages")));
     }
-    let gutters = header_footer::gutters(doc);
     let mut plans = Vec::with_capacity(pages.len());
     let mut total = 0usize;
     for page in pages {
-        let plan = plan_page_with_gutters(doc, *page, gutters)?;
+        let plan = plan_page(doc, *page)?;
         total = total.saturating_add(plan.sheets.len());
         if total > MAX_SHEETS_PER_JOB {
             return Err(PrintError::TooLarge(format!("it would take more than {MAX_SHEETS_PER_JOB} sheets of paper")));
@@ -543,15 +481,19 @@ pub fn job_of(mut pages: Vec<PagePlan>) -> Result<JobPlan, PrintError> {
 /// the path has a curve in it, which is not cut. A dash pattern restarts where a cut stroke enters the rectangle, so a caller does not cut a
 /// dashed one; and the join at the first point of a closed outline becomes a plain end when the cut leaves that point inside.
 pub fn cut_to(path: &BezPath, rect: Rect, stroke: bool) -> Option<BezPath> {
-    if stroke { crate::clip::polyline(path, rect) } else { crate::clip::polygon(path, rect) }
+    if stroke { crate::painting::clip::polyline(path, rect) } else { crate::painting::clip::polygon(path, rect) }
 }
 
 /// Draws `sheet` onto `target`. The target's `to_px` takes page paper inches (as every target's does) to its own units, so a caller makes
 /// it the units to the inch times [`Sheet::to_sheet`], and its size is the sheet's. The print's walk is the export's (limits of an export,
 /// no grid and no guides), on no paper (the printer's is the paper), with non-printing shapes and unprinted layers left off, and **clipped
-/// to the sheet's printable part** so that what lies in a margin or on a neighbouring tile is not drawn. In black and white
+/// to the sheet's paper** (and to the part in view of a print of a view), out to its edges. In black and white
 /// ([`Renderer::set_print_color`]) the target is told every colour as its grey, and draws no blur (a blurred shadow is drawn sharp and said to be,
 /// as a PDF's always is).
+///
+/// Left off: a shape with `NonPrinting` 1, a group with it whole with its members (**ours**: the cell is the group's), and a
+/// shape whose listed layers all have `Print` 0. A layer's `Visible` does not count on paper: a
+/// hidden layer with `Print` 1 prints.
 ///
 /// Returns what was left out or drawn by a stand-in, as the export's list does. A bug in drawing is an error, since a sheet with a part
 /// missing cannot say which.
@@ -627,11 +569,5 @@ fn only_of(sheet: &Sheet) -> Option<Arc<[u32]>> {
 }
 
 #[cfg(test)]
-mod tests {
-        assert_eq!(tiles(8.0, 8.0), 1);
-        assert_eq!(tiles(8.000_000_1, 8.0), 1, "a hundred-nanoinch sliver is float noise");
-        assert_eq!(tiles(8.01, 8.0), 2);
-        assert_eq!(tiles(0.3, 8.0), 1, "a small page takes a sheet");
-        assert_eq!(tiles(f64::INFINITY, 8.0), u64::MAX);
-    }
-}
+#[path = "../../../../unit-tests/crates/render/src/output/print/tests.rs"]
+mod tests;

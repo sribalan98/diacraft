@@ -1,25 +1,12 @@
-//! The docking panes at the right of the drawing area: Size & Position, Format Shape, Pan & Zoom and
-//! Drawing Explorer.
+//! The docking panes at the right of the drawing area.
 //!
-//! The panes dock at the right of the drawing area, **several can stack there one above another, each with a title and a close button**,
-//! and the title of Size & Position holds the selected shape's name. Two panes can **share a space, with tabs along the bottom** to switch
-//! between them. A pane opens from View, Task Panes (`window.pane`), from the launcher of Shape Styles and the key F3 (Format Shape,
-//! "a side pane opened from a shape's menu or F3") and from the context menu of the page; each pane's header has a menu (the docking choices: share a space with
-//! another pane, or take a space of its own) and a close button.
-//!
-//! **What is kept** (per window, not in the drawing): which panes are open, in which spaces, and which tab of a space is on top ([`PanesState`]).
-//! The panes read what the window already knows (the scene, the formatting of the selection, the view) and **every change they make is a command**: the
-//! fields of Size & Position send `shape.move`, `shape.size`, `shape.rotate`, `shape.pin`, `shape.set_end` and `shape.set_length`, Format Shape sends the
-//! window's `format.shape` (and `shape.format` with the ids of the shapes a typed weight or rounding was for), Pan & Zoom changes the view (`view.zoom`,
-//! `view.pan`) and Drawing Explorer goes to a page (`page.select`). **What is only view state of a pane is not a command**: the Fill & Line and Effects
-//! tabs of Format Shape, and which sections of the Effects tab are open (`effect_sections.rs`).
-//!
-//! **A pane can float** (`inner_window.rs`): dragged out of the dock by its title and let go over the drawing, or by Float Window in its menu or `window.paneFloat`, it
-//! stands over the drawing in a frame of its own, moved by its title and sized by its edges, and a double-click on its title or Dock Window puts it back in a space of its
-//! own. A floating pane is open, and is in no space ([`PanesState::floats`]).
-//!
-//! Choices no specification settles (ours): the stack shares the dock's height equally among its spaces; a pane takes a space of its own at the bottom of the
-//! stack when it opens; the dock is as wide as the person drags it, from 200 points up to 45% of the window; the Help pane stays docked.
+//! The window keeps which panes are open, in which spaces and which tab of a space is on top (`PanesState`), per window and not in the
+//! drawing. The panes read what the window already knows (the scene, the formatting of the selection, the view), and every change they make is a
+//! command; only a pane's own view (Format Shape's tab, the open sections of its Effects tab, `effect_sections.rs`) is not. A pane opens from View,
+//! Task Panes (`window.pane`), the launcher of Shape Styles, F3 for Format Shape and the page's context menu. Its header menu docks it with
+//! another pane or alone, or floats it over the drawing (`inner_window.rs`, `PanesState::floats`). Ours, where no specification settles it: the
+//! spaces share the dock's height equally, a pane opens in a space of its own at the bottom of the stack, and the dock is from 200 points to 45%
+//! of the window wide.
 
 mod accessibility;
 pub(crate) mod alt_text;
@@ -29,38 +16,38 @@ mod effect_art;
 mod effect_fields;
 mod effect_sections;
 mod explorer;
+pub(crate) mod external_data;
 mod fields;
 mod format_fx;
 mod format_shape;
 mod issues;
+pub(crate) mod measure;
 mod pan_zoom;
+mod pane;
 mod rounding_presets;
 mod section_folds;
 mod shape_data;
 mod shape_data_sets;
 mod size_position;
+mod space;
 mod step_buttons;
 
 pub use explorer::Branch;
+pub use pane::Pane;
+pub use space::Space;
 
 use egui::{Align2, CornerRadius, Frame, Rect, Sense, Stroke, Ui, UiBuilder, pos2, vec2};
 use serde_json::Value;
 
 use crate::app::DiacraftApp;
-use crate::external_data::DataDock;
 use crate::help::ScreenTips as _;
-use crate::inner_window::{Floats, Window};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg, text_width};
+use crate::panes::external_data::DataDock;
+use crate::window::inner_window::{Floats, Window};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg, text_width};
 pub(crate) use fields::FieldState;
 pub(crate) use pan_zoom::PanZoomState;
 
-    /// The Help pane (`help/mod.rs`), which the Help tab, F1 and `window.help` open.
-    /// is opened and closed through the window's own command ([`DiacraftApp::set_external_data_shown`]).
-    fn on_top(&self) -> Option<Pane> {
-        self.panes.get(self.active).copied()
-    }
-}
 /// The height of a space's header, in points.
 const HEAD_H: f32 = 28.0;
 /// The height of the tab row of a space that holds more than one pane.
@@ -76,7 +63,7 @@ const DEFAULT_W: f32 = 280.0;
 
 /// What the window remembers of its panes: the spaces from the top of the stack down, and what the panes keep between frames.
 #[derive(Default)]
-pub struct PanesState {
+pub(crate) struct PanesState {
     pub spaces: Vec<Space>,
     /// The windows that float over the drawing, the Shapes window and the panes, and where each last stood (`inner_window.rs`). A pane that floats is open and in no space.
     pub(crate) floats: Floats,
@@ -120,7 +107,6 @@ enum Choice {
     Down,
 }
 
-
 impl PanesState {
     /// Whether `pane` is open: in a space of the dock, or floating over the drawing.
     pub fn is_open(&self, pane: Pane) -> bool {
@@ -128,11 +114,11 @@ impl PanesState {
     }
 
     /// Whether `pane` is in a space of the dock.
-    pub fn is_docked(&self, pane: Pane) -> bool {
+    pub(crate) fn is_docked(&self, pane: Pane) -> bool {
         self.spaces.iter().any(|s| s.panes.contains(&pane))
     }
 
-    /// The panes in the spaces from the top down, one list a space: what the window state says. The panes that float are in [`PanesState::floats`].
+    /// The panes in the spaces from the top down, one list a space: what the window state says. The panes that float are in `PanesState::floats`.
     pub fn layout(&self) -> Vec<Vec<&'static str>> {
         self.spaces.iter().map(|s| s.panes.iter().map(|p| p.word()).collect()).collect()
     }
@@ -149,7 +135,7 @@ impl PanesState {
     }
 
     /// Opens `pane` docked, in a space of its own at the bottom of the stack: a pane that floats is docked, and one that is docked stays where it is.
-    pub fn open_docked(&mut self, pane: Pane) {
+    pub(crate) fn open_docked(&mut self, pane: Pane) {
         self.floats.dock(Window::Pane(pane));
         if !self.is_docked(pane) {
             self.spaces.push(Space { panes: vec![pane], active: 0 });
@@ -157,7 +143,7 @@ impl PanesState {
     }
 
     /// Takes `pane` out of its space; a space with nothing left goes. A pane that floats is not touched.
-    pub fn leave_dock(&mut self, pane: Pane) {
+    pub(crate) fn leave_dock(&mut self, pane: Pane) {
         for space in &mut self.spaces {
             if let Some(at) = space.panes.iter().position(|p| *p == pane) {
                 space.panes.remove(at);
@@ -207,7 +193,7 @@ impl PanesState {
     }
 
     /// Moves the space `pane` is in one place up or down the stack.
-    pub fn move_space(&mut self, pane: Pane, up: bool) {
+    pub(crate) fn move_space(&mut self, pane: Pane, up: bool) {
         let Some(at) = self.spaces.iter().position(|s| s.panes.contains(&pane)) else { return };
         let to = if up { at.checked_sub(1) } else { Some(at + 1).filter(|n| *n < self.spaces.len()) };
         if let Some(to) = to {
@@ -584,8 +570,8 @@ impl DiacraftApp {
 
     /// A drawing replaced the open one (an opened file, a new drawing): the edits that wait are dropped and every cache that was kept for a revision of the old
     /// drawing is forgotten, and the generation moves so that none of them is found again. **A session that is opened starts at revision 1 again**, so a cache
-    /// keyed by the revision alone would show the old drawing's numbers for the new one until the first edit. The questions about saving the old drawing are
-    /// closed too (`forget_save_questions`).
+    /// keyed by the revision alone would show the old drawing's numbers for the new one until the first edit. What was asked of the old drawing is let go
+    /// too: the questions, cards, dialogs and choosers (`forget_what_was_asked_of_the_old_drawing`).
     pub(crate) fn drawing_replaced(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         self.retire_recovery();
@@ -596,7 +582,7 @@ impl DiacraftApp {
         // A new or an opened drawing closes stencils: the sessions that draw their tiles must not keep their models alive.
         self.ui.stencils.forget_scratch();
         self.ui.new_page.initial_blank = None;
-        self.forget_save_questions();
+        self.forget_what_was_asked_of_the_old_drawing();
         self.ui.break_master = None;
         // The card of an import was about the drawing that is gone.
         self.forget_import_note();
@@ -611,7 +597,7 @@ impl DiacraftApp {
         self.forget_issues_pane();
         self.forget_data_fields_pane();
         self.ui.format.forget_looks();
-        // The sheets open were the old drawing's (`sheet/mod.rs`).
+        // The sheets open were the old drawing's (`sheet.rs`).
         self.forget_sheets();
         // A copy's name was the old drawing's (`recent_menu.rs`).
         self.recent_menu.named_copy(None);
@@ -632,5 +618,5 @@ impl DiacraftApp {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/ui-egui/src/panes/tests.rs"]
+mod tests;

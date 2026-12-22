@@ -8,10 +8,10 @@
 
 use diacraft_opc::name::{fold, resolve};
 
-use super::held::CT_COMMENTS;
-use super::parts::{folder_of, relative_target};
-use super::{Plan, R, Tree, WriteError};
-use crate::comments::{comments_type, left_out_words, root_counted, unread_elements, unread_words};
+use crate::parts::comments::{comments_type, left_out_words, root_counted, unread_elements, unread_words};
+use crate::write::from_model::held::CT_COMMENTS;
+use crate::write::trees::parts::{folder_of, relative_target};
+use crate::write::{Plan, R, Tree, WriteError};
 
 impl Plan<'_> {
     /// Says what of the file's comments part a rewrite leaves out, in the read's words.
@@ -35,7 +35,7 @@ impl Plan<'_> {
     }
 
     /// The model's comments against the baseline's: see the module documentation.
-    pub(super) fn comments(&mut self) -> R<()> {
+    pub(in crate::write) fn comments(&mut self) -> R<()> {
         let (base, doc) = (self.base, self.doc);
         if base.comments == doc.comments {
             return Ok(());

@@ -1,0 +1,45 @@
+case	name	value	number	expected	pid	type
+grey_square_cells	PinX	1				
+grey_square_cells	PinY	1				
+grey_square_cells	Width	0.5				
+grey_square_cells	Height	0.5				
+grey_square_cells	LocPinX	0				
+grey_square_cells	LocPinY	0				
+grey_square_cells	LinePattern	0				
+alt_texts			1	Line 1\nLine 2		
+alt_texts			2	Short		
+alt_texts			3	Plain		
+properties	dc:title	Garden plan				
+properties	dc:subject	Beds				
+properties	dc:creator	Ada Example				
+properties	cp:keywords	soil, sun				
+properties	dc:description	First draft				
+properties	cp:lastModifiedBy	Ben Example				
+properties	cp:lastPrinted	2026-11-20T08:00:00Z				
+properties	cp:category	Plans				
+properties	dc:language	en-GB				
+app_fields	Manager	Cy Example				
+app_fields	Company	Example Works				
+app_fields	HyperlinkBase	https://example.org/				
+app_fields	Application	DiaCraft				
+app_fields	Slides	1				
+app_fields	HiddenSlides	0				
+new_drawing_fields	Application	DiaCraft				
+new_drawing_fields	Slides	1				
+new_drawing_fields	HiddenSlides	0				
+new_now_fields	dc:title	Untitled				
+damaged_core_fields	dc:title					
+saved_core_dates	dcterms:created	2026-11-03T09:15:00Z				
+custom_rows	Plot	12 b				lpwstr
+custom_rows	Beds	7				i4
+custom_rows	Area	18.5				r8
+custom_rows	Fenced	true				bool
+custom_rows	Planted	2026-04-01T00:00:00Z				filetime
+custom_rows	plot	13				lpwstr
+custom_rows	Parts					vector
+custom_rows	BuildNumberEdited	1073745925				i4
+written_custom	Plot	12 b			2	vt:lpwstr
+written_custom	Beds	7			3	vt:i4
+written_custom	Area	18.5			4	vt:r8
+written_custom	Fenced	true			5	vt:bool
+written_custom	Planted	2026-04-01T00:00:00Z			6	vt:filetime

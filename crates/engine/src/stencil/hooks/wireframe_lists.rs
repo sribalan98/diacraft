@@ -19,6 +19,10 @@ const LISTS: [(&str, &str, usize, bool, f64); 6] = [
 ];
 
 /// Whether a drop of the built-in master `id` makes more shapes than its own (a test that counts the shapes of one drop passes them over).
+#[cfg_attr(
+    not(any(test, feature = "test-support")),
+    expect(dead_code, reason = "a test that counts a drop's shapes reads it through the hook registry and `test-support`")
+)]
 pub(super) fn fills_on_drop(id: &str) -> bool {
     LISTS.iter().any(|(list, ..)| *list == id)
 }

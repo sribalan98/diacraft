@@ -1,30 +1,16 @@
-//! What the model has no typed place for, kept as the file had it: unknown attributes ([`RawAttrs`]) and unknown or unused
-//! elements, comments and processing instructions ([`Passthrough`]).
-//!
-//! The rule is: an attribute or element the model does not understand survives a save,
-//! at its place among its siblings and in its order. The model keeps three things apart:
-//!
-//! - what it has typed fields for (an `ID`, a `Master`, an `F`), which the reader reads into those fields;
-//! - what MS-VSDX calls unused (`OriginalID`, `IsCustomName`, `Icon`, `ViewScale`): not typed, kept here, in file order;
-//! - what no one knows (a foreign-namespace attribute, a `Tab` element under `Tabs`, `<?NewValue V?>`): kept here as well.
-//!
-//! An attribute whose typed field could not hold it (an `ID` of 4294967296) is kept here as the
-//! text it was, and the typed field holds the nearest value its type allows: the entry here is the file's truth, and a writer
-//! gives it back as it is.
-//!
-//! These are plain data. The reader of a file applies the caps of (element depth 200, and the size of
-//! a part) before it builds them, so a [`RawElement`] is never deeper than a part's XML is allowed to be.
+//! The unknown or unused child nodes of one element.
 
+mod raw_element;
+
+pub use raw_element::RawElement;
+
+use diacraft_sort::SharedSort as _;
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::sync::Arc;
 
-use diacraft_sort::SharedSort as _;
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub type AttrList = Vec<(Arc<str>, Arc<str>)>;
-#[derive(Clone, Debug, PartialEq, Eq)]
 /// A node kept as the file had it.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum RawNode {
     Element(RawElement),
     /// Text, exactly: blanks, line breaks and all (`xml:space="preserve"`).
@@ -40,7 +26,7 @@ pub enum RawNode {
 /// A node with where it sat: `after` is how many of the typed children of its parent (cells, sections, rows, shapes: as the
 /// parent counts them in file order) came before it. A writer that puts the typed children back in order puts this node
 /// back after that many of them.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Placed {
     pub after: u32,
     pub node: RawNode,
@@ -71,7 +57,7 @@ impl Passthrough {
         self.0.iter().flat_map(|list| list.iter())
     }
 
-    /// The list behind the pointer it is shared by (see [`RawAttrs::shared_list`]). `None` when there are none.
+    /// The list behind the pointer it is shared by (see [`RawAttrs::shared_list`](crate::sheet::raw::RawAttrs::shared_list)). `None` when there are none.
     pub fn shared_list(&self) -> Option<&Arc<Vec<Placed>>> {
         self.0.as_ref()
     }
@@ -171,7 +157,7 @@ impl Passthrough {
     /// [`Passthrough::children_followed`] for children told by a key that cannot be copied (a row's key, a section's): a child of the old run and one of the new run with an equal key are the
     /// same child, and **a child with no key (`None`) is the same as no other**, so a row with neither `IX` nor `N` is gone when the rows are made again and the one in its place is new.
     /// Nothing is read for a list that holds no node, and the keys are compared first, so a run whose children did not change costs one pass over the two lists and no map.
-    pub fn children_followed_by<K: Eq + Hash>(&mut self, offset: usize, old: &[Option<K>], new: &[Option<K>]) {
+    pub(crate) fn children_followed_by<K: Eq + Hash>(&mut self, offset: usize, old: &[Option<K>], new: &[Option<K>]) {
         if self.is_empty() || old == new {
             return;
         }
@@ -244,4 +230,5 @@ pub(crate) fn after_edit(after: u32, offset: usize, old_len: usize, new_len: usi
 }
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/doc/src/sheet/raw/passthrough/kani_k12.rs"]
 mod kani_k12;

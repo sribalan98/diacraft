@@ -1,3 +1,5 @@
+//! What a style's ODF data says in an earlier version's form, and what of it rides so that a read gives it back.
+
 /// What a style's ODF data says in an earlier version's form, and what of it rides so that a read gives it back.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Older {
@@ -15,4 +17,3 @@ impl Older {
         self.dropped.is_empty() && self.named.is_empty() && self.labels.is_empty()
     }
 }
-

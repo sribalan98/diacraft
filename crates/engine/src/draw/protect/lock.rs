@@ -1,3 +1,5 @@
+//! A Protection lock (section `Protection`) that one of the routes here reads.
+
 /// A Protection lock (section `Protection`) that one of the routes here reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lock {
@@ -7,6 +9,7 @@ pub enum Lock {
     Height,
     /// `LockAspect`: sized in proportion only.
     Aspect,
+    /// `LockRotate`: not turned, and not flipped (flips count too, the project rule reversed).
     Rotate,
     /// `LockBegin`: a line's begin point stays put.
     Begin,
@@ -46,6 +49,7 @@ impl Lock {
     }
 
     /// What the lock is against, in the words "locked against ...".
+    pub(super) const fn against(self) -> &'static str {
         match self {
             Lock::Width => "changes to its width",
             Lock::Height => "changes to its height",
@@ -62,4 +66,3 @@ impl Lock {
         }
     }
 }
-

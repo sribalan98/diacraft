@@ -1,3 +1,5 @@
+//! The bounds of what a data source may hold: rows, columns, cells, sheets, names and styles.
+
 /// Counts include the header row and every blank in a rectangular selection.
 pub const MAX_ROWS: usize = 16_384;
 pub const MAX_COLUMNS: usize = 256;

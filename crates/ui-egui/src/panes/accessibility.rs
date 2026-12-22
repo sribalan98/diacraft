@@ -9,22 +9,27 @@
 //!
 //! The Tips group of the Office checker is not drawn: DiaCraft's five rules are errors and warnings.
 
+mod access_state;
+mod finding_view;
+
+pub(crate) use access_state::AccessState;
+
+pub(crate) use finding_view::FindingView;
+
 use std::sync::Arc;
 
 use egui::{Align2, CornerRadius, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::comments_ui::text_button;
+use crate::features::comments::text_button;
 use crate::panes::Pane;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The most items of one rule the pane draws: the check holds up to 10,000 findings, and a frame draws a list.
 const MAX_ITEMS: usize = 200;
 
-    fn label(&self) -> String {
-    fn is(&self, key: &Key) -> bool {
 /// One rule of the check: its words, and how many findings it has.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct RuleView {
@@ -62,18 +67,6 @@ pub(crate) struct Checked {
     pub error: Option<String>,
 }
 
-pub struct AccessState {
-    checked: Option<Arc<Checked>>,
-    /// The finding selected.
-    selected: Option<Key>,
-    /// How many times the check has run: the window state and the tests count them.
-    checks: u64,
-    /// The pane was drawn in this frame (for the window state).
-    shown: bool,
-    /// Recheck was pressed: the next frame checks whatever the drawing is.
-    force: bool,
-    /// A finding was just selected: the pane scrolls to its details and its fix, so that they are in view whatever the list's length.
-    reveal: bool,
 impl DiacraftApp {
     /// The check as it stands for the drawing now, **made when there is none for this revision** and `again` allows it (a check that was cut is made again only on request).
     fn access_check(&mut self, again: bool) -> Option<Arc<Checked>> {
@@ -172,7 +165,7 @@ impl DiacraftApp {
         };
         let stale = (checked.generation, checked.revision) != (self.ui.generation, self.session.revision());
         ui.horizontal(|ui| {
-            let recheck = text_button(ui, t, "Recheck", true, "accessibility.recheck");
+            let recheck = text_button(ui, t, "Recheck", true);
             self.note("accessibility.recheck", recheck.rect, true);
             if recheck.clicked() {
                 self.ui.panes.access.force = true;
@@ -276,7 +269,7 @@ impl DiacraftApp {
         }
         ui.add_space(6.0);
         let words = fix_words(&finding.fix);
-        let fix = text_button(ui, t, words, true, "accessibility.fix");
+        let fix = text_button(ui, t, words, true);
         self.note("accessibility.fix", fix.rect, true);
         if std::mem::take(&mut self.ui.panes.access.reveal) {
             fix.scroll_to_me(None);
@@ -391,5 +384,5 @@ fn fix_words(action: &str) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/panes/accessibility/tests.rs"]
+mod tests;

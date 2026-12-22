@@ -1,12 +1,11 @@
-//! The cross-functional flowchart said "18 formulas are lost" after a Save As `.odg`, and so did a BPMN pool (6), a container (2) and any shape whose fill or line a person coloured. The
-//! cells were the `FillForegnd` and `LineColor` of the shapes, each `RGB(r,g,b)`, the formula a colour picked from Standard Colors, Recent Colors or the Colors dialog is written as (`shape.format`) and the one
-//! the swimlane, pool and container stencils write. The `.odg` writer is handed a copy of the drawing in which a shape's frame and style cells are the constants they resolve to, and the copy put
-//! the shape's own formula back only for a drawing from a VSDX file and for the formulas of the theme (`THEMEGUARD`, `THEMEVAL`): any other formula was a value in the file, which holds a colour in the
-//! attribute of its style, and no part of the file held the formula, so the drawing read back lost it (a formula that does not come back is a loss, even when its value does). **Every drawing
-//! keeps the shape's own formulas now**, in DiaCraft's data on the shape's style beside the value in the file's attribute, as a drawing from a VSDX file did. The neighbours the sweeps found are here too: a
+//! The cross-functional flowchart, a BPMN pool, a container and any shape whose fill or line a person coloured keep their formulas in an `.odg` file. The
+//! cells are the `FillForegnd` and `LineColor` of the shapes, each `RGB(r,g,b)`, the formula a colour picked from Standard Colors, Recent Colors or the Colors dialog is written as (`shape.format`) and the one
+//! the swimlane, pool and container stencils write. The `.odg` writer is handed a copy of the drawing in which a shape's frame and style cells are
+//! the constants they resolve to, and a formula that does not come back is a loss, even when its value does. So **every drawing keeps the shape's own
+//! formulas**, in DiaCraft's data on the shape's style beside the value in the file's attribute. The neighbours are here too: a
 //! formula a person typed in the ShapeSheet, the pin `Width*0` of `shape.pin`, and the formula of a connector's fill. What stays said is the place of a member of a group, which the reader works out from the group's frame.
 //!
-//! Red on the commit this task starts from: the template saved as `.odg` names 18 formulas, a pool 6, a shape coloured by `shape.format` 2, a typed formula and a pin each as many as were typed.
+//! The template saved as `.odg`, a pool, a shape coloured by `shape.format`, a typed formula and a pin each keep their formulas.
 
 use std::collections::BTreeSet;
 
@@ -14,16 +13,15 @@ use diacraft_doc::Document;
 use diacraft_engine::stencil::stencils;
 use serde_json::{Value, json};
 
-use crate::edit::id_of;
-use crate::native_common::{Dir, opened, pinned};
-use crate::odg_limits::{assert_refused_without_loss, refusal_of};
+use crate::draw::container::swimlane::{ids, structure};
+use crate::draw::container::swimlane_files::state;
+use crate::draw::shapes::edit::id_of;
+use crate::io::formats::odgfile::odg_limits::{assert_refused_without_loss, refusal_of};
 use crate::run;
-use crate::swimlane::{ids, structure};
-use crate::swimlane_files::state;
-
+use crate::support::native_common::{Dir, opened, pinned};
 
 /// One test for each shipped stencil, so that nextest runs the sweep in parallel and each test stays well under the 120-second limit. The guard below holds the list to the
-/// catalogue: a stencil added to the catalogue without a line here fails, and so does an id here that the catalogue no longer ships.
+/// catalogue: a stencil added to the catalogue without a line here fails, and so does an id here that the catalogue does not ship.
 macro_rules! sweep_per_stencil {
     ($($test:ident => $stencil:literal),* $(,)?) => {
         $(
@@ -454,7 +452,7 @@ fn a_colour_a_person_chose_keeps_its_formula_through_a_save_as_and_a_save_in_pla
 fn a_formula_the_file_read_back_lacks_is_still_named_lost() {
     let dir = Dir::new();
     let mut s = from_the_template();
-    let said = diacraft_engine::check::with_tamper(
+    let said = diacraft_engine::check::seams::with_tamper(
         |doc| {
             let page = std::sync::Arc::make_mut(doc.pages.get_mut(0).unwrap());
             for at in 0..page.shapes.len() {
@@ -481,8 +479,8 @@ fn dropped(s: &mut diacraft_engine::Session, master: &str, at: (f64, f64)) -> u3
     id_of(&run(s, "shape.drop", json!({ "master": master, "page": page, "x": at.0, "y": at.1 })))
 }
 
-/// **The structures the commands build** (the neighbours the brief names: a BPMN pool and its lanes, an org chart, the cross-functional flowchart worked on, a container and a callout, whose ties are
-/// formulas too) save as `.odg` with no formula lost.
+/// **The structures the commands build** (a BPMN pool and its lanes, an org chart, the cross-functional flowchart worked on, a container and a
+/// callout, whose ties are formulas too) save as `.odg` with no formula lost.
 #[test]
 fn the_structures_the_commands_build_save_as_odg_with_no_formula_lost() {
     let dir = Dir::new();
@@ -542,6 +540,7 @@ fn the_structures_the_commands_build_save_as_odg_with_no_formula_lost() {
 
 /// **Every master of one stencil**, saved as `.odg`, names no formula lost: the stencils' own colours are formulas too, and each new structure that writes one (a pool, a swimlane,
 /// a list) is covered by this sweep. The shapes of the stencil go on one page, each in its own place.
+#[expect(clippy::cast_precision_loss, reason = "a stencil's masters are a small count, exact in f64")]
 fn sweep_stencil(stencil: &str) {
     let dir = Dir::new();
     let mut failures = Vec::new();
@@ -565,12 +564,12 @@ fn sweep_stencil(stencil: &str) {
         }
     }
     // A shape that follows another refuses a page with nothing to follow.
-    for (at, master) in masters.iter().filter(|m| refusal_of(m).is_none() && !diacraft_engine::schedule::follows_another(m)).enumerate() {
+    for (at, master) in masters.iter().filter(|m| refusal_of(m).is_none() && !diacraft_engine::schedule::seams::follows_another(m)).enumerate() {
         let (x, y) = (1.5 + 2.5 * (at % 4) as f64, 1.5 + 2.0 * (at / 4) as f64);
         match s.execute("shape.drop", &json!({"master":master,"page":page,"x":x,"y":y})) {
             Ok(result) => {
                 if let Some(id) = result["id"].as_u64() {
-                    crate::embellishments::upright_odg_group(&mut s, page, id.try_into().unwrap(), master);
+                    crate::stencil::families::embellishments::upright_odg_group(&mut s, page, id.try_into().unwrap(), master);
                 }
             }
             Err(why) => failures.push(format!("{master}: the drop was refused: {why}")),
@@ -583,6 +582,7 @@ fn sweep_stencil(stencil: &str) {
     }
     assert!(failures.is_empty(), "{failures:#?}");
 }
+
 /// **Every template**, saved as `.odg`, names no formula lost: the templates' own colours are formulas too, and each new structure that writes one is covered by this test.
 #[test]
 fn every_template_saved_as_odg_names_no_formula_lost() {
@@ -606,13 +606,13 @@ fn every_template_saved_as_odg_names_no_formula_lost() {
 #[test]
 fn the_result_of_every_command_saved_as_odg_names_no_formula_lost() {
     let dir = Dir::new();
-    let _declared = crate::command_sweep::declared_default_size();
-    let samples = crate::command_sweep::undoable_samples();
+    let _declared = crate::cmd::command_sweep::declared_default_size();
+    let samples = crate::cmd::command_sweep::undoable_samples();
     assert!(samples.len() > 40, "the sweep looks at the commands: {}", samples.len());
     let mut failures = Vec::new();
     for (k, (id, params)) in samples.into_iter().enumerate() {
         let mut s = crate::session_with_history();
-        crate::command_sweep::set_up(&mut s, id);
+        crate::cmd::command_sweep::set_up(&mut s, id);
         run(&mut s, id, params.clone());
         let name = format!("c{k}.odg");
         // A save the model writer refuses is no drawing of this test.
@@ -642,10 +642,11 @@ fn shape_ids(s: &diacraft_engine::Session) -> Vec<u32> {
     s.document().unwrap().pages.iter().find(|p| !p.background).unwrap().shapes.iter().map(|shape| shape.id).collect()
 }
 
-/// **The neighbour the brief names: the formulas a person types**, in the frame and style cells of the shapes of a new drawing (the ShapeSheet window writes them), come back through an `.odg` too. The
-/// copy handed to the writer held the cells as the constants they resolve to and put a shape's own formula back only for a drawing from a VSDX file, so `Width = Height*2` was a value in the file and the
-/// check named it lost. **A formula that names another shape (`Sheet.2!PinX+2`) comes back naming the same shape**, though the shape has another number when the file is read: the shapes a formula
-/// names keep their `ID`s. Red on the commit this task starts from: the check names four formulas.
+/// **The formulas a person types**, in the frame and style cells of the shapes of a new drawing (the ShapeSheet window writes them), come back
+/// through an `.odg` too. The copy handed to the writer holds the cells as the constants they resolve to, with the shape's own formulas beside them
+/// for a new drawing as for one from a VSDX file: without them `Width = Height*2` would be a value in the file, and the check would name it lost. **A
+/// formula that names another shape (`Sheet.2!PinX+2`) comes back naming the same shape**, though the shape has another number when the file is read:
+/// the shapes a formula names keep their `ID`s.
 #[test]
 fn a_formula_a_person_types_in_the_frame_or_style_cells_of_a_new_shape_comes_back_through_an_odg() {
     let dir = Dir::new();
@@ -723,7 +724,7 @@ fn a_plain_drawing_of_boxes_a_line_and_a_connector_saved_as_odg_says_nothing_of_
     assert!(warned(&said).iter().all(|w| !w.contains("formula")), "{:?}", warned(&said));
 }
 
-/// **A group of a new drawing keeps the places of its members as formulas, and the check names none lost** (it named the four cells of each member before). The members of a group
+/// **A group of a new drawing keeps the places of its members as formulas, and the check names none lost**. The members of a group
 /// hold their place as formulas of the group (`Sheet.4!Width*0.27`), which ride on each member's style, the group being read back as the session has it. The save says nothing of it (the saves of new
 /// groups are pinned as clean: `odg_groups`).
 #[test]
@@ -738,7 +739,7 @@ fn a_group_of_a_new_drawing_saved_as_odg_loses_no_formula_of_its_members() {
 }
 
 /// **A fill a person gave a connector comes back**: `shape.format` on a selection that holds a line gives it the fill's cells too. The copy of a line is given its fill (the inside of a
-/// hollow line end takes it), and the shape's own `RGB(r,g,b)` stays beside it with the rest of the shape's formulas: the check named a formula lost and an item that differs when the cell was left out.
+/// hollow line end takes it), and the shape's own `RGB(r,g,b)` stays beside it with the rest of the shape's formulas: the check names a formula lost and an item that differs if the cell is left out.
 #[test]
 fn a_fill_a_person_gave_a_connector_comes_back_through_an_odg() {
     let dir = Dir::new();

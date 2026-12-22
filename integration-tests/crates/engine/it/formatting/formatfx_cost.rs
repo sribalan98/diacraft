@@ -56,8 +56,8 @@ fn a_quick_style_on_a_page_of_thousands_is_one_commit_of_the_cells_it_wrote() {
 fn a_quick_style_on_more_shapes_than_the_cap_is_refused_in_words_and_changes_nothing() {
     let (mut s, ids) = big_page();
     // `ids` holds at most 4,096 names, so the cap is reached through groups: two groups of 2,050 shapes are 4,100 shapes to put the style on.
-    let first = crate::edit::id_of(&run(&mut s, "shape.group", json!({"ids": &ids[..2_050]})));
-    let second = crate::edit::id_of(&run(&mut s, "shape.group", json!({"ids": &ids[2_050..4_100]})));
+    let first = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.group", json!({"ids": &ids[..2_050]})));
+    let second = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.group", json!({"ids": &ids[2_050..4_100]})));
     let before = snapshot(&s);
     let e = s.execute("shape.quick_style", &json!({"ids": [first, second], "row": 1, "column": 1})).unwrap_err();
     let msg = match &e {

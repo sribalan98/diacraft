@@ -7,8 +7,8 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Row, SectionKey, Value};
 use diacraft_odg::WriteError;
 
-use crate::drawing::Drawing;
-use crate::write_core::{Saver, compare, content_changes, open, open_bytes, part, real, shape_mut};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Saver, compare, content_changes, open, open_bytes, part, real, shape_mut};
 
 const FRAME: &str = r#"svg:x="1cm" svg:y="2cm" svg:width="4cm" svg:height="4cm""#;
 
@@ -17,6 +17,8 @@ const CASES: [Case; 3] = [
     ("a_polygon_point_moved", a_polygon_point_moved),
     ("a_handle_moved", a_handle_moved),
 ];
+
+type Case = (&'static str, fn(&Saver));
 
 fn id_of(doc: &Document, name: &str) -> u32 {
     doc.pages.get(0).unwrap().shapes.iter().find(|s| s.name.as_deref() == Some(name)).unwrap().id
@@ -177,7 +179,7 @@ fn shares(doc: &Document, id: u32) -> Vec<(f64, f64)> {
     rows(doc, id).iter().map(|r| (at(r, "X", w), at(r, "Y", h))).collect()
 }
 
-/// CodeRabbit s3-05 #11: **an outline edit is written in the shape's own view box**. The box is kept as the file has it and the path is written in it: a path in the
+/// **An outline edit is written in the shape's own view box**. The box is kept as the file has it and the path is written in it: a path in the
 /// 21600 box beside a `viewBox` of 1000 would be 21.6 times too large, in DiaCraft and in every other program.
 #[test]
 fn an_outline_edit_is_written_in_the_shapes_own_view_box() {
@@ -226,8 +228,6 @@ fn an_outline_with_sets_and_arcs_is_written_in_the_shapes_own_view_box() {
     assert!(!content.contains("21600") && !content.contains("10800"), "nothing in the 21600 box: {content}");
 }
 
-type Case = (&'static str, fn(&Saver));
-
 #[test]
 fn a_path_edited_from_4_to_5_points_test() {
     a_path_edited_from_4_to_5_points(&real);
@@ -245,12 +245,12 @@ fn a_custom_shapes_handle_moved_test() {
 
 #[test]
 fn echo_control_fails_every_outline_case() {
-    crate::write_core::echo_control(&CASES);
+    crate::write::plan::write_core::echo_control(&CASES);
 }
 
 #[test]
 fn an_outline_the_writer_does_not_write_is_refused_in_words_and_nothing_is_written() {
-    let refused = |doc: &Document, o: &crate::write_core::Open, words: &str| match real(doc, &o.bytes, &o.index) {
+    let refused = |doc: &Document, o: &crate::write::plan::write_core::Open, words: &str| match real(doc, &o.bytes, &o.index) {
         Err(WriteError::Unsupported(what)) => assert!(what.contains(words), "{what}"),
         other => panic!("expected a refusal of {words}: {other:?}"),
     };
@@ -323,7 +323,7 @@ fn an_outline_the_writer_does_not_write_is_refused_in_words_and_nothing_is_writt
     }
     // It is carried by DiaCraft's extension: the handle's section is written whole, and reads back as the model has it.
     let saved = real(&doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("a handle moved with no modifier was refused: {e}"));
-    let back = crate::write_core::open_bytes(saved.bytes);
+    let back = crate::write::plan::write_core::open_bytes(saved.bytes);
     let shape = back.doc.pages.get(0).unwrap().shapes.get(0).unwrap();
     let controls = shape.sheet.section(&diacraft_doc::SectionKey::new("Control", None)).unwrap();
     assert!(controls.rows.iter().all(|r| r.cells.get("X").and_then(|c| c.value.as_ref()?.number()) == Some(0.123)));

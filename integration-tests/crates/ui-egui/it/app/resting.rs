@@ -1,5 +1,5 @@
 //! How a test lets a window come to rest (`support::Rest`): it waits for the threads the window started, whenever they answer, and it still
-//! fails for a window that never stops asking for frames. (the window's tests failed on GitHub's slower runner, where the Save dialog's
+//! fails for a window that never stops asking for frames. (The window's tests failed on GitHub's slower runner, where the Save dialog's
 //! thread answered in the middle of `Harness::run`.)
 
 use std::cell::{Cell, RefCell};
@@ -14,8 +14,8 @@ use diacraft_ui_egui::{SavePicker, Stage};
 use egui::Key;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window_with, key};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, key};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, TempDir, run_command};
 
 /// **A thread that a frame starts is waited for too.** The Text dialog starts the scan for its font list as it is first drawn, which is inside the frames
@@ -118,19 +118,32 @@ fn a_window_that_asks_for_a_frame_in_every_frame_still_fails_to_rest() {
 #[test]
 fn no_test_lets_a_window_come_to_rest_with_run() {
     let needle = [".ru", "n()"].concat();
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("it");
-    let mut found = Vec::new();
-    for entry in std::fs::read_dir(&folder).unwrap() {
+    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../integration-tests/crates/ui-egui/it");
+    let mut pending = vec![folder];
+    let mut files = Vec::new();
+    while let Some(dir) = pending.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                files.push(path);
+            }
+        }
+    }
+    let (mut read, mut found) = (0, Vec::new());
+    for path in files {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if !name.ends_with(".rs") || name == "support.rs" {
+        if name == "support.rs" {
             continue;
         }
+        read += 1;
         for (number, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
             if line.contains(&needle) {
                 found.push(format!("{name}:{}", number + 1));
             }
         }
     }
+    assert!(read >= 200, "only {read} test files of the window were read: did they move?");
     assert!(found.is_empty(), "use `.rest()` (support::Rest), not `run`: {found:?}");
 }

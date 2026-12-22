@@ -1,40 +1,26 @@
-//! Copy, Cut, Paste, Duplicate, Group and Ungroup from the window, over the clipboard and group commands (`docs/editing-commands.md`).
+//! Copy, Cut, Paste, Duplicate, Group and Ungroup from the window, over the engine's clipboard and group commands.
 //!
-//! The window's `clipboard.*` and `arrange.group` and `arrange.ungroup` name the selection and the page on view and send one engine command each:
-//! `edit.copy`, `edit.cut`, `edit.paste`, `shape.duplicate`, `shape.group`, `shape.ungroup`. They are one undo step each, and **what the person
-//! has selected afterwards is what the command made** (ours): the shapes pasted or duplicated, the group made, the members of the
-//! groups taken apart; after a cut, nothing.
-//!
-//! **A paste after a click on empty paper goes to the click** (census): a click of the Pointer Tool
-//! on empty paper of the page on view, with no drag, keeps its place, and a Paste with nothing selected sends it as `x` and `y`, so the middle of the copies lands
-//! there. The place is forgotten once anything is selected, when another page is on view or another drawing replaces this one, once a paste has used it, and at
-//! a click off the paper (the owner of a place: [`DiacraftApp::note_empty_click`], [`DiacraftApp::forget_stale_click`]).
-//!
-//! **Copy with nothing selected copies the page on view**: every shape of it and its picture; a page with no shape is not copied. Cut and
-//! Duplicate take only what is selected. A paste of shapes uses the session's clipboard. Desktop Copy and Cut also put the displayed labels on the
-//! system clipboard, in selection order, one shape per line with a group's members after it. A shape with no text of its own inherits its master's text, including displayed field
-//! values. An explicitly empty text hides an inherited label. If every label is empty, no text is put there. Text fields use the system
-//! clipboard through eframe's `clipboard` feature for Copy, Cut and Paste, but for Copy and Cut of selected characters in a shape's text box, which put their rich
-//! form there too (`edit/text_copy.rs`).
-//!
-//! In a window with a host (the desktop app) a copy puts the shapes themselves there too, in DiaCraft's format, with the labels' text, as one item
-//! And a paste takes what the system clipboard holds (`system_clipboard/window.rs`); egui takes the labels only when the host cannot.
-//!
-//! **Cut sends the shapes selected and no more** (ours): a connector glued to a shape that is cut stays, its end a plain point
-//! Where the Delete key takes such connectors with the shapes.
+//! The window's `clipboard.*`, `arrange.group` and `arrange.ungroup` name the selection and the page on view and send one engine command
+//! each (`edit.copy`, `edit.cut`, `edit.paste`, `shape.duplicate`, `shape.group`, `shape.ungroup`), one undo step each. What is selected
+//! afterwards, where a paste lands after a click on empty paper, a copy with nothing selected, a cut's glued connectors and what goes on
+//! the system clipboard are of `docs/commands/clipboard.md`, with.
+//! The place of such a click is kept and forgotten by
+//! `DiacraftApp::note_empty_click` and `DiacraftApp::forget_stale_click`. The open text box of a shape copies its selected characters
+//! itself (`edit/typing/text_copy.rs`), and the desktop app's host is `system_clipboard/window.rs`.
+
+use std::collections::HashSet;
 
 use diacraft_engine::doc::{Document, Owner, Resolver, ShapeType, TextPart};
-use diacraft_engine::draw::{self, layers, shown_parts_with};
+use diacraft_engine::draw::{self, find_named, layers, shown_parts_with};
 use diacraft_engine::{EngineError, Result};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::ask::Card;
+use crate::dialogs::ask::Card;
 use crate::edit::{ClickPlace, Cx};
-use crate::format::OnView;
-use crate::system_clipboard::{Ask, Cut, PageCopy, SystemCopy};
-use crate::theme::Tokens;
-
+use crate::features::format::OnView;
+use crate::host::system_clipboard::{Ask, Cut, PageCopy, SystemCopy};
+use crate::window::theme::Tokens;
 
 /// The most shapes whose labels go to the system clipboard, and the most characters: a selection of thousands is not a text.
 const MAX_LABEL_SHAPES: usize = 2_000;
@@ -50,6 +36,7 @@ pub struct BreakMaster {
     ids: Vec<u32>,
     revision: u64,
 }
+
 /// The lines of the labels, one to a shape, as far as the bounds on what goes to the system clipboard and on what is read allow.
 struct Labels {
     out: String,
@@ -123,14 +110,14 @@ impl DiacraftApp {
     /// Whether the page on view has a shape a copy of the whole page takes, asked by the controls: the window is not changed.
     pub(crate) fn page_has_shapes(&self, include_backgrounds: bool) -> bool {
         let Some(doc) = self.session.document() else { return false };
-        let shown = self.ui.page.filter(|p| doc.page(*p).is_some()).or_else(|| crate::page_tabs::tab_order(doc).first().map(|(id, _)| *id));
+        let shown = self.ui.page.filter(|p| doc.page(*p).is_some()).or_else(|| crate::window::page_tabs::tab_order(doc).first().map(|(id, _)| *id));
         let Some(page) = shown.and_then(|p| doc.page(p)) else { return false };
         let has_shapes = |p: &diacraft_engine::doc::Page| p.shapes.iter().any(|s| s.kind != ShapeType::Guide && !s.del);
         has_shapes(page)
             || (include_backgrounds && doc.background_chain(page.id).iter().take(diacraft_render::limits::MAX_BACKGROUNDS).any(|p| has_shapes(p)))
     }
 
-    /// `clipboard.copy`: with characters selected in the open text box, those characters, as its Ctrl+C copies them (`edit/text_copy.rs`). Otherwise
+    /// `clipboard.copy`: with characters selected in the open text box, those characters, as its Ctrl+C copies them (`edit/typing/text_copy.rs`). Otherwise
     /// `edit.copy` of the selection, and the text of its labels for the system clipboard. With nothing selected, every shape of the page on view and the page's
     /// picture.
     pub(crate) fn clipboard_copy(&mut self) -> Result<()> {
@@ -427,6 +414,8 @@ impl DiacraftApp {
     pub(crate) fn take_system_copy(&mut self) -> Option<SystemCopy> {
         self.ui.system_copy.take()
     }
+}
+
 /// The text of the labels that the shapes `ids` of `page` show and, after each, of the shapes inside it: one non-empty label to a line. A shape shows its own
 /// text, and when it holds none its master's ([`shown_parts_with`]); a shape on hidden layers shows none.
 pub fn labels_of(doc: &Document, page: u32, ids: &[u32]) -> String {
@@ -436,8 +425,18 @@ pub fn labels_of(doc: &Document, page: u32, ids: &[u32]) -> String {
     let standing = layers::page_standing(doc, page).unwrap_or_default();
     let mut labels = Labels::new();
     let mut seen = 0_usize;
+    let found = if ids.len() > 1 {
+        let wanted: HashSet<u32> = ids.iter().copied().collect();
+        find_named(doc, page, &wanted).ok()
+    } else {
+        None
+    };
     'copy: for id in ids {
-        let Some(mut at) = doc.find_shape(Owner::Page(page), *id) else { continue };
+        let at = match &found {
+            Some(found) => found.get(id).cloned(),
+            None => doc.find_shape(Owner::Page(page), *id),
+        };
+        let Some(mut at) = at else { continue };
         let mut next = res.shape(&at);
         // Depth first, a shape and then its members in order. `at` is the path to the shape being read, and `levels` holds the members not yet read of the selected
         // shape and of each shape on the way down from it. The selected shape's own path is `top` places long.
@@ -474,6 +473,4 @@ pub(crate) fn ids_of(answer: &Value, key: &str) -> Vec<u32> {
         .and_then(Value::as_array)
         .map(|list| list.iter().filter_map(|v| v.as_u64().and_then(|n| u32::try_from(n).ok())).collect())
         .unwrap_or_default()
-}
-
 }

@@ -1,14 +1,24 @@
 //! Reading the parts of a raised bed garden off a page: the plants, the beds and the language of the page's Planting Key. **The truth is the
 //! cells**: nothing is kept between edits, and a file may hold any value in any row, so each is checked here and nowhere else. A rule asks no more than this of a shape.
 
+mod bed;
+mod held;
+mod page_parts;
+
+pub(super) use page_parts::PageParts;
+
+pub(super) use bed::Bed;
+
+pub(super) use held::Held;
+
 use std::sync::Arc;
 
 use diacraft_color::Rgba;
 use diacraft_doc::{CellAddr, Document, Owner, ShapeRef, SheetRef};
-use diacraft_units::{Measure, Unit, parse_unit};
+
 use jiff::civil::Date;
 
-use crate::draw::{Pose, Reader};
+use crate::draw::Reader;
 use crate::schedule::dates;
 use crate::schedule::parts::{prop, user};
 
@@ -48,15 +58,6 @@ pub(super) enum Kind {
     Key,
 }
 
-pub(super) struct Held {
-    pub text: String,
-    pub unit: Option<Arc<str>>,
-}
-
-impl Held {
-    /// The finite number the text is.
-    pub(super) fn number(&self) -> Option<f64> {
-    pub(super) fn length_unit(&self) -> Option<Unit> {
 /// One plant of a page.
 #[derive(Clone, Debug)]
 pub(super) struct Plant {
@@ -98,7 +99,7 @@ impl Plant {
         let whole = |h: &Option<Held>| {
             let n = h.as_ref()?.number()?;
             // The cast is exact: the number is a whole one from 0 to the limit.
-            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked to be a whole number within u16 just before")]
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked to be a whole number within u16 just before")]
             (n >= 0.0 && n <= f64::from(MAX_GERMINATION) && n.fract() == 0.0).then_some(n as u16)
         };
         let (from, to) = (whole(&self.germ_min)?, whole(&self.germ_max)?);
@@ -115,14 +116,6 @@ impl Plant {
     /// The tint as red, green and blue; the files' default when the row holds no colour.
     pub(super) fn tint_rgb(&self) -> [u8; 3] {
         self.tint.as_ref().and_then(|h| Rgba::from_hex(h.text.trim())).map_or(DEFAULT_TINT, |c| [c.r, c.g, c.b])
-    }
-}
-
-pub(super) struct Bed {
-    pub(super) fn holds(&self, at: (f64, f64)) -> bool {
-pub(super) struct PageParts {
-    pub(super) fn plant(&self, id: u32) -> Option<&Plant> {
-        self.plants.iter().find(|p| p.id == id)
     }
 }
 
@@ -176,7 +169,7 @@ fn whole(reader: &Reader<'_>, sheet: &SheetRef, row: &str, most: u32) -> u32 {
     let n = held(reader, sheet, &user(row)).and_then(|h| h.number());
     match n {
         // The cast is exact: a whole number within `u32`.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked to be a whole number within u32 just before")]
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked to be a whole number within u32 just before")]
         Some(n) if n >= 0.0 && n <= f64::from(most) && n.fract() == 0.0 => n as u32,
         _ => 0,
     }

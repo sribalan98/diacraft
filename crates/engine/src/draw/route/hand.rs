@@ -1,38 +1,25 @@
-//! Editing a connector's path by hand, and resetting it ("Reset Connector").
+//! Editing a connector's path by hand, and resetting it ("Reset Connector";  `docs/commands/connectors.md` "A path edited by hand", ours where give
+//! only the cell).
 //!
-//! Our rule where no specification gives the geometry; give the cell. A right-angle connector's legs are
-//! its route's level and upright pieces, numbered from the begin. [`edit_leg`] moves one leg across to a new line (a level leg to a new height, an
-//! upright one to a new place along x); the two legs next to it stretch to meet it, and **the connector's glued ends do not move**:
-//!
-//! * a leg that is not at an end takes its two corners with it, so the legs before and after it stretch;
-//! * a leg at an end (the first or the last) cannot leave its connection point, so the route gets a **jog**: it goes on out along the leg for a
-//!   standoff (a quarter inch, or a third of the leg where it is shorter), then across to the new line, then on along it. A route of one leg whose
-//!   both ends are so treated is a Z-shape of five legs;
-//! * points that come to repeat or to lie on the line between their neighbours are dropped, and a position that would fold the path back on itself
-//!   (a leg doubling back along the one before, two legs over each other) or make it longer than [`MAX_HAND_POINTS`] points is refused, in words,
-//!   with nothing changed.
-//!
-//! The edit writes the route as constants in the connector's own frame with the last row's `X` as `Width*1` (as a file's fixed route has it, so that
-//! the end of the route stays on the end of the connector), writes `ConFixedCode` **3** locally ("a path edited by hand writes 3"), and
-//! places the label, in one undo step. A route that is fixed is not routed again when its shapes move: it follows its ends square ([`follow_ends`]). A leg of a straight or a
-//! curved connector, of a connector inside a group and of a route with a slanted leg is not edited: there is no square leg to move.
-//!
-//! [`reset_connectors`] is Reset Connector: `ConFixedCode` goes back to 0 (locally written, so that a master's 3 is overridden) and the
-//! connector is routed again by its style now, whether or not it had been edited.
+//! [`edit_leg`] moves one level or upright leg of a right-angle route across to a new line; the legs next to it stretch and **the glued ends do not
+//! move**, so a leg at an end gets a jog, and a path that would fold back or pass [`MAX_HAND_POINTS`] points is refused in words. The route is
+//! written as constants in the connector's own frame, its last `X` as `Width*1`, with `ConFixedCode` **3** locally, in one undo step. A
+//! fixed route follows its ends square ([`follow_ends`]). [`reset_connectors`] is Reset Connector: `ConFixedCode` 0
+//! locally, and the connector routed again by its style.
 
 use diacraft_doc::{CellAddr, CellEdit, CellWrite, Document, Lookup, ShapeRef, SheetRef, Value, WriteOrigin};
 use diacraft_geom::GeomRow;
 
-use super::connectors::{Routed, inherited_rows, write_route};
-use super::read::{Pose, Reader};
-use super::reroute::MAX_CROSSING_ROWS;
-use super::route::{self, P};
-use super::rows;
-use super::rows::cubic;
-use super::scan;
-use super::settle::{self, settle_forced};
-use super::style::{PathStyle, path_style};
-use super::{Problem, checked, jumps, label, write_cells};
+use crate::draw::connectors::{Routed, inherited_rows, write_route};
+use crate::draw::read::{Pose, Reader};
+use crate::draw::reroute::MAX_CROSSING_ROWS;
+use crate::draw::route::{self, P};
+use crate::draw::rows;
+use crate::draw::rows::cubic;
+use crate::draw::scan;
+use crate::draw::settle::{self, settle_forced};
+use crate::draw::style::{PathStyle, path_style};
+use crate::draw::{Problem, checked, jumps, label, write_cells};
 use crate::snap::Axis;
 use crate::snap::geometry::{MAX_CONSTRUCTOR_BYTES, constructor_text};
 use crate::stencil::number_text;
@@ -42,10 +29,10 @@ use crate::stencil::number_text;
 pub const MAX_HAND_POINTS: usize = 64;
 
 /// The most points past [`MAX_HAND_POINTS`] that the routes one edit follows have together.
-pub(super) const MAX_EXTRA_POINTS: usize = 65_536;
+pub(in crate::draw) const MAX_EXTRA_POINTS: usize = 65_536;
 
 /// The `ConFixedCode` a hand edit writes.
-pub const HAND_EDITED: f64 = 3.0;
+pub(crate) const HAND_EDITED: f64 = 3.0;
 
 /// The most rows of a connector's route that are read.
 pub(crate) const MAX_ROWS: usize = 4_096;
@@ -67,7 +54,6 @@ const STANDOFF_HAND: f64 = route::STANDOFF;
 /// the aligned segment. A common translation then carries the bend with the two ends.
 const BEND_FRACTION: &str = "DiaCraftCollapsedBendFraction";
 
-pub(super) fn bend_fraction(reader: &Reader<'_>, at: &ShapeRef) -> Option<f64> {
 /// A fixed route after its ends moved.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Followed {
@@ -324,13 +310,14 @@ fn runs_back(old_from: P, old_to: P, from: P, to: P, level: bool) -> bool {
     is.abs() > EPS && was * is < 0.0
 }
 
+pub(in crate::draw) fn bend_fraction(reader: &Reader<'_>, at: &ShapeRef) -> Option<f64> {
     let sheet = &reader.doc().shape(at)?.sheet;
     let Lookup::Found(cell) = sheet.lookup(&label::user_value(BEND_FRACTION)) else { return None };
     cell.value.as_ref()?.number().filter(|&value| cell.error.is_none() && value > 0.0 && value < 1.0)
 }
 
 /// A new route or hand edit supersedes any dormant bend. Zero means no bend to restore.
-pub(super) fn bend_write(reader: &Reader<'_>, at: &ShapeRef, wanted: Option<f64>) -> Option<(SheetRef, CellWrite)> {
+pub(in crate::draw) fn bend_write(reader: &Reader<'_>, at: &ShapeRef, wanted: Option<f64>) -> Option<(SheetRef, CellWrite)> {
     if bend_fraction(reader, at) == wanted {
         return None;
     }
@@ -339,7 +326,7 @@ pub(super) fn bend_write(reader: &Reader<'_>, at: &ShapeRef, wanted: Option<f64>
 }
 
 /// Recover the coincident corners of a collapsed middle leg in the old (aligned) route.
-pub(super) fn restore_bend(route: &mut Vec<P>, fraction: f64) {
+pub(in crate::draw) fn restore_bend(route: &mut Vec<P>, fraction: f64) {
     if let &[start, end] = route.as_slice()
         && lies(start, end).is_some()
     {
@@ -350,7 +337,7 @@ pub(super) fn restore_bend(route: &mut Vec<P>, fraction: f64) {
 
 /// If the two outer legs of a square bend have become one segment, measure where their
 /// corners met. The axis and station come from the old corners, including a previous collapse.
-pub(super) fn collapsed_fraction(old: &[P], new: &[P]) -> Option<f64> {
+pub(in crate::draw) fn collapsed_fraction(old: &[P], new: &[P]) -> Option<f64> {
     let (&[a, b, c, d], &[start, end]) = (old, new) else { return None };
     let level = lies(start, end)?;
     if lies(a, b) != Some(level) || lies(c, d) != Some(level) {
@@ -464,7 +451,7 @@ pub fn connector_path(doc: &Document, page: u32, id: u32) -> Option<ConnectorPat
 pub fn edit_leg(doc: &mut Document, page: u32, id: u32, leg: usize, to: f64) -> Result<bool, Problem> {
     let to = checked("to", to)?;
     let before = doc.clone();
-    super::require_page(doc, page)?;
+    crate::draw::require_page(doc, page)?;
     let reader = Reader::new(doc);
     let at = reader.find(page, id).ok_or_else(|| Problem::bad(format!("page {page} has no shape {id}")))?;
     let sheet = SheetRef::Shape(at.clone());
@@ -521,7 +508,7 @@ pub fn edit_leg(doc: &mut Document, page: u32, id: u32, leg: usize, to: f64) -> 
 
 /// Reset Connector: connectors `ids` go back to the route their style gives, now, and to `ConFixedCode` 0. → how many
 /// connectors changed. A shape that is not a connector is an error and nothing changes.
-pub fn reset_connectors(doc: &mut Document, page: u32, ids: &[u32]) -> Result<usize, Problem> {
+pub(crate) fn reset_connectors(doc: &mut Document, page: u32, ids: &[u32]) -> Result<usize, Problem> {
     let before = doc.clone();
     let (_, found) = scan::named(doc, page, ids)?;
     let mut writes = Vec::new();
@@ -541,17 +528,16 @@ pub fn reset_connectors(doc: &mut Document, page: u32, ids: &[u32]) -> Result<us
     let all: Vec<u32> = found.iter().map(|(id, _)| *id).collect();
     settle_forced(doc, &before, page, &[], &all, &all)?;
     // Each connector as it was (where the walk before the edit found it, in `before`, which the document was then) and as it is now (found in one walk of the page): a search
-    // of both drawings for each walked the page from its top twice for each.
+    // of both drawings for each walks the page from its top twice for each.
     let now = scan::Named::of(doc, page, all.iter().copied())?;
     let changed = found.iter().filter(|(id, at)| before.shape(at) != now.get(*id).and_then(|at| doc.shape(at))).count();
     Ok(changed)
 }
 
-#[cfg(kani)]
-mod bend_return_proofs {
-}
-
 #[cfg(test)]
-mod tests {
-    /// next to the ends moves (invariant 4 of the design's section 4.5).
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/route/hand/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/route/hand/bend_return_proofs.rs"]
+mod bend_return_proofs;

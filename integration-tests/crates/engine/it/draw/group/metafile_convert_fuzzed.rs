@@ -3,8 +3,8 @@
 
 use proptest::prelude::*;
 
-use crate::external_fuzzed::law::convert::convert_metafile;
-use crate::metafile_convert::v30_emf;
+use crate::draw::group::metafile_convert::v30_emf;
+use crate::io::clipboard::external_fuzzed::law::convert::convert_metafile;
 
 #[test]
 fn the_law_holds_for_a_file_cut_anywhere_and_with_any_byte_changed() {

@@ -5,6 +5,7 @@ fn the_list_is_in_the_order_of_the_ids_so_that_the_search_finds_every_one() {
     assert!(RENEWED.windows(2).all(|pair| pair[0].0 < pair[1].0), "sorted, no id twice");
     // A master of [`RENEWED`] that [`RESIZED`] lists too writes the later ordinal.
     assert!(
+        RENEWED.iter().all(|(id, ordinal)| ordinal_of(id) == Some(RESIZED.iter().find(|(held, _)| held == id).map_or(*ordinal, |(_, later)| *later)))
     );
     assert_eq!(ordinal_of("center_drag_circle"), None);
 }

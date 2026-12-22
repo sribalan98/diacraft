@@ -1,3 +1,11 @@
+use super::*;
+
+impl Pictures {
+    /// How many pictures are kept.
+    fn len(&self) -> usize {
+        self.map.len()
+    }
+}
 
 fn media(bytes: Vec<u8>) -> Arc<Media> {
     Arc::new(Media { part: Arc::from("/visio/media/image1"), content_type: Arc::from("image/png"), bytes: Arc::from(bytes) })
@@ -17,6 +25,8 @@ fn emf(n: usize) -> Vec<u8> {
 
 /// A PNG of 8 by 8 pixels.
 fn png() -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = png::Encoder::new(&mut out, 8, 8);
     encoder.set_color(png::ColorType::Rgba);
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header().unwrap().write_image_data(&[200u8; 8 * 8 * 4]).unwrap();
@@ -303,6 +313,7 @@ fn a_frame_with_no_time_forces_one_decode_for_all_its_pictures_and_not_one_for_e
     assert_eq!(decoded.first(), Some(&1));
     assert!(!room.force, "and it is used");
     // After the most frames of calls every picture is whole, whether or not it had its turn.
+    for _ in 0..crate::painting::picture::metafile::MAX_DECODING_FRAMES {
         let mut room = DecodeRoom::spent();
         for p in &parts {
             cache.get(p, &mut room);

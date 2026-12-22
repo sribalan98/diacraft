@@ -1,22 +1,18 @@
-//! Every master of the five built-in stencils is dropped into an `.odg` drawing, saved, read back as the session had it and saved again as no edit
-//! (the twenty masters of were refused by a gate until a later change). A save that only returns Ok proves nothing about the shape: the file is opened
+//! Every master of the first seven stencils is dropped into an `.odg` drawing, saved, read back as the session had it and saved again as no edit.
+//! A save that only returns Ok proves nothing about the shape: the file is opened
 //! again and the shape is compared with the session's by what it draws and where it connects.
 
 use diacraft_doc::Document;
-#[allow(unused_imports)] // `Session` was used by the helpers that moved to the support file; a test added here may use it
-use diacraft_engine::{EngineError, Session};
+use diacraft_engine::EngineError;
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, content_of, id_of, open_drawing};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four, save};
-use crate::odg_masters::assert_link_holds;
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, four, save};
+use crate::io::formats::odgfile::odg_masters::assert_link_holds;
 use crate::run;
-// The helpers moved to the support file of the second batch's per-stencil checks, which runs the same checks on the stencils it adds. Every one that
-// this file's tests could use is imported, so a test added here keeps the names it had.
-#[allow(unused_imports)]
-use crate::stencils2_support::{PIXEL_SLACK, assert_reads_back_as_made, assert_reads_back_within, drawn, reopened};
+use crate::stencil::families::stencils2_support::{assert_reads_back_as_made, assert_reads_back_within, reopened};
+use crate::support::odg_build::{Dir, content_of, id_of, open_drawing};
 
-/// All fifty masters: dropped on their own into a drawing of four rectangles, saved (the save says nothing, but for an outline written as a rectangle for other
+/// All 157 masters of the first seven stencils: dropped on their own into a drawing of four rectangles, saved (the save says nothing, but for an outline written as a rectangle for other
 /// programs), read back and compared, and saved again as no edit.
 #[test]
 fn each_of_the_fifty_masters_is_saved_reads_back_as_the_session_had_it_and_saves_again_as_no_edit() {
@@ -61,8 +57,7 @@ fn each_of_the_fifty_masters_is_saved_reads_back_as_the_session_had_it_and_saves
     // Basic Shapes holds 58 masters and Decorative Shapes 19. The Outline family's 15 masters.
     assert_eq!(count, 157, "a hundred and fifty-seven masters in seven stencils");
     // Every master's outline is written as the path it draws: the arcs of the rounded and curved ones as `A` and `W`, and a part that is not filled or not stroked in a set
-    // of its own. Before it, thirteen of Basic Flowchart's masters and two of Gane-Sarson's (Process, with rounded corners, and Data Store, an open path) were written as a rectangle
-    // for other programs, with a note, and carried exactly by DiaCraft's extension.
+    // of its own.
     assert!(approximated.is_empty(), "the masters written as a rectangle for other programs: {approximated:?}");
 }
 
@@ -120,7 +115,7 @@ fn shown(doc: &Document, page: usize, at: usize, cell: &str) -> f64 {
 }
 
 /// A Data Flow is a connector with an arrowhead at its end and a label. Glued between two shapes and given a label, it is saved, and read back it holds
-/// its text and its glue, and takes its end arrow from its master still.
+/// its text and its glue, and takes its end arrow from its master.
 #[test]
 fn a_data_flow_between_two_shapes_with_a_label_keeps_its_arrow_its_label_and_its_glue() {
     let dir = Dir::new();
@@ -183,7 +178,7 @@ fn each_of_the_fifty_masters_is_edited_before_and_after_its_first_save_and_still
                     run(&mut s, "shape.set_length", json!({ "id": id, "length": w }));
                 } else {
                     // A master locked in both width and height (the CFF Container, a hidden part of a structure) is not sized, which is refused in words
-                    // (owner ruling 2026-11-30): its move is the edit then.
+                    // Its move is the edit then.
                     let locked = shown(s.document().unwrap(), 0, 4, "LockWidth") > 0.0 && shown(s.document().unwrap(), 0, 4, "LockHeight") > 0.0;
                     let resized = s.execute(
                         "shape.resize",

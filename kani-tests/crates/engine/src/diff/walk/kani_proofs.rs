@@ -28,6 +28,7 @@ run_harnesses! {
     the_longest_run_that_kept_its_order_is_marked_in_any_list_of_three: 3,
     the_longest_run_that_kept_its_order_is_marked_in_any_list_of_four: 4,
 }
+
 /// Whether the members of `seq` that `chosen` (a bit for each) picks rise strictly in order.
 fn rises(seq: &[usize], chosen: u32) -> bool {
     let mut last: Option<usize> = None;
@@ -41,4 +42,3 @@ fn rises(seq: &[usize], chosen: u32) -> bool {
     }
     true
 }
-

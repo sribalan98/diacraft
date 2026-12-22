@@ -1,3 +1,7 @@
+//! Kani harnesses of a connector's label: the imported angle formulas a reroute keeps.
+
+use super::routed_label_angle;
+
 /// For every finite connector angle and all four flip states, rerouting keeps the imported formulas, including the plain child rotations.
 /// An absent formula, an unrelated formula and a non-finite degree literal request a replacement. The 22-byte prefix comparison fits in 24 unwinds.
 #[kani::proof]
@@ -22,4 +26,3 @@ fn rerouting_preserves_imported_label_angle_formulas() {
     kani::cover!(flipped_once && angle < 0.0, "a reflected connector with a negative rotation");
     kani::cover!(!flipped_once && angle > 0.0, "a connector with matching flips and a positive rotation");
 }
-

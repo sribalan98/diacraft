@@ -7,12 +7,12 @@
 
 use std::sync::Arc;
 
-use crate::document::Document;
-use crate::shape::{MAX_SHAPE_DEPTH, Shape, ShapeList};
+use crate::parts::document::Document;
+use crate::parts::shape::{MAX_SHAPE_DEPTH, Shape, ShapeList};
 use crate::sheet::Sheet;
 
 /// What holds a tree of shapes: a page part or a master part.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Owner {
     /// The page with this `ID` (the first, if a hostile file repeats it).
     Page(u32),
@@ -52,6 +52,8 @@ pub(crate) enum Visit {
     Descend,
     /// Not it, and its members are not looked at.
     Skip,
+}
+
 impl ShapeRef {
     /// The top-level shape at `at` of `owner`.
     pub fn top(owner: Owner, at: u32) -> ShapeRef {
@@ -130,8 +132,6 @@ pub(crate) fn chain_in<'a>(top: &'a ShapeList, path: &[u32]) -> Option<Vec<&'a A
         list = &shape.children;
     }
     Some(chain)
-}
-
 }
 
 /// Walks a tree of shapes depth first in document order, without recursion, calling `visit` with each shape and the path to it,

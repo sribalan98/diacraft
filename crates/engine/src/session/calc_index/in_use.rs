@@ -1,3 +1,9 @@
+//! For as long as it lives, the commits made on this thread use the index of the session it was made for.
+
+use super::{CURRENT, KeptIndex};
+use diacraft_calc::ReaderIndex;
+use std::sync::{Arc, Mutex};
+
 /// For as long as it lives, the commits made on this thread use the index of the session it was made for. One inside another (a command that runs
 /// a command) leaves the outer one's in place when it ends.
 pub(crate) struct InUse {
@@ -16,4 +22,3 @@ impl Drop for InUse {
         CURRENT.with(|current| *current.borrow_mut() = previous);
     }
 }
-

@@ -1,14 +1,13 @@
-//! Characters no loaded face has.
+//! Characters no loaded face has. The window does not panic on a character the bundled faces lack: egui lays it out as a box (the `.notdef` glyph of
+//! the family's first face, `MissingGlyphPolicy::Tofu`), egui's own default, which eframe keeps on the desktop and, by its source, in the browser;
+//! nothing of ours sets the other policy. `egui_kittest` builds its context with `MissingGlyphPolicy::Panic`, so that a label of ours with a
+//! character no face draws fails a test: a good net for our own words and a wrong one for a person's text, typed, pasted or read from a file in any
+//! script. So a test that feeds the window such text lays it out as shipped ([`as_shipped`]), and these tests do that for every kind of box the
+//! window has and every panel that shows what a file holds.
 //!
-//! **What was found.** The window does not panic on a character the bundled faces lack. egui lays such a character out as a box (the `.notdef` glyph of the family's first
-//! face, `MissingGlyphPolicy::Tofu`), and Tofu is egui's own default, which eframe keeps on the desktop (the real window was driven with the control channel, typing and
-//! reading these texts: no panic) and, by its source, in the browser, which these tests have no way to run; nothing of ours sets the other policy. The panic belongs to the test harness: `egui_kittest` builds its context with `MissingGlyphPolicy::Panic` so that a label of ours with a character no face
-//! draws fails a test. That is a good net for our own words (it found the arrow of a notice, which a person with none of the open sans faces on the machine would have seen as a box) and a wrong one for a person's:
-//! text typed, pasted or read from a file in any script. So a test that feeds the window such text lays it out as shipped ([`as_shipped`]), and these tests do that for
-//! every kind of box the window has and every panel that shows what a file holds.
-//!
-//! **What was mended.** The proportional faces ended at Ubuntu Light, which has no arrows, so a notice that said "1 → 3" shows a box for the arrow where no machine face fills
-//! in. Hack, which the window carries already for its monospace text and has the arrows, the box-drawing and the block characters, now stands behind it in every proportional chain.
+//! The proportional faces end at Ubuntu Light, which has no arrows; Hack, which the window carries for its monospace text and which has the arrows,
+//! the box-drawing and the block characters, stands behind it in every proportional chain, so a notice that says "1 → 3" shows its arrow where no
+//! machine face fills in.
 
 use diacraft_engine::Session;
 use diacraft_ui_egui::DiacraftApp;
@@ -52,6 +51,7 @@ no_text_panics! {
 
 /// What an editor gives back: the window, and the text the box (or the drawing, once the box has sent it) held after the typing; empty for a run that walked the caret over the text.
 type Held = (Window, String);
+
 /// What a person may type, paste or find in a file, named by what makes each hard for a face or for the text code under it: scripts the bundled faces lack, characters
 /// beyond the first plane, emoji that join and combine, marks with no base, noncharacters, controls, and text that runs the other way.
 pub fn hostile() -> Vec<(&'static str, String)> {
@@ -239,9 +239,9 @@ fn walk(w: &mut Window, what: &str) {
         (Key::ArrowRight, shift),
         (Key::Delete, Modifiers::NONE),
         (Key::Backspace, word),
-        (Key::A, crate::saving::ctrl()),
+        (Key::A, crate::files::saving::ctrl()),
     ] {
-        crate::editing::key(w, k, m);
+        crate::edit::text::editing::key(w, k, m);
         quiet(w, what);
     }
 }
@@ -251,7 +251,8 @@ fn focus(w: &mut Window, name: &str) {
     let at = w.state().element(name).unwrap_or_else(|| panic!("{name} is not drawn")).rect.center();
     crate::support::click(w, at);
     w.rest();
-    crate::editing::key(w, Key::A, crate::saving::ctrl());
+    crate::edit::text::editing::key(w, Key::A, crate::files::saving::ctrl());
+}
 
 /// One kind of box. It opens its window as shipped, types `text` as a keyboard sends it, and then either leaves the box and reads back what it held (`walked` false: the text typed
 /// is the text kept; a box that has no drawing to send it to is read before it is left, `read_first`) or walks the caret over the text, takes some out and leaves the box.
@@ -263,7 +264,7 @@ fn typed_into(
     leave: impl FnOnce(&mut Window),
     held: impl FnOnce(&mut Window) -> String,
 ) -> String {
-    crate::editing::type_text(w, text);
+    crate::edit::text::editing::type_text(w, text);
     quiet(w, box_name);
     if walked {
         walk(w, box_name);
@@ -281,10 +282,10 @@ fn typed_into(
 
 /// A rectangle with a Shape Data field named Owner, the pane open, a click in the field.
 fn shape_data_field(text: &str, walked: bool) -> Held {
-    let mut w = crate::editing::edit_window([1280.0, 900.0]);
+    let mut w = crate::edit::text::editing::edit_window([1280.0, 900.0]);
     as_shipped(&w);
-    crate::editing::drag_tile_to(&mut w, "Rectangle", 4.0, 5.0);
-    let id = crate::editing::shape_ids(&w)[0];
+    crate::edit::text::editing::drag_tile_to(&mut w, "Rectangle", 4.0, 5.0);
+    let id = crate::edit::text::editing::shape_ids(&w)[0];
     let define = json!({"id": id, "fields": [{"label": "Owner", "name": "Owner", "type": "string", "prompt": "Who owns it"}]});
     crate::support::run_command(&mut w, "shapedata.define", define);
     crate::support::run_command(&mut w, "window.pane", json!({"pane": "shape_data", "shown": true}));
@@ -294,7 +295,7 @@ fn shape_data_field(text: &str, walked: bool) -> Held {
         &mut w,
         text,
         (walked, false),
-        |w| crate::editing::key(w, Key::Enter, Modifiers::NONE),
+        |w| crate::edit::text::editing::key(w, Key::Enter, Modifiers::NONE),
         |w| {
             let list = w.state_mut().execute("shapedata.list", &json!({"id": id, "hidden": true})).unwrap();
             list["fields"][0]["value"].as_str().unwrap_or_default().to_owned()
@@ -332,7 +333,7 @@ fn find_box(text: &str, walked: bool) -> Held {
         &mut w,
         text,
         (walked, false),
-        |w| crate::editing::key(w, Key::Enter, Modifiers::NONE),
+        |w| crate::edit::text::editing::key(w, Key::Enter, Modifiers::NONE),
         |w| w.state().window_state()["find"]["what"].as_str().unwrap_or_default().to_owned(),
     );
     (w, held)
@@ -347,7 +348,7 @@ fn stencil_search(text: &str, walked: bool) -> Held {
         &mut w,
         text,
         (walked, false),
-        |w| crate::editing::key(w, Key::Enter, Modifiers::NONE),
+        |w| crate::edit::text::editing::key(w, Key::Enter, Modifiers::NONE),
         |w| w.state().window_state()["shapeFilter"].as_str().unwrap_or_default().to_owned(),
     );
     (w, held)
@@ -375,9 +376,9 @@ fn layer_name(text: &str, walked: bool) -> Held {
 
 /// The comment pane's box.
 fn comment(text: &str, walked: bool) -> Held {
-    let mut w = crate::editing::edit_window([1280.0, 900.0]);
+    let mut w = crate::edit::text::editing::edit_window([1280.0, 900.0]);
     as_shipped(&w);
-    crate::editing::drag_tile_to(&mut w, "Rectangle", 4.0, 5.0);
+    crate::edit::text::editing::drag_tile_to(&mut w, "Rectangle", 4.0, 5.0);
     crate::support::run_command(&mut w, "comment.author", json!({"name": "Ada Lovelace", "initials": "AL"}));
     crate::support::run_command(&mut w, "window.newComment", json!({}));
     let held = typed_into(
@@ -396,19 +397,19 @@ fn comment(text: &str, walked: bool) -> Held {
 
 /// The text box over a shape, opened with F2.
 fn text_box(text: &str, walked: bool) -> Held {
-    let mut w = crate::editing::edit_window([1280.0, 900.0]);
+    let mut w = crate::edit::text::editing::edit_window([1280.0, 900.0]);
     as_shipped(&w);
-    crate::editing::drag_tile_to(&mut w, "Rectangle", 4.0, 5.0);
-    crate::editing::key(&mut w, Key::F2, Modifiers::NONE);
+    crate::edit::text::editing::drag_tile_to(&mut w, "Rectangle", 4.0, 5.0);
+    crate::edit::text::editing::key(&mut w, Key::F2, Modifiers::NONE);
     let held = typed_into(
         "the text box",
         &mut w,
         text,
         (walked, false),
-        |w| crate::editing::key(w, Key::Escape, Modifiers::NONE),
+        |w| crate::edit::text::editing::key(w, Key::Escape, Modifiers::NONE),
         |w| {
             // The box has sent its text and closed: the shape's text is what the box held.
-            let id = crate::editing::shape_ids(w)[0];
+            let id = crate::edit::text::editing::shape_ids(w)[0];
             let page = 1;
             diacraft_engine::draw::text_view(w.state().session().document().unwrap(), page, id).map(|view| view.chars).unwrap_or_default()
         },
@@ -420,8 +421,14 @@ fn text_box(text: &str, walked: bool) -> Held {
 fn sheet_cell(text: &str, walked: bool) -> Held {
     let mut w = sheet_window();
     crate::support::run_command(&mut w, "window.sheetSelect", json!({"cell": "Width"}));
-    let held =
-        typed_into("a ShapeSheet cell", &mut w, text, (walked, true), |w| crate::editing::key(w, Key::Escape, Modifiers::NONE), live_sheet_text);
+    let held = typed_into(
+        "a ShapeSheet cell",
+        &mut w,
+        text,
+        (walked, true),
+        |w| crate::edit::text::editing::key(w, Key::Escape, Modifiers::NONE),
+        live_sheet_text,
+    );
     (w, held)
 }
 
@@ -431,23 +438,30 @@ fn formula_bar(text: &str, walked: bool) -> Held {
     crate::support::run_command(&mut w, "window.sheetSelect", json!({"cell": "Width"}));
     crate::support::press(&mut w, "sheet.bar.formula");
     w.rest();
-    crate::editing::key(&mut w, Key::A, crate::saving::ctrl());
-    let held = typed_into("the formula bar", &mut w, text, (walked, true), |w| crate::editing::key(w, Key::Escape, Modifiers::NONE), live_sheet_text);
+    crate::edit::text::editing::key(&mut w, Key::A, crate::files::saving::ctrl());
+    let held = typed_into(
+        "the formula bar",
+        &mut w,
+        text,
+        (walked, true),
+        |w| crate::edit::text::editing::key(w, Key::Escape, Modifiers::NONE),
+        live_sheet_text,
+    );
     (w, held)
 }
 
 /// What the ShapeSheet's open editor holds.
 fn live_sheet_text(w: &mut Window) -> String {
-    crate::sheet_window::sheet(w)["edit"]["text"].as_str().unwrap_or_default().to_owned()
+    crate::sheet::sheet_window::sheet(w)["edit"]["text"].as_str().unwrap_or_default().to_owned()
 }
 
 /// A window on a drawing whose one shape has a Width and a Height, with its ShapeSheet open.
 fn sheet_window() -> Window {
     use diacraft_testkit::build::ShapeBuilder;
     let shape = ShapeBuilder::new(10).cell_u("Width", "2", "IN").cell_u("Height", "1", "IN").cell("PinX", "4").cell("PinY", "4");
-    let mut w = crate::sheet_window::window_on(crate::sheet_window::one_page(shape), [1400.0, 900.0]);
+    let mut w = crate::sheet::sheet_window::window_on(crate::sheet::sheet_window::one_page(shape), [1400.0, 900.0]);
     as_shipped(&w);
-    crate::sheet_window::open_shape(&mut w, 10);
+    crate::sheet::sheet_window::open_shape(&mut w, 10);
     w
 }
 
@@ -460,8 +474,6 @@ fn plain() -> Vec<String> {
         "\u{5E9}\u{5DC}\u{5D5}\u{5DD}".to_owned(),
         "\u{1F600} \u{1D11E} \u{10348} \u{20000}".to_owned(),
     ]
-}
-
 }
 
 // ---- what a file holds ------------------------------------------------------------------------------------------------------------------

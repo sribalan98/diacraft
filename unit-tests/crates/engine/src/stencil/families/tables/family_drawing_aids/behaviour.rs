@@ -1,12 +1,30 @@
 //! The behaviours of the title blocks, the pattern masters, the icon sets and the measure tools
 //! Through the public commands.
 
+use std::sync::LazyLock;
+
 use diacraft_doc::{Owner, TextPart};
 use serde_json::json;
 
-use super::dims::shown;
+use super::super::dims::tests::shown;
 use super::{AT, PAGE_SIZED, cell, drawing, drop_at, run};
 use crate::Session;
+
+const TABLE: &str = include_str!("behaviour.tsv");
+
+/// The codes of the pattern stencils' order tables: import keys and search words, never shown.
+static CODES: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("codes", 23).iter().map(|row| (leak(row.get("master")), leak(row.get("code")))).collect());
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 /// The ids of the members of shape `id` of page 1, in order.
 fn members(s: &Session, id: u32) -> Vec<u32> {
@@ -113,41 +131,15 @@ fn the_sheet_frames_take_the_pages_size_and_stand_on_its_middle() {
     }
 }
 
-/// The codes of the pattern stencils' order tables: import keys and search words, never shown.
-const CODES: [(&str, &str); 23] = [
-    ("fill-patterns-scaled.brick-running-bond", "Ar-brstd"),
-    ("fill-patterns-scaled.brick-english-bond", "Ar-Brelm"),
-    ("fill-patterns-scaled.herringbone-brick", "Ar-hbone"),
-    ("fill-patterns-scaled.brick-and-stone", "Brstone"),
-    ("fill-patterns-scaled.block-8x16-stretcher-bond", "Ar-B816"),
-    ("fill-patterns-scaled.block-8x16-with-joints", "Ar-B816C"),
-    ("fill-patterns-scaled.block-8x8", "Ar-B88"),
-    ("fill-patterns-scaled.roof-shakes", "Ar-rshke"),
-    ("fill-patterns-unscaled.diagonal-lines", "ANSI31"),
-    ("fill-patterns-unscaled.diagonal-double-lines", "ANSI32"),
-    ("fill-patterns-unscaled.diagonal-cross-hatch", "ANSI37"),
-    ("fill-patterns-unscaled.dashed-lines-iso-02", "ACAD_ISO02W100"),
-    ("fill-patterns-unscaled.dashed-lines-iso-03", "ACAD_ISO03W100"),
-    ("fill-patterns-unscaled.tessellated-triangles", "Escher"),
-    ("fill-patterns-unscaled.hexagons", "Hex"),
-    ("fill-patterns-unscaled.honeycomb", "Honey"),
-    ("fill-patterns-unscaled.houndstooth", "Hound"),
-    ("fill-patterns-unscaled.parquet", "Ar-parq1"),
-    ("fill-patterns-unscaled.concrete", "Ar-Conc"),
-    ("fill-patterns-unscaled.sand-and-concrete", "Sacncr"),
-    ("fill-patterns-unscaled.insulation", "Insul"),
-    ("fill-patterns-unscaled.roof-tiles", "Ar-Rroof"),
-    ("fill-patterns-unscaled.mudstone", "Mudst"),
-];
-
 #[test]
 fn no_public_label_shows_a_pattern_code_and_each_code_finds_its_master_in_search_and_import() {
+    assert_eq!(CODES.len(), 23);
     let mut s = drawing("metric");
     let mut names = Vec::new();
     for stencil in ["line-patterns", "fill-patterns-scaled", "fill-patterns-unscaled"] {
         names.extend(super::listing(&mut s, stencil).into_iter().map(|(_, name)| name));
     }
-    for (id, code) in CODES {
+    for (id, code) in CODES.iter().copied() {
         assert!(
             !names.iter().any(|n| n.split(|c: char| !c.is_alphanumeric() && c != '-' && c != '_').any(|word| word == code)),
             "{code} is shown: {names:?}"
@@ -165,8 +157,8 @@ fn the_pattern_masters_are_patterns_with_their_flags_and_pattern_help_is_none() 
     let answer = run(&mut s, "stencil.list", json!({}));
     let _ = answer;
     let mut wrong = Vec::new();
-    for (stencil, word, flags) in [("line-patterns", "line", 1_u32), ("fill-patterns-scaled", "fill", 16_388), ("fill-patterns-unscaled", "fill", 4)]
-    {
+    for row in rows("flags", 3) {
+        let (stencil, word, flags) = (row.get("stencil"), row.get("word"), u32::try_from(row.i64("flags")).unwrap());
         for spec in crate::stencil::builtin_stencil(stencil).unwrap().masters() {
             let help = spec.id.ends_with("pattern-help");
             match (spec.pattern(), help) {
@@ -183,10 +175,8 @@ fn the_pattern_masters_are_patterns_with_their_flags_and_pattern_help_is_none() 
 fn a_fill_pattern_master_fills_a_shape_and_a_line_pattern_master_strokes_one_each_in_one_undo_step() {
     let mut s = drawing("metric");
     let id = drop_at(&mut s, "rectangle", AT);
-    for (key, master, cell_name) in [
-        ("fill_pattern_master", "fill-patterns-unscaled.diagonal-cross-hatch", "FillPattern"),
-        ("line_pattern_master", "line-patterns.center", "LinePattern"),
-    ] {
+    for row in rows("fill", 2) {
+        let (key, master, cell_name) = (row.get("key"), row.get("master"), row.get("cell"));
         let steps = s.history().map_or(0, |h| h.undo_len());
         run(&mut s, "shape.format", json!({"ids": [id], "page": 1, key: master}));
         assert_eq!(s.history().map_or(0, |h| h.undo_len()), steps + 1, "{key}: one undo step");

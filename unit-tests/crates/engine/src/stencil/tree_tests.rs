@@ -1,6 +1,5 @@
 //! The More Shapes tree: which folder each built-in stencil stands in, as `stencil.list` says it (`category` as before, and `category_path`, the folders from the category down
 //! to the stencil's own, by stable ids), and which stencils the menu may name at all.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -116,9 +115,9 @@ fn a_master_with_variants_or_an_observed_size_adds_the_keys_that_say_so() {
 fn only_shipped_stencils_with_a_master_to_see_are_named_and_every_folder_holds_one() {
     let answer = Session::new().execute("stencil.list", &json!({})).unwrap();
     let ids: BTreeSet<&str> = builtin_entries(&answer).iter().map(|s| s["id"].as_str().unwrap()).collect();
-    // A registered stencil with no masters is in no list and so makes no folder (UML Activity, State Machine and Component are filled, Cloud
-    // General).
-    for empty in super::registered().iter().filter(|s| s.masters().is_empty()) {
+    // A registered stencil with no masters is in no list and so makes no folder (UML Activity, State Machine and Component are filled by their
+    // family, Cloud General by the cloud family).
+    for empty in super::fixtures::registered().iter().filter(|s| s.masters().is_empty()) {
         assert!(!ids.contains(empty.id), "{}", empty.id);
     }
     for stencil in stencils() {
@@ -134,7 +133,7 @@ fn only_shipped_stencils_with_a_master_to_see_are_named_and_every_folder_holds_o
     // Graphs the Business visual stencils; Software and Database's folders Software and Web Diagram hold the system and website
     // stencils, Database and Software the UML, database and notation stencils; Schedule holds the Schedule
     // stencils, Maps and Floor Plans > Building Plan the Building Plan stencils; Engineering's Mechanical and Process
-    // Engineering hold the stencils, and Electrical Engineering the electrical ones; Icons holds the seven icon stencils
+    // Engineering hold the engineering stencils, and Electrical Engineering the electrical ones; Icons holds the seven icon stencils,
     // Software and Database > Wireframe the Wireframe stencils; Building Plan also holds the site stencils and Maps and Floor
     // Plans > Map the map stencils; Wireframe also the Wireframe folder's icon and cursor stencils; Infographics holds the
     // four Infographics stencils; Business > Organization Chart the org chart ones.
@@ -243,7 +242,7 @@ fn no_new_folder_is_listed_while_no_stencil_stands_in_it() {
     // Engineering > Electrical Engineering holds the electrical stencils.
     let shared = [
         // Infographics holds the four stencils.
-        // Schedule holds the four stencils, Maps and Floor Plans the Building Plan of and the Map, and Software and
+        // Schedule holds the four stencils, Maps and Floor Plans the Building Plan and the Map, and Software and
         // Database > Wireframe the Wireframe stencils.
         // Business > Organization Chart holds the org chart stencils.
     ];

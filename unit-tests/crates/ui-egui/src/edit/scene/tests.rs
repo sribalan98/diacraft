@@ -1,3 +1,7 @@
+use serde_json::json;
+
+use super::*;
+
 /// A drawing with the legacy Basic shapes named (`legacy.<name>`, `synthetic::legacy`): the known boxes, outlines and points these tests of the scene are about.
 fn session_with(masters: &[(&str, f64, f64)]) -> (diacraft_engine::Session, Vec<u32>) {
     let _legacy = diacraft_engine::stencil::synthetic::legacy::install();
@@ -225,6 +229,8 @@ fn what_the_page_paints_of_a_shape_is_what_its_sections_and_its_line_and_fill_sa
 fn a_shape_that_holds_no_line_or_fill_pattern_reads_the_root_styles_as_the_page_does() {
     use diacraft_doc::RowKey;
     use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
+    let doc_with =
+        |line: &str, fill: &str| {
             let mut shape = ShapeBuilder::new(1)
                 .cell("PinX", "1")
                 .cell("PinY", "1")
@@ -286,6 +292,7 @@ fn an_ellipse_is_a_closed_path() {
 
 /// What reading a crowded page costs, once per edit and not per frame: 500 rectangles and 300 connectors. Counted, not timed (a hit test held
 /// to 5 milliseconds failed under load): the lookups the model built for the read (`diacraft_doc::work`) and the shapes a hit test asks
+/// about.
 #[test]
 fn reading_a_page_of_five_hundred_shapes_and_three_hundred_connectors_is_quick() {
     use diacraft_engine::draw::{End, attach_connector, drop_shape, settle};
@@ -324,6 +331,11 @@ fn reading_a_page_of_five_hundred_shapes_and_three_hundred_connectors_is_quick()
     // The read builds the model's lookups a few times for the page, not once for each of the 800 shapes.
     assert!(lookups <= 64, "{lookups} lookups built to read 800 shapes");
     // A hit test asks about each shape once at the most (the front-most that is hit ends it): 800 asks for 100 tests is 80,000 at the most.
+    crate::test_support::edit::reset_hit_asks();
+    for _ in 0..100 {
+        assert!(scene.hit((10.5, 5.0), 0.05).is_some());
+    }
+    let asked = crate::test_support::edit::hit_asks();
     assert!((100..=100 * 800).contains(&asked), "{asked} shapes asked about by 100 hit tests of 800 shapes");
     let marks = scene.items.iter().filter(|i| i.kind != Kind::Connector).take(300).map(|i| scene.points(doc, i.id).len()).sum::<usize>();
     eprintln!("read 800 shapes with {lookups} lookups; 100 hit tests asked about {asked} shapes; the points of 300 shapes ({marks})");

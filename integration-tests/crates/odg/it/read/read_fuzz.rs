@@ -7,7 +7,7 @@
 use diacraft_odg::{Limits, read_partial};
 use proptest::prelude::*;
 
-use crate::drawing::Drawing;
+use crate::support::drawing::Drawing;
 
 /// The error classes a read may give.
 pub const CLASSES: &[&str] = &[
@@ -549,12 +549,12 @@ fn package_data() -> impl Strategy<Value = Option<Vec<u8>>> {
             if with_meta {
                 d.meta = Some(format!(
                     "<?xml version=\"1.0\"?>\n<office:document-meta {} xmlns:x=\"urn:x\" office:version=\"1.3\"><office:meta>{}</office:meta></office:document-meta>",
-                    crate::drawing::NS,
+                    crate::support::drawing::NS,
                     fields.concat()
                 ));
             }
             if with_settings {
-                d.settings = Some(crate::drawing::settings(&settings));
+                d.settings = Some(crate::support::drawing::settings(&settings));
             }
             d.fonts = faces.iter().map(|(n, p, src)| {
                 let src = if *src { r#"<svg:font-face-src><svg:font-face-uri xlink:href="Fonts/a.ttf"/></svg:font-face-src>"# } else { "" };
@@ -570,10 +570,10 @@ fn package_data() -> impl Strategy<Value = Option<Vec<u8>>> {
             }
             let manifest = format!(
                 "<?xml version=\"1.0\"?>\n<manifest:manifest xmlns:manifest=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\" xmlns:x=\"urn:x\" manifest:version=\"1.3\"><manifest:file-entry manifest:full-path=\"/\" manifest:media-type=\"{}\"/>{rows}</manifest:manifest>",
-                crate::build::DRAWING
+                crate::support::build::DRAWING
             );
             files.push(("META-INF/manifest.xml".to_owned(), manifest.into_bytes()));
-            Some(crate::build::write(Some(crate::build::DRAWING), &files))
+            Some(crate::support::build::write(Some(crate::support::build::DRAWING), &files))
         })
 }
 
@@ -615,7 +615,7 @@ proptest! {
         if let Some(first) = files.first_mut() {
             first.1 = content;
         }
-        check(&crate::build::package(crate::build::DRAWING, files), &Limits::default());
+        check(&crate::support::build::package(crate::support::build::DRAWING, files), &Limits::default());
     }
 
     #[test]

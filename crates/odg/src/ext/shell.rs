@@ -1,4 +1,4 @@
-//! The shells: what of an object an `.odg` carries of the VSDX file's data, and how it is put back (the native format's design, 5.1 and 5.3).
+//! The shells: what of an object an `.odg` carries of the VSDX file's data, and how it is put back.
 //!
 //! **A shell is a copy of an object with nothing in it but what an `.odg` cannot say**: the attributes and elements the VSDX reader kept (`raw`, `passthrough`), the text of `Data1` to `Data3`, a deleted
 //! flag, the kind of the shape when the markup gives another, the `vsdx` and `native` sides of the object's extension slots (the `odf` side is the `.odg`'s own and is written as the file says it), and the
@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use diacraft_doc::{Ext, ForeignData, Kept, Shape, ShapeList, ShapeType, Sheet, Text, places_as_new};
+use diacraft_doc::{Ext, ExtSide, ForeignData, Kept, Shape, ShapeList, ShapeType, Sheet, Text, places_as_new};
 
 /// The shell that carries markup of a shape's element: a shape that holds nothing but it, in the `.odg` side of its slot (`Tier2::markup`).
 pub(crate) fn markup_shell(markup: &Kept) -> Shape {
@@ -26,28 +26,17 @@ pub(crate) fn markup_of(shell: &Shape) -> Option<Kept> {
 
 /// What of a slot rides: its `vsdx` and `native` sides, and nothing of its `odf` side (the `.odg`'s own).
 pub(crate) fn carried<T: Default + Clone + PartialEq>(slot: &Ext<T>) -> Ext<T> {
-    let mut out: Ext<T> = Ext::default();
-    if let Some(data) = slot.get() {
-        let side = out.make_mut();
-        side.vsdx = data.vsdx.clone();
-        side.native = data.native.clone();
-        out.tidy();
-    }
-    out
+    slot.carried_except(ExtSide::Odf)
 }
 
 /// Whether a slot holds something that rides.
 pub(crate) fn rides<T: Default + Clone + PartialEq>(slot: &Ext<T>) -> bool {
-    slot.get().is_some_and(|data| !data.vsdx.0.is_empty() || data.native != Kept::default())
+    slot.rides_except(ExtSide::Odf)
 }
 
 /// Puts what rides in `shell` into `slot`: the `vsdx` and `native` sides, replaced; the `odf` side, which the file gave, as it is.
 pub(crate) fn put<T: Default + Clone + PartialEq>(slot: &mut Ext<T>, shell: &Ext<T>) {
-    let Some(data) = shell.get() else { return };
-    let side = slot.make_mut();
-    side.vsdx = data.vsdx.clone();
-    side.native = data.native.clone();
-    slot.tidy();
+    slot.put_except(ExtSide::Odf, shell);
 }
 
 /// The shell of a sheet's own data (its attributes, its elements and its slot), or `None` when it holds none.
@@ -318,7 +307,7 @@ pub(crate) fn document_shell(doc: &diacraft_doc::Document) -> Option<diacraft_do
     Some(shell)
 }
 
-/// **The face table the item carries, in its order and with every face it holds** (found the VSDX written after an `.odg` trip dropping a face in 10 files): `file` is the
+/// **The face table the item carries, in its order and with every face it holds** (a check found the VSDX written after an `.odg` trip dropping a face in 10 files): `file` is the
 /// table the reader made of the `.odg` (a face for each font declaration, by its name), `carried` the faces the item holds (a VSDX file's table, each with its attributes, its number among them). Each
 /// carried face, in the carried order, takes the first face of the file of its name that no earlier one took, with the carried attributes and slot over it; **two carried faces of one name are two faces**
 /// (one name was the one key, so the second took the first's place, and a face and its number were lost); a carried face the file has no declaration for (no run names it) is the table's own, in its

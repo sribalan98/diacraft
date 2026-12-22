@@ -6,8 +6,8 @@ use diacraft_doc::{Document, Owner};
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::edit::{drop_shape, num};
-use crate::stencil_open::{master_named, masters_named, refusal, with_stencil};
+use crate::draw::shapes::edit::{drop_shape, num};
+use crate::stencil::store::stencil_open::{master_named, masters_named, refusal, with_stencil};
 use crate::{Snapshot, blank_session, check_session, run, session_with_history, snapshot};
 
 /// What a copy must leave alone: everything but the journal, which records the call.

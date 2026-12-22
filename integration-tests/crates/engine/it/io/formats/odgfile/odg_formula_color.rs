@@ -1,20 +1,19 @@
 //! The private `RGB(r,g,b)` formulas of `FillForegnd` and `LineColor`, carried in an `.odg` beside the colour the
 //! style's attribute says, survive a save with no edit and never outlive a colour that is written anew.
 //!
-//! The reader keeps the carried cells and their fingerprints, and the writer carries a shape's cells into the file it saves. What lost them was the copy
-//! the engine hands the writer: the flattening made every colour cell whose `RGB(r,g,b)` formula works out to the value it shows a constant, so a save with
-//! no edit saw the shape as changed and wrote the constant over the formula. The flattening now asks the file's per-cell fingerprint first
-//! (`PageShapes::native_cell_is`): when the file's own attribute already says that value, the formula is the file's and is left, with its fingerprint; a
-//! colour the file does not say is the person's, and the writer takes a constant so that the attribute is written.
+//! The reader keeps the carried cells and their fingerprints, and the writer carries a shape's cells into the file it saves. The copy
+//! the engine hands the writer asks the file's per-cell fingerprint first (`PageShapes::native_cell_is`): when the file's own attribute already says
+//! that value, the formula is the file's and is left, with its fingerprint; a colour the file does not say is the person's, and the writer takes a
+//! constant so that the attribute is written.
 
 use diacraft_container::Limits;
 use diacraft_container::zip::{Archive, ArchiveWriter, Method};
 use diacraft_doc::{Document, Shape};
 use serde_json::{Value, json};
 
-use crate::edit::drop_shape;
-use crate::native_common::{Dir, opened, pinned};
+use crate::draw::shapes::edit::drop_shape;
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
 
 const FILL_FORMULA: &str = "RGB(17,34,51)";
 const FILL_VALUE: &str = "#112233";
@@ -116,7 +115,7 @@ fn a_colour_cells_private_formulas_survive_two_saves_with_no_edit() {
         assert!(xml.contains("fp-c-FillForegnd=\""), "cycle {cycle}: the fill keeps its fingerprint: {said} {xml}");
         assert!(xml.contains("fp-c-LineColor=\""), "cycle {cycle}: the line keeps its fingerprint: {said} {xml}");
         // And the check after the save names nothing: the formulas are in the file.
-        crate::save_check_odg_splice::names_nothing(&said).unwrap_or_else(|why| panic!("cycle {cycle}: {why}"));
+        crate::io::check::save_check_odg_splice::names_nothing(&said).unwrap_or_else(|why| panic!("cycle {cycle}: {why}"));
     }
 }
 

@@ -15,10 +15,10 @@ use egui::Key;
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window_with, key, key_without_waiting};
-use crate::fixture;
-use crate::saving::{ctrl, ctrl_shift};
-use crate::stencil_files::{open_from_the_flyout, opened_ids, tile_names, write_stencil};
+use crate::edit::text::editing::{drag_tile_to, edit_window_with, key, key_without_waiting};
+use crate::files::fixture;
+use crate::files::saving::{ctrl, ctrl_shift};
+use crate::stencils::stencil_files::{open_from_the_flyout, opened_ids, tile_names, write_stencil};
 use crate::support::{Rest, TempDir, Window, run_command};
 
 /// What the Save dialog was asked, each time it was.
@@ -251,7 +251,7 @@ fn save_as_for_a_stencil_offers_diacraft_stencil_and_the_vsdx_stencil_types() {
     assert_eq!(offered(&asked), ["diacraft-stencil", "vssx", "vssm"], "now its own type is DiaCraft's");
 }
 
-/// A `.diacraft` drawing is offered `.diacraft` first, then the `.odg` and the VSDX types the engine writes from the model (wired the `.odg` model writer, and the dialog
+/// A `.diacraft` drawing is offered `.diacraft` first, then the `.odg` and the VSDX types the engine writes from the model (the `.odg` model writer is wired, and the dialog
 /// offers what the engine allows with no change of its own).
 #[test]
 fn save_as_for_a_diacraft_drawing_lists_diacraft_first() {
@@ -459,9 +459,9 @@ fn window_settings_come_from_the_held_windows_part() {
     }
 }
 
-/// A `.diacraft` drawing that came from no VSDX file, and whose settings nothing set, holds no windows part, so it is opened as a new drawing shows (plan Ruling
-///): the grid, the rulers and the guides on, the connection points off. **A new drawing saved as `.diacraft` comes back as it was** (it was the concern 1: the
-/// grid and the rulers came back off).
+/// A `.diacraft` drawing that came from no VSDX file, and whose settings nothing set, holds no windows part, so it is opened as a new drawing shows: the grid, the rulers
+/// and the guides on, the connection points off. **A new drawing saved as `.diacraft` comes back as it was** (the grid and the rulers would otherwise
+/// come back off).
 #[test]
 fn a_diacraft_drawing_with_no_windows_part_opens_as_a_new_drawing_shows() {
     let dir = TempDir::new("native-noview");
@@ -522,7 +522,7 @@ fn open_stencil_takes_a_diacraft_stencil() {
     let mut session = Session::new();
     session.execute("file.open", &json!({"path": vssx.to_str().unwrap()})).unwrap();
     session.execute("file.save_as", &json!({"path": target.to_str().unwrap()})).unwrap();
-    let mut w = crate::stencil_files::window(target);
+    let mut w = crate::stencils::stencil_files::window(target);
     open_from_the_flyout(&mut w);
     assert_eq!(opened_ids(&w), ["file-1"]);
     assert_eq!(

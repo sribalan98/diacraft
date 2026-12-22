@@ -1,15 +1,11 @@
-//! The package data of DiaCraft's own skeleton, which an `.odg` does not carry.
+//! The package data of DiaCraft's own skeleton, which an `.odg` does not carry: [`without_skeleton`] hands the writer a copy of a drawing made
+//! from a built-in template without it (`docs/commands/file.md`).
 //!
-//! **A new drawing started from a built-in template holds data of a VSDX package** (`template::build` writes the template as the bytes of a `.vstx` and reads them back, so that one path
-//! starts a drawing from a built-in template and from a template file: the model holds the package's own rows, the properties' elements, the solutions part, the attributes of the
-//! document's root elements and of its settings, and the relationship, part name and attributes of its page, tagged VSDX). None of it is a person's: it is what DiaCraft's skeleton gives
-//! every document it writes. The `.odg` model writer, which refuses in words the package data of a VSDX file it cannot say (an `.odg` carries it in DiaCraft's own folder,
-//! which is not built), would refuse every drawing started from a template.
-//!
-//! So a drawing whose VSDX package data **is exactly what a built-in template holds** (its rows, its parts, the elements it has no slot for: the window settings and the Snap & Glue
-//! words are the drawing's own and are compared with nothing) is given to the writer without it ([`without_skeleton`]), and so is a page's VSDX data that is the template's page's.
-//! Anything else of VSDX stays, and the writer refuses it in its words: a drawing that came from a person's VSDX file is not an `.odg` until saving across formats is written
-//! The model of the session is never changed: the writer is handed a copy.
+//! A built-in template is built as the bytes of a `.vstx` and read back (`crate::template`), so a new drawing holds the VSDX package data of
+//! DiaCraft's skeleton: the package's rows and parts, the document's elements and its pages' part data. None of it is a person's, and the `.odg`
+//! writer would carry it in DiaCraft's document file as it carries a VSDX file's. Only data that is exactly a built-in template's is left out.
+//! The window settings and the Snap & Glue words are the drawing's own and are not compared: the words stay, and so do window settings a person
+//! turned. Any other VSDX data stays, and the writer carries it or refuses it in words. The session's model is never changed.
 
 use std::sync::{Arc, OnceLock};
 
@@ -96,9 +92,10 @@ fn skeletons() -> &'static [Skeleton] {
     })
 }
 
-/// `doc` without the package data of a VSDX skeleton, when it holds exactly a built-in template's and nothing of a person's: `None` for a model that holds no such data and for one
-/// that holds anything else (which the writer refuses in words). The window settings the drawing holds stay when they are not the template's own (a person turned one: the writer
-/// writes them, or refuses them, as it does for any drawing).
+/// `doc` without the package data of a VSDX skeleton, when it holds exactly a built-in template's and nothing of a person's: `None` for a model
+/// that holds no such data and for one that holds anything else (which the writer carries, or refuses in words what it cannot carry). The window
+/// settings the drawing holds stay when they are not the template's own (a person turned one: the writer writes them, or refuses them, as it does
+/// for any drawing).
 pub(crate) fn without_skeleton(doc: &Document) -> Option<Document> {
     let own = Skeleton::of(doc);
     let holds_package = !(own.rels.is_empty()
@@ -110,7 +107,7 @@ pub(crate) fn without_skeleton(doc: &Document) -> Option<Document> {
     if !holds_package {
         return None;
     }
-    // Templates whose packages are alike (two business templates listed once their stencils ship) may differ in their window settings: the drawing is
+    // Templates whose packages are alike (two business templates) may differ in their window settings: the drawing is
     // held to the one whose settings it holds, where one does.
     let mut alike = skeletons().iter().filter(|skeleton| skeleton.is_all_that(&own));
     let first = alike.clone().next()?;
@@ -145,7 +142,5 @@ pub(crate) fn without_skeleton(doc: &Document) -> Option<Document> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/odgfile/skeleton/tests.rs"]
+mod tests;

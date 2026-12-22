@@ -1,26 +1,14 @@
-//! The stencil files of the web app (of the stencils-on-demand design): what `cargo xtask site --web` puts in the app's folder `stencils/`, and what it holds
-//! that folder and the module to.
+//! The stencil files of the web app: what `cargo xtask site --web` puts in the app's folder `stencils/`, and what it holds that folder and the module
+//! to.
 //!
-//! **Where the files come from.** A stencil outside the basic set is one pre-built `.diacraft-stencil` file, which the page fetches from `stencils/` beside it the first time the stencil is
-//! opened (`apps/diacraft-web/src/stencils.rs`). The generator writes the files (`cargo xtask stencils`, `apps/diacraft-stencil-gen`): `site --web` runs it into a folder of the target, or takes
-//! a folder it wrote with `--stencils DIR`, and copies into `stencils/` each file the committed stencil index names (`crates/engine/stencil-index`, which the module carries: the page asks for
-//! the names, sizes and digests the module knows).
-//!
-//! **What the check holds** ([`check`]): every file the index names is in `stencils/`, of the size and the SHA-256 the index gives; no other file is there; and each is within the budget of a
-//! file of the app ([`super::app::FILE_BUDGET`]). That `_headers` keeps them for a year is held by `cache.rs` (the names carry the first 16 digits of the SHA-256 of the file) and `headers.rs`
-//! (the rule for `/stencils/*`).
-//!
-//! **The builders' code** ([`check_builders`], point 5). A shipped program leaves out the tables of the stencils outside the basic set and the code that builds masters from them:
-//! they compile only with the engine's feature `stencil-tables`, and a crate that turned it on for the web build (cargo unites the features of a crate across a build) would put them back
-//! without a word. The generator writes the list of those modules beside its files (`builders.txt`); the check reads the function names of the module as cargo built it, before
-//! `wasm-bindgen` and `wasm-opt` (the web profile keeps the `name` section there, and `wasm-opt -Oz` takes it out of the module that is shipped), and refuses a module that holds a
-//! function of one of them. A function's name is the mangled symbol (`_RNvNtNtCs..._15diacraft_engine7stencil13family_garden6finish`), or, from a tool that demangles,
-//! `diacraft_engine::stencil::family_garden::finish`: both are matched.
+//! A stencil outside the basic set is one pre-built `.diacraft-stencil` file, which the page fetches the first time the stencil is opened.
+//! docs/web-app.md, "Stencil files", says where the files come from and what the check holds. That `_headers` keeps them for a year is held by
+//! `cache.rs` (the names carry the hash of the file) and `headers.rs` (the rule for `/stencils/*`).
 
 use std::fs;
 use std::path::Path;
 
-use xtask::stencils::IndexFile;
+use xtask::generators::stencils::IndexFile;
 
 use super::{app, parts};
 
@@ -79,7 +67,7 @@ pub(super) fn copy(from: &Path, app: &Path, wanted: &[IndexFile]) -> Result<(), 
     }
     fs::create_dir_all(&into).map_err(|e| format!("{}: {e}", into.display()))?;
     for file in wanted {
-        if !xtask::stencils::is_file_name(&file.name) {
+        if !xtask::generators::stencils::is_file_name(&file.name) {
             return Err(format!("the stencil index names `{}`, which is no stencil file's name", file.name));
         }
         let source = from.join(&file.name);
@@ -120,7 +108,7 @@ pub(super) fn check(app: &Path, files: &[(String, u64)], wanted: &[IndexFile]) -
         };
         if *bytes > app::FILE_BUDGET {
             return Err(format!(
-                "{DIR}/{}: {} is over the budget of a file of the app, {}, which leaves room under the {} limit of Pages: see docs/website.md, \"The web app\", for what to do",
+                "{DIR}/{}: {} is over the budget of a file of the app, {}, which leaves room under the {} limit of Pages: see docs/web-app.md, \"Size and budget\", for what to do",
                 file.name,
                 app::size(*bytes),
                 app::size(app::FILE_BUDGET),
@@ -147,8 +135,8 @@ pub(super) fn check(app: &Path, files: &[(String, u64)], wanted: &[IndexFile]) -
     Ok(summary)
 }
 
-/// The modules of the list at `path` (`builders.txt`): each line that is not empty and not a comment (`#`) is `diacraft_engine::stencil::<module>`, the module's name of lower-case letters,
-/// digits and `_`. A list with none, a line of another form, too long a file or too many lines are errors: a list that names nothing would let any module pass.
+/// The modules of the list at `path` (`builders.txt`): each line that is not empty and not a comment (`#`) is `diacraft_engine::stencil::<module>`, the module's path below `stencil`, its names
+/// of lower-case letters, digits and `_` joined with `::`. A list with none, a line of another form, too long a file or too many lines are errors: a list that names nothing would let any module pass.
 pub(super) fn read_builders(path: &Path) -> Result<Vec<String>, String> {
     let bytes = parts::read_bounded(path, MAX_BUILDERS_TEXT).map_err(|e| {
         format!(
@@ -162,11 +150,7 @@ pub(super) fn read_builders(path: &Path) -> Result<Vec<String>, String> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let module = line.strip_prefix("diacraft_engine::stencil::").filter(|module| {
-            !module.is_empty()
-                && module.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-                && !module.starts_with(|c: char| c.is_ascii_digit())
-        });
+        let module = line.strip_prefix("diacraft_engine::stencil::").filter(|module| module.split("::").all(is_module_name));
         let Some(module) = module else {
             return Err(format!("{}: line {}: `{line}` is not a module of diacraft_engine::stencil", path.display(), n + 1));
         };
@@ -179,6 +163,13 @@ pub(super) fn read_builders(path: &Path) -> Result<Vec<String>, String> {
         return Err(format!("{}: names no module", path.display()));
     }
     Ok(modules)
+}
+
+/// Whether `name` is a module's name: lower-case letters, digits and `_`, not empty and not starting with a digit.
+fn is_module_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+        && !name.starts_with(|c: char| c.is_ascii_digit())
 }
 
 /// The function names of the `name` section of a WebAssembly module (its subsection 1). A module with no `name` section is an error: the check would see nothing. Every size is checked
@@ -241,10 +232,16 @@ fn names_in(bytes: &[u8], from: usize, end: usize) -> Result<Vec<String>, String
     Err("its name section has no function names".into())
 }
 
-/// Whether the function `name` is of the module `module` of `diacraft_engine::stencil` (or of a module inside it): its mangled path holds `15diacraft_engine7stencil` and the module's name with
-/// its length (`13family_garden`), as both of Rust's manglings write a path, or its demangled path holds `diacraft_engine::stencil::<module>::` (the crate may carry a `[hash]`).
+/// Whether the function `name` is of the module at the path `module` below `diacraft_engine::stencil` (or of a module inside it): its mangled path holds `15diacraft_engine7stencil` and each
+/// name of the path with its length (`13family_garden`), as both of Rust's manglings write a path, or its demangled path holds `diacraft_engine::stencil::<module>::` (the crate may carry a
+/// `[hash]`). Such names are `_RNvNtNtCs..._15diacraft_engine7stencil13family_garden6finish` and `diacraft_engine::stencil::family_garden::finish`.
 pub(super) fn is_of(name: &str, module: &str) -> bool {
-    if name.contains(&format!("15diacraft_engine7stencil{}{module}", module.len())) {
+    let mut mangled = String::from("15diacraft_engine7stencil");
+    for part in module.split("::") {
+        mangled.push_str(&part.len().to_string());
+        mangled.push_str(part);
+    }
+    if name.contains(&mangled) {
         return true;
     }
     let path = format!("::stencil::{module}::");
@@ -259,8 +256,13 @@ pub(super) fn is_of(name: &str, module: &str) -> bool {
     })
 }
 
-/// Refuses a module whose `name` section holds a function of one of the `builders` (the modules of `diacraft_engine::stencil` a shipped program leaves out), naming a few. → how many function
+/// Refuses a module whose `name` section holds a function of one of the `builders` (the paths below `diacraft_engine::stencil` of the modules a shipped program leaves out), naming a few. → how many function
 /// names were read.
+///
+/// A shipped program leaves out the tables of the stencils outside the basic set and the code that builds masters from them: they compile only with
+/// the engine's feature `stencil-tables`. Cargo unites the features of a crate across a build, so one crate that turned it on for the web build would
+/// put them back without a word. The names are read from the module as cargo built it, before `wasm-bindgen` and `wasm-opt`: the web profile keeps
+/// the `name` section there, and `wasm-opt -Oz` takes it out of the module that is shipped.
 pub(super) fn check_builders(module: &[u8], builders: &[String]) -> Result<usize, String> {
     if builders.is_empty() {
         return Err("the list of the builders' modules is empty: it would let any module pass".into());
@@ -296,3 +298,7 @@ pub(super) fn check_module(path: &Path, builders: &Path) -> Result<(usize, usize
     let read = check_builders(&bytes, &modules).map_err(|e| format!("{}: {e}", path.display()))?;
     Ok((modules.len(), read))
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/xtask/src/site/stencil_dir/tests.rs"]
+pub(crate) mod tests;

@@ -2,6 +2,10 @@
 //! handles and locks it records (`facts.rs`). The regions of overlapping circles and squares are worked out here from the circles; each region is a member of the group that takes text. A
 //! caption shows our own short word in the place of the reference's sentence. Nothing is traced from another application's drawing.
 
+mod edge;
+
+use edge::Edge;
+
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 
 use diacraft_doc::Cell;
@@ -16,6 +20,7 @@ const BOTTOM_CAPTION: (f64, f64) = (23.144, 38.456);
 
 const LEFT: Disc = Disc { x: 0.3, y: 0.5, rx: 0.3, ry: 0.5 };
 const RIGHT: Disc = Disc { x: 0.7, y: 0.5, rx: 0.3, ry: 0.5 };
+
 /// A circle (an ellipse of the box) in shares of the box: its middle and half axes.
 #[derive(Clone, Copy)]
 struct Disc {
@@ -56,26 +61,6 @@ impl Disc {
     }
 }
 
-struct Edge {
-    disc: Disc,
-    from: f64,
-    sweep: f64,
-}
-
-impl Edge {
-    fn start(&self) -> (f64, f64) {
-        self.disc.at(self.from)
-    }
-
-    fn end(&self) -> (f64, f64) {
-        self.disc.at(self.from + self.sweep)
-    }
-
-    fn middle(&self) -> (f64, f64) {
-        self.disc.at(self.from + self.sweep / 2.0)
-    }
-
-    fn reversed(&self) -> Edge {
 /// Draws the Venn master `id` (the ids of `facts.rs`).
 pub(in crate::stencil) fn draw(id: &str, p: &mut Pen) {
     p.line_points(0.75);
@@ -86,7 +71,7 @@ pub(in crate::stencil) fn draw(id: &str, p: &mut Pen) {
             single(p, Path::shares(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]));
             p.text_points(12.0);
             for cell in ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin"] {
-                p.length(cell, super::super::super::number_text(10.0 / 72.0));
+                p.length(cell, crate::stencil::number_text(10.0 / 72.0));
             }
         }
         "venn.2-sets-venn-diagram" => two_sets(p, [false; 3], false),
@@ -104,7 +89,7 @@ pub(in crate::stencil) fn draw(id: &str, p: &mut Pen) {
 }
 
 fn n9(v: f64) -> String {
-    super::super::super::number_text(v)
+    crate::stencil::number_text(v)
 }
 
 fn round6(v: f64) -> f64 {
@@ -190,7 +175,6 @@ fn area(name: &'static str, path: Option<Path>, marked: bool) -> Member {
     }
     member.cell("FillForegndTrans", Cell::constant(diacraft_doc::Value::from_text("0.3")))
 }
-
 
 /// Two overlapping circles side by side, cut into the regions left only, both and right only; `marked` says which carry the marking fill.
 fn two_sets(p: &mut Pen, marked: [bool; 3], captions: bool) {

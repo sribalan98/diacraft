@@ -20,18 +20,25 @@ Select by Type selects many shapes at once by what they are, so that you can mov
 
 ## Select a guide {#guides}
 
-Tick **Guides** to select every guide of the page, guide points and lines together. This is how you take hold of a [guide point](topic:show-and-hide#guide-points), which a click does not select. Press [Delete](key:Delete) to remove all the selected guides in one step; one Undo brings them all back. A shape that is held to a guide stays where it is when the guide is removed, no longer held, and one Undo brings the guides and the hold back. Drag one of the selected guides and they all move by the same distance, in one step; a line moves across its own direction only. Tick **Shapes** as well to select the shapes with the guides: Delete then removes both in one step, and the commands for shapes act on the shapes alone. [Size & Position](ctl:SizeAndPositionWindow) says how many shapes and guides are selected.
+Tick **Guides** to select every guide of the page, guide points and lines together. This is how you take hold of a [guide point](topic:show-and-hide#guide-points), which a click does not select.
+
+- Press [Delete](key:Delete) to remove all the selected guides in one step; one Undo brings them all back.
+- A shape that is held to a guide stays where it is when the guide is removed, no longer held. One Undo brings the guides and the hold back.
+- Drag one of the selected guides and they all move by the same distance, in one step. A line moves across its own direction only.
+- Tick **Shapes** as well to select the shapes with the guides. Delete then removes both in one step, and the commands for shapes act on the shapes alone.
+
+[Size & Position](ctl:SizeAndPositionWindow) says how many shapes and guides are selected.
 
 ## How the lists combine {#combine}
 
-A shape is selected when it matches each list in which you ticked something: one of the ticked types, and one of the ticked roles, and one of the ticked layers. A list with nothing ticked asks nothing. So Groups with a layer named Notes selects the groups on Notes, and Containers alone selects every container.
+A shape is selected when it matches each list in which you ticked something. It must have one of the ticked types, one of the ticked roles and one of the ticked layers. A list with nothing ticked asks nothing. So Groups with a layer named Notes selects the groups on Notes, and Containers alone selects every container.
 
 The dialog looks only at the shapes at the top of the page, not inside groups: a shape in a group is never selected on its own.
 
 ## What is passed over {#passed-over}
 
 - A shape on a locked layer, or only on hidden layers, is never selected.
-- A shape locked against selection is passed over while the drawing protects its shapes. See [Protect shapes from changes](topic:protect-shapes).
+- A shape locked against selection is passed over while the drawing protects its shapes. See [Lock and protect shapes](topic:locked-shapes#dialog).
 - On a page with more shapes than one selection reads, the status bar says how many were left out; the commands of the ribbon still reach them.
 
 ## Other ways to select {#other-ways}

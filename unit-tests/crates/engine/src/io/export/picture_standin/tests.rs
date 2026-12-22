@@ -1,3 +1,7 @@
+use super::*;
+
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 fn png(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
     let mut reader = png::Decoder::new(Cursor::new(bytes)).read_info().unwrap();
@@ -32,6 +36,7 @@ fn an_svg_is_drawn_at_the_size_given_on_a_transparent_ground() {
 #[test]
 fn a_call_draws_within_its_bounds_and_counts_what_it_draws() {
     // A WebP that does not read costs the frame it will be a placeholder in.
+    let broken = Wanted { media: png_media(b"RIFF\0\0\0\0WEBPnone".to_vec()), kind: Original::Webp, size: (20, 10), first: String::new(), more: 0 };
     let mut small = Budget::new(Bounds { pixels: 199, ..SAVE });
     assert!(!small.admit(&broken));
     let w = |n: usize, size: (u32, u32)| {
@@ -44,9 +49,32 @@ fn a_call_draws_within_its_bounds_and_counts_what_it_draws() {
     assert!(!late.admit(&w(0, (1, 1))), "past the time of the call");
     assert!(budget.admit(&w(0, (10, 5))) && budget.admit(&w(0, (10, 4))));
     assert!(!budget.admit(&w(0, (10, 2))), "one pixel row past 100");
+    assert!(!budget.admit(&w(usize::try_from(len).unwrap() + 1, (1, 1))), "past the bytes");
     assert!(budget.admit(&w(0, (5, 2))));
     assert!(!budget.admit(&w(0, (1, 1))), "a fourth picture");
     assert_eq!((budget.drawn, budget.pixels, budget.input), (3, 100, 3 * len));
+}
+
+/// The time of a call is read from the clock it was given, moved by hand here: a picture is admitted up to the call's total and refused at it, and a picture drawn once the total has
+/// passed has no time left and is the placeholder.
+#[test]
+fn the_time_of_a_call_is_read_from_the_clock_it_was_given() {
+    static PASSED_MS: AtomicU64 = AtomicU64::new(0);
+    static START: OnceLock<Instant> = OnceLock::new();
+    fn clock() -> Instant {
+        *START.get_or_init(Instant::now) + Duration::from_millis(PASSED_MS.load(Ordering::SeqCst))
+    }
+    let many = br#"<svg xmlns="http://www.w3.org/2000/svg" width="30" height="30"><rect width="5" height="5"/><rect x="10" width="5" height="5"/><rect x="20" width="5" height="5"/><text x="1" y="20">words</text></svg>"#;
+    let w = Wanted { media: png_media(many.to_vec()), kind: Original::Svg, size: (30, 30), first: String::new(), more: 0 };
+    let total = u64::try_from(SAVE.total.as_millis()).unwrap();
+    let mut budget = Budget::timed(SAVE, clock);
+    PASSED_MS.store(total - 1, Ordering::SeqCst);
+    assert!(budget.admit(&w), "a millisecond before the total");
+    PASSED_MS.store(total, Ordering::SeqCst);
+    assert!(!budget.admit(&w), "at the total of the call");
+    assert!(!budget.draw(&w).1, "no time is left to draw it with");
+    PASSED_MS.store(0, Ordering::SeqCst);
+    assert!(budget.draw(&w).1, "and with time left it is drawn");
 }
 
 /// A picture whose drawing the time of the call cut off is the placeholder, not a part of the picture.

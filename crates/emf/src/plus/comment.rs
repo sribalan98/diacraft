@@ -1,3 +1,6 @@
+//! The EMF+ records of one item (or of the start, a clip, a section), packed into comments as they come: a record that would take the comment past [`MAX_COMMENT_BYTES`] goes on in the next one, with no EMF record between them.
+
+use crate::limits::MAX_COMMENT_BYTES;
 use crate::records::{Out, ty};
 
 /// The identifier of a comment that carries EMF+ records: the bytes `EMF+` (MS-EMF §2.3.3.2, MS-EMFPLUS §2.3).
@@ -62,3 +65,6 @@ impl Comment {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/emf/src/plus/comment/tests.rs"]
+mod tests;

@@ -1,4 +1,4 @@
-//! Our rule: a fill whose pattern is a master (`FillPattern` 254, `USE("<name>")`) is written as a bitmap fill of the tile, which the engine draws and passes in
+//! Ours: a fill whose pattern is a master (`FillPattern` 254, `USE("<name>")`) is written as a bitmap fill of the tile, which the engine draws and passes in
 //! [`WriteOptions::pattern_tiles`]: a `draw:fill-image` of DiaCraft's own in `office:styles`, its picture in `Pictures/`, and `style:repeat` from the pattern's mode; the formula and the master
 //! ride in DiaCraft's data, so DiaCraft reads its own pattern back. A line whose pattern is a master is written solid, and the save says so. Every input is built in code.
 
@@ -7,9 +7,9 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, FormulaSlot, Master, Shape, Value};
 use diacraft_odg::{Limits, PatternTile, SaveNote, TileRepeat, WriteOptions, read, write_with};
 
-use crate::model_safe::part;
-use crate::model_write::blank;
-use crate::write_core::shape_mut;
+use crate::write::model::document::model_write::blank;
+use crate::write::model::plan::model_safe::part;
+use crate::write::plan::write_core::shape_mut;
 
 /// The bytes of a small PNG: what the engine would draw. The writer takes them as they are.
 const PNG: &[u8] = &[
@@ -96,7 +96,7 @@ fn a_fill_pattern_is_one_bitmap_fill_of_the_tile_with_the_repeat_its_mode_says_a
     }
 }
 
-/// CodeRabbit s3-05 #6: a damaged package whose manifest lists a tile's picture and holds no entry for it gets the picture back **under the row it has**, not a second one.
+/// A damaged package whose manifest lists a tile's picture and holds no entry for it gets the picture back **under the row it has**, not a second one.
 #[test]
 fn a_tile_the_manifest_lists_and_the_package_lacks_gets_one_row_only() {
     let patterned_file = saved(&patterned("FillPattern", 4), vec![tile(TileRepeat::Repeat)]);
@@ -115,7 +115,7 @@ fn a_tile_the_manifest_lists_and_the_package_lacks_gets_one_row_only() {
             (n, String::from_utf8(data).unwrap().replace("</manifest:manifest>", &row).into_bytes())
         })
         .collect();
-    let o = crate::write_core::open_bytes(crate::build::write(Some(crate::build::DRAWING), &entries));
+    let o = crate::write::plan::write_core::open_bytes(crate::support::build::write(Some(crate::support::build::DRAWING), &entries));
     // A new shape with the pattern, so that the save writes the tile's definition and adds its picture.
     let source = patterned("FillPattern", 4);
     let mut doc = o.doc.clone();
@@ -126,7 +126,7 @@ fn a_tile_the_manifest_lists_and_the_package_lacks_gets_one_row_only() {
     new.id = o.index.next_id(0).unwrap();
     new.name = Some(Arc::from("Patterned"));
     new.name_u = Some(Arc::from("Patterned"));
-    crate::write_new::push_shape(&mut doc, new);
+    crate::write::shapes::write_new::push_shape(&mut doc, new);
     let options = WriteOptions { pattern_tiles: vec![tile(TileRepeat::Repeat)], ..WriteOptions::default() };
     let done = write_with(&doc, Some(&diacraft_odg::OriginalPackage { bytes: &o.bytes, index: &o.index }), &options)
         .unwrap_or_else(|e| panic!("the save was refused: {e}"));

@@ -28,6 +28,7 @@ fn style_of(k: u8) -> Style {
 fn diagram() -> impl Strategy<Value = (Vec<Node>, Vec<(u32, u32)>)> {
     (1_usize..40).prop_flat_map(|n| {
         let shapes = proptest::collection::vec((0.2_f64..6.0, 0.2_f64..4.0, -30.0_f64..30.0, -30.0_f64..30.0), n);
+        #[expect(clippy::cast_possible_truncation, reason = "the proptest holds at most 40 shapes")]
         let joins = proptest::collection::vec((0..n as u32, 0..n as u32), 0..(3 * n));
         (shapes, joins).prop_map(|(s, e)| (s.into_iter().map(|(w, h, x, y)| Node { width: w, height: h, x, y }).collect(), e))
     })
@@ -51,7 +52,22 @@ proptest! {
         let g = graph(nodes, &edges);
         let s = settings(style_of(k), 1.0, 1.0);
         prop_assert_eq!(layout(&g, &s).unwrap(), layout(&g, &s).unwrap());
+    }
+
+    #[test]
+    fn shapes_of_very_different_sizes_keep_apart_on_a_ring(
+        (nodes, edges) in prop_oneof![1_usize..=5, 1_usize..=40].prop_flat_map(|n| {
+            let shapes = proptest::collection::vec((0.01_f64..20.0, 0.01_f64..20.0, -30.0_f64..30.0, -30.0_f64..30.0), n);
+            #[expect(clippy::cast_possible_truncation, reason = "the proptest holds at most 40 shapes")]
+            let joins = proptest::collection::vec((0..n as u32, 0..n as u32), 0..(3 * n));
+            (shapes, joins).prop_map(|(s, e)| (s.into_iter().map(|(w, h, x, y)| Node { width: w, height: h, x, y }).collect(), e))
+        }),
+        gap in 0.0_f64..3.0,
+    ) {
         let g = graph(nodes, &edges);
         for style in [Style::Radial, Style::Circular] {
+            let at = layout(&g, &settings(style, gap, gap)).unwrap();
+            prop_assert!(overlapping(&g.nodes, &at, 1e-6).is_none(), "{style:?}: {at:?}");
+        }
     }
 }

@@ -1,23 +1,13 @@
-//! The shape a master's drop would make, found before it is dropped: what the window's ghost is drawn by and the snap of a drag pulls with (U49).
+//! The shape a master's drop would make, found before it is dropped: what the window's ghost is drawn by and the snap of a drag pulls with
+//! (`docs/gaps.md` U49).
 //!
-//! A master dropped on a page is not the size it is listed at. Beyond the range of eight of the page's drawing scale it keeps its size on paper (
-//! `draw/drop_scale.rs`), and a group whose height follows its text (UML Class's five, Crow's Foot's two entities) has the height of its compartments' text where that is taller than their least
-//! heights, which no rule of scale gives: the least heights follow the page's drop scale by the factor the drop writes (a master's formula names the cell), but a text's
-//! height is the text's. **So the preview is made by the drop itself, on a copy of the
-//! document** (a copy shares everything with the document and is dropped at the end: a clone of a [`Document`] is a handful of reference counts), and what it reads off the shape
-//! it made is what `shape.drop` reads off the shape it makes: its size on paper, which the command snaps as a box, and its connection points, which it pulls with the box. A master
-//! whose drop is no one shape (BPMN's Pool is a structure of swimlanes made by code, `cmd/swimlane.rs`) has no shape to drop on a copy, so its preview is the master's size by the range
-//! of eight and its places at that size, as the command takes them.
-//!
-//! **The copy's page holds no shapes** ([`bare_copy`]). What a drop reads of its page is the page's own sheet (its scale, its layers), never another shape, so the box and the places are
-//! the same on the page as it is and on the page with nothing on it; and the work does not grow with the page: a drop outside a session's edit has no kept index of the page's formulas,
-//! so its recalculation reads every cell of the page (46,896 steps on a page of 500 shapes and 300 connectors, where the bare page takes 3,144), and it walks the page for the new
-//! shape's `ID` and to find the shape again. One read of the page is made for a position master of the ten org chart families on a page that holds no chosen family: the
-//! family the drop takes is the one the page's positions share, so the preview is of the master the drop makes.
-//!
-//! Where the shape goes changes nothing but where it is: the pin follows the middle of the box (`drop_scale`'s `recentre`), so a drop at another place has the same box and the same
-//! places, moved by the distance. A window works a preview out **once for a drag** (and again when the drawing changes) and moves it with the pointer ([`DropPreview::rect_at`],
-//! [`DropPreview::points_at`]). Every preview made on a copy is counted ([`super::Counts::drops`]), so that a test holds a drag to one.
+//! A dropped master is not always the size it is listed at: past the range of eight of the page's drawing scale it keeps its size on paper
+//! (`draw/page/drop_scale.rs`), and a group whose height follows its text (UML Class, Crow's Foot's entities) is as tall as that text. **So the preview is
+//! the drop itself, made on a copy of the document** ([`drop_preview`]) whose page holds no shapes (`bare_copy`), and it reads off the shape it made
+//! what `shape.drop` reads off the shape it makes: its size on paper and its connection points. A master whose drop is no one shape (BPMN's Pool,
+//! `cmd/containers/swimlane.rs`) is previewed at the master's size by the range of eight. Where the shape goes changes nothing but where it is (the pin follows
+//! the middle of the box, `drop_scale`'s `recentre`), so a window makes a preview **once for a drag**, moves it with the pointer
+//! ([`DropPreview::rect_at`], [`DropPreview::points_at`]), and each is counted ([`super::Counts::drops`]).
 
 use diacraft_doc::{Connects, Document, ShapeList};
 use diacraft_units::Unit;
@@ -89,9 +79,12 @@ impl DropPreview {
     }
 }
 
-/// The shape dropping `master` centred at `centre` (paper inches) on `page` of `doc` would make, found by the drop itself on a copy of the document, the copy dropped at the end
-/// (`doc` is not changed). `None` for a place that is not a number, a page that is not there, a master that is not in the stencil, and a drop the command would refuse (a page that is
-/// full, a master with no shape).
+/// The shape dropping `master` centred at `centre` (paper inches) on `page` of `doc` would make, found by the drop itself on a copy of the document,
+/// the copy dropped at the end (`doc` is not changed; a clone of a [`Document`] is a handful of reference counts). No rule of scale gives what a
+/// group whose height follows its text comes to: it has the height of its compartments' text where that is taller than their least heights, which
+/// follow the page's drop scale by the factor the drop writes (a master's formula names the cell), so the drop is made. `None` for a place that
+/// is not a number, a page that is not there, a master that is not in the stencil, and a drop the command would refuse (a page that is full, a master
+/// with no shape).
 pub fn drop_preview(doc: &Document, page: u32, master: DropMaster<'_>, centre: P) -> Option<DropPreview> {
     if !(centre.0.is_finite() && centre.1.is_finite()) || doc.page(page).is_none() {
         return None;
@@ -168,8 +161,12 @@ pub fn drop_copy(doc: &Document, page: u32, master: DropMaster<'_>, centre: P, s
     Some((scratch, info.id))
 }
 
-/// A copy of `doc` whose page `page` holds no shapes and no connects (its sheet is kept: the scale, the layers, the rest of what the page's cells say). `None` for a page that is not there.
-/// The copy shares everything else with `doc`, so it costs a few reference counts and the page's own record.
+/// A copy of `doc` whose page `page` holds no shapes and no connects (its sheet is kept: the scale, the layers, the rest of what the page's cells
+/// say). `None` for a page that is not there. The copy shares everything else with `doc`, so it costs a few reference counts and the page's own
+/// record. What a drop reads of its page is the page's own sheet, never another shape, so the box and the places are the same on the page as it is
+/// and on the bare one. And the work does not grow with the page: a drop outside a session's edit has no kept index of the page's formulas, so on the
+/// page itself its recalculation would read every cell (46,896 steps on a page of 500 shapes and 300 connectors, where the bare page takes 3,144),
+/// and it would walk the page for the new shape's `ID` and to find the shape again.
 fn bare_copy(doc: &Document, page: u32) -> Option<Document> {
     let mut scratch = doc.clone();
     let record = draw::page_mut(&mut scratch, page)?;
@@ -192,8 +189,8 @@ fn structure(spec: &MasterSpec, centre: P, k: f64) -> ((f64, f64), Vec<P>) {
     ((width / k, height / k), points)
 }
 
-/// The size on paper, in inches, of a master drawn at 1:1 of `width` by `height` drawing inches, dropped on a page of `k` drawing inches to a paper inch, **by the range of eight alone**
-/// Its drawing size over `k` within the range, its own beyond it. What a window draws for a master whose drop it cannot make on a copy ([`drop_preview`] says none), and
+/// The size on paper, in inches, of a master drawn at 1:1 of `width` by `height` drawing inches, dropped on a page of `k` drawing inches to a paper inch, **by the range of eight alone**:
+/// its drawing size over `k` within the range, its own beyond it. What a window draws for a master whose drop it cannot make on a copy ([`drop_preview`] says none), and
 /// no more than that: a group that follows its text has the height of its text.
 pub fn size_on_paper(width: f64, height: f64, k: f64) -> (f64, f64) {
     let (w, h) = drop_scale::built_in_size(width, height, k);
@@ -217,7 +214,5 @@ pub fn dropped_points_of_file(doc: &Document, page: u32, stencil: &OpenedStencil
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/engine/src/snap/dropped/tests.rs"]
+mod tests;

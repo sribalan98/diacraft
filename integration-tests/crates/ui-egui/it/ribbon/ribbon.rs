@@ -1,6 +1,8 @@
 //! The tab row and the ribbon: the order of the tabs and of the groups on each tab (test vectors),
 //! what is enabled and what is not, and how the ribbon fits a window of any width.
 
+mod enabled_controls;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -12,9 +14,10 @@ use egui::{Key, Modifiers, Rect};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::json;
 
-use crate::keytips::{WIDE, alt_tap, keys_shown, linux_window, linux_window_with, typed};
+use crate::ribbon::keytips::{WIDE, alt_tap, keys_shown, linux_window, linux_window_with, typed};
 use crate::support::{Rest, drawing_window, elements_named, press, run_command};
 
+/// The label rectangles of the three groups' controls at 1280 by 800 points.
 #[rustfmt::skip]
 const BASE_1280: [(&str, [f32; 4]); 14] = [
     ("GroupViewShowHide.ShowRuler", [359.8125, 75.0, 461.625, 98.0]),
@@ -180,7 +183,7 @@ fn the_display_language_is_kept_when_the_settings_are_saved() {
 #[test]
 #[ignore = "writes pictures of the translated tab row to RIBBON_LANGUAGE_DUMP, for a person to look at"]
 fn a_look_at_the_translated_tab_row() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("RIBBON_LANGUAGE_DUMP").expect("RIBBON_LANGUAGE_DUMP names the folder to write to"));
     let shots: &[(&str, f32, &str)] = &[
         ("de", 1280.0, "wide"),
@@ -319,22 +322,10 @@ fn every_control_that_names_a_command_names_a_registered_one() {
 #[test]
 fn a_control_is_enabled_only_if_a_command_is_wired_to_it() {
     let mut window = drawing_window([2400.0, 800.0]);
-    // A right-to-left and an East Asian language show the direction buttons and Vertical Text, which this walk expects (`lang_ui.rs`).
-    run_command(&mut window, "language.editing", json!({"languages": ["en-US", "ar-SA", "ja-JP"]}));
-        run_command(&mut window, "window.tab", json!({ "tab": tab.label }));
-    // the Draw tab's Lasso Select the Home tab's Find menu (it holds Find and Replace) and the Insert tab's Pictures menu (Link, Field and Symbol need a shape selected) and its Callout gallery.
-    for id in [
-        // Data, External Data, Refresh All: its own part waits for a data set, but the menu's check item Autolink After Refresh is live wherever there is a drawing, as the census read it
-        // census's live list, and the three text direction buttons, which send the same commands. Rotate Text, Quick Styles, Effects and the Font and Paragraph launchers wait for a shape.
-    ] {
-    // 44 at the merge base 708a66fa8: took one away (43) and main added two (45 on its line); WAVE1's Ruler & Grid launcher makes 46,
-    // View, Views, Presentation Mode 47, the 25 controls makes live with nothing selected 72, and the Variants
-    // gallery, which waits for a theme, 71, the Help tab's Help button 72, its Contact Support, Feedback, Show Training, What's New and About DiaCraft
-    // 77, the Review tab's Compare Drawings 78, Process, Check Diagram and Issues Window 80, the Data tab's External Data
-    // Window box 81, its Quick Import and Custom Import 83, Refresh All, whose menu holds Autolink After Refresh
-    // 84, its Advanced Data Graphics menu 85, Data, Display Data, Insert Legend 86, and View, Window, New Window and
-    // Switch Windows 88, Review's Language menu 89, and its Spelling button 90.
-    assert_eq!(enabled_seen.len(), 90, "{enabled_seen:?}");
+    enabled_controls::show_language_controls(&mut window);
+    let enabled_seen = enabled_controls::enabled_controls_seen(&mut window);
+    enabled_controls::controls_that_work_are_enabled(&enabled_seen);
+    enabled_controls::ninety_controls_are_enabled(&enabled_seen);
 }
 
 /// A disabled control says so to assistive technology too, and an enabled one does not.
@@ -420,9 +411,9 @@ fn a_tab_opens_by_a_click_and_the_ribbon_folds_to_the_tab_row() {
 fn ctrl_f1_folds_the_ribbon_and_unfolds_it() {
     let mut window = drawing_window([1280.0, 720.0]);
     assert_eq!(window.state().window_state()["ribbonCollapsed"], false, "the ribbon starts unfolded");
-    crate::editing::key(&mut window, Key::F1, Modifiers::COMMAND);
+    crate::edit::text::editing::key(&mut window, Key::F1, Modifiers::COMMAND);
     assert_eq!(window.state().window_state()["ribbonCollapsed"], true, "Ctrl+F1 folds the ribbon");
-    crate::editing::key(&mut window, Key::F1, Modifiers::COMMAND);
+    crate::edit::text::editing::key(&mut window, Key::F1, Modifiers::COMMAND);
     assert_eq!(window.state().window_state()["ribbonCollapsed"], false, "Ctrl+F1 unfolds it again");
 }
 
@@ -557,7 +548,7 @@ fn the_window_comes_to_rest_at_every_width() {
     }
 }
 
-// The font-size box takes the census caption "Font Size".
+// The font-size box is captioned "Font Size".
 #[test]
 fn the_font_size_box_is_captioned_font_size_and_confirmed() {
     let mut seen: Vec<(&str, &str, bool)> = Vec::new();
@@ -602,7 +593,7 @@ fn find_ctl(id: &str) -> Ctl {
     found.unwrap_or_else(|| panic!("{id} is in the table"))
 }
 
-// The Insert tab's connector tool takes the census caption "Connector".
+// The Insert tab's connector tool is captioned "Connector".
 #[test]
 fn the_insert_connector_tool_is_captioned_connector() {
     let connector = find_ctl("QuickConnectorTool");
@@ -610,7 +601,7 @@ fn the_insert_connector_tool_is_captioned_connector() {
     assert!(connector.confirmed, "the census confirms Connector");
 }
 
-// The Text Box menu's horizontal item takes the census caption "Draw Horizontal Text Box".
+// The Text Box menu's horizontal item is captioned "Draw Horizontal Text Box".
 #[test]
 fn the_horizontal_text_box_is_captioned_draw_horizontal_text_box() {
     let item = find_ctl("TextBoxInsertHorizontal");
@@ -630,7 +621,7 @@ fn the_change_case_items_take_the_census_captions() {
     }
 }
 
-// The census confirms Object and Symbol.
+// Object and Symbol are confirmed.
 #[test]
 fn object_and_symbol_are_confirmed() {
     for (id, label) in [("OleObjectctInsert", "Object"), ("SymbolInsertGallery", "Symbol")] {
@@ -640,7 +631,7 @@ fn object_and_symbol_are_confirmed() {
     }
 }
 
-// The Connectors menu's right-angle row takes the census caption "Right Angle".
+// The Connectors menu's right-angle row is captioned "Right Angle".
 #[test]
 fn the_right_angle_connector_row_is_captioned_right_angle() {
     let row = find_ctl("ConnectorRightAngle");
@@ -648,7 +639,7 @@ fn the_right_angle_connector_row_is_captioned_right_angle() {
     assert!(row.confirmed, "the census confirms Right Angle");
 }
 
-// The Layout launcher takes the census caption "Layout & Routing", with no dots.
+// The Layout launcher is captioned "Layout & Routing", with no dots.
 #[test]
 fn the_layout_launcher_is_captioned_layout_and_routing() {
     let launcher = find_ctl("PageSetupLayoutAndRoutingDialog");
@@ -656,7 +647,7 @@ fn the_layout_launcher_is_captioned_layout_and_routing() {
     assert!(launcher.confirmed, "the census confirms Layout & Routing");
 }
 
-// The Size menu's last row takes the census caption "More Page Sizes...".
+// The Size menu's last row is captioned "More Page Sizes...".
 #[test]
 fn more_page_sizes_keeps_its_dots() {
     let row = find_ctl("MorePageSizes");
@@ -664,7 +655,7 @@ fn more_page_sizes_keeps_its_dots() {
     assert!(row.confirmed, "the census confirms More Page Sizes...");
 }
 
-// The Variants menu's embellishment row takes the census caption "Embellishment".
+// The Variants menu's embellishment row is captioned "Embellishment".
 #[test]
 fn the_variants_menu_row_is_captioned_embellishment() {
     let row = find_ctl("EmbellishmentGallery");
@@ -672,7 +663,7 @@ fn the_variants_menu_row_is_captioned_embellishment() {
     assert!(row.confirmed, "the census confirms Embellishment");
 }
 
-// The census confirms the six Design captions it saw on the same controls.
+// The six Design captions on the same controls are confirmed.
 #[test]
 fn the_design_confirmed_captions_are_confirmed() {
     for (id, label) in [
@@ -689,7 +680,7 @@ fn the_design_confirmed_captions_are_confirmed() {
     }
 }
 
-// The SharePoint Workflow buttons take the census captions "Stage Outline" and "Create Workflow".
+// The SharePoint Workflow buttons are captioned "Stage Outline" and "Create Workflow".
 #[test]
 fn the_sharepoint_workflow_buttons_take_the_census_captions() {
     for (id, label) in [("CreateStageViewDiagram", "Stage Outline"), ("CreateWorkflowDiagram", "Create Workflow")] {
@@ -699,7 +690,7 @@ fn the_sharepoint_workflow_buttons_take_the_census_captions() {
     }
 }
 
-// The census confirms the five Process captions it saw on the same controls.
+// The five Process captions on the same controls are confirmed.
 #[test]
 fn the_process_confirmed_captions_are_confirmed() {
     for (id, label) in [
@@ -732,7 +723,7 @@ fn refresh_all_is_a_split_button_with_two_commands_and_a_check_item() {
     assert_eq!(find_ctl("DataAutolinkAfterRefresh").label, "Autolink After Refresh");
 }
 
-// The Language items and Refresh Data keep their dots, and the census confirms them.
+// The Language items and Refresh Data keep their dots and are confirmed.
 #[test]
 fn the_review_and_refresh_captions_follow_the_census() {
     for (id, label) in [
@@ -749,7 +740,7 @@ fn the_review_and_refresh_captions_follow_the_census() {
     }
 }
 
-// The census confirms the eight View captions it saw on the same controls.
+// The eight View captions on the same controls are confirmed.
 #[test]
 fn the_view_confirmed_captions_are_confirmed() {
     for (id, label) in [
@@ -768,7 +759,7 @@ fn the_view_confirmed_captions_are_confirmed() {
     }
 }
 
-// The census confirms COM Add-ins, Macro Security and Master Explorer.
+// COM Add-ins, Macro Security and Master Explorer are confirmed.
 #[test]
 fn the_developer_confirmed_captions_are_confirmed() {
     for (id, label) in [("ComAddInsDialog", "COM Add-ins"), ("MacroSecurity", "Macro Security"), ("MasterExplorer", "Master Explorer")] {
@@ -778,7 +769,7 @@ fn the_developer_confirmed_captions_are_confirmed() {
     }
 }
 
-// The Automatic Resize menu's first row takes the census caption "No Automatic Resize".
+// The Automatic Resize menu's first row is captioned "No Automatic Resize".
 #[test]
 fn the_automatic_resize_none_row_takes_the_census_caption() {
     let control = find_ctl("AutomaticResizeNone");
@@ -786,7 +777,7 @@ fn the_automatic_resize_none_row_takes_the_census_caption() {
     assert!(control.confirmed, "AutomaticResizeNone is confirmed");
 }
 
-// The Cross-Functional Flowchart Orientation rows take the census captions "Horizontal" and "Vertical".
+// The Cross-Functional Flowchart Orientation rows are captioned "Horizontal" and "Vertical".
 #[test]
 fn the_swimlane_orientation_rows_take_the_census_captions() {
     for (id, label) in [("SwimlaneHorizontal", "Horizontal"), ("SwimlaneVertical", "Vertical")] {
@@ -796,7 +787,7 @@ fn the_swimlane_orientation_rows_take_the_census_captions() {
     }
 }
 
-// The Cross-Functional Flowchart Direction control and its two rows take the census captions (census F43).
+// The Cross-Functional Flowchart Direction control and its two rows take their captions.
 #[test]
 fn the_swimlane_direction_rows_take_the_census_captions() {
     for (id, label) in [("SwimlaneDirection", "Direction"), ("SwimlaneLeftToRight", "Left to Right"), ("SwimlaneRightToLeft", "Right to Left")] {
@@ -806,7 +797,7 @@ fn the_swimlane_direction_rows_take_the_census_captions() {
     }
 }
 
-// The Draw tab's groups take the census labels, with Tools, Pens and Convert confirmed.
+// The Draw tab's groups carry their labels, with Tools, Pens and Convert confirmed.
 #[test]
 fn the_draw_tabs_groups_take_the_census_labels() {
     let tab = spec::tab_by_label("Draw").expect("the Draw tab");
@@ -823,7 +814,7 @@ fn the_draw_tabs_groups_take_the_census_labels() {
     );
 }
 
-// The Draw tab's nine captions are the census's and each is confirmed.
+// The Draw tab's nine captions are the reference's and each is confirmed.
 #[test]
 fn the_draw_tabs_captions_are_the_census_captions() {
     let tab = spec::tab_by_label("Draw").expect("the Draw tab");
@@ -982,7 +973,9 @@ fn fit_to_contents_and_select_contents_need_a_container_that_holds_a_shape() {
         assert!(!element.enabled, "{control} is quiet on a container that holds nothing");
     }
     // A quiet button says why: the reason is in its tooltip.
-    let words = crate::operations::hovered_words_where(&mut window, "ribbon.Container Format.FitToContents", |v| v.contains("holds no shapes"));
+    let words = crate::features::operations::operations::hovered_words_where(&mut window, "ribbon.Container Format.FitToContents", |v| {
+        v.contains("holds no shapes")
+    });
     assert!(!words.is_empty(), "the quiet button says why: {words:?}");
 
     // A rectangle dropped inside makes both live.
@@ -1007,7 +1000,7 @@ fn fit_to_contents_and_select_contents_need_a_container_that_holds_a_shape() {
     }
 }
 
-// The Margins menu lists the census's nine lengths, in the units of the page on view.
+// The Margins menu lists the reference's nine lengths, in the units of the page on view.
 #[test]
 fn the_margins_menu_lists_nine_lengths_in_the_pages_units() {
     let new_plain = |window: &mut crate::support::Window| -> u32 {
@@ -1078,13 +1071,15 @@ fn the_shape_styles_launcher_is_named_format_object() {
     assert!(launcher.confirmed, "the census confirms the launcher's caption");
 }
 
-// The Shape Styles launcher is greyed while nothing is selected, and live with a rectangle selected (owner ruling Q31).
+// The Shape Styles launcher is greyed while nothing is selected, and live with a rectangle selected.
 #[test]
 fn the_shape_styles_launcher_waits_for_a_selection() {
     let mut window = drawing_window([1280.0, 720.0]);
     let launcher = |window: &crate::support::Window| window.state().element("ribbon.Home.ObjectFormatDialog").expect("the launcher is drawn").enabled;
     assert!(!launcher(&window), "the Shape Styles launcher is greyed in a blank drawing, with nothing selected");
-    let words = crate::operations::hovered_words_where(&mut window, "ribbon.Home.ObjectFormatDialog", |v| v.contains("Nothing is selected"));
+    let words = crate::features::operations::operations::hovered_words_where(&mut window, "ribbon.Home.ObjectFormatDialog", |v| {
+        v.contains("Nothing is selected")
+    });
     assert!(!words.is_empty(), "the quiet launcher says why: {words:?}");
     let id = window.state_mut().execute("shape.drop", &json!({ "master": "rectangle", "page": 1, "x": 2.0, "y": 2.0 })).expect("a rectangle")["id"]
         .as_u64()
@@ -1094,10 +1089,9 @@ fn the_shape_styles_launcher_waits_for_a_selection() {
     assert!(launcher(&window), "the Shape Styles launcher is live with a rectangle selected");
 }
 
-/// The label rectangles of the three groups' controls at 1280 by 800 points on the base (7a8988b), before a change.
 /// U16: at the narrowest window (480 by 320 points) the View tab's Show, Visual Aids and Window groups leave room for their
 /// labels: no two of the label rectangles of their controls meet, and a check box drawn with its label is wide enough for it.
-/// The wide window (1280 by 800 points) keeps the group levels and label rectangles it had before this task.
+/// The wide window (1280 by 800 points) has the three groups full, full and compact, and their labels where [`BASE_1280`] says.
 #[test]
 fn the_view_tabs_narrow_groups_leave_room_for_their_labels() {
     const SHOW: &str = "GroupViewShowHide";
@@ -1132,11 +1126,11 @@ fn the_view_tabs_narrow_groups_leave_room_for_their_labels() {
             }
         }
         if size[0] > 1000.0 {
-            // The wide window keeps the sizes the base gave these groups.
+            // The levels of these groups in the wide window.
             for (id, level) in [SHOW, AIDS, WINDOW].into_iter().zip(["Full", "Full", "Compact"]) {
                 assert_eq!(level_of(&window, id, tab), level, "{id} at {size:?}");
             }
-            // And the label rectangles it had, measured on the base (7a8988b) and unchanged by this task.
+            // And the label rectangles are those of `BASE_1280`, each edge to a hundredth of a point.
             for (name, [left, top, right, bottom]) in BASE_1280 {
                 let (_, rect) = labels.iter().find(|(drawn, _)| drawn == name).unwrap_or_else(|| panic!("{name} is drawn at {size:?}"));
                 assert!(

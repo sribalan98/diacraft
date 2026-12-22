@@ -19,11 +19,11 @@ use egui::os::OperatingSystem;
 use egui::{Event, Key, Modifiers, OutputCommand};
 use serde_json::{Value, json};
 
-use crate::clipboard_shapes::{Host, Puts, Shared, send, settle, shapes};
-use crate::editing::{click_at, key, type_text};
-use crate::fixture;
-use crate::keytips::{alt_tap, boxes, typed};
-use crate::page_host::Page;
+use crate::edit::clipboard::clipboard_shapes::{Host, Puts, Shared, send, settle, shapes};
+use crate::edit::text::editing::{click_at, key, type_text};
+use crate::files::fixture;
+use crate::host::page_host::Page;
+use crate::ribbon::keytips::{alt_tap, boxes, typed};
 use crate::support::{Rest, TempDir, Window, button, click, fast_window, move_to, run_command};
 
 const TEXT: &str = "text/plain;charset=utf-8";
@@ -634,13 +634,15 @@ fn the_ribbons_copy_of_a_new_text_box_is_the_plain_text_its_key_copies() {
 fn a_look_at_the_box_after_a_copy_and_a_cut() {
     let dir = std::path::PathBuf::from(std::env::var_os("LABEL_COPY_SHOTS").expect("LABEL_COPY_SHOTS names the folder to write to"));
     for (session, name, from, to) in [(drawing(), "words", 2, 8), (many_formats(4_097), "formats", 0, 4_097)] {
-        let textures = crate::stencils::Textures::default();
+        let textures = crate::stencils::stencils::Textures::default();
         let desk = Shared::default();
         let app = DiacraftApp::new(session, None).with_inline_pictures(bundled_drawer()).with_system_clipboard(Box::new(Host(1, desk)));
         let mut w = crate::support::fast_window_with(app, [1280.0, 900.0], textures.clone());
         w.rest();
         run_command(&mut w, "view.zoom", json!({"percent": 200}));
-        let shot = |w: &Window, what: &str| crate::stencils::save_png(&dir.join(format!("{name}-{what}.png")), crate::stencils::paint(w, &textures));
+        let shot = |w: &Window, what: &str| {
+            crate::stencils::stencils::save_png(&dir.join(format!("{name}-{what}.png")), crate::stencils::stencils::paint(w, &textures))
+        };
         open_box(&mut w, 1);
         if to < 100 {
             select_chars(&mut w, from, to);
@@ -659,14 +661,15 @@ fn a_look_at_the_box_after_a_copy_and_a_cut() {
 fn a_look_at_the_ribbon_over_the_text_box() {
     let dir = std::path::PathBuf::from(std::env::var_os("LABEL_COPY_SHOTS").expect("LABEL_COPY_SHOTS names the folder to write to"));
     for (size, name) in [([1280.0, 900.0], "wide"), ([760.0, 700.0], "narrow")] {
-        let textures = crate::stencils::Textures::default();
+        let textures = crate::stencils::stencils::Textures::default();
         let desk = Shared::default();
         let app = DiacraftApp::new(a_b(), None).with_inline_pictures(bundled_drawer()).with_system_clipboard(Box::new(Host(1, desk)));
         let mut w = crate::support::fast_window_with(app, size, textures.clone());
         w.rest();
         run_command(&mut w, "view.zoom", json!({"percent": 200}));
-        let shot =
-            |w: &Window, what: &str| crate::stencils::save_png(&dir.join(format!("ribbon-{name}-{what}.png")), crate::stencils::paint(w, &textures));
+        let shot = |w: &Window, what: &str| {
+            crate::stencils::stencils::save_png(&dir.join(format!("ribbon-{name}-{what}.png")), crate::stencils::stencils::paint(w, &textures))
+        };
         open_box(&mut w, 1);
         select_chars(&mut w, 0, 1);
         shot(&w, "1-selected");
@@ -677,4 +680,20 @@ fn a_look_at_the_ribbon_over_the_text_box() {
             shot(&w, "3-after-cut");
         }
     }
+}
+
+/// The labels of the shapes copied are read in a walk of the page, not in a walk from the top of the page for each shape: 2,000 shapes that follow each other visit the page's shapes a few
+/// times over, not a thousand times.
+#[test]
+fn the_labels_of_many_shapes_do_not_walk_the_page_from_its_top_for_each_shape() {
+    use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
+    const SHAPES: u32 = 2_000;
+    let page = (1..=SHAPES).fold(PageBuilder::new(), |page, id| page.shape(ShapeBuilder::new(id).text("ab")));
+    let doc = DocBuilder::new().page(1, page).build();
+    let ids: Vec<u32> = (1..=SHAPES).collect();
+    diacraft_doc::work::reset();
+    let labels = diacraft_ui_egui::clipboard::labels_of(&doc, 1, &ids);
+    let visited = diacraft_doc::work::finds_visited();
+    assert_eq!(labels.lines().count(), 2_000);
+    assert!(visited <= 4 * u64::from(SHAPES), "{visited} shapes were visited to find {SHAPES}");
 }

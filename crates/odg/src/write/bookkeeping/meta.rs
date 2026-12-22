@@ -1,18 +1,12 @@
-//! What an edited save writes of the package's own bookkeeping: `meta:generator`, the thumbnail and the `mimetype` entry
-//! (and P7).
+//! What an edited save writes of the package's own bookkeeping: `meta:generator`, `dc:date`, the thumbnail and the `mimetype` entry.
 //!
-//! * **`meta.xml`'s generator** is DiaCraft's own string, `DiaCraft/` and the version, on any save that writes: the text of the element
-//!   `meta:generator` is replaced where there is one, and an element is added to `office:meta` where there is none. **`dc:date`**, the drawing's modified time, is written
-//!   the same way with the time of the save the caller gives (`WriteOptions::modified`). Nothing else of `meta.xml` is
-//!   touched: the creation date, the title and every other field keep their bytes. **The generator is the save's own and no part of the drawing**, and so is the thumbnail; the
-//!   editing cycles and the duration are not renewed. The model's package data follows the file where a model writer needs it (`package_data.rs`). An unedited save leaves `meta.xml` as it is, but for a Save
-//!   As, which writes `dc:date` and nothing else. A package with no `meta.xml` gains a small one holding the generator and the date, with the
-//!   `office:version` the drawing has.
-//! * **The thumbnail** is the PNG the caller passes, written as `Thumbnails/thumbnail.png` in place of the one the package has,
-//!   or added with a manifest row `image/png`; an unedited save keeps the old bytes, and an edited save passed no picture keeps them too. The
-//!   crate renders nothing.
-//! * **`mimetype`** is written first, stored and with no extra field, on an edited save of a package whose `mimetype` was not so:
-//!   absent, not first, deflated, with an extra field or unreadable. The media type is the one the package says it is.
+//! `meta.xml` gets DiaCraft's [`GENERATOR`] on any save that writes, and `dc:date`, the time of the save the caller gives (`WriteOptions::modified`),
+//! each replaced where it is and added where it is not ([`with_generator`]). Nothing else of it is touched, and the editing cycles and the
+//! duration are not renewed. An unedited save leaves `meta.xml` as it is but for a Save As, which writes `dc:date` alone, and a package with no
+//! `meta.xml` gains a small one ([`new_meta`]). The model's package data follows the file where a model writer needs it (`package_data.rs`). The
+//! thumbnail is the PNG the caller passes ([`check_thumbnail`]), at [`THUMBNAIL`] with a manifest row `image/png` where there is none; an
+//! unedited save, and an edited one passed no picture, keep the old bytes, and the crate renders nothing. `mimetype` is written first, stored and
+//! with no extra field, on an edited save of a package whose `mimetype` was not so.
 
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
@@ -20,20 +14,17 @@ use std::collections::{HashMap, HashSet};
 use diacraft_container::Work;
 use diacraft_container::xml_scan::{Tag, TagKind, scan_tags, tag_attributes};
 
-use super::count::{self, Counted};
-use super::splice::{Splicer, escape_value};
-use super::{WriteError, WriteWork};
 use crate::limits::Limits;
+use crate::ns::{DC as DC_URI, META as META_URI, OFFICE as OFFICE_URI};
+use crate::write::splice::count::{self, Counted};
+use crate::write::splice::{Splicer, escape_value};
+use crate::write::{WriteError, WriteWork};
 
 /// The generator DiaCraft writes: the application and its version, in the form of a user-agent string.
 pub(crate) const GENERATOR: &str = concat!("DiaCraft/", env!("CARGO_PKG_VERSION"));
 
 /// The thumbnail's name in the package.
 pub(crate) const THUMBNAIL: &str = "Thumbnails/thumbnail.png";
-
-const OFFICE_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
-const META_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:meta:1.0";
-const DC_URI: &str = "http://purl.org/dc/elements/1.1/";
 
 /// The PNG signature: the first eight bytes of every PNG.
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
@@ -443,13 +434,5 @@ pub(crate) fn new_meta(version: Option<&str>, modified: Option<&str>) -> String 
 }
 
 #[cfg(test)]
-mod tests {
-        let old = part(
-            &ns,
-            "<office:meta><meta:keyword>k</meta:keyword><meta:generator>Other/9</meta:generator><meta:keyword>j</meta:keyword></office:meta>",
-        );
-        assert!(
-            matches!(with_generator(text.as_bytes(), None, &room, &mut WriteWork::default()), Ok(Some(_))),
-            "room to scan it and to copy it made"
-        );
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/bookkeeping/meta/tests.rs"]
+mod tests;

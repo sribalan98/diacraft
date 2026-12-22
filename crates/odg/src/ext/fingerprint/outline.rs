@@ -1,3 +1,7 @@
+//! The parts of an outline, each as the file spells it (borrowed from the element or from what the writer wrote).
+
+use crate::ext::fingerprint::OutlineKind;
+
 /// The parts of an outline, each as the file spells it (borrowed from the element or from what the writer wrote).
 #[derive(Clone, Debug)]
 pub(crate) struct Outline<'a> {
@@ -30,3 +34,6 @@ impl<'a> Outline<'a> {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/ext/fingerprint/outline/tests.rs"]
+mod tests;

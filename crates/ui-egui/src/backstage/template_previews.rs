@@ -1,15 +1,13 @@
 //! The pictures of the templates on the New screen: a small diagram of each template's kind, made of its own masters and drawn with no
 //! words, shown in the window of the Quayside Folio frame ([`crate::template_art`]) on the template's tile and on its detail.
 //!
-//! **They are files, not drawn here.** `cargo xtask previews` makes each one from the template's recipe (`crates/engine/src/template/previews.txt`) with
-//! DiaCraft's own renderer, once, when a recipe changes; the files are in `crates/ui-egui/previews/`, built into the program by the generated table
-//! [`table`], and `cargo xtask previews --check` holds them to their recipes. A template with no picture keeps the frame's own diagram.
-//!
-//! **A file** is a palette PNG holding the picture at twice the tile's size ([`TWICE`]) on top, and at the tile's size ([`ONCE`]) under it at the left: the
-//! layout the generator writes (`apps/diacraft-stencil-gen/src/previews/picture.rs`). The window decodes a file the first time the picture is shown at a size,
-//! keeps the texture of that size for as long as the window runs, and shows the size that fits: the small picture at its own pixels on a tile at 100%, the
-//! large one on a screen of more pixels or on the detail. A file that does not read, or is not of that layout, shows nothing, and the frame's own diagram is
-//! shown instead.
+//! They are files, not drawn here: `cargo xtask previews` makes each one from the template's recipe (`crates/engine/src/template/previews.txt`)
+//! with DiaCraft's own renderer when a recipe changes; the files in `crates/ui-egui/previews/` are built into the program by the
+//! generated `table`, and `cargo xtask previews --check` holds them to their recipes. A file is a palette PNG holding the picture at twice
+//! the tile's size ([`TWICE`]) on top and at the tile's size ([`ONCE`]) under it at the left, the layout the generator writes
+//! (`apps/diacraft-stencil-gen/src/previews/picture.rs`). The window decodes a picture the first time it is shown at a size, keeps that
+//! texture for as long as it runs and shows the size that fits ([`shown_size`]); a template with no picture, or a file that does not
+//! read, shows the frame's own diagram.
 
 mod table;
 
@@ -115,14 +113,19 @@ pub fn paint(painter: &Painter, window: Rect, id: &str) -> bool {
     // On whole pixels, so that a picture shown at its own pixels is not blurred.
     let corner = window.center() - size / 2.0;
     let corner = pos2((corner.x * ppp).round() / ppp, (corner.y * ppp).round() / ppp);
-    painter.image(texture.id(), Rect::from_min_size(corner, size), Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), crate::theme::folio::PICTURE);
+    painter.image(
+        texture.id(),
+        Rect::from_min_size(corner, size),
+        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+        crate::window::theme::folio::PICTURE,
+    );
     true
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/template_previews/tests.rs"]
+mod tests;
 
-    /// All the pictures together are at most 600,000 bytes: the browser downloads them with the program (the owner's cap).
-    /// Every template the catalogue lists has its picture, but the Blank drawing, which keeps its plain page (the owner's ruling Q-PREVIEWS-GO (a), 2026-12-09).
-}
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/ui-egui/src/backstage/template_previews/seams.rs"]
+pub mod seams;

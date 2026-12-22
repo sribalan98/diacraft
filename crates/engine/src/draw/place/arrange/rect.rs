@@ -1,5 +1,19 @@
+//! The box on the page that holds some points: (left, bottom, right, top).
+
+use crate::draw::Problem;
+use crate::draw::route::P;
+
 /// The box on the page that holds some points: (left, bottom, right, top).
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::draw) struct Rect {
+    pub(in crate::draw) x0: f64,
+    pub(in crate::draw) y0: f64,
+    pub(in crate::draw) x1: f64,
+    pub(in crate::draw) y1: f64,
+}
+
+impl Rect {
+    pub(in crate::draw) fn of(points: impl IntoIterator<Item = P>) -> Result<Rect, Problem> {
         let mut rect: Option<Rect> = None;
         for p in points {
             if !(p.0.is_finite() && p.1.is_finite()) {
@@ -13,3 +27,7 @@
         rect.ok_or_else(|| Problem::failed("there is nothing to take the box of"))
     }
 
+    pub(in crate::draw) fn middle(&self) -> P {
+        ((self.x0 + self.x1) / 2.0, (self.y0 + self.y1) / 2.0)
+    }
+}

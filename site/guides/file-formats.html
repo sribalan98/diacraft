@@ -97,17 +97,19 @@
         <section id="drawio">
           <h2>Open and save a draw.io diagram</h2>
           <p>DiaCraft opens and saves <code>.drawio</code> files. Choose File → Open and select a <code>.drawio</code> or <code>.dio</code> file. Plain and compressed diagrams, and diagrams kept inside <code>.drawio.svg</code> and <code>.drawio.png</code> pictures, open as new drawings with their pages, layers, shapes, connectors, text, data, pictures and page colours. Read the import summary to see which items DiaCraft simplified or left out.</p>
-          <p>For example, DiaCraft routes right-angle connectors that have no waypoints itself. The shapes of the flowchart, basic, block arrow, BPMN, C4, cloud and Kubernetes libraries open as DiaCraft’s own shapes, and a shape that carries its own stencil is drawn with its outline and connection points.</p>
+          <p>For example, DiaCraft routes right-angle connectors that have no waypoints itself. The shapes of the flowchart, basic, block arrow, BPMN, C4, cloud and Kubernetes libraries open as DiaCraft’s own shapes. A shape that carries its own stencil is drawn with its outline and connection points.</p>
           <p>Save As writes any drawing, except a stencil, as a <code>.drawio</code> file with every page. Export writes a copy with every page and leaves your drawing as it was. A card then says what the file could not keep. Formulas, master shapes and other ShapeSheet data are not in it, and DiaCraft opens its own file as a new drawing.</p>
           <p>The first Save of a diagram you opened offers a <code>.drawio</code> file of the same name, and a compressed diagram stays compressed. You can choose <code>.diacraft</code>, VSDX or OpenDocument instead. Nothing is written over your original file until you agree. From a terminal, <code>diacraft-cli convert plan.vsdx --out plan.drawio</code> does the same conversion.</p>
         </section>
         <section id="scene-json">
           <h2>Open an Excalidraw drawing</h2>
-          <p>Choose File → Open and select an Excalidraw <code>.excalidraw</code> file, or a <code>.json</code> file that holds an Excalidraw scene or shapes copied in Excalidraw. It opens as a new drawing of shapes you can edit, with its text, groups, arrows, freehand strokes and pictures, and a card lists what was approximated. Save As gives it a file of its own, first offered as an Excalidraw scene; choose <code>.diacraft</code> to keep everything you add. See Open an Excalidraw drawing and Save a page as an Excalidraw scene.</p>
+          <p>Choose File → Open and select an Excalidraw <code>.excalidraw</code> file, or a <code>.json</code> file that holds an Excalidraw scene or shapes copied in Excalidraw. It opens as a new drawing of shapes you can edit, with its text, groups, arrows, freehand strokes and pictures, and a card lists what was approximated.</p>
+          <p>Save As gives it a file of its own, first offered as an Excalidraw scene; choose <code>.diacraft</code> to keep everything you add. See Open an Excalidraw drawing and Save a page as an Excalidraw scene.</p>
         </section>
         <section id="another-format">
           <h2>Choose another format</h2>
-          <p>Choose <strong>File → Save As</strong> and pick a type. Select <code>.diacraft</code> to keep editing in DiaCraft’s native format, or save a VSDX drawing as an OpenDocument drawing and an OpenDocument drawing as a VSDX type. Where the new type cannot hold part of a drawing, the save tells you what, in words. To share a finished page, use <strong>File → Export</strong> for PNG, SVG, PDF or an Excalidraw scene, or for a <code>.drawio</code> copy of the whole drawing.</p>
+          <p>Choose <strong>File → Save As</strong> and pick a type. Select <code>.diacraft</code> to keep editing in DiaCraft’s native format, or save a VSDX drawing as an OpenDocument drawing and an OpenDocument drawing as a VSDX type. Where the new type cannot hold part of a drawing, the save tells you what, in words.</p>
+          <p>To share a finished page, use <strong>File → Export</strong> for PNG, SVG, PDF or an Excalidraw scene, or for a <code>.drawio</code> copy of the whole drawing.</p>
           <div class="table-scroll" tabindex="0" role="group" aria-label="What each drawing can be saved as">
             <table>
               <thead>

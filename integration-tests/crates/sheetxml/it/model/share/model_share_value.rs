@@ -7,7 +7,7 @@ use diacraft_container::xml::El;
 use diacraft_doc::{Cell, CellAddr, Document, Page, Row, Section, Shape, ShapeList, Sheet, Value};
 use diacraft_sheetxml::model::{Budget, MemBlobs, content_stamp, decode_page, encode_page};
 
-use super::model_util::{pack, round_trip};
+use crate::model::model_util::{pack, round_trip};
 
 const HUGE: u64 = 1 << 40;
 

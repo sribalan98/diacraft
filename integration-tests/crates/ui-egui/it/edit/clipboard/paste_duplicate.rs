@@ -10,8 +10,8 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::clipboard::page_step;
-use crate::editing::{edit_window, frame_of, key, legacy_drop, shape_ids, type_text};
+use crate::edit::clipboard::clipboard::page_step;
+use crate::edit::text::editing::{edit_window, frame_of, key, legacy_drop, shape_ids, type_text};
 use crate::support::{Rest, Window, press, run_command};
 
 const CTRL: Modifiers = Modifiers::COMMAND;
@@ -255,7 +255,7 @@ fn a_group_that_sends_its_text_to_a_member_opens_that_members_editor_again() {
 #[test]
 #[ignore = "writes pictures of Duplicate during a text edit to PASTEDUP_DUMP, for a person to look at"]
 fn a_look_at_duplicate_while_text_is_edited() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("PASTEDUP_DUMP").expect("PASTEDUP_DUMP names the folder to write to"));
     for (theme, width) in [("light", 1280.0_f32), ("dark", 900.0)] {
         let textures = Textures::default();

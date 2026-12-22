@@ -1,26 +1,28 @@
-//! A page or a master part made as **a stream of the children of its root** (item 1).
+//! A page or a master part made as **a stream of the children of its root**, so that what is held is the child in hand, whatever the number of
+//! shapes.
 //!
-//! A part is its root and a list of children: the page's sheet, its shapes, its connects, and what it keeps. The encoder made the whole tree before it gave it away, so that a
-//! page of a hundred thousand shapes was held as a tree of millions of items beside the model it came from. Here the head of the root is made first (its attributes, and the
-//! fields too long for an attribute), then **each child is made, handed to a [`PartSink`] and let go**: what is held is the child in hand, whatever the number of shapes.
-//! The sink is what the part goes to: a tree ([`TreeSink`], what [`Encoder::page_part`] gives), or the bytes of the part ([`ByteSink`]), which is what a package stores and
-//! what the save's check reads as an open does.
-//!
-//! **The same part, either way.** The tree and the bytes are made by the same code, so the bytes are what the writer makes of the tree (a test holds them to it, over generated
-//! drawings). What a newer build wrote and this build keeps is put among the children by the number of known elements it followed, as the writer of the whole tree puts it, and
-//! the attributes of the root it keeps are on its head, which is written before the children.
-//!
-//! **What a child may have** ([`ChildCap`]): a part read as a stream is read a child at a time ([`super::OPEN_ELEMENT_ITEMS`]), so the encoder holds each child, the head and
-//! the tail (what the page keeps) to the items of one tree, and refuses the one that passes them in words, **while it is made**. A part made as a tree is held to its own cap as
-//! it always was.
+//! The head of the root is made first (its attributes, and the fields too long for an attribute), then each child (the page's sheet, a shape, a
+//! connect) and the tail (what the page keeps), each handed to a [`PartSink`] and let go. The sink is a tree ([`TreeSink`], what
+//! [`Encoder::page_part`] gives) or the bytes of the part ([`ByteSink`]: what a package stores, and what the save's check reads as an open does);
+//! one code makes both, so the bytes are what the writer makes of the tree. Kept unknown content goes among the children by the number of known
+//! elements it followed, and the root's kept attributes are on its head. An open reads such a part a child at a time
+//! ([`super::OPEN_ELEMENT_ITEMS`]), so each child, the head and the tail are held to the items of one tree ([`ChildCap`]), and the one that
+//! passes is refused in words while it is made.
 
-use diacraft_container::xml::{El, Node, RootWriter};
-use diacraft_doc::{Connect, Kept, Master, Page, RawNode};
-use diacraft_sort::SharedSort as _;
+mod byte_sink;
+mod interleave;
+mod tree_sink;
+
+use diacraft_container::xml::{El, Node};
+use diacraft_doc::{Connect, Master, Page};
 
 use super::CodecError;
 use super::encode::{Encoder, element_floor, is_default_sheet};
 use super::vocab::{at, el};
+
+pub(super) use byte_sink::ByteSink;
+use interleave::Interleave;
+pub(super) use tree_sink::TreeSink;
 
 /// Where the children of a part go as they are made.
 pub(super) trait PartSink {
@@ -30,17 +32,6 @@ pub(super) trait PartSink {
     fn child(&mut self, node: Node) -> Result<(), CodecError>;
 }
 
-/// A part collected as a tree, for a caller that holds every part ([`Encoder::page_part`]).
-#[derive(Default)]
-pub(super) struct TreeSink {
-    root: Option<El>,
-}
-
-impl TreeSink {
-    pub(super) fn into_tree(self) -> Result<El, CodecError> {
-pub(super) struct ByteSink {
-    pub(super) fn new(cap: u64, error: (&'static str, u64)) -> ByteSink {
-    pub(super) fn finish(self) -> Result<Vec<u8>, CodecError> {
 /// What one child of the root of a part may have, when the part is made as a stream: the items of a tree of the reader's, and the words it is refused in; and what the whole
 /// part may have, which is the format's limit of items in one part (the spec's 6.1: a writer does not write a part that passes it, however it is made).
 #[derive(Clone, Copy)]
@@ -52,13 +43,6 @@ pub(super) struct ChildCap {
     pub(super) part: u64,
 }
 
-/// The unknown nodes of an element that a newer build wrote, put among its children by the number of known elements they followed: as the writer of the whole tree does it
-/// ([`Encoder::native_nodes_end`]), a node is written before the known element that is the one after its count, and what is left is written last.
-struct Interleave<'k> {
-    fn new(native: Option<&'k Kept>) -> Interleave<'k> {
-                    .filter(|p| !matches!(&p.node, RawNode::Element(r) if super::ext::is_keyed(&r.name)))
-    fn push(&mut self, enc: &mut Encoder<'_>, sink: &mut dyn PartSink, cap: Option<ChildCap>, node: Node) -> Result<(), CodecError> {
-    fn finish(self, enc: &mut Encoder<'_>, sink: &mut dyn PartSink, cap: Option<ChildCap>) -> Result<(), CodecError> {
 impl Encoder<'_> {
     /// Runs `make` as one child of a part made as a stream: its items are counted from nothing against the cap of one child (`cap`), and added to the part's when it is done.
     /// A part made as a tree (`cap` is `None`) counts every item against its own cap.
@@ -226,5 +210,5 @@ impl Encoder<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/stream/tests.rs"]
+mod tests;

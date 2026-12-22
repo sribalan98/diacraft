@@ -1,19 +1,15 @@
-//! What the reader rebuilds from the native markup of a shape the writer writes, and so what of the shape is tier 2 ("One test decides
-//! tier 2 everywhere").
+//! What the reader rebuilds from the native markup of a shape the writer writes, and so what of the shape is tier 2 ("One test
+//! decides tier 2 everywhere").
 //!
-//! **The rebuild is predicted, then compared.** The writer writes a new shape's place, its style cells, its outline, its four side-middle connection rows and
-//! its plain text natively, and the reader gives them back by the rules. [`rebuilt`] builds the sheet those rules give, **by
-//! taking each cell and section the rebuild reproduces from the model itself** (a cell the model holds as the rebuild would give it is the model's own
-//! cell) **and putting the reader's form in place of each it does not** (a different formula, a value that is not the one written, a section that is not
-//! the one rebuilt). The delta of the model against that sheet ([`diacraft_sheetxml::sheet_delta`]) is then exactly the cells and sections the rebuild
-//! would not give, and the cells the rebuild would give that the model lacks.
+//! **The rebuild is predicted, then compared.** [`rebuilt`] builds the sheet the rules of give for what was written
+//! natively: the place, the style cells, the outline, the four side-middle connection rows and the plain text. The delta of the model against that
+//! sheet ([`diacraft_sheetxml::sheet_delta`]) is exactly the cells and sections the rebuild would not give, and the cells it would give that the
+//! model lacks ([`tier2_with`]).
 //!
-//! **What counts as reproduced.** A formula is reproduced by the same formula text, and a constant by a number within the writer's tolerance of the one
-//! written (a length goes into the file as the shortest decimal that reads back, and comes out as the frame's centre and size, so `PinX` is the centre,
-//! within a rounding), whatever its unit (a unit says only how a value shows). A cell the rebuild leaves out is reproduced when the model
-//! holds it as the constant 0 where 0 is its default (`Angle`, `FlipX`, `FlipY`). Nothing is reproduced that the rebuild does not give: a cell of the
-//! model that no native markup says (a user cell, a layer, a master's data, a section the writer does not write) is tier 2. **The check of the bytes made
-//! reads the file back and compares, so a rebuild predicted too kindly is a refused save and never a silent loss** (the writer's `check_tier2`).
+//! **The check of the bytes made reads the file back and compares** ([`reads_back`]), so a rebuild predicted too kindly is a refused save and never a
+//! silent loss.
+
+mod rebuild;
 
 use std::sync::Arc;
 
@@ -63,7 +59,7 @@ pub(crate) struct Display {
     /// `FillPattern` reads as the solid 1, which LibreOffice's parent style `standard` gives too, and the reader then leaves no local cell: a plain save of the file would call the carried
     /// pattern stale and drop it).
     pub unjudged: Vec<&'static str>,
-    /// The shadow the style says, as the reader will make it (`write::shadow`): what the fingerprints of the shadow's items stand for.
+    /// The shadow the style says, as the reader will make it (`write::styling::shadow`): what the fingerprints of the shadow's items stand for.
     pub shadow: Option<Box<Sheet>>,
 }
 
@@ -129,7 +125,7 @@ fn constant_near(cell: Option<&Cell>, want: f64) -> bool {
     matches!(cell.formula, FormulaSlot::Absent)
         && cell.extra.is_none()
         && cell.raw.is_empty()
-        && cell.value.as_ref().and_then(diacraft_doc::Value::number).is_some_and(|n| crate::write::lengths::same(n, want))
+        && cell.value.as_ref().and_then(diacraft_doc::Value::number).is_some_and(|n| crate::write::markup::lengths::same(n, want))
 }
 
 /// Whether a cell holds a number and no formula and nothing else of its own: what an end of a segment is (the reader reads each from its attribute).
@@ -316,52 +312,22 @@ fn put_outline(p: &mut Sheet, m: &Sheet, n: &Native<'_>) {
     }
 }
 
-/// The sheet the reader rebuilds from what was written natively. See the module documentation.
+/// The sheet the reader rebuilds from what was written natively: each cell and section the rebuild reproduces is the model's own, and the reader's
+/// form stands in place of each it does not. A formula is reproduced by the same text, and a constant by a number within the writer's tolerance of
+/// the one written, whatever its unit (`PinX` comes back as the frame's centre, within a rounding). A cell the rebuild leaves out is reproduced when
+/// the model holds it as the constant 0 where 0 is its default (`Angle`, `FlipX`, `FlipY`). A cell that no native markup says (a user cell, a layer,
+/// a master's data, a section the writer does not write) is tier 2.
 pub(crate) fn rebuilt(shape: &Shape, n: &Native<'_>) -> Sheet {
     let m: &Sheet = &shape.sheet;
     let mut p = Sheet { links: m.links, ..Sheet::default() };
-    let keep = |p: &mut Sheet, name: &str, ok: bool| {
-    };
-            keep(&mut p, "Width", constant_near(pin("Width"), w));
-            keep(&mut p, "Height", constant_near(pin("Height"), h));
-            let off =
-                |name: &str, said: f64| pin(name).and_then(|c| c.value.as_ref()?.number()).is_some_and(|v| !crate::write::lengths::same(v, said));
-            keep(&mut p, "LocPinX", !off("Width", w) && formula_is(pin("LocPinX"), "Width*0.5"));
-            keep(&mut p, "LocPinY", !off("Height", h) && formula_is(pin("LocPinY"), "Height*0.5"));
-            keep(&mut p, "PinX", constant_near(pin("PinX"), px));
-            keep(&mut p, "PinY", constant_near(pin("PinY"), py));
-                    keep(&mut p, name, constant_near(m.cells.get(name), value));
-            keep(&mut p, "BeginX", end("BeginX", n.glued[0]));
-            keep(&mut p, "BeginY", end("BeginY", n.glued[0]));
-            keep(&mut p, "EndX", end("EndX", n.glued[1]));
-            keep(&mut p, "EndY", end("EndY", n.glued[1]));
-            keep(&mut p, "Width", formula_is(pin("Width"), "SQRT((EndX-BeginX)^2+(EndY-BeginY)^2)"));
-            keep(&mut p, "Height", constant_near(pin("Height"), 0.0));
-            keep(&mut p, "Angle", formula_is(pin("Angle"), "ATAN2(EndY-BeginY,EndX-BeginX)"));
-            keep(&mut p, "PinX", formula_is(pin("PinX"), "(BeginX+EndX)/2"));
-            keep(&mut p, "PinY", formula_is(pin("PinY"), "(BeginY+EndY)/2"));
-            keep(&mut p, "LocPinX", formula_is(pin("LocPinX"), "Width*0.5") && length.is_none_or(|l| holds("LocPinX", l * 0.5)));
-            keep(&mut p, "LocPinY", formula_is(pin("LocPinY"), "Height*0.5") && holds("LocPinY", 0.0));
-            for name in crate::write::own::POSE_CELLS {
-    // The style cells written natively: each reads back as written, and **one with a formula as the constant it was worked out to** (its attribute says the value, so its
-    // formula is carried beside it).
-    // The cells and sections the reader makes from the display forms written: where the model holds the cell as the reader gives it, it is the cell above; otherwise the reader's cell is
-    // another than the model's, and the model's is carried against it (or taken out, when the model has none).
-    if let Some(display) = n.display {
-        put_display(&mut p, display);
-        put_route(&mut p, m, n.route);
-    // The layer: what the reader makes of the `draw:layer` written (a row of the page's layers, as text), which the model's `LayerMember` is when it says the same.
+    rebuild::put_frame(shape, m, n, &mut p);
+    rebuild::put_style_cells(m, n, &mut p);
+    rebuild::put_display_forms(m, n, &mut p);
+    rebuild::put_layer(n, &mut p);
     put_outline(&mut p, m, n);
-    // A text the file says whole: its rows are what the reader gives back (modulo the `IX`es it numbers anew). A size of 0 is written as the least the file takes, which the
-    // reader gives back: the `Character` rows ride in tier 2, with the 0.
-            if crate::write::runs::zero_size_in(s) {
-    // The reader gives every shape it reads the four standard rows, a line and a connector included: a model that holds no `Connection` section has it
-    // gone, whatever its frame (a segment with none came back with four, and the check after the save named them).
-    // The `User` section the reader rebuilds: a connector's `DiaCraftRoute` row (the model's own, which marks a route the router may route again), then the title and the description
-    // written natively, each as the row the files hold. A connector that lacks the marker is tier 2; so is a section that holds any other row, a row of another form, and a
-    // section with cells of its own: the delta against the section rebuilt carries it whole, and a model that holds none of the rows the reader makes has them taken away (`Gone`).
-    let marker: Option<Vec<Arc<diacraft_doc::Row>>> = if n.connector || n.object {
-    let alt_rows: Vec<Arc<diacraft_doc::Row>> = n
+    rebuild::put_text_rows(m, n, &mut p);
+    rebuild::put_connection_rows(m, n, &mut p);
+    rebuild::put_user_section(m, n, &mut p);
     p
 }
 
@@ -391,8 +357,6 @@ fn rebuilt_text(plain: &str) -> Option<Text> {
     (!plain.is_empty()).then(|| Text { parts: vec![TextPart::Chars(Arc::from(plain))], ..Default::default() })
 }
 
-/// [`tier2_with`] for a shape with no markers.
-#[cfg(test)]
 /// A shape's tier 2: what of it the rebuild from `n` does not give. `referenced`: another shape's formula or glue names this shape, so that it keeps its `ID`. `markers` are the
 /// deleted-member markers of a shape written as one element because its members are all markers: its shell holds them.
 pub(crate) fn tier2_with(shape: &Shape, n: &Native<'_>, referenced: bool, markers: &[crate::delmarkers::Marker]) -> Tier2 {
@@ -444,7 +408,7 @@ pub(crate) fn tier2_with(shape: &Shape, n: &Native<'_>, referenced: bool, marker
     t.kind = (shape.kind == ShapeType::Guide).then_some(ShapeType::Guide);
     // The VSDX data no ODF attribute says, and the foreign data beyond the picture: shells of the shape and of its foreign data.
     t.vsdx = super::shell::shape_shell_with(shape, &n.expected, markers).map(Arc::new);
-    let reads = n.picture_bytes.map(|bytes| crate::picturetype::held_kind(bytes).map(|kind| kind.foreign));
+    let reads = n.picture_bytes.map(|bytes| crate::package::picturetype::held_kind(bytes).map(|kind| kind.foreign));
     t.foreign = shape.foreign.as_deref().and_then(|f| super::shell::foreign_shell(f, reads));
     gone.sort_by_cached_key(Gone::token);
     gone.dedup();
@@ -505,10 +469,10 @@ pub(crate) fn restore_inherited(t: &mut Tier2, doc: &Document, at: &ShapeRef, sh
     }
     steps
 }
-
 /// Whether `shown` is what a shape reads for the style cell `name` with no cell of its own: its master shape's cell, or else the cell of the style its own link of the cell's family names (`links`;
 /// the root style where it names none), or else the cell's default (a line end's size is 2, medium; every other is 0). A value the theme gives (`Themed`) is what the engine shows from the theme.
 /// A colour held as an index of the palette is the colour of the index.
+#[expect(clippy::cast_possible_truncation, reason = "a palette index is checked from 0 to 1e9 before the cast")]
 fn shows_the_inherited(res: &Resolver<'_>, doc: &Document, (master, links): (&Shape, Links), name: &str, shown: &Value) -> bool {
     let held = match master.sheet.cells.get(name) {
         Some(cell) => match &cell.value {
@@ -527,10 +491,10 @@ fn shows_the_inherited(res: &Resolver<'_>, doc: &Document, (master, links): (&Sh
     };
     let Some(held) = held else {
         let default = if matches!(name, "BeginArrowSize" | "EndArrowSize") { 2.0 } else { 0.0 };
-        return shown.number().is_some_and(|n| crate::write::lengths::same(n, default));
+        return shown.number().is_some_and(|n| crate::write::markup::lengths::same(n, default));
     };
     match (held.number(), shown.number()) {
-        (Some(a), Some(b)) => crate::write::lengths::same(a, b),
+        (Some(a), Some(b)) => crate::write::markup::lengths::same(a, b),
         (Some(index), None) => {
             // As the readers of the drawing take an index: one that is no entry of the palette is entry 0.
             let index = if (0.0..1.0e9).contains(&index) { index.round() as i64 } else { 0 };
@@ -545,7 +509,7 @@ fn shows_the_inherited(res: &Resolver<'_>, doc: &Document, (master, links): (&Sh
 /// end cell holds another value there (a shape outside a group, whose frame is the page).
 ///
 /// **Why.** The model holds the ends of a member of a group in the group's frame, and the file holds them in the page's (a `draw:g` has no frame of its own). The reader judges a carried end
-/// against the markup's, which is the page's, and takes the group's corner off the end cells of each member once it has measured the group (`read::shapes::translate`), the carried ones
+/// against the markup's, which is the page's, and takes the group's corner off the end cells of each member once it has measured the group (`read::elements::shapes`), the carried ones
 /// among them. An end held in the group's frame was taken for one that another program had moved, and the file's own end stood in its place: a glue formula carried on it (`_WALKGLUE`)
 /// was lost. The carried ends are written in the page's frame, so that the reader keeps them and puts them in the group's like the markup's. The copy is for the attributes
 /// only: the check of the file made compares what it reads with the model's cells, `t` as it is.
@@ -567,8 +531,8 @@ pub(crate) fn with_ends_on_page(t: &Tier2, page: &[(f64, f64); 2]) -> Option<Tie
 /// **A turn or a flip that DiaCraft's data carries for a member of a turned or flipped group, as the page shows it** (the reader takes it back into the group's frame
 /// with what the markup gives, as it takes a carried end): the value of a carried `Angle` is `a + gx gy theta` and of a carried flip is the group's flip taken
 /// off or put on, for the page pose `parent` of the frame the shape is in. Cells that hold no number stay; nothing changes for a frame that is not turned or flipped.
-pub(crate) fn turn_cells_on_page(cells: &mut Cells, parent: crate::write::own::PageTurn) {
-    if parent == crate::write::own::PageTurn::NONE {
+pub(crate) fn turn_cells_on_page(cells: &mut Cells, parent: crate::write::elements::own::PageTurn) {
+    if parent == crate::write::elements::own::PageTurn::NONE {
         return;
     }
     let handed = parent.flips.0 * parent.flips.1;
@@ -782,25 +746,5 @@ pub(crate) fn reads_back(t: &Tier2, read: &Shape, steps: &mut u64) -> Result<(),
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use diacraft_doc::{CellExtra, Links, Row};
-
-        let mut shape = Shape::new(4);
-        let base_row = || Row {
-            name: Some(Arc::from("r")),
-            ix: Some(1),
-            local_name: Some(Arc::from("L")),
-            row_type: Some(Arc::from("MoveTo")),
-            ..Row::default()
-        };
-        assert!(
-            text.sheet.cells.get("LocPinX").is_some_and(|c| c.value.as_ref().and_then(diacraft_doc::Value::number).is_none()),
-            "the place is a text"
-        );
-        assert!(
-            !drops(turned, &carried(&[("PinX", 1.0), ("PinY", -0.5), ("LocPinX", 0.0)])),
-            "the pin at the left of the middle line, turned a quarter"
-        );
-        for name in crate::write::own::POSE_CELLS {
-}
+#[path = "../../../../unit-tests/crates/odg/src/ext/native/tests.rs"]
+mod tests;

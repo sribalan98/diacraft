@@ -5,19 +5,21 @@
 //! are the same after a group and an ungroup.
 
 use diacraft_doc::{CellAddr, Document, Lookup, Owner, Resolver, ShapeRef, SheetRef};
-use diacraft_engine::draw::{Pose, shape_corners};
+use diacraft_engine::draw::{Pose, shape_corners, shapedata::type_number};
 use diacraft_engine::{EngineError, Session};
 use diacraft_render::{Rendered, Renderer, View};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::edit_foreign::{Dir, opened};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
+use crate::draw::shapes::edit_foreign::{Dir, opened};
 use crate::{Snapshot, bad_params_msg, blank_session, check_session, run, snapshot};
-
-type P = (f64, f64);
 
 /// How near two numbers of a page, in inches, are the same: a cell holds nine places.
 const TOL: f64 = 1.0e-8;
+
+const PX_PER_INCH: f64 = 100.0;
+
+type P = (f64, f64);
 
 fn near(a: f64, b: f64) -> bool {
     (a - b).abs() < TOL
@@ -107,8 +109,6 @@ fn assert_unchanged(s: &Session, before: &Snapshot, what: &str) {
     assert_eq!(now.document, before.document, "{what}: the document");
     assert_eq!((now.undo_steps, now.redo_steps, now.revision), (before.undo_steps, before.redo_steps, before.revision), "{what}: no step");
 }
-
-const PX_PER_INCH: f64 = 100.0;
 
 fn render(s: &Session) -> Rendered {
     let d = s.document().unwrap();
@@ -428,9 +428,9 @@ fn three_in_a_group() -> (Session, u32) {
 /// The color of the page's pixel at `(x, y)` inches from its lower left corner.
 fn pixel(s: &Session, (x, y): P) -> [u8; 4] {
     let picture = render(s);
-    let (column, row) = ((x * PX_PER_INCH) as usize, picture.height as usize - (y * PX_PER_INCH) as usize);
-    let start = (row * picture.width as usize + column) * 4;
-    picture.rgba_premul[start..start + 4].try_into().unwrap()
+    let column = usize::try_from(type_number((x * PX_PER_INCH).trunc()).unwrap()).unwrap();
+    let row = usize::try_from(picture.height).unwrap() - usize::try_from(type_number((y * PX_PER_INCH).trunc()).unwrap()).unwrap();
+    *picture.rgba_premul.as_chunks::<4>().0.get(row * picture.width as usize + column).unwrap()
 }
 
 /// The new group goes to the front of the page: a shape that covered the member is covered by it afterwards.
@@ -1005,6 +1005,8 @@ fn a_file_with_a_group_is_saved_and_read_back_with_the_groups_it_was_given() {
         assert!(a.iter().zip(&b).all(|(p, q)| near_p(*p, *q)), "{id}");
     }
 }
+
+// ----------------------------------------------------------------------------------------------------------------------
 
 /// What a cell of shape `id` on page 1 holds: its formula, its cached value and its error, if it has the cell.
 fn cell_of(d: &Document, id: u32, name: &str) -> Option<(Option<String>, Option<String>, Option<String>)> {

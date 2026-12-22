@@ -15,6 +15,7 @@ fn every_profile_is_one_the_solid_builder_takes_and_runs_from_the_face_outward()
     }
     assert!(crate_profile(0).is_none() && crate_profile(13).is_none());
 }
+
 #[test]
 fn a_colour_is_taken_by_a_share_and_held_to_the_channels() {
     let matte = Shading::stand_in();

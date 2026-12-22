@@ -1,7 +1,9 @@
+//! The `Ruler & Grid` cells of a page, each axis as `(x, y)`, in drawing inches (`V`), as the page sheet holds them or the root does.
 
 use diacraft_doc::{CellAddr, SheetRef};
 use diacraft_units::{Unit, parse_unit};
 
+use super::{Axis, COARSE_AT_125, GridLook, Ladder, Marks, SLACK, Thresholds, finest_of, major_of};
 use crate::draw::Reader;
 
 /// The smallest pitch of a ruler counted in halves, in its unit (1/8), which doubles until the ticks are far enough apart.
@@ -12,9 +14,14 @@ const MAX_DOUBLINGS: u32 = 40;
 
 /// A major is one drawing unit while a unit is at least this many points on the screen (0.3 of a logical inch, our reading of the
 /// measured 28.8)...
+pub(super) const MAJOR_LEAST: f64 = 28.8;
+
+/// ... and at most this many (ten times it; the run bracketed it between 288 and 292).
+pub(super) const MAJOR_MOST: f64 = 288.0;
 
 /// Measured at 125% display scaling (120 dpi).
 const FINEST_AT_125: Thresholds = Thresholds { twice: 9.40, two_and_a_half: 9.44 };
+
 /// Measured at 100% display scaling (96 dpi).
 const FINEST_AT_100: Thresholds = Thresholds { twice: 9.744, two_and_a_half: 9.80 };
 
@@ -24,14 +31,17 @@ const SCALING_SPLIT: f64 = 1.125;
 /// **our inference** from the measurements (1.97 to 2.03 times): Normal makes the thresholds twice as large; Fine is the thresholds
 /// themselves.
 const NORMAL_FACTOR: f64 = 2.0;
+
 /// At 100% display scaling, **our inference**: four times Fine's thresholds (38.98 and 39.2), inside the measured bracket (above 38.4, at
 /// most 40.8).
 const COARSE_FACTOR_AT_100: f64 = 4.0;
 
 /// Where even the major is too close the lines go to the smallest whole multiple of it that is not (twice it was the most seen); a bound
 /// for a hostile zoom.
+pub(super) const MAX_MULTIPLE: f64 = 1.0e6;
 
 /// A next coarser step more than this many times the size is the 2.5 of the ladder (5 to 2, 2.5 to 1), and one under it the 2 (2 to 1, 1 to 0.5).
+pub(super) const RATIO_SPLIT: f64 = 2.25;
 
 /// A fixed grid keeps its lines at least this many device pixels apart, at every display scaling.
 const FIXED_LEAST_PIXELS: f64 = 3.5;
@@ -41,8 +51,13 @@ const MAX_THINNING: f64 = 1.0e12;
 
 /// How far under the major its divisors are looked for (ten thousand times smaller): far more than the measured thresholds need (the finest is at
 /// least a thirtieth of the major), and a bound for a hostile spacing.
+pub(super) const DIVISORS_RANGE: f64 = 1.0e4;
+
 /// The roots of the `Ruler & Grid` cells, which a page that holds none reads.
 const ROOT_GRID_DENSITY: f64 = 8.0;
+
+const ROOT_RULER_DENSITY: f64 = 32.0;
+
 /// The `Ruler & Grid` cells of a page, each axis as `(x, y)`, in drawing inches (`V`), as the page sheet holds them or the root does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GridCells {
@@ -140,6 +155,7 @@ impl GridCells {
     }
 
     /// The ruler's subdivisions on one axis at this zoom, in paper inches.
+    #[expect(clippy::cast_possible_truncation, reason = "a ruler density is a whole number cell")]
     pub fn ruler(&self, axis: Axis, k: f64, zoom: f64) -> Option<Marks> {
         let (density, origin) = (Self::pick(self.ruler_density, axis), Self::pick(self.ruler_origin, axis));
         let min_points = match density.round() as i64 {
@@ -200,6 +216,7 @@ fn ladder_at_least(x: f64) -> f64 {
 
 /// The thresholds of a density at a display scaling, in points. Fine is the measured thresholds of the scaling; Normal twice
 /// them; Coarse the measured 38.4 at 125% and four times Fine's at 100%. Any other density reads as Normal.
+#[expect(clippy::cast_possible_truncation, reason = "a grid density is a whole number cell")]
 fn thresholds(density: f64, scaling: f64) -> Thresholds {
     let at_125 = scaling >= SCALING_SPLIT;
     let fine = if at_125 { FINEST_AT_125 } else { FINEST_AT_100 };
@@ -210,6 +227,8 @@ fn thresholds(density: f64, scaling: f64) -> Thresholds {
         2 => times(COARSE_FACTOR_AT_100),
         _ => times(NORMAL_FACTOR),
     }
+}
+
 /// Whether a ruler counts in halves (eighths and their doublings), against tens: the fractional inch and mile (`IN_F`,
 /// `MI_F`), and feet and inches, whose ruler writes inches; every other unit, the decimal inch and mile among them, steps by 1, 2 and 5 times a power of ten, as the reference's
 /// ruler on a decimal-inch page read.
@@ -217,3 +236,10 @@ fn counts_in_halves(unit: Unit) -> bool {
     matches!(unit, Unit::InchFine | Unit::MileFine | Unit::FeetInches)
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/snap/grid/grid_cells/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/snap/grid/grid_cells/kani_proofs.rs"]
+mod kani_proofs;

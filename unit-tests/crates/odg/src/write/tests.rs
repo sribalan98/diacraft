@@ -1,3 +1,9 @@
+mod read_back;
+
+use std::sync::Arc;
+
+use super::{paragraphs::zero, styling::styles, *};
+use diacraft_container::ContainerError;
 
 /// The colour of the text, a formula, which the markup cannot say: the rows ride in DiaCraft's data.
 const COLOUR: &str = "RGB(200,30,30)";
@@ -20,12 +26,14 @@ fn limit(r: Result<(), WriteError>) -> Option<(&'static str, u64)> {
 }
 
 /// A part of `n` automatic graphic styles `gr1` to `grN`, each with graphic properties holding `draw:fill`, and the `n` styles a save made.
+fn made_styles(n: usize) -> (String, Vec<styling::styles::Written>) {
     let body: String = (1..=n)
         .map(|k| format!(r#"<style:style style:name="gr{k}" style:family="graphic"><style:graphic-properties draw:fill="solid"/></style:style>"#))
         .collect();
     let part = format!(
         r#"<office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"><office:automatic-styles>{body}</office:automatic-styles><office:body><office:drawing><draw:page/></office:drawing></office:body></office:document-content>"#
     );
+    let made = (1..=n).map(|k| styles::Written { name: format!("gr{k}"), family: Fam::Graphic, attrs: vec![(Ns::Draw, "fill")], prop: 0 }).collect();
     (part, made)
 }
 
@@ -98,6 +106,8 @@ fn out_of(texts: Vec<PagedParas>, kid_edits: Vec<PagedAttrs>) -> PartOut {
         gone: HashMap::new(),
         edited: Vec::new(),
         styles: Vec::new(),
+        masters_inserted: Vec::new(),
+        masters_removed: Vec::new(),
         texts,
         kid_edits,
         markers: std::collections::BTreeSet::new(),
@@ -132,6 +142,7 @@ fn the_read_back_of_the_zero_width_elements_refuses_a_paragraph_that_does_not_ho
     let limits = Limits::default();
     let (bookmark, soft, title) = ("<text:bookmark text:name=\"B\"/>", "<text:soft-page-break/>", "<text:title>T</text:title>");
     let (start, end) = ("<text:bookmark text:name=\"S\"/>", "<text:bookmark text:name=\"E\"/>");
+    let check = |zero: Vec<paragraphs::zero::Expect>| {
         let paras = vec![(0, "abcd".to_owned()), (1, "efT".to_owned()), (2, "gh".to_owned())];
         let mut out = out_of(vec![(0, 1, paras)], Vec::new());
         out.zero = vec![(0, 1, zero)];
@@ -139,6 +150,9 @@ fn the_read_back_of_the_zero_width_elements_refuses_a_paragraph_that_does_not_ho
         let r = check_made_texts(&bytes, false, &[(PartKind::Content, out)], &limits, &mut work);
         (r, work.checked_zero)
     };
+    let exact =
+        |index: usize, items: &[(usize, &str)]| zero::Expect::Exact { index, items: items.iter().map(|(at, s)| (*at, (*s).to_owned())).collect() };
+    let edges = |index: usize, start: &[&str], end: &[&str]| paragraphs::zero::Expect::Edges {
         index,
         start: start.iter().map(|s| (*s).to_owned()).collect(),
         end: end.iter().map(|s| (*s).to_owned()).collect(),
@@ -182,17 +196,29 @@ fn the_read_back_of_the_paragraphs_the_geometry_and_the_page_edits_runs_and_refu
     );
     let bytes = package_of(&content, &styles);
     let limits = Limits::default();
+    read_back::the_paragraphs_read_back(&bytes, &limits);
+    read_back::the_geometry_element_attributes_are_read_back(&bytes, &limits);
+    let width = read_back::the_page_edits_are_read_back(&styles, &content, &limits);
+    read_back::a_master_page_that_should_be_gone_and_is_not_is_refused(&styles, &content, &limits, &width);
+    let steps = read_back::a_page_the_save_added_is_checked(&styles, &content, &limits);
+    read_back::a_cap_one_under_the_steps_refuses(&styles, &content, &limits, steps);
+}
+
 fn bytes_for_pages(styles: &str, content: &str) -> Vec<u8> {
     package_of(content, styles)
 }
 
 #[test]
 fn the_check_of_the_page_edits_is_one_look_in_an_index_of_the_master_pages_and_the_layouts_for_each_plan_and_is_charged() {
+    // Security finding: each plan walked every master page and every layout, uncharged. The steps are two for each plan, and the same
     // whether the part holds 10 more master pages and layouts or 2,000.
     let limits = Limits::default();
     let mut steps = Vec::new();
     for extra in [10usize, 2_000] {
         let bytes = pages_package(50, extra);
+        let plans = crate::write::splice::styles::pages::PagesPlan {
+            plans: (0..50)
+                .map(|i| crate::write::splice::styles::pages::PagePlan {
                     scan_page: Some(i),
                     made_page: i,
                     master: format!("M{i}"),
@@ -211,6 +237,9 @@ fn the_check_of_the_page_edits_is_one_look_in_an_index_of_the_master_pages_and_t
     assert_eq!(steps[0], steps[1], "the cost follows the plans and not the master pages: {steps:?}");
     // A cap under the count refuses.
     let bytes = pages_package(50, 0);
+    let plans = crate::write::splice::styles::pages::PagesPlan {
+        plans: (0..50)
+            .map(|i| crate::write::splice::styles::pages::PagePlan {
                 scan_page: Some(i),
                 made_page: i,
                 master: format!("M{i}"),
@@ -245,8 +274,11 @@ fn master_pages_are_moved_on_by_the_copies_before_them_with_a_search_and_not_a_c
     };
     assert_eq!((after(0, &[], &[1]), after(1, &[], &[1]), after(2, &[], &[1]), after(5, &[], &[1, 3])), (0, 1, 1, 3));
     assert_eq!(after(4, &[1], &[0]), 4, "one more and one less");
+    // Security finding: 100,000 master pages and 50,000 copies; a count of the copies for each page is 5 * 10^9 steps, a search is
     // under a million.
     let inserted: Vec<usize> = (0..50_000).map(|i| i * 2).collect();
+    let total: usize = (0..100_000).map(|k| moved(k, &inserted)).sum();
+    assert!(total > 0, "100,000 pages are moved");
     // The same answers as a count, over a range.
     for k in 0..200 {
         assert_eq!(moved(k, &inserted[..20]), k + inserted[..20].iter().filter(|m| **m < k).count());
@@ -255,6 +287,7 @@ fn master_pages_are_moved_on_by_the_copies_before_them_with_a_search_and_not_a_c
 
 #[test]
 fn the_check_of_the_styles_made_is_one_look_in_an_index_of_the_definitions_for_each_style_and_is_charged() {
+    // Security finding: a walk of every definition for each style made was quadratic in them and charged no step. Chained sizes of
     // the same shape: the steps the check takes are the styles it looks up, one each, at 500, 2,000 and 8,000 (a ratio of 4, not 16).
     let limits = Limits::default();
     let mut steps = Vec::new();
@@ -288,6 +321,7 @@ fn the_check_of_the_styles_made_is_one_look_in_an_index_of_the_definitions_for_e
     assert!(work.scope_steps <= 60, "{} steps taken for a cap of 50", work.scope_steps);
     // A style that is missing, one that is there twice and one of another family are each refused.
     let (part, mut made) = made_styles(3);
+    made.push(styling::styles::Written { name: "gr9".to_owned(), family: Fam::Graphic, attrs: Vec::new(), prop: 0 });
     assert!(why(check_styles(part.as_bytes(), &made, &[], PartKind::Content, &limits, &mut WriteWork::default())).contains("not there once"));
     let twice = part.replace("gr3", "gr2");
     let (_, made) = made_styles(3);
@@ -309,6 +343,8 @@ fn declared_faces(n: usize) -> (String, Vec<(String, String)>) {
 #[test]
 fn the_check_of_the_faces_made_looks_for_each_once_for_its_family_and_is_held_to_the_step_cap() {
     let limits = Limits::default();
+    let check =
+        |part: &str, faces: &[(String, String)], work: &mut WriteWork| check_styles(part.as_bytes(), &[], faces, PartKind::Content, &limits, work);
     let (part, faces) = declared_faces(50);
     let mut work = WriteWork::default();
     assert!(check(&part, &faces, &mut work).is_ok());
@@ -408,6 +444,7 @@ fn an_id_written_twice_is_refused_by_the_check_of_tier_2_and_the_same_file_with_
     assert!(why(check_tier2(&package(5), &outs(), &limits, &mut WriteWork::default())).contains("another ID"));
 }
 
+/// The read-back through the reader, each check by itself: the number of paragraphs the shape reads as is the
 /// model's, and each paragraph the save wrote reads as the text the model has. Deleting either check leaves the rest of the suite passing, since the scan
 /// of the part made refuses the same faults first.
 #[test]
@@ -431,6 +468,8 @@ fn the_read_back_through_the_reader_refuses_a_count_of_paragraphs_and_a_text_tha
         out.read_back = vec![ReadBack { page_at: 0, ordinal: 1, paragraphs, written }];
         [(PartKind::Content, out)]
     };
+    let check =
+        |paragraphs: usize, written: Vec<(usize, String)>| check_read_back(&bytes, &outs(paragraphs, written), &limits, &mut WriteWork::default());
     // The paragraphs the model has are the two the file reads as, and the ones written read as they are.
     assert!(check(2, vec![(0, "one".to_owned()), (1, "two".to_owned())]).is_ok());
     assert!(check(2, Vec::new()).is_ok());
@@ -533,6 +572,10 @@ fn the_words_a_harness_compares_are_each_their_own() {
         assert_eq!(error.class(), *word);
         assert!(error.to_string().contains(said), "{word}: {error}");
     }
+    let written =
+        Written { bytes: vec![0; 5], index: ShapeIndex::default(), notes: vec![SaveNote::SignatureStale], edited: true, work: WriteWork::default() };
+    let shown = format!("{written:?}");
+    assert!(shown.contains("Written") && shown.contains("bytes: 5") && shown.contains("SignatureStale") && shown.contains("edited: true"), "{shown}");
 }
 
 /// A package of one page that holds `body`, made by the container's writer.
@@ -542,6 +585,7 @@ fn package(body: &str) -> Vec<u8> {
 
 /// As [`package`], with `styles.xml` left out when `styles_part` is false.
 fn package_with(body: &str, styles_part: bool) -> Vec<u8> {
+    package_bound(body, styles_part, markup::scan::SVG_URI)
 }
 
 /// As [`package_with`], with the prefix `svg` bound to `svg_uri`.
@@ -568,6 +612,7 @@ fn package_bound(body: &str, styles_part: bool, svg_uri: &str) -> Vec<u8> {
         r#"<manifest:file-entry manifest:full-path="styles.xml" manifest:media-type="text/xml"/></manifest:manifest>"#
     );
     let mut w = ArchiveWriter::new();
+    let parts = [("mimetype", "application/vnd.oasis.opendocument.graphics", Method::Stored), ("content.xml", content.as_str(), Method::Deflated)];
     for (name, data, method) in parts {
         assert!(w.add(name, data.as_bytes(), method).is_ok());
     }
@@ -702,6 +747,7 @@ fn the_check_of_the_bytes_made_reads_the_tags_by_the_part_they_are_in() {
 
 #[test]
 fn an_edit_that_writes_a_value_the_reader_refuses_or_a_name_twice_is_not_kept() {
+    // The faults injected through `crate::fault`: the same save is made without one, and with each it is refused by the check of the bytes made, in
     // words that say which (and not by the scan of tags, which sees neither).
     use diacraft_doc::Value;
     let limits = Limits::default();
@@ -717,6 +763,16 @@ fn an_edit_that_writes_a_value_the_reader_refuses_or_a_name_twice_is_not_kept() 
         let before = cell.value.as_ref().and_then(Value::number).unwrap_or(0.0);
         cell.value = Value::from_number(before + 0.5);
     }
+    let save = |fault: crate::fault::Fault| {
+        crate::fault::arm_fault(fault);
+        let saved = write_with(&doc, Some(&OriginalPackage { bytes: &bytes, index: &report.index }), &WriteOptions::default());
+        crate::fault::arm_fault(crate::fault::Fault::Off);
+        saved
+    };
+    assert!(save(crate::fault::Fault::Off).is_ok_and(|w| w.edited), "the move is saved when nothing is wrong");
+    let unreadable = save(crate::fault::Fault::Unreadable);
+    assert!(why(unreadable.map(|_| ())).contains("the reader does not read what the save wrote as"), "a value the reader refuses");
+    let repeated = save(crate::fault::Fault::Repeated);
     assert!(why(repeated.map(|_| ())).contains("twice"), "an attribute written twice");
 }
 
@@ -737,12 +793,20 @@ fn a_tag_that_declares_a_prefix_twice_is_not_kept_though_it_scans() {
         let before = cell.value.as_ref().and_then(Value::number).unwrap_or(0.0);
         cell.value = Value::from_number(before + 0.5);
     }
+    let save = |fault: crate::fault::Fault| {
+        crate::fault::arm_fault(fault);
+        let saved = write_with(&doc, Some(&OriginalPackage { bytes: &bytes, index: &report.index }), &WriteOptions::default());
+        crate::fault::arm_fault(crate::fault::Fault::Off);
+        saved
+    };
+    let made = save(crate::fault::Fault::Off).unwrap_or_else(|e| panic!("the move was refused: {e}"));
     assert!(made.edited);
     let content =
         crate::package::Package::read(&made.bytes, &limits).ok().and_then(|p| p.part("content.xml").map(<[u8]>::to_vec)).unwrap_or_default();
     let content = String::from_utf8(content).unwrap_or_default();
     assert_eq!(content.matches("xmlns:svg1=").count(), 1, "{content}");
     assert!(content.contains("svg1:x=") && content.contains("svg1:y="), "{content}");
+    let twice = why(save(crate::fault::Fault::DeclaredTwice).map(|_| ()));
     assert!(twice.contains("content.xml") && twice.contains("declares one namespace prefix twice"), "{twice}");
 }
 
@@ -771,9 +835,17 @@ fn a_flat_document_with_a_tag_that_declares_a_prefix_twice_is_not_kept_though_it
         let before = cell.value.as_ref().and_then(Value::number).unwrap_or(0.0);
         cell.value = Value::from_number(before + 0.5);
     }
+    let save = |fault: crate::fault::Fault| {
+        crate::fault::arm_fault(fault);
+        let saved = write_with(&doc, Some(&OriginalPackage { bytes: &bytes, index: &report.index }), &WriteOptions::default());
+        crate::fault::arm_fault(crate::fault::Fault::Off);
+        saved
+    };
+    let made = save(crate::fault::Fault::Off).unwrap_or_else(|e| panic!("the move was refused: {e}"));
     let text = String::from_utf8(made.bytes).unwrap_or_default();
     assert_eq!(text.matches("xmlns:svg1=").count(), 1, "{text}");
     assert!(text.contains("svg1:x=") && text.contains("svg1:y="), "{text}");
+    let twice = why(save(crate::fault::Fault::DeclaredTwice).map(|_| ()));
     assert!(twice.contains("the document has an element") && twice.contains("declares one namespace prefix twice"), "{twice}");
 }
 
@@ -801,6 +873,7 @@ fn retype_words(doc: &mut Document, text: &str) {
     let Some(shape) = Arc::make_mut(page).shapes.get_mut(0) else { panic!("no shape") };
     Arc::make_mut(shape).text = Some(Arc::new(Text { parts: vec![TextPart::Chars(Arc::from(text))], ..Default::default() }));
 }
+
 fn colour_words(doc: &mut Document) {
     use diacraft_doc::{Cell, CellName, Row, Section};
     let Some(page) = doc.pages.get_mut(0) else { panic!("no page") };
@@ -845,8 +918,10 @@ fn the_second_pass_spends_what_the_first_left(save: &dyn Fn(&WriteOptions, &mut 
         String::from_utf8_lossy(part.as_deref().unwrap_or(&w.bytes)).contains("fp-format")
     };
     // One pass: the read of what it wrote is refused, so no second pass is made.
+    crate::fault::arm_refuse_next_formats(true);
     let mut one = WriteWork::default();
     let first = save(&WriteOptions::default(), &mut one).unwrap_or_else(|e| panic!("one pass: {e}"));
+    assert!(!crate::fault::refuse_next_formats() && !stamped(&first), "one pass and no stamp");
     // Room for 1.8 passes of bytes: the second pass cannot be made, the first file is kept, and the two passes together stay within the cap. (Not 1.5: a save that lowers the second pass's cap by the
     // bytes of start tags the first looked at would hide the fault at that figure.)
     let cap = most_bytes(&one) + most_bytes(&one) * 4 / 5;
@@ -931,6 +1006,9 @@ fn a_first_pass_that_cannot_be_read_keeps_the_rows_and_refuses_nothing() {
         assert!(!String::from_utf8_lossy(&first).contains("fp-format"), "rows added by a save have none");
         let Ok((mut doc, report)) = read(&first, &limits) else { panic!("the first save did not read") };
         words(&mut doc, "one and a half");
+        crate::fault::arm_refuse_next_formats(true);
+        let saved = write_with(&doc, Some(&OriginalPackage { bytes: &first, index: &report.index }), &WriteOptions::default());
+        assert!(saved.is_ok() && crate::fault::refuse_next_formats(), "one pass, and no read for the formatting");
     }
     // A save that changes the shape's data and not its words stamps the rows with the formatting of the markup.
     let first = {
@@ -960,6 +1038,9 @@ fn a_first_pass_that_cannot_be_read_keeps_the_rows_and_refuses_nothing() {
         ("no room left for the read", false, &tight, false),
         ("a first pass that is read", false, &WriteOptions::default(), true),
     ] {
+        crate::fault::arm_refuse_next_formats(refuse);
+        let saved = retype(options, &mut WriteWork::default()).unwrap_or_else(|e| panic!("{case}: {e}"));
+        assert!(!crate::fault::refuse_next_formats(), "{case}: the first pass was read for its formatting");
         let text = String::from_utf8_lossy(&saved.bytes).into_owned();
         assert_eq!(text.contains("fp-format"), stamped, "{case}: {text}");
         let Ok((back, _)) = read(&saved.bytes, &limits) else { panic!("{case}: the save did not read") };
@@ -977,6 +1058,9 @@ fn a_first_pass_that_cannot_be_read_keeps_the_rows_and_refuses_nothing() {
 
 #[test]
 fn an_attribute_written_is_placed_by_the_element_it_is_on_and_the_ordinal_that_element_has_after_the_save() {
+    let shape = |at: usize| markup::scan::ScanShape {
+        kids: (0, 0),
+        kind: markup::scan::Kind::Rect,
         open: (at, at + 5),
         close_start: at + 5,
         end: at + 5,
@@ -985,6 +1069,8 @@ fn an_attribute_written_is_placed_by_the_element_it_is_on_and_the_ordinal_that_e
         scope: 0,
     };
     let pages = [
+        markup::scan::ScanPage { close_start: 90, end: 100, shapes: vec![shape(10), shape(30), shape(50)], ..Default::default() },
+        markup::scan::ScanPage { close_start: 190, end: 200, shapes: vec![shape(110), shape(130)], ..Default::default() },
     ];
     // Page 0 reorders its elements (1, 2, 3 become 2, 3, 1); on page 1 the first is gone and the second is the first's place.
     let new_ords: HashMap<usize, Vec<u32>> = HashMap::from([(0, vec![0, 2, 3, 1]), (1, vec![0, 0, 1])]);
@@ -1042,10 +1128,14 @@ fn what_a_save_holds_is_the_read_and_the_edit_together_and_an_index_no_read_made
         "a shape the index does not hold is a new shape, which a save writes: its growth is charged by the walk of the model"
     );
 }
+
 #[test]
 fn what_a_save_holds_beside_the_models_is_taken_from_the_sizes_the_archive_states() {
     use diacraft_container::zip::ArchiveWriter;
     // A package whose biggest entry is a picture, which is not a part a save inflates, and whose biggest part is `styles.xml`.
+    let root = r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0""#;
+    let content =
+        format!("<office:document-content {root}><office:body><office:drawing><draw:page/></office:drawing></office:body></office:document-content>");
     let styles =
         format!("<office:document-styles {root}><office:master-styles>{}</office:master-styles></office:document-styles>", " ".repeat(3_000));
     let picture = vec![7u8; 9_000];
@@ -1104,6 +1194,7 @@ fn the_read_back_of_the_tags_is_held_to_the_caps_of_the_save_it_checks() {
         .map(|(local, ordinal)| EditedTag { kind: PartKind::Content, page: 0, ordinal: *ordinal, ns: Ns::Svg, local })
         .collect();
     let run = |mut work: WriteWork| {
+        let Ok(mut scan) = scan_part(part.as_bytes(), PartKind::Content, &limits, &mut WriteWork::default()) else { panic!("the part did not scan") };
         let result = check_edited_tags(part.as_bytes(), &mut scan, &tags, &limits, &mut work);
         (result, work)
     };
@@ -1118,6 +1209,7 @@ fn the_read_back_of_the_tags_is_held_to_the_caps_of_the_save_it_checks() {
     assert!(limit(refused).is_some_and(|(what, max)| what.contains("steps") && max == 1));
     // A declaration on the tag is no attribute and costs no step: one prefix looked up, and three declarations beside it, are one step.
     let declared = content_part(r#"<draw:rect svg:x="1cm" xmlns:a="urn:a" xmlns:b="urn:b" xmlns:c="urn:c"/>"#);
+    let Ok(mut scan) = scan_part(declared.as_bytes(), PartKind::Content, &limits, &mut WriteWork::default()) else { panic!("the part did not scan") };
     let mut work = WriteWork { step_cap: 1, ..WriteWork::default() };
     let x = [EditedTag { kind: PartKind::Content, page: 0, ordinal: 1, ns: Ns::Svg, local: "x" }];
     assert!(check_edited_tags(declared.as_bytes(), &mut scan, &x, &limits, &mut work).is_ok(), "declarations cost no step");
@@ -1152,6 +1244,7 @@ fn a_file_the_manifest_omitted_gets_the_media_type_its_extension_says() {
     }
 }
 
+/// The decodes of the tier 2 that styles carry share one budget over the save, the items a read of the drawing has.
 #[test]
 fn the_decodes_of_a_save_share_one_budget_of_items_and_a_charge_past_it_is_refused_and_not_taken() {
     let limits = Limits { max_items: 100, ..Limits::default() };
@@ -1243,8 +1336,15 @@ fn the_read_back_of_the_markers_a_save_wrote_refuses_one_that_is_not_in_styles_x
     );
     let content = format!(r#"<office:document-content {root}><office:body><office:drawing/></office:body></office:document-content>"#);
     let styles = |inner: &str| format!(r#"<office:document-styles {root}><office:styles>{inner}</office:styles></office:document-styles>"#);
+    let four = crate::write::splice::styles::markers::Key { number: 4, band: 0 };
+    let art = crate::write::splice::styles::markers::art(four, &mut 0).unwrap_or_else(|e| panic!("{e}"));
+    let marker = crate::write::splice::styles::markers::element(four, &art, "draw", "svg", "");
     let outs = |kind: PartKind, numbers: &[u32]| {
         let mut out = out_of(Vec::new(), Vec::new());
+        out.markers = numbers
+            .iter()
+            .map(|n| crate::write::splice::styles::markers::Def::Marker(crate::write::splice::styles::markers::Key { number: *n, band: 0 }))
+            .collect();
         out.markers_written = out.markers.clone();
         vec![(kind, out)]
     };

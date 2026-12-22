@@ -1,7 +1,7 @@
 //! The laws of the infographics' handles and the item of Pie Slice: a drag of a chart's or a
 //! pictogram's handle writes the shares of its data, and Add 1% adds a per cent. The masters' figures are the family's (`family_infographics`), which reads the round charts here.
 
-use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef};
+use diacraft_doc::{CellAddr, Document, RowKey};
 use serde_json::{Value as Json, json};
 
 use crate::draw::Problem;
@@ -28,6 +28,8 @@ pub(in crate::stencil) struct RoundChart {
     pub round: Round,
     /// The handle (from 0) whose place sets the hole, and whether it stands right of the middle.
     pub hole: Option<(usize, bool)>,
+}
+
 impl Round {
     /// The turn the shares start at and the turn they cover.
     pub(in crate::stencil) fn span(self) -> (f64, f64) {
@@ -47,8 +49,6 @@ pub(super) fn drag(master: &str, doc: &Document, page: u32, id: u32, row: &str, 
     } else {
         None
     }
-}
-
 }
 
 /// The round chart the master `id` is, if it is one: its figure and its handles' law read it.
@@ -88,8 +88,6 @@ fn share_handle(id: &str, at: usize) -> Option<usize> {
     })
 }
 
-/// A number a cell of the shape `id` works out to.
-fn number(doc: &Document, page: u32, id: u32, addr: &CellAddr) -> Option<f64> {
 /// The place (from 0) of a handle a drag names: `Row_<n>` or the place itself.
 fn place_of(row: &str) -> Option<usize> {
     row.strip_prefix("Row_").and_then(|n| n.parse::<usize>().ok()).and_then(|n| n.checked_sub(1)).or_else(|| row.parse::<usize>().ok())
@@ -109,12 +107,15 @@ fn per_cent(share: f64) -> String {
 fn chart_writes(master: &str, doc: &Document, page: u32, id: u32, row: &str, delta: (f64, f64)) -> Option<Json> {
     let at = place_of(row)?;
     let next = at.checked_add(1)?;
-    let cell = |name: &str| number(doc, page, id, &CellAddr::direct(name));
-    let handle = |axis: &str| number(doc, page, id, &CellAddr::in_row("Control", None, RowKey::name(format!("Row_{next}").as_str()), axis));
+    let cell = |name: &str| super::shape_number(doc, page, id, &CellAddr::direct(name));
+    let handle =
+        |axis: &str| super::shape_number(doc, page, id, &CellAddr::in_row("Control", None, RowKey::name(format!("Row_{next}").as_str()), axis));
     let (hx, hy) = (handle("X")? + delta.0, handle("Y")? + delta.1);
     let (width, height) = (cell("Width")?, cell("Height")?);
     let data = |k: usize| {
-        number(doc, page, id, &CellAddr::in_row("Property", None, RowKey::name(format!("Data{k}").as_str()), "Value")).unwrap_or(0.0).clamp(0.0, 1.0)
+        super::shape_number(doc, page, id, &CellAddr::in_row("Property", None, RowKey::name(format!("Data{k}").as_str()), "Value"))
+            .unwrap_or(0.0)
+            .clamp(0.0, 1.0)
     };
     let write = |k: usize, share: f64| json!({"page": page, "id": id, "cell": format!("Prop.Data{k}"), "formula": per_cent(share)});
     let short = master.strip_prefix("statistical-infographic.")?;
@@ -164,7 +165,7 @@ fn boundary(k: usize, ended: f64, data: &dyn Fn(usize) -> f64, write: &dyn Fn(us
 
 /// Add 1% of Pie Slice: `Data 1` one per cent more, at most the whole turn, in one step.
 fn add_one_per_cent(doc: &mut Document, page: u32, id: u32) -> Result<(), Problem> {
-    let now = number(doc, page, id, &CellAddr::in_row("Property", None, RowKey::name("Data1"), "Value"))
+    let now = super::shape_number(doc, page, id, &CellAddr::in_row("Property", None, RowKey::name("Data1"), "Value"))
         .ok_or_else(|| Problem::bad(format!("shape {id} has no Data 1 row to add one per cent to")))?;
     let next = whole_per_cent(now + 0.01);
     let write = Write {
@@ -197,17 +198,15 @@ fn pictogram_writes(doc: &Document, page: u32, id: u32, row: &str, delta: (f64, 
     if row != "Row_1" && row != "0" {
         return None;
     }
-    let x = number(doc, page, id, &CellAddr::in_row("Control", None, RowKey::name("Row_1"), "X"))?;
-    let width = number(doc, page, id, &CellAddr::direct("Width"))?;
+    let x = super::shape_number(doc, page, id, &CellAddr::in_row("Control", None, RowKey::name("Row_1"), "X"))?;
+    let width = super::shape_number(doc, page, id, &CellAddr::direct("Width"))?;
     Some(share_writes(page, id, share_at(x + delta.0, width)))
 }
 
-#[cfg(kani)]
-mod kani_proofs {
-}
-
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/hooks/charts/tests.rs"]
+mod tests;
 
-}
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/stencil/hooks/charts/kani_proofs.rs"]
+mod kani_proofs;

@@ -1,3 +1,21 @@
+//! Undo and redo by whole-document snapshots.
+//!
+//! A step is the document as it was before an edit, and the edit's name. A document is a handful of shared lists (pages, masters, styles, themes) of
+//! `Arc`s, so a step costs one pointer for each list the edit did not write to, and for the one it did, the chunk pointers of that list, the chunk
+//! and the nodes on the way to what changed: not a copy of the document, and not of a page's shapes or connects.
+//!
+//! **The history is bounded by the bytes it holds as well as by steps** (`docs/commands/shapes.md`). Each step is **charged what it keeps that the
+//! next version does not** (`odgfile::hold::unshared_bytes`, priced as the save gate prices what the history holds), and the oldest steps are let go
+//! while the steps of a direction hold more than [`History::DEFAULT_BYTES`], whose doc gives the figure; the newest step is always kept. When steps
+//! were let go for their bytes, **an undo past the ones that are left is refused in words** ([`History::undo_refusal`]): nothing is lost silently.
+
+mod selected;
+
+pub(crate) use selected::Selected;
+
+use std::sync::Arc;
+
+use diacraft_doc::Document;
 
 /// One step: the document before an edit, what the edit was called, what was selected for it if its Undo selects that again, and what the step keeps that the next version does not.
 #[derive(Clone, Debug)]
@@ -35,6 +53,21 @@ impl History {
     /// Most undo steps (and most redo steps) kept: the oldest go first.
     pub const DEFAULT_LIMIT: usize = 1_000;
 
+    /// Most bytes the undo steps hold (and the redo steps, each alone): 192 MiB.
+    ///
+    /// A count of steps says nothing of memory: an edit that rewrites 5,000 members of a group (a member moved past the group's edge, the group
+    /// refitted) leaves a step of about 20 MB of address space, which the price puts at about 41 MB (four such steps were priced
+    /// 164,608,634 bytes), and a move of 4,096 shapes about 16 MB, so 1,000 such steps are 16 to 41 GB.
+    ///
+    /// **The figure comes from the 3 GB** of address space a drawing is held to (`docs/diacraft-format.md` 6.4; the child tests run under
+    /// `ulimit -v 3000000`, 2.86 GiB). Beside the history the process holds the **model**, up to 960 MiB at the open of a `.diacraft` (1,344 MiB with
+    /// no pictures; an edit grows it, to the figure of an edit); a **save**, which holds the model a second time and what a read holds beside it (the
+    /// writer's gate counts them against 2.9 GB, with the history's measured bytes among them); the **snap reads** and indexes of a page (a few tens
+    /// of MiB at the most a page holds); and the **render** (a frame of the window, 64 MiB at 4k, and the paths and glyphs it keeps, a few hundred
+    /// MiB). The history is two directions, each bounded alone: 2 x 192 MiB = 384 MiB. 960 (model) + 384 (history) + 960 (a save's second model) +
+    /// 300 (render and snap) is 2.54 GiB, under the 2.86 GiB of the child tests (a drawing of more is held by the figure of an edit and the save's
+    /// own peak check, which refuse in words), with about 0.3 GiB to spare for the allocator, the stacks and a save's package. A step of the worst
+    /// edit the commands allow (4,096 shapes of 4 KB: 16 MB) leaves room for 12 steps in a direction.
     pub const DEFAULT_BYTES: u64 = 192 * 1024 * 1024;
 
     /// The fewest steps any history keeps, whatever limit it is given.
@@ -62,6 +95,8 @@ impl History {
     }
 
     /// Most bytes the steps of a direction may hold.
+    #[cfg_attr(not(test), expect(dead_code, reason = "read by the engine's tests"))]
+    fn byte_limit(&self) -> u64 {
         self.byte_limit
     }
 
@@ -114,6 +149,7 @@ impl History {
     }
 
     /// Why there is nothing to redo, in words (see [`History::undo_refusal`]).
+    pub(crate) fn redo_refusal(&self) -> String {
         if self.redo_cut {
             format!("the farther steps were let go to keep the history within {}, and nothing beyond them can be redone", size_words(self.byte_limit))
         } else {
@@ -249,6 +285,7 @@ fn size_words(bytes: u64) -> String {
 fn selected_bytes(selected: Option<&Selected>) -> u64 {
     selected.map_or(0, Selected::bytes)
 }
+
 /// Lets the oldest of `steps` go while what they hold (`held`) is past `allowed`; the newest stays. Says in `cut` that steps went for their bytes, and gives their documents to `out`.
 fn shed(steps: &mut Vec<Step>, held: &mut u64, cut: &mut bool, allowed: u64, out: &mut Vec<Arc<Document>>) {
     let mut dropped = 0;
@@ -265,3 +302,13 @@ fn shed(steps: &mut Vec<Step>, held: &mut u64, cut: &mut bool, allowed: u64, out
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/session/history/tests.rs"]
+mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/engine/src/session/history/probes.rs"]
+mod probes;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/engine/src/session/history/fixtures.rs"]
+mod fixtures;

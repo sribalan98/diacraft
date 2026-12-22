@@ -1,3 +1,7 @@
+use super::*;
+
+use super::super::decode;
+use super::super::tests::{ico_32, png_4x4};
 
 #[test]
 fn a_32_bit_icon_is_read_with_its_alpha_and_its_rows_from_the_top() {

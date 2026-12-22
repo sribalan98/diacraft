@@ -1,3 +1,7 @@
+//! How long the protocol waits for another client between steps.
+
+use std::time::Duration;
+
 /// How long the protocol waits for another client between steps.
 #[derive(Clone, Copy, Debug)]
 pub struct Timing {
@@ -12,4 +16,3 @@ impl Default for Timing {
         Timing { transfer_idle: Duration::from_secs(5), chunk_idle: Duration::from_secs(2) }
     }
 }
-

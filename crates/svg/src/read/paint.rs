@@ -27,6 +27,7 @@ const SHAPE_STOPS: usize = 10;
 
 /// A gradient's coordinates in the units of the element's box: shares of 1.
 const SHARE: Measure = Measure { percent_of: 1.0, font_size: 0.0 };
+
 /// What a paint is resolved against.
 pub(super) struct Target<'a> {
     pub style: &'a Style,
@@ -262,4 +263,3 @@ fn tint(t: Tint, alpha: f64) -> Colour {
 fn seen(c: &Colour) -> bool {
     c.trans < 1.0 - 1.0e-9
 }
-

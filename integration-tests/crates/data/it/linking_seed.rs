@@ -9,6 +9,7 @@ const SHEET: &str = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
 
 /// Style 1 is the built-in short date, style 2 a written ISO date, style 3 a number of two decimals.
 pub(crate) const STYLES: &str = r#"<numFmts count="2"><numFmt numFmtId="164" formatCode="yyyy-mm-dd"/><numFmt numFmtId="165" formatCode="0.00"/></numFmts><cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs>"#;
+
 /// A workbook with the sheets `Data` and `Notes`, written part by part.
 #[derive(Default)]
 pub(crate) struct Book<'a> {
@@ -22,7 +23,6 @@ pub(crate) struct Book<'a> {
 }
 
 impl Book<'_> {
-    #[allow(clippy::unwrap_used, reason = "a fixture that fails to build must fail its test")]
     pub fn bytes(&self) -> Vec<u8> {
         let mut zip = PackageWriter::new(br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>"#).unwrap();
         let root = format!(r#"<Relationships xmlns="{RELS}"><Relationship Id="w" Type="{DOC}/officeDocument" Target="book.xml"/></Relationships>"#);
@@ -46,7 +46,6 @@ impl Book<'_> {
         zip.finish().unwrap()
     }
 }
-
 
 #[test]
 fn a_file_that_is_not_utf8_is_read_as_windows_1252() {

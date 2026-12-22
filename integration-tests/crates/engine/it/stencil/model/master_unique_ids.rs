@@ -1,7 +1,8 @@
 //! The reference app keeps only the first three groups of a master's `UniqueID` (it puts a value of its own in the last two on load) and keeps `BaseID` as written. The
-//! masters of a stencil that differ in their last two groups only were one master there: every drop from a DiaCraft stencil gave the first master dropped, and a paste between two DiaCraft
-//! drawings gave the destination's master of that place. So **the first three groups of the `UniqueID` DiaCraft writes tell every master apart** (a hash of the master's identity and what it
+//! masters of a stencil that differ in their last two groups only would be one master there: every drop from a DiaCraft stencil would give the first master dropped, and a paste between two DiaCraft
+//! drawings would give the destination's master of that place. So **the first three groups of the `UniqueID` DiaCraft writes tell every master apart** (a hash of the master's identity and what it
 //! holds), `BaseID` stays the master's fixed identity, and a master a file already had keeps both as the file had them. These tests read the XML a save writes.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::collections::BTreeMap;
 
@@ -11,7 +12,7 @@ use diacraft_opc::{Limits, Package};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape, shape_with};
 use serde_json::json;
 
-use crate::stencil_open::{CT_STENCIL, Dir, box_cells};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, box_cells};
 use crate::{blank_session, run};
 
 // The built-in masters of these files are three arrows of one series with one size each, so that `guid_for` is `guid`.
@@ -76,6 +77,7 @@ fn saved(s: &mut Session, dir: &Dir, name: &str) -> Vec<u8> {
 }
 
 /// A session whose drawing holds every master of `ids` (a drop of each by its id, as a person's drops add them).
+#[expect(clippy::cast_precision_loss, reason = "a stencil's master list is small, exact in f64")]
 fn session_with(ids: &[&str]) -> Session {
     let mut s = blank_session();
     for (n, id) in ids.iter().enumerate() {
@@ -207,7 +209,7 @@ fn old_form_file(stencil: bool) -> Vec<u8> {
     b.page(PageSpec::new(1, "Page-1").shapes(&shape_with(7, r#" Master="1""#, &box_cells(1.0, 1.0)))).build()
 }
 
-/// No compatibility with older DiaCraft before 1.0.0 (owner, 2026-12-05): a master whose `UniqueID` is its `BaseID`'s text, as 0.2.3 wrote it, is not repaired. A save writes it as read, and a
+/// No compatibility with older DiaCraft before 1.0.0: a master whose `UniqueID` is its `BaseID`'s text is not repaired. A save writes it as read, and a
 /// drop still finds it by its `BaseID`.
 #[test]
 fn a_master_whose_unique_id_is_its_base_id_is_written_as_read_and_a_drop_finds_it_by_the_base_id() {

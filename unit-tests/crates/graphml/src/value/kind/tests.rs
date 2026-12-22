@@ -1,3 +1,5 @@
+use super::super::tests::{read, text};
+use super::Kind;
 
 #[test]
 fn a_text_that_is_no_value_of_its_type_is_kept_and_told() {
@@ -16,3 +18,4 @@ fn a_text_that_is_no_value_of_its_type_is_kept_and_told() {
         assert_eq!(read(kind, written), (text(written), false), "{kind} {written:?}");
     }
     assert_eq!(Kind::of("decimal"), None);
+}

@@ -1,3 +1,16 @@
+//! Kani proofs of the size of a blur's picture ([`Grid::covering`]):
+//! - 1 to 16,384 samples along each side, for **any** box within 10^150 points of the page's corner;
+//! - a density above 0, for **any** such box that starts at the corner;
+//! - no more samples than a frame's soft pixels and the rounding of its sides allow, for boxes 200 inches high and up to 255 whole inches wide.
+//!
+//! The first two stub the square root by any number from 0 up (`any_root`, in `soft/kani_proofs.rs`), in the second never 0 for a number above 0; the
+//! last takes the real root. The harnesses of that file prove that the walk counts no fewer samples than this picture has.
+
+use diacraft_render::limits::MAX_BLUR_PIXELS_PER_FRAME;
+use kurbo::Rect;
+
+use super::super::kani_proofs::{FAR, any_root};
+use super::Grid;
 
 /// [`Grid::covering`] of **any** box whose sides lie within 10^150 points of the page's corner: a picture of 1 to 16,384 samples along each side.
 #[kani::proof]
@@ -39,3 +52,4 @@ fn a_blurs_picture_is_no_more_than_a_frames_soft_pixels_and_the_rounding_of_its_
     let (w, h) = (u64::from(grid.width), u64::from(grid.height));
     // (W + 1) * (H + 1) for the sides W and H before they are rounded up.
     assert!(w * h <= MAX_BLUR_PIXELS_PER_FRAME + w + h + 1);
+}

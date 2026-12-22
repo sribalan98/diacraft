@@ -1,0 +1,41 @@
+case	master	name	width	height	points	series	row	label	word	target	only	stretch_w	stretch_h
+own	network.cloud	Cloud	1.4	0.9	4	4							
+own	network.load-balancer	Load Balancer	1.0	0.6	4	6							
+own	network.internet	Internet	0.9	0.9	8	8							
+own	network.link	Network Link	1.5	0.0	0	12							
+equipment							Manufacturer	Manufacturer					
+equipment							ProductNumber	Product Number					
+equipment							PartNumber	Part Number					
+equipment							ProductDescription	Product Description					
+equipment							AssetNumber	Asset Number					
+equipment							SerialNumber	Serial Number					
+equipment							Location	Location					
+equipment							Building	Building					
+equipment							Room	Room					
+networked							NetworkName	Network Name					
+networked							IPAddress	IP Address					
+networked							SubnetMask	Subnet Mask					
+networked							MACAddress	MAC Address					
+networked							AdminInterface	Admin Interface					
+networked							NumberofPorts	Number of Ports					
+networked							CommunityString	Community String					
+networked							NetworkDescription	Network Description					
+stretch												1.0	1.0
+stretch												2.0	0.5
+search									Server	network.server	false		
+search									Database server	servers.database-server	false		
+search									Ethernet	network.ethernet	false		
+search									PC	computers.pc	false		
+search									Router	network.router	false		
+search									Firewall	network.firewall	false		
+search									Printer	network.printer	false		
+search									Web server	servers.web-server	false		
+search									Application server	servers.application-server	false		
+search									Cloud	network.cloud	false		
+search									Laptop	computers.laptop	false		
+search									Switch	network.switch	false		
+search									File server	servers.file-server	false		
+search									Mail server	servers.mail-server	false		
+search									Print server	servers.print-server	false		
+search									Wireless access point	network.wireless-access-point	true		
+search									Comm-link	network.comm-link	true		

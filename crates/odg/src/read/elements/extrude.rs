@@ -1,4 +1,4 @@
-//! **Reading an extrusion back** (the owner's rulings (b), Q-ODGEXTRUDE (a) and (a)): the effect cells a custom
+//! **Reading an extrusion back**: the effect cells a custom
 //! shape's `draw:enhanced-geometry` gives. A shape with none of DiaCraft's data of an extrusion, one of another program, gets every cell the markup says. A shape DiaCraft wrote keeps the cells its
 //! data carries while the attributes are as they were written, part by part, and what another program changed is read from the markup. An extrusion made from values the shape takes from its theme,
 //! master or style sheet has a record in the data and no cells: while the record matches, the shape keeps taking them from there.
@@ -9,22 +9,21 @@
 use diacraft_container::xml::El;
 use diacraft_doc::{Cell, Sheet, Value};
 
-use super::Reader;
-use super::names::{Names, Ns};
-use super::styles::StyleSet;
 use crate::error::OdgError;
 use crate::ext::fingerprint::{Fp, Key};
 use crate::ext::names::{Gone, INHERITED_EXTRUSION};
 use crate::ext::payload::Tier2;
 use crate::ext::tier3::Natives;
 use crate::extrusion::{self, Name, PARTS, Part, Record, Said};
+use crate::read::styling::styles::StyleSet;
+use crate::read::values::names::{Names, Ns};
+use crate::read::{Reader, values};
 
 /// The cells a removed solid leaves at 0.
 const OFF: [&str; 4] = ["RotationType", "BevelTopType", "BevelBottomType", "BevelDepthSize"];
 
-
 /// What a custom shape's geometry element and style say of an extrusion.
-pub(super) struct Markup {
+pub(in crate::read) struct Markup {
     /// The attributes of the geometry the effect cells may make, as written.
     attrs: Vec<(Name, String)>,
     /// The style's `draw:secondary-fill-color`.
@@ -33,7 +32,7 @@ pub(super) struct Markup {
 
 /// What the judgement of a shape's data found: what is to be read from the markup, and what the writer is to know.
 #[derive(Default)]
-pub(super) struct Back {
+pub(in crate::read) struct Back {
     /// The parts to read from the markup into the shape.
     parts: Vec<Part>,
     /// Another program removed the solid DiaCraft wrote.
@@ -47,6 +46,13 @@ pub(super) struct Back {
     /// The fingerprint each judged cell has over the attributes the file holds now, for the writer to stamp the cells it carries again.
     natives: Vec<(&'static str, Fp)>,
 }
+
+/// Where a custom shape's extrusion is read from: the document's styles, the shape's element and its graphic style.
+pub(in crate::read) type Source<'a, 't> = (&'a StyleSet, &'t El, Option<usize>);
+
+/// A shape's markup and what is to be read of it.
+pub(in crate::read) type Judged = (Markup, Back);
+
 impl Markup {
     fn value(&self, name: Name) -> Option<String> {
         if name.1 == extrusion::SECONDARY {
@@ -57,7 +63,7 @@ impl Markup {
 
     /// Whether the geometry says its extrusion is on.
     fn on(&self) -> bool {
-        self.value((Ns::Draw, "extrusion")).as_deref().and_then(super::units::boolean) == Some(true)
+        self.value((Ns::Draw, "extrusion")).as_deref().and_then(values::units::boolean) == Some(true)
     }
 }
 
@@ -159,14 +165,8 @@ fn judge(r: &mut Reader, markup: &Markup, t: Option<&mut Tier2>) -> Result<Back,
     Ok(back)
 }
 
-/// Where a custom shape's extrusion is read from: the document's styles, the shape's element and its graphic style.
-pub(super) type Source<'a, 't> = (&'a StyleSet, &'t El, Option<usize>);
-
-/// A shape's markup and what is to be read of it.
-pub(super) type Judged = (Markup, Back);
-
 /// Judges the data a custom shape carries, before it is put over the sheet; what the writer is to know goes to the shape's stale keys and native fingerprints.
-pub(super) fn judge_data<'t>(
+pub(in crate::read) fn judge_data<'t>(
     r: &mut Reader,
     names: &mut Names<'t>,
     (set, el, graphic): Source<'_, 't>,
@@ -185,7 +185,7 @@ pub(super) fn judge_data<'t>(
 
 /// Puts the effect cells the markup gives over the sheet of a custom shape (`judged`: what [`judge_data`] found; `None` for a shape with no data, whose every part is read), and gives the record
 /// of an inherited extrusion that stands.
-pub(super) fn read_into<'t>(
+pub(in crate::read) fn read_into<'t>(
     r: &mut Reader,
     names: &mut Names<'t>,
     (set, el, graphic): Source<'_, 't>,

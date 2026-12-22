@@ -1,8 +1,24 @@
+//! What entries were dropped, by why.
+
+use super::{MAX_FAVORITES, MAX_PATH_BYTES, MAX_RECENT};
+
 /// The name of the list's file.
 pub const RECENT_FILE: &str = "recent.toml";
 
 /// What entries were dropped, by why.
 #[derive(Default)]
+pub(super) struct Dropped {
+    pub(super) past_caps: usize,
+    pub(super) not_absolute: usize,
+    pub(super) too_long: usize,
+    pub(super) control: usize,
+    pub(super) repeated: usize,
+    pub(super) no_time: usize,
+    pub(super) not_an_entry: usize,
+}
+
+impl Dropped {
+    pub(super) fn sentence(&self) -> Option<String> {
         let parts: Vec<String> = [
             (self.past_caps, format!("past the {MAX_RECENT} recent drawings and {MAX_FAVORITES} favourites it keeps")),
             (self.not_absolute, "with a path that is not absolute".to_owned()),
@@ -22,4 +38,3 @@ pub const RECENT_FILE: &str = "recent.toml";
         Some(format!("entries of the list of recent drawings were left out ({}): {}", RECENT_FILE, parts.join(", ")))
     }
 }
-

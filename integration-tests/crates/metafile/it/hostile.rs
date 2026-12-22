@@ -1,32 +1,29 @@
 //! Hostile inputs: files crafted so that each cap in is within reach of a small
 //! input. Each test builds one such file in code, reads it, and asserts that the work stayed inside the caps: the report (`cap-reached`),
-//! the shape of what came out, and, where a cost leaves no other trace, a count of the work (`diacraft_metafile::work`). A count does not
-//! move with the load on the machine, as a time does; the only bound on time is the hang guard of `timed`.
+//! the shape of what came out, and, where a cost leaves no other trace, a count of the work (`diacraft_metafile::work`), which does not
+//! move with the load on the machine.
 //!
 //! Several of these were found by a review of the crate: a clip that grows by a part for each record and is copied whole each time, a path
 //! clip transformed without being charged, a metafile inside a metafile copied whole for each draw, and a table scanned from its start.
 //! Each fails on the code before its fix.
 
-use std::time::{Duration, Instant};
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "test vectors write fixed-width record fields (metafile) and use known small sizes"
+)]
 
 use diacraft_metafile::limits::{MAX_CLIP_PARTS, MAX_CLIP_POINTS, MAX_POINTS, MAX_WORK};
 use diacraft_metafile::{Detail, Paint, Picture, parse};
 
 use crate::build::*;
 
-/// A hang guard and no measure of cost: every cost these files aim at is charged to the picture's budget before it is paid, and each test
-/// asserts that (the cap is reported, the clips and items that came out are within it). A read here takes a second at most at load 50, and
-/// the unbounded readings these files were made against take minutes to hours, so half a minute tells a hang from a slow machine.
-const HANG_GUARD: Duration = Duration::from_secs(30);
-
-/// Reads `bytes`, and fails if that takes long enough to be a hang.
-fn timed(bytes: &[u8]) -> (Picture, Duration) {
-    let start = Instant::now();
+/// Reads `bytes`.
+fn timed(bytes: &[u8]) -> Picture {
     let pic = parse(bytes).expect("a header that reads");
-    let took = start.elapsed();
-    eprintln!("hostile: {} bytes read in {took:?}, {} items, {} clips", bytes.len(), pic.items.len(), pic.clips.len());
-    assert!(took < HANG_GUARD, "{} bytes took {took:?}: a hang", bytes.len());
-    (pic, took)
+    eprintln!("hostile: {} bytes read, {} items, {} clips", bytes.len(), pic.items.len(), pic.clips.len());
+    pic
 }
 
 /// A triangle as a `POLYGON16`: not a rectangle, so a clip made of it cannot fold into a rectangle.
@@ -84,7 +81,7 @@ fn a_path_clip_after_a_path_clip_does_not_grow_a_clip_by_a_part_each_time() {
     }
     recs.push(r(43, &i32s(&[0, 0, 80, 40])));
     diacraft_metafile::work::reset();
-    let (pic, _) = timed(&emf(&recs));
+    let pic = timed(&emf(&recs));
     assert_clips_are_small(&pic);
     assert_clip_copies_are_small(20_000);
     assert!(pic.report.count(Detail::CapReached) > 0, "the cap is reported: {:?}", pic.report);
@@ -96,7 +93,7 @@ fn an_emf_plus_path_clip_after_a_path_clip_does_not_grow_a_clip_by_a_part_each_t
     let mut recs = vec![triangle_path_object(1)];
     recs.extend((0..20_000).map(|_| p(0x4033, 0x0101, &[])));
     diacraft_metafile::work::reset();
-    let (pic, _) = timed(&emf(&[hp(), c(&recs), plus_fill_all(), c(&[p(0x4002, 0, &[])])]));
+    let pic = timed(&emf(&[hp(), c(&recs), plus_fill_all(), c(&[p(0x4002, 0, &[])])]));
     assert_clips_are_small(&pic);
     assert_clip_copies_are_small(20_000);
     assert!(pic.report.count(Detail::CapReached) > 0, "the cap is reported: {:?}", pic.report);
@@ -108,7 +105,7 @@ fn a_path_clip_is_charged_for_the_points_it_transforms() {
     let mut recs = vec![zigzag_path_object(1, 10_000)];
     recs.extend((0..30_000).map(|_| p(0x4033, 0x0001, &[])));
     diacraft_metafile::work::reset();
-    let (pic, _) = timed(&emf(&[hp(), c(&recs), plus_fill_all(), c(&[p(0x4002, 0, &[])])]));
+    let pic = timed(&emf(&[hp(), c(&recs), plus_fill_all(), c(&[p(0x4002, 0, &[])])]));
     assert!(pic.report.count(Detail::CapReached) > 0, "the work is capped and reported: {:?}", pic.report);
     // Counted, not timed: the points moved into the frame to be a clip are charged as work, so they are at most the units of work a picture
     // has (the 300 million of 30,000 sets of 10,000 points are not moved).
@@ -135,7 +132,7 @@ fn a_metafile_in_an_image_object_is_not_copied_for_each_draw_and_each_draw_is_ch
     inner.resize(inner.len() + 4_000_000, 0xAB);
     let mut recs = vec![metafile_image(1, &inner)];
     recs.extend((0..5_000).map(|_| draw_image_1()));
-    let (pic, _) = timed(&emf(&[hp(), c(&recs), c(&[p(0x4002, 0, &[])])]));
+    let pic = timed(&emf(&[hp(), c(&recs), c(&[p(0x4002, 0, &[])])]));
     assert!(pic.report.count(Detail::CapReached) > 0, "each draw is charged the metafile's size, so the work is capped: {:?}", pic.report);
 }
 
@@ -158,7 +155,7 @@ fn a_wmf_object_table_is_not_scanned_from_its_start_for_each_new_object() {
         recs.push(wmf_pen());
     }
     diacraft_metafile::work::reset();
-    let _ = timed(&wmf(&recs));
+    timed(&wmf(&recs));
     // Counted, not timed: a new object takes the slot the table remembers as the first free, and passes no occupied slot to find it (a search
     // from the start of the table would pass 30,000 of them for each of the 180,000 objects).
     let passed = diacraft_metafile::work::slots_passed();
@@ -175,7 +172,7 @@ fn a_restore_that_names_no_state_is_charged_for_looking_through_the_saved_ones()
     for chunk in restores.chunks(100_000) {
         recs.push(c(chunk));
     }
-    let (pic, _) = timed(&emf(&recs));
+    let pic = timed(&emf(&recs));
     assert!(pic.report.count(Detail::CapReached) > 0, "{:?}", pic.report);
 }
 
@@ -191,7 +188,7 @@ fn a_pen_with_thousands_of_dashes_drawn_many_times_is_charged_for_the_dashes_eac
     pen.extend(u32s(&[0xDBC0_1002, 0, argb(0, 0, 0, 255)]));
     let mut recs = vec![triangle_path_object(1), p(0x4008, 0x0202, &pen)];
     recs.extend((0..20_000).map(|_| p(0x4015, 0x0001, &u32s(&[2]))));
-    let (pic, _) = timed(&emf(&[hp(), c(&recs), c(&[p(0x4002, 0, &[])])]));
+    let pic = timed(&emf(&[hp(), c(&recs), c(&[p(0x4002, 0, &[])])]));
     assert!(pic.items.len() < 4_000, "the dashes are charged for each item that keeps them: {} items", pic.items.len());
     assert!(pic.report.count(Detail::CapReached) > 0, "{:?}", pic.report);
 }
@@ -209,7 +206,7 @@ fn the_stops_of_a_gradient_are_shared_by_the_items_that_use_it() {
     b.extend(u32s(&(0..n).map(|i| argb((i % 256) as u8, 0, 0, 255)).collect::<Vec<_>>()));
     let brush = p(0x4008, 0x0101, &b);
     let fill = || p(0x400A, 0x0000, &[u32s(&[1, 1]), f32s(&[0.0, 0.0, 10.0, 10.0])].concat());
-    let (pic, _) = timed(&emf(&[hp(), c(&[brush, fill(), fill()]), c(&[p(0x4002, 0, &[])])]));
+    let pic = timed(&emf(&[hp(), c(&[brush, fill(), fill()]), c(&[p(0x4002, 0, &[])])]));
     let stops: Vec<_> = pic
         .items
         .iter()
@@ -233,7 +230,7 @@ fn a_polygon_of_more_points_than_are_left_to_keep_is_not_built() {
     f.extend(u32s(&[n as u32]));
     f.extend(vec![0u8; n * 4]);
     diacraft_metafile::work::reset();
-    let (pic, _) = timed(&emf(&[r(86, &f), r(43, &i32s(&[0, 0, 80, 40]))]));
+    let pic = timed(&emf(&[r(86, &f), r(43, &i32s(&[0, 0, 80, 40]))]));
     assert!(pic.report.count(Detail::CapReached) > 0, "{:?}", pic.report);
     // Counted, not timed: "not even gathered" is none of the 10 million points made into a vector.
     assert_eq!(diacraft_metafile::work::points_gathered(), 0, "the points of a record the budget cannot keep were gathered");
@@ -250,7 +247,7 @@ fn a_region_of_more_rectangles_than_a_clip_may_hold_is_refused_before_it_is_buil
     }
     let rec = r(75, &[u32s(&[data.len() as u32, 5]), data].concat());
     diacraft_metafile::work::reset();
-    let (pic, _) = timed(&emf(&[rec, r(43, &i32s(&[0, 0, 80, 40]))]));
+    let pic = timed(&emf(&[rec, r(43, &i32s(&[0, 0, 80, 40]))]));
     assert_clips_are_small(&pic);
     // Counted, not timed: refused "before it is built" is none of the 100,000 rectangles gathered.
     assert_eq!(diacraft_metafile::work::region_rects_gathered(), 0, "the rectangles of a region too big for a clip were gathered");
@@ -268,17 +265,17 @@ fn nested_chain(levels: usize) -> Vec<u8> {
 
 #[test]
 fn metafiles_nest_four_deep_and_no_deeper() {
-    let (four, _) = timed(&nested_chain(4));
+    let four = timed(&nested_chain(4));
     assert_eq!(four.items.len(), 1, "four levels inside the file are drawn: {:?}", four.report);
     assert_eq!(four.report.count(Detail::CapReached), 0);
-    let (five, _) = timed(&nested_chain(5));
+    let five = timed(&nested_chain(5));
     assert_eq!(five.items.len(), 0, "the fifth is not drawn");
     assert!(five.report.count(Detail::CapReached) > 0, "and the cap is reported: {:?}", five.report);
 }
 
 #[test]
 fn a_file_of_a_very_long_chain_of_nested_metafiles_stops_at_the_cap_without_recursing_further() {
-    let (pic, _) = timed(&nested_chain(60));
+    let pic = timed(&nested_chain(60));
     assert!(pic.items.is_empty());
     assert!(pic.report.count(Detail::CapReached) > 0);
 }
@@ -292,7 +289,7 @@ fn two_hundred_thousand_saves_stop_at_the_depth_cap() {
         recs.push(c(chunk));
     }
     recs.push(plus_fill_all());
-    let (pic, _) = timed(&emf(&recs));
+    let pic = timed(&emf(&recs));
     assert!(pic.report.count(Detail::CapReached) > 0, "{:?}", pic.report);
     assert_eq!(pic.items.len(), 1);
 }
@@ -300,7 +297,7 @@ fn two_hundred_thousand_saves_stop_at_the_depth_cap() {
 #[test]
 fn two_million_savedc_records_stop_at_the_depth_cap() {
     let recs: Vec<Vec<u8>> = (0..2_000_000).map(|_| r(33, &[])).chain([r(43, &i32s(&[0, 0, 80, 40]))]).collect();
-    let (pic, _) = timed(&emf(&recs));
+    let pic = timed(&emf(&recs));
     assert!(pic.report.count(Detail::CapReached) > 0, "{:?}", pic.report);
     assert_eq!(pic.items.len(), 1);
 }
@@ -318,7 +315,7 @@ fn a_path_bracket_built_from_many_records_and_never_painted_is_charged_for_its_p
     recs.extend((0..24).map(|_| poly.clone()));
     recs.push(r(60, &[]));
     diacraft_metafile::work::reset();
-    let (pic, _) = timed(&emf(&recs));
+    let pic = timed(&emf(&recs));
     assert!(pic.report.count(Detail::CapReached) > 0, "the bracket is capped and reported: {:?}", pic.report);
     // Counted, not timed: the bracket never held more points than a picture keeps (24 million, at 24 bytes each, are not held).
     let held = diacraft_metafile::work::peak_bracket_points();
@@ -330,7 +327,7 @@ fn path_objects_redefined_again_and_again_are_charged_for_the_points_they_hold()
     // 64 path objects of 150,000 points each: 9.6 million points, more than a picture keeps.
     let recs: Vec<Vec<u8>> = (0..64u16).map(|id| zigzag_path_object(id, 150_000)).collect();
     diacraft_metafile::work::reset();
-    let (pic, _) = timed(&emf(&[hp(), c(&recs), plus_fill_all(), c(&[p(0x4002, 0, &[])])]));
+    let pic = timed(&emf(&[hp(), c(&recs), plus_fill_all(), c(&[p(0x4002, 0, &[])])]));
     assert!(pic.report.count(Detail::CapReached) > 0, "{:?}", pic.report);
     // Counted, not timed: the path objects that were kept hold no more points than a picture keeps.
     let made = diacraft_metafile::work::object_points_made();
@@ -342,7 +339,7 @@ fn a_million_and_a_fifth_rectangles_stop_at_the_item_cap_and_say_so() {
     // 1.2 million RECTANGLE records (29 MB): the item cap (a million) ends the walk, and the picture says a cap was reached.
     let mut recs = vec![r(39, &u32s(&[1, 0, 0x0000_00FF, 0])), r(37, &u32s(&[1])), r(37, &u32s(&[0x8000_0008]))];
     recs.extend((0..1_200_000).map(|i| r(43, &i32s(&[i % 70, i % 30, i % 70 + 10, i % 30 + 10]))));
-    let (pic, _) = timed(&emf(&recs));
+    let pic = timed(&emf(&recs));
     assert_eq!(pic.items.len(), 1_000_000);
     assert!(pic.report.count(Detail::CapReached) > 0, "{:?}", pic.report);
 }

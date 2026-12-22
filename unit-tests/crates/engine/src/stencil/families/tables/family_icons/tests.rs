@@ -1,6 +1,5 @@
 //! The Icons family inside: which definition each master draws, the own drawings, the fit and the sections the finisher writes. The specs'
-//! own numbers are checked through the commands in `tests/it/icon_stencils.rs`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! own numbers are checked through the commands in `integration-tests/crates/engine/it/draw/shapes/icon_stencils.rs`.
 
 use std::collections::BTreeMap;
 
@@ -55,6 +54,7 @@ fn two_masters_that_show_one_icon_refer_to_its_one_definition_with_their_own_ids
 }
 
 /// The runs of a glyph, rounded, to compare two pictures.
+#[expect(clippy::cast_possible_truncation, reason = "glyph coordinates lie in the unit box, so their millionths fit i64")]
 fn shape_of(glyph: &Glyph) -> Vec<Vec<i64>> {
     let r = |v: f64| (v * 1e6).round() as i64;
     glyph

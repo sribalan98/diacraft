@@ -72,12 +72,12 @@ impl<T: Clone + PartialEq> History<T> {
     /// Whether there is a place after the one shown.
     pub fn can_forward(&self) -> bool {
         self.cursor + 1 < self.places.len()
-impl<T> Default for History<T> {
-    fn default() -> Self {
-        History { places: Vec::new(), cursor: 0 }
     }
 }
 
+impl<T> Default for History<T> {
+    fn default() -> Self {
+        History { places: Vec::new(), cursor: 0 }
     }
 }
 

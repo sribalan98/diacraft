@@ -123,6 +123,8 @@ fn a_cell_a_formula_reads_that_holds_no_saved_value_is_worked_out_first() {
     let doc = DocBuilder::new()
         .page(
             1,
+            PageBuilder::new()
+                .shape(ShapeBuilder::new(1).set(user("A"), DocCell::with_formula("2+3", None)).set(pin_x(), DocCell::with_formula("User.A*2", None))),
         )
         .build();
     let res = Resolver::new(&doc);
@@ -330,6 +332,11 @@ fn a_constructor_that_is_a_formula_and_no_saved_value_is_the_polyline_the_formul
 fn a_text_longer_than_the_most_an_answer_keeps_is_no_answer_and_is_read_by_the_rule_for_a_formula_that_gave_none() {
     let long = "a".repeat(MAX_ANSWER_TEXT + 1);
     let fits = "a".repeat(MAX_ANSWER_TEXT);
+    let doc = DocBuilder::new()
+        .page(
+            1,
+            PageBuilder::new().shape(
+                ShapeBuilder::new(1)
                     .set(user("Long"), DocCell::with_formula(&format!("\"{long}\""), None))
                     .set(user("Fits"), DocCell::with_formula(&format!("\"{fits}\""), None)),
             ),
@@ -364,6 +371,10 @@ fn the_text_a_reader_keeps_is_bounded_in_all_and_past_it_the_rest_is_read_as_sav
     assert!(answered > 100 && answered < 300, "some were answered and the rest were not: {answered}");
     assert!(counts().unanswered > 0);
 }
+
+/// A number cell whose value is the marker `Themed` reads as the picture reads it: a Process of a Basic Flowchart drawing and a connector reach some
+/// thirty of them through the `Theme` style, and each is the number the renderer draws with. The marker has no number of its own: read as none, it would make the draw.io writer
+/// write a shape with no fill and no line, and the snap and the window would take a themed shape for one that draws no line.
 #[test]
 fn a_number_that_holds_the_theme_marker_reads_as_the_picture_reads_it() {
     let mut s = crate::Session::new();

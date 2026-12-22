@@ -1,27 +1,20 @@
 //! A print as a PDF: one PDF page for each sheet of paper, as large as the paper, with the page's part for that sheet drawn on it.
 //!
-//! This is what a printer is given, and what a test or a person can open to see what would be printed: [`export_sheets`] takes sheets planned by
-//! `diacraft_render::print` and draws each one through the same walk as [`crate::export_page`], onto a PDF page of the sheet's size (72 points to
-//! the inch, the sheet's top left corner at the page's), clipped to the sheet's printable part, with non-printing shapes and unprinted layers left
+//! It is what a printer is given, and what a test or a person can open to see what would be printed: [`export_sheets`] draws each sheet that
+//! `diacraft_render::print` planned through the walk of [`crate::export_page`], clipped to the sheet's paper, with non-printing shapes and unprinted layers left
 //! off and no paper drawn (the printer's is the paper). A printer takes the PDF at its own resolution: every fill and outline is a vector.
 //!
-//! **Cost.** Each sheet is a walk of its page, which skips the shapes that lie outside the sheet but still places each one, so a print costs
-//! the sheets times the shapes; a sheet has the export's time limits, and the print as a whole has [`MAX_PRINT_TIME`], past which it fails in
-//! words and writes nothing (a print with sheets missing is worse than none).
-//!
-//! **Memory.** A document is built whole in memory before it is written, so a drawing that tiles across many sheets must not be allowed to
-//! build a sheet's worth of a large shape for every sheet. Two things hold it. **What a sheet's clip hides is not written** (a path whose box
-//! misses the printable part is left out, and a straight-sided path of many elements is cut to it, `PdfTarget::fitted`), so a shape that
-//! spans thirty tiles costs about what it costs once. And **the content is counted as it is written** (`PdfTarget::charge`): a print may
-//! hold [`MAX_PRINT_BYTES`] of it (or `PrintOptions::max_bytes`), the sheet being drawn is given what the sheets before it have left, and when it
-//! passes that the sheet stops writing and the print fails before the next sheet is begun, in words that say how far it got.
+//! **Cost.** Each sheet is a walk of its page, so a print costs the sheets times the shapes; past [`MAX_PRINT_TIME`] it fails in words and writes nothing (a print
+//! with sheets missing is worse than none). **Memory.** A document is built whole before it is written, so what a sheet's clip hides is not written
+//! (`PdfTarget::fitted`), and the content is counted as it is written (`PdfTarget::charge`) against [`MAX_PRINT_BYTES`] or `PrintOptions::max_bytes`: a sheet
+//! that passes what the sheets before it left stops, and the print fails before the next sheet, in words that say how far it got.
 
 use std::time::Duration;
 
 use craft_pdf::write::{self, Metadata, Writer};
 use diacraft_doc::Document;
 use diacraft_render::print::{PrintColor, Sheet, draw_sheet};
-use diacraft_render::{Renderer, SkipKind, Skipped};
+use diacraft_render::{Renderer, SkipKind, Skipped, merge_skipped};
 use kurbo::Affine;
 use web_time::Instant;
 
@@ -43,7 +36,7 @@ pub struct PrintOptions {
     pub title: Option<String>,
     /// Compress the pages' content. Off, the content is plain operators: for looking at a file, and for the tests.
     pub compress: bool,
-    /// The most bytes of drawing the print may hold, counted as the module documentation says; at most [`MAX_PRINT_BYTES`].
+    /// The most bytes of drawing the print may hold, counted as the module documentation says; at most `MAX_PRINT_BYTES`.
     pub max_bytes: usize,
     /// Colour, or black and white: [`PrintColor::Grayscale`] writes every colour as its grey (the Print view's Black and white).
     pub color: PrintColor,
@@ -68,16 +61,6 @@ impl Default for PrintOptions {
 /// A size in bytes as a person reads it: megabytes from a million, else kilobytes.
 fn size_in_words(bytes: u64) -> String {
     if bytes >= 1_000_000 { format!("{} megabytes", bytes / 1_000_000) } else { format!("{} kilobytes", bytes / 1_000) }
-}
-
-/// Adds `more` to `all`, one entry for each kind with the counts added and the first of the first.
-fn merge(all: &mut Vec<Skipped>, more: Vec<Skipped>) {
-    for s in more {
-        match all.iter_mut().find(|k| k.kind == s.kind) {
-            Some(known) => known.count = known.count.saturating_add(s.count),
-            None => all.push(s),
-        }
-    }
 }
 
 /// Writes `sheets` of `doc` as a PDF with a page for each, drawn with `renderer` (which holds the fonts the text is laid out in), in the
@@ -138,7 +121,7 @@ pub fn export_sheets(renderer: &mut Renderer, doc: &Document, sheets: &[Sheet], 
             if drawn.iter().any(|s| s.kind == SkipKind::Cancelled) {
                 return Err(ExportError::Encode("the print was stopped".to_owned()).into());
             }
-            merge(&mut skipped, drawn);
+            merge_skipped(&mut skipped, drawn);
         }
         let bytes = writer.finish()?;
         // What the count could not see (fonts, the file's own structure) is judged by the file: compression only makes the content smaller.

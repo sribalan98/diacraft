@@ -1,5 +1,9 @@
 //! The drawing steps a row makes, before they are put on a path.
 
+mod step;
+
+pub(crate) use step::Step;
+
 use kurbo::Point;
 
 /// One segment from the pen: where it ends, and its control points.
@@ -33,9 +37,6 @@ impl Seg {
             Seg::Line(p) => p.is_finite(),
             Seg::Quad(a, b) => a.is_finite() && b.is_finite(),
             Seg::Cubic(a, b, c) => a.is_finite() && b.is_finite() && c.is_finite(),
-        }
-    }
-}
         }
     }
 }

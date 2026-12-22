@@ -96,4 +96,3 @@ fn the_names_of_a_read_are_charged_to_its_work_and_refused_past_it() {
     assert_eq!(refused.map(|e| e.class), Some("drawio_too_complex"));
     assert!(reading.report.work.name_tries <= 10);
 }
-

@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use diacraft_render::{Layer, Paint, Pixmap, Target};
+use diacraft_render::{Layer, Paint, Pixmap, Target, without_points};
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape as _, Stroke, StrokeOpts};
 
 use super::PICTURE_PPI;
@@ -149,7 +149,7 @@ impl Target for Extent {
         // The whole line, dashed or not: a dash never reaches past it.
         let mut solid = stroke.clone();
         solid.dash_pattern.clear();
-        let outline = kurbo::stroke(path.elements().iter().copied(), &solid, &StrokeOpts::default(), TOLERANCE);
+        let outline = kurbo::stroke(without_points(path).iter(), &solid, &StrokeOpts::default(), TOLERANCE);
         let px = self.pixels(&outline);
         self.add(px);
     }
@@ -352,9 +352,5 @@ fn visible(paint: &Paint) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use diacraft_color::Rgba;
-    use kurbo::Line;
-}
+#[path = "../../../../../../../unit-tests/crates/engine/src/draw/copy/clipboard/picture/extent/tests.rs"]
+mod tests;

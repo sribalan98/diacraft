@@ -1,28 +1,39 @@
-//! Data graphic definitions: a drawing holds data graphics by name, each an ordered list of items
-//! (`data_graphic.define`, `data_graphic.edit`, `data_graphic.item`, `data_graphic.item_delete`, `data_graphic.item_move`; `docs/editing-commands.md`, "Data graphic definitions"). What a
+//! Data graphic definitions: a drawing holds data graphics by name, each an ordered list of items (`data_graphic.define`, `data_graphic.edit`,
+//! `data_graphic.item`, `data_graphic.item_delete`, `data_graphic.item_move`).
+//! The rules are in `docs/commands/data.md` "Data graphic definitions". What a
 //! definition draws on a shape is not made here.
 //!
-//! * Owner ruling of 2026-12-11. A definition is held as the reference application saves it: a hidden **master of the drawing** whose page sheet says
-//!   `visDGNextItemID`, with one top group holding **one member for each item that draws**, a copy of the item's style master ([`super::style_master`]). The rows are
-//!   [`super::saved`]'s. So the ShapeSheet is the one source, and every format that keeps masters keeps the definitions.
-//! * Our rule. A definition's name is 1 to 255 characters, the same in any letter case as another's, and no other master of the drawing has it. A definition replaced keeps
-//!   its master, its `UniqueID`, its `BaseID`, the spelling of its name, the rows DiaCraft does not read, and the members of the items that stay as they were.
-//! * A shape that has a data graphic definition names its master by `USE` in the `User` row `visDGDisplayFormat` ([`super::page`]).
-//! * The reference's census of 2026-12-11. An item has a number from the day it is made: a new item takes the next, no number is given twice in one definition, an
-//!   item edited keeps its number, and a move changes the order of the list and no number. The order of the list is the saved order of the members, reversed ([`super::saved`]); **the Color
-//!   by Value items, which have no member, come first**, in the order of their numbers (the census of 2026-12-12: the table lists them before the items that have a member).
-//!
-//! A page's members follow a definition's by their order: [`saved_members`] gives that order.
-//!
-//! **Bounded**: at most 32 items, 256 colour assignments, five icon rules, 64 details and 1,000 definitions. Reading a file takes at most these and cuts a text past its limit; a call
-//! over a limit is refused in words.
+//! A definition is a hidden master of the drawing whose page sheet says `visDGNextItemID`, with one top group holding a member for each item that
+//! draws, a copy of its style master ([`super::style_master`]) with `saved.rs`'s rows; a shape names it by `USE` in `User.visDGDisplayFormat`
+//! (`page.rs`). An item keeps its number; the list's order is the members' saved order reversed, the Color by Value items first, and a
+//! page's members follow it ([`saved_members`]). At most 32 items, 256 colour assignments, five icon rules, 64 details and 1,000 definitions.
+
+mod coloring_method;
+mod horizontal;
+mod item;
+mod item_type;
+mod operand_kind;
+mod operator;
+mod position;
+mod rule;
+mod vertical;
+
+pub use coloring_method::ColoringMethod;
+pub use horizontal::Horizontal;
+pub use item::{Assignment, Item, Matches, RULES, default_details, initial_rules, rule_rows};
+pub use item_type::{ItemType, detail_choices};
+pub use operand_kind::OperandKind;
+pub use operator::Operator;
+pub use position::Position;
+pub use rule::{Operand, Rule};
+pub use vertical::Vertical;
 
 use std::collections::HashSet;
 use std::sync::Arc;
 
 use diacraft_doc::{Document, MAX_NAME_CHARS, MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, Master, RawAttrs, Shape};
 
-use super::{page, saved, settings, style_master};
+use super::{page, saved, style_master};
 use crate::draw::Problem;
 use crate::stencil::{prefix_key, renewed};
 
@@ -33,7 +44,7 @@ pub const MAX_ASSIGNMENTS: usize = 256;
 /// The most definitions of one drawing.
 pub const MAX_DEFINITIONS: usize = 1_000;
 /// The most details of one item.
-pub const MAX_DETAILS: usize = 64;
+pub(crate) const MAX_DETAILS: usize = 64;
 /// The most characters of an item's data field.
 pub const MAX_FIELD_CHARS: usize = 1_024;
 /// The most characters of a detail's value, an operand, a value of a colour assignment or a tag.
@@ -44,7 +55,6 @@ pub const MAX_DETAIL_NAME_CHARS: usize = MAX_NAME_CHARS;
 /// What `MasterType` says of a data graphic as the reference saves it.
 const MASTER_TYPE: &str = "2";
 
-            ItemType::IconSet => &ICON_STYLES,
 /// The 18 icon sets of the reference.
 const ICON_STYLES: [&str; 18] = [
     "Boxes",
@@ -67,10 +77,6 @@ const ICON_STYLES: [&str; 18] = [
     "Trend arrows 2",
 ];
 
-    /// The item's number in its definition (`visDGItemID`), 1 and up; 0 for an item that is in no definition yet. [`put`] gives it.
-    pub number: u32,
-}
-    fn follow_default(&mut self, default: Position) {
 /// A data graphic definition.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Definition {
@@ -137,7 +143,7 @@ impl Definition {
     }
 
     /// Moves the item at place `from` of the list to place `to`, both counted from 0 (`data_graphic.item_move`, and the arrows of Edit Data Graphic). The Color by Value items stand first and
-    /// draw no member, so a move of one, or past one, changes nothing (DiaCraft's rule until census). → whether the list changed.
+    /// draw no member, so a move of one, or past one, changes nothing (DiaCraft's rule for now). → whether the list changed.
     pub fn move_item(&mut self, from: usize, to: usize) -> bool {
         let draws = |at: usize| self.items.get(at).is_some_and(|i| i.kind != ItemType::ColorByValue);
         if !draws(from) || !draws(to) || from == to {
@@ -189,7 +195,7 @@ fn same_name(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
 
-/// The name of a new data graphic: `Data Graphic` when no master of the drawing has it, then `Data Graphic.<n>` ([`numbered`]).
+/// The name of a new data graphic: `Data Graphic` when no master of the drawing has it, then `Data Graphic.<n>` (`numbered`).
 pub fn next_name(doc: &Document) -> String {
     let first = "Data Graphic";
     if taken_names(doc).contains(&first.to_lowercase()) { numbered(doc, first) } else { first.to_owned() }
@@ -200,7 +206,7 @@ fn taken_names(doc: &Document) -> HashSet<String> {
     doc.masters.iter().flat_map(|m| [&m.name, &m.name_u]).flatten().map(|n| n.to_lowercase()).collect()
 }
 
-/// `base.<n>`, the reference's `<name>.<ID>` form (the census; shapes follow it): `n` is the number the next master of the drawing is given, or the lowest number above it
+/// `base.<n>`, the reference's `<name>.<ID>` form (shapes follow it): `n` is the number the next master of the drawing is given, or the lowest number above it
 /// that makes a name no master has, in any letter case. A data graphic is a master; the number is the new master's own `ID` when the master of its styles are in the drawing already, and is
 /// inferred, not read, otherwise.
 pub(crate) fn numbered(doc: &Document, base: &str) -> String {
@@ -461,39 +467,9 @@ pub(crate) fn find_or_put(doc: &mut Document, wanted: &Definition) -> Result<Str
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data_graphic/definition/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-    //! Kani and the order and numbers of a definition's items. **Not proved here:**
-    //!
-    //! * `in_list_order` (the same items, each with its origin, the Color by Value items first and among them by number, ties in the order they came in). Its
-    //!   harness over three items failed on an order the real code cannot give. Kani 0.68 gets `<` on symbolic `bool`s wrong (a harness of std alone fails: for `false` and
-    //!   `true` it finds `x < y` false), and `list_rank` gives `sort_by_key` keys of `(bool, u32)`, so the sort comes out unsorted under Kani;
-    //! * `number_items` (numbers different and not 0, the next number above them all). It keeps the numbers it has seen in a `HashSet`, which draws its keys at random by
-    //!   a system call Kani does not model; and the definition it numbers against is read from a master's shapes.
-    //!
-    //! A unit test of each law, with items of every type and numbers at the limits, would hold what Kani cannot here.
-    //!
-    //! Adds:
-    //!
-    //! * `a_move_among_2_items_..` and `a_move_among_3_items_..` ([`Definition::move_item`]): for a list of two or three items of any types in any order,
-    //!   and any two places (every place of the list, the place after it and the last `usize`), the move is made exactly when the places differ and an item that draws
-    //!   stands at each, and it is then the move of that one item from the first place to the second, the others keeping their order; else nothing changes. A list whose
-    //!   Color by Value items are first keeps them first. The items are told apart by their numbers and carry no text. The places are walked one by one as constants: the
-    //!   first form, with the places outside the list any `usize`, ran CBMC out of memory (20 GB) for two and three items, as `remove` and `insert` at a symbolic place of a
-    //!   `Vec` of large items is K10's out-of-reach shape. By reading, `move_item` uses a place only to look up the item there and in `from == to`, so every place past the
-    //!   list acts as the place after it.
-    //!   Two items take 17 s and three 43 s alone; four ran past 600 s, under the law of the old order, and was taken out.
-    //!   The command `data_graphic.item_move` hands it a definition read from its master, whose Color by Value items are first (`saved::parse`). Edit Data Graphic hands it
-    //!   a draft, where a new item stands where it was added until the definition is written, so a Color by Value item may stand after one that draws; its arrows move an
-    //!   item by one place.
-    //! * `an_icon_set_uses_two_to_five_rules_and_starts_them_as_equals` ([`rule_rows`], [`initial_rules`]): for each of the eighteen sets and a name that is
-    //!   none of them, two to five rows; a new item's five rules are `equals` for those rows and not used after them, none with an operand, so none [`Rule::is_used`].
-    //! * `a_rule_is_used_when_it_compares_and_has_an_operand` ([`Rule::is_used`]): for every operator and every operand kind, given or blank.
-    //!
-    //! Called: `Definition::move_item(&mut self, usize, usize) -> bool`, `rule_rows(&str) -> usize`, `initial_rules(&str) -> Vec<Rule>`, `Rule::is_used(&self) -> bool`,
-    //! the fields of `Item`, `Rule` and `Operand`, `ItemType::ALL`, `Operator::ALL`, `OperandKind::ALL` and `ICON_STYLES`.
-    /// The unwind covers the compare of a name with "Icon set 1", ten bytes.
-}
+#[path = "../../../../../kani-tests/crates/engine/src/draw/data_graphic/definition/kani_proofs.rs"]
+mod kani_proofs;

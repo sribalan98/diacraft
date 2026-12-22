@@ -1,14 +1,12 @@
-//! Moving or copying shapes to another page of the drawing (`shape.transfer_page`).
+//! Moving or copying shapes to another page of the drawing (`shape.transfer_page`, `docs/commands/clipboard.md` "Moving shapes to another page"): a
+//! copy and a paste that leave the clipboard alone and, for a move, the removal a cut makes, in one undo step. It takes what Copy and Cut take: a
+//! container's members, a shape's callouts and data graphics, and a list of lanes' frame. A
+//! move a lock refuses changes nothing.
 //!
-//! A transfer is a copy and a paste that leave the clipboard alone, and, for a move, the removal a cut makes of the originals; the command makes them one undo step. What leaves the
-//! page is what Copy and Cut take: the shapes named with all inside them, a container with its members, a shape with the callouts tied to it
-//! and the data graphics that show it, and a list of lanes with its frame. A move is refused in words, with nothing changed, when a lock keeps any of what it would take.
-//!
-//! The paste ([`PasteRoute::Transfer`]) keeps the shapes at their place on paper whatever the drawing scales of the two pages ([`scale_between`]): they go as one, the middle of their
-//! pins to where it is as far from the page's corner on paper, with their sizes and the distances between them as they are in drawing units ([`on_paper`]), so a container still holds
-//! its members. It carries the layers by name ([`carry_layers`]), gives a picture a relationship of its own on the new page ([`unbind_page_relationships`]) and moves the comments of a
-//! move ([`bring_comments`]). It does not arrange the copies in the page's containers and lists. The glue between shapes that travel together stays; a connector left behind loses the
-//! end that was glued to a shape that went.
+//! The paste ([`PasteRoute::Transfer`]) keeps the shapes at their place on paper whatever the two pages' scales ([`scale_between`], [`on_paper`]),
+//! carries the layers by name ([`carry_layers`]), gives a picture a relationship on the new page ([`unbind_page_relationships`]) and moves a move's
+//! comments ([`bring_comments`]). It does not arrange the copies in the page's containers and lists; a connector left behind loses the end glued to a
+//! shape that went.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -165,7 +163,9 @@ pub(crate) fn transfer_shapes(doc: &mut Document, source: u32, target: u32, ids:
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/copy/clipboard/transfer/tests.rs"]
 mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/engine/src/draw/copy/clipboard/transfer/kani_proofs.rs"]
 mod kani_proofs;

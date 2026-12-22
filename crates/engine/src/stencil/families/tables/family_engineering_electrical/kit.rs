@@ -2,7 +2,11 @@
 //! become `Geometry` sections in shares of the box. Every stroke of a figure shares one section (a pen lifted and put down), so a symbol of many strokes stays within the
 //! sections a Shapes window tile draws; each solid mark is a closed run of its own, filled in the line's colour. These are DiaCraft's own figures.
 
-use std::f64::consts::{FRAC_PI_2, PI, TAU};
+mod f;
+
+pub(in crate::stencil) use f::F;
+
+use std::f64::consts::TAU;
 
 use super::look::Ee;
 use crate::stencil::family_general::figure::{E, Member, Path, Seg, mm, mm_member};
@@ -273,6 +277,7 @@ impl Cv {
     }
 
     /// A zigzag of `n` full peaks from `a` to `b`, `amp` to each side.
+    #[expect(clippy::cast_precision_loss, reason = "an electrical zigzag has at most three peaks, exact in f64")]
     pub(in crate::stencil) fn zigzag(&mut self, a: P, b: P, n: usize, amp: f64) {
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let l = dx.same_hypot(dy).max(1e-9);
@@ -293,6 +298,7 @@ impl Cv {
     }
 
     /// `n` touching half-loops from `a` to `b`, bulging to the left of the way (to the right for a negative `n`'s mirror: `side` -1).
+    #[expect(clippy::cast_precision_loss, reason = "an electrical bump row has at most five bumps, exact in f64")]
     pub(in crate::stencil) fn bumps(&mut self, a: P, b: P, n: usize, side: f64) {
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let l = dx.same_hypot(dy).max(1e-9);
@@ -311,6 +317,7 @@ impl Cv {
     }
 
     /// A sine-like wave of `n` periods from `a` to `b`, `amp` to each side, drawn as arcs.
+    #[expect(clippy::cast_precision_loss, reason = "an electrical wave has at most two periods, exact in f64")]
     pub(in crate::stencil) fn wave(&mut self, a: P, b: P, n: usize, amp: f64) {
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let l = dx.same_hypot(dy).max(1e-9);
@@ -328,6 +335,7 @@ impl Cv {
     }
 
     /// A regular polygon of `n` corners about `c`, the first at `start` degrees.
+    #[expect(clippy::cast_precision_loss, reason = "the qualifying symbol's polygon has six corners, exact in f64")]
     pub(in crate::stencil) fn polygon(&mut self, c: P, r: f64, n: usize, start: f64) {
         let points: Vec<P> = (0..n)
             .map(|k| {
@@ -547,19 +555,8 @@ pub(in crate::stencil) fn placeholder(c: &mut Cv) {
     }
 }
 
-/// The angle of the way from `a` to `b`, in radians.
-#[allow(dead_code, reason = "a word the builders use where a mark turns with a line")]
-pub(in crate::stencil) fn heading(a: P, b: P) -> f64 {
-    (b.1 - a.1).same_atan2(b.0 - a.0)
-}
-
 /// The place `r` from `c` at `deg` degrees.
 pub(in crate::stencil) fn polar(c: P, r: f64, deg: f64) -> P {
     let a = deg.to_radians();
     (c.0 + r * a.same_cos(), c.1 + r * a.same_sin())
 }
-
-#[allow(dead_code, reason = "constants the builders draw angles with")]
-pub(in crate::stencil) const QUARTER: f64 = FRAC_PI_2;
-#[allow(dead_code, reason = "constants the builders draw angles with")]
-pub(in crate::stencil) const HALF: f64 = PI;

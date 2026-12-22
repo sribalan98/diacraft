@@ -3,8 +3,8 @@
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use crate::editing::at;
-use crate::touch::{Hand, later, one_rectangle, settle, text_box};
+use crate::canvas::touch::{Hand, later, one_rectangle, settle, text_box};
+use crate::edit::text::editing::at;
 
 /// The third tap is what the browser must know of at the touch: the flag is set for it, and the text field has the input method in the frame the box opens.
 #[test]

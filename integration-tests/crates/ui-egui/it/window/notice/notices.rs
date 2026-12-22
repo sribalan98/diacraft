@@ -1,6 +1,6 @@
 //! The status bar's notice has a lifetime: it goes when its time is up by the window's clock, or at the next command that changes
-//! something, whichever is first, and the language it stood in for comes back. Before a change a failed command's words stayed through `file.new` and every
-//! later action, and the language never showed again (section 8).
+//! something, whichever is first, and the language it stood in for comes back. Previously a failed command's words stayed through `file.new` and every
+//! later action, and the language never showed again.
 
 use std::time::Duration;
 

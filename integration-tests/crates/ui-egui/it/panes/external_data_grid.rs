@@ -15,7 +15,7 @@ use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButto
 use egui_kittest::kittest::Queryable;
 use serde_json::{Value, json};
 
-use crate::editing::{at, click_at, hold, key};
+use crate::edit::text::editing::{at, click_at, hold, key};
 use crate::support::{Rest, Window, click, elements_named, fast_window, input, move_to, run_command};
 
 // ---- the drawing -------------------------------------------------------------------------------------------------------------------------
@@ -530,7 +530,7 @@ fn show_linked_row_goes_to_the_first_data_set_in_the_order_of_the_tabs() {
     assert_eq!((state(&w)["activeSet"].clone(), selected(&w)), (json!(2), json!([2])));
 }
 
-/// Census (2026-12-13): for a shape linked to a row of Parts and to one of Bins, Show Linked Row opens a list of the two data sets in the order of the tabs, both live, and choosing
+/// For a shape linked to a row of Parts and to one of Bins, Show Linked Row opens a list of the two data sets in the order of the tabs, both live, and choosing
 /// Bins leaves Bins in front with its row alone selected.
 #[test]
 fn show_linked_row_lists_the_data_sets_of_a_shape_linked_to_rows_of_several() {
@@ -669,7 +669,7 @@ fn arrange_by_qty_then_original_order_no_undo_step() {
     assert_eq!(undo_steps(&w), steps, "no choice is a step of Undo");
 }
 
-/// Census read 2026-12-13: a left click on a column heading arranges the rows by that column, ascending at the first click; a click on the heading of the column the rows are
+/// A left click on a column heading arranges the rows by that column, ascending at the first click; a click on the heading of the column the rows are
 /// arranged by, ascending, turns them descending, and one more turns them ascending again (ours: the reading went no further than two clicks). It is the sort Arrange by sends (`data.view`),
 /// and no step of Undo.
 #[test]
@@ -695,7 +695,7 @@ fn a_click_on_a_column_heading_arranges_the_rows_by_it_and_a_second_click_turns_
     assert_eq!(undo_steps(&w), steps, "no click is a step of Undo");
 }
 
-/// Census: a heading click and Arrange by are one sort: the order a click gave is the order the command gives for the column, and the other way round.
+/// A heading click and Arrange by are one sort: the order a click gave is the order the command gives for the column, and the other way round.
 #[test]
 fn a_heading_click_and_the_arrange_command_turn_the_same_sort() {
     let mut w = shown_on(drawing(vec![parts()]));
@@ -706,7 +706,7 @@ fn a_heading_click_and_the_arrange_command_turn_the_same_sort() {
     assert_eq!(state(&w)["sort"], json!({"column": "Qty", "ascending": true}), "and Arrange by turns the click's order");
 }
 
-/// Census: no click fires at the end of a drag on the heading's right edge, which sets the width as it always did, and a click on the edge does not sort either.
+/// No click fires at the end of a drag on the heading's right edge, which sets the width as it always did, and a click on the edge does not sort either.
 #[test]
 fn a_drag_on_a_headings_edge_sorts_nothing() {
     let mut w = shown_on(drawing(vec![parts()]));
@@ -744,7 +744,7 @@ fn the_grid_follows_a_sort_a_script_sets_and_shift_click_runs_down_the_lines_as_
 #[test]
 #[ignore = "writes pictures of the External Data window's grid to EXTDATA_DUMP, for a person to look at"]
 fn a_look_at_the_grid() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("EXTDATA_DUMP").expect("EXTDATA_DUMP names the folder to write to"));
     for (theme, width, height) in [("light", 1280.0_f32, 900.0_f32), ("dark", 1280.0, 900.0), ("light", 900.0, 650.0)] {
         let mut length = column("Length", ColumnType::Number);
@@ -794,7 +794,7 @@ fn a_look_at_the_grid() {
         let icon = rect_of(&w, "externaldata.link.2").center();
         rest_at(&mut w, icon);
         shot(&w, "grid-link-tip");
-        // A click on the heading of Qty arranges the rows by it, and a second turns them round (census).
+        // A click on the heading of Qty arranges the rows by it, and a second turns them round.
         click_on(&mut w, "externaldata.heading.1");
         shot(&w, "grid-arranged-ascending");
         click_on(&mut w, "externaldata.heading.1");
@@ -805,7 +805,7 @@ fn a_look_at_the_grid() {
         shot(&w, "shape-data-menu");
         key(&mut w, Key::Escape, Modifiers::NONE);
         key(&mut w, Key::Escape, Modifiers::NONE);
-        // The shape linked to a row of Bins too lists both data sets (census).
+        // The shape linked to a row of Bins too lists both data sets.
         run_command(&mut w, "data.link", json!({"set": 2, "row": 1, "shapes": [a]}));
         right_click(&mut w, on_shape);
         click_on(&mut w, "menu.CanvasData");

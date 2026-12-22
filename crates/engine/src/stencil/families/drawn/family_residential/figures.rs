@@ -152,6 +152,7 @@ fn number_width(n: u32) -> f64 {
 }
 
 /// The runs of the number `n`, from `left`, its digits centred on `middle`.
+#[expect(clippy::cast_precision_loss, reason = "a u32 has at most ten digits, exact in f64")]
 fn number_runs(n: u32, left: f64, middle: f64) -> Vec<Run> {
     let mut digits = Vec::new();
     let mut rest = n;

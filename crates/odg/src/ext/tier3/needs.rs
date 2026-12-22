@@ -1,3 +1,5 @@
+//! What the fingerprints of a tier 2 will be compared with: which natives to make.
+
 /// What the fingerprints of a tier 2 will be compared with: which natives to make.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Needs {

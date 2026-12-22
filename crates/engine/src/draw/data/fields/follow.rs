@@ -12,10 +12,10 @@ use std::sync::Arc;
 use diacraft_calc::{Budget, saved_field_text};
 use diacraft_doc::{Document, MAX_SHAPE_DEPTH, Owner, Resolver, SectionKey, Shape, ShapeList, ShapeRef, TextPart};
 
-use super::super::Problem;
-use super::super::settle::{CallScope, route_recalculated_on_within};
-use super::super::sheet::changed_pages;
 use super::{Env, MAX_FIELDS, MAX_FIELDS_PER_CALL, Scope, fld_count, refresh_within};
+use crate::draw::Problem;
+use crate::draw::settle::{CallScope, route_recalculated_on_within};
+use crate::draw::sheet::changed_pages;
 
 /// The most shapes whose fields one edit works out again when it ends, on all its pages. The fields of the others keep the text they had, for `text.update_fields`.
 const MAX_FOLLOWED: usize = 10_000;
@@ -159,10 +159,5 @@ fn rows_differ(was: &Shape, now: &Shape, fields: &SectionKey) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use diacraft_doc::{Cell, Row, Section, Text, TextPart, Value};
-    use super::*;
-
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/data/fields/follow/tests.rs"]
+mod tests;

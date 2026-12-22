@@ -4,8 +4,10 @@
 //! the file they came from, so each cap holds the cost of a frame whatever the page holds, and a frame that reaches one says so in
 //! [`Rendered::skipped`](crate::Rendered::skipped) and never drops the fact silently.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+mod cancel;
+
+pub use cancel::Cancel;
+
 use std::time::Duration;
 
 /// The longest side of a view, in pixels. `vello_cpu` takes a `u16` for each side, so 65,535 is its own limit; a window is far inside
@@ -62,20 +64,20 @@ pub const RECT_GRADIENT_BANDS: usize = 24;
 /// as a path is a cost the frame budget has to count.
 pub const MAX_GLYPHS_PER_BLOCK: usize = 20_000;
 
-/// The most glyph outlines the renderer keeps between frames. A face's outline is parsed on each call (the T7 review), so a glyph is
+/// The most glyph outlines the renderer keeps between frames. A face's outline is parsed on each call, so a glyph is
 /// parsed once and kept. When the table is full it is emptied, which costs a re-parse and nothing else.
 pub const MAX_OUTLINE_CACHE: usize = 20_000;
 
 /// The most laid-out text blocks the renderer keeps between frames, so that panning does not lay every label out again.
 pub const MAX_LAYOUT_CACHE: usize = 4_096;
 
-/// The most characters of text, in all, whose layout one frame pays for. A layout of characters no face covers cost 75 ms for 2,048 of
-/// them (the T7 review), so the characters are counted before the time is: 20 blocks of 2,048 take 1.6 s.
+/// The most characters of text, in all, whose layout one frame pays for. A layout of characters no face covers was measured at 75 ms for 2,048 of
+/// them, so the characters are counted before the time is: 20 blocks of 2,048 take 1.6 s.
 pub const MAX_TEXT_CHARS_PER_FRAME: usize = 400_000;
 
 /// The most characters of the labels of placeholders (`placeholder.rs`) whose layout one frame pays for, **in a budget of their own**: a label is at most 64
-/// characters and is laid out once for each label and size, so this is about 6,600 labels of fifteen. A page of tens of thousands of objects, each at a size of its
-/// own, spent the file's 400,000 characters on labels and left its text undrawn.
+/// characters and is laid out once for each label and size, so this is about 6,600 labels of fifteen. A page of tens of thousands of objects, each at
+/// a size of its own, would otherwise spend the file's 400,000 characters on labels and leave its text undrawn.
 pub const MAX_LABEL_CHARS_PER_FRAME: usize = 100_000;
 
 /// The longest edge, in pixels, a decoded picture is kept at. A picture is scaled down to this when it is larger, before it is drawn.
@@ -97,9 +99,12 @@ pub const MAX_METAFILE_ITEMS_PER_FRAME: usize = 400_000;
 pub const MAX_BLURS_PER_FRAME: usize = 400;
 
 /// The farthest a shadow's blur reaches past its shape's edge, in pixels. `vello_cpu` pads a blurred layer by three deviations on every
-/// side, so its pixmap is the shape's box plus twice this spread on each axis, and the spread sets the cost of a blur. A cell of 20 inches
-/// at 100 pixels to the inch (a spread of 6,000 pixels) cost 521 MB, one of 100 inches 6.4 GB, and one of 150 inches asked for 14 GB, which
-/// aborts the process (a failed allocation is not a panic). A blur that would reach farther is drawn at this reach and the frame says so
+/// side and cuts it to the view with that padding around it again, so a side of its pixmap is the shorter of the shape's side and the
+/// view's, plus twice this spread. The view bounds what the shape adds, and only this cap bounds what the spread adds. `vello_cpu` alone,
+/// in a view of 1,000 pixels square, peaked at 25 MiB for a square of 50,000 pixels with a spread of 320 (uncut, its layer alone would
+/// be 9.6 GiB) and at 1.1 GiB for one of 100 pixels with a spread of 6,000; a spread of 30,800 pixels in a view of 3,080 aborted a
+/// process held to 4 GB (a failed allocation is not a panic). A blur that would reach farther is drawn soft at this reach, where
+/// [`MAX_BLUR_PIXELS_PER_FRAME`] alone would draw the widest hard-edged, and the frame says so
 /// ([`SkipKind::ShadowApproximate`](crate::SkipKind::ShadowApproximate)). It is a project rule: no source bounds a blur in pixels. The
 /// largest blur that files hold (14 points) spreads 300 pixels at 770 pixels to the inch,
 /// which is a 2x screen at 400%, so a real drawing is not cut at that zoom.
@@ -107,8 +112,11 @@ pub const MAX_BLUR_SPREAD_PX: f64 = 320.0;
 
 /// The most pixels that the blurred layers of one frame may hold together. `vello_cpu` keeps every layer's pixmap until the frame is
 /// finished and draws them all then, so the cost of the frame is their sum, and neither the count of blurs nor the time budget (which
-/// is spent between shapes, before any layer is drawn) bounds it. A layer is counted as its shape's box cut to the view, plus the spread
-/// on each side. Past this many pixels (128 MB), shadows are drawn hard-edged and the frame says so.
+/// is spent between shapes, before any layer is drawn) bounds it. A layer is counted as `vello_cpu` makes it: its shape's box cut to the
+/// view, plus the spread on each side. Past this many pixels (128 MB), shadows are drawn hard-edged and glows, soft edges, reflections
+/// and inner shadows are left out, and the frame says so. To blur them `vello_cpu` holds one more pixmap, as large as the largest, which this
+/// count leaves out. What a masked layer holds only while it is made is not added to the count either: it is held to this many pixels again (see
+/// [`MAX_MASKED_LAYER_PIXELS`]).
 pub const MAX_BLUR_PIXELS_PER_FRAME: u64 = 32 * 1024 * 1024;
 
 /// The most pieces of path the silhouette of a glow, soft edges, a reflection or an inner shadow is made from: it is stroked, painted, and for
@@ -117,15 +125,20 @@ pub const MAX_BLUR_PIXELS_PER_FRAME: u64 = 32 * 1024 * 1024;
 /// [`SkipKind::Reflection`](crate::SkipKind::Reflection), [`SkipKind::ShadowInner`](crate::SkipKind::ShadowInner)).
 pub const MAX_SILHOUETTE_ELEMENTS: usize = 20_000;
 
-/// The most pixels one masked layer (a glow, soft edges, a reflection, an inner shadow) may take. While it is made it holds two more buffers of its size beside the one the
-/// frame keeps (its mask and its blur), so this bounds what the making takes past [`MAX_BLUR_PIXELS_PER_FRAME`] to as much again.
+/// The most pixels one masked layer (a glow, soft edges, a reflection, an inner shadow) may keep.
+///
+/// While it is made it holds more beside what the frame keeps: its mask, of its size, and, where it has a blur of its own (a glow, soft edges,
+/// an inner shadow), the layer of that blur, padded past the layer by the blur's reach, and a scratch pixmap as large. That is held to
+/// [`MAX_BLUR_PIXELS_PER_FRAME`] too, so what a frame holds for soft layers, while one is made, is at most twice it (the walk in `effects.rs`;
+/// the bands of a frame count the most that one layer holds while made, `par.rs`, `masked_pixels`). A blurred layer is left out from about
+/// 11 million pixels, a layer with no blur of its own only past this cap.
 pub const MAX_MASKED_LAYER_PIXELS: u64 = MAX_BLUR_PIXELS_PER_FRAME / 2;
 
 /// The most places the outline of such a silhouette may cross itself (the library counts them before it works).
-pub const MAX_SILHOUETTE_CROSSINGS: usize = 1 << 14;
+pub const MAX_SILHOUETTE_CROSSINGS: u64 = 1 << 14;
 
-/// The most sweep work (nanoseconds, by the library's meter) one such outline is given: about a quarter of a second.
-pub const MAX_SILHOUETTE_SWEEP_WORK: usize = 1 << 28;
+/// The most sweep work (the sweep line's own units, about 17 million a second) one such outline is given: about a quarter of a second.
+pub const MAX_SILHOUETTE_SWEEP_WORK: u64 = 1 << 22;
 
 /// The work of one piece of path of a silhouette that is shrunk, charged before it is done.
 pub const WORK_PER_SILHOUETTE_ELEMENT: u64 = 16;
@@ -184,6 +197,10 @@ pub const WORK_PER_SHAPE: u64 = 16;
 
 /// The work of a shape drawn, beside its entering: its geometry built, filled and stroked (a box of a few rows is 20 to 40 microseconds in all).
 pub const WORK_PER_DRAWN_SHAPE: u64 = 48;
+
+/// The work of a row read from a `Layer` section of a page or master: its cells are resolved and its row kept in the table, charged before the
+/// table is read.
+pub const WORK_PER_LAYER_ROW: u64 = 1;
 
 /// The work of a glyph painted: its outline placed and filled. Text a cache holds is laid out once and painted for every block that shows it, so a page of the same
 /// long text in every shape paints far more glyphs than it lays out characters.
@@ -252,13 +269,11 @@ pub struct Limits {
     pub max_text_chars: usize,
     /// The most **units of work** a frame does, each charged before it is done: a shape the walk enters ([`WORK_PER_SHAPE`]), a glyph painted
     /// ([`WORK_PER_GLYPH`]), a dash of a line ([`WORK_PER_DASH`]), a point of a sketch ([`WORK_PER_SKETCH_POINT`]), a line of a hatch ([`WORK_PER_MARK`]), an item of a metafile picture
-    /// ([`WORK_PER_META_ITEM`]), the pixels and bytes of the pictures decoded ([`PIXELS_PER_WORK`], [`BYTES_PER_WORK`]) and the pixels pictures cover where they
+    /// ([`WORK_PER_META_ITEM`]), a row of a layer table ([`WORK_PER_LAYER_ROW`]), the pixels and bytes of the pictures decoded ([`PIXELS_PER_WORK`], [`BYTES_PER_WORK`]) and the pixels pictures cover where they
     /// are drawn ([`DRAWN_PIXELS_PER_WORK`]). What would pass it is not done:
     /// the frame stops there, a point the drawing alone sets, and says so ([`SkipKind::WorkLimit`](crate::SkipKind::WorkLimit)). A unit is about what painting
     /// one glyph costs. `u64::MAX` (the default) is no limit: a window's frame, whose time bounds it.
     pub max_work: u64,
-}
-
 }
 
 impl Limits {
@@ -296,6 +311,5 @@ impl Default for Limits {
             max_text_chars: MAX_TEXT_CHARS_PER_FRAME,
             max_work: u64::MAX,
         }
-    }
     }
 }

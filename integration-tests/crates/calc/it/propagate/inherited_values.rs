@@ -1,4 +1,4 @@
-//! The cells that read what a style or a master passes down, and the names a formula finds them by (the last cases of gap F40): a change to a cell of a style or of a master's
+//! The cells that read what a style or a master passes down, and the names a formula finds them by (the last cases of the cross-page work): a change to a cell of a style or of a master's
 //! shape reaches the cells that read it on the sheets that take it, and a master or a style renamed, added or taken away reaches the cells that find it by its name. Each case is held to a
 //! full evaluation, and the walks are counted on drawings of many pages and shapes.
 
@@ -12,6 +12,7 @@ use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuild
 
 const PAGES: u32 = 64;
 const SHAPES: u32 = 100;
+
 fn width() -> CellAddr {
     CellAddr::direct("Width")
 }
@@ -488,7 +489,6 @@ fn a_master_added_or_taken_out_reaches_the_cells_that_name_it() {
     assert_eq!(value_in(&doc, &top(2, 0), &height()).as_deref(), Some("12"));
     agrees_with_a_full_evaluation(&doc);
 }
-
 
 /// A chain from page 1 changes style 1's line weight. `takers` pages (from page 2 on) hold a shape that takes it; every page holds shapes of its own formulas that take nothing from it.
 fn many_pages(takers: u32) -> Document {

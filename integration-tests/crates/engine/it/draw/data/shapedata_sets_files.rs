@@ -4,7 +4,7 @@
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
 
 fn sets(s: &mut Session) -> Json {
@@ -126,20 +126,20 @@ fn a_set_made_in_an_opened_file_is_saved_into_it_and_a_deleted_one_leaves_it() {
 /// Each field of shape `id` as its row, its label and its value.
 fn shown(s: &mut Session, id: u32) -> Vec<(String, String, String)> {
     let text = |f: &Json, key: &str| f[key].as_str().unwrap_or_default().to_owned();
-    crate::shapedata::fields(s, id).iter().map(|f| (text(f, "row"), text(f, "label"), text(f, "value"))).collect()
+    crate::draw::data::shapedata::fields(s, id).iter().map(|f| (text(f, "row"), text(f, "label"), text(f, "value"))).collect()
 }
 
 /// Two sets with a field in a row of one name, both on one shape: the fields are there after a save and an open, and each set still knows its own.
 #[test]
 fn two_fields_of_one_row_name_are_kept_by_every_file() {
     let mut s = blank_session();
-    let id = crate::shapedata::shape(&mut s);
+    let id = crate::draw::data::shapedata::shape(&mut s);
     for (set, label) in [("Asset2", "Owner name"), ("RoomSet", "Room")] {
         run(&mut s, "shapedata.set_add", json!({"name": set}));
         run(&mut s, "shapedata.set_define", json!({"name": set, "fields": [{"label": label, "name": "Row_1"}]}));
     }
     run(&mut s, "shapedata.set_apply", json!({"sets": ["Asset2"], "ids": [id]}));
-    crate::shapedata::set(&mut s, id, "Row_1", "Ann");
+    crate::draw::data::shapedata::set(&mut s, id, "Row_1", "Ann");
     run(&mut s, "shapedata.set_apply", json!({"sets": ["RoomSet"], "ids": [id]}));
     let field = |row: &str, label: &str, value: &str| (row.to_owned(), label.to_owned(), value.to_owned());
     let both = vec![field("Row_1", "Owner name", "Ann"), field("Row_1_2", "Room", "")];

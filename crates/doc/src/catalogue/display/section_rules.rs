@@ -1,5 +1,10 @@
+//! What a section allows.
+
+use super::SheetKind;
 
 /// What a section allows. The design gives one column for the rows added and deleted and one for the section inserted and deleted,
+/// so [`SectionRules::insertable`] and [`SectionRules::deletable`] are equal in every section; they are two fields so that a section can
+/// allow one and not the other.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SectionRules {
     /// Rows can be added to the section, and deleted from it. `false` where the text makes the rows, or the section is one row of cells.
@@ -26,4 +31,3 @@ impl SectionRules {
         self.deletable && self.kinds.contains(&kind)
     }
 }
-

@@ -17,8 +17,8 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{PageSpec, Pkg, VsdxBuilder};
 use serde_json::json;
 
-use crate::native_common::{Dir, PINNED};
-use crate::odg_build;
+use crate::support::native_common::{Dir, PINNED};
+use crate::support::odg_build;
 
 /// The machine's load, the average of the last minute (`/proc/loadavg`).
 fn load() -> f64 {
@@ -98,6 +98,7 @@ fn vsdx_with(shapes: u32, pages: u32, pictures: usize, each: usize) -> Vec<u8> {
 }
 
 /// An `.odg` of `pages` pages and `shapes` shapes in all.
+#[expect(clippy::cast_possible_truncation, reason = "the test's grid indices are below 60")]
 fn odg_with(shapes: usize, pages: usize) -> Vec<u8> {
     let per = shapes.div_ceil(pages.max(1));
     let mut drawing = odg_build::Drawing::new();
@@ -133,6 +134,11 @@ fn scenario(format: &str, shapes: u32, pages: u32) -> (Vec<u8>, &'static str, &'
 
 #[test]
 #[ignore = "timed: run by hand, alone, in a release build, with the scenario in the environment"]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a measured duration is non-negative and its rounded milliseconds fit u64"
+)]
 fn par_save_times() {
     let env = |key: &str, default: &str| std::env::var(key).unwrap_or_else(|_| default.to_owned());
     let format = env("PAR_FORMAT", "diacraft");
@@ -153,7 +159,7 @@ fn par_save_times() {
     let fresh = std::env::var("PAR_FRESH").is_ok_and(|v| v == "1");
     for run in 0..runs {
         if fresh && run > 0 {
-            // A session of its own: the drawing the last run edited is let go before this one is read, as a drawing of the size of the capacity tests does not leave room for two.
+            // A session of its own: the drawing the last run edited is let go before it is read, as a drawing of the size of the capacity tests does not leave room for two.
             drop(s);
             s = Session::isolated();
             s.pin_clock(Some(PINNED));
@@ -165,7 +171,7 @@ fn par_save_times() {
         let spent = started.elapsed().as_secs_f64() * 1000.0;
         assert!(result.is_ok(), "save {run}: {}", how(&result));
         times.push(spent);
-        size = std::fs::metadata(if target == name { &path } else { &out }).map(|m| m.len() as usize).unwrap_or(0);
+        size = std::fs::metadata(if target == name { &path } else { &out }).map(|m| usize::try_from(m.len()).unwrap()).unwrap_or(0);
     }
     let least = times.iter().copied().fold(f64::INFINITY, f64::min);
     println!(
@@ -210,7 +216,7 @@ fn the_saves_of_each_format_are_the_same_bytes_at_any_thread_count() {
         for threads in ["1", "2", "7", "31"] {
             let mut child = Command::new(&exe);
             child
-                .args(["--exact", "par_save::par_save_digest", "--ignored", "--nocapture", "--test-threads=1"])
+                .args(["--exact", "threads::par_save::par_save_digest", "--ignored", "--nocapture", "--test-threads=1"])
                 .env("PAR_FORMAT", format)
                 .env("DIACRAFT_THREADS", threads);
             if let Some((key, value)) = extra {
@@ -267,7 +273,7 @@ fn the_frame_the_save_and_the_open_read_diacraft_threads_alike() {
     ];
     for (setting, want) in settings {
         let mut child = Command::new(&exe);
-        child.args(["--exact", "par_save::par_thread_counts", "--ignored", "--nocapture", "--test-threads=1"]);
+        child.args(["--exact", "threads::par_save::par_thread_counts", "--ignored", "--nocapture", "--test-threads=1"]);
         match setting {
             Some(value) => child.env("DIACRAFT_THREADS", value),
             None => child.env_remove("DIACRAFT_THREADS"),
@@ -300,8 +306,8 @@ fn par_thread_room() {
 }
 
 /// **Under an address-space limit a frame and a save take the threads the rule of an open gives** (`diacraft_container::spare::threads_fit`: 192 MiB a thread in an eighth of what
-/// the limit leaves beside the address space in use and the work's own room). A frame that took half of what was left at 80 MiB a thread drew the thumbnail of an `.odg` on threads whose
-/// arenas the save after it needed, and the save aborted (`odg_memory`, 50,000 new shapes on 31 threads). Each limit is a child process of its own.
+/// the limit leaves beside the address space in use and the work's own room). A frame that takes half of what is left at 80 MiB a thread leaves the save after it short of threads whose
+/// arenas the thumbnail of an `.odg` needed, and the save aborts (`odg_memory`, 50,000 new shapes on 31 threads). Each limit is a child process of its own.
 #[test]
 #[cfg_attr(
     target_os = "macos",
@@ -310,7 +316,8 @@ fn par_thread_room() {
 fn under_an_address_limit_a_frame_and_a_save_are_held_by_the_rule_of_an_open() {
     let exe = std::env::current_exe().expect("the path of this test binary");
     for (limit_kib, fewest, most) in [(3_000_000u64, 1usize, 2usize), (16_000_000, 2, 30)] {
-        let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact par_save::par_thread_room --ignored --nocapture --test-threads=1");
+        let script =
+            format!("ulimit -v {limit_kib} && exec \"$0\" --exact threads::par_save::par_thread_room --ignored --nocapture --test-threads=1");
         let out = Command::new("/bin/sh").arg("-c").arg(script).arg(&exe).env("DIACRAFT_THREADS", "31").output().expect("run /bin/sh");
         let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
         assert!(out.status.success(), "{limit_kib} KiB: the child failed:\n{stdout}\n{}", String::from_utf8_lossy(&out.stderr));

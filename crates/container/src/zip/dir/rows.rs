@@ -1,13 +1,25 @@
+//! The rows, in order.
+
+use crate::ContainerError;
+use crate::work::Work;
+
+use super::{
+    EXTRA_UNICODE_PATH, EXTRA_ZIP64, Fields, Plan, ROW_FIXED_LEN, ROW_SIGNATURE, SENTINEL16, SENTINEL32, corrupt, cp437, extra_record, offset,
+};
+
 /// A central directory file header must not exceed this many bytes, name, extra field and comment included.
 const MAX_ROW_BYTES: usize = 65_535;
+
 /// General purpose flag bit 11: the name is UTF-8.
 pub(crate) const FLAG_UTF8_NAME: u16 = 0x0800;
+
 /// One row of the directory, as much of it as is kept.
 pub(crate) struct Row {
     /// The name: the Unicode path field's when the field counts, else the name as written, decoded (UTF-8, or code page 437).
     pub name: String,
     /// The name as written, decoded, when a Unicode path field gave `name`; `None` when `name` is the name as written.
     pub written: Option<String>,
+    /// The name *as written* ends in a slash: the entry is a folder, whatever a Unicode path field says.
     pub folder: bool,
     pub flags: u16,
     pub method: u16,
@@ -31,6 +43,18 @@ pub(crate) struct Row {
 }
 
 /// The rows, in order. Each call reads one row, and the walk ends after exactly `count` of them or at the first error.
+///
+/// * **Rows are walked once, in order**, never past the directory, never more than the count. A row of more than 65,535 bytes is
+///   `zip_corrupt`. Nothing of a row is stored but what the caller asks for: the name as written (refused before it is copied if it
+///   is more than three times the name limit), the name a Unicode path field gives, and numbers. The field's name is copied as the row
+///   holds it, at most what is left of the row's 65,535 bytes, before any judge sees it: its length is the judge's to refuse (the opc
+///   judge does, after its rules for the name as written), and the copy is dropped with the row. Extra fields are read for the ZIP64
+///   sizes and offset and for the Unicode path, and dropped; of each of those two fields the first in a row counts.
+/// * **The name as written is given with the name a Unicode path field gives.** A row whose field counts (version 1, with the checksum of
+///   the name as written) has the field's name, and its name as written beside it (`Row::written`), so that the caller's judge can hold
+///   the name as written to the same rules: any reader that does not read the field sees that name, and a field must not make a hostile
+///   name into a harmless one. Whether the entry is a folder is said by the name as written alone.
+/// * **The walk has to use the directory up**: see `Rows::finish`.
 pub(crate) struct Rows<'a, 'w> {
     directory: &'a [u8],
     at: usize,
@@ -162,6 +186,7 @@ impl Iterator for Rows<'_, '_> {
 
 /// The ZIP64 field's body and the Unicode path field's body, the first of each, from an extra field area. Nothing is kept: a record
 /// that runs past the area, or bytes too few to be a record, end the scan. Each record walked is counted (`Work::extra_records`).
+pub(super) fn extra_fields<'a>(extra: &'a [u8], work: &mut Work) -> (Option<&'a [u8]>, Option<&'a [u8]>) {
     let (mut zip64, mut unicode) = (None, None);
     let mut rest = extra;
     while let Ok((id, body, after)) = extra_record(rest) {
@@ -200,4 +225,3 @@ fn decode_name(raw: &[u8], flags: u16, unicode: Option<&[u8]>, work: &mut Work) 
     }
     Ok(Name { text: written, written: None, folder })
 }
-

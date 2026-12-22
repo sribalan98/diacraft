@@ -11,6 +11,9 @@ mod labels;
 mod shapes;
 mod styles;
 mod text;
+
+pub use identity::{KEPT_ID, KEPT_SEED};
+
 use crate::{
     ImportError,
     geom::{Bounds, PageTransform},
@@ -18,7 +21,6 @@ use crate::{
     work::Budget,
 };
 use diacraft_doc::Document;
-pub use identity::{KEPT_ID, KEPT_SEED};
 use std::sync::Arc;
 
 pub(crate) fn build(mut scene: Scene, media: images::MediaTable, budget: &mut Budget<'_>) -> Result<Document, ImportError> {

@@ -1,3 +1,5 @@
+use super::*;
+use crate::Refusal;
 
 #[test]
 fn a_record_is_padded_to_words_and_held_to_the_byte_cap() {

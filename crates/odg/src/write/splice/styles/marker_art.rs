@@ -1,19 +1,11 @@
 //! The art of DiaCraft's own line-end markers.
 //!
-//! A marker is **one path** drawn in its `svg:viewBox`, which LibreOffice fills by the even-odd rule, so this module builds, for a number and a band
-//! class, **the union of the pieces as contours whose holes run against their outer contour**: the same set of points under the even-odd and the nonzero
-//! rule. Each piece is worked out in units of `S` (x across the line, y back along it from the vertex), multiplied by 1000, rounded to whole numbers and moved
-//! so that the bounding box of all of them starts at 0, 0.
-//!
-//! * **Pieces.** A polygon, its ring (the polygon less its inset by one band, β), its open form (the same, with one side left unmoved so the band runs along
-//!   every other side), a bar, a spine, a slanted stroke, a disc and a ring of one. [`inset`] moves each side inward and puts each corner where its two moved
-//!   sides meet; an inset that is not a simple polygon with every side keeping its direction is empty, and the piece is all of its polygon.
-//! * **The union.** Pieces whose bounding boxes overlap are united by [`unite`]: every edge is cut at each point another edge crosses or touches it, each
-//!   cut edge is kept when one side of it is outside every piece (a winding count on both sides, which must agree with the edge's own direction), and the
-//!   kept edges are chained into contours. Pieces that only touch (a disc and the spine under it) are written as they are. Every number of R29 and every band
-//!   class from 1 to 99 is built in the tests and checked against the pieces point by point.
-//! * **Bounded.** The input is a number from 1 to 45 and a band class from 0 to 99, so the whole domain is 3,475 markers (35 numbers with a band at 99 band classes, and ten without), all built by a test. A cluster of
-//!   pieces holds at most [`MOST_EDGES`] edges, and the work (edge pairs tried, edges walked in a winding count) is counted in `steps`.
+//! A marker is one path in its `svg:viewBox`, which LibreOffice fills by the even-odd rule, so this module builds, for a number and a band
+//! class, the union of the pieces as contours whose holes run against their outer contour: the same points under the even-odd and the nonzero rule.
+//! Each piece is worked out in units of `S`, times 1000, rounded and moved so that the box of all starts at 0, 0. [`inset`] makes a
+//! piece's band (an inset that is no simple polygon leaves the piece whole), and [`unite`] joins pieces whose boxes overlap, keeping each cut
+//! edge that has one side outside every piece. The domain is 3,475 markers (numbers 1 to 45, band classes 0 to 99), all built by a test; a cluster
+//! holds at most [`MOST_EDGES`] edges, and the work is counted in `steps`.
 
 use std::collections::BTreeMap;
 
@@ -86,6 +78,7 @@ type Pt = (f64, f64);
 
 /// A point in thousandths of `S`.
 pub(crate) type IPt = (i64, i64);
+
 /// Whether the mark of number `n` is drawn with a band (the last column): a hollow or open part is a band, so the marker depends on the band class.
 pub(crate) fn has_band(n: u32) -> bool {
     matches!(n, 1 | 3 | 7 | 9 | 12 | 14..=38 | 40 | 41 | 43..=45)
@@ -145,8 +138,8 @@ fn area2(points: &[IPt]) -> i128 {
         })
         .sum()
 }
-
 /// A point in units of `S` as thousandths, rounded to the nearest whole number (half away from zero).
+#[expect(clippy::cast_possible_truncation, reason = "marker coordinates are a few units of S at most, so the thousandths fit i64")]
 fn thousandths(v: f64) -> i64 {
     // The values are a few units at most, and finite: the band is a share from 0.01 to 0.99.
     (v * 1000.0).round() as i64
@@ -467,8 +460,8 @@ fn edges_of(contours: &[Vec<IPt>]) -> Vec<(IPt, IPt)> {
     }
     edges
 }
-
 /// Every edge cut at each point another edge meets it: the parts, in order along each edge. `steps` counts the pairs of edges tried.
+#[expect(clippy::cast_precision_loss, reason = "marker coordinates and their meeting ratios are small whole numbers, exact in f64")]
 fn cut_edges(edges: &[(IPt, IPt)], steps: &mut u64) -> Vec<Cut> {
     let mut cuts = Vec::new();
     for (i, (a, b)) in edges.iter().copied().enumerate() {
@@ -502,8 +495,8 @@ fn cut_edges(edges: &[(IPt, IPt)], steps: &mut u64) -> Vec<Cut> {
     }
     cuts
 }
-
 /// How many times the contours wind round the point `at` (the pieces, each running positive, covering it).
+#[expect(clippy::cast_precision_loss, reason = "marker coordinates are a few thousand units, exact in f64")]
 fn winding(contours: &[Vec<IPt>], at: Pt, steps: &mut u64) -> i32 {
     let mut w = 0;
     for c in contours {
@@ -706,8 +699,8 @@ fn draw(pieces: &[Piece], steps: &mut u64) -> Option<Drawn> {
     }
     Some(out)
 }
-
 /// A circle of radius `r` about (`cx`, `cy`) as four cubic curves, from the top, running positive (the way the polygons run), or against that for a hole.
+#[expect(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "a disc radius is a few hundred thousandths, exact in f64 and i64")]
 fn circle(cx: i64, cy: i64, r: i64, hole: bool) -> String {
     let k = (0.552_284_749_8 * r as f64).round() as i64;
     let (top, right, bottom, left) = ((cx, cy - r), (cx + r, cy), (cx, cy + r), (cx - r, cy));
@@ -774,4 +767,5 @@ pub(crate) fn build(n: u32, band: u32, steps: &mut u64) -> Option<Built> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/styles/marker_art/tests.rs"]
 mod tests;

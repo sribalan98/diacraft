@@ -1,3 +1,7 @@
+//! Which nearby connectors are laid over each other: `LineAdjustTo`, the tab's Overlap.
+
+use super::whole;
+
 /// Which nearby connectors are laid over each other: `LineAdjustTo`, the tab's Overlap.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Overlap {

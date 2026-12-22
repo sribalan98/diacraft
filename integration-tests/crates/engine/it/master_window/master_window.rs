@@ -12,9 +12,9 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, id_of};
-use crate::sheet_cross_pages::session_of;
-use crate::stencil_open::{Dir, num as page_num, open, stencil_bytes};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
+use crate::sheetview::sheet_cross_pages::session_of;
+use crate::stencil::store::stencil_open::{Dir, num as page_num, open, stencil_bytes};
 use crate::{blank_session, check_session, run, snapshot};
 
 // ------------------------------------------------------------------------------------------------------------------------------- fixtures

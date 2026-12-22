@@ -19,8 +19,8 @@ use diacraft_opc::xml::{El, XmlLimits, parse_with};
 use diacraft_vsdx::read_theme_part;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::format::render;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::formatting::shape_cells::format::render;
 use crate::{blank_session, check_session, run, snapshot};
 
 const NONE: &str = "-";
@@ -183,6 +183,7 @@ const PINNED_PARTS: [(&str, usize, u64); 12] = [
     ("dewbead", 11_145, 9_290_096_331_808_761_197),
 ];
 
+const EMU_PER_INCH: f64 = 914_400.0;
 
 /// What the design says of one scheme. A colour is `ph`, `lt1` or `black`, with `ti` (tint), `sh` (shade), `sm` (saturation) and `a` (alpha)
 /// in 100000ths. A fill is a colour, or `lin<degrees>[stop colour|...]`, or `centre[..]`, `top[..]` or `topleft[..]` for a path gradient. An
@@ -217,6 +218,7 @@ struct Dir(std::path::PathBuf);
 
 /// The light rig's `rig` and `dir`, the material and the contour (width and colour) of a scheme's bevels.
 type Light = (&'static str, &'static str, &'static str, Option<(i64, &'static str)>);
+
 impl Dir {
     fn new() -> Dir {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
@@ -234,6 +236,8 @@ impl Drop for Dir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
 // ---- the data in the design's words ---------------------------------------------------------------------------------------------------
 
 fn colour(c: &ThemeColour) -> String {
@@ -587,18 +591,17 @@ fn answer(d: &Document, id: u32, name: &str) -> f64 {
     }
 }
 
-const EMU_PER_INCH: f64 = 914_400.0;
-
 fn near(got: f64, want: f64, what: &str) {
     assert!((got - want).abs() < 1.0e-6, "{what}: {got}, expected {want}");
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the catalogue's connector widths and rounding are small EMU lengths, exact in f64")]
 fn the_connectors_of_a_scheme_change_the_connector_and_not_the_box() {
     for w in &WANT {
         let (mut s, a) = themed();
         let b = drop_shape(&mut s, "legacy.rectangle", 7.0, 4.0);
-        let c = run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap() as u32;
+        let c = u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap()).unwrap();
         let box_cells = ["LineWeight", "Rounding", "ShapeShdwBlur", "ShapeShdwOffsetX", "FillForegndTrans"];
         let before: Vec<f64> = box_cells.iter().map(|n| answer(doc(&s), a, n)).collect();
         run(&mut s, "theme.connectors", json!({"scheme": w.id}));
@@ -647,7 +650,7 @@ fn the_effect_of_a_default_page_shows_what_the_design_says_it_draws_today() {
 fn a_mist_connector_is_see_through() {
     let (mut s, a) = themed();
     let b = drop_shape(&mut s, "legacy.rectangle", 7.0, 4.0);
-    let c = run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap() as u32;
+    let c = u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap()).unwrap();
     run(&mut s, "theme.connectors", json!({"scheme": "mistpane"}));
     near(answer(doc(&s), c, "LineColorTrans"), 0.2, "mist connector");
 }
@@ -716,8 +719,6 @@ fn the_preview_of_a_scheme_changes_nothing_and_a_pointer_finds_it_by_any_case() 
     let r = run(&mut s, "theme.preview", json!({"effects": "BARKPRINT", "ids": [a]}));
     assert_eq!((r["scheme"].clone(), r["changed_pages"].clone()), (Value::from("barkprint"), json!([1])), "{r}");
     assert_eq!(snapshot(&s), before);
-}
-
 }
 
 fn opened(path: &str) -> Session {

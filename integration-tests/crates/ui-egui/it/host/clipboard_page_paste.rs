@@ -12,8 +12,8 @@ use diacraft_ui_egui::system_clipboard::{PendingOffer, Put, Wake};
 use diacraft_ui_egui::{DiacraftApp, SystemClipboard};
 use egui::{Event, Key, Modifiers};
 
-use crate::clipboard_external::png;
-use crate::clipboard_shapes::{Host, Shared, copy_all, drawing, key_event, select, send, settle, shapes};
+use crate::edit::clipboard::clipboard_shapes::{Host, Shared, copy_all, drawing, key_event, select, send, settle, shapes};
+use crate::host::clipboard_external::png;
 use crate::support::{Rest, Window, fast_window};
 
 const PNG: &str = "image/png";

@@ -1,22 +1,14 @@
-//! What the reader makes of **mirrored and flipped shapes**, against what LibreOffice 26.8.2.2 draws of the same markup (a black box: hand-written flat
-//! drawings, converted by LibreOffice with its own profile to SVG and PDF, each shape's outline, connector end and text run measured; LibreOffice was never given a file
-//! of anyone else's). Each oracle below is written from that measurement, not from the reader:
+//! What the reader makes of **mirrored and flipped shapes**, against what LibreOffice 26.8.2.2 draws of the same markup (a black box: hand-written
+//! flat drawings, converted by LibreOffice with its own profile to SVG and PDF, each shape's outline, connector end and text run measured;
+//! LibreOffice was never given a file of anyone else's). Each oracle ([`picture`], [`standard_point`], [`element_point`], [`TEXT_TURNS`]) is written
+//! from that measurement, not from the reader.
 //!
-//! - **The picture** of a custom shape is its frame's whole `draw:transform` (whatever its determinant) and then each mirror across the page's vertical
-//!   (`draw:mirror-horizontal`) or horizontal (`draw:mirror-vertical`) line through the frame's centre ([`picture`]).
-//! - **The four standard glue points** are the middles of the sides of the frame as drawn, numbered 0 top, 1 right, 2 bottom, 3 left on the drawn frame **unmirrored**:
-//!   the picture's images of the frame's side middles, with 1 and 3 exchanged when the picture flips (custom shapes, rectangles, ellipses, frames; [`standard_point`]).
-//! - **A `draw:glue-point` given as lengths** is in the page's axes, from the box the shape takes up on the page (its turned frame's, or a whole ellipse's own),
-//!   neither turned nor mirrored ([`element_point`]).
-//! - **The text** turns with the drawn frame, half a turn more when the shape is mirrored vertically or its transform flips it vertically, plus
-//!   `draw:text-rotate-angle` counterclockwise ([`TEXT_TURNS`] holds the numbers measured beside the transforms that flip).
-//!
-//! The model's side is worked out from its cells: a local point (y up) goes to the page by the flips about the local pin, the turn and the pin, and a block's
-//! text turns by `Angle` + `TxtAngle` with no flip or two and `Angle` − `TxtAngle` with one.
+//! The model's side is worked out from its cells: a local point (y up) goes to the page by the flips about the local pin, the turn and the pin
+//! And a block's text turns by `Angle` + `TxtAngle` with no flip or two and `Angle` − `TxtAngle` with one.
 
 use diacraft_doc::{Document, Shape};
 
-use crate::drawing::{Drawing, page};
+use crate::support::drawing::{Drawing, page};
 
 const PAGE_H: f64 = 29.7 / 2.54;
 const W: f64 = 3.0 / 2.54;
@@ -27,6 +19,9 @@ const NO_PREFIX: (&str, Lin) = ("", [1.0, 0.0, 0.0, 1.0]);
 const SCALE_Y: (&str, Lin) = ("scale (1 -1) ", [1.0, 0.0, 0.0, -1.0]);
 const SCALE_X: (&str, Lin) = ("scale (-1 1) ", [-1.0, 0.0, 0.0, 1.0]);
 
+/// The text turns LibreOffice 26.8.2.2 drew (counterclockwise, degrees) beside transforms that flip: (element, prefix, angle, turn). The triangles' have no mirror.
+/// **The text** turns with the drawn frame, half a turn more when the shape is mirrored vertically or its transform flips it vertically, plus
+/// `draw:text-rotate-angle` counterclockwise: these are the numbers measured beside the transforms that flip.
 const TEXT_TURNS: [(&str, &str, f64, f64); 12] = [
     ("custom-shape", "y", 0.0, 180.0),
     ("custom-shape", "y", 30.0, 210.0),
@@ -41,6 +36,7 @@ const TEXT_TURNS: [(&str, &str, f64, f64); 12] = [
     ("ellipse", "x", 0.0, 0.0),
     ("ellipse", "x", 30.0, 30.0),
 ];
+
 /// A frame of `W` by `H` whose transform is `prefix` (its text and its map), then `rotate (deg)`, then the translation that puts the frame's centre at `centre` (inches, y down).
 struct Frame {
     lin: Lin,
@@ -112,6 +108,8 @@ fn connector(name: &str, target: &str, id: u32, from: (f64, f64)) -> String {
 
 /// The picture LibreOffice draws of the frame point (`u`, `v`) (inches from the frame's top left, y down) of a shape mirrored `m`: the transform, then the mirrors across the
 /// page's lines through the frame's centre. Inches, y down.
+/// **The picture** of a custom shape is its frame's whole `draw:transform` (whatever its determinant) and then each mirror across the page's vertical
+/// (`draw:mirror-horizontal`) or horizontal (`draw:mirror-vertical`) line through the frame's centre.
 fn picture(f: &Frame, m: &str, (u, v): (f64, f64)) -> (f64, f64) {
     let p = apply(f.lin, (u, v));
     let (x, y) = (p.0 + f.t.0, p.1 + f.t.1);
@@ -120,6 +118,9 @@ fn picture(f: &Frame, m: &str, (u, v): (f64, f64)) -> (f64, f64) {
 
 /// Where LibreOffice ends a connector glued to standard point `id` (0 top, 1 right, 2 bottom, 3 left): the picture of the frame's side middle, the two sides exchanged
 /// when the picture flips. Inches, y down.
+/// **The four standard glue points** are the middles of the sides of the frame as drawn, numbered 0 top, 1 right, 2 bottom, 3 left on the drawn frame
+/// **unmirrored**: the picture's images of the frame's side middles, with 1 and 3 exchanged when the picture flips (custom shapes, rectangles,
+/// ellipses, frames).
 fn standard_point(f: &Frame, m: &str, id: u32) -> (f64, f64) {
     let det = f.lin[0] * f.lin[3] - f.lin[1] * f.lin[2];
     let mirrors = usize::from(m.contains('h')) + usize::from(m.contains('v'));
@@ -140,6 +141,8 @@ fn box_of(f: &Frame, ellipse: bool) -> (f64, f64) {
 
 /// Where LibreOffice ends a connector glued to a `draw:glue-point`: `share` is LibreOffice's own form (lengths with no `draw:align`, hundredths of a millimetre standing
 /// for hundredths of a percent of the box from its centre), `top_left` a length from the box's top left corner (`draw:align="top-left"`). Inches, y down.
+/// **A `draw:glue-point` given as lengths** is in the page's axes, from the box the shape takes up on the page (its turned frame's, or a whole
+/// ellipse's own), neither turned nor mirrored.
 fn element_point(f: &Frame, ellipse: bool, share: Option<(f64, f64)>, top_left: Option<(f64, f64)>) -> (f64, f64) {
     let (bw, bh) = box_of(f, ellipse);
     match (share, top_left) {
@@ -345,8 +348,6 @@ fn flipglue_a_glue_point_elements_row_is_a_formula_of_the_shapes_size() {
     assert!(x.as_deref().is_some_and(|f| f.contains("Width") && f.contains("Height")), "{x:?}");
     assert!(y.as_deref().is_some_and(|f| f.contains("Width") && f.contains("Height")), "{y:?}");
 }
-
-/// The text turns LibreOffice 26.8.2.2 drew (counterclockwise, degrees) beside transforms that flip: (element, prefix, angle, turn). The triangles' have no mirror.
 
 /// The turn the model gives a shape's text, counterclockwise as seen, degrees in [0, 360).
 fn model_text_turn(shape: &Shape) -> f64 {

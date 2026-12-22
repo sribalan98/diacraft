@@ -1,3 +1,7 @@
+//! One field of a shape, as its row holds it.
+
+use super::Kind;
+
 /// One field of a shape, as its row holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Field {
@@ -31,3 +35,7 @@ pub struct Field {
 
 impl Field {
     /// The word the commands give the type by: the kind's, or `unknown`.
+    pub(crate) fn type_word(&self) -> &'static str {
+        if self.known { self.kind.word() } else { "unknown" }
+    }
+}

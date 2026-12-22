@@ -9,13 +9,12 @@ use super::cells::put;
 use crate::draw::LABEL_BACKGROUND;
 use crate::stencil::{length, length_formula, row};
 
-type P = (f64, f64);
-
 /// Two points closer than this, in inches, are one.
 pub(crate) const SAME: f64 = 1.0e-9;
 
 /// How exactly the length of a path is found, in inches.
 const LENGTH_ACCURACY: f64 = 1.0e-4;
+
 /// The frame of a connector: along the line from where it begins to where it ends.
 pub(crate) struct Frame {
     pub(crate) from: P,
@@ -23,6 +22,8 @@ pub(crate) struct Frame {
     pub(crate) width: f64,
     angle: f64,
 }
+
+type P = (f64, f64);
 
 impl Frame {
     pub(crate) fn between(from: P, to: P) -> Frame {
@@ -48,7 +49,6 @@ pub(crate) fn place_text(connector: &mut Shape, frame: &Frame, at: P, on_ground:
         put(sheet, "TextBkgnd", Cell::constant(Value::from_text(LABEL_BACKGROUND)));
     }
 }
-
 
 /// The point half way along `path`. `None` for a path with no length.
 pub(crate) fn half_way(path: &BezPath) -> Option<P> {

@@ -1,12 +1,12 @@
 //! Insert Legend, through `Session::execute` as the control channel, the CLI and MCP call the commands.
-//! The entries of a legend are provisional until the reference's are read (census ask 4): the tests that name them say so.
+//! The entries of a legend are provisional: the tests that name them say so.
 
 use diacraft_doc::{CellAddr, Owner, Resolver, RowKey, Shape, SheetRef};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
 use super::{doc, shape, shown_text, value};
-use crate::edit::drop_shape;
+use crate::draw::shapes::edit::drop_shape;
 use crate::{blank_session, check_session, run, snapshot};
 
 fn user_row(name: &str) -> CellAddr {
@@ -146,7 +146,7 @@ fn insert_legend_makes_one_outer_list_a_container_and_an_inner_list_for_each_fie
         assert_eq!(tied(&s, *list, 4), [*container]);
     }
     assert_eq!((label(&s, containers[0]).as_str(), label(&s, containers[1]).as_str()), ("Name", "Value"));
-    // The outer list is titled Legend (census ask 4).
+    // The outer list is titled Legend.
     assert_eq!(label(&s, outer[0]), "Legend");
     // The text item of Name gives one entry, and the data bar of Value a sample that reads 75, in the list of its field.
     assert_eq!(tied(&s, lists[0], 2).len(), 1);
@@ -164,7 +164,7 @@ fn insert_legend_makes_one_outer_list_a_container_and_an_inner_list_for_each_fie
     assert!(info["containers"].as_array().unwrap().iter().all(|c| c["format_tab"] == json!(false)), "{info}");
 }
 
-/// Provisional until census ask 4: a Color by Value swatch for each assignment labelled by its value, an icon for each rule that is not [Not Used] labelled by its
+/// Provisional: a Color by Value swatch for each assignment labelled by its value, an icon for each rule that is not [Not Used] labelled by its
 /// operator and operands, a text entry for a Text item and nothing for a Data Bar; the fields in the order they first appear.
 #[test]
 fn the_entries_are_swatches_icons_and_text_by_the_provisional_rule_and_a_data_bar_has_none() {
@@ -207,7 +207,7 @@ fn the_entries_are_swatches_icons_and_text_by_the_provisional_rule_and_a_data_ba
     }
 }
 
-/// Census ask 4 (Insert Legend, Vertical): three items in this order, Color by Value on Status (Off, On), an icon set on Progress with one rule, "equals 21", and a Progress bar: the outer list is
+/// Insert Legend, Vertical: three items in this order, Color by Value on Status (Off, On), an icon set on Progress with one rule, "equals 21", and a Progress bar: the outer list is
 /// titled "Legend", the fields come with the Color by Value item's field first, Status, and each entry holds its role and its words; the Data Bar has a sample that reads 75 in its field's container.
 #[test]
 fn the_census_setup_gives_status_then_progress_with_the_rule_and_a_sample_bar_that_reads_75() {

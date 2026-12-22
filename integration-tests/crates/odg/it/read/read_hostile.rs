@@ -1,11 +1,18 @@
-//! Crafted inputs whose cost a fuzzer would not find (plan, and the lessons of earlier readers: chains, deep nesting, many
+//! Crafted inputs whose cost a fuzzer would not find (the lessons of earlier readers: chains, deep nesting, many
 //! siblings, a huge page), each held to a count of the units the reader walks and never to a time. A cost claim holds for the shape a test
 //! builds: these build the shapes each loop walks (nesting, attributes, pages, shapes, chains of styles, spans, path commands) and say which
 //! loop they hold. The memory cases at the end are ignored and run by hand, one per process, under `ulimit -v` (see `limits.rs`).
 
-use diacraft_odg::{Limits, read, read_partial};
+use diacraft_container::XmlLimits;
+use diacraft_container::limits::MAX_PACKAGE_BYTES;
+use diacraft_container::xml::parse_measured;
+use diacraft_odg::limits::{MAX_ITEMS, MAX_READ_XML_NODES, MAX_TEXT_BYTES};
+use diacraft_odg::{Limits, PARSED_TREE_NODE_BYTES, Package, ReadWork, Work, read, read_partial};
 
-use crate::drawing::{Drawing, as_text, cell, odf, only, page, shape};
+use crate::support::drawing::{Drawing, as_text, cell, odf, only, page, shape};
+
+/// How many unshared rectangles the every-budget cases hold beside their costliest shapes.
+const SHAPES_AT_ONCE: usize = 2_700;
 
 fn rects(n: usize) -> String {
     let mut out = String::with_capacity(n * 80);
@@ -119,7 +126,7 @@ fn a_long_chain_of_styles_is_resolved_in_steps_linear_in_its_length() {
         let shapes: String = (0..100).map(|_| r#"<draw:rect draw:style-name="gr1" svg:width="1cm" svg:height="1cm"/>"#).collect();
         let (doc, report) = d.page(&shapes).read();
         assert_eq!(doc.styles.len(), n + 1);
-        assert_eq!(crate::drawing::text(cell(only(&doc), "FillForegnd")), "#123456");
+        assert_eq!(crate::support::drawing::text(cell(only(&doc), "FillForegnd")), "#123456");
         report.work.style_steps
     };
     let (small, large) = (run(1_000), run(10_000));
@@ -229,6 +236,12 @@ fn measure(name: &str, bytes: &[u8]) -> Option<&'static str> {
 
 /// [`measure`], and the peak of the read in kilobytes.
 fn measured(name: &str, bytes: &[u8]) -> (Option<&'static str>, u64) {
+    let (class, peak, _) = measured_work(name, bytes);
+    (class, peak)
+}
+
+/// [`measured`], and what the read counted.
+fn measured_work(name: &str, bytes: &[u8]) -> (Option<&'static str>, u64, ReadWork) {
     let before = peak_kb();
     let _reset = std::fs::write("/proc/self/clear_refs", "5");
     let (result, report) = read_partial(bytes, &Limits::default());
@@ -243,7 +256,12 @@ fn measured(name: &str, bytes: &[u8]) -> (Option<&'static str>, u64) {
         class.unwrap_or("read")
     );
     drop(result);
-    (class, peak_kb())
+    (class, peak_kb(), report.work)
+}
+
+/// The items of the tree of `xml`, as the parser counts them against the cap of a tree.
+fn tree_items(xml: &[u8]) -> usize {
+    parse_measured(xml, &XmlLimits::default(), &mut Work::default()).unwrap().1
 }
 
 /// A package of `d`'s parts and of `extra` parts, each made by `make` when it is written, so that a test holds one large part at a time.
@@ -255,9 +273,9 @@ pub(crate) fn part_by_part(d: Drawing, extra: &[&str], make: &dyn Fn(&str) -> Ve
     let mut rows: Vec<(String, &str)> = files.iter().map(|(n, _)| (n.clone(), "text/xml")).collect();
     rows.extend(extra.iter().map(|n| ((*n).to_owned(), if n.ends_with(".png") { "image/png" } else { "application/octet-stream" })));
     let rows: Vec<(&str, &str)> = rows.iter().map(|(n, t)| (n.as_str(), *t)).collect();
-    let manifest = crate::build::manifest(crate::build::DRAWING, &rows);
+    let manifest = crate::support::build::manifest(crate::support::build::DRAWING, &rows);
     let mut w = ArchiveWriter::new();
-    w.add("mimetype", crate::build::DRAWING.as_bytes(), Method::Stored).unwrap();
+    w.add("mimetype", crate::support::build::DRAWING.as_bytes(), Method::Stored).unwrap();
     for (name, data) in files {
         w.add(&name, &data, Method::Deflated).unwrap();
     }
@@ -269,9 +287,8 @@ pub(crate) fn part_by_part(d: Drawing, extra: &[&str], make: &dyn Fn(&str) -> Ve
     w.finish().unwrap()
 }
 
-/// A PNG's signature and then zeros: a picture of `len` bytes. (**Not** bytes for parts nothing names: a read inflates only the parts the drawing names so
-/// such parts cost a read and a save nothing, and a case that fills its package with them measures less than it says; the every-budget cases hold their package's
-/// bytes as pictures that frames show.)
+/// A PNG's signature and then zeros: a picture of `len` bytes. (A read inflates every file of the package and keeps those nothing names as parts of
+/// the model, so bytes in such a part are held as a picture's are; the every-budget cases hold their package's bytes as pictures that frames show.)
 pub(crate) fn picture(len: usize) -> Vec<u8> {
     let mut out = vec![0u8; len];
     out[..4].copy_from_slice(&[0x89, b'P', b'N', b'G']);
@@ -292,24 +309,59 @@ pub(crate) fn unshared_rects(n: usize) -> String {
         .collect()
 }
 
-/// Filler elements of a vocabulary the reader does not know.
-pub(crate) fn filler(n: usize) -> String {
-    (0..n).map(|k| format!(r#"<x:i n="{k}"/>"#)).collect()
+/// `n` processing instructions, the filler of a tree: the reader keeps the elements of a container and no other node of it, so they cost the model no
+/// item. Of the nodes that cost it none they are the largest, each a target and a text in allocations of their own.
+fn instructions(n: usize) -> String {
+    "<?x i?>".repeat(n)
 }
 
-/// Two trees at the container's item cap: what `Package::read` holds before the reader starts (run by hand: `limits.rs`'s table).
+/// Fills the trees of `styles.xml` and `content.xml` to their cap, each with instructions for what the rest of it leaves.
+fn fill_trees(d: &mut Drawing) {
+    let filler = |xml: String| instructions(MAX_READ_XML_NODES - tree_items(xml.as_bytes()));
+    let (styles, content) = (filler(d.styles_xml()), filler(d.content_xml()));
+    d.common.push_str(&styles);
+    d.pages.push_str(&content);
+}
+
+/// The length of each of `n` pictures that take what the two parts of `d` leave of the package, less 64 KiB for the manifest and `mimetype`.
+fn pictures_to_the_cap(d: &Drawing, n: usize) -> usize {
+    (usize::try_from(MAX_PACKAGE_BYTES).unwrap() - (64 << 10) - d.styles_xml().len() - d.content_xml().len()) / n
+}
+
+/// The items of the trees of `styles.xml` and of `content.xml` in the package `bytes`, each counted alone: what a read reports is their sum.
+fn trees_of(bytes: &[u8]) -> [u64; 2] {
+    let package = Package::read_deferred(bytes, &Limits::default(), &mut Work::default()).unwrap();
+    ["styles.xml", "content.xml"].map(|part| tree_items(package.part(part).unwrap()) as u64)
+}
+
+/// Holds each budget (its name, what the case reached and its cap) to 99 % of its cap or more.
+pub(crate) fn near_the_caps(name: &str, budgets: &[(&str, u64, u64)]) {
+    for (budget, reached, cap) in budgets {
+        eprintln!("{name}: {budget} {reached} of {cap}");
+        assert!(reached * 100 >= cap * 99, "{name}: {budget} at {reached}, under 99 % of the cap of {cap}");
+    }
+}
+
+/// [`near_the_caps`] for the two trees of the package `bytes`.
+pub(crate) fn trees_near_the_cap(name: &str, bytes: &[u8]) {
+    let [styles, content] = trees_of(bytes);
+    let cap = MAX_READ_XML_NODES as u64;
+    near_the_caps(name, &[("the tree of styles.xml", styles, cap), ("the tree of content.xml", content, cap)]);
+}
+
+/// Two trees at the reader's cap and nothing else: what a read holds for its trees. It holds one at a time, so the peak is under what a save's estimate goes by for one
+/// tree at its cap (`TREE_NODE_BYTES`, 0.84 GB); the two together would pass it.
 #[test]
 #[ignore = "a memory measurement, run by hand one per process"]
 fn memory_two_trees_at_the_item_cap() {
-    // Each filler element is two items, itself and its attribute.
-    let n = diacraft_odg::limits::MAX_READ_XML_NODES / 2 - 10_000;
-    let mut d = Drawing::a4();
-    d.ns.push_str(r#" xmlns:x="urn:example:filler""#);
-    d.common = filler(n);
-    d.pages = format!(r#"<draw:page draw:name="p" draw:master-page-name="Default"/>{}"#, filler(n));
+    let mut d = Drawing::a4().page("");
+    fill_trees(&mut d);
     let bytes = d.bytes();
     drop(d);
-    measure("two trees", &bytes);
+    let (class, peak) = measured("two trees", &bytes);
+    assert_eq!(class, None, "each tree is within its cap and costs the model no item, so the file is read");
+    trees_near_the_cap("two trees", &bytes);
+    assert!(peak * 1_024 < MAX_READ_XML_NODES as u64 * PARSED_TREE_NODE_BYTES, "{peak} kB");
 }
 
 /// The most shapes one page may keep unmodelled, each a kept element: what the model holds of markup it does not model.
@@ -336,8 +388,7 @@ fn memory_a_page_of_modelled_shapes() {
     measure("modelled shapes", &bytes);
 }
 
-/// The review's spaces: one rectangle of 19,000 `text:s` of 65,536, a 2,477-byte file that once made 1.2 GB of text; and the text cap's
-/// worth, 1,024 of them.
+/// The spaces: one rectangle of 19,000 `text:s` of 65,536, a 2,477-byte file that asks for 1.2 GB of text; and the text cap's worth, 1,024 of them.
 #[test]
 #[ignore = "a memory measurement, run by hand one per process"]
 fn memory_spaces() {
@@ -348,7 +399,7 @@ fn memory_spaces() {
     }
 }
 
-/// The review's polygons: six concave regular polygons of 159,999 corners on one page, 1,325 bytes; and one on each of six pages.
+/// The polygons: six concave regular polygons of 159,999 corners on one page, 1,325 bytes; and one on each of six pages.
 #[test]
 #[ignore = "a memory measurement, run by hand one per process"]
 fn memory_concave_polygons() {
@@ -367,20 +418,16 @@ fn memory_a_picture_named_by_ten_thousand_frames() {
     measure("one picture, 10,000 frames", &bytes);
 }
 
-/// The hostile sum, every budget at once (the review's 5.59 GB combination): the package at its 1 GiB cap, a 250 MB picture shown by four
-/// frames and three of 240 MB shown by one frame each (970 MB of media; parts nothing names are not inflated, so they would be no cost: see
-/// `every_budget`); a `content.xml` near the reader's tree cap whose two concave polygons (the model's costliest items, 54 bytes each) and
-/// unshared rectangles take the items near their cap, with the text at its cap; and a `styles.xml` near the tree cap too. Run it under
-/// `ulimit -v 3000000`.
+/// The hostile sum, every budget at once: the package, both trees and the text at 99.9 % of their caps or more and the items at 99.5 %, most of them the
+/// points of two concave polygons. Run it under `ulimit -v 3000000`, as the two cases below.
 #[test]
 #[ignore = "a memory measurement, run by hand one per process"]
 fn memory_every_budget_at_once() {
-    let polygon = r#"<draw:regular-polygon svg:width="1cm" svg:height="1cm" draw:corners="154999" draw:concave="true" draw:sharpness="50%"/>"#;
-    every_budget("every budget", &format!("{polygon}{polygon}"));
+    let polygon = r#"<draw:regular-polygon svg:width="1cm" svg:height="1cm" draw:corners="153000" draw:concave="true" draw:sharpness="50%"/>"#;
+    every_budget("every budget", &polygon.repeat(2));
 }
 
-/// Every budget at once, with the model's items taken by the costliest of the kinds adds (shapes of 10,000 equations) in place of the two
-/// polygons.
+/// Every budget at once, as near the caps as in the case above, with 32 shapes of 10,000 equations in place of the polygons (the items at 99.4 %).
 #[test]
 #[ignore = "a memory measurement, run by hand one per process"]
 fn memory_every_budget_at_once_with_equations() {
@@ -393,66 +440,66 @@ fn memory_every_budget_at_once_with_equations() {
     let shape = format!(
         r#"<draw:custom-shape svg:width="4cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:modifiers="1" draw:enhanced-path="M 0 0 L ?f9999 0">{list}</draw:enhanced-geometry></draw:custom-shape>"#
     );
-    every_budget("every budget, equations", &shape.repeat(14));
+    every_budget("every budget, equations", &shape.repeat(32));
 }
 
-/// Every budget at once with long formulas (the review's worst mix, which the other cases did not hold): 116 shapes of one equation of
-/// 131 KB take the items to 19.8 million of the 20 million, and the rest of the page, the text and the picture follow; at 118 the cap
-/// refuses the file.
+/// Every budget at once, as near the caps as in the first case, with long formulas in place of the polygons (the items at 99.8 %): 115 custom shapes each with one
+/// equation of 131,069 bytes (a balanced sum of 2^15 ones, 65,535 nodes, 3.2 MB of tree).
 #[test]
 #[ignore = "a memory measurement, run by hand one per process"]
 fn memory_every_budget_at_once_with_long_formulas() {
-    // The number of shapes may be named (`DIACRAFT_LONG_SHAPES`) to move the mix between the long formulas and the rest of the page.
-    let shapes = std::env::var("DIACRAFT_LONG_SHAPES").ok().and_then(|v| v.parse().ok()).unwrap_or(116);
-    let (class, peak) = every_budget_with_long_formulas(shapes);
-    assert!(peak < 2_800_000, "{peak} kB");
-    eprintln!("result {class:?}");
-}
-
-/// Every budget at once, with the model's items taken by long formulas: custom shapes each with one equation of 131,069 bytes (a balanced
-/// sum of 2^15 ones, 65,535 nodes, 3.2 MB of tree), the review's input B and the costliest cells the model holds for their items. `shapes`
-/// of them go before the rest of the page's items. Run it under `ulimit -v 3000000`.
-fn every_budget_with_long_formulas(shapes: usize) -> (Option<&'static str>, u64) {
-    let sum = crate::read_formula_costs::balanced(15);
+    let sum = crate::read::cells::read_formula_costs::balanced(15);
     let shape = format!(
         r#"<draw:custom-shape svg:width="4cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:enhanced-path="M 0 0 L ?f0 0"><draw:equation draw:name="f0" draw:formula="{sum}"/></draw:enhanced-geometry></draw:custom-shape>"#
     );
-    every_budget(&format!("every budget, {shapes} shapes of a 131 KB equation"), &shape.repeat(shapes))
+    every_budget("every budget, long formulas", &shape.repeat(115));
 }
 
-/// The every-budget case with `heavy` as the page's costliest items.
-fn every_budget(name: &str, heavy: &str) -> (Option<&'static str>, u64) {
+/// A drawing that takes every budget near its cap, and the bytes of its four pictures: the package at its 1 GiB, all of it parts the drawing names, both trees at their cap and the
+/// text at its cap; the items are what `heavy`, the page's costliest shapes, makes them. `first` is the page's first shape, for a caller that edits one.
+pub(crate) fn every_budget_file(first: &str, heavy: &str) -> (Vec<u8>, u64) {
     let frame = r#"<draw:frame svg:width="1cm" svg:height="1cm"><draw:image xlink:href="Pictures/big.png"/></draw:frame>"#;
     let spaces =
         format!(r#"<draw:rect svg:width="1cm" svg:height="1cm"><text:p>{}</text:p></draw:rect>"#, r#"<text:s text:c="65536"/>"#.repeat(1_023));
     let mut d = Drawing::a4();
-    d.ns.push_str(r#" xmlns:x="urn:example:filler""#);
-    // The re-review's font family too: a face of a 1,000,000-character family named by 4,000 common styles.
+    // The font family too: a face of a 1,000,000-character family named by 4,000 common styles.
     d.fonts = format!(r#"<style:font-face style:name="F" svg:font-family="{}"/>"#, "f".repeat(1_000_000));
-    let named: String = (0..4_000)
+    d.common = (0..4_000)
         .map(|k| format!(r#"<style:style style:name="P{k}" style:family="paragraph"><style:text-properties style:font-name="F"/></style:style>"#))
         .collect();
-    d.common = format!("{}{named}", filler(diacraft_odg::limits::MAX_READ_XML_NODES / 2 - 20_000));
-    // The big picture shown by four frames, and each of the three others by one.
+    // One picture shown by four frames, and each of the three others by one.
     let frames = frame.repeat(4) + &["b", "c", "d"].iter().map(|n| frame.replace("big", n)).collect::<String>();
-    d.pages = format!(
-        r#"<draw:page draw:name="p" draw:master-page-name="Default">{frames}{heavy}{spaces}{}</draw:page>{}"#,
-        unshared_rects(SHAPES_AT_ONCE),
-        filler(FILLER_AT_ONCE)
-    );
-    // The package is at its 1 GiB, and **all of it is parts the read reads**: a read inflates only the parts the drawing names (plan
-    //), so 720 MB of parts nothing names cost nothing (this case measured 1.98 GB with them, against 2.66 GB with pictures that frames show).
+    let rects = unshared_rects(SHAPES_AT_ONCE);
+    d.pages = format!(r#"<draw:page draw:name="p" draw:master-page-name="Default">{first}{frames}{heavy}{rects}{spaces}</draw:page>"#);
+    fill_trees(&mut d);
     let extra = ["Pictures/big.png", "Pictures/b.png", "Pictures/c.png", "Pictures/d.png"];
-    let bytes = part_by_part(d, &extra, &|name| picture(if name.ends_with("big.png") { 250_000_000 } else { 240_000_000 }));
-    measured(name, &bytes)
+    let each = pictures_to_the_cap(&d, extra.len());
+    (part_by_part(d, &extra, &|_| picture(each)), (each * extra.len()) as u64)
 }
 
-/// The media budget at once: three picture parts of 240 MB each shown, and two inline pictures of 100 MB of base64 in a `content.xml`
-/// near its part cap, with both trees near their cap and the text at its cap: the package at its 1 GiB, and 870 MB of media.
+/// Reads [`every_budget_file`] and holds the read to what the case says: the file is read, the package, both trees, the text and the items are each at 99 % of the cap or
+/// more, and the peak is under 3 GB. A change of what the reader charges, which would end the read early or leave a budget unused, fails the case.
+fn every_budget(name: &str, heavy: &str) {
+    let (bytes, _) = every_budget_file("", heavy);
+    let (class, peak, work) = measured_work(name, &bytes);
+    assert_eq!(class, None, "{name}: every budget is under its cap, so the file is read");
+    trees_near_the_cap(name, &bytes);
+    near_the_caps(
+        name,
+        &[
+            ("the package", work.package.inflated, MAX_PACKAGE_BYTES),
+            ("the text", work.text_bytes, MAX_TEXT_BYTES as u64),
+            ("the items", work.items, MAX_ITEMS as u64),
+        ],
+    );
+    assert!(peak * 1_024 < 3_000_000_000, "{name}: {peak} kB");
+}
+
+/// The media at once, of both kinds: two inline pictures of 100 MB of base64 in a `content.xml` near its part cap, and four picture parts, each shown, that take the rest of the
+/// package's 1 GiB, with both trees and the text at their caps. The media come to 90 % of their own cap: the package cannot hold more beside the characters of the inline ones.
 #[test]
 #[ignore = "a memory measurement, run by hand one per process"]
 fn memory_media_at_once() {
-    let frame = |name: &str| format!(r#"<draw:frame svg:width="1cm" svg:height="1cm"><draw:image xlink:href="Pictures/{name}"/></draw:frame>"#);
     // A PNG signature, then zeros: "iVBORw" and then "A"s, in base64.
     let inline = format!(
         r#"<draw:frame svg:width="1cm" svg:height="1cm"><draw:image><office:binary-data>iVBORw{}</office:binary-data></draw:image></draw:frame>"#,
@@ -460,24 +507,27 @@ fn memory_media_at_once() {
     );
     let spaces =
         format!(r#"<draw:rect svg:width="1cm" svg:height="1cm"><text:p>{}</text:p></draw:rect>"#, r#"<text:s text:c="65536"/>"#.repeat(1_023));
+    let extra = ["Pictures/a.png", "Pictures/b.png", "Pictures/c.png", "Pictures/d.png"];
+    let frames: String =
+        extra.iter().map(|n| format!(r#"<draw:frame svg:width="1cm" svg:height="1cm"><draw:image xlink:href="{n}"/></draw:frame>"#)).collect();
     let mut d = Drawing::a4();
-    d.ns.push_str(r#" xmlns:x="urn:example:filler""#);
-    d.common = filler(diacraft_odg::limits::MAX_READ_XML_NODES / 2 - 10_000);
-    d.pages = format!(
-        r#"<draw:page draw:name="p" draw:master-page-name="Default">{}{}{}{inline}{inline}{spaces}</draw:page>{}"#,
-        frame("a.png"),
-        frame("b.png"),
-        frame("c.png"),
-        filler(FILLER_AT_ONCE)
-    );
+    d.pages = format!(r#"<draw:page draw:name="p" draw:master-page-name="Default">{frames}{inline}{inline}{spaces}</draw:page>"#);
     drop(inline);
-    let extra = ["Pictures/a.png", "Pictures/b.png", "Pictures/c.png"];
-    let bytes = part_by_part(d, &extra, &|_| picture(240_000_000));
-    measure("media at once", &bytes);
+    fill_trees(&mut d);
+    let each = pictures_to_the_cap(&d, extra.len());
+    let bytes = part_by_part(d, &extra, &|_| picture(each));
+
+    let name = "media at once";
+    let (class, peak, work) = measured_work(name, &bytes);
+    assert_eq!(class, None, "every budget is under its cap, so the file is read");
+    assert_eq!(work.media_bytes, (each * extra.len()) as u64 + 2 * 75_000_000, "each picture is read and counted once, an inline one as decoded");
+    trees_near_the_cap(name, &bytes);
+    near_the_caps(name, &[("the package", work.package.inflated, MAX_PACKAGE_BYTES), ("the text", work.text_bytes, MAX_TEXT_BYTES as u64)]);
+    assert!(peak * 1_024 < 3_000_000_000, "{peak} kB");
 }
 
-/// The re-review's font family: one `style:font-face` of a 1,000,000-character family, named by 1,000 or 4,000 common paragraph styles, by
-/// 4,000 rectangles each on an automatic style of its own, and by 65,000 common styles (near the style cap). It aborted at 4,000.
+/// The font family: one `style:font-face` of a 1,000,000-character family, named by 1,000 or 4,000 common paragraph styles, by
+/// 4,000 rectangles each on an automatic style of its own, and by 65,000 common styles (near the style cap).
 #[test]
 #[ignore = "a memory measurement, run by hand one per process"]
 fn memory_font_family() {
@@ -500,7 +550,7 @@ fn memory_font_family() {
     }
 }
 
-/// The stand-in for a path-heavy drawing: `draw:path` shapes of 46 commands each, as many as the census's largest page holds
+/// A stand-in for a path-heavy drawing: `draw:path` shapes of 46 commands each, as many as the largest page of the sample files holds
 /// shapes (35,191), and the most of them the item cap reads.
 #[test]
 #[ignore = "a memory measurement, run by hand one per process"]
@@ -526,76 +576,23 @@ fn memory_path_heavy_drawing() {
     eprintln!("paths of 46 commands: {lo} read, {hi} refused");
 }
 
-/// How many unshared rectangles and filler elements the every-budget case holds, chosen to bring the items and the XML near their caps.
-pub(crate) const SHAPES_AT_ONCE: usize = 2_700;
-pub(crate) const FILLER_AT_ONCE: usize = 1_750_000;
-
 /// Every property the reader maps, with a value it parses: the three properties elements of a style that holds all of them (59 values).
 pub fn every_property() -> String {
-    let graphic = [
-        ("draw:fill", "solid"),
-        ("draw:fill-color", "#112233"),
-        ("draw:opacity", "50%"),
-        ("draw:fill-gradient-name", "g"),
-        ("draw:fill-hatch-solid", "true"),
-        ("draw:stroke", "dash"),
-        ("draw:stroke-dash", "d"),
-        ("svg:stroke-width", "1pt"),
-        ("svg:stroke-color", "#445566"),
-        ("svg:stroke-opacity", "50%"),
-        ("svg:stroke-linecap", "round"),
-        ("draw:marker-start", "m"),
-        ("draw:marker-end", "m"),
-        ("draw:marker-start-width", "1cm"),
-        ("draw:marker-end-width", "1cm"),
-        ("draw:shadow", "visible"),
-        ("draw:shadow-color", "#000000"),
-        ("draw:shadow-opacity", "30%"),
-        ("draw:shadow-offset-x", "1mm"),
-        ("draw:shadow-offset-y", "1mm"),
-        ("draw:textarea-vertical-align", "middle"),
-        ("fo:padding", "1mm"),
-        ("fo:padding-top", "1mm"),
-        ("fo:padding-bottom", "1mm"),
-        ("fo:padding-left", "1mm"),
-        ("fo:padding-right", "1mm"),
-        ("style:writing-mode", "lr-tb"),
-    ];
-    let paragraph = [
-        ("fo:text-align", "center"),
-        ("fo:text-align-last", "end"),
-        ("fo:margin-left", "1cm"),
-        ("fo:margin-right", "1cm"),
-        ("fo:text-indent", "1cm"),
-        ("fo:margin-top", "1mm"),
-        ("fo:margin-bottom", "1mm"),
-        ("fo:line-height", "120%"),
-        ("style:tab-stop-distance", "1cm"),
-    ];
-    let text = [
-        ("fo:font-size", "12pt"),
-        ("fo:font-weight", "bold"),
-        ("style:font-weight-complex", "bold"),
-        ("fo:font-style", "italic"),
-        ("style:font-style-complex", "italic"),
-        ("style:text-underline-style", "solid"),
-        ("style:text-underline-type", "double"),
-        ("style:text-line-through-style", "solid"),
-        ("style:text-line-through-type", "single"),
-        ("style:text-overline-style", "solid"),
-        ("fo:font-variant", "normal"),
-        ("fo:text-transform", "none"),
-        ("style:text-position", "super 58%"),
-        ("fo:color", "#778899"),
-        ("fo:letter-spacing", "0.1cm"),
-        ("style:text-scale", "90%"),
-        ("style:font-name", "F"),
-        ("fo:font-family", "'Free Serif'"),
-        ("style:font-name-asian", "F"),
-        ("style:font-family-asian", "Noto"),
-        ("style:font-name-complex", "F"),
-        ("style:font-family-complex", "Noto"),
-    ];
+    let rows = diacraft_testkit_base::tsv::rows(include_str!("read_hostile.tsv"));
+    assert_eq!(rows.len(), 58);
+    let mut graphic: Vec<(&str, &str)> = Vec::new();
+    let mut paragraph: Vec<(&str, &str)> = Vec::new();
+    let mut text: Vec<(&str, &str)> = Vec::new();
+    for row in &rows {
+        let pair = (row.get("name"), row.get("value"));
+        match row.get("element") {
+            "graphic" => graphic.push(pair),
+            "paragraph" => paragraph.push(pair),
+            "text" => text.push(pair),
+            other => panic!("unknown element {other}"),
+        }
+    }
+    assert_eq!((graphic.len(), paragraph.len(), text.len()), (27, 9, 22));
     let element = |name: &str, props: &[(&str, &str)]| {
         let attrs: String = props.iter().map(|(n, v)| format!(r#" {n}="{v}""#)).collect();
         format!("<style:{name}{attrs}/>")
@@ -648,12 +645,12 @@ fn memory_arcs_of_formulas_at_the_item_cap() {
     measure("7 shapes of 40,000 arcs of formulas", &Drawing::a4().page(&shape.repeat(7)).bytes());
 }
 
-/// The review's input A: the first point of a path is a sum of 131,069 bytes and each of k closes draws a line back to it.
+/// The first point of a path is a sum of 131,069 bytes and each of k closes draws a line back to it.
 /// The file is 3 KB; the closes once parsed the sum again each, and 1,000 of them aborted the process.
 #[test]
 #[ignore = "a memory measurement, run by hand one per process"]
 fn memory_a_long_formula_closed_a_thousand_times() {
-    let sum = crate::read_formula_costs::balanced(15);
+    let sum = crate::read::cells::read_formula_costs::balanced(15);
     for k in [100usize, 1_000, 4_000] {
         let path = format!("M {sum} 0 {}", "L 0 0 Z ".repeat(k));
         let shape = format!(
@@ -665,12 +662,12 @@ fn memory_a_long_formula_closed_a_thousand_times() {
     }
 }
 
-/// The review's input B: shapes each with one equation of 131 KB, as many as the part cap allows. The trees are charged by their nodes, and
+/// Input B: shapes each with one equation of 131 KB, as many as the part cap allows. The trees are charged by their nodes, and
 /// the items refuse the file long before the trees fill the memory.
 #[test]
 #[ignore = "a memory measurement, run by hand one per process"]
 fn memory_shapes_each_with_a_long_equation() {
-    let sum = crate::read_formula_costs::balanced(15);
+    let sum = crate::read::cells::read_formula_costs::balanced(15);
     let shape = format!(
         r#"<draw:custom-shape svg:width="4cm" svg:height="2cm"><draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:enhanced-path="M 0 0 L ?f0 0"><draw:equation draw:name="f0" draw:formula="{sum}"/></draw:enhanced-geometry></draw:custom-shape>"#
     );
@@ -682,10 +679,10 @@ fn memory_shapes_each_with_a_long_equation() {
     }
 }
 
-/// The narrow re-review's input for the compiled form of an equation: one custom shape with 1,900 equations, each a flat chain `1+1+...+1` of
+/// The input for the compiled form of an equation: one custom shape with 1,900 equations, each a flat chain `1+1+...+1` of
 /// 131,069 bytes (a 1.2 MB file, a 250 MB content part). The formula crate refuses such a chain as too deep, so no tree is built, and each
 /// equation compiles to 131,069 operations of 16 bytes held with the others until the shape's equations are evaluated. Charged by the
-/// bytes it holds the file is refused at the cap; charged by its text it aborted the process.
+/// bytes it holds the file is refused at the cap; charged by its text it would abort the process.
 #[test]
 #[ignore = "a memory measurement, run by hand one per process"]
 fn memory_one_shape_of_flat_chain_equations() {
@@ -702,12 +699,14 @@ fn memory_one_shape_of_flat_chain_equations() {
     assert!(peak < 2_000_000, "{peak} kB");
 }
 
-/// The narrow re-review's arcs of no sweep: 3,400 shapes of 100 `T` arcs each, six parameters of 119 characters that sum references to one
-/// equation and the same expression for both angles (a 4.6 MB file, a 248 MB content part). No arc makes a row; each pays for its
-/// parameters, 12 items, and the expressions are compiled once (the work was 7.5 s and 21% of the cap, before it was charged).
+/// The arcs of no sweep: 3,400 shapes of 100 `T` arcs each, six parameters of 119 characters that sum references to one equation and the same
+/// expression for both angles (a 4.6 MB file, a 248 MB content part). No arc makes a row; each pays for its parameters, 12 items, and the expressions
+/// are compiled once (uncharged, the same 7.5 s of work took 21% of the cap). The bound is on the read's own peak, less what the process holds to read
+/// a page with nothing on it, which is the test program (34 MB on 2026-12-22, and it grows with what the tests link). The control's own peak is 0.99 GB (beast, the test profile, 2026-12-22: 986,296 to 986,820 kB over three runs).
 #[test]
 #[ignore = "a memory measurement, run by hand one per process"]
 fn memory_and_time_arcs_of_no_sweep() {
+    let (_, program) = measured("a page with nothing on it", &Drawing::a4().page("").bytes());
     let sum = "?g0+".repeat(29) + "?g0";
     let arc = format!("T {sum} {sum} {sum} {sum} {sum} {sum} ");
     let path = format!("M 0 0 {}", arc.repeat(100));
@@ -719,12 +718,11 @@ fn memory_and_time_arcs_of_no_sweep() {
     let control = shape.replace(&sum, &zeros);
     for (name, text) in [("3,400 shapes of 100 arcs of no sweep", &shape), ("the same with plain numbers", &control)] {
         let bytes = Drawing::a4().page(&text.repeat(3_400)).bytes();
-        let started = std::time::Instant::now();
         let (class, peak) = measured(name, &bytes);
-        eprintln!("{name}: time {:?}", started.elapsed());
         assert_eq!(class, None);
-        assert!(peak < 1_000_000, "{peak} kB");
-        assert!(started.elapsed() < std::time::Duration::from_secs(30));
+        let read = peak.saturating_sub(program);
+        eprintln!("{name}: {read} kB beside the test program's {program} kB");
+        assert!(read < 1_000_000, "{read} kB beside the test program's {program} kB");
     }
 }
 

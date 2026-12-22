@@ -1,5 +1,6 @@
 //! DrawingML-style colour transforms (the theme part of a document is DrawingML).
 
+use diacraft_color::ColorTransform;
 
 /// Transforms have an XML name and come back from it, with the value in file units.
 #[test]

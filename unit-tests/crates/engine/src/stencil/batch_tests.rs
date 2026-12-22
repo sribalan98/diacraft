@@ -1,18 +1,15 @@
 //! Original contract vectors, not observations of another application.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use diacraft_doc::{CellAddr, Owner, Resolver, RowKey, SheetRef};
 use serde_json::json;
 
-use super::flowchart_tests::{Dir, blank, id_of, ink_near, instance_geometry, num, px, render, run};
+use super::flowchart_tests::{blank, id_of, ink_near, px, render, run};
 use super::{MasterSpec, Outline, find_master, find_master_in, stencils};
 use crate::Session;
-use crate::draw::text_view;
+
 /// The first batch's Gane-Sarson masters (`synthetic::legacy`), which a test reads while it holds `synthetic::legacy::install()`.
 const LEGACY_GANE_SARSON: [&str; 4] =
     ["legacy.gane-sarson.interface", "legacy.gane-sarson.process", "legacy.gane-sarson.data-store", "legacy.gane-sarson.data-flow"];
-
-fn drop_at(s: &mut Session, master: &str, x: f64, y: f64) -> u32 {
 
 /// The stencils of the first batches (the seven a new session opens). The second batch's stencils are shipped after them, and have their own tests (`network/tests.rs` and the like).
 fn first_seven() -> impl Iterator<Item = &'static super::StencilSpec> {
@@ -21,10 +18,11 @@ fn first_seven() -> impl Iterator<Item = &'static super::StencilSpec> {
 
 /// The masters of this batch that DiaCraft draws as it did: the General family draws the observed figures of Decorative Shapes (`family_general`), which its own tests hold, and leaves
 /// the 8-Point Star and the Burst.
-fn batch() -> impl Iterator<Item = &'static MasterSpec> {
-    // The masters of and after: appended Arrow Shapes' ordinals 9 to 35, which their specification's vectors check (`family_flowchart/tests.rs`), and rebuilt the
-    // Cross-Functional masters, whose drop makes a structure or a part of one (`tests/it/stencil_xfunc.rs`); and the General family holds the catalogued ones.
-    // Redrew Gane-Sarson's four from their spec (`family_software_notation`): the masters of this contract are their first-batch forms, test-only legacy masters now.
+pub(super) fn batch() -> impl Iterator<Item = &'static MasterSpec> {
+    // Left out: Arrow Shapes' ordinals 9 to 35, which their specification's vectors check (`family_flowchart/tests.rs`), the Cross-Functional
+    // masters, whose drop makes a structure or a part of one (`integration-tests/crates/engine/it/stencil/model/stencil_xfunc.rs`), and the
+    // catalogued ones, which the General family holds.
+    // Gane-Sarson's masters here are their first-batch forms, test-only legacy masters: their spec draws them anew (`family_software_notation`).
     first_seven()
         .skip(2)
         .flat_map(|stencil| stencil.masters())
@@ -32,10 +30,11 @@ fn batch() -> impl Iterator<Item = &'static MasterSpec> {
         .chain(LEGACY_GANE_SARSON.iter().filter_map(|id| super::synthetic::legacy::master(id)))
 }
 
+pub(super) fn drop_at(s: &mut Session, master: &str, x: f64, y: f64) -> u32 {
     id_of(&run(s, "shape.drop", json!({"master": master, "page": 1, "x": x, "y": y})))
 }
 
-fn shape(s: &Session, id: u32) -> &diacraft_doc::Shape {
+pub(super) fn shape(s: &Session, id: u32) -> &diacraft_doc::Shape {
     let doc = s.document().unwrap();
     doc.shape(&doc.find_shape(Owner::Page(1), id).unwrap()).unwrap()
 }
@@ -56,7 +55,7 @@ fn geometry_number(s: &Session, id: u32, row: u32, name: &str) -> f64 {
         .unwrap()
 }
 
-fn near(a: f64, b: f64) {
+pub(super) fn near(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-8, "{a} != {b}");
 }
 
@@ -69,8 +68,8 @@ fn declared(master: &MasterSpec) -> String {
 
 #[test]
 fn catalogue_identity_and_process_lookup_remain_compatible() {
-    // Basic Flowchart, Arrow Shapes, Gane-Sarson, the Cross-Functional Flowchart's and the Organization Chart's masters are the ones they were, with the appended (five to
-    // Basic Flowchart, ordinals 19 to 23, twenty-seven to Arrow Shapes, ordinals 9 to 35, and the Cross-Functional parts); Basic and Decorative Shapes' earlier ones are held by their
+    // Basic Flowchart, Arrow Shapes, Gane-Sarson, the Cross-Functional Flowchart's and the Organization Chart's masters: five appended to Basic
+    // Flowchart (ordinals 19 to 23), twenty-seven to Arrow Shapes (ordinals 9 to 35), and the Cross-Functional parts; Basic and Decorative Shapes' earlier ones are held by their
     // identities below, and their observed inventory by their family's tests.
     let counts: Vec<usize> = first_seven().map(|s| s.masters().len()).collect();
     // The Organization Chart Shapes keep the ordinals of their six positions and gain the Outline family's nine other masters.
@@ -78,7 +77,8 @@ fn catalogue_identity_and_process_lookup_remain_compatible() {
     for (ordinal, master) in stencils()[1].masters().iter().enumerate() {
         assert_eq!(declared(master), format!("{{D1AC0002-0000-4000-8000-{:012X}}}", ordinal + 1));
     }
-    // The masters Basic and Decorative Shapes had keep the ordinals their descriptors declare wherever they stand now; one drawn anew since 0.2.5 writes a new identity (below).
+    // The masters Basic and Decorative Shapes hold keep the ordinals their descriptors declare wherever they stand; one drawn anew writes another
+    // identity (below).
     let basic = [
         "rectangle",
         "square",
@@ -123,15 +123,15 @@ fn catalogue_identity_and_process_lookup_remain_compatible() {
         assert_eq!(master.guid(), now, "{id}");
         assert_eq!(master.identities(), [now], "{id}");
     }
-    // Up Ribbon, the generic Ribbon rebuilt, has an identity of its own (ordinal 23) and not the Ribbon's (ordinal 8) of 0.2.5.
+    // Up Ribbon, the generic Ribbon rebuilt, has an identity of its own (ordinal 23) and not the Ribbon's (ordinal 8).
     let up_ribbon = find_master("decorative.ribbon").unwrap();
     assert_eq!(up_ribbon.guid(), "{D1AC0004-0000-4000-8000-000000000017}");
     assert_eq!(up_ribbon.identities(), [up_ribbon.guid()]);
     assert_eq!(find_master("Process").unwrap().id, "process");
     assert_eq!(find_master("gane-sarson.process").unwrap().identity, (6, 2));
     assert_eq!(find_master_in(&stencils()[4], "Process").unwrap().id, "gane-sarson.process");
-    // Arrows 5, Gane-Sarson 6, Cross-Functional Flowchart 7 and Organization Chart 8: each library its own series (the last two were both 7).
-    // The Cross-Functional masters are listed in their specification's order, the Swimlane and the Separator keeping the ordinals they had.
+    // Arrows 5, Gane-Sarson 6, Cross-Functional Flowchart 7 and Organization Chart 8: each library its own series.
+    // The Cross-Functional masters are listed in their specification's order, the Swimlane and the Separator keeping the ordinals they have.
     for (namespace, stencil) in (5..=8).zip(stencils().iter().skip(3)) {
         for (at, master) in stencil.masters().iter().enumerate() {
             let ordinal = if namespace == 7 { [1, 3, 2, 4, 5, 6, 7][at] } else { at + 1 };
@@ -143,7 +143,7 @@ fn catalogue_identity_and_process_lookup_remain_compatible() {
 #[test]
 fn polygons_are_bounded_simple_and_have_the_specified_star_radii() {
     let cross = |a: (f64, f64), b: (f64, f64), c: (f64, f64)| (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0);
-    // The polygons of the batch: the Decorative and Arrow Shapes it holds. Bent Arrow is drawn to its specification as formulas with a handle.
+    // The polygons of the batch: the Decorative and Arrow Shapes it holds. Bent Arrow is drawn to its specification, as formulas with a handle.
     for spec in
         batch().take_while(|spec| spec.id.starts_with("decorative.") || spec.id.starts_with("arrows.")).filter(|spec| spec.id != "arrows.bent")
     {
@@ -179,8 +179,6 @@ fn polygons_are_bounded_simple_and_have_the_specified_star_radii() {
 }
 
 #[test]
-fn every_new_node_resizes_rotates_copies_and_undoes_with_its_label() {
-    let _legacy = super::synthetic::legacy::install();
 fn rounded_process_recomputes_circular_corners_and_store_remains_open() {
     let _legacy = super::synthetic::legacy::install();
     let mut s = blank();
@@ -201,8 +199,4 @@ fn rounded_process_recomputes_circular_corners_and_store_remains_open() {
         assert!(ink_near(&drawn, at) > 0);
     }
     assert_eq!(px(&drawn, 1.005, 3.005)[3], 0, "rounded corner is bare");
-}
-
-fn mixed_batch_vsdx_roundtrip_retains_masters_geometry_text_and_connector_glue() {
-    let _legacy = super::synthetic::legacy::install();
 }

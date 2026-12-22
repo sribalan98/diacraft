@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use diacraft_doc::{Owner, SectionKey, SheetRef, alt_text};
 
-use crate::edit::geometry;
+use crate::draw::shapes::edit::geometry;
 use crate::support::opened::{Opened, assert_near, assert_white_space, near};
 
 /// Every end of a connector is glued to the whole of a shape.
@@ -30,6 +30,7 @@ const FORMS: [(&str, &str, Option<&str>); 13] = [
     ("a12", "a12[\\t/]", Some("manual_operation")),
     ("a13", "a13(((dc)))", None),
 ];
+
 fn open(text: &str) -> Opened {
     Opened::file("t.mmd", text.as_bytes())
 }
@@ -99,7 +100,6 @@ fn v2_the_ranks_follow_each_other_the_way_the_header_says() {
     let (a, b, _) = place("graph RL");
     assert!(b.0 < a.0);
 }
-
 
 #[test]
 fn v6_every_pair_of_brackets_is_a_master_or_an_outline_of_its_own() {

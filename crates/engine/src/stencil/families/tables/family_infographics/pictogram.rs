@@ -1,16 +1,8 @@
-//! **The pictograms** (S-R4, S-R7, S-R8): a row of ten figures (Star: five) of one glyph, a share of them in the
-//! highlight colour.
+//! The pictograms (S-R4, S-R7, S-R8): a row of ten figures (Star: five) of one glyph, a share of them in the highlight colour.
 //!
-//! * S-R4, S-R7; ours: the master is a group of one member per figure, each over its own share of the row and drawing the glyph of its
-//!   master scaled to fit, centred: a Tabler Icons outline (M18, S-R8), or two set together for EV Four-Wheeler (the car with the bolt). The glyph is the set's
-//!   stroke alone, with round ends; its dots are short lines the round ends draw as dots (as the Icons stencils draw them).
-//! * S-R7: `Data 1` is the highlighted share, `Data 2` the rest; of the N figures, `Data 1` × N are drawn in the highlight colour, the
-//!   others in a light tint (`User.Lit`, a number of figures from 0 to N).
-//! * (DiaCraft's design, Q3 of the spec): a share that is not a whole number of figures lights the figure after the last whole one in part:
-//!   a member over that figure draws the glyph in the highlight colour with every point held left of the share's place across it (`User.Part`), so its left
-//!   part is lit and the right part keeps the tint. A share of a whole number of figures draws no part.
-//! * H084: top H1 → data: the one handle stands on the row at the share's place, and a drag of it
-//!   writes `Data 1` (whole per cents) and `Data 2` (the rest) in one step; the figures follow the data.
+//! The rules are the spec's (a group of one member per figure, each drawing its master's Tabler Icons outline scaled to fit, centred, the
+//! set's stroke alone with round ends), `Data 1` times the figures are lit, `User.Lit` (a share that is not a whole
+//! number of figures lights the next figure in part, `User.Part`) and h084: the one handle writes `Data 1` and `Data 2` in one step.
 
 use std::sync::Arc;
 
@@ -198,7 +190,7 @@ pub(super) fn draw(facts: &'static Facts, pen: &mut Pen, look: &mut Look) {
     let glyph = art.glyph();
     let runs = drawn_runs(&glyph);
     let (width, height) = facts.metric_inches();
-    #[allow(clippy::cast_precision_loss, reason = "ten figures")]
+    #[expect(clippy::cast_precision_loss, reason = "ten figures")]
     let Some(fit) = Fit::of(&glyph, (width / n as f64, height)) else { return };
     let weight = glyph.stroke * fit.inches;
     look.user("Lit", format!("{}*{n}", kit::own_share("Data1")));

@@ -7,6 +7,7 @@ fn a_refusal_for_memory_is_worded_as_a_save_and_not_as_a_file_that_does_not_read
     assert_eq!(words.class(), "write_limit");
     assert!(!words.to_string().contains("does not read back"), "{words}");
     // The memory of the process running out while the check inflates a part is the same, and not a file that does not read back ("out of memory while reading").
+    let inflate = read_back_failed(VsdxError::Package(diacraft_opc::OpcError::OutOfMemory { what: "/visio/embeddings/oleObject3.bin".to_owned() }));
     assert!(matches!(&inflate, WriteError::Limit(what) if what.contains("not enough memory left to check the file just made")), "{inflate}");
     assert!(!inflate.to_string().contains("does not read back"), "{inflate}");
     // Any other failure of the check is a file that does not read back.

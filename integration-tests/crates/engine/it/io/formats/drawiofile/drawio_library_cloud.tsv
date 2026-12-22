@@ -1,0 +1,53 @@
+case	style	master	shape	icon
+saved_icons			mxgraph.aws4.resourceIcon	mxgraph.aws4.s3
+saved_icons			mxgraph.aws4.resourceIcon	mxgraph.aws4.gear
+saved_icons			mxgraph.aws4.lambda_function	
+order_rows	shape=mxgraph.aws4.s3;resIcon=mxgraph.aws4.lambda;	cloud-compute.serverless-functions		
+order_rows	shape=mxgraph.aws4.s3;resIcon=lambda;	cloud-storage.storage		
+order_rows	shape=mxgraph.aws4.productIcon;prIcon=mxgraph.aws4.sqs;	cloud-integration.message-queue-service		
+order_rows	shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.eks;	cloud-containers.managed-container-orchestration		
+order_rows	shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_region;	cloud-groups.region		
+order_rows	shape=mxgraph.aws4.groupCenter;grIcon=mxgraph.aws4.group_availability_zone;	cloud-groups.availability-zone		
+hand_rows	shape=mxgraph.aws4.s3;	cloud-storage.storage		
+hand_rows	shape=mxgraph.aws4.iot_thing_plc;	cloud-iot.generic-thing		
+hand_rows	shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.aws_backup_vault_lock;	cloud-storage.backup-vault		
+hand_rows	shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_account;	cloud-groups.generic-group		
+hand_rows	shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_aws_cloud_alt;	cloud-groups.cloud-2		
+hand_rows	shape=mxgraph.aws3.virtual_private_cloud;	cloud-networking.virtual-network		
+saved_kube			mxgraph.kubernetes.icon2	c_role
+saved_kube			mxgraph.kubernetes.icon	pod
+saved_kube			mxgraph.kubernetes.icon	banana
+saved_kube			mxgraph.kubernetes.icon2	
+icon_sets	shape=mxgraph.azure.laptop;	computers.laptop		
+icon_sets	shape=mxgraph.azure.computer;	computers.pc		
+icon_sets	shape=mxgraph.azure.tablet;	computers.tablet-device		
+icon_sets	shape=mxgraph.azure.queue_generic;	cloud-integration.queue		
+icon_sets	shape=mxgraph.azure.storage_table;	cloud-storage.table-storage		
+icon_sets	shape=mxgraph.azure.user;	cloud.user		
+icon_sets	shape=mxgraph.azure.virtual_machine;	cloud-compute.virtual-machine		
+icon_sets	shape=mxgraph.gcp2.hexIcon;prIcon=compute_engine;	cloud-compute.virtual-machines		
+icon_sets	shape=mxgraph.gcp2.hexIcon;prIcon=cloud_router;	cloud-networking.router		
+icon_sets	shape=mxgraph.gcp2.hexIcon;prIcon=container_engine;	cloud-containers.managed-container-orchestration		
+icon_sets	shape=mxgraph.gcp2.hexIcon;prIcon=cloud_run;	cloud-containers.serverless-containers		
+icon_sets	shape=mxgraph.gcp2.hexIcon;prIcon=container_builder;	cloud-devtools.build-service		
+icon_sets	shape=mxgraph.gcp2.hexIcon;prIcon=trace;	cloud-devtools.distributed-tracing		
+icon_sets	shape=mxgraph.gcp2.hexIcon;prIcon=cloud_load_balancing;	cloud-networking.load-balancing		
+icon_sets	shape=mxgraph.gcp2.hexIcon;prIcon=app_engine;	cloud-compute.application-platform		
+icon_sets	shape=mxgraph.gcp2.search;	cloud.search		
+icon_sets	shape=mxgraph.mscae.alerts;	cloud-management.alerts		
+icon_sets	shape=mxgraph.mscae.solutions;	cloud-management.solutions		
+icon_sets	shape=mxgraph.azure.git_repository;			
+icon_sets	shape=mxgraph.azure.cloud_services_configuration_file;			
+icon_sets	shape=mxgraph.gcp2.hexIcon;prIcon=firebase;			
+icon_sets	shape=mxgraph.gcp2.hexIcon;prIcon=google_cloud_platform;			
+icon_sets	shape=mxgraph.gcp2.hexIcon;			
+icon_sets	shape=mxgraph.mscae.enterprise.application;			
+order_sets	shape=mxgraph.azure.laptop;resIcon=mxgraph.azure.user;	cloud.user		
+order_sets	shape=mxgraph.azure.laptop;resIcon=user;	computers.laptop		
+order_sets	shape=mxgraph.gcp2.hexIcon;prIcon=mxgraph.azure.laptop;	computers.laptop		
+order_sets	shape=mxgraph.kubernetes.icon;prIcon=mxgraph.azure.user;	cloud.user		
+order_sets	shape=mxgraph.kubernetes.icon;prIcon=compute_engine;			
+order_sets	shape=mxgraph.gcp2.hexIcon;prIcon=pod;			
+group_rows	shape=mxgraph.kubernetes.icon;prIcon=deploy;container=1;	kubernetes.deploy		
+group_rows	shape=mxgraph.gcp2.hexIcon;prIcon=compute_engine;container=1;	cloud-compute.virtual-machines		
+group_rows	shape=mxgraph.azure.virtual_network;container=1;	cloud-networking.virtual-network		

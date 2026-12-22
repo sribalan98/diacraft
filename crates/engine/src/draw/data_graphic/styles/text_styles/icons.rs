@@ -1,6 +1,6 @@
 //! The pictures of the Text styles that have one, DiaCraft's own, each drawn on a field of 16 by 16 and fitted into the square it is given.
 
-use super::super::build::Part;
+use crate::draw::data_graphic::build::Part;
 use crate::draw::decor::Ink;
 
 /// The corners of the receiver of a telephone.
@@ -26,8 +26,6 @@ const RECEIVER: [(f64, f64); 15] = [
 const STAR: [(f64, f64); 10] =
     [(8.0, 1.4), (9.7, 6.05), (14.66, 6.24), (10.76, 9.3), (12.11, 14.06), (8.0, 11.3), (3.89, 14.06), (5.24, 9.3), (1.34, 6.24), (6.3, 6.05)];
 
-/// A point on the field.
-type Spot = (f64, f64);
 /// A picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Icon {
@@ -46,7 +44,6 @@ pub(super) enum Icon {
     Star,
 }
 
-
 /// The field the pictures are drawn on, at `(x, y)` on the item, `k` units of it to one of the field.
 #[derive(Clone, Copy)]
 struct Field {
@@ -54,6 +51,9 @@ struct Field {
     y: f64,
     k: f64,
 }
+
+/// A point on the field.
+type Spot = (f64, f64);
 
 impl Field {
     /// A part that is the box `(left, top, right, bottom)` of the field.
@@ -153,7 +153,5 @@ pub(super) fn parts(icon: Icon, (x, y): (f64, f64), side: f64) -> Vec<Part> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../../../unit-tests/crates/engine/src/draw/data_graphic/styles/text_styles/icons/tests.rs"]
+mod tests;

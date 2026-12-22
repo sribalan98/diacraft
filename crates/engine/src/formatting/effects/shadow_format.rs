@@ -1,3 +1,8 @@
+//! What `shape.shadow` sets; a field left `None` is left alone (or, for a shadow that is being turned on, is the preset's).
+
+use super::super::Rgb;
+use super::super::theme_link::ThemeLink;
+
 // ---- the shadow -----------------------------------------------------------------------------------------------------------------
 
 /// What `shape.shadow` sets; a field left `None` is left alone (or, for a shadow that is being turned on, is the preset's).
@@ -25,4 +30,3 @@ impl ShadowFormat {
         *self == ShadowFormat::default()
     }
 }
-

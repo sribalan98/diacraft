@@ -1,3 +1,5 @@
+//! The layout of a gradient, the three families of `FillGradientDir`.
+
 /// The layout of a gradient, the three families of `FillGradientDir`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GradientKind {
@@ -75,4 +77,3 @@ impl GradientKind {
         }
     }
 }
-

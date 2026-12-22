@@ -1,3 +1,7 @@
+use super::*;
+use crate::limits::Limits;
+use diacraft_doc::{Cell, CellName, ForeignData, Media, RawAttrs, Shape, ShapeList, ShapeType};
+use diacraft_sheetxml::model::BlobSource;
 
 /// A root that declares DiaCraft's namespace and holds `children`.
 fn root(children: Vec<Node>) -> El {
@@ -7,6 +11,7 @@ fn root(children: Vec<Node>) -> El {
 fn blob(id: &str, text: &str) -> Node {
     Node::El(El { name: format!("{P}:blob"), attrs: vec![("id".to_owned(), id.to_owned())], children: vec![Node::Text(text.to_owned())] })
 }
+
 /// Base64 is the standard alphabet with padding, in both directions: the vectors of RFC 4648 and the two characters that follow the letters and digits.
 #[test]
 fn base64_is_the_standard_alphabet_with_padding_both_ways() {
@@ -200,6 +205,7 @@ fn a_blob_whose_text_has_no_padding_is_charged_the_bytes_it_decodes_to() {
 /// A picture written is in the list of the blobs once, and read again it is the picture of the shape that named it.
 #[test]
 fn a_picture_is_written_as_a_blob_once_and_read_again() {
+    let media = |part: &str| Arc::new(Media { part: Arc::from(part), content_type: Arc::from("image/png"), bytes: Arc::from(vec![1u8, 2, 3, 4, 5]) });
     let shape = |id: u32, part: &str| {
         let mut s = Shape::new(id);
         s.kind = ShapeType::Foreign;

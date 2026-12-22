@@ -1,3 +1,5 @@
+//! The dialog's Subdivisions: how finely a ruler is ticked.
+
 /// The dialog's Subdivisions: how finely a ruler is ticked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subdivisions {
@@ -57,4 +59,3 @@ impl Subdivisions {
         Subdivisions::ALL.into_iter().find(|k| k.word().eq_ignore_ascii_case(word.trim()))
     }
 }
-

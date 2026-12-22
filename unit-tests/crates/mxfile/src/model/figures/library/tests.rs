@@ -1,3 +1,7 @@
+use super::*;
+
+/// The row a shape named `mxgraph.arrows2.<name>` with the style values `set` is drawn by.
+pub(super) fn arrow(name: &str, set: &[(&str, &str)]) -> Option<&'static str> {
     let value = |key: &str| set.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
     choose(&format!("mxgraph.arrows2.{name}"), None, value).map(|row| row.target)
 }
@@ -78,6 +82,7 @@ fn a_condition_is_any_or_clauses_and_a_row_with_another_text_is_left_out() {
     }
     assert!(Test::EndsWith("Gw").meets("parallelGw") && !Test::EndsWith("Gw").meets("parallel"));
     assert!(Test::Absent.meets("") && !Test::Absent.meets("call"));
+    let table = parse("key\tmaster\tkind\tcondition\nk\tone\tmaster\tdy>0\nk\ttwo\tmaster\tnonsense\nk\tthree\tmaster\t\nk\tfour\tmaster\tdy=0\n");
     assert_eq!(
         table.rows.iter().map(|r| (r.target, r.when)).collect::<Vec<_>>(),
         [("one", Some("dy>0")), ("three", None)],
@@ -86,6 +91,7 @@ fn a_condition_is_any_or_clauses_and_a_row_with_another_text_is_left_out() {
 }
 
 /// The row a shape named `mxgraph.<name>` with the style values `set` is drawn by.
+pub(super) fn drawn(name: &str, set: &[(&str, &str)]) -> Option<&'static str> {
     let value = |key: &str| set.iter().find(|(k, _)| *k == key).map(|(_, v)| *v);
     choose(&format!("mxgraph.{name}"), None, value).map(|row| row.target)
 }
@@ -145,6 +151,8 @@ fn dlib_r23_a_tasks_shape_type_chooses_its_master_and_the_data_objects_have_rows
     }
 }
 
+/// The rows of the key `mxgraph.<name>` for the master `target`.
+pub(super) fn row(name: &str, target: &str) -> &'static Row {
     rows_of(&format!("mxgraph.{name}"), None).find(|r| r.target == target).unwrap_or_else(|| panic!("no row of {name} for {target}"))
 }
 

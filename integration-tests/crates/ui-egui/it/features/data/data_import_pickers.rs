@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use diacraft_ui_egui::{DataPickers, FilePicker};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, edit_window_with};
+use crate::edit::text::editing::{edit_window, edit_window_with};
 use crate::support::{Rest, TempDir, Window, press, run_command};
 
 type Asked = Arc<Mutex<Vec<&'static str>>>;

@@ -13,8 +13,8 @@ use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, cell, shape};
 use diacraft_vsdx::{OriginalBytes, WriteOptions, Written, write_with};
 
-use crate::model_writer::{model_write, text_of};
 use crate::read_ok;
+use crate::write::model::model_writer::{model_write, text_of};
 
 const NOW: i64 = 1_700_000_000;
 const SAID: &str = "given a new name in the file";

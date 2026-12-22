@@ -1,4 +1,4 @@
-//! The spelling rows of the menu of an open text (design 9.3): up to five suggestions first, then Ignore All and Add to
+//! The spelling rows of the menu of an open text: up to five suggestions first, then Ignore All and Add to
 //! Dictionary, then the text's own rows; a greyed line where there is no suggestion; one row, Delete Repeated Word, for a word written twice. A right click and Shift+F10
 //! open the menu, and what is checked is the menu, the box, its marks and the drawing.
 
@@ -7,10 +7,10 @@ use egui::{Key, Modifiers, Pos2, Rect};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window, key, shape_ids};
-use crate::mini_toolbar::right_click;
-use crate::saving::ctrl;
+use crate::edit::text::editing::{drag_tile_to, edit_window, key, shape_ids};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, run_command};
+use crate::window::mini_toolbar::mini_toolbar::right_click;
 
 const WORDS: &[&str] = &["the", "cat", "dog", "a", "this", "is"];
 

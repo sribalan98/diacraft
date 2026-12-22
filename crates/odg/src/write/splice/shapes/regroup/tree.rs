@@ -1,6 +1,18 @@
+//! The page's lists of shapes as the model has them, the page's own first and each group's after the list that holds the group.
+
+use super::super::super::super::changes::compare::NewShape;
+use super::super::super::super::{WriteError, WriteWork};
+use crate::index::PageShapes;
+use crate::write::splice::shapes::regroup::Item;
+use crate::write::splice::shapes::regroup::ListAt;
+use crate::write::splice::shapes::regroup::starved;
+use diacraft_doc::{Page, ShapeList};
+use std::collections::{HashMap, HashSet};
+
 /// The page's lists of shapes as the model has them, the page's own first and each group's after the list that holds the group.
 #[derive(Debug)]
 pub(crate) struct Tree {
+    pub(super) lists: Vec<(ListAt, Vec<Item>)>,
     /// The place of each list among `lists`.
     index: HashMap<ListAt, usize>,
 }
@@ -41,6 +53,7 @@ impl Tree {
     }
 
     /// The list each element of the file that is a shape of the model is in, by its ordinal.
+    pub(super) fn homes(&self) -> HashMap<u32, ListAt> {
         self.lists
             .iter()
             .flat_map(|(at, items)| {
@@ -52,5 +65,7 @@ impl Tree {
             .collect()
     }
 
+    pub(super) fn items(&self, at: ListAt) -> Option<&[Item]> {
         self.index.get(&at).and_then(|i| self.lists.get(*i)).map(|(_, items)| items.as_slice())
     }
+}

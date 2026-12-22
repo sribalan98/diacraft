@@ -1,9 +1,16 @@
+//! The list itself: entries newest first, with the rules of the module.
+
+use std::path::Path;
+
+use super::{FOLD_CASE, MAX_RECENT, RecentChange, RecentEntry, path_problem, same_path};
+
 /// The most favourites the list holds and a file is read for.
 pub const MAX_FAVORITES: usize = 100;
 
 /// The list itself: entries newest first, with the rules of the module. No file, no clock: a value a store holds and a change edits.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RecentList {
+    pub(super) entries: Vec<RecentEntry>,
 }
 
 impl RecentList {
@@ -29,6 +36,7 @@ impl RecentList {
         self.entries.iter().find(|e| same_path(&e.path, path, FOLD_CASE))
     }
 
+    pub(super) fn position(&self, path: &str, fold: bool) -> Option<usize> {
         self.entries.iter().position(|e| same_path(&e.path, path, fold))
     }
 
@@ -82,6 +90,7 @@ impl RecentList {
     }
 
     /// At most [`MAX_RECENT`] recent entries and [`MAX_FAVORITES`] favourites, the newest kept; an entry that is neither goes.
+    pub(super) fn trim(&mut self) {
         let (mut recent, mut favorites) = (0_usize, 0_usize);
         for e in &mut self.entries {
             if e.recent {
@@ -111,4 +120,3 @@ impl RecentList {
 pub fn name_text(path: &str) -> String {
     Path::new(path).file_name().map_or_else(|| path.to_owned(), |n| n.to_string_lossy().into_owned())
 }
-

@@ -1,6 +1,5 @@
-//! Vectors of the format specs that are the reader's to run and had no test of their own (the first review: 84 `-V` lines, 38 named). Each test
-//! names its vector, `V<n>` of the spec it is in. The vectors that are another crate's (the writer's, the calculator's, the renderer's) are not
-//! here: `docs/file-format-parity.md` lists them by owner.
+//! Vectors of the format specs that are the reader's to run and that no other test names. Each test names its vector, `V<n>` of the spec it is in.
+//! The vectors that are another crate's (the writer's, the calculator's, the renderer's) are not here.
 
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape};
 use diacraft_vsdx::{DiacraftPart, Limits, Variant};

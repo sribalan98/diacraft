@@ -1,20 +1,31 @@
-//! EMF+ records beside the GDI records: the file is EMF+ Dual (section I; owner ruling
-//! 2026-11-30, Q42 (c)).
+//! EMF+ records beside the GDI records, for an EMF+ Dual file (section I).
 //!
-//! **What this module makes.** The bytes of EMF+ records (MS-EMFPLUS §2.3) and their packing into `EMR_COMMENT` records ([`Comment`]): each
-//! comment is the identifier `EMF+` and whole EMF+ records laid end to end, at most [`MAX_COMMENT_BYTES`] bytes, cut only at a record's end
-//! It makes the header and the settings that start the file and the end of file, the GetDC record that opens a
-//! section of GDI-only records, path and pen objects, `FillPath` and `DrawPath`, and the saves and clip
-//! paths of clips. Which item writes what, and when, is `dual.rs`'s.
+//! **What this module makes**: the bytes of EMF+ records (MS-EMFPLUS §2.3), packed into `EMR_COMMENT` records ([`Comment`]) of at most [`MAX_COMMENT_BYTES`](crate::limits::MAX_COMMENT_BYTES)
+//! bytes, cut only at a record's end: the header, settings and end of file, the GetDC record, path and pen objects
+//! `FillPath` and `DrawPath`, and the saves and clip paths of clips. Which item writes what, and when, is `dual.rs`'s.
 //!
-//! **Objects.** Three ids of the 64: [`id::PATH`], the path being drawn; [`id::PEN`], the pen; [`id::CLIP`], a clip's path. EMF+
-//! has no deletion: an object written to an id replaces the one there. Text has no EMF+ records: it is GDI in GetDC sections, as the
-//! reference app writes its own (owner ruling 2026-11-30, Q43-A revised).
-//!
-//! **Caps.** Every record is sized before it is made, every comment counts toward the records and bytes of through [`Out`], and
-//! every EMF+ record toward what DiaCraft's own reader spends on the EMF+ half (`Out::charge_plus`).
+//! **Objects.** Three ids of the 64: [`id::PATH`], [`id::PEN`] and [`id::CLIP`]; EMF+ has no deletion, so an object written to an id replaces the one
+//! there. Text has no EMF+ records: it is GDI in GetDC sections, as the reference app writes its own.
+//! **Caps.** Every record is sized before it is made, and counts toward the records and bytes of ([`Out`]) and toward what DiaCraft's own reader spends
+//! on the EMF+ half (`Out::charge_plus`).
 
-use crate::limits::{MAX_COMMENT_BYTES, MAX_PATH_OBJECT_POINTS, PIXELS_PER_INCH, TWIPS_PER_INCH, TWIPS_PER_PIXEL};
+mod comment;
+mod data;
+mod floats;
+mod item;
+mod objects;
+mod pen;
+mod unit;
+
+pub(crate) use comment::Comment;
+pub(crate) use data::Data;
+pub(crate) use floats::Floats;
+pub(crate) use item::Item;
+pub(crate) use objects::Objects;
+pub(crate) use pen::{CAP_FLAT, DASH_CAP_FLAT, Pen};
+pub(crate) use unit::Unit;
+
+use crate::records::Out;
 
 /// `EmfPlusGraphicsVersion`: the signature `0xDBC01` and `GraphicsVersion1_1` (MS-EMFPLUS §2.2.2.19, §2.1.1.12).
 pub(crate) const VERSION: u32 = 0xDBC0_1002;
@@ -73,7 +84,7 @@ pub(crate) const JOIN_BEVEL: i32 = 1;
 pub(crate) const JOIN_ROUND: i32 = 2;
 pub(crate) const JOIN_MITER_CLIPPED: i32 = 3;
 
-/// Whether a dashed line's EMF+ pen carries its dashes (the owner's ruling Q43-B); off, every dashed line is its dashes as figures
+/// Whether a dashed line's EMF+ pen carries its dashes; off, every dashed line is its dashes as figures
 /// in the EMF+ half too.
 pub(crate) const PEN_DASHES: bool = true;
 
@@ -129,11 +140,6 @@ fn matrix(m: &[f32; 6]) -> Data {
     d
 }
 
-    /// The pen's `PenDataFlags` (as the census amends them): the join and `DashOffset` always; the start and end
-    fn keep(&mut self, id: u8, data: &[u8]) {
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-}
+#[path = "../../../unit-tests/crates/emf/src/plus/tests.rs"]
+mod tests;

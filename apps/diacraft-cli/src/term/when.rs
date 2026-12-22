@@ -1,3 +1,4 @@
+//! What `--color` says.
 
 /// What `--color` says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -23,3 +24,7 @@ impl When {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/apps/diacraft-cli/src/term/when/tests.rs"]
+mod tests;

@@ -9,18 +9,20 @@ use std::process::{Command, Output};
 use serde_json::Value;
 
 use crate::TempDir;
-use crate::packaging::{STAND_IN_RUN, elf, index_of, names, pe, say, stencil_files};
+use crate::ci::packaging::{STAND_IN_RUN, elf, index_of, names, pe, say, stencil_files};
+
 const LICENCES: [&str; 5] = ["LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "ATTRIBUTION.md", "THIRD-PARTY-LICENSES.txt"];
 
 const SIX: [&str; 6] = ["command_list", "command_run", "command_batch", "doc_inspect", "ui_inspect", "ui_screenshot"];
 
+const INITIALIZE: &str = "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{\"listChanged\":false}},\"instructions\":\"i\",\"protocolVersion\":\"2024-11-05\",\"serverInfo\":{\"name\":\"diacraft\",\"version\":\"0.0.0\"}}}";
 
 fn have_zip() -> bool {
     ["zip", "unzip"].iter().all(|tool| Command::new(tool).arg("-v").output().is_ok())
 }
 
 fn workspace_version() -> String {
-    xtask::version::read(&std::fs::read_to_string(xtask::root().join("Cargo.toml")).unwrap()).unwrap()
+    xtask::release::version::read(&std::fs::read_to_string(xtask::root().join("Cargo.toml")).unwrap()).unwrap()
 }
 
 /// Runs `packaging/mcp-bundle.sh PLATFORM NAME OUT BIN` on a plain `PATH` (a machine's own `od` ahead of the system's is not what the runners have), with `tools` in front of it
@@ -41,7 +43,7 @@ fn make(platform: &str, name: &str, out: &Path, bin: &Path, tools: Option<&Path>
 /// A folder `bin` with the command line, as `bytes`, named `diacraft-cli` and `exe`.
 fn program(dir: &TempDir, bytes: &[u8], exe: &str) {
     dir.write_bytes(&format!("bin/diacraft-cli{exe}"), bytes);
-    crate::packaging::stencils(dir);
+    crate::ci::packaging::stencils(dir);
 }
 
 /// The names in a bundle, in the order of the archive, and the text of one of its files.
@@ -392,8 +394,6 @@ fn stand_in(version: &str, initialize: &str, tools: &str) -> String {
         "#!/bin/sh\ncase \"$1\" in\n--version) echo 'diacraft-cli {version}' ;;\nmcp)\n  while read -r line; do\n    case \"$line\" in\n      *'\"initialize\"'*) echo '{initialize}' ;;\n      *'\"tools/list\"'*) echo '{tools}' ;;\n    esac\n  done ;;\n{STAND_IN_RUN}esac\n"
     )
 }
-
-const INITIALIZE: &str = "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{\"listChanged\":false}},\"instructions\":\"i\",\"protocolVersion\":\"2024-11-05\",\"serverInfo\":{\"name\":\"diacraft\",\"version\":\"0.0.0\"}}}";
 
 /// A Linux bundle made by the script, with `files` changed after it: (path in the bundle, Some(text) to write it as a program, None to remove it). Returns the bundle's path.
 fn bundle_with(dir: &TempDir, program: &str, changes: &[(&str, Option<&str>)]) -> PathBuf {

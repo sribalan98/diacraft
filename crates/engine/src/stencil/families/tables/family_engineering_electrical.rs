@@ -1,31 +1,28 @@
-//! The family of the electrical engineering stencils (`/`): More Shapes > Engineering > Electrical Engineering, fifteen current stencils and
-//! five "(Classic)" second files, 630 masters (series 930 to 949). Every figure is DiaCraft's own drawing, written in code from the words of its spec (M18) and drawn by this family's
-//! finisher (`look.rs`) with the words of `kit.rs`; the observed facts are in each module's `facts.rs`, its descriptors in its `masters.rs`, the builder of each master in its
-//! `draw.rs` (dispatched by its `looks.rs`), and what the catalogue knows of each master in `tables.rs`.
+//! The family of the electrical engineering stencils: More Shapes > Engineering > Electrical Engineering, fifteen current stencils and five
+//! "(Classic)" files, 630 masters (series 930 to 949).
 //!
-//! * Our rule: a master whose reference name DiaCraft writes otherwise (spacing made regular, a word written out, a maker's word left out) keeps the
-//!   reference name as an import key: a drawing that names it finds DiaCraft's master. It is a search word too, except the maker's word, which is an import key only.
-//! * Our rule: each "(Classic)" stencil is a stencil of its own, with its own identities and its own, smaller sizes; a name it shares with the current stencil
-//!   is found in it first (`find_master_in`), and its reference title's words without the product's name are a title the commands take for it.
-//! * Our rule: each stencil's Quick Shapes are the masters the reference shows above its divider, in its order.
-//! * Our rule: every look is DiaCraft's own composition from its spec's words; none names a standard or claims to conform to one.
+//! Every figure is DiaCraft's own drawing, written in code from its spec's words (M18) and drawn by the family's finisher (`look.rs`) with the words
+//! of `kit.rs`. Each stencil's module holds its observed facts (`facts.rs`), its descriptors (`masters.rs`), the builder of each master (`draw.rs`,
+//! dispatched by `looks.rs`) and what the catalogue knows of each master (`tables.rs`). The family's rules are
+//! (a name a classic stencil shares is found in
+//! it first, `find_master_in`), (no look names a standard or claims to conform to one).
+
+pub(in crate::stencil) mod kit;
+pub(in crate::stencil) mod look;
+pub(in crate::stencil) mod parts;
+pub(in crate::stencil) mod tables;
 
 use diacraft_doc::Shape;
 
-use super::family::{Alias, Family};
-use super::meta::Units;
-use super::{MasterSpec, StencilSpec, names, tree};
+use crate::stencil::family::{Alias, Family};
+use crate::stencil::meta::Units;
+use crate::stencil::{MasterSpec, StencilSpec, names, tree};
 use look::Ee;
-
-pub(super) mod kit;
-pub(super) mod look;
-pub(super) mod parts;
-pub(super) mod tables;
 
 macro_rules! stencil_modules {
     ($($name:ident),* $(,)?) => {
         $(
-            pub(super) mod $name {
+            pub(in crate::stencil) mod $name {
                 pub(in crate::stencil) mod draw;
                 pub(in crate::stencil) mod facts;
                 pub(in crate::stencil) mod looks;
@@ -58,8 +55,6 @@ stencil_modules!(
     vhf_uhf_shf,
 );
 
-#[cfg(test)]
-mod tests;
 static STENCILS: [StencilSpec; 20] = [
     ee(
         "ee-fundamental-items",
@@ -276,7 +271,7 @@ static STENCIL_ALIASES: [(&str, &str); 5] = [
     ("Qualifying Symbols - 2013", "ee-qualifying-symbols-classic"),
 ];
 
-pub(super) static FAMILY: Family = Family {
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &tables::STENCIL_NAMES,
     master_names: &tables::MASTER_NAMES,
@@ -323,12 +318,6 @@ fn figure_of(id: &str) -> Option<(&'static Ee, look::Builders)> {
     FIGURES.iter().find_map(|(facts, builders)| facts.iter().find(|e| e.facts.id == id).map(|e| (e, *builders)))
 }
 
-/// Every master of the family, with its facts, in DiaCraft's order.
-#[cfg(test)]
-pub(super) fn all() -> impl Iterator<Item = &'static Ee> {
-    FIGURES.iter().flat_map(|(facts, _)| facts.iter())
-}
-
 /// Draws the figure of a master the family owns over its descriptor's placeholder.
 fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     if let Some((ee, builders)) = figure_of(spec.id) {
@@ -336,3 +325,10 @@ fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_engineering_electrical/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_engineering_electrical/fixtures.rs"]
+pub(in crate::stencil) mod fixtures;

@@ -1,3 +1,9 @@
+//! What the Save as Web Page card shows the tests, behind the `test-support` feature.
+
+use super::WebPageOptions;
+use crate::app::DiacraftApp;
+
+impl DiacraftApp {
     /// What the card keeps for the session: the choices the next card starts with.
     pub fn web_page_options(&self) -> WebPageOptions {
         self.exporting.web.kept.clone()
@@ -7,3 +13,4 @@
     pub fn opening_web_page(&self) -> bool {
         self.exporting.web.opening.is_some()
     }
+}

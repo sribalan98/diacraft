@@ -1,16 +1,16 @@
 //! **A package read on threads is the package read on one** (`Package::read_threads`): the same parts and warnings, and for a file with a fault the same error, at any number of threads.
 
 use diacraft_opc::{Limits, Package};
+use diacraft_testkit_base::rng::nibble_bytes;
 
 use crate::content_types_xml;
 use crate::zipbuild::{Item, build};
 
-fn bytes(len: usize, mut seed: u64) -> Vec<u8> {
 fn items(bad: Option<usize>) -> Vec<Item> {
     let types = content_types_xml(&[("xml", "application/xml"), ("bin", "application/octet-stream")], &[]);
     let mut items = vec![Item::deflated("[Content_Types].xml", types.as_bytes())];
     for k in 0..20usize {
-        let content = bytes(if k % 3 == 0 { 300_000 } else { 2_000 }, k as u64 + 1);
+        let content = nibble_bytes(if k % 3 == 0 { 300_000 } else { 2_000 }, k as u64 + 1);
         let item = Item::deflated(&format!("visio/p{k}.bin"), &content);
         items.push(if bad == Some(k) { item.with_bad_crc() } else { item });
     }
@@ -37,7 +37,7 @@ fn the_parts_and_warnings_are_the_same_at_any_number_of_threads() {
 fn a_damaged_entry_is_the_same_error_at_any_number_of_threads() {
     // Two parts have a checksum that is not their bytes': the error is the first in the directory.
     let mut damaged = items(Some(14));
-    damaged[3] = Item::deflated("visio/p2.bin", &bytes(2_000, 3)).with_bad_crc();
+    damaged[3] = Item::deflated("visio/p2.bin", &nibble_bytes(2_000, 3)).with_bad_crc();
     let file = build(&damaged);
     let expected = Package::read(&file, &Limits::default()).expect_err("a damaged part refuses the package");
     assert_eq!(expected.class(), "zip_corrupt");

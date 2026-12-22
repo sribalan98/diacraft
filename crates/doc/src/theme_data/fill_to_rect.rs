@@ -1,3 +1,4 @@
+//! The `a:fillToRect` of an `a:path` gradient: the focus rectangle, as the insets of its left, top, right and bottom sides from the same sides of the shape's box, in 100000ths of the box (ECMA-376's percentages; an inset may be negative or past 100000, which puts the focus outside the box).
 
 /// The `a:fillToRect` of an `a:path` gradient: the focus rectangle, as the insets of its left, top, right and bottom sides from the same sides of
 /// the shape's box, in 100000ths of the box (ECMA-376's percentages; an inset may be negative or past 100000, which puts the focus outside the
@@ -20,4 +21,3 @@ impl FillToRect {
         (i128::from(self.l) + 100_000 - i128::from(self.r), i128::from(self.t) + 100_000 - i128::from(self.b))
     }
 }
-

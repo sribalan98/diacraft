@@ -1,3 +1,19 @@
+//! The platform's bin.
+
+use std::collections::HashSet;
+use std::ffi::OsString;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+
+use diacraft_engine::shown;
+use diacraft_ui_egui::system_bin::{SystemBin, Taken, not_movable, platform_bin_name};
+
+#[cfg(windows)]
+use super::Listed;
+#[cfg(any(windows, test))]
+use super::Listing;
+use super::{SHOWN_ERROR, SafetyNet};
 
 /// How many times the index's lock is tried for before a window does without it: a second in all, with [`LOCK_WAIT`] between two tries.
 #[cfg(any(windows, test))] // Only Windows has a safety net, and the tests.
@@ -38,6 +54,8 @@ const MOST_VOLUMES: usize = 64;
 
 /// What the check says of a file the bin must not be asked to take.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(any(windows, test)), expect(dead_code, reason = "only Windows' check, and the tests, make one"))]
+pub(super) enum Verdict {
     /// The bin cannot be shown to take it: why. The person may delete it permanently, after they have said so a second time.
     NoBin(String),
     /// It cannot be reached, or its path is no file's: it is refused, and no permanent delete is offered.
@@ -49,6 +67,9 @@ pub struct DesktopBin {
     name: &'static str,
     mover: Mover,
     check: Check,
+    pub(super) net: Option<SafetyNet>,
+}
+
 /// What the current user's settings say of one volume's Recycle Bin, as far as they could be read.
 #[cfg(any(windows, test))]
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -65,6 +86,8 @@ type Mover = Box<dyn Fn(&Path) -> Result<(), trash::Error> + Send + Sync>;
 /// A look at a path before the mover is asked: why it must not be asked, or `None` when it may be.
 type Check = Box<dyn Fn(&Path) -> Option<Verdict> + Send + Sync>;
 
+impl DesktopBin {
+    /// The bin of this machine. On Windows `copies` is the folder its safety copies go to ([`COPIES_FOLDER`](crate::system_bin::COPIES_FOLDER) in DiaCraft's folder for state), and with `None` no copy
     /// can be made, so nothing is moved to the Recycle Bin; elsewhere no copy is made.
     pub fn system(copies: Option<PathBuf>) -> DesktopBin {
         let bin = DesktopBin::with_mover(platform_bin_name(), Box::new(|path| trash::delete(path))).checked_by(Box::new(platform_check));
@@ -78,11 +101,13 @@ type Check = Box<dyn Fn(&Path) -> Option<Verdict> + Send + Sync>;
 
     /// This bin, which keeps a copy of a file in `folder` while it is moved, and looks for it in `listing` afterwards.
     #[cfg(any(windows, test))]
+    pub(super) fn with_safety_net(mut self, folder: Option<PathBuf>, listing: Listing) -> DesktopBin {
         self.net = Some(SafetyNet { folder, listing, lock_tries: LOCK_TRIES });
         self
     }
 
     /// This bin, which looks at a path with `check` before its mover is asked.
+    pub(super) fn checked_by(mut self, check: Check) -> DesktopBin {
         self.check = check;
         self
     }
@@ -331,6 +356,7 @@ fn is_volume_name(name: &str) -> bool {
 /// `plain_folder` whether a folder on the way (`\\?\C:\a`) is one that can be read and leads to no other volume. Whatever cannot be shown to have a bin has none.
 /// `limits`, asked last with the drive's letter (upper case), says why the current user's settings for that drive's bin will not take the file, if they do.
 #[cfg(any(windows, test))]
+pub(super) fn no_recycle_bin(
     chosen: &str,
     whole: impl FnOnce() -> Option<String>,
     root_holds_bin: impl FnOnce(&str) -> bool,
@@ -395,3 +421,6 @@ fn words(e: &trash::Error, bin: &str) -> String {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/apps/diacraft/src/system_bin/desktop_bin/tests.rs"]
+mod tests;

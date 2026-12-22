@@ -1,9 +1,8 @@
 //! What the check after a save costs, on hostile drawings, against a plain yardstick (the security scan's findings, and the cost the brief asks to be measured).
 //!
-//! **No test here asserts a time** in the ordinary run: the counts of steps are asserted in `crates/engine/src/check/tests.rs`. These are `#[ignore]`d, run by hand with `--ignored --nocapture`, and
+//! **No test here asserts a time** in the ordinary run: the counts of steps are asserted in `unit-tests/crates/engine/src/io/check/tests.rs`. These are `#[ignore]`d, run by hand with `--ignored --nocapture`, and
 //! print the time of the check beside the time of a plain pass over the same drawing (the yardstick: both drawings cloned and every item of them counted once). A check that takes more than a hundred
-//! times the yardstick, or more than ten seconds, fails them. They use the check's public function only, so that they run against an older commit as well (the red evidence of a scan finding is the time of
-//! the same test on the commit before the fix).
+//! times the yardstick, or more than ten seconds, fails them. They use the check's public function only, so that they run against an older commit as well.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -182,7 +181,7 @@ fn big_vsdx(shapes: usize, pages: usize, text: &str) -> Vec<u8> {
             ));
         }
         builder = builder.page(
-            PageSpec::new(page as u32 + 1, &format!("Page-{}", page + 1))
+            PageSpec::new(u32::try_from(page).unwrap() + 1, &format!("Page-{}", page + 1))
                 .sheet(r#"<Cell N="PageWidth" V="300"/><Cell N="PageHeight" V="300"/>"#)
                 .shapes(&xml),
         );
@@ -192,8 +191,8 @@ fn big_vsdx(shapes: usize, pages: usize, text: &str) -> Vec<u8> {
 
 /// The time of a save as a VSDX type from the model (the whole command, the check included), and the time of the check alone on the same two drawings, for a drawing of `shapes` shapes.
 fn measured_save(what: &str, bytes: &[u8], target: &str) {
-    let dir = crate::native_common::Dir::new();
-    let mut s = crate::native_common::pinned();
+    let dir = crate::support::native_common::Dir::new();
+    let mut s = crate::support::native_common::pinned();
     s.execute("file.open", &serde_json::json!({ "path": dir.write("a.vsdx", bytes) })).unwrap();
     s.execute("file.save_as", &serde_json::json!({ "path": dir.path("a.diacraft") })).unwrap();
     let before = s.document().unwrap().clone();

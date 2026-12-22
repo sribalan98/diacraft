@@ -1,4 +1,4 @@
-//! `cargo xtask assets`: every asset must be attributed in `ATTRIBUTION.md`.
+//! `cargo xtask assets`: every asset must be attributed in `ATTRIBUTION.md`, and every Rust file that a row of it names must be in the repository.
 //!
 //! An asset (AGENTS.md) is any non-code material the project includes: every git-tracked (and
 //! untracked, not ignored) file under `assets/`, `docs/images/` and `samples/` (the sample diagrams'
@@ -7,6 +7,7 @@
 //! ATTRIBUTION.md table. A folder that does not exist yet has no files and passes. Files a test generates at
 //! run time sit in ignored folders (`target/`) and are not listed.
 
+use std::collections::HashSet;
 use std::path::Path;
 
 const ASSET_EXT: &[&str] = &[
@@ -41,14 +42,54 @@ pub fn missing(files: &[String], attribution_md: &str) -> Vec<String> {
     files.iter().filter(|f| is_asset(f) && !rows.contains(f)).cloned().collect()
 }
 
+/// The Rust files that the table rows of ATTRIBUTION.md name: each word of a row that ends in `.rs`, a web address apart.
+pub fn named_sources(attribution_md: &str) -> Vec<String> {
+    let mut named: Vec<String> = attribution_md
+        .lines()
+        .filter(|line| line.trim_start().starts_with('|'))
+        .flat_map(|line| line.split(|c: char| c.is_whitespace() || "|`()[]<>,;\"'".contains(c)))
+        .map(|word| word.trim_end_matches(['.', ':']))
+        .filter(|word| word.ends_with(".rs") && !word.contains("://"))
+        .map(str::to_owned)
+        .collect();
+    named.sort();
+    named.dedup();
+    named
+}
+
+/// The named Rust files that `files` does not hold: a path by the whole of it, a bare file name by any file of that name.
+pub fn gone_sources(files: &[String], attribution_md: &str) -> Vec<String> {
+    let paths: HashSet<&str> = files.iter().map(String::as_str).collect();
+    let names: HashSet<&str> = files.iter().filter_map(|file| file.rsplit('/').next()).collect();
+    named_sources(attribution_md)
+        .into_iter()
+        .filter(|named| !paths.contains(named.as_str()) && (named.contains('/') || !names.contains(named.as_str())))
+        .collect()
+}
+
 pub fn run(root: &Path) -> Result<(), String> {
     let files = crate::repo_files(root)?;
     let md = std::fs::read_to_string(root.join("ATTRIBUTION.md")).map_err(|e| format!("ATTRIBUTION.md: {e}"))?;
     let miss = missing(&files, &md);
-    if miss.is_empty() {
-        println!("assets: all {} asset files attributed in ATTRIBUTION.md", files.iter().filter(|f| is_asset(f)).count());
-    Ok(())
-    } else {
-        Err(format!("{} asset file(s) lack an ATTRIBUTION.md row (author, source, licence):\n  {}", miss.len(), miss.join("\n  ")))
+    let gone = gone_sources(&files, &md);
+    let mut problems = Vec::new();
+    if !miss.is_empty() {
+        problems.push(format!("{} asset file(s) lack an ATTRIBUTION.md row (author, source, licence):\n  {}", miss.len(), miss.join("\n  ")));
     }
+    if !gone.is_empty() {
+        let list = gone.join("\n  ");
+        problems.push(format!(
+            "ATTRIBUTION.md names {} Rust file(s) that the repository does not have (was one moved or renamed?):\n  {list}",
+            gone.len()
+        ));
+    }
+    if !problems.is_empty() {
+        return Err(problems.join("\n"));
+    }
+    let assets = files.iter().filter(|f| is_asset(f)).count();
+    println!(
+        "assets: all {assets} asset files attributed in ATTRIBUTION.md, and the {} Rust files its rows name are there",
+        named_sources(&md).len()
+    );
+    Ok(())
 }

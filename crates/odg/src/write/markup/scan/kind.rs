@@ -1,3 +1,7 @@
+//! What kind of drawing shape element an element is: the reader's `shape_kind`.
+
+use crate::read::values::names::Ns;
+
 /// What kind of drawing shape element an element is: the reader's `shape_kind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -23,6 +27,7 @@ pub(crate) enum Kind {
 
 impl Kind {
     /// The kind of the element `local` in `ns`, when it is a drawing shape.
+    pub(super) fn of(ns: Ns, local: &str) -> Option<Kind> {
         Some(match (ns, local) {
             (Ns::Draw, "rect") => Kind::Rect,
             (Ns::Draw, "ellipse") => Kind::Ellipse,
@@ -46,6 +51,7 @@ impl Kind {
     }
 
     /// Whether the shape elements inside are numbered as shapes of the page too (the reader's `holds_shapes`).
+    pub(super) fn holds_shapes(self) -> bool {
         matches!(self, Kind::Group | Kind::Wrapper)
     }
 
@@ -54,4 +60,3 @@ impl Kind {
         matches!(self, Kind::Line | Kind::Connector | Kind::Measure)
     }
 }
-

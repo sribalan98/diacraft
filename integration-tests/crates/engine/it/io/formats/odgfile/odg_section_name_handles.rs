@@ -1,9 +1,8 @@
-//! (the review of SECNAME; a `$n` is a value of the view box, which the frame maps, so a
-//! resize of the frame keeps it).
+//! A `$n` is a value of the view box, which the frame maps, so a
+//! resize of the frame keeps it.
 //!
-//! The reader wrote a handle's `X` and `Y` as constants and the modifier it drives as `Controls.Row_1.X/Width*21600`. With the handles' section named as the model names
-//! it (SECNAME), calc followed that formula, and **a resize of the shape rewrote `draw:modifiers`**: an x handle, width 4 cm to 8 cm, `5400 7` to `2700 7`; a y handle,
-//! height 4 cm to 8 cm, `5400 7` to `13500 7`; width times 1e-9, `5399999999999.999 7`. The handle is now a share of the frame (`Width*0.25`, `Height*0.25`), so that the
+//! The reader writes a handle's `X` and `Y` as a share of the frame (`Width*0.25`, `Height*0.25`), with the handles' section named as the model names it: calc follows the formula, and **a resize of the shape
+//! keeps `draw:modifiers`** (an x handle, width 4 cm to 8 cm or times 1e-9, and a y handle, height 4 cm to 8 cm, all stay `5400 7`), so that the
 //! modifier works out to what the file says whatever the frame.
 //!
 //! Each case opens a drawing written by hand, resizes the shape through the command a window uses, saves, and reads what the file says of the modifiers.
@@ -14,9 +13,9 @@ use diacraft_engine::Session;
 use diacraft_odg::{Limits, OriginalPackage, WriteOptions, read, write_with};
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_drawing};
-use crate::odg_file::{assert_saves_again_as_no_edit, frame_at, save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, frame_at, save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_drawing};
 
 const CASES: [Shape; 6] = [
     Shape {

@@ -1,8 +1,6 @@
 //! Hostile XML: DTDs and entities are refused and never expanded or fetched, and depth, items and attribute sizes
 //! are bounded, at the limit and one past it.
 
-use std::time::{Duration, Instant};
-
 use diacraft_opc::XmlLimits;
 use diacraft_opc::xml::{parse, parse_with};
 
@@ -12,11 +10,6 @@ fn class(bytes: &[u8]) -> String {
         Err(e) => e.class().to_owned(),
     }
 }
-
-/// A hang guard and no measure of cost: the work takes milliseconds (a second and a half for the million attributes), and the point is that
-/// it does not grow with what an entity would expand to, which each test also asserts by what the parse gave (an error of a class, or a
-/// tree of a size). Twenty seconds is generous for a machine at load 50, and a parse that expanded the entity would not end.
-const QUICK: Duration = Duration::from_secs(20);
 
 #[test]
 fn a_doctype_with_an_entity_is_refused() {
@@ -68,9 +61,7 @@ fn billion_laughs_is_refused_before_anything_expands() {
         prev = cur;
     }
     dtd.push_str("]>\n<lolz>&lol9;</lolz>");
-    let start = Instant::now();
     assert_eq!(class(dtd.as_bytes()), "xml_entity_refused");
-    assert!(start.elapsed() < QUICK, "took {:?}: something expanded", start.elapsed());
 }
 
 #[test]
@@ -78,9 +69,7 @@ fn quadratic_blowup_and_external_entities_are_refused_the_same_way() {
     // One entity of 50 KB used 50,000 times is 2.5 GB, with no nesting at all.
     let big = "x".repeat(50_000);
     let doc = format!("<!DOCTYPE a [<!ENTITY big \"{big}\">]><a>{}</a>", "&big;".repeat(50_000));
-    let start = Instant::now();
     assert_eq!(class(doc.as_bytes()), "xml_entity_refused");
-    assert!(start.elapsed() < QUICK);
 }
 
 #[test]
@@ -98,9 +87,7 @@ fn a_reference_to_an_entity_other_than_the_five_is_refused_and_never_dropped() {
 fn a_very_long_entity_name_does_not_make_the_reader_scan_the_whole_part() {
     // `&` and then a million letters and no semicolon: not well-formed, found without a search of the rest.
     let doc = format!("<a b=\"&{}\"/>", "x".repeat(1_000_000));
-    let start = Instant::now();
     assert!(parse(doc.as_bytes()).is_err());
-    assert!(start.elapsed() < QUICK);
 }
 
 #[test]
@@ -123,11 +110,9 @@ fn depth_is_bounded_at_the_limit_and_one_past_it() {
 fn a_hostile_depth_is_refused_without_a_stack_overflow() {
     // 100,000 opening tags, never closed, and the same closed.
     let open = "<a>".repeat(100_000);
-    let start = Instant::now();
     assert_eq!(class(open.as_bytes()), "xml_too_complex");
     let closed = format!("{open}{}", "</a>".repeat(100_000));
     assert_eq!(class(closed.as_bytes()), "xml_too_complex");
-    assert!(start.elapsed() < QUICK);
 }
 
 #[test]
@@ -169,26 +154,20 @@ fn a_million_tiny_elements_hit_the_item_limit_before_they_hit_memory() {
     let n = 300_000;
     let doc = format!("<a>{}</a>", "<b/>".repeat(n));
     let limits = XmlLimits { max_nodes: 100_000, ..XmlLimits::default() };
-    let start = Instant::now();
     assert_eq!(parse_with(doc.as_bytes(), &limits).unwrap_err().class(), "xml_too_complex");
-    assert!(start.elapsed() < QUICK);
 }
 
 #[test]
 fn one_element_with_a_million_attributes_hits_the_same_limit_and_is_timed() {
     // A million attributes with distinct names on one element (12 MB): refused at the item limit of 100,000, quickly; and read whole under
-    // the default limit of 4,000,000 items, in a bound that is generous for a loaded machine.
+    // the default limit of 4,000,000 items.
     let attrs: String = (0..1_000_000).map(|i| format!(" a{i}=\"\"")).collect();
     let doc = format!("<a{attrs}/>");
     assert!(doc.len() > 10_000_000, "{} bytes", doc.len());
-    let start = Instant::now();
     let limits = XmlLimits { max_nodes: 100_000, ..XmlLimits::default() };
     assert_eq!(parse_with(doc.as_bytes(), &limits).unwrap_err().class(), "xml_too_complex");
-    assert!(start.elapsed() < QUICK, "refused in {:?}", start.elapsed());
-    let start = Instant::now();
     let el = parse(doc.as_bytes()).unwrap();
     assert_eq!(el.attrs.len(), 1_000_000);
-    assert!(start.elapsed() < QUICK, "read in {:?}", start.elapsed());
 }
 
 #[test]

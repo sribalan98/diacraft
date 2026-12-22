@@ -1,3 +1,7 @@
+//! The key of a row within its section.
+
+use std::sync::Arc;
+
 /// The key of a row within its section.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum RowKey {

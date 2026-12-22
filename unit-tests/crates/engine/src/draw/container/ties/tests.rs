@@ -86,8 +86,10 @@ fn a_shape_is_named_once_by_the_index_and_taken_out_in_one_pass() {
     }
     assert!(!ties.add(MEMBERS, 7), "a shape is named once");
     assert!(ties.contains(MEMBERS, 20_000) && !ties.contains(IN_CONTAINER, 1));
+    crate::tally::draw::reset();
     let gone: HashSet<u32> = (1..=15_000_u32).collect();
     assert_eq!(ties.remove_many(MEMBERS, &gone), 15_000);
+    assert_eq!(crate::tally::draw::marks_scanned(), 20_000, "one pass over the marks, whatever the number taken out");
     assert!(!ties.contains(MEMBERS, 15_000) && ties.contains(MEMBERS, 15_001));
     assert_eq!(ties.ids(MEMBERS).len(), 5_000);
     assert!(ties.add(MEMBERS, 1), "a shape taken out can be put back");

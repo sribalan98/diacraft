@@ -45,9 +45,3 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
-
-/// The line byte `at` of `source` is on, from 1.
-pub(crate) fn line_of(source: &[u8], at: usize) -> usize {
-    let before = source.get(..at.min(source.len())).unwrap_or(source);
-    before.iter().filter(|byte| **byte == b'\n').count().saturating_add(1)
-}

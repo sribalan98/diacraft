@@ -1,5 +1,5 @@
-//! (the bullets on a group's own frame formulas and on a member's,; the owner's Q35 (a) and Q36 (a)): a group read back from an `.odg` keeps the
-//! formulas of its size and place, in its entry of DiaCraft's document file, and every member keeps its own and its master's on its style. Each case saves, reopens and then **edits** the drawing, and
+//! A group read back from an `.odg` keeps the
+//! formulas of its size and place, in its entry of DiaCraft's document file, and every member keeps its own and its master's on its style (the bullets on a group's own frame formulas and on a member's). Each case saves, reopens and then **edits** the drawing, and
 //! compares it with a twin that was never saved after the same edits.
 
 use std::collections::{BTreeMap, HashMap};
@@ -8,8 +8,8 @@ use diacraft_doc::{CellAddr, Document, Member, Owner, Resolver, ShapeRef, SheetR
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of as named_id, open_drawing, part_of, rect};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of as named_id, open_drawing, part_of, rect};
 
 /// The cells of a shape's frame and pose.
 const FRAME: [&str; 9] = ["PinX", "PinY", "LocPinX", "LocPinY", "Width", "Height", "Angle", "FlipX", "FlipY"];
@@ -271,9 +271,9 @@ fn the_member_groups_entry_holds_its_formulas_and_a_save_with_no_edit_writes_the
     let dir = Dir::new();
     // Every Save As writes its time, so the two saves compared below read one pinned clock.
     let mut made = position().0;
-    made.pin_clock(Some(crate::native_common::PINNED));
+    made.pin_clock(Some(crate::support::native_common::PINNED));
     let (_, mut t) = reopened(&mut made, &dir, "position.odg");
-    t.pin_clock(Some(crate::native_common::PINNED));
+    t.pin_clock(Some(crate::support::native_common::PINNED));
     let docfile = part_of(&dir.read("position.odg"), "DiaCraft/document.xml");
     let entry =
         docfile.split("<diacraft:group").find(|e| e.contains("name=\"Group_2\"")).unwrap_or_else(|| panic!("no entry for Group_2: {docfile}"));
@@ -306,7 +306,7 @@ fn a_member_group_another_program_moved_keeps_the_rebuilt_place_without_its_form
     let content = content_of(&bytes);
     let moved = moved_in_group(&content, "Group_2", 1.0);
     assert_ne!(moved, content);
-    let edited = crate::conn_points_files::with_content(&bytes, &moved);
+    let edited = crate::draw::connect::conn_points::conn_points_files::with_content(&bytes, &moved);
     let path = dir.write("moved.odg", &edited);
     let mut t = Session::isolated();
     let opened = run(&mut t, "file.open", json!({ "path": path }));
@@ -347,7 +347,7 @@ fn moved_in_group(content: &str, name: &str, by: f64) -> String {
     format!("{}{}{}", &content[..start], out, &content[end..])
 }
 
-/// **V132** (lifted): a UML class read from an `.odg` grows with its compartments, as the drawing never saved does.
+/// A UML class read from an `.odg` grows with its compartments, as the drawing never saved does.
 #[test]
 fn a_uml_class_read_from_an_odg_grows_with_a_compartment_as_the_drawing_never_saved_does() {
     let class = || {
@@ -513,7 +513,7 @@ fn a_member_another_program_moved_keeps_its_place_without_its_formula() {
         other => panic!("unit {other}"),
     };
     let moved = format!("{}{}{unit}{}", &content[..x], n.parse::<f64>().unwrap() + inch, &content[x + len..]);
-    let path = dir.write("moved.odg", &crate::conn_points_files::with_content(&bytes, &moved));
+    let path = dir.write("moved.odg", &crate::draw::connect::conn_points::conn_points_files::with_content(&bytes, &moved));
     let mut t = Session::isolated();
     let opened = run(&mut t, "file.open", json!({ "path": path }));
     let read = first_shape(&t, 0);
@@ -603,7 +603,7 @@ fn a_formula_of_the_place_of_a_shape_of_the_file_put_into_a_new_group_is_judged_
         other => panic!("unit {other}"),
     };
     let moved = format!("{}{}{unit}{}", &content[..x], n.parse::<f64>().unwrap() + inch, &content[x + len..]);
-    let moved_path = dir.write("moved.odg", &crate::conn_points_files::with_content(&bytes, &moved));
+    let moved_path = dir.write("moved.odg", &crate::draw::connect::conn_points::conn_points_files::with_content(&bytes, &moved));
     let mut u = Session::isolated();
     let opened = run(&mut u, "file.open", json!({ "path": moved_path }));
     let read = first_shape(&u, 0);

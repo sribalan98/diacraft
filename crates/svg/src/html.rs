@@ -1,31 +1,26 @@
 //! A drawing written as one web page.
 //!
-//! [`export_html`] writes **one self-contained `.html` file**: every page it is given as an inline `<svg>` drawn as the SVG export draws a page ([`crate::export_page`]'s walk, its
-//! background pages behind), a list of links to the pages when there is more than one, and under each page a closed "Shape data" table. Nothing is loaded from anywhere, and no script
-//! is written.
-//!
-//! **What the file holds and what it never holds.** `<!DOCTYPE html>`, a `<meta>` content policy that forbids every fetch but pictures from `data:` addresses and the page's own
-//! style, one `<style>` element of our own neutral rules, and the sections. **No `<script>`, no `on…` attribute, no `<iframe>`, `<object>`, `<embed>` or `<link>`, and no `href` or `src`
-//! that is not a `data:` picture, an anchor of the file or an address of a link the caller checked** ([`allowed_href`] is the writer's own last look at it). Every text from the drawing is
-//! escaped for the place it stands in, and an id is made of numbers only (`page-3`, `shape-3-17`).
-//!
-//! **Ids are unique in the whole file.** The SVG writer numbers its gradients, clips, masks and filters from 1 in every picture, so a page's picture is written with the prefix
-//! `p<page id>-` ([`SvgTarget::inline`]) and every `url(#…)` names its own page's definition.
-//!
-//! **Who decides what is safe.** This crate sits below the engine, which alone knows which address a click follows: the caller gives the links it has already checked
-//! ([`HtmlLinks`]), keyed by page and shape, and the rows of the shape data. The writer only escapes, places and bounds them.
-//!
-//! **Hostile input.** The file is held to [`HtmlOptions::max_bytes`] (at most [`MAX_EXPORT_BYTES`]) as a whole: a page that would pass it fails the export in words and nothing is
-//! written. A cell of the data table is cut at [`MAX_CELL_CHARS`] characters.
+//! [`export_html`] writes **one self-contained `.html` file**: each page an inline `<svg>` drawn by [`crate::export_page`]'s walk, its background pages behind,
+//! links to the pages when there are several, and under each page a closed "Shape data" table. Nothing is loaded from anywhere, and no script is written.
+//! **What it never holds**: a `<script>`, an `on…` attribute, an `<iframe>`, `<object>`, `<embed>` or `<link>`, or an `href` or `src` that is not a `data:`
+//! picture, an anchor of the file or a link the caller checked ([`allowed_href`]); a `<meta>` content policy forbids every other fetch. Every text is escaped
+//! for its place, ids are numbers only, and a page's ids carry the prefix `p<page id>-` ([`SvgTarget::inline`]), so that they are unique in the file.
+//! **Who decides what is safe**: the engine, which alone knows which address a click follows, gives the checked links ([`HtmlLinks`]) and the
+//! data rows; the writer only escapes, places and bounds them. **Hostile input**: the file is held to [`HtmlOptions::max_bytes`] and the export to
+//! [`HtmlOptions::max_time`], past which it fails in words with nothing written, and a data cell is cut at [`MAX_CELL_CHARS`] characters.
+
+mod html_options;
+
+pub use html_options::HtmlOptions;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::sync::Arc;
 
-use diacraft_color::Rgba;
 use diacraft_doc::{Document, SheetRef};
-use diacraft_render::export::{ExportError, MAX_EXPORT_BYTES, PageLayout, TextMode, draw_page_within};
-use diacraft_render::{Limits, Renderer, Skipped};
+use diacraft_render::export::{ExportError, MAX_EXPORT_BYTES, PageLayout, draw_page_within};
+use diacraft_render::{Limits, Renderer, Skipped, merge_skipped};
+use web_time::Instant;
 
 use crate::num::escape;
 use crate::target::SvgTarget;
@@ -98,13 +93,6 @@ pub struct HtmlPage {
     pub name: String,
     /// The rows of the "Shape data" table; with no rows (or with [`HtmlOptions::details`] off) the page has no table.
     pub data: Vec<DataRow>,
-}
-
-/// What [`export_html`] is asked.
-    /// The most bytes of the file: past it the export fails ([`ExportError::TooLarge`]). At most [`MAX_EXPORT_BYTES`].
-    pub max_bytes: usize,
-        }
-    }
 }
 
 /// A finished web page.
@@ -206,6 +194,8 @@ pub fn export_html(
     }
     let cap = options.max_bytes.min(MAX_EXPORT_BYTES);
     let too_large = || ExportError::TooLarge(format!("the web page would pass {cap} bytes"));
+    let deadline = Instant::now().checked_add(options.max_time);
+    let timed_out = || deadline.is_some_and(|deadline| Instant::now() >= deadline);
     let title = if options.title.trim().is_empty() { "Drawing" } else { options.title.as_str() };
     let mut out = String::with_capacity(8 * 1024);
     out.push_str("<!DOCTYPE html>\n");
@@ -231,6 +221,9 @@ pub fn export_html(
     let mut skipped: Vec<Skipped> = Vec::new();
     let mut dropped: HashSet<(u32, u32)> = HashSet::new();
     for page in pages {
+        if timed_out() {
+            return Err(ExportError::TooLarge(format!("the web page took more than {} seconds", options.max_time.as_secs())));
+        }
         if out.len() > cap {
             return Err(too_large());
         }
@@ -290,13 +283,5 @@ fn write_table(out: &mut String, rows: &[DataRow], cap: usize) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-        use diacraft_render::SkipKind;
-        let one = |count, first: &str| Skipped { kind: SkipKind::TextAsOutlines, count, first: first.to_owned() };
-        let mut all = vec![one(2, "first")];
-        merge_skipped(&mut all, vec![one(3, "second"), Skipped { kind: SkipKind::Guide, count: 1, first: "g".to_owned() }]);
-        assert_eq!(all.len(), 2);
-        assert_eq!((all[0].count, all[0].first.as_str()), (5, "first"));
-    }
-}
+#[path = "../../../unit-tests/crates/svg/src/html/tests.rs"]
+mod tests;

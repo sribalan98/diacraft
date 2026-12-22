@@ -1,14 +1,12 @@
 //! `oracle --aggregate`: the reports a run printed, added up honestly.
 //!
-//! A mean of file scores says nothing about the files that were not scored, so the aggregate states **totals first**: how many reports, how
-//! many distinct files (one hash in two sources is one file), how many were refused, how many read but failed the control, how many read but
-//! failed the real-file salt (a cell given a wrong saved value that still agreed: they are in no figure either), how many were scored; the cells compared, agreed and differed; the cells left out, by reason; the cells not calculated; and the cells that hold no
-//! formula. The three means (by file, by source, capped by source) are over the scored files, and the coverage beside them says
-//! what share of the formula cells they stand for.
+//! A mean of file scores says nothing of the files that were not scored, so the aggregate gives totals first: the reports, the distinct files
+//! (one hash in two sources is one file), and the files refused, failed by the control, failed by the real-file salt and scored; then the
+//! cells compared, agreed, differed, left out by reason, not calculated and holding no formula. The three means (by file, by source, capped
+//! by source) are over the scored files, with the coverage of the formula cells they stand for beside them.
 //!
-//! **A line that cannot be true is an error, not a number.** A report whose matched cells exceed its compared ones (it once gave a score of
-//! 10.0), whose compared, left-out and not-calculated cells do not add up to its formula cells, whose real-file salt does not add up, or
-//! whose score disagrees with its counts or stands under a salt that failed, is refused with the reason, and the aggregate is not made.
+//! A line that cannot be true is an error, not a number: more matched cells than compared, counts that do not add up to the formula cells or
+//! to the real-file salt, or a score that disagrees with its counts or stands under a failed salt. The aggregate is then not made.
 
 use std::collections::BTreeMap;
 
@@ -100,6 +98,26 @@ pub struct SourceFigure {
     pub refused: usize,
     pub scored: usize,
     pub score: Option<f64>,
+}
+
+/// What an aggregate reads first of one report: its file, its read and its calculation.
+struct ReportHeader<'a> {
+    sha256: String,
+    source: Option<String>,
+    read: bool,
+    control_passed: bool,
+    calc: &'a Json,
+}
+
+/// The counts of one report's comparison, checked against each other.
+struct CalcCounts {
+    matched: u64,
+    compared: u64,
+    formula: u64,
+    not_formulas: u64,
+    in_document: u64,
+}
+
 impl SaltCounts {
     fn add(&mut self, other: SaltCounts) {
         self.salted = self.salted.saturating_add(other.salted);
@@ -120,6 +138,33 @@ fn number(v: &Json, path: &[&str]) -> Result<u64, String> {
 
 /// Reads one report's line, or says why it cannot be one.
 pub fn parse_report(report: &Json) -> Result<FileLine, String> {
+    let header = report_header(report)?;
+    if !header.read {
+        return refused_line(report, header);
+    }
+    let counts = calc_counts(header.calc)?;
+    let (left_out, left_out_total) = left_out_counts(header.calc)?;
+    let not_calculated = not_calculated_count(header.calc, counts.compared, left_out_total, counts.formula)?;
+    let salt = salt_counts(header.calc)?;
+    check_score(report, header.control_passed, &salt, counts.matched, counts.compared)?;
+    Ok(FileLine {
+        source: header.source,
+        sha256: header.sha256,
+        read: header.read,
+        control_passed: header.control_passed,
+        matched: counts.matched,
+        compared: counts.compared,
+        formula_cells: counts.formula,
+        cells_in_document: counts.in_document,
+        not_formulas: counts.not_formulas,
+        left_out,
+        not_calculated,
+        salt,
+    })
+}
+
+/// The schema, hash, source, read flag, calculation and control of a report.
+fn report_header(report: &Json) -> Result<ReportHeader<'_>, String> {
     let schema = report.get("schema").and_then(Json::as_u64).ok_or("not a report of `oracle --json`: no `schema`")?;
     if schema != u64::from(SCHEMA) {
         return Err(format!("a report of schema {schema}, and this reads {SCHEMA}: run the oracle again"));
@@ -136,19 +181,22 @@ pub fn parse_report(report: &Json) -> Result<FileLine, String> {
     let read = report.get("read").and_then(Json::as_bool).ok_or("no `read`")?;
     let calc = report.get("calc").ok_or("no `calc`")?;
     let control_passed = calc.pointer("/control/passed").and_then(Json::as_bool).ok_or("no `calc.control.passed`")?;
-    let mut line = FileLine {
-        source,
-        sha256: sha256.to_owned(),
-        read,
-        control_passed,
+    Ok(ReportHeader { sha256: sha256.to_owned(), source, read, control_passed, calc })
+}
+
+/// The line of a file that did not read: a refusal and no cells.
+fn refused_line(report: &Json, header: ReportHeader<'_>) -> Result<FileLine, String> {
     if report.pointer("/refusal/class").and_then(Json::as_str).is_none() {
         return Err("a file that did not read has no `refusal.class`".to_owned());
     }
-        if calc.get("compared").is_some() || report.get("score").is_some_and(|s| !s.is_null()) {
+    if header.calc.get("compared").is_some() || report.get("score").is_some_and(|s| !s.is_null()) {
         return Err("a file that did not read has a score".to_owned());
     }
-        return Ok(line);
-    }
+    Ok(FileLine {
+        source: header.source,
+        sha256: header.sha256,
+        read: header.read,
+        control_passed: header.control_passed,
         matched: 0,
         compared: 0,
         formula_cells: 0,
@@ -157,9 +205,11 @@ pub fn parse_report(report: &Json) -> Result<FileLine, String> {
         left_out: BTreeMap::new(),
         not_calculated: 0,
         salt: SaltCounts::default(),
-    };
-    if !read {
-        // A refused file has a refusal and no cells.
+    })
+}
+
+/// The compared, matched, differed and cell counts, checked against each other.
+fn calc_counts(calc: &Json) -> Result<CalcCounts, String> {
     let compared = number(calc, &["compared"])?;
     let matched = number(calc, &["matched"])?;
     let differed = number(calc, &["differed"])?;
@@ -175,6 +225,11 @@ pub fn parse_report(report: &Json) -> Result<FileLine, String> {
     if formula.checked_add(not_formulas) != Some(in_document) {
         return Err(format!("{formula} formula cells and {not_formulas} without are not the {in_document} cells of the document"));
     }
+    Ok(CalcCounts { matched, compared, formula, not_formulas, in_document })
+}
+
+/// The reasons cells are left out and their sum, checked against the report's total.
+fn left_out_counts(calc: &Json) -> Result<(BTreeMap<&'static str, u64>, u64), String> {
     let left_out_total = number(calc, &["left_out_total"])?;
     let mut left_out = BTreeMap::new();
     let mut summed = 0u64;
@@ -188,6 +243,11 @@ pub fn parse_report(report: &Json) -> Result<FileLine, String> {
     if summed != left_out_total {
         return Err(format!("the reasons add up to {summed} cells left out, and the report says {left_out_total}"));
     }
+    Ok((left_out, left_out_total))
+}
+
+/// The not-calculated count, checked that compared, left out and not calculated are the formula cells.
+fn not_calculated_count(calc: &Json, compared: u64, left_out_total: u64, formula: u64) -> Result<u64, String> {
     let not_calculated = number(calc, &["not_calculated", "total"])?;
     let accounted = compared.checked_add(left_out_total).and_then(|n| n.checked_add(not_calculated));
     if accounted != Some(formula) {
@@ -195,6 +255,11 @@ pub fn parse_report(report: &Json) -> Result<FileLine, String> {
             "{compared} compared, {left_out_total} left out and {not_calculated} not calculated are not the {formula} formula cells"
         ));
     }
+    Ok(not_calculated)
+}
+
+/// The real-file salt counts, checked that caught, through an allowance and missed are the salted cells.
+fn salt_counts(calc: &Json) -> Result<SaltCounts, String> {
     let salt = SaltCounts {
         salted: number(calc, &["real_salt", "salted"])?,
         caught: number(calc, &["real_salt", "caught"])?,
@@ -208,6 +273,11 @@ pub fn parse_report(report: &Json) -> Result<FileLine, String> {
             salt.caught, salt.by_allowance, salt.missed, salt.salted
         ));
     }
+    Ok(salt)
+}
+
+/// The score the report gives, checked against the counts and the control and salt.
+fn check_score(report: &Json, control_passed: bool, salt: &SaltCounts, matched: u64, compared: u64) -> Result<(), String> {
     match report.get("score") {
         None | Some(Json::Null) => {}
         Some(score) => {
@@ -226,23 +296,12 @@ pub fn parse_report(report: &Json) -> Result<FileLine, String> {
             }
         }
     }
-    line.matched = matched;
-    line.compared = compared;
-    line.formula_cells = formula;
-    line.cells_in_document = in_document;
-    line.not_formulas = not_formulas;
-    line.left_out = left_out;
-    line.not_calculated = not_calculated;
-    line.salt = salt;
-    Ok(line)
-}
-
+    Ok(())
 }
 
 /// Aggregates reports. `cap` is the most files one source adds to the capped figure.
 pub fn aggregate(lines: &[FileLine], cap: usize) -> Aggregate {
-    // One line for each file: the same hash in two sources is one file, kept under the least source name (a source over none), so that the
-    // choice does not depend on the order the reports came in.
+    let (files, duplicate_conflicts) = distinct_files(lines);
     let mut a = Aggregate {
         reports: lines.len(),
         files: files.len(),
@@ -272,7 +331,16 @@ pub fn aggregate(lines: &[FileLine], cap: usize) -> Aggregate {
     let mut by_source: BTreeMap<String, Vec<(String, f64)>> = BTreeMap::new();
     let mut figures: BTreeMap<String, SourceFigure> = BTreeMap::new();
     for f in &files {
-        let key = f.source.clone().unwrap_or_else(|| format!("(no source) {}", f.sha256));
+        add_source_figure(f, &mut a, &mut figures, &mut by_source);
+    }
+    means_by_source(&mut a, &mut figures, &mut by_source, cap);
+    a.per_source = figures;
+    a
+}
+
+/// One line for each file: the same hash in two sources is one file, kept under the least source name (a source over none), so that the
+/// choice does not depend on the order the reports came in.
+fn distinct_files(lines: &[FileLine]) -> (Vec<&FileLine>, usize) {
     let mut order: Vec<&FileLine> = lines.iter().collect();
     order.sort_by(|a, b| (&a.sha256, a.source.is_none(), &a.source).cmp(&(&b.sha256, b.source.is_none(), &b.source)));
     let mut files: Vec<&FileLine> = Vec::new();
@@ -289,58 +357,80 @@ pub fn aggregate(lines: &[FileLine], cap: usize) -> Aggregate {
             _ => files.push(line),
         }
     }
+    (files, duplicate_conflicts)
+}
+
+/// Adds one distinct file to the totals and to its source's figure.
+fn add_source_figure(
+    file: &FileLine,
+    total: &mut Aggregate,
+    figures: &mut BTreeMap<String, SourceFigure>,
+    by_source: &mut BTreeMap<String, Vec<(String, f64)>>,
+) {
+    let key = file.source.clone().unwrap_or_else(|| format!("(no source) {}", file.sha256));
     let figure = figures.entry(key.clone()).or_insert(SourceFigure { files: 0, refused: 0, scored: 0, score: None });
     figure.files += 1;
-        if !f.read {
-            a.refused += 1;
+    if !file.read {
+        total.refused += 1;
         figure.refused += 1;
-            continue;
-        }
-        if !f.control_passed {
-            a.control_failed += 1;
-            continue;
-        }
-        a.salt.add(f.salt);
-        if f.salt.missed > 0 {
-            a.real_salt_failed += 1;
-            continue;
-        }
-        a.formula_cells = a.formula_cells.saturating_add(f.formula_cells);
-        a.cells_in_document = a.cells_in_document.saturating_add(f.cells_in_document);
-        a.not_formulas = a.not_formulas.saturating_add(f.not_formulas);
-        a.compared = a.compared.saturating_add(f.compared);
-        a.matched = a.matched.saturating_add(f.matched);
-        a.not_calculated = a.not_calculated.saturating_add(f.not_calculated);
-        for (word, n) in &f.left_out {
-            let total = a.left_out.entry(word).or_insert(0);
-            *total = total.saturating_add(*n);
-        }
-        if f.compared > 0 {
-            a.scored += 1;
-        figure.scored += 1;
-            by_source.entry(key).or_default().push((f.sha256.clone(), f.matched as f64 / f.compared as f64));
-        }
+        return;
     }
+    if !file.control_passed {
+        total.control_failed += 1;
+        return;
+    }
+    total.salt.add(file.salt);
+    if file.salt.missed > 0 {
+        total.real_salt_failed += 1;
+        return;
+    }
+    total.formula_cells = total.formula_cells.saturating_add(file.formula_cells);
+    total.cells_in_document = total.cells_in_document.saturating_add(file.cells_in_document);
+    total.not_formulas = total.not_formulas.saturating_add(file.not_formulas);
+    total.compared = total.compared.saturating_add(file.compared);
+    total.matched = total.matched.saturating_add(file.matched);
+    total.not_calculated = total.not_calculated.saturating_add(file.not_calculated);
+    add_left_out(&mut total.left_out, &file.left_out);
+    if file.compared > 0 {
+        total.scored += 1;
+        figure.scored += 1;
+        by_source.entry(key).or_default().push((file.sha256.clone(), file.matched as f64 / file.compared as f64));
+    }
+}
+
+/// Adds one file's left-out counts to the left-out totals.
+fn add_left_out(total: &mut BTreeMap<&'static str, u64>, counts: &BTreeMap<&'static str, u64>) {
+    for (word, n) in counts {
+        let sum = total.entry(word).or_insert(0);
+        *sum = sum.saturating_add(*n);
+    }
+}
+
+/// The means by file, by source and capped by source, and the pooled ratio and coverage beside them.
+fn means_by_source(
+    total: &mut Aggregate,
+    figures: &mut BTreeMap<String, SourceFigure>,
+    by_source: &mut BTreeMap<String, Vec<(String, f64)>>,
+    cap: usize,
+) {
     for list in by_source.values_mut() {
         list.sort_by(|x, y| x.0.cmp(&y.0));
     }
     let mean = |xs: &[f64]| (!xs.is_empty()).then(|| xs.iter().sum::<f64>() / xs.len() as f64);
     let all: Vec<f64> = by_source.values().flatten().map(|(_, s)| *s).collect();
-    for (key, list) in &by_source {
+    for (key, list) in by_source.iter() {
         if let Some(figure) = figures.get_mut(key) {
             figure.score = mean(&list.iter().map(|(_, s)| *s).collect::<Vec<_>>());
         }
     }
     let source_means: Vec<f64> = figures.values().filter_map(|f| f.score).collect();
     let capped: Vec<f64> = by_source.values().flat_map(|v| v.iter().take(cap).map(|(_, s)| *s)).collect();
-    a.sources = figures.len();
-    a.by_file = mean(&all);
-    a.by_source = mean(&source_means);
-    a.capped = mean(&capped);
-    a.pooled = (a.compared > 0).then(|| a.matched as f64 / a.compared as f64);
-    a.coverage = (a.formula_cells > 0).then(|| a.compared as f64 / a.formula_cells as f64);
-    a.per_source = figures;
-    a
+    total.sources = figures.len();
+    total.by_file = mean(&all);
+    total.by_source = mean(&source_means);
+    total.capped = mean(&capped);
+    total.pooled = (total.compared > 0).then(|| total.matched as f64 / total.compared as f64);
+    total.coverage = (total.formula_cells > 0).then(|| total.compared as f64 / total.formula_cells as f64);
 }
 
 /// An aggregate as JSON.
@@ -382,3 +472,7 @@ pub fn aggregate_json(a: &Aggregate) -> Json {
             .collect::<BTreeMap<_, _>>(),
     })
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/apps/diacraft-cli/src/oracle/aggregate/tests.rs"]
+mod tests;

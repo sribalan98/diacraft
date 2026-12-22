@@ -1,3 +1,9 @@
+//! Hostile-file sweeps for the test run: deterministic mutants of a few seeds for each format, each put through the reader and the rest of the
+//! program, within a budget.
+//!
+//! A format's test file builds a [`run::Door`] from its [`seeds`] and a [`pipeline`] and calls [`run::sweep`]. [`mutate`] makes the mutants, from the
+//! numbers of [`rng`], with [`zipfile`] for archives and [`xml`] for the text of a part. docs/testing.md, "Hostile-file sweeps", says why the sweeps
+//! exist, what a case goes through and how to replay one.
 
 pub mod mutate;
 pub mod pipeline;

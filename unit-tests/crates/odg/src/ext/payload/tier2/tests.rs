@@ -1,3 +1,7 @@
+use super::super::*;
+use crate::ext::payload::tests::glue;
+use crate::limits::Limits;
+
 /// An attribute value is written up to what the file's attribute holds and refused past it, in words.
 #[test]
 fn a_value_of_the_most_item_bytes_is_encoded_and_one_byte_more_is_refused() {
@@ -20,4 +24,3 @@ fn the_place_of_an_end_glued_to_a_connector_rides_in_its_token() {
     let pairs = vec![(names::CONNECTS.to_owned(), "e6:101:12:Connections_2EX2:3000000".to_owned())];
     assert!(decode_free(&Limits::default(), 1_000, &pairs).unwrap().0.connects.is_empty());
 }
-

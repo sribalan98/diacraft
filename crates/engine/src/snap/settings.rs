@@ -1,57 +1,16 @@
-//! The Snap & Glue settings of a document, and where they are kept.
+//! The Snap & Glue settings of a document, and where they are kept (`docs/commands/page.md`, "The settings").
 //!
-//! **Our rule (it replaces the layout, which kept every option but two in DiaCraft's part).** The format publishes the
-//! bits of the words of `DocumentSettings` and the form of `DynamicGridEnabled`, so each option they document is **the file's own**:
-//!
-//! * `SnapSettings` (what a shape snaps to): ruler subdivisions 1, grid 2, guides 4, handles 8, vertices 16, connection points 32, shape outlines 256, the
-//!   alignment box 512, shape extensions 1024, intersections 65536;
-//! * `GlueSettings` (what a connector's end glues to): guides 1, handles 2, vertices 4, connection points 8, shape geometry 32;
-//! * `SnapExtensions` (the extension lines): the thirteen flags 1 to 4096, one option each (`ext_*`);
-//! * `DynamicGridEnabled`: a boolean, written `1` or `0` and read as `true`, `false`, `1` or `0`;
-//! * `SnapAngles`: the isometric angles, a `SnapAngle` for each, in degrees ([`Angles`]).
-//!
-//! **Reading.** Each option is the bit of its word when the word is a whole number (or the boolean), and its default when the word is absent, empty or text.
-//! **Writing.** A change to an option sets or clears *its* flag and nothing else of the word: every other bit the file holds (the flag 32768 that R55 reads as
-//! "off" in both words, flags no page names, a negative value, a value past 32 bits) is kept as read. A word the file lacks is made from the settings'
-//! documented flags when one of its options changes; a word that is text and not a number (or a boolean) is left alone and the change is **refused** (L2 of
-//!). The windows part's copies of the words are never read or written: the document's word is the only one there is.
-//!
-//! **What stays in DiaCraft's part** (`Document::diacraft`): the **Snap and Glue switches**, `snap` and `glue`. R55 reads the flag
-//! 32768 of both words as "snapping off" and "glue off", but no page says the switches (the dialog's own Snap and Glue boxes, `Document.SnapEnabled` and
-//! `GlueEnabled`) are stored as that flag, so they are ours until that is confirmed: a child `snap` of the part's data holding `snap` and `glue` as 1 or 0,
-//! written when either is off and taken out when both are on. The flag 32768 is kept as read and is neither read as the switch nor set or cleared.
-//!
-//! Any other attribute of that child is not read, an option of a word among them (an early build kept every option there; nothing is owed to an older DiaCraft
-//! before 1.0.0, owner 2026-12-05), and the next change of any option writes the child again without it.
-//!
-//! **Defaults** (they are what a new drawing is written with and what a word, or a file, that gives none reads as): where a page documents a
-//! default, that; where it does not, the value most files saved by the reference app hold **for that flag** (1,906 files, 277 sources), which is
-//! ours. Each is a statistic of the samples, a count flag by flag, and not the values of any one file: R54 asks that a skeleton's values not be copied from a
-//! sample, and none is (the sums 65847, 9, 34 and 1 follow from the flags that most files set; they are not read off a file).
-//!
-//! | Option | Default | Where it comes from |
-//! |---|---|---|
-//! | `ext_centre_axes`, `ext_linear` | on | documented: `Document.SnapExtensions` is 34, and 1,885 of 1,906 files hold 34 |
-//! | the other `ext_*` | off | the same: 34 sets only those two |
-//! | `ruler`, `grid` | on | documented: "Rulers and grid are on by default"; 1,843 and 1,848 files |
-//! | `guides`, `snap_connection_points`, `snap_geometry` | on | samples: 1,850, 1,893 and 1,842 files |
-//! | `snap_vertices`, `intersections` | on | samples: 1,166 files each (61%) |
-//! | `snap_handles`, `alignment_box`, `snap_extensions` | off | samples: 23, 19 and 26 files |
-//! | `glue_guides`, `glue_connection_points` | on | samples: 1,865 and 1,898 files |
-//! | `glue_handles`, `glue_vertices`, `glue_geometry` | off | samples: 22, 23 and 27 files |
-//! | `dynamic_grid` | on | samples: 1,704 files (89%) |
-//! | `snap`, `glue` (the switches) | on | ours; 13 files hold snap flag 32768 and 51 glue flag 32768 |
-//!
-//! These are the words a new drawing is given ([`blank_drawing`]): `SnapSettings` 65847, `GlueSettings` 9, `SnapExtensions` 34 and `DynamicGridEnabled` 1.
-//!
-//! **Snap strength** (ours). The Advanced tab's six sliders, Rulers, Grid, Guides, Points, Geometry and
-//! Extensions, are [`Strength`]: how far, in **screen pixels**, 0 to 999, each kind of target pulls a shape. `DocumentSettings` has **no element for them**
-//! (lists the children, and none is a strength), and the Learn pages put the values on the application's settings object, so no file
-//! format says where a drawing keeps them: the owner's rule for this task is that they are the document's settings, **saved with the drawing**, so they are DiaCraft's
-//! own data, attributes `strength_ruler`, `strength_grid`, `strength_guides`, `strength_points`, `strength_geometry` and `strength_extensions` of the same child `snap` as
-//! the switches, **written only for a value that is not the default** (so a drawing with the defaults gets no attribute and no part). A VSDX file keeps them in its
-//! DiaCraft solution part and a `.diacraft` or `.odg` file in the model's own data, where the switches go; a file that has none reads the defaults. An attribute that is not
-//! a whole number from 0 to 999 is not read (the default stands) and is dropped by the next change.
+//! Each option the format documents is **the file's own**: a flag of `SnapSettings`, `GlueSettings` or `SnapExtensions`, or the boolean
+//! `DynamicGridEnabled` (the flags are [`OPTIONS`]'s), and the isometric angles are its `SnapAngles` ([`Angles`]). A
+//! change sets or clears its own flag and keeps every other bit as read; a word that is text is left alone and the change is refused; the
+//! windows part's copies are never read or written. The Snap and Glue switches and the six strengths ([`Strength`])
+//! are DiaCraft's own data, in its part (`PART_CHILD`). A default is the
+//! documented one where a page gives one, else the flag most sample files set, a count flag by flag and not any one file's values:
+//! [`blank_drawing`]'s words are `SnapSettings` 65847, `GlueSettings` 9, `SnapExtensions` 34 and `DynamicGridEnabled` 1.
+
+mod strength;
+
+pub use strength::Strength;
 
 use std::sync::Arc;
 
@@ -134,7 +93,13 @@ options! {
 /// The most characters of a word that are read: a longer one is not a number a flag mask is.
 const MAX_WORD_CHARS: usize = 32;
 
-/// The child of DiaCraft's data that holds the switches, and the snap strengths.
+/// The child of DiaCraft's data that holds the switches, and the snap strengths (`Document::diacraft`). **The switches**
+/// are ours until a page says otherwise: R55 reads the flag 32768 of both words as "snapping off" and "glue off", but no page says the dialog's own
+/// Snap and Glue boxes (`Document.SnapEnabled` and `GlueEnabled`) are stored as that flag, which is kept as read and neither read as the switch nor
+/// set or cleared. **The strengths**: `DocumentSettings` has no element for them (lists the children) and the
+/// Learn pages put the values on the application's settings object, so no file format says where a drawing keeps them; they are the
+/// document's settings, saved with the drawing as DiaCraft's own data, in a VSDX file's DiaCraft solution part and in the model's own data of a
+/// `.diacraft` or `.odg` file, where the switches go. A file that has none reads the defaults.
 pub(crate) const PART_CHILD: &str = "snap";
 
 /// The most screen pixels a kind of target may pull from: the number box of the Advanced tab's range is 0 to 999.
@@ -155,8 +120,6 @@ pub const STRENGTHS: [StrengthDef; 6] = [
     },
 ];
 
-/// How far each kind of target pulls, in **screen pixels** (the engine takes a pull in pixels at the zoom of the window, `craft_snap::Reach::Screen`). A part of
-/// [`SnapSettings`], so of the document. 0 is a pull of nothing: a target pulls only a shape that already lies on it.
 /// One snap strength: its name (the key of `snap.set` and `snap.settings`, and the attribute of DiaCraft's part), the dialog's label, what it pulls, and its default.
 #[derive(Clone, Copy, Debug)]
 pub struct StrengthDef {
@@ -216,7 +179,7 @@ enum Held {
 
 /// What a word becomes.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum WordChange {
+pub(crate) enum WordChange {
     /// It already says it.
     Same,
     /// This text, with every other bit as it was.
@@ -312,7 +275,6 @@ impl SnapSettings {
         settings
     }
 
-
     fn read_words(&mut self, words: &SnapWords) {
         self.angles = Angles::of_words(&words.angles);
         for word in Word::ALL {
@@ -343,7 +305,7 @@ impl SnapSettings {
     }
 
     /// What the word `word` becomes for these settings, for a document whose words are `now`.
-    pub fn word_change(&self, word: Word, now: &SnapWords) -> WordChange {
+    fn word_change(&self, word: Word, now: &SnapWords) -> WordChange {
         match (word, word.held(now)) {
             (_, Held::Unreadable) => WordChange::Refuse,
             (Word::Dynamic, Held::Boolean(b)) if b == self.dynamic_grid => WordChange::Same,
@@ -367,8 +329,10 @@ impl SnapSettings {
         words
     }
 
-    /// The attributes DiaCraft's part should hold for these settings: the two switches when either is off, and the strengths that are not the defaults. None when
-    /// there is nothing to hold.
+    /// The attributes DiaCraft's part should hold for these settings: the two switches (1 or 0) when either is off, and the strengths that are not
+    /// the defaults (`strength_ruler` to `strength_extensions`). None when there is nothing to hold. Any other attribute of the child is not
+    /// read (an option of a word among them: nothing is owed to an older DiaCraft before 1.0.0), nor is a strength that is not a whole number from 0
+    /// to 999 (the default stands), and the next change of any option writes the child again without them.
     fn part_attrs(&self) -> Vec<(&'static str, String)> {
         let value = |on: bool| (if on { "1" } else { "0" }).to_owned();
         let mut attrs = Vec::new();
@@ -461,22 +425,9 @@ pub fn blank_drawing() -> Document {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../unit-tests/crates/engine/src/snap/settings/fixtures.rs"]
+mod fixtures;
 
-    use super::*;
-
-    fn words(glue: Option<&str>, snap: Option<&str>, extensions: Option<&str>, dynamic: Option<&str>) -> SnapWords {
-    fn doc_with(words: &SnapWords) -> Document {
-    fn a_part_gives_the_switches_and_the_strengths_and_no_option_of_a_word() {
-        // The options of the words are the file's own. An attribute of the part for one of them, as wrote, is not read (no compatibility with older
-        // DiaCraft before 1.0.0), and the next change writes the child without it.
-        let odd = [
-            ("strength_grid", "1000"),
-            ("strength_ruler", "-1"),
-            ("strength_guides", "ten"),
-            ("strength_points", " 7"),
-            ("strength_extensions", "21"),
-        ];
-    #[test]
-}
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/snap/settings/tests.rs"]
+mod tests;

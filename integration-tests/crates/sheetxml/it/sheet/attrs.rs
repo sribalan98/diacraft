@@ -4,7 +4,7 @@ use diacraft_doc::{Cells, FormulaSlot};
 use diacraft_sheetxml::build::cell_attrs;
 use diacraft_sheetxml::{Cx, LimitKind, SheetReader, Warnings};
 
-use super::{BIG, read};
+use crate::{BIG, read};
 
 const ATTRS: [(&str, &str); 5] = [("V", "1.50"), ("U", "IN"), ("F", "B+1"), ("E", "#REF!"), ("X", "y")];
 

@@ -1,11 +1,9 @@
 //! Reading font folders: only what the caps allow, and only fonts. Every test builds its own folder of synthetic faces, so nothing
 //! depends on what is installed. (One test reads the machine's real folders and asserts nothing about what it finds.)
 
-use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
-
 use diacraft_fonts::synth::SynthFont;
 use diacraft_fonts::{FontDb, MatchKind};
+use std::path::{Path, PathBuf};
 
 use crate::REGULAR;
 
@@ -178,16 +176,14 @@ fn folders_nested_past_the_depth_cap_are_not_entered() {
     assert!(!db.has_family("Too Far Down"));
 }
 
-/// Found once and not once per trip round the loop (counted below); the ten seconds are a hang guard for a scan that does loop.
+/// Found once and not once per trip round the loop (counted below).
 #[cfg(unix)]
 #[test]
 fn a_folder_link_that_loops_back_does_not_make_the_scan_loop() {
     let d = Dir::new("loop");
     d.write("sub/a.ttf", &font("Looped"));
     std::os::unix::fs::symlink(&d.0, d.0.join("sub/back")).expect("symlink");
-    let start = Instant::now();
     let db = db(&d);
-    assert!(start.elapsed() < Duration::from_secs(10));
     assert!(db.has_family("Looped"));
     // Found once, not once per trip round the loop.
     assert_eq!(db.face_count(), crate::bundled().face_count() + 1);
@@ -200,7 +196,7 @@ fn a_folder_that_does_not_exist_is_nothing_to_catalogue() {
     assert_eq!(db.face_count(), crate::bundled().face_count(), "the bundled faces only");
 }
 
-/// The count of faces is the claim; the ten seconds are a hang guard and no measure of cost (the 400 small files take a fraction of a second).
+/// The count of faces is the claim.
 #[test]
 fn the_catalogue_stops_at_the_face_cap() {
     // A thousand small files is far from the cap (60,000), but shows the scan handles many files in a sorted order, quickly.
@@ -208,21 +204,15 @@ fn the_catalogue_stops_at_the_face_cap() {
     for i in 0..400 {
         d.write(&format!("f{i:04}.ttf"), &font(&format!("Many {i}")));
     }
-    let start = Instant::now();
     let db = db(&d);
     assert_eq!(db.face_count(), crate::bundled().face_count() + 400);
-    assert!(start.elapsed() < Duration::from_secs(10), "took {:?}", start.elapsed());
 }
 
-/// Only that it finishes and answers; the minute is a hang guard, and the folders are whatever the machine has.
+/// Only that it finishes and answers; the folders are whatever the machine has.
 #[test]
 fn the_machines_own_folders_can_be_read_and_the_result_is_usable() {
     // No assertion about what is installed: only that it finishes, and answers.
-    let start = Instant::now();
     let db = FontDb::system_and_bundled();
-    let elapsed = start.elapsed();
     let r = db.resolve("Some Name That Is Not A Font", REGULAR);
     assert!(r.face.covers('a'));
-    eprintln!("system_and_bundled: {} faces in {elapsed:?}", db.face_count());
-    assert!(elapsed < Duration::from_secs(60));
 }

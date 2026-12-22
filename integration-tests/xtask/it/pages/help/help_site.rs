@@ -1,11 +1,11 @@
-//! `cargo xtask help --write`: the site's pages made from the help tree (design section 11.1), over a tree built in the test, and the guides of the repository held to what
+//! `cargo xtask help --write`: the site's pages made from the help tree, over a tree built in the test, and the guides of the repository held to what
 //! they said before they were generated.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use xtask::help::keys::{Keys, Sources};
-use xtask::help::site::{build, verify, write};
+use xtask::pages::help::keys::{Keys, Sources};
+use xtask::pages::help::site::{build, verify, write};
 
 use crate::TempDir;
 
@@ -89,6 +89,18 @@ $ tool run --out file.png <in>
 | `0` | Ok |
 ";
 
+/// What the five guides and their index say, as the digest of [`says`] of each page. Two texts are put into other words before the digest is taken:
+/// the contents entry of the formats guide's first section, which reads as its heading does, and the index's line for the org charts page. A guide
+/// that is meant to say something else changes its digest here in the same change; the failure prints what the page says.
+const BEFORE: [(&str, &str); 6] = [
+    ("index", "f9c8c4ec4aabdcb41dfa013502d14e6933200762e15c507bbfa515936c6ecb99"),
+    ("getting-started", "32c7e766368a9d80491b8c6b7a50c9ed1bc9173972bce95dbfb21abf047c1370"),
+    ("file-formats", "23ea5924a83b95e5b93efcf7f395f933412a48b56f21304d257952229ccf4385"),
+    ("native-format", "e665c20675f3cc01e175eb97089e918140b06e0269a470efcec19e44b391bca5"),
+    ("command-line", "02f65c21f552c2fab08e2b48141892a85e9854b8671452e9174b036e74ade794"),
+    ("agents", "5251f8514f76752d7d7aa9dbf55d583c1fd4e8c2492a65d70392319a09945555"),
+];
+
 /// A finisher that keeps a page as the generator made it: the site's own finishing (canonical address, social tags, structured data) is tested with the site's checks.
 fn plain(source: &str, _name: &str) -> Result<String, String> {
     Ok(source.to_owned())
@@ -100,7 +112,7 @@ fn page(dir: &TempDir, name: &str) -> String {
     built.pages.iter().find(|p| p.name == name).unwrap_or_else(|| panic!("no page {name}: {:?}", names(&built.pages))).html.clone()
 }
 
-fn names(pages: &[xtask::help::site::Page]) -> BTreeSet<String> {
+fn names(pages: &[xtask::pages::help::site::Page]) -> BTreeSet<String> {
     pages.iter().map(|p| p.name.clone()).collect()
 }
 
@@ -378,6 +390,91 @@ fn the_guides_index_lists_the_guides_in_order_with_their_words() {
     }
 }
 
+/// The fixture with `page-setup` holding what were `old-paper` (a page under `help/`) and `old-guide` (a page under `guides/`), both published once.
+fn merged_fixture() -> TempDir {
+    let dir = fixture();
+    dir.write(
+        "help/topics/shapes/page-setup.md",
+        &topic(
+            "page-setup",
+            "Set up the page",
+            "aliases: old-paper, old-guide=guides/old-guide\n",
+            "A lead.\n\n## Size {#size}\n\nSee [one](topic:one).\n",
+        ),
+    );
+    dir.write("help/published.txt", "# published\nold-guide\nold-paper\n");
+    dir.write("site/site.json", "{\"domain\":\"https://diacraft.dev\",\"app_url\":\"https://diacraft.app\",\"repository\":\"o/r\"}\n");
+    dir
+}
+
+#[test]
+fn each_alias_gets_a_page_at_the_old_address_that_sends_the_reader_to_the_topic() {
+    let dir = merged_fixture();
+    for name in ["help/old-paper.html", "guides/old-guide.html"] {
+        let stub = page(&dir, name);
+        has(&stub, "<!DOCTYPE html>\n<html lang=\"en\" data-generated=\"help\" data-redirect=\"\">\n");
+        has(&stub, "<meta http-equiv=\"refresh\" content=\"0; url=/help/page-setup.html\" />");
+        has(&stub, "<link rel=\"canonical\" href=\"https://diacraft.dev/help/page-setup\" />");
+        has(&stub, "<a href=\"/help/page-setup.html\">Set up the page</a>");
+        assert!(!stub.contains("<script"), "{stub}");
+    }
+    // A link that names the old id goes to the topic's page.
+    dir.write(
+        "help/topics/guides/two.md",
+        &topic("two", "Second guide", "path: guides/two\n", "A lead.\n\n## More {#more}\n\nThe [paper](topic:old-paper#size).\n"),
+    );
+    has(&page(&dir, "guides/two.html"), "<a href=\"/help/page-setup.html#size\">paper</a>");
+}
+
+#[test]
+fn write_puts_the_redirect_over_the_old_page_and_verify_passes_and_the_old_ids_stay_listed() {
+    let dir = merged_fixture();
+    dir.write("site/help/old-paper.html", "<!DOCTYPE html>\n<html lang=\"en\" data-generated=\"help\">\n<head></head><body>old</body></html>\n");
+    write(dir.path(), &keys(), &plain).unwrap();
+    assert_eq!(verify(dir.path(), &keys(), &plain).unwrap(), Vec::<String>::new());
+    let stub = std::fs::read_to_string(dir.path().join("site/help/old-paper.html")).unwrap();
+    assert!(stub.contains("data-redirect") && !stub.contains("old"), "{stub}");
+    let listed = std::fs::read_to_string(dir.path().join("help/published.txt")).unwrap();
+    for id in ["old-guide\n", "old-paper\n", "page-setup\n"] {
+        assert!(listed.contains(id), "{listed}");
+    }
+    // An alias that is taken away leaves its redirect a page no topic makes.
+    dir.write("help/topics/shapes/page-setup.md", &topic("page-setup", "Set up the page", "aliases: old-paper\n", "A lead.\n"));
+    let found = verify(dir.path(), &keys(), &plain).unwrap();
+    assert!(found.iter().any(|f| f.starts_with("site/guides/old-guide.html:")), "{found:?}");
+}
+
+#[test]
+fn a_guide_merged_into_another_keeps_its_route_and_its_address() {
+    let dir = merged_fixture();
+    std::fs::remove_file(dir.path().join("help/topics/guides/one.md")).unwrap();
+    dir.write(
+        "help/topics/guides/two.md",
+        &topic("two", "Second guide", "path: guides/two\naliases: one=guides/one\n", "A lead.\n\n## More {#more}\n\nBack to [all](topic:guides).\n"),
+    );
+    dir.write("help/topics/shapes/page-setup.md", &topic("page-setup", "Set up the page", "", "A lead.\n"));
+    dir.write("help/published.txt", "# published\none\n");
+    has(&page(&dir, "guides/one.html"), "content=\"0; url=/guides/two.html\"");
+    let two = page(&dir, "guides/two.html");
+    has(&two, "<span>1 of 1</span>");
+    has(&page(&dir, "guides/index.html"), "href=\"/guides/two.html\"");
+}
+
+#[test]
+fn a_redirect_may_not_take_the_page_of_another_topic_or_of_another_alias_or_stand_outside_the_pages() {
+    for (aliases, words) in [
+        ("x=help/page-setup", "the page `help/page-setup`"),
+        ("x=help/y, y", "the page `help/y`"),
+        ("x=other/x", "under help/ or guides/"),
+        ("x=help/index", "under help/ or guides/"),
+    ] {
+        let dir = merged_fixture();
+        dir.write("help/topics/shapes/page-setup.md", &topic("page-setup", "Set up the page", &format!("aliases: {aliases}\n"), "A lead.\n"));
+        let refused = build(dir.path(), &keys(), &plain).unwrap_err();
+        assert!(refused.contains(words) && refused.contains("page-setup.md"), "{aliases}: {refused}");
+    }
+}
+
 #[test]
 fn the_help_home_lists_the_published_topics_of_each_section_and_a_help_page_leads_back_to_it() {
     let dir = fixture();
@@ -573,22 +670,6 @@ fn walk(node: roxmltree::Node<'_, '_>, line: &mut String, out: &mut Vec<String>,
 fn digest(text: &str) -> String {
     xtask::sha256(text.as_bytes())
 }
-
-/// What the five guides and their index said on 2026-12-08, before they were generated from `help/topics/guides/`, as the digest of [`says`] of each page. One text is
-/// excepted: the contents entry of the formats guide's first section now reads as its heading does. Another is put back before the digest is taken: the index's line for the
-/// org charts page was reworded on 2026-12-09 (the wizard and the eleven families), after these digests were taken. A guide that is meant to say something else changes its
-/// digest here in the same change; the failure prints what the page says now. The formats guide's changed on 2026-12-14 (the library shapes of a draw.io
-/// diagram, `.drawio` in the Save As cells and a section on scene JSON drawings), and all six again for the notice of the Excalidraw mark that every footer
-/// has since then, and the formats guide's words naming Excalidraw, and again on 2026-12-15: Save As offers an Excalidraw scene first for a drawing opened from one, Export
-/// writes a page as one, and the link to the topic on opening one has that topic's title.
-const BEFORE: [(&str, &str); 6] = [
-    ("index", "e365765463c6687d2bdff9d3e14f81238edaeaef8b97cfe021f386b7d5ae684f"),
-    ("getting-started", "32c7e766368a9d80491b8c6b7a50c9ed1bc9173972bce95dbfb21abf047c1370"),
-    ("file-formats", "a8d26b8044aa8eab131d966d4979ca470b7e843a7aa9428c736fe0b257d571b5"),
-    ("native-format", "5b300db821d1f5889ddb3ae3a7a83a6068811228708f27d89630e96b8b3e5223"),
-    ("command-line", "198d5a529fa8a191398915e19eb7652fb3f89516e34f138806cd9d157cd7593b"),
-    ("agents", "c0fb6dccf19ee6ad192e67b648ad7c70bb2ec7f66fec722e9db83427cab50462"),
-];
 
 #[test]
 fn the_guides_say_what_they_said_before_they_were_generated() {

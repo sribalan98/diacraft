@@ -1,4 +1,4 @@
-//! Item 5 of the review (**lossless means the same content**): what the model writer writes back is what the reader saw, in the places where the model holds
+//! **Lossless means the same content**: what the model writer writes back is what the reader saw, in the places where the model holds
 //! a field and not the spelling of the element it came from. The reader holds, in the `vsdx` side of the slot of what the element belongs to, **what the file had** (`dc:title` was not there,
 //! a time had no `xsi:type`, an element had `xml:lang`, a part was in the namespace of 2011, a row had no `PageSheet`, a text came before a `Rel`, the kept nodes of a shape and of its sheet
 //! came in an order), and the writer writes it back. Each test reads a package, writes it from the model with the content unchanged and compares the content with the package's own, by
@@ -9,7 +9,7 @@
 
 use diacraft_testkit::package::{MasterSpec, NS_2011, Namespace, OD, PageSpec, Pkg, VsdxBuilder, cell, shape};
 
-use crate::model_writer::{DOC, text_of, visit};
+use crate::write::model::model_writer::{DOC, text_of, visit};
 
 const CORE_OPEN: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><cp:coreProperties xmlns:cp=\"http://schemas.openxmlformats.org/package/2006/metadata/core-properties\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:dcterms=\"http://purl.org/dc/terms/\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">";
 

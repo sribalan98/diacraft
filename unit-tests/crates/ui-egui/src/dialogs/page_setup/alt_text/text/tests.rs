@@ -1,3 +1,9 @@
+use super::*;
+
+use diacraft_engine::draw::alt_text::Part;
+
+use super::super::tests::part;
+
 #[test]
 fn a_long_or_protected_text_is_shown_and_never_sent() {
     let long = "x".repeat(300);

@@ -1,13 +1,46 @@
+//! A scene as the fit reads it: its camera and its solids.
+
+use super::Budget;
+use super::PathWalk;
+use super::SolidStyle;
+use crate::write::splice::shapes::scene_turn::Camera;
+use crate::write::splice::shapes::scene_turn::IDENTITY;
+use crate::write::splice::shapes::scene_turn::Solid;
+use crate::write::splice::shapes::scene_turn::Unfit;
+use crate::write::splice::shapes::scene_turn::V3;
+use crate::write::splice::shapes::scene_turn::along;
+use crate::write::splice::shapes::scene_turn::extent2;
+use crate::write::splice::shapes::scene_turn::extent3;
+use crate::write::splice::shapes::scene_turn::is_gap;
+use crate::write::splice::shapes::scene_turn::list_map;
+use crate::write::splice::shapes::scene_turn::minus;
+use crate::write::splice::shapes::scene_turn::number;
+use crate::write::splice::shapes::scene_turn::parse_terms;
+use crate::write::splice::shapes::scene_turn::plus;
+use crate::write::splice::shapes::scene_turn::triple;
 use diacraft_doc::{KeptStyle, Passthrough, RawElement, RawNode};
+
+const MOST_SOLIDS: usize = 4096;
+
+const MOST_NUMBERS: usize = 100_000;
+
+const MOST_SEGMENTS: usize = 720;
 
 /// The most work the solids of one scene may cost to read: the bytes of every path and the points carried round every lathe, summed over the solids (a scene past it is not predicted).
 const MOST_WORK: usize = 2_000_000;
 
+enum PathToken {
+    Cmd(char),
+    Num(f64),
 }
 
 /// A scene as the fit reads it: its camera and its solids.
 #[derive(Clone, Debug)]
 pub(crate) struct SceneIn {
+    pub(super) camera: Camera,
+    pub(super) solids: Result<Vec<Solid>, Unfit>,
+    /// The work reading the solids cost: the writer charges it to its own budget.
+    pub(super) work: usize,
 }
 
 impl SceneIn {
@@ -146,6 +179,7 @@ fn extrude_box(d: &str, style: &SolidStyle, budget: &mut Budget) -> Option<(V3, 
 }
 
 /// The box of a lathe: its profile turned about the y axis from 0 through the style's end angle, from x towards -z, in the style's segments.
+#[expect(clippy::cast_precision_loss, reason = "the segment count is held to MOST_SEGMENTS (720), so it and k are exact in f64")]
 fn rotate_box(d: &str, style: &SolidStyle, budget: &mut Budget) -> Option<(V3, V3)> {
     if style.segments == 0 || style.segments > MOST_SEGMENTS {
         return None;
@@ -219,3 +253,8 @@ fn read_solids(children: &Passthrough, styles: &[KeptStyle], budget: &mut Budget
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/odg/src/write/splice/shapes/scene_turn/scene_in/tests.rs"]
+mod tests;

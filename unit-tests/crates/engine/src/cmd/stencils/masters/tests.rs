@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use diacraft_doc::{Master, RawAttrs};
+use diacraft_doc::{Document, Master, RawAttrs};
 
 use super::*;
 use crate::stencil::document_stencil::Use;
@@ -141,4 +141,25 @@ fn the_users_of_a_master_are_counted_in_words() {
 fn a_master_with_no_name_is_called_by_its_id() {
     let m = Master { id: 7, ..Master::default() };
     assert_eq!(named(&m), "Master 7");
+}
+
+#[test]
+fn a_copy_name_stays_apart_from_every_name_in_any_case() {
+    let mut doc = Document::new_blank();
+    for (id, name, name_u) in [(1, Some("Box"), None), (2, Some("box.1"), None), (3, None, Some("bOX.3"))] {
+        doc.add_master(Master { id, name: name.map(Arc::from), name_u: name_u.map(Arc::from), ..Master::default() }).unwrap();
+    }
+    assert_eq!(apart(&doc, "Box"), "Box.2");
+    assert_eq!(apart(&doc, "bOX.1"), "bOX.1.1");
+    assert_eq!(apart(&doc, "bOX.3"), "bOX.3.1");
+    assert_eq!(apart(&doc, "Crate"), "Crate");
+}
+
+#[test]
+fn a_copy_name_passes_the_numbers_both_name_fields_of_two_masters_hold() {
+    let mut doc = Document::new_blank();
+    for (id, name, name_u) in [(1, "Box", "Box.1"), (2, "Box.2", "Box.3")] {
+        doc.add_master(Master { id, name: Some(Arc::from(name)), name_u: Some(Arc::from(name_u)), ..Master::default() }).unwrap();
+    }
+    assert_eq!(apart(&doc, "Box"), "Box.4");
 }

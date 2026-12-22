@@ -74,14 +74,20 @@
         <section id="open">
           <h2>Open the dialog</h2>
           <p>Choose <strong>File</strong>, then <strong>Options</strong> at the foot of the File view's rail. The File view closes behind the dialog. You can also right-click the ribbon and choose Customize the Ribbon..., which opens the dialog on Customize Ribbon.</p>
-          <p>The list at the left names ten pages: General, Proofing, Save, Language, Accessibility, Advanced, Customize Ribbon, Quick Access Toolbar, Add-ins and Trust Center. General, Proofing, Save, Language, Customize Ribbon and Advanced work; the others are greyed and are not available yet. The browser version has no Save page, so there the list has one more greyed page.</p>
+          <p>The list at the left names ten pages: General, Proofing, Save, Language, Accessibility, Advanced, Customize Ribbon, Quick Access Toolbar, Add-ins and Trust Center. General, Proofing, Save, Language, Customize Ribbon and Advanced work; the others are greyed. The browser version has no Save page, so there the list has one more greyed page.</p>
           <p>In a translated window, the dialog's title, the names of the pages, OK and Cancel are in the display language. This topic gives the English names.</p>
         </section>
         <section id="general">
           <h2>General</h2>
           <p>Under <strong>User Interface options</strong>:</p>
           <ul>
-            <li><strong>ScreenTip style</strong> chooses what the tips of the ribbon, the Quick Access Toolbar, menus and the File view show: <strong>Show feature descriptions in ScreenTips</strong> (the start: the name, the key, what the control does and <strong>Learn more</strong>), <strong>Don't show feature descriptions in ScreenTips</strong> (the name, the key and why a greyed control cannot be used) or <strong>Don't show ScreenTips</strong>. See ScreenTips.</li>
+            <li><strong>ScreenTip style</strong> chooses what the tips of the ribbon, the Quick Access Toolbar, menus and the File view show. See ScreenTips.
+              <ul>
+                <li><strong>Show feature descriptions in ScreenTips</strong> is the start: the name, the key, what the control does and <strong>Learn more</strong>.</li>
+                <li><strong>Don't show feature descriptions in ScreenTips</strong> shows the name, the key and why a greyed control cannot be used.</li>
+                <li><strong>Don't show ScreenTips</strong> shows no tips.</li>
+              </ul>
+            </li>
             <li><strong>Collapse the Search box by default</strong>: on, the title bar shows a magnifier in place of the search box.</li>
           </ul>
         </section>
@@ -99,26 +105,30 @@
           <ul>
             <li><strong>Check spelling as you type</strong>: on at first, a red wavy line marks a wrong word while you edit a text.</li>
             <li><strong>Hide spelling errors</strong>: off at first. It works only while the check as you type is on.</li>
-            <li><strong>Check grammar (DiaCraft)</strong> and <strong>AutoCorrect Options...</strong> are greyed: they come in DiaCraft 0.3.1.</li>
+            <li><strong>Check grammar (DiaCraft)</strong> and <strong>AutoCorrect Options...</strong> are greyed.</li>
           </ul>
         </section>
         <section id="save">
           <h2>Save</h2>
           <p>The desktop app writes <strong>recovery copies</strong> of a drawing that has unsaved changes, so that work is not lost when the program ends without saving. Under <strong>Recovery copies</strong>:</p>
           <ul>
-            <li><strong>Save AutoRecover information every n minutes</strong>: ticked at first, with ten minutes. Type a whole number from 1 to 120 in the box, or clear the check box to write no copies; the box is greyed while the check box is clear. A number outside 1 to 120 is refused in words, and the dialog stays open on this page. OK sends AutoRecover Interval, and the choice is kept with your settings.</li>
+            <li><strong>Save AutoRecover information every n minutes</strong>: ticked at first, with ten minutes. Type a whole number from 1 to 120 in the box, or clear the check box to write no copies. The box is greyed while the check box is clear.</li>
           </ul>
+          <p>A number outside 1 to 120 is refused in words, and the dialog stays open on this page. OK sends AutoRecover Interval, and the choice is kept with your settings.</p>
           <p>A copy is a file of its own in a folder of the program's, never your drawing's file, and a drawing you have not changed gets none. After an unexpected close the next start lists the copies, and File, Recover Drawings lists them again: see Reopen drawings. The browser version writes no copies.</p>
         </section>
         <section id="language">
           <h2>Language</h2>
-          <p>Under <strong>Editing languages</strong>, keep the languages you write in: <strong>Add a language</strong>, <strong>Remove</strong> and <strong>Set as Preferred</strong>. The preferred one is the language of new drawings. A marked language that has no dictionary offers <strong>Add a dictionary from a file...</strong>: choose an <code>.aff</code> file and its <code>.dic</code> file, or a <code>.zip</code> or <code>.oxt</code> archive. The desktop programs find the other file of a pair beside the first and keep the dictionary with your settings. The browser version asks for one file at a time, uses the dictionary at once, and keeps it only until you close the page. OK sends Editing Languages, and the choice is kept with your settings. See Set the language of text.</p>
+          <p>Under <strong>Editing languages</strong>, keep the languages you write in: <strong>Add a language</strong>, <strong>Remove</strong> and <strong>Set as Preferred</strong>. The preferred one is the language of new drawings. OK sends Editing Languages, and the choice is kept with your settings. See Set the language of text.</p>
+          <p>A marked language that has no dictionary offers <strong>Add a dictionary from a file...</strong>: choose an <code>.aff</code> file and its <code>.dic</code> file, or a <code>.zip</code> or <code>.oxt</code> archive.</p>
+          <p>The desktop programs find the other file of a pair beside the first and keep the dictionary with your settings. The browser version asks for one file at a time, uses the dictionary at once, and keeps it only until you close the page.</p>
           <p>Under <strong>Display language</strong>, choose the language of the window:</p>
           <ul>
             <li><strong>Use the system's language (now: ...)</strong> follows your system, or your browser, and shows English when none of its languages is offered. It is the start.</li>
             <li><strong>English</strong>, or a language by its own name: Dansk, Deutsch, Español, Français, Italiano, Português (Brasil) or Svenska.</li>
           </ul>
-          <p>Under the list, a translated language says that an AI translated it, with a link to how to send a correction, and which parts of the window are translated so far. OK sends Display Language, and the window changes at once. The browser version fetches a translation the first time that language is shown, and shows English until it has come. The choice is kept with your settings.</p>
+          <p>Under the list, a translated language says that an AI translated it, with a link to how to send a correction. It also says which parts of the window are translated.</p>
+          <p>OK sends Display Language, and the window changes at once. The browser version fetches a translation the first time that language is shown, and shows English until it has come. The choice is kept with your settings.</p>
           <p>Under <strong>Regional format</strong>, choose how the dates of print headers and footers are written: <strong>As the system</strong> (the start) or <strong>As the display language</strong>. OK sends Regional Format.</p>
         </section>
         <section id="customize-ribbon">
@@ -131,14 +141,14 @@
           <p>Under <strong>Editing options</strong>:</p>
           <ul>
             <li><strong>Select shapes partially within area</strong>: on, Area Select and Lasso Select also select the shapes they touch, not only the shapes wholly inside the area. This box is for this window only and is not saved.</li>
-            <li><strong>Minimum distance between doubled connection points</strong>: when you double a shape's connection points, no new point comes closer than this to another, and an edge with no room is left as it is. Type a length with its unit, or a number in millimetres. It is 3 mm at first, and it takes 0.254 mm to 50.8 mm.</li>
+            <li><strong>Minimum distance between doubled connection points</strong>: when you double a shape's connection points, no new point comes closer than this to another. An edge with no room is left as it is. Type a length with its unit, or a number in millimetres. It is 3 mm at first, and it takes 0.254 mm to 50.8 mm.</li>
           </ul>
           <p>Under <strong>Display</strong>:</p>
           <ul>
             <li><strong>Show Shapes window ScreenTips</strong>: on, a shape in the Shapes window shows its name when the pointer rests on it. It is on at first.</li>
-            <li><strong>Show other ScreenTips</strong>: on (the start), the tips that neither the style nor the Shapes window's box governs show: those of the status bar, the panes, the page tabs, the dialogs and the prompt of a shape data field.</li>
+            <li><strong>Show other ScreenTips</strong>: on at first. It covers the tips that the ScreenTip style and the box above leave out. Those are the tips of the status bar, the panes, the page tabs, the dialogs and the prompt of a shape data field.</li>
             <li><strong>Show shortcut keys in ScreenTips</strong>: on (the start), a tip's title says the key of its command.</li>
-            <li><strong>Show this number of Recent Documents</strong>: how many recent drawings the File view shows, from 0 to 50; Home shows ten at most. Type a number, or use <strong>Less</strong> and <strong>More</strong>. With 0 the File view shows none, but the list keeps them, so a larger number brings them back. See Manage the list of recent drawings.</li>
+            <li><strong>Show this number of Recent Documents</strong>: how many recent drawings the File view shows, from 0 to 50; Home shows ten at most. Type a number, or use <strong>Less</strong> and <strong>More</strong>. With 0 the File view shows none, but the list keeps them, so a larger number brings them back. See Open a recent drawing.</li>
             <li><strong>Show New screen on launch</strong>: on, DiaCraft starts on the File view's Home page, and <strong>Back</strong> shows the new drawing; off, it starts on the drawing. It takes effect the next time you start DiaCraft.</li>
             <li><strong>Show KeyTips with</strong>, in the desktop app on a Mac only: what shows the letters over the ribbon, <strong>Off</strong>, <strong>Option</strong> or <strong>Shift+Option</strong>. See The ribbon and its tabs.</li>
           </ul>
@@ -146,7 +156,7 @@
           <ul>
             <li><strong>Run in developer mode</strong>: off at first, and kept with your settings. It is not the Developer tab: the box that shows that tab is in Customize Ribbon. With it on, the Define Shape Data dialog shows the Name and Sort key boxes and Move Up and Move Down: see <a href="/help/define-shape-data.html#developer-mode">Define a shape's data fields</a>.</li>
           </ul>
-          <p>The rest of the Advanced page is not built yet. Two settings that belong on it have no box yet, and only a program can change them: Enable AutoConnect, which is on at first, and Freeform Smoothing, how much the Freeform tool smooths a stroke.</p>
+          <p>Two settings have no box on the page, and only a program can change them. Enable AutoConnect is on at first. Freeform Smoothing sets how much the Freeform tool smooths a stroke.</p>
         </section>
         <section id="ok">
           <h2>OK and Cancel</h2>

@@ -1,7 +1,24 @@
+//! The window commands of the view: zoom, pan, the page breaks, AutoConnect and the grid and ruler dialogs.
+
+use diacraft_engine::doc::WindowFlags;
+use diacraft_engine::{Result, shown};
+use serde_json::{Map, Value, json};
+
+use super::{bad, flag, number, text};
+use crate::app::DiacraftApp;
+
+impl DiacraftApp {
+    /// Whether the view command `id` can run now, and if not why; `None` for an id of another area.
+    pub(super) fn view_enabled(&self, id: &str) -> Option<std::result::Result<(), String>> {
+        Some(match id {
+            "view.zoomIn" | "view.zoomOut" | "view.zoom" | "view.fitPage" | "view.fitWidth" | "window.zoomDialog" | "view.pan" => {
+                self.drawing_verdict()
+            }
             // The dialog sends `snap.set`, which needs a document.
             "window.snapGlue" => self.command_enabled("snap.set"),
             // The Ruler & Grid dialog sends `page.ruler_grid`, which needs a document ("a drawing page is open").
             "window.rulerGrid" => self.command_enabled("page.ruler_grid"),
+            "view.pageBreaks" => self.command_enabled("page_breaks.set"),
             "view.autoConnect" => {
                 if !self.ui.enable_autoconnect {
                     Err("AutoConnect is turned off for the program (File, Options, Advanced, Enable AutoConnect)".to_owned())
@@ -9,6 +26,12 @@
                     self.command_enabled("autoconnect.set")
                 }
             }
+            _ => return None,
+        })
+    }
+
+    /// Runs the view command `id`; `None` for an id of another area.
+    pub(super) fn view_command(&mut self, id: &str, p: &Map<String, Value>) -> Result<Option<Value>> {
         match id {
             "view.zoomIn" => self.zoom_step(true),
             "view.zoomOut" => self.zoom_step(false),
@@ -31,6 +54,7 @@
                     self.open_zoom_dialog();
                 }
             }
+            "window.rulerGrid" => self.ruler_grid_command(id, p)?,
             "view.pan" => {
                 let (dx, dy) = (number(id, p, "dx")?.unwrap_or(0.0), number(id, p, "dy")?.unwrap_or(0.0));
                 self.with_view(|v, _| v.pan_by(egui::vec2(dx as f32, dy as f32)));
@@ -66,7 +90,14 @@
                     self.close_snap_dialog();
                 } else {
                     let name = text(id, p, "tab")?;
+                    let tab = crate::dialogs::snap::SnapTab::from_name(name)
                         .ok_or_else(|| bad(id, format!("no tab `{}`; the tabs are: General, Advanced", shown(name, 32))))?;
                     self.open_snap_dialog(tab)?;
                 }
             }
+            "view.pageBreaks" => self.window_page_breaks(flag(id, p, "on")?)?,
+            _ => return Ok(None),
+        }
+        Ok(Some(self.window_state()))
+    }
+}

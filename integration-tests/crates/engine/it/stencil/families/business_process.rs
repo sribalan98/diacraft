@@ -1,13 +1,13 @@
 //! The Business Process stencils (`/`) through real drops: a cause glued to the line it feeds follows that line; a house of
 //! quality grows and shrinks by whole cells, by a resize and by its menu; the drill-down stencil lists its node alone, its four other masters drop by id and the node
-//! drops as one empty node (as the owner's ruling of 2026-11-28 left it); linked, typed process shapes keep their kind, their glue and their data through a resize and the three
-//! formats. Each master's own M20 vectors are the engine's tests (`stencil/family_business_process/tests.rs`).
+//! drops as one empty node; linked, typed process shapes keep their kind, their glue and their data through a resize and the three
+//! formats. Each master's own M20 vectors are the engine's tests.
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::odg_build::Dir;
+use crate::support::odg_build::Dir;
 use crate::{run, snapshot};
 
 const MM: f64 = 25.4;
@@ -96,8 +96,8 @@ fn a_cause_glued_to_the_spine_follows_a_move_of_the_spine_and_stays_where_it_was
     assert!(near(end_of(&s, category, "End").0, glued.0), "undo carried the arrowhead back with the spine");
 }
 
-/// A line that takes no line glue of is not refused any more. An end let go on it is glued by point glue to a row added at the point of its path
-/// nearest the end, as an end let go on any connector is, and the line's `User.GlueToLine` stays as it was.
+/// A line that takes no line glue of takes point glue. An end let go on it is glued by point glue to a row added at the point of its path
+/// nearest the end, as an end let go on any connector is, and the line's `User.GlueToLine` stays unchanged.
 #[test]
 fn a_line_that_takes_no_line_glue_takes_a_point_glued_end_at_the_nearest_place_of_its_path() {
     let mut s = drawing(&["cause-effect", "tqm"]);
@@ -215,4 +215,34 @@ fn linked_typed_process_shapes_keep_their_kind_glue_and_size_through_a_resize_an
         run(&mut back, "shape.move", json!({"ids": [function], "dx": 0.5, "dy": 0.0}));
         assert!(near(end_of(&back, link, "End").0, before.0 + 0.5), "{ext}: the glue lives");
     }
+}
+
+/// `docs/commands/page.md`: a shape whose layers allow no glue is glued to by no new end; `connector.reconnect` refuses it for every other target. Catches the line glue of
+/// Which is asked first, gluing a cause's arrowhead to a spine whose only layer has its Glue box clear.
+#[test]
+fn a_cause_is_not_glued_to_a_spine_whose_layers_allow_no_glue() {
+    let mut s = drawing(&["cause-effect"]);
+    let spine = drop_at(&mut s, "cause-effect", "cause-effect.effect", 4.0, 4.0);
+    let category = drop_at(&mut s, "cause-effect", "cause-effect.category-1", 3.0, 4.6);
+    run(&mut s, "layer.add", json!({"name": "No glue", "glue": false}));
+    run(&mut s, "layer.assign", json!({"ids": [spine], "layers": ["No glue"]}));
+    let before = snapshot(&s);
+    let r = s.execute("connector.reconnect", &json!({"id": category, "end": "end", "target": {"id": spine}}));
+    assert!(r.is_err(), "the spine's layer allows no glue: {r:?}");
+    assert_eq!(snapshot(&s).document, before.document, "nothing changed");
+}
+
+/// Holds an end on a line by formulas over the line's ends. Catches a line glue that closes a loop (a primary cause's arrowhead on the category, then the category's arrowhead on
+/// that primary cause), after which each end's formula reads the other: the refusal of for a loop of connectors (a shape that hangs on the connector) is not asked.
+#[test]
+fn a_line_glue_that_would_make_two_lines_hold_each_other_is_refused() {
+    let mut s = drawing(&["cause-effect"]);
+    let category = drop_at(&mut s, "cause-effect", "cause-effect.category-1", 3.0, 4.6);
+    let primary = drop_at(&mut s, "cause-effect", "cause-effect.primary-cause-1", 3.0, 5.0);
+    run(&mut s, "connector.reconnect", json!({"id": primary, "end": "end", "target": {"id": category}}));
+    assert!(on_line(&s, category, end_of(&s, primary, "End")), "the primary cause's arrowhead is on the category");
+    let before = snapshot(&s);
+    let r = s.execute("connector.reconnect", &json!({"id": category, "end": "end", "target": {"id": primary}}));
+    assert!(r.is_err(), "the category's arrowhead on the primary cause that is held on the category: {r:?}");
+    assert_eq!(snapshot(&s).document, before.document, "nothing changed");
 }

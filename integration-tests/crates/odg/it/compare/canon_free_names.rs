@@ -1,4 +1,4 @@
-//! In the `.odg` content check: **the manifest's row order and its rows for entries the writer wrote; `meta.xml`'s field order and
+//! The `.odg` content check: **the manifest's row order and its rows for entries the writer wrote; `meta.xml`'s field order and
 //! generator; the names of automatic styles (a common style's name is kept); `manifest:version` with `office:version`; and an empty `office:settings` under a flat root.** Every
 //! equivalence has a vector that passes and the planted differences it must not hide: a layer set added where the source had none, `meta:user-defined` fields added, `meta:creator` removed,
 //! `meta:creation-date` added and `meta:print-date` removed are real differences, and so is everything that is not named. Every package is written here by hand from the ODF standard
@@ -6,10 +6,10 @@
 
 use diacraft_container::canon::Found;
 
-use crate::build::{DRAWING, manifest, write};
-use crate::canon::{at, diff, differs, graphic, only, paragraph, same, shape_with};
-use crate::drawing::{Drawing, NS};
-use crate::flat::Flat;
+use crate::compare::canon::{at, diff, differs, graphic, only, paragraph, same, shape_with};
+use crate::package::flat::Flat;
+use crate::support::build::{DRAWING, manifest, write};
+use crate::support::drawing::{Drawing, NS};
 
 pub const PNG: [u8; 12] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4];
 
@@ -221,7 +221,7 @@ fn the_generator_counts_as_nothing() {
     same(&with_meta(&format!("{}{TITLE}", generator("LibreOffice/7.3"))), &with_meta(&format!("{TITLE}{}", generator("DiaCraft/0.2"))));
     same(&with_meta(&format!("{}{TITLE}", generator("LibreOffice/7.3"))), &with_meta(TITLE));
     same(&with_meta(&format!("{TITLE}{}{INITIAL}", generator("x"))), &with_meta(&format!("{INITIAL}{TITLE}")));
-    // A `meta.xml` that holds only a generator holds nothing: the same as no `meta.xml` (the empty part, with the generator counting as nothing).
+    // A `meta.xml` that holds only a generator holds nothing: the same as no `meta.xml` (the empty-part rule, with the generator counting as nothing).
     same(&with_meta(&generator("DiaCraft/0.2")), &without_meta());
     same(&without_meta(), &with_meta(&generator("LibreOffice/7.3")));
     // The control: a title beside the generator is content, and so is any other field.

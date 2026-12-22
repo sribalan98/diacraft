@@ -1,4 +1,4 @@
-//! In the window: the control handles of the shape selected, hovered, taken hold of, dragged, let go and dropped with Escape, on the real window with
+//! Control handles in the window: the control handles of the shape selected, hovered, taken hold of, dragged, let go and dropped with Escape, on the real window with
 //! the pointer given to egui as a person's would be. The fixtures
 //! are the Embellishments rows: Silt Chain's Length (observed), Pebble Sill's Depth (observed), Drift Knot's hidden Corner and the four frames' Thickness.
 //! What is checked is what the window offers and the drawing the one command changed.
@@ -10,7 +10,7 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Key, Modifiers, Pos2};
 use serde_json::{Value, json};
 
-use crate::editing::{at, edit_window, key};
+use crate::edit::text::editing::{at, edit_window, key};
 use crate::support::{Rest, Window, button, click, move_to, run_command};
 
 const MM: f64 = 1.0 / 25.4;
@@ -306,7 +306,7 @@ fn the_rotation_handle_keeps_its_press_from_a_control_handle_over_it() {
 #[test]
 #[ignore = "writes pictures of the control handles to CONTROL_HANDLE_DUMP, for a person to look at"]
 fn a_look_at_the_handles() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("CONTROL_HANDLE_DUMP").expect("CONTROL_HANDLE_DUMP names the folder to write to"));
     for theme in ["light", "dark"] {
         for (master, x, y, percent) in [("embellishments.silt-chain", 4.0, 5.0, 150.0), ("embellishments.ink-comb", 4.25, 5.5, 50.0)] {

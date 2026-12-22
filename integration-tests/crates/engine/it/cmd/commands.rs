@@ -3,7 +3,7 @@
 use diacraft_engine::{CommandInfo, EngineError, Session, command_specs, find_command, param_keys};
 use serde_json::{Value, json};
 
-use crate::stencil_open::refusal;
+use crate::stencil::store::stencil_open::refusal;
 use crate::{bad_params_msg, blank_session, page_names, run, session_with_history, snapshot};
 
 #[test]
@@ -61,6 +61,19 @@ fn file_new_replaces_the_document_and_starts_a_fresh_history() {
         assert!(matches!(s.execute(id, &json!({})), Err(EngineError::Disabled { .. })), "{id}");
     }
     assert_eq!(s.journal().last().map(|e| e.0.as_str()), Some("file.new"));
+}
+
+/// A wizard given as `null` is left out, for a built-in template without a startup wizard and one with it: the drawing is the one made without the key.
+#[test]
+fn a_wizard_given_as_null_is_left_out_for_templates_with_and_without_a_wizard() {
+    for id in ["basic_flowchart", "organization_chart_wizard"] {
+        let mut plain = Session::isolated();
+        let expected = run(&mut plain, "file.new", json!({"template": id}));
+        let mut nulled = Session::isolated();
+        let made = run(&mut nulled, "file.new", json!({"template": id, "wizard": null}));
+        assert_eq!(made, expected, "{id}: answer");
+        assert_eq!(nulled.document(), plain.document(), "{id}: drawing");
+    }
 }
 
 #[test]
@@ -232,7 +245,7 @@ fn param_keys_reads_a_params_doc() {
     }
 }
 
-/// Then the params doc of `file.new` sends a program to `template.list` (and names the `units:` choice), which lists every template there is, so a
+/// The params doc of `file.new` sends a program to `template.list` (and names the `units:` choice), which lists every template there is, so a
 /// program that reads the registry learns of all of them.
 #[test]
 fn the_params_of_file_new_send_a_program_to_template_list_which_lists_every_template() {

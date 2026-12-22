@@ -12,6 +12,8 @@ const fn s(a: f64, b: f64) -> Span {
 }
 
 /// Draws the media master of `wf`.
+#[expect(clippy::cast_precision_loss, reason = "the carousel has five dots and the call bar three controls, exact in f64")]
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(in crate::stencil) fn draw(wf: &Wf, k: &mut Kit) {
     match wf.kind() {
         "audio-player" => player_bar(k, WHOLE, true),

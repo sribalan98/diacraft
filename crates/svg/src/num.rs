@@ -75,26 +75,6 @@ pub(crate) fn escape(text: &str) -> String {
     out
 }
 
-/// Standard base64 with padding.
-pub(crate) fn base64(bytes: &[u8]) -> String {
-    for chunk in bytes.chunks(3) {
-        let b = [chunk.first().copied().unwrap_or(0), chunk.get(1).copied().unwrap_or(0), chunk.get(2).copied().unwrap_or(0)];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        let at = |shift: u32| char::from(ALPHABET.get(((n >> shift) & 63) as usize).copied().unwrap_or(b'A'));
-        out.push(at(18));
-        out.push(at(12));
-        out.push(if chunk.len() > 1 { at(6) } else { '=' });
-        out.push(if chunk.len() > 2 { at(0) } else { '=' });
-    }
-    out
-}
-
 #[cfg(test)]
-mod tests {
-        // RFC 4648 section 10.
-        for (plain, coded) in
-            [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")]
-        {
-            assert_eq!(base64(plain.as_bytes()), coded);
-        }
-}
+#[path = "../../../unit-tests/crates/svg/src/num/tests.rs"]
+mod tests;

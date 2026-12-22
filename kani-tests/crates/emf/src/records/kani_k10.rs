@@ -1,15 +1,15 @@
-//! Kani proofs of group K10 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
-//!
-//! **The writer's budget** (and the second count of an EMF+ Dual file): the five charges of [`Out`] (`charge_points`,
+//! Kani proofs of the writer's budget (and the second count of an EMF+ Dual file): the five charges of [`Out`] (`charge_points`,
 //! `charge_plus_points`, `charge_plus_reader`, `charge_plus_record` and `charge_reader`). Copy, export and save make an `Out` for every EMF
 //! they write. Each harness takes an `Out` of a small byte cap whose counts, Dual flag, open section and refusal are any values, and one charge
 //! of any size picked from the five ([`any_charge`]): one symbolic step from any state, so the laws hold for every sequence of charges.
 
 use super::*;
+use crate::Refusal;
+use crate::limits::{MAX_POINTS, READER_POINTS, READER_RECORDS, READER_WORK};
 
 /// One charge of the budget, with its sizes.
 #[derive(Clone, Copy)]
-enum Charge {
+pub(super) enum Charge {
     Points(u64),
     PlusPoints(u64),
     PlusReader(u64, u64),
@@ -19,25 +19,24 @@ enum Charge {
 
 /// Everything a charge may change, and what it must leave alone, read from an `Out`.
 #[derive(Clone, PartialEq)]
-struct Counts {
-    len: usize,
-    cap: usize,
-    records: u32,
-    points: u64,
-    reader_points: u64,
-    reader_work: u64,
-    dual: bool,
-    section: bool,
-    plus_points: u64,
-    plus_reader_points: u64,
-    plus_reader_work: u64,
-    reader_records: u64,
-    refused: Option<Refusal>,
+pub(super) struct Counts {
+    pub(super) len: usize,
+    pub(super) cap: usize,
+    pub(super) records: u32,
+    pub(super) points: u64,
+    pub(super) reader_points: u64,
+    pub(super) reader_work: u64,
+    pub(super) dual: bool,
+    pub(super) section: bool,
+    pub(super) plus_points: u64,
+    pub(super) plus_reader_points: u64,
+    pub(super) plus_reader_work: u64,
+    pub(super) reader_records: u64,
+    pub(super) refused: Option<Refusal>,
 }
 
-fn counts(out: &Out) -> Counts {
 /// Any of the five charges, of any size.
-fn any_charge() -> Charge {
+pub(super) fn any_charge() -> Charge {
     match kani::any::<u8>() {
         0 => Charge::Points(kani::any()),
         1 => Charge::PlusPoints(kani::any()),
@@ -48,7 +47,7 @@ fn any_charge() -> Charge {
 }
 
 /// Makes the charge, as the writer does.
-fn charge(out: &mut Out, c: Charge) -> bool {
+pub(super) fn charge(out: &mut Out, c: Charge) -> bool {
     match c {
         Charge::Points(n) => out.charge_points(n),
         Charge::PlusPoints(n) => out.charge_plus_points(n),
@@ -70,6 +69,7 @@ fn any_refusal() -> Option<Refusal> {
     }
 }
 
+pub(super) fn counts(out: &Out) -> Counts {
     Counts {
         len: out.bytes.len(),
         cap: out.cap,
@@ -88,7 +88,7 @@ fn any_refusal() -> Option<Refusal> {
 }
 
 /// An `Out` of a 64-byte cap, plain or Dual, its section open or not, its counts and its refusal any values.
-fn any_out() -> Out {
+pub(super) fn any_out() -> Out {
     let mut out = Out::new(64);
     out.dual = kani::any();
     out.section = kani::any();
@@ -173,8 +173,6 @@ fn words(c: Charge) -> Refusal {
         Charge::Points(_) | Charge::PlusPoints(_) => Refusal::Points,
         Charge::PlusReader(..) | Charge::PlusRecord(_) | Charge::Reader(..) => Refusal::Reader,
     }
-}
-
 }
 
 /// A charge answers `true` exactly when the file is not refused after it: a refused charge refuses the file, and a file refused before

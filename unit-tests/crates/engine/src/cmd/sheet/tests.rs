@@ -1,3 +1,6 @@
+use super::*;
+
+/// Every key of a command's params doc is its own entry, and the sheet's five are on each.
 #[test]
 fn the_params_docs_list_the_five_sheet_keys_and_each_command_its_own() {
     for spec in specs() {

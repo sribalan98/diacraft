@@ -1,13 +1,15 @@
 //! A small deterministic random stream (SplitMix64): the same seed gives the same cases on every run, on every machine.
 
+use diacraft_testkit_base::rng::SplitMix;
+
 /// SplitMix64: a 64-bit state, and a mixed 64-bit word out for each step. Not for anything but making test cases.
 #[derive(Clone, Debug)]
-pub struct Rng(u64, bool);
+pub struct Rng(SplitMix, bool);
 
 impl Rng {
     /// A stream from `seed`.
     pub fn new(seed: u64) -> Rng {
-        Rng(seed, false)
+        Rng(SplitMix(seed), false)
     }
 
     /// The stream, asked for the heavy sizes as well (`DIACRAFT_DOOR_BIG`): [`Rng::size`] then picks among them too.
@@ -23,7 +25,7 @@ impl Rng {
         for b in what.bytes() {
             h = (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01B3);
         }
-        let mut rng = Rng(h ^ (case as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15), false);
+        let mut rng = Rng(SplitMix(h ^ (case as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)), false);
         // Two steps to spread a small case number through the state.
         rng.word();
         rng.word();
@@ -32,11 +34,7 @@ impl Rng {
 
     /// The next 64 bits.
     pub fn word(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
+        self.0.next()
     }
 
     /// A number below `n` (0 when `n` is 0).
@@ -72,5 +70,5 @@ impl Rng {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/testkit/src/door/rng/tests.rs"]
+mod tests;

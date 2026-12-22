@@ -382,7 +382,7 @@ fn the_label_is_never_mirrored_whatever_the_flips_of_the_shape() {
     }
 }
 
-// ----: the labels have a budget of their own, and a placeholder outside the view costs nothing (M20) -----------------------
+// ---- the labels have a budget of their own, and a placeholder outside the view costs nothing (M20) -----------------------
 
 /// A text box of the file's own, below the placeholders of these tests: black text of 22 characters on a frame that nothing else covers.
 fn file_text() -> ShapeBuilder {
@@ -430,7 +430,7 @@ fn the_labels_of_placeholders_do_not_spend_the_time_the_files_text_has() {
     assert!(file_text_is_drawn(&pic), "the file's text is the first block of the file's time: {:?}", pic.r.skipped);
 }
 
-/// **The review's input**: 27,000 placeholders of widths no two share, then one text box of 22 characters, drawn with no time limit (so that the frame's time
+/// **The input**: 27,000 placeholders of widths no two share, then one text box of 22 characters, drawn with no time limit (so that the frame's time
 /// is not what ends it). At fifteen characters a label, 27,000 are 405,000: over the 400,000 characters a frame lays out, which is what took the file's text.
 /// The file's text is drawn, every box is there, and the labels stop at their own budget and not at the file's.
 #[test]

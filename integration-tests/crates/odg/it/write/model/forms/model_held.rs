@@ -1,13 +1,13 @@
 //! The held graphic values of a shape (a hatch, a dash, a foreign line end, a shadow) are written into its automatic style while their stamps match the cells, and are
-//! not written once the cells changed (the native-format design's §3.3). Every read-back goes through the real reader.
+//! not written once the cells changed. Every read-back goes through the real reader.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Document, Value};
 use diacraft_odg::{Limits, WriteOptions, compare_content, read, write_with};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::Drawing;
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::Drawing;
 
 const RECT: &str = r#"<draw:rect draw:style-name="gr1" svg:x="2cm" svg:y="3cm" svg:width="4cm" svg:height="2cm"/>"#;
 const LINE: &str = r#"<draw:line draw:style-name="gr1" svg:x1="1cm" svg:y1="1cm" svg:x2="5cm" svg:y2="3cm"/>"#;
@@ -166,7 +166,7 @@ fn odf_of(doc: &Document) -> diacraft_doc::OdfDoc {
     doc.ext.get().map(|d| d.odf.clone()).unwrap_or_default()
 }
 
-/// **An `.odg` visit through DiaCraft has the same content** for the rows of the design's section 3.4 that this task writes: a drawing read, written from the model alone and read
+/// **An `.odg` visit through DiaCraft has the same content** for the rows covered here: a drawing read, written from the model alone and read
 /// again holds the same definitions, layer set, other style families, font faces and master pages, the same held graphic values with the same stamps, and `styles.xml` has the same content
 /// as the file's (`compare_content`).
 #[test]

@@ -9,8 +9,8 @@ mod rotated_ink;
 use egui::{Key, Modifiers, vec2};
 use serde_json::{Value, json};
 
-use crate::editing::{at, click_at, edit_window, frame_of, key, shape_ids, three_shapes, type_text};
-use crate::saving::{ctrl, ctrl_shift};
+use crate::edit::text::editing::{at, click_at, edit_window, frame_of, key, shape_ids, three_shapes, type_text};
+use crate::files::saving::{ctrl, ctrl_shift};
 use crate::support::{Rest, Window, click, drag, press, run_command};
 
 fn near(a: f64, b: f64) -> bool {
@@ -111,7 +111,7 @@ fn a_box_left_empty_leaves_nothing_on_the_page() {
 fn a_drag_with_the_text_tool_makes_a_box_of_the_size_dragged() {
     let mut w = edit_window([1280.0, 900.0]);
     select_tool(&mut w, "tool.text");
-    crate::editing::drag_with(&mut w, (2.0, 2.0), (5.0, 3.0), Modifiers::NONE);
+    crate::edit::text::editing::drag_with(&mut w, (2.0, 2.0), (5.0, 3.0), Modifiers::NONE);
     assert!(w.state().window_state()["editingText"].as_bool().unwrap(), "the box is open");
     type_text(&mut w, "A wide note");
     key(&mut w, Key::Enter, ctrl());
@@ -207,7 +207,7 @@ fn the_offset_of_a_vertical_box_is_from_the_place_the_click_lands() {
     assert!(exact(pin_x, 3.8667) && exact(pin_y, 6.1333), "snapped to (4, 6), then offset: {pin_x} {pin_y}");
 
     select_tool(&mut w, "tool.vertical_text");
-    crate::editing::click_with(&mut w, (6.04, 3.04), Modifiers::ALT);
+    crate::edit::text::editing::click_with(&mut w, (6.04, 3.04), Modifiers::ALT);
     type_text(&mut w, "Free");
     key(&mut w, Key::Escape, Modifiers::NONE);
     let ids = shape_ids(&w);
@@ -239,7 +239,7 @@ fn a_drag_with_the_vertical_text_tool_makes_a_vertical_box_of_the_size_dragged()
     key(&mut w, Key::Escape, Modifiers::NONE);
     assert_eq!(w.state().tool().name(), "pointer", "Escape leaves the tool");
     select_tool(&mut w, "tool.vertical_text");
-    crate::editing::drag_with(&mut w, (2.0, 2.0), (3.0, 5.0), Modifiers::NONE);
+    crate::edit::text::editing::drag_with(&mut w, (2.0, 2.0), (3.0, 5.0), Modifiers::NONE);
     assert!(w.state().window_state()["editingText"].as_bool().unwrap(), "the box is open");
     type_text(&mut w, "Down");
     key(&mut w, Key::Enter, ctrl());
@@ -256,7 +256,7 @@ fn a_drag_down_and_right_with_the_vertical_text_tool_keeps_the_size_dragged() {
     // A tall window, so that the top of the drag is in the drawing area.
     let mut w = edit_window([1280.0, 1200.0]);
     select_tool(&mut w, "tool.vertical_text");
-    crate::editing::drag_with(&mut w, (2.0, 8.0), (3.0, 5.0), Modifiers::NONE);
+    crate::edit::text::editing::drag_with(&mut w, (2.0, 8.0), (3.0, 5.0), Modifiers::NONE);
     type_text(&mut w, "Down");
     key(&mut w, Key::Escape, Modifiers::NONE);
     let ids = shape_ids(&w);
@@ -332,14 +332,14 @@ fn the_text_block_tool_shows_the_block_of_the_shape_clicked() {
 fn dragging_the_body_of_the_block_moves_the_text_and_not_the_shape() {
     let mut w = edit_window([1280.0, 900.0]);
     // The grid of a quarter inch at every zoom, whose lines these numbers are on (the measured grid's own pitches are `grid_look.rs`'s).
-    crate::grid_look::quarter_inch_grid(&mut w);
+    crate::canvas::grid_look::quarter_inch_grid(&mut w);
     let ids = three_shapes(&mut w);
     select_tool(&mut w, "tool.text_block");
     click_at(&mut w, 3.0, 6.0);
     let frame = frame_of(&w, ids[0]);
     let before = block_of(&mut w, ids[0]);
     let revision = w.state().session().revision();
-    crate::editing::drag_with(&mut w, (3.0, 6.0), (3.5, 6.25), Modifiers::NONE);
+    crate::edit::text::editing::drag_with(&mut w, (3.0, 6.0), (3.5, 6.25), Modifiers::NONE);
     assert_eq!(w.state().session().revision(), revision + 1, "one command");
     let after = block_of(&mut w, ids[0]);
     let (a, b) = (corner(&before, 0), corner(&after, 0));
@@ -357,14 +357,14 @@ fn dragging_the_body_of_the_block_moves_the_text_and_not_the_shape() {
 fn dragging_a_handle_of_the_block_sizes_it() {
     let mut w = edit_window([1280.0, 900.0]);
     // The grid of a quarter inch at every zoom, whose lines these numbers are on (the measured grid's own pitches are `grid_look.rs`'s).
-    crate::grid_look::quarter_inch_grid(&mut w);
+    crate::canvas::grid_look::quarter_inch_grid(&mut w);
     let ids = three_shapes(&mut w);
     select_tool(&mut w, "tool.text_block");
     click_at(&mut w, 3.0, 6.0);
     let before = block_of(&mut w, ids[0]);
     // The rectangle is 1.5 x 1 centred at (3, 6): its east handle is at (3.75, 6).
     let revision = w.state().session().revision();
-    crate::editing::drag_with(&mut w, (3.75, 6.0), (4.75, 6.0), Modifiers::NONE);
+    crate::edit::text::editing::drag_with(&mut w, (3.75, 6.0), (4.75, 6.0), Modifiers::NONE);
     assert_eq!(w.state().session().revision(), revision + 1, "one command");
     let after = block_of(&mut w, ids[0]);
     assert!(near(number(&after["width"]), number(&before["width"]) + 1.0), "wider by the drag: {} then {}", before["width"], after["width"]);
@@ -442,7 +442,7 @@ fn a_moved_and_turned_block_is_saved_and_reopened() {
     let ids = three_shapes(&mut w);
     select_tool(&mut w, "tool.text_block");
     click_at(&mut w, 3.0, 6.0);
-    crate::editing::drag_with(&mut w, (3.0, 6.0), (3.5, 6.25), Modifiers::NONE);
+    crate::edit::text::editing::drag_with(&mut w, (3.0, 6.0), (3.5, 6.25), Modifiers::NONE);
     w.state_mut().execute("text.block_rotate", &json!({"id": ids[0], "by": 90})).unwrap();
     let want = block_of(&mut w, ids[0]);
     w.state_mut().execute("file.save_as", &json!({"path": path.to_str().unwrap()})).unwrap();

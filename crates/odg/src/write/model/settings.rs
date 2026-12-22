@@ -1,5 +1,5 @@
-//! `settings.xml` written from the model (the design's §3.4 row for it): **the tree the model holds, whole** (`OdfDoc::settings`, as the file had it), or, for a model that holds none, the
-//! default part of [`crate::base`]. A tree larger than the reader reads as fields (a small part) is refused in words: it would read back as a package entry of bytes and not as it is
+//! `settings.xml` written from the model: **the tree the model holds, whole** (`OdfDoc::settings`, as the file had it), or, for a model that holds none, the
+//! default part of [`crate::package::base`]. A tree larger than the reader reads as fields (a small part) is refused in words: it would read back as a package entry of bytes and not as it is
 //! written, and the model that holds one holds it as bytes already ([`diacraft_doc::Part`]).
 //!
 //! DiaCraft's own items of the settings (the drawing scale, snap and grid) have no item of their own here: the scale of a page is carried by the document file with the page's cells, as the
@@ -8,11 +8,11 @@
 use diacraft_doc::Document;
 
 use super::{WORDS_NAMES, WORDS_SMALL_PART, bounded_element, ensure_declarations, set_version};
-use crate::base::VERSION;
 use crate::limits::Limits;
+use crate::package::base::VERSION;
 use crate::write::{WriteError, WriteWork};
 
-const OFFICE_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
+use crate::ns::OFFICE as OFFICE_URI;
 
 /// The name of the part.
 pub(crate) const PART: &str = "settings.xml";

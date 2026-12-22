@@ -8,10 +8,10 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use diacraft_doc::{Document, ShapeDataSet, ShapeRef};
 
-use super::super::Problem;
-use super::super::shapedata::{Field, FieldSpec, MAX_FIELDS, apply_at, read_at};
 use super::rows::{Given, Held, Places, name_new, places};
 use super::{Known, MAX_NOTES, ROWS_ROW, deleted_fields, given_by, has_value, kept, on_shape, spec_of, value_of, write_marker, write_user};
+use crate::draw::Problem;
+use crate::draw::shapedata::{Field, FieldSpec, MAX_FIELDS, apply_at, read_at};
 
 /// What a change did to the fields of a set.
 struct Change {
@@ -92,7 +92,9 @@ fn specs_for(
     let mut specs: Vec<FieldSpec> = current.iter().map(kept).collect();
     let at: HashMap<&str, usize> = current.iter().enumerate().map(|(n, f)| (f.row.as_str(), n)).collect();
     // A field the shape has already, of the row name and the label a gained field has, is written over as Apply writes it.
-    for (row, n) in &added.over {
+    let mut over: Vec<(&String, &usize)> = added.over.iter().collect();
+    over.sort_unstable_by_key(|(row, _)| at.get(row.as_str()).copied().unwrap_or(usize::MAX));
+    for (row, n) in over {
         if let (Some(place), Some(given)) = (at.get(row.as_str()), change.gained.get(*n))
             && let (Some(slot), Some(field)) = (specs.get_mut(*place), current.get(*place))
         {
@@ -157,3 +159,7 @@ fn bring(doc: &mut Document, shape: &ShapeRef, set: &str, change: &Change, known
     }
     write_marker(doc, shape, &marker, known)
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/data/shapedata_sets/reach/tests.rs"]
+mod tests;

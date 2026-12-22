@@ -1,17 +1,12 @@
-//! The door sweeps of the OpenDocument reader, packaged (`.odg`) and flat (`.fodg`): deterministic hostile files in every `cargo test` run, each on a thread of its own
-//! with a wall-clock budget.
-//!
-//! The packaged seeds are two drawings written by hand from the standard (a plain page; two pages with groups, a frame, an ellipse, a line and a connector glued to shapes, under styles
-//! that name their parents) and one the engine writes from a VSDX drawing (with DiaCraft's own data in it). The flat seeds are the two by hand as one XML document. Every class of
-//! the testkit's catalogue is applied (for a flat file, those that need no package): see `vsdx`'s `door.rs` for the list and for what a mutant that the reader lets in goes through.
-//! Loops of styles (`style:parent-style-name`), of shapes a connector is glued to (`draw:start-shape`) and of master pages, a chain of glued connectors, and groups nested
-//! thousands deep are among the XML mutations.
-//!
-//! Before the engine meets a mutant, the reader reads it on its own and its own meters are held (`held_to_its_counts`): the container's counts are linear in the file (a scan for the end
-//! record of at most 65,536 places, no more rows than the file has room for, no more bytes of names than the file holds), and a read that is let in has stayed within the items and
-//! the bytes of text it is given.
-//!
-//! `DIACRAFT_DOOR_CASES=5000` looks further; `DIACRAFT_DOOR_CASE=17 DIACRAFT_DOOR_DUMP=1` replays one case and keeps its file. `docs/development.md`, "Hostile-file sweeps".
+//! The door sweeps of the OpenDocument reader, packaged (`.odg`) and flat (`.fodg`): deterministic hostile files in every `cargo test` run, each on a
+//! thread of its own with a wall-clock budget. The packaged seeds are two drawings written by hand from the standard (a plain page; two pages with
+//! groups, a frame, an ellipse, a line and a connector glued to shapes, under styles that name their parents) and one the engine writes from a VSDX
+//! drawing (with DiaCraft's own data in it); the flat seeds are the two by hand as one XML document. Every class of the testkit's catalogue is
+//! applied (for a flat file, those that need no package; `vsdx`'s `door.rs` has the list and what a mutant the reader lets in goes through), with
+//! loops of styles (`style:parent-style-name`), of shapes a connector is glued to (`draw:start-shape`) and of master pages, a chain of glued
+//! connectors, and groups nested thousands deep among the XML mutations. Before the engine meets a mutant, the reader reads it on its own and its
+//! meters are held ([`held_to_its_counts`]). `DIACRAFT_DOOR_CASES=5000` looks further; `DIACRAFT_DOOR_CASE=17 DIACRAFT_DOOR_DUMP=1` replays one case
+//! and keeps its file (`docs/testing.md`, "Hostile-file sweeps").
 
 use std::sync::Arc;
 
@@ -78,6 +73,8 @@ const FLAT_PARTS: usize = 4;
 const SVG: &str = "urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0";
 
 /// The reader's own counts of a read of `bytes`: the package's are linear in the file whether the read ended or was refused, and a drawing that was let in stayed within its limits.
+/// The container's counts are linear in the file (a scan for the end record of at most 65,536 places, no more rows than the file has room for, no
+/// more bytes of names than the file holds), and a read that is let in has stayed within the items and the bytes of text it is given.
 fn held_to_its_counts(bytes: &[u8]) {
     let limits = Limits::default();
     let (result, report) = read_partial(bytes, &limits);
@@ -155,11 +152,11 @@ fn a_drawing_whose_svg_prefix_names_another_namespace_is_saved_after_a_move_as_a
     assert!(!matches!(outcome, Outcome::Failed(_)), "packaged: {outcome:?}");
 }
 
-/// **A finding of the sweeps, fixed.** A line (`draw:line`) whose `svg:y2` is `infcm`, `NaNcm`, `1e999cm` or even `1e308cm` opens (none of them is a length: the
-/// reader read the end as absent and **held its text**), and then `file.save_as` an `.odg` was refused in words: "the file just made does not read back, so it was not kept: the reader
-/// does not read what the save wrote as y2". The same of `svg:x1`, `svg:y1` and `svg:x2`; an ellipse with `svg:width="infcm"` is saved. Found by case 161 of the flat sweep at the stream
-/// the sweep has by default (`not numbers`). No file was lost (the engine's check refuses its own output, and `file.save` of the flat file still worked), but a drawing the reader let in
-/// could not be saved as an `.odg`. The reader no longer holds a frame attribute it does not read, and says it read it as absent (`read_unread_frames.rs` has the vectors of the model).
+/// A line (`draw:line`) whose `svg:y2` is `infcm`, `NaNcm`, `1e999cm` or even `1e308cm` opens (none of them is a length: the reader reads the end as
+/// absent) and **is saved as an `.odg`**. Were the reader to hold the text of the attribute, `file.save_as` would be refused in words: "the file just
+/// made does not read back, so it was not kept: the reader does not read what the save wrote as y2". The same of `svg:x1`, `svg:y1` and `svg:x2`; an
+/// ellipse with `svg:width="infcm"` is saved. (Case 161 of the flat sweep at the stream the sweep has by default, `not numbers`.) The reader holds no
+/// frame attribute it does not read, and says it read it as absent (`read_unread_frames.rs` has the vectors of the model).
 #[test]
 fn a_line_with_a_coordinate_that_is_no_number_is_refused_at_the_open_or_saved_as_an_odg() {
     let seed = String::from_utf8(seeds::fodg().remove(1).bytes).unwrap();

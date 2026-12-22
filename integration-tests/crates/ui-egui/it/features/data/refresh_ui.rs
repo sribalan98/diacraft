@@ -3,6 +3,8 @@
 //! The pointer is given to egui as a person's would be, and what is checked is the document the commands changed and what the window drew. The files are real ones in a scratch folder.
 //! All values are invented.
 
+mod change_source;
+
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -14,12 +16,10 @@ use diacraft_ui_egui::{DiacraftApp, Element};
 use egui::Modifiers;
 use serde_json::{Value, json};
 
-use crate::editing::{hold, shape_ids, type_text};
-use crate::file_host::{Memory, Page};
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{hold, shape_ids, type_text};
+use crate::host::file_host::{Memory, Page};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, TempDir, Window, click, fast_window, fast_window_with, run_command};
-
-mod change_source;
 
 const SIZE: [f32; 2] = [1280.0, 900.0];
 
@@ -370,8 +370,30 @@ fn two_data_sets_of_one_file_ask_once() {
     assert!(sets["sets"].as_array().unwrap().iter().all(|s| s["trusted"] == json!(true)));
 }
 
+/// The yes is the session's, whatever drawing the window has: after another drawing is opened, and the first one again, the file is read with no question.
+#[test]
+fn a_yes_holds_in_the_drawings_the_window_opens_next() {
+    let mut c = untrusted_costs();
+    c.refresh_all();
+    click_on(&mut c.w, "refresh_trust.read");
+    let first = c.dir.file("drawing.diacraft");
+    let other = c.dir.file("other.diacraft");
     let mut s = Session::new();
     s.execute("file.new", &json!({})).unwrap();
+    s.execute("file.save_as", &json!({"path": other.to_str().unwrap()})).unwrap();
+    c.cmd("file.save", json!({}));
+    for drawing in [other, first] {
+        let ctx = c.w.ctx.clone();
+        c.w.state_mut().open_path(&ctx, drawing);
+        c.w.rest();
+    }
+    c.file(CHANGED);
+    let answer = c.refresh_all();
+    assert_eq!(answer.get("asked"), None, "{answer}");
+    assert_eq!(answer["results"][0]["status"], json!("completed"), "{answer}");
+    assert!(refresh(&c.w)["asking"].is_null());
+}
+
 // ------------------------------------------------------------------------------------------------: a key column that is gone
 
 #[test]
@@ -843,8 +865,9 @@ fn picture(w: &mut Window, textures: &Textures, frames: &std::path::Path, name: 
 
 /// Writes pictures of the boxes, the cards and the pane into the folder `REFRESH_UI_FRAMES` names, for a person to look at. Nothing is asserted on them.
 #[test]
+#[ignore = "writes pictures of the refresh boxes, cards and pane to REFRESH_UI_FRAMES, for a person to look at"]
 fn pictures_of_the_boxes() {
-    let Some(frames) = std::env::var_os("REFRESH_UI_FRAMES").map(std::path::PathBuf::from) else { return };
+    let frames = std::env::var_os("REFRESH_UI_FRAMES").map(std::path::PathBuf::from).expect("REFRESH_UI_FRAMES names the folder to write to");
     for (size, tag) in [([1280.0, 900.0], "wide"), ([800.0, 560.0], "narrow")] {
         let textures = Textures::default();
         let dir = TempDir::new("refresh-ui-pictures");

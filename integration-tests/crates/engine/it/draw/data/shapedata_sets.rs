@@ -8,10 +8,10 @@ use diacraft_doc::{CellAddr, CellEdit, Owner, RowKey, SectionKey, SetField, Shap
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::edit::doc;
-use crate::hyperlinks::edit_shape;
-use crate::protect::lock;
-use crate::shapedata::{cell, define, fields, refused, set, shape, value_of};
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::data::shapedata::{cell, define, fields, refused, set, shape, value_of};
+use crate::draw::protect::protect::lock;
+use crate::draw::shapes::edit::doc;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The first words of what a protected shape makes delete and apply say: one message for both.
@@ -350,7 +350,7 @@ fn a_shape_of_a_file_that_records_no_rows_keeps_following_its_set() {
     let b = shape(&mut s);
     asset_and_room(&mut s);
     let in_the_file: &[(&str, &[(&str, &str)])] = &[("Row_1", &[("Label", "Owner name"), ("Value", "Ann")])];
-    crate::shapedata::with_rows(&mut s, b, in_the_file);
+    crate::draw::data::shapedata::with_rows(&mut s, b, in_the_file);
     edit_shape(&mut s, b, |shape| {
         let section = Arc::make_mut(&mut shape.sheet).section_mut(&SectionKey::new("User", None)).unwrap();
         let mut row = diacraft_doc::Row { name: Some(Arc::from("CPMSetList")), ..diacraft_doc::Row::default() };
@@ -524,7 +524,7 @@ fn a_value_the_sets_field_does_not_take_is_left_out_and_said() {
 }
 
 /// Delete with a shape the set was applied to protected (`LockCustProp` 1): set `Asset` made from A and applied to B and C, C locked. The whole delete is refused in words, nothing changes and no undo
-/// step is made (census part 34 read this for Delete; the window shows a message with only OK, and no Yes/No question).
+/// step is made (the window shows a message with only OK, and no Yes/No question).
 #[test]
 fn delete_is_refused_whole_when_a_shape_the_set_was_applied_to_is_protected() {
     let (mut s, a, b) = two_shapes();
@@ -567,7 +567,7 @@ fn a_protected_shape_the_set_was_not_applied_to_does_not_stop_the_delete() {
     assert!(refused(&mut s, "shapedata.set_delete", json!({"name": "Other"})).contains(PROTECTED), "the set C holds is refused");
 }
 
-/// Apply to one protected shape with no Shape Data (the census read the same message as for Delete): nothing is added and there is no undo step. A call that names a free shape too is refused
+/// Apply to one protected shape with no Shape Data (the same message as for Delete): nothing is added and there is no undo step. A call that names a free shape too is refused
 /// whole (ours: the message says one or more shapes), and the free shape gets nothing.
 #[test]
 fn apply_is_refused_whole_when_a_shape_named_is_protected() {
@@ -595,7 +595,7 @@ fn apply_is_refused_whole_when_a_shape_named_is_protected() {
 
 /// A master of one shape, id 90, with an instance of it on the page → the instance.
 pub(crate) fn master_and_instance(s: &mut Session) -> u32 {
-    let id = crate::edit::drop_shape(s, "rectangle", 6.0, 6.0);
+    let id = crate::draw::shapes::edit::drop_shape(s, "rectangle", 6.0, 6.0);
     s.edit("test master", |d| {
         let shape = diacraft_doc::Shape { id: 1, ..diacraft_doc::Shape::default() };
         let mut master = diacraft_doc::Master { id: 90, ..diacraft_doc::Master::default() };
@@ -685,7 +685,7 @@ fn sets_are_kept_by_a_diacraft_save() {
     let (mut s, a, b) = two_shapes();
     add_from(&mut s, "Asset", a);
     apply(&mut s, &["Asset"], &[b]);
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     let path = dir.path("sets.diacraft");
     run(&mut s, "file.save_as", json!({ "path": path }));
     let mut again = Session::isolated();

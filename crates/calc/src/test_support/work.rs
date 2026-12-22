@@ -8,3 +8,10 @@
 //! Compiled only with the `test-support` feature, which this crate's own tests and the tests of the engine turn on; shipped code carries no counter,
 //! and the calls that bump one compile to nothing. The counts are of the calling thread.
 
+pub(crate) fn committed(_: u64) {}
+
+pub(crate) fn stepped(_: u64) {}
+
+pub(crate) fn asked() {}
+
+pub(crate) fn cells_walk(_: usize) {}

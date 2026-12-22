@@ -13,7 +13,8 @@ use diacraft_doc::{Row, Section, Sheet};
 use diacraft_sheetxml::PatchError;
 use diacraft_sheetxml::patch::patch_sheet_children;
 
-use super::{BIG, Main, parse, read_with};
+use crate::{BIG, Main, parse, read_with};
+
 /// A Scratch section of three rows, the last of which holds an unknown attribute and an unknown element.
 const SCRATCH: &str = concat!(
     r#"<PageSheet><Section N="Scratch">"#,
@@ -30,6 +31,7 @@ const SCRATCH: &str = concat!(
 struct Toy {
     key: u32,
     unknown: u32,
+}
 
 fn text_of(el: &El) -> String {
     let mut out = Vec::new();
@@ -220,8 +222,6 @@ fn a_node_of_the_sheet_that_an_edit_changed_or_took_out_is_still_unsupported() {
     let xml = r#"<PageSheet><Cell N="A"/><x:Mark xmlns:x="urn:z" a="1"/></PageSheet>"#;
     let e = patched(xml, |sheet| sheet.passthrough = Default::default()).unwrap_err();
     assert!(matches!(e, PatchError::Unsupported(what) if what.contains("unknown elements of a sheet")), "{e:?}");
-}
-
 }
 
 /// What `match_items_with` asks of a list of toys: what it paired, and how many comparisons and fingerprints it made to do it.

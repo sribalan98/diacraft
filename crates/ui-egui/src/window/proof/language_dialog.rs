@@ -12,8 +12,8 @@ use diacraft_engine::undo_label;
 
 use super::states::state_words;
 use crate::app::DiacraftApp;
-use crate::format::{OnView, SELECTION_ELSEWHERE};
-use crate::theme::{self, Tokens, size};
+use crate::features::format::{OnView, SELECTION_ELSEWHERE};
+use crate::window::theme::{self, Tokens, size};
 
 /// The most entries the window keeps: the engine lists its table, the person's languages and the drawing's.
 const MOST_ENTRIES: usize = 2_000;
@@ -65,7 +65,6 @@ pub(crate) struct LanguageDialog {
 /// The names the window's parts are noted under, with their rectangles.
 type Seen = Vec<(String, Rect, bool)>;
 
-
 impl DiacraftApp {
     /// Whether the Language window is open, and on what: `drawing`, `text` or `shapes`. For tests and agents.
     pub fn language_dialog_scope(&self) -> Option<&'static str> {
@@ -75,7 +74,6 @@ impl DiacraftApp {
             Scope::Shapes { .. } => "shapes",
         })
     }
-
 
     /// Opens the window on the characters selected in the open text box, else on the shapes selected, else on the drawing; one that is open stays. `Err` says why
     /// it cannot open.
@@ -188,7 +186,7 @@ impl DiacraftApp {
             body(ui, &t, &mut dialog, list_h, &mut seen, &mut ok);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "language", None);
+                crate::window::widgets::dialog_help(ui, "language", None);
                 for (label, key) in [("OK", "language.ok"), ("Cancel", "language.cancel")] {
                     let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
                     seen.push((key.to_owned(), b.rect, true));
@@ -198,11 +196,11 @@ impl DiacraftApp {
                 }
             });
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
-        ok |= !typing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter));
+        ok |= !typing && crate::window::widgets::take_default_enter(ctx);
         cancel |= ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
         dialog.opening = false;
         self.ui.proof.language_dialog = Some(dialog);
@@ -249,6 +247,7 @@ fn line_at(shown: &[&Entry], filtered: bool) -> Option<usize> {
     let editing = shown.iter().take_while(|e| e.editing).count();
     (!filtered && editing > 0 && editing < shown.len()).then_some(editing)
 }
+
 /// The window's title, caption, filter, list, box and refusal.
 fn body(ui: &mut Ui, t: &Tokens, d: &mut LanguageDialog, list_h: f32, seen: &mut Seen, ok: &mut bool) {
     let drawing = d.scope == Scope::Drawing;
@@ -348,4 +347,9 @@ fn skip_box(ui: &mut Ui, d: &mut LanguageDialog, seen: &mut Seen) {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/language_dialog/tests.rs"]
 mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/language_dialog/seams.rs"]
+mod seams;

@@ -1,32 +1,28 @@
-//! New groups: a group of new shapes is written as a `draw:g` holding its members, each placed on the
-//! page by the map of the groups around it (a group has no frame of its own in ODF, so the members' attributes are the page's).
+//! New groups: a group of new shapes is a `draw:g` holding its members, each placed on the page by the map of the groups around it, as a group has
+//! no frame of its own in ODF.
 //!
-//! **What the reader gives back**: a group whose frame is the smallest upright box that holds its members, no turn and no flip, its pin at the
-//! box's middle and `LocPinX`, `LocPinY` half its size by the formulas `Width*0.5` and `Height*0.5`; each member's cells then measured from the box's lower-left corner.
-//! A `draw:g` has no frame, no angle and no pin of its own: ODF 1.3 Part 3 §10.3.15 (the schema's `draw-g` and `draw-g-attlist`, read 2026-11-20) gives it an id, a name, a
-//! style, a z-index, the anchor and caption attributes every shape has, and **`svg:y` alone**, with no `svg:x`, `svg:width`, `svg:height` or `draw:transform`, and its content
-//! is its members; one coordinate is no frame, and R43 gives the reading. So **a group the writer writes is one the reader rebuilds from its members, and it is the box of
-//! them.**
-//!
-//! **A group whose frame is that box is written as it is, whatever the turn of its members**: the group's frame is compared to the box at [`FRAME_TOLERANCE`],
-//! which is the precision of the frame cells a drawing handed to the writer holds (every one at nine places, which carries a turned member's corner to a few parts in a
-//! hundred million), and not at the writer's own 1E-12, which no turned member's box ever met. **A group whose frame is not that box** (a size it was held to by
-//! `LockCalcWH` after a member moved out, a margin, a pin set away from the middle) **is written as its members all the same, and the save says so in a note**
-//! ([`crate::SaveNote::GroupFrameNotKept`]): the file has no place for the frame, and the reopened group is the box of its members. Its members are placed by its
-//! map, so they are where the session has them on the page. A group with a cell of its own beyond the frame, or a section, has data, which DiaCraft's document file
-//! carries (`ext::docfile`, `group` entries: written for the model's groups by the file's own plan). A group's own text is written in one more member, its face ([`Face`]).
-//!
-//! **A turned or flipped group is written too**: a `draw:g` has no transform, so each member is written at its page pose ([`super::own::PageTurn`]), the face at
-//! the group's page pose, and the group's page turn and flips ride in its entry as `turn` beside `box` and `frame` ([`KeptFrame`]). Where the turn has no place (a flat drawing, or a group whose
-//! name is not its own) and there is no face, the members are written and the save says so. A flip of a group of the file in a save into the file is written too: its members are written by their
-//! kinds (the bullet on flips). **Refused in words:** a frame that is not numbers.
+//! The reader rebuilds a group from its members as their box, so a group whose frame is that box within [`FRAME_TOLERANCE`] is written as
+//! it is, whatever the turn of its members. One whose frame is not that box is written as its members all the same, with a
+//! [`crate::SaveNote::GroupFrameNotKept`]. A group's cells beyond its frame ride in DiaCraft's document file (`ext::docfile`, `group` entries), and
+//! its own text in one more member, its face ([`Face`]). **A turned or flipped group** writes each member at its page pose ([`super::own::PageTurn`])
+//! and the face at the group's, and its page turn and flips ride in its entry ([`KeptFrame`], [`ATTR_TURN`]); where the turn has no place (a flat
+//! drawing, a group whose name is not its own) and there is no face, the members are written and the save says so. A flip of a group of the file is
+//! written by its members' kinds. A frame that is not numbers is refused in words.
+mod face;
+mod face_mark;
+mod kept_frame;
+mod span;
 
 use diacraft_doc::Shape;
 
-use super::WriteError;
-use super::compare::NewShape;
 use super::own;
 use crate::read::Affine;
+use crate::write::changes::compare::NewShape;
+use crate::write::{GroupFigures, WriteError, styling};
+pub(crate) use face::Face;
+pub(crate) use face_mark::FaceMark;
+pub(crate) use kept_frame::KeptFrame;
+pub(crate) use span::Span;
 
 /// How far a new group's frame may be from the box of its members and still be that box, inches: a millionth of an inch (25 nanometres, a four-hundredth of the
 /// hundredth of a millimetre a path is written in). **The frame cells of a drawing handed to the writer are at nine places** (`flatten.rs` of the engine writes each
@@ -56,10 +52,6 @@ pub(crate) const WORDS_LINE_GROUP: &str = "a new line or connector that is a gro
 /// The local name of the attribute of DiaCraft's extension that marks the automatic style of a group's face, the one more member that holds the group's own figure and words
 /// (`diacraft:face`), and its two values: `1` for a face that holds the group's figure (and its words, when it has any), `text` for one that holds its words alone.
 pub(crate) const FACE_ATTR: &str = "face";
-pub(crate) const FACE_VALUE: &str = "1";
-pub(crate) const FACE_TEXT_VALUE: &str = "text";
-
-/// What a face's own style says it holds ([`FACE_ATTR`]): the group's figure (`1`), or its words alone (`text`).
 
 /// The sections of a shape's text rows: what a face's words are formatted by, and ride with them.
 pub(crate) const TEXT_SECTIONS: [&str; 4] = ["Character", "Paragraph", "Tabs", "Field"];
@@ -67,9 +59,6 @@ pub(crate) const TEXT_SECTIONS: [&str; 4] = ["Character", "Paragraph", "Tabs", "
 /// The path of a text face, which draws nothing (its style has no fill and no line): the rectangle of its frame, so that another program sets the words in the frame.
 pub(crate) const TEXT_FACE_PATH: &str = "M 0 0 L 21600 0 21600 21600 0 21600 Z N";
 
-/// rectangle with no fill and no line), whose text is the group's, and whose own automatic style carries [`FACE_ATTR`]; it is placed first when the group draws its members over its own
-    /// The member's `draw:enhanced-path`, in the view box `0 0 21600 21600` (`geometry::drawn_outline`), for a face that holds the group's figure; `None` for a text face ([`TEXT_FACE_PATH`]).
-/// The face of the group `shape`, when the writer writes one ([`Face`]), judged by `figure` (the shape the caller resolved for the group, [`super::WriteOptions::group_figures`]: its sheet the
 /// The cells of a group's text block and of its margins and alignment that its face says and a read gives back (`read`'s `FACE_TEXT_CELLS`), each with the length of the frame a
 /// share of it names, for a cell that has one.
 const BLOCK_SAID: [(&str, Option<&str>); 6] = [
@@ -106,11 +95,10 @@ const SAME_TURN: f64 = 1e-12;
 const MOST_FRAME_NUMBER: f64 = 1e9;
 
 /// How far a number of a kept frame read again may be from the one the session holds and still be it, as a part of its size and an inch: a billionth. The box of a group's
-/// members read again is worked from the members' places, which the file holds within [`super::lengths::TOLERANCE`] of the session's; a few such roundings add up past that
+/// members read again is worked from the members' places, which the file holds within [`crate::write::markup::lengths::TOLERANCE`] of the session's; a few such roundings add up past that
 /// figure but stay far below a billionth.
 const SAME_FRAME_NUMBER: f64 = 1e-9;
 
-    /// The frame the attribute values say: four numbers each for the box and the frame, finite and within [`MOST_FRAME_NUMBER`], a box whose far corner is not before its near one and a size
 /// A group of a page whose frame is not the box of its members and that DiaCraft's document file (a flat drawing: its own style) keeps ([`frames_off_box`]).
 pub(crate) struct FrameOff<'a> {
     /// The group.
@@ -119,9 +107,6 @@ pub(crate) struct FrameOff<'a> {
     pub frame: KeptFrame,
 }
 
-/// **The groups of `page` whose frame is not the box of their members** (the test, [`frame_is_box`], at [`tolerance`]) **and that DiaCraft's document file keeps the frame of**
-/// A two-dimensional group whose frame and whose members' frames are numbers. **A group that is turned or flipped on the page is kept whatever its frame is** (its turn is in
-/// its entry). An upright, unflipped one is kept while its frame is not the box. **Since the owner's ruling Q36 (a), 2026-12-05, every such group keeps its frame**, whether a connector is glued to it
 /// A box as `(x0, y0, x1, y1)`, inches, y up.
 type Box4 = (f64, f64, f64, f64);
 
@@ -225,7 +210,7 @@ pub(crate) fn style_cells(shape: &Shape) -> Vec<&'static str> {
         return Vec::new();
     }
     let (_, mut ops, mut names) = super::shapes::native_style_as(&shape.sheet, &[], true, true);
-    super::held::graphic_ops_said(shape, &mut ops, &mut names);
+    styling::held::graphic_ops_said(shape, &mut ops, &mut names);
     names.retain(|name| shape.sheet.cells.get(*name).is_some_and(|cell| crate::ext::native::style_reproduced_read(name, cell)));
     names
 }
@@ -289,7 +274,7 @@ pub(crate) fn rides_as_frame_formula(name: &str, cell: &diacraft_doc::Cell) -> b
     !matches!((name, &*formula.source), ("LocPinX", "Width*0.5") | ("LocPinY", "Height*0.5"))
 }
 
-/// **Whether a group whose frame cells have these numbers is read back on the frame the session has** (the member formulas' bullet; the owner's Q36 (a), 2026-12-05):
+/// **Whether a group whose frame cells have these numbers is read back on the frame the session has** (the member formulas' bullet):
 /// every group is, by the box of its members, its face, its turn or the frame its entry (a flat drawing: its style) keeps, **but one whose frame is not numbers or is past what the reader reads**.
 /// The numbers are the group's `Width`, `Height`, `LocPinX`, `LocPinY`, `PinX` and `PinY`. The engine asks this of every group round a member, and keeps the member's formulas only where it holds, so
 /// that the writer and the engine judge alike.
@@ -315,6 +300,7 @@ pub(crate) fn holds_text(shape: &Shape) -> bool {
     shape.text.as_ref().is_some_and(|t| t.parts.iter().any(|p| !matches!(p, diacraft_doc::TextPart::Chars(c) if c.is_empty())))
 }
 
+/// The face of the group `shape`, when the writer writes one ([`Face`]), judged by `figure` (the shape the caller resolved for the group, [`crate::write::WriteOptions::group_figures`]: its sheet the
 /// group's frame, look, text block and text rows, its text the group's words) or, when there is none, by the group itself: **a two-dimensional group, turned or flipped or not (its face is written at the group's page pose), of a frame that is
 /// lengths above 0, that draws a figure of its own or holds words of its own.** It draws a figure when its `DisplayMode` is not 0 (none is 2, the members over nothing)
 /// **and its own `Geometry` sections a custom shape's path draws** (`geometry::drawn_outline`: each coordinate as its value is, since the rows ride in the
@@ -374,7 +360,7 @@ pub(crate) fn block_said_into(sheet: &diacraft_doc::Sheet, native: &mut diacraft
 
 /// **The groups of `page` turned or flipped on the page whose face says their words and their block** (a face with words, whose block is the whole frame or a rectangle its
 /// `draw:text-areas` says). One walk of the page, a step each, which stops past `room`.
-pub(crate) fn said_by_faces(page: &diacraft_doc::Page, figures: &super::GroupFigures, steps: &mut u64, room: u64) -> std::collections::HashSet<u32> {
+pub(crate) fn said_by_faces(page: &diacraft_doc::Page, figures: &GroupFigures, steps: &mut u64, room: u64) -> std::collections::HashSet<u32> {
     let mut out = std::collections::HashSet::new();
     if page.shapes.iter().all(|s| s.children.is_empty()) {
         return out;
@@ -410,12 +396,12 @@ pub(crate) fn said_by_faces(page: &diacraft_doc::Page, figures: &super::GroupFig
     out
 }
 
-/// The connectors glued to `group` among `list` (`(group, connector)`, sorted: [`super::compare::PageDiff::glued_to_groups`]): the first [`super::MOST_GLUED_NAMED`] of
+/// The connectors glued to `group` among `list` (`(group, connector)`, sorted: [`crate::write::changes::compare::PageDiff::glued_to_groups`]): the first [`crate::write::MOST_GLUED_NAMED`] of
 /// them, and how many there are.
 pub(crate) fn glued_to(list: &[(u32, u32)], group: u32) -> (Vec<u32>, usize) {
     let (from, to) = (list.partition_point(|(g, _)| *g < group), list.partition_point(|(g, _)| *g <= group));
     let found = list.get(from..to).unwrap_or_default();
-    (found.iter().take(super::MOST_GLUED_NAMED).map(|(_, connector)| *connector).collect(), found.len())
+    (found.iter().take(crate::write::MOST_GLUED_NAMED).map(|(_, connector)| *connector).collect(), found.len())
 }
 
 /// How near two numbers of the frame `(w, h)` and of the box `(x0, y0, x1, y1)` of its members are one, [`tolerance`] of the largest length either has, and never when that length is not finite.
@@ -542,10 +528,13 @@ pub(crate) fn same_entry_attrs(a: &[(String, String)], b: &[(String, String)]) -
     a.len() == b.len() && a.iter().zip(b).all(|((ka, va), (kb, vb))| ka == kb && same_entry_value(ka, va, vb))
 }
 
+/// **The groups of `page` whose frame is not the box of their members** ([`frame_is_box`], at [`tolerance`]) **and whose frame the document keeps**:
+/// a two-dimensional group whose frame and whose members' frames are numbers. **A group that is turned or flipped on the page is kept whatever its frame is** (its turn is in
+/// its entry). An upright, unflipped one is kept while its frame is not the box. **Every such group keeps its frame**, whether a connector is glued to it
 /// (its connection points read back on the kept frame, and another program ends the connector on the box of the members, as it does for a UML classifier's local pin at its bottom left corner)
 /// and whatever its name: one whose name is not its own is keyed by its place (`nth`, `ext::docfile`). The box is the leaves' (a member group counts by its own members, carried by its own
 /// place), as [`spans_inside`] finds it for new groups and the reader rebuilds it. One walk of the page, **a step for each shape, counted in `steps`**; none for a page whose top level holds no group.
-/// **The walk stops once `steps` is past `room`** and finds nothing: the caller's charge of the steps then says it was over (CodeRabbit s3-05 #9).
+/// **The walk stops once `steps` is past `room`** and finds nothing: the caller's charge of the steps then says it was over.
 pub(crate) fn frames_off_box<'a>(page: &'a diacraft_doc::Page, steps: &mut u64, room: u64) -> Vec<FrameOff<'a>> {
     if page.shapes.iter().all(|s| s.children.is_empty()) {
         return Vec::new();
@@ -608,16 +597,9 @@ pub(crate) fn kept_frames(page: &diacraft_doc::Page, steps: &mut u64) -> std::co
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-        let frame = |members| super::KeptFrame { members, size: (1.625, 0.875), pin: (0.8125, 0.4375), turn: None };
-    use diacraft_doc::{Cell, CellExtra, CellName, RawAttrs, Sheet, Value};
-    fn number(v: f64) -> Cell {
-    fn frame() -> Sheet {
-            after: crate::write::compare::Anchor::First,
-            outer_turn: crate::write::own::PageTurn::NONE,
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/elements/groups/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/odg/src/write/elements/groups/kani_proofs.rs"]
 mod kani_proofs;

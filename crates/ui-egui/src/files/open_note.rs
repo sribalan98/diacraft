@@ -1,16 +1,12 @@
-//! The import card in the window (the draw.io import design's section 6): what the open of a draw.io file did beside the drawing, told in a card over it.
+//! The import card in the window: what the open of a draw.io file did beside the drawing, told in a card over it.
 //!
-//! **The words are the engine's.** An import answers with an `imported` field (`{name, notes: [{class, count, cases}], routed, left_unrouted}`), and
-//! [`diacraft_engine::import::words`] says it: the first sentence says the file was opened as a new drawing and what saving does, then one sentence for each thing that was left out, drawn
-//! plainly or routed again, with its count. The window keeps no copy of the sentences and never reads a class of warning: it reads the field with `Imported::from_json` and shows what `words`
-//! gives, as it shows the save note with `across::words` (`save_note.rs`). A result with no `imported` field, which is every non-import file's, has no card.
-//!
-//! **A card over the drawing, as the save note is** (`save_note.rs`): it is drawn over the drawing area under the banner, in the room the area has (it scrolls when the window is too short
-//! for the words, and wraps to the width), with a button that closes it. It is no modal: the window keeps taking keys and the pointer, and a key the drawing knows reaches the drawing. **One
-//! card at a time**: an import replaces the card of the last, and a New or an Open of another drawing takes it away (`drawing_replaced`).
-//!
-//! **The folder.** The drawing an import makes has no file, so Save asks for one; the Save dialog starts in the folder the diagram came from (the design's 1.9), for as long as the drawing
-//! has no file. A browser has no folder to start in, and the window gives its page none.
+//! The rules are `docs/commands/file.md`. **The words are the engine's**: an import answers with an `imported` field, and
+//! [`diacraft_engine::import::words`] says it, the first sentence what was opened and what saving does, then one for each thing left out,
+//! drawn plainly or routed again. The window keeps no copy of the sentences and never reads a class of warning: it reads the field with
+//! `Imported::from_json` and shows what `words` gives, as the save note shows `across::words` (`save_note.rs`). **A card over the drawing,
+//! as the save note is**, and no modal: the window keeps taking keys and the pointer. One card at a time: an import replaces the last, and
+//! another drawing takes it away (`drawing_replaced`). The drawing an import makes has no file, so the Save dialog starts in the folder the
+//! diagram came from while it has none; a browser has no folder to start in.
 
 use std::path::{Path, PathBuf};
 
@@ -21,8 +17,8 @@ use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// The most characters of one sentence the window keeps: the engine's words are far shorter (the names in them are cut), so this only holds a result that is not the engine's to a limit.
 const PART_CHARS: usize = 2000;
@@ -60,7 +56,7 @@ impl DiacraftApp {
     }
 
     /// Takes the import card away (the person closed it).
-    pub fn dismiss_import_note(&mut self) {
+    pub(crate) fn dismiss_import_note(&mut self) {
         self.opening.imports.note = None;
     }
 
@@ -207,5 +203,5 @@ fn paragraphs_height(ui: &Ui, parts: &[String], colour: Color32, width: f32) -> 
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/files/open_note/tests.rs"]
+mod tests;

@@ -1,3 +1,5 @@
+use super::super::tests::media;
+use super::*;
 
 #[test]
 fn a_stand_in_is_found_by_its_own_picture_and_is_no_content() {

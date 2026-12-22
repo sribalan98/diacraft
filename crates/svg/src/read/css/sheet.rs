@@ -1,3 +1,12 @@
+//! The rules of every style sheet of a drawing, and what they hold that cannot be applied.
+
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use diacraft_container::xml::El;
+
+use crate::read::css::{Budget, Selector, is_ident};
+use crate::read::error::ReadError;
 
 /// The most rules (a rule per selector) of all style sheets.
 const MAX_RULES: usize = 4_096;
@@ -6,6 +15,7 @@ const MAX_DECLARATIONS: usize = 256;
 
 /// One `name: value` declaration; the name is in lower case.
 #[derive(Debug, Clone)]
+pub(in crate::read) struct Declaration {
     pub name: String,
     pub value: String,
     pub important: bool,
@@ -18,16 +28,23 @@ struct Rule {
 
 /// The rules of every style sheet of a drawing, and what they hold that cannot be applied.
 #[derive(Default)]
+pub(in crate::read) struct Sheet {
     rules: Vec<Rule>,
     ids: HashMap<String, Vec<usize>>,
     classes: HashMap<String, Vec<usize>>,
     tags: HashMap<String, Vec<usize>>,
     any: Vec<usize>,
     /// A rule that says how something looks has a selector this cascade cannot apply.
+    pub(in crate::read) unsupported_selector: bool,
+    /// A sheet imports another.
+    pub(in crate::read) imports: bool,
+    /// A rule applies only sometimes (`@media`, `@supports`).
+    pub(in crate::read) conditional: bool,
 }
 
 impl Sheet {
     /// Reads the rules of one style sheet's text.
+    pub(in crate::read) fn add(&mut self, css: &str) -> Result<(), ReadError> {
         let text = without_comments(css);
         let mut rest = text.as_str();
         loop {
@@ -105,6 +122,12 @@ impl Sheet {
     }
 
     /// The value each property has on the last element of `path` after the cascade of the sheets' rules and its `style` attribute.
+    pub(in crate::read) fn declared<'s>(
+        &'s self,
+        path: &[&El],
+        inline: &'s [Declaration],
+        work: &mut Budget,
+    ) -> Result<HashMap<&'s str, &'s str>, ReadError> {
         // (important, inline, specificity, order): the highest wins.
         type Key = (bool, bool, (u32, u32, u32), usize);
         let mut best: HashMap<&'s str, (Key, &'s str)> = HashMap::new();
@@ -166,6 +189,7 @@ fn split_declarations(s: &str) -> Vec<&str> {
 }
 
 /// The declarations of a block or a `style` attribute. `Err` for more than [`MAX_DECLARATIONS`].
+pub(in crate::read) fn declarations(s: &str) -> Result<Vec<Declaration>, ReadError> {
     let text = without_comments(s);
     let mut out = Vec::new();
     for part in split_declarations(&text) {
@@ -272,3 +296,8 @@ fn block_end(s: &str) -> usize {
         }
     }
     s.len()
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/svg/src/read/css/sheet/tests.rs"]
+mod tests;

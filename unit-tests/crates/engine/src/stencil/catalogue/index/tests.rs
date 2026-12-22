@@ -1,6 +1,5 @@
 //! The stencil index: the committed files are what the tables give, every lookup answers from the index as it answers from the tables, the index holds each fact a listing says,
 //! and text that is not the format is refused.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::{HashMap, HashSet};
 
@@ -82,7 +81,7 @@ fn the_committed_index_is_what_the_tables_give() {
 fn a_record_reads_back_as_it_was_written() {
     for id in write::ids() {
         let record = write::record(id).unwrap();
-        let text = format::write(&record).unwrap();
+        let text = format::line::write(&record).unwrap();
         assert_eq!(format::parse(&text).unwrap(), record, "{id}");
     }
     let order = write::order_text().unwrap();
@@ -467,7 +466,7 @@ fn the_masters_of_a_bundled_stencils_file_are_read_back_as_they_were_written() {
         words: vec!["two\nlines".to_owned(), "a\ttab and a = sign \\".to_owned()],
         ..bee
     });
-    let text = format::write(&stencil).unwrap();
+    let text = format::line::write(&stencil).unwrap();
     assert_eq!(format::parse(&text).unwrap(), stencil, "{text}");
     for line in [
         "entry",
@@ -519,7 +518,7 @@ fn what_the_hooks_read_of_a_master_is_read_back_as_it_was_written() {
         format::Says::Fields(vec![shown(0, "a:b", true), shown(7, "", false)]),
     ] {
         stencil.masters[0].says = Some(says);
-        let text = format::write(&stencil).unwrap();
+        let text = format::line::write(&stencil).unwrap();
         assert_eq!(format::parse(&text).unwrap(), stencil, "{text}");
     }
 }
@@ -529,11 +528,11 @@ fn a_writer_refuses_a_value_that_would_break_a_line() {
     let mut stencil = format::parse(GOOD).unwrap();
     for text in ["a\tb", "a\nb", "a\rb"] {
         stencil.title = text.to_owned();
-        assert!(format::write(&stencil).is_err(), "{text:?}");
+        assert!(format::line::write(&stencil).is_err(), "{text:?}");
     }
     stencil.title = "A".to_owned();
     stencil.masters[0].size = (f64::NAN, 1.0);
-    assert!(format::write(&stencil).is_err());
+    assert!(format::line::write(&stencil).is_err());
 }
 
 #[test]
@@ -541,11 +540,11 @@ fn an_alias_of_joined_words_is_written_with_the_words_apart_and_read_as_it_was()
     let mut stencil = format::parse(GOOD).unwrap();
     let alias = |key: &str| format::Alias { key: key.to_owned(), scope: None, searched: true };
     stencil.masters[0].aliases = vec![alias("NewWheelchair"), alias("two words"), alias("HTTPServer"), alias("aB")];
-    let text = format::write(&stencil).unwrap();
+    let text = format::line::write(&stencil).unwrap();
     for written in ["alias=New|Wheelchair", "alias=two words", "alias=HTTPServer", "alias=a|B"] {
         assert!(text.split(['\t', '\n']).any(|field| field == written), "{written}: {text}");
     }
     assert_eq!(format::parse(&text).unwrap().masters[0].aliases, stencil.masters[0].aliases);
     stencil.masters[0].aliases = vec![alias("a|b")];
-    assert!(format::write(&stencil).is_err(), "a `|` of the alias itself would be lost");
+    assert!(format::line::write(&stencil).is_err(), "a `|` of the alias itself would be lost");
 }

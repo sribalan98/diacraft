@@ -6,7 +6,7 @@ use diacraft_ui_egui::theme::Tokens;
 use egui::Color32;
 use serde_json::Value;
 
-use crate::{app_path, read};
+use crate::{app_path, module, read, web_sources};
 
 fn manifest() -> Value {
     serde_json::from_str(&read("diacraft.webmanifest")).expect("the manifest is JSON")
@@ -88,8 +88,10 @@ fn the_page_links_the_manifest_and_trunk_copies_it() {
 /// no error). Where a browser asks for one the owner decides, and nothing here adds it.
 #[test]
 fn the_app_has_no_service_worker() {
-    for file in ["index.html", "loader.js", "diacraft.webmanifest", "src/web.rs", "src/web_page.rs", "src/web_files.rs", "src/web_assets.rs"] {
-        let text = read(file).to_lowercase();
+    let pages = ["index.html", "loader.js", "diacraft.webmanifest"].map(|file| (file.to_owned(), read(file)));
+    let sources = web_sources().into_iter().map(|(path, text)| (path.display().to_string(), text));
+    for (file, text) in pages.into_iter().chain(sources) {
+        let text = text.to_lowercase();
         for banned in ["serviceworker", "service_worker", "service worker"] {
             // Prose that says there is none is allowed in the comments of the page, and nowhere else.
             let allowed = file == "index.html" && banned == "service worker";
@@ -106,7 +108,7 @@ fn the_loader_keeps_the_browsers_install_offer_for_the_program() {
     assert!(loader.contains("event.preventDefault();\n  window.diacraftInstallOffer = event;"));
     assert!(loader.contains("window.addEventListener('appinstalled', () => {\n  window.diacraftInstallOffer = null;"));
     // The program reads and takes what the loader kept, by the same name.
-    let page = read("src/web_page.rs");
+    let page = module("src/page/web");
     assert_eq!(page.matches("\"diacraftInstallOffer\"").count(), 3, "the program reads, and takes, the property the loader sets");
     // Listeners come before the first `await`: the offer can arrive while the manifest is still being fetched.
     let listener = loader.find("beforeinstallprompt").unwrap();
@@ -116,7 +118,7 @@ fn the_loader_keeps_the_browsers_install_offer_for_the_program() {
 /// The program takes the keys a browser would act on in the capture phase of the window, which runs before eframe's own handler on the canvas, and stops nothing.
 #[test]
 fn the_page_takes_keys_before_the_web_runner_and_stops_nothing() {
-    let page = read("src/web_page.rs");
+    let page = module("src/page/web");
     assert!(page.contains("listen(&window, \"keydown\", true,"), "the handler is on the window, in the capture phase");
     assert!(page.contains("event.prevent_default();"));
     for banned in ["stop_propagation", "stop_immediate_propagation"] {
@@ -127,7 +129,7 @@ fn the_page_takes_keys_before_the_web_runner_and_stops_nothing() {
 /// A browser opens its menu on the release of Alt as well as on the press: the page takes both, and only where the window's list says the browser and window kind are measured safe.
 #[test]
 fn the_page_takes_alt_and_f10_on_press_and_release_only_where_measured_safe() {
-    let page = read("src/web_page.rs");
+    let page = module("src/page/web");
     for event in ["keydown", "keyup"] {
         assert!(page.contains(&format!("listen(&window, \"{event}\", true,")), "a capture handler for {event}");
     }
@@ -156,8 +158,8 @@ fn no_file_of_the_app_is_named_by_a_path_from_the_root_of_the_site() {
     {
         assert!(loader.contains(relative), "loader.js does not have {relative}");
     }
-    // The program fetches the data it does not carry from the page's own folder, too (`web_assets.rs`).
-    let assets = read("src/web_assets.rs");
+    // The program fetches the data it does not carry from the page's own folder, too (`assets/web.rs`).
+    let assets = module("src/assets/web");
     assert!(assets.contains("let url = format!(\"./{}\", entry.file);"), "the program's fetch is not relative to the page");
     assert!(!assets.contains("format!(\"/{}\""), "the program fetches by a path from the root of the site");
 }

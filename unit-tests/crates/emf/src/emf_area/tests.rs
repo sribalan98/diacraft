@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn an_area_has_the_png_s_pixels() {

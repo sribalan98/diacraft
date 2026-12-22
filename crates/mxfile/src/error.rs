@@ -1,8 +1,8 @@
 //! Why a file was not read: [`DrawioError`], its [`ErrorKind`] and the class words of the refusals.
 //!
-//! A refusal ends the open with a message in words, and the drawing that was open stays as it was. **The words hold the class, numbers and escaped names, and never file
-//! content beyond a page's name cut to 64 characters** (design §3): what a refusal says, a log or a dialog can show whatever the file held. They do not name the format
-//! (the owner has not yet allowed its name in what a person reads, design Q1).
+//! A refusal ends the open with a message in words, and the drawing that was open stays as it was. **The words hold the class, numbers and escaped names, and never
+//! file content beyond a page's name cut to 64 characters**, since a log or a dialog may show what a refusal says. They do not name the format: its name stands only in
+//! the texts that `PRODUCT_USES` in `xtask/src/release/brands.rs` lists (`docs/writing-style.md`, "Naming another product").
 
 use std::fmt;
 
@@ -20,7 +20,7 @@ pub mod class {
     pub const RATIO_EXCEEDED: &str = "drawio_ratio_exceeded";
     /// XML nested deeper than the cap.
     pub const TOO_DEEP: &str = "drawio_too_deep";
-    /// More pages, cells, items or work than the caps (design §7).
+    /// More pages, cells, items or work than the caps.
     pub const TOO_COMPLEX: &str = "drawio_too_complex";
     /// A document type or an entity declaration.
     pub const ENTITY_REFUSED: &str = "drawio_entity_refused";
@@ -130,4 +130,9 @@ pub fn shown(text: &str, max: usize) -> String {
 pub(crate) fn size_words(bytes: u64) -> String {
     const MIB: u64 = 1 << 20;
     if bytes >= MIB && bytes.is_multiple_of(MIB) { format!("{} MiB", bytes / MIB) } else { format!("{bytes} bytes") }
+}
+
+/// How a page is named in a sentence: its name as [`shown`] cut it, or `A page` when it has none.
+pub(crate) fn the_page(name: &str) -> String {
+    if name.is_empty() { "A page".to_owned() } else { format!("The page \"{name}\"") }
 }

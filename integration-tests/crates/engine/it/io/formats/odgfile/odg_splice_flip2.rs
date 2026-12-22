@@ -6,9 +6,9 @@ use diacraft_doc::{Document, Shape};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_bytes_in, open_drawing, read_back};
-use crate::odg_file::{assert_saves_again_as_no_edit, refused, save};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, refused, save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_bytes_in, open_drawing, read_back};
 
 const GR9: &str = r##"<style:style style:name="gr9" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#3465a4" draw:stroke="solid" svg:stroke-color="#000000"/></style:style>"##;
 

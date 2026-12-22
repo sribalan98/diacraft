@@ -1,3 +1,5 @@
+//! The marks of a locale: the decimal mark and the grouping mark.
+
 /// The marks of a locale: the decimal mark and the grouping mark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Locale {

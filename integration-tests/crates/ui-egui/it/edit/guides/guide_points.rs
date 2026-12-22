@@ -1,4 +1,4 @@
-//! Guide points in the window (and the census's readings of 2026-12-11): made
+//! Guide points in the window: made
 //! by a drag from the corner where the rulers meet, drawn as a small cross, taken by Select by Type and not by a click, moved by a drag with the shape snapped
 //! to it, deleted by Delete. The pointer and the keys are given to egui as a person's would be.
 
@@ -11,9 +11,9 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable as _;
 use serde_json::json;
 
-use crate::editing::{at, click_at, drag_with, edit_window, key};
-use crate::guides::{bounds, element_center, guides, near, page_id, press_and_drag, undo};
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::guides::guides::{bounds, element_center, guides, near, page_id, press_and_drag, undo};
+use crate::edit::text::editing::{at, click_at, drag_with, edit_window, key};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, button, drag, fast_window_with, run_command};
 
 /// The page's guide points as `guide.list` gives them: `ID`, x and y in paper inches.
@@ -166,7 +166,7 @@ fn a_click_on_the_cross_selects_nothing_and_neither_does_tab() {
 
 #[test]
 fn select_by_type_takes_the_point_and_a_drag_moves_it_with_the_square_snapped_to_it() {
-    // V14, and the census's reading that a shape snapped to a point follows it.
+    // V14, and a shape snapped to a point follows it.
     let mut w = edit_window([1280.0, 900.0]);
     let id = add_point(&mut w, 2.0, 3.0);
     let page = page_id(&w);
@@ -229,7 +229,7 @@ fn the_status_bar_says_where_the_selected_point_is() {
 #[test]
 fn select_by_type_guides_takes_a_line_guide_too() {
     let mut w = edit_window([1280.0, 900.0]);
-    let line = crate::guides::add_guide(&mut w, "vertical", 4.0);
+    let line = crate::edit::guides::guides::add_guide(&mut w, "vertical", 4.0);
     select_guides_by_type(&mut w);
     assert_eq!(w.state().selected_guide_id(), Some(line));
 }
@@ -267,11 +267,11 @@ fn selected_guides(w: &Window) -> Vec<u64> {
     ids
 }
 
-/// A page with two guide points and a vertical line guide, as the census read it: the ids of the first point, the second point and the line.
+/// A page with two guide points and a vertical line guide: the ids of the first point, the second point and the line.
 fn two_points_and_a_line(w: &mut Window) -> [u32; 3] {
     let first = add_point(w, 2.0, 3.0);
     let second = add_point(w, 5.0, 1.0);
-    let line = crate::guides::add_guide(w, "vertical", 8.0);
+    let line = crate::edit::guides::guides::add_guide(w, "vertical", 8.0);
     [first, second, line]
 }
 
@@ -318,11 +318,11 @@ fn delete_removes_every_selected_guide_in_one_step_named_delete_and_one_undo_bri
 
 #[test]
 fn delete_with_a_glued_line_guide_and_a_point_among_the_selected_removes_both_and_the_shape_stays() {
-    // Census addendum: a glued line guide is deleted with no prompt, the shape stays, the step is Delete, one Undo brings the guide and the hold back.
+    // A glued line guide is deleted with no prompt, the shape stays, the step is Delete, one Undo brings the guide and the hold back.
     let mut w = edit_window([1280.0, 900.0]);
-    let (rectangle, glued) = crate::guides::rectangle_and_guide(&mut w);
+    let (rectangle, glued) = crate::edit::guides::guides::rectangle_and_guide(&mut w);
     drag_with(&mut w, (7.0, 4.0), (4.8, 4.0), Modifiers::NONE);
-    assert_eq!(crate::guides::held_to(&w, glued), vec![rectangle]);
+    assert_eq!(crate::edit::guides::guides::held_to(&w, glued), vec![rectangle]);
     let point = add_point(&mut w, 2.0, 6.0);
     select_guides_by_type(&mut w);
     let mut both = vec![u64::from(glued), u64::from(point)];
@@ -339,14 +339,14 @@ fn delete_with_a_glued_line_guide_and_a_point_among_the_selected_removes_both_an
     assert_eq!(bounds(&w, rectangle), place, "the rectangle stays where it is");
     undo(&mut w);
     assert_eq!((points(&mut w).len(), guides(&w).len()), (1, 1), "one Undo brings both back");
-    assert_eq!(crate::guides::held_to(&w, glued), vec![rectangle], "and the hold");
+    assert_eq!(crate::edit::guides::guides::held_to(&w, glued), vec![rectangle], "and the hold");
 }
 
 #[test]
 fn delete_of_a_selected_line_guide_is_one_step_named_delete_as_a_points_is() {
-    // Census, step 1: a click selected the vertical line guide, Delete removed it, the Undo caption was Delete, one Ctrl+Z restored it.
+    // Step 1: a click selected the vertical line guide, Delete removed it, the Undo caption was Delete, one Ctrl+Z restored it.
     let mut w = edit_window([1280.0, 900.0]);
-    let line = crate::guides::add_guide(&mut w, "vertical", 4.0);
+    let line = crate::edit::guides::guides::add_guide(&mut w, "vertical", 4.0);
     click_at(&mut w, 4.0, 6.5);
     assert_eq!(w.state().selected_guide_id(), Some(line), "the click selected the line guide");
     let revision = w.state().session().revision();
@@ -372,7 +372,7 @@ fn point_and_square(w: &mut Window) -> (u32, u32) {
 
 #[test]
 fn delete_of_a_point_a_square_is_held_to_removes_it_and_leaves_the_square_and_one_undo_brings_the_hold_back() {
-    // Census: no prompt, the square stays at (2, 3), the step is Delete, one Ctrl+Z restores the point and a drag of it carries the square again.
+    // No prompt, the square stays at (2, 3), the step is Delete, one Ctrl+Z restores the point and a drag of it carries the square again.
     let mut w = edit_window([1280.0, 900.0]);
     let (point, square) = point_and_square(&mut w);
     select_guides_by_type(&mut w);
@@ -402,7 +402,7 @@ fn delete_of_a_point_a_square_is_held_to_removes_it_and_leaves_the_square_and_on
 fn delete_of_a_held_point_and_a_free_line_removes_both_in_one_step() {
     let mut w = edit_window([1280.0, 900.0]);
     let (_, square) = point_and_square(&mut w);
-    crate::guides::add_guide(&mut w, "horizontal", 8.0);
+    crate::edit::guides::guides::add_guide(&mut w, "horizontal", 8.0);
     select_guides_by_type(&mut w);
     assert_eq!(selected_guides(&w).len(), 2);
     let revision = w.state().session().revision();
@@ -429,7 +429,7 @@ fn select_shapes_and_guides(w: &mut Window) {
 
 #[test]
 fn select_by_type_with_shapes_and_guides_selects_both_and_one_delete_removes_all_four_in_one_step() {
-    // Census, step 2: Shapes and Guides ticked: the drawn rectangle, both points and the line selected together; one Delete, one step Delete; one Ctrl+Z restores them.
+    // Step 2: Shapes and Guides ticked: the drawn rectangle, both points and the line selected together; one Delete, one step Delete; one Ctrl+Z restores them.
     let mut w = edit_window([1280.0, 900.0]);
     let (rectangle, ids) = rectangle_two_points_and_a_line(&mut w);
     let revision = w.state().session().revision();
@@ -439,12 +439,12 @@ fn select_by_type_with_shapes_and_guides_selects_both_and_one_delete_removes_all
     assert_eq!(w.state().notice(), None);
     assert_eq!(w.state().session().revision(), revision, "no undo step");
     key(&mut w, Key::Delete, Modifiers::NONE);
-    assert!(crate::editing::shape_ids(&w).is_empty(), "all four are gone");
+    assert!(crate::edit::text::editing::shape_ids(&w).is_empty(), "all four are gone");
     assert_eq!(w.state().session().revision(), revision + 1, "one command");
     assert_eq!(next_undo(&w).as_deref(), Some("Delete"));
     assert!(w.state().selection().is_empty() && selected_guides(&w).is_empty());
     undo(&mut w);
-    assert_eq!(crate::editing::shape_ids(&w).len(), 4, "one Ctrl+Z restores all four");
+    assert_eq!(crate::edit::text::editing::shape_ids(&w).len(), 4, "one Ctrl+Z restores all four");
     assert_eq!((points(&mut w).len(), guides(&w).len()), (2, 1));
     assert_eq!(w.state().ui_panics(), 0);
 }
@@ -453,12 +453,12 @@ fn select_by_type_with_shapes_and_guides_selects_both_and_one_delete_removes_all
 fn deleting_a_shape_and_the_guide_it_is_held_to_together_restores_the_hold_with_one_undo() {
     let mut w = edit_window([1280.0, 900.0]);
     let (point, square) = point_and_square(&mut w);
-    crate::guides::add_guide(&mut w, "horizontal", 8.0);
+    crate::edit::guides::guides::add_guide(&mut w, "horizontal", 8.0);
     select_shapes_and_guides(&mut w);
     assert_eq!(w.state().selection(), &[square]);
     assert_eq!(selected_guides(&w).len(), 2);
     key(&mut w, Key::Delete, Modifiers::NONE);
-    assert!(crate::editing::shape_ids(&w).is_empty());
+    assert!(crate::edit::text::editing::shape_ids(&w).is_empty());
     assert_eq!(next_undo(&w).as_deref(), Some("Delete"));
     undo(&mut w);
     w.state_mut().execute("guide.move", &json!({"id": point, "x": 3.0, "y": 3.0})).unwrap();
@@ -480,15 +480,15 @@ fn a_shape_command_acts_on_the_shapes_of_a_mixed_selection_and_the_panes_say_how
     run_command(&mut w, "window.pane", json!({"pane": "shape_data", "shown": true}));
     assert!(w.query_by_label_contains("1 shape and 3 guides are selected").is_some(), "Shape Data says it too");
     // Duplicate copies the shapes of the selection and no guide.
-    let before = crate::editing::shape_ids(&w).len();
+    let before = crate::edit::text::editing::shape_ids(&w).len();
     run_command(&mut w, "clipboard.duplicate", json!({}));
-    assert_eq!(crate::editing::shape_ids(&w).len(), before + 1, "one copy of the rectangle {rectangle}, none of a guide");
+    assert_eq!(crate::edit::text::editing::shape_ids(&w).len(), before + 1, "one copy of the rectangle {rectangle}, none of a guide");
     assert_eq!(w.state().ui_panics(), 0);
 }
 
 #[test]
 fn a_drag_of_one_of_several_selected_guides_moves_every_selected_guide_by_the_same_offset_in_one_step_named_move_objects() {
-    // Census, step 3: two points and a vertical line selected, the first point dragged 1 in right: all three moved 1 in, one step. A line moves across its own direction only:
+    // Step 3: two points and a vertical line selected, the first point dragged 1 in right: all three moved 1 in, one step. A line moves across its own direction only:
     // the along-the-line part of the offset (here 1 in up) moves the points and leaves the vertical line at the same height.
     let mut w = edit_window([1280.0, 900.0]);
     let [first, second, line] = two_points_and_a_line(&mut w);
@@ -531,7 +531,7 @@ fn a_drag_of_a_selected_line_among_several_moves_them_all_across_the_line_and_a_
     // A lone line guide's drag is Set Pin and a lone point's is Move Objects, as before.
     undo(&mut w);
     click_at(&mut w, 6.0, 8.0);
-    let lone = crate::guides::add_guide(&mut w, "vertical", 4.0);
+    let lone = crate::edit::guides::guides::add_guide(&mut w, "vertical", 4.0);
     click_at(&mut w, 4.0, 7.0);
     assert_eq!(w.state().selected_guide_id(), Some(lone));
     let (from, to) = (at(&w, 4.0, 7.0), at(&w, 4.5, 7.0));
@@ -561,11 +561,12 @@ fn size_and_position_and_shape_data_say_how_many_guides_are_selected() {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// Writes pictures of the window into the folder `GUIDE_POINT_FRAMES` names, when it names one, for a person to look at: the drag from the corner, the placed
+/// Writes pictures of the window into the folder `GUIDE_POINT_FRAMES` names, for a person to look at: the drag from the corner, the placed
 /// point, the selected point with a square snapped to it and Size & Position, and that drag under way, in a wide and in a narrow window. Nothing is asserted.
 #[test]
+#[ignore = "writes pictures of guide points to GUIDE_POINT_FRAMES, for a person to look at"]
 fn pictures_of_guide_points() {
-    let Some(dir) = std::env::var_os("GUIDE_POINT_FRAMES") else { return };
+    let dir = std::env::var_os("GUIDE_POINT_FRAMES").expect("GUIDE_POINT_FRAMES names the folder to write to");
     // The narrow window is zoomed out: at 100% the places the pictures use are off its drawing area.
     for (width, height, percent, tag) in [(1280.0_f32, 900.0_f32, 100, "wide"), (800.0, 600.0, 30, "narrow")] {
         let textures = Textures::default();
@@ -604,11 +605,12 @@ fn pictures_of_guide_points() {
     }
 }
 
-/// Writes pictures of the window into the folder `GUIDE_SELECT_FRAMES` names, when it names one, for a person to look at: several guides selected with Size & Position and Shape Data
+/// Writes pictures of the window into the folder `GUIDE_SELECT_FRAMES` names, for a person to look at: several guides selected with Size & Position and Shape Data
 /// open, and the same guides after a Delete while a shape is held to one of them (the shape stays), in a wide and in a narrow window. Nothing is asserted.
 #[test]
+#[ignore = "writes pictures of several selected guides to GUIDE_SELECT_FRAMES, for a person to look at"]
 fn pictures_of_several_guides_selected() {
-    let Some(dir) = std::env::var_os("GUIDE_SELECT_FRAMES") else { return };
+    let dir = std::env::var_os("GUIDE_SELECT_FRAMES").expect("GUIDE_SELECT_FRAMES names the folder to write to");
     for (width, height, percent, tag) in [(1280.0_f32, 900.0_f32, 100, "wide"), (800.0, 600.0, 30, "narrow")] {
         let textures = Textures::default();
         let session = diacraft_testkit::fixtures::landscape_session();
@@ -637,12 +639,13 @@ fn pictures_of_several_guides_selected() {
     }
 }
 
-/// Writes pictures of the window into the folder `GUIDE_SELECT_FRAMES` names, when it names one: a rectangle selected with two points and a line (Select by Type with Shapes and
+/// Writes pictures of the window into the folder `GUIDE_SELECT_FRAMES` names: a rectangle selected with two points and a line (Select by Type with Shapes and
 /// Guides) and the panes that say so, then one of the points dragged, which carries the others with it, and the same after the button is let go, in a wide and in a narrow window.
 /// Nothing is asserted.
 #[test]
+#[ignore = "writes pictures of a mixed selection and of guides dragged together to GUIDE_SELECT_FRAMES, for a person to look at"]
 fn pictures_of_a_mixed_selection_and_of_guides_dragged_together() {
-    let Some(dir) = std::env::var_os("GUIDE_SELECT_FRAMES") else { return };
+    let dir = std::env::var_os("GUIDE_SELECT_FRAMES").expect("GUIDE_SELECT_FRAMES names the folder to write to");
     for (width, height, percent, tag) in [(1280.0_f32, 900.0_f32, 100, "wide"), (800.0, 600.0, 30, "narrow")] {
         let textures = Textures::default();
         let session = diacraft_testkit::fixtures::landscape_session();

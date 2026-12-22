@@ -352,7 +352,7 @@ fn a_value_or_a_formula_written_to_a_row_the_instance_lacks_gives_it_the_type_as
 
 #[test]
 fn a_row_the_instance_holds_with_no_type_is_given_the_masters_by_the_next_write_to_it() {
-    // A row an older build saved: it has its `IX` and its cell, and no `T`.
+    // A row saved without its `T`: it has its `IX` and its cell.
     let mut doc = box_doc(ShapeBuilder::new(10).master(1).row_inh("Geometry", Some(0), RowKey::Ix(3), "Y", Some("3")));
     let at = shape(&[0]);
     assert_eq!(held_rows(&doc, &at, &geometry()), [(Some(3), None)]);

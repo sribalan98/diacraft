@@ -1,4 +1,4 @@
-//! Owner ruling, 2026-11-30: a move a person asks for does
+//! A move a person asks for does
 //! not move a shape on an axis its `LockMoveX` or `LockMoveY` holds, and the answer says so in words. The routes: `shape.move` (a drag, an arrow key, a program),
 //! `shape.place` (the X and Y of Size & Position) and `shape.align`. A group carries a locked member, and glue and layout still move a locked shape.
 
@@ -11,8 +11,8 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape, num};
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape, num};
+use crate::support::native_common::Dir;
 use crate::{blank_session, run, snapshot};
 
 const TOL: f64 = 1.0e-9;
@@ -187,7 +187,7 @@ fn size_and_position_x_leaves_a_shape_locked_left_and_right_and_y_moves_it() {
     assert_eq!(locked(&answer), [u64::from(id)], "{answer}");
 }
 
-/// A group carries its locked member: the member's own move is held, the group's move takes it along (the project rule, now the owner's).
+/// A group carries its locked member: the member's own move is held, the group's move takes it along (the project rule).
 #[test]
 fn a_group_carries_its_locked_member_and_a_move_of_the_member_alone_is_no_edit() {
     let mut s = blank_session();
@@ -272,7 +272,7 @@ fn a_vsdx_file_whose_shapes_hold_move_locks_opens_with_them_honoured() {
     assert!(near(pin(&s, 3), (6.0, 3.0)), "{:?}", pin(&s, 3));
 }
 
-// ----: what the window reads to show a drag where the release puts it ---------------------------------------------------------------------------------
+// ---- What the window reads to show a drag where the release puts it ---------------------------------------------------------------------------------
 
 /// A drag's holds say where each shape goes, as the move then does it: a free shape the whole distance, a locked one along its free axis, one locked both ways nowhere; and a
 /// member of a turned group by its lock in the group's own frame.

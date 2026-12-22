@@ -32,6 +32,8 @@ one_number_off! {
     a_box_is_the_frames_exactly_when_its_bottom_is_at_the_origin: 3, 0.0,
     a_box_is_the_frames_exactly_when_its_right_is_at_the_width: 4, 2.0,
     a_box_is_the_frames_exactly_when_its_top_is_at_the_height: 5, 1.0,
+}
+
 /// The largest length and the tolerance under proof, as bits: the harness writes them and [`tolerance_given`] reads them.
 static LARGEST: AtomicU64 = AtomicU64::new(0);
 static GIVEN: AtomicU64 = AtomicU64::new(0);
@@ -53,6 +55,7 @@ fn a_frame_or_a_box_with_a_number_that_is_not_finite_is_never_the_members_box() 
 
 /// In place of [`tolerance`], whose product the solver does not compare with a second one in its time: the tolerance the harness chose. It is asked for at the largest length the frame or the box has,
 /// which is finite.
+#[expect(dead_code, reason = "the stub's stand-in for `tolerance`: only `kani::stub` names it")]
 fn tolerance_given(scale: f64) -> f64 {
     assert!(scale.is_finite() && scale == f64::from_bits(LARGEST.load(Ordering::Relaxed)));
     f64::from_bits(GIVEN.load(Ordering::Relaxed))
@@ -61,7 +64,7 @@ fn tolerance_given(scale: f64) -> f64 {
 /// [`is_members_box`], for **every** six finite numbers and whatever [`tolerance`] gives for the largest length the frame or the box has: the box is the frame's exactly when that length is finite
 /// and each side of the box is within the tolerance of the frame's.
 #[kani::proof]
-#[kani::stub(crate::write::groups::tolerance, tolerance_given)]
+#[kani::stub(crate::write::elements::groups::tolerance, tolerance_given)]
 fn a_box_is_the_frames_exactly_when_each_side_is_within_the_tolerance() {
     let (w, h, x0, y0, x1, y1): (f64, f64, f64, f64, f64, f64) = (kani::any(), kani::any(), kani::any(), kani::any(), kani::any(), kani::any());
     kani::assume(w.is_finite() && h.is_finite() && x0.is_finite() && y0.is_finite() && x1.is_finite() && y1.is_finite());
@@ -102,8 +105,6 @@ fn a_frame_is_the_box_from_its_origin_to_its_size() {
     kani::assume(w.is_finite() && h.is_finite());
     assert!(is_members_box((w, h), (0.0, 0.0, w, h)));
     kani::cover!((w > 0.0) & (h == 0.0), "a frame with no height");
-}
-
 }
 
 /// The tolerance grows with the size: the box of a frame 5,000 inches wide may have its left side a billionth of that (five millionths of an inch) off the origin, and not a tenth more, for **every**

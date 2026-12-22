@@ -1,8 +1,15 @@
 //! The text of pasted rich text (ours): the characters of an RTF document and its line and cell breaks, with none of its formatting. The
 //! RTF control words read are those that make characters (`\par`, `\line`, `\tab`, `\'hh` in Windows-1252, `\uN` with its `\ucN` fallback, the
 //! quotation marks, dashes and bullet) and those that open a destination whose text is not the document's (fonts, colours, styles, information, pictures,
+//! objects, headers, footers, notes, field instructions and every `\*` destination), which is left out. One pass over the bytes, at most `MAX_DEPTH`
 //! groups deep; broken groups refuse the paste. **A byte above ASCII in another code page or character set** (`\ansicpg`, a font's `\fcharset`) is not
 //! guessed at: the rich text then holds nothing to paste, so that the plain text beside it, which every program that copies rich text puts there too, is taken.
+
+mod walk;
+
+pub(super) use walk::read;
+
+use crate::draw::MAX_TEXT_CHARS;
 
 /// The text as it is made.
 struct Out {
@@ -43,4 +50,3 @@ impl Out {
         Ok(())
     }
 }
-

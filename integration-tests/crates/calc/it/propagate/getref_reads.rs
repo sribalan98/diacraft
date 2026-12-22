@@ -1,4 +1,5 @@
-//! A `GETREF` or `GETVAL` argument names a cell and is no read: a change to that cell does not work out the formula that holds the call ( "A `GETREF` or `GETVAL` argument: No", "`SETF`'s first argument, through `GETREF`: No, which is why it goes through `GETREF`",
+//! A `GETREF` or `GETVAL` argument names a cell and is no read: a change to that cell does not work out the formula that holds the call (
+//! "A `GETREF` or `GETVAL` argument: No", "`SETF`'s first argument, through `GETREF`: No, which is why it goes through `GETREF`",
 //! and the vectors).
 //!
 //! The dependency graph treated the argument as any reference, so a person's write to the cell a `SETF` names made the cell that holds the call dirty, and the call

@@ -1,3 +1,7 @@
+//! What the first bytes of a flat drawing say: its claim, and where the root's start tag and its `office:mimetype` value lie.
+
+use crate::package::flat::Claim;
+
 /// What the first bytes of a flat drawing say: its claim, and where the root's start tag and its `office:mimetype` value lie.
 #[derive(Debug, Clone)]
 pub(crate) struct Head {
@@ -22,3 +26,6 @@ impl Head {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/package/flat/head/tests.rs"]
+mod tests;

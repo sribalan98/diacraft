@@ -4,6 +4,7 @@ use super::*;
 use crate::Limits;
 use crate::cells::{Link, Role};
 use crate::geom::Pt;
+use crate::style::{CellKind, Direction};
 
 /// A drawing of the figures, with no more.
 fn drawing(figures: Vec<Painted>) -> Drawing {

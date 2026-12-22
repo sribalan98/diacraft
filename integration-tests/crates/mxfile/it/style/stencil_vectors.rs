@@ -6,8 +6,10 @@
 use diacraft_mxfile::Read;
 use diacraft_testkit::mxfile::{base64, deflate_raw, encode};
 
-use crate::mapping_vectors::shapes_model::{S, close, only, read_cells, top, vtx, warning};
-use crate::text_vectors::oracle;
+use crate::model::mapping_vectors::shapes_model::{S, close, only, read_cells, top, vtx, warning};
+use crate::model::text_vectors::oracle;
+
+const CONNECTED: &str = "<shape w=\"10\" h=\"10\"><connections><constraint x=\"0\" y=\"0.25\" perimeter=\"0\"/><constraint x=\"1\" y=\"0.75\" name=\"E\"/></connections><foreground><rect x=\"0\" y=\"0\" w=\"10\" h=\"10\"/><fill/></foreground></shape>";
 
 /// A vertex of `w` by `h` px at (0, 0) whose shape is the stencil of `xml`, with `more` of style behind it.
 fn cell(id: &str, xml: &str, more: &str, w: f64, h: f64) -> String {
@@ -177,7 +179,7 @@ fn a_stencil_that_fails_a_step_is_the_stand_in_and_the_page_stays_open() {
 #[test]
 fn a_stencil_with_a_document_type_refuses_the_open_as_a_page_with_one_does() {
     let xml = "<!DOCTYPE shape [<!ENTITY a \"b\">]><shape/>";
-    let file = crate::mapping_vectors::shapes_model::model("pageWidth=\"850\" pageHeight=\"1100\"", &cell("2", xml, "", 10.0, 10.0));
+    let file = crate::model::mapping_vectors::shapes_model::model("pageWidth=\"850\" pageHeight=\"1100\"", &cell("2", xml, "", 10.0, 10.0));
     let error = diacraft_mxfile::read(file.as_bytes(), &diacraft_mxfile::Limits::default()).unwrap_err();
     assert_eq!(error.class, "drawio_entity_refused");
 }
@@ -453,8 +455,6 @@ fn connections(shape: &diacraft_doc::Shape) -> Vec<(f64, f64)> {
         .collect()
 }
 
-const CONNECTED: &str = "<shape w=\"10\" h=\"10\"><connections><constraint x=\"0\" y=\"0.25\" perimeter=\"0\"/><constraint x=\"1\" y=\"0.75\" name=\"E\"/></connections><foreground><rect x=\"0\" y=\"0\" w=\"10\" h=\"10\"/><fill/></foreground></shape>";
-
 #[test]
 fn a_stencils_connections_give_the_connection_rows_unless_the_cell_has_its_own_points() {
     let read = read_stencil(CONNECTED, 100.0, 100.0);
@@ -550,7 +550,7 @@ fn what_a_shared_stencil_costs_each_of_its_cells_is_charged_even_when_it_draws_n
     let nothing = "<line x=\"1\" y=\"1\"/>".repeat(5_000);
     let style = format!("shape=stencil({});", encode(&shape_of(&format!("<path>{nothing}</path><stroke/>"))));
     let cells: String = (0..100).map(|i| vtx(&format!("c{i}"), "1", &style, 0.0, 0.0, 10.0, 10.0)).collect();
-    let file = crate::mapping_vectors::shapes_model::model("pageWidth=\"850\" pageHeight=\"1100\"", &cells);
+    let file = crate::model::mapping_vectors::shapes_model::model("pageWidth=\"850\" pageHeight=\"1100\"", &cells);
     let read = diacraft_mxfile::read(file.as_bytes(), &diacraft_mxfile::Limits::default()).unwrap();
     assert!(read.report.work.model_items >= 100 * 5_000, "{:?}", read.report.work);
     let tight = diacraft_mxfile::Limits { max_read_work: read.report.work.total() - 1, ..diacraft_mxfile::Limits::default() };

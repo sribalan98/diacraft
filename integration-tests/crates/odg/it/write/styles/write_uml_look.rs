@@ -1,8 +1,9 @@
-//! Item 5: **what another program draws of a UML classifier is what DiaCraft draws.** Two rules of the writer, each seen first in headless
+//! **What another program draws of a UML classifier is what DiaCraft draws** (item 5). Two rules of the writer, each seen first in headless
 //! LibreOffice 26.8.3.1, where a Class and an Interface joined by an association drew as boxes with the connector routed off the page and the keyword `«Stereotype»` over the Class's name.
 //!
-//! * A shape whose text is hidden (`HideText`) is written with no characters, and its words come back from DiaCraft's data: a hidden keyword line is not drawn, and a hidden template parameter box, 0
-//!   by 0, no longer makes LibreOffice take the group for a rectangle metres wide.
+//! * A shape whose text is hidden (`HideText`) is written with no characters, and its words come back from DiaCraft's data: a hidden keyword line is
+//!   not drawn, and a hidden template parameter box, 0 by 0, holds no characters that would make LibreOffice take the group for a rectangle metres
+//!   wide.
 //! * A group whose first four connection rows are the four side middles in an order of its own (a classifier's: left, right, bottom, top) names the side each row is on, and its entry in the document
 //!   file says the four, so that the file read again gives each id its row. A save into a file that numbers a group another way than the file did names the ends glued to it again.
 
@@ -12,10 +13,10 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Row, Section, Shape, Text, TextPart};
 use diacraft_odg::{OriginalPackage, WriteOptions, write_with};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Open, custom, move_by, open, open_bytes, part};
-use crate::write_groups::{cell, group, member};
-use crate::write_new::{connector, glue, push_shape, rectangle};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Open, custom, move_by, open, open_bytes, part};
+use crate::write::shapes::write_groups::{cell, group, member};
+use crate::write::shapes::write_new::{connector, glue, push_shape, rectangle};
 
 fn words(text: &str) -> Arc<Text> {
     Arc::new(Text { parts: vec![TextPart::Chars(Arc::from(text))], ..Text::default() })

@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn the_marker_words_are_the_designs() {
     for (word, part) in [

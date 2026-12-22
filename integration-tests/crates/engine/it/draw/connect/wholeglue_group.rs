@@ -1,23 +1,19 @@
-//! A connector inside a group, glued to the whole of a sibling shape with its other end free, goes the whole way round the four formats (`.odg`, `.diacraft`, VSDX, `.diacraft`, `.odg`).
+//! A connector inside a group, glued to the whole of a sibling shape with its other end free, goes the whole way round the four formats (`.odg`,
+//! `.diacraft`, VSDX, `.diacraft`, `.odg`). The VSDX holds, for such an end, the glue formulas and the trigger of whole-shape glue and the cells of a
+//! connector the application routes, and the `.odg` written from what that file reads back gives back what the file has.
 //!
-//! The VSDX the third convert writes holds, for such an end, the glue formulas and the trigger of whole-shape glue and the cells of a connector the application routes. The `.odg` that is
-//! written from what that file reads back must be written, and must give back what the file has: the last convert refused it, "a shape that carries tier 2 is not read back as the model
-//! has it: a cell of the shape" (a connector outside a group was written).
-//!
-//! **The cause:** a cell DiaCraft's data carries on a connector that the markup cannot say (the glue formula of an end) is judged by the reader against the markup's own ends, which are
-//! the page's, while the model holds the ends of a member of a group in the group's frame. The carried end was taken for one another program had moved, and the file's own end stood: no
-//! formula, so the file did not read back as the model had it. A connector outside a group has the page for its frame, and was written. The writer now carries the ends of a member in the
-//! page's frame, which the reader takes the group's corner off, as it does the markup's.
-//!
-//! The drawing is built in code from the vector: a page that holds a group with a rectangle (text "Alder") and a connector of type line glued to the rectangle as a whole
-//! (`draw:start-shape` and no glue point), whose other end is free.
+//! A cell DiaCraft's data carries on a connector that the markup cannot say (the glue formula of an end) is judged by the reader against the markup's
+//! own ends, which are the page's, while the model holds the ends of a member of a group in the group's frame: the writer carries the ends of a
+//! member in the page's frame, which the reader takes the group's corner off, as it does the markup's. The drawing is built in code: a page that
+//! holds a group with a rectangle (text "Alder") and a connector of type line glued to the rectangle as a whole (`draw:start-shape` and no glue
+//! point), whose other end is free.
 
 use diacraft_doc::{Document, Shape, ShapeList, Value};
 use diacraft_engine::{EngineError, Session};
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing};
 
 /// The rectangle of the vector: a member of the group, with the text "Alder".
 const RECTANGLE: &str = r#"<draw:rect draw:style-name="gr1" draw:text-style-name="P1" draw:layer="layout" draw:name="r1" xml:id="r1" draw:id="r1" svg:width="4cm" svg:height="2cm" svg:x="3cm" svg:y="10cm"><text:p>Alder</text:p></draw:rect>"#;

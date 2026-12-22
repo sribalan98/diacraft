@@ -8,7 +8,9 @@
 //! **A colour is short.** A value longer than [`MAX_COLOUR_BYTES`] is no colour, before any of it is looked at, so that a megabyte of `light-dark(` or of spaces costs nothing. Nothing
 //! here recurses: `light-dark` takes the first colour of its arguments and that one may not be a `light-dark`, and the arguments of a function are at most four.
 
-use crate::decode::{hex_digit, trim_js};
+use diacraft_color::hex_digit;
+
+use crate::read::decode::trim_js;
 use crate::style::keys::{Key, parse_decimal};
 
 /// The longest colour value, in bytes: 256 holds `light-dark(rgba(255, 255, 255, 0.5), rgba(0, 0, 0, 0.5))` three times over. A longer value is a bad value.
@@ -224,10 +226,5 @@ pub fn hsl_to_rgb(h: f64, s: f64, l: f64) -> [f64; 3] {
 }
 
 #[cfg(test)]
-mod tests {
-        assert_eq!(
-            [to_u8(-3.0), to_u8(0.4), to_u8(0.5), to_u8(254.5), to_u8(1e300), to_u8(f64::NAN), to_u8(f64::INFINITY)],
-            [0, 0, 1, 255, 255, 0, 255]
-        );
-    }
-}
+#[path = "../../../../unit-tests/crates/mxfile/src/style/colour/tests.rs"]
+mod tests;

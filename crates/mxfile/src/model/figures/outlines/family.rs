@@ -1,6 +1,10 @@
+//! What a shape's name says it is (the table): the outline it gets.
+
+use crate::style::Corners;
 
 /// What a shape's name says it is (the table): the outline it gets.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::model) enum Family {
     /// No name, `label`, `rectangle`, `rect`, `text` and `table`: the box.
     Box,
     Ellipse,
@@ -21,6 +25,9 @@
     PartialRect,
     Waypoint,
     Swimlane,
+    /// `shape=image`: the outline of a picture, which the images stage makes a `Foreign` shape or a group with a picture member; the box of a placeholder.
+    Image,
+    /// `shape=stencil(...)`: an inline stencil, which [`stencil`](crate::model::figures::stencil) draws (M-STENCIL); the box when it cannot.
     Stencil,
     /// Any other name, `mxgraph.*` included: the box as a stand-in (S-R13), counted by its name.
     Stand,
@@ -28,6 +35,7 @@
 
 impl Family {
     /// The family of a `shape` value (`None` when the style names none, or `none` took it away).
+    pub(in crate::model) fn of(name: Option<&str>) -> Family {
         match name {
             None | Some("label" | "rectangle" | "rect" | "text" | "table") => Family::Box,
             Some("ellipse") => Family::Ellipse,
@@ -54,6 +62,7 @@ impl Family {
     }
 
     /// What kind of corners `rounded=1` rounds (S-R19): `None` for the shapes that have none.
+    pub(in crate::model) fn corners(self) -> Option<Corners> {
         match self {
             Family::Box | Family::Process | Family::Swimlane | Family::PartialRect | Family::Stand | Family::Image => Some(Corners::Box),
             Family::Rhombus
@@ -70,3 +79,7 @@ impl Family {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/mxfile/src/model/figures/outlines/family/tests.rs"]
+mod tests;

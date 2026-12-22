@@ -1,6 +1,9 @@
 use diacraft_container::Work;
 use diacraft_container::zip::{ArchiveWriter, Method};
 
+use super::super::super::package::media::*;
+use crate::package::{DRAWING_MEDIA_TYPE, TEMPLATE_MEDIA_TYPE};
+
 const URI: &str = "urn:oasis:names:tc:opendocument:xmlns:manifest:1.0";
 
 /// A package of a manifest whose root row says `root` (none when `None`) and of a `mimetype` that holds `mimetype` by `method`, first in the archive or

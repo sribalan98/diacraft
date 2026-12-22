@@ -27,6 +27,8 @@ pub(super) struct Link {
     pub lie: Lie,
     /// Whether the child is too far from its parent to be lined up with it ([`far_of`]).
     pub far: bool,
+}
+
 /// The limit of "almost aligned": the boxes are apart along one axis and share some of the other. Boxes that only touch are apart, as Auto Space's columns have it.
 pub(super) fn lie_of(parent: Rect, child: Rect) -> Lie {
     let share = |a: (f64, f64), b: (f64, f64)| a.0 < b.1 - TOUCH && b.0 < a.1 - TOUCH;
@@ -47,8 +49,6 @@ pub(super) fn far_of(lie: Lie, parent: Rect, child: Rect, spacing: P) -> bool {
         Lie::Slanted => return false,
     };
     !within_line(gap, spacing)
-}
-
 }
 
 /// The connectors of `read` as links, in the order they are drawn. `limit` is the page's two spacings when the link length counts (nothing selected), `None` when it does not.

@@ -6,12 +6,12 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::text_view;
 use serde_json::{Value, json};
 
-use crate::edit::id_of;
-use crate::native_common::{Dir, PINNED};
+use crate::draw::shapes::edit::id_of;
+use crate::support::native_common::{Dir, PINNED};
 use crate::{blank_session, run};
 
-/// A drawing of the six 0.2.5 single-shape positions (the fixture; its executive, shape 1, holds a picture).
-const OLD_SIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/org_families/old-six.diacraft");
+/// A drawing of the six 0.2.5 single-shape positions (the old-six fixture; its executive, shape 1, holds a picture).
+const OLD_SIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../integration-tests/crates/engine/it/draw/relayout/org_families/old-six.diacraft");
 
 fn opened(path: &str) -> Session {
     let mut s = Session::isolated();
@@ -78,7 +78,7 @@ fn facts(s: &mut Session) -> Value {
         if sel["position"] != true {
             continue;
         }
-        let id = sel["id"].as_u64().unwrap() as u32;
+        let id = u32::try_from(sel["id"].as_u64().unwrap()).unwrap();
         let view = text_view(doc, page, id).unwrap();
         let corners = diacraft_engine::draw::shape_corners(doc, page, id).unwrap();
         let at: Vec<f64> = [corners.iter().map(|p| p.0).sum::<f64>() / 4.0, corners.iter().map(|p| p.1).sum::<f64>() / 4.0]
@@ -95,8 +95,8 @@ fn facts(s: &mut Session) -> Value {
     json!({"positions": info["positions"], "links": info["links"], "layout": info["layout"], "shapes": shapes})
 }
 
-/// What an `.odg` save of the chart loses by the check after a save: **nothing**. A connector between two shapes was named for its connection points, its route, its line
-/// end, its label and its outline, by a drawing of plain rectangles as well, and the test held the chart to what those lose; the writer and the check now agree on all of them.
+/// What an `.odg` save of the chart loses by the check after a save: **nothing**. The writer and the check agree on a connector's connection points,
+/// its route, its line end, its label and its outline.
 fn assert_nothing_differs(saved: &Value) {
     assert_eq!((saved["checked"]["done"].as_bool(), saved["checked"]["classes"].clone()), (Some(true), json!([])), "{saved}");
 }
@@ -193,7 +193,7 @@ fn an_odg_holds_a_group_positions_picture_and_refuses_a_single_shapes_in_words()
     made(&mut s, &dir, true);
     let saved = run(&mut s, "file.save_as", json!({ "path": dir.path("pic.odg") }));
     assert_nothing_differs(&saved);
-    // The single form: the 0.2.5 drawing (the fixture), whose executive (shape 1) holds a picture.
+    // The single form: the 0.2.5 drawing (the old-six fixture), whose executive (shape 1) holds a picture.
     let mut old = blank_session();
     old.pin_clock(Some(PINNED));
     run(&mut old, "file.open", json!({ "path": OLD_SIX }));

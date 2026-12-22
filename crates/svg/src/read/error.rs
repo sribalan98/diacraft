@@ -3,6 +3,12 @@
 //! **No error holds file content** beyond the name of an SVG element or feature from this module's own list: pasted data is hostile, and a
 //! message goes to a person and to a log.
 
+mod feature;
+mod note_kind;
+
+pub use feature::Feature;
+pub use note_kind::{Note, NoteKind};
+
 use std::fmt;
 
 /// Why [`crate::read::read`] gives nothing. A refused read changes nothing: it returns no shapes.
@@ -77,5 +83,5 @@ impl fmt::Display for ReadError {
 impl std::error::Error for ReadError {}
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/svg/src/read/error/tests.rs"]
+mod tests;

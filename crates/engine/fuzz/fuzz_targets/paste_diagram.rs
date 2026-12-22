@@ -4,7 +4,7 @@
 //! The properties: nothing panics; the shapes a paste makes read back from the clipboard's format within a copy's caps; text, pictures and lists keep the laws
 //! of `paste_data`. No file is read and nothing is fetched.
 //!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); no corpus is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); no corpus is committed.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;

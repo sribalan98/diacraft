@@ -1,5 +1,5 @@
-//! The laws of the `graph_open`, `graphml_open` and `mermaid_open` targets, which the engine's tests include (`tests/it/dot_fuzzed.rs`, `tests/it/graphml_fuzzed.rs`,
-//! `tests/it/mermaid_fuzzed.rs`): the first bytes of a file called as a graph is, which say how much of it may be read, and the same bytes opened as a graph. No file is read.
+//! The laws of the `graph_open`, `graphml_open` and `mermaid_open` targets, which the engine's tests include (`integration-tests/crates/engine/it/io/formats/dotfile/dot_fuzzed.rs`, `integration-tests/crates/engine/it/io/formats/graphmlfile/graphml_fuzzed.rs`,
+//! `integration-tests/crates/engine/it/io/formats/mermaidfile/mermaid_fuzzed.rs`): the first bytes of a file called as a graph is, which say how much of it may be read, and the same bytes opened as a graph. No file is read.
 
 use diacraft_engine::doc::Document;
 use diacraft_engine::external::{self, Content, Kind};

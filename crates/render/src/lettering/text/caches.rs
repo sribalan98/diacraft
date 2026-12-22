@@ -1,12 +1,31 @@
+//! What the renderer keeps between frames for text.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use diacraft_fonts::Face;
+use diacraft_text::Laid;
+use kurbo::BezPath;
+
+use crate::frames::limits::{MAX_LAYOUT_CACHE, MAX_OUTLINE_CACHE};
+
 /// The fewest entries a share's cache keeps, however many shares there are.
 const MIN_SHARE_CACHE: usize = 64;
 
+/// What the renderer keeps between frames for text. A face's outline would be parsed again on each call, and laying out characters no
+/// face covers is slow (75 ms for 2,048 of them on one measure), so panning over the same text does not pay for either again.
 pub(crate) struct Caches {
     /// Outlines by face and glyph; `None` for a glyph the face draws as blank.
     outlines: HashMap<(u64, u32), Option<Arc<BezPath>>>,
     /// Laid-out blocks by a hash of everything the layout was given.
+    pub(super) layouts: HashMap<u64, Arc<Laid>>,
+    /// How many blocks have been laid out since the renderer was made (not put back to 0 by [`Caches::clear`]).
+    pub(super) laid_out: u64,
+    /// Pictures decoded.
+    pub(crate) pictures: crate::painting::picture::Pictures,
     /// How many outlines and layouts are kept before the table is emptied.
     max_outlines: usize,
+    pub(super) max_layouts: usize,
 }
 
 impl Caches {
@@ -16,6 +35,7 @@ impl Caches {
             outlines: HashMap::new(),
             layouts: HashMap::new(),
             laid_out: 0,
+            pictures: crate::painting::picture::Pictures::default(),
             max_outlines,
             max_layouts,
         }
@@ -56,3 +76,4 @@ impl Default for Caches {
     fn default() -> Caches {
         Caches::with_caps(MAX_OUTLINE_CACHE, MAX_LAYOUT_CACHE)
     }
+}

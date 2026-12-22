@@ -1,5 +1,4 @@
 //! Through the catalogue: what a stencil family declares in its metadata (`ActionRow::does`, `Catalog::on_drop`) is what runs, with no declaration of a test's.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use serde_json::{Value, json};
 

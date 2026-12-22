@@ -1,0 +1,34 @@
+case	text	stroke	begin	end	place	length
+whole	---	Normal				
+whole	-----	Normal				
+whole	-->	Normal		Point		
+whole	---->	Normal		Point		
+whole	--o	Normal		Circle		
+whole	--x	Normal		Cross		
+whole	<-->	Normal	Point	Point		
+whole	o--o	Normal	Circle	Circle		
+whole	x--x	Normal	Cross	Cross		
+whole	===	Thick				
+whole	===>	Thick		Point		
+whole	<==>	Thick	Point	Point		
+whole	-.-	Dotted				
+whole	-.->	Dotted		Point		
+whole	-..-	Dotted				
+whole	-...-x	Dotted		Cross		
+whole	<-.->	Dotted	Point	Point		
+whole	~~~	Invisible				
+whole	~~~~~	Invisible				
+before	-- yes -->	Normal				
+before	--yes-->	Normal				
+before	== big ==>	Thick				
+before	-. maybe .->	Dotted				
+before	-.maybe.->	Dotted				
+before	<-- both -->	Normal	Point			
+before	x-- both --x	Normal	Cross			
+closing	yes --> B	Normal		Point	4	3
+closing	a-b - c ---> B	Normal		Point	8	4
+closing	plain --- B	Normal			6	3
+closing	a == b --> B	Normal		Point	7	3
+closing	a -- b ==x B	Thick		Cross	7	3
+closing	v1.2 ... .-> B	Dotted		Point	9	3
+closing	a-b -.- B	Dotted			4	3

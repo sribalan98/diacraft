@@ -1,9 +1,10 @@
-//! The element-level comparison (design, "Order of work" step 3): what it finds, by path, and what it tells apart. An echo passes every
+//! The element-level comparison: what it finds, by path, and what it tells apart. An echo passes every
 //! test of an unedited save, so each test here plants one change of a known kind and asks for exactly that change and nothing else.
 
 use diacraft_odg::{DiffCounts, ElementChange, Limits, PackageDiff, PartDiff, diff_packages};
 
-use crate::build::{DRAWING, content, drawing, files, package, page, replace, shape, shapes, with_manifest, write};
+use crate::support::build::{DRAWING, content, drawing, files, package, page, replace, shape, shapes, with_manifest, write};
+use crate::support::{item_deflated, item_stored};
 
 const PAGE2: &str = "/office:document-content/office:body/office:drawing/draw:page[2]";
 
@@ -185,7 +186,7 @@ fn text_reordered_attributes_and_roots_are_told() {
     assert_eq!(part.counts, DiffCounts { changed: 1, ..DiffCounts::default() }, "{part:#?}");
     assert!(part.changed[0].text);
     // Another root: the root removed and another added.
-    let styles_root = crate::build::styles();
+    let styles_root = crate::support::build::styles();
     let b = write(Some(DRAWING), &with_manifest(DRAWING, replace(files(""), "content.xml", styles_root.into_bytes())));
     let part = diff(&drawing(""), &b).parts.remove(0);
     assert_eq!((part.removed[0].path.as_str(), part.added[0].path.as_str()), ("/office:document-content", "/office:document-styles"));
@@ -332,12 +333,12 @@ fn a_diff_is_empty_only_when_nothing_differs() {
 fn entries_whose_headers_changed_are_listed_with_what_changed() {
     // The same bytes in both, under headers that say other things: a local extra field added to one entry, and a flag set on another. R26
     // asks an edited save to keep these, and a comparison that looked at bytes alone would not see them go.
-    use crate::zipbuild::{Item, build};
+    use crate::support::zipbuild::{Item, build};
     let parts = with_manifest(DRAWING, files(&page("p1", &shapes(1))));
     let items = |stamp: bool| -> Vec<Item> {
-        let mut items = vec![Item::stored("mimetype", DRAWING.as_bytes())];
+        let mut items = vec![item_stored("mimetype", DRAWING.as_bytes())];
         for (name, data) in &parts {
-            let item = Item::deflated(name, data);
+            let item = item_deflated(name, data);
             items.push(match name.as_str() {
                 "styles.xml" if stamp => item.with_local_extra(&[0x55, 0x54, 1, 0, 1]),
                 "meta.xml" if stamp => item.with_flags(0x0800),
@@ -366,17 +367,17 @@ fn entries_whose_headers_changed_are_listed_with_what_changed() {
 
 #[test]
 fn the_data_descriptor_bit_is_the_saves_own_on_an_entry_whose_bytes_differ_and_a_change_of_header_on_one_whose_bytes_do_not() {
-    // Census: a save that changes an entry writes it under headers that state its sizes, with no data descriptor, so on an entry
+    // A save that changes an entry writes it under headers that state its sizes, with no data descriptor, so on an entry
     // whose bytes differ the descriptor's bit (bit 3) is not a change of header; on an entry whose bytes are the same it is (a copy that gave a descriptor
     // up has rewritten the header, which is what `headers_changed` is for), and every other flag is compared on both.
-    use crate::zipbuild::{Item, build};
+    use crate::support::zipbuild::{Item, build};
     let parts = with_manifest(DRAWING, files(&page("p1", &shapes(1))));
     // The entry `meta.xml` is flagged with a descriptor in the first package, and not in the second, which may hold other bytes, and other flags.
     let items = |descriptor: bool, flags: u16, meta: &[u8]| -> Vec<Item> {
-        let mut items = vec![Item::stored("mimetype", DRAWING.as_bytes())];
+        let mut items = vec![item_stored("mimetype", DRAWING.as_bytes())];
         for (name, data) in &parts {
             let data: &[u8] = if name == "meta.xml" { meta } else { data };
-            let item = Item::deflated(name, data);
+            let item = item_deflated(name, data);
             items.push(match name.as_str() {
                 "meta.xml" if descriptor => {
                     let mut after = 0x0807_4B50u32.to_le_bytes().to_vec();
@@ -425,7 +426,7 @@ fn the_xml_compared_on_each_side_is_held_to_its_cap() {
     let error = diff_packages(&a, &b, &under).unwrap_err();
     assert_eq!(error.class(), "too_much_xml", "{error}");
     // The read of a package looks through `content.xml` and `styles.xml` for macros under the same cap.
-    let both = length + crate::build::styles().len() as u64;
+    let both = length + crate::support::build::styles().len() as u64;
     assert!(diacraft_odg::Package::read(&a, &Limits { max_xml_bytes: both, ..Limits::default() }).is_ok());
     let error = diacraft_odg::Package::read(&a, &Limits { max_xml_bytes: both - 1, ..Limits::default() }).unwrap_err();
     assert_eq!(error.class(), "too_much_xml");

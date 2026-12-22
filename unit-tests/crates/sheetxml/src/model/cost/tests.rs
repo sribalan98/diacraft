@@ -1,3 +1,12 @@
+use super::*;
+
+/// A node of the map that holds the cells of one place: eleven keys and eleven values, and a parent pointer and two counts (the standard library's layout),
+/// as the allocator hands it out.
+const CELLS_LEAF_BYTES: u64 =
+    chunk(((11 * (std::mem::size_of::<diacraft_doc::CellName>() + std::mem::size_of::<diacraft_doc::Cell>()) + 12).div_ceil(8)) * 8) as u64;
+
+/// An inner node of that map: a leaf and twelve edges.
+const CELLS_INNER_BYTES: u64 =
     chunk(((11 * (std::mem::size_of::<diacraft_doc::CellName>() + std::mem::size_of::<diacraft_doc::Cell>()) + 12).div_ceil(8)) * 8 + 12 * 8) as u64;
 
 #[test]

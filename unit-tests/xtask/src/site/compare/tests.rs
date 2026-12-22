@@ -3,8 +3,8 @@
 
 use std::collections::BTreeMap;
 
-use super::compare::{self, Comparison, PAGE, Value};
-use super::settings::Settings;
+use super::super::compare::{self, Comparison, PAGE, Value};
+use super::super::settings::Settings;
 
 const CHECKLIST: &str = "# Parity checklist\n\n> **Last reviewed:** 2026-11-22\n\n<!-- SUMMARY -->\nsummary\n\n## Rows\n\n| Area | Feature | Priority | Status |\n|---|---|---|---|\n\
 | A | a | P0 | D |\n| A | b | P1 | D |\n| A | c | P1 | P |\n| A | d | P2 | M |\n| B | e | P2 | M |\n| B | [f](ui-parity.md#f) | P2 | M |\n";
@@ -463,7 +463,7 @@ fn a_caption_names_the_plan_of_the_reference_app_and_the_legend_lists_the_captio
 
 /// The reference app's name as a page may write it: the one name of the deny list a page may hold, with a capital (the sources never spell it).
 fn reference_name() -> String {
-    let name = xtask::brands::SITE_PAGE_NAMES[0];
+    let name = xtask::release::brands::SITE_PAGE_NAMES[0];
     format!("{}{}", name[..1].to_uppercase(), &name[1..])
 }
 
@@ -474,8 +474,8 @@ fn read(rel: &str) -> String {
 /// The settings of the repository's site, with the data the page is made from.
 fn real_settings() -> Settings {
     let root = xtask::root();
-    let version = super::workspace_version(&root).unwrap();
-    let mut settings = super::settings::load(&root.join("site"), &version).unwrap();
+    let version = super::super::workspace_version(&root).unwrap();
+    let mut settings = super::super::settings::load(&root.join("site"), &version).unwrap();
     settings.comparison = Some(std::sync::Arc::new(compare::load(&root).unwrap()));
     settings
 }
@@ -488,7 +488,7 @@ fn the_data_of_the_repository_is_read_and_covers_every_checklist_row_once() {
     let total = |counts: [usize; 4]| counts.iter().sum::<usize>();
     assert_eq!([total(reference), total(drawio), total(libreoffice), total(ours)], [total(reference); 4], "{rows}");
     assert_eq!(reference[3] + ours[3], 0, "the reference column and DiaCraft's are never unknown");
-    // The research's counts for the columns that no checklist moves (docs/parity-matrix.md, "Counts at this commit").
+    // The research's counts for the columns that no checklist moves (docs/website.md, "The feature comparison page", Counts).
     assert_eq!(reference, [150, 1, 4, 0]);
     assert_eq!(libreoffice, [22, 79, 49, 5]);
     assert_eq!(drawio, [17, 116, 22, 0]);
@@ -507,7 +507,7 @@ fn the_page_lists_the_three_features_that_only_diacraft_has_and_no_other() {
 
 fn render_site_page(page: &str, settings: &Settings) -> String {
     let url = format!("{}/feature-comparison", settings.domain);
-    super::settings::render_page(page.to_owned(), settings, PAGE, &url).unwrap()
+    super::super::settings::render_page(page.to_owned(), settings, PAGE, &url).unwrap()
 }
 
 #[test]
@@ -580,7 +580,7 @@ fn hand_written(page: &str) -> String {
 fn the_page_carries_the_notices_the_trademarks_ask_for() {
     let page = read(&format!("site/{PAGE}"));
     // The notice in one line of the page, and the sentences the owner required.
-    assert!(page.lines().any(|line| line.contains(xtask::brands::COMPARE_NOTICE)), "the page has the notice in one line");
+    assert!(page.lines().any(|line| line.contains(xtask::release::brands::COMPARE_NOTICE)), "the page has the notice in one line");
     let reference = reference_name();
     for sentence in [
         "draw.io is a registered trademark of draw.io Ltd.".to_owned(),
@@ -588,7 +588,7 @@ fn the_page_carries_the_notices_the_trademarks_ask_for() {
         "DiaCraft is not affiliated with or endorsed by Microsoft, draw.io Ltd or The Document Foundation.".to_owned(),
         format!("{reference} is a trademark of the Microsoft group of companies."),
     ] {
-        assert!(xtask::brands::COMPARE_NOTICE.contains(&sentence), "{sentence}");
+        assert!(xtask::release::brands::COMPARE_NOTICE.contains(&sentence), "{sentence}");
     }
     // LibreOffice: every mention in the head carries the mark; the first in the page is bold with it; every column head is bold with it; the name is written whole and no logo is on the page.
     let (head, body) = page.split_once("<main").unwrap();

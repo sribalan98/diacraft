@@ -1,26 +1,19 @@
 //! The comments of a document: what a reviewer says about a shape or a page.
 //!
-//! The VSDX comments part is an author list and a comment list, each comment with the page and
-//! optionally the shape it is on, its author, its dates and its plain text. The window's rules: a comment on
-//! a shape stays with the shape when it moves (it names the shape by its id, so no move can part them), a comment with no shape is the page's, and
-//! the Comments pane lists comments with their replies. A reply is a comment with a `parent`. VSDX's comments part has no thread link (the save notes of each format say what they keep of a thread).
+//! The VSDX comments part is an author list and a comment list; it has no thread link. A comment
+//! names its shape by its id, so no move parts them, and one with no shape is the page's. [`Comments`] is
+//! two persistent lists ([`SharedVec`]), so a clone of a document copies two pointers and an edit of one comment copies one chunk. **A thread is one
+//! level deep**: a reply's `parent` has no parent, and a reply to a reply joins the thread of the comment it answers.
 //!
-//! **The model.** [`Comments`] is two persistent lists ([`SharedVec`]): the authors and the comments, in file order (a VSDX file's threads are put in the order of their dates, each
-//! in its own places). A clone of a document copies
-//! two pointers, and an edit of one comment copies one chunk of the list, so a drawing of 100,000 comments is not copied by an undo step each.
-//! **A thread is one level deep:** a reply's `parent` is a comment that has no parent, and a reply to a reply joins the thread of the comment it
-//! answers. A reply sits where its comment sits (same page, same shape).
-//!
-//! **Caps** (project rules; no spec gives them): at most [`MAX_COMMENTS`] comments, [`MAX_COMMENT_AUTHORS`] authors, [`MAX_COMMENT_TEXT_BYTES`]
-//! bytes of text in a comment and [`MAX_COMMENTS_TEXT_BYTES`] bytes of text between all of them. They hold at each door: [`Comments::from_parts`]
-//! is the door a file enters by, and [`Comments::add`], [`Comments::edit`] and [`Comments::author_for`] are the commands'. A walk over the comments
-//! is one pass; nothing here searches the list once for each comment (the ids of a file are checked with a set).
+//! **Caps** (project rules): [`MAX_COMMENTS`], [`MAX_COMMENT_AUTHORS`], [`MAX_COMMENT_TEXT_BYTES`] and [`MAX_COMMENTS_TEXT_BYTES`]. They hold at each
+//! door: [`Comments::from_parts`] for a file, and [`Comments::add`], [`Comments::edit`] and [`Comments::author_for`] for the commands. A walk is one
+//! pass (a set checks a file's ids).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::raw::RawAttrs;
-use crate::shared::{Iter, SharedVec};
+use crate::sheet::raw::RawAttrs;
+use crate::sheet::shared_vec::{Iter, SharedVec};
 
 /// Most comments a document holds: 100,000. A project rule: a real drawing holds a few dozen, and a pane of a hundred thousand is no pane.
 pub const MAX_COMMENTS: usize = 100_000;
@@ -114,6 +107,9 @@ pub struct NewComment {
 }
 
 /// The comments of a document: its authors and its comments (`Comments`).
+///
+/// The comments are in file order, and a VSDX file's threads are put in the order of their dates, each in its own places. A reply made here sits
+/// where its comment sits; one a file put elsewhere keeps its place, and is a thread's first when that comment goes.
 #[derive(Clone, Debug, Default)]
 pub struct Comments {
     /// `ShowCommentTags`: whether the markers of the comments show on the page. `None` is the attribute left out, and the markers show.
@@ -127,7 +123,7 @@ pub struct Comments {
     /// So its writer records these, and any threads that the part alone would not be read as. Not content: two documents that differ in it only are equal.
     pub threads_recorded: bool,
     authors: SharedVec<Arc<CommentAuthor>>,
-    items: SharedVec<Arc<Comment>>,
+    pub(crate) items: SharedVec<Arc<Comment>>,
     /// The bytes of the text of every comment, kept as comments come and go so that a cap is one comparison.
     text_bytes: u64,
 }
@@ -176,11 +172,6 @@ impl Comments {
     /// The bytes of text all the comments hold.
     pub fn text_bytes(&self) -> u64 {
         self.text_bytes
-    }
-
-    /// The list of comments, behind the pointer a clone shares it by (`None` when there are none): what a count of the memory a model holds counts by.
-    pub fn items_list(&self) -> &SharedVec<Arc<Comment>> {
-        &self.items
     }
 
     /// The comments of a file: every list is checked once (the caps, a repeated id), and the replies are made one level deep. Nothing is refused for a
@@ -312,7 +303,6 @@ impl Comments {
         Ok(())
     }
 
-
     /// Makes replies of the comments `links` name, `(reply, comment answered)`, and says how many were made (a VSDX file's comments part holds no thread; DiaCraft's own
     /// part says which comments answer which, and a file with none is read by its anchors). A link is made only when both comments are here, the reply is not the comment it answers, neither is a reply already or named as one
     /// by another link, and they are on the same page and the same shape: any other is left out. One pass of the list whatever the number of links.
@@ -399,8 +389,8 @@ impl Comments {
         self.drop_where(|c| c.page == page)
     }
 
-    /// Takes out the comments on the shapes `shapes` of the page `page`, and the replies to them (a reply sits where its comment sits, so they are
-    /// among them), and says how many went. Shapes taken out of the drawing take their comments.
+    /// Takes out the comments on the shapes `shapes` of the page `page`, the replies that sit there among them, and says how many went. Shapes taken
+    /// out of the drawing take their comments.
     pub fn remove_shapes(&mut self, page: u32, shapes: &BTreeSet<u32>) -> usize {
         if shapes.is_empty() {
             return 0;
@@ -437,18 +427,29 @@ impl Comments {
         places.len()
     }
 
-    /// Takes out every comment `gone` says, and says how many went. A few comments of a long list are taken out one at a time from the end, each
-    /// rebuilding only the chunks from its place on; many are taken out by one rebuild of the list from the first of them on.
+    /// Takes out every comment `gone` says, and says how many went. A few comments of a long list whose places sum to no more than the tail are
+    /// taken out one at a time from the end, each rebuilding only the chunks from its place on; the rest are taken out by one rebuild of the list
+    /// from the first of them on.
     fn drop_where(&mut self, gone: impl Fn(&Comment) -> bool) -> usize {
+        let len = self.items.len();
         let Some(first) = self.items.iter().position(|c| gone(c)) else { return 0 };
-        let (mut dropped, mut freed) = (0_usize, 0_u64);
-        for c in self.items.iter().skip(first).filter(|c| gone(c)) {
+        let tail = len.saturating_sub(first);
+        let (mut dropped, mut freed, mut copying) = (0_usize, 0_u64, 0_usize);
+        let (mut expensive, mut firsts) = (false, HashSet::new());
+        for (at, c) in self.items.iter().enumerate().skip(first) {
+            if !gone(c) {
+                continue;
+            }
             dropped += 1;
             freed = freed.saturating_add(c.text.len() as u64);
+            firsts.extend(c.parent.is_none().then_some(c.id));
+            if !expensive {
+                copying = copying.saturating_add(len - at);
+                expensive = copying > tail;
+            }
         }
-        let tail = self.items.len().saturating_sub(first);
-        if dropped.saturating_mul(8) < tail.max(8) {
-            let mut at = self.items.len();
+        if !expensive && dropped.saturating_mul(8) < tail.max(8) {
+            let mut at = len;
             while at > first {
                 at -= 1;
                 if self.items.get(at).is_some_and(|c| gone(c)) {
@@ -460,6 +461,13 @@ impl Comments {
             self.items = SharedVec::from_vec(rebuilt);
         }
         self.text_bytes = self.text_bytes.saturating_sub(freed);
+        // A reply that stays while its thread's first comment goes is a thread's first, where it sits.
+        let left: Vec<usize> = self.items.iter().enumerate().filter_map(|(at, c)| c.parent.filter(|p| firsts.contains(p)).map(|_| at)).collect();
+        for at in left {
+            if let Some(slot) = self.items.get_mut(at) {
+                Arc::make_mut(slot).parent = None;
+            }
+        }
         dropped
     }
 }
@@ -535,7 +543,5 @@ pub(crate) fn thread_root(id: u32, first: u32, parents: &[Option<u32>], place: i
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/doc/src/data/comments/tests.rs"]
+mod tests;

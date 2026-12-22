@@ -1,4 +1,4 @@
-//! The shadow of a line with marks at its ends: it stops where the line stops under each mark, and the marks cast one too (the owner's ruling of 2026-12-08; a
+//! The shadow of a line with marks at its ends: it stops where the line stops under each mark, and the marks cast one too (a
 //! project rule until the reference app's look is measured). The shadows here are opaque and unblurred unless said, so a pixel a shadow covers reads its grey and
 //! nothing else. Pages are 4 by 4 inches at 100 pixels to the inch.
 
@@ -8,7 +8,7 @@ use diacraft_render::limits::WORK_PER_END_FILL;
 use diacraft_render::{END_ROW, Renderer, SkipKind};
 use diacraft_testkit::build::ShapeBuilder;
 
-use crate::line_ends::{H, closed_section, diamond, diamond_shape, end_shape, with_ends};
+use crate::painting::line::line_ends::{H, closed_section, diamond, diamond_shape, end_shape, with_ends};
 use crate::support::*;
 
 /// The grey every shadow here is.

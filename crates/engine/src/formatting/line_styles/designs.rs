@@ -1,20 +1,15 @@
-//! The geometry of DiaCraft's 30 line ends, rebuilt in Rust from the recipes of the three 0.2.6 connector line-end boards (`docs/design/decorative-sets/0.2.6/connector-implementation.md` has a
-//! provenance row for each design). The designs are DiaCraft's own.
+//! The geometry of DiaCraft's 30 line ends, rebuilt in Rust from the recipes of the three 0.2.6 connector line-end boards. The designs are DiaCraft's
+//! own; their provenance, and the widths a recipe leaves out, are in `docs/design/decorative-sets/0.2.6/implementation.md`, "Connector line ends and
+//! dash styles".
 //!
-//! **Units.** Nominal logical pixels beside a shaft of **2 pixels** (the recipes' own units): at Medium size a line of weight `w` draws one pixel as `w / 2`, so a recipe's 24 pixel arrow
-//! is 12 weights long. The **origin is the end point of the connector**; `x` runs along the connector toward it (so a design lies at
-//! `x <= 0`, and a stroked part's outer edge stops at 0) and `y` is up, the shaft along `y = 0`. A design is turned to point out of the line at the end it is on, so the begin shows it
-//! rotated half a turn.
-//!
-//! **Paint.** [`Paint::Line`] parts (the recipes' ink) follow the connector's own colour; [`Paint::Teal`] and [`Paint::Rust`] keep their recipe colour whatever the line's. All take
-//! the line's transparency.
-//!
-//! **Open and filled forms.** A part is filled ([`Part::stroke`] `None`) or stroked at the recipe's width. A recipe's "paper centre" is no fill: what lies behind shows through, which on a
-//! page is the paper, and the shaft stops at the back of the design. A **stub** (a short piece of shaft in the line's paint) is part of a design whose figure the shaft would otherwise not
-//! reach: another program trims the line at the back of an end's drawing, so a design that stands on the shaft carries that piece itself and looks the same everywhere.
-//! **Widths a recipe leaves out** are DiaCraft's choice, noted on the design.
+//! **Units.** Nominal logical pixels beside a shaft of **2 pixels** (the recipes' own units): at Medium size a line of weight `w` draws one pixel as
+//! `w / 2`, so a recipe's 24 pixel arrow is 12 weights long. The **origin is the end
+//! point of the connector**; `x` runs along the connector toward it (so a design lies at `x <= 0`, and a stroked part's outer edge stops at 0) and
+//! `y` is up, the shaft along `y = 0`. A design is turned to point out of the line at the end it is on, so the begin shows it rotated half a turn.
 
-/// What a part of a design is painted in.
+mod cap;
+
+pub use cap::Cap;
 
 use crate::stencil::master_name;
 use Paint::{Line, Rust, Teal};
@@ -285,6 +280,8 @@ pub const END_DESIGNS: [EndDesign; 30] = [
         ],
     ),
 ];
+
+/// What a part of a design is painted in. Every paint takes the line's transparency.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Paint {
     /// The connector's own colour (the recipes' ink).
@@ -331,7 +328,9 @@ pub enum Shape {
     Path(&'static [Step]),
 }
 
-/// A part of a design: the shapes of one paint, filled or stroked at one width.
+/// A part of a design: the shapes of one paint, filled or stroked at one width. A recipe's "paper centre" is no fill: what lies behind shows through,
+/// which on a page is the paper, and the shaft stops at the back of the design. A width a recipe leaves out is DiaCraft's choice, noted on the
+/// design.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Part {
     /// What it is painted in.
@@ -347,7 +346,7 @@ pub struct Part {
 pub struct EndDesign {
     /// The stable id: what `shape.format`'s `begin_marker` and `end_marker` take and what a master holds. Never reused and never renamed.
     pub id: &'static str,
-    /// The name the picker shows, and the master's: read from the stencil's name table by `id` (`stencil/names.rs`), where alone it is written.
+    /// The name the picker shows, and the master's: read from the stencil's name table by `id` (`stencil/model/names.rs`), where alone it is written.
     pub name: &'static str,
     /// The recipe board the design was rebuilt from (`markers-01` to `markers-03`).
     pub board: &'static str,
@@ -389,7 +388,9 @@ const fn stroked(paint: Paint, width: f64, cap: Cap, shapes: &'static [Shape]) -
     Part { paint, stroke: Some((width, cap)), shapes }
 }
 
-/// A piece of the shaft, in the line's paint at the shaft's width, flat at both ends.
+/// A piece of the shaft, in the line's paint at the shaft's width, flat at both ends: part of a design whose figure the shaft would otherwise not
+/// reach. Another program trims the line at the back of an end's drawing, so a design that stands on the shaft carries that piece itself
+/// and looks the same everywhere.
 const fn stub(shapes: &'static [Shape]) -> Part {
     stroked(Paint::Line, 2.0, Cap::Butt, shapes)
 }

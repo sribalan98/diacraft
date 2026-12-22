@@ -1,3 +1,5 @@
+//! An icon's pixels: RGBA, straight (not premultiplied), rows from the top.
+
 /// An icon's pixels: RGBA, straight (not premultiplied), rows from the top.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pixels {
@@ -14,3 +16,6 @@ impl Pixels {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/icon_image/pixels/tests.rs"]
+mod tests;

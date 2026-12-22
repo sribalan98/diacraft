@@ -1,21 +1,26 @@
-//! One hand vector for each rule of the codec (the design's 2.3), and for each choice of the vocabulary. Every one goes through the real XML reader at the
+//! One hand vector for each rule of the codec, and for each choice of the vocabulary. Every one goes through the real XML reader at the
 //! native limits.
+
+mod wrappers;
 use std::sync::Arc;
 
+use base64::Engine as _;
 use diacraft_container::Limits;
 use diacraft_container::xml::{El, Node, parse_with};
 use diacraft_doc::{
     Cell, CellExtra, CellName, Connect, Connects, Document, ForeignData, Master, Media, Page, Passthrough, RawAttrs, RawElement, RawNode, Row,
     Section, Shape, ShapeList, ShapeType, Sheet, Style, Text, TextPart, Theme, Value,
 };
-use diacraft_sheetxml::model::escape::{ATTR_MAX_BYTES, base64_decode, base64_encode, f64_text, parse_f64};
+use diacraft_sheetxml::model::escape::{ATTR_MAX_BYTES, base64_decode};
 use diacraft_sheetxml::model::{
     BlobId, BlobSink, BlobSource, Budget, CodecError, DecodeNote, Digest, MemBlobs, content_stamp, decode, decode_shape, encode, encode_shape,
     part_lists,
 };
+use diacraft_sheetxml::test_support::{f64_text, parse_f64};
 
-use super::model_diff::first_difference;
-use super::model_util::*;
+use crate::model::model_diff::first_difference;
+use crate::model::model_util::*;
+
 /// A sink that numbers blobs downwards from 9, so that the order of first use is the reverse of the order of the numbers.
 struct Downwards {
     next: u32,
@@ -29,7 +34,6 @@ impl BlobSink for Downwards {
         Ok(BlobId(self.next + 1))
     }
 }
-
 
 fn assert_round_trip(d: &Document) {
     let back = round_trip(d);
@@ -308,24 +312,39 @@ fn f64_text_round_trips() {
 
 #[test]
 fn base64_is_the_standard_alphabet_padded_and_nothing_else() {
-    for (plain, coded) in
-        [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")]
-    {
-        assert_eq!(base64_encode(plain.as_bytes()), coded);
-        assert_eq!(base64_decode(coded).as_deref(), Some(plain.as_bytes()));
-    }
-    for (bytes, coded) in [(vec![0xFB, 0xEF, 0xBE], "++++"), (vec![0xFF, 0xFF, 0xFF], "////"), (vec![0xFB, 0xFF], "+/8="), (vec![0xFF], "/w==")] {
-        assert_eq!(base64_encode(&bytes), coded);
-        assert_eq!(base64_decode(coded), Some(bytes));
+    for (bytes, coded) in base64_inputs() {
+        let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        assert_eq!(encoded, coded, "{} bytes", bytes.len());
+        assert_eq!(base64_decode(&encoded), Some(bytes));
     }
     for len in 0u8..40 {
         let bytes: Vec<u8> = (0..len).map(|i| i.wrapping_mul(37).wrapping_add(len)).collect();
-        assert_eq!(base64_decode(&base64_encode(&bytes)), Some(bytes));
+        assert_eq!(base64_decode(&base64::engine::general_purpose::STANDARD.encode(&bytes)), Some(bytes));
     }
     // White space, a character outside the alphabet, padding in the middle, a length that is not a multiple of four, and unused bits that are not zero.
     for bad in [" Zm9v", "Zm9v\n", "Z$==", "Zg=A", "Zg===", "=Zg=", "Zg==Zg==", "Zm9", "Zh==", "Zm9=", "Zm9v!"] {
         assert_eq!(base64_decode(bad), None, "{bad:?}");
     }
+}
+
+fn base64_inputs() -> Vec<(Vec<u8>, String)> {
+    let mut cases: Vec<(Vec<u8>, String)> =
+        [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("foob", "Zm9vYg=="), ("fooba", "Zm9vYmE="), ("foobar", "Zm9vYmFy")]
+            .into_iter()
+            .map(|(plain, coded)| (plain.as_bytes().to_vec(), coded.to_owned()))
+            .collect();
+    cases.extend([
+        (vec![0xFB, 0xEF, 0xBE], "++++".to_owned()),
+        (vec![0xFF, 0xFF, 0xFF], "////".to_owned()),
+        (vec![0xFB, 0xFF], "+/8=".to_owned()),
+        (vec![0xFF], "/w==".to_owned()),
+    ]);
+    let large = b"abc".repeat(1000);
+    cases.push((large.clone(), "YWJj".repeat(1000)));
+    let mut padded = large;
+    padded.push(b'a');
+    cases.push((padded, format!("{}YQ==", "YWJj".repeat(1000))));
+    cases
 }
 
 fn picture(part: &str, bytes: &Arc<[u8]>) -> Arc<ForeignData> {
@@ -636,7 +655,7 @@ fn what_a_picture_or_an_odf_wrapper_holds_that_no_build_knows_is_counted() {
 
 #[test]
 fn what_a_wrapper_of_kept_data_holds_that_no_build_knows_is_counted() {
-    use diacraft_doc::{Format, Kept, OdfShape, OdfStyle, Part, PartRole, Placed, VsdxHeld, VsdxRest};
+    let d = wrappers::document_with_every_wrapper();
     assert_round_trip(&d);
     let packed = pack(&d);
     // Each wrapper in turn, with an attribute of its own that no build knows: one thing counted, and what is known read as it was.
@@ -1151,13 +1170,13 @@ fn content_stamp_of_the_blank_drawing_is_pinned() {
     // **Moved it again** (`2a5bda518f5b4efb` before): the root style of a new drawing states the text cells the renderer assumes (a `Paragraph` row, the rest of the text block and
     // the cells of the first run). With those out of its root too the stamp is the one gave it, which pins that the algorithm is as it was.
     // **Moved it** (`c43fd9d9d0153d90` before): a new drawing's page holds `PageScale` and `DrawingScale` in fractional inches (`IN_F`). With those
-    // units back in decimal inches (`with_decimal_inch_scale`) each earlier stamp is the one it was.
+    // units back in decimal inches (`with_decimal_inch_scale`), and the page's print margins at 0 (`without_page_margins`), each earlier stamp is the one it was.
     let stamp = |doc: &Document| content_stamp(doc, &mut Budget::for_open(&Limits::default())).unwrap().text();
-    let decimal = || diacraft_testkit::fixtures::with_decimal_inch_scale(Document::new_blank());
+    let decimal = || diacraft_testkit::fixtures::with_decimal_inch_scale(diacraft_testkit::fixtures::without_page_margins(Document::new_blank()));
     assert_eq!(stamp(&diacraft_testkit::fixtures::without_root_factor(decimal())), "00ebc460d282d097");
     assert_eq!(stamp(&diacraft_testkit::fixtures::without_root_text_cells(decimal())), "2a5bda518f5b4efb");
     assert_eq!(stamp(&decimal()), "c43fd9d9d0153d90");
-    assert_eq!(stamp(&Document::new_blank()), "787f36edc4c3f666");
+    assert_eq!(stamp(&Document::new_blank()), "be71a5e9f27c5412");
 }
 
 fn stamp(d: &Document) -> String {

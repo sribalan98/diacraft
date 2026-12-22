@@ -1,9 +1,19 @@
+//! The walk of [`reach`]: what it has found, and the nodes it has met.
+
+use diacraft_formula::{Expr, MAX_DEPTH, Qualifier};
+
+use super::Reach;
+
+/// The functions that carry a point or an angle from one frame to another, reading the pose cells of both shapes.
+pub(super) const FRAME_FUNCTIONS: [&str; 6] = ["PAR", "LOC", "LOCTOLOC", "LOCTOPAR", "ANGLETOLOC", "ANGLETOPAR"];
+
 /// The functions that measure the size of a shape's text. They read the character and
 /// paragraph formats of the runs, the tab stops, the margins and the page's scale, none of which the formula names: the dependency graph links
 /// them (`affected.rs`).
 pub(crate) const TEXT_MEASURES: [&str; 2] = ["TEXTHEIGHT", "TEXTWIDTH"];
 
 /// The functions that read cells no reference in the formula names and that the graph cannot name: sheets chosen at run time, strings read as
+/// formulas, and the two that measure a shape's box, which read the geometry of the shape and of every member of a group, and their poses.
 /// They are worked out after every edit that changed anything; no file holds either of the box
 /// functions, so no saved value is at risk of being rewritten by it.
 ///
@@ -11,6 +21,7 @@ pub(crate) const TEXT_MEASURES: [&str; 2] = ["TEXTHEIGHT", "TEXTWIDTH"];
 /// list, so that it was worked out after every edit: a counter moved by sixteen on each edit, and an idempotent call asked for its write each time.
 /// Nothing in says a call is worked out on any edit but the ones that change what it reads.
 /// Where a `SETF` sits with a call that is dynamic (or is reached by an `EVALCELL` of its cell), it runs when that call does.
+pub(super) const DYNAMIC_FUNCTIONS: [&str; 12] = [
     "EVALCELL",
     "EVALTEXT",
     "LISTSHEETREF",
@@ -91,6 +102,7 @@ pub(crate) fn reach(expr: &Expr) -> (Reach, usize) {
     walk.visit(expr, 0);
     (walk.found, walk.nodes)
 }
+
 /// Calls `f` with each expression directly under `e`: the arguments of a call and of the calls in its qualifiers, the arguments of the calls in a
 /// reference's qualifiers, and the operands of an operator.
 fn each_child<'a>(e: &'a Expr, f: &mut impl FnMut(&'a Expr)) {
@@ -138,6 +150,7 @@ fn names_a_cell(expr: &Expr) -> bool {
 }
 
 /// [`names_a_cell`] with a stack on the heap, for the levels of a tree past the recursion.
+pub(super) fn names_a_cell_by_stack(expr: &Expr) -> bool {
     let mut stack: Vec<&Expr> = vec![expr];
     while let Some(e) = stack.pop() {
         match e {
@@ -154,3 +167,6 @@ fn names_a_cell(expr: &Expr) -> bool {
     false
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/calc/src/facts/reach_walk/tests.rs"]
+mod tests;

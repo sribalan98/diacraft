@@ -5,7 +5,9 @@ summary: Move and zoom the page with your fingers, tap shapes for the toolbar an
 keywords: touch, touch screen, finger, fingers, tap, hold, pinch, phone, tablet, mobile, drag, scroll, on-screen keyboard
 site: no
 ---
-On a touch screen, one finger moves the page and two fingers zoom it. A tap picks a shape, and a second tap opens its toolbar. A mouse and a trackpad keep working as they do on any computer. A pen that your system sends as a touch counts as a finger: a drag from an empty place moves the page and does not draw a selection net.
+On a touch screen, one finger moves the page and two fingers zoom it. A tap picks a shape, and a second tap opens its toolbar. A mouse and a trackpad keep working as they do on any computer.
+
+A pen that your system sends as a touch counts as a finger: a drag from an empty place moves the page and does not draw a selection net.
 
 ## Move and zoom the page {#page}
 

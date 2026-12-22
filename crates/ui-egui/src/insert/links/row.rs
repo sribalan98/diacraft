@@ -1,3 +1,4 @@
+//! One link of the draft: a row of the shape as it was (`name`), or one made in the dialog.
 
 /// One link of the draft: a row of the shape as it was (`name`), or one made in the dialog.
 #[derive(Clone, Debug, PartialEq)]
@@ -27,6 +28,7 @@ impl Row {
     }
 
     /// What the list says of the row: its description, else where it goes, else its place in the list from 1 (`Hyperlink1`).
+    pub(super) fn caption(&self, place: usize) -> String {
         let words = [&self.description, &self.address, &self.sub_address].into_iter().find(|t| !t.trim().is_empty());
         let mut text =
             words.map_or_else(|| place.checked_add(1).map_or_else(|| "Hyperlink".to_owned(), |n| format!("Hyperlink{n}")), |t| t.trim().to_owned());
@@ -37,6 +39,7 @@ impl Row {
     }
 
     /// Whether the row says where it goes: a link with neither an address nor a sub-address is no link.
+    pub(super) fn goes_somewhere(&self) -> bool {
         !self.address.trim().is_empty() || !self.sub_address.trim().is_empty()
     }
 }

@@ -6,9 +6,14 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft's own file format, .diacraft: the package (manifest, model parts, blobs stored once, state) written and read through the whole-model codec"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
+
+[features]
+# The memory a read may hold, for the tests that hold a read to its budget. Never part of a program.
+test-support = []
 
 # Layer 3, a file format. It reads and writes the ZIP package through the container (layer 0, standalone), and the model as XML through the whole-model
 # codec of `diacraft-sheetxml` (layer 2); the model itself is `diacraft-doc` (layer 1). It names neither `vsdx` nor `odg`, which are crates of its own
@@ -21,13 +26,16 @@ diacraft-sheetxml = { workspace = true }
 crc32fast = "1.5.6"
 
 [dev-dependencies]
+# This crate's own tests read the memory a read may hold through `test-support`, so they turn it on, whichever package is tested.
+diacraft-native = { workspace = true, features = ["test-support"] }
 proptest = { workspace = true }
 # The generators of whole models (`model.rs`) and the drawings of the engine's fixtures. The test kit depends on the engine, which will depend on this crate
 # Cargo allows that cycle for a dev-dependency, as it does for `doc` and `sheetxml`.
 diacraft-testkit = { workspace = true }
-# A diacraft file is no OPC package: the OPC reader must find no `[Content_Types].xml` in one (the design's 2.3).
+diacraft-testkit-base = { workspace = true }
+# A diacraft file is no OPC package: the OPC reader must find no `[Content_Types].xml` in one.
 diacraft-opc = { workspace = true }
-# The tests' own ZIP writer (`tests/it/zipbuild.rs`) builds what no honest writer makes (a `mimetype` that is deflated, one with an extra field, an entry that
-# the manifest does not list): the versions the container crate uses.
-flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
-crc32fast = "1.5.6"
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/native/it/main.rs"

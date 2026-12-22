@@ -1,5 +1,6 @@
-//! The namespace that builds made before the first public release wrote, `urn:io.github.one_bit.diacraft:extension`, is **not DiaCraft's** (the owner's ruling of
-//! 2026-12-05: no compatibility with older DiaCraft before 1.0.0). Data in it is what a part of that name holds that DiaCraft does not read: it is left as the file has it.
+//! The namespace that builds made before the first public release wrote, `urn:io.github.one_bit.diacraft:extension`, is **not DiaCraft's** (no
+//! compatibility with older DiaCraft before 1.0.0). Data in it is what a part of that name holds that DiaCraft does not read: it is left as the file
+//! has it.
 
 use diacraft_testkit::package::{DIR, PageSpec, VsdxBuilder};
 use diacraft_vsdx::{DiacraftPart, OriginalBytes, WriteOptions, write_with};

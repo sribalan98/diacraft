@@ -1,3 +1,8 @@
+//! How to open the store on the desktop.
+
+use craft_settings::{Location, Probe};
+
+use super::Os;
 
 /// How to open the store on the desktop.
 pub struct RecentOptions {
@@ -29,4 +34,3 @@ impl RecentOptions {
         self
     }
 }
-

@@ -1,6 +1,6 @@
 //! Connectors that go round the shapes in their way: the second try of the routes an edit makes, the lanes a layout keeps (`route_around/layout.rs`), a shape that
 //! stands near a glued end (`route_around/near_end.rs`), how far a route keeps from a shape it goes round (`route_around/clearance.rs`), one that lands on a route (`route_around/landing.rs`) and drawings opened and saved (`route_around/untouched.rs`). What a drag on a large page costs is counted in
-//! `draw/settle.rs`.
+//! `draw/sheet/settle.rs`.
 
 mod clearance;
 mod landing;
@@ -13,13 +13,13 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::{Pose, shape_corners};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of, num, route};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num, route};
 use crate::{blank_session, check_session, run};
-
-type P = (f64, f64);
 
 /// How far a leg is taken in from a box's edge before it counts as inside, as the routing's own test.
 const INSET: f64 = 1.0e-6;
+
+type P = (f64, f64);
 
 /// The box of shape `id` on page 1: left, bottom, right, top.
 pub(crate) fn box_of(d: &Document, id: u32) -> [f64; 4] {
@@ -60,7 +60,7 @@ pub(crate) fn drawn(d: &Document, id: u32) -> Vec<P> {
     let sheet = SheetRef::Shape(d.find_shape(Owner::Page(1), id).unwrap());
     let rows = res.effective_rows(&sheet, &SectionKey::new("Geometry", Some(0))).unwrap();
     if rows.iter().any(|row| row.row_type.as_deref() == Some("NURBSTo")) {
-        return crate::connect_style::drawn(d, id);
+        return crate::draw::connect::connectors::connect_style::drawn(d, id);
     }
     let pose = Pose {
         pin: (num(d, id, "PinX"), num(d, id, "PinY")),

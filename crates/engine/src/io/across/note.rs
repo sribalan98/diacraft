@@ -1,11 +1,11 @@
-//! The save note (the native-format design's section 5.6): what a save across the formats tells a person about the data the file carries.
+//! The save note: what a save across the formats tells a person about the data the file carries.
 //!
 //! **The result.** A save to a foreign format may need up to three parts of a note, each shown only when it applies. The save result has a `carried` field that holds the classes carried, whether
 //! document-level data is among them, whether a macro project or objects are, and the number of digital signatures that no longer match. **Programs (the CLI and MCP) get it as a structured field,
-//! never as a warning** (ODF decision 8); the window words it with [`words`], which is the design's text, exactly.
+//! never as a warning**; the window words it with [`words`], exactly.
 //!
-//! **Class names are plain words.** The vocabulary is [`classes::VOCABULARY`](super::classes::VOCABULARY): "line ends", "gradients", "hatches", "glue directions", "layer settings", "style names",
-//! "document properties", "settings", "macro project", "embedded objects", "window settings" and "unknown parts" (the design's), and a few more for what it does not list ("dash patterns",
+//! **Class names are plain words.** The vocabulary is `classes::VOCABULARY`: "line ends", "gradients", "hatches", "glue directions", "layer settings", "style names",
+//! "document properties", "settings", "macro project", "embedded objects", "window settings" and "unknown parts", and a few more for what it does not list ("dash patterns",
 //! "fill images", "shape data", "page data", "style data", "document data", "digital signatures", "package details", "page layouts").
 
 use serde_json::{Value, json};
@@ -37,7 +37,6 @@ pub enum Target {
     Odg,
 }
 
-/// The note's words for a save, one string for each part that applies, in the design's order (the carried data, the macro project and the objects, the signatures): **the design's 5.6, exactly**.
 impl Carried {
     /// Nothing carried: no note.
     pub fn none() -> Carried {
@@ -73,6 +72,7 @@ impl Carried {
     }
 }
 
+/// The note's words for a save, one string for each part that applies, in this order (the carried data, the macro project and the objects, the signatures).
 /// Empty when `carried` has nothing to say: with nothing to say, there is no note.
 pub fn words(target: Target, carried: &Carried) -> Vec<String> {
     let mut out = Vec::new();
@@ -82,8 +82,8 @@ pub fn words(target: Target, carried: &Carried) -> Vec<String> {
             Target::Vsdx => format!(
                 "This drawing has data a VSDX file has no place for ({classes}). DiaCraft keeps it inside the file and reads it back, but another program that saves the file may leave it out."
             ),
-            // **What another program does with the data is said as it was measured**: a LibreOffice save kept DiaCraft's own entries byte for byte in 129 of 145 null saves
-            // Because the writer lists DiaCraft's folder in the manifest, so the note does not say it leaves them out; another program may keep them or not, and what it changes
+            // **What another program does with the data is said as measured**: a LibreOffice save keeps DiaCraft's own entries byte for byte in 129 of 145 null saves
+            // because the writer lists DiaCraft's folder in the manifest, so the note does not say it leaves them out; another program may keep them or not, and what it changes
             // in the drawing wins where DiaCraft can tell (an item stands only while its stamp holds).
             Target::Odg => format!(
                 "This drawing has data an OpenDocument drawing has no place for ({classes}). DiaCraft keeps it inside the file and reads it back. Another program that saves the file may keep this data or leave it out, and what that program changes in the drawing wins where DiaCraft can tell."

@@ -1,11 +1,33 @@
+//! One master of an opened stencil, as a listing has it.
+
+use serde_json::{Value, json};
+
+use super::IconState;
+
 /// One master of an opened stencil, as a listing has it.
 #[derive(Clone, Debug)]
 pub struct MasterEntry {
     /// Where the master is in the stencil's model (`Document::masters`).
+    pub(crate) position: usize,
     /// The master's `ID`. The first master with an `ID` is the one that has an entry; a hostile file's second one cannot be told from it.
     pub id: u32,
+    pub(crate) name: String,
+    /// The shape's size in inches: for a master of one shape, its `Width` and `Height`; of several, the box that holds them.
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) connection_points: usize,
+    pub(crate) one_d: bool,
+    pub(crate) hidden: bool,
+    /// How many shapes the master holds at its top level (a drop takes one).
+    pub(crate) top_shapes: usize,
+    pub(crate) icon: IconState,
     /// Whether the master's shape is a part of a structure: typed `Container` or `List` by its `User.msvStructureType`. The AutoConnect strip does
     /// not offer it, and AutoConnect does not join it.
+    pub(crate) part: bool,
+}
+
+impl MasterEntry {
+    pub(in crate::stencil) fn to_json(&self) -> Value {
         let mut v = json!({
             "id": self.id.to_string(),
             "name": self.name,
@@ -31,4 +53,3 @@ pub struct MasterEntry {
         v
     }
 }
-

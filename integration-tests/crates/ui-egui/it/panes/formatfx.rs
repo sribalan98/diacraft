@@ -1,12 +1,12 @@
-//! In the window: the Format Shape pane's transparency, gradient, pattern, line and shadow controls, the Home tab's Fill, Line and Effects menus, the Quick
+//! The Format Shape pane's transparency, gradient, pattern, line and shadow controls, the Home tab's Fill, Line and Effects menus, the Quick
 //! Styles gallery, and the Format Painter carrying them. The pointer and the keyboard are given to egui as a person's would be, and what is checked is the document the
 //! commands changed (`shape.formatting`'s answer for the shape), and the elements the window drew.
 
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{drag_tile_to, edit_window, key, shape_ids, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{drag_tile_to, edit_window, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, drag, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -441,7 +441,7 @@ fn the_format_painter_carries_the_transparency_the_gradient_the_pattern_and_the_
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// The five effects of are copied with the shadow (owner ruling Q-A1-FP (a), 2026-12-07): a source's glow and bevel are painted onto a plain shape.
+/// The five effects are copied with the shadow: a source's glow and bevel are painted onto a plain shape.
 #[test]
 fn the_format_painter_carries_the_glow_and_the_bevel() {
     let mut w = edit_window(WIDE);

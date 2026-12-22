@@ -1,10 +1,17 @@
-//! Contextual help (design §6.3 to §6.5): the registry of the window's dialogs ([`DIALOGS`]), what
+//! Contextual help: the registry of the window's dialogs ([`DIALOGS`]), what
 //! **F1** takes for the place the person is on, the help button each dialog draws (`widgets::dialog_help`) and the window command `window.contextHelp`.
 //!
 //! **F1's order**, first match wins: the dialog on view, with the page or tab on view; the control the keyboard or the pointer is on, when
 //! its place has a topic; the pane, window area or page of the File view that has the keyboard or the pointer; else the help home. A place whose map row is
 //! `none`, or that has no row, has no topic, and the next one is tried. A row of the search list belongs between the first two: the title bar's search
 //! takes F1 itself while its list is open, with [`DiacraftApp::help_open_places`].
+
+mod drawn_dialog;
+mod need;
+
+pub use need::Need;
+
+pub(crate) use drawn_dialog::DrawnDialog;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,7 +28,7 @@ use crate::ribbon::spec;
 use crate::state::BackstagePage;
 
 /// Every dialog of the window. Each draws a help button with its id (`widgets::dialog_help`), and the help map has a row for each and for each tab
-/// (`tests/it/help_map.rs` holds the list to the real dialogs).
+/// (`integration-tests/crates/ui-egui/it/help/help_map.rs` holds the list to the real dialogs).
 pub const DIALOGS: &[Dialog] = &[
     plain("add_shape_data_set"),
     // Home, Arrange, Position, Array Shapes..., and View, Macros, Add-Ons, Extras.
@@ -142,12 +149,12 @@ pub const DIALOGS: &[Dialog] = &[
     plain("zoom"),
 ];
 
-    fn places(&self) -> Vec<Place> {
 /// The most characters of a master's help entry the pane repeats.
 const MASTER_HELP_CHARS: usize = 120;
 
 /// Every page of the File view.
 const BACKSTAGE_PAGES: [BackstagePage; 5] = [BackstagePage::Home, BackstagePage::New, BackstagePage::Open, BackstagePage::Info, BackstagePage::Print];
+
 /// A dialog as the help map names it, `dialog:<id>` and `dialog:<id>/<tab>`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Dialog {
@@ -155,8 +162,6 @@ pub struct Dialog {
     pub id: &'static str,
     /// Its tabs or pages, as their labels in lowercase words joined by dashes.
     pub tabs: &'static [&'static str],
-}
-
 }
 
 impl DiacraftApp {
@@ -179,7 +184,7 @@ impl DiacraftApp {
 
     /// F1: before every other key, so that it works in a dialog, a ShapeSheet, a text box and the File view, and ends none of them.
     pub(crate) fn run_context_help_key(&mut self, ctx: &Context) {
-        let pressed = ctx.input_mut(|i| crate::shortcuts::consume_exact(i, egui::Modifiers::NONE, egui::Key::F1));
+        let pressed = ctx.input_mut(|i| crate::commands::shortcuts::consume_exact(i, egui::Modifiers::NONE, egui::Key::F1));
         if pressed {
             if let Err(e) = self.execute("window.contextHelp", &serde_json::json!({})) {
                 self.set_notice(&e.to_string());
@@ -272,7 +277,7 @@ impl DiacraftApp {
         }
         let command = under("qat.")
             .and_then(|name| name.strip_prefix("qat."))
-            .and_then(|label| crate::title_bar::QAT.iter().find(|(l, _, _)| *l == label).and_then(|(_, _, command)| *command));
+            .and_then(|label| crate::window::title_bar::QAT.iter().find(|(l, _, _)| *l == label).and_then(|(_, _, command)| *command));
         command.map_or_else(Vec::new, |command| {
             let mut places = control_running(command);
             places.push(Place::Command(command.to_owned()));
@@ -320,9 +325,6 @@ impl DiacraftApp {
     }
 }
 
-    fn one(place: &Place) -> Need {
-        Need { any_of: vec![place_text(place)] }
-    }
 impl DiacraftApp {
     /// `window.masterHelp`, the Help of a master's menu: the topic on stencils and masters, with a line above it for a master that names a help
     /// file of its own, which DiaCraft keeps and does not open.
@@ -468,7 +470,7 @@ fn other_places() -> impl Iterator<Item = Place> {
     panes.chain(pages).chain(areas)
 }
 
-/// What the help map must cover (design §6.3): every ribbon control that runs a command, every dialog and tab, pane, page of the File view and window area,
+/// What the help map must cover: every ribbon control that runs a command, every dialog and tab, pane, page of the File view and window area,
 /// and every command no control reaches that a person can run.
 pub fn places_to_cover() -> Vec<Need> {
     let mut controls: BTreeMap<&str, Vec<String>> = BTreeMap::new();
@@ -519,4 +521,3 @@ pub fn places_there() -> BTreeSet<String> {
     places.extend(command_specs().iter().map(|c| c.id).chain(UI_COMMANDS.iter().map(|c| c.id)).map(|id| Place::Command(id.to_owned())));
     places.iter().map(place_text).collect()
 }
-

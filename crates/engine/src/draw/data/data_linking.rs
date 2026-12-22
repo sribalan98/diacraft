@@ -1,9 +1,15 @@
-//! Linking the rows of a data set to shapes (parts C and D, `docs/editing-commands.md`, "Linking rows to shapes"): what a link writes to a
+//! Linking the rows of a data set to shapes (parts C and D, `docs/commands/data.md`, "Linking rows to shapes"): what a link writes to a
 //! shape's Shape Data, what Unlink leaves, what a column setting changes on the linked shapes, the matching of Link Data, what a copy carries and the data graphic a newly linked shape
-//! gets. The model of the links is [`diacraft_doc::data_sets`]; the cells are written by [`super::shapedata`].
+//! gets. The model of the links is [`diacraft_doc::data_sets`]; the cells are written by [`crate::draw::shapedata`].
 //!
 //! **Which field a column holds on a shape**: the row named as the column's field name, else a row whose label is the column's display name, and never a row another data
 //! set that links the shape holds. A shape whose field name is held that way gets a new row, with a number after the name, which the column keeps.
+
+mod auto;
+mod decorated;
+mod donors;
+mod dropped;
+mod target;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
@@ -11,16 +17,14 @@ use std::sync::Arc;
 use diacraft_doc::data_sets::{Column, DataSet, DataSetError, DataSets, LinkRule, LinkTarget, MAX_SHAPES_PER_DATA_COMMAND, Row as DataRow};
 use diacraft_doc::{CellAddr, CellEdit, Document, ShapeRef, ShapeType, SheetRef, TextPart, Value, WriteOrigin};
 
-use super::data_graphic::definition::{self, Definition};
-use super::data_graphic::{self, Design, MAX_HOSTS, Request};
-use super::scan::Named;
-use super::shapedata::{self, Kind, LinkWrite, LinkedValue, NewField, SeenRow};
-use super::{Problem, layers, require_page, require_shape_indexed, shown_parts};
-
-mod auto;
-mod dropped;
-
+use crate::draw::data_graphic::definition::Definition;
+use crate::draw::data_graphic::{self, Design, MAX_HOSTS};
+use crate::draw::shapedata::{self, Kind, LinkWrite, LinkedValue, NewField, SeenRow};
+use crate::draw::{Problem, layers, require_page, require_shape_indexed, shown_parts};
 pub(crate) use auto::{Auto, Quick, autolink, quick_link};
+pub(crate) use decorated::Decorated;
+use donors::Donors;
+use target::Target;
 
 /// The cell of the document sheet that holds "Apply after Linking Data to Shapes" (`features/data-graphics.md`).
 const AFTER_LINK_CELL: &str = "DataGraphicAfterLink";
@@ -67,6 +71,7 @@ enum Give {
     OfSet(Arc<Definition>),
 }
 
+/// The graphics the shapes of a page show, and which shapes are linked to which row of a data set: what a shape newly linked to a row takes its graphic from.
 /// A shape to give a data graphic, with its Shape Data rows and the graphic the rule of the page gives it.
 struct Receiver {
     shape: u32,
@@ -91,6 +96,8 @@ pub(crate) struct CarriedLink {
     set: u32,
     row: u32,
     columns: Arc<[Arc<str>]>,
+}
+
 /// The rows of shapes that a data set holds, by page and then shape.
 type Held = BTreeMap<u32, HashMap<u32, HashSet<String>>>;
 
@@ -215,16 +222,6 @@ fn held_by_others<'a>(sets: &DataSets, set: u32, page: u32, shape: u32, rows: &'
     held
 }
 
-/// A shape of a link write: where it is, its rows and the row of the data set it is linked to.
-struct Target {
-    shape: u32,
-    row: u32,
-    at: ShapeRef,
-    rows: Vec<SeenRow>,
-}
-
-impl Target {
-    fn read(doc: &Document, page: u32, shape: u32, row: u32) -> Result<Target, Problem> {
 /// Gives a column of `set_id` another field name where the one it has is taken on a shape that needs a new row for it: the name with `_2`, `_3` and so on that no row of
 /// those shapes and no column of the set has, ignoring case.
 fn free_field_names(doc: &mut Document, page: u32, set_id: u32, targets: &[Target], only: Option<&str>) -> Result<(), Problem> {
@@ -374,7 +371,7 @@ pub(crate) fn unlink(doc: &mut Document, set_id: u32, at: &[(u32, u32)]) -> Resu
 }
 
 /// Takes the conflicts of the shapes `at` `(page, shape)` away in one pass over the set's: a file may hold very many, and a pass for each shape would cost their number times the shapes'.
-pub(super) fn end_conflicts(data: &mut DataSet, at: &[(u32, u32)]) {
+pub(in crate::draw) fn end_conflicts(data: &mut DataSet, at: &[(u32, u32)]) {
     let ended: HashSet<(u32, u32)> = at.iter().copied().collect();
     let left: Vec<_> = data.conflicts().iter().filter(|c| !ended.contains(&(c.page, c.shape))).copied().collect();
     if left.len() != data.conflicts().len() {
@@ -406,7 +403,7 @@ fn unmark(doc: &mut Document, mine: &Held) -> Result<(), Problem> {
 
 /// Leaves the shapes `at` `(page, shape)` their fields of data set `set_id` and the values in them, no longer linked: what Keep Shape does to a shape whose row is gone.
 ///
-/// **Provisional (census ask 3):** the reference's result of Keep Shape is not read. Project rule: the fields stay, with `DataLinked` 0, as after Unlink.
+/// **Provisional:** the reference's result of Keep Shape is not read. Project rule: the fields stay, with `DataLinked` 0, as after Unlink.
 pub(crate) fn release_fields(doc: &mut Document, set_id: u32, at: &[(u32, u32)]) -> Result<(), Problem> {
     let set = data_set(doc, set_id)?;
     let mine = fields_held(doc, &set, at)?;
@@ -415,14 +412,14 @@ pub(crate) fn release_fields(doc: &mut Document, set_id: u32, at: &[(u32, u32)])
 
 /// Whether a refresh writes the field `found`: a field a person has typed over (`DataLinked` 0) only when the set overwrites, and never one a `GUARD` holds.
 ///
-/// **Provisional (census ask 3):** what turns `DataLinked` off when a person types a value is not read. Project rule: typing does.
+/// **Provisional:** what turns `DataLinked` off when a person types a value is not read. Project rule: typing does.
 fn refreshed(found: &SeenRow, overwrite: bool) -> bool {
     (overwrite || found.linked) && !found.formula.as_deref().is_some_and(shapedata::guards)
 }
 
 /// Writes the values of the rows of data set `set_id` to the linked shapes `(shape, row)` of page `page`: each field the shape has of a shown column takes its row's value, when
-/// [`refreshed`] says so. A `SETATREF` field writes the cell it names. A refresh adds no field and takes none away. **A shape on a locked layer is written like any other** (census
-/// Owner's): no message and no count says otherwise.
+/// [`refreshed`] says so. A `SETATREF` field writes the cell it names. A refresh adds no field and takes none away. **A shape on a locked layer is written like any other**:
+/// no message and no count says otherwise.
 pub(crate) fn refresh_fields(doc: &mut Document, page: u32, set_id: u32, pairs: &[(u32, u32)]) -> Result<Written, Problem> {
     let set = data_set(doc, set_id)?;
     let overwrite = set.settings().overwrite;
@@ -639,7 +636,6 @@ pub(crate) fn set_graphic_after_link(doc: &mut Document, on: bool) -> Result<boo
     Ok(true)
 }
 
-    fn apply(&mut self, doc: &mut Document, page: u32, give: &Give, ids: &[u32], above: u32) -> bool {
 /// The graphic a newly linked shape gets from the design applied last on the page: that design, when the shape has the field it follows. `None` when the page has
 /// none or the shape lacks the field.
 fn last_design(rows: &[SeenRow], last: Option<&Choice>) -> Option<Choice> {
@@ -651,11 +647,6 @@ fn last_design(rows: &[SeenRow], last: Option<&Choice>) -> Option<Choice> {
     }
 }
 
-/// The graphics the shapes of a page show, and which shapes are linked to which row of a data set: what a shape newly linked to a row takes its graphic from.
-struct Donors {
-    fn read(doc: &Document, page: u32, set: &DataSet, graphics: &[data_graphic::Info]) -> Result<Donors, Problem> {
-    /// (**provisional**: the census read one such shape; which of several it would take is not read). `None` where no such shape shows one.
-    fn graphic_for(&self, set: &DataSet, page: u32, shape: u32, rows: &[SeenRow]) -> Option<Give> {
 /// The shapes of `shapes` that get a graphic: those that show none and have none of a definition, each with what `rule` gives a shape of its Shape Data rows.
 fn receivers(
     doc: &Document,
@@ -700,7 +691,7 @@ fn draw_groups(doc: &mut Document, page: u32, groups: Groups, mut spare: HashMap
     left
 }
 
-/// Gives each of `shapes` that has no data graphic one, when the drawing's "Apply after Linking Data" is on: the graphic a shape already linked to the same row shows, as the census read it,
+/// Gives each of `shapes` that has no data graphic one, when the drawing's "Apply after Linking Data" is on: the graphic a shape already linked to the same row shows, as observed,
 /// else what `how` the shapes were linked gives (see [`Linked`]). A shape whose field the graphic cannot show gets none, and a note says how many: a link never fails for its graphic. A graphic
 /// taken from a shape that cannot be drawn on the new one is passed over for the other. New `ID`s are above `above`. **This is the one place the build calls the graphics after a link.**
 pub(crate) fn graphics_after_link(doc: &mut Document, page: u32, set_id: u32, shapes: &[u32], above: u32, how: Linked) -> Result<Decorated, Problem> {
@@ -748,8 +739,6 @@ pub(crate) fn forget_shapes(doc: &mut Document, page: u32, gone: &BTreeSet<u32>)
     if doc.data_sets.names_shapes(page, |s| gone.contains(&s)) {
         Arc::make_mut(&mut doc.data_sets).forget_shapes(page, |s| gone.contains(&s));
     }
-}
-
 }
 
 /// The links of the shapes `copied` of page `page` that a copy carries: those of the data sets whose links are copied (option 16 off).

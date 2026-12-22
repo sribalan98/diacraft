@@ -24,6 +24,7 @@ const TABLE: [TableMark; 7] = [
     TableMark { code: 0xD8, face: "Wingdings", stand_in: '\u{27A2}' },
     TableMark { code: 0xFC, face: "Wingdings", stand_in: '\u{2713}' },
 ];
+
 /// What the table gives for one `Bullet` value: the code, the face it is in, and the character MS-VSDX shows, which is what is
 /// drawn where that face is missing.
 struct TableMark {
@@ -31,7 +32,6 @@ struct TableMark {
     face: &'static str,
     stand_in: char,
 }
-
 
 /// A resolved bullet: glyphs in a face at a size, with the width they take.
 #[derive(Clone, Debug)]

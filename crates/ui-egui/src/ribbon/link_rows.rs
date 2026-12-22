@@ -1,7 +1,8 @@
-//! The links of the shape right-clicked, listed by name in its menu ((a); item 6; vector V19).
-//! A shape with links shows them in place of **Hyperlink...**, in the engine's order (`hyperlink.list`'s `menu`: not the invisible ones, lowest
-//! `SortKey` first, then row order), each by its `menu_label` (its Description, or where it goes when it has none), and **Edit Hyperlinks...** after them. Choosing one follows that link as a
-//! Ctrl+click follows the default one, for a person's click only. The rows are `menu.Link.<row>`.
+//! The links of the shape right-clicked, listed by name in its menu (item 6; vector V19).
+//! A shape with links shows them in place of **Hyperlink...**, in the
+//! engine's order (`hyperlink.list`'s `menu`: not the invisible ones, lowest `SortKey` first, then row order), each by its `menu_label` (its
+//! Description, or where it goes when it has none), and **Edit Hyperlinks...** after them. Choosing one follows that link as a Ctrl+click follows the
+//! default one, for a person's click only. The rows are `menu.Link.<row>`.
 
 use diacraft_sort::SharedSort as _;
 use egui::{Align2, Sense, Ui, pos2, vec2};
@@ -9,8 +10,8 @@ use serde_json::{Value, json};
 
 use super::controls::{self, Cx};
 use crate::app::DiacraftApp;
-use crate::theme::{self, size};
-use crate::widgets::{self, label_colour, paint_button_bg, text_width};
+use crate::window::theme::{self, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg, text_width};
 
 /// The most links a menu lists: a shape holds at most 256.
 const MAX_ROWS: usize = diacraft_engine::draw::links::MAX_LINKS;

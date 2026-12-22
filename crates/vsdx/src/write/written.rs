@@ -1,3 +1,12 @@
+//! The result of a save.
+
+use std::fmt;
+
+use diacraft_doc::Document;
+
+use super::Carried;
+use crate::report::ReadReport;
+
 /// The result of a save.
 pub struct Written {
     /// The package.
@@ -14,6 +23,7 @@ pub struct Written {
     pub removed: Vec<String>,
     /// How many parts are the original's, byte for byte.
     pub kept: usize,
+    /// The parts of the macro project that were left out at the caller's choice ([`WriteOptions::drop_macros`](crate::write::WriteOptions::drop_macros)): names, with the slash. Empty
     /// when nothing was dropped.
     pub macros_dropped: Vec<String>,
     /// What the file carries of the other format's data (the save note says it).
@@ -46,4 +56,3 @@ impl fmt::Debug for Written {
             .finish()
     }
 }
-

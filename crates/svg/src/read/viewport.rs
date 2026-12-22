@@ -28,12 +28,12 @@ pub(super) struct Mapped {
     pub map: Affine,
     /// The size percentages inside are of.
     pub size: (f64, f64),
+}
+
 impl Viewport {
     pub(super) fn rect(self) -> Rect {
         Rect::new(self.x, self.y, self.x + self.width, self.y + self.height)
     }
-}
-
 }
 
 /// The `viewBox` of `el`, if it has one.

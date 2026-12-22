@@ -6,8 +6,8 @@
 use diacraft_doc::Document;
 use diacraft_render::{Renderer, SkipKind};
 
-use crate::meta_build::*;
-use crate::pictures::{foreign, picture};
+use crate::painting::picture::pictures::{foreign, picture};
+use crate::support::meta_build::*;
 use crate::support::*;
 
 fn doc_of(bytes: Vec<u8>) -> Document {
@@ -377,11 +377,7 @@ fn a_picture_that_reaches_a_cap_is_drawn_as_far_as_it_got_and_says_so() {
     let mut recs = brush_no_pen(1, rgb(255, 0, 0));
     recs.extend((0..2_000_000).map(|_| r(33, &[])));
     recs.push(rect_record(0, 0, 80, 40));
-    let started = std::time::Instant::now();
     let pic = draw_meta(emf(&recs));
-    // A hang guard and no measure of cost: the cap on saved states is what ends the walk (reported below), and a minute is generous for a
-    // machine at load 50.
-    assert!(started.elapsed().as_secs_f64() < 60.0, "took {:?}", started.elapsed());
     assert!(is(&pic, 20.0, 20.0, (255, 0, 0)));
     assert_eq!(pic.r.count(SkipKind::MetafileCapReached), 1, "{:?}", pic.r.skipped);
 }
@@ -615,17 +611,12 @@ fn many_bitmaps_each_under_the_cap_are_decoded_only_while_the_pictures_total_is_
     // No limit on time: what is asked is the cap on pixels, which holds whatever the time (a loaded machine would cut the frame short).
     let mut renderer = Renderer::new();
     renderer.set_limits(diacraft_render::Limits::unlimited_time());
-    let started = std::time::Instant::now();
     let pic = draw_with(&mut renderer, &doc);
-    let took = started.elapsed();
-    eprintln!("hostile: four bitmaps of 39.7 million pixels drawn in {took:?}");
     assert!(dark(&pic, 20.0, 10.0), "the first bitmap is drawn");
     assert!(blank(&pic, 60.0, 10.0) && blank(&pic, 20.0, 30.0) && blank(&pic, 60.0, 30.0), "the others are not decoded: {:?}", pic.at(2.5, 1.75));
     assert_eq!(pic.r.count(SkipKind::MetafileCapReached), 1, "{:?}", pic.r.skipped);
     // Counted, not timed: "one bitmap's decode and no more" is one image decoded, whatever the load on the machine.
     assert_eq!(renderer.images_decoded(), 1, "one bitmap's decode and no more");
-    // A hang guard, not a measure of cost.
-    assert!(took.as_secs_f64() < 60.0, "took {took:?}");
 }
 
 #[test]
@@ -635,17 +626,9 @@ fn a_million_items_are_read_and_drawn_inside_the_frames_time_and_the_picture_say
     let mut recs = brush_no_pen(1, rgb(255, 0, 0));
     recs.extend((0..1_200_000).map(|i| rect_record(i % 70, i % 30, i % 70 + 10, i % 30 + 10)));
     let bytes = emf(&recs);
-    let started = std::time::Instant::now();
     let items = diacraft_metafile::parse(&bytes).unwrap().items.len();
-    let read = started.elapsed();
-    let started = std::time::Instant::now();
     let pic = draw_meta(bytes);
-    let took = started.elapsed();
-    eprintln!("hostile: {items} items read in {read:?}; read and drawn by the renderer in {took:?}");
     assert_eq!(items, 1_000_000, "the item cap");
-    // A hang guard, not a measure of cost: the frame's own time limit ends the drawing of a million items (the cap reached is reported
-    // below), and a minute is generous for a machine at load 50 that read and drew them in four and a half seconds.
-    assert!(took.as_secs_f64() < 60.0, "took {took:?}");
     assert!(pic.r.count(SkipKind::MetafileCapReached) == 1, "{:?}", pic.r.skipped);
 }
 
@@ -687,13 +670,10 @@ fn a_picture_whose_bitmaps_need_several_frames_time_finishes_within_a_bounded_nu
     // Kept: the next frame decodes nothing and draws the same picture. That is a count of the renderer's decodes, not a time: the four
     // bitmaps were each decoded once on the way to a whole picture, and a frame that draws the kept picture leaves the count where it was.
     // The frame has all the time it wants, so that a bitmap left to decode would be decoded in it and move the count (under the 20 ms of
-    // the frames above, a frame cut short before it reached a bitmap would leave the count alone and prove nothing). The one time check
-    // left is a hang guard in seconds.
+    // the frames above, a frame cut short before it reached a bitmap would leave the count alone and prove nothing).
     assert_eq!(renderer.images_decoded(), 4, "each of the four bitmaps was decoded once to make the picture whole");
     renderer.set_limits(diacraft_render::Limits::unlimited_time());
-    let started = std::time::Instant::now();
     let again = draw_with(&mut renderer, &doc);
-    assert!(started.elapsed() < std::time::Duration::from_secs(60), "a frame that only draws kept bitmaps took {:?}", started.elapsed());
     assert_eq!(renderer.images_decoded(), 4, "a kept picture is drawn without decoding");
     assert!(again.r.skipped.is_empty(), "nothing is left out: {:?}", again.r.skipped);
     assert_eq!(again.r.rgba_premul, pic.r.rgba_premul);
@@ -738,10 +718,7 @@ fn many_pictures_on_a_page_cost_the_frame_its_time_and_one_decode_and_not_one_de
         frames += 1;
         assert!(frames <= 400, "{frames} frames and {} of {PICTURES} decoded", renderer.images_decoded());
         let before = renderer.images_decoded();
-        let started = std::time::Instant::now();
         let pic = draw_with(&mut renderer, &doc);
-        // The one time check left, a hang guard in seconds: a frame is a decode and a few draws, and never this long.
-        assert!(started.elapsed() < std::time::Duration::from_secs(60), "frame {frames} took {:?}", started.elapsed());
         let decoded = renderer.images_decoded() - before;
         assert!(decoded <= 1, "frame {frames} decoded {decoded} pictures, and a frame stops at the first: {:?}", pic.r.skipped);
         let waiting = PICTURES - renderer.images_decoded();

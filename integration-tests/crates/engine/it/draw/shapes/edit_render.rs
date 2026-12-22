@@ -1,5 +1,5 @@
 //! What the editing commands make is drawn: a dropped shape, a connector with its arrowhead, a shape's text. The pixels are named in
-//! paper inches, as in `crates/render/tests`; no reference image from another application is used.
+//! paper inches, as in `integration-tests/crates/render`; no reference image from another application is used.
 
 use diacraft_engine::Session;
 use diacraft_engine::stencil;
@@ -18,6 +18,11 @@ fn render(s: &Session) -> Rendered {
 }
 
 /// The pixel at a place on the page, in inches from its left and bottom edges: premultiplied RGBA.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "pixel coordinates are clamped to the frame's width and height just after"
+)]
 fn px(r: &Rendered, x: f64, y: f64) -> [u8; 4] {
     let (width, height) = (r.width as usize, r.height as usize);
     let col = ((x * PX_PER_INCH) as usize).min(width - 1);
@@ -34,6 +39,11 @@ fn dark(p: [u8; 4]) -> bool {
 }
 
 /// How many dark pixels a rectangle of the page holds: (left, bottom) to (right, top), in inches.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "the ink rectangle lies on the test's page, so its pixel count is non-negative and under 1,100"
+)]
 fn ink(r: &Rendered, left: f64, bottom: f64, right: f64, top: f64) -> usize {
     // Whole pixels from the left and bottom edges, counted by index: a step of a hundredth of an inch added up drifts (3.98 plus two steps
     // is 3.9999999999999996) and skips a column of pixels, which a line drawn on one column falls in.

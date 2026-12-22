@@ -85,13 +85,14 @@
         </section>
         <section id="shapes">
           <h2>The position shapes</h2>
-          <p>The position shapes come in eleven families, each a stencil under More Shapes, Business, Organization Chart: Outline, Shaded, Compact, Round, Tab, Stack, Raised, Spacious, Side Bar, Split and Underline. Each family has <strong>Executive</strong>, <strong>Manager</strong>, <strong>Position</strong>, <strong>Assistant</strong>, <strong>Consultant</strong>, <strong>Vacancy</strong> and <strong>Staff</strong> (Compact has no Position), and all but Compact add a team frame, title blocks and reporting lines, a dotted-line report among them. <strong>Change Style</strong> on the Org Chart tab moves the whole chart to another family.</p>
-          <p>Each position has five Shape Data fields: Name, Title, Department, Telephone and E-mail. Type a person’s name on the card, or a name or a title in the Shape Data window. Until you do, a new position shows Name over its kind, such as Manager, and a vacancy says Vacant.</p>
+          <p>The position shapes come in eleven families, each a stencil under More Shapes, Business, Organization Chart: Outline, Shaded, Compact, Round, Tab, Stack, Raised, Spacious, Side Bar, Split and Underline.</p>
+          <p>Each family has <strong>Executive</strong>, <strong>Manager</strong>, <strong>Position</strong>, <strong>Assistant</strong>, <strong>Consultant</strong>, <strong>Vacancy</strong> and <strong>Staff</strong>, but Compact has no Position. All but Compact add a team frame, title blocks and reporting lines, a dotted-line report among them. <strong>Change Style</strong> on the Org Chart tab moves the whole chart to another family.</p>
+          <p>Each position has five Shape Data fields: Name, Title, Department, Telephone and E-mail. Type a person’s name on the card, or a name or a title in the Shape Data window. Until you do, a new position shows Title over Name, and a vacancy shows Title over Vacant.</p>
           <figure class="sheet-fig sheet-fig-wide">
             <div class="sheet-scroll" tabindex="0" role="group" aria-label="Org chart drawn in DiaCraft">
               <img class="sheet-paper" src="/assets/hashed/sheet-org-chart.d9cedc8d29a5.webp" alt="An organization chart of seven positions. Ana Ribeiro, Chief executive, is at the top. Under her are Sam Okafor, Head of operations, and Lena Fischer, Head of engineering. Under Sam, in a column to the right, are Priya Nair, Logistics lead, and Tom Byrne, Facilities lead. Under Lena, in the same way, are Mei Chen, Platform engineer, and a vacant Data engineer position. An arrow runs from each manager to each report." width="1279" height="877" loading="lazy" />
             </div>
-            <figcaption>A chart made from the Organization Chart template, laid out from top to bottom with each manager’s team in a column (Arrange Subordinates, vertical to the right). The people are made up. It was drawn with DiaCraft’s command line, and the picture is the part of the page with the shapes, from <code>diacraft-cli export</code>.<span class="sheet-hint"> Scroll the picture sideways to see all of it.</span></figcaption>
+            <figcaption>A chart made from the Organization Chart template, laid out top to bottom with each manager’s team in a column: Arrange Subordinates, vertical to the right. The people are made up. DiaCraft’s command line drew it, and <code>diacraft-cli export</code> made the picture of the part of the page with the shapes.<span class="sheet-hint"> Scroll the picture sideways to see all of it.</span></figcaption>
           </figure>
         </section>
         <section id="people">
@@ -99,33 +100,36 @@
           <ul>
             <li><strong>Drop a person on their manager.</strong> Drag a position from the Shapes window and drop it on the manager’s shape. DiaCraft draws the line from the manager, puts the new person last in that team and lays the chart out again, in one step that Undo takes back.</li>
             <li><strong>Draw a reporting line.</strong> A connector glued from one position to another makes the first the manager of the second. Choose the Connector tool (Home → Tools, or Ctrl+3) and drag from the manager to the report.</li>
-            <li><strong>Move a person to another manager.</strong> Delete the line from the old manager, draw one from the new manager, then choose Re-Layout. Dragging a person already on the page onto a new manager does not move them yet.</li>
+            <li><strong>Move a person to another manager.</strong> Delete the line from the old manager, draw one from the new manager, then choose Re-Layout. Dragging a person already on the page onto a new manager does not move them.</li>
             <li><strong>Show an open role.</strong> Drop a Vacancy where the position will be.</li>
-            <li><strong>Build the chart from a file.</strong> The Organization Chart Wizard (File → New, Business), or Import on the Org Chart tab, builds a chart from a CSV, TSV or XLSX file of employees. Choose the columns of each person’s ID, their manager’s ID, the name and the title, and the columns to keep as Shape Data. Each executive’s chart goes on a page of its own, in one step that Undo takes back.</li>
+            <li><strong>Build the chart from a file.</strong> The Organization Chart Wizard (File → New, Business), or Import on the Org Chart tab, builds a chart from a CSV, TSV or XLSX file. Choose the columns of the person’s ID, the manager’s ID, the name, the title and the Shape Data. Each executive’s chart goes on its own page.</li>
           </ul>
         </section>
         <section id="layout">
           <h2>Lay the chart out</h2>
-          <p>On the <strong>Org Chart</strong> tab, <strong>Layout</strong> lays the whole chart out in one of six ways: top to bottom, bottom to top, left to right or right to left, with each manager’s reports side by side, or hanging to the right or to the left, with each manager’s reports in a column. No two boxes overlap, and the lines are glued again and routed.</p>
+          <p>On the <strong>Org Chart</strong> tab, <strong>Layout</strong> lays the whole chart out in one of six ways. Four put each manager’s reports side by side: top to bottom, bottom to top, left to right or right to left. Two hang each manager’s reports in a column, to the right or to the left.</p>
+          <p>No two boxes overlap, and the lines are glued again and routed.</p>
           <p>Select a manager and choose <strong>Arrange Subordinates</strong> to set out that team on its own: horizontal, vertical to the right, vertical to the left, or the same as the chart. <strong>Re-Layout</strong> lays the chart out again and keeps these choices, which are saved with the drawing. Undo puts everything back.</p>
         </section>
         <section id="photos">
           <h2>Photos on positions</h2>
-          <p>Select a position and choose <strong>Insert Picture</strong> on the Org Chart tab to put a PNG, JPEG, BMP, EMF or WMF file on it. The picture goes in a square at the left of the shape, the name and title move to its right, and both follow when the shape is resized. <strong>Change Picture</strong>, <strong>Delete Picture</strong> and <strong>Hide Picture</strong> work on the position selected; a hidden picture is kept. A GIF or a TIFF file is kept but drawn as a placeholder.</p>
+          <p>Select a position and choose <strong>Insert Picture</strong> on the Org Chart tab to put a PNG, JPEG, BMP, EMF or WMF file on it. The picture goes in a square at the left of the shape, the name and title move to its right, and both follow when the shape is resized.</p>
+          <p><strong>Change Picture</strong>, <strong>Delete Picture</strong> and <strong>Hide Picture</strong> work on the position selected, and a hidden picture is kept. A GIF or a TIFF file is kept but drawn as a placeholder.</p>
         </section>
         <section id="share">
           <h2>Save and share the chart</h2>
-          <p>A <code>.diacraft</code> or <code>.vsdx</code> file keeps the positions, their Shape Data, the reporting lines, the layout and the photos. An <code>.odg</code> file keeps the chart too, but not a position with a photo: DiaCraft says so and writes nothing, so delete the photo or save as <code>.diacraft</code> or <code>.vsdx</code>. A chart laid out again cannot yet be saved back into an <code>.odg</code> file you opened; Save As <code>.diacraft</code> keeps it.</p>
+          <p>A <code>.diacraft</code>, <code>.vsdx</code> or <code>.odg</code> file keeps the positions, their Shape Data, the reporting lines, the layout and the photos.</p>
+          <p>One change does not go back into an <code>.odg</code> file you opened: a photo you add to a position. DiaCraft says so and writes nothing. Save the chart as <code>.diacraft</code> or <code>.vsdx</code> to keep the photo.</p>
           <p><strong>Compare</strong> on the Org Chart tab lists the positions that changed between two charts: their names, titles, managers and kinds.</p>
           <p>Export a page as PNG, SVG or PDF from File → Export, or print it with a preview of the sheets. The org chart commands are also open to the command line and, through its MCP server, to an AI agent. <a href="/guides/agents.html">Draw with an AI agent</a></p>
         </section>
         <section id="limits">
-          <h2>What it does not have yet</h2>
+          <h2>What it does not have</h2>
           <ul>
-            <li><strong>Import from a file only.</strong> The wizard reads a CSV, TSV or XLSX file, not a database or a directory. It puts no pictures on the positions, and a chart cannot yet be refreshed from its data or its data exported.</li>
+            <li><strong>Import from a file only.</strong> The wizard reads a CSV, TSV or XLSX file, not a database or a directory. It puts no pictures on the positions. A chart cannot be refreshed from its data, and its data cannot be exported.</li>
             <li><strong>No chart split across pages.</strong> The wizard gives each executive a page, but a chart cannot be split across pages by hand, and a person cannot be linked or copied to another page.</li>
-            <li><strong>Controls still to come.</strong> Fit to Page, Synchronize, the Move controls, Show/Hide Subordinates, Height, Width and Position Type, Multiple Pictures, and Export in the Organization Data group are on the Org Chart tab but do nothing yet. To change a position’s kind, choose Change Position Type on its right-click menu.</li>
-            <li><strong>An early release.</strong> Many controls of the window are shown but do not work yet.</li>
+            <li><strong>Greyed controls.</strong> On the Org Chart tab, Fit to Page, Synchronize, the Move controls, Show/Hide Subordinates, Height, Width, Position Type, Multiple Pictures and Organization Data → Export are not available yet. To change a position’s kind, choose Change Position Type on its right-click menu.</li>
+            <li><strong>An early release.</strong> Many controls of the window are greyed, and their tips say “Not available yet”.</li>
           </ul>
         </section>
       </article>
@@ -139,7 +143,7 @@
             <li><a href="#layout"><span>Lay the chart out</span></a></li>
             <li><a href="#photos"><span>Photos on positions</span></a></li>
             <li><a href="#share"><span>Save and share</span></a></li>
-            <li><a href="#limits"><span>What it does not have yet</span></a></li>
+            <li><a href="#limits"><span>What it does not have</span></a></li>
           </ol>
         </nav>
       </aside>

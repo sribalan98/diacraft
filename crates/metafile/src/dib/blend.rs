@@ -1,3 +1,5 @@
+//! How a bitmap meets what is under it.
+
 /// How a bitmap meets what is under it.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Blend {
@@ -12,4 +14,3 @@ impl Blend {
         matches!(self, Blend::Alpha { per_pixel: true, .. })
     }
 }
-

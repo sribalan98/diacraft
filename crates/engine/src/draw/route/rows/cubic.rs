@@ -6,7 +6,7 @@
 use diacraft_geom::NurbsCurve;
 use diacraft_geom::kurbo::Point;
 
-use crate::draw::route::P;
+use crate::draw::route::{P, distance};
 
 /// A leg of a route of three legs or more takes its midpoint when it is more than this many times as long as the shorter of the legs beside it.
 const LONG_LEG: f64 = 5.0;
@@ -16,10 +16,6 @@ const SAME: f64 = 1.0e-6;
 
 /// The straight pieces that stand for each span of the curve.
 const PIECES: u32 = 8;
-
-fn distance(a: P, b: P) -> f64 {
-    (b.0 - a.0).hypot(b.1 - a.1)
-}
 
 /// The point `share` of the way from `a` to `b`.
 fn between(a: P, b: P, share: f64) -> P {
@@ -150,4 +146,5 @@ pub(crate) fn is_straight(control: &[P]) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/route/rows/cubic/tests.rs"]
 mod tests;

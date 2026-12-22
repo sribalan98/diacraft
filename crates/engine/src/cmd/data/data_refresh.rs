@@ -1,9 +1,12 @@
 //! Refresh of linked data: `data.refresh`, `data.configure_refresh`, `data.refresh_status`, `data.conflicts` and `data.resolve`. The rules are
-//! part E and `docs/editing-commands.md`, "Refreshing data". What the file's rows are to the set's is [`crate::data_refresh`],
+//! part E and `docs/commands/data.md`, "Refreshing data". What the file's rows are to the set's is [`crate::data_refresh`],
 //! the writes to the drawing [`crate::draw::data_refresh`].
 //!
 //! **A file is read only with the person's yes**: one they picked in this session (an import, Change Data Source), or one a call says they said yes to (`trust`).
 //! No command opens a dialog: a data set whose file may not be read yet answers `needs_trust`, and nothing of it is read.
+
+mod applying;
+mod trust;
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
@@ -13,33 +16,31 @@ use diacraft_data::Encoding;
 use diacraft_doc::data_sets::{Conflict, ConflictKind, DataSet, Key, MAX_DATA_COLUMNS, MAX_DATA_SETS, Source};
 use serde_json::{Map, Value, json};
 
-use super::data_link::{
-    data_set, file_problem, file_request, has_data_set, headings_in, no_set, notes, refused, set_answer, the_document, time_text,
-};
-use super::data_linking::refuse_locked;
-use super::params::{optional_bool, optional_whole};
-use super::{CommandSpec, optional_text, required_text, required_u32};
+use crate::cmd::data_link::{data_set, file_problem, file_request, has_data_set, headings_in, no_set, notes, refused, set_answer, time_text};
+use crate::cmd::data_linking::refuse_locked;
+use crate::cmd::params::{optional_bool, optional_whole};
+use crate::cmd::{CommandSpec, optional_text, required_text, required_u32};
 use crate::data_import::{self, Input, KeyChoice, Problem, Request, Reread};
 use crate::data_refresh::{self, Matched, RowsByKey};
-use crate::draw::data_linking::Decorated;
 use crate::draw::data_refresh as drawn;
 use crate::draw::page_index::{self, InUse, KeptPageIndex};
 use crate::draw::protect;
 use crate::error::{Result, bad, failed, shown};
 use crate::{Session, find_command};
+use applying::Applying;
+use trust::Trust;
 
-// The names of the undo steps, in the build's own words until a census reads them.
+// The names of the undo steps, in the build's own words for now.
 const REFRESH_STEP: &str = "Refresh Data";
-/// What Undo offers after Change Data Source, and so after any change `data.configure_refresh` makes (census, read 2026-12-11).
+/// What Undo offers after Change Data Source, and so after any change `data.configure_refresh` makes.
 const CONFIGURE_STEP: &str = "Configure Data Refresh";
 const RESOLVE_STEP: &str = "Resolve Conflict";
-/// What Undo offers after Keep Shape: the conflict is deleted (census ask 3, read 2026-12-11). The other actions keep the project's own words until a census reads them.
+/// What Undo offers after Keep Shape: the conflict is deleted. The other actions keep the project's own words for now.
 const KEEP_STEP: &str = "Delete Conflict";
 
 /// The longest interval of an automatic refresh, in minutes: a day, where the dialog's spinner ends.
 const MAX_INTERVAL: u32 = 1_440;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
 /// The most conflicts one answer lists, which is what the Refresh Conflicts pane shows. A file may hold a million for each data set.
 const MOST_CONFLICTS: usize = 4_096;
 
@@ -48,6 +49,8 @@ const MOST_CANDIDATES: usize = 256;
 
 /// The most characters of each name a conflict is listed with: every conflict repeats the names of its set and its page, which a file may make as long as it likes.
 const MOST_NAME_CHARS: usize = 1_024;
+
+// ------------------------------------------------------------------------------------------------------------ data.refresh
 
 /// What one data set got from its file.
 enum Outcome {
@@ -113,18 +116,19 @@ impl Action {
     }
 }
 
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "data.refresh",
             "Refresh Data",
             ["Data", "External Data"],
             None,
-            "sets: array of 1 to 64 whole numbers, optional, the ids of the data sets to refresh, in this order (default: every data set Refresh Data lists, in the order of their tabs); \
-             trust: true or array of whole numbers, optional, the person said to read the files, true for every data set of the call or the ids of those they said yes to; \
-             bytes: text, optional, the file's bytes in base64, read instead of the file, with exactly one id in sets; \
-             autolink: true or false, optional, also link the rows the refresh adds to shapes that have no row of the set, by the pairs of its last Link Data run (Autolink After Refresh); \
-             page: whole number, optional, with autolink the id of the page whose shapes it looks at (default: the first page that is not a background). \
-             A file the person did not pick in this session is read only with trust. A row is matched by the set's key: a field with DataLinked 1 takes the new value, one a person typed over \
+            "sets: array of 1 to 64 whole numbers, optional. The ids of the data sets to refresh, in this order (default: every data set Refresh Data lists, in the order of their tabs); \
+             trust: true or array of whole numbers, optional. The person said to read the files: true for every data set of the call or the ids of those they said yes to; \
+             bytes: text, optional. The file's bytes in base64, read instead of the file, with exactly one id in sets; \
+             autolink: true or false, optional. Also link the rows the refresh adds to shapes that have no row of the set, by the pairs of its last Link Data run (Autolink After Refresh); \
+             page: whole number, optional. With autolink, the id of the page whose shapes it looks at (default: the first page that is not a background). \
+             A file the person did not pick in this session is read only with trust. A row is matched by the set's key: a field with DataLinked 1 takes the refreshed value, one a person typed over \
              only when the set overwrites, and a field GUARD holds never. A shape on a locked layer is written like any other. One undo step called Refresh Data, none when no data set is read. \
              Answers {changed, results, sets}: results lists {set, name, status} for each, where status is completed (with rows, added, removed, shapes, conflicts, and linked, needs_rules and notes when they apply), \
              needs_trust (with path), needs_file, failed or skipped (with reason)",
@@ -138,9 +142,9 @@ impl Action {
             None,
             "set: whole number, the id of a data set as data.sets lists it; \
              interval: whole number, optional, refresh every this many minutes, 1 to 1440, or 0 for never; \
-             overwrite: true or false, optional, whether a refresh also writes the fields a person typed over (Overwrite user changes to shape data); \
+             overwrite: true or false, optional. Whether a refresh also writes the fields a person typed over (Overwrite user changes to shape data); \
              key: text or array of texts, optional, row_order, or the identities of the columns that together tell the rows apart; \
-             source: object, optional, another file for the same data set (Change Data Source), {kind, path or bytes, selection, named_range, headers, delimiter, encoding} as data.import takes them. \
+             source: object, optional. Another file for the same data set (Change Data Source), {kind, path or bytes, selection, named_range, headers, delimiter, encoding} as data.import takes them. \
              The columns are matched by their identity and the file is not applied until the next data.refresh. \
              Give set and at least one other. One undo step called Configure Data Refresh, none when nothing changes. Answers {changed, sets}",
             has_data_set,
@@ -160,10 +164,10 @@ impl Action {
             "Refresh Conflicts",
             ["Data", "External Data"],
             None,
-            "set: whole number, optional, the id of a data set (default: every data set). \
-             Changes nothing. Answers {conflicts} of {set, set_name, page, page_name, shape, shape_name, row, kind, rows}: the names are those the Refresh Conflicts list shows (a shape with no name is Sheet.<id>), \
-             kind is deleted_row for a shape whose row is gone and repeated_row for one whose row has the key of another row, and rows are the ids of the rows it could be linked to. \
-             Lists at most 4096 conflicts and 256 rows for each: conflict_count is how many there are, left_out how many are not listed, and a conflict with more rows has rows_left_out, how many more",
+            "set: whole number, optional, the id of a data set (default: every data set). Changes nothing. Answers {conflicts} of {set, set_name, page, page_name, shape, \
+             shape_name, row, kind, rows}: the names are those the Refresh Conflicts list shows (a shape with no name is Sheet.<id>). Its kind is deleted_row for a shape whose \
+             row is gone and repeated_row for one whose row has the key of another row, and rows are the ids of the rows it could be linked to. Lists at most 4096 conflicts \
+             and 256 rows for each: conflict_count is how many there are, left_out how many are not listed, and a conflict with more rows has rows_left_out, how many more",
             has_data_set,
             conflicts
         ),
@@ -172,31 +176,20 @@ impl Action {
             "Resolve Conflict",
             ["Data", "External Data"],
             None,
-            "set: whole number, the id of a data set as data.sets lists it; \
-             action: text, delete (delete the shape) or keep (keep it with its values and no link) for a shape whose row is gone, row (link it to the row given) or ignore_all (unlink every shape in conflict of two rows with one key) for the other; \
-             shape: whole number, optional, the shape in conflict, left out for delete and keep with no shapes means every shape of the set whose row is gone; \
-             page: whole number, optional, the id of the page of the shape (default: the page where the set has a conflict of that shape); \
-             shapes: array of at most 4096 {page, shape} objects, optional, with action delete or keep and no shape or page, the only shapes to act on, as data.conflicts lists them. \
-             A listed shape with no such conflict is passed over, and an empty array or none means every shape of the set whose row is gone; \
-             row: whole number, optional, with action row the id of the row to link the shape to, one of those data.conflicts lists. \
-             One undo step, called Delete Conflict for keep and Resolve Conflict for the others. Answers {changed, resolved, conflicts, sets}, where resolved lists {page, shape} and conflicts counts those left in the set",
+            "set: whole number, the id of a data set as data.sets lists it; action: text. For a shape whose row is gone it is delete (delete the shape) or keep (keep it \
+             with its values and no link). For the other it is row (link it to the row given) or ignore_all (unlink every shape in conflict of two rows with one key); \
+             shape: whole number, optional, the shape in conflict. Left out, for delete and keep with no shapes, it means every shape of the set whose row is gone; \
+             page: whole number, optional. The id of the page of the shape (default: the page where the set has a conflict of that shape); shapes: array of at most 4096 \
+             {page, shape} objects, optional, with action delete or keep and no shape or page. They are the only shapes to act on, as data.conflicts lists them. A \
+             listed shape with no such conflict is passed over, and an empty array or none means every shape of the set whose row is gone; row: whole number, optional. \
+             With action row, the id of the row to link the shape to, one of those data.conflicts lists. One undo step, called Delete Conflict for keep and Resolve \
+             Conflict for the others. Answers {changed, resolved, conflicts, sets}, where resolved lists {page, shape} and conflicts counts those left in the set",
             has_data_set,
             resolve
         ),
     ]
 }
 
-// ------------------------------------------------------------------------------------------------------------ data.refresh
-
-/// Whose files a call says the person said yes to.
-enum Trust {
-    None,
-    All,
-    Of(HashSet<u32>),
-}
-
-impl Trust {
-    fn gives(&self, set: u32) -> bool {
 /// The ids of `value`: an array of data set ids, each once, in the order given.
 fn set_list(value: &Value, key: &str, cmd: &str) -> Result<Vec<u32>> {
     let wrong = || bad(cmd, format!("`{key}` must be an array of 1 to {MAX_DATA_SETS} data set ids"));
@@ -303,18 +296,18 @@ fn read_set(s: &mut Session, set: &DataSet, bytes: Option<&str>, trusted_now: bo
         return Outcome::Skipped("the data set takes no part in a refresh".to_owned());
     }
     let Some(source) = set.source() else { return Outcome::Skipped("the data set does not say where its rows came from".to_owned()) };
+    let read = || read_again(&request_of(source, bytes), set);
     // With the bytes in the call, nothing is read from the disk.
-    if bytes.is_none() {
-        if !can_read(&source.path) {
+    let read = if bytes.is_some() {
+        read()
+    } else if !can_read(&source.path) {
         return Outcome::NeedsFile("DiaCraft holds only this file's name: choose the file again".to_owned());
-        }
-        if trusted_now {
-            s.data_files_mut().trust(&source.path);
-        } else if !s.data_files().trusts(&source.path) {
+    } else if let Some(read) = s.data_files_mut().read(&source.path, trusted_now, read) {
+        read
+    } else {
         return Outcome::NeedsTrust(source.path.to_string());
-        }
-    }
-    match read_again(&request_of(source, bytes), set) {
+    };
+    match read {
         Ok((_, read)) => matched_rows(set, source, read),
         Err(said) => Outcome::Failed(said),
     }
@@ -335,7 +328,7 @@ fn not_completed(outcome: &Outcome) -> Map<String, Value> {
 
 /// The data sets a call refreshes: those it names, or those Refresh Data lists.
 fn wanted_sets(s: &Session, p: &Value, cmd: &str) -> Result<Vec<u32>> {
-    let doc = the_document(s, cmd)?;
+    let doc = s.document_or(cmd)?;
     match p.get("sets").filter(|v| !v.is_null()) {
         Some(value) => {
             let ids = set_list(value, "sets", cmd)?;
@@ -357,7 +350,7 @@ fn autolink_page(s: &Session, p: &Value, cmd: &str) -> Result<Option<u32>> {
     if !optional_bool(p, "autolink", cmd)?.unwrap_or(false) {
         return if page.is_some() { Err(bad(cmd, "`page` goes with `autolink`")) } else { Ok(None) };
     }
-    let doc = the_document(s, cmd)?;
+    let doc = s.document_or(cmd)?;
     match page {
         Some(page) if doc.page(page).is_some() => Ok(Some(page)),
         Some(page) => Err(bad(cmd, format!("there is no page {page}"))),
@@ -365,14 +358,6 @@ fn autolink_page(s: &Session, p: &Value, cmd: &str) -> Result<Option<u32>> {
     }
 }
 
-/// The results of the sets, as they are applied.
-struct Applying {
-    /// The page to autolink on, and the `ID` new data graphics are above.
-    page: Option<u32>,
-    above: u32,
-    results: Vec<Map<String, Value>>,
-    done: Vec<u32>,
-    fn apply(&mut self, doc: &mut diacraft_doc::Document, id: u32, matched: Matched, said: Vec<String>, time: Option<Arc<str>>) -> bool {
 fn refresh(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "data.refresh";
     let sets = wanted_sets(s, p, ID)?;
@@ -385,7 +370,7 @@ fn refresh(s: &mut Session, p: &Value) -> Result<Value> {
     // Every file is read before the drawing changes.
     let mut read = Vec::with_capacity(sets.len());
     for id in sets {
-        let set = Arc::clone(data_set(&the_document(s, ID)?.data_sets, id, ID)?);
+        let set = Arc::clone(data_set(&s.document_or(ID)?.data_sets, id, ID)?);
         let outcome = read_set(s, &set, bytes, trust.gives(id));
         read.push((id, set.name().to_owned(), outcome));
     }
@@ -425,7 +410,7 @@ fn refresh(s: &mut Session, p: &Value) -> Result<Value> {
             Value::Object(result)
         })
         .collect();
-    let doc = the_document(s, ID)?;
+    let doc = s.document_or(ID)?;
     let changed_sets: Vec<Value> = applying.done.iter().filter_map(|&id| doc.data_sets.get(id).map(|set| set_answer(&doc.data_sets, set))).collect();
     Ok(json!({"changed": !applying.done.is_empty(), "results": results, "sets": changed_sets}))
 }
@@ -460,7 +445,7 @@ fn status_of(s: &Session, set: &DataSet) -> (bool, Value) {
 
 fn status(s: &mut Session, _: &Value) -> Result<Value> {
     const ID: &str = "data.refresh_status";
-    let doc = the_document(s, ID)?;
+    let doc = s.document_or(ID)?;
     let mut listed = Vec::new();
     let mut due = Vec::new();
     for id in doc.data_sets.tab_order() {
@@ -573,10 +558,10 @@ fn rekeyed_source(s: &Session, set: &DataSet, key: &Key, picked: Option<&Picked>
                     "the rows left out at import can only be told apart again by reading the file, and this program has no path to read it from: choose the file again with Change Data Source",
                 ));
             }
-            if !s.data_files().trusts(&source.path) {
+            let Some(read) = s.data_files().read_trusted(&source.path, || read_again(&request_of(source, None), set)) else {
                 return Err(failed(cmd, "the rows left out at import can only be told apart again by reading the file: refresh the data set first"));
-            }
-            own = read_again(&request_of(source, None), set).map_err(|said| failed(cmd, said))?.1.rows;
+            };
+            own = read.map_err(|said| failed(cmd, said))?.1.rows;
             &own
         }
     };
@@ -605,7 +590,7 @@ fn configure(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "data.configure_refresh";
     let id = required_u32(p, "set", ID)?;
     let asked = configure_asked(p, ID)?;
-    let set = Arc::clone(data_set(&the_document(s, ID)?.data_sets, id, ID)?);
+    let set = Arc::clone(data_set(&s.document_or(ID)?.data_sets, id, ID)?);
     if let Some(why) = set.read_only() {
         return Err(failed(ID, format!("the data set cannot be configured: {}", why.tip())));
     }
@@ -617,7 +602,7 @@ fn configure(s: &mut Session, p: &Value) -> Result<Value> {
     // The key names columns of the set, each once.
     (*set).clone().set_key(key.clone()).map_err(|e| refused(ID, &e))?;
     let picked = asked.source.map(|value| new_source(&set, &key, value, ID)).transpose()?;
-    // **Change Data Source records the new source, and the next refresh reads it** (owner's question: the census first, and this meanwhile).
+    // **Change Data Source records the new source, and the next refresh reads it** (until the reference's rule is read, this meanwhile).
     let source = if key_changes { rekeyed_source(s, &set, &key, picked.as_ref(), ID)? } else { picked.as_ref().map(|p| p.source.clone()) };
     let changed = s.edit_if(CONFIGURE_STEP, |doc| {
         let before = Arc::clone(data_set(&doc.data_sets, id, ID)?);
@@ -643,7 +628,7 @@ fn configure(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(path) = picked.and_then(|p| p.path) {
         s.data_files_mut().trust(&path);
     }
-    let doc = the_document(s, ID)?;
+    let doc = s.document_or(ID)?;
     let set = data_set(&doc.data_sets, id, ID)?;
     Ok(json!({"changed": changed, "sets": [set_answer(&doc.data_sets, set)]}))
 }
@@ -673,7 +658,7 @@ fn cut(name: &str) -> &str {
 fn conflicts(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "data.conflicts";
     let only = optional_whole(p, "set", ID)?;
-    let doc = the_document(s, ID)?;
+    let doc = s.document_or(ID)?;
     if let Some(id) = only {
         data_set(&doc.data_sets, id, ID)?;
     }
@@ -687,7 +672,7 @@ fn conflicts(s: &mut Session, p: &Value) -> Result<Value> {
         count = count.saturating_add(set.conflicts().len());
         let mut by_key: Option<RowsByKey> = None;
         for c in set.conflicts().iter().take(MOST_CONFLICTS.saturating_sub(listed.len())) {
-            // The words the Refresh Conflicts list shows for a shape: the data set's name, the shape's and the name of its page (census ask 3: `Data: Rectangle.3` under `Page-1`).
+            // The words the Refresh Conflicts list shows for a shape: the data set's name, the shape's and the name of its page, as `Data: Rectangle.3` under `Page-1`.
             let page_name = doc.page(c.page).map(|page| cut(&page.name));
             let shape_name = match page_index::find_shape(doc, c.page, c.shape) {
                 Some(at) => protect::name_of(doc, &at, c.shape),
@@ -788,7 +773,7 @@ fn delete_shapes(s: &mut Session, at: &[(u32, u32)], cmd: &str) -> Result<Vec<(u
         pages.entry(page).or_default().push(shape);
     }
     // A page whose named shapes the locks all keep is passed over, where `shape.delete` refuses the page whole. Any other refusal still stops the call.
-    let doc = the_document(s, cmd)?;
+    let doc = s.document_or(cmd)?;
     let held_by_locks: HashSet<u32> = pages
         .iter()
         .filter(|&(page, ids)| {
@@ -818,7 +803,7 @@ fn delete_shapes(s: &mut Session, at: &[(u32, u32)], cmd: &str) -> Result<Vec<(u
     }
     let kept = KeptPageIndex::default();
     let _pages_in_use = InUse::enter(&kept);
-    let doc = the_document(s, cmd)?;
+    let doc = s.document_or(cmd)?;
     Ok(at.iter().copied().filter(|&(page, shape)| crate::draw::require_shape_indexed(doc, page, shape).is_err()).collect())
 }
 
@@ -836,7 +821,7 @@ fn resolve(s: &mut Session, p: &Value) -> Result<Value> {
         (Action::Delete | Action::Keep | Action::IgnoreAll, _, Some(_)) => return Err(bad(ID, "`row` goes with `action` row")),
         _ => {}
     }
-    let doc = the_document(s, ID)?;
+    let doc = s.document_or(ID)?;
     let set = data_set(&doc.data_sets, id, ID)?;
     let found = if listed.is_empty() { targets(set, action, shape, page, ID)? } else { listed_targets(set, action, &listed, ID)? };
     let at: Vec<(u32, u32)> = found.iter().map(|c| (c.page, c.shape)).collect();
@@ -862,17 +847,12 @@ fn resolve(s: &mut Session, p: &Value) -> Result<Value> {
         })?;
         at.clone()
     };
-    let doc = the_document(s, ID)?;
+    let doc = s.document_or(ID)?;
     let set = data_set(&doc.data_sets, id, ID)?;
     let listed: Vec<Value> = resolved.iter().map(|&(page, shape)| json!({"page": page, "shape": shape})).collect();
     Ok(json!({"changed": !resolved.is_empty(), "resolved": listed, "conflicts": set.conflicts().len(), "sets": [set_answer(&doc.data_sets, set)]}))
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::panic)]
-
-        let before = crate::draw::page_index::SHAPES_READ.with(std::cell::Cell::get);
-        let answer = ask(&mut session, "data.conflicts", &json!({}));
-        let read = crate::draw::page_index::SHAPES_READ.with(std::cell::Cell::get) - before;
-}
+#[path = "../../../../../unit-tests/crates/engine/src/cmd/data/data_refresh/tests.rs"]
+mod tests;

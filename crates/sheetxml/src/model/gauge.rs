@@ -5,10 +5,14 @@
 //! **A figure is never under what the save makes of the drawing**, as far as the model holds what a file says: a shape, a text, a string and a row are counted in every place the file
 //! says them, a sheet and a section once in a part (the file says them once, by a name). The figures are more than the save's, and are not the open's prices: they say only **when**
 //! the save is asked.
-//!
-//! [`save_figures`] walks a drawing whole. [`save_growth`] walks what an edit made of a drawing, as [`grown`](super::grown) does, and gives what the edit adds at the most, so that
+//! [`save_figures()`] walks a drawing whole. [`save_growth`] walks what an edit made of a drawing, as [`grown`](super::grown) does, and gives what the edit adds at the most, so that
 //! the figures of an edited drawing are the ones before it and the growth, with no walk of the drawing ([`SaveFigures::after`]): they come out larger than a walk would give, as
 //! nothing an edit takes away is taken from them.
+
+mod numbered;
+mod save_figures;
+
+pub use save_figures::SaveFigures;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -21,8 +25,8 @@ use diacraft_doc::{
 use super::encode::Encoder;
 use super::save::written_len;
 use super::weigh::Weigh;
-use super::{BlobId, BlobSink, CodecError};
 
+use numbered::Numbered;
 
 /// What the overhead of the XML of an element is at the most, besides its attributes and its text: the name, with the prefix, opened and closed.
 pub(super) const ELEMENT_XML: u64 = 48;
@@ -72,7 +76,7 @@ pub(super) struct Gauge {
     /// XML items.
     pub items: u64,
     /// XML items of the largest child of a page's or a master's root that is no shape.
-    pub head_child: u64,
+    pub(crate) head_child: u64,
     pub blob_bytes: u64,
     pub blobs: u64,
     blob_seen: HashSet<usize>,
@@ -83,9 +87,10 @@ pub(super) struct Gauge {
     /// The nodes of the long formulas the walk met, by address and length of their source.
     parsed: HashMap<(usize, usize), u64>,
     /// The sheets and sections the walk of the part in hand has met (a walk of a drawing whole): the file says each once in a part.
-    pub part_seen: HashSet<usize>,
+    pub(crate) part_seen: HashSet<usize>,
     pub broken: Option<Broken>,
 }
+
 /// What the gauge of a walk and its price hold at a moment, so that what a part or a child adds is the difference.
 #[derive(Clone, Copy)]
 struct Mark {
@@ -95,9 +100,6 @@ struct Mark {
 
 /// A cap of the model a drawing is past: what, in the words the save uses of it, and the most there may be.
 pub type Broken = (&'static str, u64);
-
-/// The figures of a drawing that its save is held to ([the module](self)). Each is at the least what the save makes, and saturating.
-    /// Bytes the open of the file is charged, at the least as far as the price of each element goes: [`held_bytes_of`](super::held_bytes_of)'s prices for each place a file says an
 
 impl Gauge {
     /// An element with `attrs` attributes, and its text apart.
@@ -191,7 +193,6 @@ impl Gauge {
     }
 }
 
-struct Numbered(HashMap<(usize, usize), u32>);
 fn long(s: &str) -> u64 {
     u64::try_from(s.len()).unwrap_or(u64::MAX)
 }
@@ -224,7 +225,6 @@ pub(super) fn written(text: &str) -> u64 {
         escaped = escaped.saturating_add(n);
     }
     if forbidden { escaped.max(long(text).saturating_mul(4) / 3 + 4) } else { escaped }
-}
 }
 
 /// The bytes and the items of the document part of `doc`, as the save makes it ([`Encoder::document_part`] and [`Encoder::finish_document`]), but for the list of its blobs, which is counted with the blobs. It
@@ -428,4 +428,3 @@ pub fn save_growth(before: &Document, next: &Document) -> SaveGrowth {
         broken: gauge.broken,
     }
 }
-

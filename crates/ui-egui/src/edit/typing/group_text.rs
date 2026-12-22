@@ -1,7 +1,16 @@
+//! Where text typed on a group goes.
+//!
+//! The rules are `docs/commands/text.md`. A group's `IsTextEditTarget`, found by inheritance and TRUE where nothing gives
+//! one, says whether the group takes the text typed on it (TRUE) or sends it to the member on top of the stack, the last in document
+//! order that is drawn (FALSE); **a cell that holds a formula and no saved value reads what its formula works out to**, as the picture reads
+//! it. **The window reads it when an edit begins**, so an edit that is open stays where it opened. **Assumed, as no specification
+//! says**: the walk goes on through a member that is a group with its own cell FALSE, at most [`MAX_GROUP_DEPTH`] levels down, so that a
+//! group of groups ends at a shape that holds text.
 
 use diacraft_engine::doc::{CellAddr, Document, Owner, Resolver, ShapeRef, ShapeType, SheetRef};
 use diacraft_engine::draw::worked::Worked;
 
+use crate::edit::scene::MAX_GROUP_DEPTH;
 
 /// The most members looked at, counted from the end of a group's list, for one that is drawn: a group of many deleted shapes is no hang.
 const MAX_SCAN: usize = 5_000;
@@ -28,6 +37,7 @@ fn takes_text_itself(res: &Resolver<'_>, worked: &Worked<'_>, at: &ShapeRef) -> 
 /// The shape that text typed on shape `id` of page `page` reaches: `id` itself, unless it is a group whose `IsTextEditTarget` is FALSE, and then the
 /// member on top of the stack (the last that is drawn), and again, down through the groups among them, for as many levels as the pointer reads
 /// ([`MAX_GROUP_DEPTH`]). A shape the page does not have, a shape that is no group and a group with no member that is drawn are `id`.
+pub(in crate::edit) fn text_target(doc: &Document, page: u32, id: u32) -> u32 {
     let owner = Owner::Page(page);
     let Some(mut at) = doc.find_shape(owner, id) else { return id };
     let res = Resolver::new(doc);
@@ -49,3 +59,5 @@ fn takes_text_itself(res: &Resolver<'_>, worked: &Worked<'_>, at: &ShapeRef) -> 
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/typing/group_text/tests.rs"]
+mod tests;

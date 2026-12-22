@@ -7,18 +7,18 @@ fn path(points: &[[f32; 2]]) -> Path {
     Path { segs }
 }
 
-fn square(x0: f32, y0: f32, x1: f32, y1: f32) -> Path {
+pub(super) fn square(x0: f32, y0: f32, x1: f32, y1: f32) -> Path {
     path(&[[x0, y0], [x1, y0], [x1, y1], [x0, y1]])
 }
 
 /// A picture 400 by 200 with no items and the clips `parts`, one part each.
-fn picture(parts: Vec<Path>) -> Picture {
+pub(super) fn picture(parts: Vec<Path>) -> Picture {
     let clips =
         std::iter::once(Clip::default()).chain(parts.into_iter().map(|path| Clip { parts: vec![ClipPart { path, even_odd: false }] })).collect();
     Picture { kind: Kind::Emf, width: 400.0, height: 200.0, items: Vec::new(), clips, report: Report::default() }
 }
 
-fn region(x0: f64, y0: f64, x1: f64, y1: f64) -> Region {
+pub(super) fn region(x0: f64, y0: f64, x1: f64, y1: f64) -> Region {
     Region { path: Rect::new(x0, y0, x1, y1).to_path(0.1), rule: FillRule::NonZero }
 }
 
@@ -79,4 +79,23 @@ fn a_line_is_told_by_what_it_paints_and_not_by_its_box() {
 }
 
 #[test]
+fn a_line_that_goes_nowhere_paints_no_area() {
+    let picture = picture(vec![square(0.0, 0.0, 200.0, 200.0)]);
+    let clips = Clips::new(&picture);
+    let mut line = BezPath::new();
+    line.move_to((50.0, 50.0));
+    line.line_to((50.0, 50.0));
+    line.move_to((80.0, 80.0));
+    line.close_path();
+    let pen = mf::Stroke {
+        paint: mf::Paint::Solid([0, 0, 0, 255]),
+        width: 6.0,
+        cap: mf::Cap::Round,
+        join: mf::Join::Round,
+        miter_limit: 10.0,
+        dashes: Vec::new(),
+        dash_offset: 0.0,
+    };
+    let area = clips.line(&line, &pen, &mut Sweeps::default());
+    assert!(area.is_none(), "{:?}", area.map(|region| region.path.bounding_box()));
 }

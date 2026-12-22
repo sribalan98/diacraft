@@ -1,6 +1,6 @@
 /* The page behind the canvas, and the loading text and its bar (the bytes that have come). A file of its own, and not a <style> in index.html, because the app is served under a
    content security policy with no inline styles (apps/diacraft-web/_headers): trunk copies this file beside the app. The colours are the theme
-   tokens' (crates/ui-egui/src/theme.rs, the canvas and the status text), kept in step by a test (tests/it/html.rs). */
+   tokens' (crates/ui-egui/src/theme.rs, the canvas and the status text), kept in step by a test (integration-tests/apps/diacraft-web/it/html.rs). */
 html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; background: #181818; }
 /* The page's one landmark (what a screen reader jumps to): it is the size of the page, so that the canvas in it is. */
 main { display: block; width: 100%; height: 100%; }

@@ -67,12 +67,6 @@ pub struct Opts {
     pub reverse_rows: bool,
 }
 
-fn u16le(out: &mut Vec<u8>, v: u16) {
-    out.extend_from_slice(&v.to_le_bytes());
-}
-fn u32le(out: &mut Vec<u8>, v: u32) {
-    out.extend_from_slice(&v.to_le_bytes());
-}
 /// Where the directory of an archive is, and how many rows it has.
 #[derive(Clone, Copy, Debug)]
 pub struct Dir {
@@ -307,6 +301,8 @@ impl Bits {
         }
         self.out
     }
+}
+
 /// One record of an extra field: `id`, the size of `body`, `body`.
 pub fn extra_record(id: u16, body: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(body.len() + 4);
@@ -506,8 +502,6 @@ pub fn crc32_of_zeros(n: u64) -> u32 {
         left -= k as u64;
     }
     h.finalize()
-}
-
 }
 
 /// A raw deflate stream that inflates to `n` zero bytes (at least 1) and is as small as the format allows: one final block with

@@ -1,3 +1,6 @@
+//! One section of the outline.
+
+use diacraft_doc::{DisplaySection, RowKey, SectionKey, SectionKind};
 
 /// What is at a place of a section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,3 +77,6 @@ impl SectionInfo {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/sheetview/outline/section_info/tests.rs"]
+mod tests;

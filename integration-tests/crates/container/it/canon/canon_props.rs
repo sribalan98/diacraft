@@ -3,13 +3,14 @@
 //! however damaged, panics. The planted reformatting is spacing, attribute order, prefixes, comments, CDATA, number spelling and the order
 //! of keyed siblings; the planted differences are a changed attribute, a changed text, a dropped child and a swapped pair.
 
-use diacraft_container::canon::test_support::with_hash_mask;
 use diacraft_container::canon::{Entry, KeyFold, Keyed, Name, ODF_TEXT_NAMESPACE, Rules, compare_entries};
+use diacraft_container::test_support::hash_mask::with_hash_mask;
 use diacraft_container::{Work, XmlLimits};
 use proptest::prelude::*;
 
 const T: &str = ODF_TEXT_NAMESPACE;
 const KEY: &[Name] = &[Name { ns: "", local: "n" }];
+
 const RULES: Rules = Rules {
     keyed: &[
         Keyed { child: Name { ns: "", local: "c" }, key: KEY, fold: KeyFold::Exact },
@@ -37,6 +38,7 @@ const RULES: Rules = Rules {
 const NAMES: [&str; 6] = ["a", "b", "c", "t", "{p}:x", "{q}:y"];
 const ATTRS: [&str; 5] = ["x", "y", "n", "len", "{p}:k"];
 const LEN: usize = 3;
+
 /// A generated document: elements, text, and instructions.
 #[derive(Clone, Debug)]
 enum Gen {
@@ -57,6 +59,7 @@ struct Style {
     reverse_keyed: bool,
     declaration: bool,
     single_quotes: bool,
+}
 
 fn gen_tree() -> impl Strategy<Value = Gen> {
     let leaf = prop_oneof![
@@ -75,8 +78,6 @@ fn gen_tree() -> impl Strategy<Value = Gen> {
 
 fn attr_list() -> impl Strategy<Value = Vec<(usize, u8)>> {
     prop::collection::btree_map(0..ATTRS.len(), 0u8..8, 0..4).prop_map(|m| m.into_iter().collect())
-}
-
 }
 
 fn gen_style() -> impl Strategy<Value = Style> {

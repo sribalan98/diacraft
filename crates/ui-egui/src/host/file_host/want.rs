@@ -1,3 +1,4 @@
+//! What a file is chosen for: the kind decides what the host lets the person choose.
 
 /// What a file is chosen for: the kind decides what the host lets the person choose.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

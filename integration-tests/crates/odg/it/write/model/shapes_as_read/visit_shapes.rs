@@ -7,11 +7,13 @@
 use diacraft_doc::{Document, HeldGroup};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::visit_styles::{GR1, assert_same, part, rect, source_of, through_codec, visit};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{GR1, assert_same, part, rect, source_of, through_codec, visit};
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------ class 1: the glue points of a plain shape
 
 /// A `draw:glue-point` it: a percentage in each of the two places and a way out the cells spell otherwise.
+const POINT: &str = r#"<draw:glue-point draw:id="5" svg:x="10%" svg:y="-20%" draw:escape-direction="horizontal"/>"#;
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the kept data of a graphic style
 

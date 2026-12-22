@@ -1,6 +1,6 @@
 //! The shapes the words of a Text style stand on, each the whole box of its item.
 
-use super::super::build::Part;
+use crate::draw::data_graphic::build::Part;
 use crate::draw::decor::Ink;
 
 /// How far the middle of a round corner of radius 1 is from each of its sides: 1 less the cosine of 45 degrees.

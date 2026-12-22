@@ -1,16 +1,8 @@
-//! **The to-do lists** (S-R4, S-R7): tasks of a check box and a text, and task lists that arrive holding seven.
+//! The to-do lists (S-R4, S-R7): tasks of a check box and a text, and task lists that arrive holding seven.
 //!
-//! * S-R4, M4, M18: a task is a group of a check box (a square, or a circle where `User.BulletType` is 1), a tick and the task's words.
-//!   Its words are DiaCraft's short hint ([`HINT`]); typing goes to them.
-//! * S-R7; the strike-through is our reading: Mark Done sets `User.Checked` and Mark Pending clears it, in one undo step each; a done task
-//!   shows the tick and strikes its words through. Each item shows only while it can act: Mark Done on a pending task, Mark Pending on a done one.
-//! * S-R7, M12: a task list is a list structure (`User.msvStructureType` `List`, DiaCraft's lists of `draw/container`) with its heading;
-//!   a drop of one drops seven tasks under the heading, three done and four pending (the masters the reference adds), in its bullet style, each a member of
-//!   the list in order, all in the drop's one undo step; a program's drop fills it too. The list takes more through the add-to-container call
-//!   (`container.add_member` with the list), at its end.
-//! * M11; our reading: Change Bullet Style turns the list and every task it holds from square boxes to round ones and back, in one step.
-//! * H087: top H1 → box + members: the list's handle at its right edge sets its width; its heading
-//!   follows.
+//! The rules are the spec's (M4, M18: a task's words are DiaCraft's short hint, [`HINT`], E1, and typing goes to them), (Mark
+//! Done and Mark Pending, each shown only while it can act), (M12: a list structure of `draw/container`, which a drop by a person or a
+//! program fills in its one undo step, and which takes more through `container.add_member`), (M11) and (h087).
 
 use diacraft_doc::{Cell, CellAddr, RowKey};
 
@@ -88,7 +80,6 @@ fn list(facts: &'static Facts, pen: &mut Pen, look: &mut Look) {
     if facts.id == "todo-list.task-list-3" {
         let lines: Vec<_> = (1..=7)
             .map(|k| {
-                #[allow(clippy::cast_precision_loss, reason = "seven places")]
                 let y = kit::tidy(band - f64::from(k) * (band - MARGIN / tall) / 7.0);
                 crate::stencil::family_business_visual::kit::polyline(&[(0.0, y), (1.0, y)])
             })

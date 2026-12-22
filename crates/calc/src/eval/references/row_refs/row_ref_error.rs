@@ -1,3 +1,4 @@
+//! Why a text was not read or could not be given a new row.
 
 /// Why a text was not read or could not be given a new row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -26,4 +27,3 @@ impl std::fmt::Display for RowRefError {
 }
 
 impl std::error::Error for RowRefError {}
-

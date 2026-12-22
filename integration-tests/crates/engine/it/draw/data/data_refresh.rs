@@ -1,6 +1,9 @@
 //! `data.refresh`, `data.configure_refresh`, `data.refresh_status`, `data.conflicts` and `data.resolve`, part E, as the control
 //! channel, the CLI and MCP call them. The files are real ones in a scratch folder. All values are invented.
 
+mod left_out;
+mod program_yes;
+
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -9,18 +12,17 @@ use diacraft_doc::{CellAddr, Owner, Resolver, SheetRef};
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::native_common::Dir;
-use crate::shapedata::{cell, refused, set as type_value, value_of, with_rows};
+use crate::draw::data::shapedata::{cell, refused, set as type_value, value_of, with_rows};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::native_common::Dir;
 use crate::{blank_session, run, snapshot};
-
-mod left_out;
 
 /// `ID,Name,Cost` with rows `1,Ann,12`, `2,Bo,20` and `3,Cy,7`.
 const COSTS: &str = "ID,Name,Cost\n1,Ann,12\n2,Bo,20\n3,Cy,7\n";
 /// The file: the rows in another order, `3` and `2` with other costs, and a row `4`.
 const CHANGED: &str = "ID,Name,Cost\n1,Ann,12\n3,Cy,9\n2,Bo,21\n4,Di,5\n";
 
+/// Two rows with `ID` 1, the others unchanged.
 const TWICE: &str = "ID,Name,Cost\n1,Ann,12\n1,Amy,13\n2,Bo,20\n3,Cy,7\n";
 
 /// A session with `costs.csv` imported from a scratch folder.
@@ -344,8 +346,7 @@ fn a_guarded_field_is_never_written_and_a_setatref_one_writes_the_cell_it_names(
 
 #[test]
 fn a_linked_shape_on_a_locked_layer_is_refreshed_like_any_other() {
-    // Census: a linked shape on a layer with Lock ticked took the new value, with no message and no conflict, in the one step "Refresh Data" (owner's: follow
-    // the census).
+    // A linked shape on a layer with Lock ticked takes the new value, with no message and no conflict, in the one step "Refresh Data".
     let mut c = costs();
     let (a, b, _) = c.three_linked();
     run(&mut c.s, "layer.add", json!({"name": "Frozen"}));
@@ -377,7 +378,7 @@ fn a_shape_whose_row_went_is_listed_and_keep_shape_ends_it_and_undo_brings_it_ba
     assert_eq!((answer["resolved"].clone(), answer["conflicts"].clone()), (json!([{"page": 1, "shape": b}]), json!(0)));
     assert_eq!((cost(&c.s, b), linked_flag(&c.s, b)), ("20".to_owned(), "0".to_owned()));
     assert!(conflicts(&mut c.s).is_empty());
-    // Census ask 3: Undo after Keep Shape offers "Delete Conflict".
+    // Undo after Keep Shape offers "Delete Conflict".
     assert_eq!((steps(&c.s), undo_name(&c.s).as_deref()), (before + 1, Some("Delete Conflict")));
     run(&mut c.s, "edit.undo", json!({}));
     assert_eq!(conflicts(&mut c.s), [deleted_row(c.set, b, 2)]);
@@ -386,7 +387,7 @@ fn a_shape_whose_row_went_is_listed_and_keep_shape_ends_it_and_undo_brings_it_ba
 
 #[test]
 fn a_refresh_of_the_census_reading_keeps_a_typed_value_lists_the_removed_row_and_leaves_the_new_row_unlinked() {
-    // Census ask 3 (refresh half, read 2026-12-11): three shapes linked to rows 1 to 3, a value typed on the second; the file then has row 2's cost changed, row 3 removed and a row 4
+    // Three shapes linked to rows 1 to 3, a value typed on the second; the file then has row 2's cost changed, row 3 removed and a row 4
     // added. The typed value stays while the window's row holds the file's, rows 1 and 2 stay linked, row 4 is not linked and the shape of row 3 is listed.
     let mut c = costs();
     let (a, b, d) = c.three_linked();
@@ -410,7 +411,7 @@ fn a_refresh_of_the_census_reading_keeps_a_typed_value_lists_the_removed_row_and
 
 #[test]
 fn the_conflict_list_gives_the_names_of_the_data_set_the_shape_and_its_page() {
-    // Census ask 3: the Refresh Conflicts list shows the data set and the shape (`Data: Rectangle.3`) under the page's name (`Page-1`).
+    // The Refresh Conflicts list shows the data set and the shape (`Data: Rectangle.3`) under the page's name (`Page-1`).
     let mut c = costs();
     let (_, _, d) = c.three_linked();
     c.file("ID,Name,Cost\n1,Ann,12\n2,Bo,20\n");
@@ -522,7 +523,6 @@ fn keep_all_keeps_every_shape_listed_in_one_step() {
     assert_eq!(undo_name(&c.s).as_deref(), Some("Delete Conflict"));
 }
 
-/// Two rows with `ID` 1, the others as before.
 #[test]
 fn rows_with_one_key_put_the_shape_in_conflict_and_select_matching_row_links_the_one_picked() {
     let mut c = costs();
@@ -644,6 +644,23 @@ fn a_file_the_person_did_not_pick_in_this_session_is_read_only_with_their_yes() 
 }
 
 #[test]
+fn a_yes_given_in_a_batch_that_fails_is_taken_back() {
+    let mut c = costs();
+    c.linked(2);
+    let mut other = reopened(&mut c, "batch.diacraft");
+    c.file(CHANGED);
+    let batch = json!({"commands": [
+        {"command": "data.refresh", "params": {"trust": true}},
+        {"command": "page.rename", "params": {"id": 999, "name": "Nowhere"}},
+    ]});
+    let why = refused(&mut other, "command.batch", batch);
+    assert!(why.contains("batch step 1"), "{why}");
+    assert_eq!(run(&mut other, "data.refresh_status", json!({}))["sets"][0]["trusted"], json!(false));
+    let answer = run(&mut other, "data.refresh", json!({}));
+    assert_eq!(answer["results"][0]["status"], json!("needs_trust"));
+}
+
+#[test]
 fn a_yes_for_one_data_set_is_not_one_for_another() {
     let mut c = costs();
     let parts = import(&mut c.s, &c.dir, "parts.csv", "Part,Count\nbolt,4\n", json!(["Part"]));
@@ -669,7 +686,7 @@ fn configure_refresh_is_one_step_and_nothing_when_nothing_changes() {
         (set["settings"]["interval"].clone(), set["settings"]["overwrite"].clone(), set["key"].clone()),
         (json!(5), json!(true), json!({"by": "row_order"}))
     );
-    // Census: Undo after Change Data Source offers "Configure Data Refresh".
+    // Undo after Change Data Source offers "Configure Data Refresh".
     assert_eq!((steps(&c.s), undo_name(&c.s).as_deref()), (before + 1, Some("Configure Data Refresh")));
     let again = run(&mut c.s, "data.configure_refresh", json!({"set": c.set, "interval": 5}));
     assert_eq!((again["changed"].clone(), steps(&c.s)), (json!(false), before + 1));

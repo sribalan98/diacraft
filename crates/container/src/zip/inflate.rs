@@ -1,24 +1,13 @@
-//! A bounded inflate of a slice: raw DEFLATE ([RFC 1951]), zlib ([RFC 1950]) and gzip ([RFC 1952]) streams made into bytes, within a cap on what comes out and a ratio of what comes
-//! out to what went in (the SVGZ). It is the one door for bytes of a hostile stream that are not an entry of a
-//! ZIP archive: the archive reader inflates its own entries through its own limits (`zipread.rs`), and every other stream a reader meets (a page of a draw.io
-//! file, a text chunk of a PNG) comes here, so that the way a bomb is stopped is written once.
+//! A bounded inflate of a slice: raw DEFLATE (RFC 1951), zlib (RFC 1950) and gzip (RFC 1952) streams, within a cap on what comes out and
+//! a ratio of what comes out to what went in (the SVGZ import). It is the one door for every
+//! hostile stream that is not an entry of a ZIP archive (a page of a draw.io file, a text chunk of a PNG), so the way a bomb is stopped is
+//! written once; the archive reader inflates its own entries within its own limits.
 //!
-//! **What it promises.**
-//!
-//! * The output is **charged before each chunk is kept**. The stream is read through a buffer of [`CHUNK`] bytes, and no read asks for more than the byte past the
-//!   cap, so that at most one byte more than [`Limits::max_out`] is ever made, and none of it is kept: a stream that passes the cap is [`InflateError::TooLarge`] and
-//!   the buffer that was filled is let go with the error. [`Work::inflated`] counts every byte the decoder made, the one past the cap included.
-//! * The ratio is held from the first byte past a floor: [`Limits::ratio`] is `(floor, ratio)`, and a stream whose output has passed `floor` bytes and is more than
-//!   `ratio` times the size of the input is [`InflateError::Ratio`] **at once**, at the first chunk that shows it, not after the cap (DEFLATE cannot pass about
-//!   1,032 to 1, so a stream far past the ratio is a bomb and not a page). The check is after each chunk, so at most a chunk past the floor is made. When one chunk
-//!   passes both the cap and the ratio, the cap is the refusal.
-//! * **Memory that runs out is [`InflateError::OutOfMemory`]**, not an abort: the buffer grows with `try_reserve_exact`, doubling and never past the cap.
-//! * A stream that ends early, a block that is not one, a checksum that is not the stream's (zlib, gzip) and any other fault is [`InflateError::Damaged`]. Bytes after
-//!   the end of the stream are not looked at (of a gzip file of several members, only the first is read).
-//!
-//! [RFC 1951]: https://www.rfc-editor.org/rfc/rfc1951
-//! [RFC 1950]: https://www.rfc-editor.org/rfc/rfc1950
-//! [RFC 1952]: https://www.rfc-editor.org/rfc/rfc1952
+//! The output is charged before each [`CHUNK`] is kept, and no read asks for more than the byte past the cap, so at most one byte past
+//! [`Limits::max_out`] is made and none of it is kept; [`Work::inflated`] counts every byte made. The ratio is checked after each chunk
+//! from the first byte past its floor, so a bomb is refused at once (DEFLATE cannot pass about 1,032 to 1); when one chunk passes both,
+//! the cap is the refusal. The buffer grows with `try_reserve_exact`, so memory that runs out is [`InflateError::OutOfMemory`]. Bytes
+//! after the end of a stream are not looked at: of a gzip file of several members only the first is read.
 
 use std::fmt;
 use std::io::{ErrorKind, Read};
@@ -189,8 +178,9 @@ fn grown(capacity: usize, need: usize, ceiling: usize) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/container/src/zip/inflate/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/container/src/zip/inflate/kani_k2.rs"]
 mod kani_k2;

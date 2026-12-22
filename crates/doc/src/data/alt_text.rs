@@ -1,5 +1,22 @@
 //! Alt text: the two texts a shape, a page and a master carry for people who cannot see the drawing.
 //!
+//! A sheet's **title** is the `Value` cell of the `User` row `visAltText`, and its **description** that of `visAltDescription`; no other row is alt
+//! text. The texts are cells, so the formats, undo and the ShapeSheet window see them as any `User` row. **A text is found, not copied**: the sheet's
+//! own row unless it is deleted (`Del`), else its master shape's, through the resolver, and never a master's page sheet or a
+//! style. A text is the cell's value as it is, with no trimming: a number is its text, and an error or no value is the empty text.
+
+mod text;
+
+pub use text::{Text, is_blank};
+
+use std::sync::Arc;
+
+use crate::sheet::cell::{Cell, FormulaSlot};
+use crate::sheet::name::CellName;
+use crate::sheet::resolve::{Located, Resolver, Source};
+use crate::sheet::sheet_ref::{Owner, SheetRef};
+use crate::sheet::value::Value;
+use crate::sheet::{CellAddr, Row, RowKey};
 use diacraft_formula::Expr;
 
 /// The name of the `User` row that holds the title.
@@ -106,6 +123,11 @@ fn one<'a>(res: &Resolver<'a>, sheet: &SheetRef, row: &str) -> Text<'a> {
     Text { text, from, formula, guarded }
 }
 
+/// The title and the description of `sheet`, found as R13 says: the sheet's own row, else its master shape's, else nothing. A sheet that is not in
+/// the document has none.
+///
+/// It resolves two cells through the resolver the caller holds, so a walk of a page's shapes that asks with one resolver builds the maps of masters
+/// once, and it borrows the texts from the document.
 pub fn read<'a>(res: &Resolver<'a>, sheet: &SheetRef) -> AltText<'a> {
     AltText { title: one(res, sheet, TITLE_ROW), description: one(res, sheet, DESCRIPTION_ROW) }
 }
@@ -116,3 +138,5 @@ pub fn read_in<'a>(doc: &'a crate::Document, sheet: &SheetRef) -> AltText<'a> {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/doc/src/data/alt_text/tests.rs"]
+mod tests;

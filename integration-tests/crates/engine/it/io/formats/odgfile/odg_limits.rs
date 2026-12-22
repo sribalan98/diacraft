@@ -1,5 +1,5 @@
 //! The General figures an `.odg` cannot hold as DiaCraft does (`docs/gaps.md` F25): ruled limits of the format's writer, held by an exact refusal that writes nothing and loses
-//! nothing. The eleven figures whose drop turns their group were such a limit until a later change; they are written now (`odg_flip.rs`).
+//! nothing. The eleven figures whose drop turns their group are written (`odg_flip.rs`).
 
 use std::path::Path;
 
@@ -7,10 +7,10 @@ use diacraft_doc::Shape;
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
-use crate::odg_build::open_drawing;
-use crate::odg_file::{assert_saves_again_as_no_edit, four};
-use crate::stencils2_support::{assert_reads_back_as_made, reopened};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, four};
+use crate::stencil::families::stencils2_support::{assert_reads_back_as_made, reopened};
+use crate::support::native_common::Dir;
+use crate::support::odg_build::open_drawing;
 use crate::{blank_session, run};
 
 /// The one-dimensional figures drawn as groups, which the writer does not write yet.
@@ -21,9 +21,8 @@ pub(crate) const LINE_GROUPS: [&str; 4] =
 pub(crate) const LINE_GROUP: &str = "a new line or connector that is a group";
 
 /// The figures drawn as a group that draws a figure of its own beside its members (an end of a cylinder, a panel of a ribbon, a face's disc and mouth), whose own outline changes when the
-/// group is resized. **An `.odg` they were saved in keeps them resized**: the group's own `Geometry` rides in its entry of DiaCraft's document file, and a `draw:g` holds
-/// none, so the change is no edit of the group's element. Until a later change the writer took it for one and refused the ten that are not faces ("a change of the outline of this kind of
-/// shape element"), and the faces read back in the box of their eyes. Other programs draw only the members of each, as before.
+/// group is resized. **An `.odg` they are saved in keeps them resized**: the group's own `Geometry` rides in its entry of DiaCraft's document file, and a `draw:g` holds
+/// none, so the change is no edit of the group's element. Other programs draw only the members of each.
 pub(crate) const OWN_FIGURE_GROUPS: [&str; 13] = [
     "cube",
     "can",
@@ -125,13 +124,13 @@ fn frames_from(doc: &diacraft_doc::Document, from: usize) -> Vec<[f64; 4]> {
 
 /// Each figure drawn as a group with a figure of its own, dropped twice into an opened `.odg`, saved, and one of the two resized (moved first or not): **the file saves the
 /// resize** (in place and as another file of the drawing), reads back in DiaCraft as the same picture with the same connection points, and keeps the untouched one as it was; a second save is no
-/// edit. Before a change the ten that are not faces were refused here with nothing written: the change of the group's own outline was taken for an edit of its `draw:g`.
+/// edit.
 #[test]
 fn a_resized_figure_that_draws_a_figure_of_its_own_is_saved_by_an_opened_odg_and_reads_back_as_the_same_picture() {
     for master in OWN_FIGURE_GROUPS {
         for moved_first in [false, true] {
             let said = format!("{master}, moved first: {moved_first}");
-            let dir = crate::odg_build::Dir::new();
+            let dir = crate::support::odg_build::Dir::new();
             let mut s = open_drawing(&dir, &four());
             let id = dropped(&mut s, master, 0);
             let untouched = run(&mut s, "shape.drop", json!({"master": master, "page": 0, "x": 6.0, "y": 7.0}));
@@ -170,7 +169,7 @@ fn a_resized_figure_that_draws_a_figure_of_its_own_is_saved_by_an_opened_odg_and
         let mut s = blank_session();
         let id = dropped(&mut s, master, 1);
         resize(&mut s, id);
-        let dir = crate::odg_build::Dir::new();
+        let dir = crate::support::odg_build::Dir::new();
         run(&mut s, "file.save_as", json!({ "path": dir.path("a.odg") }));
         assert_reads_back_as_made(s.document().unwrap(), reopened(&dir).document().unwrap(), 0, &format!("{master} in a new drawing"));
     }

@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 
 use serde_json::{Value, json};
 
-use crate::odg_save::{DRAWING, NS, drawing};
+use crate::steps::odg_save::{DRAWING, NS, drawing};
 use crate::{BIN, TempDir, cli, json_lines, s, text};
 
 /// The package of `odg_save::drawing`, as one flat document: the same two red rectangles A and B on the master page `Default`, the one `office:automatic-styles` holding the
@@ -418,7 +418,7 @@ fn compare_reads_a_fodg_and_says_the_parts_are_not_compared() {
     assert_eq!(line["parts_identical"], true, "{line}");
 }
 
-/// Item 5 had it disabled: MCP's `command_list` says `file.save_as` is enabled for a drawing opened from a flat file, with no reason, as it is
+/// Earlier it was disabled (item 5): MCP's `command_list` says `file.save_as` is enabled for a drawing opened from a flat file, with no reason, as it is
 /// for a package, and lists it in `enabled_only` beside `file.save`.
 #[test]
 fn mcp_lists_file_save_as_as_enabled_for_a_flat_drawing_and_for_a_package() {

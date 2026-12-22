@@ -1,5 +1,13 @@
+//! A value of a data set as the cell of a linked field holds it.
+
+use diacraft_calc::{Value as Calc, decode};
+use diacraft_units::Unit;
+
+use super::{Kind, Stored, coerce, held, is_unset_date, shown_of, truth};
+
 /// A value of a data set as the cell of a linked field holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct LinkedValue(pub(super) Stored);
 
 impl LinkedValue {
     /// `text`, the value of a column of type `kind` (`None` for a blank cell), as that type's value with that type's unit, as a typed Shape Data value is: a number
@@ -45,4 +53,3 @@ impl LinkedValue {
         number.filter(|n| n.is_finite())
     }
 }
-

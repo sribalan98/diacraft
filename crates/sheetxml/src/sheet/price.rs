@@ -1,6 +1,18 @@
 //! What the objects of a read cost the model, in bytes: the prices a [`crate::SheetReader`] charges its byte budget for what it builds, and the
 //! prices a format that reads shapes, text and pictures on top of it charges for its own objects.
 //!
+//! **A price is the bytes the allocator hands out for an object, and never less**, so that a read that passes its budget cannot abort at an
+//! allocation. The sizes of the model's types are read from the types ([`std::mem::size_of`]), so a field the model gains raises the price with
+//! it; what a type cannot say is measured, and `integration-tests/crates/vsdx/it/read/cost/memory_price.rs` holds each measure against the growth
+//! of a process. A string or a buffer is priced at the law the memory tests hold an allocation to ([`block`]), and a charge adds an eighth
+//! ([`with_margin`]), so a kind made mostly of long text is charged more than nine eighths of its length. A map of cells is priced at the worst
+//! a file's order can make it ([`cells_map_bytes`]), and a node and a cell of a small place at no less than the engine's count gives them
+//! ([`CELLS_LEAF_PRICE`], [`cell_floor`]): the ledger holds a drawing to its charge while it is open, and the engine's edits grow that count.
+
+use std::mem::size_of;
+use std::sync::Arc;
+
+use diacraft_container::xml::{El, Node};
 use diacraft_doc::{CellExtra, CellName, Placed, Row, Section, Sheet};
 
 use crate::model::cost::{MODEL_CELLS_INNER_BYTES, MODEL_CELLS_LEAF_BYTES, chunk, element_bytes, push_bytes, vec_bytes};
@@ -62,8 +74,11 @@ pub const CELLS_LEAF_PRICE: u64 = priced_for(MODEL_CELLS_LEAF_BYTES);
 pub const CELLS_INNER_PRICE: u64 = priced_for(MODEL_CELLS_INNER_BYTES);
 
 /// The cells the first leaf of a map holds.
+pub(crate) const CELLS_LEAF_SLOTS: usize = 11;
+
 /// What an allocation of `n` bytes is priced at: **the bytes asked for and 24 more, rounded up to sixteen and never under thirty-two**. The 24 are
 /// the most glibc adds to an allocation of eight bytes or more (it hands out [`chunk`], `n` and 8 rounded up to 16), and the allowance the memory tests give each
+/// allocation a read keeps (`integration-tests/crates/vsdx/it/read/cost/memory_counted.rs`, the law): a price of `chunk` is under it by 16 for most `n`, which an
 /// eighth of margin covers only on an allocation of 128 bytes or more.
 #[must_use]
 pub const fn block(n: usize) -> u64 {
@@ -100,6 +115,7 @@ pub const fn priced_for(count: u64) -> u64 {
 
 /// What a node of a parsed formula is charged, with the margin: the most nodes a byte budget can pay for is its bytes over this.
 #[must_use]
+pub(crate) const fn formula_node_bytes() -> u64 {
     FORMULA_NODE_BYTES + FORMULA_NODE_BYTES.div_ceil(8) * MODEL_MARGIN_EIGHTHS
 }
 
@@ -110,6 +126,7 @@ pub fn order_list_bytes(n: usize) -> u64 {
     block(16usize.saturating_add(size_of::<Vec<CellName>>())).saturating_add(block(n.saturating_mul(size_of::<CellName>())))
 }
 
+/// What a cell is priced at least, besides the node that holds it, when its place holds fewer than `CELLS_LEAF_SLOTS` before it: **what the engine's count gives it**, the figure of
 /// its element and the characters it holds (`chars`: its name, and the text of its value, unit, error and formula), as a price whose charge is that. A cell in a place of more is no
 /// nearer the count for it: the nodes of such a place are priced at five a leaf, where the count has eleven, and cover the difference of every cell after the first leaf.
 #[must_use]
@@ -152,6 +169,7 @@ pub fn raw_attr_bytes(have: usize, name: usize, value: usize) -> u64 {
 }
 
 /// What the list of the children of a kept element costs: the list made whole holds what it has ([`heap`]), and **the engine's count gives it the room a list made by pushes has**, four at the
+/// first ([`vec_bytes`]), which a charge is not under (at the price of the list alone, each element that holds one child would be 128 bytes under the count).
 #[must_use]
 pub fn children_bytes(n: usize) -> u64 {
     heap(n.saturating_mul(RAW_NODE_BYTES)).max(priced_for(vec_bytes(n, RAW_NODE_BYTES)))
@@ -198,12 +216,20 @@ pub fn kept_bytes(el: &El) -> u64 {
 
 /// What keeping one text, comment or instruction node costs in a passthrough that holds `have`: its place in the list, and what it holds.
 #[must_use]
+pub(crate) fn kept_other_bytes(have: usize, node: &Node) -> u64 {
     push_bytes(have, PLACED_BYTES).saturating_add(node_bytes(node))
 }
 
 /// What keeping an element whole costs in a passthrough that holds `have`: its place in the list, and [`kept_bytes`].
 #[must_use]
+pub(crate) fn kept_element_bytes(have: usize, el: &El) -> u64 {
     push_bytes(have, PLACED_BYTES).saturating_add(kept_bytes(el))
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/sheetxml/src/sheet/price/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/sheetxml/src/sheet/price/kani_k8.rs"]
+mod kani_k8;

@@ -1,3 +1,5 @@
+//! A step of R11 that a page can fail, numbered as the rule numbers it (the clean, step 4, cannot fail).
+
 /// A step of R11 that a page can fail, numbered as the rule numbers it (the clean, step 4, cannot fail).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
@@ -32,4 +34,3 @@ impl Step {
         }
     }
 }
-

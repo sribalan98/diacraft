@@ -1,40 +1,30 @@
-//! The **New Theme Colors** dialog, and **Edit Theme Colors**.
+//! The New Theme Colors and Edit Theme Colors dialog.
 //!
-//! **What it shows.** Under **General**, a **Name** box; under **Theme colors**, nine colour buttons (Accent 1 to Accent 6, Dark, Light and Background) and, beside them, a
-//! **Preview**: two shapes, a connector, a line of text and the six accents, all in the nine colours, drawn here on the Background (DiaCraft's own sample, no picture). A colour button
-//! opens the window's palette (Theme Colors, Variant Colors, Standard and Recent Colors and More Colors..., with no Use Default and no No Fill): a swatch gives its plain colour to the
-//! button, and More Colors... opens the Colors dialog over this one. Buttons **Apply**, **OK** and **Cancel**.
-//!
-//! **New.** The name proposed is "Custom Colors" and the least number from 1 that no master of the drawing has (the rule over sets, widened to masters because a set's name is
-//! unique among all of them), and the nine colours are those the page on view has now (each as the cell `THEMEVAL` would answer there). The page must have a theme.
-//!
-//! **Edit.** The name and colours of the set, and the page on view takes the set when it has a theme and holds another.
-//!
-//! **What is sent.** Apply makes the set with `theme.colors_new` (which gives it to the page), and from then on changes the same one; Edit changes it with `theme.colors_edit`, and where the
-//! page does not hold it yet also `theme.color_set`, both in one `command.batch` and so one undo step. An Apply that changes nothing is no step. OK does the same and closes; Cancel and
-//! Escape send nothing, and what an earlier Apply did stays. An empty name, or the name of another set or master, keeps OK and Apply quiet and says why; a command's refusal is said in the
-//! dialog, which stays.
-//!
-//! The window command is `window.themeColors {edit?, close?}`.
+//! A Name box, nine colour buttons (Accent 1 to Accent 6, Dark, Light and Background) and a preview drawn in them; a button opens the window's
+//! palette, whose More Colors... opens the Colors dialog over this one. Apply makes the set with `theme.colors_new`, which gives it to the page,
+//! and then changes the same set; Edit changes it with `theme.colors_edit`, with `theme.color_set` in the same `command.batch` where the page has
+//! a theme and does not hold it. OK does the same and closes, and Cancel and Escape send nothing. An empty or taken name keeps OK and Apply
+//! quiet and says why; a command's refusal is said in the dialog, which stays. The window command is `window.themeColors {edit?, close?}`.
+//! `docs/commands/themes.md`, gives the rules.
 
 use std::collections::HashSet;
 
+use diacraft_engine::Result;
 use diacraft_engine::doc::Document;
 use diacraft_engine::formatting::Rgb;
 use diacraft_engine::theme::{
     MAX_SET_NAME_CHARS, ThemePick, ThemeSlot, check_set_name, evaluate_picks, find_custom_set, name_taken, selection_of, set_of_page,
 };
-use diacraft_engine::{EngineError, Result};
 use egui::{Align2, Context, CornerRadius, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
+use crate::commands::bad;
 use crate::help::ScreenTips as _;
 use crate::ribbon::controls::Cx;
 use crate::ribbon::palette::{Chosen, WIDTH as PALETTE_WIDTH, chooser};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg};
-
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
 
 /// The nine colours in the dialog's order: the accents, Dark, Light and Background.
 const SLOTS: [Slot; 9] = [
@@ -74,9 +64,10 @@ struct Slot {
     /// The colour used where the page's theme cannot say.
     otherwise: Rgb,
 }
+
 /// The New Theme Colors or Edit Theme Colors dialog while it is open.
 #[derive(Clone, Debug)]
-pub struct ThemeColoursDialog {
+pub(crate) struct ThemeColoursDialog {
     /// The page the set is given to.
     page: u32,
     /// Whether it was opened to edit a set: it decides the title.
@@ -102,8 +93,6 @@ struct Press {
     more: Option<usize>,
 }
 
-fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.into() }
 impl ThemeColoursDialog {
     fn title(&self) -> &'static str {
         if self.editing { "Edit Theme Colors" } else { "New Theme Colors" }
@@ -113,8 +102,6 @@ impl ThemeColoursDialog {
     fn colors_param(&self) -> Value {
         Value::Object(SLOTS.iter().zip(self.colours).map(|(s, c)| (s.word.to_owned(), json!(c.hex()))).collect::<Map<_, _>>())
     }
-}
-
 }
 
 impl DiacraftApp {
@@ -154,7 +141,8 @@ impl DiacraftApp {
         self.variant_refusal().map_or(Ok(()), Err)
     }
 
-    /// Opens the dialog on the set called `edit`, or on a new one for the page on view (`window.themeColors`). One that is open stays as it is.
+    /// Opens the dialog on the set called `edit`, or on a new one for the page on view (`window.themeColors`). One that is open stays as it is. A new
+    /// set starts from the nine colours the page has now, each as the cell `THEMEVAL` would answer there.
     pub(crate) fn open_theme_colours(&mut self, edit: Option<&str>) -> Result<()> {
         const ID: &str = "window.themeColors";
         if self.ui.theme_colours.is_some() {
@@ -256,30 +244,63 @@ impl DiacraftApp {
         let Some(mut dialog) = self.ui.theme_colours.clone() else { return };
         let screen = ctx.content_rect();
         let width = (screen.width() - 60.0).clamp(260.0, 520.0);
-        // The title, the Name box, the words and the buttons stay in view in a short window, and the colours scroll between them.
-        let content_h = (screen.height() - 230.0).clamp(80.0, 420.0);
+        let content_h = theme_colours_content_height(screen);
+        let on_top = theme_colours_on_top(self, ctx);
         let mut pressed = Press::default();
-        // Enter is OK while no control has the keyboard (the Name box gives it up with the same key, below).
-        if on_top && ctx.memory(|m| m.focused().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
-            pressed.ok = true;
-        }
+        theme_colours_enter_key(ctx, on_top, &mut pressed);
+        let mut seen: Vec<(String, Rect, bool)> = Vec::new();
         let modal = egui::Modal::new(Id::unique("theme_colours_dialog")).backdrop_color(t.scrim).frame(Self::card_frame(&t)).show(ctx, |ui| {
             ui.set_width(width);
+            theme_colours_header(ui, &t, &mut dialog, &mut seen, width, on_top, &mut pressed);
+            self.theme_colours_palette(ui, &t, &mut dialog, &mut seen, &mut pressed, content_h);
+            let why = self.theme_colours_refusal(&dialog);
+            theme_colours_words(ui, &t, &dialog, why.as_deref(), &mut seen);
+            theme_colours_buttons(ui, why.as_deref(), &mut seen, &mut pressed);
+        });
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
+        self.note_theme_colours_seen(seen);
+        theme_colours_escape_key(ctx, on_top, &mut pressed);
+        if self.ui.theme_colours.is_none() {
+            return;
+        }
+        self.apply_theme_colours_press(ctx, dialog, pressed);
+    }
+
+    /// The Theme colors heading, the nine colour buttons and the preview in the scroll area.
+    fn theme_colours_palette(
+        &mut self,
+        ui: &mut Ui,
+        t: &Tokens,
+        dialog: &mut ThemeColoursDialog,
+        seen: &mut Vec<(String, Rect, bool)>,
+        pressed: &mut Press,
+        content_h: f32,
+    ) {
         ui.label(RichText::new("Theme colors").font(theme::font(size::LABEL)).color(t.text_dim));
         egui::ScrollArea::vertical().id_salt("theme_colours_content").max_height(content_h).auto_shrink([false, true]).show(ui, |ui| {
             if ui.available_width() >= TWO_COLUMNS_FROM {
                 ui.horizontal_top(|ui| {
-                        ui.vertical(|ui| self.colour_buttons(ui, t, &mut dialog, &mut pressed));
+                    ui.vertical(|ui| self.colour_buttons(ui, *t, dialog, pressed, seen));
                     ui.add_space(18.0);
-                        ui.vertical(|ui| self.preview_column(ui, t, &dialog));
-                    });
-                } else {
-                    self.colour_buttons(ui, t, &mut dialog, &mut pressed);
-                    ui.add_space(8.0);
-                    self.preview_column(ui, t, &dialog);
-                }
-            });
-            let why = self.theme_colours_refusal(&dialog);
+                    ui.vertical(|ui| self.preview_column(ui, *t, dialog, seen));
+                });
+            } else {
+                self.colour_buttons(ui, *t, dialog, pressed, seen);
+                ui.add_space(8.0);
+                self.preview_column(ui, *t, dialog, seen);
+            }
+        });
+    }
+
+    /// Notes the rects the dialog drew, for the control channel.
+    fn note_theme_colours_seen(&mut self, seen: Vec<(String, Rect, bool)>) {
+        for (name, rect, enabled) in seen {
+            self.note(name, rect, enabled);
+        }
+    }
+
+    /// Puts the dialog back, applies what was pressed and asks for the next frame when something changed.
+    fn apply_theme_colours_press(&mut self, ctx: &Context, dialog: ThemeColoursDialog, pressed: Press) {
         // What is done below, and a colour picked above after its swatch was painted, shows in the next frame. Nothing else asks for one: the window settles while the dialog waits.
         let changed = pressed.apply
             || pressed.ok
@@ -307,7 +328,7 @@ impl DiacraftApp {
     }
 
     /// The nine colour buttons, one a row, each with its caption.
-    fn colour_buttons(&mut self, ui: &mut Ui, t: Tokens, dialog: &mut ThemeColoursDialog, pressed: &mut Press) {
+    fn colour_buttons(&mut self, ui: &mut Ui, t: Tokens, dialog: &mut ThemeColoursDialog, pressed: &mut Press, seen: &mut Vec<(String, Rect, bool)>) {
         ui.spacing_mut().item_spacing.y = 0.0;
         for (at, slot) in SLOTS.iter().enumerate() {
             let Some(colour) = dialog.colours.get(at).copied() else { continue };
@@ -321,8 +342,8 @@ impl DiacraftApp {
                 let swatch = Rect::from_min_max(rect.min + vec2(4.0, 4.0), pos2(rect.right() - 16.0, rect.bottom() - 4.0));
                 ui.painter().rect_filled(swatch, CornerRadius::same(2), theme::document_colour(colour.0, colour.1, colour.2));
                 ui.painter().rect_stroke(swatch, CornerRadius::same(2), Stroke::new(1.0, t.input_border), StrokeKind::Inside);
-                crate::icons::chevron(ui.painter(), pos2(rect.right() - 8.0, rect.center().y), 2.5, t.text);
-                self.note(format!("themecolors.{}", slot.word), rect, true);
+                crate::window::icons::chevron(ui.painter(), pos2(rect.right() - 8.0, rect.center().y), 2.5, t.text);
+                seen.push((format!("themecolors.{}", slot.word), rect, true));
                 let resp = resp.screen_tip(format!("{} ({})", slot.label, colour.hex()));
                 let key = format!("themecolors.{}", slot.word);
                 let cx = Cx { t, tab: "dialog" };
@@ -351,16 +372,51 @@ impl DiacraftApp {
     }
 
     /// The caption and the preview: two shapes, a connector, a line of text and the six accents on the Background, in the nine colours.
-    fn preview_column(&mut self, ui: &mut Ui, t: Tokens, dialog: &ThemeColoursDialog) {
+    fn preview_column(&mut self, ui: &mut Ui, t: Tokens, dialog: &ThemeColoursDialog, seen: &mut Vec<(String, Rect, bool)>) {
         ui.label(RichText::new("Preview").font(theme::font(size::LABEL)).color(t.text_dim));
         let wide = ui.available_width().min(PREVIEW.x);
         let (rect, _) = ui.allocate_exact_size(vec2(wide, PREVIEW.y), Sense::hover());
         paint_preview(ui.painter(), rect, t, &dialog.colours);
-        self.note("themecolors.preview", rect, true);
+        seen.push(("themecolors.preview".to_owned(), rect, true));
     }
+}
+
+/// The height of the scrolling colours list: the title, the Name box, the words and the buttons stay in view in a short window, and the colours scroll between them.
+fn theme_colours_content_height(screen: Rect) -> f32 {
+    (screen.height() - 230.0).clamp(80.0, 420.0)
+}
+
+/// Whether this dialog takes Escape and Enter: a palette or the Colors dialog over it takes them first.
+fn theme_colours_on_top(app: &DiacraftApp, ctx: &Context) -> bool {
     // A palette or the Colors dialog over this one takes Escape and Enter first.
     let popup_open = egui::Popup::is_any_open(ctx);
-        let on_top = self.ui.colors_dialog.is_none() && !popup_open;
+    app.ui.colors_dialog.is_none() && !popup_open
+}
+
+/// Enter is OK while no control has the keyboard (the Name box gives it up with the same key, below).
+fn theme_colours_enter_key(ctx: &Context, on_top: bool, press: &mut Press) {
+    if on_top && ctx.memory(|m| m.focused().is_none()) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+        press.ok = true;
+    }
+}
+
+/// Escape is Cancel while no palette or the Colors dialog takes it first.
+fn theme_colours_escape_key(ctx: &Context, on_top: bool, press: &mut Press) {
+    if on_top && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        press.cancel = true;
+    }
+}
+
+/// The title, the General heading and the Name box.
+fn theme_colours_header(
+    ui: &mut Ui,
+    t: &Tokens,
+    dialog: &mut ThemeColoursDialog,
+    seen: &mut Vec<(String, Rect, bool)>,
+    width: f32,
+    on_top: bool,
+    press: &mut Press,
+) {
     ui.label(RichText::new(dialog.title()).font(theme::font(size::TAB + 1.0)).color(t.text));
     ui.add_space(6.0);
     ui.label(RichText::new("General").font(theme::font(size::LABEL)).color(t.text_dim));
@@ -383,51 +439,50 @@ impl DiacraftApp {
             dialog.error = None;
         }
         if on_top && box_.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
-                    pressed.ok = true;
-                }
-                self.note("themecolors.name", box_.rect, true);
-            });
-            ui.add_space(6.0);
+            press.ok = true;
+        }
+        seen.push(("themecolors.name".to_owned(), box_.rect, true));
+    });
+    ui.add_space(6.0);
+}
+
+/// The command's error, or the words why Apply and OK are quiet.
+fn theme_colours_words(ui: &mut Ui, t: &Tokens, dialog: &ThemeColoursDialog, why: Option<&str>, seen: &mut Vec<(String, Rect, bool)>) {
     if let Some(error) = &dialog.error {
         ui.add_space(4.0);
         let said = ui.add(egui::Label::new(RichText::new(error).font(theme::font(size::LABEL)).color(t.notice_text)).wrap());
-                self.note("themecolors.error", said.rect, true);
-            } else if let Some(why) = &why {
+        seen.push(("themecolors.error".to_owned(), said.rect, true));
+    } else if let Some(why) = why {
         ui.add_space(4.0);
         let said = ui.add(egui::Label::new(RichText::new(why).font(theme::font(size::LABEL)).color(t.notice_text)).wrap());
-                self.note("themecolors.why", said.rect, true);
-            }
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "theme_colours", None);
+        seen.push(("themecolors.why".to_owned(), said.rect, true));
+    }
+}
+
+/// Help, Apply, OK and Cancel.
+fn theme_colours_buttons(ui: &mut Ui, why: Option<&str>, seen: &mut Vec<(String, Rect, bool)>, press: &mut Press) {
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        crate::window::widgets::dialog_help(ui, "theme_colours", None);
         for (label, key, enabled) in
             [("Apply", "themecolors.apply", why.is_none()), ("OK", "themecolors.ok", why.is_none()), ("Cancel", "themecolors.cancel", true)]
         {
-                    let button =
-                        ui.add_enabled(enabled, egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
-                    self.note(key, button.rect, enabled);
-                    if button.clicked() {
-                        match label {
-                            "Apply" => pressed.apply = true,
-                            "OK" => pressed.ok = true,
-                            _ => pressed.cancel = true,
-                        }
-                    }
-                    if let Some(why) = &why
-                        && !enabled
-                    {
-                        button.disabled_screen_tip(why.clone());
-                    }
+            let button = ui.add_enabled(enabled, egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
+            seen.push((key.to_owned(), button.rect, enabled));
+            if button.clicked() {
+                match label {
+                    "Apply" => press.apply = true,
+                    "OK" => press.ok = true,
+                    _ => press.cancel = true,
                 }
-            });
-        });
-        crate::ask::keep_centred(ctx, modal.response.rect);
-        if on_top && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            pressed.cancel = true;
+            }
+            if let Some(why) = why
+                && !enabled
+            {
+                button.disabled_screen_tip(why.to_owned());
+            }
         }
-        if self.ui.theme_colours.is_none() {
-            return;
-        }
+    });
 }
 
 /// The place of the slot a Colors dialog target names (`theme_accent1` to `theme_background`).
@@ -446,7 +501,8 @@ pub(crate) fn slot_of_target(target: &str) -> Option<(usize, &'static str)> {
     TARGETS.iter().enumerate().find(|(_, word)| **word == target).map(|(i, word)| (i, *word))
 }
 
-/// "Custom Colors" and the least number from 1 that no master of the drawing is called by, whatever the letter case.
+/// "Custom Colors" and the least number from 1 that no master of the drawing is called by, whatever the letter case: the rule over sets, widened
+/// to masters because a set's name is unique among all of them.
 fn proposed_name(doc: &Document) -> String {
     let taken: HashSet<String> = doc.masters.iter().flat_map(|m| [&m.name, &m.name_u].into_iter().flatten().map(|n| n.to_lowercase())).collect();
     // One name for each name taken is not free, and one more is.
@@ -489,7 +545,5 @@ fn paint_preview(painter: &egui::Painter, rect: Rect, t: Tokens, colours: &[Rgb;
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/dialogs/theme_colours/tests.rs"]
+mod tests;

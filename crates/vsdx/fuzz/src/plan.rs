@@ -1,21 +1,8 @@
 //! The plan of `vsdx_carry`: a valid package whose DiaCraft solution part, carried items, blob relationships and blob parts come from the fuzzer.
 //!
-//! The package starts as the seed that carries the data of the other format (`seeds::carried_package`: the items, their stamps and the parts of DiaCraft's own are the model writer's, so a read
-//! keeps them and the judge goes past the stamp), and the plan changes it, as a hostile or another program's edit would:
-//!
-//! * **the type of the file** (one of the six, or the seed's): a macro project that a package carries must stay out of a type that allows none;
-//! * **parts planted** in the package, under `/diacraft/` in several spellings and outside it, the ones outside with bytes that begin with `OUT`; a relationship of DiaCraft's type
-//!   leads to each (when the plan says), and a record of an item can name it: **nothing outside `/diacraft/` may be taken as a blob**;
-//! * **edits of the relationships** of the solution part: a target changed to a planted part, to a part of the drawing, to a name that escapes, to another case; a type changed, an `Id` made
-//!   a duplicate, a row made external, taken out, doubled, added;
-//! * **edits of the items** of the `Data` element: an item taken out, doubled, two exchanged; an attribute of any element of an item set (to a number, a name from a table of hard ones such as
-//!   `Basic/..` and `../x`, a role, a format, a media type, the `Id` of a planted relationship, the size or stamp of a planted part's bytes) or taken out; an element taken out or doubled;
-//! * **the records made true** when the plan says: each `blob` record whose relationship leads to a part gets that part's size and stamp, so that the judge goes past the checks of what a
-//!   record says it is and the only thing between a part and the model is the rule about where it is (without it nearly every record would be dropped at its size);
-//! * **bytes spliced into the solution part**, as it is serialized;
-//! * **the judge's budget** for the read: no steps, a few, or the default.
-//!
-//! Every count and length is bounded, and an edit that names an item or an element that is not there does nothing.
+//! The package starts as the seed that carries the data of the other format, and the plan changes it as a hostile or another program's edit would:
+//! the type of the file, parts planted, edits of the solution part's relationships and items, records made true, bytes spliced into the part, and the
+//! judge's budget. [`Plan`] says each; [`ModelPlan`] is the plan of a model that a program made, for the writer.
 
 use std::collections::HashMap;
 
@@ -224,19 +211,32 @@ const PART_FIELDS: &[&str] = &["name", "role", "format", "media-type", "blob"];
 const BLOB_FIELDS: &[&str] = &["path", "size", "stamp", "media-type", "id"];
 const ITEM_FIELDS: &[&str] = &["kind", "id", "of", "fp", "name"];
 
-/// What a target decides from its bytes, and builds a package from.
+/// What a target decides from its bytes, and builds a package from. Every count and length is bounded, and an edit that names an item or an element
+/// that is not there does nothing.
 #[derive(Clone, Debug)]
 pub struct Plan {
-    /// The type of the file: one of the six, or (6 and more) the seed's own, a macro-enabled drawing.
+    /// The type of the file: one of the six, or (6 and more) the seed's own, a macro-enabled drawing. A macro project that a package carries must
+    /// stay out of a type that allows none.
     variant: u8,
-    /// The judge's budget for the read.
+    /// The judge's budget for the read (`Limits::max_carry_steps`): no steps, a few, or the default.
     pub steps: u64,
+    /// Whether the records are made true: each `blob` record whose relationship leads to a part gets that part's size and stamp, so that the judge
+    /// goes past the checks of what a record says it is and the only thing between a part and the model is the rule about where it is (without it
+    /// nearly every record would be dropped at its size).
     fix_records: bool,
+    /// Whether a relationship of DiaCraft's type leads to each planted part; a record of an item can name it.
     link_planted: bool,
+    /// Parts planted in the package, under `/diacraft/` in several spellings and outside it, the ones outside with bytes that begin with [`OUTSIDE`]:
+    /// **nothing outside `/diacraft/` may be taken as a blob**.
     planted: Vec<Planted>,
+    /// Edits of the relationships of the solution part: a target changed to a planted part, to a part of the drawing, to a name that escapes, to
+    /// another case; a type changed, an `Id` made a duplicate, a row made external, taken out, doubled, added.
     rels: Vec<RelEdit>,
+    /// Edits of the items of the `Data` element: an item taken out, doubled, two exchanged; an attribute of any element of an item set (to a number,
+    /// a name from a table of hard ones such as `Basic/..` and `../x`, a role, a format, a media type, the `Id` of a planted relationship, the size
+    /// or stamp of a planted part's bytes) or taken out; an element taken out or doubled.
     items: Vec<ItemEdit>,
-    /// Where bytes are spliced into the solution part, how many are cut, and what is put.
+    /// Where bytes are spliced into the solution part, as it is serialized, how many are cut, and what is put.
     raw: Option<(u16, u8, Vec<u8>)>,
 }
 
@@ -363,7 +363,9 @@ impl Plan {
         out
     }
 
-    /// The package the plan makes, or `None` when a part of it cannot be written (a control character in a name, a tree XML cannot hold).
+    /// The package the plan makes, or `None` when a part of it cannot be written (a control character in a name, a tree XML cannot hold). It starts
+    /// as the seed that carries the data of the other format (`seeds::carried_package`): the items, their stamps and the parts of DiaCraft's own are
+    /// the model writer's, so a read keeps them and the judge goes past the stamp.
     pub fn package(&self) -> Option<Vec<u8>> {
         let mut items: Items = seeds().carried.clone();
         let solution_at = items.iter().position(|(n, _)| n.ends_with("solution1.xml"))?;

@@ -1,108 +1,119 @@
-//! The family of the mechanical and process engineering stencils (`/`, checklist ENG16 to ENG31): the eight Mechanical Engineering
-//! stencils (fluid power, fasteners, springs and bearings, welding symbols, geometric dimensioning and tolerancing) and the eight Process Engineering stencils of a P&ID (equipment,
-//! heat exchangers, pumps, vessels, instruments, pipelines, valves and fittings, annotations), series 980 to 995, 526 masters. Every figure is DiaCraft's own drawing, written in the
-//! family's drawing words (`kit.rs`) from the words of its spec (M18), and built by this family's finisher (`look.rs`); the observed facts are in each module's `facts.rs`, its
-//! descriptors in its `masters.rs`, and what the catalogue knows of each master in `tables.rs`.
+//! The family of the mechanical and process engineering stencils: the eight Mechanical Engineering stencils (fluid power, fasteners, springs and
+//! bearings, welding symbols, geometric dimensioning and tolerancing) and the eight Process Engineering stencils of a P&ID, series 980 to 995, 526
+//! masters.
 //!
-//! * Our rule: the five cross-recess fasteners are named for their **type Z cross recess**, and the position transmitter is **Position transmitter (DC
-//!   resistive)**; the reference's names, and every reference name whose spacing, spelling or abbreviation DiaCraft makes regular, are import keys and search words only
-//!   ([`tables::ALIASES`]), so a drawing that names them finds DiaCraft's master and no listing shows them.
-//! * Our rule: each stencil's default Quick Shapes are the masters the reference shows above its divider, in its order (none for Pipelines).
-//! * Our rule: Equipment list, Pipeline list, Valve list and Instrument list are report masters: a drop runs the shape report of the class's shapes
-//!   (`crate::report`) and places its table, and places no shape of its own.
+//! Every figure is DiaCraft's own drawing, written in the family's drawing words (`kit.rs`) from its spec's words (M18) and built by the family's
+//! finisher (`look.rs`). Each stencil's module holds its observed facts (`facts.rs`), its descriptors (`masters.rs`) and what the catalogue knows of
+//! each master (`tables.rs`). The family's rules are (the
+//! reference's names are import keys and search words only, [`tables::ALIASES`]), (a report master's drop runs
+//! the shape report of its class, `crate::report`, and places no shape).
+
+pub(in crate::stencil) mod behave;
+pub(in crate::stencil) mod kit;
+pub(in crate::stencil) mod look;
+pub(in crate::stencil) mod tables;
 
 use diacraft_doc::Shape;
 
-use super::meta::Units;
-use super::{MasterSpec, StencilSpec, names, tree};
+use crate::stencil::meta::Units;
+use crate::stencil::{MasterSpec, StencilSpec, names, tree};
 use look::Eng;
 
-pub(super) mod behave;
-pub(super) mod kit;
-pub(super) mod look;
-pub(super) mod tables;
-pub(super) mod valve_assembly {
+pub(in crate::stencil) mod valve_assembly {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod fluid_equipment {
+
+pub(in crate::stencil) mod fluid_equipment {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod fluid_valves {
+
+pub(in crate::stencil) mod fluid_valves {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod fasteners_1 {
+
+pub(in crate::stencil) mod fasteners_1 {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod fasteners_2 {
+
+pub(in crate::stencil) mod fasteners_2 {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod springs_bearings {
+
+pub(in crate::stencil) mod springs_bearings {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod welding {
+
+pub(in crate::stencil) mod welding {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod gdt {
+
+pub(in crate::stencil) mod gdt {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod equipment_general {
+
+pub(in crate::stencil) mod equipment_general {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod heat_exchangers {
+
+pub(in crate::stencil) mod heat_exchangers {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod pumps {
+
+pub(in crate::stencil) mod pumps {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod vessels {
+
+pub(in crate::stencil) mod vessels {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod instruments {
+
+pub(in crate::stencil) mod instruments {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod pipelines {
+
+pub(in crate::stencil) mod pipelines {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod valves_fittings {
+
+pub(in crate::stencil) mod valves_fittings {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-pub(super) mod annotations {
+
+pub(in crate::stencil) mod annotations {
     pub(in crate::stencil) mod draw;
     pub(in crate::stencil) mod facts;
     pub(in crate::stencil) mod masters;
 }
-#[cfg(test)]
-mod tests;
 
 static STENCILS: [StencilSpec; 16] = [
     StencilSpec::closed(
@@ -254,6 +265,7 @@ static FIGURES: [(&[Eng], Figure); 16] = [
     (&annotations::facts::FACTS, annotations::draw::figure),
 ];
 
+pub(in crate::stencil) static FAMILY: crate::stencil::family::Family = crate::stencil::family::Family {
     stencils: &STENCILS,
     stencil_names: &tables::STENCIL_NAMES,
     master_names: &tables::MASTER_NAMES,
@@ -279,8 +291,9 @@ static FIGURES: [(&[Eng], Figure); 16] = [
     aliases: &tables::ALIASES,
     keywords: tables::words,
     finish: Some(finish),
-    ..super::family::Family::EMPTY
+    ..crate::stencil::family::Family::EMPTY
 };
+
 /// A drawing function of a stencil: the figure of a master in the family's drawing words.
 type Figure = fn(&str) -> &'static str;
 
@@ -289,19 +302,6 @@ fn figure_of(id: &str) -> Option<(&'static Eng, Figure)> {
     FIGURES.iter().find_map(|(facts, draw)| facts.iter().find(|e| e.facts.id == id).map(|e| (e, *draw)))
 }
 
-/// Every master of the family that is a shape, with its facts, in DiaCraft's order.
-#[cfg(test)]
-pub(super) fn all() -> impl Iterator<Item = &'static Eng> {
-    FIGURES.iter().flat_map(|(facts, _)| facts.iter())
-#[cfg(test)]
-pub(super) fn words_of(id: &str) -> &'static str {
-    figure_of(id).map_or("", |(_, draw)| draw(id))
-}
-#[cfg(test)]
-pub(super) fn has_us_size(id: &str) -> bool {
-    all().any(|e| e.facts.id == id && e.facts.us_in.is_some())
-#[cfg(test)]
-pub(super) fn sizeless(id: &str) -> bool {
 /// Draws the figure of a master the family owns over its descriptor's placeholder.
 fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     if let Some((eng, draw)) = figure_of(spec.id) {
@@ -312,4 +312,10 @@ fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
     }
 }
 
-pub(super) static FAMILY: super::family::Family = super::family::Family {
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_engineering_process/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_engineering_process/fixtures.rs"]
+pub(in crate::stencil) mod fixtures;

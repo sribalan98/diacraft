@@ -11,9 +11,9 @@ use serde_json::{Value, json};
 
 use super::controls::{self, Cx};
 use crate::app::DiacraftApp;
-use crate::i18n::ribbon_label;
-use crate::theme::{self, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::i18n::ribbon_label;
+use crate::window::theme::{self, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The width of both sub-menus: room for "DiaCraft Rule Set" and "(some rules are not run)".
 pub(crate) const WIDTH: f32 = 260.0;
@@ -106,5 +106,5 @@ pub(crate) fn sources(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/ribbon/rule_rows/tests.rs"]
+mod tests;

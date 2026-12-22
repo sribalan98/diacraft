@@ -1,45 +1,33 @@
-//! The shapes a command works on: whether each may take part (SHAPEOPS-NEEDS, SHAPEOPS-LOCKS), and what its geometry is in the container's
-//! coordinates.
+//! The shapes a command works on: whether each may take part (SHAPEOPS-NEEDS, SHAPEOPS-LOCKS), and their geometry in the container's
+//! coordinates (`docs/commands/draw.md` "What is read of an operand").
 //!
-//! **Validating** ([`validate`]) finds the shapes in one walk of the page, checks they share one parent and meets the needs of R12 that can be told from the shape
-//! alone, and the locks of R13, and builds nothing. **Reading** ([`read`]) turns each operand's shown `Geometry` sections into paths:
-//!
-//! * The rows are the shape's effective ones (its master's put together with its own), read by the renderer's own reader of a row's cells
-//!   and built by `diacraft_geom::build_paths_bounded`, so what is worked on is the curve that is drawn: an ellipse is an ellipse and an arc is an arc.
-//! * The paths are carried **through the shape's own pose** into its container's coordinates: the page's, for a shape on the page, and the group's own frame, for a
-//!   member. The groups round a member are not part of it: a result inside a turned group is as turned as the members beside it.
-//! * A section with `NoShow` 1 is not read. A section with `NoFill` 0 gives its fill ring, which closes an open path by a straight edge, and has a
-//!   fill area when that ring is thicker than [`MERGE`] in some direction ([`Sect::takes_fill`]: a line there and back has none). That is judged from the ring, by no
-//!   sweep of the path library, which costs what the crossings of its edges do and no count here bounds. A section with `NoFill` 1 or an open path is a cutting line for
-//!   Fragment.
-//!
-//! **The work is bounded before it is done.** Every count is charged to a [`Budget`] from what the sheets hold, before a section is merged or built; a shape that
-//! is over what is left is refused in words. (The one cost these counts do not bound is the library's own sweep of edges that cross in very many places: that is the
-//! library's limit to set, and a command runs it once.)
+//! [`validate`] finds the shapes in one walk of the page and checks their parent, needs and locks, building nothing. [`read`] turns each
+//! operand's shown `Geometry` sections, its effective rows, into paths by the renderer's reader of a row and
+//! `diacraft_geom::build_paths_bounded`, carried through the shape's own pose into its container's coordinates. A `NoShow` section is not read;
+//! a `NoFill` 0 one gives its fill ring, a fill area when thicker than [`MERGE`] somewhere ([`Sect::takes_fill`]); a `NoFill` 1 or
+//! open path cuts for Fragment. Every count is charged to a [`Budget`] before a section is merged or built; the library's own sweep is its
+//! limit to set.
+
+mod sect;
+
+pub(super) use sect::Sect;
 
 use std::collections::HashSet;
 
 use diacraft_doc::{CellAddr, Document, RowKey, Shape, ShapeRef, ShapeType, SheetRef};
-use diacraft_geom::{Bound, GeomRow, SectionFlags, rules};
-use kurbo::{Affine, BezPath, PathEl, Point, Size, Vec2};
+use diacraft_geom::{Bound, SectionFlags, rules};
+use kurbo::{Affine, BezPath, PathEl, Point, Size};
 
 use super::{Budget, MAX_SECTIONS_PER_SHAPE, MERGE, Op, ops};
 use crate::draw::layers::{MemberBudget, shape_layers_worked};
 use crate::draw::scan::{self, Scan};
-use crate::draw::{Pose, Problem, Reader};
-
-// How many rows the scan for a shown path has looked at on this thread, for the test that holds the check of Offset and Fit Curve to the first rows of each shape. Not kept
-// outside tests.
-#[cfg(test)]
-thread_local! {
-    pub(super) static ROWS_SCANNED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
+use crate::draw::{Problem, Reader};
 
 /// The most rows of the page's `Layer` section that are read, for the locks.
 const MAX_LAYERS: usize = 4_096;
 
 /// The most shapes one command takes (the commands' own limit on ids, `cmd::params::MAX_IDS`).
-pub const MAX_OPERANDS: usize = 4_096;
+pub(crate) const MAX_OPERANDS: usize = 4_096;
 
 /// The shapes a command was given, found and checked.
 #[derive(Debug)]
@@ -49,12 +37,6 @@ pub(super) struct Picked {
     pub shapes: Vec<(u32, ShapeRef)>,
     /// The path of the container they are in: empty for the page.
     pub parent: Vec<u32>,
-}
-
-pub(super) struct Sect {
-    pub(super) fn takes_fill(&self) -> bool {
-        !self.flags.no_fill && self.covers
-    }
 }
 
 /// One shape taking part.
@@ -101,12 +83,6 @@ fn has_segment(path: &BezPath) -> bool {
     path.elements().iter().any(|el| !matches!(el, PathEl::MoveTo(_) | PathEl::ClosePath))
 }
 
-/// A shape's own frame to its container's: the steps of `Pose::up` as one map (subtract the local pin, flip, turn, add the pin).
-pub(super) fn pose_map(pose: &Pose) -> Affine {
-    let flip = Affine::scale_non_uniform(if pose.flip_x { -1.0 } else { 1.0 }, if pose.flip_y { -1.0 } else { 1.0 });
-    Affine::translate(Vec2::new(pose.pin.0, pose.pin.1)) * Affine::rotate(pose.angle) * flip * Affine::translate(Vec2::new(-pose.loc.0, -pose.loc.1))
-}
-
 /// The ids of the shapes on `page` that have a connector's end glued to something: a `Connect` row from them, by an end cell.
 fn glued_connectors(doc: &Document, page: u32) -> HashSet<u32> {
     let Some(p) = doc.page(page) else { return HashSet::new() };
@@ -131,17 +107,10 @@ fn locked_layers(reader: &Reader<'_>, page: u32) -> Result<HashSet<u32>, Problem
         .collect())
 }
 
-/// The text of a cell directly under a sheet, as found by inheritance: a cell that holds a formula and no saved value is what the formula works out to, as the
-/// picture reads it.
-fn text_of(reader: &Reader<'_>, sheet: &SheetRef, addr: &CellAddr) -> Option<String> {
-    let found = reader.resolver().resolve(sheet, addr)?;
-    reader.worked().text_of(sheet, addr, &found)
-}
-
 /// Whether the shape is a container or a list: `User.msvStructureType` says so.
 fn is_container_or_list(reader: &Reader<'_>, sheet: &SheetRef) -> bool {
     let addr = CellAddr::in_row("User", None, RowKey::name("msvStructureType"), "Value");
-    text_of(reader, sheet, &addr).is_some_and(|t| matches!(t.trim(), "Container" | "List"))
+    crate::draw::place::select::text_of(reader, sheet, &addr).is_some_and(|t| matches!(t.trim(), "Container" | "List"))
 }
 
 /// Whether a layer the shape is on is locked: some layer its **own** `LayerMember` names (a list an instance would take from its master is not read), of the page's
@@ -366,7 +335,7 @@ pub(super) fn read(doc: &Document, op: Op, picked: &Picked, budget: &mut Budget)
     for (id, at) in &picked.shapes {
         let sheet = SheetRef::Shape(at.clone());
         let pose = reader.pose(&sheet);
-        let map = pose_map(&pose);
+        let map = pose.to_affine();
         let size = (reader.number(&sheet, "Width"), reader.number(&sheet, "Height"));
         if !(map.as_coeffs().iter().all(|c| c.is_finite()) && size.0.is_finite() && size.1.is_finite()) {
             return Err(Problem::failed(format!("shape {id} has a position or a size that is not a number")));
@@ -389,7 +358,7 @@ pub(super) fn fill_areas(doc: &Document, shapes: &[(u32, ShapeRef)]) -> Vec<Opti
         .iter()
         .map(|(id, at)| {
             let sheet = SheetRef::Shape(at.clone());
-            let map = pose_map(&reader.pose(&sheet));
+            let map = reader.pose(&sheet).to_affine();
             let size = (reader.number(&sheet, "Width"), reader.number(&sheet, "Height"));
             if !(map.as_coeffs().iter().all(|c| c.is_finite()) && size.0.is_finite() && size.1.is_finite()) {
                 return None;
@@ -423,8 +392,7 @@ fn shows_a_path(reader: &Reader<'_>, id: u32, at: &ShapeRef, budget: &mut Budget
         budget.rows = budget.rows.checked_sub(raw).ok_or_else(|| too_much("too many rows in all the shapes"))?;
         let draws = res.section_layers(&sheet, &key).unwrap_or_default().iter().any(|layer| {
             layer.rows.iter().any(|row| {
-                #[cfg(test)]
-                ROWS_SCANNED.with(|c| c.set(c.get().saturating_add(1)));
+                crate::tally::draw::path_row_scanned();
                 !row.del && row.row_type.as_deref().is_some_and(|kind| !matches!(kind, "MoveTo" | "RelMoveTo"))
             })
         });
@@ -475,9 +443,5 @@ fn needs(op: Op, operands: &[Operand]) -> Result<(), Problem> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-                let map = pose_map(&pose);
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/shapeops/operand/tests.rs"]
+mod tests;

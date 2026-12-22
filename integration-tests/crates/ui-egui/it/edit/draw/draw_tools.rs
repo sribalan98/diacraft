@@ -8,8 +8,8 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{at, drag_with, edit_window, frame_of, hold, key, shape_ids};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{at, drag_with, edit_window, frame_of, hold, key, shape_ids};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, button, move_to, press, run_command};
 
 const HOME: &str = "ribbon.Home.DrawingToolsMenu";
@@ -131,7 +131,7 @@ fn the_drawing_tools_menu_lists_the_six_tools_and_its_button_shows_the_last_one_
     assert_eq!(w.state().last_drawing_tool(), Some(diacraft_engine::draw::pen::Tool::Ellipse));
 }
 
-// ---- the split button: its own part is the tool picked last (ribbon map) -------------------------------------
+// ---- the split button: its own part is the tool picked last (ribbon map) -------------------------------------------------------
 
 /// What the part `part` (`main` or `menu`) of the split button `name` is called to assistive technology: the caption it shows.
 pub(crate) fn part_caption(w: &Window, name: &str, part: &str) -> Option<String> {
@@ -628,7 +628,7 @@ fn an_end_away_from_every_point_or_held_by_shift_is_not_glued() {
     assert_eq!(glued(&w, from), [begin_of(rectangle)]);
 }
 
-// ---- the ends glued with Alt held -------------------------------------------------------------------------------
+// ---- the ends glued with Alt held -------------------------------------------------------------------------------------------------
 
 /// On a metric A4 page at 100% with a Rectangle 40 by 30 mm at (100, 100) mm, the Line, Arc and Pencil tools dragged from its right-side connection point (120, 100) mm to
 /// (170, 100) mm **with Alt held** glue the begin by point glue, valued at the point, in one undo step. Dragged onto its middle, the end is glued as well.
@@ -720,7 +720,7 @@ fn with_alt_held_the_connector_tool_and_an_end_handle_glue_as_without() {
 #[test]
 #[ignore = "writes pictures of the Alt glue to DRAWALTGLUE_SHOTS, for a person to look at"]
 fn a_look_at_the_alt_glue() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("DRAWALTGLUE_SHOTS").expect("DRAWALTGLUE_SHOTS names the folder to write to"));
     let textures = Textures::default();
     let mut session = diacraft_engine::Session::new();

@@ -1,17 +1,13 @@
-//! The lines of a sheet (design 5.5, 6): a list that paints **only the lines on view** and keeps its own scroll bar (`scroll.rs`).
+//! The lines of a sheet: a list that paints only the lines on view and keeps its own scroll bar (`scroll.rs`).
 //!
-//! **A display group is name and value pairs in several columns**: a header line, then lines of pairs, filled down each column in turn (Shape Transform: Width, Height, Angle;
-//! PinX, PinY, LocPinX, LocPinY; FlipX, FlipY, ResizeMode), each name right-aligned beside the box of its value; how many columns the width allows is `pairs.rs`'s. **A section of rows**
-//! is a table: a header line, for Geometry its five own cells as pairs, a line of column titles, and one line a row, the Row column held at the left while the columns scroll sideways
-//! under it. A column is as wide as the wider of its title and the widest box on view, from 56 to 240 points, and the Row column up to 200; **its right edge can be
-//! dragged**, and a double click on the edge fits it again (tab state, not saved). **A row's name is red when its formula has an error**.
-//!
-//! **Editing.** The cell being edited has the editor over its box (`edit.rs`); a press on a cell, a double click and a right click are reported to the caller, which commits an open edit
-//! first. **A text that is too long for its box is cut at the box's edge with no ellipsis** and is whole in the tooltip.
-//!
-//! **Cost.** One line height serves every line, measured from the real font (an egui row is as tall as its galley and not the font's `row_height`), so the first line on view is found by
-//! arithmetic; the cells of the lines on view are resolved once (`view.rs`); a frame in which nothing changed resolves none. The widths of the columns are measured from the boxes on view
-//! only.
+//! A display group is name and value pairs in several columns (`pairs.rs` says how many fit), each name
+//! right-aligned beside its value's box. A section of rows is a table: a header line, for Geometry its five own cells as pairs, a line of
+//! column titles and one line a row, with the Row column held at the left while the columns scroll sideways. A column is
+//! as wide as the wider of its title and its widest box on view, from 56 to 240 points (the Row column up to 200); its right edge can be
+//! dragged, and a double click fits it again. A row's name is red when its formula has an error, and a long text is cut at the
+//! box's edge with no ellipsis and whole in the tooltip. The cell being edited has the editor over its box (`edit.rs`), and a press
+//! is reported to the caller, which commits an open edit first. One line height, measured from the real font (an egui row is as tall
+//! as its galley, not the font's `row_height`), serves every line, so the first line on view is found by arithmetic.
 
 use std::collections::{HashMap, HashSet};
 
@@ -26,8 +22,8 @@ use super::scroll::{self, SIXTEENTHS, Scroll};
 use super::view::{Sel, View, Work};
 use super::{LIST_ID, SheetTab};
 use crate::help::ScreenTips as _;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, text_width};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, text_width};
 
 /// The width of a scroll bar and the height of the horizontal one, in points.
 pub const BAR: f32 = 12.0;
@@ -38,8 +34,8 @@ const COL_MAX: f32 = 240.0;
 const ROW_COL_MAX: f32 = 200.0;
 
 /// The narrowest and widest a column can be dragged to (an edge can be dragged).
-pub const DRAG_MIN: f32 = 24.0;
-pub const DRAG_MAX: f32 = 2_000.0;
+pub(crate) const DRAG_MIN: f32 = 24.0;
+pub(crate) const DRAG_MAX: f32 = 2_000.0;
 
 /// How near a column's right edge a press takes its grip, on each side, in points.
 const GRIP_IN: f32 = 5.0;
@@ -63,7 +59,7 @@ pub struct Note {
 }
 
 /// What the grid is given.
-pub struct GridIn<'a> {
+pub(crate) struct GridIn<'a> {
     pub t: &'a Tokens,
     pub formulas: bool,
     pub values: bool,
@@ -76,7 +72,7 @@ pub struct GridIn<'a> {
 
 /// What the grid did in the frame.
 #[derive(Default)]
-pub struct GridOut {
+pub(crate) struct GridOut {
     /// The lines on view, from up to but not counting to.
     pub visible: (u64, u64),
     pub work: Work,
@@ -102,7 +98,7 @@ pub struct GridOut {
 
 /// A column's edge being dragged: the column, how wide it was and where the pointer pressed.
 #[derive(Clone, Debug, PartialEq)]
-pub struct ColDrag {
+pub(crate) struct ColDrag {
     pub section: String,
     pub title: String,
     pub start: f32,
@@ -169,12 +165,12 @@ impl Widths {
 }
 
 /// A width held to the bounds of a column: finite for any input.
-pub fn column_width(content: f32, min: f32, max: f32) -> f32 {
+pub(crate) fn column_width(content: f32, min: f32, max: f32) -> f32 {
     if content.is_finite() { content.clamp(min, max.max(min)) } else { min }
 }
 
 /// The width a drag makes a column: where it began and how far the pointer went, held between the least and the most a column can be, finite for any input.
-pub fn dragged_width(start: f32, delta: f32) -> f32 {
+pub(crate) fn dragged_width(start: f32, delta: f32) -> f32 {
     let wanted = start + delta;
     if wanted.is_finite() { wanted.clamp(DRAG_MIN, DRAG_MAX) } else { DRAG_MIN }
 }
@@ -716,5 +712,5 @@ fn cell_box(ui: &Ui, fr: &Frame<'_>, painter: &egui::Painter, at: &At<'_>, rects
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/sheet/grid/tests.rs"]
+mod tests;

@@ -1,4 +1,8 @@
 //! Employee-file selection and relationship validation shared by File > New and Org Chart > Import.
+mod preview;
+
+pub use preview::Preview;
+
 use crate::draw::{
     self,
     relayout::{org, org_family, org_group},
@@ -15,11 +19,11 @@ use std::path::Path;
 
 const ID: &str = "orgchart.import";
 /// Each report creates a position and up to one routed connector. Bound the layout and data work.
-pub const MAX_EMPLOYEES: usize = 512;
-pub const MAX_PROPERTIES: usize = 32;
+const MAX_EMPLOYEES: usize = 512;
+const MAX_PROPERTIES: usize = 32;
 const MAX_PAGES: usize = 64;
 /// The most characters of the name or the title written into a member of a position whose words are its members' (Compact's).
-pub const MAX_MEMBER_WORDS: usize = 512;
+const MAX_MEMBER_WORDS: usize = 512;
 
 pub struct EmployeeSource {
     pub source: Source,
@@ -80,6 +84,8 @@ struct Forest {
     missing: usize,
     unreachable: usize,
 }
+
+type Prepared<'a> = (Input<'a>, Table, Forest, u32, bool);
 
 impl EmployeeSource {
     /// Mapping requires distinct employee and supervisor columns, including when a text
@@ -287,6 +293,13 @@ fn write_member_words(doc: &mut diacraft_doc::Document, page: u32, id: u32, row:
 }
 
 pub(crate) fn import(s: &mut Session, params: &Value) -> Result<Value> {
+    let Some((input, table, forest, base, reuse)) = read_forest(s, params)? else {
+        return Ok(json!({"cancelled":true,"positions":0,"links":0}));
+    };
+    place_chart(s, base, reuse, &input.mapping, &table, &forest)
+}
+
+fn read_forest<'a>(s: &Session, params: &'a Value) -> Result<Option<Prepared<'a>>> {
     // Files travel through the bounded reader. Only a path, choices and column indices belong here.
     const PARAM_BYTES: usize = 64 * 1024;
     if crate::journal::entry_bytes(ID, params, PARAM_BYTES) > PARAM_BYTES {
@@ -314,7 +327,7 @@ pub(crate) fn import(s: &mut Session, params: &Value) -> Result<Value> {
                     ),
                 ));
             }
-            Disconnected::No | Disconnected::Cancel => return Ok(json!({"cancelled":true,"positions":0,"links":0})),
+            Disconnected::No | Disconnected::Cancel => return Ok(None),
             Disconnected::Yes => {}
         }
     }
@@ -325,9 +338,13 @@ pub(crate) fn import(s: &mut Session, params: &Value) -> Result<Value> {
     let base = input.page.or_else(|| doc.first_foreground_page().map(|p| p.id)).ok_or_else(|| bad(ID, "no foreground page"))?;
     let first = doc.page(base).filter(|p| !p.background).ok_or_else(|| bad(ID, "choose a foreground page"))?;
     let reuse = first.shapes.is_empty();
+    Ok(Some((input, table, forest, base, reuse)))
+}
+
+fn place_chart(s: &mut Session, base: u32, reuse: bool, mapping: &Mapping, table: &Table, forest: &Forest) -> Result<Value> {
     // add_page assigns consecutive IDs above the drawing’s highest page. Those pages can
     // have high-water marks from an earlier import which was undone.
-    let highest = doc.pages.iter().map(|p| p.id).max().unwrap_or(0);
+    let highest = s.document().and_then(|doc| doc.pages.iter().map(|p| p.id).max()).unwrap_or(0);
     let mut floors = HashMap::from([(base, s.id_floor(base))]);
     for offset in 1..=forest.branches.len() {
         if let Some(id) = u32::try_from(offset).ok().and_then(|n| highest.checked_add(n)) {
@@ -372,7 +389,7 @@ pub(crate) fn import(s: &mut Session, params: &Value) -> Result<Value> {
                 let k = draw::units_per_inch(doc, page);
                 let pos = draw::drop_shape_above(doc, page, master, 4.0 * k, 5.0 * k, floor).map_err(|e| e.into_engine(ID))?;
                 floor = pos.id;
-                write_fields(doc, page, pos.id, &table, &input.mapping, i)?;
+                write_fields(doc, page, pos.id, table, mapping, i)?;
                 if let Some(p) = parent {
                     let manager = shape_ids.get(&p).copied().ok_or_else(|| failed(ID, "missing manager position"))?;
                     let linked = org::link(doc, page, pos.id, manager, floor).map_err(|e| e.into_engine(ID))?;
@@ -400,11 +417,5 @@ pub(crate) fn import(s: &mut Session, params: &Value) -> Result<Value> {
 }
 
 #[cfg(test)]
-mod tests {
-            shape.master_shape = Some(first + k as u32);
-            row.cells.insert(
-                CellName::new("Value"),
-                diacraft_doc::Cell::with_formula(formula, Some(diacraft_doc::Value::from_text("x"))).with_unit("STR"),
-            );
-                    vec![Cell::Number((i+1) as f64),supervisor]
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/import/org_import/tests.rs"]
+mod tests;

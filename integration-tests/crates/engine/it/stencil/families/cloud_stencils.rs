@@ -3,6 +3,9 @@
 //! `file.open` and the saves. Each stencil's V1 (count and order) and V3 (size, no data, four points with one under the name) are checked against the
 //! numbers the specs give (`cloud_stencils/vectors.rs`); the import keys are read from the family's one data file only, and must reach no listing, search,
 //! drop, tooltip or help text.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+
+mod vectors;
 
 use std::collections::BTreeSet;
 
@@ -13,18 +16,16 @@ use diacraft_engine::stencil::work;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape as package_shape};
 use serde_json::{Value, json};
 
-use crate::container::members;
+use crate::draw::container::container::members;
 use crate::snapshot;
-use crate::stencil_open::{Dir, LOOK, box_cells, ids};
-
-mod vectors;
+use crate::stencil::store::stencil_open::{Dir, LOOK, box_cells, ids};
 use vectors::{KEY_COUNTS, KEYS_ALL, KEYS_MAPPED, KEYS_NONE, STENCILS};
 
 const MM: f64 = 25.4;
 /// The family's one data file of import keys, read here and nowhere else in the tests.
-const KEYS: &str = include_str!("../../src/stencil/family_cloud/import_keys.tsv");
+const KEYS: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/src/stencil/families/tables/family_cloud/import_keys.tsv"));
 /// The help topic of the family.
-const HELP: &str = include_str!("../../../../help/topics/shapes/cloud.md");
+const HELP: &str = include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../help/topics/shapes/cloud.md"));
 
 fn run(s: &mut Session, command: &str, params: Value) -> Value {
     s.execute(command, &params).unwrap_or_else(|e| panic!("{command} {params}: {e}"))
@@ -165,6 +166,8 @@ fn v1_the_former_title_still_names_cloud_general_and_search_finds_masters_by_the
 // ---- V3: the family's behaviour ------------------------------------------------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the stencil's masters are a few hundred, exact in f64")]
+#[expect(clippy::cast_possible_truncation, reason = "a connection point share is a whole number of quarters")]
 fn v3_every_master_drops_at_its_size_with_no_shape_data_and_its_points() {
     let mut bad = Vec::new();
     for (stencil, _, masters) in &STENCILS {
@@ -419,6 +422,7 @@ fn listing_and_searching_the_cloud_stencils_build_no_geometry_and_a_drop_builds_
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the samples number five, exact in f64")]
 fn samples_reopen_from_diacraft_vsdx_and_odg_at_their_size_with_their_text() {
     const SAMPLES: [&str; 5] =
         ["cloud.globe", "cloud-ai.ml-model", "cloud-status.warning-outline", "cloud-groups.region", "cloud-groups.group-container"];

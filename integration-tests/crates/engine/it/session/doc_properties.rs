@@ -2,7 +2,7 @@ use diacraft_engine::Session;
 use serde_json::json;
 use std::sync::Arc;
 
-use crate::{native_common::Dir, run, snapshot};
+use crate::{run, snapshot, support::native_common::Dir};
 
 #[test]
 fn document_properties_edit_and_remove_in_single_undo_steps() {

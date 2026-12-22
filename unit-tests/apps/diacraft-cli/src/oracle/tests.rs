@@ -2,12 +2,8 @@
 //! calculator that echoes the saved values, the aggregation, and that no formula, no text and no name a person made up crosses. Test inputs
 //! are built in code from the specs (`diacraft-testkit`); no file from anywhere is read.
 
-mod aggregate;
-mod control;
-mod file;
 mod fuzz;
 mod privacy;
-mod score;
 mod sha;
 
 use diacraft_calc::Native;

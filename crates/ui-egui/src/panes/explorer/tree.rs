@@ -378,4 +378,5 @@ fn digits_of(mut number: u32) -> [char; 10] {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/panes/explorer/tree/tests.rs"]
 mod tests;

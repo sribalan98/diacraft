@@ -3,7 +3,7 @@
 //!
 //! The **Details of a style** are the hidden Shape Data rows the reference saves: [`Detail`] holds each one's row name, caption, type, editor kind, choices and default, and
 //! [`TEXT_CALLOUT`] and [`DATA_BAR`] are its two tables. The other Text styles list their rows in [`super::text_styles`]. A style whose rows are not read takes the settings gives it,
-//! or none: the other twelve Data Bar styles list the Details reads, in rows whose names are DiaCraft's own where no name was read (only Progress bar's ten
+//! or none: the other twelve Data Bar styles list the Details reads in rows whose names are DiaCraft's own where no name was read (only Progress bar's ten
 //! rows have theirs).
 
 use super::bar_styles::NOT_USED;
@@ -71,13 +71,17 @@ const BAR_MORE: [Detail; 10] = [HEIGHT, LABEL_1, LABEL_2, LABEL_3, LABEL_4, LABE
 
 /// Data bar 1 and Speedometer.
 const BAR_1: [Detail; 10] = [MIN, MAX, VALUE_FORMAT, VALUE_SIZE, LABEL, LABEL_SIZE, OFFSET, WIDTH, value_at("Interior"), label_at("Top")];
+
 const BAR_2: [Detail; 10] =
     [MIN, MAX, VALUE_FORMAT, value_size("14 pt"), LABEL, label_size("6 pt"), value_at("Left"), label_at("Left"), OFFSET, WIDTH];
+
 const BAR_3: [Detail; 10] =
     [MIN, MAX, VALUE_FORMAT, value_size("6 pt"), LABEL, label_size("6 pt"), OFFSET, WIDTH, value_at("Interior"), label_at("Left")];
+
 const BAR_4: [Detail; 10] = [MIN, MAX, VALUE_FORMAT, VALUE_SIZE, LABEL, LABEL_SIZE, OFFSET, WIDTH, label_at("Top"), value_at("Not Shown")];
 const CIRCLE: [Detail; 10] = [MIN, MAX, VALUE_FORMAT, VALUE_SIZE, LABEL, LABEL_SIZE, label_at("Bottom"), value_at("Right"), OFFSET, HEIGHT];
 const STARS: [Detail; 10] = [MIN, MAX, VALUE_FORMAT, VALUE_SIZE, LABEL, LABEL_SIZE, OFFSET, WIDTH, value_at("Not Shown"), label_at("Top")];
+
 const GRAPH: [Detail; 18] = [
     MIN,
     MAX,
@@ -98,6 +102,7 @@ const GRAPH: [Detail; 18] = [
     FIELD_5,
     LABEL_5,
 ];
+
 const PEOPLE: [Detail; 16] = [
     VALUE_FORMAT,
     VALUE_SIZE,
@@ -116,6 +121,7 @@ const PEOPLE: [Detail; 16] = [
     label_at("Not Shown"),
     WIDTH,
 ];
+
 const THERMOMETER: [Detail; 16] = [
     VALUE_FORMAT,
     VALUE_SIZE,
@@ -202,6 +208,7 @@ const fn value_size(default: &'static str) -> Detail {
 const fn label_size(default: &'static str) -> Detail {
     plain("msvCalloutPropLabelSize", "Label Font Size", Takes::Points, "Font", default)
 }
+
 /// Value Position, which a new item has as `default`.
 const fn value_at(default: &'static str) -> Detail {
     list("msvCalloutPropValuePosition", "Value Position", BAR_PLACES, default)
@@ -302,9 +309,5 @@ pub(super) fn points(item: &Item, name: &str, otherwise: f64) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let more =
-            [&BAR_1[..], &BAR_2[..], &BAR_3[..], &BAR_4[..], &CIRCLE[..], &STARS[..], &GRAPH[..], &PEOPLE[..], &THERMOMETER[..], &BAR_MORE[..]];
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data_graphic/settings/tests.rs"]
+mod tests;

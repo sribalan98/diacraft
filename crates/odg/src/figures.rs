@@ -1,14 +1,11 @@
-//! What a document holds, counted from the document itself: its shapes, its cells and the bytes of text in them. The reader takes these figures
-//! of the model it made ([`crate::ReadCost`]), and a save takes them again of the model it is given, so that **what the caller's model grew by
-//! since it was read** is known before the file is read again (a model grown by 2 GB of cell text after the read was not
-//! charged by a gate that went by the cost of the read alone). Both walks are this one function, so the two figures are comparable.
+//! What a document holds, counted from the document itself ([`Figures`]): its shapes, its cells and the bytes of text in them.
 //!
-//! **Every byte a model can hold is in the walk** (1,200 `User` rows named 1 MiB each, 1.26 GB the walk did not see, passed
-//! the gate and aborted the save): the names and text of cells, rows, sections, shapes, pages, styles, masters and the document, the attributes and
-//! the elements a model keeps beside its fields, the pictures and themes, the colours and the fonts.
+//! The reader takes these figures of the model it made ([`crate::ReadCost`]), and a save takes them again of the model it is given, so that what the
+//! caller's model grew by after the read is known before the file is read again. Both are this one walk, so the two figures are comparable.
 //!
-//! The walk is iterative (a stack of the lists still to walk, as deep as the shapes nest and no more), touches each shape, cell, row and node
-//! once, and is counted ([`Figures::steps`]).
+//! **Every byte a model can hold is in the walk**: the names and text of cells, rows, sections, shapes, pages, styles, masters and the document, the
+//! attributes and elements a model keeps beside its fields, the pictures and themes, the colours and the fonts. The walk keeps a stack of the lists
+//! still to walk, touches each shape, cell, row and node once, and is counted ([`Figures::steps`]).
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -394,6 +391,9 @@ impl Figures {
         self.shapes_of(&master.shapes, pictures)
     }
 
+    fn document_tables(&mut self, doc: &Document) {
+        self.sheet(&doc.sheet);
+        self.text(&doc.title);
         let p = &*doc.props;
         for t in [
             &p.subject,
@@ -411,100 +411,123 @@ impl Figures {
             &p.last_printed,
             &p.language,
         ] {
-        figures.opt(t.as_ref());
+            self.opt(t.as_ref());
+        }
     }
+
+    fn document_styles(&mut self, doc: &Document, pictures: &mut HashSet<usize>) {
         for style in doc.styles.iter() {
-        figures.style(style);
+            self.style(style);
         }
         for theme in doc.themes.iter() {
-        figures.node();
-        figures.text(&theme.part);
-        figures.media_bytes = figures.media_bytes.saturating_add(theme.bytes.len() as u64);
+            self.node();
+            self.text(&theme.part);
+            self.media_bytes = self.media_bytes.saturating_add(theme.bytes.len() as u64);
         }
         for colour in doc.colors.iter() {
-        figures.node();
-        figures.text(&colour.rgb);
+            self.node();
+            self.text(&colour.rgb);
         }
         for face in doc.fonts.iter() {
-        figures.node();
-        figures.text(&face.name_u);
-        figures.raw(&face.raw);
-        figures.kept_slot(&face.ext);
+            self.node();
+            self.text(&face.name_u);
+            self.raw(&face.raw);
+            self.kept_slot(&face.ext);
         }
         for prop in &doc.props.custom {
-        figures.node();
-        figures.text(&prop.name);
-        figures.text(&prop.value_type);
-        figures.text(&prop.value);
-        figures.raw(&prop.raw);
+            self.node();
+            self.text(&prop.name);
+            self.text(&prop.value_type);
+            self.text(&prop.value);
+            self.raw(&prop.raw);
+        }
+        self.slot(&doc.ext, |f, odf| f.odf_doc(odf, pictures));
     }
-    figures.slot(&doc.ext, |f, odf| f.odf_doc(odf, &mut pictures));
+
+    fn document_parts(&mut self, doc: &Document, pictures: &mut HashSet<usize>) {
         for part in doc.parts.iter() {
-        figures.node();
-        figures.text(&part.name);
-        figures.text(&part.media_type);
-        figures.raw(&part.manifest);
+            self.node();
+            self.text(&part.name);
+            self.text(&part.media_type);
+            self.raw(&part.manifest);
             for rel in part.rels.iter() {
-            figures.node();
-            for t in [&rel.source, &rel.id, &rel.kind, &rel.target] {
-                figures.text(t);
+                self.node();
+                for t in [&rel.source, &rel.id, &rel.kind, &rel.target] {
+                    self.text(t);
                 }
             }
             if pictures.insert(Arc::as_ptr(&part.bytes).cast::<u8>() as usize) {
-            figures.media_bytes = figures.media_bytes.saturating_add(part.bytes.len() as u64);
+                self.media_bytes = self.media_bytes.saturating_add(part.bytes.len() as u64);
+            }
         }
     }
+
+    fn document_vsdx(&mut self, doc: &Document) {
         if let Some(held) = &doc.vsdx {
             for rel in &held.rels {
-            figures.node();
-            for t in [&rel.source, &rel.id, &rel.kind, &rel.target] {
-                figures.text(t);
+                self.node();
+                for t in [&rel.source, &rel.id, &rel.kind, &rel.target] {
+                    self.text(t);
                 }
             }
             for row in &held.content_types {
-            figures.node();
+                self.node();
                 match row {
                     diacraft_doc::ContentTypeRow::Default { extension, content_type } => {
-                    figures.text(extension);
-                    figures.text(content_type);
+                        self.text(extension);
+                        self.text(content_type);
                     }
                     diacraft_doc::ContentTypeRow::Override { part, content_type } => {
-                    figures.text(part);
-                    figures.text(content_type);
+                        self.text(part);
+                        self.text(content_type);
                     }
                 }
             }
             for (name, kept) in &held.props_rest {
-            figures.node();
-            figures.text(name);
-            figures.kept(kept);
+                self.node();
+                self.text(name);
+                self.kept(kept);
             }
             if let Some(windows) = &held.windows {
-            figures.element(windows);
+                self.element(windows);
+            }
         }
     }
-    figures.passthrough(&doc.passthrough);
+
+    fn document_kept(&mut self, doc: &Document) {
+        self.passthrough(&doc.passthrough);
         if let Some(kept) = &doc.diacraft {
-        figures.passthrough(&Passthrough::from_nodes(vec![Placed { after: 0, node: RawNode::Element((**kept).clone()) }]));
+            self.passthrough(&Passthrough::from_nodes(vec![Placed { after: 0, node: RawNode::Element((**kept).clone()) }]));
+        }
     }
+
+    fn document_masters(&mut self, doc: &Document, pictures: &mut HashSet<usize>) -> bool {
         for master in doc.masters.iter() {
-        if !figures.master(master, &mut pictures) {
-            return Figures::saturated();
+            if !self.master(master, pictures) {
+                return false;
+            }
         }
+        true
     }
+
+    fn document_pages(&mut self, doc: &Document, pictures: &mut HashSet<usize>) -> bool {
         for page in doc.pages.iter() {
-        figures.sheet(&page.sheet);
-        figures.text(&page.name);
-        figures.opt(page.name_u.as_ref());
-        figures.opt(page.rel_id.as_ref());
-        figures.raw(&page.raw);
-        figures.passthrough(&page.passthrough);
-        figures.slot(&page.ext, |f, odf| f.odf_page(odf));
-        figures.opt(page.part_name.as_ref());
-        figures.connects(&page.connects);
-        if !figures.shapes_of(&page.shapes, &mut pictures) {
-            return Figures::saturated();
+            self.sheet(&page.sheet);
+            self.text(&page.name);
+            self.opt(page.name_u.as_ref());
+            self.opt(page.rel_id.as_ref());
+            self.raw(&page.raw);
+            self.passthrough(&page.passthrough);
+            self.slot(&page.ext, |f, odf| f.odf_page(odf));
+            self.opt(page.part_name.as_ref());
+            self.connects(&page.connects);
+            if !self.shapes_of(&page.shapes, pictures) {
+                return false;
+            }
         }
+        true
+    }
+
     /// The figures saturated, for a document nested deeper than the walk follows: any comparison with it is a refusal.
     fn saturated() -> Figures {
         let most = u64::MAX / 4;
@@ -549,31 +572,17 @@ pub(crate) fn of_sheet(sheet: &Sheet) -> Figures {
 pub fn of(doc: &Document) -> Figures {
     let mut figures = Figures::default();
     let mut pictures: HashSet<usize> = HashSet::new();
-    figures.sheet(&doc.sheet);
-    figures.text(&doc.title);
+    figures.document_tables(doc);
+    figures.document_styles(doc, &mut pictures);
+    figures.document_parts(doc, &mut pictures);
+    figures.document_vsdx(doc);
+    figures.document_kept(doc);
+    if !figures.document_masters(doc, &mut pictures) || !figures.document_pages(doc, &mut pictures) {
+        return Figures::saturated();
     }
     figures
 }
 
 #[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use diacraft_doc::{CellName, DocProps, Page, Row, Section, Text, Value};
-
-    use super::*;
-
-        page.connects = diacraft_doc::Connects::from_vec(vec![diacraft_doc::Connect {
-            from_cell: Some(Arc::from(mb.as_str())),
-            ..diacraft_doc::Connect::default()
-        }]);
-        use diacraft_doc::{ContentTypeRow, CustomProp, DefFamily, Definition, Format, KeptStyle, Part, PartRole, Rel, VsdxHeld};
-        let mb = "m".repeat(1 << 20);
-        // The document, its pages, masters, styles, connections and faces, and its parts.
-        let element = |t: &str| Arc::new(RawElement { name: Arc::from("e"), attrs: RawAttrs::new(), children: vec![RawNode::Text(Arc::from(t))] });
-        assert_eq!(of(&doc).media_bytes, BIG, "and are counted as media");
-        assert!(
-            on_doc(&|d, t| d.vsdx = Some(Arc::new(VsdxHeld { windows: Some(element(t)), ..VsdxHeld::default() }))) >= BIG,
-            "the held windows part"
-        );
-}
+#[path = "../../../unit-tests/crates/odg/src/figures/tests.rs"]
+mod tests;

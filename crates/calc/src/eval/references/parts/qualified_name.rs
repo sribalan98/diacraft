@@ -1,5 +1,23 @@
+//! A qualified name call whose sheet can be located without executing a formula.
+
+use diacraft_doc::SheetRef;
+use diacraft_formula::Qualifier;
+
+use crate::eval::{Env, Evaluator};
+use crate::functions::doc::master_of;
+
+use super::PartNames;
 
 /// A qualified name call whose sheet can be located without executing a formula.
+pub(super) struct QualifiedName {
+    pub(super) path: Vec<Qualifier>,
+    pub(super) master_name: bool,
+    /// None for a language computed at run time, which may read either form.
+    pub(super) universal: Option<bool>,
+}
+
+impl QualifiedName {
+    pub(super) fn changed(&self, ev: &mut Evaluator<'_, '_>, names: &PartNames, env: &Env) -> bool {
         let Ok(Some(target)) = ev.qualified(&self.path, env) else { return false };
         let change = match &target.sheet {
             SheetRef::Style(id) if !self.master_name => names.renamed_styles.get(id).map(|c| c.part),
@@ -23,4 +41,3 @@
         })
     }
 }
-

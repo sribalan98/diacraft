@@ -8,8 +8,7 @@
 
 use std::fmt;
 
-use crate::decode::trim_js;
-
+use crate::read::decode::trim_js;
 
 /// Declares [`Key`]: its variants, their names in a style, and how each is read.
 macro_rules! keys {
@@ -256,6 +255,7 @@ const VERTICAL: &[&str] = &["top", "middle", "bottom"];
 const COMPASS: &[&str] = &["east", "south", "west", "north"];
 /// `horizontal` and `vertical`: `elbow`.
 const ELBOW: &[&str] = &["horizontal", "vertical"];
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ numbers
 
 /// The longest text read as a number, in bytes. A decimal number past it is far past any range of a style, and is a bad value.
@@ -281,7 +281,6 @@ pub enum Ty {
 impl Key {
     /// How many keys there are: the size of the table a style is resolved in.
     pub const COUNT: usize = Key::ALL.len();
-
 }
 
 impl fmt::Display for Key {
@@ -352,7 +351,7 @@ pub fn parse_flag(text: &str) -> bool {
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ names that stand for text
 
 /// The `n` of a value that is `def(n)` (S-R3): only digits are accepted, and a number too large to name a `def` names none. The consumer looks the `def` up and
-/// takes its text in place of the value; **a style's text is never expanded**, so a picture shared by a thousand shapes is held once (design, "Style compression by reference").
+/// takes its text in place of the value; **a style's text is never expanded**, so a picture shared by a thousand shapes is held once.
 pub fn def_ref(value: &str) -> Option<usize> {
     let digits = value.strip_prefix("def(")?.strip_suffix(')')?;
     if digits.is_empty() || digits.len() > 18 || !digits.bytes().all(|c| c.is_ascii_digit()) {

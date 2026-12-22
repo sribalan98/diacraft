@@ -1,30 +1,24 @@
-//! The placeholders of a label (design §7): `%name%` in the text of a cell whose wrapper says
-//! `placeholders="1"`, and `%%`, which is a percent sign.
+//! The placeholders of a label: `%name%` in the text of a cell whose wrapper says `placeholders="1"`, and `%%`, a percent sign.
 //!
-//! **What a name becomes** is [`lookup`](super::lookup)'s answer: a field of the shape when the cell has the property itself, the page's own names (`%page%`, `%pagenumber%`, `%pagecount%`,
-//! `%filename%`) fields too, and a copy of the text at import for what an ancestor, the page's root cell, the file's `vars` and the names `%id%`, `%width%` and `%height%` give. `%date%`,
-//! `%time%` and `%timestamp%` need a clock, which a read has none of (a drawing read twice is the same drawing), so they are left as written and counted with the copies. A name found
-//! nowhere is left as written, percent signs and all.
+//! **What a name becomes** is [`lookup`](super::lookup)'s answer: a field, or a copy of the text at import. `%date%`, `%time%` and `%timestamp%` need a clock,
+//! which a read has none of (a drawing read twice is the same drawing), so they are left as written and counted with the copies.
 //!
-//! **The scan** goes along a run's text once. A `%` that is followed by `%` is a percent sign; else the text up to the next `%` is a candidate name. A candidate that is not replaced leaves
-//! its first `%` as text and the scan goes on **from the text after it**, so that the closing `%` can open the next: `50% of %owner%` replaces `%owner%`. Each step takes at least a character
-//! off what is left, so the scan is linear, and it is charged for its bytes before it begins.
+//! **The scan** goes along a run's text once. A candidate that is not replaced leaves its first `%` as text, and the scan goes on **from the text after it**, so
+//! that the closing `%` can open the next: `50% of %owner%` replaces `%owner%`. Each step takes at least a character off what is left, so the scan is linear.
 //!
-//! **The budget.** At most [`Limits::max_placeholders`](crate::Limits) candidates in a label (1,000): past them the rest of the label is left as written, and the label is counted in
-//! `drawio_placeholder_frozen` with the copies. Each lookup is charged by [`lookup`](super::lookup), and a name that was asked in this label is not looked for again: its answer is kept for
-//! the label. The text a label comes to is held to the cap of a label (1 MiB): a value that does not fit is cut where a character ends, and the label is counted in
-//! `drawio_label_too_long`. Nothing here recurses.
+//! **The budget.** At most [`Limits::max_placeholders`](crate::Limits) candidates in a label: past them the rest is left as written and counted in
+//! `drawio_placeholder_frozen`. A name asked in a label is looked up once, and the text a label comes to is cut at the cap of a label (`drawio_label_too_long`).
 
 use std::collections::HashMap;
 
 use diacraft_container::text::turns_text_round;
 
-use super::PageFacts;
 use super::lookup::{Ask, Found, Lookups, cut};
-use crate::cells::{Cell, CellId};
-use crate::decode::keep_char;
 use crate::error::DrawioError;
 use crate::html::LINE_BREAK;
+use crate::model::PageFacts;
+use crate::read::cells::{Cell, CellId};
+use crate::read::decode::keep_char;
 use crate::report::{Reading, Unit};
 
 /// The longest name whose answer a label keeps for its other placeholders.
@@ -32,7 +26,7 @@ const MEMO_NAME_BYTES: usize = 256;
 
 /// What a field of a shape reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Kind {
+pub(in crate::model) enum Kind {
     /// The shape's own property at this place among its properties: `Prop.<row>`.
     Prop(usize),
     /// `PAGENAME()`.
@@ -47,13 +41,13 @@ pub(super) enum Kind {
 
 /// A piece of a run's text once its placeholders are read: characters, or a field with the text it shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) enum Piece {
+pub(in crate::model) enum Piece {
     Text(String),
     Field(Kind, String),
 }
 
 /// The placeholders of one label, read run by run: what is left to ask, the room that is left, and what was noted.
-pub(super) struct Expander<'a> {
+pub(in crate::model) struct Expander<'a> {
     facts: &'a PageFacts<'a>,
     cell: &'a Cell,
     cid: CellId,
@@ -69,9 +63,9 @@ pub(super) struct Expander<'a> {
     room: usize,
     memo: HashMap<String, Found<'a>>,
     /// A copy was made, or a placeholder was left as written that could not be replaced: the label is counted in `drawio_placeholder_frozen`.
-    pub(super) frozen: bool,
+    pub(in crate::model) frozen: bool,
     /// A text was cut to the room of the label: the label is counted in `drawio_label_too_long`.
-    pub(super) cut: bool,
+    pub(in crate::model) cut: bool,
 }
 
 /// How the line feeds of a value are put in a text.
@@ -93,7 +87,7 @@ enum Step {
 
 impl<'a> Expander<'a> {
     /// An expander for the label of `cell` (at `cid`), with `room` bytes to fill. `own` says that the cell's properties are the shape's rows; `fields` that a field may be made.
-    pub(super) fn new(
+    pub(in crate::model) fn new(
         facts: &'a PageFacts<'a>,
         (cell, cid): (&'a Cell, CellId),
         (own, fields): (bool, bool),
@@ -211,7 +205,7 @@ impl<'a> Expander<'a> {
     }
 
     /// Reads the placeholders of a run's text: the pieces it comes to. Charged for its bytes before the scan.
-    pub(super) fn run(&mut self, reading: &mut Reading<'_>, lookups: &mut Lookups, text: &str) -> Result<Vec<Piece>, DrawioError> {
+    pub(in crate::model) fn run(&mut self, reading: &mut Reading<'_>, lookups: &mut Lookups, text: &str) -> Result<Vec<Piece>, DrawioError> {
         reading.charge(Unit::LabelSteps, u64::try_from(text.len()).unwrap_or(u64::MAX).saturating_mul(2))?;
         let mut out: Vec<Piece> = Vec::new();
         let mut plain = String::new();
@@ -258,5 +252,5 @@ impl<'a> Expander<'a> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/contents/placeholders/tests.rs"]
+mod tests;

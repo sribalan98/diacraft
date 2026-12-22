@@ -1,3 +1,6 @@
+//! A shape of a drag that a classifier list may take: what the insertion bar is asked with.
+
+use crate::draw::move_lock::MoveLock;
 
 /// A shape of a drag that a classifier list may take: what the insertion bar is asked with.
 #[derive(Clone, Debug, PartialEq)]
@@ -20,4 +23,3 @@ impl ListMover {
         (!stays).then_some((self.middle.0 + dx, self.middle.1 + dy))
     }
 }
-

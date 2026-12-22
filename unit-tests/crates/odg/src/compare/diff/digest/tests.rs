@@ -1,3 +1,5 @@
+use super::super::*;
+use std::hash::Hasher;
 
 #[test]
 fn a_digest_holds_both_of_its_halves() {
@@ -9,4 +11,3 @@ fn a_digest_holds_both_of_its_halves() {
     assert_eq!(d.finish() >> 64, high);
     assert_eq!(d.finish() & u128::from(u64::MAX), low);
 }
-

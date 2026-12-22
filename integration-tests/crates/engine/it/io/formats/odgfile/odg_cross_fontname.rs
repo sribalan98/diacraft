@@ -1,16 +1,16 @@
-//! GATE1622-CROSS-FONTNAME (regression of the held paragraph and text values): a drawing that crosses `.odg`, `.diacraft`, VSDX, `.diacraft` and `.odg` again (and every other
+//! A regression of the held paragraph and text values: a drawing that crosses `.odg`, `.diacraft`, VSDX, `.diacraft` and `.odg` again (and every other
 //! way to an `.odg`) names, by `style:font-name`, `style:font-name-asian` and `style:font-name-complex`, only faces that the part it is written in declares. A held name that no
 //! declaration of the written package carries makes LibreOffice draw the text in its fallback face instead of the one the source used.
 //!
 //! The files are made by code, by hand from the OASIS ODF standard (Part 3, `style:font-face` §16.23 and the text properties §16.29): four faces of two families, a graphic default style that names
-//! one, and a paragraph style that names another of the second family, as the gate's vector (rebuilt from its note) describes it. The faces are named as ODF 1.2 and later name them, by
+//! one, and a paragraph style that names another of the second family, as its vector (rebuilt from its note) describes it. The faces are named as ODF 1.2 and later name them, by
 //! `style:name`, and three of them share a family, which is the name a VSDX font table finds a face by.
 
 use serde_json::json;
 
-use crate::native_common::{Dir, opened, pinned};
-use crate::odg_build::{DRAWING, Drawing, GR1, GR2, package, part_of};
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
+use crate::support::odg_build::{DRAWING, Drawing, GR1, GR2, package, part_of};
 
 /// The four faces: two families, two generics and a pitch or none. `Mono`, `Mono1` and `Mono2` are the same family.
 const FACES: &str = concat!(
@@ -23,7 +23,7 @@ const FACES: &str = concat!(
 /// The graphic default style of the vector, which names `DV`.
 const DEFAULT_DV: &str = r#"<style:default-style style:family="graphic"><style:text-properties style:font-name="DV"/></style:default-style>"#;
 
-/// A graphic default style that names the faces of the second family, one for each script: the class the gate found on every build, a default style whose face the crossing left undeclared.
+/// A graphic default style that names the faces of the second family, one for each script: a default style whose face the crossing has to declare.
 const DEFAULT_MONO: &str = concat!(
     r#"<style:default-style style:family="graphic"><style:text-properties style:font-name="Mono1" style:font-name-asian="Mono2" "#,
     r#"style:font-name-complex="Mono"/></style:default-style>"#
@@ -57,6 +57,7 @@ const NAMES: [&str; 3] = ["style:font-name", "style:font-name-asian", "style:fon
 
 /// The document part of a VSDX package.
 const DOCUMENT_PART: &str = "visio/document.xml";
+
 /// The drawing of the vector: the common styles `common` and the automatic styles `auto` after the two graphic ones, `shapes` on its page.
 fn drawing(common: &str, auto: &str, shapes: &str) -> Drawing {
     let mut d = Drawing::new().page(shapes).common(common);
@@ -86,7 +87,7 @@ fn flat_of(common: &str, auto: &str, shapes: &str) -> Vec<u8> {
     as_odf_1_2(drawing(common, auto, shapes).flat_xml(DRAWING)).into_bytes()
 }
 
-/// The vector the gate gave: the four faces, the default style naming `DV`, and a rectangle of 12 cm by 3 cm whose paragraph names `P1`, which names `Mono1` at 18 pt.
+/// The vector: the four faces, the default style naming `DV`, and a rectangle of 12 cm by 3 cm whose paragraph names `P1`, which names `Mono1` at 18 pt.
 fn vector() -> Vec<u8> {
     package_of(DEFAULT_DV, P1_MONO1, RECT)
 }
@@ -196,8 +197,7 @@ fn assert_same_families(what: &str, source: &str, written: &str) {
 }
 
 /// **The plain crossing keeps the face of the text**: the vector goes `.odg`, `.diacraft`, VSDX, `.diacraft`, `.odg`, and every `style:font-name` of the file that comes back names a
-/// face its own part declares, so the text of the rectangle is drawn in Liberation Mono as the source's is. Red on main (1622f7c2): `d.odg` declares only `DV` and `Mono2`, and `P1` still
-/// names `Mono1`, so LibreOffice falls back to Liberation Sans.
+/// face its own part declares, so the text of the rectangle is drawn in Liberation Mono as the source's is.
 #[test]
 fn the_crossing_through_vsdx_names_only_faces_the_file_declares() {
     let dir = Dir::new();
@@ -213,8 +213,9 @@ fn the_crossing_through_vsdx_names_only_faces_the_file_declares() {
     }
 }
 
-/// **The class of an older build too**: a default style and a paragraph style that name a face for each script, one of the faces three of one family, and a span that names another: after the
-/// crossing every name is declared, in `styles.xml` (the default style's) as in `content.xml`.
+/// **Styles that name faces for each script too**: a default style and a paragraph style that name a face for each script, one of the faces three
+/// of one family, and a span that names another: after the crossing every name is declared, in `styles.xml` (the default style's) as in
+/// `content.xml`.
 #[test]
 fn a_default_style_and_a_paragraph_that_name_faces_of_one_family_keep_them_through_vsdx() {
     let dir = Dir::new();
@@ -289,11 +290,10 @@ fn a_vsdx_file_saved_as_an_odg_names_only_faces_it_declares() {
     assert_same_families("vsdx as odg, content.xml", &part_of(&source, "content.xml"), &content);
     assert_same_families("vsdx as odg, styles.xml", &part_of(&source, "styles.xml"), &styles);
     let mut v = pinned();
-    run(&mut v, "file.open", json!({ "path": dir.write("g.vsdx", &crate::across::vsdx_with_styles()) }));
+    run(&mut v, "file.open", json!({ "path": dir.write("g.vsdx", &crate::io::across::across::vsdx_with_styles()) }));
     run(&mut v, "file.save_as", json!({ "path": dir.path("g.odg") }));
     assert_no_dangling_name("plain vsdx", &dir.read("g.odg"));
 }
-
 
 /// `bytes` as a package with its entry `name` replaced by `data` (the other entries as they were).
 fn with_entry(bytes: &[u8], name: &str, data: &[u8]) -> Vec<u8> {

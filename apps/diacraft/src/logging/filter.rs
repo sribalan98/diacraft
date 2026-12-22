@@ -1,3 +1,7 @@
+//! A level for each target, from env_logger-style directives.
+
+use log::LevelFilter;
+
 /// A level for each target, from env_logger-style directives.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Filter {

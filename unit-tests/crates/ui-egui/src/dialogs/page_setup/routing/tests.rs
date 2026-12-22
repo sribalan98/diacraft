@@ -150,6 +150,7 @@ fn a_spacing_box_is_a_length_in_the_unit_shown_and_a_changed_one_that_is_none_is
     zero.spacing[3] = (0.0, 0.125);
     assert_eq!(Routing::from_base(zero, Shown::Inches).commands(1).unwrap(), Vec::new(), "a gap of 0 that a file holds is not looked at again");
 }
+
 #[test]
 fn a_route_style_9_page_is_blank_and_sends_nothing_until_a_style_is_chosen() {
     let mut network = root();
@@ -163,6 +164,9 @@ fn a_route_style_9_page_is_blank_and_sends_nothing_until_a_style_is_chosen() {
     r.restyled();
     assert_eq!(params(&r.commands(1).unwrap(), "page.set_routing"), json!({"style": "straight", "page": 1}));
 }
+
+/// What `page.routing` says of a new page at the root's values (a US drawing).
+pub(super) fn root() -> Base {
     Base {
         style: "right_angle".to_owned(),
         direction: None,

@@ -1,4 +1,4 @@
-//! The scales of the stencils of Maps and Floor Plans, their drawing aids, Rack-mounted Equipment and the sampled assembly stencils: **one row per stencil**, the single place to correct
+//! The scales of the stencils of Maps and Floor Plans, their drawing aids, Rack-mounted Equipment and the sampled assembly stencils: **one row per stencil**, the single place to correct.
 //! Each row gives the metric and the US scale with what it rests on, the masters that differ, and the sizes the tester measured on pages. Sizes are millimetres as the
 //! specifications write them; a measured size is the instance's in drawing units, a blank-page size the one the tester read on a metric drawing at 1:1 (the per-stencil specs' M5).
 //!
@@ -8,20 +8,9 @@
 use super::Extent::{Box, Line, Width};
 use super::Grade::{Lists, Measured as Observed, Plausible, Rule, Sample, Unknown};
 use super::Page::{Blank, Template};
-use super::{Extent, Kind, MasterScale, Measured, Note, Ratio, StencilScale, UnitScale};
+use super::{Extent, MasterScale, Measured, Note, Ratio, StencilScale, UnitScale};
 use crate::stencil::meta::Units::{Metric as M, Us as U};
 
-/// A row with nothing but its id and kind: the base of the table's rows.
-const BASE: StencilScale = StencilScale {
-    stencil: "",
-    also: &[],
-    kind: Kind::Plan,
-    metric: UnitScale::one(Unknown, ""),
-    us: UnitScale::one(Unknown, ""),
-    masters: &[],
-    measured: &[],
-    unknown: &[],
-};
 // ---- Plumbing, Irrigation, HVAC Ductwork, Warehouse, Parking and Roads, Sport Fields ----------------------------------------------------------------------
 
 // Sources: M5, M20.
@@ -82,6 +71,9 @@ macro_rules! rack_rows {
     };
 }
 
+/// A row with nothing but its id: the base of the table's rows.
+const BASE: StencilScale =
+    StencilScale { stencil: "", also: &[], metric: UnitScale::one(Unknown, ""), us: UnitScale::one(Unknown, ""), masters: &[], measured: &[] };
 
 const R1_100: Ratio = Ratio::metric(100.0);
 const R1_50: Ratio = Ratio::metric(50.0);
@@ -90,31 +82,26 @@ const EIGHTH: Ratio = Ratio::per_foot(0.125);
 /// 1/4 in = 1 ft, 1:48.
 const QUARTER: Ratio = Ratio::per_foot(0.25);
 
-/// What every scaled plan stencil leaves open.
-const PLAN_OPEN: &[&str] = &[
-    "the masters' own PageScale and DrawingScale were never read: the scale is the stencil's reading",
-    "the instances' DropOnPageScale and the size rows after a drop were not observed",
-];
-/// What every symbol stencil leaves open.
-const SYMBOL_OPEN: &[&str] = &[
-    "the symbols' own scale cells were never read: the scales reproduce the drops measured on the template pages",
-    "sizes in other contexts and the drop factor are not observed",
-];
 /// The US scale of a stencil the samples give.
 const US_SAMPLE: UnitScale = UnitScale::drawing(EIGHTH, Sample, "1/8 in = 1 ft in a public sample's US file (1 repository, version not known)");
 /// The metric scale the stencil's size lists give.
 const LISTS_100: UnitScale = UnitScale::paper(R1_100, Lists, "1:100, the stencil's size lists stand in that ratio to the blank-page sizes");
+
 /// The metric scale only believable sizes give.
 const PLAUSIBLE_100: UnitScale =
     UnitScale::paper(R1_100, Plausible, "1:100, plausible only (the blank-page sizes times 100 are believable real sizes)");
+
 /// The provisional metric scale of building-service and security symbols.
 const SYMBOLS_50: UnitScale = UnitScale::paper(R1_50, Rule, "1:50 provisionally, where the measured drops agree");
+
 /// The provisional US scale of building-service and security symbols.
 const SYMBOLS_48: UnitScale =
     UnitScale::drawing(QUARTER, Rule, "1/4 in = 1 ft (1:48) provisionally; the US sizes are the drops measured in drawing units");
+
 /// A drawing aid's scale.
 const AID: UnitScale =
     UnitScale::one(Rule, "a paper-sized drawing aid (User.AntiScale 1 in its spec): 1:1, so that a drop beyond the range keeps its size on paper");
+
 /// A map piece's scale.
 const MAP: UnitScale = UnitScale::one(Rule, "our reading (map symbols): opened only by the unscaled directional map templates");
 
@@ -176,10 +163,6 @@ const BUILDING_CORE: StencilScale = StencilScale {
         metric("straight_staircase", "floor_plan", 50.0, Box(2388.0, 914.0)),
         blank("elevator", Box(2709.0, 2489.0)).noted(Note::LeastSize),
         metric("elevator", "floor_plan", 50.0, Box(2709.0, 2489.0)),
-    ],
-    unknown: &[
-        "the masters' own PageScale and DrawingScale were never read: the scale is the stencil's reading",
-        "the post-drop size rows and their formulas of the stairs and lifts",
     ],
     also: &["building-core-classic"],
     ..plan_sampled("building-core")
@@ -268,11 +251,6 @@ const GARDEN_ACCESSORIES: StencilScale = StencilScale {
         blank("cobblestone_pathway_4", Box(18.28, 9.14)),
         metric("cobblestone_pathway_4", "site_plan", 200.0, Box(914.0, 457.0)),
         metric("cobblestone_pathway_4", "home_plan", 50.0, Box(914.0, 457.0)),
-    ],
-    unknown: &[
-        "the masters' own PageScale and DrawingScale were never read: the scale is the stencil's reading",
-        "the Masonry fence's blank-page height (0.02 mm) is no height a scale explains: its height is its data's",
-        "the Chain link gate's ratio (about 1:110) is measured on one master and not generalised",
     ],
     also: &["garden-accessories-classic"],
     ..plan_lists("garden-accessories")
@@ -477,11 +455,6 @@ const ELECTRICAL_TELECOM: StencilScale = StencilScale {
         us("surface_ceiling_light", "floor_plan", 48.0, Box(304.8, 304.8)),
         us("surface_ceiling_light", "crime_scene", 50.0, Box(317.5, 317.5)),
     ],
-    unknown: &[
-        "the symbols' own scale cells were never read: the scales reproduce the drops measured on the template pages",
-        "the drawing sizes Troffer fluores and Surface fluores kept, which no source gives",
-        "the US shape-data defaults and lists, and sizes in other contexts (ET Q1)",
-    ],
     ..symbols("electrical-telecom")
 };
 
@@ -546,10 +519,6 @@ const POINTS_OF_INTEREST: StencilScale = StencilScale {
         us("telephone", "crime_scene", 50.0, Box(323.85, 431.8)).noted(Note::Unexplained),
         us("telephone", "site_plan", 120.0, Box(1524.0, 2407.92)),
     ],
-    unknown: &[
-        "the US Telephone is 0.255 by 0.34 in on paper on the crime-scene page and 0.5 by 0.79 in on the Floor and Site Plans: no scale explains it",
-        "the symbols' own scale cells were never read",
-    ],
     also: &["points-of-interest-classic"],
     ..symbols("points-of-interest")
 };
@@ -562,9 +531,6 @@ const HVAC_CONTROLS: StencilScale = StencilScale {
     metric: CONTROL_LOGIC,
     us: CONTROL_LOGIC,
     measured: &[blank("power_connection", Line(7.07)), metric("power_connection", "hvac_control_logic", 1.0, Line(108.55)).noted(Note::Unexplained)],
-    unknown: &[
-        "the Power connection is 7.07 mm end to end on the blank page and 108.55 mm on the control-logic page, both at 1:1: no scale explains it",
-    ],
     ..symbols("hvac-controls")
 };
 
@@ -577,7 +543,6 @@ const HVAC_CONTROLS_EQUIPMENT: StencilScale = StencilScale {
         metric("duct", "hvac_control_logic", 1.0, Line(100.0)),
         us("duct", "hvac_control_logic", 1.0, Line(101.6)),
     ],
-    unknown: &[],
     ..symbols("hvac-controls-equipment")
 };
 
@@ -599,10 +564,6 @@ const DIMENSIONING_ARCHITECTURAL: StencilScale = StencilScale {
         us("room-measure", "floor_plan", 48.0, Box(2400.0, 2400.0)),
         us("room-measure", "site_plan", 120.0, Box(6000.0, 6000.0)),
     ],
-    unknown: &[
-        "a metric variant: the stencil is opened by US templates only",
-        "the shared formatting and the interactions beyond the same-page Room measure comparison",
-    ],
     ..aids("dimensioning-architectural")
 };
 
@@ -612,11 +573,11 @@ const DIMENSIONING_ENGINEERING: StencilScale = StencilScale {
     ..aids("dimensioning-engineering")
 };
 
+/// The rack's two dimension lines are 1:1, not its stencil's 1:20: 25 by 7 mm on an unscaled page, and 500 by 140 mm still on the 1:20 Rack Diagram.
 const RACK_DIMENSION_LINE: UnitScale = UnitScale::one(Rule, "drawn at 1:1: its catalogued drop size on an unscaled page");
 
 const RACK_EQUIPMENT: StencilScale = StencilScale {
     stencil: "rack-equipment",
-    kind: Kind::Rack,
     metric: UnitScale::paper(
         Ratio::metric(20.0),
         Lists,
@@ -648,21 +609,21 @@ const RACK_EQUIPMENT: StencilScale = StencilScale {
         "dimensioning-horizontal": Box(500.0, 140.0), inches(12.0, 3.0);
         "dimensioning-vertical": Box(500.0, 140.0), inches(12.0, 3.0);
     },
-    unknown: &["the US masters' own scale", "the instances' DropOnPageScale"],
     ..BASE
 };
 
 // ---- Part and Assembly Drawing ------------------------------------------------------------------------------------------------------------------------
 
-const ASSEMBLY_OPEN: &[&str] = &["the masters' intrinsic scales and the instances' DropOnPageScale"];
 /// An assembly stencil no source gives a scale for: 1:1, as before.
 const ASSEMBLY: UnitScale = UnitScale::one(Unknown, "the template passes read no master scale; 1:1 as before");
+
 /// The one master of an assembly stencil that keeps its drawing size on the blank page at 1:1 and on the 1:10 page: any scale from 1:1.25 to 1:8 does, 1:4 provisionally.
 const KEPT_ON_BOTH: UnitScale = UnitScale::drawing(
     Ratio::metric(4.0),
     Rule,
     "the same drawing size on the blank page (1:1) and the metric 1:10 page; any scale within eight of both (1:1.25 to 1:8) does, 1:4 provisionally",
 );
+
 const ASSEMBLY_US: UnitScale = UnitScale::one(Rule, "the US size in drawing units on the 1:4 page, within the range of a 1:1 master");
 // Sources.
 
@@ -764,21 +725,15 @@ pub(crate) static TABLE: &[StencilScale] = &[
     map("transportation-shapes", MAP),
     map("directional-map-3d", MAP),
     // Drawing aids.
-    StencilScale {
-        unknown: &["the measured straight callout (25 mm on paper at 1:1, 1:50 and 1:200) names no template page"],
-        ..aids("annotations")
-    },
+    aids("annotations"),
     DIMENSIONING_ARCHITECTURAL,
     DIMENSIONING_ENGINEERING,
-    StencilScale {
-        unknown: &["the measured US Measure tool (1 in on paper at 1:48, 1:50 and 1:120) names no template page"],
-        ..aids("drawing-tools")
-    },
+    aids("drawing-tools"),
     aids("title-blocks"),
     // Rack and assembly.
     RACK_EQUIPMENT,
     ME_FASTENERS_1,
-    StencilScale { unknown: &["no master of the stencil was sampled on a template"], ..assembly("me-fasteners-2") },
+    assembly("me-fasteners-2"),
     ME_SPRINGS_BEARINGS,
     ME_WELDING_SYMBOLS,
     ME_GDT,
@@ -788,34 +743,35 @@ pub(crate) static TABLE: &[StencilScale] = &[
 const fn us_unknown(ratio: Ratio) -> UnitScale {
     UnitScale::drawing(ratio, Unknown, "no source gives the US scale; built at the metric ratio, provisionally")
 }
+
 /// A plan stencil of 1:100 by its lists, US unknown.
 const fn plan_lists(stencil: &'static str) -> StencilScale {
-    StencilScale { stencil, metric: LISTS_100, us: us_unknown(R1_100), unknown: PLAN_OPEN, ..BASE }
+    StencilScale { stencil, metric: LISTS_100, us: us_unknown(R1_100), ..BASE }
 }
 
 /// A plan stencil of 1:100 by plausible sizes, US unknown.
 const fn plan_plausible(stencil: &'static str) -> StencilScale {
-    StencilScale { stencil, metric: PLAUSIBLE_100, us: us_unknown(R1_100), unknown: PLAN_OPEN, ..BASE }
+    StencilScale { stencil, metric: PLAUSIBLE_100, us: us_unknown(R1_100), ..BASE }
 }
 
 /// A plan stencil of 1:100 by its lists and 1:96 in a US sample.
 const fn plan_sampled(stencil: &'static str) -> StencilScale {
-    StencilScale { stencil, metric: LISTS_100, us: US_SAMPLE, unknown: PLAN_OPEN, ..BASE }
+    StencilScale { stencil, metric: LISTS_100, us: US_SAMPLE, ..BASE }
 }
 
 /// A symbol stencil at the provisional 1:50 and 1:48.
 const fn symbols(stencil: &'static str) -> StencilScale {
-    StencilScale { stencil, kind: Kind::Symbols, metric: SYMBOLS_50, us: SYMBOLS_48, unknown: SYMBOL_OPEN, ..BASE }
+    StencilScale { stencil, metric: SYMBOLS_50, us: SYMBOLS_48, ..BASE }
 }
 
 /// A stencil of map pieces at 1:1.
 const fn map(stencil: &'static str, scale: UnitScale) -> StencilScale {
-    StencilScale { stencil, kind: Kind::Map, metric: scale, us: scale, ..BASE }
+    StencilScale { stencil, metric: scale, us: scale, ..BASE }
 }
 
 /// A drawing aid's stencil at 1:1.
 const fn aids(stencil: &'static str) -> StencilScale {
-    StencilScale { stencil, kind: Kind::Aids, metric: AID, us: AID, ..BASE }
+    StencilScale { stencil, metric: AID, us: AID, ..BASE }
 }
 
 /// A measurement on the blank metric page at 1:1 (M5).
@@ -890,9 +846,7 @@ const fn inches(w: f64, h: f64) -> Extent {
     Box(w * 25.4, h * 25.4)
 }
 
-/// The rack's two dimension lines are drawn at 1:1, not at their stencil's 1:20 (the owner's ruling of 2026-12-08): 25 by 7 mm on an unscaled page, and on the 1:20 Rack Diagram 500 by 140 mm still.
 /// An assembly stencil's row.
 const fn assembly(stencil: &'static str) -> StencilScale {
-    StencilScale { stencil, kind: Kind::Assembly, metric: ASSEMBLY, us: ASSEMBLY, unknown: ASSEMBLY_OPEN, ..BASE }
+    StencilScale { stencil, metric: ASSEMBLY, us: ASSEMBLY, ..BASE }
 }
-

@@ -7,7 +7,9 @@ use diacraft_clipboard::{Backend, Capabilities, ClipboardError, Format, Item, Pe
 use diacraft_engine::external::{Content, External};
 use diacraft_ui_egui::system_clipboard::{Platform, ShapesOffer, copy_item, read_offer_on};
 
-use crate::clipboard_external::png;
+use crate::host::clipboard_external::png;
+
+const SVG_NS: &str = "http://www.w3.org/2000/svg";
 
 /// A clipboard of one system: what it lists, in order, each with its bytes, and a change counter where the system keeps one.
 pub(crate) struct Clip {
@@ -236,7 +238,7 @@ fn the_windows_bitmap_is_read_as_the_program_put_it() {
     }
 }
 
-/// The ruling on Q8: a list of files with no picture comes last, after the text a program puts beside it.
+/// A list of files with no picture comes last, after the text a program puts beside it.
 #[test]
 fn a_list_of_files_with_no_picture_is_read_only_when_nothing_better_is_there() {
     let text = std::env::temp_dir().join(format!("diacraft-ui-paste-{}.txt", std::process::id()));
@@ -264,7 +266,7 @@ fn a_list_of_files_with_no_picture_is_read_only_when_nothing_better_is_there() {
     std::fs::remove_file(&file).unwrap();
 }
 
-/// The owner ruling: a list of files that holds a picture is tried before the plain text and the pictures beside it.
+/// A list of files that holds a picture is tried before the plain text and the pictures beside it.
 #[test]
 fn a_list_of_files_that_holds_a_picture_comes_before_the_text_and_pictures() {
     let file = std::env::temp_dir().join(format!("diacraft-ui-paste-picture-{}.png", std::process::id()));
@@ -290,7 +292,7 @@ fn a_list_of_files_that_holds_a_picture_comes_before_the_text_and_pictures() {
     std::fs::remove_file(&file).unwrap();
 }
 
-/// The ruling holds only for a picture: a drawing in the list leaves the text beside it to paste.
+/// A list of files comes before the text beside it only where it holds a picture: a drawing in the list leaves the text beside it to paste.
 #[test]
 fn a_list_of_files_with_only_a_drawing_leaves_the_text_beside_it() {
     let drawing = std::env::temp_dir().join(format!("diacraft-ui-paste-{}.diacraft", std::process::id()));
@@ -349,14 +351,12 @@ fn a_format_that_holds_nothing_lets_the_next_be_taken_and_nothing_at_all_says_wh
     assert!(matches!(read(&mut clip), ShapesOffer::Refused(why) if why.contains("picture")));
 }
 
-const SVG_NS: &str = "http://www.w3.org/2000/svg";
-
 /// An SVG of one element `inside`.
 fn svg(inside: &str) -> Vec<u8> {
     format!("<svg xmlns='{SVG_NS}' width='96' height='48'>{inside}</svg>").into_bytes()
 }
 
-/// An SVG that holds a picture, as Office offers one beside the metafile and the PNG of a picture it copies.
+/// An SVG that holds a picture, as Office offers one beside the metafile and the PNG of a picture it copies (N13).
 fn svg_with_picture() -> Vec<u8> {
     svg("<image href='data:image/png;base64,iVBORw0KGgo=' width='96' height='48'/>")
 }
@@ -384,7 +384,7 @@ fn emf() -> Vec<u8> {
     out
 }
 
-/// A picture copied back from Office offers a metafile, an SVG that holds a picture, and a PNG. The SVG cannot become
+/// N13: a picture copied back from Office offers a metafile, an SVG that holds a picture, and a PNG. The SVG cannot become
 /// shapes, so the next format is pasted: the EMF, read from the Windows metafile handle or offered as bytes.
 #[test]
 fn an_svg_that_cannot_become_shapes_gives_way_to_the_picture_beside_it() {
@@ -543,7 +543,7 @@ fn decoded(bytes: &[u8]) -> (u32, u32, Vec<u8>) {
     (info.width, info.height, pixels)
 }
 
-/// Interoperability with the pictures a Copy offers (the outputs, made by this program): each system's bitmap, TIFF and HTML, offered alone, are
+/// Interoperability with the pictures a Copy offers (outputs, made by this program): each system's bitmap, TIFF and HTML, offered alone, are
 /// pasted as the same picture as its PNG.
 #[test]
 fn the_pictures_a_copy_offers_each_system_are_read_back_alike() {
@@ -691,7 +691,7 @@ fn a_windows_metafile_handle_is_pasted_as_its_emf_before_the_png() {
     assert_eq!(read(&mut clip), ShapesOffer::Unreadable("it changed while it was read".to_owned()));
 }
 
-// The owner's ruling of 2026-11-30 on the fallback of the metafile handle: a handle that cannot be read, one whose EMF is past the 64 MiB a paste takes, and
+// The fallback of the metafile handle: a handle that cannot be read, one whose EMF is past the 64 MiB a paste takes, and
 // one whose EMF the check refuses each give way to the next format, as an SVG with no editable form does. Their words are said only
 // when nothing is pasted.
 
@@ -799,7 +799,7 @@ fn the_emf_read_from_a_windows_metafile_handle_pastes_as_one_picture_shape_at_it
     assert_eq!(s.document().unwrap(), &before, "one undo step");
 }
 
-/// CodeRabbit s5-15 #4: the clipboard lists DiaCraft's shapes and gives nothing for them, with or without a web page's map beside them; the picture listed
+/// The clipboard lists DiaCraft's shapes and gives nothing for them, with or without a web page's map beside them; the picture listed
 /// beside them is still tried.
 #[test]
 fn shapes_that_come_back_empty_leave_the_picture_beside_them_to_paste() {
@@ -814,7 +814,7 @@ fn shapes_that_come_back_empty_leave_the_picture_beside_them_to_paste() {
     }
 }
 
-/// CodeRabbit s5-15 #2: GNOME's own name for a list of files is tried first as any list of files is, when it holds a picture.
+/// GNOME's own name for a list of files is tried first as any list of files is, when it holds a picture.
 #[test]
 fn a_gnome_list_of_files_that_holds_a_picture_comes_before_the_picture_beside_it() {
     let file = std::env::temp_dir().join(format!("diacraft-ui-paste-gnome-{}.png", std::process::id()));
@@ -830,7 +830,7 @@ fn a_gnome_list_of_files_that_holds_a_picture_comes_before_the_picture_beside_it
     }
 }
 
-/// CodeRabbit s5-15 #7: the change count is taken before the formats are listed, so that a change between the two is seen.
+/// The change count is taken before the formats are listed, so that a change between the two is seen.
 #[test]
 fn a_change_between_the_listing_and_the_count_is_seen() {
     let mut clip = Clip::new(Platform::Unix, &[("text/plain;charset=utf-8", b"first")]);

@@ -1,10 +1,10 @@
 //! `cargo xtask assets`: every asset file is attributed in ATTRIBUTION.md: every file under `assets/` and
 //! `docs/images/`, and every file anywhere with an asset extension (AGENTS.md: every asset file has a row).
 
-use xtask::assets::{attributed, is_asset, missing, run};
+use xtask::release::assets::{attributed, is_asset, missing, named_sources, run};
+
 const TABLE: &str =
     "# Attribution\n\n| Path | Author | Source | Licence | Use |\n|---|---|---|---|---|\n| `assets/icons/a.svg` | me | here | MIT | icon |\n";
-
 
 fn files(paths: &[&str]) -> Vec<String> {
     paths.iter().map(|p| (*p).to_string()).collect()
@@ -117,6 +117,49 @@ fn the_tree_is_clean() {
     run(&xtask::root()).unwrap();
 }
 
+/// A row that names a Rust file names one that the repository has: a file that moved leaves its row behind, and the gate says so.
+#[test]
+fn a_row_that_names_a_rust_file_that_is_not_there_fails_the_gate() {
+    let dir = crate::git_repo("assets-gone-source");
+    let row = "| `crates/x/src/art.rs` and `kinds.rs` | me | here | MIT | drawn in `crates/x/src/more.rs` |\n";
+    dir.write("ATTRIBUTION.md", &format!("{TABLE}{row}"));
+    dir.write("assets/icons/a.svg", "x");
+    for path in ["crates/x/src/art.rs", "crates/x/src/more.rs", "crates/y/src/kinds.rs"] {
+        dir.write(path, "pub fn f() {}\n");
+    }
+    run(dir.path()).unwrap();
+    // Moved: the path is gone, though a file of the name is elsewhere. Renamed: no file has the bare name.
+    for (from, to) in [
+        ("crates/x/src/art.rs", "crates/y/src/art.rs"),
+        ("crates/x/src/more.rs", "crates/x/src/most.rs"),
+        ("crates/y/src/kinds.rs", "crates/y/src/sorts.rs"),
+    ] {
+        std::fs::rename(dir.path().join(from), dir.path().join(to)).unwrap();
+    }
+    let err = run(dir.path()).unwrap_err();
+    assert!(err.contains("ATTRIBUTION.md names 3 Rust file(s)") && !err.contains("asset file(s)"), "{err}");
+    for gone in ["crates/x/src/art.rs", "crates/x/src/more.rs", "kinds.rs"] {
+        assert!(err.contains(gone), "{gone}: {err}");
+    }
+}
+
+/// Every cell of a row is read, prose outside the table is not, and a web address is not a file of the repository.
+#[test]
+fn the_rust_files_the_rows_name_are_found_in_every_cell() {
+    let md = "Not a row: `crates/x/src/prose.rs`.\n\n\
+              | `crates/a/src/one.rs` | me | [two](crates/a/src/two.rs) | MIT | built by `three.rs`. |\n\
+              | crates/a/src/four.rs | me | [up](https://example.org/five.rs) | MIT | x.rst, `crates/a/src/one.rs` |\n";
+    assert_eq!(named_sources(md), ["crates/a/src/four.rs", "crates/a/src/one.rs", "crates/a/src/two.rs", "three.rs"]);
+}
+
+/// The rows of this repository name enough Rust files for the check to mean something: a reading that finds none would pass on any tree.
+#[test]
+fn the_real_table_names_rust_files_for_the_check_to_hold() {
+    let md = std::fs::read_to_string(xtask::root().join("ATTRIBUTION.md")).unwrap();
+    let named = named_sources(&md);
+    assert!(named.len() >= 30, "{named:?}");
+}
+
 #[test]
 fn an_unattributed_asset_with_a_non_ascii_or_spaced_name_fails_the_gate() {
     let dir = crate::git_repo("assets-names");
@@ -162,19 +205,63 @@ fn a_row_for_a_font_a_dependency_bundles_passes_the_gate_and_attributes_no_file(
 #[test]
 fn every_typeface_the_window_installs_has_a_row_naming_the_desktop_app_and_the_web_build() {
     let root = xtask::root();
-    let installed = std::fs::read_to_string(root.join("crates/ui-egui/src/fonts.rs")).unwrap();
+    let installed = crate::module_text("crates/ui-egui/src/window/fonts");
     let attribution = std::fs::read_to_string(root.join("ATTRIBUTION.md")).unwrap();
-    let constants: Vec<&str> = installed
-        .split("epaint_default_fonts::")
-        .skip(1)
-        .filter_map(|rest| rest.split(|c: char| !(c.is_ascii_uppercase() || c == '_')).next())
-        .collect();
-    assert!(constants.contains(&"HACK_REGULAR") && constants.contains(&"UBUNTU_LIGHT"), "fonts.rs no longer names the two typefaces: {constants:?}");
+    let typefaces = default_font_names(&installed);
+    assert!(typefaces.contains(&"hack_regular") && typefaces.contains(&"ubuntu_light"), "fonts.rs no longer names the two typefaces: {typefaces:?}");
     let normal = |text: &str| text.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase();
     let rows: Vec<&str> = attribution.lines().filter(|l| l.trim_start().starts_with('|')).collect();
-    for constant in constants {
-        let row = rows.iter().find(|row| row.split('|').nth(1).is_some_and(|first| normal(first).contains(&normal(constant))));
-        let row = row.unwrap_or_else(|| panic!("fonts.rs installs {constant}, and ATTRIBUTION.md has no row for it"));
-        assert!(row.contains("`apps/diacraft`") && row.contains("`apps/diacraft-web`"), "the row for {constant} does not name both builds: {row}");
+    for typeface in typefaces {
+        let row = rows.iter().find(|row| row.split('|').nth(1).is_some_and(|first| normal(first).contains(&normal(typeface))));
+        let row = row.unwrap_or_else(|| panic!("fonts.rs installs {typeface}, and ATTRIBUTION.md has no row for it"));
+        assert!(row.contains("`apps/diacraft`") && row.contains("`apps/diacraft-web`"), "the row for {typeface} does not name both builds: {row}");
     }
+}
+
+/// `epaint_default_fonts` keeps each typeface twice: a byte constant (`HACK_REGULAR`) and an accessor function (`hack_regular()`), which in a
+/// browser build holds only a compressed copy and unpacks it once. A product source that names a constant puts the raw bytes into the web module
+/// beside the compressed copy, so every source of `apps/` and `crates/` (not their tests or fuzz targets) reads the crate through accessors only.
+/// The window's fonts and the font database must be among the readers, or the scan has lost the two it is for.
+#[test]
+fn the_product_reads_the_bundled_typefaces_through_their_accessors_so_the_web_module_holds_only_compressed_copies() {
+    let root = xtask::root();
+    let product = |f: &String| {
+        (f.starts_with("apps/") || f.starts_with("crates/"))
+            && f.ends_with(".rs")
+            && !f.contains("/tests/")
+            && !f.contains("/fuzz/")
+            && !f.ends_with("/tests.rs")
+            && !f.ends_with("_tests.rs")
+    };
+    let sources: Vec<String> = xtask::repo_files(&root).unwrap().into_iter().filter(product).collect();
+    assert!(sources.len() > 1000, "only {} product sources were found: the scan reads too little", sources.len());
+    let mut readers = Vec::new();
+    for source in &sources {
+        let text = std::fs::read_to_string(root.join(source)).unwrap();
+        let names: Vec<String> = default_font_names(&text).into_iter().map(str::to_owned).collect();
+        let constants: Vec<&String> = names.iter().filter(|name| name.chars().any(|c| c.is_ascii_uppercase())).collect();
+        assert!(
+            constants.is_empty(),
+            "{source} names {constants:?} of epaint_default_fonts: a byte constant puts the typeface's raw bytes into the web module; call its accessor (hack_regular(), ubuntu_light())"
+        );
+        if !names.is_empty() {
+            readers.push((source.as_str(), names));
+        }
+    }
+    for wanted in ["crates/ui-egui/src/window/fonts.rs", "crates/fonts/src/db.rs"] {
+        let names = readers.iter().find(|(source, _)| *source == wanted).map(|(_, names)| names);
+        assert!(
+            names.is_some_and(|names| names.iter().any(|n| n == "hack_regular") && names.iter().any(|n| n == "ubuntu_light")),
+            "{wanted} no longer reads both typefaces through their accessors: {names:?}"
+        );
+    }
+}
+
+/// The names a source reads from `epaint_default_fonts`: the identifier after each `epaint_default_fonts::`.
+fn default_font_names(text: &str) -> Vec<&str> {
+    text.split("epaint_default_fonts::")
+        .skip(1)
+        .filter_map(|rest| rest.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).next())
+        .filter(|name| !name.is_empty())
+        .collect()
 }

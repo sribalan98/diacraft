@@ -1,11 +1,12 @@
 //! The pin of a dropped line is where `LocPinX` of the width puts it and not always the middle of its ends, and what reads the
 //! pin is worked out again. Packages are built in code.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_doc::FormulaSlot;
 use diacraft_testkit::package::{MasterSpec, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::stencil_open::{CT_STENCIL, Dir, ids, num, open};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir, ids, num, open};
 use crate::{blank_session, run};
 
 /// A master of one line 2 long, from (3, 2) to (5, 2), whose `LocPinX` is `loc`. `pin_x` is the cell the master holds for `PinX` (a number or a
@@ -25,6 +26,11 @@ fn rail(loc: f64, pin_x: &str, begin_x: &str) -> Vec<u8> {
 }
 
 /// Whether the page shows ink at (`x`, `y`) inches, the page being 8.5 high and drawn at 100 pixels to the inch.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a pixel coordinate is clamped to the picture's width and height in the same expression"
+)]
 fn ink_at(d: &diacraft_doc::Document, x: f64, y: f64) -> bool {
     let view = diacraft_render::View::fit_page(d, 1, 100.0).unwrap();
     let r = diacraft_render::Renderer::new().render(d, 1, &view);
@@ -67,7 +73,7 @@ fn a_pin_a_quarter_along_is_a_quarter_along_and_a_pin_at_half_the_width_is_the_m
     assert_eq!((num(d, 1, id, "PinX"), num(d, 1, id, "PinY")), (5.5, 4.0));
     assert_eq!(num(d, 1, id, "TxtPinX"), 5.5);
     assert!(ink_at(d, 5.2, 4.0) && ink_at(d, 6.8, 4.0), "the ends stay where they were put");
-    // LocPinX 1 of 2: the middle, as before.
+    // LocPinX 1 of 2: the middle.
     let s = drop_rail(&rail(1.0, r#"<Cell N="PinX" V="3"/>"#, r#"<Cell N="BeginX" V="3" F="PinX-LocPinX"/>"#));
     let d = s.document().unwrap();
     let id = d.page(1).unwrap().shapes.get(0).unwrap().id;

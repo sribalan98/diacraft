@@ -2,8 +2,7 @@
 //!
 //! draw.io's coordinates are **px**, `x` to the right and `y` down, 100 px to the inch. A [`Px`] here is a length that the reader has made safe: **finite, and within the
 //! limits' `max_coord_px` (10,000,000)**, so that everything built on it, sums of ancestors' places included, stays a number a model can hold. The small functions are pure and
-//! total on every float, NaN and infinity included, so that a proof can hold them (design §9).
-
+//! total on every float, NaN and infinity included, so that a proof can hold them.
 
 /// Pixels in an inch: draw.io counts 100 px to the inch.
 pub const PX_PER_IN: f64 = 100.0;
@@ -58,6 +57,7 @@ pub struct Geometry {
 
 /// A length or a coordinate in draw.io's px: finite and within the cap (`Limits::max_coord_px`), by [`clamp_to`] and by every place the reader makes.
 pub type Px = f64;
+
 impl Rect {
     /// The top-left corner.
     pub fn origin(&self) -> Pt {
@@ -132,8 +132,6 @@ pub fn anchor_t(x: f64) -> f64 {
         return 0.5;
     }
     ((x + 1.0) / 2.0).clamp(0.0, 1.0)
-}
-
 }
 
 /// `v` held within `max` like [`clamp_to`], and whether it had to be: an overflow past the cap is held at it, and a value that is no number is 0 (both are "held").

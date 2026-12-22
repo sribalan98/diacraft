@@ -1,3 +1,11 @@
+//! Kani proof of the EMF+ reader's `merge_positions`, for **every** list of up to four code units and every count of up to four positions: it reads
+//! nothing past either list and keeps the position of the first unit of each character the standard library's decoder makes of the units (the second
+//! of a surrogate pair is dropped), then one for each position past the units. When there are as many positions as units, as in the reader, there
+//! is exactly one position per character. The positions are distinct values that tell which was kept: the code only copies them.
+
+use super::merge_positions;
+use crate::kani_proofs::{MOST_UNITS, char_starts};
+
 /// Positions that tell which one was kept: each holds its own place twice over.
 const POSITIONS: [[f64; 2]; MOST_UNITS] = [[0.0, 0.5], [1.0, 1.5], [2.0, 2.5], [3.0, 3.5]];
 

@@ -10,6 +10,7 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use mac_bitmap::tiff_rgba;
+
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use diacraft_clipboard::{CustomFormat, Format, Item, MAX_OFFER_BYTES, RenderBudget};
@@ -25,7 +26,6 @@ const NARROW_CAP: usize = 16 * 1024 * 1024;
 const V5_HEADER: u32 = 124;
 /// 96 pixels to the inch in pixels to the metre.
 const PER_METRE: i32 = 3_780;
-
 
 /// The name of a picture format of a copy.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,6 +67,7 @@ pub fn picture_cap(platform: Platform) -> usize {
         Platform::Mac | Platform::Unix => NARROW_CAP,
     }
 }
+
 /// The picture formats of `platform`, best first.
 fn order(platform: Platform) -> &'static [Kind] {
     match platform {
@@ -284,7 +285,6 @@ pub fn dib_v5(raster: &Raster, max_bytes: usize) -> Result<Vec<u8>, String> {
     }
     Ok(out)
 }
-
 
 /// The browser build writes no TIFF: it has no system clipboard of its own that takes one.
 #[cfg(target_arch = "wasm32")]

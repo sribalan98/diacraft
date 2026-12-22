@@ -1,3 +1,5 @@
+//! How the text of a shape lies in its block.
+
 /// How the text of a shape lies in its block.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct TextFit {
@@ -13,4 +15,3 @@ impl TextFit {
         !self.overflow && !self.broken_word
     }
 }
-

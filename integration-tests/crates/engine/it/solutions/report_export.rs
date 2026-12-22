@@ -11,7 +11,7 @@ use diacraft_engine::file_access::{self, AutomationRoots};
 use diacraft_engine::report::{self, Limits, Scope};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{run, snapshot};
 
 const BOM: &str = "\u{feff}";
@@ -429,13 +429,14 @@ fn a_report_is_written_only_inside_a_write_root() {
     let roots = AutomationRoots::new(&[], &[std::path::Path::new(&granted.path(""))]).unwrap();
     let mut s = fixture_r();
     let outside = away.path("a.csv");
-    let err = file_access::confine(roots.as_ref(), || s.execute("report.export", &json!({"report": "asset-report", "path": outside})))
+    let err = file_access::confine_automation(roots.as_ref(), || s.execute("report.export", &json!({"report": "asset-report", "path": outside})))
         .unwrap_err()
         .to_string();
     assert!(err.contains("automation path rejected"), "{err}");
     assert!(away.files().is_empty());
     let inside = granted.path("a.csv");
-    let ok = file_access::confine(roots.as_ref(), || s.execute("report.export", &json!({"report": "asset-report", "path": inside}))).unwrap();
+    let ok =
+        file_access::confine_automation(roots.as_ref(), || s.execute("report.export", &json!({"report": "asset-report", "path": inside}))).unwrap();
     assert_eq!(ok["rows"], 3);
     assert!(std::path::Path::new(&inside).exists());
 }

@@ -1,3 +1,11 @@
+//! What a read may spend, from [`Limits`](crate::Limits) and the length of the file: each pool is the open's own, shrunk in proportion to the memory that is left.
+
+use diacraft_sheetxml::model::Budget;
+use diacraft_sheetxml::model::cost::TREE_ITEM_BYTES;
+
+use super::document_tree_bytes;
+
+/// What a read may spend, from [`Limits`](crate::Limits) and the length of the file: each pool is the open's own, shrunk in proportion to the memory that is left.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Pools {
     /// The items of the decode, in all: time, no memory.
@@ -10,8 +18,12 @@ pub(crate) struct Pools {
     pub blob_bytes: u64,
     /// The bytes of the model in memory.
     pub model_bytes: u64,
+}
+
 impl Pools {
     /// What a read holds at the most beside the file and its directory: the four pools and the document part's tree up to what no pool counts. **It is never more than the memory
+    /// the pools were made from**, less the file and the directory ([`pools`](super::pools) takes the tree out of the room before it shares out the rest).
+    #[cfg_attr(not(any(test, feature = "test-support", kani)), expect(dead_code, reason = "the test-support helper `read_peak` reads it"))]
     pub(crate) fn held_bytes(&self) -> u64 {
         self.tree_items
             .saturating_mul(TREE_ITEM_BYTES)
@@ -28,4 +40,3 @@ impl Pools {
         Budget::new(self.items, self.model_bytes, self.blob_bytes).with_lent_blobs().with_tree_pool(self.tree_items, container)
     }
 }
-

@@ -1,6 +1,8 @@
 use super::*;
 use diacraft_doc::{SECTION_NAMES, display_section};
 
+const TABLE: &str = include_str!("tests.tsv");
+
 /// Every name in the tables is one the model's catalogue has, so that a row of the spec's tables cannot be misspelled without a word.
 #[test]
 fn the_tables_name_only_sections_the_catalogue_has() {
@@ -19,43 +21,10 @@ fn the_tables_name_only_sections_the_catalogue_has() {
 /// The cells name at the ends of their lists, and the ones it says are left out.
 #[test]
 fn a_cell_is_taken_in_its_own_section_and_in_no_other() {
-    for (element, cell) in [
-        ("XForm", "PinX"),
-        ("XForm", "ResizeMode"),
-        ("XForm1D", "EndY"),
-        ("Align", "AlignLeft"),
-        ("Align", "AlignBottom"),
-        ("Line", "LineColorTrans"),
-        ("Fill", "ShdwBkgnd"),
-        ("Fill", "ShdwBkgndTrans"),
-        ("Fill", "ShapeShdwScaleFactor"),
-        ("TextBlock", "TextBkgndTrans"),
-        ("TextXForm", "TxtPinX"),
-        ("Event", "EventDrop"),
-        ("Event", "TheText"),
-        ("Protection", "LockThemeEffects"),
-        ("LayerMem", "LayerMember"),
-        ("StyleProp", "HideForApply"),
-        ("Misc", "NoObjHandles"),
-        ("Misc", "DropOnPageScale"),
-        ("Misc", "GlueType"),
-        ("Misc", "BegTrigger"),
-        ("Misc", "EndTrigger"),
-        ("Misc", "WalkPreference"),
-        ("Help", "HelpTopic"),
-        ("Help", "Copyright"),
-        ("Group", "DontMoveChildren"),
-        ("Layout", "ShapePermeableX"),
-        ("Layout", "Relationships"),
-        ("Foreign", "ImgHeight"),
-        ("Image", "Transparency"),
-        ("PageProps", "DrawingResizeType"),
-        ("RulerGrid", "XRulerDensity"),
-        ("RulerGrid", "YGridOrigin"),
-        ("PrintProps", "PaperSource"),
-        ("PageLayout", "PageShapeSplit"),
-        ("DocProps", "DocLangID"),
-    ] {
+    let rows = diacraft_testkit_base::tsv::rows(TABLE);
+    assert_eq!(rows.len(), 35);
+    for row in &rows {
+        let (element, cell) = (row.get("element"), row.get("cell"));
         let Some(Holds::Cells(groups)) = section(element) else { panic!("{element} holds cells") };
         assert!(lists(groups, cell), "{element} holds {cell}");
     }

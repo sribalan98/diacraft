@@ -261,4 +261,5 @@ pub(crate) fn apply(doc: &mut Document, mut update: Update) -> Result<Done, Prob
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/master_window/update/tests.rs"]
 mod tests;

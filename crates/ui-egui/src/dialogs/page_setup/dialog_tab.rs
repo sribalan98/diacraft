@@ -1,6 +1,8 @@
+//! The tabs of the dialog, in the order.
 
 /// The tabs of the dialog, in the order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum DialogTab {
     PrintSetup,
     PageSize,
     DrawingScale,
@@ -36,4 +38,3 @@ impl DialogTab {
         DialogTab::ALL.into_iter().find(|t| t.name().eq_ignore_ascii_case(name.trim()))
     }
 }
-

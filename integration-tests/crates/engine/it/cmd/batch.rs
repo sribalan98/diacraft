@@ -248,3 +248,63 @@ fn a_label_with_a_control_character_is_rejected_and_nothing_changes() {
     run(&mut s, "command.batch", json!({"commands": [step("page.add", json!({}))], "label": "two lines"}));
     assert_eq!(s.history().unwrap().next_undo_label(), Some("two lines"));
 }
+
+/// A batch is all or nothing (`docs/mcp.md`: "the steps are one undo step, all or nothing"; `cmd/app/batch.rs`: "If a step fails, none of the steps has any effect"). The settings a
+/// step changes that are the session's and not the drawing's (the comment author, Apply Theme to New Shapes) are effects of the batch too: a later step that fails takes them back.
+#[test]
+fn a_failed_batch_takes_back_the_session_settings_its_earlier_steps_changed() {
+    let mut s = session_with_history();
+    let author = s.comment_author();
+    let themes_new_shapes = s.apply_theme_to_new_shapes();
+    let e = failing(
+        &mut s,
+        &batch(vec![
+            step("comment.author", json!({"name": "Zed Zulu"})),
+            step("theme.apply_to_new_shapes", json!({"on": !themes_new_shapes})),
+            step("page.rename", json!({"id": 999, "name": "Nowhere"})),
+        ]),
+    );
+    assert!(e.to_string().contains("batch step 2"), "{e}");
+    assert_eq!(s.comment_author(), author, "the comment author the failed batch set is taken back");
+    assert_eq!(s.apply_theme_to_new_shapes(), themes_new_shapes, "Apply Theme to New Shapes as the failed batch set it is taken back");
+}
+
+/// The editing languages are the person's and not the drawing's, and the program that keeps their settings saves them: a batch that fails takes them back before it can.
+#[test]
+fn a_failed_batch_takes_back_the_session_settings_of_the_languages_it_set() {
+    let mut s = session_with_history();
+    s.set_editing_languages(&["de-DE".to_owned()]);
+    let e = failing(
+        &mut s,
+        &batch(vec![step("language.editing", json!({"languages": ["fr-FR"]})), step("page.rename", json!({"id": 999, "name": "Nowhere"}))]),
+    );
+    assert!(e.to_string().contains("batch step 1"), "{e}");
+    let editing: Vec<&str> = s.editing_languages().iter().map(|tag| tag.as_str()).collect();
+    assert_eq!(editing, ["de-DE"], "the languages the failed batch set are taken back");
+    assert_eq!(
+        diacraft_doc::lang::preferred_language().map(|tag| tag.as_str().to_owned()),
+        Some("de-DE".to_owned()),
+        "and the preferred one with them"
+    );
+    assert_eq!(s.take_editing_change(), None, "nothing waits to be saved");
+}
+
+/// **A batch whose edits net nothing is no undo step**, and a View setting is no undo step either (`Session::edit_view`): a batch that moves a shape and
+/// moves it back, and turns the grid off on the way, records no step (an Undo of one would change nothing: the setting is carried across it).
+#[test]
+fn a_batch_whose_edits_net_nothing_records_no_step_when_it_also_turns_a_view_setting() {
+    let mut s = session_with_history();
+    let id = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 3.0, 3.0);
+    let steps = s.history().unwrap().undo_len();
+    run(
+        &mut s,
+        "command.batch",
+        batch(vec![
+            step("shape.move", json!({"ids": [id], "dx": 1.0, "dy": 0.0})),
+            step("window.settings.set", json!({"grid": false})),
+            step("shape.move", json!({"ids": [id], "dx": -1.0, "dy": 0.0})),
+        ]),
+    );
+    assert_eq!(run(&mut s, "window.settings", json!({}))["grid"], false, "the setting stands");
+    assert_eq!(s.history().unwrap().undo_len(), steps, "the moves net nothing and the setting is no step: no undo step");
+}

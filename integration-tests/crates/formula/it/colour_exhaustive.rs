@@ -42,6 +42,7 @@ fn sweep(work: impl Fn(std::ops::Range<u64>) -> (u64, Vec<String>) + Sync) -> (u
     total.into_inner().unwrap()
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "each channel is a low byte")]
 fn channels(i: u64) -> (u8, u8, u8) {
     ((i >> 16) as u8, (i >> 8) as u8, i as u8)
 }

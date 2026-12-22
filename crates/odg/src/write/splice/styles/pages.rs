@@ -1,55 +1,39 @@
-//! A page's size, margins and orientation:
-//! they live in the page layout of the page's master page, not in the page.
+//! A page's size, margins and orientation: they live in
+//! the page layout of the page's master page, not in the page.
 //!
-//! **Which of the three is edited**. A page whose master page and layout no other page uses has its layout edited where it is, in
-//! the places of its attributes (the page's own size, never its width and height swapped for landscape). A page whose master page, or whose
-//! layout, another page uses too gets **a copy of both**: the master page under its name followed by `_` and the lowest number from 2 not in
-//! use, with the display name followed by a space and that number, and a layout under the next free name in its prefix (`PM1` after `PM0`); the
-//! copy holds the master page's children as they are, the edit is made in the copy of the layout, and the page names the copy
-//! (`draw:master-page-name`). The first master page and layout, and the other pages, are untouched.
-//!
-//! **Which pages share a layout** is counted through every master page that names it: the pages that reach a layout are the pages of each master
-//! page that names it (a layout two master pages name serves the pages of both). A page that moves to a copy is taken from the count of the master
-//! page it left and of the layout that master page names, and from no other: a page of another master page that names the same layout still
-//! reaches it (taking it from the layout's count by the master pages that name it let a layout two master pages share be
-//! edited in place under a page that was not edited).
-//!
-//! **What a save leaves unnamed is taken out**: a master page that a page named before the save and none names after. One that nothing named
-//! before stays, as an orphaned style that was an orphan before does. A layout is never left unnamed by these edits: the last page that reaches a
-//! layout is edited in place, and its master page keeps naming it. **A page taken away leaves its master page and layout in the file: a project rule against R13**
-//! Whose sentence this section reads as the resize's own.
-//!
-//! **A background page** (a master page that holds shapes, which the model has as a background page), and every page that names one or that did, is the plan of `backgrounds.rs`
-//! Its master page, the copies made for other sizes, and the master pages with no shapes the pages that name none are given. A layout such a master page names is never
-//! edited in place under a page that is not planned there.
-//!
-//! **What is refused, in words:** a page whose master page or layout the file lacks.
-//!
-//! **A resized page's shapes** are placed against the page's height: the comparison finds each shape's `svg:y` changed when the height is, and
-//! the rest of the save writes it.
+//! A page whose master page and layout no other page uses has its layout edited in place, its own size never swapped for landscape. One whose master
+//! page or layout another page uses gets a copy of both: the master page under its name with `_` and the lowest free number from 2, the layout under
+//! the next free name in its prefix (`PM1` after `PM0`), and the page names the copy. A master page a page named before the save and
+//! none names after is taken out; a page taken away leaves its master page and layout in the file, a project rule against R13. A background
+//! page, and every page that names one, is planned by `backgrounds.rs`. A page whose master page or layout the file lacks is refused in words;
+//! a resized page's shapes are placed against its height.
+
+mod plan_added;
 
 use std::collections::{HashMap, HashSet};
 
-use super::attrs::TagEdit;
-use super::backgrounds::{self, BackPlan, is_blank};
-use super::compare::{Diff, PageDiff};
-use super::frame::Editor;
-use super::parts::Source;
-use super::scan::{Ask, Fam, LayoutDef, PartKind, ScanPage, scan_part_asking};
-use super::splice::{Splicer, escape_value};
-use super::structure::Slot;
-use super::stylemap::{CellVal, Op, page_ops};
-use super::styles::{Ctx, Names};
+use super::super::super::changes::compare::{Diff, PageDiff};
+use super::super::super::changes::structure::Slot;
+use super::super::super::elements::frame::Editor;
+use super::super::super::markup::scan::{Ask, Fam, LayoutDef, PartKind, Scan, ScanPage, scan_part_asking};
+use super::super::super::styling::stylemap::{CellVal, Op, page_ops};
+use super::super::super::styling::styles::{Ctx, Names};
+use super::super::attrs::TagEdit;
+use super::super::package::parts::Source;
+use super::super::styles::backgrounds::{self, BackPlan, is_blank};
+use super::super::{Splicer, escape_value};
 use diacraft_doc::Document;
 
-use super::{WriteError, WriteWork};
+use super::super::super::{WriteError, WriteWork};
 use crate::index::{PageSource, ShapeIndex};
 use crate::limits::Limits;
 use crate::read::MasterInfo;
-use crate::read::names::Ns;
+use crate::read::values::names::Ns;
+
+use plan_added::plan_added;
+
 /// The words of a new page for which the file has no master page without shapes to take the size from.
 const NO_MASTER: &str = "a new page in a file whose pages all name a master page that holds shapes (a background page): the new page needs a master page with no shapes to take its size from";
-
 
 /// The master page a page's edit writes into: a copy of its master page and layout, or the layout where it is.
 #[derive(Clone, Debug, PartialEq)]
@@ -90,7 +74,7 @@ pub(crate) struct PagesPlan {
 }
 
 /// What a copy of a master page needs named: the names in use and a cursor for each master page that only moves on.
-struct Namer {
+pub(super) struct Namer {
     taken: HashSet<String>,
     suffixes: HashMap<String, HashSet<u64>>,
     cursor: HashMap<String, u64>,
@@ -101,7 +85,7 @@ impl Namer {
     /// The names of the master pages and layouts of `styles.xml`: found once, so that a name is the lowest number from 2 that is not in use by a cursor that only moves
     /// on, and not by a walk from 2 for each split (a part of many `Default_2` to `Default_k` made each split walk k names). Each name looked at and each number tried is a
     /// step, and the steps are capped.
-    fn of(styles: &super::scan::Scan, work: &mut WriteWork) -> Result<Namer, WriteError> {
+    fn of(styles: &super::super::super::markup::scan::Scan, work: &mut WriteWork) -> Result<Namer, WriteError> {
         let taken: HashSet<String> = styles.pages.iter().filter_map(|m| m.name.clone()).collect();
         let mut suffixes: HashMap<String, HashSet<u64>> = HashMap::new();
         for name in taken.iter() {
@@ -230,11 +214,12 @@ impl Editor<'_, '_> {
 fn refuse(words: &'static str) -> WriteError {
     WriteError::Unsupported(words)
 }
+
 /// The page layout's cells of a page as text, in the order of the cells: what two pages that a master page serves have in common. `Err` for a cell that holds a formula,
 /// which no layout says.
 fn layout_key(sheet: &diacraft_doc::Sheet) -> Result<String, &'static str> {
     let mut key = String::new();
-    for name in super::stylemap::PAGE_CELLS {
+    for name in super::super::super::styling::stylemap::PAGE_CELLS {
         match sheet.cell(name) {
             Some(cell) => {
                 let v = CellVal::of(cell)?;
@@ -253,6 +238,11 @@ fn layout_key(sheet: &diacraft_doc::Sheet) -> Result<String, &'static str> {
 /// layout cells (a page copied from another, which is the common case, names the other's master page); else a copy of a master page with no shapes and its layout, made as R13 says
 /// for a page resized, with the layout edited to the new page's size. The copy is made from the master page of the nearest page before the new one that has one with no shapes (else
 /// the first), and what it is edited by is the new page's cells against that page's in the file; a copy made for one new page is the one another new page of the same size names.
+///
+/// **Which pages share a layout** is counted through every master page that names it: a layout two master pages name serves the pages of both. A page
+/// that moves to a copy is taken from the count of the master page it left and of the layout that master page names, and from no other, so a page of
+/// another master page that names the same layout still reaches it. A layout is never left unnamed: the last page that reaches it is edited in place,
+/// and its master page keeps naming it. A layout a background's master page names is never edited in place under a page that is not planned there.
 pub(crate) fn plan(
     source: &mut Source<'_, '_>,
     diff: &Diff,
@@ -270,13 +260,17 @@ pub(crate) fn plan(
     if !backed && edited.is_empty() && added.is_empty() {
         return Ok(PagesPlan::default());
     }
+    let (content, styles) = scan_parts(source, limits, work)?;
+    let made_page = made_pages(diff, work)?;
     // The pages the save takes away name no master page after it.
     let deleted: HashSet<usize> = diff.structure.deleted.iter().copied().collect();
+    let mut users = master_users(&content, &deleted);
     // **A project rule against R13**: a master page or layout that only a page taken away named is **kept**. R13 says a master page or layout that no
     // page names after a save is removed, which is written for a resize; here the count with the pages taken away already out is what the master pages were "named by
     // before", so a master page only a deleted page named reads as one nothing named before, an orphaned style that stays as it was. (A row of the check list is owed
     // for what the application does.)
     let before_users = users.clone();
+    let (mut layout_pages, by_name) = layout_reach(&styles, &users);
     let mut namer = Namer::of(&styles, work)?;
     // A layout is looked up by name, and the layouts' count by the same.
     let layouts: HashMap<&str, &LayoutDef> = styles.layouts.iter().map(|l| (l.name.as_str(), l)).collect();
@@ -291,6 +285,7 @@ pub(crate) fn plan(
     let edited: Vec<&PageDiff> = edited.into_iter().filter(|p| !back.handled.contains(&p.page_at)).collect();
     let added: Vec<&PageDiff> = added.into_iter().filter(|p| !back.handled.contains(&p.page_at)).collect();
     for page in edited {
+        let (scan_at, master, layout, master_page) = edited_master(page, &content, &styles, &by_name, &layouts)?;
         let size = page.size.as_ref().ok_or(WriteError::Mismatch("a page plan for a page whose size was not edited"))?;
         let ops = page_ops(&size.changes).map_err(WriteError::Unsupported)?;
         // Another page reaches the layout, by this master page or by another that names it, or a master page of a background page does.
@@ -320,19 +315,33 @@ pub(crate) fn plan(
             ops,
         });
     }
-    let mut new_masters = if added.is_empty() {
-        HashMap::new()
-    } else {
-        plan_added(&added, diff, doc, &content, (&styles, masters), (&by_name, &layouts), &mut namer, &mut plans, &made_page, work)?
-    };
+    let new_masters = added_masters(
+        super::PlanAdded {
+            added: &added,
+            diff,
+            doc,
+            content: &content,
+            styles: (&styles, masters),
+            layouts: (&by_name, &layouts),
+            namer: &mut namer,
+            plans: &mut plans,
+            made_page: &made_page,
+            work,
+        },
+        &back,
+    )?;
     // What the save leaves unnamed: a master page a page named and none names now, shapeless, and no master page of a background page.
     // The model writer makes its package with a master page `Default` for the pages to name. It is taken out too when each page names another.
     let made_default = backed && work.model_path && crate::write::model::slot_pages(doc).is_empty();
+    let unnamed_masters = unnamed_masters(&styles, masters, &before_users, &users, &by_name, &back, made_default);
     if backed {
         back.dead_layouts = dead_layouts(&styles, &back, &plans, &unnamed_masters, work)?;
     }
     let order = if back.any() { master_order(&styles, &back, &plans, &unnamed_masters, work)? } else { Vec::new() };
     Ok(PagesPlan { plans, unnamed_masters, new_masters, back: std::sync::Arc::new(back), order })
+}
+
+fn scan_parts(source: &mut Source<'_, '_>, limits: &Limits, work: &mut WriteWork) -> Result<(Scan, Scan), WriteError> {
     let ask = Ask { styles: true, ..Ask::default() };
     let mut scanned = Vec::new();
     for (name, kind) in [("content.xml", PartKind::Content), ("styles.xml", PartKind::Styles)] {
@@ -345,6 +354,10 @@ pub(crate) fn plan(
     let (Some(styles), Some(content)) = (scanned.pop(), scanned.pop()) else {
         return Err(refuse("a page whose master page is in a part the package lacks"));
     };
+    Ok((content, styles))
+}
+
+fn made_pages(diff: &Diff, work: &mut WriteWork) -> Result<HashMap<Slot, usize>, WriteError> {
     // Where each element of the file is after the save.
     let mut made_page: HashMap<Slot, usize> = HashMap::new();
     made_page
@@ -355,6 +368,10 @@ pub(crate) fn plan(
     }
     work.page_steps = work.page_steps.saturating_add(diff.structure.order.len() as u64);
     work.check_steps()?;
+    Ok(made_page)
+}
+
+fn master_users(content: &Scan, deleted: &HashSet<usize>) -> HashMap<String, usize> {
     let mut users: HashMap<String, usize> = HashMap::new();
     for (i, page) in content.pages.iter().enumerate() {
         if deleted.contains(&i) {
@@ -364,6 +381,10 @@ pub(crate) fn plan(
             *users.entry(m.to_owned()).or_insert(0) += 1;
         }
     }
+    users
+}
+
+fn layout_reach<'a>(styles: &'a Scan, users: &HashMap<String, usize>) -> (HashMap<&'a str, usize>, HashMap<&'a str, usize>) {
     // The pages that reach each layout, through every master page that names it.
     let mut layout_pages: HashMap<&str, usize> = HashMap::new();
     let mut by_name: HashMap<&str, usize> = HashMap::new();
@@ -376,6 +397,16 @@ pub(crate) fn plan(
             by_name.entry(n).or_insert(i);
         }
     }
+    (layout_pages, by_name)
+}
+
+fn edited_master<'a>(
+    page: &PageDiff,
+    content: &Scan,
+    styles: &'a Scan,
+    by_name: &HashMap<&str, usize>,
+    layouts: &HashMap<&str, &LayoutDef>,
+) -> Result<(usize, String, String, &'a ScanPage), WriteError> {
     let (PageSource::Page(scan_at) | PageSource::MasterPage(scan_at)) = page.source;
     let scan_page = content.pages.get(scan_at).ok_or(WriteError::Mismatch("the part holds fewer pages than the file was read with"))?;
     let master = scan_page.master.clone().ok_or(refuse("a page that names no master page"))?;
@@ -385,6 +416,12 @@ pub(crate) fn plan(
     if !layouts.contains_key(layout.as_str()) {
         return Err(refuse("a master page whose page layout the file lacks"));
     }
+    Ok((scan_at, master, layout, master_page))
+}
+
+fn added_masters(args: super::PlanAdded<'_>, back: &BackPlan) -> Result<HashMap<usize, (usize, String)>, WriteError> {
+    let made_page = args.made_page;
+    let mut new_masters = if args.added.is_empty() { HashMap::new() } else { plan_added(args)? };
     for (&page_at, name) in &back.added {
         let made = made_page
             .get(&Slot::New(page_at))
@@ -392,6 +429,18 @@ pub(crate) fn plan(
             .ok_or(WriteError::Mismatch("a page that was added is not among the pages the save leaves"))?;
         new_masters.insert(page_at, (made, name.clone()));
     }
+    Ok(new_masters)
+}
+
+fn unnamed_masters(
+    styles: &Scan,
+    masters: &[MasterInfo],
+    before_users: &HashMap<String, usize>,
+    users: &HashMap<String, usize>,
+    by_name: &HashMap<&str, usize>,
+    back: &BackPlan,
+    made_default: bool,
+) -> Vec<(usize, String)> {
     let mut unnamed_masters = Vec::new();
     for (i, m) in styles.pages.iter().enumerate() {
         let Some(name) = m.name.as_deref() else { continue };
@@ -402,12 +451,13 @@ pub(crate) fn plan(
             unnamed_masters.push((i, name.to_owned()));
         }
     }
+    unnamed_masters
 }
 
 /// The page layouts that a master page the save takes out named, and no master page names after the save ("a master page or layout that no page names after a save is removed"). A layout that
 /// no master page named before the save stays, as an orphan of the file's own does.
 fn dead_layouts(
-    styles: &super::scan::Scan,
+    styles: &super::super::super::markup::scan::Scan,
     back: &BackPlan,
     plans: &[PagePlan],
     unnamed: &[(usize, String)],
@@ -436,7 +486,7 @@ fn dead_layouts(
 /// The names of the master pages of `styles.xml` in the order the part has them after the save: the file's, less those taken out, with a page's own copy of a master page after it and the
 /// master pages of `back` where it puts them.
 fn master_order(
-    styles: &super::scan::Scan,
+    styles: &super::super::super::markup::scan::Scan,
     back: &BackPlan,
     plans: &[PagePlan],
     unnamed: &[(usize, String)],
@@ -468,32 +518,6 @@ fn master_order(
     Ok(order)
 }
 
-/// The master page each page the model added names (`plan`): by the layout cells of the pages that stay, or a copy.
-#[allow(clippy::too_many_arguments)]
-fn plan_added(
-    added: &[&PageDiff],
-    diff: &Diff,
-    doc: &Document,
-    content: &super::scan::Scan,
-    (styles, masters): (&super::scan::Scan, &[MasterInfo]),
-    (by_name, layouts): (&HashMap<&str, usize>, &HashMap<&str, &LayoutDef>),
-    namer: &mut Namer,
-    plans: &mut Vec<PagePlan>,
-    made_page: &HashMap<Slot, usize>,
-    work: &mut WriteWork,
-) -> Result<HashMap<usize, (usize, String)>, WriteError> {
-        let edit = super::compare::page_edit(model, &template_page, &mut work.cells_compared)?;
 #[cfg(test)]
-mod tests {
-    use super::*;
-        let plan = PagePlan {
-            scan_page: Some(1),
-            made_page: 1,
-            master: "Default".into(),
-            layout: "PM1".into(),
-            split: Some(split.clone()),
-            ops: Vec::new(),
-        };
-        let mut scan = super::super::scan::Scan::default();
-        let mut scan = super::super::scan::Scan::default();
-}
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/styles/pages/tests.rs"]
+mod tests;

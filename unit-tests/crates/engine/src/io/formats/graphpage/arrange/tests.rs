@@ -1,7 +1,9 @@
+use super::super::cells::put;
 use super::*;
+use diacraft_doc::{Cell, Value};
 
 /// A drawing with a frame and its members, labels on nodes and on edges, and edges glued to whole shapes and to points.
-fn drawing() -> Document {
+pub(super) fn drawing() -> Document {
     let mut body = String::new();
     for at in 0..12 {
         body.push_str(&format!(
@@ -57,6 +59,4 @@ fn a_page_worked_out_in_parts_holds_what_it_holds_worked_out_whole() {
         work_out_in_parts(&mut parts, 1, together).unwrap();
         assert_eq!(parts, whole, "{together} at a time");
     }
-}
-    let off = |doc: &Document| draw::plan_around(doc, 1, None, None, 0.0).unwrap().unwrap().moved;
 }

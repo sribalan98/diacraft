@@ -1,4 +1,4 @@
-//! **A stencil with no title has no `dc:title`** (F1, the owner's ruling of 2026-11-28): the writer's half. A stencil written
+//! **A stencil with no title has no `dc:title`** (F1): the writer's half. A stencil written
 //! from the model alone with an empty title has no element in `docProps/core.xml`, and a save into a file that takes a stencil's title away takes it out; a drawing keeps its empty element,
 //! and a save that changes no title leaves the file's element as it was, a Save As into a stencil type too.
 

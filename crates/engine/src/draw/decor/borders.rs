@@ -57,6 +57,7 @@ const BAY: (f64, f64) = (0.334, 0.669);
 
 /// The two ends of the gap in the bottom of Paper Anchorage's frame, as shares of its width.
 const ANCHORAGE: (f64, f64) = (0.235, 0.771);
+
 /// The place at the share `f` of the frame's width.
 const fn along(f: f64) -> Len {
     Len::new(f, 0.0, MARGIN * (1.0 - 2.0 * f))
@@ -471,7 +472,6 @@ fn salt_cartouche() -> Vec<Piece> {
 fn salt_cartouche_title() -> TitleBox {
     title(salt_capsule(), Black, CENTRE)
 }
-
 
 fn paper_anchorage() -> Vec<Piece> {
     let open = polyline(&[p(ANCHORAGE.0, 1.0), p(0.0, 1.0), p(0.0, 0.0), p(1.0, 0.0), p(1.0, 1.0), p(ANCHORAGE.1, 1.0)]);

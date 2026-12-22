@@ -1,3 +1,4 @@
+use super::super::*;
 
 #[test]
 fn a_prefix_means_what_the_nearest_binding_says() {
@@ -38,4 +39,3 @@ fn a_binding_to_a_namespace_nothing_here_tells_names_by_is_not_kept_unless_it_sh
     scopes.leave(pushed);
     assert_eq!(scopes.element("d:x"), ("", "x"));
 }
-

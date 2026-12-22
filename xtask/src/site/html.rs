@@ -19,6 +19,10 @@ const GITHUB_MARK: &str = "M 6.766 11.328c-2.063-.25-3.516-1.734-3.516-3.656 0-.
 const GITHUB_MARK_ATTRIBUTES: [(&str, &str); 5] =
     [("viewBox", "0 0 16 16"), ("width", "16"), ("height", "16"), ("fill", "currentColor"), ("aria-hidden", "true")];
 
+/// The elements a redirect page is made of, and the attributes they may have.
+const REDIRECT_ELEMENTS: [&str; 8] = ["html", "head", "meta", "title", "link", "body", "p", "a"];
+const REDIRECT_ATTRIBUTES: [&str; 9] = ["lang", "data-generated", "data-redirect", "charset", "http-equiv", "content", "rel", "href", "name"];
+
 /// What the head of a page says of the page, as the parser reads it (character references resolved): the values the generated social cards and structured data are made from (`seo.rs`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Head {
@@ -336,11 +340,55 @@ fn validate_img(img: Node<'_, '_>) -> Result<(), String> {
     Ok(())
 }
 
+/// The structure of a page at the old address of a merged help topic (`cargo xtask help --write`): a refresh to the topic's page, one plain link to the same page, its
+/// canonical address, and nothing else. `domain` is the site's, when the canonical address is held to it.
+fn redirect_structure(doc: &Document<'_>, domain: Option<&str>) -> Result<(), String> {
+    let root = doc.root_element();
+    if !root.has_tag_name("html") {
+        return Err(at(root, "expected html as the root element"));
+    }
+    for node in doc.descendants().filter(Node::is_element) {
+        let tag = node.tag_name().name();
+        if !REDIRECT_ELEMENTS.contains(&tag) {
+            return Err(at(node, &format!("a redirect page holds no {tag} element")));
+        }
+        if let Some(attr) = node.attributes().find(|a| !REDIRECT_ATTRIBUTES.contains(&a.name())) {
+            return Err(at(node, &format!("a redirect page holds no {} attribute", attr.name())));
+        }
+    }
+    let head = required(root, "head", None)?;
+    let body = required(root, "body", None)?;
+    let title = required(head, "title", None)?;
+    if !title.children().any(|n| n.is_text() && n.text().is_some_and(|s| !s.trim().is_empty())) {
+        return Err(at(title, "empty title"));
+    }
+    let refresh = required(head, "meta", Some(("http-equiv", "refresh")))?;
+    let to = refresh
+        .attribute("content")
+        .and_then(|content| content.strip_prefix("0; url="))
+        .filter(|to| to.starts_with('/') && !to.starts_with("//") && !to.contains(['#', '?', ' ']))
+        .ok_or_else(|| at(refresh, "a redirect page refreshes at once to a page of the site: content=\"0; url=/folder/name.html\""))?;
+    let links: Vec<Node<'_, '_>> = body.descendants().filter(|n| n.has_tag_name("a")).collect();
+    let [link] = links.as_slice() else { return Err(at(body, "a redirect page holds one link, to where it sends the reader")) };
+    if link.attribute("href") != Some(to) {
+        return Err(at(*link, &format!("the link of a redirect page goes to `{to}`, as its refresh does")));
+    }
+    let canonical = required(head, "link", Some(("rel", "canonical")))?;
+    let route = to.trim_start_matches('/');
+    let route = route.strip_suffix(".html").unwrap_or(route);
+    if let Some(domain) = domain
+        && canonical.attribute("href") != Some(format!("{domain}/{route}").as_str())
+    {
+        return Err(at(canonical, &format!("expected canonical to be {domain}/{route}, the page the redirect goes to")));
+    }
+    Ok(())
+}
+
 /// Check the source before replacing settings-dependent values in it.
 pub(super) fn before_write(source: &str) -> Result<(), String> {
     let doc = document(source)?;
     check_numeric_references(&doc)?;
-    structure(&doc, None)
+    if xtask::pages::help::site::is_redirect(source) { redirect_structure(&doc, None) } else { structure(&doc, None) }
 }
 
 pub(super) fn parse(name: &str, source: &str, origins: &Origins, file: &mut File) -> Result<(), String> {
@@ -350,7 +398,12 @@ pub(super) fn parse(name: &str, source: &str, origins: &Origins, file: &mut File
     let numeric_refs = check_numeric_references(&doc)?;
     let allowed = super::allowed(name);
     let denied = super::denied(name);
+    file.redirect = xtask::pages::help::site::is_redirect(source);
+    if file.redirect {
+        redirect_structure(&doc, Some(&origins.domain))?;
+    } else {
         structure(&doc, Some(&canonical))?;
+    }
     for node in doc.descendants() {
         if node.is_element() {
             collect(node, file).map_err(|e| at(node, &e))?;

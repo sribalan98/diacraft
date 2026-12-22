@@ -8,11 +8,9 @@
 //!
 //! **Cost.** One argument worked out and a step for the call.
 
+use crate::eval::calls::registry::{FnDef, Slots, eager};
+use crate::eval::values::value::Value;
 use crate::eval::{Evaluator, Site};
-use crate::registry::{FnDef, eager};
-use crate::value::Value;
-
-type Slots<'a> = &'a [Option<Value>];
 
 pub(crate) static DEFS: &[FnDef] = &[eager("_MARKER", 1, 1, marker)];
 

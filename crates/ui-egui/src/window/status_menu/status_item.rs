@@ -1,5 +1,8 @@
+//! An item of the menu, in the menu's order.
+
 /// An item of the menu, in the menu's order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum StatusItem {
     PageNumber,
     Width,
     Height,
@@ -85,3 +88,6 @@ impl StatusItem {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/status_menu/status_item/tests.rs"]
+mod tests;

@@ -7,6 +7,8 @@
 //! the master's own vector apart, centred on the drop, and the instance keeps the master's frame, which reads its ends, and its figure; the routed Dynamic connector is the connector
 //! tool's, with a master (`draw/shapes.rs`).
 
+#[macro_use]
+mod family_macro {
     /// A stencil's tables: its rows, its name table, its masters and what the catalogue holds of them, in DiaCraft's order.
     macro_rules! family_stencil {
         ($rows:ident, $names:ident, $masters:ident, $actions:ident, $catalogs:ident, $entries:ident, $series:literal, $count:literal, $stencil:literal, $observed:expr,
@@ -21,6 +23,7 @@
             pub(crate) const $entries: [((u16, u16), &super::Catalog); $count] = [$((($series, $n), &$catalogs[$n - 1])),+];
         };
     }
+}
 
 #[path = "extras/callouts.rs"]
 pub(crate) mod callouts;
@@ -32,16 +35,15 @@ mod effects;
 mod observed;
 #[path = "extras/plan.rs"]
 pub(crate) mod plan;
-#[cfg(test)]
-mod tests;
 
 use diacraft_doc::Shape;
 
-use super::dress::{Dress, FieldDef, More};
-use super::family::{Alias, Family};
-use super::look::{ConnectorLook, LineEnd};
-use super::meta::{ActionRow, Catalog, Points, Size, Sizes, Units, mm};
-use super::{Co, MasterSpec, Outline, Point, StencilSpec, names, tree};
+use crate::stencil::dress::{Dress, FieldDef, More};
+use crate::stencil::family::{Alias, Family};
+use crate::stencil::look::{ConnectorLook, LineEnd};
+use crate::stencil::meta::{ActionRow, Catalog, Points, Size, Sizes, Units, mm};
+use crate::stencil::{Co, MasterSpec, Outline, Point, StencilSpec, names, tree};
+
 const MM: f64 = 25.4;
 
 /// The place a window's preview draws a connection point of a master, one for each point it has (the master's own are formulas of its cells).
@@ -80,7 +82,7 @@ static CATALOG: [((u16, u16), &Catalog); 107] = join(&connectors::ENTRIES, &call
 /// The reference writes two of its names with two spaces; DiaCraft shows one, and finds a master by either (S-R6).
 const ALIASES: [Alias; 2] = [Alias::name("Box  callout", "callouts.box-callout"), Alias::name("Oval  callout", "callouts.oval-callout")];
 
-pub(super) static FAMILY: Family = Family {
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &STENCIL_NAMES,
     master_names: &MASTER_NAMES,
@@ -92,12 +94,11 @@ pub(super) static FAMILY: Family = Family {
     ..Family::EMPTY
 };
 
-
 /// A master of an Extras stencil: its id, the name shown, the reference name (the key a drawing's master is recognised by), the reference's place, search words, the size the spec
 /// observed (millimetres: a link's length and 0, a shape's width and height) and its plan.
 #[cfg_attr(
     not(test),
-    allow(dead_code, reason = "the reference name, its place and the size are the spec's, which the family's tests hold the tables to")
+    expect(dead_code, reason = "the reference name, its place and the size are the spec's, which the family's tests hold the tables to")
 )]
 pub(crate) struct Row {
     pub id: &'static str,
@@ -129,6 +130,7 @@ const fn master(series: u16, ordinal: u16, id: &'static str, name: &'static str,
 
 /// What the catalogue holds of the master: the observed size (the one US length is the Dynamic connector's, 1 by -1 inch), its Shape Data, its layers, its count of connection points and
 /// what no source says yet. The Star's box is 0 by 0: its own size is the span its handles are dropped over, so that a picture of it has one.
+#[expect(clippy::cast_possible_truncation, reason = "a plan holds at most eight connection points, exact in u16")]
 const fn catalog(
     series: u16,
     ordinal: u16,
@@ -212,3 +214,7 @@ fn finish(spec: &MasterSpec, units: Units, shape: &mut Shape) {
         plan::dress(row.plan, units, drop_vector(spec, units), shape);
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_extras/tests.rs"]
+mod tests;

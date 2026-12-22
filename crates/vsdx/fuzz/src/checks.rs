@@ -125,7 +125,7 @@ pub fn carried_parts_are_sound(input: &[u8], doc: &Document, report: &ReadReport
     }
 }
 
-/// What a document that read holds of its package (the plan's, as `tests/it/fuzz.rs` holds it): **the bytes of each held part are the package's, exactly**, no two
+/// What a document that read holds of its package (the plan's D5, as `integration-tests/crates/vsdx/it/read/reader/fuzz.rs` holds it): **the bytes of each held part are the package's, exactly**, no two
 /// held parts are one part (ASCII case folded), the report says how many and how many bytes, a held part is never the document part or a part the model names as a page's or a master's,
 /// the rows held come from parts of the package that are not held, and nothing is skipped.
 pub fn held_is_the_packages(bytes: &[u8], doc: &Document, report: &ReadReport) {

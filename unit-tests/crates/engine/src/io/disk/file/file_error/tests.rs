@@ -1,3 +1,10 @@
+use super::*;
+
+use super::super::fixtures::read_opened;
+
+use std::time::Duration;
+
+use super::super::tests::scratch;
 
 /// The part of `read_file` that answers for a path swapped for a pipe between the look at it and the open: a pipe opened without waiting is
 /// looked at again and refused, and the reader does not block on a writer that never comes.
@@ -28,4 +35,3 @@ fn what_is_opened_is_what_is_judged_and_a_regular_file_reads_whatever_the_flag()
     assert_eq!(read_opened(&scratch("nothing-here"), 20), Err(FileError::NotFound));
     let _ = std::fs::remove_file(&file);
 }
-

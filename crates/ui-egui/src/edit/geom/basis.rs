@@ -1,5 +1,10 @@
+//! A shape's own frame laid on the page, in paper inches: where the corner at (0, 0) of its own frame is on the page, the page directions of its two axes (unit vectors, which a turn and a flip carry), and its size along them.
+
+use super::P;
+
 /// A shape's own frame laid on the page, in paper inches: where the corner at (0, 0) of its own frame is on the page, the page directions of
 /// its two axes (unit vectors, which a turn and a flip carry), and its size along them. A shape that is neither turned nor flipped has its
+/// lower-left corner for `origin` and the page's own axes. **A handle drag works in this frame** (`docs/commands/shapes.md`):
 /// `shape.resize` takes the page place of the corner at (0, 0) and the width and height along the axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Basis {
@@ -23,6 +28,7 @@ impl Basis {
     }
 
     /// The box of the shape in its own frame: (0, 0) to (width, height).
+    pub(crate) fn local_box(&self) -> (P, P) {
         ((0.0, 0.0), (self.w, self.h))
     }
 
@@ -33,6 +39,7 @@ impl Basis {
 
     /// The frame of a shape from its four corners on the page, in the order of its own frame (0,0), (w,0), (w,h), (0,h). `None` for a box
     /// with no width or no height, which has no frame to work in.
+    pub(crate) fn of_corners(corners: &[P; 4]) -> Option<Basis> {
         let [c0, c1, _, c3] = *corners;
         let (dx, dy) = ((c1.0 - c0.0, c1.1 - c0.1), (c3.0 - c0.0, c3.1 - c0.1));
         let (w, h) = (dx.0.hypot(dx.1), dy.0.hypot(dy.1));
@@ -42,4 +49,3 @@ impl Basis {
         Some(Basis { origin: c0, ex: (dx.0 / w, dx.1 / w), ey: (dy.0 / h, dy.1 / h), w, h })
     }
 }
-

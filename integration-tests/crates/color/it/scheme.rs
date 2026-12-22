@@ -15,6 +15,7 @@ fn scheme_slots() {
 
 /// The aliases read the slot they name: `bg1` is `lt1`, `tx1` is `dk1`, `bg2` is `lt2`, `tx2` is `dk2`.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the scheme has twelve slots")]
 fn aliases_read_their_slot() {
     let mut colors = [Rgba::BLACK; 12];
     for (i, c) in colors.iter_mut().enumerate() {

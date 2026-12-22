@@ -22,7 +22,7 @@ The task panes stand at the right of the drawing area. Each shows one thing abou
 | Help | [Help](ctl:Help) on the Help tab |
 | External Data | **Dock at Right** in the menu of [the External Data window](topic:external-data-window), which sits below the drawing until you choose that |
 
-A box in the Task Panes menu is ticked while its pane is open: choose it again to close the pane. **Navigation**, the last row of that menu, is not available yet. The Developer tab shows once you tick it in File, Options, Customize Ribbon: see [Set DiaCraft's options](topic:options#customize-ribbon).
+A box in the Task Panes menu is ticked while its pane is open: choose it again to close the pane. **Navigation**, the last row of that menu, is greyed, and its tip says "Not available yet". The Developer tab shows once you tick it in File, Options, Customize Ribbon: see [Set DiaCraft's options](topic:options#customize-ribbon).
 
 To close a pane, choose the cross at the right of its title. The title of Size & Position holds the name of the shape selected.
 
@@ -58,6 +58,8 @@ To make room for the drawing, close the panes you do not need, let two of them s
 
 ## What DiaCraft keeps {#kept}
 
-Which panes are open, how they share spaces and which tab is on top belong to the window, not to the drawing: opening or moving a pane does not mark the drawing as changed and adds nothing to the undo list. The changes you make in a pane are edits like any other, and [Undo](cmd:edit.undo) takes them back one at a time.
+Which panes are open, how they share spaces and which tab is on top belong to the window, not to the drawing. Opening or moving a pane does not mark the drawing as changed and adds nothing to the undo list.
 
-A program that drives DiaCraft arranges the panes with [Dock a Pane](cmd:window.paneDock), [Show a Pane's Tab](cmd:window.paneTab), [Move a Pane's Space](cmd:window.paneMove) and [Float Window](cmd:window.paneFloat), the commands the pane's menu and its tabs run.
+The changes you make in a pane are edits like any other, and [Undo](cmd:edit.undo) takes them back one at a time.
+
+A program that drives DiaCraft arranges the panes with the commands the pane's menu and its tabs run. They are [Dock a Pane](cmd:window.paneDock), [Show a Pane's Tab](cmd:window.paneTab), [Move a Pane's Space](cmd:window.paneMove) and [Float Window](cmd:window.paneFloat).

@@ -1,4 +1,4 @@
-//! What the writer's new edits cost (the lessons of the rounds: count the units each loop walks, with chained sizes, and let a ratio of
+//! What the writer's new edits cost (the lessons of the earlier rounds: count the units each loop walks, with chained sizes, and let a ratio of
 //! 4 for 4 times the work be the proof of linear): restyles that clone, shapes taken out with their styles, retexts, new shapes and connectors, and a
 //! page resized with many shapes on it. Each scenario is run at two sizes, 4 times apart, and the counts the save keeps ([`diacraft_odg::WriteWork`])
 //! are compared: the edits made, the bytes copied and written, and the steps of the lookups.
@@ -8,8 +8,8 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Value};
 use diacraft_odg::{OriginalPackage, WriteOptions, WriteWork, write_counted};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Open, open};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Open, open};
 
 /// What a save counted, by name.
 #[derive(Clone, Copy, Debug)]
@@ -161,16 +161,19 @@ fn n_new_shapes_on_a_page_of_n_cost_work_that_follows_n() {
         let mut o = open(&Drawing::a4().auto(&gr("gr1")).page(&body));
         let first = o.index.next_id(0).unwrap();
         for k in 0..n {
-            crate::write_new::push_shape(&mut o.doc, crate::write_new::rectangle(first + k as u32, &format!("R{k}"), (2.0, 3.0, 4.0, 2.0)));
+            crate::write::shapes::write_new::push_shape(
+                &mut o.doc,
+                crate::write::shapes::write_new::rectangle(first + k as u32, &format!("R{k}"), (2.0, 3.0, 4.0, 2.0)),
+            );
         }
         save_counts(&o)
     };
     assert_linear("new shapes", new(250), new(1_000));
 }
 
-/// Timed: one shape of 320,000 paragraphs, each with a span, every one retyped. A walk of all the markers for each edited paragraph
-/// made this save take 69.7 s against a read of 1.1 s; the markers are now passed once by a cursor. The yardstick is the read of the same
-/// file in the same process, which scales with the machine's load as the save does: the save is at most ten times it, and a second over.
+/// Counted: one shape of 320,000 paragraphs, each with a span, every one retyped. A walk of all the markers for each edited paragraph
+/// made this save take 69.7 s against a read of 1.1 s; the markers are now passed once by a cursor, and the work the save counts follows the
+/// paragraphs and not their square.
 #[test]
 fn a_retext_of_320000_paragraphs_with_spans_takes_a_few_times_the_read_of_the_file() {
     let paras: String =
@@ -180,11 +183,9 @@ fn a_retext_of_320000_paragraphs_with_spans_takes_a_few_times_the_read_of_the_fi
         r#"<draw:custom-shape draw:name="t" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm">{paras}<draw:enhanced-geometry svg:viewBox="0 0 21600 21600" draw:type="rectangle"/></draw:custom-shape>"#
     ));
     let bytes = d.bytes();
-    let started = std::time::Instant::now();
-    let mut o = crate::write_core::open_bytes(bytes);
-    let read = started.elapsed();
+    let mut o = crate::write::plan::write_core::open_bytes(bytes);
     let id = o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().id;
-    let shape = crate::write_core::shape_mut(&mut o.doc, 0, id);
+    let shape = crate::write::plan::write_core::shape_mut(&mut o.doc, 0, id);
     let markers = shape.text.as_ref().unwrap().parts.iter().filter(|p| !matches!(p, diacraft_doc::TextPart::Chars(_))).count();
     assert!(markers >= 320_000, "a marker or more for each paragraph: {markers}");
     let parts: Vec<diacraft_doc::TextPart> = shape
@@ -198,12 +199,20 @@ fn a_retext_of_320000_paragraphs_with_spans_takes_a_few_times_the_read_of_the_fi
         .collect();
     shape.text = Some(Arc::new(diacraft_doc::Text { parts, ..Default::default() }));
     let mut work = WriteWork::default();
-    let started = std::time::Instant::now();
     let saved = write_counted(&o.doc, Some(&OriginalPackage { bytes: &o.bytes, index: &o.index }), &WriteOptions::default(), &mut work);
-    let save = started.elapsed();
-    println!("COST retext of 320,000 paragraphs with spans: read {read:?}, save {save:?}, steps {}", work.steps_used());
+    println!(
+        "COST retext of 320,000 paragraphs with spans: steps {}, order steps {}, zero steps {}, tokenized bytes {}",
+        work.steps_used(),
+        work.order_steps,
+        work.zero_steps,
+        work.tokenized_bytes
+    );
     assert!(saved.is_ok_and(|w| w.edited));
-    assert!(save.as_secs_f64() < 10.0 * read.as_secs_f64() + 1.0, "the save took {save:?} against a read of {read:?}");
+    for (what, value, bound) in
+        [("steps", work.steps_used(), 40 * 320_000), ("order steps", work.order_steps, 2 * 320_000), ("zero steps", work.zero_steps, 10 * 320_000)]
+    {
+        assert!(value <= bound, "{what}: {value} for 320,000 paragraphs, more than {bound}");
+    }
 }
 
 /// A colour set on shapes whose styles state no fill asks the style sheets of the drawing for the fill pattern the model draws them

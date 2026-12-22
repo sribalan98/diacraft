@@ -72,6 +72,8 @@ impl<'d> Mapper<'_, 'd> {
         let (wide, high) = (wide.min(1.0 - x), high.min(1.0 - y));
         Part::Cropped(Crop { x: x * natural.0, y: y * natural.1, width: wide * natural.0, height: high * natural.1, natural })
     }
+}
+
 /// The kind of a picture that the file holds, told by its bytes: the kind a drawing says may be wrong, and what opens the file believes the bytes. `None` for any other.
 fn mime(bytes: &[u8]) -> Option<&'static str> {
     match pictures::sniff(bytes) {
@@ -96,6 +98,4 @@ fn natural(bytes: &[u8]) -> Option<(f64, f64)> {
         _ => pictures::inspect(bytes).ok().map(|info| pixels((info.width, info.height))).map(|(w, h)| (w.round(), h.round())),
     }
     .filter(|(w, h)| w.is_finite() && h.is_finite() && *w > 0.0 && *h > 0.0)
-}
-
 }

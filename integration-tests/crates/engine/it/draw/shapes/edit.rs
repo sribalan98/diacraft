@@ -11,9 +11,13 @@ use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 const EPS: f64 = 1.0e-9;
 
+// ---- stencil.list and shape.drop ------------------------------------------------------------------------------------------------
+
+/// Masters whose figures fill their boxes (the catalogue's own tests hold every one): the pentagon and the hexagon keep
 /// their height and let their sides leave the box.
 const FIRST_FILLING: [&str; 10] =
     ["rectangle", "square", "ellipse", "circle", "triangle", "right_triangle", "diamond", "octagon", "parallelogram", "trapezoid"];
+
 pub(crate) fn id_of(result: &Json) -> u32 {
     u32::try_from(result["id"].as_u64().unwrap()).unwrap()
 }
@@ -126,10 +130,6 @@ fn two_joined() -> Session {
     assert_eq!(id_of(&r), 3);
     s
 }
-
-// ---- stencil.list and shape.drop ------------------------------------------------------------------------------------------------
-
-/// The masters Basic Shapes had before a change gave it the observed 58 (the catalogue's own tests hold every one), whose figures fill their boxes: the pentagon and the hexagon keep
 
 #[test]
 fn the_stencil_lists_its_masters_with_sizes() {

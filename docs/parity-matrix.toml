@@ -1,5 +1,5 @@
 # DiaCraft feature comparison matrix: the data of the comparison page of the website.
-# How to read it, the rules and the sources are in docs/parity-matrix.md. Cells come from public documentation;
+# How to read it, the rules and the sources are in docs/website.md, "The feature comparison page". Cells come from public documentation;
 # LibreOffice was also run as a black box to read its file filters, Gallery themes and shape handles.
 
 version = 1
@@ -4174,7 +4174,7 @@ area = "files"
 id = "format-drawio"
 feature = "draw.io diagrams (.drawio)"
 checklist = []
-diacraft = { rule = "manual", value = "Partial", source = "docs/file-format-parity.md", note = "the Common diagram formats row: .drawio and .dio files, plain or compressed, open as new drawings with their pages, layers, shapes, connectors, text and data, and DiaCraft says what it drew plainly or left out; it routes the connectors that have no waypoints itself, the shapes of draw.io's flowchart, basic, block arrow, BPMN, C4, cloud and Kubernetes libraries open as DiaCraft's own, and other library shapes become rectangles; pictures and page colours open, inline stencils open as outlines with their connection points, and a diagram inside a .drawio.svg or .drawio.png image opens and is saved back; every page is saved or exported as a .drawio file, plain or compressed, and DiaCraft says what the file could not keep" }
+diacraft = { rule = "manual", value = "Partial", source = "docs/file-format-parity.md", note = "the draw.io row: .drawio and .dio files, plain or compressed, open as new drawings with their pages, layers, shapes, connectors, text and data, and DiaCraft says what it drew plainly or left out; it routes the connectors that have no waypoints itself, the shapes of draw.io's flowchart, basic, block arrow, BPMN, C4, cloud and Kubernetes libraries open as DiaCraft's own, and other library shapes become rectangles; pictures and page colours open, inline stencils open as outlines with their connection points, and a diagram inside a .drawio.svg or .drawio.png image opens and is saved back; every page is saved or exported as a .drawio file, plain or compressed, and DiaCraft says what the file could not keep" }
 reference = { value = "Not yet", edition = "none", source = "absent", note = "no vendor page read lists draw.io files among the formats it opens or saves" }
 [row.libreoffice]
 value = "Not yet"
@@ -5264,7 +5264,7 @@ note = "its own format is documented; VSDX import lists differences and OpenDocu
 id = "only-offline-browser"
 feature = "A browser version that works with no connection once it has loaded (it asks for a few files of its own the first time they are shown), PDF and picture export included, and keeps files on the device"
 ships = true
-diacraft_sources = ["docs/hardware-parity.md", "docs/website.md"]
+diacraft_sources = ["docs/hardware-parity.md", "docs/web-app.md"]
 [only.reference]
 lacks = "yes"
 basis = "documented"

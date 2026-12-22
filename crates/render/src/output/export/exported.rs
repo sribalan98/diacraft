@@ -1,3 +1,7 @@
+//! A finished export.
+
+use crate::frames::skips::{SkipKind, Skipped};
+
 /// A finished export.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Exported {
@@ -16,4 +20,3 @@ impl Exported {
         self.skipped.iter().filter(|s| s.kind == kind).map(|s| s.count).sum()
     }
 }
-

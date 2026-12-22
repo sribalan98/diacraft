@@ -1,10 +1,18 @@
+//! What the read that made a model cost, in the units a save's memory estimate is made of: a save holds the caller's model while it reads the file again to compare it with, so it must know what the model weighs without reading the file to find out.
 
 /// Bytes of memory the model costs for each item the reader counts: **the reader's own figure** (`read::ITEM_BYTES`, the bytes an item stands for).
 /// It is the engine's hold of an open drawing in the process's ledger ([`ReadCost::model_bytes`]) and, twice over, the save's memory gate ([`ReadCost::save_bytes`]).
 /// It was 54, the most a kind was measured at by the growth of the process's resident size (40 to 54), which misses a vector's room that nothing has touched.
+/// Counted (`integration-tests/crates/odg/it/read/memory_counted.rs`, what the model and its index keep, byte by byte and allocation by allocation), by the law the
 /// memory tests hold a model to (its bytes, an eighth of them and 24 for each allocation), a connector needed 64.1 bytes an item and a common style
 /// 63.9, and the kinds the reader charged too few items for more (a user-defined field 105, a package entry 95, an empty page 88, a paragraph with a span 79, a
 /// kept hyperlink's wrapper 70) until the reader charged them what they keep (`read::cost::priced`): at 64 every kind measured is covered.
+pub const ITEM_BYTES: u64 = 64;
+
+/// Bytes of memory an estimate counts for each item (element, attribute or text) of a parsed tree. Measured on 2026-11-08 as the peak of a whole read, 0.85 GB, over the 4,000,000 items of
+/// the larger of its trees (elements with one attribute each), so the parts' bytes and the program are in it. It errs high: a tree alone costs 104 to 136 bytes an item, by the kind
+/// of its nodes (measured on beast, 2026-12-22, the test profile; `limits.rs`).
+pub const TREE_NODE_BYTES: u64 = 210;
 
 /// What the read that made a model cost, in the units a save's memory estimate is made of: a save holds the
 /// caller's model while it reads the file again to compare it with, so it must know what the model weighs without reading the file to find
@@ -16,6 +24,8 @@ pub struct ReadCost {
     pub items: u64,
     /// Bytes of pictures the model holds.
     pub media_bytes: u64,
+    /// Items of all the trees the read parsed, summed as far as the read's counts say (elements, attributes and events), and held to the reader's cap on one tree. A read holds
+    /// one tree at a time, so where a file has more than one tree of size this is more than its largest: two trees of half the cap give the cap.
     pub tree_nodes: u64,
     /// Bytes of the package the read inflated.
     pub inflated_bytes: u64,
@@ -40,4 +50,3 @@ impl ReadCost {
         self.model_bytes().saturating_mul(2).saturating_add(self.transient_bytes())
     }
 }
-

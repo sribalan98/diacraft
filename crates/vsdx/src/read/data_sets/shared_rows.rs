@@ -8,9 +8,9 @@ use diacraft_opc::Rels;
 use diacraft_opc::xml::El;
 
 use super::Held;
-use crate::data_parts::{Rowset, RowsetRow, read_rowset};
 use crate::ns::{Scope, ScopeExt};
-use crate::reader::Reader;
+use crate::parts::data_parts::{Rowset, RowsetRow, read_rowset};
+use crate::read::reader::Reader;
 
 /// What the read keeps of the parts of rows while it reads the list.
 #[derive(Default)]
@@ -89,6 +89,8 @@ impl Reader<'_> {
         shared.bytes.insert(part.to_owned(), Arc::clone(&bytes));
         Ok(Some(bytes))
     }
+}
+
 /// The bytes a parsed rowset takes, about: a place for each heading, row and value, and their texts. Short values take several times what the part wrote them in.
 fn rowset_size(rowset: &Rowset) -> u64 {
     let headings = rowset.headings.iter().fold(0_usize, |n, h| n.saturating_add(size_of::<String>()).saturating_add(h.len()));
@@ -97,6 +99,4 @@ fn rowset_size(rowset: &Rowset) -> u64 {
         row.values.iter().fold(row_and_values, |n, (_, value)| n.saturating_add(size_of::<(usize, String)>()).saturating_add(value.len()))
     });
     all as u64
-}
-
 }

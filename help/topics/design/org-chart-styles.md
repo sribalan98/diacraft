@@ -28,13 +28,21 @@ Choose **Default** at the top of the gallery. The positions look as they did bef
 - A picture on a position stays. Some styles have a place for it: Shell Locket, Pebble Ledge, Estuary Pair, Quay Badge and Salt Pillar. The other styles keep the picture and do not show it, and the status bar says so.
 - Reed Post makes a wide card tall. It makes the card a quarter higher and as wide as it was high, in the same place. The next style gives the size back, unless you changed the size yourself.
 - A position that you add to a styled chart has the default look. Choose the style again to put it on the new position.
-- A position can be a group of shapes: a card, bands and a picture frame. A style draws the card on the group, hides the bands of the old look and moves the picture frame into the style's place for a picture. The default gives every part back as it was. A position of more than 16 parts does not take a style.
-- Click a position that is a group once to select the whole position. Click it again to select the part under the pointer, and once more for a part inside that part, such as the name inside its band. The Org Chart tab works on the position whichever is selected. Right-click the position while it is selected whole to see its own commands.
+- A position can be a group of shapes: a card, bands and a picture frame. A style draws the card on the group and hides the bands of the old look. It moves the picture frame into the style's place for a picture.
+- The default gives every part of a group back as it was. A position of more than 16 parts does not take a style.
+- Click a position that is a group once to select the whole position. Click it again to select the part under the pointer, and once more for a part inside that part, such as the name inside its band.
+- The Org Chart tab works on the position whichever is selected. Right-click the position while it is selected whole to see its own commands.
 - A Vacancy has a picture frame of no size. A picture that you put on it is kept and not shown, and the status bar says so.
 
 ## When a style is refused
 
-A style is not applied at all if one of the positions, one of their parts or one of the lines is on a locked layer, has its format protected, or holds a protected cell. It is also not applied if it would replace a fill gradient of more than 256 stops. A message names the shape, and the position for a part. Unlock the layer, or remove the protection, and choose the style again.
+A style is not applied at all when a position, a part of one or a line has one of these:
+
+- it is on a locked layer;
+- its format is protected;
+- it holds a protected cell.
+
+It is also not applied if it would replace a fill gradient of more than 256 stops. A message names the shape, and the position for a part. Unlock the layer, or remove the protection, and choose the style again.
 
 ## What a saved file keeps
 

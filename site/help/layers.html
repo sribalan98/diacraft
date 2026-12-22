@@ -65,60 +65,78 @@
         <div class="page-title">
           <p class="label label-wire crumb"><a href="/help/">Help</a><i aria-hidden="true">/</i><span>Pages and layers</span></p>
           <h1>Put shapes on layers</h1>
-          <p class="lead">A layer is a named set of shapes on a page, such as walls, furniture and wiring on a floor plan. The shapes of a layer can be hidden, locked or left off the printout together, while the rest of the page stays as it is. Each page has layers of its own, and a shape can be on several layers or on none.</p>
+          <p class="lead">A layer is a named set of shapes on a page, such as walls, furniture and wiring on a floor plan. The shapes of a layer can be hidden, locked or left off the printout together, while the rest of the page stays as it is.</p>
         </div>
       </div>
     </header>
     <div class="wrap doc">
       <article class="prose">
         <div class="intro">
-          <p>Some stencils put the shapes you drop on layers of their own: the page gets those layers the first time.</p>
+          <p>Each page has layers of its own, and a shape can be on several layers or on none.</p>
+          <p>Some stencils put the shapes you drop on layers of their own: the page gets those layers the first time. Both dialogs below are on the Home tab, in the Editing group, under Layers.</p>
         </div>
         <section id="assign">
           <h2>Put shapes on a layer</h2>
           <ol>
             <li>Select the shapes.</li>
-            <li>Open Layers in Home, Editing, and choose Assign to Layer.</li>
-            <li>Tick the layers the shapes should be on, and clear the others. A box is mixed when only some of the shapes are on that layer. <strong>All</strong> and <strong>None</strong> tick or clear every box, and <strong>New...</strong> asks for the name of a new layer and ticks it. On a page with no layer yet, DiaCraft asks for the first name at once.</li>
+            <li>Choose Assign to Layer. The dialog is titled <strong>Layer</strong>, and the list <strong>On layer(s):</strong> has a box for each layer of the page.</li>
+            <li>Tick the layers the shapes should be on, and clear the others.</li>
             <li>Choose <strong>OK</strong>.</li>
           </ol>
-          <p>For a group, <strong>Preserve group member layers</strong> keeps the layers of the shapes inside it; clear it to put them on the group's layers too.</p>
-          <p>OK makes all the changes in one step of Undo, and <strong>Cancel</strong> or Esc (⎋ on a Mac) makes none.</p>
+          <ul>
+            <li>A tick means every shape selected is on the layer, an empty box none, and a dash only some. A box with a dash that you leave alone changes nothing.</li>
+            <li><strong>All</strong> and <strong>None</strong> tick or clear every box. They are greyed while the list is empty.</li>
+            <li><strong>New...</strong> opens <a href="#new">New Layer</a>, and the layer it names is ticked. On a page with no layer, New Layer opens at once.</li>
+            <li>A locked layer's box is greyed, since a locked layer takes no new shapes.</li>
+            <li><strong>Preserve group member layers</strong>, ticked, changes only a group's own layers. Clear it to put the shapes inside the group on its layers too.</li>
+          </ul>
+          <p><strong>OK</strong> makes all the changes in one step of Undo, and <strong>Cancel</strong> or Esc (⎋ on a Mac) makes none.</p>
         </section>
         <section id="properties">
           <h2>Set what a layer does</h2>
-          <p>Layer Properties lists the layers of the page, with the number of shapes on each, and a box for each setting:</p>
+          <p>Layer Properties lists the layers of the page on view, one row each:</p>
           <div class="table-scroll" tabindex="0" role="group" aria-label="Set what a layer does">
             <table>
               <thead>
-                <tr><th scope="col">Setting</th><th scope="col">When it is ticked</th></tr>
+                <tr><th scope="col">Column</th><th scope="col">When it is ticked</th></tr>
               </thead>
               <tbody>
+                <tr><th scope="row"><strong>Name</strong> and <strong>#</strong></th><td>The layer's name, and how many shapes are on it.</td></tr>
                 <tr><th scope="row"><strong>Visible</strong></th><td>The layer's shapes are drawn. A shape is hidden only when every layer it is on is hidden.</td></tr>
                 <tr><th scope="row"><strong>Print</strong></th><td>The layer's shapes print.</td></tr>
-                <tr><th scope="row"><strong>Active</strong></th><td>New shapes you draw, drop or connect go on this layer. A locked layer cannot be active.</td></tr>
+                <tr><th scope="row"><strong>Active</strong></th><td>New shapes you draw, drop or connect go on this layer.</td></tr>
                 <tr><th scope="row"><strong>Lock</strong></th><td>The layer's shapes cannot be selected, moved or changed, and no new shape joins the layer.</td></tr>
-                <tr><th scope="row"><strong>Snap</strong></th><td>Other shapes snap to the layer's shapes.</td></tr>
-                <tr><th scope="row"><strong>Glue</strong></th><td>Connectors glue to the layer's shapes.</td></tr>
+                <tr><th scope="row"><strong>Snap</strong>, <strong>Glue</strong></th><td>Other shapes snap to the layer's shapes, and connectors glue to them.</td></tr>
                 <tr><th scope="row"><strong>Color</strong></th><td>The layer's shapes are drawn in the layer's colour, at its transparency.</td></tr>
               </tbody>
             </table>
           </div>
-          <p>The dialog also adds, renames and removes layers. When you remove a layer that has shapes, it asks first. Tick <strong>Remove unreferenced layers</strong> to remove every layer no shape is on. <strong>Apply</strong> makes the changes and keeps the dialog open (it is greyed until you change something); OK makes them and closes it.</p>
+          <p>A locked layer cannot be active: ticking <strong>Lock</strong> clears <strong>Active</strong>, and the Active box of a locked row is greyed.</p>
+          <p>Under the list:</p>
+          <ul>
+            <li><strong>New...</strong> opens <a href="#new">New Layer</a>. <strong>Rename...</strong> lets you type over the selected row's name.</li>
+            <li><strong>Remove</strong> takes the selected layer away. When shapes are on it, DiaCraft asks first: <strong>Delete the layer and its shapes</strong>, <strong>Delete the layer, keep the shapes</strong> or <strong>Cancel</strong>.</li>
+            <li><strong>Layer color</strong> is a row of sixteen swatches and <strong>None</strong>, for the selected layer. Ticking <strong>Color</strong> gives the layer the swatch last chosen. <strong>Transparency</strong> sets how much of the colour shows, from 0 to 100 percent.</li>
+            <li><strong>Remove unreferenced layers</strong> takes away, on <strong>OK</strong>, every layer of the page that no shape is on.</li>
+          </ul>
+          <p>Nothing changes until <strong>Apply</strong> or <strong>OK</strong>, which make all your changes as one step that Undo (Ctrl+Z, or ⌘Z on a Mac) takes back. <strong>Apply</strong> is greyed until you change something, and keeps the dialog open. <strong>Cancel</strong> or Esc (⎋ on a Mac) changes nothing.</p>
+        </section>
+        <section id="new">
+          <h2>New Layer</h2>
+          <p><strong>New...</strong> in either dialog opens <strong>New Layer</strong>. Type a name in <strong>Layer name</strong> and choose <strong>OK</strong>, or press Enter (↩ on a Mac). The layer joins the list of the dialog under it, and that dialog makes it with its own <strong>OK</strong> or <strong>Apply</strong>.</p>
+          <p>A name that is empty, the name of another layer of the page, or a name DiaCraft keeps for its own use is refused in words. The dialog stays open. <strong>Cancel</strong> or Esc (⎋ on a Mac) adds nothing. Rename refuses the same names.</p>
         </section>
         <section id="effects">
           <h2>What a locked or hidden layer does</h2>
           <ul>
             <li>A click, a box dragged round shapes and Select All pass over a shape on a locked layer, and over one that is only on hidden layers.</li>
-            <li>A command refuses to change a shape on a locked layer, and says which layer to unlock.</li>
+            <li>A command refuses to change a shape on a locked layer, and says which layer to unlock. See Lock and protect shapes.</li>
             <li>A group with a shape on a locked layer inside it is not deleted or ungrouped.</li>
             <li>A connector on a locked layer keeps its route when the shapes it joins move.</li>
           </ul>
+          <p><strong>Select by Type</strong> can select the shapes of chosen layers: see <a href="/help/select-by-type.html">Select shapes by type, role or layer</a>.</p>
           <p>A drawing keeps its layers when you save it as a .diacraft, .vsdx or .odg file.</p>
-        </section>
-        <section id="later">
-          <h2>Not available yet</h2>
-          <p>A shape's right-click menu has no Assign to Layer, and a layer's colour is chosen from sixteen colours and <strong>None</strong>, with no other colour box.</p>
+          <p>A shape's right-click menu has no Assign to Layer, and a layer's colour has no other colour box than the swatches.</p>
         </section>
       </article>
       <aside class="rail">
@@ -127,8 +145,8 @@
           <ol>
             <li><a href="#assign"><span>Put shapes on a layer</span></a></li>
             <li><a href="#properties"><span>Set what a layer does</span></a></li>
+            <li><a href="#new"><span>New Layer</span></a></li>
             <li><a href="#effects"><span>What a locked or hidden layer does</span></a></li>
-            <li><a href="#later"><span>Not available yet</span></a></li>
           </ol>
         </nav>
       </aside>

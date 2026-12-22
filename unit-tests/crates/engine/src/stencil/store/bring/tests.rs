@@ -1,6 +1,7 @@
 //! Master matching and the copy of a master between two documents. The documents are built here, with no session: the same calls are
 //! what a paste from one drawing into another makes.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod kept;
 
 use std::sync::Arc;
 
@@ -11,6 +12,13 @@ use diacraft_doc::{
 use super::{Identity, MAX_BRING_NODES, Refusal, bring_master, bring_with, find_same_master};
 use crate::stencil::{ensure_master, find_master};
 
+// ------------------------------------------------------------------------------------------------------------- the work a copy does
+
+use std::time::Instant;
+
+pub(super) const A: &str = "{AAAAAAAA-0000-4000-8000-000000000001}";
+pub(super) const B: &str = "{BBBBBBBB-0000-4000-8000-000000000002}";
+pub(super) const C: &str = "{CCCCCCCC-0000-4000-8000-000000000003}";
 const D: &str = "{DDDDDDDD-0000-4000-8000-000000000004}";
 const BOTH: Identity = Identity { unique_is_unique: true, base_is_unique: true };
 
@@ -30,7 +38,7 @@ fn cell(value: &str) -> Cell {
     Cell::constant(Value::from_text(value))
 }
 
-fn master(id: u32, name: &str, unique: Option<&str>, base: Option<&str>) -> Master {
+pub(super) fn master(id: u32, name: &str, unique: Option<&str>, base: Option<&str>) -> Master {
     let mut raw = RawAttrs::new();
     if let Some(base) = base {
         raw.push("BaseID", base);
@@ -44,7 +52,7 @@ fn master(id: u32, name: &str, unique: Option<&str>, base: Option<&str>) -> Mast
     m
 }
 
-fn doc_with(masters: Vec<Master>) -> Document {
+pub(super) fn doc_with(masters: Vec<Master>) -> Document {
     let mut doc = Document::new_blank();
     for m in masters {
         doc.add_master(m).unwrap();
@@ -52,9 +60,6 @@ fn doc_with(masters: Vec<Master>) -> Document {
     doc
 }
 
-const A: &str = "{AAAAAAAA-0000-4000-8000-000000000001}";
-const B: &str = "{BBBBBBBB-0000-4000-8000-000000000002}";
-const C: &str = "{CCCCCCCC-0000-4000-8000-000000000003}";
 #[test]
 fn a_unique_id_matches_when_the_base_ids_agree_or_one_side_has_none() {
     let source = master(1, "Box", Some(A), Some(B));
@@ -331,6 +336,7 @@ fn a_formula_that_calls_use_is_noted_and_one_that_ends_in_use_is_not() {
 /// Styles whose links point anywhere among 0 to 15 (themselves, each other in cycles, nowhere), shapes whose links and colours point anywhere, and
 /// tables that overlap or clash, from and into: whatever the case, the copy ends, leaves what the target had, and points only at what exists.
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the exercise's colour indices are whole numbers from 20 to 33, within i64")]
 fn random_style_graphs_and_colour_tables_copy_without_loops_or_dangling_links() {
     for case in 1..=400_u64 {
         let mut rng = Rng(case.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
@@ -412,14 +418,8 @@ fn random_style_graphs_and_colour_tables_copy_without_loops_or_dangling_links() 
     }
 }
 
-// ------------------------------------------------------------------------------------------------------------- the work a copy does
-
-use std::time::Instant;
-
-use super::{COLOUR_ENTRIES_EXAMINED, SHEET_COMPARES, SHEETS_FINGERPRINTED};
-
 fn compares() -> usize {
-    SHEET_COMPARES.with(std::cell::Cell::get)
+    crate::tally::stencil::sheet_compares()
 }
 
 /// A document whose styles 1 to `n` are all called "Same", style k based on k + 1 (the last on the root), each with a sheet of its own. A master of
@@ -450,7 +450,7 @@ fn a_chain_of_styles_with_as_many_alike_named_in_the_drawing_is_one_comparison_e
     let n = 3_000;
     let from = alike_styles(n, true);
     let mut doc = alike_styles(n, false);
-    SHEET_COMPARES.with(|c| c.set(0));
+    crate::tally::stencil::reset();
     let started = Instant::now();
     let brought = bring_master(&mut doc, &from, 0, BOTH).unwrap();
     println!("{n} styles against {n} of the name: {:?}, {} sheets compared", started.elapsed(), compares());
@@ -478,10 +478,11 @@ fn a_drawing_of_alike_named_styles_that_differ_costs_the_chain_a_hash_each_and_n
             })
             .unwrap();
         }
+        crate::tally::stencil::reset();
         let brought = bring_master(&mut doc, &from, 0, BOTH).unwrap();
         assert_eq!(brought.styles_added, n as usize);
         assert_eq!(compares(), 0, "nothing the drawing has hashes as the chain's does");
-        SHEETS_FINGERPRINTED.with(std::cell::Cell::get)
+        crate::tally::stencil::sheets_fingerprinted()
     };
     let (small, large) = (count(6_000), count(12_000));
     println!("6,000 styles: {small} sheets fingerprinted, 12,000: {large}");
@@ -519,16 +520,14 @@ fn a_great_many_colour_numbers_cost_the_two_tables_once_and_not_a_scan_each() {
     }
     m.shapes = ShapeList::from_vec(list);
     from.add_master(m).unwrap();
-    COLOUR_ENTRIES_EXAMINED.with(|c| c.set(0));
+    crate::tally::stencil::reset();
     let started = Instant::now();
     let brought = bring_master(&mut doc, &from, 0, BOTH);
     let took = started.elapsed();
-    println!("300,000 colour numbers: {took:?}, {} table entries examined", COLOUR_ENTRIES_EXAMINED.with(std::cell::Cell::get));
+    println!("300,000 colour numbers: {took:?}, {} table entries examined", crate::tally::stencil::colour_entries_examined());
     // The drawing's table is the source's, so every colour is found where it is and nothing is added.
     assert_eq!(brought.map(|b| (b.added, b.colours_added)), Ok((true, 0)));
-    assert_eq!(COLOUR_ENTRIES_EXAMINED.with(std::cell::Cell::get), 8_192, "each table once");
-    // A hang guard and no measure of cost (the count above is the claim; the copy takes a second or two at load 50).
-    assert!(took < std::time::Duration::from_secs(60), "{took:?}");
+    assert_eq!(crate::tally::stencil::colour_entries_examined(), 8_192, "each table once");
 }
 
 // ------------------------------------------------------------------------------------------------------ what a copy keeps of the stencil's text
@@ -712,8 +711,6 @@ fn a_shape_that_names_a_master_is_copied_even_when_no_link_or_colour_changes() {
     let brought = bring_master(&mut doc, &from, 0, BOTH).unwrap();
     assert_eq!(doc.master(brought.id).unwrap().shapes.get(0).unwrap().raw.get("Master"), None);
 }
-
-mod kept;
 
 #[test]
 fn a_master_brought_from_a_file_leaves_the_name_of_its_part_and_the_rel_of_its_row_behind() {

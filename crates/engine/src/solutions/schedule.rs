@@ -1,5 +1,5 @@
-//! **What the Schedule stencils build**: calendars ([`calendar`]), Gantt charts ([`gantt`]) and timelines ([`timeline`]). Each builder is an engine command with params and no
-//! dialog, whose result is cell writes and shapes in **one undo step** (`cmd/schedule.rs`); a window's drop dialog only gathers the params and calls the command.
+//! **What the Schedule stencils build**: calendars (`calendar`), Gantt charts (`gantt`) and timelines (`timeline`). Each builder is an engine command with params and no
+//! dialog, whose result is cell writes and shapes in **one undo step** (`cmd/diagrams/schedule.rs`); a window's drop dialog only gathers the params and calls the command.
 //!
 //! * Our rule: a drop of a calendar, a Gantt Chart frame or a timeline builds it with its defaults in the drop's own undo step, and a program's drop opens no dialog; a
 //!   milestone, an interval, a marker, an appointment or a multi-day event takes its dates from where it lands; a form that follows another refuses a page with nothing to follow, and the drop
@@ -35,9 +35,6 @@ pub fn settings(doc: &Document, page: u32, id: u32, now: Option<i64>) -> Option<
     }
     let role = timeline::Role::of(master)?;
     Some(json!({"command": "timeline.configure", "kind": timeline::role_word(role), "params": timeline::settings(doc, page, id, role, today)?}))
-}
-
-    matches!(calendar::Kind::of(id), Some(kind) if !matches!(kind, calendar::Kind::Appointment | calendar::Kind::Event))
 }
 
 /// What a drop built, in words for the drop's answer.
@@ -84,3 +81,7 @@ fn drop_dates(doc: &mut Document, page: u32, id: u32, kind: calendar::Kind, at: 
     }
     Ok(calendar::Request { date: Some(day), ..calendar::Request::default() })
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../unit-tests/crates/engine/src/solutions/schedule/seams.rs"]
+pub mod seams;

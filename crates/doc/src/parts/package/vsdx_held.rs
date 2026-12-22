@@ -1,5 +1,13 @@
+//! What a VSDX package holds at the document level that the model has no other field for.
+
+use super::{Kept, Rel};
+use crate::sheet::raw::{RawElement, RawNode, local_name};
+use std::sync::Arc;
 
 /// The name DiaCraft states as the application that wrote a file (`docProps/app.xml`, `Application`): the writers of the VSDX format set it, and
+/// `VsdxHeld::names_diacraft` reads it back.
+pub const DIACRAFT_APPLICATION: &str = "DiaCraft";
+
 /// One row of `[Content_Types].xml`. Filled by the VSDX reader, written back by the VSDX writer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ContentTypeRow {
@@ -44,12 +52,14 @@ impl VsdxHeld {
     pub fn application(&self) -> Option<String> {
         let (_, kept) = self.props_rest.iter().find(|(name, _)| &**name == "Properties")?;
         kept.kept.iter().find_map(|placed| match &placed.node {
+            RawNode::Element(e) if local_name(&e.name) == "Application" => Some(e.text().trim().chars().take(64).collect()),
             _ => None,
         })
     }
 
     /// Whether the package says DiaCraft wrote it: its `Application` is [`DIACRAFT_APPLICATION`] (white space round it is none), as the extended properties of every file the VSDX writers make say.
     #[must_use]
+    pub(crate) fn names_diacraft(&self) -> bool {
         self.application().is_some_and(|name| name.trim() == DIACRAFT_APPLICATION)
     }
 

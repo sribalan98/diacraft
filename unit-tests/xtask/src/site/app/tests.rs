@@ -1,16 +1,18 @@
 //! Tests of the web app's part of the site checks: the rewrite of Trunk's page, the reading of a WebAssembly module's memory, the `_headers` block
-//! of the app, the copy into the output folders (the module cut into parts, the data beside them, the manifest and the loader: `parts_tests.rs` tests those on their own) and the
+//! of the app, the copy into the output folders (the module cut into parts, the data beside them, the manifest and the loader: `parts::tests` tests those on their own) and the
 //! check of what was copied.
 
-use super::app::{self, Web};
-use super::parts;
-use super::{Mode, check, headers, parse};
+use super::super::app::{self, Web};
+use super::super::parts;
+use super::super::{Mode, headers, parse, tests::check};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+const TABLE: &str = include_str!("tests.tsv");
+
 /// A page as Trunk writes it, with its inline start script (the file names are made up).
-pub(super) const TRUNK_PAGE: &str = r#"<!DOCTYPE html>
+pub(in crate::site) const TRUNK_PAGE: &str = r#"<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -37,36 +39,38 @@ window.wasmBindings = bindings;
 "#;
 
 /// The names Trunk gives the files at the app's root in [`TRUNK_PAGE`]: a hash of 16 digits (its own), which `assemble` replaces by the SHA-256 of the file.
-pub(super) const TRUNK_ICON: &str = "diacraft-icon-256-00112233445566aa.png";
-pub(super) const TRUNK_CSS: &str = "page-00112233445566bb.css";
-pub(super) const TRUNK_GLUE: &str = "diacraft-web-00112233445566cc.js";
-pub(super) const TRUNK_WASM: &str = "diacraft-web-00112233445566dd_bg.wasm";
+pub(in crate::site) const TRUNK_ICON: &str = "diacraft-icon-256-00112233445566aa.png";
+pub(in crate::site) const TRUNK_CSS: &str = "page-00112233445566bb.css";
+pub(in crate::site) const TRUNK_GLUE: &str = "diacraft-web-00112233445566cc.js";
+pub(in crate::site) const TRUNK_WASM: &str = "diacraft-web-00112233445566dd_bg.wasm";
 
 /// The content of the glue Trunk made, in the tests.
-pub(super) const GLUE: &str =
+pub(in crate::site) const GLUE: &str =
     "import * as inline from './snippets/eframe-1/inline0.js';\nexport default async function init(o) { return fetch(o.module_or_path); }\n";
 
 /// The pages' `_headers` (`site/_headers`), in short: the strict policy and the three headers under `/*`, and nothing of the app's.
-pub(super) const PAGES_HEADERS: &str = "/*\n  Content-Security-Policy: default-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self'; style-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()\n";
+pub(in crate::site) const PAGES_HEADERS: &str = "/*\n  Content-Security-Policy: default-src 'self'; script-src 'self'; connect-src 'self' https://api.github.com; img-src 'self'; style-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()\n";
 
 /// The app's `_headers` (`apps/diacraft-web/_headers`), in short: its own policy and the three headers under `/*`, and the rules that cache the app's hashed files for good.
-pub(super) const HEADERS: &str = "/*\n  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self'; style-src 'self'; manifest-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()\n\n/parts/*\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n\n/stencils/*\n  Cache-Control: public, max-age=31536000, immutable\n\n/diacraft-web-*.js\n  Cache-Control: public, max-age=31536000, immutable\n\n/page-*.css\n  Cache-Control: public, max-age=31536000, immutable\n\n/diacraft-icon-256-*.png\n  Cache-Control: public, max-age=31536000, immutable\n\n/.well-known/mcp-registry-auth\n  Content-Type: text/plain; charset=utf-8\n";
+pub(in crate::site) const HEADERS: &str = "/*\n  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self'; style-src 'self'; manifest-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'\n  X-Content-Type-Options: nosniff\n  Referrer-Policy: no-referrer\n  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()\n\n/parts/*\n  Cache-Control: public, max-age=31536000, immutable\n\n/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n\n/stencils/*\n  Cache-Control: public, max-age=31536000, immutable\n\n/diacraft-web-*.js\n  Cache-Control: public, max-age=31536000, immutable\n\n/page-*.css\n  Cache-Control: public, max-age=31536000, immutable\n\n/diacraft-icon-256-*.png\n  Cache-Control: public, max-age=31536000, immutable\n\n/.well-known/mcp-registry-auth\n  Content-Type: text/plain; charset=utf-8\n";
 
 /// The registry's proof of the domain (`apps/diacraft-web/mcp-registry-auth`), as a record of its form with a made-up key: 32 bytes of zeros.
-pub(super) const PROOF: &str = "v=MCPv1; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n";
+pub(in crate::site) const PROOF: &str = "v=MCPv1; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n";
 
 /// The app's page for an address with no file (`apps/diacraft-web/404.html`), in short.
-pub(super) const NOT_FOUND: &str = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Page not found · DiaCraft</title></head><body><h1>This page is not here</h1><p><a href=\"/\">Go to the DiaCraft home page</a></p></body></html>\n";
+pub(in crate::site) const NOT_FOUND: &str = "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>Page not found · DiaCraft</title></head><body><h1>This page is not here</h1><p><a href=\"/\">Go to the DiaCraft home page</a></p></body></html>\n";
 
 /// A WebAssembly module with only a header: valid, and no memory at all.
-pub(super) const EMPTY_WASM: &[u8] = b"\0asm\x01\0\0\0";
+pub(in crate::site) const EMPTY_WASM: &[u8] = b"\0asm\x01\0\0\0";
 
-pub(super) struct Dir(PathBuf);
 // ------------------------------------------------------------------------------------------------------------- the registry's proof of the domain
 
 /// The route and the one header of the rule that serves the proof as text.
 const PROOF_ROUTE: &str = "/.well-known/mcp-registry-auth";
 
+// --------------------------------------------------------------------------------------------------------- the pages' links to the app
+
+pub(in crate::site) const PAGE: &str = r##"<!DOCTYPE html><html lang="en"><head><title>Drawing</title><meta name="description" content="A drawing guide." />
 <link rel="canonical" href="https://example.invalid/" /><meta property="og:url" content="https://example.invalid/" />
 <meta property="og:title" content="Drawing" /><meta property="og:description" content="A drawing guide." />
 <meta property="og:image" content="https://example.invalid/assets/social.jpg" />
@@ -111,7 +115,7 @@ const PROOF_ROUTE: &str = "/.well-known/mcp-registry-auth";
 </head><body><main><a data-app="" href="https://app.example.invalid/">Open the app</a></main></body></html>"##;
 
 /// A second page of the pages, at `/guides/one`.
-pub(super) const GUIDE: &str = r##"<!DOCTYPE html><html lang="en"><head><title>One</title><meta name="description" content="A guide." />
+pub(in crate::site) const GUIDE: &str = r##"<!DOCTYPE html><html lang="en"><head><title>One</title><meta name="description" content="A guide." />
 <link rel="canonical" href="https://example.invalid/guides/one" /><meta property="og:url" content="https://example.invalid/guides/one" />
 <meta property="og:title" content="One" /><meta property="og:description" content="A guide." />
 <meta property="og:image" content="https://example.invalid/assets/social.jpg" />
@@ -140,9 +144,11 @@ pub(super) const GUIDE: &str = r##"<!DOCTYPE html><html lang="en"><head><title>O
 // ------------------------------------------------------------------------------------------------------------------------------ assembling
 
 /// The release workflow as far as the pages' check reads it: the list of the files its last job expects, which here is the one file every download of [`site_json`] is.
-pub(super) const WORKFLOW: &str =
+pub(in crate::site) const WORKFLOW: &str =
     "jobs:\n  checksums:\n    steps:\n      - run: |\n          expected=$(printf '%s\\n' \"diacraft-$VERSION-a.zip\" | sort)\n";
 
+/// The web app manifest of the app, as the repository has it.
+pub(in crate::site) const MANIFEST: &str = r##"{
   "name": "DiaCraft",
   "short_name": "DiaCraft",
   "description": "Open-source diagramming in the browser.",
@@ -158,22 +164,26 @@ pub(super) const WORKFLOW: &str =
 }
 "##;
 
+/// A loader as small as the check needs: it names the manifest and starts the program from a stream.
+pub(in crate::site) const LOADER: &str = "// the loader\nconst manifest = await (await fetch('./manifest.json')).json();\nconst glue = await import(new URL(manifest.glue, location.href).href);\nawait glue.default({ module_or_path: new Response(new ReadableStream({}), { headers: { 'Content-Type': 'application/wasm' } }) });\n";
+
+pub(in crate::site) struct Dir(PathBuf);
 
 impl Dir {
-    pub(super) fn new(tag: &str) -> Self {
+    pub(in crate::site) fn new(tag: &str) -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let path = std::env::temp_dir().join(format!("diacraft-site-app-{tag}-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
         fs::create_dir(&path).unwrap();
         Dir(path)
     }
 
-    pub(super) fn write(&self, name: &str, content: impl AsRef<[u8]>) {
+    pub(in crate::site) fn write(&self, name: &str, content: impl AsRef<[u8]>) {
         let path = self.0.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
     }
 
-    pub(super) fn path(&self) -> &Path {
+    pub(in crate::site) fn path(&self) -> &Path {
         &self.0
     }
 }
@@ -182,6 +192,12 @@ impl Drop for Dir {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).unwrap();
     }
+}
+
+fn rows_for(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
 }
 
 // ------------------------------------------------------------------------------------------------------------------------- the page rewrite
@@ -237,7 +253,7 @@ fn custom(text: &[u8]) -> Vec<u8> {
 }
 
 /// A module with the given sections, as (id, payload).
-pub(super) fn module(sections: &[(u8, Vec<u8>)]) -> Vec<u8> {
+pub(in crate::site) fn module(sections: &[(u8, Vec<u8>)]) -> Vec<u8> {
     let mut bytes = EMPTY_WASM.to_vec();
     for (id, payload) in sections {
         bytes.push(*id);
@@ -322,7 +338,7 @@ fn the_apps_file_is_checked_as_its_own_and_the_pages_policy_stays_strict() {
     assert!(headers::check_app(PAGES_HEADERS).unwrap_err().contains("script-src"));
     assert!(headers::check_pages(HEADERS, false).unwrap_err().contains("script-src"));
     // The hashed files of the app must be cached for good, or a visitor asks about 17 MB on every visit.
-    for route in super::headers::APP_CACHE_ROUTES {
+    for route in super::super::headers::APP_CACHE_ROUTES {
         let without = HEADERS.replace(&format!("\n\n{route}\n  Cache-Control: public, max-age=31536000, immutable"), "");
         assert_ne!(without, HEADERS, "{route}");
         let error = headers::check_app(&without).unwrap_err();
@@ -340,19 +356,8 @@ fn the_apps_file_is_checked_as_its_own_and_the_pages_policy_stays_strict() {
 #[test]
 fn the_apps_policy_is_exactly_the_one_it_needs_and_nothing_looser() {
     let app_csp = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'; img-src 'self'; style-src 'self'; manifest-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
-    for (from, to, diagnostic) in [
-        ("'self' 'wasm-unsafe-eval'", "'self' 'wasm-unsafe-eval' 'unsafe-inline'", "script-src"),
-        ("'self' 'wasm-unsafe-eval'", "'self' 'unsafe-eval'", "script-src"),
-        ("'self' 'wasm-unsafe-eval'", "'self'", "script-src"),
-        ("connect-src 'self'", "connect-src 'self' https://api.github.com", "connect-src"),
-        ("style-src 'self'", "style-src 'self' 'unsafe-inline'", "style-src"),
-        ("img-src 'self'", "img-src 'self' data:", "img-src"),
-        ("; form-action 'none'", "", "missing form-action"),
-        ("; manifest-src 'self'", "", "missing manifest-src"),
-        ("manifest-src 'self'", "manifest-src 'self' https://cdn.invalid", "manifest-src"),
-        ("; form-action 'none'", "; form-action 'none'; worker-src blob:", "worker-src"),
-        ("; base-uri 'none'", "; base-uri 'none'; base-uri 'none'", "duplicate"),
-    ] {
+    for row in rows_for("csp", 11) {
+        let (from, to, diagnostic) = (row.get("input"), row.get("expected"), row.get("diagnostic"));
         let headers = HEADERS.replace(app_csp, &app_csp.replace(from, to));
         let error = headers::check_app(&headers).unwrap_err();
         assert!(error.contains(diagnostic), "{from} -> {to}: {error}");
@@ -371,12 +376,8 @@ fn the_apps_file_sets_its_policy_and_three_headers_for_every_path_and_a_cache_he
         let error = headers::check_app(&HEADERS.replacen("/*\n", &format!("/*\n  {extra}\n"), 1)).unwrap_err();
         assert!(error.contains("nothing else"), "{extra}: {error}");
     }
-    for (header, missing) in [
-        ("  Content-Security-Policy", "content-security-policy"),
-        ("  X-Content-Type-Options", "x-content-type-options"),
-        ("  Referrer-Policy", "referrer-policy"),
-        ("  Permissions-Policy", "permissions-policy"),
-    ] {
+    for row in rows_for("app_headers", 4) {
+        let (header, missing) = (row.get("input"), row.get("expected"));
         let without: String = HEADERS.lines().filter(|l| !l.starts_with(header)).map(|l| format!("{l}\n")).collect();
         let error = headers::check_app(&without).unwrap_err();
         assert!(error.contains(&format!("missing {missing}")), "{header}: {error}");
@@ -395,7 +396,7 @@ fn the_apps_file_sets_its_policy_and_three_headers_for_every_path_and_a_cache_he
         let error = headers::check_app(&headers).unwrap_err();
         assert!(error.contains("/parts/*") && error.contains("immutable caching for at least 30 days"), "{weak}: {error}");
     }
-    // No other route, and no detach (the app is no block of the pages' file any more: there is no policy of the pages to take away).
+    // No other route, and no detach (the app is no block of the pages' file: there is no policy of the pages to take away).
     let error = headers::check_app(&format!("{HEADERS}\n/start.js\n  Cache-Control: public, max-age=31536000, immutable\n")).unwrap_err();
     assert!(error.contains("a rule for /start.js") && error.contains("and no other"), "{error}");
     for bad in ["/*\n  ! Content-Security-Policy\n", "/parts/*\n  ! Cache-Control\n"] {
@@ -425,11 +426,8 @@ fn the_apps_file_has_one_rule_for_the_proof_of_the_domain_that_sets_its_type_as_
     let error = headers::check_app(&without).unwrap_err();
     assert!(error.contains(PROOF_ROUTE) && error.contains("text"), "{error}");
     // It sets that type and no other header, and not another type.
-    for (extra, said) in [
-        ("Cache-Control: public, max-age=31536000, immutable", "sets a content type and nothing else"),
-        ("Content-Security-Policy: default-src 'self'", "sets a content type and nothing else"),
-        ("Access-Control-Allow-Origin: *", "sets a content type and nothing else"),
-    ] {
+    for row in rows_for("app_extra", 3) {
+        let (extra, said) = (row.get("input"), row.get("expected"));
         let error = headers::check_app(&format!("{HEADERS}  {extra}\n")).unwrap_err();
         assert!(error.contains(PROOF_ROUTE) && error.contains(said), "{extra}: {error}");
     }
@@ -449,8 +447,8 @@ fn assembling_puts_the_proof_of_the_domain_at_its_well_known_path_as_a_file_of_i
     let out = root.path().join("dist/app");
     // A real file at the address the registry fetches, with the repository's record in it as it is; the folder is not skipped as the dot-named files of a build are.
     assert_eq!(fs::read_to_string(out.join(".well-known/mcp-registry-auth")).unwrap(), PROOF);
-    app::check(&out).unwrap();
-    assert!(app::check(&out).unwrap().files.iter().any(|(name, _)| name == ".well-known/mcp-registry-auth"));
+    app::check_with(&out, &[]).unwrap();
+    assert!(app::check_with(&out, &[]).unwrap().files.iter().any(|(name, _)| name == ".well-known/mcp-registry-auth"));
 }
 
 /// The record of the repository (`apps/diacraft-web/mcp-registry-auth`) is what a build puts at the well-known path: the public key of the pair the registry's login uses, a
@@ -463,7 +461,7 @@ fn the_record_of_the_repository_is_a_record_and_a_build_of_it_passes() {
     root.write("apps/diacraft-web/mcp-registry-auth", &record);
     assemble(&root, "dist/app").unwrap();
     assert_eq!(fs::read_to_string(root.path().join("dist/app/.well-known/mcp-registry-auth")).unwrap(), record);
-    app::check(&root.path().join("dist/app")).unwrap();
+    app::check_with(&root.path().join("dist/app"), &[]).unwrap();
 }
 
 /// The repository's own `_headers` and record, which a release sends, make an app folder that passes the check, and Pages, reading that file, sends the proof as text and keeps it
@@ -477,8 +475,8 @@ fn the_repositorys_own_headers_and_record_make_an_app_folder_that_passes_the_che
     headers::check_app(&fs::read_to_string(root.path().join("apps/diacraft-web/_headers")).unwrap()).unwrap();
     assemble(&root, "dist/app").unwrap();
     let out = root.path().join("dist/app");
-    app::check(&out).unwrap();
-    let rules = super::cache::Headers::parse(&fs::read_to_string(out.join("_headers")).unwrap()).unwrap();
+    app::check_with(&out, &[]).unwrap();
+    let rules = super::super::cache::Headers::parse(&fs::read_to_string(out.join("_headers")).unwrap()).unwrap();
     let sent = rules.resolve("/.well-known/mcp-registry-auth");
     assert_eq!(sent.get("content-type").map(Vec::as_slice), Some(&["text/plain; charset=utf-8".to_owned()][..]), "{sent:?}");
     assert!(!sent.contains_key("cache-control"), "{sent:?}");
@@ -505,7 +503,7 @@ fn assembling_puts_the_repositorys_page_for_a_missing_file_at_the_root_of_the_ap
     assemble(&root, "dist/app").unwrap();
     let out = root.path().join("dist/app");
     assert_eq!(fs::read_to_string(out.join("404.html")).unwrap(), page);
-    app::check(&out).unwrap();
+    app::check_with(&out, &[]).unwrap();
 }
 
 #[test]
@@ -539,18 +537,8 @@ fn a_record_is_one_or_more_lines_of_the_registrys_form_and_nothing_the_catch_all
         app::registry_record(good).unwrap_or_else(|e| panic!("{good:?}: {e}"));
     }
     app::registry_record(&format!("{PROOF}{PROOF}")).unwrap();
-    for (bad, said) in [
-        ("", "empty"),
-        ("\n\n", "empty"),
-        ("<!DOCTYPE html><html></html>", "not a record"),
-        ("v=MCPv2; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "not a record"),
-        ("v=MCPv1; k=rsa; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "not a record"),
-        ("v=MCPv1; k=ed25519; p=AAAA", "32-byte"),
-        ("v=MCPv1; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", "32-byte"),
-        ("v=MCPv1; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA!=", "base64"),
-        ("v=MCPv1; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\nhello", "not a record"),
-        ("v=MCPv1; k=ed25519; p=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\0", "control character"),
-    ] {
+    for row in rows_for("registry", 10) {
+        let (bad, said) = (row.get("input"), row.get("expected"));
         let error = app::registry_record(bad).unwrap_err();
         assert!(error.contains(said), "{bad:?}: {error}");
     }
@@ -636,9 +624,6 @@ fn the_web_flags_are_read_and_a_bad_line_gets_the_usage() {
     }
 }
 
-// --------------------------------------------------------------------------------------------------------- the pages' links to the app
-
-pub(super) const PAGE: &str = r##"<!DOCTYPE html><html lang="en"><head><title>Drawing</title><meta name="description" content="A drawing guide." />
 fn site(headers: &str) -> Dir {
     let dir = Dir::new("pages");
     dir.write("index.html", PAGE);
@@ -694,7 +679,7 @@ fn out_dir() -> Dir {
 }
 
 /// [`out_dir`] with `module` as the module Trunk made.
-pub(super) fn out_dir_with(module: &[u8]) -> Dir {
+pub(in crate::site) fn out_dir_with(module: &[u8]) -> Dir {
     let root = repo();
     root.write(&format!("dist/web/{TRUNK_WASM}"), module);
     let out = Dir::new("out");
@@ -705,7 +690,7 @@ pub(super) fn out_dir_with(module: &[u8]) -> Dir {
 #[test]
 fn a_finished_app_folder_passes_and_reports_each_file_with_its_size() {
     let out = out_dir();
-    let report = app::check(out.path()).unwrap();
+    let report = app::check_with(out.path(), &[]).unwrap();
     let names: Vec<&str> = report.files.iter().map(|(n, _)| n.as_str()).collect();
     // The names with a hash in them are told by their shape: the module is one part (it is a header), and the data is nine files and one for each catalog; the search files are the three beside the page, and the page for a missing file is one more.
     assert_eq!(names.len(), 26 + diacraft_i18n::CATALOG_ASSETS.len(), "{names:?}");
@@ -764,12 +749,12 @@ fn a_finished_app_folder_passes_and_reports_each_file_with_its_size() {
         if name.starts_with("snippets/") {
             continue;
         }
-        let digits = super::cache::name_hash(name).unwrap_or_else(|| panic!("{name} has no hash in its name"));
+        let digits = super::super::cache::name_hash(name).unwrap_or_else(|| panic!("{name} has no hash in its name"));
         assert!(parts::sha256(&fs::read(out.path().join(name)).unwrap()).starts_with(digits), "{name}: the hash is not its own");
     }
     assert!(!names.iter().any(|n| n.ends_with("_bg.wasm")), "the module whole is not in the app: {names:?}");
     assert_eq!(report.total, report.files.iter().map(|(_, b)| *b).sum::<u64>());
-    assert_eq!(report.module, super::parts::Module { bytes: 8, parts: vec![8] });
+    assert_eq!(report.module, super::super::parts::Module { bytes: 8, parts: vec![8] });
     let lines = report.lines();
     assert!(lines.iter().any(|l| l.starts_with("site: app/parts/diacraft-web-1-") && l.ends_with("0.00 MiB (8 bytes)")), "{lines:?}");
     assert!(lines.iter().any(|l| l.contains("the module is 0.00 MiB (8 bytes) in 1 parts, none over 8.00 MiB")), "{lines:?}");
@@ -782,7 +767,7 @@ fn icon_out() -> String {
     format!("diacraft-icon-256-{}.png", &parts::sha256(b"png")[..16])
 }
 
-pub(super) fn glue_out() -> String {
+pub(in crate::site) fn glue_out() -> String {
     format!("diacraft-web-{}.js", &parts::sha256(GLUE.as_bytes())[..16])
 }
 
@@ -815,7 +800,7 @@ fn css_ref(out: &Dir) -> String {
 fn refuses(change: impl Fn(&Dir), diagnostic: &str) {
     let out = out_dir();
     change(&out);
-    let error = app::check(out.path()).unwrap_err();
+    let error = app::check_with(out.path(), &[]).unwrap_err();
     assert!(error.contains(diagnostic), "expected {diagnostic:?} in {error:?}");
 }
 
@@ -893,42 +878,13 @@ fn the_check_holds_the_web_app_manifest_and_its_icons() {
     );
     refuses(|o| fs::remove_file(o.path().join("diacraft.webmanifest")).unwrap(), "`diacraft.webmanifest` names a file the build did not make");
     // What it says.
-    for (from, to, diagnostic) in [
-        ("\"display\": \"standalone\"", "\"display\": \"browser\"", "must be `standalone`"),
-        ("\"display\": \"standalone\"", "\"display\": \"minimal-ui\"", "must be `standalone`"),
-        ("\"start_url\": \"./\"", "\"start_url\": \"/app/\"", "`start_url` is `/app/`"),
-        ("\"scope\": \"./\"", "\"scope\": \"/app/\"", "`scope` is `/app/`"),
-        // The app works from any folder, so its start page and scope are the folder of the manifest, and the root of a site (`/`, which a copy in a folder is not) is refused.
-        ("\"start_url\": \"./\"", "\"start_url\": \"/\"", "`start_url` is `/`, and must be `./`"),
-        ("\"scope\": \"./\"", "\"scope\": \"/\"", "`scope` is `/`, and must be `./`"),
-        ("\"start_url\": \"./\"", "\"start_url\": \"./index.html\"", "`start_url` is `./index.html`, and must be `./`"),
-        ("\"scope\": \"./\"", "\"scope\": \".\"", "`scope` is `.`, and must be `./`"),
-        // An id is read from the root of the site whatever it says, so the app has none: the browser takes the start page.
-        ("\"name\": \"DiaCraft\"", "\"id\": \"/\",\n  \"name\": \"DiaCraft\"", "it has the key `id`"),
-        ("\"name\": \"DiaCraft\"", "\"id\": \"./\",\n  \"name\": \"DiaCraft\"", "it has the key `id`"),
-        ("\"start_url\": \"./\"", "\"start_url\": \"https://diacraft.invalid/\"", "`start_url` is `https://diacraft.invalid/`"),
-        ("\"name\": \"DiaCraft\"", "\"name\": \"\"", "`name` must be text"),
-        ("\"theme_color\": \"#202020\"", "\"theme_color\": \"gray\"", "#rrggbb"),
-        ("\"background_color\": \"#181818\"", "\"background_color\": \"#18181\"", "#rrggbb"),
-        ("\"purpose\": \"any\" },\n    { \"src\": \"icon-512", "\"purpose\": \"monochrome\" },\n    { \"src\": \"icon-512", "purpose"),
-        ("icon-192.png\", \"sizes\": \"192x192\"", "icon-192.png\", \"sizes\": \"192x193\"", "`WxW`"),
-        (
-            "\"type\": \"image/png\", \"purpose\": \"any\" },\n    { \"src\"",
-            "\"type\": \"image/webp\", \"purpose\": \"any\" },\n    { \"src\"",
-            "image/png",
-        ),
-        ("\"src\": \"icon-192.png\"", "\"src\": \"gone.png\"", "not a file beside the page"),
-        ("\"src\": \"icon-192.png\"", "\"src\": \"../icon.png\"", "not a file beside the page"),
-        ("\"src\": \"icon-192.png\"", "\"src\": \"https://cdn.invalid/i.png\"", "not a file beside the page"),
-        ("\"icons\": [", "\"serviceworker\": {\"src\": \"sw.js\"},\n  \"icons\": [", "`serviceworker`"),
-        ("\"icons\": [", "\"related_applications\": [],\n  \"icons\": [", "`related_applications`"),
-        ("\"icons\": [", "\"shortcuts\": [],\n  \"icons\": [", "`shortcuts`"),
-    ] {
+    for row in rows_for("manifest", 23) {
+        let (from, to, diagnostic) = (row.get("input"), row.get("expected"), row.get("diagnostic"));
         assert!(MANIFEST.contains(from), "{from}");
         let changed = MANIFEST.replace(from, to);
         let out = out_dir();
         out.write("diacraft.webmanifest", &changed);
-        let error = app::check(out.path()).unwrap_err();
+        let error = app::check_with(out.path(), &[]).unwrap_err();
         assert!(error.contains(diagnostic), "{from} -> {to}: expected {diagnostic:?} in {error:?}");
     }
     // The icons are the sizes they say, and both sizes an installable page needs are there.
@@ -939,7 +895,7 @@ fn the_check_holds_the_web_app_manifest_and_its_icons() {
     assert_ne!(only_192, MANIFEST);
     let out = out_dir();
     out.write("diacraft.webmanifest", only_192);
-    assert!(app::check(out.path()).unwrap_err().contains("no icon of 512 by 512"));
+    assert!(app::check_with(out.path(), &[]).unwrap_err().contains("no icon of 512 by 512"));
     // Not JSON, not an object, and a name the site does not use.
     refuses(|o| o.write("diacraft.webmanifest", "{ not json"), "it is not JSON");
     refuses(|o| o.write("diacraft.webmanifest", "[]"), "not a JSON object");
@@ -949,27 +905,20 @@ fn the_check_holds_the_web_app_manifest_and_its_icons() {
 
 #[test]
 fn a_png_header_gives_its_size_and_nothing_else_does() {
-    assert_eq!(super::web_manifest::png_size(&png(192, 512)), Some((192, 512)));
-    assert_eq!(super::web_manifest::png_size(&png(1, 1)), Some((1, 1)));
-    assert_eq!(super::web_manifest::png_size(b""), None);
-    assert_eq!(super::web_manifest::png_size(&png(192, 192)[..23]), None);
+    assert_eq!(super::super::web_manifest::png_size(&png(192, 512)), Some((192, 512)));
+    assert_eq!(super::super::web_manifest::png_size(&png(1, 1)), Some((1, 1)));
+    assert_eq!(super::super::web_manifest::png_size(b""), None);
+    assert_eq!(super::super::web_manifest::png_size(&png(192, 192)[..23]), None);
     let mut bad = png(192, 192);
     bad[12] = b'X';
-    assert_eq!(super::web_manifest::png_size(&bad), None);
+    assert_eq!(super::super::web_manifest::png_size(&bad), None);
 }
 
 /// The strings below are text the check looks for in a script: they are written into files and never run.
 #[test]
 fn the_check_fails_on_a_script_that_reaches_the_network_or_evaluates_text() {
-    for (banned, word) in [
-        ("new XMLHttpRequest()", "XMLHttpRequest"),
-        ("new WebSocket('x')", "WebSocket"),
-        ("navigator.sendBeacon('x')", "sendBeacon"),
-        ("new EventSource('x')", "EventSource"),
-        ("new Function('x')", "new Function"),
-        ("eval('x')", "eval("),
-        ("importScripts('x')", "importScripts"),
-    ] {
+    for row in rows_for("script_global", 7) {
+        let (banned, word) = (row.get("input"), row.get("expected"));
         refuses(|o| o.write(&glue(o), format!("{GLUE}{banned};\n")), word);
     }
     refuses(|o| o.write(&glue(o), format!("{GLUE}const u = 'https://example.invalid/x';\n")), "loads nothing from another site");
@@ -983,9 +932,9 @@ fn the_check_fails_on_a_script_that_reaches_the_network_or_evaluates_text() {
 #[test]
 fn the_check_fails_on_a_module_that_has_a_shared_memory_and_the_build_on_one_that_is_not_a_module() {
     let out = out_dir_with(&module(&[(5, vec![1, 0x03, 1, 2])]));
-    assert!(app::check(out.path()).unwrap_err().contains("shared memory"));
+    assert!(app::check_with(out.path(), &[]).unwrap_err().contains("shared memory"));
     let out = out_dir_with(&[EMPTY_WASM, &[5, 0x7f, 1]].concat());
-    assert!(app::check(out.path()).unwrap_err().contains("could not be read"));
+    assert!(app::check_with(out.path(), &[]).unwrap_err().contains("could not be read"));
     // A module that is an error page saved under its name does not get as far as being cut.
     let root = repo();
     root.write(&format!("dist/web/{TRUNK_WASM}"), "<html>Not found</html>");
@@ -1000,10 +949,10 @@ fn the_check_fails_on_a_module_that_has_a_shared_memory_and_the_build_on_one_tha
 fn a_module_that_carries_the_names_of_the_formats_it_reads_passes() {
     let text = b"http://schemas.microsoft.com/visio/2010/relationships/ application/vnd.ms-visio.page+xml Copyright (c) The Example Authors";
     let out = out_dir_with(&[EMPTY_WASM, custom(text).as_slice()].concat());
-    app::check(out.path()).unwrap();
+    app::check_with(out.path(), &[]).unwrap();
     // The pages' own text still is: the script of the app, here.
     out.write("start.js", "import init from './diacraft-web-abc.js'; init(); // Microsoft");
-    assert!(app::check(out.path()).unwrap_err().contains("banned name microsoft"));
+    assert!(app::check_with(out.path(), &[]).unwrap_err().contains("banned name microsoft"));
 }
 
 #[test]
@@ -1023,8 +972,8 @@ fn the_check_holds_each_file_to_the_budget_below_the_limit_of_pages_and_each_par
     let out = out_dir();
     let part = fs::read_dir(out.path().join("parts")).unwrap().next().unwrap().unwrap().file_name().into_string().unwrap();
     let name: &'static str = Box::leak(format!("parts/{part}").into_boxed_str());
-    refuses(sized(name, super::parts::PART_LIMIT + 1), "over the limit for a part of the module, 8.00 MiB");
-    refuses(sized(name, super::parts::PART_LIMIT), "bytes on disk");
+    refuses(sized(name, super::super::parts::PART_LIMIT + 1), "over the limit for a part of the module, 8.00 MiB");
+    refuses(sized(name, super::super::parts::PART_LIMIT), "bytes on disk");
 }
 
 #[test]
@@ -1042,13 +991,13 @@ fn the_check_refuses_names_kinds_and_headers_it_does_not_expect() {
     refuses(|o| fs::remove_file(o.path().join("_headers")).unwrap(), "_headers");
     // Fill the remaining places up to the 1024-file limit (the stencil files are some 275 of them), then add one more.
     let out = out_dir();
-    let present = app::check(out.path()).unwrap().files.len();
+    let present = app::check_with(out.path(), &[]).unwrap().files.len();
     for n in present..1024 {
         out.write(&format!("extra{n}.png"), "x");
     }
-    app::check(out.path()).unwrap();
+    app::check_with(out.path(), &[]).unwrap();
     out.write("over-limit.png", "x");
-    assert!(app::check(out.path()).unwrap_err().contains("more than 1024 files"));
+    assert!(app::check_with(out.path(), &[]).unwrap_err().contains("more than 1024 files"));
 }
 
 #[cfg(unix)]
@@ -1059,7 +1008,7 @@ fn a_link_in_the_apps_folder_is_refused() {
 }
 
 /// A repository root with a `site/` folder (the pages) and a finished Trunk build in `dist/web`.
-pub(super) fn repo() -> Dir {
+pub(in crate::site) fn repo() -> Dir {
     let root = Dir::new("repo");
     // What the pages are made for: the workspace's version, and the release workflow's list of the files (`downloads.rs`).
     root.write("Cargo.toml", "[workspace.package]\nversion = \"0.2.0\"\nlicense = \"MIT OR Apache-2.0\"\n");
@@ -1097,16 +1046,14 @@ pub(super) fn repo() -> Dir {
         root.write(&format!("i18n/app/locales/{code}/diacraft.tsv"), format!("ribbon\tHome\t{code}\n"));
     }
     // The stencil index the module carries, the generator's folder of the files it names (`--stencils`), and the module with its names (`--module`).
-    super::stencil_dir_tests::index_folder(&root, "crates/engine/stencil-index");
-    super::stencil_dir_tests::generator_folder(&root, "gen");
-    root.write("named.wasm", super::stencil_dir_tests::named_module(&super::stencil_dir_tests::KEPT_NAMES));
+    super::super::stencil_dir::tests::index_folder(&root, "crates/engine/stencil-index");
+    super::super::stencil_dir::tests::generator_folder(&root, "gen");
+    root.write("named.wasm", super::super::stencil_dir::tests::named_module(&super::super::stencil_dir::tests::KEPT_NAMES));
     root
 }
 
-/// The web app manifest of the app, as the repository has it.
-pub(super) const MANIFEST: &str = r##"{
 /// The head of a PNG file of `w` by `h` pixels: the signature and the header chunk, which is all the check reads.
-pub(super) fn png(w: u32, h: u32) -> Vec<u8> {
+pub(in crate::site) fn png(w: u32, h: u32) -> Vec<u8> {
     let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
     bytes.extend(13u32.to_be_bytes());
     bytes.extend(b"IHDR");
@@ -1116,20 +1063,17 @@ pub(super) fn png(w: u32, h: u32) -> Vec<u8> {
     bytes
 }
 
-/// A loader as small as the check needs: it names the manifest and starts the program from a stream.
-pub(super) const LOADER: &str = "// the loader\nconst manifest = await (await fetch('./manifest.json')).json();\nconst glue = await import(new URL(manifest.glue, location.href).href);\nawait glue.default({ module_or_path: new Response(new ReadableStream({}), { headers: { 'Content-Type': 'application/wasm' } }) });\n";
-
-pub(super) fn assemble(root: &Dir, out: &str) -> Result<(), String> {
+pub(in crate::site) fn assemble(root: &Dir, out: &str) -> Result<(), String> {
     app::assemble(root.path(), &root.path().join("dist/web"), &root.path().join(out), &settings("https://app.example.invalid"), None)
 }
 
 /// The settings the pages of [`repo`] are made for: their own address, and the app's at the address of a site of its own.
-pub(super) fn settings(app_url: &str) -> super::settings::Settings {
-    super::settings::Settings {
+pub(in crate::site) fn settings(app_url: &str) -> super::super::settings::Settings {
+    super::super::settings::Settings {
         domain: "https://example.invalid".into(),
         app_url: app_url.into(),
         repository: "owner/drawing".into(),
-        assets: super::settings::DOWNLOADS.iter().map(|id| ((*id).to_owned(), "diacraft-{version}-a.zip".to_owned())).collect(),
+        assets: super::super::settings::DOWNLOADS.iter().map(|id| ((*id).to_owned(), "diacraft-{version}-a.zip".to_owned())).collect(),
         version: "0.2.0".into(),
         licences: vec!["LICENSE-MIT".into(), "LICENSE-APACHE".into()],
         comparison: None,
@@ -1138,7 +1082,7 @@ pub(super) fn settings(app_url: &str) -> super::settings::Settings {
 
 /// A `site.json` for the fixtures: the draft's addresses, and one asset name for every download.
 fn site_json() -> String {
-    let assets: Vec<String> = super::settings::DOWNLOADS.iter().map(|id| format!(r#""{id}":"diacraft-{{version}}-a.zip""#)).collect();
+    let assets: Vec<String> = super::super::settings::DOWNLOADS.iter().map(|id| format!(r#""{id}":"diacraft-{{version}}-a.zip""#)).collect();
     format!(
         r#"{{"domain":"https://example.invalid","app_url":"https://app.example.invalid","repository":"owner/drawing","assets":{{{}}}}}"#,
         assets.join(",")
@@ -1168,7 +1112,7 @@ fn assembling_puts_the_build_at_the_root_of_the_apps_folder_with_its_script_in_a
     assert!(out.join("snippets/eframe-1/inline0.js").is_file());
     assert!(!out.join(".trunk-lock").exists(), "Trunk's lock file is not part of the site");
     // What it made passes the check, and the site folder and the build are as they were.
-    app::check(&out).unwrap();
+    app::check_with(&out, &[]).unwrap();
     assert!(!root.path().join("site/app").exists());
     assert_eq!(fs::read_to_string(root.path().join("dist/web/index.html")).unwrap(), TRUNK_PAGE);
 }
@@ -1191,8 +1135,8 @@ fn the_pages_folder_is_the_site_as_it_is_and_a_previews_links_to_the_app_are_the
     assert!(copy.contains("<a data-app=\"\" href=\"http://127.0.0.1:8100/\">Open the app</a>"), "{copy}");
     assert_eq!(fs::read_to_string(site.join("index.html")).unwrap(), PAGE);
     // The copy passes the check of the pages, for the preview's address and for no other.
-    super::check_pages(&root.path().join("dist/preview"), &preview).unwrap();
-    let error = super::check_pages(&root.path().join("dist/preview"), &settings("https://app.example.invalid")).unwrap_err();
+    super::super::check_pages(&root.path().join("dist/preview"), &preview).unwrap();
+    let error = super::super::check_pages(&root.path().join("dist/preview"), &settings("https://app.example.invalid")).unwrap_err();
     assert!(error.contains("unapproved") || error.contains("stale"), "{error}");
 }
 
@@ -1202,7 +1146,7 @@ fn the_two_folders_are_apart_and_a_run_makes_both() {
     root.write("site/site.json", site_json());
     let site = root.path().join("site");
     // The pages as `cargo xtask site --write` leaves them: the sitemap and the robots file are made.
-    super::settings::apply(&site, &settings("https://app.example.invalid"), true).unwrap();
+    super::super::settings::apply(&site, &settings("https://app.example.invalid"), true).unwrap();
     let web = |out: &str, app_out: &str| Web {
         dist: Some(root.path().join("dist/web")),
         out: Some(root.path().join(out)),
@@ -1213,14 +1157,15 @@ fn the_two_folders_are_apart_and_a_run_makes_both() {
     };
     let settings = settings("https://app.example.invalid");
     // The same folder, or one inside the other, would deploy the one site's files with the other's.
-    for (out, app_out) in [("dist/x", "dist/x"), ("dist/x", "dist/x/app"), ("dist/x/pages", "dist/x"), ("dist/a/../x", "dist/x")] {
+    for row in rows_for("output_folders", 4) {
+        let (out, app_out) = (row.get("input"), row.get("expected"));
         let error = app::run(&site, &settings, None, &web(out, app_out)).unwrap_err();
         assert!(error.contains("two sites") && error.contains("neither may be the other or inside it"), "{out} {app_out}: {error}");
     }
     app::run(&site, &settings, None, &web("dist/site", "dist/app")).unwrap();
     assert!(root.path().join("dist/site/index.html").is_file() && !root.path().join("dist/site/app").exists());
     // The app's folder has the stencil files the index names, and the pages' none.
-    for file in super::stencil_dir_tests::wanted() {
+    for file in super::super::stencil_dir::tests::wanted() {
         assert!(root.path().join("dist/app/stencils").join(&file.name).is_file(), "{}", file.name);
     }
     assert!(!root.path().join("dist/site/stencils").exists() && !root.path().join("dist/app/stencils/builders.txt").exists());
@@ -1242,7 +1187,7 @@ fn a_run_takes_the_previews_address_from_the_option_and_then_from_the_environmen
     root.write("site/site.json", site_json());
     let site = root.path().join("site");
     // The pages as `cargo xtask site --write` leaves them: the sitemap and the robots file are made.
-    super::settings::apply(&site, &settings("https://app.example.invalid"), true).unwrap();
+    super::super::settings::apply(&site, &settings("https://app.example.invalid"), true).unwrap();
     let dist = root.path().join("dist/web");
     let line = |out: &str, app_out: &str, extra: &[&str]| {
         let path = |name: &str| root.path().join(name).to_str().unwrap().to_owned();
@@ -1266,7 +1211,7 @@ fn a_run_takes_the_previews_address_from_the_option_and_then_from_the_environmen
     };
     let run = |args: &[String], env: Option<&str>| {
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        super::run_with(&site, &args, env)
+        super::super::run_with(&site, &args, env)
     };
     let linked = |out: &str| fs::read_to_string(root.path().join(out).join("index.html")).unwrap();
     // The option wins over the environment; the environment is used when there is no option; and with neither the pages name the setting's address.
@@ -1323,7 +1268,7 @@ fn the_pages_refuse_an_app_kept_in_them_and_a_build_with_no_page_is_refused() {
     assert!(error.contains("no index.html") && error.contains("trunk build --release"), "{error}");
     // The command refuses the app kept in the pages before it reads anything else.
     root.write("site/app/index.html", "x");
-    let error = super::run(&root.path().join("site"), &[]).unwrap_err();
+    let error = super::super::run(&root.path().join("site"), &[]).unwrap_err();
     assert!(error.contains("the pages hold no app"), "{error}");
 }
 
@@ -1373,7 +1318,7 @@ fn the_files_trunk_hashed_are_named_again_by_the_sha256_of_their_bytes_and_the_p
     // The manifest and the check follow: the glue is under its new name, and the finished folder passes.
     let manifest: serde_json::Value = serde_json::from_str(&fs::read_to_string(app.join("manifest.json")).unwrap()).unwrap();
     assert_eq!(manifest["glue"], glue_out());
-    app::check(&root.path().join("dist/app")).unwrap();
+    app::check_with(&root.path().join("dist/app"), &[]).unwrap();
     // The files that are not hashed keep their names.
     for plain in ["start.js", "index.html", "diacraft.webmanifest", "icon-192.png", "icon-512.png", "manifest.json"] {
         assert!(app.join(plain).is_file(), "{plain}");
@@ -1388,7 +1333,7 @@ fn a_file_that_is_named_by_its_own_hash_already_is_left_as_it_is() {
     root.write("dist/web/index.html", TRUNK_PAGE.replace(TRUNK_CSS, &name));
     assemble(&root, "dist/app").unwrap();
     assert!(root.path().join("dist/app").join(&name).is_file());
-    app::check(&root.path().join("dist/app")).unwrap();
+    app::check_with(&root.path().join("dist/app"), &[]).unwrap();
 }
 
 #[test]
@@ -1446,11 +1391,11 @@ fn a_hashed_file_the_page_does_not_name_two_that_come_to_one_name_and_too_many_a
 #[test]
 fn a_finished_folder_reports_what_is_kept_for_good_and_what_is_asked_about() {
     let out = out_dir();
-    let report = app::check(out.path()).unwrap();
+    let report = app::check_with(out.path(), &[]).unwrap();
     // The module's one part, the nine assets, the catalogs, the glue, the style and the icon are named by their hash; the page, the page for a missing file, the loader, the manifests, their icons, the snippet, `robots.txt`, `sitemap.xml` and the share picture are not.
     // Both pages are sent with the app's policy.
     let kept = 13 + diacraft_i18n::CATALOG_ASSETS.len();
-    assert_eq!(report.caching, super::cache::Summary { kept, revalidated: 12, pages: 2 }, "{report:?}");
+    assert_eq!(report.caching, super::super::cache::Summary { kept, revalidated: 12, pages: 2 }, "{report:?}");
     assert!(
         report.lines().iter().any(|l| l.contains(&format!("{kept} files named by their own hash are kept for a year, 12 are asked about"))),
         "{:?}",
@@ -1465,7 +1410,7 @@ fn the_check_refuses_a_folder_whose_headers_would_keep_what_a_release_must_repla
     let broad = format!("{HEADERS}\n/start.js\n  Cache-Control: public, max-age=31536000, immutable\n");
     let out = out_dir();
     out.write("_headers", &broad);
-    let error = app::check(out.path()).unwrap_err();
+    let error = app::check_with(out.path(), &[]).unwrap_err();
     assert!(error.contains("a rule for /start.js"), "{error}");
     // A rule that leaves the glue, the style or the icon asked about on every visit.
     for route in ["/diacraft-web-*.js", "/page-*.css", "/diacraft-icon-256-*.png"] {
@@ -1473,14 +1418,14 @@ fn the_check_refuses_a_folder_whose_headers_would_keep_what_a_release_must_repla
         assert_ne!(missing, HEADERS, "{route}");
         let out = out_dir();
         out.write("_headers", &missing);
-        let error = app::check(out.path()).unwrap_err();
+        let error = app::check_with(out.path(), &[]).unwrap_err();
         assert!(error.contains(route) && error.contains("must be cached for good"), "{route}: {error}");
     }
     // The app loses its policy: a page the rules do not reach.
     let nothing = HEADERS.replace("/*\n  Content-Security-Policy", "/nothing/*\n  X-Other");
     let out = out_dir();
     out.write("_headers", &nothing);
-    let error = app::check(out.path()).unwrap_err();
+    let error = app::check_with(out.path(), &[]).unwrap_err();
     assert!(error.contains("a rule for /nothing/*") || error.contains("policy"), "{error}");
 }
 
@@ -1496,31 +1441,31 @@ fn the_site_command_makes_the_download_links_for_the_workspace_version_and_holds
     let home = || fs::read_to_string(site.join("index.html")).unwrap();
     let file = |version: &str| format!("https://github.com/owner/drawing/releases/download/v{version}/diacraft-{version}-a.zip");
     // `--write` makes the link the file of the release of `Cargo.toml`'s version, and the plain check holds it so.
-    super::run_with(&site, &["--write"], None).unwrap();
+    super::super::run_with(&site, &["--write"], None).unwrap();
     assert!(home().contains(&format!(r#"href="{}" data-download="linux-x86_64-deb""#, file("0.2.0"))), "{}", home());
-    super::run_with(&site, &[], None).unwrap();
+    super::super::run_with(&site, &[], None).unwrap();
     // The version moves: the pages are stale until `--write` makes them again, and then they name the new release only.
     root.write("Cargo.toml", "[workspace.package]\nversion = \"0.2.1\"\nlicense = \"MIT OR Apache-2.0\"\n");
-    let error = super::run_with(&site, &[], None).unwrap_err();
+    let error = super::super::run_with(&site, &[], None).unwrap_err();
     assert!(error.contains("stale"), "{error}");
-    super::run_with(&site, &["--write"], None).unwrap();
+    super::super::run_with(&site, &["--write"], None).unwrap();
     assert!(home().contains(&file("0.2.1")) && !home().contains("v0.2.0"), "{}", home());
     // A link that is a file of another release is stale, whoever wrote it.
     root.write("site/index.html", home().replace("/v0.2.1/diacraft-0.2.1-", "/v0.2.0/diacraft-0.2.0-"));
-    assert!(super::run_with(&site, &[], None).is_err());
-    super::run_with(&site, &["--write"], None).unwrap();
+    assert!(super::super::run_with(&site, &[], None).is_err());
+    super::super::run_with(&site, &["--write"], None).unwrap();
     // The release workflow no longer lists the file the links ask for: the release would not have it.
     root.write(".github/workflows/release.yml", WORKFLOW.replace("a.zip", "b.zip"));
-    let error = super::run_with(&site, &[], None).unwrap_err();
+    let error = super::super::run_with(&site, &[], None).unwrap_err();
     assert!(error.contains("does not list"), "{error}");
     root.write(".github/workflows/release.yml", WORKFLOW);
-    super::run_with(&site, &[], None).unwrap();
+    super::super::run_with(&site, &[], None).unwrap();
     // No `Cargo.toml`, or one without a version, is an error that names it, and no page is made.
     root.write("Cargo.toml", "[workspace.package]\nname = \"x\"\n");
-    let error = super::run_with(&site, &["--write"], None).unwrap_err();
+    let error = super::super::run_with(&site, &["--write"], None).unwrap_err();
     assert!(error.contains("Cargo.toml"), "{error}");
     fs::remove_file(root.path().join("Cargo.toml")).unwrap();
-    let error = super::run_with(&site, &[], None).unwrap_err();
+    let error = super::super::run_with(&site, &[], None).unwrap_err();
     assert!(error.contains("Cargo.toml"), "{error}");
 }
 
@@ -1534,32 +1479,32 @@ fn manifest_of(size: u64) -> String {
 #[test]
 fn the_root_manifest_is_read_within_a_limit_for_the_version_and_for_the_licences() {
     let root = repo();
-    let limit = super::MAX_MANIFEST;
+    let limit = super::super::MAX_MANIFEST;
     // A manifest of the limit's size is read.
     root.write("Cargo.toml", manifest_of(limit));
-    assert_eq!(super::workspace_version(root.path()).unwrap(), "0.2.0");
-    assert_eq!(super::workspace_licences(root.path()).unwrap(), ["LICENSE-MIT", "LICENSE-APACHE"]);
+    assert_eq!(super::super::workspace_version(root.path()).unwrap(), "0.2.0");
+    assert_eq!(super::super::workspace_licences(root.path()).unwrap(), ["LICENSE-MIT", "LICENSE-APACHE"]);
     // One byte more is refused before it is read, by both readers, and the error names the file and the limit.
     root.write("Cargo.toml", manifest_of(limit + 1));
-    for error in [super::workspace_version(root.path()).unwrap_err(), super::workspace_licences(root.path()).unwrap_err()] {
+    for error in [super::super::workspace_version(root.path()).unwrap_err(), super::super::workspace_licences(root.path()).unwrap_err()] {
         assert!(error.contains("Cargo.toml") && error.contains(&format!("at most {limit} may be read")), "{error}");
     }
     // The command stops there, in each mode, and writes no page.
     let site = root.path().join("site");
     for args in [&[][..], &["--write"][..]] {
-        let error = super::run_with(&site, args, None).unwrap_err();
+        let error = super::super::run_with(&site, args, None).unwrap_err();
         assert!(error.contains("Cargo.toml") && error.contains("may be read"), "{args:?}: {error}");
     }
     assert_eq!(fs::read_to_string(site.join("index.html")).unwrap(), PAGE);
     // A manifest that is not text is an error, and so is one that is a link.
     root.write("Cargo.toml", b"\xff\xfe[workspace.package]\n");
-    assert!(super::workspace_version(root.path()).unwrap_err().contains("UTF-8"));
+    assert!(super::super::workspace_version(root.path()).unwrap_err().contains("UTF-8"));
     #[cfg(unix)]
     {
         root.write("real.toml", manifest_of(128));
         fs::remove_file(root.path().join("Cargo.toml")).unwrap();
         std::os::unix::fs::symlink(root.path().join("real.toml"), root.path().join("Cargo.toml")).unwrap();
-        assert!(super::workspace_version(root.path()).unwrap_err().contains("not a regular file"));
+        assert!(super::super::workspace_version(root.path()).unwrap_err().contains("not a regular file"));
     }
 }
 
@@ -1570,7 +1515,7 @@ fn the_copy_of_the_pages_for_a_preview_links_the_same_release() {
     let link = r#"<a data-repo="/releases/download" href="old" data-download="linux-x86_64-deb" data-asset="">Get</a>"#;
     root.write("site/index.html", PAGE.replace("Open the app</a>", &format!("Open the app</a>{link}")));
     let site = root.path().join("site");
-    super::run_with(&site, &["--write"], None).unwrap();
+    super::super::run_with(&site, &["--write"], None).unwrap();
     let preview = settings("http://127.0.0.1:8100");
     app::assemble_pages(root.path(), &site, &root.path().join("dist/preview"), &preview).unwrap();
     let copy = fs::read_to_string(root.path().join("dist/preview/index.html")).unwrap();
@@ -1582,7 +1527,7 @@ fn a_run_refuses_a_module_with_the_builders_code_and_a_generators_folder_that_is
     let root = repo();
     root.write("site/site.json", site_json());
     let site = root.path().join("site");
-    super::settings::apply(&site, &settings("https://app.example.invalid"), true).unwrap();
+    super::super::settings::apply(&site, &settings("https://app.example.invalid"), true).unwrap();
     let settings = settings("https://app.example.invalid");
     let web = |n: usize, module: &str| Web {
         dist: Some(root.path().join("dist/web")),
@@ -1593,14 +1538,14 @@ fn a_run_refuses_a_module_with_the_builders_code_and_a_generators_folder_that_is
         module: Some(root.path().join(module)),
     };
     // A crate of the web build turned on `stencil-tables`: the module holds a builder's function.
-    root.write("bad.wasm", super::stencil_dir_tests::named_module(&["_RNvNtNtCs4e_15diacraft_engine7stencil13family_garden6finish"]));
+    root.write("bad.wasm", super::super::stencil_dir::tests::named_module(&["_RNvNtNtCs4e_15diacraft_engine7stencil13family_garden6finish"]));
     let error = app::run(&site, &settings, None, &web(1, "bad.wasm")).unwrap_err();
     assert!(error.contains("bad.wasm: the module holds 1 functions") && error.contains("stencil-tables"), "{error}");
     // No module with its names where the run looks.
     let error = app::run(&site, &settings, None, &web(2, "none.wasm")).unwrap_err();
     assert!(error.contains("none.wasm") && error.contains("--module FILE"), "{error}");
     // The generator's folder lacks a file the committed index names: it was written by another tree, or the index is stale.
-    let file = super::stencil_dir_tests::wanted().remove(0);
+    let file = super::super::stencil_dir::tests::wanted().remove(0);
     fs::remove_file(root.path().join("gen").join(&file.name)).unwrap();
     let error = app::run(&site, &settings, None, &web(3, "named.wasm")).unwrap_err();
     assert!(error.contains(&file.name) && error.contains("cargo xtask stencils"), "{error}");

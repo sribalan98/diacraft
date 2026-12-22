@@ -1,21 +1,13 @@
-//! The `ID`s of the style sheets that the document file restores.
+//! The `ID`s of the style sheets that the document file restores (item 6).
 //!
-//! An OpenDocument file numbers its common styles by their places, and the reader gives the style at place *p* the `ID` *p*, and gives every link it makes from the markup
-//! (a shape's parent, a style's parent) as that number. A VSDX file's style sheets are numbered by `ID`s with gaps (0, 1, 2, 6, 7, 30), and the model writer writes them in the model's order:
-//! **the `style` entry of a style sheet whose `ID` is not its place says its `ID` in `id`**, and this step gives it back, before the entries are read over the sheets, so that every number of the
-//! model is an `ID` from then on: the style sheets' own, their links (the markup's parents), and the links of the shapes (a link an entry gives, `line-style` and its two, is an `ID` already).
+//! An `.odg` numbers its common styles by their places, and a VSDX file's style sheets have `ID`s with gaps, so the `style`
+//! entry of a style sheet whose `ID` is not its place says its `ID` in `id`. [`restore`] gives the `ID`s back before the entries are read over the
+//! sheets, and puts every link the markup gave through the same map: the first claim of an `ID` stands, and a style that claimed none keeps its place
+//! or takes the next number past all that are held ([`number`]).
 //!
-//! **What the reader does with an `id`.**
-//! * The entry names its style as every entry does: `root="1"` for the root, which keeps its `ID` 0, else `name`, by the name the file holds the style under. An entry of no style is the
-//!   entry loop's warning and nothing here.
-//! * The first claim of an `ID` stands: an `ID` another style sheet holds, or one that is no number (`canonical_u32`), is ignored with a warning, and the style is numbered as one that
-//!   claimed none.
-//! * **A style that claimed none** (a style another program added, one whose entry was left out) keeps the number of its place when no style holds it, and otherwise the next number past all
-//!   that are held and all the places, so that every style sheet holds an `ID` of its own however the file was edited.
-//!
-//! **Cost.** Nothing is charged for a document file that has no `id` (the common case: a drawing numbered by its places). Otherwise each entry with an `id` is an item, the index of the style
-//! sheets by name is made once (charged by the styles, as the entry loop charges the index it makes), and the walk of the shapes that maps their links is an item for each shape visited, depth
-//! bounded by the model's ([`diacraft_doc::MAX_SHAPE_DEPTH`]), made only when some style sheet holds an `ID` that is not its place.
+//! **Cost.** A document file with no `id` costs nothing. Otherwise each entry with an `id` is an item, the index of the style sheets by name is made
+//! once, and the walk of the shapes that maps their links ([`remap_shapes`]) is an item for each shape, as deep as [`diacraft_doc::MAX_SHAPE_DEPTH`],
+//! made only when some `ID` is not its place.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -146,7 +138,7 @@ fn number(count: usize, wanted: &HashMap<usize, u32>, claimed: &HashSet<u32>) ->
 }
 
 /// `links` with each number a place of the file put through `ids` (the `ID` of the style at that place): a number that is no place is left as it is.
-pub(crate) fn map_links(links: Links, ids: &[u32]) -> Links {
+fn map_links(links: Links, ids: &[u32]) -> Links {
     let map = |link: Option<u32>| link.map(|place| usize::try_from(place).ok().and_then(|p| ids.get(p).copied()).unwrap_or(place));
     Links { line: map(links.line), fill: map(links.fill), text: map(links.text) }
 }
@@ -174,5 +166,9 @@ fn remap_shapes(r: &mut Reader<'_>, list: &mut ShapeList, ids: &[u32], depth: us
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/odg/src/ext/docfile/styleids/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/odg/src/ext/docfile/styleids/kani_proofs.rs"]
+mod kani_proofs;

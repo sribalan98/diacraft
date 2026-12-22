@@ -1,3 +1,8 @@
+//! A colour scheme: the twelve theme colours.
+
+use serde::{Deserialize, Serialize};
+
+use crate::{Rgba, SchemeSlot};
 
 /// A colour scheme: the twelve theme colours.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -34,4 +39,3 @@ impl ColorScheme {
         }
     }
 }
-

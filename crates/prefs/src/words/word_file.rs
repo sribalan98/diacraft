@@ -1,8 +1,22 @@
+//! A word list read: its lines, in order.
+
+use std::collections::HashSet;
+
+use super::{Line, MAX_DICT_FILE_BYTES, MAX_WORDS, WordError, check_word};
+
 /// A word list read: its lines, in order.
 #[derive(Clone, Debug, Default)]
 pub struct WordFile {
     lines: Vec<Line>,
     /// The lower-case form of each word, for the test of a word already there.
+    pub(super) keys: HashSet<String>,
+    pub(super) skipped: usize,
+    /// The bytes of the list as [`WordFile::render`] writes it.
+    pub(super) bytes: usize,
+}
+
+impl WordFile {
+    pub(super) fn push(&mut self, line: Line) {
         self.bytes = self.bytes.saturating_add(line.text().len()).saturating_add(1);
         self.lines.push(line);
     }
@@ -62,3 +76,4 @@ pub struct WordFile {
         }
         out.into_bytes()
     }
+}

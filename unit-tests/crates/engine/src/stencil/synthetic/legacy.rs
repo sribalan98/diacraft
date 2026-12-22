@@ -6,7 +6,8 @@
 //! feature, as all of [`super`] is.
 
 mod decorative;
-/// The first batch's UML, database and data flow masters as they were before a change (`legacy.<old id>`).
+
+/// The first batch's UML, database and data flow masters as they were before the spec's figures took their ids (`legacy.<old id>`).
 mod notation {
     pub(super) mod chen;
     pub(super) mod crows_foot;
@@ -15,6 +16,7 @@ mod notation {
     pub(super) mod uml_sequence;
     pub(super) mod uml_usecase;
 }
+
 mod network;
 
 use std::cell::Cell;
@@ -32,7 +34,7 @@ pub const STENCIL: &str = "legacy-shapes";
 /// The id of the stencil that holds the first batch's Decorative Shapes.
 pub const DECORATIVE: &str = "legacy-decorative";
 
-/// The id of the stencil that holds the first batch's Comm-link (gave `network.comm-link` its spec's length and rows).
+/// The id of the stencil that holds the first batch's Comm-link (`network.comm-link` has the spec's length and rows).
 pub const NETWORK: &str = "legacy-network";
 
 /// The series of their identities, which no shipped family and no other fixture takes.
@@ -108,6 +110,7 @@ static MASTERS: [MasterSpec; 12] = [
     ),
 ];
 
+/// The stencils of the first batch's UML, database and data flow masters as they were before the spec's figures took their ids, each its own (their names repeat across them).
 const NOTATION: [(&str, &[MasterSpec]); 6] = [
     ("legacy-uml-class", &notation::uml_class::MASTERS),
     ("legacy-uml-usecase", &notation::uml_usecase::MASTERS),
@@ -116,6 +119,7 @@ const NOTATION: [(&str, &[MasterSpec]); 6] = [
     ("legacy-gane-sarson", &notation::gane_sarson::MASTERS),
     ("legacy-chen", &notation::chen::MASTERS),
 ];
+
 const fn shape(at: u16, id: &'static str, name: &'static str, (width, height): (f64, f64), outline: Outline, points: &'static [Point]) -> MasterSpec {
     MasterSpec { identity: (SERIES, at), more: &More::PLACEABLE, id, name, width, height, outline, points }
 }
@@ -131,8 +135,6 @@ fn build() -> &'static Catalogue {
     all.push(StencilSpec::closed(NETWORK, leak("Legacy Network Test Shapes".to_owned()), &tree::NETWORK, &network::MASTERS));
     Box::leak(Box::new(Catalogue::with_families(Box::leak(all.into_boxed_slice()), FAMILIES)))
 }
-
-/// The stencils of the first batch's UML, database and data flow masters as they were before a change, each its own (their names repeat across them).
 
 /// For as long as it lives, the engine of the calling thread also reads the legacy shapes. A drop made while it lives leaves a drawing that holds its master, which needs it no more.
 #[must_use]

@@ -1,3 +1,15 @@
+//! The pages of the drawing as a save finds them against the file: which page of the model is which page of the file, and which pages the model
+//! added, took away, moved or renamed.
+//!
+//! A page of the model is a page of the file by its `ID`, which the index records for each entry ([`crate::PageShapes::page_id`]): the engine adds a
+//! page under the highest `ID` plus one and keeps the others' `ID`s. When the model's `ID`s are the index's, in its order, nothing structural
+//! happened and the pages match by place. Otherwise each page is looked up by `ID` ([`by_id`]): one the index lacks is new, an entry no page has is
+//! taken away, and an `ID` held twice cannot be matched, so a save whose pages changed is refused in words. The writer works in the file's order
+//! ([`file_order`]: the pages, then the background pages, as `read::pages::assemble` reads them). A page taken away is taken out with its shapes and
+//! the styles and package files only they named (its master page and layout stay, a project rule against R13), a new page is written with new shapes,
+//! a moved page is moved with the edits inside it, and a renamed page gets its `draw:name` ([`Structure`]).
+
+mod steps;
 
 use std::collections::{HashMap, HashSet};
 
@@ -5,8 +17,15 @@ use std::sync::Arc;
 
 use diacraft_doc::{Document, Page, Sheet};
 
+use super::compare::PageDiff;
 use crate::index::{PageShapes, PageSource, ShapeIndex};
 use crate::limits::Limits;
+use crate::read::values::names::Ns;
+use crate::write::elements::frame::Editor;
+use crate::write::markup::scan::{PartKind, ScanPage};
+use crate::write::splice::attrs::TagEdit;
+use crate::write::{PageOutputs, PartCtx, WriteError, WriteWork};
+use crate::write::{markup::emit::Pfx, splice};
 
 /// The words of a refusal of a change of the pages in a flat drawing, which has no page of its own to put one in (a later task writes it).
 pub(crate) const FLAT_PAGES: &str =
@@ -50,6 +69,8 @@ pub(crate) struct Structure {
     pub deleted_held: Vec<usize>,
     /// How many `draw:page` elements the file has.
     pub elements: usize,
+    /// The places of the pages of the model (in the model) whose name is not the one the file has for them: the name the file would read the page
+    /// under, its own `draw:name` or, when it has none, `Page-` and its place from 1. So a page without a name that moves is given the name it had.
     pub renamed: Vec<usize>,
     /// The elements stand in another order than the file's, with the model's new pages and the pages it took away left out.
     pub reordered: bool,
@@ -62,6 +83,21 @@ pub(crate) struct Structure {
     pub template: Option<usize>,
 }
 
+/// The arguments of [`new_page`].
+struct NewPage<'a, 'e, 'w, 'c> {
+    ed: &'a mut Editor<'e, 'w>,
+    out: &'a mut PageOutputs,
+    drawing_scope: Option<u32>,
+    ctx: &'a PartCtx<'c>,
+    ord_map: &'a [usize],
+    added: &'a HashMap<usize, &'a PageDiff>,
+    indent: &'a str,
+    to: usize,
+    at: usize,
+    model: &'a Page,
+}
+
+impl Structure {
     /// Whether the model changed the pages of the drawing: added, took away, moved or renamed one.
     pub(crate) fn any(&self) -> bool {
         !self.deleted.is_empty() || self.reordered || !self.renamed.is_empty() || self.order.iter().any(|s| matches!(s, Slot::New(_)))
@@ -112,8 +148,15 @@ pub(crate) fn of(
     let n = doc.pages.len();
     work.page_steps = work.page_steps.saturating_add(n as u64).saturating_add(held.pages() as u64);
     work.check_steps()?;
+    let (mut matched, by_place) = steps::of_matched(doc, held, flat)?;
+    let replaced = steps::of_replaced(doc, base, held, &mut matched, flat);
     let slow = !by_place || replaced;
     let mut st = Structure { matched, by_id: slow, ..Structure::default() };
+    let kept_places = steps::of_elements(doc, held, fresh, &mut st, slow)?;
+    steps::of_deleted(held, &mut st)?;
+    steps::of_reordered(&mut st, &kept_places);
+    steps::of_renamed(doc, base, &mut st)?;
+    steps::of_finish(base, &mut st)?;
     Ok(st)
 }
 
@@ -172,6 +215,7 @@ pub fn file_order(doc: &Document) -> Option<Document> {
 
 /// Where each element of `content.xml` is after the save, by the place it has in the scan of the part before it (those the file has, then the pages the model added, in the
 /// order the diff has them, each at the place `PageDiff::source` gives it); `usize::MAX` for a page taken away.
+pub(in crate::write) fn ordinals(st: &Structure, elements: usize) -> Result<Vec<usize>, WriteError> {
     let added = st.order.iter().filter(|s| matches!(s, Slot::New(_))).count();
     let mut map: Vec<usize> = Vec::new();
     map.try_reserve_exact(elements.saturating_add(added))
@@ -216,6 +260,7 @@ fn filled<T: Clone>(n: usize, value: T) -> Result<Vec<T>, WriteError> {
 /// Makes the edits of `content.xml` that put the pages as the model has them (the module documentation): the pages taken away are taken out, the pages that stay in
 /// another place are moved (those outside a longest run that keeps its order move), the pages the model added are written where they go, and a page is given the name
 /// the model has when the file would read it under another. Every loop is counted ([`WriteWork::page_steps`]) and charged before it runs.
+pub(in crate::write) fn apply(
     ed: &mut Editor<'_, '_>,
     out: &mut PageOutputs,
     scan_pages: &[ScanPage],
@@ -230,6 +275,10 @@ fn filled<T: Clone>(n: usize, value: T) -> Result<Vec<T>, WriteError> {
     }
     ed.work.page_steps = ed.work.page_steps.saturating_add(st.order.len() as u64).saturating_add(st.deleted.len() as u64);
     ed.work.check_steps()?;
+    steps::apply_deleted(ed, out, scan_pages, st)?;
+    let (foreground, stay, front) = steps::apply_foreground(ctx, st, scan_pages)?;
+    let indent = steps::apply_indent(ed, scan_pages);
+    let added = steps::added_pages(ctx);
     let mut cursor: Option<usize> = None;
     let mut written: HashMap<&str, (usize, bool)> = HashMap::new();
     written.try_reserve(st.order.len()).map_err(|_| WriteError::Limit { what: "memory for the names of the pages", max: st.order.len() as u64 })?;
@@ -257,6 +306,7 @@ fn filled<T: Clone>(n: usize, value: T) -> Result<Vec<T>, WriteError> {
             }
             Slot::New(at) => {
                 let to = cursor.or(front).ok_or(refuse("a page added to a drawing that has no page element to put it by"))?;
+                new_page(NewPage { ed, out, drawing_scope, ctx, ord_map, added: &added, indent: &indent, to, at, model })?;
                 is_written = true;
             }
         }
@@ -271,6 +321,8 @@ fn filled<T: Clone>(n: usize, value: T) -> Result<Vec<T>, WriteError> {
 }
 
 /// Writes the page of the model at `at` as a new element at `to`, with its new shapes.
+fn new_page(args: NewPage<'_, '_, '_, '_>) -> Result<(), WriteError> {
+    let NewPage { ed, out, drawing_scope, ctx, ord_map, added, indent, to, at, model } = args;
     let diff = added.get(&at).copied().ok_or(WriteError::Mismatch("a page the plan adds has no changes"))?;
     let (_, master) = ctx.plans.new_masters.get(&at).ok_or(WriteError::Mismatch("a page the plan adds has no master page"))?;
     let scope = drawing_scope.ok_or(refuse("a page added to a part with no office:drawing"))?;
@@ -284,10 +336,13 @@ fn filled<T: Clone>(n: usize, value: T) -> Result<Vec<T>, WriteError> {
     let scan = ScanPage { open: (to, to), scope, ns: Some(Vec::new()), ..ScanPage::default() };
     // The page's comments, written after its shapes.
     let block = match &diff.comments {
+        Some(edit) => splice::shapes::comments::prepare(ed, &scan, scope, diff, edit, true)?,
+        None => splice::shapes::comments::Block::default(),
     };
     let holds = !diff.new.is_empty() || !block.text.is_empty();
     if holds {
         // **Each prefix once**: the comments' block declares what the place does not bind for its own names, the page's own prefixes among them, which the tag has already.
+        ed.splicer.insert(to, format!("{tag}{}>", splice::merged_declarations(&pfx.declare, &block.declare)));
     } else {
         ed.splicer.insert(to, format!("{tag}{}/>", pfx.declare));
     }
@@ -297,6 +352,7 @@ fn filled<T: Clone>(n: usize, value: T) -> Result<Vec<T>, WriteError> {
         ed.splicer.insert(to, block.text);
     }
     if let Some(edit) = &diff.comments {
+        let (places, total) = splice::shapes::comments::places_after(edit);
         done.shapes.set_comments(places, total);
     }
     if holds {
@@ -309,3 +365,9 @@ fn filled<T: Clone>(n: usize, value: T) -> Result<Vec<T>, WriteError> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/changes/structure/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/changes/structure/fixtures.rs"]
+mod fixtures;

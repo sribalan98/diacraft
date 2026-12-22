@@ -1,4 +1,4 @@
-//! The stencil files in the downloads (of the stencils-on-demand design): what `packaging/stencils.sh` holds a folder of them to, what the Linux archive,
+//! The stencil files in the downloads: what `packaging/stencils.sh` holds a folder of them to, what the Linux archive,
 //! the Windows zip and the installers put where a program looks for them, and what the scripts that look at a package check. The index here is a small one written by
 //! `packaging::stencils`; one test reads the repository's own.
 
@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use crate::TempDir;
-use crate::packaging::{PACKS, STAND_IN_RUN, elf, language_packs, names, package, programs, say, stencil_files, stencils, write_script};
+use crate::ci::packaging::{PACKS, STAND_IN_RUN, elf, language_packs, names, package, programs, say, stencil_files, stencils, write_script};
 
 /// Runs the shell `script` after `packaging/stencils.sh` is read, with `die` as the scripts that read it have it, on a plain `PATH`, with the test's index (`dir/index`) when
 /// `index` is given and the repository's own when it is not.
@@ -311,7 +311,7 @@ fn the_installer_stops_for_a_download_with_no_stencil_files() {
 #[test]
 fn a_download_is_not_made_of_stencil_files_that_are_not_the_builds() {
     for platform in ["linux", "windows"] {
-        let (machine, exe) = if platform == "linux" { (elf(0x3e), "") } else { (crate::packaging::pe(0x8664), ".exe") };
+        let (machine, exe) = if platform == "linux" { (elf(0x3e), "") } else { (crate::ci::packaging::pe(0x8664), ".exe") };
         for case in ["no folder", "a file changed", "an extra file"] {
             let dir = TempDir::new("stencils-refused");
             programs(&dir, &machine, &machine, exe);
@@ -337,7 +337,7 @@ fn a_windows_zip_holds_the_stencil_files_beside_the_programs() {
         return;
     }
     let dir = TempDir::new("stencils-windows");
-    programs(&dir, &crate::packaging::pe(0x8664), &crate::packaging::pe(0x8664), ".exe");
+    programs(&dir, &crate::ci::packaging::pe(0x8664), &crate::ci::packaging::pe(0x8664), ".exe");
     let made = package("windows", &dir.path().join("out"), &dir.path().join("bin"));
     assert!(made.status.success(), "{}", say(&made));
     let archive = dir.path().join("out/diacraft-dev-test-windows-x64-portable.zip");

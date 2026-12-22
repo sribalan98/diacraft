@@ -1,6 +1,6 @@
-//! Kani proof harnesses for the package's integer code: the memory a read and a save are given (`Limits::beside`, `Limits::for_save`, and the pools of a read, which
-//! two changes sized and fixed, `Limits::read_peak`), and what a save on threads keeps of its meter for its parts (`write::keep_of`). Run with
-//! `cargo xtask kani` (`docs/development.md`, Proofs).
+//! Kani proof harnesses for the package's integer code: the memory a read and a save are given (`Limits::beside`, `Limits::for_save`, and the pools
+//! of a read, `Limits::read_peak`), and what a save on threads keeps of its meter for its parts (`write::keep_of`). Run with `cargo xtask kani`
+//! (`docs/proofs.md`, "Run them").
 //!
 //! **Not proved here: the scan of a part's bytes for the blobs it names** (`blobs_named_bytes`). It goes through `str::from_utf8` and `str::parse` inside a
 //! search of the text, and CBMC unrolls each of those loops inside the others to the bound: a harness of ten symbolic bytes, and one of a `blob` attribute of symbolic
@@ -122,10 +122,11 @@ fn a_read_with_nothing_beside_the_file_is_refused_and_one_with_room_for_its_pool
 }
 
 /// The pools of a read short of memory, where they are shrunk in proportion (a division of 128 bits): what the read holds is never more than its memory, and each pool is never
-/// more than the open's own. **This failed on the code of CAPACITY3** (the pools shared all the memory beside the file and the directory, and the free tree came on top; Kani's
-/// counterexample, a memory of 10,288 bytes), which fixed on main while this task found it. Proved for a room of up to 16 MiB beside the file, and for the 4 KiB
-/// just short of the room that holds the pools whole (16 MiB there did not finish in 300 s): over every memory the solver must bound the quotients of 128 bits the pools are
-/// shared by, which did not finish either. The unit tests of `limits.rs` take ten memories between.
+/// more than the open's own. **The free tree is taken out of the room before the pools share it**: if the pools shared all the memory beside the file
+/// and the directory, the free tree would come on top (a room of 10,288 bytes would give pools of 10,239 and a tree of 1,600). Proved for a room of
+/// up to 16 MiB beside the file, and for the 4 KiB just short of the room that holds the pools whole (16 MiB there did not finish in 300 s): over
+/// every memory the solver must bound the quotients of 128 bits the pools are shared by, which did not finish either. The unit tests of `limits.rs`
+/// take ten memories between.
 fn a_read_short_of_memory_holds_no_more_than_it_was_given(room: u64) {
     let bytes: [u8; 0] = [];
     let first = directory_bytes(&bytes, &Limits::default().container);
@@ -193,7 +194,7 @@ fn a_reads_pools_hold_their_sum_and_never_wrap() {
 #[kani::proof]
 fn a_save_keeps_an_eighth_of_its_meter_for_its_parts_from_a_gibibyte_and_never_past_384_mebibytes() {
     let left: u64 = kani::any();
-    let got = crate::write::keep_of(left);
+    let got = crate::write::emitter::keep_of(left);
     if left < 1 << 30 {
         assert!(got == 0);
     } else {

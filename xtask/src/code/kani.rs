@@ -1,22 +1,20 @@
-//! `cargo xtask kani`, and the `kani check` step of `ci`: the Kani proofs of the repository (`docs/development.md`, Proofs).
+//! `cargo xtask kani`, and the `kani check` step of `ci`: the Kani proofs of the repository.
 //!
-//! [Kani](https://model-checking.github.io/kani/) is a bounded model checker for Rust. A crate keeps its proof harnesses in
-//! `src/kani_proofs.rs`, declared in `src/lib.rs` (in a crate that is only a binary, `src/main.rs`) as `#[cfg(kani)] mod kani_proofs;`, so
-//! that no ordinary build sees them. Nothing else compiles that code: `cargo clippy` and `cargo test` skip it (`cfg(kani)` is off), and
-//! Kani's own compiler ignores clippy's lints. So the gate has two parts.
+//! A source file declares its harnesses under `#[cfg(kani)]`, so no ordinary build, clippy or test compiles them ([`find_harnesses`]). So the gate
+//! has two parts:
 //!
-//! - **`ci` compiles the harnesses** (`cargo kani --only-codegen`, measured 2026-12-03 on 16 crates: about 6 minutes cold, 35 s warm), so a harness that no longer builds
-//!   fails the gate. It is skipped, not failed, on a machine without Kani 0.68.0: the install is a download of a few hundred megabytes and a
-//!   nightly toolchain, and the licence and fuzz gates already show how an optional tool is handled. A machine that has the installer but never
-//!   ran `cargo kani setup` is skipped too, and is not asked its version: `cargo kani --version` would run the setup, 485 MB, itself
-//!   ([`machine_unavailable`]).
-//! - **`cargo xtask kani` proves them**: every harness of every crate, in parallel, each with a time limit. It takes minutes, so it is not
-//!   part of `ci`. A harness that fails, times out, or has a `kani::cover!` that no input reaches (the proof would then say nothing) fails
-//!   the command, and the output names it. When the memory cap of a run kills `kani-driver`, or a harness has no result, the harnesses without
-//!   one are proved again one at a time ([`recover`]), so that a crate loses one harness and not all of them.
+//! - `ci` compiles them ([`check`]), so that a harness that does not build fails the gate;
+//! - `cargo xtask kani` proves them ([`prove`]). It takes hours, so it is no step of `ci`.
 //!
-//! The version is pinned: Kani changes what it models (and how it words its output, which this module reads) between releases, so a
-//! proof is only as good as the release it was written and checked with.
+//! docs/proofs.md says where the harnesses live, how a run goes, and what fails or skips it.
+
+mod declarations;
+pub(crate) mod find;
+mod recover;
+
+pub use declarations::{Declaration, declarations};
+pub use find::{Harnessed, find_harnesses, listing, markdown_table};
+pub use recover::{Proved, Runner, Step, alone_command, list_command, prove_crate, read_list};
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -25,14 +23,11 @@ use std::process::{Command, Stdio};
 
 use crate::ci::Outcome;
 
-mod recover;
-
-pub use recover::{Proved, Runner, Step, alone_command, list_command, prove_crate, read_list};
-
-/// The Kani release the harnesses are written for and the gate runs.
+/// The Kani release the harnesses are written for and the gate runs. What Kani models and the words of its output, which [`read_report`] reads,
+/// change between releases.
 pub const VERSION: &str = "0.68.0";
 
-/// The file a crate keeps its harnesses in, in its `src` folder.
+/// The name of a harness file, beside the code or under `kani-tests/`.
 pub const HARNESS_FILE: &str = "kani_proofs.rs";
 
 /// The time one harness may take (`--harness-timeout`). Most harnesses take a minute at most on a quiet machine, but the GDI `restore` of
@@ -43,9 +38,43 @@ pub const HARNESS_TIMEOUT: &str = "1500s";
 /// The install steps, for a message.
 pub const INSTALL: &str = "cargo install --locked kani-verifier --version 0.68.0, then cargo kani setup";
 
+/// The page that holds the harness table, from the root of the repository.
+pub const PAGE: &str = "docs/proofs.md";
+
+/// The fewest crates with harnesses the scan of the repository finds, just under its count: a scan that lost crates fails the check.
+pub const MIN_CRATES: usize = 34;
+
 /// The harnesses `cargo xtask kani` proves at once unless `-j` says otherwise. Each is a CBMC process of its own and some take a few
 /// gigabytes, and the machine is shared: the default is modest. (`cargo kani -j` alone would take the machine's every thread.)
 pub const DEFAULT_JOBS: usize = 4;
+
+const USAGE: &str = "usage: cargo xtask kani [-j N | --jobs N | --list [--markdown | --write | --check | --write-table FILE | --check-table FILE]]";
+
+const NO_CRATES: &str = "no crate has a Kani harness";
+
+/// The opening and closing markers of the harness table in a page.
+const TABLE_START: &str = "<!-- generated: proofs -->";
+const TABLE_END: &str = "<!-- end generated -->";
+
+/// What `cargo xtask kani` is asked to do.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Request {
+    /// Prove every harness, this many at a time.
+    Prove(usize),
+    /// Show the crates and their harnesses, proving nothing.
+    List,
+    /// Show the crates and their harnesses as a Markdown table.
+    ListMarkdown,
+    /// Write the Markdown table into the file between its markers.
+    WriteTable(String),
+    /// Fail when the file's Markdown table does not match the sources.
+    CheckTable(String),
+    /// Write the Markdown table into `docs/proofs.md`.
+    WritePage,
+    /// Fail when the table of `docs/proofs.md` does not match the sources.
+    CheckPage,
+}
+
 /// What a proof run of one crate printed, read from its terse output.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Report {
@@ -148,37 +177,6 @@ fn this_machine_unavailable() -> Option<String> {
     machine_unavailable(kani_home.as_deref(), home.as_deref(), version_output)
 }
 
-/// The directories of the crates that hold harnesses among `files` (relative paths): those with a `src/kani_proofs.rs`. Sorted.
-pub fn find_crates(files: &[String]) -> Vec<String> {
-    let suffix = format!("/src/{HARNESS_FILE}");
-    let mut found: Vec<String> = files.iter().filter_map(|f| f.strip_suffix(suffix.as_str())).map(str::to_owned).collect();
-    found.sort();
-    found
-}
-
-/// Whether the text of a `lib.rs` declares the harness module behind `cfg(kani)`: a `#[cfg(kani)]` line and, on the next line that holds
-/// anything, `mod kani_proofs;`. Without the attribute every ordinary build would compile the harnesses and fail on `kani`.
-pub fn is_declared(lib_rs: &str) -> bool {
-    let mut lines = lib_rs.lines().map(str::trim).filter(|l| !l.is_empty());
-    while let Some(line) = lines.next() {
-        if line == "#[cfg(kani)]" && lines.next() == Some("mod kani_proofs;") {
-            return true;
-        }
-    }
-    false
-}
-
-/// The crate roots that may declare the harness file: a library's `src/lib.rs`, and a binary's `src/main.rs` (a crate with no library, such as
-/// `apps/diacraft-cli`: `cargo kani` proves the harnesses of a binary target as it does a library's).
-pub const ROOTS: [&str; 2] = ["lib.rs", "main.rs"];
-
-/// The crates among `crates` (directories) where neither `src/lib.rs` nor `src/main.rs` declares their harness file: a file that nothing compiles.
-/// `read` gives a file's text by its path relative to the root.
-pub fn undeclared(crates: &[String], read: impl Fn(&str) -> Option<String>) -> Vec<String> {
-    let declares = |dir: &str| ROOTS.iter().any(|root| read(&format!("{dir}/src/{root}")).is_some_and(|text| is_declared(&text)));
-    crates.iter().filter(|dir| !declares(dir)).cloned().collect()
-}
-
 /// `cargo kani` on one crate, in the root. `--manifest-path` and not `-p`: Kani reads a crate's `[package.metadata.kani.flags]` only for the
 /// package it is run in or pointed at, and `-p` from the workspace root ignores them. The other arguments are the ones the proof run adds.
 fn kani_in(dir: &str) -> Command {
@@ -202,10 +200,22 @@ pub fn codegen_command(dir: &str) -> Command {
     c
 }
 
+/// The request of the arguments after `kani`: `--list`, or what [`parse_jobs`] reads.
+pub fn parse_request(args: &[&str]) -> Result<Request, String> {
+    match args {
+        ["--list"] => Ok(Request::List),
+        ["--list", "--markdown"] => Ok(Request::ListMarkdown),
+        ["--list", "--write-table", file] if !file.is_empty() => Ok(Request::WriteTable((*file).to_owned())),
+        ["--list", "--check-table", file] if !file.is_empty() => Ok(Request::CheckTable((*file).to_owned())),
+        ["--list", "--write"] => Ok(Request::WritePage),
+        ["--list", "--check"] => Ok(Request::CheckPage),
+        ["--list", ..] => Err(USAGE.into()),
+        _ => parse_jobs(args).map(Request::Prove),
+    }
+}
 
 /// The harnesses to prove at once, from the arguments after `kani`: none gives [`DEFAULT_JOBS`], and `-j N` or `--jobs N` (`N` at least 1) gives `N`.
 pub fn parse_jobs(args: &[&str]) -> Result<usize, String> {
-    const USAGE: &str = "usage: cargo xtask kani [-j N | --jobs N]";
     match args {
         [] => Ok(DEFAULT_JOBS),
         ["-j" | "--jobs", n] => match n.parse::<usize>() {
@@ -302,7 +312,7 @@ pub fn problems_of(report: &Report) -> Vec<String> {
     }
     if !report.timed_out.is_empty() {
         problems.push(format!(
-            "{} timed out after {HARNESS_TIMEOUT}: {} (constrain the inputs or try `#[kani::solver(kissat)]`; docs/development.md, Proofs)",
+            "{} timed out after {HARNESS_TIMEOUT}: {} (constrain the inputs or try `#[kani::solver(kissat)]`; docs/proofs.md)",
             report.timed_out.len(),
             report.timed_out.join(", ")
         ));
@@ -363,23 +373,95 @@ fn run_copying(mut cmd: Command, out: &mut dyn Write) -> RunResult {
     Ok((status.success(), printed))
 }
 
-/// The crates to run on, from the repository's files at `root`: those with harnesses, each one's declaration checked. `Ok(vec![])` when none
-/// has any.
-fn crates_to_run(root: &Path) -> Result<Vec<String>, String> {
-    let crates = find_crates(&crate::repo_files(root)?);
-    let missing = undeclared(&crates, |p| std::fs::read_to_string(root.join(p)).ok());
-    if !missing.is_empty() {
-        return Err(format!(
-            "{}: has a src/{HARNESS_FILE} that neither src/lib.rs nor src/main.rs declares: add `#[cfg(kani)]` and `mod {};` to the crate's root, or \
-             nothing compiles the harnesses",
-            missing.join(", "),
-            HARNESS_FILE.trim_end_matches(".rs")
-        ));
-    }
-    Ok(crates)
+/// The crates with harnesses in the repository at `root`, each harness file checked for its declaration ([`find_harnesses`]).
+fn found_in(root: &Path) -> Result<Vec<Harnessed>, String> {
+    let files = crate::repo_files(root)?;
+    find_harnesses(&files, |p| std::fs::read_to_string(root.join(p)).map_err(|e| format!("{p}: {e}")))
 }
 
-const NO_CRATES: &str = "no crate has a src/kani_proofs.rs";
+/// The folders of the crates to run on: those with harnesses. `Ok(vec![])` when none has any.
+fn crates_to_run(root: &Path) -> Result<Vec<String>, String> {
+    Ok(found_in(root)?.into_iter().map(|one| one.dir).collect())
+}
+
+/// `cargo xtask kani --list`: the crates with harnesses and the `#[kani::proof]` attributes of each, read from the sources. Nothing is built,
+/// and Kani is not needed.
+pub fn list() -> Result<(), String> {
+    println!("{}", listing(&found_in(&crate::root())?));
+    Ok(())
+}
+
+/// `cargo xtask kani --list --markdown`: the crates with harnesses and their attributes as a Markdown table, read from the sources.
+pub fn list_markdown() -> Result<(), String> {
+    println!("{}", markdown_table(&found_in(&crate::root())?));
+    Ok(())
+}
+
+/// `text` with what lies between the table markers replaced by `table`. `file` names the text in errors.
+fn replace_table(text: &str, table: &str, file: &str) -> Result<String, String> {
+    let start = text.find(TABLE_START).ok_or_else(|| format!("{file}: no `{TABLE_START}` marker"))?;
+    let after = start + TABLE_START.len();
+    let tail_start = text
+        .get(after..)
+        .and_then(|rest| rest.find(TABLE_END))
+        .map(|at| after + at)
+        .ok_or_else(|| format!("{file}: no `{TABLE_END}` marker after `{TABLE_START}`"))?;
+    let head = text.get(..after).ok_or_else(|| format!("{file}: cannot cut at `{TABLE_START}`"))?;
+    let tail = text.get(tail_start..).ok_or_else(|| format!("{file}: cannot cut at `{TABLE_END}`"))?;
+    Ok(format!("{head}\n{table}\n{tail}"))
+}
+
+/// Replaces the table between the markers in `file` with the harness table of `root`, leaving the rest of the file as it is.
+pub fn write_table(root: &Path, file: &Path) -> Result<(), String> {
+    let table = markdown_table(&found_in(root)?);
+    let name = file.display().to_string();
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{name}: {e}"))?;
+    let updated = replace_table(&text, &table, &name)?;
+    std::fs::write(file, updated).map_err(|e| format!("{name}: {e}"))
+}
+
+/// Fails when the table between the markers in `file` differs from the harness table of `root`.
+pub fn check_table(root: &Path, file: &Path) -> Result<(), String> {
+    let table = markdown_table(&found_in(root)?);
+    let name = file.display().to_string();
+    let text = std::fs::read_to_string(file).map_err(|e| format!("{name}: {e}"))?;
+    if replace_table(&text, &table, &name)? == text {
+        Ok(())
+    } else {
+        Err(format!("{name}: the harness table is out of date; run `cargo xtask kani --list --write-table {name}`"))
+    }
+}
+
+/// `cargo xtask kani --list --write`: writes the harness table of `root` into its page ([`PAGE`]), refused when the scan finds fewer than
+/// `floor` crates with harnesses.
+pub fn write_page(root: &Path, floor: usize) -> Result<(), String> {
+    let table = page_table(root, floor)?;
+    let file = root.join(PAGE);
+    let text = std::fs::read_to_string(&file).map_err(|e| format!("{PAGE}: {e}"))?;
+    let updated = replace_table(&text, &table, PAGE)?;
+    std::fs::write(&file, updated).map_err(|e| format!("{PAGE}: {e}"))
+}
+
+/// The check of the page that `cargo xtask docs` and `kani --list --check` run: fails when the scan of `root` finds fewer than `floor` crates
+/// with harnesses, and when the table of the page ([`PAGE`]) differs from the scan's.
+pub fn check_page(root: &Path, floor: usize) -> Result<(), String> {
+    let table = page_table(root, floor)?;
+    let text = std::fs::read_to_string(root.join(PAGE)).map_err(|e| format!("{PAGE}: {e}"))?;
+    if replace_table(&text, &table, PAGE)? == text {
+        Ok(())
+    } else {
+        Err(format!("{PAGE}: the harness table is out of date; run `cargo xtask kani --list --write`"))
+    }
+}
+
+/// The harness table of `root`, refused when the scan finds fewer than `floor` crates with harnesses.
+fn page_table(root: &Path, floor: usize) -> Result<String, String> {
+    let found = found_in(root)?;
+    if found.len() < floor {
+        return Err(format!("{PAGE}: the scan found Kani harnesses in {} crates, fewer than the {floor} the tree holds", found.len()));
+    }
+    Ok(markdown_table(&found))
+}
 
 /// `cargo xtask kani`: proves every harness of every crate that has one, a crate after another with `jobs` of its harnesses at a time. Every
 /// crate is run, and the error lists each one that failed. A machine without Kani 0.68.0 fails with the install hint: the command was asked for.
@@ -396,8 +478,9 @@ fn run_step(dir: &str, step: Step<'_>) -> RunResult {
             run_copying(prove_command(dir, jobs), &mut std::io::stdout())
         }
         Step::List => {
-            eprintln!("$ cargo kani --manifest-path {dir}/Cargo.toml list");
-            run_copying(list_command(dir), &mut std::io::sink())
+            let command = list_command(dir);
+            eprintln!("$ cargo {}", command.get_args().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" "));
+            run_copying(command, &mut std::io::sink())
         }
         Step::Alone(harness) => {
             eprintln!(
@@ -464,7 +547,7 @@ pub fn prove_with(why_not: Option<String>, root: &Path, jobs: usize, run: &mut R
 }
 
 /// The `kani check` step of `ci`: every harness is compiled by Kani's compiler, none is proved. Skipped without Kani 0.68.0, and when no crate has
-/// harnesses.
+/// harnesses. On 16 crates it took about 6 minutes cold and 35 s warm (measured 2026-12-03).
 pub fn check() -> Result<Outcome, String> {
     check_with(this_machine_unavailable(), &crate::root(), &mut |dir| {
         crate::run(codegen_command(dir), &format!("cargo kani --manifest-path {dir}/Cargo.toml --only-codegen"))

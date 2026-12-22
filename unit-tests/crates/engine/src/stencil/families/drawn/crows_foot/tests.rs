@@ -1,7 +1,6 @@
 //! Crow's Foot Database Notation: the eight masters, the line end each cardinality word gives at either end, the defaults of a new relationship, the identifying
 //! pattern, the entity that grows with its attribute lines and is resized by its width, the header band that follows the theme, the Quick Shapes, the search words and the template.
-//! The catalogue's invariants (`stencil/catalogue_tests.rs`) and the five per-stencil checks (`tests/it/stencils2_crows_foot.rs`) run on every master beside these.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! The catalogue's invariants and the five per-stencil checks (`integration-tests/crates/engine/it/stencil/families/stencils2_crows_foot.rs`) run on every master beside these.
 
 use diacraft_doc::{CellAddr, Document, FormulaSlot, Owner, Resolver, SheetRef};
 use serde_json::{Value, json};
@@ -102,8 +101,8 @@ fn each_cardinality_word_gives_its_line_end_at_either_end() {
 
 #[test]
 fn a_cardinality_that_matches_no_word_draws_no_end_and_a_huge_one_is_bounded() {
-    // The Shape Data window refuses a text that is no item of the list, in words. A file or a formula can still hold one: the fixed list set to text no item matches shows no variant (the
-    // design's section 9), here no mark, and a value of 32,768 characters is a bounded text.
+    // The Shape Data window refuses a text that is no item of the list, in words. A file or a formula can still hold one: the fixed list set to text no item matches shows no variant,
+    // here no mark, and a value of 32,768 characters is a bounded text.
     let mut s = session();
     let line = put(&mut s, "crows-foot.relationship", (5.0, 5.0));
     let refused = s.execute("shapedata.set", &json!({ "id": line, "row": "BeginCardinality", "value": "Many" })).unwrap_err().to_string();
@@ -125,6 +124,7 @@ fn a_cardinality_that_matches_no_word_draws_no_end_and_a_huge_one_is_bounded() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the line-end numbers are whole numbers from 0 to 30")]
 fn a_new_relationship_has_zero_or_many_at_the_begin_and_exactly_one_at_the_end() {
     // The defaults 29 and 25, solid; the three shortcuts differ only in the words they start with; the note link has no ends and is dashed.
     let expected = [
@@ -233,7 +233,7 @@ fn the_note_is_the_kits_dog_eared_note_and_the_note_link_is_a_straight_dash_with
     let sections = mastered.sheet.sections.iter().filter(|sec| sec.name.as_str() == "Geometry").count();
     assert_eq!(sections, 2, "the note's body and its fold");
     let link = master("crows-foot.note-link");
-    assert_eq!(link.look().map(|l| (l.numbers(), l.route)), Some(((0, 0, 2), super::super::Route::Straight)));
+    assert_eq!(link.look().map(|l| (l.numbers(), l.route)), Some(((0, 0, 2), crate::stencil::Route::Straight)));
     let mut s = session();
     let id = put(&mut s, link.id, (5.0, 5.0));
     assert_eq!(number(s.document().unwrap(), id, "ShapeRouteStyle"), 2.0, "straight");
@@ -248,6 +248,11 @@ fn render(s: &Session) -> diacraft_render::Rendered {
 }
 
 /// The pixels of the frame within `x0..x1` inches from the page's left edge, all rows: the part of the picture a mark at one end of the line is in.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a page coordinate at 200 pixels to the inch is not negative and fits usize"
+)]
 fn columns(r: &diacraft_render::Rendered, x0: f64, x1: f64) -> Vec<u8> {
     let (c0, c1) = ((x0 * PPI) as usize, (x1 * PPI) as usize);
     let width = r.width as usize;
@@ -261,6 +266,11 @@ fn columns(r: &diacraft_render::Rendered, x0: f64, x1: f64) -> Vec<u8> {
 }
 
 #[test]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a place on the page at 200 pixels to the inch is not negative and fits usize"
+)]
 fn the_ends_are_drawn_and_a_changed_word_changes_the_drawing_at_its_end_only() {
     let mut s = session();
     let line = put(&mut s, "crows-foot.relationship", (4.0, 5.0));

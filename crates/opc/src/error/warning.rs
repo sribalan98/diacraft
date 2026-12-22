@@ -1,3 +1,6 @@
+//! A thing found while reading that is not an error.
+
+use std::fmt;
 
 /// A thing found while reading that is not an error. The reader keeps the data and says what it saw (the spec's "report it").
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,3 +55,6 @@ impl fmt::Display for Warning {
             Warning::DuplicateRelationshipId { part, id } => {
                 write!(f, "\"{}\" has two relationships with Id \"{}\"", part.escape_debug(), id.escape_debug())
             }
+        }
+    }
+}

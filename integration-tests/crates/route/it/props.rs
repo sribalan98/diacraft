@@ -2,16 +2,16 @@
 //! cheapest route costs** (`oracle.rs`): a Dijkstra over the whole Hanan grid at the clearance the outcome names, and none at the clearances before it; a scene the router
 //! calls `NoWay` has no route at any of the four. Scenes of whole numbers with no clearance are also held to a search over the unit lattice.
 
+#[expect(dead_code, reason = "the fuzz target calls the rest of this file")]
+#[path = "../../../../crates/route/fuzz/src/lib.rs"]
+mod law;
+
 use diacraft_route::{
     Clearance, Dir, DirSet, End, Obstacle, Obstacles, Outcome, Overlap, Point, Rect, Request, Separate, Settings, Wire, Wires, Work, route,
 };
 use proptest::prelude::*;
 
 use crate::oracle::{Case, best, cost_of, lattice};
-
-#[allow(dead_code)]
-#[path = "../../fuzz/src/lib.rs"]
-mod law;
 
 fn lattice_point() -> impl Strategy<Value = (i32, i32)> {
     (-1..=17, -1..=17)
@@ -26,6 +26,7 @@ fn obstacle_strategy() -> impl Strategy<Value = (i32, i32, i32, i32, bool, bool)
 }
 
 /// An end: free, one way out, or standing on a side of box `b`.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the strategy's boxes are whole numbers from 1 to 6 and at most twelve")]
 fn end_strategy(boxes: Vec<Rect>) -> impl Strategy<Value = End> {
     (0u8..4, lattice_point(), dir(), any::<prop::sample::Index>(), 0u8..4, 0u32..=20).prop_map(move |(kind, (x, y), way, which, side, along)| {
         let free = Point::new(f64::from(x), f64::from(y));
@@ -90,6 +91,7 @@ fn settings_strategy() -> impl Strategy<Value = Settings> {
         })
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "a case holds at most twelve obstacles and three wires")]
 pub(crate) fn case_strategy() -> impl Strategy<Value = Case> {
     prop::collection::vec(obstacle_strategy(), 0..=12)
         .prop_flat_map(|raw| {

@@ -1,15 +1,11 @@
-//! A cell box (design 5.6, 5.7): the formula at the left, the value at the right, the colour that says where the cell comes from, and the words that name it.
+//! A cell box: the formula at the left, the value at the right, the colour that says where the cell comes from, and the words that name
+//! it.
 //!
-//! * **Both texts**: with Formulas and Values on, a box shows the formula and the value it works out to; the value is left out when it reads as the formula does, and
-//!   that is told **by the number and not by the text** (`2.5 in` and `2.5000 in` are one value). With one toggle on, the box shows that one: the formula at the left, the value
-//!   at the right ("values sit at the right of their cells").
-//! * **Decimals**: the engine's reading gives both texts, the formula's with at most four decimals and the zeros cut, the value's with four and
-//!   the zeros kept; this module chooses between them.
-//! * **Where it comes from**: a cell the sheet holds is drawn in the `sheet_local` token and has a small dot at its left edge, so that the difference does not rest on colour; an
-//!   inherited cell is in the text colour; a cell found nowhere is in `sheet_default`; an error value is in `sheet_error`. **No colour is written here**: every one is a token.
-//! * **Long text** is **cut at the box's edge with no ellipsis** (the reference cuts a formula too long for its cell at the cell's right edge, and a name too long for its
-//!   column at the left, since names sit right-aligned) and whole in the tooltip; the bar holds the formula whole. A text is laid out in one line and the painter's clip cuts it, so no
-//!   more characters are laid out than the box can show ([`room_chars`]).
+//! What a box shows, its colours and dot and a long
+//! text cut at the box's edge with no ellipsis are "What a cell box shows" in `docs/commands/sheet.md`. The engine's reading gives
+//! both texts and this module chooses between them, telling a value that reads as its formula by the number and not by the text. No
+//! colour is written here: every one is a token. A text is laid out in one line and the painter's clip cuts it, so no more characters
+//! are laid out than the box can show ([`room_chars`]).
 
 use std::sync::Arc;
 
@@ -17,11 +13,11 @@ use diacraft_engine::sheetview::{CellValue, CellView, FromView, Origin};
 use egui::text::LayoutJob;
 use egui::{Color32, FontId, Galley, Painter, Pos2, Rect, Stroke, StrokeKind, Ui, pos2};
 
-use crate::theme::{self, Tokens, size};
-use crate::widgets::text_width;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::text_width;
 
 /// The room at each side of a cell box's text, in points.
-pub const CELL_PAD: f32 = 6.0;
+pub(crate) const CELL_PAD: f32 = 6.0;
 
 /// The room between the formula and the value in one box, in points.
 const GAP: f32 = 8.0;
@@ -107,12 +103,12 @@ impl Ink {
     }
 }
 
-/// The ink of a cell's formula by where the cell comes from (design 5.6).
 /// The font of the sheet's text.
 pub fn font() -> FontId {
     theme::font(size::LABEL)
 }
 
+/// The ink of a cell's formula by where the cell comes from.
 pub fn ink_of(origin: Origin) -> Ink {
     match origin {
         Origin::Local => Ink::Local,
@@ -129,7 +125,7 @@ pub fn texts(cell: &CellView, formulas: bool, values: bool) -> Texts<'_> {
 }
 
 /// A number and the unit after it: `2.5 in` is `(2.5, "in")`, `25%` is `(25, "%")`, `-1e3` is `(-1000, "")`. `None` where the text does not begin with a number.
-pub fn number_and_unit(text: &str) -> Option<(f64, String)> {
+pub(crate) fn number_and_unit(text: &str) -> Option<(f64, String)> {
     let text = text.trim();
     let bytes = text.as_bytes();
     let mut end = 0;
@@ -168,7 +164,7 @@ pub fn number_and_unit(text: &str) -> Option<(f64, String)> {
 
 /// Whether the value reads as the formula does: the two are one number in one unit, to the four decimals the value shows, or one text, or one word. A formula that is
 /// no plain value (`Width*0.5`) never does, nor does a cell that reads an error, a formula that did not parse, or one the evaluator cannot work out.
-pub fn reads_alike(cell: &CellView) -> bool {
+pub(crate) fn reads_alike(cell: &CellView) -> bool {
     if cell.error.is_some() || !cell.parsed || !cell.worked_out {
         return false;
     }
@@ -187,7 +183,7 @@ pub fn reads_alike(cell: &CellView) -> bool {
 }
 
 /// What an error value means, in the words of the reference page.
-pub fn error_meaning(code: &str) -> Option<&'static str> {
+pub(crate) fn error_meaning(code: &str) -> Option<&'static str> {
     Some(match code {
         "#DIV/0!" => "Division by zero",
         "#VALUE!" => "Wrong type of argument or operand",
@@ -200,7 +196,7 @@ pub fn error_meaning(code: &str) -> Option<&'static str> {
 }
 
 /// Where a cell comes from, in a line for the tooltip and the footer: "Own", "From the master Process (ID 3)", "From the style Normal", "Default: not in the drawing".
-pub fn where_from(cell: &CellView) -> String {
+pub(crate) fn where_from(cell: &CellView) -> String {
     match (cell.origin, &cell.from) {
         (Origin::Local, _) => "Own: the sheet holds this cell".to_owned(),
         (Origin::Default, _) => "Default: not in the drawing".to_owned(),
@@ -272,7 +268,7 @@ pub fn tooltip(cell: &CellView) -> String {
 }
 
 /// The most characters a box `width` points wide can show, however narrow the characters are, and a few more: no more than this are laid out.
-pub fn room_chars(width: f32) -> usize {
+pub(crate) fn room_chars(width: f32) -> usize {
     if width.is_finite() { ((width.max(0.0) / 2.5) as usize).saturating_add(8).min(4_104) } else { 8 }
 }
 
@@ -283,7 +279,7 @@ pub fn cut(ui: &Ui, text: &str, colour: Color32, width: f32) -> Arc<Galley> {
 }
 
 /// A text of one line laid out from its **end** (as far as [`room_chars`] of `width`), for a name that sits right-aligned: a name too long for its room is cut at the left.
-pub fn cut_tail(ui: &Ui, text: &str, colour: Color32, width: f32) -> Arc<Galley> {
+pub(crate) fn cut_tail(ui: &Ui, text: &str, colour: Color32, width: f32) -> Arc<Galley> {
     let wanted = room_chars(width);
     let skip = text.chars().count().saturating_sub(wanted);
     let few: String = text.chars().skip(skip).collect();
@@ -300,7 +296,7 @@ pub fn elided(ui: &Ui, text: &str, colour: Color32, width: f32) -> Arc<Galley> {
 }
 
 /// The width a box needs for its two texts: room at each side, the formula, the gap and the value. For the columns of a table, which are as wide as their widest box on view.
-pub fn natural_width(ui: &Ui, cell: &CellView, formulas: bool, values: bool) -> f32 {
+pub(crate) fn natural_width(ui: &Ui, cell: &CellView, formulas: bool, values: bool) -> f32 {
     let texts = texts(cell, formulas, values);
     let measure = |text: &str| if text.is_empty() { 0.0 } else { text_width(ui, &text.chars().take(MEASURED_CHARS).collect::<String>(), &font()) };
     let (f, v) = (measure(texts.formula), measure(texts.value));
@@ -376,5 +372,5 @@ pub fn box_height(ui: &Ui) -> f32 {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/sheet/cell/tests.rs"]
+mod tests;

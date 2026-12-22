@@ -1,6 +1,14 @@
+//! A metafile read, with its bitmaps decoded, kept between frames.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
+
+use diacraft_metafile as mf;
+
+use crate::frames::limits::MAX_PICTURE_PIXELS;
+use crate::painting::picture::{Decoded, Format, check_size, decode_bmp, decode_jpeg, decode_png, header_size, pixmap_of, sniff, to_pixmap};
+
+use super::{Bitmap, DecodeRoom, NotDrawn, key_of};
 
 /// The most calls ([`MetaPicture::work`], one a frame) that decode a picture's bitmaps. A picture whose bitmaps need more frames' time than
 /// this has the rest marked as not drawn, for a reason that is stated, and is whole after that.
@@ -9,9 +17,16 @@ pub(crate) const MAX_DECODING_FRAMES: u32 = 8;
 /// An image not yet decoded: where its items find it, what it is, and how big its header says it is.
 struct Pending {
     stub: Arc<Vec<u8>>,
+    pub(super) image: mf::Image,
+    size: (u32, u32),
+}
+
 /// A metafile read, with its bitmaps decoded, kept between frames. The parse is kept at once; the bitmaps are decoded in the time a frame
 /// has, from the first not yet decoded, a frame at a time, so that a picture that needs several frames' time finishes and stays kept.
 pub(crate) struct MetaPicture {
+    pub(super) pic: mf::Picture,
+    /// The bitmaps by the address of the (emptied) data an item holds: items that draw one image share one entry.
+    pub(super) bitmaps: HashMap<usize, Result<Bitmap, NotDrawn>>,
     /// The images still to be decoded, in the order the picture first draws them.
     pending: VecDeque<Pending>,
     /// Pixels decoded so far, for the running total (`MAX_PICTURE_PIXELS`).
@@ -97,6 +112,7 @@ impl MetaPicture {
             self.bitmaps.insert(Arc::as_ptr(&p.stub) as usize, answer);
         }
         self.frames += 1;
+        if self.frames >= super::MAX_DECODING_FRAMES {
             self.give_up("the frame's time did not suffice to decode it in 8 frames");
         }
     }
@@ -199,3 +215,10 @@ fn decode_bitmap(image: &mf::Image, (width, height): (u32, u32)) -> Result<Bitma
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/render/src/painting/picture/metafile/meta_picture/probes.rs"]
+mod probes;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/render/src/painting/picture/metafile/meta_picture/tests.rs"]
+mod tests;

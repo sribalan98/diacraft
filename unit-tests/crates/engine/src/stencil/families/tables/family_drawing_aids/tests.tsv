@@ -1,0 +1,42 @@
+case	stencil	title	count	master	name	what
+stencils	annotations	Annotations	39			
+stencils	banners	Banners	26			
+stencils	line-patterns	Custom Line Patterns	25			
+stencils	fill-patterns-scaled	Custom Patterns - Scaled	10			
+stencils	fill-patterns-unscaled	Custom Patterns - Unscaled	46			
+stencils	dimensioning-engineering	Dimensioning - Engineering	26			
+stencils	drawing-tools	Drawing Tool Shapes	31			
+stencils	icon-sets	Icon Sets	14			
+stencils	symbols	Symbols	34			
+stencils	title-blocks	Title Blocks	29			
+architectural				dimensioning-architectural.horizontal-baseline	Horizontal baseline	
+architectural				dimensioning-engineering.vertical-baseline	Vertical baseline	
+architectural				dimensioning-engineering.horizontal-outside	Horizontal outside	
+architectural				dimensioning-engineering.horizontal	Horizontal	
+architectural				dimensioning-engineering.vertical-outside	Vertical outside	
+architectural				dimensioning-engineering.vertical	Vertical	
+architectural				dimensioning-engineering.aligned-out-even	Aligned out even	
+architectural				dimensioning-engineering.aligned-out-uneven	Aligned out uneven	
+architectural				dimensioning-engineering.aligned-even	Aligned even	
+architectural				dimensioning-engineering.aligned-uneven	Aligned uneven	
+architectural				dimensioning-engineering.arc-radius	Arc radius	
+architectural				dimensioning-engineering.radius-outside	Radius outside	
+architectural				dimensioning-engineering.radius	Radius	
+architectural				dimensioning-engineering.diameter	Diameter	
+architectural				dimensioning-engineering.diameter-outside	Diameter outside	
+architectural				dimensioning-engineering.angle-center	Angle center	
+architectural				dimensioning-engineering.angle-uneven	Angle uneven	
+architectural				dimensioning-engineering.angle-even	Angle even	
+architectural				dimensioning-engineering.angle-outside	Angle outside	
+architectural				dimensioning-engineering.ordinate-horizontal	Ordinate horizontal	
+architectural				dimensioning-engineering.ordinate-multi-horizontal	Ordinate multi-horz.	
+architectural				dimensioning-engineering.ordinate-vertical	Ordinate vertical	
+architectural				dimensioning-engineering.ordinate-multi-vertical	Ordinate multi-vert.	
+architectural				dimensioning-architectural.room-measure	Room measure	
+architectural				dimensioning-engineering.centerline	Centerline	
+architectural				dimensioning-engineering.special-characters	Special characters	
+differences				banners.up-ribbon		menu
+differences				drawing-tools.circle-diameter		menu
+differences				drawing-tools.circle-radius		menu
+differences				drawing-tools.arc-numeric		menu
+differences				drawing-tools.sector-numeric		menu

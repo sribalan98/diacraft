@@ -1,12 +1,12 @@
-//! The formatting the next shapes drawn take (the census's F388 and F390; owner ruling Q31): `document.next_format` with nothing selected sets
+//! The formatting the next shapes drawn take: `document.next_format` with nothing selected sets
 //! it, each press its own undo step named after the control, and `shape.draw` gives it to the shape it draws (to 3, `formatting/next.rs`), through `Session::execute` as the
 //! control channel, the CLI and MCP call them.
 
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::edit::doc;
-use crate::native_common::{Dir, opened, vsdx_drawing};
+use crate::draw::shapes::edit::doc;
+use crate::support::native_common::{Dir, opened, vsdx_drawing};
 use crate::{blank_session, check_session, run};
 
 fn first_page(s: &Session) -> u32 {
@@ -29,7 +29,7 @@ fn next(s: &mut Session) -> Value {
     run(s, "document.next_formatting", json!({}))["formatting"].clone()
 }
 
-/// The census's presses (F388, F390): Bold off to on, the fill Red and the size 12 to 18 points, in a drawing with no shape.
+/// The presses: Bold off to on, the fill Red and the size 12 to 18 points, in a drawing with no shape.
 fn census_presses(s: &mut Session) {
     run(s, "document.next_format", json!({"bold": true}));
     run(s, "document.next_format", json!({"fill": "#FF0000"}));
@@ -45,7 +45,7 @@ fn census() -> (Value, Value, Value) {
     (json!("#ff0000"), json!(true), json!(18.0))
 }
 
-/// V for F388 and F390: the first rectangle drawn is red, and an "A" typed in it is bold and 18 pt.
+/// Bold, red and 18 pt picked with nothing selected: the first rectangle drawn is red, and an "A" typed in it is bold and 18 pt.
 #[test]
 fn bold_red_and_18_pt_with_nothing_selected_are_what_the_first_rectangle_drawn_takes() {
     let mut s = blank_session();
@@ -157,7 +157,7 @@ fn a_press_that_changes_nothing_is_no_step() {
     assert_eq!(next(&mut s)["ind_left"], 0.5);
 }
 
-/// And the lead's ruling of 2026-11-29: the next shape is held in DiaCraft's own data, as cells, and is no style sheet of the drawing, so no other program lists it among
+/// The next shape is held in DiaCraft's own data, as cells, and is no style sheet of the drawing, so no other program lists it among
 /// the drawing's styles; a shape drawn is linked to no new style.
 #[test]
 fn the_next_shape_is_held_in_diacraft_data_and_adds_no_style() {
@@ -219,7 +219,7 @@ fn in_vsdx_and_odg_the_next_shape_is_private_data_and_no_style_other_programs_li
     }
 }
 
-/// What a dropped shape takes is still being checked by the census: until then a shape dropped from a stencil does not take it (provisional).
+/// What a dropped shape takes is not yet settled: a shape dropped from a stencil does not take it (provisional).
 #[test]
 fn a_shape_dropped_from_a_stencil_does_not_take_it_for_now() {
     let mut s = blank_session();

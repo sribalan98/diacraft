@@ -1,3 +1,12 @@
+//! One cell of a field: an element named after the cell, whose `result` attribute is the value as text.
+
+use super::{ShapeDataSetsError, attrs_with, element, other_attrs, read_children};
+use crate::parts::package::Kept;
+use crate::sheet::raw::RawElement;
+use std::sync::Arc;
+
+const RESULT: &str = "result";
+
 /// One cell of a field: an element named after the cell, whose `result` attribute is the value as text.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SetCell {
@@ -8,6 +17,8 @@ pub struct SetCell {
     pub kept: Kept,
 }
 
+impl SetCell {
+    pub(super) fn read(el: &RawElement) -> Result<SetCell, ShapeDataSetsError> {
         Ok(SetCell {
             name: Arc::clone(&el.name),
             result: el.attrs.get(RESULT).map(Arc::from),
@@ -15,9 +26,9 @@ pub struct SetCell {
         })
     }
 
+    pub(super) fn write(&self) -> RawElement {
         let result = self.result.as_deref().map(|r| [(RESULT, r)]);
         let result: &[(&str, &str)] = result.as_ref().map_or(&[], |r| &r[..]);
         element(&self.name, attrs_with(result, &self.kept.raw), Vec::new(), &self.kept.kept)
     }
 }
-

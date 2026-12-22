@@ -1,7 +1,14 @@
+//! What keeps a copy of a file while the Recycle Bin takes it, and looks for the file there afterwards.
 
 use std::collections::HashSet;
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, TryLockError};
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use super::{Listed, Listing, reason};
+
 /// The file of the folder of copies that says where each came from: a line for each, with the time, the file's full path and the copy's name, between tabs.
 const INDEX: &str = "index.txt";
 
@@ -10,6 +17,7 @@ const INDEX_NEW: &str = "index.txt.new";
 
 /// What is locked while a line of the index is added or taken out, so that two windows that delete at once do not write over each other's lines.
 const INDEX_LOCK: &str = "index.txt.lock";
+
 /// How long is waited between two tries for the index's lock.
 const LOCK_WAIT: Duration = Duration::from_millis(10);
 
@@ -22,6 +30,13 @@ const MOST_COUNTED: usize = 10_000;
 /// The longest name of a copy, in characters.
 const LONGEST_COPY_NAME: usize = 119;
 
+/// What keeps a copy of a file while the Recycle Bin takes it, and looks for the file there afterwards.
+pub(super) struct SafetyNet {
+    /// The folder of the copies; `None`: DiaCraft has no folder of its own.
+    pub(super) folder: Option<PathBuf>,
+    pub(super) listing: Listing,
+    /// How many times the index's lock is tried for: [`LOCK_TRIES`].
+    pub(super) lock_tries: u32,
 }
 
 /// Another program held the index's lock through every try.
@@ -29,10 +44,12 @@ struct Busy;
 
 impl SafetyNet {
     /// What the bin holds now, or `None` when it cannot be listed.
+    pub(super) fn listed(&self) -> Option<Vec<Listed>> {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (self.listing)())).ok()?.ok()
     }
 
     /// Copies the file at `path` into the folder of copies under a name of its own, and adds its line to the index. What fails leaves no copy.
+    pub(super) fn keep(&self, path: &Path) -> Result<PathBuf, String> {
         let folder = self.folder.as_deref().ok_or_else(|| "DiaCraft has no folder of its own to keep one in".to_owned())?;
         std::fs::create_dir_all(folder).map_err(|e| reason(&e))?;
         let file = path.file_name().ok_or_else(|| "its name could not be read".to_owned())?.to_string_lossy();
@@ -105,12 +122,14 @@ impl SafetyNet {
     }
 
     /// Removes a copy that is no longer needed: the file is in the bin, or was never moved. A copy that cannot be removed stays, and the next start tells of it.
+    pub(super) fn forget(&self, copy: &Path) {
         if std::fs::remove_file(copy).is_ok() {
             self.unlist(copy);
         }
     }
 
     /// Whether the bin now shows the file `name` of the folder `folder`: an item that was not in it before the move (`before`), deleted at or after `since`.
+    pub(super) fn shows(&self, name: &OsStr, folder: &Path, before: &HashSet<OsString>, since: i64) -> bool {
         let Some(items) = self.listed() else { return false };
         // The bin keeps whole seconds, and a clock's two readings may stand on either side of one.
         items.iter().any(|item| {
@@ -119,6 +138,7 @@ impl SafetyNet {
     }
 
     /// Deletes a copy for good, when the person said so: only a file of the folder of copies.
+    pub(super) fn delete(&self, copy: &Path) -> Result<(), String> {
         let ours = self.folder.as_deref().is_some_and(|folder| copy.parent() == Some(folder))
             && copy.file_name().is_some_and(|name| !is_index_file(name))
             && std::fs::symlink_metadata(copy).is_ok_and(|found| found.is_file());
@@ -131,6 +151,7 @@ impl SafetyNet {
     }
 
     /// How many copies the folder holds, and the folder; `None` when it holds none.
+    pub(super) fn kept(&self) -> Option<(usize, PathBuf)> {
         let folder = self.folder.as_deref()?;
         let count = std::fs::read_dir(folder)
             .ok()?
@@ -198,3 +219,6 @@ fn copy_name(stamp: &str, file: &str, folder: &str, n: u32) -> String {
     format!("{stamp}_{stem}_{hash:08x}{again}{kind}")
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/apps/diacraft/src/system_bin/safety_net/tests.rs"]
+mod tests;

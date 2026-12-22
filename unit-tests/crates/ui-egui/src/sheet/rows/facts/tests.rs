@@ -1,3 +1,7 @@
+use diacraft_engine::doc::RowKey;
+
+use super::super::tests::section;
+use super::*;
 
 #[test]
 fn a_group_of_cells_has_no_rows_and_a_row_is_needed_to_delete_one() {
@@ -34,4 +38,3 @@ fn a_geometry_section_that_holds_an_ellipse_alone_takes_no_row_but_can_lose_it()
     assert!(words.contains("Ellipse") && words.contains("alone"), "{words}");
     assert_eq!(facts.verdict(Op::DeleteRow), Ok(()));
 }
-

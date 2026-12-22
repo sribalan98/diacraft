@@ -77,4 +77,5 @@ fn key_of(place: Place, chars: &[char], start: usize, end: usize) -> Option<Pass
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/language/proof/passed/tests.rs"]
 mod tests;

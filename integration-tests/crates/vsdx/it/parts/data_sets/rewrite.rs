@@ -4,7 +4,7 @@
 use diacraft_vsdx::{WriteOptions, work};
 
 use super::*;
-use crate::shape_data_sets::unbound;
+use crate::parts::shape_data_sets::unbound;
 
 /// The words.
 const REFUSAL: &str =

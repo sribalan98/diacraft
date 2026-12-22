@@ -1,8 +1,48 @@
+//! Doubling and halving connection points, a DiaCraft extra beyond the reference application (`docs/commands/draw.md`, "Connection points: double and
+//! halve").
+//!
+//! `edges` reads a shape's outline into edges, the `Connection` rows on each and the room each has; [`query_edges`]
+//! answers `shape.connection_edges`, with each point's generation from the marker ([`crate::draw::conn_marker`]). [`change_points`] doubles or halves
+//! the points of the edges named ([`layout`]), brings every reference to a moved or removed row along (`conn_refs`), glues an end whose point went to
+//! a successor (`edit`) and takes inherited rows as the shape's own (`local`), in one edit of a copy of the document. Lengths are worked
+//! out in the shape's own frame, in drawing units, and told in paper inches. Every loop is charged to the call's [`OutlineWork`]: a shape that meets
+//! a cap of its own is refused or listed `truncated`, and a call that spends one refuses that shape and every later one in words.
+
+pub mod layout;
+
+mod edges;
+mod edit;
+mod ends;
+mod local;
+mod lost;
+mod query;
+mod skip;
+
+pub use query::{EdgeInfo, EdgesAnswer, MAX_SHAPES_PER_CALL, ShapeEdges, query_edges};
+pub use skip::Skip;
+
+pub use edges::{EdgeKind, MAX_ARC_CALLS, MAX_EDGES_PER_SHAPE, MAX_OUTLINE_STEPS, MAX_PATH_POINTS, OutlineWork, Spent};
+pub use layout::{doubling_adds, fits};
+
+pub(crate) use lost::{follow_rows, shapes_with_glued_points};
+
+use std::collections::HashMap;
+
+use diacraft_doc::{Document, ShapeRef};
+use diacraft_geom::kurbo::Affine;
+
+use self::edges::{OnEdges, Outline, PointRow};
+use self::query::Query;
+use crate::draw::Problem;
+use crate::draw::conn_marker::Marker;
+use crate::draw::conn_refs::{MAX_RENUMBERED_ENDS, ScanWork};
 
 /// The most connection points a shape may hold after a doubling: what a snap reads of one shape and what a connector end looks at.
 pub const MAX_POINTS_PER_SHAPE: u32 = 256;
 
 /// The most `Connection` rows of one shape that are read, counted over the shape, its master and the styles before any is merged.
+pub(crate) const MAX_CONNECTION_ROWS_READ: usize = 256;
+
 /// The least and the most a call may ask the minimum distance between points to be, in paper inches (0.01 in to 2 in).
 pub const MIN_MIN_GAP: f64 = 0.01;
 pub const MAX_MIN_GAP: f64 = 2.0;
@@ -10,6 +50,7 @@ pub const MAX_MIN_GAP: f64 = 2.0;
 /// The minimum distance between points a doubling keeps when a call gives none, in paper inches: 3 mm.
 pub const DEFAULT_MIN_GAP: f64 = 3.0 / 25.4;
 
+/// The most steps a section may draw for a point on its curve to be written as a path formula.
 pub const MAX_FOLLOW_STEPS: usize = 1_024;
 
 /// The most steps of calc's budget a shape's path-form points may cost each time the shape's geometry or size changes: a tenth of calc's budget for one edit.
@@ -109,6 +150,9 @@ struct Loaded {
     rows: Vec<PointRow>,
     on: OnEdges,
     marker: Marker,
+    /// The row each term of `marker` names, in the marker's order (`name_terms`).
+    term_rows: Vec<Option<u32>>,
+    /// The generation of each row a term of `marker` stands for (`name_terms`); every other row is an original.
     added: HashMap<u32, u8>,
     /// Frame to paper inches on the page.
     map: Affine,
@@ -128,5 +172,12 @@ impl Loaded {
     }
 }
 
+/// Doubles or halves the connection points of the shapes the request names, on page `page`: see `docs/commands/draw.md`, "Connection points: double
+/// and halve". A call that changes nothing is refused in words, and so is one that cannot be made whole: **the document is left as it was**.
 pub fn change_points(doc: &mut Document, page: u32, request: &Request) -> Result<Answer, Problem> {
     edit::run(doc, page, request)
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/connect/conn_points/tests.rs"]
+mod tests;

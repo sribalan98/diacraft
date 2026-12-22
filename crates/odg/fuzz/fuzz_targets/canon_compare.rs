@@ -1,31 +1,10 @@
 //! `cargo fuzz run canon_compare`: the content check for OpenDocument drawings on a drawing built from the fuzzer's choices, as a package and as a flat
-//! `.fodg` (done-criterion D5).
+//! `.fodg`.
 //!
-//! **Structured modes** (the first byte is 0 to 5): the rest is read three bytes at a time as items of a drawing, each picking a fragment from a table: a
-//! common style, an automatic style, a font face, or a shape whose place is spelled one of several ways and whose text is one of several (spaces, `text:s`,
-//! a link with a lone space between two spans, a picture named by an href or held inline). The drawing is built as a package and as a flat file of the same
-//! pieces, and a second drawing is made from the first by the edits that follow the items (two items swapped, one dropped, one repeated, one respelled).
-//! **Raw modes** (6 and 7): the rest is the content of `office:drawing` of an otherwise honest package or flat file, so the fuzzer explores the readers.
-//! The properties:
-//!
-//! * a drawing against itself is the same, in each form, when it can be read;
-//! * the flat file of a drawing's pieces is the same content as the package of the same pieces (structured modes: the faithful assembly of the two forms);
-//! * the rule of empty containers: the drawing with its empty `office:font-face-decls`, `office:styles` and `office:automatic-styles` left out, and with
-//!   an empty `office:scripts` written in the package and not in the flat file, is the same content in each form and across them;
-//! * the count is symmetric: `count(a, b) == count(b, a)`, when neither is refused, for every pair of the four files, and in the raw modes for every pair where neither file
-//!   can hold what orients the check ([`may_carry`]): DiaCraft's markup (what only the second file holds of it counts as nothing), and, an `xml:id`
-//!   (`Rules::twinned`: one that only the second file has, beside an equal `draw:id`, counts as nothing). A raw input may write either: a flat file whose root holds an attribute of
-//!   DiaCraft's counts one more against its own drawing than the other way round, and a shape with a pair of ids counts one less against the shape with `draw:id` alone;
-//! * a flat file can never spell a marker of a package's joined root: the flat file of a drawing's pieces with `part-root-attribute-0` or
-//!   `part-name-clash-0` written by hand on its root is not the same as the package that has the marker, and is the same as itself;
-//! * a drawing laid out another way (white space between the shapes, a comment after the root) is the same;
-//! * Second round: a drawing whose shapes the written file marks with DiaCraft's attributes is the same content as the drawing it was, in each form and across
-//!   them, **and not the other way round** (the check is oriented by the carrier: what the source holds must be in the written file); and a drawing with copies of its automatic styles
-//!   under other names, when no name is held by two styles of one family, is the same content as the one without them;
-//! * The drawing with its automatic styles under other names, and the shapes pointing to the names they were given (when no name is held by two styles
-//!   of one family), is the same content in each form and across them, and a shape that points to another style is not; and a drawing whose `meta.xml` says another generator
-//!   and writes its fields in another order is the same content, as a package and as a flat file;
-//! * the only refusals are an error with a class (a limit, a part that does not parse): never a panic, a hang, or a list longer than 200 or than the count.
+//! The first byte picks the mode: 0 to 5 build a drawing of items from tables and a second one by edits ([`structured`]); 6 and 7 put the fuzzer's
+//! bytes in an otherwise honest drawing ([`raw`]). Every mode holds that a drawing against itself is the same ([`echo`]), that the count is symmetric
+//! where nothing orients the check ([`symmetric`], [`may_carry`]), and that the only refusals are an error with a class ([`count`]). The structured
+//! modes also hold the properties of the functions [`structured`] calls. `docs/testing.md`, "The content check's targets", says what the law is for.
 #![no_main]
 
 use diacraft_container::XmlLimits;
@@ -107,6 +86,9 @@ fn pick<'a, const N: usize>(table: &'a [&'a str; N], at: u8) -> &'a str {
     table.get(usize::from(at) % N).copied().unwrap_or_default()
 }
 
+/// The pieces of the drawing `items` make, with `spacing` before each shape. An item is three bytes and picks a fragment from a table: a common
+/// style, an automatic style, a font face, a shape whose place is spelled one of several ways and whose text is one of several (spaces, `text:s`, a
+/// link with a lone space between two spans), or a picture named by an href or held inline.
 fn pieces(items: &[Item], spacing: &str) -> Pieces {
     let mut p = Pieces {
         common: String::new(),
@@ -150,8 +132,8 @@ fn pieces(items: &[Item], spacing: &str) -> Pieces {
                         "{spacing}<draw:frame draw:name=\"f{n}\" svg:x=\"1cm\" svg:y=\"1cm\" svg:width=\"1cm\" svg:height=\"1cm\">{image}</draw:frame>"
                     )
                 };
-                // A package's picture named by an href is given the media type the manifest says (`image/png`), as the converter writes it into a flat file
-                // (ruling Call 23), so the flat file of the same pieces holds it inline with that type; a picture inline in the package has none.
+                // A package's picture named by an href is given the media type the manifest says (`image/png`), as the converter writes it into a flat file,
+                // so the flat file of the same pieces holds it inline with that type; a picture inline in the package has none.
                 let inline_typed = inline.replacen("<draw:image ", "<draw:image draw:mime-type=\"image/png\" ", 1);
                 p.pages.push_str(&frame(if item.a % 2 == 0 { by_href } else { &inline }));
                 p.flat_pages.push_str(&frame(if item.a % 2 == 0 { &inline_typed } else { &inline }));
@@ -254,6 +236,8 @@ fn limits() -> Limits {
     l
 }
 
+/// The differences the check counts from `a` to `b`, or `None` for a refusal. The only refusals are an error with a class (a limit, a part that does
+/// not parse): never a panic, a hang, or a list longer than 200 or than the count.
 fn count(a: &[u8], b: &[u8]) -> Option<u64> {
     match compare_content(a, b, &limits()) {
         Ok(d) => {
@@ -267,6 +251,7 @@ fn count(a: &[u8], b: &[u8]) -> Option<u64> {
     }
 }
 
+/// The count is symmetric: `count(a, b) == count(b, a)`, when neither is refused.
 fn symmetric(a: &[u8], b: &[u8]) {
     if let (Some(ab), Some(ba)) = (count(a, b), count(b, a)) {
         assert_eq!(ab, ba, "count(a, b) == count(b, a)");
@@ -306,6 +291,7 @@ fn may_carry(file: &[u8]) -> bool {
     elements.iter().any(element) || attributes.iter().any(attribute) || attributes.contains(&"xml:id")
 }
 
+/// A drawing against itself is the same, in each form, when it can be read.
 fn echo(x: &[u8]) {
     if let Some(c) = count(x, x) {
         assert_eq!(c, 0, "a drawing against itself");
@@ -531,6 +517,8 @@ fn names_are_free(items: &[Item]) {
     }
 }
 
+/// The second drawing's items: `items` changed by up to eight edits of three bytes each, two items swapped, one dropped, one repeated or one
+/// respelled.
 fn edit(items: &mut Vec<Item>, edits: &[u8]) {
     for e in edits.chunks_exact(3).take(8) {
         let (op, at, other) = (e[0] % 5, usize::from(e[1]), usize::from(e[2]));
@@ -565,6 +553,8 @@ fn edit(items: &mut Vec<Item>, edits: &[u8]) {
     }
 }
 
+/// The structured modes: up to 30 items of three bytes make a drawing's pieces ([`pieces`]), built as a package and as a flat file, and the edits
+/// that follow them make a second drawing ([`edit`]). The count is symmetric for every pair of the four files.
 fn structured(data: &[u8]) {
     let (head, edits) = data.split_at(data.len().min(30 * 3));
     let mut a: Vec<Item> = head.chunks_exact(3).map(|c| Item { kind: c[0], a: c[1], b: c[2] }).collect();
@@ -577,8 +567,9 @@ fn structured(data: &[u8]) {
     }
     echo(&pkg_a);
     echo(&flat_a);
-    // The rule of empty containers: the drawing with the empty ones left out (and the package's empty `office:scripts` too) is the same content as with them
-    // written, in each form and across the forms.
+    // The rule of empty containers: the drawing with the empty ones left out (`office:font-face-decls`, `office:styles` and
+    // `office:automatic-styles`, and the package's empty `office:scripts`, which the flat file never has) is the same content as with them written,
+    // in each form and across the forms.
     let mut omitted = pieces(&a, "");
     omitted.omit = true;
     if let Some(pkg_o) = package(&content_xml(&omitted, ""), &styles_xml(&omitted, ""), omitted.picture) {
@@ -614,6 +605,10 @@ fn structured(data: &[u8]) {
     }
 }
 
+/// The raw modes: `data` is the content of `office:drawing` of an otherwise honest package and flat file, so that the fuzzer explores the readers.
+/// The count of a pair is symmetric where neither file can hold what orients the check ([`may_carry`]): a raw input may write either, and a flat file
+/// whose root holds an attribute of DiaCraft's counts one more against its own drawing than the other way round, and a shape with a pair of ids one
+/// less against the shape with `draw:id` alone.
 fn raw(mode: u8, data: &[u8]) {
     let body = String::from_utf8_lossy(data).into_owned();
     let p = Pieces {

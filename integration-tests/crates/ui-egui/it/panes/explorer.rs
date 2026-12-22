@@ -11,9 +11,9 @@ use diacraft_ui_egui::DiacraftApp;
 use diacraft_ui_egui::render_worker::bundled_drawer;
 use diacraft_ui_egui::work;
 
-use crate::editing::{edit_window, edit_window_on, key, type_text};
-use crate::fixture;
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::{edit_window, edit_window_on, key, type_text};
+use crate::files::fixture;
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, TempDir, Window, click, elements_named, fast_window, fast_window_with, run_command};
 
 fn open(w: &mut Window) {
@@ -170,7 +170,7 @@ fn f2_on_the_page_edits_text_and_not_the_tree() {
     let mut w = ten_and_one();
     open_to_shapes(&mut w);
     pick(&mut w, "explorer.shape.1.1");
-    let at = crate::editing::at(&w, 9.0, 6.0);
+    let at = crate::edit::text::editing::at(&w, 9.0, 6.0);
     click(&mut w, at);
     w.rest();
     key(&mut w, Key::F2, Modifiers::NONE);

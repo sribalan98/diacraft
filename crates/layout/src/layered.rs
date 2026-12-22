@@ -1,28 +1,27 @@
 //! The flowchart: shapes in layers along the flow, connectors pointing from a layer to a later one.
 //!
-//! The steps are the usual ones for a layered drawing, each with its own bound (nothing recurses and nothing is searched):
+//! The steps are the usual ones for a layered drawing, each with its own bound (nothing recurses and nothing is searched); `docs/commands/diagrams.md`,
+//! "Re-Layout Page", gives the rules:
 //!
-//! 1. **Cycles are broken** by one walk down the graph, which turns each connector it meets pointing back at a shape still being walked (so a ring of three has one
-//!    connector turned, and two shapes joined both ways are one connector).
-//! 2. **Layers** are the longest path to each shape from a shape nothing points at; a shape nothing points at then moves down to the layer before its nearest.
-//! 3. A connector over `k` layers is a chain of `k - 1` stand-in points, so that its way is ordered with the rest. Their number is charged before any is made
-//!    ([`MAX_DUMMIES`]). The one in the middle of the chain is as wide as the room the connector asks for its label.
-//! 4. **Order in the layers** starts from where the shapes are now and is made again by sweeps down and up the layers (each shape to the mean place of its neighbours
-//!    in the layer before or after), and the order with the fewest crossings is kept.
-//! 5. **Place across** (`place::place_row`): each layer, in turn down and up, goes as near the mean place of its neighbours' as the order and the spaces allow. Only the
-//!    shapes are set this way, by the connectors to a shape of the next layer: a connector that skips a layer takes no room in it. Its stand-ins are then set in the room
-//!    round the shapes (`beside.rs`), where its lane runs.
-//! 6. **Place along**: a layer is as thick as its thickest shape, with the space between layers.
-//!
-//! The places of the stand-ins are given back as the **lane** of their connector (`lanes.rs`): a way past the shapes of the layers between its ends.
+//! 1. cycles are broken by one walk down the graph (`acyclic`), and a shape's layer is the longest path to it (`layers_of`);
+//! 2. a connector over `k` layers becomes a chain of `k - 1` stand-in points, counted before any is made (`skeleton`, `MAX_DUMMIES`);
+//! 3. the order in each layer starts from where the shapes are now, and sweeps down and up the layers (each shape to the mean place of its neighbours) keep the order
+//!    with the fewest crossings;
+//! 4. the shapes are placed across (`across`, `beside.rs`) and along (`along`), and a connector's stand-ins are given back as its **lane** (`lanes.rs`).
 
 mod beside;
+mod layers;
+mod order;
+mod row;
+
+use layers::Layers;
+use order::Order;
+use row::Row;
 
 use crate::forest::{Csr, csr, reading_order};
 use crate::frame::Item;
 use crate::lanes::{Laid, lane};
 use crate::model::{Error, MAX_DUMMIES, Work, size};
-use crate::place::place_row;
 
 /// Shapes and stand-ins, with the layer of each and the links from one layer to the next.
 struct Skeleton {
@@ -59,11 +58,13 @@ pub(crate) struct Band {
     pub middle: f64,
     /// The middle of the space between it and the next layer.
     pub after: f64,
+}
 
 /// How many sweeps and passes a diagram of this many shapes and connectors gets: many for a small one, few for the largest.
 fn rounds(size: usize) -> usize {
     (4_000_000 / (size as u64 + 1)).clamp(2, 24) as usize
 }
+
 /// Where each shape goes in the frame, `(across, along)` of its middle, and the lane of each connector. `rooms` is the room across the flow that the label of each connector asks for.
 pub(crate) fn flowchart(items: &[Item], edges: &[(u32, u32)], rooms: &[f64], gaps: (f64, f64), work: &mut Work) -> Result<Laid, Error> {
     let (gap_c, gap_m) = gaps;
@@ -106,6 +107,7 @@ pub(crate) fn room_of(count: u32) -> Option<usize> {
 
 /// The connectors, each turned if it pointed back along the walk, with none twice. A walk starts at the shapes nothing points at, in reading order, and then at
 /// those not reached.
+#[expect(clippy::cast_possible_truncation, reason = "a diagram has at most MAX_EDGES connectors")]
 fn acyclic(items: &[Item], edges: &[(u32, u32)]) -> Acyclic {
     let n = items.len();
     let ids: Vec<(u32, u32)> = edges.iter().enumerate().map(|(i, &(a, _))| (a, i as u32)).collect();
@@ -169,6 +171,7 @@ fn layers_of(n: usize, dag: &[(u32, u32)]) -> Vec<u32> {
     }
     let sources: Vec<bool> = indegree.iter().map(|&d| d == 0).collect();
     let mut layer = vec![0_u32; n];
+    #[expect(clippy::cast_possible_truncation, reason = "a layout holds at most MAX_NODES shapes")]
     let mut topo: Vec<u32> = (0..n as u32).filter(|&v| indegree[v as usize] == 0).collect();
     let mut head = 0;
     while let Some(&v) = topo.get(head) {
@@ -195,6 +198,7 @@ fn layers_of(n: usize, dag: &[(u32, u32)]) -> Vec<u32> {
 // ---- stand-in points -----------------------------------------------------------------------------------------------------
 
 /// The points of the layers and the links between them. `wide` is the room across the flow that each connector's label asks for, which its middle stand-in takes.
+#[expect(clippy::cast_possible_truncation, reason = "a flowchart has at most MAX_NODES shapes, MAX_EDGES connectors and MAX_DUMMIES stand-ins")]
 fn skeleton(items: &[Item], dag: &[(u32, u32)], wide: &[f64], layer_of: &[u32], work: &mut Work) -> Result<Skeleton, Error> {
     let real = items.len();
     let mut dummies: u64 = 0;
@@ -245,15 +249,6 @@ fn link_weight(a: u32, b: u32, real: usize) -> f64 {
 
 // ---- order in the layers -------------------------------------------------------------------------------------------------
 
-/// The order of the points in each layer.
-struct Order {
-    /// Every point, layer by layer, each layer in its order.
-    lay: Vec<u32>,
-    /// Where each layer starts in `lay`.
-    start: Vec<usize>,
-    fn new(sk: &Skeleton) -> Order {
-    fn sweep(&mut self, sk: &Skeleton, rounds: usize) {
-    fn shapes(&self, real: usize) -> Layers {
 // ---- places across and along -----------------------------------------------------------------------------------------------
 
 /// The least distance between the middles of two points that are next to each other in a layer.
@@ -298,23 +293,6 @@ fn set_shapes(sk: &Skeleton, shapes: &Layers, gap: f64, rounds: usize, x: &mut [
     for l in 1..sk.layers {
         row.relax(sk, shapes.layer(l), true, gap, x);
     }
-}
-
-/// The points of each layer in their order.
-struct Layers {
-    lay: Vec<u32>,
-    /// Where each layer starts in `lay`.
-    start: Vec<usize>,
-}
-
-impl Layers {
-    fn layer(&self, l: usize) -> &[u32] {
-struct Row {
-    want: Vec<f64>,
-    weight: Vec<f64>,
-    sep: Vec<f64>,
-    out: Vec<f64>,
-    fn relax(&mut self, sk: &Skeleton, members: &[u32], above: bool, gap: f64, x: &mut [f64]) {
 }
 
 /// Where each layer is along the flow: it is as thick as its thickest shape, with the space between layers.

@@ -1,15 +1,13 @@
-//! The Cross-Functional Flowchart in the window: the contextual tab that shows while the page on view has swimlanes, and the right-click rows of a lane.
+//! The Cross-Functional Flowchart in the window: the contextual tab that shows while the page on view has swimlanes, and the right-click
+//! rows of a lane.
 //!
-//! **The window holds no swimlane state of its own.** What the tab knows (that the page has a structure, how its lanes lie, which parts are selected and where each lane stands in its list) is
-//! read from the engine with `swimlane.info` for the shapes selected, once for each revision of the drawing, page and selection ([`DiacraftApp::refresh_swimlane_view`]); and every press is a
-//! command of the engine (`swimlane.insert`, `swimlane.insert_phase`, `swimlane.orientation`, `swimlane.direction`, `swimlane.rotate_label`, `swimlane.move`) sent by the window command
-//! `window.swimlaneDo`, which adds what only the window knows: the lane, the phase or the structure selected. A lane dragged by its header is reordered by the engine when it is let go (`shape.move`), so the window has
-//! no drag of its own for it.
-//!
-//! **The Style gallery** holds the engine's styles (`draw::container::swimlane_style::FLOWCHART_STYLES`, twelve tiles), in its order, three in a row (four rows of three), each with its name under it, and marks the one
-//! the structure of the selection (else the page's first) has, as `swimlane.info` tells it. **A tile's picture is the style itself**, drawn by the renderer from `swimlane_style::sample`: a
-//! structure of two lanes and two phases put through the very command, so a tile cannot show a look the command does not make. The pictures are made the first time the menu opens at a
-//! screen's scale and then kept. A press sends `window.swimlaneDo {op: "style", value: id}`, which runs `swimlane.style` on that structure in one undo step.
+//! `docs/commands/containers.md`, "In the window" and "Styles", gives `window.swimlaneDo` and the Style gallery. The window
+//! holds no swimlane state of its own: what the tab knows is read with `swimlane.info` for the shapes selected, once for each revision, page
+//! and selection ([`DiacraftApp::refresh_swimlane_view`]), and every press is a `swimlane.*` command of the engine sent by `window.swimlaneDo`.
+//! A lane dragged by its header is reordered by the engine when it is let go (`shape.move`), so the window has no drag of its own for it.
+//! The Style gallery holds the engine's styles (`draw::container::swimlane_style::FLOWCHART_STYLES`) in its order,
+//! and a tile's picture is the style itself, drawn by the renderer from `swimlane_style::sample`: a structure of two lanes and two phases put
+//! through the very command, made the first time the menu opens at a screen's scale and then kept.
 
 use std::collections::HashMap;
 
@@ -21,11 +19,12 @@ use egui::{ColorImage, Context, CornerRadius, Rect, RichText, Sense, Stroke, Str
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
+use crate::commands::optional_text;
 use crate::help::ScreenTips as _;
 use crate::ribbon::controls::{Cx, chosen};
 use crate::ribbon::spec::Mark;
-use crate::theme::{self, size};
-use crate::widgets;
+use crate::window::theme::{self, size};
+use crate::window::widgets;
 
 /// The tiles in a row of the Style gallery (the engine's, R260: four rows of three), a tile's size in points, the height of its picture (the sample's shape), and the room between two.
 const STYLE_COLUMNS: usize = swimlane_style::FLOWCHART_STYLE_COLUMNS;
@@ -39,15 +38,18 @@ pub(crate) const STYLE_MENU_WIDTH: f32 = STYLE_COLUMNS as f32 * STYLE_TILE.x + (
 /// The most shapes the tab asks the engine about at once (a selection of more is not one the tab is read for).
 const MAX_ASKED: usize = 4_096;
 
+/// The window command that does one swimlane operation.
+const SWIMLANE_DO: &str = "window.swimlaneDo";
+
 /// The pictures of the Style gallery's tiles, by style and by the pixels they were drawn at.
 #[derive(Default)]
-pub struct StylePictures {
+pub(crate) struct StylePictures {
     kept: HashMap<(&'static str, u32), TextureHandle>,
 }
 
 /// What the tab knows of the page and the selection.
 #[derive(Debug, Default)]
-pub struct SwimlaneView {
+pub(crate) struct SwimlaneView {
     /// The drawing's generation and revision, the page and the selection this was read for: a session that is opened starts its revision again, so the revision alone
     /// would match what was read for the drawing it replaced.
     key: Option<(u64, u64, u32, Vec<u32>)>,
@@ -166,13 +168,15 @@ impl DiacraftApp {
     /// `window.swimlaneDo`: what the Cross-Functional Flowchart tab and the right-click rows of a lane do, to the lane, the phase or the structure selected, or to the page's first structure
     /// when none is. The new lane or phase is selected.
     pub(crate) fn swimlane_do(&mut self, op: &str, value: Option<&str>) -> diacraft_engine::Result<()> {
-        const ID: &str = "window.swimlaneDo";
-        let page = self.current_page().ok_or_else(|| refused(ID, "no document open"))?;
+        let page = self.current_page().ok_or_else(|| refused(SWIMLANE_DO, "no document open"))?;
         if !self.ui.swimlane.present {
-            return Err(refused(ID, "the page has no swimlanes: File > New > Cross-Functional Flowchart starts a drawing with some"));
+            return Err(refused(SWIMLANE_DO, "the page has no swimlanes: File > New > Cross-Functional Flowchart starts a drawing with some"));
         }
         match op {
-            "insert" => {
+            "insert" => self.swimlane_insert(value, page)?,
+            "separator" => self.swimlane_separator(page)?,
+            "orientation" => {
+                let word = value.ok_or_else(|| refused(SWIMLANE_DO, "`orientation` needs a `value`: horizontal or vertical"))?;
                 let mut params = json!({"orientation": word, "page": page});
                 if let (Some(map), Some(t)) = (params.as_object_mut(), self.any_selected_part()) {
                     map.insert("id".to_owned(), json!(t));
@@ -180,22 +184,18 @@ impl DiacraftApp {
                 self.execute("swimlane.orientation", &params)?;
             }
             "direction" => {
-                let word = value.ok_or_else(|| refused(ID, "`direction` needs a `value`: left_to_right or right_to_left"))?;
+                let word = value.ok_or_else(|| refused(SWIMLANE_DO, "`direction` needs a `value`: left_to_right or right_to_left"))?;
                 let mut params = json!({"direction": word, "page": page});
                 if let (Some(map), Some(t)) = (params.as_object_mut(), self.any_selected_part()) {
                     map.insert("id".to_owned(), json!(t));
                 }
                 self.execute("swimlane.direction", &params)?;
             }
-            "rotate_label" => {
-                let mut ids: Vec<u32> = self
-                    .ui
-                    .swimlane
-                    .selected
-                    .iter()
-                    .filter(|(_, r, _)| matches!(r.as_str(), "lane" | "lanes" | "frame"))
-                    .map(|(id, _, _)| *id)
-                    .collect();
+            "rotate_label" => self.swimlane_rotate_label(page)?,
+            "earlier" | "later" => self.swimlane_earlier_or_later(op, page)?,
+            "style" => {
+                let word =
+                    value.ok_or_else(|| refused(SWIMLANE_DO, "`style` needs a `value`: one of the Style gallery's looks, such as no-fill-1"))?;
                 let mut params = json!({"style": word, "page": page});
                 if let (Some(map), Some(t)) = (params.as_object_mut(), self.any_selected_part()) {
                     map.insert("id".to_owned(), json!(t));
@@ -204,15 +204,20 @@ impl DiacraftApp {
             }
             other => {
                 return Err(refused(
-                    ID,
+                    SWIMLANE_DO,
                     &format!("no operation `{other}`: insert, separator, orientation, direction, rotate_label, earlier, later or style"),
                 ));
             }
         }
+        Ok(())
+    }
+
+    /// Insert a lane before or after the lane selected, else after the last.
+    fn swimlane_insert(&mut self, value: Option<&str>, page: u32) -> diacraft_engine::Result<()> {
         let place = match value {
             None | Some("after") => "after",
             Some("before") => "before",
-                    Some(other) => return Err(refused(ID, &format!("`value` for `insert` is before or after, not `{other}`"))),
+            Some(other) => return Err(refused(SWIMLANE_DO, &format!("`value` for `insert` is before or after, not `{other}`"))),
         };
         let target = self.selected_part("lane").or_else(|| self.any_selected_part());
         let mut params = json!({"where": place, "page": page});
@@ -223,8 +228,11 @@ impl DiacraftApp {
         if let Some(id) = whole(&answer["id"]) {
             self.select(&[id]);
         }
-            }
-            "separator" => {
+        Ok(())
+    }
+
+    /// Insert a separator phase before or after the phase selected, else after the last.
+    fn swimlane_separator(&mut self, page: u32) -> diacraft_engine::Result<()> {
         let target = self.selected_part("phase").or_else(|| self.any_selected_part());
         let mut params = json!({"page": page});
         if let (Some(map), Some(t)) = (params.as_object_mut(), target) {
@@ -234,16 +242,23 @@ impl DiacraftApp {
         if let Some(id) = whole(&answer["id"]) {
             self.select(&[id]);
         }
-            }
-            "orientation" => {
-                let word = value.ok_or_else(|| refused(ID, "`orientation` needs a `value`: horizontal or vertical"))?;
+        Ok(())
+    }
+
+    /// Turn the labels of the selected lane, lanes or frame, else of the first structure.
+    fn swimlane_rotate_label(&mut self, page: u32) -> diacraft_engine::Result<()> {
+        let mut ids: Vec<u32> =
+            self.ui.swimlane.selected.iter().filter(|(_, r, _)| matches!(r.as_str(), "lane" | "lanes" | "frame")).map(|(id, _, _)| *id).collect();
         if ids.is_empty() {
             ids = self.ui.swimlane.first.map(|(frame, list)| frame.unwrap_or(list)).into_iter().collect();
         }
         self.execute("swimlane.rotate_label", &json!({"ids": ids, "page": page}))?;
-            }
-            "earlier" | "later" => {
-                let lane = self.selected_part("lane").ok_or_else(|| refused(ID, "select a lane to move"))?;
+        Ok(())
+    }
+
+    /// Move the lane selected one place earlier or later in its list.
+    fn swimlane_earlier_or_later(&mut self, op: &str, page: u32) -> diacraft_engine::Result<()> {
+        let lane = self.selected_part("lane").ok_or_else(|| refused(SWIMLANE_DO, "select a lane to move"))?;
         let (_, order) = self
             .ui
             .swimlane
@@ -251,20 +266,17 @@ impl DiacraftApp {
             .iter()
             .find(|(_, lanes)| lanes.contains(&lane))
             .cloned()
-                    .ok_or_else(|| refused(ID, "the lane is in no list of lanes"))?;
+            .ok_or_else(|| refused(SWIMLANE_DO, "the lane is in no list of lanes"))?;
         let at = order.iter().position(|l| *l == lane).unwrap_or(0);
         let to = if op == "earlier" { at.saturating_sub(1) } else { (at + 1).min(order.len().saturating_sub(1)) };
         self.execute("swimlane.move", &json!({"lane": lane, "to": to, "page": page}))?;
-            }
-            "style" => {
-                let word = value.ok_or_else(|| refused(ID, "`style` needs a `value`: one of the Style gallery's looks, such as no-fill-1"))?;
         Ok(())
     }
 
     /// `window.swimlaneDo` from a map of parameters.
     pub(crate) fn swimlane_window_command(&mut self, id: &str, p: &Map<String, Value>) -> diacraft_engine::Result<()> {
-        let op = p.get("op").and_then(Value::as_str).ok_or_else(|| refused(id, "missing `op`"))?;
-        self.swimlane_do(op, p.get("value").and_then(Value::as_str))
+        let op = optional_text(id, p, "op")?.ok_or_else(|| refused(id, "missing `op`"))?;
+        self.swimlane_do(op, optional_text(id, p, "value")?)
     }
 }
 
@@ -278,6 +290,8 @@ impl DiacraftApp {
         self.ui.swimlane_pictures.kept.insert((id, width), made.clone());
         Some(made)
     }
+}
+
 impl std::fmt::Debug for StylePictures {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StylePictures").field("kept", &self.kept.len()).finish()
@@ -304,8 +318,6 @@ fn refused(cmd: &str, msg: &str) -> EngineError {
 
 fn whole(v: &Value) -> Option<u32> {
     v.as_u64().and_then(|n| u32::try_from(n).ok())
-}
-
 }
 
 /// The inside of the Style menu: the styles, three across, each a picture with its name under it, the structure's own marked.

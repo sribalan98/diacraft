@@ -1,3 +1,6 @@
+//! A name in a dotted path, with the `[index]` after it if there is one.
+
+use std::sync::Arc;
 
 /// A name in a dotted path, with the `[index]` after it if there is one.
 #[derive(Clone, Debug, PartialEq)]
@@ -16,10 +19,11 @@ pub enum Index {
     Number(u32),
     /// Anything else, `[Site-2]`, or text in single quotes (`['2']` is the name `2`).
     Name(Arc<str>),
+}
+
 impl Segment {
     /// A name with no index.
     pub fn new(name: &str) -> Segment {
         Segment { name: Arc::from(name), index: None }
     }
 }
-

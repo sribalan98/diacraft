@@ -1,3 +1,23 @@
+//! Printing: what a print of the drawing is, planned and written as a PDF (`docs/commands/file.md` "Printing").
+//!
+//! The engine never reaches a printer. It works out which sheets of which paper a print takes ([`plan`]), describes them for a program ([`describe`],
+//! `file.print_preview`), and writes what would be sent as a PDF with a page for each sheet ([`pdf`], `file.print`). A window hands those bytes to
+//! the system's spooler, a program to a file; the plan and the bytes are the same either way, so a test of the file is a test of the print. The rules
+//! are in `diacraft_render::print`.
+//!
+//! **What a print covers** ([`Pages`]) is the Print view's **Print What**. A program names it with `scope`
+//! and its own params (`Pages::from_params`, [`Pages::params`]); the window gives its page on view, its view and its selection. No command of this
+//! file opens the Print view.
+
+mod pages;
+
+pub use crate::cmd::print_snapshot;
+pub use diacraft_pdf::{PrintOptions, TextMode};
+pub use diacraft_render::print::{JobPlan, Orientation, PagePlan, PrintColor, PrintError, Sheet, printable_pages};
+pub use kurbo::Rect;
+pub use pages::Pages;
+
+use diacraft_pdf::Printed;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -9,13 +29,16 @@ use diacraft_render::export::ExportError;
 use diacraft_render::print::{PrintFields, job_of, plan_job, plan_page, plan_view};
 use diacraft_render::{Renderer, WorkedCache};
 use jiff::tz::TimeZone;
+use serde_json::{Value, json};
 
 /// The most shapes a print of a selection names: more than a page can hold.
+const MAX_PRINT_SHAPES: usize = 1 << 20;
 
 /// How far past the box of what the shapes selected draw a sheet may lie and still be printed, in paper inches: room for the line ends,
 /// the shadows and a text that the box does not hold (**ours**).
 const SELECTION_REACH: f64 = 0.5;
 
+/// The forms of the fields ((f)): the region's short date for `&d`, its full date for `&D` and its
 /// time with seconds for `&t`, as CLDR writes them; hours and minutes on the 24-hour clock for `&T` in every region.
 const SHORT_DATE: DateStyle = DateStyle { date: Some(DateLength::Short), time: None };
 const FULL_DATE: DateStyle = DateStyle { date: Some(DateLength::Full), time: None };
@@ -33,11 +56,14 @@ thread_local! {
 pub struct PrintOrigin {
     pub source: Option<PathBuf>,
     pub unix_seconds: Option<i64>,
+    /// The zone the date and time fields are told in. `None` is the computer's own, asked when a field needs it (the local
     /// date and time).
     pub zone: Option<TimeZone>,
     /// For a drawing with no file, the name its Save offers (`Drawing1.diacraft`), whose stem and extension `&f` and `&e` print. The window gives it;
     /// with none, `&f` is the drawing's title and `&e` empty.
     pub unsaved_name: Option<String>,
+    /// The region whose formats the date and the time are written in, a BCP 47 tag (`en-US`); `None` is the system's (its regional formats).
+    pub region: Option<String>,
 }
 
 impl PrintOrigin {
@@ -115,6 +141,7 @@ fn regional_fields(formats: &DateFormat, at: craft_i18n::DateTime) -> [String; 3
     [SHORT_DATE, FULL_DATE, TIME].map(|style| formats.format(at, style).replace('\u{202f}', " "))
 }
 
+/// The short date and the time with seconds of `at` in the system's regional formats, the narrow no-break space written as a
 /// plain space: the date and time fields of a printed header and footer, and the Issues pane's status line.
 pub fn system_short_date_and_time(at: jiff::civil::DateTime) -> Option<(String, String)> {
     let moment = regional_time(&at)?;
@@ -122,6 +149,8 @@ pub fn system_short_date_and_time(at: jiff::civil::DateTime) -> Option<(String, 
         let [short_date, _, time] = regional_fields(formats, moment);
         (short_date, time)
     }))
+}
+
 /// The computer's time zone: the system's, or UTC when the system names none jiff can read.
 #[cfg(not(target_arch = "wasm32"))]
 fn local_zone() -> TimeZone {
@@ -130,6 +159,7 @@ fn local_zone() -> TimeZone {
 
 /// The browser's offset from UTC now, which is the offset of the print's moment: the web build carries no zone database. UTC if the browser gives none.
 #[cfg(target_arch = "wasm32")]
+#[expect(clippy::cast_possible_truncation, reason = "a time-zone offset in seconds is within plus or minus 14 hours")]
 fn local_zone() -> TimeZone {
     // `getTimezoneOffset` is in minutes west of UTC.
     let minutes = js_sys::Date::new_0().get_timezone_offset();
@@ -219,6 +249,8 @@ pub fn area_json(area: Rect) -> Value {
 
 /// Writes the sheets `range` of `plan` (numbers from 0) as a PDF, drawn with `renderer`, which holds the fonts the text is laid out in. A
 /// range past the plan's sheets is cut to them. **The sheets are drawn from one value of the document, with one cache** of what they work out for the cells that hold a formula and
+/// no saved value (`with_worked_cache`): a page that takes twenty sheets works each of its cells out once and spends the document's steps in all, where a frame for
+/// each sheet would work a cell that two sheets draw out twice and spend the steps of a frame twenty times. (A one-page export draws one frame, so its frame's steps are its whole
 /// budget, and it keeps no cache.)
 pub fn pdf(renderer: &mut Renderer, doc: &Document, plan: &JobPlan, range: Range<usize>, options: &PrintOptions) -> Result<Printed, ExportError> {
     let sheets: Vec<Sheet> = plan.sheets().skip(range.start).take(range.end.saturating_sub(range.start)).map(|(_, s)| s.clone()).collect();
@@ -285,3 +317,5 @@ pub fn describe(plan: &JobPlan) -> Value {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/io/export/print/tests.rs"]
+mod tests;

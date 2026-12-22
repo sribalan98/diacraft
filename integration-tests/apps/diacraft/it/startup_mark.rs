@@ -131,6 +131,9 @@ impl Hung {
         self.app.0.kill().unwrap();
         self.app.0.wait().unwrap();
         std::fs::read_to_string(&self.said).unwrap()
+    }
+}
+
 impl Drop for Place {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.dir);
@@ -143,9 +146,6 @@ impl Drop for App {
             let _ = self.0.kill();
             let _ = self.0.wait();
         }
-    }
-}
-
     }
 }
 

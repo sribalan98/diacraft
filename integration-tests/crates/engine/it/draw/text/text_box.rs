@@ -8,9 +8,9 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_render::{Rendered, Renderer, View};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, geometry, id_of, route};
-use crate::edit_foreign::Dir;
-use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
+use crate::draw::shapes::edit::{doc, geometry, id_of, route};
+use crate::draw::shapes::edit_foreign::Dir;
+use crate::{bad_params_msg, blank_session, borderless_session, check_session, run, snapshot};
 
 const PX_PER_INCH: f64 = 100.0;
 const PAGE_HEIGHT: f64 = 8.5;
@@ -22,6 +22,11 @@ fn render(s: &Session) -> Rendered {
 }
 
 /// The pixel at a place on the page, in inches from its left and bottom edges: premultiplied RGBA.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "pixel coordinates are clamped to the frame's width and height just after"
+)]
 fn px(r: &Rendered, x: f64, y: f64) -> [u8; 4] {
     let (width, height) = (r.width as usize, r.height as usize);
     let col = ((x * PX_PER_INCH) as usize).min(width - 1);
@@ -355,8 +360,8 @@ fn pin_of(s: &Session, id: u32) -> (f64, f64) {
 
 #[test]
 fn a_text_box_put_past_the_edge_of_a_page_with_auto_size_grows_it_by_whole_sheets_in_one_undo_step() {
-    // `draw/page_fit.rs`: the page is 11 by 8.5 and its paper is Letter, so a sheet is 11 inches wide.
-    let mut s = blank_session();
+    // The page is 11 by 8.5 and its paper is Letter, so a sheet is 11 inches wide (`draw/page/page_fit.rs`).
+    let mut s = borderless_session();
     let kept = id_of(&run(&mut s, "text.box", json!({"page": 1, "x": 3, "y": 4, "text": "kept"})));
     run(&mut s, "page.auto_size", json!({"on": true}));
     let before = snapshot(&s);
@@ -383,7 +388,7 @@ fn a_text_box_put_past_the_edge_of_a_page_with_auto_size_grows_it_by_whole_sheet
 
 #[test]
 fn a_text_box_put_past_the_left_edge_carries_the_drawing_with_it() {
-    let mut s = blank_session();
+    let mut s = borderless_session();
     let kept = id_of(&run(&mut s, "text.box", json!({"page": 1, "x": 3, "y": 4, "text": "kept"})));
     let rect = id_of(&run(&mut s, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 7, "y": 4})));
     run(&mut s, "page.auto_size", json!({"on": true}));

@@ -1,5 +1,12 @@
+//! The index a session keeps: shared with the thread that is editing for the time of an edit.
+
+use std::sync::{Arc, Mutex, PoisonError};
+
+use super::PageIndex;
+
 /// The index a session keeps: shared with the thread that is editing for the time of an edit.
 #[derive(Debug)]
+pub(crate) struct KeptPageIndex(pub(super) Arc<Mutex<PageIndex>>);
 
 impl KeptPageIndex {
     pub(crate) fn held_bytes(&self) -> u64 {

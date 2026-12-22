@@ -1,5 +1,10 @@
+//! The work a layout has charged, and the most it may.
+
+use super::Error;
+
 /// The most steps of work one layout makes, counted by [`crate::Work`] before each pass (a step is one shape or one connector visited once).
 pub const MAX_WORK: u64 = 200_000_000;
+
 /// The work a layout has charged, and the most it may. A pass charges before it runs, so a layout that would pass the limit stops as a refusal, and no pass starts
 /// that it could not finish.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -33,4 +38,3 @@ impl Work {
 pub(crate) fn charged(used: u64, steps: u64) -> Option<u64> {
     used.checked_add(steps).filter(|total| *total <= MAX_WORK)
 }
-

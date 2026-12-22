@@ -9,10 +9,10 @@ use egui::{Color32, Rect};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::edit_window;
+use crate::dialogs::colors::theme_color::{colour_at, design_window, tile_centre};
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, elements_named, move_to, run_command};
-use crate::tall_menus::bring_into_view;
-use crate::theme_color::{colour_at, design_window, tile_centre};
+use crate::window::widgets::tall_menus::bring_into_view;
 
 fn rect_of(w: &Window, name: &str) -> Rect {
     w.state().element(name).unwrap_or_else(|| panic!("{name} is not drawn")).rect
@@ -386,9 +386,9 @@ fn a_look_at_the_variants_after_a_set() {
     open_colors(&mut w);
     click_on(&mut w, "menu.colorset.copper_flake");
     let strip = (0..4).map(|n| rect_of(&w, &format!("ribbon.Design.variant.{n}"))).reduce(Rect::union).expect("the four tiles").expand(6.0);
-    crate::stencil_tiles::pixels(&w, strip).write_png(&dir.join("variants-strip-after-set.png"));
+    crate::stencils::stencil_tiles::pixels(&w, strip).write_png(&dir.join("variants-strip-after-set.png"));
     open_colors(&mut w);
     let rows = (0..4).map(|n| rect_of(&w, &format!("menu.variant.colors.{n}"))).reduce(Rect::union).expect("the four rows");
     let chosen = rect_of(&w, "menu.colorset.copper_flake");
-    crate::stencil_tiles::pixels(&w, rows.union(chosen).expand(6.0)).write_png(&dir.join("colors-menu-after-set.png"));
+    crate::stencils::stencil_tiles::pixels(&w, rows.union(chosen).expand(6.0)).write_png(&dir.join("colors-menu-after-set.png"));
 }

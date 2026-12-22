@@ -1,3 +1,4 @@
+//! The vocabulary of the document file: elements of DiaCraft's namespace.
 
 /// The vocabulary of the document file: elements of DiaCraft's namespace.
 #[derive(Clone, Copy, Debug, Default)]
@@ -8,4 +9,3 @@ impl diacraft_sheetxml::Vocabulary for Ours {
         uri == Some(diacraft_doc::DIACRAFT_URN)
     }
 }
-

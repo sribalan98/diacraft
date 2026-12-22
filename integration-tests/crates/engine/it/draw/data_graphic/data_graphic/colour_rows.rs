@@ -9,7 +9,7 @@ use diacraft_engine::draw::data_graphic::definition::{self, ColoringMethod, Item
 use serde_json::{Value as Json, json};
 
 use super::{doc, shape, user_of, value};
-use crate::edit::drop_shape;
+use crate::draw::shapes::edit::drop_shape;
 use crate::{blank_session, check_session, run};
 
 const OFF_FILL: &str = "Theme(RGB(191, 64, 64))";
@@ -404,7 +404,7 @@ fn first_item(s: &mut Session) -> Json {
 }
 
 fn saved_and_opened(s: &mut Session, file: &str) -> Session {
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     let path = dir.path(file);
     run(s, "file.save_as", json!({"path": path}));
     let mut opened = blank_session();
@@ -680,6 +680,7 @@ fn the_same_item_with_ranges_chosen_writes_the_character_0_r0_then_d0() {
 // ----: the host's rows -----------------------------------------------------------------------
 
 /// `base` (`#rrggbb`) mixed with white by `white`, as `BLEND` of the calculation does it.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a channel between 0 and 255 stays between 0 and 255 and is rounded")]
 fn mixed_with_white(base: &str, white: f64) -> String {
     let at = |i: usize| u8::from_str_radix(&base[i..i + 2], 16).unwrap();
     let mix = |c: u8| (f64::from(c) * (1.0 - white) + 255.0 * white).round() as u8;

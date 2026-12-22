@@ -1,32 +1,28 @@
 //! The yellow handle of a callout, and the drag that ties the callout to a shape.
 //!
-//! *"A callout shows a yellow handle at the end of its leader line; drag it onto a shape to associate it, then move the text where wanted."* A callout the engine made (`callout.list` says its `style` and
-//! where its `tip` is) that is **the one shape selected**, with the Pointer Tool on and no text typed, shows a yellow diamond at the end of its leader. A press on it starts a drag of the end; the
-//! release sends one command:
-//!
-//! * on a shape (the connection point or the shape the pointer is within reach of, as a connector's end is: [`DiacraftApp::target_near`], the callout itself never): `callout.attach`, which ties the
-//!   callout to it, so that it moves with the shape and the end of the leader sits at the shape's edge;
-//! * on bare page: `callout.detach` with the place, which ties the callout to nothing and puts the end where it was let go.
-//!
-//! A drag that ends where it began sends nothing. The drag is drawn as the line from the callout to the pointer, green over a shape it would tie to, with the handle at the pointer; Escape drops it.
-//! The handle's colour is the theme's token `callout_handle`.
+//! *"A callout shows a yellow handle at the end of its leader line; drag it onto a shape to associate it, then move the text where
+//! wanted."* The rules are `docs/commands/containers.md`, "Callouts", in its part "In the window". A callout the engine made (`callout.list`
+//! says its `style` and where its `tip` is) that is the one shape selected, with the Pointer Tool on and no text typed, shows the handle
+//! (the theme token `callout_handle`). The release on a shape, as a connector's end finds one ([`DiacraftApp::target_near`]; the callout
+//! itself never), sends `callout.attach`, which ties the callout to it so that it moves with the shape; on bare page it sends
+//! `callout.detach` with the place. A drag that ends where it began sends nothing, and Escape drops it.
 
 use diacraft_engine::draw::callouts;
 use egui::{Painter, Pos2, Shape, Stroke, vec2};
 
-use super::geom::{self, P};
-use super::gesture::{Gesture, Mode, Target};
-use super::scene::Kind;
-use super::{Cx, HANDLE_REACH, Tool, inch};
 use crate::app::DiacraftApp;
-use crate::theme::Tokens;
+use crate::edit::drags::gesture::{Gesture, Mode, Target};
+use crate::edit::geom::{self, P};
+use crate::edit::scene::Kind;
+use crate::edit::{Cx, HANDLE_REACH, Tool, inch};
+use crate::window::theme::Tokens;
 
 /// Half the diagonal of the handle's diamond, in points.
 const HANDLE_HALF: f32 = 6.5;
 
 /// What the window reads of the callout selected, for one revision of the drawing: where the end of its leader is, in paper inches.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Tip {
+pub(in crate::edit) struct Tip {
     pub id: u32,
     pub at: P,
 }
@@ -66,35 +62,34 @@ impl DiacraftApp {
         }
     }
 
-
     /// A press on the handle of callout `id` at the page point `p`: the drag of its end.
-    pub(super) fn press_on_tip(&self, cx: &Cx, id: u32, p: P) -> Option<Mode> {
+    pub(in crate::edit) fn press_on_tip(&self, cx: &Cx, id: u32, p: P) -> Option<Mode> {
         let tip = self.ui.edit.tip.filter(|t| t.id == id)?;
         (geom::distance(tip.at, p) <= cx.reach(HANDLE_REACH)).then_some(Mode::Tip { id })
     }
 
     /// Paints the yellow handle of the callout selected.
-    pub(super) fn paint_tip_handle(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
+    pub(in crate::edit) fn paint_tip_handle(&self, painter: &Painter, t: &Tokens, cx: &Cx) {
         if let Some(tip) = self.ui.edit.tip {
             paint_diamond(painter, t, cx.screen_at(tip.at));
         }
     }
 
     /// Paints the drag of the end: the line from the callout to where the pointer is (green over a shape it would tie to), and the handle at the pointer.
-    pub(super) fn paint_tip_gesture(&self, painter: &Painter, t: &Tokens, cx: &Cx, gesture: &Gesture) {
+    pub(in crate::edit) fn paint_tip_gesture(&self, painter: &Painter, t: &Tokens, cx: &Cx, gesture: &Gesture) {
         let Mode::Tip { id } = &gesture.mode else { return };
         let Some(scene) = self.ui.edit.scene.as_ref() else { return };
         let from = scene.get(*id).map_or(gesture.origin, |item| item.centre());
         let over_shape = matches!(gesture.target, Target::Shape(_) | Target::Point { .. });
         let colour = if over_shape { t.glue_on } else { t.edit_line };
         let (a, b) = (cx.screen_at(from), cx.screen_at(gesture.now));
-        painter.extend(Shape::dashed_line(&[a, b], Stroke::new(1.75, colour), super::paint::DASH, super::paint::GAP));
+        painter.extend(Shape::dashed_line(&[a, b], Stroke::new(1.75, colour), crate::edit::overlay::paint::DASH, crate::edit::overlay::paint::GAP));
         paint_diamond(painter, t, b);
     }
 
     /// The button came up on the handle of callout `id`: `callout.attach` when the pointer is on a shape, else `callout.detach` with the place; nothing for a drag that came back to where it began.
-    pub(super) fn finish_tip(&mut self, cx: &Cx, gesture: &Gesture, id: u32) {
-        let moved = geom::distance(gesture.origin, gesture.now) > super::gesture::NO_CHANGE;
+    pub(in crate::edit) fn finish_tip(&mut self, cx: &Cx, gesture: &Gesture, id: u32) {
+        let moved = geom::distance(gesture.origin, gesture.now) > crate::edit::drags::gesture::NO_CHANGE;
         if !moved {
             return;
         }
@@ -120,3 +115,7 @@ fn paint_diamond(painter: &Painter, t: &Tokens, at: Pos2) {
     painter.add(Shape::convex_polygon(corners(HANDLE_HALF + 1.5), t.handle_fill, Stroke::NONE));
     painter.add(Shape::convex_polygon(corners(HANDLE_HALF), t.callout_handle, Stroke::new(1.0, t.edit_line)));
 }
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/handles/callout/seams.rs"]
+mod seams;

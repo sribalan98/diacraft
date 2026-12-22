@@ -1,3 +1,7 @@
+//! One thing the subject snapped to.
+
+use super::{Anchor, Axis, Extension, P, Target};
+
 /// One thing the subject snapped to.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hit {
@@ -32,4 +36,3 @@ impl Hit {
         self.axis.is_none() && self.normal.is_none()
     }
 }
-

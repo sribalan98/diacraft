@@ -28,4 +28,5 @@ pub(super) fn key(n: usize) -> Option<String> {
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/scenejson/src/write/order/kani_proofs.rs"]
 mod kani_proofs;

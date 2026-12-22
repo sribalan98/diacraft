@@ -1,5 +1,4 @@
 //! The workflow stencils through the public commands, held against the M20 vectors of their specs ([`vectors`]).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod vectors;
 
@@ -39,6 +38,7 @@ const OF_EVERY_KIND: [&str; 14] = [
     "workflow-stages-steps.compound-condition",
     "workflow-objects-3d.dynamic-connector",
 ];
+
 fn run(s: &mut Session, id: &str, params: Value) -> Value {
     s.execute(id, &params).unwrap_or_else(|e| panic!("{id} {params}: {e}"))
 }
@@ -434,12 +434,14 @@ fn picture_of(master: &str) -> (Vec<u8>, Vec<diacraft_render::Skipped>) {
 }
 
 /// The share of the pixels of a picture that are not the white of the paper.
+#[expect(clippy::cast_precision_loss, reason = "a picture is 112 pixels a side, so its pixel counts are below 2^53")]
 fn inked(pixels: &[u8]) -> f64 {
     let (drawn, all) = (pixels.as_chunks::<4>().0.iter().filter(|p| p[..3].iter().any(|c| *c < 250)).count(), pixels.len() / 4);
     drawn as f64 / all as f64
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a picture is 112 pixels a side, so its pixel counts are below 2^53")]
 fn every_master_draws_ink_on_the_page_and_each_3_d_picture_draws_differently_from_its_flat_pair() {
     let mut wrong: Vec<String> = Vec::new();
     let mut seen: BTreeMap<&str, Vec<u8>> = BTreeMap::new();
@@ -485,7 +487,7 @@ fn every_master_stays_within_the_catalogue_s_caps_and_no_member_is_cut_by_a_wind
             wrong.push(format!("{}: no data", v.id));
             continue;
         };
-        let layers = super::build::layer_count(def);
+        let layers = super::build::tests::layer_count(def);
         let mut doc = diacraft_doc::Document::new_blank();
         let id = crate::stencil::ensure_master(&mut doc, m).unwrap();
         let top = doc.master(id).unwrap().shapes.get(0).unwrap().clone();
@@ -503,7 +505,6 @@ fn every_master_stays_within_the_catalogue_s_caps_and_no_member_is_cut_by_a_wind
     }
     assert!(wrong.is_empty(), "{} masters past a cap:\n{}", wrong.len(), wrong.join("\n"));
 }
-
 
 /// What a drawing holds of each shape of its first page: its master's GUID, its width and height, and the words it shows.
 fn held(s: &Session) -> Vec<(Option<String>, f64, f64, String)> {

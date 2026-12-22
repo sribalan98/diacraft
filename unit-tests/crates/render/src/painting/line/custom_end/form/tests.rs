@@ -1,3 +1,5 @@
+use super::super::tests::{H, POINT, diamond_points, doc_with, form_of, master_shape};
+use super::*;
 
 #[test]
 fn a_scaled_end_keeps_the_masters_own_size_and_the_weight_and_size_class_do_not_change_it() {
@@ -39,3 +41,4 @@ fn an_unscaled_end_is_as_tall_as_the_weight_at_medium_size_and_the_class_share_e
     if let Ok(Sizing::By(factor)) = tiny.sizing(2, weight, 1.0) {
         assert!(tiny.sized(factor).is_none(), "a drawing past {MOST_REACH} inches is not drawn");
     }
+}

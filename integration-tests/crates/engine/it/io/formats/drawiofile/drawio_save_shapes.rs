@@ -1,16 +1,18 @@
 //! Save As draw.io's mapping of a drawing to the cells of a draw.io file (M-OUT, its vectors and the shapes
-//! part of V38). The drawings are built in code (the testkit's builders, and engine commands for the round trip) and written with [`diacraft_engine::draw::save_drawio`]; the file's text is
+//! part of V38). The drawings are built in code (the testkit's builders, and engine commands for the round trip) and written with [`diacraft_engine::draw::save_drawio_within`]; the file's text is
 //! held to the pieces each vector names, and read back with the draw.io reader and the engine's finish, as an opened file is.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, Connect, Connects, Document, Owner, Resolver, RowKey, SectionKey, SheetRef, Value};
-use diacraft_engine::draw::{DrawioOptions, DrawioSave, save_drawio, save_drawio_within, shape_corners, shown_parts_with};
+use diacraft_engine::draw::{DrawioOptions, DrawioSave, save_drawio_within, shape_corners, shown_parts_with};
 use diacraft_engine::drawiofile::written::{CLASSES, Written, words};
 use diacraft_mxfile::Limits;
 use diacraft_mxfile::decode::{base64_forgiving, uri_decode};
 use diacraft_mxfile::write_file::FileLimits;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
+use diacraft_testkit::sources::module_sources;
 use serde_json::{Value as Json, json};
 
 use crate::{blank_session, run, snapshot};
@@ -36,7 +38,7 @@ pub(crate) fn options() -> DrawioOptions {
 
 /// The text of `doc` saved plain, and the answer.
 pub(crate) fn save(doc: &Document) -> (String, DrawioSave) {
-    let saved = save_drawio(doc, &options()).expect("the drawing is saved");
+    let saved = save_drawio_within(doc, &options(), &FileLimits::default()).expect("the drawing is saved");
     let xml = String::from_utf8(saved.bytes.clone()).expect("a file in UTF-8");
     (xml, saved)
 }
@@ -802,24 +804,13 @@ fn every_class_the_mapping_counts_has_its_sentence() {
         assert!(!one.contains("draw.io") && !many.contains("draw.io"), "{class}: no sentence names the format");
     }
     // The sources of the mapping name no class that is not in the table.
-    let sources = [
-        include_str!("../../src/draw/diagram_copy.rs"),
-        include_str!("../../src/draw/diagram_copy/save.rs"),
-        include_str!("../../src/draw/diagram_copy/pages.rs"),
-        include_str!("../../src/draw/diagram_copy/layers.rs"),
-        include_str!("../../src/draw/diagram_copy/shape.rs"),
-        include_str!("../../src/draw/diagram_copy/outline.rs"),
-        include_str!("../../src/draw/diagram_copy/edge.rs"),
-        include_str!("../../src/draw/diagram_copy/picture.rs"),
-        include_str!("../../src/draw/diagram_copy/text.rs"),
-        include_str!("../../src/draw/diagram_copy/data.rs"),
-    ];
+    let mapping = module_sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src/draw/copy/diagram_copy"), 15);
     let mut found = 0;
-    for source in sources {
+    for (path, source) in mapping {
         for (at, _) in source.match_indices("\"drawio_write_") {
             let rest = &source[at + 1..];
             let word = &rest[..rest.find('"').unwrap()];
-            assert!(have.contains(&word), "{word} has no sentence");
+            assert!(have.contains(&word), "{}: {word} has no sentence", path.display());
             found += 1;
         }
     }
@@ -836,7 +827,7 @@ fn a_page_past_the_cell_cap_is_refused_in_words_and_a_stencil_is_refused() {
     assert!(refused.message.contains("Page-1"), "{}", refused.message);
     // A stencil: masters and no page.
     let stencil = DocBuilder::new().master(1, MasterBuilder::new().name("Thing").shape(rect(1, 1.0, 1.0, 1.0, 1.0))).build();
-    let words = save_drawio(&stencil, &options()).unwrap_err();
+    let words = save_drawio_within(&stencil, &options(), &FileLimits::default()).unwrap_err();
     assert!(!words.bad_params);
     assert!(words.message.contains("a stencil is not saved as a draw.io diagram"), "{}", words.message);
 }
@@ -862,7 +853,7 @@ fn saving_changes_nothing() {
 #[test]
 fn compressed_by_choice() {
     let doc = one_page(letter().shape(rect(1, 1.0, 1.0, 1.0, 1.0)));
-    let saved = save_drawio(&doc, &DrawioOptions { compressed: true, agent: "DiaCraft test".to_owned() }).unwrap();
+    let saved = save_drawio_within(&doc, &DrawioOptions { compressed: true, agent: "DiaCraft test".to_owned() }, &FileLimits::default()).unwrap();
     let text = String::from_utf8(saved.bytes).unwrap();
     assert!(text.contains(r#"compressed="true""#), "{text}");
     assert!(!text.contains("<mxGraphModel"), "{text}");
@@ -897,7 +888,7 @@ fn keep_for_tester(session: &mut diacraft_engine::Session, name: &str) {
     std::fs::create_dir_all(&dir).unwrap();
     let native = dir.join(format!("{name}.diacraft"));
     run(session, "file.save_as", json!({"path": native.to_str().unwrap(), "force": true}));
-    let saved = save_drawio(session.document().unwrap(), &options()).unwrap();
+    let saved = save_drawio_within(session.document().unwrap(), &options(), &FileLimits::default()).unwrap();
     std::fs::write(dir.join(format!("{name}.drawio")), saved.bytes).unwrap();
 }
 
@@ -926,7 +917,7 @@ fn text_of_cell(doc: &Document, page: u32, id: u32, name: &str) -> Option<String
 
 /// The drawing: a rectangle with a bold and a plain letter, data, a link and a tooltip, an ellipse, a filled house outline (the basic stencil's pentagon), a picture, a group of two rectangles turned 30 degrees, a connector at right
 /// angles from the rectangle's right point to the ellipse as a whole with a label, and a second page with a background page.
-fn v38_drawing() -> (diacraft_engine::Session, [u32; 6], crate::native_common::Dir) {
+fn v38_drawing() -> (diacraft_engine::Session, [u32; 6], crate::support::native_common::Dir) {
     let mut s = blank_session();
     run(&mut s, "page.rename", json!({"id": 1, "name": "Plan"}));
     // Every shape lies on the page of 11 by 8.5 in, so that the page reads back at its own size; the ellipse is lower than the rectangle, so that the connector turns.
@@ -950,9 +941,9 @@ fn v38_drawing() -> (diacraft_engine::Session, [u32; 6], crate::native_common::D
     let house = drop_on(&mut s, "pentagon", 2.0, 5.0);
     // The pentagon keeps `LockCalcWH`, which the file has no place for: this vector is of a drawing that loses nothing.
     run(&mut s, "sheet.set_cell", json!({"id": house, "cell": "LockCalcWH", "formula": "0"}));
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     let picture_path = dir.path("v38.png");
-    std::fs::write(&picture_path, crate::across::png(40)).unwrap();
+    std::fs::write(&picture_path, crate::io::across::across::png(40)).unwrap();
     let picture = u32::try_from(run(&mut s, "insert.picture", json!({"path": picture_path, "x": 5.0, "y": 5.0}))["id"].as_u64().unwrap()).unwrap();
     let first = drop_on(&mut s, "rectangle", 2.0, 2.0);
     let second = drop_on(&mut s, "rectangle", 4.0, 2.0);
@@ -1009,7 +1000,7 @@ fn v38_the_written_file_of_a_drawing_that_is_reopened() {
     // The picture's own bytes are in the style.
     let image = key_of(&xml, &id(picture), "image").expect("an image key");
     let data = image.strip_prefix("data:image/png,").expect("a PNG address");
-    assert_eq!(base64_forgiving(data).expect("Base64"), crate::across::png(40));
+    assert_eq!(base64_forgiving(data).expect("Base64"), crate::io::across::across::png(40));
     let group_style = style_of(&xml, &id(group));
     assert!(group_style.starts_with("group;"), "{group_style}");
     assert_eq!(key_of(&xml, &id(group), "rotation").as_deref(), Some("330"), "{group_style}");
@@ -1019,8 +1010,7 @@ fn v38_the_written_file_of_a_drawing_that_is_reopened() {
     let style = style_of(&xml, &id(connector));
     // The end that floats on the ellipse is saved at its place. The connector is DiaCraft's own and the ellipse has no connection point, so puts
     // the end on the outline the ellipse draws, at the point of it nearest the rectangle's end: at about (0.0152, 0.3778) of the ellipse's box, from its top left corner,
-    // on the arc that faces the rectangle. In 0.2.7 it was the middle of the left side, (0, 0.5); with the box for the outline, in only, its top left
-    // corner, (0, 0), which is off the ellipse.
+    // on the arc that faces the rectangle.
     assert!(style.contains("edgeStyle=orthogonalEdgeStyle;") && style.contains("exitX=1;"), "{style}");
     assert!(style.contains("entryDx=0;entryDy=0;entryPerimeter=0;"), "{style}");
     let entry = |key: &str| key_of(&xml, &id(connector), key).and_then(|v| v.parse::<f64>().ok()).unwrap_or(f64::NAN);
@@ -1032,8 +1022,8 @@ fn v38_the_written_file_of_a_drawing_that_is_reopened() {
     assert_eq!(attr(edge, "value").as_deref(), Some("link"), "{edge}");
     keep_for_tester(&mut s, "v38-round-trip");
 }
-
 /// A number cell of a page sheet, in hundredths: what V38 holds a page's size to.
+#[expect(clippy::cast_possible_truncation, reason = "a cell's number rounded to hundredths saturates at i64's range")]
 fn hundredths(res: &Resolver<'_>, page: u32, name: &str) -> i64 {
     let found = res.resolve(&SheetRef::Page(page), &CellAddr::direct(name));
     found.and_then(|f| f.value.cell.and_then(|c| c.value.as_ref()).and_then(|v| v.number())).map_or(0, |n| (n * 100.0).round() as i64)
@@ -1065,8 +1055,8 @@ fn in_order(doc: &Document, page: u32) -> Vec<(u32, usize)> {
     }
     out
 }
-
 /// A colour cell as `#RRGGBB`: its own text, or the colour of the drawing's table that its number names.
+#[expect(clippy::cast_possible_truncation, reason = "a colour index rounded to a whole saturates at i64's range")]
 fn rgb(doc: &Document, page: u32, id: u32, name: &str) -> Option<String> {
     let text = text_of_cell(doc, page, id, name)?;
     if text.starts_with('#') {
@@ -1075,8 +1065,8 @@ fn rgb(doc: &Document, page: u32, id: u32, name: &str) -> Option<String> {
     let colour = doc.color(text.parse::<f64>().ok()?.round() as i64)?;
     Some(format!("#{:02X}{:02X}{:02X}", colour.r, colour.g, colour.b))
 }
-
 /// The characters shape `id` shows, in runs of one weight: the text, and whether it is bold.
+#[expect(clippy::cast_possible_truncation, reason = "a character style is a small whole number within i64")]
 fn runs(doc: &Document, page: u32, id: u32) -> Vec<(String, bool)> {
     let at = doc.find_shape(Owner::Page(page), id).unwrap();
     let res = Resolver::new(doc);
@@ -1314,7 +1304,7 @@ fn v38_the_reopened_drawing_is_the_same() {
         let res = Resolver::new(doc);
         res.shape(&at)?.foreign.as_ref()?.picture.as_ref().map(|p| p.bytes.to_vec())
     };
-    assert_eq!(bytes(&back, new_page, new_of(picture)), Some(crate::across::png(40)));
+    assert_eq!(bytes(&back, new_page, new_of(picture)), Some(crate::io::across::across::png(40)));
     assert_eq!(bytes(&back, new_page, new_of(picture)), bytes(&before, old_page, picture));
 
     // The connector: its two glues to the same shapes and the point glue to the same row; its ends are compared above and its route is its outline.
@@ -1336,7 +1326,7 @@ fn v38_the_reopened_drawing_is_the_same() {
     assert!(near(a.0, b.0) && near(a.1, b.1), "the glued Connection row: {a:?} for {b:?}");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------------------------ CodeRabbit s6-19 #5
+// ------------------------------------------------------------------------------------------------------------------------------------------------ a member of a flipped group
 
 /// A member of a flipped group keeps its pose written alone (Copy as draw.io Diagram of one member) and written with its group (Save As): the group's flips are folded into the member's own
 /// ("its own `FlipX`/`FlipY` and those of its groups taken together").
@@ -1355,7 +1345,7 @@ fn a_member_of_a_flipped_group_keeps_its_pose_copied_alone_and_saved_whole() {
             }
         };
         let copy = diacraft_engine::draw::copy_diagram(&doc, 1, &[2]).expect("a copy of the member");
-        let pasted = crate::drawio_paste::codec(&copy.xml);
+        let pasted = crate::io::formats::drawiofile::drawio_paste::codec(&copy.xml);
         let id = pasted.first_foreground_page().unwrap().shapes.iter().next().unwrap().id;
         same(pose(&pasted, id), "copied alone");
         let (xml, _) = save(&doc);

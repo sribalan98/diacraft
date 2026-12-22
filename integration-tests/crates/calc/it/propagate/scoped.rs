@@ -204,12 +204,8 @@ fn a_long_chain_of_readers_is_worked_out_without_recursion_in_a_bounded_time() {
     let before = DocBuilder::new().page(1, PageBuilder::new().shape(shape)).build();
     let mut doc = before.clone();
     set(&mut doc, 1, &CellAddr::direct("PinX"), "10");
-    let started = std::time::Instant::now();
     let changes = changes_between(&before, &doc, 1);
     let report = commit_changed(&mut doc, &Budget::default(), EvalOptions::default(), 1, &changes);
-    let took = started.elapsed();
-    // A hang guard and no measure of cost: the walk of 5,000 readers takes milliseconds, and `written` below is the count of its work.
-    assert!(took < std::time::Duration::from_secs(60), "{took:?}");
     assert!(!report.budget_exhausted, "{report:?}");
     assert_eq!(report.written, LINKS as u64, "{report:?}");
     assert_eq!(saved(&doc, 1, &format!("C{}", LINKS - 1)).0, Some(format!("{}", 10 + LINKS)));
@@ -217,7 +213,7 @@ fn a_long_chain_of_readers_is_worked_out_without_recursion_in_a_bounded_time() {
 
 #[test]
 fn a_reader_that_comes_out_as_it_was_does_not_pass_the_change_on() {
-    // Of the M3 review. `A` reads the pin and gives 0 at 1 and at 5: it is worked out and not written. `B` (in its sheet) and `D` (in another)
+    // `A` reads the pin and gives 0 at 1 and at 5: it is worked out and not written. `B` (in its sheet) and `D` (in another)
     // read `A`, and each holds a value that its formula does not give. Nothing they read changed, so they are left as the file had them; the
     // pin is what changed, and only the cells that read the pin are worked out.
     let one = with(

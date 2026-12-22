@@ -1,8 +1,7 @@
-//! Kani harnesses for the clamps of a sketch's cells ([`Cells::clamped`]) and the count of the points a path needs ([`Sketcher::count_points`]).
+//! Kani harnesses for the count of the points a path needs ([`Sketcher::count_points`]).
 //!
-//! Kani gives the float remainder any value at all, so the harness of the seed stubs `f64::rem_euclid` by the exact remainder of whole numbers ([`whole_remainder`]),
-//! which asserts what it is asked for. The harnesses of any lengths stub `Point::distance`, a square root, by the lengths the harness chose ([`chosen_length`]); one
-//! harness takes real lines through the real root.
+//! The harnesses of any lengths stub `Point::distance`, a square root, by the lengths the harness chose ([`chosen_length`]); one harness takes real
+//! lines through the real root.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -20,7 +19,6 @@ fn measured_line(sketcher: &Sketcher, segment: &Segment) -> Option<Measured> {
     let length = segment.from.distance(segment.to);
     sketcher.long_enough(length).then_some(Measured::Line { from: segment.from, to: segment.to, length })
 }
-
 
 /// The length of a line of [`three_lines`]: what the harness chose for it, by where it starts.
 fn chosen_length(from: Point, _to: Point) -> f64 {

@@ -1,5 +1,9 @@
 //! The work budget: a count of the steps a search takes, charged by every loop, shared by every search of an edit.
 
+mod counts;
+
+pub use counts::Counts;
+
 /// What a step was: the units the loops walk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
@@ -13,7 +17,6 @@ pub enum Step {
     Line,
 }
 
-    fn add(&mut self, step: Step, n: u64) {
 /// A budget of steps. Every loop of the router charges it **before** it runs (the whole of what it is about to walk), and a charge that would pass the budget is
 /// refused: the work then stays spent, and every later charge is refused too. The sum charged never passes the budget given.
 #[derive(Clone, Debug)]
@@ -107,4 +110,5 @@ impl Work {
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/route/src/work/kani_k9.rs"]
 mod kani_k9;

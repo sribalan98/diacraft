@@ -1,3 +1,4 @@
+use super::super::{ParaKey, paragraph_row};
 use super::*;
 
 #[test]

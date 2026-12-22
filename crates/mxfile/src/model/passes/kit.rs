@@ -8,6 +8,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use diacraft_doc::{Cell, FormulaSlot, Row, Section, Value, round9};
 
 use super::cost::Tally;
 use crate::error::DrawioError;
@@ -21,10 +22,14 @@ const MOST_FORM_BYTES: usize = 256;
 /// What a node of a parsed formula holds, in bytes, as the model keeps it: the enum of the tree, its allocation and its place in a list.
 const FORMULA_NODE_BYTES: usize = 96;
 
+/// The formulas of the model, each parsed once and shared by every cell that holds the same text (a page of a thousand rectangles holds `Width*0.5` once).
+pub(in crate::model) struct Forms<'a> {
     parsed: &'a mut HashMap<String, FormulaSlot>,
     tally: &'a mut Tally,
 }
 
+impl<'a> Forms<'a> {
+    pub(in crate::model) fn new(parsed: &'a mut HashMap<String, FormulaSlot>, tally: &'a mut Tally) -> Self {
         Self { parsed, tally }
     }
 
@@ -51,6 +56,8 @@ const FORMULA_NODE_BYTES: usize = 96;
     }
 
     /// A formula with the value it gives, shown in `unit` (or in none).
+    pub(in crate::model) fn formula(&mut self, source: &str, n: f64, unit: Option<&str>) -> Result<Cell, DrawioError> {
+        let mut cell = Cell { formula: self.slot(source)?, value: Some(Value::number9(n)), ..Cell::default() };
         if let Some(unit) = unit {
             cell.unit = Some(Arc::from(unit));
         }
@@ -58,10 +65,12 @@ const FORMULA_NODE_BYTES: usize = 96;
     }
 
     /// A length formula with its value in inches.
+    pub(in crate::model) fn length(&mut self, source: &str, inches: f64) -> Result<Cell, DrawioError> {
         self.formula(source, inches, Some("IN"))
     }
 
     /// A formula whose value is the text `shown`, cached as the evaluator caches a text: the text, with the unit `STR`.
+    pub(in crate::model) fn text_formula(&mut self, source: &str, shown: &str) -> Result<Cell, DrawioError> {
         Ok(Cell { formula: self.slot(source)?, value: Some(Value::from_text(shown)), unit: Some(Arc::from("STR")), ..Cell::default() })
     }
 }
@@ -69,8 +78,10 @@ const FORMULA_NODE_BYTES: usize = 96;
 impl Forms<'_> {
     /// A share `s` of `of` (`Width` or `Height`) of a size of `size` inches, as a cell: `Width*0.25` with its value, `Width` for 1 and the constant 0 for 0. A share outside 0 to 1 is held to
     /// it: the outlines of the table are inside their box.
+    pub(in crate::model) fn share(&mut self, of: &str, s: f64, size: f64) -> Result<Cell, DrawioError> {
         let s = round9(if s.is_finite() { s.clamp(0.0, 1.0) } else { 0.0 });
         if s == 0.0 {
+            Ok(Cell::inches(0.0))
         } else if s == 1.0 {
             self.length(of, size)
         } else {
@@ -80,6 +91,8 @@ impl Forms<'_> {
     }
 }
 
+/// Reserves the formula source and, for a shared formula, the cache key. Only whole nodes in the remaining room may be parsed.
+pub(in crate::model) fn reserve_formula(mut tally: Tally, source_bytes: usize, shared: bool) -> Result<(Tally, usize), DrawioError> {
     tally.charge(source_bytes.saturating_mul(if shared { 2 } else { 1 }))?;
     let room = (tally.max() - tally.bytes()) / FORMULA_NODE_BYTES as u64;
     Ok((tally, usize::try_from(room).unwrap_or(usize::MAX)))
@@ -87,13 +100,21 @@ impl Forms<'_> {
 
 /// The text of a share of `Width` or `Height`: rounded to nine places, as the engine writes shares of its own shapes.
 fn share_text(s: f64) -> String {
+    Value::number9(s).text().to_owned()
+}
+
+/// A row keyed by name, as the rows of `User` are.
+pub(in crate::model) fn named_row(name: &str, cells: Vec<(&str, Cell)>) -> Arc<Row> {
     let mut row = Row { name: Some(Arc::from(name)), ..Row::default() };
     for (cell_name, cell) in cells {
+        row.cells.put(cell_name, cell);
     }
     Arc::new(row)
 }
 
 /// The `User` row `name` with `text` as its `Value`, in the section `User` of `sheet`, which the sheet gets when it has none.
+pub(in crate::model) fn user_row(sheet: &mut diacraft_doc::Sheet, name: &str, text_value: &str) {
+    let row = named_row(name, vec![("Value", Cell::text_constant(text_value))]);
     match sheet.sections.iter_mut().find(|s| s.name.as_str() == "User" && s.ix.is_none()) {
         Some(section) => Arc::make_mut(section).rows.push(row),
         None => {
@@ -105,3 +126,5 @@ fn share_text(s: f64) -> String {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/mxfile/src/model/passes/kit/tests.rs"]
+mod tests;

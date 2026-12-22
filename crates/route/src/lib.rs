@@ -1,35 +1,12 @@
 //! Right-angle connector routing: a route round boxes, kept off other connectors, within a work budget.
 //!
-//! The crate takes boxes, the legs of other connectors, two ends and settings in `f64` (x right, y up) and gives the corners of a route. It knows nothing of a
-//! document: no ShapeSheet, no DiaCraft type, no threads, no clock, no dependency. The engine decides which shapes are [`Obstacle`]s and what the cells say; this crate
-//! finds the route. The names say nothing of DiaCraft so that the crate can be carved into craft-libs for the other Craft apps' connectors.
+//! The crate takes boxes, the legs of other connectors, two ends and settings in `f64` (x right, y up), and gives the corners of a route. It uses no ShapeSheet,
+//! no DiaCraft type, no thread, no clock and no dependency, and its names say nothing of DiaCraft, so that it can be carved into craft-libs for the other Craft
+//! apps: the engine decides which shapes are [`Obstacle`]s and what the cells say. `crates/route/README.md` gives what a route is, the algorithm and its source,
+//! and the limits; gives the rules.
 //!
-//! **The algorithm** is ours, from the published one: Wybrow, Marriott and Stuckey, *Orthogonal Connector Routing*, Graph Drawing 2009 (LNCS 5849). The graph is the
-//! Hanan grid of the routing area: an upright line at the left and the right edge of each obstacle grown by the clearance, a level line at its bottom and its top, a
-//! line of each kind through each end and the end of its stub, the area's edges and, for the wires a route keeps its spacing from, a line at the spacing on each side
-//! of each leg. **The grid is never built**: its lines are two sorted lists, a vertex is a pair of indexes, and an edge is asked of the obstacle buckets when the
-//! search reaches it. The search is A\* over (vertex, the way the route arrived), with the cost of a route its length, plus a bend cost for each turn (the turn onto an
-//! end's stub included), a cross cost for each crossing of a wire's leg, a near cost for each unit run closer than the spacing to a wire where the rules say so, and a
-//! lean cost for a first leg against the flow of a directional style. The heuristic is the Manhattan distance and the bends the ends force, a consistent lower bound, so
-//! the route found is the cheapest of the grid.
-//!
-//! **What a route is.** Level and upright legs from the begin to the end, leaving each end along one of the ways it allows (a **stub** of the stub setting across that
-//! side first, shortened to what is free when another obstacle is nearer, and a turn only after it) and arriving against the end's way. It enters no obstacle grown by
-//! the clearance (the grown box's edge is allowed) unless the obstacle lets it through (`pass_level`, `pass_upright`) or is exempt for this request. A search that finds
-//! no route at the full clearance is made again at half, then at a quarter and then at none (the stub is halved with the clearance); one that finds no way is made again on an area three times as wide. Then the route is centred
-//! (the middle leg of a Z lies half way) and tidied. A route of more than [`MAX_ROUTE_POINTS`] points is refused.
-//!
-//! **Costs of wires.** A leg of another connector costs [`Settings::cross`] when the route crosses it, and [`Settings::near`] for each unit the route runs along it
-//! closer than the spacing, when [`Separate`] and [`Overlap`] say that wire is one to keep apart from: [`Overlap::Never`] every wire, [`Overlap::Any`] none, and
-//! [`Overlap::Related`] every wire but the related ones (those that share a shape their ends are glued to), of which [`Separate::Unrelated`] asks the unrelated,
-//! [`Separate::All`] all and [`Separate::None`] none.
-//!
-//! **Bounds** (every input is hostile). Every number is tested before any arithmetic: a box or a leg that is not finite, or lies beyond [`MAX_COORD`], is left out and
-//! counted; an end that is such a point is refused. Settings are clamped. Every loop charges a [`Work`] before it runs: states, heap pushes, bucket entries and lines.
-//! A route takes at most [`MAX_ROUTE_WORK`] steps of its own and whatever is left of the work it is given; an area holds at most [`MAX_AREA_OBSTACLES`] obstacles and
-//! [`MAX_AREA_WIRES`] wires and a grid at most [`MAX_GRID_LINES`] lines on an axis, and a search reaches at most [`MAX_EXPANSIONS`] states; each past its limit is
-//! [`Outcome::OutOfWork`]. A query that visits more than [`MAX_QUERY_VISITS`] entries is cut, and the edge it asked about counts as blocked. The same input gives the same
-//! route on every machine: lines are sorted and merged by one rule, ties are broken by the order the states were reached, no hash map's order is in any result.
+//! Every input is hostile: a number is tested before any arithmetic, and every loop charges a [`Work`] before it runs. The same input gives the same route on
+//! every machine: lines are sorted and merged by one rule, ties are broken by the order the states were reached, and no hash map's order is in any result.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
 
@@ -40,11 +17,10 @@ mod grid;
 mod search;
 mod work;
 
-pub use buckets::{MAX_BUCKETS_PER_BOX, MAX_QUERY_VISITS, MAX_WIRE_LEGS, MAX_WIRES_LEGS, Obstacle, Obstacles, Query, Wire, Wires, bucket_of};
+pub use buckets::{MAX_QUERY_VISITS, Obstacle, Obstacles, Query, Wire, Wires, bucket_of};
 pub use geom::{DIRS, Dir, DirSet, EPS, MAX_COORD, Point, Rect, turn_cost};
 pub use search::{
-    MAX_AREA_OBSTACLES, MAX_AREA_WIRES, MAX_EXPANSIONS, MAX_GRID_LINES, MAX_ROUTE_POINTS, MAX_ROUTE_WORK, enters, enters_any, forced_bends, route,
-    state_index,
+    MAX_AREA_OBSTACLES, MAX_AREA_WIRES, MAX_EXPANSIONS, MAX_ROUTE_POINTS, MAX_ROUTE_WORK, enters, enters_any, forced_bends, route, state_index,
 };
 pub use work::{Counts, Step, Work};
 
@@ -103,13 +79,15 @@ pub struct Settings {
     pub spacing: (f64, f64),
     /// The cost of a turn.
     pub bend: f64,
-    /// The cost of crossing a wire's leg.
+    /// The cost of crossing the leg of a wire the route keeps apart from ([`Settings::overlap`]).
     pub cross: f64,
     /// The cost of each unit run closer than the spacing to a wire that is kept apart from.
     pub near: f64,
     /// A flow: a first leg out of the begin against it, where the end lies along it, costs this much more.
     pub lean: Option<(Dir, f64)>,
     pub separate: Separate,
+    /// Which wires the route keeps apart from, paying [`Settings::cross`] and [`Settings::near`]: [`Overlap::Never`] every wire, [`Overlap::Any`] none, and
+    /// [`Overlap::Related`] every wire that shares no shape with the route's glued ends, unless [`Settings::separate`] is [`Separate::None`].
     pub overlap: Overlap,
     /// How far the first area reaches past the ends and their stubs (one paper inch in the engine).
     pub margin: f64,
@@ -156,5 +134,10 @@ impl Default for Settings {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../unit-tests/crates/route/test_support.rs"]
+pub mod test_support;
+
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/route/src/lib/kani_proofs.rs"]
 mod kani_proofs;

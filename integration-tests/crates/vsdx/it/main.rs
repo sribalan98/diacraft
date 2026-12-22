@@ -3,92 +3,27 @@
 //! Every input is built in code by `diacraft-testkit` from the specs: the vectors of `-*.md` (each test names its
 //! vector, `V5` of the pages spec, say) and hostile cases that no honest writer makes. No file from the reference app, or from anyone, is read. Tests may
 //! unwrap and panic: a failing assertion is the point of a test.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the tests cast bounded counts, sizes and byte values"
+)]
+#![expect(clippy::module_inception, reason = "a test module may share its area's name")]
 
 mod canon;
-mod canon_align;
-mod canon_empty_parts;
-mod canon_implied_rows;
 mod carry;
-mod carry_keys;
-mod cells;
-mod comments;
-mod comments_kept;
-mod content_types;
-mod data_sets;
-mod date_formulas;
-mod del_markers;
-mod diacraft_part;
-mod doc_props;
-mod document;
-mod door;
-mod drops;
-mod edges;
-mod emit;
-mod formats;
-mod formula_glue;
-mod fuzz;
-mod held;
-mod held_hostile;
-mod held_more;
-mod holds;
-mod hostile;
-mod kept_bytes;
-mod kept_foreign;
-mod language_cells;
-mod limit_words;
-mod master_pictures;
-mod masters;
-mod memory_charges;
-mod memory_counted;
-mod memory_price;
-mod model_classes;
-mod model_document;
-mod model_hostile;
-mod model_rows;
-mod model_spelling;
-mod model_tags;
-mod model_writer;
-mod native_capacity;
-mod new_drawing;
-mod new_page_pictures;
-mod new_pictures;
-mod objects;
-mod old_namespace;
-mod order;
-mod package;
-mod page_names;
-mod page_order;
+mod limits;
+mod ns;
 mod pages;
-mod par_read;
-mod par_write;
-mod part_case;
-mod positions;
-mod preservation;
-mod reading;
-mod root_style;
-mod round_trip;
-mod scope;
-mod section_ix;
-mod shape_data_sets;
-mod shared_embedding;
-mod sheet_edits;
-mod snap_settings;
-mod solution_prolog;
-mod stencil_title;
-mod string_units;
-mod theme_compose;
-mod theme_custom;
-mod theme_entries;
-mod theme_orphan;
-mod theme_write;
-mod timing;
-mod use_named_masters;
-mod validation;
-mod vectors;
+mod parts;
+mod passthrough;
+mod read;
+mod support;
+mod theme;
 mod write;
-mod write_more;
 
 use std::sync::Arc;
 
@@ -96,8 +31,8 @@ use diacraft_doc::{Cell, Document, Shape, Sheet};
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 use diacraft_vsdx::{Limits, ReadReport, VsdxError, read};
 
-/// The allocator of this binary: the system's, with a count of the bytes and the allocations asked for and given back (as made
-/// `crates/sheetxml`'s). `memory_counted` holds what a read is charged to what the model it built keeps, **counted**, which the resident size of the process does
+/// The allocator of this binary: the system's, with a count of the bytes and the allocations asked for and given back (as `crates/sheetxml`'s tests do).
+/// `memory_counted` holds what a read is charged to what the model it built keeps, **counted**, which the resident size of the process does
 /// not show: a vector's room that nothing has touched is not resident, and what is resident depends on the platform's allocator. Every call goes on to the system's
 /// allocator unchanged (`realloc` and `alloc_zeroed` too), so the tests that measure the process (`memory_price`) measure what they did before.
 #[global_allocator]

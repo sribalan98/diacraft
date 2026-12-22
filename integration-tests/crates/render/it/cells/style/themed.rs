@@ -20,6 +20,7 @@ const PLACEMENT: [&str; 9] = ["PinX", "PinY", "Width", "Height", "LocPinX", "Loc
 
 const FILL: [&str; 7] =
     ["FillPattern", "FillForegnd", "FillBkgnd", "FillForegndTrans", "FillBkgndTrans", "FillGradientEnabled", "RotateGradientWithShape"];
+
 const LINE: [&str; 11] = [
     "LinePattern",
     "LineColor",
@@ -33,6 +34,7 @@ const LINE: [&str; 11] = [
     "EndArrowSize",
     "LineGradientEnabled",
 ];
+
 const SHADOW: [&str; 9] = [
     "ShapeShdwType",
     "ShdwForegnd",
@@ -44,8 +46,10 @@ const SHADOW: [&str; 9] = [
     "ShapeShdwShow",
     "ShapeShdwObliqueAngle",
 ];
+
 const TEXT_BLOCK: [&str; 8] =
     ["LeftMargin", "RightMargin", "TopMargin", "BottomMargin", "VerticalAlign", "DefaultTabStop", "TextBkgnd", "TextBkgndTrans"];
+
 const CHARACTER: [&str; 8] = ["Font", "Size", "Color", "ColorTrans", "Style", "Case", "Pos", "FontScale"];
 const PARAGRAPH: [&str; 6] = ["HorzAlign", "IndFirst", "IndLeft", "IndRight", "SpLine", "Bullet"];
 
@@ -99,10 +103,10 @@ fn a_shape_with_themed_fill_line_shadow_and_text_cells_is_drawn_and_the_theme_is
     // scale and oblique angle (its shadow type reads 0, so the page's stand in), and `TextBkgndTrans` (a background of none). A number
     // that moves is a renderer that reads other cells, and wants a reason.
     //
-    // Moved it from 43 to 24, and the reason is: a call naming no property, in a cell that no table
-    // of THEMEVAL holds, gives the root style's cell of the host's own name with a theme as without, and no longer an error. Nineteen of the 43
+    // 24, and not 43: a call naming no property, in a cell that no table
+    // of THEMEVAL holds, gives the root style's cell of the host's own name with a theme as without, and no error. Nineteen of the 43
     // are such cells (`ShapeShdwShow`, seven of the text block, five of the character row and six of the paragraph row), and the root's cell is
-    // what the renderer's own fallback read for them, so nothing drawn moves. The other 24 are in a table, and the file has no theme part.
+    // what the renderer's own fallback reads for them, so the drawing is the same. The other 24 are in a table, and the file has no theme part.
     assert_eq!(pic.r.count(SkipKind::ThemeUnanswered), 24, "{:?}", pic.r.skipped);
 }
 
@@ -144,8 +148,8 @@ fn every_cell_the_catalogue_lists_is_themed_and_a_shape_that_keeps_its_place_and
     let pic = draw(&one_page(vec![sb]));
     assert_nothing_lost(&pic);
     assert!(pic.ink_pixels() > 0, "the page is not blank: {:?}", pic.r.skipped);
-    // More than 20, where it was more than 40: answers a cell in no table of `THEMEVAL` with the root's cell, under a theme as
-    // without, so the cells that no table holds are no longer among the unanswered. The cells a table holds and a file with no theme part cannot
+    // More than 20: answers a cell in no table of `THEMEVAL` with the root's cell, under a theme as
+    // without, so the cells that no table holds are not among the unanswered. The cells a table holds and a file with no theme part cannot
     // answer still are.
     assert!(pic.r.count(SkipKind::ThemeUnanswered) > 20, "{:?}", pic.r.skipped);
 }

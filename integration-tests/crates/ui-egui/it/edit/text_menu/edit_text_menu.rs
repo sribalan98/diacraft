@@ -11,7 +11,7 @@ use diacraft_ui_egui::ribbon::spec::{CANVAS_MENU, LANE_MENU, PHASE_MENU};
 use egui::{Event, Key, Modifiers, Pos2};
 use serde_json::json;
 
-use crate::editing::{at, click_at, drag_tile_to, edit_window, key, shape_ids, type_text};
+use crate::edit::text::editing::{at, click_at, drag_tile_to, edit_window, key, shape_ids, type_text};
 use crate::support::{Rest, Window, fast_window, move_to, press, run_command};
 
 fn right_click(w: &mut Window, pos: Pos2) {
@@ -189,7 +189,7 @@ fn window_edit_text_opens_a_connectors_text() {
     assert_eq!(text_of(&w, id), "flow");
 }
 
-// ---- A locked text opens by no way in (owner ruling Q33 (a), 2026-11-29) -----------------------------------------------------------
+// ---- A locked text opens by no way in --------------------------------------------------------------------------------------
 
 /// The locked rectangle of [`locked_rectangle`] with the text "Quillet", selected.
 fn locked_quillet() -> (Window, u32) {

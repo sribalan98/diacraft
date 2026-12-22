@@ -1,4 +1,4 @@
-//! The two lexical profiles of the stated date and time fields.
+//! Kani proofs of the two lexical profiles of the stated date and time fields.
 
 use super::{three_numbers, without_zone};
 
@@ -6,13 +6,13 @@ use super::{three_numbers, without_zone};
 // heap allocation part of the property. Each digit is still independently symbolic.
 macro_rules! ascii {
     ($($b:expr),+) => { [$(std::ascii::Char::from_u8($b).unwrap()),+] };
+}
+
 /// All ten digits without assuming away any input. The two branches produce
 /// 8..=9 and 0..=7 respectively, so separator comparisons simplify in CBMC.
 fn digit() -> u8 {
     let bits: u8 = kani::any();
     if kani::any() { 8 | (bits & 1) } else { bits & 7 }
-}
-
 }
 
 fn pair(a: u8, b: u8) -> i16 {

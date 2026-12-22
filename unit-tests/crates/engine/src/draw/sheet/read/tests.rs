@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn a_scale_cell_that_is_no_positive_number_counts_as_one_on_its_own() {
     // Drawing over paper, each cell that is no positive number read as 1 by itself.

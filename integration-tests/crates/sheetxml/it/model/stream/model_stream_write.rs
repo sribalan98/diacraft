@@ -13,8 +13,8 @@ use diacraft_sheetxml::model::{
 use diacraft_testkit::model::{ModelSize, any_document};
 use proptest::prelude::*;
 
-use super::model_diff::first_difference;
-use super::model_util::native_limits;
+use crate::model::model_diff::first_difference;
+use crate::model::model_util::native_limits;
 
 const HUGE: u64 = 1 << 40;
 
@@ -282,7 +282,7 @@ fn a_stamp_of_a_page_the_tree_of_a_part_could_not_hold_is_taken_and_charges_what
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------- one child of more than a tree of an open
-// (B1): a part read as a stream may have a child of up to 4,000,000 items (what a part was held to before pages were streams), and a child beyond what the pool
+// B1: a part read as a stream may have a child of up to 4,000,000 items (what a part was held to before pages were streams), and a child beyond what the pool
 // of one tree holds is held beside the model by what it has beyond it.
 
 /// One group of `n` shapes that have `cells` cells of their own each: one child of the page root of many items.

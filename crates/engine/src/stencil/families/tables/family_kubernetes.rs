@@ -1,39 +1,22 @@
-//! **Icons for Kubernetes** (0.2.6): one stencil, `kubernetes`, of 40 masters in the
-//! Network category, closed in a new session, series 539. Kubernetes is a registered trademark of The Linux Foundation; DiaCraft names it as an
-//! adjective in the stencil's title, which is never part of a product's name.
+//! Icons for Kubernetes: one stencil, `kubernetes`, of 40 masters in the Network category, series
+//! 539. Kubernetes is a registered trademark of The Linux Foundation; DiaCraft names it as an adjective in the stencil's title, which is never part
+//! of a product's name.
 //!
-//! * Our rule: every master draws the open Kubernetes icon set's own picture: the SVG files of
-//!   `kubernetes/community` at one pinned commit (`assets/icons/kubernetes/`, Apache-2.0, the notice in `NOTICE`), imported by `cargo xtask icons` into
-//!   [`crate::stencil::icon_data::kubernetes`]. Never the set's logo, its pictures or its generated stencil. The set has no file for `control`, which the
-//!   reference's stencil holds: `control` draws the control plane's files, as its search words say it is.
-//! * Our rule, M4: a group of two members, as the reference's: the members are the picture's two paints, each covering the whole
-//!   box. **Body** (below) is the set's blue, the area the picture's blue parts cover; **Drawing** (on top) is the set's white, the area where white is
-//!   the last paint, so the two laid one on the other are the picture as the file paints it. A shape has one fill, so two paints are two
-//!   members. Each area is closed outlines filled together, an outline inside another a hole; a form of at most eight outlines is a section each, and a
-//!   form of more keeps its seven largest as sections and joins the rest into one, with a line to each that goes there and back (a section is one
-//!   run, and the Shapes window draws eight sections of a shape).
-//! * Our rule: **Labelled/Unlabelled** is the one item of the menu, checked while the icon is labelled. It turns over
-//!   the hidden `User.Unlabelled` (FALSE on drop): the label's words, on Body, are hidden (`HideText`) and each member shows the sections of the form
-//!   it names (`NoShow`), in one undo step. Where the set draws no unlabelled form (the six control-plane components), Unlabelled hides the words and
-//!   keeps the picture. `User.msvDisableCustomConnectionPoints` is TRUE, as observed.
-//! * The words a person types stand under the picture, in the block the spec gives (its pin at 0.5 of the width and -0.109 of
-//!   the height, 1.412 (cronjob, k-proxy and kubelet: 1.286) of the width by 0.218 of the height), 9 pt, centred, margins 0. They are Drawing's text:
-//!   typing on the group goes to that member (`IsTextEditTarget` 0), so an `.odg` save keeps them, where a group's own words are refused.
-//! * The group holds `LockAspect`, `LockGroup` and `LockFormat`, the observed line and fill cells, and the
-//!   layout cells of 0; the members' paints are constant colours, which a theme does not change.
+//! The rules are the spec's (the set's own SVG files of `kubernetes/community` at one pinned commit,
+//! `assets/icons/kubernetes/`, Apache-2.0 with its notice in `NOTICE`, imported by `cargo xtask icons` into
+//! [`crate::stencil::icon_data::kubernetes`]; never the set's logo; `control` draws the control plane's files), (the
+//! members Body and Drawing are the picture's two paints).
 
 mod build;
-#[cfg(test)]
-mod tests;
 
 use diacraft_doc::Shape;
 
-use super::family::Family;
-use super::icon_data::kubernetes as art;
-use super::meta::{ActionRow, Catalog, Points, Size, Sizes, UserRow, UserValue};
-use super::{MasterSpec, More, Outline, StencilSpec, Units, names, pt, tree};
 use crate::draw::actions::{Behaviour, Local};
 use crate::iconset::FilledIcon;
+use crate::stencil::family::Family;
+use crate::stencil::icon_data::kubernetes as art;
+use crate::stencil::meta::{ActionRow, Catalog, Points, Size, Sizes, UserRow, UserValue};
+use crate::stencil::{MasterSpec, More, Outline, StencilSpec, Units, names, pt, tree};
 
 /// The stencil's series: the one of its band, 539.
 const SERIES: u16 = 539;
@@ -50,14 +33,14 @@ const WIDE_IN: (f64, f64) = (0.7778, 0.6889);
 static PLAIN: More = More { dress: None, hidden: false, brings: &[] };
 
 /// The four connection points: the middles of the bottom, top, left and right sides, in that order, with no direction.
-static POINTS: [super::Point; 4] = [pt(0.5, 0.0, 0.0, 0.0), pt(0.5, 1.0, 0.0, 0.0), pt(0.0, 0.5, 0.0, 0.0), pt(1.0, 0.5, 0.0, 0.0)];
+static POINTS: [crate::stencil::Point; 4] = [pt(0.5, 0.0, 0.0, 0.0), pt(0.5, 1.0, 0.0, 0.0), pt(0.0, 0.5, 0.0, 0.0), pt(1.0, 0.5, 0.0, 0.0)];
 
 /// The placeholder outline of a picture, its box: the finisher writes the group in its place.
 const PICTURE: Outline = Outline::Polygon(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
 
 /// The masters in DiaCraft's order: the control plane, the node components, the infrastructure, then the resources (workloads, networking,
 /// configuration and storage, the cluster, access control).
-pub(super) const ICONS: [Icon; 40] = [
+pub(in crate::stencil) const ICONS: [Icon; 40] = [
     icon("kubernetes.api", "api", false, "kubernetes k8s apiserver kube-apiserver"),
     icon("kubernetes.c-c-m", "c-c-m", false, "kubernetes k8s cloud controller manager"),
     icon("kubernetes.c-m", "c-m", false, "kubernetes k8s controller manager kube-controller-manager"),
@@ -101,7 +84,7 @@ pub(super) const ICONS: [Icon; 40] = [
 ];
 
 /// The icon each master of [`ICONS`] draws, in the same order (`control` draws the control plane's).
-pub(super) static ART: [&FilledIcon; 40] = [
+pub(in crate::stencil) static ART: [&FilledIcon; 40] = [
     &art::API,
     &art::C_C_M,
     &art::C_M,
@@ -158,7 +141,6 @@ static MASTER_NAMES: [(&str, &str); 40] = {
 /// The stencil's title (the mark as an adjective, "<product> for <mark>").
 static STENCIL_NAMES: [(&str, &str); 1] = [(STENCIL, "Icons for Kubernetes")];
 
-/// The descriptor of the master at `place` (0 up) of [`ICONS`].
 /// The 40 descriptors, in DiaCraft's order.
 static MASTERS: [MasterSpec; 40] = [
     master(0),
@@ -223,6 +205,8 @@ static UNKNOWN: [&str; 3] = [
 static CATALOG_SIZE: Catalog = catalog(SIZE_IN);
 static CATALOG_WIDE: Catalog = catalog(WIDE_IN);
 
+/// The catalogue's entries, by identity.
+#[expect(clippy::cast_possible_truncation, reason = "a place in the list of 40 fits u16")]
 static CATALOG: [((u16, u16), &Catalog); 40] = {
     let mut out: [((u16, u16), &Catalog); 40] = [((0, 0), &CATALOG_SIZE); 40];
     let mut n = 0;
@@ -240,6 +224,8 @@ static STENCILS: [StencilSpec; 1] = [StencilSpec::closed(STENCIL, names::in_tabl
 
 static SERIES_LIST: [(&str, u16); 1] = [(STENCIL, SERIES)];
 
+/// The registration of the family: its stencil follows the earlier ones in More Shapes, in the Network category.
+pub(in crate::stencil) static FAMILY: Family = Family {
     stencils: &STENCILS,
     stencil_names: &STENCIL_NAMES,
     master_names: &MASTER_NAMES,
@@ -249,9 +235,10 @@ static SERIES_LIST: [(&str, u16); 1] = [(STENCIL, SERIES)];
     finish: Some(finish),
     ..Family::EMPTY
 };
+
 /// One master: its id, name (the set's short name, which is the reference's), whether it is one of the wider three (cronjob, k-proxy and
 /// kubelet), and its search words (M1).
-pub(super) struct Icon {
+pub(in crate::stencil) struct Icon {
     pub id: &'static str,
     pub name: &'static str,
     pub wide: bool,
@@ -262,6 +249,8 @@ const fn icon(id: &'static str, name: &'static str, wide: bool, words: &'static 
     Icon { id, name, wide, words }
 }
 
+/// The descriptor of the master at `place` (0 up) of [`ICONS`].
+#[expect(clippy::cast_possible_truncation, reason = "a place in ICONS fits u16")]
 const fn master(place: usize) -> MasterSpec {
     let (width, height) = if ICONS[place].wide { WIDE_IN } else { SIZE_IN };
     MasterSpec {
@@ -288,7 +277,6 @@ const fn catalog(size: (f64, f64)) -> Catalog {
     }
 }
 
-/// The catalogue's entries, by identity.
 /// The place in [`ICONS`] of the master of this family at `spec`'s identity, `None` for any other master.
 fn place_of(spec: &MasterSpec) -> Option<usize> {
     let (series, at) = spec.identity;
@@ -313,5 +301,6 @@ fn keywords(id: &str) -> &'static str {
     ICONS.iter().find(|i| i.id == id).map_or("", |i| i.words)
 }
 
-/// The registration of the family: its stencil follows the earlier ones in More Shapes, in the Network category.
-pub(super) static FAMILY: Family = Family {
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_kubernetes/tests.rs"]
+mod tests;

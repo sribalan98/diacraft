@@ -1,31 +1,23 @@
-//! The validation part (the package's `validation.xml`): read into
-//! [`Document::validation`], and written from it by every writer.
+//! The validation part (the package's `validation.xml`):
+//! read into [`Document::validation`], and written from it by every writer.
 //!
-//! **Read.** The part is found by the document's relationship of the type `validation` (never by name). Its `Validation` root holds `ValidationProperties`, `RuleSets` and `Issues`
-//! (`diacraft_doc::validation` names every attribute). **A part the model cannot hold exactly stays a part held as bytes**, as the comments part does, and the read says why: a root that is
-//! not `Validation`, a number or flag that is not one, an `ID` missing or used twice, an `IssueTarget`, `RuleInfo`, `RuleFilter` or `RuleTest` with an attribute or an element the model has no
-//! field for, an issue with no `RuleInfo`, a cap of the model (`diacraft_doc::MAX_RULE_SETS` and its kin), and a part over the small-part size
-//! ([`crate::limits::Limits::max_small_part_bytes`]). **Every other attribute and element is kept** in the `kept` of the record it was on (an element after the typed ones when the part is
-//! written), and `LastValidated` is optional (85 of 91 sample files omit it). **The `xml:space` of the six elements whose other attributes the model has no field for** (`ValidationProperties`,
-//! `RuleSets`, `Issues`, `RuleSetFlags`, `RuleFilter` and `RuleTest`) is kept in the `raw` of the record they sit on, under the element's name, a slash (no XML name holds one) and the
-//! attribute's name (`RuleTest/xml:space`), as the comments part keeps its lists' attributes, and is written on that element.
-//!
-//! **Written** by [`root`]: `Validation` with `ValidationProperties`, `RuleSets` and `Issues` as the model holds them, in the schema's order. A save into a file writes the part back **byte for byte
-//! while the model equals what was read**, and rewrites it from the model otherwise; a validation with nothing in it and no part read writes no part.
-//!
-//! **Never crash.** The tree is held in the pool and its items are charged before a record is made; every count is checked against the caps before the list is built, and
-//! [`diacraft_doc::Validation::check`] checks them all again.
+//! The part is found by the document's relationship of the type `validation` (never by name). Its `Validation` root holds `ValidationProperties`,
+//! `RuleSets` and `Issues` (`diacraft_doc::validation` names every attribute). A part the model cannot hold exactly stays a part held as bytes, and the read
+//! says why. [`root`] writes the part from the model, in the schema's order. A save into a file writes the part back **byte for byte while the model equals
+//! what was read**, and rewrites it from the model otherwise; a validation with nothing in it and no part read writes no part. The tree is held in the
+//! pool and its items are charged before a record is made, and every count is checked against the caps before a list is built
+//! ([`diacraft_doc::Validation::check`] checks them all again).
 
 use std::sync::Arc;
 
-use diacraft_doc::{Document, Issue, Kept, Properties, RawAttrs, RawNode, Rule, RuleSet, Validation};
+use diacraft_doc::{Document, Issue, Kept, Properties, RawAttrs, RawNode, Rule, RuleSet, Validation, digits};
 use diacraft_opc::xml::{El, Node};
 use diacraft_sheetxml::passthrough::{element_bytes, element_cost, keep, raw_element, to_tree};
 use diacraft_sheetxml::price::{arc_str, raw_attr_bytes};
 
 use crate::error::VsdxError;
 use crate::ns::{NS_2012, Scope, ScopeExt};
-use crate::reader::Reader;
+use crate::read::reader::Reader;
 
 const VIS: &str = "http://schemas.microsoft.com/visio/2010/relationships/"; // brand-ok: a URI the format defines
 
@@ -52,7 +44,6 @@ const KEPT_ITEM_BYTES: u64 = 128;
 /// The elements whose `xml:space` is kept in the `kept.raw` of the record they sit on, under their name and a slash ([`keep_space`]).
 const CHILD_ELEMENTS: [&str; 6] = ["ValidationProperties", "RuleSets", "Issues", "RuleSetFlags", "RuleFilter", "RuleTest"];
 
-
 /// Why a validation part is not read into the model.
 enum Why {
     /// What is wrong, in the words of the warning.
@@ -68,8 +59,18 @@ struct Tally {
     kept_price: u64,
 }
 
+impl<'p> Reader<'p> {
+    /// The validation part, found by the document's relationships of the type `validation`, into [`Document::validation`]. **A relationship of the type leads
     /// wherever a file says**, so the first [`MAX_CANDIDATES`] of them (their targets once each) are tried in order, and the first whose part is a `Validation` of the format's namespace the
     /// model can hold is the validation part. A part the model cannot hold exactly stays a part held as bytes.
+    ///
+    /// **What the model cannot hold exactly**, and the read says so: a root that is not `Validation`, a number or flag that is not one, an `ID` missing or used
+    /// twice, an `IssueTarget`, `RuleInfo`, `RuleFilter` or `RuleTest` with an attribute or an element the model has no field for, an issue with no `RuleInfo`, a
+    /// cap of the model (`diacraft_doc::MAX_RULE_SETS` and its kin), and a part over the small-part size ([`crate::limits::Limits::max_small_part_bytes`]).
+    /// **Every other attribute and element is kept** in the `kept` of the record it was on (an element after the typed ones when the part is written), and
+    /// `LastValidated` is optional (85 of 91 sample files omit it). The `xml:space` of the elements of [`CHILD_ELEMENTS`], whose other attributes the model has no
+    /// field for, is kept in the `raw` of the record they sit on (`RuleTest/xml:space`), as the comments part keeps its lists' attributes, and is written on
+    /// that element.
     pub(crate) fn read_validation(&mut self, doc_rels: &diacraft_opc::Rels, doc: &mut Document) -> Result<(), VsdxError> {
         let ty = validation_type();
         let mut tried: Vec<String> = Vec::new();
@@ -126,13 +127,16 @@ struct Tally {
         self.rebuild(part)?;
         Ok(true)
     }
+}
+
 /// The relationship type of the validation part.
 #[must_use]
-pub fn validation_type() -> String {
+pub(crate) fn validation_type() -> String {
     format!("{VIS}validation")
 }
+
 fn number(text: &str) -> Option<u32> {
-    crate::comments::number(text)
+    digits(text)
 }
 
 /// The id an issue target names, where [`NO_ID`] names none.
@@ -141,11 +145,7 @@ fn id_or_none(id: u32) -> Option<u32> {
 }
 
 fn flag(text: &str) -> Option<bool> {
-    match text {
-        "1" | "true" => Some(true),
-        "0" | "false" => Some(false),
-        _ => None,
-    }
+    crate::parts::comments::flag(text)
 }
 
 /// Keeps one more attribute of a record the model has no field for, within [`MAX_RAW_ATTRS`] (checked before the pair is made).
@@ -467,10 +467,6 @@ fn price(v: &Validation, tally: &Tally) -> u64 {
         total = total.saturating_add(ISSUE_BYTES).saturating_add(kept(&i.kept.raw));
     }
     total.saturating_add(kept(&v.kept.raw))
-}
-
-impl<'p> Reader<'p> {
-    /// The validation part, found by the document's relationships of the type `validation`, into [`Document::validation`]: see the module documentation. **A relationship of the type leads
 }
 
 /// An attribute list for a record: the typed attributes first, then what the file had beside them (the attributes of its child elements are written on those elements).

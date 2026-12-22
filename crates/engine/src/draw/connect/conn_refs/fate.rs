@@ -1,3 +1,6 @@
+//! What became of one row.
+
+use super::Place;
 
 /// What became of one row.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -9,3 +12,6 @@ pub enum Fate {
     Removed(Option<Place>),
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/connect/conn_refs/fate/fixtures.rs"]
+mod fixtures;

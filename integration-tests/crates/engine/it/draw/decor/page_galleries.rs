@@ -8,7 +8,7 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::decor;
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{run, snapshot};
 
 const MM: f64 = 25.4;
@@ -161,7 +161,7 @@ fn the_galleries_list_diacrafts_designs_and_none() {
 }
 
 /// Backgrounds and S-R7, and V1 (None), with the first and the last design on a metric page (A4, 210 by 297 mm, the reference's blank page) and on a US one (the page's own
-/// size: the reference's US file dropped on an A4 page too, its Q3).
+/// size: the reference's US file dropped on an A4 page too).
 #[test]
 fn a_background_is_a_locked_page_sized_shape_on_a_new_background_page_and_none_takes_both_off() {
     for units in ["metric", "us"] {
@@ -225,7 +225,7 @@ fn a_background_does_not_move_size_or_turn() {
     }
 }
 
-/// S-R7 (agrees): a person's own background is kept under the design, unchanged, and comes back when the design goes.
+/// S-R7: a person's own background is kept under the design, unchanged, and comes back when the design goes.
 #[test]
 fn a_persons_own_background_is_kept_under_a_design_and_comes_back_without_it() {
     let mut s = drawing("us");

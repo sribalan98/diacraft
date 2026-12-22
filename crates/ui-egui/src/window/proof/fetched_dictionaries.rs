@@ -9,7 +9,7 @@ use diacraft_engine::proof::English;
 use egui::Context;
 
 use crate::app::DiacraftApp;
-use crate::asset_host::{Asset, DictionaryFile, EnglishDictionaries, Fetch};
+use crate::host::asset_host::{Asset, DictionaryFile, EnglishDictionaries, Fetch};
 
 /// What the window keeps of the fetching.
 #[derive(Default)]
@@ -73,4 +73,5 @@ impl DiacraftApp {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/fetched_dictionaries/tests.rs"]
 mod tests;

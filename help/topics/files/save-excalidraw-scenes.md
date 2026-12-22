@@ -5,7 +5,7 @@ summary: Save or export one page as an .excalidraw scene, alone or inside a PNG 
 keywords: excalidraw, scene, save, save as, export, copy, clipboard, convert, png, svg, picture, page, summary, json
 site: no
 ---
-DiaCraft writes one page of a drawing as an Excalidraw scene: its rectangles, ellipses and diamonds, its texts, its connectors and what they are glued to, its groups, pictures, colours and links. Open the file in Excalidraw or in DiaCraft.
+DiaCraft writes one page of a drawing as an Excalidraw scene: its rectangles, ellipses and diamonds, texts, connectors and their glue, groups, pictures, colours and links. Open the file in Excalidraw or in DiaCraft.
 
 A scene has no pages. Save the drawing as a `.diacraft` file too when it has more than one.
 
@@ -60,7 +60,7 @@ After each save or export of a scene, a card over the drawing says what the file
 - The background pages that the page shows are behind it, and locked. A background page of one colour becomes the colour of the scene.
 - A shape on a hidden layer is not saved. The card says how many there are.
 
-A page that DiaCraft could not open again, with very many shapes above all, is not written: the message says why, and a file that was there stays as it was.
+A page that DiaCraft could not open again, such as one with very many shapes, is not written. The message says why, and a file that was there stays as it was.
 
 ## From the command line {#command-line}
 

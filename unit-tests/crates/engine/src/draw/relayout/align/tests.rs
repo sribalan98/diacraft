@@ -2,18 +2,15 @@
 
 use diacraft_doc::{Connect, Document, Shape, splitmix64};
 
-use super::super::current;
 use super::super::hostile::{doc_of, glue, line, plain};
 use super::super::scope::{Piece, read_alignment};
 use super::super::turn::{Rect, overlap};
+use super::Below;
 use super::pair::{Lie, Link, far_of, lie_of, links_of};
 use super::spots::{MAX_LOOKS, Spots};
 use super::stack::{Along, stacks};
 use super::walk::{Step, walk};
-use super::{Below, Placing, autoalign};
 use crate::draw::move_lock::MoveLock;
-use crate::draw::read::FINDS;
-use crate::draw::scan::NODES_WALKED;
 
 /// A square of 1 with its middle at (`x`, `y`).
 fn square(x: f64, y: f64) -> Rect {
@@ -184,6 +181,7 @@ fn stream(seed: u64) -> impl FnMut(usize) -> usize {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the generator's small counts up to 200 are exact in f64")]
 fn every_shape_is_walked_once_after_its_parent_and_the_starts_are_those_no_shape_outside_their_loop_leads_to() {
     // Against a table of what leads to what, on small random diagrams full of loops.
     for seed in 0..400_u64 {
@@ -249,6 +247,7 @@ fn every_shape_is_walked_once_after_its_parent_and_the_starts_are_those_no_shape
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the generator's small counts up to 200 are exact in f64")]
 fn a_look_near_a_place_finds_what_a_look_at_every_box_finds() {
     for seed in 0..60_u64 {
         let mut pick = stream(7_000 + seed * 1_000);
@@ -287,7 +286,7 @@ fn a_pile_of_boxes_is_looked_at_no_further_than_the_limit() {
 }
 
 /// A page of `shapes` joined by `pairs` (the numbers of shapes), the connectors after them.
-fn joined(mut shapes: Vec<Shape>, pairs: impl IntoIterator<Item = (u32, u32)>) -> Document {
+pub(super) fn joined(mut shapes: Vec<Shape>, pairs: impl IntoIterator<Item = (u32, u32)>) -> Document {
     let first = u32::try_from(shapes.len()).unwrap() + 1;
     let mut rows: Vec<Connect> = Vec::new();
     for (id, (from, to)) in (first..).zip(pairs) {
@@ -296,10 +295,4 @@ fn joined(mut shapes: Vec<Shape>, pairs: impl IntoIterator<Item = (u32, u32)>) -
         rows.push(glue(id, "EndX", to));
     }
     doc_of(shapes, rows)
-}
-    NODES_WALKED.with(|c| c.set(0));
-    FINDS.with(|c| c.set(0));
-    let walked = NODES_WALKED.with(std::cell::Cell::get);
-    assert!(walked <= 12 * total, "{walked} nodes walked for a page of {total} shapes");
-    assert!(FINDS.with(std::cell::Cell::get) <= 8, "searches from the top of the page: {}", FINDS.with(std::cell::Cell::get));
 }

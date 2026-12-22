@@ -1,3 +1,4 @@
+//! What a button was asked to do.
 
 /// What a button was asked to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

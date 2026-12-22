@@ -1,9 +1,9 @@
 //! The Shape Data of BPMN's Pool and its frame: what the structure a Pool drop builds writes on its shapes (`swimlane.rs`), which every program does, and what the BPMN tables
 //! declare of the Pool (`bpmn/tables.rs`).
 
-use super::dress::{FieldDef, FieldKind};
+use crate::stencil::dress::{FieldDef, FieldKind};
 
-pub(super) static DATA_POOL: [FieldDef; 14] = [
+pub(in crate::stencil) static DATA_POOL: [FieldDef; 14] = [
     FieldDef {
         row: "BpmnElementType",
         label: "ElementType",
@@ -32,7 +32,7 @@ pub(super) static DATA_POOL: [FieldDef; 14] = [
     FieldDef { row: "BpmnMultiInstance", label: "Multi-Instance", kind: FieldKind::Boolean, value: "0", prompt: "" },
 ];
 
-pub(super) static DATA_POOL_FRAME: [FieldDef; 40] = [
+pub(in crate::stencil) static DATA_POOL_FRAME: [FieldDef; 40] = [
     FieldDef {
         row: "BpmnElementType",
         label: "ElementType",
@@ -129,7 +129,7 @@ pub(super) static DATA_POOL_FRAME: [FieldDef; 40] = [
     FieldDef { row: "BPMNMainPool", label: "MainPool", kind: FieldKind::Boolean, value: "0", prompt: "" },
 ];
 
-pub(super) static HIDDEN_POOL_FRAME: [&str; 34] = [
+pub(in crate::stencil) static HIDDEN_POOL_FRAME: [&str; 34] = [
     "BpmnId",
     "BpmnName",
     "BpmnProcessRef_Name",
@@ -166,7 +166,7 @@ pub(super) static HIDDEN_POOL_FRAME: [&str; 34] = [
     "BPMNBoundaryVisible",
 ];
 
-pub(super) static HIDDEN_POOL: [&str; 9] = [
+pub(in crate::stencil) static HIDDEN_POOL: [&str; 9] = [
     "BpmnElementType",
     "BpmnId",
     "BpmnCategories",

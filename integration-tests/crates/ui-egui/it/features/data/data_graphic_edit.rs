@@ -11,8 +11,8 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::key;
-use crate::stencils::{Textures, paint, save_png};
+use crate::edit::text::editing::key;
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, click, elements_named, fast_window_with, press, run_command};
 
 /// Tall and wide enough for the whole dialog, and for the Data tab with its last group in the open.
@@ -227,9 +227,9 @@ fn cancel_and_escape_change_nothing() {
     assert_eq!(definition(&mut w, "Graphic")["items"].as_array().unwrap().len(), 2);
 }
 
-// ------------------------------------------------------------------------------------------------------------------ what the census saw
+// ------------------------------------------------------------------------------------------------------------------ what the reference shows
 
-/// The toolbar's captions, the Horizontal list's order and the buttons' states of the reference's dialog (`data-graphics.md`, census part 22 ask 3).
+/// The toolbar's captions, the Horizontal list's order and the buttons' states of the reference's dialog (`data-graphics.md`).
 #[test]
 fn the_toolbar_reads_the_horizontal_list_goes_and_apply_greys_as_the_census_saw_them() {
     let (mut w, _, _, _) = window_with_graphic();
@@ -393,7 +393,7 @@ fn new_data_graphic_waits_for_an_item_makes_one_data_graphic_and_gives_it_to_the
     click_on(&mut w, "dgitem.ok");
     assert!(is_enabled(&w, "dgedit.ok"));
     let steps = undo_steps(&w);
-    // With shapes selected, OK asks whether the new data graphic goes to them (census).
+    // With shapes selected, OK asks whether the new data graphic goes to them.
     click_on(&mut w, "dgedit.ok");
     assert_eq!(dialog(&w)["asking"], json!(true), "OK asks first");
     assert_eq!(undo_steps(&w), steps, "nothing is made before the answer");
@@ -443,7 +443,7 @@ fn applying_the_new_data_graphic_takes_the_place_of_the_one_a_shape_had() {
     click_on(&mut w, "apply_new.yes");
     assert_eq!(named_by(&mut w, ids[0]), json!("Data Graphic"), "the shape selected has the new one in place of its own");
     assert_eq!((named_by(&mut w, ids[1]), named_by(&mut w, ids[2])), (json!("Graphic"), json!("Graphic")), "the other shapes keep theirs");
-    // One Undo takes back the making and the giving together (census): the shape has its own again and the new data graphic is gone.
+    // One Undo takes back the making and the giving together: the shape has its own again and the new data graphic is gone.
     run(&mut w, "edit.undo", json!({}));
     assert_eq!(named_by(&mut w, ids[0]), json!("Graphic"), "the shape has its old data graphic back");
     assert_eq!(definitions(&mut w).len(), 1, "the new data graphic is gone");

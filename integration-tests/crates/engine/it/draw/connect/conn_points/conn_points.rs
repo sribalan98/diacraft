@@ -1,4 +1,4 @@
-//! `shape.connection_points` doubles the connection points of an edge or of every edge and halves the newest doubling, keeping old points where they are (design §3 to §8).
+//! `shape.connection_points` doubles the connection points of an edge or of every edge and halves the newest doubling, keeping old points where they are.
 //! The counts and places are the vectors;
 //! the glue of a halving and the keepers of the marker are in `conn_points_glue`, the costs and the hostile inputs in `conn_points_costs`.
 //!
@@ -12,8 +12,8 @@ use diacraft_engine::draw::conn_marker;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::conn_points_edges::{at, base, edge_with_points, page_of, point, polygon, rectangle, row, session_with};
-use crate::edit::{doc, drop_shape};
+use crate::draw::connect::conn_points::conn_points_edges::{at, base, edge_with_points, page_of, point, polygon, rectangle, row, session_with};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, check_session, run, snapshot};
 
 /// A row of the `Connection` section as the reader sees it, merged through the master.
@@ -244,7 +244,7 @@ fn the_rectangles_top_goes_one_three_seven_and_halves_back_to_three_to_one_and_t
     assert_eq!((first["shapes"][0]["points_before"].clone(), first["shapes"][0]["points_after"].clone()), (json!(4), json!(6)));
     assert_eq!(first["shapes"][0]["skipped"], Value::Null);
     assert_eq!((first["reglued"].clone(), first["renumbered"].clone()), (json!([]), json!(0)));
-    assert_eq!(points(&s, id)[..4], old[..], "Old points never move");
+    assert_eq!(points(&s, id)[..4], old[..], "old points never move");
     assert_places("after the first doubling", &places(&s, id)[4..], &[(1.5, 1.0), (0.5, 1.0)]);
     assert_eq!(marker(&s, id), [(4, 1), (5, 1)]);
     assert_eq!(edge_points(&mut s, id, 2), [4, 0, 5], "the top's points in their order along it, from (2, 1)");
@@ -1071,7 +1071,7 @@ fn a_nurbs_edge_is_doubled_in_path_form_by_its_drawn_row_and_the_value_is_calcs_
     let mut s = blank_session();
     let loop_: Vec<(f64, f64)> =
         (0..=120).map(|i| (4.0 + 2.0 * (f64::from(i) * 3.0).to_radians().cos(), 6.0 + (f64::from(i) * 3.0).to_radians().sin())).collect();
-    let id = crate::edit::id_of(&run(&mut s, "shape.draw", json!({"page": 1, "tool": "freeform", "points": loop_, "close": true})));
+    let id = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.draw", json!({"page": 1, "tool": "freeform", "points": loop_, "close": true})));
     let edges = query(&mut s, id)["edges"].clone();
     assert_eq!(edges.as_array().unwrap().len(), 1, "{edges}");
     act(&mut s, id, "double", json!({}));
@@ -1268,7 +1268,8 @@ fn a_connector_is_skipped_by_its_words_beside_a_rectangle_and_refused_alone() {
     let mut s = blank_session();
     let a = rect(&mut s, 2.0, 1.0);
     let b = drop_shape(&mut s, "legacy.rectangle", 6.0, 6.0);
-    let connector = crate::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a, "point": 3}, "to": {"id": b, "point": 1}})));
+    let connector =
+        crate::draw::shapes::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a, "point": 3}, "to": {"id": b, "point": 1}})));
     let steps = undo_steps(&s);
     let answer = run(&mut s, "shape.connection_points", json!({"ids": [connector, a], "action": "double"}));
     assert_eq!(
@@ -1286,7 +1287,7 @@ fn a_group_and_a_text_box_are_refused_in_words() {
     let mut s = blank_session();
     let a = rect(&mut s, 2.0, 1.0);
     let b = drop_shape(&mut s, "legacy.rectangle", 6.0, 6.0);
-    let group = crate::edit::id_of(&run(&mut s, "shape.group", json!({"ids": [a, b]})));
+    let group = crate::draw::shapes::edit::id_of(&run(&mut s, "shape.group", json!({"ids": [a, b]})));
     let words = refused(&mut s, &params(group, "double", json!({})));
     assert!(words.ends_with(&format!("shape {group} is a group: select a shape inside it to change its connection points")), "{words}");
     // A member of the group is a shape like any other.

@@ -1,3 +1,9 @@
+//! A cast: the unit a unit-free value is read in, and the unit shown.
+
+use diacraft_units::Unit;
+
+use super::Dst;
+
 /// A cast: the unit a unit-free value is read in, and the unit shown.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Cast {
@@ -8,4 +14,3 @@ pub(crate) struct Cast {
 impl Cast {
     pub(crate) const NONE: Cast = Cast { src: None, dst: Dst::Own };
 }
-

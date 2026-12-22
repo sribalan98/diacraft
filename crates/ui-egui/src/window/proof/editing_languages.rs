@@ -12,10 +12,9 @@ use diacraft_i18n::{nc_, tc};
 
 use super::states::{is_missing, state_words};
 use crate::app::DiacraftApp;
-use crate::i18n::ribbon_label;
-use crate::language_list::{LanguageBox, language_box, languages};
-use crate::theme::{self, Tokens, size};
-
+use crate::window::i18n::ribbon_label;
+use crate::window::language_list::{LanguageBox, language_box, languages};
+use crate::window::theme::{self, Tokens, size};
 
 /// What the engine says of one language's proofing.
 struct State {
@@ -76,7 +75,6 @@ impl EditingDraft {
         (self.now != self.start).then(|| ("language.editing", json!({"languages": self.now})))
     }
 
-
     /// Whether Add a dictionary from a file was pressed, once.
     pub(crate) fn take_dictionary_pick(&mut self) -> bool {
         std::mem::take(&mut self.pick)
@@ -114,6 +112,7 @@ fn states_of(answer: &Value) -> Vec<State> {
     let listed = answer.get("languages").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
     listed.iter().filter_map(|v| Some(State { tag: v.get("tag")?.as_str()?.to_owned(), words: state_words(v)?, missing: is_missing(v) })).collect()
 }
+
 /// The name of a language by its tag, the tag itself for one that is no tag.
 fn name_of(tag: &str) -> String {
     lang::parse(tag).map_or_else(|_| tag.to_owned(), |t| lang::english_name(&t))
@@ -193,4 +192,9 @@ fn plain_button(ui: &mut Ui, label: &str, enabled: bool, key: &str, seen: &mut S
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/editing_languages/tests.rs"]
 mod tests;
+
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/proof/editing_languages/seams.rs"]
+mod seams;

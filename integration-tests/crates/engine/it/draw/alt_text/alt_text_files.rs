@@ -8,9 +8,9 @@ use diacraft_doc::{Cell, Master, Row, RowKey, Section, SectionKey, Shape, ShapeL
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::hyperlinks::edit_shape;
-use crate::odg_build::Dir;
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, run};
 
 /// Opens the file `path` in a session of its own.
@@ -46,6 +46,7 @@ pub(crate) fn page_texts(s: &mut Session) -> (String, String) {
 
 /// A drawing of four shapes: the first with a title and a description, the second with the white space and the line breaks of a text kept as it is, the third with a title only, the fourth with
 /// none; and a title and a description on the page.
+#[expect(clippy::cast_precision_loss, reason = "the four pictures are indexed below four, exact in f64")]
 pub(crate) fn made() -> Session {
     let mut s = blank_session();
     for (i, x) in [2.0, 4.0, 6.0, 8.0].into_iter().enumerate() {

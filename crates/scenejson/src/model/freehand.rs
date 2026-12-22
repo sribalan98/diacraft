@@ -6,7 +6,7 @@ use crate::{
     scene::Element,
     work::Budget,
 };
-use diacraft_doc::{Row, Section, Shape};
+use diacraft_doc::{Row, Section, Shape, Sheet};
 use std::sync::Arc;
 /// How near, in scene pixels, the end of a path must come to its start for the source editor to fill it.
 const LOOP_PX: f64 = 8.;
@@ -28,6 +28,9 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, b: &mut Budget<
     shape.text = None;
     let sheet = Arc::make_mut(&mut shape.sheet);
     sheet.sections.retain(|s| s.name.as_str() != "Geometry");
+    let (min, max, tap) = stroke_box(e, b)?;
+    let [lx, ly] = min;
+    let [hx, hy] = max;
     let weight = sheet.cells.get("LineWeight").and_then(|c| c.value.as_ref()).and_then(|v| v.number()).unwrap_or(0.);
     let width = if tap { (weight * 96.).max(1.) } else { (hx - lx).max(1.) };
     let height = if tap { width } else { (hy - ly).max(1.) };
@@ -38,6 +41,7 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, b: &mut Budget<
     for (key, n) in [("Width", width / 96.), ("Height", height / 96.), ("PinX", centre.x), ("PinY", centre.y)] {
         put(&mut sheet.cells, key, n, Some("IN"), b)?;
     }
+    let g = freehand_geometry(e, tap, sheet, min, max, b)?;
     sheet.push_section(Arc::new(g));
     if !closed(e) && !tap {
         put(&mut sheet.cells, "FillPattern", 0., None, b)?;
@@ -59,6 +63,9 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, b: &mut Budget<
         b.note("degenerate_shape", &e.id)?;
     }
     Ok(shape)
+}
+
+fn stroke_box(e: &Element, b: &mut Budget<'_>) -> Result<([f64; 2], [f64; 2], bool), ImportError> {
     let (mut min, mut max) = (*e.points.first().ok_or_else(ImportError::malformed)?, *e.points.first().ok_or_else(ImportError::malformed)?);
     for &[x, y] in &e.points {
         b.charge(1, 0)?;
@@ -72,6 +79,15 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, b: &mut Budget<
     let [lx, ly] = min;
     let [hx, hy] = max;
     let tap = e.kind == "freedraw" && hx == lx && hy == ly;
+    Ok((min, max, tap))
+}
+
+fn freehand_geometry(e: &Element, tap: bool, sheet: &mut Sheet, min: [f64; 2], max: [f64; 2], b: &mut Budget<'_>) -> Result<Section, ImportError> {
+    let [lx, ly] = min;
+    let [hx, hy] = max;
+    let weight = sheet.cells.get("LineWeight").and_then(|c| c.value.as_ref()).and_then(|v| v.number()).unwrap_or(0.);
+    let width = if tap { (weight * 96.).max(1.) } else { (hx - lx).max(1.) };
+    let height = if tap { width } else { (hy - ly).max(1.) };
     let mut g = Section::new("Geometry", Some(0));
     b.model(2048)?;
     put(&mut g.cells, "NoFill", if closed(e) { 0. } else { 1. }, None, b)?;
@@ -102,4 +118,5 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, b: &mut Budget<
             g.rows.push(Arc::new(row));
         }
     }
+    Ok(g)
 }

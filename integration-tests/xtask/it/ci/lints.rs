@@ -14,11 +14,26 @@ const DENIED_IN_ROOTS: [&str; 6] =
     ["clippy::unwrap_used", "clippy::expect_used", "clippy::panic", "clippy::unimplemented", "clippy::todo", "clippy::unreachable"];
 
 /// What `[workspace.lints.clippy]` sets to `deny`, and `[workspace.lints.rust]` to `forbid` (the global constraints).
-const WORKSPACE_DENIED: [&str; 9] =
-    ["cognitive_complexity", "too_many_arguments", "wildcard_imports", "unwrap_used", "expect_used", "panic", "todo", "unimplemented", "unreachable"];
+const WORKSPACE_DENIED: [&str; 15] = [
+    "cognitive_complexity",
+    "too_many_arguments",
+    "wildcard_imports",
+    "unwrap_used",
+    "expect_used",
+    "panic",
+    "todo",
+    "unimplemented",
+    "unreachable",
+    "allow_attributes_without_reason",
+    "allow_attributes",
+    "cast_possible_truncation",
+    "cast_sign_loss",
+    "cast_precision_loss",
+    "too_many_lines",
+];
+
 const GOOD_ROOT: &str = "//! A crate.\n#![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]\n\
                          #![forbid(unsafe_code)]\n\nmod a;\n";
-
 
 /// What a root is, for the lints it needs: the deny list is for code that ships, and tests may unwrap and panic.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -181,6 +196,23 @@ fn workspace_problems(manifest: &str) -> Vec<String> {
     problems
 }
 
+/// What is wrong with a `clippy.toml` whose text is `text`: the function length and complexity limits of the conventions.
+fn clippy_limit_problems(text: &str) -> Vec<String> {
+    let table: toml::Table = match text.parse() {
+        Ok(table) => table,
+        Err(e) => return vec![format!("clippy.toml: not TOML: {e}")],
+    };
+    let mut problems = Vec::new();
+    for (name, wanted) in [("too-many-lines-threshold", 80), ("cognitive-complexity-threshold", 30)] {
+        let found = table.get(name).and_then(toml::Value::as_integer);
+        if found != Some(wanted) {
+            let found = found.map_or_else(|| "missing".to_owned(), |v| v.to_string());
+            problems.push(format!("clippy.toml: `{name}` is {found}, not {wanted}"));
+        }
+    }
+    problems
+}
+
 /// Every problem of the workspace `metadata` (the output of `cargo metadata --no-deps`) describes, files read from where it says
 /// they are. A file that cannot be read is a problem: a check that cannot see a file has not checked it.
 fn problems(metadata: &Value) -> Vec<String> {
@@ -321,12 +353,32 @@ fn a_manifest_must_say_lints_workspace_true_and_nothing_else_of_lints() {
 fn the_workspace_table_must_set_the_lints_the_members_inherit() {
     let ok = "[workspace.lints.rust]\nunsafe_code = \"forbid\"\n\n[workspace.lints.clippy]\ncognitive_complexity = \"deny\"\ntoo_many_arguments = \"deny\"\n\
               wildcard_imports = \"deny\"\nunwrap_used = \"deny\"\nexpect_used = \"deny\"\npanic = \"deny\"\ntodo = \"deny\"\nunimplemented = \"deny\"\n\
-              unreachable = \"deny\"\ndbg_macro = \"warn\"\n";
+              unreachable = \"deny\"\nallow_attributes_without_reason = \"deny\"\nallow_attributes = \"deny\"\ncast_possible_truncation = \"deny\"\n\
+              cast_sign_loss = \"deny\"\ncast_precision_loss = \"deny\"\ntoo_many_lines = \"deny\"\ndbg_macro = \"warn\"\n";
     assert!(workspace_problems(ok).is_empty(), "{:?}", workspace_problems(ok));
     let found = workspace_problems(&ok.replace("unwrap_used = \"deny\"", "unwrap_used = \"warn\"").replace("\"forbid\"", "\"deny\""));
     assert_eq!(found.len(), 2, "{found:?}");
     assert!(found.iter().any(|f| f.contains("unsafe_code")) && found.iter().any(|f| f.contains("unwrap_used")), "{found:?}");
-    assert_eq!(workspace_problems("[workspace]\nmembers = []\n").len(), 10);
+    assert_eq!(workspace_problems("[workspace]\nmembers = []\n").len(), 16);
+}
+
+/// `clippy.toml` sets the function length and complexity limits the conventions name: a missing limit or a different value is
+/// reported, and this repository's file sets both.
+#[test]
+fn clippy_sets_the_function_length_and_complexity_limits() {
+    let missing = "cognitive-complexity-threshold = 30\n";
+    let found = clippy_limit_problems(missing);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("too-many-lines-threshold") && found[0].contains("missing"), "{found:?}");
+
+    let hundred = "too-many-lines-threshold = 100\ncognitive-complexity-threshold = 30\n";
+    let found = clippy_limit_problems(hundred);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("too-many-lines-threshold") && found[0].contains("100"), "{found:?}");
+
+    let repo = std::fs::read_to_string(xtask::root().join("clippy.toml")).unwrap();
+    let found = clippy_limit_problems(&repo);
+    assert!(found.is_empty(), "{found:#?}");
 }
 
 /// The glue: members taken from a metadata document, each manifest and each root read from where the document says, a file that
@@ -337,7 +389,8 @@ fn the_check_reads_every_member_manifest_and_root_the_metadata_lists() {
     let root = dir.path().to_str().unwrap();
     let workspace = "[workspace]\nmembers = [\"good\", \"bad\"]\n\n[workspace.lints.rust]\nunsafe_code = \"forbid\"\n\n[workspace.lints.clippy]\ncognitive_complexity = \"deny\"\n\
                      too_many_arguments = \"deny\"\nwildcard_imports = \"deny\"\nunwrap_used = \"deny\"\nexpect_used = \"deny\"\npanic = \"deny\"\ntodo = \"deny\"\n\
-                     unimplemented = \"deny\"\nunreachable = \"deny\"\n";
+                     unimplemented = \"deny\"\nunreachable = \"deny\"\nallow_attributes_without_reason = \"deny\"\nallow_attributes = \"deny\"\n\
+                     cast_possible_truncation = \"deny\"\ncast_sign_loss = \"deny\"\ncast_precision_loss = \"deny\"\ntoo_many_lines = \"deny\"\n";
     dir.write("Cargo.toml", workspace);
     dir.write("good/Cargo.toml", "[package]\nname = \"good\"\n\n[lints]\nworkspace = true\n");
     dir.write("good/src/lib.rs", GOOD_ROOT);

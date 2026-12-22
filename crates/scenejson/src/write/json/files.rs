@@ -1,11 +1,25 @@
+//! The pictures of a scene, each distinct one once, within what the reader takes of one and of all of them.
+
+use std::collections::HashMap;
+
+use diacraft_doc::splitmix64;
+
+use super::File;
+use crate::Limits;
+use crate::write::{Picture, WriteError};
 
 /// The pictures of a scene, each distinct one once, within what the reader takes of one and of all of them.
+pub(in crate::write) struct Files {
+    pub(super) entries: Vec<File>,
     by_bytes: HashMap<Vec<u8>, usize>,
     /// The most bytes of one picture, of all of them, and of their texts together.
     caps: [usize; 3],
     bytes: usize,
     texts: usize,
 }
+
+impl Files {
+    pub(in crate::write) fn new(limits: &Limits) -> Files {
         // The text of the pictures leaves room for the elements beside them.
         let text = limits.max_file_bytes.min(64 << 20) / 4 * 3;
         Files {
@@ -17,9 +31,11 @@
         }
     }
     /// The `fileId` of the picture at `at`.
+    pub(in crate::write) fn id(&self, at: usize) -> Option<String> {
         self.entries.get(at).map(|file| file.id.clone())
     }
     /// The place of the picture, which is now among the files; `None` for one that has no room there.
+    pub(in crate::write) fn add(&mut self, picture: &Picture<'_>) -> Result<Option<usize>, WriteError> {
         if let Some(at) = self.by_bytes.get(picture.bytes) {
             return Ok(Some(*at));
         }

@@ -32,6 +32,7 @@ pub(super) enum Glyph {
 }
 
 /// Draws the glyph in the square of side `s` round (`cx`, `cy`), in strokes and shapes of `ink`.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(super) fn glyph(p: &mut Pen, kind: Glyph, (cx, cy): (f64, f64), s: f64, ink: Ink, back: Ink) {
     // A place of the glyph's own square, which runs from -1 to 1 in both directions.
     let at = |x: f64, y: f64| (cx + x * s / 2.0, cy + y * s / 2.0);

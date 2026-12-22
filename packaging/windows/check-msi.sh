@@ -68,7 +68,7 @@ step "the files"
 for f in diacraft.exe diacraft-cli.exe LICENSE-MIT LICENSE-APACHE NOTICE ATTRIBUTION.md THIRD-PARTY-LICENSES.txt; do
     [ -s "$install_dir/$f" ] || die "the installer did not put $f in $install_dir"
 done
-# The owner's ruling (2026-11-29): only the portable zip ships the empty `portable` marker; the .msi keeps the settings in %APPDATA%\diacraft.
+# Only the portable zip ships the empty `portable` marker; the .msi keeps the settings in %APPDATA%\diacraft.
 [ ! -e "$install_dir/portable" ] || die "the installer put a portable marker in $install_dir: the .msi is not portable"
 check_stencils "$install_dir/stencils" "the installed folder"
 check_language_packs "$install_dir/language-packs" "the installed folder"

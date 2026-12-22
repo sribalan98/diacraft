@@ -1,3 +1,7 @@
+//! What a call changes: each box that is set (`None` leaves the cell).
+
+use super::{Content, Field, Resize, Select};
+
 /// What a call changes: each box that is set (`None` leaves the cell).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Change {
@@ -42,4 +46,3 @@ impl Change {
         *self == Change::default()
     }
 }
-

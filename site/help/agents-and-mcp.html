@@ -115,18 +115,23 @@
             <li><code>document.activate</code> makes a document the active one, as clicking its window does. Nothing is changed in either document, and there is no undo step. A stencil has no page to show, so it is never made active.</li>
             <li><code>document.run</code> runs one command in a document and puts the active document back when it ends. The step the command makes is in that document's undo steps. <code>document.run</code> of <code>edit.undo</code> takes back that document's last step.</li>
           </ul>
-          <p>A command that fails inside <code>document.run</code> leaves every document as it was. The command may not open, close or switch documents: <code>document.activate</code>, <code>document.run</code>, <code>file.new</code>, <code>file.open</code> and the commands that open, close or save a master window or a stencil are refused in words. A stencil you are editing is made with <code>stencil.new</code> or <code>stencil.edit</code>, saved with <code>stencil.save</code> or <code>stencil.save_as</code>, and closed with <code>stencil.close</code>: each takes the stencil's id. Inside a stencil, <code>file.save</code>, <code>file.save_as</code> and the commands that add, copy, move or delete pages are refused, and the reason names the stencil commands.</p>
-          <p>A master window has one page, and it is saved with its drawing. While a master window is the active document, <code>file.save</code>, <code>file.save_as</code> and the commands that add, copy, move or delete pages are refused with the reason. <code>file.new</code> and <code>file.open</code> are refused while any master window is open, whichever document is active. At most 8 master windows are open at once, and an undo history of a document other than the drawing keeps its last 200 steps.</p>
+          <p>A command that fails inside <code>document.run</code> leaves every document as it was. The command may not open, close or switch documents. <code>document.activate</code>, <code>document.run</code>, <code>file.new</code>, <code>file.open</code> and the commands that open, close or save a master window or a stencil are refused in words.</p>
+          <p>A stencil you are editing is made with <code>stencil.new</code> or <code>stencil.edit</code>, saved with <code>stencil.save</code> or <code>stencil.save_as</code>, and closed with <code>stencil.close</code>: each takes the stencil's id. Inside a stencil, <code>file.save</code>, <code>file.save_as</code> and the commands that add, copy, move or delete pages are refused, and the reason names the stencil commands.</p>
+          <p>A master window has one page, and it is saved with its drawing. While a master window is the active document, <code>file.save</code>, <code>file.save_as</code> and the commands that add, copy, move or delete pages are refused with the reason.</p>
+          <p><code>file.new</code> and <code>file.open</code> are refused while a master window of the drawing is open, whichever document is active, and while the active document is a master window of a stencil. <code>window.recent</code> with <code>action: open</code> is refused in the same way.</p>
+          <p>At most 8 master windows are open at once, and an undo history of a document other than the drawing keeps its last 200 steps.</p>
           <p>What you copy in one document you can paste in another: the clipboard goes with you when you switch.</p>
         </section>
         <section id="folders">
           <h2>Keep its files to your folders</h2>
-          <p>With no limits, the agent's commands can open and save any file you can. To keep them to folders you choose, add these arguments after <code>--headless</code>, each followed by a folder:</p>
+          <p>With no limits, the agent's commands can open and save any file you can, except one on a network share or a device path. The agent reaches a share only when you give a folder that lies on it; what you do yourself reaches it as usual.</p>
+          <p>To keep the agent's files to folders you choose, add these arguments after <code>--headless</code>, each followed by a folder:</p>
           <ul>
             <li><code>--automation-read-root</code> for the files it may open: drawings, stencils, templates and pictures.</li>
             <li><code>--automation-write-root</code> for the files it may save, export and print to.</li>
           </ul>
-          <p>Once you give one of them, a kind you leave out grants nothing: a read folder alone lets the agent open files and never save one. A path outside the folders is refused in words, and the server tells the client which folders it has. For an agent working in the window, give the same arguments to <code>diacraft</code> after <code>--control 7997</code> instead.</p>
+          <p>Once you give one of them, a kind you leave out grants nothing: a read folder alone lets the agent open files and never save one. A path outside the folders is refused in words, and the server tells the client which folders it has.</p>
+          <p>For an agent working in the window, give the same arguments to <code>diacraft</code> after <code>--control 7997</code> instead.</p>
           <div class="note">
             <p>Run an agent with no folders only when you trust it with all your files. The control channel has no password: turn it on only while an agent drives the window.</p>
           </div>

@@ -1,5 +1,14 @@
+//! The attributes of one element, resolved, with a mark on each the reader took.
+
+use crate::read::values::names::Attr;
+use crate::read::values::names::Ns;
+use std::collections::HashMap;
+
 /// The attributes of one element, resolved, with a mark on each the reader took.
 pub(crate) struct Attrs<'t> {
+    pub(super) items: Vec<Attr<'t>>,
+    pub(super) used: Vec<bool>,
+    pub(super) map: Option<HashMap<(Ns, &'t str), usize>>,
 }
 
 impl<'t> Attrs<'t> {
@@ -37,3 +46,5 @@ impl<'t> Attrs<'t> {
     /// The attributes the reader did not take, in the order written.
     pub(crate) fn untaken(&self) -> impl Iterator<Item = &Attr<'t>> {
         self.items.iter().zip(&self.used).filter(|(_, used)| !**used).map(|(a, _)| a)
+    }
+}

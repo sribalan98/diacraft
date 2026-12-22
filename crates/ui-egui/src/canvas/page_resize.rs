@@ -1,56 +1,32 @@
 //! Resizing the paper by a Ctrl drag. The page and all its shapes stay untouched until release.
 
-use diacraft_engine::draw::{MAX_PAGE_INCHES, MIN_PAGE_INCHES};
-use egui::{Context, CursorIcon, Id, Key, Modifiers, PointerButton, Pos2, Rect, Response, Stroke, StrokeKind, Ui, pos2, vec2};
+mod edges;
+mod frame;
+mod gesture;
+mod label;
+mod preview;
+
+use edges::Edges;
+use frame::Frame;
+use gesture::Gesture;
+pub(super) use preview::Preview;
+
+use egui::{Context, CursorIcon, Id, Rect, Response, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
 
 use crate::app::DiacraftApp;
-use crate::drawing_views::ViewId;
-use crate::edit::{Cx, Tool, held_keys};
-use crate::theme::{self, Tokens, size};
+use crate::edit::{Cx, Tool};
+use crate::window::theme::{self, Tokens, size};
 
 use super::page_drawing::PageSettings;
 use super::view::View;
 
-mod label;
-struct Edges {
-    x: Option<Side>,
-    y: Option<Side>,
-}
-
-impl Edges {
-    fn at(page: Rect, at: Pos2) -> Option<Self> {
-    fn cursor(self) -> CursorIcon {
-    fn changed(self, before: (f64, f64), delta: (f64, f64)) -> Dimensions {
 #[derive(Clone, Copy)]
 struct Dimensions {
     origin: (f64, f64),
     size: (f64, f64),
 }
 
-#[derive(Clone, Copy)]
-struct Gesture {
-    drawing: u64,
-    /// The window of the drawing it began in: another window in front cancels it.
-    window: ViewId,
-    revision: u64,
-    page: u32,
-    edges: Edges,
-    // Use this view through the drag, so a change of window or paint does not change the paper delta.
-    view: View,
-    area: Rect,
-    initial: (f64, f64),
-    start: (f64, f64),
-    last: Pos2,
-    cancelled: bool,
-}
-
-impl Gesture {
-    fn dimensions(self) -> Dimensions {
-pub(super) struct Preview {
-    rect: Rect,
-    size: (f64, f64),
-    fn of(draft: Dimensions, view: &View, area: Rect) -> Self {
 #[derive(Default)]
 pub(super) struct Input {
     pub captured: bool,
@@ -181,8 +157,6 @@ impl DiacraftApp {
     }
 }
 
-#[cfg(kani)]
-mod kani_proofs;
 fn drag_id() -> Id {
     Id::unique("page_edge_resize")
 }
@@ -190,15 +164,3 @@ fn drag_id() -> Id {
 pub(super) fn active(ctx: &Context) -> bool {
     ctx.data(|data| data.get_temp::<Gesture>(drag_id()).is_some())
 }
-struct Frame {
-    pointer: Option<Pos2>,
-    mods: Modifiers,
-    pressed: bool,
-    released: bool,
-    down: bool,
-    escape: bool,
-    lost_focus: bool,
-}
-
-impl Frame {
-    fn read(ctx: &Context) -> Self {

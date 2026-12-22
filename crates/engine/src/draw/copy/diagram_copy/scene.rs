@@ -4,12 +4,21 @@
 //! The walk is the renderer's: back to front, a group's own drawing before its members or after them as its `DisplayMode` says, so that the scene is stacked as the page is. One paper inch is
 //! 96 px, y down from the page's top. What the file has no place for is counted in [`Written`].
 
+mod element;
+mod form;
+mod label;
+mod look;
+mod page_of;
+pub(super) mod path;
+mod picture;
+mod words;
+
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
 
 use diacraft_color::Rgba;
-use diacraft_doc::{Connect, Document, Owner, Page, Shape, ShapeRef, ShapeType};
+use diacraft_doc::{Document, Owner, Page, Shape, ShapeRef, ShapeType};
 use diacraft_render::Renderer;
 use diacraft_render::limits::MAX_BACKGROUNDS;
 use diacraft_scenejson::Limits;
@@ -18,21 +27,13 @@ use diacraft_scenejson::write::{Group, Ink, Made, Scene, Stream, WriteError, Wri
 use super::outline::{DRAWING_ROWS, RowBudget};
 use super::pages;
 use super::shape::{Node, paint};
-use super::shape_refs;
 use crate::draw::Problem;
-use crate::draw::layers::{Layer, MemberBudget, read_layers, shape_layers_worked};
+use crate::draw::layers::{Layer, MemberBudget, shape_layers_worked};
 use crate::draw::read::Reader;
 use crate::draw::route::P;
 use crate::drawiofile::Written;
 use crate::shown;
-
-mod element;
-mod form;
-mod label;
-mod look;
-mod path;
-mod picture;
-mod words;
+use page_of::PageOf;
 
 /// Scene pixels to a paper inch.
 const PX: f64 = 96.0;
@@ -265,6 +266,8 @@ impl<'d> Mapper<'_, 'd> {
             }
         }
     }
+}
+
 /// The elements of a page as [`SceneRequest`] asks for them.
 pub fn make_scene(doc: &Document, renderer: &mut Renderer, request: &SceneRequest<'_>) -> Result<SceneMade, Problem> {
     let page = doc.page(request.page).ok_or_else(|| Problem::bad(format!("no page has id {}", request.page)))?;
@@ -335,22 +338,6 @@ pub(crate) fn refused(error: WriteError) -> Problem {
         }
         _ => format!("this page could not be saved ({class}): {words}"),
     })
-}
-
-/// A page whose shapes are written.
-struct PageOf<'d> {
-    page: &'d Page,
-    /// Drawing units to a paper inch.
-    scale: f64,
-    /// Whether it is a background page, whose shapes are locked behind the page's own.
-    behind: bool,
-    layers: Vec<Layer>,
-    /// Where each shape is, by its `ID`.
-    refs: HashMap<u32, ShapeRef>,
-    glue: HashMap<u32, Vec<Connect>>,
-}
-impl<'d> PageOf<'d> {
-    fn of(reader: &Reader<'d>, page: &'d Page, behind: bool) -> Result<PageOf<'d>, Problem> {
 }
 
 /// How a note names a shape.

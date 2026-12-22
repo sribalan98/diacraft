@@ -1,3 +1,10 @@
+//! Kani harnesses of the order and numbers of a definition's items: a move among them ([`Definition::move_item`]), an icon set's
+//! rules ([`rule_rows`], [`initial_rules`]) and whether a rule is used ([`Rule::is_used`]). Each harness says its law; what is not proved is
+//! the last section of this file.
+//!
+//! Called: `Definition::move_item(&mut self, usize, usize) -> bool`, `rule_rows(&str) -> usize`, `initial_rules(&str) -> Vec<Rule>`,
+//! `Rule::is_used(&self) -> bool`, the fields of `Item`, `Rule` and `Operand`, `ItemType::ALL`, `Operator::ALL`, `OperandKind::ALL` and
+//! `ICON_STYLES`.
 
 use super::{
     ColoringMethod, Definition, ICON_STYLES, Item, ItemType, Operand, OperandKind, Operator, Position, RULES, Rule, initial_rules, rule_rows,
@@ -50,6 +57,16 @@ macro_rules! a_move_among {
     };
 }
 
+// [`Definition::move_item`]: for a list of two or three items of any types in any order, and any two places (every place of the list, the place after
+// it and the last `usize`), the move is made exactly when the places differ and an item that draws stands at each, and it is then the move of that
+// one item from the first place to the second, the others keeping their order; else nothing changes. A list whose Color by Value items are first
+// keeps them first. The items are told apart by their numbers and carry no text. The places are walked one by one as constants: the first form, with
+// the places outside the list any `usize`, ran CBMC out of memory (20 GB) for two and three items, as `remove` and `insert` at a symbolic place of a
+// `Vec` of large items are out of Kani's reach. By reading, `move_item` uses a place only to look up the item there and in `from == to`, so every
+// place past the list acts as the place after it. Two items take 17 s and three 43 s alone; four run past 600 s, so the harnesses stop at three. The
+// command `data_graphic.item_move` hands it a definition read from its master, whose Color by Value items are first (`saved::parse`). Edit Data
+// Graphic hands it a draft, where a new item stands where it was added until the definition is written, so a Color by Value item may stand after one
+// that draws; its arrows move an item by one place.
 a_move_among!(a_move_among_2_items_is_the_move_of_one_that_draws_among_those_that_draw, 2, 6);
 a_move_among!(a_move_among_3_items_is_the_move_of_one_that_draws_among_those_that_draw, 3, 7);
 
@@ -137,6 +154,9 @@ fn holds<const N: usize>(list: &Definition, kinds: &[ItemType; N], order: &[u32;
     }
 }
 
+/// The unwind covers the compare of a name with "Icon set 1", ten bytes.
+/// For each of the eighteen sets and a name that is none of them, two to five rows; a new item's five rules are `equals` for those rows and not used
+/// after them, none with an operand, so none [`Rule::is_used`].
 #[kani::proof]
 #[kani::unwind(12)]
 fn an_icon_set_uses_two_to_five_rules_and_starts_them_as_equals() {
@@ -171,6 +191,7 @@ fn any_operand() -> Option<Operand> {
     OperandKind::ALL.get(usize::from(pick)).map(|kind| Operand { kind: *kind, text: String::new() })
 }
 
+/// [`Rule::is_used`]: for every operator and every operand kind, given or blank.
 #[kani::proof]
 fn a_rule_is_used_when_it_compares_and_has_an_operand() {
     let pick: usize = kani::any();
@@ -183,3 +204,15 @@ fn a_rule_is_used_when_it_compares_and_has_an_operand() {
     kani::cover!(!rule.is_used() & given, "an operand but not used");
     std::mem::forget(rule);
 }
+
+// --- Not proved here ---
+
+// **Not proved here:**
+// * `in_list_order` (the same items, each with its origin, the Color by Value items first and among them by number, ties in the order they came in).
+//   Its harness over three items failed on an order the real code cannot give. Kani 0.68 gets `<` on symbolic `bool`s wrong (a harness of std alone
+//   fails: for `false` and `true` it finds `x < y` false), and `list_rank` gives `sort_by_key` keys of `(bool, u32)`, so the sort comes out unsorted
+//   under Kani;
+// * `number_items` (numbers different and not 0, the next number above them all). It keeps the numbers it has seen in a `HashSet`, which draws its
+//   keys at random by a system call Kani does not model; and the definition it numbers against is read from a master's shapes.
+//
+// A unit test of each law, with items of every type and numbers at the limits, would hold what Kani cannot here.

@@ -1,5 +1,12 @@
 //! What the search for a fallback face reads and keeps, and what a hostile folder can make the catalogue read.
 
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "test fonts write OpenType table fields from known small sizes"
+)]
+
 use std::time::Duration;
 
 use diacraft_fonts::{Cover, FontDb};

@@ -1,40 +1,21 @@
-//! The questions the window asks before it does something that cannot be taken back, and what they have in common.
+//! The questions the window asks before it does something that cannot be taken back, and the card they share.
 //!
-//! * **Unsaved changes** (`save.rs`): New, Open and the window's close would throw them away.
-//! * **A file that is there** ([`Replacing`]): the Save dialog or the Export dialog gave a name with no file type, the window added one
-//!   (`.vsdx`, `.png`), and the file with that name is already in the folder. The dialog asked about the name it was given and could not know
-//!   (M2 of the M3 review). The same where the Save dialog gave a name that ends in `.svg` or `.png` alone and the window made it the diagram
-//!   inside that picture ([`Replacing::Picture`]).
-//! * **The name of the diagram the drawing came from** ([`Replacing::Opened`]): the window's own name card (the browser's, which has no file system to look in) was
-//!   given the name of the diagram that was opened. A download may keep both files or replace one, and the window cannot tell which, so it asks and claims neither.
-//! * **A file changed on the disk** ([`SaveAgain`]): the engine's `file.save` ended with `EngineError::ChangedOnDisk`, because something else
-//!   wrote the drawing's file since the drawing was opened or last saved (M3 of the M3 review). The person overwrites it (the command is run
-//!   again with `force`), saves the drawing as another file, or cancels.
-//! * **A macro project the type chosen cannot hold** ([`SaveWithout`]): the engine's `file.save_as` ended with `EngineError::MacrosNotAllowed`, because
-//!   the drawing holds one and the new type (`.vsdx`, `.vssx` or `.vstx`) has none. The card is "Leave the macros out?"
-//!   with **Save without macros**, which runs the same `file.save_as` again with `drop_macros`; **Save as .vsdm** (`.vssm` for a stencil, `.vstm` for a template, and for a draw.io diagram, which holds none, `.vsdm`; the
-//!   macro-enabled type of the one chosen, [`crate::save_kinds::macro_twin`]), which runs `file.save_as` onto that name with no option, so the project is kept, after asking about a file
-//!   that is there ([`Replacing::Macros`]); and Cancel, which leaves the drawing and its file as they were and
-//!   **ends what waited on the save** (a New, an Open or the close: it does not happen, and the person asks for it again). Its words are the engine's
-//!   refusal, which names both ways out. A program that asks the same save gets the error and no card. **A drawing replaced under a save question** (`file.new` or `file.open`, by a
-//!   program: `forget_save_questions`) closes the question and lets go what waited on the save, as Cancel does. **No card is asked for objects**: no engine refuses a save for an embedded
-//!   object (they ride in the file, and `drop_objects` is a program's option that leaves them out; the note says what rides, `save_note.rs`).
+//! * Unsaved changes (`save.rs`): New, Open and the window's close would throw them away.
+//! * A file that is there ([`Replacing`]): the window added a type to the name a Save or Export dialog checked, or the name card
+//!   was given the name of the diagram that was opened.
+//! * A file changed on the disk ([`SaveAgain`]), and a macro project the type chosen cannot hold ([`SaveWithout`]). Cancel on either
+//!   ends what waited on the save: a New, an Open or the close does not happen.
 //!
-//! Each is a card in the middle of the window over a shade (`Tokens::scrim`). **While a card is on the screen, or a file is being read,
-//! nothing under it takes the keys or the pointer** (L6 and L7 of the M3 review): [`DiacraftApp::is_modal_open`] is what the shortcuts, the
-//! drawing keys and the drawing area ask. The card is egui's modal, which puts a layer over the window that senses every press and drag.
-//!
-//! **While a file is being read the window takes no edits from the person** (L7; ours, no specification says: the other way, asking at the
-//! end, needs the file held back while a question is answered). The progress card is a modal too, with its Cancel. A program on the control
-//! channel is not held: what it changes while the file is read is replaced when the file arrives, as `file.open` replaces a document.
+//! Each is a card over a shade. While one is up, or a file is being read, nothing under it takes the keys or the pointer
+//! ([`DiacraftApp::is_modal_open`]): in `docs/commands/window.md`, and in `docs/commands/file.md`.
 
 use std::path::{Path, PathBuf};
 
-use diacraft_engine::file_access::ScopeHandle;
+use diacraft_engine::file_access::{Access, Refusal, ScopeHandle, allow_entry};
 use egui::{Context, CornerRadius, Frame, Id, Margin, Rect, Stroke, vec2};
 
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// A name the window gave a file type to that is a file already.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,8 +30,11 @@ pub(crate) enum Replacing {
     Print(PathBuf),
     /// Save As, with the macro-enabled name the person chose to keep the macro project under: the window changed the type, and the file with that name is there.
     Macros(String),
-    /// A save or an export the name card named after the diagram the drawing was opened from: `path` is the name in the engine's memory.
+    /// A save or an export the name card named after the diagram the drawing was opened from: `path` is the name in the engine's memory. The
+    /// browser's download may keep both files or replace one, and the window cannot tell which, so it asks and claims neither.
     Opened { path: PathBuf, export: bool },
+    /// The save of the stencil `id`, with the full name (the type added).
+    Stencil { id: String, path: String },
 }
 
 /// What to run again, with `force`, if the person says to overwrite the file that changed on the disk.
@@ -60,6 +44,10 @@ pub(crate) enum SaveAgain {
     InPlace,
     /// `file.save_as` onto the drawing's own file, with this name, and with `drop_macros` when the person has already said to leave the macros out.
     As { path: String, drop_macros: bool },
+    /// `stencil.save` of this stencil.
+    Stencil { id: String },
+    /// `stencil.save_as` of this stencil onto its own file, with this name.
+    StencilAs { id: String, path: String },
 }
 
 /// A `file.save_as` the engine refused because the drawing holds a macro project and the type chosen cannot hold one
@@ -91,7 +79,7 @@ pub(crate) struct Card<'a> {
 
 impl DiacraftApp {
     /// Whether a card that must be answered is on the screen, or a file is being read: the window takes no edits from the keys or the
-    /// pointer meanwhile (L6 and L7 of the M3 review).
+    /// pointer meanwhile.
     pub fn is_modal_open(&self) -> bool {
         self.ui.splash.is_some() || self.modal_besides_splash()
     }
@@ -173,7 +161,6 @@ impl DiacraftApp {
             || self.paste_special_open()
     }
 
-
     /// The frame of a card.
     pub(crate) fn card_frame(t: &Tokens) -> Frame {
         Frame::new()
@@ -197,7 +184,7 @@ impl DiacraftApp {
             ui.add(egui::Label::new(egui::RichText::new(card.detail).font(theme::font(size::LABEL)).color(t.text_dim)).wrap());
             ui.add_space(10.0);
             ui.horizontal_wrapped(|ui| {
-                crate::widgets::dialog_help(ui, card.id, None);
+                crate::window::widgets::dialog_help(ui, card.id, None);
                 for (n, (label, key, enabled)) in card.buttons.iter().enumerate() {
                     let button = ui.add_enabled(
                         *enabled,
@@ -259,11 +246,12 @@ impl DiacraftApp {
         let (path, kind) = match &replacing {
             Replacing::Save(text) | Replacing::Picture(text) | Replacing::Macros(text) => {
                 let path = Path::new(text);
-                (path, crate::save_kinds::extension_of(text).unwrap_or(crate::save::DEFAULT_EXTENSION))
+                (path, crate::files::save_kinds::extension_of(text).unwrap_or(crate::files::save::DEFAULT_EXTENSION))
             }
-            Replacing::Export(path) => (path.as_path(), crate::export::DEFAULT_EXTENSION),
+            Replacing::Export(path) => (path.as_path(), crate::files::export::DEFAULT_EXTENSION),
             Replacing::Print(path) => (path.as_path(), "pdf"),
-            Replacing::Opened { path, .. } => (path.as_path(), crate::save_kinds::DRAWIO_EXTENSION),
+            Replacing::Opened { path, .. } => (path.as_path(), crate::files::save_kinds::DRAWIO_EXTENSION),
+            Replacing::Stencil { path, .. } => (Path::new(path), crate::files::save_kinds::extension_of(path).unwrap_or_default()),
         };
         let name = path.file_name().map_or_else(|| "That file".to_owned(), |n| diacraft_engine::shown(&n.to_string_lossy(), 64));
         let opened = matches!(replacing, Replacing::Opened { .. });
@@ -307,6 +295,7 @@ impl DiacraftApp {
                     // The card's name went through no check of the window's own yet.
                     Replacing::Opened { path, export: true } => self.export_to(ctx, path),
                     Replacing::Opened { path, export: false } => self.save_to(ctx, path),
+                    Replacing::Stencil { id, path } => self.save_stencil_text(ctx, &id, &path, false),
                 }
             }
             Some(_) => {
@@ -320,20 +309,29 @@ impl DiacraftApp {
     /// "x.vsdx has changed on the disk." Overwrite, Save As, or Cancel.
     fn changed_prompt(&mut self, ctx: &Context, t: Tokens) {
         let Some(again) = self.saving.changed.clone() else { return };
-        let name = match &again {
-            SaveAgain::InPlace => self.display_name(),
-            SaveAgain::As { path, .. } => {
-                Path::new(path).file_name().map_or_else(|| self.display_name(), |n| diacraft_engine::shown(&n.to_string_lossy(), 64))
+        let file_name = |path: &Path| path.file_name().map(|n| diacraft_engine::shown(&n.to_string_lossy(), 64));
+        let (name, what) = match &again {
+            SaveAgain::InPlace => (self.display_name(), "drawing"),
+            SaveAgain::As { path, .. } => (file_name(Path::new(path)).unwrap_or_else(|| self.display_name()), "drawing"),
+            SaveAgain::Stencil { id } => {
+                let stencil = self.session.editable_stencils().find(|stencil| stencil.id == id);
+                (stencil.and_then(|s| s.file.and_then(file_name)).unwrap_or_else(|| "The stencil's file".to_owned()), "stencil")
             }
+            SaveAgain::StencilAs { path, .. } => (file_name(Path::new(path)).unwrap_or_else(|| "The stencil's file".to_owned()), "stencil"),
         };
         let heading = format!("{name} has changed on the disk.");
-        let detail = "Something else changed this file after DiaCraft opened or last saved it. Saving now would replace those changes with this \
-                      drawing. You can overwrite the file, save this drawing as another file, or cancel and keep working.";
-        let can_save_as = self.can_save_as_now();
+        let detail = format!(
+            "Something else changed this file after DiaCraft opened or last saved it. Saving now would replace those changes with this \
+             {what}. You can overwrite the file, save this {what} as another file, or cancel and keep working."
+        );
+        let can_save_as = match &again {
+            SaveAgain::InPlace | SaveAgain::As { .. } => self.can_save_as_now(),
+            SaveAgain::Stencil { .. } | SaveAgain::StencilAs { .. } => self.can_choose_a_file(),
+        };
         let card = Card {
             id: "card_changed",
             heading: &heading,
-            detail,
+            detail: &detail,
             buttons: &[("Overwrite", "changed.overwrite", true), ("Save As...", "changed.save_as", can_save_as), ("Cancel", "changed.cancel", true)],
             cancel: 2,
         };
@@ -343,16 +341,23 @@ impl DiacraftApp {
                 match again {
                     SaveAgain::InPlace => self.save_in_place(ctx, true),
                     SaveAgain::As { path, drop_macros } => self.save_text_with(ctx, &path, true, drop_macros),
+                    SaveAgain::Stencil { id } => self.save_stencil_in_place(ctx, &id, true),
+                    SaveAgain::StencilAs { id, path } => self.save_stencil_text(ctx, &id, &path, true),
                 }
             }
             Some(1) => {
                 self.saving.changed = None;
+                match again {
+                    SaveAgain::InPlace | SaveAgain::As { .. } => {
                         self.save_as(ctx);
                         // No dialog could be opened: nothing will come back, and nothing is waiting.
                         if !self.save_dialog_open() {
                             self.saving.after = None;
                         }
                     }
+                    SaveAgain::Stencil { id } | SaveAgain::StencilAs { id, .. } => self.save_stencil_as(ctx, &id),
+                }
+            }
             Some(_) => {
                 self.saving.changed = None;
                 self.saving.after = None;
@@ -404,10 +409,13 @@ pub(crate) fn keep_centred(ctx: &Context, card: Rect) {
 }
 
 /// Whether something is at `path` (a file, a folder, or a link, even one that leads nowhere): a save or an export there would replace it.
-pub(crate) fn is_there(path: &str) -> bool {
+///
+/// **A program is not told what stands at a path it may not write**: the path is judged by the folders granted (`file_access::allow_entry`) before the disk is asked, and a
+/// refused one is answered with the refusal, whose words hold no text of the path. The person's own paths all pass.
+pub(crate) fn is_there(path: &str) -> Result<bool, Refusal> {
     // A file in the engine's memory (the browser's) is there when the store has it.
     if diacraft_engine::memfs::active() {
-        return diacraft_engine::memfs::contains(Path::new(path));
+        return Ok(diacraft_engine::memfs::contains(Path::new(path)));
     }
-    std::fs::symlink_metadata(path).is_ok()
+    allow_entry(Path::new(path), Access::Write).map(|real| std::fs::symlink_metadata(real).is_ok())
 }

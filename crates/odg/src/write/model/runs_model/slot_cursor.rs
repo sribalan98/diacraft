@@ -1,3 +1,6 @@
+//! The script type of the letters of the stretches of one paragraph, asked **in order**: one walk of the paragraph's characters serves all of them (a stretch starts where the one before it ended or later), so that the cost of the whole is the paragraph's length and not its length for each stretch.
+
+use diacraft_fonts::script::FontSlot;
 
 /// The script type of the letters of the stretches of one paragraph, asked **in order**: one walk of the paragraph's characters serves all of them (a stretch starts where the one before it
 /// ended or later), so that the cost of the whole is the paragraph's length and not its length for each stretch. `start` and `end` are places in characters. A stretch asked for out of order

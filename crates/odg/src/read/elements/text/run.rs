@@ -1,3 +1,44 @@
+//! The pieces of a paragraph as they are read, and its white space state.
+
+mod elements;
+
+use crate::read::{Reader, cost, kept, values};
+
+use crate::read::values::names::{Attrs, Names, Ns};
+
+use crate::read::styling::props::{self, CharacterInput, Out, Serves, View};
+
+use super::super::shapes::Cx;
+
+use crate::read::styling::sheets;
+
+use crate::read::styling::styles::{Family, Kind, ListLevel, P, Resolved, list_level};
+
+use crate::read::values::units;
+
+use super::Numbering;
+
+use crate::error::OdgError;
+
+use crate::read::elements::text::ParaOdf;
+
+use crate::read::elements::text::RowOf;
+
+use crate::read::elements::text::SpanOdf;
+
+use diacraft_container::xml::{El, Node};
+
+use diacraft_doc::{Cell, MAX_LIST_LEVELS, OdfListLevel, RawAttrs, RawElement, RawNode};
+
+use diacraft_fonts::script::FontSlot;
+
+use diacraft_sort::SharedSort as _;
+
+use std::collections::HashSet;
+
+use std::rc::Rc;
+
+use std::sync::Arc;
 
 /// The bullet characters of `Bullet` 1 to 7.
 const BULLETS: [(char, u8); 7] =
@@ -9,6 +50,8 @@ pub(crate) const MOST_SPACES: i64 = 1 << 16;
 /// The deepest nesting of spans read; the tree's own depth cap is the bound, and this keeps the recursion to it.
 const MOST_SPAN_DEPTH: usize = 256;
 
+/// The pieces of a paragraph as they are read, and its white space state.
+pub(super) struct Run {
     pieces: Vec<Piece>,
     space: Space,
     /// The last collapsed space, while it is the paragraph's last character.
@@ -21,6 +64,8 @@ const MOST_SPAN_DEPTH: usize = 256;
     opened: usize,
 }
 
+/// A list the reader is in: the elements of it that no paragraph has yet taken.
+pub(super) struct OpenLevel {
     list: Arc<RawElement>,
     item: Option<Arc<RawElement>>,
     list_fresh: bool,
@@ -29,11 +74,13 @@ const MOST_SPAN_DEPTH: usize = 256;
 
 /// What the shape's own text chain resolves, as paragraph and character cells: what the shape's links and local cells give a run that no
 /// style of its own changes.
+pub(super) struct Base {
     paragraph: Vec<(&'static str, Cell)>,
     character: Vec<(&'static str, Cell)>,
 }
 
 /// One stretch of a paragraph's text on one `Character` row, or a field.
+pub(super) enum Piece {
     Chars {
         text: String,
         row: u32,
@@ -48,6 +95,26 @@ const MOST_SPAN_DEPTH: usize = 256;
 }
 
 /// A paragraph as it is read.
+pub(super) struct Para {
+    pub(super) row: u32,
+    pub(super) pieces: Vec<Piece>,
+    pub(super) odf: ParaOdf,
+}
+
+/// What reading one shape's text keeps.
+pub(super) struct State<'v> {
+    pub(super) shape_layers: &'v [(Rc<Resolved>, Serves)],
+    pub(super) size: f64,
+    pub(super) paragraphs: Numbering,
+    pub(super) characters: Numbering,
+    pub(super) fields: Vec<Cell>,
+    pub(super) paras: Vec<Para>,
+    /// What the shape's chain resolves, worked out when the first row is made (a shape with no text costs none).
+    pub(super) base: Option<Rc<Base>>,
+    /// Whether the text holds the frame of an object ([`TextOut::holds_object`]).
+    pub(super) holds_object: bool,
+    /// The lists the reader is in, outermost first.
+    pub(super) levels: Vec<OpenLevel>,
 }
 
 /// Where a paragraph's white space stands.
@@ -70,6 +137,27 @@ struct Trailing {
     lays_out: bool,
 }
 
+/// The content of a paragraph or a span: its element, bindings, read context, text state, layers, run and depth.
+struct ContentIn<'a, 'c, 't, 'v> {
+    names: &'a mut Names<'t>,
+    cx: &'a mut Cx<'c>,
+    el: &'t El,
+    st: &'a mut State<'v>,
+    layers: RunCells<'a>,
+    run: &'a mut Run,
+    depth: usize,
+}
+/// One element inside a paragraph: its element, bindings, read context, text state, layers, run, row and depth.
+pub(super) struct ElementIn<'a, 'c, 't, 'v> {
+    names: &'a mut Names<'t>,
+    cx: &'a mut Cx<'c>,
+    child: &'t El,
+    st: &'a mut State<'v>,
+    run_cells: RunCells<'a>,
+    run: &'a mut Run,
+    row: &'a mut RowOf<'t>,
+    depth: usize,
+}
 /// The chain a run's properties read through.
 type RunCells<'a> = &'a [(Rc<Resolved>, Serves)];
 
@@ -124,6 +212,7 @@ impl Run {
         self.trailing = None;
     }
 }
+
 /// The element `el` as the model holds the element of a paragraph, a list or a run: its name and attributes as written but `skip`, the name as written of the style name a
 /// `style` of the record holds, and none of its children. Charged before it is made.
 fn shell(r: &mut Reader, names: &Names<'_>, el: &El, skip: Option<&str>) -> Result<Arc<RawElement>, OdgError> {
@@ -133,12 +222,14 @@ fn shell(r: &mut Reader, names: &Names<'_>, el: &El, skip: Option<&str>) -> Resu
         items = items.saturating_add(2);
         bytes = bytes.saturating_add(k.len()).saturating_add(v.len());
     }
+    r.take_items(items.saturating_add(cost::text(bytes).div_ceil(crate::read::ITEM_BYTES)))?;
     let mut made = RawElement {
         name: Arc::from(el.name.as_str()),
         attrs: RawAttrs::from_pairs(kept().map(|(k, v)| (k.as_str(), v.as_str()))),
         children: Vec::new(),
     };
     // The prefixes the element uses that an element above it declares on its own start tag are declared on the element.
+    super::super::shapes::bind_locals(r, names, &mut made)?;
     Ok(Arc::new(made))
 }
 
@@ -155,6 +246,7 @@ fn has_other_attrs(el: &El, skip: Option<&str>) -> bool {
 /// A `text:list` at `level` (1 for the outermost). A list that names a list style looks it up, hashing the name once; one that names none
 /// reads the style of the list around it (`inherited`), already found, so that nested lists inheriting a long name do not hash it again
 /// each, and the levels are borrowed from the style set and not copied. The level the list's depth names is found by a binary search.
+pub(super) fn list<'t, 's>(
     r: &mut Reader,
     names: &mut Names<'t>,
     cx: &mut Cx<'s>,
@@ -229,6 +321,9 @@ fn bullet_cells<'s>(r: &mut Reader, cx: &mut Cx<'s>, level: &'s ListLevel) -> Re
     let mut chars = bullet.chars();
     let first = chars.next();
     match first.and_then(|c| BULLETS.iter().find(|(b, _)| *b == c)).filter(|_| chars.next().is_none()) {
+        Some((_, n)) => out.push(("Bullet", values::cells::plain(f64::from(*n)))),
+        None => {
+            out.push(("Bullet", values::cells::plain(1.0)));
             // The file's characters, and its font's family below: one shared value for every paragraph that shows them.
             out.push(("BulletStr", Cell::constant(cx.texts.value(r, bullet)?)));
         }
@@ -244,10 +339,15 @@ fn bullet_cells<'s>(r: &mut Reader, cx: &mut Cx<'s>, level: &'s ListLevel) -> Re
     }
     // The size was read when the list style was read.
     match (level.font_size.is_some(), level.font_size_length) {
+        (_, Some(l)) => out.push(("BulletFontSize", values::cells::length(l.inches, l.unit.word()))),
         (true, None) => r.keep("property_value"),
         (false, None) => {}
     }
     if let Some(l) = level.margin_left {
+        out.push(("IndLeft", values::cells::length(l.inches, l.unit.word())));
+    }
+    if let Some(l) = level.text_indent {
+        out.push(("IndFirst", values::cells::length(l.inches, l.unit.word())));
     }
     Ok(out)
 }
@@ -266,6 +366,7 @@ fn own_cells(r: &mut Reader, cx: &mut Cx<'_>, style: Option<usize>, layers: &[(R
     let mut out = Out::default();
     props::paragraph(r, &view, &own, &mut out);
     let base = cx.sheets.base();
+    props::character(r, CharacterInput { texts: &mut cx.texts, view: &view, own: &own, size, base: &base, slot: FontSlot::Latin, out: &mut out })?;
     if set.get(at).is_some_and(|s| s.tabs.is_some()) {
         r.keep("paragraph_tabs");
     }
@@ -297,6 +398,7 @@ fn full_cells(r: &mut Reader, cx: &mut Cx<'_>, layers: &[(Rc<Resolved>, Serves)]
     let mut out = Out::default();
     props::paragraph(r, &view, &own, &mut out);
     let base = cx.sheets.base();
+    props::character(r, CharacterInput { texts: &mut cx.texts, view: &view, own: &own, size: Some(size), base: &base, slot, out: &mut out })?;
     // `DefaultTabStop` is the shape's, not a row's.
     out.direct.clear();
     for (k, before) in ["property_value", "text_position"].into_iter().zip(counted) {
@@ -313,6 +415,7 @@ fn full_cells(r: &mut Reader, cx: &mut Cx<'_>, layers: &[(Rc<Resolved>, Serves)]
 }
 
 /// The layers a span's runs read through: its style's chain over the enclosing ones, as one layer over the default styles, so that a span
+/// nested in many costs what one alone does.
 fn span_layers(
     r: &mut Reader,
     cx: &mut Cx<'_>,
@@ -358,6 +461,7 @@ fn paragraph_layers(
 }
 
 /// A paragraph (`text:p` or `text:h`), bulleted by `bullet` when it is a list item's.
+pub(super) fn paragraph<'t, 's>(
     r: &mut Reader,
     names: &mut Names<'t>,
     cx: &mut Cx<'s>,
@@ -368,6 +472,7 @@ fn paragraph_layers(
     let attrs = names.attrs(el);
     r.saw_attrs(attrs.len());
     let style = attrs.peek(Ns::Text, "style-name").and_then(|name| cx.set.find(r, Family::Paragraph, name, cx.file));
+    let style_name = kept::held::named(r, cx.shared, &attrs, Ns::Text, "style-name")?;
     // What the paragraph is besides its style name: a heading, or a paragraph that has an attribute of its own; and the lists round it that it opens.
     let skip = style_attr(names, el);
     let element = if !names.is(el, Ns::Text, "p") || has_other_attrs(el, skip) { Some(shell(r, names, el, skip)?) } else { None };
@@ -385,12 +490,16 @@ fn paragraph_layers(
     let base = shape_base(r, cx, st)?;
     let row = st.paragraphs.row(r, &base.paragraph, full_para)?;
     let mut run = Run { pieces: Vec::new(), space: Space::Start, trailing: None, count: 0, spans: Vec::new(), opened: 0 };
+    let own_row = content(r, ContentIn { names, cx, el, st, layers: &layers, run: &mut run, depth: 0 })?;
     // White space at the end that lays the file out goes; a run of spaces alone there is the paragraph's last character.
     if let Some(Trailing { piece, at, lays_out: true }) = run.trailing
         && let Some(Piece::Chars { text, .. }) = run.pieces.get_mut(piece)
     {
         run.count = run.count.saturating_sub(text.get(at..).map_or(0, |gone| gone.chars().count()));
         text.truncate(at);
+        // **The spans end where the characters do**: a span, or a hyperlink, that closes after the white space that goes would end one character past
+        // the text. The writer finds the file's paragraph by the stamp of its characters and where its runs lie, and passes by one whose runs end
+        // past the characters, so a paragraph whose last run ends in a space would be written with none of its hyperlinks.
         let end = run.count;
         for span in &mut run.spans {
             span.from = span.from.min(end);
@@ -403,6 +512,7 @@ fn paragraph_layers(
     spans.shared_sort_by(|a, b| a.from.cmp(&b.from).then(b.to.cmp(&a.to)).then(a.opened.cmp(&b.opened)));
     let characters = characters_stamp(&run.pieces, &spans, run.count);
     // What the paragraph named is held until the text's `.odg` data is made, and is charged here, before it is: a text of a million paragraphs is a million of them.
+    r.take_items(cost::TEXT_PARAGRAPH)?;
     st.paras.push(Para { row, pieces: run.pieces, odf: ParaOdf { style, name: style_name, row, own_row, characters, spans, element, levels } });
     Ok(())
 }
@@ -413,6 +523,7 @@ fn take_levels(r: &mut Reader, st: &mut State<'_>) -> Result<Vec<OdfListLevel>, 
     if st.levels.is_empty() {
         return Ok(Vec::new());
     }
+    r.take_items(st.levels.len().saturating_mul(cost::TEXT_LEVEL))?;
     let mut out = Vec::with_capacity(st.levels.len());
     for open in &mut st.levels {
         out.push(OdfListLevel {
@@ -483,6 +594,7 @@ fn shape_base(r: &mut Reader, cx: &mut Cx<'_>, st: &mut State<'_>) -> Result<Rc<
 
 /// The content of a paragraph or a span: text, spans, white space elements and fields. `layers` is the chain a span's properties read
 /// through.
+fn content(r: &mut Reader, ContentIn { names, cx, el, st, layers, run, depth }: ContentIn<'_, '_, '_, '_>) -> Result<Option<u32>, OdgError> {
     let mut row = RowOf::of(el);
     for node in &el.children {
         match node {
@@ -496,9 +608,34 @@ fn shape_base(r: &mut Reader, cx: &mut Cx<'_>, st: &mut State<'_>) -> Result<Rc<
                 r.saw_element();
                 r.text_units(1);
                 let mark = names.enter(child);
+                element(r, ElementIn { names, cx, child, st, run_cells: layers, run, row: &mut row, depth })?;
+                names.leave(mark);
+            }
+            Node::Comment(_) | Node::Pi { .. } => {}
+        }
+    }
+    Ok(row.ix)
+}
+
+/// One element inside a paragraph. `run_cells` is the chain of the run it is in.
+pub(super) fn element(r: &mut Reader, input: ElementIn<'_, '_, '_, '_>) -> Result<(), OdgError> {
+    let mut input = input;
+    input.st.holds_object |= super::super::shapes::frame_holds_object(input.names, input.child);
+    let attrs = input.names.attrs(input.child);
+    r.saw_attrs(attrs.len());
+    match input.names.element(input.child) {
+        (Ns::Text, "s") => elements::space(r, &mut input, &attrs),
+        (Ns::Text, "tab") => elements::tab(r, &mut input),
+        (Ns::Text, "line-break") => elements::line_break(r, &mut input),
+        (Ns::Text, "span") => elements::span(r, &mut input, &attrs),
+        (Ns::Text, kind @ ("page-number" | "page-count" | "file-name" | "date" | "time")) => elements::field(r, &mut input, &attrs, kind),
         (
             Ns::Text,
             "soft-page-break" | "bookmark" | "bookmark-start" | "bookmark-end" | "reference-mark" | "reference-mark-start" | "reference-mark-end",
+        ) => elements::mark(r, &mut input),
+        (Ns::Draw | Ns::Dr3d, _) => elements::drawing_object(r, &mut input),
+        _ => elements::link(r, &mut input),
+    }
 }
 
 /// The `Value` cell of a field whose formula is `formula`, read from the element `kind` with the attributes `attrs`: the date the element states (`text:date-value`, a time's `text:time-value`) is
@@ -517,6 +654,7 @@ fn field_value(r: &mut Reader, attrs: &Attrs<'_>, kind: &str, formula: &str, sho
         None => r.forms.text_cell(formula, shown),
     })
 }
+
 /// Whether an element a paragraph holds whole has the frame of an object among its descendants: looked for down its tree, each element in its own namespace scope, no deeper than
 /// [`MOST_SPAN_DEPTH`] below the paragraph's spans (the tree's own depth cap is the bound, and this keeps the recursion to it). The tree is the reader's, charged when it was held.
 fn holds_object_inside<'t>(names: &mut Names<'t>, el: &'t El, depth: usize) -> bool {
@@ -525,3 +663,8 @@ fn holds_object_inside<'t>(names: &mut Names<'t>, el: &'t El, depth: usize) -> b
     }
     el.elements().any(|child| {
         let mark = names.enter(child);
+        let found = super::super::shapes::frame_holds_object(names, child) || holds_object_inside(names, child, depth + 1);
+        names.leave(mark);
+        found
+    })
+}

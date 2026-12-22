@@ -5,8 +5,8 @@
 use diacraft_doc::{Document, OdfRun, RawElement, RawNode, Shape};
 use diacraft_odg::{Limits, OdgError, SaveNote, WriteOptions, read, write_with};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::Drawing;
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::Drawing;
 
 const ZZ: &str = "urn:example:keptns:zz";
 const XLINK: &str = "http://www.w3.org/1999/xlink";
@@ -16,6 +16,7 @@ const AUTO: &str = r#"<style:style style:name="T1" style:family="text"><style:te
 // ---------------------------------------------------------------------------------------------------------------- an earlier version's attribute
 
 const DIA: &str = "urn:app.diacraft:extension";
+
 fn drawing(shapes: &str) -> Drawing {
     Drawing::a4().auto(AUTO).page(shapes)
 }
@@ -153,7 +154,7 @@ fn a_prefix_the_model_holds_is_not_declared_on_the_element() {
 /// A flat drawing: the one root is the model's, and what a container below it declares is local.
 #[test]
 fn in_a_flat_drawing_the_roots_declarations_are_the_models_and_the_containers_are_local() {
-    let flat = crate::flat::Flat::of(&drawing(&rect(r#" zz:flag="1""#, r#"<zz:extra/><text:p>Hello</text:p>"#))).text();
+    let flat = crate::package::flat::Flat::of(&drawing(&rect(r#" zz:flag="1""#, r#"<zz:extra/><text:p>Hello</text:p>"#))).text();
     let by_container = flat.replace("<office:drawing>", &format!(r#"<office:drawing xmlns:zz="{ZZ}">"#));
     let doc = read(by_container.as_bytes(), &Limits::default()).unwrap().0;
     let shape = first_shape(&doc);
@@ -285,11 +286,11 @@ fn a_graphic_style_namespace_survives_on_its_attribute_and_child() {
         );
         let mut drawing = Drawing::a4().auto(&element).page(&rect("", ""));
         drawing.ns.push_str(root);
-        let opened = crate::write_core::open(&drawing);
-        let clean = crate::write_core::real(&opened.doc, &opened.bytes, &opened.index).unwrap();
+        let opened = crate::write::plan::write_core::open(&drawing);
+        let clean = crate::write::plan::write_core::real(&opened.doc, &opened.bytes, &opened.index).unwrap();
         assert!(!clean.edited && clean.bytes == opened.bytes, "{scope}: clean save");
 
-        let (bytes, notes) = save(&crate::visit_styles::through_codec(&opened.doc));
+        let (bytes, notes) = save(&crate::write::model::shapes_as_read::visit_styles::through_codec(&opened.doc));
         let xml = content(&bytes);
         let root = diacraft_container::xml::parse(xml.as_bytes()).unwrap();
         let automatic = root.child("automatic-styles").unwrap();
@@ -356,7 +357,6 @@ fn the_properties_of_a_kept_style_carry_the_declaration_of_their_attribute() {
     let content = content(&bytes);
     assert!(content.contains(r#"xmlns:zz="urn:example:keptns:zz""#) && content.contains(r#"zz:keep="1""#), "{content}");
 }
-
 
 /// The properties of the kept automatic paragraph style `P7` of the drawing whose automatic styles are `styles`, as the reader keeps them (`None` when it keeps none).
 fn kept_paragraph_properties(styles: &str) -> Option<RawElement> {

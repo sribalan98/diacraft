@@ -2,35 +2,25 @@
 //! ends. One test binary, each file a module (AGENTS.md: one test binary per crate).
 //!
 //! Tests may unwrap and panic: a failing assertion is the point of a test.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, reason = "the helper functions of an integration test are not cfg(test) code")]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the tests cast bounded counts, sizes and byte values"
+)]
+#![expect(clippy::module_inception, reason = "a test module may share its area's name")]
 
-mod allocator;
-mod bpmn;
-mod check_before;
-mod compare_changes;
+mod cli;
 mod convert;
-mod drawio;
 mod export;
-mod mcp;
-mod mcp_roots;
-mod mermaid;
-mod odg_flat;
-mod odg_note;
-mod odg_render;
-mod odg_save;
 mod oracle;
-mod page_numbers;
 mod prefs;
-#[cfg(unix)]
-mod pty;
 mod report;
 mod roundtrip;
-mod roundtrip_diacraft;
-mod roundtrip_odg;
-mod run;
-mod svg_import;
-mod ux;
+mod steps;
+mod term;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -138,5 +128,3 @@ pub fn assert_same_but_for_the_save_time(content: &Value) {
         assert!(time, "a difference besides the time of the save: {content}");
     }
 }
-mod legacy_xml;
-mod scenejson;

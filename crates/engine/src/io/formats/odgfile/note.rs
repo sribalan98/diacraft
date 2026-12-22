@@ -1,6 +1,20 @@
+//! The save note of an `.odg`: what the drawing holds that a LibreOffice save would drop, counted by shape ([`find`]) and said in words ([`note()`]).
+//!
+//! The rule is and `docs/commands/file.md`: a shape with a formula that reads another shape, or a shape with
+//! data rows, makes a note; a connector's glue, the engine's own `User` rows and links to a master do not. DiaCraft keeps those in its own markup
+//! Which LibreOffice neither runs nor updates and partly drops.
+//!
+//! The count reads the copy the writer is given (new shapes already flattened to what an `.odg` shape is, `flatten.rs`) and is held to the
+//! flattening's [`MAX_STEPS`]: past it the count stops, and what it found stands.
+
+mod found;
+
+pub(crate) use found::{Found, note};
 
 use diacraft_doc::{Cell, Document, FormulaSlot, MAX_SHAPE_DEPTH, Shape, ShapeList};
 use diacraft_formula::{Expr, Qualifier};
+
+use super::flatten::MAX_STEPS;
 
 /// What a LibreOffice save does with DiaCraft's data: the probe's sentence, and the two things that follow from its other rules.
 const WHAT_A_SAVE_DOES: &str = "A LibreOffice save keeps the shapes, text, styles, pages and connectors, but drops DiaCraft data kept outside the shapes' styles, renumbers shape ids, glue points and style names, and recomputes connector routes. What is changed in LibreOffice does not update DiaCraft's data, and a shape pasted there copies it.";
@@ -13,6 +27,7 @@ const GLUE_CELLS: [&str; 6] = ["BeginX", "BeginY", "EndX", "EndY", "BegTrigger",
 const ROUTE_ROW: &str = "DiaCraftRoute";
 
 /// The name of the `User` row that records the connection points a doubling made (`crate::draw::conn_marker`): the engine's own bookkeeping, no data of a person's.
+/// A save that drops it leaves every point an original, which is safe.
 const POINTS_ROW: &str = crate::draw::conn_marker::MARKER_ROW;
 
 /// The shape a formula is in: its `ID`, and its `NameU` when it has one (a formula reads a shape by `Sheet.<ID>` or by its name, `B!Width`, `B.2!Width`).
@@ -64,6 +79,7 @@ impl Count {
     }
 }
 
+/// Whether a formula that parsed reads a shape other than the one it is in (looking for `Sheet.<ID>` in the text would miss
 /// `B!Width`). The qualifiers of every reference and every call are walked, in the arguments of calls and the operands of operators too, with a stack of its own so that
 /// a tree of any depth is walked: `Sheet.<ID>` is another shape when the `ID` is not `own`'s; a name is another shape unless it is `own`'s name (and the `ID` after it,
 /// `B.2`, is `own`'s, or the two make `own`'s whole name); `ThePage`, `TheDoc` and `Styles` name no shape, and a qualifier after `Pages[..]` or `Masters[..]` is a shape of another part, and a call that
@@ -157,6 +173,9 @@ pub(crate) fn names_another_shape(formula: &str, own: u32) -> bool {
     false
 }
 
+/// What the shape holds that a LibreOffice save would drop: (a formula that names another shape, shape data). `None` when the count stopped.
+/// The formula may be in a cell of the shape, of one of its sections or of a row of one; shape data is a `Property` row (the section the model keeps
+/// shape data in, as the VSDX reader builds it) or a `User` row but the route and doubled-points markers.
 fn of_shape(count: &mut Count, shape: &Shape) -> Option<(bool, bool)> {
     if !count.take(1) {
         return None;
@@ -189,6 +208,8 @@ fn of_shape(count: &mut Count, shape: &Shape) -> Option<(bool, bool)> {
 }
 
 /// What `doc` holds that a LibreOffice save would drop, counted by shape over every page, groups and members included, in at most `most` steps.
+/// A shape, a section, a row and a cell is a step, and each 64 bytes of a formula another. Past `most` the count stops and what it found stands:
+/// the note is for information, and says there may be more.
 pub(crate) fn find_within(doc: &Document, most: u64) -> Found {
     let mut count = Count { found: Found::default(), most };
     'pages: for page in &doc.pages {
@@ -220,3 +241,6 @@ pub(crate) fn find(doc: &Document) -> Found {
     find_within(doc, MAX_STEPS)
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/odgfile/note/tests.rs"]
+mod tests;

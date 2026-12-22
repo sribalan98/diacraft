@@ -1,43 +1,13 @@
-//! Setting the ordered children of one element side by side by what they are, and not by the place they stand in.
+//! Setting the ordered children of one element side by side by what they are, and not by the place they stand in, so that a child put in
+//! or taken out is one difference and every sibling after it is still compared with its own, in depth.
 //!
-//! The check compares the children of an element in order, and the start and the end of two lists that are equal are matched at once ([`super::Cmp::items`]). What lies between,
-//! the **middle**, is what this module sets in order: it says which child of the first list and which of the second are the same thing, so that **a child put in or taken out is one
-//! difference and every sibling after it is still compared with its own**, in depth. Set side by side by place, the first child after a put-in element was compared with the
-//! put-in element, the second with the first, and so on to the end of the list: the list was counted different where it only shifted, and nothing inside the shifted children was
-//! looked at, so that a change planted deep in one of them was never seen.
-//!
-//! # How a child finds its match
-//!
-//! Each child has three keys, tried in turn:
-//! 1. **what it holds** (the hash of its whole content): a child that is the same on both sides;
-//! 2. **which thing it is** ([`Facet::identity`]: its name and the attributes the format says name a thing, [`super::Rules::identified_by`]): a page or a shape that changed but is
-//!    still the page or the shape of that name;
-//! 3. **what it is called** ([`Facet::name`]: the kind and the name of an element, or "text", or an instruction's target), **when the name is the only one of its kind in the list on each
-//!    side**: the one `body` or `styles` of a parent, however it changed. A name that two children of a list have tells nothing of which is which, so it matches none.
-//!
-//! The first two match among the children **not matched by the keys before them**, and only where **both lists hold the same number of children of a key**: then the first of one
-//! side with the first of the other, the second with the second, and so on. Where the numbers differ nothing says which one was put in or taken out, and none is matched by that
-//! key. A pair of the first key is a child that is the same on both sides, so it may be anywhere; a child that is the same thing, or the one of its name, is matched as well wherever it
-//! stands, and in another order it is a reorder and a change, both found.
-//!
-//! **Why it is built so, and not as an LCS.** The count of the check is the same whichever document is first (`count(a, b) == count(b, a)`; the fuzz target and the property tests hold
-//! it). A longest common subsequence has several equal answers, and which one a program takes depends on which list is first; two answers pair different children, and the pairs
-//! differ inside. Here a match is made only where the two sides say the same of it (the same number of children of one key), so that swapping the lists swaps each pair and nothing
-//! else, and the work is a sort for each key (`n log n`), where an LCS is `n * m` and needs a cap that sends a long list back to the place-by-place reading. What a key does not decide is left to the
-//! gaps (below), as it always was.
-//!
-//! # Order
-//!
-//! The matched pairs are in order when each is after the one before it in both lists. Where two **cross**, the same children are in another order: that is one difference, the
-//! order, however many cross (the children's own differences are found in their pairs, as ever). A pair that crosses no other is an **anchor**, and the anchors split what is left
-//! into **gaps**: between two anchors, the children that no key matched, of each side, are set side by side by place (first with first), which is what a *replaced* child is, one
-//! difference, and what is left over of one side is put in or taken out.
-//!
-//! # What it costs
-//!
-//! Two sorts of at most `n` keys for each of the three keys, a merge of each pair of sorted lists and two passes over the pairs: `n log n` steps, each comparison of a sort and
-//! each place looked at one step, counted in [`Work::canon_steps`]. No list longer than
-//! [`super::MAX_ALIGNED`] is set in order by this: the caller sets it side by side by place and counts it ([`Work::canon_by_place`]).
+//! The three keys (what a child holds, which thing it is, what it is called when the name is unique), how they pair children, the order
+//! and the gaps are `docs/diacraft-format.md` 4.3. **Why not an LCS:** the count of the check is the same whichever document is first
+//! (`count(a, b) == count(b, a)`). A longest common subsequence has several equal answers, and which one a program takes depends on which
+//! list is first; here a match is made only where both sides say the same of it (the same number of children of one key), so swapping
+//! the lists swaps each pair and nothing else. The work is two sorts for each key, a merge and two passes (`n log n`, each comparison and
+//! each place looked at one step of [`Work::canon_steps`]), where an LCS is `n * m`; a list longer than [`super::MAX_ALIGNED`] is not
+//! set here but by place, by the caller ([`Work::canon_by_place`]).
 
 use crate::work::Work;
 
@@ -56,9 +26,9 @@ pub(super) struct Facet {
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Alignment {
     /// For each child of the first list, the place of its match in the second: each place of the second is the match of at most one.
-    pub a_partner: Vec<Option<usize>>,
+    pub(crate) a_partner: Vec<Option<usize>>,
     /// For each child of the second list, whether it is matched.
-    pub b_matched: Vec<bool>,
+    pub(crate) b_matched: Vec<bool>,
     /// Whether two pairs cross: the same children in another order.
     pub crossed: bool,
     /// The pairs `(place in the first, place in the second)` that cross no other, in order: each is after the one before it in both lists.

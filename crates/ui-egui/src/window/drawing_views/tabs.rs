@@ -9,9 +9,9 @@ use egui::{Align2, CornerRadius, FontId, Frame, Rect, Role, Sense, Stroke, Ui, U
 use super::{ViewId, names};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::page_tabs::ROW_H;
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, text_width};
+use crate::window::page_tabs::ROW_H;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, text_width};
 
 /// The widest a tab is, in points.
 const TAB_MAX_W: f32 = 180.0;

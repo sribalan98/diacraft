@@ -10,16 +10,16 @@ use diacraft_doc::{Document, Shape};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, content_of, open_bytes_in, open_drawing, package};
-use crate::odg_file::{assert_saves_again_as_no_edit, four};
-use crate::odg_limits::OWN_FIGURE_GROUPS;
-use crate::stencils2_support::{PIXEL_SLACK, assert_reads_back_as_made, drawn, reopened};
+use crate::io::formats::odgfile::odg_file::{assert_saves_again_as_no_edit, four};
+use crate::io::formats::odgfile::odg_limits::OWN_FIGURE_GROUPS;
+use crate::stencil::families::stencils2_support::{PIXEL_SLACK, assert_reads_back_as_made, drawn, reopened};
+use crate::support::odg_build::{Dir, content_of, open_bytes_in, open_drawing, package};
 use crate::{blank_session, run};
 
-/// The Venn diagrams with a caption, whose frame is not the box of their members (the `FRAMES_KEPT`, with the three faces, which are among [`OWN_FIGURE_GROUPS`]).
+/// The Venn diagrams with a caption, whose frame is not the box of their members (`FRAMES_KEPT`, with the three faces, which are among [`OWN_FIGURE_GROUPS`]).
 const VENN_WITH_CAPTION: [&str; 2] = ["venn.2-sets-venn-with-caption", "venn.3-sets-venn-with-caption"];
 
-/// Every built-in group figure this task holds: the thirteen that draw a figure of their own, and the two Venn diagrams with a caption.
+/// Every built-in group figure: the thirteen that draw a figure of their own, and the two Venn diagrams with a caption.
 fn figures() -> Vec<&'static str> {
     OWN_FIGURE_GROUPS.iter().chain(&VENN_WITH_CAPTION).copied().collect()
 }
@@ -62,9 +62,9 @@ fn dropped(s: &mut Session, master: &str, page: u32, (x, y): (f64, f64)) -> u32 
     u32::try_from(answer["id"].as_u64().unwrap()).unwrap()
 }
 
-/// **The red test of **: a smiling face dropped into an opened `.odg` and saved. Its `draw:g` holds three custom shapes, the two eyes and **one 3 cm square (1.181 in), the face's
+/// **A smiling face dropped into an opened `.odg` and saved**: its `draw:g` holds three custom shapes, the two eyes and **one 3 cm square (1.181 in), the face's
 /// own figure, whose path draws the disc and the mouth** (two subpaths), first in the group (the face draws its eyes over its disc, `DisplayMode` 1), on a style that carries
-/// `diacraft:face="1"`. Before a change the group held the two eyes alone, and another program drew the face as two eyes.
+/// `diacraft:face="1"`.
 #[test]
 fn a_smiling_face_dropped_into_an_opened_odg_is_saved_with_its_disc_and_mouth_as_one_more_member() {
     let dir = Dir::new();
@@ -134,7 +134,7 @@ fn standard_markup_alone(bytes: &[u8]) -> Vec<u8> {
         };
         files.push((name.to_owned(), data));
     }
-    package(crate::odg_build::DRAWING, files)
+    package(crate::support::odg_build::DRAWING, files)
 }
 
 /// Asserts that `read` draws page 0 as `made` does, pixel by pixel within [`PIXEL_SLACK`].

@@ -1,8 +1,17 @@
+//! The cells of an end glued to the whole of a shape, as the reference application writes them (`docs/commands/connectors.md`, "The
+//! whole of a shape"; `_WALKGLUE`-R1, R2 and `_XFTRIGGER`-R1).
+//!
+//! The end holds a `Connect` row with `ToPart` 3, `_WALKGLUE(<own trigger>,<other trigger>,WalkPreference)` in both its cells, and
+//! `_XFTRIGGER(Sheet.<target>!EventXFMod)` in its trigger cell, which holds 2 while the end is glued. The reference application rebuilds glue from
+//! the formulas of the end cells when it loads a file, and drops a `Connect` row whose end cell holds none, so DiaCraft writes them; point glue stays
+//! `PAR` and `PNT` formulas. DiaCraft cannot work out `_WALKGLUE`: it keeps the formula and writes the end's value by its own rule (`glue.rs`),
+//! so a connector made here and one read from a file are the same to every command.
 
 use std::collections::HashMap;
 
 use diacraft_doc::{Cell, CellAddr, FormulaSlot, Page, Shape, Value};
 
+use crate::draw::connectors::Which;
 use crate::stencil::number_text;
 
 /// The cached value of the trigger of an end that is glued (2 marks a glued end).
@@ -61,6 +70,7 @@ pub(crate) fn trigger_after_delete(cell: &Cell, gone: u32) -> Option<Cell> {
 /// the map.
 pub(crate) fn whole_ends(page: &Page) -> HashMap<u32, [Option<u32>; 2]> {
     let mut ends: HashMap<u32, [Option<u32>; 2]> = HashMap::new();
+    for row in page.connects.iter().filter(|c| c.to_part == Some(crate::draw::glue::WHOLE_SHAPE)) {
         let end = match row.from_cell.as_deref() {
             Some("BeginX" | "BeginY") => 0,
             Some("EndX" | "EndY") => 1,
@@ -124,3 +134,5 @@ pub(crate) fn dress_shape(shape: &Shape, ends: &[Option<u32>; 2]) -> Option<Shap
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/connect/walkglue/tests.rs"]
+mod tests;

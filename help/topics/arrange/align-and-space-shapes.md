@@ -5,7 +5,7 @@ summary: Line shapes up with Align or Auto Align, space them with Auto Space or 
 keywords: align, alignment, line up, left, center, centre, right, top, middle, bottom, auto align, straight connectors, auto space, space, spacing, distribute, distribute shapes, guides, glue, even, gap, page breaks, position, arrange, rotate diagram, flip diagram, turn diagram, direction
 description: Line shapes up with Align or Auto Align in DiaCraft, space joined shapes evenly with Auto Space, set the space between them, and keep shapes off page breaks.
 ---
-The Arrange group of the Home tab moves shapes into order. [Align](ctl:AlignGallery) lines shapes up with one of them, and [Position](ctl:PositionMenu) spaces them out, turns a diagram so that it runs another way and keeps shapes off the edges of the printed sheets. Each command is one step of Undo, and connectors glued to the shapes follow them.
+The Arrange group of the Home tab moves shapes into order. [Align](ctl:AlignGallery) lines shapes up with one of them. [Position](ctl:PositionMenu) spaces them out, turns a diagram so that it runs another way and keeps shapes off the edges of the printed sheets. Each command is one step of Undo, and connectors glued to the shapes follow them.
 
 ## See it before you press {#preview}
 
@@ -42,7 +42,9 @@ A shape beside the one before it moves up or down, and a shape over or under it 
 
 With nothing selected, a shape further than four times the space set in [Spacing Options...](ctl:SpacingOptionsDialog) from the one before it also keeps its place and goes along with it. Shapes that stand in a column or a row after one shape line up with the one beside it, or with the one nearest its middle line.
 
-[Auto Align & Space](ctl:AutoAlignAndSpace) in the [Position](ctl:PositionMenu) menu lines the shapes up and puts each one space from the shape before it, in one step of Undo. The first shape of each chain stays, and separate chains do not move against one another. A shape on a slant moves one space along both axes. With nothing selected, a gap of more than four spaces is kept.
+[Auto Align & Space](ctl:AutoAlignAndSpace) in the [Position](ctl:PositionMenu) menu lines the shapes up. It puts each one space from the shape before it, in one step of Undo.
+
+The first shape of each chain stays, and separate chains do not move against one another. A shape on a slant moves one space along both axes. With nothing selected, a gap of more than four spaces is kept.
 
 Both work along connectors. When no connector joins the shapes you selected, nothing moves, and the status bar says so.
 
@@ -53,7 +55,9 @@ Both work along connectors. When no connector joins the shapes you selected, not
 - **With shapes selected,** it spaces them. When one of them is joined to another shape by a connector, it spaces the chains of joined shapes instead.
 - **With nothing selected,** it spaces the shapes of the page that connectors join, and leaves loose shapes where they are.
 
-Shapes are taken in columns and rows: the first column and the top row stay, and each next one moves so that the gap to the one before is the page's space. Shapes in a column or a row keep their places in it. A shape's data graphic counts as part of it. Callouts and the members of a container go with their shapes. When nothing needs to move, nothing changes and Undo has no step.
+Shapes are taken in columns and rows. The first column and the top row stay, and each next one moves so that the gap to the one before is the page's space. Shapes in a column or a row keep their places in it.
+
+A shape's data graphic counts as part of it. Callouts and the members of a container go with their shapes. When nothing needs to move, nothing changes and Undo has no step.
 
 ## Set the space {#spacing}
 
@@ -94,7 +98,7 @@ A turned or flipped shape, a line and a shape inside a group are not glued. They
 
 ## Page breaks {#page-breaks}
 
-When a page is bigger than the printer paper, it prints on several sheets, and a shape across the edge of a sheet is cut in two. To see the edges, tick **Page Breaks** on the View tab.
+When a page is bigger than the printer paper, it prints on several sheets. Neighbouring sheets share a band as wide as the page's two margins, and a shape across the line where the next sheet begins may be split between them. To see those lines, tick **Page Breaks** on the View tab.
 
 - [Move off Page Breaks](ctl:ShapesMoveOffPageBreaks) moves the shapes selected, or every shape of the page with nothing selected, off the edges of the sheets. A shape bigger than a sheet stays.
 - [Avoid Page Breaks](ctl:AvoidPageBreaks) is a setting of the page. While it is ticked, Auto Space and Auto Align do not leave a shape across a page break.
@@ -112,6 +116,8 @@ The gap between each pair of joined shapes stays the same. A shape that no conne
 - **With two or more shapes selected,** each one turns about the shape before it, the one its connector comes from. The first shape of a chain stays where it is. Shapes further along the chain that are not selected go along without turning. If the turned shapes would cover another shape, they move on until they are clear of it.
 - **With one shape selected,** it turns about the shape before it, and the shapes after it go along without turning. If it is the first shape of a chain, nothing moves.
 
-Connectors are drawn again, and none is glued again. A connector glued to a connection point stays on that point, even when the shape now faces the other way, so a connector can loop round. A connector glued to a whole shape stays glued to the whole shape and is drawn between the sides that now face each other. A right-angle connector takes one bend when the two shapes stand apart on a slant, and runs straight across when they stand side by side. Its ends then lie on the outlines the shapes draw, so it meets a diamond or a circle at its edge.
+Connectors are drawn again, and none is glued again. A connector glued to a connection point stays on that point, even when the shape now faces the other way, so a connector can loop round. A connector glued to a whole shape stays glued to the whole shape and is drawn between the sides that now face each other.
+
+A right-angle connector takes one bend when the two shapes stand apart on a slant, and runs straight across when they stand side by side. Its ends then lie on the outlines the shapes draw, so it meets a diamond or a circle at its edge.
 
 Each of the four is one step of Undo, even when nothing moves. To turn single shapes, see [Rotate and flip shapes](topic:rotate-and-flip-shapes).

@@ -1,33 +1,20 @@
-//! `diacraft-cli`: DiaCraft's commands for scripts and agents.
+//! `diacraft-cli`: DiaCraft's commands for scripts and agents, without a window.
 //!
-//! ```text
-//! diacraft-cli mcp [--headless | --connect ADDR] [--automation-read-root DIR]... [--automation-write-root DIR]... [--bundled-fonts]
-//! diacraft-cli run [--cmd ID [--params JSON] | --commands FILE|-]... [--bundled-fonts]
-//! diacraft-cli commands
-//! diacraft-cli oracle FILE... [--json] [--source NAME]
-//! diacraft-cli oracle --aggregate REPORTS... [--cap N]
-//! diacraft-cli export FILE --out PATH [--page N] [--dpi N] [--text text|outlines] [--transparent] [--bundled-fonts]
-//! diacraft-cli convert FILE --out PATH [--page N] [--dpi N] [--text text|outlines] [--transparent] [--bundled-fonts]
-//! diacraft-cli roundtrip FILE --out PATH [--move DX,DY] [--bundled-fonts]
-//! diacraft-cli roundtrip FILE --out PATH --via diacraft [--edit cell|move|retext|delete|add | --move DX,DY] [--bundled-fonts]
-//! diacraft-cli compare [--content] FIRST SECOND
-//! diacraft-cli completions SHELL [--program diacraft|diacraft-cli]
-//! diacraft-cli man [--list | PAGE]
-//! diacraft-cli --color auto|always|never ...
-//! diacraft-cli --version
-//! ```
+//! `main` reads the line ([`args`]), starts the log, the automation roots, the fonts and the person's settings for the commands that need
+//! them, runs the command under the engine's panic guard, and turns the outcome into the exit status. Each command has its own module.
 //!
-//! `mcp` is the MCP server on standard input and output; `run` runs commands in a fresh headless session and prints
-//! a JSON line for each; `commands` lists them; `oracle` scores the recalculation of drawings against the values they cached; `export` writes one
-//! page of a drawing as a PNG, an SVG or a PDF; `convert` writes a drawing as another type (a Save As of the engine) or as a picture (`export`'s); `roundtrip` opens a file, saves it (moving a shape if asked) and reports what the save changed, and with `--via diacraft` sends it
-//! through DiaCraft's own format and back and reports the content check; `compare` says what differs between two OpenDocument drawings, and with `--content` whether two files of one format
-//! have the same content; `completions` writes the completion script of a shell, and `man` a manual page. See `docs/cli.md` and `docs/mcp.md`.
-//!
-//! Standard output carries results and the protocol and nothing else; messages for people and logs go to standard
-//! error. The exit status is 0 on success, 1 when a step, a connection or a file fails, and 2 for a mistake in the
-//! command line. The help page and the words of a failure are coloured when a terminal can show it (`term.rs`) and never anything a program reads.
+//! Standard output carries results and the protocol and nothing else; messages for people and the log go to standard error. The exit
+//! status is 0 on success, 1 when a step, a connection or a file fails, and 2 for a mistake in the line. The help page and the words of a
+//! failure are coloured when a terminal can show it ([`term`]), and nothing a program reads ever is. The commands, their options and their
+//! output are in `docs/cli.md`, and the MCP server in `docs/mcp.md`.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 #![forbid(unsafe_code)]
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "oracle counts fit comfortably in an f64 and the command line's casts are bounded"
+)]
 
 mod args;
 mod cli;
@@ -35,8 +22,6 @@ mod completions;
 mod convert;
 mod export;
 mod help;
-#[cfg(kani)]
-mod kani_proofs;
 mod logger;
 mod man;
 mod oracle;
@@ -45,8 +30,6 @@ mod report;
 mod roundtrip;
 mod steps;
 mod term;
-#[cfg(test)]
-mod tests;
 mod warning_class;
 
 use std::io::{self, BufRead, Write};
@@ -61,7 +44,7 @@ use diacraft_mcp::{Backend, ConnectError, ControlClient, DEFAULT_ADDR, connect_o
 use serde_json::{Value, json};
 use term::{Stream, When};
 
-/// mimalloc is the global allocator of the command line on every target but the browser's (owner 2026-11-21). Opening, saving and re-reading a large
+/// mimalloc is the global allocator of the command line on every target but the browser's. Opening, saving and re-reading a large
 /// drawing is mostly many small allocations and frees, and mimalloc does them in less CPU time than the system's allocator. Our budgets count our own
 /// allocations, not the allocator's overhead, so they are unchanged. The web build never compiles it (`Cargo.toml` takes it for the other targets only).
 #[cfg(not(target_arch = "wasm32"))]
@@ -108,7 +91,9 @@ fn usage_error(when: When, error: &str) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    // Not `std::env::args`, which panics on an argument that is not valid Unicode.
+    let (action, fonts, flags, when) = match parsed_action() {
+        Ok(parsed) => parsed,
+        Err(code) => return code,
     };
     match action {
         Action::Version => {
@@ -122,41 +107,73 @@ fn main() -> ExitCode {
         }
         _ => {}
     }
+    let roots = match start_logging_and_roots(&action, flags, when) {
+        Ok(roots) => roots,
+        Err(code) => return code,
+    };
+    let rooted = roots.is_some();
+    let (profile, mut person) = start_build_and_person(&action, rooted);
+    let outcome = guarded_run(action, fonts, roots, &mut person);
+    finish(&mut person, profile.as_ref(), rooted, when, outcome)
+}
+
+/// The arguments read and the colour scanned, or the exit status of a mistake in the line. Not `std::env::args`, which panics on an argument that is not valid Unicode.
+fn parsed_action() -> Result<(Action, FontChoice, RootRequest, When), ExitCode> {
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     // What `--color` asks, read first and loosely: the help and the messages are coloured as asked even when the line is a mistake.
     let when = args::scan_color(&args);
-    let (action, fonts, flags) = match args::parse(&args) {
-        Ok(parsed) => (parsed.action, parsed.fonts, parsed.roots),
-        Err(e) => return usage_error(when, &e),
+    match args::parse(&args) {
+        Ok(parsed) => Ok((parsed.action, parsed.fonts, parsed.roots, when)),
+        Err(e) => Err(usage_error(when, &e)),
+    }
+}
+
+/// The logger started and the folders the process is kept to opened; a folder that is not there is a mistake in the line.
+fn start_logging_and_roots(action: &Action, flags: RootRequest, when: When) -> Result<Option<Arc<AutomationRoots>>, ExitCode> {
     if let Some(note) = logger::init(std::env::var("RUST_LOG").ok().as_deref()) {
         say(io::stderr(), &format!("diacraft-cli: {note}\n"));
     }
     // The folders `mcp` is kept to are made before anything is served: one that is not there is a mistake in the command line, and the server does not start without it, since a
     // server that was asked to keep to folders and does not would be worse than none.
-    let roots = match open_roots(&action, flags) {
+    let roots = match open_roots(action, flags) {
         Ok(roots) => roots,
         Err(e) => {
             complain(when, &e);
-            return ExitCode::from(2);
+            return Err(ExitCode::from(2));
         }
     };
+    if roots.is_some() {
+        say(
+            io::stderr(),
+            "diacraft-cli: settings changes are not saved: this session is kept to automation folders, so the settings stay in memory only\n",
+        );
+    }
+    Ok(roots)
+}
+
+/// The build's git release and year set for the engine, and the person's settings opened for the commands that run a session of this process.
+fn start_build_and_person(action: &Action, rooted: bool) -> (Option<prefs::Shared>, Person) {
     // The git release and the year this build says (`build.rs`): the engine answers them in `app.version`, to a script and to the MCP server.
     diacraft_engine::build_info::set(diacraft_engine::build_info::BuildInfo::new(env!("DIACRAFT_BUILD_GIT"), env!("DIACRAFT_BUILD_YEAR")));
     // The person's settings, for the commands that run a session of this process (`prefs.rs`): opened here, said once if something is wrong, saved when the command ends.
-    let profile = prefs::wants_profile(&action).then(prefs::open).map(|(profile, notes)| {
+    let profile = prefs::wants_profile(action).then(prefs::open).map(|(profile, notes)| {
         for note in notes {
             say(io::stderr(), &format!("diacraft-cli: {note}\n"));
         }
         profile
     });
-    let mut person = prefs::person_of(profile.as_ref());
-    // A panic is a bug. It is caught here and reported as one, so a script sees an exit status and not an abort.
-    let outcome = guard::catch_panic(|| {
+    let person = prefs::person_of(profile.as_ref(), rooted);
+    (profile, person)
+}
+
+/// Runs the command guarded: a panic is a bug, caught here and reported as one, so a script sees an exit status and not an abort.
+fn guarded_run(action: Action, fonts: FontChoice, roots: Option<Arc<AutomationRoots>>, person: &mut Person) -> Result<Result<(), Failure>, String> {
+    guard::catch_panic(|| {
         start_fonts(&action, fonts);
         match action {
             Action::Commands => commands(),
-            Action::Mcp(mode) => mcp(mode, fonts, roots, &mut person),
-            Action::Run(sources) => run(sources, &mut person),
+            Action::Mcp(mode) => mcp(mode, fonts, roots, person),
+            Action::Run(sources) => run(sources, person),
             Action::Oracle(args) => oracle::run(args),
             Action::Export(args) => export::run(args),
             Action::Report(args) => report::run(args),
@@ -167,10 +184,14 @@ fn main() -> ExitCode {
             Action::Man(args) => man::output(&args).map_err(Failure::Message).and_then(|page| write_text(&page)),
             Action::Version | Action::Help => Ok(()),
         }
-    });
+    })
+}
+
+/// Closes the person's settings and gives the command's outcome as the exit status.
+fn finish(person: &mut Person, profile: Option<&prefs::Shared>, rooted: bool, when: When, outcome: Result<Result<(), Failure>, String>) -> ExitCode {
     let themes = std::mem::take(&mut person.themes);
     let languages = person.changed_languages.take();
-    if let Some(note) = profile.as_ref().and_then(|profile| prefs::close(profile, themes, languages)) {
+    if let Some(note) = profile.and_then(|profile| prefs::close(profile, themes, languages, rooted)) {
         say(io::stderr(), &format!("diacraft-cli: {note}\n"));
     }
     match outcome {
@@ -187,7 +208,7 @@ fn main() -> ExitCode {
 }
 
 /// The roots a session of this process is kept to: the flags' and, for a kind that has no flag, the variables'. Only `mcp` has roots: the other commands read and write the paths
-/// their person types. `None`: no roots, so any path the person can reach, as it has been.
+/// their person types. `None`: no roots, so any path the person can reach.
 fn open_roots(action: &Action, flags: RootRequest) -> Result<Option<Arc<AutomationRoots>>, String> {
     if !matches!(action, Action::Mcp(_)) {
         return Ok(None);
@@ -199,7 +220,7 @@ fn open_roots(action: &Action, flags: RootRequest) -> Result<Option<Arc<Automati
 /// set text, and shares them with the engine: its commits measure a text block in the faces an export draws it in
 /// (`diacraft_engine::measure`). The machine's faces and the bundled ones, as the window sets text; `--bundled-fonts` reads nothing from the
 /// machine, so that a run is the same on every machine. `commands` sets no text, `oracle` reads the machine's faces for itself, and `mcp` does
-/// not read them here: it knows only once it has a backend whether the session is its own ([`mcp_on`]).
+/// not read them here: it knows only once it has a backend whether the session is its own (`mcp_on`).
 fn start_fonts(action: &Action, fonts: FontChoice) {
     // A convert to a drawing type draws nothing and sets no text: it opens and saves, and reads no faces.
     let draws = matches!(action, Action::Convert(convert) if matches!(convert.to, ConvertTo::Picture(_)));
@@ -244,16 +265,12 @@ fn open_backend(mode: Mode, default_addr: &str) -> Result<(Backend, Option<Conne
 /// `mcp`: serves standard input and output until the client closes its end. The default mode looks for the app at
 /// [`DEFAULT_ADDR`], once.
 fn mcp(mode: Mode, fonts: FontChoice, roots: Option<Arc<AutomationRoots>>, person: &mut Person) -> Result<(), Failure> {
-    // The server is all agent, so the roots are in force in the whole process: a thread that is not told of them is kept to them too.
-    if let Some(roots) = &roots {
+    // The server is all agent, so the whole process is automation, with the roots in force in it when there are any: a thread that is not told of them is kept to them too.
     file_access::confine_process(roots.clone());
-    }
     mcp_with_roots(mode, DEFAULT_ADDR, fonts, roots, person, io::stdin().lock(), io::stdout().lock())
 }
 
-#[cfg(test)]
-fn mcp_on(mode: Mode, default_addr: &str, fonts: FontChoice, input: impl BufRead, output: impl Write) -> Result<(), Failure> {
-/// [`mcp_on`] kept to `roots`: the server loop runs with them in force on its thread, and says which they are to the person (standard error) and to the client (`initialize`).
+/// `mcp_on` kept to `roots`: the server loop runs as automation with them in force on its thread, and says which they are to the person (standard error) and to the client (`initialize`).
 /// **A session in the running app cannot be kept to roots from here** (the app keeps to the ones it was started with), so a default mode that finds the app with roots asked for
 /// stops, and says what to give instead, and does not go on in an app it cannot keep.
 fn mcp_with_roots(
@@ -285,7 +302,7 @@ fn mcp_with_roots(
     if let Some(why) = why {
         say(io::stderr(), &format!("diacraft-cli: {why}; using a headless session\n"));
     }
-    file_access::confine(roots.as_ref(), || {
+    file_access::confine_automation(roots.as_ref(), || {
         say(io::stderr(), &format!("diacraft-cli: MCP server on stdio, backend: {}\n", backend.describe()));
         let served = serve_with(input, output, &mut backend);
         if let Backend::Headless(session) = &mut backend {
@@ -333,7 +350,7 @@ fn run_steps(session: &mut Session, steps: &[steps::Step]) -> Result<(), Failure
 }
 
 /// A session of this process. When `SOURCE_DATE_EPOCH` is set to a whole number of seconds (the reproducible-builds convention), its clock is pinned to that time, so every
-/// time a command writes into a drawing is the same on every run; unset or not such a number, the system's clock is read as before.
+/// time a command writes into a drawing is the same on every run; unset or not such a number, the system's clock is read.
 pub(crate) fn new_session() -> Session {
     let mut session = Session::new();
     // My Shapes is the folder the window's is, by the same rules: nothing is read or made there until a command asks.
@@ -369,3 +386,11 @@ fn write_text(text: &str) -> Result<(), Failure> {
         Err(e) => Err(Failure::Message(format!("cannot write to standard output: {e}"))),
     }
 }
+
+#[cfg(test)]
+#[path = "../../../unit-tests/apps/diacraft-cli/src/main/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "../../../unit-tests/apps/diacraft-cli/src/main/mcp_on.rs"]
+mod mcp_on;

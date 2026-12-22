@@ -93,6 +93,7 @@ pub const NAMED: &[Named] = &[
     Named { name: "turquoise", extends: Some("fancy"), pairs: colours!("#D5E8D4", "#67AB9F", "#6A9153") },
     Named { name: "yellow", extends: Some("fancy"), pairs: colours!("#FFF2CC", "#FFD966", "#D6B656") },
 ];
+
 /// A named style: the pairs it adds, after the style it extends.
 #[derive(Debug)]
 pub struct Named {
@@ -115,7 +116,6 @@ impl Named {
         self.len() == 0
     }
 }
-
 
 /// The named style a token names, or `None` for a name the stylesheet does not have.
 pub fn find(name: &str) -> Option<&'static Named> {

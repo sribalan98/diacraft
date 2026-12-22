@@ -5,23 +5,31 @@
 //! and of kept elements is held to their caps for the same reason. Nothing here recurses on anything but the shape tree (at most 200 levels, one small
 //! frame each); a kept element is copied with a stack of its own (`kept.rs`).
 
+mod document;
+mod no_sink;
+mod units;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use diacraft_container::limits::{MAX_XML_NODES, XML_DEPTH_CEILING};
 use diacraft_container::xml::{El, Node};
 use diacraft_doc::{
-    Cell, CellExtra, CellName, CellPlace, Cells, ColorEntry, Connect, DocProps, Document, FaceName, ForeignData, FormulaSlot, Kept, Links,
+    Cell, CellExtra, CellName, CellPlace, Cells, Connect, DocProps, Document, FaceName, ForeignData, FormulaSlot, Kept, Links,
     MAX_CELLS_PER_CONTAINER, MAX_COLOR_ENTRIES, MAX_MASTERS, MAX_NAME_BYTES, MAX_PAGES, MAX_ROWS_PER_SECTION, MAX_SECTIONS_PER_SHEET,
     MAX_SHAPE_DEPTH, MAX_SHAPES_PER_PAGE, MAX_STYLES, Master, Media, Page, RawNode, Row, Section, Shape, ShapeType, Sheet, Style, Text, TextPart,
     Theme,
 };
 
-use super::escape::{ATTR_MAX_BYTES, base64_encode, needs_base64};
+use super::escape::{ATTR_MAX_BYTES, needs_base64};
 use super::stamp::{Stamp, stamp_of_bytes};
 use super::stream::TreeSink;
 use super::vocab::{at, el};
 use super::{BlobId, BlobRecord, BlobSink, CodecError, Encoded, OPEN_PART_BYTES, OPEN_TREE_ITEMS, PREFIX, URN, blob_path};
+
+pub(crate) use no_sink::NoSink;
+pub(super) use units::Units;
 
 /// The most items one part may hold: what the XML reader will parse.
 const MAX_PART_ITEMS: u64 = MAX_XML_NODES as u64;
@@ -32,6 +40,8 @@ pub(crate) const MAX_KEPT_DEPTH: usize = 200;
 
 /// The media type a theme part's blob is stored under.
 const THEME_MEDIA_TYPE: &str = "application/vnd.openxmlformats-officedocument.theme+xml";
+
+const _: () = assert!(XML_DEPTH_CEILING >= 2 * MAX_SHAPE_DEPTH, "the shapes and a kept element at their caps must fit the depth ceiling");
 
 /// What makes the trees: the sink, the blobs seen so far, and the items of the part in hand.
 pub(crate) struct Encoder<'b> {
@@ -61,24 +71,6 @@ pub(crate) struct Encoder<'b> {
     /// Whether the cells of each place are written in the order of their names, as the writer of version 1.0 did ([`Encoder::with_cells_by_name`]), and not in the order the place
     /// holds them.
     by_name: bool,
-}
-
-/// The units of a part that the model shares, **by value**: how many places hold each class of equal units, and the name each class was given when it was first
-/// written. A class is named by the address of its first allocation ([`super::byvalue`]), and every allocation of the class is looked up by it. A unit that one place holds
-pub(super) struct Units {
-    held: HashMap<usize, u32>,
-    /// The name each shared class was given when it was written.
-    named: HashMap<usize, u32>,
-    /// The names given so far.
-    given: u32,
-    /// The fingerprint of each unit that was named, by its name: what a `same` inside a later unit is to the fingerprint of that unit ([`super::unitfp`]).
-    fps: HashMap<String, diacraft_doc::stamp::Stamp>,
-    pub(super) fn scan<'a>(own: impl Iterator<Item = &'a Arc<Sheet>>, lists: &[&'a diacraft_doc::ShapeList]) -> Units {
-        let mut classes = super::byvalue::Classifier::new();
-        let super::byvalue::Classes { class, held } = classes.finish();
-    fn class_of(&self, addr: usize) -> usize {
-        self.class.get(&addr).copied().unwrap_or(addr)
-    }
 }
 
 /// The caps of the trees an encode makes: of the items and the bytes of the parts it holds at once, and of each part.
@@ -285,7 +277,7 @@ impl<'b> Encoder<'b> {
         let bad = needs_base64(value);
         if value.len() <= ATTR_MAX_BYTES {
             if bad {
-                e.attrs.push((format!("{name}{}", at::B64_SUFFIX), base64_encode(value.as_bytes())));
+                e.attrs.push((format!("{name}{}", at::B64_SUFFIX), STANDARD.encode(value.as_bytes())));
             } else {
                 e.attrs.push((name.to_owned(), value.to_owned()));
             }
@@ -295,7 +287,7 @@ impl<'b> Encoder<'b> {
         long.attrs.push((at::N_LONG.to_owned(), name.to_owned()));
         let text = if bad {
             long.attrs.push((at::B64.to_owned(), "1".to_owned()));
-            base64_encode(value.as_bytes())
+            STANDARD.encode(value.as_bytes())
         } else {
             value.to_owned()
         };
@@ -400,23 +392,23 @@ impl<'b> Encoder<'b> {
         let Document {
             version,
             title,
-            props,
-            pages,
-            masters,
+            props: _,
+            pages: _,
+            masters: _,
             styles,
-            themes,
-            colors,
-            fonts,
+            themes: _,
+            colors: _,
+            fonts: _,
             sheet,
-            passthrough,
-            diacraft,
+            passthrough: _,
+            diacraft: _,
             ext,
-            parts,
-            vsdx,
-            comments,
-            validation,
-            shape_data_sets,
-            data_sets,
+            parts: _,
+            vsdx: _,
+            comments: _,
+            validation: _,
+            shape_data_sets: _,
+            data_sets: _,
             // A cache of PNGs drawn from the pictures' own bytes, which the engine draws again (`diacraft_doc::standin`).
             stand_ins: _,
         } = doc;
@@ -426,66 +418,9 @@ impl<'b> Encoder<'b> {
         let mut root = self.root(el::DOCUMENT);
         Self::put_u32(&mut root, at::VERSION, *version, Document::CURRENT_VERSION);
         self.put_req(&mut root, at::TITLE, title)?;
-        if **props != DocProps::default() {
-            let e = self.props(props, &mut keyed)?;
-            self.add(&mut root, e)?;
-        }
-        for c in colors.iter() {
-            self.take_keyed(&mut e, &mut keyed, "color", &ix.to_string())?;
-            self.add(&mut root, e)?;
-        }
-        for f in fonts.iter() {
-            let e = self.font(f)?;
-            self.add(&mut root, e)?;
-        }
-        if !is_default_sheet(sheet) {
-            let e = self.sheet(sheet)?;
-            self.add(&mut root, e)?;
-        }
-        for style in styles {
-            let e = self.style(style)?;
-            self.add(&mut root, e)?;
-        }
-        for theme in themes {
-            let e = self.theme(theme)?;
-            self.add(&mut root, e)?;
-        }
-        if let Some(solution) = diacraft {
-            self.add(&mut root, e)?;
-        }
-        if !comments.is_empty() {
-            let e = self.comment_list(comments, &mut keyed)?;
-            self.add(&mut root, e)?;
-        }
-        if !validation.is_empty() || validation.part.is_some() {
-            let e = self.validation_el(validation, &mut keyed)?;
-            self.add(&mut root, e)?;
-        if !shape_data_sets.is_empty() {
-            let mut e = self.elem(el::SHAPE_DATA_SETS);
-            let inner = self.raw_element_el(&shape_data_sets.to_element())?;
-            self.add(&mut e, inner)?;
-            self.add(&mut root, e)?;
-        }
-        if !data_sets.is_unused() {
-            let e = self.data_sets_el(data_sets, &mut keyed)?;
-            self.add(&mut root, e)?;
-        }
-        self.kept(&mut root, passthrough)?;
-        self.ext_slot(&mut root, ext, |enc, o, el| enc.odf_doc(o, el, &mut keyed))?;
-        for p in parts {
-            let e = self.part(p, &mut keyed)?;
-            self.add(&mut root, e)?;
-        }
-        if let Some(h) = vsdx {
-            let e = self.vsdx_held(h, &mut keyed)?;
-            self.add(&mut root, e)?;
-        }
-        for (page, name) in pages.iter().zip(Self::part_names(pages.iter().map(|p| p.id), "pages", "page")) {
-            self.add(&mut root, e)?;
-        }
-        for (master, name) in masters.iter().zip(Self::part_names(masters.iter().map(|m| m.id), "masters", "master")) {
-            self.add(&mut root, e)?;
-        }
+        self.document_own_children(&mut root, &mut keyed, doc)?;
+        self.document_data_children(&mut root, &mut keyed, doc)?;
+        self.document_package_children(&mut root, &mut keyed, doc)?;
         self.finish_part(root)
     }
 
@@ -774,7 +709,7 @@ impl<'b> Encoder<'b> {
         let mut e = self.elem(local);
         let content = if needs_base64(chars) {
             e.attrs.push((at::B64.to_owned(), "1".to_owned()));
-            base64_encode(chars.as_bytes())
+            STANDARD.encode(chars.as_bytes())
         } else {
             chars.to_owned()
         };
@@ -975,6 +910,7 @@ impl<'b> Encoder<'b> {
 fn limit(what: &'static str, max: usize) -> CodecError {
     CodecError::Limit { what, max: u64::try_from(max).unwrap_or(u64::MAX) }
 }
+
 /// The bytes an element has of its own, **at the least** as it is written (an element with no children is written `<name/>`, and one with children has its
 /// closing tag besides, which is counted when the part is measured): its name and the marks round it, and its attributes' names and values and the marks round them.
 /// Its children are their own.
@@ -986,10 +922,9 @@ pub(super) fn element_floor(e: &El) -> u64 {
     total
 }
 
-
 /// Whether a sheet is the empty one, which has no element: nothing in it, and nothing in its slot.
 pub(super) fn is_default_sheet(sheet: &Sheet) -> bool {
-    crate::build::sheet_is_empty(sheet) && sheet.ext.is_empty()
+    crate::sheet::build::sheet_is_empty(sheet) && sheet.ext.is_empty()
 }
 
 fn check_name(name: &str) -> Result<(), CodecError> {
@@ -1085,7 +1020,7 @@ pub fn encode_shape(shape: &Shape, blobs: &mut dyn BlobSink) -> Result<El, Codec
 }
 
 /// One held value of an ODF object, as an element that declares the namespace. What its record kept unknown is not in it: that is in the slot of the object
-/// that owns the record (NP7), which a fragment of the value alone has not.
+/// that owns the record, which a fragment of the value alone has not.
 pub fn encode_held(held: &diacraft_doc::Held, blobs: &mut dyn BlobSink) -> Result<El, CodecError> {
     let mut enc = Encoder::new(blobs);
     enc.begin_part();
@@ -1112,8 +1047,6 @@ pub fn encode_sheet(sheet: &Sheet, blobs: &mut dyn BlobSink) -> Result<El, Codec
     Ok(e)
 }
 
-const _: () = assert!(XML_DEPTH_CEILING >= 2 * MAX_SHAPE_DEPTH, "the shapes and a kept element at their caps must fit the depth ceiling");
-
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/sheetxml/src/model/encode/tests.rs"]
+mod tests;

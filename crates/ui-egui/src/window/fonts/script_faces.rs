@@ -1,15 +1,11 @@
 //! Faces for the scripts the interface fonts may lack: Arabic and Hebrew.
 //!
-//! Hack and Ubuntu Light, the faces the window always carries, have no Arabic and no Hebrew, and nor have most of the open sans families the window prefers
-//! (`UI_FAMILIES`). The window lays out the text a person types in egui's own faces, so without a face for these scripts the text box shows a box for each letter
-//! (it does not panic: egui draws the missing-glyph box of the family's first face, which is `MissingGlyphPolicy::Tofu`, eframe's default). The drawing is not
-//! affected, since the renderer picks a face for each letter from the machine's faces itself.
-//!
-//! For each script this adds **one** face behind the proportional faces, taken from the same database the interface family comes from: first the face the drawing
-//! falls back on for the script's letters ([`FontDb::covering`]), then, when that face is not one egui may take, the first of a short list of open families
-//! that is. A face is taken by the checks the interface faces pass (`safe_interface_outlines`: a static TrueType face whose every glyph passes the bounded path
-//! sink, within the size and count budgets), and its bytes are capped before they are copied. A script no admitted face has is left out, and the box shows boxes for it
-//! as before. This runs where `font_definitions_with` runs, on the worker that prepares the interface fonts, never on the thread of the window.
+//! Hack, Ubuntu Light and most open sans families the window prefers (`UI_FAMILIES`) have neither, and egui lays out what a person types in its
+//! own faces, so without one a text box shows a box for each letter; the drawing is not affected, since the renderer picks its own faces. For
+//! each script this adds one face behind the proportional faces, from the database the interface family comes from: the face the drawing falls
+//! back on ([`FontDb::covering`]) when egui may take it, else the first of a short list of open families. A face passes the interface faces'
+//! checks (`safe_interface_outlines`) and its bytes are capped before they are copied; a script no admitted face has is left out. It runs where
+//! `font_definitions_with` runs, on the interface fonts' worker, never on the window's thread.
 
 use diacraft_fonts::{Face, FontDb, FontStyle, MatchKind};
 use egui::{FontDefinitions, FontFamily};
@@ -30,13 +26,13 @@ const SCRIPTS: [Script; 2] = [
         families: &["Noto Sans Hebrew", "DejaVu Sans", "Liberation Sans", "Noto Serif Hebrew", "Heebo", "Rubik", "Assistant"],
     },
 ];
+
 /// A script the box must be able to show, the letters a face has to have for it, and open families to try when the database's own choice is not admitted.
 struct Script {
     name: &'static str,
     letters: &'static [char],
     families: &'static [&'static str],
 }
-
 
 /// Whether egui may take `face` for text in `script`: upright, of ordinary weight, with the script's letters, and passing the checks of the interface faces.
 fn admitted(face: &Face, script: &Script) -> bool {

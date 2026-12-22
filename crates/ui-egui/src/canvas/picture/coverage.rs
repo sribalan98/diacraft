@@ -1,3 +1,5 @@
+//! A part of a page, in inches from its lower left corner, y up.
+
 /// A part of a page, in inches from its lower left corner, y up.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Coverage {
@@ -14,3 +16,6 @@ impl Coverage {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/canvas/picture/coverage/tests.rs"]
+mod tests;

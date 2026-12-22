@@ -14,9 +14,11 @@ use diacraft_doc::{Cell, CellAddr, Document, Owner, RowKey, ShapeRef, SheetRef, 
 use diacraft_geom::kurbo::{ParamCurve, PathSeg};
 use diacraft_geom::{GeomRow, build_paths};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
-use diacraft_units::Unit::{AngleDefault, DrawingDefault};
+use diacraft_units::Unit::DrawingDefault;
 
 use crate::{E, check_table_on, eval_on, probe, probe_addr};
+
+const TABLE: &str = include_str!("path_functions.tsv");
 
 /// A row of a `Geometry` section: its type and its cells.
 pub struct R(&'static str, Vec<(&'static str, f64)>);
@@ -118,18 +120,33 @@ fn number(setup: impl Fn(ShapeBuilder) -> ShapeBuilder, formula: &str) -> f64 {
 
 // ---- the shared vectors ---------------------------------------------------------------------------------------------------------
 
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn vectors(case: &str) -> Vec<(&'static str, &'static str, E)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "n" => E::N(r.f64("number")),
+                "u" => E::U(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap()),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                other => panic!("path_functions.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
+}
+
 /// The results are of the path's own frame, whatever the pose of the shape: (3, 2), a quarter turn and 8.
 /// Naive: answering in the parent's frame gives (10.5, 8.5) and 180 degrees.
 #[test]
 fn travel_a_turned_flipped_shape_answers_as_if_it_were_not() {
     expect_point("TRAVEL", path_shape, "POINTALONGPATH(Geometry1.Path,0.625)", (3.0, 2.0), 1e-9);
-    check_table_on(
-        path_shape,
-        &[
-            ("TRAVEL", "ANGLEALONGPATH(Geometry1.Path,0.625)", E::U(FRAC_PI_2, AngleDefault)),
-            ("TRAVEL", "PATHLENGTH(Geometry1.Path)", E::U(8.0, DrawingDefault)),
-        ],
-    );
+    check_table_on(path_shape, &vectors("travel_a_turned_flipped_shape_answers_as_if_it_were_not"));
     // The point is tagged with the shape that holds the path, so `PAR` carries it from there: (10.5, 8.5), the naive answer, is where it lands.
     expect_point("TRAVEL", path_shape, "PAR(POINTALONGPATH(Geometry1.Path,0.625))", (10.5, 8.5), 1e-9);
     // And a shape with no pose gives the same.
@@ -195,14 +212,7 @@ fn rounding_and_walks_are_the_same_on_a_grouped_turned_flipped_shape() {
 /// Naive: `#REF!` for a segment below 1; the third as the travel gives 90 degrees.
 #[test]
 fn travel_a_segment_below_one_is_no_segment() {
-    check_table_on(
-        path_shape,
-        &[
-            ("TRAVEL", "ANGLEALONGPATH(Geometry1.Path,0.25,0.75)", E::U(0.0, AngleDefault)),
-            ("TRAVEL", "ANGLEALONGPATH(Geometry1.Path,0.25,-3)", E::U(0.0, AngleDefault)),
-            ("TRAVEL", "PATHLENGTH(Geometry1.Path,0.5)", E::U(8.0, DrawingDefault)),
-        ],
-    );
+    check_table_on(path_shape, &vectors("travel_a_segment_below_one_is_no_segment"));
 }
 
 /// `IF` chooses the section and only the branch taken is looked at. Naive: both branches give `#REF!`.
@@ -217,31 +227,9 @@ fn travel_if_may_choose_the_path() {
 /// the fraction. Naive: (1, 1) and 0 with no error. `PATHLENGTH` is 0.
 #[test]
 fn travel_a_missing_path_and_a_path_with_no_length() {
-    check_table_on(
-        path_shape,
-        &[
-            ("TRAVEL", "PNTX(POINTALONGPATH(Geometry9.Path,0.625))", E::Err(Ref)),
-            ("TRAVEL", "NEARESTPOINTONPATH(Geometry9.Path,4,3)", E::Err(Ref)),
-            ("PATHLENGTH", "PATHLENGTH(Geometry9.Path)", E::Err(Ref)),
-            ("DISTTOPATH", "DISTTOPATH(Geometry9.Path,1,1)", E::Err(Ref)),
-            ("SEGMENTCOUNT", "SEGMENTCOUNT(Geometry9.Path)", E::Err(Ref)),
-            ("PATHSEGMENT", "PATHSEGMENT(Geometry9.Path,0.5)", E::Err(Ref)),
-            ("ANGLEALONGPATH", "ANGLEALONGPATH(Geometry9.Path,0.5)", E::Err(Ref)),
-        ],
-    );
+    check_table_on(path_shape, &vectors("travel_a_missing_path_and_a_path_with_no_length"));
     let dot = |s: ShapeBuilder| section(s, 0, vec![mv(1.0, 1.0), ln(1.0, 1.0)]);
-    check_table_on(
-        dot,
-        &[
-            ("TRAVEL", "PNTX(POINTALONGPATH(Geometry1.Path,0.5))", E::Err(Ref)),
-            ("TRAVEL", "NEARESTPOINTONPATH(Geometry1.Path,4,3)", E::Err(Ref)),
-            ("TRAVEL", "ANGLEALONGPATH(Geometry1.Path,0)", E::Err(Ref)),
-            ("TRAVEL", "DISTTOPATH(Geometry1.Path,4,3)", E::Err(Ref)),
-            ("TRAVEL", "PATHSEGMENT(Geometry1.Path,0)", E::Err(Ref)),
-            ("PATHLENGTH", "PATHLENGTH(Geometry1.Path)", E::U(0.0, DrawingDefault)),
-            ("SEGMENTCOUNT", "SEGMENTCOUNT(Geometry1.Path)", E::N(1.0)),
-        ],
-    );
+    check_table_on(dot, &vectors("travel_a_missing_path_and_a_path_with_no_length_2"));
 }
 
 /// A section with `NoShow` 1 reads like any other. Naive: a hidden section as missing is `#REF!`.
@@ -258,15 +246,7 @@ fn travel_a_hidden_section_is_a_path() {
 /// A move to (0, 0) and a line to (-3, -1), travel 0.25: about -2.81984. Naive: 0 to 2 pi gives 3.46334.
 #[test]
 fn anglealongpath_vectors() {
-    check_table_on(
-        path_shape,
-        &[
-            ("ANGLEALONGPATH", "ANGLEALONGPATH(Geometry1.Path,0.625)", E::U(FRAC_PI_2, AngleDefault)),
-            ("ANGLEALONGPATH", "ANGLEALONGPATH(Geometry1.Path,0.625,1)", E::U(0.0, AngleDefault)),
-            ("ANGLEALONGPATH", "ANGLEALONGPATH(Geometry1.Path,0.625,2)", E::U(FRAC_PI_2, AngleDefault)),
-            ("ANGLEALONGPATH", "ANGLEALONGPATH(Geometry1.Path,0.625,3)", E::Err(Ref)),
-        ],
-    );
+    check_table_on(path_shape, &vectors("anglealongpath_vectors"));
     let down_left = |s: ShapeBuilder| section(s, 0, vec![mv(0.0, 0.0), ln(-3.0, -1.0)]);
     let a = number(down_left, "ANGLEALONGPATH(Geometry1.Path,0.25)");
     assert!(near(a, (-1.0f64).atan2(-3.0), 1e-12) && near(a, -2.81984, 1e-5), "{a}");
@@ -319,10 +299,7 @@ fn boundingboxdist_vectors() {
     check_table_on(rect, &rows);
     check_table_on(rect, &[("BOUNDINGBOXDIST", "BOUNDINGBOXDIST(8)", E::Err(Bad))]);
     let turned = |s: ShapeBuilder| rect(s).cell("Angle", &FRAC_PI_2.to_string());
-    check_table_on(
-        turned,
-        &[("BOUNDINGBOXDIST", "BOUNDINGBOXDIST(0)", E::U(2.0, DrawingDefault)), ("BOUNDINGBOXDIST", "BOUNDINGBOXDIST(1)", E::U(4.0, DrawingDefault))],
-    );
+    check_table_on(turned, &vectors("boundingboxdist_vectors"));
 }
 
 /// A shape with no path has its upright width-height box, and a group's box holds its members, carried to the group's
@@ -331,15 +308,7 @@ fn boundingboxdist_vectors() {
 fn a_box_with_no_path_is_the_size_and_a_group_holds_its_members() {
     let bare =
         |s: ShapeBuilder| s.cell("Width", "3").cell("Height", "2").cell("PinX", "5").cell("PinY", "5").cell("LocPinX", "1").cell("LocPinY", "1");
-    check_table_on(
-        bare,
-        &[
-            ("BOUNDINGBOXRECT", "BOUNDINGBOXRECT(0)", E::U(4.0, DrawingDefault)),
-            ("BOUNDINGBOXRECT", "BOUNDINGBOXRECT(1)", E::U(7.0, DrawingDefault)),
-            ("BOUNDINGBOXRECT", "BOUNDINGBOXRECT(2)", E::U(6.0, DrawingDefault)),
-            ("BOUNDINGBOXRECT", "BOUNDINGBOXRECT(3)", E::U(4.0, DrawingDefault)),
-        ],
-    );
+    check_table_on(bare, &vectors("a_box_with_no_path_is_the_size_and_a_group_holds_its_members"));
     // A group with no path of its own, holding a member whose path runs (0, 0) to (6, 4) at pin (2, 2) with local pin (0, 0): the box of the group
     // in its frame is (2, 2) to (8, 6), and the group's pin sits at (10, 10) with local pin (0, 0).
     let doc_of = |hidden: bool, formula: &str| -> Value {
@@ -372,16 +341,7 @@ fn a_box_with_no_path_is_the_size_and_a_group_holds_its_members() {
 /// +y. Naive: an unsigned distance gives 1 for the second; the sign from the path's sense alone gives 1 for the third.
 #[test]
 fn disttopath_vectors() {
-    check_table_on(
-        path_shape,
-        &[
-            ("DISTTOPATH", "DISTTOPATH(Geometry1.Path,1,1)", E::U(1.0, DrawingDefault)),
-            ("DISTTOPATH", "DISTTOPATH(Geometry1.Path,1,-1)", E::U(-1.0, DrawingDefault)),
-            ("DISTTOPATH", "DISTTOPATH(Geometry1.Path,4,3)", E::U(-1.0, DrawingDefault)),
-            ("DISTTOPATH", "DISTTOPATH(Geometry1.Path,2,0)", E::U(0.0, DrawingDefault)),
-            ("DISTTOPATH", "DISTTOPATH(Geometry1.Path,2,3)", E::U(1.0, DrawingDefault)),
-        ],
-    );
+    check_table_on(path_shape, &vectors("disttopath_vectors"));
 }
 
 /// (1, 1) is 0.125 and (4, 3) is 0.75, on the turned shape. Naive: x, y in the parent's frame
@@ -389,22 +349,9 @@ fn disttopath_vectors() {
 /// unclamped gives -1.25 and 2.25.
 #[test]
 fn nearestpointonpath_vectors() {
-    check_table_on(
-        path_shape,
-        &[
-            ("NEARESTPOINTONPATH", "NEARESTPOINTONPATH(Geometry1.Path,1,1)", E::N(0.125)),
-            ("NEARESTPOINTONPATH", "NEARESTPOINTONPATH(Geometry1.Path,4,3)", E::N(0.75)),
-        ],
-    );
+    check_table_on(path_shape, &vectors("nearestpointonpath_vectors"));
     let line = |s: ShapeBuilder| section(s, 0, vec![mv(0.0, 0.0), ln(4.0, 0.0)]);
-    check_table_on(
-        line,
-        &[
-            ("NEARESTPOINTONPATH", "NEARESTPOINTONPATH(Geometry1.Path,-5,1)", E::N(0.0)),
-            ("NEARESTPOINTONPATH", "NEARESTPOINTONPATH(Geometry1.Path,9,1)", E::N(1.0)),
-            ("NEARESTPOINTONPATH", "NEARESTPOINTONPATH(Geometry1.Path,2,5)", E::N(0.5)),
-        ],
-    );
+    check_table_on(line, &vectors("nearestpointonpath_vectors_2"));
     // Of two equally near places the earlier counts, so the middle of an open path's ends (a U) gives the first end.
     let u = |s: ShapeBuilder| section(s, 0, vec![mv(0.0, 0.0), ln(0.0, 3.0), ln(4.0, 3.0), ln(4.0, 0.0)]);
     check_table_on(u, &[("NEARESTPOINTONPATH", "NEARESTPOINTONPATH(Geometry1.Path,2,-5)", E::N(0.0))]);
@@ -420,15 +367,7 @@ fn nearestpointonpath_vectors() {
 fn pathlength_vectors() {
     let triangle = |s: ShapeBuilder| section(s, 0, vec![mv(0.0, 0.0), ln(3.0, 0.0), ln(3.0, 4.0)]);
     check_table_on(triangle, &[("PATHLENGTH", "PATHLENGTH(Geometry1.Path)", E::U(7.0, DrawingDefault))]);
-    check_table_on(
-        path_shape,
-        &[
-            ("PATHLENGTH", "PATHLENGTH(Geometry1.Path,2)", E::U(5.0, DrawingDefault)),
-            ("PATHLENGTH", "PATHLENGTH(Geometry1.Path,1)", E::U(3.0, DrawingDefault)),
-            ("PATHLENGTH", "PATHLENGTH(Geometry1.Path,3)", E::Err(Ref)),
-            ("PATHLENGTH", "PATHLENGTH(Geometry1.Path,2.9)", E::U(5.0, DrawingDefault)),
-        ],
-    );
+    check_table_on(path_shape, &vectors("pathlength_vectors"));
     let circle = |s: ShapeBuilder| section(s, 0, vec![R("Ellipse", vec![("X", 1.0), ("Y", 1.0), ("A", 2.0), ("B", 1.0), ("C", 1.0), ("D", 2.0)])]);
     assert!(near(number(circle, "PATHLENGTH(Geometry1.Path)"), 2.0 * PI, 1e-5));
     let half = |s: ShapeBuilder| section(s, 0, vec![mv(0.0, 0.0), arc(2.0, 0.0, 1.0)]);
@@ -444,17 +383,7 @@ fn pathlength_vectors() {
 /// 1 (a project rule), and travel 0 is 1. Naive: the row number, which counts the move, gives 2 and 2. 2, not 3 rows.
 #[test]
 fn pathsegment_and_segmentcount_vectors() {
-    check_table_on(
-        path_shape,
-        &[
-            ("PATHSEGMENT", "PATHSEGMENT(Geometry1.Path,0.25)", E::N(1.0)),
-            ("PATHSEGMENT", "PATHSEGMENT(Geometry1.Path,0.625)", E::N(2.0)),
-            ("PATHSEGMENT", "PATHSEGMENT(Geometry1.Path,0.375)", E::N(1.0)),
-            ("PATHSEGMENT", "PATHSEGMENT(Geometry1.Path,0)", E::N(1.0)),
-            ("PATHSEGMENT", "PATHSEGMENT(Geometry1.Path,1)", E::N(2.0)),
-            ("SEGMENTCOUNT", "SEGMENTCOUNT(Geometry1.Path)", E::N(2.0)),
-        ],
-    );
+    check_table_on(path_shape, &vectors("pathsegment_and_segmentcount_vectors"));
     // A spline run (a `SplineStart` and its knots) is one segment, and an `Ellipse` one.
     let spline = |s: ShapeBuilder| {
         section(
@@ -496,23 +425,7 @@ fn pointalongpath_vectors() {
 /// of arguments is `#VALUE!`; an error in an argument comes back.
 #[test]
 fn arguments_are_checked() {
-    check_table_on(
-        path_shape,
-        &[
-            ("TRAVEL", "PNTX(POINTALONGPATH(Geometry1.Path,1.5))", E::Err(Bad)),
-            ("TRAVEL", "PNTX(POINTALONGPATH(Geometry1.Path,-0.5))", E::Err(Bad)),
-            ("TRAVEL", "ANGLEALONGPATH(Geometry1.Path,2)", E::Err(Bad)),
-            ("TRAVEL", "PATHSEGMENT(Geometry1.Path,-1)", E::Err(Bad)),
-            ("TRAVEL", "PATHLENGTH(Width)", E::Err(Bad)),
-            ("TRAVEL", "PATHLENGTH(3)", E::Err(Bad)),
-            ("ALL", "PATHLENGTH()", E::Err(Bad)),
-            ("ALL", "PATHLENGTH(Geometry1.Path,1,2)", E::Err(Bad)),
-            ("ALL", "POINTALONGPATH(Geometry1.Path)", E::Err(Bad)),
-            ("ALL", "NEARESTPOINTONPATH(Geometry1.Path,1)", E::Err(Bad)),
-            ("ALL", "ANGLEALONGPATH(Geometry1.Path,1/0)", E::Err(diacraft_calc::CellError::DivZero)),
-            ("ALL", "NEARESTPOINTONPATH(Geometry1.Path,REF(),1)", E::Err(Ref)),
-        ],
-    );
+    check_table_on(path_shape, &vectors("arguments_are_checked"));
     // A travel a rounding error past 1 is the end: NEARESTPOINTONPATH can feed POINTALONGPATH one.
     expect_point("TRAVEL", path_shape, "POINTALONGPATH(Geometry1.Path,1.0000000001)", (3.0, 5.0), 1e-9);
     expect_point("TRAVEL", path_shape, "POINTALONGPATH(Geometry1.Path,-0.0000000001)", (0.0, 0.0), 1e-9);
@@ -751,7 +664,7 @@ fn a_path_of_another_shape_is_walked_in_its_frame() {
     assert!(near(x.stored, 11.0, 1e-9) && near(y.stored, 19.0, 1e-9), "{x:?} {y:?}");
 }
 
-// ----: constructors, the spline cap, degenerate curves, cycles, InfiniteLine, the half turn, the box's depth -------------------
+// constructors, the spline cap, degenerate curves, cycles, InfiniteLine, the half turn, the box's depth -------------------
 
 /// `NURBS(1, 0, 1, 1, ...)` with this many tuples: a degree of 0 is no curve, so the row is skipped as soon as it is read, and its cost is the
 /// reading of its constructor and no spline.
@@ -777,7 +690,7 @@ fn shared_constructor(s: ShapeBuilder, rows: usize, tuples: usize) -> ShapeBuild
     s
 }
 
-/// M2: a constructor a row reads is charged before it is copied into the row, at a step to 64 bytes, and held while the section is drawn: rows
+/// A constructor a row reads is charged before it is copied into the row, at a step to 64 bytes, and held while the section is drawn: rows
 /// that all read one big constructor cost that many times its size in steps, and a budget smaller than that ends the run before the copies.
 #[test]
 fn rows_that_read_one_big_constructor_are_charged_for_it() {
@@ -803,7 +716,7 @@ fn rows_that_read_one_big_constructor_are_charged_for_it() {
     assert_eq!(v, Value::Error(diacraft_calc::rules::LOOP_ERROR));
 }
 
-/// M3: a section whose splines need more work than the budget leaves is the loop error and never a path short of its curves. Six curves of degree
+/// A section whose splines need more work than the budget leaves is the loop error and never a path short of its curves. Six curves of degree
 /// 12 through 60 points need 21 million multiplications, 41,000 steps' worth, and some 6,000 pieces: with a budget of 30,000 steps the steps for
 /// the pieces are there and the cap the splines get from what is left, 15 million, is not, so the work is the limit that stops the section.
 #[test]
@@ -845,7 +758,7 @@ fn a_section_whose_splines_pass_their_work_is_an_error_and_not_a_short_path() {
     assert_eq!(v, Value::Number(whole));
 }
 
-/// M4: a curve whose control polygon has no length has none: kurbo's arc length of a quadratic whose three points coincide is not a number, and
+/// A curve whose control polygon has no length has none: kurbo's arc length of a quadratic whose three points coincide is not a number, and
 /// that made the whole section an error. A `RelQuadBezTo` and a `RelCubBezTo` on a shape of no size (their points are shares of 0) are such
 /// curves.
 #[test]
@@ -863,16 +776,7 @@ fn a_curve_on_a_shape_of_no_size_has_no_length_and_is_no_error() {
         .cell("Width", "0")
         .cell("Height", "0")
     };
-    check_table_on(
-        flat,
-        &[
-            ("M4", "PATHLENGTH(Geometry1.Path)", E::U(0.0, DrawingDefault)),
-            ("M4", "PATHLENGTH(Geometry1.Path,2)", E::U(0.0, DrawingDefault)),
-            ("M4", "SEGMENTCOUNT(Geometry1.Path)", E::N(2.0)),
-            ("TRAVEL", "PNTX(POINTALONGPATH(Geometry1.Path,0.5))", E::Err(Ref)),
-            ("TRAVEL", "NEARESTPOINTONPATH(Geometry1.Path,1,1)", E::Err(Ref)),
-        ],
-    );
+    check_table_on(flat, &vectors("a_curve_on_a_shape_of_no_size_has_no_length_and_is_no_error"));
     // The same curves on a shape with a size are walked.
     let sized = |s: ShapeBuilder| flat(s).cell("Width", "4").cell("Height", "2");
     let Value::Number(q) = eval_on(sized, "PATHLENGTH(Geometry1.Path)") else { panic!("not a number") };
@@ -922,18 +826,7 @@ fn the_oracle_takes_minus_pi_and_plus_pi_as_one_direction() {
 fn an_infinite_line_is_no_part_of_a_path() {
     let line = R("InfiniteLine", vec![("X", 0.0), ("Y", 0.0), ("A", 1.0), ("B", 1.0)]);
     let only = |s: ShapeBuilder| section(s, 0, vec![R("InfiniteLine", vec![("X", 0.0), ("Y", 0.0), ("A", 1.0), ("B", 1.0)])]);
-    check_table_on(
-        only,
-        &[
-            ("TRAVEL", "PNTX(POINTALONGPATH(Geometry1.Path,0.5))", E::Err(Ref)),
-            ("TRAVEL", "ANGLEALONGPATH(Geometry1.Path,0.5)", E::Err(Ref)),
-            ("TRAVEL", "NEARESTPOINTONPATH(Geometry1.Path,1,1)", E::Err(Ref)),
-            ("TRAVEL", "DISTTOPATH(Geometry1.Path,1,1)", E::Err(Ref)),
-            ("TRAVEL", "PATHSEGMENT(Geometry1.Path,0.5)", E::Err(Ref)),
-            ("PATHLENGTH", "PATHLENGTH(Geometry1.Path)", E::U(0.0, DrawingDefault)),
-            ("TRAVEL", "SEGMENTCOUNT(Geometry1.Path)", E::N(0.0)),
-        ],
-    );
+    check_table_on(only, &vectors("an_infinite_line_is_no_part_of_a_path"));
     let beside = |s: ShapeBuilder| {
         let _ = &line;
         section(
@@ -1073,8 +966,8 @@ fn the_real_salt_passes_the_path_functions_and_fails_an_echo() {
 }
 
 // ---- hostile sections and the cost of a walk, to a count ------------------------------------------------------------------------------
-
 /// The steps one evaluation of `formula` takes on a shape with a path of `rows` rows (a zigzag of lines), and the value it gave.
+#[expect(clippy::cast_precision_loss, reason = "the test's counts are small")]
 fn cost(rows: usize, formula: &str, budget: Budget) -> (u64, bool, Value) {
     let mut r = vec![mv(0.0, 0.0)];
     for i in 0..rows {
@@ -1085,10 +978,10 @@ fn cost(rows: usize, formula: &str, budget: Budget) -> (u64, bool, Value) {
     let v = Evaluator::new(&doc, &mut ctx).evaluate(&at);
     (ctx.stats.steps, ctx.stats.budget_exhausted, v)
 }
-
 /// A walk costs steps in proportion to the rows of the section it reads, a few for each row and no more: doubling the rows doubles the steps
 /// (to within the formula's own), for every function, and a section of a thousand rows is well inside the default budget.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's counts are small")]
 fn a_walk_costs_steps_in_proportion_to_its_rows() {
     for formula in [
         "PATHLENGTH(Geometry1.Path)",
@@ -1230,7 +1123,7 @@ fn hostile_rows_give_errors_not_panics() {
     assert!(matches!(v, Value::Error(_)), "{v:?}");
 }
 
-// ----: the draws a function holds, a themed Rounding that reads its own path, the nearest place at a curve's start --------------
+// the draws a function holds, a themed Rounding that reads its own path, the nearest place at a curve's start --------------
 
 /// A shape with a move and one `PolylineTo` row whose `A` is a `POLYLINE` of `points` vertices: a path of that many steps from one row.
 fn long_polyline(s: ShapeBuilder, points: usize) -> ShapeBuilder {
@@ -1307,8 +1200,8 @@ fn a_themed_rounding_that_walks_its_own_section_is_a_cycle_and_not_a_deep_recurs
 }
 
 /// The nearest place to a point behind the start of a curve is the start: 0 of the way, whatever the first row is. A path of a move
-/// then a `RelQuadBezTo` and a point behind its start used to give the quad's end (kurbo's arc length of a degenerate quadratic is not a
-/// number, and `f64::min` took the piece's whole length), with `DISTTOPATH` signed there.
+/// then a `RelQuadBezTo` and a point behind its start gives neither the quad's end (kurbo's arc length of a degenerate quadratic is not a
+/// number, and `f64::min` would take the piece's whole length) nor a `DISTTOPATH` with the sign it has there.
 #[test]
 fn the_nearest_place_behind_the_start_of_a_curve_is_the_start() {
     let curve = |s: ShapeBuilder| {

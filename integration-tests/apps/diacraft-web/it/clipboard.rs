@@ -169,7 +169,7 @@ fn the_mark_goes_on_the_fragment_and_is_read_back_only_in_its_own_form() {
     assert_eq!(mark_html("no fragment here", OWN), "no fragment here");
 }
 
-/// One item with the shapes' bytes as a web custom format and no plain text, as the owner ruled.
+/// One item with the shapes' bytes as a web custom format and no plain text.
 #[test]
 fn a_shapes_copy_writes_the_shapes_and_the_marked_html_and_no_plain_text() {
     // Bytes of the shapes format: the web page's copy is the fragment without the path of its drawing, which a marker never has.

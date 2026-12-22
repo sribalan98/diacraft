@@ -102,4 +102,5 @@ pub fn shares(root: &Path, rows: &Rows) -> Result<Vec<Share>, String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/xtask/src/code/i18n/report/tests.rs"]
 mod tests;

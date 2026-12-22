@@ -39,7 +39,7 @@ On a touch screen, a second tap on a selected shape opens the strip alone: see [
 
 Right-click the text you are typing. The menu of the text opens, with the text toolbar above it, and the text stays open with the same words selected. A right-click on selected words keeps them selected; elsewhere in the text it moves the caret there.
 
-The menu has [Cut](ctl:CanvasCut), [Copy](ctl:CanvasCopy), [Paste](ctl:CanvasPaste), [Font...](ctl:TextFont), [Paragraph...](ctl:TextParagraph), [Bullets](ctl:TextBullets) and [Insert Field...](ctl:TextInsertField). Text Ruler and Reconvert are grey: DiaCraft does not have them yet. In the web app, Paste is grey too: press [Ctrl+V](key:Ctrl+V) in the text. On a [misspelled word](topic:edit-text#spelling), the menu starts with suggestions, **Ignore All** and **Add to Dictionary**.
+The menu has [Cut](ctl:CanvasCut), [Copy](ctl:CanvasCopy), [Paste](ctl:CanvasPaste), [Font...](ctl:TextFont), [Paragraph...](ctl:TextParagraph), [Bullets](ctl:TextBullets) and [Insert Field...](ctl:TextInsertField). Text Ruler and Reconvert are grey: DiaCraft does not have them. In the web app, Paste is grey too: press [Ctrl+V](key:Ctrl+V) in the text. On a [misspelled word](topic:edit-text#spelling), the menu starts with suggestions, **Ignore All** and **Add to Dictionary**.
 
 | Button | What it changes |
 |---|---|
@@ -49,7 +49,7 @@ The menu has [Cut](ctl:CanvasCut), [Copy](ctl:CanvasCopy), [Paste](ctl:CanvasPas
 | [Fill](ctl:FillColorGallery), [Line](ctl:LineColorGallery), [Format Painter](ctl:FormatPainter) | The shape whose text is open. |
 | Bring Forward, Send Backward | The order of that shape. They are grey while no other shape stands beside it. |
 
-The left part of [Font Color](ctl:FontColorGallery), [Fill](ctl:FillColorGallery) and [Line](ctl:LineColorGallery) gives the colour on its bar: red, yellow and blue at first, then the colour you picked last from that button's arrow.
+The left part of [Font Color](ctl:FontColorGallery), [Fill](ctl:FillColorGallery) and [Line](ctl:LineColorGallery) gives the colour on its bar. That is red, yellow and blue at first, then the colour you picked last from that button's arrow.
 
 Press [Shift+F10](key:Shift+F10) in the text to open the menu alone, with no strip. [Esc](key:Escape) closes the menu or the strip and keeps the text open.
 

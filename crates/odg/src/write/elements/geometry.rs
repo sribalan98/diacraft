@@ -1,21 +1,14 @@
-//! A shape's outline written back:
-//! the `Geometry` sections of the model as the attribute that holds the outline in the file.
+//! A shape's outline written back: the `Geometry` sections of the model as the attribute that holds the outline in the file.
 //!
-//! * **`draw:points`** of a polygon or polyline: integers in the element's own view box, from the section's `RelMoveTo` and `RelLineTo` rows (a polygon's
-//!   closing row left out). A point that does not fall on the integer grid of the view box within 1E-6 of its width is refused in words (scaling the view
-//!   box by a power of ten, as the table says, is not written yet).
-//! * **`svg:d`** of a path: the sections as `M`, `L`, `C`, `Q` and `Z`, in the element's own view box, which stays. A section that ends where it began
-//!   closes with `Z`, so that the reader finds it closed again.
-//! * **`draw:enhanced-path`** of a custom shape: the rows of tier 1 (a `MoveTo` and `LineTo` outline in the forms DiaCraft's basic shapes use, a
-//!   lone `Ellipse` in the form of V50) as `M`, `L`, `Z` and `U`, in the 21600 view box, as give them. Any other row is refused in words:
-//!   its form is tier 2, which the tier-2 writer writes.
-//! * **`draw:enhanced-path` of a new custom shape** ([`new_outline`]): the sets of R30 (a section that is not filled, not stroked or not shown goes in a set with
-//!   `F`, `S` or both), the polylines of the table (an `L` for each vertex of a `PolylineTo` row's `A` cell and one for its end) and its arcs and ellipses (`A` and `W` on the
-//!   ellipse's box, `U`; a turned arc or ellipse as curves), splines, and a line with no end as what of it is on the page, for a shape the save adds. [`enhanced_path`] stays the writer of the
-//!   outline of a shape of the file whose geometry was edited, which writes only what the reader gives back as the same rows.
-//! * **`draw:modifiers`**: the values a handle drag changed, in their places.
-//!
-//! Every function gives the text or the words of why not; none guesses.
+//! `draw:points` of a polygon or a polyline ([`points_text`]), `svg:d` of a path ([`path_text`]), `draw:enhanced-path` of a custom shape of the file
+//! ([`enhanced_path`], [`file_outline`]) and of a new one ([`new_outline`]: the sets of R30, the polylines, arcs and ellipses of R33, splines, and a
+//! line with no end as what of it is on the page), and `draw:modifiers`, the values a handle drag changed, in their places. Every function gives the
+//! text or the words of why not; none guesses.
+mod glue_frame;
+mod page_window;
+mod run;
+mod sec;
+mod size;
 
 use std::sync::Arc;
 
@@ -25,9 +18,14 @@ use diacraft_geom::kurbo::{Point, Rect, Size as CurveSize};
 use diacraft_geom::{Bound, DrawStep, GeomRow, InfiniteLine, Nurbs, Polyline, build_row_draws, elliptical_arc};
 use diacraft_sort::SharedSort as _;
 
-use crate::read::Affine;
-use crate::read::geometry::ViewBox;
-use crate::read::names::Ns;
+use crate::read::elements::geometry::ViewBox;
+use crate::read::values::names::Ns;
+pub(crate) use glue_frame::GlueFrame;
+pub(crate) use page_window::PageWindow;
+use run::Run;
+use sec::Sec;
+use size::Size;
+
 /// The most a coordinate or a modifier may be when it is written: the bound `points_text` always had (a row of `Width*1e300`
 /// was written as `inf`).
 const MOST: f64 = 1e15;
@@ -36,7 +34,6 @@ const WORDS_RANGE: &str = "a coordinate or a modifier too large to write (past 1
 
 const WORDS_FORM: &str = "an outline whose rows are not the plain lines and curves the reader reads from a file (a later version writes tier 2)";
 
-/// The points of the one section of a polygon or polyline, in the view box `vb`, as the text of `draw:points`.
 // ---- the outline of a new custom shape: sets and arcs ------------------------------------------------------------------------------------
 
 /// The view box a new custom shape's path is written in.
@@ -105,29 +102,11 @@ enum Piece {
     },
 }
 
-struct Run {
-    start: Pt,
-    pieces: Vec<Piece>,
-    fn closed(&self) -> bool {
-        !self.pieces.is_empty() && self.end() == self.start
-    }
-}
-
 #[derive(Debug)]
 enum Body {
     Runs(Vec<Run>),
     /// A whole ellipse: its centre and half-axes in the view box.
     Ellipse([f64; 4]),
-}
-
-#[derive(Debug)]
-struct Sec {
-    body: Body,
-    no_fill: bool,
-    no_line: bool,
-    no_show: bool,
-    /// The reader gives this section back from the path as it is: numbered as it stands, its flags and rows in the forms the reader writes, one run.
-    reproduced: bool,
 }
 
 /// What a section draws.
@@ -143,39 +122,6 @@ enum Class {
     Hidden,
 }
 
-impl Sec {
-    fn class(&self) -> Class {
-    fn runs(&self) -> &[Run] {
-    fn fills(&self) -> bool {
-        matches!(self.class(), Class::Both | Class::FillOnly)
-    }
-
-    fn strokes(&self) -> bool {
-    fn fills_as_subpaths(&self) -> bool {
-        self.runs().len() <= 1 || self.runs().iter().all(Run::closed)
-    }
-}
-struct Size {
-    w: Option<f64>,
-    h: Option<f64>,
-    /// **A coordinate that has no share of its own is the share its saved value is** (the figure a group draws itself, [`drawn_outline`]): a path that draws what the rows draw now, for
-    /// an element whose rows another carrier gives back. A coordinate has its share from its own formula first, whether or not a value is saved ([`coordinate`]): zero, the axis, or the axis times a
-    /// number (`Width*0.5`, `Width*(0.5)`). A saved value that disagrees with such a formula is not used: taking the value first would lose a cell that has no saved value (CodeRabbit s3-05 #5).
-    by_value: bool,
-    /// Where the shape stands, for a line that has no end (an `InfiniteLine` row): no such row is written without it.
-    page: Option<PageWindow>,
-}
-        Some(PageWindow { to_page: super::own::compose(outer, &super::own::local_to_parent(sheet)?), size })
-    }
-}
-
-impl Size {
-    fn of(sheet: &Sheet) -> Size {
-    fn along(&self, axis: &str) -> Option<f64> {
-        if axis == "Width" { self.w } else { self.h }
-    }
-}
-
 /// A connection point as a glue point says it: its place as a share of the frame (`x` from the left, `y` from the bottom) and the way out its `DirX` and `DirY` give, `None` for none.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct GluePoint {
@@ -189,7 +135,6 @@ type Pt = (f64, f64);
 
 /// A set of subpaths and the flags it ends with before `N`.
 type Set = (Vec<String>, &'static str);
-
 
 /// Whether the kept standard markup draws the flipped shape's own outline. The save check uses this when the reader's plain rectangle or ellipse
 /// element record comes back as a custom shape. Read the actual path even when carried rows would give DiaCraft the original outline on reopening.
@@ -263,6 +208,9 @@ fn within(v: f64) -> bool {
     v.is_finite() && v.abs() <= MOST
 }
 
+/// The points of the one section of a polygon or polyline, in the view box `vb`, as the text of `draw:points`: integers in the element's own view
+/// box, from the section's `RelMoveTo` and `RelLineTo` rows (a polygon's closing row left out). A point that does not fall on the integer grid of the
+/// view box within 1E-6 of its width is refused in words; scaling the view box by a power of ten, which the table allows, is not written.
 pub(crate) fn points_text(sheet: &Sheet, vb: &ViewBox, closed: bool) -> Result<String, &'static str> {
     let sections = geometry_sections(sheet);
     let [section] = sections.as_slice() else { return Err("a polygon or polyline whose outline is not one section") };
@@ -294,7 +242,8 @@ pub(crate) fn points_text(sheet: &Sheet, vb: &ViewBox, closed: bool) -> Result<S
     Ok(text)
 }
 
-/// The sections of a path as the text of `svg:d`, in the view box `vb`.
+/// The sections of a path as the text of `svg:d`, in the view box `vb`: `M`, `L`, `C`, `Q` and `Z`, in the element's own view box, which stays. A
+/// section that ends where it began closes with `Z`, so that the reader finds it closed again.
 pub(crate) fn path_text(sheet: &Sheet, vb: &ViewBox) -> Result<String, &'static str> {
     let mut d = String::new();
     for section in geometry_sections(sheet) {
@@ -354,7 +303,9 @@ fn share_of(cell: Option<&Cell>, axis: &str) -> Option<f64> {
     }
 }
 
-/// The text of `draw:enhanced-path` of a shape whose rows are the plain outline of DiaCraft's basic shapes, or the words of why it is not.
+/// The text of `draw:enhanced-path` of a shape whose rows are the plain outline of DiaCraft's basic shapes, or the words of why it is not: a
+/// `MoveTo` and `LineTo` outline in the forms the basic shapes use, or a lone `Ellipse` in the form of V50, as `M`, `L`, `Z` and `U` in the 21600
+/// view box. Any other row is refused in words: its form is tier 2. It writes only what the reader gives back as the same rows.
 pub(crate) fn enhanced_path(sheet: &Sheet) -> Result<String, &'static str> {
     let sections = geometry_sections(sheet);
     if sections.is_empty() {
@@ -439,7 +390,7 @@ fn names_another(cell: &Cell, axis: &str) -> bool {
 /// or a function uses the cached value at the written size. A length offset needs an equation and is refused.
 fn coordinate(cell: Option<&Cell>, axis: &str, size: &Size) -> Result<(f64, bool), &'static str> {
     if let Some(k) = share_of(cell, axis) {
-        let plain = cell.and_then(|c| c.formula.text()) == crate::read::cells::share_text(axis, k).as_deref();
+        let plain = cell.and_then(|c| c.formula.text()) == crate::read::values::cells::share_text(axis, k).as_deref();
         return Ok((k, plain));
     }
     let cell = cell.ok_or(WORDS_FORM)?;
@@ -514,7 +465,7 @@ pub(crate) fn written_outline(sheet: &Sheet, window: Option<PageWindow>) -> Resu
     }
 }
 
-/// **A path of the 21600 box as the same path in the view box `vb`** (an outline edited in a custom shape whose element keeps its own `svg:viewBox`; CodeRabbit s3-05 #11): each point of `M`, `L`, `C`,
+/// **A path of the 21600 box as the same path in the view box `vb`** (an outline edited in a custom shape whose element keeps its own `svg:viewBox`): each point of `M`, `L`, `C`,
 /// `Q`, `A` and `W` is mapped, and of `U` its centre (a point) and its radii (lengths); its two angles stay. `Z`, `N`, `F` and `S` hold no numbers. `None` for a path of any other command or of numbers
 /// that do not fit one, which the writer makes none of.
 pub(crate) fn in_view_box(path: &str, vb: &ViewBox) -> Option<String> {
@@ -800,9 +751,9 @@ fn rel_curve(row: &Row, kind: &str, pen: (f64, f64), size: &Size, rows_seen: &mu
     }
     Ok(end)
 }
-
 /// The cubic curves of an arc of a turned ellipse (frame inches, y up) in the view box, ending at `end`: pieces of at most an eighth of a turn, each with arms of 4/3 tan(step/4) of the
 /// ellipse's own derivative.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss, reason = "count clamped to 1 to 64, k below, exact")]
 fn turned_arc_pieces(arc: &diacraft_geom::EllipseArc, (w, h): (f64, f64), end: Pt) -> Result<Vec<Piece>, &'static str> {
     use std::f64::consts::FRAC_PI_4;
     let (sin, cos) = arc.rotation.sin_cos();
@@ -1445,8 +1396,8 @@ fn outline_at(sheet: &Sheet, size: Size) -> Result<NewOutline, &'static str> {
     Ok(NewOutline { path, subpaths, reader_form, rows, aligned })
 }
 
-/// A glue point's coordinate as a share of the frame: the share its formula says (`0`, `Width`, `Width*k`), or, for any other cell, **its value** over the shape's size along the axis (
-/// a point a doubling put on a curve is `PNTX(POINTALONGPATH(...))`, a point on a straight edge of a shape whose corners are lengths is a length, and another program keeps such a point where
+/// A glue point's coordinate as a share of the frame: the share its formula says (`0`, `Width`, `Width*k`), or, for any other cell, **its value** over the shape's size along the axis
+/// (a point a doubling put on a curve is `PNTX(POINTALONGPATH(...))`, a point on a straight edge of a shape whose corners are lengths is a length, and another program keeps such a point where
 /// it stands, not by the formula; the formula rides in DiaCraft's data and the value is where the glue point is). `None` when the value is no number or the size no length.
 fn glue_share(cell: Option<&Cell>, axis: &str, size: Option<f64>) -> Option<f64> {
     share_of(cell, axis).or_else(|| {
@@ -1527,11 +1478,6 @@ fn escape_direction(way: Option<(f64, f64)>) -> &'static str {
     }
 }
 
-    /// A turn within [`super::own::NO_TURN`] of a quarter turn is that quarter turn: the model may hold an angle at nine places, and an upright line must have a box with no width. With the
-    /// rounding left in, the box gets a width that small and the point gets a share of it, which says nothing and may have either sign.
-    pub(crate) fn of_line(sheet: &Sheet, turn: super::own::PageTurn) -> Option<GlueFrame> {
-        let angle = if (turn.angle - quarter).abs() <= super::own::NO_TURN { quarter } else { turn.angle };
-    pub(crate) fn on_page(sheet: &Sheet, turn: super::own::PageTurn, boxed: crate::read::Boxed) -> Option<GlueFrame> {
 /// The attributes of a `draw:glue-point` element for `point`, in LibreOffice's own form: `draw:id`, `svg:x` and `svg:y` as lengths in centimetres from the
 /// centre of the box LibreOffice measures them in with no `draw:align` (a share *s* of the box from its centre is 10*s* cm; `y` runs down the page), and `draw:escape-direction`.
 /// **For a shape turned or mirrored on the page the box and the axes are the page's**: the point is the one the reader's mapping takes back to the point's place in the
@@ -1568,19 +1514,12 @@ pub(crate) fn modifiers_text(old: &str, changes: &[(usize, f64)]) -> Result<Stri
         *slot = num(value);
     }
     // What is kept as the file wrote it must be what the reader reads as a number, or the save is a text the reader refuses.
-    if tokens.iter().any(|t| !crate::read::readback::reads(Ns::Draw, "modifiers", t)) {
+    if tokens.iter().any(|t| !crate::read::kept::readback::reads(Ns::Draw, "modifiers", t)) {
         return Err(WORDS_MODIFIER_TEXT);
     }
     Ok(tokens.join(" "))
 }
 
 #[cfg(test)]
-mod tests {
-    fn sheet(rows: Vec<Arc<Row>>) -> Sheet {
-        assert_eq!(
-            o.path,
-            "M 0 21600 L 21600 21600 21600 0 L 0 10800 L 10800 10800 Z S N M 0 21600 L 21600 21600 21600 0 M 0 10800 L 10800 10800 F N"
-        );
-    /// A shape 2 by 1 with the connection rows `rows` (X and Y as a coordinate each, then the way out).
-    fn with_points(rows: &[(Coordinate<'_>, Coordinate<'_>, (f64, f64))]) -> Sheet {
-}
+#[path = "../../../../../unit-tests/crates/odg/src/write/elements/geometry/tests.rs"]
+mod tests;

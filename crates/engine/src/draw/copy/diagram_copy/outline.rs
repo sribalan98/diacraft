@@ -230,20 +230,13 @@ fn arcs(center: Point, radii: Vec2, rotation: f64, start: f64, sweep: f64, to: P
     vec![Step::Arc { to: middle, radii, rotation, sweep: half }, Step::Arc { to, radii, rotation, sweep: half }]
 }
 
-fn end_point(step: &Step) -> Option<Point> {
-    match *step {
-        Step::Move(p) | Step::Line(p) | Step::Quad(_, p) | Step::Cubic(_, _, p) | Step::Arc { to: p, .. } => Some(p),
-        Step::Close => None,
-    }
-}
-
 /// Closes each run that ends where it began: its last line back to the start becomes the close.
 fn close_runs(steps: Vec<Step>) -> Vec<Step> {
     let mut out: Vec<Step> = Vec::with_capacity(steps.len());
     let mut start: Option<(Point, usize)> = None;
     let close = |out: &mut Vec<Step>, start: Option<(Point, usize)>| {
         let Some((from, at)) = start else { return };
-        let Some(end) = out.last().and_then(end_point) else { return };
+        let Some(end) = out.last().and_then(super::scene::path::end_of) else { return };
         if out.len() > at + 1 && is_closed(from, end) {
             if matches!(out.last(), Some(Step::Line(_))) {
                 out.pop();

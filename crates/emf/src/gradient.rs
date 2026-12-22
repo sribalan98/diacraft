@@ -4,7 +4,7 @@
 //! proportion. A band takes the colour at its middle, mixed as straight bytes and alpha, and the end colours hold past the first and
 //! last stops. A linear band is a strip across the path's box; a radial one a ring. Opaque gradients overlap their bands so each
 //! covers the seam of the one before it; one with a see-through stop has bands that meet edge to edge, each a see-through fill (as
-//! amends it: cut over what lies under it). An opaque gradient is kept whole in the scene, its bands not one by one.
+//! amended: cut over what lies under it). An opaque gradient is kept whole in the scene, its bands not one by one.
 
 use std::sync::Arc;
 
@@ -61,11 +61,14 @@ fn bands_between(a: Rgba, b: Rgba) -> u32 {
     u32::from(delta).div_ceil(2).clamp(1, MAX_BANDS_BETWEEN)
 }
 
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the channel is rounded and clamped to 0 to 255")]
 fn mix(a: u8, b: u8, f: f64) -> u8 {
     (f64::from(a) + (f64::from(b) - f64::from(a)) * f).round().clamp(0.0, 255.0) as u8
 }
 
-/// The bands between the stops (not those past the ends).
+/// The bands between the stops (not those past the ends). When the intervals ask for more than [`MAX_BANDS`] in all, each interval's count is scaled to
+/// its share of that many and keeps at least one, so a gradient of many stops may have more than [`MAX_BANDS`]: up to one more for each interval.
+#[expect(clippy::cast_possible_truncation, reason = "the scaled band count is at most MAX_BANDS (256), which fits u32")]
 fn bands(stops: &[(f64, Rgba)]) -> Vec<Band> {
     let pairs: Vec<((f64, Rgba), (f64, Rgba))> =
         stops.windows(2).filter_map(|w| Some((*w.first()?, *w.get(1)?))).filter(|(a, b)| b.0 > a.0).collect();
@@ -134,7 +137,7 @@ pub(crate) fn fill(t: &mut EmfTarget, path: &BezPath, m: Affine, plan: &Plan, g:
     }
     let opaque = stops.iter().all(|(_, c)| c.a == 255);
     if opaque {
-        // Kept whole, for a see-through fill over it to be mixed over each of its stops (as amends it), and its bands
+        // Kept whole, for a see-through fill over it to be mixed over each of its stops (as amended), and its bands
         // not one by one.
         let kept = Gradient { kind: g.kind, stops: stops.iter().map(|&(offset, color)| GradientStop { offset, color }).collect() };
         t.scene.fill(in_twips(path, m), even_odd, Under::Gradient(Arc::new(kept), paint_m));
@@ -256,7 +259,5 @@ fn radial(t: &mut EmfTarget, stops: &[(f64, Rgba)], center: Point, radius: f64, 
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../unit-tests/crates/emf/src/gradient/tests.rs"]
+mod tests;

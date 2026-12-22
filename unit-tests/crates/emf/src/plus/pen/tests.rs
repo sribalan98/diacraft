@@ -1,3 +1,5 @@
+use super::*;
+use crate::plus::{CAP_ROUND, DASH_CAP_ROUND, JOIN_MITER_CLIPPED, JOIN_ROUND};
 
 #[test]
 fn a_pen_has_the_reference_app_s_flags_and_sizes() {

@@ -1,3 +1,11 @@
+//! What the outline paints.
+
+use diacraft_color::Rgba;
+
+use crate::painting::line::dash_styles::DashStyle;
+
+use super::GradientSpec;
+
 /// What the outline paints.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct LineLook {
@@ -30,4 +38,3 @@ impl LineLook {
         self.begin_arrow != 0 || self.end_arrow != 0
     }
 }
-

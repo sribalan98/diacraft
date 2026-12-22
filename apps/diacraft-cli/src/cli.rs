@@ -1,16 +1,12 @@
-//! The command line as clap describes it: the one description that the parser ([`crate::args`]), the completion scripts ([`crate::completions`]) and the manual pages
-//! ([`crate::man`]) all read, so that what the program completes and documents is what it accepts.
+//! The command line as clap describes it: one grammar that the parser ([`crate::args`]), the completion scripts ([`crate::completions`]) and
+//! the manual pages ([`crate::man`]) all read, so that what the program completes and documents is what it accepts.
 //!
-//! Only clap's builder is used, and none of what it prints: the help page is DiaCraft's own table (`crate::help`), the errors are said in `args.rs`'s words, and the colour is
-//! `crate::term`'s. What clap is asked for is the grammar: which words are commands, which are options and what each takes, with the sentences of the table as descriptions.
+//! Only clap's builder is used, and none of what it prints: the help page is `crate::help`'s table, the errors are `args.rs`'s words and the
+//! colour is `crate::term`'s. clap checks the grammar (`docs/cli.md`, "Options"); `args.rs` checks the values and their combinations after
+//! it, so a value option takes any text here and only says what it suggests ([`Suggest`]), which is all a completion script needs.
 //!
-//! **Strictness is the grammar's.** An option a command does not have, a value left out and an option given twice are errors (clap says so, and `args.rs` puts it in words); a value is
-//! the next word whatever it begins with, as it has always been (`--out --bundled-fonts` names a file called `--bundled-fonts`); `--` ends the options, for every command. What
-//! clap does not check, the values (`--page`, `--dpi`, `--text`...) and the combinations, `args.rs` checks after it, in the words the docs have always had: every value option takes
-//! any text here and says what it suggests ([`Suggest`]), which is all a completion script needs.
-//!
-//! **The apps' options.** `diacraft` has options of its own ([`app_command`]), and its completion script comes from here too, so that one command writes both. The app keeps its
-//! parser in `apps/diacraft/src/args.rs`, which this crate does not depend on (the window's crates are not the command line's): a test reads that file's help and holds the two together.
+//! [`app_command`] gives the window app's options, so one command writes the scripts of both programs. The app's parser is
+//! `apps/diacraft/src/args.rs`, which this crate does not depend on (the window's crates are not the command line's): a test holds the two together.
 
 use std::ffi::OsStr;
 
@@ -225,6 +221,12 @@ fn report_ids() -> Vec<&'static str> {
     diacraft_engine::report::REPORTS.iter().map(|r| r.id).collect()
 }
 
+/// The program's own options, taken by every command.
+fn program_args() -> [Arg; 3] {
+    [
+        described(Arg::new("help").short('h').long("help").action(ArgAction::SetTrue).global(true), "options.help"),
+        described(Arg::new("version").short('V').long("version").action(ArgAction::SetTrue).global(true), "options.version"),
+        described(
             Arg::new("color")
                 .long("color")
                 .value_name("WHEN")
@@ -235,8 +237,10 @@ fn report_ids() -> Vec<&'static str> {
                 .value_hint(ValueHint::Other)
                 .value_parser(Suggest::words(&When::WORDS)),
             "options.color",
-        ))
-        .subcommand(
+        ),
+    ]
+}
+
 /// The whole command line. With `registry`, `run --cmd` suggests each command id of the registry (what `commands` lists, with its label); without, it suggests none: the parser has
 /// no use for them and a run of the program need not build a session to list them.
 pub fn command(registry: Option<&[CommandId]>) -> Command {
@@ -252,17 +256,30 @@ pub fn command(registry: Option<&[CommandId]>) -> Command {
         .disable_version_flag(true)
         .disable_help_subcommand(true)
         .subcommand_required(true)
-        .arg(described(Arg::new("help").short('h').long("help").action(ArgAction::SetTrue).global(true), "options.help"))
-        .arg(described(Arg::new("version").short('V').long("version").action(ArgAction::SetTrue).global(true), "options.version"))
-        .arg(described(
+        .args(program_args())
+        .subcommand(mcp_command())
+        .subcommand(run_command(registry))
+        .subcommand(commands_command())
+        .subcommand(oracle_command())
+        .subcommand(export_command())
+        .subcommand(report_command())
+        .subcommand(convert_command())
+        .subcommand(roundtrip_command())
+        .subcommand(compare_command())
+        .subcommand(completions_command())
+        .subcommand(man_command())
+}
+
+fn mcp_command() -> Command {
     sub("mcp", "Run the MCP server on standard input and output")
         .arg(flag("mcp", "headless"))
         .arg(option("mcp", "connect", "ADDR").value_parser(Suggest::words(&["127.0.0.1:7997"])).hide_possible_values(true))
         .arg(repeated("mcp", "automation-read-root", "DIR").value_hint(ValueHint::DirPath))
         .arg(repeated("mcp", "automation-write-root", "DIR").value_hint(ValueHint::DirPath))
-                .arg(bundled_fonts("mcp")),
-        )
-        .subcommand(
+        .arg(bundled_fonts("mcp"))
+}
+
+fn run_command(registry: Option<&[CommandId]>) -> Command {
     let ids: Option<Vec<PossibleValue>> =
         registry.map(|ids| ids.iter().map(|command| PossibleValue::new(command.id.clone()).help(command.label.clone())).collect());
     let run_cmd = match ids {
@@ -273,18 +290,23 @@ pub fn command(registry: Option<&[CommandId]>) -> Command {
         .arg(run_cmd)
         .arg(repeated("run", "params", "JSON"))
         .arg(repeated("run", "commands", "SRC").value_hint(ValueHint::FilePath))
-                .arg(bundled_fonts("run")),
-        )
-        .subcommand(sub("commands", "Print every command, with its parameter doc and whether it can run, as JSON"))
-        .subcommand(
+        .arg(bundled_fonts("run"))
+}
+
+fn commands_command() -> Command {
+    sub("commands", "Print every command, with its parameter doc and whether it can run, as JSON")
+}
+
+fn oracle_command() -> Command {
     sub("oracle", "Score the recalculation of drawings against the values they saved")
         .arg(file_arg(words("file", "FILE", "the drawings to report on, or with --aggregate the reports to total")))
         .arg(flag("oracle", "json"))
         .arg(option("oracle", "source", "NAME"))
         .arg(flag("oracle", "aggregate"))
-                .arg(option("oracle", "cap", "N").help("with --aggregate, the most files one source adds to the capped figure (5 by default)")),
-        )
-        .subcommand(
+        .arg(option("oracle", "cap", "N").help("with --aggregate, the most files one source adds to the capped figure (5 by default)"))
+}
+
+fn export_command() -> Command {
     sub("export", "Write a page as a picture, or every page as a web page or a presentation")
         .arg(file_arg(words("file", "FILE", "the drawing to read")))
         .arg(option("export", "out", "PATH").value_hint(ValueHint::FilePath))
@@ -292,9 +314,10 @@ pub fn command(registry: Option<&[CommandId]>) -> Command {
         .arg(option("export", "dpi", "N").value_parser(Suggest::words(&["96", "150", "300", "600"])).hide_possible_values(true))
         .arg(option("export", "text", "MODE").value_parser(Suggest::words(&["text", "outlines"])))
         .arg(flag("export", "transparent"))
-                .arg(bundled_fonts("export")),
-        )
-        .subcommand(
+        .arg(bundled_fonts("export"))
+}
+
+fn report_command() -> Command {
     sub("report", "Write a shape report of a drawing as a CSV file, or list the reports")
         .arg(file_arg(words("file", "FILE", "the drawing to read")))
         .arg(flag("report", "list"))
@@ -302,9 +325,10 @@ pub fn command(registry: Option<&[CommandId]>) -> Command {
         .arg(option("report", "out", "PATH").value_hint(ValueHint::FilePath))
         .arg(flag("report", "all-pages"))
         .arg(option("report", "page", "N"))
-                .arg(option("report", "separator", "WORD").value_parser(Suggest::words(&["comma", "semicolon", "tab"]))),
-        )
-        .subcommand(
+        .arg(option("report", "separator", "WORD").value_parser(Suggest::words(&["comma", "semicolon", "tab"])))
+}
+
+fn convert_command() -> Command {
     sub("convert", "Write a drawing as another type, a picture or a presentation")
         .arg(file_arg(words("file", "FILE", "the drawing, stencil or template to read")))
         .arg(option("convert", "out", "PATH").value_hint(ValueHint::FilePath))
@@ -315,34 +339,44 @@ pub fn command(registry: Option<&[CommandId]>) -> Command {
         .arg(option("convert", "dpi", "N").value_parser(Suggest::words(&["96", "150", "300", "600"])).hide_possible_values(true))
         .arg(option("convert", "text", "MODE").value_parser(Suggest::words(&["text", "outlines"])))
         .arg(flag("convert", "transparent"))
-                .arg(bundled_fonts("convert")),
-        )
-        .subcommand(
+        .arg(bundled_fonts("convert"))
+}
+
+fn roundtrip_command() -> Command {
     sub("roundtrip", "Open a drawing, save it, and report what the save changed")
         .arg(file_arg(words("file", "FILE", "the drawing, stencil or template to open")))
         .arg(option("roundtrip", "out", "PATH").value_hint(ValueHint::FilePath))
         .arg(option("roundtrip", "move", "DX,DY"))
         .arg(option("roundtrip", "via", "FORMAT").value_parser(Suggest::words(&["diacraft"])))
         .arg(option("roundtrip", "edit", "KIND").value_parser(Suggest::words(&["cell", "move", "retext", "delete", "add"])))
-                .arg(bundled_fonts("roundtrip")),
-        )
-        .subcommand(
+        .arg(bundled_fonts("roundtrip"))
+}
+
+fn compare_command() -> Command {
     sub("compare", "Compare two drawings")
         .arg(file_arg(words("file", "FILE", "the two drawings, first and second")))
         .arg(flag("compare", "content").help("check the two files for the same content: two VSDX packages, or two OpenDocument drawings"))
         .arg(flag("compare", "changes").help("list the changes between two drawings of any type: the older one first, the newer one second"))
-                .arg(option("compare", "results", "FILE.csv").value_hint(ValueHint::FilePath).help("with --changes, also write the changes to this CSV file")),
-        )
-        .subcommand(
+        .arg(option("compare", "results", "FILE.csv").value_hint(ValueHint::FilePath).help("with --changes, also write the changes to this CSV file"))
+}
+
+fn completions_command() -> Command {
     sub("completions", "Print the completion script of a shell")
-                .arg(Arg::new("shell").value_name("SHELL").num_args(0..).action(ArgAction::Append).value_parser(Suggest::words(&SHELLS)).help("bash, zsh, fish, powershell or elvish"))
-                .arg(option("completions", "program", "NAME").value_parser(Suggest::words(&[PROGRAM, APP]))),
+        .arg(
+            Arg::new("shell")
+                .value_name("SHELL")
+                .num_args(0..)
+                .action(ArgAction::Append)
+                .value_parser(Suggest::words(&SHELLS))
+                .help("bash, zsh, fish, powershell or elvish"),
         )
-        .subcommand(
+        .arg(option("completions", "program", "NAME").value_parser(Suggest::words(&[PROGRAM, APP])))
+}
+
+fn man_command() -> Command {
     sub("man", "Print a manual page")
         .arg(words("page", "PAGE", "the page: diacraft-cli, a command of it, or diacraft").value_parser(Suggest::pages()))
-                .arg(flag("man", "list")),
-        )
+        .arg(flag("man", "list"))
 }
 
 /// The desktop app's command line, for its completion script: the options `apps/diacraft/src/args.rs` takes.
@@ -414,4 +448,5 @@ pub fn app_command() -> Command {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/apps/diacraft-cli/src/cli/tests.rs"]
 mod tests;

@@ -1,3 +1,8 @@
+use super::super::super::fingerprint::{name_fp, text_fp};
+use super::super::*;
+use crate::ext::fingerprint::OutlineFp;
+use crate::ext::tier3::tests::*;
+use std::collections::HashMap;
 
 /// A removal is judged by its key like the item it removes: a removed text is stale when the text's outputs changed.
 #[test]
@@ -35,9 +40,12 @@ fn natives_that_hold_no_more_than_the_name_are_the_name_alone() {
     assert!(!Natives { name, cells: HashMap::from([("EndArrow".to_owned(), fp(3))]), ..Natives::default() }.is_name_only());
 }
 
+/// A save that writes a custom shape's path and nothing else of the outline makes the outline's fingerprint again from the new path and the file's other parts
+/// (the probe: an outline edit in DiaCraft, then the path edited in LibreOffice); any other write of the outline, or another kind of element,
 /// takes it out.
 #[test]
 fn a_path_written_gives_the_outline_again_from_the_new_path_and_the_parts_left() {
+    use super::super::super::fingerprint::{join_outline, path_part};
     let (was, natives) = full();
     let new_path = path_part("M 0 0 L 9 9 Z N");
     let parts = natives.outline.unwrap();
@@ -61,4 +69,3 @@ fn a_path_written_gives_the_outline_again_from_the_new_path_and_the_parts_left()
     restamp(&mut t, &was, Some(&natives), OutlineNow::Unknown);
     assert!(!t.fps.contains_key("fp-master"));
 }
-

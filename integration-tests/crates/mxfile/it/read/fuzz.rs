@@ -2,10 +2,10 @@
 //! target ever crashed on is replayed here through the very same code (add it to `CRASHES`, with the commit that fixed it), and so that the law is checked on every run of the
 //! suite and not only by the fuzzer.
 
-use proptest::prelude::*;
-
-#[path = "../../fuzz/src/lib.rs"]
+#[path = "../../../../../crates/mxfile/fuzz/src/lib.rs"]
 pub(crate) mod law;
+
+use proptest::prelude::*;
 
 /// Inputs the target crashed on, each with what it was.
 const CRASHES: &[(&str, &[u8])] = &[];
@@ -19,6 +19,7 @@ const READ_CRASHES: &[(&str, &[u8])] = &[];
 
 /// Inputs the target `mxfile_embed` crashed on, each with what it was.
 const EMBED_CRASHES: &[(&str, &[u8])] = &[];
+
 /// The seeds: one of each mode, the spec's own vectors among them, and what a hostile file does.
 fn seeds() -> Vec<Vec<u8>> {
     let with = |mode: u8, text: &str| -> Vec<u8> {
@@ -202,7 +203,6 @@ proptest! {
         law::read::check(&input);
     }
 }
-
 
 /// The seeds of `mxfile_embed`: an image of each mode that holds a drawing, and what a hostile image does.
 fn embed_seeds() -> Vec<Vec<u8>> {

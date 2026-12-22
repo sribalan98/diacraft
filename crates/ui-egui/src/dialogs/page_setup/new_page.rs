@@ -1,3 +1,5 @@
+//! The kind of page a dialog for a page **not made yet** makes on OK: `window.pageSetup`'s `new`.
+
 /// The kind of page a dialog for a page **not made yet** makes on OK: `window.pageSetup`'s `new`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NewPage {
@@ -19,4 +21,3 @@ impl NewPage {
         [NewPage::Background, NewPage::Foreground].into_iter().find(|kind| kind.word().eq_ignore_ascii_case(word.trim()))
     }
 }
-

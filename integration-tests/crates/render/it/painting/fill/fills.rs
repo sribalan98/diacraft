@@ -132,6 +132,40 @@ fn a_gradient_follows_the_shape_when_it_turns_and_the_page_when_it_does_not() {
     assert!(reddish(&page, 1.1, 2.0) && bluish(&page, 2.9, 2.0), "the page's left is still red");
 }
 
+/// A gradient 4 inches wide with stops at `(colour, position text)` along x at angle 0.
+fn gradient_along_x_4(list: &[(&str, &str)]) -> ShapeBuilder {
+    let mut sb = rect(1, 0.0, 1.0, 4.0, 2.0)
+        .cell("LinePattern", "0")
+        .cell("FillGradientEnabled", "1")
+        .cell("FillGradientDir", "0")
+        .cell("FillGradientAngle", "0");
+    for (i, (color, pos)) in list.iter().enumerate() {
+        let row = RowKey::Ix(i as u32);
+        sb = sb.row_cell("FillGradient", None, row.clone(), "GradientStopColor", color).row_cell(
+            "FillGradient",
+            None,
+            row,
+            "GradientStopPosition",
+            pos,
+        );
+    }
+    sb
+}
+
+#[test]
+fn a_gradient_stop_that_is_not_a_finite_number_reads_as_zero_and_is_held_to_one() {
+    // A position that is not a finite number reads as 0, after earlier row 0 by the stable sort; then every position is held to 0 to 1.
+    for pos in ["NaN", "1E999", "-0.5"] {
+        let pic = draw(&one_page(vec![gradient_along_x_4(&[("#FF0000", "0"), ("#00FF00", pos), ("#0000FF", "1")])]));
+        assert!(pic.is(0.02, 2.0, (0, 255, 0), 12), "{pos}: nearly green just inside the left edge: {:?}", pic.at(0.02, 2.0));
+        assert!(pic.is(2.0, 2.0, (0, 127, 127), 12), "{pos}: green to blue in the middle: {:?}", pic.at(2.0, 2.0));
+        assert!(pic.is(3.98, 2.0, (0, 0, 255), 12), "{pos}: blue at the right edge: {:?}", pic.at(3.98, 2.0));
+    }
+    let high = draw(&one_page(vec![gradient_along_x_4(&[("#FF0000", "0"), ("#00FF00", "1.5"), ("#0000FF", "1")])]));
+    assert!(high.is(0.02, 2.0, (255, 0, 0), 12), "1.5: red at the left edge: {:?}", high.at(0.02, 2.0));
+    assert!(high.is(3.98, 2.0, (0, 255, 0), 12), "1.5: row 1 held at 1 and before row 2: {:?}", high.at(3.98, 2.0));
+}
+
 /// A 2 by 1 inch box at (1, 1) with a linear gradient at 45 degrees from black to `#C80064` (the box and stops).
 fn unit_box_gradient() -> ShapeBuilder {
     stops(
@@ -222,4 +256,64 @@ fn a_fill_pattern_outside_the_table_paints_the_foreground_and_says_so() {
         let pic = draw(&one_page(vec![sb]));
         assert!(pic.r.skipped.iter().all(|s| s.kind != diacraft_render::SkipKind::PatternOutsideTable), "{text}: {:?}", pic.r.skipped);
     }
+}
+
+/// The mean of the red channel over the middle row of pixels of `pic`, 0 to 255.
+fn mean_red_of_middle_row(pic: &Pic) -> f64 {
+    let (w, h) = (pic.r.width as usize, pic.r.height as usize);
+    let row = h / 2;
+    let sum: u64 = (0..w).map(|x| u64::from(pic.r.rgba_premul[(row * w + x) * 4])).sum();
+    sum as f64 / w as f64
+}
+
+#[test]
+fn a_hatch_too_wide_for_its_count_of_lines_still_darkens_its_fill() {
+    // Pattern 7 is a vertical line every 6 points (a twelfth of an inch). A fill 300 inches wide has 3,601 of them and shows them; one 400 inches
+    // wide would have 4,801, past the 4,096 a hatch draws, and its fill must not come out as the plain ground with only "fill pattern 7" said of it.
+    let hatched = |width: f64| {
+        let sb = rect(1, 0.0, 0.0, width, 2.0)
+            .cell("LinePattern", "0")
+            .cell("FillPattern", "7")
+            .cell("FillForegnd", "#000000")
+            .cell("FillBkgnd", "#FFFFFF");
+        let doc = base().page(1, page(width, 2.0).shape(sb)).build();
+        let mut renderer = diacraft_render::Renderer::new();
+        renderer.set_limits(diacraft_render::Limits::unlimited_time());
+        let view = diacraft_render::View::fit_page(&doc, 1, 40.0).expect("the page has a size");
+        let r = renderer.render(&doc, 1, &view);
+        let page_h = f64::from(view.height) / 40.0;
+        Pic { r, ppi: 40.0, page_h }
+    };
+    let narrow = hatched(300.0);
+    assert!(mean_red_of_middle_row(&narrow) < 250.0, "300 inches: the lines darken the fill, {}", mean_red_of_middle_row(&narrow));
+    let wide = hatched(400.0);
+    assert!(
+        mean_red_of_middle_row(&wide) < 250.0,
+        "400 inches: the fill is the plain ground, {}, and the frame said only {:?}",
+        mean_red_of_middle_row(&wide),
+        wide.r.skipped
+    );
+}
+
+#[test]
+fn a_hatch_within_the_cap_keeps_its_note_words_and_one_past_it_says_it_is_an_even_tint() {
+    let within =
+        rect(1, 0.0, 0.0, 2.0, 2.0).cell("LinePattern", "0").cell("FillPattern", "7").cell("FillForegnd", "#000000").cell("FillBkgnd", "#FFFFFF");
+    let pic = draw(&one_page(vec![within]));
+    let notes: Vec<&diacraft_render::Skipped> = pic.r.skipped.iter().filter(|s| s.kind == diacraft_render::SkipKind::PatternApproximate).collect();
+    assert_eq!(notes.len(), 1, "{:?}", pic.r.skipped);
+    assert_eq!(notes[0].count, 1);
+    assert_eq!(notes[0].first, "shape 1: fill pattern 7");
+
+    let past =
+        rect(1, 0.0, 0.0, 400.0, 2.0).cell("LinePattern", "0").cell("FillPattern", "7").cell("FillForegnd", "#000000").cell("FillBkgnd", "#FFFFFF");
+    let doc = base().page(1, page(400.0, 2.0).shape(past)).build();
+    let mut renderer = diacraft_render::Renderer::new();
+    renderer.set_limits(diacraft_render::Limits::unlimited_time());
+    let view = diacraft_render::View::fit_page(&doc, 1, 40.0).expect("the page has a size");
+    let r = renderer.render(&doc, 1, &view);
+    let notes: Vec<&diacraft_render::Skipped> = r.skipped.iter().filter(|s| s.kind == diacraft_render::SkipKind::PatternApproximate).collect();
+    assert_eq!(notes.len(), 1, "{:?}", r.skipped);
+    assert_eq!(notes[0].count, 1);
+    assert_eq!(notes[0].first, "shape 1: fill pattern 7 drawn as an even tint (too many lines in view)");
 }

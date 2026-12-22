@@ -63,6 +63,7 @@ fn boxes_that_lie_on_one_another_stay_there() {
 
 #[test]
 fn a_part_goes_on_until_it_is_clear_of_what_it_would_cover() {
+    // One gesture: a 2 by 1 box at (2, 3) lies on another there, and goes down 1.125 with 0.125 between the edges.
     let moving = [(1.0, 7.5, 3.0, 8.5), (1.0, 5.5, 3.0, 6.5), (1.0, 2.5, 3.0, 3.5)];
     let staying = [(1.0, 2.5, 3.0, 3.5)];
     assert!((clear_by(&moving, &staying, (0.0, -1.0), 0.125) - 1.125).abs() < 1.0e-9);
@@ -135,6 +136,7 @@ fn comes_back(d: P, half: P) -> bool {
 fn four_quarter_turns_give_back_every_link_but_one_whose_offset_across_is_longer_than_the_other_axis_holds() {
     // Apart on both axes, along one, on neither (lying on one another), touching, and an offset across a link: four turns either way give the offset back, and a turn left
     // undoes a turn right. An offset across a link between half the sizes on one axis and on the other does not come back (the limit of the rule as read).
+    let sizes = [((2.0, 1.0), (2.0, 1.0)), ((2.0, 1.0), (1.0, 1.0)), ((1.5, 1.0), (1.0, 2.0)), ((0.25, 3.0), (5.0, 0.5)), ((1.0, 1.0), (1.0, 1.0))];
     let offsets = [
         (8.25, -7.9375),
         (-256.0, -255.75),

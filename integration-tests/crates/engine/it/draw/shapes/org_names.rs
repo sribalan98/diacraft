@@ -1,11 +1,11 @@
-//! The Org Chart's own swaps (of `docs/editing-commands.md`) keep a position's `ID` and give an automatic name again for the new master:
-//! a formula that names the position by name follows the new name, as Change Shape's does (census answer (c)).
+//! The Org Chart's own swaps keep a position's `ID` and give an automatic name again for the new master:
+//! a formula that names the position by name follows the new name, as Change Shape's does.
 
 use diacraft_doc::{CellAddr, FormulaSlot, Owner, RowKey, Value};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::edit::{doc, id_of, num};
+use crate::draw::shapes::edit::{doc, id_of, num};
 use crate::{check_session, run};
 
 fn near(a: f64, b: f64) -> bool {

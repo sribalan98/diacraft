@@ -676,7 +676,7 @@ fn a_saved_drawing_reads_back_through_the_reader_and_its_first_save_is_stable() 
     let _ = Origin::Local;
 }
 
-/// Shapes are matched by `ID`, and a shape that has the `ID` of one the edit took out, but is another thing (another `Type`, another
+/// H1: shapes are matched by `ID`, and a shape that has the `ID` of one the edit took out, but is another thing (another `Type`, another
 /// master), is one taken out and one put in: it is not that shape patched, which would also have to change what the writer cannot write (a
 /// picture, `Data1`). The `ID`s of the engine do not repeat now; a model from another source may.
 #[test]

@@ -2,13 +2,14 @@
 //! `engine.execute` calls it. A colour is written the way a file holds one (`F="RGB(r,g,b)"`, `V="#rrggbb"` in lower case),
 //! a weight is in points on the command and in inches in the cell,
 //! and a value written under a theme beats the theme's for that cell.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_doc::{Cell, CellAddr, Document, Lookup, Owner};
 use diacraft_engine::Session;
 use diacraft_render::{Rendered, Renderer, View};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, num};
+use crate::draw::shapes::edit::{doc, drop_shape, num};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 const PX_PER_INCH: f64 = 100.0;
@@ -20,6 +21,8 @@ const POINT_75: f64 = 0.75 / 72.0;
 /// The box the rectangle of `session_with_rectangle` covers on the page: x 2.25 to 3.75, y 3.5 to 4.5, a little inside.
 const BOX: (f64, f64, f64, f64) = (2.3, 3.55, 3.7, 4.45);
 
+/// The keys the `shape.format` params doc names, in order.
+const SHAPE_FORMAT_KEYS: &[&str] = &[
     "ids",
     "page",
     "fill",
@@ -41,12 +44,11 @@ const BOX: (f64, f64, f64, f64) = (2.3, 3.55, 3.7, 4.45);
     "fill_pattern_master",
     "line_pattern_master",
     "line_cap",
-            "compound"
-        ]
-    );
-    assert_eq!(
-        keys("text.format"),
-        [
+    "compound",
+];
+
+/// The keys the `text.format` params doc names, in order.
+const TEXT_FORMAT_KEYS: &[&str] = &[
     "ids",
     "page",
     "start",
@@ -91,9 +93,9 @@ const BOX: (f64, f64, f64, f64) = (2.3, 3.55, 3.7, 4.45);
     "margin_right",
     "margin_top",
     "margin_bottom",
-            "label"
-        ]
-    );
+    "label",
+];
+
 pub(crate) fn render(s: &Session) -> Rendered {
     let doc = s.document().unwrap();
     let view = View::fit_page(doc, 1, PX_PER_INCH).unwrap();
@@ -101,6 +103,11 @@ pub(crate) fn render(s: &Session) -> Rendered {
 }
 
 /// The pixel at a place of the page, in inches from its left and bottom edges: premultiplied RGBA.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a pixel coordinate is clamped to the picture's width and height just after"
+)]
 pub(crate) fn px(r: &Rendered, x: f64, y: f64) -> [u8; 4] {
     let (width, height) = (r.width as usize, r.height as usize);
     let col = ((x * PX_PER_INCH) as usize).min(width - 1);
@@ -258,7 +265,7 @@ fn arrowheads_and_rounding_go_to_a_connector_and_a_shape_and_draw() {
     let mut s = blank_session();
     let a = drop_shape(&mut s, "rectangle", 2.0, 2.0);
     let b = drop_shape(&mut s, "rectangle", 6.0, 2.0);
-    let c = crate::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}})));
+    let c = crate::draw::shapes::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}})));
     let head = |s: &Session, x: f64| count(&render(s), (x, 1.8, x + 0.01, 2.2), (0, 0, 0), 120);
     let shaft = head(&s, 4.0);
     let tip = head(&s, 5.16);
@@ -287,7 +294,7 @@ fn the_size_of_an_arrowhead_is_a_cell_and_a_bigger_class_draws_a_bigger_head() {
     let mut s = blank_session();
     let a = drop_shape(&mut s, "rectangle", 2.0, 2.0);
     let b = drop_shape(&mut s, "rectangle", 6.0, 2.0);
-    let c = crate::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}})));
+    let c = crate::draw::shapes::edit::id_of(&run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}})));
     let formatting = |s: &mut Session| run(s, "shape.formatting", json!({"ids": [c]}))["shapes"][0].clone();
     let both = formatting(&mut s);
     assert_eq!((both["begin_arrow_size"].as_u64(), both["end_arrow_size"].as_u64()), (Some(2), Some(2)), "Medium until one is chosen: {both}");
@@ -433,9 +440,8 @@ fn the_commands_are_in_the_registry_with_their_parameters_and_need_a_document() 
     let info = Session::isolated().commands();
     let find = |id: &str| info.iter().find(|c| c.id == id).unwrap_or_else(|| panic!("{id} is not registered"));
     let keys = |id: &str| diacraft_engine::param_keys(diacraft_engine::find_command(id).unwrap().params).unwrap();
-    assert_eq!(
-        keys("shape.format"),
-        [
+    assert_eq!(keys("shape.format"), SHAPE_FORMAT_KEYS);
+    assert_eq!(keys("text.format"), TEXT_FORMAT_KEYS);
     assert_eq!(keys("shape.formatting"), ["ids", "page", "start", "end"]);
     for id in ["shape.format", "text.format", "shape.formatting"] {
         assert!(!find(id).enabled, "{id} needs a document");
@@ -586,8 +592,8 @@ fn bad_text_parameters_are_refused_and_change_nothing() {
     let (mut s, id) = labelled();
     run(&mut s, "text.format", json!({"ids": [id], "start": 2, "end": 4, "bold": true}));
     let group = {
-        let a = crate::edit::drop_shape(&mut s, "rectangle", 6.0, 4.0);
-        let b = crate::edit::drop_shape(&mut s, "ellipse", 9.0, 4.0);
+        let a = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 6.0, 4.0);
+        let b = crate::draw::shapes::edit::drop_shape(&mut s, "ellipse", 9.0, 4.0);
         (a, b)
     };
     let before = snapshot(&s);

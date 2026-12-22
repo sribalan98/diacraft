@@ -1,3 +1,6 @@
+//! A cap this reader applies to what it builds.
+
+use diacraft_sheetxml::LimitKind as SheetKind;
 
 /// A cap this reader applies to what it builds. Each has a class word and the number that was passed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,6 +76,7 @@ impl LimitKind {
         }
     }
 }
+
 /// The caps the sheet codec applies are its own; the class words and the wording are written there, once.
 impl From<SheetKind> for LimitKind {
     fn from(kind: SheetKind) -> LimitKind {
@@ -87,4 +91,3 @@ impl From<SheetKind> for LimitKind {
         }
     }
 }
-

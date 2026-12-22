@@ -5,13 +5,13 @@
 //! A press on the strip closes the menu and leaves the strip, which closes with a choice that ends the job, with Escape, with a press outside, and with a change made
 //! elsewhere. Tab and the arrow keys move between its controls (`keys.rs`).
 
+mod drawn;
 mod finger;
 mod keys;
 mod order;
 pub(crate) mod place;
+mod seen;
 mod strip;
-#[cfg(test)]
-mod tests;
 mod text;
 
 use diacraft_i18n::nc_;
@@ -19,12 +19,15 @@ use egui::{Context, Event, Id, Key, LayerId, Modifiers, Order, Pos2, Rect, RectA
 
 use crate::app::DiacraftApp;
 use crate::edit::{Cx as DrawCx, text_area_id};
-use crate::i18n::ribbon_label;
 use crate::ribbon::controls::{Cx, MINI_TAB, ctl_enabled, draw_strip_control};
 use crate::ribbon::mini_strip::{self, Place};
 use crate::ribbon::pickers;
 use crate::ribbon::spec::{Ctl, Kind};
-use crate::theme::Tokens;
+use crate::window::i18n::ribbon_label;
+use crate::window::theme::Tokens;
+
+use drawn::Drawn;
+use seen::Seen;
 
 /// The strip's name for a screen reader.
 pub(crate) const NAME: &str = nc_!("ribbon", "Mini toolbar");
@@ -63,20 +66,6 @@ struct Open {
     finger: bool,
 }
 
-struct Seen {
-    /// The window of the drawing in front (several views of one drawing).
-    window: u32,
-    page: u32,
-    selection: Vec<u32>,
-    zoom: f64,
-    centre: (f64, f64),
-    /// The strip of an open text: the shape whose text is open and the characters selected in it.
-    text: Option<(u32, Option<(usize, usize)>)>,
-    fn table(&self) -> &'static [Place] {
-struct Drawn {
-    rect: Rect,
-    controls: Vec<Reached>,
-    fn position(&self, id: Id) -> Option<usize> {
 /// A control of the strip as drawn.
 struct Reached {
     /// The widget of its own part.
@@ -424,3 +413,7 @@ fn strip_size(ctx: &Context, table: &[Place]) -> Vec2 {
     let lay = strip::layout(table);
     lay.size + egui::Frame::menu(&ctx.global_style()).total_margin().sum()
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/ribbon/mini_toolbar/tests.rs"]
+mod tests;

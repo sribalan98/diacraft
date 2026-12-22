@@ -56,7 +56,7 @@ pub(crate) fn note(report: &CommitReport) {
     note_dropped(report.setf_dropped);
 }
 
-/// [`note`] for `calls` calls that no commit counted: those of a menu item's own formula (`draw/actions/set_cells.rs`).
+/// [`note`] for `calls` calls that no commit counted: those of a menu item's own formula (`draw/behavior/actions/set_cells.rs`).
 pub(crate) fn note_dropped(calls: u64) {
     if calls == 0 {
         return;
@@ -78,5 +78,5 @@ pub fn dropped_words(dropped: u64) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/engine/src/session/setf_note/tests.rs"]
+mod tests;

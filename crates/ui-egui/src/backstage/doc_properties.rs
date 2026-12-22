@@ -4,11 +4,15 @@
 //! when something else of the window needs the drawing as it is: `commit_pending_text`), so each such edit is one undo step; Escape in a field puts back what the drawing has.
 //! The dialog is a draft, and only OK sends a command.
 
+mod info_page;
+
+pub(crate) use info_page::InfoPage;
+
 use egui::{Context, EventFilter, Id, Key, Rect, RichText, TextEdit, Ui, UiBuilder, vec2};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The summary fields of the drawing, by the key of `document.properties` and the label the page shows.
 const SUMMARY: [(&str, &str); 8] = [
@@ -21,6 +25,7 @@ const SUMMARY: [(&str, &str); 8] = [
     ("keywords", "Keywords"),
     ("comments", "Comments"),
 ];
+
 const KINDS: [(&str, &str); 4] = [("text", "Text"), ("number", "Number"), ("date", "Date"), ("yes_no", "Yes/No")];
 
 /// The most characters of a summary field or a value (the engine's limit).
@@ -30,22 +35,6 @@ const NAME_CHARS: usize = 255;
 /// The most custom properties a drawing can list through the dialog (the engine's limit).
 const MAX_CUSTOM: usize = 256;
 
-pub struct InfoPage {
-    /// The drawing and its revision the fields were read at. `None`: they are read again when the page is next on view.
-    read_at: Option<(u64, u64)>,
-    fields: [String; SUMMARY.len()],
-    loaded: [String; SUMMARY.len()],
-    readonly: [bool; SUMMARY.len()],
-    custom_total: u64,
-    /// Why the last edit was refused, in the engine's words.
-    error: Option<String>,
-    /// A field held the keyboard when the page was last drawn: the fields are not read over what is being typed.
-    held: bool,
-    fn load(&mut self, at: (u64, u64), read: &Value) {
-    fn pending(&self) -> bool {
-    fn params(&self) -> Value {
-impl DiacraftApp {
-    /// The page's fields are read again when the drawing or its revision is not the one they were read at, unless a field is being typed in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct Property {
     name: String,
@@ -66,7 +55,7 @@ struct Row {
 
 /// The draft of the dialog of the custom properties. Only OK sends a command.
 #[derive(Debug)]
-pub struct DocProperties {
+pub(crate) struct DocProperties {
     revision: u64,
     rows: Vec<Row>,
     custom_total: u64,
@@ -119,8 +108,10 @@ impl DocProperties {
     }
 }
 
+impl DiacraftApp {
+    /// The page's fields are read again when the window's generation or the drawing's revision is not the one they were read at, unless a field is being typed in.
     fn read_info(&mut self) {
-        let at = (self.session().document_serial(), self.session().revision());
+        let at = (self.ui.generation, self.session().revision());
         let info = &self.ui.info;
         if info.read_at == Some(at) || (info.held && info.read_at.is_some()) {
             return;
@@ -278,7 +269,7 @@ impl DiacraftApp {
                 ui.label(error);
             }
             ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "custom_properties", None);
+                crate::window::widgets::dialog_help(ui, "custom_properties", None);
                 let ok = ui.button("OK");
                 self.note("doc-properties.ok", ok.rect, true);
                 apply = ok.clicked();

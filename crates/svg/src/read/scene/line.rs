@@ -1,3 +1,8 @@
+//! A line as the walk finds it: its ink, width, cap and pattern.
+
+use kurbo::Rect;
+
+use crate::read::scene::Ink;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Line {
@@ -14,6 +19,7 @@ pub struct Line {
     /// a clip path has to hold it.
     pub corners: Option<Rect>,
 }
+
 impl Line {
     /// The `LinePattern` of the program's own that is nearest to `dashes` (a mark, a gap, a mark...) on a line `width` wide: 1 solid, 2 dashed, 3 dotted, 4 a dash and a dot.
     pub fn nearest_pattern(dashes: &[f64], width: f64) -> u8 {
@@ -29,4 +35,3 @@ impl Line {
         }
     }
 }
-

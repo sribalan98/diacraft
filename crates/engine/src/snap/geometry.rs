@@ -1,21 +1,12 @@
 //! The outline of a shape on the page, for the snaps that reach it: the paths its `Geometry` sections draw, in paper inches on the page.
 //!
-//! The rows are the shape's effective ones (inherited from its master and the styles), turned into paths by `diacraft_geom::build_paths`
-//! exactly as the renderer draws them (`diacraft_render::geom_rows` reads a row's cells), so a snap lands on the curve that is drawn: an ellipse is an ellipse
-//! and not a polygon. The paths are carried to the page through the shape's pose and its groups' and divided into paper inches by one affine map, and the
-//! points they give (`osnap`: endpoints, nearest, intersections) are kurbo's.
-//!
-//! **A section whose `NoSnap` is 1 is left out** (1 stops other shapes snapping to the path). **The reading is bounded in work, not
-//! only in what it keeps**: at most [`MAX_SECTIONS`] sections, and a section of more than [`MAX_ROWS`] rows, counted over the shape, its master and the styles
-//! before any is merged, is not read at all (`Resolver::effective_rows_within`): an instance of a master of 100,000 rows costs a count and no merge, however many
-//! instances there are.
-//!
-//! **What the rows hold is bounded as well as how many there are.** A `PolylineTo` or a `NURBSTo` row carries a constructor in a cell, which may hold tens of
-//! thousands of points (`diacraft_geom::MAX_CONSTRUCTOR_POINTS` is 50,000), and a section of 400 rows of them is read, parsed and built into a curve for each
-//! of the 16 shapes a query looks at. So a query holds **one [`Budget`] across all its shapes**, charged before each section is built: the bytes of the
-//! constructor cells (their length, which costs nothing to read), the points they hold (counted in the text, which the byte budget bounds), the elements the
-//! built path may have and the spline work (`diacraft_geom::Bound`). A section the budget cannot pay for is left out, as one of too many rows is, and the query
-//! says so (`too_big`, which makes the answer `truncated`).
+//! The rows are the shape's effective ones, built by `diacraft_geom::build_paths` as the renderer draws them
+//! (`diacraft_render::geom_rows`), so a snap lands on the curve that is drawn. The paths come to the page through the shape's pose and its groups' by
+//! one affine map, and their points (`osnap`: endpoints, nearest, intersections) are kurbo's. A section whose `NoSnap` is 1 is left out.
+//! **The reading is bounded in work** (`docs/commands/page.md`): at most [`MAX_SECTIONS`] sections,
+//! and none of more than [`MAX_ROWS`] rows, counted over the shape, its master and the styles before any merge (`Resolver::effective_rows_within`). A
+//! query holds **one [`Budget`] across all its shapes**, charged before each section is built (constructor bytes and points, path elements, spline
+//! work: `diacraft_geom::Bound`); a section it cannot pay for is left out, and the query says so (`too_big`, `truncated`).
 
 use diacraft_doc::{CellAddr, EffectiveRow, ShapeRef, SheetRef};
 use diacraft_geom::{Bound, GeomRow, build_paths_bounded, rules};
@@ -46,12 +37,14 @@ pub const MAX_BUILD_ELEMENTS: usize = 16_384;
 /// The most spline work, in multiplications (`diacraft_geom::Bound::curve_work`), that a query's builds may spend, over all its shapes: some milliseconds.
 pub const MAX_BUILD_WORK: u64 = 5_000_000;
 
-/// What a page may spend building the boxes round the paths of its turned shapes, over all of them: **32 times a query's budget** (the design's own
-/// proposal, taken when the index came to read 10,000 shapes, and the commands came to find the page the reader made), which is 4 MiB of constructor text,
-/// 131,072 points, 524,288 path elements and 160 million spline multiplications. **Measured** (`a_page_of_the_most_shapes_the_index_reads_all_turned_stock_shapes_is_paid_for_in_full`):
-/// a page of 10,000 stock shapes, every one turned, spends about 86,100 points and 121,000 elements and no text or spline work, so this is 1.5 times the points and over 4
-/// times the elements such a page needs; 16 times a query's paid for 7,617 of them and left 2,383 to the box round their corners (`truncated`). A crafted page spends the whole of
-/// it (points, or spline work) in some 150 to 320 milliseconds on the reader's thread, beyond the frames' 60 to 90 (the review's measurements: 148 to 322 against 134 to 215 at 16 times).
+/// What a page may spend building the boxes round the paths of its turned shapes, over all of them: **32 times a query's
+/// budget** (the design's own proposal, for an index that reads 10,000 shapes and commands that find the page the reader made), which is 4 MiB of
+/// constructor text, 131,072 points, 524,288 path elements and 160 million spline multiplications. **Measured**
+/// (`a_page_of_the_most_shapes_the_index_reads_all_turned_stock_shapes_is_paid_for_in_full`): a page of 10,000 stock shapes, every one turned, spends
+/// about 86,100 points and 121,000 elements and no text or spline work, so this is 1.5 times the points and over 4 times the elements such a page
+/// needs; 16 times a query's paid for 7,617 of them and left 2,383 to the box round their corners (`truncated`). A crafted page spends the whole of
+/// it (points, or spline work) in some 150 to 320 milliseconds on the reader's thread, beyond the frames' 60 to 90 (measured: 148 to 322 against 134
+/// to 215 at 16 times).
 pub const PAGE_BUILD_BYTES: usize = 32 * MAX_CONSTRUCTOR_BYTES;
 pub const PAGE_BUILD_POINTS: usize = 32 * MAX_BUILD_POINTS;
 pub const PAGE_BUILD_ELEMENTS: usize = 32 * MAX_BUILD_ELEMENTS;
@@ -125,6 +118,8 @@ pub(crate) enum PathBox {
     /// A path was left out for what it costs (the budget, a section of too many rows, or a group of more than [`MAX_BOX_MEMBERS`] shapes): the shape keeps the box round
     /// its corners, and a result that lines something up by it says so.
     Cut,
+}
+
 /// What [`each_section`] gives the rows of a section to: with the shape's size, the map to the page and the most the build may cost.
 type Build<'a> = dyn FnMut(&[GeomRow], Size, Affine, Bound) -> Section + 'a;
 
@@ -293,8 +288,6 @@ pub(super) fn each_section(reader: &Reader<'_>, at: &ShapeRef, k: f64, budget: &
         budget.spent.elements += elements;
     }
     too_big
-}
-
 }
 
 /// The level and upright box round every path the shape `at` draws, in paper inches on the page, line weight ignored; a group's is round its members' paths. **The

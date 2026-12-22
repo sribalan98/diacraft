@@ -1,24 +1,12 @@
-//! The finish of an import (the design's 5.2 and 5.3): what the engine does to a drawing the reader made before it becomes the session's, so that it is a drawing the
-//! engine edits like one made in DiaCraft and every cell holds what the evaluator gives.
+//! The finish of an import: what the engine does to a drawing the reader made before it becomes the session's, so that it is a drawing the engine
+//! edits like one made in DiaCraft and every cell holds what the evaluator gives (`docs/commands/file.md`
 //!
-//! * **Every page is worked out once**, every formula cell of it, as `calc::commit_in` does (the reader writes the formulas and the values it can compute; `TEXTWIDTH(TheText)` is one it
-//!   cannot, and is worked out here). The pages share one budget of the evaluator's steps, an edit's ([`Budget::DEFAULT_STEPS`]), which a drawing past it leaves with the values the reader
-//!   gave on the pages it did not reach, counted ([`Finished::values_left`]) and said on the card (`drawio_values_not_worked_out`).
-//! * **The right-angle connectors the reader lists** (`Report::to_route`: no waypoints, both ends placed) **are routed**, page by page, as `connector.reset` routes a connector: the ends
-//!   placed where the engine's rule puts them, the route makes (the router `plan_route` is the one the engine has, and a better one reaches the import the day it is behind
-//!   it), and **the cells that read the new routes worked out again** (a label tied to a route by `POINTALONGPATH`, a text that shows a length): they are worked out in the routing's own
-//!   finish (`draw::settle`), where every edit that routes needs it, and not here. A connector's own label is put at its anchor along the new route, as the file puts it, and not on the middle
-//!   leg. At most [`MAX_ROUTED_PER_EDIT`] connectors are routed for the whole open, **in the order of the file**: the rest keep the route the reader gave them, and the card says how many.
-//! * **The turned labels the reader lists** (`Report::label_turns`) are tested against the lines the routes above leave, once, and those within 3 degrees are laid along them
-//!   by formula (`draw::lay_along`), within the same budget of steps.
-//! * **A connector on a connector** (`Report::on_connectors`) is taken after the one it is on, a link of a chain at a time: its end follows the route that one was
-//!   given by its formulas, so it is routed then, when the reader listed it, and else the legs it has are followed to the end. Past [`MOST_LINKS`] links the rest are taken
-//!   together. A page with such connectors is taken **twice**: the end of one is where the reader put it until its target is routed, and a line jump made over it there would stay in the
-//!   target's path, which the middle of that path counts.
-//!
-//! **What it costs**: the evaluator's steps (bounded by the budget above, each page's commit charged as it is made) and the routing's (the same budget, as an edit's routing takes it), and
-//! one pass over `to_route` and `on_connectors` that groups them by page, whose lengths the reader's memory budget bounds, then at most [`MOST_LINKS`] and one routings a page, twice over for a page with connectors on connectors. A page whose routing the engine refuses is left as the reader made it, its connectors
-//! counted as not routed.
+//! **Every page is worked out once**, within one budget of the evaluator's steps, an edit's ([`Budget::DEFAULT_STEPS`]), and a page past it keeps the
+//! reader's values ([`Finished::values_left`]). **The right-angle connectors the reader lists** (`Report::to_route`) are routed as `connector.reset`
+//! routes one, at most [`MAX_ROUTED_PER_EDIT`] in the order of the file, and the routing's own finish (`draw::settle`) works out the
+//! cells that read the routes. **The turned labels** (`Report::label_turns`) are laid along the lines, and **a connector on a connector**
+//! (`Report::on_connectors`) is taken after the one it is on, a link of a chain at a time up to `MOST_LINKS`, a page with such connectors
+//! twice (for one not listed). A page whose routing the engine refuses is left as the reader made it.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -52,6 +40,8 @@ struct PageWork<'r> {
     routes: Vec<(u32, &'r ToRoute)>,
     /// On a connector and not listed: their legs are followed to their ends.
     follows: Vec<(u32, u32)>,
+}
+
 /// [`finish_within`] with an edit's budget of steps.
 pub fn finish(doc: &mut Document, report: &Report) -> Finished {
     finish_within(doc, report, Budget::DEFAULT_STEPS)
@@ -90,8 +80,6 @@ pub fn finish_within(doc: &mut Document, report: &Report, steps: u64) -> Finishe
     }
     let listed = u64::try_from(report.to_route.len()).unwrap_or(u64::MAX);
     Finished { routed, left_unrouted: listed.saturating_sub(routed), values_left, steps: steps.saturating_sub(left) }
-}
-
 }
 
 /// What the finish takes of each page, by the page's position.

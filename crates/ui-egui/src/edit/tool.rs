@@ -1,3 +1,5 @@
+//! The tool the pointer works with (Home, Tools).
+
 /// The tool the pointer works with (Home, Tools).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {

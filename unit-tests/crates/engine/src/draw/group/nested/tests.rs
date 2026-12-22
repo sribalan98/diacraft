@@ -43,6 +43,7 @@ fn a_formula_with_a_negative_factor_reads_and_the_cell_is_built_from_it() {
     assert_eq!(cell.formula.text(), Some("Sheet.7!Height*-0.25"));
     assert_eq!((cell.value.as_ref().map(Value::text), cell.unit.as_deref()), (Some("-1.5"), Some("MM")));
     let bare = Cell::constant(Value::from_text("2"));
+    assert_eq!(tied_cell(None, Some(&bare), 7, Axis::X, 4.0, None).unwrap().unit.as_deref(), Some("IN"), "a cell with no unit is a length in inches");
 }
 
 #[test]
@@ -103,8 +104,10 @@ fn rectangles(n: u32) -> (Document, Vec<u32>) {
 /// The work counted for grouping `n` instances.
 fn work_of_grouping(n: u32) -> usize {
     let (mut doc, ids) = rectangles(n);
+    crate::tally::draw::reset();
     let made = group_shapes(&mut doc, 1, &ids, 0).unwrap();
     assert_eq!(made.members, usize::try_from(n).unwrap());
+    crate::tally::draw::tie_steps()
 }
 
 #[test]
@@ -122,6 +125,9 @@ fn a_group_made_ninety_levels_deep_does_the_work_of_its_two_members_at_every_lev
     let mut seen = Vec::new();
     for level in 0..60 {
         let id = drop_shape(&mut doc, 1, rectangle, 1.0 + f64::from(level % 9), 7.0).unwrap().id;
+        crate::tally::draw::reset();
+        inner = group_shapes(&mut doc, 1, &[inner, id], 0).unwrap().id;
+        seen.push(crate::tally::draw::tie_steps());
     }
     // Two members, of which one is a group that holds no master, and one instance: 2 looked at, 4 cells of the instance.
     assert!(seen.iter().all(|w| *w == 6), "{seen:?}");
@@ -135,8 +141,10 @@ fn work_of_ungrouping(n: u32, inside: bool) -> usize {
     if inside {
         group_shapes(&mut doc, 1, &[inner, *last], 0).unwrap();
     }
+    crate::tally::draw::reset();
     let taken = ungroup_shapes(&mut doc, 1, &[inner]).unwrap();
     assert_eq!(taken.members.len(), usize::try_from(n).unwrap());
+    crate::tally::draw::tie_steps()
 }
 
 #[test]

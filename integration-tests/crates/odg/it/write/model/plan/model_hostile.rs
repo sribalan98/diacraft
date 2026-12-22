@@ -1,6 +1,6 @@
 //! Crafted hostile models for the `.odg` model writer (the plan's done-criteria). Each input is built to be the worst the model can hold for one loop of the writer, and each
-//! has a default-run test that counts the work in the units the loop walks (the save's own steps, the bytes it copied, the entries and rows it wrote), and an ignored test that times
-//! it back to back with a yardstick of the same size made of plain content.
+//! has a default-run test that counts the work in the units the loop walks (the save's own steps, the bytes it copied, the entries and rows it wrote), and an ignored test that counts
+//! it back to back beside a yardstick of the same size made of plain content.
 //!
 //! * **Entries of the document's containers** (`OdfDoc::kept`): 100,000 children of one container, each its own entry (a search for the container, run for each entry among the children
 //!   the earlier entries put in, is quadratic; the writer finds each container once and fills it in one pass).
@@ -10,13 +10,12 @@
 //! * **A name that is not one**, an attribute that is not XML, and a root that binds a prefix to another namespace.
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use diacraft_doc::{Cell, CellName, Document, Format, Part, PartRole, Passthrough, RawAttrs, RawElement, RawNode, Value};
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, WriteError, WriteOptions, WriteWork, read, write_counted};
 
-use crate::model_write::blank;
+use crate::write::model::document::model_write::blank;
 
 /// The words the refusal of a part past the cap of a small part says.
 pub const SMALL_PART: &str =
@@ -85,15 +84,14 @@ fn a_hundred_thousand_entries_of_one_container_are_placed_in_one_pass() {
     assert_eq!(save(&model_with_entries(1_000)).0.unwrap().bytes, small.bytes);
 }
 
-/// The timed form, beside a yardstick of the same size: the same 100,000 children as a plain list in a settings tree (the one tree the writer writes whole). The entries of the containers
-/// must cost no more than a small multiple of it.
+/// The counted form, beside a yardstick of the same size: the same 100,000 children as a plain list in a settings tree (the one tree the writer writes whole). The entries of the
+/// containers must cost no more than a small multiple of it.
 #[test]
-#[ignore = "timed beside a yardstick: run by hand with --ignored"]
+#[ignore = "counts beside a yardstick: run by hand with --ignored"]
 fn timed_entries_of_one_container_beside_a_settings_tree_of_the_same_size() {
     let doc = model_with_entries(100_000);
-    let started = Instant::now();
-    let saved = save(&doc).0.expect("written");
-    let entries = started.elapsed();
+    let (saved, entries) = save(&doc);
+    let saved = saved.expect("written");
     let mut plain = blank(1);
     let children: Vec<RawNode> = (0..100_000).map(|k| el("x:note", &[("x:n", &k.to_string())], vec![])).collect();
     let tree = RawElement {
@@ -104,12 +102,15 @@ fn timed_entries_of_one_container_beside_a_settings_tree_of_the_same_size() {
     // A tree of 100,000 notes is past a small part: lift the cap for the yardstick.
     plain.ext.make_mut().odf.settings = Some(Arc::new(tree));
     let limits = Limits { max_small_part_bytes: 64 * 1024 * 1024, ..Limits::default() };
-    let started = Instant::now();
-    let mut work = WriteWork::default();
-    let _ = write_counted(&plain, None, &WriteOptions { limits, ..WriteOptions::default() }, &mut work);
-    let yardstick = started.elapsed();
-    println!("entries {entries:?}, yardstick {yardstick:?}, {} bytes", saved.bytes.len());
-    assert!(entries < yardstick * 20 + std::time::Duration::from_millis(500), "{entries:?} against {yardstick:?}");
+    let mut yardstick = WriteWork::default();
+    let _ = write_counted(&plain, None, &WriteOptions { limits, ..WriteOptions::default() }, &mut yardstick);
+    println!("entries {} steps and {} bytes, yardstick {} steps", entries.steps_used(), saved.bytes.len(), yardstick.steps_used());
+    assert!(
+        entries.steps_used() <= 20 * yardstick.steps_used() + 10_000,
+        "{} steps against the yardstick's {}",
+        entries.steps_used(),
+        yardstick.steps_used()
+    );
 }
 
 /// 100,000 attributes on one container are put on it once each and in order.

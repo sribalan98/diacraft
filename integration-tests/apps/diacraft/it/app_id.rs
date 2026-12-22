@@ -1,7 +1,7 @@
-//! The application's id (APPID, the owner, 2026-11-23: it comes from the domain `diacraft.app`): `app.diacraft`. It is named in the places that must agree for the desktop to match the window
-//! to its launcher and its icon: the program (`APP_ID`, the Wayland and X11 app id), the Linux desktop entry (its file name, `Icon` and `StartupWMClass`), the script that installs it, the
-//! script that packages the download, the macOS bundle (`CFBundleIdentifier`), the release workflow's check of what an install made, and the Linux README's list. **The id the project had
-//! before is named in none of them.**
+//! The application's id (APPID: it comes from the domain `diacraft.app`): `app.diacraft`. It is named in the places that must agree for the desktop
+//! to match the window to its launcher and its icon: the program (`APP_ID`, the Wayland and X11 app id), the Linux desktop entry (its file name,
+//! `Icon` and `StartupWMClass`), the script that installs it, the script that packages the download, the macOS bundle (`CFBundleIdentifier`), the
+//! release workflow's check of what an install made, and the Linux README's list. **The project's earlier id is named in none of them.**
 
 use std::path::PathBuf;
 
@@ -39,10 +39,30 @@ fn plist_string(plist: &str, key: &str) -> Option<String> {
     Some(value.split_once("</string>")?.0.to_owned())
 }
 
+/// Every Rust source of the program, joined, test files apart: what names the id may move from one file of the program to another.
+fn program_sources() -> String {
+    let mut folders = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")];
+    let (mut files, mut sources) = (0, String::new());
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") && path.file_name().is_some_and(|name| name != "tests.rs") {
+                sources.push_str(&std::fs::read_to_string(&path).unwrap());
+                sources.push('\n');
+                files += 1;
+            }
+        }
+    }
+    assert!(files >= 12, "only {files} files of the program were read: did they move?");
+    sources
+}
+
 #[test]
 fn the_window_s_app_id_is_the_one_the_desktop_entry_names() {
-    let main = repo_file("apps/diacraft/src/main.rs");
-    let declared = main.lines().find(|l| l.starts_with("const APP_ID")).unwrap_or_else(|| panic!("no APP_ID in main.rs"));
+    let main = program_sources();
+    let declared = main.lines().find(|l| l.starts_with("const APP_ID")).unwrap_or_else(|| panic!("no APP_ID in the program's sources"));
     assert!(declared.contains(&format!("\"{ID}\"")), "{declared}");
     assert!(main.contains(".with_app_id(APP_ID)"), "the viewport is given the id");
     // The entry: named for the id, and its icon and the class the window manager matches are the id.
@@ -74,7 +94,6 @@ fn the_scripts_the_workflow_and_the_bundle_name_the_same_id() {
 fn the_id_before_it_is_named_in_none_of_them() {
     let earlier = earlier_id();
     for path in [
-        "apps/diacraft/src/main.rs",
         &format!("packaging/linux/{ID}.desktop"),
         "packaging/linux/install.sh",
         "packaging/linux/README.txt",
@@ -85,6 +104,7 @@ fn the_id_before_it_is_named_in_none_of_them() {
     ] {
         assert!(!repo_file(path).contains(&earlier), "{path} names the id the project had before");
     }
+    assert!(!program_sources().contains(&earlier), "the program names the id the project had before");
     assert!(
         !PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../packaging/linux").join(format!("{earlier}.desktop")).exists(),
         "the entry of the earlier id is gone from the tree"

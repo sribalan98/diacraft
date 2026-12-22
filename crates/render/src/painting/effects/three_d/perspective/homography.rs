@@ -1,9 +1,20 @@
+//! The plane of the shape, as a map of the page: a point of the page is carried to where the face is seen.
+
+use kurbo::{BezPath, PathEl, Point};
+
+use super::{FAR, flat_points};
+
 /// The most points a path is flattened to when the projection carries it.
 const MAX_WARPED_POINTS: usize = 150_000;
 
 /// The plane of the shape, as a map of the page: a point of the page is carried to where the face is seen. It works in inches from the pin.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Homography {
+    pub(super) pin: Point,
+    /// Takes `(u, v, 1)` to `(x, y, w)`: the point is seen at `(x / w, y / w)` from the pin.
+    pub(super) m: [[f64; 3]; 3],
+    /// The smallest `w` that is divided by: a point nearer the eye than this is held at it.
+    pub(super) smallest: f64,
 }
 
 impl Homography {

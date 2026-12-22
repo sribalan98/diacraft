@@ -1,4 +1,4 @@
-//! In the window: the Insert tab's Pages group (Blank Page, Background Page, Duplicate This Page), the page tab's menu with its six rows working, Page Setup's Page
+//! The Insert tab's Pages group (Blank Page, Background Page, Duplicate This Page), the page tab's menu with its six rows working, Page Setup's Page
 //! Properties (Type, Background), the tabs of background pages, and a page drawn over its background. The pointer is given to egui as a person's would be, and what is checked
 //! is the document the clicks changed through commands.
 
@@ -13,6 +13,7 @@ use serde_json::json;
 
 use crate::support::{Rest, Window, click, drawing_window, elements_named, fast_window_with, input, move_to, press, run_command};
 
+const FOUR: [&str; 4] = ["Page-1", "Page-2", "Page-3", "Page-4"];
 
 /// A drawer over the real renderer that keeps the last picture it made, so that a test reads the pixels the window was given.
 struct Recording {
@@ -24,6 +25,7 @@ struct Recording {
 
 /// The last picture a drawer made: the page, the coefficients of the view's transform (paper inches to pixels) and the pixels.
 type Shown = Arc<Mutex<Option<(u32, [f64; 6], Rendered)>>>;
+
 impl Drawer for Recording {
     fn draw(&mut self, job: &Job) -> Rendered {
         self.renderer.set_limits(job.limits);
@@ -267,7 +269,7 @@ fn the_plus_in_the_page_tabs_adds_a_page_like_the_page_in_view_and_shows_it() {
 fn a_look_at_new_page() {
     let dir = std::path::PathBuf::from(std::env::var_os("NEWPAGE_SHOTS").expect("NEWPAGE_SHOTS names the folder to write to"));
     for (size, name) in [([1280.0_f32, 800.0_f32], "wide"), ([820.0, 640.0], "narrow")] {
-        let textures = crate::stencils::Textures::default();
+        let textures = crate::stencils::stencils::Textures::default();
         let app = DiacraftApp::new(diacraft_testkit::fixtures::landscape_session(), None).with_inline_pictures(bundled_drawer());
         let mut w = fast_window_with(app, size, textures.clone());
         w.rest();
@@ -276,7 +278,9 @@ fn a_look_at_new_page() {
         run_command(&mut w, "page.units", json!({"units": "mm"}));
         run_command(&mut w, "shape.drop", json!({"master": "rectangle", "page": 1, "x": 3.0, "y": 3.0}));
         run_command(&mut w, "window.tab", json!({"tab": "Insert"}));
-        let shot = |w: &Window, what: &str| crate::stencils::save_png(&dir.join(format!("{name}-{what}.png")), crate::stencils::paint(w, &textures));
+        let shot = |w: &Window, what: &str| {
+            crate::stencils::stencils::save_png(&dir.join(format!("{name}-{what}.png")), crate::stencils::stencils::paint(w, &textures))
+        };
         shot(&w, "1-before");
         press(&mut w, "ribbon.Insert.BlankPageInsertMenu.main");
         w.rest();
@@ -284,7 +288,7 @@ fn a_look_at_new_page() {
     }
 }
 
-// ----------------------------------------------------------------------------------------------------------------------: the routes that make a page
+// ---------------------------------------------------------------------------------------------------------------------- V36: the routes that make a page
 
 /// The drawing: Page-1 and Page-2, and the background pages Page-3 (Page-1's) and Page-4 (Page-2's), Page-1 on view.
 fn v36_window() -> Window {
@@ -320,8 +324,6 @@ fn next_undo(w: &Window) -> Option<String> {
 fn back_of(w: &mut Window, page: u32) -> serde_json::Value {
     w.state_mut().execute("page.setup", &json!({"page": page})).unwrap()["back_page"].clone()
 }
-
-const FOUR: [&str; 4] = ["Page-1", "Page-2", "Page-3", "Page-4"];
 
 /// The plus with Page-1 on view gives Page-5 with background Page-3, the tabs Page-1, Page-2, Page-5, Page-3, Page-4, and "New Page"; one Undo gives back the four tabs.
 #[test]
@@ -465,7 +467,7 @@ fn a_tabs_insert_takes_the_background_and_the_type_the_dialog_holds() {
 fn shift_f11_from_a_background_page_makes_a_foreground_page_5_with_no_background_in_a_step_called_new_page() {
     let mut w = v36_window();
     run_command(&mut w, "page.select", json!({"id": 3}));
-    crate::editing::key(&mut w, egui::Key::F11, Modifiers::SHIFT);
+    crate::edit::text::editing::key(&mut w, egui::Key::F11, Modifiers::SHIFT);
     assert_eq!(shown_page(&w), 5);
     assert_eq!(back_of(&mut w, 5), serde_json::Value::Null);
     assert!(!w.state().session().document().unwrap().page(5).unwrap().background);
@@ -520,7 +522,7 @@ fn duplicate_this_page_and_the_tabs_duplicate_make_page_5_right_after_the_source
 #[ignore = "writes pictures of the page tabs to NEWPAGE_SHOTS, for a person to look at"]
 fn a_look_at_the_page_routes() {
     let dir = std::path::PathBuf::from(std::env::var_os("NEWPAGE_SHOTS").expect("NEWPAGE_SHOTS names the folder to write to"));
-    let textures = crate::stencils::Textures::default();
+    let textures = crate::stencils::stencils::Textures::default();
     let app = DiacraftApp::new(diacraft_testkit::fixtures::landscape_session(), None).with_inline_pictures(bundled_drawer());
     let mut w = fast_window_with(app, [1280.0_f32, 800.0_f32], textures.clone());
     w.rest();
@@ -530,7 +532,9 @@ fn a_look_at_the_page_routes() {
     run_command(&mut w, "page.background", json!({"page": 1, "background": 3}));
     run_command(&mut w, "page.background", json!({"page": 2, "background": 4}));
     run_command(&mut w, "window.tab", json!({"tab": "Insert"}));
-    let shot = |w: &Window, what: &str| crate::stencils::save_png(&dir.join(format!("{what}.png")), crate::stencils::paint(w, &textures));
+    let shot = |w: &Window, what: &str| {
+        crate::stencils::stencils::save_png(&dir.join(format!("{what}.png")), crate::stencils::stencils::paint(w, &textures))
+    };
     shot(&w, "1-four-tabs");
     right_click_on(&mut w, "page-tab.1");
     shot(&w, "2-tab-menu");
@@ -548,7 +552,7 @@ fn a_look_at_the_page_routes() {
     click_on(&mut w, "page-menu.Duplicate");
     shot(&w, "6-after-duplicate-of-background-page-3");
     run_command(&mut w, "page.select", json!({"id": 3}));
-    crate::editing::key(&mut w, egui::Key::F11, Modifiers::SHIFT);
+    crate::edit::text::editing::key(&mut w, egui::Key::F11, Modifiers::SHIFT);
     shot(&w, "7-after-shift-f11-on-a-background-page");
 }
 
@@ -565,7 +569,7 @@ fn the_page_tab_menu_has_its_rows_and_each_one_works_or_says_why_not() {
     let enabled: Vec<bool> = rows.iter().map(|(.., e)| *e).collect();
     assert_eq!(enabled, [true, false, true, true, true, true, false], "one page: nothing to delete or to put in order, and Duplicate works");
     // Duplicate copies the page and shows the copy.
-    crate::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
+    crate::edit::text::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
     two_shapes(&mut w);
     right_click_on(&mut w, "page-tab.1");
     click_on(&mut w, "page-menu.Duplicate");
@@ -589,7 +593,7 @@ fn the_tab_menu_of_a_background_page_and_of_the_only_page_that_is_not_one() {
     assert!(is_enabled(&w, "page-menu.Delete") && is_enabled(&w, "page-menu.Duplicate") && is_enabled(&w, "page-menu.Rename"));
     // Reorder Pages puts the pages that are not backgrounds in order: with one there is nothing to put in order.
     assert!(!is_enabled(&w, "page-menu.Reorder Pages..."));
-    crate::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
+    crate::edit::text::editing::key(&mut w, egui::Key::Escape, Modifiers::NONE);
     right_click_on(&mut w, "page-tab.1");
     assert!(!is_enabled(&w, "page-menu.Delete"), "a drawing keeps one page that is not a background, and the row says so before it is pressed");
     assert_eq!(w.state().session().document().unwrap().pages.len(), 2);
@@ -666,7 +670,7 @@ fn the_design_tab_sets_up_the_page_in_view_and_a_background_page_is_set_up_by_sh
     assert_eq!(setup(&mut w, 2)["orientation"], "portrait", "the page in view, the background page, is turned");
     assert_eq!(setup(&mut w, 1)["orientation"], "landscape", "and the page that names it is not");
     crate::support::press(&mut w, "ribbon.Design.PageSize");
-    // The census's families make the list longer than its box; one turn of the wheel brings A4 into view.
+    // The families make the list longer than its box; one turn of the wheel brings A4 into view.
     let over = rect_of(&w, "size.item.letter").center();
     move_to(&mut w, over);
     w.input_mut().events.push(Event::MouseWheel {
@@ -740,13 +744,13 @@ fn a_page_is_drawn_over_the_background_page_it_names_and_the_background_is_not_s
     assert_eq!(colour_at(&last, 3.0, 4.0), (1, [255, 0, 0]), "the background's shape shows where the page has none");
     assert_eq!(colour_at(&last, 5.0, 4.0), (1, [0, 0, 255]), "and the page's own shape is over it");
     // The pointer meets only the shapes of the page on view: a click on the red rectangle selects nothing.
-    let at = crate::editing::at(&w, 3.0, 4.0);
+    let at = crate::edit::text::editing::at(&w, 3.0, 4.0);
     click(&mut w, at);
     w.rest();
     assert!(w.state().window_state()["selection"].as_array().unwrap().is_empty(), "{}", w.state().window_state()["selection"]);
     // The background page shown by itself is the page its own shapes are on: they are selectable there.
     run_command(&mut w, "page.select", json!({"id": 2}));
-    let at = crate::editing::at(&w, 3.0, 4.0);
+    let at = crate::edit::text::editing::at(&w, 3.0, 4.0);
     click(&mut w, at);
     w.rest();
     assert_eq!(w.state().window_state()["selection"], json!([red]));
@@ -795,9 +799,9 @@ fn a_drawing_with_a_background_page_opens_on_a_foreground_page_and_its_tabs_put_
 fn a_file_whose_window_names_its_background_page_still_opens_on_a_foreground_page() {
     let dir = crate::support::TempDir::new("start-window");
     // The demo drawing's `Frame` (id 4) is its background page; its window and its document settings name it.
-    let windows = crate::fixture::WINDOWS_PART.replace(r#"WindowType="Drawing""#, r#"WindowType="Drawing" ContainerType="Page" Page="4""#);
-    let bytes = crate::fixture::demo_builder(Some(&windows)).document_extra(r#"<DocumentSettings TopPage="4"/>"#).build();
-    let path = crate::fixture::write(dir.path(), "earlier.vsdx", &bytes);
+    let windows = crate::files::fixture::WINDOWS_PART.replace(r#"WindowType="Drawing""#, r#"WindowType="Drawing" ContainerType="Page" Page="4""#);
+    let bytes = crate::files::fixture::demo_builder(Some(&windows)).document_extra(r#"<DocumentSettings TopPage="4"/>"#).build();
+    let path = crate::files::fixture::write(dir.path(), "earlier.vsdx", &bytes);
     let w = window_on(&path);
     assert_eq!(shown_page(&w), 1, "`Overview`, the first page that is not a background, and not `Frame`");
     let mut tabs = elements_named(&w, "page-tab.");

@@ -3,6 +3,9 @@
 //! program use: `stencil.list`, `stencil.open`, `stencil.quick`, `stencil.search`, `shape.drop`, `shape.actions`, `shape.run_action`,
 //! `shape.controls`, `layer.list`, `edit.undo` and the saves. Each spec's inventory (SV1, the R4 tables), units (SV2) and every master's M20 vector
 //! are checked against the numbers the specs give (`software_icons/vectors.rs`), never against DiaCraft's own tables.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+
+mod vectors;
 
 use std::collections::BTreeSet;
 
@@ -13,10 +16,8 @@ use diacraft_engine::stencil::work;
 use serde_json::{Value, json};
 
 use crate::snapshot;
-use crate::stencil_meta::every_item;
-use crate::stencil_open::Dir;
-
-mod vectors;
+use crate::stencil::model::stencil_meta::every_item;
+use crate::stencil::store::stencil_open::Dir;
 use vectors::{KEYS, LAYERS, MENUS, POINTS, SIZES, STENCILS};
 
 const MM: f64 = 25.4;
@@ -61,6 +62,7 @@ fn drop(s: &mut Session, stencil: &str, master: &str, x: f64, y: f64) -> u32 {
 }
 
 /// Drops `master` at the place `n` of a grid.
+#[expect(clippy::cast_precision_loss, reason = "the sample masters are a small count, exact in f64")]
 fn drop_at(s: &mut Session, master: &str, n: usize) -> u32 {
     drop(s, stencil_of(master), master, 0.5 + (n % 12) as f64 * 0.7, 0.5 + (n / 12) as f64 * 0.7)
 }
@@ -239,6 +241,7 @@ fn sv1_search_finds_each_master_by_its_name_its_first_word_and_its_reference_nam
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the inventory's masters are a small count, exact in f64")]
 fn sv1_a_drawing_that_names_the_reference_master_drops_diacrafts() {
     let mut s = blank("metric");
     for (n, (reference, id, name, _)) in KEYS.iter().enumerate() {
@@ -547,7 +550,7 @@ fn a_wireframe_master_hangs_its_caption_from_the_reposition_text_handle_below_it
     let (w, hgt) = (direct(doc, p, id, "Width"), direct(doc, p, id, "Height"));
     // M8: the handle at (0.5, -0.424) of the size.
     assert!((h["local_x"].as_f64().unwrap() - 0.5 * w).abs() < 1e-9 && (h["local_y"].as_f64().unwrap() + 0.424 * hgt).abs() < 1e-9, "{h}");
-    // The group holds its own words (owner rulings 2026-11-30): typing on the group stays on the group, and its block reads the
+    // The group holds its own words: typing on the group stays on the group, and its block reads the
     // group's own Reposition Text handle and angle.
     let group = doc.shape(&doc.find_shape(Owner::Page(p), id).unwrap()).unwrap().clone();
     assert!(group.sheet.cell("IsTextEditTarget").is_none(), "the group takes typing by default");
@@ -603,6 +606,7 @@ fn listing_and_searching_the_stencils_build_no_geometry_and_a_drop_builds_one_ma
 // ---- files -----------------------------------------------------------------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the twelve sample masters are small, exact in f64")]
 fn each_sample_reopens_from_diacraft_vsdx_and_odg_with_its_strokes_as_editable_geometry_and_a_group_with_its_parts_and_caption() {
     for ext in ["diacraft", "vsdx", "odg"] {
         let mut s = blank("metric");
@@ -616,7 +620,7 @@ fn each_sample_reopens_from_diacraft_vsdx_and_odg_with_its_strokes_as_editable_g
             let sections: Vec<usize> = drawn(doc, p, id).into_iter().map(|part| geometry(doc, p, part).len()).collect();
             want.push((id, master, f.width, f.height, sections));
         }
-        // A caption typed on a grouped master stays on the group (owner rulings 2026-11-30).
+        // A caption typed on a grouped master stays on the group.
         let group = want.iter().find(|(_, m, ..)| *m == "wireframe-cursors-gestures.swipe-left").unwrap().0;
         run(&mut s, "shape.set_text", json!({ "id": group, "text": "Back" }));
         let dir = Dir::new();
@@ -646,7 +650,7 @@ fn each_sample_reopens_from_diacraft_vsdx_and_odg_with_its_strokes_as_editable_g
     }
 }
 
-/// **Typing on a dropped Wireframe picture or cursor puts the words on the group** (owner rulings 2026-11-30), and no part holds a
+/// **Typing on a dropped Wireframe picture or cursor puts the words on the group**, and no part holds a
 /// text block of its own.
 #[test]
 fn typing_on_a_dropped_wireframe_picture_puts_the_words_on_the_group() {
@@ -665,7 +669,7 @@ fn typing_on_a_dropped_wireframe_picture_puts_the_words_on_the_group() {
     }
 }
 
-/// **A Wireframe caption on the group rides through an `.odg` on both writer paths** (owner rulings 2026-11-30).
+/// **A Wireframe caption on the group rides through an `.odg` on both writer paths**.
 #[test]
 fn a_wireframe_caption_on_the_group_rides_through_an_odg_on_both_writer_paths() {
     let dir = Dir::new();
@@ -695,7 +699,7 @@ fn a_wireframe_caption_on_the_group_rides_through_an_odg_on_both_writer_paths() 
     );
 }
 
-/// **A Wireframe caption on the group rides through `.vsdx` and `.diacraft`** (owner rulings 2026-11-30).
+/// **A Wireframe caption on the group rides through `.vsdx` and `.diacraft`**.
 #[test]
 fn a_wireframe_caption_on_the_group_rides_through_vsdx_and_diacraft() {
     for ext in ["diacraft", "vsdx"] {

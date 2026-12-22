@@ -130,4 +130,5 @@ pub(crate) fn grant(used: u64, amount: u64, limit: u64) -> Option<u64> {
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/scenejson/src/work/kani_proofs.rs"]
 mod kani_proofs;

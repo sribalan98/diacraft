@@ -9,8 +9,8 @@ use std::sync::Arc;
 use diacraft_doc::Document;
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::visit_styles::{GR1, part, rect, source_of, through_codec};
+use crate::support::drawing::Drawing;
+use crate::write::model::shapes_as_read::visit_styles::{GR1, part, rect, source_of, through_codec};
 
 const GR3: &str =
     r##"<style:style style:name="gr3" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff0000"/></style:style>"##;

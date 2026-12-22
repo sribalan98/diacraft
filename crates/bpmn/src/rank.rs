@@ -74,4 +74,5 @@ fn set(seen: &mut [Seen], at: usize, state: Seen) {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/bpmn/src/rank/tests.rs"]
 mod tests;

@@ -2,13 +2,15 @@
 //! commands as the other container styles (`container.add`, `container.style`, `container.heading`). Through `Session::execute`, as the control channel, the command line and MCP call. A
 //! design is drawn in units of the boards' nominal 240 by 130 container: one unit is 1/72 inch on paper, so a page at the default scale holds `units / 72` inches.
 
+mod proportions;
+
 use diacraft_doc::{Document, Owner, Shape, ShapeType, TextPart};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::container::{add_container, boxed, info, members, near, ties};
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::odg_build::Dir;
+use crate::draw::container::container::{add_container, boxed, info, members, near, ties};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
+use crate::support::odg_build::Dir;
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 /// The names, boards and places of the fifteen designs, in board order, with the side their heading starts on.
@@ -258,10 +260,9 @@ fn each_design_wears_the_inks_and_the_strokes_of_its_recipe() {
 
 #[test]
 fn each_design_draws_its_recipes_proportions_at_the_nominal_size() {
-    // Left, bottom, right and top in units of the 240 by 130 nominal container, y upwards.
-    // The right corners are rounded (radius 14), the left ones square.
-    let (s, c) = nominal("coil-frame");
-    // The top right corner is the radius 36 arc, the others 17.
+    proportions::checks_headers_tabs_and_columns();
+    proportions::checks_corner_radii_and_parts_of_the_middle_designs();
+    proportions::checks_coil_frame_silt_terrace_and_polder_rail();
 }
 
 // ---- size, undo and the title ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -376,8 +377,8 @@ fn the_title_text_stands_on_its_own_region_in_the_ink_that_reads_there() {
             shape_of(d, t).sheet.sections.iter().find(|s| s.name.as_str() == "Character").unwrap().rows.first().unwrap().cells.get("Color").unwrap();
         assert_eq!(colour.value.as_ref().unwrap().text(), ink, "{id}");
         // A heading along the top has the member's own box for its text and no angle cell.
-        let turned = text_of(d, t, "TxtAngle").parse::<f64>().unwrap_or(0.0).to_degrees().round() as i32;
-        assert_eq!(turned, angle, "{id}: the letters");
+        let turned = text_of(d, t, "TxtAngle").parse::<f64>().unwrap_or(0.0).to_degrees().round();
+        assert_eq!(turned, f64::from(angle), "{id}: the letters");
         if angle != 0 {
             assert!(near(num(d, t, "TxtWidth"), h) && near(num(d, t, "TxtHeight"), w), "{id}: the block is turned within the member");
         }
@@ -583,7 +584,7 @@ fn italic(d: &Document, id: u32) -> bool {
         .iter()
         .filter(|s| s.name.as_str() == "Character")
         .flat_map(|s| s.rows.iter())
-        .any(|r| r.cells.get("Style").and_then(|c| c.value.as_ref()).and_then(diacraft_doc::Value::number).is_some_and(|n| (n as u32) & 2 != 0))
+        .any(|r| r.cells.get("Style").and_then(|c| c.value.as_ref()).and_then(diacraft_doc::Value::number).is_some_and(|n| n % 4.0 >= 2.0))
 }
 
 #[test]
@@ -762,8 +763,8 @@ fn a_design_on_a_themed_page_keeps_its_inks_and_its_corners_and_a_look_drawn_aga
 fn every_drawn_member_sets_the_cells_a_theme_would_answer_and_that_change_what_it_draws() {
     // The `Theme` style leaves these to the theme: a line's cap and ends and the see-through of a line and a fill.
     let mut s = blank_session();
-    for (n, (id, ..)) in DESIGNS.iter().enumerate() {
-        let c = add_container(&mut s, json!({"style": id, "x": 2.0 + 3.6 * (n % 5) as f64, "y": 6.5 - 2.5 * (n / 5) as f64}));
+    for (n, (id, ..)) in (0_u32..).zip(DESIGNS.iter()) {
+        let c = add_container(&mut s, json!({"style": id, "x": 2.0 + 3.6 * f64::from(n % 5), "y": 6.5 - 2.5 * f64::from(n / 5)}));
         for (part, member) in parts(doc(&s), c) {
             for cell in ["LineCap", "BeginArrow", "EndArrow", "LineColorTrans", "FillForegndTrans", "Rounding", "ShdwPattern", "FillGradientEnabled"]
             {
@@ -787,8 +788,8 @@ fn no_theme_or_variant_changes_a_designs_picture() {
     let dir = Dir::new();
     let mut s = blank_session();
     run(&mut s, "page.size", json!({"page": 1, "width": 20.0, "height": 8.0}));
-    for (n, (id, ..)) in DESIGNS.iter().enumerate() {
-        add_container(&mut s, json!({"style": id, "x": 2.0 + 3.6 * (n % 5) as f64, "y": 6.5 - 2.5 * (n / 5) as f64}));
+    for (n, (id, ..)) in (0_u32..).zip(DESIGNS.iter()) {
+        add_container(&mut s, json!({"style": id, "x": 2.0 + 3.6 * f64::from(n % 5), "y": 6.5 - 2.5 * f64::from(n / 5)}));
     }
     let plain = pixels(&mut s, &dir, "plain.png");
     let themes: Vec<String> =
@@ -809,8 +810,8 @@ fn no_theme_or_variant_changes_a_designs_picture() {
     let mut themed = blank_session();
     run(&mut themed, "page.size", json!({"page": 1, "width": 20.0, "height": 8.0}));
     run(&mut themed, "theme.apply", json!({"theme": "tidepool"}));
-    for (n, (id, ..)) in DESIGNS.iter().enumerate() {
-        add_container(&mut themed, json!({"style": id, "x": 2.0 + 3.6 * (n % 5) as f64, "y": 6.5 - 2.5 * (n / 5) as f64}));
+    for (n, (id, ..)) in (0_u32..).zip(DESIGNS.iter()) {
+        add_container(&mut themed, json!({"style": id, "x": 2.0 + 3.6 * f64::from(n % 5), "y": 6.5 - 2.5 * f64::from(n / 5)}));
     }
     assert!(pixels(&mut themed, &dir, "added-themed.png") == plain, "a design added on a themed page draws as on a plain one");
 }
@@ -867,9 +868,9 @@ fn comparable(v: &Json, ext: &str) -> Json {
 fn gallery_page() -> Session {
     let mut s = blank_session();
     run(&mut s, "page.size", json!({"page": 1, "width": 24.0, "height": 17.0}));
-    for (n, (id, name, ..)) in DESIGNS.iter().enumerate() {
+    for (n, (id, name, ..)) in (0_u32..).zip(DESIGNS.iter()) {
         let (column, row) = (n % 5, n / 5);
-        let c = add_container(&mut s, json!({"style": id, "heading": name, "x": 2.5 + 4.5 * column as f64, "y": 14.0 - 3.0 * row as f64}));
+        let c = add_container(&mut s, json!({"style": id, "heading": name, "x": 2.5 + 4.5 * f64::from(column), "y": 14.0 - 3.0 * f64::from(row)}));
         if n % 5 == 0 {
             run(&mut s, "container.heading", json!({"ids": [c], "rotate": true}));
         }

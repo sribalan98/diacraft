@@ -1,3 +1,12 @@
+//! One sheet of the area.
+
+use std::collections::{HashMap, HashSet};
+
+use diacraft_engine::sheetview::Place;
+use egui::Rect;
+
+use super::{BarKey, BarText, ColDrag, EditState, Scroll, Sel, View, rows};
+
 pub struct SheetTab {
     /// The object, by owner and `ID`.
     pub(crate) place: Place,
@@ -40,6 +49,7 @@ pub struct SheetTab {
 }
 
 impl SheetTab {
+    pub(super) fn new(place: Place, used: u64) -> SheetTab {
         SheetTab {
             place,
             title: String::new(),

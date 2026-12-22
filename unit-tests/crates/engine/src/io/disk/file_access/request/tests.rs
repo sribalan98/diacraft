@@ -20,6 +20,7 @@ fn folders(list: &[PathBuf]) -> Vec<&str> {
 
 #[test]
 fn a_flag_is_written_with_its_folder_after_it_or_after_an_equals_sign_and_may_be_repeated() {
+    let (request, left) = read(&["--automation-read-root", "a", "--automation-read-root=b", "--automation-write-root", "w", "--headless"]).unwrap();
     assert_eq!(folders(request.read()), ["a", "b"]);
     assert_eq!(folders(request.write()), ["w"]);
     assert_eq!(left, ["--headless"], "what is not a root flag is left to the parser");

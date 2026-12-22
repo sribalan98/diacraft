@@ -1,4 +1,4 @@
-//! A bundled stencil whose file the browser has not given yet (of the stencils-on-demand design): a drawing that lists it awaits it, and the
+//! A bundled stencil whose file the browser has not given yet: a drawing that lists it awaits it, and the
 //! engine opens it in its place when the file is here. Closing it ends the wait.
 //!
 //! The browser's provider (`Provider::fetched()`) is chosen for each test; the files are the generator's, handed over as the page hands them over.
@@ -8,8 +8,8 @@ use diacraft_engine::stencil::store::{self, Provider, Why, with_provider};
 use diacraft_engine::stencil::{Awaited, files};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
 
 const FLOWERS: &str = "crops-flowers";
 const VEGETABLES: &str = "crops-vegetables";

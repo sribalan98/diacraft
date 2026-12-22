@@ -1,4 +1,4 @@
-//! The window's half of the worked pattern for one catalogued master (plan 0.2.6): the Basic Flowchart's Decision as a person walks it. A new drawing whose template leaves
+//! The window's half of the worked pattern for one catalogued master: the Basic Flowchart's Decision as a person walks it. A new drawing whose template leaves
 //! the family closed, More Shapes, a search by a keyword, a drag onto a US page and onto a metric one, a handle's drag, the shape's own Properties item and the Shape Data window, a choice and a
 //! new choice of a variable list, undo and redo, Ctrl+S, and the file read again. The engine's half, in all three formats, is `stencil_pattern` of the engine's tests; each part has tests of its
 //! own and is not repeated here (`stencils` and `stencil_lazy`: More Shapes and the search; `stencil_meta`: the menu; `shape_data`: the pane; `saving`: the dialogs).
@@ -11,9 +11,9 @@ use std::sync::{Arc, Mutex};
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{at, drag_tile_to, drag_with, edit_window, key, type_text};
-use crate::saving::{ctrl, window_with_save};
-use crate::stencil_files::rows;
+use crate::edit::text::editing::{at, drag_tile_to, drag_with, edit_window, key, type_text};
+use crate::files::saving::{ctrl, window_with_save};
+use crate::stencils::stencil_files::rows;
 use crate::support::{Rest, TempDir, Window, click, move_to, run_command};
 
 const FAMILY: &str = "Basic Flowchart";

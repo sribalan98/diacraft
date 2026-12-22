@@ -1,5 +1,5 @@
-//! The namespace that builds made before the first public release wrote, `urn:io.github.one_bit.diacraft:extension`, is **not DiaCraft's** (the owner's ruling of
-//! 2026-12-05: no compatibility with older DiaCraft before 1.0.0). A package whose parts are in it is refused as damaged, as a package in any other namespace is.
+//! The namespace that builds made before the first public release wrote, `urn:io.github.one_bit.diacraft:extension`, is **not DiaCraft's** (no
+//! compatibility with older DiaCraft before 1.0.0). A package whose parts are in it is refused as damaged, as a package in any other namespace is.
 
 use diacraft_doc::Document;
 

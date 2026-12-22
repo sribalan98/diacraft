@@ -1,4 +1,4 @@
-//! The blocks of Help Markdown (design section 2.3): each one parsed, and each refusal with its line.
+//! The blocks of Help Markdown: each one parsed, and each refusal with its line.
 
 use diacraft_help::{Block, Code, CodeLang, List, Span, Text};
 

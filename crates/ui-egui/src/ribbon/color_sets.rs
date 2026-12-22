@@ -1,14 +1,12 @@
-//! The theme colour sets in the Design tab's Variants gallery, Colors menu (`docs/editing-commands.md`).
+//! The theme colour sets in the Design tab's Variants gallery, Colors menu (`docs/commands/themes.md`).
 //!
-//! Under the four colour variants of the page's theme the menu lists, under **Built-In**, the 24 sets of the engine (`diacraft_engine::theme::color_sets`). A row shows the set's name, its
-//! landscape (drawn from `color_set_art.rs`, in the set's own inks, never a picture), its six accents and its two pairs: the light background with the text that goes on it, and the dark
-//! one with its own. A press sends `theme.color_set` for the page on view, the set the page has is marked, and the pointer on a row shows the set on the page (`theme_preview.rs`: a preview
-//! is no edit). The window holds nothing of a set: the colours are the engine's and the page's choice is read from the drawing.
-//!
-//! **Custom**, above Built-In and drawn only when the drawing has sets of its own, lists them in the drawing's order: each a
-//! sample (its Background, "Aa" in Dark and a shape in Accent 1), its name, its six accents and two pairs (Light with Dark text, Dark with Light), pressed, marked and previewed as a built-in
-//! set is, with the id `custom:<name>`. A right click shows under the row (egui cannot open a context menu inside a menu): Apply to All Pages, Apply to Current Page (ticked when the page has
-//! the set), Edit... (`window.themeColors`), Duplicate and Delete. Delete of a set in use is refused by the command, and the refusal is said in the window's notice.
+//! Under the four colour variants of the page's theme the menu lists, under Built-In, the engine's 24 sets (`diacraft_engine::theme::color_sets`):
+//! a row shows the set's name, its landscape (`color_set_art.rs`, in the set's own inks), its six accents and its two pairs. A press sends
+//! `theme.color_set` for the page on view, the page's set is marked, and the pointer on a row previews the set on the page (`theme_preview.rs`).
+//! The window holds nothing of a set: the colours are the engine's, and the page's choice is read from the drawing. Custom
+//! Above Built-In, lists the drawing's own sets in its order as `custom:<name>`, each a
+//! sample, its name, its accents and its pairs. Its right-click rows show under the row, since egui cannot open a context menu inside a menu:
+//! Apply to All Pages, Apply to Current Page, Edit... (`window.themeColors`), Duplicate and Delete, whose refusal of a set in use the notice says.
 
 use diacraft_engine::formatting::Rgb;
 use diacraft_engine::theme::{CUSTOM_PREFIX, ColorSet, PreviewRequest, Selection, color_sets, selection_of};
@@ -23,8 +21,8 @@ use super::design::CustomTile;
 use crate::app::DiacraftApp;
 use crate::edit::geom::triangulate;
 use crate::help::ScreenTips as _;
-use crate::theme::{self, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::window::theme::{self, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 /// The width the Colors menu is at least, in points: a row's landscape, its six accents and its two pairs.
 pub(super) const WIDTH: f32 = 276.0;

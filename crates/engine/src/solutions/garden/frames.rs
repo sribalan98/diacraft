@@ -149,5 +149,5 @@ pub(super) fn follow(doc: &mut Document, page: u32, parts: &[Resized], cells: &m
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/garden/frames/tests.rs"]
+mod tests;

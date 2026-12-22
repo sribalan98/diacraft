@@ -1,64 +1,30 @@
 //! Patching a part's tree: the edit is made at the edited nodes and nothing else is touched.
 //!
-//! A part that an edit touched is parsed to the tree of the container (which keeps attribute order, prefixes and `xmlns` declarations, text,
-//! comments and instructions), and this walks the tree with **two models: the one the part was read into, and the one the edit left**. A
-//! node is changed only where the two differ:
-//!
-//! * an **attribute** is set or removed only when the two models give a different one (the lists of `build.rs`, which are the reader's
-//!   inverse), so `V="1.50"` of a cell nobody wrote stays `1.50`, and an attribute the model has no field for stays as it is;
-//! * a **cell, section or row** is matched to its original by the very allocation (the model shares what an edit did not copy) and else by
-//!   its key (a name, an `IX`), and an item the two models hold equal is not looked at again;
-//! * an **item the edit added** is made from the model (`build.rs`) and put after the item it follows; an item it took away is taken out
-//!   with the white space before it;
-//! * **everything else in the tree stays where it is**: unknown elements and attributes, comments and instructions, text between elements,
-//!   namespace declarations and the order of all of it. A node that is not one the reader modelled is a trailer of the item before it
-//!   ([`patch_list`]), and goes with it.
-//!
-//! **What this does not do is said, not done wrong.** An edit to something the model keeps and this does not yet write (the unknown nodes
-//! of a sheet) is [`PatchError::Unsupported`], and nothing is written: the model and the file would otherwise disagree after a save that
-//! said it worked. A part whose tree does not have the items the baseline model says (the file is not what the model was read from) is
-//! [`PatchError::Mismatch`]. **After an error the tree is to be discarded**, or a copy of it was the one patched: see [`PatchError`].
-//!
-//! **The prefix of what the patcher makes.** A cell, row or section it adds is built by `build.rs` with a bare name (`cell_el`, `row_el`,
-//! `section_el`), and a vocabulary that reads one namespace and no other will not read it back where the tree gives its elements a prefix. So
-//! [`patch_sheet_children_prefixed`] and [`patch_sheet_only_prefixed`] take the prefix of the namespace and give every element they make that prefix
-//! (the cell, the row and the section, and the cells and rows inside them), and only those: a kept unknown node, in or out of what is made, is not
-//! touched ([`crate::build::with_prefix_sheet`]). [`patch_sheet_children`] and [`patch_sheet_only`] make bare names, which `vsdx` reads as its own.
-//!
-//! The functions know which elements the reader modelled from the same rules it uses (`ns.rs`: an element is in a namespace the vocabulary
-//! reads; `read.rs`: a `Cell` with a name, once; and so on), so the item `k` of the model is the `k`th modelled element of the tree.
-//!
-//! **Two things an edit that numbers rows again, or adds an item before an unknown node, needs from the patcher**:
-//!
-//! * **An item numbered again finds its own element** ([`Identity`], [`match_items_with`]). A row is told by its `IX` and a Geometry section by its own, and the commands that insert and
-//!   delete rows and sections number the ones after them again, so the item with the number 2 now is not the item that held it, and matching by the number would give the element of the old
-//!   row 2 the content of the new one: its unknown attribute, element and comment would be given to another row, or refused. The patcher keeps the match by number where the two items
-//!   are the same *but for what an edit writes* (the number and the cells), and where they are not it looks for the unused item of the other model that is: the one whose unknown
-//!   attributes and unknown nodes are these (what the held data of the model says is no part of the tree, and is not compared). It is bounded in the comparisons it makes ([`MOVED_COMPARES_PER_ITEM`]) and
-//!   falls back to the number when the bound is spent.
-//! * **The unknown nodes of an item are the same nodes wherever the count before them says they stand** ([`same_unknown_nodes`]). The count is how many typed children stood before the node
-//!   when the file was read; an insert before the node leaves it as it was, while the tree holds the node attached to the item before it (the trailer, [`patch_list`]) and the file read back
-//!   counts again. The baseline of the second save of a session is the file read back, and the drawing the edited model, so the two counts differ although the nodes do not, and a patcher
-//!   that compared the counts refused every save after the first (`a change to the unknown elements of a shape`). The patcher never reads the count: it keeps the nodes where the tree has them.
-//!
-//! [`patch_list`], [`Items`] and [`match_items`] are not about sheets: a format patches its own lists (pages, masters, shapes) with them, and
-//! gives its own error type, which only has to be made from a [`PatchError`].
+//! The container's tree keeps attribute order, prefixes, declarations, text, comments and instructions, and the patch walks it with **two models,
+//! the one the part was read into and the one the edit left**, changing a node only where they differ: an attribute only when the two give a
+//! different one (the lists of `build.rs`), so `V="1.50"` of a cell nobody wrote stays `1.50`; a cell, section or row matched to its original
+//! by the very allocation, else by its key, else by what it keeps ([`match_items_with`]); an added item made by `build.rs` after the item it
+//! follows, and a removed one taken out with the white space before it. Everything else stays where it is: a node the reader did not model is a
+//! trailer of the item before it ([`patch_list`]), told by the reader's own rules (`ns.rs`, `read.rs`). A change the patch cannot write is
+//! [`PatchError::Unsupported`] and a tree that is not the baseline's is [`PatchError::Mismatch`]: nothing is written, and the tree is dropped.
 
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+mod cells;
+mod list;
+
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::hash::{DefaultHasher, Hash, Hasher};
 
 use diacraft_container::xml::{El, Node};
-use diacraft_doc::{Cell, CellPlace, Cells, Passthrough, Row, Section, SectionKey, Sheet, first_ten_rank};
+use diacraft_doc::{Cell, CellPlace, Cells, Passthrough, Row, Section, SectionKey, Sheet};
 
-use crate::build::{
+use crate::sheet::build::{
     cell_children, cell_el, element_attrs, prefix_cell, prefix_row, prefix_section, row_attrs, row_el, section_attrs, section_el, sheet_is_empty,
     sheet_only_attrs, sheet_only_el, with_prefix_sheet,
 };
-use crate::ns::{Scope, Vocabulary};
-use crate::passthrough::is_blank;
+use crate::sheet::ns::{Scope, Vocabulary};
+
 /// How many comparisons of the items of two models [`match_items_with`] may make for each item, over the pairs the key put together and the unmatched items it pairs again.
 pub const MOVED_COMPARES_PER_ITEM: usize = 64;
-
 
 /// Why a part could not be patched.
 ///
@@ -81,6 +47,10 @@ pub enum PatchError {
     Mismatch(&'static str),
 }
 
+// ------------------------------------------------------------------------------------------------------------------- the list
+
+/// What `patch_list` needs to know of one kind of item. The item `k` of the model is the `k`th child that `modelled` says yes to, as the reader's own rules
+/// (`ns.rs`, `read.rs`) read the part.
 pub struct Items<'a, V: Vocabulary, T, K> {
     /// Whether a child of the parent is an element the reader read as one of these (given the scope inside it).
     pub modelled: &'a dyn Fn(&El, &Scope<V>) -> bool,
@@ -102,6 +72,9 @@ pub struct Identity<'a, T> {
     pub fingerprint: &'a dyn Fn(&T) -> u64,
 }
 
+/// What [`patch_list`] calls to bring the element of an item that is in both models, and differs, from the baseline item to the new one.
+pub(crate) type PatchFn<'a, V, T, E> = dyn FnMut(&mut El, &Scope<V>, &T, &T) -> Result<(), E> + 'a;
+
 impl std::fmt::Display for PatchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -117,10 +90,7 @@ impl std::error::Error for PatchError {}
 
 /// Sets the attribute `name`, in its place if the element has it, else last.
 pub fn set_attr(el: &mut El, name: &str, value: &str) {
-    match el.attrs.iter_mut().find(|(k, _)| k == name) {
-        Some(slot) => slot.1 = value.to_owned(),
-        None => el.attrs.push((name.to_owned(), value.to_owned())),
-    }
+    el.set_attr(name, value);
 }
 
 fn remove_attr(el: &mut El, name: &str) {
@@ -145,9 +115,6 @@ fn unsupported_unless(same: bool, what: &'static str) -> Result<(), PatchError> 
     if same { Ok(()) } else { Err(PatchError::Unsupported(what)) }
 }
 
-// ------------------------------------------------------------------------------------------------------------------- the list
-
-/// What `patch_list` needs to know of one kind of item.
 /// Matches each item of `now` to an item of `base`: the same allocation first (what an edit did not copy), then the same key, first come
 /// first served. → for each item of `now` the index of its match, and for each item of `base` whether it was matched.
 pub fn match_items<T, K: Hash + Eq>(base: &[&T], now: &[&T], key: &dyn Fn(&T) -> Option<K>) -> (Vec<Option<usize>>, Vec<bool>) {
@@ -201,7 +168,7 @@ pub fn match_items<T, K: Hash + Eq>(base: &[&T], now: &[&T], key: &dyn Fn(&T) ->
 /// of the element is made right by the patch, and the trailers stay with the item the key says), so **only an item whose key moved onto a different item is matched again**. An item
 /// that finds no partner is made anew and the element that found none is taken out, with what it held that the model no longer holds: a row that took the number of a row that was
 /// deleted is not an edit of the deleted row. The comparisons are bounded by [`MOVED_COMPARES_PER_ITEM`] times the items, after which the key's pairs stand (and a change to the unknown
-/// nodes of such a pair is refused by the patch, as it always was).
+/// nodes of such a pair is refused by the patch).
 pub fn match_items_with<T, K: Hash + Eq>(
     base: &[&T],
     now: &[&T],
@@ -267,14 +234,12 @@ pub fn match_items_with<T, K: Hash + Eq>(
 
 /// Whether two lists of unknown nodes hold the same nodes in the same order, **wherever each says it stood**. The place a node says is the count of typed children before it when the
 /// file was read ([`diacraft_doc::Placed::after`]); the patcher keeps every node where the tree has it, attached to the item before it, and never reads the count, so a difference of the
-/// count alone is no change to write (and no change to refuse).
+/// count alone is no change to write (and no change to refuse). The counts differ where the nodes do not: an insert before a node leaves its count, and the
+/// file read back after a save counts again, so the second save of a session, whose baseline is that file, would see a change in every such node.
 #[must_use]
 pub fn same_unknown_nodes(a: &Passthrough, b: &Passthrough) -> bool {
     a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| x.node == y.node)
 }
-
-/// What [`patch_list`] calls to bring the element of an item that is in both models, and differs, from the baseline item to the new one.
-pub type PatchFn<'a, V, T, E> = dyn FnMut(&mut El, &Scope<V>, &T, &T) -> Result<(), E> + 'a;
 
 /// Brings the items among the children of `parent` from the `base` model to the `now` one: items in both and equal are left alone, items in
 /// both and different are patched by `patch`, items only in `now` are made by `make`, items only in `base` are taken out. `sc` is the scope
@@ -289,6 +254,9 @@ pub type PatchFn<'a, V, T, E> = dyn FnMut(&mut El, &Scope<V>, &T, &T) -> Result<
 /// children are back in the order they were found. When `patch` or `make` fails, or an item is matched twice, the items before it have been
 /// patched and stay patched, the one that failed is as `patch` left it, the items not reached are as they were, and the children are in the
 /// order the list had reached (new items that were made are not put in): the tree is then to be discarded ([`PatchError`]).
+///
+/// It is not about sheets: a format patches its own lists (pages, masters, shapes) with it, [`Items`] and [`match_items`], and gives its own error type, which only
+/// has to be made from a [`PatchError`].
 pub fn patch_list<V: Vocabulary, T: PartialEq, K: Hash + Eq, E: From<PatchError>>(
     parent: &mut El,
     sc: &Scope<V>,
@@ -303,8 +271,8 @@ pub fn patch_list<V: Vocabulary, T: PartialEq, K: Hash + Eq, E: From<PatchError>
 
 /// [`patch_list`] for items that an edit may number again: each item is matched to its element by [`match_items_with`] and `identity`, so that the element of a row whose number
 /// moved goes on holding that row. With `None` it is [`patch_list`].
-#[allow(clippy::too_many_arguments)]
-pub fn patch_list_with<V: Vocabulary, T: PartialEq, K: Hash + Eq, E: From<PatchError>>(
+#[expect(clippy::too_many_arguments, reason = "one list has a parent, a scope, its items, identity, both models, a patch and a maker")]
+pub(crate) fn patch_list_with<V: Vocabulary, T: PartialEq, K: Hash + Eq, E: From<PatchError>>(
     parent: &mut El,
     sc: &Scope<V>,
     kind: &Items<'_, V, T, K>,
@@ -314,59 +282,19 @@ pub fn patch_list_with<V: Vocabulary, T: PartialEq, K: Hash + Eq, E: From<PatchE
     patch: &mut PatchFn<'_, V, T, E>,
     make: &mut dyn FnMut(&T) -> Result<El, E>,
 ) -> Result<(), E> {
-    let children = std::mem::take(&mut parent.children);
-    let mut items: Vec<Option<(El, Scope<V>)>> = Vec::new();
-                let csc = sc.enter(&child);
-                if (kind.modelled)(&child, &csc) {
-                    items.push(Some((child, csc)));
-    if items.len() != base.len() || !items.iter().zip(base).all(|(item, b)| item.as_ref().is_some_and(|(e, _)| (kind.is_it)(e, b))) {
-        // Nothing has been moved or changed: the children go back as they were found.
-        let mut found = Vec::new();
-        put_back(&mut found, &mut items, &mut trailers);
-        parent.children = found;
-
-    let n = base.len();
+    let mut list = list::ListPatch { parent, sc, kind, base, now, patch, make, items: Vec::new(), trailers: Vec::new() };
+    list.split_items()?;
     let (matched, used) = match_items_with(base, now, kind.key, identity);
-
-    let mut lead = take_chain(0, &mut trailers);
-    let mut lead_new: Vec<Node> = Vec::new();
-    let mut out: Vec<Node> = Vec::with_capacity(now.len() + lead.len());
-    for (j, item) in now.iter().enumerate() {
-                    let at = (kind.first_at)(&lead).min(lead.len());
-                let (Some(b), Some(slot)) = (base.get(i), items.get_mut(i)) else {
-                let Some((mut e, esc)) = slot.take() else {
-                if !(std::ptr::eq(*b, *item) || **b == **item)
-                    && let Err(error) = patch(&mut e, &esc, b, item)
-                {
-                    out.push(Node::El(e));
-                    failure = Some(error);
-                    break;
-                }
-                out.push(Node::El(e));
-                pending = take_chain(i + 1, &mut trailers);
-            }
-            None => match make(item) {
-        out.append(&mut pending);
-        put_back(&mut out, &mut items, &mut trailers);
-        parent.children = out;
-        return Err(error);
-    }
-    if !started {
-        let at = (kind.first_at)(&lead).min(lead.len());
-    for t in &mut trailers {
-        out.append(t);
-    }
-    parent.children = out;
-    Ok(())
+    list.emit_patched(&matched, &used)
 }
 
 /// Puts the trailers still in `trailers` and the items still in `items` after what is in `out`, in the order they were found: the trailer before
 /// item `k` is `trailers[k]`.
-fn put_back<V: Vocabulary>(out: &mut Vec<Node>, items: &mut [Option<(El, Scope<V>)>], trailers: &mut [Vec<Node>]) {
+fn put_back(out: &mut Vec<Node>, items: &mut [Option<El>], trailers: &mut [Vec<Node>]) {
     for (k, trailer) in trailers.iter_mut().enumerate() {
         out.append(trailer);
         if let Some(slot) = items.get_mut(k)
-            && let Some((e, _)) = slot.take()
+            && let Some(e) = slot.take()
         {
             out.push(Node::El(e));
         }
@@ -407,7 +335,7 @@ fn patch_cells<V: Vocabulary>(el: &mut El, sc: &Scope<V>, base: &Cells, now: &Ce
     if base == now {
         return Ok(());
     }
-    // The cell elements the reader modelled: a `Cell` of this vocabulary with a name, the first of that name.
+    let first = cells::modelled_cells(el, sc, base)?;
     let mut remove: HashSet<usize> = HashSet::new();
     for (name, b) in base {
         let Some(&at) = first.get(name.as_str()) else { continue };
@@ -437,8 +365,8 @@ fn patch_cells<V: Vocabulary>(el: &mut El, sc: &Scope<V>, base: &Cells, now: &Ce
     if remove.is_empty() && added.is_empty() {
         return Ok(());
     }
-    // Where each new cell goes, as the index of the child it goes before. The cells that stay, in the order of the element.
-    let first_section = el.children.iter().position(|n| matches!(n, Node::El(e) if e.is("Section")));
+    let at = cells::new_cell_places(&el.children, &first, &remove, added, place);
+    cells::rebuild_cell_children(el, &remove, at);
     Ok(())
 }
 
@@ -450,16 +378,16 @@ fn patch_cell(el: &mut El, name: &str, base: &Cell, now: &Cell) {
     }
 }
 
-/// The cells and sections of a sheet, among the children of `el` (a `Shape`, a `StyleSheet`, a `PageSheet`, a `DocumentSheet`).
+/// The cells and sections of a sheet, among the children of `el` (a `Shape`, a `StyleSheet`, a `PageSheet`, a `DocumentSheet`). The cells, rows and sections it
+/// makes have bare names, which `vsdx` reads as its own.
 pub fn patch_sheet_children<V: Vocabulary, E: From<PatchError>>(el: &mut El, sc: &Scope<V>, base: &Sheet, now: &Sheet) -> Result<(), E> {
     Ok(patch_sheet(el, sc, base, now, "")?)
 }
 
-/// [`patch_sheet_children`] for a tree whose elements carry a prefix: every cell, row and section it makes is given `prefix` (an empty prefix gives
-    Ok(patch_sheet(el, sc, base, now, prefix)?)
-}
-
-fn patch_sheet<V: Vocabulary>(el: &mut El, sc: &Scope<V>, base: &Sheet, now: &Sheet, prefix: &str) -> Result<(), PatchError> {
+/// [`patch_sheet_children`] with `prefix` on every cell, row and section it makes, for a tree whose elements carry the prefix of their namespace: a vocabulary that reads
+/// one namespace and no other would not read a bare name back. Only what it makes takes the prefix; a kept unknown node, in or out of what is made, is left as it is
+/// ([`with_prefix_sheet`]).
+pub(crate) fn patch_sheet<V: Vocabulary>(el: &mut El, sc: &Scope<V>, base: &Sheet, now: &Sheet, prefix: &str) -> Result<(), PatchError> {
     unsupported_unless(same_unknown_nodes(&base.passthrough, &now.passthrough), "a change to the unknown elements of a sheet")?;
     patch_cells(el, sc, &base.cells, &now.cells, CellPlace::Sheet, prefix)?;
     if base.sections.is_empty() && now.sections.is_empty() {
@@ -542,11 +470,11 @@ fn section_fingerprint(s: &Section) -> u64 {
 /// Hashes what an item holds that the file has no field for: that it holds any, and what each node says.
 fn unknown_fingerprint(raw: &diacraft_doc::RawAttrs, passthrough: &Passthrough, h: &mut DefaultHasher) {
     if !raw.is_empty() {
-        format!("{raw:?}").hash(h);
+        raw.hash(h);
     }
     passthrough.len().hash(h);
     for placed in passthrough.iter() {
-        format!("{:?}", placed.node).hash(h);
+        placed.node.hash(h);
     }
 }
 
@@ -569,11 +497,7 @@ pub fn patch_sheet_only<V: Vocabulary, E: From<PatchError>>(
     Ok(patch_sheet_element(parent, sc, name, before, base, now, "")?)
 }
 
-/// [`patch_sheet_only`] for a tree whose elements carry a prefix: the sheet element it makes, and every cell, row and section it makes, are given
-    Ok(patch_sheet_element(parent, sc, name, before, base, now, prefix)?)
-}
-
-fn patch_sheet_element<V: Vocabulary>(
+pub(crate) fn patch_sheet_element<V: Vocabulary>(
     parent: &mut El,
     sc: &Scope<V>,
     name: &str,

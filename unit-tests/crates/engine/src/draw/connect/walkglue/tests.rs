@@ -50,6 +50,8 @@ fn an_end_that_is_not_glued_to_the_whole_of_a_shape_is_left_as_it_is() {
 fn ends_that_hold_formulas_already_are_left_as_they_are_and_so_is_a_trigger_that_has_one() {
     let mut shape = connector();
     let sheet = Arc::make_mut(&mut shape.sheet);
+    sheet.cells.insert(CellName::new("BeginX"), Cell::with_formula("_WALKGLUE(BegTrigger,EndTrigger,WalkPreference)", Some(Value::from_text("1"))));
+    sheet.cells.insert(CellName::new("BeginY"), Cell::with_formula("_WALKGLUE(BegTrigger,EndTrigger,WalkPreference)", Some(Value::from_text("2"))));
     sheet.cells.insert(CellName::new("BegTrigger"), Cell::with_formula("_XFTRIGGER(Sheet.8!EventXFMod)", Some(Value::from_text("2"))));
     assert!(dress_shape(&shape, &[Some(4), None]).is_none(), "a file's own glue is kept as it is");
     // The end has plain cells and a trigger of its own: only the cells are dressed.

@@ -6,8 +6,8 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::{connection_points, connector_path};
 use serde_json::json;
 
-use crate::edit::{drop_shape, id_of as made_id};
-use crate::odg_build::{Dir, Drawing, open_bytes_in, open_drawing};
+use crate::draw::shapes::edit::{drop_shape, id_of as made_id};
+use crate::support::odg_build::{Dir, Drawing, open_bytes_in, open_drawing};
 use crate::{blank_session, run};
 
 type P = (f64, f64);
@@ -186,7 +186,7 @@ fn a_connector_of_the_file_glued_to_a_new_connector_keeps_its_end_glued_when_the
     let middle = ((first.0 + last.0) / 2.0, (first.1 + last.1) / 2.0);
     run(&mut s, "connector.reconnect", json!({"id": c, "end": "end", "target": {"id": n, "x": middle.0, "y": middle.1}}));
     let was = end_on_page(&s, c, "End");
-    crate::odg_file::save_clean(&mut s);
+    crate::io::formats::odgfile::odg_file::save_clean(&mut s);
     let mut back = Session::isolated();
     run(&mut back, "file.open", json!({ "path": dir.path("a.odg") }));
     let doc = back.document().unwrap();

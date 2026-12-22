@@ -1,3 +1,7 @@
+//! A master whose scale differs from its stencil's, or whose size the table says, by its id within the stencil (`door`, `room-measure`: compared as a lookup compares, letter case aside and a hyphen as an underscore).
+
+use super::Extent;
+use super::unit_scale::UnitScale;
 
 /// A master whose scale differs from its stencil's, or whose size the table says, by its id within the stencil (`door`, `room-measure`: compared as a lookup compares, letter case aside and a
 /// hyphen as an underscore).

@@ -2,16 +2,16 @@
 
 use diacraft_odg::{OriginalPackage, WriteOptions, WriteWork, write_counted};
 
-use crate::drawing::Drawing;
-use crate::write_core::open;
-use crate::write_runs::{chars, set_parts, shape};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::open;
+use crate::write::text::write_runs::{chars, set_parts, shape};
 
 fn drawing_of(inner: &str) -> Drawing {
     Drawing::a4().page(&shape("x", "1cm", inner))
 }
 
 /// The lists a retext makes of the paragraphs of the two texts and of its plan (about 250 bytes for each paragraph: 479 MB at the cap of 2,000,000 paragraphs) are
-/// charged to the memory a save may hold, before they are made (the review, LOW): a text of 100,000 paragraphs that fits the memory the gate estimated
+/// charged to the memory a save may hold, before they are made: a text of 100,000 paragraphs that fits the memory the gate estimated
 /// beside it by less than the lists need is refused as a save that holds too much memory, once the file was read; with the room, it is written.
 #[test]
 fn the_paragraph_lists_of_a_retext_are_charged_to_the_memory_a_save_may_hold() {

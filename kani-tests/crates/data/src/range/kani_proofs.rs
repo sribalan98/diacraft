@@ -35,6 +35,8 @@ letters_count_up_to_their_column! {
     the_two_letters_of_every_column_up_to_zz_count_up_to_it: 27 to 702, 2, unwind 3;
     the_three_letters_of_every_column_up_to_xfd_count_up_to_it: 703 to 16_384, 3, unwind 4;
 }
+
+/// The column one to three ASCII letters count up to: `A` is 1, `Z` 26, `AA` 27, in either case.
+pub(super) fn count(letters: &[u8]) -> usize {
     letters.iter().fold(0, |v, &b| v * 26 + usize::from(b.to_ascii_uppercase() - b'A') + 1)
 }
-

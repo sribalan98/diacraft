@@ -1,4 +1,4 @@
-//! A shape's text open for reading only, with one word selected: what the Spelling window shows while it stops at the word (design 9.4).
+//! A shape's text open for reading only, with one word selected: what the Spelling window shows while it stops at the word.
 //!
 //! The reading view is the text editor with its keyboard and its pointer off. It takes no key, sends nothing when it closes, and its words are marked as an open
 //! editor's are.

@@ -52,8 +52,8 @@ pub(crate) fn making(text: &str, cmd: &str) -> Result<MyShapesName> {
 }
 
 /// Whether the folders automation may reach let the session's store be reached for `access`: a store that is a folder of the disk is judged as any path is (**the folders a person granted**: `file_access`),
-/// the file `name` for a read or a write, and the folder itself for a listing (`name` `None`). A store in memory or in the browser's storage is no place of the disk and is never refused, and with no roots
-/// in force nothing is asked.
+/// the file `name` for a read or a write, and the folder itself for a listing (`name` `None`). A store in memory or in the browser's storage is no place of the disk and is never refused. With no roots
+/// in force a program is refused a folder on a network share or in the device space, and every other folder passes.
 ///
 /// # Errors
 /// The refusal, in the words `file_access` gives it: they name the rule and the flag that grants the folder and never repeat a path.

@@ -5,7 +5,7 @@
 use diacraft_container::zip::{Archive, Entry, Judge, Method, Verdict};
 use diacraft_container::{ContainerError, Limits, Work};
 
-use crate::zipbuild::{Item, build, extra_record};
+use crate::support::zipbuild::{Item, build, extra_record};
 use crate::{class, class_with, read_all};
 
 /// A judge with rules of its own, as the `opc` crate's is: folders dropped, names given in another form, a smaller cap for one entry, one
@@ -366,7 +366,7 @@ fn bytes_after_the_end_record_are_counted_and_not_read() {
     assert_eq!(class(b"PK\x03\x04 and then nothing"), "zip_corrupt");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------ `inflate_into`
+// ---------------------------------------------------------------------------------------------------------------------------------------- `inflate_into`
 
 /// A kilobyte of text that deflates.
 fn text(len: usize) -> Vec<u8> {
@@ -426,7 +426,7 @@ fn inflate_into_refuses_a_buffer_that_is_not_the_size_the_entry_states_and_what_
     }
 }
 
-// ---------------------------------------------------------------------------------------------------------------------------- `holds`
+// ---------------------------------------------------------------------------------------------------------------------------------------- `holds`
 
 #[test]
 fn holds_says_whether_an_entry_holds_bytes_the_caller_has_and_reads_it_as_inflate_does() {

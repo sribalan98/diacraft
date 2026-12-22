@@ -3,6 +3,7 @@
 
 use crate::stencil::Units;
 
+/// ISO 216 A0 to A10 and B0 to B10, and JIS B4 and B5 (the last two are DiaCraft's reading), as width by height in millimetres.
 const METRIC_MM: [(f64, f64); 24] = [
     (841.0, 1189.0),
     (594.0, 841.0),
@@ -33,6 +34,8 @@ const METRIC_MM: [(f64, f64); 24] = [
 /// draw.io's own entries of its paper list that are more than a pixel from the metric size they name (A0, A1, A2, B4 and B5), in px.
 const METRIC_PX: [(f64, f64); 5] = [(3300.0, 4681.0), (2339.0, 3300.0), (1654.0, 2336.0), (980.0, 1390.0), (690.0, 980.0)];
 
+/// The US sizes, as width by height in inches: Letter, Legal and Tabloid, ANSI engineering C to E, ANSI architectural A to F, and Folio,
+/// Executive and Statement.
 const US_IN: [(f64, f64); 15] = [
     (8.5, 11.0),
     (8.5, 14.0),
@@ -80,3 +83,5 @@ pub(crate) fn paper_family(width: f64, height: f64) -> Option<Units> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/drawiofile/paper/tests.rs"]
+mod tests;

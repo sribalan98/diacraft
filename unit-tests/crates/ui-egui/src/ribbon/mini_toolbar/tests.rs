@@ -3,16 +3,16 @@
 use egui::{Rect, Vec2, pos2, vec2};
 
 use super::ends_the_strip;
-use super::keys::{Way, step, tab};
+use super::keys::tab;
 use super::place::{EDGE, GAP, Side, kept, place};
 use super::strip::{BUTTON, layout};
 use crate::ribbon::mini_strip::{self, Band};
 
+const STRIP: Vec2 = vec2(270.0, 60.0);
+
 fn window() -> Rect {
     Rect::from_min_size(pos2(0.0, 0.0), vec2(1000.0, 700.0))
 }
-
-const STRIP: Vec2 = vec2(270.0, 60.0);
 
 /// A right click near the right edge puts the menu left of the pointer, and the strip's right edge stays [`EDGE`] inside the window, its bottom edge [`GAP`] above the menu.
 #[test]
@@ -66,7 +66,7 @@ fn a_menu_or_window_that_is_not_a_plain_rectangle_leaves_the_strip_in_the_corner
     assert_eq!(place(narrow, ok, STRIP).strip.x, 0.0);
 }
 
-/// The table: thirteen controls, the top band, Styles between the bands, the bottom band, with the names the census read.
+/// The table: thirteen controls, the top band, Styles between the bands, the bottom band, with the names the reference shows.
 #[test]
 fn the_table_holds_the_thirteen_controls_of_the_shape_strip_in_reading_order() {
     assert_eq!(
@@ -144,7 +144,6 @@ fn the_layout_has_two_bands_and_styles_as_tall_as_both() {
         row.windows(2).all(|pair| pair[1].left() - pair[0].right() == 2.0)
     };
     assert!(band_gap(true) && band_gap(false));
-}
 }
 
 /// Tab runs through the strip in reading order and past its ends.

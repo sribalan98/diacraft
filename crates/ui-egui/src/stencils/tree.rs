@@ -1,4 +1,4 @@
-//! The folders of More Shapes as the window reads them (`stencil.list`'s `category_path`, the engine's `stencil/tree.rs`) and the tree it makes of them.
+//! The folders of More Shapes as the window reads them (`stencil.list`'s `category_path`, the engine's `crates/engine/src/stencil/model/tree.rs`) and the tree it makes of them.
 //!
 //! **The window knows no folder and no stencil by name**: a folder is its id, and its name is what the row says. The tree is made of the stencils the list names, open and available, **from
 //! the stencils alone**: no master is read, listed or made (a test counts it over six thousand). A folder with no stencil that has a master to see is not made, so none is empty. A stencil that
@@ -13,7 +13,7 @@ use super::{AvailableStencil, StencilInfo, text};
 /// The most folders a stencil stands under (the engine's own limit): a longer path is cut there.
 pub const MAX_DEPTH: usize = diacraft_engine::stencil::MAX_FOLDER_DEPTH;
 /// The most other paths of one stencil the menu files it under.
-pub const MAX_ALSO: usize = 8;
+pub(crate) const MAX_ALSO: usize = 8;
 
 /// One folder of a stencil's path.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -49,7 +49,7 @@ pub struct Folder<'a> {
 pub struct Tree<'a> {
     pub categories: Vec<Folder<'a>>,
     pub unfiled: Vec<Offered<'a>>,
-    /// The ids of the stencils in the order they were filed, each once: the order [`build_kept`] keeps while More Shapes stays open after a choice.
+    /// The ids of the stencils in the order they were filed, each once: the order `build_kept` keeps while More Shapes stays open after a choice.
     pub order: Vec<&'a str>,
 }
 
@@ -101,7 +101,7 @@ fn folders_of(folders: &[Value]) -> Vec<FolderRef> {
 
 /// The paths of the folders an entry of the list stands in besides `category_path` (`also_paths`), each read as [`path_of`] reads one, at most [`MAX_ALSO`] of them; a
 /// path with no folder to name is left out.
-pub fn also_of(entry: &Value) -> Vec<Vec<FolderRef>> {
+pub(crate) fn also_of(entry: &Value) -> Vec<Vec<FolderRef>> {
     let Some(paths) = entry.get("also_paths").and_then(Value::as_array) else { return Vec::new() };
     paths.iter().take(MAX_ALSO).map(|path| path.as_array().map(|folders| folders_of(folders)).unwrap_or_default()).filter(|p| !p.is_empty()).collect()
 }
@@ -129,7 +129,7 @@ pub fn build<'a>(stencils: &'a [StencilInfo], available: &'a [AvailableStencil])
 
 /// The tree [`build`] makes, with the stencils taken in the order `kept` names them (a [`Tree::order`] made before): a menu that stays open after a choice keeps each row in its place,
 /// whether its stencil opened or closed since. A stencil `kept` does not name comes after the ones it names, in the engine's order. `None` is [`build`]'s order.
-pub fn build_kept<'a>(stencils: &'a [StencilInfo], available: &'a [AvailableStencil], kept: Option<&[String]>) -> Tree<'a> {
+pub(crate) fn build_kept<'a>(stencils: &'a [StencilInfo], available: &'a [AvailableStencil], kept: Option<&[String]>) -> Tree<'a> {
     let open = stencils.iter().filter(|s| s.builtin && !s.is_gathered()).map(|s| {
         let offered = Offered { id: &s.id, name: &s.name, open: true };
         (offered, s.folders.as_slice(), s.also.as_slice(), !s.masters.is_empty())
@@ -174,7 +174,5 @@ pub fn build_kept<'a>(stencils: &'a [StencilInfo], available: &'a [AvailableSten
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/stencils/tree/tests.rs"]
+mod tests;

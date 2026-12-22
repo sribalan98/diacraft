@@ -1,26 +1,25 @@
 //! What a built-in master wears besides its outline: a look, a text, Shape Data, character formats, `User` rows, locks and a role.
 //!
-//! `orgchart::decorate` did this by hand for six masters. A [`Dress`] is the same as data, so that a family module is mostly tables (`docs/editing-commands.md`, "DiaCraft's own stencils,
-//! second batch"). **Every cell goes on the master's shape**, and an instance inherits it; the one thing a drop adds is the shown form of a text that holds fields (a
+//! A [`Dress`] holds all of it as data, so that a family module is mostly tables (`docs/commands/stencils.md`, "Stencil families").
+//! **Every cell goes on the master's shape**, and an instance inherits it; the one thing a drop adds is the shown form of a text that holds fields (a
 //! field's shown form lives in the text that holds it, [`own_text`]).
 //!
 //! A formula a dress gives has no value in the table: the master's build settles it by one recalculation of the master alone (`settle_values`), so a cached value is always what the formula
 //! gives at the master's default Shape Data, and a table never repeats a number a formula computes.
-#![allow(dead_code, reason = "the vocabulary a family's table is written in (STENCIL2): a variant is used when the family that needs it lands")]
+
+mod more;
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Row, Section, Sheet, Text, TextPart, Value};
 
-use super::container::{HEADING_ROW, LOCK_ROW, MARGIN_ROW, RESIZE_ROW, Side};
-use super::group_master::{Factor, drop_factor};
-use super::look::Flag;
-use super::{length, length_formula, number_text, plain, put};
-    /// The ids of other built-in masters that [`super::ensure_master`] copies in first (a composition connector brings its line end).
+use crate::stencil::container::{HEADING_ROW, LOCK_ROW, MARGIN_ROW, RESIZE_ROW, Side};
+use crate::stencil::group_master::{Factor, drop_factor};
+use crate::stencil::look::Flag;
+use crate::stencil::{length, length_formula, number_text, plain, put};
 
-    /// A master that holds `ObjType` 4 and nothing else ([`Dress::NEITHER`]): a part of a structure, which no route goes round and no layout places (the Swimlane and the Separator).
-    pub(crate) const NEITHER: More = More { dress: Some(&Dress::NEITHER), hidden: false, brings: &[] };
-}
+pub(crate) use more::More;
+
 /// The most row cells a dress sets: a table is data a person wrote, and the build never reads past it.
 pub(crate) const MAX_ROW_CELLS: usize = 16;
 
@@ -85,6 +84,7 @@ pub(crate) enum CellSet {
     /// A constant number.
     Number(f64),
     /// A formula, which has no value in the table: the master's build settles it (a class's name is italic when its `Abstract` is true).
+    #[cfg_attr(not(feature = "test-support"), expect(dead_code, reason = "read by the synthetic catalogue of `test-support`"))]
     Formula(&'static str),
 }
 
@@ -176,12 +176,7 @@ impl Dress {
 
     /// The dress of a shape people join: `ObjType` 1 and nothing else. The masters of the Basic Flowchart and the Gane-Sarson shapes wear it (`More::PLACEABLE`).
     pub(crate) const PLACEABLE: Dress = Dress { obj_type: Some(1), ..Dress::NONE };
-
-    /// The dress of a part of a structure: `ObjType` 4 and nothing else, as the reference's swimlane and separator masters hold (item 2). The Swimlane and the Separator of the
-    /// Cross-Functional Flowchart stencil wear it (`More::NEITHER`).
-    pub(crate) const NEITHER: Dress = Dress { obj_type: Some(4), ..Dress::NONE };
 }
-
 
 /// A cell that holds a number as text (`0`, `0001`): no unit.
 fn text_cell(text: &str) -> Cell {
@@ -308,7 +303,7 @@ pub(crate) fn shown_text<'a>(fields: impl Iterator<Item = (u32, &'a str, bool)>)
     Text { parts, ..Text::default() }
 }
 
-/// The `Character` section of the dress: a size is in inches, 1/72 to the point. A row past the first is whole (`super::text_row`): a reader of the file takes none of its
+/// The `Character` section of the dress: a size is in inches, 1/72 to the point. A row past the first is whole (`crate::stencil::text_row`): a reader of the file takes none of its
 /// cells from the styles, which hold row 0 alone.
 fn character_section(rows: &[CharRow]) -> Section {
     let mut section = Section::new("Character", None);
@@ -317,7 +312,7 @@ fn character_section(rows: &[CharRow]) -> Section {
         if let Some(color) = row.color {
             cells.push(("Color", Cell::with_formula(color, None)));
         }
-        section.rows.push(super::text_row("Character", u32::try_from(ix).unwrap_or(0), cells));
+        section.rows.push(crate::stencil::text_row("Character", u32::try_from(ix).unwrap_or(0), cells));
     }
     section
 }
@@ -345,7 +340,7 @@ fn user_section(dress: &Dress, of: Factor) -> Option<Section> {
 
 /// What the dress adds to the shape the generic builder made: the look, the locks and the group properties as cells, the Shape Data, the fields, the character formats and the `User` rows as sections.
 /// → the master's text. `of` says where a length it holds reads the factor of the page's drop scale: the shape's own or its group's.
-pub(super) fn decorate(dress: &Dress, sheet: &mut Sheet, of: Factor) -> Option<Text> {
+pub(in crate::stencil) fn decorate(dress: &Dress, sheet: &mut Sheet, of: Factor) -> Option<Text> {
     let cells = &mut sheet.cells;
     if let Some(fill) = dress.fill {
         put(cells, "FillForegnd", Cell::with_formula(fill, None));

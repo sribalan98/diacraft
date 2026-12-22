@@ -20,7 +20,8 @@ const DAY: f64 = 86_400.0;
 
 /// The formula text of an ISO date and time: `DATETIME(46085)` for 4 March 2026, `DATETIME(46085.5)` for noon that day. A date before the epoch counts its time of day away from zero, as a
 /// serial below the epoch reads: 6:00 on 29 December 1899 is -1.25. `None` for a text that is no such date.
-pub(super) fn formula_of(iso: &str) -> Option<String> {
+#[expect(clippy::cast_precision_loss, reason = "jiff's civil dates lie in years -9999 to 9999, so the day and second counts are below 2^53")]
+pub(in crate::write) fn formula_of(iso: &str) -> Option<String> {
     let text = iso.trim();
     let at: DateTime = text.strip_suffix('Z').unwrap_or(text).parse().ok()?;
     let days = at.date().duration_since(EPOCH).as_secs() / 86_400;
@@ -77,7 +78,7 @@ fn value_cell(row: &mut El) -> Option<&mut El> {
 }
 
 /// Puts the formula on the `Value` cell of each `Property` row of `children` (the children of a shape's element) that `written_rows` names. A cell that has an `F` already keeps it.
-pub(super) fn add(children: &mut [Node], base: Option<&Sheet>, now: &Sheet) {
+pub(in crate::write) fn add(children: &mut [Node], base: Option<&Sheet>, now: &Sheet) {
     let written = written_rows(base, now);
     if written.is_empty() {
         return;
@@ -100,4 +101,5 @@ pub(super) fn add(children: &mut [Node], base: Option<&Sheet>, now: &Sheet) {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/vsdx/src/write/trees/date_formulas/tests.rs"]
 mod tests;

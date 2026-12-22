@@ -1,0 +1,35 @@
+case	formula	result	number	unit	dim	text
+a_shape_with_no_name_is_reached_by_its_masters_name_a_point_and_its_id	Disc.7!Width	any	7.0			
+a_shape_with_no_name_is_reached_by_its_masters_name_a_point_and_its_id	Disc.9!Width	any	8.0			
+a_shape_with_no_name_is_reached_by_its_masters_name_a_point_and_its_id	Ring.10!Width	any	10.0			
+a_shape_with_no_name_is_reached_by_its_masters_name_a_point_and_its_id	Sheet.11!Width	any	11.0			
+a_shape_with_no_name_is_reached_by_its_masters_name_a_point_and_its_id	'Disc.7'!Width	any	7.0			
+a_shape_with_no_name_is_reached_by_its_masters_name_a_point_and_its_id	'Ring.10'!Width	any	10.0			
+a_name_that_is_no_shapes_stays_a_lost_reference	Disc!Width	err				#REF!
+a_name_that_is_no_shapes_stays_a_lost_reference	Scheibe.7!Width	err				#REF!
+a_name_that_is_no_shapes_stays_a_lost_reference	Disc.11!Width	err				#REF!
+a_name_that_is_no_shapes_stays_a_lost_reference	Disc.12!Width	err				#REF!
+a_name_that_is_no_shapes_stays_a_lost_reference	Disc.21!Width	err				#REF!
+a_name_that_is_no_shapes_stays_a_lost_reference	'Ring.4.10'!Width	err				#REF!
+a_name_that_is_no_shapes_stays_a_lost_reference	Ring.4!Width	err				#REF!
+a_name_that_is_no_shapes_stays_a_lost_reference	Disc.8!Width	err				#REF!
+a_name_with_a_slash_or_spaces_is_found_by_its_masters_name_and_its_id	'On/Off.7'!Width	any	7.0			
+a_name_with_a_slash_or_spaces_is_found_by_its_masters_name_and_its_id	Big disc.8!Width	any	8.0			
+a_name_with_a_slash_or_spaces_is_found_by_its_masters_name_and_its_id	'Big disc.8'!Width	any	8.0			
+a_name_with_a_slash_or_spaces_is_found_by_its_masters_name_and_its_id	Big disc.8!Width*2	any	16.0			
+a_name_with_a_slash_or_spaces_is_found_by_its_masters_name_and_its_id	Big disc.9!Width	err				#REF!
+a_name_with_a_slash_or_spaces_is_found_by_its_masters_name_and_its_id	'On/Off.8'!Width	err				#REF!
+a_name_with_spaces_needs_no_quotes_in_a_formula	Big disc!Width*2	any	6.0			
+a_name_with_spaces_needs_no_quotes_in_a_formula	Width+Big disc!Width	any	4.0			
+a_name_with_spaces_needs_no_quotes_in_a_formula	'Big disc'!Width*2	any	6.0			
+a_name_with_spaces_needs_no_quotes_in_a_formula	a@b!Width	any	5.0			
+a_name_with_spaces_needs_no_quotes_in_a_formula	x$y.z!Width	any	6.0			
+a_name_with_spaces_needs_no_quotes_in_a_formula	SUM(Big disc!Width,a@b!Width)	any	8.0			
+a_name_with_spaces_needs_no_quotes_in_a_formula	IF(Width>0,Big disc!Width,0)	any	3.0			
+a_name_with_spaces_needs_no_quotes_in_a_formula	  Big disc!Width	any	3.0			
+a_name_with_spaces_needs_no_quotes_in_a_formula	Big disc!Width + Big disc!Width	any	6.0			
+a_name_with_spaces_needs_no_quotes_in_a_formula	Big  disc!Width	err				#REF!
+a_name_with_spaces_needs_no_quotes_in_a_formula	Big discs!Width	err				#REF!
+a_word_operator_between_names_that_read_without_the_second_reading_is_still_the_operator	IF(Width GT 0,1,0)	any	1.0			
+a_word_operator_between_names_that_read_without_the_second_reading_is_still_the_operator	IF(Width GT Big disc!Width,1,0)	err				#REF!
+a_word_operator_between_names_that_read_without_the_second_reading_is_still_the_operator	Width GT Height!Width	err				#REF!

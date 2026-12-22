@@ -5,12 +5,18 @@
 //! met by 100,000 instances. A [`Facts`] is made by one walk of the tree and kept under the address of the `Formula`, which a document
 //! shares between every cell that inherits it and which lives as long as the document does.
 
+mod reach;
+mod reach_walk;
+
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use diacraft_formula::{Call, CellRef, Expr, Formula, MAX_DEPTH, Qualifier};
+use diacraft_formula::{Call, CellRef, Expr, Formula, Qualifier};
 
 use crate::eval::Evaluator;
+
+pub(crate) use reach::Reach;
+pub(crate) use reach_walk::{TEXT_MEASURES, reach};
 
 /// The functions whose argument names a cell and is no read of it ("A `GETREF` or `GETVAL` argument: No"). A change to the cell
 /// does not work out the formula that holds the call, which is also why a `SETF` names its target through `GETREF`: a write to the target is no read of it. There the cell
@@ -23,15 +29,6 @@ pub(crate) const ADDRESS_FUNCTIONS: [&str; 2] = ["GETREF", "GETVAL"];
 pub(crate) const PATH_FUNCTIONS: [&str; 7] =
     ["ANGLEALONGPATH", "DISTTOPATH", "NEARESTPOINTONPATH", "PATHLENGTH", "PATHSEGMENT", "POINTALONGPATH", "SEGMENTCOUNT"];
 
-/// formulas, and the two that measure a shape's box, which read the geometry of the shape and of every member of a group, and their poses
-const DYNAMIC_FUNCTIONS: [&str; 12] = [
-    /// See [`Facts::frame`].
-    pub frame: bool,
-    /// See [`Facts::frame_own`].
-    pub frame_own: bool,
-    /// See [`Facts::dynamic`].
-    pub fn beyond_own_sheet(&self) -> bool {
-fn names_a_cell_by_stack(expr: &Expr) -> bool {
 /// A read of a shape's text that a formula makes: through `SHAPETEXT`, `TEXTWIDTH` or `TEXTHEIGHT`, or by naming `TheText`.
 #[derive(Clone, Debug)]
 pub(crate) enum TextRead {
@@ -45,7 +42,7 @@ pub(crate) enum TextRead {
 /// [`ADDRESS_FUNCTIONS`] is *address only*, and a reference anywhere else is a read.
 ///
 /// **The target of a `SETF` is neither and is not listed** ("`SETF`'s target is not read"): the reference of the `GETREF` that is the first argument
-/// of a `SETF` ([`crate::setf::through_getref`]) gives the call a cell to write and no value, so no walk works that cell out, follows it or links it. Elsewhere in the
+/// of a `SETF` ([`crate::eval::calls::setf::through_getref`]) gives the call a cell to write and no value, so no walk works that cell out, follows it or links it. Elsewhere in the
 /// formula the same cell is listed as any other.
 ///
 /// * The graph of what an edit reaches ([`Facts::links`]: `affected.rs`, the reader lists of `index.rs`) holds the reads: **a change to a cell that is only an address does
@@ -142,9 +139,6 @@ pub(crate) fn is_clock_function(name: &str) -> bool {
     matches!(name, "NOW" | "RAND" | "DOCCREATION" | "DOCLASTEDIT" | "DOCLASTPRINT" | "DOCLASTSAVE" | "FILENAME" | "DIRECTORY")
 }
 
-/// The functions that carry a point or an angle from one frame to another, reading the pose cells of both shapes.
-const FRAME_FUNCTIONS: [&str; 6] = ["PAR", "LOC", "LOCTOLOC", "LOCTOPAR", "ANGLETOLOC", "ANGLETOPAR"];
-
 fn is_text_function(name: &str) -> bool {
     matches!(name, "TEXTWIDTH" | "TEXTHEIGHT" | "SHAPETEXT")
 }
@@ -162,7 +156,7 @@ fn arguments<'a>(call: &'a Call, upper: &str, place: Place) -> impl Iterator<Ite
     };
     // `SETF(GETREF(cell), ...)`, and no other form of a first argument: any other is worked out for the value that names the cell (`setf::target_of`).
     let first = call.args.first().and_then(Option::as_ref);
-    let sets = upper == "SETF" && first.and_then(crate::setf::through_getref).is_some_and(|args| matches!(args, [Some(Expr::Ref(_))]));
+    let sets = upper == "SETF" && first.and_then(crate::eval::calls::setf::through_getref).is_some_and(|args| matches!(args, [Some(Expr::Ref(_))]));
     call.args.iter().enumerate().filter_map(move |(nth, arg)| Some((arg.as_ref()?, if sets && nth == 0 { Place::Target } else { inside })))
 }
 
@@ -227,12 +221,5 @@ pub(crate) fn walk(expr: &Expr) -> Facts {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use super::*;
-
-    fn reach_of(source: &str) -> Reach {
-    fn same_walk(expr: &Expr, what: &str) {
-            #![proptest_config(ProptestConfig { cases: 2_000, ..ProptestConfig::default() })]
-}
+#[path = "../../../unit-tests/crates/calc/src/facts/tests.rs"]
+mod tests;

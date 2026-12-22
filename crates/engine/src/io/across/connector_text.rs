@@ -116,4 +116,5 @@ pub(crate) fn for_vsdx(doc: &Document, rewrite_pages: bool) -> Result<Option<Doc
 }
 
 #[cfg(kani)]
-#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/io/across/connector_text/kani_proofs.rs"]
+mod kani_proofs;

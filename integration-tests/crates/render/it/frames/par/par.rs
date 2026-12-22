@@ -10,8 +10,8 @@ use diacraft_render::{Cancel, Limits, ParStats, Parallel, Rendered, Renderer, Sk
 use diacraft_testkit::build::{PageBuilder, ShapeBuilder};
 use kurbo::Affine;
 
-use crate::frame_time::{diagram, diagram_on};
-use crate::pictures::{foreign, png_of};
+use crate::frames::frame::frame_time::{diagram, diagram_on};
+use crate::painting::picture::pictures::{foreign, png_of};
 use crate::support::*;
 
 /// The thread counts every scene is drawn at besides one: an even count, an odd prime and the machine's biggest.
@@ -42,6 +42,8 @@ impl Lcg {
     fn unit(&mut self) -> f64 {
         (self.next() % 10_000) as f64 / 10_000.0
     }
+}
+
 /// A renderer that shares every frame out over `threads` threads, however small.
 fn renderer_on(threads: usize) -> Renderer {
     let mut renderer = Renderer::new();
@@ -92,8 +94,6 @@ fn counts_of(renderer: &Renderer) -> (u64, u64, u64) {
 
 fn view_of(width: u32, height: u32, scale: f64) -> View {
     View { to_px: Affine::new([scale, 0.0, 0.0, -scale, 0.0, f64::from(height)]), width, height }
-}
-
 }
 
 /// A gradient fill of two stops on a shape, `dir` the layout (0 linear, 3 and others radial and the like), turned by `angle`.

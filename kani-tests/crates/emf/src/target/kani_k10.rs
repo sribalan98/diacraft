@@ -1,6 +1,4 @@
-//! Kani proofs of group K10 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
-//!
-//! **The numbers of the points records** (MS-EMF's 16-bit and 32-bit point records): the field size of a polypolygon record
+//! Kani proofs of the numbers of the points records (MS-EMF's 16-bit and 32-bit point records): the field size of a polypolygon record
 //! ([`polypolygon_fields`]), whether a coordinate fits the 16-bit records ([`fits16`]), the box of a record's points ([`box_of`]) and that box
 //! grown by half a pen's width ([`grow_box`]).
 

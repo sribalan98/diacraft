@@ -1,13 +1,13 @@
-//! Our own writers' output compares the same (the review's named risk 3): a drawing saved by `write_with` as a package and as a flat file,
+//! Our own writers' output compares the same: a drawing saved by `write_with` as a package and as a flat file,
 //! as it stood, edited, and edited from the flat file, is the same content, whatever the drawing holds (faces in both parts, a linked picture, a thumbnail).
 //! The check is what a person is told when a save in the other form "changed nothing".
 
 use diacraft_odg::{Form, OriginalPackage, ShapeIndex, WriteOptions, compare_content, write_with};
 
-use crate::build::DRAWING;
-use crate::drawing::{Drawing, meta, settings};
-use crate::flat::frame;
-use crate::write_core::{PNG, custom, move_by, open_bytes};
+use crate::package::flat::frame;
+use crate::support::build::DRAWING;
+use crate::support::drawing::{Drawing, meta, settings};
+use crate::write::plan::write_core::{PNG, custom, move_by, open_bytes};
 
 /// A drawing as another producer makes one: styles in both parts, `meta.xml`, `settings.xml`, a thumbnail, and on request a face (declared in both parts) and a
 /// picture named by an href.
@@ -94,8 +94,8 @@ fn a_drawing_the_converter_writes_with_a_picture_the_manifest_gives_no_type_to_i
     let rows: Vec<(String, String)> =
         files.iter().map(|(n, _)| (n.clone(), if n.ends_with(".png") { String::new() } else { "text/xml".to_owned() })).collect();
     let rows: Vec<(&str, &str)> = rows.iter().map(|(n, t)| (n.as_str(), t.as_str())).collect();
-    files.push(("META-INF/manifest.xml".to_owned(), crate::build::manifest(DRAWING, &rows).into_bytes()));
-    let package = crate::build::write(Some(DRAWING), &files);
+    files.push(("META-INF/manifest.xml".to_owned(), crate::support::build::manifest(DRAWING, &rows).into_bytes()));
+    let package = crate::support::build::write(Some(DRAWING), &files);
     let opened = open_bytes(package.clone());
     let flat = save(&opened.doc, &opened.bytes, &opened.index, Some(Form::Flat));
     assert_eq!(count(&package, &flat).0, 0);

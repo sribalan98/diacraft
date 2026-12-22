@@ -10,7 +10,7 @@ use egui::epaint::{ClippedPrimitive, ClippedShape, ColorMode, PathShape, Primiti
 use egui::{Color32, Key, Modifiers, Pos2, Rect, Shape, StrokeKind, Vec2, pos2, vec2};
 use egui_kittest::kittest::{By, NodeT, Queryable};
 
-use crate::editing::{edit_window, key};
+use crate::edit::text::editing::{edit_window, key};
 use crate::support::{Rest, Window, press, run_command};
 
 /// The frame's colours, as the design gives them.
@@ -51,6 +51,7 @@ struct Painted(Vec<ClippedPrimitive>);
 
 /// A point of the design with the colour of the fill there.
 type Fill = (f32, f32, Color32);
+
 impl Painted {
     fn of(w: &Window) -> Painted {
         let output = w.output();
@@ -332,7 +333,7 @@ fn each_template_shows_the_subject_the_design_gives_it_and_the_others_show_the_p
         }
     }
     assert!(with_subject + pictured >= 5, "the listed templates with a subject {with_subject}, with a picture {pictured}");
-    assert_eq!(pictured, template_previews::all().count(), "every template with a picture shows it");
+    assert_eq!(pictured, template_previews::seams::all().count(), "every template with a picture shows it");
     assert!(marks(Subject::Flowchart).iter().all(|(_, _, c)| *c != INK), "the marks are fills");
 }
 
@@ -369,7 +370,7 @@ fn every_template_with_a_picture_shows_it_on_its_tile_at_its_own_pixels() {
     w.rest();
     let painted = Painted::of(&w);
     let mut shown = 0;
-    for (id, _) in template_previews::all() {
+    for (id, _) in template_previews::seams::all() {
         let frame = frame_in(&w, element(&w, &format!("backstage.tile.template.{id}")), id);
         let at = assert_picture(&w, frame, id);
         assert_eq!((at.width(), at.height()), (112.0, 70.0), "{id}: the small picture at its own pixels");
@@ -385,7 +386,7 @@ fn every_template_with_a_picture_shows_it_on_its_tile_at_its_own_pixels() {
 #[test]
 #[ignore = "writes pictures of the New screen's tiles to TEMPLATE_PICTURES_DUMP, for a person to look at"]
 fn a_look_at_the_templates_pictures() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     const SAMPLE: [&str; 8] = [
         "basic_flowchart",
         "cross_functional_flowchart",
@@ -505,7 +506,6 @@ fn a_framed_tile_keeps_the_keyboard_focus_and_enter_opens_its_detail() {
     let picture = element(&w, "backstage.detail.picture");
     frame_in(&w, picture, "detail");
 }
-
 
 /// The fills of a subject at points well inside them, and the points where a line of its structure lies (dark, within a point).
 fn subject_probes(subject: template_art::Subject) -> (&'static [Fill], &'static [(f32, f32)]) {

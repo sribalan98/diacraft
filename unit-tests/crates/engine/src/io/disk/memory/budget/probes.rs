@@ -1,3 +1,11 @@
+//! Readers of a memory budget for the tests.
+
+use std::sync::Arc;
+
+use super::super::handle::Handle;
+use super::{Budget, PROCESS};
+
+impl Budget {
     /// Whether this is the budget of the process.
     #[must_use]
     pub fn is_process(&self) -> bool {
@@ -13,3 +21,4 @@
             _ => false,
         }
     }
+}

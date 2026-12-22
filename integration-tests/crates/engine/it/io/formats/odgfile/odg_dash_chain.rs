@@ -1,10 +1,9 @@
-//! A regression of the change, found by the 0.2.4 gate: a plain trip of an `.odg` through `.diacraft` (open, Save As `.diacraft`, reopen, Save As `.odg`: the command
+//! A plain trip of an `.odg` through `.diacraft` (open, Save As `.diacraft`, reopen, Save As `.odg`: the command
 //! line's `roundtrip --via diacraft`) keeps **the dash each line is drawn with**.
 //!
 //! A style that says `draw:stroke="dash"` and names no `draw:stroke-dash` takes its dash from the parent that names one (ODF 1.4 Part 3, 16.3: a style's properties are its own and its parent's,
-//! the child's first), and a style that has none in its whole chain is drawn by the program that reads it in its own way. The trip used to write DiaCraft's own dash 2 (700% and 500% of the weight) for
-//! both: the stand-in of the cells' `LinePattern` 2, which the model writer wrote beside the held `draw:stroke="dash"`. The owner's ruling on the second (2026-11-27, "Keep the file's form"): a
-//! chain that names no dash names none after the trip either, and the other program draws what it drew for the source; DiaCraft draws its own default dash for it. **A dash the person sets in
+//! the child's first), and a style that has none in its whole chain is drawn by the program that reads it in its own way: a chain that names no dash names none after the
+//! trip either, and the other program draws what it drew for the source; DiaCraft draws its own default dash for it ("Keep the file's form"). **A dash the person sets in
 //! DiaCraft is still written** (`odg_dashes.rs`).
 //!
 //! The vectors are made by code from the ODF vocabulary. The oracle is a resolver of its own: it reads the markup that comes out, walks each shape's style chain as ODF says and gives the stroke
@@ -16,9 +15,10 @@ use proptest::prelude::*;
 use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRunner};
 use serde_json::json;
 
-use crate::native_common::{Dir, opened, pinned};
-use crate::odg_build::{Drawing, part_of, rect_on};
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
+use crate::support::odg_build::{Drawing, part_of, rect_on};
+
 /// The dashes a drawing defines in its common styles: another make's, whose runs are none of the table's (`Pebble`, a mark of 0.10 cm and a gap of 0.08 cm: 2 and 1.6 weights of the 0.05 cm
 /// line), another make's whose runs are the table's pattern 9 (`Fine_20_Dots`: 0.15 cm and 0.15 cm, 3 and 3 weights), and one of DiaCraft's own (pattern 4).
 const DEFINITIONS: &str = concat!(
@@ -27,9 +27,9 @@ const DEFINITIONS: &str = concat!(
     r#"<draw:stroke-dash draw:name="DiaCraft_20_dash_20_4" draw:display-name="DiaCraft dash 4" draw:style="rect" draw:dots1="1" draw:dots1-length="700%" draw:dots2="1" draw:dots2-length="0%" draw:distance="500%"/>"#,
     r#"<draw:stroke-dash draw:name="DiaCraft_20_dash_20_4_20_flat" draw:display-name="DiaCraft dash 4 flat" draw:style="rect" draw:dots1="1" draw:dots1-length="800%" draw:dots2="1" draw:dots2-length="100%" draw:distance="400%"/>"#
 );
+
 /// How many shapes the drawings have: a line, a custom shape and a plain rectangle, all three on the style `gr1`.
 const SHAPES: usize = 3;
-
 
 /// What one level of a style chain says: the properties of a `style:graphic-properties`. The first level is the automatic style the shapes name, and each next one is the parent of the one before.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -50,7 +50,6 @@ struct Drawn {
 
 /// An edit made to a session: the page and the ids of the shapes are given.
 type Edit = fn(&mut Session, u32, &[u32]);
-
 
 /// The name of the style at depth `k` of a chain: `gr1` for the shapes' own, the common styles `Kerb`, `Kerb2`, ...
 fn style_name(k: usize) -> String {
@@ -96,7 +95,7 @@ fn drawing(chain: &[Level], cap: &str) -> Drawing {
         common.push_str(&style_of(chain, k, cap));
     }
     let mut d = Drawing::new().common(&common).page(&shapes());
-    d.auto = format!("{}{}{}", style_of(chain, 0, cap), crate::odg_build::GR2, crate::odg_build::P1);
+    d.auto = format!("{}{}{}", style_of(chain, 0, cap), crate::support::odg_build::GR2, crate::support::odg_build::P1);
     d
 }
 
@@ -219,7 +218,7 @@ fn keeps_with(what: &str, chain: &[Level], cap: &str) -> Vec<String> {
     found
 }
 
-/// DASH-IS: the line's style says `dash` and names none, and its parent names `Pebble` and says `solid` (the vector as the gate gave it).
+/// DASH-IS: the line's style says `dash` and names none, and its parent names `Pebble` and says `solid` (the vector).
 #[test]
 fn is_a_style_that_says_dash_takes_the_dash_of_a_parent_that_says_solid_and_keeps_it_through_the_trip() {
     let chain = [level(Some("dash"), None, true), level(Some("solid"), Some("Pebble"), false)];
@@ -243,7 +242,7 @@ fn isr_the_look_of_the_line_is_the_parents_and_the_dash_is_the_parents_too() {
     assert!(found.is_empty(), "{found:#?}");
 }
 
-/// DASH-U: nothing in the chain names a dash (the parent says only `dash`): no dash is named after the trip either (the owner's ruling "Keep the file's form"), so the other program draws what it
+/// DASH-U: nothing in the chain names a dash (the parent says only `dash`): no dash is named after the trip either ("Keep the file's form"), so the other program draws what it
 /// drew for the source.
 #[test]
 fn u_a_chain_that_names_no_dash_names_none_after_the_trip() {
@@ -340,7 +339,7 @@ fn spliced(chain: &[Level], edit: impl FnOnce(&mut Session, u32, &[u32])) -> (Ve
     (drawn(&source), drawn(&dir.read("s.odg")))
 }
 
-/// The vectors the edits below are made to: the chains of the gate's finding (IS, IN, ISR), the one that names no dash (U), and the controls (I, IR, O).
+/// The vectors the edits below are made to: the chains of the finding (IS, IN, ISR), the one that names no dash (U), and the controls (I, IR, O).
 fn vectors() -> Vec<(&'static str, Vec<Level>)> {
     vec![
         ("IS", vec![level(Some("dash"), None, true), level(Some("solid"), Some("Pebble"), false)]),
@@ -405,7 +404,7 @@ fn own_dash_5() -> (String, Vec<(String, String)>) {
     ("DiaCraft_20_dash_20_5".to_owned(), attrs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect())
 }
 
-/// **A dash the person sets is written as writes it**, over the dash the line took from its parent or named in its own style: the first shape takes the pattern 5, and the others, which
+/// **A dash the person sets is written over the dash the line took from its parent or named in its own style**: the first shape takes the pattern 5, and the others, which
 /// share the style, are as they were. Through a `.diacraft` file and its model writer, and spliced into the file.
 #[test]
 fn a_pattern_the_person_sets_is_written_as_a_dash_of_diacraft_through_both_writers() {
@@ -435,7 +434,7 @@ fn a_pattern_the_person_sets_is_written_as_a_dash_of_diacraft_through_both_write
 }
 
 /// A line whose style says `dash` and names none, saved as it was, **draws what it drew**: another program reading the saved file finds no dash named in any style of the chain, and a second trip
-/// of the result names none either. (The file's form, the owner's ruling: DiaCraft draws its own default dash for it, and does not write it.)
+/// of the result names none either. (The file's form: DiaCraft draws its own default dash for it, and does not write it.)
 #[test]
 fn a_dash_that_no_style_names_is_not_named_by_a_second_trip_either() {
     let chain = [level(Some("dash"), None, true), level(Some("dash"), None, false)];
@@ -462,7 +461,7 @@ fn levels() -> impl Strategy<Value = Level> {
 /// is then named for the form of the cap). The look (the weight, the colour and the cap) is where the first level that says it is, and a chain where no level says it has it on the last one.
 #[test]
 fn a_random_chain_keeps_its_effective_dash_through_an_unedited_trip() {
-    // A longer run, and another seed, for a hunt by hand: `DIACRAFT_DASH_CASES` and `DIACRAFT_DASH_SEED` (the default is the fixed run of the gate, 120 cases of seed 7).
+    // A longer run, and another seed, for a hunt by hand: `DIACRAFT_DASH_CASES` and `DIACRAFT_DASH_SEED` (the default is the fixed run, 120 cases of seed 7).
     let from_env = |name: &str| std::env::var(name).ok().and_then(|v| v.parse::<u32>().ok());
     let cases = from_env("DIACRAFT_DASH_CASES").unwrap_or(120);
     let seed = u8::try_from(from_env("DIACRAFT_DASH_SEED").unwrap_or(7)).unwrap_or(7);

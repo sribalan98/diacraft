@@ -1,0 +1,75 @@
+case	input	expected	value
+jsonld	"@context": "https://schema.org"	"@context": "https://schema.example"	must have the context
+jsonld	"@type": "TechArticle"	"@type": ""	must have a @type
+jsonld	"@type": "TechArticle"	"@type": "TechArticle"\n    ,	not JSON
+jsonld	    {\n	    [\n	not JSON
+jsonld	<script type="application/ld+json" data-generated="">	<script type="application/ld+json" src="/x.json">	no src
+build_page	<title>DiaCraft: free online diagram editor</title>	<title> </title>	no title
+build_page	<meta name="description" content="Draw diagrams in your browser, free &amp; with nothing to install.">		no <meta name="description">
+build_page	<meta charset="utf-8">	<meta charset="utf-8"><link rel="canonical" href="https://x.invalid/">	rel="canonical" already
+build_page	<meta charset="utf-8">	<meta charset="utf-8"><meta property="og:title" content="x">	property="og: already
+build_page	<meta charset="utf-8">	<meta charset="utf-8"><script type="application/ld+json">{}</script>	application/ld+json already
+tag	<meta name="description" content="A > B">	A &gt; B	
+tag	<meta name="description" content='A > B'>	A &gt; B	
+tag	<meta name="description" content="it's > that">	it's &gt; that	
+tag	<meta name='description' content='say "a > b"'>	say &quot;a &gt; b&quot;	
+tag	<meta name = "description" content = "A > B" >	A &gt; B	
+tag	<meta content="A > B" name="description">	A &gt; B	
+tag	<meta name="description" data-note="1 > 0" content="A > B">	A &gt; B	
+tag	<meta\nname="description"\ncontent="A > B"\n>	A &gt; B	
+numeric	Tom &#38; Jerry	Tom &amp; Jerry	Tom \\u0026 Jerry
+numeric	Tom &#x26; Jerry	Tom &amp; Jerry	Tom \\u0026 Jerry
+numeric	Tom &#X26; Jerry	Tom &amp; Jerry	Tom \\u0026 Jerry
+numeric	Tom &#0000038; Jerry	Tom &amp; Jerry	Tom \\u0026 Jerry
+numeric	Tom &amp; Jerry	Tom &amp; Jerry	Tom \\u0026 Jerry
+numeric	&#60;b&#62; &#x3c;i&#x3E;	&lt;b&gt; &lt;i&gt;	\\u003cb\\u003e \\u003ci\\u003e
+numeric	say &#34;hi&#34; &#x22;	say &quot;hi&quot; &quot;	say \\"hi\\" \\"
+numeric	it&#39;s &#x27;it&apos;	it's 'it'	it's 'it'
+numeric	caf&#233; &#x1F600; &#x10FFFF;	café 😀 􏿿	café 😀 􏿿
+numeric	&#38;lt; &#38;#38;	&amp;lt; &amp;#38;	\\u0026lt; \\u0026#38;
+numeric	&amp;#38; &amp;lt;	&amp;#38; &amp;lt;	\\u0026#38; \\u0026lt;
+numeric	a&#10;b&#9;c&#13;d	a&#10;b&#9;c&#13;d	a\\nb\\tc\\rd
+numeric	&hellip; & R&D;	&amp;hellip; &amp; R&amp;D;	\\u0026hellip; \\u0026 R\\u0026D;
+tag_key	og:description	property	
+tag_key	twitter:description	name	
+made_tag	&#1;		
+made_tag	&#x7F;		
+made_tag	&#xA0;	 	
+made_tag	&#55295;	퟿	
+made_tag	&#xE000;		
+made_tag	&#1114111;	􏿿	
+unescape			
+unescape	plain	plain	
+unescape	a &lt;&gt;&quot;&apos;&amp; b	a <>"'& b	
+unescape	&	&	
+unescape	&&amp;	&&	
+unescape	&amp&amp;	&amp&	
+unescape	&AMP; &Lt; &amp ;	&AMP; &Lt; &amp ;	
+unescape	é&#38;é &#x672C;日本 &#X1f600;	é&é 本日本 😀	
+unescape	&#38;amp; &#x26;#38;	&amp; &#38;	
+unescape	x;&;y&#59;	x;&;y;	
+video	https://youtu.be/eEROjf1YHEA	https://www.youtube.com/watch?v=eEROjf1YHEA	not the address of a video on YouTube
+video	https://youtu.be/eEROjf1YHEA	https://youtu.be/eEROjf1YHE	not the address of a video on YouTube
+video	https://youtu.be/eEROjf1YHEA	https://youtu.be/eEROjf1YHEAA	not the address of a video on YouTube
+video	https://youtu.be/eEROjf1YHEA	https://youtu.be/eEROjf1Y.EA	not the address of a video on YouTube
+video	https://youtu.be/eEROjf1YHEA	https://youtu.be/eEROjf1YHEA?t=3	not the address of a video on YouTube
+video	https://youtu.be/eEROjf1YHEA	http://youtu.be/eEROjf1YHEA	not the address of a video on YouTube
+video	 href="https://youtu.be/eEROjf1YHEA"		not the address of a video on YouTube
+video	 aria-labelledby="name"		aria-labelledby
+video	aria-labelledby="name"	aria-labelledby="nothing"	no element with the id `nothing`
+video	aria-labelledby="name"	aria-labelledby="name about"	one id
+video	 aria-describedby="about"		aria-describedby
+video	<p id="about">A tour of the editor, &amp; its files.</p>	<p id="about"> </p>	no words
+video	<time datetime="PT6M53S">6:53</time>		one time that is a duration
+video	<time datetime="2026-11-26">26 November 2026</time>		one time that is a date
+video	<time datetime="PT6M53S">	<time datetime="PT1M">1:00</time><time datetime="PT6M53S">	one time that is a duration
+video	<time datetime="2026-11-26">	<time datetime="2026-11-25">25</time><time datetime="2026-11-26">	one time that is a date
+video	datetime="PT6M53S"	datetime="6:53"	neither a date nor a duration
+video	datetime="2026-11-26"	datetime="2026-11-31"	neither a date nor a duration
+video	<time datetime="PT6M53S">	<time>	neither a date nor a duration
+video	src="/assets/hashed/tour	src="https://drawing.example/assets/hashed/tour	a path of the site
+video	src="/assets/hashed/tour	src="//drawing.example/assets/hashed/tour	a path of the site
+video	src="/assets/hashed/tour	src="assets/hashed/tour	a path of the site
+video	<img 	<img src="/a.webp" alt="" width="1" height="1" /><img 	one picture
+video	<img src="/assets/hashed/tour.0123456789ab.webp" alt="The tour's picture" width="1280" height="720" />		one picture
+video	<a data-video=""	<span data-video=""></span><a data-video=""	marks the link to a video

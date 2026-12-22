@@ -1,27 +1,17 @@
-//! Guides: the shapes a person drags out of a ruler to lay a drawing out along, and the guide points dragged out of the corner where the rulers meet.
+//! Guides: the shapes a person drags out of a ruler to lay a drawing out along, and the guide points dragged out of the corner where the rulers meet
+//! (`docs/commands/page.md`, "Guides").
 //!
-//! **What the specifications give.** A guide is a page shape with `Type="Guide"` (102 files hold one on a page). Its geometry is one
-//! `InfiniteLine` row, `IX` 1 of its section, from (`X`, `Y`) to (`A`, `B`) in the shape's own frame, always horizontal there with `X`, `Y` and `B` 0 and
-//! `A` above 0, so a vertical guide is a turned shape. It reads 1 for `NonPrinting` and the
-//! three `ShapePermeable` cells through the guide style, and so is not printed and does not stop a connector, and a
-//! page's extents leave it out (`Shape.BoundingBox`). Learn names the cells a shape's edge is held to a guide by (`Alignment`:
-//! `AlignLeft`, `AlignCenter`, `AlignRight`, `AlignBottom`, `AlignMiddle`, `AlignTop`) and the part numbers of the `Connect` rows that join them.
-//!
-//! **Glue to a guide** is [`super::hold`]: a shape pulled to a guide is held by its `Alignment` cells, which call `INTERSECTX` and
-//! `INTERSECTY` of the guide's `PinX`, `PinY` and `Angle` (and `_MARKER(1)` in the cells that hold no guide), its pins' formulas and a `Connect` row
-//! And follows the guide by recalculation when [`move_guide`] writes its pin. The shapes
-//! held to a guide that is deleted stay where they are, released, so that no formula is left naming it.
-//!
-//! **Our rule: no specification gives the cells of a guide a person makes.** The cells a guide made here holds: `PinX`, `PinY`, `Width` and `Height` (the
-//! last two 0: it covers no area), `LocPinX` and `LocPinY` 0 (the pin is the geometry's origin), `Angle` (0, or a quarter turn for a vertical guide), the flips
-//! 0, one `Geometry` section with `NoFill` 1, `NoSnap` 1 (nothing snaps to the guide's own path: it is a guide, snapped to as one) and the `InfiniteLine` row, and
-//! `NonPrinting`, `ShapePermeableX`, `ShapePermeableY` and `ShapePermeablePlace` of 1, written on the shape itself because a new drawing has no guide style
-//! to give them. Its style links are the root style's. A horizontal guide's pin is at the page's left edge, and a vertical guide's at its bottom edge.
-//!
-//! **A guide point** is a guide with its pin at the point, `Width`, `Height`, `Angle`, `LocPinX` and `LocPinY` 0, and
-//! **no `Geometry` section** (as the reference application's sheet of one shows); the flips and the four flags above are written as a line guide's are (ours).
-//! A shape snaps to it on both axes at once and is held to it on both (`super::hold`), so it follows the point when [`move_guide_point`] writes its pin.
-//! A `Guide` shape read from a file is a point when it has no `Geometry` section and no width, and a line along its angle otherwise (`super::page`).
+//! A guide is a page shape with `Type="Guide"` whose geometry is one `InfiniteLine` row along its own x axis, so a
+//! vertical guide is a turned shape; its `NonPrinting` and `ShapePermeable` cells keep it
+//! out of prints and of connectors' way, and a page's extents leave it out. A guide point
+//! has its pin at the point and no `Geometry` section, and a shape snaps to it on both axes at once; a file's `Guide`
+//! shape is a point when it has no `Geometry` section and no width (`super::page`). **Glue to a guide** is [`super::hold`]: a shape held by its
+//! `Alignment` cells and a `Connect` row follows the guide by
+//! recalculation when [`move_guide`] or [`move_guide_point`] writes its pin, and is released where it is when the guide is deleted.
+
+mod guide_point_info;
+
+pub use guide_point_info::GuidePointInfo;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -43,7 +33,7 @@ pub struct GuideInfo {
 
 /// The guides of a page: the lines that lie along an axis, the points, and how many guides were left out (not along an axis, or past the cap).
 #[derive(Clone, Debug, PartialEq)]
-pub struct PageGuides {
+pub(crate) struct PageGuides {
     pub lines: Vec<GuideInfo>,
     pub points: Vec<GuidePointInfo>,
     pub left_out: usize,
@@ -73,7 +63,11 @@ fn put(cells: &mut std::collections::BTreeMap<CellName, Cell>, name: &str, cell:
     cells.insert(CellName::new(name), cell);
 }
 
-/// The cells every guide holds, with its pin at `pin` (drawing units) and turned by `angle` radians: what a line and a point share.
+/// The cells every guide holds, with its pin at `pin` (drawing units) and turned by `angle` radians: what a line and a point share (
+/// ours: no specification gives the cells of a guide a person makes). `PinX` and `PinY`; `Width` and `Height` 0 (it covers no area); `LocPinX` and
+/// `LocPinY` 0 (the pin is the geometry's origin); `Angle`; the flips 0; and `NonPrinting`, `ShapePermeableX`, `ShapePermeableY` and
+/// `ShapePermeablePlace` of 1, written on the shape itself because a new drawing has no guide style to give them. Its style links are the root
+/// style's.
 fn guide_sheet(pin: (f64, f64), angle: f64) -> Sheet {
     let mut sheet = Sheet { links: diacraft_doc::Links { line: Some(0), fill: Some(0), text: Some(0) }, ..Sheet::default() };
     let cells = &mut sheet.cells;
@@ -95,7 +89,9 @@ fn guide_sheet(pin: (f64, f64), angle: f64) -> Sheet {
     sheet
 }
 
-/// The guide shape `id` along `axis` at `at` drawing units (a vertical guide is at x = `at`, a level one at y = `at`).
+/// The guide shape `id` along `axis` at `at` drawing units (a vertical guide is at x = `at`, a level one at y = `at`): a horizontal guide's pin is at
+/// the page's left edge, and a vertical guide's, turned a quarter turn, at its bottom edge; one `Geometry` section of `NoFill` 1 and `NoSnap` 1
+/// (nothing snaps to the guide's own path: it is a guide, snapped to as one) and the `InfiniteLine` row.
 pub(crate) fn guide_shape(id: u32, axis: Axis, at: f64) -> Shape {
     let (pin, angle) = match axis {
         Axis::X => ((at, 0.0), std::f64::consts::FRAC_PI_2),
@@ -115,7 +111,8 @@ pub(crate) fn guide_shape(id: u32, axis: Axis, at: f64) -> Shape {
     Shape { kind: ShapeType::Guide, sheet: Arc::new(sheet), ..Shape::new(id) }
 }
 
-/// The guide point shape `id` at `at` drawing units: its pin there, no size, no turn and no `Geometry` section.
+/// The guide point shape `id` at `at` drawing units: its pin there, no size, no turn and **no `Geometry` section**, as the reference application's
+/// sheet of one shows; the flips and the four flags are written as a line guide's are (ours).
 pub(crate) fn guide_point_shape(id: u32, at: (f64, f64)) -> Shape {
     Shape { kind: ShapeType::Guide, sheet: Arc::new(guide_sheet(at, 0.0)), ..Shape::new(id) }
 }
@@ -154,7 +151,7 @@ pub fn add_guide(doc: &mut Document, page: u32, axis: Axis, at: f64, above: u32)
 
 /// Adds a guide along `axis` at each of `ats` paper inches to a page, in one pass over it: the `ID`s are whole numbers one after the other above every `ID` on the page and above
 /// `above`, in the order of `ats`. Nothing is added when the page cannot take them all. → the guides.
-pub fn add_guides(doc: &mut Document, page: u32, axis: Axis, ats: &[f64], above: u32) -> Result<Vec<GuideInfo>, Problem> {
+pub(crate) fn add_guides(doc: &mut Document, page: u32, axis: Axis, ats: &[f64], above: u32) -> Result<Vec<GuideInfo>, Problem> {
     require_page(doc, page)?;
     let k = units_per_inch(doc, page);
     let mut drawing = Vec::with_capacity(ats.len());
@@ -247,7 +244,7 @@ pub fn move_guide_point(doc: &mut Document, page: u32, id: u32, x: f64, y: f64) 
 /// Moves the guides `ids` of a page by one offset (`dx`, `dy`, paper inches): a guide point by both, a line guide across its own direction only (a vertical one by `dx`, a level one
 /// by `dy`; what lies along it moves nothing). The page is read once for where each guide is now. A shape held to a guide follows it, as a move of that guide alone has it. One that is not
 /// a guide of the page refuses the whole. → whether any guide moved.
-pub fn move_guides(doc: &mut Document, page: u32, ids: &[u32], dx: f64, dy: f64) -> Result<bool, Problem> {
+pub(crate) fn move_guides(doc: &mut Document, page: u32, ids: &[u32], dx: f64, dy: f64) -> Result<bool, Problem> {
     let (dx, dy) = (checked("dx", dx)?, checked("dy", dy)?);
     require_page(doc, page)?;
     let snap = SnapPage::read(doc, page).ok_or_else(|| Problem::bad(format!("there is no page {page}")))?;
@@ -269,7 +266,7 @@ pub fn move_guides(doc: &mut Document, page: u32, ids: &[u32], dx: f64, dy: f64)
 }
 
 /// Deletes a guide, a line or a point. **The shapes held to it stay where they are**, no longer held: `hold::release_holders` writes the values their alignment cells hold in place of the
-/// formulas that name the guide and takes out their rows, as `shape.delete` of the guide does (the census reading: the square stayed where it was, and one Undo brought
+/// formulas that name the guide and takes out their rows, as `shape.delete` of the guide does (the square stayed where it was, and one Undo brought
 /// the hold back, which the undo step does by restoring the drawing). Nothing is refused for the shapes.
 pub fn delete_guide(doc: &mut Document, page: u32, id: u32) -> Result<(), Problem> {
     delete_guides(doc, page, &[id])
@@ -318,7 +315,7 @@ pub fn delete_guides(doc: &mut Document, page: u32, ids: &[u32]) -> Result<(), P
 }
 
 /// The guides of a page, in paper inches.
-pub fn read_guides(doc: &Document, page: u32) -> Option<PageGuides> {
+pub(crate) fn read_guides(doc: &Document, page: u32) -> Option<PageGuides> {
     let snap = SnapPage::read(doc, page)?;
     Some(PageGuides {
         lines: snap.guides.iter().copied().map(GuideInfo::from).collect(),

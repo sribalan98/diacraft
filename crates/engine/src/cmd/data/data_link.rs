@@ -1,9 +1,11 @@
 //! Link data from a file, the data sets of a drawing: `data.sets`, `data.rows`, `data.set`, `data.columns` and `data.view`, and `data.preview` and `data.import`, which read a
-//! file into one. The rules are parts A and B and `docs/editing-commands.md`, "Data sets". The model is
+//! file into one. The rules are parts A and B and `docs/commands/data.md`, "Data sets". The model is
 //! [`diacraft_doc::data_sets`]; reading a file into it is [`crate::data_import`], and linking rows to shapes `data_linking.rs`.
 //!
 //! Each command that changes a data set is one undo step, named it, and answers the data sets it changed. `data.view` sets the External Data window's state, which is view
 //! state: it is no undo step. `data.preview` only reads.
+
+mod column_settings;
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -14,16 +16,15 @@ use diacraft_doc::data_sets::{
     Column, ColumnType, DataSet, DataSetError, DataSets, Key, LinkReplace, MAX_DATA_COLUMNS, MAX_DATA_ROWS, MAX_DATA_SETS, Sort, Source, SourceKind,
     WindowState,
 };
-use diacraft_formula::currency_by_code;
 use serde_json::{Map, Value, json};
 
-use super::params::{optional_bool, optional_whole};
-use super::{CommandSpec, has_document, optional_text, required_text, required_u32};
 use crate::Session;
+use crate::cmd::params::{optional_bool, optional_whole};
+use crate::cmd::{CommandSpec, has_document, optional_text, required_text, required_u32};
 use crate::data_import::{self, Input, KeyChoice, Problem, Request};
-use crate::data_units::{DURATION_UNITS, DataUnit, NUMBER_UNITS, unit_code, unit_codes};
 use crate::draw::{data_linking, shapedata};
 use crate::error::{EngineError, Result, bad, failed};
+use column_settings::columns;
 
 /// The rows `data.rows` answers when `count` is not given.
 const ROWS_ANSWERED: usize = 1_000;
@@ -34,7 +35,7 @@ const PREVIEW_CHARS: usize = 1_024;
 /// Most bytes of values `data.rows` answers at once: a longer table is read in parts (`more`).
 const ROWS_ANSWER_BYTES: usize = 8 * 1024 * 1024;
 
-// The names of the undo steps. Data Properties is what the census read after a change of the link replace rule (2026-12-13).
+// The names of the undo steps. Data Properties is the step after a change of the link replace rule.
 const RENAME_STEP: &str = "Rename Data Set";
 const REMOVE_STEP: &str = "Remove Data Set";
 const REPLACE_RULE_STEP: &str = "Data Properties";
@@ -43,7 +44,6 @@ const IMPORT_STEP: &str = "Link Data to Shapes";
 /// The one step of an import that linked a shape: the import, the links, the fields and the graphics.
 const QUICK_STEP: &str = "Quick Link";
 
-pub(super) fn specs() -> Vec<CommandSpec> {
 // ------------------------------------------------------------------------------------------------------------ data.columns
 
 /// One change a `data.columns` call makes.
@@ -63,31 +63,32 @@ enum ColumnChange<'a> {
     Hyperlink(bool),
 }
 
-fn columns(s: &mut Session, p: &Value) -> Result<Value> {
+#[expect(clippy::too_many_lines, reason = "command table")]
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "data.import",
             "Import Data",
             ["Data", "External Data"],
             None,
-            "kind: text, csv for a text file (.csv, .tsv or .txt) or xlsx for a workbook (.xlsx or .xlsm); \
-             path: text, optional, the file to read, at most 16 MiB, or with `bytes` the file's name; \
-             bytes: text, optional, the file's bytes in base64, read instead of a file; \
-             selection: text, optional, a workbook's worksheet, named range or range such as Sheet1!A1:D20 (default the first worksheet); \
-             named_range: true or false, optional, whether the selection is a named range, which a worksheet of the same name does not stand for (default false, needs a selection); \
-             headers: true or false, optional, whether the first row holds the headings (default true); \
-             delimiter: text, optional, a text file's, one character or comma, semicolon or tab (default told from the file); \
-             encoding: text, optional, a text file's, utf-8, utf-16 or windows-1252 (default told from the file); \
-             columns: array of texts, optional, the headings of the columns to keep (default all); \
-             filter: array of whole numbers, optional, the data rows to keep, counted from 1 (default all); \
-             key: text or array of texts, optional, row_order, or the headings of the columns that together tell the rows apart (default the first column whose values are all there and all different, else row order); \
-             name: text, optional, the data set's name (default the file's name without its extension, and the sheet or range when it is not the first worksheet), numbered when another data set has it; \
-             quick_link: true or false, optional, whether to link rows to the shapes of the page whose text is a value of the data, by the first column from the left in which a value is the text of a shape, \
-             the way Quick Import does, and give the shapes their data graphic (default false); \
-             page: whole number, optional, the id of the page quick_link looks at (default: the first page that is not a background), only with quick_link. \
-             Give `path` or `bytes`. One undo step called Link Data to Shapes, and the new data set's tab comes to the front. With quick_link and a shape linked the step is called Quick Link and holds \
-             the import, the links, the fields and the graphics. Answers {changed, set, sets, blank_formulas, notes}: set is the new data set's id, and with quick_link quick, {page, column, linked, graphics}, \
-             where column is the heading of the column the rows were linked by (null for none) and refused says why a link that was refused left the import as it was",
+            "kind: text, csv for a text file (.csv, .tsv or .txt) or xlsx for a workbook (.xlsx or .xlsm); path: text, optional. The file to read, at \
+             most 16 MiB, or with `bytes` the file's name; bytes: text, optional, the file's bytes in base64, read instead of a file; selection: text, \
+             optional. A workbook's worksheet, named range or range such as Sheet1!A1:D20 (default the first worksheet); named_range: true or false, \
+             optional. Whether the selection is a named range, which a worksheet of the same name does not stand for (default false, needs a \
+             selection); headers: true or false, optional, whether the first row holds the headings (default true); delimiter: text, optional. A text \
+             file's, one character or comma, semicolon or tab (default told from the file); encoding: text, optional, a text file's, utf-8, utf-16 or \
+             windows-1252 (default told from the file); columns: array of texts, optional. The headings of the columns to keep (default all); filter: \
+             array of whole numbers, optional, the data rows to keep, counted from 1 (default all); key: text or array of texts, optional. It is \
+             row_order, or the headings of the columns that together tell the rows apart (default the first column whose values are all there and all \
+             different, else row order); name: text, optional. The data set's name (default the file's name without its extension, and the sheet or \
+             range when it is not the first worksheet), numbered when another data set has it; quick_link: true or false, optional. Whether to link \
+             rows to the shapes of the page whose text is a value of the data, the way Quick Import does, and give the shapes their data graphic \
+             (default false). The rows are linked by the first column from the left in which a value is the text of a shape; page: whole number, \
+             optional. The id of the page quick_link looks at (default: the first page that is not a background), only with quick_link. Give `path` or \
+             `bytes`. One undo step called Link Data to Shapes, and the tab of the data set made comes to the front. With quick_link and a shape linked \
+             the step is called Quick Link and holds the import, the links, the fields and the graphics. Answers {changed, set, sets, blank_formulas, \
+             notes}. Its set is the id of the data set made, and with quick_link quick is {page, column, linked, graphics}. There column is the heading \
+             of the column the rows were linked by (null for none), and refused says why a link that was refused left the import as it was",
             has_document,
             import
         ),
@@ -96,22 +97,22 @@ fn columns(s: &mut Session, p: &Value) -> Result<Value> {
             "Preview Data Import",
             ["Data", "External Data"],
             None,
-            "kind: text, csv for a text file or xlsx for a workbook; \
-             path: text, optional, the file to read, at most 16 MiB, or with `bytes` the file's name; \
-             bytes: text, optional, the file's bytes in base64, read instead of a file; \
-             selection: text, optional, a workbook's worksheet, named range or range (default the first worksheet); \
-             named_range: true or false, optional, whether the selection is a named range, which a worksheet of the same name does not stand for (default false, needs a selection); \
-             headers: true or false, optional, whether the first row holds the headings (default true); \
-             delimiter: text, optional, a text file's, one character or comma, semicolon or tab (default told from the file); \
-             encoding: text, optional, a text file's, utf-8, utf-16 or windows-1252 (default told from the file); \
-             columns: array of texts, optional, the headings of the columns an import would keep; \
-             filter: array of whole numbers, optional, the data rows an import would keep, counted from 1; \
-             key: text or array of texts, optional, the key an import would take; \
-             name: text, optional, the name an import would give; \
-             count: whole number, optional, how many of the first data rows to answer (default 20, at most 16384, and fewer when their values are long). \
-             Changes nothing. Answers {kind, path, name, choices, selection, named_range, headers, delimiter, encoding, encoding_label, columns, rows, row_count, column_count, key, blank_formulas, notes, refusal}: \
-             choices are the file's tables as {kind, name, sheet, scope}, columns are every column as {heading, field_name, type, kept}, rows are the first data rows, \
-             and key is the key an import would take. A file the reader refuses answers {kind, path, choices, refusal} with the reader's words",
+            "kind: text, csv for a text file or xlsx for a workbook; path: text, optional. The file to read, at most 16 \
+             MiB, or with `bytes` the file's name; bytes: text, optional. The file's bytes in base64, read instead of a \
+             file; selection: text, optional, a workbook's worksheet, named range or range (default the first worksheet); \
+             named_range: true or false, optional. Whether the selection is a named range, which a worksheet of the same \
+             name does not stand for (default false, needs a selection); headers: true or false, optional. Whether the \
+             first row holds the headings (default true); delimiter: text, optional, a text file's, one character or comma, \
+             semicolon or tab (default told from the file); encoding: text, optional. A text file's, utf-8, utf-16 or \
+             windows-1252 (default told from the file); columns: array of texts, optional, the headings of the columns an \
+             import would keep; filter: array of whole numbers, optional. The data rows an import would keep, counted from \
+             1; key: text or array of texts, optional, the key an import would take; name: text, optional, the name an \
+             import would give; count: whole number, optional. The number of the first data rows to answer (default 20, at \
+             most 16384, and fewer when their values are long). Changes nothing. Answers {kind, path, name, choices, \
+             selection, named_range, headers, delimiter, encoding, encoding_label, columns, rows, row_count, column_count, \
+             key, blank_formulas, notes, refusal}. Its choices are the file's tables as {kind, name, sheet, scope}, columns \
+             are every column as {heading, field_name, type, kept}, rows are the first data rows, and key is the key an \
+             import would take. A file the reader refuses answers {kind, path, choices, refusal} with the reader's words",
             has_document,
             preview
         ),
@@ -129,11 +130,11 @@ fn columns(s: &mut Session, p: &Value) -> Result<Value> {
             "Data Set Rows",
             ["Data", "External Data"],
             None,
-            "set: whole number, the id of a data set as data.sets lists it; \
-             from: whole number, optional, how many rows to pass over before the first one answered (default 0); \
-             count: whole number, optional, the most rows to answer (default 1000, at most 16384). \
-             Answers {set, from, total, columns, rows, more}: columns are the identities as the window orders them, and each row is {id, values, shapes} with a value or null for each column \
-             and the shapes linked to the row as {page, shape}",
+            "set: whole number, the id of a data set as data.sets lists it; from: whole number, optional. The \
+             number of rows to pass over before the first one answered (default 0); count: whole number, \
+             optional, the most rows to answer (default 1000, at most 16384). Answers {set, from, total, columns, \
+             rows, more}. Its columns are the identities as the window orders them, and each row is {id, values, \
+             shapes} with a value or null for each column and the shapes linked to the row as {page, shape}",
             has_data_set,
             rows
         ),
@@ -143,7 +144,7 @@ fn columns(s: &mut Session, p: &Value) -> Result<Value> {
             ["Data", "External Data"],
             None,
             "set: whole number, the id of a data set as data.sets lists it; \
-             rename: text, optional, the data set's new name, which no other data set has, ignoring case. One undo step called Rename Data Set; \
+             rename: text, optional, the name the data set takes, which no other data set has, ignoring case. One undo step called Rename Data Set; \
              remove: true, optional, takes the data set out with its rows, columns, links and conflicts. The linked shapes stay, with their fields and values and DataLinked 0. \
              One undo step called Remove Data Set; \
              replace_links: never, always or prompt, optional, what linking a row to a shape that is linked to another row of the set does. One undo step called Data Properties. \
@@ -158,16 +159,16 @@ fn columns(s: &mut Session, p: &Value) -> Result<Value> {
             None,
             "set: whole number, the id of a data set as data.sets lists it; \
              column: text, the identity of a column of the set as data.sets lists it; \
-             display_name: text, optional, the heading the window and the linked fields show, which no other column of the set shows, ignoring case; \
+             display_name: text, optional. The heading the window and the linked fields show, which no other column of the set shows, ignoring case; \
              reset_name: true, optional, gives the column its identity back as its heading; \
-             visible: true or false, optional, whether the window shows the column; \
-             order: whole number, optional, the column's place in the window counted from 0; \
+             visible: true or false, optional. Whether the window shows the column; \
+             order: whole number, optional. The column's place in the window counted from 0; \
              width: whole number, optional, the column's width in pixels, 16 to 2000; \
              type: text, optional, string, fixed_list, number, boolean, variable_list, date, duration or currency; \
-             unit: text or null, optional, for a number column the code of a length or an angle (IN_F, IN, F_I, FT, YD, MI_F, MI, MM, CM, M, KM, PT, P, C, D, DEG or RAD) or null for a plain number, and for a duration column EW, ED, EH, EM or ES; \
+             unit: text or null, optional. For a number column the code of a length or an angle (IN_F, IN, F_I, FT, YD, MI_F, MI, MM, CM, M, KM, PT, P, C, D, DEG or RAD) or null for a plain number. For a duration column it is EW, ED, EH, EM or ES; \
              currency: text, optional, for a currency column a currency code such as EUR; \
-             calendar: whole number, optional, for a date column 0 to 13 as shapedata.types lists them; \
-             lang_id: text or null, optional, for a string, fixed_list, variable_list or date column a language tag such as en-US, or null for none; \
+             calendar: whole number, optional. For a date column 0 to 13 as shapedata.types lists them; \
+             lang_id: text or null, optional. For a string, fixed_list, variable_list or date column a language tag such as en-US, or null for none; \
              hyperlink: true or false, optional, for a string column. \
              Give at least one of them but set and column, and not both display_name and reset_name. unit, currency, calendar, lang_id and hyperlink are checked against the type the call leaves the column with. The changes of a call are one undo step called Column Settings. Answers {changed, sets}",
             has_data_set,
@@ -179,37 +180,33 @@ fn columns(s: &mut Session, p: &Value) -> Result<Value> {
             ["Data", "External Data"],
             None,
             "order: array of whole numbers, optional, ids of data sets in the order of the window's tabs, the others follow them; \
-             active: whole number or null, optional, the id of the data set whose tab is in front, or null for none; \
-             sort: object, optional, {set, column, ascending} where column is a column's identity, or null for the original order, and ascending is true when left out; \
-             refresh_on_open: true or false, optional, whether Refresh Data shows when the drawing opens. \
-             The window's state of the drawing, saved with it: no undo step. Answers {changed, order, active, sorts, refresh_on_open}",
+             active: whole number or null, optional. The id of the data set whose tab is in front, or null for none; sort: object, \
+             optional. {set, column, ascending}, where column is a column's identity, or null for the original order, and ascending \
+             is true when left out; refresh_on_open: true or false, optional, whether Refresh Data shows when the drawing opens. The \
+             window's state of the drawing, saved with it: no undo step. Answers {changed, order, active, sorts, refresh_on_open}",
             has_data_set,
             view
         ),
     ]
 }
 
-pub(super) fn has_data_set(s: &Session) -> std::result::Result<(), String> {
+pub(in crate::cmd) fn has_data_set(s: &Session) -> std::result::Result<(), String> {
     let doc = s.document().ok_or_else(|| "no document open".to_owned())?;
     if doc.data_sets.is_empty() { Err("the drawing holds no data set".to_owned()) } else { Ok(()) }
 }
 
 // ------------------------------------------------------------------------------------------------------------ the answers
 
-pub(super) fn the_document<'a>(s: &'a Session, cmd: &str) -> Result<&'a Document> {
-    s.document().ok_or_else(|| failed(cmd, "no document open"))
-}
-
-pub(super) fn no_set(cmd: &str, id: u32) -> EngineError {
+pub(in crate::cmd) fn no_set(cmd: &str, id: u32) -> EngineError {
     bad(cmd, DataSetError::NoSuchSet(id).to_string())
 }
 
-pub(super) fn data_set<'a>(sets: &'a DataSets, id: u32, cmd: &str) -> Result<&'a Arc<DataSet>> {
+pub(in crate::cmd) fn data_set<'a>(sets: &'a DataSets, id: u32, cmd: &str) -> Result<&'a Arc<DataSet>> {
     sets.get(id).ok_or_else(|| no_set(cmd, id))
 }
 
 /// A refusal of the model, in its words: a cap it holds the drawing to is a failure, anything else a mistake in what was asked.
-pub(super) fn refused(cmd: &str, error: &DataSetError) -> EngineError {
+pub(in crate::cmd) fn refused(cmd: &str, error: &DataSetError) -> EngineError {
     match error {
         DataSetError::TooManySets
         | DataSetError::TooManyColumns
@@ -253,7 +250,7 @@ fn column_answer(column: &Column) -> Value {
 }
 
 /// One data set as `data.sets` lists it, and as a command that changed it answers it.
-pub(super) fn set_answer(sets: &DataSets, set: &DataSet) -> Value {
+pub(in crate::cmd) fn set_answer(sets: &DataSets, set: &DataSet) -> Value {
     let settings = set.settings();
     let key = match set.key() {
         Key::RowOrder => json!({"by": "row_order"}),
@@ -286,7 +283,7 @@ fn sort_answer(sort: &Sort) -> Value {
 }
 
 fn sets(s: &mut Session, _: &Value) -> Result<Value> {
-    let doc = the_document(s, "data.sets")?;
+    let doc = s.document_or("data.sets")?;
     let all = &doc.data_sets;
     let list: Vec<Value> = all.iter().map(|set| set_answer(all, set)).collect();
     Ok(json!({"sets": list, "order": all.tab_order(), "active": all.active()}))
@@ -297,7 +294,7 @@ fn rows(s: &mut Session, p: &Value) -> Result<Value> {
     let id = required_u32(p, "set", ID)?;
     let from = optional_whole(p, "from", ID)?.map_or(0, |n| usize::try_from(n).unwrap_or(usize::MAX));
     let count = optional_whole(p, "count", ID)?.map_or(ROWS_ANSWERED, |n| usize::try_from(n).unwrap_or(usize::MAX)).min(MAX_DATA_ROWS);
-    let doc = the_document(s, ID)?;
+    let doc = s.document_or(ID)?;
     let set = data_set(&doc.data_sets, id, ID)?;
     // The values of each row in the order the window shows the columns.
     let mut places: Vec<(u32, usize, &Column)> = set.columns().iter().enumerate().map(|(i, c)| (c.order, i, c)).collect();
@@ -322,7 +319,7 @@ fn rows(s: &mut Session, p: &Value) -> Result<Value> {
 // ------------------------------------------------------------------------------------------------------------ data.import and data.preview
 
 /// What the two commands that read a file are asked for.
-pub(super) fn file_request<'a>(p: &'a Value, cmd: &str) -> Result<Request<'a>> {
+pub(in crate::cmd) fn file_request<'a>(p: &'a Value, cmd: &str) -> Result<Request<'a>> {
     let word = required_text(p, "kind", cmd)?;
     let kind = [SourceKind::Csv, SourceKind::Xlsx]
         .into_iter()
@@ -375,7 +372,7 @@ fn delimiter_of(word: &str) -> Option<char> {
 }
 
 /// The texts of the array `value`, no longer than a table has columns.
-pub(super) fn headings_in<'a>(value: &'a Value, key: &str, cmd: &str) -> Result<Vec<&'a str>> {
+pub(in crate::cmd) fn headings_in<'a>(value: &'a Value, key: &str, cmd: &str) -> Result<Vec<&'a str>> {
     let wrong = || bad(cmd, format!("`{key}` must be an array of at most {MAX_DATA_COLUMNS} headings"));
     let Value::Array(items) = value else { return Err(wrong()) };
     if items.len() > MAX_DATA_COLUMNS {
@@ -408,7 +405,7 @@ fn key_wanted<'a>(p: &'a Value, cmd: &str) -> Result<KeyChoice<'a>> {
 }
 
 /// A problem with a file, as the command refuses it: the reader's words name the file.
-pub(super) fn file_problem(cmd: &str, file: Option<&data_import::File>, problem: Problem) -> EngineError {
+pub(in crate::cmd) fn file_problem(cmd: &str, file: Option<&data_import::File>, problem: Problem) -> EngineError {
     match (problem, file) {
         (Problem::Asked(words), _) => bad(cmd, words),
         (Problem::Unreadable(words), _) => failed(cmd, words),
@@ -418,7 +415,7 @@ pub(super) fn file_problem(cmd: &str, file: Option<&data_import::File>, problem:
 }
 
 /// What a person is told beside the table: the formula cells that had no saved result.
-pub(super) fn notes(blank_formulas: usize) -> Vec<String> {
+pub(in crate::cmd) fn notes(blank_formulas: usize) -> Vec<String> {
     match blank_formulas {
         0 => Vec::new(),
         1 => vec!["1 formula cell had no saved result and was read as blank".to_owned()],
@@ -427,7 +424,7 @@ pub(super) fn notes(blank_formulas: usize) -> Vec<String> {
 }
 
 /// The time of an import as a data set keeps it, `YYYY-MM-DDThh:mm:ss` in UTC, from seconds since 1970. A civil date and time, through jiff.
-pub(super) fn time_text(seconds: i64) -> Option<Arc<str>> {
+pub(in crate::cmd) fn time_text(seconds: i64) -> Option<Arc<str>> {
     let at = jiff::civil::DateTime::constant(1970, 1, 1, 0, 0, 0, 0).checked_add(jiff::SignedDuration::from_secs(seconds)).ok()?;
     jiff::fmt::strtime::format("%Y-%m-%dT%H:%M:%S", at).ok().map(Arc::from)
 }
@@ -467,11 +464,11 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(path) = picked {
         s.data_files_mut().trust(&path);
     }
-    let doc = the_document(s, ID)?;
+    let doc = s.document_or(ID)?;
     let set = data_set(&doc.data_sets, id, ID)?;
     let mut answer = json!({"changed": true, "set": id, "sets": [set_answer(&doc.data_sets, set)], "blank_formulas": blank_formulas, "notes": notes(blank_formulas)});
     if let (Some(page), Some(quick)) = (page, &quick) {
-        answer["quick"] = super::data_linking::quick_answer(doc, id, page, quick);
+        answer["quick"] = crate::cmd::data_linking::quick_answer(doc, id, page, quick);
     }
     Ok(answer)
 }
@@ -483,7 +480,7 @@ fn quick_page(s: &Session, p: &Value, cmd: &str) -> Result<Option<u32>> {
     if !asked {
         return page.map_or(Ok(None), |_| Err(bad(cmd, "`page` goes with `quick_link`")));
     }
-    let doc = the_document(s, cmd)?;
+    let doc = s.document_or(cmd)?;
     match page {
         Some(page) if doc.page(page).is_some() => Ok(Some(page)),
         Some(page) => Err(bad(cmd, format!("there is no page {page}"))),
@@ -549,7 +546,7 @@ fn preview(s: &mut Session, p: &Value) -> Result<Value> {
         Err(e) => return Err(file_problem(ID, Some(&file), e)),
     };
     let wanted = name.map_or_else(|| read.default_name(&file), str::to_owned);
-    let name = the_document(s, ID)?.data_sets.free_name(&wanted);
+    let name = s.document_or(ID)?.data_sets.free_name(&wanted);
     let columns: Vec<Value> = read
         .headings
         .iter()
@@ -628,7 +625,7 @@ fn set(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// `{changed, sets}` with the data set `id` as it is now.
 fn changed_answer(s: &Session, id: u32, changed: bool, cmd: &str) -> Result<Value> {
-    let doc = the_document(s, cmd)?;
+    let doc = s.document_or(cmd)?;
     let set = data_set(&doc.data_sets, id, cmd)?;
     Ok(json!({"changed": changed, "sets": [set_answer(&doc.data_sets, set)]}))
 }
@@ -744,7 +741,7 @@ fn view(s: &mut Session, p: &Value) -> Result<Value> {
         Arc::make_mut(&mut doc.data_sets).set_window(window);
         Ok((true, true))
     })?;
-    let doc = the_document(s, ID)?;
+    let doc = s.document_or(ID)?;
     let sets = &doc.data_sets;
     let sorts: Vec<Value> = sets.iter().filter_map(|set| sets.sort_of(set.id())).map(sort_answer).collect();
     Ok(

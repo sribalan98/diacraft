@@ -3,13 +3,15 @@
 
 use std::f64::consts::{FRAC_PI_2, PI};
 
-use diacraft_calc::CellError::{DivZero, Ref, Value as Bad};
+use diacraft_calc::CellError::{Ref, Value as Bad};
 use diacraft_calc::{CellAddress, EvalCtx, Evaluator, Value};
 use diacraft_doc::{CellAddr, Owner, RowKey, ShapeRef, SheetRef};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
-use diacraft_units::Unit::{AngleDefault, Centimetre, DrawingDefault, Inch};
+use diacraft_units::Unit::{AngleDefault, DrawingDefault};
 
 use crate::{E, check_table, eval, eval_on, mismatch, probe_addr};
+
+const TABLE: &str = include_str!("geometry.tsv");
 
 /// How a vector sets its shape up.
 type Setup<'a> = &'a dyn Fn(ShapeBuilder) -> ShapeBuilder;
@@ -96,21 +98,63 @@ fn member_point(formula: &str, extra: &dyn Fn() -> Vec<ShapeBuilder>) -> Result<
     Ok((part("PNTX")?, part("PNTY")?))
 }
 
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn setup(name: &str) -> Setup<'static> {
+    match name {
+        "base_shape" => &base_shape,
+        "flipped_x_1" => &flipped_x_1,
+        "flipped_y_1" => &flipped_y_1,
+        "flipped_both_1" => &flipped_both_1,
+        other => panic!("geometry.tsv: unknown setup {other:?}"),
+    }
+}
+
+fn vectors(case: &str) -> Vec<(&'static str, &'static str, E)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "n" => E::N(r.f64("number")),
+                "u" => E::U(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap()),
+                "any" => E::Any(r.f64("number")),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                other => panic!("geometry.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
+}
+
+fn points(case: &str) -> Vec<(&'static str, Setup<'static>, &'static str, (f64, f64))> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            (leak(r.id()), setup(r.get("setup")), formula, (r.f64("x"), r.f64("y")))
+        })
+        .collect()
+}
+
+fn angles(case: &str) -> Vec<(&'static str, Setup<'static>, &'static str, f64)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            (leak(r.id()), setup(r.get("setup")), formula, r.f64("number"))
+        })
+        .collect()
+}
+
 #[test]
 fn errors_come_back_and_units_are_internal() {
-    check_table(&[
-        ("ALL", "PNT(7/0,1)", E::Err(DivZero)),
-        ("ALL", "PNTX(PNT(7/0,1))", E::Err(DivZero)),
-        ("ALL", "PNTX(PNT(2.54 cm,3))", E::U(1.0, Centimetre)),
-        ("PNT", "PNTY(PNT(2.54 cm,3))", E::Any(3.0)),
-        ("PNTX", "PNTX(PNT(7,12))", E::U(7.0, DrawingDefault)),
-        ("PNTX", "PNTX(3 in)", E::U(3.0, Inch)),
-        ("PNTY", "PNTY(PNT(7,12))", E::U(12.0, DrawingDefault)),
-        // The wrong number of arguments.
-        ("ALL", "PNT(1)", E::Err(Bad)),
-        ("ALL", "PAR()", E::Err(Bad)),
-        ("ALL", "GRAVITY(1,2,3,4)", E::Err(Bad)),
-    ]);
+    check_table(&vectors("errors_come_back_and_units_are_internal"));
 }
 
 #[test]
@@ -121,14 +165,7 @@ fn a_point_is_not_moved_by_the_pose_of_its_shape() {
 
 #[test]
 fn par_carries_a_point_to_the_parent_by_the_pose() {
-    expect_points(&[
-        ("FRAME", &base_shape, "PAR(PNT(2,1))", (4.5, 4.0)),
-        ("FRAME", &flipped_x_1, "PAR(PNT(2,1))", (4.5, 2.0)),
-        ("FRAME", &flipped_y_1, "PAR(PNT(2,1))", (5.5, 4.0)),
-        ("FRAME", &flipped_both_1, "PAR(PNT(2,1))", (5.5, 2.0)),
-        ("PAR", &base_shape, "PAR(PNT(PinX,PinY))", (2.5, 7.0)),
-        ("PNTY", &base_shape, "PAR(PNT(2,1))", (4.5, 4.0)),
-    ]);
+    expect_points(&points("par_carries_a_point_to_the_parent_by_the_pose"));
     // The number is a parent coordinate, 4, and not the local 1.
     let y = eval_on(base_shape, "PNTY(PAR(PNT(2,1)))");
     assert_eq!(mismatch(&y, &E::U(4.0, DrawingDefault)), None);
@@ -136,12 +173,7 @@ fn par_carries_a_point_to_the_parent_by_the_pose() {
 
 #[test]
 fn loc_carries_a_point_into_the_sheets_own_frame() {
-    expect_points(&[
-        ("LOC", &base_shape, "LOC(PNT(2,1))", (2.0, 1.0)),
-        ("LOCTOLOC", &base_shape, "LOCTOLOC(PNT(LocPinX,LocPinY),Width,ThePage!PageWidth)", (5.0, 3.0)),
-        ("LOCTOLOC", &base_shape, "LOCTOLOC(PNT(5,3),ThePage!PageWidth,Width)", (1.0, 0.5)),
-        ("LOCTOPAR", &base_shape, "LOCTOPAR(PNT(1,0.5),Width,ThePage!PageWidth)", (5.0, 3.0)),
-    ]);
+    expect_points(&points("loc_carries_a_point_into_the_sheets_own_frame"));
     // With `Width` 2, the point (2, 1) of the shape's frame is (4.5, 4) in the parent's.
     expect_points(&[("LOCTOPAR", &|s: ShapeBuilder| base_shape(s).cell("Width", "2"), "LOCTOPAR(PNT(2,1),Width,Width)", (4.5, 4.0))]);
 }
@@ -190,11 +222,7 @@ fn frames_through_a_group() {
 
 #[test]
 fn a_missing_coordinate_is_ref_and_a_missing_shape_too() {
-    check_table(&[
-        ("FRAME", "LOC(PNT(REF(),2))", E::Err(Ref)),
-        ("FRAME", "LOCTOLOC(PNT(1,2),REF(),Width)", E::Err(Ref)),
-        ("FRAME", "LOCTOLOC(PNT(1,2),Sheet.99!Width,Width)", E::Err(Ref)),
-    ]);
+    check_table(&vectors("a_missing_coordinate_is_ref_and_a_missing_shape_too"));
 }
 
 #[test]
@@ -265,8 +293,8 @@ fn a_point_in_the_value_of_a_property_row_keeps_the_whole_point() {
 
 #[test]
 fn a_point_in_a_text_cell_of_a_property_row_is_not_kept() {
-    // Only the free cell keeps a point whole. A fix that matched the section's name alone would make these keep it too. They gave
-    // `#VALUE!` before the fix (by the name never matching), so this holds on the old code and guards the new.
+    // Only the free cell keeps a point whole. A fix that matched the section's name alone would make these keep it too. They give
+    // `#VALUE!`.
     for cell in ["Label", "Prompt", "Format", "SortKey", "Type", "Invisible"] {
         let held = in_row_cell("Property", RowKey::name("Q"), cell, "PNT(3,4)");
         assert_eq!(mismatch(&held, &E::Err(Bad)), None, "Property.{cell}");
@@ -307,17 +335,9 @@ fn a_point_in_the_prompt_of_a_user_row_is_not_kept() {
 
 #[test]
 fn angles_are_carried_with_the_turn_and_the_flips() {
-    let deg = |d: f64| d.to_radians();
-    let rows: &[(&str, Setup<'_>, &str, f64)] = &[
-        ("ANGLETOLOC", &base_shape, "ANGLETOLOC(30 deg,Width,Width)", deg(30.0)),
-        ("ANGLETOLOC", &base_shape, "ANGLETOLOC(30 deg,ThePage!PageWidth,Width)", deg(-60.0)),
-        ("ANGLETOLOC", &flipped_x_1, "ANGLETOLOC(30 deg,Width,ThePage!PageWidth)", deg(-120.0)),
-        ("ANGLETOPAR", &base_shape, "ANGLETOPAR(30 deg,Width,Width)", deg(120.0)),
-        ("ANGLETOPAR", &base_shape, "ANGLETOPAR(30 deg,Width,ThePage!PageWidth)", deg(120.0)),
-        ("ANGLETOPAR", &base_shape, "ANGLETOPAR(180 deg,Width,Width)", deg(-90.0)),
-    ];
+    let rows = angles("angle_setup_rows");
     let mut failures = Vec::new();
-    for (id, setup, formula, want) in rows {
+    for (id, setup, formula, want) in &rows {
         let v = eval_on(setup, formula);
         if let Some(why) = mismatch(&v, &E::U(*want, AngleDefault)) {
             failures.push(format!("{id}: `{formula}`: {why}"));
@@ -328,18 +348,7 @@ fn angles_are_carried_with_the_turn_and_the_flips() {
 
 #[test]
 fn gravity() {
-    check_table(&[
-        ("GRAVITY", "GRAVITY(100 deg,110 deg,290 deg)", E::U(0.0, AngleDefault)),
-        ("GRAVITY", "GRAVITY(100 deg,290 deg,110 deg)", E::U(0.0, AngleDefault)),
-        ("GRAVITY", "GRAVITY(200 deg,-90 deg,90 deg)", E::U(PI, AngleDefault)),
-        ("GRAVITY", "GRAVITY(270 deg)", E::U(PI, AngleDefault)),
-        ("GRAVITY", "GRAVITY(-90 deg)", E::U(PI, AngleDefault)),
-        ("GRAVITY", "GRAVITY(4.712388983 rad)", E::U(PI, AngleDefault)),
-        ("GRAVITY", "GRAVITY(90 deg)", E::U(0.0, AngleDefault)),
-        ("GRAVITY", "GRAVITY(450 deg)", E::U(0.0, AngleDefault)),
-        // The error of an argument comes back.
-        ("GRAVITY", "GRAVITY(7/0)", E::Err(DivZero)),
-    ]);
+    check_table(&vectors("gravity"));
     // A bare `Angle` is radians, so 2 is 114 degrees and not 2.
     let v = eval_on(|s| s.cell("Angle", "2"), "GRAVITY(Angle)");
     assert_eq!(mismatch(&v, &E::U(PI, AngleDefault)), None, "{v:?}");
@@ -349,47 +358,17 @@ fn gravity() {
 /// (the sum `-1.7E-17 + 2 pi` rounds to `2 pi`), which put 90 degrees outside 0 to 180 degrees.
 #[test]
 fn gravity_takes_a_limit_a_hair_below_zero_as_zero() {
-    check_table(&[
-        ("GRAVITY", "GRAVITY(90 deg, 0 deg, 180 deg)", E::U(PI, AngleDefault)),
-        ("GRAVITY", "GRAVITY(90 deg, -1E-15 deg, 180 deg)", E::U(PI, AngleDefault)),
-        ("GRAVITY", "GRAVITY(90 deg, 180 deg, -1E-15 deg)", E::U(PI, AngleDefault)),
-        ("GRAVITY", "GRAVITY(90 deg, -1E-20 rad, 180 deg)", E::U(PI, AngleDefault)),
-        ("GRAVITY", "GRAVITY(-1E-20 rad, 270 deg, 90 deg)", E::U(0.0, AngleDefault)),
-        // A whole turn and its multiples, a huge limit, and a negative one far from any turn, fold into 0 to a turn too.
-        ("GRAVITY", "GRAVITY(90 deg, 360 deg, 180 deg)", E::U(PI, AngleDefault)),
-        ("GRAVITY", "GRAVITY(90 deg, -1E300 rad, 180 deg)", E::U(PI, AngleDefault)),
-        ("GRAVITY", "GRAVITY(1E300 rad, 180 deg, 350 deg)", E::U(PI, AngleDefault)),
-    ]);
+    check_table(&vectors("gravity_takes_a_limit_a_hair_below_zero_as_zero"));
 }
 
 #[test]
 fn intersections() {
-    check_table(&[
-        ("INTERSECTX", "INTERSECTX(0,0,30 deg,4,0,90 deg)", E::N(4.0)),
-        ("INTERSECTX", "INTERSECTX(1 cm,0 cm,0 deg,5 cm,0 cm,90 deg)", E::U(5.0 / 2.54, Centimetre)),
-        ("INTERSECTX", "INTERSECTX(0,0,30 deg,1,0,30 deg)", E::Err(DivZero)),
-        ("INTERSECTY", "INTERSECTY(0,0,45 deg,4,0,135 deg)", E::N(2.0)),
-        ("INTERSECTY", "INTERSECTY(0,0,30 deg,4,0,90 deg)", E::N(4.0 * (30f64).to_radians().tan())),
-        ("INTERSECTY", "INTERSECTY(0,0,0 deg,0,1,180 deg)", E::Err(DivZero)),
-    ]);
+    check_table(&vectors("intersections"));
 }
 
 #[test]
 fn rectangle_sectors() {
-    check_table(&[
-        ("RECTSECT", "RECTSECT(1 in,2 in,1 in,-7 in,0)", E::N(4.0)),
-        ("RECTSECT", "RECTSECT(4,2,1.9,0.9,0)", E::N(1.0)),
-        ("RECTSECT", "RECTSECT(4,2,-1.9,0.9,0)", E::N(3.0)),
-        ("RECTSECT", "RECTSECT(4,2,0.5,0.9,0)", E::N(2.0)),
-        ("RECTSECT", "RECTSECT(4,2,1.5,1,0)", E::N(2.0)),
-        ("RECTSECT", "RECTSECT(4,2,2,1,0)", E::N(1.0)),
-        ("RECTSECT", "RECTSECT(4,2,2,1,1)", E::N(2.0)),
-        ("RECTSECT", "RECTSECT(4,2,-2,-1,0)", E::N(3.0)),
-        ("RECTSECT", "RECTSECT(4,2,-2,-1,1)", E::N(4.0)),
-        ("RECTSECT", "RECTSECT(4,2,0,0,1)", E::N(0.0)),
-        // A tie within rounding is a tie.
-        ("RECTSECT", "RECTSECT(4,2,2,1.0000000000000002,0)", E::N(1.0)),
-    ]);
+    check_table(&vectors("rectangle_sectors"));
 }
 
 #[test]
@@ -400,11 +379,7 @@ fn constructors_gather_their_arguments() {
     let v = eval("POLYLINE(1,1,2.5,0,2.5,1.5,0,1.5)");
     let Value::Constructor(c) = v else { panic!("{v:?}") };
     assert_eq!(c.numbers, vec![1.0, 1.0, 2.5, 0.0, 2.5, 1.5, 0.0, 1.5]);
-    check_table(&[
-        ("NURBS", "NURBS(2,3,0,0,0.25,0.5)", E::Err(Bad)),
-        ("POLYLINE", "POLYLINE(0,0,1)", E::Err(Bad)),
-        ("NURBS", "NURBS(2,3,0)", E::Err(Bad)),
-    ]);
+    check_table(&vectors("constructors_gather_their_arguments"));
 }
 
 #[test]

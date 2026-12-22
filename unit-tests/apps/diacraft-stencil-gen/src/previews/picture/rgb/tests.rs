@@ -1,3 +1,5 @@
+use super::super::{FILE, MAX_COLOURS, decode, encode, palette, same_picture};
+use super::Rgb;
 
 const PAPER: [u8; 3] = [0xEF, 0xE9, 0xDC];
 

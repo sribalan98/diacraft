@@ -1,6 +1,6 @@
 //! Alt text on shapes, pages and masters, and the first accessibility check, through `Session::execute` as the control channel, the CLI and MCP call the commands
 //! (`shape.alt_text`, `page.alt_text`, `master.alt_text`, `review.check_accessibility`). The vectors are those; each test names the wrong result
-//! it catches. The decisions the spec leaves open are in `docs/editing-commands.md`, "Alt text and the accessibility check".
+//! it catches. The decisions the spec leaves open are in `docs/commands/review.md`, "Alt text and the accessibility check".
 
 use std::sync::Arc;
 
@@ -8,8 +8,8 @@ use diacraft_doc::{Cell, Document, Master, Owner, Row, RowKey, Section, SectionK
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::hyperlinks::edit_shape;
+use crate::draw::data::hyperlinks::edit_shape;
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, check_session, run, snapshot};
 
 // ------------------------------------------------------------------------------------------------------------------------------------- building
@@ -663,12 +663,12 @@ fn a_file_name_or_a_web_address_is_an_error_once_for_each_sheet() {
     let fine = ["Release 2.0", "e.g. a pump", "Pump.", ".png", "Version 3.vsdx-tool"];
     let mut bad_ids = Vec::new();
     for (i, (title, description)) in named.iter().enumerate() {
-        let id = drop_shape(&mut s, "rectangle", 1.0 + i as f64, 3.0);
+        let id = drop_shape(&mut s, "rectangle", 1.0 + u32::try_from(i).unwrap() as f64, 3.0);
         run(&mut s, "shape.alt_text", json!({"id": id, "title": title, "description": description}));
         bad_ids.push(u64::from(id));
     }
     for (i, title) in fine.iter().enumerate() {
-        let id = drop_shape(&mut s, "rectangle", 1.0 + i as f64, 6.0);
+        let id = drop_shape(&mut s, "rectangle", 1.0 + u32::try_from(i).unwrap() as f64, 6.0);
         run(&mut s, "shape.alt_text", json!({"id": id, "title": title}));
     }
     let answer = check(&mut s);

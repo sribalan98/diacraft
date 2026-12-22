@@ -4,7 +4,7 @@
 //! cap and no row of one breaks the rule the row would be skipped for (a description of at most 400 characters, at most 32 keywords, a key that is a word, a map row that
 //! reads, sections whose titles are not empty); the problems of each are within their cap; and a tree read from the same text twice is the same.
 //!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); no corpus is committed.
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); no corpus is committed.
 #![no_main]
 
 use diacraft_help::tables::{Map, Place, Sections, Tips};
@@ -23,7 +23,17 @@ fuzz_target!(|data: &[u8]| {
     assert!(map.rows().len() <= MAX_MAP_ROWS && p2.len() <= MAX_PROBLEMS);
     for row in map.rows() {
         assert_eq!(map.get(&row.place), Some(&row.target));
-        assert!(matches!(row.place, Place::Ribbon(_) | Place::Group(_) | Place::Tab(_) | Place::Dialog { .. } | Place::Pane(_) | Place::Backstage(_) | Place::Window(_) | Place::Command(_)));
+        assert!(matches!(
+            row.place,
+            Place::Ribbon(_)
+                | Place::Group(_)
+                | Place::Tab(_)
+                | Place::Dialog { .. }
+                | Place::Pane(_)
+                | Place::Backstage(_)
+                | Place::Window(_)
+                | Place::Command(_)
+        ));
     }
     let (sections, p3) = Sections::parse(&text);
     assert!(p3.len() <= MAX_PROBLEMS);
@@ -32,6 +42,9 @@ fuzz_target!(|data: &[u8]| {
     }
     let parts = Parts { tips: &text, map: &text, sections: &text, ..Parts::default() };
     let (a, b) = (from_parts(&parts), from_parts(&parts));
-    assert_eq!((a.tips().rows().len(), a.map().rows().len(), a.sections().sections().len()), (b.tips().rows().len(), b.map().rows().len(), b.sections().sections().len()));
+    assert_eq!(
+        (a.tips().rows().len(), a.map().rows().len(), a.sections().sections().len()),
+        (b.tips().rows().len(), b.map().rows().len(), b.sections().sections().len())
+    );
     assert_eq!(a.problems().len(), b.problems().len());
 });

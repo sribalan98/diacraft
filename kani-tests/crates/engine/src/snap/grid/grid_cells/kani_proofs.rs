@@ -1,3 +1,7 @@
+//! Kani proof that a whole number of eighths of a unit, the ruler's smallest pitch, is counted exactly ([`times_in`]), from 1 to `u32::MAX`.
+
+use super::super::times_in;
+use super::*;
 
 /// [`times_in`] of the ruler's eighth of a unit ([`BASE_PITCH`]), for **every** whole count `m` from 1 to `u32::MAX`: `m` eighths are `m` times an eighth, exactly.
 #[kani::proof]

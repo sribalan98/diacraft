@@ -1,5 +1,10 @@
+//! The parts of one page the rules read.
+
+use super::{Bed, Plant};
+
 /// The parts of one page the rules read.
 #[derive(Debug, Default)]
+pub(in crate::solutions::garden) struct PageParts {
     /// In the page's order.
     pub plants: Vec<Plant>,
     pub beds: Vec<Bed>,
@@ -10,3 +15,7 @@
 }
 
 impl PageParts {
+    pub(in crate::solutions::garden) fn plant(&self, id: u32) -> Option<&Plant> {
+        self.plants.iter().find(|p| p.id == id)
+    }
+}

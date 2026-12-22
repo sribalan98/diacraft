@@ -16,6 +16,7 @@ fn a_formula_of_direct_cells_the_shape_has_is_kept_and_any_other_is_its_value() 
     assert!(frozen(&cell("Width*0.5"), &names).is_none());
     assert!(frozen(&cell("THEMEVAL(\"FillColor\")"), &names).is_none());
     assert!(frozen(&cell("IF(Width>1,FillForegnd,2)"), &names).is_none());
+    for naming_something_missing in ["Prop.Cost", "Sheet.4!PinX", "TheText", "Char.Size", "Geometry1.X1", "SHAPETEXT(TheText)", "Sheet.2!SHEETREF()"]
     {
         let constant = frozen(&cell(naming_something_missing), &names).unwrap_or_else(|| panic!("{naming_something_missing} is not portable"));
         assert_eq!(constant.value.as_ref().unwrap().text(), "7");

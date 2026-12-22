@@ -1,14 +1,11 @@
-//! The figures of the UML, database and notation masters: **DiaCraft's own geometry**, written from the words each spec gives of the look (M18) and nothing else. The notations
-//! are public (UML 2.5.1, Chen's, the crow's foot, IDEF1X, Gane and Sarson's, Yourdon and Coad's data flows); nothing is traced from, or measured on, another application's drawing.
+//! The figures of the UML, database and notation masters: DiaCraft's own geometry, written from the words each spec gives of the look (M18) and
+//! nothing else. The notations are public (UML 2.5.1, Chen's, the crow's foot, IDEF1X, Gane and Sarson's, Yourdon and Coad's data flows).
 //!
-//! The finisher ([`finish`]) puts on a master's shape what the specs record and the dress does not write: its outline, its connection points and control handles (B02's builder,
-//! `family_general/figure.rs`), its protection cells, its `User` rows with the value each holds, how its menu rows show (a flyout item, a divider above), its text block, its rounding and its
-//! layout cells.
-//!
-//! * Our rule: a fixed length of a figure (a header's height, a tab, a fold, the depth of a node, a lifeline's stem) is written in millimetres on the master's paper times the
-//!   factor of the page's drop scale; a share of the box follows the box.
-//! * Our rule: a `User` row the specs record is written with the kind its value has: a number, a length (`mm` read as millimetres, `deg` as degrees), a boolean
-//!   (`TRUE`, `FALSE`), a formula (`RGB(..)`) or a string.
+//! The finisher ([`finish`]) puts on a master's shape what the specs record and the dress does not write: its outline, its connection points and
+//! control handles (the General family's builder, `family_general/figure.rs`), its protection cells, its `User` rows, how its menu rows show (a
+//! flyout item, a divider above), its text block, its rounding and its layout cells. The rules are.
+
+mod forms;
 
 use std::sync::Arc;
 
@@ -20,9 +17,12 @@ use crate::stencil::dress::TEXT_FORMAT;
 use crate::stencil::family_general::figure::{self, E, Facts, Member, Path, Pen, f, h, mm, mm_member, w};
 use crate::stencil::meta::Units;
 use crate::stencil::{MASTER_SHAPE_ID, MasterSpec, Outline, number_text};
+use forms::{below_top, diamond, ellipse, level, pentagon, rect, rounded, tag};
 
 /// The placeholder outline of a figure: the family's finisher writes the geometry.
 pub(in crate::stencil) const FIGURE: Outline = Outline::Polygon(&[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]);
+
+const RECT: [(f64, f64); 4] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
 
 /// The height of an alternative fragment's header, in millimetres of the master's paper: what its height on drop, 56.21 mm, leaves over its two 25 mm operands (M5; M4 reads 0.244 in).
 const ALTERNATIVE_HEADER_MM: f64 = 6.21;
@@ -41,7 +41,6 @@ const COMPONENT_KEYWORD: &str = "\u{ab}component\u{bb}";
 
 /// The height of the keyword line and of the name under it in a boxed figure, in millimetres of the master's paper (M4: each of the two lines is 0.311 in).
 const LINE_MM: f64 = 7.9;
-
 
 /// What a figure is: the outline a family of masters shares.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -177,6 +176,7 @@ pub(super) fn of(id: &str) -> Option<(&'static Facts, &'static Look)> {
     let at = FACTS.iter().position(|f| f.id == id)?;
     Some((FACTS.get(at)?, LOOKS.get(at)?))
 }
+
 /// The figure of each two-dimensional master, by id.
 fn fig_of(id: &str) -> Fig {
     let tail = id.split_once('.').map_or(id, |(_, t)| t);
@@ -250,24 +250,6 @@ fn fig_of(id: &str) -> Fig {
         _ if tail == "note" => Fig::Note,
         _ => Fig::Rect,
     }
-}
-
-const RECT: [(f64, f64); 4] = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)];
-fn below_top(length: f64) -> E {
-    f(format!("Height-{}", mm(length)))
-}
-
-fn rect() -> Path {
-fn rounded(radius: &str) -> Path {
-fn level(x0: E, x1: E, y: E) -> Path {
-    Path::from(x0, y.clone()).line(x1, y).open()
-}
-
-fn diamond(inset: f64) -> Path {
-fn ellipse(inset: f64) -> Path {
-fn tag(band: f64) -> Path {
-fn pentagon() -> Path {
-    Path::shares(&[(0.0, 0.0), (0.85, 0.0), (1.0, 0.375), (1.0, 1.0), (0.0, 1.0)]).open()
 }
 
 /// The members of a loop, an optional and an other fragment. A group follows no style, so its figure is a member's, as the Combined Fragment's is: `Frame`, the unfilled box, and `Tag`, a
@@ -401,7 +383,7 @@ fn name_of(id: &str) -> Option<Name> {
 }
 
 /// Writes the name of a figure as the words of the master's own shape, not of a member. A kind's name ends in a field, which has a `Field` row: a drop gives the instance's shape
-/// these words as a text of its own (`stencil/instance.rs`). An instance's name is underlined, and shows from the master until a person types over it.
+/// these words as a text of its own (`stencil/store/instance.rs`). An instance's name is underlined, and shows from the master until a person types over it.
 fn finish_name(shape: &mut Shape, name: Name) {
     let parts = match name {
         Name::Kind(word) => {
@@ -450,7 +432,7 @@ fn man_above_box() -> Man {
 }
 
 /// Draws a man: the head a circle, and the torso, the arms and each leg a stroke of one straight segment that begins where the one before it ends, so that no corner is left for a theme's
-/// rounding to open (a legs path with a knee at the hip was rounded away from the torso's foot).
+/// rounding to open (a legs path with a knee at the hip is rounded away from the torso's foot).
 fn man(pen: &mut Pen, m: Man) {
     let (centre, radius) = m.head;
     pen.path(Path::ellipse(centre, radius.clone(), radius).open());
@@ -462,6 +444,7 @@ fn man(pen: &mut Pen, m: Man) {
 }
 
 /// Draws the figure of the two-dimensional master of `look` into the pen.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 fn draw_figure(look: &Look, pen: &mut Pen) {
     match fig_of(look.id) {
         Fig::Parts => {}
@@ -717,7 +700,7 @@ fn text_block(shape: &mut Shape, (px, py, bw, bh): (f64, f64, f64, f64)) {
 /// * a stick figure's name hangs under the box, as wide as its words (M6 and M18, M6): the block's top is the box's bottom edge, and the block is 9 mm tall, one line of 12 pt
 ///   with its margins and a little to spare;
 /// * a heading strip (the Subsystem, M18), a name compartment (the State, M18, the Submachine state, the Composite state, M18), the body under the compartment (the State
-///   with internal behavior, M18), the tab of a package (M18 (a)), the top of a node's front face, under its keyword line while that shows (M18);
+///   with internal behavior, M18), the tab of a package (M18), the top of a node's front face, under its keyword line while that shows (M18);
 /// * the name of an artifact, a deployment spec and a component, a line under the keyword line at the top of the box, which takes the keyword's place while that is hidden (M18, M18,
 ///   M18);
 /// * a fragment's guard beside its tag (M18), the alternative fragment's operator in its tag (M18), and an operand's guard inside the operand at its top left (M6, M18).
@@ -728,7 +711,7 @@ fn words_of(look: &Look) -> Option<Words> {
             size: ("TEXTWIDTH(TheText)".to_owned(), mm(9.0)),
             local: ("TxtWidth*0.5".to_owned(), "TxtHeight".to_owned()),
         },
-        // The actor lifeline's name stays one line in the head box, past its sides when it is longer, so that it never climbs onto the man standing on the box ((a)).
+        // The actor lifeline's name stays one line in the head box, past its sides when it is longer, so that it never climbs onto the man standing on the box.
         "uml-sequence.actor-lifeline" => {
             Words::centred(("Width*0.5".to_owned(), "Height*0.5".to_owned()), ("MAX(Width,TEXTWIDTH(TheText))".to_owned(), "Height".to_owned()))
         }

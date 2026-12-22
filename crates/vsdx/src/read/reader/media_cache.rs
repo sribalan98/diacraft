@@ -1,3 +1,10 @@
+//! The pictures copied into the model, by the part they came from.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use diacraft_doc::Media;
+
 /// The pictures copied into the model, by the part they came from.
 #[derive(Default)]
 pub(crate) struct MediaCache {
@@ -36,4 +43,3 @@ impl MediaCache {
         self.images.len()
     }
 }
-

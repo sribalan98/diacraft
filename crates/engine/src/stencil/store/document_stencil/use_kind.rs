@@ -1,3 +1,5 @@
+//! How much one master is used.
+
 /// How much one master is used.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Use {
@@ -21,7 +23,7 @@ pub(crate) struct Use {
 
 impl Use {
     /// Whether anything uses the master.
+    pub(super) fn is_used(&self) -> bool {
         self.shapes > 0 || self.styles > 0 || self.pages > 0 || self.masters > 0 || self.document > 0 || self.graphics > 0
     }
 }
-

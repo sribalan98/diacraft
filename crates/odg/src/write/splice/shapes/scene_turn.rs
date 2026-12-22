@@ -1,6 +1,34 @@
+//! The turn of a 3-D scene, worked out as LibreOffice fits a scene into its box (the bullet on objects written again, items 5
+//! and 6); the splice writer and the model writer both write a scene through [`turned_scene`].
+//!
+//! ODF gives `dr3d:scene` no `draw:transform`, so the turn goes into `dr3d:transform`, and LibreOffice maps the upright box of the projected scene
+//! onto the scene's frame, x and y each by its own scale. The writer boxes each solid by its own terms ([`Solid`]), carries the eight corners by the
+//! scene's terms and projects them ([`Axes::project`]); it adds its own terms last, a stretch when the frame is not in the scene's proportions and
+//! the turn about the line of sight (`scale (<k> 1 1)` and `rotatez (<degrees>)` for a camera on the z axis, else one `matrix`), and places the
+//! upright box of the carried corners so that the middle of the unturned picture, turned, falls on the frame's middle. Where the fit is not predicted
+//! ([`Unfit`]), the turn is written in the upright box of the turned frame ([`upright_box`]), and the save says so.
+mod axes;
+mod budget;
+mod camera;
+mod map;
+mod path_walk;
+mod scene_in;
+mod solid;
+mod solid_style;
+
+use crate::read::values::units::{HUNDREDTHS_PER_INCH, length};
+use axes::Axes;
+use budget::Budget;
+pub(crate) use camera::Camera;
+use map::Map;
+use path_walk::PathWalk;
+pub(crate) use scene_in::SceneIn;
+pub(crate) use solid::Solid;
+use solid_style::SolidStyle;
 
 /// The most terms of a `dr3d:transform` read, solids of a scene, numbers of a path and segments of a lathe.
 const MOST_TERMS: usize = 256;
+
 /// The stretch is left out when the frame's proportions are the scene's within this.
 const NO_STRETCH: f64 = 1e-4;
 /// A turn smaller than this is no turn.
@@ -65,6 +93,8 @@ pub(crate) struct Turned {
     /// The work reading the solids cost, which the writer charges.
     pub work: usize,
 }
+
+type V3 = [f64; 3];
 
 // ---- vectors and maps ---------------------------------------------------------------------------------------------------------------------------------------
 
@@ -177,6 +207,7 @@ fn list_map(terms: &[Term]) -> Option<Map> {
     terms.iter().try_fold(IDENTITY, |acc, term| Some(acc.then(&term_map(term)?)))
 }
 
+// ---- the camera -----------------------------------------------------------------------------------------------------------------------------------------------
 
 /// `(x y z)`.
 fn triple(text: &str) -> Option<V3> {
@@ -185,6 +216,7 @@ fn triple(text: &str) -> Option<V3> {
     <V3>::try_from(numbers).ok()
 }
 
+// ---- the solids -----------------------------------------------------------------------------------------------------------------------------------------------
 
 fn corners(lo: V3, hi: V3) -> [V3; 8] {
     let pick = |upper: bool, axis: usize| if upper { hi[axis] } else { lo[axis] };
@@ -277,6 +309,7 @@ fn fit(scene: &SceneIn, ax: &Axes, base: &[Term], frame: ((f64, f64), (f64, f64)
 // ---- the list of terms ----------------------------------------------------------------------------------------------------------------------------------------
 
 fn still(turn: f64) -> bool {
+    super::super::super::elements::own::wrap_turn(turn).abs() <= NO_TURN
 }
 
 /// The list without the terms DiaCraft added for the turn the scene had (`was`): the turn term, and the stretch before it. A turn term the camera does not say, or one that is not last, leaves
@@ -371,3 +404,5 @@ pub(crate) fn turned_scene(held: &str, scene: &SceneIn, toggled: (bool, bool), w
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/splice/shapes/scene_turn/tests.rs"]
+mod tests;

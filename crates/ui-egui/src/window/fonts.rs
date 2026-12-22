@@ -1,17 +1,10 @@
-//! Interface fonts: optional open sans faces, with bundled Hack and Ubuntu Light as the fallback.
+//! Interface fonts: optional open sans faces, with the bundled Hack and Ubuntu Light as the fallback.
 //!
-//! egui's `default_fonts` feature would also register `egui-icons`, a subset of emoji-icon-font whose glyphs
-//! are the Windows, Apple, Android and GitHub logos and the word `git`, and it compiles those bytes into the
-//! binary whether or not the app installs them. The window draws none of them, and a logo of another vendor's
-//! platform is not something DiaCraft shows, so that feature is off and the two typefaces are taken from
-//! `epaint_default_fonts` by name. The constant for the icon font is never referenced, so its bytes are not
-//! in the binary. A test in xtask reads Cargo.lock and fails if `epaint` depends on `epaint_default_fonts`,
-//! which is what the feature adds on any member and target; `NOTICE` lists what is in the binary.
-//!
-//! **A character no face has is a box, never a panic.** egui's `MissingGlyphPolicy` is `Tofu` unless something sets `Panic`, and nothing in the window, the desktop app or the
-//! web shell does: only `egui_kittest` does, so that a test window fails on a word of ours that holds such a character. A test that gives the window a person's text lays it out as
-//! shipped (`tests/it/glyphs.rs`, `tests/it/support.rs::as_shipped`). Every proportional chain ends with Hack, so the characters Hack has and Ubuntu Light lacks (the arrows of a
-//! status-bar notice) are drawn by the bundled faces alone, which are the only faces the web build loads.
+//! egui's `default_fonts` feature is off, since it would compile in `egui-icons`, whose glyphs are other vendors' platform logos. The two
+//! typefaces come from `epaint_default_fonts` through its accessor functions, compressed in the web build, and `NOTICE` says what is in the
+//! binary and which checks keep the rest out. A character no face has is a box (egui's `Tofu`), never a panic: only `egui_kittest` sets `Panic`
+//! (`docs/testing.md`, "Characters no face draws"). Every proportional chain ends with Hack, so the characters Hack has and Ubuntu Light lacks
+//! (the arrows of a status-bar notice) are drawn by the bundled faces alone, which are the only faces the web build loads.
 
 mod script_faces;
 
@@ -38,8 +31,6 @@ const LOGOS: [char; 5] = ['\u{E618}', '\u{E61F}', '\u{E624}', '\u{E625}', '\u{F8
 /// scan finishes, so both resolving the face and copying its bytes belong on this worker.
 pub(crate) struct Preparation {
     ready: Receiver<Result<FontDefinitions, String>>,
-    #[cfg(test)]
-    worker: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Preparation {
@@ -56,27 +47,14 @@ impl Preparation {
             let _ = send.send(result);
         }) {
             Ok(worker) => {
-                // Production drops the handle to detach; unit tests may join after releasing their gate.
-                #[cfg(not(test))]
-                drop(worker);
-                Some(Self {
-                    ready,
-                    #[cfg(test)]
-                    worker: Some(worker),
-                })
+                crate::hold::font_worker(worker);
+                Some(Self { ready })
             }
             Err(error) => {
                 log::warn!("interface fonts could not start loading ({error}); keeping the bundled faces");
                 None
             }
         }
-    }
-
-    /// Test synchronization only: wait off the UI loop until the answer has been sent, then exercise
-    /// the ordinary nonblocking poll. Production never stores or joins a worker handle.
-    #[cfg(test)]
-    pub(crate) fn finish_for_test(&mut self) -> std::thread::Result<()> {
-        self.worker.take().map_or(Ok(()), |worker| worker.join())
     }
 
     /// Never waits for the metadata scan, disk reads, or copying. A completed answer is consumed once.
@@ -87,6 +65,8 @@ impl Preparation {
             Err(TryRecvError::Disconnected) => Some(Err("interface font worker stopped before returning its faces".to_owned())),
         }
     }
+}
+
 /// A real bold face when available, otherwise the same fallback chain as ordinary text.
 pub fn strong_family() -> FontFamily {
     FontFamily::Name("Diacraft-Strong".into())
@@ -95,8 +75,8 @@ pub fn strong_family() -> FontFamily {
 /// The always-available definitions: Ubuntu Light for text with Hack behind it, and Hack first for monospace.
 pub fn font_definitions() -> FontDefinitions {
     let mut definitions = FontDefinitions::empty();
-    definitions.font_data.insert(HACK.to_owned(), Arc::new(FontData::from_static(epaint_default_fonts::HACK_REGULAR)));
-    definitions.font_data.insert(UBUNTU_LIGHT.to_owned(), Arc::new(FontData::from_static(epaint_default_fonts::UBUNTU_LIGHT)));
+    definitions.font_data.insert(HACK.to_owned(), Arc::new(FontData::from_static(epaint_default_fonts::hack_regular())));
+    definitions.font_data.insert(UBUNTU_LIGHT.to_owned(), Arc::new(FontData::from_static(epaint_default_fonts::ubuntu_light())));
     // Hack behind Ubuntu Light, for the characters Ubuntu Light lacks and Hack has: the arrows, the box-drawing and block characters, more of the geometric shapes. It is in the
     // binary already, so the module is no larger; a character neither has is a box (egui's `Tofu`, which eframe keeps), and no letter of the proportional text moves.
     definitions.families.insert(FontFamily::Proportional, vec![UBUNTU_LIGHT.to_owned(), HACK.to_owned()]);
@@ -200,6 +180,4 @@ fn insert_face(definitions: &mut FontDefinitions, name: &str, face: &Face) {
     // Admission checked unhinted geometry. Font instructions must not transform it afterwards.
     data.tweak.hinting = Some(false);
     definitions.font_data.insert(name.to_owned(), Arc::new(data));
-}
-
 }

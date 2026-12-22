@@ -1,8 +1,9 @@
 //! Deterministic scene-to-paper mapping. Source units have no asserted physical scale.
-use crate::{
-    ImportError, Limits,
-    scene::{Element, bad_number},
-};
+mod bounds;
+pub(crate) mod page_transform;
+
+pub(crate) use bounds::{Bounds, source_point};
+pub(crate) use page_transform::PageTransform;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Point {
     pub x: f64,
@@ -10,4 +11,5 @@ pub(crate) struct Point {
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/scenejson/src/geom/kani_proofs.rs"]
 mod kani_proofs;

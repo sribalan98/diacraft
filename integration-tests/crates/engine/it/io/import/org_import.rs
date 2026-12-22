@@ -1,4 +1,4 @@
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use diacraft_engine::Session;
 use serde_json::{Value, json};
 
@@ -109,7 +109,7 @@ fn verify_people(s: &mut Session) {
     let info = s.execute("orgchart.info", &json!({"ids":ids,"page":page})).unwrap();
     let mut positions = std::collections::BTreeMap::new();
     for sel in info["selected"].as_array().unwrap().iter().filter(|v| v["position"] == true) {
-        let id = sel["id"].as_u64().unwrap() as u32;
+        let id = u32::try_from(sel["id"].as_u64().unwrap()).unwrap();
         let data = s.execute("shapedata.list", &json!({"page":page,"id":id})).unwrap();
         let fields = data["fields"].as_array().unwrap();
         let get = |label: &str| fields.iter().find(|f| f["label"] == label).unwrap()["value"].as_str().unwrap().to_owned();
@@ -154,7 +154,11 @@ fn org_import_reopens_the_completed_graph_in_all_three_formats() {
         let page = back.document().unwrap().first_foreground_page().unwrap().id;
         let first = back.execute("orgchart.info", &json!({"page":page})).unwrap()["roots"][0].as_u64().unwrap();
         back.execute("shapedata.set", &json!({"id":first,"page":page,"row":"Name","value":"Edited"})).unwrap();
-        assert_eq!(words(back.document().unwrap(), page, first as u32)[0], "Edited", "the name the person gave shows on the name's home");
+        assert_eq!(
+            words(back.document().unwrap(), page, u32::try_from(first).unwrap())[0],
+            "Edited",
+            "the name the person gave shows on the name's home"
+        );
     }
 }
 
@@ -251,7 +255,7 @@ fn org_import_worksheet_and_named_range_keep_typed_lookalike_keys_and_repeated_h
 
 #[test]
 fn org_import_refuses_files_outside_the_read_root_and_rolls_back_a_late_invalid_field() {
-    use diacraft_engine::file_access::{AutomationRoots, confine};
+    use diacraft_engine::file_access::{AutomationRoots, confine_automation};
     let dir = Dir::new();
     let other = Dir::new();
     let path = dir.write("employees.csv", EMPLOYEES.as_bytes());
@@ -259,9 +263,9 @@ fn org_import_refuses_files_outside_the_read_root_and_rolls_back_a_late_invalid_
     let mut s = Session::isolated();
     s.execute("file.new", &json!({"template":"organization_chart_wizard"})).unwrap();
     let before = s.document().unwrap().clone();
-    assert!(confine(Some(&roots), || s.execute("orgchart.import", &input(&path))).is_err());
+    assert!(confine_automation(Some(&roots), || s.execute("orgchart.import", &input(&path))).is_err());
     assert!(
-        confine(Some(&roots), || s.execute(
+        confine_automation(Some(&roots), || s.execute(
             "file.new",
             &json!({
                 "template":"organization_chart_wizard","wizard":{"input":input(&path)}

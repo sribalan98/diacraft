@@ -10,10 +10,10 @@ use egui::{Frame, Rect, Sense, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::inner_window::Window;
 use crate::stencils::metrics::{self, MIN_WIDTH, Metrics};
-use crate::theme::Tokens;
-use crate::widgets::{self, paint_button_bg};
+use crate::window::inner_window::Window;
+use crate::window::theme::Tokens;
+use crate::window::widgets::{self, paint_button_bg};
 
 /// Space round the strip's tiles, in points.
 const STRIP_GAP: f32 = 2.0;

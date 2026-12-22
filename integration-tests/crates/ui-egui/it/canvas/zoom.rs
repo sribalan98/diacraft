@@ -10,8 +10,8 @@ use egui::{Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButto
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window, hold, key, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{drag_tile_to, edit_window, hold, key, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, drag, drawing_window, move_to, press, run_command};
 
 /// The two display scalings the reference application was measured at: 100% (96 dpi) and 125% (120 dpi).
@@ -260,6 +260,56 @@ fn the_zoom_keys_take_the_next_preset_a_quarter_away_about_the_middle() {
         key(&mut w, Key::Minus, ctrl());
         assert_eq!(pct(&w), 100.0, "Ctrl+- at {ppp}");
     }
+}
+
+// ---------------------------------------------------------------------------------------------------------- Ctrl with a plus or a minus key
+
+/// A press and release of `key` with the command key held (Ctrl, or Command on a Mac), with `physical` the key beside it, as a desktop sends it.
+fn command_key(w: &mut Window, os: OperatingSystem, key: Key, physical: Key, shift: bool) {
+    let mac = os == OperatingSystem::Mac;
+    let modifiers = Modifiers { alt: false, ctrl: !mac, shift, mac_cmd: mac, command: true };
+    for pressed in [true, false] {
+        w.input_mut().events.push(Event::Key { key, physical_key: Some(physical), pressed, repeat: false, modifiers });
+        w.step();
+    }
+    w.rest();
+}
+
+/// From 41.9 % the press moves the drawing's zoom one step, to `to` percent, on every system, and leaves the scale of the interface alone.
+fn one_step_from_41_9(key: Key, physical: Key, shift: bool, to: f64) {
+    for os in [OperatingSystem::Nix, OperatingSystem::Windows, OperatingSystem::Mac] {
+        let mut w = drawing_window([1280.0, 720.0]);
+        w.ctx.set_os(os);
+        set_zoom(&mut w, 41.9);
+        command_key(&mut w, os, key, physical, shift);
+        assert_eq!((pct(&w), w.ctx.zoom_factor()), (to, 1.0), "the zoom in percent and the interface's scale: {key:?} at {physical:?} on {os:?}");
+    }
+}
+
+#[test]
+fn ctrl_with_the_main_rows_plus_typed_with_shift_zooms_in_one_step() {
+    one_step_from_41_9(Key::Plus, Key::Equals, true, 66.67);
+}
+
+#[test]
+fn ctrl_with_the_equals_key_zooms_in_one_step() {
+    one_step_from_41_9(Key::Equals, Key::Equals, false, 66.67);
+}
+
+#[test]
+fn ctrl_with_the_keypads_plus_zooms_in_one_step() {
+    one_step_from_41_9(Key::Plus, Key::Plus, false, 66.67);
+}
+
+#[test]
+fn ctrl_with_the_main_rows_minus_zooms_out_one_step() {
+    one_step_from_41_9(Key::Minus, Key::Minus, false, 25.0);
+}
+
+/// The window's library gives the keypad's minus the same event as the main row's.
+#[test]
+fn ctrl_with_the_keypads_minus_zooms_out_one_step() {
+    one_step_from_41_9(Key::Minus, Key::Minus, false, 25.0);
 }
 
 // ---------------------------------------------------------------------------------------------------------- the magnifier
@@ -712,8 +762,8 @@ fn the_zoom_dialog_accepts_its_own_initial_percentage_at_maximum_zoom() {
 
 // ---------------------------------------------------------------------------------------------------------- Fit
 
-/// Fit Page centres the whole page in the drawing area at both scalings and follows a resize; a page 200 inches square fits below the old 10%, and a small page
-/// past the old 400%. Fit leaves DiaCraft's 28 points round the page: the reference's margin and rounding are unknown.
+/// Fit Page centres the whole page in the drawing area at both scalings and follows a resize; a page 200 inches square fits below 10%, and a small
+/// page past 400%. Fit leaves DiaCraft's 28 points round the page: the reference's margin and rounding are unknown.
 #[test]
 fn fit_centres_the_page_at_both_scalings_from_the_200_inch_page_to_a_small_one() {
     for ppp in SCALINGS {
@@ -748,7 +798,7 @@ fn top_zoom_percent(side: f64, ppp: f32) -> f64 {
 // ---------------------------------------------------------------------------------------------------------- what a percentage is
 
 /// At 100% one paper inch is 96 points at both scalings, which is 96 device pixels at 100% scaling and 120 at 125%. The reference application read 95 at 100%
-/// scaling, in a state the owner ruled not to copy, and 120 at 125%.
+/// scaling, in a state DiaCraft does not copy, and 120 at 125%.
 #[test]
 fn one_paper_inch_at_100_percent_is_96_points_at_both_scalings() {
     for (ppp, reference) in [(1.0_f32, 95.0), (1.25, 120.0)] {

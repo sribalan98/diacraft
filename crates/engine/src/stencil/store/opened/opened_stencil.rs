@@ -1,29 +1,57 @@
+//! A stencil file that is open in a session.
+
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use diacraft_doc::{Document, Master, Resolver};
 use diacraft_native::LazyPackage;
 use serde_json::{Value, json};
 
 use crate::draw::worked::Worked;
 use crate::file::FileStamp;
 use crate::memory::Hold;
+use crate::stencil::bring::{Identity, guid_key};
+use crate::stencil::bundled_rows::{self, Bundled};
+use crate::stencil::icon::{self, IconProblem};
+use crate::stencil::search;
+
+use super::{Facts, IconState, Listing, MAX_KEY_NAME, MAX_LISTED_MASTERS, MasterEntry, ModelCost, alone};
+
 /// How many of a master's shapes are looked at for its help entry.
 const HELP_SHAPES: usize = 64;
 
 /// A stencil file that is open in a session.
 #[derive(Debug)]
 pub struct OpenedStencil {
+    pub(super) id: String,
+    /// What the window and the listings call it: the title the file gives itself ([`OpenedStencil::titled`]), else the file's name.
+    pub(super) name: String,
     /// The file's name without its type: what the drawing's Quick Shapes are kept by (`quick.rs`), whatever the stencil is titled.
     file_name: String,
     /// Where the file is, with links resolved when it was opened: opening it again is answered with this stencil.
     canonical: Option<PathBuf>,
     /// The row of [`bundled_rows::rows`] the stencil is, for a bundled one; `None` for a file a person opened.
+    pub(super) bundled: Option<&'static Bundled>,
     /// The size of the file it was read from.
     file_bytes: u64,
     /// How the file looked when it was read (its size and modified time): a session that is to take this stencil asks whether the file still looks so. `None` for a
     /// bundled stencil.
     stamp: Option<FileStamp>,
+    /// What its model took of the reader's limits, charged against [`MAX_OPEN_XML_BYTES`](crate::stencil::store::opened::MAX_OPEN_XML_BYTES) and the others.
+    pub(super) cost: ModelCost,
     /// The memory it takes ([`OpenedStencil::memory_bytes`]), held in the process's ledger for as long as the stencil is open in any session: a read of another file, in whatever session,
     /// leaves room for it.
     hold: Hold,
     model: Model,
+    pub(super) entries: Vec<MasterEntry>,
+    pub(super) by_id: HashMap<u32, usize>,
+    /// Masters whose `ID` an earlier master has: not addressable, and not listed.
+    pub(super) ignored: usize,
+    /// How many masters of the model have each `UniqueID`, and each `BaseID` (as [`guid_key`] makes them), for the master matching.
+    pub(super) unique_counts: HashMap<String, u32>,
+    pub(super) base_counts: HashMap<String, u32>,
 }
 
 /// What an opened stencil's masters are had from.
@@ -38,6 +66,12 @@ enum Model {
 /// What a stencil that is made again from its document says of itself ([`OpenedStencil::remade`]).
 pub(crate) struct Remade {
     /// The name the window shows; `None` keeps the stencil's own.
+    pub(crate) name: Option<String>,
+    pub(crate) canonical: Option<PathBuf>,
+    pub(crate) file_bytes: u64,
+    pub(crate) stamp: Option<FileStamp>,
+    /// The memory the stencil takes beyond what the session holds of its document.
+    pub(crate) memory_bytes: u64,
 }
 
 /// Why an icon is not given.
@@ -71,10 +105,16 @@ impl OpenedStencil {
     /// The stencil `doc` is, standing where this one stands: its id, and the name, file and cost `file` says. The memory it takes is the document's own count, which the session that holds
     /// the document makes (an editable stencil's document is one of the session's, [`crate::Session::relist_stencil`]).
     pub(crate) fn remade(&self, doc: &Arc<Document>, file: Remade) -> OpenedStencil {
+        self.remade_at(doc, file, None)
+    }
+
+    /// [`OpenedStencil::remade`], with the file's name without its type replaced when the save gave a new file: Quick Shapes key a stencil file by that name as well as its place.
+    pub(crate) fn remade_at(&self, doc: &Arc<Document>, file: Remade, file_name: Option<String>) -> OpenedStencil {
         let Remade { name, canonical, file_bytes, stamp, memory_bytes } = file;
         let name = name.unwrap_or_else(|| self.name.clone());
         let cost = ModelCost { memory_bytes, ..self.cost };
         let mut stencil = OpenedStencil::over(self.id.clone(), name, canonical, file_bytes, cost, Arc::clone(doc));
+        stencil.file_name = file_name.unwrap_or_else(|| self.file_name.clone());
         stencil.stamp = stamp;
         stencil
     }
@@ -168,6 +208,7 @@ impl OpenedStencil {
     ///
     /// # Errors
     /// As [`OpenedStencil::master`].
+    pub(crate) fn source(&self, entry: &MasterEntry) -> Result<(Cow<'_, Document>, usize), String> {
         match &self.model {
             Model::Whole(doc) => Ok((Cow::Borrowed(doc.as_ref()), entry.position)),
             Model::Lazy { file, .. } => {
@@ -178,6 +219,7 @@ impl OpenedStencil {
     }
 
     /// What is kept of the master of `entry`, where no model of it is.
+    pub(super) fn facts(&self, entry: &MasterEntry) -> Option<&Facts> {
         match &self.model {
             Model::Whole(_) => None,
             Model::Lazy { facts, .. } => self.by_id.get(&entry.id).and_then(|at| facts.get(*at)),
@@ -244,6 +286,7 @@ impl OpenedStencil {
     }
 
     /// The row of the program's own table the stencil is, if it is one of them.
+    pub(crate) fn bundled(&self) -> Option<&'static Bundled> {
         self.bundled
     }
 
@@ -253,6 +296,7 @@ impl OpenedStencil {
     }
 
     /// The file's name without its type.
+    pub(crate) fn name(&self) -> &str {
         &self.name
     }
 
@@ -268,6 +312,7 @@ impl OpenedStencil {
     }
 
     /// The stencil named by `title` where it states one, with its file's name kept ([`OpenedStencil::file_name`]).
+    pub(crate) fn titled(mut self, title: Option<String>) -> OpenedStencil {
         if let Some(title) = title {
             self.name = title;
         }
@@ -276,10 +321,16 @@ impl OpenedStencil {
 
     /// The place on the disk the file was opened from, links followed: `None` for a file the engine keeps in memory (the browser's, whose
     /// name there is new at every opening).
+    pub(in crate::stencil) fn place(&self) -> Option<&std::path::Path> {
         if crate::memfs::active() { None } else { self.canonical.as_deref() }
     }
 
     /// The file's name without its type, which the stencil is called by where it states no title.
+    pub(crate) fn file_name(&self) -> &str {
+        &self.file_name
+    }
+
+    pub(crate) fn file_bytes(&self) -> u64 {
         self.file_bytes
     }
 
@@ -331,6 +382,7 @@ impl OpenedStencil {
     }
 
     /// What decides whether a master of this stencil may be matched by its `UniqueID` or its `BaseID` (`bring.rs`).
+    pub(crate) fn identity(&self, entry: &MasterEntry) -> Identity {
         let (unique, base) = match (self.held(entry), self.facts(entry)) {
             (Some(master), _) => (master.unique_id.as_deref(), master.raw.get("BaseID")),
             (None, Some(facts)) => (facts.unique_id.as_deref(), facts.base_id.as_deref()),
@@ -363,6 +415,7 @@ impl OpenedStencil {
     }
 
     /// The master's icon text without its white space, for an answer.
+    pub(crate) fn icon_text(&self, entry: &MasterEntry) -> Option<String> {
         let master = self.master_with_icon(entry).ok()?;
         let text = master.icon.as_deref()?;
         // Only text that `inspect` took is passed on, so this is a pass over at most `MAX_ICON_TEXT` characters.
@@ -390,3 +443,4 @@ impl OpenedStencil {
     pub(crate) fn is_file(&self, path: &std::path::Path) -> bool {
         self.canonical.as_deref() == Some(path)
     }
+}

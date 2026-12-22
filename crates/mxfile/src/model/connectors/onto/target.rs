@@ -1,3 +1,17 @@
+//! A connector that ends are placed on: what is measured of it, and the rows it was given.
+
+use std::sync::Arc;
+
+use diacraft_doc::{Cell, Row, Section, round9};
+
+use super::Axes;
+use crate::error::DrawioError;
+use crate::model::connectors::ends::{End, Glue, Which};
+use crate::model::connectors::labels::Way;
+use crate::model::connectors::perimeter::Xf;
+use crate::model::connectors::points::{self, Base, Grid};
+use crate::model::passes::kit::Forms;
+use crate::read::geom::{Pt, Rect, clamp_px};
 use crate::report::{Reading, Unit};
 use crate::style::{Key, Style};
 
@@ -7,6 +21,8 @@ pub const MIDDLE_X: &str = "PNTX(POINTALONGPATH(Geometry1.Path,0.5))";
 pub const MIDDLE_Y: &str = "PNTY(POINTALONGPATH(Geometry1.Path,0.5))";
 
 /// The most rows a connector is given for the ends on it.
+pub(in crate::model) const MOST_ROWS: usize = 4_096;
+
 /// What one added row holds, in the connector's own frame, in inches.
 #[derive(Clone, Copy, Debug)]
 enum Place {
@@ -24,6 +40,7 @@ struct Added {
 }
 
 /// A connector that ends are placed on: what is measured of it, and the rows it was given.
+pub(in crate::model) struct Target {
     id: u32,
     /// The box of its points on the page, px.
     bounds: Rect,
@@ -39,6 +56,7 @@ struct Added {
 
 impl Target {
     /// The connector `id` whose points on the page are `points` (its begin, its waypoints and its end), with the frame `axes`.
+    pub(in crate::model) fn new(reading: &mut Reading<'_>, id: u32, points: &[Pt], axes: Axes) -> Result<Target, DrawioError> {
         reading.charge(Unit::ModelItems, 3u64.saturating_mul(u64::try_from(points.len()).unwrap_or(u64::MAX)))?;
         let first = points.first().copied().unwrap_or_default();
         let (mut low, mut high) = (first, first);
@@ -54,6 +72,7 @@ impl Target {
 
     /// The end `which` of a connector of `style` on this one: fixed at its `exitX` and `exitY` (or `entryX` and `entryY`) shares of the box of the points, else floating at the middle.
     /// Glued by point glue to a row of this connector, an old one of its own kind within half a px of the place or a new one. `None` for a connector that has all the rows it takes.
+    pub(in crate::model) fn place(&mut self, reading: &mut Reading<'_>, style: &Style, which: Which) -> Result<Option<End>, DrawioError> {
         reading.charge(Unit::ModelItems, 8)?;
         let (keys, offsets) = match which {
             Which::Source => ((Key::ExitX, Key::ExitY), (Key::ExitDx, Key::ExitDy)),
@@ -101,6 +120,7 @@ impl Target {
     }
 
     /// The rows as the connector's `Connection` section: `None` when no end was placed.
+    pub(super) fn section(&self, forms: &mut Forms<'_>) -> Result<Option<Section>, DrawioError> {
         if self.rows.is_empty() {
             return Ok(None);
         }
@@ -110,8 +130,19 @@ impl Target {
         for (ix, row) in self.rows.iter().enumerate() {
             let (x, y) = match row.place {
                 Place::Along { a, d } => {
+                    let x = if width > 0.0 { points::shifted(forms, "Width", a, width, 0.0)? } else { Cell::inches(round9(row.local.0)) };
                     (x, points::shifted(forms, "Height", 0.5, 0.0, d)?)
                 }
                 Place::Middle => (forms.length(MIDDLE_X, row.local.0)?, forms.length(MIDDLE_Y, row.local.1)?),
             };
             let ix = u32::try_from(ix).unwrap_or(u32::MAX);
+            rows.push(Row::indexed(
+                ix,
+                None,
+                vec![("X", x), ("Y", y), ("DirX", Cell::number(0.0)), ("DirY", Cell::number(0.0)), ("Type", Cell::number(0.0))],
+            ));
+        }
+        section.rows = rows.into();
+        Ok(Some(section))
+    }
+}

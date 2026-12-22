@@ -1,8 +1,15 @@
+//! The box that holds a scene's elements, from its least to its greatest corner, in the scene's units.
+
+use super::Point;
+use crate::ImportError;
+use crate::scene::Element;
+
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Bounds {
     pub min: Point,
     pub max: Point,
 }
+
 impl Bounds {
     pub fn of(e: &Element, budget: &mut crate::work::Budget<'_>) -> Result<Self, ImportError> {
         if matches!(e.kind.as_str(), "line" | "arrow" | "freedraw")
@@ -50,4 +57,3 @@ pub(crate) fn source_point(e: &Element, p: [f64; 2]) -> Point {
     let dy = y - cy;
     Point { x: e.x + cx + dx * c - dy * s, y: e.y + cy + dx * s + dy * c }
 }
-

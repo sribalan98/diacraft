@@ -1,20 +1,25 @@
 //! Files in a window that has no file system and no threads of its own: the browser.
 //!
-//! On the desktop the window asks the app's native dialog for a path (`FilePicker`, `SavePicker`, `ExportPicker`: each runs on a thread of its own and blocks), the engine reads and writes that path, and a
-//! file is read and made on a thread so that the window is never held. A browser has none of that: a file is chosen by a control the page makes (a file input, a drop, the File System Access API), its bytes
-//! arrive later and in pieces, a result is handed to the person as a download (or written to a file they chose), and work done on the page's one thread holds the page. So the window is given a
-//! [`FileHost`] (`DiacraftApp::with_file_host`), the page's side of all this, and **the rest of the window is the same code**:
-//!
-//! * The host answers a request to choose a file with a path **in the engine's memory** ([`diacraft_engine::memfs`]): the bytes are put there, under a name [`place`] makes, before the path is
-//!   given, and the engine's commands (`file.open`, `stencil.open`, `insert.picture`) read that path as they read a path on a disk, with the same budgets and the same refusals in words.
-//! * A save, an export and a print to a PDF are run by the engine's commands as they are on the desktop, onto a path in memory; what a command wrote is then **handed over** ([`FileHost::deliver`]): the
-//!   host takes the bytes out and downloads them or writes them to the file the person chose.
-//! * Where the host cannot name a file for a save itself (a browser without the File System Access API has no save dialog, only a download), **the window asks for the name** in a card of its own
-//!   ([`NameCard`]): the name, and the kind of file where there is a choice.
-//! * Work that a thread does on the desktop (reading a file, drawing an export) is done on the page's thread **one frame after the window says what it is doing** ([`DiacraftApp::run_in_background`]), so
-//!   that the progress card is on the screen while the page is held.
-//!
-//! The window knows nothing of the browser: the host is a trait, and the tests of this flow run on the desktop with a host of their own.
+//! On the desktop the window asks the app's native dialog for a path (`FilePicker`, `SavePicker`, `ExportPicker`, each on a thread of its
+//! own), the engine reads and writes that path, and a file is read and made on a thread so that the window is never held. In a browser a
+//! file is chosen by a control the page makes, its bytes arrive later, a result is handed over as a download or a write to a file the person
+//! chose, and work on the page's one thread holds the page. So the window is given a [`FileHost`] (`DiacraftApp::with_file_host`), the
+//! page's side of all this, and the rest of the window is the same code: a chosen file is a path in the engine's memory
+//! ([`diacraft_engine::memfs`], [`place`]), what a command wrote there is handed over ([`FileHost::deliver`]), a save the host cannot name is
+//! named in a card of the window's ([`NameCard`]), and work is done one frame after the progress card ([`DiacraftApp::run_in_background`]).
+//! `docs/web-app.md`, "Files in the browser", gives the budgets; the tests of this flow run on the desktop with a host of their own.
+
+mod delivery;
+mod dropped_file;
+mod name_card;
+mod purpose;
+mod want;
+
+pub use dropped_file::DroppedFile;
+pub use want::Want;
+
+pub(crate) use name_card::NameCard;
+pub(crate) use purpose::Purpose;
 
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
@@ -27,10 +32,10 @@ use diacraft_engine::file_access::ScopeHandle;
 use egui::{Context, Id, Key, Modifiers, vec2};
 
 use crate::app::DiacraftApp;
-use crate::save_kinds::{
-    DRAWIO_EXTENSION, DRAWIO_PNG, DRAWIO_SVG, EXCALIDRAW_EXTENSION, SaveKind, SaveRequest, extension_of, kind_of, names_kind, stem_of,
-};
-use crate::theme::{self, Tokens, size};
+use crate::files::chooser::Chooser;
+use crate::files::file_dialog::FileDialog;
+use crate::files::save_kinds::{DRAWIO_EXTENSION, DRAWIO_PNG, DRAWIO_SVG, EXCALIDRAW_EXTENSION, SaveKind, SaveRequest, kind_of};
+use crate::window::theme::{self, Tokens, size};
 
 thread_local! {
     static PLACES: Cell<u64> = const { Cell::new(0) };
@@ -47,11 +52,6 @@ const FRAMES_BEFORE_WORK: u64 = 2;
 
 /// The most export/print deliveries and deferred jobs the window keeps. The drawing's save has one slot of its own.
 const MOST_PENDING: usize = 16;
-/// ([`FileHost::give_up`]) and leaves the file alone whenever the browser answers.
-/// The drawing's own save, handed to the host and not yet answered: what the answer is reported with, the roots the request had, when the host was asked (on the window's clock) and which file it is.
-struct SaveDelivery {
-}
-
 
 /// How a host handed a file over.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -128,8 +128,8 @@ struct Deferred {
 pub(crate) struct Hosting {
     pub(crate) host: Option<Arc<dyn FileHost>>,
     card: Option<NameCard>,
-    /// The current drawing's save, which must finish before the drawing can be replaced.
-    save_delivery: Option<SaveDelivery>,
+    /// The current drawing's save, or a stencil's, which must finish before the drawing can be replaced.
+    save_delivery: Option<delivery::SaveDelivery>,
     deliveries: Vec<Delivery>,
     deferred: Vec<Deferred>,
     /// Files dropped on the page that have not had their turn.
@@ -163,6 +163,11 @@ impl DiacraftApp {
     /// Whether the name card is on the screen.
     pub fn name_card_open(&self) -> bool {
         self.hosting.card.is_some()
+    }
+
+    /// Closes the name card when what it names is the drawing's (a stencil's file is not). → whether it did.
+    pub(crate) fn close_name_card_of_the_drawing(&mut self) -> bool {
+        self.hosting.card.take_if(|card| card.purpose != Purpose::SaveStencil).is_some()
     }
 
     /// Runs `body` where the window runs its slow work: **on a thread of its own on the desktop**, and **on the page's thread, once the window has drawn what it is doing, with a host** (a browser has no
@@ -260,20 +265,6 @@ impl DiacraftApp {
         }
     }
 
-    /// Takes the host's answer to the drawing's own save, or gives the wait up after [`SAVE_PATIENCE`]. A save that was not delivered keeps the drawing open and unsaved, says so, and can be asked again.
-    fn advance_save_delivery(&mut self, ctx: &Context) {
-        let Some(SaveDelivery { delivery, scope, since, path }) = self.hosting.save_delivery.take() else { return };
-                scope.run_beneath(|| self.finish_browser_save(ctx, None));
-                self.hosting.save_delivery = Some(SaveDelivery { delivery, scope, since, path });
-        self.finish_browser_save(ctx, Some(&failure));
-        ctx.request_repaint();
-    pub(crate) fn forget_save_delivery(&mut self) {
-        // A program replaced the drawing; the old delivery must not continue an action on the new drawing.
-        self.hosting.save_delivery = None;
-            Some(SaveDelivery { delivery, scope: ScopeHandle::capture(), since: self.clock.now(), path: path.to_path_buf() });
-        ctx.request_repaint();
-    }
-
     /// Queues the files of a drop. Under a question or a file being read nothing is taken: they are let go, and said.
     fn take_drops(&mut self, host: &Arc<dyn FileHost>, dropped: Vec<DroppedFile>) {
         if self.is_modal_open() || self.save_delivery_pending() || !self.hosting.drops.is_empty() {
@@ -309,7 +300,7 @@ impl DiacraftApp {
         let zoom = ctx.zoom_factor().max(f32::MIN_POSITIVE);
         let at = file.at.map(|(x, y)| egui::pos2(x / zoom, y / zoom));
         match self.drop_for_person(ctx, &file.path, at) {
-            crate::drop_files::Dropped::Opened => self.hosting.handed.push(file.path),
+            crate::files::drop_files::Dropped::Opened => self.hosting.handed.push(file.path),
             // The drawing holds the picture's bytes, or it was refused: what the host kept of the file is not needed.
             _ => host.release(&file.path),
         }
@@ -335,11 +326,17 @@ impl DiacraftApp {
 
     /// Asks for the name of a file to write for `purpose`: with the host's own dialog when it has one, or with the window's card. A save's answer is taken by `advance_save`, an export's by
     /// `advance_export` and a print's by `advance_print`, through the channel the host's dialog answers on; the card's answer goes to the same place by `name_card`.
-    /// → the host's answer, when the host's dialog was asked; `None` when the card was opened (it answers itself) or the window has no host.
-    pub(crate) fn ask_for_name(&mut self, ctx: &Context, purpose: Purpose, request: SaveRequest) -> Option<Receiver<Option<PathBuf>>> {
+    /// → the chooser of the host's dialog, when it was asked; `None` when the card was opened (it answers itself) or the window has no host.
+    pub(crate) fn ask_for_name(&mut self, ctx: &Context, purpose: Purpose, request: SaveRequest) -> Option<Chooser> {
         let host = self.hosting.host.clone()?;
         if host.names_saves() {
-            return Some(host.choose_save(ctx, &request));
+            let answer = host.choose_save(ctx, &request);
+            let dialog = match purpose {
+                Purpose::Save | Purpose::SaveStencil => FileDialog::Save,
+                Purpose::Export => FileDialog::Export,
+                Purpose::PrintPdf => FileDialog::Print,
+            };
+            return Some(self.chooser(dialog, answer).of_purpose(purpose));
         }
         if request.kinds.is_empty() {
             self.set_notice("There is no type this can be saved as.");
@@ -375,57 +372,73 @@ impl DiacraftApp {
                 .wrap(),
             );
             ui.add_space(8.0);
-            ui.label(egui::RichText::new("File name").font(theme::font(size::LABEL)).color(t.text_dim));
-            let edit = ui.add(
-                egui::TextEdit::singleline(&mut card.name).desired_width(ui.available_width()).char_limit(NAME_BYTES).font(theme::font(size::LABEL)),
-            );
+            let edit = name_field(ui, t, &mut card, &mut seen);
+            picked = kind_list(ui, t, &card, kinds_height, &mut seen);
             ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                crate::widgets::dialog_help(ui, "card_name", None);
-                let save = ui.add_enabled(
-                    answer.is_some(),
-                    egui::Button::new(egui::RichText::new("Save").font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)),
-                );
-                seen.push(("name_card.save".to_owned(), save.rect, answer.is_some()));
+            let (save, cancel) = card_buttons(ui, answer.is_some(), &mut seen);
+            saved = save;
+            cancelled = cancel;
             // Enter in the name field saves, as it does in a dialog.
-            if edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && answer.is_some() {
+            if enter_saves(ui, &edit, answer.is_some()) {
                 saved = true;
             }
         });
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
+        self.note_card_elements(seen);
+        if card_escape(ctx) {
+            cancelled = true;
+        }
+        choose_picked_kind(&mut card, picked);
+        if self.cancel_name_card(&card, cancelled) {
+            return;
+        }
+        if !self.save_name_card(ctx, &card, saved) {
+            self.hosting.card = Some(card);
+        }
+    }
+
+    fn note_card_elements(&mut self, seen: Vec<(String, egui::Rect, bool)>) {
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            cancelled = true;
+    }
+
+    fn cancel_name_card(&mut self, card: &NameCard, cancelled: bool) -> bool {
+        if !cancelled {
+            return false;
         }
-        if let Some(n) = picked {
-            card.choose_kind(n);
-        }
-        if cancelled {
         // A save that waited on the name (a New, an Open or the close that asked about unsaved changes) does not happen.
-            if card.purpose == Purpose::Save {
+        if matches!(card.purpose, Purpose::Save | Purpose::SaveStencil) {
             self.saving.after = None;
-            }
-            return;
+            self.saving.closing.picking = None;
         }
-        if saved && let Some(name) = card.answer() {
+        true
+    }
+
+    fn save_name_card(&mut self, ctx: &Context, card: &NameCard, saved: bool) -> bool {
+        if !saved {
+            return false;
+        }
+        let Some(name) = card.answer() else { return false };
         let path = place(&name);
         // A save or an export named after the diagram the drawing was opened from is asked about first: a download may replace it.
-            if card.purpose != Purpose::PrintPdf && self.names_the_opened_diagram(&name) {
-                self.saving.replacing = Some(crate::ask::Replacing::Opened { path, export: card.purpose == Purpose::Export });
+        if matches!(card.purpose, Purpose::Save | Purpose::Export) && self.names_the_opened_diagram(&name) {
+            self.saving.replacing = Some(crate::dialogs::ask::Replacing::Opened { path, export: card.purpose == Purpose::Export });
             self.saving.replacing_scope = ScopeHandle::capture();
             ctx.request_repaint();
-                return;
+            return true;
         }
         match card.purpose {
             Purpose::Save => self.save_to(ctx, path),
+            Purpose::SaveStencil => {
+                if let Some(id) = self.saving.closing.picking.take() {
+                    self.save_stencil_to(ctx, &id, path);
+                }
+            }
             Purpose::Export => self.export_to(ctx, path),
             Purpose::PrintPdf => self.print_pdf_to(ctx, path),
         }
-            return;
-        }
-        self.hosting.card = Some(card);
+        true
     }
 
     /// The kinds an export is offered as: what the engine writes, as the desktop's dialog lists them. A diagram of every page and a scene of one come last, and only where the engine writes
@@ -455,16 +468,27 @@ impl DiacraftApp {
     }
 }
 
+fn name_field(ui: &mut egui::Ui, t: Tokens, card: &mut NameCard, seen: &mut Vec<(String, egui::Rect, bool)>) -> egui::Response {
+    ui.label(egui::RichText::new("File name").font(theme::font(size::LABEL)).color(t.text_dim));
+    let edit =
+        ui.add(egui::TextEdit::singleline(&mut card.name).desired_width(ui.available_width()).char_limit(NAME_BYTES).font(theme::font(size::LABEL)));
     edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "name_card.name"));
     seen.push(("name_card.name".to_owned(), edit.rect, true));
     if card.fresh {
         card.fresh = false;
         edit.request_focus();
     }
-            if card.request.kinds.len() > 1 {
+    edit
+}
+
+fn kind_list(ui: &mut egui::Ui, t: Tokens, card: &NameCard, kinds_height: f32, seen: &mut Vec<(String, egui::Rect, bool)>) -> Option<usize> {
+    if card.request.kinds.len() <= 1 {
+        return None;
+    }
     ui.add_space(6.0);
     ui.label(egui::RichText::new("Type").font(theme::font(size::LABEL)).color(t.text_dim));
     // As wide as the card, so the scroll bar is at the card's edge and not over the end of the longest label; tall enough for every kind there is (thirteen) without scrolling.
+    let mut picked = None;
     egui::ScrollArea::vertical().max_height(kinds_height).auto_shrink([false, true]).id_salt("name_card_kinds").show(ui, |ui| {
         for (n, kind) in card.request.kinds.iter().enumerate() {
             let chosen = card.kind_named().unwrap_or(card.kind) == n;
@@ -475,12 +499,38 @@ impl DiacraftApp {
             }
         }
     });
-            }
+    picked
+}
+
+fn card_buttons(ui: &mut egui::Ui, can_save: bool, seen: &mut Vec<(String, egui::Rect, bool)>) -> (bool, bool) {
+    let mut saved = false;
+    let mut cancelled = false;
+    ui.horizontal(|ui| {
+        crate::window::widgets::dialog_help(ui, "card_name", None);
+        let save = ui.add_enabled(can_save, egui::Button::new(egui::RichText::new("Save").font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
+        seen.push(("name_card.save".to_owned(), save.rect, can_save));
         saved = save.clicked();
         let cancel = ui.add(egui::Button::new(egui::RichText::new("Cancel").font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
         seen.push(("name_card.cancel".to_owned(), cancel.rect, true));
         cancelled = cancel.clicked();
     });
+    (saved, cancelled)
+}
+
+fn enter_saves(ui: &egui::Ui, edit: &egui::Response, can_save: bool) -> bool {
+    edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && can_save
+}
+
+fn card_escape(ctx: &Context) -> bool {
+    ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape))
+}
+
+fn choose_picked_kind(card: &mut NameCard, picked: Option<usize>) {
+    if let Some(n) = picked {
+        card.choose_kind(n);
+    }
+}
+
 /// The path in the engine's memory for a file called `name`: `/web/N/name`, N a number no other place has, so that two files called alike never meet, and **the name never holds a separator or a
 /// control character** (they become `_`) and is never empty, so the path is one name in one folder and nothing in it leads anywhere else. A name longer than [`NAME_BYTES`] is cut in its stem and
 /// keeps its extension.
@@ -494,7 +544,7 @@ pub fn place(name: &str) -> PathBuf {
 }
 
 /// `name` as one file name: separators and control characters made `_`, ends trimmed, `file` for what is left empty or only dots, and cut to [`NAME_BYTES`] in its stem.
-pub fn safe_name(name: &str) -> String {
+pub(crate) fn safe_name(name: &str) -> String {
     let cleaned: String = name.chars().map(|c| if c == '/' || c == '\\' || c.is_control() { '_' } else { c }).collect();
     let cleaned = cleaned.trim();
     if cleaned.chars().all(|c| c == '.') {
@@ -516,23 +566,6 @@ pub fn safe_name(name: &str) -> String {
     format!("{}{extension}", &stem[..end])
 }
 
-    fn heading(self) -> &'static str {
-        match self {
-            Purpose::Save => "Save the drawing",
-    purpose: Purpose,
-    request: SaveRequest,
-    name: String,
-    kind: usize,
-    /// The name field takes the keyboard when the card first appears.
-    fresh: bool,
-}
-
-impl NameCard {
-    fn new(purpose: Purpose, request: SaveRequest) -> NameCard {
-    fn kind_named(&self) -> Option<usize> {
-    fn choose_kind(&mut self, n: usize) {
-    fn answer(&self) -> Option<String> {
 #[cfg(test)]
-mod tests {
-                crate::save_kinds::kind_of("vsdx").unwrap(),
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/host/file_host/tests.rs"]
+mod tests;

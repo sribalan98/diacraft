@@ -1,79 +1,19 @@
-//! Kani proof harnesses for the engine's integer code of the `.diacraft` open and save: the limits of a read (`nativefile::open::limits_with`, GATE.e142.F1), whether a
-//! pass that fingerprints the model fits beside what the process holds (`nativefile::stamp_fits`) and the decision a model writer takes from two stamps
-//! (`nativefile::content_unchanged`); and the snap strengths (the text of a strength, `Strength::put` and `get`, and the pull of a strength
-//! on the screen as the snapping library is given it); and a resize of several shapes (the factor of a stretch and the carry of a coordinate); and, since
-//! The path of a save (`cmd::file::save_path`), what a window shows and the change a setting writes (`view::shown_by`, `view::change_from`),
-//! the zoom a snap takes and the reach of an alignment (`snap::takes_zoom`, `snap::alignment_reach`: the finding, real, and refused now), and the peak of a
-//! VSDX save (`cmd::file::save_peak`); and, the window made for a drawing with no page (`view::every_flag` and `set`'s fallback), the
-//! OpenDocument type of a name (`cmd::file::odg_variant_of_extension`), a connector's reroute setting (`draw::Reroute::from_code`), the axis a standard
-//! glue point leaves by, its number, and the better of two routes (`odg_glue::axes_of`, `id_of`, `better`), the classes of a save across and the type of a picture it
-//! holds (`across::classes::Classes`, `across::hold::picture_type`), the knots of a Freeform curve (`pen::freeform::knot`), a search's budget and a
-//! field a match touches (`find::Work::charge`, `replace::touches_field`), a run's case, a paragraph's direction and a step of indent (`formatting::Case::from_cells`,
-//! `Direction::from_cell`, `text::indent_to`), and a box inside a box (`select::box_inside`). Three laws failed on the old code and are fixed (gaps F37):
-//! `axes_of`, `Classes::add` and `has`, and `indent_to`. And, a followed link's percent sequences (`draw::links::percent_byte`, `percent_decode_bytes`, the work
-//! of `percent_decode`, and `hides`, what `hides_something` says), the readers of a picture's header (`draw::pictures::be16`, `be32`, `le16`, `le32`, `le_i32`,
-//! `jpeg_size`, `tiff_size`, `Format::drawn`), the fields' budget of a call (`draw::fields::Tally::charge`), a glued end's row of a connection point (`draw::change::glue_index`),
-//! a free callout's tip (`stencil::CalloutStyle::default_tip`), the shape a glued end landed on (`snap::Glue::shape`), a container's box,
-//! settings and a call's code (`draw::container::Rect`, `Resize`, `Heading`, `draw::ties::whole_code`), and the save checker's classes, tally, meter and closeness
-//! (`check::Class::bit`, `Tally`, `Meter`, `close`). One law failed on the old code and is fixed (gaps F38): `Rect::centre`. And, a field's
-//! type, whole number, calendar and order (`draw::shapedata::Kind::from_code`, `type_number`, `whole`, `calendar_name`, `listed_order`), a
-//! transparency's share, a gradient's angle and direction and a Quick Style (`formatting::share`, `radians_within_turn`, `GradientKind::of_dir`, `origin_of`, `dir_at`,
-//! `QuickStyle::at`, `variant`), and a layout's style code and a move off a page break (`draw::relayout::place_code`, `style_of_code`, `off_breaks`),
-//! a paragraph's alignment (`formatting::Align::from_cell`, `cell`), and the room of the browser's store of files (`memfs::admitted`, taken out of
-//! `admit`, and `bytes_after_put`, taken out of `put`). Two laws failed on the old code and are fixed (gaps F39):
-//! `radians_within_turn` and `QuickStyle::at` and `variant`.
+//! Kani proof harnesses of the engine's crate root, in the sections the `// ---` lines head: the `.diacraft` open and save in integers
+//! (`nativefile`), snap strengths, the window settings and a snap's zoom, a drawing with no page, a connector's reroute, a save across and a search's
+//! work, a followed link, a picture's header, a callout's tip, a glued end and a container, then Shape Data, formatting, a layout's style, a
+//! paragraph's alignment and the browser's store of files. The `connection_point_*` harnesses check connection-point counts and admission,
+//! generations, halving, row and part numbering, gap closing, midpoints, point types, normals and share rounding.
 //!
-//! Checks connection-point counts and admission, generations, halving, row and part numbering, gap closing, midpoints, point types,
-//! normals and share rounding. The private marker-number and edge helpers have harnesses beside them. The whole marker printer and parser together,
-//! the path formula's section scan and fractional share text through the float formatter exceeded the pilot limits (120 to 180 s).
-//!
-//! **A harness beside the code it proves**, in a child module that reaches its private items: `theme/custom/kani_proofs.rs` (the characters a custom
-//! colour set's name may hold), `draw/decor/backgrounds/kani_proofs.rs` (the shares, places, lengths and radii of the Sketch Paper's marks) and
-//! `graphmlfile/plane/kani_proofs.rs` (a place of a GraphML file is a place of the page).
-//!
-//! **Not proved:** `container::cycles::closing` (its walk taken out over marks kept in an array, the ties among three shapes ran past 300 s with
-//! CaDiCaL and with Kissat, and CBMC out of 20 GB walked from every place: a loop of the stack inside a loop of the roots, the trap of `put_in_order`; the walk is as it was);
-//! `relayout::spacing::spread` (two intervals ran past 300 s: the sort of the intervals beside four floats); `effects::rounded` (through `powi`, which Kani over-approximates,
-//! and the NaN check would fail at `0 * inf` of a power it makes up); `shapedata::is_language_tag` (`split` at a hyphen, the memchr trap) and `is_unset_date` (a decimal read
-//! from a text); `container::fit::Fitted::passed` (a hash set) and `connectors::Held` (hash maps), the futex trap; `fields::reads_the_page` (a resolver and a formula's text).
-//!
-//! **Not proved:** `percent_decode` and `hides_something` of a text (a text made by `str::from_utf8` has a length the solver does not know, and the decoder's
-//! `Vec::with_capacity` of it ran CBMC out of 8 GB for three bytes: the decoder is proved on bytes and the test of hidden characters on a text, apart); `percent_encode` (its
-//! `format!` of a byte in hexadecimal ran past 300 s for one byte); `jpeg_size` of any bytes, and of a segment of any code (every 11 bytes, and a symbolic code with the rest
-//! fixed, ran past 300 s: the walk of the segments; a baseline frame header of any size is proved); `fields::with_part` (a `TextPart` holds a `RawNode`: the drop trap); the
-//! `fields::Tally`'s walk of a shape's text (it takes a `Shape`); `callouts::outermost_paths` and `outermost_of` (the sort of a list of paths: two paths of one or two places ran
-//! CBMC out of 8 GB); `ties::Ties` (the `retain_sheets`, `add`, `remove`, the `drop_emptied`: it holds an index and a set of hash sets, and
-//! `HashMap::new()` alone reaches the futex `syscall`); `Ties::from_expr`'s cap (a formula's tree: the drop trap); `wf`, `hf` (`format!`); Change Shape's depth rule, its test of a
-//! frame cell that differs and the shift of `recentre` (each one expression inline in code that reads a document; `number_of` gives them finite numbers), `put_cell` and
-//! `merged_sheet` (maps of cells); `layers::glue_barred` and `standing_of` (a hash map of layers and a document); `check::cells::canonical`, `is_default` and `number_of`
-//! (strings through `trim`, `to_uppercase` and Unicode's blanks), and `close`'s symmetry (`close(a, b) == close(b, a)`: the two subtractions are a second circuit, past 300 s; it
-//! holds by IEEE's subtraction, `a - b == -(b - a)`); `cmd::file::save_path` again (a later change left it as an earlier harness proves it).
-//!
-//! **Not proved:** `literal_of(quoted(t))` (a text of one character ran CBMC out of 20 GB alone, and of three past 300 s, through `trim` and the pushes of a
-//! `String`); `Classes::words` (21 pushes of a `String` beside symbolic bits, past 300 s); `classes::plain`, `Reroute::from_word` and the other words of the commands (strings);
-//! `Target::of` (through `kind_of_extension`, below) and `OpenFile::extension` (an open file is made from a path and bytes); the copy room of `odgfile::save::save_model`, the split
-//! of `settle::route_after_within`'s tries, the budgets of `Crossings`, `GluedPoints::of`, `jumps::route_read` and the other counters of (each a comparison and a
-//! subtraction inline in code that reads a document or keeps a map; the cost tests count them); `hold::resolve`, `hold::is_object_part`, `signatures_of` (paths, a `Part`, a document);
-//! `charge_bytes` and `select::charge` (their refusals are made with `format!`; the rule is `Work::charge`'s); `bound_of` and `Walker::to` (a place's text, and `char_indices` of a
-//! symbolic text); `label::upright` (`rem_euclid`, Kani's float remainder); `pieces_needed`, `step_end`, `square_corner` and `pencil::bow_of` (six to eight floats through `hypot`,
-//! a division and `sqrt`); `memberships` (it reads a document).
-//!
-//! **Not proved:** the charge `changed_by_edit` makes and the dispatch of `commit_changed_with` (calc: an `EvalCtx` is made with hash maps and a
-//! `Clock`, and what the standard library does then reaches the foreign function `syscall`, which Kani 0.68 does not model; the dispatch needs a `Document`); `cmd::window::label`
-//! (words) and `VsdxHeld::holds_windows_alone` (a holder of lists).
-//!
-//! **Not proved here: the kind a file's extension names** (`nativefile::kind_of_extension`). A text of symbolic characters made through `str::from_utf8` did not finish in 240 s,
-//! and one pushed a character at a time into a `String` ran out of 20 GB for an extension of eight; the unit tests of `nativefile` hold it. **Nor the pages of **
-//! (`draw::pages::next_id`, `background_place`, `set_page_type`): they read a `Document`, and one `diacraft_doc::Page::new` and its drop, alone, ran past 180 s (three pages
-//! and a change of type past 300 s): the drop of a page's shape list, whose shapes hold shape lists, is unrolled at every level. Their unit tests and those of
-//! `cmd/page` hold them.
+//! Other laws sit beside the code they prove, in the Kani files of `cmd`, `draw`, `draw/place`, `draw/place/scale`, `draw/connect/odg_glue`,
+//! `draw/pen/freeform`, `draw/find/replace`, `draw/data/fields`, `draw/relayout/breaks`, `formatting/look/case`, `formatting/text`,
+//! `formatting/effects`, `io/check/compare/tally`, `io/check/meter`, `io/check/cells`, `theme/custom`, `draw/decor/backgrounds` and
+//! `graphmlfile/plane`. What is not proved here, and why, is the last section of this file.
 
 use diacraft_doc::stamp::Stamp;
 
 use crate::nativefile::open::{READ_BUDGET, limits_with};
 use crate::nativefile::{content_unchanged, stamp_fits};
 
-/// `limits_with` (GATE.e142.F1): for every reservation, the memory of the read is what was reserved, capped at [`READ_BUDGET`], so never more than the
 macro_rules! strength_text_law {
     ($($name:ident: $n:literal, $numbers:tt),* $(,)?) => {
         $(
@@ -113,6 +53,7 @@ const STRENGTH_KINDS: &[u8; 8] = b"059/:+ a";
 /// after them, so bytes of these in each place stand for every bytes of ASCII of that length whose sequences decode to these values.
 const LINK_KINDS: &[u8; 13] = b"%0279ACFafg \x01";
 
+/// `limits_with`: for every reservation, the memory of the read is what was reserved, capped at [`READ_BUDGET`], so never more than the
 /// process's budget (`diacraft_vsdx::MAX_MEMORY`) or the package's own (`diacraft_native::MAX_MEMORY`); every other limit is the package's default; and it
 /// does not panic. Two-sided: a reservation under the budget is given exactly, so a `limits_with` that always gave the budget fails.
 #[kani::proof]
@@ -147,7 +88,7 @@ fn a_fingerprint_that_fits_beside_a_hold_fits_beside_any_smaller_one() {
     kani::cover!(stamp_fits(held) & !stamp_fits(held.saturating_add(1)), "the last hold a pass fits beside");
 }
 
-/// `content_unchanged` (the decision a model writer takes, 4.4): `Some(true)` exactly when the drawing has the stamp it was read with and its content now has the
+/// `content_unchanged` (the decision a model writer takes): `Some(true)` exactly when the drawing has the stamp it was read with and its content now has the
 /// same, `Some(false)` exactly when both are there and differ, and `None` when either is missing. It reads the two stamps and nothing else.
 #[kani::proof]
 fn the_content_is_unchanged_exactly_when_both_stamps_are_there_and_equal() {
@@ -217,7 +158,7 @@ fn a_strength_is_put_exactly_when_its_index_and_pixels_are_in_range() {
 ///
 /// **Not proved: that a target pulls exactly when `d * zoom` is within the pixels, and that a stronger pull reaches whatever a weaker one does.** Either asks the solver to show two
 /// products of the same two floats equal (the library's and the harness's, or two of the library's): a harness of each ran past 150 s (the second circuit,
-/// `docs/development.md`, Proofs), where this one takes a second. The library's own tests hold the boundary.
+/// `docs/proofs.md`, "Traps"), where this one takes a second. The library's own tests hold the boundary.
 #[kani::proof]
 fn a_target_pulls_only_at_a_distance_and_zoom_that_are_numbers() {
     let px: u16 = kani::any();
@@ -238,16 +179,7 @@ fn a_target_pulls_only_at_a_distance_and_zoom_that_are_numbers() {
     kani::cover!(!pulls & (d > 0.0) & (zoom > 0.0), "a target out of reach");
 }
 
-// --- A resize of several shapes (`draw/scale.rs`) ---
-/// NaN, zero for a new length of zero (and for one so small beside the old that the quotient rounds to 0: the first form of this law, zero **exactly** for a zero length, failed
-    let got = crate::draw::scale_factor(old, new);
-    assert!(crate::draw::scale_carry(old_low, old_low, new_low, scale) == new_low);
-    assert!(crate::draw::scale_carry(f64::NAN, old_low, new_low, scale).is_nan());
-}
-
-// ---: the path of a save, the window settings, the zoom of a snap (the finding) ---
-/// `save_path` (the design's 4.1, and the `.odg` model writer) over its **whole** product space: every working file (none, `.diacraft`, VSDX, `.odg`), stencil
-    use crate::cmd::{SavePath, Target, Why, save_path};
+// --- The window settings, the zoom of a snap ---
 
 /// The four `Option<bool>` of a set of window flags, drawn whole.
 fn any_flags() -> diacraft_doc::WindowFlags {
@@ -307,11 +239,11 @@ fn a_window_shows_what_its_part_holds_and_a_change_writes_only_what_differs() {
     kani::cover!(change.is_empty() & !wanted.is_empty(), "settings wanted that are shown already");
 }
 
-/// **The snap at a tiny zoom** (the finding; `snap::takes_zoom`, `snap::alignment_reach`): for **every** zoom above 0, a snap takes it exactly when the reach of an
+/// **The snap at a tiny zoom** (`snap::takes_zoom`, `snap::alignment_reach`): for **every** zoom above 0, a snap takes it exactly when the reach of an
 /// alignment at the strongest pulls (999 points for the points, the outlines and the guides) of a subject whose shapes lie in its box is a distance on the page, and a target at
-/// `ALIGN_REACH` is then within it. So the commands refuse no zoom at which an alignment works, and take none at which it does not. **The finding was real**: a zoom above 0 at which
-/// the reach is an infinity, which `craft_snap::Reach::Document` reads as no reach, so nothing lined up, is reached (the cover); the commands took it until a later change. A weaker pull
-/// is no farther (a quotient by the same zoom of a smaller number): not asked here, since it is a second divider (`docs/development.md`, Proofs, the second circuit).
+/// `ALIGN_REACH` is then within it. So the commands refuse no zoom at which an alignment works, and take none at which it does not. **Such a zoom is real**: a zoom above 0 at which
+/// the reach is an infinity, which `craft_snap::Reach::Document` reads as no reach, so nothing lined up, is reached (the cover), and the commands refuse it. A weaker pull
+/// is no farther (a quotient by the same zoom of a smaller number): not asked here, since it is a second divider (`docs/proofs.md`, Traps, the second circuit).
 #[kani::proof]
 fn a_snap_takes_a_zoom_exactly_when_the_strongest_alignment_reaches_a_distance() {
     use crate::snap::{ALIGN_REACH, STRENGTH_MAX, Strength, alignment_reach, takes_zoom};
@@ -346,10 +278,7 @@ fn an_alignment_reaches_at_least_its_own_reach_and_is_never_a_nan() {
     kani::cover!(reach.is_infinite() & (overhang < f64::MAX) & takes_zoom(zoom), "an overhang near the largest number at a zoom a snap takes");
 }
 
-    use crate::cmd::save_peak;
-// ---: the window of a drawing with no page, the OpenDocument type of a name, the reroute of a connector, the
-// glue of a standard connector's ends, the classes a save across names and the type of a picture it holds, the knots of a Freeform,
-// a search's work, a field a match touches and a quoted string, the case, the direction and the indent of a paragraph, and a box inside a box ---
+// --- The window of a drawing with no page, the reroute of a connector, the classes a save across names and the type of a picture it holds, and a search's work ---
 
 /// `view::every_flag` and the fallback of `view::set` for a drawing with no page (`change.over(&every_flag(shown))`), for **every** four settings shown and four flags
 /// wanted: every flag of what is shown is given, the window shows what is shown, and the window made holds every flag, each the wanted one where it was given and differs and what is
@@ -376,7 +305,6 @@ fn a_window_made_for_a_drawing_with_no_page_holds_every_flag_as_shown_and_the_wa
     kani::cover!(after != shown, "a setting that changes what the drawing shows");
 }
 
-    use crate::cmd::odg_variant_of_extension;
 /// `draw::Reroute::from_code` for **every** `ConFixedCode`, a number or not: 1, 2 and 3 are their settings for a number nearer to them than a half
 /// (from just above 0.5 to just below 1.5, and so on), and every other number (0, the 4, 5 and 6 files hold for whole-shape glue, the halves themselves, an infinity, a number that is
 /// not one) reads as 0, Freely. Each setting is read back from its own code.
@@ -403,12 +331,9 @@ fn a_connectors_reroute_setting_is_its_code_to_the_nearest_whole_number_and_free
     kani::cover!((got == Reroute::Freely) & (code == 1.5), "a half reads as freely");
 }
 
-/// **The law failed on the old code**: a direction whose two parts add up past the largest number (1.56E308 and 2.39E307) had an infinite tolerance and left by both.
-    use crate::draw::{axes_of, id_of};
-    use crate::draw::better_of;
 /// `across::classes::Classes` (the classes of what a save across leaves or carries, a bit for each word of the vocabulary) for **every** two classes put into an empty
 /// set and every class asked: a class is in exactly when it was put in and is a bit of the set (below 32); a class put in takes no other with it, and nothing past the bits is ever
-/// put in or found; and the set is empty exactly when neither was such a class. **The law failed on the old code**: a class past `u32::MAX` was taken for the bit 31.
+/// put in or found; and the set is empty exactly when neither was such a class. **A class past the bits is in no set**: a class past `u32::MAX` is not taken for the bit 31.
 /// (Its `words` are not asked: 21 pushes of a `String`, each beside a symbolic bit, ran past 300 s; the
 /// unit test holds them.)
 #[kani::proof]
@@ -448,7 +373,6 @@ fn the_type_of_a_picture_is_an_emf_by_its_first_record_and_a_bitmap_by_its_signa
     kani::cover!((got == Some("Bitmap")) & (len == 2), "a BMP's two bytes");
 }
 
-    use crate::draw::pen::{MAX_CUBICS, knot};
 /// `find::Work::charge` (the budget of steps of one search, charged before the work) for **every** limit and three charges in a row: each is refused exactly when the steps
 /// charged so far, as far as the largest number goes, pass the limit, so **a search refused stays refused**, and what it has used never goes down.
 #[kani::proof]
@@ -471,12 +395,7 @@ fn a_search_is_refused_exactly_when_what_it_charged_passes_its_limit_and_stays_r
     kani::cover!(refused & (limit == u64::MAX - 1), "a search refused at the largest limit");
 }
 
-    use crate::draw::find::touches_field;
-}
-    use crate::formatting::{Case, Direction, SMALL_CAPS_BIT};
-/// **The law failed on the old code**: from about minus half the largest number up, or half of it down, the count of quarter inches was an infinity, and so was the step.
-    use crate::formatting::{INDENT_STEP, Indent, MAX_INDENT, indent_to};
-    use crate::draw::box_inside;
+// ---- A followed link, a picture's header, a callout's tip, a glued end and a container ------------------------------------
 
 /// The value of a hexadecimal digit, by its ASCII place (the law's own, not the code's `to_digit`).
 fn hex_value(b: u8) -> Option<u8> {
@@ -728,8 +647,6 @@ fn every_picture_format_is_drawn_but_a_gif_and_a_tiff() {
     kani::cover!(!format.drawn(), "a format held and not drawn");
 }
 
-    use crate::draw::fields::{MAX_FIELDS, Tally};
-    let got = crate::draw::glue_index(&c);
 /// `stencil::CalloutStyle::default_tip` (where a free callout's leader ends) for **every** one of the fourteen styles in US and metric drawings, every width of the callout
 /// from 0 to half the largest number and every count of drawing units to an inch up to it: a point below the box (never above its bottom), off its right side for the right bracket and
 /// no further right than the box's first quarter for every other, never no number. One style only has its leader leave by the right (the right bracket).
@@ -781,8 +698,8 @@ fn any_box() -> crate::draw::container::Rect {
 }
 
 /// `draw::container::Rect::centre` (the middle of a shape's box, which says the container it is in, and the place a member on an edge keeps) for **every** box of
-/// finite sides in order: the middle is in the box, and is no infinity; its width and height are not negative. **Failed on the old code** (sides past half the largest number summed
-/// to an infinity; gaps F38).
+/// finite sides in order: the middle is in the box, and is no infinity; its width and height are not negative. **It holds for the largest sides too**: the middle is no half of the
+/// sides' sum, which is an infinity for sides past half the largest number.
 #[kani::proof]
 fn a_boxs_middle_is_in_it_whatever_its_sides() {
     let a = any_box();
@@ -862,13 +779,7 @@ fn a_calls_code_is_a_whole_number_below_a_million_and_nothing_is_cut_from_it() {
     kani::cover!(got.is_none() & (code > 0.0) & (code < 1.0), "a fraction");
 }
 
-/// `check::Class::bit` and the checker's `Tally` (the classes of what a save would lose, and what it counts of each) for **every** class of `ALL` (25 since
-/// added the comments; at most the 32 bits of a set), two adds of any counts and a set of flags: each class has a bit of its own, below 2 to the number of classes;
-/// an add counts only its class, held at the largest number; and the flags add one to each class they hold. (wrote the bound as 2^24, for the 24 classes there were
-/// then: the harness failed on main once added the 25th, a law stated with a count that changed, not a fault of the code; it by `ALL`.)
-    use crate::check::{ALL, Tally};
-    use crate::check::Meter;
-    use crate::check::close;
+// ---- Shape data, formatting, a layout's style, a paragraph's alignment and the browser's files ----
 
 /// `shapedata::Kind::from_code` and `code` (the `Type` cell's number) for **every** `i64`: a kind exactly from 0 to 7, whose number is the one given;
 /// and every kind of the eight, in the order of `Kind::ALL`, is its own place there and reads back from its number.
@@ -966,7 +877,6 @@ fn a_transparency_is_a_share_from_nothing_to_all_on_half_percent_steps() {
     kani::cover!((s > 0.0) & (s < 1.0) & (p > 50.0), "a share between");
 }
 
-    use crate::formatting::radians_within_turn;
 /// `formatting::GradientKind::of_dir` and `origin_of` (the table) for **every** `FillGradientDir` byte: one kind each, the linear exactly for 0 and the path
 /// from 13 up; an origin exactly for the radial and the rectangular ones, and a rectangular one is never at the middle of an edge; and for every direction from 0 to 13 (each one
 /// in turn), `dir_at` of its kind and its origin gives it back, and a direction past 13 is the path's own, 13.
@@ -1102,7 +1012,6 @@ fn a_layouts_place_style_code_reads_back_as_its_style_and_every_code_is_one_styl
     kani::cover!(one_axis, "a compact tree along one axis");
 }
 
-    use crate::draw::relayout::{BREAK_TOUCH as TOUCH, off_breaks};
 /// `shapedata::type_number` (the whole number a `Type` cell's number is) for **every** number: a whole number exactly when the number is finite, has no
 /// fraction and is at most 2^53 in size, and then the number itself, nothing cut; and the kind it names (`Kind::from_code`) exactly for 0 to 7, whose code is the number, so never
 /// for 2.5, -0.5 or 7.5.
@@ -1509,3 +1418,48 @@ fn connection_point_fractional_share_text_rounds_to_the_nearest_billionth() {
     kani::cover!(got == k, "exact at nine decimal places");
     kani::cover!((n == 3) & (got > k), "exact half-billionth tie rounds up");
 }
+
+// --- Not proved here ---
+
+// The private marker-number and edge helpers have harnesses beside them. The whole marker printer and parser together, the path formula's section
+// scan and fractional share text through the float formatter run past 120 to 180 s.
+//
+// **Not proved here:** `container::cycles::closing` (its walk over marks kept in an array: the ties among three shapes ran past 300 s with CaDiCaL
+// and with Kissat, and CBMC out of 20 GB walked from every place: a loop of the stack inside a loop of the roots, the trap of `put_in_order`);
+// `relayout::spacing::spread` (two intervals ran past 300 s: the sort of the intervals beside four floats); `effects::rounded` (through `powi`, which
+// Kani over-approximates, and the NaN check would fail at `0 * inf` of a power it makes up); `shapedata::is_language_tag` (`split` at a hyphen, the
+// memchr trap) and `is_unset_date` (a decimal read from a text); `container::fit::Fitted::passed` (a hash set) and `connectors::Held` (hash maps),
+// the futex trap; `fields::reads_the_page` (a resolver and a formula's text).
+//
+// **Not proved here:** `percent_decode` and `hides_something` of a text (a text made by `str::from_utf8` has a length the solver does not know, and
+// the decoder's `Vec::with_capacity` of it ran CBMC out of 8 GB for three bytes: the decoder is proved on bytes and the test of hidden characters on
+// a text, apart); `percent_encode` (its `format!` of a byte in hexadecimal ran past 300 s for one byte); `jpeg_size` of any bytes, and of a segment
+// of any code (every 11 bytes, and a symbolic code with the rest fixed, ran past 300 s: the walk of the segments; a baseline frame header of any size
+// is proved); `fields::with_part` (a `TextPart` holds a `RawNode`: the drop trap); the `fields::Tally`'s walk of a shape's text (it takes a `Shape`);
+// `callouts::outermost_paths` and `outermost_of` (the sort of a list of paths: two paths of one or two places ran CBMC out of 8 GB); `ties::Ties`
+// (`retain_sheets`, `add`, `remove` and `drop_emptied`: it holds an index and a set of hash sets, and `HashMap::new()` alone reaches the futex
+// `syscall`); `Ties::from_expr`'s cap (a formula's tree: the drop trap); `wf`, `hf` (`format!`); Change Shape's depth rule, its test of a frame cell
+// that differs and the shift of `recentre` (each one expression inline in code that reads a document; `number_of` gives them finite numbers),
+// `put_cell` and `merged_sheet` (maps of cells); `layers::glue_barred` and `standing_of` (a hash map of layers and a document);
+// `check::cells::canonical`, `is_default` and `number_of` (strings through `trim`, `to_uppercase` and Unicode's blanks), and `close`'s symmetry
+// (`close(a, b) == close(b, a)`: the two subtractions are a second circuit, past 300 s; it holds by IEEE's subtraction, `a - b == -(b - a)`).
+//
+// **Not proved here:** `literal_of(quoted(t))` (a text of one character ran CBMC out of 20 GB alone, and of three past 300 s, through `trim` and the
+// pushes of a `String`); `Classes::words` (21 pushes of a `String` beside symbolic bits, past 300 s); `classes::plain`, `Reroute::from_word` and the
+// other words of the commands (strings); `Target::of` (through `kind_of_extension`, below) and `OpenFile::extension` (an open file is made from a
+// path and bytes); the copy room of `odgfile::save::save_model`, the split of `settle::route_after_within`'s tries, the budgets of `Crossings`,
+// `GluedPoints::of`, `jumps::route_read` and the other counters of a route's cost (each a comparison and a subtraction inline in code that reads a
+// document or keeps a map; the cost tests count them); `hold::resolve`, `hold::is_object_part`, `signatures_of` (paths, a `Part`, a document);
+// `charge_bytes` and `select::charge` (their refusals are made with `format!`; the rule is `Work::charge`'s); `bound_of` and `Walker::to` (a place's
+// text, and `char_indices` of a symbolic text); `label::upright` (`rem_euclid`, Kani's float remainder); `pieces_needed`, `step_end`, `square_corner`
+// and `pencil::bow_of` (six to eight floats through `hypot`, a division and `sqrt`); `memberships` (it reads a document).
+//
+// **Not proved here:** the charge `changed_by_edit` makes and the dispatch of `commit_changed_with` (calc: an `EvalCtx` is made with hash maps and a
+// `Clock`, and what the standard library does then reaches the foreign function `syscall`, which Kani 0.68 does not model; the dispatch needs a
+// `Document`); `cmd::window::label` (words) and `VsdxHeld::holds_windows_alone` (a holder of lists).
+//
+// **Not proved here: the kind a file's extension names** (`nativefile::kind_of_extension`). A text of symbolic characters made through
+// `str::from_utf8` did not finish in 240 s, and one pushed a character at a time into a `String` ran out of 20 GB for an extension of eight; the unit
+// tests of `nativefile` hold it. **Nor the page laws** (`draw::pages::next_id`, `background_place`, `set_page_type`): they read a `Document`, and one
+// `diacraft_doc::Page::new` and its drop, alone, ran past 180 s (three pages and a change of type past 300 s): the drop of a page's shape list, whose
+// shapes hold shape lists, is unrolled at every level. Their unit tests and those of `cmd/page` hold them.

@@ -1,25 +1,12 @@
 //! Vertical text: `TextDirection` 1.
 //!
-//! With `TextDirection` 1 the characters run down the block, columns stack from the right edge to the left, `VerticalAlign` 0, 1 and 2 seat
-//! the text from the right edge, the middle or the left edge, and `HAlign` 0 starts a column at the area's top. That is the layout across,
-//! turned a quarter clockwise: a line is a column, the start of a line is the top, the top of a line box is its right side, and the line a
-//! text wraps against is the block's height. So the layout is **done across, in a block turned the other way up, and the result is turned**
-//! (ours: no source says more than the rules above, and they are what a turn gives):
-//!
-//! * the block laid out across is as wide as the real one is tall, as tall as it is wide, and its margins turn with it: the real top margin
-//!   is the start of a line, the bottom one its end, the right one the top of the stack and the left one its bottom;
-//! * a point `(u, v)` of that layout (`u` along the line from the left, `v` up from the bottom) is the real point `(v, height - u)`.
-//!   So the `x` of a baseline, of a line box's top and bottom is the `v` it had, and a line's `x` and `width` are lengths down the block;
-//! * a letter that is not East Asian lies on its side: its run has `turned` set, its origin is where the turn puts it, and the renderer
-//!   turns its outline a quarter clockwise about it. An East Asian character stands upright: it is centred across the column
-//!   and in its cell down it, and the run it is in is not turned. A bullet is drawn like the letters;
-//! * the lines through and under text are turned with the rest, so an underline lies down the baseline side of the column, which is its
-//!   left (ours), **except in a run of Japanese or Korean, whose underline lies on the right of the characters**, as the Text
-//!   dialog's page says (design call, which replaced for those two languages): see
-//!   [`turn_decoration`].
-//!
-//! **Cost.** One pass over the glyphs after the layout across, and one more over the source characters, each once: a glyph is copied once, however the
-//! way up changes along the line (`work::glyph_copies` counts it).
+//! The characters run down the block, columns stack from the right edge to the left, `VerticalAlign` 0, 1 and 2 seat the text from the right
+//! edge, the middle or the left edge, and `HAlign` 0 starts a column at the area's top. That is the layout across turned a quarter clockwise,
+//! so the layout is **done across, in a block turned the other way up, and the result is turned** (no source says more than those
+//! rules, and they are what a turn gives). The lines through and under text turn with the rest, so an underline lies on the left of the
+//! column, except in a run of Japanese or Korean, whose underline lies on the right (`turn_decoration`). **Cost.**
+//! One pass over the glyphs after the layout across and one over the source characters: a glyph is copied once, however the way up changes
+//! along the line (`work::glyph_copies` counts it).
 
 use diacraft_fonts::script::slot_of;
 use diacraft_fonts::{Face, FontDb, FontSlot};
@@ -42,7 +29,8 @@ fn upright(c: char) -> bool {
 }
 
 /// Lay `runs` out down a block (`TextDirection` 1). `width` is the block's width and `block.height` its height, in paper inches, as for
-/// text across.
+/// text across. The block laid out across is as wide as the real one is tall and as tall as it is wide, and its margins turn with it: the
+/// real top margin is the start of a line, the bottom one its end, the right one the top of the stack and the left one its bottom.
 pub(crate) fn lay_out_down(runs: &[Run], block: &BlockFormat, width: Option<f64>, db: &FontDb) -> Laid {
     let across = BlockFormat {
         left_margin: block.top_margin,
@@ -67,7 +55,8 @@ pub(crate) fn lay_out_down(runs: &[Run], block: &BlockFormat, width: Option<f64>
     turn(laid, &source, height)
 }
 
-/// The real point of a point of the layout across.
+/// The real point of a point of the layout across: `(u, v)`, `u` along the line from the left and `v` up from the bottom, is `(v, height - u)`.
+/// So the `x` of a baseline and of a line box's top and bottom is the `v` it had, and a line's `x` and `width` are lengths down the block.
 fn point(u: f64, v: f64, height: f64) -> (f64, f64) {
     (v, height - u)
 }
@@ -113,7 +102,10 @@ fn turn_decoration(d: &Decoration, centre: f64, height: f64) -> Decoration {
     Decoration { vertical: true, x0: height - d.x1, x1: height - d.x0, top, right_of: None, ..*d }
 }
 
-/// A run's glyphs, in runs of the same way up: the letters on their sides together and the upright letters together.
+/// A run's glyphs, in runs of the same way up: the letters on their sides together and the upright letters together. A letter that is not
+/// East Asian lies on its side: its run has `turned` set, its origin is where the turn puts it, and the renderer turns its outline a quarter
+/// clockwise about it. An East Asian character stands upright, centred across the column and in its cell down it. A bullet is
+/// drawn like the letters.
 fn turn_run(run: &GlyphRun, source: &[char], centre: f64, height: f64, out: &mut Vec<GlyphRun>) {
     let (ascent, descent) = shares(&run.face);
     let mut open: Option<GlyphRun> = None;

@@ -1,6 +1,6 @@
 //! The shape operations: Union, Combine, Fragment, Intersect, Subtract, Join, Trim, Offset and Fit Curve. The rules are in
-//! `draw/shapeops/` and `docs/editing-commands.md` ("Shape operations", "Join and Trim" and "Offset and Fit Curve").
-//! Update Alignment Box, the last item of the same menu, is `draw/align_box`.
+//! `draw/shapeops/` and `docs/commands/draw.md` ("Shape operations", "Join and Trim" and "Offset and Fit Curve").
+//! Update Alignment Box, the last item of the same menu, is `draw/place/align_box`.
 //!
 //! Each takes `ids`, the shapes to work on, the first named being the first shape (SHAPEOPS-PRIMARY), and `page`; Offset also a `distance` and Fit Curve a
 //! `tolerance` and `flags`. Each is one undo step, and one that is refused changes nothing and adds no step. A Fit Curve that finds nothing to make smaller
@@ -8,22 +8,23 @@
 
 use serde_json::{Value, json};
 
-use super::params::{optional_whole, required_ids, required_number};
-use super::{CommandSpec, has_document};
 use crate::Session;
+use crate::cmd::params::{optional_whole, required_ids, required_number};
+use crate::cmd::{CommandSpec, has_document};
 use crate::draw::{self, Op, ShapeOpsArgs};
 use crate::error::{Result, bad, failed};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+#[expect(clippy::too_many_lines, reason = "command table")]
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             "shape.union",
             "Union",
             ["Developer", "Shape Design", "Operations"],
             None,
-            "ids: array of whole numbers, the shapes to unite, two at least, all on the page or all members of one group, the first named being the first shape: \
-             one new shape with the outline of all of them, in front, with the first shape's text and formatting, and the originals gone; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the shapes to unite, two at least, all on the page or all members of one group, the first named \
+             being the first shape. They make one shape with the outline of all of them, in front, with the first shape's text and formatting, \
+             and the originals are gone; page: whole number, optional. The id of the page (default: the first page holding all the shapes)",
             has_document,
             union
         ),
@@ -32,10 +33,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Combine",
             ["Developer", "Shape Design", "Operations"],
             None,
-            "ids: array of whole numbers, the shapes to combine, two at least, all on the page or all members of one group, the first named being the first shape: \
-             one new shape with a section for each section of each original, in front, so that where they overlapped there is a hole, with the first shape's \
-             text and formatting, and the originals gone; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the shapes to combine, two at least, all on the page or all members of one group, \
+             the first named being the first shape. One shape is made with a section for each section of each original, in \
+             front, so that where they overlapped there is a hole, with the first shape's text and formatting. The originals \
+             go; page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             combine
         ),
@@ -44,10 +45,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Fragment",
             ["Developer", "Shape Design", "Operations"],
             None,
-            "ids: array of whole numbers, the shapes to break up, one at least, all on the page or all members of one group, the first named being the first shape: \
-             a new shape for each region the shapes make together, lines among them cutting the regions, in front, with the first shape's formatting and no text, \
-             and the originals gone; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the shapes to break up, one at least, all on the page or all members of one \
+             group, the first named being the first shape. They make a shape for each region the shapes make together, \
+             lines among them cutting the regions, in front, with the first shape's formatting and no text. The originals \
+             are gone; page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             fragment
         ),
@@ -56,9 +57,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Intersect",
             ["Developer", "Shape Design", "Operations"],
             None,
-            "ids: array of whole numbers, the shapes to intersect, two at least, all on the page or all members of one group, the first named being the first shape: \
-             one new shape for the area all of them cover, in front, with the first shape's text and formatting, and the originals gone, and refused when no area is \
-             common to all; \
+            "ids: array of whole numbers, the shapes to intersect, two at least, all on the page or all members of one \
+             group, the first named being the first shape. One shape is made for the area all of them cover, in front, \
+             with the first shape's text and formatting, and the originals go. A call with no common area is refused; \
              page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             intersect
@@ -68,10 +69,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Subtract",
             ["Developer", "Shape Design", "Operations"],
             None,
-            "ids: array of whole numbers, the shapes, two at least, all on the page or all members of one group: the area of every shape after the first is taken \
-             away from the first, which stays the same shape with its id, text, data, glue and place, and the others are deleted, and refused when nothing of the \
-             first is left; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the shapes, two at least, all on the page or all members of one group. The \
+             area of every shape after the first is taken away from the first, which stays the same shape with its \
+             id, text, data, glue and place, and the others are deleted. It is refused when nothing of the first is \
+             left; page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             subtract
         ),
@@ -80,9 +81,9 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Join",
             ["Developer", "Shape Design", "Operations"],
             None,
-            "ids: array of whole numbers, the shapes to join, two at least, all on the page or all members of one group, the first named being the first shape: \
-             one new shape, in front, with the first shape's text and formatting and one section for each chain of their paths whose ends meet, \
-             and the originals gone; \
+            "ids: array of whole numbers, the shapes to join, two at least, all on the page or all members of one \
+             group, the first named being the first shape. They make one shape, in front, with the first shape's text \
+             and formatting and one section for each chain of their paths whose ends meet. The originals are gone; \
              page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             join
@@ -92,10 +93,10 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Trim",
             ["Developer", "Shape Design", "Operations"],
             None,
-            "ids: array of whole numbers, the shapes to trim, one at least, all on the page or all members of one group, the first named being the first shape: \
-             a new shape for each stretch of their paths between the places where the paths cross or touch, in front, with the first shape's formatting \
-             and no text, and the originals gone; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the shapes to trim, one at least, all on the page or all members of one group, \
+             the first named being the first shape. They make a shape for each stretch of their paths between the places \
+             where the paths cross or touch, in front, with the first shape's formatting and no text. The originals are \
+             gone; page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             trim
         ),
@@ -104,11 +105,11 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Offset",
             ["Developer", "Shape Design", "Operations"],
             None,
-            "ids: array of whole numbers, the shapes to offset, one at least, all on the page or all members of one group; \
-             distance: number above 0, at least 0.0001, in the cells' own units (inches on a page of the default scale, the drawing's units on a scaled one): for each path of each shape two new shapes in front, \
-             one on each side of it (outside and inside a closed path, left and right of an open one), each a path a distance from it with the line format of its own \
-             original, no fill and no text, and the originals stay, and a side that vanishes (an inner path of a shape narrower than the distance) is not made; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the shapes to offset, one at least, all on the page or all members of one group; distance: number above 0, at least \
+             0.0001, in the cells' own units. These are inches on a page of the default scale, the drawing's units on a scaled one. For each path of each \
+             shape two shapes are made in front, one on each side of it (outside and inside a closed path, left and right of an open one). Each is a path a \
+             distance from it with the line format of its own original, no fill and no text, and the originals stay. A side that vanishes (an inner path of a \
+             shape narrower than the distance) is not made; page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             offset
         ),
@@ -117,12 +118,12 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Fit Curve",
             ["Developer", "Shape Design", "Operations"],
             None,
-            "ids: array of whole numbers, the shapes to fit, one at least, all on the page or all members of one group: each stays the same shape, and the paths that can \
-             be made of fewer segments (lines, splines and with flag 2 arcs) within the tolerance get their rows replaced, its box refitted unless it keeps its size, and the answer's not_fitted lists the shapes left as they were that hold something to fit (the tolerance was too tight, or the library gave up); \
-             tolerance: number of 0 or more, in the cells' own units like the distance, how far the new paths may stray from the old ones (0 asks for an exact match and changes nothing); \
-             flags: whole number, optional, 0 or a sum of 1 (periodic splines: a closed path is fitted as a loop), 2 (circular arcs for what is circular) and 4 (break at \
+            "ids: array of whole numbers, the shapes to fit, one at least, all on the page or all members of one group. Each stays the same shape, and the paths that can \
+             be made of fewer segments (lines, splines and with flag 2 arcs) within the tolerance get their rows replaced. Its box is refitted unless it keeps its size. The answer's not_fitted lists the shapes left as they were that hold something to fit (the tolerance was too tight, or the library gave up); \
+             tolerance: number of 0 or more, in the cells' own units like the distance. It is how far the fitted paths may stray from the old ones (0 asks for an exact match and changes nothing); \
+             flags: whole number, optional. It is 0 or a sum of 1 (periodic splines: a closed path is fitted as a loop), 2 (circular arcs for what is circular) and 4 (break at \
              abrupt changes of direction); \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+             page: whole number, optional. The id of the page (default: the first page holding all the shapes)",
             has_document,
             fit_curve
         ),
@@ -131,11 +132,11 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Update Alignment Box",
             ["Developer", "Shape Design", "Operations"],
             None,
-            "ids: array of whole numbers, the shapes, one at least, of the page or members of groups: the width and height of each become those of the box round what it \
-             draws (for a group, round its members and its own paths), and nothing drawn moves on the page. A shape with `LockCalcWH`, a 1-D shape, a guide, a picture, \
-             a shape with no path that is no group, one whose formulas would move a point, and one in a group with `LockGroup` are left as they are, and one on a locked \
-             layer is passed over, each listed in the answer's `skipped` with its words. When every shape named is left so, the command is refused in the words of the first; \
-             page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
+            "ids: array of whole numbers, the shapes, one at least, of the page or members of groups. The width and height of each become those of the box round \
+             what it draws (for a group, round its members and its own paths), and nothing drawn moves on the page. A shape with `LockCalcWH`, a 1-D shape, a \
+             guide, a picture, a shape with no path that is no group, one whose formulas would move a point, and one in a group with `LockGroup` are left as they \
+             are. One on a locked layer is passed over, and each is listed in the answer's `skipped` with its words. When every shape named is left so, the \
+             command is refused in the words of the first; page: whole number, optional, the id of the page (default: the first page holding all the shapes)",
             has_document,
             update_alignment_box
         ),
@@ -153,7 +154,7 @@ fn operate(s: &mut Session, p: &Value, op: Op, args: &ShapeOpsArgs) -> Result<Va
     let id = op.id();
     let ids = required_ids(p, "ids", id)?;
     let named = optional_whole(p, "page", id)?;
-    let doc = s.document().ok_or_else(|| failed(id, "no document open"))?;
+    let doc = s.document_or(id)?;
     let page = draw::page_holding(doc, named, &ids).ok_or_else(|| bad(id, "the document has no pages"))?;
     // The `ID`s are above every one the session has given on the page and the file it saved from holds (`Session::id_floor`).
     let above = s.id_floor(page);
@@ -177,7 +178,7 @@ fn update_alignment_box(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "shape.update_alignment_box";
     let ids = required_ids(p, "ids", ID)?;
     let named = optional_whole(p, "page", ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let page = draw::page_holding(doc, named, &ids).ok_or_else(|| bad(ID, "the document has no pages"))?;
     let done = s.edit_if("Update Alignment Box", |doc| {
         let done = draw::update_alignment_box(doc, page, &ids).map_err(|problem| problem.into_engine(ID))?;
@@ -223,7 +224,7 @@ fn trim(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// `shape.offset {ids, distance}`: the distance is required, in the cells' own units, and checked by the operation (above 0, finite, at least
-/// [`draw::MIN_SHAPE_OPS_OFFSET`] and no more than the path library's reach allows).
+/// `MIN_OFFSET` and no more than the path library's reach allows).
 fn offset(s: &mut Session, p: &Value) -> Result<Value> {
     let distance = required_number(p, "distance", Op::Offset.id())?;
     operate(s, p, Op::Offset, &ShapeOpsArgs { distance, ..ShapeOpsArgs::default() })

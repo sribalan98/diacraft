@@ -1,3 +1,4 @@
+use super::super::super::styles::newstyles::*;
 
 /// The style sheets a model adds, as [`plan`] says them for a model no read made (the file's own markup is not known).
 fn planned(doc: &Document, base: &Document, steps: &mut u64) -> Result<Vec<NewStyle>, &'static str> {
@@ -38,6 +39,8 @@ fn a_name_is_written_as_says() {
 }
 
 fn style(id: u32, name: &str, link: u32) -> std::sync::Arc<Style> {
+    let sheet =
+        diacraft_doc::Sheet { links: diacraft_doc::Links { line: Some(link), fill: Some(link), text: Some(link) }, ..diacraft_doc::Sheet::default() };
     std::sync::Arc::new(Style {
         id,
         name: Some(std::sync::Arc::from(name)),
@@ -94,6 +97,28 @@ fn base() -> Document {
 /// compared by value.
 #[test]
 fn only_a_style_added_last_in_the_form_the_file_can_say_is_planned() {
+    let mut steps = 0;
+    assert_eq!(planned(&base(), &base(), &mut steps), Ok(Vec::new()), "nothing new");
+    assert_eq!(steps, 3 + 1, "a step for each style and one more");
+    one_new_style_on_the_root_one_on_an_earlier_style_one_on_a_new_one();
+    changes_of_the_files_own_styles_a_style_taken_away_and_a_root_that_changed_are_refused();
+    a_baseline_whose_ids_are_not_its_places_is_the_files_own();
+    a_style_sheet_of_the_file_whose_id_changed_is_a_change_of_it();
+    a_new_style_whose_form_is_not_the_one_the_file_can_say();
+    what_the_styles_element_kept_rides_in_diacrafts_document_file();
+    two_new_styles_that_would_be_one_name();
+    a_character_xml_cannot_hold_in_the_display_name();
+}
+
+fn with(extra: Vec<std::sync::Arc<Style>>) -> Document {
+    let mut all: Vec<std::sync::Arc<Style>> = base().styles.iter().cloned().collect();
+    all.extend(extra);
+    document(all)
+}
+
+/// One new style on the root, one on an earlier style, one on a new one: parents by the names the file holds them by.
+fn one_new_style_on_the_root_one_on_an_earlier_style_one_on_a_new_one() {
+    let made = planned(&with(vec![style(3, "Theme", 0), style(4, "My Theme", 3), style(5, "Third", 2)]), &base(), &mut 0).unwrap();
     assert_eq!(
         made,
         [
@@ -102,6 +127,11 @@ fn only_a_style_added_last_in_the_form_the_file_can_say_is_planned() {
             NewStyle { id: 5, place: 5, name: "Third".to_owned(), display: None, parent: Some("Heading".to_owned()) },
         ]
     );
+}
+
+/// Changes of the file's own styles, a style taken away and a root that changed are the old refusal.
+fn changes_of_the_files_own_styles_a_style_taken_away_and_a_root_that_changed_are_refused() {
+    let base = base();
     let mut changed: Vec<std::sync::Arc<Style>> = base.styles.iter().cloned().collect();
     changed[1] = style(1, "Standard", 2);
     assert_eq!(planned(&document(changed), &base, &mut 0), Err(WORDS_CHANGED));
@@ -116,11 +146,27 @@ fn only_a_style_added_last_in_the_form_the_file_can_say_is_planned() {
         Err(WORDS_CHANGED),
         "a baseline with no root has none to add after"
     );
+}
+
+/// A baseline whose IDs are not its places (a file whose document file restored them) is the file's own, and is no change when the model holds it as it is.
+fn a_baseline_whose_ids_are_not_its_places_is_the_files_own() {
+    let mut gap: Vec<std::sync::Arc<Style>> = base().styles.iter().cloned().collect();
     gap[2] = style(5, "Heading", 1);
     assert_eq!(planned(&document(gap.clone()), &document(gap.clone()), &mut 0), Ok(Vec::new()), "the file's IDs are its own");
+}
+
+/// A style sheet of the file whose ID changed is a change of it.
+fn a_style_sheet_of_the_file_whose_id_changed_is_a_change_of_it() {
+    let mut gap: Vec<std::sync::Arc<Style>> = base().styles.iter().cloned().collect();
+    gap[2] = style(5, "Heading", 1);
     let mut moved = gap.clone();
     moved[2] = style(6, "Heading", 1);
     assert_eq!(planned(&document(moved), &document(gap), &mut 0), Err(WORDS_CHANGED));
+}
+
+/// A new style whose form is not the one the file can say.
+fn a_new_style_whose_form_is_not_the_one_the_file_can_say() {
+    let base = base();
     for bad in [
         style(9, "Theme", 0),
         style(3, "Standard", 0),
@@ -153,14 +199,29 @@ fn only_a_style_added_last_in_the_form_the_file_can_say_is_planned() {
     ] {
         assert_eq!(planned(&with(vec![bad]), &base, &mut 0), Err(WORDS_FORM));
     }
+}
+
+/// What the style's element kept (attributes, elements) rides in DiaCraft's document file: it is no reason to refuse the style.
+fn what_the_styles_element_kept_rides_in_diacrafts_document_file() {
     let kept = {
         let mut s = (*style(3, "Theme", 0)).clone();
         s.passthrough.push(0, diacraft_doc::RawNode::Comment(std::sync::Arc::from("kept")));
         s.raw = diacraft_doc::RawAttrs::from_pairs([("IsCustomName", "1")]);
         std::sync::Arc::new(s)
     };
+    assert!(planned(&with(vec![kept]), &base(), &mut 0).is_ok());
+}
+
+/// Two new styles that would be one name.
+fn two_new_styles_that_would_be_one_name() {
+    assert_eq!(planned(&with(vec![style(3, "A B", 0), style(4, "A_20_B", 0)]), &base(), &mut 0), Err(WORDS_FORM));
+}
+
+/// A character XML cannot hold in the display name.
+fn a_character_xml_cannot_hold_in_the_display_name() {
     let mut shown = (*style(3, "Theme", 0)).clone();
     shown.name = Some(std::sync::Arc::from("a\u{1}b"));
+    assert_eq!(planned(&with(vec![std::sync::Arc::new(shown)]), &base(), &mut 0), Err(super::super::super::WORDS_XML_CHAR));
 }
 
 /// **The numbering**: the places of the `ID`s are found by one map (an `ID` of 4,000,000 is a key, never a place), the links of a new style are `ID`s, the markup's parent is the
@@ -283,6 +344,7 @@ fn package(common: &str) -> Vec<u8> {
 }
 
 /// [`package`] with `auto` in the automatic styles of `content.xml` and `shapes` on the page.
+pub(super) fn package_with(common: &str, auto: &str, shapes: &str) -> Vec<u8> {
     use diacraft_container::zip::{ArchiveWriter, Method};
     const MEDIA: &str = "application/vnd.oasis.opendocument.graphics";
     const NS: &str = concat!(
@@ -316,6 +378,8 @@ fn the_read_back_of_a_style_sheet_added_last_fails_for_each_difference_alone_and
     let bytes = package(r#"<style:style style:name="Theme" style:family="graphic"/>"#);
     let (read, _) = crate::read::read(&bytes, &limits).unwrap();
     let at = read.styles.len() - 1;
+    let new =
+        vec![NewStyle { id: u32::try_from(at).unwrap(), place: u32::try_from(at).unwrap(), name: "Theme".to_owned(), display: None, parent: None }];
     let check = |doc: &Document, new: &[NewStyle]| {
         let mut work = WriteWork::default();
         let plan = Plan { new: new.to_vec(), ..Plan::default() };
@@ -331,6 +395,8 @@ fn the_read_back_of_a_style_sheet_added_last_fails_for_each_difference_alone_and
     let mut other = read.clone();
     let mut model_style = (**other.styles.get(at).unwrap()).clone();
     model_style.name_u = Some(std::sync::Arc::from("Other"));
+    other.styles =
+        diacraft_doc::SharedVec::from_vec(other.styles.iter().take(at).cloned().chain(std::iter::once(std::sync::Arc::new(model_style))).collect());
     let (done, work) = check(&other, &[]);
     assert!(done.is_ok() && work.read_back_bytes == 0, "no style added, no read back");
     // Each difference alone.
@@ -377,12 +443,14 @@ fn the_read_back_of_a_style_sheet_added_last_fails_for_each_difference_alone_and
     }];
     assert!(words(check(&read, &past).0).contains("is not read again"));
 }
+
 /// The names the shapes' parents are written with: the file's by the name it has them under, a new one by the spec's rule.
 #[test]
 fn the_names_of_the_styles_by_their_ids_are_the_files_and() {
     let base = base();
     let mut all: Vec<std::sync::Arc<Style>> = base.styles.iter().cloned().collect();
     all.push(style(3, "My Theme", 0));
+    let names = names_by_id(&document(all), &base, &[], &[NewStyle { id: 3, place: 3, name: "My_20_Theme".to_owned(), display: None, parent: None }]);
     let mut listed: Vec<(u32, String)> = names.into_iter().collect();
     listed.sort();
     assert_eq!(listed, [(0, "No Style".to_owned()), (1, "Standard".to_owned()), (2, "Heading".to_owned()), (3, "My_20_Theme".to_owned())]);

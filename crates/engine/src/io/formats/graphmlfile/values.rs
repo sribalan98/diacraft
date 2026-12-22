@@ -78,4 +78,5 @@ fn number_value(number: f64) -> diacraft_doc::Value {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/graphmlfile/values/tests.rs"]
 mod tests;

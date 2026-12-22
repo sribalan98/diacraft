@@ -8,7 +8,7 @@ use diacraft_engine::Session;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 pub(crate) fn session_of(doc: Document) -> Session {

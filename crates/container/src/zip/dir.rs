@@ -1,45 +1,20 @@
-//! The central directory of a ZIP archive: the end record, the ZIP64 records and the rows, read here from the public PKWARE
-//! APPNOTE and. No ZIP library is used, and none of its text is in this code.
+//! The central directory of a ZIP archive: the end record, the ZIP64 records and the rows, read here from the public PKWARE APPNOTE and.
 //!
-//! The rules that keep this reader's cost a function of the file and nothing else:
-//!
-//! * **Offsets are from byte 0.** An archive with bytes in front of it (a stub, a prefix) has offsets that reach nothing, and is
-//!   refused: `zip_corrupt` when the end record is found but its offsets do not reach their signatures. No attempt is made to guess
-//!   a shift.
-//! * **The end record is found by one backward scan** of the last 65,557 bytes (the record's 22 and the longest comment): the last
-//!   signature whose own comment length ends exactly at the end of the file; failing that the last signature
-//!   whose comment ends inside the file, with the bytes after it counted and ignored (the caller says so in a warning). A record whose
-//!   comment runs past the end of the file does not fit. There is no second try. A file in which no record fits is `not_zip`, or
-//!   `zip_corrupt` if it starts with a local header. If a comment holds bytes that look like an end record, they do not count unless
-//!   their own comment length reaches the end of the file; one that does *is* the end record, and decides (the same is true of an
-//!   appended second directory: see the crate documentation).
-//! * **Before a row is read, the count is checked against the bytes**: a count whose rows, at 46 bytes at least, cannot fit in the
-//!   size the record gives the directory is `zip_corrupt`. So a flipped bit in a count is damage, and a count that does fit but is
-//!   more than the limit is `too_many_parts` (`zipread.rs`).
-//! * **Rows are walked once, in order**, never past the directory, never more than the count. A row of more than 65,535 bytes is
-//!   `zip_corrupt`. Nothing of a row is stored but what the caller asks for: the name as written (refused before it is copied if it
-//!   is more than three times the name limit), the name a Unicode path field gives, and numbers. The field's name is copied as the row
-//!   holds it, at most what is left of the row's 65,535 bytes, before any judge sees it: its length is the judge's to refuse (the opc
-//!   judge does, after its rules for the name as written, so that the order of its refusals is the one it always had), and the copy is
-//!   dropped with the row. Extra fields are read for the ZIP64 sizes and offset and for the Unicode path, and dropped.
-//! * **The walk has to use the directory up.** What the count leaves of the directory must not start with a row (`zip_corrupt`): a
-//!   count below the rows is damage, and not a package with parts gone. The digital signature record (`PK\x05\x05`), and any bytes
-//!   that are not a row, may follow the last row and are not read.
-//! * **The end records and the first of each extra field.** The ZIP64 record is read when any field of the plain record is its "look
-//!   elsewhere" value (0xFFFF or 0xFFFFFFFF), and then only for the values the plain record leaves to it; one the plain record gives
-//!   itself stands. When it is read, *its* disk fields decide whether the archive is a single disk, and the plain record's disk
-//!   numbers and the locator's disk of the ZIP64 record and number of disks are not read (labelled: harmless, because every offset is
-//!   from byte 0 and checked against the signature it must reach, so an archive that spans disks finds no record where it says one
-//!   is). Of the ZIP64 and Unicode path fields of a row the first of each counts.
-//! * **The name as written is given with the name a Unicode path field gives.** A row whose field counts (version 1, with the checksum
-//!   of the name as written) has the field's name, and its name as written beside it ([`crate::zip::Entry::written`]), so that the
-//!   caller's judge can hold the name as written to the same rules: any reader that does not read the field sees that name, and a field
-//!   must not make a hostile name into a harmless one. Whether the entry is a folder is said by the name as written alone.
+//! No ZIP library is used, and none of its text is in this code: one that was tried spent minutes on a file of a megabyte whose tail was
+//! end-record signatures, and 690 MB on a file of 64 MB of empty extra fields, before any limit applied. The rules here keep the
+//! reader's cost a function of the file and nothing else: offsets from byte 0 and no guessed shift, one backward scan for the end record
+//! (`find_end_record`), a count checked against the directory's bytes before a row is read (`locate`), and rows walked once, in order,
+//! keeping nothing of a row but what the caller asks for (`Rows`).
+
+mod fields;
+mod rows;
 
 use std::cmp::Ordering;
 
 use crate::ContainerError;
 use crate::work::Work;
+use fields::Fields;
+pub(crate) use rows::{FLAG_UTF8_NAME, Rows};
 
 const ROW_SIGNATURE: &[u8] = b"PK\x01\x02";
 const END_SIGNATURE: &[u8] = b"PK\x05\x06";
@@ -68,7 +43,6 @@ pub(crate) const ROW_OFFSET_FIELD: usize = 42;
 /// The signature a data descriptor may start with (APPNOTE 4.3.9.3).
 const DESCRIPTOR_SIGNATURE: u32 = 0x0807_4B50;
 
-
 /// Where the directory is, and how many rows the end record says it has.
 pub(crate) struct Plan {
     /// Rows the directory is said to hold (the ZIP64 count when the record says so).
@@ -80,10 +54,10 @@ pub(crate) struct Plan {
     /// Bytes after the end record and its comment, which are ignored: 0 for a record that ends the file.
     pub after: usize,
     /// Where the plain end record is, from byte 0, and how many bytes of comment it has.
-    pub end_record: usize,
+    pub(crate) end_record: usize,
     pub comment: usize,
     /// Where the ZIP64 end record is, when it was read: its bytes and its locator's run from here to the plain end record.
-    pub zip64_record: Option<usize>,
+    pub(crate) zip64_record: Option<usize>,
 }
 
 /// The end record, and how many bytes follow it and its comment.
@@ -120,10 +94,10 @@ pub(crate) struct RowFields<'a> {
     pub flags: u16,
     pub method: u16,
     pub crc: u32,
-    pub compressed32: u32,
+    pub(crate) compressed32: u32,
     pub size32: u32,
     pub disk: u16,
-    pub local32: u32,
+    pub(crate) local32: u32,
     /// The name as written.
     pub name: &'a [u8],
     /// The row's extra field and its comment, as written.
@@ -139,29 +113,19 @@ fn cut() -> ContainerError {
     corrupt("a record of the archive is cut short")
 }
 
-/// Little-endian fields read in order from a slice, none past its end.
-struct Fields<'a> {
-    bytes: &'a [u8],
-    at: usize,
-}
-
-impl<'a> Fields<'a> {
-    fn new(bytes: &'a [u8], at: usize) -> Self {
-        Fields { bytes, at }
-    }
-
-    fn take(&mut self, n: usize) -> Result<&'a [u8], ContainerError> {
-    fn u16(&mut self) -> Result<u16, ContainerError> {
-    fn u32(&mut self) -> Result<u32, ContainerError> {
-    fn u64(&mut self) -> Result<u64, ContainerError> {
 fn offset(value: u64, what: &str) -> Result<usize, ContainerError> {
     usize::try_from(value).map_err(|_| corrupt(format!("{what} is past anything this machine can address")))
 }
+
 /// The end record, by one backward scan of the final 65,557 bytes: the last place where the signature stands and the
 /// record's own comment length ends exactly at the end of the file; and if there is none, the last place where the signature stands and
 /// the comment ends inside the file, with the bytes after it counted and ignored. A record whose comment runs past the end of the file
 /// does not fit. The scan does not stop at a record that only fits, since one that ends the file may be before it and wins; and it makes no
 /// second try, whatever the record says, so the cost is that of one pass over a window of a fixed size (`Work::end_scan` counts it).
+///
+/// A file in which no record fits is `not_zip`, or `zip_corrupt` if it starts with a local header. Bytes in a comment that look like an end
+/// record do not count unless their own comment length reaches the end of the file: one that does *is* the end record, and decides, so a
+/// file built to be two archives gets one reading, and this is which.
 fn find_end_record(bytes: &[u8], work: &mut Work) -> Option<EndRecord> {
     let last = bytes.len().checked_sub(END_LEN)?;
     let first = last.saturating_sub(MAX_COMMENT);
@@ -182,6 +146,19 @@ fn find_end_record(bytes: &[u8], work: &mut Work) -> Option<EndRecord> {
 }
 
 /// Finds the end record and, through it and the ZIP64 records, the directory. Nothing of the directory is read yet.
+///
+/// * **Offsets are from byte 0.** An archive with bytes in front of it (a stub, a prefix) has offsets that reach nothing, and is
+///   `zip_corrupt` when the end record is found but its offsets do not reach their signatures. No shift is guessed.
+/// * **An appended directory**: an archive with a second directory and end record appended reads as the second says, and the first
+///   directory, and any entry only it names, are bytes that nobody reads: not parts, not an error, not a warning.
+/// * **The ZIP64 record** is read when any field of the plain record is its "look elsewhere" value (0xFFFF or 0xFFFFFFFF), and then only
+///   for the values the plain record leaves to it; one the plain record gives itself stands. When it is read, *its* disk fields decide
+///   whether the archive is a single disk, and the plain record's disk numbers and the locator's disk fields are not read (labelled:
+///   harmless, because every offset is from byte 0 and checked against the signature it must reach, so an archive that spans disks finds
+///   no record where it says one is).
+/// * **The count is checked against the bytes** before a row is read: a count whose rows, at 46 bytes at least, cannot fit in the size the
+///   record gives the directory is `zip_corrupt`, so a flipped bit in a count is damage. A count that fits but is more than the limit is
+///   `too_many_parts` (the reader's).
 pub(crate) fn locate(bytes: &[u8], work: &mut Work) -> Result<Plan, ContainerError> {
     let Some(EndRecord { at, after }) = find_end_record(bytes, work) else {
         return Err(if bytes.starts_with(LOCAL_SIGNATURE) { corrupt("the archive has no end record") } else { ContainerError::NotZip });
@@ -240,8 +217,6 @@ pub(crate) fn locate(bytes: &[u8], work: &mut Work) -> Result<Plan, ContainerErr
     Ok(Plan { count, start, end, after, end_record: at, comment, zip64_record })
 }
 
-    /// The name *as written* ends in a slash: the entry is a folder, whatever a Unicode path field says (I2).
-fn extra_fields<'a>(extra: &'a [u8], work: &mut Work) -> (Option<&'a [u8]>, Option<&'a [u8]>) {
 /// One record of an extra field area: its id, its body and what follows it.
 fn extra_record(area: &[u8]) -> Result<(u16, &[u8], &[u8]), ContainerError> {
     let mut f = Fields::new(area, 0);
@@ -274,7 +249,7 @@ fn cp437(byte: u8) -> char {
 }
 
 /// The local header at `local_offset`, for the lengths of its own name and extra field, which say where the data starts. Nothing else of
-/// the local header is read or believed (the central row decides the name, method, sizes and checksum: see `zipread.rs`).
+/// the local header is read or believed (the central row decides the name, method, sizes and checksum: see `Archive` in `read.rs`).
 pub(crate) fn local_header(bytes: &[u8], local_offset: usize, work: &mut Work) -> Result<LocalHeader, ContainerError> {
     work.local_headers = work.local_headers.saturating_add(1);
     let mut f = Fields::new(bytes, local_offset);
@@ -401,6 +376,9 @@ pub(crate) fn descriptor_len(bytes: &[u8], at: usize, limit: usize, crc: u32, co
 }
 
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/container/src/zip/dir/kani_k1.rs"]
 mod kani_k1;
+
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/container/src/zip/dir/kani_k2.rs"]
 mod kani_k2;

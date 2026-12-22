@@ -1,3 +1,9 @@
+use super::*;
+use crate::model::MemBlobs;
+
+use crate::model::share::Share;
+
+pub(super) const HUGE: u64 = u64::MAX / 4;
 
 #[test]
 fn the_check_reads_a_master_part_as_an_open_does_from_its_bytes_and_charges_it() {
@@ -23,6 +29,7 @@ fn the_check_reads_a_master_part_as_an_open_does_from_its_bytes_and_charges_it()
     let page = check.master_bytes(b"<page/>", *id);
     assert!(matches!(page, Err(CodecError::Malformed { .. })), "{page:?}");
 }
+
 /// A document whose own sheet is a path of `rows` rows of one cell each: a document part of many items (about eight a row).
 fn document_with_rows(rows: u32) -> diacraft_doc::Document {
     use diacraft_doc::{Cell, Row, Section, Value};
@@ -77,6 +84,7 @@ fn the_check_holds_back_the_document_parts_tree_beyond_what_is_free_as_the_open_
 // ----------------------------------------------------------------------------------------------------------------------------- a collision of keys
 
 /// A page of `shapes` shapes whose sheet is one of `kinds` different ones, in turn: each has a cell of its own and a section that is the same for all of its kind.
+pub(super) fn page_of_kinds(kinds: usize, shapes: usize) -> El {
     let body: String = (0..shapes)
         .map(|i| {
             let k = i % kinds;
@@ -90,6 +98,7 @@ fn the_check_holds_back_the_document_parts_tree_beyond_what_is_free_as_the_open_
 }
 
 /// The page `tree` read by a decode that shares as `share` says, and what it spent: its bytes and its items.
+pub(super) fn read_with(share: Share, tree: &El) -> (Page, u64, u64) {
     let blobs = MemBlobs::new();
     let (mut budget, mut notes) = (Budget::new(HUGE, HUGE, HUGE), Vec::new());
     let mut dec = Dec::new(&mut budget, &mut notes, &blobs);
@@ -135,14 +144,18 @@ fn parsed(xml: &str) -> El {
     diacraft_container::xml::parse_with(xml.as_bytes(), &diacraft_container::xml::XmlLimits { max_depth: 512, ..Default::default() }).unwrap()
 }
 
+pub(super) fn document_of(page_ids: &[u32], master_ids: &[u32]) -> El {
     let d = "diacraft";
     let pages: String = page_ids.iter().map(|id| format!("<{d}:page-ref id=\"{id}\" part=\"pages/page{id}.xml\"/>")).collect();
     let masters: String = master_ids.iter().map(|id| format!("<{d}:master-ref id=\"{id}\" part=\"masters/master{id}.xml\"/>")).collect();
     parsed(&format!("<{d}:document xmlns:{d}=\"{URN}\">{pages}{masters}</{d}:document>"))
 }
 
+pub(super) fn part(kind: &str, id: u32, inner: &str) -> El {
     parsed(&format!("<d:{kind} xmlns:d=\"{URN}\" id=\"{id}\">{inner}</d:{kind}>"))
 }
+
+#[test]
 fn a_check_refuses_a_page_or_a_master_that_is_not_the_one_the_list_names() {
     let document = document_of(&[1], &[2]);
     let (mut budget, mut notes) = (Budget::new(HUGE, HUGE, HUGE), Vec::new());
@@ -150,6 +163,7 @@ fn a_check_refuses_a_page_or_a_master_that_is_not_the_one_the_list_names() {
     let mut check = Check::begin(&document, &blobs, &mut budget, &mut notes).unwrap();
     assert_eq!(check.lists().pages, vec![(1, "pages/page1.xml".to_owned())]);
     assert_eq!(check.lists().masters, vec![(2, "masters/master2.xml".to_owned())]);
+    assert_eq!(check.page(&part("page", 9, ""), 1).err(), Some(CodecError::malformed("page", "a page part whose ID is not the one the list gives")));
     assert_eq!(
         check.master(&part("master", 9, ""), 2).err(),
         Some(CodecError::malformed("master", "a master part whose ID is not the one the list gives"))
@@ -158,4 +172,3 @@ fn a_check_refuses_a_page_or_a_master_that_is_not_the_one_the_list_names() {
     assert!(check.page(&part("master", 1, ""), 1).is_err());
     assert!(check.master(&part("page", 2, ""), 2).is_err());
 }
-

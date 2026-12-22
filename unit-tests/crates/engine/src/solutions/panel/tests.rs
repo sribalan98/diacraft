@@ -1,5 +1,3 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
 //! What a session cannot set up: a drawing that already holds what the rules forbid (a file made elsewhere), and the finding of the shapes an edit changed.
 
 use std::sync::Arc;
@@ -8,6 +6,8 @@ use diacraft_doc::{Cell, CellName, Cells, Document, Row, Section, Shape, ShapeLi
 
 use super::*;
 use crate::draw::shape_frame;
+
+const E: (f64, f64) = (4.0, 5.0);
 
 fn cells(list: Vec<(&str, Cell)>) -> Cells {
     list.into_iter().map(|(name, cell)| (CellName::new(name), cell)).collect()
@@ -48,8 +48,6 @@ fn part(id: u32, word: &str, pin: (f64, f64), size: (f64, f64), spaces: Option<u
     };
     Arc::new(Shape { sheet: Arc::new(sheet), ..Shape::new(id) })
 }
-
-const E: (f64, f64) = (4.0, 5.0);
 
 fn space(n: u32) -> (f64, f64) {
     let grid = enclosure::Grid { id: 1, left: E.0 - 1.7, bottom: E.1 - 2.16, width: 3.4, height: 4.32, spaces: 12 };

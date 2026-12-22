@@ -1,3 +1,12 @@
+//! What the graphics after a link made.
+
+use diacraft_doc::Document;
+
+use crate::draw::data_graphic::definition;
+use crate::draw::data_graphic::{self, Request};
+
+use super::Give;
+
 /// What the graphics after a link made.
 #[derive(Debug, Default)]
 pub(crate) struct Decorated {
@@ -10,6 +19,7 @@ pub(crate) struct Decorated {
 
 impl Decorated {
     /// Gives the shapes `ids` the graphic `give`, on a copy of the drawing that is kept when it works. → whether it did.
+    pub(super) fn apply(&mut self, doc: &mut Document, page: u32, give: &Give, ids: &[u32], above: u32) -> bool {
         let mut trial = doc.clone();
         let above = above.max(self.highest);
         let made = match give {
@@ -29,4 +39,3 @@ impl Decorated {
         true
     }
 }
-

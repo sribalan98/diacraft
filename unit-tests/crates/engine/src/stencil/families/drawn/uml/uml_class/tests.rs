@@ -1,15 +1,14 @@
 //! UML Class (tests first): the compartments that follow their text, the resize that changes the width only, typing that edits the name, the abstract italic, a package that holds
-//! its members, the relationships' ends and patterns of the design's section 6.1, the search words, the Quick Shapes and the
+//! its members, the relationships' ends and patterns, the search words, the Quick Shapes and the
 //! templates. The figures are looked at by what they draw: ink at places worked out from the figure's own numbers, and never an absolute text height (the faces on the machine decide a line's).
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use diacraft_calc::{Budget, CellAddress, EvalCtx, Value as Calc};
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SheetRef, Source, TextPart};
 use serde_json::{Value, json};
 
-use super::super::flowchart_tests::{Dir, blank, id_of, render, run};
 use crate::Session;
 use crate::draw;
+use crate::stencil::flowchart_tests::{Dir, blank, id_of, render, run};
 
 const STENCIL: &str = "uml-class";
 
@@ -32,9 +31,26 @@ const MASTER_IDS: [&str; 15] = [
     "uml-class.note-link",
 ];
 
+// ---- the classifiers as lists ----------------------------------------------------
+
+/// A millimetre in inches.
+const MM: f64 = 1.0 / 25.4;
+
+/// The one-shape Class (`BaseID` ordinal 1) saved before the lists (`integration-tests/crates/engine/it/uml_lists/b06-one-shape-class-steps.jsonl`).
+const ONE_SHAPE_CLASS: &[u8] =
+    include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../integration-tests/crates/engine/it/uml_lists/b06-one-shape-class.diacraft"));
+
+/// A drawing whose Class is of the identity before the lists ([`OLD_CLASS_BASE`]): a group of compartments.
+const COMPARTMENTS: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../integration-tests/crates/engine/it/stencil/families/software_notation/old-masters.diacraft"
+));
 
 const OLD_CLASS_BASE: &str = "{D1AC0009-0000-4000-8000-000000000001}";
 
+// ---- Show Template Parameter --------------------------------------------------------------------
+//
+// The box is sized by its text, so no test pins an absolute text height or width: the face on the machine decides them. The reference's measured values
 // are in the comments. On beast the same box is 5.6457 mm tall and 19.3864 mm wide, and the header and the heights below are the reference's.
 
 /// The keyword line hidden, and shown: `User.HdrHgt` while the box is hidden, in millimetres.
@@ -76,12 +92,12 @@ const LOCKS: [&str; 22] = [
 // ---- the look of the parts as measured -------------------------------------------------------------------------------
 
 const CLASSIFIERS: [&str; 3] = ["uml-class.class", "uml-class.interface", "uml-class.enumeration"];
+
 // ---- the local pins --------------------------------------------------------------------------------------------
 
 /// The classifiers and the height of each in millimetres.
 const TALLS: [(&str, f64); 3] = [("uml-class.class", 26.7785), ("uml-class.interface", 30.8368), ("uml-class.enumeration", 30.8368)];
 
-/// A classifier dropped so that its left edge is at 92.5 mm and its top edge at 160 mm, as the census placed it.
 /// The shapes of a fresh classifier: itself, its parts (the outline, the header band, the keyword line, the template parameter box) and its items (two Members and a Separator between them).
 struct Shapes {
     parts: [u32; 4],
@@ -237,11 +253,11 @@ fn compartments_at_scale(stencil: &str, master: &str, (paper, drawing): (f64, f6
     let heights = members.iter().map(|m| live(doc, *m, "Height") / per_inch).collect();
     let rendered = render(&s);
     let ink_in_row = |row: usize| {
-        let y = bottom + 0.0025 + row as f64 * 0.005;
+        let y = bottom + 0.0025 + f64::from(u32::try_from(row).unwrap()) * 0.005;
         let mut n = 0;
         let mut x = left + 0.03;
         while x < right - 0.03 {
-            let p = super::super::flowchart_tests::px(&rendered, x, y);
+            let p = crate::stencil::flowchart_tests::px(&rendered, x, y);
             n += usize::from(p[3] > 128 && u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]) < 600);
             x += 0.005;
         }
@@ -254,20 +270,20 @@ fn compartments_at_scale(stencil: &str, master: &str, (paper, drawing): (f64, f6
     (height / per_inch, heights, gap)
 }
 
-/// Issue 4 (found: "at 100:1 a UML Class's last line sits on the shape's bottom edge after a drop"). **It does not, and nothing here is wrong**: the margins of a text
-/// are paper lengths (4 points at the top and the bottom of the block, whatever the page's scale), and a compartment is as tall as its text and its margins
-/// (`TEXTHEIGHT`, divided by the scale). Measured, before a change, on a drop of each of the seven masters of compartments (UML Class's five, `class`, `interface`, `enumeration`, `data-type` and `object`, and Crow's
-/// Foot's `entity` and `entity-with-keys`) at 1:1, 1:20 and 1:100 (200 rows to the inch): the lowest ink of the last line is 12 to 18 rows (0.06 to 0.09 inch, the margin and the line's own air) from the bottom edge
-/// beyond the range of eight, the same at 1:20 and at 1:100. **What changes with the scale is the least height of a compartment**, which is a number in the master's formula (0.4 inch for the
-/// class) and so a constant that a drop leaves alone beyond the range (DROPSCALE R15): at 1:1 it holds the last line 0.2 inch off the bottom edge (37 rows), and at 1:20 and 1:100 it is
-/// 0.02 and 0.004 inch on paper and holds nothing, so each compartment is as tall as its text and the class is 0.85 inch tall on paper, not the master's 1.2 (Crow's Foot's entity 0.59, not 1.2).
-/// The documented remedy is a master whose formula names `DropOnPageScale`, which the owner ruled for the least height and made: the shape is
-/// the master's height on paper at every scale now, and the margin of the last line is what this test holds besides.
+/// **The last line of a compartment keeps its margin at a scale beyond the range of eight.** The margins of a text are paper lengths
+/// (4 points at the top and the bottom of the block, whatever the page's scale), and a compartment is as tall as
+/// its text and its margins (`TEXTHEIGHT`, divided by the scale). **Its least height follows the scale** (the master's
+/// formula names `DropOnPageScale`), so the shape is the master's height on paper at every scale. A least height that is a number alone
+/// (0.4 inch for the class) is a constant that a drop leaves alone beyond the range (DROPSCALE R15): at 1:1 it holds the last line 0.2 inch off the
+/// bottom edge (37 rows of 1/200 inch), but at 1:20 and 1:100 it would be 0.02 and 0.004 inch on paper and hold nothing. Each compartment would be as
+/// tall as its text, the class 0.85 inch tall on paper and not the master's 1.2 (Crow's Foot's entity 0.59, not 1.2), with the lowest ink of the last
+/// line 12 to 18 rows (0.06 to 0.09 inch, the margin and the line's own air) from the bottom edge. The margin of the last line is what this test
+/// holds besides.
 #[test]
 fn the_last_line_of_a_compartment_keeps_its_margin_at_a_scale_beyond_the_range_of_eight() {
     /// The least gap under the last line, in rows of 1/200 inch: 0.05 inch, a little under the 4 points of the margin (11 rows) so that the face the machine draws with does not matter.
     const LEAST_GAP: usize = 10;
-    // Class, Interface and Enumeration are lists now, whose items are shapes of their own: the masters of compartments left are these.
+    // Class, Interface and Enumeration are lists, whose items are shapes of their own: the masters of compartments are these.
     let masters = [
         ("uml-class", "uml-class.data-type"),
         ("uml-class", "uml-class.object"),
@@ -299,15 +315,6 @@ fn the_last_line_of_a_compartment_keeps_its_margin_at_a_scale_beyond_the_range_o
     }
 }
 
-// ---- the classifiers as lists --------------------
-
-/// A millimetre in inches.
-const MM: f64 = 1.0 / 25.4;
-
-/// The one-shape Class (`BaseID` ordinal 1), saved by the build before the lists (`tests/it/uml_lists/b06-one-shape-class-steps.jsonl`).
-const ONE_SHAPE_CLASS: &[u8] = include_bytes!("../../../tests/it/uml_lists/b06-one-shape-class.diacraft");
-/// A drawing saved on the base, whose Class is the group of compartments 0.2.5 shipped.
-const COMPARTMENTS: &[u8] = include_bytes!("../../../tests/it/software_notation/old-masters.diacraft");
 fn metric() -> Session {
     let mut s = Session::new();
     run(&mut s, "file.new", json!({"units": "metric"}));
@@ -475,9 +482,6 @@ fn uc_v7_show_stereotype_turns_the_keyword_the_header_and_the_tick_over_and_back
     }
 }
 
-// ---- Show Template Parameter --------------------------------------------------------------------
-//
-// The box is sized by its text, so no test pins an absolute text height or width: the face on the machine decides them. The reference's measured values (census answer)
 /// What `formula` works out to on the shape `id`, now, with the program's own measure.
 fn measured(doc: &Document, id: u32, formula: &str) -> f64 {
     let at = doc.find_shape(Owner::Page(1), id).unwrap_or_else(|| panic!("no shape {id}"));
@@ -925,7 +929,7 @@ fn the_resize_list_handle_writes_the_width_keeps_the_left_edge_and_stops_at_the_
     for part in [outline, band, key] {
         assert!((at_cell(doc, part, "Width") - 85.0 * MM).abs() < 1e-6, "part {part} follows the width");
     }
-    // The handle stands at the right edge again, and a long drag to the left stops at the 25 mm floor (census answer).
+    // The handle stands at the right edge again, and a long drag to the left stops at the 25 mm floor.
     run(&mut s, "shape.move_control", json!({"id": class, "page": 1, "row": "Row_1", "dx": -70.0 * MM, "dy": 0.0}));
     let doc = s.document().unwrap();
     assert!((at_cell(doc, class, "Width") - 25.0 * MM).abs() < 1e-6, "{}", at_cell(doc, class, "Width") / MM);
@@ -974,7 +978,7 @@ fn a_second_drop_uses_the_same_masters_and_two_classes_do_not_share_items() {
     assert!(a.iter().all(|id| !b.contains(id)), "{a:?} {b:?}");
 }
 
-// ---- the identity (owner ruling 2026-12-03) ----------------------------------------------------------------------------
+// ---- the identity ----------------------------------------------------------------------------
 
 #[test]
 fn each_classifier_has_one_identity_and_the_one_of_before_the_lists_names_nothing() {
@@ -1007,8 +1011,8 @@ fn each_classifier_has_one_identity_and_the_one_of_before_the_lists_names_nothin
     }
 }
 
-fn open_bytes(bytes: &[u8]) -> (Session, super::super::flowchart_tests::Dir) {
-    let dir = super::super::flowchart_tests::Dir::new();
+fn open_bytes(bytes: &[u8]) -> (Session, crate::stencil::flowchart_tests::Dir) {
+    let dir = crate::stencil::flowchart_tests::Dir::new();
     let path = dir.path("old.diacraft");
     std::fs::write(&path, bytes).unwrap();
     let mut s = Session::new();
@@ -1064,7 +1068,7 @@ fn cls_v21_v22_old_classes_open_as_saved_and_a_member_over_a_compartment_class_s
 
 #[test]
 fn the_handle_of_a_one_shape_class_of_an_earlier_build_is_a_plain_control_that_leaves_its_width() {
-    // Its master is foreign (no compatibility with older DiaCraft before 1.0.0, owner 2026-12-05), so no construction of the classifier's reaches it.
+    // Its master is foreign (no compatibility with older DiaCraft before 1.0.0, ), so no construction of the classifier's reaches it.
     let (mut s, _dir) = open_bytes(ONE_SHAPE_CLASS);
     let class = old_class(s.document().unwrap());
     let (left, width) = (left_edge(s.document().unwrap(), class), at_cell(s.document().unwrap(), class, "Width"));
@@ -1178,7 +1182,7 @@ fn the_drag_ghost_the_answer_and_the_dropped_classifier_agree_at_1_to_1_1_to_2_a
     }
 }
 
-// ---- the vectors of the behaviour with DiaCraft's own masters (after the merge) -------------------------------------------
+// ---- the vectors of the behaviour with DiaCraft's own masters -----------------------------------------------------------
 
 /// The ids of the items `list.info` answers, in order.
 fn listed(s: &mut Session, id: u32) -> Vec<u32> {
@@ -1214,9 +1218,9 @@ fn cls_v3_a_member_dropped_above_the_separator_joins_there_and_one_undo_puts_it_
     assert!((height_of(&s, class) - 26.7785 * MM).abs() < 1e-6);
 }
 
-// ---- leaving and joining by a drag (census answer) -----------------------------------------------------------------
+// ---- leaving and joining by a drag -----------------------------------------------------------------
 
-/// A fresh Class placed as the census placed it: its left edge at 92.5 mm and its top edge at 160 mm.
+/// A fresh Class placed as in the reference: its left edge at 92.5 mm and its top edge at 160 mm.
 fn census_class(s: &mut Session) -> u32 {
     drop_at(s, "uml-class.class", 125.0 * MM, (160.0 - 26.7785 / 2.0) * MM)
 }
@@ -1237,7 +1241,7 @@ fn assert_mm(what: &str, s: &Session, id: u32, cell: &str, want: f64) {
     assert!((got - want).abs() < 1e-4, "{what}: {cell} {got} mm, want {want} mm");
 }
 
-/// The Class as the census read it: 65 mm wide, `tall` mm, its left edge at 92.5 mm and its top edge at 160 mm, its pin its bottom left corner.
+/// The Class as observed: 65 mm wide, `tall` mm, its left edge at 92.5 mm and its top edge at 160 mm, its pin its bottom left corner.
 fn assert_class_at(what: &str, s: &Session, class: u32, tall: f64) {
     assert_mm(what, s, class, "Height", tall);
     assert_mm(what, s, class, "Width", 65.0);
@@ -1325,7 +1329,7 @@ fn cls_r19_an_item_dragged_out_and_back_in_is_48_mm_outside_and_63_mm_inside() {
     }
 }
 
-/// CodeRabbit finding on `apply_moves`: a list that loses an item and takes another one in the same move must not name the one that left again.
+/// A list that loses an item and takes another one in the same move must not name the one that left again.
 #[test]
 fn cls_r19_a_list_that_loses_an_item_and_takes_another_in_one_move_names_neither_wrongly() {
     let mut s = metric();
@@ -1342,7 +1346,7 @@ fn cls_r19_a_list_that_loses_an_item_and_takes_another_in_one_move_names_neither
     assert_mm("A's Member takes B's inside width", &s, from_a[0], "Width", 63.0);
 }
 
-/// Two items of one list moved together, one leaving and one staying (CodeRabbit finding on `apply_moves`).
+/// Two items of one list move together, one leaving and one staying.
 #[test]
 fn cls_r19_of_two_items_moved_together_the_one_that_leaves_takes_its_masters_width_and_the_stayer_keeps_the_inside_one() {
     let mut s = metric();
@@ -1398,7 +1402,7 @@ fn cls_v6_the_resize_list_handle_widens_the_class_and_every_item_and_stops_at_th
         assert!((at_cell(doc, *item, "Width") - 83.0 * MM).abs() < 1e-6, "{item}: {}", at_cell(doc, *item, "Width") / MM);
         assert!((left_edge(doc, *item) - left - MM).abs() < 1e-6, "{item}");
     }
-    // Census answer: while `User.Test` is FALSE the floor is 25 mm, under `User.WidthMin` of 25.6496 mm.
+    // While `User.Test` is FALSE the floor is 25 mm, under `User.WidthMin` of 25.6496 mm.
     let before = undo_len(&s);
     run(&mut s, "shape.move_control", json!({"id": class, "page": 1, "row": "Row_1", "dx": -70.0 * MM, "dy": 0.0}));
     assert_eq!(undo_len(&s), before + 1, "one undo step");
@@ -1505,7 +1509,7 @@ fn cls_v12_show_stereotype_and_show_template_parameter_move_the_items_down_and_b
     assert!((height_of(&s, interface) - 30.8368 * MM).abs() < 1e-6, "{}", height_of(&s, interface) / MM);
 }
 
-/// Census answer: a Member in a list reads the list's margin, 1 mm, and one on its own reads 0.
+/// A Member in a list reads the list's margin, 1 mm, and one on its own reads 0.
 #[test]
 fn uc_r27_a_members_container_margin_reads_its_lists_margin_and_0_on_its_own() {
     let mut s = metric();
@@ -1529,7 +1533,7 @@ fn uc_r27_a_members_container_margin_reads_its_lists_margin_and_0_on_its_own() {
     assert_cell("moved out of the list", s.document().unwrap(), joined, &user_row("ContainerMargin"), 0.0);
 }
 
-/// Census answer: a Separator's `User.ItemIndex` is its place in its list, counted from 1, and -1 outside any list. No Member holds the row.
+/// A Separator's `User.ItemIndex` is its place in its list, counted from 1, and -1 outside any list. No Member holds the row.
 #[test]
 fn uc_r27_a_separators_item_index_reads_its_place_in_the_list_and_minus_1_on_its_own() {
     let mut s = metric();
@@ -1578,13 +1582,11 @@ fn calc(doc: &Document, id: u32, formula: &str) -> Calc {
 }
 
 /// The colour `formula` works out to on the shape `id`, as its red, green and blue.
+#[expect(clippy::cast_possible_truncation, reason = "a colour index is a whole number within i64")]
 fn colour_of(doc: &Document, id: u32, formula: &str) -> (u8, u8, u8) {
     match calc(doc, id, formula) {
         Calc::Color(c) => (c.r, c.g, c.b),
-        Calc::Number(q) => {
-            let c = doc.color(q.stored as i64).unwrap_or_else(|| panic!("{formula} on shape {id}: no colour {}", q.stored));
-            (c.r, c.g, c.b)
-        }
+        Calc::Number(q) => doc.color(q.stored as i64).map_or_else(|| panic!("{formula} on shape {id}: no colour {}", q.stored), |c| (c.r, c.g, c.b)),
         other => panic!("{formula} on shape {id}: {other:?}"),
     }
 }
@@ -1873,7 +1875,7 @@ fn uc_r30_each_shape_of_a_classifier_holds_the_measured_quick_style_cells() {
             for (what, addr, want) in [
                 ("QuickStyleVariation", direct_cell("QuickStyleVariation"), 6.0),
                 ("FillForegndTrans", direct_cell("FillForegndTrans"), 1.0),
-                // The fill's background is the style's own 0 % (census (a)): the Member holds none of its own.
+                // The fill's background is the style's own 0 %: the Member holds none of its own.
                 ("FillBkgndTrans", direct_cell("FillBkgndTrans"), 0.0),
                 ("NoLine", first_geometry("NoLine"), 1.0),
                 ("NoFill", first_geometry("NoFill"), 1.0),
@@ -1896,7 +1898,7 @@ fn uc_r30_each_shape_of_a_classifier_holds_the_measured_quick_style_cells() {
     }
 }
 
-/// Census, the owner's ruling (a): the Member master holds no `FillBkgndTrans` of its own, so a dropped Member (alone, or an item of a classifier) reads the style's 0 %, as the
+/// The Member master holds no `FillBkgndTrans` of its own, so a dropped Member (alone, or an item of a classifier) reads the style's 0 %, as the
 /// reference's does, and keeps its `FillForegndTrans` at 100 %.
 #[test]
 fn uc_r30_the_member_master_holds_no_fill_background_transparency_and_a_dropped_member_reads_0() {
@@ -2031,7 +2033,7 @@ fn cls_v5_v7_v11_leaving_removing_and_a_tall_member_with_the_real_masters() {
     assert_eq!(listed(&mut s, class), [items[0], items[1]]);
     assert!((height_of(&s, class) - (26.7785 - 6.35) * MM).abs() < 1e-6, "{}", height_of(&s, class) / MM);
     assert!(ties(s.document().unwrap(), items[2]).is_empty());
-    // Census answer: the first Member, the Separator and the second Member deleted one at a time; the last leaves the height it had.
+    // The first Member, the Separator and the second Member deleted one at a time; the last leaves the height it had.
     let mut s = metric();
     let class = drop_mm(&mut s, "uml-class.class");
     let items = listed(&mut s, class);
@@ -2143,6 +2145,7 @@ fn a_class_dropped_inside_a_plain_container_has_its_items_in_it_too() {
     }
 }
 
+/// A classifier dropped so that its left edge is at 92.5 mm and its top edge at 160 mm, as placed in the reference.
 fn placed(s: &mut Session, master: &str, tall: f64) -> u32 {
     drop_at(s, master, 125.0 * MM, (160.0 - tall / 2.0) * MM)
 }

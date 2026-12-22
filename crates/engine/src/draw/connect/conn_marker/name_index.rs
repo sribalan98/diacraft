@@ -1,5 +1,10 @@
+//! The rows of a section that have a name, told by name as a reference in a formula tells them: **the exact spelling first**, and only when no row spells the name so, the first row of that name in any letter case.
+
+use std::collections::HashMap;
+
 /// The rows of a section that have a name, told by name as a reference in a formula tells them: **the exact spelling first**, and only when no row
 /// spells the name so, the first row of that name in any letter case. Every reading of a name that a marker's term makes goes through it: the reading of the marker's text
+/// ([`parse`](crate::draw::conn_marker::parse)), and a halving's reading of which row each of the marker's terms names (`conn_points`). A look at each of two maps, however many rows share a name.
 pub(crate) struct NameIndex {
     exact: HashMap<String, u32>,
     folded: HashMap<String, u32>,
@@ -23,3 +28,6 @@ impl NameIndex {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/connect/conn_marker/name_index/tests.rs"]
+mod tests;

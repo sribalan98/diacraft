@@ -1,3 +1,6 @@
+//! Whether new connectors are straight-legged or curved: `LineRouteExt`, the tab's Appearance.
+
+use super::whole;
 
 /// Whether new connectors are straight-legged or curved: `LineRouteExt`, the tab's Appearance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,4 +31,3 @@ impl Appearance {
         if whole(code) == Some(2) { Appearance::Curved } else { Appearance::Straight }
     }
 }
-

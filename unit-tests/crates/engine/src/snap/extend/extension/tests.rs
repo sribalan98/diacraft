@@ -1,3 +1,5 @@
+use super::*;
+use crate::snap::settings::OPTIONS;
 
 #[test]
 fn every_option_of_the_extension_list_is_one_kind_and_no_kind_has_none() {
@@ -15,3 +17,4 @@ fn every_option_of_the_extension_list_is_one_kind_and_no_kind_has_none() {
                 && !offered(&SnapSettings { snap_extensions: false, ..s }, false)
         );
     }
+}

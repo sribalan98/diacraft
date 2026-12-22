@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn a_bucket_is_asked_about_at_most_the_cap_whatever_it_holds() {
@@ -27,3 +28,4 @@ fn a_bucket_takes_the_cap_and_no_more() {
     assert_eq!(bucket.0.len(), BUCKET_MAX);
     assert_eq!(bucket.find(|id| id == 99), None);
     assert_eq!(bucket.find(|id| id == 0), Some(0));
+}

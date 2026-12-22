@@ -1,11 +1,10 @@
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+use std::collections::HashSet;
 
+use crate::eval::{Budget, Evaluator};
+use crate::propagate::pages::tests::{context, instances_of_a_master_that_names_pages, listed, page_seven_is_added};
+use crate::rules::KEY_BYTES;
 
 use super::*;
-fn instances_of_a_master_that_names_pages(names: u32, cells: u32, instances: u32) -> Document {
-fn page_seven_is_added(doc: &Document) -> (Document, PageNames) {
-fn context(steps: u64, bytes: u64) -> EvalCtx {
-fn listed(doc: &Document) -> PageLinks {
 
 /// A commit that cannot hold those places **gives the listing up before it builds them**, within the memory it is given: 2 MiB cannot hold 100,000 places, the commit ends as out of memory,
 /// and nothing of the listing is left to hold.

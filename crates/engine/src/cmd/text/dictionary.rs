@@ -1,20 +1,20 @@
-//! The person's custom dictionaries as commands (design 8.3): list, words, add and remove a word, new, attach, detach, the default, the language and clear.
+//! The person's custom dictionaries as commands: list, words, add and remove a word, new, attach, detach, the default, the language and clear.
 //!
 //! These are settings of the person, not of a drawing: no undo step, nothing written into a document, and the answer names what changed. A change that
-//! cannot be saved is made for this run, and the answer says why it is not saved.
+//! cannot be saved is made for this run, and the answer says why it is not saved. A change is saved to the person's files, so a batch or other undo group refuses it.
 
 use std::path::Path;
 
 use diacraft_prefs::{ALL_LANGUAGES, canonical_tag};
 use serde_json::{Value, json};
 
-use super::{CommandSpec, always, optional_text, required_text};
 use crate::Session;
+use crate::cmd::{CommandSpec, always, optional_text, refuse_in_group, required_text};
 use crate::error::{Result, bad, failed};
 use crate::file::read_file;
 use crate::proof::Changed;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     let mut specs = words();
     specs.extend(lists());
     specs
@@ -124,7 +124,7 @@ fn dictionaries_json(s: &mut Session) -> Value {
 }
 
 /// What a change did, and whether it is saved.
-pub(super) fn saved(mut answer: Value, unsaved: Option<String>) -> Value {
+pub(in crate::cmd) fn saved(mut answer: Value, unsaved: Option<String>) -> Value {
     answer["saved"] = json!(unsaved.is_none());
     if let Some(why) = unsaved {
         answer["save_error"] = json!(why);
@@ -150,6 +150,7 @@ fn words_command(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn word_change(s: &mut Session, p: &Value, cmd: &str, add: bool) -> Result<Value> {
+    refuse_in_group(s, cmd)?;
     let word = required_text(p, "word", cmd)?;
     let which = optional_text(p, "dictionary", cmd)?;
     let proofing = s.proofing_mut();
@@ -177,6 +178,7 @@ fn served(p: &Value, cmd: &str) -> Result<String> {
 
 fn new_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "dictionary.new";
+    refuse_in_group(s, ID)?;
     let name = required_text(p, "name", ID)?;
     let language = served(p, ID)?;
     let done = s.proofing_mut().add_dictionary(name, &language, Vec::new()).map_err(|problem| problem.into_engine(ID))?;
@@ -185,6 +187,7 @@ fn new_command(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn attach_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "dictionary.attach";
+    refuse_in_group(s, ID)?;
     let path = Path::new(required_text(p, "file", ID)?);
     let language = served(p, ID)?;
     let name = path.file_stem().and_then(std::ffi::OsStr::to_str).ok_or_else(|| bad(ID, "`file` must name a file"))?.to_owned();
@@ -201,6 +204,7 @@ fn named<'a>(p: &'a Value, cmd: &str) -> Result<&'a str> {
 
 fn detach_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "dictionary.detach";
+    refuse_in_group(s, ID)?;
     let which = named(p, ID)?;
     let done = s.proofing_mut().detach(which).map_err(|problem| problem.into_engine(ID))?;
     Ok(changed_list(s, done))
@@ -208,6 +212,7 @@ fn detach_command(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn default_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "dictionary.set_default";
+    refuse_in_group(s, ID)?;
     let which = named(p, ID)?;
     let done = s.proofing_mut().set_default(which).map_err(|problem| problem.into_engine(ID))?;
     Ok(changed_list(s, done))
@@ -215,6 +220,7 @@ fn default_command(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn language_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "dictionary.set_language";
+    refuse_in_group(s, ID)?;
     let which = named(p, ID)?;
     required_text(p, "language", ID)?;
     let language = served(p, ID)?;
@@ -224,6 +230,7 @@ fn language_command(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn clear_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "dictionary.clear";
+    refuse_in_group(s, ID)?;
     let which = named(p, ID)?;
     let done = s.proofing_mut().clear(which).map_err(|problem| problem.into_engine(ID))?;
     Ok(changed_list(s, done))

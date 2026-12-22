@@ -1,27 +1,13 @@
-//! The picture on a position (ours): Org Chart, Picture, Insert Picture, Change Picture, Delete Picture and Hide Picture
-//! (`OrgChartPictureInsertOne`, `OrgChartPictureChange`, `OrgChartPictureDelete`, `OrgChartPictureHide`; "Org chart picture on a
-//! shape": "tab commands insert, change, delete or hide a picture in the selected position shape").
+//! The picture on a position: Org Chart, Picture, Insert Picture, Change Picture, Delete Picture and Hide Picture (`docs/commands/diagrams.md` "The
+//! picture on a position", ours; "Org chart picture on a
+//! shape").
 //!
-//! **The single form: the picture is the position's own.** The specifications do not say what a shape with a picture holds, and a position is one shape, so the picture is **the shape's `ForeignData`** (the
-//! renderer draws a picture of any shape that holds one, in the box of its `ImgOffsetX`, `ImgOffsetY`, `ImgWidth` and `ImgHeight`) and the shape keeps
-//! its geometry, its text, its data and its glue: it moves, resizes, copies and is laid out as one shape. The cells are the shape's own, formulas of its `Height` and `Width` so that they
-//! follow a resize:
-//!
-//! * the picture goes in a square at the left of the shape, a twelfth of the height in from the edges (84 hundredths of the height across), **the picture's proportions kept** inside it;
-//! * the text block moves to the right of the square: `TxtWidth` is `Width-Height` (never less than a quarter of the width) and `TxtPinX` its middle;
-//! * **Hide Picture** is the user cell `User.DiaCraftOrgPictureHidden` (1 hides): the box's size and the text block's formulas read it, so the picture is kept and the text takes the whole
-//!   shape again; showing it is writing 0;
-//! * **Delete Picture** takes the `ForeignData`, those cells and the user cell away: the shape is as it was.
-//! * **A family** (`org_style.rs`) draws the picture in its own slot, or holds it and does not show it: the box is the family's after each of these.
-//!
-//! **The group form (owner ruling 2026-11-29; `docs/editing-commands.md`).** A position that is a group holds its picture on its **`frame` member**
-//! (`org_group::parts`): the member takes the `ForeignData` and `Type` `Foreign` and keeps its geometry (the empty frame drawn round the picture); its `ImgOffsetX` to `ImgHeight`
-//! place the picture inside the member's own box, its proportions kept (the longer side fills it), each a formula of the member's own `Width` and `Height`, the two sizes 0 while
-//! the group's `User.DiaCraftOrgPictureHidden` is 1. **No text block is written**: the master's sits beside the frame. A frame of zero size (the Vacancy's) keeps a picture and
-//! draws nothing of it; a group with no frame (Compact's) refuses Insert Picture in words. Every command takes the `ID` of a position or of any of its members
-//! (`org_group::position_of`). [`take`] and [`put`] carry a picture through a change of master (`org_group::take_picture` and `carry_picture`).
-//!
-//! **Files.** A shape with `ForeignData` and a picture is kept by `.diacraft` and VSDX whatever its type; for `.odg` the tests in `tests/it/orgchart_files.rs` say what a save keeps.
+//! A single-form position holds the picture as its own `ForeignData`, drawn in the box of its `ImgOffsetX` to `ImgHeight`
+//! Formulas of its size; a group holds it on its `frame` member (`org_group::parts`). Hide is the user cell
+//! `User.DiaCraftOrgPictureHidden`, and Delete takes the picture and its cells away. Every command takes the `ID` of a position or of any of its
+//! members (`org_group::position_of`), and `take` and `put` carry a picture through a change of master (`org_group::take_picture`, `carry_picture`).
+//! A family (`org_style.rs`) draws it in its slot, or holds it unshown. **Files.** `.diacraft` and VSDX keep a shape's `ForeignData`
+//! whatever its type; for `.odg` the tests in `integration-tests/crates/engine/it/draw/relayout/orgchart_files.rs` say what a save keeps.
 
 use std::sync::Arc;
 
@@ -35,7 +21,7 @@ use super::org_style;
 use crate::stencil::number_text;
 
 /// The user cell that hides the picture.
-pub const HIDDEN_ROW: &str = "DiaCraftOrgPictureHidden";
+pub(crate) const HIDDEN_ROW: &str = "DiaCraftOrgPictureHidden";
 
 /// The share of the height the square of the picture is across, and the share each side of it is in from the shape's edge.
 const SQUARE: f64 = 0.84;
@@ -50,10 +36,13 @@ const BOX: [&str; 4] = ["ImgOffsetX", "ImgOffsetY", "ImgWidth", "ImgHeight"];
 /// The most a picture's proportions are taken to be, either way: a picture thinner than that is drawn as that thin.
 const MOST_ASPECT: f64 = 1.0e3;
 
+/// A picture's width over its height, from its bytes: 1 for a picture whose size is not read, and never past [`MOST_ASPECT`] either way.
+/// The share of what a portrait picture passes its frame by that is cut at the bottom: a quarter goes above the frame, three quarters below.
+const PORTRAIT_LOW: f64 = 0.75;
 
 /// What a position's picture is now.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct PictureState {
+pub(crate) struct PictureState {
     /// The shape holds a picture.
     pub has: bool,
     /// It is hidden.
@@ -73,7 +62,7 @@ pub(super) enum Holder {
 
 /// What setting a picture did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PictureSet {
+pub(crate) struct PictureSet {
     /// The drawing held the same bytes already.
     pub shared: bool,
     /// The shape had a picture, which this one replaced.
@@ -104,6 +93,7 @@ pub(super) struct Taken {
 fn hidden_addr() -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name(HIDDEN_ROW), "Value")
 }
+
 /// A formula of `Height` for the share `k`, with the value it gives at `height`.
 fn of_height(k: f64, height: f64) -> Cell {
     Cell::with_formula(&format!("Height*{}", number_text(k)), Some(CellValue::from_text(&number_text(k * height)))).with_unit("IN")
@@ -138,7 +128,7 @@ fn flag_in_effect(doc: &Document, at: &ShapeRef) -> bool {
 }
 
 /// The picture of position `at` now: the frame member's for the group form, the flag the position's own or its master's in both forms.
-pub fn state(doc: &Document, at: &ShapeRef) -> PictureState {
+pub(crate) fn state(doc: &Document, at: &ShapeRef) -> PictureState {
     let Some(shape) = doc.shape(at) else { return PictureState::default() };
     let has = match holder(doc, at) {
         Holder::Own(_) => holds_picture(shape),
@@ -148,26 +138,21 @@ pub fn state(doc: &Document, at: &ShapeRef) -> PictureState {
     PictureState { has, hidden: has && flag_in_effect(doc, at) }
 }
 
-/// A picture's width over its height, from its bytes: 1 for a picture whose size is not read, and never past [`MOST_ASPECT`] either way.
-/// The share of what a portrait picture passes its frame by that is cut at the bottom (observed): a quarter goes above the frame, three quarters below.
-const PORTRAIT_LOW: f64 = 0.75;
-
 pub(super) fn aspect_of(foreign: &ForeignData) -> f64 {
     let aspect = foreign.picture.as_ref().and_then(|media| pictures::inspect(&media.bytes).ok()).map_or(1.0, |info| info.width / info.height);
     if aspect.is_finite() && aspect > 0.0 { aspect.clamp(1.0 / MOST_ASPECT, MOST_ASPECT) } else { 1.0 }
 }
 
-/// Revised 2026-11-30, census CM11. The box of a picture on the `frame` member of the group `group` (its `ID`), a member `width` by `height`: the
+/// The box of a picture on the `frame` member of the group `group` (its `ID`), a member `width` by `height`: the
 /// picture **fills the shorter side of the member's box and is cropped** (the renderer cuts a picture to its shape's frame), its proportions (`aspect`, width over
 /// height) kept; the two sizes `MAX(Width,Height*a)` and `MAX(Height,Width/a)` of the member's own size, each 0 while the group's flag hides the picture, and the offsets
-/// `(Width-ImgWidth)*0.5` and `(Height-ImgHeight)*0.5`: centred, but a **portrait** picture (taller than wide) is cut one to three, its `ImgOffsetY` `(Height-ImgHeight)*0.75`
-/// (observed).
+/// `(Width-ImgWidth)*0.5` and `(Height-ImgHeight)*0.5`: centred, but a **portrait** picture (taller than wide) is cut one to three, its `ImgOffsetY` `(Height-ImgHeight)*0.75`.
 pub(super) fn frame_cells(group: u32, width: f64, height: f64, aspect: f64, hidden: bool) -> Vec<(&'static str, Cell)> {
     let aspect = if aspect.is_finite() && aspect > 0.0 { aspect.clamp(1.0 / MOST_ASPECT, MOST_ASPECT) } else { 1.0 };
     let (across, down) = (number_text(aspect), number_text(1.0 / aspect));
     let (wide, high) = (format!("MAX(Width,Height*{across})"), format!("MAX(Height,Width*{down})"));
     let (fw, fh) = if hidden { (0.0, 0.0) } else { (width.max(height * aspect), height.max(width / aspect)) };
-    // Observed: a portrait picture is cut one to three, top to bottom; any other stays centred.
+    // A portrait picture is cut one to three, top to bottom; any other stays centred.
     let low = if aspect < 1.0 { PORTRAIT_LOW } else { 0.5 };
     let inches = |formula: String, value: f64| Cell::with_formula(&formula, Some(CellValue::from_text(&number_text(value)))).with_unit("IN");
     let sized = |formula: &str, value: f64| inches(format!("IF(Sheet.{group}!User.{HIDDEN_ROW}=1,0,{formula})"), value);
@@ -349,7 +334,7 @@ pub(super) fn take(doc: &mut Document, page: u32, at: &ShapeRef, any_cells: bool
 /// Picture): on its `frame` member for the group form, on the shape for the single form. The picture is shown, even when the one it replaces was
 /// hidden. Refused, with the document as it was, for a shape that is no position, a group position with no `frame`, a shape or frame with no size, and pictures that would pass
 /// the drawing's budget (`media_for`).
-pub fn set_picture(doc: &mut Document, page: u32, id: u32, info: &Info, bytes: Arc<[u8]>) -> Result<PictureSet, Problem> {
+pub(crate) fn set_picture(doc: &mut Document, page: u32, id: u32, info: &Info, bytes: Arc<[u8]>) -> Result<PictureSet, Problem> {
     let position = org_group::position_of(doc, page, id)?;
     if holder(doc, &position.at) == Holder::None {
         return Err(Problem::bad(format!(
@@ -365,13 +350,13 @@ pub fn set_picture(doc: &mut Document, page: u32, id: u32, info: &Info, bytes: A
 
 /// Takes position `id`'s picture away (Delete Picture): the frame member's `ForeignData`, `Type` and box (group form), or the shape's `ForeignData`, box and text block's
 /// cells (single form), and the user cell. → whether it had one.
-pub fn delete_picture(doc: &mut Document, page: u32, id: u32) -> Result<bool, Problem> {
+pub(crate) fn delete_picture(doc: &mut Document, page: u32, id: u32) -> Result<bool, Problem> {
     let position = org_group::position_of(doc, page, id)?;
     Ok(take(doc, page, &position.at, true)?.is_some())
 }
 
 /// Hides or shows position `id`'s picture (Hide Picture): the position's user cell, which the box (and a single form's text block) reads. → whether it changed. A shape with no picture is refused in words.
-pub fn hide_picture(doc: &mut Document, page: u32, id: u32, hidden: bool) -> Result<bool, Problem> {
+pub(crate) fn hide_picture(doc: &mut Document, page: u32, id: u32, hidden: bool) -> Result<bool, Problem> {
     let position = org_group::position_of(doc, page, id)?;
     let (id, at) = (position.id, position.at);
     let now = state(doc, &at);

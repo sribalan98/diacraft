@@ -9,9 +9,9 @@ use diacraft_doc::{CellAddr, CellEdit, CellWrite, Document, Owner, SheetRef, The
 use diacraft_engine::{EngineError, Session, theme};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::format::render;
-use crate::odg_build::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::formatting::shape_cells::format::render;
+use crate::support::odg_build::Dir;
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
 
 /// The rows of `palettes-01` then `palettes-02`, left to right and top to bottom.
@@ -148,6 +148,7 @@ struct Approved {
 
 // ---- colours, from the words of the spec ------------------------------------------------------------------------------------------------
 
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn channels(hex: &str) -> (u8, u8, u8) {
     let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).unwrap();
     ((v >> 16) as u8, (v >> 8) as u8, v as u8)
@@ -158,6 +159,7 @@ fn lin(c: u8) -> f64 {
     if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
 }
 
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a channel is rounded and clamped to 0 to 255")]
 fn enc(l: f64) -> u8 {
     let x = if l <= 0.003_130_8 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
     (x * 255.0).round().clamp(0.0, 255.0) as u8
@@ -614,7 +616,8 @@ fn reopens_as(extension: &str) {
     }
     let mut shapes = Vec::new();
     for (row, page) in APPROVED.iter().zip(&pages) {
-        let id = run(&mut s, "shape.drop", json!({"master": "rectangle", "page": page, "x": 3.0, "y": 4.0}))["id"].as_u64().unwrap() as u32;
+        let id = u32::try_from(run(&mut s, "shape.drop", json!({"master": "rectangle", "page": page, "x": 3.0, "y": 4.0}))["id"].as_u64().unwrap())
+            .unwrap();
         // The first page has a theme underneath, so that a mixed selection is saved too.
         if row.name == APPROVED[0].name {
             run(&mut s, "theme.apply", json!({"theme": "plumline", "page": page}));

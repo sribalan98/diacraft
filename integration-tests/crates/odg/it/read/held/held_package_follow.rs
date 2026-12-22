@@ -11,8 +11,8 @@ use diacraft_doc::Document;
 use diacraft_odg::{Limits, PackageData, read, read_package_data};
 use diacraft_sheetxml::model::{MemBlobs, encode};
 
-use crate::drawing::{Drawing, NS};
-use crate::write_core::{PNG, move_by, open_bytes, real};
+use crate::support::drawing::{Drawing, NS};
+use crate::write::plan::write_core::{PNG, move_by, open_bytes, real};
 
 /// The version a save writes as its generator: the crate's own.
 const GENERATOR: &str = concat!("DiaCraft/", env!("CARGO_PKG_VERSION"));
@@ -29,7 +29,7 @@ fn file() -> Vec<u8> {
             "<meta:user-defined meta:name=\"Project\" meta:value-type=\"string\">Alpha</meta:user-defined>"
         )
     ));
-    d.settings = Some(crate::drawing::settings(r#"<config:config-item config:name="ZoomValue" config:type="int">100</config:config-item>"#));
+    d.settings = Some(crate::support::drawing::settings(r#"<config:config-item config:name="ZoomValue" config:type="int">100</config:config-item>"#));
     d.files.push(("Thumbnails/thumbnail.png".to_owned(), [&PNG[..8], b"OLD-THUMB"].concat()));
     d.files.push(("Fonts/f.ttf".to_owned(), b"font bytes".to_vec()));
     d.bytes()
@@ -117,7 +117,7 @@ fn the_package_data_of_the_file_put_on_the_model_is_the_files_in_words_and_in_th
 }
 
 /// What a save writes of `meta.xml` is the generator and nothing else: **the generator is the save's own and not the drawing's** (it says DiaCraft wrote the file), and the dates, the
-/// editing cycles and the duration are the file's, as they were: a save does not renew them, in this task or in the spec's V15.
+/// editing cycles and the duration are the file's, as they were: the writer reads no clock and renews none of them.
 #[test]
 fn a_save_rewrites_the_generator_of_meta_and_leaves_the_rest_of_it() {
     let (model, on_disk, bytes) = saved();

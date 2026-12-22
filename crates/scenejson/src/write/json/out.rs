@@ -1,3 +1,13 @@
+//! One element of a scene as JSON: the fields all elements have and those of its type.
+
+use serde::ser::{Serialize, SerializeMap, Serializer};
+
+use super::{Bound, Cropped, Held, Num, Point, Round, Said};
+use crate::scene::Element;
+use crate::write::{Crop, place};
+
+/// What a finished element has beside the fields of its record.
+pub(in crate::write) struct Written {
     pub id: String,
     pub seed: u64,
     pub nonce: u64,
@@ -10,6 +20,13 @@
     pub closed: bool,
     pub crop: Option<Crop>,
 }
+
+pub(super) struct Out<'a> {
+    pub(super) element: &'a Element,
+    pub(super) written: &'a Written,
+    pub(super) now: i64,
+}
+
 impl Out<'_> {
     /// The fields that only elements of this type have.
     fn own_fields<M: SerializeMap>(&self, map: &mut M) -> Result<(), M::Error> {
@@ -55,6 +72,7 @@ impl Out<'_> {
         Ok(())
     }
 }
+
 impl Serialize for Out<'_> {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         let Out { element: e, written: w, now } = self;

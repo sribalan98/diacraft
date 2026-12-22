@@ -1,15 +1,27 @@
-//! The Protection locks: where an edit a person asks for meets a shape's locks (owner ruling, 2026-11-30: "DiaCraft honours every
-//! Protection lock as the reference does"; and each lock's rows; `docs/editing-commands.md`).
+//! The Protection locks: where an edit a person asks for meets a shape's locks (`docs/commands/shapes.md` "Locks";  and each lock's rows).
 //!
-//! This is the one place the rules are read: every route of a lock asks here, as every move asks `move_lock`.
-//!
-//! * **When a lock is on.** When its value is not 0: the value its formula works out to now, on the shape or inherited from its master or the root style
-//!   (`style-any`); an error reads 0.
-//! * **What a lock bars.** The commands a person or a program runs (the window, the control channel, MCP and the command line reach one registry), never a write in
-//!   the ShapeSheet (`sheet.set_cell` and its kin), and never a layout, glue or a theme (each follows its own rules).
-//! * **How a route answers** (the project rule): a shape a lock bars is **passed over**, the shapes that are free are acted on, and the answer lists the ones passed
-//!   over (`locked`) with words that say why (`says`, [`passed_words`]). When every shape named is passed over, the command is refused in those words and changes nothing:
-//!   no undo step.
+//! This is the one place the rules are read: every route of a lock asks here, as every move asks `move_lock`. A lock is on when its
+//! value is not 0: what its formula works out to now, on the shape or inherited from its master or the root style (`style-any`), an
+//! error reading 0. It bars the commands a person or a program runs, never a write in the ShapeSheet, a layout, glue or
+//! a theme. A shape a lock bars is **passed over** and listed (`locked`) with words that say why ([`passed_words`], the project rule); when
+//! every shape named is passed over, the command is refused in those words and changes nothing.
+
+pub mod move_lock;
+pub mod protection;
+
+mod deletable;
+mod lock;
+mod lock_reader;
+mod passed;
+mod size_locks;
+
+pub use deletable::Deletable;
+pub use lock::Lock;
+pub use passed::Passed;
+pub use size_locks::{SizeLocks, Sizes};
+
+pub(crate) use lock_reader::LockReader;
+pub(crate) use size_locks::{proportional_low, size_refusal};
 
 use std::collections::{HashSet, VecDeque};
 
@@ -20,15 +32,13 @@ use super::container::Holders;
 use super::read::Reader;
 use super::scan;
 
-    /// `LockRotate`: not turned, and not flipped (the owner ruling takes flips in, the project rule flipped).
-    const fn against(self) -> &'static str {
+/// How a refusal by a Protection lock ends: how to free the shape.
+pub(crate) const CLEAR_LOCK: &str = "; a lock is cleared in the Protection dialog or the ShapeSheet";
+
 /// The most shapes inside one shape the delete's look at its members reads: a group's members to any depth, all on one budget for the call.
 const MAX_LOOKED_INSIDE: usize = 200_000;
 
-/// The first shape below `at` (its members, to any depth) whose `LockDelete` is on, by its name, charging `budget` for every shape looked at. `None` when none is, or the budget
-/// ran out (a group too big to look through is not refused for it: the delete goes on, as before).
-fn locked_member(doc: &Document, reader: &Reader<'_>, at: &ShapeRef, budget: &mut usize) -> Option<String> {
-    let shape = doc.shape(at)?;
+/// **The setting the commands use: [`GroupDelete::Whole`]**, observed: "Deleting or cutting a whole group removes it with
 /// its members, even members with LockDelete = 1, in one undo step. A LockDelete = 1 shape selected on its own, whether a member inside its group or a top-level shape, is not
 /// removed and gets no undo step. In a mixed selection, the shapes that are not locked are removed, and the locked ones (a group with its own LockDelete = 1, plus its members)
 /// stay. Cut on a locked shape removes nothing, but still copies to the clipboard." And, the owner's own addition to the reference, which shows nothing: a short status-bar note
@@ -41,21 +51,20 @@ pub const GROUP_DELETE: GroupDelete = GroupDelete::Whole;
 const SETTINGS: &str = "DocumentSettings";
 const PROTECT_SHAPES: &str = "ProtectShapes";
 
-
 /// Why a shape named was passed over.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Why {
     /// Its own lock.
     Own(Lock),
     /// It holds a shape, `member` by its name, whose lock bars the act: a group deleted with a member locked against deletion under [`GroupDelete::Refuse`], and a list that
-    /// holds such a shape, or a container that holds such a list, that stays for it ([`split_holders`]; a list may still give up its free items, [`measured_list`],
-    /// and a container that holds a measured list may go with it, [`goes_with_its_lists`]).
+    /// holds such a shape, or a container that holds such a list, that stays for it (`split_holders`; a list may still give up its free items, `measured_list`,
+    /// and a container that holds a measured list may go with it, `goes_with_its_lists`).
     Holds { member: String, lock: Lock },
     /// It is in a group, `group` by its name, whose `LockGroup` keeps its members.
     InGroup { group: String },
 }
 
-    fn reason(&self) -> String {
+/// What a delete or a cut of a group does when a member of it, at any depth, holds `LockDelete`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GroupDelete {
     /// The former project rule, "a group is deleted whole or not at all": the group is passed over, naming the member. Kept as a setting, tested, not used.
@@ -64,7 +73,6 @@ pub enum GroupDelete {
     Whole,
 }
 
-/// **The setting the commands use: [`GroupDelete::Whole`]**, observed (census) plus owner ruling, 2026-11-30: "Deleting or cutting a whole group removes it with
 /// The shapes a delete or a cut names, split by what the locks let it take ([`split_deletable`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Split {
@@ -76,6 +84,8 @@ pub(crate) struct Split {
     pub(crate) holders: bool,
     /// The shapes passed over for their own `LockDelete` that hold members as a container or a list does: each still gives up the free shapes it holds.
     pub(crate) kept_holders: Vec<u32>,
+}
+
 /// A cross-functional flowchart's parts, as [`asked_as_one`] reads them.
 struct Flowchart {
     frame: u32,
@@ -110,7 +120,6 @@ enum Frame {
     Kept,
 }
 
-/// The shapes `ids` a delete or a cut names that it takes, and the ones the locks keep: [`split_deletable`],
 /// What the walk of [`walk`] finds: the shapes given up, the shapes held by what goes, and the shapes the locks keep.
 struct Taken {
     given_up: Vec<u32>,
@@ -134,15 +143,10 @@ impl Lanes {
     }
 }
 
-/// Whether the shapes `selected` ask the flowchart of the frame `frame` **as one** (observed, census; owner ruling,
-/// 2026-12-03): the frame with nothing else of the flowchart (**the frame alone**, [`frame_alone`]), or with every shape inside it (**Select
-/// All**, [`whole_selected`]; what is selected outside every flowchart goes by its own rules beside it), or with its list of lanes and nothing else at all ([`frame_and_list`], census
-/// F882). Then the frame, its list of lanes and its list of phases go with all that is inside the frame but what is locked against deletion: a locked lane, phase or shape in a lane
 /// Whether `lock` is on for the shape `sheet` now: its value, its own or inherited, is not 0; a cell that holds none, and an error, read 0.
 pub(crate) fn is_on(reader: &Reader<'_>, sheet: &SheetRef, lock: Lock) -> bool {
     let value = reader.number(sheet, lock.cell());
     value != 0.0 && !value.is_nan()
-}
 }
 
 /// The shapes a route names one at a time, as `shape.move` names them: one shape by its name and why, and "so it was not `done`"; several, up to five named with why, and
@@ -161,11 +165,8 @@ pub fn passed_words(passed: &[Passed], done: &str) -> Option<String> {
     }
 }
 
-/// How a refusal by a Protection lock ends: how to free the shape.
-pub const CLEAR_LOCK: &str = "; a lock is cleared in the Protection dialog or the ShapeSheet";
-
 /// The refusal of a route every shape of which was passed over: [`passed_words`], and how to free them. A route that passes some over and acts on the rest is not refused.
-pub fn refusal(passed: &[Passed], done: &str) -> Problem {
+pub(crate) fn refusal(passed: &[Passed], done: &str) -> Problem {
     let words = passed_words(passed, done).unwrap_or_else(|| format!("nothing was {done}"));
     Problem::failed(format!("{words}{CLEAR_LOCK}"))
 }
@@ -226,33 +227,73 @@ pub(crate) fn locked_group_above(doc: &Document, reader: &Reader<'_>, at: &Shape
     None
 }
 
+/// The refusal when a look at members runs out of budget before it has looked at every shape.
+fn too_many_in_look() -> Problem {
+    Problem::failed("too many shapes to check for shapes locked against deletion")
+}
+
+/// The first shape below `at` (its members, to any depth) whose `LockDelete` is on, by its name, charging `budget` for every shape looked at. `None` when none is. A look that
+/// runs out of budget before it has looked at every shape refuses in words, so the shape is not taken for free of locked members.
+fn locked_member(doc: &Document, reader: &Reader<'_>, at: &ShapeRef, budget: &mut usize) -> Result<Option<String>, Problem> {
+    let Some(shape) = doc.shape(at) else { return Ok(None) };
     let mut stack: Vec<ShapeRef> = (0..shape.children.len()).filter_map(|i| u32::try_from(i).ok()).map(|i| at.child(i)).collect();
     while let Some(member) = stack.pop() {
+        let Some(m) = doc.shape(&member).filter(|m| !m.del) else { continue };
         if *budget == 0 {
-            return None;
+            return Err(too_many_in_look());
         }
         *budget -= 1;
-        let Some(m) = doc.shape(&member).filter(|m| !m.del) else { continue };
         if is_on(reader, &SheetRef::Shape(member.clone()), Lock::Delete) {
-            return Some(name_of(doc, &member, m.id));
+            return Ok(Some(name_of(doc, &member, m.id)));
         }
         if member.path.len() < super::MAX_GROUP_DEPTH {
             stack.extend((0..m.children.len()).filter_map(|i| u32::try_from(i).ok()).map(|i| member.child(i)));
         }
     }
-    None
+    Ok(None)
 }
 
-/// What a delete or a cut of a group does when a member of it, at any depth, holds `LockDelete` (`unknown` in the spec until the owner's ruling on Q37).
+/// Refuses a rebuild that would delete any shape among `ids` or inside them whose `LockDelete` is on: the locked shapes are named by
+/// [`refusal`]. A look that runs out of budget before it has looked at every shape refuses in words, not passing. Nothing is deleted here.
+pub(crate) fn refuse_deleting_locked(doc: &Document, page: u32, ids: &[u32]) -> Result<(), Problem> {
+    refuse_deleting_locked_within(doc, page, ids, MAX_LOOKED_INSIDE)
+}
+
+/// [`refuse_deleting_locked`] with the look's budget given.
+fn refuse_deleting_locked_within(doc: &Document, page: u32, ids: &[u32], max_looked: usize) -> Result<(), Problem> {
+    if ids.is_empty() {
+        return Ok(());
     }
     let named = scan::Named::of(doc, page, ids.iter().copied())?;
     let reader = Reader::new(doc);
+    let mut passed = Vec::new();
+    let mut seen = HashSet::new();
+    let mut budget = max_looked;
+    for id in ids {
+        let Some(top) = named.get(*id) else { continue };
+        let mut stack = vec![top.clone()];
+        while let Some(at) = stack.pop() {
+            let Some(shape) = doc.shape(&at).filter(|s| !s.del) else { continue };
+            if budget == 0 {
+                return Err(too_many_in_look());
+            }
+            budget -= 1;
+            if is_on(&reader, &SheetRef::Shape(at.clone()), Lock::Delete) && seen.insert(shape.id) {
+                passed.push(Passed { id: shape.id, name: name_of(doc, &at, shape.id), why: Why::Own(Lock::Delete) });
+            }
+            if at.path.len() < super::MAX_GROUP_DEPTH {
+                let count = shape.children.len();
+                stack.extend((0..count).rev().filter_map(|i| u32::try_from(i).ok()).map(|i| at.child(i)));
+            }
+        }
+    }
+    if passed.is_empty() { Ok(()) } else { Err(refusal(&passed, "deleted")) }
 }
 
 /// The shapes `ids` a delete or a cut names, split by what the locks let it take: a shape whose `LockDelete` is on and a member
 /// of a group that holds `LockGroup` at any level above it are passed over; a group that holds a member locked against deletion goes as `policy` says
 /// ([`GroupDelete`]). A group that holds `LockGroup` itself is deleted. What the containers and the lists among the free ones take, and what the ones passed over
-/// for their own `LockDelete` give up (`kept_holders`), the caller finds ([`deletable`]).
+/// for their own `LockDelete` give up (`kept_holders`), the caller finds ([`deletable()`]).
 pub(crate) fn split_deletable(doc: &Document, page: u32, ids: &[u32], policy: GroupDelete) -> Result<Split, Problem> {
     if ids.is_empty() {
         return Ok(Split::default());
@@ -272,21 +313,21 @@ pub(crate) fn split_deletable(doc: &Document, page: u32, ids: &[u32], policy: Gr
         } else if let Some(group) = locked_group_above(doc, &reader, at) {
             Some(Why::InGroup { group })
         } else if policy == GroupDelete::Refuse {
-            locked_member(doc, &reader, at, &mut budget).map(|member| Why::Holds { member, lock: Lock::Delete })
+            locked_member(doc, &reader, at, &mut budget)?.map(|member| Why::Holds { member, lock: Lock::Delete })
         } else {
             None
         };
         match why {
             Some(why) => {
                 if seen.insert(*id) {
-                    if why == Why::Own(Lock::Delete) && super::container::holds_members(&reader, Some(at.clone()))? {
+                    if why == Why::Own(Lock::Delete) && super::container::holds_members(&reader, Some(at.clone())) {
                         split.kept_holders.push(*id);
                     }
                     split.passed.push(Passed { id: *id, name: name_of(doc, at, *id), why });
                 }
             }
             None => {
-                split.holders = split.holders || super::container::holds_members(&reader, Some(at.clone()))?;
+                split.holders = split.holders || super::container::holds_members(&reader, Some(at.clone()));
                 split.free.push(*id);
             }
         }
@@ -345,11 +386,11 @@ fn holds_locked(doc: &Document, holders: &Holders<'_>, id: u32, member: u32) -> 
     Passed { id, name: name(id), why: Why::Holds { member: name(member), lock: Lock::Delete } }
 }
 
-/// The items of a list, each with whether it is locked, when the list is **the one case census measured** (observed, F743; owner ruling, 2026-12-03): it has a locked
+/// The items of a list, each with whether it is locked, when the list is **the one measured case** (observed): it has a locked
 /// item and a free one, it is not under Lock Container or on a locked layer, and no free item holds a shape locked against deletion at any depth. Such a list selected itself stays
 /// with its locked items and gives up its free ones ([`keep_measured`]), and a container selected that holds it goes with it ([`goes_with_its_lists`]): one measure serves both
-/// rules. `None` for every other list, and for a shape that is no list, which stays whole until its census question is answered (every item locked). A locked shape inside a
-/// free lane is the second case that the census measured, and has a measure of its own ([`locked_in_free_lanes`]).
+/// rules. `None` for every other list, and for a shape that is no list, which stays whole for now (every item locked). A locked shape inside a
+/// free lane is the second case measured, and has a measure of its own ([`locked_in_free_lanes`]).
 fn measured_list(holders: &Holders<'_>, reader: &Reader<'_>, id: u32) -> Result<Option<Vec<(u32, bool)>>, Problem> {
     if !holders.is_list(id)? || holders.keeps(id)? {
         return Ok(None);
@@ -367,10 +408,10 @@ fn measured_list(holders: &Holders<'_>, reader: &Reader<'_>, id: u32) -> Result<
     Ok(Some(items))
 }
 
-/// The locked shapes that the free lanes of `list` hold, when `list`, selected itself, is **the second case that the census measured**: a locked shape inside a free lane (observed,
-/// census, F859; owner ruling, 2026-12-03). It holds when `list` is the list of lanes of a Cross-Functional Flowchart that is no pool's ([`Holders::flowchart_of`]), the
-/// list's own `LockDelete` is 0, neither the list nor the frame keeps what it holds (Lock Container on the list, a locked layer on either: project rule, the lead's decision, 2026-12-03), no shape of
-/// the flowchart but the list is selected, and the lanes are as [`locked_of_the_lanes`] says. `None` in every other case, which stays as it was (project rule, census Q7 (r)). What
+/// The locked shapes that the free lanes of `list` hold, when `list`, selected itself, is **the second case measured**: a locked shape inside a free lane (observed).
+/// It holds when `list` is the list of lanes of a Cross-Functional Flowchart that is no pool's ([`Holders::flowchart_of`]), the
+/// list's own `LockDelete` is 0, neither the list nor the frame keeps what it holds (Lock Container on the list, a locked layer on either: project rule), no shape of
+/// the flowchart but the list is selected, and the lanes are as [`locked_of_the_lanes`] says. `None` in every other case, which stays as it was (project rule). What
 /// is not asked: how many lanes and locked shapes there are, what free shapes the lanes hold, the frame's own lock and the phases. The frame asked for such a shape is a flowchart
 /// asked as one ([`asked_as_one`]).
 fn locked_in_free_lanes(holders: &Holders<'_>, reader: &Reader<'_>, list: u32, selected: &HashSet<u32>) -> Result<Option<HashSet<u32>>, Problem> {
@@ -392,7 +433,7 @@ fn alone_of_the_flowchart(holders: &Holders<'_>, frame: u32, asked: u32, selecte
     Ok(!flowchart.into_iter().any(|id| id != asked && selected.contains(&id)))
 }
 
-/// The locked shapes inside the list of lanes `list`, when its lanes are as the census saw them: no lane has `LockDelete`, at least one lane holds a locked shape and
+/// The locked shapes inside the list of lanes `list`, when its lanes are as observed: no lane has `LockDelete`, at least one lane holds a locked shape and
 /// at least one holds none, and every locked shape inside the list stands in a lane itself, holds no shape of its own and is not one-dimensional. `None` otherwise. The lanes are
 /// the list's items alone: a list of a file names the shape in a lane as its member too.
 fn locked_of_the_lanes(holders: &Holders<'_>, reader: &Reader<'_>, list: u32) -> Result<Option<HashSet<u32>>, Problem> {
@@ -423,7 +464,7 @@ fn locked_of_the_lanes(holders: &Holders<'_>, reader: &Reader<'_>, list: u32) ->
 }
 
 /// The locked lanes that stay with all they hold when the frame `id`, selected itself, goes **and its flowchart is not asked as one** ([`asked_as_one`]): the cases no row reads, as
-/// built since census the frame rider (F880), such as a list of phases with its own `LockDelete`, or a locked phase beside a locked lane. It holds when `id` is
+/// built for the frame rider, such as a list of phases with its own `LockDelete`, or a locked phase beside a locked lane. It holds when `id` is
 /// the frame of the Cross-Functional Flowchart whose list of lanes it holds, no pool's, the list is the case [`measured_list`] accepts, no other shape of the flowchart is selected,
 /// the frame does not keep what it holds (a locked layer, since its Lock Container is inert), and every shape in a locked lane stands in the lane itself, holds no shape of its own and is not
 /// one-dimensional. Nothing in every other case. A locked lane that holds no shape is not listed here: it stays by its own lock.
@@ -456,6 +497,10 @@ fn lanes_kept_whole(holders: &Holders<'_>, reader: &Reader<'_>, id: u32, selecte
     Ok((lanes, covered))
 }
 
+/// Whether the shapes `selected` ask the flowchart of the frame `frame` **as one** (observed):
+/// the frame with nothing else of the flowchart (**the frame alone**, [`frame_alone`]), or with every shape inside it (**Select
+/// All**, [`whole_selected`]; what is selected outside every flowchart goes by its own rules beside it), or with its list of lanes and nothing else at all ([`frame_and_list`]).
+/// Then the frame, its list of lanes and its list of phases go with all that is inside the frame but what is locked against deletion: a locked lane, phase or shape in a lane
 /// stays, and a locked lane keeps all it holds, at any depth, but a free shape that is selected itself. A BPMN pool is never asked so ([`Holders::flowchart_of`]).
 /// → `None` when the flowchart is not asked as one, so that each shape selected is asked by its own rule (the frame by [`goes_with_its_lists`]); else the locked lanes that stay with
 /// all they hold, which the caller keeps before it walks ([`keep_item`]). What no row reads stays as built, each case a small predicate for the seed that reads it to delete.
@@ -484,9 +529,9 @@ fn asked_as_one(holders: &Holders<'_>, reader: &Reader<'_>, frame: u32, selected
     Ok(None)
 }
 
-/// Whether the frame and the two lists of `chart` let it be asked as one: none has `LockDelete` (the list of lanes with its own lock is 's), the frame
+/// Whether the frame and the two lists of `chart` let it be asked as one: none has `LockDelete` (the list of lanes with its own lock is a case of its own), the frame
 /// is on no locked layer, and the list of lanes is under neither Lock Container nor a locked layer (as built). **Lock Container on the frame is not asked**
-/// (observed, case 12: it changes nothing in what the frame's delete takes).
+/// (observed: it changes nothing in what the frame's delete takes).
 fn frame_and_lists_are_free(holders: &Holders<'_>, reader: &Reader<'_>, chart: &Flowchart) -> Result<bool, Problem> {
     let locked = |id: u32| delete_locked(holders, reader, id);
     let own = locked(chart.frame) || locked(chart.list) || chart.phases.is_some_and(locked);
@@ -500,7 +545,7 @@ fn a_phase_is_locked(holders: &Holders<'_>, reader: &Reader<'_>, chart: &Flowcha
 }
 
 /// The cases no row reads that the frame alone and Select All share, each as built: a flowchart of one lane with a locked shape in it, a locked phase together
-/// with a locked shape standing in a free lane (case 17), and a locked phase under Lock Container or on a locked layer of the list of phases.
+/// with a locked shape standing in a free lane, and a locked phase under Lock Container or on a locked layer of the list of phases.
 fn read_by_no_row(holders: &Holders<'_>, reader: &Reader<'_>, chart: &Flowchart, lanes: &Lanes) -> Result<bool, Problem> {
     let locked = |id: u32| delete_locked(holders, reader, id);
     if let [only] = lanes.all.as_slice()
@@ -518,10 +563,10 @@ fn read_by_no_row(holders: &Holders<'_>, reader: &Reader<'_>, chart: &Flowchart,
     Ok(kept || lanes.in_free.iter().any(|id| locked(*id)))
 }
 
-/// **The frame alone**: the frame of `chart` selected with nothing else of the flowchart. Every locked lane keeps all it holds (observed, F880, and 11), every
-/// locked phase and every locked shape standing in a free lane stays alone (F887, F890, cases 8 to 10). As built, since no row reads them, besides [`frame_and_lists_are_free`] and
-/// [`read_by_no_row`]: a locked lane with a locked phase (census question Q7 (y) 1), a line or a connector that a locked lane holds, a locked shape deeper than a
-/// free lane, holding shapes or a line (cases 14 and 15; Q7 (y) 4), and a locked shape that the frame holds in no lane (Q7 (y) 5). → the locked lanes.
+/// **The frame alone**: the frame of `chart` selected with nothing else of the flowchart. Every locked lane keeps all it holds (observed), every
+/// locked phase and every locked shape standing in a free lane stays alone. As built, since no row reads them, besides [`frame_and_lists_are_free`] and
+/// [`read_by_no_row`]: a locked lane with a locked phase, a line or a connector that a locked lane holds, a locked shape deeper than a
+/// free lane, holding shapes or a line, and a locked shape that the frame holds in no lane. → the locked lanes.
 fn frame_alone(holders: &Holders<'_>, reader: &Reader<'_>, chart: &Flowchart) -> Result<Option<Vec<u32>>, Problem> {
     if !frame_and_lists_are_free(holders, reader, chart)? {
         return Ok(None);
@@ -545,10 +590,10 @@ fn frame_alone(holders: &Holders<'_>, reader: &Reader<'_>, chart: &Flowchart) ->
 }
 
 /// **Select All**: the frame of `chart` selected with every shape inside it. Each shape selected goes unless its own lock keeps it, so a locked lane keeps its locked shapes alone
-/// (observed, F926 and F927), and every locked phase and locked shape standing in a lane stays. As built, since no row reads them, besides
-/// [`frame_and_lists_are_free`] and [`read_by_no_row`]: every lane locked (census question Q7 (y) 2), and a flowchart that holds anything but its lists, their items and shapes
-/// standing in a lane that hold nothing and are no line ([`holds_only_lane_shapes`]): a container or a line that a locked lane holds (Q7 (y) 3), a locked shape deeper
-/// than a lane, holding shapes or a line (cases 14 and 15; Q7 (y) 4), a locked shape the frame holds in no lane (Q7 (y) 5) and, as pin them, a free container
+/// (observed), and every locked phase and locked shape standing in a lane stays. As built, since no row reads them, besides
+/// [`frame_and_lists_are_free`] and [`read_by_no_row`]: every lane locked, and a flowchart that holds anything but its lists, their items and shapes
+/// standing in a lane that hold nothing and are no line ([`holds_only_lane_shapes`]): a container or a line that a locked lane holds, a locked shape deeper
+/// than a lane, holding shapes or a line, a locked shape the frame holds in no lane and, as pin them, a free container
 /// or line in a free lane and a free shape the frame holds in no lane. → the locked lanes.
 fn whole_selected(holders: &Holders<'_>, reader: &Reader<'_>, chart: &Flowchart) -> Result<Option<Vec<u32>>, Problem> {
     if !frame_and_lists_are_free(holders, reader, chart)? {
@@ -562,7 +607,7 @@ fn whole_selected(holders: &Holders<'_>, reader: &Reader<'_>, chart: &Flowchart)
     Ok(Some(lanes.locked))
 }
 
-/// **The frame of `chart` and its list of lanes, selected together with nothing else** (observed, census (a), F882; owner ruling, 2026-12-03). Project rules, as far as
+/// **The frame of `chart` and its list of lanes, selected together with nothing else** (observed). Project rules, as far as
 /// no row reads more: the frame and its lists are free ([`frame_and_lists_are_free`], and Lock Container on the frame is not asked), the list is the case
 /// [`measured_list`] accepts with exactly one locked lane, which is the one shape inside the frame locked against deletion, and no lane holds a shape. → no lane to keep apart: the
 /// list is selected, so its walk asks each lane.
@@ -594,7 +639,7 @@ fn lists_and_items(holders: &Holders<'_>, chart: &Flowchart) -> Result<HashSet<u
 }
 
 /// Whether the shapes inside the frame of `chart` are its lists, their items ([`lists_and_items`]) and shapes that stand in a lane itself, hold no shape and are not
-/// one-dimensional (observed for a free rectangle in each lane, census, F926, and a locked one in the locked lane, F927; a locked one in a free lane). A file's
+/// one-dimensional (observed for a free rectangle in each lane and a locked one in the locked lane; a locked one in a free lane). A file's
 /// list of lanes and its phase name such a shape too, which is no hindrance.
 fn holds_only_lane_shapes(holders: &Holders<'_>, reader: &Reader<'_>, chart: &Flowchart) -> Result<bool, Problem> {
     let parts = lists_and_items(holders, chart)?;
@@ -610,8 +655,8 @@ fn holds_only_lane_shapes(holders: &Holders<'_>, reader: &Reader<'_>, chart: &Fl
     Ok(true)
 }
 
-/// Whether the shapes `selected` delete the frame `frame` of a BPMN pool that holds a shape locked against deletion (observed, census,
-/// F985 (a), F1006, F1009 and F1010, and census part 8). **The pool goes, and no lock inside it keeps it**, as a flowchart's frame goes. A lane with
+/// Whether the shapes `selected` delete the frame `frame` of a BPMN pool that holds a shape locked against deletion (observed).
+/// **The pool goes, and no lock inside it keeps it**, as a flowchart's frame goes. A lane with
 /// `LockDelete` stays with all it holds, at any depth (observed, empty and with a free rectangle in it). Every other lane goes with what it holds, and a locked shape in it stays
 /// by its own lock, alone: so does a locked shape in a container that stands in the lane, and one that is in no lane (project rule for what the reading did not have, the common
 /// rule of a container's delete). It holds when no other shape of the pool is selected, neither the frame nor the list of lanes keeps what it holds (Lock Container, a locked
@@ -637,13 +682,13 @@ fn pool_goes(holders: &Holders<'_>, reader: &Reader<'_>, frame: u32, selected: &
 }
 
 /// Whether the container `id`, selected itself and holding a list with a locked shape, goes all the same (observed for a
-/// Cross-Functional Flowchart's frame with one locked and one free lane, census, for a Classic container round a UML Class and a BPMN pool's frame; owner ruling,
-/// 2026-12-03; how far it reaches is a project rule). **A flowchart's frame is asked as one first** ([`asked_as_one`]); this is asked of a container that is none, and of a frame in
+/// Cross-Functional Flowchart's frame with one locked and one free lane, for a Classic container round a UML Class and a BPMN pool's frame;  how far it reaches is a project rule).
+/// **A flowchart's frame is asked as one first** ([`asked_as_one`]); this is asked of a container that is none, and of a frame in
 /// the cases that no row reads, where it keeps what was built. It does when every list in it with its own `LockDelete` off and a locked shape in it is held by the container itself, is
 /// the case [`measured_list`] accepts and has no locked item that holds a shape, and no list in it is among the shapes `selected`. A list with its own `LockDelete`, or with no locked
 /// shape, is no hindrance. The kinds of container and list are not asked. A shape that is a list is not asked this: it keeps the list's rule. A locked lane that holds shapes
 /// ([`lanes_kept_whole`]) may hold them, and a list whose locked shapes all stand in such a lane, as a file's list of phases does, is no hindrance. Every case that is not here stays
-/// whole, until the census reads it.
+/// whole, for now.
 /// → `None` when the container stays whole, else the locked lanes that stay with all they hold.
 fn goes_with_its_lists(holders: &Holders<'_>, reader: &Reader<'_>, id: u32, selected: &HashSet<u32>) -> Result<Option<Vec<u32>>, Problem> {
     if holders.is_list(id)? {
@@ -677,7 +722,7 @@ fn goes_with_its_lists(holders: &Holders<'_>, reader: &Reader<'_>, id: u32, sele
 }
 
 /// The frame that `list`, a list selected itself that goes, takes with it ("The list goes when all its items are free, and the whole flowchart goes with it":
-/// observed for a flowchart's list of two free lanes, census; owner ruling, 2026-12-03; the conditions are a project rule). It is the frame of the Cross-Functional
+/// observed for a flowchart's list of two free lanes; the conditions are a project rule). It is the frame of the Cross-Functional
 /// Flowchart whose list of lanes `list` is ([`Holders::flowchart_of`], never a BPMN pool's), when its own `LockDelete` is 0, it is on no locked layer (its Lock Container is not asked)
 /// and stands in no container, it holds nothing of its own but the list of lanes and the list of phases, and no shape of the list of phases is locked against deletion or on a locked
 /// layer. `None` otherwise, and the frame stays, also for a list that holds no lane (no row reads one). A list that goes holds no shape locked against deletion ([`split_holders`]
@@ -777,48 +822,43 @@ pub(crate) fn split_holders(
     Ok((still, passed))
 }
 
-/// What a delete or a cut of the shapes named takes, and what the locks keep ([`deletable`]).
-    /// a list that a locked item keeps (census).
-    /// The frames that a list of lanes selected takes with it ([`frame_along`]), also in `held`: a cut copies each with all it holds (`draw::cut_copy`), or
-    /// The shapes to select after the delete or the cut: the one locked list item that stayed when a container round a classifier list went ([`select_after`]). Empty in every
+/// The shapes `ids` a delete or a cut names that it takes, and the ones the locks keep: `split_deletable`,
 /// then the shapes that the containers and the lists among them hold, each by its own lock. What `shape.delete` and `edit.cut` ask. (A cut copies every shape named with all it
 /// holds, `draw::cut_copy`, and removes these.)
 ///
-/// **A container goes with every member whose own `LockDelete` is 0, at every depth, and a member whose own `LockDelete` is 1 stays** (observed, census; owner
-/// ruling, 2026-12-03), also when it is the only member. The locked member is listed (`passed`, its own lock) though nobody named it. It joins no container: the delete
+/// **A container goes with every member whose own `LockDelete` is 0, at every depth, and a member whose own `LockDelete` is 1 stays** (observed),
+/// also when it is the only member. The locked member is listed (`passed`, its own lock) though nobody named it. It joins no container: the delete
 /// writes only the tie that named a shape that went. A frame inside with its own lock stays and gives up its free members, but not when Lock Container is on
 /// for it (project rule; a flowchart's frame aside, whose lock is inert for its flowchart). Lock Container on a frame that goes changes nothing here.
 ///
-/// **A container or a list kept by its own `LockDelete` still gives up the free shapes it holds**, removed in the same undo step (observed, census: a list with its own
-/// `LockDelete` 1 deleted alone stays with its own members and its list's items go, "Undo Delete" giving all back; the owner's ruling on Q37: "the shapes that are not locked are
-/// removed, and the locked ones ... stay. That is one undo step for what was removed"). What it gives up goes through the same locks as the shapes named. A locked container (Lock
-/// Container) loses no member, so it gives up none. A flowchart's list of lanes so kept keeps its locked lanes with all that they hold ([`keep_locked_lanes`], census
-/// F824).
+/// **A container or list kept by its own `LockDelete` still gives up the free shapes it holds** in the same undo step (observed: a list with its own
+/// `LockDelete` 1 deleted alone stays with its own members and its list's items go, "Undo Delete" giving all back; unlocked shapes are removed,
+/// locked ones stay, in one undo step for what was removed). What it gives up goes through the same locks as named shapes. A locked container (Lock
+/// Container) loses no member, so gives up none. A flowchart's kept lanes list keeps its locked lanes and what they hold (`keep_locked_lanes`).
 ///
 /// **A flowchart's list of lanes selected itself with no locked shape takes the whole flowchart with it**: its frame, the list of phases and the phases
-/// (observed, census; owner ruling Q56; [`frame_along`] says when the frame stays instead). The frame is in `frames` and in `held`.
+/// (observed; `frame_along` says when the frame stays instead). The frame is in `frames` and in `held`.
 ///
-/// **A list selected itself that has a locked item and a free one stays with its locked items, and its free items go** (observed, census; [`measured_list`]), the locked
+/// **A list selected itself that has a locked item and a free one stays with its locked items, and its free items go** (observed; `measured_list`), the locked
 /// items listed after the list; a locked item keeps all it holds. **A container selected that holds such a list goes with it and its free items, and the locked items stay**
-/// (observed for a flowchart's frame, census; owner ruling Q56; [`goes_with_its_lists`] says how far).
+/// (observed for a flowchart's frame; `goes_with_its_lists` says how far).
 ///
-/// **A flowchart's list of lanes selected itself, with a locked shape inside a free lane and no locked lane, stays with no lane left, and the locked shape stays** (observed, census
-/// F859; owner ruling Q56; [`locked_in_free_lanes`] says how far).
-/// **A flowchart asked as one, by its frame selected alone or whole as Select All names it, loses everything but what is locked** (observed, census, with
-/// F820, F880, F881, F885 to F890, F926 and F927; owner ruling Q56; [`asked_as_one`] says how far): a locked lane, phase or shape in a lane stays; with the frame alone a locked lane
-/// keeps all it holds and nothing is selected after, with Select All its locked shapes alone, and what stays stays selected. Lock Container on the frame changes nothing (case 12).
-/// **The frame and its list of lanes selected together, with one empty locked lane, take everything but the lane, and nothing is selected after** (observed, census (a),
-/// F882).
+/// **A flowchart's list of lanes selected itself, with a locked shape inside a free lane and no locked lane, stays with no lane left, and the locked shape stays** (observed;
+/// `locked_in_free_lanes` says how far).
+/// **A flowchart asked as one, by its frame selected alone or whole as Select All names it, loses everything but what is locked** (observed; `asked_as_one` says how far): a locked lane,
+/// phase or shape in a lane stays; with the frame alone a locked lane keeps all it holds and nothing is selected after, with Select All its locked shapes alone, and what stays
+/// stays selected. Lock Container on the frame changes nothing.
+/// **The frame and its list of lanes selected together, with one empty locked lane, take everything but the lane, and nothing is selected after** (observed).
 /// **A BPMN pool's frame goes whatever the pool holds**: a lane that is locked stays with all it holds, the other lanes go, a locked shape in one of them stays alone, and nothing is
-/// selected after (observed for a locked lane, census (a), F1006, F1009 and F1010, and for a locked shape in a free lane, census part 8; [`pool_goes`] says
+/// selected after (observed for a locked lane and for a locked shape in a free lane; `pool_goes` says
 /// how far).
-/// **Every other list that holds a locked shape, and a container that holds such a list, stay whole** ([`split_holders`]; project rule, each waiting for its census question).
-/// **After a container round a classifier list and its items goes, the one locked item that stayed is the shape to select** (`select_after`, [`select_after`]).
+/// **Every other list that holds a locked shape, and a container that holds such a list, stay whole** (`split_holders`; project rule, each still unread).
+/// **After a container round a classifier list and its items goes, the one locked item that stayed is the shape to select** (`select_after`, `select_after`).
 pub fn deletable(doc: &Document, page: u32, ids: &[u32]) -> Result<Deletable, Problem> {
     deletable_with(doc, page, ids, GROUP_DELETE)
 }
 
-/// [`deletable`] as a delete or a cut asks it: a shape given up that is on a locked layer refuses in the words of `what`: "deleted", "cut", as it would for a
+/// [`deletable()`] as a delete or a cut asks it: a shape given up that is on a locked layer refuses in the words of `what`: "deleted", "cut", as it would for a
 /// container deleted that holds it.
 pub(crate) fn deletable_for(doc: &Document, page: u32, ids: &[u32], what: &str) -> Result<Deletable, Problem> {
     let split = deletable(doc, page, ids)?;
@@ -830,7 +870,7 @@ pub(crate) fn deletable_for(doc: &Document, page: u32, ids: &[u32], what: &str) 
     Ok(split)
 }
 
-/// [`deletable`] with the group rule `policy` in place of [`GROUP_DELETE`]: what a test of each setting asks.
+/// [`deletable()`] with the group rule `policy` in place of [`GROUP_DELETE`]: what a test of each setting asks.
 pub fn deletable_with(doc: &Document, page: u32, ids: &[u32], policy: GroupDelete) -> Result<Deletable, Problem> {
     let split = split_deletable(doc, page, ids, policy)?;
     let mut passed = split.passed;
@@ -873,11 +913,11 @@ pub fn deletable_with(doc: &Document, page: u32, ids: &[u32], policy: GroupDelet
 }
 
 /// The shapes to select after a delete or a cut of the shapes `selected`: **the one locked item of a list that stayed**, when a container went round the list and each of its
-/// items (observed, census (a), F1007; how far it reaches is a project rule). All of these hold: the
+/// items (observed; how far it reaches is a project rule). All of these hold: the
 /// container is the one shape selected, and it goes (`named`); it is no flowchart's frame and no BPMN pool's; the one shape that the locks keep (`passed`) is an item of a list
 /// typed `List` that the container holds, locked by its own lock; the container holds each item of that list; no other item of the list is locked; and neither the container nor
 /// the list is under Lock Container or on a locked layer. Empty in every other case, in which nothing is selected after (observed for a flowchart's frame, a pool's frame and a
-/// Classic container round shapes, F1005, F1006 and F1008 to F1010).
+/// Classic container round shapes).
 fn select_after(holders: &Holders<'_>, reader: &Reader<'_>, selected: &HashSet<u32>, named: &[u32], passed: &[Passed]) -> Result<Vec<u32>, Problem> {
     let (Some(container), [stayed]) = (named.first().copied(), passed) else { return Ok(Vec::new()) };
     if selected.len() != 1 || !selected.contains(&container) || !delete_locked(holders, reader, stayed.id) {
@@ -952,10 +992,9 @@ fn keep_item(doc: &Document, holders: &Holders<'_>, item: u32, decided: &mut Has
     Ok(())
 }
 
-/// **A flowchart's list of lanes with its own `LockDelete`, selected itself, keeps its locked lanes with all that they hold** (observed, census, F824): each
+/// **A flowchart's list of lanes with its own `LockDelete`, selected itself, keeps its locked lanes with all that they hold** (observed): each
 /// locked lane is listed and decided before anything is walked, since a list of a file names a shape of a lane too. It holds when no other shape of the flowchart is selected and
-/// the frame does not keep what it holds (a locked layer on it keeps what was done before: project rule, the lead's decision, 2026-12-03; census
-///). Any other list, and a container with its own lock, gives up what it did.
+/// the frame does not keep what it holds (a locked layer on it does: project rule). Any other list, and a container with its own lock, gives up what it did.
 fn keep_locked_lanes(
     doc: &Document,
     holders: &Holders<'_>,
@@ -1073,7 +1112,6 @@ pub(crate) fn split_members(doc: &Document, page: u32, ids: &[u32]) -> Result<(V
 
 // ---- size ---------------------------------------------------------------------------------------------------------------------------
 
-    /// moving and an axis the box does not change growing about its middle ([`proportional_low`]); a size the locks keep whole, or leave nothing to change, is the old box.
 /// The words for one shape a size lock left nothing to change (the one axis asked for is locked).
 pub(crate) fn kept_refusal(doc: &Document, at: &ShapeRef, id: u32, locks: SizeLocks) -> Problem {
     refusal(&[Passed { id, name: name_of(doc, at, id), why: Why::Own(locks.named()) }], "sized")
@@ -1141,7 +1179,5 @@ pub fn unselectable(doc: &Document, page: u32) -> Result<HashSet<u32>, Problem> 
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-}
+#[path = "../../../../unit-tests/crates/engine/src/draw/protect/tests.rs"]
+mod tests;

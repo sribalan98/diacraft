@@ -1,3 +1,5 @@
+use super::*;
+use diacraft_testkit_base::base64::base64;
 
 #[test]
 fn base64_is_read_with_its_padding_and_white_space_and_nothing_else() {
@@ -14,9 +16,14 @@ fn base64_is_read_with_its_padding_and_white_space_and_nothing_else() {
 #[test]
 fn the_kind_is_the_first_bytes() {
     let png = [0x89, b'P', b'N', b'G', 13, 10, 26, 10];
+    assert_eq!(inspect(&base64(&png)).unwrap(), IconInfo { format: IconFormat::Png, bytes: 8 });
+    assert_eq!(inspect(&base64(&[0, 0, 1, 0, 1, 0])).unwrap().format, IconFormat::Ico);
+    assert_eq!(inspect(&base64(b"BM12")).unwrap().format, IconFormat::Bmp);
+    assert_eq!(inspect(&base64(b"plain")).unwrap().format, IconFormat::Unknown);
     let mut emf = vec![1, 0, 0, 0];
     emf.resize(40, 0);
     emf.extend_from_slice(b" EMF");
+    assert_eq!(inspect(&base64(&emf)).unwrap().format, IconFormat::Emf);
 }
 
 #[test]

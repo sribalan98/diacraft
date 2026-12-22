@@ -1,5 +1,5 @@
 //! A classifier list **saved and opened again in the three formats**, a drawing in the reference app's own form of a dropped Class (eight shapes) read as a list, and
-//! drawings that hold an older Class (the one-shape Class, 0.2.5's Class of compartments). The vectors are.
+//! drawings that hold an older Class (the one-shape Class, and 0.2.5's Class of compartments). The vectors are.
 //! The reference's form is built here in code from the words of the spec and of (M12):
 //! no file of the reference app is used, and every byte is DiaCraft's writer's.
 
@@ -17,9 +17,9 @@ use diacraft_engine::draw::shown_parts_with;
 use diacraft_testkit::fixtures::blank_document;
 use serde_json::{Value as Json, json};
 
-use crate::container::{boxed, ties};
-use crate::edit::doc;
-use crate::odg_build::{Dir, Drawing, open_drawing, rect};
+use crate::draw::container::container::{boxed, ties};
+use crate::draw::shapes::edit::doc;
+use crate::support::odg_build::{Dir, Drawing, open_drawing, rect};
 use crate::{blank_session, run, snapshot};
 
 // ---- the geometry of a fresh drop, in millimetres --------------------------------------------------------------------------------------------------
@@ -660,7 +660,7 @@ fn cls_v15_a_dropped_class_comes_back_from_a_vsdx_save() {
 #[test]
 fn cls_v15_a_classifier_in_a_container_writes_the_containers_ties_too() {
     let (mut s, class, items) = dropped_class();
-    let frame = crate::container::add_container(&mut s, json!({"ids": [class], "heading": "Stage"}));
+    let frame = crate::draw::container::container::add_container(&mut s, json!({"ids": [class], "heading": "Stage"}));
     let dir = Dir::new();
     let path = dir.path("contained.vsdx");
     run(&mut s, "file.save_as", json!({ "path": path }));
@@ -822,7 +822,7 @@ fn uc_r30_the_quick_style_cells_and_the_colours_come_back_from_each_format() {
     }
 }
 
-/// Census, the owner's ruling (a): a Class with its Members, glued to an Interface by an association, saved as `.odg`, opened again and saved as `.odg` again: neither save
+/// A Class with its Members, glued to an Interface by an association, saved as `.odg`, opened again and saved as `.odg` again: neither save
 /// says a difference, and no Member comes back with a `FillBkgndTrans` (the reader gives a solid fill's one `draw:opacity` to the marks' cell alone) or with a changed `FillForegndTrans`.
 #[test]
 fn a_glued_class_with_members_saved_as_odg_twice_says_no_difference_and_its_members_read_back_with_no_ground_share() {
@@ -948,8 +948,7 @@ fn base_id(master: &Master) -> String {
     master.raw.get("BaseID").unwrap_or_default().to_owned()
 }
 
-/// A 0.2.5 drawing: a Class **group of compartments**, whose master is named `Class` and holds the `BaseID` the 0.2.5 Class had. The master is the test-only copy of the first batch's
-/// (`stencil/synthetic/legacy/notation/uml_class.rs`) under the shipped name and identity.
+/// A 0.2.5 drawing: a Class **group of compartments**, whose master is named `Class` and holds the `BaseID` the 0.2.5 Class had. The master is the test-only copy under the shipped name and identity.
 fn old_class_of_compartments() -> Document {
     let mut s = blank_session();
     run(&mut s, "shape.drop", json!({"master": "legacy.uml-class.class", "page": 1, "x": 4.0, "y": 6.0}));

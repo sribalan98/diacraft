@@ -443,6 +443,7 @@ pub const SPEC_EXAMPLES: &[&str] = &[
     "TRUNC(8.769 in, 2)",
     "TRUNC(1E300, 16)",
 ];
+
 /// The function names of `INDEX_FUNCTIONS`.
 pub fn index_functions() -> Vec<&'static str> {
     INDEX_FUNCTIONS.split_whitespace().collect()
@@ -457,4 +458,3 @@ pub fn census_functions() -> Vec<&'static str> {
 pub fn reference_spellings() -> Vec<String> {
     REFERENCE_SPELLINGS.split_whitespace().map(|s| s.replace("<name>", "Row_1").replace("<i>", "3").replace("<j>", "2")).collect()
 }
-

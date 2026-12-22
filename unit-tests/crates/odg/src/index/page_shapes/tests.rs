@@ -1,3 +1,4 @@
+use super::super::*;
 
 /// The natives of a shape are kept in the map of their own, or, when they are no more than the fingerprint of `draw:name`, as that fingerprint alone (eight bytes for
 /// each shape of a drawing); either way the shape's natives are what was noted, the first of an `ID` wins, and a shape with none has none.
@@ -88,6 +89,8 @@ fn shape_colour_records_follow_the_sheet_and_surviving_shapes() {
 /// Exercise two simultaneously recorded shapes with different rows and a third, unrecorded ID.
 #[test]
 fn run_colour_lookup_separates_two_recorded_shapes() {
+    use std::sync::Arc;
+
     let mut page = PageShapes::new(PageSource::Page(0));
     page.run_colour_rows.insert(7, Arc::from([(None, Some(3)), (Some(0), None)]));
     page.run_colour_rows.insert(11, Arc::from([(None, Some(0))]));

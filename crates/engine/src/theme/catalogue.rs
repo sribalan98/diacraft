@@ -1,15 +1,10 @@
-//! The themes DiaCraft ships. **They are originals** (`docs/provenance.md`): the names are coined here and none is a name of another
-//! application's theme; the colours were picked by hand for these palettes and no colour of another application's theme was looked up or
-//! copied (each palette is six accents and the dark, light and link colours that go with them, chosen together by hand and checked only against
-//! the rule that the dark colours read on the light ones); the typefaces are open families (Liberation, DejaVu) that DiaCraft may name, since a face is named in a drawing and never embedded;
-//! and the lists of formats (`kit.rs`) are plain numbers of our own.
+//! The five themes DiaCraft ships, as [`ThemeDef`] definitions that become a drawing's theme part when first used (`docs/commands/themes.md`
 //!
-//! **What a theme is** here: a [`ThemeDef`] (`diacraft_vsdx::ThemeDef`), written into the drawing as a theme part when it is first used. The
-//! five components of a theme carry one number (`scheme`), as the pages of real files hold one number in all five cells:
-//! 1001 to 1005 for these, far from the 33 to 60 the samples' parts carry, so that a drawing that
-//! holds both never selects the wrong part by the number. **Four variants** each: four colour variants (the accents in
-//! their own order, one place on, one hue in seven tones, three places on) and four style variants (kit.rs), which `VariationColorIndex` and
-//! `VariationStyleIndex` pick.
+//! They are originals (`docs/provenance.md`): the names coined here, the colours picked by hand and checked only that the dark colours read on the
+//! light ones, the typefaces open families (Liberation, DejaVu) that a drawing names and never embeds, and the lists of formats (`kit.rs`) numbers of
+//! our own. A theme's five components carry one number, as the pages of real files hold one number in all five cells:
+//! 1001 to 1005, far from the 33 to 60 the samples' parts carry. Each has four colour variants and four
+//! style variants, which `VariationColorIndex` and `VariationStyleIndex` pick.
 
 use std::sync::{Arc, OnceLock};
 
@@ -110,6 +105,7 @@ const RECIPES: [Recipe; 5] = [
         look: ROUNDER,
     },
 ];
+
 /// A theme of the catalogue: what the Themes gallery shows, and the part the drawing gets.
 #[derive(Debug)]
 pub struct CatalogueTheme {
@@ -153,10 +149,10 @@ impl CatalogueTheme {
     }
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "each channel is the low byte of a 24-bit RRGGBB colour")]
 pub(super) const fn rgb(hex: u32) -> Rgba {
     Rgba::rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
-
 
 pub(super) fn build(r: &Recipe) -> Option<CatalogueTheme> {
     let colours = r.colours.map(rgb);

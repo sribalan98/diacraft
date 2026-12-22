@@ -1,13 +1,43 @@
+//! The pictures of a copy.
+
+use super::super::Clipboard;
+use super::Area;
+use super::Made;
+use super::PICTURE_PPI;
+use super::PictureBudget;
+use super::Raster;
+use super::Scope;
+use super::Shared;
+use super::complete;
+use super::picture_error::PictureError;
+use super::taken::Taken;
+use super::until;
+use diacraft_doc::Document;
+use diacraft_render::Limits;
+use diacraft_render::Renderer;
+use diacraft_render::export::ExportError;
+use diacraft_render::export::Exported;
+use diacraft_render::export::TextMode;
+use diacraft_render::export::encode_png;
+use std::fmt;
+use std::sync::Arc;
+use std::sync::Mutex;
+
 /// The longest side of a PDF's page, in inches: 14,400 units of 1/72 inch.
 const MAX_PDF_INCHES: f64 = 200.0;
 
 /// The pictures of a copy. Cheap to clone; the clones share what has been made.
 #[derive(Clone)]
+pub struct ClipboardPicture(pub(super) Arc<Shared>);
+
+impl ClipboardPicture {
+    pub(in crate::draw::copy::clipboard) fn of(clipboard: &Clipboard) -> Option<ClipboardPicture> {
         let taken = Arc::clone(clipboard.contents.taken.as_ref()?);
         Some(ClipboardPicture::from_taken(taken))
     }
 
     fn from_taken(taken: Arc<Taken>) -> ClipboardPicture {
+        ClipboardPicture(Arc::new(Shared { taken, made: Mutex::new(Made::default()) }))
     }
 
     /// The pictures of the whole page `page` of `doc` (Copy Page as Picture): the page on its paper with the backgrounds behind it, as a copy of the
@@ -39,6 +69,7 @@ const MAX_PDF_INCHES: f64 = 200.0;
     }
 
     /// The bitmap of [`ClipboardPicture::raster`] with its pixels not held to the budget's bytes: for what is encoded from it, or only measures it, and
+    /// holds its own bytes to them. It is within [`MAX_PICTURE_PIXELS`](crate::draw::copy::clipboard::picture::MAX_PICTURE_PIXELS) all the same.
     pub fn bitmap(&self, budget: &PictureBudget) -> Result<Arc<Raster>, PictureError> {
         let mut made = self.0.made();
         self.0.raster(&mut made, budget)
@@ -61,31 +92,46 @@ const MAX_PDF_INCHES: f64 = 200.0;
 
     /// The SVG of the copy: CSS pixels, 96 to the inch.
     pub fn svg(&self, budget: &PictureBudget) -> Result<Vec<u8>, PictureError> {
+        self.export(budget, |renderer, view, area, limits| {
             let options = diacraft_svg::SvgOptions {
                 paper: self.0.paper(),
                 text: TextMode::AsText,
+                title: self.0.title(view),
                 max_bytes: budget.max_bytes,
                 ..diacraft_svg::SvgOptions::default()
             };
             let exported: Result<Exported, ExportError> = match self.0.taken.scope {
+                Scope::Page => diacraft_svg::export_page_within(renderer, view, self.0.taken.page, &options, limits),
                 Scope::Shapes { .. } => {
                     let options = diacraft_svg::SvgOptions { title: None, ..options };
+                    diacraft_svg::export_area(renderer, view, self.0.taken.page, area.layout(PICTURE_PPI), &options, limits)
+                }
+            };
+            exported.map_err(from_export)
+        })
     }
 
     /// The EMF of the copy: twips on a reference device of 96 to the inch, so its frame is the PNG's size, and EMF+ Dual: EMF+
     /// records beside the GDI records, so that a reader of EMF+ keeps each line's exact caps and joins and each see-through fill. Refused in the
     /// words of past a cap of the writer; [`PictureError::Nothing`] when nothing is drawn.
     pub fn emf(&self, budget: &PictureBudget) -> Result<Vec<u8>, PictureError> {
+        self.export(budget, |renderer, view, area, limits| {
             let options = diacraft_emf::EmfOptions {
                 paper: self.0.paper(),
                 text: TextMode::AsText,
                 max_bytes: budget.max_bytes.min(diacraft_emf::limits::MAX_BYTES),
+                // EMF+ records beside the GDI records, always on the clipboard.
+                dual: true,
             };
             let emf_area = diacraft_emf::EmfArea { left: area.left, bottom: area.bottom, right: area.right, top: area.top };
+            diacraft_emf::export_area(renderer, view, self.0.taken.page, &emf_area, &options, limits)
+                .map_err(|why| if diacraft_emf::is_nothing_drawn(&why) { PictureError::Nothing } else { from_export(why) })
+        })
     }
 
     /// The PDF of the copy.
     pub fn pdf(&self, budget: &PictureBudget) -> Result<Vec<u8>, PictureError> {
+        self.export(budget, |renderer, view, area, limits| {
             let (width, height) = (area.right - area.left, area.top - area.bottom);
             if !(width <= MAX_PDF_INCHES && height <= MAX_PDF_INCHES) {
                 return Err(PictureError::TooLarge(format!("{width:.0} by {height:.0} inches are past the {MAX_PDF_INCHES:.0} of a PDF page")));
@@ -93,16 +139,33 @@ const MAX_PDF_INCHES: f64 = 200.0;
             let options = diacraft_pdf::PdfOptions {
                 paper: self.0.paper(),
                 text: TextMode::AsText,
+                title: self.0.title(view),
                 ..diacraft_pdf::PdfOptions::default()
             };
             let exported: Result<Exported, ExportError> = match self.0.taken.scope {
+                Scope::Page => diacraft_pdf::export_page_within(renderer, view, self.0.taken.page, &options, limits),
                 Scope::Shapes { .. } => {
                     let options = diacraft_pdf::PdfOptions { title: None, ..options };
                     let layout = area.layout(diacraft_pdf::POINTS_PER_INCH);
+                    diacraft_pdf::export_area(renderer, view, self.0.taken.page, layout, &options, limits)
+                }
+            };
+            exported.map_err(from_export)
+        })
+    }
+
+    /// Exports a picture of the copy with `export`, given the view, its area, the renderer and the limits.
+    fn export(
+        &self,
+        budget: &PictureBudget,
+        export: impl FnOnce(&mut Renderer, &Document, Area, Limits) -> Result<Exported, PictureError>,
+    ) -> Result<Vec<u8>, PictureError> {
         let mut made = self.0.made();
         let until = until(&mut made, budget)?;
         let area = self.0.area(&mut made, until)?;
         let view = self.0.view(&mut made)?;
+        let (mut renderer, limits) = Shared::renderer(&mut made, self.0.paper(), until);
+        let exported = export(&mut renderer, &view, area, limits)?;
         complete(&exported.skipped)?;
         within_bytes(exported.bytes, budget)
     }
@@ -130,3 +193,6 @@ fn within_bytes<T: AsRef<[u8]>>(bytes: T, budget: &PictureBudget) -> Result<T, P
     Ok(bytes)
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[path = "../../../../../../../unit-tests/crates/engine/src/draw/copy/clipboard/picture/clipboard_picture/fixtures.rs"]
+mod fixtures;

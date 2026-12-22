@@ -7,6 +7,7 @@ fn term(row: RowName, generation: u8) -> Term {
 #[test]
 fn a_term_prints_and_reads_back_for_every_generation_and_a_spread_of_rows() {
     for generation in 1..=MAX_GENERATION {
+        for row in [RowName::Number(1), RowName::Number(256), RowName::Number(u32::MAX), RowName::Name("Row_3".into()), RowName::Name("X5".into())] {
             let t = term(row.clone(), generation);
             let back = parse_term(&print_term(&t)).unwrap();
             assert_eq!(back, RawTerm { generation: u32::from(generation), row }, "{}", print_term(&t));
@@ -42,6 +43,7 @@ fn a_term_of_another_shape_is_none() {
     assert_eq!(parse_term("4294967296*Connections.X4294967296"), Some(RawTerm { generation: u32::MAX, row: RowName::Number(0) }));
     assert_eq!(parse_term("0*Connections.X0"), Some(RawTerm { generation: 0, row: RowName::Number(0) }));
 }
+
 #[test]
 fn a_generation_is_found_by_the_spelling_of_the_term_and_not_in_any_case() {
     let marker = Marker::with_terms(vec![term(RowName::Name("Row_5".into()), 2), term(RowName::Number(3), 1)]).unwrap();

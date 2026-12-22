@@ -1,17 +1,9 @@
-//! Kani proofs of group K12 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of where a kept node goes when the run of children it counts is edited: [`after_edit`], the place
+//! [`Passthrough::reposition`](super::Passthrough::reposition) gives each node, so that unknown XML kept on a save stays where it stood.
 //!
-//! **Where a kept node goes when the run of children it counts is edited (survey row 42): [`after_edit`],** the place
-//! [`Passthrough::reposition`](super::Passthrough::reposition) gives each node, so that unknown XML kept on a save stays where it stood. For
-//! every place a node can have (any `u32`), every run (any offset, a run of up to eight children before the edit, any length after it, and
-//! the end of the new run below the largest place) and every boundary map that never gives a smaller place to a larger boundary (any
-//! `usize`s), a node keeps its side of the edit: before the run it is not moved; at a boundary of the run it goes where the map says, held to
-//! the run's new length, so it stays inside the run; after the run it is moved by what the run gained or lost, and stays after it. The map is
-//! asked only for the run's boundaries. And two nodes in order stay in order, for every run and every such map with no other limit: the
-//! `u32` cap ("a larger one is the largest") keeps the order too.
-//!
-//! The maps are arrays of nine symbolic numbers, made monotone by an assumption. The three maps the passthrough makes
-//! (`children_inserted`, `children_removed`, `children_followed`) are among them where they are monotone; they are not proved here
-//! (`children_followed` reads a hash map: the futex trap of `docs/development.md`, Proofs).
+//! The maps are arrays of nine symbolic numbers, made monotone by an assumption. The three maps the passthrough makes (`children_inserted`,
+//! `children_removed`, `children_followed`) are among them where they are monotone; they are not proved here (`children_followed` reads a hash map:
+//! the futex trap).
 
 use super::after_edit;
 

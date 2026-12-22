@@ -1,5 +1,5 @@
 //! The edits of the document the drawing tools make: a new shape with the path a tool drew (`shape.draw`), a path carried on from the end or the first vertex of a shape drawn before
-//! (`continue`), and a path closed (`shape.close`). Every length here is in the page's **drawing units**; the commands (`cmd/draw_tools.rs`) turn paper inches into them at their edge.
+//! (`continue`), and a path closed (`shape.close`). Every length here is in the page's **drawing units**; the commands (`cmd/drawing/draw_tools.rs`) turn paper inches into them at their edge.
 //!
 //! **A path is carried on by the shape's own frame.** The rows of the shape are read as the geometry crate reads them, carried exactly (a row keeps its kind, `shape_ops::carry`), the
 //! new rows are put into the shape's own frame (the page's points through the pose, an arc's bow turned the other way in a mirrored frame), and the whole is written again as the
@@ -70,6 +70,8 @@ pub struct Vertices {
     pub end: P,
     /// The first vertex: a stroke let go over it closes the path.
     pub start: P,
+}
+
 impl Ends {
     /// The vertex a stroke that goes on from `side` begins on, and the other one, which a stroke that closes the path ends on.
     pub(crate) fn from(self, side: Side) -> (P, P) {
@@ -130,7 +132,7 @@ pub(crate) fn one_d_of(drawn: &Drawn) -> Option<OneD> {
     OneD::of(&drawn.rows, &Pose { pin: (0.0, 0.0), loc: (0.0, 0.0), angle: 0.0, flip_x: false, flip_y: false })
 }
 
-/// Adds the shape `drawn` to a page, drawn by `tool`: a shape with no master (`stencil/drawn.rs`), a 1-D shape for one open segment (
+/// Adds the shape `drawn` to a page, drawn by `tool`: a shape with no master (`stencil/model/drawn.rs`), a 1-D shape for one open segment (
 /// [`super::oned`]), else one whose path is the rows, as the shares of the box round them. Its `ID` is above `above` as well as above every `ID` on the page (the
 /// session's high-water mark, as a dropped shape's is). A coordinate past the page's reach and a full page are refused.
 pub(crate) fn add_drawn_shape_above(doc: &mut Document, page: u32, tool: Tool, drawn: &Drawn, above: u32) -> Result<Made, Problem> {
@@ -282,8 +284,6 @@ fn ends_of(rows: &[CRow]) -> Result<(Point, Point), &'static str> {
         return Err("the path is closed: it has no end vertex to go on from");
     }
     Ok((start, end))
-}
-
 }
 
 /// The ends of the path of shape `id` if a path can be carried on from it (`shape.draw` with `continue`): the shape is on the page, has no master, and has one open path that ends in a vertex.

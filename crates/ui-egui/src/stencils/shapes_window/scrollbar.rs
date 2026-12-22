@@ -4,8 +4,8 @@
 
 use egui::{Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 
-use crate::theme::Tokens;
-use crate::widgets;
+use crate::window::theme::Tokens;
+use crate::window::widgets;
 
 /// How wide the bar is, in points. The gallery's gap at its right is 12, so the bar lies over no tile.
 pub(super) const WIDTH: f32 = 10.0;
@@ -95,7 +95,5 @@ pub(super) fn scroll_bar(ui: &mut Ui, t: &Tokens, shown: Shown, name: &str) -> O
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/stencils/shapes_window/scrollbar/tests.rs"]
+mod tests;

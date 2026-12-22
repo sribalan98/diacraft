@@ -1,5 +1,18 @@
+//! The connection's socket, whose waits end by the limit set: x11rb waits for a reply, and for room to write, with no end of its own, so a server that stops answering would hold its caller for ever.
+
+use std::io::{ErrorKind, IoSlice};
+use std::os::fd::{AsFd, BorrowedFd};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::time::Instant;
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
+use x11rb::rust_connection::{DefaultStream, PollMode, Stream};
+use x11rb::utils::RawFdContainer;
+
 /// The connection's socket, whose waits end by the limit set: x11rb waits for a reply, and for room to write, with no end of its own, so a server that
 /// stops answering would hold its caller for ever.
+pub(super) struct Bounded {
     socket: DefaultStream,
     limit: Mutex<Instant>,
     /// A wait to write ran out. A request may have been cut short, and what follows it would be read as part of it: the connection is of no more use.
@@ -7,9 +20,11 @@
 }
 
 impl Bounded {
+    pub(super) fn new(socket: DefaultStream, limit: Instant) -> Bounded {
         Bounded { socket, limit: Mutex::new(limit), broken: AtomicBool::new(false) }
     }
 
+    pub(super) fn set_limit(&self, limit: Instant) {
         *self.limit.lock().unwrap_or_else(PoisonError::into_inner) = limit;
     }
 
@@ -17,6 +32,7 @@ impl Bounded {
         *self.limit.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    pub(super) fn is_broken(&self) -> bool {
         self.broken.load(Ordering::SeqCst)
     }
 
@@ -76,4 +92,3 @@ impl Stream for Bounded {
         self.socket.write_vectored(buffers, fds)
     }
 }
-

@@ -1,4 +1,4 @@
-//! A regression found by the 0.2.4 gate: after an `.odg` has gone through `.diacraft` and come back, a span of an automatic text style that a second shape shares is written with the
+//! After an `.odg` has gone through `.diacraft` and come back, a span of an automatic text style that a second shape shares is written with the
 //! style the file gave it, **with every property the file's style stated** (the sizes and weights of the Asian and complex scripts among them), and not with a new style made from the cells that lost
 //! them and says the defaults. The crate-level visit and the cause are in the odg crate's `visit_run_style.rs`; here are the ways the engine takes a file through `.diacraft`.
 //!
@@ -8,9 +8,9 @@
 
 use serde_json::json;
 
-use crate::native_common::{Dir, opened, pinned};
-use crate::odg_build::{DRAWING, Drawing, package, part_of};
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
+use crate::support::odg_build::{DRAWING, Drawing, package, part_of};
 
 /// The graphic default style: the face of the complex script, and nothing else.
 const DEFAULT_COMPLEX_FACE: &str =
@@ -194,8 +194,7 @@ fn problems(what: &str, file: &[u8]) -> Vec<String> {
     found
 }
 
-/// **The plain visit** (open, Save As `.diacraft`, reopen, Save As `.odg`: the command line's `roundtrip --via diacraft`): red on 898db0ef, where the span of shape B is written with a new style that lost the
-/// Asian and complex sizes and the Asian weight.
+/// **The plain visit** (open, Save As `.diacraft`, reopen, Save As `.odg`: the command line's `roundtrip --via diacraft`): the span of shape B is written with the style the file gave it, with every property the file's style stated.
 #[test]
 fn the_plain_visit_gives_both_spans_every_property_of_their_style() {
     let found: Vec<String> = sources().into_iter().flat_map(|(what, name, source)| problems(&what, &visit(&Dir::new(), name, &source))).collect();
@@ -210,7 +209,7 @@ fn saving_as_diacraft_and_then_as_odg_gives_both_spans_every_property_of_their_s
     assert!(found.is_empty(), "{found:#?}");
 }
 
-/// A second visit of what came back is the same text, and the two spans still share the one style the file gave them.
+/// A second visit of what came back is the same text, and the two spans share the one style the file gave them.
 #[test]
 fn a_second_visit_is_the_same_and_the_spans_share_one_style() {
     for (what, name, source) in sources() {
@@ -220,7 +219,7 @@ fn a_second_visit_is_the_same_and_the_spans_share_one_style() {
     }
 }
 
-/// An edit after the visit is written and still names the styles the file gave: the control of the class.
+/// An edit after the visit is written and names the styles the file gave: the control of the class.
 #[test]
 fn a_visited_drawing_that_is_edited_keeps_the_properties_of_both_spans() {
     let dir = Dir::new();
@@ -284,7 +283,7 @@ fn mixed_problems(what: &str, kind: &str, way: &str, file: &[u8]) -> Vec<String>
 }
 
 /// Open, Save As `.diacraft`, reopen and Save As `.odg` keeps both languages, both shapes and every text of two spans of mixed scripts that share one style, as a package
-/// and as a flat drawing, on the first visit and the second. The class was closed; the crate-level twin is in the odg crate's `visit_run_style.rs`.
+/// and as a flat drawing, on the first visit and the second. The crate-level twin is in the odg crate's `visit_run_style.rs`.
 #[test]
 fn a_visit_keeps_both_languages_of_mixed_script_spans_that_share_a_style() {
     let mut found = Vec::new();

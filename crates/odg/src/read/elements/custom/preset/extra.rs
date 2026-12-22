@@ -3,9 +3,10 @@
 //! construction, fitted to how the shapes look and to what their adjust values mean.
 
 use super::{
-    Corner, Dir, FillMode, Geometry, Handle, Pb, Point, Rect, Vec2, corner_rect, fill, fill_eo, fill_only, mid_sites, orient, shade, simple,
-    stroke_only, vis,
+    Corner, Dir, FillMode, Geometry, Handle, Pb, Point, Vec2, corner_rect, fill, fill_eo, fill_only, mid_sites, orient, shade, simple, stroke_only,
+    vis,
 };
+
 /// An ellipse-centred frame for the circular arrows: the band's middle runs on the ellipse
 /// `(rx, ry)`, its edges `th/2` either side.
 struct Ring {
@@ -67,36 +68,34 @@ impl Ring {
     }
 }
 
-
 /// Builds the presets this module knows; `None` for any other name.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(super) fn build(name: &str, w: f64, h: f64, a: &dyn Fn(usize) -> f64) -> Option<Geometry> {
     let ss = w.min(h);
-    let full = Rect::new(0.0, 0.0, w, h);
     let mut b = Pb::new();
     let g = match name {
         "lineInv" => {
             let l = b.m(0.0, h).l(w, 0.0).take();
-            Geometry { paths: vec![stroke_only(l)], text_rect: full, handles: vec![], sites: vec![Point::new(0.0, h), Point::new(w, 0.0)] }
+            Geometry { paths: vec![stroke_only(l)], handles: vec![], sites: vec![Point::new(0.0, h), Point::new(w, 0.0)] }
         }
         "nonIsoscelesTrapezoid" => {
             let max = 50000.0 * w / ss.max(1e-9);
             let (v1, v2) = (a(0).clamp(0.0, max), a(1).clamp(0.0, max));
             let (d1, d2) = (ss * v1 / 1e5, ss * v2 / 1e5);
-            let mut g = simple(b.poly(&[(0.0, h), (d1, 0.0), (w - d2, 0.0), (w, h)]).take(), Rect::new(d1 * 0.66, h * 0.2, w - d2 * 0.66, h), w, h);
+            let mut g = simple(b.poly(&[(0.0, h), (d1, 0.0), (w - d2, 0.0), (w, h)]).take(), w, h);
             g.handles.push(Handle::new(0, Point::ZERO, Vec2::new(ss / 1e5, 0.0), v1, 0.0, max));
             g.handles.push(Handle::new(1, Point::new(w, 0.0), Vec2::new(-ss / 1e5, 0.0), v2, 0.0, max));
             g
         }
         "pieWedge" => {
             b.m(0.0, h).arc(w, h, 180.0, 90.0).l(w, h).z();
-            simple(b.take(), Rect::new(w * 0.29289, h * 0.29289, w, h), w, h)
+            simple(b.take(), w, h)
         }
         "flowChartOfflineStorage" => {
             let tri = b.poly(&[(0.0, 0.0), (w, 0.0), (w / 2.0, h)]).take();
             let bar = Pb::new().m(w * 0.4, h * 0.8).l(w * 0.6, h * 0.8).take();
             Geometry {
                 paths: vec![fill(tri), stroke_only(bar)],
-                text_rect: Rect::new(w / 4.0, 0.0, w * 0.75, h * 0.8),
                 handles: vec![],
                 sites: vec![Point::new(w / 2.0, 0.0), Point::new(w / 4.0, h / 2.0), Point::new(w / 2.0, h), Point::new(w * 0.75, h / 2.0)],
             }
@@ -113,7 +112,7 @@ pub(super) fn build(name: &str, w: f64, h: f64, a: &dyn Fn(usize) -> f64) -> Opt
             if name == "chartPlus" {
                 l.m(0.0, h / 2.0).l(w, h / 2.0);
             }
-            Geometry { paths: vec![fill_only(body), stroke_only(l.take())], text_rect: full, handles: vec![], sites: mid_sites(w, h) }
+            Geometry { paths: vec![fill_only(body), stroke_only(l.take())], handles: vec![], sites: mid_sites(w, h) }
         }
         "cornerTabs" | "squareTabs" | "plaqueTabs" => {
             // Each tab's size is a twentieth of the diagonal.
@@ -142,7 +141,7 @@ pub(super) fn build(name: &str, w: f64, h: f64, a: &dyn Fn(usize) -> f64) -> Opt
                     }
                 }
             }
-            Geometry { paths: vec![fill(b.take())], text_rect: full.inset(-d), handles: vec![], sites: mid_sites(w, h) }
+            Geometry { paths: vec![fill(b.take())], handles: vec![], sites: mid_sites(w, h) }
         }
         "callout1"
         | "callout2"
@@ -193,8 +192,7 @@ pub(super) fn build(name: &str, w: f64, h: f64, a: &dyn Fn(usize) -> f64) -> Opt
             ];
             let d = if vertical { Dir::Down } else { Dir::Right };
             let pts = orient(d, w, h, &pts);
-            let tr = orient(d, w, h, &[(b0, 0.0), (b1, t)]);
-            simple(b.poly(&pts).take(), Rect::from_points(Point::new(tr[0].0, tr[0].1), Point::new(tr[1].0, tr[1].1)).abs(), w, h)
+            simple(b.poly(&pts).take(), w, h)
         }
         "quadArrowCallout" => {
             let head = (ss * a(1).max(0.0) / 1e5).min(ss / 2.0);
@@ -239,7 +237,7 @@ pub(super) fn build(name: &str, w: f64, h: f64, a: &dyn Fn(usize) -> f64) -> Opt
                 (hl, cy + s2),
                 (hl, cy + hd),
             ];
-            simple(b.poly(&pts).take(), Rect::new(bx0, by0, bx1, by1), w, h)
+            simple(b.poly(&pts).take(), w, h)
         }
         "curvedRightArrow" | "curvedLeftArrow" | "curvedUpArrow" | "curvedDownArrow" => curved_arrow(name, w, h, a(0), a(1), a(2)),
         "swooshArrow" => swoosh(w, h, a(0), a(1)),
@@ -264,7 +262,7 @@ fn turn(a: f64, b: f64, dir: f64) -> f64 {
 fn circular_arrow(name: &str, w: f64, h: f64, a: [f64; 5]) -> Geometry {
     let ss = w.min(h);
     if ss <= 0.0 {
-        return simple(corner_rect(w, h, [Corner::Square; 4]), Rect::new(0.0, 0.0, w, h), w, h);
+        return simple(corner_rect(w, h, [Corner::Square; 4]), w, h);
     }
     let a5 = a[4].clamp(0.0, 25000.0);
     let hw = ss * a5 / 1e5;
@@ -301,7 +299,7 @@ fn circular_arrow(name: &str, w: f64, h: f64, a: [f64; 5]) -> Geometry {
         inner_arc(&mut b, he[4], i0, -dir);
         b.z();
     }
-    simple(b.take(), Rect::new(0.0, 0.0, w, h), w, h)
+    simple(b.take(), w, h)
 }
 
 /// A funnel: an elliptical rim (with an open mouth) across the top quarter, and straight sides
@@ -325,12 +323,13 @@ fn funnel(w: f64, h: f64) -> Geometry {
     b.l(p1.x, p1.y).arc(sx, sy, 180.0 - SPOUT, 2.0 * SPOUT - 180.0).z();
     let d = ss / 20.0;
     b.ellipse(cx, rim_y, (cx - d).max(0.0), (rim_y - d).max(0.0));
-    Geometry { paths: vec![fill_eo(b.take())], text_rect: Rect::new(w / 4.0, h / 2.0, w * 0.75, h - sy), handles: vec![], sites: mid_sites(w, h) }
+    Geometry { paths: vec![fill_eo(b.take())], handles: vec![], sites: mid_sites(w, h) }
 }
 
 /// A gear: an elliptical body with `n` teeth, the first pointing straight up. Each tooth leaves
 /// the body at two points an equal angle either side of its centre, and its tip corners sit a
 /// tooth height further out along the body's normal and a flank lean further in.
+#[expect(clippy::cast_precision_loss, reason = "a preset gear has 6 or 9 teeth, so its counts and indices are exact in f64")]
 fn gear(n: usize, w: f64, h: f64, a0: f64, a1: f64) -> Geometry {
     let ss = w.min(h);
     let th = ss * a0.clamp(0.0, 20000.0) / 1e5; // tooth height
@@ -360,9 +359,7 @@ fn gear(n: usize, w: f64, h: f64, a0: f64, a1: f64) -> Geometry {
     }
     let t_last = -std::f64::consts::FRAC_PI_2 + step * (n - 1) as f64;
     b.arc(rx, ry, (t_last + half).to_degrees(), (step - 2.0 * half).to_degrees()).z();
-    let k = std::f64::consts::FRAC_1_SQRT_2;
-    let text = Rect::new(cx - rx * k, cy - ry * k, cx + rx * k, cy + ry * k);
-    simple(b.take(), text, w, h)
+    simple(b.take(), w, h)
 }
 
 /// Two arrows on a band that steps down in the middle: the left arrow sits high, the right one low,
@@ -393,7 +390,6 @@ fn left_right_ribbon(w: f64, h: f64, a0: f64, a1: f64, a2: f64) -> Geometry {
     right.l(w - hb, rt).l(w - hb, sh).z();
     Geometry {
         paths: vec![fill_only(left), stroke_only(edge), shade(curl.take(), FillMode::DarkenLess), fill(right.take())],
-        text_rect: Rect::new(hb.min(cx - rx), rt, (w - hb).max(cx + rx), lb.max(rt)),
         handles: vec![],
         sites: vec![Point::new(0.0, yc), Point::new(cx, rt), Point::new(w, yc + sh), Point::new(cx, lb)],
     }
@@ -446,15 +442,13 @@ fn ellipse_ribbon(up: bool, w: f64, h: f64, a0: f64, a1: f64, a2: f64) -> Geomet
     sag(&mut band, w, d, off + e, x1, x0);
     band.z();
     let mut paths = vec![fill(ends.take()), shade(folds.take(), FillMode::DarkenLess), fill(band.take())];
-    let mut text = Rect::new(x0, th, x1, t(x0) + off + e);
     if up {
         let m = kurbo::Affine::new([1.0, 0.0, 0.0, -1.0, 0.0, h]);
         for p in &mut paths {
             p.path.apply_affine(m);
         }
-        text = m.transform_rect_bbox(text);
     }
-    Geometry { paths, text_rect: text, handles: vec![], sites: mid_sites(w, h) }
+    Geometry { paths, handles: vec![], sites: mid_sites(w, h) }
 }
 
 /// A sweeping arrow rising from the bottom-left corner. The band's two edges are quadratic curves
@@ -478,7 +472,7 @@ fn swoosh(w: f64, h: f64, a0: f64, a1: f64) -> Geometry {
         .l((qx + th * TILT).min(w), e + th)
         .q(w / 4.0, (th + h / 12.0 + e).min(h), 0.0, h)
         .z();
-    simple(b.take(), Rect::new(0.0, 0.0, w, h), w, h)
+    simple(b.take(), w, h)
 }
 
 /// A band that sweeps around half an ellipse and ends in an arrow head. Built pointing right
@@ -517,12 +511,7 @@ fn curved_arrow(name: &str, w: f64, h: f64, a0: f64, a1: f64, a2: f64) -> Geomet
     let (mut back, mut front) = (back.take(), front.take());
     back.apply_affine(m);
     front.apply_affine(m);
-    Geometry {
-        paths: vec![shade(back, FillMode::DarkenLess), fill(front)],
-        text_rect: Rect::new(0.0, 0.0, w, h),
-        handles: vec![],
-        sites: mid_sites(w, h),
-    }
+    Geometry { paths: vec![shade(back, FillMode::DarkenLess), fill(front)], handles: vec![], sites: mid_sites(w, h) }
 }
 
 /// A rectangle with a callout leader through `pts` points (`(y, x)` adjust pairs in 1/100 000 of
@@ -543,33 +532,9 @@ fn line_callout(w: f64, h: f64, a: &dyn Fn(usize) -> f64, pts: usize, accent: bo
         paths.push(stroke_only(Pb::new().m(x0, 0.0).l(x0, h).take()));
     }
     paths.push(stroke_only(l.take()));
-    Geometry { paths, text_rect: Rect::new(0.0, 0.0, w, h), handles: vec![], sites: mid_sites(w, h) }
+    Geometry { paths, handles: vec![], sites: mid_sites(w, h) }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::{CATALOG, FillMode, build, info};
-    fn outline(name: &str, w: f64, h: f64, adj: &[f64]) -> BezPath {
-        build(name, w, h, adj).map(|g| g.outline()).unwrap_or_default()
-            assert!(!i.label.is_empty());
-                            assert!(
-                                bb.x0 >= -tol && bb.y0 >= -tol && bb.x1 <= w + tol && bb.y1 <= h + tol,
-                                "{n} {w}x{h} {adj:?} out of bounds: {bb:?}"
-                            );
-                        }
-                    }
-                    let t = g.text_rect;
-                    assert!(t.x0.is_finite() && t.y0.is_finite() && t.x1.is_finite() && t.y1.is_finite(), "{n} text rect {t:?}");
-                }
-            }
-            let g = build(n, 480.0, 300.0, &[]).unwrap_or_else(|| panic!("{n}"));
-            assert!(g.outline().elements().len() >= 2, "{n} default outline is empty");
-        on(
-            "ellipseRibbon",
-            480.0,
-            300.0,
-            &[],
-            &[(0.0, 0.0), (120.0, 28.1), (60.0, 128.9), (240.0, 300.0), (120.0, 66.1), (180.0, 72.2), (180.0, 35.2)],
-        );
-        assert!(g.paths[0].even_odd);
-}
+#[path = "../../../../../../../unit-tests/crates/odg/src/read/elements/custom/preset/extra/tests.rs"]
+mod tests;

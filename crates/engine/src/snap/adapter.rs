@@ -1,76 +1,53 @@
 //! The engine's side of `craft-snap`: what a page gives the shared library as targets, what a query asks of it, and what it gives told in the
 //! engine's words ([`Snapped`], [`Hit`]).
 //!
-//! **The targets** of a page are built once for a gesture or a command and kept on the [`SnapPage`] (`TargetsCache`), keyed by the shapes that move
-//! (they are never targets) and whether any shape is read at all: the guides and the page margins as lines, and each indexed top-level shape that does
-//! not move as an object framed by its corners on the page, with the box round them as its bounds. A snap that needs no shape reads none.
-//!
-//! **The policy** is the engine's and is passed as data on each query: the document's [`Strength`] (in `SnapSettings`) as the pulls, as priorities, places before lines, a shape lines
-//! up with another's box by any of its edges and middle, the alignment of a shape reaches the larger of [`ALIGN_REACH`](super::ALIGN_REACH) and a pull's worth of inches round the
-//! subject, equal spacing as `Beyond`/`Neighbour` (today's rule), and marks that are only what was snapped to. Settings and the kinds a query may use
-//! come from [`SnapSettings`] as they did before the library.
-//!
-//! **What stays here:** the shapes' cells (frames, connection points, outlines under their budgets), `InhibitSnap`, the Snap and Glue switches, and
-//! the mapping of a hit to [`Target`], [`Anchor`], [`Glue`] and [`Hold`]. The old function is kept test-only as the oracle (`oracle.rs`) that `equal.rs`
-//! holds this one equal to.
+//! **The targets** of a page (`targets.rs`) are built once for a gesture or a command and kept on the [`SnapPage`] (`TargetsCache`): the guides and
+//! the page margins as lines, and each indexed top-level shape that does not move as an object framed by its corners, with the box round them as its
+//! bounds. A snap that needs no shape reads none. **The policy** is the engine's and is passed as data on each query: the document's [`Strength`] as
+//! the pulls, as the priorities (`rank_of`), and the rest of `Policy` (`policy.rs`). **What stays here:** the shapes' cells (frames,
+//! connection points, outlines under their budgets), `InhibitSnap`, the Snap and Glue switches, and the mapping of a hit to [`Target`], [`Anchor`],
+//! `Glue` and `Hold`. The unit tests hold this module equal to a test-only oracle (`oracle.rs`, `equal.rs`).
+
+mod call;
+mod doc_detail;
+mod guide_point;
+mod kinds;
+mod opts;
+mod policy;
+mod room;
+mod rules;
+mod same_place;
+mod targets;
+mod targets_cache;
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use craft_snap as cs;
 use diacraft_doc::Document;
-use kurbo::{BezPath, Point, Rect as KRect, Vec2};
+use kurbo::{BezPath, Point};
 
 use super::Nudge;
-use super::extend;
-use super::geometry::{self, outline};
-use super::index::{Item, MAX_VISITS};
+use super::geometry;
+use super::index::MAX_VISITS;
 use super::label;
-use super::offers;
 use super::{
-    Anchor, Axis, DEFAULT_ZOOM, Edges, Extras, Glue, Hit, Hold, MAX_CANDIDATES, MAX_CONNECTION_ROWS, MAX_CONNECTION_ROWS_PER_QUERY,
-    MAX_LIBRARY_QUERIES, MAX_OUTLINE_SHAPES, MAX_OWN_POINTS, MAX_PATH_PAIRS, MAX_TARGET_PIECES, MAX_TARGET_POINTS, OwnFrame, P, Query, Rect,
-    SPACING_REACH, SnapMark, SnapPage, SnapSettings, Snapped, Strength, Subject, Target, Turn, Use,
+    Anchor, Axis, DEFAULT_ZOOM, Extras, Hit, MAX_CANDIDATES, MAX_CONNECTION_ROWS_PER_QUERY, MAX_OWN_POINTS, MAX_PATH_PAIRS, MAX_TARGET_PIECES,
+    MAX_TARGET_POINTS, OwnFrame, P, Query, Rect, SPACING_REACH, SnapMark, SnapPage, SnapSettings, Snapped, Strength, Subject, Target, Turn, Use,
 };
-use crate::draw::Reader;
 
-mod guide_point;
-mod room;
+pub(super) use call::rank_of;
+pub(super) use policy::Policy;
+pub(super) use targets_cache::{TargetsCache, price};
 
-/// The rules of the design's table that the engine decides besides its pulls, as data: [`Policy::TODAY`] is the snapping as it was before the library (what the
-/// harness holds the adapter equal to), and [`Policy::ADOPTED`] is what the engine does now, each field moved by one row of the design's table.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Policy {
-    /// The row of equal gaps: today's rule is the strip as wide across as the subject, the neighbour on each side, then the next box wholly beyond it.
-    /// A shape that draws no line (`LinePattern` 0) offers no alignment lines (row 15).
-    pub no_line_is_no_target: bool,
-    /// Which marks are given: only what was snapped to (today), or every target the landed box lies on (row 8).
-    pub marks: cs::MarkRule,
-    /// How far a line mark runs: across every shape on it (today), or from the box to the nearest (row 8).
-    pub line_span: cs::LineSpan,
-    /// A resize stops at the width or height of another shape (row 6), looking at the shapes in the view when the call has one.
-    pub size_match: bool,
-    /// A turned shape lines up by the box round its paths, not round its corners (row 14).
-    pub path_boxes: bool,
-    /// Places (connection points, vertices, outlines, crossings) pull a move held to a page axis where they lie on the line it travels along (row 1).
-    pub locked_places: cs::TravelPlaces,
-    /// Places stop an arrow key where they lie on the line it travels along (row 4).
-    /// snaps along its own axes (row 3): the objects offer their own lines, the library's own directions are on, and a call that is told its subject's frame
-    /// ([`Extras::frame`]) is asked by it.
-    #[cfg(test)]
-    pub(super) const TODAY: Policy = Policy {
-    /// Each row of the design's table that is built moves one field. Row 13 (spec): a side lines up with the same side of another shape. Row 12: a box lines up with shapes anywhere on the page. Row 9: a box may repeat any gap of its row. Row 15: a shape with no line is no alignment target.
-    pub(super) const ADOPTED: Policy = Policy {
-        // Row 9: a row is the shapes whose boxes share a band across the axis, and the subject may repeat any gap of it. The spec names the band and
-        // documents no staircase chain, so the library's `Linked` mode is not used; `Beyond` was today's rule only.
-        // Row 15: a shape with no line is no alignment target; it stays in equal-gap rows.
-        no_line_is_no_target: true,
-        // Row 8: every line the landed box lies on is marked, each from the nearest shape on one side of the box to the nearest on the other.
-        // Row 6: a resize stops at the width or height of a shape in the view.
-        size_match: true,
-        // Row 14: a turned shape lines up by the box round its paths.
-        // Row 3: a turned shape lines up by its own sides and snaps to slanted guides parallel to them.
-// Extended (the design's table): the order kinds of target win in, strongest first. An extension point ranks as a vertex and an extension line as an alignment
+use self::call::{Call, holds_of, with_marks_of};
+use self::doc_detail::DocDetail;
+use self::kinds::Kinds;
+use self::opts::Opts;
+use self::rules::Rules;
+use self::targets::targets_for;
+
+// Extended: the order kinds of target win in, strongest first. An extension point ranks as a vertex and an extension line as an alignment
 // `offers.rs` weighs them.
 const PRIORITY_CONNECTION_POINT: u8 = 0;
 const PRIORITY_VERTEX: u8 = 1;
@@ -82,29 +59,6 @@ const PRIORITY_ALIGNMENT: u8 = 6;
 const PRIORITY_GRID: u8 = 7;
 const PRIORITY_RULER: u8 = 8;
 
-pub(super) struct TargetsCache {
-    held: Mutex<Option<Cached>>,
-    /// How many sets were built for this page: a drag's moves are one.
-    builds: std::sync::atomic::AtomicUsize,
-}
-    #[cfg(test)]
-    pub(super) fn report(&self) -> Option<cs::BuildReport> {
-
-    pub(super) fn builds(&self) -> usize {
-    pub(super) fn held_bytes(&self) -> usize {
-        let Ok(held) = self.held.lock() else { return 0 };
-        held.as_ref().map_or(0, |c| price(c.built.targets.report()))
-    }
-}
-
-/// What a built set of targets takes in memory for each thing it holds, in bytes: **measured** (of the re-review, which found the first prices 2.4 times too
-pub(super) const BYTES_PER_POINT: usize = 160;
-pub(super) const BYTES_PER_LINE: usize = 240;
-pub(super) const BYTES_PER_PATH: usize = 96;
-pub(super) const BYTES_PER_PATH_ELEMENT: usize = 48;
-
-/// What a target set that holds what `report` says takes in memory, in bytes (the prices above).
-pub(super) fn price(report: &cs::BuildReport) -> usize {
 struct Cached {
     /// The `ID`s of the shapes that move, sorted.
     moving: Vec<u32>,
@@ -167,14 +121,6 @@ enum OutlineMode {
     Alone,
 }
 
-/// As a number: the lower wins, whatever the strengths are (a strength is how far a kind reaches, never where it stands).
-pub(super) fn rank_of(target: Target) -> u8 {
-#[cfg(test)]
-thread_local! {
-    /// What the library gave for the last query of this thread, for the harness to print when the answers differ.
-    pub(super) static LAST: std::cell::RefCell<Option<cs::Snapped>> = const { std::cell::RefCell::new(None) };
-}
-
 impl Spent {
     fn new() -> Spent {
         Spent {
@@ -197,6 +143,7 @@ impl Spent {
     }
 
     /// The library's budget for the next query: the engine's caps less what the call has spent.
+    #[expect(clippy::cast_possible_truncation, reason = "the caps MAX_VISITS, MAX_CANDIDATES and MAX_OWN_POINTS fit u32")]
     fn budget(&self) -> cs::Budget {
         let left = |cap: usize, spent: u64| u32::try_from((cap as u64).saturating_sub(spent)).unwrap_or(u32::MAX);
         cs::Budget {
@@ -239,16 +186,6 @@ impl Spent {
     }
 }
 
-/// One call of [`snap`]: what it is asked by, and what it has spent.
-struct Call<'a> {
-    policy: Policy,
-    doc: &'a Document,
-    page: &'a SnapPage,
-    settings: &'a SnapSettings,
-    extras: Extras,
-    spent: Spent,
-    /// The room of the container the subject would join, once asked for (`room.rs`): the outer `None` is not asked yet.
-    room: Option<Option<Arc<room::RoomCall>>>,
 fn id_of(id: u32) -> cs::Id {
     cs::Id(u64::from(id))
 }
@@ -268,7 +205,8 @@ pub(super) fn frame_of(corners: &[P; 4]) -> Option<cs::TurnedBox> {
     let (u, v) = (c1 - c0, c3 - c0);
     let (w, h) = (u.hypot(), v.hypot());
     let skew = (c2 - c1 - v).hypot().max((c3 + u - c2).hypot());
-    // A billionth of the sides and the rounding of the corners (at 1e8 inches a corner is known to 1.5e-8, and the sides of a turned shape were no longer square).
+    // A billionth of the sides and the rounding of the corners (at 1e8 inches a corner is known to 1.5e-8, so the sides of a turned shape there
+    // are not square to a billionth).
     let noise = super::index::corner_noise(corners);
     let tol = 1.0e-9 * (w + h).max(1.0) + 4.0 * noise;
     if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) || noise >= w.min(h) || u.dot(v).abs() > tol * w.max(h) || skew > tol {
@@ -300,49 +238,6 @@ pub(super) fn own_frame(corners: &[P; 4], cells: f64) -> Option<OwnFrame> {
     Some(OwnFrame { centre: (f.centre.x, f.centre.y), width: f.size.width, height: f.size.height, angle: f.angle })
 }
 
-fn targets_for(doc: &Document, page: &SnapPage, moving: &[u32], objects: bool, slanted: bool, policy: Policy) -> Built {
-    super::reads::count(|c| c.target_builds += 1);
-struct DocDetail<'a> {
-    doc: &'a Document,
-    page: &'a SnapPage,
-    reader: Reader<'a>,
-    points: bool,
-    outlines: bool,
-    spent: &'a mut Spent,
-    /// For a connector's end: the shapes whose layers allow no glue, whose points and outlines are not read.
-    no_glue: Option<&'a std::collections::HashSet<u32>>,
-impl Kinds {
-    fn any(&self) -> bool {
-    fn outlines(&self) -> bool {
-        self.vertices || self.outline || self.crossings
-    }
-}
-
-fn lattice(x: Option<super::Marks>, y: Option<super::Marks>, kind: cs::Kind) -> Option<cs::Lattice> {
-    if x.is_none() && y.is_none() {
-        return None;
-    }
-    let line = |m: &Option<super::Marks>| m.map_or((0.0, 0.0), |m| (m.origin, m.pitch));
-/// The kinds of target a query uses, each with its pull and rank.
-struct Rules {
-    strength: Strength,
-    kinds: Kinds,
-    lines_up: bool,
-    spacing: bool,
-    size: bool,
-    /// A turn matches another shape's angle, and falls to a step.
-    angle: bool,
-    step: bool,
-    guides: bool,
-    /// The page has guide points that this query may be pulled to.
-    guide_points: bool,
-    margins: bool,
-    grid: bool,
-    ruler: bool,
-}
-
-impl Rules {
-    fn table(&self) -> cs::KindTable {
 /// The library's settings for a query: the engine's policy (as priorities and the ranked choice, places before lines, the spacing reach, and what the policy
 /// says of places on a line of travel) and the rules of the query (`rules`). `align_reach` is how far across another shape may be and still be lined up with: `None`
 /// anywhere on the page.
@@ -367,8 +262,6 @@ fn settings_of(policy: Policy, rules: &Rules, align_reach: Option<cs::Reach>) ->
     }
 }
 
-}
-
 /// Snaps the subject of `query` on `page` of `doc`, by `settings` (its options and its [`Strength`]).
 pub(super) fn snap(doc: &Document, page: &SnapPage, settings: &SnapSettings, query: &Query<'_>) -> Snapped {
     snap_ext(doc, page, settings, query, Extras::default())
@@ -379,9 +272,6 @@ pub(super) fn snap_ext(doc: &Document, page: &SnapPage, settings: &SnapSettings,
     snap_in(Policy::ADOPTED, extras, doc, page, settings, query)
 }
 
-/// [`snap`] by a policy, for the harness.
-#[cfg(test)]
-pub(super) fn snap_with(policy: Policy, doc: &Document, page: &SnapPage, settings: &SnapSettings, query: &Query<'_>) -> Snapped {
 fn snap_in(policy: Policy, extras: Extras, doc: &Document, page: &SnapPage, settings: &SnapSettings, query: &Query<'_>) -> Snapped {
     let mut call = Call { policy, doc, page, settings, extras, spent: Spent::new(), room: None };
     let mut out = call.solve(query);
@@ -392,94 +282,6 @@ fn snap_in(policy: Policy, extras: Extras, doc: &Document, page: &SnapPage, sett
     out
 }
 
-    fn offer(&mut self, query: &Query<'_>, p: P, out: &mut Snapped) {
-        let zoom = if super::takes_zoom(query.zoom) { query.zoom } else { DEFAULT_ZOOM };
-    fn crossings(&mut self, asked: &offers::Asked<'_>) -> Vec<(Point, u32)> {
-    fn subject_frame(&self) -> Option<OwnFrame> {
-        let (doc, page, settings, policy) = (self.doc, self.page, self.settings, self.policy);
-        let strength = settings.strength;
-        let zoom = if super::takes_zoom(query.zoom) { query.zoom } else { DEFAULT_ZOOM };
-        // The shapes of the page are targets of the Snap switch (and are all off under `InhibitSnap`), and, for the end of a connector, of the Glue switch.
-        // A shape being placed is pulled by the options of SnapSettings (snap to handles, vertices, connection points and outlines), and a connector's end by
-        // those of GlueSettings: the shape's box and its connection points are what is pulled (ours).
-            strength,
-        // The subject's own frame: told by the caller (the move's or the resize's), and used only where the policy has own sides and the subject has sides (not a point).
-        let frame = self.subject_frame().filter(|_| !matches!(query.subject, Subject::Point(_)));
-        let built = targets_for(doc, page, query.moving, objects, frame.is_some(), policy);
-        let targets = built.targets;
-            rules
-            rules.ruler.then(|| lattice(page.grid.ruler(Axis::X, k, zoom), page.grid.ruler(Axis::Y, k, zoom), cs::Kind::Ruler)).flatten(),
-        // The shapes that line up with a subject are those within the reach of its box and of the places of the shapes that move with it: the reach grows by
-        // how far those places lie outside the box.
-        let overhang =
-            own.iter().map(|p| (region.x0 - p.x).max(p.x - region.x1).max(region.y0 - p.y).max(p.y - region.y1).max(0.0)).fold(0.0, f64::max);
-        let align_reach = if policy.align_anywhere { None } else { Some(cs::Reach::Document(super::alignment_reach(&strength, zoom, overhang))) };
-        let settings_cs = settings_of(policy, &rules, align_reach);
-                    frame: frame.map_or_else(|| to_frame(&r), to_turned),
-                    bounds: frame.map(|_| KRect::new(r.x0, r.y0, r.x1, r.y1)),
-                frame: frame.map_or_else(|| to_frame(&r), to_turned),
-                bounds: frame.map(|_| KRect::new(r.x0, r.y0, r.x1, r.y1)),
-                u: cs::Anchors::ALL,
-                v: cs::Anchors::ALL,
-                own: &own,
-            },
-            Subject::Edges(r, e) => cs::Subject::Edges {
-                frame: frame.map_or_else(|| to_frame(&r), to_turned),
-        // The shapes the person sees, for a size match: one counted scan of the objects' bounds against the view (once for this query).
-        let view_index =
-            self.extras.view.filter(|v| rules.size && v.iter().all(|c| c.is_finite())).map(|v| targets.in_view(KRect::new(v[0], v[1], v[2], v[3])));
-        let q = cs::Query {
-            subject,
-            zoom,
-            settings: &settings_cs,
-            lattices: &lattices,
-            view: view_index.as_ref(),
-            budget: self.spent.budget(),
-        };
-        let no_glue = gluing.then_some(&*built.no_glue);
-        let mut detail = DocDetail {
-            doc,
-            page,
-            reader: Reader::new(doc),
-            points: kinds.connection_points,
-            outlines: kinds.outlines(),
-            spent: &mut self.spent,
-            no_glue,
-        };
-        let res = cs::snap(&targets, &q, &mut detail);
-        #[cfg(test)]
-        LAST.with(|l| *l.borrow_mut() = Some(res.clone()));
-        self.spent.add(&res.work);
-        // Cut: the page holds more shapes than the index reads, or a query met a cap, or a turned target is lined up by its corners because its paths cost more than the page's
-        // budget.
-        out.truncated = (objects && (page.shapes(doc).truncated || built.by_corners_for_cost > 0)) || res.work.truncated || self.spent.cut;
-        self.map_result(&query, &res, gluing, &mut out);
-        // An end is glued to no shape whose layers allow no glue, whatever pulled it there (a handle or a vertex of the box): it stays free.
-        if out.glue.is_some_and(|glue| built.no_glue.contains(&glue.shape())) {
-            out.glue = None;
-        }
-        // A key press with no place ahead moves by the tick it was told (the library's fallback), which is no hit: the result is the whole press, whatever the caller (the
-        // command, a window's preview) does with it.
-        // A connection point of the moving shapes is pulled to a line guide as an edge or a middle is.
-        if self.policy.points_to_guides {
-            out = self.with_guide_points(&query, opts, &own, out);
-        }
-        // The lines of the room of the container the shape would join, where the dynamic grid is on (to 3).
-        if let Some(room) = self.policy.room_lines.then(|| self.room_for(&query)).flatten() {
-            out = self.with_room(&query, &q, opts, &room, out);
-        }
-        out
-    fn solve(&mut self, query: &Query<'_>) -> Snapped {
-    fn queries_left(&self) -> bool {
-struct Opts {
-    constraint: cs::Constraint,
-    outline: OutlineMode,
-    nudge: Option<Nudge>,
-}
-
-impl Opts {
-    fn new() -> Opts {
-fn with_marks_of(first: Vec<SnapMark>, from: &[SnapMark], axis: Axis) -> Vec<SnapMark> {
 fn to_usize(n: u64) -> usize {
     usize::try_from(n).unwrap_or(usize::MAX)
 }
@@ -528,53 +330,6 @@ fn normal_of(d: cs::Direction) -> Option<f64> {
     page_axis(d).is_none().then(|| d.angle())
 }
 
-impl Call<'_> {
-    fn map_result(&self, query: &Query<'_>, res: &cs::Snapped, gluing: bool, out: &mut Snapped) {
-        let (doc, page, settings, policy) = (self.doc, self.page, self.settings, self.policy);
-        // A resize of a shape with a frame of its own is told in its own axes.
-        if matches!(query.subject, Subject::Edges(..)) && self.subject_frame().is_some() {
-            return self.map_turned_edges(query, res, out);
-        }
-        let region = subject_rect(&query.subject);
-        // How far the subject moved on an axis; for a resize the movement of each side, from the box it comes to.
-        let after = res.frame.map(|f| f.bounds());
-        let moved = |axis: Axis, anchor: Anchor| -> f64 {
-            match (&query.subject, after) {
-        };
-        let finite = |v: f64| if v.is_finite() { v } else { 0.0 };
-            if let Some(direction) = h.direction {
-                    continue;
-                };
-                let d = finite(moved(axis, anchor));
-                match axis {
-                    Axis::X => dx = d,
-                    Axis::Y => dy = d,
-                }
-                out.hits.push(hit);
-            } else {
-                // A place: it pulled both axes at once.
-                let Some(at) = res.marks.iter().find_map(|m| match m {
-                }) else {
-                    continue;
-                };
-                dx = finite(res.delta.x);
-                dy = finite(res.delta.y);
-            }
-        }
-        // A size match: for each width or height the box was pulled to, the side that moved is the one the resize moves on that axis (one, on each axis, in a query).
-        if let Subject::Edges(r, e) = query.subject {
-                    _ => finite(moved(axis, anchor)),
-                    Axis::X => dx = d,
-                    Axis::Y => dy = d,
-                }
-            }
-        }
-        // A turned subject is moved by the library's correction, which a line along one of its own sides makes along that line's normal: both numbers are the move.
-        if self.subject_frame().is_some() {
-            (dx, dy) = (finite(res.delta.x), finite(res.delta.y));
-        }
-        out.holds = holds_of(&out.hits, (out.dx, out.dy), settings, page, query);
-        out.marks = marks_of(res, page);
 /// The library's marks in the engine's words. A mark of a kind the engine has no word for is left out; one along a direction that is not a page axis is told with its `normal`.
 fn marks_of(res: &cs::Snapped, page: &SnapPage) -> Vec<SnapMark> {
     let unit = page.grid.ruler_unit;
@@ -643,7 +398,6 @@ fn marks_of(res: &cs::Snapped, page: &SnapPage) -> Vec<SnapMark> {
         .collect()
 }
 
-fn holds_of(hits: &[Hit], moved: (f64, f64), settings: &SnapSettings, page: &SnapPage, query: &Query<'_>) -> Vec<Hold> {
 /// A turn by the rotation handle (`snap_turn`): one library query on the page's angles and the step, charged like any call.
 pub(super) fn snap_turn(doc: &Document, page: &SnapPage, settings: &SnapSettings, moving: &[u32], turn: Turn) -> Snapped {
     let mut out = Snapped::default();
@@ -716,71 +470,25 @@ pub(super) fn snap_turn(doc: &Document, page: &SnapPage, settings: &SnapSettings
 }
 
 #[cfg(test)]
-mod frame_tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        assert!(
-            (f.angle.abs() - std::f64::consts::PI).abs() < 1e-12 && (f.size.width - 2.0).abs() < 1e-12 && (f.centre.x - 5.0).abs() < 1e-12,
-            "{f:?}"
-        );
-}
+#[path = "../../../../unit-tests/crates/engine/src/snap/adapter/frame_tests.rs"]
+mod frame_tests;
 
 #[cfg(test)]
-mod spent_tests {
-    use super::*;
-
-    #[test]
-}
+#[path = "../../../../unit-tests/crates/engine/src/snap/adapter/spent_tests.rs"]
+mod spent_tests;
 
 #[cfg(test)]
-mod marks_tests {
-}
+#[path = "../../../../unit-tests/crates/engine/src/snap/adapter/direction_tests.rs"]
+mod direction_tests;
 
 #[cfg(test)]
-mod direction_tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-    use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
-
-    use super::*;
-
-    fn d(angle: f64) -> cs::Direction {
-}
+#[path = "../../../../unit-tests/crates/engine/src/snap/adapter/policy_tests.rs"]
+mod policy_tests;
 
 #[cfg(test)]
-mod policy_tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        let query = Query {
-            subject: Subject::Box(Rect { x0: 2.0, y0: 4.0, x1: 3.0, y1: 5.0 }),
-            using: Use::Place,
-            moving: &[1],
-            zoom: 96.0,
-            own_points: &[],
-        };
-        // The box (2, 4) to (3, 5); shape 2 (0, 5.5) to (2, 6.5) has its right edge on the box's left edge and its middle behind it; shape 3 (4.5, 5.5) to (6.5, 6.5)
-        // is 1.5 inches ahead of the box's right side. For each side the nearest line of its kind is behind or at the side (shape 2's edges at 2 and 0, its middle at 1), and the policy of
-        // before the library, which looks at the shapes within 2 inches of the box, read that nearest line, dropped it for not being ahead and never looked at shape 3: the key went on to
-        // the page's right margin, 16.75 inches on, a stop that is not limited by the reach (with nothing ahead at all it would have moved the tick). The library now asks for the nearest
-        // line strictly past the side, so the press stops at shape 3's left edge, 1.5 inches on (the box's right side onto it: any side meets any line under that policy). The adopted
-        // policy, which sees the whole page and has no reach, always found shape 3, and lines a side up with the same side of it: the left side, 2.5 inches on.
-        // Past the reach (shape 3 at 7.5, 4.5 inches ahead of the side and beyond the 2 inches round the box), the old policy does not see it and the press goes to the margin; the
-}
-
-#[cfg(kani)]
-mod kani_proofs {
-    //! Kani harnesses of a box held to a guide point: [`point_holds`].
-    //!
-    //! * `a_box_on_a_guide_point_is_held_by_the_guide_on_both_axes_or_not_at_all`: for any finite box, point and shift, two holds or none; both name the guide, the
-    //!   first is along x and the second along y, each at the point's coordinate;
-    //! * `the_x_hold_names_the_part_on_the_point_on_a_grid` and `the_y_hold_names_the_part_on_the_point_on_a_grid`: along one axis, the other put on the point, a
-    //!   hold names the part of the box that the shift puts within [`ON_POINT`] of the point, the middle before the low edge and the low edge before the high one, for
-    //!   the box edges, shifts and points of a grid;
-    //! * `only_a_box_is_held_to_a_guide_point`: a point, or a box whose edges are dragged, is held by nothing.
-    //!
-    //! **Not proved here:** the part a hold names for any finite box, point and shift. With every number free, the law ran past 600 seconds (the checker matches
-    //! the sums of the law against those of the function as circuits), on both axes and on one; the grid takes its place.
-}
-
-#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/snap/adapter/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/snap/adapter/fixtures.rs"]
+pub(in crate::snap) mod fixtures;

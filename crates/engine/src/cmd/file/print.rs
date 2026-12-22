@@ -17,18 +17,18 @@ use diacraft_pdf::PrintOptions;
 use diacraft_render::Renderer;
 use serde_json::{Value, json};
 
-use super::file::is_the_open_drawing;
-use super::params::{optional_bool, optional_number, optional_whole};
-use super::{CommandSpec, has_document, optional_text, required_text};
+use crate::cmd::file::is_the_open_drawing;
+use crate::cmd::params::{optional_bool, optional_number, optional_whole};
+use crate::cmd::{CommandSpec, has_document, optional_text, required_text};
 use crate::error::{bad, failed, shown};
 use crate::file::{save_target, write_target};
 use crate::print::{Pages, PrintColor, PrintOrigin, TextMode, describe, failure_words, pdf, plan_with_origin};
 use crate::{Result, Session};
 
-pub(super) fn specs() -> Vec<CommandSpec> {
 const SLOT_PARAMS: [[&str; 3]; 2] = [["header_left", "header_center", "header_right"], ["footer_left", "footer_center", "footer_right"]];
 const MARGIN_PARAMS: [&str; 2] = ["header_margin", "footer_margin"];
 
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query "file.print_header_footer",
@@ -47,14 +47,14 @@ const MARGIN_PARAMS: [&str; 2] = ["header_margin", "footer_margin"];
             "header_left: text, optional, the left text of a printed header (empty clears it, as with the other five texts); \
              header_center: text, optional, the centre header text; \
              header_right: text, optional, the right header text; \
-             footer_left: text, optional, the left footer text; \
+             footer_left: text, optional. The left footer text; \
              footer_center: text, optional, the centre footer text; \
              footer_right: text, optional, the right footer text; \
-             header_margin: number, optional, the distance from the top of the paper in inches; \
+             header_margin: number, optional. The distance from the top of the paper in inches; \
              footer_margin: number, optional, the distance from the bottom of the paper in inches; \
-             font_family: text, optional, the shared font family (empty for the default); \
+             font_family: text, optional. The shared font family (empty for the default); \
              font_points: whole number, optional, the shared font size in points; \
-             bold: true or false, optional, use the bold face; \
+             bold: true or false, optional. Use the bold face; \
              italic: true or false, optional, use the italic face; \
              color: text, optional, the text colour as #rrggbb",
             has_document,
@@ -65,12 +65,12 @@ const MARGIN_PARAMS: [&str; 2] = ["header_margin", "footer_margin"];
             "Print Preview",
             ["File"],
             None,
-            "page: the ID of one page to look at (every page that prints, when left out, or the page of a scope that names one); \
-             scope: what to print, `all` (every page that prints, in file order), `current` (the page `page` names), `view` (the part `view` of the page `page`), `selection` (the shapes `shapes` of the page `page` and nothing else) or `custom` (the pages `from` to `to`), and when it is left out `page` prints that page and no `page` every page; \
-             view: the part of the page in view, {left, bottom, right, top}, in inches from the page's lower left corner, cut to the page; \
-             shapes: the IDs of the shapes to print, a member of a group printing with its group; \
-             from: the first page to print, counted from 1 among the pages that print; \
-             to: the last, at most their count",
+            "page: the ID of one page to look at. It is every page that prints when left out, or the page of a scope that names one; scope: what to \
+             print. It is `all` (every page that prints, in file order), `current` (the page `page` names) or `view` (the part `view` of the page \
+             `page`). It may also be `selection` (the shapes `shapes` of the page `page` and nothing else) or `custom` (the pages `from` to `to`). \
+             When it is left out `page` prints that page, and no `page` every page; view: the part of the page in view, {left, bottom, right, top}. \
+             It is in inches from the page's lower left corner, cut to the page; shapes: the IDs of the shapes to print, a member of a group printing \
+             with its group; from: the first page to print. It is counted from 1 among the pages that print; to: the last, at most their count",
             has_document,
             preview
         ),
@@ -79,16 +79,16 @@ const MARGIN_PARAMS: [&str; 2] = ["header_margin", "footer_margin"];
             "Print",
             ["File"],
             Some("Cmd+P"),
-            "path: where to write what would be printed, a PDF with a page for each sheet of paper (.pdf, in any case); \
-             page: the ID of one page to print (every page that prints, when left out, or the page of a scope that names one); \
-             text: `text` (the default: letters are text where the font allows it) or `outlines` (every letter as paths); \
-             color: `color` (the default: the drawing's colours) or `grayscale` (black and white: every colour as its grey, \
-             0.299 red + 0.587 green + 0.114 blue); \
-             scope: what to print, `all` (every page that prints, in file order), `current` (the page `page` names), `view` (the part `view` of the page `page`), `selection` (the shapes `shapes` of the page `page` and nothing else) or `custom` (the pages `from` to `to`), and when it is left out `page` prints that page and no `page` every page; \
-             view: the part of the page in view, {left, bottom, right, top}, in inches from the page's lower left corner, cut to the page; \
-             shapes: the IDs of the shapes to print, a member of a group printing with its group; \
-             from: the first page to print, counted from 1 among the pages that print; \
-             to: the last, at most their count",
+            "path: where to write what would be printed, a PDF with a page for each sheet of paper (.pdf, in any case); page: the ID of one \
+             page to print. It is every page that prints when left out, or the page of a scope that names one; text: `text` or `outlines`. \
+             With `text` (the default) letters are text where the font allows it, and with `outlines` every letter is drawn as paths; color: \
+             `color` or `grayscale`. With `color` (the default) the drawing's colours print, and with `grayscale` black and white: every \
+             colour as its grey, 0.299 red + 0.587 green + 0.114 blue; scope: what to print. It is `all` (every page that prints, in file \
+             order), `current` (the page `page` names) or `view` (the part `view` of the page `page`). It may also be `selection` (the \
+             shapes `shapes` of the page `page` and nothing else) or `custom` (the pages `from` to `to`). When it is left out `page` prints \
+             that page, and no `page` every page; view: the part of the page in view, {left, bottom, right, top}. It is in inches from the \
+             page's lower left corner, cut to the page; shapes: the IDs of the shapes to print, a member of a group printing with its group; \
+             from: the first page to print. It is counted from 1 among the pages that print; to: the last, at most their count",
             has_document,
             print
         ),
@@ -112,7 +112,7 @@ fn header_footer_json(value: PrintHeaderFooter) -> Value {
 }
 
 fn header_footer(s: &mut Session, _: &Value) -> Result<Value> {
-    let doc = s.document().ok_or_else(|| failed("file.print_header_footer", "no document open"))?;
+    let doc = s.document_or("file.print_header_footer")?;
     Ok(header_footer_json(doc.print_header_footer()))
 }
 
@@ -171,7 +171,7 @@ fn pages_of(p: &Value, cmd: &str) -> Result<Pages> {
 fn preview(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "file.print_preview";
     let which = pages_of(p, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     let planned = plan_with_origin(doc, which, &PrintOrigin::from_session(s)).map_err(|e| failed(ID, e.to_string()))?;
     Ok(describe(&planned))
 }
@@ -187,7 +187,7 @@ fn print(s: &mut Session, p: &Value) -> Result<Value> {
     if s.in_group() {
         return Err(failed(ID, format!("`{ID}` cannot run inside a batch or other undo group")));
     }
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let doc = s.document_or(ID)?;
     print_snapshot(doc, &PrintOrigin::from_session(s), p)
 }
 

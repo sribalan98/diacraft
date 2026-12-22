@@ -1,3 +1,10 @@
+//! Kani proof of the column a typed cell address names ([`Address::parse`]), for **every** one to three letters in either case, with or without `$`:
+//! the column the letters count up to, and no address past column 16,384 (`XFD`). The row is 1 throughout.
+//!
+//! It is one half of the round trip of a column's letters. `range/kani_proofs.rs` proves the other half, and has the count both use (`count`).
+
+use super::super::kani_proofs::count;
+use super::*;
 
 /// For **every** one to three ASCII letters of either case, with or without a `$` before the letters and before the row, and row 1: the address reads
 /// exactly when the letters count up to at most 16,384, and then as the column they count up to, on row 1.

@@ -7,10 +7,17 @@ use diacraft_testkit::package::{
 use diacraft_vsdx::Limits;
 use serde_json::Value;
 
+use sha2::{Digest, Sha256};
+
 use super::super::file::{SCHEMA, is_colour, kind_of, report};
 use super::super::refusal::zip_detail;
-use super::super::sha256::sha256_hex;
-use super::{native_control, one_page, one_shape, reference_app_props, run};
+use super::super::tests::{native_control, one_page, one_shape, reference_app_props, run};
+
+const TABLE: &str = include_str!("../file.tsv");
+
+fn digest(data: &[u8]) -> String {
+    Sha256::digest(data).iter().map(|byte| format!("{byte:02x}")).collect()
+}
 
 // ------------------------------------------------------------------------------------------------------------------------ hash
 
@@ -18,8 +25,8 @@ use super::{native_control, one_page, one_shape, reference_app_props, run};
 fn the_report_names_the_file_by_its_sha256_and_size() {
     let bytes = one_page(&shape(1, ""));
     let r = run(&bytes);
-    assert_eq!(r.sha256, sha256_hex(&bytes));
-    assert_eq!(r.to_json()["sha256"], Value::String(sha256_hex(&bytes)));
+    assert_eq!(r.sha256, digest(&bytes));
+    assert_eq!(r.to_json()["sha256"], Value::String(digest(&bytes)));
     assert_eq!(r.to_json()["bytes"], bytes.len());
     assert_eq!(r.to_json()["schema"], SCHEMA);
     assert_eq!(SCHEMA, 7);
@@ -50,22 +57,14 @@ fn the_category_follows_the_censuss_terms() {
 #[test]
 fn the_writer_is_the_reference_app_only_on_an_exact_match_of_its_name() {
     // The census: "an exact match for the product name, with or without the company prefix, so a tool whose name merely contains the word
-    // does not count". No trimming, no folding of case (the review's M7).
+    // does not count". No trimming, no folding of case.
     let app = |name: &str| {
         format!(
             "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\"><Application>{name}</Application></Properties>"
         )
     };
-    for (name, writer) in [
-        ("Microsoft Visio", "reference_app"),
-        ("Visio", "reference_app"),
-        ("microsoft visio", "other"),
-        ("VISIO", "other"),
-        ("Microsoft Visio ", "other"),
-        (" Visio", "other"),
-        ("Visio Viewer", "other"),
-        ("My Visio Tool", "other"),
-    ] {
+    for row in diacraft_testkit_base::tsv::rows(TABLE).iter().filter(|row| row.get("case") == "writer") {
+        let (name, writer) = (row.get("name"), row.get("value"));
         let bytes = VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shape(1, ""))).app(&app(name)).build();
         assert_eq!(run(&bytes).category.unwrap().writer, writer, "{name:?}");
     }
@@ -154,7 +153,7 @@ fn error_unit_and_value_kinds_are_counted_by_their_listed_words() {
 
 #[test]
 fn only_seven_characters_of_a_hash_and_six_hex_digits_are_a_colour() {
-    // The review's I4: any `#hex` counted as a colour. A colour is `#` and exactly six hexadecimal digits.
+    // Not every `#hex` is a colour: a colour is `#` and exactly six hexadecimal digits.
     for yes in ["#FF0000", "#ffffff", "#0a1B2c", "#000000"] {
         assert!(is_colour(yes), "{yes}");
         assert_eq!(kind_of(yes), "colour", "{yes}");
@@ -238,38 +237,14 @@ fn a_cap_refusal_names_its_class_and_the_report_still_has_the_hash() {
     let limits = Limits { max_pages: 1, ..Limits::default() };
     let r = report(&bytes, &limits, Some("owner/repo"), &mut Native, &native_control());
     assert_eq!(r.refusal.as_ref().unwrap().class, "too_many_pages");
-    assert_eq!(r.to_json()["sha256"], sha256_hex(&bytes));
+    assert_eq!(r.to_json()["sha256"], digest(&bytes));
     assert_eq!(r.to_json()["source"], "owner/repo");
 }
 
 #[test]
 fn every_rule_of_the_zip_reader_has_its_own_word() {
-    for (needle, word) in [
-        ("no end record", "no_end_record"),
-        ("ZIP64 end record is not before", "zip64_locator_order"),
-        ("no ZIP64 end record where", "zip64_record_missing"),
-        ("ZIP64 end record is too short", "zip64_record_short"),
-        ("single-disk", "multi_disk"),
-        ("directory does not end before", "directory_overlaps_end"),
-        ("which do not fit in the", "row_count_exceeds_directory"),
-        ("no central directory row", "directory_row_missing"),
-        ("longer than 65,535", "row_over_65535"),
-        ("leaves a value to its ZIP64", "zip64_field_missing"),
-        ("ZIP64 field is too short", "zip64_field_short"),
-        ("on another disk", "entry_on_another_disk"),
-        ("more rows than the end record", "more_rows_than_counted"),
-        ("flags as UTF-8", "bad_utf8_name"),
-        ("no local header", "local_header_missing"),
-        ("cut short", "record_cut_short"),
-        ("past anything this machine", "offset_past_address_space"),
-        ("entries overlap", "entries_overlap"),
-        ("runs into the central directory", "data_runs_into_directory"),
-        ("a folder has none", "folder_with_data"),
-        ("is not in the file", "data_missing"),
-        ("says it is", "size_differs"),
-        ("checksum of", "checksum_differs"),
-        ("cannot be read", "inflate_failed"),
-    ] {
+    for row in diacraft_testkit_base::tsv::rows(TABLE).iter().filter(|row| row.get("case") == "zip_rule") {
+        let (needle, word) = (row.get("name"), row.get("value"));
         let error = diacraft_opc::OpcError::ZipCorrupt { detail: format!("the item x {needle} y") };
         assert_eq!(zip_detail(&error), Some(word), "{needle}");
     }
@@ -439,7 +414,7 @@ fn a_listed_cell_in_a_section_the_file_made_up_is_named_by_the_fixed_word_for_su
 // ---------------------------------------------------------------------------------------------------------------- shared parts
 
 /// A pages index of `n` rows that all name one page part of `shapes` shapes with two cells each.
-pub(super) fn pages_sharing_one_part(n: usize, shapes: usize) -> Vec<u8> {
+pub(crate) fn pages_sharing_one_part(n: usize, shapes: usize) -> Vec<u8> {
     let one: String = (0..shapes).map(|i| shape(i as u32, &(cell("Width", "1") + &cell("Height", "2")))).collect();
     let page = format!("<PageContents xmlns=\"{NS_2012}\"><Shapes>{one}</Shapes></PageContents>");
     let mut rows = String::new();

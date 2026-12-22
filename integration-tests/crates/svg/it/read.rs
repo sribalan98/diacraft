@@ -21,6 +21,8 @@ macro_rules! session_of {
             .expect("loads");
         session
     }};
+}
+
 /// A rectangle, a path inside two nested groups that move and turn it, and a label.
 fn sample() -> String {
     drawing(
@@ -136,8 +138,6 @@ fn the_cached_values_are_what_the_formulas_give() {
     let report = recalc_all_with(&s.document, &Budget::default(), EvalOptions { operands: OperandMode::Live, ..EvalOptions::default() });
     assert!(report.differed.is_empty(), "{:?}", report.differed);
     assert!(report.unsupported.is_empty(), "{:?}", report.unsupported);
-}
-
 }
 
 #[test]

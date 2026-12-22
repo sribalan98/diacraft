@@ -1,3 +1,6 @@
+use super::*;
+use crate::read::geometry::{path_data, rules_differ};
+
 #[test]
 fn an_arc_of_enormous_radii_costs_a_bounded_number_of_curves() {
     for d in ["M0 0 A1e9 1e9 0 1 1 1 0", "M0 0 A1e9 1e-3 45 1 1 2e8 1", "M0 0 A1e-3 1e9 0 1 1 1e9 0", "M0 0 A50 50 1e300 1 1 1 0"] {

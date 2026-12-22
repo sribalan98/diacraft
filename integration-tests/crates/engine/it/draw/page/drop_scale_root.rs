@@ -1,4 +1,4 @@
-//! Ruling on F40: **the root style of a new drawing holds `DropOnPageScale` 1**, as the root style of every file of the corpus does
+//! **The root style of a new drawing holds `DropOnPageScale` 1**, as the root style of every file of the corpus does
 //! ("Default. Root 1 in every file of the 1,906"), so that a shape no drop scaled reads 1 and a master's formula that names the
 //! cell is the master's own size. Where the root comes from a file it is the file's: a root that lacks the cell is kept lacking it, one that
 //! holds 1 is kept as it is, and one that holds another number is kept with that.
@@ -13,9 +13,9 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, id_of};
-use crate::native_common::{Dir, pinned};
-use crate::stencil_open::{CT_STENCIL, LOOK, box_cells, ids, open};
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::stencil::store::stencil_open::{CT_STENCIL, LOOK, box_cells, ids, open};
+use crate::support::native_common::{Dir, pinned};
 use crate::{blank_session, run};
 
 /// The parts of a VSDX file that hold the styles and the first page.
@@ -186,7 +186,7 @@ fn a_vsdx_drawing_saved_as_diacraft_keeps_its_root_and_a_plain_save_of_that_leav
 /// plain save of it is no edit and leaves the file's bytes; an edit saved into it writes the shape and not the factor, and the file read again has the same root.
 #[test]
 fn an_odg_drawing_has_the_root_a_new_drawing_has_and_neither_a_save_nor_an_edit_writes_the_factor_into_the_file() {
-    use crate::odg_build::{Drawing, rect};
+    use crate::support::odg_build::{Drawing, rect};
     let dir = Dir::new();
     let bytes = Drawing::new().page(&rect("R", (2.0, 8.0, 4.0, 2.0), "")).bytes();
     let mut s = pinned();

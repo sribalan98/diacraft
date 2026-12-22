@@ -1,6 +1,24 @@
+//! What a bevel and a 3-D solid are drawn with: the profile of each bevel type, as the solid builder
+//! takes it, and the light on each face.
+//!
+//! A bevel's profile is DiaCraft's own cross-section from `diacraft_doc::bevel::profile`, turned round for `craft-effects` (`crate_profile`).
+//! The light and the material ([`Shading`]) count with a bevel type or a 3-D turn. A flat shape with neither, and a bevel whose
+//! cells are 0, are lit with the Three Point rig on Matte (`Shading::stand_in`). A number the tables do not have is drawn the same way, and
+//! said (`left_out`).
+
+mod light;
+mod shading;
+
+pub(crate) use light::Light;
+pub(crate) use shading::Shading;
 
 use craft_effects::{Bevel, BevelProfile, BevelShape};
 use diacraft_color::Rgba;
+use diacraft_doc::SheetRef;
+use diacraft_doc::bevel as table;
+
+use crate::cells::read::Cx;
+use crate::cells::style::FillLook;
 
 /// The points of an inch: a bevel is built in points.
 const POINTS: f64 = 72.0;
@@ -103,3 +121,10 @@ pub(crate) fn base_colour(fill: &FillLook) -> Option<Rgba> {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/render/src/painting/effects/bevel/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/render/src/painting/effects/bevel/kani_proofs.rs"]
+mod kani_proofs;

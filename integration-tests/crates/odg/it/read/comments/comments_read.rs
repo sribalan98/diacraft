@@ -5,7 +5,7 @@
 use diacraft_doc::{Comment, Document, MAX_COMMENT_TEXT_BYTES, MAX_COMMENTS};
 use diacraft_odg::{Limits, read};
 
-use crate::drawing::{Drawing, NS, odf_page};
+use crate::support::drawing::{Drawing, NS, odf_page};
 
 /// The LibreOffice namespace its own comments are written in.
 const OOO: &str = r#"xmlns:officeooo="http://openoffice.org/2009/office""#;
@@ -296,7 +296,7 @@ fn counted_child() {
 fn child(case: &str) -> std::collections::HashMap<String, i128> {
     let exe = std::env::current_exe().unwrap();
     let out = std::process::Command::new(exe)
-        .args(["--exact", "comments_read::counted_child", "--ignored", "--nocapture", "--test-threads=1"])
+        .args(["--exact", "read::comments::comments_read::counted_child", "--ignored", "--nocapture", "--test-threads=1"])
         .env(CASE, case)
         .output()
         .unwrap();

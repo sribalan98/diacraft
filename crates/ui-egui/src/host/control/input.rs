@@ -12,10 +12,14 @@ use super::{ControlReply, only_keys};
 use crate::app::DiacraftApp;
 
 /// Most events waiting to be handed to egui at once. A request that would go over is refused whole.
+pub(crate) const MAX_SYNTHETIC_EVENTS: usize = 1024;
 
 /// Most steps of a drag, and most clicks in a `count`.
 const MAX_DRAG_STEPS: u64 = 256;
 const MAX_CLICKS: u64 = 16;
+
+/// The most characters `ui.text` types in one request.
+const MAX_TEXT_CHARS: usize = 1000;
 
 /// The smallest and the largest side `ui.resize` asks for, in points.
 const MIN_SIDE: f64 = 200.0;
@@ -53,6 +57,7 @@ impl DiacraftApp {
             };
         }
         match (number(params, x_key)?, number(params, y_key)?) {
+            (Some(x), Some(y)) => screen_point(x, y, x_key, y_key),
             _ => Err(format!("give `{x_key}` and `{y_key}` (screen points), or `{element_key}`")),
         }
     }
@@ -66,19 +71,43 @@ impl DiacraftApp {
 
     /// The six input methods. Nothing is queued unless the whole request is good.
     pub(super) fn method_input(&mut self, ctx: &egui::Context, method: &str, params: &Map<String, Value>) -> ControlReply {
+        let mods = modifiers(params)?;
+        match method {
+            "ui.move" => self.input_move(method, params)?,
+            "ui.click" => self.input_click(method, params, mods)?,
+            "ui.drag" => self.input_drag(method, params, mods)?,
+            "ui.release" => self.input_release(ctx, method, params, mods)?,
+            "ui.wheel" => self.input_wheel(method, params, mods)?,
+            "ui.key" => self.input_key(method, params, mods)?,
+            _ => self.input_text(method, params)?,
+        }
+        ctx.request_repaint();
+        Ok(Value::Null)
+    }
+
+    fn input_move(&mut self, method: &str, params: &Map<String, Value>) -> Result<(), String> {
         only_keys(params, method, &["x", "y", "element"])?;
         let at = self.target(params, "element", "x", "y")?;
         self.reserve(1)?;
         self.synthetic.push(Event::PointerMoved(at));
+        Ok(())
+    }
+
+    fn input_click(&mut self, method: &str, params: &Map<String, Value>, mods: Modifiers) -> Result<(), String> {
         only_keys(params, method, &["x", "y", "element", "button", "count", "ctrl", "shift", "alt"])?;
         let at = self.target(params, "element", "x", "y")?;
         let count = whole(params, "count", 1, MAX_CLICKS)?;
+        let button = button(params)?;
         self.reserve(2 + 2 * count as usize)?;
         self.synthetic.push(Event::PointerMoved(at));
         for _ in 0..count {
             self.synthetic.push(Event::PointerButton { pos: at, button, pressed: true, modifiers: mods });
             self.synthetic.push(Event::PointerButton { pos: at, button, pressed: false, modifiers: mods });
         }
+        Ok(())
+    }
+
+    fn input_drag(&mut self, method: &str, params: &Map<String, Value>, mods: Modifiers) -> Result<(), String> {
         only_keys(params, method, &["x", "y", "element", "toX", "toY", "steps", "button", "ctrl", "shift", "alt", "hold"])?;
         // `hold`: the button stays down where the drag ends, until `ui.release`, so that a client can look at a drag in progress.
         let hold = match params.get("hold") {
@@ -88,6 +117,15 @@ impl DiacraftApp {
         };
         let from = self.target(params, "element", "x", "y")?;
         let (Some(tx), Some(ty)) = (number(params, "toX")?, number(params, "toY")?) else { return Err("give `toX` and `toY`".to_owned()) };
+        let to = screen_point(tx, ty, "toX", "toY")?;
+        let steps = whole(params, "steps", 8, MAX_DRAG_STEPS)?;
+        let button = button(params)?;
+        for i in 1..=steps {
+            let at = from + (to - from) * (i as f32 / steps as f32);
+            if !at.x.is_finite() || !at.y.is_finite() {
+                return Err("the drag's points must be finite and within the range of a screen point".to_owned());
+            }
+        }
         self.reserve(3 + steps as usize)?;
         self.synthetic.push(Event::PointerMoved(from));
         self.synthetic.push(Event::PointerButton { pos: from, button, pressed: true, modifiers: mods });
@@ -97,8 +135,15 @@ impl DiacraftApp {
         if !hold {
             self.synthetic.push(Event::PointerButton { pos: to, button, pressed: false, modifiers: mods });
         }
+        Ok(())
+    }
+
+    fn input_release(&mut self, ctx: &egui::Context, method: &str, params: &Map<String, Value>, mods: Modifiers) -> Result<(), String> {
         // The end of a drag that `ui.drag {hold}` left with the button down: a move to the place given (if one is), then the release there.
         only_keys(params, method, &["x", "y", "element", "button", "ctrl", "shift", "alt"])?;
+        let given = ["element", "x", "y"].iter().any(|k| params.get(*k).is_some_and(|v| !v.is_null()));
+        let at = if given { Some(self.target(params, "element", "x", "y")?) } else { None };
+        let button = button(params)?;
         self.reserve(2)?;
         if let Some(at) = at {
             self.synthetic.push(Event::PointerMoved(at));
@@ -107,10 +152,19 @@ impl DiacraftApp {
         let queued = self.synthetic.iter().rev().find_map(|e| if let Event::PointerMoved(p) = e { Some(*p) } else { None });
         let pos = at.or(queued).or_else(|| ctx.input(|i| i.pointer.latest_pos())).unwrap_or(Pos2::ZERO);
         self.synthetic.push(Event::PointerButton { pos, button, pressed: false, modifiers: mods });
+        Ok(())
+    }
+
+    fn input_wheel(&mut self, method: &str, params: &Map<String, Value>, mods: Modifiers) -> Result<(), String> {
         only_keys(params, method, &["x", "y", "element", "dx", "dy", "unit", "ctrl", "shift", "alt"])?;
         let at = self.target(params, "element", "x", "y")?;
         let delta = vec2(number(params, "dx")?.unwrap_or(0.0) as f32, number(params, "dy")?.unwrap_or(0.0) as f32)
             .clamp(egui::Vec2::splat(-100.0), egui::Vec2::splat(100.0));
+        let unit = match params.get("unit") {
+            None | Some(Value::Null) => MouseWheelUnit::Line,
+            Some(Value::String(word)) if word.as_str() == "point" => MouseWheelUnit::Point,
+            Some(_) => return Err("`unit` must be `point` or left out".to_owned()),
+        };
         self.reserve(2)?;
         self.synthetic.push(Event::PointerMoved(at));
         self.synthetic.push(Event::MouseWheel {
@@ -120,6 +174,10 @@ impl DiacraftApp {
             modifiers: mods,
             source: egui::MouseWheelSource::Unknown,
         });
+        Ok(())
+    }
+
+    fn input_key(&mut self, method: &str, params: &Map<String, Value>, mods: Modifiers) -> Result<(), String> {
         only_keys(params, method, &["key", "ctrl", "shift", "alt"])?;
         let Some(key) = params.get("key").and_then(Value::as_str).and_then(key_named) else {
             return Err("unknown or missing `key`".to_owned());
@@ -127,8 +185,18 @@ impl DiacraftApp {
         self.reserve(2)?;
         self.synthetic.push(Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: mods });
         self.synthetic.push(Event::Key { key, physical_key: None, pressed: false, repeat: false, modifiers: mods });
+        Ok(())
+    }
+
+    fn input_text(&mut self, method: &str, params: &Map<String, Value>) -> Result<(), String> {
         only_keys(params, method, &["text"])?;
         let Some(Value::String(text)) = params.get("text") else { return Err("`ui.text` needs a string `text`".to_owned()) };
+        if text.chars().count() > MAX_TEXT_CHARS {
+            return Err(format!("`text` is longer than {MAX_TEXT_CHARS} characters; split it into smaller requests"));
+        }
+        self.reserve(1)?;
+        self.synthetic.push(Event::Text(text.clone()));
+        Ok(())
     }
 
     /// `ui.resize {width, height}` asks the desktop for an inner window size, in points, from 200 to 8,192 each way.
@@ -168,8 +236,18 @@ fn number(params: &Map<String, Value>, key: &str) -> Result<Option<f64>, String>
 fn whole(params: &Map<String, Value>, key: &str, default: u64, most: u64) -> Result<u64, String> {
     match params.get(key) {
         None | Some(Value::Null) => Ok(default),
+        Some(v) => v.as_u64().filter(|n| (1..=most).contains(n)).ok_or_else(|| format!("`{key}` must be a whole number from 1 to {most}")),
+    }
+}
+
+fn modifiers(params: &Map<String, Value>) -> Result<Modifiers, String> {
+    let on = |k: &str| match params.get(k) {
         None | Some(Value::Null) => Ok(false),
         Some(Value::Bool(on)) => Ok(*on),
+        Some(_) => Err(format!("`{k}` must be true or false")),
+    };
+    let (ctrl, shift, alt) = (on("ctrl")?, on("shift")?, on("alt")?);
+    Ok(Modifiers { alt, ctrl, shift, mac_cmd: false, command: ctrl })
 }
 
 fn key_named(name: &str) -> Option<Key> {
@@ -190,3 +268,28 @@ fn key_named(name: &str) -> Option<Key> {
     })
 }
 
+fn button(params: &Map<String, Value>) -> Result<PointerButton, String> {
+    match params.get("button") {
+        None | Some(Value::Null) => Ok(PointerButton::Primary),
+        Some(Value::String(word)) => match word.as_str() {
+            "left" => Ok(PointerButton::Primary),
+            "right" | "secondary" => Ok(PointerButton::Secondary),
+            "middle" => Ok(PointerButton::Middle),
+            other => Err(format!("unknown `button` word `{}`; give `left`, `right`, `secondary` or `middle`", diacraft_engine::shown(other, 32))),
+        },
+        Some(_) => Err("`button` must be text: `left`, `right`, `secondary` or `middle`".to_owned()),
+    }
+}
+
+fn screen_point(x: f64, y: f64, x_key: &str, y_key: &str) -> Result<Pos2, String> {
+    let at = pos2(x as f32, y as f32);
+    if at.x.is_finite() && at.y.is_finite() {
+        Ok(at)
+    } else {
+        Err(format!("`{x_key}` and `{y_key}` must be finite and within the range of a screen point"))
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/host/control/input/tests.rs"]
+mod tests;

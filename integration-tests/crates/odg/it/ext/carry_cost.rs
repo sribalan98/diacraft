@@ -1,14 +1,16 @@
-//! The crafted inputs of the carrier, **counted and timed beside a yardstick** (the shared done-criteria). Each case has a default-run test that counts the work in the units the
-//! loop walks (items the reader charged, entries, bytes copied) with a bound near the measured value, and an `#[ignore]` test that times it back to back with a yardstick of plain content of the same size.
+//! The crafted inputs of the carrier, **counted beside a yardstick** (the shared done-criteria). Each case has a default-run test that counts the work in the units the
+//! loop walks (items the reader charged, entries, bytes copied) with a bound near the measured value, and an `#[ignore]` test that counts it beside a yardstick of plain content of the same size.
 //! A child process under `ulimit -v 3000000` proves that a refusal is a refusal and not an abort.
 
 use std::sync::Arc;
-use std::time::Instant;
 
 use diacraft_doc::{Document, Format, PartRole, RawAttrs};
 use diacraft_odg::{Limits, WriteError, WriteOptions, read, write_with};
+use diacraft_testkit_base::cost;
 
-use crate::carry_model::{raw_node, vsdx_part};
+use crate::support::carry_model::{raw_node, vsdx_part};
+
+const SCENARIO: &str = "DIACRAFT_CARRYODG_SCENARIO";
 
 fn written(doc: &Document) -> Vec<u8> {
     write_with(doc, None, &WriteOptions::default()).unwrap_or_else(|e| panic!("the writer refused: {e} ({})", e.class())).bytes
@@ -16,7 +18,7 @@ fn written(doc: &Document) -> Vec<u8> {
 
 /// A drawing of one page that carries `n` small parts of the other format, each its own bytes (`/p/<k>.bin`, ten bytes).
 fn parts_of(n: usize) -> Document {
-    let mut doc = crate::model_write::blank(1);
+    let mut doc = crate::write::model::document::model_write::blank(1);
     for k in 0..n {
         doc.parts.push(vsdx_part(&format!("/p/{k}.bin"), "application/octet-stream", PartRole::Other, Vec::new(), format!("{k:010}").as_bytes()));
     }
@@ -25,14 +27,15 @@ fn parts_of(n: usize) -> Document {
 
 /// A drawing of `n` rectangles that each hold VSDX data (an attribute, an element) when `with` is set, and the same rectangles with none otherwise (the yardstick).
 fn shapes_of(n: u32, with: bool) -> Document {
-    let mut doc = crate::model_write::blank(0);
+    let mut doc = crate::write::model::document::model_write::blank(0);
     for k in 0..n {
-        let mut s = crate::write_new::rectangle(k + 1, &format!("S{k}"), (1.0 + f64::from(k % 20), 1.0 + f64::from(k / 20 % 20), 0.5, 0.5));
+        let mut s =
+            crate::write::shapes::write_new::rectangle(k + 1, &format!("S{k}"), (1.0 + f64::from(k % 20), 1.0 + f64::from(k / 20 % 20), 0.5, 0.5));
         if with {
             s.raw = RawAttrs::from_pairs([("OriginalID", k.to_string())]);
             s.passthrough.push(0, raw_node("Hyperlink", &[("ID", "1")], Vec::new()));
         }
-        crate::write_new::push_shape(&mut doc, s);
+        crate::write::shapes::write_new::push_shape(&mut doc, s);
     }
     doc
 }
@@ -65,7 +68,7 @@ fn fifty_thousand_small_carried_entries_are_counted() {
 /// One byte string that every one of 5,000 parts holds is one entry, copied once.
 #[test]
 fn one_byte_string_named_by_five_thousand_parts_is_one_entry() {
-    let mut doc = crate::model_write::blank(1);
+    let mut doc = crate::write::model::document::model_write::blank(1);
     let bytes: Arc<[u8]> = Arc::from(&b"the same bytes in every part"[..]);
     for k in 0..5_000 {
         let mut part = (*vsdx_part(&format!("/q/{k}.bin"), "application/octet-stream", PartRole::Other, Vec::new(), b"")).clone();
@@ -99,9 +102,9 @@ fn twenty_thousand_shapes_that_carry_data_are_read_at_a_cost_in_proportion() {
 
 /// A drawing of one page that holds a chain of `depth` nested groups, each of which carries data of its own when `with` is set.
 fn chain_of(depth: usize, with: bool) -> Document {
-    let mut shape = crate::write_new::rectangle(1, "Leaf", (2.0, 2.0, 1.0, 1.0));
+    let mut shape = crate::write::shapes::write_new::rectangle(1, "Leaf", (2.0, 2.0, 1.0, 1.0));
     for level in 0..depth {
-        let mut group = crate::write_new::rectangle(2 + u32::try_from(level).unwrap(), &format!("G{level}"), (2.0, 2.0, 1.0, 1.0));
+        let mut group = crate::write::shapes::write_new::rectangle(2 + u32::try_from(level).unwrap(), &format!("G{level}"), (2.0, 2.0, 1.0, 1.0));
         group.kind = diacraft_doc::ShapeType::Group;
         if with {
             group.raw = RawAttrs::from_pairs([("Level", level.to_string())]);
@@ -109,14 +112,14 @@ fn chain_of(depth: usize, with: bool) -> Document {
         group.children = diacraft_doc::SharedVec::from_vec(vec![Arc::new(shape)]);
         shape = group;
     }
-    let mut doc = crate::model_write::blank(0);
-    crate::write_new::push_shape(&mut doc, shape);
+    let mut doc = crate::write::model::document::model_write::blank(0);
+    crate::write::shapes::write_new::push_shape(&mut doc, shape);
     doc
 }
 
 /// `n` parts of the other format whose bytes are the same string when `same` is set, and `n` strings of their own otherwise.
 fn shared_parts(n: usize, same: bool) -> Document {
-    let mut doc = crate::model_write::blank(1);
+    let mut doc = crate::write::model::document::model_write::blank(1);
     let one: Arc<[u8]> = Arc::from(&b"the same bytes in every part"[..]);
     for k in 0..n {
         let mut part = (*vsdx_part(&format!("/q/{k}.bin"), "application/octet-stream", PartRole::Other, Vec::new(), b"")).clone();
@@ -152,10 +155,10 @@ fn a_chain_of_nested_groups_each_with_data_costs_a_walk_of_the_chain() {
 #[test]
 fn a_shapes_data_at_the_limit_of_one_attribute_is_written_and_one_byte_more_is_refused_in_words() {
     let with = |n: usize| {
-        let mut doc = crate::model_write::blank(0);
-        let mut s = crate::write_new::rectangle(1, "Big", (2.0, 2.0, 1.0, 1.0));
+        let mut doc = crate::write::model::document::model_write::blank(0);
+        let mut s = crate::write::shapes::write_new::rectangle(1, "Big", (2.0, 2.0, 1.0, 1.0));
         s.raw = RawAttrs::from_pairs([("Blob", "x".repeat(n))]);
-        crate::write_new::push_shape(&mut doc, s);
+        crate::write::shapes::write_new::push_shape(&mut doc, s);
         doc
     };
     // Just under what the encoding adds around the value, the data rides and comes back.
@@ -167,82 +170,50 @@ fn a_shapes_data_at_the_limit_of_one_attribute_is_written_and_one_byte_more_is_r
     assert!(refused.to_string().contains("one attribute"), "{refused}");
 }
 
-// ------------------------------------------------------------------------------------------------------------------------------ timed beside a yardstick
+// ------------------------------------------------------------------------------------------------------------------------------ counted beside a yardstick
 
-fn timed<T>(f: impl FnOnce() -> T) -> (T, f64) {
-    let start = Instant::now();
-    let out = f();
-    (out, start.elapsed().as_secs_f64())
+fn read_items(bytes: &[u8]) -> u64 {
+    read(bytes, &Limits::default()).unwrap_or_else(|e| panic!("the written file does not read: {e}")).1.work.items
 }
 
-/// The crafted inputs timed back to back with a yardstick of plain content of the same size (run by hand: `cargo test -- --ignored timed_beside_a_yardstick --nocapture`). Each case fails when it is slower
-/// than four times its yardstick and half a second.
+/// The crafted inputs counted beside a yardstick of plain content of the same size (run by hand: `cargo test -- --ignored timed_beside_a_yardstick --nocapture`).
 #[test]
-#[ignore = "times the crafted inputs beside their yardsticks; run by hand"]
+#[ignore = "counts the crafted inputs beside their yardsticks; run by hand"]
 fn timed_beside_a_yardstick() {
-    let mut rows: Vec<(String, f64, f64)> = Vec::new();
+    let mut rows: Vec<(String, u64, u64)> = Vec::new();
     // 30,000 carried entries against 30,000 plain entries of the OpenDocument kind (the model's own parts), written and read.
     let carried = parts_of(30_000);
-    let mut plain = crate::model_write::blank(1);
+    let mut plain = crate::write::model::document::model_write::blank(1);
     for k in 0..30_000 {
-        plain.parts.push(crate::carry_model::odf_part_named(&format!("Plain/{k}.bin"), format!("{k:010}").as_bytes()));
+        plain.parts.push(crate::support::carry_model::odf_part_named(&format!("Plain/{k}.bin"), format!("{k:010}").as_bytes()));
     }
-    let ((), t_carried) = timed(|| {
-        let bytes = written(&carried);
-        let _ = read(&bytes, &Limits::default()).unwrap();
-    });
-    let ((), t_plain) = timed(|| {
-        let bytes = written(&plain);
-        let _ = read(&bytes, &Limits::default()).unwrap();
-    });
+    let t_carried = read_items(&written(&carried));
+    let t_plain = read_items(&written(&plain));
     rows.push(("30,000 carried entries, written and read".to_owned(), t_carried, t_plain));
     // 20,000 shapes that carry data against the same shapes that carry none.
-    let ((), t_with) = timed(|| {
-        let _ = read(&written(&shapes_of(20_000, true)), &Limits::default()).unwrap();
-    });
-    let ((), t_without) = timed(|| {
-        let _ = read(&written(&shapes_of(20_000, false)), &Limits::default()).unwrap();
-    });
+    let t_with = read_items(&written(&shapes_of(20_000, true)));
+    let t_without = read_items(&written(&shapes_of(20_000, false)));
     rows.push(("20,000 shapes with data, written and read".to_owned(), t_with, t_without));
     // 5,000 parts that all hold one byte string (one entry) against 5,000 parts of bytes of their own (5,000 entries).
     let shared = shared_parts(5_000, true);
     let distinct = shared_parts(5_000, false);
-    let ((), t_shared) = timed(|| {
-        let _ = read(&written(&shared), &Limits::default()).unwrap();
-    });
-    let ((), t_distinct) = timed(|| {
-        let _ = read(&written(&distinct), &Limits::default()).unwrap();
-    });
+    let t_shared = read_items(&written(&shared));
+    let t_distinct = read_items(&written(&distinct));
     rows.push(("5,000 parts of one byte string (one entry), written and read".to_owned(), t_shared, t_distinct));
     // A chain of 150 nested groups (the file holds at most 200 deep) that each carry data against the same chain with none.
     let (with, without) = (chain_of(150, true), chain_of(150, false));
-    let ((), t_with) = timed(|| {
-        let _ = read(&written(&with), &Limits::default()).unwrap();
-    });
-    let ((), t_without) = timed(|| {
-        let _ = read(&written(&without), &Limits::default()).unwrap();
-    });
+    let t_with = read_items(&written(&with));
+    let t_without = read_items(&written(&without));
     rows.push(("150 nested groups with data, written and read".to_owned(), t_with, t_without));
     for (what, t, y) in &rows {
-        eprintln!("TIMED {what}: {t:.3} s against {y:.3} s ({:.1}x)", t / y.max(1e-9));
+        eprintln!("COUNTED {what}: {t} items against {y} items");
     }
     for (what, t, y) in &rows {
-        assert!(*t <= 4.0 * *y + 0.5, "{what}: {t:.3} s against {y:.3} s");
+        assert!(*t <= 8 * *y + 1_000, "{what}: {t} items against the yardstick's {y}");
     }
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------ a refusal is not an abort
-
-fn status_kib(field: &str) -> u64 {
-    std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|text| {
-            text.lines().find_map(|l| {
-                l.strip_prefix(field).and_then(|v| v.trim_start_matches(':').trim().strip_suffix("kB").and_then(|n| n.trim().parse().ok()))
-            })
-        })
-        .unwrap_or(0)
-}
 
 /// Bytes that deflate no further (a run of one byte would pass the ratio the container reads).
 fn noise(len: usize, seed: u64) -> Vec<u8> {
@@ -257,8 +228,6 @@ fn noise(len: usize, seed: u64) -> Vec<u8> {
     out
 }
 
-const SCENARIO: &str = "DIACRAFT_CARRYODG_SCENARIO";
-
 #[test]
 #[ignore = "run by the tests below under `ulimit -v`; alone it needs a scenario in the environment"]
 fn child() {
@@ -269,7 +238,7 @@ fn child() {
         fields.next().and_then(|v| v.parse().ok()).unwrap_or(0),
         fields.next().and_then(|v| v.parse().ok()).unwrap_or(0),
     );
-    let mut doc = crate::model_write::blank(1);
+    let mut doc = crate::write::model::document::model_write::blank(1);
     for i in 0..n {
         let held: Arc<[u8]> = Arc::from(noise(bytes, i as u64 * 2 + 5));
         let mut part =
@@ -293,7 +262,7 @@ fn child() {
         }
         Ok(written) => println!("OUTCOME written {} bytes", written.bytes.len()),
     }
-    println!("VMPEAK {}", status_kib("VmPeak"));
+    println!("VMPEAK {}", cost::status_kib("VmPeak").unwrap_or(0));
     println!("carry: no abort");
     let _ = std::io::Write::flush(&mut std::io::stdout());
 }
@@ -302,7 +271,7 @@ fn child() {
 #[cfg(target_os = "linux")]
 fn under_the_limit(scenario: &str) -> String {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact carry_cost::child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact ext::carry_cost::child --ignored --nocapture --test-threads=1";
     let out = std::process::Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("carry: no abort"), "{scenario}: the child did not end well: {text}");
@@ -341,13 +310,13 @@ fn carried_entries_that_fit_are_written_and_read_back_under_the_address_limit() 
 // ------------------------------------------------------------------------------------------------------------------------------ crafted document files
 
 /// A file that another program (or a person) made: the written file's document file with `n` more items of a kind put in, a crafted list the reader judges item by item. The work is in proportion
-/// to the items: `work.items` and the time of the read of `n` and of four times `n`, over the same file with none.
+/// to the items: `work.items` and the events of the read of `n` and of four times `n`, over the same file with none.
 fn crafted(kind: &str, n: usize) -> Vec<u8> {
-    let base = written(&crate::carry_model::vsdx_model());
+    let base = written(&crate::support::carry_model::vsdx_model());
     if n == 0 {
         return base;
     }
-    crate::carry::repack(&base, "DiaCraft/document.xml", |text| {
+    crate::ext::carry::repack(&base, "DiaCraft/document.xml", |text| {
         let one = |k: usize| {
             match kind {
             // Items for one page, which more than one item names: none is read, with a note.
@@ -401,29 +370,23 @@ fn crafted_lists_of_items_are_read_at_a_cost_in_proportion_to_the_items() {
     }
 }
 
-/// The same crafted lists timed beside a yardstick: the same count of children the carrier does not know, which a reader keeps and does not judge (run by hand with the other timed test).
+/// The same crafted lists counted beside a yardstick: the same count of children the carrier does not know, which a reader keeps and does not judge (run by hand with the other hand test).
 #[test]
-#[ignore = "times the crafted lists beside a yardstick; run by hand"]
+#[ignore = "counts the crafted lists beside a yardstick; run by hand"]
 fn timed_crafted_lists_beside_a_yardstick() {
     let yardstick = |n: usize| {
-        let base = written(&crate::carry_model::vsdx_model());
-        crate::carry::repack(&base, "DiaCraft/document.xml", |text| {
+        let base = written(&crate::support::carry_model::vsdx_model());
+        crate::ext::carry::repack(&base, "DiaCraft/document.xml", |text| {
             let more: String = (0..n).map(|k| format!("<diacraft:unknown{k} xmlns:diacraft=\"urn:app.diacraft:extension\" id=\"{k}\"/>")).collect();
             let at = text.rfind("</diacraft:document>").expect("the root's end");
             format!("{}{more}{}", &text[..at], &text[at..])
         })
     };
     let n = 20_000;
-    let ((), t_plain) = timed(|| {
-        let bytes = yardstick(n);
-        let _ = read(&bytes, &Limits::default()).unwrap();
-    });
+    let t_plain = read_items(&yardstick(n));
     for kind in ["same_page", "gone_page", "gone_group", "missing_entry"] {
-        let ((), t) = timed(|| {
-            let bytes = crafted(kind, n);
-            let _ = read(&bytes, &Limits::default()).unwrap();
-        });
-        eprintln!("TIMED {n} crafted {kind}: {t:.3} s against {t_plain:.3} s ({:.1}x)", t / t_plain.max(1e-9));
-        assert!(t <= 4.0 * t_plain + 0.5, "{kind}: {t:.3} s against {t_plain:.3} s");
+        let t = read_items(&crafted(kind, n));
+        eprintln!("COUNTED {n} crafted {kind}: {t} items against the yardstick's {t_plain}");
+        assert!(t <= 8 * t_plain + 1_000, "{kind}: {t} items against the yardstick's {t_plain}");
     }
 }

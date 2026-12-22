@@ -1,3 +1,4 @@
+use super::*;
 
 /// The content stamp that is pending keeps the document the drawing was read as, makes the stamp from it once, and lets go of it: the clones of a file share the cell.
 #[test]

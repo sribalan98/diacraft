@@ -1,3 +1,7 @@
+//! A change to the list, as a window makes it and as it is merged into the file another window may have changed meanwhile.
+
+use jiff::Timestamp;
+
 /// A change to the list, as a window makes it and as it is merged into the file another window may have changed meanwhile.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RecentChange {
@@ -13,6 +17,7 @@ pub enum RecentChange {
 
 impl RecentChange {
     /// The path of the drawing the change is about; a Clear is about none.
+    pub(super) fn path(&self) -> Option<&str> {
         match self {
             RecentChange::Add { path, .. } | RecentChange::Remove { path } | RecentChange::Favorite { path, .. } => Some(path),
             RecentChange::Clear => None,

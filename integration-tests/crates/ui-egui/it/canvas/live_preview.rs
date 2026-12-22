@@ -11,10 +11,10 @@ use diacraft_ui_egui::{DiacraftApp, PreviewHold};
 use egui::{Key, Pos2};
 use serde_json::{Value, json};
 
-use crate::keytips::{alt_tap, typed};
-use crate::stencils::{Textures, paint, save_png};
+use crate::dialogs::colors::theme_color::{Shown, recording};
+use crate::ribbon::keytips::{alt_tap, typed};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, Window, click, fast_window_at_with, move_to, run_command};
-use crate::theme_color::{Shown, recording};
 
 /// The time the pointer rests on a row before its preview shows.
 const REST: Duration = Duration::from_millis(110);
@@ -130,6 +130,8 @@ impl Stage {
     fn preview_state(&self) -> Value {
         self.w.state().window_state()["themePreview"].clone()
     }
+}
+
 /// A window on a themed drawing of three rectangles joined in a chain, all selected, at half size.
 fn stage() -> Stage {
     stage_on(|app| app)
@@ -385,8 +387,6 @@ fn a_theme_tile_still_shows_at_once_as_before() {
 /// A window whose previews are made by a thread that waits for `hold`.
 fn held_stage(hold: &Arc<PreviewHold>) -> Stage {
     stage_on(|app| app.with_preview_hold(Arc::clone(hold)))
-}
-
 }
 
 #[test]

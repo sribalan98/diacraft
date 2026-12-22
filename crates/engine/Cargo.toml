@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft engine: sessions, undo, the command registry and the panic guard"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -15,7 +16,7 @@ workspace = true
 # part of the app. The synthetic catalogue is built on the tables of every stencil, so it turns `stencil-tables` on.
 test-support = ["stencil-tables"]
 # The tables of the built-in stencils outside the basic set (Basic Shapes, Basic Flowchart Shapes and the line ends), the code that builds masters from them and the pre-built stencil
-# files made from them (`stencil::files`; of the stencils-on-demand design). The generator `apps/diacraft-stencil-gen`, this crate's own tests and (through `test-support` and
+# files made from them (`stencil::files`). The generator `apps/diacraft-stencil-gen`, this crate's own tests and (through `test-support` and
 # their dev-dependencies) the tests of the other crates turn it on; **no shipped program does**: its masters come from the stencil files. A build with it behaves as one without it, but for
 # the last digit of a sine or a `hypot` in a master it builds, which is the same on every machine (`stencil/maths.rs`).
 stencil-tables = ["dep:libm", "diacraft-calc/portable-maths"]
@@ -48,6 +49,8 @@ diacraft-svg = { workspace = true }
 diacraft-emf = { workspace = true }
 diacraft-units = { workspace = true }
 diacraft-vsdx = { workspace = true }
+# The part names and relationship targets of an OPC package (`across::hold`: the relationships left out with their objects).
+diacraft-opc = { workspace = true }
 # `.odg` files: `file.open` reads one and `file.save` splices an edit into its bytes.
 diacraft-odg = { workspace = true }
 # `.diacraft`, DiaCraft's own format: `file.open` reads one and `file.save` writes one, through `nativefile`.
@@ -87,7 +90,9 @@ diacraft-prefs = { workspace = true }
 # The spelling check: the adapter over craft-proof with the proofing options, the person's word lists and the dictionary sources. The engine turns shapes into the paragraphs it checks.
 diacraft-proof = { workspace = true }
 diacraft-pptx = { workspace = true }
-# Path operations on kurbo paths: Union, Fragment, Intersect and Subtract work on the areas the shapes' paths fill.
+# Path operations on craft-geom's paths: Union, Fragment, Intersect, Subtract, Trim, Offset and Fit Curve work on the areas and lines of the shapes' paths, which
+# go in and come out as kurbo paths through craft-geom's `PathData`.
+craft-geom = { workspace = true }
 craft-pathops = { workspace = true }
 # Snapping on kurbo types: the targets of a page, the query, the marks. `snap/adapter.rs` is the engine's side of it.
 craft-snap = { workspace = true }
@@ -106,14 +111,14 @@ flate2 = { version = "1.1.11", default-features = false, features = ["rust_backe
 sha2 = { version = "0.11.2", default-features = false }
 # The maths of the stencil files, with the same digits on every machine (`stencil/maths.rs`): only with the feature `stencil-tables`.
 libm = { workspace = true, optional = true }
-# The system's regional formats, in which the date and time fields of a printed header and footer are written (`print.rs`; owner's ruling of 2026-12-12): CLDR's
-# short date, full date and time with seconds for the region the system names, on every target.
-craft-i18n = { workspace = true }
+# The system's regional formats, in which the date and time fields of a printed header and footer are written (`print.rs`): CLDR's
+# short date, full date and time with seconds for the region the system names, on every target. Only its `dates`: the zone is this crate's own (below).
+craft-i18n = { workspace = true, features = ["dates"] }
 
 [build-dependencies]
 flate2 = { version = "1.1.11", default-features = false, features = ["rust_backend"] }
 
-# The computer's time zone, which the date and time fields of a printed header and footer are told in (`print.rs`; owner's ruling of 2026-12-12: local time). On the desktop
+# The computer's time zone, which the date and time fields of a printed header and footer are told in (`print.rs`; local time). On the desktop
 # the same features as `diacraft-prefs` asks for, so nothing new is built: `tz-system` asks the system which zone it is in, `tzdb-zoneinfo` reads its rules from the system's
 # zone files, and `tzdb-bundle-platform` gives Windows, which has none, jiff's own copy of the time zone database (`jiff-tzdb`).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
@@ -139,13 +144,24 @@ diacraft-engine = { workspace = true, features = ["test-support", "stencil-table
 # with the load on the machine, as a time does.
 diacraft-calc = { workspace = true, features = ["test-support"] }
 diacraft-doc = { workspace = true, features = ["test-support"] }
+# The memory a read of a `.diacraft` may hold (`Limits::read_peak`), for the test that holds a read to the budget it was given
+# (`integration-tests/crates/engine/it/io/formats/nativefile/native_cost.rs`).
+diacraft-native = { workspace = true, features = ["test-support"] }
+# The skipped legs of the routed wires (`Wires::skipped_legs`), for the route scene's test
+# (`unit-tests/crates/engine/src/draw/route/route_scene/scene/tests.rs`).
+diacraft-route = { workspace = true, features = ["test-support"] }
 # Faces of known letter widths, for the test of the faces commits measure in (`measure.rs`), and the tests that say which face a run is drawn in
-# (`tests/it/face_query.rs`): no face of the machine is relied on.
+# (`integration-tests/crates/engine/it/formatting/look/face_query.rs`): no face of the machine is relied on.
 diacraft-fonts = { workspace = true, features = ["test-support"] }
 # The testkit depends on this crate; Cargo allows that cycle for a dev-dependency.
-diacraft-opc = { workspace = true }
 diacraft-testkit = { workspace = true }
-# The PDF of a copy's picture is read back with the shared reader and interpreter, which know nothing of the writer (`tests/it/clip_picture.rs`).
+# The TSV vector tables of the draw tests (`integration-tests/crates/engine/it/draw/`).
+diacraft-testkit-base = { workspace = true }
+# The PDF of a copy's picture is read back with the shared reader and interpreter, which know nothing of the writer (`integration-tests/crates/engine/it/draw/copy/clip_picture.rs`).
 craft-pdf = { workspace = true, features = ["write", "interpret"] }
-# The random chains of saves of `tests/it/resave_sweep.rs`.
+# The random chains of saves of `integration-tests/crates/engine/it/io/disk/resave_sweep.rs`.
 proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/engine/it/main.rs"

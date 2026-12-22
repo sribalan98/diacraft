@@ -1,19 +1,23 @@
-//! The locks of the `Protection` section, as the Protection dialog sets them (`shape.protection`, `shape.protect`; owner ruling 2026-11-30: a
+//! The locks of the `Protection` section, as the Protection dialog sets them (`shape.protection`, `shape.protect`; a
 //! person can set the Protection locks).
 //!
 //! * **The 25 locks**: each is a cell directly under the shape, `style-any` (the shape's own, its master's,
-//!   the root style's, else 0). [`Lock::ALL`] lists them in the order of the dialog's boxes (the census order), then the six that only the ShapeSheet sets in the reference
-//!   (`LockCalcWH`, `LockCrop`, `LockCustProp`, `LockGroup`, `LockVariation`, `LockVtxEdit`): a program can set those too. [`Lock::BOXED`] is the dialog's 19.
+//!   the root style's, else 0). [`Lock::ALL`] lists them in the order of the dialog's boxes (the order), then the six that only the ShapeSheet sets in the reference
+//!   (`LockCalcWH`, `LockCrop`, `LockCustProp`, `LockGroup`, `LockVariation`, `LockVtxEdit`): a program can set those too. `Lock::BOXED` is the dialog's 19.
 //! * **When a lock is on**: when the value its formula works out to is not 0. A cell that holds an error reads 0: the reader's number.
 //! * **What a write is.** A lock is written on the shape itself as the value 1 or 0, so that a 0 outranks a master's 1. A lock that already reads what is asked is not written, and a
 //!   call that writes nothing is no undo step. A lock whose formula is guarded (`GUARD`, its own or one it inherits) is kept as it is and named in the answer; the others are
 //!   written. Writing a lock is no edit a lock bars (the locks guard the shape, not themselves).
 
+mod shape_locks;
+
+pub(crate) use shape_locks::ShapeLocks;
+
 use diacraft_doc::{CellAddr, CellEdit, CellWrite, Document, ShapeRef, SheetRef, Value, WriteOrigin, WriteOutcome};
 
-use super::Problem;
-use super::read::Reader;
-use super::scan;
+use crate::draw::Problem;
+use crate::draw::read::Reader;
+use crate::draw::scan;
 
 /// One lock of the `Protection` section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -47,14 +51,14 @@ pub enum Lock {
 
 /// A lock a call left as it was because its formula is guarded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Guarded {
+pub(crate) struct Guarded {
     pub id: u32,
     pub lock: Lock,
 }
 
 /// What a call of [`protect`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Protected {
+pub(crate) struct Protected {
     /// How many shapes had a lock written.
     pub changed: usize,
     /// The locks kept because their formulas are guarded, by shape in document order and by lock in [`Lock::ALL`]'s.
@@ -100,7 +104,7 @@ impl Lock {
     }
 
     /// The cell that holds it.
-    pub const fn cell(self) -> &'static str {
+    const fn cell(self) -> &'static str {
         match self {
             Lock::Width => "LockWidth",
             Lock::Height => "LockHeight",
@@ -193,15 +197,13 @@ impl Lock {
     }
 
     /// The lock a key names: its word, or its cell's name, exactly.
-    pub fn from_key(key: &str) -> Option<Lock> {
+    pub(crate) fn from_key(key: &str) -> Option<Lock> {
         Lock::ALL.into_iter().find(|lock| lock.word() == key || lock.cell() == key)
     }
 }
 
-pub struct ShapeLocks {
-    pub fn is_on(&self, lock: Lock) -> bool {
 /// The locks of each shape of `ids` on page `page`, in the order asked (each once). A shape that is not on the page is an error.
-pub fn shape_locks(doc: &Document, page: u32, ids: &[u32]) -> Result<Vec<ShapeLocks>, Problem> {
+pub(crate) fn shape_locks(doc: &Document, page: u32, ids: &[u32]) -> Result<Vec<ShapeLocks>, Problem> {
     let wanted = scan::distinct(ids);
     let (_, found) = scan::named(doc, page, &wanted)?;
     let at: std::collections::HashMap<u32, ShapeRef> = found.into_iter().collect();
@@ -223,7 +225,7 @@ fn is_on(reader: &Reader<'_>, sheet: &SheetRef, lock: Lock) -> bool {
 
 /// Sets each lock of `change` on the shapes `ids` of page `page`: written on the shape itself, as 1 or 0, where it does not read so already. All or nothing for a shape that is not
 /// on the page or a write the document refuses; a guarded lock is kept and named.
-pub fn protect(doc: &mut Document, page: u32, ids: &[u32], change: &[(Lock, bool)]) -> Result<Protected, Problem> {
+pub(crate) fn protect(doc: &mut Document, page: u32, ids: &[u32], change: &[(Lock, bool)]) -> Result<Protected, Problem> {
     let (_, found) = scan::named(doc, page, ids)?;
     // Each write, with the shape it is for and its lock.
     let mut writes: Vec<(u32, Lock, SheetRef, CellWrite)> = Vec::new();
@@ -261,7 +263,5 @@ pub fn protect(doc: &mut Document, page: u32, ids: &[u32], change: &[(Lock, bool
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/protect/protection/tests.rs"]
+mod tests;

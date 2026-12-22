@@ -11,13 +11,13 @@ use diacraft_doc::{Document, ShapeRef, ShapeType, SheetRef};
 
 pub(crate) use self::fit::Dragged;
 use self::fit::Fit;
-use super::Problem;
-use super::layers::{self, Locks};
-use super::protect::{CLEAR_LOCK, Passed, Why, locked_group_above, name_of, passed_words};
-use super::read::Reader;
-use super::scan;
-use super::shapeops::MAX_OPERANDS;
-use super::worked::Worked;
+use crate::draw::Problem;
+use crate::draw::layers::{self, Locks};
+use crate::draw::protect::{CLEAR_LOCK, Passed, Why, locked_group_above, name_of, passed_words};
+use crate::draw::read::Reader;
+use crate::draw::scan;
+use crate::draw::shapeops::MAX_OPERANDS;
+use crate::draw::worked::Worked;
 
 /// A shape the command left as it was, with the reason in words.
 #[derive(Clone, Debug, PartialEq)]

@@ -5,9 +5,19 @@
 //!
 //! **The work of a command is one budget** ([`Work`], [`MAX_WORK`] steps), shared by every read of the page the command makes: a shape visited, a tie read, a box measured and a
 //! container looked at for each eight a shape is tried against are steps, charged before the work is done. A budget that is spent is an error in words wherever it is met, and
-//! never an answer: a box that could not be measured is not "no box", and a container that could not be looked at is not "no container" (the security scan's first finding). The
+//! never an answer: a box that could not be measured is not "no box", and a container that could not be looked at is not "no container". The
 //! budget is the edit's (`Session::edit_if` enters [`EditWork`]), so the reads that `draw::move_each`, the command and the fitting make add up; a library caller outside an
 //! edit has one for each read.
+
+mod edit_work;
+mod rect;
+mod unique;
+mod work;
+
+pub(crate) use edit_work::EditWork;
+pub(crate) use rect::Rect;
+pub(super) use unique::Unique;
+pub(super) use work::Work;
 
 use std::cell::{Cell as Counter, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -29,45 +39,6 @@ thread_local! {
     static EDIT: RefCell<Option<Rc<Counter<usize>>>> = const { RefCell::new(None) };
 }
 
-pub(super) struct Work {
-    pub(super) fn new() -> Work {
-    pub(super) fn charge(&self, n: usize) -> Result<(), Problem> {
-
-    /// The steps left.
-    #[cfg(test)]
-    pub(super) fn left(&self) -> usize {
-        self.left.get()
-    }
-}
-// How many shapes the lists that keep each shape once have been asked about, for the tests that hold a command to a set and not a search of a list. Not kept outside tests.
-#[cfg(test)]
-thread_local! {
-    pub(super) static PROBES: Counter<usize> = const { Counter::new(0) };
-}
-pub(super) struct Unique {
-    seen: HashSet<u32>,
-    order: Vec<u32>,
-}
-
-impl Unique {
-    pub(super) fn new() -> Unique {
-    pub(super) fn push(&mut self, id: u32) -> bool {
-        #[cfg(test)]
-        PROBES.with(|c| c.set(c.get() + 1));
-    #[cfg(test)]
-    pub(super) fn contains(&self, id: u32) -> bool {
-        self.seen.contains(&id)
-    }
-
-    pub(super) fn len(&self) -> usize {
-        self.order.len()
-    }
-
-    pub(super) fn into_vec(self) -> Vec<u32> {
-        self.order
-    }
-}
-    pub(super) fn area(&self) -> f64 {
 /// The most categories a row is read for.
 pub(super) const MAX_CATEGORIES: usize = 32;
 
@@ -79,8 +50,6 @@ const CATEGORY_BYTES_PER_STEP: usize = 16;
 pub(super) enum Odd {
     NotAList,
     TooMany,
-}
-
 }
 
 /// What a candidate container is, looked at once for the page read: its box, whether it is locked, whether it takes members, whether its ties are a list that can be
@@ -415,17 +384,6 @@ impl<'a> Page<'a> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        PROBES.with(|c| c.set(0));
-        assert_eq!(PROBES.with(Counter::get), 60_000, "one step for each shape asked about, however long the list");
-    }
-
-    /// The counterexample, replayed: a box whose sides are past half the largest number had an infinity for its middle (the sum of two sides overflowed), so the middle
-    /// was not in the box, a shape there was in no container, and a member's edge was moved by an infinity.
-}
 /// The text of a `User` row of the sheet: `None` for a row it lacks or one with no value.
 fn category_text(reader: &Reader<'_>, sheet: &SheetRef, row: &str) -> Option<String> {
     let addr = CellAddr::in_row("User", None, RowKey::name(row), "Value");
@@ -448,6 +406,8 @@ pub(super) fn categories_of(reader: &Reader<'_>, work: &Work, sheet: &SheetRef, 
     let Some(text) = category_text(reader, sheet, row) else { return Ok(Vec::new()) };
     work.charge(text.len() / CATEGORY_BYTES_PER_STEP)?;
     Ok(category_words(&text))
+}
+
 /// Whether a shape's own or inherited `User.msvStructureType` says `Container` or `List`.
 pub(super) fn typed_container(reader: &Reader<'_>, sheet: &SheetRef) -> Option<&'static str> {
     let addr = CellAddr::in_row("User", None, RowKey::name("msvStructureType"), "Value");
@@ -461,3 +421,6 @@ pub(super) fn typed_container(reader: &Reader<'_>, sheet: &SheetRef) -> Option<&
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/container/page/tests.rs"]
+mod tests;

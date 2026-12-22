@@ -1,3 +1,8 @@
+//! What the pane remembers: the tab, the sections of the Effects tab that are open, and the colours the Solid fill and Solid line choices start from when the shape has none (the last colour any shape had).
+
+use super::FormatTab;
+use crate::panes::effect_sections::Sections;
+use crate::panes::section_folds::FillLineFolds;
 
 /// What the pane remembers: the tab, the sections of the Effects tab that are open, and the colours the Solid fill and Solid line choices start from when the shape has none
 /// (the last colour any shape had).
@@ -8,6 +13,10 @@ pub struct FormatState {
     pub(crate) effects: Sections,
     /// Which sections of the Fill & Line tab are open (`section_folds.rs`).
     pub(crate) folds: FillLineFolds,
+    pub(super) solid_fill: String,
+    pub(super) solid_line: String,
+    /// What the pane remembers for its gradient, pattern and transparency controls (`format_fx.rs`).
+    pub(crate) fx: crate::features::format_fx::FxState,
 }
 
 impl Default for FormatState {
@@ -19,3 +28,8 @@ impl Default for FormatState {
             folds: FillLineFolds::default(),
             solid_fill: "#cfe2f3".to_owned(),
             solid_line: "#404040".to_owned(),
+            // **Ours** (no specification says what Pattern fill starts as): the first hatch, over white.
+            fx: crate::features::format_fx::FxState { stop: 0, live: None, pattern: 2, background: "#ffffff".to_owned() },
+        }
+    }
+}

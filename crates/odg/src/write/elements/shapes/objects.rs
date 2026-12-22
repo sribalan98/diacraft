@@ -1,33 +1,51 @@
-//! A callout, a dimension line and a 3-D scene written as their own elements again (the bullet on objects written again, items 1 to 4; the owner's ruling Q-ODGCOPY (a),
-//! 2026-12-06, "Write originals again").
+//! A callout, a dimension line and a 3-D scene written as their own elements again (the bullet on objects written
+//! again, items 1 to 4).
 //!
-//! The reader holds the element each was read from beside its stamp of no `Geometry` sections, and the turn and the flips it gave the shape ([`super::asread::AsRead::object`] and
-//! [`super::asread::ReadPose`]). **The element is written again while the stamp holds** ([`object_fits`]): the shape has no members, no text of the model's, and no outline drawn on it, its
-//! dimension is the element's, and a callout has both its points. It is written with its held start-tag attributes (its ids, its layer, its name), its own style as a plain shape's is
-//! (the name the file gave while its cells are as they were, else a style of its own that holds the properties no cell reads, `draw:caption-type` and the like), its kept attributes and
-//! children in place (its words, its lights and solids, its glue points), and a frame or ends from the cells:
-//!
-//! * a **callout** (`draw:caption`): the frame, upright, and its point **mirrored across the frame** along each axis whose flip differs from the flip the reader gave (`draw:caption-point-x`
-//!   and `-y` are measured from the frame's top left corner): the width now minus the point's x, the height now minus its y;
-//! * a **dimension line** (`draw:measure`): its two points from the ends on the page, **in the other order** when exactly one of its flips is on (the reader reads the points of such a line
-//!   swapped, and the flips are DiaCraft's data);
-//! * a **3-D scene** (`dr3d:scene`): the frame from the cells, every `dr3d:` attribute as kept, **`dr3d:transform` taking the mirror of each flip that differs from the flip the reader gave**
-//!   (`scene_flipped`, the list as the splice writer makes it), the lights and the solids whole, in order. A scene holds no text.
-//!
-//! The flips are DiaCraft's data on the shape's own style, as for any shape written unflipped: the prediction of the rebuild ([`crate::ext::native::Native`]) says the markup flips nothing.
+//! The reader holds the element each was read from beside its stamp of no `Geometry` sections, and the turn and the flips it gave the shape
+//! (`AsRead::object` and `ReadPose` of `write::model::shapes_as_read`). The element is written again while the stamp holds ([`object_fits`]), with
+//! its held start-tag attributes, its own style as a plain shape's is, its kept attributes and children in place, and a frame or ends from the cells:
+//! a callout's point mirrored across the frame along each axis whose flip differs from the flip read, a dimension line's two points in the other
+//! order when exactly one flip is on, and a scene's `dr3d:transform` taking the mirror of each flip that differs (`scene_flipped`). The flips are
+//! DiaCraft's data on the shape's own style, as for any shape written unflipped: the prediction of the rebuild ([`crate::ext::native::Native`]) says
+//! the markup flips nothing.
 
-use diacraft_doc::KeptStyle;
+use diacraft_doc::{KeptStyle, Sheet};
 
-use super::asread::{AsRead, ObjectKind};
 use super::{Editor, Element, NewShape, NewWrote, ScanPage, TierCtx, WriteError, local_of, native, rebuilt_connection, refuse, turn_and_flips};
-use crate::read::names::Ns;
-use crate::read::units::length;
-use crate::write::compare::PageDiff;
-use crate::write::emit::Pfx;
-use crate::write::lengths::{length_text, unit_of_suffix};
-use crate::write::own::{self, PageTurn, Pose};
-use crate::write::scan::{DR3D_URI, DRAW_URI};
-use crate::write::scene_turn::{Now, SceneIn, Turned, Was, turned_scene};
+use crate::ext::native::Display;
+use crate::read::values::names::Ns;
+use crate::read::values::units::length;
+use crate::write::changes::compare::PageDiff;
+use crate::write::elements::own::{self, PageTurn, Pose};
+use crate::write::markup::emit::Pfx;
+use crate::write::markup::lengths::{length_text, unit_of_suffix};
+use crate::write::markup::scan::{DR3D_URI, DRAW_URI};
+use crate::write::model::shapes_as_read::{AsRead, HeadAttrs, ObjectKind};
+use crate::write::splice::shapes::scene_turn::{Now, SceneIn, Turned, Was, turned_scene};
+use crate::write::styling::stylemap::Op;
+
+/// The arguments of [`Editor::object_text`].
+pub(super) struct ObjectText<'a, 't> {
+    pub(super) n: &'a NewShape,
+    pub(super) diff: &'a PageDiff,
+    pub(super) scan: &'a ScanPage,
+    pub(super) pfx: &'a Pfx,
+    pub(super) id: Option<&'a str>,
+    pub(super) z: Option<i64>,
+    pub(super) tc: &'a TierCtx<'t>,
+    pub(super) read: &'a AsRead,
+}
+
+/// The style of an object written again: its cells, the attributes they come to and the prediction of what the reader rebuilds.
+struct ObjectStyle {
+    alt: (String, String),
+    ops: Vec<Op>,
+    names: Vec<&'static str>,
+    display: Display,
+    layer: Option<u32>,
+}
+
+type Flips = (bool, bool);
 
 impl Editor<'_, '_> {
     /// A length kept as text (`-0.5in`) mirrored across `extent` (inches): `extent` minus the length, in the unit the text was written in (the document's otherwise).
@@ -77,12 +95,8 @@ impl Editor<'_, '_> {
     }
 
     /// A callout, a dimension line or a 3-D scene of a copy (or a duplicate of one in a save into the file), written as the element `read` says it was read from. See the module documentation.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn object_text(
-        &mut self,
-        n: &NewShape,
-        diff: &PageDiff,
-        scan: &ScanPage,
+    pub(super) fn object_text(&mut self, args: ObjectText<'_, '_>) -> Result<Element, WriteError> {
+        let ObjectText { n, diff, scan, pfx, id, z, tc, read } = args;
         let _ = scan;
         let Some(object) = read.object else { return refuse("a shape read from an element the writer does not write back") };
         let sheet = &*n.shape.sheet;
@@ -95,23 +109,13 @@ impl Editor<'_, '_> {
         let kept_body = std::mem::take(&mut self.kept.body);
         let kept_before = std::mem::take(&mut self.kept.before);
         let alt = std::mem::take(&mut self.kept.alt);
-        let now = flips_now(n).ok_or(WriteError::Unsupported("a new shape whose frame is not numbers"))?;
-        // The flips that differ from the ones the reader gave the shape: what the element's own kept markup is toggled by.
-        let toggled = (now.0 != read.pose.flips.0, now.1 != read.pose.flips.1);
-        // The style as a plain shape's is (the file's name while the cells are as they were, else a style of its own with the properties no cell reads), and the prediction of what the reader
-        // rebuilds of it.
-        let look = crate::write::shadow::shown(&self.resolver, &n.at, sheet);
-        let (_, mut ops, mut style_names) = super::native_style_as(&look, &[], true, true);
-        crate::write::held::graphic_ops_said(&n.shape, &mut ops, &mut style_names);
-        let ops = self.in_cell_units(ops, sheet);
-        let mut display = crate::write::fx::display_of(sheet, &ops);
-        crate::write::shadow::unsay(sheet, &look, &ops, &mut style_names, &mut display);
-        let layer_row = read.layer.as_deref().and_then(|name| diff.layers.row_named(name));
-        let doc = self.doc;
-        let styles = doc.ext.get().map(|data| data.odf.styles.as_slice()).unwrap_or_default();
-        let turned = if object == ObjectKind::Scene {
+        let (now, toggled) = object_flips(n, read)?;
+        let style = object_style(self, n, sheet, read, diff, alt)?;
+        let turned = object_turned(self, n, read, object)?;
+        let (pose, frame) = object_frame(sheet, n, object, turned.as_ref())?;
+        let native = object_native(self, n, diff, sheet, &style, frame);
         let (tier2, dia) = self.extension_of(n, &native, tc)?;
-        let graphic = self.graphic_style((Some(read), &n.shape), ops, &dia, parent.as_deref())?;
+        let graphic = self.graphic_style((Some(read), &n.shape), style.ops, &dia, parent.as_deref())?;
         let element = match object {
             ObjectKind::Caption => format!("{}:caption", pfx.draw),
             ObjectKind::Measure => format!("{}:measure", pfx.draw),
@@ -123,7 +127,7 @@ impl Editor<'_, '_> {
         if object == ObjectKind::Scene && !self.kept.declare.iter().any(|(prefix, _)| prefix == "dr3d") {
             tag.push_str(&format!(" xmlns:dr3d=\"{DR3D_URI}\""));
         }
-        tag.push_str(&self.head_attrs(n, pfx, (graphic.as_deref(), None, read.layer.as_deref()), z, id, &mut wrote));
+        tag.push_str(&self.head_attrs(HeadAttrs { n, pfx, styles: (graphic.as_deref(), None, read.layer.as_deref()), z, id, wrote: &mut wrote }));
         match (object, pose) {
             (ObjectKind::Measure, _) => {
                 let ends = own::ends(sheet, &n.outer).ok_or(WriteError::Unsupported("a new dimension line whose ends are not numbers"))?;
@@ -152,54 +156,100 @@ impl Editor<'_, '_> {
         self.work.charge_attribute(self.limits)?;
         let tier2 = (!dia.is_empty()).then(|| std::sync::Arc::new(tier2));
         Ok((format!("{tag}>{kept_before}{kept_body}</{element}>"), NewWrote { attrs: wrote, tier2, ..NewWrote::default() }))
+    }
+}
+
+/// The flips the element's own kept markup is toggled by: those that differ from the ones the reader gave the shape.
+fn object_flips(n: &NewShape, read: &AsRead) -> Result<(Flips, Flips), WriteError> {
+    let now = flips_now(n).ok_or(WriteError::Unsupported("a new shape whose frame is not numbers"))?;
+    let toggled = (now.0 != read.pose.flips.0, now.1 != read.pose.flips.1);
+    Ok((now, toggled))
+}
+
+/// The style as a plain shape's is: the file's name while the cells are as they were, else a style of its own with the properties no cell reads.
+fn object_style(
+    ed: &mut Editor<'_, '_>,
+    n: &NewShape,
+    sheet: &Sheet,
+    read: &AsRead,
+    diff: &PageDiff,
+    alt: (String, String),
+) -> Result<ObjectStyle, WriteError> {
+    let look = crate::write::styling::shadow::shown(&ed.resolver, &n.at, sheet);
+    let (_, mut ops, mut style_names) = super::native_style_as(&look, &[], true, true);
+    crate::write::styling::held::graphic_ops_said(&n.shape, &mut ops, &mut style_names);
+    let ops = ed.in_cell_units(ops, sheet);
+    let mut display = crate::write::styling::fx::display_of(sheet, &ops);
+    crate::write::styling::shadow::unsay(sheet, &look, &ops, &mut style_names, &mut display);
+    let layer = read.layer.as_deref().and_then(|name| diff.layers.row_named(name));
+    Ok(ObjectStyle { alt, ops, names: style_names, display, layer })
+}
+
+/// The terms of a 3-D scene's `dr3d:transform` as the fit makes them, and the work of finding them.
+fn object_turned(ed: &mut Editor<'_, '_>, n: &NewShape, read: &AsRead, object: ObjectKind) -> Result<Option<Turned>, WriteError> {
+    let doc = ed.doc;
+    let styles = doc.ext.get().map(|data| data.odf.styles.as_slice()).unwrap_or_default();
+    if object == ObjectKind::Scene {
         let words = WriteError::Unsupported("a flip or a turn of a 3-D scene whose camera gives no axis to mirror it or turn it across");
         let found = scene_turn(n, read, styles).ok_or(words)?;
-            self.work.charge_steps(found.work)?;
-            Some(found)
-        } else {
-            None
-        };
-        let (pose, frame) = if object == ObjectKind::Measure {
-            (None, native::Frame::OneD)
-        } else {
-            let pose = own::pose_2d(sheet, &n.outer).ok_or(WriteError::Unsupported("a new shape whose frame is not numbers"))?;
-            let here =
-                own::pose_2d(sheet, &crate::read::Affine::IDENTITY).ok_or(WriteError::Unsupported("a new shape whose frame is not numbers"))?;
+        ed.work.charge_steps(found.work)?;
+        Ok(Some(found))
+    } else {
+        Ok(None)
+    }
+}
+
+/// The frame of an object as the native prediction reads it: a dimension line's ends, a callout's or a scene's box.
+fn object_frame(sheet: &Sheet, n: &NewShape, object: ObjectKind, turned: Option<&Turned>) -> Result<(Option<Pose>, native::Frame), WriteError> {
+    if object == ObjectKind::Measure {
+        return Ok((None, native::Frame::OneD));
+    }
+    let pose = own::pose_2d(sheet, &n.outer).ok_or(WriteError::Unsupported("a new shape whose frame is not numbers"))?;
+    let here = own::pose_2d(sheet, &crate::read::Affine::IDENTITY).ok_or(WriteError::Unsupported("a new shape whose frame is not numbers"))?;
     // The frame is written upright of flips: its turn is the shape's own, and its flips are DiaCraft's data.
     let (own_turn, _) = turn_and_flips(sheet, &here, PageTurn::NONE)?;
-            // **A callout is written upright whatever its turn** (Q39 (a)): its turn rides in DiaCraft's data, `Angle` in tier 2.
-            // **A scene is written in the box LibreOffice fits it into** (Q38 (b); `write::scene_turn`), its turn a term of `dr3d:transform` and data, and a callout upright: the reader sees the box.
-            let own_turn = if matches!(object, ObjectKind::Caption | ObjectKind::Scene) { 0.0 } else { own_turn };
-            let ((dx, dy), (w, h)) =
-                turned.as_ref().map_or(((0.0, 0.0), pose.size), |t| ((t.centre.0 - pose.centre.0, t.centre.1 - pose.centre.1), t.size));
-            let frame = native::Frame::TwoD { cx: here.centre.0 + dx, cy: here.centre.1 + dy, w, h, angle: own_turn, flip: (false, false) };
-            (Some(pose), frame)
-        };
-        let native = native::Native {
-            alt: Some((alt.0.as_str(), alt.1.as_str())),
-            frame,
-            style: &style_names,
-            display: Some(&display),
+    // **A callout is written upright whatever its turn**: its turn rides in DiaCraft's data, `Angle` in tier 2.
+    // **A scene is written in the box LibreOffice fits it into** (`write::elements::shapes::objects::scene_turn`), its turn a term of `dr3d:transform` and data, and a callout upright: the reader sees the box.
+    let own_turn = if matches!(object, ObjectKind::Caption | ObjectKind::Scene) { 0.0 } else { own_turn };
+    let ((dx, dy), (w, h)) = turned.map_or(((0.0, 0.0), pose.size), |t| ((t.centre.0 - pose.centre.0, t.centre.1 - pose.centre.1), t.size));
+    let frame = native::Frame::TwoD { cx: here.centre.0 + dx, cy: here.centre.1 + dy, w, h, angle: own_turn, flip: (false, false) };
+    Ok((Some(pose), frame))
+}
+
+/// The prediction of the rebuild of an object written again: an object is no geometry of the reader's, and its glue points are the ones the file listed.
+fn object_native<'a>(
+    ed: &mut Editor<'_, '_>,
+    n: &'a NewShape,
+    diff: &PageDiff,
+    sheet: &'a Sheet,
+    style: &'a ObjectStyle,
+    frame: native::Frame,
+) -> native::Native<'a> {
+    native::Native {
+        alt: Some((style.alt.0.as_str(), style.alt.1.as_str())),
+        frame,
+        style: &style.names,
+        display: Some(&style.display),
         // The reader makes no `Geometry` section of an object: every one the model holds is tier 2 (a picture frame's prediction).
         geometry: false,
         outline_sections: 0,
         picture: true,
         // The glue points the file listed are written back with the element, so the rows they made are the reader's again.
-            connection: rebuilt_connection(sheet, true) && !self.kept.rows_ride,
-            connector: false,
-            format: self.format_written(diff, n, "", false),
+        connection: rebuilt_connection(sheet, true) && !ed.kept.rows_ride,
         connector: false,
         route: None,
         glued: [false, false],
         text: "",
         text_native: false,
+        format: ed.format_written(diff, n, "", false),
         picture_bytes: None,
         expected: diacraft_doc::ShapeType::Foreign,
         name: n.shape.name_u.as_deref(),
-            layer: layer_row,
-            outline: None,
-            object: true,
-        };
+        layer: style.layer,
+        outline: None,
+        object: true,
+    }
+}
 
 /// The flips the shape has on the page now (the product of its own and those of the groups round it), as the model's cells say them: `None` for a flip that is no number.
 fn flips_now(n: &NewShape) -> Option<(bool, bool)> {
@@ -229,7 +279,7 @@ fn scene_turn(n: &NewShape, read: &AsRead, styles: &[KeptStyle]) -> Option<Turne
 /// Whether the element the shape held says what the drawing holds of it, so that it is written as that element again and not as the stand-in a copy wrote before ([`AsRead::object`] is
 /// set): its stamp of the `Geometry` sections holds (no outline drawn on it), it has no members and no text of the model's (an object's words are the element's), its dimension is its
 /// element's (a dimension line is one-dimensional, a callout and a scene are not), a callout has both of its points, and a scene that is flipped has a camera to mirror across.
-pub(super) fn object_fits(read: &AsRead, n: &NewShape) -> bool {
+pub(in crate::write) fn object_fits(read: &AsRead, n: &NewShape) -> bool {
     let Some(object) = read.object else { return false };
     if !read.outline_holds || !n.shape.children.is_empty() {
         return false;
@@ -244,7 +294,5 @@ pub(super) fn object_fits(read: &AsRead, n: &NewShape) -> bool {
         ObjectKind::Caption => kept_text(n, "draw:caption-point-x").is_some() && kept_text(n, "draw:caption-point-y").is_some(),
         ObjectKind::Measure => true,
         ObjectKind::Scene => scene_turn(n, read, &[]).is_some(),
-    }
-}
     }
 }

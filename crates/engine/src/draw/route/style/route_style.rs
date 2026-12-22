@@ -1,3 +1,8 @@
+//! A routing style and, for the styles that have one, the direction it flows: what a page's `RouteStyle` and a connector's `ShapeRouteStyle` say (the table of 22 codes and a 0 that is the default, right angle).
+
+use super::{Family, Flow, Way, normal};
+use crate::error::shown;
+
 /// A routing style and, for the styles that have one, the direction it flows: what a page's `RouteStyle` and a connector's `ShapeRouteStyle` say (the table of 22
 /// codes and a 0 that is the default, right angle).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,4 +81,3 @@ impl RouteStyle {
         family.with(way, style.is_some())
     }
 }
-

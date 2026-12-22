@@ -7,10 +7,10 @@ use diacraft_ui_egui::render_worker::bundled_drawer;
 use egui::{Event, Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::clipboard_shapes::{Shared, select, send, settle, window as system_window};
-use crate::editing::{click_at, key};
-use crate::protect::lock_delete;
-use crate::saving::ctrl;
+use crate::edit::clipboard::clipboard_shapes::{Shared, select, send, settle, window as system_window};
+use crate::edit::draw::protect::lock_delete;
+use crate::edit::text::editing::{click_at, key};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, fast_window, run_command};
 
 /// An empty point of the landscape page, away from every shape of these tests.
@@ -189,7 +189,7 @@ fn an_undo_of_another_step_and_a_redo_leave_the_selection_as_it_was() {
 #[test]
 #[ignore = "writes pictures of the window to UNDO_SELECTION_DUMP, for a person to look at"]
 fn a_look_at_the_selection_after_an_undo() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("UNDO_SELECTION_DUMP").expect("UNDO_SELECTION_DUMP names the folder to write to"));
     let textures = Textures::default();
     let (mut s, a, b) = two_rectangles();

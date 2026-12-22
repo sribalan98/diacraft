@@ -1,3 +1,9 @@
+//! A hatch of DiaCraft's own: the fill pattern (2 to 7, 13 to 16, 19 to 23) and the colour of its marks (`0xRRGGBB`).
+
+use crate::write::styling::fx::SEP;
+use crate::write::styling::fx::hatch_form;
+use crate::write::styling::fx::hex6;
+
 /// The prefix of DiaCraft's own hatch names.
 pub(crate) const HATCH_PREFIX: &str = "DiaCraft_20_hatch_20_";
 
@@ -38,3 +44,6 @@ impl HatchKey {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/styling/fx/hatch_key/tests.rs"]
+mod tests;

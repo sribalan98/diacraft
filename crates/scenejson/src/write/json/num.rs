@@ -1,5 +1,9 @@
+//! A number as a script writes it: a whole one with no point.
+
+use serde::ser::{Serialize, Serializer};
 
 /// A number as a script writes it: a whole one with no point.
+pub(super) struct Num(pub(super) f64);
 impl Serialize for Num {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         const WHOLE: f64 = 9e15;

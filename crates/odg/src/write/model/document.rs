@@ -1,61 +1,39 @@
-//! The document's own data in the two parts the package is made with (the native-format design's §3.4 rows for the named definitions, the layer set, the other
-//! style families, the page layouts and master pages): what the model holds of them is written into `content.xml` and `styles.xml` of the package the splice is given, so that the
-//! splice sees a file that has them, as a file a drawing was opened from has.
+//! The document's own data written into `content.xml` and `styles.xml` of the package made, so that the splice sees a file that has it.
 //!
-//! * **The named definitions** (markers, gradients, opacity gradients, hatches, dashes, fill images; `office:styles`) are written as they were read, in their order, after the common styles.
-//!   **A fill image's picture is the entry its `xlink:href` names** (found the pictures of 89 of 93 visits lost with no word, every one a bitmap fill): the
-//!   definition's bytes go in the package under the name the reader found them by, with a row of the manifest, so that a shape or a style sheet that names the fill shows it in any program.
-//!   A name the package cannot give the picture (a name that is no entry name, one another part or another picture of other bytes takes, or no name at all, the inline data of a flat file) is a
-//!   name of the writer's own, `Pictures/fill` and a number, and the definition's href says it; two definitions of the same bytes share one entry. A definition whose bytes the model does not
-//!   hold (the reader held none: an address outside the package, a picture past the media budget) is written as it was read.
-//! * **The layer set** (`draw:layer-set` of the master styles) is the model's list of layers, each with its attributes as read, when the model holds one.
-//! * **The other style families** the reader kept whole (`OdfDoc::styles`, by family and name: the common styles of `office:styles`, the automatic styles of the page layouts, the drawing pages, the
-//!   list styles and the data styles) are put in the container their family says. **The automatic styles of the graphic, paragraph and text families are the shapes' own** (what no cell
-//!   reads of the style a shape names): they are not written here, **but for the ones nothing names** (the families `unused` and `unused-styles`: a style with no name, one no
-//!   shape, paragraph or run found, and the second of a name a container holds twice), which are kept whole and written in the automatic styles of the part they came from. **A style written whole is
-//!   written in the form ODF 1.4 takes** ([`super::forms`]): `text:enable-numbering` on its paragraph properties moves into an attribute of DiaCraft's, and a weight, a slant or a
-//!   variant 1.4 lists no value for is written as the value it lists nearest, with the value it had carried.
-//! * **The pages the `.odg` reader made** (a page that holds its master page's name) are written into `content.xml` as the elements they were, `draw:name`, the attributes the reader
-//!   kept and the children it kept whole, and each master page they name is written into `styles.xml` with the attributes it had. **The master page and the page layout the package was
-//!   made with are taken out** when such a page is there: the model's own are put in their place, and the page layout of a master page that the model holds no layout for is made from the
-//!   page's cells. A page that holds no such data (one made in DiaCraft) is written by the splice as a new page, as it always was.
-//!
-//! Everything is bounded by the caps of a kept part ([`super::containers`]): **each piece is taken from what is left of the cap, by its size, and its copy charged by that size, before
-//! it is made** (a page's kept children were each checked against the cap, which never went down, and charged a byte each, so that a page of many children each under
-//! the cap was copied whole whatever their sum). Each element is a step charged before it is made.
-//!
-//! **Namespaces**. A piece is written as the model holds it, its prefixes as the file wrote them, in the container the file had it in, under the root's and the
-//! containers' declarations the part is made with (the file's own, which the model holds): there each prefix stands for what it stood for where it was read. **A piece that uses a prefix
-//! nothing binds where it goes** (one its file bound on an element the model does not keep the declarations of) is left out and counted for the note, never written unbound; a name that
-//! is no qualified name, or a declaration XML Namespaces does not allow, is refused in words ([`crate::write::kept`]).
-
-use std::collections::HashSet;
-use std::sync::Arc;
+//! The named definitions (markers, gradients, hatches, dashes, fill images) go in `office:styles` as read, each fill image's picture as the package
+//! entry its `xlink:href` names ([`fill_image`], [`FillNames`]). The layer set is the model's list of layers. The other style families the reader
+//! kept whole go in the container their family names ([`kept_container`]), in ODF 1.4's form ([`super::forms`]); the shapes' automatic styles go with
+//! the shapes, but for those nothing names. The pages the `.odg` reader made are written as the elements they were, their master pages in place of
+//! the package's own. Each piece is taken from the cap of a kept part ([`super::containers`]) and charged by its size before it is made; a piece
+//! whose prefix nothing binds where it goes is left out and counted.
+mod args;
+mod fill_names;
+mod left;
+mod put_phases;
 
 use diacraft_container::xml::{El, Node};
-use diacraft_doc::{DefFamily, Definition, Document, Kept, OdfDoc, Page, RawElement, RawNode};
+use diacraft_doc::{Definition, Document, Kept, OdfDoc, Page, RawElement, RawNode};
 use diacraft_sheetxml::passthrough::{node_to_tree, to_tree};
 
 use super::{WORDS_KEPT, WORDS_NAMES, element_total, head_total, node_total};
 use crate::limits::Limits;
-use crate::write::kept::{Bindings, binds, declaration_ok, declared_by, free_of, free_prefixes, in_force, is_qname};
+/// The office namespace, of an inline picture's `office:binary-data`.
+use crate::ns::OFFICE as OFFICE_URI;
+use crate::write::markup::kept::{Bindings, binds, declaration_ok, declared_by, free_of, free_prefixes, is_qname};
 use crate::write::{WriteError, WriteWork};
+use args::PutMasterPages;
+pub(crate) use fill_names::FillNames;
+pub(crate) use left::Left;
 
 /// The most the model's definitions, styles and pages come to in one part, in bytes of markup (a part the reader reads is no larger).
 const MOST: usize = 16 * 1024 * 1024;
 
-/// The family of a master page the reader kept whole (`read/pages.rs`).
+/// The family of a master page the reader kept whole (`read/document/pages.rs`).
 const MASTER_FAMILY: &str = "master:master-page";
 
 /// The XLink namespace, of a fill image's `xlink:href`.
 const XLINK_URI: &str = "http://www.w3.org/1999/xlink";
 
-/// The office namespace, of an inline picture's `office:binary-data`.
-const OFFICE_URI: &str = "urn:oasis:names:tc:opendocument:xmlns:office:1.0";
-
-    fn name_for(
-        let fits = |name: &str| crate::write::shapes::entry_name_ok(name) && !super::reserved(name);
-                let ext = crate::picturetype::picture_kind(bytes).map_or("bin", |k| k.ext);
 /// The URI `prefix` is bound to on `el` (its own declarations first) or where `bindings` are in force.
 fn uri_on<'a>(el: &'a El, bindings: &'a Bindings, prefix: &str) -> Option<&'a str> {
     let own = el.attrs.iter().rev().find(|(k, _)| k.strip_prefix("xmlns:") == Some(prefix)).map(|(_, v)| v.as_str());
@@ -73,7 +51,7 @@ fn fill_media(doc: &Document, name: &str, bytes: &[u8]) -> String {
     if let Some(media) = held.and_then(|attrs| attrs.iter().find(|(k, _)| local(k) == "media-type").map(|(_, v)| v)).filter(|m| !m.is_empty()) {
         return media.to_owned();
     }
-    match crate::picturetype::picture_kind(bytes) {
+    match crate::package::picturetype::picture_kind(bytes) {
         Some(kind) => kind.media.to_owned(),
         None => crate::write::media_for(name).to_owned(),
     }
@@ -82,6 +60,8 @@ fn fill_media(doc: &Document, name: &str, bytes: &[u8]) -> String {
 /// A fill image definition as the package made holds it, bounded and charged as [`tree`] makes a kept element (`None`: a prefix it uses is bound nowhere where it goes, left out and counted by
 /// the caller), and whether a picture's entry goes with it: **its `xlink:href` names the entry the bytes are written as** (the href as read when it names that entry, set to it when it does not,
 /// and put in with the attributes the schema asks for when the definition held its picture inline), and inline data is taken out, since the entry holds the bytes.
+///
+/// A definition whose bytes the model does not hold (an address outside the package, a picture past the media budget) is written as it was read.
 fn fill_image(
     definition: &Definition,
     doc: &Document,
@@ -159,7 +139,7 @@ pub(super) fn wants(part: &str, doc: &Document) -> bool {
 
 /// What the model holds that this step does not write: the kept styles of the shapes' own families that no shape wrote (a shape's automatic style is written with the shape:
 /// **a paragraph or run style is, under the name the file gave it, while the row it rests on is as it was**, and `written` names those). The fill images are written
-/// And one that is not (a prefix nothing binds) is counted where it is left out: the first count is 0, kept for the note's form.
+/// and one that is not (a prefix nothing binds) is counted where it is left out: the first count is 0, kept for the note's form.
 pub(super) fn unwritten(
     doc: &Document,
     written: &std::collections::HashSet<(bool, String)>,
@@ -343,17 +323,8 @@ fn master_page(
 /// pages, and **the master pages the reader kept whole** are written where the file held them. The first kept master page of a name a page names gives its children to a master
 /// page made from the page's attributes; a kept master page no page names, and a later one of a name a page names, is written whole where it stood; and a name a page names that the file kept
 /// no master page of is added after them, once, in the order the pages first name it. A piece whose prefix nothing binds there is left out and counted in `out`.
-#[allow(clippy::too_many_arguments)]
-fn put_master_pages(
-    masters: &mut El,
-    held: &OdfDoc,
-    slots: &[&Page],
-    masters_at: &Bindings,
-    work: &mut WriteWork,
-    limits: &Limits,
-    left: &mut usize,
-    out: &mut Left,
-) -> Result<(), WriteError> {
+fn put_master_pages(args: PutMasterPages<'_>) -> Result<(), WriteError> {
+    let PutMasterPages { masters, held, slots, masters_at, work, limits, left, out } = args;
     // The master pages the reader kept whole, in the order the file held them. A page's master page takes the children of the first kept master page of its name, found by one
     // lookup (a map made once, a step for each name a page first gives).
     let kept_masters: Vec<&RawElement> = held.styles.iter().filter(|s| &*s.family == MASTER_FAMILY).map(|s| &*s.element).collect();
@@ -361,7 +332,7 @@ fn put_master_pages(
     let mut first_page: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
     let mut first_use: Vec<(&str, &Page)> = Vec::new();
     for page in slots {
-        // A step for each page looked at, before the look, whether it is the first to name its master page or not (CodeRabbit s3-05 #8).
+        // A step for each page looked at, before the look, whether it is the first to name its master page or not.
         work.charge_steps(1)?;
         let Some(name) = page.ext.get().and_then(|d| d.odf.master_page.as_deref()) else { continue };
         if first_page.contains_key(name) {
@@ -489,146 +460,15 @@ pub(super) fn put(
     pictures: &mut FillNames,
 ) -> Result<Left, WriteError> {
     let Some(held): Option<&OdfDoc> = doc.ext.get().map(|d| &d.odf) else { return Ok(Left::default()) };
-    let mut out = Left::default();
-    let mut left = MOST;
-    let slots = slot_pages(doc);
-    // The bindings in force in each container a piece goes in, found once, before the tree is changed: the root's and the containers' declarations, which are the file's (each is a
-    // walk of the declarations on the way, charged).
-    work.charge_steps(root.attrs.len().saturating_mul(5))?;
-    let faces_at = in_force(root, &["font-face-decls"]);
-    let styles_at = in_force(root, &["styles"]);
-    let auto_at = in_force(root, &["automatic-styles"]);
-    let masters_at = in_force(root, &["master-styles"]);
-    let drawing_at = in_force(root, &["body", "drawing"]);
-    // The font faces: the same declarations in both parts, as the programs that write both write them.
-    if faces(doc).next().is_some()
-        && let Some(decls) = child_mut(root, "font-face-decls")
-    {
-        for face in faces(doc) {
-            match face_tree(face, &faces_at, work, limits, &mut left)? {
-                Some(made) => decls.children.push(Node::El(made)),
-                None => out.containers = out.containers.saturating_add(1),
-            }
-        }
-    }
-    if part == "styles.xml"
-        && let Some(styles) = child_mut(root, "styles")
-    {
-        for definition in held.definitions.iter() {
-                match fill_image(definition, doc, &styles_at, pictures, work, limits, &mut left)? {
-                    Some(made) => styles.children.push(Node::El(made)),
-                    None => out.definitions = out.definitions.saturating_add(1),
-                }
-                continue;
-            }
-            match tree(&definition.element, &styles_at, work, limits, &mut left)? {
-                Some(made) => styles.children.push(Node::El(made)),
-                None => out.definitions = out.definitions.saturating_add(1),
-            }
-        }
-    }
-    // The style sheets the `.odg` reader made, as the common styles they were (`sheets.rs`): after the kept common styles, in the model's order, which is the order the
-    // reader numbers them in.
-    let sheets =
-        if part == "styles.xml" { super::sheets::common_styles(doc, &styles_at, limits, work, &mut left)? } else { (Vec::new(), Default::default()) };
-    // An automatic drawing-page style goes in the part of the element that names it: a master page's in `styles.xml`, where the master page finds it, and a page's, or one
-    // nothing names, in `content.xml`. The reader holds both parts' automatic styles under one word, so the names tell the part.
-    let named_by = |attrs: &diacraft_doc::RawAttrs| attrs.get("draw:style-name").map(str::to_owned);
-    work.charge_steps(slots.len().saturating_add(held.styles.len()))?;
-    let page_styles: HashSet<String> = slots.iter().filter_map(|p| p.ext.get().and_then(|d| named_by(&d.odf.kept.raw))).collect();
-    let master_styles: HashSet<String> = slots
-        .chain(held.styles.iter().filter(|s| &*s.family == MASTER_FAMILY).filter_map(|s| named_by(&s.element.attrs)))
-        .collect();
-    for kept in held.styles.iter() {
-        let named = (master_styles.contains(&*kept.name), page_styles.contains(&*kept.name));
-        let Some(container) = kept_container(part, &kept.family, named) else { continue };
-        let bindings = if container == "styles" { &styles_at } else { &auto_at };
-        let Some(target) = child_mut(root, container) else {
-            out.containers = out.containers.saturating_add(1);
-            continue;
-        };
-        match tree(&kept.element, bindings, work, limits, &mut left)? {
-            Some(mut made) => {
-                // A style written whole holds what a file of an earlier version takes and 1.4 does not: the form 1.4 takes, the file's carried ([`super::forms`]).
-                out.styles = out.styles.saturating_add(super::forms::in_1_4_form(&mut made, bindings, work)?);
-                target.children.push(Node::El(made));
-            }
-            None => out.styles = out.styles.saturating_add(1),
-        }
-    }
-    let (sheet_styles, sheets_written) = sheets;
-    if !sheet_styles.is_empty() {
-        match child_mut(root, "styles") {
-            Some(styles) => styles.children.extend(sheet_styles.into_iter().map(Node::El)),
-            None => out.containers = out.containers.saturating_add(sheet_styles.len()),
-        }
-    }
-    out.styles = out.styles.saturating_add(sheets_written.left);
-    // The dashes of DiaCraft's own name that the style sheets name get their definitions, where the definitions the model holds, as they were read, have none of that name: a
-    // style sheet whose line pattern was edited names a dash the file it was read from did not define, and another program draws what the definition says.
-    if !sheets_written.dashes.is_empty()
-        && let Some(styles) = child_mut(root, "styles")
-                Node::El(el) if local(&el.name) == "stroke-dash" => el.attrs.iter().find(|(k, _)| local(k) == "name").map(|(_, v)| v.clone()),
-                _ => None,
-            })
-            .collect();
-        work.charge_steps(styles.children.len())?;
-        for key in &sheets_written.dashes {
-            if defined.contains(&key.name()) {
-                continue;
-            }
-            work.charge_steps(1)?;
-    if part == "styles.xml" {
-        if let Some(masters) = child_mut(root, "master-styles") {
-            if !held.layers.is_empty() {
-                masters.children.retain(|n| !matches!(n, Node::El(el) if local(&el.name) == "layer-set"));
-                let mut set = El { name: "draw:layer-set".to_owned(), attrs: Vec::new(), children: Vec::new() };
-                for layer in held.layers.iter() {
-                    match tree(layer, &masters_at, work, limits, &mut left)? {
-                        Some(made) => set.children.push(Node::El(made)),
-                        None => out.layers = out.layers.saturating_add(1),
-                    }
-                }
-                masters.children.insert(0, Node::El(set));
-            }
-            put_master_pages(masters, held, &slots, &masters_at, work, limits, &mut left, &mut out)?;
-        }
-        if !slots.is_empty()
-            && let Some(auto) = child_mut(root, "automatic-styles")
-            let own = held.styles.iter().any(|s| &*s.family == "auto:page-layout");
-                let kept = held.styles.iter().filter(|s| &*s.family == "auto:page-layout").count();
-                let total = auto.children.iter().filter(|n| matches!(n, Node::El(el) if local(&el.name) == "page-layout")).count();
-                    if drop > 0 && matches!(n, Node::El(el) if local(&el.name) == "page-layout") {
-                        drop -= 1;
-                        return false;
-                    }
-                    true
-                });
-            }
-        }
-    }
-    if part == "content.xml" && !slots.is_empty() {
-        let drawing = child_mut(root, "body").and_then(|b| child_mut(b, "drawing"));
-        match drawing {
-            Some(drawing) => {
-                drawing.children.retain(|n| !matches!(n, Node::El(el) if local(&el.name) == "page"));
-                for page in &slots {
-                    work.charge_steps(1)?;
-                    drawing.children.push(Node::El(draw_page(page, &drawing_at, work, limits, &mut left, &mut out)?));
-                }
-            }
-            None => out.containers = out.containers.saturating_add(slots.len()),
-        }
-    }
-    Ok(out)
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-
-    use super::*;
-
-    /// **Each page of the file that names a master page is a step, whether or not it is the first to name it** (CodeRabbit s3-05 #8), charged before the look.
-            put_master_pages(&mut masters, &OdfDoc::default(), &slots, &Bindings::new(), work, &Limits::default(), &mut left, &mut out)
+    let mut state = put_phases::State { part, root, doc, held, limits, pictures, slots: slot_pages(doc), work, left: MOST, out: Left::default() };
+    let bindings = put_phases::container_bindings(&mut state)?;
+    put_phases::write_font_faces(&mut state, &bindings.faces_at)?;
+    put_phases::write_definitions(&mut state, &bindings.styles_at)?;
+    let sheets = put_phases::common_style_sheets(&mut state, &bindings.styles_at)?;
+    put_phases::write_kept_styles(&mut state, &bindings.styles_at, &bindings.auto_at)?;
+    let sheets_written = put_phases::write_style_sheets(&mut state, sheets);
+    put_phases::write_style_dashes(&mut state, &sheets_written.dashes)?;
+    put_phases::write_styles_part(&mut state, &bindings.masters_at)?;
+    put_phases::write_content_pages(&mut state, &bindings.drawing_at)?;
+    Ok(state.out)
 }

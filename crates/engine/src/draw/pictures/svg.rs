@@ -17,7 +17,10 @@ use super::{Format, Info, no_size};
 use crate::draw::Problem;
 
 /// The most bytes of an SVG, inflated or not: the SVG reader's cap, past which nothing could draw or convert it.
-pub const MAX_SVG_PICTURE_BYTES: u64 = Limits::CEILING.max_input_bytes as u64;
+pub(crate) const MAX_SVG_PICTURE_BYTES: u64 = Limits::CEILING.max_input_bytes as u64;
+
+/// The most bytes [`inflate_head`] reads: enough to tell an SVG by its root.
+pub(crate) const HEAD_BYTES: usize = 64 * 1024;
 
 /// What a file's bytes are, as a picture to insert.
 #[derive(Clone, Debug, PartialEq)]
@@ -38,20 +41,17 @@ pub(super) fn not_a_picture() -> Problem {
 }
 
 /// The refusal of an SVG past the most an SVG may be.
-pub fn too_large() -> Problem {
+pub(crate) fn too_large() -> Problem {
     Problem::bad(format!("the SVG is larger than the {} MiB an SVG picture may be", MAX_SVG_PICTURE_BYTES / (1024 * 1024)))
 }
 
 /// Whether the bytes start a gzip stream (RFC 1952), which is what an SVGZ is.
-pub fn is_gzip(bytes: &[u8]) -> bool {
+pub(crate) fn is_gzip(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0x1F, 0x8B])
 }
 
-/// The most bytes [`inflate_head`] reads: enough to tell an SVG by its root.
-pub const HEAD_BYTES: usize = 64 * 1024;
-
 /// The first bytes a gzip stream inflates to, at most [`HEAD_BYTES`], whether or not the rest of it can be read. `None` when not a byte of it can be.
-pub fn inflate_head(bytes: &[u8]) -> Option<Vec<u8>> {
+pub(crate) fn inflate_head(bytes: &[u8]) -> Option<Vec<u8>> {
     inflate::gzip_head(bytes, HEAD_BYTES).ok()
 }
 
@@ -59,7 +59,7 @@ pub fn inflate_head(bytes: &[u8]) -> Option<Vec<u8>> {
 ///
 /// # Errors
 /// In words, for a stream that is damaged or cut short, one that inflates past the cap, and memory that ran out.
-pub fn inflate_svgz(bytes: &[u8]) -> Result<Vec<u8>, Problem> {
+pub(super) fn inflate_svgz(bytes: &[u8]) -> Result<Vec<u8>, Problem> {
     let limits = inflate::Limits { max_out: MAX_SVG_PICTURE_BYTES, ratio: None };
     inflate::gzip(bytes, &limits, &mut Work::default()).map_err(|e| match e {
         InflateError::TooLarge { .. } => {
@@ -114,11 +114,11 @@ fn held_words(why: &ReadError) -> String {
 }
 
 /// What an insertion says when the drawing of an SVG took more than its second.
-pub fn slow_words() -> &'static str {
+pub(super) fn slow_words() -> &'static str {
     "the SVG takes too long to draw: it is kept as it is and shown as a placeholder"
 }
 
 /// What an insertion says of an SVG past what is drawn at once (the bounds of an open).
-pub fn large_words() -> &'static str {
+pub(super) fn large_words() -> &'static str {
     "the SVG is larger than DiaCraft draws at once: it is kept as it is and shown as a placeholder"
 }

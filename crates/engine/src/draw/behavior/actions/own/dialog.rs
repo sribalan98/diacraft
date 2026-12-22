@@ -1,3 +1,5 @@
+//! A window dialog that a menu item, or a drop a person makes, asks for.
+
 /// A window dialog that a menu item, or a drop a person makes, asks for. It writes nothing: the window opens it, and a program uses the command the dialog sends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dialog {
@@ -18,3 +20,4 @@ impl Dialog {
             Dialog::Own(name) => name,
         }
     }
+}

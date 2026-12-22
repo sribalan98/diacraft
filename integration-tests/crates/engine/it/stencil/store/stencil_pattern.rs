@@ -1,26 +1,18 @@
-//! The worked pattern for one catalogued master (plan 0.2.6): the Basic Flowchart's Decision, walked from More Shapes to a saved file and back, in each of the three
-//! formats DiaCraft saves. Each part has a test of its own already (`stencil_meta`: the two sizes, the rows, the menu, a save; `stencil_search`; `stencil.open`; the connectors), and none is
-//! repeated here: this file holds only what happens when they are put together. A search by a keyword in a stencil that is not open, the stencil opened once, a drop on a US page and on a metric
-//! one, a connector glued to a point, data edited (a choice added to a variable list), resized, undone and redone, saved, read again, edited again, saved into the same file and read once more.
+//! The worked pattern for one catalogued master: the Basic Flowchart's Decision, walked from More Shapes to a saved file and back, in each of the
+//! three formats DiaCraft saves. Each part has a test of its own already (`stencil_meta`, `stencil_search`, `stencil.open`, the connectors), and none
+//! is repeated here: this file holds only what happens when they are put together (a search, the stencil opened once, drops on a US and a metric
+//! page, a connector glued to a point, data edited, a resize, undo and redo, saves into one file and reads).
 //!
-//! **A batch task copies this file for a master of its own** and gives it what the clean spec gives: the constants below, then the three lists. A field the spec does not give is not asserted
-//! as the reference application's, and no value is made up for it.
-//!
-//! The fields of for the Decision, as this walk holds them:
-//!
-//! * **Checked against the spec** (positions, words and numbers): M1 name, M4 one shape and no group, M5 both sizes, M7 four points at the middles of the sides, M9 no lock other than 0, M10 the
-//!   seven rows in order with their labels, types and `Status` choices, M15 the metric and US sizes.
-//! * **DiaCraft's own, checked only to survive** (the spec gives nothing or another word): the stencil's title (the spec's is the reference's longer one, M2), the More Shapes folder, the search
-//!   word, the identities, the diamond's outline (M18), the direction and type cells of the points (M7: their kind is unknown).
-//! * **Unknown, and so not checked**: M1 hidden or shown, M6 text on drop and its block, M7 the kind of the points, M8 control handles, M9 how it resizes, M10 default values and prompts, M11 what
-//!   two items do, M12 behaviour, M13 style, M14 layers, M15 the other stencils' masters of related names.
+//! **A batch task copies this file for a master of its own** and gives it what the clean spec gives: the constants below, then the three lists of
+//! [`the_decision_walks_from_more_shapes_to_a_diacraft_file_and_back`]. A field the spec does not give is not asserted as the reference
+//! application's, and no value is made up for it.
 
 use serde_json::{Value, json};
 
-use crate::stencil_meta::{
+use crate::stencil::model::stencil_meta::{
     METRIC, US, assert_rows, assert_size, cell, cell_number, drop_decision, field, fields, id_of, make_metric, number, points,
 };
-use crate::stencil_open::Dir;
+use crate::stencil::store::stencil_open::Dir;
 use crate::{check_session, run};
 use diacraft_engine::Session;
 
@@ -292,57 +284,74 @@ fn walk(ext: &str) {
         assert_eq!(hit["units"], units);
         assert!((hit["width"].as_f64().unwrap() - size.0).abs() < 1e-12 && (hit["height"].as_f64().unwrap() - size.1).abs() < 1e-12, "{hit}");
     }
+    let (us, metric, connector, top) = drop_shapes_and_glue_connector(&mut s, us_page, metric_page);
+    let added = edit_shape_data(&mut s, us_page, metric_page, us, metric);
+    resize_and_undo(&mut s, us_page, metric_page, us, metric, connector, top);
+    let (mut s, path, us_page, metric_page) = save_and_read_again(ext, &dir, s, us, metric, connector);
+    let (fresh_us, fresh_metric) = edit_after_reading(&mut s, us_page, metric_page, us, metric, connector, &added);
+    let all = [us, metric, fresh_us, fresh_metric];
+    save_again_and_read(ext, &path, &mut s, all, connector);
+}
 
-    // A connector's end is glued to the middle of the top of the US shape.
-    let process = id_of(&run(&mut s, "shape.drop", json!({"master": "process", "page": us_page, "x": 2.0, "y": 2.0})));
-    let us = Placed { page: 0, id: drop_decision(&mut s, us_page, 5.0, 4.0).0, units: 0 };
-    let metric = Placed { page: 1, id: drop_decision(&mut s, metric_page, 4.0, 4.0).0, units: 1 };
+/// A connector's end is glued to the middle of the top of the US shape.
+fn drop_shapes_and_glue_connector(s: &mut Session, us_page: u32, metric_page: u32) -> (Placed, Placed, u32, usize) {
+    let process = id_of(&run(s, "shape.drop", json!({"master": "process", "page": us_page, "x": 2.0, "y": 2.0})));
+    let us = Placed { page: 0, id: drop_decision(s, us_page, 5.0, 4.0).0, units: 0 };
+    let metric = Placed { page: 1, id: drop_decision(s, metric_page, 4.0, 4.0).0, units: 1 };
     for (placed, size) in [(us, US), (metric, METRIC)] {
-        let page = page_id(&s, placed.page);
-        assert_size(&mut s, page, placed.id, size);
-        assert_follows_its_box(&mut s, page, placed.id, size, "dropped");
-        assert_rows(&mut s, page, placed.id);
-        assert_identity(&s, placed);
+        let page = page_id(s, placed.page);
+        assert_size(s, page, placed.id, size);
+        assert_follows_its_box(s, page, placed.id, size, "dropped");
+        assert_rows(s, page, placed.id);
+        assert_identity(s, placed);
     }
-    let top = top_point(&mut s, us_page, us.id);
-    let connector = id_of(&run(&mut s, "connector.add", json!({"page": us_page, "from": {"id": process}, "to": {"id": us.id, "point": top - 1}})));
-    assert_glued(&mut s, connector, us);
+    let top = top_point(s, us_page, us.id);
+    let connector = id_of(&run(s, "connector.add", json!({"page": us_page, "from": {"id": process}, "to": {"id": us.id, "point": top - 1}})));
+    assert_glued(s, connector, us);
+    (us, metric, connector, top)
+}
 
-    // Data: a value of each type on the US shape; on the metric one a choice, and then a choice the list does not have, which joins it.
+/// Data: a value of each type on the US shape; on the metric one a choice, and then a choice the list does not have, which joins it.
+fn edit_shape_data(s: &mut Session, us_page: u32, metric_page: u32, us: Placed, metric: Placed) -> String {
     run(
-        &mut s,
+        s,
         "shapedata.set",
         json!({"id": us.id, "page": us_page, "values": [
             {"row": "Cost", "value": "1234.5"}, {"row": "ProcessNumber", "value": "7"}, {"row": "Owner", "value": "Ada"}, {"row": "Function", "value": "Billing"},
             {"row": "StartDate", "value": "2026-03-04"}, {"row": "EndDate", "value": "2026-04-05"}, {"row": "Status", "value": "In Progress"},
         ]}),
     );
-    run(&mut s, "shapedata.set", json!({"id": metric.id, "page": metric_page, "row": "Status", "value": "Deferred"}));
-    run(&mut s, "shapedata.set", json!({"id": metric.id, "page": metric_page, "row": "Status", "value": "Blocked"}));
+    run(s, "shapedata.set", json!({"id": metric.id, "page": metric_page, "row": "Status", "value": "Deferred"}));
+    run(s, "shapedata.set", json!({"id": metric.id, "page": metric_page, "row": "Status", "value": "Blocked"}));
     let added = format!("{CHOICES};Blocked");
-    assert_eq!(status(&mut s, metric), ("Blocked".to_owned(), added.clone()));
-    assert_eq!(status(&mut s, us), ("In Progress".to_owned(), CHOICES.to_owned()), "a list is a shape's own");
-    run(&mut s, "edit.undo", json!({}));
-    assert_eq!(status(&mut s, metric), ("Deferred".to_owned(), CHOICES.to_owned()), "one step takes the choice and its value back");
-    run(&mut s, "edit.redo", json!({}));
-    assert_eq!(status(&mut s, metric), ("Blocked".to_owned(), added.clone()));
+    assert_eq!(status(s, metric), ("Blocked".to_owned(), added.clone()));
+    assert_eq!(status(s, us), ("In Progress".to_owned(), CHOICES.to_owned()), "a list is a shape's own");
+    run(s, "edit.undo", json!({}));
+    assert_eq!(status(s, metric), ("Deferred".to_owned(), CHOICES.to_owned()), "one step takes the choice and its value back");
+    run(s, "edit.redo", json!({}));
+    assert_eq!(status(s, metric), ("Blocked".to_owned(), added.clone()));
+    added
+}
 
-    // Resized: the points and the outline follow the box, and the glued end follows its point. One undo step each.
-    let before = point_on_page(&mut s, us_page, us.id, top);
+/// Resized: the points and the outline follow the box, and the glued end follows its point. One undo step each.
+fn resize_and_undo(s: &mut Session, us_page: u32, metric_page: u32, us: Placed, metric: Placed, connector: u32, top: usize) {
+    let before = point_on_page(s, us_page, us.id, top);
     for (placed, size) in [(us, RESIZED[0]), (metric, RESIZED[1])] {
-        resize(&mut s, placed, size);
-        let page = page_id(&s, placed.page);
-        assert_follows_its_box(&mut s, page, placed.id, size, "resized");
+        resize(s, placed, size);
+        let page = page_id(s, placed.page);
+        assert_follows_its_box(s, page, placed.id, size, "resized");
     }
-    assert!((point_on_page(&mut s, us_page, us.id, top).1 - before.1).abs() > 0.1, "the point moved");
-    assert_glued(&mut s, connector, us);
-    run(&mut s, "edit.undo", json!({}));
-    assert_follows_its_box(&mut s, metric_page, metric.id, METRIC, "the metric resize undone");
-    assert_eq!(status(&mut s, metric).0, "Blocked", "and nothing else");
-    run(&mut s, "edit.redo", json!({}));
-    assert_follows_its_box(&mut s, metric_page, metric.id, RESIZED[1], "redone");
+    assert!((point_on_page(s, us_page, us.id, top).1 - before.1).abs() > 0.1, "the point moved");
+    assert_glued(s, connector, us);
+    run(s, "edit.undo", json!({}));
+    assert_follows_its_box(s, metric_page, metric.id, METRIC, "the metric resize undone");
+    assert_eq!(status(s, metric).0, "Blocked", "and nothing else");
+    run(s, "edit.redo", json!({}));
+    assert_follows_its_box(s, metric_page, metric.id, RESIZED[1], "redone");
+}
 
-    // Saved, and read again: the same sizes, points, outlines, cells, data and menu, the same master for each unit, the family open and the glue held.
+/// Saved, and read again: the same sizes, points, outlines, cells, data and menu, the same master for each unit, the family open and the glue held.
+fn save_and_read_again(ext: &str, dir: &Dir, mut s: Session, us: Placed, metric: Placed, connector: u32) -> (Session, String, u32, u32) {
     let want = [facts(&mut s, us), facts(&mut s, metric)];
     assert!(s.is_dirty());
     let path = dir.path(&format!("walk.{ext}"));
@@ -364,37 +373,43 @@ fn walk(ext: &str) {
     let listed = list["stencils"].as_array().unwrap().iter().find(|st| st["id"] == STENCIL).unwrap()["masters"].as_array().unwrap().clone();
     assert_eq!(listed.iter().find(|m| m["id"] == MASTER).unwrap()["units"], "metric", "the page is still metric");
     assert_glued(&mut s, connector, us);
+    (s, path, us_page, metric_page)
+}
 
-    // Edited after the reading: the points still follow the box and the glue, the empty choice is still a choice, and a new drop takes the drawing's own master of its units.
+/// Edited after the reading: the points still follow the box and the glue, the empty choice is still a choice, and a new drop takes the drawing's own master of its units.
+fn edit_after_reading(s: &mut Session, us_page: u32, metric_page: u32, us: Placed, metric: Placed, connector: u32, added: &str) -> (Placed, Placed) {
     for (placed, size) in [(us, REOPENED[0]), (metric, REOPENED[1])] {
-        resize(&mut s, placed, size);
-        let page = page_id(&s, placed.page);
-        assert_follows_its_box(&mut s, page, placed.id, size, "resized after the reading");
+        resize(s, placed, size);
+        let page = page_id(s, placed.page);
+        assert_follows_its_box(s, page, placed.id, size, "resized after the reading");
     }
     assert!(s.is_dirty());
-    assert_glued(&mut s, connector, us);
-    run(&mut s, "shapedata.set", json!({"id": metric.id, "page": metric_page, "row": "Status", "value": ""}));
-    assert_eq!(status(&mut s, metric), (String::new(), added.clone()));
+    assert_glued(s, connector, us);
+    run(s, "shapedata.set", json!({"id": metric.id, "page": metric_page, "row": "Status", "value": ""}));
+    assert_eq!(status(s, metric), (String::new(), added.to_owned()));
     let masters = s.document().unwrap().masters.len();
-    let fresh_us = Placed { page: 0, id: drop_decision(&mut s, us_page, 8.0, 6.0).0, units: 0 };
-    let fresh_metric = Placed { page: 1, id: drop_decision(&mut s, metric_page, 7.0, 7.0).0, units: 1 };
+    let fresh_us = Placed { page: 0, id: drop_decision(s, us_page, 8.0, 6.0).0, units: 0 };
+    let fresh_metric = Placed { page: 1, id: drop_decision(s, metric_page, 7.0, 7.0).0, units: 1 };
     assert_eq!(s.document().unwrap().masters.len(), masters, "no third master");
     for (placed, size) in [(fresh_us, US), (fresh_metric, METRIC)] {
-        let page = page_id(&s, placed.page);
-        assert_size(&mut s, page, placed.id, size);
-        assert_follows_its_box(&mut s, page, placed.id, size, "dropped after the reading");
-        assert_rows(&mut s, page, placed.id);
-        assert_identity(&s, placed);
-        assert_eq!(status(&mut s, placed).1, CHOICES, "the list of the master is as it was");
+        let page = page_id(s, placed.page);
+        assert_size(s, page, placed.id, size);
+        assert_follows_its_box(s, page, placed.id, size, "dropped after the reading");
+        assert_rows(s, page, placed.id);
+        assert_identity(s, placed);
+        assert_eq!(status(s, placed).1, CHOICES, "the list of the master is as it was");
     }
+    (fresh_us, fresh_metric)
+}
 
-    // Saved into the same file and read once more.
-    let all = [us, metric, fresh_us, fresh_metric];
-    let want = all.map(|placed| facts(&mut s, placed));
-    let saved = run(&mut s, "file.save", json!({}));
+/// Saved into the same file and read once more.
+fn save_again_and_read(ext: &str, path: &str, s: &mut Session, all: [Placed; 4], connector: u32) {
+    let us = all[0];
+    let want = all.map(|placed| facts(&mut *s, placed));
+    let saved = run(s, "file.save", json!({}));
     assert_told(ext, &saved, false);
     assert!(!s.is_dirty());
-    let mut s = open(&path);
+    let mut s = open(path);
     for (n, (placed, want)) in all.into_iter().zip(&want).enumerate() {
         let got = facts(&mut s, placed);
         // The last two are the shapes the second save added to the file.
@@ -404,6 +419,18 @@ fn walk(ext: &str) {
     assert_glued(&mut s, connector, us);
 }
 
+/// A search by a keyword in a stencil that is not open, the stencil opened once, a drop on a US page and on a metric one, a connector glued to a
+/// point, data edited (a choice added to a variable list), resized, undone and redone, saved, read again, edited again, saved into the same file and
+/// read once more. The fields of for the Decision, as this walk holds them:
+///
+/// * **Checked against the spec** (positions, words and numbers): M1 name, M4 one shape and no group, M5 both sizes, M7 four points at the middles of
+///   the sides, M9 no lock other than 0, M10 the seven rows in order with their labels, types and `Status` choices, M15 the metric and US sizes.
+/// * **DiaCraft's own, checked only to survive** (the spec gives nothing or another word): the stencil's title (the spec's is the reference's longer
+///   one, M2), the More Shapes folder, the search word, the identities, the diamond's outline (M18), the direction and type cells of the points (M7:
+///   their kind is unknown).
+/// * **Unknown, and so not checked**: M1 hidden or shown, M6 text on drop and its block, M7 the kind of the points, M8 control handles, M9 how it
+///   resizes, M10 default values and prompts, M11 what two items do, M12 behaviour, M13 style, M14 layers, M15 the other stencils' masters of related
+///   names.
 #[test]
 fn the_decision_walks_from_more_shapes_to_a_diacraft_file_and_back() {
     walk("diacraft");

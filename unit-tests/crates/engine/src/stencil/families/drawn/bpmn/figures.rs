@@ -26,8 +26,10 @@ const PARALLEL_MULTIPLE: (&str, &str) = ("ParallelMultiple", "Parallel Multiple"
 
 const START_ITEMS: &[(&str, &str)] = &[NONE, MESSAGE, TIMER, ERROR, COMPENSATION, CONDITIONAL, SIGNAL, MULTIPLE, ESCALATION, PARALLEL_MULTIPLE];
 const NON_INTERRUPTING_ITEMS: &[(&str, &str)] = &[NONE, MESSAGE, TIMER, CONDITIONAL, SIGNAL, MULTIPLE, ESCALATION, PARALLEL_MULTIPLE];
+
 const INTERMEDIATE_ITEMS: &[(&str, &str)] =
     &[NONE, MESSAGE, TIMER, ERROR, CANCEL, COMPENSATION, CONDITIONAL, LINK, SIGNAL, MULTIPLE, ESCALATION, PARALLEL_MULTIPLE];
+
 const THROWING_ITEMS: &[(&str, &str)] = &[NONE, MESSAGE, COMPENSATION, LINK, SIGNAL, MULTIPLE, ESCALATION];
 const END_ITEMS: &[(&str, &str)] = &[NONE, MESSAGE, ERROR, CANCEL, COMPENSATION, SIGNAL, TERMINATE, MULTIPLE, ESCALATION];
 
@@ -80,12 +82,14 @@ const FILES: [&str; 3] = ["kind.vsdx", "kind.diacraft", "kind.odg"];
 // ---- the flows -------------------------------------------------------------------------------------------------------------------------
 
 const FLOW_MASTERS: [&str; 4] = ["bpmn.sequence-flow", "bpmn.message-flow", "bpmn.association", "bpmn.data-association"];
+
 /// The menu row that sets each kind of flow, the word it writes and the master whose drop is of that kind.
 const FLOW_KINDS: [(&str, &str, &str); 3] = [
     ("SequenceFlow", "Sequence Flow", "bpmn.sequence-flow"),
     ("MessageFlow", "Message Flow", "bpmn.message-flow"),
     ("Association", "Association", "bpmn.association"),
 ];
+
 const CONDITIONS: [(&str, &str); 3] = [("ConditionNone", "None"), ("ConditionExpression", "Expression"), ("ConditionDefault", "Default")];
 const DIRECTIONS: [(&str, &str); 3] = [("DirectionNone", "None"), ("DirectionOne", "One"), ("DirectionBoth", "Both")];
 
@@ -443,6 +447,7 @@ fn expanded(on: &[usize]) -> (Session, u32) {
 }
 
 /// How many pixels of the marker's square, `dx` inches right of the middle of the box, differ between `r` and the marker's square at the middle of `alone`.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the marker is rounded inside the frame, within usize")]
 fn unlike_at(r: &Rendered, alone: &Rendered, dx: f64) -> usize {
     let col = |x: f64| ((HALF + x) * PPI).round() as usize;
     let row = |y: f64| ((HALF - y) * PPI).round() as usize;
@@ -459,6 +464,7 @@ fn unlike_at(r: &Rendered, alone: &Rendered, dx: f64) -> usize {
 }
 
 /// Each marker stands in its slot, the row as wide as the markers shown and centred.
+#[expect(clippy::cast_precision_loss, reason = "the test's marker index and count are small counts, exact in f64")]
 fn assert_row(r: &Rendered, on: &[usize], what: &str) {
     for (at, &marker) in on.iter().enumerate() {
         let (alone, _) = expanded(&[marker]);

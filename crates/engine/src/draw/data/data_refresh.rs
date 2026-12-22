@@ -1,6 +1,6 @@
 //! What a refresh of linked data writes to a drawing (part E): the new rows of a data set, the shapes in conflict,
 //! the fields of the linked shapes and Autolink After Refresh; and what resolving a conflict does. What the rows of a file are to the rows a set holds is
-//! [`crate::data_refresh`], and writing the fields [`super::data_linking`].
+//! [`crate::data_refresh`], and writing the fields [`crate::draw::data_linking`].
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -8,10 +8,9 @@ use std::sync::Arc;
 use diacraft_doc::Document;
 use diacraft_doc::data_sets::{Conflict, ConflictKind, DataSet, DataSetError};
 
-use super::Problem;
-use super::data_linking::{self, Decorated, Linked};
 use crate::data_refresh::Matched;
-
+use crate::draw::Problem;
+use crate::draw::data_linking::{self, Decorated, Linked};
 
 /// What a refresh did to one data set.
 #[derive(Debug, Default)]
@@ -39,6 +38,7 @@ fn data_set(doc: &Document, set: u32) -> Result<Arc<DataSet>, Problem> {
 fn data_set_mut(doc: &mut Document, set: u32) -> Result<&mut DataSet, Problem> {
     Arc::make_mut(&mut doc.data_sets).get_mut(set).ok_or_else(|| Problem::bad(DataSetError::NoSuchSet(set).to_string()))
 }
+
 /// Puts the rows `matched` in data set `set_id`, which was read at `time`, and brings the linked shapes to them.
 ///
 /// A shape whose row is gone loses its link and is listed as a conflict, as one a refresh before left so is until it is resolved. A shape whose row has the key of another keeps its link
@@ -89,7 +89,7 @@ fn link_returned_rows(data: &mut DataSet, conflicts: &BTreeMap<(u32, u32), Confl
 /// Links the rows `rows`, which a refresh added to data set `set_id`, to the shapes of page `page` that match them by the pairs of the set's last Link Data run, and that have no row
 /// of the set and no conflict. A set with no such pairs links nothing. New `ID`s of data graphics are above `above`.
 ///
-/// **Provisional (census ask 5):** what the reference links on a later refresh is not read.
+/// **Provisional:** what the reference links on a later refresh is not read.
 pub(crate) fn autolink(doc: &mut Document, set_id: u32, page: u32, rows: &[u32], above: u32) -> Result<Autolinked, Problem> {
     let set = data_set(doc, set_id)?;
     if rows.is_empty() || set.link_rules().is_empty() {

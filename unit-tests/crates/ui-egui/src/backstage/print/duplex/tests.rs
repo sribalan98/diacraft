@@ -1,3 +1,4 @@
+use super::*;
 
 #[test]
 fn two_sided_words_round_trip() {

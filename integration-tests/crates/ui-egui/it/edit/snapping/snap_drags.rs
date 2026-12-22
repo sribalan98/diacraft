@@ -9,9 +9,9 @@ use diacraft_ui_egui::work;
 use egui::{Key, Modifiers, Pos2, vec2};
 use serde_json::json;
 
-use crate::editing::{at, click_at, edit_window, hold, key, shape_ids};
-use crate::fixture;
-use crate::guides::{add_guide, bounds, element_center, guides, held_to, near, page_id, press_and_drag, rectangle_and_guide};
+use crate::edit::guides::guides::{add_guide, bounds, element_center, guides, held_to, near, page_id, press_and_drag, rectangle_and_guide};
+use crate::edit::text::editing::{at, click_at, edit_window, hold, key, shape_ids};
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, button, fast_window, move_to, run_command};
 
 /// A window on the drawing `bytes` (read from a file in `dir`), at 100%.
@@ -45,8 +45,8 @@ fn release(w: &mut Window, at: Pos2) {
     w.rest();
 }
 
-/// Of the review: a move of one shape on a page of 5,000 read the page and looked up the shapes at every move of the pointer (36 ms a move). Now
-/// the page is read and the shapes looked up once for the drag: a move after the first reads no page, looks up no shape, and asks the snap once.
+/// A move of one shape on a page of 5,000 does not read the page and look up the shapes at every move of the pointer, which would take 36 ms a move:
+/// the page is read and the shapes looked up once for the drag, so a move after the first reads no page, looks up no shape, and asks the snap once.
 #[test]
 fn a_move_on_a_crowded_page_reads_the_page_and_looks_up_its_shapes_once_for_the_drag() {
     let dir = TempDir::new("crowded-move");
@@ -337,7 +337,7 @@ fn a_guides_drag_carries_the_shapes_held_to_it_and_no_other_row() {
     release(&mut w, to);
 }
 
-/// Of the review: a guide selected, the Text Block tool, a click on a shape: the shape is selected and the guide no longer, and Delete deletes
+/// A guide selected, the Text Block tool, a click on a shape: the shape is selected and the guide no longer, and Delete deletes
 /// the shape and leaves the guide.
 #[test]
 fn a_guide_and_a_shape_are_never_selected_together() {
@@ -363,7 +363,7 @@ fn a_guide_and_a_shape_are_never_selected_together() {
     key(&mut w, Key::Escape, Modifiers::NONE);
 }
 
-/// Of the review: a tile dragged over the page asks the snap once for each place of the pointer, and nothing in a frame with the pointer still.
+/// A tile dragged over the page asks the snap once for each place of the pointer, and nothing in a frame with the pointer still.
 #[test]
 fn a_tile_held_still_over_the_page_asks_the_snap_nothing() {
     let mut w = edit_window([1280.0, 900.0]);
@@ -387,7 +387,7 @@ fn a_tile_held_still_over_the_page_asks_the_snap_nothing() {
     assert_eq!(shape_ids(&w).len(), 1, "and the release drops it");
 }
 
-/// Of the review: a zoom about the pointer in the middle of a drag (the page point under it stays) lands the drag again at the new zoom, where the
+/// A zoom about the pointer in the middle of a drag (the page point under it stays) lands the drag again at the new zoom, where the
 /// release, sent with that zoom, puts it.
 #[test]
 fn a_zoom_in_the_middle_of_a_drag_lands_it_again() {

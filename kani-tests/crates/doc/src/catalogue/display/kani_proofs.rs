@@ -29,6 +29,7 @@ fn a_row_number_and_an_ix_give_each_other_back_wherever_both_exist() {
 
 /// The standard library's sort of a list past its twenty elements, where [`next_row_number`]'s harnesses never come: their lists are of three at most, and shorter ones are sorted by
 /// insertion. Without it the solver, which is not told the length of the list the zeros were taken out of, would walk that sort too.
+#[expect(dead_code, reason = "the stub's stand-in for `ipnsort`: only `kani::stub` names it")]
 fn no_long_sort<T, F: FnMut(&T, &T) -> bool>(_: &mut [T], _: &mut F) {
     assert!(false, "a list of three numbers at most is sorted by insertion");
 }

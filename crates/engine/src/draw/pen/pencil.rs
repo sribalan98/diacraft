@@ -1,16 +1,12 @@
-//! The Pencil: a stroke becomes lines and arcs (it "draws lines"; the brief: "lines and arcs from the stroke").
+//! The Pencil: a stroke becomes lines and arcs (`docs/commands/draw.md`
 //!
-//! **Why not the sibling apps' fit.** VectorCraft's pencil and brush fit a chain of cubic Beziers (`craft-pathops`' simplify, which the Freeform tool uses, `freeform.rs`). The Pencil
-//! here makes the segments of a path the way the Line and Arc tools do, `LineTo` and `ArcTo` rows, which a person can then edit vertex by vertex, so it has its own, small fit.
+//! It has its own small fit, not the Freeform tool's chain of cubics (`freeform.rs`), so that its segments are `LineTo` and `ArcTo` rows a person
+//! edits vertex by vertex. The fit is greedy and longest-first ([`longest`]): the longer of the farthest line and the farthest arc that fit the run
+//! within the tolerance is the next segment, a line on a tie. An arc also goes round one way, does not turn back and sweeps at most [`MAX_SWEEP`];
+//! its bow is worked out from the circle it, positive to the right of the way the pencil went.
 //!
-//! **The fit is greedy and longest-first.** From the start of a run it finds the farthest point of the stroke a straight line fits to within the tolerance, and the farthest one a
-//! circular arc fits to ([`longest`]); the longer of the two is the next segment, a line when they tie, and the next run begins where it ended. A line fits when no point of the run
-//! is farther than the tolerance from the segment. An arc fits when the circle through its two ends and the point farthest from the chord (the apex) has no point of the run
-//! farther than the tolerance from it, the points go round it one way and do not turn back, and the sweep is at most [`MAX_SWEEP`]. The bow of the arc row is worked out from the
-//! circle it: positive to the right of the way the pencil went.
-//!
-//! **The work is bounded**: each fit looks at the points of its run, a run is found by doubling and halving, and at most [`super::MAX_PIECES`] segments are made; a stroke that
-//! would need more (a scribble) is refused in words.
+//! **The work is bounded**: each fit looks at the points of its run, a run is found by doubling and halving, and at most [`super::MAX_PIECES`]
+//! segments are made; a scribble that needs more is refused in words.
 
 use kurbo::Point;
 

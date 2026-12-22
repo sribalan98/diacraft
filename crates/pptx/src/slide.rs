@@ -107,7 +107,10 @@ pub(crate) fn part(slide: &Slide<'_>) -> Option<String> {
     ))
 }
 
-#[cfg(kani)]
-mod kani_proofs;
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/pptx/src/slide/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/pptx/src/slide/kani_proofs.rs"]
+mod kani_proofs;

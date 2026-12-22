@@ -1,0 +1,74 @@
+case	formula	result	number	unit	dim	text
+travel_a_turned_flipped_shape_answers_as_if_it_were_not	ANGLEALONGPATH(Geometry1.Path,0.625)	u	1.5707963267948966	DA		
+travel_a_turned_flipped_shape_answers_as_if_it_were_not	PATHLENGTH(Geometry1.Path)	u	8.0	DL		
+travel_a_segment_below_one_is_no_segment	ANGLEALONGPATH(Geometry1.Path,0.25,0.75)	u	0.0	DA		
+travel_a_segment_below_one_is_no_segment	ANGLEALONGPATH(Geometry1.Path,0.25,-3)	u	0.0	DA		
+travel_a_segment_below_one_is_no_segment	PATHLENGTH(Geometry1.Path,0.5)	u	8.0	DL		
+travel_a_missing_path_and_a_path_with_no_length	PNTX(POINTALONGPATH(Geometry9.Path,0.625))	err				#REF!
+travel_a_missing_path_and_a_path_with_no_length	NEARESTPOINTONPATH(Geometry9.Path,4,3)	err				#REF!
+travel_a_missing_path_and_a_path_with_no_length	PATHLENGTH(Geometry9.Path)	err				#REF!
+travel_a_missing_path_and_a_path_with_no_length	DISTTOPATH(Geometry9.Path,1,1)	err				#REF!
+travel_a_missing_path_and_a_path_with_no_length	SEGMENTCOUNT(Geometry9.Path)	err				#REF!
+travel_a_missing_path_and_a_path_with_no_length	PATHSEGMENT(Geometry9.Path,0.5)	err				#REF!
+travel_a_missing_path_and_a_path_with_no_length	ANGLEALONGPATH(Geometry9.Path,0.5)	err				#REF!
+travel_a_missing_path_and_a_path_with_no_length_2	PNTX(POINTALONGPATH(Geometry1.Path,0.5))	err				#REF!
+travel_a_missing_path_and_a_path_with_no_length_2	NEARESTPOINTONPATH(Geometry1.Path,4,3)	err				#REF!
+travel_a_missing_path_and_a_path_with_no_length_2	ANGLEALONGPATH(Geometry1.Path,0)	err				#REF!
+travel_a_missing_path_and_a_path_with_no_length_2	DISTTOPATH(Geometry1.Path,4,3)	err				#REF!
+travel_a_missing_path_and_a_path_with_no_length_2	PATHSEGMENT(Geometry1.Path,0)	err				#REF!
+travel_a_missing_path_and_a_path_with_no_length_2	PATHLENGTH(Geometry1.Path)	u	0.0	DL		
+travel_a_missing_path_and_a_path_with_no_length_2	SEGMENTCOUNT(Geometry1.Path)	n	1.0			
+anglealongpath_vectors	ANGLEALONGPATH(Geometry1.Path,0.625)	u	1.5707963267948966	DA		
+anglealongpath_vectors	ANGLEALONGPATH(Geometry1.Path,0.625,1)	u	0.0	DA		
+anglealongpath_vectors	ANGLEALONGPATH(Geometry1.Path,0.625,2)	u	1.5707963267948966	DA		
+anglealongpath_vectors	ANGLEALONGPATH(Geometry1.Path,0.625,3)	err				#REF!
+boundingboxdist_vectors	BOUNDINGBOXDIST(0)	u	2.0	DL		
+boundingboxdist_vectors	BOUNDINGBOXDIST(1)	u	4.0	DL		
+a_box_with_no_path_is_the_size_and_a_group_holds_its_members	BOUNDINGBOXRECT(0)	u	4.0	DL		
+a_box_with_no_path_is_the_size_and_a_group_holds_its_members	BOUNDINGBOXRECT(1)	u	7.0	DL		
+a_box_with_no_path_is_the_size_and_a_group_holds_its_members	BOUNDINGBOXRECT(2)	u	6.0	DL		
+a_box_with_no_path_is_the_size_and_a_group_holds_its_members	BOUNDINGBOXRECT(3)	u	4.0	DL		
+disttopath_vectors	DISTTOPATH(Geometry1.Path,1,1)	u	1.0	DL		
+disttopath_vectors	DISTTOPATH(Geometry1.Path,1,-1)	u	-1.0	DL		
+disttopath_vectors	DISTTOPATH(Geometry1.Path,4,3)	u	-1.0	DL		
+disttopath_vectors	DISTTOPATH(Geometry1.Path,2,0)	u	0.0	DL		
+disttopath_vectors	DISTTOPATH(Geometry1.Path,2,3)	u	1.0	DL		
+nearestpointonpath_vectors	NEARESTPOINTONPATH(Geometry1.Path,1,1)	n	0.125			
+nearestpointonpath_vectors	NEARESTPOINTONPATH(Geometry1.Path,4,3)	n	0.75			
+nearestpointonpath_vectors_2	NEARESTPOINTONPATH(Geometry1.Path,-5,1)	n	0.0			
+nearestpointonpath_vectors_2	NEARESTPOINTONPATH(Geometry1.Path,9,1)	n	1.0			
+nearestpointonpath_vectors_2	NEARESTPOINTONPATH(Geometry1.Path,2,5)	n	0.5			
+pathlength_vectors	PATHLENGTH(Geometry1.Path,2)	u	5.0	DL		
+pathlength_vectors	PATHLENGTH(Geometry1.Path,1)	u	3.0	DL		
+pathlength_vectors	PATHLENGTH(Geometry1.Path,3)	err				#REF!
+pathlength_vectors	PATHLENGTH(Geometry1.Path,2.9)	u	5.0	DL		
+pathsegment_and_segmentcount_vectors	PATHSEGMENT(Geometry1.Path,0.25)	n	1.0			
+pathsegment_and_segmentcount_vectors	PATHSEGMENT(Geometry1.Path,0.625)	n	2.0			
+pathsegment_and_segmentcount_vectors	PATHSEGMENT(Geometry1.Path,0.375)	n	1.0			
+pathsegment_and_segmentcount_vectors	PATHSEGMENT(Geometry1.Path,0)	n	1.0			
+pathsegment_and_segmentcount_vectors	PATHSEGMENT(Geometry1.Path,1)	n	2.0			
+pathsegment_and_segmentcount_vectors	SEGMENTCOUNT(Geometry1.Path)	n	2.0			
+arguments_are_checked	PNTX(POINTALONGPATH(Geometry1.Path,1.5))	err				#VALUE!
+arguments_are_checked	PNTX(POINTALONGPATH(Geometry1.Path,-0.5))	err				#VALUE!
+arguments_are_checked	ANGLEALONGPATH(Geometry1.Path,2)	err				#VALUE!
+arguments_are_checked	PATHSEGMENT(Geometry1.Path,-1)	err				#VALUE!
+arguments_are_checked	PATHLENGTH(Width)	err				#VALUE!
+arguments_are_checked	PATHLENGTH(3)	err				#VALUE!
+arguments_are_checked	PATHLENGTH()	err				#VALUE!
+arguments_are_checked	PATHLENGTH(Geometry1.Path,1,2)	err				#VALUE!
+arguments_are_checked	POINTALONGPATH(Geometry1.Path)	err				#VALUE!
+arguments_are_checked	NEARESTPOINTONPATH(Geometry1.Path,1)	err				#VALUE!
+arguments_are_checked	ANGLEALONGPATH(Geometry1.Path,1/0)	err				#DIV/0!
+arguments_are_checked	NEARESTPOINTONPATH(Geometry1.Path,REF(),1)	err				#REF!
+a_curve_on_a_shape_of_no_size_has_no_length_and_is_no_error	PATHLENGTH(Geometry1.Path)	u	0.0	DL		
+a_curve_on_a_shape_of_no_size_has_no_length_and_is_no_error	PATHLENGTH(Geometry1.Path,2)	u	0.0	DL		
+a_curve_on_a_shape_of_no_size_has_no_length_and_is_no_error	SEGMENTCOUNT(Geometry1.Path)	n	2.0			
+a_curve_on_a_shape_of_no_size_has_no_length_and_is_no_error	PNTX(POINTALONGPATH(Geometry1.Path,0.5))	err				#REF!
+a_curve_on_a_shape_of_no_size_has_no_length_and_is_no_error	NEARESTPOINTONPATH(Geometry1.Path,1,1)	err				#REF!
+an_infinite_line_is_no_part_of_a_path	PNTX(POINTALONGPATH(Geometry1.Path,0.5))	err				#REF!
+an_infinite_line_is_no_part_of_a_path	ANGLEALONGPATH(Geometry1.Path,0.5)	err				#REF!
+an_infinite_line_is_no_part_of_a_path	NEARESTPOINTONPATH(Geometry1.Path,1,1)	err				#REF!
+an_infinite_line_is_no_part_of_a_path	DISTTOPATH(Geometry1.Path,1,1)	err				#REF!
+an_infinite_line_is_no_part_of_a_path	PATHSEGMENT(Geometry1.Path,0.5)	err				#REF!
+an_infinite_line_is_no_part_of_a_path	PATHLENGTH(Geometry1.Path)	u	0.0	DL		
+an_infinite_line_is_no_part_of_a_path	SEGMENTCOUNT(Geometry1.Path)	n	0.0			

@@ -1,3 +1,4 @@
+//! Why a match is not replaced.
 
 /// Why a match is not replaced.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,4 +27,3 @@ impl Why {
         }
     }
 }
-

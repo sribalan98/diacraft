@@ -1,5 +1,5 @@
 //! The browser shell: finds the canvas, starts eframe's web runner on it and, when that cannot be done, says so on
-//! the page. The only code in the web build that touches the DOM, and it exists on `wasm32` only.
+//! the page. It exists on `wasm32` only, and touches the DOM, as `web_touch.rs` and each module's `web.rs` do.
 //!
 //! WebAssembly aborts on a panic, so nothing here may panic: every browser call that can fail is matched, and a
 //! failure is logged to the console and, where there is a page to show it on, shown there.
@@ -21,7 +21,7 @@ pub fn start() {
         return;
     };
     // The splash picture is the first thing the window shows: it is fetched while the graphics start, and not when the first frame asks for it.
-    crate::web_assets::begin(diacraft_ui_egui::Asset::Splash);
+    crate::assets::web::begin(diacraft_ui_egui::Asset::Splash);
     wasm_bindgen_futures::spawn_local(run(canvas));
 }
 
@@ -34,32 +34,32 @@ async fn run(canvas: HtmlCanvasElement) {
             eframe::WebOptions::default(),
             Box::new(|cc| {
                 // The canvas's pixels are held to the page's size times the device pixel ratio before every frame.
-                crate::web_canvas::install(&cc.egui_ctx);
+                crate::canvas_size::web::install(&cc.egui_ctx);
                 // Files dropped on the page are taken from now on, and the window is asked for a frame when one has been read.
-                crate::web_files::install(&cc.egui_ctx);
+                crate::files::web::install(&cc.egui_ctx);
                 // The keys a browser would act on are taken from now on, and the window is told when the browser offers a window of its own or goes to full screen.
-                let page_host = crate::web_page::WebPage::install(&cc.egui_ctx);
-                // The page's clipboard: copy, cut and paste of shapes, pictures and text through the browser's.
-                let clipboard = crate::web_clipboard::install(&cc.egui_ctx);
+                let page_host = crate::page::web::WebPage::install(&cc.egui_ctx);
+                // The page's clipboard: copy, cut and paste of shapes, pictures and text through the browser's clipboard.
+                let clipboard = crate::clipboard::web::install(&cc.egui_ctx);
                 let app = page::new_app_in_browser(
-                    std::sync::Arc::new(crate::web_files::WebFiles),
-                    std::sync::Arc::new(crate::web_assets::WebAssets),
+                    std::sync::Arc::new(crate::files::web::WebFiles),
+                    std::sync::Arc::new(crate::assets::web::WebAssets),
                     std::sync::Arc::new(page_host),
                     // The stencil files, fetched from `stencils/` beside the app when a stencil is opened or a command needs one.
-                    std::sync::Arc::new(crate::web_stencils::WebStencils),
+                    std::sync::Arc::new(crate::stencils::web::WebStencils),
                 )
                 .with_system_clipboard(Box::new(clipboard));
                 // The person's settings are the page's `localStorage`, within a budget of 1 MiB.
-                let storage = crate::prefs::StorageHost::new(crate::web_prefs::LocalStorage);
+                let storage = crate::prefs::StorageHost::new(crate::prefs::web::LocalStorage);
                 let app = page::with_prefs_in_browser(app, std::sync::Arc::new(storage));
                 // The stencils the person keeps are the page's `localStorage` too, within a budget of 2 MiB of their own.
-                let my_shapes = crate::my_shapes::BrowserStore::new(crate::web_prefs::LocalStorage);
+                let my_shapes = crate::my_shapes::BrowserStore::new(crate::prefs::web::LocalStorage);
                 let app = page::with_my_shapes_in_browser(app, std::sync::Arc::new(my_shapes));
                 let app = page::with_languages(app, diacraft_i18n::system_languages(), &address_query());
                 // The catalog of the language the window starts in is fetched while the graphics start, as the splash picture is.
                 let code = app.display_language_code();
                 if let Some(asset) = diacraft_ui_egui::Asset::catalog(code).filter(|_| !diacraft_i18n::has_rows(code)) {
-                    crate::web_assets::begin(asset);
+                    crate::assets::web::begin(asset);
                 }
                 // A phone's keyboard rises only for a focus made inside the touch that asks for it.
                 if let Some(canvas) = self::canvas() {

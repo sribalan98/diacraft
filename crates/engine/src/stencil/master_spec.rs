@@ -1,3 +1,19 @@
+//! One master of the stencil.
+
+use std::sync::LazyLock;
+
+use diacraft_doc::{DocError, Document, Master};
+
+use super::catalogue;
+use super::index;
+use super::records;
+use super::scale;
+use super::{Co, ConnectorLook, Dress, Identity, MasterError, More, Outline, PartKind, Point, Role, Sizes, TextBox, Units};
+use super::{bring, cloud_import, find_same_master, hooks, line_ends, meta, quick, stencils, store, tables_drop_filled, xfunc};
+
+/// The most masters a master brings in a chain (a master that brings another that brings another): a chain past it is left as far as it went.
+pub(super) const MAX_BRING_DEPTH: usize = 4;
+
 /// One master of the stencil.
 pub struct MasterSpec {
     /// A stable lowercase id, optionally namespaced (`arrows.right`). Accepted by `shape.drop`, as is the name.
@@ -8,13 +24,19 @@ pub struct MasterSpec {
     pub height: f64,
     /// The series and the ordinal in it, which make the GUID ([`MasterSpec::guid`]): stable, and independent of display names and catalogue order. The series is the four
     /// hexadecimal digits the GUID holds (0 to 65,535), one for each stencil. The families' tables are keyed by it. A master renewed writes another ordinal ([`MasterSpec::written_identity`]).
+    pub(super) identity: (u16, u16),
     pub(super) outline: Outline,
     pub(super) points: &'static [Point],
+    /// What the master wears besides its outline: `More::NONE` for the masters of the first seven stencils.
+    pub(super) more: &'static More,
+}
+
 /// What the table of the built-in masters' `BaseID`s holds of each: the shipped stencil that holds the master (none for a hidden master, a line end), and the master.
 type GuidEntry = (Option<&'static str>, &'static MasterSpec);
 
 impl MasterSpec {
     /// The record of the stencil index the descriptor is made of, for a master the program holds no table of.
+    pub(super) fn record(&self) -> Option<&'static index::Master> {
         match self.outline {
             Outline::Record(record) => Some(record),
             _ => None,
@@ -22,6 +44,7 @@ impl MasterSpec {
     }
 
     /// Whether the master's stencil holds it at a drawing scale (`scale.rs`), so that a listing says its size in drawing units.
+    pub(super) fn is_scaled(&self) -> bool {
         match self.record() {
             Some(record) => record.scaled,
             None => scale::of(self, Units::Us).is_some(),
@@ -29,6 +52,7 @@ impl MasterSpec {
     }
 
     /// The sizes a source gives that make no variant of the master, where it holds some.
+    pub(super) fn observed_sizes(&self) -> Option<Sizes> {
         match self.record() {
             Some(record) => records::observed(record.observed_us, record.observed_metric),
             None => {
@@ -38,6 +62,7 @@ impl MasterSpec {
     }
 
     /// The line-end numbers and the pattern of a one-dimensional master.
+    pub(super) fn ends(&self) -> Option<(u8, u8, u8)> {
         match self.record() {
             Some(record) => record.ends,
             None => self.look().map(|look| look.numbers()),
@@ -53,9 +78,13 @@ impl MasterSpec {
     }
 
     /// The `BaseID` of this master: fixed, so a drawing that already holds the master is found again (a copy keeps its `BaseID`). The `UniqueID` is another
+    /// (`MasterSpec::unique_id`). Ours: no spec gives a form.
     /// `{D1AC<series as four hex digits>-0000-4000-8000-<ordinal as twelve>}`: Basic Shapes are `D1AC0001`, Basic
     /// Flowchart `D1AC0002`, each numbered from 1, and the second batch's stencils series 9 to 21 and the hidden line ends 22. A series past 255 is spelt the same way (`D1AC0100` for 256,
     /// up to `D1ACFFFF` for 65,535). A master with a US and a metric size has a `BaseID` for each ([`MasterSpec::guid_for`]).
+    /// The ordinal is the one the master writes: for the masters `meta::renewed` lists (the 119, the 21 whose text block or colour
+    /// changed, those changed later and Basic Shapes' masters that hold no `ObjType`) it is not the one the descriptor declares
+    /// ([`MasterSpec::written_identity`]).
     pub(crate) fn guid(&self) -> String {
         let (series, at) = self.written_identity();
         meta::guid_text(series, 0, at)
@@ -70,6 +99,7 @@ impl MasterSpec {
 
     /// [`MasterSpec::connection_offsets`] for a box of `width` by `height`: the places that follow the size (shares of it) move with it, a fixed distance does not. A drop beyond the
     /// range of eight of the page's drawing scale has the master's size times the ratio.
+    pub(super) fn connection_offsets_at(&self, width: f64, height: f64) -> Vec<(f64, f64)> {
         match self.record() {
             Some(record) => {
                 let value = |[w, h, min, k, rad, rs]: index::Coordinate| Co { w, h, min, k, rad, rs }.value(width, height);
@@ -97,6 +127,7 @@ impl MasterSpec {
     }
 
     /// The line ends, pattern and route of a one-dimensional master.
+    pub(super) fn look(&self) -> Option<&ConnectorLook> {
         match &self.outline {
             Outline::Connector(look) | Outline::Fixed1D { look, .. } => Some(look),
             _ => None,
@@ -112,6 +143,7 @@ impl MasterSpec {
     }
 
     /// The dress of the master, when it has one.
+    pub(super) fn dress(&self) -> Option<&'static Dress> {
         self.more.dress
     }
 
@@ -125,6 +157,7 @@ impl MasterSpec {
     }
 
     /// Whether the master is a container (the container role of its dress: a package, a subject): a shape dropped inside it joins it, and the AutoConnect strip passes over it.
+    pub(super) fn is_container(&self) -> bool {
         match self.record() {
             Some(record) => record.container,
             None => self.dress().is_some_and(|d| matches!(d.role, Role::Container { .. })),
@@ -149,6 +182,7 @@ impl MasterSpec {
 
     /// Whether the AutoConnect strip may offer this master: it is no connector, no part of a structure, no container, **no shape that no connector joins** (a title or a key: the strip adds
     /// a shape and joins it to the one it came from), and in a stencil that feeds the strip.
+    pub(super) fn on_strip(&self) -> bool {
         if let Some(record) = self.record() {
             return record.strip;
         }
@@ -160,6 +194,7 @@ impl MasterSpec {
     }
 
     /// Where the text goes.
+    pub(super) fn text_box(&self) -> TextBox {
         self.outline.text_box()
     }
 
@@ -177,6 +212,14 @@ impl MasterSpec {
     /// inches, not held to the row's axes), as one `sheet.set_cells` request (`{writes: [{page, id, cell, formula, force?}]}`); `None` leaves the drag to the generic rule
     /// of `draw::controls`. **The one place a stencil family gives a master a construction of its own**: a family adds its master here, and the window's
     /// gesture and `shape.move_control` reach it unchanged. Silt Chain's Length is the one so far.
+    pub(crate) fn control_drag_writes(
+        &self,
+        doc: &diacraft_doc::Document,
+        page: u32,
+        id: u32,
+        row: &str,
+        delta: (f64, f64),
+    ) -> Option<serde_json::Value> {
         hooks::control_drag_writes(self, doc, page, id, row, delta)
     }
 }
@@ -312,3 +355,5 @@ fn ensure_master_within(doc: &mut Document, spec: &MasterSpec, units: Units, dep
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/stencil/master_spec/tests.rs"]
+mod tests;

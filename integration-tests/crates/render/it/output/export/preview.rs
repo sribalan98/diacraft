@@ -12,8 +12,8 @@ use diacraft_render::limits::{
 use diacraft_render::{Clock, Limits, Parallel, Rendered, Renderer, SkipKind, View};
 use diacraft_testkit::build::ShapeBuilder;
 
-use crate::meta_build::*;
-use crate::pictures::foreign;
+use crate::painting::picture::pictures::foreign;
+use crate::support::meta_build::*;
 use crate::support::*;
 
 /// The work of a shape entered and drawn.
@@ -21,6 +21,7 @@ const DRAWN: u64 = WORK_PER_SHAPE + WORK_PER_DRAWN_SHAPE;
 
 /// The kinds that say a frame was cut by a time.
 const TIMED: [SkipKind; 2] = [SkipKind::FrameBudget, SkipKind::TextBudget];
+
 /// A clock for which every deadline has passed by the time a frame looks: each reading is an hour after the one before.
 fn late() -> Clock {
     Clock::stepping(Duration::from_secs(3_600))
@@ -88,7 +89,6 @@ fn pictures(count: u32, data: &ForeignData, shared: bool, side: f64) -> Vec<Shap
         })
         .collect()
 }
-
 
 #[test]
 fn a_stepped_clock_passes_every_deadline_of_the_windows_limits() {

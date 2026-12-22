@@ -8,9 +8,9 @@ use diacraft_engine::{Session, theme::theme_style_id};
 use diacraft_render::SkipKind;
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape};
-use crate::format::{fv, render};
-use crate::native_common::{Dir, opened};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::formatting::shape_cells::format::{fv, render};
+use crate::support::native_common::{Dir, opened};
 use crate::{blank_session, check_session, run};
 
 /// The 16 effect cells the `Theme` style holds with the theme's marker, in the order.

@@ -1,22 +1,19 @@
 //! What an edit changed: the cells that differ between a document and the one the edit started from.
 //!
-//! An editing command works out the page it edited ([`crate::commit_changed`]). It must not write the cached value of a cell it did not touch
-//! and nothing that reads one it touched: on a file from another application a cell's saved value is the other application's, and where
-//! this evaluator would give another result, working it out and writing it would change a cell nobody edited. So the command says what it
-//! changed, and what it changed is found here by comparing the document with the copy it began from. The comparison costs what the edit
-//! wrote: a shape, a sheet, a section and a row are each behind an `Arc` that an edit replaces only where it writes, so everything whose
-//! pointer is the same is skipped, and only the shapes an edit replaced are compared cell by cell.
+//! An editing command works out the page it edited ([`crate::commit_changed`]) and must not write the cached value of a cell that it did not touch and that
+//! reads nothing it touched: on a file from another application, a cell's saved value is the other application's. The comparison costs what the edit
+//! wrote, for an edit replaces a shape, a sheet, a section or a row (each behind an `Arc`) only where it writes. An edit it cannot follow cell by cell sets
+//! [`Changes::whole_page`], and the answer carries the document the edit started from ([`Changes::since`]).
 //!
-//! **What it finds.** For one page: the cells of its sheet and of its shapes that were written, added or taken away (by address, so a cell in a
-//! row is found by its row's key); the shapes that were added, or whose master changed, which count as new in every cell they hold or
-//! inherit ([`Changes::fresh`]); the `ID`s of the shapes that were taken out; and the connectors whose `Connect` rows changed. Two shapes of one
-//! list with one `ID` are told apart by their order among the shapes of that chain, and a row with no key by its place among the rows of no key
-//! of its section (whose change is a change of the section as a whole): neither is a reason to give up. **When it gives up.** A
-//! change outside the page's own shapes and sheet (a style, a master that was not only added, the document's sheet, the colours), a style link of
-//! the page's sheet that changed, or a tree too large to index sets [`Changes::whole_page`], and the caller works out every cell of the page,
-//! which writes more: the cached value of every cell the page holds that this evaluator gives another result for. Such an answer carries the document
-//! the edit started from ([`Changes::since`]), so that the cells an instance inherits are given to it only where the edit changed them, and the masters'
-//! cells the edit changed are worked out (`commit.rs`).
+//! `docs/recalculation.md`, "What an edit changed", gives what it finds and when it gives up.
+
+mod known_shapes;
+mod section_formulas;
+mod since;
+pub use since::Since;
+
+pub(crate) use known_shapes::KnownShapes;
+pub(crate) use section_formulas::SectionFormulas;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -27,9 +24,9 @@ use diacraft_doc::{
 };
 use diacraft_sort::SharedSort as _;
 
-use crate::index::ReaderIndex;
-use crate::pages::PageNames;
-use crate::parts::PartNames;
+use crate::eval::references::parts::PartNames;
+use crate::propagate::index::ReaderIndex;
+use crate::propagate::pages::PageNames;
 
 /// The most numbers the places and `ID`s of all the shapes of a part may come to (a shape deep in a tree holds a copy of the way to it): past
 /// it a part is not compared by `ID`, and the page is worked out whole. A page of ten thousand shapes in a tree of depth 20 is two million.
@@ -79,7 +76,7 @@ pub struct Changes {
     /// engine for a write on the sheets no page holds, whose pages it works out next. The sheets no page holds that take one are gone after whatever this says.
     pub heirs_worked: bool,
     /// The commit is for the readers of what was written, and there may be none (the rows of a route, written after the recalculation of the edit that moved the connector, and the
-    /// label cells with them: [`Changes::sections`] names the rows). **The cells in [`Changes::cells`] hold the values that were written to them** and are not worked out, as they are otherwise: what reads
+    /// label cells with them, [`Changes::sections`] names the rows). **The cells in [`Changes::cells`] hold the values that were written to them** and are not worked out, as they are otherwise: what reads
     /// them (and the rows) is. A commit that finds no cell to work out is no commit: nothing is worked out, and the counts of `work` do not move, so that an edit on a page that
     /// nothing reads a route on makes the one commit it made. `changes_between` never sets it.
     pub only_if_read: bool,
@@ -95,7 +92,6 @@ pub struct Changes {
     pub part_names: PartNames,
 }
 
-/// The document an edit started from ([`Changes::since`]), shared. Two are equal when both say none, or both hold equal documents: it says what the
 /// The shapes of one page, each with its place, the `ID`s from the top down to it (its identity across an edit that removes a sibling, which
 /// moves the places of the ones after it), and the shape.
 struct Placed<'a> {
@@ -106,7 +102,6 @@ struct Placed<'a> {
 /// A shape's identity across an edit: the `ID`s from the top down to it, and how many shapes before it (a group before its members, a shape
 /// before its next sibling) have that same chain. The count is 0 for every shape of a tree whose lists hold each `ID` once.
 type ShapeKey = (Vec<u32>, u32);
-
 
 impl Changes {
     /// Whether nothing changed.
@@ -155,7 +150,6 @@ pub(crate) fn each_section_cell<'a>(section: &'a Section, mut f: impl FnMut(Cell
     }
 }
 
-    fn of(&mut self, section: &Arc<Section>) -> std::rc::Rc<[FormulaCell]> {
 /// Calls `f` with the address of every cell of `sheet` that holds a formula (and it) or inherits one (and none), in the order [`each_cell`] meets them: the sheet's own
 /// cells walked, and each section's cells from `memo`, listed once for the section.
 pub(crate) fn each_formula(sheet: &Sheet, memo: &mut SectionFormulas, mut f: impl FnMut(&CellAddr, Option<&Arc<Formula>>)) {
@@ -176,8 +170,8 @@ pub(crate) fn each_formula(sheet: &Sheet, memo: &mut SectionFormulas, mut f: imp
 ///
 /// **Two shapes of one list with one `ID`** (a file may hold a deleted member, `Del="1"`, beside a live one of its `ID`, and the reader
 /// keeps both) are told apart by their order: the first is `(chain, 0)`, the next `(chain, 1)`, and so on, so an edit that leaves the tree's shape as it
-/// was (a move, a cell written) is compared shape by shape. Such a page used to be worked out whole, which wrote the cached value of every cell
-/// this evaluator gives another result for and added the inherited cells of every instance on the page: rows of shapes the edit never reached.
+/// was (a move, a cell written) is compared shape by shape. Worked out whole, such a page would have the cached value written of every cell this
+/// evaluator gives another result for, and the inherited cells of every instance on it added: rows of shapes the edit never reached.
 /// Only an edit that takes out or adds a shape of a repeated `ID` can pair two shapes that are not the same; their cells then count as changed,
 /// which works out more than it needs and never less.
 fn index_shapes(top: &ShapeList) -> Option<HashMap<ShapeKey, Placed<'_>>> {
@@ -276,7 +270,7 @@ fn diff_sheets(out: &mut Changes, sheet_ref: &SheetRef, a: &Sheet, b: &Sheet) ->
         diff_cells(&mut out.cells, sheet_ref, &before.cells, &after.cells, &in_section);
         // A row with no key (a row of a section keyed by name that has no `N`, which a file may hold) is named by no reference: it is paired with the
         // row of no key at its place among them, and one that differs, comes or goes changes the section as a whole (what a function that reads every
-        // row reads), as a row that took another type does. Such a sheet used to be no sheet `changes_between` could compare.
+        // row reads), as a row that took another type does. Such a sheet is a sheet `changes_between` can compare.
         if !same_keyless_rows(before, after) {
             out.rows.push((sheet_ref.clone(), key.clone(), None));
         }
@@ -380,8 +374,8 @@ pub fn changes_between(before: &Document, after: &Document, page: u32) -> Change
 
 /// [`changes_between`] with a [`ReaderIndex`], which remembers the page whose shapes it indexed by `ID` and found no two alike, so that the next comparison of that page
 /// with an edit of it need not do the pass again: two copies of the page that hold the same `ID`s in the same places are compared in step, and what is the same allocation is
-/// skipped, so the comparison costs what the edit replaced (it was a pass over 12,000 shapes, with a vector and a hash entry for each, for every edit). The answer
-/// is the answer of [`changes_between`], the same cells in the same order (`affected/tests.rs` holds the two to it over generated pages, with duplicate `ID`s among them).
+/// skipped, so the comparison costs what the edit replaced (without it, a pass over 12,000 shapes, with a vector and a hash entry for each, for every edit). The answer
+/// is the answer of [`changes_between`], the same cells in the same order (`unit-tests/crates/calc/src/propagate/affected/tests.rs` holds the two to it over generated pages, with duplicate `ID`s among them).
 pub fn changes_between_with(index: &mut ReaderIndex, before: &Document, after: &Document, page: u32) -> Changes {
     changes_between_in(Some(index.known_shapes()), before, after, page)
 }
@@ -435,8 +429,6 @@ fn page_unchanged(old: &Arc<Page>, new: &Arc<Page>, page: u32) -> bool {
     found == Changes::default()
 }
 
-    indexed: Option<Arc<Page>>,
-    fn covers(&mut self, page: &Arc<Page>) -> bool {
 /// What one shape that is not the same allocation as it was changed: it is new in every cell if its master or its `Del` changed, and else its cells that differ. `false`
 /// when the comparison of its sheets gave up (they differ in a way that is not a cell): the shape counts as new in every cell, as the comparison by `ID` says.
 fn shape_changes(was: &Shape, now: &Shape, sheet_ref: &SheetRef, changes: &mut Changes) -> bool {
@@ -500,20 +492,13 @@ fn compare_page(old: &Arc<Page>, new: &Arc<Page>, page: u32, changes: &mut Chang
     // The shapes, in step, when the copy before is one whose `ID`s are known to be in order and the two hold the same `ID`s in the same places: the answer is the one the
     // comparison by `ID` below gives, and costs what the edit replaced.
     let mut in_step = false;
-    #[cfg(test)]
     let known_was_asked = known.is_some();
     if let Some(known) = known
         && known.covers(old)
     {
         let mut found = Changes::default();
         if let Some(calm) = compare_in_step(&old.shapes, &new.shapes, owner, &mut Vec::new(), &mut found) {
-            #[cfg(test)]
-            {
-                crate::index::tally::bump(&crate::index::tally::IN_STEP);
-                if !calm {
-                    crate::index::tally::bump(&crate::index::tally::GAVE_UP_IN_STEP);
-                }
-            }
+            crate::tally::compared_in_step(calm);
             // A comparison of two sheets gave up, and the two lists hold what is the same in content: the comparison by `ID` skips lists that are equal and says nothing of them.
             if !(calm || old.shapes != new.shapes) {
                 found = Changes::default();
@@ -526,10 +511,7 @@ fn compare_page(old: &Arc<Page>, new: &Arc<Page>, page: u32, changes: &mut Chang
         }
     }
     if !in_step && old.shapes != new.shapes {
-        #[cfg(test)]
-        if known_was_asked {
-            crate::index::tally::bump(&crate::index::tally::BY_ID);
-        }
+        crate::tally::by_id(known_was_asked);
         let (Some(before), Some(after)) = (index_shapes(&old.shapes), index_shapes(&new.shapes)) else {
             changes.whole_page = true;
             return;

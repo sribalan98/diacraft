@@ -1,0 +1,28 @@
+case	keys	w	h	angle	text_angle	flip_x	flip_y	pin0_x	pin0_y	pin1_x	pin1_y	pin2_x	pin2_y	pin3_x	pin3_y	pin_x	pin_y
+frames		1.0	0.6	0.0	0.0	false	false										
+frames	direction=south;	0.6	1.0	-90.0	90.0	false	false										
+frames	direction=west;	1.0	0.6	180.0	180.0	false	false										
+frames	direction=north;	0.6	1.0	90.0	-90.0	false	false										
+frames	direction=west;rotation=30;	1.0	0.6	150.0	180.0	false	false										
+frames	direction=south;rotation=30;	0.6	1.0	-120.0	90.0	false	false										
+frames	direction=north;rotation=30;	0.6	1.0	60.0	-90.0	false	false										
+frames	direction=south;flipV=1;	0.6	1.0	-90.0	-90.0	true	false										
+frames	direction=south;flipH=1;	0.6	1.0	-90.0	-90.0	false	true										
+frames	direction=west;flipH=1;	1.0	0.6	180.0	180.0	true	false										
+frames	direction=north;flipH=1;	0.6	1.0	90.0	90.0	false	true										
+frames	direction=south;flipH=1;flipV=1;	0.6	1.0	-90.0	90.0	true	true										
+frames	direction=west;flipV=1;flipH=1;	1.0	0.6	180.0	180.0	true	true										
+frames	direction=north;flipV=1;	0.6	1.0	90.0	90.0	true	false										
+places	labelPosition=right;							Width*1.5	Height*0.5	Width*0.5	Height*1.5	-Width*0.5	Height*0.5	Width*0.5	-Height*0.5		
+places	labelPosition=left;							-Width*0.5	Height*0.5	Width*0.5	-Height*0.5	Width*1.5	Height*0.5	Width*0.5	Height*1.5		
+places	verticalLabelPosition=top;							Width*0.5	Height*1.5	-Width*0.5	Height*0.5	Width*0.5	-Height*0.5	Width*1.5	Height*0.5		
+places	verticalLabelPosition=bottom;							Width*0.5	-Height*0.5	Width*1.5	Height*0.5	Width*0.5	Height*1.5	-Width*0.5	Height*0.5		
+v65_a_flip_does_not_move_a_label_beside_its_shape	labelPosition=right;align=left;															Width*1.5	Height*0.5
+v65_a_flip_does_not_move_a_label_beside_its_shape	labelPosition=right;align=left;flipH=1;															-Width*0.5	Height*0.5
+v65_a_flip_does_not_move_a_label_beside_its_shape	labelPosition=right;align=left;flipV=1;															Width*1.5	Height*0.5
+v65_a_flip_does_not_move_a_label_beside_its_shape	labelPosition=right;align=left;flipH=1;flipV=1;															-Width*0.5	Height*0.5
+v65_a_flip_does_not_move_a_label_beside_its_shape	labelPosition=left;align=right;flipH=1;															Width*1.5	Height*0.5
+v65_a_flip_does_not_move_a_label_beside_its_shape	verticalLabelPosition=bottom;verticalAlign=top;															Width*0.5	-Height*0.5
+v65_a_flip_does_not_move_a_label_beside_its_shape	verticalLabelPosition=bottom;verticalAlign=top;flipV=1;															Width*0.5	Height*1.5
+v65_a_flip_does_not_move_a_label_beside_its_shape	verticalLabelPosition=top;verticalAlign=bottom;flipV=1;															Width*0.5	-Height*0.5
+v65_a_flip_does_not_move_a_label_beside_its_shape	verticalLabelPosition=bottom;verticalAlign=top;flipH=1;															Width*0.5	-Height*0.5

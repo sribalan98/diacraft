@@ -1,27 +1,25 @@
 //! The shells: what of an object rides in the DiaCraft solution part, and how it is put back.
 //!
-//! **A shell is a copy of an object with nothing in it but what the VSDX file cannot say**: the `odf` and `native` sides of its extension slots (the `vsdx` side is the file's own
-//! and is written natively), and the places that hold them. Every cell, value and formula stays out of it (no cell is copied). A shell is encoded by the codec of the model
-//! (`diacraft_sheetxml::model`, the fragment of one shape, page, master, style or document) and read back by it, so that whatever the codec can say, the carrier can carry.
-//!
-//! **Where a shell finds its place again** is by position and not by name, since the stamp of the native outputs beside it (`stamp.rs`) says that the file's structure is the one the
-//! shell was made beside: a section is its place in the sheet's list, a row its place in the section's, a connect its place in the list (a font is found by its name, and by its place in the table when the table holds more than one of a name: the faces an `.odg` declares share a family, which
-//! is the name a table of VSDX calls a face by). The position is
-//! the `at` attribute of the element's `raw` attributes in the shell (the shell is thrown away once its slots are copied, so the attribute is the carrier's own and is never put on
-//! an object). A text part that rides (a bookmark, a field the `.odg` reader kept) sits between the characters, which VSDX writes natively; its place is the number of markers (`Cp`,
-//! `Pp`, `Tp`, `Fld`, VSDX's own `Raw`) before it and the bytes of characters since the last of them.
+//! **A shell is a copy of an object with nothing in it but what the VSDX file cannot say**: the `odf` and `native` sides of its extension slots (the `vsdx` side is the
+//! file's own and is written natively), and the places that hold them. Every cell, value and formula stays out of it (no cell is copied). A shell is encoded by the
+//! codec of the model (`diacraft_sheetxml::model`, the fragment of one shape, page, master, style or document) and read back by it, so that whatever the codec can say,
+//! the carrier can carry. **A shell finds its place again by position and not by name** ([`AT`]), since the stamp of the native outputs beside it (`stamp.rs`) says that
+//! the file's structure is the one the shell was made beside: a section is its place in the sheet's list, a row its place in the section's, a connect its place in the
+//! list. A font is found by its name, and by its place in the table when the table holds more than one of a name: the faces an `.odg` declares share a family, which is
+//! the name a table of VSDX calls a face by. [`text_shell`] says where a text part that rides stands.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use diacraft_doc::{
-    Cell, CellExtra, Cells, Connect, Connects, DocProps, Document, Ext, FaceName, Format, Kept, Master, OdfShape, Page, Part, Passthrough, Placed,
+    Cell, CellExtra, Cells, Connect, Connects, DocProps, Document, Ext, ExtSide, FaceName, Format, Master, OdfShape, Page, Part, Passthrough, Placed,
     RawAttrs, RawNode, Row, Rows, Section, Shape, SharedVec, Sheet, Style, Text, TextPart,
 };
 
 use crate::work;
 
-/// The name of the attribute of a shell element that says where it stood: its position in its list.
+/// The name of the attribute of a shell element that says where it stood: its position in its list, in the element's `raw` attributes. It is the carrier's own: the
+/// shell is thrown away once its slots are copied, so the attribute is never put on an object.
 pub(crate) const AT: &str = "at";
 
 // ------------------------------------------------------------------------------------------------------------------------ shared sheets
@@ -48,28 +46,17 @@ impl Sheets {
 
 /// What of a slot rides: its `odf` and `native` sides, and nothing of its `vsdx` side.
 pub(crate) fn carried<T: Default + Clone + PartialEq>(slot: &Ext<T>) -> Ext<T> {
-    let mut out: Ext<T> = Ext::default();
-    if let Some(data) = slot.get() {
-        let side = out.make_mut();
-        side.odf = data.odf.clone();
-        side.native = data.native.clone();
-        out.tidy();
-    }
-    out
+    slot.carried_except(ExtSide::Vsdx)
 }
 
 /// Whether a slot holds something that rides.
 pub(crate) fn rides<T: Default + Clone + PartialEq>(slot: &Ext<T>) -> bool {
-    slot.get().is_some_and(|data| data.odf != T::default() || data.native != Kept::default())
+    slot.rides_except(ExtSide::Vsdx)
 }
 
 /// Puts what rides in `shell` into `slot`: the `odf` and `native` sides, replaced; the `vsdx` side, which the file gave, as it is.
 pub(crate) fn put<T: Default + Clone + PartialEq>(slot: &mut Ext<T>, shell: &Ext<T>) {
-    let Some(data) = shell.get() else { return };
-    let side = slot.make_mut();
-    side.odf = data.odf.clone();
-    side.native = data.native.clone();
-    slot.tidy();
+    slot.put_except(ExtSide::Vsdx, shell);
 }
 
 fn at(position: usize) -> RawAttrs {
@@ -202,7 +189,9 @@ pub(crate) fn rides_in_text(part: &TextPart) -> bool {
     matches!(part, TextPart::OdfRaw(_) | TextPart::NativeRaw(_))
 }
 
-/// The shell of a text and the place of each part of it that rides, or `None`: the text's slot, and the parts VSDX has no place for.
+/// The shell of a text and the place of each part of it that rides, or `None`: the text's slot, and the parts VSDX has no place for. A part that rides (a bookmark, a
+/// field the `.odg` reader kept) sits between the characters, which VSDX writes natively: its place is the number of markers (`Cp`, `Pp`, `Tp`, `Fld`, VSDX's own
+/// `Raw`) before it and the bytes of characters since the last of them.
 pub(crate) fn text_shell(text: &Text) -> Option<(Text, Vec<(u32, u32)>)> {
     let (mut markers, mut since) = (0u32, 0u32);
     let (mut parts, mut places) = (Vec::new(), Vec::new());
@@ -397,13 +386,24 @@ pub(crate) fn page_shell(page: &Page, sheets: &mut Sheets) -> Option<Page> {
     Some(shell)
 }
 
-pub(crate) fn page_put(real: &mut Page, shell: &Page) -> usize {
-    put(&mut real.ext, &shell.ext);
+fn object_put<T: Default + Clone + PartialEq>(
+    ext: &mut Ext<T>,
+    sheet: &mut Arc<Sheet>,
+    connects: &mut Connects,
+    shell_ext: &Ext<T>,
+    shell_sheet: &Sheet,
+    shell_connects: &Connects,
+) -> usize {
+    put(ext, shell_ext);
     let mut lost = 0;
-    if !diacraft_sheetxml::build::sheet_is_empty(&shell.sheet) || !shell.sheet.ext.is_empty() {
-        lost += sheet_put(Arc::make_mut(&mut real.sheet), &shell.sheet);
+    if !diacraft_sheetxml::build::sheet_is_empty(shell_sheet) || !shell_sheet.ext.is_empty() {
+        lost += sheet_put(Arc::make_mut(sheet), shell_sheet);
     }
-    lost + connects_put(&mut real.connects, &shell.connects)
+    lost + connects_put(connects, shell_connects)
+}
+
+pub(crate) fn page_put(real: &mut Page, shell: &Page) -> usize {
+    object_put(&mut real.ext, &mut real.sheet, &mut real.connects, &shell.ext, &shell.sheet, &shell.connects)
 }
 
 pub(crate) fn master_shell(master: &Master, sheets: &mut Sheets) -> Option<Master> {
@@ -416,12 +416,7 @@ pub(crate) fn master_shell(master: &Master, sheets: &mut Sheets) -> Option<Maste
 }
 
 pub(crate) fn master_put(real: &mut Master, shell: &Master) -> usize {
-    put(&mut real.ext, &shell.ext);
-    let mut lost = 0;
-    if !diacraft_sheetxml::build::sheet_is_empty(&shell.sheet) || !shell.sheet.ext.is_empty() {
-        lost += sheet_put(Arc::make_mut(&mut real.sheet), &shell.sheet);
-    }
-    lost + connects_put(&mut real.connects, &shell.connects)
+    object_put(&mut real.ext, &mut real.sheet, &mut real.connects, &shell.ext, &shell.sheet, &shell.connects)
 }
 
 pub(crate) fn style_shell(style: &Style, sheets: &mut Sheets) -> Option<Style> {
@@ -444,7 +439,7 @@ pub(crate) fn style_put(real: &mut Style, shell: &Style) -> usize {
 /// The shell of the document: its slot, the faces that hold something, and its sheet's places. `None` when nothing rides.
 pub(crate) fn document_shell(doc: &Document, sheets: &mut Sheets) -> Option<Document> {
     // A face is found again by its name, and by its place in the table among the faces of that name: a drawing that was never saved is given the faces its cells name beside its own, so the
-    // table's order is not always the model's, and the faces an `.odg` declares are several of one name (GATE1622-CROSS-FONTNAME: three declarations of one family were put on one face).
+    // table's order is not always the model's, and the faces an `.odg` declares are several of one name (three declarations of one family were put on one face).
     let fonts: Vec<FaceName> = doc
         .fonts
         .iter()
@@ -479,7 +474,7 @@ pub(crate) fn parts_shell(doc: &Document, parts: &[Arc<Part>]) -> Option<Documen
 
 /// Puts the faces of a document's shell on the faces of `real`'s table, **each on the face it stood on**: the face at the place the shell says, when it has the shell face's name, and else the first face
 /// of that name that no shell face took (another program rewrote the table). Two shell faces of one name are two faces: the faces an `.odg` declares are several of one family, the name a VSDX
-/// table finds a face by, and each is put on a face of its own (GATE1622-CROSS-FONTNAME: all three went on the first, and the last declaration was the only one left). **A shell face that the table has
+/// table finds a face by, and each is put on a face of its own (all three went on the first, and the last declaration was the only one left). **A shell face that the table has
 /// no face left for** (another program rewrote the table, and left fewer faces of the name) **is a face of the table's own again, at its end**, with the data it carried, as the shell of an `.odg` does
 /// (`faces_put` of the `odg` crate's shell): a style the model holds whole names its declaration, and a table without it would leave the name with no face to be written. → how many are left out, which is
 /// the ones past the most faces a table holds ([`diacraft_doc::MAX_DEFINITIONS`]). Each is a step, and each face of the table is looked at twice at most.
@@ -541,13 +536,5 @@ pub(crate) fn document_put(real: &mut Document, shell: &Document) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    /// Three declarations of one family, which a VSDX table names by the family: the faces an `.odg` of GATE1622-CROSS-FONTNAME's vector declares.
-        let model =
-            document_of(vec![declared_face("Liberation Mono", "Mono"), plain_face("Liberation Mono"), declared_face("Liberation Mono", "Mono2")]);
-        assert_eq!(
-            file.fonts.iter().map(|f| &*f.name_u).collect::<Vec<_>>(),
-            ["DejaVu Sans", "Liberation Mono", "Liberation Mono", "Liberation Mono"]
-        );
-}
+#[path = "../../../../unit-tests/crates/vsdx/src/carry/shell/tests.rs"]
+mod tests;

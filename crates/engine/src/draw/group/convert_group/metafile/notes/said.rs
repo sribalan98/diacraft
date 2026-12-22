@@ -1,8 +1,11 @@
-use diacraft_svg::read::{Note, NoteKind};
+//! Something shown differently, or left out.
+
+use diacraft_metafile::Detail;
+use diacraft_svg::read::NoteKind;
 
 /// Something shown differently, or left out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(in super::super) enum Said {
+pub(in super::super::super) enum Said {
     /// What the SVG reader counts too, in its words.
     Reader(NoteKind),
     /// A clip that cut an item which is kept whole.
@@ -37,17 +40,5 @@ impl Said {
             Said::Record(Detail::CutShort) => "the file is cut short",
             Said::Record(Detail::CapReached) => "the file holds more than DiaCraft draws",
         }
-    }
-}
-    pub fn add(&mut self, said: Said) {
-        self.add_n(said, 1);
-    }
-
-    pub fn add_n(&mut self, said: Said, n: u32) {
-    pub fn of_reader(notes: &[Note]) -> Notes {
-    pub fn report(&mut self, report: &Report) {
-    pub fn absorb(&mut self, other: &Notes) {
-    pub fn lines(&self) -> impl Iterator<Item = String> + '_ {
-        self.0.iter().map(|(said, n)| format!("{} ({n})", said.words()))
     }
 }

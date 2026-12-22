@@ -146,6 +146,8 @@ impl<'a> Reader<'a> {
             reader.data(child, inside, Origin::ProcessData, role)
         })
     }
+}
+
 /// The kind of an event definition, by the name of its element.
 pub(super) fn trigger(local: &str) -> Option<Trigger> {
     Some(match local {
@@ -173,6 +175,4 @@ fn global_task(local: &str) -> Option<Task> {
         "globalBusinessRuleTask" => Task::BusinessRule,
         _ => return None,
     })
-}
-
 }

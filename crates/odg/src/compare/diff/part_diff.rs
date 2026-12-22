@@ -1,3 +1,7 @@
+//! What differs in one XML part.
+
+use super::{ElementChange, ElementPath, Moved};
+
 /// What differs in one XML part.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PartDiff {
@@ -29,3 +33,7 @@ pub struct DiffCounts {
 
 impl PartDiff {
     /// Whether nothing was found to differ.
+    pub(super) fn is_empty(&self) -> bool {
+        self.counts == DiffCounts::default()
+    }
+}

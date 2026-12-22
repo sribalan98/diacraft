@@ -1,5 +1,8 @@
+//! The Page Size tab's choices, in the order.
+
 /// The Page Size tab's choices, in the order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SizeOption {
     /// Let DiaCraft expand the page as needed: Auto Size.
     Auto,
     /// Pre-defined size: a family and a size of it.
@@ -14,6 +17,7 @@
 
 impl SizeOption {
     /// The word the window reports (`pageSetupSize`'s `choice`).
+    pub(super) const fn word(self) -> &'static str {
         match self {
             SizeOption::Auto => "auto",
             SizeOption::Predefined => "predefined",

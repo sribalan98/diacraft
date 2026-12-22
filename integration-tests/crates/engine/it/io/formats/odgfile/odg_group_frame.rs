@@ -1,15 +1,15 @@
 //! The groups whose frame is not the box of their members (the three faces, whose eyes are smaller than the disc the group draws, and the two Venn diagrams with a caption, whose
-//! caption stands beside the circles). **`.diacraft` and VSDX always kept their frames** (the controls); **an `.odg` keeps them now**, in DiaCraft's document file, on the first drop and after a
-//! resize. Its standard markup places the members on the page and, the figure the group draws itself as one more member, so other programs draw a face's disc and mouth
+//! caption stands beside the circles). **`.diacraft` and VSDX keep their frames** (the controls); **an `.odg` keeps them** in DiaCraft's document file, on the first drop and after a
+//! resize. Its standard markup places the members on the page and the figure the group draws itself as one more member, so other programs draw a face's disc and mouth
 //! under its eyes (`odg_group_geom.rs`).
 
 use diacraft_doc::{Document, Shape};
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{Dir, content_of, part_of};
 use crate::run;
-use crate::stencils2_support::assert_reads_back_as_made;
+use crate::stencil::families::stencils2_support::assert_reads_back_as_made;
+use crate::support::odg_build::{Dir, content_of, part_of};
 
 /// The groups whose members do not fill them, and how many members each has.
 const ROOMY: [(&str, usize); 5] = [
@@ -66,7 +66,7 @@ fn saved_and_read(s: &mut Session, dir: &Dir, name: &str) -> (serde_json::Value,
     (saved, again)
 }
 
-/// The controls: a `.diacraft` file and a VSDX file keep each group's frame and draw it as the session does, on the first drop and after a resize. They did before a change: a VSDX
+/// The controls: a `.diacraft` file and a VSDX file keep each group's frame and draw it as the session does, on the first drop and after a resize. A VSDX
 /// group has a frame of its own, and the native format holds the whole model.
 #[test]
 fn a_diacraft_and_a_vsdx_file_keep_the_frame_of_a_group_its_members_do_not_fill() {
@@ -86,7 +86,7 @@ fn a_diacraft_and_a_vsdx_file_keep_the_frame_of_a_group_its_members_do_not_fill(
 
 /// **An `.odg` keeps it**, on the first drop and after a resize: the save says nothing, the file reads back with the group's frame and its members' and draws as the session
 /// does, and its document file's entry holds the frame (`box` and `frame`). **Its standard markup is the members and the group's own figure**: a face's `draw:g` holds the disc
-/// and the mouth first, then its two eyes (until a later change it held the eyes alone, and other programs drew a face as two eyes); a Venn diagram, which draws nothing of its own, holds its
+/// and the mouth first, then its two eyes; a Venn diagram, which draws nothing of its own, holds its
 /// members alone.
 #[test]
 fn an_odg_keeps_the_frame_of_a_group_its_members_do_not_fill_and_its_markup_is_the_members_and_the_groups_own_figure() {

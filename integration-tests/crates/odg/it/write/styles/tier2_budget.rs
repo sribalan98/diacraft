@@ -1,4 +1,4 @@
-//! The security review of `write/styles.rs` and `write/own.rs` (MEDIUM): the decodes of the tier 2 that styles carry share one budget for the whole
+//! The security review of `write/styling/styles.rs` and `write/elements/own.rs`: the decodes of the tier 2 that styles carry share one budget for the whole
 //! save and a style that many shapes name is decoded once, and the comparison of a shape's sections and the merge of what its style carries with what the
 //! model holds do work in proportion to what they hold, with every turn of their loops charged to the save's own count.
 //!
@@ -6,8 +6,8 @@
 
 use diacraft_odg::{OriginalPackage, WriteOptions, WriteWork, write_counted};
 
-use crate::drawing::Drawing;
-use crate::write_core::{move_by, open};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{move_by, open};
 
 /// `xml` as the value of an attribute: the quotes escaped.
 fn value(xml: &str) -> String {
@@ -102,7 +102,7 @@ fn sections_cost(sections: usize, change: bool) -> (WriteWork, u64) {
     let mut o = open(&drawing);
     move_by(&mut o.doc, 0, 9, 0.25, 0.0);
     if change {
-        let shape = crate::write_core::shape_mut(&mut o.doc, 0, 9);
+        let shape = crate::write::plan::write_core::shape_mut(&mut o.doc, 0, 9);
         let sheet = std::sync::Arc::make_mut(&mut shape.sheet);
         for section in &mut sheet.sections {
             let section = std::sync::Arc::make_mut(section);
@@ -153,7 +153,7 @@ fn what_an_edit_puts_back_is_taken_out_of_what_a_style_says_is_gone_in_one_pass(
         let attrs = format!(r#"diacraft:version="1" diacraft:id="9" diacraft:gone="{gone}""#);
         let drawing = Drawing::a4().auto(&style("gr1", &attrs)).page(&rect("gr1", 0));
         let mut o = open(&drawing);
-        let shape = crate::write_core::shape_mut(&mut o.doc, 0, 9);
+        let shape = crate::write::plan::write_core::shape_mut(&mut o.doc, 0, 9);
         let sheet = std::sync::Arc::make_mut(&mut shape.sheet);
         for k in 0..back {
             sheet

@@ -1,10 +1,65 @@
+//! The renderer: the fonts it lays text out in, the limits it holds a frame to, and what it keeps between frames.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Arc;
 
 use diacraft_color::Rgba;
+use diacraft_doc::Document;
+use diacraft_fonts::FontDb;
+use kurbo::Affine;
+
+use crate::cells::read::{Cx, eval_ctx};
+use crate::cells::worked::WorkedCache;
+use crate::frames::clock::Clock;
+use crate::frames::frame::{self, Frame};
+use crate::frames::limits::{Cancel, Limits, MAX_BACKGROUNDS};
+use crate::frames::par::{self, MAX_THREADS, ParStats, Parallel};
+use crate::frames::rendered::Rendered;
+use crate::frames::skips::{SkipKind, Skipped, Skips};
+use crate::frames::view::View;
+use crate::lettering::text;
+use crate::output::print;
+use crate::painting::canvas::Canvas;
+use crate::painting::target::Target;
+
+/// The renderer: the fonts it lays text out in, the limits it holds a frame to, and what it keeps between frames.
+///
+/// It is `Send`, so a window can move it to a worker thread, but not `Sync`: a frame takes `&mut self`. A frame borrows the
+/// shareable `diacraft_doc::Document` for as long as it runs.
+pub struct Renderer {
+    pub(crate) fonts: Arc<FontDb>,
+    pub(crate) limits: Limits,
+    pub(crate) paper: Option<Rgba>,
+    pub(crate) caches: text::Caches,
+    pub(crate) cancel: Option<Cancel>,
+    /// The walk is a print's (`print.rs`): shapes marked non-printing and layers marked unprinted are left off.
+    pub(crate) print: bool,
+    /// Align thin outlines with screen pixels. A PNG export rasterises at the drawing coordinates.
+    pub(crate) snap_strokes: bool,
+    /// How the sheets of a print show their colours (`print.rs`, `gray.rs`): a page drawn for the screen or an export never reads it.
+    pub(crate) print_color: print::PrintColor,
     /// The top shapes (by `ID`, sorted) a sheet of a print of a selection draws (`print.rs`, `Sheet::shapes`): the walk leaves the page's other
     /// shapes and its background pages off. `None` draws them all; set only while a sheet is drawn.
+    pub(crate) only: Option<Arc<[u32]>>,
+    /// How many threads a frame is drawn on (`par.rs`): one until the caller says.
+    pub(crate) par: Parallel,
+    /// What each share of a walk shared out keeps between frames (`share.rs`).
+    pub(crate) share_caches: Vec<text::Caches>,
+    pub(crate) stats: ParStats,
+    /// Where every frame reads the time its budgets are spent against (`clock.rs`): the machine's, unless the caller says.
+    pub(crate) clock: Clock,
+    /// The work the frames drawn so far were charged, in the units of `Limits::max_work`.
+    pub(crate) work_done: u64,
+    /// What the frames of one document worked out for the cells that hold a formula and no saved value, when the caller keeps it.
+    pub(crate) worked: Option<Arc<WorkedCache>>,
+    /// The shape whose text the frames leave out ([`Renderer::set_omitted_text`]).
+    pub(crate) omit_text: Option<(PageId, u32)>,
+    /// Whether the frames draw the shapes' text at all ([`Renderer::set_words`]).
+    pub(crate) words: bool,
+}
+
+/// A page's `ID`.
+pub type PageId = u32;
 
 impl Renderer {
     /// A renderer with the bundled fonts only: nothing is read from the machine. A window builds the machine's font database off its UI
@@ -44,6 +99,7 @@ impl Renderer {
 
     /// How many threads the frames drawn from now on may use, and how big a frame must be to be shared out ([`Parallel`]). **A frame is the same
     /// bytes at any count**: the threads change how long it takes and nothing else. One thread (the default) draws on the calling thread alone,
+    /// as the renderer always did. The web build draws on one whatever is said here. The caller chooses ([`default_threads`](crate::frames::par::default_threads) is a fair default).
     pub fn set_parallel(&mut self, par: Parallel) {
         self.par = Parallel { threads: par.threads.clamp(1, MAX_THREADS), ..par };
     }
@@ -90,6 +146,8 @@ impl Renderer {
         self.cancel = cancel;
     }
 
+    /// How many blocks of text this renderer has laid out since it was made. A block is laid out once and kept, so a frame that draws only
+    /// text already kept leaves this where it was. Like `Renderer::images_decoded`, it is a count of work done, and clearing the caches
     /// does not put it back to 0.
     pub fn texts_laid_out(&self) -> u64 {
         self.share_caches.iter().fold(self.caches.laid_out(), |n, c| n.saturating_add(c.laid_out()))
@@ -199,6 +257,7 @@ impl Renderer {
         }
     }
 
+    pub(crate) fn draw(&mut self, doc: &Document, page: PageId, view: &View, w: u16, h: u16) -> Result<(Vec<u8>, Skips), String> {
         self.rasterise(doc, page, w, h, view.to_px, None)
     }
 
@@ -206,8 +265,10 @@ impl Renderer {
     /// request cancelled the frame** (nobody wants them: the layers still waiting in the canvas are dropped, not rasterised). A bug the
     /// rasteriser's threads meet is an `Err` in words.
     ///
+    /// On one thread the walk draws straight onto the canvas. On more it is cut into shares walked at once onto recordings ([`record`](crate::frames::par::record), `share.rs`)
     /// and the rasteriser draws the bands of the frame on separate threads ([`par`]): the same calls in the same order, so the same pixels. A walk
     /// that cannot be shared out is done in order onto the canvas, as on one thread.
+    pub(crate) fn rasterise(
         &mut self,
         doc: &Document,
         page: PageId,
@@ -223,6 +284,7 @@ impl Renderer {
         let started = self.clock.now();
         // A print of a selection is walked in order: its shapes are few, and the shares would walk the page's others to leave them off.
         if threads > 1 && self.only.is_none() && self.shapes_of(doc, page) >= self.par.min_shapes {
+            let mut recorder = par::record::Recorder::new(w, h, to_px);
             let mark = recorder.mark();
             if let Some(clip) = &clip {
                 recorder.push_clip(clip);
@@ -285,6 +347,7 @@ impl Renderer {
     }
 
     /// As [`Renderer::walk`] for a frame that began at `started` (a reading of the renderer's clock): the frame's time budget counts from there.
+    pub(crate) fn walk_started<T: Target>(
         &mut self,
         doc: &Document,
         page: PageId,

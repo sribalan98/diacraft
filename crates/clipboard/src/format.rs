@@ -1,6 +1,8 @@
 //! The formats an item offers, and the name each system gives them.
 
-use thiserror::Error;
+mod custom_format;
+
+pub use custom_format::{CustomFormat, MAX_NAME_BYTES, NameError};
 
 /// The names plain text goes under on X11 and Wayland, best first.
 pub const TEXT_MIME_NAMES: [&str; 5] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING"];
@@ -51,9 +53,6 @@ pub enum Format {
     Custom(CustomFormat),
 }
 
-    windows: String,
-    mac: String,
-    mime: String,
 /// How the Windows clipboard holds a format's data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WindowsData {
@@ -118,6 +117,4 @@ impl Format {
             Format::Png | Format::DibV5 | Format::Dib | Format::FileList | Format::Custom(_) => WindowsData::Memory,
         }
     }
-}
-
 }

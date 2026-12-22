@@ -1,51 +1,18 @@
-//! What a package says twice, taken out before the content check compares (2026-11-21; classes F3 and F4 of
+//! What a package says twice, taken out of one package's copy before the content check compares it with the other.
 //!
-//! The check's lists ([`super::CANON_RULES`]) say what is the same inside one part. Two kinds of row say a thing that other parts say already, and whether a
-//! row is implied is not a question the one part can answer: it needs the parts the row is about. So this reads the two packages first, and **takes out of one
-//! package's copy of a stream the rows that its own parts imply and the other package lacks**; the comparison then sees the rest. Nothing is added, nothing but rows
-//! (and one value, below) is changed, and a row that is not shown to be implied stays and is compared as ever, so a doubt leaves a difference and never hides one.
-//! The reading never refuses: a stream or a part that does not parse, is too large for the limits, or does not say what the rule needs is left as it is.
-//!
-//! # F4: what a content type says, per part (`[Content_Types].xml`)
-//!
-//! A part's content type is its `Override`, else the `Default` of its extension (ECMA-376 Part 2, 10.1.2.2). Each part both packages hold
-//! is looked at on both sides, by the rows that give it its type, and these are no difference (the lookup is [`diacraft_opc::Package::content_type`]'s: a row that does
-//! not give the same answer is not read):
-//! * **A part that had none and is given one** (an untyped part is not legal OPC: has the writer give it one): the package that has the
-//!   type has a row that the other lacks. The row is taken out: an `Override` for the part, or a `Default` for its extension **when no `Default` for that extension
-//!   is in the other package and every part (both packages hold) it gives a type to has none in the other**. The type given is not judged.
-//! * **A property part typed as the drawing and given its own type** (eight files of one repository): a part that a package relationship of
-//!   `extended-properties`, `custom-properties` or `core-properties` reaches, whose `Override` says one of the six types of the drawing's document in the one package and
-//!   the type of its kind in the other. The type of the drawing's is set to the other's, so that the two rows are alike. A part no such relationship reaches, a type of
-//!   another kind and any other type are a difference.
-//! * **An `Override` for a relationships part and the `Default` for `rels`** (a relationships part needs no row of its own from the 4th
-//!   edition of ECMA-376 on): the part has the relationships type in both, by an `Override` in the one and the `Default` in the other. The `Override` is taken out,
-//!   and the `Default` when the other package has none for `rels` and every part it gives a type to is so typed in the other.
-//!
-//! What stays a difference: the same part typed by an `Override` in one package and a `Default` in the other (the concern 1: the model does not record the
-//! choice), two different types, a row for no part (a part only one package has included), a `Default` that gives a type to no part both hold.
-//!
-//! # F3: the relationship rows of a page that imply
-//!
-//! A page's relationships part holds a `master` row to each master its shapes use (a writer rebuilds them from the shapes'
-//! `Master`) and a `page` row to its background page, none of them named by an `r:id`. For each relationships part of a page that
-//! the two packages hold differently, a row of one package is taken out when **the page's own package implies it** and the other package has **no row of the
-//! same type to the same part, and none of the same `Id`**:
-//! * a `master` row (the type `.../relationships/master` of the format's own namespace, exactly), internal, to the part of a master that a `Shape` of the page's
-//!   part names by its `Master` (shapes inside groups too, found through `Shapes` and `Shape` and no other element), the master's part being the one its row of the
-//!   masters index leads to;
-//! * a `page` row, internal, to the part of the page named by the `BackPage` of the page's own row of the pages index.
-//!
-//! The page is a row of the pages index that the document's relationship `pages` reaches, and the index and the masters index are read as the reader reads them
-//! (an `ID` as a number, the `r:id` in the relationships namespace, a relationship of the type of the row's kind). A row to a master no shape uses, a row to a part that
-//! is not the background page's, a `page` row where the page says no `BackPage` (R6 keeps such a row and does not know why), an external row, another type, another
-//! `Id` for a part the other package has a row for: all of them stay, and are compared.
-//!
-//! # What it costs
-//!
-//! The content types: one parse of each stream and a pass over the parts and the rows, `O(parts + rows)`. The relationships: only the relationships parts the two
-//! packages hold differently, each of at most 1 MiB, are parsed (twice at most: the part and its twin), and a page's part is parsed once, only when one of its rows
-//! may be implied. Every parse is counted in the work and bounded by the same limits as the comparison's.
+//! The rules are `docs/diacraft-format.md` 4.4: a content type given where a part had none, a property part typed as the drawing and a
+//! relationships part typed by an `Override` ("A part's content type given where it had none"), and a page's `master` and `page` rows
+//! that its shapes' `Master` and its `BackPage` imply ("A relationship row that the page's parts imply"). Whether a row is implied needs
+//! the parts the row is about, and not the one part, so this reads both packages first and takes out of one package's copy of a stream
+//! only the rows its own parts imply and the other package lacks. Nothing is added and nothing but rows and one value is changed: a row
+//! that is not shown to be implied stays, so a doubt leaves a difference and never hides one. The reading never refuses: a stream or a
+//! part that does not parse, is past the limits or does not say what the rule needs is left as it is.
+
+mod index;
+mod stream;
+
+use index::Index;
+use stream::content_types;
 
 use std::collections::{HashMap, HashSet};
 
@@ -53,12 +20,10 @@ use diacraft_container::Work;
 use diacraft_container::limits::XML_DEPTH_CEILING;
 use diacraft_container::xml::{El, Node, XmlLimits, parse_counted, to_bytes};
 use diacraft_opc::Package;
-use diacraft_opc::name::{fold, is_rels_part, lenient_decode, rels_source, resolve};
+use diacraft_opc::name::{fold, is_rels_part, rels_source, resolve};
 
-use crate::ns::{Scope, ScopeExt};
+use crate::ns::Scope;
 use crate::passthrough::read_u32;
-use crate::props::{CT_APP, CT_CORE, CT_CUSTOM};
-use crate::report::Variant;
 
 const VIS: &str = "http://schemas.microsoft.com/visio/2010/relationships/"; // brand-ok: a URI the format defines
 const OD: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
@@ -75,7 +40,7 @@ pub(super) struct Adjusted {
     pub parts: HashMap<String, Vec<u8>>,
 }
 
-/// What is taken out of each package's copy before `a` and `b` are compared. Never refuses: what it cannot read it leaves as it is.
+// ------------------------------------------------------------------------------------------------------------------- F4: the content types
 
 // ----------------------------------------------------------------------------------------------------------- F3: the rows of a page's relationships
 
@@ -87,6 +52,12 @@ struct RelRow {
     target: Option<String>,
 }
 
+/// What is taken out of each package's copy before `a` and `b` are compared. Never refuses: what it cannot read it leaves as it is. The same part typed
+/// by an `Override` in one package and a `Default` in the other stays a difference: the model does not record which a file used.
+///
+/// **What it costs.** The content types: one parse of each stream and a pass over the parts and the rows, `O(parts + rows)`. The relationships: only the
+/// relationships parts the two packages hold differently, each of at most [`MAX_RELS_BYTES`], are parsed (twice at most: the part and its twin), and a
+/// page's part is parsed once, only when one of its rows may be implied. Every parse is counted in `work` and bounded by the comparison's limits.
 pub(super) fn adjust(a: &Package, b: &Package, limits: &XmlLimits, work: &mut Work) -> (Adjusted, Adjusted) {
     let mut out = (Adjusted::default(), Adjusted::default());
     content_types(a, b, limits, work, &mut out);
@@ -99,13 +70,6 @@ fn count(work: &mut Work, steps: usize) {
     work.canon_steps = work.canon_steps.saturating_add(u64::try_from(steps).unwrap_or(u64::MAX));
 }
 
-// ------------------------------------------------------------------------------------------------------------------- F4: the content types
-
-    parts: u32,
-    explained: u32,
-}
-
-fn content_types(a: &Package, b: &Package, limits: &XmlLimits, work: &mut Work, out: &mut (Adjusted, Adjusted)) {
 /// The rows of a relationships part whose source is `source`, in order: the rows that have an `Id`, a `Type` and a `Target`.
 fn rel_rows(root: &El, source: &str) -> Vec<RelRow> {
     let mut rows = Vec::new();
@@ -120,17 +84,6 @@ fn rel_rows(root: &El, source: &str) -> Vec<RelRow> {
         rows.push(RelRow { child, id: id.to_owned(), ty: ty.to_owned(), target });
     }
     rows
-struct Index {
-    /// A page's part (folded) to the `ID` of its background page.
-    back_of: HashMap<String, Option<u32>>,
-    /// A page's `ID` to its part (folded), the first of an `ID`.
-    page_part: HashMap<u32, String>,
-    /// A master's `ID` to its part (folded), the first of an `ID`.
-    master_part: HashMap<u32, String>,
-}
-
-impl Index {
-    fn read(package: &Package, limits: &XmlLimits, work: &mut Work) -> Option<Index> {
 }
 
 /// The masters the shapes of a page part use, by `ID`: the `Master` of each `Shape` found through `Shapes` and `Shape`, as the reader finds shapes.

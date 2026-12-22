@@ -12,9 +12,9 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, Document, Owner, RowKey, ShapeRef, Text, TextPart, Value};
 
-use super::callouts::{self, effective_user_text};
-use super::shapedata::{self, Kind};
-use super::{Problem, fields, require_shape, shape_mut};
+use crate::draw::callouts::{self, effective_user_text};
+use crate::draw::shapedata::{self, Kind};
+use crate::draw::{Problem, fields, require_shape, shape_mut};
 
 /// The `User` row a data callout's master holds: it says the shape is a data callout.
 pub(crate) const MARK_ROW: &str = "DiaCraftDataCallout";
@@ -26,7 +26,7 @@ const SEPARATOR_ROW: &str = "DiaCraftCalloutSeparator";
 const LABELS_ROW: &str = "DiaCraftCalloutLabels";
 
 /// The separator a callout has until one is given.
-pub const DEFAULT_SEPARATOR: &str = ": ";
+const DEFAULT_SEPARATOR: &str = ": ";
 /// The most rows a callout shows.
 pub const MAX_CHOSEN: usize = 32;
 /// The most characters a separator holds.
@@ -166,6 +166,6 @@ pub fn set(doc: &mut Document, page: u32, id: u32, request: &Request) -> Result<
         let planned = fields::plan(doc, &tag, "custom", None, Some(&formula), format)?;
         fields::insert_field(doc, page, id, None, &planned, &fields::Env::none())?;
     }
-    super::settle(doc, &before, page, &[id], &[])?;
+    crate::draw::settle(doc, &before, page, &[id], &[])?;
     Ok(*doc != before)
 }

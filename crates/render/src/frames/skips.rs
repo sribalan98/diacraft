@@ -9,7 +9,7 @@ const MAX_FACE_NAME_CHARS: usize = 64;
 /// The reason something was not drawn, or was drawn by a stand-in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SkipKind {
-    /// The view is larger than the renderer draws ([`crate::limits::MAX_VIEW_SIDE`], [`crate::limits::MAX_VIEW_PIXELS`]) or has no area, or its
+    /// The view is larger than the renderer draws ([`crate::frames::limits::MAX_VIEW_SIDE`], [`crate::frames::limits::MAX_VIEW_PIXELS`]) or has no area, or its
     /// transform is not a finite one that can be inverted: nothing was drawn and the result has no pixels.
     ViewRefused,
     /// The page is not in the document.
@@ -278,6 +278,7 @@ impl Skips {
             .collect()
     }
 }
+
 /// Adds `more` to `into`: the counts of one kind are added, and the first of a kind is the earliest.
 pub fn merge_skipped(into: &mut Vec<Skipped>, more: Vec<Skipped>) {
     for item in more {
@@ -295,3 +296,6 @@ fn cut_name(name: &str) -> String {
     if chars.next().is_some() { format!("{kept}\u{2026}") } else { kept }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/render/src/frames/skips/tests.rs"]
+mod tests;

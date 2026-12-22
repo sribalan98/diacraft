@@ -7,7 +7,7 @@ site: no
 ---
 DiaCraft can draw lines and fills as if by hand. The switch acts on the whole drawing: every page, and the shapes you add later. The look is DiaCraft's own.
 
-A button for it is not available yet. Run the command from a program that drives DiaCraft: the command line, the control channel or the MCP server. For the sketch of single shapes, see [Shape effects](topic:shape-effects#sketch).
+The ribbon has no button for it. Run the command from a program that drives DiaCraft: the command line, the control channel or the MCP server. For the sketch of single shapes, see [Shape effects](topic:shape-effects#sketch).
 
 ## With a command
 

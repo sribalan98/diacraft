@@ -1,34 +1,35 @@
-//! The shape extension lines: the dotted lines that run out from a shape the pointer came near, for a drawing tool's point to be pulled along.
+//! The shape extension lines: the dotted lines that run out from a shape the pointer came near, for a drawing tool's point to be pulled along
+//! (`docs/commands/page.md`, "Extension lines"). The thirteen options of the Advanced tab are the
+//! thirteen kinds of [`Extension`], offered while the Snap switch and Snap to shape extensions are on, and pulling from as far as the Extensions
+//! strength says.
 //!
-//! The thirteen options of the Advanced tab are the thirteen kinds of [`Extension`]. They are offered while the Snap switch and
-//! Snap to shape extensions are on, and pull from as far as the Extensions strength says.
-//!
-//! **From which shape**. "Hover a segment until a dotted line shows, then drag along it": the lines are those of the segments the pointer came
-//! near last ([`hover`]), from the end of each that is nearer. The sides and the centre axes of the alignment box are those of the same shapes.
-//!
-//! **How they run**. A side of the box, a centre axis, a tangent, a perpendicular, a level or upright line and an isometric line run both ways; the linear extension
-//! runs out from the end alone. An arc goes on as the ellipse it is part of, and any other curve as the circle that fits its end. An arc's ellipse has its centre as a whole
-//! ellipse does. An isometric angle is counterclockwise from level, and two that are half a turn apart are one line.
+//! **From which shape**: the lines are those of the segments the pointer came near last ([`hover`]), from the end of
+//! each that is nearer; the sides and centre axes of the alignment box are those of the same shapes. **How they run**: a
+//! side, a centre axis, a tangent, a perpendicular, a level or upright line and an isometric line run both ways, the linear extension from the end
+//! alone. An arc goes on as its ellipse, with its centre as a whole ellipse's, and another curve as the circle that fits its
+//! end. An isometric angle is counterclockwise from level, and two half a turn apart are one line.
 
 pub mod hover;
+
+mod extension;
 pub(super) mod round;
 pub(super) mod segment;
+
+pub use extension::Extension;
 
 use kurbo::{Point, Vec2};
 
 use super::index::Item;
 use super::offers::{Form, Kind, Offer};
 use super::settings::SnapSettings;
+pub(super) use extension::offered;
 use segment::{GoesOn, Segment, Spot};
 
 /// The most pieces of outline whose nearest place to the pointer is worked out in one call.
 pub(super) const MAX_WEIGHED: usize = 4_096;
 
-    fn on(self, s: &SnapSettings) -> bool {
-pub(super) fn offered(settings: &SnapSettings, inhibit: bool) -> bool {
 /// The most segments that are nearest to a place together: the ones that meet at a corner.
 const MAX_MEETING: usize = 4;
-
 
 /// The offers of one shape, each kept if the settings have its kind on.
 struct Offers<'a> {
@@ -154,4 +155,5 @@ fn nearest<'a>(segments: &'a [Segment], p: Point, reach: f64, weighed: &mut usiz
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/engine/src/snap/extend/tests.rs"]
 mod tests;

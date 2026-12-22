@@ -1,26 +1,21 @@
 //! Black and white: a print's colours as the greys of the same lightness, for the Print view's **Black and white**.
 //!
-//! **The grey of a colour** is its luma, `Y' = 0.299 R' + 0.587 G' + 0.114 B'`: the weights of ITU-R BT.601 on the sRGB-encoded values, the
-//! ones `ColorTransform::Gray` uses, worked in whole numbers by [`diacraft_color::luma`]. Everything a sheet draws is turned: fills, lines,
-//! gradients, patterns, shadows, text and pictures (each pixel), and the colours a theme gives, which reach the drawing as colours like any
-//! other. Alpha is kept, so what is see-through stays so. **Ours** (in `docs/editing-commands.md`): no specification says how a
-//! print in black and white is drawn (names the choice only), so it is a plain grayscale and not pure black on
-//! white.
-//!
-//! **Two ways, one result.** A sheet drawn as pixels ([`crate::Renderer::render_sheet`], the preview) is drawn in colour and each pixel is
-//! turned after: the luma is a weighted mean, so it gives the same as turning each colour before they are blended, premultiplied alpha
-//! included, and a shadow keeps its blur. A sheet drawn onto a target ([`crate::print::draw_sheet`], the PDF a printer is given) has its colours
-//! turned as they are handed over, by [`Grayed`]; a blur or a layer is then made of grey paints, so its pictures are grey too.
+//! The grey of a colour is its luma by BT.601's weights on the sRGB-encoded values, those of `ColorTransform::Gray`, worked in whole numbers
+//! by [`diacraft_color::luma`] ([`crate::output::print::PrintColor::Grayscale`]). Everything a sheet draws is turned, the colours a theme gives
+//! included, and alpha is kept. A sheet drawn as pixels ([`crate::Renderer::render_sheet`], the preview) is drawn in colour and each pixel
+//! turned after; a sheet drawn onto a target ([`crate::output::print::draw_sheet`], the PDF a printer is given) has its colours turned as they are
+//! handed over ([`Grayed`]). The luma is a weighted mean, so both ways give the same result, premultiplied alpha included. **Ours**
+//! (in `docs/commands/file.md`): no specification says how a print in black and white is drawn.
 
 use std::sync::Arc;
 
 use kurbo::{Affine, BezPath, Rect, Stroke};
 use vello_cpu::Pixmap;
 
-use crate::target::{Gradient, GradientStop, Layer, Paint, Refused, Target, TextRun};
-
+use crate::painting::target::{Gradient, GradientStop, Layer, Paint, Refused, Target, TextRun};
 
 /// A target that hands every colour on to `inner` as its grey: what a sheet in black and white is drawn onto when it is not drawn as pixels.
+/// A blur or a layer is then made of grey paints, so its pictures are grey too.
 ///
 /// Everything else is `inner`'s: its units, its size, its clips, its layers and blurs, its text. **It blurs only where `inner` also draws
 /// masked layers** (as a PDF, the one target a print is written to, does): its blurs are opened and closed ([`Target::push_blur`]), since a
@@ -176,7 +171,7 @@ pub(crate) fn gray_pixmap(image: &Pixmap) -> Pixmap {
     diacraft_color::gray_pixels(grey.data_as_u8_slice_mut());
     grey
 }
+
 #[cfg(test)]
-mod tests {
-    use crate::target::GradientKind;
-}
+#[path = "../../../../../unit-tests/crates/render/src/painting/effects/gray/tests.rs"]
+mod tests;

@@ -7,6 +7,7 @@ use diacraft_doc::{Cell, CellExtra, ForeignData, FormulaSlot, Passthrough, Place
 
 /// A section of two cells and then three rows: a node among the cells (1), one after them (2), and one after each row (3, 4, 5).
 const SECTION: [u32; 5] = [1, 2, 3, 4, 5];
+
 #[test]
 fn attributes_keep_their_order_their_duplicates_and_their_case() {
     let attrs = RawAttrs::from_pairs([("z", "1"), ("a", "2"), ("x:mine", "3"), ("a", "4"), ("A", "5")]);
@@ -164,7 +165,6 @@ fn nodes_after(counts: &[u32]) -> Passthrough {
 fn places(nodes: &Passthrough) -> Vec<u32> {
     nodes.iter().map(|placed| placed.after).collect()
 }
-
 
 #[test]
 fn a_row_put_in_goes_ahead_of_the_node_that_followed_the_row_before_it_and_the_nodes_before_it_stay() {

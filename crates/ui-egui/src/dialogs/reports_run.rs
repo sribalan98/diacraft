@@ -1,26 +1,31 @@
 //! The Run Report step of the Reports dialog.
 //!
-//! **What it is.** Run, in the Reports dialog, no longer places the table at once: it opens this step, laid out as the reference's Run Report box: **Select report format**
-//! (**Table on the page**, the default, which does what Run did in 0.2.6, and **CSV file**), and for a CSV file **Save report as** with **Browse**, a **Separator** (Comma, Semicolon, Tab) and
-//! **Pages** (This page, All pages), then OK and Cancel. OK with a CSV file runs the engine's `report.export` and the window says "Exported <file name>: <n> rows."; a report that
-//! matches nothing says so here and the step stays open. The choices of format, separator and pages, and the folder last written to, are kept for the session ([`Choices`]).
-//!
-//! **Where the file goes.** A typed name with no folder is put in the folder of the drawing's own file, or in the folder last written to; a drawing that has neither asks for a path
-//! or Browse. A name with no type gets `.csv` and one with another type is refused in words. A typed name that is already there is replaced by a second OK (the system's own Save
-//! dialog, behind Browse, asked already). **In the browser** the file is made in the engine's memory and handed over as an export is (`FileHost::deliver`): the box holds
-//! only a file name, and Browse is there where the host has a dialog of its own to name a file.
+//! Laid out as the reference's Run Report box: Select report format (Table on the page, the default, or CSV file), and for a CSV file Save report as
+//! with Browse, a Separator (Comma, Semicolon, Tab) and Pages (This page, All pages), then OK and Cancel. OK places the table with `report.run`, or
+//! writes the file with `report.export` and says `Exported <file name>: <n> rows.`; a report that matches nothing says so here, and the step stays
+//! open. The choices and the folder last written to are kept for the session ([`Choices`]). A typed name with no folder goes in the folder of the
+//! drawing's file or the folder last written to, and a drawing with neither asks for a path; a name with no type gets `.csv`, another type is refused
+//! in words, and a name already there is replaced by a second OK. In the browser the file is made in the engine's memory and handed over as an export
+//! is (`FileHost::deliver`): the box holds a file name alone, and Browse is there where the host has a dialog of its own to name a file.
+//! `docs/commands/file.md`, "Shape reports", gives the rules.
 
-use std::path::{Path, PathBuf};
-use std::sync::mpsc::{Receiver, TryRecvError, channel};
+mod choices;
+mod run_step;
 
-use diacraft_engine::guard;
+pub use choices::Choices;
+
+pub(crate) use run_step::RunStep;
+
+use std::path::Path;
+
 use egui::{Context, RichText, Ui, vec2};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::app::DiacraftApp;
-use crate::data_file::chooser_closed;
-use crate::save_kinds::{SaveKind, SaveRequest};
-use crate::theme::{self, Tokens, size};
+use crate::dialogs::ask::is_there;
+use crate::files::file_dialog::FileDialog;
+use crate::files::save_kinds::{SaveKind, SaveRequest};
+use crate::window::theme::{self, Tokens, size};
 
 /// The one kind of file a report is written as.
 const CSV_KIND: SaveKind = SaveKind { label: "CSV file (.csv)", extension: "csv" };
@@ -31,28 +36,6 @@ const SEPARATORS: [(&str, &str); 3] = [("comma", "Comma"), ("semicolon", "Semico
 /// The most characters the box for the file's name takes.
 const PATH_CHARS: usize = 1024;
 
-/// What the step keeps from one run to the next, for the session.
-/// The step while it is open.
-    browsed: bool,
-    /// A typed file that is already there, which the next OK replaces.
-    replace: Option<String>,
-    /// The place in the engine's memory a host's own dialog named (the browser), for the name in the box.
-    hosted: Option<PathBuf>,
-    /// The Save dialog that is running is a host's: its answer is a place in the engine's memory.
-    host_pick: bool,
-    /// The Save dialog, running on its thread.
-    pick: Option<Receiver<Option<PathBuf>>>,
-        let Some(rx) = &self.pick else { return };
-        match rx.try_recv() {
-            Ok(Some(path)) => {
-                self.pick = None;
-            Ok(None) => self.pick = None,
-            Err(TryRecvError::Disconnected) => {
-                self.pick = None;
-                self.message = Some(chooser_closed().to_owned());
-            }
-            Err(TryRecvError::Empty) => ctx.request_repaint_after(std::time::Duration::from_millis(250)),
-    fn edited(&mut self) {
 /// What the step's controls asked for in one frame.
 #[derive(Default)]
 pub(crate) struct StepAsked {
@@ -68,7 +51,7 @@ impl DiacraftApp {
         if self.has_file_host() {
             return name;
         }
-        let folder = self.ui.report_run.folder.clone().or_else(|| self.session().path().and_then(Path::parent).map(Path::to_path_buf));
+        let folder = self.ui.report_run.folder.clone().or_else(|| self.session().drawing_path().and_then(Path::parent).map(Path::to_path_buf));
         match folder {
             Some(folder) if !folder.as_os_str().is_empty() => folder.join(&name).to_string_lossy().into_owned(),
             _ => name,
@@ -90,26 +73,22 @@ impl DiacraftApp {
             "" => "report.csv".to_owned(),
             other => other.to_owned(),
         };
+        if let Some(busy) = self.file_dialog_busy() {
+            self.say_in_step(&busy);
+            return;
+        }
         let hosted = self.hosting.host.is_some();
         let pick = if let Some(host) = self.hosting.host.clone() {
             if !host.names_saves() {
                 return;
             }
-            Some(host.choose_save(ctx, &SaveRequest { name, kinds: vec![CSV_KIND], directory: None }))
+            let answer = host.choose_save(ctx, &SaveRequest { name, kinds: vec![CSV_KIND], directory: None });
+            Some(self.chooser(FileDialog::ReportFile, answer))
         } else if let Some(picker) = self.exporting.csv_picker.clone() {
-            let (tx, rx) = channel();
-            let wake = ctx.clone();
-            let spawned = std::thread::Builder::new().name("diacraft-report-dialog".into()).spawn(move || {
-                // A chooser that failed answers nothing, so that the step says it closed: an answer of no file would look like Cancel.
-                if let Ok(chosen) = guard::catch_panic(|| picker(name)) {
-                    let _ = tx.send(chosen);
-                }
-                wake.request_repaint();
-            });
-            match spawned {
-                Ok(_) => Some(rx),
-                Err(e) => {
-                    self.say_in_step(&format!("The file dialog could not be started: {e}"));
+            match self.start_chooser(ctx, FileDialog::ReportFile, "diacraft-report-dialog", move || picker(name)) {
+                Ok(chooser) => Some(chooser),
+                Err(words) => {
+                    self.say_in_step(&words);
                     None
                 }
             }
@@ -128,7 +107,7 @@ impl DiacraftApp {
         }
     }
 
-    /// OK: a table is placed on the page as Run placed it in 0.2.6, and a CSV file is written by `report.export`.
+    /// OK: a table is placed on the page as Run places it, and a CSV file is written by `report.export`.
     pub(crate) fn run_report_step(&mut self, ctx: &Context) {
         let Some(csv) = self.ui.reports_dialog.as_ref().and_then(|d| d.step.as_ref()).map(|s| s.csv) else { return };
         if csv {
@@ -148,7 +127,7 @@ impl DiacraftApp {
             let name = with_csv_type(file_part(typed))?;
             let place = match hosted {
                 Some(place) if place.file_name().and_then(|n| n.to_str()) == Some(name.as_str()) => place.to_path_buf(),
-                _ => crate::file_host::place(&name),
+                _ => crate::host::file_host::place(&name),
             };
             return Ok(place.to_string_lossy().into_owned());
         }
@@ -158,7 +137,7 @@ impl DiacraftApp {
             return Ok(named);
         }
         // A name with no folder goes beside the drawing, or where the last report went.
-        let folder = self.ui.report_run.folder.clone().or_else(|| self.session().path().and_then(Path::parent).map(Path::to_path_buf));
+        let folder = self.ui.report_run.folder.clone().or_else(|| self.session().drawing_path().and_then(Path::parent).map(Path::to_path_buf));
         match folder.filter(|f| !f.as_os_str().is_empty()) {
             Some(folder) => Ok(folder.join(path).to_string_lossy().into_owned()),
             None => Err("This drawing has no folder yet: type the whole path of the file, or choose it with Browse.".to_owned()),
@@ -183,13 +162,23 @@ impl DiacraftApp {
         };
         let name = shown_name(&target);
         // A typed file that is there is replaced only once the person has said so, by choosing OK again (a file chosen with Browse was asked about by the dialog).
-        if !browsed && !self.has_file_host() && Path::new(&target).exists() && replace.as_deref() != Some(target.as_str()) {
+        if !browsed && !self.has_file_host() && replace.as_deref() != Some(target.as_str()) {
+            match is_there(&target) {
+                Ok(false) => {}
+                Ok(true) => {
                     if let Some(step) = self.ui.reports_dialog.as_mut().and_then(|d| d.step.as_mut()) {
                         step.replace = Some(target.clone());
                         step.message = Some(format!("{name} is already there. Choose OK again to replace it."));
                     }
                     return;
                 }
+                // A program's path outside the folders granted for writing: the words do not say whether a file is there.
+                Err(refusal) => {
+                    self.say_in_step(&format!("{name} was not exported: {refusal}."));
+                    return;
+                }
+            }
+        }
         let mut params = json!({"report": chosen, "path": target, "separator": separator});
         if all_pages {
             params["scope"] = json!("all");
@@ -218,11 +207,13 @@ impl DiacraftApp {
                 self.hand_over(ctx, Path::new(&target), &head, tail);
             }
             Err(e) => {
-                let words = crate::export::export_failure_text(&name, &e);
+                let words = crate::files::export::export_failure_text(&name, &e);
                 self.say_in_step(&words);
             }
         }
     }
+}
+
 /// Draws the step's controls, noting each as an element for the window state.
 pub(crate) fn draw_step(ui: &mut Ui, t: &Tokens, step: &mut RunStep, can_browse: bool, seen: &mut Vec<(String, egui::Rect, bool)>) -> StepAsked {
     let mut asked = StepAsked::default();
@@ -288,7 +279,7 @@ pub(crate) fn draw_step(ui: &mut Ui, t: &Tokens, step: &mut RunStep, can_browse:
     }
     ui.horizontal(|ui| {
         // The step is the Reports dialog's tab `run` (`help/context.rs`): its help button and F1 open the topic's CSV section.
-        crate::widgets::dialog_help(ui, "reports", Some("run"));
+        crate::window::widgets::dialog_help(ui, "reports", Some("run"));
         for (words, key, primary) in [("OK", "runreport.ok", true), ("Cancel", "runreport.cancel", false)] {
             let b = ui.add(egui::Button::new(label(words)).min_size(vec2(84.0, 26.0)));
             seen.push((key.to_owned(), b.rect, true));
@@ -310,8 +301,6 @@ fn file_part(typed: &str) -> &str {
     Path::new(typed.trim()).file_name().and_then(|n| n.to_str()).unwrap_or(typed.trim())
 }
 
-}
-
 /// The name of the file at `target`, as the window tells it.
 fn shown_name(target: &str) -> String {
     diacraft_engine::shown(file_part(target), 64)
@@ -330,6 +319,5 @@ fn with_csv_type(name: &str) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
-        let failing: crate::export::ExportPicker = Arc::new(|_| panic!("the dialog could not be started"));
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/dialogs/reports_run/tests.rs"]
+mod tests;

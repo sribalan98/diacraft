@@ -1,20 +1,31 @@
+//! A page's graph, with what it was made for.
+
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use diacraft_doc::{
     CellAddr, CellName, Document, FormulaSlot, MAX_SHAPE_DEPTH, Master, Owner, Page, Shape, ShapeList, ShapeRef, SharedVec, Sheet, SheetRef, Style,
 };
 
+use crate::eval::Evaluator;
+use crate::propagate::affected::{Found, MasterCross, Reader, classify_sheet, pose_keys};
+use crate::propagate::changes::{SectionFormulas, each_own_cell, each_section_cell, end_cells};
 use crate::recalc::walk_page;
 use crate::rules::KEY_BYTES;
 
+use super::Graph;
+use super::PHASE_SHIFT;
 
 /// A page's graph, with what it was made for.
 #[derive(Debug)]
+pub(super) struct Built {
     /// The page the graph describes, held, so that a pointer to it is none other's.
     page: Arc<Page>,
     /// What the graph reads of the rest of the document.
     masters: SharedVec<Arc<Master>>,
     styles: SharedVec<Arc<Style>>,
+    pub(super) pages: SharedVec<Arc<Page>>,
+    pub(super) graph: Graph,
 }
 
 /// A shape an edit replaced, with a sheet that is another allocation than before.
@@ -36,6 +47,7 @@ impl Built {
     }
 
     /// The graph of `page`, made by a walk of the page. `None` when the budget ran out on the way.
+    pub(super) fn make(ev: &mut Evaluator<'_, '_>, doc: &Document, page: &Arc<Page>) -> Option<Built> {
         let mut built = Built {
             page: Arc::clone(page),
             masters: doc.masters.clone(),
@@ -89,25 +101,58 @@ impl Built {
 
     /// Brings the graph up to date with `page`. `false` when it is to be made again: a change it does not follow, or the budget ran out (what was done to
     /// the graph is then of no use, and it is let go of by the caller).
+    pub(super) fn bring_up_to_date(&mut self, ev: &mut Evaluator<'_, '_>, doc: &Document, page: &Arc<Page>) -> bool {
+        if Arc::ptr_eq(&self.page, page) && self.same_environment(doc) {
+            crate::tally::same_page();
             return true;
         }
         if !self.same_environment(doc) || page.connects != self.page.connects {
             return false;
         }
         let owner = Owner::Page(page.id);
+        let Some((replaced, appended)) = self.replaced_shapes(ev, owner, page) else { return false };
         // **Shapes added at the end of the page** (a drop, a paste) come after every shape the graph was made for in a walk of the page, so a reference that found a sheet finds the
         // same one (`Sheet.<id>` and a name find the first in the walk's order); one that found none may find one of them, and so may a `Connect` row that named no shape of the page. The sheets
         // with such a reference are classified again below, and for such a row the graph is made again whole.
+        let Some(added) = self.added_shapes(ev, page, appended) else { return false };
         if added.iter().any(|id| self.graph.connects_unfound.contains(id)) {
             return false;
         }
         // The sheets whose entries are made again, once each.
         let mut again: Vec<SheetRef> = Vec::new();
         let mut known: HashSet<SheetRef> = HashSet::new();
+        self.note_appended(&added, appended, &mut again, &mut known);
+        if !self.note_replaced(ev, &replaced, &mut again, &mut known) {
+            return false;
+        }
+        self.reclassify(ev, &again);
+        // The shapes added, each with every member: their entries go after the others', where a walk of the page lists them.
+        if !self.classify_appended(ev, owner, page, appended) {
+            return false;
+        }
+        self.remember(page, doc);
+        !ev.ctx.stats.budget_exhausted
+    }
+
+    fn replaced_shapes(&self, ev: &mut Evaluator<'_, '_>, owner: Owner, page: &Arc<Page>) -> Option<(Vec<Replaced>, usize)> {
         let mut replaced: Vec<Replaced> = Vec::new();
         if !Arc::ptr_eq(&self.page.sheet, &page.sheet) {
             replaced.push(Replaced { sheet: SheetRef::Page(page.id), was: Arc::clone(&self.page.sheet), now: Arc::clone(&page.sheet) });
         }
+        let appended = replaced_or_appended(&self.page.shapes, &page.shapes, owner, &mut replaced, ev)?;
+        Some((replaced, appended))
+    }
+
+    fn added_shapes(&self, ev: &mut Evaluator<'_, '_>, page: &Arc<Page>, appended: usize) -> Option<HashSet<u32>> {
+        if appended == 0 {
+            return Some(HashSet::new());
+        }
+        added_ids(&page.shapes, page.shapes.len().saturating_sub(appended), ev)
+    }
+
+    fn note_appended(&self, added: &HashSet<u32>, appended: usize, again: &mut Vec<SheetRef>, known: &mut HashSet<SheetRef>) {
+        if appended > 0 {
+            crate::tally::appended();
             // A plain `Sheet.<id>` of the page finds a shape added only if it has that `ID` (`affected::plain_sheet_id`), and one read for an instance looks among the instance's
             // members alone; any other spelling may find one by its name or its place.
             let unfound: Vec<SheetRef> = self
@@ -118,8 +163,35 @@ impl Built {
                 .map(|e| e.reader.0.clone())
                 .collect();
             for sheet in unfound {
+                note_again(sheet, known, again);
+            }
+        }
+    }
+
+    fn note_replaced(&mut self, ev: &mut Evaluator<'_, '_>, replaced: &[Replaced], again: &mut Vec<SheetRef>, known: &mut HashSet<SheetRef>) -> bool {
+        for r in replaced {
+            if !same_rows(&r.was, &r.now) {
+                crate::tally::rows_changed();
+                for reader in self.graph.readers_into(&r.sheet) {
+                    note_again(reader, known, again);
+                }
+            }
+            match same_formulas(ev, &r.was, &r.now) {
+                Some(true) => {
+                    crate::tally::values_only();
+                }
+                Some(false) => note_again(r.sheet.clone(), known, again),
+                None => return false,
+            }
+        }
+        true
+    }
+
+    fn reclassify(&mut self, ev: &mut Evaluator<'_, '_>, again: &[SheetRef]) {
         let mut memo = MasterCross::default();
         let mut formulas = SectionFormulas::default();
+        for sheet in again {
+            crate::tally::reclassified();
             let released = self.graph.remove(sheet);
             ev.ctx.release_bytes(released);
             let Some(data) = ev.res.sheet(sheet) else { continue };
@@ -127,16 +199,35 @@ impl Built {
             classify_sheet(ev, sheet, data, &mut memo, &mut formulas, &mut found);
             self.graph.install(sheet, found);
         }
+    }
+
+    fn classify_appended(&mut self, ev: &mut Evaluator<'_, '_>, owner: Owner, page: &Arc<Page>, appended: usize) -> bool {
+        let mut memo = MasterCross::default();
+        let mut formulas = SectionFormulas::default();
         for place in page.shapes.len().saturating_sub(appended)..page.shapes.len() {
             let (Some(shape), Ok(place)) = (page.shapes.get(place), u32::try_from(place)) else { return false };
             if !self.classify_added(ev, owner, place, shape, &mut memo, &mut formulas) {
                 return false;
             }
         }
+        true
+    }
+
+    fn remember(&mut self, page: &Arc<Page>, doc: &Document) {
         self.page = Arc::clone(page);
         self.masters = doc.masters.clone();
         self.styles = doc.styles.clone();
         self.pages = doc.pages.clone();
+        crate::tally::put_right();
+    }
+}
+
+fn note_again(sheet: SheetRef, known: &mut HashSet<SheetRef>, again: &mut Vec<SheetRef>) {
+    if known.insert(sheet.clone()) {
+        again.push(sheet);
+    }
+}
+
 /// The place of the `seq`-th end of a `Connect` row.
 pub(crate) fn connect_ord(seq: u32) -> u64 {
     (1 << PHASE_SHIFT) | u64::from(seq)
@@ -415,4 +506,3 @@ fn connect_entries(ev: &mut Evaluator<'_, '_>, page: &Page) -> (Found, HashSet<u
     }
     (found, unfound)
 }
-

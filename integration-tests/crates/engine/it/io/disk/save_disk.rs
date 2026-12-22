@@ -1,4 +1,4 @@
-//! A save and the file on the disk (and L3 of the M3 review): a file changed on the disk since the drawing was opened is not replaced
+//! A save and the file on the disk: a file changed on the disk since the drawing was opened is not replaced
 //! without `force`, `file.save` judges the extension as `file.save_as` does, and a drawing opened through a link saves to the file the link led
 //! to when it was opened.
 

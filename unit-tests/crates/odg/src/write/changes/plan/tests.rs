@@ -1,6 +1,15 @@
+use std::collections::HashMap;
 
 use super::{collect_kept, kept_bytes, longest_run, z_values};
 use crate::index::{PageShapes, PageSource};
+use crate::write::changes::compare::{FrameChange, PageDiff, ShapeDiff};
+use crate::write::splice::shapes::route::Route;
+
+/// The worst input to the `draw:z-index` plan: a page of `n` shapes, each with its attribute, the first deleted (so the others' places shift) or the
+/// last put first, or the whole page reversed. Looking each shape up in a list of the others would be quadratic and uncharged: at 100,000 shapes it
+/// would take seconds. **Counted, never timed** (the test asserted two seconds and failed once at a load of 75): the plan's own count of its steps is
+/// linear, so a plan of twice the shapes takes at most 2.1 times the steps of the plan of the shapes, and each shape costs at most a bounded number.
+/// A quadratic plan fails both at once.
 fn steps_of_the_z_index_plan(n: u32) -> u64 {
     let before: Vec<u32> = (1..=n).collect();
     let z_was: HashMap<u32, i64> = before.iter().map(|o| (*o, i64::from(*o) * 2)).collect();
@@ -60,8 +69,13 @@ fn the_z_index_plan_counts_each_pass_over_the_shapes_and_each_lookup() {
     assert_eq!(steps, 6 + 3 + 6 + 9 + 9);
 }
 
+/// The hand check the counted test above replaced: at 100,000 and 200,000 shapes the plan costs a bounded number of steps each, well under sixty a shape.
+#[test]
+#[ignore = "real time: the counted test above runs by default"]
 fn the_z_index_plan_of_a_big_page_takes_less_than_two_seconds() {
     for n in [100_000u32, 200_000] {
+        let steps = steps_of_the_z_index_plan(n);
+        assert!(steps > 0 && steps <= 60 * u64::from(n), "{n} shapes took {steps} steps");
     }
 }
 
@@ -141,6 +155,7 @@ fn page_diff(shapes: Vec<ShapeDiff>, grew: f64) -> PageDiff {
         source: PageSource::Page(0),
         height: 10.0 + grew,
         height_was: 10.0,
+        unit: crate::read::values::units::LenUnit::Cm,
         size: None,
         elements: 0,
         shapes,
@@ -179,6 +194,8 @@ fn the_routes_the_file_holds_of_the_connectors_a_save_kept_are_carried_replaced_
     let old: Vec<(f64, f64)> = vec![(1.0, 2.0), (3.0, 4.0)];
     let new: Vec<(f64, f64)> = vec![(5.0, 6.0), (7.0, 8.0), (9.0, 10.0)];
     let held = page_with(&[(1, old.clone()), (2, old.clone()), (3, old.clone()), (4, old.clone()), (5, old.clone())]);
+    let path =
+        Route::Path(vec![crate::write::splice::shapes::route::Seg::Move((0.0, 0.0)), crate::write::splice::shapes::route::Seg::Line((1.0, 0.0))]);
     let changes = vec![
         // Kept again, the file's corners are the ones the index held: the same.
         routed(1, Some(Route::Unreadable), Some(old.clone())),
@@ -202,6 +219,9 @@ fn the_routes_the_file_holds_of_the_connectors_a_save_kept_are_carried_replaced_
     assert!(collect_kept(&page_diff(Vec::new(), 0.0), &page_with(&[]), |_| true).is_empty());
 }
 
+/// The page's height: an entry is carried **as it is** across a save of a page that grew or shrank, and one the save
+/// kept is the corners `classify` gave it, as given. The corners are measured from the page's bottom, and the save shifts the file's path by what the page grew, so the
+/// path the file holds is at the same corners in the page as the save leaves it.
 #[test]
 fn a_carried_route_is_carried_as_it_is_across_a_page_that_grew_or_shrank() {
     let old: Vec<(f64, f64)> = vec![(1.0, 2.0), (3.0, 4.0)];

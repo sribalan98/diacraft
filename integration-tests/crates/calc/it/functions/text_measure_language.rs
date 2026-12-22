@@ -1,9 +1,9 @@
-//! The language a measured run is in (`diacraft_doc::lang::effective`, design 5.1 of the language-proofing design): `TEXTWIDTH` and `TEXTHEIGHT` read a run's `LangID` as
+//! The language a measured run is in (`diacraft_doc::lang::effective`): `TEXTWIDTH` and `TEXTHEIGHT` read a run's `LangID` as
 //! the renderer draws it, so that a text box sized by its measure is as wide as the text it shows.
 //!
 //! The language shows in one place a test can measure without a font the machine has: `Case` 1 turns `i` into the capital of the run's language, and the capital of
 //! Turkish and Azeri is the dotted `İ` (U+0130). A face built in code gives `İ` three times the width of `I`, so the width of the measure says which capital was laid
-//! out: a wide one is Turkish, a narrow one is any other language or none. (`crates/render/tests/it/text_language.rs` draws the same table of values, and its last test sets
+//! out: a wide one is Turkish, a narrow one is any other language or none. (`integration-tests/crates/render/it/lettering/text/text_language.rs` draws the same table of values, and its last test sets
 //! the measure beside the drawing.)
 
 use diacraft_calc::{Budget, CellAddress, EvalCtx, EvalOptions, Evaluator, Fonts, OperandMode, Value};
@@ -12,8 +12,8 @@ use diacraft_doc::{Owner, RowKey, ShapeRef, SheetRef};
 use diacraft_fonts::synth::SynthFont;
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 
+use crate::functions::text_measure::{TERM, db_of, parts};
 use crate::probe_addr;
-use crate::text_measure::{TERM, db_of, parts};
 
 const FACE: &str = "Probe";
 
@@ -89,7 +89,7 @@ fn a_run_with_no_cell_anywhere_is_measured_in_the_documents_language() {
     assert!(!is_turkish(width(None, None)), "no LangID and no DocLangID");
 }
 
-/// The person's preferred editing language is the one a drawing that states none is in (design 5.1): a Turkish person's `i` in capitals is the dotted one.
+/// The person's preferred editing language is the one a drawing that states none is in: a Turkish person's `i` in capitals is the dotted one.
 #[test]
 fn a_drawing_that_states_no_language_is_in_the_persons_preferred_one() {
     set_preferred_language(lang::parse("tr-TR").ok());

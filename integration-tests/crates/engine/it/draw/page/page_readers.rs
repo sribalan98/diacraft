@@ -1,4 +1,4 @@
-//! The cells that read other pages (the rest of gap F40): **a command that changes the pages themselves** (a page renamed, added, copied, deleted or moved) works out the cells whose
+//! The cells that read other pages: **a command that changes the pages themselves** (a page renamed, added, copied, deleted or moved) works out the cells whose
 //! formulas name a page; **a formula a master, a style or the document's sheet holds** is listed with the others, and an instance that inherits one follows it; **a formula that reads at run time**
 //! (`EVALTEXT`) is worked out after a change to any other page; and **the connectors glued to a shape that another page moved are routed again** whatever command made the change.
 //!
@@ -15,10 +15,12 @@ use diacraft_engine::Session;
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder, StyleBuilder};
 use serde_json::{Value, json};
 
-use crate::native_common::Dir;
-use crate::sheet_cross_pages::{session_of, settled, sheet_of};
+use crate::sheetview::sheet_cross_pages::{session_of, settled, sheet_of};
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
+#[macro_use]
+mod timed_twin_macro {
     /// A timed twin of a counted case: `#[ignore]`d, and run by hand on a quiet machine (`--ignored --nocapture`).
     macro_rules! timed_twin {
         ($name:ident, $seconds:expr, $case:ident) => {
@@ -33,7 +35,12 @@ use crate::{blank_session, check_session, run, snapshot};
             }
         };
     }
-pub(crate) use timed_twin;
+
+    pub(crate) use timed_twin;
+}
+
+pub(crate) use timed_twin_macro::timed_twin;
+
 // ---- 256 pages, counted ------------------------------------------------------------------------------------------------------------------------
 
 pub(crate) const PAGES: u32 = 256;
@@ -367,7 +374,6 @@ pub(crate) fn counted(s: &mut Session, id: &str, params: Value) -> (Value, Cost)
     let answer = run(s, id, params);
     (answer, Cost { steps: work::steps(), commits: work::commits() })
 }
-
 
 /// 256 pages called "Pg1" to "Pg256" by `Name` and "N1" to "N256" by `NameU`: shape 10 of each page after the first reads that of the page before it **by its name**. Page 257, "Decoy" by
 /// its `NameU` and "Pg99" by its `Name`, comes after the others and holds a width of 1000: the page the name Pg99 finds once page 99 is renamed.

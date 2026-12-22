@@ -7,7 +7,7 @@ use diacraft_container::xml::{El, Node};
 use diacraft_doc::{Comment, CommentAuthor, Comments, Document, MAX_COMMENTS, RawAttrs};
 use diacraft_sheetxml::model::{Budget, MemBlobs, decode, encode};
 
-use super::model_util::{pack, round_trip};
+use crate::model::model_util::{pack, round_trip};
 
 fn author(id: u32, name: &str) -> CommentAuthor {
     CommentAuthor { id, name: Arc::from(name), initials: Arc::from("X"), raw: RawAttrs::from_pairs([("SMTP", "a@example.org")]) }
@@ -100,6 +100,22 @@ fn what_a_newer_build_wrote_on_a_comment_comes_back_on_it() {
     assert_eq!(doc.comments.len(), 1, "the comment is read");
     let kept = doc.ext.get().map_or(0, |d| d.native.raw.len() + d.native.kept.len());
     assert!(kept >= 1, "what is unknown is kept in the document's native slot");
+}
+
+#[test]
+fn what_a_newer_build_wrote_on_the_comment_list_comes_back_on_it() {
+    let c = Comments::from_parts(Some(true), RawAttrs::new(), vec![author(1, "Ada")], vec![comment(1, None, "t")]).unwrap();
+    let mut root = encoded_document(&document_with(c));
+    let list = list_mut(&mut root);
+    list.attrs.push(("later".to_owned(), "1".to_owned()));
+    list.children.push(Node::El(El { name: "diacraft:newkid".to_owned(), attrs: vec![("k".to_owned(), "v".to_owned())], children: Vec::new() }));
+    let doc = decode_text(&root).unwrap();
+    let kept = doc.ext.get().map_or(0, |d| d.native.kept.len());
+    assert_eq!(kept, 1, "what is unknown of the list is kept in the document's native slot");
+    let mut again = encoded_document(&doc);
+    let list = list_mut(&mut again);
+    assert!(list.attrs.iter().any(|(k, v)| k == "later" && v == "1"), "the unknown attribute of the comment list is written back");
+    assert!(list.children.iter().any(|n| matches!(n, Node::El(e) if e.local() == "newkid")), "the unknown child of the comment list is written back");
 }
 
 #[test]

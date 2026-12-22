@@ -1,3 +1,5 @@
+//! What `data_graphic.remove` took off.
+
 /// What `data_graphic.remove` took off.
 #[derive(Debug, Default)]
 pub struct Removed {
@@ -12,4 +14,3 @@ impl Removed {
         !(self.graphics.is_empty() && self.shapes.is_empty())
     }
 }
-

@@ -7,8 +7,8 @@ use diacraft_engine::{Session, test_support::active_id};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use serde_json::json;
 
-use crate::sheet_cross_pages::session_of;
-use crate::stencil_open::{Dir, num as page_num};
+use crate::sheetview::sheet_cross_pages::session_of;
+use crate::stencil::store::stencil_open::{Dir, num as page_num};
 use crate::{blank_session, run};
 
 /// A drawing with the master "Box" (ID 1) and one instance of it, 10, at (3, 5).

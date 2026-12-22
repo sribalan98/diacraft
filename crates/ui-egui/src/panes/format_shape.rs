@@ -1,55 +1,46 @@
-//! The Format Shape pane ("a side pane opened from a shape's menu or F3 has a Fill & Line tab and an Effects tab, with live preview on
-//! the selection").
+//! The Format Shape pane: a side pane opened from a shape's menu or F3, with a Fill & Line tab
+//! and an Effects tab, and the selection on the page as its live preview.
 //!
-//! **Fill & Line** shows the selection's state (`shape.formatting`, through the window's `FormatView`: a control shows a value when every shape has
-//! it and nothing when they differ) and **changes it at once**, one `format.shape` for each change, so the picture of the page is the live preview and Undo
-//! takes one change back. Fill is none or solid with a colour; Line is none or solid with a colour, a weight in points (steps of a quarter point, the
-//! inventory's "exact width in Format Shape in steps of 0.25 pt"), a dash type, a begin and an end arrow, and the rounding of the corners. The colours,
-//! dashes and arrows are the Home tab's own controls drawn again (`ribbon/controls.rs`'s `menu_row`, `pickers::colour_menu`), so a press here and a press there send
-//! the same command. **The fill and the line have their transparency, a gradient and (a fill) a pattern** (`format_fx.rs`), and **the Effects tab has the
-//! Shadow, Reflection, Glow and Soft Edges sections** (`effect_sections.rs`), each under a heading that opens and closes it; 3-D Format and 3-D Rotation are left out until their
-//! controls are built. The tabs
-//! are **view state** of the pane, like the tabs of a space in the dock: they do not change the drawing and send no command.
-//!
-//! **A weight or a rounding typed in a box goes to the shapes the box showed when it took the focus**, in one `shape.format` with their ids, whatever is
-//! selected when it lets go of the focus (`fields.rs`); with more shapes than one command takes (4,096) it is refused in words.
+//! Fill & Line shows the selection's state (`shape.formatting`, through the window's `FormatView`; a value every shape has, nothing
+//! where they differ) and changes it at once, one `format.shape` a change, so the page is the live preview and Undo takes one change back. Its
+//! colours, dashes and arrows are the Home tab's own controls drawn again (`controls::menu_row`, `palette::colour_menu`), so a press here and one
+//! there send the same command. The fill's and the line's transparency, gradient and pattern are `format_fx.rs`, and the Effects tab's sections
+//! `effect_sections.rs`. The tabs are the pane's view state and send no command. A weight or a rounding typed goes to the shapes the box showed
+//! when it took the focus, in one `shape.format` with their ids (`fields.rs`); more shapes than one command takes are refused in words.
+
+mod format_state;
+mod format_tab;
+
+pub use format_state::FormatState;
+pub(crate) use format_tab::FormatTab;
 
 use diacraft_units::Unit;
 use egui::{Align2, CornerRadius, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 use serde_json::json;
 
 use crate::app::DiacraftApp;
-use crate::format::Mix;
-use crate::format_fx::PaintKind;
+use crate::canvas::page_drawing::PageSettings;
+use crate::features::format::Mix;
+use crate::features::format_fx::PaintKind;
 use crate::help::ScreenTips as _;
-use crate::measure::{length_text, number_text, parse_length};
 use crate::panes::effect_3d::typed_3d;
 use crate::panes::effect_fields::typed_effect;
-use crate::panes::effect_sections::{EffectSection, Sections};
+use crate::panes::effect_sections::EffectSection;
 use crate::panes::fields::{Field, Target, Typed, label_column};
-use crate::panes::section_folds::{FillLineFolds, FillLineSection, heading_row};
+use crate::panes::measure::{length_text, number_text, parse_length};
+use crate::panes::section_folds::{FillLineSection, heading_row};
 use crate::panes::size_position::MAX_SHAPES;
 use crate::panes::step_buttons::Step;
 use crate::ribbon::controls::{Cx, menu_row, menu_width};
 use crate::ribbon::spec::{self, BEGIN_ARROW_ITEMS, Ctl, DASH_ITEMS, END_ARROW_ITEMS};
 use crate::stencils::{MasterInfo, PatternUse};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour};
 use diacraft_engine::formatting::GradientTarget;
 use diacraft_engine::line_styles::{dash_style, end_design};
 
 /// The width of the sample of a line pattern's row in the dash list: about what the dashes' own samples take, so the names line up.
 const PATTERN_SAMPLE_W: f32 = 84.0;
-
-pub enum FormatTab {
-    solid_fill: String,
-    solid_line: String,
-    /// What the pane remembers for its gradient, pattern and transparency controls (`format_fx.rs`).
-    pub(crate) fx: crate::format_fx::FxState,
-            fx: crate::format_fx::FxState::default(),
-        }
-    }
-}
 
 /// The most a weight may be (points) and a rounding (paper inches): the engine's own bounds (`cmd/format.rs`).
 const MAX_WEIGHT_POINTS: f64 = 1_000.0;
@@ -57,6 +48,15 @@ const MAX_ROUNDING_PAPER_INCHES: f64 = 100.0;
 
 /// The weight step of the weight's buttons, in points.
 const WEIGHT_STEP: f64 = 0.25;
+
+/// A drop-down of the pane's control rows: its label, name, items, whether it works and what it shows.
+struct ListButton<'a> {
+    label: &'a str,
+    name: &'a str,
+    items: (&'static [Ctl], &'a [MasterInfo]),
+    enabled: bool,
+    current: Option<&'a str>,
+}
 
 impl DiacraftApp {
     /// `format.options`: opens the Format Shape pane on a tab (Fill & Line when none is named), which is what Fill Options, Line Options, More Lines and More Arrows do. With the section
@@ -219,14 +219,38 @@ impl DiacraftApp {
             Mix::One(Some(name)) => Some(name),
             _ => self.pattern_label().map(str::to_owned),
         };
-        self.list_button(ui, t, "Dash type", "pane.format.line.dash", (DASH_ITEMS, &patterns), drawn, dash.as_deref());
+        self.list_button(
+            ui,
+            t,
+            ListButton {
+                label: "Dash type",
+                name: "pane.format.line.dash",
+                items: (DASH_ITEMS, &patterns),
+                enabled: drawn,
+                current: dash.as_deref(),
+            },
+        );
         self.cap_type(ui, t, drawn);
         self.rounding_presets(ui, t, enabled);
         self.rounding_row(ui, t, enabled);
         let (begin, end) = (self.arrow_label(true), self.arrow_label(false));
-        self.list_button(ui, t, "Begin Arrow type", "pane.format.line.begin_arrow", (BEGIN_ARROW_ITEMS, &[]), drawn, begin);
+        self.list_button(
+            ui,
+            t,
+            ListButton {
+                label: "Begin Arrow type",
+                name: "pane.format.line.begin_arrow",
+                items: (BEGIN_ARROW_ITEMS, &[]),
+                enabled: drawn,
+                current: begin,
+            },
+        );
         self.arrow_size(ui, t, drawn, true);
-        self.list_button(ui, t, "End Arrow type", "pane.format.line.end_arrow", (END_ARROW_ITEMS, &[]), drawn, end);
+        self.list_button(
+            ui,
+            t,
+            ListButton { label: "End Arrow type", name: "pane.format.line.end_arrow", items: (END_ARROW_ITEMS, &[]), enabled: drawn, current: end },
+        );
         self.arrow_size(ui, t, drawn, false);
     }
 
@@ -303,6 +327,9 @@ impl DiacraftApp {
     /// gradient `shape.gradient`'s (through the stops the shape has), the shadow's `shape.shadow`'s, a reflection's, glow's or soft edge's their own (`effect_fields.rs`), and
     /// a bevel's or a 3-D rotation's theirs (`effect_3d.rs`).
     pub(super) fn send_format_typed(&mut self, typed: Typed) {
+        let Some(settings) = self.page_settings_now(typed.page) else { return };
+        let params = self.typed_format_params(&typed, settings);
+        let Typed { name, text: _, page, ids } = typed;
         let sent = match params {
             // A stop's number was sent already, by the window command.
             Ok(("", _)) => Ok(()),
@@ -313,14 +340,16 @@ impl DiacraftApp {
             Ok(()) => self.field_accepted(),
             Err(words) => self.field_refused(&name, words, page, &ids),
         }
+    }
+
+    /// The command and params of a value typed in a box of the pane, or the refusal.
+    fn typed_format_params(&mut self, typed: &Typed, settings: PageSettings) -> Result<(&'static str, serde_json::Value), String> {
         let Typed { name, text, page, ids } = typed;
-        let Some(settings) = self.page_settings_now(page) else { return };
         let unit = settings.ruler_unit;
         let percent = |what: &str| -> Result<f64, String> {
             let n: f64 = text.trim().trim_end_matches('%').trim().parse().map_err(|_| format!("{what} is a number from 0 to 100 percent."))?;
             if (0.0..=100.0).contains(&n) { Ok(n) } else { Err(format!("{what} is from 0 to 100 percent.")) }
         };
-        let params: Result<(&'static str, serde_json::Value), String> = (|| {
         if ids.len() > MAX_SHAPES {
             return Err(format!("{} shapes are more than one command takes ({MAX_SHAPES}): select fewer shapes.", ids.len()));
         }
@@ -332,14 +361,14 @@ impl DiacraftApp {
             p
         };
         let points = |what: &str, most: f64| -> Result<f64, String> {
-                let inches = parse_length(&text, Unit::Point)?;
+            let inches = parse_length(text, Unit::Point)?;
             let p = (Unit::Point.from_internal(inches) * 1000.0).round() / 1000.0;
             if !(0.0..=most).contains(&p) { Err(format!("{what} is from 0 to {} pt.", number_text(most))) } else { Ok(p) }
         };
         let target = |n: &str| if n.contains(".line.") { "line" } else { "fill" };
         match name.as_str() {
             "pane.format.line.weight" => {
-                    let inches = parse_length(&text, Unit::Point)?;
+                let inches = parse_length(text, Unit::Point)?;
                 let points = (Unit::Point.from_internal(inches) * 1000.0).round() / 1000.0;
                 if points <= 0.0 {
                     return Err("A weight is more than nothing.".to_owned());
@@ -350,7 +379,7 @@ impl DiacraftApp {
                 Ok(("shape.format", at(json!({"weight": points}))))
             }
             "pane.format.line.rounding" => {
-                    let drawing = parse_length(&text, unit)?;
+                let drawing = parse_length(text, unit)?;
                 if drawing < 0.0 {
                     return Err("A rounding is not less than nothing.".to_owned());
                 }
@@ -363,7 +392,7 @@ impl DiacraftApp {
             "pane.format.fill.transparency" => Ok(("shape.format", at(json!({"fill_transparency": percent("Transparency")?})))),
             "pane.format.line.transparency" => Ok(("shape.format", at(json!({"line_transparency": percent("Transparency")?})))),
             n if n.ends_with(".gradient.angle") => {
-                    let degrees = crate::measure::parse_angle(&text)?;
+                let degrees = crate::panes::measure::parse_angle(text)?;
                 Ok(("shape.gradient", at(json!({"target": target(n), "angle": degrees}))))
             }
             n if n.ends_with(".gradient.stop.position") || n.ends_with(".gradient.stop.transparency") => {
@@ -371,7 +400,7 @@ impl DiacraftApp {
                 let key = if n.ends_with("position") { "stop_position" } else { "stop_transparency" };
                 let value = percent(if n.ends_with("position") { "A position" } else { "Transparency" })?;
                 let value = if key == "stop_position" { value / 100.0 } else { value };
-                    self.send_stop_typed(n, key, value, page, &ids).map(|()| ("", json!(null)))
+                self.send_stop_typed(n, key, value, *page, ids).map(|()| ("", json!(null)))
             }
             "pane.format.shadow.transparency" => Ok(("shape.shadow", at(json!({"transparency": percent("Transparency")?})))),
             "pane.format.shadow.size" => {
@@ -383,13 +412,12 @@ impl DiacraftApp {
             }
             "pane.format.shadow.blur" => Ok(("shape.shadow", at(json!({"blur": points("A blur", 100.0)?})))),
             "pane.format.shadow.distance" => Ok(("shape.shadow", at(json!({"distance": points("A distance", 1000.0)?})))),
-                "pane.format.shadow.angle" => Ok(("shape.shadow", at(json!({"angle": crate::measure::parse_angle(&text)?})))),
-                n => match typed_effect(n, &text).or_else(|| typed_3d(n, &text)) {
+            "pane.format.shadow.angle" => Ok(("shape.shadow", at(json!({"angle": crate::panes::measure::parse_angle(text)?})))),
+            n => match typed_effect(n, text).or_else(|| typed_3d(n, text)) {
                 Some(done) => done.map(|(command, params)| (command, at(params))),
                 None => Err("That field takes no value.".to_owned()),
             },
         }
-        })();
     }
 
     /// A position or a transparency typed for the stop selected: `format.gradient` with the stop's edit, for the shapes the box showed.
@@ -427,17 +455,8 @@ impl DiacraftApp {
 
     /// A labelled box with a drop-down arrow that opens a list of the Home tab's rows (a dash or a line end): the row of what the selection has is marked, and
     /// a press sends the row's command. `items` are the Home tab's rows and the line patterns of the open stencils after them, each drawn from its master.
-    #[allow(clippy::too_many_arguments)]
-    fn list_button(
-        &mut self,
-        ui: &mut Ui,
-        t: &Tokens,
-        label: &str,
-        name: &str,
-        items: (&'static [Ctl], &[MasterInfo]),
-        enabled: bool,
-        current: Option<&str>,
-    ) {
+    fn list_button(&mut self, ui: &mut Ui, t: &Tokens, button: ListButton<'_>) {
+        let ListButton { label, name, items, enabled, current } = button;
         let (items, patterns) = items;
         ui.horizontal(|ui| {
             label_column(ui, t, label, enabled);
@@ -453,7 +472,7 @@ impl DiacraftApp {
                 theme::font(size::LABEL),
                 label_colour(t, enabled),
             );
-            crate::icons::chevron(ui.painter(), pos2(rect.right() - 8.0, rect.center().y), 2.5, label_colour(t, enabled));
+            crate::window::icons::chevron(ui.painter(), pos2(rect.right() - 8.0, rect.center().y), 2.5, label_colour(t, enabled));
             self.note(name.to_owned(), rect, enabled);
             let cx = Cx { t: *t, tab: "pane" };
             if enabled {
@@ -487,7 +506,7 @@ impl DiacraftApp {
         let step = PATTERN_SAMPLE_W / 4.0;
         for k in 0..4 {
             let copy = Rect::from_min_size(pos2(sample.left() + step * k as f32, sample.top()), vec2(step, sample.height()));
-            crate::shapes_window::paint_art(painter, copy, &art, t, true);
+            crate::stencils::shapes_window::paint_art(painter, copy, &art, t, true);
         }
         painter.text(pos2(sample.right() + 10.0, rect.center().y), Align2::LEFT_CENTER, &master.name, theme::font(size::LABEL), t.text);
         self.note(format!("{list}.master.{}", master.id), rect, true);

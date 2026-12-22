@@ -1,67 +1,70 @@
-//! **A drawing with background pages written as `.odg`** (item 4 and the `diacraft:copy-of`).
-//!
-//! **What is planned here**, before a byte is written, for a drawing or a file that has background pages:
-//! * a **background page is a `style:master-page`** of `styles.xml` that holds its shapes, named for the page, on a page layout of its own size;
-//! * a **foreground page names** the master page of its background page when the two have one width and height ([`one_size`]), else a **copy** made for its size ([`Planner::copy_for`]), and a
-//!   master page with no shapes of its size when it names no background page;
-//! * a **background of a background** is one level in the markup (Q34 (b), the owner's ruling of 2026-12-05): a master page holds its own page's shapes alone, and the chain is the entry's `back`
-//!   in DiaCraft's document file ([`Planner::contents`], [`Planner::entries`]);
-//! * a copy of a master page is **written again whole** when the page it is a copy of changed its shapes; a master page nothing changed keeps its bytes, and an edit of a background page's shapes
-//!   is spliced into its own master page as a page's is;
-//! * a background page taken away takes its master page out, and the pages that named it name one with no shapes.
-//!
-//! The shapes are written by the same writer as a new page's ([`super::plan::apply_page`]), against the height of the master page's layout, so that the lower-left corners meet.
+//! The plan of the background pages of a save: which master page each page names, and the names already used.
+mod place;
 
-use std::collections::{BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
+use super::super::super::super::changes::compare::PageDiff;
 
-use diacraft_doc::{Document, Page, RawAttrs, RawNode, Shape, Sheet, Value};
+use super::super::super::super::markup::scan::Fam;
 
-use super::attrs::TagEdit;
-use super::compare::{Diff, PageDiff};
-use super::emit::Pfx;
-use super::frame::Editor;
-use super::scan::{Fam, LayoutDef, Scan, ScanPage};
-use super::splice::{WORDS_XML_CHAR, escape_value, has_bad_char};
-use super::stylemap::{CellVal, Op, PAGE_CELLS, page_ops};
-use super::styles::{Ctx, Names};
-use super::{WriteError, WriteWork};
-use crate::read::names::Ns;
-use crate::read::units::LenUnit;
+use super::super::super::super::styling::stylemap::{CellVal, PAGE_CELLS, page_ops};
+
+use super::super::super::super::styling::styles::Names;
+
+use super::super::super::super::{WriteError, WriteWork};
+
+use crate::index::PageSource;
+
+use crate::limits::Limits;
+
 use crate::read::{LayoutSize, MasterInfo};
 
+use crate::write::Entries;
+
+use crate::write::splice::styles::backgrounds::BackPlan;
+
+use crate::write::splice::styles::backgrounds::Inputs;
+
+use crate::write::splice::styles::backgrounds::NewLayout;
+
+use crate::write::splice::styles::backgrounds::NewMaster;
+
+use diacraft_doc::{Page, RawAttrs, RawNode, Shape, Sheet, Value};
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use std::sync::Arc;
+
 const WORDS_BACK_COMMENT: &str = "a comment on a background page that is written anew (an .odg master page holds no comment)";
+
 const WORDS_BACK_SIZE: &str = "a background page with no width or no height";
+
+pub(super) struct Planner<'a, 'w> {
+    pub(super) i: &'w Inputs<'a>,
+    pub(super) namer: &'a mut Names,
+    pub(super) work: &'w mut WriteWork,
+    pub(super) limits: &'w Limits,
     /// The place in the model of each page `ID`.
-    place_of: HashMap<u32, usize>,
+    pub(super) place_of: HashMap<u32, usize>,
     /// The master pages of the file by name, the first of a name.
-    by_name: HashMap<&'a str, usize>,
+    pub(super) by_name: HashMap<&'a str, usize>,
     /// The names of the master pages the file keeps and the ones the plan makes.
-    taken: HashSet<String>,
-    removed: BTreeSet<usize>,
-    gone: BTreeSet<usize>,
+    pub(super) taken: HashSet<String>,
+    pub(super) removed: BTreeSet<usize>,
+    pub(super) gone: BTreeSet<usize>,
     /// The layouts a master page of the file keeps or the plan makes, with their cells.
-    layouts: Vec<(LayoutSize, String)>,
+    pub(super) layouts: Vec<(LayoutSize, String)>,
     /// The name each background page (by place) has after the save.
-    names: HashMap<usize, String>,
+    pub(super) names: HashMap<usize, String>,
     /// The master pages the plan makes for a background page at a layout other than its own: (place of the background page, layout, name).
-    copies: Vec<CopyMade>,
+    pub(super) copies: Vec<CopyMade>,
     /// The master pages with no shapes the plan makes.
-    blanks: Vec<(LayoutSize, String)>,
+    pub(super) blanks: Vec<(LayoutSize, String)>,
     /// The next free number for a copy of each name.
-    next_number: HashMap<String, u64>,
-    out: BackPlan,
+    pub(super) next_number: HashMap<String, u64>,
+    pub(super) out: BackPlan,
 }
 
-pub(super) fn plan<'a>(
 /// A copy of a master page the plan makes for a size: the background page's place, the size, the copy's name, and the place of the page whose layout it was made for.
 type CopyMade = (usize, LayoutSize, String, usize);
-
-struct Planner<'a, 'w> {
-    i: &'w Inputs<'a>,
-    namer: &'a mut Names,
-    work: &'w mut WriteWork,
-    limits: &'w Limits,
 
 impl Planner<'_, '_> {
     fn page(&self, at: usize) -> Result<&Arc<Page>, WriteError> {
@@ -160,10 +163,10 @@ impl Planner<'_, '_> {
     /// The name of a new master page of the background page at `at`: the one its data says it had, else the one its `Name` makes.
     fn wanted_name(&self, at: usize) -> Result<String, WriteError> {
         let page = self.page(at)?;
-        let held = page.ext.get().and_then(|d| d.odf.master_page.as_deref()).filter(|n| crate::write::kept::is_ncname(n));
+        let held = page.ext.get().and_then(|d| d.odf.master_page.as_deref()).filter(|n| crate::write::markup::kept::is_ncname(n));
         let made = match held {
             Some(name) => name.to_owned(),
-            None => super::newstyles::style_name(&page.name),
+            None => super::super::newstyles::style_name(&page.name),
         };
         Ok(if made.is_empty() { "Background".to_owned() } else { made })
     }
@@ -185,12 +188,12 @@ impl Planner<'_, '_> {
         }
         let ops = page_ops(&changes).map_err(WriteError::Unsupported)?;
         let name = self.namer.next(Fam::Layout);
-        self.out.layouts.push(NewLayout { name: name.clone(), ops, unit: super::compare::page_unit(page) });
+        self.out.layouts.push(NewLayout { name: name.clone(), ops, unit: super::super::super::super::changes::compare::page_unit(page) });
         self.layouts.push((size.clone(), name.clone()));
         Ok(name)
     }
 
-    fn run(&mut self, users: &mut HashMap<String, usize>) -> Result<(), WriteError> {
+    pub(super) fn run(&mut self, users: &mut HashMap<String, usize>) -> Result<(), WriteError> {
         let doc = self.i.doc;
         let backgrounds: Vec<usize> = doc.pages.iter().enumerate().filter(|(_, p)| p.background).map(|(at, _)| at).collect();
         let held: HashSet<usize> = backgrounds.iter().filter_map(|&at| self.held_master(at)).collect();
@@ -254,7 +257,7 @@ impl Planner<'_, '_> {
                     .ok_or(WriteError::Mismatch("a page plan for a page whose size was not edited"))?
                     .changes;
                 let ops = page_ops(changes).map_err(WriteError::Unsupported)?;
-                self.out.layout_ops.push((layout.clone(), ops, super::compare::page_unit(&page)));
+                self.out.layout_ops.push((layout.clone(), ops, super::super::super::super::changes::compare::page_unit(&page)));
                 self.layouts.retain(|(_, l)| *l != layout);
                 self.layouts.push((size, layout));
             }
@@ -305,19 +308,7 @@ impl Planner<'_, '_> {
         Ok(())
     }
 
-    /// The master page each foreground page the plan places names after the save, by the page's place.
-    fn place_pages(&mut self, users: &mut HashMap<String, usize>) -> Result<HashMap<usize, String>, WriteError> {
-        let doc = self.i.doc;
-        let mut named = HashMap::new();
-        // A page of the file on each master page, by the master page's name, as the file is.
-            if page.background {
-                continue;
-                continue;
-        }
-        Ok(named)
-    }
-
-    /// **Q33** (a page of another size than its background page's): the master page of the background page at `t` made for the layout of the page at `at`: one the file has for it, or one the plan makes.
+    /// **A page of another size than its background page's**: the master page of the background page at `t` made for the layout of the page at `at`: one the file has for it, or one the plan makes.
     fn copy_for(&mut self, t: usize, size: &LayoutSize, at: usize) -> Result<String, WriteError> {
         if let Some(m) = self.held_master(t) {
             self.work.charge_steps(self.i.masters.len())?;
@@ -432,9 +423,9 @@ impl Planner<'_, '_> {
         Ok(Arc::new(page))
     }
 
-    /// **Q34 (b)**: what a master page of the background page at `at`, `height` tall, holds: its own shapes alone (no copies of the shapes of the pages it is painted over, which the entry's `back`
+    /// **What a master page of the background page at `at`, `height` tall, holds**: its own shapes alone (no copies of the shapes of the pages it is painted over, which the entry's `back`
     /// keeps for DiaCraft). `copy` says the master page is itself a copy, whose shapes take new ids.
-    fn contents(&mut self, at: usize, height: f64, like: &Page, copy: bool) -> Result<PageDiff, WriteError> {
+    pub(super) fn contents(&mut self, at: usize, height: f64, like: &Page, copy: bool) -> Result<PageDiff, WriteError> {
         self.as_new(at, height, like, copy)
     }
 
@@ -448,7 +439,7 @@ impl Planner<'_, '_> {
         if strip {
             page.shapes = stripped(&page.shapes, 0, self.work)?;
         }
-        super::compare::page_as_new(self.i.doc, at, &page, &self.i.diff.new_layers, self.limits, self.work)
+        super::super::super::super::changes::compare::page_as_new(self.i.doc, at, &page, &self.i.diff.new_layers, self.limits, self.work)
     }
 
     /// The children of the master page the model keeps for the background page at `at` (`.odg` data of a page read from one).
@@ -532,7 +523,7 @@ fn near(x: f64, y: f64) -> bool {
     (x - y).abs() <= 1e-9 * x.abs().max(y.abs()).max(1.0)
 }
 
-/// **Q33B (b), the one place** (the owner's ruling of 2026-12-05): whether pages of the layouts `a` and `b` are of one size, which is their width and height alone. A page of one size with its
+/// **The one place that checks whether pages of the layouts `a` and `b` are of one size**, which is their width and height alone. A page of one size with its
 /// background page names that page's master page, and pages of one size share one copy of it; the margins and the orientation of a page whose master page has others are in DiaCraft's data, and
 /// another program shows the master page's.
 fn one_size(a: &LayoutSize, b: &LayoutSize) -> bool {
@@ -548,15 +539,13 @@ pub(crate) fn same_layout(a: &LayoutSize, b: &LayoutSize) -> bool {
             _ => false,
         })
         && a.orientation == b.orientation
-pub(super) fn check_back_pages(doc: &Document, work: &mut WriteWork) -> Result<(), WriteError> {
+}
+
 /// A master page with no shapes: no background page, no copy.
-pub(super) fn is_blank(m: &MasterInfo) -> bool {
+pub(in crate::write) fn is_blank(m: &MasterInfo) -> bool {
     !m.shapes && m.page.is_none() && m.copy_of.is_none()
 }
 
-/// What the plan is made from: the drawing as the save is given it (its pages in the order a file reads them, [`super::structure::file_order`]), what the comparison found, the file's index
-/// and master pages as the file reads now, and the scan of the content part.
-pub(super) struct Inputs<'a> {
 /// Puts `value` as the number of the cell `name` of `page`, keeping its unit.
 fn set_number(page: &mut Page, name: &str, value: f64) -> Result<(), WriteError> {
     let mut cell = page.sheet.cell(name).cloned().unwrap_or_default();
@@ -596,18 +585,4 @@ fn stripped(shapes: &diacraft_doc::ShapeList, depth: usize, work: &mut WriteWork
         out.push(Arc::new(copy));
     }
     Ok(out)
-}
-
-pub(super) struct Wrote {
-    pub pages: Vec<(usize, super::plan::Applied)>,
-    pub(super) fn write_backgrounds(
-        master_styles: Option<&super::scan::CommonStyles>,
-        if !back.layouts.is_empty() {
-                let attrs = Ctx { scopes: &mut self.scopes, work: &mut *self.work, limits: self.limits, unit: new.unit }
-                    .attributes(&pfx, &new.ops, &mut said)?;
-        }
-            self.write_master(new, to, holder.scope, &mut wrote)?;
-        }
-        Ok(wrote)
-            let done = super::plan::apply_page(self, &page, diff, &held)?;
 }

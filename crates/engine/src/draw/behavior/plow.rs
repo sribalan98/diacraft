@@ -1,3 +1,7 @@
+//! *Move other shapes away on drop*: what `ShapePlowCode` says.
+
+use crate::draw::obstacle::flags_of;
+
 /// *Move other shapes away on drop*: what `ShapePlowCode` says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Plow {

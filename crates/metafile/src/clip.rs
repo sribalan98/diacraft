@@ -55,6 +55,8 @@ pub(crate) enum Mode {
     Exclude,
     /// The region, less the clip.
     Complement,
+}
+
 pub(crate) type Clip = Rc<ClipSet>;
 
 impl ClipSet {
@@ -108,6 +110,7 @@ pub(crate) fn path_of(ops: &[Op]) -> Option<Path> {
     Some(Path { segs })
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "clamped to BOUND, inside the finite range of f32")]
 pub(crate) fn clamp(v: f64) -> f32 {
     v.clamp(-BOUND, BOUND) as f32
 }
@@ -237,8 +240,6 @@ pub(crate) fn intersect(a: &ClipSet, b: &ClipSet) -> Result<Clip, ClipError> {
         }
     }
     Ok(Rc::new(ClipSet { parts }))
-}
-
 }
 
 /// The complement of one part: everything, with the part cut out by the odd-crossings rule.

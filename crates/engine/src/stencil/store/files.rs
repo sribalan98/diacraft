@@ -1,24 +1,15 @@
-//! The pre-built stencil files (of the stencils-on-demand design): one `.diacraft-stencil` file for each built-in stencil outside the basic set, made
-//! from today's tables. The generator (`apps/diacraft-stencil-gen`) names and writes them; this module makes their bytes. It is behind the feature
-//! `stencil-tables`, which no shipped program turns on.
+//! The pre-built stencil files: one `.diacraft-stencil` file for each built-in stencil outside the basic set, made from the tables
+//! (`docs/architecture.md`, "Built-in stencils"; `docs/releasing.md`, "The stencil files"). The generator (`apps/diacraft-stencil-gen`) names and
+//! writes them; this module makes their bytes, behind the feature `stencil-tables`, which no shipped program turns on.
 //!
-//! **What a file holds.** One blank page, and a master part for each master the stencil lists, its hidden ones too, for a US and for a metric page: the master
-//! `build_master_in` makes, after the masters it brings (a connector's line end), as a drop adds them. A master whose US and metric builds are the same has one
-//! part. One whose builds
-//! differ has two: every master with a US and a metric size, and some with one `BaseID` whose cells show the page's units. Nothing else tells two
-//! parts apart than [`StencilFile::parts`], which says which part a master and units read, so that no reader chooses by name.
-//!
-//! **The same bytes every time.** A file holds no date and nothing reads the clock. The native writer keeps one order of parts, one level of compression and the
-//! date of 1980 in every entry. The masters are made in the catalogue's order, a master's `ID` is its place in that order, and its `UniqueID` is made from what it
-//! holds. Text a master measures is set in the faces built into the program, never the machine's.
-//!
-//! **The six bundled files** (the crops and the electrical clipart) are stencil files already and are given byte for byte ([`BUNDLED_SOURCES`], the files of
-//! `assets/stencils/`, which the generator in `crates/engine/tests/it/garden_art.rs` makes). A shipped program holds no copy: it reads them from its stencil folder, like every other.
-//!
-//! **The tables alone.** A file is made from the tables, never from the stencil index (`catalogue::with_tables`), which is written from what this module says of a file's parts.
+//! A file holds one blank page and a part for each master the stencil lists, hidden ones too, for a US and a metric page, after the masters it
+//! brings: one part where the two builds are the same, two where they differ, and only [`StencilFile::parts`] says which a master and
+//! units read. The bytes are the same every time: no date and no clock, one part order and compression, masters in the catalogue's order with
+//! `UniqueID`s made from what they hold, text measured in the faces built into the program. The six bundled files ([`BUNDLED_SOURCES`]) are given
+//! byte for byte. A file is made from the tables, never from the stencil index (`catalogue::with_tables`), which is written from what this module
+//! says of a file's parts.
 
-#[cfg(test)]
-mod tests;
+pub use crate::stencil::store::BASIC_SET;
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -26,13 +17,10 @@ use std::collections::{HashMap, HashSet};
 use diacraft_doc::Document;
 use diacraft_native::{Kind, Limits, State, WriteOptions};
 
-use super::index::FileMaster;
-use super::opened::{IconState, Listing, MasterEntry, ModelCost, OpenedStencil};
-use super::tree::{self, Folder};
-use super::{MAX_BRING_DEPTH, MasterSpec, Units, bring, build_master_in, catalogue, find_any};
-
-pub use super::store::BASIC_SET;
-
+use crate::stencil::index::FileMaster;
+use crate::stencil::opened::{IconState, Listing, MasterEntry, ModelCost, OpenedStencil};
+use crate::stencil::tree::{self, Folder};
+use crate::stencil::{MAX_BRING_DEPTH, MasterSpec, Units, bring, build_master_in, catalogue, find_any};
 
 macro_rules! bundled_source {
     ($id:literal, $title:literal, $folder:expr) => {
@@ -40,13 +28,14 @@ macro_rules! bundled_source {
             id: $id,
             title: $title,
             folder: $folder,
-            bytes: include_bytes!(concat!("../../../../assets/stencils/", $id, ".diacraft-stencil")),
+            bytes: include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/stencils/", $id, ".diacraft-stencil")),
         }
     };
 }
 
-/// The six bundled stencils, in the order a listing offers them: the 250 crops of Open Crop Icons in five stencils (owner, 2026-12-03; the three left out of the 253 are
-/// in none, and there is no `openfarm-crops`) and the electrical clipart.
+/// The six bundled stencils, in the order a listing offers them: the 250 crops of Open Crop Icons in five stencils (the three left out of the 253 are
+/// in none, and there is no `openfarm-crops`) and the electrical clipart. Their files are those of `assets/stencils/`, which
+/// `integration-tests/crates/engine/it/solutions/garden_art.rs` makes, and a shipped program reads them from its stencil folder.
 pub(crate) static BUNDLED_SOURCES: [BundledSource; 6] = [
     bundled_source!("crops-flowers", "Flowers", &tree::MAPS),
     bundled_source!("crops-field-fibre", "Field and Fibre Crops", &tree::MAPS),
@@ -58,14 +47,15 @@ pub(crate) static BUNDLED_SOURCES: [BundledSource; 6] = [
 
 /// One of the six files made elsewhere: what the index and the generator need of it.
 pub(crate) struct BundledSource {
-    pub id: &'static str,
+    pub(crate) id: &'static str,
     /// The title the Shapes window shows: no other stencil's.
-    pub title: &'static str,
+    pub(crate) title: &'static str,
     /// The folder of More Shapes it stands in.
-    pub folder: &'static Folder,
+    pub(crate) folder: &'static Folder,
     /// The whole file.
-    pub bytes: &'static [u8],
+    pub(crate) bytes: &'static [u8],
 }
+
 /// One master part of a stencil file: the master `master` as a page of `units` gets it, in the part whose master has the `ID` `number`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Part {
@@ -95,7 +85,7 @@ struct Made {
 }
 
 impl Made {
-    /// Adds the part the master `spec` reads on a page of `units`, after those of the masters it brings, at most `depth` deep (as [`super::ensure_master`] does).
+    /// Adds the part the master `spec` reads on a page of `units`, after those of the masters it brings, at most `depth` deep (as [`crate::stencil::ensure_master`] does).
     fn add(&mut self, spec: &'static MasterSpec, units: Units, depth: usize) -> Result<(), String> {
         if !self.done.insert((spec.id, units == Units::Metric)) {
             return Ok(());
@@ -127,6 +117,7 @@ impl Made {
         Ok(())
     }
 }
+
 /// How many masters the file of `source` holds, which the index says for a listing to give before the file is read.
 pub(crate) fn bundled_master_count(source: &BundledSource) -> Result<u32, String> {
     let file = diacraft_native::LazyPackage::open(source.bytes.to_vec(), &Limits::default()).map_err(|e| format!("{}: {e}", source.id))?;
@@ -170,7 +161,12 @@ fn file_master(stencil: &OpenedStencil, entry: &MasterEntry) -> Result<FileMaste
 /// The ids of the stencils that are files: every shipped built-in stencil outside the basic set, in the catalogue's order, and the bundled ones after them.
 pub fn ids() -> Vec<&'static str> {
     catalogue::with_tables(|| {
-        super::stencils().iter().map(|s| s.id).filter(|id| !BASIC_SET.contains(id)).chain(BUNDLED_SOURCES.iter().map(|source| source.id)).collect()
+        crate::stencil::stencils()
+            .iter()
+            .map(|s| s.id)
+            .filter(|id| !BASIC_SET.contains(id))
+            .chain(BUNDLED_SOURCES.iter().map(|source| source.id))
+            .collect()
     })
 }
 
@@ -183,7 +179,7 @@ fn build_from_tables(id: &str) -> Result<StencilFile, String> {
     if let Some(source) = BUNDLED_SOURCES.iter().find(|source| source.id == id) {
         return Ok(StencilFile { id: source.id, bytes: source.bytes.to_vec(), parts: Vec::new() });
     }
-    let stencil = super::stencils().iter().find(|s| s.id == id && !BASIC_SET.contains(&s.id)).ok_or_else(|| {
+    let stencil = crate::stencil::stencils().iter().find(|s| s.id == id && !BASIC_SET.contains(&s.id)).ok_or_else(|| {
         format!("no stencil file is made for `{}`: it is the id of no built-in stencil outside the basic set", crate::error::shown(id))
     })?;
     let mut made = Made { doc: Document::new_blank(), parts: Vec::new(), numbers: HashMap::new(), done: HashSet::new() };
@@ -198,3 +194,6 @@ fn build_from_tables(id: &str) -> Result<StencilFile, String> {
     Ok(StencilFile { id: stencil.id, bytes: written.bytes, parts: made.parts })
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/store/files/tests.rs"]
+mod tests;

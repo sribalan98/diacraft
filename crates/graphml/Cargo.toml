@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft reader of GraphML graphs: nodes, edges, typed values and the extension that holds their looks, read into plain values within budgets"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -17,3 +18,10 @@ diacraft-color = { workspace = true }
 diacraft-container = { workspace = true }
 diacraft-sheetxml = { workspace = true }
 diacraft-sort = { workspace = true }
+
+[dev-dependencies]
+diacraft-testkit-base = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/graphml/it/main.rs"

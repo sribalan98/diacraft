@@ -31,6 +31,8 @@ impl Drawn {
     fn classes(&self) -> Vec<&str> {
         self.notes.iter().map(|(name, _)| name).collect()
     }
+}
+
 fn drawn(text: &str) -> Drawn {
     let source = read(text.as_bytes(), 1 << 30).unwrap_or_else(|error| panic!("{error}"));
     let mut notes = Notes::default();
@@ -40,8 +42,6 @@ fn drawn(text: &str) -> Drawn {
     let ports: Vec<_> = nodes.iter().map(|node| node.ports().to_vec()).collect();
     let edges = source.edges.iter().map(|edge| EdgeLook::read(&source, edge, &ports, placed, &mut notes)).collect();
     Drawn { graph, nodes, edges, notes, source }
-}
-
 }
 
 fn rgb(colour: &str) -> Rgba {

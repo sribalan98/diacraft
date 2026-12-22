@@ -1,4 +1,4 @@
-//! In the window (owner ruling 2026-11-30, Q36 (a)): Design › Page Setup › Size › **Fit to Drawing** runs `page.fit_to_drawing` on the page in
+//! Fit to Drawing in the window: Design › Page Setup › Size › **Fit to Drawing** runs `page.fit_to_drawing` on the page in
 //! view, and the Page Setup dialog's Page Size tab's **Size to fit drawing contents** sets the draft so that OK fits the page in the
 //! dialog's one undo step, the Preview showing the fitted page first.
 //!
@@ -9,7 +9,7 @@ use egui::accesskit::Toggled;
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::edit_window;
+use crate::edit::text::editing::edit_window;
 use crate::support::{Rest, Window, click, press, run_command};
 
 fn near(a: f64, b: f64) -> bool {
@@ -199,7 +199,7 @@ fn size_to_fit_drawing_contents_fits_at_the_scale_the_draft_chooses() {
 #[test]
 fn the_fit_choice_and_the_size_menu_can_be_looked_at() {
     let evidence = std::env::var_os("FITTODRAWING_EVIDENCE").map(std::path::PathBuf::from);
-    let textures = crate::stencils::Textures::default();
+    let textures = crate::stencils::stencils::Textures::default();
     let session = diacraft_testkit::fixtures::landscape_session();
     let app = diacraft_ui_egui::DiacraftApp::new(session, None).with_inline_pictures(diacraft_ui_egui::render_worker::bundled_drawer());
     let mut w = crate::support::fast_window_with(app, [1280.0, 900.0], textures.clone());
@@ -211,7 +211,7 @@ fn the_fit_choice_and_the_size_menu_can_be_looked_at() {
     let save = |w: &Window, name: &str| {
         if let Some(dir) = &evidence {
             std::fs::create_dir_all(dir).unwrap();
-            crate::stencils::save_png(&dir.join(name), crate::stencils::paint(w, &textures));
+            crate::stencils::stencils::save_png(&dir.join(name), crate::stencils::stencils::paint(w, &textures));
         }
     };
     press(&mut w, "ribbon.Design.PageSize");

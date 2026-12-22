@@ -1,3 +1,7 @@
+//! Kani harnesses of how the writer binds the prefixes of kept markup: what a prefix needs where it is written (`need_of`) and the namespace a name declares
+//! (`declared_by`).
+//!
+//! **Not proved here** (strings, text searches: traps of `docs/proofs.md`): `declaration_ok` and `is_qname`. The unit tests hold them.
 
 macro_rules! declaration_law {
     ($($name:ident: $n:literal),* $(,)?) => {
@@ -37,6 +41,7 @@ fn any_word(raw: &mut [u8; 2]) -> Option<&str> {
 #[kani::proof]
 #[kani::unwind(4)]
 fn a_prefix_is_written_as_it_is_only_where_the_place_binds_it_to_the_namespace_it_was_read_in() {
+    use super::{Need, need_of};
     let (mut ra, mut rb) = ([0u8; 2], [0u8; 2]);
     let (read, here) = (any_word(&mut ra), any_word(&mut rb));
     let on_tag: bool = kani::any();
@@ -52,8 +57,12 @@ fn a_prefix_is_written_as_it_is_only_where_the_place_binds_it_to_the_namespace_i
     kani::cover!(matches!(got, Need::Declare(_)) & here.is_some(), "a prefix the place binds to another namespace, declared again");
 }
 
+/// `declared_by` of every name of `N` characters of [`DECLARATION_KINDS`]: the default namespace (`""`) for `xmlns`; the prefix after `xmlns:` for a name that
+/// begins with it, as the `.odg` reader reads a declaration (`read/values/names.rs`, `ns.rs`: **`xmlns:` with nothing after it is read as declaring the default namespace too**, which XML
+/// Namespaces would not have, since a qualified name has a local part; the writer's callers refuse such a name as no qualified name
 /// before they ask, but for the declarations of a base file's containers); and nothing for every other name.
 fn declaration_law<const N: usize>() -> Option<usize> {
+    use super::declared_by;
     let kinds: [u8; N] = kani::any();
     kani::assume(kinds.iter().all(|k| usize::from(*k) < DECLARATION_KINDS.len()));
     let raw: [u8; N] = kinds.map(|k| DECLARATION_KINDS[usize::from(k)]);
@@ -63,6 +72,7 @@ fn declaration_law<const N: usize>() -> Option<usize> {
     assert!(got.map(str::as_bytes) == want);
     got.map(str::len)
 }
+
 declaration_law! {
     a_name_of_five_characters_declares_the_default_namespace_exactly_when_it_is_xmlns: 5,
     a_name_of_six_characters_is_xmlns_and_its_colon_and_declares_the_default_namespace_or_is_no_declaration: 6,

@@ -1,11 +1,11 @@
-//! Who writes `.odg` files, by the census: one hand-built
+//! Who writes `.odg` files, by the census (the families it covers): one hand-built
 //! vector per family, each with the traits the census counts for it (names only: no sample's bytes), read to cells. Also the two tests the
 //! plan names beside the vectors: the shape index's numbering, and markup the reader does not model being kept or counted.
 
 use diacraft_odg::{Limits, read};
 
-use crate::build::{DRAWING, manifest, write};
-use crate::drawing::{Drawing, NS, cell, close, cm, meta, num, odf, odf_page, only, page, settings, shape};
+use crate::support::build::{DRAWING, manifest, write};
+use crate::support::drawing::{Drawing, NS, cell, close, cm, meta, num, odf, odf_page, only, page, settings, shape};
 
 /// A frame holding text and a rectangle, the two things every family writes.
 const BODY: &str = r#"<draw:rect draw:name="r" svg:x="2cm" svg:y="3cm" svg:width="4cm" svg:height="2.5cm"/><draw:frame svg:x="1cm" svg:y="1cm" svg:width="5cm" svg:height="1cm"><draw:text-box><text:p>t</text:p></draw:text-box></draw:frame>"#;
@@ -178,7 +178,7 @@ fn unknown_markup_is_counted_not_dropped() {
     assert_eq!(report.kept("attribute"), 2);
     assert_eq!(report.kept("foreign_attribute"), 1);
     // Children it does not read: in the shape's passthrough, and counted.
-    // (The title is a row of the User section, and no kept child.)
+    // (The title is a row of the User section and no kept child.)
     assert_eq!(odf(s).kept.len(), 1);
     assert_eq!((report.kept("shape_child"), report.kept("title")), (1, 0));
     // A hyperlink in text: its text read, the element counted.
@@ -199,27 +199,30 @@ fn odg_package_the_reader_refuses_what_holds_no_drawing() {
     // No content.xml.
     let d = Drawing::a4().page("");
     let no_content: Vec<(String, Vec<u8>)> = d.files().into_iter().filter(|(n, _)| n != "content.xml").collect();
-    assert_eq!(class(&crate::build::package(DRAWING, no_content)), Some("no_drawing_content"));
+    assert_eq!(class(&crate::support::build::package(DRAWING, no_content)), Some("no_drawing_content"));
     // A root that is not the part's fixed one.
-    let wrong_root = crate::build::replace(d.files(), "content.xml", format!("<office:document-styles {NS}/>").into_bytes());
-    assert_eq!(class(&crate::build::package(DRAWING, wrong_root)), Some("xml_malformed"));
-    let wrong_root = crate::build::replace(d.files(), "styles.xml", format!("<office:document-content {NS}/>").into_bytes());
-    assert_eq!(class(&crate::build::package(DRAWING, wrong_root)), Some("xml_malformed"));
+    let wrong_root = crate::support::build::replace(d.files(), "content.xml", format!("<office:document-styles {NS}/>").into_bytes());
+    assert_eq!(class(&crate::support::build::package(DRAWING, wrong_root)), Some("xml_malformed"));
+    let wrong_root = crate::support::build::replace(d.files(), "styles.xml", format!("<office:document-content {NS}/>").into_bytes());
+    assert_eq!(class(&crate::support::build::package(DRAWING, wrong_root)), Some("xml_malformed"));
     // A styles part that does not parse refuses the drawing too.
-    let broken = crate::build::replace(d.files(), "styles.xml", b"<office:document-styles".to_vec());
-    assert_eq!(class(&crate::build::package(DRAWING, broken)), Some("xml_malformed"));
+    let broken = crate::support::build::replace(d.files(), "styles.xml", b"<office:document-styles".to_vec());
+    assert_eq!(class(&crate::support::build::package(DRAWING, broken)), Some("xml_malformed"));
     // A presentation's body, and a presentation's media type.
     let body = d.content_xml().replace("<office:drawing>", "<office:presentation>").replace("</office:drawing>", "</office:presentation>");
-    assert_eq!(class(&crate::build::package(DRAWING, crate::build::replace(d.files(), "content.xml", body.into_bytes()))), Some("not_a_drawing"));
-    assert_eq!(class(&crate::build::package(crate::build::PRESENTATION, d.files())), Some("not_a_drawing"));
+    assert_eq!(
+        class(&crate::support::build::package(DRAWING, crate::support::build::replace(d.files(), "content.xml", body.into_bytes()))),
+        Some("not_a_drawing")
+    );
+    assert_eq!(class(&crate::support::build::package(crate::support::build::PRESENTATION, d.files())), Some("not_a_drawing"));
     // A body with neither: no drawing.
     let body = d.content_xml().replace("<office:drawing>", "<x:graphics xmlns:x=\"urn:example:x\">").replace("</office:drawing>", "</x:graphics>");
     assert_eq!(
-        class(&crate::build::package(DRAWING, crate::build::replace(d.files(), "content.xml", body.into_bytes()))),
+        class(&crate::support::build::package(DRAWING, crate::support::build::replace(d.files(), "content.xml", body.into_bytes()))),
         Some("no_drawing_content")
     );
     // A template reads, and says so.
-    let (_, report) = read(&crate::build::package(crate::build::TEMPLATE, d.files()), &Limits::default()).unwrap();
+    let (_, report) = read(&crate::support::build::package(crate::support::build::TEMPLATE, d.files()), &Limits::default()).unwrap();
     assert_eq!(report.variant, Some(diacraft_odg::Variant::Template));
 }
 
@@ -250,14 +253,17 @@ fn odg_package_the_message_of_no_drawing_content_fits_the_case() {
     let message = |bytes: &[u8]| read(bytes, &Limits::default()).err().map(|e| e.to_string());
     let d = Drawing::a4().page("");
     let no_content: Vec<(String, Vec<u8>)> = d.files().into_iter().filter(|(n, _)| n != "content.xml").collect();
-    let no_part = message(&crate::build::package(DRAWING, no_content)).unwrap();
+    let no_part = message(&crate::support::build::package(DRAWING, no_content)).unwrap();
     assert!(no_part.contains("no content.xml"), "{no_part}");
     // A content.xml whose body holds no drawing is not a package with no content.xml.
     let body = d.content_xml().replace("<office:drawing>", "<x:graphics xmlns:x=\"urn:example:x\">").replace("</office:drawing>", "</x:graphics>");
-    let no_body = message(&crate::build::package(DRAWING, crate::build::replace(d.files(), "content.xml", body.into_bytes()))).unwrap();
+    let no_body =
+        message(&crate::support::build::package(DRAWING, crate::support::build::replace(d.files(), "content.xml", body.into_bytes()))).unwrap();
     assert!(no_body.contains("office:drawing") && !no_body.contains("no content.xml"), "{no_body}");
     // No office:body at all reads the same as a body with nothing in it.
     let no_office_body = format!("<office:document-content {NS}/>");
-    let none = message(&crate::build::package(DRAWING, crate::build::replace(d.files(), "content.xml", no_office_body.into_bytes()))).unwrap();
+    let none =
+        message(&crate::support::build::package(DRAWING, crate::support::build::replace(d.files(), "content.xml", no_office_body.into_bytes())))
+            .unwrap();
     assert_eq!(none, no_body);
 }

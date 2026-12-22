@@ -1,27 +1,13 @@
-//! The law of the `garden_panel_follow` target, which the engine's tests include (`crates/engine/tests/it/garden_panel_fuzzed.rs`). The rules of the raised bed garden and of
-//! the electrical panel run on an **edit** and not on a read, so the readers' targets (`native_read`, `vsdx_read`, `odg_read`) never reach them: this law opens a drawing, makes one move,
-//! one `shapedata.set`, one duplicate and one delete of its parts, then asks `panel.inspect` (design `2026-12-03-garden-and-panel-design.md`, "Limits and hostile input").
+//! The law of the `garden_panel_follow` target, which the engine's tests include
+//! (`integration-tests/crates/engine/it/solutions/garden_panel_fuzzed.rs`).
 //!
-//! An input is a header of [`HEADER`] bytes and a drawing.
+//! The rules of the raised bed garden and of the electrical panel run on an **edit** and not on a read, so the readers' targets never reach them:
+//! this law opens a drawing, makes one move, one `shapedata.set`, one duplicate and one delete of its parts, then asks `panel.inspect`. An input is a
+//! header of [`HEADER`] bytes (its table is on that constant) and a drawing, or a [`recipe`] over a seed of one of the four hostile [`KINDS`]
+//! ([`seed`]); it is bounded as the readers' targets are ([`MAX_INPUT`] and the limits below it).
 //!
-//! | byte | meaning |
-//! |---|---|
-//! | 0 | 0: the rest is a drawing of any format the program reads, as it is. `k` above 0: a recipe over the seed of the kind `(k - 1) % 4` (below) |
-//! | 1, 2 | the shape the move is of (0: the first part; else shape `n - 1` of the list of the drawing's top-level shapes, wrapped), and the distance it is moved by |
-//! | 3, 4, 5 | the shape of `shapedata.set` (the same, but a shape with no shape data is passed over for the first with some), its row and its value |
-//! | 6, 7 | the shape duplicated and the shape deleted, chosen as the move's |
-//!
-//! **The recipe** (as in the VSDX targets: a change of a package's own bytes is stopped by its checksums nearly always, which the container's targets explore): the rest is `[entry][where lo]
-//! [where hi][cut lo][cut hi][payload]`. The entry of the seed's `.diacraft` package that `entry` names is opened, `cut` bytes of it are taken out at the place `where` (a share of the
-//! entry's length), the payload is put there (a byte below the length of [`SNIPPETS`] is that fragment, any other byte is itself) and the package is packed again with right checksums.
-//!
-//! **The seeds** are the design's four hostile kinds, each made by the program's own commands ([`seed`]).
-//!
-//! **Bounds** (as the readers' targets): an input of at most [`MAX_INPUT`] bytes whose package unpacks to at most 32 MiB, at most 64 pages and 5,000 shapes looked through, and each of the
-//! five commands run once. The target also holds the session's memory down (`fuzz_targets/garden_panel_follow.rs`).
-//!
-//! **What is asserted:** no command reports a panic it caught; a drawing that holds the model's caps (and one that validates) still does after every edit; `panel.inspect` answers at most the
-//! rules' limits; and a page's varieties are at most 64, their names at most 120 characters.
+//! **What is asserted:** no command reports a panic it caught; a drawing that holds the model's caps (and one that validates) still does after every
+//! edit; `panel.inspect` answers at most the rules' limits; and a page's varieties are at most 64, their names at most 120 characters.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -36,7 +22,14 @@ use diacraft_engine::memory::{Budget, Hold};
 use diacraft_engine::{EngineError, Session, memfs};
 use serde_json::{Value, json};
 
-/// The bytes at the front of an input that choose what is done to its drawing.
+/// The bytes at the front of an input that choose what is done to its drawing:
+///
+/// | byte | meaning |
+/// |---|---|
+/// | 0 | 0: the rest is a drawing of any format the program reads. `k` above 0: a recipe over the seed of the kind `(k - 1) % 4` ([`recipe`]) |
+/// | 1, 2 | the shape moved (0: the first part; else top-level shape `n - 1` of the drawing, wrapped), and the distance it is moved by |
+/// | 3, 4, 5 | the shape of `shapedata.set` (the same, but one with no shape data is passed over for the first with some), its row and its value |
+/// | 6, 7 | the shape duplicated and the shape deleted, chosen as the move's |
 pub const HEADER: usize = 8;
 
 /// The most bytes of an input the target looks at.
@@ -52,7 +45,7 @@ const MAX_SHAPES: usize = 5_000;
 /// The most shapes asked for their shape data while the one `shapedata.set` is done to is looked for.
 const MAX_ASKED: usize = 32;
 
-/// The design's four hostile kinds of drawing, in the order of [`seed`].
+/// The four hostile kinds of drawing, in the order of [`seed`].
 pub const KINDS: [&str; 4] = ["a-part-that-names-itself", "a-million-character-name", "circular-and-foreign-width", "a-variety-that-disagrees"];
 
 /// The formats the seed of the kind `KINDS[kind]` (wrapped) is saved as: an `.odg` cannot hold a value of a million characters (the save is refused in words), so that kind has no `.odg` seed.
@@ -195,7 +188,10 @@ fn session() -> Session {
 
 /// A hold on the process's memory that leaves an edit of the session 256 MiB: the figure an edit may leave of the model is the model's 1.5 GiB less what the rest of the process holds
 /// (`Session::edit_if`), and a read is given what is left of the process's budget after it. The target holds it for as long as it runs.
-#[allow(dead_code)] // The fuzz target's (a target that runs alone in its process); the tests of the engine hold their room on a budget of their own ([`room_on`]).
+#[expect(
+    dead_code,
+    reason = "the fuzz target's (a target that runs alone in its process); the tests of the engine hold their room on a budget of their own ([`room_on`])"
+)]
 pub fn room() -> Hold {
     room_on(&Budget::process())
 }
@@ -254,7 +250,11 @@ fn recipe_seeds() -> &'static [Vec<u8>] {
     SEEDS.get_or_init(|| (0..KINDS.len()).map(|kind| seed(kind, "diacraft").drawing).collect())
 }
 
-/// The package a recipe of the seed `kind` makes (the table above); `None` for a recipe too short to name an entry.
+/// The package a recipe of the seed `kind` makes; `None` for a recipe too short to name an entry. The recipe is
+/// `[entry][where lo][where hi][cut lo][cut hi][payload]`, as in the VSDX targets (a change of a package's own bytes is stopped by its checksums
+/// nearly always, which the container's targets explore): the entry of the seed's `.diacraft` package that `entry` names is opened, `cut` bytes of it
+/// are taken out at the place `where` (a share of the entry's length), the payload is put there (a byte below the length of [`SNIPPETS`] is that
+/// fragment, any other byte is itself) and the package is packed again with right checksums.
 fn recipe(kind: usize, rest: &[u8]) -> Option<Vec<u8>> {
     let (&[entry, at_lo, at_hi, cut_lo, cut_hi], payload) = rest.split_first_chunk::<5>()?;
     let seed = recipe_seeds().get(kind)?;

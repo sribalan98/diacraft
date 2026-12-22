@@ -1,3 +1,20 @@
+use super::super::tests::{arrow, drawn, row};
+use super::super::{TABLE, box_values, choose, clauses, find, rows_of};
+use super::*;
+
+const VECTORS: &str = include_str!("tests.tsv");
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+fn pairs(case: &str) -> Vec<(&'static str, &'static str)> {
+    diacraft_testkit_base::tsv::rows(VECTORS)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| (leak(r.get("name")), leak(r.get("value"))))
+        .collect()
+}
 
 #[test]
 fn every_row_of_the_table_is_read_and_a_key_is_found_exactly() {
@@ -16,6 +33,7 @@ fn every_row_of_the_table_is_read_and_a_key_is_found_exactly() {
 /// The flowchart library's rows, by name, with their targets; `start_1` and `start_2` are the figure `ellipse`, and the six names DiaCraft has no symbol of have no row.
 #[test]
 fn the_flowchart_librarys_rows_are_the_specs() {
+    let masters = pairs("the_flowchart_librarys_rows_are_the_specs");
     let mut want: Vec<(String, &str, Kind)> = masters.iter().map(|(n, m)| (format!("mxgraph.flowchart.{n}"), *m, Kind::Master)).collect();
     want.extend(["start_1", "start_2"].map(|n| (format!("mxgraph.flowchart.{n}"), "ellipse", Kind::Figure)));
     for (key, target, kind) in &want {
@@ -31,6 +49,8 @@ fn the_flowchart_librarys_rows_are_the_specs() {
 /// The basic library's rows, by name, with their targets; the names DiaCraft draws no figure of have no row, and a row has no condition.
 #[test]
 fn dlib_r21_the_basic_librarys_rows_are_the_specs() {
+    let masters = pairs("dlib_r21_the_basic_librarys_rows_are_the_specs");
+    for &(name, master) in &masters {
         let row = find(&format!("mxgraph.basic.{name}"), None).unwrap_or_else(|| panic!("no row {name}"));
         assert_eq!((row.target, row.kind, row.when), (master, Kind::Master, None), "{name}");
     }
@@ -68,6 +88,7 @@ fn dlib_r7_the_condition_turns_is_met_in_every_direction_and_ends_the_rows_of_it
     for bad in ["turns;dy>0", "dy>0;turns", "any;turns", "turns;"] {
         assert_eq!(clauses(bad), None, "{bad:?}");
     }
+    let table = parse("key\tmaster\tkind\tcondition\nk\tone\tmaster\tturns\nk\ttwo\tmaster\tdy>0\nj\tthree\tmaster\tdy>0\nj\tfour\tmaster\tturns\n");
     assert_eq!(table.rows.iter().map(|r| r.target).collect::<Vec<_>>(), ["one", "three", "four"], "a row after one that turns is left out");
     assert!(table.rows.iter().filter(|r| r.target == "one" || r.target == "four").all(Row::turns));
     let turning: Vec<&str> = rows().iter().filter(|r| r.turns()).map(|r| r.key).collect();
@@ -102,6 +123,9 @@ fn dlib_r22_the_other_block_arrows_are_chosen_by_their_name_and_direction() {
     for way in ["north", "south"] {
         assert_eq!(arrow("twoWayArrow", &[("direction", way)]), Some("arrows.up-down"));
     }
+    for (name, master) in
+        [("stripedArrow", "arrows.striped"), ("bendArrow", "arrows.bent"), ("uTurnArrow", "arrows.u-turn"), ("triadArrow", "arrows.left-right-up")]
+    {
         assert_eq!(arrow(name, &[]), Some(master));
         assert_eq!(arrow(name, &[("direction", "north")]), None, "{name} pointing up has no master");
     }
@@ -165,6 +189,7 @@ fn what_a_save_writes_of_a_row_reads_back_as_that_row() {
     assert!(rows().iter().filter(|r| r.kind == Kind::Figure).all(|r| r.when.is_none()));
 }
 
+/// A call activity is DiaCraft's Call Activity, though as first written gave it no row.
 #[test]
 fn a_tasks_shape_type_call_chooses_the_call_activity() {
     for name in ["bpmn.task", "bpmn.task2"] {
@@ -177,6 +202,8 @@ fn a_tasks_shape_type_call_chooses_the_call_activity() {
 /// The C4 library's person and containers.
 #[test]
 fn dlib_r24_the_c4_librarys_rows_are_the_specs() {
+    let masters = pairs("dlib_r24_the_c4_librarys_rows_are_the_specs");
+    for &(name, master) in &masters {
         assert_eq!(drawn(&format!("c4.{name}"), &[]), Some(master), "{name}");
         assert_eq!(drawn(&format!("c4.{name}"), &[("direction", "east")]), Some(master), "{name}");
         assert_eq!(drawn(&format!("c4.{name}"), &[("direction", "north")]), None, "{name} turned");
@@ -184,6 +211,7 @@ fn dlib_r24_the_c4_librarys_rows_are_the_specs() {
     assert_eq!(rows().iter().filter(|r| r.key.starts_with("mxgraph.c4.")).count(), masters.len(), "no row but these");
 }
 
+/// A save writes the values that chose the master, and where several would, the file's own, which the shape keeps.
 #[test]
 fn a_save_writes_the_files_own_value_of_a_row_that_has_several() {
     let intermediate = row("bpmn.event", "bpmn.intermediate-event");
@@ -220,6 +248,7 @@ fn a_save_writes_the_files_own_value_of_a_row_that_has_several() {
     assert_eq!(row("arrows2.arrow", "arrows.left").written_from(None), owned(&[("direction", "west")]));
 }
 
+/// A BPMN or C4 shape left as a box keeps the values that drew it, and a save writes back only those keys with such values.
 #[test]
 fn only_the_values_that_drew_a_bpmn_or_c4_box_are_kept_and_written() {
     let style = |key: &str| match key {
@@ -239,8 +268,10 @@ fn only_the_values_that_drew_a_bpmn_or_c4_box_are_kept_and_written() {
     assert_eq!(box_values("mxgraph.basic.rect", style), None, "another library");
     assert_eq!(box_values("mxgraph.bpmn.shape", |_| None), None, "nothing to keep");
     let written = |name: &str, kept: &str| values_of(name, kept).map(|(key, value)| format!("{key}={value}")).collect::<Vec<_>>();
+    assert_eq!(written("mxgraph.bpmn.event", "outline=end;direction=north"), ["direction=north", "outline=end"], "in the order a save writes them");
     assert_eq!(written("mxgraph.c4.person", "outline=end;direction=west"), ["direction=west"]);
     // A text a file made: no other key comes out of it, and no value a style could read as more than one.
+    for (name, kept) in pairs("only_the_values_that_drew_a_bpmn_or_c4_box_are_kept_and_written") {
         assert!(written(name, kept).is_empty(), "{name} {kept}");
     }
 }
@@ -259,4 +290,3 @@ fn a_row_is_found_by_its_shape_and_icon_then_by_its_icon_then_by_its_shape() {
     assert_eq!(row("mxgraph.a.shape|pod"), Some("one"));
     assert_eq!(row("mxgraph.a.shape"), Some("three"));
 }
-

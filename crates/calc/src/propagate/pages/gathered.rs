@@ -1,7 +1,15 @@
+//! The cells a walk gathers, each once and in the order found: a place in the list and one in the set that tells a cell met twice, charged together to the commit's memory as each is added.
+
+use std::collections::HashSet;
+
+use crate::eval::Evaluator;
+use crate::propagate::affected::Reader;
+use crate::rules::KEY_BYTES;
 
 /// The cells a walk gathers, each once and in the order found: a place in the list and one in the set that tells a cell met twice, charged together to the commit's memory as each is added.
 #[derive(Default)]
 pub(crate) struct Gathered {
+    pub(super) out: Vec<Reader>,
     seen: HashSet<Reader>,
 }
 

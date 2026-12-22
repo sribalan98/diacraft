@@ -4,11 +4,11 @@ use diacraft_color::Rgba;
 
 use super::{Kind, Value, colour, coordinate, flag, real, typed};
 
-fn read(kind: &str, text: &str) -> (Value, bool) {
+pub(super) fn read(kind: &str, text: &str) -> (Value, bool) {
     typed(Kind::of(kind).unwrap(), Arc::from(text))
 }
 
-fn text(text: &str) -> Value {
+pub(super) fn text(text: &str) -> Value {
     Value::Text(Arc::from(text))
 }
 
@@ -30,7 +30,6 @@ fn each_type_reads_its_own_forms_without_the_white_space_round_them() {
     for (kind, written, wanted) in cases {
         assert_eq!(read(kind, written), (wanted, true), "{kind} {written:?}");
     }
-}
 }
 
 #[test]

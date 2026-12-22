@@ -1,18 +1,23 @@
 //! The Quayside Folio template thumbnail frame, its six diagram subjects and the two of the garden and panel templates, drawn as vector shapes at whatever size the picture is shown. The design is DiaCraft's own,
-//! described in `docs/design/decorative-sets/0.2.6/template-frame-implementation.md`; nothing here is a picture file.
+//! and nothing here is a picture file.
 //!
 //! **Every coordinate below is on a sheet of 400 by 300**, x to the right and y down, with the diagram in the window from (21, 47) that is 358 by 228. A [`Frame`] fits
 //! that sheet into an area, keeping its proportion, and scales the coordinates and the line widths alike, except that no line is thinner than a pixel of the screen.
 //! The inks are the design's own ([`crate::theme::folio`]): a thumbnail is a picture of a drawing, the same in a light window and a dark one.
 
-use egui::epaint::CubicBezierShape;
-use crate::theme::folio;
+mod door;
+mod frame;
+
+use door::Door;
+use frame::Frame;
+
+use egui::{CornerRadius, Painter, Rect, Stroke, StrokeKind};
+
+use crate::window::theme::folio;
 
 /// The width of the outlines and the connectors of a diagram, on the sheet.
 const LINE: f32 = 1.5;
 
-/// A point of the sheet, as its x and y.
-type P = (f32, f32);
 /// The four doors of the plan: between the upper rooms, between the left ones, and out of the two lower rooms.
 const DOORS: [Door; 4] = [
     Door { hinge: (203.0, 107.5), radius: 23.0, start: 0.0, leaf: 0.0 },
@@ -21,8 +26,6 @@ const DOORS: [Door; 4] = [
     Door { hinge: (276.0, 248.5), radius: 24.0, start: 180.0, leaf: 270.0 },
 ];
 
-    fn sweep(&self, painter: &Painter, f: Frame) {
-    fn swing(&self, painter: &Painter, f: Frame) {
 /// The wall faces of the plan, as lines that stop at the openings of the doors.
 const WALLS: [&[P]; 7] = [
     // The outer face, open at the two outer doors.
@@ -49,7 +52,6 @@ const MORE_WALLS: [&[P]; 9] = [
     &[(276.0, 246.5), (276.0, 252.5)],
 ];
 
-
 /// One of the diagrams a picture shows: the six of the frame's design, and the two of DiaCraft's own for the garden and panel templates.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Subject {
@@ -71,6 +73,11 @@ enum Held {
     Spare,
     Single,
     Double,
+}
+
+/// A point of the sheet, as its x and y.
+type P = (f32, f32);
+
 /// The diagram a template's picture shows: by its id (`template.list`), and for a template that has no row here by its category, a flowchart for one filed under
 /// Flowchart. `None` is a template with none of the six, which shows the plain picture of its category.
 pub fn subject_for(id: &str, category: &str) -> Option<Subject> {
@@ -89,27 +96,6 @@ pub fn subject_for(id: &str, category: &str) -> Option<Subject> {
     }
 }
 
-struct Frame {
-    origin: Pos2,
-    scale: f32,
-    /// A pixel of the screen, in points.
-    pixel: f32,
-}
-    fn fit(area: Rect, pixels_per_point: f32) -> Option<Frame> {
-    fn at(self, (x, y): P) -> Pos2 {
-        self.origin + vec2(x, y) * self.scale
-    }
-
-    fn rect(self, (x0, y0, x1, y1): R) -> Rect {
-    fn corner(self, radius: f32) -> CornerRadius {
-    fn stroke(self, width: f32, colour: Color32) -> Stroke {
-    fn ink(self, width: f32) -> Stroke {
-    fn path(self, painter: &Painter, points: &[P], stroke: Stroke) {
-    fn outline(self, painter: &Painter, rect: R, radius: f32, width: f32) {
-    fn node(self, painter: &Painter, rect: R, radius: f32, fill: Color32) {
-    fn disc(self, painter: &Painter, centre: P, radius: f32, fill: Color32) {
-    fn polygon(self, painter: &Painter, points: &[P], fill: Color32) {
-    fn arrow(self, painter: &Painter, points: &[P]) {
 /// The frame's own marks: the paper and its ink edge, the teal rule under the top, the ink line near the foot, the teal box, link and diamond at the upper left and the
 /// ink corner at the upper right.
 fn furniture(painter: &Painter, f: Frame) {
@@ -212,14 +198,6 @@ fn org_chart(painter: &Painter, f: Frame) {
     }
 }
 
-/// A door: its hinge, how long its leaf is, the angle (in degrees, clockwise from the right) its quarter circle starts at, and the angle the open leaf lies at.
-struct Door {
-    hinge: P,
-    radius: f32,
-    start: f32,
-    leaf: f32,
-}
-
 /// R2 C2: four rooms behind double-lined walls, with an opening and a quarter-circle swing at each door.
 fn floor_plan(painter: &Painter, f: Frame) {
     for door in &DOORS {
@@ -274,8 +252,6 @@ fn raised_bed(painter: &Painter, f: Frame) {
         f.path(painter, &[(310.0, y - 4.0), (348.0, y - 4.0)], f.ink(1.0));
         f.path(painter, &[(310.0, y + 5.0), (340.0, y + 5.0)], f.ink(1.0));
     }
-}
-
 }
 
 /// DiaCraft's own, for Residential Electrical Panel: an enclosure with a main breaker over two columns of seven spaces, some holding a single breaker, one pair a double one and some

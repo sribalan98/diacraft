@@ -41,6 +41,7 @@ const SAID: [&str; 5] = ["2 in", "144 PT", "  3.5", "7pt", "wide"];
 fn any_number(_text: &str) -> Option<f64> {
     kani::any()
 }
+
 /// A Text callout whose Callout Width says `said`, or which has no Callout Width.
 fn callout(said: Option<&str>) -> Item {
     Item {
@@ -58,4 +59,3 @@ fn callout(said: Option<&str>) -> Item {
         number: 0,
     }
 }
-

@@ -86,7 +86,8 @@
             <li>Choose <strong>Save</strong>.</li>
           </ol>
           <p>The list starts with the drawing's own type, the one it was opened as or last saved as. A new drawing's own type is <code>.diacraft</code>. Then come the other types DiaCraft can write for this drawing: DiaCraft's own, the OpenDocument types, the <code>.drawio</code> types and the VSDX types. A stencil is offered only the stencil types.</p>
-          <p>After Save As, the new file is the drawing's own file: Save writes to it from then on, and the file you had stays as it was. A name typed with no ending gets the drawing's own type. If DiaCraft adds the ending and a file of that name is already there, it asks before it replaces it: <strong>Replace</strong> or <strong>Cancel</strong>.</p>
+          <p>After Save As, the new file is the drawing's own file: Save writes to it from then on, and the file you had stays as it was.</p>
+          <p>A name typed with no ending gets the drawing's own type. If DiaCraft adds the ending and a file of that name is already there, it asks before it replaces it: <strong>Replace</strong> or <strong>Cancel</strong>.</p>
           <p>Which type to choose:</p>
           <div class="table-scroll" tabindex="0" role="group" aria-label="Save As">
             <table>
@@ -103,18 +104,33 @@
               </tbody>
             </table>
           </div>
-          <p>A picture or a PDF is not a Save As type: use <a href="/help/export-a-picture.html">Export a page as a picture or a PDF</a>. <a href="/help/save-across-formats.html">Save in another format</a> says what a type keeps of a drawing that came from another one.</p>
+          <p>A picture or a PDF is not a Save As type: use <a href="/help/export-a-drawing.html">Export a drawing</a>. <a href="/help/save-across-formats.html">Save in another format</a> says what a type keeps of a drawing that came from another one.</p>
         </section>
         <section id="unsaved">
           <h2>Unsaved changes</h2>
-          <p>Before New (Ctrl+N, or ⌘N on a Mac), Open or closing the window would throw changes away, DiaCraft asks <em>Do you want to save changes to</em> and the drawing's name:</p>
+          <p>Before New (Ctrl+N, or ⌘N on a Mac), Open or closing the window would throw changes away, DiaCraft asks <em>Do you want to save changes to</em> and the name:</p>
           <ul>
             <li><strong>Save</strong> saves first, and then goes on. If the save does not happen, for example when you cancel the Save dialog, nothing else happens either.</li>
             <li><strong>Don't Save</strong> goes on and leaves the file as it was on the disk.</li>
             <li><strong>Cancel</strong>, or Esc (⎋ on a Mac), goes back to your drawing as it was.</li>
           </ul>
           <p>A label you are typing counts as part of the drawing when DiaCraft asks.</p>
-          <p>A master window is opened by a command in DiaCraft 0.2.8: see Edit a master. With a master window in front, DiaCraft asks about the drawing. Close a master window that has changes, with Update or without it, before you choose <strong>Save</strong>.</p>
+          <p>Closing the window also asks about each stencil you are editing that has changes not saved, and about each master window with changes behind the window in front. The questions come one after another: those master windows first, then the drawing, then the stencils in the order you started to edit them.</p>
+          <ul>
+            <li><strong>Save</strong> writes the stencil to its file. A new stencil has no file, so DiaCraft asks for a name first.</li>
+            <li><strong>Cancel</strong> keeps the window and every change.</li>
+            <li>In the browser version, <strong>Save</strong> downloads the stencil, and a stencil of My Shapes is saved in My Shapes.</li>
+          </ul>
+          <p>See The Document Stencil and master names.</p>
+          <p>New and Open ask about each master window of the drawing that has changes, in front or behind, before they ask about the drawing. The new drawing or the file you open takes the place of the drawing and of its master windows.</p>
+          <ul>
+            <li><strong>Save</strong> puts the window's changes into the master, and then DiaCraft asks about the drawing.</li>
+            <li><strong>Don't Save</strong> drops them, and <strong>Cancel</strong> keeps everything.</li>
+            <li>The stencils you are editing stay open, with their changes and their master windows.</li>
+          </ul>
+          <p>The card for a stencil or a master window says <em>Do you want to save changes to</em> and its title, such as <em>Stencil1</em> or <em>Master.0 (Document Stencil)</em>. The buttons are <strong>Save</strong>, <strong>Don't Save</strong> and <strong>Cancel</strong>.</p>
+          <p>Below the title, the card says why it asks, such as <em>DiaCraft is closing.</em> or <em>The file you chose replaces this drawing.</em> Then it says <em>Changes that are not saved will be lost.</em></p>
+          <p>A master window is opened by a command: see Edit a master. When you close the window with a master window in front, DiaCraft asks about the drawing. Close a master window in front that has changes, with Update or without it, before you choose <strong>Save</strong>.</p>
         </section>
         <section id="changed">
           <h2>When the file changed on the disk</h2>
@@ -137,7 +153,8 @@
         </section>
         <section id="refused">
           <h2>When a save does not work</h2>
-          <p>A file is written whole or not at all: DiaCraft writes a new file beside the old one and puts it in its place only when it is complete. When a save cannot be made, a message says why, and the file that was there stays as it was. Your drawing stays open with its changes, so you can save it under another name or type. Troubleshooting lists the common causes.</p>
+          <p>A file is written whole or not at all: DiaCraft writes a new file beside the old one and puts it in its place only when it is complete.</p>
+          <p>When a save cannot be made, a message says why, and the file that was there stays as it was. Your drawing stays open with its changes, so you can save it under another name or type. Troubleshooting lists the common causes.</p>
           <p>After some saves into another format, a card over the drawing says what the file keeps in DiaCraft's own way. Close it with its button. See <a href="/help/save-across-formats.html#note">Save in another format</a>.</p>
         </section>
       </article>

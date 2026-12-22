@@ -1,29 +1,36 @@
-//! The File view (the backstage): a narrow rail with Home, New and Open at the top and Account and Options at the bottom, each
-//! with its label under its icon, a Back button above them, and the open page to the right. Print stands
-//! after Save As and opens the Print page (`print_view.rs`).
+//! The File view (the backstage): a narrow rail with Home, New and Open at the top and Account and Options at the bottom, each with its
+//! label under its icon, a Back button above them, and the open page to the right.
 //!
-//! **About** stands under Account: the specification puts the About box on the Account page, a page this window does not have yet,
-//! so the entry is in the rail itself, and runs `app.about` (the octopus cover with the version, the git release, the year and the licence; `splash.rs`). **Feedback** is
-//! below it, before Options: it runs `app.feedback`, as the Help tab's button does.
-//!
-//! What works: Back, Home, New (its gallery of templates is `new_page.rs`) and the Blank drawing tile, which makes a new drawing (`file.new`), and Open, which shows the
-//! native file dialog and opens what is chosen (`file_open.rs`; disabled where the app has no dialog, as on the web). Options opens the Options
-//! dialog (`options_dialog.rs`), where the Developer tab is turned on. Account does nothing yet. They are all drawn, and the ones that do nothing are quiet.
-//! The gallery headings of the New page are the ones R24 names, apart from Office's and the organization's.
-//!
-//! The rail and the tile gallery follow the sibling craft apps' File views (`docs/provenance.md`); the code is written for
-//! this window.
+//! Print stands after Save As and opens the Print page (`print_view.rs`). About stands under Account and runs `app.about`: the spec puts
+//! the About box on the Account page, which this window does not have yet. Feedback is below it, before
+//! Options, and runs `app.feedback` as the Help tab's button does. New's gallery of templates is `new_page.rs`, with
+//! the headings R24 names apart from Office's and the organization's; Open shows the native file dialog (`file_open.rs`), disabled where
+//! the app has none, as on the web; Options opens the Options dialog (`options_dialog.rs`). Account does nothing yet and is drawn quiet.
+//! The rail and the tile gallery follow the sibling craft apps' File views (`docs/provenance.md`); the code is written for this window.
+
+pub mod new_page;
+pub mod print;
+pub mod recent_menu;
+pub mod sample_page;
+pub mod template_art;
+pub mod template_previews;
+
+pub(crate) mod doc_properties;
+pub(crate) mod open_page;
+pub(crate) mod options_dialog;
+pub(crate) mod recent;
+pub(crate) mod startup_wizard;
 
 use diacraft_help::tables::Place;
 use egui::{Align2, CornerRadius, Frame, Key, Rect, Sense, Stroke, StrokeKind, Ui, pos2, vec2};
 
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::icons::{self, Badge, Base, Icon};
 use crate::ribbon::keytips::Target;
 use crate::state::BackstagePage;
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::icons::{self, Badge, Base, Icon};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// The rail's width.
 const RAIL_W: f32 = 92.0;
@@ -33,7 +40,8 @@ const ENTRY_H: f32 = 70.0;
 const MIN_ENTRY_H: f32 = 52.0;
 
 /// The name of the tile that makes an empty drawing.
-pub const BLANK_TILE: &str = "Blank drawing";
+pub(crate) const BLANK_TILE: &str = "Blank drawing";
+
 const TOP: &[Entry] = &[
     Entry { label: "Home", key: "H", icon: Icon::of(Base::Page), page: Some(BackstagePage::Home), act: Act::Nothing },
     Entry { label: "New", key: "N", icon: Icon::of(Base::Page).with(Badge::Plus), page: Some(BackstagePage::New), act: Act::Nothing },
@@ -271,7 +279,7 @@ impl DiacraftApp {
                         self.set_notice(&error.to_string());
                     }
                 }
-                Act::Options => self.open_options_dialog(crate::options_dialog::OptionsTab::CustomizeRibbon),
+                Act::Options => self.open_options_dialog(crate::backstage::options_dialog::OptionsTab::CustomizeRibbon),
                 Act::About => {
                     if let Err(e) = self.execute("app.about", &serde_json::json!({})) {
                         self.set_notice(&e.to_string());
@@ -333,7 +341,7 @@ impl DiacraftApp {
         let clicked = resp.menu_tip(tooltip).clicked() && enabled;
         if clicked {
             // Asks first if the drawing has changes that are not saved.
-            self.ask_then(ui.ctx(), crate::save::Then::New);
+            self.ask_then(ui.ctx(), crate::files::save::Then::New);
         }
     }
 
@@ -343,14 +351,14 @@ impl DiacraftApp {
     /// window's). The block is not there on the desktop, nor in a window of its own.
     fn own_window_block(&mut self, ui: &mut Ui, t: &Tokens) {
         let offer = self.own_window_offer();
-        if offer == crate::page_host::Offer::None {
+        if offer == crate::host::page_host::Offer::None {
             return;
         }
         ui.add_space(20.0);
         ui.label(egui::RichText::new("In a window of its own").font(theme::font(size::TAB + 1.0)).color(t.text_dim));
         ui.add_space(8.0);
         let os = ui.ctx().os();
-        let key = |id: &str| crate::shortcuts::shortcut_of(os, id, true).map_or_else(String::new, |s| ui.ctx().format_shortcut(&s));
+        let key = |id: &str| crate::commands::shortcuts::shortcut_of(os, id, true).map_or_else(String::new, |s| ui.ctx().format_shortcut(&s));
         let words = format!(
             "A browser tab keeps keys such as {} and {} for itself. In a window of its own, DiaCraft takes them: {} starts a new drawing, and {} closes the window after it asks about changes that are not saved. \
              Full Screen, on the View tab, gives it the keys as well: hold Esc to leave it.",
@@ -365,7 +373,7 @@ impl DiacraftApp {
             ui.add(egui::Label::new(egui::RichText::new(words).font(theme::font(size::LABEL + 1.0)).color(t.text)).wrap());
             ui.add_space(8.0);
             match offer {
-                crate::page_host::Offer::Prompt => {
+                crate::host::page_host::Offer::Prompt => {
                     let label = "Open in its own window";
                     let button = egui::Button::new(egui::RichText::new(label).font(theme::font(size::LABEL + 1.0)))
                         .fill(t.accent_soft)
@@ -379,15 +387,16 @@ impl DiacraftApp {
                         self.set_notice(&e.to_string());
                     }
                 }
-                crate::page_host::Offer::Steps(steps) => {
+                crate::host::page_host::Offer::Steps(steps) => {
                     let label = egui::Label::new(egui::RichText::new(steps).font(theme::font(size::LABEL + 1.0)).color(t.text_dim)).wrap();
                     let resp = ui.add(label);
                     self.note("backstage.ownWindowSteps", resp.rect, false);
                 }
-                crate::page_host::Offer::None => {}
+                crate::host::page_host::Offer::None => {}
             }
         });
     }
+}
 
 /// The command an entry of the rail runs, which its tip describes and whose key its title says.
 fn command_of(entry: Entry) -> Option<&'static str> {
@@ -410,6 +419,4 @@ fn command_of(entry: Entry) -> Option<&'static str> {
 /// The rail's entries and the KeyTip of each, in the rail's order.
 pub(crate) fn rail_keys() -> Vec<(&'static str, &'static str)> {
     TOP.iter().chain(BOTTOM.iter()).map(|entry| (entry.label, entry.key)).collect()
-}
-
 }

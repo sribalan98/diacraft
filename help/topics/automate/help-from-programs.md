@@ -5,7 +5,7 @@ summary: How a script or an agent asks DiaCraft what it can do: search the comma
 keywords: help, search, agent, script, command line, mcp, program, automate, query, topics, cli
 site: no
 ---
-DiaCraft's help answers programs too. The command line ([Run DiaCraft from the command line](topic:use-diacraft-cli)) and the MCP server ([Connect an AI agent over MCP](topic:agents-and-mcp)) run the same commands the window runs, and three of them read help. They need no drawing and no network connection, and they change nothing.
+DiaCraft's help answers programs too. The command line ([Run DiaCraft from the command line](topic:use-diacraft-cli)) and the MCP server ([Connect an AI agent over MCP](topic:agents-and-mcp)) run the same commands the window runs. Three of those commands read help. They need no drawing and no network connection, and they change nothing.
 
 ## Search {#search}
 

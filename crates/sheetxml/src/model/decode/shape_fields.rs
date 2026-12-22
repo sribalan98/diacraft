@@ -1,3 +1,29 @@
+//! What a shape's attributes hold, gathered as they are read.
+
+use std::sync::Arc;
+
+use diacraft_doc::ShapeType;
+
+use super::super::vocab::at;
+use super::CodecError;
+use super::Dec;
+
+/// What a shape's attributes hold, gathered as they are read.
+pub(super) struct ShapeFields {
+    pub(super) id: u32,
+    pub(super) name: Option<Arc<str>>,
+    pub(super) name_u: Option<Arc<str>>,
+    pub(super) kind: ShapeType,
+    pub(super) master: Option<u32>,
+    pub(super) master_shape: Option<u32>,
+    pub(super) del: bool,
+    pub(super) data1: Option<Arc<str>>,
+    pub(super) data2: Option<Arc<str>>,
+    pub(super) data3: Option<Arc<str>>,
+}
+
+impl ShapeFields {
+    pub(super) fn apply(&mut self, d: &mut Dec<'_>, name: &str, value: &str) -> Result<bool, CodecError> {
         match name {
             at::ID => self.id = d.u32(value)?,
             at::NAME => self.name = Some(Arc::from(value)),
@@ -40,4 +66,3 @@ impl Default for ShapeFields {
         }
     }
 }
-

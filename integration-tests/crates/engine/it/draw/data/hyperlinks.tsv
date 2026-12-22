@@ -1,0 +1,71 @@
+case	address	sub	kind	url	want	why
+web_or_mail	https://example.org/a		web	https://example.org/a		
+web_or_mail	http://example.org/a b		web	http://example.org/a%20b		
+web_or_mail	https://example.org/a	part	web	https://example.org/a#part		
+web_or_mail	ftp://files.example.org/pub		web	ftp://files.example.org/pub		
+web_or_mail	mailto:me@example.org		mail	mailto:me@example.org		
+web_or_mail	HTTPS://Example.org/Up		web	HTTPS://Example.org/Up		
+click_refused	file:///usr/bin/something				web	
+click_refused	javascript:alert(1)				web	
+click_refused	ms-msdt:/id				web	
+click_refused	data:text/html,x				web	
+click_refused	C:\\Windows\\system32\\calc.exe				file	
+click_refused	../other.vsdx				file	
+click_refused	https://				address	
+click_refused	http://exa‮mple.org				control	
+click_refused	https://example.org				control	
+sub_refused		part‮evil				a direction mark
+sub_refused		part\nnext				a line break
+sub_refused		partbell				a control character
+sub_refused		part​zero				a zero-width mark
+sub_refused		part%0Anext				a line break written as a percent sequence
+sub_refused		part%E2%80%AEevil				a direction mark written as percent sequences
+sub_refused		part%00nul				a nul written as a percent sequence
+sub_refused		part%ZZ				a percent sign that starts no sequence
+sub_refused		part%FF				bytes that are no text
+sub_refused		100%				a percent sign at the end
+sub_encoded		a"b<c>d		https://example.org/a#a%22b%3Cc%3Ed		
+sub_encoded		a b		https://example.org/a#a%20b		
+sub_encoded		`{|}^\\		https://example.org/a#%60%7B%7C%7D%5E%5C		
+sub_encoded		café		https://example.org/a#caf%C3%A9		
+sub_encoded		a%41b		https://example.org/a#a%41b		
+sub_encoded		sec-1.2_x~y/z?q=1&r=2:@!$'()*+,;		https://example.org/a#sec-1.2_x~y/z?q=1&r=2:@!$'()*+,;		
+mail_followed	mailto:a@b.example			mailto:a@b.example		
+mail_followed	mailto:a@b.example?subject=x&body=y			mailto:a@b.example?subject=x&body=y		
+mail_followed	mailto:a@b.example,c@d.example?cc=e@f.example&bcc=g@h.example			mailto:a@b.example,c@d.example?cc=e@f.example&bcc=g@h.example		
+mail_followed	MAILTO:a@b.example?SUBJECT=Hello%20there			mailto:a@b.example?subject=Hello%20there		
+mail_followed	mailto:a@b.example?subject=Hello there			mailto:a@b.example?subject=Hello%20there		
+mail_followed	mailto:?subject=x			mailto:?subject=x		
+mail_followed	mailto:a@b.example?body=a%26b			mailto:a@b.example?body=a%26b		
+mail_refused	mailto:a@b.example?attach=/etc/passwd				attach	
+mail_refused	mailto:a@b.example?attachment=/etc/passwd				attachment	
+mail_refused	mailto:a@b.example?subject=x&Attach=%2Fetc%2Fpasswd				Attach	
+mail_refused	mailto:a@b.example?in-reply-to=x				in-reply-to	
+mail_refused	mailto:a@b.example?x-run=calc				x-run	
+mail_refused	mailto:a@b.example?subject				subject	
+mail_refused	mailto:a@b.example?subject=x&&body=y				empty	
+web_decoded	https://example.org/caf%C3%A9			https://example.org/caf%C3%A9		
+web_decoded	https://example.org/a%20b?q=%26x			https://example.org/a%20b?q=%26x		
+web_decoded	https://example.org/100%25			https://example.org/100%25		
+recipient_query	mailto:a@b.example%3Fattach=/etc/passwd			mailto:a@b.example%3Fattach%3D/etc/passwd		
+recipient_query	mailto:a@b.example%3Fattach%3D/etc/passwd			mailto:a@b.example%3Fattach%3D/etc/passwd		
+recipient_query	mailto:a%26b%23c%25d@x.example			mailto:a%26b%23c%25d@x.example		
+recipient_query	mailto:a%2Cb@x.example			mailto:a%2Cb@x.example		
+recipient_query	mailto:a@b.example?subject=a%3Fattach=1			mailto:a@b.example?subject=a%3Fattach%3D1		
+recipient_query	mailto:a@b.example?subject=a?b			mailto:a@b.example?subject=a%3Fb		
+recipient_query	mailto:a@b.example?cc=c@d.example,e@f.example			mailto:a@b.example?cc=c@d.example,e@f.example		
+follow_passes	https://example.org/a					
+follow_passes	http://example.org/a b					
+follow_passes	https://example.org/a	part one				
+follow_passes	https://example.org/a<b>{c}|d^e`f"g					
+follow_passes	ftp://files.example.org/pub					
+follow_passes	HTTPS://Example.org/Up					
+follow_passes	https://example.org/café	café				
+follow_passes	https://example.org/#old	new				
+follow_passes	mailto:me@example.org					
+follow_passes	MAILTO:a@b.example?SUBJECT=Hello there&body=a%26b					
+follow_passes	mailto:a@b.example%3Fattach=/etc/passwd					
+follow_passes	mailto:a%2Cb@x.example,c@d.example?cc=e@f.example					
+follow_passes	mailto:?subject=x					
+follow_passes	mailto:a@b.example,%20					
+follow_passes	mailto:a@b.example?subject=					

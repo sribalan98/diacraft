@@ -49,6 +49,7 @@ const REQUESTS: [(&str, Call); 12] = [
     ("notify", |d| d.notify(&Request { requestor: 77, selection: 1, target: 2, property: 3, time: 4 }, 3)),
     ("watch", |d| d.watch(77, true)),
 ];
+
 /// What the server does from now on.
 #[derive(Default)]
 struct Mood {
@@ -249,7 +250,6 @@ fn display(mood: &Arc<Mood>) -> Display {
 fn mood() -> Arc<Mood> {
     Arc::default()
 }
-
 
 #[test]
 fn every_request_of_a_server_that_stops_answering_is_a_timeout() {

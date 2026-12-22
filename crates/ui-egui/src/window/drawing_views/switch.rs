@@ -142,4 +142,5 @@ fn known(views: &DrawingViews, id: u64) -> Option<ViewId> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/window/drawing_views/switch/tests.rs"]
 mod tests;

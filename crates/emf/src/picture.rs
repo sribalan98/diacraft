@@ -32,12 +32,16 @@ const MWT_LEFTMULTIPLY: u32 = 2;
 const SQUARE: f64 = 1.0e-9;
 
 /// Writes the `BitmapInfoHeader` of a `width` by `height` bitmap of `bits` per pixel.
+// Sets the bitmap header's fields.
+#[expect(clippy::cast_possible_truncation, reason = "BMI is a constant record offset that fits u32")]
 fn bmi(r: &mut crate::records::Rec<'_>, width: u32, height: u32, bits: u16) {
     r.u32(BMI as u32).i32(width as i32).i32(height as i32).u16(1).u16(bits).u32(0).u32(0);
     r.i32(PIXELS_PER_METRE).i32(PIXELS_PER_METRE).u32(0).u32(0);
 }
 
 /// The fields of `EMR_ALPHABLEND` from the blend function to the source size: `alpha` the constant alpha, `format` the alpha format.
+// Gives the blend record's fixed offsets.
+#[expect(clippy::cast_possible_truncation, reason = "the fixed record offsets are small constants that fit u32")]
 fn alphablend_fields(r: &mut crate::records::Rec<'_>, alpha: u8, format: u8, src: (u32, u32), bits_len: usize) {
     r.bytes(&[0, 0, alpha, format]);
     r.i32(0).i32(0);
@@ -50,7 +54,7 @@ fn alphablend_fields(r: &mut crate::records::Rec<'_>, alpha: u8, format: u8, src
 }
 
 /// Blends one pixel of `c` over `bbox` (twips; both edges in) at `c`'s alpha: the piece of a see-through fill over a picture, which has no
-/// one colour to mix over (as amends it). The colour is straight, the source blended by the constant alpha.
+/// one colour to mix over (as amended). The colour is straight, the source blended by the constant alpha.
 pub(crate) fn blend_pixel(t: &mut EmfTarget, bbox: [i32; 4], c: Rgba) {
     let (x, y) = (bbox[0], bbox[1]);
     let w = bbox[2].saturating_sub(bbox[0]).max(1);
@@ -135,6 +139,7 @@ pub(crate) fn image(t: &mut EmfTarget, image: &Pixmap, m: Affine) {
 }
 
 /// A picture under the world transform `m` (picture pixels to twips), between a save and a restore.
+#[expect(clippy::cast_possible_truncation, reason = "each matrix coefficient is checked below 1e30, inside f32's finite range")]
 fn turned(t: &mut EmfTarget, image: &Pixmap, opaque: bool, m: Affine) {
     let c = m.as_coeffs();
     if !c.iter().all(|v| v.abs() < 1.0e30) {
@@ -155,6 +160,8 @@ fn turned(t: &mut EmfTarget, image: &Pixmap, opaque: bool, m: Affine) {
 }
 
 /// The bitmap record of `image` into `dest` (x, y, width, height in logical units).
+// Sets the bitmap record's fields.
+#[expect(clippy::cast_possible_truncation, reason = "the fixed record offsets are small constants that fit u32")]
 fn bitmap(t: &mut EmfTarget, image: &Pixmap, opaque: bool, dest: [i32; 4], (flip_x, flip_y): (bool, bool)) {
     let (w, h) = (u32::from(image.width()), u32::from(image.height()));
     let row_bytes = if opaque { (w as usize * 3).next_multiple_of(4) } else { w as usize * 4 };

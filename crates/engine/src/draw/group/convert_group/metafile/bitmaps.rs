@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::f64::consts::{FRAC_PI_2, PI};
 use std::sync::Arc;
 
-use craft_pathops::FillRule;
+use craft_geom::FillRule;
 use diacraft_doc::{Cell, CellName, Media, Shape, Sheet, Value};
 use diacraft_metafile as mf;
 use diacraft_svg::shapes::PX_PER_IN;
@@ -78,6 +78,11 @@ impl Bitmaps {
 }
 
 /// The width and the height in pixels that the header of a picture file says.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a header's frame in pixels fits u32: a raster is within MAX_PICTURE_PIXELS and a metafile frame is below u32::MAX"
+)]
 fn sides(info: &Info) -> (u32, u32) {
     let side = |inches: f64| (inches * PX_PER_IN).round() as u32;
     (side(info.width), side(info.height))
@@ -198,4 +203,5 @@ pub(super) fn room(b: &mf::BitmapItem) -> Rect {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/draw/group/convert_group/metafile/bitmaps/tests.rs"]
 mod tests;

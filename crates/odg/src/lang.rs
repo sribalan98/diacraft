@@ -1,15 +1,10 @@
-//! The languages of a run and of a drawing in an `.odg`: what the
-//! reader and the writers share.
+//! The languages of a run and of a drawing in an `.odg`, as the reader and the writers share them.
 //!
-//! **ODF holds three languages for a run** (ODF 1.4 Part 3 §20.358: one for the letters of the Latin type, one for the Asian type and one for the complex type), each as a **triplet** of a
-//! language (`fo:language`, ISO 639), an optional script (`fo:script`, ISO 15924) and a country (`fo:country`, ISO 3166), with a full tag (`style:rfc-language-tag`) for what the three cannot
-//! say; the model holds one `LangID` for a run. So:
-//!
-//! * **Read** ([`crate::read`]): the triplet of the script type **most of the run's letters belong to** ([`Letters`], with a tie going to the Latin type, then the Asian one), or the
-//!   Latin one for a run with no letters, is the run's `LangID`; `zxx` and `none` are no language (`x-none`).
-//! * **Written**: a `LangID` that is not what it was read as is written into the triplet of the same script type ([`said`], [`attributes`]) and the other two stay as the file has them.
-//! * **The drawing's language** ([`declared`]) is `DocLangID`, else the core properties' language, and a new drawing writes it as `dc:language`. The default graphic style holds the root style's
-//!   language, which a run with no style of its own reads, and the drawing's where the root states none.
+//! ODF holds a triplet (`fo:language`, `fo:script`, `fo:country`) for each of three script types, with `style:rfc-language-tag` for what a triplet
+//! cannot say, and the model holds one `LangID` for a run.
+//! * A read takes the triplet of the script type most of the run's letters belong to ([`Letters`]): a tie goes to the Latin type, then the Asian one.
+//! * A `LangID` that changed is written into the triplet of its script type ([`said`], [`attributes`]); the other two stay as the file has them.
+//! * The drawing's language is [`declared`]: `DocLangID`, else the core properties' language.
 //!
 //! Nothing here recurses, indexes or allocates more than a tag's bytes ([`diacraft_doc::lang::MAX_TAG_BYTES`]).
 
@@ -17,7 +12,7 @@ use diacraft_doc::lang::{self, Tag};
 use diacraft_doc::{Document, Value};
 use diacraft_fonts::script::{FontSlot, script_of, slot_of_script};
 
-use crate::read::names::Ns;
+use crate::read::values::names::Ns;
 
 /// The letters of a text, counted by the script type each belongs to. A letter is a character of a script of its own: digits, punctuation and spaces are of none, and are no vote.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -217,5 +212,5 @@ pub(crate) fn default_style(doc: &Document) -> Option<String> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/odg/src/lang/tests.rs"]
+mod tests;

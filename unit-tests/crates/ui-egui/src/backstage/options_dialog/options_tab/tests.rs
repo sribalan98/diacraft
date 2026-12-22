@@ -1,3 +1,6 @@
+use super::*;
+
+use crate::backstage::options_dialog::SECTIONS;
 
 #[test]
 fn the_list_is_the_one_the_specification_gives_and_the_built_sections_work() {
@@ -14,4 +17,3 @@ fn the_list_is_the_one_the_specification_gives_and_the_built_sections_work() {
     assert_eq!(OptionsTab::from_name("Proofing"), Some(OptionsTab::Proofing));
     assert_eq!(OptionsTab::from_name("Accessibility"), None);
 }
-

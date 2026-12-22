@@ -1,67 +1,33 @@
 //! Change Shape: shapes swapped for another master, keeping what they are.
+//! The rules are in `docs/commands/shapes.md`, "Change Shape": which shapes change, the
+//! `ID` in `change_ids.rs`, what the shape keeps, size, pin and angle by
+//! [`size_by_master`] and [`recentre`], data, format and text,
+//! `ReplaceCopyCells` in `change_copy.rs` and glue by [`nearest_old_place`]. The Org Chart family
+//! switch keeps the `ID`s ([`change_shapes_keeping_ids`]).
 //!
-//! Change Shape: the selected shapes are replaced
-//! by the one picked and keep their position, connections, formatting, text and shape data; a two-dimensional shape is swapped only for a two-dimensional
-//! master and a one-dimensional one only for a one-dimensional master. The ShapeSheet index gives the cells that bear on it: `LockReplace` on a shape (and
-//! on the master) keeps it out of a swap, `PageLockReplace` and `DocLockReplace` turn swapping off on a page and in a document, and `ReplaceLockFormat`,
-//! `ReplaceLockShapeData` and `ReplaceLockText` of the new master say whether its formatting, data values and text beat the shape's own. What the sources
-//! leave open is decided here, and each decision is a rule of ours that `docs/editing-commands.md` lists:
-//!
-//! * A shape that cannot be swapped is **skipped**, with its reason in words, and the others are changed: the shapes of a mixed selection
-//!   that fit the master change, as they do when the pointer picks one. A guide, a picture, a member that stands for a shape of its group's master, a group
-//!   that holds shapes of the person's own, a shape locked by `LockReplace`, a shape of the other dimension and a shape with more than [`MAX_DATA_ROWS`]
-//!   data rows are skipped. A selection with nothing to change is refused with the reasons. A shape that is an instance of the master already is
-//!   **unchanged**, and when nothing changed the command is no undo step.
-//! * Census answer. The result is a new shape: it takes **the next `ID` free on the page** (that of the instance of the
-//!   new master that was dropped for it, or the next one for a connector), several shapes changed at once taking them in the order `ids` names them
-//!   (R31 (h), census answer (a): the order of the selection); a shape skipped or unchanged keeps its own. What reached the old shape by its `ID` reaches the new one, in the same edit (`change_ids.rs`): the glue of connectors, the
-//!   formulas that name it on its page (a formula of another page becomes its value), the ties of containers, lists and callouts, and the anchors of comments. The Org Chart family switch
-//!   keeps the `ID`s ([`change_shapes_keeping_ids`]).
-//! * The shape keeps its place in the drawing order and its layers, its `Name` when the person gave it one (an automatic name is given again for the new
-//!   master, with the new `ID` after the point where one is needed, `names.rs`), its text and the sections of its text, its hyperlinks, actions and user cells, and **every cell it holds of its own** (a cell with `F="Inh"` is
-//!   no cell of its own, so what the old master supplied does not follow). The `Geometry` and `Connection` sections of a two-dimensional shape are the new
-//!   master's: its outline and its connection points. A connector keeps its own route.
-//! * (R31 (c), census answers (a) and (b)). Each of `Width` and `Height` is the new master's when the old shape's equals its
-//!   old master's, as the values read, and the old shape's otherwise, written as a cell of the shape's own ([`size_by_master`]); the pin stays and the local pin is the new
-//!   master's; `Angle` and the flips are written as cells of the shape's own when the old master supplied them and the new one would give another result. The Org Chart
-//!   family switch and a member of a group keep the old size, and the centre of the box is put back where it was when the new master's pin is elsewhere in the box
-//!   ([`recentre`]). An item of a classifier list takes its list's size. A connector keeps its `BeginX`, `BeginY`, `EndX` and `EndY`, and gets the cells that put its frame between them (`connectors::frame_cells`) when it
-//!   inherited them, so that they do not depend on the master.
-//! * The shape data rows the shape had, local or inherited, are given to it as rows of its own, **cell by cell and only where the new
-//!   master would not give the same**; a row the new master has and the shape does not is the master's. With `ReplaceLockShapeData` on the new master, a row
-//!   that it has too is the master's and the shape's own values for it are not kept.
-//! * With `ReplaceLockFormat` on the new master the shape's own line, fill and text cells, its gradients and its style
-//!   links are not kept; with `ReplaceLockText` and a text of its own on the new master, the shape's own text is not.
-//! * The cells the new master's `ReplaceCopyCells` names (a `DEPENDSON` call) are carried from the shape to
-//!   the result, as a value or a formula, and beat the locks and the shape data above; where the new master has no such cell only the value is copied (`change_copy.rs`).
-//! * A connector end glued to a connection point of a two-dimensional shape is glued to **the new master's point nearest the place the old point had**,
-//!   as a share of the box in the shape's own frame, on its frame after the change, the lower number winning a tie ((b); [`nearest_old_place`]),
-//!   and the recalculation moves the end; an end that moves to another point is said in the answer. An end glued to a member that is gone is glued to the nearest point
-//!   of the shape, and an end is **let go where it is** when the shape has no point at all. An end glued to the whole of the shape stays.
-//!
-//! **How a two-dimensional shape is made.** A new instance of the master is dropped as `shape.drop` drops it (so that the members of a group master, the
-//! pin and the name come out as a drop's do, whatever the stencil), then taken off the page and its `master`, members and `Type` are put on the old shape,
-//! which stays where it is in its list. A one-dimensional shape needs no such instance: it keeps its cells and takes the master.
-//!
-//! **What it costs.** At most [`MAX_CHANGED_SHAPES`] shapes, each one drop and one merge of its own sheet, [`MAX_DATA_ROWS`] data rows of one shape, and
-//! [`MAX_RECONNECTED_ENDS`] connector ends moved; every list is bounded before it is made, and a refusal leaves the document as it was (the caller edits a copy).
+//! A two-dimensional shape takes the `master`, members and `Type` of an instance dropped as `shape.drop` drops it and taken off the page again; a
+//! one-dimensional one keeps its cells and takes the master. At most [`MAX_CHANGED_SHAPES`] shapes, [`MAX_DATA_ROWS`] data rows of one and
+//! [`MAX_RECONNECTED_ENDS`] connector ends; a refusal leaves the document as it was (the caller edits a copy).
+
+pub(super) mod change_copy;
+pub(super) mod change_ids;
+mod change_phases;
+mod merge_phases;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use diacraft_calc::Changes;
 use diacraft_doc::{
-    Cell, CellAddr, CellName, Document, Links, MAX_CELLS_PER_CONTAINER, MAX_SECTIONS_PER_SHEET, MAX_SHAPE_DEPTH, Origin, Owner, Passthrough,
-    Resolved, Resolver, Row, RowKey, Section, SectionKey, Shape, ShapeRef, ShapeType, Sheet, SheetRef, Source, Value, owner_places_after_where,
+    Cell, CellAddr, CellName, Document, Links, MAX_CELLS_PER_CONTAINER, MAX_SECTIONS_PER_SHEET, MAX_SHAPE_DEPTH, Origin, Owner, Resolved, Resolver,
+    Row, RowKey, Section, SectionKey, Shape, ShapeRef, ShapeType, Sheet, SheetRef, Source, Value, owner_places_after_where,
 };
 use diacraft_sort::SharedSort as _;
 
 use super::connectors::{Which, frame_cells, reconnect_unsettled, release_end};
-use super::local::{below, charge_all, localise_geometry};
+use super::local::below;
 use super::read::{Pose, Reader};
 use super::route::P;
-use super::scan::{Named, distinct};
-use super::settle::settle;
+use super::scan::distinct;
 use super::{End, Problem, page_mut, require_page, shape_mut, write_length};
 use crate::stencil::{self, Brought, MasterEntry, MasterSpec, OpenedStencil};
 
@@ -72,11 +38,11 @@ pub const MAX_CHANGED_SHAPES: usize = 512;
 pub const MAX_DATA_ROWS: usize = 1_024;
 
 /// The most connector ends one change glues again.
-pub const MAX_RECONNECTED_ENDS: usize = 4_096;
+pub(crate) const MAX_RECONNECTED_ENDS: usize = 4_096;
 
 /// The most members the new instances of one change list, in all: as many as one copy holds (`MAX_UNGROUP_MEMBERS`). A master lists up to 5,000 members for an
 /// instance (`MAX_LISTED_MEMBERS`) and a change takes up to [`MAX_CHANGED_SHAPES`] shapes, so the members are counted as they are made.
-pub const MAX_NEW_MEMBERS: usize = 50_000;
+pub(crate) const MAX_NEW_MEMBERS: usize = 50_000;
 
 /// `ToPart` of a `Connect` row at a connection point is this plus the point's `IX`.
 const TO_PART_BASE: u32 = 100;
@@ -87,7 +53,6 @@ const EPS: f64 = 1.0e-9;
 /// How near the old shape's `Width` or `Height` must be to its old master's to count as the master's size (R31 (c): within 1E-6 inch, as the value reads).
 const SAME_SIZE: f64 = 1.0e-6;
 
-/// Whether the shape's `Width` and its `Height`, each alone, are its master's, as the values read (R31 (c), census answer (a): a drop writes both as cells of the
 /// The master the shapes are changed to.
 pub enum Replacement<'a> {
     /// A master of a built-in stencil.
@@ -203,7 +168,7 @@ struct Old {
     removed: Vec<u32>,
     nested: bool,
     /// For a free two-dimensional shape that takes a new `ID`, whether its `Width` and its `Height` each equal its old master's, so that the new shape takes the new master's
-    /// (R31 (c), census answer: [`at_masters_size`], [`size_by_master`]). `None` keeps the frame as kept it before (the box's middle put back).
+    /// (R31 (c): [`at_masters_size`], [`size_by_master`]). `None` keeps the frame as kept it before (the box's middle put back).
     by_master: Option<(bool, bool)>,
 }
 
@@ -319,7 +284,7 @@ fn check_locks(doc: &Document, page: u32) -> Result<(), Problem> {
 }
 
 /// Why swapping is turned off in the whole document, if it is (`DocLockReplace`): for the command's `enabled`.
-pub fn swapping_locked(doc: &Document) -> Option<&'static str> {
+pub(crate) fn swapping_locked(doc: &Document) -> Option<&'static str> {
     (Reader::new(doc).number(&SheetRef::Document, "DocLockReplace") != 0.0)
         .then_some("shapes cannot be swapped in this document: its DocLockReplace is on")
 }
@@ -375,15 +340,8 @@ fn constant_of(res: &Resolver<'_>, sheet: &SheetRef, name: &str) -> Option<Cell>
     Some(Cell { value: Some(value), unit, ..Cell::default() })
 }
 
-// How many sections the merge of two sheets looked at, for the tests that hold it to a count: one for each section it takes or looks up. Not kept outside tests.
-#[cfg(test)]
-thread_local! {
-    static STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-}
-
 fn note_step() {
-    #[cfg(test)]
-    STEPS.with(|c| c.set(c.get().saturating_add(1)));
+    crate::tally::draw::merge_step();
 }
 
 fn is_local(sheet: &Sheet, name: &str) -> bool {
@@ -450,8 +408,9 @@ fn gather(doc: &Document, at: &ShapeRef, id: u32) -> Result<Old, Problem> {
     Ok(Old { shape, one_d, centre, frozen, data, auto_name, stem, removed, nested: at.path.len() > 1, by_master: None })
 }
 
+/// Whether the shape's `Width` and its `Height`, each alone, are its master's, as the values read (R31 (c): a drop writes both as cells of the
 /// shape's own, so whether a cell is local says nothing). A shape with no master is at no master's size. A turn or a flip makes no difference: the shape keeps its `Angle`
-/// ((b)) and its flips (project rule) as cells of its own where the new master would give another value, as always kept them.
+/// (observed) and its flips (project rule) as cells of its own where the new master would give another value, as always kept them.
 fn at_masters_size(doc: &Document, at: &ShapeRef) -> (bool, bool) {
     let reader = Reader::new(doc);
     let sheet = SheetRef::Shape(at.clone());
@@ -464,7 +423,7 @@ fn at_masters_size(doc: &Document, at: &ShapeRef) -> (bool, bool) {
 
 // ---------------------------------------------------------------------------------------------------------------------------- the merge
 
-/// `Width` and `Height` of a free shape by census answer (a), each alone: **the new master's where the old shape's was its old master's**, and the old shape's
+/// `Width` and `Height` of a free shape, each alone: **the new master's where the old shape's was its old master's**, and the old shape's
 /// otherwise, a cell of the shape's own either way (R31 (c)). The new master's is the new instance's cell, which a drop writes, or the number the instance has
 /// when the master supplies it; a size the new master keeps as a formula under a lock stays the master's, as a size the old shape did not hold does.
 fn size_by_master(
@@ -542,22 +501,9 @@ fn merged_sheet(
             put_cell(&mut cells, name.clone(), cell.clone())?;
         }
     }
-    // A shape sized by its masters ((a)) takes its size from [`size_by_master`], and its local pin from the new master.
-        put_cell(&mut cells, name.clone(), cell.clone())?;
-    }
-    if let Some(at_master) = old.by_master {
-        size_by_master(&mut cells, old, base, new_numbers, keeps, at_master)?;
-            put_cell(&mut cells, CellName::new(name), cell.clone())?;
-        }
-    }
-    // The pin of a group master's instance is a number at the middle of its box; it follows the size the shape was given, when the shape has no pin of its own to keep: it
-    // had none, or the new master's takes its place (`superseded`).
-            let mut half = Cell::with_formula(of, Some(Value::from_text(&stencil::number_text(length / 2.0))));
-            half.unit = Some(Arc::from("IN"));
-            put_cell(&mut cells, CellName::new(pin), half)?;
-    let mut sheet = Sheet { links, cells, sections, raw: held.raw.clone(), passthrough: Passthrough::new(), ext: held.ext.clone() };
-    // The sheet is made again from the shape's: each unknown node of the sheet stays after the cell or the section it followed (the sections the new master gives are new, whatever the
-    // old ones were called).
+    merge_phases::copy_old_cells(&mut cells, old, base, new_numbers, locks, keeps)?;
+    let (sections, links) = merge_phases::pin_and_sections(&mut cells, old, base, locks)?;
+    merge_phases::assemble_sheet(old, locks, cells, sections, links)
 }
 
 /// The `User` section of a two-dimensional shape without the marker of the points a doubling made: `None` when the section holds no such row (or is
@@ -641,7 +587,7 @@ fn drop_instance(doc: &mut Document, page: u32, to: &Replacement<'_>, above: u32
         }
     };
     // A drop puts the new shape at the end of the page's own list, and its `ID` is above every other on the page, so it is the one shape with that `ID`: it is looked for
-    // from the end of that list, where a search of the page from its top walked the whole page for each shape changed.
+    // from the end of that list, where a search of the page from its top would walk the whole page for each shape changed.
     let list = &doc.page(page).ok_or_else(|| Problem::failed("the page went away"))?.shapes;
     let place = list.iter().rposition(|s| s.id == id).ok_or_else(|| Problem::failed("the new shape went away"))?;
     let at = ShapeRef::top(Owner::Page(page), u32::try_from(place).map_err(|_| Problem::failed("a page holds too many shapes"))?);
@@ -754,13 +700,6 @@ fn written(at: &ShapeRef, one_d: bool) -> Vec<(SheetRef, CellAddr)> {
     names.iter().map(|name| (SheetRef::Shape(at.clone()), CellAddr::direct(name))).collect()
 }
 
-fn recalculate(doc: &mut Document, page: u32, changed: Vec<(SheetRef, CellAddr)>) -> Result<(), Problem> {
-    if changed.is_empty() {
-        return Ok(());
-    }
-    super::settle::commit(doc, page, &Changes { cells: changed, ..Changes::default() })
-}
-
 /// An item of a classifier list takes its new master's size (R31 (d)): the list's layout gives an item its width and height, so none of the old
 /// item's `Width` or `Height` is written, its own or the old master's (is for a shape no list lays out).
 fn as_list_item(old: &mut Old) {
@@ -846,8 +785,8 @@ fn in_own_frame(reader: &Reader<'_>, at: &ShapeRef, p: P) -> P {
     reader.pose(&SheetRef::Shape(at.clone())).down(reader.point_from_page(at, p))
 }
 
-/// The point of the shape at `at` (after the change) nearest the place `was`, a share of its box, puts on its frame: the lower number wins a tie (R31 (b), project rule until the
-/// census reads a master with no point at that place). `None` when the shape has no point.
+/// The point of the shape at `at` (after the change) nearest the place `was`, a share of its box, puts on its frame: the lower number wins a tie (R31 (b), and a project rule where a master
+/// has no point at that place). `None` when the shape has no point.
 fn nearest_old_place(reader: &Reader<'_>, at: &ShapeRef, was: P) -> Option<u32> {
     let sheet = SheetRef::Shape(at.clone());
     let place = (was.0 * reader.number(&sheet, "Width"), was.1 * reader.number(&sheet, "Height"));
@@ -985,14 +924,14 @@ fn give_new_ids(doc: &mut Document, page: u32, give: Ids, report: &mut Changed, 
     Ok(())
 }
 
-/// Changes the shapes `ids` of a page to the master `to`, in one edit of the document the caller makes on a copy, each taking a new `ID`
+/// Changes the shapes `ids` of a page to the master `to`, in one edit of the document the caller makes on a copy, each taking a new `ID`.
 /// `above` is the highest `ID` the session has given on the page, as for a drop.
 pub fn change_shapes(doc: &mut Document, page: u32, ids: &[u32], to: &Replacement<'_>, above: u32) -> Result<Changed, Problem> {
     change_with(doc, page, ids, to, above, Ids::New)
 }
 
 /// [`change_shapes`] with each shape keeping its `ID`: the Org Chart family switch (`relayout/org_family.rs`), which is no Home, Change Shape and reads the positions by their `ID`s
-/// after it (no census row reads it). An automatic name is given again, and **the caller makes the formulas that named a shape by its old name name the new one**
+/// after it (no reading of the reference covers it). An automatic name is given again, and **the caller makes the formulas that named a shape by its old name name the new one**
 /// (`change_ids::follow_names`).
 pub(crate) fn change_shapes_keeping_ids(doc: &mut Document, page: u32, ids: &[u32], to: &Replacement<'_>, above: u32) -> Result<Changed, Problem> {
     change_with(doc, page, ids, to, above, Ids::Keep)
@@ -1005,75 +944,13 @@ fn change_with(doc: &mut Document, page: u32, ids: &[u32], to: &Replacement<'_>,
         return Err(Problem::bad(format!("`ids` names {} shapes, and at most {MAX_CHANGED_SHAPES} are changed at once", ids.len())));
     }
     check_locks(doc, page)?;
-    // Every shape named must be on the page, whatever becomes of it: found in one walk of the page, and the first one named that is missing refused.
-    let named = Named::of(doc, page, ids.iter().copied())?;
-    let mut places: Vec<(u32, ShapeRef)> = Vec::with_capacity(ids.len());
-    // The shapes are changed, and take their new `ID`s, in the order `ids` names them ((a): the order of the selection), a repeated `ID` at its first place.
-    for id in &ids {
-    let mut report = Changed {
-    };
-    let mut done: Vec<Done> = Vec::new();
-    let mut made_members = 0_usize;
-    for (id, at) in places {
-        match classify(doc, &at, id, &new) {
-            Verdict::Skip(why) => report.skipped.push(Skipped { id, why }),
-            Verdict::Unchanged => report.unchanged.push(id),
-            Verdict::Change => {
-                let mut old = gather(doc, &at, id)?;
-                let lists = super::container::classifier_lists_of(doc, page, &at)?;
-                if !lists.is_empty() {
-                    as_list_item(&mut old);
-                } else if give == Ids::New && !old.one_d && !old.nested {
-                    // A free shape that takes a new `ID` is sized by its masters and keeps its pin (R31 (c), census answer (a)). A list's item has its list's size rule
-                    // The Org Chart family switch and a member of a group keep the frame as before.
-                    old.by_master = Some(at_masters_size(doc, &at));
-                }
-                let carry = if new.copy.is_empty() { Vec::new() } else { super::change_copy::carried(doc, &at, new.sheet.as_ref(), &new.copy) };
-                // Each new shape takes an `ID` above the ones this change gave before it: an instance taken off the page holds none.
-                let floor = if give == Ids::New { above.max(report.highest_id) } else { above };
-                let made = if old.one_d { None } else { Some(drop_instance(doc, page, to, floor, id)?) };
-                report.highest_id = report.highest_id.max(highest);
-                    let deepest = at.path.len().saturating_sub(1).saturating_add(super::group::levels(shape));
-                    if deepest > super::MAX_GROUP_DEPTH {
-                        report.skipped.push(Skipped {
-                                crate::text::shown(&new.name, 64),
-                                super::MAX_GROUP_DEPTH
-                            ),
-                        });
-                        continue;
-                    }
-                }
-                if let Some(shape) = dropped.as_deref() {
-                    made_members = made_members.saturating_add(members_below(shape, MAX_NEW_MEMBERS));
-                    if made_members > MAX_NEW_MEMBERS {
-                let now = new_id(doc, page, give, id, trial, floor)?;
-                report.highest_id = report.highest_id.max(now);
-                let places = if old.one_d { Vec::new() } else { old_places(doc, &at) };
-                let name = old.auto_name.then(|| super::names::instance_name(doc, page, &new.name, now, Some(id)));
-                let merged = merged_shape(&old, &new, dropped.as_deref(), (&numbers, keeps), name)?;
-                *shape_mut(doc, page, &at.path).ok_or_else(|| Problem::failed("the shape went away"))? = merged;
-                report.changed.push(id);
-                report.renumbered.push((id, now));
-                done.push(Done { id, at, old, carry, places, lists });
-            }
-        }
+    let named = change_phases::named_on_page(doc, page, &ids)?;
+    match change_phases::change_places(doc, page, &ids, to, above, give, &named)? {
+        change_phases::Started::Finished(report) => Ok(report),
+        change_phases::Started::Running(run) => change_phases::finish(doc, page, run),
     }
-        return Ok(report);
-    }
-    give_new_ids(doc, page, give, &mut report, &mut done)?;
-    // What reads a cell the change wrote is worked out again, then the outline of a member is made local as a group's members have it.
-    let changed: Vec<(SheetRef, CellAddr)> = done.iter().flat_map(|d| written(&d.at, d.old.one_d)).collect();
-    recalculate(doc, page, changed)?;
-    recalculate(doc, page, moved)?;
-    for d in &done {
-        write_data(doc, page, &d.at, &d.old.data, new.locks.data)?;
-    settle(doc, &before, page, &touched, &moved_ends)?;
-    Ok(report)
 }
 
 #[cfg(test)]
-mod tests {
-            STEPS.with(|c| c.set(0));
-            let merged = merge(&old, &base).expect("within the limit");
-            let steps = STEPS.with(std::cell::Cell::get);
-}
+#[path = "../../../../unit-tests/crates/engine/src/draw/change/tests.rs"]
+mod tests;

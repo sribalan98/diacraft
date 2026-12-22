@@ -4,6 +4,7 @@ use super::*;
 
 /// What is done to the drawing.
 type Act = Box<dyn Fn(&mut Session)>;
+
 /// The `ID`s of the members of the shape `id` of the first page.
 fn members_of(s: &Session, id: u32) -> Vec<u32> {
     let doc = s.document().unwrap();
@@ -125,7 +126,7 @@ fn what_else_names_the_planting_key_follows_it_when_the_key_is_made_again() {
         let dir = Dir::new();
         let path = dir.path("garden.odg");
         run(&mut s, "file.save_as", json!({ "path": path }));
-        // What a save of the drawing as it was leaves different from the session (an `Angle` of 0 of a container made in this session), before the key is made again: none of this task's.
+        // What a save of the drawing as it was leaves different from the session (an `Angle` of 0 of a container made in this session), before the key is made again.
         let mut baseline = Vec::new();
         if !reopen {
             compare(&mut baseline, s.document().unwrap(), opened(&path).document().unwrap(), what);
@@ -164,7 +165,6 @@ fn glue_of(s: &Session) -> Vec<(Option<String>, Option<usize>, Option<u32>)> {
     out.sort();
     out
 }
-
 
 /// A connector of the file glued to connection points of two positions, which draw figures of their own, then a change of family and then Change Shape, each saved and read again: both
 /// ends stay glued to the same points, in the session that saved the `.odg` and after a reopen.

@@ -2,6 +2,7 @@
 //! saved and reopened. The icons are examples that only these tests hold: no built-in stencil has them.
 //!
 //! The boxes the tests expect are read off the two source files by hand (their points on the 24 by 24 view box, y down), not off the generated data.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, SectionKey, SheetRef};
 use diacraft_engine::Session;
@@ -10,8 +11,8 @@ use diacraft_geom::kurbo::{Rect, Shape as _, Size};
 use diacraft_vsdx::{Kind, Variant, WriteOptions, write_with};
 use serde_json::json;
 
-use crate::edit::doc;
-use crate::stencil_open::{Dir, open};
+use crate::draw::shapes::edit::doc;
+use crate::stencil::store::stencil_open::{Dir, open};
 use crate::{blank_session, check_session, run};
 
 mod examples {
@@ -192,6 +193,7 @@ fn a_drawing_saved_with_icons_keeps_their_geometry_when_it_is_opened_again() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a pixel coordinate on the 96 dpi page is non-negative and fits usize")]
 fn the_export_of_a_page_shows_the_outline_and_no_fill() {
     let (mut s, dir) = world();
     // A 1 by 1 inch icon centred at (2, 4): its lower left corner is at (1.5, 3.5).
@@ -260,6 +262,7 @@ fn a_set_with_repeated_ids_names_or_guids_or_too_many_icons_is_refused() {
 }
 
 #[test]
+#[ignore = "a timing measure"]
 fn the_largest_set_is_made_quickly() {
     // The cap's worth of icons of the most rows one holds: the stencil is made in time that grows with its size and no faster.
     let ids: Vec<(String, String, String)> =

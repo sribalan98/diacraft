@@ -1,3 +1,5 @@
+//! Visible content of an SVG that has no editable mapping.
+
 /// Visible content of an SVG that has no editable mapping. The read refuses when it finds any, so that a paste never holds part of a picture.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Feature {
@@ -61,4 +63,3 @@ impl Feature {
         }
     }
 }
-

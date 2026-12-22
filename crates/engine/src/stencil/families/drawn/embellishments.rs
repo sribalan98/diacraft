@@ -1,36 +1,30 @@
-//! The Embellishments (`embellishments`, GUID series 40): the 41 original ornaments of the four approved boards (`docs/design/decorative-sets/0.2.6/embellishments/`,
-//! the recipes of the manifest beside them and the provenance rows of `ornament-implementation.md`). **They are DiaCraft's own designs**, AI-assisted concepts rebuilt here in code from the
-//! written recipes and the proportions of our own boards: no picture is in the program, nothing is traced from another product, and the family is not the theme's embellishment level of
-//! Design, Variants.
+//! The Embellishments (`embellishments`, GUID series 40): the 41 ornaments of the four boards of `docs/design/decorative-sets/0.2.6/embellishments/`,
+//! rebuilt in code from the manifest's written recipes (`docs/design/decorative-sets/0.2.6/implementation.md`, "Embellishments"). They are DiaCraft's
+//! own designs: no picture is in the program, nothing is traced from another product, and the family is not the theme's embellishment level of
+//! Design, Variants. The rules are.
 //!
-//! **A figure is written in the units of its own frame** ([`Frame`]): `x` to the right and `y` up, the measure of the board's glyph. Every coordinate becomes a share of `Width` or `Height`,
-//! so a resize carries every point and arc, in two dimensions, and a stroke keeps its weight on paper. An arc is an `EllipticalArcTo` whose axes' ratio is a formula of the box, so an arc
-//! stretches as the box does (a circle becomes an ellipse). No figure holds a length that is not a share.
-//!
-//! The original figures use a 48 × 48 compact window or a 100 × 28 divider window, at 48 units per inch.
-//! The functional mapping fits all 41 motifs to measured metric boxes, with their observed drop angles and zero connection points.
-//! Each copy's uniform fit sets its nominal stroke in paper units once. Manual resize preserves this weight. Nine page frames enclose an open drawing area. Saved local definitions keep their own geometry, connections and paint.
-//!
-//! **One shape or a group.** A shape has one fill and one line, so an ornament that needs two fills, two line colours or two weights is a group whose members each paint one look, each with
-//! its own box and the formulas that make it follow the group (`group_master`). An ornament that paints one fill and one line is a single shape: its filled sections draw no line and its
-//! stroked ones take no fill. **No shape holds more than eight `Geometry` sections**, which is as many as the window reads of a shape for its tile and for the pointer: Kelp Frond, with a
-//! stem and eight leaves, is a group of the two, and Salt Stitch holds each pair of marks in one section.
+//! A figure is written in the units of its own frame ([`Frame`]: `x` to the right and `y` up), and every coordinate becomes a share of `Width` or
+//! `Height` and an arc an `EllipticalArcTo` whose ratio is a formula of the box, so a resize carries every point. An ornament of one
+//! fill and one line is one shape, and one of more looks a group whose members each paint one look. No shape holds more than eight
+//! `Geometry` sections, as many as the window reads of a shape for its tile and the pointer.
 
 mod board_four;
 mod board_three;
 mod composition;
 mod frames;
+mod ink;
 mod mapping;
 mod strip;
-pub(super) use mapping::{FAMILY, QUICK};
+
+use ink::Ink;
+pub(in crate::stencil) use mapping::{FAMILY, QUICK};
 
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, Shape, Value};
+use diacraft_doc::Shape;
 
-use super::group_master::{MemberFrame, MemberSpec};
-use super::{Co, Flag, MasterSpec, More, Outline, OwnedPath, Point, Seg, TextBox, fh, fw, length, plain, pt, put};
-use crate::formatting::Rgb;
+use crate::stencil::group_master::{MemberFrame, MemberSpec};
+use crate::stencil::{Co, Flag, MasterSpec, More, Outline, OwnedPath, Point, Seg, TextBox, fh, fw, length, plain, pt, put};
 
 /// A member whose middle is at (`cx`, `cy`) of the group's box and which is `w` by `h` of it.
 macro_rules! placed {
@@ -54,7 +48,7 @@ macro_rules! placed {
 macro_rules! catalogue {
     ([$($original:expr,)*], [$($addition:path,)*]) => {
         static ARTWORK: [MasterSpec;41]=[$($original,)* $($addition.master,)*];
-        pub(super) static MASTERS: [MasterSpec; 41] = [$(mapping::descriptor($original),)* $(mapping::descriptor($addition.master),)*];
+        pub(in crate::stencil) static MASTERS: [MasterSpec; 41] = [$(mapping::descriptor($original),)* $(mapping::descriptor($addition.master),)*];
         static ADDITIONS: &[Recipe] = &[$($addition,)*];
     }
 }
@@ -107,9 +101,8 @@ catalogue!(
     ]
 );
 
-
 /// The series of the stencil's masters in their GUIDs (`MasterSpec::guid`, `D1AC0028-...`). The series below it are free for the stencils of the catalogue's batches.
-pub(super) const SERIES: u16 = 40;
+pub(in crate::stencil) const SERIES: u16 = 40;
 
 /// One unit of the manifest's glyph window, in inches.
 const UNIT: f64 = 1.0 / 48.0;
@@ -133,6 +126,10 @@ const REED_CORE: Placed = placed!(0.5, 0.5, 0.2625, 0.233333333);
 
 const WEIR: Frame = Frame::new(387.0, 105.0);
 
+const TERN: Frame = Frame::new(179.5, 172.0);
+
+const PEBBLE: Frame = Frame::new(387.0, 70.6);
+
 // Board 1, row 3.
 
 const KELP: Frame = Frame::new(201.0, 176.0);
@@ -142,9 +139,15 @@ const KELP_LEAVES: Placed = placed!(0.5, 0.514204545, 1.0, 0.840909091);
 const FOLIO: Frame = Frame::new(173.0, 173.0);
 const FOLIO_CENTRE: Placed = placed!(0.5, 0.5, 0.757225434, 0.757225434);
 
+const QUAY: Frame = Frame::new(206.0, 179.3);
+
 // Board 2, row 1.
 
 const CAIRN: Frame = Frame::new(241.0, 178.0);
+
+const SHELL: Frame = Frame::new(314.6, 178.6);
+
+const LEDGER: Frame = Frame::new(125.0, 179.0);
 
 // Board 2, row 2.
 
@@ -165,20 +168,24 @@ const REEF_TICKS: Placed = placed!(0.5, 0.5, 0.510638298, 0.539325843);
 const FIRTH: Frame = Frame::new(322.6, 178.6);
 const FIRTH_DOT: Placed = placed!(0.494730316, 0.182530795, 0.104153751, 0.188129899);
 
+const SILT: Frame = Frame::new(387.0, 66.6);
+
 static SALT_MEMBERS: [MemberSpec; 2] = [member("Rules", WHOLE, salt_rules), member("Stitches", SALT_STITCHES, salt_stitches)];
 static REED_MEMBERS: [MemberSpec; 2] = [member("Petals", WHOLE, reed_petals), member("Core", REED_CORE, reed_core)];
 static KELP_MEMBERS: [MemberSpec; 2] = [member("Stem", KELP_STEM, kelp_stem), member("Leaves", KELP_LEAVES, kelp_leaves)];
 static FOLIO_MEMBERS: [MemberSpec; 2] = [member("Rings", WHOLE, folio_rings), member("Centre", FOLIO_CENTRE, folio_centre)];
 static COPPER_MEMBERS: [MemberSpec; 2] = [member("Waves", WHOLE, copper_waves), member("Baseline", COPPER_BASE, copper_baseline)];
 static BURR_MEMBERS: [MemberSpec; 2] = [member("Star", WHOLE, paper_burr_star), member("Disk", BURR_DISK, paper_burr_disk)];
+
 static REEF_MEMBERS: [MemberSpec; 3] =
     [member("Points", WHOLE, reef_points), member("Centre", REEF_CENTRE, reef_centre), member("Ticks", REEF_TICKS, reef_ticks)];
+
 static FIRTH_MEMBERS: [MemberSpec; 2] = [member("Arrow", WHOLE, firth_arrow), member("Dot", FIRTH_DOT, firth_dot)];
 
 // ---- connection points: four on each outline, one facing each way ----------------------------------------------------------------------------
 
 /// The four points of a figure that has its outline's ends at the middles of its box's sides.
-const TIPS: [Point; 4] = super::kit::SIDES;
+const TIPS: [Point; 4] = crate::stencil::kit::SIDES;
 
 static TIDE_POINTS: [Point; 4] = four(TIDE, (0.0, 50.0), (50.0, 0.0), (70.710_678_118_654_75, 70.710_678_118_654_75), (100.0, 0.0));
 static SALT_POINTS: [Point; 4] = four(SALT, (0.0, 16.0), (178.0, 0.0), (197.2, 32.0), (388.0, 16.0));
@@ -194,11 +201,8 @@ static DRIFT_POINTS: [Point; 4] = four(DRIFT, (0.0, 88.0), (88.0, 16.0), (88.0, 
 static COPPER_POINTS: [Point; 4] = four(COPPER, (0.0, 29.5), (191.7, 0.0), (66.0, 79.6), (383.4, 29.5));
 static FIRTH_POINTS: [Point; 4] = four(FIRTH, (0.0, 22.0), (92.3, 0.0), (244.6, 178.6), (322.6, 124.6));
 
-
 // ---- inks and looks ------------------------------------------------------------------------------------------------------------------------
 
-enum Ink {
-    fn cell(self) -> Cell {
 /// What one shape or member paints: its fill, and its line and the line's width in units.
 #[derive(Clone, Copy)]
 struct Look {
@@ -237,6 +241,8 @@ struct Recipe {
     paper_unit: f64,
     looks: &'static [Look],
     words: &'static str,
+}
+
 impl Frame {
     /// A design of `width` by `height` units that a shape's box covers whole.
     const fn new(width: f64, height: f64) -> Frame {
@@ -353,6 +359,7 @@ impl Frame {
 const fn tidy(v: f64) -> f64 {
     (v * 1.0e6).round() / 1.0e6
 }
+
 const fn filled(ink: Ink) -> Look {
     Look { fill: Some(ink), line: None }
 }
@@ -408,7 +415,7 @@ fn apply(look: Look, shape: &mut Shape) {
 }
 
 /// Paints the shape a master of this stencil builds, and its members: what a table of outlines cannot say. Any other master is left as it is.
-pub(super) fn paint(spec: &MasterSpec, shape: &mut Shape) {
+pub(in crate::stencil) fn paint(spec: &MasterSpec, shape: &mut Shape) {
     if spec.identity.0 != SERIES {
         return;
     }
@@ -518,8 +525,6 @@ fn ink_weir() -> Vec<OwnedPath> {
     vec![teeth, WEIR.stroke(&[(0.0, 35.0), (77.0, 35.0)]), WEIR.stroke(&[(310.0, 35.0), (387.0, 35.0)])]
 }
 
-const TERN: Frame = Frame::new(179.5, 172.0);
-
 /// Three open chevrons pointing right, each smaller than the one before.
 fn tern_flights() -> Vec<OwnedPath> {
     vec![
@@ -528,8 +533,6 @@ fn tern_flights() -> Vec<OwnedPath> {
         TERN.stroke(&[(124.5, 141.0), (179.5, 86.0), (124.5, 31.0)]),
     ]
 }
-
-const PEBBLE: Frame = Frame::new(387.0, 70.6);
 
 /// A thin rule broken by three disks, the middle one larger.
 fn pebble_stop() -> Vec<OwnedPath> {
@@ -582,8 +585,6 @@ fn folio_centre() -> Vec<OwnedPath> {
     ]
 }
 
-const QUAY: Frame = Frame::new(206.0, 179.3);
-
 /// A square elbow with two arms, and a pair of accent lines past the end of each arm.
 fn quay_knuckle() -> Vec<OwnedPath> {
     let elbow = QUAY.solid(&[
@@ -621,8 +622,6 @@ fn cairn_divider() -> Vec<OwnedPath> {
     ]
 }
 
-const SHELL: Frame = Frame::new(314.6, 178.6);
-
 /// A dome cut from a circle on a straight base, and five rays round it.
 fn shell_fan() -> Vec<OwnedPath> {
     let radius = 82.4585;
@@ -638,8 +637,6 @@ fn shell_fan() -> Vec<OwnedPath> {
     ];
     std::iter::once(dome).chain(rays.iter().map(|ray| SHELL.stroke(ray))).collect()
 }
-
-const LEDGER: Frame = Frame::new(125.0, 179.0);
 
 /// A fine upright rule that forks into two branches, each ending in a diamond leaf. The branches stop at the leaves' edges.
 fn ledger_sprout() -> Vec<OwnedPath> {
@@ -780,8 +777,6 @@ fn firth_dot() -> Vec<OwnedPath> {
     vec![FIRTH.of(&FIRTH_DOT).disk((159.6, 32.6), 16.8)]
 }
 
-const SILT: Frame = Frame::new(387.0, 66.6);
-
 /// Five touching outlined lozenges and a dot at each end.
 fn silt_chain() -> Vec<OwnedPath> {
     let y = 33.3;
@@ -800,8 +795,7 @@ const fn four(f: Frame, left: (f64, f64), bottom: (f64, f64), top: (f64, f64), r
 
 /// A master of the stencil: its ordinal `at` in the series, its id, its default size in inches, its figure and its connection points.
 const fn master(at: u16, id: &'static str, (width, height): (f64, f64), outline: Outline, points: &'static [Point]) -> MasterSpec {
-    MasterSpec { identity: (SERIES, at), id, name: super::names::master(id), width, height, outline, points, more: &More::NONE }
-}
+    MasterSpec { identity: (SERIES, at), id, name: crate::stencil::names::master(id), width, height, outline, points, more: &More::NONE }
 }
 
 const fn recipe(
@@ -821,7 +815,7 @@ const fn recipe(
 }
 
 /// Words for each ornament in the closed-stencil search.
-pub(super) fn keywords(master_id: &str) -> &'static str {
+pub(in crate::stencil) fn keywords(master_id: &str) -> &'static str {
     match master_id {
         "embellishments.tide-spandrel" => "ornament embellishment decoration corner arc quarter circle",
         "embellishments.salt-stitch" => "ornament embellishment decoration divider rule stitch",

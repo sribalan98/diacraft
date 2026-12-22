@@ -1,4 +1,4 @@
-//! Met: a flat drawing has no package, so it has no document file
+//! Tier 2 in a flat drawing: a flat drawing has no package, so it has no document file
 //! (`DiaCraft/document.xml` is a package entry). What a shape's own automatic style carries (tier 2) is in the one document and works as in a package; what the
 //! document file carries (the masters, themes, colours, the document's cells, a page's `ID`, `NameU` and cells) has no place in a flat drawing, so a change of it is
 //! refused in words and never dropped, and only DiaCraft's own data is written (as the flat extension).
@@ -8,13 +8,13 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, ColorEntry, Value};
 use diacraft_odg::{Form, Limits, OriginalPackage, WriteError, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::flat_write::{picture_shape, save, second_save_is_no_edit, small_png, text_of, three};
-use crate::write_core::{open, open_bytes, real};
-use crate::write_new::{push_shape, rectangle};
+use crate::package::flat_write::{picture_shape, save, second_save_is_no_edit, small_png, text_of, three};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{open, open_bytes, real};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 /// What a flat save is refused with: the words, or a panic that says what was written instead.
-fn refusal(o: &crate::write_core::Open) -> String {
+fn refusal(o: &crate::write::plan::write_core::Open) -> String {
     match save(&o.doc, &o.bytes, &o.index) {
         Err(WriteError::Unsupported(words)) => words.to_owned(),
         Err(other) => panic!("another refusal than the writer's words: {other}"),
@@ -81,7 +81,7 @@ fn a_change_of_what_the_document_file_carries_is_refused_in_a_flat_drawing_and_n
     Arc::make_mut(&mut page.sheet).cells.insert(CellName::new("DrawingScaleType"), Cell::constant(Value::from_text("0")));
     assert!(refusal(&o).contains("page's own fields"), "a cell of a page that no page attribute stands for");
     // The same changes in a package are carried by the document file (the contrast): the save is made and reads back.
-    let mut p = open(&Drawing::a4().page(&crate::write_core::custom("s1", "1cm")));
+    let mut p = open(&Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm")));
     Arc::make_mut(&mut p.doc.colors).push(ColorEntry { ix: 24, rgb: Arc::from("#112233") });
     Arc::make_mut(p.doc.pages.get_mut(0).unwrap()).name_u = Some(Arc::from("Original.1"));
     let saved = real(&p.doc, &p.bytes, &p.index).expect("a package carries them");
@@ -98,7 +98,7 @@ fn a_change_of_what_the_document_file_carries_is_refused_in_a_flat_drawing_and_n
 /// the conversion is refused in words and not written without what it carried (Q8 gives no rule for it; Q10 asks where a flat drawing keeps what the file holds).
 #[test]
 fn a_package_that_carries_a_document_file_is_not_written_as_a_flat_document_without_it() {
-    let mut p = open(&Drawing::a4().page(&crate::write_core::custom("s1", "1cm")));
+    let mut p = open(&Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm")));
     Arc::make_mut(&mut p.doc.colors).push(ColorEntry { ix: 24, rgb: Arc::from("#112233") });
     let saved = real(&p.doc, &p.bytes, &p.index).expect("a package carries the colour");
     let o = open_bytes(saved.bytes);
@@ -154,7 +154,7 @@ fn a_new_picture_with_a_cell_no_style_attribute_says_carries_it_as_tier_2() {
 
 /// The attributes a new picture's frame is written with (`svg:width`, `svg:height`, `svg:x` and `svg:y`) are looked for on the tag the save made, by the save's own
 /// check of the bytes made: the attributes read back are counted (`checked_attributes`), and a save of one new picture reads back every attribute of its tag.
-/// (The mutation run of found no test that told a picture whose written attributes are not listed for that check.)
+/// (A mutation run found no test that told a picture whose written attributes are not listed for that check.)
 #[test]
 fn the_attributes_a_new_picture_is_written_with_are_read_back_by_the_check_of_the_bytes_made() {
     let mut o = open_bytes(three().bytes());
@@ -172,7 +172,7 @@ fn the_attributes_a_new_picture_is_written_with_are_read_back_by_the_check_of_th
     );
 }
 
-/// The save of a flat drawing reads the file it made again for the tier 2 it wrote (F2: the call was deletable with no test failing): the bytes read
+/// The save of a flat drawing reads the file it made again for the tier 2 it wrote (the call was deletable with no test failing): the bytes read
 /// again are counted (`read_back_bytes`), for a new shape that carries tier 2 and for a shape of the file an edit gives some, and for no edit that carries none.
 #[test]
 fn a_save_of_a_flat_drawing_reads_back_the_tier_2_it_wrote() {
@@ -191,7 +191,7 @@ fn a_save_of_a_flat_drawing_reads_back_the_tier_2_it_wrote() {
     // A shape of the file that an edit gives a user cell.
     let mut o = open_bytes(three().bytes());
     let first = o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().id;
-    Arc::make_mut(&mut crate::write_core::shape_mut(&mut o.doc, 0, first).sheet)
+    Arc::make_mut(&mut crate::write::plan::write_core::shape_mut(&mut o.doc, 0, first).sheet)
         .cells
         .insert(CellName::new("Comment"), Cell::constant(Value::from_text("note")));
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
@@ -202,12 +202,12 @@ fn a_save_of_a_flat_drawing_reads_back_the_tier_2_it_wrote() {
     );
     // A move reads nothing back.
     let mut o = open_bytes(three().bytes());
-    crate::write_core::move_by(&mut o.doc, 0, first, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, 0, first, 1.0, 0.0);
     let saved = save(&o.doc, &o.bytes, &o.index).unwrap();
     assert!(saved.edited && saved.work.read_back_bytes == 0, "a move carries no tier 2: {}", saved.work.read_back_bytes);
 }
 
-/// The shapes a flat drawing holds that repeat an earlier shape's `ID` are read as copies and named in every save, edited or not (F3).
+/// The shapes a flat drawing holds that repeat an earlier shape's `ID` are read as copies and named in every save, edited or not.
 #[test]
 fn the_copies_of_a_flat_drawing_are_named_in_its_saves() {
     let style = r#"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:fill="none" diacraft:version="1" diacraft:id="5" diacraft:cells="&lt;Sheet&gt;&lt;Cell N=&quot;Comment&quot; V=&quot;a&quot;/&gt;&lt;/Sheet&gt;"/></style:style>"#;
@@ -217,7 +217,7 @@ fn the_copies_of_a_flat_drawing_are_named_in_its_saves() {
         )
     };
     let drawing = Drawing::a4().auto(style).page(&format!("{}{}", rect("a", "1cm"), rect("b", "5cm")));
-    let flat = crate::flat::Flat::of(&drawing).bytes();
+    let flat = crate::package::flat::Flat::of(&drawing).bytes();
     let mut o = open_bytes(flat.clone());
     let (first, second) = (o.doc.pages.get(0).unwrap().shapes.get(0).unwrap().id, o.doc.pages.get(0).unwrap().shapes.get(1).unwrap().id);
     assert_eq!(first, 5, "the first holder keeps the ID");
@@ -228,7 +228,7 @@ fn the_copies_of_a_flat_drawing_are_named_in_its_saves() {
     let unedited = save(&o.doc, &o.bytes, &o.index).unwrap();
     assert!(!unedited.edited);
     assert_eq!(named(&unedited.notes), [vec![second]], "an unedited save names the copy");
-    crate::write_core::move_by(&mut o.doc, 0, first, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, 0, first, 1.0, 0.0);
     let edited = save(&o.doc, &o.bytes, &o.index).unwrap();
     assert!(edited.edited);
     assert_eq!(named(&edited.notes), [vec![second]], "an edited save names it too");

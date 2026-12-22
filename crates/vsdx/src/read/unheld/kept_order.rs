@@ -1,3 +1,5 @@
+//! The order in which the kept nodes of a shape or a style came: those of the element itself (`S`) and those of its sheet (`H`), in the order of the file.
+
 /// The order in which the kept nodes of a shape or a style came: those of the element itself (`S`) and those of its sheet (`H`), in the order of the file. The two lists are placed by the
 /// number of typed children each node followed, and a node of each that followed the same number was before or after the other: this says which.
 #[derive(Default)]
@@ -19,3 +21,7 @@ impl KeptOrder {
     }
 
     /// The order, when both lists hold nodes and so can interleave.
+    pub(super) fn interleaved(self) -> Option<String> {
+        (self.seen.0 > 0 && self.seen.1 > 0).then_some(self.order)
+    }
+}

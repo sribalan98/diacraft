@@ -1,10 +1,9 @@
-//! Which cell a reference in a formula names: the evaluator's own reading of a reference, offered to a program that must know where a formula reads
-//! without working the formula out.
+//! Which cell a reference in a formula names, as the evaluator reads it, for a program that must know where a formula reads without working it out.
 //!
 //! A command that numbers the rows of a section again has to tell, among every formula of a page, the references that name a row that moves from those that name
 //! another. A reference names a cell by a path (`Scratch.A3`) and, often, by qualifiers before it (`Sheet.10!`, `ThePage!`, `TheDoc!`, `Pages[Site 2]!`, a peer's
-//! name), and which cell that is depends on the sheet the formula is on and on the document. [`Locator::locate`] gives it as the evaluator finds it, with the
-//! same spelling of a row's name in any letter case: **one reading of the language, not two**.
+//! name), and which cell that is depends on the sheet the formula is on and on the document. [`Locator::locate`] gives it as the evaluator finds it, with the same
+//! spelling of a row's name in any letter case: **one reading of the language, not two**.
 //!
 //! **Cost.** A locator wraps one evaluator, which builds its lookups when a read first needs them (a part's shapes by `ID`, a level's names) and keeps them, so a
 //! caller that locates thousands of references makes one locator and pays for each lookup once. Every lookup is charged to the budget of the context it was made

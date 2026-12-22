@@ -14,6 +14,7 @@ const fn s(a: f64, b: f64) -> Span {
 }
 
 /// Draws the control master of `wf`.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(in crate::stencil) fn draw(wf: &Wf, k: &mut Kit) {
     match wf.kind() {
         "button" => button(k),
@@ -384,6 +385,7 @@ fn slider(k: &mut Kit, range: bool) {
 
 /// The tree list: a parent, a child and its sub children, indented by level with expand marks; Add and Remove Item show one more or one fewer sub child, and the collapsed list
 /// shows the parent alone.
+#[expect(clippy::cast_precision_loss, reason = "the tree has six rows, exact in f64")]
 fn tree_list(k: &mut Kit) {
     const ROWS: [(&str, &str, u8); 6] = [
         ("Parent", "Parent", 0),
@@ -412,6 +414,7 @@ fn tree_list(k: &mut Kit) {
 }
 
 /// The on-screen keyboard: a panel of three rows of keys and a space bar.
+#[expect(clippy::cast_precision_loss, reason = "the keyboard has three rows, exact in f64")]
 fn keyboard(k: &mut Kit) {
     k.add(noline(fill(part("Panel", WHOLE, vec![rect(0.0, 0.0, 1.0, 1.0)]), kit::SHADE)));
     const ROWS: [(&str, u8, f64); 3] = [("Keys 1", 10, 0.0), ("Keys 2", 9, 0.05), ("Keys 3", 7, 0.15)];

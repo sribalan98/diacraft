@@ -16,5 +16,5 @@ fn json_object_of_list(pairs: Vec<(String, Value)>) -> Map<String, Value> {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/engine/src/json_object/tests.rs"]
+mod tests;

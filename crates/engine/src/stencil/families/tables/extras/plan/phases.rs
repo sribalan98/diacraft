@@ -1,3 +1,33 @@
+//! The phases of a master's dress: its routed ends, then its look, sections and text.
+
+use std::sync::Arc;
+
+use diacraft_doc::{Cell, Section, Shape, Sheet, Text, TextPart, Value};
+
+use crate::draw::callout_fields::MARK_ROW;
+use crate::stencil::maths::SameMaths;
+use crate::stencil::meta::exact_length;
+use crate::stencil::{Units, put, row};
+
+use super::{
+    Align, Frame, Plan, Setting, connection_section, control_section, drop_sections, formula, geometry_sections, measure, named, number, plain,
+    string_cell, tie_section,
+};
+
+/// The routed connector's frame is the connector tool's; its master's ends span the vector a drop gives it.
+pub(super) fn routed_ends(plan: &Plan, vector: Option<(f64, f64)>, sheet: &mut Sheet) {
+    if let (Frame::Routed, Some((x, y))) = (plan.frame, vector) {
+        put(&mut sheet.cells, "EndX", exact_length(x));
+        put(&mut sheet.cells, "EndY", exact_length(y));
+    }
+}
+
+/// The look's fill, line, arrows, glue and locks, then the sections, the text and the measuring field. A one-dimensional shape DiaCraft makes has No Fill
+/// (a hollow line end stays see-through); a link is one. A link with a closed filled body is the exception.
+pub(super) fn finish_dress(plan: &Plan, units: Units, vector: Option<(f64, f64)>, shape: &mut Shape) {
+    let sheet = Arc::make_mut(&mut shape.sheet);
+    let cells = &mut sheet.cells;
+    let look = plan.look;
     let no_fill = vector.is_some() && !plan.filled_body;
     put(cells, "FillPattern", number(f64::from(if no_fill { 0 } else { look.fill_pattern })));
     if let Some(rgb) = look.fill {
@@ -65,3 +95,4 @@
         // The width of a measuring link is its length on drop: the vector's, in inches.
         measure(units, plan.vector.0.same_hypot(plan.vector.1) / 25.4, shape);
     }
+}

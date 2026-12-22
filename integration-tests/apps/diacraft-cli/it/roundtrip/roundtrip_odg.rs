@@ -317,8 +317,7 @@ fn the_harness_vector_round_trips_byte_identical_and_streams() {
     let copy = std::fs::read(&output).unwrap();
     assert_eq!(copy, bytes);
     assert_eq!(stream_walk(&copy), Ok(6), "a streaming reader reads the copy whole");
-    // The walk is the one that caught the fault: the same file with the short descriptor the copy used to write breaks it at the folder's
-    // next entry.
+    // The walk is the one that catches the fault: the same file with a short descriptor breaks it at the folder's next entry.
     assert_eq!(stream_walk(&raw_package(vec![folder(descriptor(false, 0, 0))])), Err(2));
 }
 

@@ -1,11 +1,34 @@
+//! The items the writer makes of a model, by the phases of [`build`]: the document, the parts and custom properties, the validation, the shape data sets, the data sets, the pages and the styles.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use diacraft_container::xml::Node;
+use diacraft_doc::{Document, Format, Part, PartRole};
+use diacraft_sheetxml::model::{BlobId, MemBlobs, encode, encode_page, encode_style};
+
+use super::{Blob, Built, FOLDER, MAX_CARRIED_ENTRIES, NoSink, document_fp, is_macro_part, item, refused};
+use crate::ext::shell;
+use crate::write::WriteError;
+
+/// The document's own data.
+pub(super) fn document_data(doc: &Document, b: &mut Built) -> Result<(), WriteError> {
     if let Some(shell) = shell::document_shell(doc) {
         let encoded = encode(&shell, &mut NoSink).map_err(refused)?;
         b.elements.push(item("document", Vec::new(), Some(document_fp(doc)), encoded.document));
         b.classes.push("document data");
     }
+    Ok(())
+}
+
+/// The parts and the custom properties of the other formats: one item, with no stamp.
+pub(super) fn parts_data(doc: &Document, parts: &[Arc<Part>], sink: &mut MemBlobs, b: &mut Built) -> Result<(), WriteError> {
     let custom: Vec<_> = doc.props.custom.iter().filter(|c| c.format != Format::Odf).cloned().collect();
     if !parts.is_empty() || !custom.is_empty() {
         let mut shell = Document::empty();
+        shell.parts = diacraft_doc::SharedVec::from_vec(parts.to_vec());
+        shell.props = Arc::new(diacraft_doc::DocProps { custom, ..diacraft_doc::DocProps::default() });
+        let mut encoded = encode(&shell, sink).map_err(refused)?;
         // The records of the list name each entry by the path of its entry in the package.
         for node in &mut encoded.document.children {
             if let Node::El(record) = node
@@ -46,6 +69,11 @@
         }
         b.elements.push(item("parts", Vec::new(), None, encoded.document));
     }
+    Ok(())
+}
+
+/// The validation: an item of its own, with no stamp, as the parts are.
+pub(super) fn validation_data(doc: &Document, b: &mut Built) -> Result<(), WriteError> {
     if !doc.validation.is_empty() || doc.validation.part.is_some() {
         let mut shell = Document::empty();
         shell.validation = Arc::clone(&doc.validation);
@@ -53,6 +81,12 @@
         b.elements.push(item("validation", Vec::new(), None, encoded.document));
         b.classes.push("diagram validation");
     }
+    Ok(())
+}
+
+/// The shape data sets (OpenDocument has no place for them): an item of its own, with no stamp. They are data of the drawing, and the
+/// note names them so.
+pub(super) fn shape_data_sets_data(doc: &Document, b: &mut Built) -> Result<(), WriteError> {
     if !doc.shape_data_sets.is_empty() {
         let mut shell = Document::empty();
         shell.shape_data_sets = Arc::clone(&doc.shape_data_sets);
@@ -62,6 +96,11 @@
             b.classes.push("document data");
         }
     }
+    Ok(())
+}
+
+/// The data sets, which an `.odg` has no place for: an item of their own, with no stamp, as the validation is.
+pub(super) fn data_sets_data(doc: &Document, b: &mut Built) -> Result<(), WriteError> {
     if !doc.data_sets.is_unused() {
         let mut shell = Document::empty();
         shell.data_sets = Arc::clone(&doc.data_sets);
@@ -71,6 +110,11 @@
             b.classes.push("document data");
         }
     }
+    Ok(())
+}
+
+/// The pages, by name and number among the pages of the name.
+pub(super) fn pages_data(doc: &Document, b: &mut Built) -> Result<(), WriteError> {
     let mut seen: HashMap<&str, u32> = HashMap::new();
     for page in doc.pages.iter() {
         let count = seen.entry(&*page.name).or_insert(0);
@@ -88,6 +132,11 @@
             }
         }
     }
+    Ok(())
+}
+
+/// The style sheets, by the name the file holds them by, else by their number.
+pub(super) fn styles_data(doc: &Document, b: &mut Built) -> Result<(), WriteError> {
     let mut names: HashMap<&str, u32> = HashMap::new();
     for style in doc.styles.iter() {
         if let Some(n) = style.name_u.as_deref() {
@@ -108,3 +157,5 @@
             b.classes.push("style data");
         }
     }
+    Ok(())
+}

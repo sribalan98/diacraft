@@ -4,7 +4,7 @@
 use diacraft_doc::{Cell, CellAddr, Lookup, RowKey, SectionKey};
 use serde_json::json;
 
-use crate::edit::{geometry, route};
+use crate::draw::shapes::edit::{geometry, route};
 use crate::run;
 use crate::support::opened::{Opened, assert_near, assert_white_space, near};
 
@@ -16,6 +16,8 @@ const LOOKS: &str = r#"<key id="ng" for="node" yfiles.type="nodegraphics"/><key 
 
 /// Every end of a connector is glued to the whole of a shape.
 const WHOLE: u32 = 3;
+
+type Field = (String, String, f64, String);
 
 fn open_bytes(bytes: &[u8]) -> Opened {
     Opened::file("graph.graphml", bytes)
@@ -46,7 +48,7 @@ fn edge(source: &str, target: &str, more: &str) -> String {
 
 /// The words of the refusal of the file.
 fn refused(name: &str, bytes: &[u8]) -> String {
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     let file = dir.path(name);
     std::fs::write(&file, bytes).unwrap();
     let mut s = diacraft_engine::Session::isolated();
@@ -54,8 +56,6 @@ fn refused(name: &str, bytes: &[u8]) -> String {
     assert!(s.document().is_none(), "nothing is kept of a file that is refused");
     error.to_string()
 }
-
-type Field = (String, String, f64, String);
 
 /// The Shape Data of shape `id`: the name, the label, the type and the value of each row.
 fn fields(o: &Opened, id: u32) -> Vec<Field> {
@@ -332,6 +332,7 @@ fn a_node_with_more_ports_than_connection_points_opens_and_the_rest_are_counted(
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the table's fifteen shapes are exact in f64")]
 fn v7_each_shape_has_the_outline_of_the_table() {
     let kinds = [
         ("rectangle", &[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)][..]),
@@ -418,6 +419,7 @@ fn v8_each_arrow_has_the_mark_of_the_table() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's six fills are exact in f64")]
 fn v9_fills_and_lines_with_transparency_gradients_and_bad_colours() {
     let fill = |place: usize, fill: &str| node(&format!("f{place}"), [0.0, 60.0 * place as f64, 40.0, 40.0], fill);
     let o = drawn(
@@ -444,6 +446,7 @@ fn v9_fills_and_lines_with_transparency_gradients_and_bad_colours() {
 
 /// With the background of a label drawn.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's labels are a small count, exact in f64")]
 fn v10_labels_are_set_placed_and_counted() {
     let label = |place: usize, label: &str| node(&format!("l{place}"), [0.0, 60.0 * place as f64, 90.0, 40.0], label);
     let o = drawn(
@@ -740,7 +743,7 @@ fn a_group_with_no_place_of_its_own_is_laid_out_round_its_members() {
 fn a_drawing_is_the_same_after_a_save_and_an_open() {
     for extension in ["diacraft", "vsdx"] {
         let mut o = v11("group", "0");
-        let dir = crate::native_common::Dir::new();
+        let dir = crate::support::native_common::Dir::new();
         let file = dir.path(&format!("saved.{extension}"));
         run(&mut o.s, "file.save_as", json!({"path": file}));
         let again = Opened::file(&format!("again.{extension}"), &std::fs::read(&file).unwrap());

@@ -1,5 +1,10 @@
+//! How the held values are grouped: the eight groups.
+
+/// How the held values are grouped: the eight groups.
 ///
 /// **A group is only a grouping**. A shape's `held` list may hold several values of one group, and each carries its own stamp
+/// ([`Held::stamp`](crate::held::odf::Held::stamp)) over the cells R22 names for that value, so that an edit of one cell drops the values that rest on it and no others (a colour edit
+/// leaves a dash alone). The lists [`HeldGroup::cells`], [`HeldGroup::sections`] and `HeldGroup::row_prefixes` are what the table gives each group in
 /// all, the union of what its values rest on: **the reader of a file stamps a value by the spec's list for that value, never by a group's.** `LineWeight`
 /// is in one group only, `LineEnds`, for the width of DiaCraft's own marker that no size class matches: a foreign marker's width and a dash's lengths are
 /// their own, so a weight edit leaves both right.
@@ -18,12 +23,16 @@ pub enum HeldGroup {
     /// A shear and the extra terms of `draw:transform`, and the form a circle or ellipse given by its centre was written in. **Not stamped**: these are
     /// judged by the shape's pose on the page through every enclosing group, so a value of this group has no stamp and the group stamps no cell.
     Frame,
+    /// A glue point's element: held on a `Connection` row and stamped by that row **whole** ([`crate::held::stamp::stamp_row`]: every cell the row holds, and not four
+    /// that a list names), so the group names no cell and `HeldGroup::whole_rows` says the row.
     Glue,
     /// The kept `draw:enhanced-geometry`, whole: its stamp is rows, the `Geometry` sections and the `User` rows `ODFEq<i>`, and no cell.
     Geometry,
 }
 
 impl HeldGroup {
+    /// The cells the group's values rest on, in all: direct cells of the shape's sheet, stamped by [`crate::held::stamp::stamp_cells`]. **Empty for
+    /// [`HeldGroup::Geometry`]**, whose stamp is rows, **for [`HeldGroup::Glue`]**, whose stamp is its whole row (`HeldGroup::whole_rows`), **and for
     /// [`HeldGroup::Frame`]**, which is not stamped. A value's own stamp covers the cells the spec names for it, which may be fewer.
     ///
     /// A stamp covers the shape's own sheet: the cells of an enclosing group, and the page's, are for the caller to mix in.
@@ -45,6 +54,9 @@ impl HeldGroup {
         }
     }
 
+    /// The sections whose rows the group's values rest on, all of them, stamped by [`crate::held::stamp::stamp_sections`]: `FillGradient` for the fill's
+    /// stops and `Geometry` for the outline. None for the groups that are cells alone, and for [`HeldGroup::Glue`], whose one row is stamped on its own
+    /// (`HeldGroup::whole_rows`).
     pub fn sections(self) -> &'static [&'static str] {
         match self {
             HeldGroup::Fill => &["FillGradient"],
@@ -52,3 +64,4 @@ impl HeldGroup {
             HeldGroup::Line | HeldGroup::LineEnds | HeldGroup::Shadow | HeldGroup::Text | HeldGroup::Frame | HeldGroup::Glue => &[],
         }
     }
+}

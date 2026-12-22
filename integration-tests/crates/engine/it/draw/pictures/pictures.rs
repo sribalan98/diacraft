@@ -1,6 +1,6 @@
 //! A picture from a file (`insert.picture`), through `Session::execute` as the control channel, the CLI and MCP call it. A picture is a shape of `Type` `Foreign` with a
 //! `ForeignData` and the cells `ImgOffsetX`, `ImgOffsetY`, `ImgWidth` and `ImgHeight`; the formats are the ones the renderer and the
-//! readers know, and the budgets are theirs. The decisions the specs leave open are in `docs/editing-commands.md`, "Pictures".
+//! readers know, and the budgets are theirs. The decisions the specs leave open are in `docs/commands/clipboard.md`, "Pictures".
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use diacraft_doc::{Document, Media, Owner, Shape, ShapeType};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::edit::doc;
+use crate::draw::shapes::edit::doc;
 use crate::{blank_session, check_session, run, snapshot};
 
 // ---- hostile pictures under the address limit (`ulimit -v 3000000`) --------------------------------------------------------------------------------------------------------------
@@ -175,7 +175,7 @@ fn a_png_becomes_a_foreign_shape_with_the_cells_a_picture_has_at_its_own_size_in
     let mut s = blank_session();
     let steps = s.history().unwrap().undo_len();
     let made = insert(&mut s, &path);
-    let id = made["id"].as_u64().unwrap() as u32;
+    let id = u32::try_from(made["id"].as_u64().unwrap()).unwrap();
     assert_eq!((made["format"].as_str(), made["drawn"].as_bool()), (Some("png"), Some(true)));
     assert!(
         (made["width"].as_f64().unwrap() - 1.0).abs() < 1e-9 && (made["height"].as_f64().unwrap() - 0.5).abs() < 1e-9,
@@ -210,7 +210,7 @@ fn where_and_how_big_the_caller_says_and_a_picture_too_big_for_the_page_is_made_
     let path = dir.file("a.png", &real_png(96, 48));
     let mut s = blank_session();
     let at = run(&mut s, "insert.picture", json!({"path": path, "x": 2.0, "y": 3.0, "width": 4.0, "height": 1.0}));
-    let pic = shape(doc(&s), at["id"].as_u64().unwrap() as u32);
+    let pic = shape(doc(&s), u32::try_from(at["id"].as_u64().unwrap()).unwrap());
     assert_eq!((cell_number(&pic, "PinX"), cell_number(&pic, "PinY"), cell_number(&pic, "Width"), cell_number(&pic, "Height")), (2.0, 3.0, 4.0, 1.0));
     // A width alone keeps the picture's proportions.
     let wide = run(&mut s, "insert.picture", json!({"path": path, "width": 3.0}));
@@ -256,7 +256,7 @@ fn each_format_is_told_by_its_bytes_sized_by_its_header_and_typed_for_the_files(
         } else {
             assert!(made.get("note").is_none_or(Json::is_null), "{name}: {made}");
         }
-        let pic = shape(doc(&s), made["id"].as_u64().unwrap() as u32);
+        let pic = shape(doc(&s), u32::try_from(made["id"].as_u64().unwrap()).unwrap());
         let foreign = pic.foreign.as_ref().unwrap();
         assert_eq!(foreign.attr("ForeignType"), Some(foreign_type), "{name}");
         assert_eq!(&*foreign.picture.as_ref().unwrap().content_type, content_type, "{name}");
@@ -274,7 +274,9 @@ fn the_same_file_twice_is_one_picture_held_once() {
     let different = dir.file("b.png", &real_png(17, 16));
     let mut s = blank_session();
     let (a, b, c, d) = (insert(&mut s, &path), insert(&mut s, &other), insert(&mut s, &different), insert(&mut s, &path));
-    let held = |made: &Json| Arc::clone(shape(doc(&s), made["id"].as_u64().unwrap() as u32).foreign.as_ref().unwrap().picture.as_ref().unwrap());
+    let held = |made: &Json| {
+        Arc::clone(shape(doc(&s), u32::try_from(made["id"].as_u64().unwrap()).unwrap()).foreign.as_ref().unwrap().picture.as_ref().unwrap())
+    };
     let (ma, mb, mc, md): (Arc<Media>, Arc<Media>, Arc<Media>, Arc<Media>) = (held(&a), held(&b), held(&c), held(&d));
     assert!(Arc::ptr_eq(&ma, &mb) && Arc::ptr_eq(&ma, &md), "the same bytes are one picture, however many shapes show them");
     assert!(!Arc::ptr_eq(&ma, &mc), "other bytes are another");
@@ -401,10 +403,10 @@ fn a_picture_goes_on_the_page_named_and_joins_the_active_layers() {
     run(&mut s, "layer.add", json!({"name": "Art", "active": true}));
     let made = run(&mut s, "insert.picture", json!({"path": path, "page": second}));
     assert_eq!(made["page"], second);
-    let at = doc(&s).find_shape(Owner::Page(second as u32), made["id"].as_u64().unwrap() as u32);
+    let at = doc(&s).find_shape(Owner::Page(u32::try_from(second).unwrap()), u32::try_from(made["id"].as_u64().unwrap()).unwrap());
     assert!(at.is_some(), "on the second page");
     let on_first = run(&mut s, "insert.picture", json!({"path": path, "page": 1}));
-    let members = diacraft_engine::draw::layers::shape_layers(&shape(doc(&s), on_first["id"].as_u64().unwrap() as u32));
+    let members = diacraft_engine::draw::layers::shape_layers(&shape(doc(&s), u32::try_from(on_first["id"].as_u64().unwrap()).unwrap()));
     assert_eq!(members, [0], "a new shape joins the active layer");
 }
 
@@ -417,7 +419,7 @@ fn picture_budget_child() {
     let dir = Scratch::new();
     // The drawing's own budget of pictures is that of a drawing that does not save as a `.diacraft` file, which holds fewer (the `diacraft` scenario): the budget
     // scenario stands in a `.vsdx` drawing.
-    let mut s = if scenario == "budget" { crate::model_guard::foreign_session("pictures") } else { blank_session() };
+    let mut s = if scenario == "budget" { crate::io::disk::model_guard::foreign_session("pictures") } else { blank_session() };
     match scenario.as_str() {
         "diacraft" => {
             // A `.diacraft` file holds 384 MiB of pictures: the edit that would pass it is refused, and the drawing can be saved.
@@ -466,7 +468,7 @@ fn insert_until_refused(s: &mut Session, dir: &Scratch) -> (usize, String) {
 #[cfg(target_os = "linux")]
 fn run_budget_child(scenario: &str) {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact pictures::picture_budget_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact draw::pictures::pictures::picture_budget_child --ignored --nocapture --test-threads=1";
     let out = std::process::Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(BUDGET_CHILD, scenario).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("picture budget: no abort"), "{scenario}: {text}");
@@ -528,7 +530,7 @@ fn a_header_of_any_bytes_is_read_or_refused_and_never_panics() {
     };
     for _ in 0..2_000 {
         let len = (next() % 160) as usize;
-        let mut b: Vec<u8> = (0..len).map(|_| next() as u8).collect();
+        let mut b: Vec<u8> = (0..len).map(|_| u8::try_from(next() & 0xff).unwrap()).collect();
         let which = (next() % 9) as usize;
         if let Some(head) = heads.get(which) {
             let n = head.len().min(8).min(b.len());

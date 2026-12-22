@@ -1,3 +1,4 @@
+//! What an end of a connector is glued to.
 
 /// What an end of a connector is glued to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,4 +18,3 @@ impl EndGlue {
         }
     }
 }
-

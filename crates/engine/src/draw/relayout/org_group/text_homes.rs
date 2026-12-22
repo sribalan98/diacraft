@@ -1,3 +1,9 @@
+//! The homes of a position's two words: the name's and the title's.
+
+use super::Home;
+use super::Role;
+use diacraft_doc::ShapeRef;
+
 /// The homes of a position's two words: the name's and the title's.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextHomes {
@@ -32,4 +38,3 @@ impl TextHomes {
         out
     }
 }
-

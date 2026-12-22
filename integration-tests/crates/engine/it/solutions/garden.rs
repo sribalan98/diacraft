@@ -1,5 +1,7 @@
 //! **Raised bed gardens**: the rules that follow an edit of a plant or a
 //! bed, and `garden.repeat`. The plants and the bed are synthetic masters made here as describe them, in a stencil file that a session opens as it opens any other.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+mod plants;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,6 +15,7 @@ use serde_json::{Value, json};
 
 use crate::{blank_session, run, snapshot};
 
+use plants::plant_shape;
 
 const RADISH: Crop = Crop { name: "Cherry Bell Radish", spacing: 6.0, germ: (4, 7) };
 const LETTUCE: Crop = Crop { name: "Bibb Lettuce", spacing: 12.0, germ: (7, 10) };
@@ -47,6 +50,7 @@ const LIES: [&str; 22] = [
     "#123456",
     "Deutsch",
 ];
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the masters of a test
 
 /// A scratch folder under `TMPDIR`, removed on drop.
@@ -59,6 +63,7 @@ struct Crop {
     spacing: f64,
     germ: (u32, u32),
 }
+
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the drawing of a test
 
 /// A drawing at the template's scale (1 inch to 1 foot), with the test stencil open.
@@ -135,7 +140,7 @@ impl Plot {
         let value = &answer["value"];
         value.as_str().map_or_else(|| value.as_f64().map_or_else(String::new, |n| n.to_string()), str::to_owned)
     }
-
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a garden count is a non-negative whole number within u32")]
     fn whole(&mut self, id: u32, name: &str) -> u32 {
         self.cell(id, name).parse::<f64>().unwrap_or(0.0) as u32
     }
@@ -205,7 +210,7 @@ fn section(name: &str, ix: Option<u32>, flags: Vec<(&str, Cell)>, rows: Vec<Arc<
     Arc::new(s)
 }
 
-/// A rectangle of the member's box, drawn with relative rows, as writes one.
+/// A rectangle of the member's box, drawn with relative rows, as the art builder writes one.
 fn rectangle(flags: Vec<(&str, Cell)>) -> Arc<Section> {
     let corner = |ix: u32, kind: &str, x: f64, y: f64| indexed_row(ix, Some(kind), vec![("X", number(x)), ("Y", number(y))]);
     section(
@@ -256,12 +261,6 @@ fn data_row(name: &str, kind: f64, value: Cell, format: &str, key: &str) -> Arc<
     )
 }
 
-/// The plant's group: the group 5, the footprint 6, one art member 7 and the dates 8.
-fn plant_shape(crop: Crop) -> Shape {
-    let footprint = member(
-    );
-    let art = member(
-    );
 /// The bed: a rectangle whose size is its two Shape Data rows.
 fn bed_shape() -> Shape {
     let mut sheet = Sheet {
@@ -523,7 +522,7 @@ fn a_block_that_does_not_fit_its_bed_stays() {
 
 /// Writes a bed's frame as numbers, as a drawing read from `.odg` holds it: the master's formulas of its size are hidden.
 fn frame_as_numbers(g: &mut Plot, bed: u32, length: f64, width: f64) {
-    crate::hyperlinks::edit_shape(&mut g.s, bed, |shape| {
+    crate::draw::data::hyperlinks::edit_shape(&mut g.s, bed, |shape| {
         let sheet = Arc::make_mut(&mut shape.sheet);
         for (name, value) in [("Width", length), ("Height", width), ("LocPinX", length / 2.0), ("LocPinY", width / 2.0)] {
             sheet.set_cell(&diacraft_doc::CellAddr::direct(name), inches(value)).unwrap();
@@ -557,8 +556,8 @@ fn numbered_bed_with_a_block(length: f64) -> (Plot, u32, u32, u32, (f64, f64)) {
     (g, bed, first, second, origin)
 }
 
-/// CodeRabbit s4-09 #2: a block is laid out against the bed as the edit leaves it. One edit that makes the spacing wider and the bed shorter refuses a layout the new bed
-/// does not hold, though the old one did.
+/// A block is laid out against the bed as the edit leaves it. One edit that makes the spacing wider and the bed shorter refuses a layout the new bed
+/// does not hold.
 #[test]
 fn a_spacing_changed_with_a_bed_shortened_is_held_to_the_new_bed() {
     let (mut g, bed, first, second, origin) = numbered_bed_with_a_block(20.0);
@@ -568,7 +567,7 @@ fn a_spacing_changed_with_a_bed_shortened_is_held_to_the_new_bed() {
     assert!(near(g.pin(first).0, origin.0) && near(g.pin(second).0, origin.0 + 6.0), "nothing moves: {:?}", g.pin(second));
 }
 
-/// CodeRabbit s4-09 #2: and one edit that makes the bed long enough for the new spacing lays the block out.
+/// And one edit that makes the bed long enough for the new spacing lays the block out.
 #[test]
 fn a_spacing_changed_with_a_bed_lengthened_is_laid_out_in_the_new_bed() {
     let (mut g, bed, first, second, origin) = numbered_bed_with_a_block(12.0);
@@ -578,7 +577,7 @@ fn a_spacing_changed_with_a_bed_lengthened_is_laid_out_in_the_new_bed() {
     assert!(near(g.pin(second).0, origin.0 + 12.0), "{:?} from {origin:?}", g.pin(second));
 }
 
-/// CodeRabbit s4-09 #4: the block's origin comes from where its plants stand, not from the spacing cell: after a spacing that was refused, a spacing that fits lays the
+/// The block's origin comes from where its plants stand, not from the spacing cell: after a spacing that was refused, a spacing that fits lays the
 /// block out from where it is, even when the plant of row 0, column 0 is gone.
 #[test]
 fn a_block_refused_once_keeps_its_origin_for_the_next_spacing() {
@@ -1287,7 +1286,6 @@ fn a_unit_longer_than_a_row_holds_is_not_read_or_shared() {
     let doc = g.s.document().unwrap();
     assert_eq!(garden::varieties_of(doc, 1).list[0].spacing, None, "the first plant's spacing is not read");
 }
-
 
 fn lie(k: usize) -> String {
     match LIES.get(k % (LIES.len() + 1)) {

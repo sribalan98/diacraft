@@ -1,42 +1,39 @@
-//! **Edit Data Graphic** and **New Data Graphic**: the
-//! definition of a data graphic of the drawing, as a list of items. The window commands are `window.newDataGraphic {close?}` and `window.editDataGraphic {close?}`; Data, Advanced Data
-//! Linking, Advanced Data Graphics opens them, and so does Data, Edit Data Graphic of a shape's right-click menu. The window is thin: it reads the definition, keeps a draft of it, and
-//! OK and Apply send one command.
+//! **Edit Data Graphic** and **New Data Graphic**:
+//! the definition of a data graphic of the drawing, as a list of items.
 //!
-//! **What it shows**, top to bottom. An item toolbar: **New Item**, **Edit Item**, **Delete** and the up and down arrows. The table of items, **Data Field** (a list on each row),
-//! **Displayed as** and **Position** (Default, or the item's own two places), the items in the order of the list. **Default position**: Horizontal and Vertical. **Display options**:
-//! **Show border around items at default position** and **Hide shape text when data graphic is applied**. **Apply changes to**: **All shapes with this data graphic** or **Only
-//! selected shapes**. Then **Help**, **Apply**, **OK** and **Cancel**. New Item and Edit Item open Edit Item over this dialog; its OK gives the item to the draft and sends nothing
-//! (`data_graphic_item_ui.rs`), and a double click on a row is Edit Item.
-//!
-//! **What OK and Apply send.** Edit Data Graphic: one `data_graphic.edit` with the whole item list, the default position and the two options; with Only selected shapes it also names the
-//! shapes selected when the dialog opened (they get a copy under the next free name). New Data Graphic: one `data_graphic.define`, and with shapes selected the same undo step
-//! gives the new data graphic to them. Apply keeps the dialog open as the Edit Data Graphic of what it made; OK closes it. Cancel and Escape change nothing.
-//!
-//! **Rules of DiaCraft's own**, where the specification leaves the reference unread:
-//!
-//! * New Data Graphic's OK, with shapes selected, gives the new data graphic to them, as one undo step (the specification names no step for it).
-//! * New Data Graphic holds no Apply changes to (no shape has the data graphic yet), and its OK and Apply wait for an item.
-//! * Edit Data Graphic opens on the data graphic of the first shape selected that has one, and Only selected shapes is for the shapes selected then, none selected greying it.
-//! * After Apply the dialog is the Edit Data Graphic of the data graphic as the drawing holds it (the copy, for Only selected shapes), with All shapes chosen.
-//! * The arrows move an item among the items that draw, and a Color by Value item, which has no member, neither moves nor is passed.
+//! `docs/commands/data.md`, "Edit Data Graphic and New Data Graphic", gives the dialog, what OK and Apply send and DiaCraft's own rules.
+//! The window commands are `window.newDataGraphic {close?}` and `window.editDataGraphic {name?, close?}`. The window
+//! is thin: it reads the definition, keeps a draft of it, and OK and Apply send one command; with Only selected shapes the shapes selected
+//! when the dialog opened get a copy under the next free name. New Item and Edit Item open Edit Item over this dialog
+//! (`graphic_item.rs`), whose OK gives the item to the draft and sends nothing; a double click on a row is Edit Item.
+//! The arrows move only the items that draw: a Color by Value item has no member.
+
+mod data_graphic_edit_dialog;
+mod press;
+mod scope;
+
+pub(crate) use data_graphic_edit_dialog::DataGraphicEditDialog;
+
+use press::Press;
+use scope::Scope;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use diacraft_engine::draw::data_graphic::MAX_HOSTS;
-use diacraft_engine::draw::data_graphic::definition::{self, Definition, Horizontal, Item, ItemType, MAX_ITEMS, Vertical};
+use diacraft_engine::draw::data_graphic::definition::{self, Definition, Horizontal, Item, MAX_ITEMS, Vertical};
 use diacraft_engine::{EngineError, Result, shown};
 use egui::{Context, CornerRadius, Id, Key, Modifiers, Rect, RichText, Sense, Shape, Stroke, StrokeKind, Ui, UiBuilder, pos2, vec2};
 use serde_json::{Value, json};
 
 use crate::app::DiacraftApp;
-use crate::ask::Card;
-use crate::data_graphic_item_ui::{
-    PageField, Seen, braced, button, captioned, field_caption, heading, item_params, label_text, list, page_fields, retarget,
+use crate::commands::bad;
+use crate::dialogs::ask::Card;
+use crate::features::data::graphic_item::{
+    PageField, Seen, braced, button, captioned, field_caption, heading, label_text, list, page_fields, retarget,
 };
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 const NEW_ID: &str = "window.newDataGraphic";
 const EDIT_ID: &str = "window.editDataGraphic";
@@ -48,11 +45,9 @@ static OPENINGS: AtomicU64 = AtomicU64::new(0);
 const TABLE_ROWS: usize = 8;
 /// The height of a row of the table, and of its header.
 const ROW: f32 = 26.0;
-/// The label of the undo step New Data Graphic makes, whether or not it gives the data graphic to shapes (census).
+/// The label of the undo step New Data Graphic makes, whether or not it gives the data graphic to shapes.
 const NEW_LABEL: &str = "New Data Graphic";
 
-enum Scope {
-    fn word(self) -> &'static str {
 /// The data graphic Edit Data Graphic opens on, with the shapes selected.
 struct Target {
     page: u32,
@@ -60,62 +55,9 @@ struct Target {
     shapes: Vec<u32>,
 }
 
-pub struct DataGraphicEditDialog {
-    /// Which opening this is: each has a card of its own.
-    opening: u64,
-    /// The data graphic as the drawing spells it; `None` while New Data Graphic has made none.
-    name: Option<String>,
-    /// The page the dialog was opened on, and the shapes selected there then (at most [`MAX_HOSTS`]).
-    page: u32,
-    shapes: Vec<u32>,
-    /// The definition as the dialog shows it; the drawing's own is changed by OK and Apply alone.
-    draft: Definition,
-    /// The definition as the dialog opened or as Apply last left it: Apply waits for the draft to differ from it (census).
-    original: Definition,
-    /// The data fields of the page, for the lists of the table.
-    fields: Arc<Vec<PageField>>,
-    /// The row last used: what Edit Item, Delete and the arrows work on.
-    row: Option<usize>,
-    scope: Scope,
-    /// What the engine said when OK or Apply failed.
-    error: Option<String>,
-    /// The question of New Data Graphic, "Apply this data graphic to the selected shapes?", while it is on the screen: whether the press that raised it was OK (the dialog closes) and not Apply.
-    asking: Option<bool>,
-}
-
-impl DataGraphicEditDialog {
-    fn title(&self) -> String {
-    fn why(&self) -> Option<&'static str> {
-    fn changed(&self) -> bool {
-    fn can_apply(&self) -> bool {
-    fn scope_enabled(&self) -> bool {
-    fn can_up(&self) -> bool {
-    fn can_down(&self) -> bool {
-    /// The Position column of an item: Default, or its two places, and blank for a Color by Value item, which has none (census).
-    fn position_caption(item: &Item) -> String {
-    fn settle_around(&mut self, item: &Item) {
-    fn delete_row(&mut self) {
-    fn move_row(&mut self, up: bool) {
-    fn commands(&self, next_name: &str, give: bool) -> Vec<(&'static str, Value)> {
 /// What Edit Item over this dialog is given: the draft, the page's data fields, the page and the shape selected first.
 pub(crate) type DraftView = (Definition, Arc<Vec<PageField>>, u32, Option<u32>);
 
-struct Press {
-    ok: bool,
-    apply: bool,
-    cancel: bool,
-    new_item: bool,
-    edit_item: bool,
-    delete: bool,
-    up: bool,
-    down: bool,
-}
-
-impl Press {
-    /// Whether anything was pressed.
-    fn any(&self) -> bool {
-fn bad(cmd: &str, msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: cmd.to_owned(), msg: msg.into() }
 impl DiacraftApp {
     /// The data graphic Edit Data Graphic opens on, or why there is none: the first shape selected that names a data graphic the drawing has.
     fn data_edit_target(&self) -> std::result::Result<Target, String> {
@@ -358,7 +300,7 @@ impl DiacraftApp {
                 });
             },
         );
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -384,7 +326,7 @@ impl DiacraftApp {
         }
     }
 
-    /// OK (`close`) or Apply: New Data Graphic with shapes selected asks first whether the data graphic goes to them (census), and any other sends at once.
+    /// OK (`close`) or Apply: New Data Graphic with shapes selected asks first whether the data graphic goes to them, and any other sends at once.
     fn press_ok_or_apply(&mut self, close: bool) {
         let asks = self.ui.data_graphic_edit.as_ref().is_some_and(|d| d.name.is_none() && !d.shapes.is_empty() && d.why().is_none());
         if asks {
@@ -430,6 +372,7 @@ impl DiacraftApp {
                 d.error = Some(e.to_string());
             }
         }
+    }
 }
 
 /// An arrow button of the toolbar.
@@ -592,8 +535,5 @@ fn scope(ui: &mut Ui, t: &Tokens, d: &mut DataGraphicEditDialog, seen: &mut Seen
     }
     if only.clicked() && enabled {
         d.scope = Scope::Selected;
-    }
-}
-
     }
 }

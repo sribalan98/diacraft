@@ -1,16 +1,14 @@
 //! [`SharedVec`]: a list that is cheap to clone and cheap to edit one element of.
 //!
-//! A page of 10,000 shapes held in a `Vec<Arc<Shape>>` costs 10,000 reference counts every time the page is cloned,
-//! which is what every edit and every undo step does. Held here, the same page is 157 chunks of up to [`CHUNK`]
-//! elements behind one pointer: **a clone copies that one pointer**, and replacing one shape copies the list of 157
-//! chunk pointers and that shape's chunk (64 reference counts), nothing else. So a list an edit does not write to costs
-//! an undo step one pointer however long it is (65,536 styles are 1,024 chunks, and a step that edits a shape copies none
-//! of them), and a thousand steps hold a few hundred kilobytes of list, not tens of megabytes.
-//!
-//! The layout is canonical: every chunk is full but the last, whatever sequence of pushes, inserts and removes made the
-//! list. So two lists with the same elements have the same chunks, and `==` is content equality. Inserting or removing in
-//! the middle rebuilds the chunks from the one that holds the place to the end (the ones before it stay shared), which is
-//! linear in the elements after it; the common edits, replacing and pushing, are not.
+//! A page of 10,000 shapes held in a `Vec<Arc<Shape>>` costs 10,000 reference counts every time the page is cloned, which is what every edit and
+//! every undo step does. Held here, the same page is 157 chunks of up to [`CHUNK`] elements behind one pointer: **a clone copies that one pointer**,
+//! and replacing one shape copies the list of 157 chunk pointers and that shape's chunk (64 reference counts), nothing else. So a list an edit does
+//! not write to costs an undo step one pointer however long it is (65,536 styles are 1,024 chunks, and a step that edits a shape copies none of
+//! them), and a thousand steps hold a few hundred kilobytes of list, not tens of megabytes.
+
+mod iter;
+
+pub use iter::Iter;
 
 use std::sync::Arc;
 
@@ -23,7 +21,11 @@ pub const CHUNK: usize = 64;
 #[error("that place is past the end of the list")]
 pub struct OutOfRange;
 
-/// A persistent list: see the [module documentation](self).
+/// A persistent list: the documentation of the `shared_vec` module says what it costs.
+///
+/// The layout is canonical: every chunk is full but the last, whatever sequence of pushes, inserts and removes made the list. So two lists with the
+/// same elements have the same chunks, and `==` is content equality. Inserting or removing in the middle rebuilds the chunks from the one that holds
+/// the place to the end (the ones before it stay shared), which is linear in the elements after it; the common edits, replacing and pushing, are not.
 #[derive(Debug)]
 pub struct SharedVec<T> {
     /// The chunks, behind one pointer; none for an empty list, which most shapes' members are, so it costs no allocation.
@@ -174,6 +176,7 @@ impl<T: Clone> SharedVec<T> {
     fn rebuild_from(&mut self, at: usize, edit: impl FnOnce(&mut Vec<T>, usize)) {
         let first = (at / CHUNK).min(self.chunks().len());
         let mut tail: Vec<T> = self.chunks().iter().skip(first).flat_map(|chunk| chunk.iter().cloned()).collect();
+        crate::work::list_copied(tail.len());
         edit(&mut tail, at.saturating_sub(first * CHUNK));
         let rebuilt = SharedVec::from_chunks_of(tail);
         let chunks = self.chunks_mut();
@@ -218,8 +221,6 @@ impl<'a, T> IntoIterator for &'a SharedVec<T> {
     }
 }
 
-    list: &'a SharedVec<T>,
-    front: usize,
-    back: usize,
 #[cfg(kani)]
+#[path = "../../../../kani-tests/crates/doc/src/sheet/shared_vec/kani_proofs.rs"]
 mod kani_proofs;

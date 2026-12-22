@@ -1,11 +1,11 @@
 //! The alt text of a drawing in an `.odg` file: `svg:title` and `svg:desc`, through the commands, the
-//! files and the engine's own save, which splices into the file it opened. The writers and the reader are looked into in `crates/odg/tests/it/alt_text.rs`.
+//! files and the engine's own save, which splices into the file it opened. The writers and the reader are looked into in `integration-tests/crates/odg/it/read/alt/alt_text.rs`.
 
 use serde_json::json;
 
-use crate::alt_text_files::{first_page, ids, made, reopened, texts_at};
-use crate::edit::drop_shape;
-use crate::odg_build::{Dir, part_of};
+use crate::draw::alt_text::alt_text_files::{first_page, ids, made, reopened, texts_at};
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::odg_build::{Dir, part_of};
 use crate::{blank_session, run};
 
 fn content_of(path: &str) -> String {
@@ -59,7 +59,7 @@ fn a_title_edited_in_another_program_is_the_title_here_and_a_save_keeps_the_mark
             .collect()
     };
     let changed = dir.path("changed.odg");
-    std::fs::write(&changed, crate::odg_build::package(crate::odg_build::DRAWING, parts)).unwrap();
+    std::fs::write(&changed, crate::support::odg_build::package(crate::support::odg_build::DRAWING, parts)).unwrap();
     let mut open = reopened(&changed);
     assert_eq!(texts_at(&mut open, 0).0, "Pump P-102", "the file's title");
     // An edit of another shape is saved in the file, which keeps the title it holds.
@@ -91,7 +91,7 @@ fn a_title_cleared_in_an_opened_file_is_taken_out_of_the_markup() {
 
 #[test]
 fn an_instances_text_from_its_master_is_the_text_of_its_shape_in_the_file() {
-    let mut s = crate::alt_text_files::with_master_and_instance();
+    let mut s = crate::draw::alt_text::alt_text_files::with_master_and_instance();
     let dir = Dir::new();
     let path = dir.path("drawing.odg");
     checked_clean(&run(&mut s, "file.save_as", json!({ "path": path })));

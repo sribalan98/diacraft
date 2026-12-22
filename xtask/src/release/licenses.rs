@@ -1,21 +1,11 @@
-//! `cargo xtask licenses`: the notices that go with DiaCraft's programs.
+//! `cargo xtask licenses`: the notices that go with DiaCraft's programs, one file for each entry of [`policy::OUTPUTS`].
 //!
-//! MIT, BSD, Apache-2.0, Zlib and the other permissive licences of the crates the programs are built from ask that their notices and licence texts travel with
-//! the programs. This command makes two files at the root of the repository. `THIRD-PARTY-LICENSES.txt` lists every crate that `diacraft` and `diacraft-cli`
-//! are built from, on Linux, Windows and macOS (two builds), with its licence, the licence DiaCraft uses it under, and every licence and notice text once; it is
-//! kept in the repository, built into the desktop window's About panel, and put in every download (`packaging/package.sh`). `THIRD-PARTY-LICENSES-WEB.txt` is the
-//! same for the web build, `diacraft-web` on `wasm32-unknown-unknown`, which runs in the browser from the website: the web app's licences window shows it, and
-//! the app's page links it (`policy::OUTPUTS` says which platforms each file covers).
+//! The permissive licences of the crates the programs are built from ask that their notices and texts travel with the programs. A file lists every
+//! crate of its builds, with its licence, the licence DiaCraft uses it under, and every licence and notice text once. docs/development.md, "Files a
+//! command writes", says where the crates come from and what `--check` fails for.
 //!
-//! The desktop file also lists the language packs of `packaging/language-packs.txt` (module [`packs`]), and both commands hold the packs' licences to their own list.
-//!
-//! * `cargo xtask licenses` writes both files.
-//! * `cargo xtask licenses --check` fails when a crate has no licence text, when a crate's licence (or a licence file in it) is outside `deny.toml`'s list,
-//!   when a crate compiles C code that `policy.rs` does not name, when a list of `policy.rs` is stale, or when a file in the repository is not what the
-//!   lock says now. It reads `Cargo.lock` and the sources cargo has fetched (a platform's own crates are fetched by cargo, with a network, the first time).
-//!
-//! The pieces: [`gather`] asks cargo, [`assemble`] decides and collects, [`render`] writes, and [`policy`], [`spdx`], [`classify`] and [`files`] hold what
-//! they need.
+//! [`gather`] asks cargo, [`assemble`] decides and collects, [`render`] writes, [`packs`] adds the language packs, and [`policy`], [`spdx`],
+//! [`classify`] and [`files`] hold what they need.
 
 pub mod assemble;
 pub mod classify;

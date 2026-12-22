@@ -15,11 +15,13 @@ use egui::{Key, Modifiers};
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::key;
+use crate::edit::text::editing::key;
+use crate::edit::text::text_edit::labelled_window;
 use crate::support::{Rest, TempDir, Window, call, controlled_with, fast_window, press};
-use crate::text_edit::labelled_window;
 
 const BYTES: &[u8] = b"a drawing the person may want back from the bin";
+
+const WHY: &str = "it is on a network path";
 
 /// A bin that is a folder of the test's: a file it takes is moved there under its own name. It can be made to refuse, with the words a system's bin gives.
 pub struct FolderBin {
@@ -325,8 +327,6 @@ fn the_window_looks_again_before_it_moves() {
     assert_eq!(bin.calls(), 0);
 }
 
-const WHY: &str = "it is on a network path";
-
 /// Delete file, and Move to {bin} pressed, on a bin that cannot take the file: the second question is on the screen.
 fn ask_twice(w: &mut Window, file: &Path) {
     assert!(w.state_mut().ask_to_bin(file), "the first question is asked");
@@ -336,7 +336,7 @@ fn ask_twice(w: &mut Window, file: &Path) {
     w.rest();
 }
 
-/// A bin that cannot take the file (owner ruling 2026-12-03): after the first question a second one says that the file will be deleted permanently, with its name
+/// A bin that cannot take the file: after the first question a second one says that the file will be deleted permanently, with its name
 /// and its folder, Cancel the default; Enter, Escape and Cancel delete nothing; Delete permanently deletes it, and not into the bin.
 #[test]
 fn a_file_the_bin_cannot_take_is_asked_about_again_and_only_the_second_yes_deletes_it() {
@@ -796,7 +796,7 @@ fn a_bin_with_no_copy_that_does_not_answer_is_told_within_a_second() {
 #[test]
 #[ignore = "writes pictures for a person to look at; run with BIN_LOOK_DUMP"]
 fn a_look_at_the_bins_new_words() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let out = PathBuf::from(std::env::var_os("BIN_LOOK_DUMP").expect("BIN_LOOK_DUMP names the folder to write to"));
     std::fs::create_dir_all(&out).unwrap();
     for (size, wide) in [([1000.0_f32, 700.0_f32], "wide"), ([640.0, 520.0], "narrow")] {

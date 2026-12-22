@@ -1,4 +1,4 @@
-//! The language a run is drawn in (design 5.1: the renderer takes `diacraft_doc::lang::effective`).
+//! The language a run is drawn in (the renderer takes `diacraft_doc::lang::effective`).
 //!
 //! The language shows in one place a test can measure without a font the machine has: `Case` 1 turns `i` into the capital of the run's language, and the capital of
 //! Turkish and Azeri is the dotted `İ` (U+0130). A face built in code gives `İ` three times the width of `I`, and its glyphs are solid boxes, so the width of the
@@ -17,6 +17,7 @@ const FACE: &str = "Probe";
 
 /// The space the end of a text measures as in `TEXTWIDTH`: the probe face's 600 units at half an inch of type.
 const END_SPACE: f64 = 0.3;
+
 /// The bundled faces and the probe face, in which `İ` is three times as wide as `I`.
 fn probe_db() -> FontDb {
     let mut db = FontDb::bundled();
@@ -79,7 +80,7 @@ fn a_run_with_no_cell_anywhere_takes_the_documents_language() {
     assert!(!is_turkish(ink_width(None, None)), "no LangID and no DocLangID");
 }
 
-/// The person's preferred editing language is the one a drawing that states none is in (design 5.1): a Turkish person's `i` in capitals is the dotted one.
+/// The person's preferred editing language is the one a drawing that states none is in: a Turkish person's `i` in capitals is the dotted one.
 #[test]
 fn a_drawing_that_states_no_language_is_in_the_persons_preferred_one() {
     set_preferred_language(lang::parse("tr-TR").ok());
@@ -140,7 +141,6 @@ fn measured_label(lang: Option<&str>) -> ShapeBuilder {
         "0",
     )
 }
-
 
 /// What `TEXTWIDTH(TheText)` gives for `measured_label(lang)` on a page of `doc`, in the faces the renderer draws with, less the space its end measures as
 /// ([`END_SPACE`]): the advance of the capital, 0.3 inch for `I` and 0.9 for `İ` at half an inch of type, and the small term of the measure (5E-5 inch). The ink of

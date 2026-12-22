@@ -16,8 +16,8 @@ use diacraft_ui_egui::{Delivered, FileHost, Want};
 use egui::{Context, Key};
 use serde_json::json;
 
-use crate::editing::{edit_window_with, key_without_waiting};
-use crate::saving::{ctrl, ctrl_shift};
+use crate::edit::text::editing::{edit_window_with, key_without_waiting};
+use crate::files::saving::{ctrl, ctrl_shift};
 use crate::support::{Rest, Window, press, run_command};
 
 /// A door a dialog's thread waits at, and a count of how many times a dialog was asked for.
@@ -104,6 +104,8 @@ impl FileHost for HoldingPage {
     }
 
     fn release(&self, _path: &Path) {}
+}
+
 /// A window whose five dialogs wait at a gate each and answer nothing (the person cancels).
 fn window_with_dialogs() -> (Window, [Gate; 5]) {
     let gates: [Gate; 5] = Default::default();
@@ -254,8 +256,6 @@ fn each_dialog_names_itself_and_holds_the_others_off() {
     w.rest();
     assert!(file_dialog(&w).is_null());
     assert_eq!((open.asked(), save.asked()), (0, 0));
-}
-
 }
 
 /// In the browser, a chooser the page has not answered holds off the card that names a file, and the card holds off the chooser.

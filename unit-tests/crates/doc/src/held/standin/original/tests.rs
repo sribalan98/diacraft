@@ -1,3 +1,5 @@
+use super::super::tests::media;
+use super::*;
 
 #[test]
 fn a_webp_is_a_riff_of_the_webp_form() {
@@ -64,4 +66,3 @@ fn a_claimed_type_makes_an_svg_of_xml_text_and_nothing_else() {
     assert_eq!(kind("image/svg+xml", &[0x89, b'P', b'N', b'G']), None);
     assert_eq!(kind("image/png", b"RIFF\0\0\0\0WEBP"), Some(Original::Webp));
 }
-

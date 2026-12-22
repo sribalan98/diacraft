@@ -9,37 +9,27 @@
 
 #![cfg(target_os = "linux")]
 
-use std::process::Command;
-
 use diacraft_odg::{Limits, read_partial};
+use diacraft_testkit_base::cost;
 
-use crate::drawing::Drawing;
+use crate::support::drawing::Drawing;
 
 const SCENARIO: &str = "ODG_ODFTAG3_MEMORY_SCENARIO";
-
-/// A line of `/proc/self/status`, in kibibytes.
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_else(|e| panic!("this test needs /proc/self/status (Linux): {e}"));
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|rest| rest.trim_start_matches(':').split_whitespace().next().and_then(|n| n.parse().ok()))
-        .unwrap_or_else(|| panic!("no {key} line in /proc/self/status"))
-}
 
 /// The settings of about `bytes` bytes, valid XML of 70 bytes an item.
 fn settings_of_bytes(bytes: usize) -> Vec<u8> {
     let item = r#"<config:config-item config:name="x" config:type="int">1</config:config-item>"#;
-    crate::drawing::settings(&item.repeat(bytes / item.len())).into_bytes()
+    crate::support::drawing::settings(&item.repeat(bytes / item.len())).into_bytes()
 }
 
 /// The package of a drawing with the part `name` made by `make`, each part deflated so that the file stays small.
 fn package_of(name: &str, make: &dyn Fn() -> Vec<u8>) -> Vec<u8> {
-    crate::read_hostile::part_by_part(Drawing::a4().page(""), &[name], &|_| make())
+    crate::read::read_hostile::part_by_part(Drawing::a4().page(""), &[name], &|_| make())
 }
 
 /// Reads `bytes` with the peak reset first, and prints what the read held: its peak, and what is resident with its model held.
 fn measured(scenario: &str, bytes: &[u8], limits: &Limits) -> (Option<&'static str>, diacraft_doc::Document) {
-    let before = status_kib("VmRSS");
+    let before = cost::status_kib("VmRSS").unwrap_or_else(|| panic!("no VmRSS line in /proc/self/status"));
     let _reset = std::fs::write("/proc/self/clear_refs", "5");
     let (result, report) = read_partial(bytes, limits);
     let class = result.as_ref().err().map(|e| e.class());
@@ -48,8 +38,8 @@ fn measured(scenario: &str, bytes: &[u8], limits: &Limits) -> (Option<&'static s
         class.unwrap_or("read"),
         report.work.items,
         report.work.media_bytes,
-        status_kib("VmRSS"),
-        status_kib("VmHWM")
+        cost::status_kib("VmRSS").unwrap_or_else(|| panic!("no VmRSS line in /proc/self/status")),
+        cost::status_kib("VmHWM").unwrap_or_else(|| panic!("no VmHWM line in /proc/self/status"))
     );
     (class, result.unwrap_or_else(|_| diacraft_doc::Document::empty()))
 }
@@ -59,7 +49,7 @@ fn measured(scenario: &str, bytes: &[u8], limits: &Limits) -> (Option<&'static s
 #[ignore = "run by the tests below under `ulimit -v`; alone it needs the scenario in the environment"]
 fn child() {
     let scenario = std::env::var(SCENARIO).expect("run by a parent test, with the scenario in the environment");
-    println!("\nSTART VmSize={}KiB", status_kib("VmSize"));
+    println!("\nSTART VmSize={}KiB", cost::status_kib("VmSize").unwrap_or_else(|| panic!("no VmSize line in /proc/self/status")));
     match scenario.as_str() {
         "settings_64mib" | "font_64mib" => {
             let (name, held) = if scenario == "settings_64mib" { ("settings.xml", "settings.xml") } else { ("Fonts/big.ttf", "Fonts/big.ttf") };
@@ -72,7 +62,7 @@ fn child() {
         "settings_1m_items" | "settings_1m_items_refused" => {
             let settings = format!(
                 "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<office:document-settings {} office:version=\"1.3\"><office:settings>{}</office:settings></office:document-settings>",
-                crate::drawing::NS,
+                crate::support::drawing::NS,
                 "<a/>".repeat(1_000_000)
             );
             let mut d = Drawing::a4().page("");
@@ -92,7 +82,7 @@ fn child() {
             }
         }
         "manifest_100000_rows" => {
-            let c = crate::held_package_cost::Crafted { present: 40_000, unnamed: 9_980, missing: 40_000, twice: 20_000 };
+            let c = crate::read::held::held_package_cost::Crafted { present: 40_000, unnamed: 9_980, missing: 40_000, twice: 20_000 };
             let bytes = c.bytes();
             let (class, doc) = measured(&scenario, &bytes, &Limits::default());
             assert_eq!(class, None, "{scenario}");
@@ -113,18 +103,6 @@ fn child() {
     }
 }
 
-/// Runs the child's `scenario` under `ulimit -v limit_kib`: whether it ended well, and what it printed.
-fn run_child(scenario: &str, limit_kib: u64) -> (bool, String) {
-    let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = format!("ulimit -v {limit_kib} && exec \"$0\" --exact held_package_memory::child --ignored --nocapture --test-threads=1");
-    let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().expect("run /bin/sh");
-    let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout).into_owned(), String::from_utf8_lossy(&out.stderr).into_owned());
-    if !out.status.success() {
-        eprintln!("child `{scenario}` under {limit_kib} KiB ended with {:?}\nstdout:\n{stdout}\nstderr:\n{stderr}", out.status);
-    }
-    (out.status.success(), stdout)
-}
-
 /// A number a child printed (`KEY=<digits>`).
 fn number_of(stdout: &str, key: &str) -> u64 {
     let at = stdout.find(&format!("{key}=")).unwrap_or_else(|| panic!("no {key} in {stdout}")) + key.len() + 1;
@@ -134,8 +112,8 @@ fn number_of(stdout: &str, key: &str) -> u64 {
 /// A `settings.xml` of 64 MiB reads to the peak of a font of the same bytes, under the address limit, and the model holds one copy of it: the part is the package's own bytes.
 #[test]
 fn a_settings_part_of_64_mib_is_held_once_and_peaks_as_a_plain_part_of_its_size_does() {
-    let (a_well, settings) = run_child("settings_64mib", 3_000_000);
-    let (b_well, font) = run_child("font_64mib", 3_000_000);
+    let (a_well, settings) = cost::run_child("read::held::held_package_memory::child", SCENARIO, "settings_64mib", 3_000_000);
+    let (b_well, font) = cost::run_child("read::held::held_package_memory::child", SCENARIO, "font_64mib", 3_000_000);
     assert!(a_well && b_well, "a child aborted, or its assertion failed: {settings} {font}");
     let (peak_a, peak_b) = (number_of(&settings, "VmHWM"), number_of(&font, "VmHWM"));
     println!("peak of the settings part {peak_a} KiB, of the font {peak_b} KiB");
@@ -149,8 +127,8 @@ fn a_settings_part_of_64_mib_is_held_once_and_peaks_as_a_plain_part_of_its_size_
 /// made.
 #[test]
 fn a_settings_tree_of_a_million_items_reads_and_is_refused_before_the_tree_is_made() {
-    let (a_well, read) = run_child("settings_1m_items", 3_000_000);
-    let (b_well, refused) = run_child("settings_1m_items_refused", 3_000_000);
+    let (a_well, read) = cost::run_child("read::held::held_package_memory::child", SCENARIO, "settings_1m_items", 3_000_000);
+    let (b_well, refused) = cost::run_child("read::held::held_package_memory::child", SCENARIO, "settings_1m_items_refused", 3_000_000);
     assert!(a_well && b_well, "a child aborted, or its assertion failed: {read} {refused}");
     let (peak_read, peak_refused) = (number_of(&read, "VmHWM"), number_of(&refused, "VmHWM"));
     println!("peak of the read {peak_read} KiB, of the refused read {peak_refused} KiB");
@@ -161,12 +139,12 @@ fn a_settings_tree_of_a_million_items_reads_and_is_refused_before_the_tree_is_ma
 
 #[test]
 fn a_manifest_of_100000_rows_reads_under_the_address_limit() {
-    let (ended_well, stdout) = run_child("manifest_100000_rows", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("read::held::held_package_memory::child", SCENARIO, "manifest_100000_rows", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }
 
 #[test]
 fn sixty_five_thousand_faces_read_under_the_address_limit() {
-    let (ended_well, stdout) = run_child("faces_65536", 3_000_000);
+    let (ended_well, stdout) = cost::run_child("read::held::held_package_memory::child", SCENARIO, "faces_65536", 3_000_000);
     assert!(ended_well, "the child aborted, or its assertion failed: {stdout}");
 }

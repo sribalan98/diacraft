@@ -1,13 +1,21 @@
 //! Tests of what the pages give to search engines and social cards: the `twitter:*` tags, the structured data, the dates of the sitemap, and the checks that read them.
 
-use super::app_tests::Dir;
-use super::html::{self, Head};
-use super::seo::{self, Dates, Kind};
-use super::settings::{self, DOWNLOADS, DateSource, Settings};
+use super::super::app::tests::Dir;
+use super::super::html::{self, Head};
+use super::super::seo::{self, Dates, Kind};
+use super::super::settings::{self, DOWNLOADS, DateSource, Settings};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
+
+// ------------------------------------------------------------------------------------------------------------------------ the web app
+
+use super::super::app::tests::{EMPTY_WASM, TRUNK_PAGE, out_dir_with, repo, settings as app_settings};
+use super::super::app::{self};
+
+const GUIDE: &str = "Draw your first diagram · DiaCraft";
+const TABLE: &str = include_str!("tests.tsv");
 
 // ------------------------------------------------------------------------------------------------------------------------ videos
 
@@ -16,6 +24,12 @@ const VIDEO: &str = r#"<p id="about">A tour of the editor, &amp; its files.</p>
 <a data-video="" href="https://youtu.be/eEROjf1YHEA" aria-labelledby="name" aria-describedby="about"><img src="/assets/hashed/tour.0123456789ab.webp" alt="The tour's picture" width="1280" height="720" /><time datetime="PT6M53S">6:53</time>
 <cite id="name">The   full
 tour</cite> <time datetime="2026-11-26">26 November 2026</time></a>"#;
+
+fn rows_for(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
 
 fn settings() -> Settings {
     Settings {
@@ -56,8 +70,6 @@ fn page(title: &str, description: &str) -> String {
 "##
     )
 }
-
-const GUIDE: &str = "Draw your first diagram · DiaCraft";
 
 fn rendered(name: &str) -> String {
     let source = page(GUIDE, "Build and label a two-step flowchart.");
@@ -315,20 +327,15 @@ fn the_licence_files_follow_cargo_tomls_expression_and_an_unknown_licence_is_an_
 #[test]
 fn the_check_reads_the_structured_data_and_refuses_what_is_not_data() {
     let site = Dir::new("jsonld");
-    site.write("_headers", super::app_tests::PAGES_HEADERS);
+    site.write("_headers", super::super::app::tests::PAGES_HEADERS);
     site.write("styles.css", "body { margin: 0 }");
     site.write("assets/social.jpg", "jpg");
     let good = rendered("guides/one.html").replace("https://drawing.example/x", "https://drawing.example/");
     site.write("index.html", &good);
-    let check = || super::check(site.path(), "https://drawing.example");
+    let check = || super::super::tests::check(site.path(), "https://drawing.example");
     check().unwrap();
-    for (from, to, diagnostic) in [
-        ("\"@context\": \"https://schema.org\"", "\"@context\": \"https://schema.example\"", "must have the context"),
-        ("\"@type\": \"TechArticle\"", "\"@type\": \"\"", "must have a @type"),
-        ("\"@type\": \"TechArticle\"", "\"@type\": \"TechArticle\"\n    ,", "not JSON"),
-        ("    {\n", "    [\n", "not JSON"),
-        (r#"<script type="application/ld+json" data-generated="">"#, r#"<script type="application/ld+json" src="/x.json">"#, "no src"),
-    ] {
+    for row in rows_for("jsonld", 5) {
+        let (from, to, diagnostic) = (row.get("input"), row.get("expected"), row.get("value"));
         site.write("index.html", good.replacen(from, to, 1));
         let error = check().unwrap_err();
         assert!(error.contains(diagnostic), "{from:?}: {error}");
@@ -340,10 +347,10 @@ fn the_check_reads_the_structured_data_and_refuses_what_is_not_data() {
 
 #[test]
 fn the_schema_context_is_allowed_where_the_generator_writes_it_and_nowhere_else() {
-    let origins = super::links::Origins::new("https://drawing.example", "https://app.example");
-    assert!(super::links::hosts("  \"@context\": \"https://schema.org\",", &origins, "index.html").is_ok());
+    let origins = super::super::links::Origins::new("https://drawing.example", "https://app.example");
+    assert!(super::super::links::hosts("  \"@context\": \"https://schema.org\",", &origins, "index.html").is_ok());
     for bad in ["<a href=\"https://schema.org/Thing\">x</a>", "\"@id\": \"https://schema.org\"", "\"@context\": \"https://schema.org.example\""] {
-        assert!(super::links::hosts(bad, &origins, "index.html").is_err(), "{bad}");
+        assert!(super::super::links::hosts(bad, &origins, "index.html").is_err(), "{bad}");
     }
 }
 
@@ -529,11 +536,6 @@ fn a_shallow_checkout_as_the_workflows_have_keeps_the_committed_dates_and_holds_
     assert_eq!(fs::read_to_string(site.join("sitemap.xml")).unwrap(), committed);
 }
 
-// ------------------------------------------------------------------------------------------------------------------------ the web app
-
-use super::app::{self};
-use super::app_tests::{EMPTY_WASM, TRUNK_PAGE, out_dir_with, repo, settings as app_settings};
-
 /// The folder the app's own site is made as, from the fixture repository's Trunk build.
 fn app_folder() -> Dir {
     out_dir_with(EMPTY_WASM)
@@ -596,7 +598,7 @@ fn the_apps_page_has_a_title_a_description_a_canonical_address_and_the_social_ta
     );
     assert_eq!(page.matches(open).count(), 1);
     assert!(!page.contains("aggregateRating") && !page.contains("review"));
-    app::check(out.path()).unwrap();
+    app::check_with(out.path(), &[]).unwrap();
 }
 
 #[test]
@@ -630,7 +632,7 @@ fn a_preview_names_the_real_address_of_the_app_in_its_page_and_the_build_is_made
     app::assemble(root.path(), &dist, &moved, &app_settings("https://other.example.invalid"), None).unwrap();
     let page = fs::read_to_string(moved.join("index.html")).unwrap();
     assert!(page.contains("https://other.example.invalid/social.jpg") && !page.contains("app.example.invalid"), "{page}");
-    app::check(&moved).unwrap();
+    app::check_with(&moved, &[]).unwrap();
 }
 
 #[test]
@@ -638,17 +640,8 @@ fn a_build_page_without_a_title_or_description_or_with_the_tags_already_is_refus
     let root = repo();
     let dist = root.path().join("dist/web");
     let assemble = |name: &str| app::assemble(root.path(), &dist, &root.path().join(name), &app_settings("https://app.example.invalid"), None);
-    for (from, to, diagnostic) in [
-        ("<title>DiaCraft: free online diagram editor</title>", "<title> </title>", "no title"),
-        (
-            "<meta name=\"description\" content=\"Draw diagrams in your browser, free &amp; with nothing to install.\">",
-            "",
-            "no <meta name=\"description\">",
-        ),
-        ("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\"><link rel=\"canonical\" href=\"https://x.invalid/\">", "rel=\"canonical\" already"),
-        ("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\"><meta property=\"og:title\" content=\"x\">", "property=\"og: already"),
-        ("<meta charset=\"utf-8\">", "<meta charset=\"utf-8\"><script type=\"application/ld+json\">{}</script>", "application/ld+json already"),
-    ] {
+    for row in rows_for("build_page", 5) {
+        let (from, to, diagnostic) = (row.get("input"), row.get("expected"), row.get("value"));
         root.write("dist/web/index.html", TRUNK_PAGE.replace(from, to));
         let error = assemble(&format!("out-{}", from.len() + to.len())).unwrap_err();
         assert!(error.contains(diagnostic), "{from}: {error}");
@@ -667,7 +660,7 @@ fn a_build_page_without_a_title_or_description_or_with_the_tags_already_is_refus
 fn refused(change: impl Fn(&Dir), diagnostic: &str) {
     let out = app_folder();
     change(&out);
-    let error = app::check(out.path()).unwrap_err();
+    let error = app::check_with(out.path(), &[]).unwrap_err();
     assert!(error.contains(diagnostic), "expected {diagnostic:?} in {error:?}");
 }
 
@@ -747,8 +740,8 @@ fn the_check_holds_the_apps_page_its_data_and_the_files_beside_it() {
 #[test]
 fn the_apps_page_is_read_as_text_with_its_tags_found_whatever_their_case_and_a_longer_name_is_not_a_tag() {
     let html = "<HTML><HEAD><TITLE> A &amp; B </TITLE><META NAME=\"description\" CONTENT=\"x &lt; y\"><metadata name=\"description\" content=\"no\"><meta\nname=\"theme-color\" content=\"#fff\"></HEAD></HTML>";
-    assert_eq!(super::seo::app_page(html, &app_settings("https://a.example")).unwrap().matches("og:title\" content=\"A &amp; B\"").count(), 1);
-    assert!(super::seo::check_app("<title>x</title>", "", "", &[]).is_err());
+    assert_eq!(super::super::seo::app_page(html, &app_settings("https://a.example")).unwrap().matches("og:title\" content=\"A &amp; B\"").count(), 1);
+    assert!(super::super::seo::check_app("<title>x</title>", "", "", &[]).is_err());
 }
 
 /// The app's page as Trunk writes it, as far as the tags go, with `tag` as the one that holds the description.
@@ -765,16 +758,8 @@ fn app_page_checked(page: &str) -> Result<(), String> {
 /// A `>` between the quotes of a value does not end the tag (as an HTML reader reads it): the description of `content="A > B"` is read whole, the page is made, and the check of what was made passes.
 #[test]
 fn a_greater_than_sign_inside_the_quotes_of_a_value_does_not_end_the_tag() {
-    for (tag, as_written) in [
-        (r#"<meta name="description" content="A > B">"#, "A &gt; B"),
-        (r#"<meta name="description" content='A > B'>"#, "A &gt; B"),
-        (r#"<meta name="description" content="it's > that">"#, "it's &gt; that"),
-        (r#"<meta name='description' content='say "a > b"'>"#, "say &quot;a &gt; b&quot;"),
-        (r#"<meta name = "description" content = "A > B" >"#, "A &gt; B"),
-        (r#"<meta content="A > B" name="description">"#, "A &gt; B"),
-        (r#"<meta name="description" data-note="1 > 0" content="A > B">"#, "A &gt; B"),
-        ("<meta\nname=\"description\"\ncontent=\"A > B\"\n>", "A &gt; B"),
-    ] {
+    for row in rows_for("tag", 8) {
+        let (tag, as_written) = (row.get("input"), row.get("expected"));
         let page = seo::app_page(&app_html_with(tag), &app_settings("https://app.example.invalid")).unwrap_or_else(|e| panic!("{tag}: {e}"));
         for line in [
             format!("<meta property=\"og:description\" content=\"{as_written}\">"),
@@ -839,24 +824,8 @@ fn app_page_of(title: &str, description: &str) -> Result<String, String> {
 #[test]
 fn numeric_references_in_the_apps_title_and_description_are_decoded_as_the_named_ones_are() {
     // (as the source writes it, as a tag of the social cards writes it, as the data writes it)
-    for (written, tag, data) in [
-        ("Tom &#38; Jerry", "Tom &amp; Jerry", "Tom \\u0026 Jerry"),
-        ("Tom &#x26; Jerry", "Tom &amp; Jerry", "Tom \\u0026 Jerry"),
-        ("Tom &#X26; Jerry", "Tom &amp; Jerry", "Tom \\u0026 Jerry"),
-        ("Tom &#0000038; Jerry", "Tom &amp; Jerry", "Tom \\u0026 Jerry"),
-        ("Tom &amp; Jerry", "Tom &amp; Jerry", "Tom \\u0026 Jerry"),
-        ("&#60;b&#62; &#x3c;i&#x3E;", "&lt;b&gt; &lt;i&gt;", "\\u003cb\\u003e \\u003ci\\u003e"),
-        ("say &#34;hi&#34; &#x22;", "say &quot;hi&quot; &quot;", "say \\\"hi\\\" \\\""),
-        ("it&#39;s &#x27;it&apos;", "it's 'it'", "it's 'it'"),
-        ("caf&#233; &#x1F600; &#x10FFFF;", "café 😀 \u{10FFFF}", "café 😀 \u{10FFFF}"),
-        // A reference is decoded once: what it stands for is not read as another.
-        ("&#38;lt; &#38;#38;", "&amp;lt; &amp;#38;", "\\u0026lt; \\u0026#38;"),
-        ("&amp;#38; &amp;lt;", "&amp;#38; &amp;lt;", "\\u0026#38; \\u0026lt;"),
-        // A line break, a carriage return and a tab stay references in a tag (one line to a tag), and are the characters in the data.
-        ("a&#10;b&#9;c&#13;d", "a&#10;b&#9;c&#13;d", "a\\nb\\tc\\rd"),
-        // What is not a reference of ours stays as it is: a named reference that is not one of the five, a lone `&`, a `;` that no reference ends.
-        ("&hellip; & R&D;", "&amp;hellip; &amp; R&amp;D;", "\\u0026hellip; \\u0026 R\\u0026D;"),
-    ] {
+    for row in rows_for("numeric", 13) {
+        let (written, tag, data) = (row.get("input"), row.get("expected"), row.get("value"));
         let page = app_page_of("T", written).unwrap_or_else(|e| panic!("{written}: {e}"));
         for line in
             [format!("<meta property=\"og:description\" content=\"{tag}\">"), format!("<meta name=\"twitter:description\" content=\"{tag}\">")]
@@ -918,7 +887,8 @@ fn a_numeric_reference_that_is_not_a_character_is_an_error_in_the_title_and_in_t
         assert!(error.contains("title") && error.contains("character reference"), "{written}: {error}");
         // In a tag of a page that was made, the check says so.
         let made = app_page_of("T", "D").unwrap();
-        for (tag, key) in [("og:description", "property"), ("twitter:description", "name")] {
+        for row in rows_for("tag_key", 2) {
+            let (tag, key) = (row.get("input"), row.get("expected"));
             let page = made.replace(&format!("<meta {key}=\"{tag}\" content=\"D\">"), &format!("<meta {key}=\"{tag}\" content=\"{written}\">"));
             assert_ne!(page, made);
             let error = app_page_checked(&page).unwrap_err();
@@ -926,14 +896,8 @@ fn a_numeric_reference_that_is_not_a_character_is_an_error_in_the_title_and_in_t
         }
     }
     // The numbers just inside what is a character are not refused.
-    for (written, text) in [
-        ("&#1;", "\u{1}"),
-        ("&#x7F;", "\u{7f}"),
-        ("&#xA0;", "\u{a0}"),
-        ("&#55295;", "\u{d7ff}"),
-        ("&#xE000;", "\u{e000}"),
-        ("&#1114111;", "\u{10ffff}"),
-    ] {
+    for row in rows_for("made_tag", 6) {
+        let (written, text) = (row.get("input"), row.get("expected"));
         let page = app_page_of("T", written).unwrap_or_else(|e| panic!("{written}: {e}"));
         assert!(page.contains(&format!("<meta property=\"og:description\" content=\"{text}\">")), "{written}: {page}");
     }
@@ -956,18 +920,8 @@ fn a_long_run_of_ampersands_is_read_in_one_pass_whatever_follows_them() {
 /// `unescape` on its own: the five names (in lower case only), the numbers, text that holds more than one byte to a character, a reference read once, and the length a reference may have.
 #[test]
 fn the_references_of_an_attribute_are_decoded_once_and_a_reference_has_the_most_length_it_may() {
-    for (text, plain) in [
-        ("", ""),
-        ("plain", "plain"),
-        ("a &lt;&gt;&quot;&apos;&amp; b", "a <>\"'& b"),
-        ("&", "&"),
-        ("&&amp;", "&&"),
-        ("&amp&amp;", "&amp&"),
-        ("&AMP; &Lt; &amp ;", "&AMP; &Lt; &amp ;"),
-        ("é&#38;é &#x672C;日本 &#X1f600;", "é&é 本日本 😀"),
-        ("&#38;amp; &#x26;#38;", "&amp; &#38;"),
-        ("x;&;y&#59;", "x;&;y;"),
-    ] {
+    for row in rows_for("unescape", 10) {
+        let (text, plain) = (row.get("input"), row.get("expected"));
         assert_eq!(seo::unescape(text).unwrap(), plain, "{text:?}");
     }
     // A reference of the most bytes (32, with the zeros before its number) is read, and one byte more is not a reference that is closed.
@@ -1038,33 +992,8 @@ fn a_page_that_links_a_video_has_a_video_object_made_from_what_the_page_says() {
 
 #[test]
 fn a_video_link_that_does_not_say_what_its_data_needs_is_refused() {
-    for (from, to, diagnostic) in [
-        ("https://youtu.be/eEROjf1YHEA", "https://www.youtube.com/watch?v=eEROjf1YHEA", "not the address of a video on YouTube"),
-        ("https://youtu.be/eEROjf1YHEA", "https://youtu.be/eEROjf1YHE", "not the address of a video on YouTube"),
-        ("https://youtu.be/eEROjf1YHEA", "https://youtu.be/eEROjf1YHEAA", "not the address of a video on YouTube"),
-        ("https://youtu.be/eEROjf1YHEA", "https://youtu.be/eEROjf1Y.EA", "not the address of a video on YouTube"),
-        ("https://youtu.be/eEROjf1YHEA", "https://youtu.be/eEROjf1YHEA?t=3", "not the address of a video on YouTube"),
-        ("https://youtu.be/eEROjf1YHEA", "http://youtu.be/eEROjf1YHEA", "not the address of a video on YouTube"),
-        (" href=\"https://youtu.be/eEROjf1YHEA\"", "", "not the address of a video on YouTube"),
-        (" aria-labelledby=\"name\"", "", "aria-labelledby"),
-        ("aria-labelledby=\"name\"", "aria-labelledby=\"nothing\"", "no element with the id `nothing`"),
-        ("aria-labelledby=\"name\"", "aria-labelledby=\"name about\"", "one id"),
-        (" aria-describedby=\"about\"", "", "aria-describedby"),
-        ("<p id=\"about\">A tour of the editor, &amp; its files.</p>", "<p id=\"about\"> </p>", "no words"),
-        ("<time datetime=\"PT6M53S\">6:53</time>", "", "one time that is a duration"),
-        ("<time datetime=\"2026-11-26\">26 November 2026</time>", "", "one time that is a date"),
-        ("<time datetime=\"PT6M53S\">", "<time datetime=\"PT1M\">1:00</time><time datetime=\"PT6M53S\">", "one time that is a duration"),
-        ("<time datetime=\"2026-11-26\">", "<time datetime=\"2026-11-25\">25</time><time datetime=\"2026-11-26\">", "one time that is a date"),
-        ("datetime=\"PT6M53S\"", "datetime=\"6:53\"", "neither a date nor a duration"),
-        ("datetime=\"2026-11-26\"", "datetime=\"2026-11-31\"", "neither a date nor a duration"),
-        ("<time datetime=\"PT6M53S\">", "<time>", "neither a date nor a duration"),
-        ("src=\"/assets/hashed/tour", "src=\"https://drawing.example/assets/hashed/tour", "a path of the site"),
-        ("src=\"/assets/hashed/tour", "src=\"//drawing.example/assets/hashed/tour", "a path of the site"),
-        ("src=\"/assets/hashed/tour", "src=\"assets/hashed/tour", "a path of the site"),
-        ("<img ", "<img src=\"/a.webp\" alt=\"\" width=\"1\" height=\"1\" /><img ", "one picture"),
-        ("<img src=\"/assets/hashed/tour.0123456789ab.webp\" alt=\"The tour's picture\" width=\"1280\" height=\"720\" />", "", "one picture"),
-        ("<a data-video=\"\"", "<span data-video=\"\"></span><a data-video=\"\"", "marks the link to a video"),
-    ] {
+    for row in rows_for("video", 25) {
+        let (from, to, diagnostic) = (row.get("input"), row.get("expected"), row.get("value"));
         let source = video_page(&VIDEO.replace(from, to));
         assert_ne!(source, video_page(VIDEO), "{from:?} is not in the page");
         let error = seo::render(&source, &settings(), "index.html", "u").unwrap_err();

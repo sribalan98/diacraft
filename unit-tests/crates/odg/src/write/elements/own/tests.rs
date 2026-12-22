@@ -1,3 +1,7 @@
+use super::*;
+use crate::write::{paragraphs, styling};
+
+pub(super) fn sheet(cells: &[(&str, f64)]) -> Sheet {
     let mut s = Sheet::default();
     for (name, v) in cells {
         s.cells.insert(diacraft_doc::CellName::new(name), diacraft_doc::Cell::constant(diacraft_doc::Value::from_number(*v).unwrap()));
@@ -6,6 +10,7 @@
 }
 
 /// A sheet whose `User` section holds `n` modifier rows `ODFMod0` to `ODFMod{n-1}`, each valued its number, and the value of `changed` is 7.5.
+pub(super) fn modifiers(n: usize, changed: Option<usize>) -> Sheet {
     let mut section = diacraft_doc::Section::new("User", None);
     for i in 0..n {
         let mut row = diacraft_doc::Row { name: Some(std::sync::Arc::from(format!("ODFMod{i}"))), ..diacraft_doc::Row::default() };
@@ -20,6 +25,7 @@
 
 #[test]
 fn the_modifiers_of_a_sheet_are_indexed_once_and_each_is_one_look_and_a_step() {
+    // Security finding: a search of the `User` rows for each modifier by a name made for it was quadratic in the rows and charged
     // nothing. Chained sizes: the steps follow the rows (4 times for 4 times the rows), and 20,000 modifiers take well under a second where the
     // search took tens of seconds.
     let mut counts = Vec::new();
@@ -109,6 +115,7 @@ fn a_change_of_a_user_row_is_carried_whole_unless_it_is_the_value_of_a_modifier(
     );
     refused(sheet_of(rows(&|r| r.push(row("More", &[]))), none), "a row added");
     refused(sheet_of(rows(&|_| {}), &|s| s.raw.push("k", "v")), "the section's attributes");
+    refused(sheet_of(rows(&|_| {}), &|s| s.passthrough.push(0, diacraft_doc::RawNode::Text(std::sync::Arc::from("x")))), "the section's elements");
     refused(
         sheet_of(rows(&|_| {}), &|s| drop(s.cells.insert(CellName::new("Flag"), Cell::constant(diacraft_doc::Value::from_text("1"))))),
         "the section's cells",
@@ -616,9 +623,13 @@ fn titled(title: &str, raw: &[(&str, &str)], comment: Option<&str>) -> Shape {
     shape
 }
 
+/// A `User` section that holds a standard title row and nothing else is the file's own markup and carries nothing, but one that also holds attributes
+/// or kept elements carries those: a change of them is a change (the section without its standard rows still holds them, `without_standard_rows`),
+/// and a save writes it.
 #[test]
 fn a_user_section_with_a_standard_title_row_still_carries_a_change_of_its_attributes_or_kept_elements() {
     let change = |old: &Shape, new: &Shape| {
+        shape_change(old, new, false, &paragraphs::runs::fixtures::no_palette, &mut 0, &mut crate::write::paragraphs::runs::fixtures::all_the_room())
     };
     let carried = |old: &Shape, new: &Shape, what: &str| match change(old, new) {
         ShapeChange::Edit { delta: Some(d), alt: None, .. } => assert!(d.sections.iter().any(|s| s.name.as_str() == "User"), "{what}: {d:?}"),
@@ -670,6 +681,9 @@ fn cells(list: &[(&str, &str)]) -> Sheet {
     s
 }
 
+fn colour_edit(names: &[(&'static str, &str)]) -> styling::stylemap::StyleEdit {
+    let value = |v: &str| styling::stylemap::CellVal { text: v.to_owned(), number: v.parse().ok(), unit: None };
+    styling::stylemap::StyleEdit {
         changes: names.iter().map(|(n, v)| (*n, Some(value(v)))).collect(),
         margins: Vec::new(),
         fill_kind: None,
@@ -764,12 +778,14 @@ fn a_text_set_on_a_picture_or_an_object_frame_is_refused_in_words_and_on_a_text_
     let text = |s: &str| Some(std::sync::Arc::new(Text { parts: vec![TextPart::Chars(std::sync::Arc::from(s))], ..Default::default() }));
     let old = Shape { kind: ShapeType::Foreign, ..Shape::new(1) };
     let new = Shape { kind: ShapeType::Foreign, text: text("Ab"), ..Shape::new(1) };
+    match shape_change(&old, &new, false, &paragraphs::runs::fixtures::no_palette, &mut 0, &mut paragraphs::runs::fixtures::all_the_room()) {
         ShapeChange::Refuse(words) => assert_eq!(words, WORDS_FRAME_TEXT),
         other => panic!("{other:?}"),
     }
     // The same on a shape that is not a picture is an edit of the text.
     let old = Shape::new(1);
     let new = Shape { text: text("Ab"), ..Shape::new(1) };
+    match shape_change(&old, &new, false, &paragraphs::runs::fixtures::no_palette, &mut 0, &mut paragraphs::runs::fixtures::all_the_room()) {
         ShapeChange::Refuse(words) => assert_ne!(words, WORDS_FRAME_TEXT, "{words}"),
         ShapeChange::Edit { .. } => {}
         other => panic!("{other:?}"),
@@ -779,12 +795,21 @@ fn a_text_set_on_a_picture_or_an_object_frame_is_refused_in_words_and_on_a_text_
         let old = Shape { kind: was.clone(), ..Shape::new(1) };
         let new = Shape { kind: now.clone(), text: text("Ab"), ..Shape::new(1) };
         assert!(
+            matches!(shape_change(&old, &new, false, &crate::write::paragraphs::runs::fixtures::no_palette, &mut 0, &mut crate::write::paragraphs::runs::fixtures::all_the_room()), ShapeChange::Refuse(words) if words == WORDS_FRAME_TEXT),
             "{was:?} to {now:?}"
         );
     }
     // A picture frame whose text the model has not changed is no change at all.
     let frame = Shape { kind: ShapeType::Foreign, text: text("Ab"), ..Shape::new(1) };
     assert!(matches!(
+        shape_change(
+            &frame,
+            &frame.clone(),
+            false,
+            &crate::write::paragraphs::runs::fixtures::no_palette,
+            &mut 0,
+            &mut crate::write::paragraphs::runs::fixtures::all_the_room()
+        ),
         ShapeChange::Same
     ));
 }

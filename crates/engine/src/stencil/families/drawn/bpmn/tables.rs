@@ -1,5 +1,5 @@
-//! Generated from the clean per-master spec sizes, points, Shape Data, menus and their effects, `User` rows, layers, text by
-//! the generator; the drawings are hand-written in `bpmn.rs`. Change a value here only with its spec.
+//! The BPMN Shapes masters' tables (sizes, points, Shape Data, menus and their effects, `User` rows, layers, text), first written from
+//! by a script and kept by hand since; the drawings are in `bpmn.rs`. Change a value here only with its spec.
 
 use crate::draw::actions::{Behaviour, Literal, Local};
 use crate::stencil::family_flowchart::Extra;

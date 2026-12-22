@@ -1,30 +1,12 @@
-//! How a template names the stencils it opens (ours; moved it into DiaCraft's own part), and how a **drawing** does (ours; issue 7 of the demo video: a drawing saved from the Basic Network Diagram template reopened without its network stencils).
+//! How a template, and a drawing, name the built-in stencils they open (`docs/commands/file.md`).
 //!
-//! The list lives in **DiaCraft's solution part** (`Document::diacraft`, the same part the Snap & Glue options live in),
-//! in a child `stencils` of the `Data` element whose attribute `open` is a list of **built-in stencil ids** (`stencil.list`: `basic`,
-//! `flowchart`) separated by `;`, in the order the Shapes window lists them; the first is the one it shows. It is window state, so it is not in the
-//! ShapeSheet, where the first version of this rule put it (a user cell of the document sheet): another application would show it, copy it into every
-//! drawing and never keep it up to date. The part is one that application leaves alone and DiaCraft rewrites (data of a version we do not read is
-//! kept and not interpreted).
-//!
-//! * A template with **no such child** opens the stencils a new session has (its seven defaults). That is every template another application made,
-//!   whose stencil windows name files on its owner's machine and are not followed, and every template DiaCraft saved with
-//!   those stencils open.
-//! * A template with the child opens **exactly** the stencils it names: an empty list opens none. A list that names stencils and none that can be opened
-//!   (a template made for stencils this app does not have) opens the stencils a new session has, and not an empty Shapes window (`cmd/file.rs`).
-//! * **A name is never a path.** The built-in stencils include the bundled ones, the files the program holds inside itself. An entry that is not the id of one is counted as ignored and nothing is read for it: a template is a
-//!   file somebody sent, and opening what it names would let it choose which of the reader's files DiaCraft reads. A stencil file is opened by
-//!   `stencil.open`, by the person.
-//! * Bounded: only the first 4 KiB of the text and the first [`MAX_NAMES`] entries are looked at, whatever the attribute holds, and the answer says in words
-//!   that more was named ([`StencilNames::cut`]).
-//! * **Written only when it says something**: a list that is the stencils a new session has is no child (and a part with nothing else in it is no part),
-//!   so a template with the default stencils is the file it would have been without this rule.
-//!
-//! **A drawing is given the same list**. The list rides in the part of every format that carries DiaCraft's data (`.diacraft`, VSDX, `.odg`), so a drawing made
-//! from a template carries its template's list, a save writes the stencils open at that moment (`cmd/file.rs`, `with_stencil_list`), and **`file.open` opens exactly what the list
-//! names**, with the same rules of what a name is ([`stencils_of_drawing`]). A drawing with **no** list opens the stencils a new session has **and the built-in stencils its masters
-//! came from** ([`stencils_of_masters`]): a file saved before this rule, one from another program, or one whose list could not be written, still has the shapes of its masters at hand.
-//! Stencils opened from files are never named.
+//! The list is the attribute `open` of a child `stencils` of the `Data` element of DiaCraft's solution part (
+//! `Document::diacraft`): built-in stencil ids separated by `;`, in the order the Shapes window lists them. It is window state, not a
+//! ShapeSheet cell, and a file's stencil windows, which name files on its owner's machine, are not followed. **A name is
+//! never a path**: an entry that is not the id of a built-in stencil, a bundled one among them, is counted as ignored and nothing is read for it, and
+//! only the first 4 KiB and [`MAX_NAMES`] entries are looked at ([`StencilNames::cut`]). A drawing opens what its list names
+//! ([`stencils_of_drawing`]), and with no list the stencils a new session has and those its masters came from ([`stencils_of_masters`]); stencils
+//! opened from files are never named.
 
 use diacraft_doc::Document;
 
@@ -58,7 +40,7 @@ pub struct StencilNames {
 
 /// What `file.open` opens for a drawing, and what it tells of the list.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DrawingStencils {
+pub(crate) struct DrawingStencils {
     /// The built-in stencils to open, in the order the Shapes window lists them, each once.
     pub ids: Vec<&'static str>,
     /// How many entries of the list named something else (see [`StencilNames::ignored`]).
@@ -84,11 +66,11 @@ fn default_ids() -> Vec<&'static str> {
 
 /// The built-in stencils that are open in a drawing started from `doc` as a template: what its list names (`StencilNames::opens`), or the stencils a new
 /// drawing has when it has none.
-pub fn stencils_opened_by(doc: &Document) -> Vec<&'static str> {
+pub(crate) fn stencils_opened_by(doc: &Document) -> Vec<&'static str> {
     stencil_names(doc).map_or_else(default_ids, |names| names.opens())
 }
 
-/// The stencils the document names, or `None` if it has no list (see the module documentation): no DiaCraft part, one of a version this build does not
+/// The stencils the document names, or `None` if it has no list: no DiaCraft part, one of a version this build does not
 /// read, or no `stencils` child with an `open` attribute in it.
 pub fn stencil_names(doc: &Document) -> Option<StencilNames> {
     let text = doc.diacraft_child(STENCILS_CHILD)?.attrs.get(OPEN_ATTR)?;
@@ -151,10 +133,13 @@ fn unknown_entries(doc: &Document) -> Vec<String> {
     found
 }
 
-/// Catalogue entries name their own built-in stencils, including a family that a later
-/// release task supplies. Keep that order in the package independently of this build's inventory.
+/// Catalogue entries name their own built-in stencils, including a family this build does
+/// not have. Keep that order in the package independently of this build's inventory.
+/// A list that is the stencils a new session has is no child unless a drawing's masters name a stencil outside it: a drawing with no list
+/// opens a new session's stencils and the ones its masters came from, so the list is written to keep those closed.
 pub(super) fn store_ids(doc: &mut Document, ids: &[&str]) -> bool {
-    if ids == default_ids() {
+    let masters_add_none = stencils_of_masters(doc).iter().all(|id| ids.contains(id));
+    if ids == default_ids() && masters_add_none {
         return doc.set_diacraft_child(STENCILS_CHILD, None);
     }
     doc.set_diacraft_child(STENCILS_CHILD, Some(&[(OPEN_ATTR, ids.join(";").as_str())]))
@@ -162,7 +147,7 @@ pub(super) fn store_ids(doc: &mut Document, ids: &[&str]) -> bool {
 
 /// The built-in stencils whose masters `doc` holds, in the order of the catalogue, each once. A master of a built-in stencil is known by its fixed `BaseID`
 /// (`MasterSpec::guid`, which every copy keeps) or, failing that, its `UniqueID`; the masters of a stencil file, and the hidden masters that no stencil holds (the custom line ends), name
-/// none. A master another program made, whose name is an import key of the generic cloud family, names the stencil of the generic master the key maps to
+/// none. A master another program made, whose name is an import key of the generic cloud family, names the stencil of the generic master the key maps to.
 /// One walk of the masters, a lookup in a table for each.
 pub fn stencils_of_masters(doc: &Document) -> Vec<&'static str> {
     let mut found: Vec<&'static str> = Vec::new();
@@ -181,7 +166,7 @@ pub fn stencils_of_masters(doc: &Document) -> Vec<&'static str> {
 /// The built-in stencils a drawing opens with: **exactly the ones its list names** when it has one that names a stencil that can be opened (the same rules as a template's, [`StencilNames`]),
 /// and otherwise **the stencils a new session has and the built-in stencils its masters came from** ([`stencils_of_masters`]), in the order of the catalogue. A drawing's masters name the stencils
 /// of a file saved before the list was kept, of one another program made, and of one whose list could not be written. An empty list opens none (a template made for none, saved as a drawing).
-pub fn stencils_of_drawing(doc: &Document) -> DrawingStencils {
+pub(crate) fn stencils_of_drawing(doc: &Document) -> DrawingStencils {
     let names = stencil_names(doc);
     if let Some(listed) = names.as_ref().filter(|n| !n.ids.is_empty() || n.ignored == 0) {
         return DrawingStencils { ids: listed.ids.clone(), ignored: listed.ignored, cut: listed.cut, listed: true };

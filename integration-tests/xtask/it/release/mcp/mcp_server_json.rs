@@ -4,14 +4,14 @@
 use std::process::Command;
 
 use serde_json::Value;
-use xtask::mcp::{self, BUNDLES};
+use xtask::release::mcp::{self, BUNDLES};
 
 use crate::TempDir;
 
 const REPOSITORY: &str = "https://github.com/intergrado/diacraft";
 
 fn workspace_version() -> String {
-    xtask::version::read(&std::fs::read_to_string(xtask::root().join("Cargo.toml")).unwrap()).unwrap()
+    xtask::release::version::read(&std::fs::read_to_string(xtask::root().join("Cargo.toml")).unwrap()).unwrap()
 }
 
 /// A digest as `sha256sum` writes it: 64 lower-case hexadecimal digits, a different one for each `n`.
@@ -231,6 +231,6 @@ fn the_command_writes_the_file_it_is_asked_for_or_prints_it() {
 #[test]
 fn the_usage_names_the_command() {
     let usage = String::from_utf8(xtask(&["help"]).stdout).unwrap();
-    let text = crate::usage::entry(&usage, "mcp-server-json");
+    let text = crate::pages::help::usage::entry(&usage, "mcp-server-json");
     assert!(text.contains("SHA256SUMS.txt") && text.contains("mcp-publisher") && text.contains("--out"), "{text}");
 }

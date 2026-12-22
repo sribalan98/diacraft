@@ -3,10 +3,13 @@ name = "xtask"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+description = "DiaCraft workspace tooling: the gates behind `cargo xtask ci` and the other workspace commands"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
+
 
 [dependencies]
 # The help tree's check (`cargo xtask help check`) reads the topics with the code the program reads them with: standalone, no DiaCraft type.
@@ -15,12 +18,22 @@ diacraft-help = { workspace = true }
 diacraft-i18n = { workspace = true }
 # The dates of the sitemap (`site/seo.rs`): all date handling goes through jiff (AGENTS.md).
 jiff = { workspace = true }
-# The icon importer's reader of filled sets (`icons/filled.rs`): a stroke's outline, its dashes and the areas each paint shows, worked
-# out with the path operations the engine draws its shape operations with. Both are in the workspace already.
+# The icon importer's reader of filled sets (`generators/icons/filled.rs`): a stroke's outline, its dashes and the areas each paint shows, worked
+# out with the path operations the engine draws its shape operations with, on craft-geom's paths. All are in the workspace already.
+craft-geom = { workspace = true }
 craft-pathops = { workspace = true }
 kurbo = { workspace = true }
-roxmltree = "0.21.2"
+roxmltree = "0.21.3"
+regex = { version = "1.13", optional = true }
 serde_json = { workspace = true }
 # The hashes of the web app's parts and assets (`cargo xtask site --web`, `site/parts.rs`); the library is in the lock already.
 sha2 = "0.11.2"
 toml = { workspace = true }
+
+[dev-dependencies]
+# The reader of the test tables (`export/export_strip.rs`): a table that the export has stripped must still be read by it.
+diacraft-testkit-base = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../integration-tests/xtask/it/main.rs"

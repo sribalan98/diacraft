@@ -1,8 +1,12 @@
+use super::*;
+
+use super::super::unshared_tests::text_of;
 
 #[test]
 fn a_text_is_priced_a_part_at_a_time_each_part_whole() {
     let part = size_of::<TextPart>() as u64;
     assert_eq!(text_bytes(&text_of(Vec::new())), ARC);
+    assert_eq!(text_bytes(&text_of(vec![TextPart::Chars(Arc::from("abc"))])), ARC + part + ARC + 3, "a run: the part, and its text behind an Arc");
     assert_eq!(text_bytes(&text_of(vec![TextPart::Fld { ix: 1, text: Arc::from("12") }])), ARC + part + ARC + 2, "a field: the same");
     assert_eq!(
         text_bytes(&text_of(vec![TextPart::Cp(0), TextPart::Pp(1), TextPart::Tp(2)])),
@@ -22,4 +26,3 @@ fn a_text_is_priced_a_part_at_a_time_each_part_whole() {
         "a thousand one-letter runs are a thousand parts, not a thousand bytes"
     );
 }
-

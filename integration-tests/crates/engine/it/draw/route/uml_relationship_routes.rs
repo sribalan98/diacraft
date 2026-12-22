@@ -1,11 +1,9 @@
-//! **A relationship line glued to a Class's top point and another Class's bottom point leaves the one upward and arrives at the other from below**, wherever the Classes stand.
+//! **A relationship line glued to a Class's top point and another Class's bottom point leaves the one upward and arrives at the other from below**, wherever the Classes stand
 //!
-//! The bug (released 0.2.6, seen while a video was recorded on 2026-12-09): an Inheritance line from a child Class's top connection point to its parent's bottom one ran up, across
-//! and up until the child moved up, or sideways by 0.8 in or more. Then it left along the child's top edge, ran up beside the child, and arrived along the parent's bottom edge, its
-//! arrowhead lying flat on that edge. A Class's four points face no way (`DirX` and `DirY` are 0, as the stencil gives them), so both ends were routed as free ends, which run
-//! along the longer of the two distances between them: once the level distance passed the upright one, the route was a level Z whose first and last legs lay on the two boxes'
-//! edges. A move down and a little sideways makes the upright distance longer, so it kept the right route. An end glued to a point that faces no way and stands on its shape's
-//! box now leaves that box outward through the side the point is on.
+//! An Inheritance line from a child Class's top connection point to its parent's bottom one must run up, across and up, wherever the Classes stand. A Class's four points
+//! face no way (`DirX` and `DirY` are 0, as the stencil gives them), so both ends would be routed as free ends, which run along the longer of the two
+//! distances between them: once the level distance passes the upright one, the route would be a level Z whose first and last legs lie on the two
+//! boxes' edges. An end glued to a point that faces no way and stands on its shape's box leaves that box outward through the side the point is on.
 //!
 //! Each test reads the route on the page after the move (`connector_path` carries the connector's rows, which are in its own turned frame, to the page) and holds it to three
 //! things: its first leg goes up from the child's top point, its last leg comes up into the parent's bottom point, and no leg runs along an edge of either box.
@@ -17,13 +15,11 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::{connection_points, connector_path, shape_frame};
 use serde_json::json;
 
-use crate::edit::{doc, id_of};
+use crate::draw::shapes::edit::{doc, id_of};
 use crate::run;
 
 /// Coordinates closer than this are the same, in inches.
 const TOLERANCE: f64 = 1.0e-6;
-
-type P = (f64, f64);
 
 /// The connection point of a Class at the middle of its top edge, and the one at the middle of its bottom edge (`IX` 3 and 2: the stencil's order is left, right, bottom, top).
 const TOP: u32 = 3;
@@ -55,6 +51,8 @@ struct Shape {
     top: u32,
     bottom: u32,
 }
+
+type P = (f64, f64);
 
 /// A drawing of the UML Class template, US units. Its page's space between shapes is 1 in.
 fn class_drawing() -> Session {

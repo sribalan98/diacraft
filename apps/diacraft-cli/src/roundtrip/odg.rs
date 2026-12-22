@@ -1,20 +1,13 @@
 //! `diacraft-cli roundtrip` and `diacraft-cli compare` for an OpenDocument drawing.
 //!
-//! * `roundtrip`, before the drawing's reader exists: the package is read (`diacraft_odg::Package`), written again with every entry copied
-//!   as it is through the package writer (`copy_unchanged`), and the two are compared part by part and element by element (`diff_packages`).
-//!   What the copy rewrote and left out is said too (`copy_account`: `bytes_dropped` with a word for each reason,
-//!   `headers_rewritten`, `rows_reordered`), so that `file_identical` false always has a stated cause.
-//! * `compare`: two packages are compared by one call to `diff_packages`, so that a harness can plant an element difference
-//!   and see it named.
-//! * **A flat drawing (`.fodg`)** is read with the `odg` crate's own reader (`form: "flat"`, what was read, its warnings by class). `roundtrip` of one writes it again
-//!   through the crate's flat writer with nothing edited, which is the file's own bytes (the flat writer), to a `--out` that is a `.fodg` (any other name is
-//!   `other_type`, `want: "fodg"`); `compare` reads each side and says `parts.comparable: false` with the class `flat_not_compared`, since a flat file has no parts to compare.
+//! `roundtrip` reads the package (`diacraft_odg::Package`), writes it again with every entry copied as it is (`copy_unchanged`), and compares
+//! the two part by part and element by element (`diff_packages`). What the copy rewrote or left out is said too (`copy_account`), so that
+//! `file_identical` false always has a stated cause. `compare` is one call to `diff_packages`, so a harness can plant a difference and see it
+//! named. A flat `.fodg` is read and written back by the crate's flat reader and writer ([`flat_run`]); `compare` says `flat_not_compared`.
 //!
-//! One line of JSON says what was found, with `parts_identical` and `element_diff`. The rule of the VSDX round trip holds: **no file content
-//! crosses into the line**, only the hash, counts, classes, and names that the format fixes. A part is shown by
-//! `diacraft_odg::part_label`: its name only when the format fixes it (`content.xml`), and otherwise its role (`picture`, `object`, `macro`,
-//! `signature`, `a part`). An element or attribute is shown only by the label the comparison gives it, resolved by namespace URI against the
-//! names the specs record, and `(unlisted)` otherwise; a place among siblings is a number. No message of an error is used, only its class.
+//! As for VSDX, no file content crosses into the line: a part is told by `diacraft_odg::part_label` (its name only when the format fixes it),
+//! an element or attribute only by the label the comparison resolves against the names the specs record, else `(unlisted)`, a place among
+//! siblings by a number, and an error by its class.
 
 use std::path::Path;
 
@@ -25,10 +18,10 @@ use diacraft_odg::{
     copy_unchanged, diff_packages, part_label, read, sniff, write_with,
 };
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 use super::{MOST_LISTED, line};
 use crate::args::{CompareArgs, RoundtripArgs};
-use crate::oracle::sha256_hex;
 use crate::{Failure, write_line};
 
 /// Whether the file is an OpenDocument drawing for the round trip: by its extension (`.odg`, `.otg`, `.fodg`, in any case), or by what its
@@ -62,7 +55,8 @@ fn file_cap(limits: &Limits) -> u64 {
 
 pub fn run(args: &RoundtripArgs, bytes: &[u8]) -> Result<(), Failure> {
     let limits = Limits::default();
-    let mut report = json!({ "sha256": sha256_hex(bytes), "bytes": bytes.len(), "format": "odg" });
+    let sha256: String = Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+    let mut report = json!({ "sha256": sha256, "bytes": bytes.len(), "format": "odg" });
     if Form::of(bytes) == Form::Flat {
         return flat_run(args, bytes, &limits, report);
     }
@@ -217,7 +211,8 @@ pub fn compare(args: &CompareArgs) -> Result<(), Failure> {
     let mut opened = true;
     let mut flat = false;
     for (side, bytes) in [("first", &first), ("second", &second)] {
-        let mut about = json!({ "sha256": sha256_hex(bytes), "bytes": bytes.len() });
+        let sha256: String = Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+        let mut about = json!({ "sha256": sha256, "bytes": bytes.len() });
         if Form::of(bytes) == Form::Flat {
             flat = true;
             opened &= flat_about(bytes, &limits, &mut about);
@@ -359,7 +354,5 @@ fn element_report(diff: &PackageDiff) -> Value {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/apps/diacraft-cli/src/roundtrip/odg/tests.rs"]
+mod tests;

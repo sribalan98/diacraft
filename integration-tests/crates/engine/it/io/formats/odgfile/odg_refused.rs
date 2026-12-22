@@ -8,8 +8,8 @@ use diacraft_doc::{Cell, CellName, Text, TextPart, Value as CellValue};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, Drawing, id_of, open_drawing, rect};
-use crate::odg_file::{four, refused, text};
+use crate::io::formats::odgfile::odg_file::{four, refused, text};
+use crate::support::odg_build::{Dir, Drawing, id_of, open_drawing, rect};
 use crate::{run, snapshot};
 
 /// Puts a cell into the shape `name`'s own sheet directly in the model, as a command that wrote it would have.
@@ -106,18 +106,17 @@ fn a_change_no_attribute_of_the_file_can_say_is_carried_by_the_extension_saved_a
         let dir = Dir::new();
         let mut s = open_drawing(&dir, &four());
         setup(&mut s);
-        let saved = crate::odg_file::save(&mut s);
+        let saved = crate::io::formats::odgfile::odg_file::save(&mut s);
         assert_eq!(saved["edited"], true, "{case}: {saved}");
         let mut again = Session::isolated();
         run(&mut again, "file.open", json!({ "path": dir.path("a.odg") }));
         let (f, v) = cell_text(&again, "A", cell).unwrap_or_else(|| panic!("{case}: the file has no {cell}"));
         assert_eq!((f.as_deref(), v.as_deref()), (formula, value), "{case}: what the file says of {cell}");
-        crate::odg_file::assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
+        crate::io::formats::odgfile::odg_file::assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
     }
 }
 
-/// A new shape on a page whose shapes carry `draw:z-index` is saved with the attribute (the save refused it before a change), reads back, and saves again as no
-/// edit.
+/// A new shape on a page whose shapes carry `draw:z-index` is saved with the attribute, reads back, and saves again as no edit.
 #[test]
 fn a_new_shape_on_a_page_whose_shapes_carry_z_index_is_saved_with_the_attribute() {
     let dir = Dir::new();
@@ -131,9 +130,9 @@ fn a_new_shape_on_a_page_whose_shapes_carry_z_index_is_saved_with_the_attribute(
     run(&mut s, "shape.drop", json!({ "master": "rectangle", "page": 0, "x": 4.0, "y": 2.0 }));
     let saved = run(&mut s, "file.save", json!({}));
     assert_eq!(saved["edited"], true, "{saved}");
-    let content = crate::odg_build::content_of(&dir.read("a.odg"));
+    let content = crate::support::odg_build::content_of(&dir.read("a.odg"));
     assert!(content.matches("draw:z-index=").count() == 3, "the two of the file and the new shape's: {content}");
-    crate::odg_file::assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
+    crate::io::formats::odgfile::odg_file::assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
     assert_eq!(run(&mut s, "file.save", json!({}))["edited"], false);
 }
 
@@ -142,7 +141,7 @@ fn a_new_shape_on_a_page_whose_shapes_carry_z_index_is_saved_with_the_attribute(
 fn a_refused_command_is_undone_and_the_drawing_saves_again() {
     let dir = Dir::new();
     let mut s = open_drawing(&dir, &four());
-    // (An arc in an outline: a dash is no longer refused, carries it.)
+    // (An arc in an outline: a dash is carried by the extension, so the refusal left is the arc.)
     set_row_type(&mut s, "A", 2, "ArcTo");
     let said = refused(&mut s);
     assert!(said.contains("an outline whose rows are not the plain lines and curves"), "{said}");
@@ -152,9 +151,8 @@ fn a_refused_command_is_undone_and_the_drawing_saves_again() {
     assert_eq!(saved["edited"], false);
 }
 
-/// Found by the random walks (`odg_random.rs`): a connector the file holds, glued to a shape the file does not hold. An undo put a shape back after a save that deleted it, with
-/// the glue of a connector of the file. The writer wrote the glue of the connectors it makes and refused a glue made anew between shapes of the file, and passed this one by:
-/// the save was made and the file lacked a glue the drawing had. The save wrote nothing then, in words; **it writes the shape and the glue**, and the file
+/// A connector the file holds, glued to a shape the file does not hold, after an undo put a shape back after a save that deleted it, with
+/// the glue of a connector of the file: **the save writes the shape and the glue**, and the file
 /// reads back with the connector glued to the shape again.
 #[test]
 fn a_connector_of_the_file_glued_to_a_shape_the_file_does_not_hold_is_saved_with_its_glue() {
@@ -170,11 +168,11 @@ fn a_connector_of_the_file_glued_to_a_shape_the_file_does_not_hold_is_saved_with
     // The delete is taken back: the shape is not in the file, and the connector that is has its glue to it again.
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(run(&mut s, "file.save", json!({}))["edited"], true, "the shape and the glue are written");
-    crate::odg_file::assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
+    crate::io::formats::odgfile::odg_file::assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
     // Taking back the connector too leaves a shape and nothing glued: it saves, and reads back as it is.
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(run(&mut s, "file.save", json!({}))["edited"], true);
-    crate::odg_file::assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
+    crate::io::formats::odgfile::odg_file::assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
 }
 
 /// A carriage return is not put into the model by any command that takes text: a new line is a line feed.

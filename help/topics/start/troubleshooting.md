@@ -20,18 +20,24 @@ DiaCraft says in a message why it did not open a file, and the drawing you had o
 
 ## A drawing looks different from the file {#looks}
 
-DiaCraft tells you when it cannot show part of a drawing exactly as the file says. A small mark with a number appears in the status bar, such as *2 notes about how the drawing is shown*. Click it for the list: what is **Not shown**, what is **Drawn approximately**, and what it noticed **When the file was read**, such as pictures with no visible pixels, BMP pictures whose every pixel is see-through ([Add pictures](topic:pictures#insert)). A .drawio diagram opens as a new drawing, and a card over it says what was left out or drawn plainly ([Open a .drawio diagram](topic:open-drawio-diagrams)).
+DiaCraft tells you when it cannot show part of a drawing exactly as the file says. A small mark with a number appears in the status bar, such as *2 notes about how the drawing is shown*.
+
+Click it for the list: what is **Not shown**, what is **Drawn approximately**, and what it noticed **When the file was read**. Examples of the last are pictures with no visible pixels and BMP pictures whose every pixel is see-through ([Add pictures](topic:pictures#insert)).
+
+A .drawio diagram opens as a new drawing, and a card over it says what was left out or drawn plainly ([Open a .drawio diagram](topic:open-drawio-diagrams)).
 
 ## A save is refused {#save}
 
 - **Save is greyed:** no drawing is open, or a dialog that chooses a file is still open.
 - **The file changed on the disk** since you opened or last saved it, perhaps in another program: DiaCraft asks before it writes. **Overwrite** replaces the file with your drawing, **Save As...** keeps both under two names, and **Cancel** writes nothing.
 - **The type cannot hold something the drawing has,** such as macros: DiaCraft asks whether to leave it out or save in a type that holds it.
-- **After a save across formats,** such as a .vsdx drawing saved as .odg, a card may say that part of the drawing is kept inside the file in DiaCraft's own way, where other programs may leave it out.
+- **After a save across formats,** such as a .vsdx drawing saved as .odg, a card may appear. It says that part of the drawing is kept inside the file in DiaCraft's own way. Other programs may leave that part out.
 
 ## Unsaved work {#unsaved}
 
-DiaCraft does not save on its own. Save often with [Ctrl+S](key:Cmd+S). Before New, Open or closing the window throws changes away, DiaCraft asks: **Save**, **Don't Save** or **Cancel**. In the browser version, your drawing lives in the page until you save it: closing or reloading the tab loses changes that are not saved, so the browser asks first.
+DiaCraft does not save on its own. Save often with [Ctrl+S](key:Cmd+S). Before New, Open or closing the window throws changes away, DiaCraft asks: **Save**, **Don't Save** or **Cancel**. Closing the window asks about each stencil you are editing too.
+
+In the browser version, your work lives in the page until you save it: closing or reloading the tab loses changes that are not saved, so the browser asks first.
 
 ## A control is greyed {#greyed}
 
@@ -42,15 +48,15 @@ Rest the pointer on it: its tip says why, such as *no document open*, or that it
 - **The ribbon shows only its tabs:** it is folded. Double-click a tab, or press [Ctrl+F1](key:Cmd+F1) ([Fold the ribbon away](topic:the-ribbon#fold)).
 - **The Shapes window is a narrow strip:** it is minimised. Choose the arrow at its top, or [Shapes](ctl:ShapesWindow) in View, Task Panes.
 - **A pane is gone:** open it again from View, Task Panes or from the place it belongs to ([The panes](topic:the-window#panes)).
-- **A part of the status bar is gone:** right-click the bar and tick it again ([Customize the status bar](topic:customize-the-status-bar)).
+- **A part of the status bar is gone:** right-click the bar and tick it again ([Read and use the status bar](topic:status-bar#customize)).
 - **The Developer tab is missing:** turn it on in File, Options, Customize Ribbon.
 
 ## A shape does not move or change {#locked}
 
-A shape can be locked against moving, resizing, turning, deleting or formatting, and DiaCraft then leaves it as it is. See [Shapes locked against moving](topic:shapes-that-do-not-move), [Shapes locked against changes](topic:locked-shapes) and [Protect shapes from changes](topic:protect-shapes).
+A shape can be locked against moving, resizing, turning, deleting or formatting, and DiaCraft then leaves it as it is. See [Lock and protect shapes](topic:locked-shapes#stops), [Lock and protect shapes](topic:locked-shapes) and [Lock and protect shapes](topic:locked-shapes#dialog).
 
 ## A key does nothing {#keys}
 
 - **While you type a label,** most keys type text. Press [Esc](key:Escape) to finish the text first.
-- **In a browser tab,** the browser keeps some keys for itself, such as [Ctrl+N](key:Cmd+N) and [Ctrl+W](key:Cmd+W). Open DiaCraft in a window of its own (File, Home, under **In a window of its own**), or turn on [Full Screen](ctl:BrowserFullScreen) on the View tab and hold [Esc](key:Escape) to leave it.
+- **In a browser tab,** the browser keeps some keys for itself, such as [Ctrl+N](key:Cmd+N) and [Ctrl+W](key:Cmd+W). Open DiaCraft in a window of its own: File, Home, under **In a window of its own**. Or turn on [Full Screen](ctl:BrowserFullScreen) on the View tab, and hold [Esc](key:Escape) to leave it.
 - **KeyTips** do not show on a Mac until you turn them on, and in a browser Alt alone stays with the browser. See [The ribbon and its tabs](topic:the-ribbon#keytips).

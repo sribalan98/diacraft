@@ -1,16 +1,19 @@
-//! The two saves the milestone-1 rerun found that read back different from what was asked, with no word. **W1** a later save wrote again the route
-//! of a connector no edit had touched (`docs/editing-commands.md`; the connector rows). **W2** a new connector
+//! Two saves that read back different from what was asked, with no word. **W1** a later save wrote again the route
+//! of a connector no edit had touched (`docs/commands/file.md`; the connector rows). **W2** a new connector
 //! glued to a shape whose id another shape holds named the wrong shape.
 //!
 //! Every drawing is built by hand from the standard (`odg_build.rs`), with numbers composed for the test; what is read back is read by the `odg`
 //! crate's reader.
 
+mod chains;
+
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, Drawing, content_of, id_of, open_drawing, read_back};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, save};
+use crate::io::formats::odgfile::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, save};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, content_of, id_of, open_drawing, read_back};
+
 /// The glue points S lists, in the view box of [`glue_rect`]: id 4 its top at the middle (x 9.7435 cm), id 5 a point inside it at x 9.44 cm, y 4.3 cm, then its bottom and
 /// its right side.
 const S_GLUE: &str = "3877 0 3270 1064 3877 1614 7754 807";
@@ -23,6 +26,7 @@ pub(crate) const HOP_WORDS: &str = "could not be written, and the file's own is 
 /// A small generator for the chains below (xorshift): the same chains on every run.
 struct Rng(u64);
 
+/// What the last save left of one connector, for the page-keep rule: its element in the file, the model's corners and ends, and whether the file held the model's route.
 struct SeenConnector {
     tag: String,
     corners: Vec<(f64, f64)>,
@@ -30,7 +34,7 @@ struct SeenConnector {
     file_has_model_route: bool,
 }
 
-/// What the property has seen at the last save (or at the open), and the checks of **the rule of **: across a save that changed the page's
+/// What the property has seen at the last save (or at the open), and the checks of **the page-keep rule**: across a save that changed the page's
 /// height, a connector no edit touched (the file held the route the model had, and the model's corners and ends are what they were) keeps its own path, **shifted** by
 /// what the page grew, its `svg:viewBox` and `draw:line-skew` as they were, and the file reads back with the model's route.
 struct Seen {
@@ -48,7 +52,7 @@ impl Rng {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
-        (self.0 % n as u64) as usize
+        usize::try_from(self.0 % n as u64).unwrap()
     }
 }
 
@@ -118,7 +122,6 @@ impl Seen {
         bad
     }
 }
-
 
 /// Every element called `tag` in `content`, each from its `<` to its end tag.
 pub(crate) fn elements(content: &str, tag: &str) -> Vec<String> {
@@ -213,9 +216,7 @@ fn without(content: &str, names: &[&str]) -> String {
 }
 
 /// W1: T moved by (-0.7905, -0.6382) inches and sized to 1.8993 by 0.4932 inches, then one `file.save_as`. K2 is glued to S and to U, neither of
-/// which was edited: it keeps its bytes (its `draw:line-skew` and its `svg:d`), and the save says nothing of it. Before the fix the second routing edit took the
-/// hop the first had given K2 away, the model's rows were the engine's spelling of the file's route, and the save wrote `svg:d` again and took the skew with it:
-/// LibreOffice drew K2's middle leg 6.1 mm elsewhere.
+/// which was edited: it keeps its bytes (its `draw:line-skew` and its `svg:d`), and the save says nothing of it.
 #[test]
 fn w1_a_second_routing_edit_leaves_the_connector_no_edit_touched_as_it_was() {
     let dir = Dir::new();
@@ -323,8 +324,7 @@ fn glued_to(bytes: &[u8]) -> (Option<String>, Option<String>) {
 
 /// W2 (a connector's reference resolves against `xml:id`, else `draw:id`, to the first shape that holds the name): `connector.add` from shape 1
 /// (A) to shape 3 (C), whose id (`id9`) B holds first, then `file.save_as`. The spec says nothing of what to write for a shape whose id another shape holds, so
-/// the save is **refused in words** and writes nothing: before the fix the connector held `draw:end-shape="id9"` with its end drawn at C, and read back glued to B
-/// (moving B moved its end, moving C did not). Never a reference that names the wrong shape.
+/// the save is **refused in words** and writes nothing: never a reference that names the wrong shape.
 #[test]
 fn w2_a_new_connector_glued_to_a_shape_whose_id_an_earlier_shape_holds_is_refused_in_words() {
     let dir = Dir::new();
@@ -393,7 +393,7 @@ fn refusal(saved: Result<Value, EngineError>) -> String {
     }
 }
 
-/// The review, a blocker by the bar; on main before this task: a connector glued to a shape whose id is **empty** was written as `draw:end-shape=""`, which
+/// A connector glued to a shape whose id is **empty** would be written as `draw:end-shape=""`, which
 /// the reader reads as a free end, with no word. The save is refused in words, as W2's is, and nothing is written: in each spelling the reader reads as the empty name
 /// (`xml:id=""` is the name even beside a `draw:id`).
 #[test]
@@ -422,8 +422,8 @@ fn w2_a_target_whose_id_is_empty_is_refused_in_words_and_nothing_is_written() {
     assert_eq!(dir.read("a.odg"), before);
 }
 
-/// A target whose id holds a literal tab (or a line break) had the id unescaped to the tab and written as `&#9;`, a reference the reader keeps as a
-/// tab, while the reader had read the shape's own id with each literal white space made a space (XML 1.0 section 3.3.3): the end came back free. The reference is
+/// A target whose id holds a literal tab (or a line break) must not have the id unescaped to the tab and written as `&#9;`, a reference the reader keeps as a
+/// tab, while the reader reads the shape's own id with each literal white space made a space (XML 1.0 section 3.3.3), which leaves the end free. The reference is
 /// written by the name the reader gives the shape. A shape that holds the name another does (here a space and a tab) is judged by that name.
 #[test]
 fn w2_a_target_whose_id_holds_white_space_is_written_by_the_name_the_reader_gives_it() {
@@ -474,7 +474,7 @@ fn paragraphs_of(content: &str) -> String {
     content[start..end].to_owned()
 }
 
-/// Item 3 (LOW): a retext that keeps a span and replaces the characters up to the paragraph's end left the white space the old run ended with in the file. Where that
+/// A retext that keeps a span and replaces the characters up to the paragraph's end takes the white space the run ended with out of the file. Where that
 /// white space lays the file out (it holds a line feed), the reader drops it, and the replaced bytes go on to the end of the node. A space alone at the end is a
 /// character of the text: a replacement that includes it takes it, and a range that ends before it keeps it. A space that is a character before the
 /// next run, or before the edit, stays, and so does a paragraph the edit did not touch.
@@ -540,7 +540,7 @@ fn item3_a_retext_that_reaches_the_end_of_a_run_takes_the_space_the_old_run_ende
     }
 }
 
-// ----: the route a save kept is the file's, not the model's --------------------------------------------------------------------------------
+// ---- the route a save kept is the file's, not the model's --------------------------------------------------------------------------------
 
 pub(crate) fn number_of(shape: &diacraft_doc::Shape, cell: &str) -> f64 {
     shape.sheet.cell(cell).and_then(|c| c.value.as_ref()?.number()).unwrap_or(f64::NAN)
@@ -581,8 +581,7 @@ pub(crate) fn same_route(a: &[(f64, f64)], b: &[(f64, f64)]) -> bool {
 }
 
 /// Whether the model's route of connector `name` has a hop (the `.odg` has no place for it): a row that is not a `LineTo`, other than the route's first row, which is
-/// its `MoveTo`. **The gap style's hop is a `MoveTo` in the middle of the route** (the pen lifts over the leg it crosses): it is a hop too (the property
-/// took it for a corner, and a route the writer keeps and says so of was held to be one it should have written).
+/// its `MoveTo`. **The gap style's hop is a `MoveTo` in the middle of the route** (the pen lifts over the leg it crosses): it is a hop too, not a corner.
 pub(crate) fn has_hop(doc: &diacraft_doc::Document, name: &str) -> bool {
     let shape = doc.pages.get(0).unwrap().shapes.iter().find(|x| x.name_u.as_deref() == Some(name)).unwrap();
     let route = shape.sheet.sections.iter().find(|x| x.name.as_str() == "Geometry" && x.ix == Some(0)).unwrap();
@@ -591,7 +590,7 @@ pub(crate) fn has_hop(doc: &diacraft_doc::Document, name: &str) -> bool {
 
 /// After a save, for each connector of `names`: the route the file reopens with is the model's, **or** the model's route has a hop, which the file has no place for, and a
 /// save said so of this route (a save that edits something else leaves it as it was and says nothing more). Two ways to be silent: a model route that **can** be
-/// written (no hop) at a save that edited, and the file still holding another (the review's Repro 1 and 2); and a route with a hop that changed since the save that told
+/// written (no hop) at a save that edited, and the file holding another; and a route with a hop that changed since the save that told
 /// of it, which no save told of. Gives the silent ones.
 pub(crate) fn check_told(s: &Session, dir: &Dir, file: &str, saved: &Value, names: &[&str], told: &mut Told, step: &str) -> Vec<String> {
     let said = warnings(saved);
@@ -616,8 +615,7 @@ pub(crate) fn check_told(s: &Session, dir: &Dir, file: &str, saved: &Value, name
 }
 
 /// The composed session with K2 routed anew (U moved) and given a hop (T moved): the save keeps the file's path and says so. Then the hop is taken away by an
-/// edit that moves none of K2's ends. **The file's route is the old one**, so the model's new route is written now, and its skew goes (the review's Repro 1: the
-/// save was silent, the file kept `M 9744 11192 L 9744 11692 ...` and the model began 0.2 inch to the left).
+/// edit that moves none of K2's ends. **The file's route is the kept one**, so the model's route is written, and its skew goes.
 #[test]
 fn w1_a_route_kept_with_a_word_is_the_files_own_until_a_save_writes_the_route_the_model_has() {
     for way in ["undo", "move T back", "move T away"] {
@@ -648,7 +646,7 @@ fn w1_a_route_kept_with_a_word_is_the_files_own_until_a_save_writes_the_route_th
     }
 }
 
-/// The review's Repro 2: a waypoint changed by a command (`connector.edit_path`) with T moved; the save keeps the file's path and says so; then T is sized and the
+/// A waypoint changed by a command (`connector.edit_path`) with T moved; the save keeps the file's path and says so; then T is sized and the
 /// hop goes. The route the model has is not the file's: it is written.
 #[test]
 fn w1_a_waypoint_a_command_moved_is_written_when_the_hop_that_kept_it_goes() {
@@ -686,10 +684,9 @@ pub(crate) fn first_y(path: Option<String>) -> Option<f64> {
     numbers.next()?.parse().ok()
 }
 
-/// What the last save left of one connector, for the rule: its element in the file, the model's corners and ends, and whether the file held the model's route.
 /// A property over chains of edits, saves, undos and redos on W1's drawing: after every save, the route each connector reopens with is the model's, or a save
-/// has said of this route that it was not written. (No divergence the user was not told of, whatever the edits and the saves between them.) **And the rule
-/// **Across a save that changed the page's height, a connector no edit touched keeps its own path shifted by the change, with its skew and view box.
+/// has said of this route that it was not written. (No divergence the user was not told of, whatever the edits and the saves between them.) **And the page-keep
+/// rule**: across a save that changed the page's height, a connector no edit touched keeps its own path shifted by the change, with its skew and view box.
 #[test]
 fn w1_over_chains_of_edits_saves_and_undos_no_route_of_the_file_parts_from_the_model_in_silence() {
     let mut silent = Vec::new();
@@ -703,19 +700,7 @@ fn w1_over_chains_of_edits_saves_and_undos_no_route_of_the_file_parts_from_the_m
         seen.look(&s, &dir, "a.odg", &["K1", "K2"]);
         let mut steps = Vec::new();
         for _ in 0..14 {
-            let id = |s: &Session, name: &str| id_of(s.document().unwrap(), 0, name);
-            // The edits that give K2 a hop and take it away weigh more than the rest: the composed session, a move of U, undo. **Adds 11, the page's
-            let step = match table[rng.next(table.len())] {
-                11 => {
-                    let (width, height) = (page_cell(&s, "PageWidth"), page_cell(&s, "PageHeight"));
-                    let t = id(&s, "T");
-                    let t = id(&s, "T");
-                    let u = id(&s, "U");
-                    let sh = id(&s, "S");
-                    let t = id(&s, "T");
-                    let k2 = id(&s, "K2");
-                    let k2 = id(&s, "K2");
-            };
+            let step = chains::random_step(&mut s, &mut rng);
             steps.push(step);
             if rng.next(10) < 6 {
                 steps.push("save".to_owned());
@@ -732,12 +717,12 @@ fn w1_over_chains_of_edits_saves_and_undos_no_route_of_the_file_parts_from_the_m
         }
     }
     assert!(saves > 150, "the chains saved {saves} times");
-    // The new rule was met: connectors no edit touched went through a change of the page's height in some of the chains.
+    // The page-keep rule was met: connectors no edit touched went through a change of the page's height in some of the chains.
     assert!(page_keeps > 20, "{page_keeps} connectors were kept through a change of the page's height");
     assert!(silent.is_empty(), "{} silent saves, the first: {:#?}", silent.len(), silent.iter().take(3).collect::<Vec<_>>());
 }
 
-// ----: the page's height changes while a route is kept -------------------------------------------------------------------------------------
+// ---- the page's height changes while a route is kept -------------------------------------------------------------------------------------
 
 /// A page cell of page 0 in inches.
 pub(crate) fn page_cell(s: &Session, cell: &str) -> f64 {
@@ -782,7 +767,7 @@ pub(crate) fn k2_path_shifted(dh: f64) -> String {
     )
 }
 
-/// The way the hop of K2 goes in the review's repro: a resize of T, a move of T away or back, or undo (as many steps as it takes: the step that gave K2 its hop is the
+/// The way the hop of K2 goes: a resize of T, a move of T away or back, or undo (as many steps as it takes: the step that gave K2 its hop is the
 /// last one when the page was sized first, the one before it when the move came first, which takes the page's change back too).
 fn take_the_hop_away(s: &mut Session, way: &str) {
     match way {
@@ -806,12 +791,12 @@ fn take_the_hop_away(s: &mut Session, way: &str) {
     assert!(!k2_has_hop(s), "{way}: the hop is gone");
 }
 
-/// Blocker: the corners kept for a route a save kept are the file's **in the page as the save leaves it**. The file's path stays the same distance
+/// The corners kept for a route a save kept are the file's **in the page as the save leaves it**. The file's path stays the same distance
 /// from the page's top whatever the page's height does, so on a page that grew by `dh` it reads `dh` higher up (y up) than the corners the baseline holds, which are in the
-/// page as it was. The repro: T moved (K2 gets a hop), the page sized, a save (said once), the hop taken away, a save: it was silent and K2 reopened 2.307 inches too high.
+/// page as it was.
 /// Sixteen cases: the page grows or shrinks, before or after the move, and the hop goes by a resize of T, a move of T away, a move of T back or undo. (Undo after the
-/// move that came first takes the page's change back as well, which leaves the page the file has: those two cases held before the fix, and are the control.) After the
-/// second save the route K2 reopens with is the model's, no word is said (the route can be written now), and a save again is no edit.
+/// move that came first takes the page's change back as well, which leaves the page the file has: those two cases are the control.) After the
+/// second save the route K2 reopens with is the model's, no word is said (the route can be written), and a save again is no edit.
 #[test]
 fn a_page_that_grows_or_shrinks_while_a_route_is_kept_is_in_the_page_the_file_has_when_the_hop_goes() {
     let (mut cases, mut bad) = (0, Vec::new());
@@ -876,7 +861,7 @@ fn a_page_that_grows_or_shrinks_while_a_route_is_kept_is_in_the_page_the_file_ha
 
 /// The same entry **carried** across the saves of a page that changes while the hop stays: the first save keeps K2's path, then the page grows and a save keeps it again
 /// (the index holds the corners the file's path reads as in the page as that save leaves it), the page shrinks and another save keeps it, and then the hop goes. Each
-/// chain of heights ends with the hop gone and the route written in the page it is on. (On the commit before the fix the corners were those of the page the first save left.)
+/// chain of heights ends with the hop gone and the route written in the page it is on.
 #[test]
 fn a_route_kept_through_several_saves_of_a_page_that_changes_is_the_files_in_the_page_of_the_last() {
     let mut bad = Vec::new();
@@ -957,9 +942,9 @@ fn a_page_that_changes_its_width_while_a_route_is_kept_needs_no_shift_of_x() {
     }
 }
 
-/// The gap style's hop is a `MoveTo` in the middle of the route, which the property's `has_hop` took for a corner (a route the writer keeps, and says so of, held to be
-/// one it should have written). With the page's jump style a gap (`connector.line_jumps` style 2), T moved gives K2 a gap, not an arc: the helper sees it (and the
-/// older `k2_has_hop`, which looks for an `ArcTo`, does not). The save keeps K2's path and says so, the page grows, the hop goes, and the route is written in the page
+/// The gap style's hop is a `MoveTo` in the middle of the route, which the property's `has_hop` must count as a hop and not a corner (a route the writer keeps, and says so of,
+/// would otherwise be held to be one it should have written). With the page's jump style a gap (`connector.line_jumps` style 2), T moved gives K2 a gap, not an arc: the helper sees it (and
+/// `k2_has_hop`, which looks for an `ArcTo`, does not). The save keeps K2's path and says so, the page grows, the hop goes, and the route is written in the page
 /// it is on.
 #[test]
 fn the_gap_styles_hop_is_a_move_to_in_the_middle_of_the_route_and_is_kept_with_a_word_as_an_arc_is() {
@@ -1014,7 +999,7 @@ fn lo_write_1() {
     let (a, b) = (id_of(s.document().unwrap(), 0, "A"), id_of(s.document().unwrap(), 0, "B"));
     run(&mut s, "connector.add", json!({ "from": { "id": a }, "to": { "id": b } }));
     run(&mut s, "file.save_as", json!({ "path": to("w2-glued-to-b.odg") }));
-    // The review's Repro 1 (K2 routed anew, a hop, kept with a word, the hop gone: written) after its second save, and Repro 2 after its second; the save
+    // The first repro (K2 routed anew, a hop, kept with a word, the hop gone: written) after its second save, and the second repro after its second; the save
     // of a connector to a shape whose id holds a tab.
     let mut s = open_drawing(&scratch, &w1_drawing());
     let u = id_of(s.document().unwrap(), 0, "U");
@@ -1035,7 +1020,7 @@ fn lo_write_1() {
     let (a, c) = (id_of(s.document().unwrap(), 0, "A"), id_of(s.document().unwrap(), 0, "C"));
     run(&mut s, "connector.add", json!({ "from": { "id": a }, "to": { "id": c } }));
     run(&mut s, "file.save_as", json!({ "path": to("w2-tab-id.odg") }));
-    // The re-review's repro (T moved, the page sized taller or shorter, a save that keeps the path; the hop taken away by a resize of T, a save that writes the
+    // The second repro (T moved, the page sized taller or shorter, a save that keeps the path; the hop taken away by a resize of T, a save that writes the
     // route in the page it is on), and the same carried across a save of the page's size that keeps it again.
     for (how, height) in [("grow", 14.0), ("shrink", 10.0)] {
         let mut s = open_drawing(&scratch, &w1_drawing());
@@ -1058,9 +1043,9 @@ fn lo_write_1() {
     run(&mut s, "file.save_as", json!({ "path": to("w1-f2-carried-save4.odg") }));
 }
 
-/// Writes what the page-height check of saves of W1's drawing, for the LibreOffice check by hand (`ODG_PAGEKEEP_DIR/in/w1-*.odg`; the script converts each in a
+/// Writes what the page-height check saves of W1's drawing, for the LibreOffice check by hand (`ODG_PAGEKEEP_DIR/in/w1-*.odg`; the script converts each in a
 /// profile of its own and compares the legs of K2 that LibreOffice draws): K2 holds `draw:line-skew="0cm -0.612cm"`, with which LibreOffice draws a leg 116.22 mm long and
-/// without 122.34 mm (the recheck). The drawing as it is, then saved after the page's height set 2 cm greater and 3 cm less, and the chain of three saves.
+/// without 122.34 mm. The drawing as it is, then saved after the page's height set 2 cm greater and 3 cm less, and the chain of three saves.
 #[test]
 #[ignore = "writes files for the LibreOffice check by hand"]
 fn lo_pagekeep_w1_write() {

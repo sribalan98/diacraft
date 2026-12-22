@@ -1,3 +1,8 @@
+use crate::draw::remap::may_name_by_id;
+
+use super::*;
+
+pub(super) fn names(pages: &[(u32, &str, Option<&str>)]) -> PageNames {
     let (mut any, mut universal) = (HashMap::new(), HashMap::new());
     for (id, name, name_u) in pages {
         if let Some(n) = name_u {
@@ -10,6 +15,7 @@
 }
 
 /// The changed shapes of one level, each its old name and `ID` and the ones it has now, each the first holder of its name.
+pub(super) fn level(changed: &[(&str, u32, &str, u32)]) -> Level {
     let mut level = Level::default();
     for (old, was, now, id) in changed {
         level.add(Arc::from(*old), *was, Arc::from(*now), *id, true);
@@ -38,6 +44,7 @@ fn a_formula_of_the_page_names_the_new_ids_and_one_of_another_page_is_told_wheth
     let map: HashMap<u32, u32> = [(3, 9)].into_iter().collect();
     let on = |src: &str| rewritten(src, 1, &map, &pages);
     assert_eq!(on("Sheet.3!Width*2").as_deref(), Some("Sheet.9!Width*2"));
+    assert_eq!(on("Pages[Page-1]!Sheet.3!Width").as_deref(), Some("Pages[Page-1]!Sheet.9!Width"), "a formula of the page that names its own page");
     assert_eq!(on("Pages[Two]!Sheet.3!Width"), None, "another page's shape 3");
     assert_eq!(
         on("Sheet.4!Width+Sheet.3!Height+Pages[Page-1]!Sheet.3!PinX").as_deref(),
@@ -99,6 +106,7 @@ fn a_whole_name_is_read_whatever_the_id_and_what_is_written_never_reads_another_
     reached.after.insert(Arc::from("Ellipse"), 9);
     assert_eq!(on(&reached, "Rectangle!Width").as_deref(), Some("Ellipse!Width"));
 }
+
 /// A cell of shape `id` on page `page`.
 fn cell_of(s: &crate::Session, page: u32, id: u32, name: &str) -> Cell {
     let d = s.document().unwrap();
@@ -120,6 +128,7 @@ fn a_formula_of_another_page_reading_an_unnamed_instance_becomes_its_value_when_
     let master = shape_with(5, r#" Type="Shape""#, &frame(r#"<Cell N="Width" V="2"/>"#));
     let instance = shape_with(7, r#" Type="Shape" Master="1""#, &frame(r#"<Cell N="Width" V="2"/>"#));
     let other = shape_with(8, r#" NameU="Other" Name="Other" Type="Shape""#, &frame(r#"<Cell N="Width" V="3"/>"#));
+    let reader = shape_with(9, r#" NameU="Reader" Name="Reader" Type="Shape""#, &frame(r#"<Cell N="Width" V="2" F="Pages[Page-1]!Disc.7!Width"/>"#));
     let kept = shape_with(10, r#" NameU="Kept" Name="Kept" Type="Shape""#, &frame(r#"<Cell N="Width" V="3" F="Pages[Page-1]!Other!Width"/>"#));
     let built = VsdxBuilder::new()
         .master(MasterSpec::new(1, "Disc").shapes(&master))

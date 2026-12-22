@@ -1,6 +1,5 @@
-//! The built-in stencils: every master reads back as the shape it names (for Basic Shapes, for Basic Flowchart, tests first).
+//! The built-in stencils: every master reads back as the shape it names (tests first).
 //! What is drawn and saved is in `flowchart_tests.rs`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use diacraft_calc::{Budget, EvalOptions, commit};
 use diacraft_doc::{CellAddr, CellName, Document, FormulaSlot, Owner, Resolver, RowKey, SectionKey, ShapeRef, SheetRef};
@@ -33,6 +32,7 @@ master_parts! {
     master_part_4 => 3,
 }
 
+/// The twelve masters Basic Shapes keeps beside the observed 58 (`family_general`, whose tests hold every one of them).
 const FIRST_TWELVE: [&str; 12] = [
     "Rectangle",
     "Square",
@@ -93,7 +93,6 @@ fn path(doc: &Document, master: u32) -> Vec<(String, f64, f64)> {
         .collect()
 }
 
-/// The twelve masters Basic Shapes had before a change gave it the observed 58 (`family_general`, whose tests hold every one of them).
 #[test]
 fn basic_shapes_keeps_its_first_twelve_among_masters_of_distinct_ids_and_names() {
     let all = masters();
@@ -225,12 +224,10 @@ fn every_formula_of_a_master_parses() {
     }
 }
 
-#[test]
-fn a_master_is_copied_in_once_and_found_again() {
-// ---- Basic Flowchart and the two stencils ----------------------------------------------------------------------------------
+// ---- Basic Flowchart and the two stencils -------------------------------------------------------------------------------------------
 
-/// The stencils of the first batches, which a new session opens: the seven of 629feee1. A stencil of the second batch is shipped after them and closed by default, so the pinned lists of this file
-/// are about these (STENCIL2: a family that ships does not change them).
+/// The stencils of the first batches, which a new session opens: the seven that Basic Shapes and Basic Flowchart begin. A stencil of the second batch is shipped after them and closed by default, so the pinned lists of this file
+/// are about these.
 fn first_seven() -> Vec<&'static super::StencilSpec> {
     stencils().iter().filter(|s| s.default_open).collect()
 }
@@ -259,10 +256,10 @@ fn there_are_five_stencils_and_basic_shapes_keeps_its_twelve() {
     );
     assert!(FIRST_TWELVE.iter().all(|name| all[0].masters().iter().any(|m| m.name == *name)), "Basic Shapes keep their first twelve");
     assert_eq!(all[0].masters().as_ptr(), masters().as_ptr(), "`masters()` is still Basic Shapes");
-    // Basic Flowchart, Arrow Shapes, Gane-Sarson, the Cross-Functional Flowchart's and the Organization Chart's masters are the ones they were with what appended to Basic
-    // Flowchart (five), Arrow Shapes (twenty-seven) and Cross-Functional (five); adds to Basic and Decorative Shapes, whose family's tests hold their inventory.
+    // How many masters Basic Flowchart, Arrow Shapes, Gane-Sarson, the Cross-Functional Flowchart and the Organization Chart hold; the tests of the
+    // General family hold Basic and Decorative Shapes.
     let counts: Vec<usize> = first_seven().iter().map(|s| s.masters().len()).collect();
-    // The Organization Chart Shapes keep the ordinals of their six positions and gain the Outline family's nine other masters.
+    // The Organization Chart Shapes keep the ordinals of their six positions and hold the Outline family's nine other masters.
     assert_eq!([counts[1], counts[3], counts[4], counts[5], counts[6]], [23, 35, 4, 7, 15]);
     assert!(all.iter().zip(first_seven()).all(|(a, b)| a.id == b.id), "the stencils of the second batch are shipped after the seven");
 }
@@ -300,14 +297,14 @@ fn the_flowchart_stencil_holds_its_twenty_three_symbols_in_the_order_of_the_shap
     );
 }
 
-/// The Cross-Functional Flowchart Shapes and the Organization Chart Shapes were merged with the same series, 7, so the Executive and the Manager had the
-/// Swimlane's and the Separator's GUIDs: a drop of one found the other's master in the drawing and a Swimlane came out dressed as a position. Each
-/// built-in library has a series of its own, which all its masters share.
+/// Each built-in library has a series of its own, which all its masters share: the Cross-Functional Flowchart Shapes and the Organization Chart Shapes
+/// have separate series (7 and 8), so the Executive and the Manager do not share the Swimlane's and the Separator's GUIDs.
 #[test]
 fn each_built_in_stencil_has_a_series_of_its_own_in_its_masters_guids() {
     let mut seen = std::collections::BTreeMap::new();
     for stencil in stencils() {
-        // A master that moved to another stencil keeps the series of the one it left (the two stars and the cross of series 4, in Basic Shapes).
+        // A master that stands in another stencil keeps the series of the one it came from (the two stars and the cross of series 4, in Basic
+        // Shapes).
         let moved = ["decorative.star-5", "decorative.star-6", "decorative.cross"];
         let series: std::collections::BTreeSet<u16> =
             stencil.masters().iter().filter(|m| !(stencil.id == "basic" && moved.contains(&m.id))).map(|m| m.identity.0).collect();
@@ -369,12 +366,12 @@ fn master_ids_and_guids_are_global_but_display_names_are_scoped() {
                 // The perspective stencil's Vanishing point is a mark of no size, as its source gives it.
                 let nothing = (m.id == "blocks-perspective.vanishing-point" && (m.width, m.height) == (0.0, 0.0) && sourced)
                     // Two engineering marks of no length or no width, as their sources give them.
-                    || crate::stencil::family_engineering_process::sizeless(m.id)
+                    || crate::stencil::family_engineering_process::fixtures::sizeless(m.id)
                     // The Centerline of the dimensioning stencils is a mark of no size, as its source gives it.
-                    || crate::stencil::family_drawing_aids::sizeless(m.id);
+                    || crate::stencil::family_drawing_aids::fixtures::sizeless(m.id);
                 // The Gantt chart's Milestone is a task of no duration, as its source gives it: no width.
                 let nothing = nothing || (m.id == "gantt.milestone" && m.width == 0.0 && m.height > 0.0 && sourced);
-                // An electrical mark observed with a side of no length (a label, a junction, a flat path) keeps it as its source gives it (F155).
+                // An electrical mark observed with a side of no length (a label, a junction, a flat path) keeps it as its source gives it.
                 let nothing = nothing || (m.id.starts_with("ee-") && sourced);
                 let within = m.width <= most && m.height <= most;
                 assert!(
@@ -417,7 +414,7 @@ fn a_flowchart_master_is_found_by_its_id_or_its_name_in_any_case_and_basic_shape
     assert_eq!(find_master("off page reference").map(|m| m.id), Some("off_page_reference"));
     assert_eq!(find_master("diamond").map(|m| m.id), Some("diamond"));
     assert_eq!(find_master("Decision").map(|m| m.id), Some("decision"));
-    // The stencil shows Start/End and Subprocess; the ids and the names of earlier builds still find the masters.
+    // The stencil shows Start/End and Subprocess; Terminator and Predefined Process find them too.
     assert_eq!(find_master("start/end").map(|m| m.id), Some("terminator"));
     assert_eq!(find_master("Terminator").map(|m| m.id), Some("terminator"));
     assert_eq!(find_master("subprocess").map(|m| m.id), Some("predefined_process"));
@@ -447,7 +444,7 @@ fn stencil_list_names_both_stencils_with_every_master_and_its_size() {
         assert_eq!((listed["width"].as_f64(), listed["height"].as_f64()), (Some(spec.width), Some(spec.height)));
         assert!(listed["connection_points"].as_u64().unwrap() >= 4);
     }
-    // The Rectangle is listed first and at its size as before; it has the observed five points and a metric size beside.
+    // The Rectangle is listed first and at its size; it has the observed five points and a metric size beside.
     let first = &all[0]["masters"][0];
     assert_eq!(
         (&first["id"], &first["name"], &first["width"], &first["height"]),
@@ -612,7 +609,7 @@ fn the_parts_hold_every_master_once_and_no_two_masters_share_the_identity_a_draw
     assert_eq!(guids.len(), all, "every master has an identity of its own");
 }
 
-// ---- which built-in stencils are open -------------------------------------------------------------------------------------------
+// ---- which built-in stencils are open --------------------------------------------------------------------------------------------------
 
 #[test]
 fn a_new_session_has_every_built_in_stencil_open_in_the_order_of_the_catalogue() {
@@ -695,5 +692,16 @@ fn a_number_is_nine_places_and_a_zero_is_never_negative() {
     // What is no number is 0.
     for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
         assert_eq!(number_text(bad), "0");
+    }
+}
+
+/// "Every other number is as it was" (the test above). Catches a number past about 1.8e299 in size written as `0`: `n * 1e9` overflows to infinity before the rounding, and the
+/// rounding's infinity is taken for no number. A file may hold such a cell, and a command that writes it again (a connector end let go of when its shape is deleted) wrote 0.
+#[test]
+fn a_number_too_large_to_take_nine_places_keeps_its_size() {
+    use super::number_text;
+    for n in [2.0e299, -2.0e299, 1.0e300, f64::MAX] {
+        let text = number_text(n);
+        assert_eq!(text.parse::<f64>().ok(), Some(n), "{n:e} written as {text}");
     }
 }

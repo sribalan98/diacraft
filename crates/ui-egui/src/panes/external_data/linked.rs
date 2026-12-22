@@ -1,8 +1,8 @@
 //! Show Linked Row: from a shape to the row of a data set it is linked to. The window shows, that data set's tab comes to the front, and the row is
 //! selected alone and brought into view.
 //!
-//! **A shape linked to rows of several data sets** has them listed by its menu (`ribbon/linked_rows.rs`), in the order of the tabs, and the one chosen is gone to (census,
-//! 2026-12-13). The command names the data set with `set`, and without it takes the first of them, which is ours.
+//! **A shape linked to rows of several data sets** has them listed by its menu (`ribbon/linked_rows.rs`), in the order of the tabs, and the one chosen is gone to.
+//! The command names the data set with `set`, and without it takes the first of them, which is ours.
 
 use super::tabs_of;
 use crate::app::DiacraftApp;

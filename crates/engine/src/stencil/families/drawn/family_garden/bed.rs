@@ -10,10 +10,10 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, Row, RowKey, Section, Shape, Sheet, Text, TextPart, Value};
 
-use super::super::dress::{Dress, FieldDef, FieldKind, Role};
-use super::super::meta::{Catalog, Size, Sizes, mm};
-use super::super::{MasterSpec, Units, flagged_section, number_text, put, row};
 use crate::draw::actions::Dialog;
+use crate::stencil::dress::{Dress, FieldDef, FieldKind, Role};
+use crate::stencil::meta::{Catalog, Size, Sizes, mm};
+use crate::stencil::{MasterSpec, Units, flagged_section, number_text, put, row};
 
 /// The starting size of a bed, in inches: 6 by 3 feet.
 pub(super) const US_SIZE: (f64, f64) = (72.0, 36.0);

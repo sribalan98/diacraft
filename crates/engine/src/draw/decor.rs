@@ -1,68 +1,50 @@
-//! Page designs: the 25 page backgrounds and the 24 borders with titles of DiaCraft's own, put on a page as real shapes (`page.design_background`, `page.design_border`, `page.design_title`;
-//! `docs/editing-commands.md`, "Page designs"). The shapes are ordinary cells, so a person edits them, a save holds them and a resize draws them again.
+//! Page designs: the 25 page backgrounds and the 24 borders with titles of DiaCraft's own, put on a page as real shapes (`page.design_background`,
+//! `page.design_border`, `page.design_title`). The shapes are ordinary cells, so a person edits them, a save holds them and a resize draws them
+//! again.
 //!
-//! * Our rule. A design belongs to one *design page*: a background page (`VBackground-N`) that holds the background and the border of the pages
-//!   that name it, one of each at most. The page names it (`BackPage`). A design page is found by the marks of its shapes and by nothing else.
-//! * Our rule. A design is drawn on a logical page of 400 by 300 units, `U` = `MIN(PageWidth/400, PageHeight/300)`. A share of the page's width or height stretches with the
-//!   page; a stroke, a title band or a cut corner is a number of units (the strokes and the title are paper lengths: the scale of the page is divided out).
-//! * Our rule. Every length of every shape is a formula of the page's cells (`ThePage!PageWidth`), so that a page that changes size draws its design again.
-//! * Our rule. Every shape a design makes holds the `User` row `DiaCraftDecor`: `background:<id>`, `border:<id>`, `title:<id>` (the title words) or `ground:<family>:<id>`
-//!   (the sheet of paper, or the gradient, under it all). The ground is under the background, the background under the border, and a person's own shapes are over all of them.
-//! * `documented`. A design page takes the size and the drawing scale of the largest page, by area on paper, that names it directly or through other backgrounds. The
-//!   change is part of the edit that made it ([`follow_pages`]), so one undo takes both back.
-//! * Our rule (a pick creates a background page and No Background removes the assignment). A person's own background stays: the design page names it
-//!   as its own background, so it is drawn under the design (a design page over one has no plain paper ground, which would hide it; a coloured or gradient ground is the design, and is
-//!   drawn). Taking the design off gives the page that background back, and removes a design page that is left with no shape and that no page names.
-//! * Our rule. A design page that another page names is copied before it changes for one page (a design or its title words), so that the other page keeps what it had. A change
-//!   made on the design page itself changes it for all.
-//! * Our rule. A change of one family leaves the shapes of the other as they are. The title words go from a border to the next (characters and fields; the formatting runs of
-//!   the old shape are not carried).
-//! * [`gallery`]: what the galleries take from the reference galleries. A design is one page-sized group of its pieces, a
-//!   background is locked, a border holds a footer of the page number and the date and the Hide Footer item, and a design a drawing holds by the reference's name is the page's design.
-//! * The Sketch Paper is the last background: a paper ground, 140 fibres in one shape and 160 specks in one shape, scattered by a fixed seed. Its group, its ground and
-//!   its two shapes hold `SketchEnabled` 0 of their own, so the sketch of a theme or of the drawing's styles leaves the texture plain.
-//! * Our rule (Background Color). A colour picked is written into the ground of the page's background design ([`ground_of`],
-//!   [`set_ground_colour`]): a solid ground's fill, a gradient ground's first ink (its second stays), a theme colour as the formula, and `default` the design's own first ink. A design
-//!   page another page names is copied first (provisional until the census says what the reference application does). A tile chosen again draws the ground again.
+//! The rules are in `docs/commands/themes.md`, "Page designs": the design page, the
+//! logical page of 400 by 300 units, lengths as formulas of the page's cells, the marks, the size of the
+//! largest page that names the design page, set in the same edit by `follow_pages`, a person's own background, the
+//! copy made for one page, one family left alone by a change of the other, Sketch Paper and
+//! Background Color ([`ground_of`], [`set_ground_colour`]). What the galleries take from the reference's is
+//! `gallery`'s.
 
 mod backgrounds;
 mod borders;
+mod family;
 mod gallery;
+mod ground;
 mod kit;
+pub(crate) mod locks;
 mod shape;
 
+pub use backgrounds::SKETCH_PAPER;
+pub use family::Family;
+pub use shape::Ink;
+
+pub(crate) use family::board_place;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellAddr, Document, MAX_SHAPES_PER_PAGE, Page, Shape, TextPart, Value};
 use diacraft_sort::SharedSort as _;
 
-use self::shape::{Fill, Piece, TitleBox, TitleWords, piece_shape, title_shape};
+use self::ground::Ground;
+use self::shape::{Piece, TitleBox, TitleWords, piece_shape, title_shape};
 use super::page_setup::{follow_size, size_cells};
 use super::pages::background_name;
 use super::shapes::page_stats;
-use super::{Problem, delete_shapes, page_mut, read_setup, require_page, set_text};
-use super::{add_background_page, duplicate_page, set_background};
-
-pub use backgrounds::SKETCH_PAPER;
+use super::{Problem, add_background_page, delete_shapes, duplicate_page, page_mut, read_setup, require_page, set_background, set_text};
 pub(crate) use gallery::declared_rows;
-pub use gallery::{BACKGROUND_KEYS, BORDER_KEYS};
-pub use shape::Ink;
 
 /// The width of the page [`sample`] makes, in inches; it is 3 inches high.
 pub const SAMPLE_WIDTH: f64 = 4.0;
 /// The name of the `User` row that marks a shape of a design.
-pub const MARK_ROW: &str = "DiaCraftDecor";
+pub(crate) const MARK_ROW: &str = "DiaCraftDecor";
 /// The words a new title shows.
-pub const DEFAULT_TITLE: &str = "Title";
-    fn word(self) -> &'static str {
-    pub fn board_group(self) -> &'static str {
-    fn is_plain_paper(self) -> bool {
-    fn first_ink(self) -> Ink {
-    fn piece(self) -> Piece {
+const DEFAULT_TITLE: &str = "Title";
 
 const UNCHANGED: Applied = Applied { changed: false, drawn_on: None, highest: 0 };
-
 
 /// One design.
 #[derive(Debug)]
@@ -114,6 +96,7 @@ pub struct Applied {
     /// The highest `ID` given on it.
     pub highest: u32,
 }
+
 /// The ground of a page's background design, as Background Color paints it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GroundOf {
@@ -149,7 +132,6 @@ impl Layers {
     }
 }
 
-
 /// The designs of a family, in board order; the Sketch Paper stands last among the backgrounds.
 pub fn designs(family: Family) -> &'static [Design] {
     match family {
@@ -163,7 +145,6 @@ pub fn design(family: Family, id: &str) -> Option<&'static Design> {
     designs(family).iter().find(|d| d.id == id)
 }
 
-pub fn board_place(family: Family, index: usize) -> Option<(String, usize, usize)> {
 fn parse_mark(text: &str) -> Option<Layer<'_>> {
     let (kind, rest) = text.split_once(':')?;
     match kind {
@@ -456,7 +437,7 @@ fn redraw(doc: &mut Document, target: u32, page_for: u32, changed: Family, want:
 }
 
 /// Gives `page` the design `id` of a family, or takes the family's design off when `id` is `None`. `above` is the session's high-water mark of shape ids for the pages concerned.
-pub fn set_design(doc: &mut Document, page: u32, family: Family, id: Option<&str>, above: u32) -> Result<Applied, Problem> {
+pub(crate) fn set_design(doc: &mut Document, page: u32, family: Family, id: Option<&str>, above: u32) -> Result<Applied, Problem> {
     require_page(doc, page)?;
     if let Some(id) = id
         && design(family, id).is_none()
@@ -546,7 +527,7 @@ pub fn set_ground_colour(doc: &mut Document, page: u32, paint: crate::formatting
 }
 
 /// The design page of `page` and its title shape.
-pub fn title_target(doc: &Document, page: u32) -> Option<(u32, u32)> {
+pub(crate) fn title_target(doc: &Document, page: u32) -> Option<(u32, u32)> {
     let host = host_of(doc, page)?;
     title_id(doc, host).map(|id| (host, id))
 }

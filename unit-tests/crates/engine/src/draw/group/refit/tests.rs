@@ -19,6 +19,7 @@ pub(super) fn refit_n(before: &Document, after: &mut Document) -> usize {
 
 /// As [`refit_n`], within `steps` of the evaluator.
 pub(super) fn refit_in(before: &Document, after: &mut Document, steps: u64) -> usize {
+    refit_within(before, after, steps).written
 }
 
 fn list(shapes: &[&Arc<Shape>]) -> ShapeList {
@@ -83,6 +84,7 @@ fn an_id_in_a_list_twice_pairs_nothing_for_certain() {
 }
 
 /// A blank drawing with `n` rectangles in a row on page 1 and the group of them.
+pub(super) fn grouped(n: u32) -> (Document, Vec<u32>, u32) {
     let mut doc = Document::new_blank();
     let rectangle = find_master("rectangle").unwrap();
     let ids: Vec<u32> =
@@ -128,19 +130,23 @@ fn an_edit_that_changes_no_member_writes_no_group_and_costs_no_member() {
     let (mut doc, _ids, group) = grouped(3);
     let rectangle = find_master("rectangle").unwrap();
     let other = drop_shape(&mut doc, 1, rectangle, 9.0, 9.0).unwrap().id;
+    crate::tally::draw::reset();
     let (written, after) = edited(&doc, |d| {
         move_shapes(d, 1, &[other], 1.0, 1.0).unwrap();
     });
+    assert_eq!((written, crate::tally::draw::refit_steps()), (0, 0));
     assert!(is_framed(&after, group));
 }
 
 /// The work counted for one member moved in a group of `n`.
 fn work_of_one_move_among(n: u32) -> usize {
     let (doc, ids, _) = grouped(n);
+    crate::tally::draw::reset();
     let (written, _) = edited(&doc, |d| {
         move_shapes(d, 1, &[ids[0]], -2.0, 1.5).unwrap();
     });
     assert_eq!(written, 1);
+    crate::tally::draw::refit_steps()
 }
 
 #[test]
@@ -159,10 +165,12 @@ fn a_member_moved_at_the_bottom_of_sixty_groups_in_groups_costs_two_members_and_
         let id = drop_shape(&mut doc, 1, rectangle, 1.0 + f64::from(level % 9), 7.0).unwrap().id;
         top = group_shapes(&mut doc, 1, &[top, id], 0).unwrap().id;
     }
+    crate::tally::draw::reset();
     let (written, after) = edited(&doc, |d| {
         move_shapes(d, 1, &[ids[0]], -2.0, 1.5).unwrap();
     });
     assert_eq!(written, 61, "the group of the two and the sixty round it");
+    assert_eq!(crate::tally::draw::refit_steps(), 61 * 5, "two members, twice, and the group, at each level");
     assert!(is_framed(&after, top));
 }
 
@@ -183,6 +191,7 @@ fn a_frame_that_was_not_the_box_is_left_whatever_clause_of_the_box_it_misses() {
         assert!(!is_framed(&after, group), "{name}");
     }
 }
+
 #[test]
 fn a_formula_text_is_half_of_its_size_in_either_order_and_only_that() {
     for text in ["Width*0.5", " width * 0.5 ", "0.5*Width", "WIDTH*0.5"] {
@@ -316,6 +325,9 @@ fn formula(f: &str, v: &str) -> Cell {
 #[test]
 fn a_member_given_a_new_colour_refits_nothing_and_no_box_is_read() {
     let (doc, ids, group) = grouped(3);
+    crate::tally::draw::reset();
+    let (written, after) = edited(&doc, |d| put(d, ids[0], "FillForegnd", constant("5")));
+    assert_eq!((written, crate::tally::draw::refit_steps()), (0, 0), "a cell that gives no box is no reason to read the boxes");
     assert!(is_framed(&after, group));
     // The same member with a cell that gives its box is a reason.
     let (written, _) = edited(&doc, |d| put(d, ids[0], "Width", constant("2")));
@@ -413,6 +425,9 @@ fn a_member_whose_pin_is_a_formula_that_is_no_tie_to_the_group_keeps_the_group_a
         let at = doc.find_shape(Owner::Page(1), ids[1]).unwrap();
         Reader::new(&doc).number(&SheetRef::Shape(at), name).to_string()
     };
+    for (text, written) in
+        [(format!("Sheet.{group}!Width*0.5"), 1), (format!("Sheet.{}!Width*0.5", group + 1), 0), ("1.25".to_owned(), 0), ("GUARD(1)".to_owned(), 0)]
+    {
         for name in ["PinX", "PinY"] {
             let mut held = doc.clone();
             // The pin cell with the formula the case gives it and the number it had.
@@ -440,6 +455,9 @@ fn a_connector_member_with_an_end_that_is_not_glued_and_has_a_formula_keeps_the_
         }
         doc
     };
+    for (glued, on, written) in
+        [(false, "", 1), (false, "BeginX", 0), (false, "BeginY", 0), (false, "EndX", 0), (true, "BeginX", 1), (true, "BeginY", 1), (true, "EndX", 0)]
+    {
         let doc = build(glued, on);
         let (done, _) = edited(&doc, |d| put(d, 21, "PinX", constant("-1")));
         assert_eq!(done, written, "glued at the begin: {glued}, formula in {on}");

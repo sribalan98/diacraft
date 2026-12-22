@@ -9,9 +9,14 @@ description = "Offline help for an app: Help Markdown topics, help catalogs, com
 publish = false
 # The build script reads the help tree of the repository (`help/`, `i18n/help/`) and embeds it; `src/host.rs` names its place.
 build = "build.rs"
+autotests = false
 
 [lints]
 workspace = true
+
+[features]
+# The word count of the index, for the tests that read it. Never part of a program.
+test-support = []
 
 # Standalone (layer 0): no workspace crate at all, and no app type in the API, so that the crate can move to craft-libs as `craft-help`.
 # No TOML, no serde and no network on the runtime path.
@@ -22,4 +27,10 @@ icu_normalizer = { workspace = true }
 icu_properties = { workspace = true }
 
 [dev-dependencies]
+# This crate's own tests read the word count through `test-support`, so they turn it on, whichever package is tested.
+diacraft-help = { workspace = true, features = ["test-support"] }
 proptest = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/help/it/main.rs"

@@ -3,7 +3,7 @@
 //!
 //! The file written is read back as an Open reads it and compared with the drawing the save was made from, class by class, and the save result's `checked` field says what differs; the window says
 //! it on the same card. What the splice carries byte for byte from the file reads back as it was read, so it is never a difference. Every file is built in code and every read-back goes through
-//! the real reader; a loss the writer does not make is planted in the file read back (`check::with_tamper`).
+//! the real reader; a loss the writer does not make is planted in the file read back (`check::seams::with_tamper`).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -13,10 +13,12 @@ use diacraft_engine::Session;
 use diacraft_engine::check::{self, Checked, Class, Outcome, words};
 use serde_json::{Value as Json, json};
 
-use crate::native_common::{Dir, pinned};
-use crate::odg_build::{Drawing, rect_on};
+use crate::io::check::save_check::{named, odg_plants, odg_with_every_class, outcome, save_as};
 use crate::run;
-use crate::save_check::{named, odg_plants, odg_with_every_class, outcome, save_as};
+use crate::support::native_common::{Dir, pinned};
+use crate::support::odg_build::{Drawing, rect_on};
+
+const ROUTES: [&str; 4] = ["package", "flat", "save as", "model"];
 
 /// An `.odg` of two pages: three rectangles (one with words), a connector glued between two of them, and a picture.
 fn drawing() -> Vec<u8> {
@@ -29,7 +31,7 @@ fn drawing() -> Vec<u8> {
         tagged("B", (12.0, 3.0, 4.0, 2.0), ""),
         rect_on("gr2", "C", (2.0, 8.0, 4.0, 2.0), ""),
         // (a rectangle's glue ids are 0 top, 1 right, 2 bottom and 3 left: the connector runs from the right of A to the left of B)
-        crate::odg_build::glued("K", "A", "B", (6.0, 4.0, 12.0, 4.0)),
+        crate::support::odg_build::glued("K", "A", "B", (6.0, 4.0, 12.0, 4.0)),
     ]
     .concat();
     Drawing::new().page(&shapes).page(&rect_on("gr1", "D", (4.0, 4.0, 4.0, 2.0), "second page")).bytes()
@@ -44,7 +46,7 @@ fn own(dir: &Dir) -> Session {
 
 /// Moves the shape `A` of the first page by (`dx`, `dy`) inches: an edit the save must write.
 fn nudge(s: &mut Session, dx: f64, dy: f64) {
-    let id = crate::odg_build::id_of(s.document().unwrap(), 0, "A");
+    let id = crate::support::odg_build::id_of(s.document().unwrap(), 0, "A");
     run(s, "shape.move", json!({ "ids": [id], "dx": dx, "dy": dy }));
 }
 
@@ -61,7 +63,7 @@ pub(crate) fn names_nothing(saved: &Json) -> Result<(), String> {
 fn counted<R>(work: impl FnOnce() -> R) -> (R, u32) {
     let count = Rc::new(Cell::new(0));
     let seen = Rc::clone(&count);
-    let out = check::with_tamper(move |_| seen.set(seen.get() + 1), work);
+    let out = check::seams::with_tamper(move |_| seen.set(seen.get() + 1), work);
     (out, count.get())
 }
 
@@ -81,7 +83,7 @@ fn every_save_that_splices_into_the_odg_file_is_checked_once_and_names_nothing()
     clean("a save with no edit", counted(|| run(&mut s, "file.save", json!({}))));
     nudge(&mut s, 1.0, 0.5);
     clean("a save after a move", counted(|| run(&mut s, "file.save", json!({}))));
-    let id = crate::odg_build::id_of(s.document().unwrap(), 0, "C");
+    let id = crate::support::odg_build::id_of(s.document().unwrap(), 0, "C");
     run(&mut s, "shape.set_text", json!({ "id": id, "text": "edited" }));
     run(&mut s, "shape.drop", json!({ "master": "rectangle", "page": 0, "x": 6.0, "y": 6.0 }));
     run(&mut s, "page.add", json!({ "name": "Added" }));
@@ -108,7 +110,7 @@ fn a_save_into_the_file_names_each_class_planted_in_what_it_read_back() {
     for (what, plant, expected) in odg_plants() {
         let mut s = session(&dir);
         let before = run(&mut s, "document.inspect", json!({}));
-        let saved = check::with_tamper(plant, || run(&mut s, "file.save", json!({})));
+        let saved = check::seams::with_tamper(plant, || run(&mut s, "file.save", json!({})));
         assert_eq!(named(&saved).0, expected, "{what}: {saved}");
         let said = words(&outcome(&saved));
         let (class, count) = expected[expected.len() - 1];
@@ -125,7 +127,7 @@ fn a_shape_or_a_page_the_splice_drops_is_named_on_the_card() {
     let dir = Dir::new();
     let mut s = own(&dir);
     nudge(&mut s, 1.0, 0.0);
-    let saved = check::with_tamper(
+    let saved = check::seams::with_tamper(
         |doc| {
             if let Some(page) = doc.pages.get_mut(0) {
                 std::sync::Arc::make_mut(page).shapes = SharedVec::new();
@@ -136,7 +138,7 @@ fn a_shape_or_a_page_the_splice_drops_is_named_on_the_card() {
     assert!(named(&saved).0.iter().any(|(class, count)| *class == Class::Shapes && *count >= 1), "{saved}");
     let said = words(&outcome(&saved));
     assert!(said[0].starts_with("DiaCraft read the file back and compared it with the drawing, and the file differs in"), "{said:?}");
-    let lost_page = check::with_tamper(|doc| drop(doc.pages.remove(1)), || run(&mut s, "file.save", json!({})));
+    let lost_page = check::seams::with_tamper(|doc| drop(doc.pages.remove(1)), || run(&mut s, "file.save", json!({})));
     assert!(named(&lost_page).0.contains(&(Class::Pages, 1)), "{lost_page}");
 }
 
@@ -146,7 +148,7 @@ fn a_save_as_that_splices_names_a_loss_too() {
     let dir = Dir::new();
     let mut s = own(&dir);
     nudge(&mut s, 1.0, 0.0);
-    let saved = check::with_tamper(|doc| drop(doc.pages.remove(1)), || save_as(&mut s, &dir, "b.odg"));
+    let saved = check::seams::with_tamper(|doc| drop(doc.pages.remove(1)), || save_as(&mut s, &dir, "b.odg"));
     assert!(named(&saved).0.contains(&(Class::Pages, 1)), "{saved}");
 }
 
@@ -158,7 +160,7 @@ fn the_dry_run_of_a_splice_says_what_the_save_then_says() {
     nudge(&mut s, 1.0, 0.0);
     let plant: fn(&mut Document) = |doc| drop(doc.pages.remove(1));
     for params in [json!({}), json!({ "path": dir.path("b.odg") })] {
-        let answer = check::with_tamper(plant, || run(&mut s, "file.check_compatibility", params.clone()));
+        let answer = check::seams::with_tamper(plant, || run(&mut s, "file.check_compatibility", params.clone()));
         assert_eq!(answer["writer"], "odg_splice", "{answer}");
         assert!(named(&answer).0.contains(&(Class::Pages, 1)), "{answer}");
         let clean = run(&mut s, "file.check_compatibility", params.clone());
@@ -189,7 +191,7 @@ fn a_macro_project_left_out_by_choice_is_no_loss() {
 #[test]
 fn a_flat_file_saved_in_place_is_checked() {
     let dir = Dir::new();
-    let flat = Drawing::new().page(&rect_on("gr1", "A", (2.0, 2.0, 4.0, 2.0), "flat")).flat_xml(crate::odg_build::DRAWING);
+    let flat = Drawing::new().page(&rect_on("gr1", "A", (2.0, 2.0, 4.0, 2.0), "flat")).flat_xml(crate::support::odg_build::DRAWING);
     let mut s = pinned();
     run(&mut s, "file.open", json!({ "path": dir.write("a.fodg", flat.as_bytes()) }));
     nudge(&mut s, 1.0, 0.0);
@@ -199,7 +201,7 @@ fn a_flat_file_saved_in_place_is_checked() {
 /// The formula the cell `name` of the shape `A` holds in the file's bytes, as the reader reads it.
 fn formula_in(bytes: &[u8], name: &str) -> Option<String> {
     let doc = diacraft_odg::read(bytes, &diacraft_odg::Limits::default()).expect("the file reads").0;
-    let id = crate::odg_build::id_of(&doc, 0, "A");
+    let id = crate::support::odg_build::id_of(&doc, 0, "A");
     let shape = doc.pages.iter().flat_map(|p| p.shapes.iter()).find(|s| s.id == id).expect("the shape A");
     shape.sheet.cell(name).and_then(|c| c.formula.text()).map(str::to_owned)
 }
@@ -208,7 +210,7 @@ fn formula_in(bytes: &[u8], name: &str) -> Option<String> {
 /// from the model (the drawing taken through `.diacraft` first).
 fn on_route(dir: &Dir, route: &str) -> (Session, &'static str, &'static str) {
     let mut s = pinned();
-    let flat = || Drawing::new().page(&rect_on("gr1", "A", (2.0, 2.0, 4.0, 2.0), "flat")).flat_xml(crate::odg_build::DRAWING);
+    let flat = || Drawing::new().page(&rect_on("gr1", "A", (2.0, 2.0, 4.0, 2.0), "flat")).flat_xml(crate::support::odg_build::DRAWING);
     match route {
         "flat" => drop(run(&mut s, "file.open", json!({ "path": dir.write("a.fodg", flat().as_bytes()) }))),
         _ => drop(run(&mut s, "file.open", json!({ "path": dir.write("a.odg", &drawing()) }))),
@@ -232,10 +234,8 @@ fn save_by(s: &mut Session, dir: &Dir, command: &str, file: &str) -> Json {
     run(s, command, params)
 }
 
-const ROUTES: [&str; 4] = ["package", "flat", "save as", "model"];
-
 /// A fill or line colour picked in DiaCraft is held as the formula `RGB(r,g,b)`, and a save into an `.odg` writes the colour alone. A formula of three fixed numbers whose colour the file holds is
-/// no loss (the owner's ruling of 2026-12-07, which amends for it): the save names nothing, on a splice and on a save written from the model, and the card does not show.
+/// no loss: the save names nothing, on a splice and on a save written from the model, and the card does not show.
 #[test]
 fn a_colour_of_fixed_numbers_that_the_file_holds_is_no_loss_on_any_odg_route() {
     let nothing = json!({ "done": true, "classes": [], "as_values": false, "reason": null });
@@ -253,7 +253,7 @@ fn a_colour_of_fixed_numbers_that_the_file_holds_is_no_loss_on_any_odg_route() {
             }
             let dir = Dir::new();
             let (mut s, save, file) = on_route(&dir, route);
-            let id = crate::odg_build::id_of(s.document().unwrap(), 0, "A");
+            let id = crate::support::odg_build::id_of(s.document().unwrap(), 0, "A");
             let mut params = params.clone();
             if *command == "shape.format" {
                 params["ids"] = json!([id]);
@@ -300,10 +300,11 @@ fn a_colour_formula_that_reads_something_or_whose_colour_is_not_held_is_still_na
         ] {
             let dir = Dir::new();
             let (mut s, save, file) = on_route(&dir, route);
-            let (a, b) = (crate::odg_build::id_of(s.document().unwrap(), 0, "A"), crate::odg_build::id_of(s.document().unwrap(), 0, "B"));
+            let (a, b) =
+                (crate::support::odg_build::id_of(s.document().unwrap(), 0, "A"), crate::support::odg_build::id_of(s.document().unwrap(), 0, "B"));
             let formula = formula.replace("Sheet.B!", &format!("Sheet.{b}!"));
             run(&mut s, "sheet.set_cell", json!({ "id": a, "cell": "FillForegnd", "formula": formula }));
-            let saved = check::with_tamper(fill_without_its_formula(colour), || save_by(&mut s, &dir, save, file));
+            let saved = check::seams::with_tamper(fill_without_its_formula(colour), || save_by(&mut s, &dir, save, file));
             let formulas = named(&saved).0.into_iter().find(|(class, _)| *class == Class::Formulas);
             assert_eq!(formulas, Some((Class::Formulas, 1)), "{route}, {what}: {saved}");
         }

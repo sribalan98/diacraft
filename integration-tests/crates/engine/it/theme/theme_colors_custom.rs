@@ -14,7 +14,7 @@ use diacraft_testkit::package::{PageSpec, VsdxBuilder, cell};
 use diacraft_testkit::theme::ThemeXml;
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, check_session, run, snapshot};
 
 // ---- helpers ----------------------------------------------------------------------------------------------------------------------------
@@ -739,7 +739,6 @@ fn bad_parameters_are_refused_and_change_nothing() {
         assert_eq!(snapshot(&s), before);
     }
 }
-
 
 #[test]
 fn a_drawing_holds_at_most_a_thousand_sets_and_the_most_theme_parts() {

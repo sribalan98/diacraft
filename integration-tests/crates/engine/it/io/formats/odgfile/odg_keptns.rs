@@ -1,4 +1,4 @@
-//! Kept markup whose prefix the page does not bind, written without a word (concern 1). Each test is the plain visit a person can make (`file.open`, `file.save_as` to
+//! Kept markup whose prefix the page does not bind, written without a word. Each test is the plain visit a person can make (`file.open`, `file.save_as` to
 //! `.diacraft`, then from it to the file's own format, one leg a session), on a drawing built in code from the OASIS ODF standard and XML Namespaces 1.0, **whose prefix is declared below the
 //! root** (on the page, the shape, the paragraph, the span or the element itself), where the root of the part binds none of it. The markup must come back bound to the namespace it was read in,
 //! whatever prefix the file writes it with, and the legs must name nothing: a drawing that cannot be written as it was says so in words, and never drops it without one.
@@ -6,9 +6,9 @@
 use diacraft_container::xml::{El, Node};
 use serde_json::Value;
 
-use crate::native_common::Dir;
-use crate::odg_build::Drawing;
-use crate::save_check_misses::{leg, named, parse};
+use crate::io::check::save_check_misses::{leg, named, parse};
+use crate::support::native_common::Dir;
+use crate::support::odg_build::Drawing;
 
 /// The namespace of the extension vocabulary of the vectors: no root binds it.
 const ZZ: &str = "urn:example:keptns:zz";
@@ -38,18 +38,18 @@ struct Visit {
 
 /// An element of a file with the namespaces its names are in.
 #[derive(Debug)]
-pub(super) struct Found {
+pub(crate) struct Found {
     ns: String,
     local: String,
     /// The attributes that are no declarations: the namespace (`""` for none; `?p` for a prefix nothing binds), the local name and the value.
-    pub(super) attrs: Vec<(String, String, String)>,
+    pub(crate) attrs: Vec<(String, String, String)>,
     text: String,
 }
 
 impl Visit {
     /// The `content.xml` of the file the visit made.
     fn content(&self) -> String {
-        crate::odg_build::part_of(&self.written, "content.xml")
+        crate::support::odg_build::part_of(&self.written, "content.xml")
     }
 
     /// The elements of the file the visit made, read as XML Namespaces 1.0 reads them.
@@ -91,7 +91,7 @@ fn all_text(el: &El) -> String {
 }
 
 /// The elements under `root`, with their names resolved by the declarations in force where each stands.
-pub(super) fn found_in(root: &El) -> Vec<Found> {
+pub(crate) fn found_in(root: &El) -> Vec<Found> {
     fn walk(el: &El, scope: &mut Vec<(String, String)>, out: &mut Vec<Found>) {
         let mark = scope.len();
         for (key, value) in &el.attrs {
@@ -128,7 +128,7 @@ pub(super) fn found_in(root: &El) -> Vec<Found> {
 }
 
 /// The elements of `found` named `local` in the namespace `ns`.
-pub(super) fn named_in<'a>(found: &'a [Found], ns: &str, local: &str) -> Vec<&'a Found> {
+pub(crate) fn named_in<'a>(found: &'a [Found], ns: &str, local: &str) -> Vec<&'a Found> {
     found.iter().filter(|f| f.ns == ns && f.local == local).collect()
 }
 
@@ -201,7 +201,7 @@ fn a_link_whose_prefix_is_declared_below_the_root_comes_back() {
 }
 
 /// **An element of another vocabulary inside a paragraph comes back** with its attribute and its words, whichever element above declares the prefix: the paragraph, the span, the shape or the
-/// page (the plain visit lost it and said nothing; the check named `text-formatting`).
+/// page.
 #[test]
 fn an_element_of_another_vocabulary_in_a_paragraph_comes_back() {
     let note = r#"<zz:note zz:k="v">big</zz:note>"#;
@@ -262,7 +262,7 @@ fn a_prefix_the_root_binds_that_a_shape_rebinds_is_the_shapes_namespace() {
     v.assert_silent("a rebound prefix");
 }
 
-/// **A shape that declares what the root declares again adds no declaration**: the markup is bound already, and the plain visit writes it as it did.
+/// **A shape that declares what the root declares again adds no declaration**: the markup is bound already, and the plain visit writes it unchanged.
 #[test]
 fn a_declaration_that_binds_what_the_root_binds_adds_nothing() {
     let own = format!(r#" xmlns:ext="{ROOT_EXT}" ext:flag="1""#);
@@ -290,8 +290,7 @@ fn a_default_namespace_a_paragraph_declares_is_kept_with_the_element_that_uses_i
 
 // ---------------------------------------------------------------------------------------------------------------- the markup of a shape
 
-/// **An attribute and a child of a shape whose prefix an element above declares come back**: declared on the shape itself, or on the page (the save said "1 attribute" and "1 element" that it
-/// did not write, and the check named `kept-data`).
+/// **An attribute and a child of a shape whose prefix an element above declares come back**: declared on the shape itself, or on the page.
 #[test]
 fn an_attribute_and_a_child_of_a_shape_whose_prefix_is_declared_below_the_root_come_back() {
     let on_shape = visit(&rect(&zz(r#" zz:flag="1""#), r#"<zz:extra zz:k="2"/><text:p>Hello</text:p>"#));
@@ -320,7 +319,7 @@ fn three_visits_in_a_row_keep_the_markup_and_the_bytes() {
         let first = leg(&dir, &format!("v{k}.odg"), &format!("d{k}.diacraft"));
         let second = leg(&dir, &format!("d{k}.diacraft"), &format!("v{}.odg", k + 1));
         assert!(named(&first).is_empty() && named(&second).is_empty(), "visit {k}: {first} / {second}");
-        written.push(crate::odg_build::part_of(&dir.read(&format!("v{}.odg", k + 1)), "content.xml"));
+        written.push(crate::support::odg_build::part_of(&dir.read(&format!("v{}.odg", k + 1)), "content.xml"));
     }
     let found = found_in(&parse(&written[2]));
     assert_eq!(named_in(&found, TEXT, "a").len(), 1, "{}", written[2]);
@@ -329,14 +328,14 @@ fn three_visits_in_a_row_keep_the_markup_and_the_bytes() {
     assert_eq!(written[1], written[2], "the second visit and the third write the same bytes");
 }
 
-// ---------------------------------------------------------------------------------------------------------------- what is bound above stays as it was
+// ---------------------------------------------------------------------------------------------------------------- what is bound above keeps its binding
 
 /// The package of `shapes` whose `office:drawing` declares `zz` (a container's declaration, which the model holds as a root).
 fn package_declaring_on_the_drawing(shapes: &str) -> Vec<u8> {
     let drawing = Drawing::new().page(shapes);
     let content = drawing.content_xml().replace("<office:drawing>", &format!(r#"<office:drawing xmlns:zz="{ZZ}">"#));
-    crate::odg_build::package(
-        crate::odg_build::DRAWING,
+    crate::support::odg_build::package(
+        crate::support::odg_build::DRAWING,
         vec![
             ("content.xml".to_owned(), content.into_bytes()),
             ("styles.xml".to_owned(), drawing.styles_xml().into_bytes()),
@@ -345,7 +344,7 @@ fn package_declaring_on_the_drawing(shapes: &str) -> Vec<u8> {
     )
 }
 
-/// **A prefix the `office:drawing` declares was always kept**, with the one declaration on the container and none on the elements: the control of the others.
+/// **A prefix the `office:drawing` declares is kept**, with the one declaration on the container and none on the elements: the control of the others.
 #[test]
 fn a_prefix_the_drawing_element_declares_is_bound_there_and_the_elements_declare_nothing() {
     let v = visit_bytes(&package_declaring_on_the_drawing(&rect(
@@ -363,13 +362,13 @@ fn a_prefix_the_drawing_element_declares_is_bound_there_and_the_elements_declare
 #[test]
 fn a_flat_drawing_keeps_markup_whose_prefix_a_container_declares() {
     let inner = r#"<zz:extra zz:k="2"/><text:p>See <zz:note zz:k="3">big</zz:note> and <text:a xlink:type="simple" xlink:href="https://example.org/f">f</text:a></text:p>"#;
-    let flat = Drawing::new().page(&rect(r#" zz:flag="1""#, inner)).flat_xml(crate::odg_build::DRAWING);
+    let flat = Drawing::new().page(&rect(r#" zz:flag="1""#, inner)).flat_xml(crate::support::odg_build::DRAWING);
     let flat = flat.replace("<office:drawing>", &format!(r#"<office:drawing xmlns:zz="{ZZ}">"#));
     let dir = Dir::new();
     dir.write("a.fodg", flat.as_bytes());
     let first = leg(&dir, "a.fodg", "b.diacraft");
     let second = leg(&dir, "b.diacraft", "c.odg");
-    let content = crate::odg_build::part_of(&dir.read("c.odg"), "content.xml");
+    let content = crate::support::odg_build::part_of(&dir.read("c.odg"), "content.xml");
     let found = found_in(&parse(&content));
     let shape = named_in(&found, "urn:oasis:names:tc:opendocument:xmlns:drawing:1.0", "rect");
     assert_eq!(shape.len(), 1, "{content}");
@@ -383,7 +382,7 @@ fn a_flat_drawing_keeps_markup_whose_prefix_a_container_declares() {
 // ---------------------------------------------------------------------------------------------------------------- what cannot be written is said
 
 /// **A prefix nothing binds anywhere is never written as it was, and the save says so**: `qq` is declared by no element, so a namespace-aware reader cannot read what uses it. The element of
-/// the text is left out and the shape's attribute and child are left out, each with a word of the save (the plain visit said nothing of the text), and the check names them.
+/// the text is left out and the shape's attribute and child are left out, each with a word of the save, and the check names them.
 #[test]
 fn markup_whose_prefix_nothing_binds_is_left_out_with_a_word_for_each_place() {
     let v = visit(&rect(
@@ -477,8 +476,7 @@ fn custom(shape_own: &str, geometry_own: &str) -> String {
     )
 }
 
-/// **The geometry element a custom shape held comes back when its attribute's prefix the shape declares** (the plain visit made the outline again from the rows, so the file's element was not
-/// written, and said nothing): the element keeps `zz:note` in the namespace it was read in, and the legs name nothing.
+/// **The geometry element a custom shape held comes back when its attribute's prefix the shape declares**: the element keeps `zz:note` in the namespace it was read in, and the legs name nothing.
 #[test]
 fn a_geometry_element_whose_attribute_has_a_prefix_the_shape_declares_is_written_as_it_was() {
     let v = visit(&custom(&zz(""), r#" zz:note="kept""#));
@@ -502,8 +500,8 @@ fn a_geometry_element_that_cannot_be_written_is_said() {
 /// properties element, and a later version's does not).
 fn version_one_point_zero(drawing: &Drawing) -> Vec<u8> {
     let old = |text: String| text.replace(r#"version="1.3""#, r#"version="1.0""#).into_bytes();
-    crate::odg_build::package(
-        crate::odg_build::DRAWING,
+    crate::support::odg_build::package(
+        crate::support::odg_build::DRAWING,
         vec![
             ("content.xml".to_owned(), old(drawing.content_xml())),
             ("styles.xml".to_owned(), old(drawing.styles_xml())),
@@ -523,7 +521,7 @@ fn visit_old(paragraph: &str, text: &str) -> Visit {
 }
 
 /// **An attribute of ODF 1.0 that the version written has no place for is not written**: `text:enable-numbering` on the paragraph properties of an automatic paragraph style (no attribute of
-/// ODF 1.2 or 1.4 there; the schema of 1.0 takes any). It was written as it stood, and the file failed the schema of the version it says. It rides in DiaCraft's own attribute
+/// ODF 1.2 or 1.4 there; the schema of 1.0 takes any). It rides in DiaCraft's own attribute
 /// (`diacraft:older-enable-numbering`) on the same element, as the style sheets' forms of an earlier version ride in the document file, and a read gives the attribute back.
 #[test]
 fn text_enable_numbering_of_odf_1_0_is_left_out_of_the_markup_and_rides_in_the_extension() {
@@ -543,7 +541,7 @@ fn text_enable_numbering_of_odf_1_0_is_left_out_of_the_markup_and_rides_in_the_e
     assert!(props.iter().any(|p| p.attr(FO, "text-align") == Some("center")), "the rest of the style is written: {}", v.content());
     v.assert_silent("an attribute of an earlier version that rides");
     // A read of the file gives the attribute back where it was (the model holds the style as it was read), and writes the same file again.
-    let (doc, _) = crate::odg_build::read_back(&v.written);
+    let (doc, _) = crate::support::odg_build::read_back(&v.written);
     let style =
         doc.ext.get().and_then(|d| d.odf.styles.iter().find(|s| &*s.name == "P2" && &*s.family == "auto:paragraph")).expect("the style is kept");
     let held = style.element.children.iter().find_map(|c| match c {

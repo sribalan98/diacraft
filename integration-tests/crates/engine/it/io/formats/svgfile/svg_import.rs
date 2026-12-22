@@ -12,9 +12,9 @@ use diacraft_testkit::fixtures::landscape_session;
 use diacraft_testkit::picture::{SVG_BLURRED, SVG_GROUPED, SVG_SHAPES, gzip, webp_2x2};
 use serde_json::{Value, json};
 
-use crate::edit::doc;
-use crate::native_common::Dir;
-use crate::pictures::real_png;
+use crate::draw::pictures::pictures::real_png;
+use crate::draw::shapes::edit::doc;
+use crate::support::native_common::Dir;
 use crate::{check_session, run, snapshot};
 
 const NS: &str = "http://www.w3.org/2000/svg";
@@ -95,6 +95,7 @@ fn stand_in(d: &Document, shape: &Shape) -> (u32, u32, Vec<u8>) {
 }
 
 /// The pixel of a stand-in at the share (`x`, `y`) of its width and height, from the top left.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the pixel share is clamped to the picture's last cell")]
 fn pixel(of: &(u32, u32, Vec<u8>), x: f64, y: f64) -> [u8; 4] {
     let (w, h, px) = of;
     let at = |share: f64, size: u32| ((share * f64::from(size)) as usize).min(size as usize - 1);
@@ -381,7 +382,7 @@ fn v29_a_copied_svg_file_pastes_as_a_picture_and_svg_data_as_shapes() {
         near("width", number(&shapes[0], "Width"), 400.0 / 96.0);
         assert!(doc(&s).page(1).unwrap().shapes.iter().all(|s| s.text.is_none()), "no text box");
     }
-    // SVG data a program puts on the clipboard is shapes, as before.
+    // SVG data a program puts on the clipboard is shapes.
     let read = match external::read(Kind::Svg, SVG_SHAPES) {
         Ok(external::Read::Content(content)) => Arc::from(content),
         other => panic!("{other:?}"),

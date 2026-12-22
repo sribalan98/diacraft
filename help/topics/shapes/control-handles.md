@@ -20,7 +20,7 @@ Press [Esc](key:Escape) before you let go to leave the shape as it was. A click 
 
 A handle may move along one direction only. For example, the handles of the Embellishments frames and borders move along the length of the shape and stay on its edge. Dragging up or down then changes nothing on that side.
 
-A handle moves with the shape. When the shape is turned, the handle is turned with it, and a drag works along the shape's own sides. When you resize the shape later, the handle keeps its place in the way the shape says: in proportion to the size, or a fixed distance from an edge or the middle.
+A handle moves with the shape. When the shape is turned, the handle is turned with it, and a drag works along the shape's own sides. A later resize keeps the handle's place as the shape says: in proportion to the size, or at a fixed distance from an edge or the middle.
 
 ## When a shape shows no handle {#none}
 
@@ -38,6 +38,6 @@ On a right-angle connector, a yellow handle that moves the label can lie on othe
 
 Each handle is a row of the **Controls** section in the ShapeSheet. Type a new X or Y there to move it. A program can list the handles with [List control handles](cmd:shape.controls) and drag one with [Move Control Handle](cmd:shape.move_control).
 
-## Not available yet {#later}
+## Limits {#later}
 
-A dragged handle does not glue to another shape yet. The drag does not snap to the grid, and the outline of the shape is shown in its new form only when you let go.
+A dragged handle does not glue to another shape. The drag does not snap to the grid, and the outline of the shape is shown in its new form only when you let go.

@@ -3,6 +3,10 @@ use super::*;
 /// The row that adds and removes the paper reads what a press on it does; the row of another command keeps its caption.
 #[test]
 fn menu_item_now_reads_remove_paper_on_a_page_that_has_the_paper() {
+    let mut session = diacraft_engine::Session::new();
+    session.execute("file.new", &json!({})).unwrap();
+    let mut app = DiacraftApp::new(session, None);
+    let paper = Ctl { label: "Add Paper", command: Some("format.paper"), ..super::super::spec::c("AddPaper", icons::Icon::of(icons::Base::Rect)) };
     let other = Ctl { command: Some("format.backgroundColor"), label: "Background Color", ..paper };
     assert_eq!(menu_item_now(&app, &paper).label, "Add Paper");
     app.execute("page.design_background", &json!({ "design": "sketch-paper" })).unwrap();
@@ -15,6 +19,8 @@ fn menu_item_now_reads_remove_paper_on_a_page_that_has_the_paper() {
 /// vertical tool and its name and tip follow the row chosen last.
 #[test]
 fn the_text_box_button_keeps_its_caption_after_vertical_is_chosen() {
+    let mut session = diacraft_engine::Session::new();
+    session.execute("file.new", &json!({})).unwrap();
     let mut app = DiacraftApp::new(session, None).with_language_override("en");
     app.follow_display_language();
     let split = spec::tab_by_label("Insert")

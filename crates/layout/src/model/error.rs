@@ -1,3 +1,6 @@
+//! Why a layout was not made.
+
+use std::fmt;
 
 /// Why a layout was not made. The shapes are not changed: a layout only gives places.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -18,4 +21,3 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
-

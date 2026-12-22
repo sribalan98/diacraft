@@ -6,12 +6,18 @@
 //! what undo takes back). A command in none of a table fails its sweep, so a new command has to be
 //! looked at, not skipped.
 
+mod params;
+mod setup;
+mod setup_samples;
+
 use std::collections::HashSet;
 
-use diacraft_engine::draw::actions::{Behaviour, RowBehaviour, testing};
 use diacraft_engine::{EngineError, Session, command_specs, find_command, param_keys};
 use diacraft_testkit::strategies::junk_values;
 use serde_json::{Value, json};
+
+pub(crate) use setup_samples::{declared_default_size, set_up, undoable_samples};
+use setup_samples::{early_setup, org_chart_setup, rich_session, structure_setup, sweep_svg, third_shape_for};
 
 use crate::{blank_session, check_session, run, session_with_history, snapshot};
 
@@ -150,7 +156,7 @@ const EMPTY_PARAMS: &[(&str, WithEmptyParams)] = &[
     ("edit.replace", WithEmptyParams::NeedsParams),
     ("edit.cut", WithEmptyParams::NeedsParams),
     ("edit.paste", WithEmptyParams::NothingYet),
-    // Not enabled until a window has received another program's data.
+    // Paste from another program is not enabled until a window has received another program's data.
     ("edit.paste_external", WithEmptyParams::NothingYet),
     // The link's address is named.
     ("edit.paste_hyperlink", WithEmptyParams::NeedsParams),
@@ -212,6 +218,8 @@ const EMPTY_PARAMS: &[(&str, WithEmptyParams)] = &[
     ("shape.set_end", WithEmptyParams::NeedsParams),
     ("shape.set_length", WithEmptyParams::NeedsParams),
     ("shape.placement", WithEmptyParams::NeedsParams),
+    // The members of a group are asked by its id.
+    ("shape.members", WithEmptyParams::NeedsParams),
     // A query of the edges of the shapes named.
     ("shape.connection_edges", WithEmptyParams::NeedsParams),
     // Doubles or halves the connection points of the shapes named.
@@ -595,6 +603,7 @@ const QUERIES: &[&str] = &[
     "theme.preview",
     "theme.apply_to_new_shapes",
     "shape.placement",
+    "shape.members",
     "shape.behavior",
     "shape.screen_tip",
     "shape.protection",
@@ -665,49 +674,49 @@ const QUERIES: &[&str] = &[
 
 /// Commands that change the document without being an undo step, with the reason. A command that is
 /// neither here, in `QUERIES` nor in `undoable_samples` fails `every_command_undoes_exactly`.
-const EXCLUDED: &[(&str, &str)] = &[
+#[rustfmt::skip] const EXCLUDED: &[(&str, &str)] = &[
     (
         "spelling.ignore",
-        "the places Ignore passed over are the session's and not the drawing's, so it is no undo step; tests/it/proof_ignore.rs holds it",
+        "the places Ignore passed over are the session's and not the drawing's, so it is no undo step; integration-tests/crates/engine/it/proof/proof_ignore.rs holds it",
     ),
-    ("spelling.ignore_all", "the Ignore All list is the session's and not the drawing's, so it is no undo step; tests/it/proof_edits.rs holds it"),
-    ("dictionary.add_word", "a setting of the person, not of a drawing, so it is no undo step; tests/it/proof_commands.rs holds it"),
-    ("dictionary.remove_word", "a setting of the person, not of a drawing, so it is no undo step; tests/it/proof_commands.rs holds it"),
-    ("dictionary.new", "a setting of the person, not of a drawing, so it is no undo step; tests/it/proof_commands.rs holds it"),
-    ("dictionary.attach", "a setting of the person, not of a drawing, so it is no undo step; tests/it/proof_commands.rs holds it"),
-    ("dictionary.detach", "a setting of the person, not of a drawing, so it is no undo step; tests/it/proof_commands.rs holds it"),
-    ("dictionary.set_default", "a setting of the person, not of a drawing, so it is no undo step; tests/it/proof_commands.rs holds it"),
-    ("dictionary.set_language", "a setting of the person, not of a drawing, so it is no undo step; tests/it/proof_commands.rs holds it"),
-    ("dictionary.clear", "a setting of the person, not of a drawing, so it is no undo step; tests/it/proof_commands.rs holds it"),
-    ("proofing.options", "a setting of the person, not of a drawing, so it is no undo step; tests/it/proof_commands.rs holds it"),
-    ("language.add_dictionary", "a setting of the person, not of a drawing, so it is no undo step; tests/it/proof_commands.rs holds it"),
-    ("language.remove_dictionary", "a setting of the person, not of a drawing, so it is no undo step; tests/it/proof_commands.rs holds it"),
+    ("spelling.ignore_all", "the Ignore All list is the session's and not the drawing's, so it is no undo step; integration-tests/crates/engine/it/proof/proof_edits.rs holds it"),
+    ("dictionary.add_word", "a setting of the person, not of a drawing, so it is no undo step; integration-tests/crates/engine/it/proof/proof_commands.rs holds it"),
+    ("dictionary.remove_word", "a setting of the person, not of a drawing, so it is no undo step; integration-tests/crates/engine/it/proof/proof_commands.rs holds it"),
+    ("dictionary.new", "a setting of the person, not of a drawing, so it is no undo step; integration-tests/crates/engine/it/proof/proof_commands.rs holds it"),
+    ("dictionary.attach", "a setting of the person, not of a drawing, so it is no undo step; integration-tests/crates/engine/it/proof/proof_commands.rs holds it"),
+    ("dictionary.detach", "a setting of the person, not of a drawing, so it is no undo step; integration-tests/crates/engine/it/proof/proof_commands.rs holds it"),
+    ("dictionary.set_default", "a setting of the person, not of a drawing, so it is no undo step; integration-tests/crates/engine/it/proof/proof_commands.rs holds it"),
+    ("dictionary.set_language", "a setting of the person, not of a drawing, so it is no undo step; integration-tests/crates/engine/it/proof/proof_commands.rs holds it"),
+    ("dictionary.clear", "a setting of the person, not of a drawing, so it is no undo step; integration-tests/crates/engine/it/proof/proof_commands.rs holds it"),
+    ("proofing.options", "a setting of the person, not of a drawing, so it is no undo step; integration-tests/crates/engine/it/proof/proof_commands.rs holds it"),
+    ("language.add_dictionary", "a setting of the person, not of a drawing, so it is no undo step; integration-tests/crates/engine/it/proof/proof_commands.rs holds it"),
+    ("language.remove_dictionary", "a setting of the person, not of a drawing, so it is no undo step; integration-tests/crates/engine/it/proof/proof_commands.rs holds it"),
     (
         "document.activate",
-        "switches the document the other commands work on and changes none, so it is no undo step; tests/it/side_documents.rs holds it",
+        "switches the document the other commands work on and changes none, so it is no undo step; integration-tests/crates/engine/it/session/side_documents.rs holds it",
     ),
     (
         "document.run",
-        "runs another command in a document, whose undo step is that document's and not the call's; tests/it/side_documents.rs holds it",
+        "runs another command in a document, whose undo step is that document's and not the call's; integration-tests/crates/engine/it/session/side_documents.rs holds it",
     ),
     (
         "master.edit",
-        "opens a master window, a document of its own that becomes the active one, and changes the drawing in no way, so it is no undo step; tests/it/master_window.rs holds it",
+        "opens a master window, a document of its own that becomes the active one, and changes the drawing in no way, so it is no undo step; integration-tests/crates/engine/it/master_window/master_window.rs holds it",
     ),
     (
         "master.close",
-        "closes a master window, whose undo step is the owner's and is named Edit Master, made only by an update and not by the call as such; tests/it/master_window.rs holds it",
+        "closes a master window, whose undo step is the owner's and is named Edit Master, made only by an update and not by the call as such; integration-tests/crates/engine/it/master_window/master_window.rs holds it",
     ),
-    ("data.view", "the window state of the data sets is view state and no undo step; tests/it/data_link.rs holds it"),
-    ("data.link", "needs a data set and shapes to link; tests/it/data_linking.rs holds its one undo step"),
-    ("data.unlink", "needs a data set and shapes to link; tests/it/data_linking.rs holds its one undo step"),
-    ("data.autolink", "needs a data set and shapes to link; tests/it/data_linking.rs holds its one undo step"),
-    ("data.create_shapes", "needs a data set and shapes to link; tests/it/data_linking.rs holds its one undo step"),
-    ("data.refresh", "needs a data set of a file on the disk; tests/it/data_refresh.rs holds its one undo step"),
-    ("data.resolve", "needs a shape in conflict after a refresh of a file; tests/it/data_refresh.rs holds its one undo step"),
+    ("data.view", "the window state of the data sets is view state and no undo step; integration-tests/crates/engine/it/draw/data/data_link.rs holds it"),
+    ("data.link", "needs a data set and shapes to link; integration-tests/crates/engine/it/draw/data/data_linking.rs holds its one undo step"),
+    ("data.unlink", "needs a data set and shapes to link; integration-tests/crates/engine/it/draw/data/data_linking.rs holds its one undo step"),
+    ("data.autolink", "needs a data set and shapes to link; integration-tests/crates/engine/it/draw/data/data_linking.rs holds its one undo step"),
+    ("data.create_shapes", "needs a data set and shapes to link; integration-tests/crates/engine/it/draw/data/data_linking.rs holds its one undo step"),
+    ("data.refresh", "needs a data set of a file on the disk; integration-tests/crates/engine/it/draw/data/data_refresh.rs holds its one undo step"),
+    ("data.resolve", "needs a shape in conflict after a refresh of a file; integration-tests/crates/engine/it/draw/data/data_refresh.rs holds its one undo step"),
     (
         "edit.paste_external",
-        "puts on a page what a window read from another program, which no command can give the session (Session::receive_clipboard); tests/it/external_command.rs holds its one undo step",
+        "puts on a page what a window read from another program, which no command can give the session (Session::receive_clipboard); integration-tests/crates/engine/it/io/clipboard/external_command.rs holds its one undo step",
     ),
     (
         "file.new",
@@ -741,23 +750,23 @@ const EXCLUDED: &[(&str, &str)] = &[
     ),
     (
         "stencil.new",
-        "adds an empty stencil to the session's documents and open stencils, which are not part of the drawing or its history; a failed batch or command puts them back (tests/it/stencil_edit.rs)",
+        "adds an empty stencil to the session's documents and open stencils, which are not part of the drawing or its history; a failed batch or command puts them back (integration-tests/crates/engine/it/stencil/store/stencil_edit.rs)",
     ),
     (
         "stencil.edit",
-        "reads a stencil file as a document the session holds beside the drawing, or ends that; neither is part of the drawing's history (tests/it/stencil_edit.rs)",
+        "reads a stencil file as a document the session holds beside the drawing, or ends that; neither is part of the drawing's history (integration-tests/crates/engine/it/stencil/store/stencil_edit.rs)",
     ),
     (
         "stencil.save",
-        "writes a stencil open for editing to its file: the drawing is not changed and its history is not touched (tests/it/stencil_edit.rs)",
+        "writes a stencil open for editing to its file: the drawing is not changed and its history is not touched (integration-tests/crates/engine/it/stencil/store/stencil_edit.rs)",
     ),
     (
         "stencil.save_as",
-        "writes a stencil to a file the caller gives, and opens the copy of a stencil that cannot be changed: the drawing is not changed and its history is not touched (tests/it/stencil_edit.rs)",
+        "writes a stencil to a file the caller gives, and opens the copy of a stencil that cannot be changed: the drawing is not changed and its history is not touched (integration-tests/crates/engine/it/stencil/store/stencil_edit.rs)",
     ),
     (
         "master.add_to_my_shapes",
-        "adds masters to a stencil of My Shapes: one that is open for editing takes them as a step of its own document, and any other file is written through the session's store; the drawing is not changed and its history is not touched (tests/it/my_shapes.rs)",
+        "adds masters to a stencil of My Shapes: one that is open for editing takes them as a step of its own document, and any other file is written through the session's store; the drawing is not changed and its history is not touched (integration-tests/crates/engine/it/stencil/store/my_shapes.rs)",
     ),
     (
         "stencil.copy",
@@ -765,7 +774,7 @@ const EXCLUDED: &[(&str, &str)] = &[
     ),
     (
         "text.update_fields",
-        "works the text of the fields out again, and a call that finds every field showing what its row gives (the sweep's drawing has none) changes nothing and is no step; a call that changes a text is one undo step (tests/it/fields.rs)",
+        "works the text of the fields out again, and a call that finds every field showing what its row gives (the sweep's drawing has none) changes nothing and is no step; a call that changes a text is one undo step (integration-tests/crates/engine/it/draw/data/fields.rs)",
     ),
     ("edit.undo", "moves back along the history; the step it takes back is put again by edit.redo"),
     ("edit.redo", "moves forward along the history; the step it puts again is taken back by edit.undo"),
@@ -813,13 +822,6 @@ const EXCLUDED: &[(&str, &str)] = &[
     ),
 ];
 
-    std::fs::write(&path, crate::pictures::real_png(8, 8)).unwrap();
-fn sweep_svg() -> String {
-fn org_chart_setup(id: &str) -> Vec<(&'static str, Value)> {
-/// What the ShapeSheet's commands start from (and 5): a cell to write, a section to add: the shape alone (shape 1); a row to add or delete, a section to delete: the
-fn structure_setup(id: &str) -> Option<Vec<(&'static str, Value)>> {
-fn early_setup(id: &str) -> Option<Vec<(&'static str, Value)>> {
-fn third_shape_for(id: &str) -> Option<(&'static str, Value)> {
 /// Text with control characters, as a hostile caller sends for an id or a key: it must never come back
 /// raw in an error message.
 const HOSTILE_TEXT: &[&str] = &["\u{1b}[2Jevil\nline", "tab\there", "nul\0byte", "\u{7f}del", "\u{85}next line", "\r\n\r\n", "\u{202e}rtl override"];
@@ -854,6 +856,8 @@ const COUNTS_OF_CHANGES: &[&str] = &[
     "shapes_linked",
 ];
 
+/// The ids every registered command has, in order.
+const COMMAND_IDS: &[&str] = &[
     "app.version",
     "autoconnect.set",
     "autoconnect.settings",
@@ -1120,6 +1124,7 @@ const COUNTS_OF_CHANGES: &[&str] = &[
     "shape.intersect",
     "shape.join",
     "shape.line_styles",
+    "shape.members",
     "shape.move",
     "shape.move_by",
     "shape.move_control",
@@ -1255,8 +1260,8 @@ const COUNTS_OF_CHANGES: &[&str] = &[
     "timeline.configure",
     "window.settings",
     "window.settings.set",
-        ]
-    );
+];
+
 /// What `{}` does to a command in a session that has a document, both undo and redo steps and
 /// nothing else special.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1277,46 +1282,25 @@ pub(crate) fn setup_for(id: &str) -> Vec<(&'static str, Value)> {
     if let Some(setup) = early_setup(id) {
         return setup;
     }
-        return vec![("process.import_rules", json!({"from": "diacraft"}))];
-        return steps;
-    }
-        return vec![
-            ("shape.drop", json!({"master": "rectangle", "page": 1, "x": 2, "y": 2})),
-        ];
-        return vec![
-        ];
-        return vec![("shape.drop", json!({"master": "rectangle", "page": 1, "x": 2, "y": 2})), ("master.edit", json!({"master": 1}))];
-        return vec![
-            ("shape.drop", json!({"master": "rectangle", "page": 1, "x": 2, "y": 2})),
-            ("sheet.add_section", json!({"id": 1, "section": "Controls"})),
-        ];
-    }
-        return vec![
-        ];
-        return vec![("shape.drop", json!({"master": "rectangle", "page": 1, "x": 2, "y": 2})), ("shapedata.set_add", json!({"name": "Sweep"}))];
-        return vec![
-        ];
-    }
-    if let Some(setup) = structure_setup(id) {
+    if let Some(setup) = setup::diagram_check_setup(id) {
         return setup;
-        return vec![
-        ];
     }
-    if id.starts_with("orgchart.") {
-        return org_chart_setup(id);
-        "calendar.configure" => return vec![("shape.drop", json!({"master": "calendar.month", "page": 1, "x": 5, "y": 4}))],
-        "gantt.chart" | "gantt.task" => return vec![("shape.drop", json!({"master": "gantt.gantt-chart-frame", "page": 1, "x": 3, "y": 6}))],
-        "timeline.configure" => return vec![("shape.drop", json!({"master": "timeline.block-timeline", "page": 1, "x": 5, "y": 4}))],
-            return vec![
-            ];
-        }
-        _ => {}
+    if let Some(setup) = setup::shape_action_and_control_setup(id) {
+        return setup;
     }
+    if let Some(setup) = setup::garden_and_shape_data_setup(id) {
+        return setup;
+    }
+    if let Some(setup) = setup::page_and_schedule_setup(id) {
+        return setup;
+    }
+    let Some(mut setup) = setup::shape_base_setup(id) else {
         return Vec::new();
+    };
+    setup::extend_shape_setup(id, &mut setup);
+    setup::extend_path_setup(id, &mut setup);
+    setup::extend_text_and_connector_setup(id, &mut setup);
     setup
-}
-
-fn rich_session() -> Session {
 }
 
 fn is_internal(e: &EngineError) -> bool {
@@ -1332,7 +1316,7 @@ fn every_command_has_unique_id_and_doc() {
         assert!(!c.label.trim().is_empty(), "`{}` has no label", c.id);
         let segments: Vec<&str> = c.id.split('.').collect();
         assert!(
-            // A word may hold `_` after its first letter: M3's plan names `shape.set_text`.
+            // A word may hold `_` after its first letter: `shape.set_text` has one.
             segments.len() >= 2
                 && segments
                     .iter()
@@ -1349,14 +1333,12 @@ fn every_command_has_unique_id_and_doc() {
     }
     let mut ids: Vec<&str> = specs.iter().map(|c| c.id).collect();
     ids.sort_unstable();
-    assert_eq!(
-        ids,
-        [
+    assert_eq!(ids, COMMAND_IDS);
     assert!(find_command("no.such").is_none());
 }
 
 /// The keys the params documentation of command `id` names, in order.
-fn keys(id: &str) -> Vec<&'static str> {
+pub(crate) fn keys(id: &str) -> Vec<&'static str> {
     param_keys(find_command(id).unwrap().params).unwrap()
 }
 
@@ -1475,7 +1457,7 @@ fn master_new_and_master_properties_give_the_same_icon_size_and_align_name_range
 
 #[test]
 fn the_params_docs_name_the_keys_of_the_shape_and_connector_commands() {
-    // The editing commands keep the names of the M3 plan's table; `page` is optional on all but `shape.drop`.
+    // The editing commands keep the names of the table; `page` is optional on all but `shape.drop`.
     assert_eq!(keys("shape.drop"), ["master", "stencil", "page", "x", "y", "snap", "into_group"]);
     assert_eq!(keys("shape.move"), ["ids", "dx", "dy", "page", "keys", "snap", "into_group"]);
     assert_eq!(keys("shape.resize"), ["id", "ids", "x", "y", "width", "height", "page", "snap"]);
@@ -1529,7 +1511,7 @@ fn the_params_docs_name_the_keys_of_the_shape_and_connector_commands() {
 
 #[test]
 fn the_params_docs_name_the_keys_of_the_effect_commands() {
-    // The five effects beside the shadow. The four a theme answers take `theme`.
+    // The five effects beside the shadow; the four a theme answers take `theme`.
     assert_eq!(keys("shape.reflection"), ["ids", "page", "preset", "transparency", "size", "blur", "distance", "theme"]);
     assert_eq!(keys("shape.glow"), ["ids", "page", "preset", "colour", "size", "transparency", "theme"]);
     assert_eq!(keys("shape.soft_edges"), ["ids", "page", "preset", "size", "theme"]);
@@ -1576,6 +1558,12 @@ fn the_params_docs_name_the_keys_of_the_distribute_commands() {
 
 #[test]
 fn the_params_docs_name_the_keys_of_the_arrange_and_format_commands() {
+    params::assert_arrange_command_keys();
+    params::assert_format_command_keys();
+    params::assert_format_effect_and_text_command_keys();
+    params::assert_insert_tab_command_keys();
+    params::assert_shape_data_command_keys();
+    params::assert_callout_command_keys();
 }
 
 /// The language commands.
@@ -1685,7 +1673,6 @@ fn the_params_docs_name_the_keys_of_the_control_handle_commands() {
     assert_eq!(keys("shape.move_control"), ["id", "row", "x", "y", "dx", "dy", "page"]);
 }
 
-#[test]
 #[test]
 fn the_params_docs_name_the_keys_of_the_my_shapes_commands() {
     assert!(keys("stencil.my_shapes").is_empty());
@@ -1986,13 +1973,13 @@ fn every_command_with_junk_params() {
     );
 }
 
-/// The model a command made survives DiaCraft's own format (the design's section 10, "Commands"): each sample is run in its session, the drawing is saved as `.diacraft`
+/// The model a command made survives DiaCraft's own format: each sample is run in its session, the drawing is saved as `.diacraft`
 /// and opened in a session of its own, and the model after the reopen is the model saved, for a second save of it too. A command whose result the format could not hold would be a drawing that
 /// is lost the first time it is saved.
 #[test]
 fn every_commands_result_survives_a_diacraft_save_and_reopen() {
     let _declared = declared_default_size();
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     let samples = undoable_samples();
     assert!(samples.len() > 40, "the sweep looks at the commands: {}", samples.len());
     for (k, (id, params)) in samples.into_iter().enumerate() {
@@ -2001,10 +1988,10 @@ fn every_commands_result_survives_a_diacraft_save_and_reopen() {
         run(&mut s, id, params.clone());
         let first = dir.path(&format!("c{k}.diacraft"));
         // Every Save As writes its time: both saves below read one pinned clock.
-        s.pin_clock(Some(crate::native_common::PINNED));
+        s.pin_clock(Some(crate::support::native_common::PINNED));
         run(&mut s, "file.save_as", json!({ "path": first }));
         let mut again = Session::isolated();
-        again.pin_clock(Some(crate::native_common::PINNED));
+        again.pin_clock(Some(crate::support::native_common::PINNED));
         run(&mut again, "file.open", json!({ "path": first }));
         assert!(s.document() == again.document(), "after `{id}` {params}: the model read back is not the model saved");
         check_session(&again).unwrap_or_else(|e| panic!("after `{id}` {params}: {e}"));
@@ -2018,13 +2005,13 @@ fn every_commands_result_survives_a_diacraft_save_and_reopen() {
     }
 }
 
-/// **The design's section 10, "Commands".** The result of every undoable command is saved as **both foreign formats** and read back through the real readers, and then
+/// **Saving as both foreign formats.** The result of every undoable command is saved as **both foreign formats** and read back through the real readers, and then
 /// **across**: the VSDX file is opened and saved as an `.odg`, the `.odg` is opened and saved as a VSDX type. Each save answers the `carried` field, and **none is refused** but for one thing the
-/// target cannot represent (the design's short list), refused in words with nothing written: a text on a position's picture. A background page is written as a master page.
+/// target cannot represent, refused in words with nothing written: a text on a position's picture. A background page is written as a master page.
 #[test]
 fn every_commands_result_saves_as_both_foreign_formats_and_reads_back() {
     let _declared = declared_default_size();
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     let samples = undoable_samples();
     assert!(samples.len() > 40, "the sweep looks at the commands: {}", samples.len());
     let made = |id: &str, params: &Value| {
@@ -2201,10 +2188,10 @@ fn history_marks(s: &Session) -> (usize, usize, u64, bool) {
     (s.history().map_or(0, |h| h.undo_len()), s.history().map_or(0, |h| h.redo_len()), s.revision(), s.is_dirty())
 }
 
-/// **An edit that leaves the drawing as it was is no undo step, moves no revision and does not make the drawing unsaved, whichever command made it** (a move by nothing and a
-/// reconnect to the place the end is at made a step of the history on a drawing that was the same, and a call of the sweep's commands run twice did so all over). Each sample is run, and
-/// then run again (or its call that changes nothing, `CHANGE_NOTHING`): when the second call leaves the document as it was it leaves the history, the revision and the unsaved mark as
-/// they were, and when it changes the document it is one step and the revision moves. A call that changes nothing counts nothing in its answer (`moved` 0, `changed` false).
+/// **An edit that leaves the drawing as it was is no undo step, moves no revision and does not make the drawing unsaved, whichever command made it**
+/// (a move by nothing, a reconnect to where the end is). Each sample is run, and then run again (or its call that changes nothing, `CHANGE_NOTHING`):
+/// when the second call leaves the document as it was it leaves the history, the revision and the unsaved mark as they were, and when it changes the
+/// document it is one step and the revision moves. A call that changes nothing counts nothing in its answer (`moved` 0, `changed` false).
 #[test]
 fn a_call_that_leaves_the_drawing_as_it_was_is_no_step_no_revision_and_no_unsaved_mark() {
     let _declared = declared_default_size();

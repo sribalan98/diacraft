@@ -14,7 +14,7 @@
        another site: no script, style or font by URL, and nothing inline (no style element, no script, no style
        attribute), so the page runs under the website's content security policy for the app (`script-src 'self'
        'wasm-unsafe-eval'`, `style-src 'self'`). The colours are in page.css and are the theme tokens'
-       (crates/ui-egui/src/theme.rs, the canvas and the status text), kept in step by a test. -->
+       (crates/ui-egui/src/window/theme.rs, the canvas and the status text), kept in step by a test. -->
   <link data-trunk rel="icon" href="../../assets/branding/diacraft-icon-256.png" type="image/png" />
   <!-- The web app manifest: what lets a browser open the app in a window of its own, where the keys a tab keeps (Ctrl+N, Ctrl+W) go to the page. Its name is not `manifest.json`, which is
        the module's list of parts. Trunk copies the manifest and the two icons it names beside the page, as they are. The app needs no service worker: Chrome and Edge install a page

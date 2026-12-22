@@ -1,10 +1,12 @@
-//! DiaCraft's own drawings said "1 font is missing" after a Save As `.odg`. The face was `Arial`, the one row the VSDX writer puts in the font table of a drawing whose table is empty
-//! (MS-VSDX asks for a row, and nothing names it): a drawing made from a built-in template holds it (the template is made as the bytes of a `.vstx` and read back), and so does every VSDX file DiaCraft
-//! writes from a new drawing. An `.odg` declares the faces its texts use, and DiaCraft's document file inside it carries the faces that hold more than a name, so the face was in no part of the file,
-//! and the check after the save counted it. **A face that is its name and nothing more is looked for in the file only where a cell names it** (the check's rule since this task): such a row says
-//! nothing a cell does not, and a face a text uses, or one that holds more than its name, is still a missing font when the file lacks it.
+//! DiaCraft's own drawings say no font is missing after a Save As `.odg`. The face looked for is `Arial`, the one row the VSDX writer puts in the
+//! font table of a drawing whose table is empty (MS-VSDX asks for a row, and nothing names it): a drawing made from a built-in template holds it (the
+//! template is made as the bytes of a `.vstx` and read back), and so does every VSDX file DiaCraft writes from a new drawing. An `.odg` declares the
+//! faces its texts use, and DiaCraft's document file inside it carries the faces that hold more than a name, so the face is in no part of the file,
+//! and the check after the save does not count it. **A face that is its name and nothing more is looked for in the file only where a cell names it**:
+//! such a row says nothing a cell does not, and a face a text uses, or one that holds more than its name, is still a missing font when the file lacks
+//! it.
 //!
-//! Red on `d2605d1c`: each built-in template saved as `.odg`, a VSDX file DiaCraft wrote reopened and saved as `.odg`, and a drawing with a text in a font of its own, said "1 font is missing".
+//! Each built-in template saved as `.odg`, a VSDX file DiaCraft wrote reopened and saved as `.odg`, and a drawing with a text in a font of its own, has no font missing.
 
 use std::sync::Arc;
 
@@ -12,8 +14,8 @@ use diacraft_engine::check;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::native_common::{Dir, opened, pinned};
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
 
 /// The words of the classes a save's `checked` field names, or `null` for a save that was not checked.
 fn classes(said: &Value) -> Value {
@@ -96,7 +98,7 @@ fn the_face_a_text_uses_comes_back_and_the_row_nothing_names_is_no_loss() {
     let said = run(&mut s, "file.save_as", json!({ "path": dir.path("text.odg") }));
     assert_eq!(said["checked"]["done"], json!(true), "{said}");
     assert!(!names_fonts(&said), "{}", classes(&said));
-    let content = crate::odg_build::part_of(&dir.read("text.odg"), "content.xml");
+    let content = crate::support::odg_build::part_of(&dir.read("text.odg"), "content.xml");
     assert!(content.contains("svg:font-family=\"'Liberation Serif'\""), "the file declares the face of the text: {content}");
     let reopened = opened(&dir.path("text.odg"));
     let faces: Vec<String> = reopened.document().unwrap().fonts.iter().map(|f| f.name_u.to_string()).collect();
@@ -109,7 +111,7 @@ fn a_face_a_text_uses_that_the_file_lacks_is_still_a_missing_font() {
     let dir = Dir::new();
     let mut s = with_a_text_in("Liberation Serif");
     let lose = |doc: &mut diacraft_doc::Document| Arc::make_mut(&mut doc.fonts).retain(|f| &*f.name_u != "Liberation Serif");
-    let said = check::with_tamper(lose, || run(&mut s, "file.save_as", json!({ "path": dir.path("lost.odg") })));
+    let said = check::seams::with_tamper(lose, || run(&mut s, "file.save_as", json!({ "path": dir.path("lost.odg") })));
     assert_eq!(said["checked"]["classes"], json!([{ "class": "fonts", "words": "1 font is missing", "count": 1 }]), "{said}");
 }
 
@@ -129,6 +131,6 @@ fn a_face_with_attributes_that_the_file_lacks_is_a_missing_font_though_nothing_n
     assert!(!names_fonts(&said), "the face rides and comes back: {}", classes(&said));
     let mut s = opened(&path);
     let lose = |doc: &mut diacraft_doc::Document| Arc::make_mut(&mut doc.fonts).clear();
-    let said = check::with_tamper(lose, || run(&mut s, "file.save_as", json!({ "path": dir.path("lost.odg") })));
+    let said = check::seams::with_tamper(lose, || run(&mut s, "file.save_as", json!({ "path": dir.path("lost.odg") })));
     assert_eq!(said["checked"]["classes"], json!([{ "class": "fonts", "words": "1 font is missing", "count": 1 }]), "{said}");
 }

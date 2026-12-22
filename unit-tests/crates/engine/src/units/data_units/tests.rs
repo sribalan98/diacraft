@@ -7,9 +7,11 @@ fn the_lists_hold_what_the_dialog_shows() {
     assert_eq!(NUMBER_UNITS.len(), 21);
     let greyed: Vec<&str> = NUMBER_UNITS.iter().filter(|u| u.code == UnitCode::Unknown).map(|u| u.name).collect();
     assert_eq!(greyed, ["Deg-Min-Sec", "Min-Sec", "Seconds"]);
+    // The duration order is the one read on 2026-12-13.
     assert_eq!(DURATION_UNITS.map(|u| u.name), ["Days", "Weeks", "Hours", "Minutes", "Seconds"]);
 }
 
+/// The order read on 2026-12-13 in the reference's Measurement units list.
 #[test]
 fn the_measurement_units_are_in_the_order_census_c_ldb_7_read() {
     assert_eq!(
@@ -40,6 +42,7 @@ fn the_measurement_units_are_in_the_order_census_c_ldb_7_read() {
     );
 }
 
+/// The order read on 2026-12-13 in the reference's Duration units list.
 #[test]
 fn the_duration_units_are_in_the_order_census_c_ldb_7_read() {
     assert_eq!(DURATION_UNITS.map(|unit| unit.name), ["Days", "Weeks", "Hours", "Minutes", "Seconds"]);

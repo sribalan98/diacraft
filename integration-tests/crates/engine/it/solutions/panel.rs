@@ -3,7 +3,7 @@
 //!
 //! The parts are synthetic: shapes that hold the marker, the rows and the connection points the design gives each part, which is what the stencil's masters hold.
 //! The place of a space is worked out here from the design's grid and not from the engine's code, so that the tests hold the two to the same numbers.
-
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 use std::sync::Arc;
 
 use diacraft_doc::{
@@ -14,7 +14,7 @@ use diacraft_engine::Session;
 use proptest::prelude::*;
 use serde_json::{Value, json};
 
-use crate::stencil_open::Dir;
+use crate::stencil::store::stencil_open::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 // ------------------------------------------------------------------------------------------------------------------ the grid
@@ -24,7 +24,6 @@ const WIDTH: f64 = 3.4;
 
 /// The enclosure most tests use: 12 spaces, pinned at (4, 5).
 const E: (f64, f64) = (4.0, 5.0);
-
 
 /// A part: a box of `size` pinned at its middle at `pin`, with the marker, its `User` rows, its Shape Data and a connection point in the middle of each side.
 #[derive(Clone, Debug)]
@@ -48,6 +47,8 @@ struct Circuit {
     symbol: u32,
     load: u32,
     connector: u32,
+}
+
 impl Part {
     fn new(word: &'static str, pin: (f64, f64)) -> Part {
         let size = match word {
@@ -215,6 +216,7 @@ fn cells(list: Vec<(&str, Cell)>) -> diacraft_doc::Cells {
 fn named_row(name: &str, cell: Cell) -> Arc<Row> {
     Arc::new(Row { name: Some(Arc::from(name)), cells: cells(vec![("Value", cell)]), ..Row::default() })
 }
+
 /// An enclosure of `spaces` spaces pinned at `at`, as the stencil draws it at 1:1.
 fn enclosure_part(at: (f64, f64), spaces: u32) -> Part {
     let word = match spaces {
@@ -329,6 +331,7 @@ fn breaker(s: &mut Session, spaces: u32, n: u32, circuit: &str) -> u32 {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "an enclosure holds a few dozen spaces")]
 fn a_part_snaps_to_the_space_under_its_pin() {
     let (mut s, _) = panel(12);
     let aim = space(E, 12, 3);
@@ -633,8 +636,6 @@ fn a_moved_enclosure_carries_its_parts() {
     assert!(close(pin(&s, a), where_they_were.0) && close(pin(&s, double), where_they_were.1));
     assert_eq!((conflict(&s, a), conflict(&s, double)), ("0".to_owned(), "0".to_owned()));
     assert_eq!(inspect(&mut s)["enclosures"], json!([]));
-}
-
 }
 
 fn circuit() -> Circuit {

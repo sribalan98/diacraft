@@ -9,9 +9,9 @@
 
 use diacraft_odg::{Form, Limits, OriginalPackage, WriteOptions, compare_content, write_with};
 
-use crate::build::DRAWING;
-use crate::drawing::{Drawing, meta_with, settings};
-use crate::write_core::{move_by, open_bytes};
+use crate::support::build::DRAWING;
+use crate::support::drawing::{Drawing, meta_with, settings};
+use crate::write::plan::write_core::{move_by, open_bytes};
 
 /// A picture's bytes: a PNG header and a few bytes, enough for an entry the check compares byte for byte.
 const PICTURE: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x02\x00\x00\x00\x02\x08\x02\x00\x00\x00salt";
@@ -60,6 +60,8 @@ struct Seen {
     before: u64,
     after: u64,
     already: bool,
+}
+
 /// A salt: a change to the text of one part, or `None` where the part has no place for it.
 type Salt = fn(&str) -> Option<String>;
 
@@ -196,8 +198,6 @@ fn plant_in_package(bytes: &[u8], name: &str, salt: Salt) -> Option<Vec<u8>> {
     let salted = salt(&text).filter(|s| *s != text)?;
     *data = salted.into_bytes();
     Some(raw_package(&parts))
-}
-
 }
 
 /// Whether every difference the salt makes against the written file is at a place the source and the written file already differ at, or inside one: the path of each

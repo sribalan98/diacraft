@@ -12,7 +12,7 @@ use diacraft_ui_egui::render_worker::{Drawer, Job, MakeDrawer, bundled_drawer};
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{click_at, edit_window, key, three_shapes, type_text};
+use crate::edit::text::editing::{click_at, edit_window, key, three_shapes, type_text};
 use crate::support::{Rest, Window, click, elements_named, fast_window, move_to, run_command};
 
 const WIDE: [f32; 2] = [1280.0, 900.0];
@@ -613,4 +613,37 @@ fn a_page_past_the_budget_has_no_preview_and_says_why_once() {
     let words = w.state().window_state()["themePreview"]["refused"].as_str().unwrap_or_default().to_owned();
     assert!(words.contains("more than") && words.contains("apply the theme to see it"), "{words:?}");
     assert_eq!(w.state().window_state()["themePreview"]["made"], 0);
+}
+
+/// The hue of a red with a trace of blue is over 359, the end of the Hue box: showing the HSL boxes leaves the colour as it is.
+#[test]
+fn showing_the_hsl_boxes_changes_no_colour() {
+    let (mut w, ids) = themed("tidepool");
+    run_command(&mut w, "shape.format", json!({"ids": [ids[2]], "fill": "#ff0001"}));
+    open_fill_menu(&mut w);
+    hit(&mut w, "palette.fill.more");
+    hit(&mut w, "colors.tab.custom");
+    assert_eq!(w.state().window_state()["colorsDialog"]["new"], "#ff0001");
+    hit(&mut w, "colors.model.hsl");
+    assert_eq!(w.state().window_state()["colorsDialog"]["new"], "#ff0001", "the boxes changed the colour with no touch of the person's");
+}
+
+/// OK right after a word that is no colour is refused in words, the second time as the first: the dialog stays, and the shape does not get the colour from before the typing.
+#[test]
+fn ok_after_a_hex_text_that_is_no_colour_is_refused_each_time() {
+    let (mut w, ids) = themed("tidepool");
+    let steps = w.state().session().history().unwrap().undo_len();
+    open_fill_menu(&mut w);
+    hit(&mut w, "palette.fill.more");
+    hit(&mut w, "colors.tab.custom");
+    for word in ["blue", "green"] {
+        hit(&mut w, "colors.hex");
+        key(&mut w, Key::A, Modifiers::COMMAND);
+        type_text(&mut w, word);
+        hit(&mut w, "colors.ok");
+        let dialog = w.state().window_state()["colorsDialog"].clone();
+        let refused = dialog["error"].as_str().is_some_and(|e| e.contains("#RRGGBB"));
+        assert!(refused, "OK took {word}, which is no colour, and closed the dialog: {dialog}");
+    }
+    assert_eq!(w.state().session().history().unwrap().undo_len(), steps, "the fill of {} was written", ids[2]);
 }

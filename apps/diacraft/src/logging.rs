@@ -1,32 +1,25 @@
 //! The desktop app's logger: `log::` records go to standard error and to a log file.
 //!
-//! Without a logger every `log::warn!` and `log::error!` in the workspace (a panic the engine's guard
-//! recovered from, a control port that was busy) would vanish, and a launch from a desktop menu has no
-//! terminal. So the file is what a bug report can attach: `<config>/diacraft/logs/diacraft.log`, where
-//! `<config>` is the platform's settings folder (`$XDG_CONFIG_HOME` or `~/.config`; `~/Library/Application
-//! Support`; `%APPDATA%`). Each start moves the previous log to `diacraft.1.log` (and that one to `.2`), so the
-//! log of a run that crashed survives the next two starts, and the file stops growing at [`MAX_FILE_BYTES`].
-//! A run with `DIACRAFT_NO_PREFS` set, or with an empty `DIACRAFT_CONFIG_DIR`, keeps no file: it logs to standard error only, so a test run does not
-//! rotate away the logs of the person's own runs. A `DIACRAFT_CONFIG_DIR` that names a folder moves the settings there, and the log goes to its `logs` folder.
-//! A file named `portable` next to the program (next to the `.app` on macOS) moves both to `config` beside the program, as craft-settings does.
+//! A launch from a desktop menu has no terminal, so without the file every `log::warn!` and `log::error!` of the workspace would vanish: the
+//! file is what a bug report attaches. `docs/control-protocol.md`, "The logger", gives where it is, how each start rotates it and the levels;
+//! a run that keeps no settings keeps no file, so a test run does not rotate away the person's logs. In `RUST_LOG`, a directive ending in `*`
+//! matches every target that starts with it (`diacraft*=debug`). The file stops growing at [`MAX_FILE_BYTES`].
 //!
-//! Levels: `info` for DiaCraft's own crates and `warn` for everything else (wgpu and naga are chatty).
-//! `RUST_LOG` replaces that with env_logger-style directives: `debug`, `warn,diacraft_engine=trace`. A
-//! directive ending in `*` matches every target that starts with it (`diacraft*=debug`).
-//!
-//! Records logged before the log folder is known are kept (up to [`MAX_PENDING`]) and written once the file
-//! is attached. Writing never panics: a file that cannot be made or written leaves standard error the only sink.
-//!
-//! A record is handed to the system as it is logged, so a program that crashes leaves its log up to the last record. `log::logger().flush()` ([`AppLogger::flush`]) also has the system write
-//! the file to the disk, which is what a machine that goes down (a graphics driver's reset that ends in a blue screen) needs: the start calls it before it tests a graphics adapter
-//! So that the next report shows which one the start died on.
+//! Records logged before the log folder is known are kept (up to [`MAX_PENDING`]) and written once the file is attached. Writing never panics:
+//! a file that cannot be made or written leaves standard error the only sink. A record is handed to the system as it is logged, and a flush
+//! ([`AppLogger::flush`](log::Log::flush)) has the system write the file to the disk: the start flushes before each graphics test.
+
+mod app_logger;
+mod filter;
+mod sink;
+
+pub use app_logger::{AppLogger, KEEP, LOG_FILE, MAX_FILE_BYTES, format_line, rotate, timestamp};
+pub use filter::Filter;
+pub use sink::{MAX_PENDING, Sink};
 
 use std::ffi::{OsStr, OsString};
-use std::fs::File;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock, PoisonError};
-use log::LevelFilter;
+use std::sync::OnceLock;
 
 /// The empty file that asks for the settings and the logs in [`PORTABLE_CONFIG`] beside the program (craft-settings' portable rule).
 pub const PORTABLE_MARKER: &str = "portable";
@@ -37,7 +30,6 @@ pub const PORTABLE_CONFIG: &str = "config";
 /// The filter when `RUST_LOG` is unset or empty.
 pub const DEFAULT_FILTER: &str = "warn,diacraft*=info";
 
-    filter: Filter,
 /// The installed logger ([`install`]); `None` before it.
 static LOGGER: OnceLock<AppLogger> = OnceLock::new();
 
@@ -88,12 +80,6 @@ fn portable_base(os: &str, exe_dir: &Path) -> PathBuf {
     }
     exe_dir.to_path_buf()
 }
-
-/// [`log_dir_in`] without a program's folder: the tests of the platform's own places call this.
-pub fn log_dir_with(os: &str, env: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
-    log_dir_in(os, env, None)
-}
-
 
 /// The log file this run's logger made, for the message of a start that failed (`failure`): `None` before the logger is installed and attached, and when the run keeps no file.
 pub fn log_file() -> Option<PathBuf> {

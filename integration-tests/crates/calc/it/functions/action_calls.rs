@@ -1,5 +1,5 @@
 //! The run of one action cell: what `action_calls` finds in its formula, and
-//! what its writes leave. The whole item, with its undo step and the drawing worked out again, is `crates/engine/tests/it/action_set_cells.rs`.
+//! what its writes leave. The whole item, with its undo step and the drawing worked out again, is `integration-tests/crates/engine/it/draw/actions/action_set_cells.rs`.
 
 use diacraft_calc::rules::MAX_SETF_WRITES;
 use diacraft_calc::{ActionCalls, ActionWrites, Budget, CellAddress, EvalOptions, Scope, action_calls, commit_in};

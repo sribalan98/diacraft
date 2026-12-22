@@ -1,3 +1,8 @@
+//! A colour of the designs.
+
+use diacraft_doc::Cell;
+use diacraft_doc::Value;
+
 /// A colour of the designs. Each design lists the inks it may use.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Ink {
@@ -32,8 +37,8 @@ impl Ink {
     }
 
     /// The cell that holds the ink: the call and its value, as the formatting commands write a colour.
+    pub(super) fn cell(self) -> Cell {
         let (r, g, b) = self.rgb();
         Cell::with_formula(&format!("RGB({r},{g},{b})"), Some(Value::from_text(&format!("#{r:02x}{g:02x}{b:02x}"))))
     }
 }
-

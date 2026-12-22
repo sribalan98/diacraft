@@ -1,3 +1,9 @@
+use super::*;
+
+pub(super) fn area() -> Rect {
+    Rect::from_min_size(pos2(0.0, 0.0), vec2(800.0, 600.0))
+}
+
 #[test]
 fn dragging_the_rectangle_pans_the_page_the_other_way_by_the_same_inches() {
     let m = Map::new((10.0, 8.0), 240.0, pos2(0.0, 0.0)).unwrap();

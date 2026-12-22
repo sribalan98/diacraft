@@ -11,4 +11,3 @@ fn the_columns_of_pairs_are_one_to_three_by_the_width_for_any_input() {
         assert_eq!(pair_columns(odd), 1, "{odd}");
     }
 }
-

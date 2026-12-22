@@ -7,7 +7,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 use crate::TempDir;
-use crate::packaging::{elf, index_of, names, program, programs, say, stand_in_cli, stencil_files, write_script};
+use crate::ci::packaging::{elf, index_of, names, program, programs, say, stand_in_cli, stencil_files, write_script};
 
 /// The libraries the programs load by name when they start. The names are the ones the crates that load them hold (`x11rb` loads `libxcb.so.1`, `ash` `libvulkan.so.1`, `winit`'s
 /// `x11-dl` the X libraries, `wayland-sys` the Wayland ones, and so on). Whether a program's build shows its names to a scan of its bytes is up to the compiler: a short name can be
@@ -170,7 +170,7 @@ fn an_rpm_puts_the_programs_the_entry_the_icon_and_the_licences_where_fedora_loo
     let (dir, rpm) = built("0.2.0");
     let listing = query(&rpm, &["-l"]);
     let paths: Vec<&str> = listing.lines().collect();
-    crate::packaging::assert_document_files(&paths, "/usr/share");
+    crate::ci::packaging::assert_document_files(&paths, "/usr/share");
     for path in [
         "/usr/bin/diacraft",
         "/usr/bin/diacraft-cli",
@@ -347,7 +347,7 @@ fn a_command_line_that_runs_has_its_completions_in_the_package_and_the_other_cpu
     }
 }
 
-/// A build of the command line from before a change answers `completions` with an error: the package is made without them, and the script says so. (The real programs of the tests,
+/// A build of the command line from before completions answers `completions` with an error: the package is made without them, and the script says so. (The real programs of the tests,
 /// copies of `true`, are written with no right to run, which the script counts as the same: a command line with no completions to write. The test above, which lists the package,
 /// also tries a copy that may run and answers with nothing.)
 #[test]

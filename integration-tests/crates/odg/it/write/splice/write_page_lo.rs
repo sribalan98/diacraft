@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use diacraft_doc::Document;
 
-use crate::write_core::{Open, open, real};
-use crate::write_new::rectangle;
-use crate::write_page_ops::{new_page, page_mut, pages_of};
+use crate::write::plan::write_core::{Open, open, real};
+use crate::write::shapes::write_new::rectangle;
+use crate::write::splice::write_page_ops::{new_page, page_mut, pages_of};
 
 fn write(name: &str, o: &Open) {
     let Ok(dir) = std::env::var("ODG12P_LO_DIR") else { return };
@@ -46,8 +46,8 @@ fn the_files_for_the_black_box_check_of_pages() {
     let mut wide = new_page(&o.doc, 2, "Wide", vec![rectangle(1, "Box", (3.0, 3.0, 4.0, 2.0))]);
     {
         let sheet = Arc::make_mut(&mut wide.sheet);
-        sheet.cells.get_mut("PageWidth").unwrap().value = diacraft_doc::Value::from_number(crate::drawing::cm(29.7));
-        sheet.cells.get_mut("PageHeight").unwrap().value = diacraft_doc::Value::from_number(crate::drawing::cm(42.0));
+        sheet.cells.get_mut("PageWidth").unwrap().value = diacraft_doc::Value::from_number(crate::support::drawing::cm(29.7));
+        sheet.cells.get_mut("PageHeight").unwrap().value = diacraft_doc::Value::from_number(crate::support::drawing::cm(42.0));
     }
     o.doc.pages.push(Arc::new(wide));
     let same = new_page(&o.doc, 3, "Same size", Vec::new());

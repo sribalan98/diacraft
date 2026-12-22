@@ -1,3 +1,5 @@
+//! Work tallies for tests: what a graph kept between edits did, so that a property test can say it went down every path.
+
 use std::cell::Cell;
 use std::thread::LocalKey;
 
@@ -28,4 +30,49 @@ thread_local! {
 
 pub fn get(counter: &'static LocalKey<Cell<u64>>) -> u64 {
     counter.with(Cell::get)
+}
+
+pub(crate) fn graph_made() {
+    MADE.with(|c| c.set(c.get() + 1));
+}
+
+pub(crate) fn same_page() {
+    SAME_PAGE.with(|c| c.set(c.get() + 1));
+}
+
+pub(crate) fn put_right() {
+    PUT_RIGHT.with(|c| c.set(c.get() + 1));
+}
+
+pub(crate) fn given_up() {
+    GIVEN_UP.with(|c| c.set(c.get() + 1));
+}
+
+pub(crate) fn appended() {
+    APPENDED.with(|c| c.set(c.get() + 1));
+}
+
+pub(crate) fn reclassified() {
+    RECLASSIFIED.with(|c| c.set(c.get() + 1));
+}
+
+pub(crate) fn values_only() {
+    VALUES_ONLY.with(|c| c.set(c.get() + 1));
+}
+
+pub(crate) fn rows_changed() {
+    ROWS_CHANGED.with(|c| c.set(c.get() + 1));
+}
+
+pub(crate) fn compared_in_step(calm: bool) {
+    IN_STEP.with(|c| c.set(c.get() + 1));
+    if !calm {
+        GAVE_UP_IN_STEP.with(|c| c.set(c.get() + 1));
+    }
+}
+
+pub(crate) fn by_id(known_was_asked: bool) {
+    if known_was_asked {
+        BY_ID.with(|c| c.set(c.get() + 1));
+    }
 }

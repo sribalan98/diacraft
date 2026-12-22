@@ -1,6 +1,6 @@
 //! What opens from the Home tab's formatting controls: the lists of fonts and sizes, and the samples a line menu draws (weights, dashes and line ends); and
 //! what the colour controls show of the selection. **The palette of colours is `palette.rs`**. **The colour bar** under a colour
-//! control's icon shows the selection's colour (the control's own state): a slash through it when the shapes differ or the colour is none. [`palette_colours`] is the
+//! control's icon shows the selection's colour (the control's own state): a slash through it when the shapes differ or the colour is none. `palette_colours` is the
 //! grid of the Text dialog's colour buttons, made in code (a row of greys and five rows of ten hues), so no vendor's swatches are copied.
 //!
 //! **Nothing here is a document colour that came from a theme token**: the colours of a bar are the person's data, painted as they are. Every other colour is a token.
@@ -14,9 +14,9 @@ use serde_json::json;
 use super::controls::{Cx, chosen};
 use super::spec::{Ctl, Sample};
 use crate::app::DiacraftApp;
-use crate::format::{FONT_SIZES, Mix, thousandths};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, label_colour, paint_button_bg};
+use crate::features::format::{FONT_SIZES, Mix, thousandths};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, label_colour, paint_button_bg};
 
 const COLUMNS: usize = 10;
 const ROW: f32 = 22.0;
@@ -25,7 +25,7 @@ const LIST_HEIGHT: f32 = 300.0;
 const LIST_WIDTH: f32 = 240.0;
 const SIZE_LIST_WIDTH: f32 = 84.0;
 /// The width of a menu row's sample of a line, in points.
-pub const SAMPLE_W: f32 = 84.0;
+pub(crate) const SAMPLE_W: f32 = 84.0;
 
 /// The lightness of the rows of hues, light to dark, and their saturation.
 const LIGHTNESS: [f32; 5] = [0.88, 0.72, 0.55, 0.40, 0.26];
@@ -57,28 +57,18 @@ const DASHES: [&[f32]; 22] = [
     &[1.0, 2.0],
 ];
 
+/// The width of the Size menu's list of named sizes, in points.
+pub(crate) const SIZES_WIDTH: f32 = 230.0;
 
 /// The most a list of named sizes is tall before it scrolls, in points.
 const SIZES_HEIGHT: f32 = 300.0;
 
 fn hsl(h: f32, s: f32, l: f32) -> Rgb {
-    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
-    let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
-    let m = l - c / 2.0;
-    let (r, g, b) = match (h / 60.0) as u32 {
-        0 => (c, x, 0.0),
-        1 => (x, c, 0.0),
-        2 => (0.0, c, x),
-        3 => (0.0, x, c),
-        4 => (x, 0.0, c),
-        _ => (c, 0.0, x),
-    };
-    let byte = |v: f32| ((v + m).clamp(0.0, 1.0) * 255.0).round() as u8;
-    Rgb(byte(r), byte(g), byte(b))
+    crate::dialogs::colors::hsl_to_rgb(f64::from(h), f64::from(s), f64::from(l))
 }
 
 /// The colours of the palette, row by row: ten greys, then five rows of ten hues.
-pub fn palette_colours() -> Vec<Rgb> {
+pub(crate) fn palette_colours() -> Vec<Rgb> {
     let mut out: Vec<Rgb> = (0..COLUMNS)
         .map(|i| {
             let v = (255.0 * (1.0 - i as f32 / (COLUMNS - 1) as f32)).round() as u8;
@@ -101,7 +91,7 @@ pub(crate) fn colour_of(app: &DiacraftApp, key: &str) -> Mix<Option<Rgb>> {
         "stop_color" => stop_colour_of(app, diacraft_engine::formatting::GradientTarget::Fill),
         "line_stop_color" => stop_colour_of(app, diacraft_engine::formatting::GradientTarget::Line),
         // The colour the ground of the page's background design shows now (its first ink).
-        crate::page_design_ui::BACKGROUND_KEY => {
+        crate::features::page_design::BACKGROUND_KEY => {
             match app.background_ground().ok().and_then(|ground| ground.colour.as_deref().and_then(diacraft_engine::formatting::Rgb::parse)) {
                 Some(rgb) => Mix::One(Some(rgb)),
                 None => Mix::Nothing,
@@ -138,12 +128,12 @@ fn stop_colour_of(app: &DiacraftApp, target: diacraft_engine::formatting::Gradie
 }
 
 /// The colour of the selection for the colour control `ctl`, if it has a palette.
-pub fn bar_colour(app: &DiacraftApp, ctl: &Ctl) -> Option<Mix<Option<Rgb>>> {
+pub(crate) fn bar_colour(app: &DiacraftApp, ctl: &Ctl) -> Option<Mix<Option<Rgb>>> {
     ctl.palette.map(|palette| colour_of(app, palette.key))
 }
 
 /// Paints the colour bar under a colour control's icon.
-pub fn paint_bar(painter: &Painter, rect: Rect, colour: &Mix<Option<Rgb>>, t: &Tokens, enabled: bool) {
+pub(crate) fn paint_bar(painter: &Painter, rect: Rect, colour: &Mix<Option<Rgb>>, t: &Tokens, enabled: bool) {
     let edge = Stroke::new(1.0, if enabled { t.input_border } else { t.text_disabled });
     match colour {
         Mix::One(Some(Rgb(r, g, b))) => {
@@ -188,7 +178,7 @@ fn just_opened(app: &mut DiacraftApp, ctx: &egui::Context, which: usize) -> bool
 }
 
 /// The inside of the Font box's list: a box to find a font by typing, and the machine's families (found on a thread of their own).
-pub fn font_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, ctl: &Ctl) {
+pub(crate) fn font_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, ctl: &Ctl) {
     let Some(command) = ctl.command else { return };
     let ctx = ui.ctx().clone();
     app.ui.format.fonts.start(&ctx);
@@ -267,7 +257,7 @@ pub fn font_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, ctl: &Ctl) {
 }
 
 /// The inside of the Size box's list: a box to type a size in, and the sizes the steps go through.
-pub fn size_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, ctl: &Ctl) {
+pub(crate) fn size_menu(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx, ctl: &Ctl) {
     let Some(command) = ctl.command else { return };
     let ctx = ui.ctx().clone();
     let opened = just_opened(app, &ctx, 1);
@@ -317,7 +307,7 @@ pub fn size_text(points: f64) -> String {
 }
 
 /// What the Size box shows for the selection.
-pub fn size_label(app: &DiacraftApp) -> Option<String> {
+pub(crate) fn size_label(app: &DiacraftApp) -> Option<String> {
     match app.size_mix() {
         Mix::One(thousandths_of_a_point) => Some(size_text(thousandths_of_a_point as f64 / 1000.0)),
         _ => None,
@@ -325,7 +315,7 @@ pub fn size_label(app: &DiacraftApp) -> Option<String> {
 }
 
 /// What the Font box shows for the selection.
-pub fn font_label(app: &DiacraftApp) -> Option<String> {
+pub(crate) fn font_label(app: &DiacraftApp) -> Option<String> {
     match app.font_mix() {
         Mix::One(Some(name)) => Some(name),
         _ => None,
@@ -356,7 +346,7 @@ pub fn is_current(app: &DiacraftApp, item: &Ctl) -> bool {
 }
 
 /// Paints a menu row's sample in `rect`, in the icon colours.
-pub fn paint_sample(painter: &Painter, rect: Rect, sample: Sample, t: &Tokens, enabled: bool) {
+pub(crate) fn paint_sample(painter: &Painter, rect: Rect, sample: Sample, t: &Tokens, enabled: bool) {
     let ink = if enabled { t.icon_ink } else { t.icon_ink_disabled };
     let y = rect.center().y;
     let painter = painter.with_clip_rect(rect.expand2(vec2(0.0, 4.0)));
@@ -425,12 +415,10 @@ fn paint_ends(painter: &Painter, rect: Rect, (begin, end): (u8, u8), t: &Tokens,
     }
 }
 
-/// The width of the Size menu's list of named sizes, in points.
-pub const SIZES_WIDTH: f32 = 230.0;
 /// The inside of the Size menu above its fixed rows: the named sizes of `page.presets`, in their groups, with the one the page has marked. A press
 /// sends `page.size` with the size's id. **The sizes and their groups are the engine's** (`draw::paper::SIZES`), and the dimensions shown are
 /// the portrait ones on paper (inches, or millimetres for the metric groups).
-pub fn size_gallery(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
+pub(crate) fn size_gallery(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
     let enabled = app.command_enabled("page.size").is_ok();
     let current = app.page_view().and_then(|s| s.size).map(|s| s.id);
     let height = (ui.ctx().content_rect().height() - 260.0).clamp(120.0, SIZES_HEIGHT);
@@ -453,7 +441,7 @@ pub fn size_gallery(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
             let dimension = if preset.group == "Metric (ISO)" || preset.group == "JIS" {
                 format!("{} x {} mm", (preset.width * 25.4).round(), (preset.height * 25.4).round())
             } else {
-                format!("{} x {} in", crate::page_setup::number_text(preset.width), crate::page_setup::number_text(preset.height))
+                format!("{} x {} in", crate::dialogs::page_setup::number_text(preset.width), crate::dialogs::page_setup::number_text(preset.height))
             };
             painter.text(pos2(rect.right() - 8.0, rect.center().y), Align2::RIGHT_CENTER, dimension, theme::font(size::GROUP), cx.t.text_dim);
             app.note(format!("size.item.{}", preset.id), rect, enabled);
@@ -467,3 +455,7 @@ pub fn size_gallery(app: &mut DiacraftApp, ui: &mut Ui, cx: Cx) {
         chosen(app, ui);
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/ribbon/pickers/tests.rs"]
+mod tests;

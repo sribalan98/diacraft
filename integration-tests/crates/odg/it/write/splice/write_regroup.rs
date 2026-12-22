@@ -5,10 +5,10 @@ use std::sync::Arc;
 
 use diacraft_doc::{CellName, Document, Shape, ShapeList, Text, TextPart};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Open, num_of, open, open_bytes, part, real, set_num};
-use crate::write_groups::{cell, group, member};
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Open, num_of, open, open_bytes, part, real, set_num};
+use crate::write::shapes::write_groups::{cell, group, member};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 /// The element of the shape named `name`, from its start tag to its end tag, in the page's markup (one level of the same tag at most).
 #[track_caller]

@@ -12,6 +12,7 @@ const SPIKE: &str = "d=\"M100 100 L200 130 L100 160\"";
 const SHORT: &str = "x=\"80\" y=\"80\" width=\"130\" height=\"100\"";
 /// Reaches x = 220: holds the spike.
 const LONG: &str = "x=\"80\" y=\"80\" width=\"140\" height=\"100\"";
+
 /// A drawing 4 inches square, 100 user units to the inch.
 fn square(body: &str) -> String {
     drawing(4.0, 4.0, body)
@@ -108,7 +109,6 @@ fn clipped(path: &str, clip: &str, group: &str) -> String {
          clip-path=\"url(#c)\" {path}/></g>"
     )
 }
-
 
 #[test]
 fn a_miter_spike_past_half_the_width_is_painted_and_a_clip_that_cuts_it_is_kept() {

@@ -1,22 +1,21 @@
 //! What a catalogue of thousands of masters costs: counted, so that a test fails by a number and not by a time. The catalogue is synthetic (`synthetic`): the shipped
 //! stencils followed by 24 families of 253 masters, four open in a new session and the rest closed, with the late match in the last closed one. A **descriptor** read costs little and
 //! a master made costs much (`work`): a listing, a search and a lookup make none, a lookup reads a handful of descriptors, and only the master that is dropped is made.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 
-use super::synthetic::{self, HIDDEN_NAME, MASTERS, NEEDLE_ID, NEEDLE_NAME, OPEN_FAMILIES, PER_FAMILY, SHARED_IDS, SHARED_NAME};
+use super::synthetic::{self, HIDDEN_NAME, MASTERS, NEEDLE_ID, NEEDLE_NAME, OPEN_FAMILIES, PER_FAMILY};
 use super::{MAX_LISTED, MasterSpec, Units, all_masters, find_master, search_stencils, stencils, work};
 use crate::Session;
 
 /// A session on a new drawing, made under the synthetic catalogue.
-fn session() -> Session {
+pub(super) fn session() -> Session {
     Session::with_test_document(crate::snap::blank_drawing()).unwrap()
 }
 
-fn page_of(s: &Session) -> u32 {
+pub(super) fn page_of(s: &Session) -> u32 {
     s.document().unwrap().pages.iter().next().unwrap().id
 }
 
@@ -160,7 +159,6 @@ fn a_search_past_the_listed_cap_lists_five_hundred_in_the_order_of_the_names_and
 }
 
 #[test]
-fn two_masters_of_one_name_are_both_found_in_the_order_of_their_stencils_names() {
 fn a_search_of_exactly_five_hundred_matches_is_whole_and_one_more_is_truncated() {
     use crate::stencil::OpenedStencils;
     use crate::stencil::opened::{ModelCost, OpenedStencil};
@@ -172,7 +170,7 @@ fn a_search_of_exactly_five_hundred_matches_is_whole_and_one_more_is_truncated()
         }
         let mut opened = OpenedStencils::new();
         let id = opened.next_id();
-        opened.add(OpenedStencil::new(id, "Vexilla".to_owned(), None, 0, ModelCost::default(), doc));
+        opened.try_add(OpenedStencil::new(id, "Vexilla".to_owned(), None, 0, ModelCost::default(), doc), None).unwrap();
         opened
     };
     let query = super::SearchQuery::parse("vexillum", true).unwrap();
@@ -212,8 +210,6 @@ fn an_empty_query_is_refused_before_a_descriptor_is_read() {
 }
 
 #[test]
-fn a_lookup_by_id_or_name_reads_a_handful_of_descriptors_however_late_the_master_is() {
-fn a_drop_of_a_late_master_makes_only_that_master_and_a_second_drop_makes_none() {
 fn an_opened_stencil_that_is_closed_is_found_no_more_and_one_opened_again_is() {
     use crate::stencil::OpenedStencils;
     use crate::stencil::opened::{ModelCost, OpenedStencil};
@@ -230,13 +226,13 @@ fn an_opened_stencil_that_is_closed_is_found_no_more_and_one_opened_again_is() {
     let query = super::SearchQuery::parse("vexillum", true).unwrap();
     let mut opened = OpenedStencils::new();
     let id = opened.next_id();
-    opened.add(OpenedStencil::new(id.clone(), "File".to_owned(), None, 0, ModelCost::default(), model()));
+    opened.try_add(OpenedStencil::new(id.clone(), "File".to_owned(), None, 0, ModelCost::default(), model()), None).unwrap();
     assert_eq!(search_stencils(&opened, &query).matches, 1);
     assert!(opened.close(&id));
     assert_eq!(search_stencils(&opened, &query).matches, 0, "a closed file is searched no more");
     let again = opened.next_id();
     assert_ne!(again, id, "ids are not given again");
-    opened.add(OpenedStencil::new(again, "File".to_owned(), None, 0, ModelCost::default(), model()));
+    opened.try_add(OpenedStencil::new(again, "File".to_owned(), None, 0, ModelCost::default(), model()), None).unwrap();
     assert_eq!(search_stencils(&opened, &query).matches, 1);
 }
 

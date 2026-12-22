@@ -22,6 +22,8 @@ struct Header {
     compressed: u32,
     size: u32,
     name: Vec<u8>,
+}
+
 fn types() -> Vec<u8> {
     content_types_xml(
         &[
@@ -37,8 +39,6 @@ fn types() -> Vec<u8> {
 
 fn writer() -> PackageWriter {
     PackageWriter::new(&types()).unwrap()
-}
-
 }
 
 fn u16_at(b: &[u8], at: usize) -> u16 {

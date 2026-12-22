@@ -1,11 +1,43 @@
+//! Style strings (S-R1 to S-R9, S-R17 to S-R23): a cell's `style` attribute read into a typed [`Style`] of the keys the importer reads, resolved against the stylesheet.
+//!
+//! [`grammar`] splits a string into pieces (S-R1); [`defaults`], [`named`] and [`keys`] give a kind's defaults, the named styles and how each key's value is read
+//! (S-R5, S-R7 to S-R9); [`colour`] reads colours (S-R17). [`StyleCache::resolve`] gives a cell's [`Style`], and [`Style::paints`] resolves its colour keywords.
+//!
+//! **Each distinct style text is parsed once** and shared, and every loop charges its units before it runs. **A cell is never failed for a style value**: a bad
+//! value drops its key, so that the built-in value applies, with one `drawio_style_bad_value` for the key (S-R5, S-R17). A key the importer does not read is
+//! counted by [`StyleCache::finish`] (S-R6, S-R38); the effect keys are flags that the model counts (`Key::is_effect`).
+//! **A style is never expanded and no value is copied out of it whole**: its text values (a picture's data URI, a stencil) are places in the one copy of its
+//! text that the [`Style`] holds, and `image=def(n)` and `shape=def(n)` are read as text whose `def` [`keys::def_ref`] names.
 
 pub mod colour;
 pub mod defaults;
 pub mod grammar;
 pub mod keys;
 pub mod named;
+
+mod direction;
+mod h_align;
+mod ignored;
+mod paints;
+mod resolver;
+mod style_cache;
+mod text_direction;
+mod v_align;
+
 pub use colour::{Colour, Spec};
 pub use defaults::CellKind;
+pub use direction::Direction;
+pub use h_align::HAlign;
+pub use ignored::{MAX_IGNORED_NAME_CHARS, MAX_IGNORED_NAMES};
+pub use keys::{Key, Ty};
+pub use paints::Paints;
+pub use style_cache::{StyleCache, TOP_IGNORED};
+pub use text_direction::TextDirection;
+pub use v_align::VAlign;
+
+use ignored::Ignored;
+use resolver::Resolver;
+use std::sync::Arc;
 
 /// The classes of warning this module notes (M-WARN).
 pub mod warn {
@@ -420,3 +452,6 @@ pub fn font_style_bits(v: u32) -> (bool, bool, bool, bool) {
     (v & 1 != 0, v & 2 != 0, v & 4 != 0, v & 8 != 0)
 }
 
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/mxfile/src/style/label_rotation_proofs.rs"]
+mod label_rotation_proofs;

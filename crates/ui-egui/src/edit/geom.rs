@@ -3,6 +3,11 @@
 //! Nothing here knows about the document or about egui. Every function takes finite numbers and returns finite numbers; a
 //! hostile (NaN or infinite) point is never inside anything and never near anything.
 
+mod basis;
+mod handle;
+
+pub use basis::Basis;
+pub use handle::Handle;
 
 /// Every handle, in drawing order.
 pub const HANDLES: [Handle; 8] =
@@ -20,7 +25,7 @@ pub fn distance(a: P, b: P) -> f64 {
 }
 
 /// The distance from `p` to the segment `a` to `b`.
-pub fn distance_to_segment(p: P, a: P, b: P) -> f64 {
+pub(crate) fn distance_to_segment(p: P, a: P, b: P) -> f64 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let len2 = dx * dx + dy * dy;
     if len2 <= f64::MIN_POSITIVE || !len2.is_finite() {
@@ -31,7 +36,7 @@ pub fn distance_to_segment(p: P, a: P, b: P) -> f64 {
 }
 
 /// Whether `p` is inside the polygon `poly` (even-odd rule; the polygon closes itself).
-pub fn inside_polygon(poly: &[P], p: P) -> bool {
+pub(crate) fn inside_polygon(poly: &[P], p: P) -> bool {
     if poly.len() < 3 || !(p.0.is_finite() && p.1.is_finite()) {
         return false;
     }
@@ -51,7 +56,7 @@ pub fn inside_polygon(poly: &[P], p: P) -> bool {
 }
 
 /// Whether `p` is within `tol` of the polyline `line`. `closed` adds the segment from the last point back to the first.
-pub fn near_polyline(line: &[P], closed: bool, p: P, tol: f64) -> bool {
+pub(crate) fn near_polyline(line: &[P], closed: bool, p: P, tol: f64) -> bool {
     if !(p.0.is_finite() && p.1.is_finite()) {
         return false;
     }
@@ -128,7 +133,7 @@ pub fn overlaps(a: (P, P), b: (P, P)) -> bool {
 /// The handles worth showing on the box `lo` to `hi` at `scale` points to an inch, for handles `size` points across: the four corners
 /// always, and a side's middle handle only when that side is long enough to hold three handles, so that a shape drawn small does not
 /// wear a ring of squares over each other.
-pub fn visible_handles(lo: P, hi: P, scale: f64, size: f64) -> Vec<Handle> {
+pub(crate) fn visible_handles(lo: P, hi: P, scale: f64, size: f64) -> Vec<Handle> {
     let (wide, tall) = ((hi.0 - lo.0) * scale, (hi.1 - lo.1) * scale);
     HANDLES
         .into_iter()
@@ -138,12 +143,6 @@ pub fn visible_handles(lo: P, hi: P, scale: f64, size: f64) -> Vec<Handle> {
             _ => true,
         })
         .collect()
-}
-
-    pub fn is_corner(self) -> bool {
-        let (x, y) = self.edges();
-        x != 0 && y != 0
-    }
 }
 
 /// The box `lo` to `hi` after the handle is dragged to `to`: the edges it moves follow `to`, the others stay. With `keep_aspect` a corner
@@ -179,7 +178,7 @@ pub fn resized(lo: P, hi: P, handle: Handle, to: P, keep_aspect: bool, least: f6
 /// Shift): a corner follows the pointer's larger relative move with the opposite corner staying (as [`resized`] with `keep_aspect`), and a side moves as the pointer says with
 /// the opposite side staying and the other axis growing about its middle by the same share. A box never gets smaller than `least` on a side. For the window's own box, where
 /// the engine's snap is not asked to keep the proportions (Alt held, the Snap switch off, a page the engine is still reading).
-pub fn resized_in_proportion(lo: P, hi: P, handle: Handle, to: P, least: f64) -> (P, P) {
+pub(crate) fn resized_in_proportion(lo: P, hi: P, handle: Handle, to: P, least: f64) -> (P, P) {
     if handle.is_corner() {
         return resized(lo, hi, handle, to, true, least);
     }
@@ -210,9 +209,6 @@ pub fn snap(value: f64, pitch: f64, origin: f64) -> f64 {
     origin + ((value - origin) / pitch).round() * pitch
 }
 
-/// lower-left corner for `origin` and the page's own axes. **A handle drag works in this frame** (`docs/editing-commands.md`):
-    pub fn local_box(&self) -> (P, P) {
-    pub fn of_corners(corners: &[P; 4]) -> Option<Basis> {
 /// `p` turned about `centre` by `degrees` counterclockwise (y up).
 pub fn turned_about(p: P, centre: P, degrees: f64) -> P {
     let (s, c) = degrees.to_radians().sin_cos();
@@ -221,7 +217,7 @@ pub fn turned_about(p: P, centre: P, degrees: f64) -> P {
 }
 
 /// An angle in degrees kept from just over -180 up to 180, the way the engine keeps `Angle`.
-pub fn normal_degrees(degrees: f64) -> f64 {
+pub(crate) fn normal_degrees(degrees: f64) -> f64 {
     if !degrees.is_finite() {
         return 0.0;
     }
@@ -266,14 +262,14 @@ pub fn elliptical_arc(p0: P, via: P, p1: P, ratio: f64) -> Vec<P> {
 /// cutting off ears. **A place the ring passes twice is no obstacle** (a hole joined to its outline by a bridge walked out and back, a ring that touches itself): a vertex at a corner of an
 /// ear is on it and not in it. A polygon that crosses itself, or has no area, is filled as well as it can be: what is left when no ear is found is cut as a fan. Fewer than three vertices
 /// give none.
-pub fn triangulate(poly: &[P]) -> Vec<[usize; 3]> {
+pub(crate) fn triangulate(poly: &[P]) -> Vec<[usize; 3]> {
     let mut unlimited = usize::MAX;
     triangulate_within(poly, &mut unlimited)
 }
 
-/// [`triangulate`], looking at no more than about `work` corners and vertices, which are taken from it: cutting ears costs the square of the corners, and at worst their cube, and the rings of
+/// `triangulate`, looking at no more than about `work` corners and vertices, which are taken from it: cutting ears costs the square of the corners, and at worst their cube, and the rings of
 /// a file's polyline are thousands of corners. When the work runs out, what is left of the polygon is cut as a fan, as for a polygon with no ear.
-pub fn triangulate_within(poly: &[P], work: &mut usize) -> Vec<[usize; 3]> {
+pub(crate) fn triangulate_within(poly: &[P], work: &mut usize) -> Vec<[usize; 3]> {
     let mut n = poly.len();
     if n > 1 && poly.first() == poly.last() {
         n -= 1;
@@ -331,9 +327,5 @@ pub fn triangulate_within(poly: &[P], work: &mut usize) -> Vec<[usize; 3]> {
 }
 
 #[cfg(test)]
-mod tests {
-        assert!(box_inside(((1.0, 1.0), (2.0, 2.0)), ((0.0, 0.0), (3.0, 3.0))));
-        assert!(!box_inside(((1.0, 1.0), (4.0, 2.0)), ((0.0, 0.0), (3.0, 3.0))));
-            wide.iter()
-                .all(|p| ((p.0 - 2.0) / 2.0).powi(2) + p.1.powi(2) - 1.0 < 1e-9 && (((p.0 - 2.0) / 2.0).powi(2) + p.1.powi(2) - 1.0).abs() < 1e-9),
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/edit/geom/tests.rs"]
+mod tests;

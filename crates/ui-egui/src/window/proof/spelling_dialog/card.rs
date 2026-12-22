@@ -5,7 +5,7 @@ use egui::{Area, Context, Id, Key, Modifiers, Rect, RichText, Ui, vec2};
 
 use super::{Act, SpellingDialog, Stage, answer};
 use crate::app::DiacraftApp;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 
 /// The width of the column of buttons, in points.
 const BUTTONS_W: f32 = 120.0;
@@ -22,6 +22,7 @@ pub(super) enum Pressed {
 
 /// The names the card's parts are noted under, with their rectangles.
 type Seen = Vec<(String, Rect, bool)>;
+
 /// Draws the card at its side, over the drawing, with no shade on it (the backdrop is the theme's transparent fill, which still takes the pointer from the drawing): the word stays readable. `covered`: another window stands over it, so it takes no press.
 pub(super) fn show(app: &mut DiacraftApp, ctx: &Context, t: Tokens, dialog: &mut SpellingDialog, covered: bool) -> Option<Pressed> {
     let screen = ctx.content_rect();
@@ -271,7 +272,7 @@ fn done(ui: &mut Ui, t: &Tokens, unchecked: &[(String, String)], cut: bool, said
 /// Help, then Options and Cancel, or OK at the end.
 fn bottom(ui: &mut Ui, dialog: &SpellingDialog, seen: &mut Seen, pressed: &mut Option<Pressed>) {
     ui.horizontal(|ui| {
-        crate::widgets::dialog_help(ui, "spelling", None);
+        crate::window::widgets::dialog_help(ui, "spelling", None);
         if matches!(dialog.stage, Stage::Done { .. }) {
             if button(ui, "ok", tl!("OK"), true, 84.0, seen) {
                 *pressed = Some(Pressed::Close);

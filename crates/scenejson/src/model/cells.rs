@@ -8,8 +8,7 @@ pub(crate) fn put(cells: &mut Cells, name: &str, n: f64, unit: Option<&str>, bud
         return Err(crate::scene::bad_number());
     }
     // Nine places, the precision the engine writes shares in, written as the model writes any number it makes.
-    let rounded = (n * 1e9).round() / 1e9 + 0.0;
-    let value = Value::from_number(if rounded.is_finite() { rounded } else { n }).ok_or_else(crate::scene::bad_number)?;
+    let value = Value::from_number(diacraft_doc::round9(n)).ok_or_else(crate::scene::bad_number)?;
     let mut cell = Cell::constant(value);
     if let Some(unit) = unit {
         cell = cell.with_unit(unit);
@@ -30,4 +29,5 @@ pub(crate) fn text(cells: &mut Cells, name: &str, value: &str, budget: &mut Budg
 }
 
 #[cfg(test)]
+#[path = "../../../../unit-tests/crates/scenejson/src/model/cells/tests.rs"]
 mod tests;

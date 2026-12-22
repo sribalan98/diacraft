@@ -1,3 +1,7 @@
+//! The settings after they are clamped: no number is negative, not finite, or past what a page can hold.
+
+use crate::geom::{Dir, MAX_COORD, clean};
+use crate::{Overlap, Separate, Settings};
 
 /// The largest cost: far more than any route's length and far from overflow.
 const COST_CAP: f64 = 1.0e12;
@@ -16,6 +20,7 @@ pub(crate) struct Clean {
     pub overlap: Overlap,
     pub margin: f64,
 }
+
 impl Clean {
     pub(crate) fn of(s: &Settings) -> Clean {
         Clean {
@@ -32,4 +37,3 @@ impl Clean {
         }
     }
 }
-

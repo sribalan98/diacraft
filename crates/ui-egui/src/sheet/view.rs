@@ -1,28 +1,30 @@
-//! What a tab keeps of the sheet it shows (design 6): the outline of its sections, and the cells of the lines last seen.
+//! What a tab keeps of the sheet it shows: the outline of its sections, and the cells of the lines last seen.
 //!
-//! * **The outline** is made once for each drawing generation, revision and object, by one walk of the sheet's sections and rows and of the sheets it inherits from, **with no cell
-//!   resolved** (`sheetview::Outline::build`). The generation is in the key because a new `Session` starts its revision again: the lesson, a cache keyed by the
-//!   revision alone shows the last file after an open. **Show Sections and a fold do not make it again**: the window arranges the outline it holds (a hidden section is left out,
-//!   a folded one is a header), which is one pass over the sections.
-//! * **The visual lines** (`pairs.rs`) are made from the arranged outline and the width of the list: a display group's cells share lines in columns of pairs. The window
-//!   scrolls, selects and walks by visual lines, and reads the engine lines that the visual lines on view stand for.
-//! * **The lines** on view are resolved once and kept (`View::read_visual`): a frame in which nothing changed resolves none, a scroll that brings k new lines on view resolves those k,
-//!   and lines far from the view are let go, so that a sheet of a million lines holds a few hundred.
-//! * **The selected cell** is found through the outline: where its line is, and its cell read for the bar.
+//! The outline is made once for each drawing generation, revision and object, by one walk with no cell resolved
+//! (`sheetview::Outline::build`). The generation is in the key because a new `Session` starts its revision again: a cache keyed by the
+//! revision alone would show the last file after an open. Show Sections and a fold arrange the outline held, in one pass over the
+//! sections. The visual lines (`pairs.rs`) are made from the arranged outline and the list's width, and the window scrolls, selects
+//! and walks by them. The lines on view are resolved once and kept (`View::read_visual`), and lines far from the view are let go, so that
+//! a sheet of a million lines holds a few hundred; the selected cell is found through the outline. The costs are "What the window
+//! costs" in `docs/commands/sheet.md`.
+
+mod sel;
+
+pub use sel::Sel;
 
 use std::collections::{HashMap, HashSet};
 
-use diacraft_engine::doc::{Document, Resolver, RowKey, SheetRef};
+use diacraft_engine::doc::{Document, Resolver, SheetRef};
 use diacraft_engine::sheetview::{CellView, Counts, Line, Options, Outline, Place, SectionInfo, Slot, read_lines};
 use diacraft_sort::SharedSort as _;
 
 use super::pairs::{EngineLines, VSlot, Visual};
 
 /// The lines kept beyond the view at each end, so that a scroll of a few lines resolves none that were seen a moment ago.
-pub const KEEP_LINES: u64 = 120;
+pub(crate) const KEEP_LINES: u64 = 120;
 
 /// The most lines held: past it, those far from the view go.
-pub const MAX_CACHED: usize = 800;
+pub(crate) const MAX_CACHED: usize = 800;
 
 /// A place a key can stop at in a visual line: its column, what is selected, and whether the line holds its cells in columns that a move up or down keeps to (a line of pairs: a
 /// column that has no cell in a line is passed over) or in any column the move can come to (a row of a table, a header).
@@ -127,15 +129,13 @@ impl View {
     }
 
     /// The section, the kind of line and the engine lines that visual line `n` stands for, each with the column of pairs it is in.
-    pub fn engine_lines_of(&self, n: u64) -> Option<(usize, VSlot, EngineLines)> {
+    pub(crate) fn engine_lines_of(&self, n: u64) -> Option<(usize, VSlot, EngineLines)> {
         let (si, slot) = self.visual.at(n)?;
         Some((si, slot, self.visual.engine_lines(self.outline(), si, slot)))
     }
 
-    #[cfg(test)]
-
     /// Resolves the cells of the lines on view, the visual lines `from` up to `to`: only the engine lines they stand for, and those not held. → what was read.
-    pub fn read_visual(&mut self, doc: &Document, from: u64, to: u64) -> Work {
+    pub(crate) fn read_visual(&mut self, doc: &Document, from: u64, to: u64) -> Work {
         let mut wanted: Vec<u64> = Vec::new();
         for n in from..to {
             if let Some((_, _, lines)) = self.engine_lines_of(n) {
@@ -216,7 +216,7 @@ impl View {
     }
 
     /// The engine line a selection is on, in the outline as it is shown, if the section is shown and holds it.
-    pub fn engine_line_of(&self, sel: &Sel) -> Option<u64> {
+    pub(crate) fn engine_line_of(&self, sel: &Sel) -> Option<u64> {
         let outline = self.outline();
         let section = outline.sections.iter().find(|s| s.name == sel.section())?;
         let overhead = 1 + section.flags.len() as u64 + u64::from(section.key.is_some());
@@ -231,14 +231,14 @@ impl View {
     }
 
     /// The visual line a selection is on: the line of pairs a cell of a block is on, or the line of a row.
-    pub fn vline_of(&self, sel: &Sel) -> Option<u64> {
+    pub(crate) fn vline_of(&self, sel: &Sel) -> Option<u64> {
         let engine = self.engine_line_of(sel)?;
         let (si, offset) = self.outline().at(engine)?;
         self.visual.line_of_offset(si, offset)
     }
 
     /// The place a selection is at, as a stop of its visual line: its column.
-    pub fn stop_of(&self, sel: &Sel) -> Option<Stop> {
+    pub(crate) fn stop_of(&self, sel: &Sel) -> Option<Stop> {
         let engine = self.engine_line_of(sel)?;
         let (si, offset) = self.outline().at(engine)?;
         let sec = self.visual.secs.get(si)?;
@@ -300,7 +300,7 @@ impl View {
     }
 
     /// The selection a line has at a place of it: the cell named, or the row.
-    pub fn sel_at(&self, section: usize, slot: Slot, cell: Option<&str>) -> Option<Sel> {
+    pub(crate) fn sel_at(&self, section: usize, slot: Slot, cell: Option<&str>) -> Option<Sel> {
         let info = self.outline().sections.get(section)?;
         Some(match (slot, cell) {
             (Slot::Row(i), Some(cell)) => Sel::Cell { section: info.name.clone(), row: Some(info.rows.get(i)?.clone()), cell: cell.to_owned() },
@@ -323,9 +323,6 @@ impl View {
     }
 }
 
-#[cfg(test)]
-mod tests {
-}
 /// The outline of a sheet with some sections left out and some folded to their headers: the lines are numbered again, and nothing is looked up.
 fn arranged(base: &Outline, hidden: &HashSet<String>, folded: &HashSet<String>) -> Outline {
     let mut sections: Vec<SectionInfo> = Vec::with_capacity(base.sections.len());
@@ -343,3 +340,6 @@ fn arranged(base: &Outline, hidden: &HashSet<String>, folded: &HashSet<String>) 
     Outline { sections, firsts, total_lines: next, counts: base.counts }
 }
 
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/sheet/view/tests.rs"]
+mod tests;

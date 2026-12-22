@@ -1,3 +1,10 @@
+//! A read of a browser's clipboard, one step at a time: the desktop's read ([`OfferRead`]) over the browser's MIME names, so that a paste in the browser takes what a paste on the desktop takes, in the same order and within the same caps.
+
+use diacraft_clipboard::ClipboardError;
+use diacraft_ui_egui::system_clipboard::{OfferRead, Platform, ShapesOffer, Want};
+
+use super::{MAX_STEPS, Need, browser_type, listed};
+
 /// A read of a browser's clipboard, one step at a time: the desktop's read ([`OfferRead`]) over the browser's MIME names, so that a paste in the browser
 /// takes what a paste on the desktop takes, in the same order and within the same caps.
 #[derive(Debug)]
@@ -40,4 +47,3 @@ impl Reading {
         self.read.loaded(answer);
     }
 }
-

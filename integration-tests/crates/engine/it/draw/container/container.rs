@@ -11,8 +11,12 @@ use diacraft_doc::{Document, Owner};
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value as Json, json};
 
-use crate::edit::{doc, drop_shape, id_of, num};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
 use crate::{bad_params_msg, blank_session, check_session, run, snapshot};
+
+/// The margin of the default style `strip` round its members in a US drawing, as a blank one is: 0.125 in, the margin of the reference style it is nearest to (3 mm in
+/// a metric drawing).
+pub(crate) const MARGIN: f64 = 0.125;
 
 /// The `Relationships` formula a shape holds of its own, or nothing.
 pub(crate) fn ties(d: &Document, id: u32) -> String {
@@ -45,10 +49,6 @@ pub(crate) fn near(a: f64, b: f64) -> bool {
 pub(crate) fn assert_box(what: &str, got: (f64, f64, f64, f64), want: (f64, f64, f64, f64)) {
     assert!(near(got.0, want.0) && near(got.1, want.1) && near(got.2, want.2) && near(got.3, want.3), "{what}: got {got:?}, want {want:?}");
 }
-
-/// The margin of the default style `strip` round its members in a US drawing, as a blank one is: 0.125 in, the margin of the reference style it is nearest to (3 mm in
-/// a metric drawing, `stencil/container/reference_tests.rs`).
-pub(crate) const MARGIN: f64 = 0.125;
 
 /// The order of the page's own list, back to front.
 pub(crate) fn order(d: &Document) -> Vec<u32> {
@@ -96,7 +96,7 @@ fn a_move_to_another_page_takes_a_container_with_its_members_and_it_holds_them_t
     check_session(&s).unwrap();
 }
 
-/// Between pages of two drawing scales the container and its members go as one (the owner's ruling of 2026-12-13; for a paste): each member is as far from the
+/// Between pages of two drawing scales the container and its members go as one (for a paste): each member is as far from the
 /// container's middle as it was. Wrong result caught: each shape put at its own place on paper, the members of a 1:1 page outside their container on a 1:10 page.
 #[test]
 fn a_container_moved_to_a_page_of_another_scale_has_its_members_inside_and_comes_back_to_its_place() {

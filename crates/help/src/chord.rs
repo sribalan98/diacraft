@@ -13,6 +13,7 @@ const NAMED: [&str; 15] =
 
 /// The keys that are one punctuation character.
 const PUNCTUATION: &str = "-=+[]\\;'`,./";
+
 /// A platform's way of writing a key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
@@ -38,7 +39,6 @@ pub struct Chord {
     /// The key's canonical name: `Z`, `5`, `F1`, `PageUp`, `;`.
     pub key: String,
 }
-
 
 impl Chord {
     /// Reads a chord such as `Cmd+Shift+Z`, `F1` or `Ctrl+Alt+Delete`. Anything that is not exactly the form above is `None`.

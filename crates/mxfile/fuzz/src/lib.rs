@@ -1,15 +1,12 @@
-//! The input and the properties of the fuzz target `mxfile_decode`: bytes become the text of a compressed page, or the steps of its decoding one by one, or a
-//! whole file, and the reader is held to its contract on them. It is a library so that the reader's own tests include this file (`crates/mxfile/tests/it/fuzz.rs`) and hold
-//! a seed corpus and random inputs to the same law the fuzzer holds the bytes to, and replay on it the inputs the target crashed on.
+//! The input and the properties of the fuzz target `mxfile_decode`: bytes become the text of a compressed page, the steps of its decoding one by one, or a whole file, and the reader is held to its contract on them.
 //!
-//! **The input.** The first byte picks what the rest is: 0, the text of a page, as it would stand between `<diagram>` and `</diagram>`; 1, the XML of a page, which is
-//! encoded as the editor encodes it and decoded again; 2, the steps of R11 on their own (Base64, URI decoding, the clean) on the bytes and on what the encoder
-//! makes of them; 3, a file; 4, a file of one page whose text is the rest, and one of one page whose text is the rest encoded.
+//! It is a library so that the reader's tests include this file (`integration-tests/crates/mxfile/it/read/fuzz.rs`) and hold a seed corpus and random inputs to
+//! the same law, and replay the inputs the target crashed on.
 //!
-//! **The properties.** The reader never panics and never hangs; the work it counts never passes the budget it was given, whether it reads or refuses; what it gives
-//! is the same the second time; a text it gives holds no character the clean takes out and no more than the page cap; what the encoder encodes the decoder decodes (a
-//! page of under a third of the floor of the ratio, which no ratio refuses, is always read back to the cleaned text it was made of); a drawing it gives holds the model's
-//! caps and a page for each page it counts.
+//! **The properties.** The reader never panics and never hangs; the work it counts never passes its budget, whether it reads or refuses; it gives the same
+//! twice; a text it gives holds no character the clean takes out and no more than the page cap; what the encoder encodes the decoder decodes (a page of under
+//! a third of the floor of the ratio, which no ratio refuses, reads back to the cleaned text it was made of); a drawing it gives holds the model's caps and a
+//! page for each page it counts.
 
 /// The law of the target `mxfile_read`: the file, the pages and the cells.
 #[path = "read.rs"]
@@ -124,7 +121,10 @@ fn whole(bytes: &[u8]) {
     }
 }
 
-/// The contract of the reader on `data`; panics when it breaks it.
+/// The contract of the reader on `data`; panics when it breaks it. The first byte picks what the rest is: 0, the text of a page, as it would stand between
+/// `<diagram>` and `</diagram>`; 1, the XML of a page, encoded as the editor encodes it and decoded again; 2, the steps of R11 on their own (Base64, URI
+/// decoding, the clean) on the bytes and on what the encoder makes of them; 3, a file; 4, a file of one page whose text is the rest, and one of one page whose
+/// text is the rest encoded.
 pub fn check(data: &[u8]) {
     let (mode, body) = data.split_first().map_or((0, &[][..]), |(m, b)| (*m, b));
     match mode % 5 {

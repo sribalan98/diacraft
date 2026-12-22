@@ -1,26 +1,19 @@
-//! UML Sequence (`uml-sequence`, GUID series 11): the twelve masters of the reference stencil, whose descriptors, facts and figures
-//! are the family's (`family_software_notation`), and DiaCraft's extras beside them, drawn here: Destruction, Combined Fragment, Interaction Use, Operand Separator, Note, Create Message
-//! and Note Link (UML 2.5.1, clause 17; no figure of the standard or of another application is traced).
-//!
-//! * **A destruction** is an X of two strokes, a label below it.
-//! * **A combined fragment** is a group of three members, its **frame** (a rectangle with no fill, so that what lies under it shows), its **tag** (a pentagon 0.6 by 0.25 inch at the top left whose
-//!   text is a field that shows the Shape Data row `Operator`, a fixed list of the twelve operators, `alt` at first) and its **guard** (the placeholder `[condition]` in a strip right of the tag,
-//!   the last member). It is a container: a shape dropped inside joins it and a move takes its members. **An interaction use** is the same frame (white) with a `ref` tag and the interaction's
-//!   name over its whole box.
-//! * **An operand separator** is a dashed line across the middle of its box with the guard `[else]` above it at the left.
-//! * **The create message** is dashed with an open head; **the note link** dashed with no end; both straight.
+//! UML Sequence (`uml-sequence`, GUID series 11): the twelve masters of the reference stencil, whose
+//! descriptors, facts and figures are the family's (`family_software_notation`), and DiaCraft's extras beside them, drawn here: Destruction,
+//! Combined Fragment, Interaction Use, Operand Separator, Note, Create Message and Note Link (UML 2.5.1, clause 17; nothing is traced). A destruction
+//! is an X of two strokes over a label. A combined fragment is a container group of its frame (no fill), its tag (a 0.6 by 0.25 inch pentagon at the
+//! top left, whose field shows the Shape Data row `Operator`) and its guard `[condition]`, the last member; an interaction use is
+//! the same frame, white, with a `ref` tag. An operand separator is a dashed line with `[else]` above it; the create message is dashed with an open
+//! head and the note link dashed with no end, both straight.
 
-use super::container::Side;
-use super::family_software_notation::masters;
-use super::group_master::{MemberFrame, MemberSpec};
-use super::kit::{self, GRID3, SIDES};
-use super::{
+use crate::stencil::container::Side;
+use crate::stencil::family_software_notation::masters;
+use crate::stencil::group_master::{MemberFrame, MemberSpec};
+use crate::stencil::kit::{self, GRID3, SIDES};
+use crate::stencil::{
     CharRow, Co, ConnectorLook, Dress, FieldDef, FieldKind, FieldText, Flag, LineEnd, MasterSpec, More, Outline, OwnedPath, PathSpec, Point, Role,
     Route, Seg, TextBox, TextSpec, fh, fw, pt,
 };
-
-#[cfg(test)]
-mod tests;
 
 /// The series of the stencil's masters in their GUIDs (`D1AC000B-...`).
 const SERIES: u16 = 11;
@@ -179,20 +172,19 @@ static INTERACTION_MEMBERS: [MemberSpec; 3] = [
     },
 ];
 
-
 const DASHED_OPEN: ConnectorLook = straight(LineEnd::Number(3), 2);
 const NOTE_LINK: ConnectorLook = straight(LineEnd::None, 2);
 
 /// The masters in the order the Shapes window lists them: the reference's twelve with DiaCraft's extras after the reference's of their kind (Destruction after Activation; Combined
 /// Fragment, Interaction Use, Operand Separator and Note after the fragments; Create Message after Self Message; Note Link last).
-pub(super) static MASTERS: [MasterSpec; 19] = [
+pub(in crate::stencil) static MASTERS: [MasterSpec; 19] = [
     masters::UML_SEQUENCE_LIFELINE,
     masters::UML_SEQUENCE_ACTOR_LIFELINE,
     masters::UML_SEQUENCE_ACTIVATION,
     MasterSpec {
         identity: (SERIES, 5),
         id: "uml-sequence.destruction",
-        name: super::names::master("uml-sequence.destruction"),
+        name: crate::stencil::names::master("uml-sequence.destruction"),
         width: 0.3,
         height: 0.3,
         outline: Outline::Paths { paths: &CROSS_PATHS, text: LABEL_WIDE },
@@ -207,7 +199,7 @@ pub(super) static MASTERS: [MasterSpec; 19] = [
     MasterSpec {
         identity: (SERIES, 4),
         id: "uml-sequence.fragment",
-        name: super::names::master("uml-sequence.fragment"),
+        name: crate::stencil::names::master("uml-sequence.fragment"),
         width: 3.0,
         height: 1.6,
         outline: Outline::Group { members: &FRAGMENT_MEMBERS, text: TextBox::FULL },
@@ -217,7 +209,7 @@ pub(super) static MASTERS: [MasterSpec; 19] = [
     MasterSpec {
         identity: (SERIES, 7),
         id: "uml-sequence.interaction-use",
-        name: super::names::master("uml-sequence.interaction-use"),
+        name: crate::stencil::names::master("uml-sequence.interaction-use"),
         width: 2.4,
         height: 0.8,
         outline: Outline::Group { members: &INTERACTION_MEMBERS, text: TextBox::FULL },
@@ -227,7 +219,7 @@ pub(super) static MASTERS: [MasterSpec; 19] = [
     MasterSpec {
         identity: (SERIES, 6),
         id: "uml-sequence.operand-separator",
-        name: super::names::master("uml-sequence.operand-separator"),
+        name: crate::stencil::names::master("uml-sequence.operand-separator"),
         width: 3.0,
         height: 0.25,
         outline: Outline::Paths { paths: &RULE_PATH, text: GUARD_LEFT },
@@ -237,7 +229,7 @@ pub(super) static MASTERS: [MasterSpec; 19] = [
     MasterSpec {
         identity: (SERIES, 8),
         id: "uml-sequence.note",
-        name: super::names::master("uml-sequence.note"),
+        name: crate::stencil::names::master("uml-sequence.note"),
         width: 1.4,
         height: 0.8,
         outline: Outline::Code { build: kit::note, text: TextBox::FULL },
@@ -251,7 +243,7 @@ pub(super) static MASTERS: [MasterSpec; 19] = [
     MasterSpec {
         identity: (SERIES, 12),
         id: "uml-sequence.create-message",
-        name: super::names::master("uml-sequence.create-message"),
+        name: crate::stencil::names::master("uml-sequence.create-message"),
         width: 1.5,
         height: 0.0,
         outline: Outline::Connector(DASHED_OPEN),
@@ -261,7 +253,7 @@ pub(super) static MASTERS: [MasterSpec; 19] = [
     MasterSpec {
         identity: (SERIES, 14),
         id: "uml-sequence.note-link",
-        name: super::names::master("uml-sequence.note-link"),
+        name: crate::stencil::names::master("uml-sequence.note-link"),
         width: 1.5,
         height: 0.0,
         outline: Outline::Connector(NOTE_LINK),
@@ -290,7 +282,7 @@ const fn straight(end: LineEnd, pattern: u8) -> ConnectorLook {
 
 /// The search words of the master with this id, space separated, or `""`. Plain English: what the figure is called elsewhere and what it is for, and the names of the
 /// inventory's sample lists (C68, C75) that its purpose serves: an object lifeline, an actor lifeline, an activation bar, an alternative fragment, an interaction operand, a return message.
-pub(super) fn keywords(master_id: &str) -> &'static str {
+pub(in crate::stencil) fn keywords(master_id: &str) -> &'static str {
     match master_id {
         "uml-sequence.lifeline" => "object lifeline participant instance head timeline dashed stem",
         "uml-sequence.actor-lifeline" => "actor lifeline participant user person stick figure",
@@ -311,3 +303,7 @@ pub(super) fn keywords(master_id: &str) -> &'static str {
         _ => "",
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/uml/uml_sequence/tests.rs"]
+mod tests;

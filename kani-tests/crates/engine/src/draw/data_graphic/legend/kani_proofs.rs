@@ -1,3 +1,6 @@
+//! Kani harnesses of the room a field of a legend needs (`natural_of`), at 1, 96 and 25.4 drawing units to the inch. What is out of reach and what
+//! holds by reading are the last section of this file.
+use super::*;
 
 macro_rules! natural_room {
     ($name:ident, $k:expr, $most:literal) => {
@@ -29,6 +32,9 @@ macro_rules! natural_room {
     };
 }
 
+// `natural_of`: the room of a field's container is finite, holds the narrowest list and its margins, the heading band and the margins, and each entry
+// with the margins round it; a field of no entry gets the empty list. The sizes are whole sixty-fourths of an inch picked from short lists by a
+// symbolic index, and a field has 0 to 3 entries.
 natural_room!(a_fields_room_holds_its_narrowest_list_band_and_entries_at_1, 1.0, 3);
 natural_room!(a_fields_room_holds_its_narrowest_list_band_and_entries_at_96, 96.0, 3);
 natural_room!(a_fields_room_holds_its_narrowest_list_band_and_entries_at_25_4, 25.4, 3);
@@ -61,3 +67,14 @@ fn entries(least: u8, most: u8, size: impl Fn() -> (f64, f64)) -> Vec<(f64, f64)
         _ => vec![a, b, c],
     }
 }
+
+// --- Not proved here ---
+
+// Out of reach: `lay_out`. Its harnesses, one for each direction, each number of drawing units to the inch (1 and 96) and each
+// axis, over two fields of 0 to 2 entries of picked sizes, ran CBMC out of memory (20 GB) in its propositional reduction, and so did their one
+// smaller retry (1 or 2 entries of two sizes, one place for the corner). An exact model of the sums in binary64 finds that two edges that meet,
+// worked out by different sums, can differ by a few units in the last place, as the band (0.295 in) and the spacing (1.5 mm) are not sums of powers
+// of two.
+//
+// By reading: `entry_width` is never below `natural` (`natural.max(whole)`, and `max` gives `natural` when `whole` is NaN); `clean` turns every
+// control character into a space and keeps at most [`MAX_LABEL_CHARS`] characters (`take`).

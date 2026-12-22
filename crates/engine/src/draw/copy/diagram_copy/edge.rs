@@ -2,6 +2,8 @@
 //! and draws a curve, a vertex of its path's box whose stencil is the path. A one-dimensional group glued at neither end is not written here: it is a group with its members, written as any
 //! two-dimensional one (`shape.rs`). An edge's text that is turned on the page is a label cell of its own, since draw.io does not turn an edge's own label.
 
+mod phases;
+
 use diacraft_doc::{CellAddr, Connect, Owner, RowKey, ShapeRef, SheetRef};
 use diacraft_geom::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape as _, Size};
 use diacraft_geom::{Bound, GeomRow, build_paths, rules};
@@ -11,10 +13,10 @@ use diacraft_mxfile::{MIDDLE_X, MIDDLE_Y};
 
 use super::outline::{self, Section, Step};
 use super::shape::{Mapper, Node, Place, is_boxed_line};
-use super::{PX, text};
+use super::text;
 use crate::draw::rows::cubic;
 use crate::draw::style::{RouteStyle, route_style};
-use crate::draw::{Problem, line_glue, reading_direction};
+use crate::draw::{line_glue, reading_direction};
 
 /// The most waypoints one connector gives.
 const MAX_POINTS: usize = 4_096;
@@ -45,6 +47,9 @@ pub(super) enum GroupWay {
     Line,
 }
 
+impl Path {
+    /// Whether some shown section is a polygon: straight legs, three at the least, that come back to where they began.
+    /// A path of curves is not.
     fn closes(&self, size: Size) -> bool {
         self.straight && outline::walk_all(&self.sections, size).iter().flatten().any(|steps| has_polygon(steps))
     }
@@ -62,8 +67,6 @@ fn path_of(mapper: &Mapper<'_, '_>, sheet: &SheetRef) -> (Path, bool) {
     (Path { sections, straight }, cut)
 }
 
-impl Path {
-    /// Whether some shown section is a polygon: straight legs, three at the least, that come back to where they began (Q-DRAWIO1DDOUBLE (a)). A path of curves is not.
 /// Whether a section's steps hold a run of two lines or more that is closed.
 fn has_polygon(steps: &[Step]) -> bool {
     let mut legs = 0usize;
@@ -85,10 +88,14 @@ pub(super) fn group_way(mapper: &Mapper<'_, '_>, node: &Node, shape: &diacraft_d
     if !mapper.reader.is_one_d(&sheet) || mapper.reader.resolver().effective_members(node.at()).is_none_or(|members| members.is_empty()) {
         return None;
     }
-    // A master's member that an instance leaves out has no `Connect` rows of its own.
-    let rows = if node.left_out.is_empty() { mapper.glue.get(&shape.id).map(Vec::as_slice).unwrap_or_default() } else { &[] };
+    let rows = glue_rows(mapper, node, shape);
     let glued = rows.iter().any(of_an_end) || !held_ends(mapper, &sheet, &[]).is_empty();
     Some(if glued { GroupWay::Line } else { GroupWay::Group })
+}
+
+/// The `Connect` rows of `node`, none when `node.left_out` is not empty. A master's member that an instance leaves out has no `Connect` rows of its own.
+fn glue_rows<'m>(mapper: &'m Mapper<'_, '_>, node: &Node, shape: &diacraft_doc::Shape) -> &'m [Connect] {
+    if node.left_out.is_empty() { mapper.glue.get(&shape.id).map(Vec::as_slice).unwrap_or_default() } else { &[] }
 }
 
 /// Whether a `Connect` row is of an end of its shape, and not of a control handle.
@@ -96,22 +103,22 @@ fn of_an_end(connect: &Connect) -> bool {
     connect.from_cell.as_deref().is_none_or(|c| c.starts_with("Begin") || c.starts_with("End"))
 }
 
-/// Whether neither end of the one-dimensional shape `id` of `sheet` is glued, to a shape or onto a line.
-pub(super) fn ends_are_free(mapper: &Mapper<'_, '_>, sheet: &SheetRef, id: u32) -> bool {
-    let rows = mapper.glue.get(&id).map(Vec::as_slice).unwrap_or_default();
+/// Whether neither end of the one-dimensional shape of `node` of `sheet` is glued, to a shape or onto a line.
+pub(super) fn ends_are_free(mapper: &Mapper<'_, '_>, node: &Node, sheet: &SheetRef, shape: &diacraft_doc::Shape) -> bool {
+    let rows = glue_rows(mapper, node, shape);
     !rows.iter().any(of_an_end) && held_ends(mapper, sheet, rows).is_empty()
 }
 
 /// The edge or vertex of the one-dimensional shape of `place`.
-pub(super) fn cell(mapper: &mut Mapper<'_, '_>, place: Place<'_, '_>, label: text::Label) -> Result<Cells, Problem> {
-    let glue: Vec<Connect> = mapper.glue.get(&place.shape.id).cloned().unwrap_or_default();
+pub(super) fn cell(mapper: &mut Mapper<'_, '_>, place: Place<'_, '_>, label: text::Label) -> Cells {
+    let glue: Vec<Connect> = glue_rows(mapper, place.node, place.shape).to_vec();
     let held = held_ends(mapper, &place.sheet, &glue);
     let (path, cut) = path_of(mapper, &place.sheet);
     let size = Size::new(mapper.n(&place.sheet, "Width"), mapper.n(&place.sheet, "Height"));
     if is_a_vertex(!glue.is_empty() || !held.is_empty(), &path, cut, size) {
-        return Ok(Cells { cell: as_vertex(mapper, place, label, &path), place: None, label: None });
+        return Cells { cell: as_vertex(mapper, place, label, &path), place: None, label: None };
     }
-    Ok(as_edge(mapper, place, label, (&path, cut), (&glue, &held)))
+    as_edge(mapper, place, label, (&path, cut), (&glue, &held))
 }
 
 /// Whether a `Connect` row is of the begin.
@@ -181,7 +188,7 @@ fn path_box(mapper: &Mapper<'_, '_>, node: &Node, size: Size, path: &Path) -> (A
     (to_px, rect)
 }
 
-/// Whether a one-dimensional shape is written as a vertex of its path's box: glued at no end, all of its path read, and a curve or a polygon (Q-DRAWIO1DDOUBLE (a)).
+/// Whether a one-dimensional shape is written as a vertex of its path's box: glued at no end, all of its path read, and a curve or a polygon.
 fn is_a_vertex(glued: bool, path: &Path, cut: bool, size: Size) -> bool {
     !glued && !cut && (!path.straight || path.closes(size))
 }
@@ -196,7 +203,7 @@ pub(super) fn written_box(mapper: &Mapper<'_, '_>, at: &ShapeRef, id: u32) -> Op
         return None;
     }
     let shape = mapper.reader.resolver().shape(at);
-    if shape.is_some_and(|shape| is_boxed_line(mapper, &sheet, shape) || group_way(mapper, &node, shape) == Some(GroupWay::Group)) {
+    if shape.is_some_and(|shape| is_boxed_line(mapper, &node, &sheet, shape) || group_way(mapper, &node, shape) == Some(GroupWay::Group)) {
         return None;
     }
     let (path, cut) = path_of(mapper, &sheet);
@@ -318,42 +325,19 @@ fn has_bends(points: &[Pt]) -> bool {
 fn as_edge(
     mapper: &mut Mapper<'_, '_>,
     place: Place<'_, '_>,
-    label: text::Label,
+    mut label: text::Label,
     (path, cut): (&Path, bool),
     (glue, held): (&[Connect], &[(bool, u32)]),
 ) -> Cells {
-    let reader = mapper.reader;
-    let Place { node, id, parent, origin, shape, sheet } = place;
-    let curved = mapper.n(&sheet, "ConLineRouteExt") == 2.0;
-    let (points, short) = edge_points(mapper, node, &sheet, path, origin);
+    let (points, short) = edge_points(mapper, place.node, &place.sheet, path, place.origin);
     if cut || short {
-        mapper.count("drawio_write_route_cut", shape);
+        mapper.count("drawio_write_route_cut", place.shape);
     }
     let waypoints: Vec<Pt> = points.get(1..points.len().saturating_sub(1)).map(<[Pt]>::to_vec).unwrap_or_default();
     // A quarter turn of a connector's text is its heading, never draw.io's `horizontal`, which would turn the label again.
-    let keys: Vec<(&'static str, String)> = label.style.into_iter().filter(|(key, _)| *key != "horizontal").collect();
-    let (head, tail) = keys.split_at(usize::from(label.html));
-    let mut style: Vec<(&'static str, String)> = head.to_vec();
-    let right_angles = reader.is_routed(&sheet) && !curved && draws_right_angles(mapper, node, &sheet);
-    let rounding = mapper.n(&sheet, "Rounding");
-    line_ends(mapper, &sheet, shape, &mut style);
-            mapper.count("drawio_write_glue_dropped", shape);
-                        mapper.count("drawio_write_glue_dropped", shape);
-            mapper.count("drawio_write_glue_dropped", shape);
-            continue;
-        } else if right_angles && has_bends(&points) {
-            let at = node.parent_to_page(reader, (mapper.n(&sheet, x), mapper.n(&sheet, y)));
-        let at = mapper.px(node.parent_to_page(reader, (mapper.n(&sheet, x), mapper.n(&sheet, y))), (0.0, 0.0));
-            mapper.count("drawio_write_glue_dropped", shape);
-    mapper.locks(&sheet, &mut style);
-    let mut effect = false;
-    mapper.line(&sheet, false, &mut style, &mut effect);
-    mapper.shadow_and_effects(&sheet, shape, &mut style, effect);
-    style.extend_from_slice(tail);
-    let place = (!label.value.is_empty()).then(|| label_place(mapper, node, &sheet, &points, origin)).flatten();
+    let style = phases::edge_style(mapper, &place, &mut label, &points, (glue, held));
     // `edge_points` gives the two ends at the least.
-        return Cells { cell: Cell { id, parent, label: label.value, style, link: None, shape: kind }, place, label: None };
-    let at = place.unwrap_or_default();
+    phases::edge_cells(mapper, place, label, (&points, waypoints), style)
 }
 
 /// draw.io's `rotation` for the text of the connector of `sheet`, degrees clockwise held to just over -180 up to 180, or `None` for a text that lies level on the page.
@@ -482,6 +466,7 @@ fn line_ends(mapper: &mut Mapper<'_, '_>, sheet: &SheetRef, shape: &diacraft_doc
 }
 
 /// The px of `startSize` or `endSize` that is read back as the size class `class` on a line of `weight` inches (backwards).
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the class is rounded and clamped to 0 to 6")]
 pub(super) fn mark_size(class: f64, weight: f64) -> f64 {
     const BASES: [f64; 7] = [0.020, 0.025, 0.035, 0.045, 0.055, 0.125, 0.25];
     let class = if class.is_finite() { class.round().clamp(0.0, 6.0) as usize } else { 2 };
@@ -536,12 +521,10 @@ pub(super) fn nearest(points: &[Pt], at: Pt) -> Option<(f64, f64, Pt)> {
     best.map(|(_, f, d)| (f.clamp(0.0, 1.0), d, (0.0, 0.0)))
 }
 
-#[cfg(kani)]
-mod kani_proofs {
-}
-
 #[cfg(test)]
-mod tests {
-        let row =
-            GeomRow::NurbsTo { x: 2.0, y: 2.0, second_last_knot: 0.0, last_weight: 1.0, first_knot: 0.0, first_weight: 1.0, nurbs: Some(nurbs) };
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/copy/diagram_copy/edge/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../../kani-tests/crates/engine/src/draw/copy/diagram_copy/edge/kani_proofs.rs"]
+mod kani_proofs;

@@ -1,4 +1,4 @@
-//! The last readers that read a saved value (the follow-up of the list): the lock test of a walk (a replace, a container, a connector, a group
+//! The last readers that read a saved value: the lock test of a walk (a replace, a container, a connector, a group
 //! edited through its members, a theme, the points of an edge), the layers a shape is on (the obstacles of a route, the selections, a shape operation's test, glue and an
 //! assignment), a shape's theme locks, Find's search of a computed cell and the units of Page Setup.
 //!
@@ -15,8 +15,8 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Value as Json, json};
 
-use crate::container::{boxed, members};
-use crate::edit::{doc, drop_shape, id_of};
+use crate::draw::container::container::{boxed, members};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of};
 use crate::{blank_session, check_session, run, snapshot};
 
 // ---------- the drawing under test ----------

@@ -1,5 +1,14 @@
+//! The elements of a page, ready to be written.
+
+use super::{WriteError, json};
+use crate::scene::Element;
+
 /// The elements of a page, ready to be written.
 pub struct Scene {
+    pub(super) elements: Vec<(Element, json::Written)>,
+    pub(super) files: json::Files,
+    pub(super) now: i64,
+    pub(super) most: usize,
 }
 impl Scene {
     /// How many elements it has.
@@ -17,3 +26,4 @@ impl Scene {
     pub fn clipboard(&self) -> Result<Vec<u8>, WriteError> {
         json::clipboard(self)
     }
+}

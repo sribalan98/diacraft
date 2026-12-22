@@ -1,9 +1,7 @@
-//! Kani proofs of group K23 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
-//!
-//! The browser version's KeyTips keys, exactly by their tables: the chord (`is_keytips_chord`) for **every**
-//! system egui knows, every key or none at the key's place and as its name, and every set of modifiers; and Alt or F10 alone (`is_alt_or_f10_alone`) for a browser's `key` and
-//! `code` texts from the lists below (each the text or a near miss of it: case, a blank, one character more or less) and every set of modifiers. The texts are a list and the
-//! pick among them is free: a free text is out of Kani's reach (the survey's "Symbolic text").
+//! Kani proofs of the browser version's KeyTips keys, exactly by their tables: the chord (`is_keytips_chord`) for
+//! **every** system egui knows, every key or none at the key's place and as its name, and every set of modifiers; and Alt or F10 alone
+//! (`is_alt_or_f10_alone`) for a browser's `key` and `code` texts from the lists below (each the text or a near miss of it: case, a blank, one
+//! character more or less) and every set of modifiers. The texts are a list and the pick among them is free: a free text is out of Kani's reach.
 
 use egui::os::OperatingSystem;
 use egui::{Key, Modifiers};

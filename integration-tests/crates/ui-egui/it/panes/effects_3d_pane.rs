@@ -5,8 +5,8 @@
 use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::editing::{drag_tile_to, edit_window, shape_ids};
-use crate::effects_pane::{
+use crate::edit::text::editing::{drag_tile_to, edit_window, shape_ids};
+use crate::panes::effects_pane::{
     assert_near, cell, click_on, drawn, is_enabled, look, number, open_section, page_id, rect_of, shown_in, steps, type_in, window_with_a_shape,
     window_with_two_shapes,
 };
@@ -682,7 +682,7 @@ fn the_3d_controls_are_quiet_with_nothing_selected() {
 #[test]
 #[ignore = "writes pictures of the 3-D Format and 3-D Rotation sections to EFFECTS_DUMP, for a person to look at"]
 fn a_look_at_the_3d_sections() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("EFFECTS_DUMP").expect("EFFECTS_DUMP names the folder to write to"));
     for (ppp, scale) in [(1.0_f32, "100"), (1.5, "150")] {
         for (theme, width, height) in [("light", 1280.0_f32, 900.0_f32), ("dark", 1280.0, 900.0), ("light", 760.0, 560.0)] {
@@ -723,7 +723,7 @@ fn a_look_at_the_3d_sections() {
                 if drawn(&w, &name) && rect_of(&w, &name).bottom() < height - 30.0 {
                     click_on(&mut w, &name);
                     shot(&w, &format!("gallery-{}", gallery.replace('.', "-")));
-                    crate::editing::key(&mut w, egui::Key::Escape, egui::Modifiers::NONE);
+                    crate::edit::text::editing::key(&mut w, egui::Key::Escape, egui::Modifiers::NONE);
                     w.rest();
                 }
             }

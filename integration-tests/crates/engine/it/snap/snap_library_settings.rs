@@ -1,5 +1,5 @@
 //! The library's new settings (R3 places on a locked move's line of travel, R15 places that stop an arrow key, R28 a line mark to the nearest shape on each side)
-//! and the F1 re-review's items; the helpers `snap_turned_sides.rs` (row 3) shares. Each test names the spec's R and V number it pins. The settings are the spec's "Settings for vectors" (see `snap_adoption.rs`): the Snap and Glue switches, guides and the
+//! and the helpers `snap_turned_sides.rs` (row 3) shares. Each test names the spec's R and V number it pins. The settings are the spec's "Settings for vectors" (see `snap_adoption.rs`): the Snap and Glue switches, guides and the
 //! dynamic grid on, the grid and the ruler off, a 20 by 20 inch page, 96 screen points to an inch; every shape a plain rectangle with a visible line.
 
 use diacraft_doc::{Document, ShapeType};
@@ -234,7 +234,7 @@ fn the_nearest_place_ahead_stops_the_key_whatever_its_rank_and_a_better_ranked_o
     assert_eq!(r["snap"]["hits"][0]["target"], json!("handle"), "{r}");
 }
 
-// ---------------------------------------------------------------------------------------------------------------- the F1 re-review's items
+// ---------------------------------------------------------------------------------------------------------------- the other items
 
 /// What `snap.at` says of `corner_boxes` for a box that is the box of the shapes `ids`.
 fn corner_boxes_of(s: &mut Session, ids: &[u32]) -> Value {
@@ -245,7 +245,7 @@ fn corner_boxes_of(s: &mut Session, ids: &[u32]) -> Value {
 
 #[test]
 fn snap_at_tells_how_many_of_the_shapes_it_aligned_by_their_corners_as_shape_move_and_shape_place_do() {
-    // `snap.at` sets `corner_boxes` as the commands do (the F1 re-review). A plain rectangle turned 30 degrees draws no path, so the box round its paths is no box and the corners'
+    // `snap.at` sets `corner_boxes` as the commands do. A plain rectangle turned 30 degrees draws no path, so the box round its paths is no box and the corners'
     // is kept: counted. A shape that is not turned is not counted, and of two shapes named one that is turned is.
     let mut s = session_of(page_of_shapes(vec![turned(1, (5.0, 5.0), 2.0, 1.0, 30.0), rect(2, 9.0, 9.0, 10.0, 10.0), rect(3, 12.0, 3.0, 13.0, 4.0)]));
     assert_eq!(corner_boxes_of(&mut s, &[1]), json!(1));
@@ -264,7 +264,7 @@ fn snap_at_tells_how_many_of_the_shapes_it_aligned_by_their_corners_as_shape_mov
 #[test]
 fn snap_at_refuses_connect_beside_a_box_edges_nudge_keep_and_rotate_in_words_and_takes_it_with_a_place() {
     // `connect: true` is the end of a connector, a place. Beside a box, `edges`, `nudge`, `keep` or `rotate` it did nothing that was asked (the glue targets are the places of a
-    // connector's end and not of a box; a resize, a press and a turn have no end): it is refused in words (the F1 re-review). With a place it is what it was, with a lock too.
+    // connector's end and not of a box; a resize, a press and a turn have no end): it is refused in words. With a place it is accepted, with a lock too.
     let mut s = session_of(page_of_shapes(vec![rect(1, 2.0, 2.0, 3.0, 3.0)]));
     let the_box = json!({"left": 4.0, "bottom": 4.0, "right": 5.0, "top": 5.0});
     for extra in [

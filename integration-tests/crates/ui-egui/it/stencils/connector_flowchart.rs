@@ -6,8 +6,8 @@ use diacraft_doc::{CellAddr, Owner, Resolver, RowKey, SheetRef};
 use egui::Modifiers;
 use serde_json::json;
 
-use crate::editing::{drag_with, edit_window, shape_ids};
-use crate::stencil_files::click_title;
+use crate::edit::text::editing::{drag_with, edit_window, shape_ids};
+use crate::stencils::stencil_files::click_title;
 use crate::support::{Rest, Window, run_command};
 
 const EIGHTY_MM: f64 = 80.0 / 25.4;
@@ -63,7 +63,7 @@ fn the_tool_makes_the_connector(mut w: Window, state: &str) {
     assert_eq!(w.state().ui_panics(), 0);
 }
 
-/// A US drawing with Basic Shapes open and no flowchart stencil, as Basic Diagram made one: lists that template only once its graph and maths stencil ships.
+/// A US drawing with Basic Shapes open and no flowchart stencil.
 fn basic_shapes_drawing() -> Window {
     let mut w = edit_window([1280.0, 900.0]);
     run_command(&mut w, "file.new", json!({"units": "us"}));

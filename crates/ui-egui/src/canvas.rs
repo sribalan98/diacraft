@@ -3,24 +3,29 @@
 //! Panning and zooming work on the page as it is: the wheel scrolls, Ctrl with the wheel steps the zoom through the presets about the
 //! pointer and a pinch glides about it (`view.rs`), a drag with the middle button moves the page, and with Ctrl and Shift
 //! held the pointer is a magnifier (`magnifier.rs`). The primary button draws (`edit`). Fingers move and zoom the page too (`touch.rs`). What the page itself draws
-//! is asked of one function, [`page_drawing::paint_page_drawing`]; the grid, the rulers and the guides are overlays drawn here, from the
-//! View tab's check boxes (the guides are `edit/guides.rs`). The grid's lines are those the engine's
-//! snap pulls a drag to (`edit/snapping.rs`), in the drawing's units and at its scale. A drag out of a ruler makes a guide.
+//! is asked of one function, `page_drawing::paint_page_drawing`; the grid, the rulers and the guides are overlays drawn here, from the
+//! View tab's check boxes (the guides are `edit/drags/guides.rs`). The grid's lines are those the engine's
+//! snap pulls a drag to (`edit/drags/snapping.rs`), in the drawing's units and at its scale. A drag out of a ruler makes a guide.
 
 pub mod grid;
-mod magnifier;
 pub mod page_drawing;
-mod page_resize;
 pub mod picture;
+pub mod render_worker;
+pub mod snap_reader;
 pub mod view;
 
+mod magnifier;
+mod page_resize;
+pub(crate) mod presentation;
+pub(crate) mod preview_worker;
+pub(crate) mod touch;
 
 use egui::{Align2, CursorIcon, Frame, PointerButton, Rect, Sense, Ui, vec2};
 
 use crate::app::DiacraftApp;
-use crate::mini_toolbar::MenuNow;
+use crate::ribbon::mini_toolbar::MenuNow;
 use crate::state::CanvasReport;
-use crate::theme::{self, Tokens, size};
+use crate::window::theme::{self, Tokens, size};
 use page_drawing::{PageFrame, PageSettings, paint_page_lost, paint_page_paper, paint_page_picture};
 use view::View;
 
@@ -76,7 +81,7 @@ impl DiacraftApp {
             }
             self.ui.views.insert(page, view);
             let cx = crate::edit::Cx { area, view, page, settings };
-            // A guide is dragged out of a ruler (`edit/guides.rs`).
+            // A guide is dragged out of a ruler (`edit/drags/guides.rs`).
             if self.ui.show_rulers {
                 self.ruler_input(ui, bounds, &cx);
             } else {
@@ -86,7 +91,7 @@ impl DiacraftApp {
                 self.touch_act(ui.ctx(), &cx);
                 self.edit_canvas(ui, &response, &cx);
                 // The menu a right click opens: Cut, Copy, Paste (at the click), Duplicate, a Group submenu, Container, Hyperlink..., Add Comment and the rest (`ribbon/spec.rs`, `CANVAS_MENU`); a click on no shape opens the short `EMPTY_CANVAS_MENU`.
-                // Shift+F10 and the Menu key open the same menu, at the shape selected (`edit/keyboard_menu.rs`).
+                // Shift+F10 and the Menu key open the same menu, at the shape selected (`edit/keyboard/keyboard_menu.rs`).
                 // The mini toolbar of shapes opens with the menu a right click opens and stands beside it (`mini_toolbar.rs`).
                 let popup = self.drawing_menu_popup(&response);
                 let popup = self.mini_menu_popup(popup);
@@ -166,7 +171,7 @@ impl DiacraftApp {
         paint_page_paper(&in_area, t, &frame);
         let mut report = CanvasReport { page: Some(frame.rect), ..CanvasReport::default() };
         if self.ui.show_grid {
-            // The snap's grid, at the drawing's scale and the display's scaling (`edit/snapping.rs`), so that what is drawn is what a drag snaps to.
+            // The snap's grid, at the drawing's scale and the display's scaling (`edit/drags/snapping.rs`), so that what is drawn is what a drag snaps to.
             let [x, y] = self.grid_looks(page, view.scale());
             let lines = grid::GridLines { x, y, ppp: ui.ctx().pixels_per_point() };
             report.grid_lines = grid::paint_grid(&painter, t, view, area, &frame, settings, &lines);
@@ -188,10 +193,10 @@ impl DiacraftApp {
         report.preview = previewing && image.is_some();
         // The page breaks over the picture (View, Show, Page Breaks), dashed, where the page passes the printer paper (`relayout_ui.rs`).
         if let Some(lines) = self.page_break_lines(page) {
-            report.page_breaks = crate::relayout_ui::paint_page_breaks(&in_area, t, view, area, &frame, settings.size, &lines);
+            report.page_breaks = crate::features::relayout::paint_page_breaks(&in_area, t, view, area, &frame, settings.size, &lines);
         }
         let cx = crate::edit::Cx { area, view: *view, page, settings: *settings };
-        // The text edited in place, or just committed, over the picture and under every mark (`edit/text_view.rs`).
+        // The text edited in place, or just committed, over the picture and under every mark (`edit/typing/text_view.rs`).
         if self.current_page() == Some(page) {
             self.paint_text_editor(&in_area, t, &cx, PageFrame { id: page, rect: frame.rect, scale: frame.scale }, settings);
         }
@@ -248,7 +253,6 @@ impl DiacraftApp {
         Some([r.min.x, r.min.y, r.width(), r.height()])
     }
 
-    /// [`DiacraftApp::page_point_at`].
     /// The picture of the page on view, for `ui.inspect`: how many pictures were asked for and came, and the one on the screen.
     pub fn picture_state(&self) -> serde_json::Value {
         let p = &self.ui.pictures;
@@ -265,8 +269,6 @@ impl DiacraftApp {
             "lost": self.ui.page.and_then(|page| p.lost(page)),
             "caughtPanics": {"framesLost": p.frames_lost, "shapesLost": p.shapes_lost},
         })
-    }
-
     }
 }
 

@@ -2,54 +2,36 @@
 //! picture frame that is too kind would pass the check of the bytes made (it reads back only what tier 2 carries) and lose the cell silently. So every cell and section the
 //! model of a new picture holds is read back from the file, whichever of them the frame says itself and whichever tier 2 carries.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use diacraft_doc::{Cell, CellName, Row, Section, Shape};
 use diacraft_odg::{Limits, read};
 use proptest::prelude::*;
 
-use crate::flat_write::small_png;
-use crate::write_new::push_shape;
-use crate::write_picture::{named, picture, save, three};
+use crate::package::flat_write::small_png;
+use crate::write::package::write_picture::{named, picture, save, three};
+use crate::write::shapes::write_new::push_shape;
+
+const TABLE: &str = include_str!("write_picture_tier2.tsv");
+const SIDES: &str = include_str!("write_picture_tier2_sides.tsv");
+
+/// What a new picture may hold beside its frame: cells the frame's style says, cells it cannot say, and forms of both that no attribute holds.
+static POOL: LazyLock<Vec<Offer>> = LazyLock::new(|| {
+    let rows = diacraft_testkit_base::tsv::rows(TABLE);
+    assert_eq!(rows.len(), 32);
+    rows.iter().map(|row| (leak(row.get("name")), row.option("formula").map(leak), leak(row.get("value")), row.option("unit").map(leak))).collect()
+});
 
 /// A cell the pool offers: name, formula, value and unit.
 type Offer = (&'static str, Option<&'static str>, &'static str, Option<&'static str>);
 
-/// What a new picture may hold beside its frame: cells the frame's style says, cells it cannot say, and forms of both that no attribute holds.
-const POOL: [Offer; 32] = [
-    ("ImgOffsetX", None, "0", Some("IN")),
-    ("ImgWidth", Some("Width*1"), "1.5", Some("IN")),
-    ("Brightness", None, "0.5", None),
-    ("FillPattern", None, "1", None),
-    ("FillPattern", None, "2", None),
-    ("FillForegnd", None, "#aabbcc", None),
-    ("FillForegnd", None, "#AABBCC", None),
-    ("FillForegnd", Some("THEMEVAL(\"FillColor\")"), "#112233", None),
-    ("LineColor", None, "#112233", None),
-    ("LinePattern", None, "1", None),
-    ("LinePattern", None, "3", None),
-    ("LineWeight", None, "0.02", Some("IN")),
-    ("LineWeight", Some("THEMEVAL()"), "0.02", Some("IN")),
-    ("TopMargin", None, "0.1", Some("IN")),
-    ("LeftMargin", None, "0.2", Some("IN")),
-    ("BeginArrow", None, "4", None),
-    ("EndArrow", None, "254", None),
-    ("FillGradientEnabled", None, "0", None),
-    ("FillGradientEnabled", None, "1", None),
-    ("Comment", None, "a note", None),
-    ("LayerMember", None, "0", None),
-    ("ShdwPattern", None, "1", None),
-    ("BeginArrowSize", None, "4", None),
-    ("BeginArrowSize", None, "0", None),
-    ("EndArrowSize", None, "3", None),
-    ("EndArrowSize", None, "0", None),
-    ("BeginArrow", None, "0", None),
-    ("EndArrow", None, "4", None),
-    ("BeginArrow", None, "1", None),
-    ("Angle", None, "0.5", Some("DEG")),
-    ("Angle", None, "4.5", Some("DEG")),
-    ("FlipX", None, "1", None),
-];
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+fn nonempty(text: &str) -> Option<&str> {
+    (!text.is_empty()).then_some(text)
+}
 
 fn make_cell(offer: &Offer) -> Cell {
     Cell::read(offer.1, Some(offer.2), offer.3, None, &mut 1_000)
@@ -80,13 +62,10 @@ fn sections(outline: bool, user: bool, connection: u8) -> Vec<Section> {
         }));
         out.push(u);
     }
-    let sides: [(&str, &str, &str, &str); 5] = [
-        ("Width*0.5", "1", "Height", "2"),
-        ("", "0", "Height*0.5", "1"),
-        ("Width*0.5", "1", "", "0"),
-        ("Width", "2", "Height*0.5", "1"),
-        ("Width*0.25", "0.5", "Height*0.25", "0.5"),
-    ];
+    let side_rows = diacraft_testkit_base::tsv::rows(SIDES);
+    assert_eq!(side_rows.len(), 5);
+    let sides: Vec<(&str, &str, &str, &str)> =
+        side_rows.iter().map(|row| (row.get("x_formula"), row.get("x_value"), row.get("y_formula"), row.get("y_value"))).collect();
     let wanted = match connection {
         0 => 0,
         1 => 4,
@@ -95,8 +74,7 @@ fn sections(outline: bool, user: bool, connection: u8) -> Vec<Section> {
     if wanted > 0 {
         let mut c = Section::new("Connection", None);
         for (i, (xf, xv, yf, yv)) in sides.iter().take(wanted).enumerate() {
-            let f = |s: &'static str| (!s.is_empty()).then_some(s);
-            c.rows.push(row("", i as u32, &[("X", f(xf), xv), ("Y", f(yf), yv)]));
+            c.rows.push(row("", i as u32, &[("X", nonempty(xf), xv), ("Y", nonempty(yf), yv)]));
         }
         out.push(c);
     }

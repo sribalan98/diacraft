@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use super::LinkRule;
-use crate::raw::{Passthrough, RawAttrs};
+use crate::sheet::raw::{Passthrough, RawAttrs};
 
 /// A record of a data set's element in a file, by what names it.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

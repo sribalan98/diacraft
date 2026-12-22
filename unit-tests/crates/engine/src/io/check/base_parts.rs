@@ -1,3 +1,8 @@
+use super::*;
+
+/// The rectangle of the first page, with the cells and rows every class counts.
+pub(super) fn base_rect() -> ShapeBuilder {
+    ShapeBuilder::new(1)
         .kind(ShapeType::Shape)
         .named("Rect", "Rect")
         .data(1, "d1")
@@ -27,11 +32,30 @@
             TextPart::Chars(Arc::from("Hello ")),
             TextPart::Fld { ix: 0, text: Arc::from("12") },
             TextPart::Chars(Arc::from(" world\nsecond")),
+        ])
+}
+
+/// The group of the first page and its child.
+pub(super) fn base_group() -> ShapeBuilder {
+    ShapeBuilder::new(2)
+        .kind(ShapeType::Group)
+        .cell_u("PinX", "6", "IN")
+        .child(ShapeBuilder::new(3).kind(ShapeType::Shape).cell_u("PinX", "1", "IN").text("inner"))
+}
+
+/// The style sheet of the drawing.
+pub(super) fn base_style() -> StyleBuilder {
+    StyleBuilder::new()
         .name("Box")
         .cell("EnableLineProps", "1")
         .cell("EnableFillProps", "1")
         .cell("EnableTextProps", "1")
         .cell("FillForegnd", "#ff0000")
+        .row_cell("Character", None, RowKey::Ix(0), "Size", "0.17")
+}
+
+/// The connection from the rectangle to the shape on the master.
+pub(super) fn add_base_connection(doc: &mut Document) {
     let page = Arc::make_mut(doc.pages.get_mut(0).unwrap());
     page.connects.push(Connect {
         from_sheet: 1,
@@ -41,6 +65,9 @@
         ..Connect::default()
     });
 }
+
+/// The document's own data: faces, title, properties, parts and OpenDocument definitions and layers.
+pub(super) fn add_base_document_data(doc: &mut Document) {
     // Two faces with the attributes a VSDX file's faces hold, so that each says more than its name and is a font wherever it is lost.
     Arc::make_mut(&mut doc.fonts).extend([
         FaceName {
@@ -77,3 +104,4 @@
         odf.layers.push(element("draw:layer", &[("draw:name", "layout")]));
         odf.layers.push(element("draw:layer", &[("draw:name", "controls")]));
     }
+}

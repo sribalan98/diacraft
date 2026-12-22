@@ -1,3 +1,12 @@
+//! The folders automation may read and write; a kind with no root grants no access of its kind.
+
+use super::PROBES;
+#[cfg(target_os = "linux")]
+use super::linux_real_path;
+use super::{Access, Refusal, Root, barred, inside, is_the_file_at};
+use std::ffi::OsString;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 /// The most bytes of text a path may have: the longest the systems name (Windows' 32,767 characters). A path of more is refused before the file system is asked anything.
 pub const MOST_PATH_BYTES: usize = 32 * 1024;
@@ -12,6 +21,8 @@ pub const MOST_ROOTS: usize = 64;
 /// The folders automation may read and write; a kind with no root grants no access of its kind.
 #[derive(Debug)]
 pub struct AutomationRoots {
+    pub(super) read: Vec<Root>,
+    write: Vec<Root>,
 }
 
 /// Why a path could not be resolved.
@@ -32,6 +43,7 @@ impl AutomationRoots {
         Ok(Some(Arc::new(AutomationRoots { read: open_all(read, Access::Read)?, write: open_all(write, Access::Write)? })))
     }
 
+    pub(super) fn of(&self, access: Access) -> &[Root] {
         match access {
             Access::Read => &self.read,
             Access::Write => &self.write,
@@ -42,6 +54,10 @@ impl AutomationRoots {
     /// path and its name. It lies inside a root of the kind, or this is an `Err`.
     pub fn check(&self, path: &Path, access: Access) -> Result<PathBuf, Refusal> {
         let roots = self.of(access);
+        // Judged by its text before the roots are asked or the file system is looked at: asking about a share or device opens it.
+        if barred(path, roots) {
+            return Err(Refusal::Outside(access));
+        }
         if roots.is_empty() {
             return Err(Refusal::NotGranted(access));
         }
@@ -99,6 +115,7 @@ impl AutomationRoots {
     /// Whether what `file` opened is a file inside a root of the kind. **The system's own answer is the last word where it gives one** (`/proc/self/fd` on Linux): a handle it
     /// places outside every root is refused, and no look at the checked path overrules it, since that look is of another path at another moment. Only where it gives none (macOS,
     /// Windows, a Linux with no `/proc`) is the file's identity asked (see [`verify_by_identity`]).
+    pub(super) fn verify(&self, file: &std::fs::File, checked: &Path, access: Access) -> Result<(), Refusal> {
         #[cfg(target_os = "linux")]
         if let Some(real) = linux_real_path(file) {
             return if self.of(access).iter().any(|r| inside(&real, &r.resolved)) { Ok(()) } else { Err(Refusal::Swapped(access)) };
@@ -143,6 +160,8 @@ pub(crate) fn verify_by_identity(file: &std::fs::File, checked: &Path) -> Result
 
 fn probe() {
     PROBES.with(|p| p.set(p.get().saturating_add(1)));
+}
+
 /// `path` made absolute with its `..` and links followed; for a path that is not there (yet), its nearest folder that is there resolved and the names below it appended.
 fn resolve(path: &Path) -> Result<PathBuf, Unresolvable> {
     let text = path.as_os_str().as_encoded_bytes();
@@ -253,6 +272,7 @@ fn lexically_inside(path: &Path, roots: &[Root]) -> bool {
 /// Whether two parts are one. Only a drive prefix is compared without regard to case, and only where `fold_prefix` is set (Windows): folder names are compared as they are,
 /// since both paths are real paths by now with the case the file system keeps, and a folder that differs in case alone may be another one (a case-sensitive folder on Windows, a
 /// volume on macOS).
+pub(super) fn same_component_with(a: Component, b: Component, fold_prefix: bool) -> bool {
     if a == b {
         return true;
     }
@@ -272,3 +292,6 @@ fn is_device_name(component: &str) -> bool {
     matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CLOCK$" | "CONIN$" | "CONOUT$") || numbered("COM") || numbered("LPT")
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/disk/file_access/automation_roots/tests.rs"]
+mod tests;

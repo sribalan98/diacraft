@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use diacraft_doc::{Document, Shape};
+use diacraft_doc::{Document, Owner, Shape, ShapeRef};
 
 use crate::stencil::{builtin_stencil, stencil_of_guid};
 
@@ -146,17 +146,24 @@ pub(crate) fn kind_on_page(doc: &Document, page: u32, id: u32) -> Option<Kind> {
     master_kind(master)
 }
 
-/// The floor-plan shapes on the top level of a page, with their kinds, in the page's order.
-pub(crate) fn on_page<'a>(doc: &'a Document, page: u32, masters: &HashMap<u32, Kind>) -> Vec<(&'a Arc<Shape>, Kind)> {
+/// The floor-plan shapes on the top level of a page, with their places and kinds, in the page's order.
+pub(crate) fn on_page<'a>(doc: &'a Document, page: u32, masters: &HashMap<u32, Kind>) -> Vec<(ShapeRef, &'a Arc<Shape>, Kind)> {
     let Some(p) = doc.page(page) else { return Vec::new() };
-    p.shapes.iter().filter_map(|shape| kind_of(shape, masters).map(|kind| (shape, kind))).collect()
+    p.shapes
+        .iter()
+        .enumerate()
+        .filter_map(|(index, shape)| {
+            let at = ShapeRef::top(Owner::Page(page), u32::try_from(index).ok()?);
+            kind_of(shape, masters).map(|kind| (at, shape, kind))
+        })
+        .collect()
 }
 
 /// Whether an edit changed, added or took away on `page` a shape whose change changes how a wall is drawn (a wall, or a shape a wall may hold). Shapes the edit did not write are
 /// the same allocation in both drawings, so this costs a walk of the page's top level.
 pub(crate) fn page_changed(after: &Document, before: &Document, page: u32, masters: &HashMap<u32, Kind>) -> bool {
     let Some(now) = after.page(page) else { return false };
-    let Some(was) = before.page(page) else { return on_page(after, page, masters).iter().any(|(_, kind)| kind.touches_walls()) };
+    let Some(was) = before.page(page) else { return on_page(after, page, masters).iter().any(|(_, _, kind)| kind.touches_walls()) };
     if now.shapes.is_same_list_as(&was.shapes) {
         return false;
     }

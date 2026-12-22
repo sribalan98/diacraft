@@ -1,9 +1,9 @@
-//! The `.odg` findings of the gate on `76278d7e`, from its vectors. Each test is the plain visit a person can make (`file.open`, then `file.save_as` to
+//! The `.odg` findings, each from its vector. Each test is the plain visit a person can make (`file.open`, then `file.save_as` to
 //! `.diacraft`, then from it to the file's own format, one leg a session), on a file built here from the structure the vector's note gives, by the OASIS ODF standard.
 
-use crate::native_common::Dir;
-use crate::odg_build::Drawing;
-use crate::save_check_misses::{all, leg, named, parse};
+use crate::io::check::save_check_misses::{all, leg, named, parse};
+use crate::support::native_common::Dir;
+use crate::support::odg_build::Drawing;
 
 /// LibreOffice's `standard`: the common style the shapes' automatic style names as its parent.
 const STANDARD: &str = r##"<style:style style:name="standard" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ffd966" svg:stroke-color="#3465a4"/></style:style>"##;
@@ -42,7 +42,7 @@ fn visit(source: &[u8]) -> (Vec<String>, Vec<String>, Dir) {
 
 /// The `draw:glue-point` elements of a package's `content.xml`: `(draw:id, svg:x, svg:y)` of each, in document order.
 fn glue_points(bytes: &[u8]) -> Vec<(String, String, String)> {
-    let root = parse(&crate::odg_build::part_of(bytes, "content.xml"));
+    let root = parse(&crate::support::odg_build::part_of(bytes, "content.xml"));
     let mut list = Vec::new();
     all(&root, &mut list);
     list.iter()
@@ -60,8 +60,7 @@ fn nested(key: bool, members: &str) -> Vec<u8> {
     on_standard(&format!("<draw:g>{middle}<draw:g>{members}</draw:g></draw:g></draw:g>"))
 }
 
-/// **Finding 1 (`odg-nested-group-own-glue`): the trip of a group with glue points of its own, two levels down, finishes, and keeps both points.** Since 786463e8 the second leg was refused: "a group
-/// with no name that is unique among the page's groups is given data of its own or a link to a master". Red on `76278d7e`.
+/// **Finding 1 (`odg-nested-group-own-glue`): the trip of a group with glue points of its own, two levels down, finishes, and keeps both points.**
 #[test]
 fn an_unnamed_group_with_glue_points_of_its_own_two_levels_down_finishes_the_plain_visit() {
     let source = nested(true, MEMBERS);
@@ -71,7 +70,7 @@ fn an_unnamed_group_with_glue_points_of_its_own_two_levels_down_finishes_the_pla
     assert_eq!(written.len(), 2);
 }
 
-/// The controls of finding 1: the middle group with no key, the glue points one level down (refused on every build before this task, and finishing now: a group with glue points of its own that the
+/// The controls of finding 1: the middle group with no key, the glue points one level down (a group with glue points of its own that the
 /// file's markup gives needs no entry), and no glue points. Each finishes.
 #[test]
 fn the_controls_of_the_nested_group_with_glue_points_finish_the_plain_visit() {
@@ -122,7 +121,7 @@ fn linked_shapes(second_last: &str) -> String {
 
 /// The in-text links of a package's `content.xml`: the address and the words of each, in document order.
 fn links(bytes: &[u8]) -> Vec<(String, String)> {
-    let root = parse(&crate::odg_build::part_of(bytes, "content.xml"));
+    let root = parse(&crate::support::odg_build::part_of(bytes, "content.xml"));
     let mut list = Vec::new();
     all(&root, &mut list);
     list.iter()
@@ -136,9 +135,9 @@ fn links(bytes: &[u8]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// **Finding 2 (`odg-link-before-trailing-space`): an in-text link survives a paragraph whose last run ends in a space.** The reader took the paragraph's trailing space off its characters and left the
-/// runs where they were, so the last run (and the paragraph's end) lay one character past the text, the writer could not tell the paragraph from the file's, and wrote it with no link: 4 links in, 2
-/// out, the check naming `text-formatting` only. Red on `76278d7e`.
+/// **Finding 2 (`odg-link-before-trailing-space`): an in-text link survives a paragraph whose last run ends in a space.** The reader takes the
+/// paragraph's trailing space off its characters and ends the runs and links where the characters end, so the writer matches the paragraph with
+/// the file's and writes its links, and the check names no `text-formatting`.
 #[test]
 fn an_in_text_link_survives_a_last_run_that_ends_in_a_space() {
     let source = on_standard(&linked_shapes(") "));
@@ -173,7 +172,7 @@ fn custom_shape(own: Option<&str>, geometry: bool) -> String {
 }
 
 /// **Finding 3 (`odg-custom-shape-geometry-glue-and-own`): the glue points of a custom shape's geometry and of its own are no `connections` difference.** The geometry's four points are rows of the
-/// shape's `Connection` section, and the file's own point comes after them. Red on `76278d7e`: leg d names `connections` 1 with the written point the same as the read one.
+/// shape's `Connection` section, and the file's own point comes after them; the check names no `connections` difference.
 #[test]
 fn glue_points_of_the_geometry_and_of_the_shape_s_own_name_no_connections_on_the_plain_visit() {
     let own = r#"<draw:glue-point draw:id="8" svg:x="1cm" svg:y="0.5cm"/>"#;
@@ -205,8 +204,8 @@ fn three_runs(middle: &str) -> String {
     )
 }
 
-/// **Finding 4 (`odg-runs-same-style`): runs of one style the writer joins are the same text and formatting.** The check compared the runs of a paragraph by their number, and the file's one run
-/// against the drawing's three was a change of formatting. Red on `76278d7e`: leg d names `text-formatting` 1.
+/// **Finding 4 (`odg-runs-same-style`): runs of one style the writer joins are the same text and formatting.** The check compares the runs of a
+/// paragraph by the characters they cover, so the file's one run and the drawing's three are no change of formatting.
 #[test]
 fn three_runs_of_one_style_written_as_one_name_nothing() {
     let source = on_standard(&three_runs(r#"<text:span text:style-name="T1">here</text:span>"#));

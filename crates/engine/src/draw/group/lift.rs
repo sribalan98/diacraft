@@ -1,28 +1,25 @@
-//! Taking shapes from one frame to another while they keep where they draw: group, ungroup, and a copy of a member of a group.
+//! Taking shapes from one frame to another while they keep where they draw: group, ungroup, and a copy of a member of a group
+//! (a shape's cells are in the frame of its parent). Its pose is carried by the map from the old parent's frame to
+//! the new, an [`Affine`]: a turn, perhaps a mirror, and a move. The rule is in `docs/commands/shapes.md`, "Group and Ungroup".
 //!
-//! A shape's cells are in the frame of its parent (the page for a top-level shape, the group for a member). To
-//! move a shape from one parent to another so that it draws where it did, its pose is carried by the map from the old parent's frame to the new:
-//! an [`Affine`], a turn, perhaps a mirror, and a move. Our rule, after a change: a two-dimensional shape's pin goes through the
-//! map, its `Angle` becomes the map's angle plus its own (minus its own under a mirror, since a mirror turns the other way round), and its `FlipX`
-//! and `FlipY` are its own flips and the map's, taken as one flip each. A one-dimensional shape (a connector) has its ends that are not glued
-//! carried through the map; the cached value of a glued end is carried through it too, under the `Evaluation` origin so that its formula stays
-//! as it is, and is worked out again where `calc` can: an end glued by a function `calc` cannot work out (`_WALKGLUE`) is then where the file
-//! had it, in the new frame, and the engine's own placement rule is not asked. A map that mirrors is refused for a
-//! one-dimensional shape: its `Begin` and `End` ends are fixed by its frame, which a mirror would turn about, and no source says what a
-//! viewer would then draw.
+//! A glued end of a one-dimensional shape is carried by its cached value, under the `Evaluation` origin, so its formula stays and is worked out again
+//! where `calc` can; an end glued by a function `calc` cannot work out (`_WALKGLUE`) is then where the file had it, and the engine's own placement
+//! rule is not asked. A map that mirrors is refused for a one-dimensional shape: its `Begin` and `End` ends are fixed by its frame,
+//! which a mirror would turn about, and no source says what a viewer would then draw.
 
 use std::collections::HashSet;
 
 use diacraft_doc::{CellAddr, CellEdit, CellWrite, Document, FormulaSlot, ShapeRef, Sheet, SheetRef, Value, WriteOrigin};
 
-use super::Problem;
-use super::arrange::{Kind, SAME_PLACE, Write, apply, same_angle, tidy_angle};
-use super::read::{Pose, Reader};
-use super::route::P;
+use crate::draw::Problem;
+use crate::draw::arrange::{Kind, SAME_PLACE, Write, apply, same_angle, tidy_angle};
+use crate::draw::read::{Pose, Reader};
+use crate::draw::route::P;
 use crate::stencil::number_text;
 
 /// The cells that say where a shape is in its frame: what a formula that carries a point between frames reads of it.
 pub(crate) const POSE_CELLS: [&str; 7] = ["PinX", "PinY", "LocPinX", "LocPinY", "Angle", "FlipX", "FlipY"];
+
 /// A map of the plane that a turn, a mirror and a move make: `p` goes to `R(angle) F p + t`, where `F` negates x for `flip_x` and y for `flip_y`
 /// first (the order). A map that negates both is a half turn, and is held as one: at most one flip.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,12 +48,12 @@ struct Plan {
 
 impl Affine {
     /// A move by (`dx`, `dy`).
-    pub fn translation(dx: f64, dy: f64) -> Affine {
+    pub(crate) fn translation(dx: f64, dy: f64) -> Affine {
         Affine { angle: 0.0, flip_x: false, flip_y: false, t: (dx, dy) }
     }
 
     /// The map from a shape's frame to its parent's.
-    pub fn of_pose(pose: &Pose) -> Affine {
+    pub(crate) fn of_pose(pose: &Pose) -> Affine {
         Affine { angle: pose.angle, flip_x: pose.flip_x, flip_y: pose.flip_y, t: pose.up((0.0, 0.0)) }.normal()
     }
 
@@ -70,27 +67,27 @@ impl Affine {
     }
 
     /// The parts of the map, for a copy that carries it to another drawing: the angle, the flips, and the move.
-    pub fn parts(&self) -> (f64, bool, bool, P) {
+    pub(crate) fn parts(&self) -> (f64, bool, bool, P) {
         (self.angle, self.flip_x, self.flip_y, self.t)
     }
 
     /// The map whose parts are these ([`Affine::parts`]).
-    pub fn from_parts(angle: f64, flip_x: bool, flip_y: bool, t: P) -> Affine {
+    pub(crate) fn from_parts(angle: f64, flip_x: bool, flip_y: bool, t: P) -> Affine {
         Affine { angle, flip_x, flip_y, t }.normal()
     }
 
     /// Where a point goes.
-    pub fn apply(&self, p: P) -> P {
+    pub(crate) fn apply(&self, p: P) -> P {
         Pose { pin: self.t, loc: (0.0, 0.0), angle: self.angle, flip_x: self.flip_x, flip_y: self.flip_y }.up(p)
     }
 
     /// Whether the map mirrors: a turn and a move do not.
-    pub fn reflects(&self) -> bool {
+    pub(crate) fn reflects(&self) -> bool {
         self.flip_x != self.flip_y
     }
 
     /// The map that takes each point back to where this one took it from.
-    pub fn inverse(&self) -> Affine {
+    pub(crate) fn inverse(&self) -> Affine {
         // A turn is undone by the opposite turn. A turn after one mirror is its own opposite: `F R(-a) = R(a) F`.
         let angle = if self.reflects() { self.angle } else { -self.angle };
         let turn = Affine { angle, flip_x: self.flip_x, flip_y: self.flip_y, t: (0.0, 0.0) };
@@ -99,7 +96,7 @@ impl Affine {
     }
 
     /// The map that does `self` and then `outer`.
-    pub fn then(&self, outer: &Affine) -> Affine {
+    pub(crate) fn then(&self, outer: &Affine) -> Affine {
         let sign = if outer.reflects() { -1.0 } else { 1.0 };
         Affine {
             angle: outer.angle + sign * self.angle,
@@ -110,9 +107,9 @@ impl Affine {
         .normal()
     }
 
-    /// The pose a shape with pose `own` has once its parent's frame is carried through this map: the pin, the angle and the two flips
+    /// The pose a shape with pose `own` has once its parent's frame is carried through this map: the pin, the angle and the two flips.
     /// The local pin does not change.
-    pub fn lift(&self, own: &Pose) -> (P, f64, bool, bool) {
+    pub(crate) fn lift(&self, own: &Pose) -> (P, f64, bool, bool) {
         let sign = if self.reflects() { -1.0 } else { 1.0 };
         (self.apply(own.pin), self.angle + sign * own.angle, own.flip_x != self.flip_x, own.flip_y != self.flip_y)
     }
@@ -205,7 +202,7 @@ fn parent_coordinate_pin(formula: &FormulaSlot, name: &str) -> bool {
     parent_coordinate_point(formula, name).is_some()
 }
 
-pub(super) fn parent_coordinate_point<'a>(formula: &'a FormulaSlot, name: &str) -> Option<&'a diacraft_formula::Expr> {
+pub(in crate::draw) fn parent_coordinate_point<'a>(formula: &'a FormulaSlot, name: &str) -> Option<&'a diacraft_formula::Expr> {
     use diacraft_formula::{BinaryOp, Expr};
     let FormulaSlot::Local(formula) = formula else {
         return None;
@@ -278,15 +275,9 @@ pub(crate) fn frame_cells(sheet: &Sheet) -> Vec<CellAddr> {
         }
         _ => false,
     };
-    super::remap::cells(sheet).into_iter().filter(|(_, cell)| calls_one(&cell.formula)).map(|(addr, _)| addr).collect()
+    crate::draw::remap::cells(sheet).into_iter().filter(|(_, cell)| calls_one(&cell.formula)).map(|(addr, _)| addr).collect()
 }
-
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        sheet
-            .cells
-            .insert(diacraft_doc::CellName::new("BeginX"), Cell::with_formula("PAR(PNT(Sheet.4!Connections.X1,Sheet.4!Connections.Y1))", None));
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/group/lift/tests.rs"]
+mod tests;

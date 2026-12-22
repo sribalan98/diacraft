@@ -6,21 +6,21 @@ use std::path::Path;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-use diacraft_ui_egui::snap_dialog::boxed_options;
+use diacraft_ui_egui::test_support::dialogs::boxed_options;
 use diacraft_ui_egui::{ControlRequest, work};
 use egui::accesskit::Toggled;
 use egui::{Key, Modifiers, Pos2, Rect, vec2};
 use egui_kittest::kittest::{NodeT, Queryable};
 use serde_json::{Value, json};
 
-use crate::editing::{at, drag_tile_to, drag_with, edit_window, hold, key, shape_ids, three_shapes};
-use crate::fixture;
-use crate::guides::{add_guide, bounds, near, press_and_drag, rectangle_and_guide};
+use crate::edit::guides::guides::{add_guide, bounds, near, press_and_drag, rectangle_and_guide};
+use crate::edit::text::editing::{at, drag_tile_to, drag_with, edit_window, hold, key, shape_ids, three_shapes};
+use crate::files::fixture;
 use crate::support::{Rest, TempDir, Window, button, controlled_with, elements_named, press, run_command, send};
 
 const POINTS_ON: &str = r#"<Windows><Window ID="0" WindowType="Drawing"><ShowConnectionPoints>1</ShowConnectionPoints></Window></Windows>"#;
 
-/// Of the review: a file can turn View > Connection Points on, and the reader allows 320,000 rows a section. **Counted, not timed:** 300 instances
+// ---- the six snap strength sliders -------------------------------------------------------------------------------------------------------------------
 
 /// The six rows of the Advanced tab, in order: the key of the row's elements, the label, the engine's name, and the default in pixels.
 const ROWS: [(&str, &str, &str, u64); 6] = [
@@ -247,7 +247,7 @@ fn the_snap_and_glue_switches_toggle() {
     assert!(near(after.0 - before.0, -1.13, 0.02) && near(after.1 - before.1, 0.07, 0.02), "nothing pulled it: {before:?} {after:?}");
 }
 
-/// The Visual Aids group: Dynamic Grid shows the document's `dynamic_grid` and each press is one `snap.set`; AutoConnect is the drawing's box
+/// The Visual Aids group: Dynamic Grid shows the document's `dynamic_grid` and each press is one `snap.set`; AutoConnect is the drawing's box;
 /// Connection Points marks the shapes' points whatever the tool, a window setting.
 #[test]
 fn the_visual_aids_boxes() {
@@ -499,12 +499,15 @@ fn the_view_tabs_controls_do_not_overlap_at_any_width() {
     }
 }
 
+// ---- the snap dialog ----------------------------------------------------------------------------------------------------------------------------------
+
 /// Opens `path` the window's way (`file.open` through `execute`, which reads the file's drawing window too) and lets the window rest.
 fn open_path(w: &mut Window, path: &Path) {
     w.state_mut().execute("file.open", &json!({"path": path.to_str().unwrap()})).unwrap();
     run_command(w, "view.fitPage", json!({}));
 }
 
+/// A file can turn View > Connection Points on, and the reader allows 320,000 rows a section. **Counted, not timed:** 300 instances
 /// of a master of 10,000 connection rows have no section read (the rows are counted before they are merged, as the snap counts them, and a section of
 /// more than 256 is skipped), with the Pointer tool and with the Connector tool over a shape; 300 instances of 200 rows (60,000 points) mark
 /// `MAX_POINTS_MARKED` a frame.
@@ -548,7 +551,7 @@ fn connection_points_from_a_file_cost_a_bounded_read_and_a_bounded_frame() {
     assert_eq!(work::work().points_marked, diacraft_ui_egui::edit::MAX_POINTS_MARKED + 1);
 }
 
-/// A: OK refused (the file's `SnapSettings` is text, so the grid's flag cannot be written) leaves the dialog open, saying why, and changes
+/// Case (a): OK refused (the file's `SnapSettings` is text, so the grid's flag cannot be written) leaves the dialog open, saying why, and changes
 /// nothing; Cancel then closes it.
 #[test]
 fn a_refused_ok_keeps_the_dialog_open_and_says_why() {
@@ -573,7 +576,7 @@ fn a_refused_ok_keeps_the_dialog_open_and_says_why() {
     assert_eq!(w.state().session().revision(), revision);
 }
 
-/// B: with a box reached by Tab, Enter ticks the box and does not press OK.
+/// Case (b): with a box reached by Tab, Enter ticks the box and does not press OK.
 #[test]
 fn enter_on_a_box_reached_by_tab_ticks_it_and_is_not_ok() {
     let mut w = edit_window([1280.0, 900.0]);
@@ -595,7 +598,7 @@ fn enter_on_a_box_reached_by_tab_ticks_it_and_is_not_ok() {
     assert_eq!(w.state().session().revision(), revision);
 }
 
-/// C: another drawing (`file.new`, `file.open`) closes the dialog, and nothing of its draft is written to the new drawing afterwards.
+/// Case (c): another drawing (`file.new`, `file.open`) closes the dialog, and nothing of its draft is written to the new drawing afterwards.
 #[test]
 fn another_drawing_closes_the_dialog_and_nothing_is_written_after() {
     let dir = TempDir::new("snap-replaced");
@@ -664,7 +667,6 @@ fn general_says_which_boxes_are_saved_and_do_not_act_yet() {
     w.get_by_label(diacraft_ui_egui::snap_dialog::GENERAL_NOTE);
 }
 
-// ----: the six snap strength sliders ---------------------------------------------------------------------------------------------------
 /// What the number box of the row `key` says: the text of the text field inside the element the dialog named.
 fn box_text(w: &Window, key: &str) -> String {
     let rect = rect_of(w, &format!("snapglue.strength.{key}.box"));
@@ -678,7 +680,7 @@ fn box_text(w: &Window, key: &str) -> String {
 fn type_into_box(w: &mut Window, key: &str, text: &str) {
     press(w, &format!("snapglue.strength.{key}.box"));
     key_press(w, Key::A, Modifiers::COMMAND);
-    crate::editing::type_text(w, text);
+    crate::edit::text::editing::type_text(w, text);
 }
 
 fn key_press(w: &mut Window, k: Key, modifiers: Modifiers) {
@@ -814,12 +816,12 @@ fn a_number_that_is_not_a_whole_number_of_pixels_from_0_to_999_is_refused_in_wor
 fn a_drop_follows_the_grid_strength_set_in_the_dialog() {
     let mut w = edit_window([1280.0, 900.0]);
     // The grid of a quarter inch at every zoom, whose lines these numbers are on (the measured grid's own pitches are `grid_look.rs`'s).
-    crate::grid_look::quarter_inch_grid(&mut w);
+    crate::canvas::grid_look::quarter_inch_grid(&mut w);
     // Only the grid pulls: no ruler, no other shape to line up with.
     run_command(&mut w, "snap.set", json!({"ruler": false, "dynamic_grid": false}));
     drag_tile_to(&mut w, "Rectangle", 4.04, 5.04);
     let first = shape_ids(&w)[0];
-    let (x, y, ..) = crate::editing::frame_of(&w, first);
+    let (x, y, ..) = crate::edit::text::editing::frame_of(&w, first);
     assert!(near(x, 3.25, 1e-6) && near(y, 4.5, 1e-6), "3.84 pixels off the lines: on them: {x} {y}");
     // The grid's strength to 0 in the dialog.
     open(&mut w, "Advanced");
@@ -828,7 +830,7 @@ fn a_drop_follows_the_grid_strength_set_in_the_dialog() {
     assert_eq!(settings(&mut w)["strength_grid"], json!(0));
     drag_tile_to(&mut w, "Rectangle", 9.04, 2.04);
     let second = *shape_ids(&w).last().unwrap();
-    let (x, y, ..) = crate::editing::frame_of(&w, second);
+    let (x, y, ..) = crate::edit::text::editing::frame_of(&w, second);
     assert!(near(x, 8.29, 0.02) && near(y, 1.54, 0.02), "strength 0: where the pointer put it: {x} {y}");
     // And at 20 pixels a drop 9.6 pixels off the lines is pulled onto them.
     open(&mut w, "Advanced");
@@ -837,6 +839,6 @@ fn a_drop_follows_the_grid_strength_set_in_the_dialog() {
     drag_tile_to(&mut w, "Rectangle", 6.1, 2.05);
     assert_eq!(shape_ids(&w).len(), 3, "a third rectangle was dropped");
     let third = *shape_ids(&w).last().unwrap();
-    let (x, y, ..) = crate::editing::frame_of(&w, third);
+    let (x, y, ..) = crate::edit::text::editing::frame_of(&w, third);
     assert!(near(x, 5.25, 1e-6) && near(y, 1.5, 1e-6), "20 pixels reach 9.6: {x} {y}");
 }

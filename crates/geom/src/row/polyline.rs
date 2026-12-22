@@ -1,3 +1,8 @@
+//! The `POLYLINE(xType, yType, x1, y1, ...)` constructor of a `PolylineTo` row.
+
+use crate::error::GeomError;
+
+use super::{MAX_CONSTRUCTOR_POINTS, call_arguments};
 
 /// The `POLYLINE(xType, yType, x1, y1, ...)` constructor of a `PolylineTo` row.
 #[derive(Clone, Debug, PartialEq)]

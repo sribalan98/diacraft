@@ -9,8 +9,8 @@
 use diacraft_doc::{Document, RawNode, Shape};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::drawing::Drawing;
-use crate::flat::{Flat, base64_lines, frame, picture};
+use crate::package::flat::{Flat, base64_lines, frame, picture};
+use crate::support::drawing::Drawing;
 
 const LISTED: &str = "10800 0 0 10800 10800 21600 21600 10800";
 
@@ -205,9 +205,10 @@ fn a_links_name_of_an_entry_the_package_has_is_written_as_it_was() {
     assert_eq!(written_images[1], (Some("Pictures/p2.png".to_owned()), false), "and the picture the frame shows keeps its own entry");
 }
 
-/// **Two styles of different families may share a name** (found by the fuzz run of this task on a flat drawing whose style `gr1` had a family of garbage beside the graphic style `gr1` of its frame,
-/// and present on `44f9d1ae`): the names of ODF's styles are unique within a family, and the save's check of the styles it made found a graphic style `gr1` twice when a style of another
-/// family had the name, and refused the save as its own fault. A kept style of the family `presentation` or a table's, named as a shape's graphic style is, is written beside it.
+/// **Two styles of different families may share a name** (the last family here is garbage, as a damaged file may hold): the names of ODF's styles are
+/// unique within a family, so the save's check of the styles it made looks for each by its name and its family. By the name alone it would find `gr1`
+/// twice, and refuse the save as its own fault. A kept style of the family `presentation` or a table's, named as a shape's graphic style is, is
+/// written beside it.
 #[test]
 fn a_style_of_another_family_with_the_name_of_a_graphic_style_does_not_refuse_the_save() {
     for family in ["presentation", "table-cell", "chart", "graphiMETA-INFc"] {

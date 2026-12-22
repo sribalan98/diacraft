@@ -1,3 +1,11 @@
+//! The visibility of a page's layers, read once for a call: the hidden (a shape that lists layers is hidden when every one it lists is).
+
+use std::collections::HashMap;
+
+use diacraft_doc::{Document, Owner, Shape, SheetRef};
+
+use crate::draw::layers::{self, Layer};
+use crate::draw::read::Reader;
 
 /// The visibility of a page's layers, read once for a call: the hidden (a shape that lists layers is hidden when every one it lists is).
 #[derive(Debug, Default)]
@@ -34,4 +42,3 @@ impl HiddenLayers {
         on_one
     }
 }
-

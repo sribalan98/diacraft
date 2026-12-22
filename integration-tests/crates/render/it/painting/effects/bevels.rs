@@ -9,8 +9,11 @@ use std::f64::consts::SQRT_2;
 use diacraft_render::SkipKind;
 use diacraft_testkit::build::ShapeBuilder;
 
-use crate::effects::{alpha_at, in_points, near, one, pt, rows, same_pixels, square};
 use crate::support::*;
+use crate::{
+    painting::effects::effects::{alpha_at, in_points, near, one, pt, rows, same_pixels, square},
+    painting::effects::three_d,
+};
 
 /// The grey a face square to the viewer shows under the Three Point rig on Matte: 128 by 0.35 + 0.75 cos 45.
 const FACE: f64 = 128.0 * 0.8803;
@@ -79,7 +82,7 @@ fn leftover_light_and_material_with_both_types_0_draw_nothing_and_say_nothing() 
 
 #[test]
 fn light_and_material_of_0_draw_as_the_three_point_rig_and_matte() {
-    // The owner's ruling (a): a bevel whose lighting and material are 0 looks as one whose are 1, and says nothing.
+    // A bevel whose lighting and material are 0 looks as one whose are 1, and says nothing.
     let stand_in = one(bevelled(5, 6.0));
     let zero = one(bevelled(5, 6.0).cell("BevelLightingType", "0").cell("BevelMaterialType", "0"));
     same_pixels(&zero, &stand_in, "0 and 1");
@@ -221,7 +224,7 @@ fn a_dark_edge_material_darkens_the_faces_turned_toward_the_outline() {
 #[test]
 fn a_soft_edge_material_fades_the_walls_and_nothing_else() {
     // A top bevel and a depth of 20 pt, turned to show the right wall: the face is whole, the wall half there.
-    let sb = crate::three_d::turned(crate::three_d::deep(crate::three_d::mid_square(), 20.0), "1", -30.0, 0.0, 0.0)
+    let sb = three_d::turned(crate::painting::effects::three_d::deep(crate::painting::effects::three_d::mid_square(), 20.0), "1", -30.0, 0.0, 0.0)
         .cell("FillForegnd", "#808080")
         .cell("BevelTopType", "5")
         .cell("BevelTopWidth", &in_points(4.0))

@@ -1,3 +1,8 @@
+//! `[interface.status_bar]`: which items of the menu are ticked, one key for each.
+
+use serde::{Deserialize, Serialize};
+
+use super::StatusItem;
 
 /// The room between the fields of a shape's size on the bar (`edit::selection_summary`).
 const SIZE_GAP: &str = "   ";
@@ -6,6 +11,7 @@ const SIZE_GAP: &str = "   ";
 /// `pan_zoom_window`, which is clear. `permissions` and `upload_status` have no part on the bar to show.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+pub(crate) struct StatusBarPrefs {
     pub page_number: bool,
     pub width: bool,
     pub height: bool,
@@ -58,6 +64,7 @@ impl StatusBarPrefs {
     /// The size the bar gives of the one selected shape, `summary` ("Width: …   Height: …   Angle: …", R4, or a 1-D shape's "Length: …   Angle: …"),
     /// with only the fields whose items are ticked, in their order; `None` when none is left. A field that is no item of the menu (the
     /// place of a guide selected) is always kept.
+    pub(crate) fn size_fields(self, summary: &str) -> Option<String> {
         let kept: Vec<&str> = summary
             .split(SIZE_GAP)
             .filter(|field| {
@@ -72,6 +79,7 @@ impl StatusBarPrefs {
         (!kept.is_empty()).then(|| kept.join(SIZE_GAP))
     }
 }
+
 impl Default for StatusBarPrefs {
     fn default() -> StatusBarPrefs {
         StatusBarPrefs {
@@ -93,4 +101,3 @@ impl Default for StatusBarPrefs {
         }
     }
 }
-

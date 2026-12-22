@@ -5,7 +5,10 @@ summary: Draw UML diagrams, database models and data flows with the 17 stencils 
 keywords: uml, class, sequence, use case, activity, state, component, deployment, communication, database, entity, crow's foot, chen, idef1x, data flow, gane-sarson, yourdon
 site: no
 ---
-More Shapes > Software and Database holds the stencils for software and data models. **Software** has UML Class, UML Sequence, UML Use Case, UML Activity, UML State Machine, UML Component, UML Deployment, UML Communication, Data Flow Diagram Shapes, Gane-Sarson and Yourdon and Coad Notation. **Database** has UML Database Notation, Crow's Foot Database Notation, Chen's Database Notation, IDEF1X Database Notation, Entity Relationship and Object Relational.
+More Shapes > Software and Database holds the stencils for software and data models.
+
+- **Software** has UML Class, UML Sequence, UML Use Case, UML Activity, UML State Machine, UML Component, UML Deployment, UML Communication, Data Flow Diagram Shapes, Gane-Sarson and Yourdon and Coad Notation.
+- **Database** has UML Database Notation, Crow's Foot Database Notation, Chen's Database Notation, IDEF1X Database Notation, Entity Relationship and Object Relational.
 
 ## Open a stencil {#open}
 
@@ -13,11 +16,23 @@ More Shapes > Software and Database holds the stencils for software and data mod
 2. Choose **Software and Database**, then **Software** or **Database**.
 3. Choose the stencil. It opens in the Shapes window, and its first shapes are its Quick Shapes.
 
-The names some shapes had in older versions still find them: Subject finds Subsystem, Lifeline finds Object lifeline, Reply Message finds Return Message, Generalization finds Inheritance, Realization finds Interface Realization, Package finds Package (expanded), and Entity with Keys finds Entity. A drawing that holds a shape of an older version keeps it as it was saved.
+Some shapes are also found by an older name:
+
+| Search for | Finds |
+|---|---|
+| Subject | Subsystem |
+| Lifeline | Object lifeline |
+| Reply Message | Return Message |
+| Generalization | Inheritance |
+| Realization | Interface Realization |
+| Package | Package (expanded) |
+| Entity with Keys | Entity |
+
+A shape in an older drawing keeps the form it was saved with.
 
 ## Connect the shapes {#connect}
 
-Drag a line from the stencil and drop its ends on two shapes, or use the Connector tool. Actors, use cases, Chen's shapes and the Gane-Sarson shapes have no connection points: a line glues to their outline and follows the shape when it moves. A drawing that was saved with the connection points these shapes had before keeps them.
+Drag a line from the stencil and drop its ends on two shapes, or use the Connector tool. Actors, use cases, Chen's shapes and the Gane-Sarson shapes have no connection points: a line glues to their outline and follows the shape when it moves. An older drawing that saved connection points on these shapes keeps them.
 
 ## Build a class from its members {#class}
 
@@ -25,11 +40,12 @@ Drag a line from the stencil and drop its ends on two shapes, or use the Connect
 
 1. Drag **Class** from UML Class onto the page. It shows **ClassName** at the top and three items under it.
 2. Select the class and type its name. Select an item and type to change that member. A member that needs more lines grows, and the items under it move down.
-3. Drop a **Member** or a **Separator** on the class: it joins the list where its middle falls, or at the end when it falls just under the class, and takes the width of the class. Move an item out of the class to take it out of the list: it goes back to the width of its stencil shape. The class grows and shrinks with its items.
+3. Drop a **Member** or a **Separator** on the class. It joins the list where its middle falls, or at the end when it falls just under the class, and takes the width of the class. Move an item out of the class to take it out of the list. The class grows and shrinks with its items.
 4. Drag the **Resize List** handle at the right edge to make the class wider or narrower. The sizing handles do not resize a class or an item.
-5. Right-click the class: **Show Stereotype** (**Show Interface** on an Interface, **Show Enumeration** on an Enumeration) shows or hides the keyword above the name, and **Show Template Parameter** shows a box over the top right corner. The box is as wide as its words need, and a longer text widens it to the left. The class grows taller to make room for the box, and its top edge stays where it was.
+5. Right-click the class. **Show Stereotype** shows or hides the keyword above the name: it is **Show Interface** on an Interface and **Show Enumeration** on an Enumeration.
+6. **Show Template Parameter** shows a box over the top right corner, as wide as its words need. A longer text widens it to the left. The class grows taller to make room, and its top edge stays.
 
-A drawing from an earlier version keeps its classes as they were saved. Drop a new Class to get the list form.
+A class in an older drawing keeps the form it was saved with. Drop a new Class to get the list form.
 
 ## Build a Crow's Foot entity from its attributes {#entity}
 
@@ -38,10 +54,10 @@ A drawing from an earlier version keeps its classes as they were saved. Drop a n
 1. Drag **Entity** from Crow's Foot Database Notation onto the page. It shows **Entity Name** at the top and four items under it.
 2. Select the entity and type its name. A name of several lines makes the top band taller, and the attributes move down.
 3. Select an attribute and type its name and type. An attribute that needs more lines grows, and the attributes under it move down.
-4. Drop an **Attribute** or a **Primary Key Attribute** on the entity: it joins the list where its middle falls, or at the end when it falls just under the entity, and takes the width of the entity. Move an attribute out of the entity to take it out of the list. The entity grows and shrinks with its attributes.
+4. Drop an **Attribute** or a **Primary Key Attribute** on the entity. It joins the list where its middle falls, or at the end when it falls just under the entity, and takes the entity's width. Move an attribute out of the entity to take it out of the list. The entity grows and shrinks with its attributes.
 5. Drag the **Resize List** handle at the right edge to make the entity wider or narrower.
 
-A drawing from an earlier version keeps its entities as they were saved. Drop a new Entity to get the list form.
+An entity in an older drawing keeps the form it was saved with. Drop a new Entity to get the list form.
 
 ## Show a choice in a sequence diagram {#alternative}
 
@@ -53,7 +69,7 @@ A drawing from an earlier version keeps its entities as they were saved. Drop a 
 4. Select an operand and drag its top or bottom handle to give it more room. The fragment is always as tall as its operands, so dragging the fragment's own top or bottom handle changes nothing.
 5. Drag the **Resize list** handle at the right edge to make the fragment and its operands wider or narrower.
 
-A drawing from an earlier version keeps its alternative fragments as they were saved. Drop a new one to get the list form.
+An alternative fragment in an older drawing keeps the form it was saved with. Drop a new one to get the list form.
 
 ## Change a line's kind {#kind}
 
@@ -72,8 +88,8 @@ Each change is one step that [Cmd+Z](key:Cmd+Z) takes back. The item in use is t
 - A Chen entity becomes weak or associative with **Set Weak Entity** and **Set Associative**, and a relationship identifying with **Set Identifying**.
 - A Chen attribute becomes multivalued (a double oval), derived (a dotted oval) or a primary key (its name underlined) from its menu.
 - Show Stereotype, Show Template Parameter, Show Multiplicity, Show Attribute Types and Show Destruction turn their setting on or off, and their item shows a tick while it is on.
-- On a **Node**, **Artifact**, **Deployment Spec** or **Component** (and their instances) in UML Deployment, and on the **Component** in UML Component, **Show Stereotype** shows or hides the line above the name, such as **«device/environment»**, **«artifact»**, **«deployment spec»** or **«component»**.
-- Apart from these shapes and the class, interface and enumeration, the shapes do not draw the part each item names yet.
+- **Show Stereotype** shows or hides the line above the name, such as **«artifact»** or **«component»**. It works on a **Node**, **Artifact**, **Deployment Spec** or **Component** in UML Deployment, their instances, and the **Component** in UML Component.
+- Apart from these shapes and the class, interface and enumeration, the shapes do not draw the part each item names.
 
 ## Name a node, an artifact or a component {#deployment-names}
 
@@ -81,7 +97,7 @@ A **Node**, **Artifact**, **Deployment Spec** or **Component** drops with a name
 
 An instance shape (**Node Instance**, **Artifact Instance**, **Deployment Spec Instance** or **Component Instance**) drops with an underlined name such as **name : Node**. Select it and type the instance's name before the colon, and its type after it.
 
-## What is not built yet {#not-yet}
+## What the stencils leave out {#not-yet}
 
 - A UML Database Notation or IDEF1X entity is dropped as one shape: the attribute and separator shapes do not join it as a list.
 - A Crow's Foot attribute shows its name alone: the key mark and the type column are not drawn.

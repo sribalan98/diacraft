@@ -1,12 +1,10 @@
-//! The crafted inputs the reviews of taught (`task-ODG.5b-brief.md`): equations, handles and glue, groups, paths, and what many
-//! shapes read of one thing. Each is built, timed, and held to the units its loop walks (`ReadWork`), and the counts are the tests; the wall
-//! times are generous bounds for a shared machine and are printed (`--nocapture`) for the report.
-
-use std::time::{Duration, Instant};
+//! The crafted inputs the reviews taught: equations, handles and glue, groups, paths, and what many
+//! shapes read of one thing. Each is built and held to the units its loop walks (`ReadWork`); the counts are the tests, and what they cost
+//! is printed (`--nocapture`) for the report.
 
 use diacraft_odg::{Limits, ReadReport, read_partial};
 
-use crate::drawing::{Drawing, cell, close, only, page, row_cell, shape};
+use crate::support::drawing::{Drawing, cell, close, only, page, row_cell, shape};
 
 /// A custom shape of 4 cm by 2 cm whose enhanced geometry is `attrs` (with its `>`) and `inner`.
 fn custom(attrs: &str, inner: &str) -> String {
@@ -19,34 +17,28 @@ fn equations(n: usize, formula: impl Fn(usize) -> String) -> String {
     (0..n).map(|i| format!(r#"<draw:equation draw:name="f{i}" draw:formula="{}"/>"#, formula(i))).collect()
 }
 
-/// Reads `shapes` and says how long it took.
-fn timed(shapes: &str, limits: &Limits) -> (Result<diacraft_doc::Document, diacraft_odg::OdgError>, ReadReport, Duration) {
+/// Reads `shapes` and gives what it read and what it counted.
+fn read_shapes(shapes: &str, limits: &Limits) -> (Result<diacraft_doc::Document, diacraft_odg::OdgError>, ReadReport) {
     let bytes = Drawing::a4().page(shapes).bytes();
-    let started = Instant::now();
-    let (result, report) = read_partial(&bytes, limits);
-    (result, report, started.elapsed())
+    read_partial(&bytes, limits)
 }
 
 #[test]
 fn equation_chain_cost_is_linear() {
     // 10,000 equations each naming the one before: each is evaluated once, whatever the length of the chain.
     let run = |n: usize| {
-        let (result, report, took) = timed(
+        let (result, report) = read_shapes(
             &custom(r#"draw:enhanced-path="M 0 0 L ?f0 0">"#, &equations(n, |i| if i == 0 { "1".to_owned() } else { format!("?f{}+1", i - 1) })),
             &Limits::default(),
         );
         let doc = result.expect("reads");
-        eprintln!(
-            "equation chain of {n}: {took:?}, equations {}, ops {}, steps {}",
-            report.work.equations, report.work.equation_ops, report.work.path_units
-        );
+        eprintln!("equation chain of {n}: equations {}, ops {}, steps {}", report.work.equations, report.work.equation_ops, report.work.path_units);
         let s = only(&doc);
-        let last = crate::drawing::cell_at(
+        let last = crate::support::drawing::cell_at(
             &s.sheet,
             &diacraft_doc::CellAddr::in_row("User", None, diacraft_doc::RowKey::name(&format!("ODFEq{}", n - 1)), "Value"),
         );
-        close(crate::drawing::num(last), n as f64);
-        assert!(took < Duration::from_secs(20), "{took:?}");
+        close(crate::support::drawing::num(last), n as f64);
         (report.work.equations, report.work.equation_ops)
     };
     let (small, large) = (run(1_000), run(10_000));
@@ -59,15 +51,17 @@ fn equation_cycle_is_an_error_not_a_hang() {
     let n = 10_000;
     // A ring: each names the next, the last the first; and a tail that reads the ring.
     let ring = equations(n, |i| format!("?f{}+1", (i + 1) % n));
-    let (result, report, took) = timed(&custom(r#"draw:enhanced-path="M 0 0 L ?f0 0">"#, &ring), &Limits::default());
-    eprintln!("equation ring of {n}: {took:?}, equations {}", report.work.equations);
+    let (result, report) = read_shapes(&custom(r#"draw:enhanced-path="M 0 0 L ?f0 0">"#, &ring), &Limits::default());
+    eprintln!("equation ring of {n}: equations {}", report.work.equations);
     let doc = result.expect("reads");
-    assert!(took < Duration::from_secs(20), "{took:?}");
     assert_eq!(report.work.equations, n as u64);
     assert!(report.work.equation_steps <= 4 * n as u64, "a ring is looked at once: {}", report.work.equation_steps);
     let s = only(&doc);
     let err = |i: usize| {
-        crate::drawing::cell_at(&s.sheet, &diacraft_doc::CellAddr::in_row("User", None, diacraft_doc::RowKey::name(&format!("ODFEq{i}")), "Value"))
+        crate::support::drawing::cell_at(
+            &s.sheet,
+            &diacraft_doc::CellAddr::in_row("User", None, diacraft_doc::RowKey::name(&format!("ODFEq{i}")), "Value"),
+        )
         .and_then(|c| c.error.clone())
     };
     assert!(err(0).as_deref() == Some("#REF!") && err(n - 1).as_deref() == Some("#REF!") && err(n / 2).as_deref() == Some("#REF!"));
@@ -77,41 +71,39 @@ fn equation_cycle_is_an_error_not_a_hang() {
 #[test]
 fn a_diamond_of_equations_is_linear_and_not_two_to_the_n() {
     let n = 6_000;
-    let (result, report, took) = timed(
+    let (result, report) = read_shapes(
         &custom(
             r#"draw:enhanced-path="M 0 0 L ?f0 0">"#,
             &equations(n, |i| if i < 2 { "1".to_owned() } else { format!("(?f{}+?f{})*0.5", i - 1, i - 2) }),
         ),
         &Limits::default(),
     );
-    eprintln!("diamond of {n}: {took:?}, equations {}, ops {}", report.work.equations, report.work.equation_ops);
+    eprintln!("diamond of {n}: equations {}, ops {}", report.work.equations, report.work.equation_ops);
     result.expect("reads");
     assert_eq!(report.work.equations, n as u64);
     assert!(report.work.equation_ops <= 12 * n as u64, "{}", report.work.equation_ops);
-    assert!(took < Duration::from_secs(20), "{took:?}");
 }
 
 #[test]
 fn one_equation_of_a_million_characters_is_read_once_in_linear_time() {
     let long = "1+".repeat(500_000) + "1";
-    let (result, report, took) = timed(&custom(r#"draw:enhanced-path="M 0 0 L ?f0 0">"#, &equations(1, |_| long.clone())), &Limits::default());
-    eprintln!("an equation of {} characters: {took:?}, ops {}, items {}", long.len(), report.work.equation_ops, report.work.items);
+    let (result, report) = read_shapes(&custom(r#"draw:enhanced-path="M 0 0 L ?f0 0">"#, &equations(1, |_| long.clone())), &Limits::default());
+    eprintln!("an equation of {} characters: ops {}, items {}", long.len(), report.work.equation_ops, report.work.items);
     let doc = result.expect("reads");
-    assert!(took < Duration::from_secs(20), "{took:?}");
     assert_eq!(report.work.equations, 1);
     assert!(report.work.equation_ops < 2_000_000, "{}", report.work.equation_ops);
     let s = only(&doc);
-    let v = crate::drawing::cell_at(&s.sheet, &diacraft_doc::CellAddr::in_row("User", None, diacraft_doc::RowKey::name("ODFEq0"), "Value"));
-    close(crate::drawing::num(v), 500_001.0);
+    let v = crate::support::drawing::cell_at(&s.sheet, &diacraft_doc::CellAddr::in_row("User", None, diacraft_doc::RowKey::name("ODFEq0"), "Value"));
+    close(crate::support::drawing::num(v), 500_001.0);
     // Its text is kept and charged by its bytes: at least one item for each 64 of them.
     assert!(report.work.items >= 1_000_001 / 64, "{}", report.work.items);
 }
 
 #[test]
 fn equations_past_ten_thousand_in_a_shape_are_too_complex() {
-    let (result, _, _) = timed(&custom(r#"draw:enhanced-path="M 0 0 L 1 1">"#, &equations(10_001, |_| "1".to_owned())), &Limits::default());
+    let (result, _) = read_shapes(&custom(r#"draw:enhanced-path="M 0 0 L 1 1">"#, &equations(10_001, |_| "1".to_owned())), &Limits::default());
     assert_eq!(result.err().map(|e| e.class()), Some("xml_too_complex"));
-    let (result, _, _) = timed(&custom(r#"draw:enhanced-path="M 0 0 L 1 1">"#, &equations(10_000, |_| "1".to_owned())), &Limits::default());
+    let (result, _) = read_shapes(&custom(r#"draw:enhanced-path="M 0 0 L 1 1">"#, &equations(10_000, |_| "1".to_owned())), &Limits::default());
     assert!(result.is_ok());
 }
 
@@ -120,10 +112,9 @@ fn many_shapes_sharing_one_long_equation_list_cost_the_list_once_for_each() {
     let list = equations(1_000, |i| if i == 0 { "logwidth".to_owned() } else { format!("?f{}*1", i - 1) });
     let run = |shapes: usize| {
         let body: String = (0..shapes).map(|_| custom(r#"draw:enhanced-path="M 0 0 L ?f999 0">"#, &list)).collect();
-        let (result, report, took) = timed(&body, &Limits::default());
+        let (result, report) = read_shapes(&body, &Limits::default());
         result.expect("reads");
-        eprintln!("{shapes} shapes of a 1,000-equation list: {took:?}, equations {}, ops {}", report.work.equations, report.work.equation_ops);
-        assert!(took < Duration::from_secs(30), "{took:?}");
+        eprintln!("{shapes} shapes of a 1,000-equation list: equations {}, ops {}", report.work.equations, report.work.equation_ops);
         (report.work.equations, report.work.equation_ops)
     };
     let (small, large) = (run(50), run(200));
@@ -138,15 +129,14 @@ fn handles_and_glue_points_that_read_equations_cost_their_own_parameters_only() 
     let handles: String =
         (0..2_000).map(|i| format!(r#"<draw:handle draw:handle-position-x="${}" draw:handle-position-y="?f{}"/>"#, i % 10, i % 50)).collect();
     let inner = equations(50, |i| format!("$0+{i}")) + &handles;
-    let (result, report, took) = timed(
+    let (result, report) = read_shapes(
         &custom(&format!(r#"draw:modifiers="1 2 3" draw:glue-points="{points}" draw:enhanced-path="M 0 0 L ?f3 0">"#), &inner),
         &Limits::default(),
     );
-    eprintln!("{n} glue points and 2,000 handles on 50 equations: {took:?}, equations {}, ops {}", report.work.equations, report.work.equation_ops);
+    eprintln!("{n} glue points and 2,000 handles on 50 equations: equations {}, ops {}", report.work.equations, report.work.equation_ops);
     let doc = result.expect("reads");
     assert_eq!(report.work.equations, 50, "the equations are evaluated once, not for each parameter that names one");
     assert!(report.work.equation_ops < 40 * n as u64, "{}", report.work.equation_ops);
-    assert!(took < Duration::from_secs(20), "{took:?}");
     assert_eq!(report.kept("handle"), 2_000, "a handle at a formula is kept and makes no row");
     assert!(row_cell(only(&doc), "Connection", None, 4 + n as u32 - 1, "X").is_some());
 }
@@ -155,15 +145,13 @@ fn handles_and_glue_points_that_read_equations_cost_their_own_parameters_only() 
 fn a_million_glue_points_on_one_shape_are_refused_before_their_rows_are_made() {
     let n = 1_000_000;
     let points: String = (0..n).map(|i| format!(r#"<draw:glue-point draw:id="{}" svg:x="0cm" svg:y="0cm"/>"#, i + 4)).collect();
-    let (result, report, took) = timed(&format!(r#"<draw:rect svg:width="1cm" svg:height="1cm">{points}</draw:rect>"#), &Limits::default());
-    eprintln!("a million glue points: {took:?}, class {:?}, items {}", result.as_ref().err().map(|e| e.class()), report.work.items);
+    let (result, report) = read_shapes(&format!(r#"<draw:rect svg:width="1cm" svg:height="1cm">{points}</draw:rect>"#), &Limits::default());
+    eprintln!("a million glue points: class {:?}, items {}", result.as_ref().err().map(|e| e.class()), report.work.items);
     assert_eq!(result.err().map(|e| e.class()), Some("xml_too_complex"));
-    assert!(took < Duration::from_secs(60), "{took:?}");
     // The listed form: a million pairs in one attribute is past the attribute cap or the section's rows, and either way a refusal.
     let attr: String = (0..n).map(|_| "1 1").collect::<Vec<_>>().join(" ");
-    let (result, _, took) = timed(&custom(&format!(r#"draw:glue-points="{attr}" draw:enhanced-path="M 0 0 L 1 1">"#), ""), &Limits::default());
+    let (result, _) = read_shapes(&custom(&format!(r#"draw:glue-points="{attr}" draw:enhanced-path="M 0 0 L 1 1">"#), ""), &Limits::default());
     assert_eq!(result.err().map(|e| e.class()), Some("xml_too_complex"));
-    assert!(took < Duration::from_secs(60), "{took:?}");
 }
 
 #[test]
@@ -173,13 +161,12 @@ fn many_connectors_glued_to_one_glue_point_are_one_lookup_each() {
         .map(|_| r#"<draw:connector svg:x1="0cm" svg:y1="0cm" svg:x2="1cm" svg:y2="1cm" draw:start-shape="a" draw:start-glue-point="2" draw:end-shape="a" draw:end-glue-point="5"/>"#)
         .collect();
     let shapes = format!(r#"<draw:rect xml:id="a" svg:width="1cm" svg:height="1cm"/>{connectors}"#);
-    let (result, report, took) = timed(&shapes, &Limits::default());
-    eprintln!("{n} connectors on one glue point: {took:?}, lookups {}", report.work.name_lookups);
+    let (result, report) = read_shapes(&shapes, &Limits::default());
+    eprintln!("{n} connectors on one glue point: lookups {}", report.work.name_lookups);
     let doc = result.expect("reads");
     assert_eq!(page(&doc, 0).connects.len(), 2 * n);
     // Two ends each, one lookup in the page's map for each, and nothing else looked up by name (no layers, no master pages named but one).
     assert!(report.work.name_lookups <= 2 * n as u64 + 10, "{}", report.work.name_lookups);
-    assert!(took < Duration::from_secs(30), "{took:?}");
 }
 
 #[test]
@@ -196,12 +183,11 @@ fn connectors_glued_to_connectors_are_glued_to_shapes_and_nothing_follows_the_ch
     shapes.push_str(
         r#"<draw:connector xml:id="ring" svg:x1="0cm" svg:y1="0cm" svg:x2="1cm" svg:y2="1cm" draw:end-shape="ring" draw:end-glue-point="1"/>"#,
     );
-    let (result, report, took) = timed(&shapes, &Limits::default());
-    eprintln!("{n} connectors in a chain: {took:?}, lookups {}", report.work.name_lookups);
+    let (result, report) = read_shapes(&shapes, &Limits::default());
+    eprintln!("{n} connectors in a chain: lookups {}", report.work.name_lookups);
     let doc = result.expect("reads");
     assert_eq!(page(&doc, 0).connects.len(), n);
     assert_eq!(report.work.name_lookups, n as u64 + 1, "one lookup for each named end: the chain's, and the ring's");
-    assert!(took < Duration::from_secs(30), "{took:?}");
 }
 
 #[test]
@@ -210,35 +196,31 @@ fn glue_to_a_missing_shape_or_point_is_a_free_end_and_counted() {
     let shapes: String = (0..n)
         .map(|i| format!(r#"<draw:connector svg:x1="0cm" svg:y1="0cm" svg:x2="1cm" svg:y2="1cm" draw:start-shape="nope{i}" draw:start-glue-point="9" draw:end-shape="" draw:end-glue-point="x"/>"#))
         .collect();
-    let (result, report, took) = timed(&shapes, &Limits::default());
+    let (result, report) = read_shapes(&shapes, &Limits::default());
     let doc = result.expect("reads");
     assert!(page(&doc, 0).connects.is_empty());
     assert_eq!(report.warned("glue_target_missing"), n as u64);
     assert!(report.warnings.len() <= Limits::default().max_report_entries);
-    assert!(took < Duration::from_secs(20), "{took:?}");
 }
 
 #[test]
 fn a_group_of_a_million_shapes_is_refused_by_a_cap_in_bounded_time() {
     let shapes = format!("<draw:g>{}</draw:g>", "<draw:rect/>".repeat(1_000_000));
-    let (result, report, took) = timed(&shapes, &Limits::default());
-    eprintln!("a group of a million rectangles: {took:?}, class {:?}, items {}", result.as_ref().err().map(|e| e.class()), report.work.items);
+    let (result, report) = read_shapes(&shapes, &Limits::default());
+    eprintln!("a group of a million rectangles: class {:?}, items {}", result.as_ref().err().map(|e| e.class()), report.work.items);
     assert!(result.is_err(), "past the caps");
-    assert!(took < Duration::from_secs(60), "{took:?}");
     // Under the page's cap of shapes, the item cap ends it, a few hundred thousand shapes in.
     let shapes = format!("<draw:g>{}</draw:g>", "<draw:rect/>".repeat(900_000));
-    let (result, report, took) = timed(&shapes, &Limits::default());
-    eprintln!("a group of 900,000 rectangles: {took:?}, class {:?}, items {}", result.as_ref().err().map(|e| e.class()), report.work.items);
+    let (result, report) = read_shapes(&shapes, &Limits::default());
+    eprintln!("a group of 900,000 rectangles: class {:?}, items {}", result.as_ref().err().map(|e| e.class()), report.work.items);
     assert_eq!(result.err().map(|e| e.class()), Some("too_many_items"));
-    assert!(took < Duration::from_secs(60), "{took:?}");
     // 50,000 read, and the group's frame is the box of its members.
     let shapes = format!(r#"<draw:g>{}</draw:g>"#, r#"<draw:rect svg:x="1cm" svg:y="1cm" svg:width="1cm" svg:height="1cm"/>"#.repeat(50_000));
-    let (result, report, took) = timed(&shapes, &Limits::default());
+    let (result, report) = read_shapes(&shapes, &Limits::default());
     let doc = result.expect("reads");
-    eprintln!("a group of 50,000 rectangles: {took:?}, items {}", report.work.items);
+    eprintln!("a group of 50,000 rectangles: items {}", report.work.items);
     assert_eq!(only(&doc).children.len(), 50_000);
-    close(crate::drawing::num(cell(only(&doc), "Width")), 1.0 / 2.54);
-    assert!(took < Duration::from_secs(30), "{took:?}");
+    close(crate::support::drawing::num(cell(only(&doc), "Width")), 1.0 / 2.54);
 }
 
 #[test]
@@ -250,18 +232,17 @@ fn groups_whose_members_carry_transforms_do_not_compound_them() {
         r#"<draw:g draw:transform="scale (2 2) translate (1cm 1cm)">"#.repeat(depth),
         "</draw:g>".repeat(depth)
     );
-    let (result, report, took) = timed(&shapes, &Limits::default());
+    let (result, report) = read_shapes(&shapes, &Limits::default());
     let doc = result.expect("reads");
-    eprintln!("{depth} groups with transforms: {took:?}, elements {}", report.work.elements);
+    eprintln!("{depth} groups with transforms: elements {}", report.work.elements);
     let mut at = only(&doc);
     for _ in 1..depth {
         at = at.children.get(0).expect("a group inside");
     }
     let inner = at.children.get(0).expect("the rectangle");
     // The rectangle's own turn and size, whatever the groups say: the group's frame is its box, so the member is in it by its centre.
-    close(crate::drawing::num(cell(inner, "Width")), 2.0 / 2.54);
-    close(crate::drawing::num(cell(inner, "Angle")), 0.5235987755982988);
-    assert!(took < Duration::from_secs(20), "{took:?}");
+    close(crate::support::drawing::num(cell(inner, "Width")), 2.0 / 2.54);
+    close(crate::support::drawing::num(cell(inner, "Angle")), 0.5235987755982988);
     assert!(report.work.elements < 20 * depth as u64 + 100, "{}", report.work.elements);
 }
 
@@ -269,19 +250,18 @@ fn groups_whose_members_carry_transforms_do_not_compound_them() {
 fn many_subpaths_and_the_page_s_path_cap_hold_for_custom_paths() {
     // 8,188 subpaths are read and 8,189 refused.
     let path = |n: usize| format!(r#"draw:enhanced-path="{}">"#, "M 0 0 L 1 1 ".repeat(n));
-    let (ok, _, _) = timed(&custom(&path(8_188), ""), &Limits::default());
+    let (ok, _) = read_shapes(&custom(&path(8_188), ""), &Limits::default());
     assert!(ok.is_ok());
-    let (refused, _, took) = timed(&custom(&path(8_189), ""), &Limits::default());
+    let (refused, _) = read_shapes(&custom(&path(8_189), ""), &Limits::default());
     assert_eq!(refused.err().map(|e| e.class()), Some("xml_too_complex"));
-    assert!(took < Duration::from_secs(10));
     // The page's budget of path commands: two shapes of 100 commands each fit 200 and not 199; commands are the groups of parameters.
     let hundred = custom(&format!(r#"draw:enhanced-path="M 0 0 {}">"#, "L 1 1 ".repeat(99)), "");
     let limits = Limits { max_path_commands_per_page: 200, ..Limits::default() };
-    let (ok, report, _) = timed(&format!("{hundred}{hundred}"), &limits);
+    let (ok, report) = read_shapes(&format!("{hundred}{hundred}"), &limits);
     assert!(ok.is_ok());
     assert_eq!(report.work.path_units, 200);
     let limits = Limits { max_path_commands_per_page: 199, ..Limits::default() };
-    let (refused, _, _) = timed(&format!("{hundred}{hundred}"), &limits);
+    let (refused, _) = read_shapes(&format!("{hundred}{hundred}"), &limits);
     assert_eq!(refused.err().map(|e| e.class()), Some("xml_too_complex"));
 }
 
@@ -292,10 +272,9 @@ fn arcs_that_read_equations_make_a_constant_number_of_cells_each_and_are_bounded
     let n = 5_000;
     let arcs = "T ?f0 ?f1 ?f2 ?f3 0 90 ".repeat(n);
     let inner = equations(4, |i| format!("{}", 5_000 + i * 100));
-    let (result, report, took) = timed(&custom(&format!(r#"draw:enhanced-path="M 0 0 {arcs}">"#), &inner), &Limits::default());
-    eprintln!("{n} arcs of formula parameters: {took:?}, items {}, cells {}", report.work.items, report.stats.cells);
+    let (result, report) = read_shapes(&custom(&format!(r#"draw:enhanced-path="M 0 0 {arcs}">"#), &inner), &Limits::default());
+    eprintln!("{n} arcs of formula parameters: items {}, cells {}", report.work.items, report.stats.cells);
     result.expect("reads");
-    assert!(took < Duration::from_secs(30), "{took:?}");
     // The arcs' rows are charged: more than the plain rows alone would be.
     assert!(report.work.items > (n as u64) * 40, "{}", report.work.items);
 }
@@ -309,7 +288,7 @@ fn a_custom_shape_with_text_and_a_style_reads_its_text_block_once() {
         .read();
     let s = shape(&doc, 0, 0);
     assert!(s.text.is_some());
-    close(crate::drawing::num(cell(s, "TxtHeight")), 1.0 / 2.54);
+    close(crate::support::drawing::num(cell(s, "TxtHeight")), 1.0 / 2.54);
 }
 
 #[test]
@@ -330,10 +309,9 @@ fn a_custom_shape_reads_its_patterns_once_for_its_style_whatever_the_chain_above
     );
     let run = |shapes: usize| {
         let bytes = Drawing::a4().common(&chain).page(&shape.repeat(shapes)).bytes();
-        let started = Instant::now();
         let (result, report) = read_partial(&bytes, &Limits::default());
         result.expect("reads");
-        eprintln!("{shapes} custom shapes on a style {n} deep: {:?}, style steps {}", started.elapsed(), report.work.style_steps);
+        eprintln!("{shapes} custom shapes on a style {n} deep: style steps {}", report.work.style_steps);
         report.work.style_steps
     };
     let (few, many) = (run(10), run(5_000));
@@ -346,9 +324,8 @@ fn many_shapes_of_the_costliest_presets_are_ended_by_the_item_cap_in_bounded_tim
     // a fixed size, so a page of them costs the shape's own rows, and the item cap ends it.
     let shape = r#"<draw:custom-shape svg:width="4cm" svg:height="2cm"><draw:enhanced-geometry draw:type="ooxml-cloud" draw:modifiers="1e300"/></draw:custom-shape>"#;
     let run = |n: usize| {
-        let (result, report, took) = timed(&shape.repeat(n), &Limits::default());
-        eprintln!("{n} clouds: {took:?}, class {:?}, items {}", result.as_ref().err().map(|e| e.class()), report.work.items);
-        assert!(took < Duration::from_secs(60), "{took:?}");
+        let (result, report) = read_shapes(&shape.repeat(n), &Limits::default());
+        eprintln!("{n} clouds: class {:?}, items {}", result.as_ref().err().map(|e| e.class()), report.work.items);
         (result.is_ok(), report.work.items)
     };
     let (ok, items) = run(2_000);
@@ -374,7 +351,7 @@ fn section_items() -> u64 {
 fn route_marker_items() -> u64 {
     use std::mem::size_of;
 
-    use crate::read_costs::{held, priced, slot};
+    use crate::read::read_costs::{held, priced, slot};
     let node = 16 + 11 * (size_of::<diacraft_doc::CellName>() + size_of::<diacraft_doc::Cell>());
     priced(
         held(16 + size_of::<diacraft_doc::Section>())

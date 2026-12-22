@@ -4,24 +4,21 @@
 //! the next block, so the work is linear in the bytes. What breaks a rule is reported with its line and read as plainly as it can be, so that a topic always reads
 //! (the checker refuses it, the program shows it).
 
+mod build;
+mod parser;
+
 use std::collections::HashSet;
 
-use crate::inline::{self, Diag, valid_id};
-use crate::md::{Block, CodeLang, Doc, Item, List, Span, Text, slug};
-use crate::{Code, MAX_BLOCKS, MAX_LIST_DEPTH, MAX_TABLE_COLUMNS, MAX_TABLE_ROWS, Problem, report};
+use crate::Problem;
+use crate::md::Doc;
+
+use build::Build;
+
+use parser::Parser;
+pub(crate) use parser::plain;
 
 /// The piece of a text that one line gives: its line and its words.
 type Piece = (usize, String);
-    fn run(&mut self) {
-    fn clean(&mut self, line: usize, text: &str) -> String {
-struct Build {
-    pieces: Vec<Piece>,
-    sub_ordered: Option<bool>,
-    subs: Vec<Build>,
-}
-
-impl Build {
-    fn new(line: usize, text: &str, parser: &mut Parser<'_>) -> Build {
 
 /// Reads the body of a topic, whose first line is line `first_line` of the file.
 pub(crate) fn parse_body(body: &str, first_line: usize, problems: &mut Vec<Problem>) -> Doc {
@@ -29,14 +26,4 @@ pub(crate) fn parse_body(body: &str, first_line: usize, problems: &mut Vec<Probl
     let mut parser = Parser { lines, pos: 0, blocks: Vec::new(), anchors: HashSet::new(), cut_short: false, problems };
     parser.run();
     Doc { blocks: parser.blocks, cut_short: parser.cut_short }
-}
-
-struct Parser<'a> {
-    lines: Vec<(usize, &'a str)>,
-    pos: usize,
-    blocks: Vec<Block>,
-    anchors: HashSet<String>,
-    cut_short: bool,
-    problems: &'a mut Vec<Problem>,
-}
 }

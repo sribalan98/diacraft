@@ -130,4 +130,5 @@ impl Budget {
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/metafile/src/limits/kani_k3.rs"]
 mod kani_k3;

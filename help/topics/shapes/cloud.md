@@ -5,7 +5,28 @@ summary: Find the eighteen cloud stencils, draw services as icons with their nam
 keywords: cloud, architecture, service, compute, storage, database, network, subnet, region, zone, container, security, status, icon, group
 site: no
 ---
-The Network category of **More Shapes** holds eighteen cloud stencils for drawings of cloud architecture: **Cloud General**, **Cloud AI and Machine Learning**, **Cloud Analytics**, **Cloud Applications and Media**, **Cloud Compute**, **Cloud Containers**, **Cloud Databases**, **Cloud Developer Tools**, **Cloud Groups**, **Cloud Integration**, **Cloud IoT and Edge**, **Cloud Management and Governance**, **Cloud Migration and Transfer**, **Cloud Networking**, **Cloud Security and Identity**, **Cloud Specialised Services**, **Cloud Status Indicators** and **Cloud Storage**. Each stencil is closed in a new drawing until you open it, or until a cloud template opens it for you.
+The Network category of **More Shapes** holds eighteen cloud stencils for drawings of cloud architecture:
+
+- **Cloud General**
+- **Cloud AI and Machine Learning**
+- **Cloud Analytics**
+- **Cloud Applications and Media**
+- **Cloud Compute**
+- **Cloud Containers**
+- **Cloud Databases**
+- **Cloud Developer Tools**
+- **Cloud Groups**
+- **Cloud Integration**
+- **Cloud IoT and Edge**
+- **Cloud Management and Governance**
+- **Cloud Migration and Transfer**
+- **Cloud Networking**
+- **Cloud Security and Identity**
+- **Cloud Specialised Services**
+- **Cloud Status Indicators**
+- **Cloud Storage**
+
+Each stencil is closed in a new drawing until you open it, or until a cloud template opens it for you.
 
 The shapes name kinds of service, not any company's products, so one drawing can show a system that runs on any cloud.
 
@@ -27,4 +48,4 @@ The shapes name kinds of service, not any company's products, so one drawing can
 
 ## Drawings from other programs {#imported}
 
-A drawing made in another diagram program can hold the cloud shapes of that program. DiaCraft opens it with those shapes as the drawing has them, and opens the cloud stencil each shape stands for, so that you can add more shapes of the same kinds. A shape that stands for none of DiaCraft's kinds keeps its own picture.
+A drawing made in another diagram program can hold the cloud shapes of that program. DiaCraft opens it with those shapes as the drawing has them. It opens the cloud stencil each shape stands for, so that you can add more shapes of the same kinds. A shape that stands for none of DiaCraft's kinds keeps its own picture.

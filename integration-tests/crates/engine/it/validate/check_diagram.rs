@@ -1,17 +1,18 @@
 //! Check Diagram on drawings, the ignore commands, the two rule sets, the rules a file brings, and the files a checked drawing is saved in.
-//! The vectors are (V4 and the alt text rule are 0.3.1's).
+//! The vectors are.
 
 use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::package::{DIR, NS_2012, PageSpec, Pkg, VIS, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::edit::drop_shape;
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::drop_shape;
+use crate::support::native_common::Dir;
 use crate::{blank_session, run};
 
 // ------------------------------------------------------------------------------------------------------------------------------------ rules a file brings
 
 const CT_VALIDATION: &str = "application/vnd.ms-visio.validation+xml"; // brand-ok: a content type the format defines
+
 fn id_of(made: &Value) -> u32 {
     u32::try_from(made["id"].as_u64().expect("an id")).unwrap()
 }
@@ -201,7 +202,6 @@ fn the_same_import_twice_leaves_one_flowchart_rule_set() {
     assert_eq!(sets["rule_sets"].as_array().unwrap().len(), 1);
     assert!(s.execute("process.import_rules", &json!({"from": "/no/such/drawing.vsdx"})).is_err());
 }
-
 
 /// A package with one shape (no `Prop.Cost`) and a validation part holding a set of rules the tests use: a filter that cannot be worked out, a test that cannot, a call that acts, a rule that
 /// calls a function DiaCraft lacks (with an issue the file holds for it) and a rule that is ignored with an issue ignored on its own.

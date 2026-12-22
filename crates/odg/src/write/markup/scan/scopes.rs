@@ -1,15 +1,46 @@
+//! The namespace declarations of a part, as the shapes see them ([`Scopes`]).
+
+use crate::read::values::names::Ns;
+use crate::write::markup::scan::HolderNames;
+use crate::write::markup::scan::ODF_NAMESPACES;
+use crate::write::markup::scan::odf_kind;
+use crate::write::markup::scan::starved;
+use crate::write::{WriteError, WriteWork};
+use std::collections::{BTreeMap, HashMap, HashSet};
+
 /// What the start tag of a shape element sees of the namespace declarations in force on it, as far as an edit of the tag can ask: the namespace
 /// each prefix of its attribute names stands for, and the least prefix in force bound to ODF's own `drawing` and `svg` namespaces.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub(super) struct Snapshot {
     /// The namespace each prefix stands for, and whether its URI is one of the two W3C ones the reader folds into ODF's:
     /// two attributes in the same folded namespace are one name only when they are in the same URI.
+    pub(super) prefixes: BTreeMap<String, (Ns, bool)>,
+    /// The least prefix in force bound to each of ODF's own namespaces, by [`odf_kind`]: `draw`, `svg`, `fo`, `style`, `text`, DiaCraft's, `dr3d`.
+    pub(super) odf: [Option<String>; ODF_NAMESPACES],
+}
+
+/// The namespace declarations of a part, as the shapes see them. A shape's scope is the number of the snapshot the scan took of it; the scan takes
+/// one for each shape whose declarations differ from the last shape's, and a part whose shapes see the same ones holds a single snapshot. The
+/// declarations are not kept as a chain a lookup walks: a shape that declares a prefix of its own would walk the whole chain behind it, and a part of
+/// many such shapes would be quadratic in them. The scan holds the bindings in force (a stack for each prefix, and the least prefixes bound to ODF's
+/// namespaces in a set) and gives each shape a snapshot of what its start tag can ask of them, shared by every shape that sees the same, so that a
+/// lookup is a read.
+#[derive(Default)]
+pub(crate) struct Scopes {
+    pub(super) snapshots: Vec<Snapshot>,
     by_value: HashMap<Snapshot, u32>,
     /// Every prefix any element of the part declares, in scope or not.
+    pub(super) declared: HashSet<String>,
     /// The fresh prefix chosen for a base (`fresh_prefix`).
     fresh: HashMap<String, String>,
     /// The bindings in force on the element that holds the pages, the first `office:drawing` of `content.xml` or `office:master-styles` of `styles.xml`, by prefix (`""` the default
+    /// namespace), when the part has one and the scan is the model path's: the namespaces a shape's kept markup was read in, as far as the model knows them ([`super::super::kept`]).
+    pub(super) holder: Option<HashMap<String, String>>,
     /// The least prefixes the element that holds the pages sees bound to ODF's office namespace, to Dublin Core's and to ODF's meta namespace: what an annotation is
     /// written under without a declaration of its own.
+    pub(super) names: Option<HolderNames>,
+}
+
 impl Scopes {
     /// The prefixes `office`, `dc` and `meta` are bound under where the pages are, when the part has such an element.
     pub(crate) fn holder_names(&self) -> Option<&HolderNames> {
@@ -46,6 +77,7 @@ impl Scopes {
     /// answered once for any declaration in the part).
     pub(crate) fn holder_binding(&self, prefix: &str) -> Option<&str> {
         if prefix == "xml" {
+            return Some(super::super::kept::XML_URI);
         }
         let holder = self.holder.as_ref()?;
         match holder.get(prefix).map(String::as_str) {
@@ -99,6 +131,7 @@ impl Scopes {
 
     /// The scope of a tag whose attribute names use these prefixes (as places in `bytes`, each with the namespace it stands for) and that sees these
     /// least prefixes bound to ODF's namespaces: the last snapshot's when it answers the same, else one found among those taken, else a new one.
+    pub(super) fn scope_of(
         &mut self,
         last: Option<u32>,
         bytes: &[u8],
@@ -129,4 +162,3 @@ impl Scopes {
         Ok(at)
     }
 }
-

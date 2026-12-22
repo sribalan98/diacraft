@@ -1,3 +1,7 @@
+//! Kani harness for the side a paragraph's lines stand on in a copy of label text ([`Para::side`]).
+
+use super::*;
+
 /// Every alignment, for a pick by a symbolic place.
 const ALIGNS: [Align; 5] = [Align::Left, Align::Center, Align::Right, Align::Justify, Align::Distributed];
 
@@ -19,3 +23,4 @@ fn the_side_swaps_left_and_right_only_right_to_left_and_twice_is_the_alignment()
     }
     kani::cover!(rtl & (align == Align::Left) & (side == Align::Right), "the start of a right-to-left line is its right");
     kani::cover!(rtl & (align == Align::Center) & (side == Align::Center), "a centred right-to-left line stays centred");
+}

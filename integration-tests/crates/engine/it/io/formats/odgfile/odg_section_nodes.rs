@@ -4,8 +4,7 @@
 //! each one stands and how many there are. A **trip** opens a file, saves it as an `.odg`, opens that and saves it as a VSDX file. The second conversion is the same trip of the
 //! file the first one made, and also an `.odg` saved as an `.odg` again.
 //!
-//! The shapes: one whose rows no `.odg` markup says (they ride in DiaCraft's data), one whose rows are exactly what the reader makes of the markup (nothing rode, so the section
-//! was made again without its nodes), an instance that overrides one row of each section of its master, a line, and a group with a member.
+//! The shapes: one whose rows no `.odg` markup says (they ride in DiaCraft's data), one whose rows are exactly what the reader makes of the markup, an instance that overrides one row of each section of its master, a line, and a group with a member.
 
 use std::collections::BTreeMap;
 
@@ -14,8 +13,8 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape_with};
 use serde_json::{Value, json};
 
-use crate::odg_build::{Dir, content_of};
-use crate::sheet_files_world::parts_of;
+use crate::support::odg_build::{Dir, content_of};
+use crate::support::sheet_files_world::parts_of;
 
 const URI: &str = "urn:test:unknown";
 
@@ -25,6 +24,7 @@ const PAGE: &str = r#"<Cell N="PageWidth" V="11"/><Cell N="PageHeight" V="8.5"/>
 /// An edit of a section: the shape, the command and what it takes beside the shape's `ID`, and the cell the file that comes back then holds, as its section, row, name,
 /// attribute and text.
 type Edit = (&'static str, &'static str, Value, Option<[&'static str; 5]>);
+
 // ------------------------------------------------------------------------------------------------------------------------------ the drawing
 
 /// An unknown element of the name `name`, with the declaration of its namespace on it.
@@ -461,7 +461,6 @@ fn id_of(s: &Session, name: &str) -> u32 {
     let page = s.document().expect("an open drawing").pages.get(0).expect("a page");
     page.shapes.iter().find(|shape| shape.name_u.as_deref() == Some(name)).unwrap_or_else(|| panic!("no shape {name}")).id
 }
-
 
 /// A cell of a `Connection` row, a row more, and a cell of a `Geometry` row of the shape whose rows ride.
 fn edits() -> Vec<Edit> {

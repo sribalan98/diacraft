@@ -16,9 +16,10 @@ pub const ARC_FLAT_RATIO: f64 = 1e-9;
 /// A chord this small a share of the numbers it is made of is no chord. **This is our rule:** the specification says an end equal to the pen has no
 /// direction and gives no tolerance, and a test of `chord > 0` is discontinuous at rounding noise (a pen of 0.30000000000000004 and an end of 0.3 with a bow of
 /// 0.5 drew a whole circle, where an exact end drew a point). The share is: 1E-9 of the larger of `Width` and `Height`, with the other numbers of the row added
-/// to what is larger ([`arc_chord_noise`]).
+/// to what is larger (`arc_chord_noise`).
 pub const ARC_CHORD_RATIO: f64 = 1e-9;
 
+/// Against D2: which reading the fill follows. The page's; the render check compares the two, and
 /// [`crate::build_paths_with`] takes either, so the comparison needs no rebuild.
 pub const FILL_RUN_JOIN: RunJoin = RunJoin::StraightEdge;
 
@@ -40,13 +41,13 @@ pub const CLOSED_TOLERANCE: f64 = 1e-5;
 /// The first and second points of an `Ellipse` are read as conjugate half-diameters. They are on perpendicular axes
 /// when the cosine of the angle between them is 0; above this the row is flagged as unsettled. 0.1 is the cut the spec's counts use
 /// ("off by a cosine above 0.1 only 9").
-pub const OBLIQUE_COSINE: f64 = 0.1;
+pub(crate) const OBLIQUE_COSINE: f64 = 0.1;
 
 /// Knots that fall by less than this are equal (the digits of a repeated knot differ between `A` and `E`).
-pub const KNOT_ROUNDING: f64 = 1e-9;
+pub(crate) const KNOT_ROUNDING: f64 = 1e-9;
 
 /// The most a spline's degree may be (MS-VSDX allows 0 to 25).
-pub const MAX_DEGREE: usize = 25;
+pub(crate) const MAX_DEGREE: usize = 25;
 
 /// A reference `Geometry<n>.<letter><row>` names a section by its `IX` plus this, and a row by its `IX` plus
 /// this. MS-VSDX says one for the row too, and samples say none: 258,625 references have their row only by `IX`
@@ -65,7 +66,6 @@ pub enum RunJoin {
     CloseEachRun,
 }
 
-/// Against D2: which reading the fill follows. The page's; M2's render check compares the two, and
 /// The bow of an `ArcTo` after the sign rule. Positive is to the right of travel.
 pub fn effective_bow(a: f64) -> f64 {
     ARC_BOW_SIGN * a
@@ -76,7 +76,7 @@ pub fn effective_bow(a: f64) -> f64 {
 /// have thousands of such cells) and zero (the collapsed shapes); rounding noise is a share of the numbers that were rounded, so the coordinates are in it, and
 /// near the origin they are nothing, so the bow, which is the arc's own size, is in it too: a pen of 5.55E-17 and an end at the origin on a shape of size (0, 0) was
 /// a whole circle when the scale was the size or else the coordinates, with no floor at the origin.
-pub fn arc_chord_noise(width: f64, height: f64, start: kurbo::Point, end: kurbo::Point, bow: f64) -> f64 {
+pub(crate) fn arc_chord_noise(width: f64, height: f64, start: kurbo::Point, end: kurbo::Point, bow: f64) -> f64 {
     let scale = [height, start.x, start.y, end.x, end.y, bow].iter().fold(width.abs(), |larger, number| larger.max(number.abs()));
     ARC_CHORD_RATIO * scale
 }
@@ -85,8 +85,6 @@ pub fn arc_chord_noise(width: f64, height: f64, start: kurbo::Point, end: kurbo:
 /// ellipse's half-axis along `C` is `r` times `D`. A test case catches the inverse (a centre at (0, -40) for `D` of 3).
 pub fn ratio_scale(d: f64) -> f64 {
     1.0 / d
-}
-
 }
 
 /// The section `IX` that `Geometry<section_number>` names (`Geometry1.Path` is section `IX` 0), or `None` for 0.

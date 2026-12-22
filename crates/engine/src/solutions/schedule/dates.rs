@@ -62,7 +62,7 @@ pub(crate) fn date_of(serial: f64) -> Option<Date> {
         return None;
     }
     // The cast is exact: the serial is held to a few million days above.
-    #[allow(clippy::cast_possible_truncation, reason = "the serial is held to a few million days just above")]
+    #[expect(clippy::cast_possible_truncation, reason = "the serial is held to a few million days just above")]
     let days = serial.floor() as i64;
     EPOCH.checked_add(days.days()).ok()
 }
@@ -168,5 +168,5 @@ pub(crate) fn begin_week_on(first: u8) -> u8 {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/schedule/dates/tests.rs"]
+mod tests;

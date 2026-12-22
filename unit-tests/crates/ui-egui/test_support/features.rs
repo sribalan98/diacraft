@@ -1,3 +1,9 @@
+//! What the feature tests ask that needs nothing private to a feature's file: the Data Selector and Quick Import at work, the
+//! gallery's counts and the preview being made.
+
+use crate::app::DiacraftApp;
+
+impl DiacraftApp {
     /// Whether the Data Selector or Quick Import waits for a chooser's answer, or Quick Import is at work.
     pub fn importing_data_now(&self) -> bool {
         let data = &self.ui.data;
@@ -18,3 +24,4 @@
     pub fn previewing_now(&self) -> bool {
         self.ui.theme_preview.working()
     }
+}

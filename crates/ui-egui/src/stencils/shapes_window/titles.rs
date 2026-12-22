@@ -14,8 +14,8 @@ use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
 use crate::stencils::metrics::Metrics;
 use crate::stencils::{StencilInfo, stack};
-use crate::theme::{self, Tokens, size};
-use crate::widgets;
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets;
 
 /// The least the gallery keeps when the title list is made taller.
 const MIN_GALLERY: f32 = 96.0;
@@ -202,5 +202,5 @@ fn drop_place(others: &[f32], at: f32) -> usize {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/stencils/shapes_window/titles/tests.rs"]
+mod tests;

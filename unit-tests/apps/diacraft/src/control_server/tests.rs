@@ -1,6 +1,7 @@
 //! The accept loop's own tests: what a panic in taking one connection does to the loop. The transport as a client sees it is
-//! tested over TCP in `tests/it/control_transport.rs`.
+//! tested over TCP in `integration-tests/apps/diacraft/it/control_transport.rs`.
 
+use std::io::Read;
 use std::net::{TcpListener, TcpStream};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Mutex, OnceLock};
@@ -8,7 +9,7 @@ use std::time::Duration;
 
 use log::{LevelFilter, Log, Metadata, Record};
 
-use super::accept_each;
+use super::{MAX_LINE, accept_each, read_bounded_line};
 
 /// How long a test waits for the loop to take a connection. It only ends a test whose loop is gone.
 const WAIT: Duration = Duration::from_secs(10);
@@ -17,6 +18,9 @@ const WAIT: Duration = Duration::from_secs(10);
 static RECORDS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
 struct Capture;
+
+/// A peer that has sent nothing since: a read of it runs out of time.
+struct Silent;
 
 impl Log for Capture {
     fn enabled(&self, _: &Metadata<'_>) -> bool {
@@ -28,6 +32,12 @@ impl Log for Capture {
     }
 
     fn flush(&self) {}
+}
+
+impl Read for Silent {
+    fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+        Err(std::io::ErrorKind::TimedOut.into())
+    }
 }
 
 fn capture_logs() {
@@ -92,4 +102,32 @@ fn every_connection_is_taken_when_nothing_panics() {
     let _clients: Vec<TcpStream> = (0..3).map(|_| TcpStream::connect(addr).unwrap()).collect();
     let order: Vec<u32> = (0..3).map(|_| taken_rx.recv_timeout(WAIT).unwrap().0).collect();
     assert_eq!(order, [1, 2, 3]);
+}
+
+/// The limit is the length of a line without its line ending (`docs/control-protocol.md`, "Limits": 4,194,304 bytes "without the newline"), and `\r\n` ends a line as `\n`
+/// does: a line as long as the limit is taken whichever ends it, and the line after it is read whole.
+#[test]
+fn a_line_as_long_as_the_limit_is_taken_whether_lf_or_crlf_ends_it() {
+    for ending in ["\n", "\r\n"] {
+        let text = format!("{}{ending}{{\"next\":1}}\n", "a".repeat(MAX_LINE));
+        let mut reader = std::io::BufReader::new(text.as_bytes());
+        let mut line = Vec::new();
+        assert_eq!(read_bounded_line(&mut reader, &mut line, MAX_LINE), Ok(true), "ended by {ending:?}");
+        assert_eq!(line.len(), MAX_LINE, "ended by {ending:?}");
+        assert_eq!(read_bounded_line(&mut reader, &mut line, MAX_LINE), Ok(true), "ended by {ending:?}");
+        assert_eq!(line, b"{\"next\":1}", "ended by {ending:?}: the next line");
+    }
+}
+
+/// A line is over the limit once the limit and two bytes have come with no newline: the refusal waits for no byte more, which a client that stopped there would never send.
+/// One byte fewer is a line not yet ended, and waits until its time runs out.
+#[test]
+fn a_line_over_the_limit_is_refused_without_waiting_for_another_byte() {
+    for (sent, refusal) in
+        [(10, "request line longer than 8 bytes; closing the connection"), (9, "request line not completed in time; closing the connection")]
+    {
+        let text = vec![b'a'; sent];
+        let mut reader = std::io::BufReader::new(text.as_slice().chain(Silent));
+        assert_eq!(read_bounded_line(&mut reader, &mut Vec::new(), 8), Err(refusal.to_owned()), "{sent} bytes");
+    }
 }

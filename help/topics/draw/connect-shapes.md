@@ -24,7 +24,7 @@ Where you let go decides how an end is glued:
 
 To glue an end afterwards, select the connector and drag the end onto a shape. Each connector you draw or end you move is one step of Undo.
 
-The View tab's AutoConnect arrows are a quicker way: point at a shape, then click one of the four arrows round it to add a shape in that direction, joined to the first.
+The View tab's AutoConnect arrows are a quicker way. Point at a shape, then click one of the four arrows round it to add a shape in that direction, joined to the first.
 
 ## Change the style {#style}
 
@@ -38,13 +38,16 @@ The same three are on a connector's right-click menu. To set the style for the n
 
 ## Reverse the ends {#reverse}
 
-[Reverse Ends](ctl:ConnectorToolReverseEnds) swaps the begin and the end of each connector and line selected, so an arrow that pointed from A to B points from B to A. What each end is glued to swaps with it. It is greyed while what is selected holds no connector or line. The same command is in Home, Arrange, Position, Rotate Shapes, and on a connector's right-click menu.
+[Reverse Ends](ctl:ConnectorToolReverseEnds) swaps the begin and the end of each connector and line selected, so an arrow that pointed from A to B points from B to A. What each end is glued to swaps with it. It is greyed while what is selected holds no connector or line.
+
+The same command is in Home, Arrange, Position, Rotate Shapes, and on a connector's right-click menu.
 
 ## Route it again {#reroute}
 
 Right-click a connector for more:
 
 - **Reset Connector** takes away the bends you dragged into it and routes it again.
-- **Reroute** says when DiaCraft may give it a new path: **Reroute Freely**, **Reroute As Needed**, **Never Reroute** or **Reroute on Crossover**. The choice it has is marked. A connector that never reroutes keeps its bends: when a shape it is glued to moves, only its ends and the legs that touch them move. A curved one stays a curve through those points.
+- **Reroute** says when DiaCraft may give it a new path: **Reroute Freely**, **Reroute As Needed**, **Never Reroute** or **Reroute on Crossover**. The choice it has is marked.
+- A connector that never reroutes keeps its bends: when a shape it is glued to moves, only its ends and the legs that touch them move. A curved one stays a curve through those points.
 
 To make connectors jump where they cross, see [Connector styles and line jumps](topic:connectors-and-line-jumps#jumps). To give a connector more places to join a shape, see [Choose a tool](topic:choose-a-tool#connection-point).

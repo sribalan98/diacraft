@@ -40,6 +40,7 @@ fn a_place_counted_from_one_is_the_nearest_valid_index() {
     assert_eq!(index_of_place(5, 0), 0);
 }
 
+/// One item that names thousands of lists: the step after an edit collects no more than the cap of an edit's lists.
 #[test]
 fn a_shape_that_names_thousands_of_lists_gives_the_step_after_an_edit_no_more_than_its_cap() {
     let before = item_that_names(2_000, 1.0);

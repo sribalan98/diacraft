@@ -1,44 +1,37 @@
-//! The data parts in a save (the forms are `crate::data_parts`'s). Beside the document part, in its folder
-//! `data`: `connections.xml` (when a data set has a connection), `recordsets.xml` and one `recordset<n>.xml` for each data set, with their relationships and content types.
+//! The data parts in a save (the forms are `crate::data_parts`'s): `connections.xml`,
+//! `recordsets.xml` and a `recordset<n>.xml` for each data set, in the folder `data` beside the document part.
 //!
-//! **A save into a file** writes them only when the model's data sets differ from the baseline's, and only the parts whose bytes differ from the file's: a rowset whose rows and columns the edit
-//! left alone is the file's, byte for byte, and so are all of them when nothing changed. A read-only data set's rows are always the bytes the read took. A drawing that never had a data
-//! set gets no part; one whose data sets were all removed keeps its list with `NextID`, so that no number is given again.
-//!
-//! **A connection the file held is written as it was while it still says the data set's source** (the keys the provider put in it stay); one the source no longer matches, and one a new data set needs,
-//! is made as say. A connection no data set names is kept while the file had it so.
-//!
-//! **A link or a conflict of a shape the drawing no longer has is not written**. A character XML cannot hold is written as a space, and the save says so.
-//!
-//! **What a record of the file held that the model has no field for is written back on it** (`markup.rs`). **A list the read did not take is never hidden** (`unread.rs`), and
-//! a list too large to be read is refused before it is built (`size.rs`).
+//! A save into a file writes them only when the model's data sets differ from the baseline's, and then only the parts whose bytes differ from the
+//! file's. A drawing that never had a data set gets no part; one whose data sets were all removed keeps its list with `NextID`, so that no number is
+//! given again. A connection the file held stays while it still says its set's source, and one no data set names stays while the file had
+//! it so. A link or a conflict of a shape the drawing no longer has is not written; a character XML cannot hold is
+//! written as a space, with a warning. What a record held that the model has no field for is written back on it (`markup.rs`); a list the read did
+//! not take is never hidden (`unread.rs`), and a list too large to be read is refused before it is built (`size.rs`).
+
+mod markup;
+mod recordset;
+mod size;
+mod unread;
 
 use std::collections::{HashMap, HashSet};
 
-use diacraft_doc::data_sets::{
-    Column, ColumnType, Connection, DataRecord, DataSet, DataSets, Key, LinkReplace, LinkRule, LinkTarget, ReadOnly, Source,
-};
-use diacraft_doc::{Document, Passthrough, RawAttrs, ShapeList};
+use diacraft_doc::data_sets::{Column, ColumnType, Connection, DataRecord, DataSet, DataSets, LinkTarget, ReadOnly, Source};
+use diacraft_doc::{Document, Passthrough, RawAttrs};
 use diacraft_formula::currency_by_code;
 use diacraft_opc::name::{fold, resolve};
 use diacraft_opc::xml::{El, Node};
 use diacraft_sheetxml::passthrough::node_to_tree;
 
-use super::held::{Body as ModelBody, Book, Entry};
-use super::parts::{RelRow, folder_of, relative_target};
-use super::{Plan, R, Tree, WriteError};
-use crate::data_parts::{
+use crate::ns::{NS_2012, NS_REL};
+use crate::parts::data_parts::{
     CT_CONNECTIONS, CT_RECORDSET, CT_RECORDSETS, connection_still_says, connections_type, recordset_type, recordsets_type, rowset_root,
     written_connection, xml_text,
 };
-use crate::ns::{NS_2012, NS_REL};
-
-mod markup;
-mod size;
-mod unread;
-
+use crate::write::from_model::held::{self, Body as ModelBody, Book, Entry};
+use crate::write::trees::parts::{RelRow, folder_of, relative_target};
+use crate::write::{Plan, R, Tree, WriteError, within};
 use markup::Markup;
-use size::{check_list_size, within_the_cap};
+use size::{MAX_DATA_PART_BYTES, TOO_LARGE, check_list_size};
 
 /// What the save says when a character was written as a space.
 const CLEANED: &str = "a data set holds a character a file cannot hold, which was written as a space";
@@ -94,12 +87,13 @@ impl Pool {
 
 impl Plan<'_> {
     /// The model's data sets against the baseline's: see the module documentation.
-    pub(super) fn data_sets(&mut self) -> R<()> {
+    pub(in crate::write) fn data_sets(&mut self) -> R<()> {
         let (base, doc) = (self.base, self.doc);
         if base.data_sets == doc.data_sets {
             return Ok(());
         }
         let document = self.document_part.clone();
+        let (base_recordsets, base_connections, base_rows) = self.base_parts();
         if doc.data_sets.is_unused() {
             return Ok(());
         }
@@ -117,6 +111,9 @@ impl Plan<'_> {
             }
         };
         let folder = folder_of(&recordsets).to_owned();
+        let (rel_ids, kept_parts, cleaned) = self.write_set_rows(&recordsets, &folder, &base_rows)?;
+        self.remove_gone_rows(&recordsets, &base_rows, &kept_parts)?;
+        self.write_lists(&document, &recordsets, &connections, &rel_ids, base_connections.as_deref())?;
         if cleaned {
             self.warnings.push(CLEANED.to_owned());
         }
@@ -126,6 +123,9 @@ impl Plan<'_> {
         Ok(())
     }
 
+    /// The recordsets and connections parts of the file, and the rows part of each data set of the file.
+    fn base_parts(&self) -> (Option<String>, Option<String>, HashMap<u32, String>) {
+        let base = self.base;
         let base_record = base.data_sets.file_record();
         let base_recordsets = base_record.and_then(|r| r.recordsets_part.as_deref()).filter(|n| self.alive(n)).map(str::to_owned);
         let base_connections = base_record.and_then(|r| r.connections_part.as_deref()).filter(|n| self.alive(n)).map(str::to_owned);
@@ -138,6 +138,17 @@ impl Plan<'_> {
                 self.alive(part).then(|| (s.id(), part.to_owned()))
             })
             .collect();
+        (base_recordsets, base_connections, base_rows)
+    }
+
+    /// Each data set's rows part and its relationship: the relationship of each data set, the parts kept and whether a character was written as a space.
+    fn write_set_rows(
+        &mut self,
+        recordsets: &str,
+        folder: &str,
+        base_rows: &HashMap<u32, String>,
+    ) -> R<(HashMap<u32, String>, HashSet<String>, bool)> {
+        let doc = self.doc;
         let mut rel_ids: HashMap<u32, String> = HashMap::new();
         let mut kept_parts: HashSet<String> = HashSet::new();
         let mut cleaned = false;
@@ -147,39 +158,59 @@ impl Plan<'_> {
             }
             let part = match base_rows.get(&set.id()) {
                 Some(part) if !kept_parts.contains(&fold(part)) => part.clone(),
-                _ => self.data_part_name(&folder, "", &format!("recordset{}", set.id()))?,
+                _ => self.data_part_name(folder, "", &format!("recordset{}", set.id()))?,
             };
             kept_parts.insert(fold(&part));
-            let unchanged = base_rows.get(&set.id()) == Some(&part) && base.data_sets.get(set.id()).is_some_and(|b| same_rows(b, set));
+            let unchanged = base_rows.get(&set.id()) == Some(&part) && self.base.data_sets.get(set.id()).is_some_and(|b| same_rows(b, set));
             if !unchanged && let Some((bytes, spaces)) = rows_bytes(set, &part)? {
                 cleaned |= spaces;
                 self.write_if_changed(&part, bytes, CT_RECORDSET);
             }
-            let id = self.rel_to(&recordsets, &recordset_type(), &part)?;
+            let id = self.rel_to(recordsets, &recordset_type(), &part)?;
             rel_ids.insert(set.id(), id);
         }
-        // The rows of a data set that is gone go, with their relationship.
+        Ok((rel_ids, kept_parts, cleaned))
+    }
+
+    /// The rows of a data set that is gone go, with their relationship.
+    fn remove_gone_rows(&mut self, recordsets: &str, base_rows: &HashMap<u32, String>, kept_parts: &HashSet<String>) -> R<()> {
         let gone: Vec<String> = base_rows.values().filter(|p| !kept_parts.contains(&fold(p))).cloned().collect();
         for part in gone {
-            self.drop_rels_to(&recordsets, &part)?;
+            self.drop_rels_to(recordsets, &part)?;
             self.remove_part(&part);
             self.edited = true;
         }
-        let bytes = within_the_cap(Tree::new(recordsets_root(doc, &connections, &rel_ids)).bytes(&recordsets)?)?;
-        self.write_if_changed(&recordsets, bytes, CT_RECORDSETS);
+        Ok(())
+    }
+
+    /// The recordsets and connections parts of the file.
+    fn write_lists(
+        &mut self,
+        document: &str,
+        recordsets: &str,
+        connections: &Connections,
+        rel_ids: &HashMap<u32, String>,
+        base_connections: Option<&str>,
+    ) -> R<()> {
+        let doc = self.doc;
+        let bytes = within(Tree::new(recordsets_root(doc, connections, rel_ids)).bytes(recordsets)?, MAX_DATA_PART_BYTES, TOO_LARGE)?;
+        self.write_if_changed(recordsets, bytes, CT_RECORDSETS);
         // A connections part is written when a data set has a connection, and a file's own is kept, empty or not.
         if !connections.list.is_empty() || base_connections.is_some() {
             let name = match base_connections {
-                Some(name) => name,
+                Some(name) => name.to_owned(),
                 None => {
-                    let name = self.data_part_name(folder_of(&document), "data/", "connections")?;
-                    self.point_at(&document, &connections_type(), &name)?;
+                    let name = self.data_part_name(folder_of(document), "data/", "connections")?;
+                    self.point_at(document, &connections_type(), &name)?;
                     name
                 }
             };
-            let bytes = Tree::new(connections_root(&doc.data_sets, &connections)).bytes(&name)?;
+            let bytes = Tree::new(connections_root(&doc.data_sets, connections)).bytes(&name)?;
             self.write_if_changed(&name, bytes, CT_CONNECTIONS);
         }
+        Ok(())
+    }
+
     /// Writes the part when its bytes are not the ones it has.
     fn write_if_changed(&mut self, name: &str, bytes: Vec<u8>, content_type: &str) {
         if self.bytes_of(name) == Some(bytes.as_slice()) {
@@ -246,7 +277,7 @@ impl Plan<'_> {
 
 impl Book<'_> {
     /// The data parts of a drawing written from the model alone: under the names and relationship ids they were read with where those are free.
-    pub(super) fn data_sets(&mut self) -> R<()> {
+    pub(in crate::write) fn data_sets(&mut self) -> R<()> {
         let doc = self.doc;
         let sets = &doc.data_sets;
         let document = self.document_part.clone();
@@ -268,12 +299,12 @@ impl Book<'_> {
             if !has_rows(set) {
                 continue;
             }
-            let wanted = set.file_record().and_then(|r| r.part.as_deref()).filter(|n| super::held::plausible(n));
+            let wanted = set.file_record().and_then(|r| r.part.as_deref()).filter(|n| held::plausible(n));
             let part = match wanted {
                 Some(name) if self.claim(name) => name.to_owned(),
                 _ => {
                     let preferred = format!("{folder}recordset{}.xml", set.id());
-                    if super::held::plausible(&preferred) && !self.is_reserved(&preferred) && self.claim(&preferred) {
+                    if held::plausible(&preferred) && !self.is_reserved(&preferred) && self.claim(&preferred) {
                         preferred
                     } else {
                         self.fresh_name(&folder, "recordset", ".xml", |w| &mut w.other)?
@@ -296,7 +327,7 @@ impl Book<'_> {
             let at = self.add_data_body(bytes);
             self.entries.push(Entry { name: part, ct: CT_RECORDSET.to_owned(), body: ModelBody::Data(at) });
         }
-        let bytes = within_the_cap(Tree::new(recordsets_root(doc, &connections, &rel_ids)).bytes(&recordsets)?)?;
+        let bytes = within(Tree::new(recordsets_root(doc, &connections, &rel_ids)).bytes(&recordsets)?, MAX_DATA_PART_BYTES, TOO_LARGE)?;
         let at = self.add_data_body(bytes);
         self.entries.push(Entry { name: recordsets, ct: CT_RECORDSETS.to_owned(), body: ModelBody::Data(at) });
         if connections.list.is_empty() && record.and_then(|r| r.connections_part.as_deref()).is_none() {
@@ -327,6 +358,8 @@ impl Book<'_> {
         self.drop_document_rows(ty);
         self.fresh_structural(ty, dir_file)
     }
+}
+
 fn has_a_rule_by_name(sets: &DataSets) -> bool {
     sets.iter().any(|s| s.link_rules().iter().any(|r| r.target == LinkTarget::Name))
 }
@@ -451,14 +484,8 @@ fn shapes_of(doc: &Document) -> HashSet<(u32, u32)> {
         return out;
     }
     for page in doc.pages.iter() {
-        let mut lists: Vec<&ShapeList> = vec![&page.shapes];
-        while let Some(list) = lists.pop() {
-            for shape in list.iter() {
+        for (shape, _) in page.shapes.walk() {
             out.insert((page.id, shape.id));
-                if !shape.children.is_empty() {
-                    lists.push(&shape.children);
-                }
-            }
         }
     }
     out
@@ -497,30 +524,15 @@ fn column_el(column: &Column, language: &str) -> El {
 fn set_el(sets: &DataSets, set: &DataSet, connections: &Connections, rel_id: Option<&str>, present: &HashSet<(u32, u32)>, language: &str) -> El {
     let record = set.file_record();
     let mut markup = Markup::of(record);
-    let settings = set.settings();
     let rows_read = set.read_only().is_none_or(ReadOnly::rows_read);
-
-    let mut typed: Vec<El> = Vec::new();
-    typed.extend(rel_id.map(|id| marked(&mut markup, &DataRecord::Rel, element("Rel", vec![attr("r:id", id)], Vec::new()))));
-    let columns =
-        set.columns().iter().map(|c| Node::El(marked(&mut markup, &DataRecord::Column(c.identity.clone()), column_el(c, language)))).collect();
-    typed.push(marked(&mut markup, &DataRecord::Columns, element("DataColumns", columns_attrs, columns)));
-
+    let attrs = recordset::set_attrs(set, connections, record, rows_read);
+    let mut typed: Vec<El> = recordset::columns_el(sets, set, record, rel_id, language, &mut markup);
     let mut links: Vec<_> = set.links().filter(|l| present.contains(&(l.page, l.shape))).collect();
     links.sort_by_key(|l| (l.row, l.page, l.shape));
-                    Some(Node::El(marked(&mut markup, &DataRecord::KeyValue { column: identity.clone(), row: *id }, value)))
-            typed.push(marked(&mut markup, &DataRecord::Key(identity.clone()), key));
-        }
-    }
-    typed.extend(links.iter().map(|l| {
-        marked(&mut markup, &DataRecord::Link { row: l.row, page: l.page, shape: l.shape }, map)
-    }));
-    typed.extend(set.conflicts().iter().filter(|c| present.contains(&(c.page, c.shape))).map(|c| {
-        marked(&mut markup, &DataRecord::Conflict { row: c.row, page: c.page, shape: c.shape }, conflict)
-    }));
-    typed.extend(set.link_rules().iter().filter_map(|r| {
-        Some(marked(&mut markup, &DataRecord::Rule(rule), element("AutoLinkComparison", attrs, Vec::new())))
-    }));
+    typed.extend(recordset::key_rows(set, &links, rows_read, &mut markup));
+    typed.extend(recordset::row_maps(&links, &mut markup));
+    typed.extend(recordset::conflicts(set, present, &mut markup));
+    typed.extend(recordset::link_rules(set, &mut markup));
     let none = Passthrough::new();
     let mut out = element("DataRecordSet", attrs, weave(elements(typed), record.map_or(&none, |r| &r.kept)));
     markup.put(&mut out, &DataRecord::Set);
@@ -572,6 +584,4 @@ fn same_rows(before: &DataSet, now: &DataSet) -> bool {
         && (before.rows().is_same_list_as(now.rows()) || before.rows() == now.rows())
         && before.columns().len() == now.columns().len()
         && before.columns().iter().zip(now.columns()).all(|(a, b)| a.identity == b.identity && a.kind == b.kind)
-}
-
 }

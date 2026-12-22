@@ -39,6 +39,7 @@ fn the_marks_are_read_and_not_shown() {
 }
 
 proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig { failure_persistence: Some(Box::new(proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"))), ..proptest::prelude::ProptestConfig::default() })]
     /// Any text gives a label that is no longer than it, whose access key is the character at its place.
     #[test]
     fn the_access_key_is_the_character_of_the_label_at_its_place(menu in "[%_&a-c \u{e9}]{0,24}") {

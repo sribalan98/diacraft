@@ -1,3 +1,6 @@
+//! One `Character` row's cells, resolved.
+
+use crate::model::Rgba;
 
 /// One `Character` row's cells, resolved.
 #[derive(Clone, Debug, PartialEq)]
@@ -12,6 +15,7 @@ pub struct CharFormat {
     pub size: f64,
     /// `ComplexScriptSize`: above 0 inches, 0 the same as `size`, below 0 that share of `size`, so -1 is the same.
     pub complex_size: f64,
+    /// `Style` bits: see [`style`](crate::model::style).
     pub style: u8,
     /// `Case`: 0 as stored, 1 capitals, 2 the first letter of each word a capital.
     pub case: u8,
@@ -60,4 +64,3 @@ impl Default for CharFormat {
         }
     }
 }
-

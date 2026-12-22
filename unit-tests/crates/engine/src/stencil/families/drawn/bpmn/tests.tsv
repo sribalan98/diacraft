@@ -1,0 +1,36 @@
+case	master	ordinal	query	row	begin	end	solid	dashed	loop_type	compensation	direction
+resized	bpmn.sequence-flow	55									
+resized	bpmn.message-flow	56									
+resized	bpmn.association	57									
+resized	bpmn.message	58									
+resized	bpmn.data-association	59									
+resized	bpmn.pool	42									
+resized	bpmn.task	46									
+resized	bpmn.sub-process	47									
+resized	bpmn.call-activity	48									
+resized	bpmn.expanded-sub-process	49									
+resized	bpmn.gateway	50									
+resized	bpmn.start-event	51									
+resized	bpmn.end-event	52									
+resized	bpmn.intermediate-event	53									
+resized	bpmn.text-annotation	54									
+search	bpmn.sub-process		Collapsed Sub-Process								
+search	bpmn.pool		Pool / Lane								
+search	bpmn.lane		Pool / Lane								
+search	bpmn.sequence-flow		Sequence Flow								
+search	bpmn.data-store		Data Store								
+search	bpmn.gateway		exclusive								
+search	bpmn.start-event		timer								
+marked	bpmn.task			BpmnTaskType							
+marked	bpmn.task			BpmnLoopType							
+marked	bpmn.gateway			BpmnGatewayType							
+marked	bpmn.data-object			BpmnDataRole							
+dashed	bpmn.start-event						Start	Start (Non-Interrupting)			
+dashed	bpmn.intermediate-event						Intermediate	Intermediate (Non-Interrupting)			
+markers									Standard	false	
+markers									None	true	
+markers									Sequential MultiInstance	true	
+markers									Parallel MultiInstance	false	
+directions					0.0	3.0					One
+directions					3.0	3.0					Both
+directions					0.0	0.0					None

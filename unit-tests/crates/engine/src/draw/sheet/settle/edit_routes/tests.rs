@@ -1,3 +1,6 @@
+use diacraft_doc::Document;
+
+use super::*;
 
 /// Boxes 10 and 11 at (1, 1) and (5, 1), a connector 12 of ours between them, and a connector 13 of ours whose end is glued to a point of 12's own path.
 fn connector_on_connector() -> Document {
@@ -58,4 +61,3 @@ fn a_connector_glued_to_the_one_routed_by_the_last_try_is_said_and_not_dropped()
     assert_eq!(unlisted, 0, "{left:?}");
     assert_eq!(left.iter().map(|left| (left.id, left.kind)).collect::<Vec<_>>(), vec![(13, "connector")], "{left:?}");
 }
-

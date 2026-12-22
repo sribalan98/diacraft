@@ -8,6 +8,15 @@
 //! them), a gradient, a colour that is not `#rrggbb` (a palette index is written as its RGB, which needs the palette), a cell
 //! that holds a formula (the formula is tier 2), and every cell not named here: a shadow, a line end, a run's or a paragraph's cells. A
 //! change is never dropped.
+mod cell_val;
+mod style_edit;
+
+use diacraft_doc::Cell;
+
+use crate::read::values::names::Ns;
+use crate::write::splice;
+pub(crate) use cell_val::{CellVal, PageEdit};
+pub(crate) use style_edit::StyleEdit;
 
 /// The style cells the writer writes, by name.
 pub(crate) const CELLS: [&str; 24] = [
@@ -188,6 +197,7 @@ fn length(v: &CellVal) -> Result<Val, &'static str> {
 
 /// The attributes written for the change of one style cell: `new` is the cell's value in the model, `None` where it is gone. `all` says what
 /// the whole edit holds, for the cells that are written together (the four margins).
+#[expect(clippy::too_many_lines, reason = "rule table: one arm or row per rule")]
 pub(crate) fn ops_for(cell: &'static str, new: Option<&CellVal>, edit: &StyleEdit) -> Result<Vec<Op>, &'static str> {
     Ok(match (cell, new) {
         // A gradient written as a display form says the fill's kind itself (`StyleEdit::fx`).
@@ -216,6 +226,7 @@ pub(crate) fn ops_for(cell: &'static str, new: Option<&CellVal>, edit: &StyleEdi
             vec![op(Ns::Draw, "opacity", Val::Text(complement_percent(v)?)), op(Ns::Draw, "opacity-name", Val::Remove)]
         }
         ("FillForegndTrans", None) => vec![op(Ns::Draw, "opacity", Val::Remove), op(Ns::Draw, "opacity-name", Val::Remove)],
+        // The reader sets it with `FillForegndTrans` only where the fill is a hatch over its ground, and no attribute is its own.
         ("FillBkgndTrans", _) => {
             let with = edit.changes.iter().any(|(name, v)| *name == "FillForegndTrans" && v.as_ref().map(|v| v.number) == new.map(|v| v.number));
             if !with {
@@ -320,6 +331,7 @@ pub(crate) fn ops_for(cell: &'static str, new: Option<&CellVal>, edit: &StyleEdi
 /// centred on the vertex; written once for the end, by the first of its two cells that changed. A number of 0 writes the empty name (the style then draws no
 /// end, whatever its parent's does) and takes the width and the centre out; a cell that is gone takes all three out. The marker's `draw:marker` element is
 /// the save's to add to `office:styles` (`markers.rs`, and the editor notes which).
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the line end number is checked whole from 0 to 1000")]
 fn line_end_ops(cell: &'static str, new: Option<&CellVal>, edit: &StyleEdit) -> Result<Vec<Op>, &'static str> {
     let (arrow_cell, size_cell, end) =
         if cell.starts_with("Begin") { ("BeginArrow", "BeginArrowSize", "start") } else { ("EndArrow", "EndArrowSize", "end") };
@@ -357,8 +369,21 @@ fn line_end_ops(cell: &'static str, new: Option<&CellVal>, edit: &StyleEdit) -> 
             Vec::new()
         });
     }
+    let class = splice::styles::markers::class_of_cell(
         line(size_cell).or_else(|| edit.changes.iter().find(|(n, _)| *n == size_cell).and_then(|(_, v)| v.as_ref()?.number)),
     )?;
     // The line's weight, in points: 0.75 pt where nothing says (the root style's), and a refusal in words past what a marker is written for.
+    let weight_pt = splice::styles::markers::weight_pt(line("LineWeight"))?;
+    // The custom end (254) is drawn as number 4's marker and the filled diamond as its own; the cell is carried by the extension, which the caller sees to.
+    let drawn = if edit.diamonds.contains(&arrow_cell) { splice::styles::markers::DIAMOND } else { splice::styles::markers::drawn_as(number) };
+    let plan = splice::styles::markers::plan(drawn, class, weight_pt)?;
     Ok(vec![
         op(Ns::Draw, local_marker, Val::Text(plan.key.name())),
+        op(Ns::Draw, local_width, Val::Text(splice::styles::markers::points_text(plan.width))),
+        op(Ns::Draw, local_centre, if splice::styles::marker_art::is_centred(drawn) { Val::Text("true".to_owned()) } else { Val::Remove }),
+    ])
+}
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/write/styling/stylemap/tests.rs"]
+mod tests;

@@ -1,15 +1,13 @@
 //! The input and the properties of the fuzz target `route_scene`: bytes become obstacles, wires, settings and a request, and the router is held to its
-//! contract on them. It is a library so that the router's own tests include this file (`crates/route/tests/it/props.rs`) and hold every random scene to the same law the
+//! contract on them. It is a library so that the router's own tests include this file (`integration-tests/crates/route/it/props.rs`) and hold every random scene to the same law the
 //! fuzzer holds the bytes to.
 //!
 //! **The input.** A byte stream read by a cursor that never fails (a stream that runs out reads zeros): a work budget, up to 24 obstacles, up to 8 wires of up to 4 legs, the
 //! settings, and the two ends. A number is a signed 16-bit value over 16 now and then replaced by one of the numbers a hostile file holds (NaN, an infinity, the limit and a
 //! little past it, a millionth, a billion), so the router is asked about every bad number as well as every good one.
 //!
-//! **The properties.** The router never panics and never hangs; it never passes the work it was given; the loops walked what they charged (while the work lasted); the same input
-//! gives the same answer twice; and a [`Outcome::Routed`] holds [`invariants`]: at most 48 points, the begin and the end exact, every leg level or upright and of some length,
-//! leaving by a way the begin allows and arriving against a way the end allows, never turning back on itself, and entering no obstacle grown by the clearance the outcome
-//! names unless it is let through or exempt (an obstacle an end stands on is held to its box alone: the stub is let through its clearance).
+//! **The properties.** The router never panics, never hangs, never passes the work it was given, and gives the same answer twice for the same input; the loops
+//! walked what they charged (while the work lasted); and a [`Outcome::Routed`] holds [`invariants`].
 
 use diacraft_route::{
     Clearance, Dir, DirSet, End, MAX_COORD, MAX_ROUTE_POINTS, Obstacle, Obstacles, Outcome, Overlap, Point, Rect, Request, Separate, Settings, Wire,
@@ -187,7 +185,9 @@ fn depth(a: Point, b: Point, g: &Rect) -> f64 {
     }
 }
 
-/// What a route that was found must hold (see the module's words).
+/// What a route that was found must hold: at most 48 points, the begin and the end exact, every leg level or upright and of some length, leaving by a way
+/// the begin allows and arriving against a way the end allows, never turning back on itself, and entering no obstacle grown by the clearance the outcome
+/// names unless it is let through or exempt (an obstacle an end stands on is held to its box alone: the stub is let through its clearance).
 pub fn invariants(scene: &Scene, obstacles: &Obstacles, points: &[Point], clearance: Clearance) -> Result<(), String> {
     let tol = 1.0e-6;
     let (first, last) = (points.first().copied(), points.last().copied());

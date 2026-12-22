@@ -1,16 +1,17 @@
-//! `text.format` with `bullet`, `indent`, `case`, `direction` and `vertical`, through `Session::execute` as the control channel and the CLI call it
-//! The parameters, the refusals in words, the undo step, the picture, and what `shape.formatting` says back.
+//! `text.format` with `bullet`, `indent`, `case`, `direction` and `vertical`, through `Session::execute` as the control channel and the CLI call it:
+//! the parameters, the refusals in words, the undo step, the picture, and what `shape.formatting` says back.
 
 use diacraft_engine::Session;
 use diacraft_render::Rendered;
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape};
-use crate::format::{px, render};
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::formatting::shape_cells::format::{px, render};
 use crate::{bad_params_msg, blank_session, check_session, run};
 
 /// The rectangle `drop_shape` makes at (3, 4): x 2.25 to 3.75, y 3.5 to 4.5, a little inside.
 const BOX: (f64, f64, f64, f64) = (2.3, 3.55, 3.7, 4.45);
+
 /// Where the ink of a rectangle of the page is, in inches: left, bottom, right and top of the dark pixels.
 fn ink_box(r: &Rendered, rect: (f64, f64, f64, f64)) -> Option<(f64, f64, f64, f64)> {
     let step = 0.01;
@@ -32,7 +33,6 @@ fn ink_box(r: &Rendered, rect: (f64, f64, f64, f64)) -> Option<(f64, f64, f64, f
     }
     found
 }
-
 
 fn labelled(text: &str) -> (Session, u32) {
     let mut s = blank_session();

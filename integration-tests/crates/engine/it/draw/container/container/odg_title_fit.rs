@@ -5,13 +5,13 @@
 //! held `draw:enhanced-geometry` byte for byte, one rectangle or two.
 
 use super::{add_container, info, near};
-use crate::conn_points_files::without_extension_attributes;
-use crate::edit::{doc, drop_shape, num};
-use crate::native_common::opened;
-use crate::odg_build::{Dir, content_of, read_back};
-use crate::odg_flip_model::{Saved, open_by, save_and_reopen, the_shape};
+use crate::draw::connect::conn_points::conn_points_files::without_extension_attributes;
+use crate::draw::shapes::edit::{doc, drop_shape, num};
+use crate::io::check::save_check_misses::{all, parse};
+use crate::io::formats::odgfile::odg_flip_model::{Saved, open_by, save_and_reopen, the_shape};
 use crate::run;
-use crate::save_check_misses::{all, parse};
+use crate::support::native_common::opened;
+use crate::support::odg_build::{Dir, content_of, read_back};
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, RowKey, Shape, SheetRef, TextPart};
 use diacraft_engine::Session;
 use serde_json::json;
@@ -90,7 +90,7 @@ fn both_container_title_strips_give_the_rotated_word_its_model_line_length() {
         run(&mut back, "file.save", json!({}));
         assert_eq!(content_of(&dir.read("titles.odg")), content_of(&bytes));
 
-        // A length-changing edit of this carried run is saved (it refused the splice before): the file reopens with exactly the edited title and the other strip as it
+        // A length-changing edit of this carried run is saved: the file reopens with exactly the edited title and the other strip as it
         // was, as the same-length edit below does. Undo restores the title.
         run(&mut back, "shape.set_text", json!({"id":harbor,"text":"Ready"}));
         run(&mut back, "file.save", json!({}));

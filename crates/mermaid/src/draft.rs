@@ -2,17 +2,20 @@
 //!
 //! [`Draft::finish`] settles that once the whole text is read: a subgraph may be named before it is opened, a class used before it is defined, and only the last label of a node counts.
 
+mod draft_node;
+
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::arrow::{Mark, Stroke};
-use crate::chart::{Flowchart, Link, Node};
+use crate::chart::{Flowchart, Link};
 use crate::header::Direction;
 use crate::label::Written;
 use crate::limits::MAX_LINKS;
 use crate::notes::{Notes, class};
-use crate::outline::Outline;
 use crate::style::Style;
+
+pub(crate) use draft_node::DraftNode;
 
 /// The class that every node has.
 const EVERY_NODE: &str = "default";
@@ -125,8 +128,6 @@ impl<'a> Draft<'a> {
     }
 }
 
-impl DraftNode<'_> {
-    fn finish(&mut self, styles: Vec<usize>, notes: &mut Notes) -> Node {
 /// How many links there are when each of `from` nodes is joined to each of `to` nodes, beside the `made` ones. `None` past the most a flowchart has.
 pub(crate) fn joined(made: usize, from: usize, to: usize) -> Option<usize> {
     from.checked_mul(to).and_then(|more| made.checked_add(more)).filter(|all| *all <= MAX_LINKS)
@@ -140,8 +141,6 @@ fn add_own(all: &mut Vec<Style>, style: Style, given: &mut Vec<usize>) {
     }
 }
 
-    }
-}
-
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/mermaid/src/draft/kani_proofs.rs"]
 mod kani_proofs;

@@ -1,21 +1,21 @@
-//! The selection commands: `select.by_type`, `select.by_region` and `select.choices`, the engine's side of Home, Editing, Select. The rules are in `draw/select.rs` and
-//! `docs/editing-commands.md`.
+//! The selection commands: `select.by_type`, `select.by_region` and `select.choices`, the engine's side of Home, Editing, Select. The rules are in `draw/place/select.rs` and
+//! `docs/commands/shapes.md`, "Selecting by type and by region".
 //!
 //! **Selection stays in the window**: these are queries that answer with the `ID`s a selection would hold, change nothing, and are not undo steps. A window selects what they answer;
 //! a program passes it to the command that works on shapes. Lengths are paper inches, as the other editing commands have them.
 
 use serde_json::{Map, Value, json};
 
-use super::params::{optional_whole, page_for};
-use super::{CommandSpec, has_document};
 use crate::Session;
+use crate::cmd::params::{optional_bool, target_page};
+use crate::cmd::{CommandSpec, has_document};
 use crate::draw::{self, LayerPick, MAX_SELECT_POINTS, Picked, SelectKind, SelectRole, TypeQuery};
-use crate::error::{Result, bad, failed, shown};
+use crate::error::{Result, bad, shown};
 
 /// The most words one list of `types`, `roles` or `layers` holds, counted before any is read.
 const MAX_WORDS: usize = 64;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(
             query
@@ -24,8 +24,8 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             ["Home", "Editing", "Select"],
             None,
             "types: array of words, optional, any of shape, group, guide, ole, metafile, bitmap and ink: the shapes of any of these types (a connector or a container is a shape too); \
-             roles: array of words, optional, connector and container: the shapes that are any of these (a list is a container too); \
-             layers: array of layer names or numbers, optional, the numbers being the IX of the page's layers: the shapes on any of them; \
+             roles: array of words, optional, connector and container. It takes the shapes that are any of these (a list is a container too); \
+             layers: array of layer names or numbers, optional, the numbers being the IX of the page's layers. It takes the shapes on any of them; \
              page: whole number, optional, the id of the page (default: the first page). \
              The three lists are put together by and, an empty one asks nothing, and at least one must be given. \
              The answer is {page, ids, count, looked_at, unread?, locked?, protected?}: the ids of the page's top-level shapes in its order (back to front) that the query takes, and nothing is changed. \
@@ -40,13 +40,13 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Select in a Region",
             ["Home", "Editing", "Select"],
             None,
-            "polygon: array of [x, y] pairs, inches from the page's left and bottom edges, at most 2048 of them: the region, the last point joining the first; \
-             rect: array of four numbers [x0, y0, x1, y1], inches, the corners of a rectangle in any order, instead of polygon (give polygon or rect, not both); \
-             partial: true or false, optional (default false): a shape is taken only when it lies wholly inside the region, and with partial also when the region touches, crosses or lies inside it; \
-             page: whole number, optional, the id of the page (default: the first page). \
-             The answer is {page, ids, count, partial, looked_at, work, unread?, locked?, protected?, coarse?}: the ids of the page's top-level shapes in its order (back to front), and nothing is changed. \
-             A shape on a locked layer is never taken, nor is one whose LockSelect is set while the drawing's Protect Document protects shapes (protected counts them), \
-             and coarse counts the shapes taken by their box because their paths could not be paid for",
+            "polygon: array of [x, y] pairs, inches from the page's left and bottom edges, at most 2048 of them. It is the region, the last point joining the \
+             first; rect: array of four numbers [x0, y0, x1, y1], inches. The corners of a rectangle in any order, instead of polygon (give polygon or rect, \
+             not both); partial: true or false, optional (default false). A shape is taken only when it lies wholly inside the region, and with partial also \
+             when the region touches, crosses or lies inside it; page: whole number, optional, the id of the page (default: the first page). The answer is \
+             {page, ids, count, partial, looked_at, work, unread?, locked?, protected?, coarse?}: the ids of the page's top-level shapes in its order (back to \
+             front), and nothing is changed. A shape on a locked layer is never taken, nor is one whose LockSelect is set while the drawing's Protect Document \
+             protects shapes (protected counts them). Its coarse counts the shapes taken by their box because their paths could not be paid for",
             has_document,
             by_region_command
         ),
@@ -56,20 +56,13 @@ pub(super) fn specs() -> Vec<CommandSpec> {
             "Select by Type Choices",
             ["Home", "Editing", "Select"],
             None,
-            "page: whole number, optional, the id of the page (default: the first page). \
-             The answer is {page, types, roles, layers, looked_at, unread?}: what the Select by Type dialog offers, each type and role as {word, label, count}, \
-             and each layer of the page as {ix, name, locked, count}, count being how many of the page's shapes it holds",
+            "page: whole number, optional, the id of the page (default: the first page). The answer is {page, types, roles, \
+             layers, looked_at, unread?}: what the Select by Type dialog offers. Each type and role is {word, label, count}, \
+             and each layer of the page {ix, name, locked, count}, count being how many of the page's shapes it holds",
             has_document,
             choices_command
         ),
     ]
-}
-
-/// The page the command works on: the one named, else the first.
-fn page_of(s: &Session, p: &Value, cmd: &str) -> Result<u32> {
-    let named = optional_whole(p, "page", cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-    page_for(doc, named, &[], cmd)
 }
 
 /// The list `p` gives for `key`, which may be left out: an array of at most [`MAX_WORDS`] entries.
@@ -152,8 +145,8 @@ fn answer(picked: &Picked) -> Map<String, Value> {
 fn by_type_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "select.by_type";
     let query = query_of(p, ID)?;
-    let page = page_of(s, p, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let page = target_page(s, p, &[], ID)?;
+    let doc = s.document_or(ID)?;
     let picked = draw::by_type(doc, page, &query).map_err(|problem| problem.into_engine(ID))?;
     Ok(Value::Object(answer(&picked)))
 }
@@ -219,13 +212,9 @@ fn check_within(points: &[(f64, f64)], cmd: &str) -> Result<()> {
 fn by_region_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "select.by_region";
     let polygon = region_of(p, ID)?;
-    let partial = match p.get("partial") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(_) => return Err(bad(ID, "`partial` must be true or false")),
-    };
-    let page = page_of(s, p, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let partial = optional_bool(p, "partial", ID)?.unwrap_or(false);
+    let page = target_page(s, p, &[], ID)?;
+    let doc = s.document_or(ID)?;
     let picked = draw::by_region(doc, page, &polygon, partial).map_err(|problem| problem.into_engine(ID))?;
     let mut map = answer(&picked);
     map.insert("partial".to_owned(), json!(partial));
@@ -237,8 +226,8 @@ fn by_region_command(s: &mut Session, p: &Value) -> Result<Value> {
 /// What the Select by Type dialog offers → `{page, types, roles, layers, looked_at, unread?}`.
 fn choices_command(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "select.choices";
-    let page = page_of(s, p, ID)?;
-    let doc = s.document().ok_or_else(|| failed(ID, "no document open"))?;
+    let page = target_page(s, p, &[], ID)?;
+    let doc = s.document_or(ID)?;
     let found = draw::select_choices(doc, page).map_err(|problem| problem.into_engine(ID))?;
     let types: Vec<Value> = found.kinds.iter().map(|(k, count)| json!({"word": k.word(), "label": k.label(), "count": count})).collect();
     let roles: Vec<Value> = found.roles.iter().map(|(r, count)| json!({"word": r.word(), "label": r.label(), "count": count})).collect();

@@ -1,21 +1,22 @@
-//! A `.diacraft` made from a drawing opened from an `.odg` carries the package data of the file the drawing stands on **as it is now**, after a save too: the
+//! A `.diacraft` made from a drawing opened from an `.odg` carries the package data of the file the drawing stands on after a save too: the
 //! generator, the thumbnail and the rows of the package that the save wrote.
 //!
-//! These tests call [`save_native`](super::save_native) itself, the function the save routes to for a drawing opened from an `.odg` lifted the refusal, on a session
+//! These tests call [`save_native`](crate::cmd::file::fixtures::save_native) itself, the function the save routes to for a drawing opened from an `.odg`, on a session
 //! whose file is an `.odg`; the engine's tests of the table are in `native_file.rs`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use diacraft_container::zip::{ArchiveWriter, Method};
+use diacraft_native::Kind as NativeKind;
 use diacraft_odg::{Limits, PackageData};
 use serde_json::json;
 
-use super::{NativeKind, save_native};
+use super::super::fixtures::save_native;
 use crate::Session;
 
 const DRAWING: &str = "application/vnd.oasis.opendocument.graphics";
+
 const NS: &str = concat!(
     r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" "#,
     r#"xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" "#,
@@ -34,6 +35,7 @@ type Named = (
     Vec<diacraft_doc::FaceName>,
     diacraft_doc::Kept,
 );
+
 /// A drawing of one rectangle with a producer's generator, a title, a date and editing cycles, an old thumbnail and a font, and a manifest that names them.
 fn drawing() -> Vec<u8> {
     let content = format!(
@@ -142,7 +144,6 @@ fn a_drawing_not_saved_since_it_was_opened_carries_the_package_data_it_was_read_
     std::sync::Arc::make_mut(&mut read.props).modified = time;
     assert_eq!(data_of_diacraft(&out), PackageData::of(&read));
 }
-
 
 fn named(doc: &diacraft_doc::Document) -> Named {
     let odf = doc.ext.get().map(|d| d.odf.clone()).unwrap_or_default();

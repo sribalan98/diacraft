@@ -113,6 +113,7 @@ fn a_child_may_have_more_than_a_tree_of_an_open_up_to_what_the_address_space_lea
     // As the model grows the room comes down, by what the model takes, to what is left beside it (and never past the address space).
     let edit = super::super::EDIT_MODEL_BYTES;
     assert_eq!(child_items_for(&limits(usize::MAX), edit), save_room_items(edit).min(OPEN_ELEMENT_ITEMS));
+    assert!(child_items_for(&limits(usize::MAX), edit) >= OPEN_TREE_ITEMS, "a drawing held at the most an edit leaves still has the room of a tree");
     let more = edit + (512 << 20);
     assert!(child_items_for(&limits(usize::MAX), more) < child_items_for(&limits(usize::MAX), edit), "a larger model, a smaller child");
     assert_eq!(child_items_for(&limits(usize::MAX), u64::MAX), 0);
@@ -130,4 +131,32 @@ fn a_floor_or_a_total_as_large_as_the_most_is_enough_and_one_more_is_refused_in_
     assert_eq!(items_within(0, 0), Ok(()));
     assert_eq!(items_within(11, 10), Err(CodecError::Limit { what: "items in the drawing", max: 10 }));
     assert_eq!(items_within(u64::MAX, u64::MAX), Ok(()));
+}
+
+#[test]
+fn a_save_is_held_to_the_least_of_what_the_limits_of_its_open_and_the_caps_of_its_check_say() {
+    let limits = crate::model::open_limits();
+    let loose = SaveCaps {
+        held_back: 0,
+        part_bytes: u64::MAX,
+        package_bytes: u64::MAX,
+        blob_bytes: u64::MAX,
+        items: u64::MAX,
+        part_items: u64::MAX,
+        child_items: u64::MAX,
+        document_items: u64::MAX,
+        parts: u64::MAX,
+    };
+    let run = save_caps(&limits, 0, &loose);
+    assert_eq!(
+        (run.package.max_part_bytes, run.package.max_package_bytes, run.package.max_parts),
+        (limits.max_part_bytes, limits.max_package_bytes, limits.max_parts)
+    );
+    assert_eq!((run.items, run.part_bytes, run.document_items), (Budget::for_open(&limits).items, part_cap(&limits), part_items_for(&limits, 0)));
+    assert_eq!((run.child_items, run.part_items), (u64::MAX, FORMAT_PART_ITEMS), "a child's items are cut by what the save has room for, later");
+    let tight = SaveCaps { part_bytes: 10, package_bytes: 20, items: 30, part_items: 40, child_items: 50, document_items: 60, parts: 7, ..loose };
+    let run = save_caps(&limits, 0, &tight);
+    assert_eq!((run.package.max_part_bytes, run.package.max_package_bytes, run.package.max_parts), (10, 20, 7));
+    assert_eq!((run.items, run.part_bytes, run.document_items, run.child_items, run.part_items), (30, 10, 60, 50, 40));
+    assert_eq!(run.part_error, ("bytes in one part as written", 10));
 }

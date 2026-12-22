@@ -1,28 +1,25 @@
-//! The title bar's search box (design §5): one box that finds the commands a person can run and leads into help.
+//! The title bar's search box: one box that finds the commands a person can run
+//! and leads into help.
 //!
-//! **The rows.** Before anything is typed, the five commands last run from search, newest first, then up to five recent drawings. With words typed, at most five
-//! commands ([`diacraft_help::rank`] over [`super::candidates`]: every word the start of a word of the label, the place or a keyword), then **Search help for "words"**, then
-//! the recent drawings whose names hold every word. A command that cannot run now is listed greyed with the engine's reason. Nothing of the drawing is listed.
-//!
-//! **Keys**. Alt+Q (Option+Command+F on a Mac) puts the keyboard in the box; Down and Up move through the rows; Enter runs the row reached, or with
-//! none reached the first enabled command, or the help row; Escape closes the list and keeps the words, a second Escape empties the box and gives the keyboard back;
-//! Tab moves the keyboard on to the next control in the window's order; F1 on a reached row opens its help topic. A menu row opens a list of its items at its side
-//! (Right or Enter), a split button's row runs its own command unless the arrows reached it (owner ruling (a), 2026-12-08), and a gallery opens its tab
-//! and drops there.
-//!
-//! **What it acts on**. Opening the box keeps the selection and a text edit that is open, with its characters selected: a text command run from the
-//! box applies to them and the edit goes on.
+//! The rows: before anything is typed, the five commands last run from search, newest first, then up to five recent drawings;
+//! with words typed, at most five commands ([`diacraft_help::rank`] over [`super::candidates`]: every word the start of a word of the
+//! label, the place or a keyword), then Search help for "words", then the recent drawings whose names hold every word. A command that
+//! cannot run now is listed greyed with the engine's reason, and nothing of the drawing is listed. The keys, a menu row's side list and a
+//! split button's row are of the spec. Opening the box keeps the selection and an open text edit, with its
+//! characters selected, so that a text command run from the box applies to them and the edit goes on.
+
+mod view;
 
 use egui::{Context, EventFilter, Id, Key, Modifiers, Pos2, Rect};
 use serde_json::{Map, Value, json};
 
 use super::candidates::{self, What};
 use crate::app::DiacraftApp;
-use crate::icons::{Base, Icon};
+use crate::commands::bad;
 use crate::ribbon::controls::{ctl_enabled, reason_of};
 use crate::ribbon::keytips::Target as KeyTarget;
 use crate::ribbon::spec::{Body, Ctl, Kind};
-
+use crate::window::icons::{Base, Icon};
 use diacraft_engine::file_access::{Access, Refusal, ScopeHandle};
 use diacraft_engine::prefs::recent::{folder_text, name_text};
 use diacraft_engine::{EngineError, Result, shown};
@@ -32,16 +29,17 @@ use diacraft_help::rank::{Candidate as Ranked, rank};
 use diacraft_help::tables::{MapTarget, Place};
 use diacraft_help::{MAX_COMMAND_ROWS, MAX_DRAWING_ROWS, MAX_QUERY_CHARS};
 
-mod view;
-
 /// The most commands the empty box lists, and the most the person's settings keep.
 pub(crate) const MAX_RECENT_COMMANDS: usize = 5;
 /// The longest id of a recent command that is read from the settings, in bytes.
 const MAX_ID_BYTES: usize = 64;
 /// The most characters of a drawing's folder a row holds.
 const FOLDER_CHARS: usize = 160;
-/// The line of an empty list with nothing recent (owner ruling (a), 2026-12-08).
+/// The line of an empty list with nothing recent.
 pub(crate) const NOTHING_RECENT: &str = "Type to find a command or help";
+
+/// The window command whose parameter failures these are.
+const ID: &str = "window.search";
 
 /// How many frames a row waits to be drawn in its tab before the drop is given up.
 const DROP_FRAMES: u32 = 3;
@@ -115,7 +113,7 @@ struct DropWait {
 
 /// What the window keeps of the box.
 #[derive(Default)]
-pub struct SearchState {
+pub(crate) struct SearchState {
     text: String,
     /// The list is open.
     open: bool,
@@ -146,9 +144,6 @@ pub struct SearchState {
     compact: bool,
 }
 
-fn bad(msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: "window.search".to_owned(), msg: msg.into() }
-}
 impl RowKind {
     fn word(self) -> &'static str {
         match self {
@@ -159,7 +154,6 @@ impl RowKind {
         }
     }
 }
-
 
 impl DiacraftApp {
     /// The commands run from search, newest first, at most [`MAX_RECENT_COMMANDS`] and only ids the window knows.
@@ -200,7 +194,7 @@ impl DiacraftApp {
         let candidate = candidates::all().get(index)?;
         let os_key = |command: &str, args: &str| {
             let ctx = ctx?;
-            crate::shortcuts::key_for(ctx.os(), self.in_browser(), command, args).map(|key| super::links::key_text(ctx, key))
+            crate::commands::shortcuts::key_for(ctx.os(), self.in_browser(), command, args).map(|key| super::links::key_text(ctx, key))
         };
         let (kind, enabled, reason, key, icon, label) = match candidate.what {
             What::Control { ctl, .. } => {
@@ -236,7 +230,7 @@ impl DiacraftApp {
     fn drawing_rows(&self, words: &str) -> Vec<Row> {
         let most = MAX_DRAWING_ROWS.min(usize::try_from(self.recent_count()).unwrap_or(0));
         let home = self.recent.home();
-        crate::recent_menu::search_rows(&self.recent, words)
+        crate::backstage::recent_menu::search_rows(&self.recent, words)
             .into_iter()
             .take(most)
             .map(|entry| Row {
@@ -381,7 +375,7 @@ impl DiacraftApp {
             return;
         }
         let rows = if self.ui.search.open { self.search_rows(Some(ctx)) } else { Vec::new() };
-        let take = |key: Key| ctx.input_mut(|i| crate::shortcuts::consume_exact(i, Modifiers::NONE, key));
+        let take = |key: Key| ctx.input_mut(|i| crate::commands::shortcuts::consume_exact(i, Modifiers::NONE, key));
         if take(Key::Escape) {
             if !self.ui.search.side.is_empty() {
                 self.ui.search.side.pop();
@@ -586,7 +580,7 @@ impl DiacraftApp {
             self.ui.backstage = None;
         }
         match id {
-            "file.new" => self.ask_then(ctx, crate::save::Then::New),
+            "file.new" => self.ask_then(ctx, crate::files::save::Then::New),
             // A program's run asks no dialog: the engine says what it needs.
             "file.save" | "file.save_as" if program => {
                 if let Err(e) = self.execute(id, &json!({})) {
@@ -639,22 +633,22 @@ impl DiacraftApp {
         self.ui.search.drop = (wait.frames < DROP_FRAMES + 1).then_some(wait);
     }
 
-    /// `window.search` (design §5.7): fills the box and opens the list, runs a row as Enter would, or closes it. Its answer lists the rows as the box shows them,
+    /// `window.search`: fills the box and opens the list, runs a row as Enter would, or closes it. Its answer lists the rows as the box shows them,
     /// the recent drawings outside the folders a control channel may read left out.
     pub(crate) fn search_command(&mut self, p: &Map<String, Value>) -> Result<Value> {
         let query = match p.get("query") {
             None | Some(Value::Null) => None,
             Some(Value::String(s)) => Some(cut_query(s, MAX_QUERY_CHARS).to_owned()),
-            Some(_) => return Err(bad("`query` must be text")),
+            Some(_) => return Err(bad(ID, "`query` must be text")),
         };
         let run = match p.get("run") {
             None | Some(Value::Null) => None,
-            Some(v) => Some(v.as_u64().and_then(|n| usize::try_from(n).ok()).ok_or_else(|| bad("`run` must be the number of a row, from 0"))?),
+            Some(v) => Some(v.as_u64().and_then(|n| usize::try_from(n).ok()).ok_or_else(|| bad(ID, "`run` must be the number of a row, from 0"))?),
         };
         let close = match p.get("close") {
             None | Some(Value::Null) => false,
             Some(Value::Bool(b)) => *b,
-            Some(_) => return Err(bad("`close` must be true or false")),
+            Some(_) => return Err(bad(ID, "`close` must be true or false")),
         };
         if close {
             self.search_leave();
@@ -672,12 +666,12 @@ impl DiacraftApp {
         let all = self.search_rows(ctx.as_ref());
         let rows = self.readable(all);
         let Some(n) = run else { return Ok(self.search_answer(&rows)) };
-        let Some(row) = rows.get(n).cloned() else { return Err(bad(format!("there is no row {n}: the list has {}", rows.len()))) };
+        let Some(row) = rows.get(n).cloned() else { return Err(bad(ID, format!("there is no row {n}: the list has {}", rows.len()))) };
         if !row.enabled {
             let reason = row.reason.unwrap_or_else(|| "it cannot run now".to_owned());
             return Err(EngineError::Disabled { cmd: "window.search".to_owned(), reason });
         }
-        let Some(ctx) = ctx else { return Err(bad("the window has drawn no frame yet")) };
+        let Some(ctx) = ctx else { return Err(bad(ID, "the window has drawn no frame yet")) };
         let answer = self.search_answer(&rows);
         self.activate(&ctx, row, How::Program);
         Ok(answer)
@@ -787,13 +781,10 @@ fn ranked(words: &str, recent: &[String]) -> Vec<usize> {
     rank(words, &ranked, Casing::Standard, MAX_COMMAND_ROWS).into_iter().map(|hit| hit.index).collect()
 }
 
-#[cfg(kani)]
-mod kani_proofs {
-    /// The ids searched for.
-    const IDS: [&str; 4] = ["a", "b", "c", "d"];
-
-}
-
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/help/search/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/ui-egui/src/help/search/kani_proofs.rs"]
+mod kani_proofs;

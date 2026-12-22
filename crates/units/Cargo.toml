@@ -6,8 +6,16 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft units of measure: the unit names of the formula language and values stored in internal units"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
 
 [dependencies]
+
+[dev-dependencies]
+diacraft-testkit-base = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/units/it/main.rs"

@@ -1,3 +1,15 @@
+//! The text a value prints as through a format picture: its locale, its unit, its sign and the holes the picture fills.
+
+use diacraft_units::Unit;
+
+use super::{Holes, Locale, Piece};
+
+pub(super) struct Printer<'a> {
+    pub(super) locale: Locale,
+    pub(super) unit: Option<Unit>,
+    pub(super) negative: bool,
+    pub(super) out: String,
+    pub(super) holes: &'a Holes,
 }
 
 impl Printer<'_> {
@@ -9,6 +21,7 @@ impl Printer<'_> {
     }
 
     /// The pieces in order, with `int` and `dec` as the digits to print. `mantissa_end` stops at an exponent piece.
+    pub(super) fn run(&mut self, pieces: &[Piece], int: &str, dec: &str, int_done: &mut bool, point_done: &mut bool) {
         for p in pieces {
             match p {
                 Piece::Lit(s) => self.out.push_str(s),
@@ -107,4 +120,3 @@ fn group_digits(digits: &str, mark: char) -> String {
     }
     out
 }
-

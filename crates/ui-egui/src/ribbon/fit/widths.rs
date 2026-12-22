@@ -1,3 +1,7 @@
+//! A group's width at each size, in points.
+
+use super::Level;
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Widths {
     pub full: f32,

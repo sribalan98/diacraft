@@ -1,31 +1,11 @@
-//! A synthetic built-in catalogue of thousands of masters, for the tests and the measurements of what listing, searching and dropping cost. The 0.2.6 catalogue is planned to
-//! hold about six thousand masters, and the shipped one holds a few hundred, so a cost that grows with the square of the count does not show on it. **Compiled only with the `test-support`
-//! feature**: no program carries it, and no data file holds it. Everything is generated here.
+//! A synthetic built-in catalogue of thousands of masters, for the tests and the measurements of what listing, searching and dropping cost: it holds
+//! about six thousand masters where the shipped one holds a few hundred, so a cost that grows with the square of the count shows. **Compiled only
+//! with the `test-support` feature**: no program carries it, and no data file holds it. Everything is generated here.
 //!
-//! [`install`] makes the calling thread's engine read the shipped stencils followed by the synthetic ones: [`FAMILIES`] families of [`PER_FAMILY`] masters, the first [`OPEN_FAMILIES`] open in a
-//! new session and the rest closed. The last master of the last family, `syn-23.needle` (**"Zephyr Needle"**), is the late match a search must find; a second "Zephyr" in the same family is
-//! hidden. Every fourth master is made by code, with [`HEAVY_ROWS`] rows, as the heavy ones of a real batch are.
-//!
-//! The families stand after the shipped stencils and take series 100 to 123. **Maintenance:** no shipped stencil has one of these today. One that takes one would share identities with a family
-//! here, and the number to change is the fixture's: it keeps no series from a stencil.
-//!
-//! **High series**. [`install_high_series`] is a catalogue of its own: three closed families of two masters at series 255, 256 and 65,535 (the end of the old range, the first
-//! series past it, and the last the four hexadecimal digits of a GUID hold) and **no shipped stencil**, so that a stencil may take any of those series and the tests still meet none of its
-//! identities.
-//!
-//! **Folders**. The families stand in the five categories in turn, and three closed ones in folders inside them, so that the tree is driven with folders no shipped stencil stands
-//! in yet: [`NESTED`] has `syn-07` in Business > Charts and Graphs and `syn-12` in a folder inside that, and `syn-17` in Maps and Floor Plans > Building Plan
-//! (the documented paths; the families are the tests' own).
-//!
-//! **Registration**. [`registry::install`] is a catalogue of the shipped stencils and three of a family of the tests' own, which says everything a family can.
-//!
-//! **Spans**. [`spans::install`] is the shipped catalogue and the one-dimensional masters of that no shipped family holds.
-//!
-//! **Legacy shapes**. [`legacy::install`] is the shipped catalogue and the first batch's Basic shapes as they were, under ids of their own, for the tests of operations on
-//! such a known box.
-//!
-//! **Members**. [`install_members`] is a catalogue of its own and **no shipped stencil**: four stencils of the tests' own, one of which ([`MEMBERS`]) lists its own masters and
-//! those of two others, a hidden one among them, so that a listing of a stencil that names its members is held to its costs on a catalogue nothing else has read.
+//! [`install`] is the shipped stencils followed by the synthetic families; [`install_high_series`] and [`install_members`] are catalogues of their
+//! own; [`registry::install`] adds three stencils of a family of the tests' own, which says everything a family can; [`spans::install`] the
+//! one-dimensional masters of that no shipped family holds; and [`legacy::install`] the first batch's Basic shapes as
+//! they were, under ids of their own, for the tests of operations on such a known box.
 
 pub mod legacy;
 pub mod patterns;
@@ -77,7 +57,7 @@ pub const HIGH_FAMILIES: [&str; 3] = ["syn-hi-00ff", "syn-hi-0100", "syn-hi-ffff
 /// The masters of each of those families: the ordinals 1 to this, the same in every family.
 pub const HIGH_ORDINALS: u16 = 2;
 
-// Business > Charts and Graphs ships: the families stand in that folder, beside its stencils, and not in a second folder of the same name.
+// Business > Charts and Graphs holds its stencils: the families stand in that folder, beside its stencils, and not in a second folder of the same name.
 static DEEPER: Folder = Folder { id: "syn-test-folder", name: "Test Folder", parent: Some(&tree::CHARTS_GRAPHS), last: false };
 
 /// The closed families that stand in folders inside a category, by their number. The seventeenth stands in the shipped Maps and Floor Plans > Building Plan, which the Building Plan
@@ -122,10 +102,11 @@ pub struct Installed {
 
 impl Drop for Installed {
     fn drop(&mut self) {
-        INSTALLED.with(|c| c.set(self.previous));
+        crate::test_support::synthetic::restore(self.previous);
     }
 }
 
+#[expect(clippy::cast_precision_loss, reason = "HEAVY_ROWS is 192, exact in f64")]
 fn heavy() -> Vec<OwnedPath> {
     let mut segs = vec![Seg::Move(fw(0.0), fh(0.0))];
     for k in 1..HEAVY_ROWS {
@@ -208,12 +189,15 @@ fn build_high_series() -> &'static Catalogue {
     Box::leak(Box::new(Catalogue::with_families(Box::leak(all.into_boxed_slice()), &[])))
 }
 
-/// The catalogue the calling thread reads in place of the shipped one, while a test holds it ([`install`]).
-pub(super) fn installed() -> Option<&'static Catalogue> {
-    INSTALLED.with(Cell::get)
-}
-
 /// Makes the calling thread's engine read the synthetic catalogue. **Make the session after it**: a session opens the stencils that are open by default when it is made.
+/// The shipped stencils followed by [`FAMILIES`] families of [`PER_FAMILY`] masters, the first [`OPEN_FAMILIES`] open in a new session and the rest
+/// closed. The last master of the last family, `syn-23.needle` (**"Zephyr Needle"**), is the late match a search must find; a second "Zephyr" in the
+/// same family is hidden. Every fourth master is made by code, with [`HEAVY_ROWS`] rows, as the heavy ones of a real batch are. The families stand
+/// after the shipped stencils and take series 100 to 123; no shipped stencil has one of these, and one that took one would share identities with a
+/// family here: the number to change is the fixture's, which keeps no series from a stencil. The families stand in the five categories in turn, and
+/// three closed ones in folders inside them ([`NESTED`]: `syn-07` in Business > Charts and Graphs, `syn-12` in a folder inside that, and `syn-17` in
+/// Maps and Floor Plans > Building Plan, the documented paths), so that the tree is driven with
+/// folders no shipped stencil stands in.
 #[must_use]
 pub fn install() -> Installed {
     thread_local! {
@@ -222,8 +206,11 @@ pub fn install() -> Installed {
     hold(&BUILT, build)
 }
 
-/// For as long as it lives, the engine of the calling thread reads the high-series families and no other stencil (**High series**): a new session opens none, and a test names the one it
+/// For as long as it lives, the engine of the calling thread reads the high-series families and no other stencil: a new session opens none, and a test names the one it
 /// drops from. **Make the session after it**, as for [`install`].
+/// Three closed families of two masters at series 255, 256 and 65,535 (the end of the range, the first series past it, and the last the four
+/// hexadecimal digits of a GUID hold), and no shipped stencil, so that a stencil may take any of those series and the tests still meet none of its
+/// identities.
 #[must_use]
 pub fn install_high_series() -> Installed {
     thread_local! {
@@ -270,6 +257,8 @@ fn build_members() -> &'static Catalogue {
 
 /// For as long as it lives, the engine of the calling thread reads the four stencils of **Members** and no other: a new session opens [`MEMBER_HOME`]. Each thread makes its catalogue
 /// the first time it asks, so a test that installs it first meets a catalogue whose tables no listing or lookup has made. **Make the session after it**, as for [`install`].
+/// Four stencils of the tests' own, one of which ([`MEMBERS`]) lists its own masters and those of two others, a hidden one among them, so
+/// that a listing of a stencil that names its members is held to its costs on a catalogue nothing else has read.
 #[must_use]
 pub fn install_members() -> Installed {
     thread_local! {
@@ -287,5 +276,5 @@ pub(super) fn hold(built: &'static LocalKey<Cell<Option<&'static Catalogue>>>, m
             made
         })
     });
-    Installed { previous: INSTALLED.with(|c| c.replace(Some(all))), _thread: PhantomData }
+    Installed { previous: crate::test_support::synthetic::replace(all), _thread: PhantomData }
 }

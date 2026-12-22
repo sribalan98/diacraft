@@ -5,6 +5,9 @@
 //! specification: a map of keys to values, started from the stylesheet's defaults (unless the string starts with `;`), each piece applied left to right, a named style's pairs
 //! applied where it stands, a `none` taking its key away, and a value read as its key's type reads it.
 
+#[path = "../../../../../crates/mxfile/fuzz/src/style.rs"]
+mod law;
+
 use std::collections::BTreeMap;
 
 use diacraft_mxfile::style::grammar::pieces;
@@ -12,11 +15,10 @@ use diacraft_mxfile::style::{CellKind, Spec, Style, StyleCache, Value, colour, k
 use diacraft_mxfile::{Limits, Reading};
 use proptest::prelude::*;
 
-#[path = "../../fuzz/src/style.rs"]
-mod law;
-
 /// Inputs the target crashed on, each with what it was.
 const CRASHES: &[(&str, &[u8])] = &[];
+
+const VECTORS: &str = include_str!("style_props.tsv");
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------ the model
 
@@ -30,62 +32,48 @@ enum Kind {
     Text,
 }
 
-const KEYS: &[(&str, Kind)] = &[
-    ("strokeWidth", Kind::Num),
-    ("fontSize", Kind::Num),
-    ("spacing", Kind::Num),
-    ("spacingTop", Kind::Num),
-    ("rotation", Kind::Num),
-    ("rounded", Kind::Flag),
-    ("dashed", Kind::Flag),
-    ("endFill", Kind::Flag),
-    ("shadow", Kind::Flag),
-    ("glass", Kind::Flag),
-    ("fillColor", Kind::Colour),
-    ("strokeColor", Kind::Colour),
-    ("fontColor", Kind::Colour),
-    ("gradientColor", Kind::Colour),
-    ("labelBackgroundColor", Kind::Colour),
-    ("align", Kind::Word(&["left", "center", "right"])),
-    ("verticalAlign", Kind::Word(&["top", "middle", "bottom"])),
-    ("shape", Kind::Text),
-    ("image", Kind::Text),
-    ("fontFamily", Kind::Text),
-    ("perimeter", Kind::Text),
-    ("endArrow", Kind::Text),
-];
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
+
+fn style_keys() -> &'static [(&'static str, Kind)] {
+    static KEYS: std::sync::OnceLock<Vec<(&'static str, Kind)>> = std::sync::OnceLock::new();
+    KEYS.get_or_init(|| {
+        diacraft_testkit_base::tsv::rows(VECTORS)
+            .into_iter()
+            .filter(|r| r.get("case") == "keys")
+            .map(|r| {
+                let kind = match r.get("kind") {
+                    "num" => Kind::Num,
+                    "flag" => Kind::Flag,
+                    "colour" => Kind::Colour,
+                    "word-align" => Kind::Word(&["left", "center", "right"]),
+                    "word-vertical" => Kind::Word(&["top", "middle", "bottom"]),
+                    "text" => Kind::Text,
+                    other => panic!("style_props.tsv: unknown kind {other:?}"),
+                };
+                (leak(r.get("key")), kind)
+            })
+            .collect()
+    })
+    .as_slice()
+}
 
 fn kind_of(key: &str) -> Option<Kind> {
-    KEYS.iter().find(|(k, _)| *k == key).map(|(_, kind)| *kind)
+    style_keys().iter().find(|(k, _)| *k == key).map(|(_, kind)| *kind)
 }
 
 /// The stylesheet's defaults (S-R7), as pairs.
-fn defaults(kind: CellKind) -> &'static [(&'static str, &'static str)] {
-    match kind {
-        CellKind::Shape => &[
-            ("shape", "label"),
-            ("perimeter", "rectanglePerimeter"),
-            ("fontSize", "12"),
-            ("fontFamily", "Helvetica"),
-            ("align", "center"),
-            ("verticalAlign", "middle"),
-            ("fillColor", "default"),
-            ("strokeColor", "default"),
-            ("fontColor", "default"),
-        ],
-        CellKind::Connector => &[
-            ("shape", "connector"),
-            ("labelBackgroundColor", "default"),
-            ("endArrow", "classic"),
-            ("fontSize", "11"),
-            ("fontFamily", "Helvetica"),
-            ("align", "center"),
-            ("verticalAlign", "middle"),
-            ("rounded", "1"),
-            ("strokeColor", "default"),
-            ("fontColor", "default"),
-        ],
-    }
+fn defaults(kind: CellKind) -> Vec<(&'static str, &'static str)> {
+    let case = match kind {
+        CellKind::Shape => "shape",
+        CellKind::Connector => "connector",
+    };
+    diacraft_testkit_base::tsv::rows(VECTORS)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| (leak(r.get("key")), leak(r.get("value"))))
+        .collect()
 }
 
 /// The named styles the generator uses, flattened, written from the table of S-R8.
@@ -205,7 +193,7 @@ fn value_of(kind: Kind) -> BoxedStrategy<String> {
 }
 
 fn piece() -> BoxedStrategy<String> {
-    let pairs = prop::sample::select(KEYS.to_vec()).prop_flat_map(|(key, kind)| value_of(kind).prop_map(move |v| format!("{key}={v}")));
+    let pairs = prop::sample::select(style_keys().to_vec()).prop_flat_map(|(key, kind)| value_of(kind).prop_map(move |v| format!("{key}={v}")));
     prop_oneof![
         6 => pairs,
         2 => prop::sample::select(vec!["text", "group", "fancy", "blue", "plain-blue", "line", "nosuch", "rounded", "html", "Text"]).prop_map(str::to_owned),

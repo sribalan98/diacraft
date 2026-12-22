@@ -8,13 +8,13 @@ use std::sync::Arc;
 use diacraft_doc::{Links, Shape};
 use diacraft_odg::{Limits, WriteError, read};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, custom, open, open_bytes, part, real};
-use crate::write_new::{a_line, connector, push_shape, rectangle};
-use crate::write_styles_new::style_sheet;
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, custom, open, open_bytes, part, real};
+use crate::write::shapes::write_new::{a_line, connector, push_shape, rectangle};
+use crate::write::styles::write_styles_new::style_sheet;
+
 /// Makes a new shape of one kind on the given links.
 type MakeShape = Box<dyn Fn(Links) -> Shape>;
-
 
 fn all(id: u32) -> Links {
     Links { line: Some(id), fill: Some(id), text: Some(id) }
@@ -156,7 +156,7 @@ fn drawing_whose_styles_is(empty: bool) -> Open {
             *bytes = drawing.styles_xml().replace("<office:styles></office:styles>", "<office:styles/>").into_bytes();
         }
     }
-    let o = open_bytes(crate::build::package(crate::build::DRAWING, files));
+    let o = open_bytes(crate::support::build::package(crate::support::build::DRAWING, files));
     assert_eq!(part(&o.bytes, "styles.xml").contains("<office:styles/>"), empty);
     o
 }

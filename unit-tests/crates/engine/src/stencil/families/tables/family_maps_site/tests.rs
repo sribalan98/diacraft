@@ -1,11 +1,11 @@
 //! The site, landscape and map stencils against their specifications, through the commands a person's program runs: SV1 (each stencil's masters, in order, by id, name
 //! and reference name), SV2 (the units), every master's M20 vectors ([`vectors`], read from the vectors' sentences alone), the older files' stencils, the
 //! European Union plate left out, the garden tiles as fill patterns only, the roads' widths, the smart roads, the parking strips and the file round trips.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod vectors;
 
 use std::collections::BTreeMap;
+use std::sync::LazyLock;
 
 use diacraft_doc::{CellAddr, Owner, Resolver, RowKey, SheetRef};
 use serde_json::{Value, json};
@@ -15,34 +15,23 @@ use crate::Session;
 use crate::stencil::flowchart::b01_tests::{layers, menu, number, run};
 use crate::stencil::{Units, find_master};
 
+const TABLE: &str = include_str!("tests.tsv");
+
 /// The fourteen current stencils, their titles (each spec's R8) and their folder under Maps and Floor Plans.
-const STENCILS: [(&str, &str, &str); 14] = [
-    ("metro-shapes", "Metro Shapes", "Map"),
-    ("irrigation", "Irrigation", "Building Plan"),
-    ("road-shapes", "Road Shapes", "Map"),
-    ("parking-roads", "Parking and Roads", "Building Plan"),
-    ("vehicles", "Vehicles", "Building Plan"),
-    ("site-accessories", "Site Accessories", "Building Plan"),
-    ("planting", "Planting", "Building Plan"),
-    ("garden-accessories", "Garden Accessories", "Building Plan"),
-    ("sport-fields-recreation", "Sport Fields and Recreation", "Building Plan"),
-    ("points-of-interest", "Points of Interest", "Building Plan"),
-    ("landmark-shapes", "Landmark Shapes", "Map"),
-    ("recreation-shapes", "Recreation Shapes", "Map"),
-    ("transportation-shapes", "Transportation Shapes", "Map"),
-    ("directional-map-3d", "Directional Map Shapes 3D", "Map"),
-];
+static STENCILS: LazyLock<Vec<(&'static str, &'static str, &'static str)>> =
+    LazyLock::new(|| rows("stencils", 14).iter().map(|row| (leak(row.get("stencil")), leak(row.get("title")), leak(row.get("folder")))).collect());
 
 /// The older files (each spec's older-file row): the current stencil, its count of masters, one namesake and one master of its own.
-const CLASSICS: [(&str, usize, &str, &str); 7] = [
-    ("parking-roads", 20, "Parking strip 1", "Driveway beveled"),
-    ("vehicles", 27, "Compact car", "Box van"),
-    ("site-accessories", 26, "Dumpster", "Bollard line"),
-    ("planting", 30, "Conifer tree A", "Decid. tree D"),
-    ("garden-accessories", 17, "Wood fence", "Brick pathway"),
-    ("sport-fields-recreation", 19, "Tennis court", "Diving board"),
-    ("points-of-interest", 53, "Toilets", "Legend"),
-];
+static CLASSICS: LazyLock<Vec<(&'static str, usize, &'static str, &'static str)>> = LazyLock::new(|| {
+    rows("classics", 7)
+        .iter()
+        .map(|row| (leak(row.get("current")), usize::try_from(row.i64("count")).unwrap(), leak(row.get("namesake")), leak(row.get("own"))))
+        .collect()
+});
+
+/// What DiaCraft does not do as a vector says, each by name: the master and the thing that differs, with the reason. A gap that closes fails the test until it is taken off.
+static GAPS: LazyLock<Vec<(&'static str, &'static str)>> =
+    LazyLock::new(|| rows("gaps", 1).iter().map(|row| (leak(row.get("master")), leak(row.get("what")))).collect());
 
 /// The twelve garden tiles: fill patterns only.
 const TILES: [&str; 12] = [
@@ -60,11 +49,15 @@ const TILES: [&str; 12] = [
     "garden-accessories.grass-lawn-pattern",
 ];
 
-/// What DiaCraft does not do as a vector says, each by name: the master and the thing that differs, with the reason. A gap that closes fails the test until it is taken off.
-const GAPS: [(&str, &str); 1] = [
-    // The US Telephone was 0.255 by 0.34 in on paper on the 1:50 crime-scene page and 0.5 by 0.79 in on the Floor and Site Plans: no scale explains it.
-    ("points-of-interest.telephone", "size on a template page"),
-];
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
+
+fn leak(text: &str) -> &'static str {
+    Box::leak(text.to_owned().into_boxed_str())
+}
 
 /// A new drawing of `units` (`us` or `metric`) with `stencil` open.
 fn drawing(units: &str, stencil: &str) -> Session {
@@ -183,6 +176,8 @@ fn the_fourteen_stencils_and_the_seven_older_files_are_closed_in_a_new_drawing_a
     run(&mut s, "file.new", json!({"units": "metric"}));
     let answer = run(&mut s, "stencil.list", json!({}));
     let available = answer["available"].as_array().unwrap();
+    assert_eq!(STENCILS.len(), 14);
+    assert_eq!(CLASSICS.len(), 7);
     let current = STENCILS.iter().map(|(id, title, folder)| ((*id).to_owned(), (*title).to_owned(), *folder));
     let classic = CLASSICS.iter().map(|(id, ..)| {
         let title = STENCILS.iter().find(|(s, ..)| s == id).unwrap().1;
@@ -244,13 +239,8 @@ fn sv1_a_search_finds_each_master_by_its_name_and_a_reference_name_finds_the_ren
     }
     assert!(missed.is_empty(), "not found: {missed:?}");
     // The renamed masters: the reference names are import keys and search words.
-    for (reference, id) in [
-        ("WiFi", "points-of-interest.wireless-internet"),
-        ("Backflow preventor", "irrigation.backflow-preventer"),
-        ("Conifer tree  A", "planting.conifer-tree-a"),
-        ("Smart road  1", "transportation-shapes.smart-road-1"),
-        ("Smart road  (distance)", "transportation-shapes.smart-road-distance"),
-    ] {
+    for row in rows("renames", 5) {
+        let (reference, id) = (row.get("reference"), row.get("master"));
         assert_eq!(find_master(reference).map(|m| m.id), Some(id), "{reference:?} names {id}");
         let found = run(&mut s, "stencil.search", json!({"text": reference}));
         assert!(found.to_string().contains(&format!("\"{id}\"")), "a search for {reference:?} finds {id}: {found}");
@@ -382,6 +372,7 @@ fn differences(v: &Vector) -> Vec<String> {
 
 #[test]
 fn each_master_drops_as_its_m20_vectors_say() {
+    assert_eq!(GAPS.len(), 1);
     let mut wrong = Vec::new();
     let mut tested: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
     let mut named = Vec::new();
@@ -395,7 +386,7 @@ fn each_master_drops_as_its_m20_vectors_say() {
         wrong.extend(found);
     }
     println!("vectors per stencil (masters, masters that agree): {tested:?}");
-    for (id, what) in GAPS {
+    for (id, what) in GAPS.iter() {
         assert!(named.iter().any(|line| line.starts_with(&format!("{id} {what}:"))), "{id}: its {what} now agree; take the gap off the list");
     }
     assert!(wrong.is_empty(), "{} differences\n{}", wrong.len(), wrong.join("\n"));
@@ -410,7 +401,7 @@ fn undo_steps(s: &mut Session) -> usize {
 fn each_menu_row_with_an_effect_runs_through_shape_run_action_in_one_undo_step() {
     let mut wrong = Vec::new();
     let mut ran = 0usize;
-    for spec in crate::stencil::all_masters().filter(|m| super::owns(m.id) && !m.is_hidden()) {
+    for spec in crate::stencil::all_masters().filter(|m| super::fixtures::owns(m.id) && !m.is_hidden()) {
         let Some(catalog) = spec.catalog() else { continue };
         let stencil = spec.id.split('.').next().unwrap();
         for row in catalog.actions.iter().filter(|a| a.does.is_some()) {
@@ -557,7 +548,8 @@ fn roads_take_thin_standard_and_thick_widths_from_the_page_base_width_and_a_chan
         assert!((in_row(&s, id, "Property", "RoadThickness", "Value") * 25.4 - 1.5875).abs() < 1e-6);
     }
     assert!((number(&mut s, square, "Height") * 25.4 - 3.175).abs() < 1e-6, "a one-dimensional road is as thick as it is wide");
-    for (row, want) in [("ThinRoad", 1.5875), ("ThickRoad", 4.7625), ("StandardRoad", 3.175)] {
+    for row in rows("road", 3) {
+        let (row, want) = (row.get("row"), row.f64("want"));
         run(&mut s, "shape.run_action", json!({"id": square, "page": 1, "row": row}));
         assert!((road_width(&mut s, square) - want).abs() < 1e-6, "{row}: {}", road_width(&mut s, square));
     }
@@ -601,7 +593,8 @@ fn a_smart_roads_class_sets_its_width_and_colour_and_a_junction_follows_its_road
     let look = |s: &mut Session| run(s, "shape.formatting", json!({"ids": [road], "page": 1}))["shapes"][0].clone();
     let primary = look(&mut s);
     assert_eq!(primary["fill_pattern"], json!(1), "a smart road is a filled band: {primary}");
-    for (row, want) in [("Motorway", 10.0), ("DualCarriageway", 9.0), ("SecondaryRoute", 6.0), ("NarrowRoadStreet", 5.0), ("PrimaryRoute", 7.5)] {
+    for row in rows("smart", 5) {
+        let (row, want) = (row.get("row"), row.f64("want"));
         run(&mut s, "shape.run_action", json!({"id": road, "page": 1, "row": row}));
         assert!((width(&s) - want).abs() < 1e-6, "{row}: {}", width(&s));
         assert!((number_of(s.document().unwrap(), road, "Height") * 25.4 - want).abs() < 1e-6, "{row}: the band follows");
@@ -679,14 +672,16 @@ fn maps_scale_v4_text_size_and_line_weight_stay_on_paper_at_1_to_1_and_1_to_100(
 #[test]
 fn a_road_and_a_landscape_item_keep_their_sizes_at_two_page_scales() {
     // A road piece is a map piece at 1:1: within eight times it keeps its drawing size, beyond it keeps its paper size.
-    for (denominator, paper) in [(1.0, 20.0), (5.0, 4.0), (100.0, 20.0)] {
+    for row in rows("paper", 3) {
+        let (denominator, paper) = (row.f64("denominator"), row.f64("want"));
         let mut s = metric_at("road-shapes", denominator);
         let id = drop(&mut s, "road-shapes", "road-shapes.4-way");
         let got = number(&mut s, id, "Width") * 25.4 / denominator;
         assert!((got - paper).abs() < 1e-6, "road 1:{denominator}: {got} mm on paper");
     }
     // A tree is drawn to scale at 1:100: a 3 m canopy.
-    for (denominator, drawing) in [(100.0, 3048.0), (200.0, 3048.0), (1.0, 30.48)] {
+    for row in rows("drawing", 3) {
+        let (denominator, drawing) = (row.f64("denominator"), row.f64("value"));
         let mut s = metric_at("planting", denominator);
         let id = drop(&mut s, "planting", "planting.decid-tree-a");
         let got = number(&mut s, id, "Width") * 25.4;
@@ -698,7 +693,8 @@ fn a_road_and_a_landscape_item_keep_their_sizes_at_two_page_scales() {
 
 #[test]
 fn an_older_file_lists_its_own_masters_under_its_classic_title_and_its_namesakes_are_definitions_of_their_own() {
-    for (current, count, namesake, own) in CLASSICS {
+    assert_eq!(CLASSICS.len(), 7);
+    for (current, count, namesake, own) in CLASSICS.iter().copied() {
         let id = format!("{current}-classic");
         let mut s = drawing("metric", &id);
         let (found, listed) = listing(&mut s, &id);
@@ -745,16 +741,8 @@ fn a_master_of_each_kind_saves_to_the_native_format_vsdx_and_odg_and_reopens_wit
     let dir = std::env::temp_dir().join(format!("b11-formats-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut wrong = Vec::new();
-    for (stencil, master) in [
-        ("road-shapes", "road-shapes.curve-1"),
-        ("metro-shapes", "metro-shapes.station"),
-        ("points-of-interest", "points-of-interest.information"),
-        ("planting", "planting.decid-tree-a"),
-        ("parking-roads", "parking-roads.parking-stall-1"),
-        ("directional-map-3d", "directional-map-3d.block-1"),
-        ("landmark-shapes", "landmark-shapes.school"),
-        ("garden-accessories-classic", "garden-accessories-classic.brick-pathway"),
-    ] {
+    for row in rows("save", 8) {
+        let (stencil, master) = (row.get("stencil"), row.get("master"));
         for ext in ["diacraft", "vsdx", "odg"] {
             let mut s = drawing("metric", stencil);
             let id = drop(&mut s, stencil, master);
@@ -784,11 +772,8 @@ fn a_master_of_each_kind_saves_to_the_native_format_vsdx_and_odg_and_reopens_wit
 
 #[test]
 fn a_drop_is_one_undo_step() {
-    for (stencil, master) in [
-        ("road-shapes", "road-shapes.road-square"),
-        ("vehicles", "vehicles.compact-car"),
-        ("transportation-shapes", "transportation-shapes.smart-road-1"),
-    ] {
+    for row in rows("undo", 3) {
+        let (stencil, master) = (row.get("stencil"), row.get("master"));
         let mut s = drawing("metric", stencil);
         let before = undo_steps(&mut s);
         drop(&mut s, stencil, master);
@@ -801,7 +786,7 @@ fn a_drop_is_one_undo_step() {
 #[test]
 fn every_master_drops_with_a_size_and_a_line_weight_that_are_numbers() {
     let mut out = Vec::new();
-    for spec in crate::stencil::all_masters().filter(|m| super::owns(m.id) && !m.is_hidden()) {
+    for spec in crate::stencil::all_masters().filter(|m| super::fixtures::owns(m.id) && !m.is_hidden()) {
         let stencil = spec.id.split('.').next().unwrap();
         let mut s = drawing("metric", stencil);
         let id = drop(&mut s, stencil, spec.id);

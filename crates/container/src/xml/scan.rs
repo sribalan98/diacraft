@@ -1,24 +1,17 @@
-//! Where the tags of an XML part lie in its bytes, so that a writer can change a few of them and copy every other byte as it was (`/
-//! ` R1: a save splices an edit into the source bytes and never writes the part again from a tree).
+//! Where the tags of an XML part lie in its bytes, so that a writer can change a few of them and copy every other byte as it was
+//! (a save splices an edit into the source bytes and never writes the part again from a tree).
 //!
-//! [`scan_tags`] reads a part once with the XML pull reader the tree is read with ([`crate::xml`]) and gives, for every start tag, empty-element
-//! tag and end tag, where it starts and ends, how deep it is, and the run of text that ends where it starts. It builds nothing: no tree, no
-//! name is copied, and it is bounded as the tree reader is: depth ([`XmlLimits::max_depth`], never past [`XML_DEPTH_CEILING`]) and the number of
-//! events ([`XmlLimits::max_nodes`], which a tree's items never pass). Each event is counted in [`Work::xml_events`]. A part that is not
-//! well-formed, has a DTD, or is in UTF-16 (whose bytes a splice cannot edit) is an error, never a half-scan.
-//!
-//! [`tag_attributes`] then finds the attributes of one tag: where each name and each value lies, so that a value can be replaced, an attribute
-//! taken out or one added with every other byte of the tag as it was. It looks at one tag and nothing else, and a tag that is not as a
-//! well-formed one is written gives `None`.
-//!
-//! **What this does not do**: resolve a name to a namespace (the caller does, with the `xmlns` attributes it reads from the tags), or unescape
-//! a value (a value is given as the bytes between its quotes).
+//! [`scan_tags`] reads a part once with the pull reader the tree is read with ([`crate::xml`]) and builds nothing: no tree, and no name
+//! is copied. [`tag_attributes`] then finds where each attribute of one tag lies, so that a value can be replaced, an attribute taken
+//! out or one added with every other byte of the tag as it was; it looks at that tag alone, and gives `None` for one that is not as a
+//! well-formed tag is written. Neither resolves a name to a namespace (the caller does, from the `xmlns` attributes it reads) or
+//! unescapes a value (a value is the bytes between its quotes).
 
 use quick_xml::events::Event;
 
 use crate::limits::{XML_DEPTH_CEILING, XmlLimits};
 use crate::work::Work;
-use crate::xml::{ParseOptions, XmlError};
+use crate::xml::{DoctypeRefusal, ParseOptions, XmlError, doctype_accepted};
 
 /// What a tag is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,7 +43,8 @@ pub struct Tag<'a> {
 /// Why a scan gave nothing: the part, or what the caller's visit refused.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScanError<E> {
-    /// The part is not one this scan reads: the same error the tree reader gives for it.
+    /// The part is not one this scan reads ([`scan_tags`] says what it refuses), as an error of the tree reader's type. The scan checks less
+    /// than the tree reader does, and refuses a part in UTF-16, which the tree reader reads.
     Xml(XmlError),
     /// The caller's visit stopped the scan.
     Visit(E),
@@ -77,6 +71,8 @@ pub struct AttrSpan {
 pub struct TagParts {
     pub name_end: usize,
     pub attrs_end: usize,
+}
+
 fn malformed(offset: usize, message: &str) -> XmlError {
     XmlError::Malformed { offset, message: message.to_owned() }
 }
@@ -86,18 +82,25 @@ pub fn is_utf16(bytes: &[u8]) -> bool {
     bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) || bytes.starts_with(&[b'<', 0]) || bytes.starts_with(&[0, b'<'])
 }
 
+/// The text of a part the scan reads, and where its byte order mark ends: refused if it is UTF-16, not UTF-8, or holds a character XML does not allow.
+fn scan_body(bytes: &[u8]) -> Result<(&str, usize), XmlError> {
     if is_utf16(bytes) {
-        return Err(ScanError::Xml(malformed(0, "a part in UTF-16 cannot be scanned for a splice")));
+        return Err(malformed(0, "a part in UTF-16 cannot be scanned for a splice"));
     }
     // The reader skips a byte order mark and counts from after it.
     let bom = if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) { 3 } else { 0 };
     let body = std::str::from_utf8(bytes.get(bom..).unwrap_or_default())
-        .map_err(|e| ScanError::Xml(malformed(bom.saturating_add(e.valid_up_to()), "bytes that are not UTF-8")))?;
+        .map_err(|e| malformed(bom.saturating_add(e.valid_up_to()), "bytes that are not UTF-8"))?;
     // XML 1.0 section 2.2, as the tree's parser checks it: a character that is not a `Char` is not well-formed anywhere in the part. A scan that
     // passed one would pass a part the reader refuses.
     if let Some((at, c)) = crate::xml::first_bad_char(body) {
-        return Err(ScanError::Xml(malformed(bom.saturating_add(at), &format!("the character U+{:04X} is not allowed in XML", u32::from(c)))));
+        return Err(malformed(bom.saturating_add(at), &format!("the character U+{:04X} is not allowed in XML", u32::from(c))));
     }
+    Ok((body, bom))
+}
+
+/// A pull reader over `body`, configured as the tree's parser reads it.
+fn scan_reader(body: &str) -> quick_xml::Reader<&[u8]> {
     let mut reader = quick_xml::Reader::from_str(body);
     let config = reader.config_mut();
     config.trim_text(false);
@@ -105,9 +108,26 @@ pub fn is_utf16(bytes: &[u8]) -> bool {
     config.check_end_names = true;
     config.allow_unmatched_ends = false;
     config.allow_dangling_amp = false;
+    reader
+}
+
+/// Counts a start or empty-element tag against the depth and the root, and gives it to the visit.
+fn visit_element<E>(
+    tag: Tag<'_>,
+    max_depth: usize,
+    roots: &mut usize,
+    visit: &mut impl FnMut(&Tag<'_>) -> Result<(), E>,
+) -> Result<(), ScanError<E>> {
+    if tag.depth >= max_depth {
         return Err(ScanError::Xml(XmlError::TooDeep { limit: max_depth }));
     }
-                roots += usize::from(depth == 0);
+    *roots += usize::from(tag.depth == 0);
+    visit(&tag).map_err(ScanError::Visit)?;
+    Ok(())
+}
+
+/// What the end of the part must hold: every element closed and one root.
+fn scan_end<E>(depth: usize, roots: usize, before: usize) -> Result<(), ScanError<E>> {
     if depth != 0 {
         return Err(ScanError::Xml(malformed(before, "an element that is never closed")));
     }
@@ -119,13 +139,25 @@ pub fn is_utf16(bytes: &[u8]) -> bool {
 
 /// Calls `visit` for every tag of `bytes`, in document order, within `limits`, adding each event to `work` (`xml_events`). A tag's name is
 /// the name as written, and must be UTF-8. A part that does not scan is [`ScanError::Xml`] and `visit` has seen the tags before the fault.
+///
+/// For every start tag, empty-element tag and end tag it gives where it starts and ends, how deep it is, and the run of text that ends
+/// where it starts. It is bounded as the tree reader is: depth ([`XmlLimits::max_depth`], never past [`XML_DEPTH_CEILING`]) and the
+/// number of events ([`XmlLimits::max_nodes`], which a tree's items never pass).
+///
+/// **What it refuses**, as an error and never a half-scan: a part in UTF-16 (whose bytes a splice cannot edit), bytes that are not
+/// UTF-8, a character XML does not allow, a DTD (but the one [`scan_tags_with`] may be asked to take), what the pull reader cannot read
+/// (an end tag that does not match the element it ends, say), an element that is never closed, and a part with no root or more than one.
+/// **It leaves the rest of well-formedness to the tree reader**: it does not check what a reference names, the XML declaration, that
+/// names are XML names, a tag's attributes and their values, `]]>` in text, text outside the root, or an instruction named `xml`. A part
+/// the scan takes may still be one the tree reader refuses, so a caller that must know a part is well-formed reads it with the tree
+/// reader too.
 pub fn scan_tags<E>(bytes: &[u8], limits: &XmlLimits, work: &mut Work, visit: impl FnMut(&Tag<'_>) -> Result<(), E>) -> Result<(), ScanError<E>> {
     scan_tags_with(bytes, limits, ParseOptions::default(), work, visit)
 }
 
 /// [`scan_tags`], accepting what `options` asks to accept as the tree reader does ([`crate::xml::parse_with_options`]): with
 /// [`ParseOptions::allow_external_doctype`], one DOCTYPE before the root that holds a name and an external id and no internal subset, read and ignored, so
-/// that a writer scans a manifest the reader reads (OpenOffice.org's). Every other DTD is an error.
+/// that a writer scans a manifest the reader reads (OpenOffice.org's, the ODF plan's ruling). Every other DTD is an error.
 pub fn scan_tags_with<E>(
     bytes: &[u8],
     limits: &XmlLimits,
@@ -133,6 +165,8 @@ pub fn scan_tags_with<E>(
     work: &mut Work,
     mut visit: impl FnMut(&Tag<'_>) -> Result<(), E>,
 ) -> Result<(), ScanError<E>> {
+    let (body, bom) = scan_body(bytes).map_err(ScanError::Xml)?;
+    let mut reader = scan_reader(body);
     let max_depth = limits.max_depth.min(XML_DEPTH_CEILING);
     let at = |reader: &quick_xml::Reader<&[u8]>| usize::try_from(reader.buffer_position()).ok().and_then(|p| p.checked_add(bom));
     let (mut depth, mut events, mut roots) = (0usize, 0usize, 0usize);
@@ -150,18 +184,13 @@ pub fn scan_tags_with<E>(
         let text_before = run.take();
         match event {
             Event::Start(e) => {
-                if depth >= max_depth {
                 let tag = Tag { kind: TagKind::Open, name: e.name().into_inner(), start: before, end: after, depth, text_before };
-                visit(&tag).map_err(ScanError::Visit)?;
+                visit_element(tag, max_depth, &mut roots, &mut visit)?;
                 depth += 1;
             }
             Event::Empty(e) => {
-                if depth >= max_depth {
-                    return Err(ScanError::Xml(XmlError::TooDeep { limit: max_depth }));
-                }
-                roots += usize::from(depth == 0);
                 let tag = Tag { kind: TagKind::Empty, name: e.name().into_inner(), start: before, end: after, depth, text_before };
-                visit(&tag).map_err(ScanError::Visit)?;
+                visit_element(tag, max_depth, &mut roots, &mut visit)?;
             }
             Event::End(e) => {
                 depth = depth.checked_sub(1).ok_or_else(|| ScanError::Xml(malformed(before, "an end tag with nothing open")))?;
@@ -173,20 +202,20 @@ pub fn scan_tags_with<E>(
                 run = Some((text_before.map_or(before, |(start, _)| start), after));
             }
             Event::DocType(doctype) => {
-                // As the tree reader takes it: only with the option, before the root and once, written `<!DOCTYPE` and a space (the pull reader takes the
-                // keyword with no space after it, which XML 1.0 does not), with an external id and no internal subset. It is read and ignored.
                 let spelled = body
                     .get(before.saturating_sub(bom)..)
                     .and_then(|at| at.strip_prefix("<!DOCTYPE"))
                     .is_some_and(|after| after.starts_with([' ', '\t', '\r', '\n']));
-                if options.allow_external_doctype && !spelled {
+                let content = doctype.into_inner();
+                match doctype_accepted(options.allow_external_doctype, spelled, depth == 0 && roots == 0, doctype_seen, &content) {
+                    Ok(()) => {}
+                    Err(DoctypeRefusal::Spelling) => {
                         return Err(ScanError::Xml(malformed(before, "a DOCTYPE not written `<!DOCTYPE` and a space")));
                     }
-                let content = doctype.into_inner();
-                let accepted = options.allow_external_doctype && depth == 0 && roots == 0 && !doctype_seen && crate::xml::external_id_only(&content);
-                if !accepted {
+                    Err(DoctypeRefusal::Dtd) => {
                         return Err(ScanError::Xml(XmlError::EntityRefused { offset: before, what: "a DTD".to_owned() }));
                     }
+                }
                 doctype_seen = true;
             }
             Event::Eof => break,
@@ -194,6 +223,7 @@ pub fn scan_tags_with<E>(
         }
         before = after;
     }
+    scan_end(depth, roots, before)
 }
 
 fn is_space(b: u8) -> bool {

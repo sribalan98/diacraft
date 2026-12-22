@@ -2,6 +2,11 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Passthrough, Placed, RawAttrs, RawElement, RawNode, Row, Section, Shape, ShapeList, Sheet, Value};
 
+use super::super::{master_row_el, page_row_el, shape_el, shapes_el, style_el, tally};
+use super::PartRoom;
+use crate::limits::Limits;
+use crate::write::WriteError;
+use diacraft_opc::xml::Node;
 
 /// A shape of `rows` rows of a path.
 fn shape_of(rows: usize) -> Shape {

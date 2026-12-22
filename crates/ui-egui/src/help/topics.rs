@@ -1,3 +1,11 @@
+//! What the topics are read from.
+
+use std::sync::Arc;
+
+use diacraft_help::{Bundle, Code};
+
+use super::Read;
+
 /// What the topics are read from.
 #[derive(Clone)]
 pub(crate) enum Topics {
@@ -27,4 +35,3 @@ impl Topics {
         if too_large { Read::Unreadable } else { Read::Missing }
     }
 }
-

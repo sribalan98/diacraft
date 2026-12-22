@@ -1,3 +1,8 @@
+//! `cargo xtask previews [--check]`: the pictures of the templates on the New screen, drawn from their recipes by the generator
+//! `apps/diacraft-stencil-gen` (`previews`).
+//!
+//! The generator runs through cargo, as xtask depends on no engine crate. It is built with no `CRAFT_FONTS_DIR`: the pictures draw no words, and
+//! nothing else of them depends on the machine's fonts. docs/development.md, "Files a command writes", says how a recipe's author works.
 
 use std::path::Path;
 
@@ -9,10 +14,17 @@ pub const RECIPES: &str = "crates/engine/src/template/previews.txt";
 /// The folder of the pictures, from the repository root.
 pub const PICTURES: &str = "crates/ui-egui/previews";
 /// The table the window reads the pictures from, from the repository root.
+pub const TABLE: &str = "crates/ui-egui/src/backstage/template_previews/table.rs";
 
 /// What the arguments ask for.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Mode {
+    /// With no flag: each recipe of [`RECIPES`] is drawn into `<template>.png` of [`PICTURES`], the pictures no recipe draws are taken away, and
+    /// [`TABLE`] is written. Nothing is written when the pictures together pass the cap of the generator (600,000 bytes).
+    Write,
+    /// `--check`, a step of `ci`: nothing is written. It fails, naming each, on a picture that is missing or stale (another picture than its recipe
+    /// draws, within a shade of the renderer's soft edges), a picture no recipe draws, a table that is not the recipes' (a changed recipe has another
+    /// digest), and pictures past the cap.
     Check,
 }
 
@@ -47,3 +59,5 @@ pub fn run(args: &[&str]) -> Result<(), String> {
 }
 
 #[cfg(test)]
+#[path = "../../../unit-tests/xtask/src/generators/previews/tests.rs"]
+mod tests;

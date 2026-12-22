@@ -7,9 +7,9 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Connects, Value};
 use diacraft_odg::{Limits, OriginalPackage, SaveNote, WriteError, WriteOptions, read, write_with};
 
-use crate::build::{DRAWING, write};
-use crate::drawing::{Drawing, NS, close, cm};
-use crate::write_core::{
+use crate::support::build::{DRAWING, write};
+use crate::support::drawing::{Drawing, NS, close, cm};
+use crate::write::plan::write_core::{
     PNG, compare, content_changes, custom, drawing_of, move_by, num_of, open, open_bytes, part, part_bytes, real, set_num, shape_mut,
 };
 
@@ -44,7 +44,7 @@ fn rect(name: &str, x: f64, y: f64, w: f64, h: f64) -> String {
     format!("<draw:rect draw:name=\"{name}\" svg:x=\"{x}cm\" svg:y=\"{y}cm\" svg:width=\"{w}cm\" svg:height=\"{h}cm\"/>")
 }
 
-fn saved_content(o: &crate::write_core::Open) -> String {
+fn saved_content(o: &crate::write::plan::write_core::Open) -> String {
     part(&real(&o.doc, &o.bytes, &o.index).unwrap().bytes, "content.xml")
 }
 
@@ -182,7 +182,7 @@ fn a_page_that_carries_z_index_is_reordered_by_the_attribute_and_no_element_move
     };
     let body = format!("{}{}{}", z("a", 2, 1.0), z("b", 0, 3.0), z("c", 1, 5.0));
     let mut o = open(&Drawing::a4().page(&body));
-    let names = |o: &crate::write_core::Open| -> Vec<String> {
+    let names = |o: &crate::write::plan::write_core::Open| -> Vec<String> {
         o.doc.pages.get(0).unwrap().shapes.iter().map(|s| s.name.as_deref().unwrap().to_owned()).collect()
     };
     assert_eq!(names(&o), ["b", "c", "a"]);
@@ -321,17 +321,17 @@ fn a_connector_whose_shape_was_deleted_loses_that_end_s_glue() {
     assert!(ends.contains(&(2, Some("EndX"), 1, Some(3))), "{ends:?}");
 }
 
-/// A connector the file holds, glued to a shape the file does not hold (a new shape, or a shape an earlier save deleted and an undo put back): the glue of the connectors the
-/// writer makes was written and a glue made anew on one of the file's was refused (the review: a save that let it pass left the file without a glue the model has).
-/// It is written the shape named as a new connector's target is. **An end the model glues to two places** (the file's shape and the new one, the begin kept
-/// and glued anew) is no glue the file can say, and is refused in words.
+/// A connector the file holds, glued to a shape the file does not hold (a new shape, or a shape an earlier save deleted and an undo put back): the
+/// glue of the connectors the writer makes is written, and so is a glue made anew on one of the file's (a save that let it pass unwritten would leave
+/// the file without a glue the model has). It is written as a new connector's target shape is. **An end the model glues to two places** (the file's
+/// shape and the new one, the begin kept and glued anew) is no glue the file can say, and is refused in words.
 #[test]
 fn a_connector_of_the_file_glued_to_a_new_shape_is_written_and_an_end_glued_to_two_places_is_refused() {
     // The end of the connector (shape 2) is free in the file: glued anew to the new shape's point 2, it is written.
     let mut o = open(&connector_drawing());
     let id = o.index.next_id(0).unwrap();
-    crate::write_new::push_shape(&mut o.doc, crate::write_new::rectangle(id, "N", (12.0, 3.0, 4.0, 2.0)));
-    crate::write_new::glue(&mut o.doc, 2, false, id, 2);
+    crate::write::shapes::write_new::push_shape(&mut o.doc, crate::write::shapes::write_new::rectangle(id, "N", (12.0, 3.0, 4.0, 2.0)));
+    crate::write::shapes::write_new::glue(&mut o.doc, 2, false, id, 2);
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("a connector of the file glued to a new shape was refused: {e}"));
     let after = part(&saved.bytes, "content.xml");
     assert!(after.contains(r#"draw:end-shape="id1""#) && after.contains(r#"draw:end-glue-point="2""#), "{after}");
@@ -350,8 +350,8 @@ fn a_connector_of_the_file_glued_to_a_new_shape_is_written_and_an_end_glued_to_t
     // The begin is glued to A by the file, and the model glues it to the new shape too: two places for one end.
     let mut o = open(&connector_drawing());
     let id = o.index.next_id(0).unwrap();
-    crate::write_new::push_shape(&mut o.doc, crate::write_new::rectangle(id, "N", (12.0, 3.0, 4.0, 2.0)));
-    crate::write_new::glue(&mut o.doc, 2, true, id, 2);
+    crate::write::shapes::write_new::push_shape(&mut o.doc, crate::write::shapes::write_new::rectangle(id, "N", (12.0, 3.0, 4.0, 2.0)));
+    crate::write::shapes::write_new::glue(&mut o.doc, 2, true, id, 2);
     let said = match real(&o.doc, &o.bytes, &o.index) {
         Err(WriteError::Unsupported(words)) => words,
         other => panic!("an end glued to two places was not refused: {:?}", other.map(|w| w.edited)),
@@ -360,11 +360,11 @@ fn a_connector_of_the_file_glued_to_a_new_shape_is_written_and_an_end_glued_to_t
     // The new shape alone, with nothing of the file's glued to it, is written; and a new connector between the new shape and a shape of the file is too.
     let mut o = open(&connector_drawing());
     let id = o.index.next_id(0).unwrap();
-    crate::write_new::push_shape(&mut o.doc, crate::write_new::rectangle(id, "N", (12.0, 3.0, 4.0, 2.0)));
+    crate::write::shapes::write_new::push_shape(&mut o.doc, crate::write::shapes::write_new::rectangle(id, "N", (12.0, 3.0, 4.0, 2.0)));
     assert!(real(&o.doc, &o.bytes, &o.index).is_ok(), "a new shape with nothing glued to it");
-    crate::write_new::push_shape(&mut o.doc, crate::write_new::connector(id + 1, (6.0, 4.0, 12.0, 4.0)));
-    crate::write_new::glue(&mut o.doc, id + 1, true, 1, 0);
-    crate::write_new::glue(&mut o.doc, id + 1, false, id, 1);
+    crate::write::shapes::write_new::push_shape(&mut o.doc, crate::write::shapes::write_new::connector(id + 1, (6.0, 4.0, 12.0, 4.0)));
+    crate::write::shapes::write_new::glue(&mut o.doc, id + 1, true, 1, 0);
+    crate::write::shapes::write_new::glue(&mut o.doc, id + 1, false, id, 1);
     let saved =
         real(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("a new connector between a new shape and one of the file's was refused: {e}"));
     assert!(part(&saved.bytes, "content.xml").contains("draw:end-shape="));
@@ -464,7 +464,7 @@ fn an_edited_save_writes_mimetype_as_the_standard_asks() {
     // `mimetype` second in the archive is read with a warning; an unedited save keeps it where it is, an edited one writes it first.
     let mut entries = vec![("content.xml".to_owned(), drawing_of(2).content_xml().into_bytes())];
     entries.push(("styles.xml".to_owned(), drawing_of(2).styles_xml().into_bytes()));
-    let manifest = crate::build::manifest(DRAWING, &[("content.xml", "text/xml"), ("styles.xml", "text/xml")]);
+    let manifest = crate::support::build::manifest(DRAWING, &[("content.xml", "text/xml"), ("styles.xml", "text/xml")]);
     entries.push(("META-INF/manifest.xml".to_owned(), manifest.into_bytes()));
     let bytes = {
         let mut w = diacraft_container::zip::ArchiveWriter::new();
@@ -550,7 +550,7 @@ fn an_original_that_is_not_the_file_the_model_came_from_is_refused_or_written_as
     let a = open(&Drawing::a4().page(&(1..=3).map(|k| custom(&format!("a{k}"), &format!("{k}cm"))).collect::<String>()));
     let b = open(&drawing_of(5).page(&custom("only", "1cm")));
     // The model of one file, the bytes and the index of another.
-    let against = |doc: &diacraft_doc::Document, o: &crate::write_core::Open| real(doc, &o.bytes, &o.index);
+    let against = |doc: &diacraft_doc::Document, o: &crate::write::plan::write_core::Open| real(doc, &o.bytes, &o.index);
     for (doc, o) in [(&a.doc, &b), (&b.doc, &a)] {
         if let Ok(saved) = against(doc, o) {
             assert_eq!(open_bytes(saved.bytes).doc.pages.len(), doc.pages.len(), "a save is the model's pages");
@@ -665,7 +665,7 @@ fn a_part_written_in_utf_16_is_read_and_a_change_to_it_is_refused() {
         .collect();
     let mut files = d.files();
     files[0].1 = content;
-    let mut o = open_bytes(crate::build::package(DRAWING, files));
+    let mut o = open_bytes(crate::support::build::package(DRAWING, files));
     assert!(!real(&o.doc, &o.bytes, &o.index).unwrap().edited);
     move_by(&mut o.doc, 0, 1, 1.0, 0.0);
     assert!(matches!(real(&o.doc, &o.bytes, &o.index), Err(WriteError::Unsupported(_))));
@@ -791,7 +791,7 @@ fn the_entries_an_edited_save_adds_go_before_a_manifest_that_lies_last_and_at_th
     let d = drawing_of(2);
     let mut files = d.files();
     let rows = [("content.xml", "text/xml"), ("styles.xml", "text/xml")];
-    files.insert(1, (MANIFEST.to_owned(), crate::build::manifest(DRAWING, &rows).into_bytes()));
+    files.insert(1, (MANIFEST.to_owned(), crate::support::build::manifest(DRAWING, &rows).into_bytes()));
     let mut o = open_bytes(write(Some(DRAWING), &files));
     let before = entry_names(&o.bytes);
     assert_ne!(before.last().map(String::as_str), Some(MANIFEST), "{before:?}");
@@ -1041,7 +1041,7 @@ fn a_default_namespace_names_elements_and_never_attributes() {
     let mut o = open(&d);
     Arc::make_mut(o.doc.pages.get_mut(0).unwrap()).shapes.remove(0);
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap();
-    assert!(!crate::write_core::has_part(&saved.bytes, "Object 1/content.xml"), "the object went with its frame");
+    assert!(!crate::write::plan::write_core::has_part(&saved.bytes, "Object 1/content.xml"), "the object went with its frame");
 }
 
 #[test]
@@ -1146,7 +1146,7 @@ fn an_ole_object_element_is_an_object_and_an_attribute_that_is_not_a_reference_k
     let mut o = open(&d);
     Arc::make_mut(o.doc.pages.get_mut(0).unwrap()).shapes.remove(0);
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap();
-    assert!(!crate::write_core::has_part(&saved.bytes, "Object 1/content.xml"), "the object went with its frame");
+    assert!(!crate::write::plan::write_core::has_part(&saved.bytes, "Object 1/content.xml"), "the object went with its frame");
     assert!(part(&saved.bytes, "content.xml").contains(r#"draw:name="Object 1""#), "the other shape is still there");
 }
 
@@ -1192,7 +1192,7 @@ fn a_meta_part_past_the_readers_cap_gets_the_generator_too() {
     // unread; the writer scans it (linear, and charged to the bytes a save may scan) and writes its own generator.
     let mut d = drawing_of(2);
     let padding = "<meta:keyword>k</meta:keyword>".repeat(150_000);
-    d.meta = Some(crate::write_core::full_meta().replace("</office:meta>", &format!("{padding}</office:meta>")));
+    d.meta = Some(crate::write::plan::write_core::full_meta().replace("</office:meta>", &format!("{padding}</office:meta>")));
     assert!(d.meta.as_ref().is_some_and(|m| m.len() > 4 * 1024 * 1024));
     let mut o = open(&d);
     move_by(&mut o.doc, 0, 1, 1.0, 0.0);
@@ -1223,8 +1223,11 @@ fn an_object_in_a_hyperlink_wrapper_in_a_deleted_group_goes_with_the_group() {
     let mut o = open(&d);
     Arc::make_mut(o.doc.pages.get_mut(0).unwrap()).shapes.remove(0);
     let saved = real(&o.doc, &o.bytes, &o.index).unwrap();
-    assert!(!crate::write_core::has_part(&saved.bytes, "Object 1/content.xml"), "the object of the frame in the wrapper went with the group");
-    assert!(crate::write_core::has_part(&saved.bytes, "Object 2/content.xml"), "the object another frame shows stays");
+    assert!(
+        !crate::write::plan::write_core::has_part(&saved.bytes, "Object 1/content.xml"),
+        "the object of the frame in the wrapper went with the group"
+    );
+    assert!(crate::write::plan::write_core::has_part(&saved.bytes, "Object 2/content.xml"), "the object another frame shows stays");
     assert!(!part(&saved.bytes, "META-INF/manifest.xml").contains("Object 1"), "and so did its row");
 }
 
@@ -1289,8 +1292,8 @@ fn a_save_that_would_hold_more_memory_than_it_may_is_refused_before_the_file_is_
         other => panic!("{:?}", other.map(|w| w.bytes.len())),
     }
     assert_eq!((work.baseline_read.items, work.baseline_read.elements, work.scan_bytes), (0, 0, 0), "refused before the file was read");
-    // The cap that is the default stops a file of the cost of the reader's own every-budget input: its estimate is 6.1 GB (`write_memory.rs`, `every_budget_refused`:
-    // 970 MB of pictures all read; it was 3.8 GB while the file held 720 MB of parts nothing names, which a read does not inflate).
+    // The cap that is the default stops a file of the cost of the reader's own every-budget input: its estimate is 6.60 GB (`write_memory.rs`,
+    // `every_budget_refused`: 1.02 GB of pictures, all read).
     assert!(Limits::default().max_write_memory < 3_000_000_000);
 }
 

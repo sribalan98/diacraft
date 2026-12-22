@@ -1,7 +1,15 @@
+//! The kinds of data a paste takes from another program.
+
+use super::{MAX_DRAWIO_BYTES, MAX_LIST_BYTES, MAX_SCENE_BYTES};
+use crate::draw::MAX_TEXT_CHARS;
+use crate::draw::pictures::MAX_PICTURE_BYTES;
+
 /// The most bytes of an HTML or RTF document a paste reads.
 pub const MAX_MARKUP_BYTES: usize = 16 * 1024 * 1024;
+
 /// The most bytes of plain text: four for each of the most characters, a CR before each line, a byte order mark and a NUL.
 pub const MAX_TEXT_BYTES: usize = MAX_TEXT_CHARS * 8 + 8;
+
 /// The most bytes of an SVG a paste reads.
 pub const MAX_SVG_BYTES: usize = 16 * 1024 * 1024;
 
@@ -34,6 +42,7 @@ pub enum Kind {
 
 impl Kind {
     /// The most bytes of this kind that are read.
+    #[expect(clippy::cast_possible_truncation, reason = "MAX_PICTURE_BYTES is 64 MiB, which fits usize on a 32-bit target")]
     pub fn cap(self) -> usize {
         match self {
             Kind::Svg => MAX_SVG_BYTES,

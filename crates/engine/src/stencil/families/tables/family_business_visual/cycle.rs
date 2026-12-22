@@ -22,6 +22,7 @@ fn ring_arrow(inner: f64, outer: f64, from: f64, to: f64) -> crate::stencil::fam
     crate::stencil::family_general::figure::Path::polygon(vec![base_out, tip, base_in])
 }
 
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figure) {
     let id = facts.id;
     match id {
@@ -32,7 +33,7 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
         "cycle.pie-arc" => fig.pen.path(band(0.62, 0.9, 30.0, 150.0)),
         "cycle.4-phase-circular-motion" => {
             for (n, name) in ["Phase 1", "Phase 2", "Phase 3", "Phase 4"].into_iter().enumerate() {
-                #[allow(clippy::cast_precision_loss, reason = "four phases")]
+                #[expect(clippy::cast_precision_loss, reason = "four phases")]
                 let from = 90.0 - n as f64 * 90.0;
                 fig.pen.member(kit::label_handle(whole(
                     name,
@@ -44,14 +45,13 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
         "cycle.6-step-arrow-circle" => {
             let segments: Vec<_> = (0..6)
                 .map(|k| {
-                    #[allow(clippy::cast_precision_loss, reason = "six steps")]
                     let from = 90.0 - f64::from(k) * 60.0;
                     band(0.55, 0.9, from - 56.0, from - 4.0)
                 })
                 .collect();
             fig.pen.member(whole("Ring", segments, 1));
             for (k, name) in ["Step 1", "Step 2", "Step 3", "Step 4", "Step 5", "Step 6"].into_iter().enumerate() {
-                #[allow(clippy::cast_precision_loss, reason = "six steps")]
+                #[expect(clippy::cast_precision_loss, reason = "six steps")]
                 let a = (60.0 - k as f64 * 60.0).to_radians();
                 let (cx, cy) = (kit::tidy(0.5 + 0.36 * a.same_cos()), kit::tidy(0.5 + 0.36 * a.same_sin()));
                 fig.pen.member(part(name, (cx - 0.09, cy - 0.045, cx + 0.09, cy + 0.045), vec![kit::unpainted()]));
@@ -71,7 +71,6 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
             }
             if count == 4 {
                 for k in 0..4 {
-                    #[allow(clippy::cast_precision_loss, reason = "four arrows")]
                     let a = (45.0 - k as f64 * 90.0).to_radians();
                     let (cx, cy) = (kit::tidy(0.5 + 0.38 * a.same_cos()), kit::tidy(0.5 + 0.38 * a.same_sin()));
                     fig.pen.member(filled(
@@ -124,7 +123,7 @@ pub(super) fn draw(facts: &'static Facts, _extra: &'static Extra, fig: &mut Figu
             let levels: &[(f64, f64)] = if two { &[(0.7, 1.0), (0.4, 0.7)] } else { &[(0.5, 1.0)] };
             for (level, (inner, outer)) in levels.iter().enumerate() {
                 for k in 0..4 {
-                    #[allow(clippy::cast_precision_loss, reason = "four quarters")]
+                    #[expect(clippy::cast_precision_loss, reason = "four quarters")]
                     let from = 90.0 - k as f64 * 90.0;
                     let n = level * 4 + k;
                     fig.pen.member(kit::label_handle(whole(

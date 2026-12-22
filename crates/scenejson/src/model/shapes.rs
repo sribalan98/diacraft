@@ -27,6 +27,7 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, budget: &mut Bu
     put(&mut sheet.cells, "Angle", -e.angle, Some("DEG"), budget)?;
     formula(&mut sheet.cells, "LocPinX", "Width*0.5", w * 0.5, budget)?;
     formula(&mut sheet.cells, "LocPinY", "Height*0.5", h * 0.5, budget)?;
+    let section = geometry_of(e, w, h, budget)?;
     sheet.push_section(Arc::new(section));
     if let Some(radius) = crate::paint::corner_radius(e) {
         // A circular arc of the editor's radius, where the editor draws a quadratic curve.
@@ -34,6 +35,7 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, budget: &mut Bu
         budget.note("corner_approximated", &e.id)?;
     }
     if crate::paint::is_frame(&e.kind) {
+        frame_cells(e, &mut shape, &mut sheet, budget)?;
     } else if e.kind == "stickynote" {
         // A sticky note is drawn as the filled rectangle it is saved as; its label is a text of its own and stays free.
         budget.note("sticky_approximated", &e.id)?;
@@ -59,6 +61,8 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, budget: &mut Bu
     shape.sheet = Arc::new(sheet);
     super::text::apply(&mut shape, e, budget)?;
     Ok(shape)
+}
+fn geometry_of(e: &Element, w: f64, h: f64, budget: &mut Budget<'_>) -> Result<Section, ImportError> {
     let mut section = Section::new("Geometry", Some(0));
     budget.model(2048)?;
     put(&mut section.cells, "NoFill", 1.0, None, budget)?;
@@ -74,6 +78,9 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, budget: &mut Bu
         "diamond" => polygon(&mut section, &[(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5), (0.5, 0.0)], w, h, budget)?,
         _ => polygon(&mut section, &[(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0), (0.0, 0.0)], w, h, budget)?,
     }
+    Ok(section)
+}
+fn frame_cells(e: &Element, shape: &mut Shape, sheet: &mut Sheet, budget: &mut Budget<'_>) -> Result<(), ImportError> {
     // The fixed frame style: corners of radius 8 px, whatever the element's own roundness field says.
     put(&mut sheet.cells, "Rounding", crate::paint::FRAME_RADIUS_PX / 96.0, Some("IN"), budget)?;
     let unnamed = if e.kind == "magicframe" { "AI Frame" } else { "Frame" };
@@ -88,6 +95,7 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, budget: &mut Bu
     put(&mut sheet.cells, "TxtPinX", 0., Some("IN"), budget)?;
     put(&mut sheet.cells, "TxtLocPinX", 0., Some("IN"), budget)?;
     put(&mut sheet.cells, "TxtHeight", FRAME_NAME_HEIGHT_IN, Some("IN"), budget)?;
+    let h = e.height / 96.0;
     formula(&mut sheet.cells, "TxtPinY", "Height+TxtHeight", h + FRAME_NAME_HEIGHT_IN, budget)?;
     formula(&mut sheet.cells, "TxtLocPinY", "TxtHeight", FRAME_NAME_HEIGHT_IN, budget)?;
     let mut paras = Section::new("Paragraph", None);
@@ -95,6 +103,7 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, budget: &mut Bu
     put(&mut r.cells, "HorzAlign", 0., None, budget)?;
     paras.rows.push(Arc::new(r));
     sheet.push_section(Arc::new(paras));
+    Ok(())
 }
 fn polygon(section: &mut Section, points: &[(f64, f64)], w: f64, h: f64, budget: &mut Budget<'_>) -> Result<(), ImportError> {
     for (at, &(x, y)) in points.iter().enumerate() {

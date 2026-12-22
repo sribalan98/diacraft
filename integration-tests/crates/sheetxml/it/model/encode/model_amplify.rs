@@ -13,6 +13,9 @@ use diacraft_sheetxml::model::{
     Budget, CodecError, MemBlobs, OPEN_MODEL_BYTES, PartSource, URN, decode_from, encode, encode_for_save, held_bytes_of, open_limits, save_parts,
 };
 
+use crate::support::status_kib;
+
+const SCENARIO: &str = "SHEETXML_AMPLIFY_SCENARIO";
 
 /// The sections of a sheet at the model's cap: 8,192, each of a name of its own and one cell: 32,771 items for the shape, and 14 MB of model once nothing is shared
 /// (a map of cells makes a leaf of eleven at its first cell, so a section of one cell is 1.5 KB and one of none is 160 bytes).
@@ -89,8 +92,10 @@ fn unshare_everything(doc: &mut Document) -> usize {
 
 // The most-shared file there is: the same sheet on 900 shapes, 13 GB of model once nothing is shared, in a file that says it once for each page: it is opened
 // as what it holds (a sheet for each page and a pointer for each shape).
+fn said_once() {
     let mut source = Made { pages: 9, shapes: 100, sheet: sheet_inside(), said_once: true };
     let mut budget = Budget::for_open(&open_limits());
+    let doc = decode_from(&document_text(9), &mut source, &MemBlobs::new(), &mut budget, &mut Vec::new()).expect("a file that says its sheet once");
     let charged = OPEN_MODEL_BYTES - budget.bytes;
     let held = held_bytes_of([&doc], u64::MAX);
     println!("AMPLIFY said_once: charged {} MiB, held {} MiB, VmPeak {} MiB", charged >> 20, held >> 20, status_kib("VmPeak") >> 10);
@@ -110,8 +115,10 @@ fn unshare_everything(doc: &mut Document) -> usize {
     let held_whole = encode(&doc, &mut MemBlobs::new()).expect("the whole document encoder too");
     assert_eq!(held_whole.pages.len(), 9);
 }
+
 // The same file in a writer's other spelling (the sheet in full for each shape, 33,000 items each): the decode shares the equal sheets it reads, and what is
 // saved is what is held.
+fn written_in_full() {
     let mut source = Made { pages: 2, shapes: 50, sheet: sheet_inside(), said_once: false };
     let mut budget = Budget::for_open(&open_limits());
     let doc = decode_from(&document_text(2), &mut source, &MemBlobs::new(), &mut budget, &mut Vec::new()).expect("equal sheets, read once");
@@ -120,10 +127,12 @@ fn unshare_everything(doc: &mut Document) -> usize {
     assert!(charged < 40 << 20);
     drop(encode_for_save(&doc, &mut MemBlobs::new(), &open_limits()).expect("and the save that holds every part"));
 }
+
 // The most-shared drawing, every shape of it edited (a copy of the sheet for each): the model held is 1.2 GB, past what an open takes of a file that says
 // each in full, and within what a save holds. A save writes it as what it holds (each sheet in full: they are copies of one another that no pointer says), and the
 // check of the save reads it as an open does, **which shares what is equal**, so what the open would be charged is a sheet and pointers: it is saved, a tree at
 // a time, and the open of it takes what it holds.
+fn edited_everywhere() {
     let mut source = Made { pages: 2, shapes: 50, sheet: sheet_inside(), said_once: true };
     let mut doc = decode_from(&document_text(2), &mut source, &MemBlobs::new(), &mut Budget::for_open(&open_limits()), &mut Vec::new())
         .expect("the file that says its sheet once");
@@ -144,8 +153,11 @@ fn unshare_everything(doc: &mut Document) -> usize {
     assert_eq!(parts, 3);
     println!("AMPLIFY edited_everywhere: {parts} parts, {} MiB written, VmPeak {} MiB", written >> 20, status_kib("VmPeak") >> 10);
 }
+
 // A big model that shares nothing, as a reader that builds each shape's sheet and sections apart makes one (the `.vsdx` reader's model of 140,000 shapes is two
 // gigabytes): the save counts what it is before it makes a tree, and refuses it in words, where it once ran out of address space beside the first part.
+fn big_model() {
+    let base = crate::model::save::model_capacity::base_shape("typical");
     let mut doc = Document::empty();
     let per = 50_000usize;
     for p in 0..6 {
@@ -187,11 +199,16 @@ fn unshare_everything(doc: &mut Document) -> usize {
     let held = encode_for_save(&doc, &mut MemBlobs::new(), &open_limits()).expect_err("and the save that holds every part");
     assert!(matches!(held, CodecError::Limit { what: "bytes of the model in memory", .. }), "{held}");
 }
+
 #[test]
 #[ignore = "run by the tests below under `ulimit -v`; alone it needs the scenario in the environment"]
 fn amplify_child() {
     let scenario = std::env::var(SCENARIO).unwrap_or_default();
     match scenario.as_str() {
+        "said_once" => said_once(),
+        "written_in_full" => written_in_full(),
+        "edited_everywhere" => edited_everywhere(),
+        "big_model" => big_model(),
         other => panic!("no scenario {other}"),
     }
     println!("amplification: no abort");
@@ -200,6 +217,7 @@ fn amplify_child() {
 #[cfg(target_os = "linux")]
 fn run(scenario: &str) -> String {
     let exe = std::env::current_exe().unwrap();
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact model::encode::model_amplify::amplify_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, scenario).output().unwrap();
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     assert!(out.status.success() && text.contains("amplification: no abort"), "{scenario}: {text}");
@@ -244,6 +262,8 @@ fn a_sheet_that_three_shapes_hold_is_written_once_and_named_and_the_others_say_s
             Arc::new(shape)
         })
         .collect();
+    page.shapes = ShapeList::from_vec(shapes);
+    doc.pages.push(Arc::new(page));
     let encoded = encode(&doc, &mut MemBlobs::new()).unwrap();
     let text = String::from_utf8(to_bytes(&encoded.pages[0].1, &[], &[], false).unwrap()).unwrap();
     assert_eq!(text.matches("<diacraft:sheet def=\"1\" fp=\"").count(), 1, "a name, and the fingerprint of the unit: {text}");

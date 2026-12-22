@@ -4,7 +4,7 @@
 //! two before it in time), turns their headings, paragraphs, lists and links into Help Markdown and writes [`WHATS_NEW`]. `cargo xtask help check` fails while the file is
 //! not what the changelog says. Release dates are left out: the website has them, and the topic then does not change when a date is written at the tag.
 //!
-//! **Names.** The window may name another program only in the file-type labels of `xtask/src/brands.rs`, and the notes name some. [`REWRITES`] says them in neutral
+//! **Names.** The window may name another program only in the file-type labels of `xtask/src/release/brands.rs`, and the notes name some. [`REWRITES`] says them in neutral
 //! words, and a note that still holds a name after that is refused (add a rewrite, or write the note without the name).
 //!
 //! **Only what it knows.** An element, an entity or a shape of block it does not know is an error and nothing is written, so no part of a note is lost in silence.
@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::Path;
 
-use crate::{brands, version};
+use crate::{release::brands, release::version};
 
 /// Where the topic is written, from the repository's root.
 pub const WHATS_NEW: &str = "help/topics/generated/whats-new.md";
@@ -133,6 +133,8 @@ impl Reader {
             }
         }
     }
+}
+
 /// The rewrites of the name the project's own files never spell out: it is taken from the brands list at run time and written as the notes write it, with a capital.
 fn other_rewrites() -> Vec<(String, &'static str)> {
     let Some(name) = brands::DENY.iter().find(|name| name.starts_with("vis")) else { return Vec::new() };
@@ -222,7 +224,7 @@ fn checked(text: String) -> Result<String, String> {
     if !odd.is_empty() {
         let listed: Vec<String> = odd.iter().map(|c| format!("{c} (U+{:04X})", u32::from(*c))).collect();
         return Err(format!(
-            "help: the release notes hold characters the window's faces do not draw: {}; add a rewrite in xtask/src/help/whatsnew.rs or write the note without them",
+            "help: the release notes hold characters the window's faces do not draw: {}; add a rewrite in xtask/src/pages/help/whatsnew.rs or write the note without them",
             listed.join(", ")
         ));
     }
@@ -235,7 +237,7 @@ fn checked(text: String) -> Result<String, String> {
         brands::scan_text(WHATS_NEW, &text).iter().map(|hit| format!("line {}: `{}` in \"{}\"", hit.line, hit.term, hit.context)).collect();
     if !names.is_empty() {
         return Err(format!(
-            "help: the release notes hold names the window may not say; add a rewrite in xtask/src/help/whatsnew.rs or write the note without them:\n  {}",
+            "help: the release notes hold names the window may not say; add a rewrite in xtask/src/pages/help/whatsnew.rs or write the note without them:\n  {}",
             names.join("\n  ")
         ));
     }
@@ -374,8 +376,6 @@ fn entity(name: &str) -> Result<char, String> {
         char::from_u32(code).filter(|c| !c.is_control())
     };
     named.or_else(numbered).ok_or_else(|| format!("help: the entity `&{name};` of the release notes is not one this reads"))
-}
-
 }
 
 /// A block's text, trimmed. One that Help Markdown would read as a list, a heading, a note or a table is refused.

@@ -1,3 +1,11 @@
+//! A document written **one child of its root at a time**, for a part whose tree is never held whole: the declaration (when asked), the root's start tag, each child as it is given, and the end tag.
+
+use crate::xml::{El, Node};
+
+use super::{XmlWriteError, cdata, check_attributes, check_name, comment, escape_attribute, pi, text, write_element};
+
+/// A document written **one child of its root at a time**, for a part whose tree is never held whole: the declaration (when asked), the root's start tag, each child as it
+/// is given, and the end tag. What it makes is what [`to_bytes`](crate::xml::to_bytes) makes of the root with those children, byte for byte (the start tag is left open until the first child
 /// or the end says whether the root is empty: `<a/>` and not `<a></a>`). It holds the bytes it has written, and gives them with [`RootWriter::finish`].
 pub struct RootWriter {
     out: Vec<u8>,
@@ -69,4 +77,3 @@ impl RootWriter {
         self.out
     }
 }
-

@@ -15,7 +15,7 @@ const MAX_WORKFLOW: u64 = 512 * 1024;
 
 /// The files the release workflow's checksums job expects in the release, as patterns with `{version}` for the version (the tag without its `v`): each `"diacraft-$VERSION-..."` word of its
 /// `expected=$(printf ... | sort` command. **The MCP bundles are not in it**: their words start `"diacraft-mcp-$VERSION-..."`, they are files of the release and no download of the
-/// site (the site shows no button for one), and `xtask::mcp::BUNDLES` and a test of the workflow hold them to the same list.
+/// site (the site shows no button for one), and `xtask::release::mcp::BUNDLES` and a test of the workflow hold them to the same list.
 pub(super) fn listed(workflow: &str) -> Result<Vec<String>, String> {
     let start =
         workflow.find("expected=$(printf").ok_or("the checksums job of the release workflow has no list of the files (`expected=$(printf`)")?;
@@ -70,10 +70,10 @@ pub(super) fn check(root: &Path, dir: &Path, settings: &Settings, pages: &[Strin
             }
             let href = super::app::attribute(tag, "href").ok_or_else(|| format!("{page}: the link of {download} has no href"))?;
             // A file that came with a later release is none of this release's: the page of the release is its link, as a draft's is, and never the address of a file.
-            if !xtask::version::release_has(&settings.version, download) {
+            if !xtask::release::version::release_has(&settings.version, download) {
                 let release_page = settings::direct_address(settings, "");
                 if href != release_page {
-                    let first = xtask::version::DOWNLOAD_SINCE.iter().find(|(id, _)| *id == download).map_or("", |(_, since)| *since);
+                    let first = xtask::release::version::DOWNLOAD_SINCE.iter().find(|(id, _)| *id == download).map_or("", |(_, since)| *since);
                     return Err(format!(
                         "{page}: the link of {download} is {href}, and that file first came with v{first}, so the release v{} has none: the link is the page of the release, {release_page}",
                         settings.version
@@ -94,17 +94,5 @@ pub(super) fn check(root: &Path, dir: &Path, settings: &Settings, pages: &[Strin
 }
 
 #[cfg(test)]
-mod tests {
-        // A word named by the tag (`$NAME`, which the file names were made of before a change) is no file of the list.
-            // The page of the latest release, which was the link before a change.
-            (
-                good.replace(
-                    &direct_address(&settings, "diacraft-{version}-linux-aarch64.tar.gz"),
-                    "https://github.com/owner/drawing/releases/latest",
-                ),
-            // The name the file had before a change, with the tag's `v` and the CPU as the site says it: the release has no such file.
-        let error =
-            check(&root.0, &root.0.join("site"), &settings, &pages(&root, r#"<a data-download="linux-riscv-tgz" href="x">x</a>"#)).unwrap_err();
-        let anchor =
-            |href: &str| format!(r#"<a data-repo="/releases/download" href="{href}" data-download="linux-x86_64-rpm" data-asset="{rpm}">x</a>"#);
-}
+#[path = "../../../unit-tests/xtask/src/site/downloads/tests.rs"]
+mod tests;

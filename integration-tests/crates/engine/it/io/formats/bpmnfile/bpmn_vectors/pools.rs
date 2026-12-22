@@ -2,6 +2,8 @@
 
 use super::*;
 
+const DROP: f64 = 7.2677;
+
 /// The model and the diagram, with more attributes for the shape of the first pool and for the edge.
 fn v15(pool: &str, message: &str) -> Opened {
     let model = r#"<bpmn:collaboration id="col"><bpmn:participant id="P1" name="Shop" processRef="p"/><bpmn:participant id="P2" name="Bank"/>
@@ -183,8 +185,6 @@ fn lengths(o: &mut Opened) -> Vec<f64> {
     o.pools().iter().map(|pool| numbers(&pool["rect"])).map(|rect| rect[2] - rect[0]).collect()
 }
 
-const DROP: f64 = 7.2677;
-
 /// A pool in which nothing stands is as long as the longest other pool of the page, and at least as long as the Pool master's drop size.
 #[test]
 fn a_pool_that_holds_nothing_is_as_long_as_the_longest() {
@@ -209,6 +209,6 @@ fn a_pool_that_holds_nothing_is_as_long_as_the_longest() {
     let mut long = open(&chain(12));
     let found = lengths(&mut long);
     assert!(found[0] > DROP + 1.0 && near(found[0], found[1]), "{found:?}");
-    let path = crate::edit::route(long.doc(), long.of("m"));
+    let path = crate::draw::shapes::edit::route(long.doc(), long.of("m"));
     assert!(path.iter().all(|at| near(at.0, path[0].0)), "the message goes straight down: {path:?}");
 }

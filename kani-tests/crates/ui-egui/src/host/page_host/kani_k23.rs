@@ -1,8 +1,6 @@
-//! Kani proofs of group K23 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
-//!
-//! Where Alt and F10 alone are taken from the browser (`alt_keys_safe_in`): exactly where a row of the table names the browser and the kind of window the page is
-//! in, for **every** table of up to three rows of any browser and kind (the table `ALT_KEYS_SAFE` holds none until a measurement adds one), every browser, and a tab or a
-//! window of its own.
+//! Kani proofs of where Alt and F10 alone are taken from the browser (`alt_keys_safe_in`): exactly where a row of the table names the browser and the
+//! kind of window the page is in, for **every** table of up to three rows of any browser and kind (the table `ALT_KEYS_SAFE` holds none until a
+//! measurement adds one), every browser, and a tab or a window of its own.
 
 use super::{Browser, WindowKind, alt_keys_safe_in};
 

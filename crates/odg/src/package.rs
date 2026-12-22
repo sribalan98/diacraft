@@ -1,46 +1,23 @@
 //! The package: the ZIP archive an `.odg` is, its `mimetype`, its manifest, and every entry by name.
 //!
-//! [`Package::read`] reads a package whole and either gives every entry of it, files with their bytes as inflated and folders in their
-//! place, with the manifest's rows and what the package says it is, or says why not ([`OdgError`]). It knows nothing of the drawing:
-//! what a page or a shape is belongs to the drawing's reader, which reads its parts from here.
-//!
-//! # The order of a read, and why
-//!
-//! 1. **The archive's directory**, by the container (`diacraft_container::zip`), with its [`Plain`] judge: names compared exactly (no case
-//!    folding, `Object 1/` and `object 1/` are two entries, two of one name are `duplicate_part`, `..` is `path_traversal`), folders kept
-//!    Every cap of R6, encryption flags and methods other than stored and deflate refused. Nothing is inflated. The manifest's
-//!    entry is held to [`Limits::max_manifest_bytes`] by its header and by what it really inflates to.
-//! 2. **The manifest**, the only entry inflated before the next step: no manifest is `missing_manifest`; one that is not
-//!    well-formed, or whose root is not `manifest:manifest` in the manifest's namespace, is `manifest_malformed`. Names are matched by
-//!    namespace, not by prefix.
-//! 3. **Encryption**: a `manifest:encryption-data` anywhere in the manifest, or a `manifest:encrypted-key`, refuses the package
-//!    as `encrypted_package` **before any other entry is inflated**, since an encrypted entry inflates to noise. Nothing is decrypted.
-//! 4. **What the package is**: the manifest's root row (`/`) wins, and `mimetype` is read when the root row says nothing; a
-//!    package that says it is anything but a drawing or a drawing template is `not_a_drawing`. A `mimetype` that is absent, not first,
-//!    deflated, with an extra field, unreadable or at odds with the root row is read all the same, with one `mimetype_irregular` warning
-//!    A package that says nothing at all is read, with a `media_type_unknown` warning: the drawing's reader decides from
-//!    its content.
-//! 5. **Every other entry inflated**, in the order of the directory, within the container's caps; each checked against its size and
-//!    checksum. ([`Package::read_deferred`] inflates only what a drawing's reader reads, and [`Package::read_kept`], which the drawing's reader uses every
-//!    file besides, charged to the media budget before each is inflated, a damaged one left out and named.)
-//! 6. **What the manifest and the package say of each other**: a file the manifest does not list (`mimetype` and `META-INF/`
-//!    need no row) is `manifest_incomplete`, a row for a file or folder the package lacks is `manifest_lists_missing_file`, each named for
-//!    the first [`Limits::max_report_entries`] and counted after. Signatures: a file under `META-INF/` whose name holds
-//!    `signatures` makes the package [`signed`](Package::signed), and its bytes are kept like any other's.
-//! 7. **The trees of `content.xml` and `styles.xml`**, parsed once each, always, within the container's XML limits and
-//!    [`Limits::max_xml_bytes`], and kept ([`Package::tree`]), so that the drawing's reader parses neither again. A part
-//!    that does not parse is kept as bytes, with a `part_not_scanned` warning, and its error is [`Package::tree_error`]. Macros
-//!    are looked for in both trees, to the end: a file under `Basic/` or `Scripts/`, an `office:script` or a
-//!    `script:event-listener` anywhere, or an `office:scripts` or `office:event-listeners` holding any element (a
-//!    `presentation:event-listener`, and another such container, aside) or text that is not white space, makes the package
-//!    [`has_macros`](Package::has_macros). An empty `office:scripts` or `office:event-listeners` holds no code and is no macro. Nothing is
-//!    run, and the bytes are kept like any other's.
-//!
-//! # Writing
-//!
+//! [`Package::read`] reads a package whole and either gives every entry of it, files with their bytes as inflated and folders in their place, with
+//! the manifest's rows and what the package says it is, or says why not ([`OdgError`]). Its documentation numbers the steps of a read, which the
+//! helpers here name. It knows nothing of the drawing: what a page or a shape is belongs to the drawing's reader, which reads its parts from here.
 //! [`copy_unchanged`] writes a package again with every entry copied as it is, by the container's
-//! [`ArchiveWriter::copy`](diacraft_container::zip::ArchiveWriter::copy): what an unedited save is, and what the round trip of the
-//! command line checks before the drawing's reader exists. The writer that splices an edit into a package builds on the same copy.
+//! [`ArchiveWriter::copy`](diacraft_container::zip::ArchiveWriter::copy): what an unedited save is, and the copy the splice writer builds on.
+
+pub(crate) mod base;
+mod capped;
+pub(crate) mod data;
+pub(crate) mod flat;
+mod manifest;
+mod manifest_read;
+mod odf_judge;
+mod opened;
+pub(crate) mod picturetype;
+mod steps;
+
+pub use manifest::Manifest;
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -48,22 +25,27 @@ use std::sync::Arc;
 
 use diacraft_container::xml::{self, El, Node};
 use diacraft_container::xml_scan::{AttrSpan, TagKind, scan_tags, tag_attributes};
-use diacraft_container::zip::{self as zip, Archive, ArchiveWriter, Entry, Plain, Verdict};
+use diacraft_container::zip::{self as zip, Archive, ArchiveWriter, Entry, Plain};
 use diacraft_container::{ContainerError, Work, XmlError};
 
 use crate::Variant;
 use crate::error::{LimitKind, MimetypeFault, OdgError, Warning};
 use crate::limits::{Limits, MAX_MIMETYPE_BYTES};
-use crate::ns::{self, Flow, MANIFEST, OFFICE, PRESENTATION, SCRIPT};
+use crate::ns::{self, Flow, OFFICE, PRESENTATION, SCRIPT};
+use capped::Capped;
+use odf_judge::OdfJudge;
+pub(crate) use opened::Opened;
 
 /// The manifest's name in the archive.
 pub const MANIFEST_PATH: &str = "META-INF/manifest.xml";
 /// The `mimetype` entry's name.
-pub const MIMETYPE_PATH: &str = "mimetype";
+pub(crate) const MIMETYPE_PATH: &str = "mimetype";
 /// A drawing's media type.
-pub const DRAWING_MEDIA_TYPE: &str = "application/vnd.oasis.opendocument.graphics";
+pub(crate) const DRAWING_MEDIA_TYPE: &str = "application/vnd.oasis.opendocument.graphics";
 /// A drawing template's media type.
-pub const TEMPLATE_MEDIA_TYPE: &str = "application/vnd.oasis.opendocument.graphics-template";
+pub(crate) const TEMPLATE_MEDIA_TYPE: &str = "application/vnd.oasis.opendocument.graphics-template";
+/// The parts whose trees a read keeps: the drawing's reader needs both, and parses neither again.
+pub(crate) const TREE_PARTS: [&str; 2] = ["content.xml", "styles.xml"];
 
 /// The files a drawing's reader reads whatever the drawing holds.
 const ALWAYS_READ: [&str; 5] = ["content.xml", "styles.xml", "meta.xml", "settings.xml", crate::ext::docfile::PATH];
@@ -86,7 +68,6 @@ const STRUCTURE: [&str; 11] = [
     crate::ext::docfile::PATH,
 ];
 
-
 /// One row of the manifest, a `manifest:file-entry`: its attributes as written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManifestEntry {
@@ -107,11 +88,6 @@ pub struct ManifestEntry {
     pub media_type_at: Option<usize>,
 }
 
-    index: HashMap<String, usize>,
-    /// Rows with no `manifest:full-path`, left out of `entries`.
-    skipped: usize,
-    /// [`Package::read`] refuses such a package; [`Manifest::read`] reads its manifest all the same, to say so.
-    /// the manifest are read and checked as [`Package::read`] reads them, and an encrypted package is not refused, so that a caller can ask
 /// One entry of the archive: a file with its bytes as inflated, or a folder with none. The bytes are shared, so that a picture the reader
 /// models is the package's bytes and not a copy of them.
 struct Part {
@@ -121,7 +97,7 @@ struct Part {
     inflated: bool,
 }
 
-/// An OpenDocument drawing package, read whole and held in memory. See the [module documentation](self).
+/// An OpenDocument drawing package, read whole and held in memory, as [`Package::read`] says.
 pub struct Package {
     parts: Vec<Part>,
     /// Name to index in `parts`, exactly as named.
@@ -134,7 +110,7 @@ pub struct Package {
     has_macros: bool,
     warnings: Vec<Warning>,
     rows: usize,
-    /// The trees of [`TREE_PARTS`] the package holds, each parsed once, or why it did not parse.
+    /// The trees of `TREE_PARTS` the package holds, each parsed once, or why it did not parse.
     trees: Vec<(&'static str, Result<El, XmlError>)>,
     /// Bytes of XML parsed so far by [`Package::parse_tree`], against [`Limits::max_xml_bytes`].
     xml_parsed: u64,
@@ -148,8 +124,7 @@ pub struct Package {
     damaged: Vec<String>,
 }
 
-/// The parts whose trees a read keeps: the drawing's reader needs both, and parses neither again.
-pub const TREE_PARTS: [&str; 2] = ["content.xml", "styles.xml"];
+/// What steps 1 and 2 of a read ([`Package::read`]) give: the archive, its manifest, the manifest's bytes and where its entry is.
 struct Probe<'a> {
     archive: Archive<'a>,
     manifest: Manifest,
@@ -186,6 +161,7 @@ struct KeptFiles {
     bytes: u64,
     damaged: Vec<usize>,
 }
+
 /// Which list a capped warning goes to.
 enum Kind {
     Incomplete,
@@ -199,7 +175,29 @@ type Inflated = (Vec<Option<Vec<u8>>>, KeptFiles);
 type Probed = (usize, Vec<u8>, Option<(usize, Vec<u8>)>);
 
 impl Package {
-    /// Reads the package in `bytes` within `limits`. Any rule broken, or any limit passed, is an error and there is no half-read package.
+    /// Reads the package in `bytes` within `limits`. Any rule broken, or any limit passed, is an error and there is no half-read package. A read goes
+    /// in seven steps, which the helpers below name:
+    ///
+    /// 1. **The archive's directory**, by the container (`diacraft_container::zip`) with its [`Plain`] judge: names compared exactly (no case
+    ///    folding, two of one name are `duplicate_part`, `..` is `path_traversal`), folders kept, every cap of R6, and encryption flags and
+    ///    methods other than stored and deflate refused. Nothing is inflated; the manifest's entry is held to [`Limits::max_manifest_bytes`] by
+    ///    its header and by what it really inflates to.
+    /// 2. **The manifest**, the only entry inflated before the next step: none is `missing_manifest`, and one that is not well-formed, or
+    ///    whose root is not `manifest:manifest` in the manifest's namespace (matched by namespace, not by prefix), is `manifest_malformed`.
+    /// 3. **Encryption**: a `manifest:encryption-data` or a `manifest:encrypted-key` anywhere in the manifest refuses the package as
+    ///    `encrypted_package` **before any other entry is inflated**, since an encrypted entry inflates to noise. Nothing is decrypted.
+    /// 4. **What the package is**: the manifest's root row wins, and `mimetype` is read when it says nothing; anything but a drawing or
+    ///    a drawing template is `not_a_drawing`. A `mimetype` that is absent, not first, deflated, with an extra field, unreadable or at odds with
+    ///    the root row is read with one `mimetype_irregular` warning, and a package that says nothing at all with a `media_type_unknown` warning.
+    /// 5. **Every other entry inflated**, in the order of the directory, within the container's caps, each checked against its size and checksum
+    ///    ([`Package::read_deferred`] inflates only what a drawing's reader reads, and [`Package::read_kept`] the rest besides, charged first).
+    /// 6. **The manifest and the package against each other**: a file the manifest does not list (`mimetype` and `META-INF/` need no row)
+    ///    is `manifest_incomplete`, and a row for an entry the package lacks is `manifest_lists_missing_file`, each named for the first
+    ///    [`Limits::max_report_entries`] and counted after. A file under `META-INF/` whose name holds `signatures` makes the package
+    ///    [`signed`](Package::signed).
+    /// 7. **The trees of `content.xml` and `styles.xml`**, parsed once each within the container's XML limits and [`Limits::max_xml_bytes`], and kept
+    ///    ([`Package::tree`]); a part that does not parse is kept as bytes with a `part_not_scanned` warning, and its error is
+    ///    [`Package::tree_error`]. Both trees are looked through for macros to the end ([`Package::has_macros`]).
     pub fn read(bytes: &[u8], limits: &Limits) -> Result<Package, OdgError> {
         Package::read_counted(bytes, limits, &mut Work::default())
     }
@@ -211,11 +209,11 @@ impl Package {
         read_package(bytes, limits, work, true, Inflate::All)
     }
 
-    /// [`Package::read_counted`] with the trees of [`TREE_PARTS`] left unparsed: the drawing's reader parses each with
+    /// [`Package::read_counted`] with the trees of `TREE_PARTS` left unparsed: the drawing's reader parses each with
     /// [`Package::parse_tree`] when it converts it and drops it when done, so that a read holds one tree at a time and never both.
     /// Until both are parsed, [`Package::has_macros`] knows only of the `Basic/` and `Scripts/` folders.
     ///
-    /// **It inflates only what a drawing's reader reads** (the census found 40 MB of embedded fonts inflated for nothing):
+    /// **It inflates only what a drawing's reader reads** (40 MB of embedded fonts would be inflated for nothing):
     /// the manifest, `mimetype`, `content.xml`, `styles.xml`, `meta.xml` and `settings.xml`, and each file an `href` attribute of `content.xml` or
     /// `styles.xml` names (a picture, a replacement image: found by a scan of the two parts' tags, counted in `work.scan_events`, before the
     /// parts are parsed). Any other file is listed, with its row, and not inflated, so it costs no memory and no time, and
@@ -225,16 +223,16 @@ impl Package {
     }
 
     /// [`Package::read_deferred`], and **every other file inflated too**, so that the model can keep it (`Document.parts` holds each entry no model field
-    /// reads, and the census's 40 MB of embedded fonts are no longer inflated for nothing). The bytes of those files are charged to [`Limits::max_media_bytes`] by the size the
-    /// directory states, **before** each is inflated: a file that does not fit is [`OdgError::TooComplex`], and nothing is dropped. **A file that is damaged** (its size or its checksum is
-    /// not what the directory says) is left uninflated and named in [`Package::damaged`]: a damaged entry nothing reads does not stop a read, as before. A file that is a zip bomb, or
-    /// that the memory cannot hold, is refused as every other.
+    /// reads, so that 40 MB of embedded fonts are not inflated for nothing). The bytes of those files are charged to [`Limits::max_media_bytes`] by
+    /// the size the directory states, **before** each is inflated: a file that does not fit is [`OdgError::TooComplex`], and nothing is dropped. **A
+    /// file that is damaged** (its size or its checksum is not what the directory says) is left uninflated and named in [`Package::damaged`]: a
+    /// damaged entry nothing reads does not stop a read. A zip bomb, or a file that the memory cannot hold, is refused as every other.
     pub fn read_kept(bytes: &[u8], limits: &Limits, work: &mut Work) -> Result<Package, OdgError> {
         read_package(bytes, limits, work, false, Inflate::Kept)
     }
 
     /// The text of `mimetype`, when it is plain printable text of the length a media type has.
-    pub fn mimetype_text(&self) -> Option<&str> {
+    pub(crate) fn mimetype_text(&self) -> Option<&str> {
         self.mimetype_text.as_deref()
     }
 
@@ -248,15 +246,10 @@ impl Package {
         &self.damaged
     }
 
-    /// Whether the entry named `name` has been inflated (a folder always has).
-    pub fn is_inflated(&self, name: &str) -> bool {
-        self.index.get(name).and_then(|&i| self.parts.get(i)).is_some_and(|p| p.inflated)
-    }
-
-    /// Parses the tree of `name`, one of [`TREE_PARTS`], once, within the container's XML limits and [`Limits::max_xml_bytes`] (summed over
+    /// Parses the tree of `name`, one of `TREE_PARTS`, once, within the container's XML limits and [`Limits::max_xml_bytes`] (summed over
     /// the parts this package has parsed), looks it through for macros as [`Package::read`] does, and gives it: the package keeps no copy,
     /// and lets the part's bytes go ([`Package::part`] then gives it as empty). `None` when the package holds no such part, the name is not
-    /// one of [`TREE_PARTS`], or it was parsed before (a tree [`Package::read`] kept is [`Package::take_tree`]'s). A part that does not
+    /// one of `TREE_PARTS`, or it was parsed before (a tree [`Package::read`] kept is [`Package::take_tree`]'s). A part that does not
     /// parse gives its error, with the XML class.
     pub fn parse_tree(&mut self, name: &str, limits: &Limits, work: &mut Work) -> Option<Result<El, OdgError>> {
         let name = TREE_PARTS.iter().copied().find(|n| *n == name)?;
@@ -340,7 +333,10 @@ impl Package {
         self.signed
     }
 
-    /// Whether the package holds macros or scripts: see the [module documentation](self). Nothing is run.
+    /// Whether the package holds macros or scripts: a file under `Basic/` or `Scripts/`, an `office:script` or a `script:event-listener`
+    /// anywhere in `content.xml` or `styles.xml`, or an `office:scripts` or `office:event-listeners` holding any element (a
+    /// `presentation:event-listener`, and another such container, aside) or text that is not white space. An empty one holds no code and is no macro.
+    /// Nothing is run, and the bytes are kept like any other's.
     pub fn has_macros(&self) -> bool {
         self.has_macros
     }
@@ -355,18 +351,18 @@ impl Package {
         self.rows
     }
 
-    /// The tree of `name`, one of [`TREE_PARTS`], as the read parsed it (once), when the package holds that part and it parsed.
+    /// The tree of `name`, one of `TREE_PARTS`, as the read parsed it (once), when the package holds that part and it parsed.
     pub fn tree(&self, name: &str) -> Option<&El> {
         self.trees.iter().find(|(n, _)| *n == name).and_then(|(_, tree)| tree.as_ref().ok())
     }
 
-    /// Why the part `name`, one of [`TREE_PARTS`], did not parse, when the package holds it and it did not: what the drawing's reader
+    /// Why the part `name`, one of `TREE_PARTS`, did not parse, when the package holds it and it did not: what the drawing's reader
     /// refuses the drawing with, without parsing it again.
     pub fn tree_error(&self, name: &str) -> Option<&XmlError> {
         self.trees.iter().find(|(n, _)| *n == name).and_then(|(_, tree)| tree.as_ref().err())
     }
 
-    /// Takes the tree of `name`, one of [`TREE_PARTS`], out of the package: the tree as the read parsed it, or why it did not parse, and
+    /// Takes the tree of `name`, one of `TREE_PARTS`, out of the package: the tree as the read parsed it, or why it did not parse, and
     /// `None` when the package holds no such part or it was taken before. A caller that converts a tree takes it and drops it when done, so
     /// that it holds no tree it has finished with; the part's bytes stay ([`Package::part`]). [`Package::tree`] and
     /// [`Package::tree_error`] then answer `None` for it. (The drawing's reader goes further and parses each tree only when it needs it:
@@ -392,17 +388,12 @@ impl fmt::Debug for Package {
     }
 }
 
-/// The container's plain judge, with the manifest's entry held to the manifest's cap.
-struct OdfJudge {
-    plain: Plain,
-    manifest_cap: u64,
 /// The archive in `bytes`, read with the package's judge.
 fn read_archive<'a>(bytes: &'a [u8], limits: &Limits, work: &mut Work) -> Result<Archive<'a>, OdgError> {
     let mut judge = OdfJudge { plain: Plain::new(&limits.container), manifest_cap: limits.max_manifest_bytes };
     Ok(Archive::read_with(bytes, &limits.container, &mut judge, work)?)
 }
 
-/// What steps 1 and 2 give: the archive, its manifest, the manifest's bytes and where its entry is.
 /// Steps 1 and 2: the archive's directory and the manifest, nothing else inflated, nothing refused for encryption.
 fn probe<'a>(bytes: &'a [u8], limits: &Limits, work: &mut Work) -> Result<Probe<'a>, OdgError> {
     let mut archive = read_archive(bytes, limits, work)?;
@@ -415,62 +406,11 @@ fn probe<'a>(bytes: &'a [u8], limits: &Limits, work: &mut Work) -> Result<Probe<
 /// The manifest's tree, read. The manifest alone may carry a DOCTYPE of an external id and no internal subset, which old
 /// writers put there and which is read and ignored; every other DTD, here and in every other part, is refused.
 fn parse_manifest(bytes: &[u8], limits: &Limits, work: &mut Work) -> Result<Manifest, OdgError> {
-    let options = xml::ParseOptions { allow_external_doctype: true, ..xml::ParseOptions::default() };
-    let root = match xml::parse_with_options(bytes, &limits.manifest_xml(), options, work) {
-        Ok(root) => root,
-        Err(XmlError::Malformed { offset, message }) => {
-            return Err(OdgError::ManifestMalformed { detail: format!("not well-formed at byte {offset}: {message}") });
-        }
-        Err(error) => return Err(OdgError::Xml { part: MANIFEST_PATH.to_owned(), error }),
-    };
-    let mut manifest = Manifest::default();
-    let mut root_ok = false;
-    // The row being read (the last element at depth 1, when it is a `manifest:file-entry`), and whether the walk passed the row cap.
-    let mut row: Option<usize> = None;
-    let mut over = false;
-    let max_rows = limits.max_manifest_entries;
-    ns::walk(&root, |el, depth, scopes| {
-            root_ok = in_manifest && local == "manifest";
-            if !root_ok {
-                return Flow::Stop;
-            }
-            manifest.version = scopes.attr(el, MANIFEST, "version").map(str::to_owned);
-            manifest.root_attrs = el.attrs.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
-            return Flow::Into;
-        }
-        if depth == 1 {
-            row = None;
-            if in_manifest && local == "file-entry" {
-                // The rows with no name are held too (the model keeps them), so they count against the cap with the rest.
-                if manifest.entries.len().saturating_add(manifest.unnamed_rows.len()) >= max_rows {
-                    over = true;
-                    return Flow::Stop;
-                    manifest.entries.push(ManifestEntry {
-                    row = Some(manifest.entries.len() - 1);
-                } else {
-                    manifest.skipped = manifest.skipped.saturating_add(1);
-                    manifest.unnamed_rows.push(attrs);
-                }
-            }
-        }
-        if in_manifest && local == "encryption-data" {
-            match row.and_then(|i| manifest.entries.get_mut(i)) {
-                Some(entry) if depth == 2 => entry.encrypted = true,
-                _ => manifest.encrypted_keys = true,
-            }
-        }
-        if in_manifest && local == "encrypted-key" {
-            manifest.encrypted_keys = true;
-        }
-        Flow::Into
-    });
-    if !root_ok {
-    if over {
-        return Err(OdgError::Limit { kind: LimitKind::ManifestEntries, max: u64::try_from(max_rows).unwrap_or(u64::MAX) });
-    }
-    Ok(manifest)
-}
-
+    let root = manifest_read::parse_root(bytes, limits, work)?;
+    let mut reading = manifest_read::read_rows(&root, limits.max_manifest_entries);
+    manifest_read::check_manifest(&reading, &root)?;
+    manifest_read::check_entries(&mut reading.manifest);
+    Ok(reading.manifest)
 }
 
 /// Step 4: `mimetype`, and what the package says it is.
@@ -538,20 +478,7 @@ pub(crate) fn sniff_media(bytes: &[u8], limits: &Limits) -> Result<Option<String
     Ok(media(&mut probe.archive, &probe.manifest, &mut work)?.media_type)
 }
 
-/// Warnings of one kind, the first `most` named and the rest counted.
-struct Capped {
-    named: Vec<Warning>,
-    more: usize,
-    most: usize,
-}
-
-impl Capped {
-    fn new(most: usize) -> Capped {
-        Capped { named: Vec::new(), more: 0, most }
-    }
-
-    fn push(&mut self, warning: impl FnOnce() -> Warning) {
-/// The whole read (steps 1 to 7); `trees` says whether the trees of [`TREE_PARTS`] are parsed and kept (a read for the drawing's reader) or
+/// The whole read (steps 1 to 7); `trees` says whether the trees of `TREE_PARTS` are parsed and kept (a read for the drawing's reader) or
 /// not (a comparison or a copy, which parse what they need themselves).
 pub(crate) fn read_package(bytes: &[u8], limits: &Limits, work: &mut Work, trees: bool, inflate: Inflate) -> Result<Package, OdgError> {
     let Probe { mut archive, manifest, manifest_bytes, manifest_at } = probe(bytes, limits, work)?;
@@ -578,15 +505,14 @@ pub(crate) fn read_package(bytes: &[u8], limits: &Limits, work: &mut Work, trees
         warnings.push(Warning::ManifestEntryIncomplete { count: manifest.skipped });
     }
     // Step 5: every other entry, in the order of the directory, or those a drawing's reader reads.
-    let (data, kept) = inflate_parts(&mut archive, (manifest_at, manifest_bytes, media.mimetype), &index, inflate, limits, work)?;
+    let loaded = steps::read_entries(archive, (manifest_at, manifest_bytes, media.mimetype), inflate, limits, work)?;
     // Step 6.
-    let (incomplete, missing) = cross_check(&parts, &index, &manifest, limits, work);
-    let mut has_macros = files().any(|name| name.starts_with("Basic/") || name.starts_with("Scripts/"));
+    let (signed, mut has_macros) = steps::check_package(&loaded.parts, &loaded.index, &manifest, limits, work, &mut warnings);
     // Step 7: both trees, each parsed once and kept, and both looked through to the end, whatever was found before.
-                Ok(root) => has_macros |= holds_macro(root),
+    let kept_trees = steps::keep_trees(&loaded.parts, &loaded.index, trees, limits, work, &mut has_macros, &mut warnings)?;
     Ok(Package {
-        parts,
-        index,
+        parts: loaded.parts,
+        index: loaded.index,
         manifest,
         media_type: media.media_type,
         variant,
@@ -594,14 +520,15 @@ pub(crate) fn read_package(bytes: &[u8], limits: &Limits, work: &mut Work, trees
         signed,
         has_macros,
         warnings,
-        rows,
+        rows: loaded.rows,
         trees: kept_trees,
         xml_parsed: 0,
         parsed: Vec::new(),
         mimetype_text: media.text,
-        kept_bytes: kept.bytes,
-        damaged,
+        kept_bytes: loaded.kept_bytes,
+        damaged: loaded.damaged,
     })
+}
 
 /// The bytes of each entry, in the order of the archive's entries: `None` for a file left uninflated. The manifest and `mimetype` were
 /// inflated by the probe and are given back. Under [`Inflate::Referenced`] the structure and the four XML parts come first, and then each file
@@ -751,7 +678,7 @@ fn inflate_kept(
 /// nothing: its tree is refused by the reader anyway.
 ///
 /// **An embedded font is not read**: ODF names one by `svg:font-face-uri xlink:href`, and a font of megabytes named so is left in the package,
-/// listed and not inflated (the first version took every `href`, and inflated the fonts it was written to leave).
+/// listed and not inflated (to take every `href` would inflate the very fonts this leaves).
 fn referenced(data: &[Option<Vec<u8>>], index: &HashMap<String, usize>, limits: &Limits, work: &mut Work) -> Vec<usize> {
     let mut found = vec![false; data.len()];
     let mut spans: Vec<AttrSpan> = Vec::new();
@@ -953,7 +880,8 @@ pub(crate) fn holds_macro(root: &El) -> bool {
         let code = (script && !declares_nothing) || (uri == Some(SCRIPT) && local == "event-listener");
         let presentation = uri == Some(PRESENTATION) && local == "event-listener";
         let in_container = depth.checked_sub(1).and_then(|above| containers.get(above)).copied().unwrap_or(false);
-        let text = container && el.children.iter().any(|n| matches!(n, Node::Text(t) | Node::CData(t) if !is_blank(t)));
+        let text =
+            container && el.children.iter().any(|n| matches!(n, Node::Text(t) | Node::CData(t) if !diacraft_sheetxml::passthrough::is_blank(t)));
         found |= code || text || (in_container && !container && !presentation && !declares_nothing);
         containers.push(container);
         Flow::Into
@@ -967,7 +895,9 @@ pub(crate) fn holds_macro(root: &El) -> bool {
 fn declares_only_empty_libraries(script: &El, scopes: &ns::Scopes<'_>) -> bool {
     // No text but white space: comments say nothing, and anything else (text, CDATA, an instruction) is content.
     let blank = |el: &El| {
-        el.children.iter().all(|n| matches!(n, Node::Comment(_) | Node::El(_)) || matches!(n, Node::Text(t) | Node::CData(t) if is_blank(t)))
+        el.children.iter().all(|n| {
+            matches!(n, Node::Comment(_) | Node::El(_)) || matches!(n, Node::Text(t) | Node::CData(t) if diacraft_sheetxml::passthrough::is_blank(t))
+        })
     };
     if !blank(script) {
         return false;
@@ -998,11 +928,6 @@ fn declares_only_empty_libraries(script: &El, scopes: &ns::Scopes<'_>) -> bool {
         }
     }
     libraries
-}
-
-/// Whether text is white space only, as XML defines it.
-fn is_blank(text: &str) -> bool {
-    text.bytes().all(|b| matches!(b, b' ' | b'\t' | b'\n' | b'\r'))
 }
 
 /// The package in `bytes` written again with every entry copied as it is: its compressed bytes, method, flags, extra fields, dates
@@ -1077,5 +1002,5 @@ pub fn part_label(name: &str) -> &str {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/odg/src/package/tests.rs"]
+mod tests;

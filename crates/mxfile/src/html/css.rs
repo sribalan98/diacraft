@@ -9,7 +9,9 @@
 
 use std::sync::Arc;
 
-use crate::decode::keep_char;
+use diacraft_color::hex_digit;
+
+use crate::read::decode::keep_char;
 
 use super::{Align, Link, Rgb, RunFmt};
 
@@ -60,14 +62,14 @@ pub(super) struct Ctx {
 }
 
 /// The size in px of `font size` `size`: 12, 14.2, 16, 19.2, 24, 32 and 48 for 1 to 7, and the nearest end for a size outside them (HTML clamps a legacy size to 1 to 7).
-pub fn html_font_px(size: i32) -> f64 {
+pub(crate) fn html_font_px(size: i32) -> f64 {
     let index = usize::try_from(size.clamp(1, 7).saturating_sub(1)).unwrap_or(0);
     HTML_SIZES.get(index).copied().unwrap_or(16.0)
 }
 
 /// The number a `font size` attribute gives, by HTML's rules for a legacy font size: white space at the start is skipped; a leading `+` or `-` makes the number relative to 3; the
 /// digits that follow are the number and anything after them is ignored; no digit is no size (`None`). The result is not clamped (that is [`html_font_px`]'s).
-pub fn legacy_font_size(value: &str) -> Option<i32> {
+pub(crate) fn legacy_font_size(value: &str) -> Option<i32> {
     let text = value.trim_start_matches([' ', '\t', '\n', '\x0C', '\r']);
     let (sign, digits) = match text.as_bytes().first() {
         Some(b'+') => (1_i64, text.get(1..)?),
@@ -219,17 +221,12 @@ pub(super) fn colour(value: &str) -> Option<Rgb> {
     NAMES.binary_search_by(|(name, ..)| name.cmp(&lower.as_str())).ok().and_then(|i| NAMES.get(i)).map(|(_, r, g, b)| Rgb::new(*r, *g, *b))
 }
 
-/// The value of one hexadecimal digit.
-fn nibble(b: u8) -> Option<u8> {
-    char::from(b).to_digit(16).and_then(|d| u8::try_from(d).ok())
-}
-
 /// `rgb`, `rgba`, `rrggbb` or `rrggbbaa` after the `#`.
 fn hex_colour(hex: &str) -> Option<Rgb> {
     if hex.len() > 8 {
         return None;
     }
-    let digits: Vec<u8> = hex.bytes().map(nibble).collect::<Option<_>>()?;
+    let digits: Vec<u8> = hex.bytes().map(hex_digit).collect::<Option<_>>()?;
     let pair = |i: usize| -> Option<u8> { digits.get(i)?.checked_mul(16)?.checked_add(*digits.get(i.checked_add(1)?)?) };
     let one = |i: usize| -> Option<u8> { digits.get(i).map(|d| d.saturating_mul(17)) };
     match digits.len() {
@@ -283,80 +280,5 @@ pub(crate) fn link_of(href: &str) -> Option<Link> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::super::Script;
-    use super::*;
-        let cases: [(&str, Option<i32>); 14] = [
-            ("5", Some(5)),
-            (" 5", Some(5)),
-            ("\n\t 7", Some(7)),
-            ("5px", Some(5)),
-            ("+1", Some(4)),
-            ("-1", Some(2)),
-            ("+0", Some(3)),
-            ("-9", Some(-6)),
-            ("0", Some(0)),
-            ("", None),
-            ("x", None),
-            ("+", None),
-            ("-x", None),
-            ("99999999999999999999", Some(1_000_000)),
-        ];
-        for (text, want) in [
-            ("Arial", Some("Arial")),
-            ("Arial, Helvetica", Some("Arial")),
-            ("\"Times New Roman\", serif", Some("Times New Roman")),
-            ("'Comic Sans MS'", Some("Comic Sans MS")),
-            ("  Verdana  ", Some("Verdana")),
-            ("\"\"", None),
-            ("", None),
-            (",Arial", None),
-            ("Ar\u{1}ial\u{FFFE}", Some("Arial")),
-            ("\u{1}\u{B}", None),
-        ] {
-        for (v, want) in [
-            ("bold", Some(true)),
-            ("BOLD", Some(true)),
-            ("bolder", Some(true)),
-            ("600", Some(true)),
-            ("700", Some(true)),
-            ("1000", Some(true)),
-            ("599", Some(false)),
-            ("400", Some(false)),
-            ("normal", Some(false)),
-            ("lighter", Some(false)),
-            ("heavy", None),
-            ("NaN", None),
-            ("inf", None),
-            ("1e3", Some(true)),
-        ] {
-        for (text, want) in [
-            ("#f00", Some((255, 0, 0))),
-            ("#F00F", Some((255, 0, 0))),
-            ("#ff8000", Some((255, 128, 0))),
-            ("#ff800080", Some((255, 128, 0))),
-            ("rgb(255, 0, 0)", Some((255, 0, 0))),
-            ("RGB(1,2,3)", Some((1, 2, 3))),
-            ("rgba(10, 20, 30, 0.5)", Some((10, 20, 30))),
-            ("rgb(100% 0% 50%)", Some((255, 0, 128))),
-            ("rgb(0 0 0 / 50%)", Some((0, 0, 0))),
-            ("rgb(300, -4, 7.6)", Some((255, 0, 8))),
-            ("Orange", Some((255, 165, 0))),
-            ("navy", Some((0, 0, 128))),
-            ("grey", Some((128, 128, 128))),
-            ("#ff", None),
-            ("#ggg", None),
-            ("#fffff", None),
-            ("#fffffffff", None),
-            ("#", None),
-            ("rgb(1,2)", None),
-            ("rgb(1,2,x)", None),
-            ("rgb(1,2,3", None),
-            ("transparent", None),
-            ("currentColor", None),
-            ("inherit", None),
-            ("", None),
-            ("rgb(NaN, 1, 2)", None),
-        ] {
-            assert_eq!(colour(text), want.map(|(r, g, b)| Rgb::new(r, g, b)), "{text:?}");
-}
+#[path = "../../../../unit-tests/crates/mxfile/src/html/css/tests.rs"]
+mod tests;

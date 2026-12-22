@@ -1,6 +1,5 @@
 //! The unit tests of the shape search: its words, its limits and what a hostile stencil costs. The files that open and list a stencil are in
-//! `crates/engine/tests/it/stencil_search.rs`.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+//! `integration-tests/crates/engine/it/stencil/store/stencil_search.rs`.
 
 use std::sync::Arc;
 
@@ -111,7 +110,7 @@ fn stencil_of(masters: Vec<Arc<diacraft_doc::Master>>) -> OpenedStencils {
     }
     let mut opened = OpenedStencils::new();
     let id = opened.next_id();
-    opened.add(OpenedStencil::new(id, "Big".to_owned(), None, 0, ModelCost::default(), doc));
+    opened.try_add(OpenedStencil::new(id, "Big".to_owned(), None, 0, ModelCost::default(), doc), None).unwrap();
     opened
 }
 
@@ -211,7 +210,6 @@ fn only_the_first_shapes_of_a_master_have_their_search_words_read() {
     assert_eq!(texts.len(), 1 + KEYWORD_SHAPES);
     assert_eq!(texts[0], "page");
     assert_eq!(texts[KEYWORD_SHAPES], format!("shape{}", KEYWORD_SHAPES - 1));
-}
 }
 
 /// A master of thousands of deleted shapes is looked at in its first 64 only, so its search words cost what that costs.

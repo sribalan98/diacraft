@@ -6,8 +6,8 @@ use std::sync::Arc;
 use diacraft_doc::{CustomProp, DocProps, Document, Format, Part, RawAttrs};
 use serde_json::{Value, json};
 
-use super::{CommandSpec, has_document, optional_text};
 use crate::Session;
+use crate::cmd::{CommandSpec, has_document, optional_text};
 use crate::error::{Result, bad, failed};
 
 const READ: &str = "document.properties";
@@ -16,7 +16,7 @@ const MAX_PROPERTY_CHARS: usize = 8_192;
 const MAX_NAME_CHARS: usize = 255;
 const MAX_CUSTOM: usize = 256;
 
-pub(super) fn specs() -> Vec<CommandSpec> {
+pub(in crate::cmd) fn specs() -> Vec<CommandSpec> {
     vec![
         cmd!(query "document.properties", "Document Properties", ["File"], None, "none", has_document, read),
         cmd!(
@@ -249,4 +249,5 @@ fn new_value(edit: &Value, old: Option<&CustomProp>) -> Result<CustomProp> {
 }
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/cmd/shape/properties/kani_proofs.rs"]
 mod kani_proofs;

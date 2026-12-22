@@ -1,7 +1,29 @@
+//! The phases of a cell's comparison.
+
+use diacraft_doc::{Cell, CellAddr};
+
+use super::super::cells::{Same, own_formula, same_formula};
+use super::super::class::Class;
+use super::super::meter::Stop;
+use super::place::Place;
+use super::{Compare, LABEL_BACKGROUND, LABEL_CELLS, RESOLVE_STEPS, cut, effective, is_the_colour_held, near_text};
+
+impl Compare<'_> {
+    /// **The label of a line or a connector with no text is the engine's**: the engine writes its text block's place and a white background whenever it routes a
+    /// connector it made, and again for a connector of a file routed with text, and a text block with no text draws nothing; the `.odg` writer leaves them out of the copy of such a
+    /// shape (`odgfile::flatten`'s one drop), so a file that holds none of them is no difference. A background of another colour is a person's, and is judged.
+    pub(super) fn label_is_engine(&self, place: &Place<'_>, before: &Cell, after: Option<&Cell>) -> bool {
+        after.is_none()
             && self.unlabelled_here
             && place.section.is_none()
             && LABEL_CELLS.contains(&place.name)
             && (place.name != "TextBkgnd" || before.value.as_ref().is_some_and(|v| v.text().eq_ignore_ascii_case(LABEL_BACKGROUND)))
+    }
+
+    /// **A glued end's formula is the glue's**: the reader of each format makes `BeginX`, `BeginY`, `EndX` and `EndY` of a glued end from the glue (`PAR(PNT(..))`), so
+    /// they are no formulas of the person's, and a file that keeps the glue gives them back in its reader's form. The connection is judged as one ([`Compare::connections`], in its
+    /// class), and its cells' formulas are not counted again.
+    pub(super) fn compare_formulas(&mut self, place: &Place<'_>, before: &Cell, after: Option<&Cell>, differs: bool) -> Result<(), Stop> {
         let glue_formula = place.section.is_none()
             && match place.name {
                 "BeginX" | "BeginY" => self.glued_here.0,
@@ -15,6 +37,7 @@
                 Some(found) => same_formula(wanted, found),
                 None => {
                     self.step(RESOLVE_STEPS)?;
+                    let given = effective(self.resolver_after(), &place.sheets.1, &CellAddr::at(place.section, place.row, place.name));
                     match given.formula {
                         Some(found) => same_formula(wanted, found),
                         // A cell the file does not hold reads its default formula: the drawing's that is that formula comes back as it.
@@ -40,11 +63,20 @@
                 }
             }
         }
+        Ok(())
+    }
+
+    /// A unit the file states the length in another way is the same value in another form.
+    pub(super) fn unit_in_another_form(&mut self, before: &Cell, after: Option<&Cell>) {
         if let (Some(unit), Some(found)) = (before.unit.as_deref(), after.and_then(|c| c.unit.as_deref()))
             && !unit.eq_ignore_ascii_case(found)
         {
             self.tally.as_values = true;
         }
+    }
+
+    /// What the cell holds that no field reads (an attribute of its own, a node inside it) is kept data.
+    pub(super) fn kept_cell_data(&mut self, place: &Place<'_>, before: &Cell, after: Option<&Cell>) {
         if let Some(found) = after
             && (!self.attrs_kept(&before.raw, &found.raw))
         {
@@ -52,3 +84,5 @@
                 format!("the attributes of the cell {:?}.{}", place.section.map(|(name, _)| cut(name)), cut(place.name))
             });
         }
+    }
+}

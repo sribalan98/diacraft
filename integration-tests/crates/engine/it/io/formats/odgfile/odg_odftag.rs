@@ -5,8 +5,8 @@
 use diacraft_doc::Document;
 use serde_json::json;
 
-use crate::odg_build::{Dir, Drawing, id_of, open_drawing};
 use crate::run;
+use crate::support::odg_build::{Dir, Drawing, id_of, open_drawing};
 
 /// A rectangle named `name` with the ids of the file's own, an attribute of another namespace and two children the reader keeps whole.
 fn rich(name: &str, x: f64) -> String {
@@ -27,7 +27,7 @@ fn names_on_page(doc: &Document) -> Vec<(u32, String)> {
 }
 
 /// A copy and a paste of a shape the file holds: the pasted shape keeps the attributes of another namespace and the children the file held for it, and holds neither of the
-/// ids, which name the original's element. The original holds both, as it did.
+/// ids, which name the original's element. The original holds both, unchanged.
 #[test]
 fn copy_and_paste_of_an_odf_shape_keeps_its_odf_values() {
     let dir = Dir::new();

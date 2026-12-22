@@ -1,9 +1,9 @@
-//! Issue 1: the window state a client reads right after `view.pan` or `view.zoom` describes the view after the command.
+//! The window state a client reads right after `view.pan` or `view.zoom` describes the view after the command.
 //!
-//! A program on the control channel sends `view.pan` and then `ui.inspect` at once. The window answers every request it has in a frame before it draws, so
-//! `ui.pageRect` (where the page was drawn) used to be the last frame's, while `ui.pointsPerInch` (the view itself) was the new one. A client that moved a page
-//! by the difference between what it read and what it wanted moved it by the wrong amount, and after a few rounds the page was off the drawing area.
-//! The page's rectangle is now worked out from the view, in the window state of every window command and of `ui.inspect` alike.
+//! A program on the control channel sends `view.pan` and then `ui.inspect` at once. The window answers every request it has in a frame before it
+//! draws, so `ui.pageRect` (where the page was drawn) and `ui.pointsPerInch` (the view itself) match: the page's rectangle is worked out from the
+//! view, in the window state of every window command and of `ui.inspect` alike. A client that moves a page by the difference between what it reads
+//! and what it wants moves it by the right amount.
 
 use serde_json::{Value, json};
 

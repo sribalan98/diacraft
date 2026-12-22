@@ -1,7 +1,11 @@
+use super::*;
+
+pub(super) fn words(glue: Option<&str>, snap: Option<&str>, extensions: Option<&str>, dynamic: Option<&str>) -> SnapWords {
     let a = |s: Option<&str>| s.map(Arc::<str>::from);
     SnapWords { glue: a(glue), snap: a(snap), extensions: a(extensions), dynamic_grid: a(dynamic), angles: Vec::new() }
 }
 
+pub(super) fn doc_with(words: &SnapWords) -> Document {
     let mut doc = Document::new_blank();
     doc.set_snap_words(words);
     doc
@@ -194,6 +198,11 @@ fn a_word_that_is_negative_or_past_32_bits_keeps_every_bit_it_holds() {
     let mut doc = doc_with(&words(None, Some("99999999999999999999"), None, None));
     assert!(!SnapSettings { grid: false, ..SnapSettings::default() }.apply(&mut doc));
 }
+
+#[test]
+fn a_part_gives_the_switches_and_the_strengths_and_no_option_of_a_word() {
+    // The options of the words are the file's own. An attribute of the part for one of them is not read (no compatibility with older
+    // DiaCraft), and the next change writes the child without it.
     let mut doc = Document::new_blank();
     assert!(doc.set_diacraft_child("snap", Some(&[("snap", "0"), ("alignment_box", "1"), ("guides", "0"), ("dynamic_grid", "0")])));
     let was = SnapSettings::of(&doc);
@@ -279,6 +288,7 @@ fn strength_pixels_reads_a_whole_number_from_0_to_999_and_nothing_else() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the angle in thousandths is below 720,000, exact in f64")]
 fn apply_then_of_gives_back_a_spread_of_settings_over_all_the_options() {
     // 400 settings over all 31 options, each written to the words and the part and read back, into a document with no words and one with the sample words.
     let mut seed = 0x9E37_79B9_7F4A_7C15u64;

@@ -1,7 +1,27 @@
+//! The results of the sets, as they are applied.
+
+use std::sync::Arc;
+
+use serde_json::{Map, Value, json};
+
+use crate::data_refresh::Matched;
+use crate::draw::data_linking::Decorated;
+use crate::draw::data_refresh as drawn;
+
+use super::{Outcome, not_completed};
+
+/// The results of the sets, as they are applied.
+pub(super) struct Applying {
+    /// The page to autolink on, and the `ID` new data graphics are above.
+    pub(super) page: Option<u32>,
+    pub(super) above: u32,
+    pub(super) results: Vec<Map<String, Value>>,
+    pub(super) done: Vec<u32>,
 }
 
 impl Applying {
     /// Puts what was read of data set `id` into `doc`, all of it or none of it.
+    pub(super) fn apply(&mut self, doc: &mut diacraft_doc::Document, id: u32, matched: Matched, said: Vec<String>, time: Option<Arc<str>>) -> bool {
         let rows = matched.rows.len();
         let mut trial = doc.clone();
         let outcome = drawn::apply(&mut trial, id, matched, time).and_then(|done| {
@@ -52,4 +72,3 @@ fn completed(done: &drawn::Refreshed, said: Vec<String>, rows: usize) -> Map<Str
     }
     out
 }
-

@@ -39,6 +39,7 @@ fn every_tile_name_is_a_word_its_preset_reads() {
 #[test]
 fn no_tile_ships_with_values_that_were_not_measured() {
     assert!(
+        REFLECTION_TILES.is_empty() && GLOW_TILES.is_empty() && SOFT_EDGES_TILES.is_empty() && BEVEL_TILES.is_empty() && ROTATION_3D_TILES.is_empty()
     );
     for none in [
         reflection_preset("none").is_some(),

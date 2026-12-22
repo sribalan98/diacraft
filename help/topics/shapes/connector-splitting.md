@@ -5,7 +5,7 @@ summary: Drop or move a shape onto a connector to put it between the two shapes 
 keywords: split, connector, insert, between, drop on line, break line, add step, flowchart, page setup, enable connector splitting, shapesplit, shapesplittable
 site: no
 ---
-When you drop a shape on a connector, DiaCraft puts the shape between the two shapes that the connector joined. The connector splits in two: one part runs from the first shape to the new one, and the other runs from the new shape to the second shape. This is the quick way to add a step in the middle of a flowchart.
+When you drop a shape on a connector, DiaCraft puts the shape between the two shapes that the connector joined. The connector splits in two: one part runs to the new shape, and the other runs on from it. This is the quick way to add a step in the middle of a flowchart.
 
 ## Split a connector {#split}
 
@@ -44,6 +44,8 @@ Only a straight line, level or upright, is placed this way. On a line with bends
 
 Splitting is on in a new drawing. To turn it off for a page, choose Design, then Page Setup, and on the Layout and Routing tab clear **Enable connector splitting**. The page keeps the setting when you save it.
 
-To keep one shape from splitting connectors, set its `ShapeSplit` cell to 0 in the ShapeSheet. To keep one connector from being split, set its `ShapeSplittable` cell to 0. The shapes of the built-in stencils and the connectors you draw hold 1, and a drawing you save keeps the cells. A drawing opened from a file follows the cells its shapes and masters hold.
+To keep one shape from splitting connectors, set its `ShapeSplit` cell to 0 in the ShapeSheet. To keep one connector from being split, set its `ShapeSplittable` cell to 0.
+
+The shapes of the built-in stencils and the connectors you draw hold 1, and a drawing you save keeps the cells. A drawing opened from a file follows the cells its shapes and masters hold.
 
 A script turns the page's setting on or off with [page.set_routing](cmd:page.set_routing) and its `split` value.

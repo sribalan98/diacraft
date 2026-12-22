@@ -6,8 +6,8 @@
 //! The glue is a drag law of the master's own (`hooks::arms`): the handle's cells read the other shape's centre through `LOCTOLOC`, so a recalculation carries it. A drop on
 //! no shape is the generic drag.
 
-use super::super::family_general::figure::{E, Facts, Path, Pen, Seg};
 use super::kit::{self, WHOLE, oval, rect};
+use crate::stencil::family_general::figure::{E, Facts, Path, Pen, Seg};
 use crate::stencil::network::glyphs;
 
 /// Draws a backbone (the bar of Ethernet, the ring of Ring network, the 3-D files' Cloud) and one arm for each of its "Connect To Network Device" handles: the handles come first in
@@ -53,3 +53,7 @@ pub(super) fn draw(local: &str, facts: &Facts, arms: usize, p: &mut Pen) {
         p.path(Path { segs, fill: false, stroke: true, hidden: None });
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_network/arms/tests.rs"]
+mod tests;

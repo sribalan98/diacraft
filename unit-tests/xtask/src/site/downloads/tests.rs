@@ -80,6 +80,7 @@ fn the_list_is_the_words_of_the_checksums_job_with_the_version_left_open() {
     );
     // An MCP bundle of the list is a file of the release and no download of the site: the four are all the list gives.
     assert!(!listed(WORKFLOW).unwrap().iter().any(|name| name.contains("mcp")));
+    // A word named by the tag (`$NAME`, which the file names were once made of) is no file of the list.
     for bad in [
         "",
         "expected=$(printf '%s\\n' \"diacraft-$VERSION-a\"",
@@ -124,6 +125,9 @@ fn a_link_that_is_not_a_file_of_the_release_of_the_version_is_refused() {
     let settings = settings();
     let good = link(&settings, "linux-arm64-targz");
     for (bad, said) in [
+        // The page of the latest release, which was the link before direct downloads.
+        (
+            good.replace(&direct_address(&settings, "diacraft-{version}-linux-aarch64.tar.gz"), "https://github.com/owner/drawing/releases/latest"),
             "not a file of the release v0.2.0",
         ),
         // A file of an older release.
@@ -132,6 +136,7 @@ fn a_link_that_is_not_a_file_of_the_release_of_the_version_is_refused() {
         (good.replace("owner/drawing", "other/drawing"), "not a file of the release v0.2.0"),
         // A file the workflow does not list.
         (good.replace("linux-aarch64.tar.gz", "linux-aarch64.tar.xz"), "does not list"),
+        // The name the file had before it was named as it is now, with the tag's `v` and the CPU as the site says it: the release has no such file.
         (good.replace("diacraft-0.2.0-linux-aarch64.tar.gz", "diacraft-v0.2.0-linux-arm64.tar.gz"), "does not list"),
         // A file in a folder under the release's, a query and a fragment.
         (good.replace("/diacraft-0.2.0-linux", "/x/diacraft-0.2.0-linux"), "not a file of the release v0.2.0"),
@@ -147,6 +152,7 @@ fn a_link_that_is_not_a_file_of_the_release_of_the_version_is_refused() {
     let error = check(&root.0, &root.0.join("site"), &settings, &pages(&root, r#"<a data-download="linux-arm64-targz">x</a>"#)).unwrap_err();
     assert!(error.contains("no href"), "{error}");
     // A link that names no download of the list.
+    let error = check(&root.0, &root.0.join("site"), &settings, &pages(&root, r#"<a data-download="linux-riscv-tgz" href="x">x</a>"#)).unwrap_err();
     assert!(error.contains("not one of the downloads"), "{error}");
 }
 
@@ -161,6 +167,7 @@ fn a_file_that_came_with_a_later_release_is_not_linked_by_the_pages_made_for_an_
     settings.assets.values_mut().for_each(String::clear);
     let rpm = "diacraft-{version}-linux-x86_64.rpm";
     settings.assets.insert("linux-x86_64-rpm".into(), rpm.into());
+    let anchor = |href: &str| format!(r#"<a data-repo="/releases/download" href="{href}" data-download="linux-x86_64-rpm" data-asset="{rpm}">x</a>"#);
     let site = root.0.join("site");
     // Before 0.2.4 the link is the page of the release, and the file is a dead download.
     let before = Settings { version: "0.2.3".into(), ..settings.clone() };

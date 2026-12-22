@@ -5,6 +5,59 @@ use diacraft_formula::{BinaryOp, Expr, PERCENT_FUNCTION, ParseErrorKind, UnaryOp
 
 use crate::{bin, err, n, neg, ok, shape};
 
+const TABLE: &str = include_str!("grammar.tsv");
+
+fn rows_for(case: &str) -> Vec<diacraft_testkit_base::tsv::Row> {
+    diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect()
+}
+
+fn operator(name: &str) -> BinaryOp {
+    match name {
+        "Add" => BinaryOp::Add,
+        "Sub" => BinaryOp::Sub,
+        "Mul" => BinaryOp::Mul,
+        "Div" => BinaryOp::Div,
+        "Pow" => BinaryOp::Pow,
+        "Cat" => BinaryOp::Cat,
+        "Lt" => BinaryOp::Lt,
+        "Le" => BinaryOp::Le,
+        "Gt" => BinaryOp::Gt,
+        "Ge" => BinaryOp::Ge,
+        "Eq" => BinaryOp::Eq,
+        "Ne" => BinaryOp::Ne,
+        "ExactLt" => BinaryOp::ExactLt,
+        "ExactLe" => BinaryOp::ExactLe,
+        "ExactGt" => BinaryOp::ExactGt,
+        "ExactGe" => BinaryOp::ExactGe,
+        "ExactEq" => BinaryOp::ExactEq,
+        "ExactNe" => BinaryOp::ExactNe,
+        other => panic!("grammar.tsv: unknown operator {other:?}"),
+    }
+}
+
+fn error_kind(name: &str) -> ParseErrorKind {
+    match name {
+        "Empty" => ParseErrorKind::Empty,
+        "TooLong" => ParseErrorKind::TooLong,
+        "TooDeep" => ParseErrorKind::TooDeep,
+        "TooManyNodes" => ParseErrorKind::TooManyNodes,
+        "UnexpectedEnd" => ParseErrorKind::UnexpectedEnd,
+        "ExpectedOperand" => ParseErrorKind::ExpectedOperand,
+        "ExpectedOperator" => ParseErrorKind::ExpectedOperator,
+        "ExpectedCloseParen" => ParseErrorKind::ExpectedCloseParen,
+        "ExpectedArgumentSeparator" => ParseErrorKind::ExpectedArgumentSeparator,
+        "UnterminatedString" => ParseErrorKind::UnterminatedString,
+        "BadQuotedName" => ParseErrorKind::BadQuotedName,
+        "BadIndex" => ParseErrorKind::BadIndex,
+        "BadName" => ParseErrorKind::BadName,
+        "BadNumber" => ParseErrorKind::BadNumber,
+        "NumberOutOfRange" => ParseErrorKind::NumberOutOfRange,
+        "BadHash" => ParseErrorKind::BadHash,
+        "BadGuid" => ParseErrorKind::BadGuid,
+        other => panic!("grammar.tsv: unknown error kind {other:?}"),
+    }
+}
+
 #[test]
 fn a_typed_equals_sign_is_not_part_of_the_formula() {
     // Typed input may begin with one `=`; the file grammar has none. Same parse, and the source keeps what was given.
@@ -184,23 +237,9 @@ fn the_exact_comparisons_in_symbols_and_in_words() {
     assert_eq!(ok("5 GT 2"), ok("5 _GT_ 2"));
     assert_eq!(shape("5 GT 2"), "(_GT_ 5 2)");
     assert_eq!(shape("1 + 1 _EQ_ 2"), "(_EQ_ (+ 1 1) 2)");
-    for (src, op) in [
-        ("a _LT_ b", BinaryOp::ExactLt),
-        ("a _LE_ b", BinaryOp::ExactLe),
-        ("a _GT_ b", BinaryOp::ExactGt),
-        ("a _GE_ b", BinaryOp::ExactGe),
-        ("a _EQ_ b", BinaryOp::ExactEq),
-        ("a _NE_ b", BinaryOp::ExactNe),
-        ("a LT b", BinaryOp::ExactLt),
-        ("a LE b", BinaryOp::ExactLe),
-        ("a GT b", BinaryOp::ExactGt),
-        ("a GE b", BinaryOp::ExactGe),
-        ("a EQ b", BinaryOp::ExactEq),
-        ("a NE b", BinaryOp::ExactNe),
-        ("a gt b", BinaryOp::ExactGt),
-        ("a _gt_ b", BinaryOp::ExactGt),
-        ("a _Eq_ b", BinaryOp::ExactEq),
-    ] {
+    for row in rows_for("the_exact_comparisons_in_symbols_and_in_words") {
+        let src = row.get("src");
+        let op = operator(row.get("op"));
         let Expr::Binary(got, ..) = ok(src) else { panic!("{src}") };
         assert_eq!(got, op, "{src}");
     }
@@ -238,23 +277,12 @@ fn white_space_may_separate_tokens_and_may_be_left_out() {
 #[test]
 fn every_operator_symbol_and_its_rank() {
     // The table, and R13.
-    let table = [
-        ("a^b", BinaryOp::Pow, 3),
-        ("a*b", BinaryOp::Mul, 4),
-        ("a/b", BinaryOp::Div, 4),
-        ("a+b", BinaryOp::Add, 5),
-        ("a-b", BinaryOp::Sub, 5),
-        ("a&b", BinaryOp::Cat, 6),
-        ("a<b", BinaryOp::Lt, 7),
-        ("a<=b", BinaryOp::Le, 7),
-        ("a>b", BinaryOp::Gt, 7),
-        ("a>=b", BinaryOp::Ge, 7),
-        ("a=b", BinaryOp::Eq, 8),
-        ("a<>b", BinaryOp::Ne, 8),
-    ];
     // Glued to its operands a word is one name, not an operator.
     assert_eq!(shape("a_LT_b"), "@a_LT_b");
-    for (src, op, rank) in table {
+    for row in rows_for("every_operator_symbol_and_its_rank") {
+        let src = row.get("src");
+        let op = operator(row.get("op"));
+        let rank = u8::try_from(row.i64("rank")).unwrap();
         let Expr::Binary(got, ..) = ok(src) else { panic!("{src}") };
         assert_eq!(got, op, "{src}");
         assert_eq!(op.rank(), rank, "{src}");
@@ -279,28 +307,11 @@ fn every_operator_symbol_and_its_rank() {
 #[test]
 fn all_the_function_spellings_of_the_operators_are_calls() {
     // The table, all 20: no operator is rewritten as its call, and no call as its operator. The call is read like any other.
-    let table = [
-        ("_ADD(13, 29)", "_ADD", "+"),
-        ("_CAT(\"x\", 5)", "_CAT", "&"),
-        ("_DIV(6, 2 in)", "_DIV", "/"),
-        ("_EEQ(1, 2)", "_EEQ", "_EQ_"),
-        ("_EGE(1, 2)", "_EGE", "_GE_"),
-        ("_EGT(1, 2)", "_EGT", "_GT_"),
-        ("_ELE(1, 2)", "_ELE", "_LE_"),
-        ("_ELT(1, 2)", "_ELT", "_LT_"),
-        ("_ENE(1, 2)", "_ENE", "_NE_"),
-        ("_FEQ(1, 2)", "_FEQ", "="),
-        ("_FGE(1, 2)", "_FGE", ">="),
-        ("_FGT(13, 29)", "_FGT", ">"),
-        ("_FLE(1, 2)", "_FLE", "<="),
-        ("_FLT(1, 2)", "_FLT", "<"),
-        ("_FNE(1, 2)", "_FNE", "<>"),
-        ("_MUL(1, 2)", "_MUL", "*"),
-        ("_SUB(1, 2)", "_SUB", "-"),
-        ("POW(1, 2)", "POW", "^"),
-    ];
     let mut seen = 0;
-    for (src, call, symbol) in table {
+    for row in rows_for("all_the_function_spellings_of_the_operators_are_calls") {
+        let src = row.get("src");
+        let call = row.get("call");
+        let symbol = row.get("symbol");
         let Expr::Call(c) = ok(src) else { panic!("{src}") };
         assert!(c.is(call) && c.args.len() == 2 && c.args.iter().all(Option::is_some), "{src}");
         // And the operator knows its function spelling, so `calc` can use one table for both.
@@ -345,18 +356,10 @@ fn brackets_leave_no_node_only_their_shape() {
 
 #[test]
 fn syntax_errors_say_where() {
-    for (src, kind, offset) in [
-        ("1 +", ParseErrorKind::UnexpectedEnd, 3),
-        ("1 + * 2", ParseErrorKind::ExpectedOperand, 4),
-        ("1 2", ParseErrorKind::ExpectedOperator, 2),
-        ("F(1 2)", ParseErrorKind::ExpectedArgumentSeparator, 4),
-        ("F(1", ParseErrorKind::ExpectedArgumentSeparator, 3),
-        ("F(", ParseErrorKind::UnexpectedEnd, 2),
-        ("1 ? 2", ParseErrorKind::ExpectedOperator, 2),
-        ("?", ParseErrorKind::ExpectedOperand, 0),
-        ("1;2", ParseErrorKind::ExpectedOperator, 1),
-        ("F(1;2)", ParseErrorKind::ExpectedArgumentSeparator, 3),
-    ] {
+    for row in rows_for("syntax_errors_say_where") {
+        let src = row.get("src");
+        let kind = error_kind(row.get("kind"));
+        let offset = usize::try_from(row.i64("offset")).unwrap();
         let e = err(src);
         assert_eq!((e.kind, e.offset), (kind, offset), "{src:?}: {e}");
         assert!(e.to_string().contains(&format!("byte {offset}")), "{e}");
@@ -377,27 +380,9 @@ fn a_semicolon_is_not_a_separator() {
 fn blanks_may_be_left_out_around_the_underscored_comparisons() {
     // `_GT_` is spelled with its own underscores, so it ends where they do, whatever follows. Blanks go in either place, and
     // `1_GT_(2)` already read; `5_GT_2` did not, as the digit ran into the name.
-    for (src, expect) in [
-        ("5_GT_2", "(_GT_ 5 2)"),
-        ("(1)_GT_2", "(_GT_ 1 2)"),
-        ("1 _GT_2", "(_GT_ 1 2)"),
-        ("1_GT_ 2", "(_GT_ 1 2)"),
-        ("1_GT_(2)", "(_GT_ 1 2)"),
-        ("1_GT_2", "(_GT_ 1 2)"),
-        ("1_LT_2", "(_LT_ 1 2)"),
-        ("1_LE_2", "(_LE_ 1 2)"),
-        ("1_GE_2", "(_GE_ 1 2)"),
-        ("1_EQ_2", "(_EQ_ 1 2)"),
-        ("1_NE_2", "(_NE_ 1 2)"),
-        ("1_gt_2", "(_GT_ 1 2)"),
-        ("F(1)_EQ_2", "(_EQ_ (call F 1) 2)"),
-        ("a _EQ_b", "(_EQ_ @a @b)"),
-        ("a _EQ_b _NE_c", "(_NE_ (_EQ_ @a @b) @c)"),
-        ("1 in_gt_2 in", "(_GT_ 1IN 2IN)"),
-        ("\"a\"_EQ_\"b\"", "(_EQ_ \"a\" \"b\")"),
-        ("-1_LT_-2", "(_LT_ (neg 1) (neg 2))"),
-        ("1+1_EQ_2", "(_EQ_ (+ 1 1) 2)"),
-    ] {
+    for row in rows_for("blanks_may_be_left_out_around_the_underscored_comparisons") {
+        let src = row.get("src");
+        let expect = row.get("expect");
         assert_eq!(shape(src), expect, "{src}");
     }
     // A name that has the word inside it is a name: `a_GT_b` is one; the words without underscores need blanks.

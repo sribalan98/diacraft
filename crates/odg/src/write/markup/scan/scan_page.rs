@@ -1,3 +1,8 @@
+//! A page of the part: a `draw:page` of `content.xml`, or a `style:master-page` of `styles.xml`.
+
+use crate::write::markup::scan::LayerTag;
+use crate::write::markup::scan::ScanShape;
+
 /// A page of the part: a `draw:page` of `content.xml`, or a `style:master-page` of `styles.xml`.
 #[derive(Debug, Default)]
 pub(crate) struct ScanPage {
@@ -20,13 +25,18 @@ pub(crate) struct ScanPage {
     /// The page's shape elements in document order: the one numbered `n` is `shapes[n - 1]`.
     pub shapes: Vec<ScanShape>,
     /// Where the page's leading children end that the ODF 1.4 schema puts before its shapes (`svg:title`, `svg:desc`, `draw:layer-set`, `office:forms`), when it has any before its
+    /// first shape: a shape put first on the page goes after them (the forms of 96 visits were written after the shapes, which the schema refuses).
+    pub first_place: Option<usize>,
+    /// The declarations the page's own start tag makes (prefix and URI, in order), when the page is a child of the element whose bindings `Scopes::holder_binding` gives: what is
     /// bound where a new shape is put in it is these over those. `None` for a page of any other holder.
     pub ns: Option<Vec<(String, String)>>,
     /// The `draw:layer` elements of the page's own layer set (its first `draw:layer-set`, the one the reader makes its `Layer` rows of) that the reader makes rows of, in order,
+    /// when the scan was asked for them (`Ask::page_layers`): what a save that changes a flag of one writes on.
     pub layers: Vec<LayerTag>,
     /// Where the scan is in the page's layer sets: 0 before the first, 1 inside it, 2 after it.
     pub layer_sets: u8,
     /// The page's annotation children (`office:annotation`, or LibreOffice's `officeooo:annotation`), each as where its unit starts (the white space before it) and where it ends, in
+    /// order, when the scan was asked for them (`Ask::annotation_pages`): what a save that rewrites the page's comments takes out.
     pub annotations: Vec<(usize, usize)>,
     /// The prefixes the page's own start tag declares: an annotation written in the page is not written under one of them for a namespace it does not name.
     pub declared: Vec<String>,
@@ -38,4 +48,3 @@ impl ScanPage {
         self.shapes.get((ordinal as usize).checked_sub(1)?)
     }
 }
-

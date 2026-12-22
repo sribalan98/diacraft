@@ -24,6 +24,7 @@ enum Glyph {
 }
 
 /// Draws the desktop master of `wf`.
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(in crate::stencil) fn draw(wf: &Wf, k: &mut Kit) {
     match wf.kind() {
         "dialog-form" => window(k, &[Glyph::Close]),
@@ -157,6 +158,7 @@ fn glyph(g: Glyph) -> Vec<Path> {
 }
 
 /// A window: the frame (the group's own outline), a title bar with the title at its left, and the title-bar buttons at its right.
+#[expect(clippy::cast_precision_loss, reason = "a window has at most three title buttons, exact in f64")]
 fn window(k: &mut Kit, buttons: &[Glyph]) {
     k.path(rounded(k.wf.look.rounding_in * 25.4, false));
     k.add(noline(fill(part("Title bar", (Span::S(0.0, 1.0), Span::End(0.0, TITLE_MM)), vec![rect(0.0, 0.0, 1.0, 1.0)]), kit::SHADE)));

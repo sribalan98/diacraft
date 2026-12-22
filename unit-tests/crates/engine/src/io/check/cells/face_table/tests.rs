@@ -1,3 +1,6 @@
+use super::*;
+
+use super::super::tests::tabled;
 
 #[test]
 fn a_face_table_finds_the_first_face_of_an_id_and_else_the_face_at_that_place() {
@@ -11,4 +14,3 @@ fn a_face_table_finds_the_first_face_of_an_id_and_else_the_face_at_that_place() 
     assert_eq!(table.face_of("1.5"), None);
     assert_eq!(table.face_of("-1"), None);
 }
-

@@ -1,4 +1,4 @@
-//! GATEDE7D-HELD-PSTYLE, a regression of the guard for held paragraph face names: after an `.odg` has gone through `.diacraft` and come back, every paragraph of an automatic
+//! After an `.odg` has gone through `.diacraft` and come back, every paragraph of an automatic
 //! paragraph style is written with a style that carries the text properties the file's style stated (`style:font-name`, `fo:font-size`), **whether the paragraph's text is in a span or bare**.
 //! A paragraph that shares its style with another and lost them is drawn in the default style's face and size by every other reader.
 //!
@@ -9,9 +9,9 @@
 
 use serde_json::json;
 
-use crate::native_common::{Dir, opened, pinned};
-use crate::odg_build::{DRAWING, Drawing, package, part_of};
 use crate::run;
+use crate::support::native_common::{Dir, opened, pinned};
+use crate::support::odg_build::{DRAWING, Drawing, package, part_of};
 
 /// Two faces of two families.
 const FACES: &str = concat!(
@@ -190,7 +190,7 @@ fn problems(what: &str, file: &[u8]) -> Vec<String> {
     found
 }
 
-/// **The plain visit**: red on de7d53ce, where the paragraph of the rectangle that comes second is written with a style of its own (`P4`) that holds the paragraph properties alone.
+/// **The plain visit**: no style is added to the one the file gave the paragraph of the rectangle that comes second.
 #[test]
 fn the_plain_visit_gives_both_paragraphs_the_text_properties_of_their_style() {
     let found: Vec<String> = sources().into_iter().flat_map(|(what, name, source)| problems(&what, &visit(&Dir::new(), name, &source))).collect();
@@ -205,14 +205,14 @@ fn saving_as_diacraft_and_then_as_odg_gives_both_paragraphs_the_text_properties_
     assert!(found.is_empty(), "{found:#?}");
 }
 
-/// **The crossing through VSDX** (GATE1622-CROSS-FONTNAME's way) keeps them too: the text properties of the style ride through the drawing of the other format.
+/// **The crossing through VSDX** keeps them too: the text properties of the style ride through the drawing of the other format.
 #[test]
 fn the_crossing_through_vsdx_gives_both_paragraphs_the_text_properties_of_their_style() {
     let found: Vec<String> = sources().into_iter().flat_map(|(what, name, source)| problems(&what, &cross(&Dir::new(), name, &source))).collect();
     assert!(found.is_empty(), "{found:#?}");
 }
 
-/// The paragraphs still share the one style the file gave them: the visit makes no style a drawing program would list twice, and a second visit of what came back is the same.
+/// The paragraphs share the one style the file gave them: the visit makes no style a drawing program would list twice, and a second visit of what came back is the same.
 #[test]
 fn the_paragraphs_still_share_the_one_style_and_a_second_visit_is_the_same() {
     for (what, name, source) in sources() {
@@ -224,7 +224,7 @@ fn the_paragraphs_still_share_the_one_style_and_a_second_visit_is_the_same() {
     }
 }
 
-/// An edit after the visit is written from the cells and still names the style whose text properties the file stated: the control of the class.
+/// An edit after the visit is written from the cells and names the style whose text properties the file stated: the control of the class.
 #[test]
 fn a_visited_drawing_that_is_edited_keeps_the_text_properties_of_the_style() {
     let dir = Dir::new();

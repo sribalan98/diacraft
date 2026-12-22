@@ -1,13 +1,12 @@
 //! The patch of the parts of pages and masters on more than one thread: what an edit that touched the shapes of several pages costs is the patch of each page's tree, which are
-//! independent of one another, so they are made together and put in the plan in the order the pages have. See [`super::write_with_threads`].
+//! independent of one another, so they are made together and put in the plan in the order the pages have. See [`crate::write::write_with_threads`].
 
 use diacraft_doc::{Connects, ShapeList};
 use diacraft_opc::xml::{El, Node};
 
 use super::build::{self, connects_el, shapes_el};
-use super::parts::Tree;
-use super::{R, WriteError, patch};
 use crate::ns::Scope;
+use crate::write::{R, WriteError, trees::patch};
 
 /// The most bytes that the trees of the page and master parts being patched at once may take together: a tree of a part is many times its bytes (a read of the file holds the same), and a save
 /// that patches the three pages of a drawing at once holds three. A part charged more than this is patched when no other is.
@@ -16,42 +15,32 @@ const REWRITE_WINDOW: usize = 640 << 20;
 /// What a tree of a part is charged, in bytes of tree for each byte of the part: measured on pages of the reader's own diagram shapes (a part of 6.6 MB took 66 MB of tree and its bytes).
 const TREE_PER_PART_BYTE: usize = 10;
 
-/// A page or master part to patch: its name, what its root must be, and the shapes and connects it had and has. What [`Plan::rewrite_all`] runs: a function of these and of the bytes of the part,
+/// A page or master part to patch: its name, what its root must be, and the shapes and connects it had and has. What `Plan::rewrite_all` runs: a function of these and of the bytes of the part,
 /// so that it may run on any thread.
-pub(super) struct Rewrite<'r> {
-    pub(super) part: String,
-    pub(super) root: &'static str,
-    pub(super) shapes: (&'r ShapeList, &'r ShapeList),
-    pub(super) connects: (&'r Connects, &'r Connects),
+pub(in crate::write) struct Rewrite<'r> {
+    pub(in crate::write) part: String,
+    pub(in crate::write) root: &'static str,
+    pub(in crate::write) shapes: (&'r ShapeList, &'r ShapeList),
+    pub(in crate::write) connects: (&'r Connects, &'r Connects),
     /// The new shapes name relationships the save made in the part's relationships (pictures new to the page: `page_rows::Plan::dress_new_pictures`): their `Rel`s need the prefix `r`.
-    pub(super) rels_made: bool,
+    pub(in crate::write) rels_made: bool,
 }
 
 impl Rewrite<'_> {
     /// The bytes of tree that patching a part of `bytes` bytes holds, for the window of the patches in flight.
-    pub(super) fn charge(&self, bytes: usize) -> usize {
+    pub(in crate::write) fn charge(&self, bytes: usize) -> usize {
         bytes.saturating_mul(TREE_PER_PART_BYTE)
     }
 
     /// The part patched at the shapes and connects that differ: the tree of `bytes`, with the shapes and the connects changed as [`patch`] changes them, written again.
-    pub(super) fn run(&self, bytes: &[u8]) -> R<Vec<u8>> {
-        #[cfg(test)]
-        #[allow(clippy::panic)] // the hook of a unit test of a worker that panics
-        if self.root == "Panics" {
-            panic!("a part of a test that panics");
-        }
+    pub(in crate::write) fn run(&self, bytes: &[u8]) -> R<Vec<u8>> {
+        crate::fault::strike_rewrite(self.root);
         let (part, root, shapes) = (self.part.as_str(), self.root, self.shapes);
         // A derived record is no element of the part: the part had none for it and is given none.
         let written = (self.connects.0.written(), self.connects.1.written());
         let connects = (&written.0, &written.1);
-        let held_bytes = bytes.len() as u64;
-        let mut tree = Tree::parse(part, bytes)?;
-        // The part holds what the file has of it, and what the shapes made new add is held to what is left of what a read takes of one part.
-        let _room = build::PartRoom::enter(build::tally(&tree.root.children).0, held_bytes);
+        let (mut tree, _room) = build::open_tree(part, Some(bytes), root, "a page or master part is not in the file")?;
         let sc = Scope::empty().enter(&tree.root);
-        if !sc.is(&tree.root, root) {
-            return Err(WriteError::Mismatch("a page or master part has another root"));
-        }
         // A `Rel` the save writes names its relationship by the prefix `r`: a root that binds none is given the binding, and one that binds it elsewhere has each `Rel` declare its own
         // (`build::ForeignR`), as a part the writer makes does.
         let foreign_r = tree.root.attr("xmlns:r").is_some_and(|uri| uri != crate::ns::NS_REL);
@@ -107,7 +96,7 @@ impl Rewrite<'_> {
 
 /// The parts of `work` (a job and the bytes of its part) patched on up to `threads` threads, in the order of `work`: the first that failed is the error, and a worker that panicked is
 /// [`WriteError::Worker`] in its place. The trees in flight are held to [`REWRITE_WINDOW`].
-pub(super) fn patch_together(threads: usize, work: &[(&Rewrite<'_>, &[u8])]) -> R<Vec<Vec<u8>>> {
+pub(in crate::write) fn patch_together(threads: usize, work: &[(&Rewrite<'_>, &[u8])]) -> R<Vec<Vec<u8>>> {
     let mut tasks: Vec<diacraft_container::par::Ordered<'_, R<Vec<u8>>>> = Vec::new();
     tasks.try_reserve_exact(work.len()).map_err(|_| WriteError::Limit("the parts to patch do not fit in memory"))?;
     for &(job, bytes) in work {
@@ -122,5 +111,5 @@ pub(super) fn patch_together(threads: usize, work: &[(&Rewrite<'_>, &[u8])]) -> 
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/vsdx/src/write/trees/par/tests.rs"]
+mod tests;

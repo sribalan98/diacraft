@@ -1,12 +1,11 @@
 //! The engine's `.odg` path: `file.open` sniffs an OpenDocument drawing, `file.save` and `file.save_as` splice an edit into its bytes and
-//! write them, and the session keeps the file it wrote with the index the writer gave, so that a drawing saved twice is no edit the second time (Ruling
-//!). The drawings are built by hand from the standard (`odg_build.rs`); what is read back is read by the `odg` crate's reader.
+//! write them, and the session keeps the file it wrote with the index the writer gave, so that a drawing saved twice is no edit the second time. The drawings are built by hand from the standard (`odg_build.rs`); what is read back is read by the `odg` crate's reader.
 
 use diacraft_doc::Document;
 use diacraft_engine::{EngineError, Session};
 use serde_json::{Value, json};
 
-use crate::odg_build::{
+use crate::support::odg_build::{
     Dir, Drawing, content_of, frame_of, glued, id_of, names_of, open_drawing, part_bytes, part_of, read_back, rect, rect_on, same_frame,
 };
 use crate::{check_session, run};
@@ -61,7 +60,7 @@ pub fn assert_clean(saved: &Value, what: &str) {
     if saved.get("form").is_none() {
         return;
     }
-    if let Err(why) = crate::save_check_odg_splice::names_nothing(saved) {
+    if let Err(why) = crate::io::check::save_check_odg_splice::names_nothing(saved) {
         panic!("{what}: {why}");
     }
 }
@@ -453,7 +452,7 @@ fn a_connector_of_the_file_follows_a_shape_that_is_moved_and_saves_again_as_no_e
     let page = s.document().unwrap().pages.get(0).unwrap().clone();
     assert_eq!(page.connects.len(), 2, "the connector is glued at both ends: {:?}", page.connects);
     let before = dir.read("a.odg");
-    crate::odg_file::shift(&mut s, "A", 0.0, -1.0);
+    crate::io::formats::odgfile::odg_file::shift(&mut s, "A", 0.0, -1.0);
     assert_eq!(save(&mut s)["edited"], true);
     assert_ne!(dir.read("a.odg"), before);
     assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
@@ -464,8 +463,8 @@ fn a_connector_of_the_file_follows_a_shape_that_is_moved_and_saves_again_as_no_e
     assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
 }
 
-/// Every master of the built-in stencils of the first batches that drops as a shape of its own, dropped on its own and saved: all ninety-one are written (the six of the Organization Chart Shapes, among them) (ten of the original thirty natively, twenty by DiaCraft's
-/// extension, and the twenty of: a gate that refused them is gone), saved, read back and saved again with no edit; and the drop
+/// Every master of the built-in stencils of the first batches that drops as a shape of its own, dropped on its own and saved: all ninety-one are written (the six of the Organization Chart Shapes among them) (ten of the original thirty natively, twenty by DiaCraft's
+/// extension, and the twenty of the stencil libraries), saved, read back and saved again with no edit; and the drop
 /// warns of nothing. (`odg_stencils.rs` compares each with the session's by what it draws and where it connects.)
 #[test]
 fn each_master_of_the_built_in_stencils_is_saved_and_the_drop_of_none_warns() {
@@ -508,7 +507,7 @@ fn each_master_of_the_built_in_stencils_is_saved_and_the_drop_of_none_warns() {
 /// to. (A master whose connection points or outline are not the plain ones is the other thing: the extension carries them.) **The connector carries one removal and its
 /// outline**: `connector.add` gives it no connection points, and the reader gives every shape four; and its outline holds `NoFill` 1, which the reader gives a
 /// segment's outline nowhere. **And its two cells that make it one the VSDX application routes** (`ObjType` 2 and `GlueType` 2, which an `.odg` cannot say), **and `ShapeSplittable` 1**
-/// (the owner's ruling of 2026-11-30: a connector DiaCraft makes may be split).
+/// (a connector DiaCraft makes may be split).
 #[test]
 fn what_the_engine_drops_and_draws_is_saved_with_the_links_to_its_masters_and_nothing_else_in_diacrafts_namespace() {
     let dir = Dir::new();

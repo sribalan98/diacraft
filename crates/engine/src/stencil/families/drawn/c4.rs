@@ -1,27 +1,21 @@
-//! C4 Model (`c4`, GUID series 16): twelve masters for software architecture diagrams, drawn in code (the design's section 6.3).
+//! C4 Model (`c4`, GUID series 16): twelve masters for software architecture diagrams, drawn in code (of
+//!). The model prescribes no notation, so
+//! the figures, colours and line are DiaCraft's own plain geometry, and no product's icon or mark is drawn; C4 is an extra with no parity row
+//! And its pages are under CC BY 4.0 (`docs/provenance.md`).
 //!
-//! **Our own extra.** The C4 model prescribes no notation: it asks that a diagram say what every shape, colour, border and line means, and gives each element a name, a type, a technology
-//! and a short description. The figures, the colours and the line are DiaCraft's own, drawn from plain geometry (a rounded box, a cylinder, a person made of a circle over a box), and no icon or mark of
-//! any product is drawn. The model has no row in the parity check list. The notation pages are published under CC BY 4.0 (`docs/provenance.md`).
-//!
-//! * **The elements** (a Person, a Software System, a Container, a Component, a Database Container, a Queue Container and an Infrastructure Node) show three **fields of their Shape Data**, as the
-//!   organization chart's positions show two: the name (bold, 11 points), the type line `[<Kind>: <Technology>]` (8 points, the colon and the technology left out when the technology is empty) and
-//!   the description (9 points). A person and a software system have no technology: their type line is the kind alone. An element that carries an accent has an `External` truth value, which turns
-//!   its fill grey.
-//! * **The accents** follow the theme (`THEMEVAL("AccentColor", ...)` with our default, one base blue and one grey, design section 4.7) and have those defaults with no theme. Text on a dark fill is
-//!   light; the Component is a tint of the blue and its text dark, until it is external.
-//! * **The boundary and the deployment node are containers** (`Role::Container`): a shape dropped inside joins them and a move takes it along, and their outline is their master's. Their label sits at
-//!   the bottom left, as the model's examples have it: a dress has no paragraph alignment, so it is a block at the bottom left whose text is centred in it.
-//! * **The title and the key** are shapes no connector joins (`Role::Pointless`: no connection point). The title is text only; the key is a group of five sample boxes and its own title.
-//! * **The relationship** is a line with an arrowhead at its end, dashed (a choice of ours, which the model allows), whose label is its description over its technology in brackets, on a white
-//!   background so that the dashes do not run through the words.
-//! * **The masters stand in the order of the Shapes window:** the Quick Shapes are the first four that are no line, the Person, the Software System, the Container and the Component.
-//!
-//! Every formula of a dress has no value in the table: the master's build settles it (`dress.rs`), so a cached value is what the formula gives at the master's default Shape Data.
+//! An element shows three fields of its Shape Data, its accents follow the theme with DiaCraft's defaults, the boundary and
+//! the deployment node are containers (`Role::Container`), the title and the key are joined by no connector (`Role::Pointless`)
+//! and the relationship is dashed. The masters stand in the Shapes window's order, the Quick Shapes the first
+//! four that are no line. A dress's formula has no value in the table: the master's build settles it (`dress.rs`), so a cached value is what the
+//! formula gives at the default Shape Data.
 
-use super::container::Side;
-use super::group_master::{MemberFrame, MemberSpec};
-use super::{
+mod keywords;
+
+pub(in crate::stencil) use keywords::keywords;
+
+use crate::stencil::container::Side;
+use crate::stencil::group_master::{MemberFrame, MemberSpec};
+use crate::stencil::{
     CharRow, Co, ConnectorLook, Dress, FieldDef, FieldKind, FieldText, Flag, LineEnd, MasterSpec, More, Outline, OwnedPath, Point, Role, SIDES, Seg,
     TextBox, TextSpec, fh, fr, fw, kit, pc,
 };
@@ -49,6 +43,7 @@ macro_rules! more {
         static $name: More = More { dress: Some(&$dress), hidden: false, brings: &[] };
     };
 }
+
 more!(PERSON_MORE, PERSON_DRESS);
 more!(SYSTEM_MORE, SYSTEM_DRESS);
 more!(CONTAINER_MORE, CONTAINER_DRESS);
@@ -65,7 +60,7 @@ more!(RELATIONSHIP_MORE, RELATIONSHIP_DRESS);
 /// The series of this stencil's masters in their GUIDs (`MasterSpec::guid`).
 const SERIES: u16 = 16;
 
-// ---- colours (design section 4.7) ------------------------------------------------------------------------------------------------------
+// ---- colours ------------------------------------------------------------------------------------------------------
 
 /// The base blue and the grey are ours; a theme's accent replaces the blue, and its dark colour the grey.
 const BLUE: &str = "THEMEVAL(\"AccentColor\",RGB(58,127,192))";
@@ -100,8 +95,10 @@ static PLAIN_CHARS: [CharRow; 3] = element_chars(None);
 // ---- Shape Data ------------------------------------------------------------------------------------------------------------------
 
 const NAME: FieldDef = FieldDef { row: "Name", label: "Name", kind: FieldKind::String, value: "Name", prompt: "The element's name" };
+
 const TECHNOLOGY: FieldDef =
     FieldDef { row: "Technology", label: "Technology", kind: FieldKind::String, value: "", prompt: "The technology it is built with, or runs on" };
+
 const DESCRIPTION: FieldDef = FieldDef {
     row: "Description",
     label: "Description",
@@ -109,6 +106,7 @@ const DESCRIPTION: FieldDef = FieldDef {
     value: "Description",
     prompt: "A short description of its responsibilities",
 };
+
 const EXTERNAL: FieldDef = FieldDef {
     row: "External",
     label: "External",
@@ -162,6 +160,7 @@ static COMPONENT_DRESS: Dress = element(COMPONENT_FILL, &COMPONENT_TEXT, &TINT_C
 /// A database is a container: the same kind, the same technology.
 static DATABASE_DRESS: Dress = element(CONTAINER_FILL, &CONTAINER_TEXT, &LIGHT_CHARS, &WITH_TECHNOLOGY);
 static QUEUE_DRESS: Dress = element(CONTAINER_FILL, &CONTAINER_TEXT, &LIGHT_CHARS, &WITH_TECHNOLOGY);
+
 /// An infrastructure node keeps the style's fill: a plain box, whatever theme the page has.
 static INFRASTRUCTURE_DRESS: Dress =
     Dress { text: TextSpec::Fields(&INFRASTRUCTURE_TEXT), chars: &PLAIN_CHARS, data: &INFRASTRUCTURE_DATA, obj_type: Some(1), ..Dress::NONE };
@@ -173,7 +172,9 @@ static BOUNDARY_TEXT: [FieldText; 2] = [
     FieldText { formula: "Prop.Name", shown: "Name", char_row: 0, line_after: true },
     FieldText { formula: "\"[\"&Prop.Kind&\"]\"", shown: "[Software System]", char_row: 1, line_after: false },
 ];
+
 static BOUNDARY_CHARS: [CharRow; 2] = [CharRow { size_pt: 11.0, style: 1, color: None }, CharRow { size_pt: 8.0, style: 0, color: None }];
+
 static BOUNDARY_DATA: [FieldDef; 2] = [
     NAME,
     FieldDef {
@@ -184,6 +185,7 @@ static BOUNDARY_DATA: [FieldDef; 2] = [
         prompt: "What the boundary encloses",
     },
 ];
+
 /// A boundary: a dashed outline round what it holds, with no fill, a container whose outline is its master's.
 static BOUNDARY_DRESS: Dress = Dress {
     fill_pattern: Some(0),
@@ -202,16 +204,19 @@ static NODE_TEXT: [FieldText; 3] = [
     FieldText { formula: typed!("Deployment Node"), shown: "[Deployment Node]", char_row: 1, line_after: true },
     FieldText { formula: "\"x \"&Prop.Instances", shown: "x 1", char_row: 2, line_after: false },
 ];
+
 static NODE_CHARS: [CharRow; 3] = [
     CharRow { size_pt: 11.0, style: 1, color: None },
     CharRow { size_pt: 8.0, style: 0, color: None },
     CharRow { size_pt: 8.0, style: 0, color: None },
 ];
+
 static NODE_DATA: [FieldDef; 3] = [
     NAME,
     TECHNOLOGY,
     FieldDef { row: "Instances", label: "Instances", kind: FieldKind::String, value: "1", prompt: "How many run, or a range such as 1-3" },
 ];
+
 /// A deployment node: a light tint of the accent, a container whose outline is its master's.
 static NODE_DRESS: Dress = Dress {
     fill: Some(NODE_FILL),
@@ -228,7 +233,9 @@ static TITLE_TEXT: [FieldText; 2] = [
     FieldText { formula: "\"[\"&Prop.Diagram&\"] \"&Prop.Title", shown: "[System Context] Title", char_row: 0, line_after: true },
     FieldText { formula: "Prop.Description", shown: "Description", char_row: 1, line_after: false },
 ];
+
 static TITLE_CHARS: [CharRow; 2] = [CharRow { size_pt: 12.0, style: 1, color: None }, CharRow { size_pt: 9.0, style: 0, color: None }];
+
 static TITLE_DATA: [FieldDef; 3] = [
     FieldDef {
         row: "Diagram",
@@ -240,6 +247,7 @@ static TITLE_DATA: [FieldDef; 3] = [
     FieldDef { row: "Title", label: "Title", kind: FieldKind::String, value: "Title", prompt: "What the diagram is about" },
     FieldDef { row: "Description", label: "Description", kind: FieldKind::String, value: "Description", prompt: "What the diagram shows" },
 ];
+
 /// A title: text only, no line and no fill, which no connector joins.
 static TITLE_DRESS: Dress = Dress {
     fill_pattern: Some(0),
@@ -256,7 +264,9 @@ static RELATIONSHIP_TEXT: [FieldText; 2] = [
     FieldText { formula: "Prop.Description", shown: "Description", char_row: 0, line_after: true },
     FieldText { formula: "IF(LEN(Prop.Technology)>0,\"[\"&Prop.Technology&\"]\",\"\")", shown: "", char_row: 1, line_after: false },
 ];
+
 static RELATIONSHIP_CHARS: [CharRow; 2] = [CharRow { size_pt: 9.0, style: 0, color: None }, CharRow { size_pt: 8.0, style: 0, color: None }];
+
 static RELATIONSHIP_DATA: [FieldDef; 2] = [
     FieldDef {
         row: "Description",
@@ -267,8 +277,10 @@ static RELATIONSHIP_DATA: [FieldDef; 2] = [
     },
     FieldDef { row: "Technology", label: "Technology", kind: FieldKind::String, value: "", prompt: "The protocol or technology it uses" },
 ];
+
 /// `TextBkgnd` 2 is white (the table's second colour: the reader takes one less than the number): the label hides the dashes behind it.
 static WHITE_LABEL: [(&str, f64); 1] = [("TextBkgnd", 2.0)];
+
 static RELATIONSHIP_DRESS: Dress =
     Dress { text: TextSpec::Fields(&RELATIONSHIP_TEXT), chars: &RELATIONSHIP_CHARS, data: &RELATIONSHIP_DATA, locks: &WHITE_LABEL, ..Dress::NONE };
 
@@ -280,6 +292,7 @@ static CONTAINER_SAMPLE: Dress = sample(BLUE, "Container", &LIGHT_SAMPLE);
 static COMPONENT_SAMPLE: Dress = sample(COMPONENT_OWN, "Component", &DARK_SAMPLE);
 static EXTERNAL_SAMPLE: Dress = sample(GREY, "External", &LIGHT_SAMPLE);
 static KEY_TITLE_CHARS: [CharRow; 1] = [CharRow { size_pt: 11.0, style: 1, color: None }];
+
 static KEY_TITLE: Dress =
     Dress { fill_pattern: Some(0), line_pattern: Some(Flag::Off), text: TextSpec::Plain("Key"), chars: &KEY_TITLE_CHARS, ..Dress::NONE };
 
@@ -336,16 +349,17 @@ static KEY_MEMBERS: [MemberSpec; 6] = [
 
 /// The key keeps its height (its samples are boxes of a fixed height), so a resize changes its width only; typing on it goes to its title.
 static KEY_LOCKS: [(&str, f64); 1] = [("LockHeight", 1.0)];
+
 static KEY_DRESS: Dress =
     Dress { locks: &KEY_LOCKS, select_mode: Some(1), text_edit_target: Some(false), obj_type: Some(1), role: Role::Pointless, ..Dress::NONE };
 
 /// The relationship: dashed, with a solid arrowhead at its end and none at its begin, routed as the page routes.
 const RELATIONSHIP_LOOK: ConnectorLook = ConnectorLook { pattern: 2, ..ConnectorLook::plain(LineEnd::None, LineEnd::Number(4)) };
 
-pub(super) static MASTERS: [MasterSpec; 12] = [
+pub(in crate::stencil) static MASTERS: [MasterSpec; 12] = [
     MasterSpec {
         id: "c4.person",
-        name: super::names::master("c4.person"),
+        name: crate::stencil::names::master("c4.person"),
         width: 1.4,
         height: 1.5,
         identity: (SERIES, 1),
@@ -355,7 +369,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     },
     MasterSpec {
         id: "c4.software-system",
-        name: super::names::master("c4.software-system"),
+        name: crate::stencil::names::master("c4.software-system"),
         width: 2.0,
         height: 1.3,
         identity: (SERIES, 2),
@@ -365,7 +379,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     },
     MasterSpec {
         id: "c4.container",
-        name: super::names::master("c4.container"),
+        name: crate::stencil::names::master("c4.container"),
         width: 2.0,
         height: 1.3,
         identity: (SERIES, 3),
@@ -375,7 +389,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     },
     MasterSpec {
         id: "c4.component",
-        name: super::names::master("c4.component"),
+        name: crate::stencil::names::master("c4.component"),
         width: 2.0,
         height: 1.2,
         identity: (SERIES, 4),
@@ -385,7 +399,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     },
     MasterSpec {
         id: "c4.database-container",
-        name: super::names::master("c4.database-container"),
+        name: crate::stencil::names::master("c4.database-container"),
         width: 1.8,
         height: 1.4,
         identity: (SERIES, 5),
@@ -395,7 +409,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     },
     MasterSpec {
         id: "c4.queue-container",
-        name: super::names::master("c4.queue-container"),
+        name: crate::stencil::names::master("c4.queue-container"),
         width: 2.2,
         height: 0.9,
         identity: (SERIES, 6),
@@ -405,7 +419,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     },
     MasterSpec {
         id: "c4.boundary",
-        name: super::names::master("c4.boundary"),
+        name: crate::stencil::names::master("c4.boundary"),
         width: 4.0,
         height: 3.0,
         identity: (SERIES, 7),
@@ -415,7 +429,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     },
     MasterSpec {
         id: "c4.deployment-node",
-        name: super::names::master("c4.deployment-node"),
+        name: crate::stencil::names::master("c4.deployment-node"),
         width: 4.0,
         height: 3.0,
         identity: (SERIES, 8),
@@ -425,7 +439,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     },
     MasterSpec {
         id: "c4.infrastructure-node",
-        name: super::names::master("c4.infrastructure-node"),
+        name: crate::stencil::names::master("c4.infrastructure-node"),
         width: 1.8,
         height: 1.0,
         identity: (SERIES, 9),
@@ -435,7 +449,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     },
     MasterSpec {
         id: "c4.title",
-        name: super::names::master("c4.title"),
+        name: crate::stencil::names::master("c4.title"),
         width: 4.0,
         height: 0.6,
         identity: (SERIES, 10),
@@ -445,7 +459,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     },
     MasterSpec {
         id: "c4.key",
-        name: super::names::master("c4.key"),
+        name: crate::stencil::names::master("c4.key"),
         width: 2.2,
         height: 2.4,
         identity: (SERIES, 11),
@@ -455,7 +469,7 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     },
     MasterSpec {
         id: "c4.relationship",
-        name: super::names::master("c4.relationship"),
+        name: crate::stencil::names::master("c4.relationship"),
         width: 1.5,
         height: 0.0,
         identity: (SERIES, 12),
@@ -465,7 +479,6 @@ pub(super) static MASTERS: [MasterSpec; 12] = [
     },
 ];
 
-pub(super) fn keywords(master_id: &str) -> &'static str {
 /// The name, the type line and the description, each in its own character format (rows 0, 1 and 2), with a line break after the first two.
 const fn element_text(type_formula: &'static str, shown_type: &'static str) -> [FieldText; 3] {
     [
@@ -557,7 +570,6 @@ const fn row(pin_y: &'static str) -> MemberFrame {
     MemberFrame::Formulas { pin_x: "Sheet.5!Width*0.5", pin_y, width: "Sheet.5!Width", height: scaled!("0.36") }
 }
 
-}
-
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/c4/tests.rs"]
 mod tests;

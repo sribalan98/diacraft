@@ -2,6 +2,7 @@
 //! pulled along out of the shapes the pointer came near.
 //!
 //! [`goes`] takes the pointer from place to place as the window does: the engine's `hover` says which segments and shapes it came near, and `snap.at` is asked with them.
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -14,7 +15,7 @@ use diacraft_engine::{EngineError, Session};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
 use serde_json::{Map, Value, json};
 
-use crate::snap_reads::session_of;
+use crate::snap::snap_reads::session_of;
 use crate::{blank_session, check_session, run, snapshot};
 
 const ZOOM: f64 = 96.0;
@@ -64,6 +65,8 @@ impl Drop for Dir {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
 /// A session with every option under Snap to off but Shape extensions, the kinds `kinds` ticked and no other.
 fn extending(kinds: &[&str]) -> Session {
     let mut s = blank_session();
@@ -205,6 +208,7 @@ fn a_tangent_slides_with_the_pointer_along_the_curve_and_stays_when_it_is_follow
 
 /// The last three segments and shapes stay, the oldest gives way, and one whose line the pointer is on does not.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a source index is small, exact in f64")]
 fn the_last_three_sources_stay_and_the_one_followed_is_not_the_one_that_gives_way() {
     let mut s = extending(&["ext_linear"]);
     // Four level lines, one above the other, and a fifth on the way of the first.
@@ -479,8 +483,6 @@ fn snap_set_takes_the_isometric_angles_and_refuses_what_is_no_list_of_them() {
         assert!(matches!(err, EngineError::BadParams { .. }) && err.to_string().contains(why), "{bad}: {err}");
     }
     assert_eq!(crate::Snapshot { journal: Vec::new(), ..snapshot(&s) }, kept, "nothing changed, the grid's option with the rest");
-}
-
 }
 
 /// The angles and the options are saved in the three kinds of file that keep a drawing whole, and read back; in a `.vsdx` as one `SnapAngle` in degrees each.

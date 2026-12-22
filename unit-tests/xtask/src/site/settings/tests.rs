@@ -82,6 +82,7 @@ fn official_repository_page_links_send_only_the_origin() {
     assert_eq!(super::render_page(other, &settings, "index.html", url).unwrap(), page);
 }
 
+/// A download that came with a later release (`xtask::release::version::DOWNLOAD_SINCE`: the `.rpm`, with 0.2.4) is the file of the release only in the pages made for that release or a later one:
 /// a page made for an older release links the page of that release, as a draft does, so that no link names a file the release never had. `data-asset` keeps the name, which
 /// `download.js` looks for in a newer release.
 #[test]
@@ -202,6 +203,7 @@ fn a_download_link_for_an_unknown_download_or_another_page_is_refused() {
         r#"<a data-repo="/releases/download" href="old" data-download="other-x86_64-tgz" data-asset="">x</a>"#,
         r#"<a data-repo="/releases/download" href="old" data-download="linux" data-asset="">x</a>"#,
         r#"<a data-repo="/issues" href="old" data-download="linux-x86_64-appimage" data-asset="">x</a>"#,
+        // The page of the latest release was the link before direct downloads: a click on it opened a page and not a download.
         r#"<a data-repo="/releases/latest" href="old" data-download="linux-x86_64-appimage" data-asset="">x</a>"#,
     ] {
         let page = PAGE.replace(
@@ -265,6 +267,7 @@ fn write_and_check_pages_repository_and_crawlers() {
 #[test]
 fn the_apps_address_is_a_setting_of_its_own_and_not_the_pages() {
     let site = Site::new("app-url");
+    let json = |extra: &str| format!(r#"{{"domain":"https://host.example",{extra}"repository":"owner/drawing",{}}}"#, assets_json(|_| "a".into()));
     let load_with = |extra: &str| {
         fs::write(site.0.join("site.json"), json(extra)).unwrap();
         load(&site.0, VERSION)
@@ -323,6 +326,7 @@ fn a_link_marked_data_app_takes_the_apps_address_and_the_address_bar_its_host() 
     assert!(home.contains(r#"<a data-app="" href="http://127.0.0.1:8100/" class="btn">"#), "{home}");
     assert!(home.contains(r#"data-app-host="">127.0.0.1:8100</div>"#), "{home}");
     // A link that names the app and is not marked would keep the old address: refused, with the way to write it.
+    fs::write(site.0.join("index.html"), PAGE.replace(r#"<a data-app="" href="old" class="btn">"#, r#"<a href="https://app.example/" class="btn">"#))
         .unwrap();
     let error = apply(&site.0, &configured(), true).unwrap_err();
     assert!(error.contains("data-app") && error.contains("app_url"), "{error}");

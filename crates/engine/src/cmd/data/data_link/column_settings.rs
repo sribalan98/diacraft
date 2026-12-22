@@ -1,3 +1,19 @@
+//! The parameters and changes of `data.columns`, the Column Settings of a data set.
+
+use std::sync::Arc;
+
+use diacraft_doc::data_sets::ColumnType;
+use diacraft_formula::currency_by_code;
+use serde_json::Value;
+
+use super::{COLUMN_STEP, ColumnChange, changed_answer, data_set, no_set, refused};
+use crate::Session;
+use crate::cmd::params::{optional_bool, optional_whole};
+use crate::cmd::{optional_text, required_text, required_u32};
+use crate::data_units::{DURATION_UNITS, DataUnit, NUMBER_UNITS, unit_code, unit_codes};
+use crate::draw::{data_linking, shapedata};
+use crate::error::{Result, bad};
+
 /// The text of `key`, or the null that says there is none (a plain number, no language). `None` when the call does not give it.
 fn nullable_text<'a>(p: &'a Value, key: &str, cmd: &str) -> Result<Option<Option<&'a str>>> {
     match p.get(key) {
@@ -103,6 +119,7 @@ fn column_changes<'a>(p: &'a Value, cmd: &str) -> Result<Vec<ColumnChange<'a>>> 
     Ok(changes)
 }
 
+pub(super) fn columns(s: &mut Session, p: &Value) -> Result<Value> {
     const ID: &str = "data.columns";
     let id = required_u32(p, "set", ID)?;
     let column = required_text(p, "column", ID)?;
@@ -146,4 +163,3 @@ fn column_changes<'a>(p: &'a Value, cmd: &str) -> Result<Vec<ColumnChange<'a>>> 
 }
 
 // ------------------------------------------------------------------------------------------------------------ data.view
-

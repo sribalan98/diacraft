@@ -1,3 +1,7 @@
+use super::*;
+use crate::limits::MAX_CUTS;
+
+pub(super) fn square(x0: f64, y0: f64, x1: f64, y1: f64) -> BezPath {
     let mut p = BezPath::new();
     p.move_to((x0, y0));
     p.line_to((x1, y0));
@@ -33,6 +37,8 @@ fn an_upright_rectangle_is_known_and_others_are_not() {
     flat.close_path();
     assert_eq!(rectangle(&flat), None);
 }
+
+#[test]
 fn a_layer_under_a_clip_covers_only_what_the_clip_lets_through() {
     let mut s = Scene::default();
     s.push_clip(Some(ClipArea::new(square(0.0, 0.0, 40.0, 100.0), true)));
@@ -108,14 +114,21 @@ fn a_fill_with_a_long_edge_across_a_round_cap_is_cut() {
 }
 
 /// The run of the text vectors: its band is x 240 to 1013 and y 120 to 600 twips.
+pub(super) fn a_run(s: &mut Scene) {
     s.text(Written::sample(240, 0, &[([360, 360], &[144, 115, 101, 173])]), Rect::new(0.0, 0.0, 1200.0, 700.0));
 }
 
 /// A shape from x0 to x1 that holds the band's whole height.
+pub(super) fn a_shape(s: &mut Scene, x0: f64, x1: f64) {
     s.fill(square(x0, 100.0, x1, 700.0), false, Under::Solid(Rgba::WHITE));
 }
 
 /// The runs drawn again under a fill over them all.
+pub(super) fn under_all(s: &mut Scene) -> usize {
+    s.texts_under(&square(0.0, 0.0, 2000.0, 2000.0)).len()
+}
+
+#[test]
 fn past_the_redrawn_cap_the_runs_inside_it_are_drawn_again_in_order() {
     let mut s = Scene::default();
     let colour = |i: u32| Rgba { r: (i & 0xff) as u8, g: ((i >> 8) & 0xff) as u8, b: 0, a: 255 };

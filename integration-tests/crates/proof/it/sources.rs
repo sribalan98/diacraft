@@ -1,4 +1,4 @@
-//! Where a language's dictionary comes from and when it is ready (design 7.6).
+//! Where a language's dictionary comes from and when it is ready.
 
 use std::fs;
 use std::path::{Path, PathBuf};

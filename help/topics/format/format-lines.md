@@ -9,7 +9,12 @@ description: Change the colour, weight and dashes of lines, outlines and connect
 
 ## Choose a colour {#colour}
 
-The top of the menu holds the same colours as Fill: **Use Default** (the line of the page's theme), the **Theme Colors** and their shades, which follow the theme, the **Variant Colors**, ten **Standard Colors**, which do not (their names are Dark Red, Red, Orange, Yellow, Light Green, Green, Light Blue, Blue, Dark Blue and Purple), your **Recent Colors**, and **More Colors...** for any colour. See [Fill shapes with colour, gradients and patterns](topic:fill-shapes#colour).
+The top of the menu holds the same colours as Fill. See [Fill shapes with colour, gradients and patterns](topic:fill-shapes#colour).
+
+- **Use Default** is the line of the page's theme.
+- The **Theme Colors** and their shades follow the theme, and so do the **Variant Colors**.
+- Ten **Standard Colors** do not follow it: Dark Red, Red, Orange, Yellow, Light Green, Green, Light Blue, Blue, Dark Blue and Purple.
+- Your **Recent Colors** come next, and **More Colors...** gives any colour.
 
 **No Line** takes the outline away. A colour given afterwards brings it back as a solid line.
 
@@ -23,9 +28,9 @@ The top of the menu holds the same colours as Fill: **Use Default** (the line of
 
 ## Arrows and other ends {#arrows}
 
-**Arrows** puts a mark at an end of a line or connector. Its first thirteen rows each set both ends at once, such as an open head at the end or a triangle at each end, and the row that matches the shapes selected is marked. Under them:
+**Arrows** puts a mark at an end of a line or connector. Its first thirteen rows each set both ends at once, such as an open head at the end or a triangle at each end. The row that matches the shapes selected is marked. Under them:
 
-- **Begin Arrow** and **End Arrow** each list 46 ends, drawn as they look: **None**, open and filled arrowheads, hollow ones, discs, squares, diamonds, crossbars and forks, such as the crow's feet of a database diagram. The begin is where the line was started.
+- **Begin Arrow** and **End Arrow** each list 46 ends, drawn as they look. There are **None**, open and filled arrowheads, hollow ones, discs, squares, diamonds, crossbars and forks, such as the crow's feet of a database diagram. The begin is where the line was started.
 - **Decorative Begin** and **Decorative End** list DiaCraft's own ends.
 - **More Arrows...** opens the Format Shape pane, where you also set the size of each end.
 

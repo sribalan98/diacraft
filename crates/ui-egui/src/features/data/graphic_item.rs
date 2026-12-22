@@ -1,74 +1,48 @@
-//! **Edit Item**: the settings of one item of a data graphic
-//! definition. The window command is `window.dataGraphicItem {name, index?, close?}`: Data, Data Graphics, Configure opens it on an item, and Edit Data Graphic's New Item and Edit Item.
-//! The window is thin: it reads the definition and the Shape Data of the page on view, keeps a draft, and OK sends one `data_graphic.item`.
+//! **Edit Item** and New Item: the settings of one item of a data graphic definition, as `docs/commands/data.md`, "Edit Item",
+//! and its rules give them.
 //!
-//! **What it shows**, top to bottom. **Display**: **Data field**, **Displayed as** (Text, Data Bar, Icon Set, Color by Value) and the type's own controls. Text and Data Bar have **Style** and
-//! a **Details** list whose values are changed in place. Icon Set has **Style** and the **Rules for showing each icon**, as many as the set uses (five, but three for Icon set 1 and two for
-//! Icon set 2 and 4), each with the icon, an **Operator** list and one or two **Value** lists. Color by Value has **Coloring method** and **Color assignments** with **Insert** and
-//! **Delete**. **Position**: **Use default position**, **Horizontal** and **Vertical**. Then **Help**, **OK** and **Cancel**. The title is Edit Item for an item and New Item for a new one.
-//!
-//! **Changing Displayed as** swaps the controls and keeps one draft for each type, so each keeps its own style, details, rules, colours and position.
-//! **Data field** is quiet when the dialog edits an item, and live for a new one. Its last entry, **More Fields...**, opens the Field dialog (`insert_field.rs`)
-//! over this one: OK there gives the item the field and leaves Displayed as as it was. **Use default position** greys both lists and shows the definition's default in them; Color by
-//! Value has no position, so all three are quiet. A reversed range is kept as typed, with no message. Cancel and Escape send nothing; a command's refusal is said
-//! in the dialog, which stays.
-//!
-//! **The styles that are built** are offered: the 24 Text styles of the reference and Sail Tag; the thirteen data bar styles and DiaCraft's four number designs; the
-//! eighteen icon sets. A style an item has that is not one of them is offered too, so that opening the dialog changes nothing. The Details show what the engine says a data bar's values show
-//! (`[Default]` for a label that takes the field's name), and Field 2 to Field 5 of a style that draws several values are lists of the page's fields and \[Not used\]. The Details of a Text
-//! item show `[Default]` for a label that takes its field's name.
-//!
-//! **Rules of DiaCraft's own**, where the specification leaves the reference unread:
-//!
-//! * A new row of unique values takes the next of the colours the reference offers, each the THEME of an RGB colour as its file holds it: the hue steps 45 degrees round the wheel for eight rows, the next eight take the half steps between, the next sixteen the quarter steps, and so on; a new
-//!   row of ranges takes the fill of the shape the dialog opened over, then that fill mixed with white by a third, two thirds and all of it; a row Insert adds to ranges is 0 to 0 and white.
-//! * The data fields listed are the Shape Data fields of the page's shapes that are not hidden, by label, in the order the shapes of the page hold them, and More Fields...
-//!   after them; a field is a number field when it holds a number or a currency. An item that reads a formula, which `data_graphic.item` takes, shows the formula there.
-//! * The details with known choices (Show Value, Label Position, Value Position, Border Type, Fill Type, Callout Offset, Horizontal Offset and Vertical Offset), as the
-//!   engine's tables of a style give them, and Field 2 to Field 5, are lists in place; every other value is an edit box. A style chosen starts with its own details, and a value
-//!   changed from the default of the style before carries over to a detail of the same name.
-//! * The Value list of a rule holds the operand's value as it is (when it has one), Enter a value, Enter a date..., Enter an expression and More Fields... (the fields of
-//!   the page). A date is written `YYYY-MM-DD` from a small calendar.
-//! * A new Color by Value item on a field has one row for each distinct value the page's shapes hold in it, in ascending order (numbers by value, other values alphabetically, letter case
-//!   not told apart); a range of values fills four equal parts of the span from 0, or from the smallest value where that is below 0, to the largest value of the field, each end rounded away from 0 to its
-//!   first significant digit and worked out in decimal digits (`data_graphic_ranges.rs`; 0 to 100 where the field holds no number but 0), the highest first, with no fill: the swatch of such a row is the
-//!   drawing theme's fill colour mixed with white by the row's place. **On a number field the dialog makes both tables at once**, the unique-value rows and those four ranges, whichever method it
-//!   starts with: the rows of the method left stay with the item as its other table, and changing the method swaps them. Insert puts a row after the row last used (after the first with none) and makes
-//!   it the active row, and Delete takes out that row.
-//! * Escape closes an edit box or the calendar that is open before it closes the dialog.
-//! * A new item of a number field starts as a Data Bar and of any other field as Text.
-//! * A census reading: OK on an Icon Set item none of whose rules is defined, that is, has an operator other than Not Used and a value, says `At least one rule must
-//!   be defined.` in the dialog, which stays open, and sends nothing. One rule with a value is enough (equals 21). A rule past the set's rules is not looked at.
+//! `window.dataGraphicItem {name, index?, close?}` opens it, from Data, Data Graphics, Configure and from Edit Data Graphic's New Item and Edit Item.
+//! The window is thin: it reads the definition and the Shape Data of the page on view, keeps one draft for each type, and OK sends one
+//! `data_graphic.item`; a refusal is said in the dialog, which stays. The rules of an icon set are as many as the set uses.
+//! Data field is quiet when an item is edited, and its More Fields... opens the Field dialog (`insert/field.rs`) over this one.
+//! Use default position greys Horizontal and Vertical and shows the definition's default in them; Color by Value has no position, so all three
+//! are quiet. A reversed range is kept as typed, with no message.
 
-use std::collections::HashMap;
-use std::fmt;
+mod data_graphic_item_dialog;
+mod icons;
+mod rows;
+
+pub(crate) use data_graphic_item_dialog::DataGraphicItemDialog;
+
+use icons::Icons;
+use rows::{AssignmentRow, ColourButton, DetailValue, EditBox, FieldValue, edit_box};
+
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use diacraft_engine::doc::{Document, Shape};
 use diacraft_engine::draw::data_graphic::definition::{
     self, Assignment, ColoringMethod, Horizontal, Item, ItemType, MAX_ASSIGNMENTS, MAX_ITEMS, MAX_VALUE_CHARS, Matches, Operand, OperandKind,
-    Operator, Position, RULES, Rule, Vertical, default_details, initial_rules, rule_rows,
+    Operator, RULES, Rule, Vertical, rule_rows,
 };
 use diacraft_engine::draw::data_graphic::{bar_styles, offered_fill, own_icon_page, shown_fill, text_styles};
 use diacraft_engine::draw::shapedata::{self, Kind};
 use diacraft_engine::formatting::Rgb;
-use diacraft_engine::{EngineError, Result, Session, shown};
+use diacraft_engine::{Result, Session, shown};
 use diacraft_render::{Renderer, View, page_paper_size};
 use egui::{
-    Align2, ColorImage, Context, CornerRadius, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, TextureHandle, TextureOptions, Ui,
-    pos2, vec2,
+    Align2, ColorImage, Context, CornerRadius, Id, Key, Modifiers, Rect, RichText, Sense, Stroke, StrokeKind, TextureOptions, Ui, pos2, vec2,
 };
 use jiff::ToSpan;
 use jiff::civil::Date;
 use serde_json::{Map, Value, json};
 
 use crate::app::DiacraftApp;
+use crate::commands::bad;
 use crate::help::ScreenTips as _;
 use crate::ribbon::controls::Cx;
 use crate::ribbon::palette::{PaletteView, WIDTH as PALETTE_WIDTH, WordChoice, colour_of_word, word_chooser};
-use crate::theme::{self, Tokens, size};
-use crate::widgets::{self, paint_button_bg};
+use crate::window::theme::{self, Tokens, size};
+use crate::window::widgets::{self, paint_button_bg};
 
 const ID: &str = "window.dataGraphicItem";
 
@@ -87,7 +61,6 @@ const ICON: f32 = 22.0;
 
 /// What OK says of an icon set whose rules all compare with nothing.
 const NO_RULE: &str = "At least one rule must be defined.";
-
 
 /// A data field the shapes of the page hold.
 #[derive(Clone, Debug)]
@@ -110,39 +83,6 @@ enum Editing {
     OperandField { rule: usize, which: usize },
     /// The calendar of an operand, on the month that starts at `month`.
     Date { rule: usize, which: usize, month: Date },
-}
-
-struct Icons(HashMap<(String, usize), Option<TextureHandle>>);
-pub struct DataGraphicItemDialog {
-    /// Which opening this is. egui keeps the size and the scroll of a card by its id: with one id for each opening, the card is sized for what it holds and starts at its top.
-    opening: u64,
-    /// The definition the item is in, as the drawing spells it.
-    name: String,
-    /// The page the dialog was opened on, and the shape selected there then, whose rows More Fields... lists.
-    page: u32,
-    shape: Option<u32>,
-    /// The item's number, from 1; `None` while it is a new item.
-    index: Option<usize>,
-    /// The definition's default position, which Use default position shows.
-    default: Position,
-    /// A Shape Data label in braces, or a formula; empty while none is chosen.
-    field: String,
-    fields: Arc<Vec<PageField>>,
-    /// The type shown.
-    kind: ItemType,
-    /// One draft for each type, in the order of [`ItemType::ALL`].
-    drafts: Vec<Draft>,
-    /// The row of Color assignments last used: what Delete takes out and Insert follows.
-    row: Option<usize>,
-    editing: Option<Editing>,
-    /// The edit box that opens takes the keyboard in the next frame.
-    focus: bool,
-    open_fills: [Option<Rgb>; 4],
-    icons: Icons,
-    /// What the engine said when OK failed.
-    error: Option<String>,
-    /// Whether the dialog changes an item of the draft that Edit Data Graphic holds, and not one of the drawing's own definition: OK gives the item to that dialog and sends nothing.
-    for_draft: bool,
 }
 
 /// An entry of a Value list.
@@ -170,12 +110,9 @@ struct Press {
     changed: bool,
 }
 
-fn bad(msg: impl Into<String>) -> EngineError {
-    EngineError::BadParams { cmd: ID.to_owned(), msg: msg.into() }
-}
-
 /// A control the frame drew: its element name, where it is and whether it can be used.
 pub(crate) type Seen = Vec<(String, Rect, bool)>;
+
 impl DiacraftApp {
     /// The colour the fill, or the text colour, of row `n` of the item shows in its swatch: a colour of the reference's form as it shows, a range row with no fill the drawing theme's fill
     /// mixed with white by its place, any other as the palette knows it. `None`: Use Default, no colour of a unique-value row, or a word that is no colour.
@@ -243,16 +180,16 @@ impl DiacraftApp {
                 return Ok(());
             }
             None | Some(Value::Null | Value::Bool(false)) => {}
-            Some(_) => return Err(bad("`close` must be true or false")),
+            Some(_) => return Err(bad(ID, "`close` must be true or false")),
         }
         let name = match p.get("name") {
             Some(Value::String(name)) => name.clone(),
-            Some(_) => return Err(bad("`name` must be text")),
-            None => return Err(bad("missing `name`, the data graphic the item is in (data_graphic.list lists them)")),
+            Some(_) => return Err(bad(ID, "`name` must be text")),
+            None => return Err(bad(ID, "missing `name`, the data graphic the item is in (data_graphic.list lists them)")),
         };
         let index = match p.get("index") {
             None | Some(Value::Null) => None,
-            Some(v) => Some(v.as_u64().ok_or_else(|| bad("`index` must be a whole number"))?),
+            Some(v) => Some(v.as_u64().ok_or_else(|| bad(ID, "`index` must be a whole number"))?),
         };
         self.open_data_graphic_item(&name, index)
     }
@@ -262,20 +199,20 @@ impl DiacraftApp {
         if self.ui.data_graphic_item.is_some() {
             return Ok(());
         }
-        let page = self.current_page().ok_or_else(|| bad("no document open"))?;
+        let page = self.current_page().ok_or_else(|| bad(ID, "no document open"))?;
         let selected = self.ui.edit.selection().first().copied().filter(|_| self.ui.edit.selection_page() == Some(page));
         let today = self.today();
-        let doc = self.session.document().ok_or_else(|| bad("no document open"))?;
+        let doc = self.session.document().ok_or_else(|| bad(ID, "no document open"))?;
         let found = definition::find(doc, name)
-            .ok_or_else(|| bad(format!("there is no data graphic called `{}` (data_graphic.list lists them)", shown(name, 64))))?;
+            .ok_or_else(|| bad(ID, format!("there is no data graphic called `{}` (data_graphic.list lists them)", shown(name, 64))))?;
         let count = found.items.len();
         let held = match index {
             Some(n) => {
                 let at = usize::try_from(n).ok().and_then(|n| n.checked_sub(1));
                 let item = at.and_then(|at| found.items.get(at).map(|item| (at + 1, item.clone())));
-                Some(item.ok_or_else(|| bad(format!("`index` is a number from 1 to {count}: the data graphic has {count} items")))?)
+                Some(item.ok_or_else(|| bad(ID, format!("`index` is a number from 1 to {count}: the data graphic has {count} items")))?)
             }
-            None if count >= MAX_ITEMS => return Err(bad(format!("a data graphic holds at most {MAX_ITEMS} items"))),
+            None if count >= MAX_ITEMS => return Err(bad(ID, format!("a data graphic holds at most {MAX_ITEMS} items"))),
             None => None,
         };
         let own = selected
@@ -295,14 +232,14 @@ impl DiacraftApp {
             return Ok(());
         }
         let today = self.today();
-        let Some((draft, fields, page, selected)) = self.edit_dialog_draft() else { return Err(bad("Edit Data Graphic is not open")) };
+        let Some((draft, fields, page, selected)) = self.edit_dialog_draft() else { return Err(bad(ID, "Edit Data Graphic is not open")) };
         let count = draft.items.len();
         let held = match index {
             Some(n) => {
                 let item = n.checked_sub(1).and_then(|at| draft.items.get(at).map(|item| (n, item.clone())));
-                Some(item.ok_or_else(|| bad(format!("`index` is a number from 1 to {count}: the data graphic has {count} items")))?)
+                Some(item.ok_or_else(|| bad(ID, format!("`index` is a number from 1 to {count}: the data graphic has {count} items")))?)
             }
-            None if count >= MAX_ITEMS => return Err(bad(format!("a data graphic holds at most {MAX_ITEMS} items"))),
+            None if count >= MAX_ITEMS => return Err(bad(ID, format!("a data graphic holds at most {MAX_ITEMS} items"))),
             None => None,
         };
         let own =
@@ -437,7 +374,7 @@ impl DiacraftApp {
                 }
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    crate::widgets::dialog_help(ui, "data_graphic_item", None);
+                    crate::window::widgets::dialog_help(ui, "data_graphic_item", None);
                     if button(ui, "dgitem.ok", "OK", why.is_none(), &mut seen) {
                         press.ok = true;
                     }
@@ -447,7 +384,7 @@ impl DiacraftApp {
                 });
             },
         );
-        crate::ask::keep_centred(ctx, modal.response.rect);
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -564,7 +501,7 @@ impl DiacraftApp {
         let rows = d.draft().map(|draft| draft.item.assignments.clone()).unwrap_or_default();
         egui::ScrollArea::vertical().id_salt("data_graphic_item_rows").max_height(160.0).auto_shrink([false, true]).show(ui, |ui| {
             for (n, row) in rows.iter().enumerate() {
-                self.assignment_row(ui, t, d, n, row, seen, press);
+                self.assignment_row(ui, t, AssignmentRow { d, n, row }, seen, press);
             }
         });
         ui.horizontal(|ui| {
@@ -580,17 +517,8 @@ impl DiacraftApp {
     }
 
     /// One row of Color assignments: its value or its two bounds, its fill and its text colour.
-    #[allow(clippy::too_many_arguments)]
-    fn assignment_row(
-        &mut self,
-        ui: &mut Ui,
-        t: Tokens,
-        d: &mut DataGraphicItemDialog,
-        n: usize,
-        row: &Assignment,
-        seen: &mut Seen,
-        press: &mut Press,
-    ) {
+    fn assignment_row(&mut self, ui: &mut Ui, t: Tokens, row: AssignmentRow<'_>, seen: &mut Seen, press: &mut Press) {
+        let AssignmentRow { d, n, row } = row;
         ui.horizontal(|ui| {
             let (mark, _) = ui.allocate_exact_size(vec2(4.0, ROW_H), Sense::hover());
             if d.row == Some(n) {
@@ -634,14 +562,14 @@ impl DiacraftApp {
                 d.error = None;
                 press.changed = true;
             }
-            self.colour_button(ui, t, d, n, false, seen, press);
-            self.colour_button(ui, t, d, n, true, seen, press);
+            self.colour_button(ui, t, ColourButton { d, n, of_text: false }, seen, press);
+            self.colour_button(ui, t, ColourButton { d, n, of_text: true }, seen, press);
         });
     }
 
     /// The Fill Color or Text Color button of a row, and the window's palette it opens.
-    #[allow(clippy::too_many_arguments)]
-    fn colour_button(&mut self, ui: &mut Ui, t: Tokens, d: &mut DataGraphicItemDialog, n: usize, of_text: bool, seen: &mut Seen, press: &mut Press) {
+    fn colour_button(&mut self, ui: &mut Ui, t: Tokens, button: ColourButton<'_>, seen: &mut Seen, press: &mut Press) {
+        let ColourButton { d, n, of_text } = button;
         let Some(row) = d.draft().and_then(|draft| draft.item.assignments.get(n)) else { return };
         let word = if of_text { row.text_color.clone() } else { Some(row.fill.clone()) };
         let view = self.palette_view();
@@ -666,7 +594,7 @@ impl DiacraftApp {
                 ui.painter().with_clip_rect(swatch.expand(2.0)).text(swatch.center(), Align2::CENTER_CENTER, said, theme::font(size::GROUP), t.text);
             }
         }
-        crate::icons::chevron(ui.painter(), pos2(rect.right() - 8.0, rect.center().y), 2.5, t.text);
+        crate::window::icons::chevron(ui.painter(), pos2(rect.right() - 8.0, rect.center().y), 2.5, t.text);
         seen.push((format!("dgitem.assign.{n}.{part}"), rect, true));
         if resp.clicked() {
             d.row = Some(n);
@@ -742,13 +670,6 @@ fn add_fields(out: &mut Vec<PageField>, doc: &Document, page: u32, id: u32) {
             entry.values.push(value.chars().take(MAX_VALUE_CHARS).collect());
         }
     }
-}
-
-/// The draft of one type.
-#[derive(Clone, Debug)]
-struct Draft {
-    /// The item; a Color by Value item holds the rows of the coloring method that is not shown as its other table, so that choosing that method again shows them.
-    item: Item,
 }
 
 /// A field written in braces, as an item holds a Shape Data label.
@@ -838,7 +759,7 @@ fn mixed_with_white(base: Rgb, place: usize) -> Rgb {
 /// The four ranges a new item of ranges starts with, the highest first: four equal parts of the span from 0, or from the smallest value where that is below 0, to the largest value of the field,
 /// each end rounded away from 0 to its first significant digit (21, 42 and 63 give 0 to 70; 5, 12 and 250 give 0 to 300), and 0 to 100 where the field holds no number but 0.
 fn new_ranges(values: &[String]) -> Vec<(String, String)> {
-    crate::data_graphic_ranges::offered(values)
+    crate::features::data::graphic_ranges::offered(values)
 }
 
 /// A new row of Color assignments, the `n`th of the table: a unique value takes the next colour of the generator, a range has no colour (its swatch is the drawing theme's fill mixed with white).
@@ -882,31 +803,6 @@ fn operand_caption(operand: &Operand) -> String {
     }
 }
 
-    fn new(
-    fn title(&self) -> &'static str {
-    fn draft(&self) -> Option<&Draft> {
-        self.drafts.get(place_of(self.kind))
-    }
-
-    fn item_mut(&mut self) -> Option<&mut Item> {
-    fn item(&self) -> Option<Item> {
-    fn methods(&self) -> Vec<ColoringMethod> {
-    fn why(&self) -> Option<&'static str> {
-    fn set_field(&mut self, field: String) {
-    fn set_kind(&mut self, kind: ItemType) {
-    fn set_style(&mut self, style: &str) {
-    fn set_method(&mut self, method: ColoringMethod) {
-    fn insert_row(&mut self) {
-        // With no row used the new row goes after the first (the census: three Inserts after the editor opened put three rows between the first two); the new row becomes the active one.
-        let at = after.map_or(1.min(len), |r| r.saturating_add(1).min(len));
-        // A new value takes the next colour of the generator; a new range is 0 to 0 with no colour, which shows white as the fifth row (census part 56: Insert added 0, 0 and 255, 255, 255 at the bottom).
-    fn delete_row(&mut self) {
-    fn rule_mut(&mut self, rule: usize) -> Option<&mut Rule> {
-    fn operand_mut(&mut self, rule: usize, which: usize) -> Option<&mut Option<Operand>> {
-    fn operand(&self, rule: usize, which: usize) -> Option<&Operand> {
-    fn commit_editing(&mut self) {
-    fn cancel_editing(&mut self) {
-    fn take_route(&mut self, rule: usize, which: usize, route: Route) {
 /// The item as `data_graphic.item` takes it.
 pub(crate) fn item_params(item: &Item) -> Value {
     let mut out = Map::new();
@@ -1016,9 +912,6 @@ pub(crate) fn list(
     picked
 }
 
-/// An edit box of one line, named `name`. It takes the keyboard when `focus` says, and → whether it let go of it, which keeps the edit (Enter, Tab or a press elsewhere).
-#[allow(clippy::too_many_arguments)]
-fn edit_box(ui: &mut Ui, name: &str, spoken: &str, text: &mut String, limit: usize, width: f32, focus: &mut bool, seen: &mut Seen) -> bool {
 /// A button of the dialog.
 pub(crate) fn button(ui: &mut Ui, name: &str, caption: &str, enabled: bool, seen: &mut Seen) -> bool {
     let resp = ui.add_enabled(enabled, egui::Button::new(RichText::new(caption).font(theme::font(size::LABEL))).min_size(vec2(72.0, 24.0)));
@@ -1080,16 +973,17 @@ fn details_part(ui: &mut Ui, t: &Tokens, d: &mut DataGraphicItemDialog, seen: &m
         return;
     }
     for (at, (name, value)) in details.iter().enumerate() {
-        captioned(ui, t, name, |ui| detail_value(ui, t, d, at, name, value, seen, press));
+        captioned(ui, t, name, |ui| detail_value(ui, t, DetailValue { d, at, name, value }, seen, press));
     }
 }
 
-/// The value of one detail: a list where the choices are known, else a box that a click turns into an edit box.
-#[allow(clippy::too_many_arguments)]
-fn detail_value(ui: &mut Ui, t: &Tokens, d: &mut DataGraphicItemDialog, at: usize, name: &str, value: &str, seen: &mut Seen, press: &mut Press) {
+/// The value of one detail: a list where the engine's tables of the style know the choices, else a box that a click turns into an
+/// edit box.
+fn detail_value(ui: &mut Ui, t: &Tokens, detail: DetailValue<'_>, seen: &mut Seen, press: &mut Press) {
+    let DetailValue { d, at, name, value } = detail;
     let element = format!("dgitem.detail.{at}");
     if d.kind == ItemType::DataBar && bar_styles::field_number(name).is_some() {
-        field_value(ui, d, at, name, value, &element, seen, press);
+        field_value(ui, FieldValue { d, at, name, value, element: &element }, seen, press);
         return;
     }
     let listed = definition::detail_choices(d.kind, name);
@@ -1109,7 +1003,18 @@ fn detail_value(ui: &mut Ui, t: &Tokens, d: &mut DataGraphicItemDialog, at: usiz
         let mut focus = d.focus;
         let mut done = false;
         if let Some(detail) = d.drafts.get_mut(place_of(d.kind)).and_then(|draft| draft.item.details.get_mut(at)) {
-            done = edit_box(ui, &format!("{element}.edit"), name, &mut detail.1, MAX_VALUE_CHARS, 160.0, &mut focus, seen);
+            done = edit_box(
+                ui,
+                EditBox {
+                    name: &format!("{element}.edit"),
+                    spoken: name,
+                    text: &mut detail.1,
+                    limit: MAX_VALUE_CHARS,
+                    width: 160.0,
+                    focus: &mut focus,
+                },
+                seen,
+            );
         }
         d.focus = focus;
         if done {
@@ -1135,8 +1040,8 @@ fn detail_value(ui: &mut Ui, t: &Tokens, d: &mut DataGraphicItemDialog, at: usiz
 }
 
 /// The list of a Field 2 to Field 5 of a data bar that draws several values: \[Not used\] and the fields of the page.
-#[allow(clippy::too_many_arguments)]
-fn field_value(ui: &mut Ui, d: &mut DataGraphicItemDialog, at: usize, name: &str, value: &str, element: &str, seen: &mut Seen, press: &mut Press) {
+fn field_value(ui: &mut Ui, field: FieldValue<'_>, seen: &mut Seen, press: &mut Press) {
+    let FieldValue { d, at, name, value, element } = field;
     let values: Vec<String> = std::iter::once(bar_styles::NOT_USED.to_owned()).chain(d.fields.iter().map(|f| braced(&f.label))).collect();
     let entries: Vec<(String, String, bool)> =
         values.iter().enumerate().map(|(n, v)| (format!("{element}.choice.{n}"), field_caption(v).to_owned(), v == value)).collect();
@@ -1158,7 +1063,18 @@ fn operand_box(ui: &mut Ui, d: &mut DataGraphicItemDialog, rule: usize, which: u
             let mut focus = d.focus;
             let mut done = false;
             if let Some(Some(operand)) = d.operand_mut(rule, which) {
-                done = edit_box(ui, &format!("{element}.edit"), &spoken, &mut operand.text, MAX_VALUE_CHARS, 120.0, &mut focus, seen);
+                done = edit_box(
+                    ui,
+                    EditBox {
+                        name: &format!("{element}.edit"),
+                        spoken: &spoken,
+                        text: &mut operand.text,
+                        limit: MAX_VALUE_CHARS,
+                        width: 120.0,
+                        focus: &mut focus,
+                    },
+                    seen,
+                );
             }
             d.focus = focus;
             if done {
@@ -1390,7 +1306,5 @@ fn set_colour(d: &mut DataGraphicItemDialog, row: Option<usize>, of_text: bool, 
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/data/graphic_item/tests.rs"]
+mod tests;

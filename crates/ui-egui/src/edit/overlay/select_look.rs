@@ -1,28 +1,22 @@
-//! The look of a selection: the net a drag from empty page draws, the marks of one shape selected, and the marks of
-//! several.
+//! The look of a selection: the net a drag from empty page draws, the marks of one shape selected, and the
+//! marks of several.
 //!
-//! **The net** is a translucent grey veil over the shapes, outlined by one solid pixel, from the press to the pointer, whichever way it is dragged; it shows from
-//! the first movement and goes at the release, and nothing is marked on a shape under it. **One shape** selected has a thin grey box on its own box, eight
-//! round handles and the rotation handle, which is a circular arrow above the top middle on a stem. **Several shapes** have a dark blue frame on each
-//! shape's box (twice as thick on the primary, the one selected first), a connector's own path drawn again in the frame colour, and one thin grey box round them all with
-//! the same handles. **A group** is one shape. **One connector** has marks at its two ends: a green disc where it is glued, a square where it is free
-//! **A shape's cells turn marks off**: `NoAlignBox` leaves out the thin line round the shape, `NoObjHandles` its sizing, rotation
-//! and end handles.
-//!
-//! Every colour is a theme token (`theme::Tokens`) and every size is in `theme::select`, in screen points: the marks keep their size whatever the zoom. **The handles of
-//! several shapes work**: a press on one of the eight starts stretching them as one (`Mode::ResizeSet`, `shape.resize` with `ids`) and a press on the rotation
-//! handle starts turning them about the middle of their joint box (`Mode::RotateSet`, `shape.rotate` with `by` and `about`). The box drawn is the joint box the engine
-//! stretches from, grown by `select::BOX_MARGIN` (a connector counting by its two ends), so what is drawn is what is resized. A group's handles are a shape's own.
+//! The rules are `docs/commands/shapes.md`, "What a selection looks like": the net, one shape's box, eight
+//! handles and rotation handle, several shapes' frames and their joint box, a group as one shape, and a
+//! connector's ends. **A shape's cells turn marks off**: `NoAlignBox` leaves out the thin line round the
+//! shape, `NoObjHandles` its sizing, rotation and end handles. Every colour is a theme token (`theme::Tokens`) and every size is in
+//! `theme::select`, in screen points, so the marks keep their size at every zoom. The box of several shapes is the joint box the engine
+//! stretches from, grown by `select::BOX_MARGIN`, so what is drawn is what the handles resize (`Mode::ResizeSet`, `Mode::RotateSet`).
 
 use diacraft_engine::draw::left_alone;
 use egui::{CornerRadius, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, vec2};
 
-use super::geom::{self, Basis, Handle, P};
-use super::gesture::{Gesture, Mode, page_cursor, rotation_handle};
-use super::scene::{Item, Kind, Scene};
-use super::{Cx, HANDLE_REACH};
 use crate::app::DiacraftApp;
-use crate::theme::{Tokens, select};
+use crate::edit::drags::gesture::{Gesture, Mode, page_cursor, rotation_handle};
+use crate::edit::geom::{self, Basis, Handle, P};
+use crate::edit::scene::{Item, Kind, Scene};
+use crate::edit::{Cx, HANDLE_REACH};
+use crate::window::theme::{Tokens, select};
 
 /// How far the arc of the rotation glyph runs, in degrees, and where it starts: round most of a circle, from just right of the top, clockwise on the screen, to just left of
 /// it, where the arrowhead is.
@@ -37,11 +31,13 @@ const HEAD_HALF_WIDTH: f32 = 4.0;
 const TRAIL_SPACING: f32 = 3.0;
 const TRAIL_DOT: f32 = 0.75;
 
+/// The least a side of a joint box may be, in inches, for its handles to work: under a millionth there is nothing to stretch from.
+pub(in crate::edit) const MIN_JOINT: f64 = 1.0e-6;
 
 /// Where the marks of a combined box are on the page: the box, its handles that are shown (`geom::visible_handles` at the handle size) and where the rotation handle's
 /// glyph is, above the top middle (`None`, and no rotation handle, when every shape of the set is locked against turning). `joint` is the
 /// joint box inside it, which the handles stand `margin` inches off.
-pub(super) struct Combined {
+pub(in crate::edit) struct Combined {
     pub lo: P,
     pub hi: P,
     pub joint: (P, P),
@@ -50,14 +46,18 @@ pub(super) struct Combined {
     pub glyph: Option<P>,
 }
 
+/// What a press on the combined box of several shapes comes to.
+pub(in crate::edit) enum OnBox {
     /// The press is on none of its handles.
     Off,
     /// It is on a handle that has nothing to do (a shape of the set is in a turned group, or the joint box has no size): the press keeps the selection and starts nothing.
     Dead,
     /// It starts this drag.
     Start(Mode),
+}
+
 impl Combined {
-    pub(super) fn of(items: &[&Item], cx: &Cx) -> Option<Combined> {
+    pub(in crate::edit) fn of(items: &[&Item], cx: &Cx) -> Option<Combined> {
         let margin = cx.reach(select::BOX_MARGIN);
         let joint = joint_box(items)?;
         let (lo, hi) = combined_box(items, margin)?;
@@ -87,18 +87,16 @@ impl Combined {
     }
 }
 
-/// What a press on the combined box of several shapes comes to.
-pub(super) enum OnBox {
 impl DiacraftApp {
     /// The shapes of the selection on the page of `scene`, the primary first.
-    pub(super) fn selected_items<'a>(&self, scene: &'a Scene) -> Vec<&'a Item> {
+    pub(in crate::edit) fn selected_items<'a>(&self, scene: &'a Scene) -> Vec<&'a Item> {
         self.ui.edit.selection.iter().filter_map(|id| scene.get(*id)).collect()
     }
 
     /// What a press at the page point `p` does on the combined box of the shapes selected: a handle stretches them as one, the rotation handle turns them as one about the
     /// middle of their joint box. Handles are looked for before the rotation handle, as a single shape's are. A set with a shape in a turned or flipped group, or whose joint
     /// box has no width or no height, has nothing to start (the engine refuses to carry a place of the page into such a group's frame).
-    pub(super) fn press_combined(&self, cx: &Cx, p: P) -> OnBox {
+    pub(in crate::edit) fn press_combined(&self, cx: &Cx, p: P) -> OnBox {
         let Some(scene) = self.ui.edit.scene.as_ref() else { return OnBox::Off };
         let items = self.selected_items(scene);
         if items.len() < 2 {
@@ -128,7 +126,7 @@ impl DiacraftApp {
     }
 
     /// The pointer over the handles of the combined box of several shapes: the two-headed arrow along a handle's direction, the grabbing hand over the rotation handle.
-    pub(super) fn combined_cursor(&self, cx: &Cx, p: P) -> Option<egui::CursorIcon> {
+    pub(in crate::edit) fn combined_cursor(&self, cx: &Cx, p: P) -> Option<egui::CursorIcon> {
         let scene = self.ui.edit.scene.as_ref()?;
         let items = self.selected_items(scene);
         if items.len() < 2 {
@@ -143,12 +141,9 @@ impl DiacraftApp {
     }
 }
 
-/// The least a side of a joint box may be, in inches, for its handles to work: under a millionth there is nothing to stretch from.
-pub(super) const MIN_JOINT: f64 = 1.0e-6;
-
 /// The places that make a shape's part of the joint box of a selection, as the engine takes them (`shape.resize` with `ids`, `shape.rotate`): the four corners of its box
 /// on the page, and for a connector its two ends and nothing else.
-pub(super) fn joint_points(item: &Item) -> Vec<P> {
+pub(in crate::edit) fn joint_points(item: &Item) -> Vec<P> {
     match (item.kind, item.ends) {
         (Kind::Connector, Some((begin, end))) => vec![begin, end],
         _ => item.corners.to_vec(),
@@ -157,22 +152,21 @@ pub(super) fn joint_points(item: &Item) -> Vec<P> {
 
 /// The joint box of `items`: the smallest box on the page that holds their boxes (a connector counting by its two ends), lower left and upper right. `None` for no item or a
 /// box that is not a number.
-pub(super) fn joint_box(items: &[&Item]) -> Option<(P, P)> {
+pub(in crate::edit) fn joint_box(items: &[&Item]) -> Option<(P, P)> {
     let points: Vec<P> = items.iter().flat_map(|item| joint_points(item)).collect();
     geom::bounds_of(&points)
 }
 
 /// The box that takes in all of `items`, grown by `margin` inches on every side: lower left and upper right, on the page. `None` for no item or a box that is not a number.
-pub(super) fn combined_box(items: &[&Item], margin: f64) -> Option<(P, P)> {
+pub(in crate::edit) fn combined_box(items: &[&Item], margin: f64) -> Option<(P, P)> {
     let (lo, hi) = joint_box(items)?;
     let (lo, hi) = ((lo.0 - margin, lo.1 - margin), (hi.0 + margin, hi.1 + margin));
     [lo.0, lo.1, hi.0, hi.1].iter().all(|v| v.is_finite()).then_some((lo, hi))
 }
 
 /// Where the rotation handle's glyph of a combined box `lo`, `hi` is on the page: above the middle of its top.
-pub(super) fn glyph_of(lo: P, hi: P, cx: &Cx) -> P {
+pub(in crate::edit) fn glyph_of(lo: P, hi: P, cx: &Cx) -> P {
     ((lo.0 + hi.0) / 2.0, hi.1 + cx.reach(select::ROTATE_CENTRE))
-}
 }
 
 /// The screen points of a shape's four corners, if they are all numbers.
@@ -202,7 +196,7 @@ fn paint_outline(painter: &Painter, points: [Pos2; 4], stroke: Stroke) {
 
 /// The net of a drag from empty page, from the press to the pointer: the veil, over the picture of the shapes and whatever the editing layer painted, and its outline.
 /// The pointer's own crosshair is the window's cursor (`canvas_cursor`).
-pub(super) fn paint_net(painter: &Painter, t: &Tokens, cx: &Cx, gesture: &Gesture) {
+pub(in crate::edit) fn paint_net(painter: &Painter, t: &Tokens, cx: &Cx, gesture: &Gesture) {
     let (lo, hi) = geom::ordered(gesture.origin, gesture.now);
     let rect = Rect::from_two_pos(cx.screen_at(lo), cx.screen_at(hi));
     if !(rect.min.x.is_finite() && rect.min.y.is_finite() && rect.max.x.is_finite() && rect.max.y.is_finite()) {
@@ -213,7 +207,7 @@ pub(super) fn paint_net(painter: &Painter, t: &Tokens, cx: &Cx, gesture: &Gestur
 
 /// The trail the Lasso Select tool's pointer leaves, from the press to where it is: a thin dotted line in the net's outline grey. It is not closed (the loop closes itself when
 /// the button comes up), and nothing moves in it: every dot stays where it was put.
-pub(super) fn paint_trail(painter: &Painter, t: &Tokens, cx: &Cx, trail: &[P]) {
+pub(in crate::edit) fn paint_trail(painter: &Painter, t: &Tokens, cx: &Cx, trail: &[P]) {
     let line: Vec<Pos2> = trail.iter().map(|p| cx.screen_at(*p)).filter(|p| p.x.is_finite() && p.y.is_finite()).collect();
     if line.len() >= 2 {
         painter.extend(Shape::dotted_line(&line, t.net_line, TRAIL_SPACING, TRAIL_DOT));
@@ -222,7 +216,7 @@ pub(super) fn paint_trail(painter: &Painter, t: &Tokens, cx: &Cx, trail: &[P]) {
 
 /// The marks of the shapes `items` (the selection, **the primary first**), on the page `cx`: with `handles` off (a drag is on, the Text Block tool shows its own) the
 /// frames and the box only.
-pub(super) fn paint_selection(painter: &Painter, t: &Tokens, cx: &Cx, items: &[&Item], handles: bool) {
+pub(in crate::edit) fn paint_selection(painter: &Painter, t: &Tokens, cx: &Cx, items: &[&Item], handles: bool) {
     match items {
         [] => {}
         [item] => paint_single(painter, t, cx, item, handles),
@@ -246,7 +240,7 @@ fn paint_single(painter: &Painter, t: &Tokens, cx: &Cx, item: &Item, handles: bo
     if !handles || !item.resizable() || item.no_obj_handles {
         return;
     }
-    // The eight handles sit on the shape's own box where its turn and its flips carry it (gap U9).
+    // The eight handles sit on the shape's own box where its turn and its flips carry it.
     let mut north = false;
     if let Some(basis) = item.basis() {
         let (lo, hi) = basis.local_box();
@@ -367,5 +361,5 @@ fn paint_ends(painter: &Painter, t: &Tokens, cx: &Cx, item: &Item) {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../unit-tests/crates/ui-egui/src/edit/overlay/select_look/tests.rs"]
+mod tests;

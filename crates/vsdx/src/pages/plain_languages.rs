@@ -1,25 +1,11 @@
 //! The language cells a VSDX file is written with.
 //!
-//! **A language is held as a plain tag**: `<Cell N="LangID" V="fr-FR"/>`, with no `F` and no `U`, in every cell the sample files hold (75,418 `Character` cells, and every `Shape Data` one that
-//! holds a value; none holds a number). A cell that holds a **string formula** (`F="&quot;fr-FR&quot;"` with `U="STR"`, which is what typing `"fr-FR"` in the formula bar makes) gives a text
-//! where the cell is a language: the program that opens the file reads that as an error and falls back to a language of its own, so the language is lost (it read `#VALUE!` and 8192 for
-//! `Char.LangID="en-US"`, `Char.LangID[2]="fr-FR"` and `Char.LangID[4]="tr-TR"`). Every writer therefore gives such a cell the form the files hold: the tag the formula says, **with no formula
-//! and no unit**. The drawing the caller keeps is not changed (as `page_names.rs` and `root.rs` leave it): this makes the drawing a writer is handed, and it is the file that holds the tag.
-//!
-//! * **The cells.** The cells `LangID` and `DocLangID` directly under a sheet (a shape's, a master's, a style's, a page's and the document's) and the `LangID` of the rows of a `Character` and a
-//!   `Property` section. An `Annotation` row's `LangID` is a number of the legacy files and is left as it is.
-//! * **What is rewritten.** A cell whose formula is a string of its own (`"fr-FR"`, parsed as a string and nothing more) is the tag alone. A unit `STR` on a language cell is taken off whatever
-//!   formula it has, except where the formula is something else: **a formula that is no string** (it reads another cell, it calls a function) is the person's and is written as it is, with its unit.
-//! * **A cell the file holds is not rewritten.** A save into a file (`baseline` is the drawing the file was read as) leaves a cell that the file holds in this very form as it is, so a save with
-//!   no edit writes what it read, and an edit of another cell does not touch it. A cell the edit wrote, or one the file does not hold there, is written as the tag alone, and the patch takes the
-//!   formula and the unit that the file's cell had out of the file.
-//! * **A number is a tag's twin and is kept.** A cell that holds `1036` is no string formula: it is read as the language `fr-FR` (`diacraft_doc::lang`) and written back as the file had it.
-//!
-//! **The cost is a walk of the sheets and a write for each cell that needs one**, never a recalculation or a lookup that grows with the drawing: a sheet that is the very allocation the baseline
-//! holds at its place is not looked at (the model shares what an edit did not copy), and a cell is written in place, so a drawing with nothing to do is not copied.
-//!
-//! The three writers ask [`plain_languages`] for the drawing they write (`write::write_new`, whose drawing the model writer in `held.rs` is handed, and a save into a file in `write::run`), and so
-//! does the engine before it writes a drawing from the model, so that the check after the save compares the file with the drawing it was written from.
+//! **A language is held as a plain tag**: `<Cell N="LangID" V="fr-FR"/>`, with no `F` and no `U`, in every cell the sample files hold (75,418 `Character`
+//! cells, and every `Shape Data` one that holds a value; none holds a number). A cell that holds a **string formula** (`F="&quot;fr-FR&quot;"` with
+//! `U="STR"`, which is what typing `"fr-FR"` in the formula bar makes) gives a text where the cell is a language: the program that opens the file reads that
+//! as an error and falls back to a language of its own, so the language is lost (it read `#VALUE!` and 8192 for `Char.LangID="en-US"`). Every writer
+//! therefore gives such a cell the form the files hold, the tag the formula says, with no formula and no unit ([`plain_languages`]). The drawing the caller
+//! keeps is not changed (as `names.rs` and `write/from_model/root.rs` leave it): the file holds the tag.
 
 use std::sync::Arc;
 
@@ -27,7 +13,7 @@ use diacraft_doc::alt_text::STRING_UNIT;
 use diacraft_doc::{Cell, CellAddr, Document, FormulaSlot, Lookup, MAX_SHAPE_DEPTH, SectionKey, Shape, ShapeList, Sheet, Value};
 use diacraft_formula::Expr;
 
-use crate::page_follow::{each_shape, each_shape_under};
+use crate::pages::follow::{each_shape, each_shape_under};
 
 /// The cells directly under a sheet that hold a language.
 const DIRECT: [&str; 2] = ["LangID", "DocLangID"];
@@ -195,8 +181,22 @@ fn shape_mut<'l>(list: &'l mut ShapeList, path: &[u32]) -> Option<&'l mut Shape>
     if rest.is_empty() { Some(shape) } else { shape_mut(&mut shape.children, rest) }
 }
 
-/// The drawing `doc` with every language cell written as the files hold one (see the [module](self)), or `None` when every one is held so already or is the person's own formula (the common
+/// The drawing `doc` with every language cell written as the files hold one, the tag alone, or `None` when every one is held so already or is the person's own formula (the common
 /// case, which copies nothing).
+///
+/// * **The cells.** The cells `LangID` and `DocLangID` directly under a sheet (a shape's, a master's, a style's, a page's and the document's) and the `LangID` of the rows of a `Character` and a
+///   `Property` section. An `Annotation` row's `LangID` is a number of the legacy files and is left as it is.
+/// * **What is rewritten.** A cell whose formula is a string of its own (`"fr-FR"`, parsed as a string and nothing more) is the tag alone. A unit `STR` on a language cell is taken off whatever
+///   formula it has, except where the formula is something else: **a formula that is no string** (it reads another cell, it calls a function) is the person's and is written as it is, with its unit.
+/// * **A cell the file holds is not rewritten.** A save into a file leaves a cell that the file holds in this very form as it is, so a save with no edit writes what it read, and an edit of another
+///   cell does not touch it. A cell the edit wrote, or one the file does not hold there, is written as the tag alone, and the patch takes the formula and the unit that the file's cell had out of
+///   the file.
+/// * **A number is a tag's twin and is kept.** A cell that holds `1036` is no string formula: it is read as the language `fr-FR` (`diacraft_doc::lang`) and written back as the file had it.
+///
+/// The three writers ask for the drawing they write (`write::write_new`, whose drawing the model writer is handed, and a save into a file in `write::run`), and so does the engine before it
+/// writes a drawing from the model, so that the check after the save compares the file with the drawing it was written from. **The cost is a walk of the sheets and a write for each cell that
+/// needs one**, never a recalculation or a lookup that grows with the drawing: a sheet that is the very allocation the baseline holds at its place is not looked at (the model shares what an
+/// edit did not copy), and a cell is written in place, so a drawing with nothing to do is not copied.
 ///
 /// `baseline` is the drawing a file was read as, for a save into that file: a cell of `doc` that the baseline holds as it is stands as it is, whatever its form. With `None` (a drawing never saved,
 /// a model written from the model alone) every cell is looked at.

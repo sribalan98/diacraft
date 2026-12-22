@@ -1,50 +1,55 @@
 //! Reading a package into a document: the order of it, and what each part gives.
 //!
-//! 1. The package is read by `opc` within its limits. Whatever it refuses is the answer, with its class.
-//! 2. **The document part is found by relationship**, from the package's `document` relationship, and never by its name. No such
-//!    relationship, no part at its target, or a root that is not `VisioDocument` is `no_drawing_parts`; XML that is not well-formed is the XML
-//!    class. Both VSDX namespaces are read as one vocabulary (`ns.rs`).
-//! 3. The document part gives the colour and font tables, the style sheets and the document sheet; every other child (`DocumentSettings`,
-//!    `EventList`, ...) is kept in the document's passthrough. Then the masters (so that a shape can be checked against them), then the pages,
-//!    the themes, the properties, and the solutions that are read if there are any: the shape data sets (`shape_data_sets.rs`) and DiaCraft's.
-//! 4. **A part that is not XML this reader accepts refuses the file**, whichever part it is: not well-formed (`xml_malformed`), a DTD or an
-//!    entity (`xml_entity_refused`), or past an XML limit (`xml_too_complex`). A page that opened empty with a warning that no one reads
-//!    would look like a drawing with nothing on it. What opens and says so is a part that is *missing* (a dangling `Rel`, E1: a page with no
-//!    shapes) or whose root is not the expected one (read as unknown, kept, warned of).
-//!
-//! **Caps** are `Limits`', applied before what they count is stored (see `limits.rs`). **Names, IDs and links from the file are hostile**: a
-//! style, master or page `ID` used twice keeps both and finds the first, with a warning; a link to a style or master that is not there is read as
-//! it is and warned of; a style link cycle is found once, in linear time, and warned of; the resolver walks at most 64 steps, so none of these loops.
-//! A master cannot name a master (`shape.rs`), so no master cycle exists.
+//! [`read()`] says the order. **Caps** are `Limits`', applied before what they count is stored (see `limits.rs`). **Names, IDs and links from the file are hostile**: a
+//! style, master or page `ID` used twice keeps both and finds the first, with a warning; a link to a style or master that is not there is read as it is and warned of;
+//! a style link cycle is found once, in linear time, and warned of; the resolver walks at most 64 steps, so none of these loops. A master cannot name a master
+//! (`shape.rs`), so no master cycle exists.
 
+pub mod cost;
+
+mod content_part;
 mod data_sets;
+pub(crate) mod held;
+mod index_part;
+mod page_index;
+mod part_open;
+pub(crate) mod reader;
+pub(crate) mod shape;
+pub(crate) mod sheet;
+mod solution;
+pub(crate) mod string_units;
+mod theme_part;
+pub(crate) mod unheld;
+pub(crate) mod use_calls;
+mod with_parts;
 
 use std::collections::{HashMap, HashSet};
-use std::mem::size_of;
 use std::sync::Arc;
 
 use diacraft_doc::{
     ColorEntry, Document, Ext, FaceName, Kept, MAX_COLOR_ENTRIES, Master, OdfDoc, Page, Passthrough, RawAttrs, SharedVec, Style, Theme, check_text,
 };
 use diacraft_opc::xml::{El, Node};
-use diacraft_opc::{Package, Rel, Warning as OpcWarning};
+use diacraft_opc::{Package, Warning as OpcWarning};
 use diacraft_sheetxml::model::cost::push_bytes;
-use diacraft_sheetxml::price::{self as price, arc_str, heap, kept_bytes};
+use diacraft_sheetxml::price::{self as price, arc_str, heap};
 
-use crate::ahead::{Ahead, Closer, Hook, Lookahead, Taken};
-use crate::cost::{self, MASTER_BYTES, PAGE_BYTES, PARSED_BYTES, REL_ROW_BYTES, STYLE_BYTES, TABLE_ROW_BYTES};
+use crate::ahead::Taken;
 use crate::error::{LimitKind, VsdxError};
-use crate::held::{Derived, Unparsed};
 use crate::limits::Limits;
 use crate::ns::{Scope, ScopeExt};
-use crate::passthrough::{element_cost, read_flag, read_u32};
-use crate::props::{APP_READ, CORE_READ, CT_APP, CT_CORE, Props, is_standard_app, is_standard_core, property_part, read_app, read_core};
-use crate::reader::{Parsed, Reader, RelMap};
+use crate::parts::props::{APP_READ, CORE_READ, CT_APP, CT_CORE, Props, is_standard_app, is_standard_core, property_part, read_app, read_core};
+use crate::passthrough::read_u32;
+use crate::read::cost::{MASTER_BYTES, PAGE_BYTES, PARSED_BYTES, REL_ROW_BYTES, STYLE_BYTES, TABLE_ROW_BYTES};
+use crate::read::held::Unparsed;
+use crate::read::index_part::IndexKind;
+use crate::read::page_index::page_attrs;
+use crate::read::part_open::{OpenedPart, PartKind};
+use crate::read::reader::{Parsed, Reader, RelMap};
+use crate::read::sheet::{SheetTally, Took, style_link};
+use crate::read::with_parts::{checked_outcome, open_package, read_in_scope};
 use crate::report::{DiacraftPart, ReadReport, Variant};
-use crate::shape::PartState;
-use crate::sheet::{SheetTally, Took, style_link};
-use crate::theme::{CONVENTIONAL_THEME, CT_THEME, read_theme};
-use crate::unheld;
+use crate::theme::{CONVENTIONAL_THEME, CT_THEME};
 
 const VIS: &str = "http://schemas.microsoft.com/visio/2010/relationships/"; // brand-ok: a URI the format defines
 const OD: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/";
@@ -317,7 +322,7 @@ impl<'p> Reader<'p> {
         self.read_windows(&doc_rels)?;
         self.read_diacraft(&doc_rels, &mut doc)?;
         // After DiaCraft's record has been judged: a file with none is read by its anchors (`comments.rs`).
-        crate::comments::finish_threads(&mut doc.comments);
+        crate::parts::comments::finish_threads(&mut doc.comments);
         self.read_held(&mut doc)?;
         self.derive_glue(&mut doc)?;
         Ok(doc)
@@ -334,7 +339,7 @@ impl<'p> Reader<'p> {
             let mut bytes = 0u64;
             for (i, c) in records.iter().enumerate() {
                 bytes = bytes
-                    .saturating_add(crate::cost::connect_bytes(have.saturating_add(i)))
+                    .saturating_add(crate::read::cost::connect_bytes(have.saturating_add(i)))
                     .saturating_add(diacraft_sheetxml::price::arc_str(c.from_cell.as_deref().map_or(0, str::len)))
                     .saturating_add(diacraft_sheetxml::price::arc_str(c.to_cell.as_deref().map_or(0, str::len)));
             }
@@ -540,7 +545,7 @@ impl<'p> Reader<'p> {
         }
         let mut typed = 0usize;
         let mut tally = SheetTally::default();
-        let mut order = crate::unheld::KeptOrder::default();
+        let mut order = crate::read::unheld::KeptOrder::default();
         for node in &el.children {
             order.note(style.passthrough.len(), sheet.passthrough.len());
             let Node::El(child) = node else {
@@ -622,34 +627,11 @@ impl<'p> Reader<'p> {
     // ----------------------------------------------------------------------------------------------------------- masters
 
     fn read_masters(&mut self, doc_rels: &diacraft_opc::Rels, doc: &mut Document) -> Result<(), VsdxError> {
-        let Some(part) = self.target_of(doc_rels, &rel_type(VIS, "masters")) else {
+        let Some(mut index) = self.open_index_part(doc_rels, IndexKind::Masters)? else {
             return Ok(());
         };
-        let Some(bytes) = self.bytes_of(&part) else {
-            self.notes.warn("part_missing", || format!("the masters part {} is not in the package", part.escape_debug()));
-            return Ok(());
-        };
-        let (root, held) = self.parse_part(&part, bytes)?;
-        let sc = Scope::empty().enter(&root);
-        if !sc.is(&root, "Masters") {
-            // Read as unknown: the part is held as the bytes it is, and the warning says so.
-            self.notes
-                .warn("part_unexpected_root", || format!("{} is reached as the masters index and its root is not Masters", part.escape_debug()));
-            drop(sc);
-            drop(root);
-            self.give_bytes(held);
-            return Ok(());
-        }
-        self.notes.report.namespaces.count(sc.ns_of(&root));
-        let mut kept = self.note_root(&part, &root, &sc)?;
-        let mut derived = Derived::default();
-        self.plan_ahead(&root, &sc, &rels, "Master", &rel_type(VIS, "master"));
-            let Some(mut master) = self.read_master_row(child, &csc, &part)? else {
-                Some(id) => match self.row_part(&rels, id, &rel_type(VIS, "master"), "master", master.id, &part) {
-                                self.derive(&mut derived, id)?;
-        self.end_ahead();
-        doc.masters = SharedVec::from_vec(masters);
-        self.put_rest(&mut doc.ext, "Masters", kept)?;
+        let masters = self.master_row(&mut index)?;
+        self.close_index_part(index, doc, |doc| doc.masters = SharedVec::from_vec(masters))
     }
 
     /// A `Master` row of the masters index: its attributes, `PageSheet` and `Icon`, and the `r:id` of its `Rel`. `None` without an `ID`.
@@ -737,42 +719,12 @@ impl<'p> Reader<'p> {
     // ------------------------------------------------------------------------------------------------------------ pages
 
     fn read_pages(&mut self, doc_rels: &diacraft_opc::Rels, doc: &mut Document) -> Result<(), VsdxError> {
-        let Some(part) = self.target_of(doc_rels, &rel_type(VIS, "pages")) else {
+        let Some(mut index) = self.open_index_part(doc_rels, IndexKind::Pages)? else {
             return Ok(());
         };
-        let Some(bytes) = self.bytes_of(&part) else {
-            self.notes.warn("part_missing", || format!("the pages part {} is not in the package", part.escape_debug()));
-            return Ok(());
-        };
-        let (root, held) = self.parse_part(&part, bytes)?;
-        let sc = Scope::empty().enter(&root);
-        if !sc.is(&root, "Pages") {
-            // Read as unknown: the part is held as the bytes it is, and the warning says so.
-            self.notes.warn("part_unexpected_root", || format!("{} is reached as the pages index and its root is not Pages", part.escape_debug()));
-            drop(sc);
-            drop(root);
-            self.give_bytes(held);
-            return Ok(());
-        }
-        self.notes.report.namespaces.count(sc.ns_of(&root));
-        let mut kept = self.note_root(&part, &root, &sc)?;
-        self.rebuild(&part)?;
-        let rels = RelMap::new(self.rels_of(&part)?);
-        let mut derived = Derived::default();
-        self.plan_ahead(&root, &sc, &rels, "Page", &rel_type(VIS, "page"));
-            let Some(mut page) = self.read_page_row(child, &csc, &part)? else {
-                    if let Some((target, whole)) = self.row_part(&rels, id, &rel_type(VIS, "page"), "page", page.id, &part)
-                            self.derive(&mut derived, id)?;
-        for page in &pages {
-        self.end_ahead();
-        doc.pages = SharedVec::from_vec(pages);
-        self.put_rest(&mut doc.ext, "Pages", kept)?;
-        self.hold_rows(&part, rels.rows(), &derived.ids)?;
-        self.finish_derived(derived);
-        drop(sc);
-        drop(root);
-        self.give_bytes(held);
-        Ok(())
+        let (pages, ids, shapes_per_page) = self.page_row(&mut index)?;
+        self.page_figures(&pages, &ids, shapes_per_page);
+        self.close_index_part(index, doc, |doc| doc.pages = SharedVec::from_vec(pages))
     }
 
     /// A `Page` row of the pages index. `None` without an `ID`. A page with no `Name` takes its `NameU`, and with neither is called nothing
@@ -785,6 +737,7 @@ impl<'p> Reader<'p> {
         self.take_bytes(bytes)?;
         let mut page = Page::new(0, "");
         page.name_u = None;
+        let (has_id, has_name) = page_attrs(el, &mut page);
         if !has_id {
             return Ok(None);
         }
@@ -801,6 +754,7 @@ impl<'p> Reader<'p> {
                 format!("the name of page {} is blank, too long or holds a control character; it is kept as it is", page.id)
             });
         }
+        self.page_children(el, sc, part, &mut page)?;
         Ok(Some(page))
     }
 
@@ -874,24 +828,14 @@ impl<'p> Reader<'p> {
     }
 
     fn parse_content_part_uncached(&mut self, name: &str, is_master: bool) -> Result<Option<Parsed>, VsdxError> {
-        let Some(bytes) = self.bytes_of(name) else {
-            self.notes.warn("part_missing", || format!("the part {} is not in the package", name.escape_debug()));
-            return Ok(None);
-        };
+        let expected = if is_master { "MasterContents" } else { "PageContents" };
         // A part that is not XML this reader accepts refuses the file, whatever the reason: not well-formed, a DTD or an entity, or past an
         // XML limit. A page that opened empty with a warning no one reads would look like a drawing with nothing on it.
-        let expected = if is_master { "MasterContents" } else { "PageContents" };
-        if !sc.is(&root, expected) {
-            self.notes.warn("part_unexpected_root", || {
-                format!(
-                    "the part {} is reached as a {} part and its root is not {expected}",
-                    name.escape_debug(),
-                    if is_master { "master" } else { "page" }
-                )
-            });
-            drop(sc);
-            self.release_tree(root, held);
-        let mut root_kept = self.note_root(name, &root, &sc)?;
+        let kind = if is_master { PartKind::MasterContents } else { PartKind::PageContents };
+        let Some(opened) = self.open_part(name, kind)? else {
+            return Ok(None);
+        };
+        let OpenedPart { root, held, sc, kept: mut root_kept } = opened;
         let rels = match self.rels_of(name) {
             Ok(rels) => RelMap::new(rels),
             // A relationships part the package cannot read is warned of; one that is past a budget of the document is the file's end.
@@ -905,23 +849,12 @@ impl<'p> Reader<'p> {
             }
             Err(e) => return Err(e),
         };
-        let mut ps =
-            PartState { name, is_master, rels: &rels, shapes: 0, markers: 0, ids: std::collections::HashSet::new(), derived: Derived::default() };
-        let mut parsed = Parsed {
-            shapes: SharedVec::new(),
-            connects: diacraft_doc::Connects::new(),
-            ext: Vec::new(),
-            shape_count: 0,
-            markers: 0,
-            items: 0,
-            cells: 0,
-        };
+        let (mut parsed, derived, shapes_kept, connects_kept) = self.content_children(&root, &sc, name, is_master, &rels, &mut root_kept)?;
         // What the part's root, its `Shapes` and its `Connects` hold that the model has no field for goes to the page or master that names the part.
         self.push_rest(&mut parsed.ext, expected, root_kept)?;
         self.push_rest(&mut parsed.ext, "Shapes", shapes_kept)?;
         self.push_rest(&mut parsed.ext, "Connects", connects_kept)?;
         // The relationships of the part: all but the rows through which a picture was loaded and that say no more than the picture's fields do.
-        let derived = std::mem::take(&mut ps.derived);
         self.hold_rows(name, rels.rows(), &derived.ids)?;
         self.finish_derived(derived);
         drop(sc);
@@ -1014,13 +947,13 @@ impl<'p> Reader<'p> {
         }
         // The part's bytes are kept, and what is read from them is lists of a few entries: charged at three times the part, at the least a few kilobytes. The tree
         // of the parse is bounded by what the pool holds beside that, and is let go before anything else is made.
+        let Some((xml, kept)) = self.reserve_theme(target, bytes, size) else {
             return true;
         };
         // The part is looked at whether or not it is a theme, and its bytes count against the budget of theme bytes: a package of parts that only say they are themes
         // costs a parse of what the budget allows, as the same parts behind relationships would.
         *bytes_kept += size;
-        let read = read_theme(target, bytes, &xml);
-            return true;
+        self.finish_theme(target, bytes, found, &xml, kept, themes);
         true
     }
 
@@ -1140,7 +1073,7 @@ impl<'p> Reader<'p> {
         let Ok(xml) = self.xml_limits(bytes) else { return Ok(DiacraftPart::Unreadable("solutions index not read: the memory is spent")) };
         let Ok(root) = crate::work::parse(bytes, &xml) else { return Ok(DiacraftPart::Unreadable("solutions index not XML")) };
         // The tree of the index is alive while the solutions are read beside it: held in the pool until it is let go.
-        let index_tree = crate::unheld::tree_bytes(&root);
+        let index_tree = crate::read::unheld::tree_bytes(&root);
         if self.take_exact(index_tree).is_err() {
             return Ok(DiacraftPart::Unreadable("solutions index not read: the memory is spent"));
         }
@@ -1149,7 +1082,7 @@ impl<'p> Reader<'p> {
         // An index with no solution of DiaCraft's that holds nothing but the row of the shape data sets, whose part the model writes, is the model's too.
         if let Some(sets) = sets
             && matches!(state, DiacraftPart::Absent)
-            && crate::shape_data_sets::index_is_the_models(&root, &[sets.row], sets.relationships)
+            && crate::parts::shape_data_sets::index_is_the_models(&root, &[sets.row], sets.relationships)
         {
             self.rebuild(index)?;
             self.rows_taken(index)?;
@@ -1160,19 +1093,17 @@ impl<'p> Reader<'p> {
 
     /// The DiaCraft solution named by the row of `root`, the tree of the solutions index, and its `Data` in `kept` ([`Reader::diacraft_in`]). `sets` is the row of the shape data sets
     /// when the model writes their part.
-    fn diacraft_solution(&mut self, index: &str, root: &El, sets: Option<crate::shape_data_sets::ModelRow<'_>>, doc: &mut Document) -> DiacraftPart {
-            return DiacraftPart::Absent;
+    fn diacraft_solution(
+        &mut self,
+        index: &str,
+        root: &El,
+        sets: Option<crate::parts::shape_data_sets::ModelRow<'_>>,
+        doc: &mut Document,
+    ) -> DiacraftPart {
+        let (part, solution, row, rel_count) = match self.solution_tree(index, root) {
+            Ok(found) => found,
+            Err(state) => return state,
         };
-        let rsc = sc.enter(row);
-        let Some(rel_id) = row.elements().find_map(|e| rsc.enter(e).rel_id(e)) else { return DiacraftPart::Unreadable("solution row has no Rel") };
-        let Ok(rels) = self.rels_of(index) else { return DiacraftPart::Unreadable("solutions relationships not readable") };
-        let target: Option<&Rel> = rels.get(rel_id);
-        let Some(part) = target.and_then(|r| r.target.clone()) else { return DiacraftPart::Unreadable("solution relationship leads nowhere") };
-        let Some(bytes) = self.bytes_of(&part) else { return DiacraftPart::Unreadable("solution part missing") };
-            return DiacraftPart::Unreadable("solution part too large");
-        }
-        let Ok(xml) = self.xml_limits(bytes) else { return DiacraftPart::Unreadable("solution part not read: the memory is spent") };
-        let Ok(solution) = crate::work::parse(bytes, &xml) else { return DiacraftPart::Unreadable("solution part not XML") };
 
         if !solution.is("SolutionXML") || solution.attr("Name") != Some("DiaCraft") {
             return DiacraftPart::Unreadable("solution part is not SolutionXML named DiaCraft");
@@ -1183,15 +1114,16 @@ impl<'p> Reader<'p> {
         };
         // `dc:version`: an attribute named `version` whose prefix is bound to DiaCraft's namespace, not any other vocabulary's `version`.
         let dsc = ssc.enter(data);
-            return DiacraftPart::Unreadable("no version");
+        let (version, children) = match self.solution_version(data, &dsc) {
+            Ok(found) => found,
+            Err(state) => return state,
         };
-        let children = data.elements().count();
         // Both are the model's when nothing in them is anything but what the model writes back: the index is a `Solutions` of that row, and of the row of the shape data sets when the model writes
         // theirs, each with its one relationship; the part has no relationships but those to the parts of DiaCraft's own that it carries (`carry.rs`) and is a `SolutionXML` of that one `Data`.
         let model_rows: Vec<&El> = std::iter::once(row).chain(sets.map(|s| s.row)).collect();
-        let only_rows = crate::shape_data_sets::index_is_the_models(root, &model_rows, rels.items.len());
+        let only_rows = crate::parts::shape_data_sets::index_is_the_models(root, &model_rows, rel_count);
         let only_data = solution.elements().count() == 1
-            && solution.attrs.iter().all(|(k, v)| (k == "Name" && v == "DiaCraft") || crate::unheld::is_standard_declaration(k, v))
+            && solution.attrs.iter().all(|(k, v)| (k == "Name" && v == "DiaCraft") || crate::read::unheld::is_standard_declaration(k, v))
             && solution
                 .children
                 .iter()
@@ -1201,20 +1133,19 @@ impl<'p> Reader<'p> {
         // (a relationship of that type to a page, a master or the document is not DiaCraft's: its target is read as nothing and is never taken for bytes the data names).
         let well_formed =
             part_rels.items.iter().all(|r| r.ty == crate::carry::BLOB_REL_TYPE && r.target.as_deref().is_some_and(crate::carry::is_blob_target));
-        let carried_rels = well_formed && (part_rels.items.is_empty() || !self.named_elsewhere(&part, &part_rels));
-        let ours = only_data && carried_rels;
+        let named_elsewhere = well_formed && !part_rels.items.is_empty() && self.named_elsewhere(&part, &part_rels);
+        let carried_rels = well_formed && !named_elsewhere;
+        let ours = crate::carry::solution_is_ours(only_data, well_formed, part_rels.items.is_empty(), named_elsewhere);
         // The items of the other format's data, in data of the version this build reads, in a part that holds nothing else: they are the carrier's and not DiaCraft's settings.
         let known = if ours && version == diacraft_doc::DIACRAFT_VERSION { crate::carry::known_items(data, &dsc) } else { Vec::new() };
         let skipped: std::collections::HashSet<usize> = known.iter().map(|(at, _)| *at).collect();
-        let (mut item_bytes, mut item_items) = (0u64, 0usize);
-        for (_, item) in &known {
         // Kept in the model when the items it costs are within the document's budget. A part that would go over is not read: the report says so, and the
         // writer, which compares with what the model holds, leaves the file's data as it is.
         // The tree of the whole part is alive beside the copy, and beside the tree of the index (held by the caller): each is charged, the tree to be given back once the
         // items are judged (they are in it). A charge that is taken and not kept is given back at once: what is charged last, the items, is the one that can still refuse.
-        let tree = crate::unheld::tree_bytes(&solution);
+        let Some(tree) = self.charge_solution(&solution, data, &known) else {
             return DiacraftPart::Unreadable("too many items to keep");
-        }
+        };
         // The data without its items: DiaCraft's own settings and what else it holds. Data that holds nothing besides (no child but blanks, no attribute but the declaration of
         // its namespace and its version) is none, as a document that has no settings has none.
         let own = crate::carry::raw_without(data, &skipped);
@@ -1321,11 +1252,23 @@ impl InsertFirst for HashMap<u32, usize> {
             }
         }
     }
+}
+
 fn rel_type(base: &str, word: &str) -> String {
     format!("{base}{word}")
 }
 
-/// Reads the package in `bytes` into a document within `limits`, and says what it made of it. See the module documentation.
+/// Reads the package in `bytes` into a document within `limits`, and says what it made of it, in this order:
+///
+/// 1. The package is read by `opc` within its limits. Whatever it refuses is the answer, with its class.
+/// 2. **The document part is found by relationship**, from the package's `document` relationship, and never by its name. No such relationship, no part at its
+///    target, or a root that is not `VisioDocument` is `no_drawing_parts`; XML that is not well-formed is the XML class. Both VSDX namespaces are read as one vocabulary.
+/// 3. The document part gives the colour and font tables, the style sheets and the document sheet; every other child (`DocumentSettings`, `EventList`, ...) is kept in the
+///    document's passthrough. Then the masters (so that a shape can be checked against them), then the pages, the themes, the properties, and the solutions that are read
+///    if there are any: the shape data sets and DiaCraft's.
+/// 4. **A part that is not XML this reader accepts refuses the file**, whichever part it is: not well-formed (`xml_malformed`), a DTD or an entity (`xml_entity_refused`),
+///    or past an XML limit (`xml_too_complex`). A page that opened empty with a warning that no one reads would look like a drawing with nothing on it. What opens
+///    and says so is a part that is *missing* (a dangling `Rel`, E1: a page with no shapes) or whose root is not the expected one (read as unknown, kept, warned of).
 ///
 /// The result is all of it or nothing: a file past a cap, or not a package, or whose document part is not XML we accept, is an error and no
 /// document. What cannot go in the model (`Skipped`, counted by class, exactly) and what was odd (`warnings`) are in the report, and the file is
@@ -1367,24 +1310,22 @@ fn read_with_parts(
     names: Option<&mut Vec<String>>,
 ) -> (Result<Document, VsdxError>, ReadReport) {
     // The threads of this read: its own and the ones that work ahead (`ahead.rs`), as many as its caller asks and its address space has room for beside the budget it may hold; none on the web.
-    let mut pkg = match read {
-        Ok(pkg) => pkg,
-        Err(e) => {
+    let (pkg, threads) = match open_package(bytes, limits, known) {
+        Ok(opened) => opened,
+        Err(error) => {
             let mut report = ReadReport::default();
             report.stats.file_bytes = bytes.len() as u64;
-            return (Err(VsdxError::Package(e)), report);
+            return (Err(error), report);
         }
     };
     // The reader borrows the package for the whole read; when it is done, the bytes of the parts the document holds move out of the package into it (`held::move_parts`).
-    let pkg_ref = &pkg;
-    let (outcome, mut report, pending) = std::thread::scope(|scope| {
+    let (outcome, report, pending) = read_in_scope(&pkg, threads, bytes, limits, move_held);
     if let Some(names) = names {
         names.extend(pkg.parts().map(diacraft_opc::name::fold));
     }
-    match outcome {
-        Ok(mut doc) => {
-            if move_held {
-                crate::held::move_parts(&mut pkg, pending, &mut doc, &mut report);
+    checked_outcome(outcome, pkg, pending, report, move_held)
+}
+
 /// The URI an element's name is in, by the scope it was entered into.
 fn uri_of(sc: &Scope, el: &El) -> Option<String> {
     sc.uri_of_element(el)
@@ -1419,6 +1360,4 @@ fn face_name(el: &El) -> Option<FaceName> {
         }
     }
     Some(FaceName { name_u: Arc::from(name_u), raw, ext: Default::default() })
-}
-
 }

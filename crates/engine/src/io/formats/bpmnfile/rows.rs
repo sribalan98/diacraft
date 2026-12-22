@@ -7,6 +7,7 @@ use diacraft_doc::{Cell, CellAddr, RowKey, Sheet, Value};
 
 /// The row of what starts an event or comes of it.
 pub(super) const TRIGGER: &str = "BpmnTriggerOrResult";
+
 /// What a Shape Data row is given.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Datum<'a> {
@@ -86,7 +87,6 @@ pub(super) fn trigger_word(trigger: Trigger) -> &'static str {
         Trigger::ParallelMultiple => "Parallel Multiple",
     }
 }
-
 
 /// The id of the master `node` becomes.
 pub(super) fn master(node: &Node) -> &'static str {

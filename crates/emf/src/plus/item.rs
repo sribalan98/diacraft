@@ -1,3 +1,10 @@
+//! The EMF+ records of one item, as it writes them: the comment they go in, the bytes of the file, and the objects it holds.
+
+use crate::limits::MAX_PATH_OBJECT_POINTS;
+use crate::records::Out;
+
+use crate::plus::{Comment, Data, Floats, IDENTITY, Objects, Pen, VERSION, id, kind, matrix, pty};
+
 /// `RegionNodeDataTypeInfinite` (MS-EMFPLUS §2.1.1.26).
 const REGION_INFINITE: u32 = 0x1000_0003;
 
@@ -35,6 +42,8 @@ impl Item<'_> {
 
     /// Writes `path` as the path object `id`, charging its points to the EMF+ half, and answers its points; `None` when the file
     /// is refused. A path of no point, or past [`MAX_PATH_OBJECT_POINTS`], is the caller's to keep out: it is not written (`Some(0)`).
+    // Holds a path object to MAX_PATH_OBJECT_POINTS points.
+    #[expect(clippy::cast_possible_truncation, reason = "a path object holds at most MAX_PATH_OBJECT_POINTS (7,277) points, which fits u32")]
     pub(crate) fn path(&mut self, id: u8, path: &Floats) -> Option<u64> {
         let n = path.pts.len();
         if n == 0 || n > MAX_PATH_OBJECT_POINTS || path.types.len() != n {
@@ -145,3 +154,7 @@ pub(crate) fn object_flags(kind: u16, id: u8) -> u16 {
 pub(crate) fn path_object_len(n: usize) -> Option<usize> {
     n.checked_mul(9)?.checked_add(12)?.checked_next_multiple_of(4)
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/emf/src/plus/item/tests.rs"]
+mod tests;

@@ -11,8 +11,8 @@ use diacraft_doc::{Cell, CellAddr, Document, RowKey, Value as DocValue};
 use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuilder};
 use diacraft_testkit::theme::ThemeXml;
 
-use crate::oracle_cases::bare_theme;
-use crate::recalc_fixes::{Echo, salted};
+use crate::oracle::oracle_cases::bare_theme;
+use crate::oracle::recalc_fixes::{Echo, salted};
 
 const FIVE: [&str; 5] = ["ThemeIndex", "ColorSchemeIndex", "EffectSchemeIndex", "ConnectorSchemeIndex", "FontSchemeIndex"];
 
@@ -165,6 +165,7 @@ fn many(n: usize, saved: &str) -> Document {
 /// The second reading doubles the work of the cells under the rule, and no more: the steps of a document whose cells are left out (both readings run)
 /// are at most about twice those of one whose cells agree at the first reading (one reading), and grow in proportion to the cells.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's counts are small")]
 fn the_second_reading_costs_about_one_more_evaluation_of_the_cell() {
     let steps = |n: usize, saved: &str, options: &EvalOptions| {
         let r = recalc_all_with(&many(n, saved), &Budget::default(), options.clone());
@@ -205,7 +206,7 @@ fn a_budget_spent_in_the_second_reading_leaves_the_cell_unreached() {
     }
 }
 
-/// The reviewer's chain: `C0` calls `THEMEVAL`, and each `Ck` reads `C(k-1)` behind a branch that is not taken, so that it is a candidate (its formula names
+/// The chain: `C0` calls `THEMEVAL`, and each `Ck` reads `C(k-1)` behind a branch that is not taken, so that it is a candidate (its formula names
 /// `THEMEVAL`) and its second reading needs the whole chain under the second reading. All saved as the theme's colour.
 fn chain(n: usize) -> Document {
     let mut shape = following(ShapeBuilder::new(5)).set(user("C0"), formula_cell(r#"THEMEVAL("Light")"#, "#3a6b9e"));
@@ -221,6 +222,7 @@ fn chain(n: usize) -> Document {
 /// made a chain of 400 cost 738,600 steps against 10,400 for one reading. One memo of the second reading serves the whole walk, so each cell is worked out
 /// once under each reading and the steps are linear in the chain: eight times the cells, about eight times the steps and the cells worked out (not 64).
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's counts are small")]
 fn in_the_live_mode_the_second_reading_of_a_chain_is_linear_in_the_chain() {
     let run = |n: usize| {
         let r = recalc_all_with(&chain(n), &Budget::default(), live());
@@ -236,7 +238,7 @@ fn in_the_live_mode_the_second_reading_of_a_chain_is_linear_in_the_chain() {
     assert!((6.0..10.0).contains(&steps), "{steps_50} steps for 50 cells and {steps_400} for 400 is a ratio of {steps}, and 64 is the square");
 }
 
-/// A: the rule's condition needs the sheet's own `ColorSchemeIndex` to be 65534. A sheet that holds no scheme cell at all reads no theme
+/// The rule's condition needs the sheet's own `ColorSchemeIndex` to be 65534. A sheet that holds no scheme cell at all reads no theme
 /// and is not under the rule, so a theme colour it saves is a difference and is not left out.
 #[test]
 fn a_sheet_that_holds_no_scheme_cell_is_not_under_the_condition() {
@@ -247,7 +249,7 @@ fn a_sheet_that_holds_no_scheme_cell_is_not_under_the_condition() {
     assert_eq!(counts(&r), (0, 0, 1), "{r:?}");
 }
 
-/// A project rule: a scheme cell the sheet holds as an outright 0 stays 0 in the second reading, so `THEMEVAL` reads no theme in both and
+/// A scheme cell the sheet holds as an outright 0 stays 0 in the second reading (a project rule), so `THEMEVAL` reads no theme in both and
 /// the saved theme colour is a difference. (`ThemeIndex` 0 with the other four following the page.)
 #[test]
 fn an_outright_zero_scheme_cell_stays_zero_in_the_second_reading() {
@@ -293,7 +295,7 @@ fn a_page_that_holds_65534_itself_is_not_a_page_that_holds_none() {
     }
 }
 
-/// B: the first reading's memo is back after the second. `C` reads `A`, which is stale: `A` is left out, and `C` (no `THEMEVAL` in it, so
+/// The first reading's memo is back after the second. `C` reads `A`, which is stale: `A` is left out, and `C` (no `THEMEVAL` in it, so
 /// scored) reads `A` as the first reading made it, white, and agrees with the white it saves.
 #[test]
 fn the_first_readings_memo_is_back_after_the_second() {
@@ -306,7 +308,7 @@ fn the_first_readings_memo_is_back_after_the_second() {
     assert_eq!(counts(&r), (1, 1, 0), "{r:?}");
 }
 
-/// And the brief's "its bytes charged": the cells the second reading memoises are held memory like any other. 100 stale cells in the live mode
+/// The cells the second reading memoises are held memory like any other. 100 stale cells in the live mode
 /// hold, at the peak, the memo of the first reading and the memo of the second, so the peak is higher by about the second memo (a cell is 512 bytes of entry
 /// and 256 of key) than for 100 cells that agree at the first reading and need no second one.
 #[test]

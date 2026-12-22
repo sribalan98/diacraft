@@ -41,6 +41,7 @@ pub(super) static TEAM_FRAME: [ActionRow; 1] = [ActionRow::new("Row_1", "%Proper
 /// A title's rows: Resize to Fit Text (greyed: what it does is not built) and Properties, hidden (M11).
 pub(super) static TITLE: [ActionRow; 2] =
     [ActionRow::new("Row_1", "Resize to Fit Text"), ActionRow::new("Row_2", "%Properties").runs("DOCMD(1312)").hidden()];
+
 /// The row of the kind `kind` in the Change Position Type flyout, ticked on the master of that kind.
 const fn kind_row(row: &'static str, maker: Maker, ticked: bool) -> ActionRow {
     let made = ActionRow::new(row, row).does(Behaviour::Make(maker));
@@ -70,4 +71,3 @@ const fn position(kind: Kind) -> [ActionRow; 18] {
         ActionRow::new("Row_18", "%Properties").runs("DOCMD(1312)"),
     ]
 }
-

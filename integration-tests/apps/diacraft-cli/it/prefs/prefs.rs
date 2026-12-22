@@ -1,9 +1,16 @@
 //! The command line's settings: `run` and `mcp` open the person's `config.toml` and save it, `DIACRAFT_NO_PREFS` and an empty `DIACRAFT_CONFIG_DIR` isolate them, and what
 //! is wrong with a settings file is said once on standard error. Every program here is given a folder of its own as `DIACRAFT_CONFIG_DIR`, or isolated: none reads the real settings.
 
+use std::collections::BTreeMap;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::{BIN, TempDir};
+use serde_json::{Value, json};
+
+use crate::{BIN, TempDir, json_lines};
+
+const RUN: [&str; 3] = ["run", "--cmd", "app.version"];
 
 /// `diacraft-cli args` with `env`, no standard input, and what it printed and how it ended.
 fn cli_with(args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
@@ -18,8 +25,6 @@ fn cli_with(args: &[&str], env: &[(&str, &str)]) -> std::process::Output {
 fn stderr(out: &std::process::Output) -> String {
     String::from_utf8_lossy(&out.stderr).into_owned()
 }
-
-const RUN: [&str; 3] = ["run", "--cmd", "app.version"];
 
 #[test]
 fn a_run_opens_the_settings_and_writes_them_where_the_variable_says() {
@@ -190,9 +195,83 @@ fn a_new_drawing_of_a_session_takes_the_preferred_editing_language() {
     assert!(out.status.success(), "{}", stderr(&out));
     let said = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(said.contains("\"language\":\"en-US\""), "{said}");
+}
+
+/// Every file in `dir`, by its name below `dir`, with its bytes.
+fn files_in(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    let Ok(entries) = std::fs::read_dir(dir) else { return files };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            for (name, bytes) in files_in(&path) {
+                files.insert(path.strip_prefix(dir).unwrap().join(name), bytes);
+            }
+        } else {
+            let name = path.strip_prefix(dir).unwrap().to_path_buf();
+            files.insert(name, std::fs::read(&path).unwrap());
+        }
+    }
+    files
+}
+
+fn run_command(id: u64, command: &str, params: Value) -> String {
+    format!(
+        "{}\n",
+        json!({"jsonrpc": "2.0", "id": id, "method": "tools/call", "params": {"name": "command_run", "arguments": {"id": command, "params": params}}})
+    )
+}
+
+/// A session kept to a write root reads the person's settings, keeps every change of them in memory while it runs, and leaves the config folder as it was.
+#[test]
+fn a_rooted_mcp_session_keeps_settings_changes_in_memory_only() {
+    let dir = TempDir::new("prefs-rooted");
+    let settings = dir.path("settings");
+    let root = dir.path("write-root");
+    std::fs::create_dir_all(&settings).unwrap();
+    std::fs::create_dir_all(&root).unwrap();
+    let config =
+        "schema_version = 1\n[proofing]\nignore_uppercase = true\n[themes]\napply_to_new_shapes = false\n[language]\nediting = [\"en-US\"]\n";
+    std::fs::write(settings.join("config.toml"), config).unwrap();
+    let before = files_in(&settings);
+    let input = [
+        run_command(1, "dictionary.add_word", json!({"word": "zork"})),
+        run_command(2, "dictionary.words", json!({})),
+        run_command(3, "language.editing", json!({"languages": ["fr-FR"]})),
+        run_command(4, "language.editing", json!({})),
+        run_command(5, "theme.apply_to_new_shapes", json!({"on": true})),
+        run_command(6, "theme.apply_to_new_shapes", json!({})),
+        run_command(7, "proofing.options", json!({"ignore_uppercase": false})),
+        run_command(8, "proofing.options", json!({})),
+    ]
+    .concat();
+    let mut child = Command::new(BIN)
+        .args(["mcp", "--headless", "--automation-write-root", root.to_str().unwrap()])
+        .env_remove("RUST_LOG")
+        .env_remove("DIACRAFT_NO_PREFS")
+        .env("DIACRAFT_CONFIG_DIR", &settings)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
+    child.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", stderr(&out));
+    let replies = json_lines(&out.stdout);
+    let answer = |n: usize| -> Value {
+        assert_eq!(replies[n]["result"]["isError"], false, "{}", replies[n]);
+        serde_json::from_str(replies[n]["result"]["content"][0]["text"].as_str().unwrap()).unwrap()
+    };
+    assert_eq!((answer(0)["changed"].clone(), answer(0)["saved"].clone()), (json!(true), json!(true)), "{}", replies[0]);
+    assert_eq!(answer(1)["words"], json!(["zork"]));
+    assert_eq!(answer(2)["changed"], true, "{}", replies[2]);
+    assert_eq!(answer(3)["preferred"], "fr-FR", "{}", replies[3]);
+    assert_eq!(answer(4)["on"], true, "{}", replies[4]);
+    assert_eq!(answer(5)["on"], true, "{}", replies[5]);
+    assert_eq!(answer(6)["changed"], json!(["ignore_uppercase"]), "{}", replies[6]);
+    assert_eq!(answer(7)["ignore_uppercase"], false, "{}", replies[7]);
+    assert_eq!(files_in(&settings), before, "the config folder holds no new or changed file");
+    let said = stderr(&out);
+    assert_eq!(said.lines().filter(|line| line.contains("settings") && line.contains("not saved")).count(), 1, "{said}");
 }

@@ -1,14 +1,12 @@
-//! A streaming walk of an archive, as a reader that never reads the central directory goes (the ODF plan's harness calls it
-//! `stream_walk`; this one is built here from the public PKWARE APPNOTE): from byte 0, each local header, its data, and the data
-//! descriptor its flags announce (bit 3) in the form its local header announces (4.3.9.2: sizes of 8 bytes when the local header holds a
-//! ZIP64 record, of 4 when it does not; the signature optional, 4.3.9.3), and then the next local header, until the directory's first row.
-//!
-//! The data of an entry is as long as its local header says (a ZIP64 record's sizes when the header leaves them to it), except a deflated
-//! entry with flag bit 3, which is inflated to the end of its stream, since its header says nothing. A stored entry with flag bit 3 is
-//! read as long as its header says, which is right for the zero-length entries these tests build (a streaming reader cannot know more). A
-//! descriptor must state the checksum and the sizes of what was read. The first entry that breaks any of this ends the walk. What the walk
-//! holds is the layout a streaming reader follows, not what an entry holds: the checksum a local header states is not checked (a copy
-//! writes the row's there when it writes the headers anew, the central header winning).
+//! A streaming walk of an archive, as a reader that never reads the central directory goes (built here from the public PKWARE APPNOTE): from byte 0,
+//! each local header, its data, and the data descriptor its flags announce (bit 3) in the form its local header announces (4.3.9.2: sizes of 8 bytes
+//! when the local header holds a ZIP64 record, of 4 when it does not; the signature optional, 4.3.9.3), and then the next local header, until the
+//! directory's first row. The data of an entry is as long as its local header says (a ZIP64 record's sizes when the header leaves them to it), except
+//! a deflated entry with flag bit 3, which is inflated to the end of its stream, since its header says nothing. A stored entry with flag bit 3 is
+//! read as long as its header says, which is right for the zero-length entries these tests build (a streaming reader cannot know more). A descriptor
+//! must state the checksum and the sizes of what was read. The first entry that breaks any of this ends the walk. What the walk holds is the layout a
+//! streaming reader follows, not what an entry holds: the checksum a local header states is not checked (a copy writes the row's there when it writes
+//! the headers anew, the central header winning).
 
 use flate2::{Decompress, FlushDecompress, Status};
 
@@ -21,6 +19,8 @@ pub struct Broke {
     pub entry: usize,
     pub at: usize,
     pub what: &'static str,
+}
+
 fn u16_at(b: &[u8], at: usize) -> Option<u16> {
     Some(u16::from_le_bytes(b.get(at..at.checked_add(2)?)?.try_into().ok()?))
 }
@@ -43,8 +43,6 @@ fn zip64(mut extra: &[u8]) -> Option<&[u8]> {
         extra = extra.get(4 + usize::from(size)..)?;
     }
     None
-}
-
 }
 
 /// The names of the entries a streaming reader reads from `bytes`, in order, or where it broke.

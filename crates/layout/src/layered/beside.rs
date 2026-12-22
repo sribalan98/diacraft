@@ -109,6 +109,9 @@ impl Row {
         for (&(_, v), &p) in group.iter().zip(&self.out) {
             x[v as usize] = p;
         }
+    }
+}
+
 /// Moves the stand-ins of every layer into place, in turn down and up the layers as the shapes were, `rounds` times, then down once more. `x` holds the shapes' places, which stay.
 pub(super) fn stand_ins(sk: &Skeleton, order: &Order, gap: f64, rounds: usize, x: &mut [f64]) {
     if sk.layer.len() == sk.real {
@@ -125,8 +128,5 @@ pub(super) fn stand_ins(sk: &Skeleton, order: &Order, gap: f64, rounds: usize, x
     }
     for l in 1..sk.layers {
         row.settle(sk, order, (l, true), gap, x);
-    }
-}
-
     }
 }

@@ -1,8 +1,9 @@
-//! **The one difference every Save As makes**, edited or not: the time of the save (`editing-commands.md`), which is `modified` of
-//! `docProps/core.xml` in a VSDX package and `dc:date` of `meta.xml` in an OpenDocument one. A round trip is made of Save As, so its line tells that difference by name as
-//! expected and does not count it; every other difference counts as before. `compare --content` of two files leaves out the same difference and no other (the owner's ruling Q-SMOKESAVETIME
-//! (a): a second Save As of a file never has the content of the first but for its time, and the smoke test of a download compares two). It is oriented as the trip is: the second file is the one
-//! a Save As wrote, so a time that the second file lacks is counted.
+//! **The one difference every Save As makes**, edited or not: the time of the save (`docs/commands/file.md`),
+//! which is `modified` of `docProps/core.xml` in a VSDX package and `dc:date` of `meta.xml` in an OpenDocument one. A round trip is made of Save As,
+//! so its line tells that difference by name as expected and does not count it; every other difference counts. `compare --content` of two files
+//! leaves out the same difference and no other: a second Save As of a file never has the content of the first but for its time, and the smoke test of
+//! a download compares two. It is oriented as the trip is: the second file is the one a Save As wrote, so a time that the second file lacks is
+//! counted.
 //!
 //! A difference is the time of the save only when it is that element or its text, and the file that was written holds a time there: a time taken out, or an attribute of the
 //! element changed, is counted.
@@ -89,7 +90,5 @@ fn elements(el: &El) -> impl Iterator<Item = &El> {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../unit-tests/apps/diacraft-cli/src/roundtrip/save_time/tests.rs"]
+mod tests;

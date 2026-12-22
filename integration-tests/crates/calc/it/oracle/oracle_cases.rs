@@ -1,7 +1,6 @@
-//! The oracle, case by case (C1, C2, I3, I4, I6, I9). The review replaced `values_agree` with `_ => true` and every test
-//! still passed, so each arm of the comparison, each reason to skip and each way to be counted is pinned here by a cell that goes the
-//! other way if the arm, the skip or the count is wrong. The mutants these were written against are named in `m26-mutants.py` and listed
-//! in the report.
+//! The oracle, case by case. With `values_agree` replaced by `_ => true` the other tests can all pass, so each arm of the comparison, each reason to
+//! skip and each way to be counted is pinned here by a cell that goes the other way if the arm, the skip or the count is wrong. The mutants these
+//! were written against are named in `m26-mutants.py` and listed in the report.
 
 use std::sync::Arc;
 
@@ -11,6 +10,7 @@ use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuild
 
 use crate::fixed_clock;
 
+const TABLE: &str = include_str!("oracle_cases.tsv");
 
 /// What a case expects.
 #[derive(Clone, Copy, Debug)]
@@ -21,6 +21,51 @@ enum Want {
 
 /// A comparison case: a label, the formula, the saved `V`, `U` and `E`, and what is expected.
 type Case<'a> = (&'a str, &'a str, &'a str, Option<&'a str>, Option<&'a str>, Want);
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn want(text: &str) -> Want {
+    match text {
+        "agree" => Want::Agree,
+        "differ_value" => Want::Differ(DifferenceKind::Value),
+        "differ_error" => Want::Differ(DifferenceKind::Error),
+        "differ_both" => Want::Differ(DifferenceKind::Both),
+        other => panic!("oracle_cases.tsv: unknown want {other:?}"),
+    }
+}
+
+fn cases(case: &str, count: usize) -> Vec<Case<'static>> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter()
+        .map(|r| {
+            let unit = r.option("unit").map(leak);
+            let error = r.option("error").map(leak);
+            (leak(r.get("label")), leak(r.get("formula")), leak(r.get("v")), unit, error, want(r.get("want")))
+        })
+        .collect()
+}
+
+fn flag_rows(case: &str, count: usize) -> Vec<(&'static str, &'static str, &'static str, bool)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter()
+        .map(|r| {
+            // A row that tests a rule of the specifications is named by its id, any other by its label.
+            let label = if r.id().is_empty() { r.get("label") } else { r.id() };
+            (leak(label), leak(r.get("formula")), leak(r.get("v")), r.bool("flag"))
+        })
+        .collect()
+}
+
+fn msotint_rows(case: &str, count: usize) -> Vec<(&'static str, i32, bool)> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows.into_iter().map(|r| (leak(r.get("formula")), i32::try_from(r.i64("number")).unwrap(), r.bool("flag"))).collect()
+}
+
 fn x() -> CellAddr {
     CellAddr::in_row("User", None, RowKey::name("X"), "Value")
 }
@@ -56,55 +101,9 @@ fn score_one(c: Cell) -> RecalcReport {
 
 #[test]
 fn each_arm_of_the_comparison_goes_both_ways() {
-    use DifferenceKind::{Both, Error, Value};
-    let rows: &[Case] = &[
-        // text
-        ("text equal", r#""abc""#, "abc", Some("STR"), None, Want::Agree),
-        ("text differs", r#""abc""#, "abd", Some("STR"), None, Want::Differ(Value)),
-        ("text, case", r#""abc""#, "ABC", Some("STR"), None, Want::Differ(Value)),
-        // text against a number
-        ("text and number agree", r#""12""#, "12", None, None, Want::Agree),
-        ("text and number differ", r#""12""#, "13", None, None, Want::Differ(Value)),
-        // Booleans
-        ("bool equal", "TRUE", "1", Some("BOOL"), None, Want::Agree),
-        ("bool differs", "TRUE", "0", Some("BOOL"), None, Want::Differ(Value)),
-        ("bool and number agree", "1=1", "1", None, None, Want::Agree),
-        ("bool and number differ", "1=1", "0", None, None, Want::Differ(Value)),
-        // colours
-        ("colour equal", "RGB(1,2,3)", "#010203", None, None, Want::Agree),
-        ("colour differs in one channel", "RGB(1,2,3)", "#010204", None, None, Want::Differ(Value)),
-        ("colour and a saved index agree", "RGB(255,0,0)", "2", None, None, Want::Agree),
-        ("colour and a saved index differ", "RGB(255,0,0)", "3", None, None, Want::Differ(Value)),
-        // currency
-        ("currency equal", r#"CY(12.5,"EUR")"#, "12.5000EUR", Some("CY"), None, Want::Agree),
-        ("currency, other code", r#"CY(12.5,"EUR")"#, "12.5000USD", Some("CY"), None, Want::Differ(Value)),
-        ("currency, other amount", r#"CY(12.5,"EUR")"#, "13.5000EUR", Some("CY"), None, Want::Differ(Value)),
-        // points
-        ("point equal", "PNT(1,2)", "PNT(1,2)", Some("PNT"), None, Want::Agree),
-        ("point differs in y", "PNT(1,2)", "PNT(1,3)", Some("PNT"), None, Want::Differ(Value)),
-        ("point differs in x", "PNT(1,2)", "PNT(2,2)", Some("PNT"), None, Want::Differ(Value)),
-        // constructors
-        ("polyline equal", "POLYLINE(1,1,2,2)", "POLYLINE(1, 1, 2, 2)", Some("POLYLINE"), None, Want::Agree),
-        ("polyline differs", "POLYLINE(1,1,2,2)", "POLYLINE(1, 1, 2, 3)", Some("POLYLINE"), None, Want::Differ(Value)),
-        ("polyline, shorter", "POLYLINE(1,1,2,2)", "POLYLINE(1, 1)", Some("POLYLINE"), None, Want::Differ(Value)),
-        ("nurbs against polyline", "NURBS(2,3,0,0,1,1,0,1)", "POLYLINE(2, 3, 0, 0, 1, 1, 0, 1)", Some("POLYLINE"), None, Want::Differ(Value)),
-        // dates
-        ("date equal", "DATE(2031,3,7)", "2031-03-07T00:00:00", Some("DATE"), None, Want::Agree),
-        ("date a second off", "DATE(2031,3,7)", "2031-03-07T00:00:01", Some("DATE"), None, Want::Agree),
-        ("date two seconds off", "DATE(2031,3,7)", "2031-03-07T00:00:02", Some("DATE"), None, Want::Differ(Value)),
-        // mixed kinds
-        ("number against text", "1+1", "abc", Some("STR"), None, Want::Differ(Value)),
-        ("text against number", r#""abc""#, "2", None, None, Want::Differ(Value)),
-        // the class of an error
-        ("same error", "1/0", "1", None, Some("#DIV/0!"), Want::Agree),
-        ("another class", "1/0", "1", None, Some("#VALUE!"), Want::Differ(Error)),
-        ("an error the file does not have", "1/0", "1", None, None, Want::Differ(Error)),
-        ("an error the file has and the formula does not", "1+1", "2", None, Some("#VALUE!"), Want::Differ(Error)),
-        ("a value and an error both off", "1/0", "1", None, Some("#N/A"), Want::Differ(Error)),
-        ("a value off and an error on the file", "2+3", "9", None, Some("#N/A"), Want::Differ(Both)),
-    ];
+    let rows = cases("each_arm_of_the_comparison_goes_both_ways", 34);
     let mut failures = Vec::new();
-    for (label, formula, v, u, e, want) in rows {
+    for (label, formula, v, u, e, want) in &rows {
         let r = score_one(cell(formula, v, *u, *e));
         let got = match (r.agreed, r.differed.first()) {
             (1, None) => Want::Agree,
@@ -128,7 +127,7 @@ fn each_arm_of_the_comparison_goes_both_ways() {
 
 #[test]
 fn an_inherited_cell_whose_chain_holds_no_formula_is_not_scored() {
-    // C1: a master `Width` of 5 with no formula under an instance `Inh` of 999, and a master-less `Inh` of 777, were compared with
+    // A master `Width` of 5 with no formula under an instance `Inh` of 999, and a master-less `Inh` of 777, were compared with
     // themselves and counted as agreed. There is nothing to work out: they are skipped, and counted as that.
     let master = MasterBuilder::new().shape(ShapeBuilder::new(1).cell("Width", "5"));
     let page =
@@ -150,24 +149,16 @@ fn an_inherited_cell_whose_chain_holds_no_formula_is_not_scored() {
 
 #[test]
 fn infinity_agrees_only_with_infinity() {
-    // C2: `|a - b| <= tol * max(|a|, |b|)` is true when one is infinite, so an overflow agreed with anything.
-    let rows: &[(&str, &str, &str, bool)] = &[
-        ("overflow against 42", "1E308*10", "42", false),
-        ("a power past a double against 1", "10^400", "1", false),
-        ("5 against infinity", "5", "1.#INF", false),
-        ("infinity against infinity", "1E308*10", "1.#INF", true),
-        ("minus infinity against minus infinity", "-1E308*10", "-1.#INF", true),
-        ("minus infinity against infinity", "-1E308*10", "1.#INF", false),
-    ];
-    for (label, formula, v, agree) in rows {
+    // `|a - b| <= tol * max(|a|, |b|)` is true when one is infinite, so an overflow agreed with anything.
+    for (label, formula, v, agree) in flag_rows("infinity_agrees_only_with_infinity", 6) {
         let r = score_one(cell(formula, v, None, None));
-        assert_eq!((r.agreed, r.differed.len()), if *agree { (1, 0) } else { (0, 1) }, "{label}: {r:?}");
+        assert_eq!((r.agreed, r.differed.len()), if agree { (1, 0) } else { (0, 1) }, "{label}: {r:?}");
     }
 }
 
 #[test]
 fn a_run_that_ends_counts_every_cell_it_did_not_reach_on_every_sheet() {
-    // I3: `unreached` stopped at the sheet it ran out in. Three shapes of 100 cells at a budget of 100 steps: every cell is counted once, the
+    // `unreached` stopped at the sheet it ran out in. Three shapes of 100 cells at a budget of 100 steps: every cell is counted once, the
     // one it ran out on among the unreached, and the sheets after it counted too.
     let mut page = PageBuilder::new();
     for id in 1..=3u32 {
@@ -191,7 +182,7 @@ fn a_run_that_ends_counts_every_cell_it_did_not_reach_on_every_sheet() {
 
 #[test]
 fn a_run_that_passes_its_memory_ends_the_same_way() {
-    // C4: the memory budget ends a run as `budget_exhausted`, with every cell counted, and never as an abort.
+    // The memory budget ends a run as `budget_exhausted`, with every cell counted, and never as an abort.
     let mut s = ShapeBuilder::new(1);
     for k in 0..200u32 {
         s = s.row_formula("Scratch", None, RowKey::Ix(k), "A", "REPT(\"x\",100000)", "y");
@@ -207,7 +198,7 @@ fn a_run_that_passes_its_memory_ends_the_same_way() {
 
 #[test]
 fn a_printed_value_is_cut_and_the_list_of_differences_is_capped() {
-    // C4: a megabyte of text was printed whole in a difference, twice.
+    // A megabyte of text was printed whole in a difference, twice.
     let r = score_one(cell("REPT(\"x\",1000000)", "y", None, None));
     let d = &r.differed[0];
     assert!(d.actual.as_ref().is_some_and(|a| a.len() < 400 && a.contains("characters)")), "{:?}", d.actual);
@@ -226,9 +217,10 @@ fn a_printed_value_is_cut_and_the_list_of_differences_is_capped() {
     assert_eq!((a.differed.len(), a.differed_unlisted, a.scored()), (cap, 5, cap as u64 + 5));
 }
 
-// ---- the rules of the specs the oracle follows (I6) --------------------------------------------------------------------------
+// the rules of the specs the oracle follows --------------------------------------------------------------------------
 
 #[test]
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the test's delta keeps 0 to 255")]
 fn a_colour_made_by_msotint_agrees_within_one_step_and_no_other_does() {
     // Single precision leaves 2,173 cells one step off; the oracle compares them with a tolerance of one.
     let computed = match crate::eval("MSOTINT(RGB(100,150,200),30)") {
@@ -236,13 +228,7 @@ fn a_colour_made_by_msotint_agrees_within_one_step_and_no_other_does() {
         other => panic!("{other:?}"),
     };
     let step = |d: i32| format!("#{:02x}{:02x}{:02x}", (i32::from(computed.r) + d) as u8, computed.g, computed.b);
-    for (formula, d, agree) in [
-        ("MSOTINT(RGB(100,150,200),30)", 0, true),
-        ("MSOTINT(RGB(100,150,200),30)", 1, true),
-        ("MSOTINT(RGB(100,150,200),30)", -1, true),
-        ("MSOTINT(RGB(100,150,200),30)", 2, false),
-        ("RGB(100,150,200)", 0, true),
-    ] {
+    for (formula, d, agree) in msotint_rows("a_colour_made_by_msotint_agrees_within_one_step_and_no_other_does", 5) {
         let saved = if formula.starts_with("RGB") { "#6496c8".to_owned() } else { step(d) };
         let r = score_one(cell(formula, &saved, None, None));
         assert_eq!((r.agreed, r.differed.len()), if agree { (1, 0) } else { (0, 1) }, "{formula} at {d}: {r:?}");
@@ -278,22 +264,12 @@ fn the_document_dates_are_skipped_and_checked_for_a_whole_quarter_hour() {
     // No score on the cell, and the check passes at a shift of -4 hours with
     // nothing left over; 7 minutes is no whole quarter hour; a `DOCLASTEDIT` may be 180 seconds behind and a tolerance of 2 fails it.
     let modified = "2031-03-07T20:05:09Z";
-    let rows: &[(&str, &str, &str, bool)] = &[
-        ("DOCLASTSAVE()", "2031-03-07T16:05:09", "ALL", true),
-        ("DOCLASTSAVE()", "2031-03-07T16:12:09", ", 7 minutes", false),
-        ("DOCLASTSAVE()", "2031-03-07T16:05:11", "2 seconds", true),
-        ("DOCLASTSAVE()", "2031-03-07T16:05:12", "3 seconds", false),
-        ("DOCLASTEDIT()", "2031-03-07T16:02:41", "148 seconds before", true),
-        ("DOCLASTEDIT()", "2031-03-07T16:01:00", "DOCLASTEDIT: 249 seconds before", false),
-        ("DOCLASTEDIT()", "2031-03-07T16:06:09", "DOCLASTEDIT: after the property", false),
-        ("DOCCREATION()", "2031-03-07T05:05:09", "creation, a different property", true),
-    ];
-    for (formula, v, label, fits) in rows {
+    for (label, formula, v, fits) in flag_rows("the_document_dates_are_skipped_and_checked_for_a_whole_quarter_hour", 8) {
         let doc = with_dates(ShapeBuilder::new(1).set(x(), cell(formula, v, Some("DATE"), None)), "2031-03-07T09:05:09Z", modified);
         let r = recalc_all(&doc, &Budget::default());
         assert_eq!((r.agreed, r.differed.len(), r.skipped.clock_readers), (0, 0, 1), "{label}: no score: {r:?}");
         let got = (r.document_date_checks.fit, r.document_date_checks.not_fit);
-        assert_eq!(got, if *fits { (1, 0) } else { (0, 1) }, "{label}: {r:?}");
+        assert_eq!(got, if fits { (1, 0) } else { (0, 1) }, "{label}: {r:?}");
     }
     // A cell that merely reads one is skipped and not checked: only the whole formula `DOC...()` is.
     let doc = with_dates(
@@ -416,7 +392,7 @@ pub(crate) fn bare_theme() -> Theme {
 fn a_colour_under_a_scheme_the_file_no_longer_selects_is_not_scored() {
     // `ColorSchemeIndex` 65534 with no page cell and a theme part in the file reads no theme, and the
     // cached colours may be stale: not a pass and not a fail.
-    // Narrowed the rule: the cell is left out only when the saved colour is the one the file's first theme part gives and not the one the
+    // A later reading narrowed the rule: the cell is left out only when the saved colour is the one the file's first theme part gives and not the one the
     // sheet's own reading gives (oracle_two_readings.rs has and the rest). Here the part's `lt1` is the saved colour, and the table's `Light` is white.
     let shape = |saved: &str| ShapeBuilder::new(1).cell("ColorSchemeIndex", "65534").set(x(), cell(r#"THEMEVAL("Light")"#, saved, None, None));
     let mut part = diacraft_testkit::theme::ThemeXml::default();
@@ -448,7 +424,7 @@ fn a_cell_that_met_the_native_depth_limit_is_skipped_and_not_scored() {
     assert_eq!(r.cells, accounted(&r), "{r:?}");
 }
 
-// ---- Unsupported is never agreed (I4, I9) ---------------------------------------------------------------------------------
+// Unsupported is never agreed ---------------------------------------------------------------------------------
 
 #[test]
 fn a_function_this_evaluator_lacks_is_unsupported_in_every_function_that_reads_it() {
@@ -562,7 +538,7 @@ fn the_score_of_a_function_counts_the_cells_that_differed() {
     assert_eq!((sum.agreed, sum.differed, abs.agreed, abs.differed), (1, 1, 0, 1), "{r:?}");
 }
 
-// ---- the survivors of the first mutation pass of the fix round -------------------------------------------------------------------
+// ---- the survivors of the first mutation pass -------------------------------------------------------------------
 
 #[test]
 fn a_cell_nothing_holds_a_formula_for_but_a_page_prints_one_is_not_scored() {
@@ -619,7 +595,7 @@ fn the_list_of_differences_stops_at_its_cap_and_the_rest_are_counted() {
 
 #[test]
 fn a_forward_chain_of_cells_ending_in_the_clock_costs_its_length_and_not_its_square() {
-    // M2: only the start of a walk was remembered as a clock reader, so each of 3,000 cells in a chain walked the cells below it again.
+    // Only the start of a walk was remembered as a clock reader, so each of 3,000 cells in a chain walked the cells below it again.
     let n = 3_000u32;
     let mut s = ShapeBuilder::new(1);
     for k in 0..n {
@@ -657,7 +633,7 @@ fn a_point_charges_its_references_once_to_evaluate_and_once_to_find_their_sheet(
 
 #[test]
 fn a_text_a_shape_inherits_from_its_master_is_its_text_to_shapetext_unless_it_holds_a_field() {
-    // A page shape shows the master's text. One that holds a field is not worked (I5): unsupported, and not empty.
+    // A page shape shows the master's text. One that holds a field is not worked: unsupported, and not empty.
     let page = || PageBuilder::new().shape(ShapeBuilder::new(10).master(1).set(x(), cell("LEN(SHAPETEXT(TheText))", "5", None, None)));
     let master = MasterBuilder::new().shape(ShapeBuilder::new(1).text("Plant"));
     let r = recalc_all(&DocBuilder::new().master(1, master).page(1, page()).build(), &Budget::default());

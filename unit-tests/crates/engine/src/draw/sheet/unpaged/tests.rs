@@ -56,6 +56,7 @@ fn a_cell_written_or_taken_away_on_the_document_or_a_style_is_found() {
     let written = drawing(&Spec { rate: Some(("5", "2+3")), ..plain() });
     assert_eq!(changes(&before, &written), [(SheetRef::Document, rate())]);
     let gone = drawing(&Spec { rate: None, ..plain() });
+    assert_eq!(changes(&before, &gone), [(SheetRef::Document, rate())], "the cell of a row that went changed too: what reads it reads nothing now");
     let styled = drawing(&Spec { line: "2+2", ..plain() });
     assert_eq!(changes(&before, &styled), [(SheetRef::Style(1), CellAddr::direct("LineWeight"))]);
 }

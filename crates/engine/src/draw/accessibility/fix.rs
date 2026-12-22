@@ -1,3 +1,4 @@
+//! The one action a finding offers.
 
 /// The one action a finding offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

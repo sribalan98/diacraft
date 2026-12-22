@@ -2,9 +2,11 @@
 //! scoring: D / P / M weighted by P0 / P1 / P2).
 
 use xtask::ci::Outcome;
-use xtask::parity::{check, render, rows, summary};
+use xtask::pages::parity::{check, render, rows, summary};
 
 const ROWS: &str = "| Area | Feature | Priority | Status |\n|---|---|---|---|\n| A | x | P0 | D |\n| A | y | P2 | M |\n| B | z | P1 | P |\n";
+
+const EXTRA_LINE: usize = 12;
 
 fn checklist(summary: &str) -> String {
     format!("# Parity checklist\n\n<!-- SUMMARY -->\n{summary}\n## Rows\n\n{ROWS}")
@@ -15,8 +17,6 @@ fn checklist(summary: &str) -> String {
 fn checklist_with(extra: &str) -> String {
     checklist("") + extra
 }
-
-const EXTRA_LINE: usize = 12;
 
 #[test]
 fn scores_rows() {
@@ -241,7 +241,7 @@ fn a_checklist_with_no_rows_fails() {
     let dir = crate::TempDir::new("parity-no-rows");
     dir.write("docs/parity-checklist.md", &empty(""));
     assert!(check(dir.path()).unwrap_err().contains("no rows"));
-    assert!(xtask::parity::run(dir.path()).unwrap_err().contains("no rows"));
+    assert!(xtask::pages::parity::run(dir.path()).unwrap_err().contains("no rows"));
     assert_eq!(std::fs::read_to_string(dir.path().join("docs/parity-checklist.md")).unwrap(), empty(""), "the file was written");
 }
 
@@ -318,7 +318,7 @@ fn run_refuses_to_rewrite_a_checklist_with_a_bad_row() {
     let dir = crate::TempDir::new("parity-run");
     let text = checklist_with("| A | w | P9 | D |\n");
     dir.write("docs/parity-checklist.md", &text);
-    let error = xtask::parity::run(dir.path()).unwrap_err();
+    let error = xtask::pages::parity::run(dir.path()).unwrap_err();
     assert!(error.contains("| A | w | P9 | D |"), "{error}");
     assert_eq!(std::fs::read_to_string(dir.path().join("docs/parity-checklist.md")).unwrap(), text, "the file was written");
 }

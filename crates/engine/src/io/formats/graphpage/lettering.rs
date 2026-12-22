@@ -1,9 +1,15 @@
 //! The text of a label on a shape or a connector, and how large it is.
 
+mod letters;
+mod ruler;
+
+pub(crate) use ruler::Ruler;
+
+pub(crate) use letters::Letters;
+
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use diacraft_color::Rgba;
 use diacraft_doc::{Cell, FaceName, Section, Shape, Text, TextPart, Value};
 
 use super::cells::{PER_INCH, colour, points, put};
@@ -18,6 +24,8 @@ const TURN_BYTES: usize = 192;
 /// The space a label's lines have over the letters of the first and under those of the last, in sizes of the font: a line is 1.2 sizes high with its baseline three quarters down it, and
 /// letters reach a quarter of a size below that.
 const LINE_SPACE: f64 = 0.1;
+
+const USUAL_LINE: f64 = 1.2;
 
 /// How a paragraph's lines stand.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -52,6 +60,11 @@ impl Align {
 pub(crate) fn faces(mut all: Families, more: Families) -> Arc<Vec<FaceName>> {
     all.extend(more);
     Arc::new(all.into_iter().map(|name| FaceName { name_u: Arc::from(name), raw: Default::default(), ext: Default::default() }).collect())
+}
+
+/// The lines of `label` as the paragraphs the ruler measures.
+pub(crate) fn paragraphs(label: &str) -> Vec<Paragraph<'_>> {
+    label.split('\n').map(|text| Paragraph { align: Align::Centre, text }).collect()
 }
 
 /// Gives `shape` the text of `label`, set as `letters` says, or as the drawing sets a new shape's text when they say nothing. A label with no paragraph gives no text. Each alignment has one `Paragraph` row, which every paragraph with it uses.
@@ -139,11 +152,6 @@ pub(crate) fn letters_height(lines: f64, size: f64) -> f64 {
     lines - LINE_SPACE * size / PER_INCH
 }
 
-const USUAL_LINE: f64 = 1.2;
-
-/// Finds the size of labels.
-pub(crate) struct Ruler {
-    fonts: Arc<FontDb>,
-    left: usize,
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/graphpage/lettering/tests.rs"]
 mod tests;

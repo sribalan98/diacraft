@@ -1,16 +1,13 @@
 //! Help catalogs, `translate`, and the packed file of the web.
 //!
-//! A **help catalog** is one language's translations of the segments of one topic: tab-separated rows `context`, English source, translation, with `\n`, `\t` and `\\` the
-//! only escapes, `#` lines and blank lines skipped. The context says what the segment is (`title`, `summary`, `keywords`, `description`, `seo_title` of the header;
-//! `heading`, `para`, `item`, `note`, `cell`, `alt` of the body), and the source is the English text exactly as the topic has it ([`segments`]), so a change of a paragraph
-//! changes one row and no more. Code blocks are not segments.
+//! A help catalog is one language's translations of the segments of one topic: tab-separated rows of context, English source and
+//! translation, with `\n`, `\t` and `\\` the only escapes and `#` lines and blank lines skipped. The context is one of [`CONTEXTS`], and the
+//! source is the English exactly as the topic has it ([`segments`]; code blocks are none), so a changed paragraph changes one row.
 //!
-//! [`translate`] puts a catalog's rows into a topic: the blocks, anchors and link targets are the English topic's, and a segment's text is its row's translation, read by the
-//! very parser that reads English. A segment with no row stays English. A row whose translation is not valid Help Markdown, or changes where a link goes, a key or a code span,
-//! is skipped (and reported) and the English stays, so a translation can never make a link go elsewhere or run a different command.
-//!
-//! A **packed file** holds the topics of a language for the web as one file: [`pack`] and [`unpack`], read with [`bundle_range`] so that no length in the file can reach past
-//! the file.
+//! [`translate`] keeps the English topic's blocks, anchors and link targets and reads each translation with the parser that reads English. A
+//! segment with no row stays English, and so does one whose row is not valid Help Markdown or changes a link target, a key or a code span
+//! (it is reported), so a translation can never make a link go elsewhere or run another command. [`pack`], [`unpack`] and [`bundle_range`]
+//! make and read the packed file that holds a language's topics for the web, and no length in the file can reach past its end.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
@@ -21,6 +18,8 @@ use crate::{Code, MAX_CATALOG_BYTES, MAX_CATALOG_ROWS, MAX_ROW_BYTES, MAX_TOPICS
 
 /// The contexts a catalog row may have.
 pub const CONTEXTS: [&str; 11] = ["title", "summary", "keywords", "description", "seo_title", "heading", "para", "item", "note", "cell", "alt"];
+
+const MAGIC: &str = "help-bundle 1";
 
 /// One language's translations of a topic's segments.
 #[derive(Clone, Debug, Default)]
@@ -347,8 +346,6 @@ pub fn bundle_range(start: usize, len: usize, total: usize) -> Option<Range<usiz
     let end = start.checked_add(len)?;
     (end <= total).then_some(start..end)
 }
-
-const MAGIC: &str = "help-bundle 1";
 
 /// Packs topics (id and text) into one file: a first line `help-bundle 1`, the number of topics, a line `id length` for each (the length in bytes), an empty line, and the
 /// texts one after another. An id is one word: white space and control characters in it are made `_`.

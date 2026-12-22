@@ -1,3 +1,10 @@
+use std::collections::HashMap;
+
+use diacraft_doc::{Passthrough, Placed, RawElement, RawNode};
+
+use super::super::tests::el;
+use super::super::{MAX_IDS_PER_NODE, NS_REL, Renames, ids_of, is_rel_id, prefixed_ids, renamed};
+use super::*;
 
 fn kept(nodes: Vec<RawElement>) -> Passthrough {
     Passthrough::from_nodes(nodes.into_iter().map(|e| Placed { after: 0, node: RawNode::Element(e) }).collect())
@@ -98,4 +105,3 @@ fn a_prefix_is_looked_up_in_the_innermost_declarations_and_a_node_is_looked_at_t
     };
     assert!(ids_of(&kept(vec![busy]), &Rc::new(Frame::default())).is_empty(), "the node's walk ends after 64 attributes that are not ids");
 }
-

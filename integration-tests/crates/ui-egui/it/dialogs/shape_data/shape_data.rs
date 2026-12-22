@@ -1,4 +1,4 @@
-//! In the window: the Shape Data pane (Data, Show/Hide, Shape Data Window), the Define Shape Data dialog and the question a drop asks. The pointer and the keyboard are given to egui
+//! Shape Data in the window: the Shape Data pane (Data, Show/Hide, Shape Data Window), the Define Shape Data dialog and the question a drop asks. The pointer and the keyboard are given to egui
 //! as a person's would be, and what is checked is the document the commands changed and what the window drew.
 
 use egui::{Event, Key, Modifiers, PointerButton, Pos2};
@@ -10,8 +10,8 @@ use diacraft_engine::prefs::{LocaleSource, RecentStore};
 use diacraft_ui_egui::render_worker::bundled_drawer;
 use diacraft_ui_egui::{DiacraftApp, work};
 
-use crate::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, elements_named, fast_window, move_to, press, run_command};
 
 // ---- the date picker -----------------------------------------------------------------------------------------------------------------------
@@ -613,7 +613,7 @@ fn the_dialog_holds_no_more_fields_than_the_engine_does() {
     assert!(w.state().element("data.new").is_some_and(|e| e.enabled), "one gone: New works again");
 }
 
-// ----: the forms files hold ----------------------------------------------------------------------------------------------------
+// ---- the forms files hold -------------------------------------------------------------------------------------------------------------------
 
 /// A new drawing with a rectangle on its first page, and the rectangle's id.
 fn session_with_a_shape() -> (diacraft_engine::Session, u32) {
@@ -690,7 +690,7 @@ fn the_dialog_keeps_a_type_it_does_not_know() {
     assert_eq!((due["value"].as_str(), due["unit"].is_null()), (Some("0"), true), "a date never set stays the plain 0: {due}");
 }
 
-// ----: the Define dialog's controls ---------------------------------------------------------------------------------------
+// ---- the Define dialog's controls -----------------------------------------------------------------------------------------------------------
 
 /// Whether the control `name` is drawn.
 fn drawn(w: &Window, name: &str) -> bool {
@@ -982,19 +982,19 @@ fn the_help_button_opens_the_dialogs_topic() {
 }
 
 /// Writes the window's frame as `<name>.png` into the folder `SHAPEDATA_FRAMES` names, when it names one. Nothing is asserted on it.
-fn look(w: &mut Window, textures: &crate::stencils::Textures, name: &str) {
+fn look(w: &mut Window, textures: &crate::stencils::stencils::Textures, name: &str) {
     let Some(dir) = std::env::var_os("SHAPEDATA_FRAMES") else { return };
     w.advance(std::time::Duration::from_secs(1));
     w.rest();
-    let frame = crate::stencils::paint(w, textures);
-    crate::stencils::save_png(&std::path::PathBuf::from(dir).join(format!("{name}.png")), frame);
+    let frame = crate::stencils::stencils::paint(w, textures);
+    crate::stencils::stencils::save_png(&std::path::PathBuf::from(dir).join(format!("{name}.png")), frame);
 }
 
 /// The dialog on a shape with a field of several types, in a wide and a narrow window, with developer mode off and on and with each of its lists open.
 #[test]
 fn the_define_dialog_draws_in_a_wide_and_a_narrow_window() {
     for (width, height, name) in [(1280.0, 900.0, "wide"), (640.0, 600.0, "narrow")] {
-        let textures = crate::stencils::Textures::default();
+        let textures = crate::stencils::stencils::Textures::default();
         let session = diacraft_testkit::fixtures::landscape_session();
         let app = diacraft_ui_egui::DiacraftApp::new(session, None).with_inline_pictures(diacraft_ui_egui::render_worker::bundled_drawer());
         let mut w = crate::support::fast_window_with(app, [width, height], textures.clone());
@@ -1261,7 +1261,7 @@ fn the_button_follows_the_focused_date_value_and_a_click_outside_closes_the_cale
 #[test]
 #[ignore = "writes pictures of the date picker to DATE_PICKER_DUMP, for a person to look at"]
 fn a_look_at_the_date_picker() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("DATE_PICKER_DUMP").expect("DATE_PICKER_DUMP names the folder to write to"));
     for (theme, locale, value, width) in [
         ("light", "en_US.UTF-8", "2026-03-10 2:30 pm", 1280.0_f32),

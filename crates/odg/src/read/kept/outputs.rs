@@ -1,3 +1,4 @@
+//! The fingerprints of the native outputs a shape's markup has, for tier 3: what the reader compares the
 //! fingerprints the shape's own style carries with (`ext::tier3::judge`).
 //!
 //! They are made **once for a shape and only for what its fingerprints ask** (`ext::tier3::Needs`): the outline from the shape's element and its geometry
@@ -14,8 +15,11 @@ use crate::ext::fingerprint::{
     plain_of, shadow_fp, text_fp,
 };
 use crate::ext::tier3::{Natives, Needs};
+use crate::read::Reader;
+use crate::read::values::names::{Names, Ns};
 
 /// The natives `needs` asks of the shape `el`, whose outline (if it has one) is of `kind`.
+pub(in crate::read) fn natives<'t>(
     r: &mut Reader,
     names: &mut Names<'t>,
     el: &'t El,
@@ -129,3 +133,5 @@ fn custom_outline<'t>(r: &mut Reader, names: &mut Names<'t>, eg: &'t El) -> Resu
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/read/kept/outputs/tests.rs"]
+mod tests;

@@ -12,7 +12,7 @@ use diacraft_engine::theme::{self, ListKind};
 use diacraft_render::{Renderer, View};
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape};
+use crate::draw::shapes::edit::{doc, drop_shape};
 use crate::{blank_session, run, snapshot};
 
 const PT: f64 = 1.0 / 72.0;
@@ -147,7 +147,7 @@ fn a_tile_shows_what_a_press_on_it_gives() {
         // The connectors.
         let (mut s, a) = themed();
         let b = drop_shape(&mut s, "legacy.rectangle", 7.0, 6.0);
-        let c = run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap() as u32;
+        let c = u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap()).unwrap();
         let tile = sample(doc(&s), ListKind::Connectors, offered.id);
         run(&mut s, "theme.connectors", json!({"scheme": offered.id}));
         assert_eq!(looks(&tile, 3), looks(doc(&s), c), "{} connectors", offered.id);
@@ -192,7 +192,7 @@ fn a_tile_shows_the_pages_custom_colour_set() {
     assert_eq!(looks(&tile, 1), looks(doc(&s), id), "effects");
     let (mut s, a) = themed();
     let b = drop_shape(&mut s, "legacy.rectangle", 7.0, 6.0);
-    let c = run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap() as u32;
+    let c = u32::try_from(run(&mut s, "connector.add", json!({"from": {"id": a}, "to": {"id": b}}))["id"].as_u64().unwrap()).unwrap();
     custom(&mut s);
     let tile = sample(doc(&s), ListKind::Connectors, "switchback");
     run(&mut s, "theme.connectors", json!({"scheme": "switchback"}));
@@ -266,6 +266,7 @@ fn a_scheme_with_no_soft_edges_leaves_the_sample_as_the_base_makes_it() {
 /// The tile of Fogmeadow's Raised style variant shows its shape: its rectangle holds about as much of the tile as the Original variant's,
 /// whose soft edges are below the tile's limit. Their fills, lines and corners are the same; only the effect entry differs.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a tile's summed pixel channels are far below 2^53")]
 fn the_fogmeadow_tile_shows_its_shape() {
     let ink = |styles: u8| {
         let (mut s, _) = themed();

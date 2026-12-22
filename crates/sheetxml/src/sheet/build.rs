@@ -1,29 +1,23 @@
 //! The model as a tree: the inverse of what the reader does, for elements that are new.
 //!
-//! **The attribute lists are the inverse of the reader's.** [`section_attrs`], [`row_attrs`] and the rest give, for an element of the model,
-//! the attributes the reader would have read it from: the typed fields as text, and the attributes kept in `raw`, **where `raw` wins** (an
-//! `ID` of `007` is kept in `raw` as it was, and the typed field holds the number; `passthrough.rs`). The patcher uses the same lists to see
-//! which attribute of an element the model changed, so a reader and a writer cannot disagree about what an attribute is.
-//!
-//! **Order.** New elements are written in the order of R18: `Cell`, then `Section`; **cells come out in the order they were read in, and a new one where puts it**
-//! ([`diacraft_doc::Cells::written`]), the same for a sheet's cells, a section's and a row's. Unknown nodes (the model's `Passthrough`) are put back after
-//! as many of the typed children as they followed (`Placed::after`). Attributes come typed first, in the order of the schema, then the rest of `raw` in the order it was read.
-//!
-//! **Cells are written as the strings held**: `V` is the text of the value, `F` the text of the formula or its marker, `U` and `E`
-//! verbatim. Nothing is parsed and printed again.
-//!
-//! **Names carry no prefix.** An element is made as `Cell`, `Row`, `Section`; [`with_prefix`] gives the elements of a made tree the prefix of
-//! the part they are put in.
+//! **The attribute lists are the inverse of the reader's** ([`section_attrs`], [`row_attrs`] and the rest): the typed fields as text, and the
+//! attributes kept in `raw`, **where `raw` wins while it says the field** (`passthrough.rs`). The patcher uses the same lists to see which
+//! attribute the model changed, so a reader and a writer cannot disagree about what an attribute is. New elements are written in the order of R18:
+//! `Cell`, then `Section`; cells come out in the order they were read in, and a new one where puts it ([`diacraft_doc::Cells::written`]).
+//! Unknown nodes go back after as many typed children as they followed (`Placed::after`), and attributes
+//! come typed first, in the order of the schema, then the rest of `raw` as read. Cells are written as the strings held: nothing is parsed
+//! and printed again. Names carry no prefix: [`with_prefix`] gives a made tree the prefix of the part it is put in.
 
 use diacraft_container::xml::{El, Node};
 use diacraft_doc::{Cell, CellPlace, Cells, Passthrough, Placed, RawAttrs, Row, Section, Sheet};
 use diacraft_sort::SharedSort as _;
 
-use crate::passthrough::node_to_tree;
+use crate::sheet::passthrough::{canonical_u32, node_to_tree, read_flag, read_u32};
 
 /// Builds an attribute list that the reader would read back as the same fields.
 pub struct AttrBuilder<'a> {
     out: Attrs,
+    named: Vec<String>,
     raws: &'a [&'a RawAttrs],
 }
 
@@ -35,21 +29,29 @@ enum Place {
     Row,
     /// A cell: what is inside it is not the codec's.
     Cell,
+}
 
 /// Attributes as `(name, value)`, in order.
 pub type Attrs = Vec<(String, String)>;
+
 impl<'a> AttrBuilder<'a> {
     /// A builder for an element whose unknown attributes are in `raws`, in the order they were read; the first that holds a name wins.
     #[must_use]
     pub fn new(raws: &'a [&'a RawAttrs]) -> Self {
-        AttrBuilder { out: Vec::new(), raws }
+        AttrBuilder { out: Vec::new(), named: Vec::new(), raws }
     }
 
-    /// The attribute `name`: the text kept in `raw` if there is one (it wins), else `value` if there is one.
+    /// The attribute `name`: the text kept in `raw` while it still reads as the field's value (`raw` wins while it says the field), else
+    /// `value` if there is one. A stale text in `raw` is not written.
     pub fn typed(&mut self, name: &str, value: Option<String>) {
-        if let Some(raw) = self.raws.iter().find_map(|r| r.get(name)) {
+        self.named.push(name.to_owned());
+        if let Some(raw) = self.raws.iter().find_map(|r| r.get(name))
+            && raw_says_field(name, raw, value.as_deref())
+        {
             self.out.push((name.to_owned(), raw.to_owned()));
-        } else if let Some(value) = value {
+            return;
+        }
+        if let Some(value) = value {
             self.out.push((name.to_owned(), value));
         }
     }
@@ -66,12 +68,27 @@ impl<'a> AttrBuilder<'a> {
     pub fn finish(mut self) -> Attrs {
         for raw in self.raws {
             for (k, v) in raw.iter() {
-                if !self.out.iter().any(|(name, _)| name == k) {
+                if !self.named.iter().any(|name| name == k) {
                     self.out.push((k.to_owned(), v.to_owned()));
                 }
             }
         }
         self.out
+    }
+}
+
+/// Whether the text kept in `raw` for `name` still reads as the typed field's value `value`.
+fn raw_says_field(name: &str, raw: &str, value: Option<&str>) -> bool {
+    if matches!(name, "Del" | "Background") {
+        return flag(read_flag(raw).0).as_deref() == value;
+    }
+    let (number, needs_raw) = read_u32(raw);
+    if !needs_raw {
+        return true;
+    }
+    match value {
+        Some(text) => text == raw || canonical_u32(text).is_some_and(|n| number == Some(n)),
+        None => number.is_none(),
     }
 }
 
@@ -89,7 +106,7 @@ pub fn text(value: &Option<std::sync::Arc<str>>) -> Option<String> {
 
 /// The attributes of an element that is only a sheet (`PageSheet`, `DocumentSheet`): its links and the rest.
 #[must_use]
-pub fn sheet_only_attrs(sheet: &Sheet) -> Attrs {
+pub(crate) fn sheet_only_attrs(sheet: &Sheet) -> Attrs {
     let raws = [&sheet.raw];
     let mut b = AttrBuilder::new(&raws);
     b.links(sheet);
@@ -203,7 +220,7 @@ fn place(typed: Vec<Node>, mut extra: Vec<(usize, Node)>) -> Vec<Node> {
     out
 }
 
-/// A cell as an element: named `Cell`, with **no prefix** (the same of [`row_el`], [`section_el`] and [`sheet_only_el`]'s children; [`with_prefix`]
+/// A cell as an element: named `Cell`, with **no prefix** (the same of [`row_el`], `section_el` and [`sheet_only_el`]'s children; [`with_prefix`]
 /// gives a made tree one).
 #[must_use]
 pub fn cell_el(name: &str, c: &Cell) -> El {
@@ -214,7 +231,7 @@ pub fn cell_el(name: &str, c: &Cell) -> El {
 
 /// What is inside a cell: its text, and the elements, comments and instructions it holds.
 #[must_use]
-pub fn cell_children(c: &Cell) -> Vec<Node> {
+pub(crate) fn cell_children(c: &Cell) -> Vec<Node> {
     let Some(extra) = &c.extra else { return Vec::new() };
     let mut children = Vec::new();
     if let Some(t) = &extra.text {
@@ -236,7 +253,7 @@ pub fn row_el(section: &str, r: &Row) -> El {
 
 /// A section as an element.
 #[must_use]
-pub fn section_el(s: &Section) -> El {
+pub(crate) fn section_el(s: &Section) -> El {
     let mut typed = cell_nodes(&s.cells, CellPlace::Section);
     typed.extend(s.rows.iter().map(|r| Node::El(row_el(s.name.as_str(), r))));
     element("Section", section_attrs(s), weave(typed, &[&s.passthrough]))
@@ -305,7 +322,7 @@ pub fn with_prefix_sheet(el: &mut El, prefix: &str) {
 }
 
 /// A cell element made by [`cell_el`], prefixed: only its own name (what is inside a cell is the cell's own).
-pub fn prefix_cell(el: &mut El, prefix: &str) {
+pub(crate) fn prefix_cell(el: &mut El, prefix: &str) {
     prefix_at(el, prefix, Place::Cell);
 }
 
@@ -314,11 +331,9 @@ pub fn prefix_row(el: &mut El, prefix: &str) {
     prefix_at(el, prefix, Place::Row);
 }
 
-/// A section element made by [`section_el`], prefixed, with its cells and rows.
+/// A section element made by `section_el`, prefixed, with its cells and rows.
 pub fn prefix_section(el: &mut El, prefix: &str) {
     prefix_at(el, prefix, Place::Section);
-}
-
 }
 
 fn is_named(e: &El, local: &str) -> bool {

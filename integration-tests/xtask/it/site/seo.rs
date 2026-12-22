@@ -11,6 +11,7 @@ fn read(rel: &str) -> String {
 }
 
 /// The page files of the website, as paths from the repository's root, sorted: the 17 that are not the help's, and the help's pages, which `cargo xtask help --write` makes.
+/// A redirect page of a merged topic is no page here: it holds a title, a refresh and a canonical address only (`help_tests.rs` checks it).
 fn pages() -> Vec<String> {
     let mut pages = Vec::new();
     for dir in ["site", "site/guides", "site/help"] {
@@ -20,7 +21,7 @@ fn pages() -> Vec<String> {
         };
         for entry in entries {
             let name = entry.unwrap().file_name().into_string().unwrap();
-            if name.ends_with(".html") {
+            if name.ends_with(".html") && !xtask::pages::help::site::is_redirect(&read(&format!("{dir}/{name}"))) {
                 pages.push(format!("{dir}/{name}"));
             }
         }
@@ -234,7 +235,8 @@ fn a_video_says_what_its_page_says(document: &Value, html: &str, page: &str) {
     assert!(!document["name"].as_str().unwrap().is_empty() && !document["description"].as_str().unwrap().is_empty(), "{page}");
 }
 
-/// The home page's data: the application of the workspace's release, the site, and the overview of 0.2.6 on YouTube, published 9 December 2026, 4 minutes 52 seconds long (the owner, 2026-12-14, asked for the 0.2.6 overview in place of the tour of 0.2.3).
+/// The home page's data: the application of the workspace's release, the site, and the overview of 0.2.6 on YouTube, published 9 December 2026, 4 minutes 52 seconds long (the owner,
+/// 2026-12-14, asked for the 0.2.6 overview in place of the tour of 0.2.3).
 fn the_home_pages_data_is_the_workspaces_and_the_tours(data: &[Value], version: &str) {
     let app = &data[0];
     assert_eq!(app["name"], "DiaCraft");
@@ -321,8 +323,8 @@ fn the_web_apps_page_has_its_own_title_and_a_description_of_a_length_a_result_sh
     }
     // The app's page has none of the uses of a vendor's name that the owner allows in other places (the file lists of the home page): the names the repository denies are not in it.
     let lower = description.to_lowercase();
-    assert!(!xtask::brands::BANNED_NAMES.iter().any(|term| lower.contains(*term)), "{description}");
-    assert!(!lower.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| xtask::brands::DENY.contains(&word)), "{description}");
+    assert!(!xtask::release::brands::BANNED_NAMES.iter().any(|term| lower.contains(*term)), "{description}");
+    assert!(!lower.split(|c: char| !c.is_ascii_alphanumeric()).any(|word| xtask::release::brands::DENY.contains(&word)), "{description}");
     // The tags the build adds are made from these two and from `site/site.json` (`xtask/src/site/seo.rs`): none is written by hand in the source.
     for made in ["canonical", "og:", "twitter:", "ld+json"] {
         assert!(!page.contains(&format!("\"{made}")) && !page.contains(&format!("=\"{made}")), "the source page holds {made}");

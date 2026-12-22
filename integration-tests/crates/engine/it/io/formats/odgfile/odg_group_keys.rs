@@ -1,4 +1,4 @@
-//! Fix round: the data, the `ID` and the link to a master of a group are found by the group's `draw:name`, which is unique among the page's groups,
+//! The data, the `ID` and the link to a master of a group are found by the group's `draw:name`, which is unique among the page's groups,
 //! and never by its place: another program that reorders the groups, puts one before them or takes one away must not move a group's data to another group. A group that
 //! `shape.group` makes has no name, so a save gives it one (`Group_<ID>`); each case saves two groups that hold data (one with an `ID` a formula names and one that is
 //! an instance of a master), rewrites the file's `content.xml` as the other program would, opens it in a session of its own and asks of each group what it holds.
@@ -10,11 +10,11 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::VsdxBuilder;
 use serde_json::json;
 
-use crate::odg_build::{Dir, content_of, open_drawing, package, part_bytes};
-use crate::odg_file::{four, save};
-use crate::odg_masters::pair_master;
+use crate::io::formats::odgfile::odg_file::{four, save};
+use crate::io::formats::odgfile::odg_masters::pair_master;
 use crate::run;
-use crate::stencil_open::{CT_STENCIL, Dir as StencilDir, open};
+use crate::stencil::store::stencil_open::{CT_STENCIL, Dir as StencilDir, open};
+use crate::support::odg_build::{Dir, content_of, open_drawing, package, part_bytes};
 
 /// What the session knows of the two groups it saved, to be found again.
 struct Saved {
@@ -165,7 +165,7 @@ fn a_save_names_the_groups_it_writes_and_the_names_are_unique_on_the_page() {
     assert_eq!(read, [(true, saved.id_a, Some(1.0), None), (false, saved.id_b, Some(2.0), Some(saved.master_b))]);
 }
 
-/// Another program puts the second group before the first: each group keeps its own data, `ID` and master (the review's case 1).
+/// Another program puts the second group before the first: each group keeps its own data, `ID` and master (case 1).
 #[test]
 fn groups_put_in_another_order_by_another_program_keep_their_own_data() {
     let (dir, stencils) = (Dir::new(), StencilDir::new());
@@ -178,7 +178,7 @@ fn groups_put_in_another_order_by_another_program_keep_their_own_data() {
     assert_eq!(read, [(false, saved.id_b, Some(2.0), Some(saved.master_b)), (true, saved.id_a, Some(1.0), None)], "no entry moved to another group");
 }
 
-/// Another program puts a group of its own, with no name, before the two: neither entry moves to it or to the other (the review's case 2).
+/// Another program puts a group of its own, with no name, before the two: neither entry moves to it or to the other (case 2).
 #[test]
 fn a_group_another_program_puts_first_takes_no_entry_and_moves_none() {
     let (dir, stencils) = (Dir::new(), StencilDir::new());
@@ -194,7 +194,7 @@ fn a_group_another_program_puts_first_takes_no_entry_and_moves_none() {
     assert_eq!(read[2], (false, saved.id_b, Some(2.0), Some(saved.master_b)));
 }
 
-/// Another program takes the first group away: the second keeps its own, and does not take the first's (the review's case 3).
+/// Another program takes the first group away: the second keeps its own, and does not take the first's (case 3).
 #[test]
 fn a_group_another_program_takes_away_leaves_the_others_theirs() {
     let (dir, stencils) = (Dir::new(), StencilDir::new());
@@ -232,7 +232,7 @@ fn widened(group: &str, to: &str) -> String {
 
 /// Another program copies group A and puts the copy before it, so that two groups of the page carry A's name: the entry of A has no `nth` (the name was unique when it
 /// was saved), so it binds to neither. The original keeps nothing of the entry (the file does not say which of the two A is), the copy takes none, the page warns,
-/// and the formula of `C` that read A's width does not read the copy's (the review's reader-side case 1: an entry with no `nth` bound to the first group of its name).
+/// and the formula of `C` that read A's width does not read the copy's (an entry with no `nth` bound to the first group of its name).
 #[test]
 fn a_copy_of_a_group_put_before_it_leaves_the_entry_of_the_name_unread_and_the_open_says_so() {
     let (dir, stencils) = (Dir::new(), StencilDir::new());
@@ -249,15 +249,15 @@ fn a_copy_of_a_group_put_before_it_leaves_the_entry_of_the_name_unread_and_the_o
         assert_ne!(group.1, saved.id_a, "and neither takes A's `ID` (group {at}): {read:?}");
     }
     assert_eq!(read[2], (false, saved.id_b, Some(2.0), Some(saved.master_b)), "B keeps its own");
-    // The shape C still names A's `ID` (what it reads is the file's and is not changed), and no group has it now: it reads the width of none, and not the copy's.
+    // The shape C still names A's `ID` (what it reads is the file's and is not changed), and no group has it: it reads the width of none, and not the copy's.
     let (link, widths, warnings) = link_and_widths(&dir, &bytes);
     assert!(link.contains(&format!("Sheet.{}!Width", saved.id_a)), "{link}");
     assert!(widths.iter().all(|(id, _)| *id != saved.id_a), "no group takes the `ID` of A's entry: {widths:?}");
     assert!(warnings >= 1, "the data A's entry held is not read, and the open says so");
 }
 
-/// Another program renames B to A's name and puts it before A: it takes neither the data nor the `ID` of A, and A's entry binds to neither (the review's reader-side
-/// case 2). B's own entry (its name is no longer there) is left over.
+/// Another program renames B to A's name and puts it before A: it takes neither the data nor the `ID` of A, and A's entry binds to neither. B's own
+/// entry (its name is not there) is left over.
 #[test]
 fn a_group_renamed_to_the_name_of_another_and_put_before_it_takes_nothing_of_the_others_and_the_open_says_so() {
     let (dir, stencils) = (Dir::new(), StencilDir::new());

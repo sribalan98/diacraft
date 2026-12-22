@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use diacraft_render::{Parallel, Renderer, View};
 use kurbo::Affine;
 
-use crate::frame_time::diagram_on;
+use crate::frames::frame::frame_time::diagram_on;
 
 #[test]
 #[ignore = "a timing, run by hand"]

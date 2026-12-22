@@ -39,4 +39,3 @@ fn a_pose_with_a_turn_or_a_flip_says_so() {
     assert!(frame_1(false, false).is_turned_or_flipped());
     assert!(Pose { pin: (0.0, 0.0), loc: (0.0, 0.0), angle: 0.0, flip_x: true, flip_y: false }.is_turned_or_flipped());
 }
-

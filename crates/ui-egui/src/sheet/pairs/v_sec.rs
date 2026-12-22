@@ -1,3 +1,5 @@
+//! One section of the visual lines.
+
 #[derive(Clone, Debug, Default)]
 pub struct VSec {
     /// The first visual line of the section.
@@ -14,6 +16,7 @@ pub struct VSec {
 
 impl VSec {
     /// The index of the block's cell at line `r` of column `c`, if there is one.
+    pub(crate) fn cell_at(&self, r: u64, c: usize) -> Option<usize> {
         let held = *self.breaks.get(c)?;
         if r >= held as u64 {
             return None;
@@ -35,3 +38,6 @@ impl VSec {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/sheet/pairs/v_sec/tests.rs"]
+mod tests;

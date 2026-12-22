@@ -1,3 +1,20 @@
+//! What the crossing tests and the routings of one call share: where each end of the connectors the call tries is glued, from **one pass over the page's `Connect` rows** (the first row on either cell of an end, as `end_connect` reads it for each end, which would be a pass of its own: two for each connector routed), the shapes those rows name found with the rest of the edit's shapes (`Located`, never a search of the page each), and the connection points of each glued shape **read once for the call** ([`GluedPoints`], within [`MAX_CROSSING_POINT_ROWS`] rows for all of them).
+
+use std::collections::{HashMap, HashSet};
+
+use diacraft_doc::{Document, ShapeRef, SheetRef};
+
+use super::{ToRoute, note_connect_read};
+use crate::draw::Problem;
+use crate::draw::connectors::{EndFacts, TO_PART_BASE};
+use crate::draw::glue::{WHOLE_SHAPE, exit_at_among, point_way};
+use crate::draw::hand::{self, Followed, MAX_HAND_POINTS, base_route_within, follow_ends};
+use crate::draw::read::{GluedPoints, Reader};
+use crate::draw::route::P;
+use crate::draw::route_clear;
+use crate::draw::scan::Located;
+use crate::draw::style::{PathStyle, path_style};
+
 /// The most rows of a fixed route the crossing test reads: 16 times the most points a hand edit gives a route ([`MAX_HAND_POINTS`]), room for line jumps
 /// on its legs. A route of more rows is no route a person or DiaCraft drew: it is not read, and is held not to cross.
 pub const MAX_CROSSING_ROWS: usize = 16 * MAX_HAND_POINTS;
@@ -5,8 +22,10 @@ pub const MAX_CROSSING_ROWS: usize = 16 * MAX_HAND_POINTS;
 /// The most rows of `Connection` sections the crossing tests and the routings of one call read, over the shapes the ends are glued to, each shape once (and as many
 /// for the placing of the ends calc cannot work out, `glue.rs`): 256 shapes of the [`crate::snap::MAX_CONNECTION_ROWS`] rows a snap reads of one, or 16,384 rectangles of
 /// four points, or one shape of 65,536 points.
+pub(crate) const MAX_CROSSING_POINT_ROWS: usize = 256 * crate::snap::MAX_CONNECTION_ROWS;
 
 /// How far two routes' corners may differ and be the same route: a millionth of a drawing unit (the rows are written to nine places and carried through the connector's turn).
+pub(in crate::draw) const SAME_ROUTE: f64 = 1.0e-6;
 
 /// Where an end of a connector is glued: the shape and the `ToPart` of its `Connect` row.
 #[derive(Clone, Copy, Debug)]
@@ -15,6 +34,8 @@ struct Glued {
     part: Option<u32>,
 }
 
+/// What the crossing tests and the routings of one call share: where each end of the connectors the call
+/// tries is glued, from **one pass over the page's `Connect` rows** (the first row on either cell of an end, as `end_connect` reads it for each end, which would be a pass of
 /// its own: two for each connector routed), the shapes those rows name found with the rest of the edit's shapes (`Located`, never a search of the page each), and the
 /// connection points of each glued shape **read once for the call** ([`GluedPoints`], within [`MAX_CROSSING_POINT_ROWS`] rows for all of them).
 #[derive(Debug)]
@@ -44,6 +65,7 @@ pub(crate) struct FixedMove {
 
 impl EndIndex {
     /// The shapes connector `id` is glued to, begin then end.
+    pub(in crate::draw) fn targets(&self, id: u32) -> [Option<u32>; 2] {
         self.ends.get(&id).copied().unwrap_or_default().map(|end| end.map(|glued| glued.to))
     }
 
@@ -94,6 +116,7 @@ impl EndIndex {
     /// What the try of connector `next` comes to. `old` reads the document as the command found it. A connector to route again (neither tested nor
     /// followed) is routed. A fixed route whose ends moved is **followed square**, unless it is set to reroute as needed or on crossover and the route it is followed to is folded
     /// or has a leg through a shape the connector is glued to: it is then routed again by its style, keeping its setting. One that cannot be followed (no end moved, both moved by
+    /// one vector, a route that was not read) is only tested if it is set to be. `extra_points_left` is what is left to the edit of
     /// [`hand::MAX_EXTRA_POINTS`].
     pub(crate) fn fate(&mut self, reader: &Reader<'_>, located: &Located, old: &Reader<'_>, next: &ToRoute, extra_points_left: &mut usize) -> Fate {
         let Some(at) = located.get(&next.id) else { return Fate::Stays };
@@ -144,6 +167,8 @@ impl EndIndex {
         let quad = reader.corners(target).map(|corner| reader.point_from_page(connector, corner));
         EndFacts { dir, outline_point, quad: Some(quad), whole: glued.part == Some(WHOLE_SHAPE) }
     }
+}
+
 /// The route connector `at` had in `old` (the document as the command found it, where it was at `was`), **followed square** to where its ends are now: `None`
 /// when both ends moved by one vector (the route goes with them, as its rows in the connector's frame already do), when imported rows already give the
 /// followed route (a route of one leg whose last row is `Width*1`, as a file's is: its rows run from the begin to the end however they move, and its formulas stay as they are) and
@@ -155,6 +180,12 @@ fn follow(reader: &Reader<'_>, old: &Reader<'_>, was: &ShapeRef, at: &ShapeRef, 
     let mut route = match base_route_within(old, &old_sheet, &old_pose, MAX_CROSSING_ROWS) {
         Ok(Some(route)) => route,
         Ok(None) if matches!(at.owner, diacraft_doc::Owner::Page(page) if path_style(reader, page, &sheet) == PathStyle::Curved) => {
+            crate::draw::connectors::curved_route(old, &old_sheet, &old_pose)?
+        }
+        Ok(None) => return None,
+        Err(_) => return None,
+    };
+    let native = crate::draw::label::native_text(reader, at, &sheet);
     let hand_bend = native && matches!(at.owner, diacraft_doc::Owner::Page(page) if path_style(reader, page, &sheet) == PathStyle::RightAngle);
     let (begin, end) =
         ((reader.number(&sheet, "BeginX"), reader.number(&sheet, "BeginY")), (reader.number(&sheet, "EndX"), reader.number(&sheet, "EndY")));
@@ -179,3 +210,7 @@ fn follow(reader: &Reader<'_>, old: &Reader<'_>, was: &ShapeRef, at: &ShapeRef, 
     let bend_fraction = if hand_bend { hand::collapsed_fraction(&route, &followed.points) } else { None };
     Some(FixedMove { route: followed, same_rows: same, bend_fraction })
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/route/reroute/end_index/tests.rs"]
+mod tests;

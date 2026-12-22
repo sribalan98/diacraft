@@ -1,3 +1,12 @@
+//! Kani proof harnesses for the byte code of the `.odg` reader and writer: what a picture, a text and a read cost; a text's turn; the box of a shape's glue
+//! points; a group's entry; units as read; a font size; a negative length; the forms of a fill; a comment's room; a member's move (`docs/proofs.md`).
+//!
+//! **Not proved here** (maps and sets, text searches, strings, `format!`, self-holding drops: the traps of `docs/proofs.md`): `Glue::parse`,
+//! `plain_field_text`, `pair_refreshed`, `land`, `refreshed_field`, `zero_of`, `refused_property`, `Namer::give`, `places_of`, `markup_links`,
+//! `shadow_blur_op`, `GradientKey::valid`, `of_name`, `comments::finish`, `Comments::apply_threads`, `entry_name_ok`, `vsdx_part_name_ok`,
+//! `native_part_name_ok`, `is_macro_part`, `media_for_blob`, the carried entries' caps, `is_carrier`, `drop_crossing`, `field_element`, `match_held`,
+//! `cover_limit`, `list_limit`, `Builder::chars`, `Spaces::shown`, `Pfx::attr`, `attr_ns`, `walked`, `container_of`, `compound_class`, `resolve`,
+//! `held::attribute`, `Walk::object` and `quadratic_controls`. The unit tests hold them.
 
 use diacraft_container::xml::El;
 
@@ -34,6 +43,8 @@ const KINDS: &[u8; 4] = b"A= !";
 /// **Every text, by its kinds of character.** How many bytes the decoder makes, and whether it makes any, depends only on the kind of each character: one of the 64 of the
 /// alphabet (which of them sets the bytes' values and not their number), the padding `=`, a blank (skipped), or anything else (no bytes at all, a character that is not ASCII
 /// included, and it is at least one byte of the text). So a text of one character of each kind ([`KINDS`]) in each place stands for every text of that length. **One harness
+/// for each length, one to four** (five takes 124 s alone, 171 s in `cargo xtask kani` at load 28, and times out at 300 s at load about 45; six
+/// and seven run out of 20 GB beside the others; the unit test
 /// `every_text_of_up_to_eight_characters_is_charged_no_less_than_it_decodes_to` takes every text of up to eight by its kinds): CBMC unrolls the loop that skips blanks inside
 /// the decoder's own loop, each to the bound, so the program grows with the square of the bound; a symbolic length, or a bound of ten for one character, took 218 s and more.
 fn charged_no_less_than_it_decodes_to<const N: usize>() -> Option<usize> {
@@ -49,9 +60,11 @@ fn charged_no_less_than_it_decodes_to<const N: usize>() -> Option<usize> {
     decoded
 }
 
+// --- A text's turn ---
 
 /// `text_turn_beside_flips` with no vertical flip, for **every** turn the file gives the text (NaN and the infinities included): the model's text turn is the
 /// file's number itself, to the last bit, with no flip at all, and minus it beside a horizontal flip. **With a vertical flip it is not proved**: the half turn more is folded
+/// into (-180, 180] through `rem_euclid`, and Kani's model of the float remainder is not bounded by the divisor (`docs/proofs.md`, "What Kani models"); the unit tests hold it.
 #[kani::proof]
 fn a_texts_turn_beside_no_vertical_flip_is_the_files_or_its_mirror() {
     use crate::read::text_turn_beside_flips;
@@ -61,6 +74,7 @@ fn a_texts_turn_beside_no_vertical_flip_is_the_files_or_its_mirror() {
     assert!(turn.to_bits() == expected);
 }
 
+// --- The box of a shape's glue points ---
 
 /// `glue_box` (the box LibreOffice measures a shape's glue points in) for **every** kind of shape the reader tells apart and every `draw:kind` of up to four
 /// characters of `ful` and another letter, or none: a frame's box for a custom shape, a rectangle and a frame (a text box, a picture) whatever the kind says; a whole ellipse's own box
@@ -108,6 +122,7 @@ fn a_shapes_glue_points_are_measured_in_the_box_of_its_kind() {
     kani::cover!(matches!(kind, Kindof::Ellipse) & !whole, "an ellipse cut to a section, an arc or a cut");
 }
 
+// --- The law of the memory tests, what a read cost, a group's entry, the units of a length and the cost of a text ---
 
 /// `read::cost::held`, `slot` and `priced` (what the law of the memory tests holds a kind to, and the items that pay for it a quarter above) for **every** size: an allocation
 /// is its bytes, an eighth of them and 24; an entry of a list that doubles is twice its size and an eighth of that; and the items of 64 bytes that pay for a need are the least whose
@@ -159,6 +174,7 @@ fn a_groups_entry_is_told_by_a_name_that_ends_in_colon_group() {
     kani::assume(kinds.iter().all(|k| usize::from(*k) < LETTERS.len()));
     let raw: [u8; 7] = kinds.map(|k| LETTERS[usize::from(k)]);
     // `String::from_utf8` of the bytes, and not `from_utf8(&raw).unwrap_or("x").to_owned()`: a text that is one of two copied into a `String` is not the text under Kani 0.68
+    // (a probe shows the copy of the seven bytes differing from them where `from_utf8` is proved to succeed).
     let entry = El { name: String::from_utf8(raw.to_vec()).unwrap_or_default(), attrs: Vec::new(), children: Vec::new() };
     let got = is_group_entry(&entry);
     assert!(got == (raw[1..] == *b":group"));
@@ -173,6 +189,8 @@ fn a_groups_entry_is_told_by_a_name_that_ends_in_colon_group() {
 #[kani::proof]
 #[kani::unwind(8)]
 fn a_length_unit_is_named_exactly_by_its_own_suffix_and_its_own_cell_word() {
+    use crate::read::values::units::LenUnit;
+    use crate::write::markup::lengths::{unit_of_suffix, unit_of_word, unit_suffix};
     const ALL: [LenUnit; 6] = [LenUnit::Cm, LenUnit::Mm, LenUnit::In, LenUnit::Pt, LenUnit::Pc, LenUnit::Px];
     for unit in ALL {
         assert!(unit_of_suffix(unit_suffix(unit)) == Some(unit));
@@ -208,11 +226,13 @@ fn the_reader_charges_a_text_as_the_codec_does_nine_eighths_of_its_length() {
     kani::cover!((text(n) == usize::MAX) & (n < usize::MAX), "a length whose eighth passes the largest number");
 }
 
+// ---- A font size, a negative length, the forms of a fill, and a comment's room ----
 
 /// `write::runs::written_size` (the font size the writer writes for a `Size` of inches) for **every** number: positive, never a NaN, and the size itself
 /// exactly when it is positive (0, a size below 0 and no number are written as the least size, a tenth of a point).
 #[kani::proof]
 fn a_font_size_is_written_positive_and_as_itself_exactly_when_it_is_positive() {
+    use crate::write::paragraphs::runs::{LEAST_FONT_SIZE, written_size};
     let inches: f64 = kani::any();
     let w = written_size(inches);
     assert!(w > 0.0);
@@ -286,6 +306,7 @@ fn a_length_of_four_bytes_is_negative_exactly_when_it_starts_with_a_minus_and_a_
 #[kani::proof]
 #[kani::unwind(8)]
 fn a_fill_pattern_is_a_hatch_or_a_stipple_never_both_and_one_of_them_from_two_to_twenty_four() {
+    use crate::write::styling::fx::{hatch_form, stipple_share};
     let p: u8 = kani::any();
     let (hatch, stipple) = (hatch_form(p), stipple_share(p));
     assert!(!(hatch.is_some() && stipple.is_some()));
@@ -307,6 +328,7 @@ fn a_fill_pattern_is_a_hatch_or_a_stipple_never_both_and_one_of_them_from_two_to
 #[kani::proof]
 #[kani::unwind(5)]
 fn a_stipples_colour_has_each_channel_between_the_grounds_and_the_marks() {
+    use crate::write::styling::fx::mixture;
     let (ground, marks): (u32, u32) = (kani::any(), kani::any());
     let share: f64 = kani::any();
     kani::assume(share.is_finite());
@@ -324,6 +346,7 @@ fn a_stipples_colour_has_each_channel_between_the_grounds_and_the_marks() {
 /// The same `mixture` at the two ends: a share of none is the ground and a share of all the marks, for **every** two colours.
 #[kani::proof]
 fn a_stipple_of_no_marks_is_its_ground_and_of_all_marks_its_marks() {
+    use crate::write::styling::fx::mixture;
     let (ground, marks): (u32, u32) = (kani::any(), kani::any());
     assert!(mixture(ground, marks, 0.0) == ground & 0x00ff_ffff);
     assert!(mixture(ground, marks, 1.0) == marks & 0x00ff_ffff);
@@ -333,6 +356,7 @@ fn a_stipple_of_no_marks_is_its_ground_and_of_all_marks_its_marks() {
 /// for no number and an infinity. (Through `rem_euclid`, the float remainder Kani over-approximates, so no exact angle is asked of it here; its unit tests hold the angles.)
 #[kani::proof]
 fn a_gradients_angle_in_the_file_is_below_a_turn_and_none_for_no_number() {
+    use crate::write::styling::fx::odf_angle_tenths;
     let r: f64 = kani::any();
     let t = odf_angle_tenths(r);
     assert!(t < 3600);
@@ -347,6 +371,7 @@ fn a_gradients_angle_in_the_file_is_below_a_turn_and_none_for_no_number() {
 /// a number ODF has no layout for.
 #[kani::proof]
 fn a_gradients_stops_are_spread_by_where_its_centre_is() {
+    use crate::write::styling::fx::{GradientKey, MOST_STOPS, Stop};
     let dir: u8 = kani::any();
     let key = GradientKey { dir, angle: 0, n: 2, stops: [Stop::default(); MOST_STOPS] };
     let scale = key.lo_scale();
@@ -377,6 +402,7 @@ fn a_gradients_stops_are_spread_by_where_its_centre_is() {
 /// makes nothing; so the length never passes the room.
 #[kani::proof]
 fn a_comments_text_is_measured_within_its_room_and_a_step_past_it_makes_nothing() {
+    use crate::read::document::comments::Sink;
     let left: usize = kani::any();
     let mut sink = Sink::measuring(left);
     let mut taken = 0u32;

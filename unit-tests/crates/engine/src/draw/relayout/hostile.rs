@@ -3,21 +3,10 @@
 
 use std::sync::Arc;
 
-use diacraft_doc::{Cell, CellName, Connect, Connects, Document, Shape, ShapeList, Value};
-use diacraft_layout::{Direction, Style};
+use diacraft_doc::{Connect, Document, Shape};
 
-use super::{Request, Routing, relayout};
-use crate::draw::page_mut;
-use crate::draw::read::FINDS;
-use crate::draw::scan::NODES_WALKED;
-
-fn cells(shape: &mut Shape, list: &[(&str, &str)]) {
-    let mut sheet = diacraft_doc::Sheet::default();
-    for (name, value) in list {
-        sheet.cells.insert(CellName::new(name), Cell::constant(Value::from_text(value)).with_unit("IN"));
-    }
-    shape.sheet = Arc::new(sheet);
-}
+pub(super) use super::glue_cost::{cells, doc_of, line, request};
+use super::relayout;
 
 /// A box 1 by 1 with its pin at its middle, at (`x`, `y`).
 pub(super) fn plain(id: u32, x: f64, y: f64) -> Shape {
@@ -26,31 +15,8 @@ pub(super) fn plain(id: u32, x: f64, y: f64) -> Shape {
     shape
 }
 
-/// A line from (0, 0) to (2, 0): one-dimensional, so a connector when a `Connect` row glues an end of it.
-pub(super) fn line(id: u32) -> Shape {
-    let mut line = Shape::new(id);
-    cells(&mut line, &[("BeginX", "0"), ("BeginY", "0"), ("EndX", "2"), ("EndY", "0"), ("PinX", "1"), ("PinY", "0")]);
-    line
-}
-
 pub(super) fn glue(from: u32, cell: &str, to: u32) -> Connect {
     Connect { from_sheet: from, from_cell: Some(Arc::from(cell)), to_sheet: to, ..Connect::default() }
-}
-
-pub(super) fn doc_of(shapes: Vec<Shape>, rows: Vec<Connect>) -> Document {
-    let mut doc = Document::new_blank();
-    let page = page_mut(&mut doc, 1).unwrap();
-fn request() -> Request {
-    Request {
-        style: Style::Flowchart(Direction::TopToBottom),
-        avenue: (0.5, 0.5),
-        cells: Vec::new(),
-        routing: Routing::Keep,
-        resize_page: None,
-        org: false,
-        keep_glue: false,
-        straight_bends: false,
-    }
 }
 
 /// `n` shapes in a chain, joined by `n - 1` connectors, all on one page: shapes 1 to n, connectors n + 1 on.
@@ -71,11 +37,11 @@ fn a_page_with_more_shapes_than_a_layout_places_is_refused_in_words_before_anyth
     // 20,001 shapes. The refusal names the limit and says what to do; the document is as it was, and no shape was looked for by its `ID`.
     let mut doc = doc_of((1..=20_001).map(|id| plain(id, f64::from(id % 100), f64::from(id / 100))).collect(), Vec::new());
     let before = doc.clone();
-    FINDS.with(|c| c.set(0));
+    crate::tally::draw::reset();
     let err = relayout(&mut doc, 1, None, &request()).unwrap_err();
     assert!(err.message.contains("more than 20000 shapes") && err.message.contains("select part of the diagram"), "{}", err.message);
     assert_eq!(doc, before);
-    assert_eq!(FINDS.with(std::cell::Cell::get), 0, "no search from the top of the page for a shape");
+    assert_eq!(crate::tally::draw::finds(), 0, "no search from the top of the page for a shape");
 }
 
 #[test]
@@ -119,12 +85,12 @@ fn the_work_of_a_layout_of_a_page_is_a_few_walks_of_it_and_no_search_for_a_shape
     let n = 2_000;
     let mut doc = chain_page(n);
     let total = doc.page(1).unwrap().shapes.len();
-    NODES_WALKED.with(|c| c.set(0));
-    FINDS.with(|c| c.set(0));
+    crate::tally::draw::reset();
+    crate::tally::draw::reset();
     let done = relayout(&mut doc, 1, None, &request()).unwrap();
     assert_eq!((done.nodes, done.joins), (n as usize, n as usize - 1));
     assert!(done.moved > 0);
-    let walked = NODES_WALKED.with(std::cell::Cell::get);
+    let walked = crate::tally::draw::nodes_walked();
     assert!(walked <= 12 * total, "{walked} nodes walked for a page of {total} shapes");
-    assert!(FINDS.with(std::cell::Cell::get) <= 8, "searches from the top of the page: {}", FINDS.with(std::cell::Cell::get));
+    assert!(crate::tally::draw::finds() <= 8, "searches from the top of the page: {}", crate::tally::draw::finds());
 }

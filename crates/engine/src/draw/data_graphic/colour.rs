@@ -1,19 +1,10 @@
-//! Color by Value and the cells a data graphic writes on its shape and gives back when it goes.
+//! Color by Value and the cells a data graphic writes on its shape
+//! and gives back when it goes. The rules are in `docs/commands/data.md` "Data graphics on shapes".
 //!
-//! * Our rule where the specification names no rule. A value meets a unique assignment when it is the same number, or the same text (what the field holds or what it
-//!   shows; `TRUE` and `FALSE` in any letter case). It meets a range from its bottom to its top, both ends included, when both ends and the value are numbers: so a reversed range meets
-//!   nothing and a text meets no range. The first assignment met in table order wins (75 belongs to the first of two ranges that share it), and of several Color by Value
-//!   items the first that meets an assignment colours the shape.
-//! * Our rule. Before the first write of a cell of the shape, what the cell held is kept in a `User` row of the shape, `DiaCraftDgOld` and the cell's name:
-//!   nothing, a constant or a formula. Taking the data graphic off puts each back as it was, so a cell the shape inherited is inherited again.
-//! * The shape holds `User.visDGCBVFill`, the colour of the assignment its value meets, by a formula over its Shape Data row of the field (an IF for
-//!   each assignment in table order, STRSAME for a text, a comparison for a number, AND of two for a range; where none is met the fill the shape had), and `User.visDGOldColors`, 0. Its
-//!   `FillForegnd` is a formula that refers to `visDGCBVFill` and its `FillBkgnd` a lighter tint of it. A change of Shape Data colours the shape by the calculation alone. The colour of an
-//!   assignment held as the THEME of an RGB colour (the reference's form) is written as the colour the reference showed for it ([`shown`]).
-//! * A range row with no fill gives, in `visDGCBVFill`, `BLEND` of `THEMEVAL("FillColor")` and white by its place in its table (0, one third, two thirds,
-//!   then wholly), so that a change of the drawing's theme recolours the shape by calculation. A unique-value row with no fill colours nothing.
-//! * A text colour an assignment sets is no `User` row: every `Character` row of the shape gets, as its `Color`, an IF for each assignment that sets one, in table
-//!   order, tested as the fill is, and otherwise the colour that row had (kept in `DiaCraftDgOld`, put back with the graphic). With no text colour set no `Character` cell is written.
+//! A value meets a unique assignment when it is the same number or text, and a range when it and both ends are numbers, ends included; the first
+//! assignment met in table order wins. Before the first write of a cell of the shape, what it held is kept in a `User` row named `DiaCraftDgOld` and
+//! the cell's name, and put back when the graphic goes. The shape's `User.visDGCBVFill` is a formula over its Shape Data row, so a change of data
+//! recolours it by calculation alone; a colour held as the THEME of an RGB colour is written as the colour shown ([`shown`]).
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -128,9 +119,11 @@ pub(crate) fn theme_of_rgb(text: &str) -> Option<(u8, u8, u8)> {
     parts.next().is_none().then_some((r, g, b))
 }
 
-/// The hue, in degrees, of row `n` (counted from 1) of the colours a new Color by Value item of unique values offers (the owner's ruling of 12-11): rows 1 to 8 step 45 degrees
-/// from 0; each round after that has as many rows as all the rounds before it and takes the middle of every gap the hues so far leave (rows 9 to 16: 22.5, 67.5 …; rows 17 to 32: 11.25, 33.75 …).
-/// From row 2^53 on, the place in a round rounds up to the round's end in an `f64`, and some hues to 360: those are 0, the same hue.
+/// The hue, in degrees, of row `n` (counted from 1) of the colours a new Color by Value item of unique values offers: rows 1 to 8 step 45
+/// degrees from 0; each round after that has as many rows as all the rounds before it and takes the middle of every gap the hues so far leave (rows 9
+/// to 16: 22.5, 67.5 …; rows 17 to 32: 11.25, 33.75 …). From row 2^53 on, the place in a round rounds up to the round's end in an `f64`, and some
+/// hues to 360: those are 0, the same hue.
+#[expect(clippy::cast_precision_loss, reason = "a hue row is far below 2^53, and rounds above as the table says")]
 fn offered_hue(n: usize) -> f64 {
     let at = n.saturating_sub(1);
     if at < 8 {
@@ -148,6 +141,7 @@ fn offered_hue(n: usize) -> f64 {
 }
 
 /// The channels of the colour of hue `hue` (degrees, 0 up to 360) whose largest channel is `chroma` above its smallest, each lifted by `add`; in the unit `chroma` and `add` are in.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "hue is a hue from 0 to 360, so its sixths floor into 0 to 6")]
 fn hue_channels(hue: f64, chroma: f64, add: f64) -> (f64, f64, f64) {
     let sixths = hue / 60.0;
     let middle = chroma * (1.0 - ((sixths % 2.0) - 1.0).abs());
@@ -162,14 +156,15 @@ fn hue_channels(hue: f64, chroma: f64, add: f64) -> (f64, f64, f64) {
     (r + add, g + add, b + add)
 }
 
-/// A channel as a byte, a half going to the even byte (so that the 126.5 the census read as 126 is 126).
+/// A channel as a byte, a half going to the even byte (so that the 126.5 read as 126 is 126).
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the channel is rounded and clamped to 0 to 255")]
 fn channel_byte(x: f64) -> u8 {
     x.round_ties_even().clamp(0.0, 255.0) as u8
 }
 
-/// The base and the colour shown of row `n` (from 1) of the unique-value colours a new item offers: the colour shown is the row's hue at full saturation and a value of 253 of 255 (the census read
+/// The base and the colour shown of row `n` (from 1) of the unique-value colours a new item offers: the colour shown is the row's hue at full saturation and a value of 253 of 255 (read as
 /// 253, 0, 0; 253, 190, 0 and the seven after them, except that rows 4 and 6 read 64 where this gives 63, which the owner accepted), and the base the file holds inside `THEME(RGB(..))` is the same hue
-/// at 50 % saturation and lightness (191, 64, 64 and 191, 159, 64 for the first two as read; the others are the pattern's and provisional until census part 56 reads them).
+/// at 50 % saturation and lightness (191, 64, 64 and 191, 159, 64 for the first two as read; the others are the pattern's and provisional for now).
 pub fn offered(n: usize) -> (Rgb, Rgb) {
     let hue = offered_hue(n);
     let (r, g, b) = hue_channels(hue, 127.5, 63.75);
@@ -341,6 +336,7 @@ fn user_texts(shape: &diacraft_doc::Shape, name: &str) -> Option<(String, String
 
 /// What the `Character` row `ix` of the shape had for its text colour before Color by Value, as the formula of the last else of its chain: the formula the cell had of its own,
 /// which goes on following the theme where it did, else its colour frozen as an RGB call. What the row's `Color` kept for the data graphic held counts, else what it holds now.
+#[expect(clippy::cast_possible_truncation, reason = "the number is checked from 0 to 1e9 before rounding")]
 fn old_text(doc: &Document, at: &ShapeRef, ix: u32) -> String {
     let addr = CellAddr::in_row("Character", None, RowKey::Ix(ix), "Color");
     let kept = doc.shape(at).and_then(|s| user_texts(s, &format!("{KEPT}Char{ix}Color")));
@@ -579,45 +575,9 @@ pub(super) fn remove_user_rows(sheet: &mut diacraft_doc::Counted<'_>, gone: impl
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-        // The first sixteen rows of the generator, as the owner checked them: each base, and the colour it shows (rows 4 and 6 give 63 where the census read 64).
-        let chain =
-            fill_chain(&[item("A+1", vec![on("On", "#00ff00"), on("5", "Theme(RGB(191, 64, 64))")])], &fields, "RGB(1,2,3)").expect("a chain");
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/data_graphic/colour/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
-mod kani_proofs {
-    //! Kani harnesses of the colours Color by Value offers and shows (the owner's ruling of 12-11 on the generator: hues 45 degrees apart,
-    //! then each round the middle of every gap):
-    //!
-    //! * `the_hues_step_by_45_degrees_and_then_by_halves_up_to_row_256` ([`offered_hue`]): for every row from 1 to [`MAX_ASSIGNMENTS`], the hue is exactly
-    //!   45 degrees times its place for rows 1 to 8, and for row `8 * 2^k + x + 1` (round `k`, place `x` in it) exactly `45 * (2x + 1) / 2^(k + 1)`: row 9 is 22.5,
-    //!   row 17 is 11.25 and row 33 is 5.625;
-    //! * `no_two_rows_up_to_256_share_a_hue` ([`offered_hue`]): two different rows from 1 to [`MAX_ASSIGNMENTS`] have different hues;
-    //! * `a_row_before_2_to_the_53_has_a_hue_from_0_up_to_360` and `every_row_has_a_hue_from_0_up_to_360` ([`offered_hue`]): the hue is at least 0 and below 360,
-    //!   for every row below 2^53 and for every `usize` (from row 2^53 on, the place in a round no longer fits the 53 bits of an `f64` and rounds up
-    //!   to the end of the round, so row 2^53 had the hue 360 exactly; it is now 0, which is shown as 360 was; the callers ask for rows 1 to 257);
-    //! * `any_row_is_offered_without_a_panic` ([`offered`]): for every `usize`.
-    //!
-    //! **Not proved here:** that a colour shown has its largest channel 253 and its smallest 0, and that the base of each row has channels of 191 or 192 and 63 or 64
-    //! ([`shown`], [`offered`]). Both go through `hue_channels`, which takes the remainder of two `f64`s, and Kani 0.68 over-approximates a float remainder, so no law
-    //! of its value can be proved. The unit tests walk every row of the generator. An exact binary64 model finds both laws true for every row from 1 to 256.
-    //!
-    //! **Proved, then taken out:** that [`shown`] never panics for any `r`, `g` and `b` and shows a grey as itself, with [`offered`] stubbed by any two colours: 245 s,
-    //! and 222 s with `diacraft_color::Rgba::to_hsl` stubbed too (the lookup over 256 rows is the cost), both over the 200 s a harness is kept at (`cargo xtask kani`
-    //! gives each 300 s at `-j 4`). By reading, every step of `shown` is total: `max`, `min`, `abs_diff`, a bounded `find`, `to_hsl` (divisions by numbers that
-    //! are not 0 for a colour that is not grey), saturating casts and `clamp`.
-    //!
-    //! **Out of reach:** that [`theme_of_rgb`] reads `Theme(RGB(r, g, b))` back as its numbers: ` Theme(RGB(d, e, f)) ` with each letter in either case and three
-    //! digits any ran past 600 s, and with the letters as written and only the digits any again past 600 s (symbolic bytes through `to_ascii_lowercase`, `split`,
-    //! `trim` and `parse::<u8>`). By reading, every step is total (`trim`, `strip_prefix`, `strip_suffix`, `split`, `?`), and the unit test reads both forms back.
-    //!
-    //! **Out of reach:** that [`open_range_formula`] gives one of four formulas, the fourth from place 3 on. Over any `usize` place CBMC ran out of memory
-    //! (20 GB), and over places 0 to 4 and the last `usize` as constants it ran past 600 s: `format!` is the cost. By reading, the match gives one of four texts and
-    //! its last arm takes every place from 3 on; the unit test checks places 0 to 4.
-
-    use super::{MAX_ASSIGNMENTS, offered, offered_hue};
-
-}
+#[path = "../../../../../kani-tests/crates/engine/src/draw/data_graphic/colour/kani_proofs.rs"]
+mod kani_proofs;

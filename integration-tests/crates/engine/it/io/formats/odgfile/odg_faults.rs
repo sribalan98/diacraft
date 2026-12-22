@@ -13,13 +13,18 @@ use diacraft_doc::Document;
 use diacraft_engine::Session;
 use serde_json::json;
 
-use crate::odg_build::{DRAWING, Dir, Drawing, content_of, id_of, open_bytes_in, open_drawing, package, part_bytes, part_of, read_back, rect};
-use crate::odg_file::{assert_reopens_as_saved, assert_saves_again_as_no_edit, edit_cases, four, refused, save, save_loose, shift};
+use crate::io::formats::odgfile::odg_file::{
+    assert_reopens_as_saved, assert_saves_again_as_no_edit, edit_cases, four, refused, save, save_loose, shift,
+};
+use crate::support::odg_build::{
+    DRAWING, Dir, Drawing, content_of, id_of, open_bytes_in, open_drawing, package, part_bytes, part_of, read_back, rect,
+};
 use crate::{check_session, run};
 
 // ---- V9: a manifest with the OpenOffice.org document type declaration --------------------------------------------------------------------------------
 
 const OOO_DOCTYPE: &str = "<!DOCTYPE manifest:manifest PUBLIC \"-//OpenOffice.org//DTD Manifest 1.0//EN\" \"Manifest.dtd\">";
+
 // ---- helpers ------------------------------------------------------------------------------------------------------------------------------------
 
 /// The start tag of the element at the start of `text`: from its `<` through its `>`.
@@ -240,7 +245,7 @@ fn every_kind_of_edit_in_an_odf_1_0_or_1_1_document_writes_what_that_version_has
             edit(&mut s, &doc);
             let saved = s.execute("file.save", &json!({})).unwrap_or_else(|e| panic!("{what}: {e}"));
             assert_eq!(saved["edited"], true, "{what}");
-            crate::odg_file::assert_clean(&saved, &what);
+            crate::io::formats::odgfile::odg_file::assert_clean(&saved, &what);
             let content = content_of(&dir.read("a.odg"));
             assert!(content.contains(&format!("office:version=\"{version}\"")), "{what}: {content}");
             assert!(!content.contains("xml:id="), "{what}: {content}");
@@ -268,7 +273,7 @@ fn routed(name: &str, (from, from_glue): (&str, u32), (to, to_glue): (&str, u32)
 
 /// V3 (F2): shapes A, B and C, a connector from A to B and a connector from C to B, each glued to a connection point of B. A moves 0.5 inch to
 /// the right: the save changes A and the connector from A to B, and every other connector keeps its bytes. **Where the extra routes came from**: the engine's
-/// line jumps (`draw/jumps.rs`) rebuilt every connector whose legs cross the old or the new route of one it routed, and wrote its rows again
+/// line jumps (`draw/route/jumps.rs`) rebuilt every connector whose legs cross the old or the new route of one it routed, and wrote its rows again
 /// though it needed no jump, in the form the engine writes them (collinear points dropped, other formulas), so the model's connector changed and the save
 /// wrote its `svg:d` again. Tried with the neighbour entering B at the same point as the moved connector, across the moved connector's old route and not
 /// its new one, and glued to the point below.
@@ -476,7 +481,7 @@ fn mirrored(horizontal: bool, vertical: bool) -> Drawing {
     Drawing::new().page(&shape)
 }
 
-/// V6 (F5, Ruling: against): a custom shape with both mirrors, turned 90 degrees and then to 30. The session reads `Angle` 30
+/// V6 (F5, against): a custom shape with both mirrors, turned 90 degrees and then to 30. The session reads `Angle` 30
 /// with both flips; the file read again must give 30 with both flips (the transform holds the angle and the mirrors the flips; the measured save gave 210),
 /// and draw the shape where the session does.
 #[test]
@@ -486,7 +491,7 @@ fn a_turn_of_a_shape_flipped_both_ways_reads_back_as_the_angle_asked() {
     let id = id_of(s.document().unwrap(), 0, "F");
     run(&mut s, "shape.rotate", json!({ "ids": [id], "angle": 30 }));
     let (made, read) = saved_and_read(&dir, &mut s);
-    let angle = |doc: &Document| crate::odg_build::frame_of(doc, 0, "F")[4].to_degrees();
+    let angle = |doc: &Document| crate::support::odg_build::frame_of(doc, 0, "F")[4].to_degrees();
     assert!((angle(&made) - 30.0).abs() < 1e-6, "the session holds 30 degrees: {}", angle(&made));
     assert!((angle(&read) - 30.0).abs() < 1e-6, "the file reads as 30 degrees and not 210: {}", angle(&read));
     assert_eq!(flips(&read, "F"), (true, true));
@@ -520,7 +525,11 @@ fn a_turn_of_a_shape_with_any_flips_reads_back_as_the_session_holds_it_at_every_
             for (p, q) in a.iter().zip(b.iter()) {
                 assert!((p.0 - q.0).abs() < 1e-6 && (p.1 - q.1).abs() < 1e-6, "{what}: {a:?} against {b:?}");
             }
-            crate::odg_build::same_frame(crate::odg_build::frame_of(&made, 0, "F"), crate::odg_build::frame_of(&read, 0, "F"), &what);
+            crate::support::odg_build::same_frame(
+                crate::support::odg_build::frame_of(&made, 0, "F"),
+                crate::support::odg_build::frame_of(&read, 0, "F"),
+                &what,
+            );
             assert_saves_again_as_no_edit(&dir, &mut s, "a.odg");
         }
     }
@@ -538,7 +547,11 @@ fn a_flip_that_the_transform_holds_is_kept_by_a_turn_in_the_mirrors() {
     run(&mut s, "shape.rotate", json!({ "ids": [id], "angle": 30 }));
     let (made, read) = saved_and_read(&dir, &mut s);
     assert_eq!(flips(&read, "F"), (false, true));
-    crate::odg_build::same_frame(crate::odg_build::frame_of(&made, 0, "F"), crate::odg_build::frame_of(&read, 0, "F"), "the turned frame");
+    crate::support::odg_build::same_frame(
+        crate::support::odg_build::frame_of(&made, 0, "F"),
+        crate::support::odg_build::frame_of(&read, 0, "F"),
+        "the turned frame",
+    );
     let content = content_of(&dir.read("a.odg"));
     assert!(content.contains("draw:mirror-vertical=\"true\"") && !content.contains("scale (1 -1)"), "{content}");
 }
@@ -557,7 +570,11 @@ fn a_change_of_both_flips_is_written_and_the_undo_saves_them_back() {
         assert_eq!(flips(s.document().unwrap(), "F"), (!horizontal, !vertical), "{what}: the session's flips");
         let (made, read) = saved_and_read(&dir, &mut s);
         assert_eq!(flips(&read, "F"), (!horizontal, !vertical), "{what}: the file's flips");
-        crate::odg_build::same_frame(crate::odg_build::frame_of(&made, 0, "F"), crate::odg_build::frame_of(&read, 0, "F"), &what);
+        crate::support::odg_build::same_frame(
+            crate::support::odg_build::frame_of(&made, 0, "F"),
+            crate::support::odg_build::frame_of(&read, 0, "F"),
+            &what,
+        );
         run(&mut s, "edit.undo", json!({}));
         run(&mut s, "edit.undo", json!({}));
         let (_, read) = saved_and_read(&dir, &mut s);
@@ -725,7 +742,6 @@ fn a_content_part_with_no_automatic_styles_gets_the_element_and_the_new_style_in
     assert!(content.contains("<o:automatic-styles><st:style ") && content.contains("</o:automatic-styles><o:body"), "{content}");
     assert_reopens_as_saved(&dir, &mut s, "a.odg", 0);
 }
-
 
 /// A drawing of ODF 1.1 with a frame that holds an embedded object (`Object 1`, with its replacement image) and a rectangle, whose manifest is the
 /// OpenOffice.org 2 one: a document type declaration with an external id and no internal subset. `thumbnail` says whether the package holds a thumbnail.

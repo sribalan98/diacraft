@@ -9,7 +9,7 @@ use serde_json::Value as Json;
 
 use super::super::control::{self, Control, package, run as run_control};
 use super::super::file::{examine, report};
-use super::{native_control, one_shape};
+use super::super::tests::{native_control, one_shape};
 
 /// A calculator that hands back what the file saved, for every formula cell: the instrument the control exists to catch. It agrees with
 /// everything, in the value and in the error, and so scores 1.0 on any file.
@@ -254,7 +254,7 @@ fn a_control_that_cannot_be_built_or_read_fails_the_run_and_says_why() {
     let _ = control::package;
 }
 
-/// schema 7, at the harness: a master shape whose scheme cells follow a page that holds none, a theme part whose `lt1` is `#3a6b9e`, and
+/// Schema 7, at the harness: a master shape whose scheme cells follow a page that holds none, a theme part whose `lt1` is `#3a6b9e`, and
 /// a `FillForegnd` calling `THEMEVAL("Light")` (`#ffffff` with no theme). The cell is left out when it saves the theme's colour and scored when it saves
 /// the other two, and the number it leaves out is `calc.left_out.stale_theme_colour`. An echo agrees with the stale one at the first reading, so it scores
 /// it and is not hidden by the rule: the control fails it as it fails any echo.
@@ -263,7 +263,7 @@ fn a_stale_colour_is_left_out_only_when_the_theme_gives_it_and_an_echo_is_not_hi
     use diacraft_testkit::package::{MasterSpec, PageSpec, VsdxBuilder, shape};
     use diacraft_testkit::theme::ThemeXml;
 
-    use super::reference_app_props;
+    use super::super::tests::reference_app_props;
 
     let mut part = ThemeXml::default();
     part.colours[1] = "3a6b9e";

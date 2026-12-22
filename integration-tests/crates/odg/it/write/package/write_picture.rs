@@ -7,10 +7,12 @@ use diacraft_doc::{Cell, CellName, Document, ForeignData, Media, RawAttrs, Secti
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, OriginalPackage, SaveNote, WriteError, WriteOptions, Written, read, write_with};
 
-use crate::drawing::cm;
-use crate::flat_write::small_png;
-use crate::write_core::{Open, compare, drawing_of, full_meta, has_part, open_bytes, part, part_bytes};
-use crate::write_new::{push_shape, rectangle};
+use crate::package::flat_write::small_png;
+use crate::support::drawing::cm;
+use crate::write::plan::write_core::{Open, compare, drawing_of, full_meta, has_part, open_bytes, part, part_bytes};
+use crate::write::shapes::write_new::{push_shape, rectangle};
+
+pub const PNG_HEAD: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
 /// The writer, as the engine calls it: no thumbnail, the default limits.
 pub fn save(doc: &Document, bytes: &[u8], index: &diacraft_odg::ShapeIndex) -> Result<Written, WriteError> {
@@ -33,8 +35,6 @@ pub fn noise(head: &[u8], n: usize, seed: u64) -> Vec<u8> {
     }
     out
 }
-
-pub const PNG_HEAD: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
 
 /// A new picture shape as the engine hands one to the writer: DiaCraft's rectangle, as a foreign shape holding `bytes`.
 pub fn picture(id: u32, name: &str, frame: (f64, f64, f64, f64), bytes: &[u8]) -> Shape {
@@ -203,7 +203,7 @@ fn a_picture_saved_and_opened_again_stays_one_entry_through_an_edit_of_another_s
     // A fresh read of the file, an edit of another shape.
     let mut o2 = open_bytes(first.bytes.clone());
     let s1 = o2.doc.pages.get(0).unwrap().shapes.iter().find(|s| s.name_u.as_deref() == Some("s1")).unwrap().id;
-    crate::write_core::move_by(&mut o2.doc, 0, s1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o2.doc, 0, s1, 1.0, 0.0);
     let second = save(&o2.doc, &o2.bytes, &o2.index).unwrap();
     assert!(second.edited);
     let diff = compare(&first.bytes, &second.bytes);
@@ -227,7 +227,7 @@ fn a_new_picture_moved_in_the_same_session_is_one_frame_written_where_it_now_is(
     let id = o.index.next_id(0).unwrap();
     push_shape(&mut o.doc, picture(id, "Picture.1", (2.0, 8.0, 3.0, 2.0), &png));
     let first = save(&o.doc, &o.bytes, &o.index).unwrap();
-    crate::write_core::move_by(&mut o.doc, 0, id, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, 0, id, 1.0, 0.0);
     let second = save(&o.doc, &first.bytes, &first.index).unwrap();
     assert!(second.edited);
     let content = part(&second.bytes, "content.xml");

@@ -1,3 +1,5 @@
+use super::*;
+use diacraft_doc::Page;
 
 /// The native value of a cell the file carries is the fingerprint of the constant it says, so a caller that would replace a formula with
 /// the constant it works out to can ask whether the file already says that value.
@@ -18,6 +20,7 @@ fn a_native_cell_is_the_constant_its_fingerprint_rests_on() {
     assert!(!page.native_cell_is(1, "LineColor", &constant), "a cell the file does not carry is not the file's");
     assert!(!page.native_cell_is(2, "FillForegnd", &constant), "a shape the index does not hold is not the file's");
 }
+
 /// The model's page a save holds is compared by the page it is: two saved pages are the same when they are the one page, and not when they only
 /// read alike (a comparison by value would be a walk of the page, and an index is compared in tests and in the writer's own checks).
 #[test]

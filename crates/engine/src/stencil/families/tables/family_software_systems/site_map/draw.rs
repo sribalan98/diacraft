@@ -104,6 +104,7 @@ fn scroll(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Path> {
 }
 
 /// The pictogram of a node's kind, in shares of the icon's square, and the colour that fills it (a marker's).
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 fn pictogram(kind: &str) -> (Vec<Path>, Option<(u8, u8, u8)>) {
     let globe = |cx: f64, cy: f64, r: f64| vec![oval(cx, cy, r, r), oval(cx, cy, r * 0.42, r).open(), line(&[(cx - r, cy), (cx + r, cy)])];
     let paths = match kind {

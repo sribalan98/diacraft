@@ -107,8 +107,10 @@ pub(crate) fn bounds(text: &str) -> Option<Bounds> {
     (ordered && parts.next().is_none()).then_some(found)
 }
 
-#[cfg(kani)]
-mod kani_proofs;
-
 #[cfg(test)]
+#[path = "../../../unit-tests/crates/dot/src/value/tests.rs"]
 mod tests;
+
+#[cfg(kani)]
+#[path = "../../../kani-tests/crates/dot/src/value/kani_proofs.rs"]
+mod kani_proofs;

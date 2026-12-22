@@ -1,6 +1,6 @@
 //! A number in text, and a number written as text: what `vDouble` and `vString` do with a string.
 //!
-//! **Culture.** `vDouble` names .NET's `Convert.ToDouble`, whose plain string form reads digits by the current culture
+//! **Culture.** `vDouble` names .NET's `Convert.ToDouble`, whose plain string form reads digits by the current culture.
 //! **Project rule:** the invariant culture, so a document reads the same on every machine: a sign,
 //! digits, one point, an exponent, and blanks round them; no digit group separator. To flip, change `parse_decimal` and nothing else.
 
@@ -130,8 +130,7 @@ pub fn multidimensional(value: f64, unit: Unit, power: i8) -> Option<Quantity> {
     if matches!(unit, Unit::FeetInches | Unit::DegreesMinutesSeconds | Unit::CiceroDidot | Unit::PicaPoints) {
         return None;
     }
-    let stored = value * unit.base_per_unit().powi(i32::from(power));
-    Some(Quantity::with_dim(stored, unit, power))
+    Some(Quantity::from_shown(value, unit, power))
 }
 
 /// A leading number (with a sign), a fraction after it, or a mixed number: `3`, `-2.5e3`, `1/8`, `5 1/2`. Returns the value and the text
@@ -236,6 +235,7 @@ fn read_as_literal(t: &str) -> Option<Quantity> {
 
 /// A number as a string holds it (`vString`): the value to 15 significant digits with no trailing zeros, in plain digits when
 /// the number is not very large or very small. **Project rule (`unknown`):** samples hold whole numbers only.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the magnitude gives a decimal count of 0 to 30")]
 pub fn format_number(x: f64) -> String {
     if x == 0.0 {
         return "0".to_owned();

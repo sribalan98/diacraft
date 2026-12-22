@@ -25,6 +25,7 @@ const RULES: Rules = Rules {
 const PINNED: [(u64, u64); 13] =
     [(12, 6), (9, 6), (10, 8), (12, 16), (11, 6), (26, 6), (15, 6), (17, 11), (22, 6), (30, 15), (34, 6), (23, 15), (23, 9)];
 
+// ---------------------------------------------------------------------------------------------------------------------------- under one parent
 
 /// `u` of `urn:e` is listed under `s` (no namespace) only, and `f` under `q` only; nothing is listed anywhere.
 const UNDER: Rules = Rules {
@@ -34,6 +35,7 @@ const UNDER: Rules = Rules {
     ],
     ..Rules::NONE
 };
+
 /// A document element that binds `e:` to `urn:e`, around `inner`.
 fn doc(inner: &str) -> String {
     format!("<r xmlns:e=\"urn:e\" xmlns:t=\"{ODF_TEXT_NAMESPACE}\">{inner}</r>")
@@ -316,8 +318,6 @@ fn a_part_of_many_empty_containers_costs_a_pass_over_them() {
     let (small, large) = (steps(&full(10_000), &full(10_000)), steps(&full(20_000), &full(20_000)));
     assert!(large * 10 <= small * 21, "doubling the full children ({small} to {large} steps) does not do more than double the work");
 }
-
-// ------------------------------------------------------------------------------------------------------------ under one parent
 
 #[track_caller]
 fn same_under(a: &str, b: &str) {

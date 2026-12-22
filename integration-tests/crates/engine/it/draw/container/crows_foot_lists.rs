@@ -1,5 +1,5 @@
-//! Crow's Foot's entities are lists of attribute shapes (the owner's ruling
-//! Q-CROWSFOOT-HOW (a), 2026-12-08): a drop of Entity or Entity With Attributes makes a Primary Key Attribute, a Primary Key Separator and two Attributes in its list, an Attribute dropped
+//! Crow's Foot's entities are lists of attribute shapes:
+//! a drop of Entity or Entity With Attributes makes a Primary Key Attribute, a Primary Key Separator and two Attributes in its list, an Attribute dropped
 //! on an entity joins it, and the entity grows as attributes are added and as lines are typed, so that no text runs out of its box.
 //!
 //! Lengths are inches on a page of the default scale, where they are paper inches.
@@ -136,7 +136,7 @@ fn an_entity_dropped_is_a_list_of_its_key_its_separator_and_two_attributes() {
     }
 }
 
-/// The brief's repro, typed: nine lines in the entity's name grow its header, and the items move down under it; the box holds them and no line runs over the header line.
+/// A repro, typed: nine lines in the entity's name grow its header, and the items move down under it; the box holds them and no line runs over the header line.
 #[test]
 fn nine_lines_typed_into_an_entity_grow_its_header_and_its_box() {
     for (master, _) in ENTITIES {
@@ -153,7 +153,7 @@ fn nine_lines_typed_into_an_entity_grow_its_header_and_its_box() {
     }
 }
 
-/// The brief's repro, typed into an attribute: nine lines grow the attribute, and the entity grows to hold it.
+/// A repro, typed into an attribute: nine lines grow the attribute, and the entity grows to hold it.
 #[test]
 fn nine_lines_typed_into_an_attribute_grow_it_and_its_entity() {
     for (master, _) in ENTITIES {
@@ -191,7 +191,7 @@ fn nine_attributes_added_grow_the_entity() {
     assert_eq!(check_session(&s), Ok(()));
 }
 
-/// The brief's window finding, by program: an Attribute dropped on an entity joins its list where it was let go, takes its width and a list item's height, and the entity grows.
+/// A window finding, by program: an Attribute dropped on an entity joins its list where it was let go, takes its width and a list item's height, and the entity grows.
 #[test]
 fn an_attribute_dropped_on_an_entity_joins_its_list() {
     for (master, _) in ENTITIES {

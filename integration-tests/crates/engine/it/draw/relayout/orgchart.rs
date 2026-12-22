@@ -7,12 +7,12 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::{shape_corners, text_view};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, id_of};
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
-/// A drawing of the six 0.2.5 single-shape positions (the fixture; its manager is shape 2, with no picture).
-const OLD_SIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/org_families/old-six.diacraft");
+/// A drawing of the six 0.2.5 single-shape positions (the old-six fixture; its manager is shape 2, with no picture).
+const OLD_SIX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../integration-tests/crates/engine/it/draw/relayout/org_families/old-six.diacraft");
 
 type P = (f64, f64);
 
@@ -128,7 +128,7 @@ fn a_position_dropped_on_its_manager_is_linked_and_the_chart_reflows_in_one_undo
     let (b, m) = (centre(doc(&s), boss), centre(doc(&s), m1));
     assert!(near(b.0, m.0) && b.1 > m.1 + 1.0, "the manager is under the executive: {b:?} {m:?}");
     // The connector is glued, begin at the manager and end at the report.
-    let connector = r["connector"].as_u64().unwrap() as u32;
+    let connector = u32::try_from(r["connector"].as_u64().unwrap()).unwrap();
     let page = doc(&s).page(1).unwrap();
     let glued: Vec<(Option<&str>, u32)> =
         page.connects.iter().filter(|c| c.from_sheet == connector).map(|c| (c.from_cell.as_deref(), c.to_sheet)).collect();
@@ -297,7 +297,7 @@ fn cell(d: &Document, id: u32, name: &str) -> Option<f64> {
 #[test]
 fn a_picture_goes_in_a_square_at_the_left_of_the_position_and_hide_and_delete_work() {
     // The shape's own ForeignData, the box and the text block in cells that follow the height; hiding keeps the picture and gives the text the whole shape.
-    // A single-form position: the 0.2.5 manager of an old drawing (the shipped positions are groups whose picture is).
+    // A single-form position: the 0.2.5 manager of an old drawing (the shipped positions are groups, whose picture is).
     let dir = Dir::new();
     let mut s = blank_session();
     run(&mut s, "file.open", json!({"path": OLD_SIX}));
@@ -352,7 +352,7 @@ fn frame_of(d: &Document, id: u32) -> u32 {
 #[test]
 fn a_picture_on_a_group_position_goes_in_its_frame_moves_no_words_and_hiding_it_widens_them() {
     // A shipped position is a group of a band and a `frame` (Outline's); the picture goes on the frame member, filling its box's shorter side cropped, and moves no
-    // words; Hide keeps the picture and widens the words to the whole card by the master's formulas (revised 2026-11-30); Show gives the block back, and Delete, which
+    // words; Hide keeps the picture and widens the words to the whole card by the master's formulas; Show gives the block back, and Delete, which
     // looks like Hide, leaves it wide. (Catches a
     // picture put on the group, as on a single shape.)
     let dir = Dir::new();
@@ -369,11 +369,11 @@ fn a_picture_on_a_group_position_goes_in_its_frame_moves_no_words_and_hiding_it_
     let (fw, fh) = (cell(d, frame, "Width").unwrap(), cell(d, frame, "Height").unwrap());
     let [iw, ih, ox, oy] = ["ImgWidth", "ImgHeight", "ImgOffsetX", "ImgOffsetY"].map(|n| cell(d, frame, n).unwrap());
     assert!(near(iw / ih, 40.0 / 60.0), "proportions kept: {iw} {ih}");
-    // The picture fills the frame's shorter side and is cropped, across in the middle and, a portrait picture, one to three top to bottom (after census CM11; provisional).
+    // The picture fills the frame's shorter side and is cropped, across in the middle and, a portrait picture, one to three top to bottom (provisional).
     assert!(near(iw, fw.min(fh * 40.0 / 60.0).max(fw)) && ih >= fh - 1e-9, "the shorter side filled: {iw} {ih} in {fw} {fh}");
     assert!(near(ox + iw / 2.0, fw / 2.0) && near(oy, (fh - ih) * 0.75), "cut on the frame: {ox} {oy}");
-    // The master holds the flag at 1, so a card with no picture shows its words across the card; Insert Picture writes 0 and they move beside the picture (the
-    // owner's ruling of 2026-12-08).
+    // The master holds the flag at 1, so a card with no picture shows its words across the card; Insert Picture writes 0 and they move beside the
+    // picture.
     let beside = block(d);
     let width = cell(d, id, "Width").unwrap();
     assert_ne!(beside, before, "inserting a picture moves the words beside it");
@@ -452,7 +452,7 @@ fn the_organization_chart_template_starts_a_landscape_page_with_an_executive_and
     assert_eq!(r["stencils"]["open"], json!(["orgchart"]), "{r}");
     let c = run(&mut s, "orgchart.info", json!({}));
     assert_eq!((c["positions"].as_u64(), c["links"].as_u64()), (Some(1), Some(0)), "{c}");
-    let boss = c["roots"][0].as_u64().unwrap() as u32;
+    let boss = u32::try_from(c["roots"][0].as_u64().unwrap()).unwrap();
     assert_eq!(info(&mut s, &[boss])["selected"][0]["kind"], "Executive");
     // A position dropped on it is its report.
     let at = centre(doc(&s), boss);

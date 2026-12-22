@@ -1,3 +1,5 @@
+use diacraft_ui_egui::kinds::OTHER_EXTENSIONS;
+
 use super::*;
 
 /// Whether the params doc of a command names the type `.extension` as a whole word (`.diacraft` is not found in `.diacraft-stencil`, and `.vss` in `.vssx`).
@@ -15,6 +17,7 @@ fn the_filter_names_exactly_the_extensions_file_open_takes() {
     for extension in &listed {
         assert!(names(command, extension), ".{extension} is not in the engine's doc of file.open: {command}");
     }
+    // The two types of a draw.io diagram are listed and the engine's doc names them; `.xml`, which `file.open` reads by its bytes, is not listed.
     for extension in ["drawio", "dio"] {
         assert!(listed.contains(&extension), ".{extension} is in the Open dialog");
     }
@@ -41,6 +44,9 @@ fn the_open_filter_lists_diacraft_drawings_first() {
         ["vsdx", "vsdm", "vssx", "vssm", "vstx", "vstm", "odg", "otg", "fodg"],
         "the formats as today, and the OpenDocument template"
     );
+    // The filter names the VSDX types by their product, as the Save dialog's labels do.
+    assert_eq!(filters[1].0, "Visio and OpenDocument drawings, stencils and templates");
+    // The label and its two types, between the other formats and "All files".
     assert_eq!(filters.get(2), Some(&("draw.io diagrams (*.drawio, *.dio)", &["drawio", "dio"][..])), "draw.io diagrams: those two types only");
     assert_eq!(filters.get(3), Some(&("SVG drawings (*.svg, *.svgz)", &["svg", "svgz"][..])), "SVG in a filter of its own");
     assert_eq!(filters.get(4), Some(&("Excalidraw scenes (*.excalidraw, *.json)", &["excalidraw", "json"][..])));

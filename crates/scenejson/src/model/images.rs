@@ -7,13 +7,14 @@ use crate::{
     scene::{Element, Scene, memory},
     work::Budget,
 };
+use diacraft_container::base64::sextet;
 use diacraft_doc::{ForeignData, Media, RawAttrs, Shape, ShapeType};
 use serde::Deserialize;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
-pub(crate) type MediaTable = BTreeMap<String, Option<Arc<Media>>>;
+
 #[derive(Deserialize)]
 struct File<'a> {
     #[serde(rename = "dataURL", borrow)]
@@ -21,12 +22,23 @@ struct File<'a> {
     #[serde(default, rename = "mimeType", borrow)]
     mime: std::borrow::Cow<'a, str>,
 }
+
+#[derive(Default)]
+struct Totals {
+    pixels: u64,
+    bytes: usize,
+}
+
+pub(crate) type MediaTable = BTreeMap<String, Option<Arc<Media>>>;
+
 pub(crate) fn base64_bound(n: usize) -> Option<usize> {
     n.checked_div(4)?.checked_mul(3)
 }
+
 fn pixels() -> ImportError {
     ImportError::new(ErrorKind::TooComplex, "scenejson_image_pixels", "the scene exceeds the image pixel limit")
 }
+
 fn b64(s: &str, b: &mut Budget<'_>) -> Result<Option<Vec<u8>>, ImportError> {
     if !s.len().is_multiple_of(4) {
         return Ok(None);
@@ -47,20 +59,10 @@ fn b64(s: &str, b: &mut Budget<'_>) -> Result<Option<Vec<u8>>, ImportError> {
     b.charge(u64::try_from(s.len()).map_err(|_| ImportError::limit())?, u64::try_from(max).map_err(|_| ImportError::limit())?.saturating_mul(3))?;
     let mut out = Vec::new();
     out.try_reserve_exact(max).map_err(|_| memory())?;
-    fn digit(c: u8) -> Option<u8> {
-        match c {
-            b'A'..=b'Z' => Some(c - b'A'),
-            b'a'..=b'z' => Some(c - b'a' + 26),
-            b'0'..=b'9' => Some(c - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    }
     let total = s.len() / 4;
     for (i, c) in s.as_bytes().as_chunks::<4>().0.iter().enumerate() {
         let &[a, z, y, x] = c;
-        let (Some(a), Some(z)) = (digit(a), digit(z)) else {
+        let (Some(a), Some(z)) = (sextet(a), sextet(z)) else {
             return Ok(None);
         };
         let last = i + 1 == total;
@@ -71,7 +73,7 @@ fn b64(s: &str, b: &mut Budget<'_>) -> Result<Option<Vec<u8>>, ImportError> {
             out.push(a << 2 | z >> 4);
             continue;
         }
-        let Some(y) = digit(y) else {
+        let Some(y) = sextet(y) else {
             return Ok(None);
         };
         out.push(a << 2 | z >> 4);
@@ -82,13 +84,14 @@ fn b64(s: &str, b: &mut Budget<'_>) -> Result<Option<Vec<u8>>, ImportError> {
             }
             continue;
         }
-        let Some(x) = digit(x) else {
+        let Some(x) = sextet(x) else {
             return Ok(None);
         };
         out.push(y << 6 | x);
     }
     Ok(Some(out))
 }
+
 fn dimensions(bytes: &[u8]) -> Option<(&'static str, u32, u32)> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         if bytes.len() < 33 || bytes.get(8..16)? != b"\0\0\0\rIHDR" {
@@ -129,6 +132,7 @@ fn dimensions(bytes: &[u8]) -> Option<(&'static str, u32, u32)> {
     }
     None
 }
+
 // Conservative bounds for the pinned decoder: four components, padded coefficient planes,
 // row/upsampling buffers (including noncanonical component order), APP copies and output.
 // A thin picture costs more than its visible pixels; each scan can revisit the padded planes.
@@ -191,6 +195,7 @@ fn valid(bytes: &[u8], mime: &str, dimensions: (u32, u32), b: &mut Budget<'_>) -
         Ok(decoder.decode_into(&mut output).is_ok())
     }
 }
+
 pub(crate) fn decode_referenced(bytes: &[u8], scene: &Scene, b: &mut Budget<'_>) -> Result<MediaTable, ImportError> {
     let mut referenced = BTreeSet::new();
     for e in scene.elements.iter().filter(|e| !e.deleted && e.kind == "image") {
@@ -200,8 +205,7 @@ pub(crate) fn decode_referenced(bytes: &[u8], scene: &Scene, b: &mut Budget<'_>)
         }
     }
     let mut table = MediaTable::new();
-    let mut total_bytes = 0usize;
-    let mut total_pixels = 0u64;
+    let mut totals = Totals::default();
     json::object(bytes, |key, span| {
         if key != "files" {
             return Ok(());
@@ -218,6 +222,17 @@ pub(crate) fn decode_referenced(bytes: &[u8], scene: &Scene, b: &mut Budget<'_>)
             b.charge(1, 1024)?;
             table.insert(id.to_owned(), None);
             let raw = files.get(range).ok_or_else(ImportError::malformed)?;
+            let index = table.len();
+            if let Some(media) = entry(id, raw, index, b, &mut totals)? {
+                table.insert(id.to_owned(), Some(Arc::new(media)));
+            }
+            Ok(())
+        })
+    })?;
+    Ok(table)
+}
+
+fn entry(id: &str, raw: &[u8], index: usize, b: &mut Budget<'_>, totals: &mut Totals) -> Result<Option<Media>, ImportError> {
     let mut fields = std::collections::BTreeSet::new();
     json::object(raw, |key, span| {
         if matches!(key, "dataURL" | "mimeType") {
@@ -232,33 +247,25 @@ pub(crate) fn decode_referenced(bytes: &[u8], scene: &Scene, b: &mut Budget<'_>)
         Ok(())
     })?;
     let Ok(file) = serde_json::from_slice::<File<'_>>(raw) else {
-                return Ok(());
+        return Ok(None);
     };
     let (claimed, encoded) = if let Some(v) = file.url.strip_prefix("data:image/png;base64,") {
         ("image/png", v)
     } else if let Some(v) = file.url.strip_prefix("data:image/jpeg;base64,") {
         ("image/jpeg", v)
     } else {
-                return Ok(());
+        return Ok(None);
     };
     let Some(data) = b64(encoded, b)? else {
-                return Ok(());
+        return Ok(None);
     };
     let Some((mime, w, h)) = dimensions(&data) else {
-                return Ok(());
+        return Ok(None);
     };
     if w == 0 || h == 0 {
-                return Ok(());
-            }
-            let count = u64::from(w).checked_mul(u64::from(h)).ok_or_else(pixels)?;
-            total_pixels = total_pixels.checked_add(count).ok_or_else(pixels)?;
-            if count > b.limits.max_image_pixels.min(16_777_216) || total_pixels > b.limits.max_total_image_pixels.min(67_108_864) {
-                return Err(pixels());
-            }
-            total_bytes = total_bytes.checked_add(data.len()).ok_or_else(ImportError::limit)?;
-            if total_bytes > b.limits.max_media_bytes.min(64 << 20) {
-                return Err(ImportError::limit());
-            }
+        return Ok(None);
+    }
+    let count = caps(w, h, data.len(), totals, b)?;
     // Include decoder scratch before headers or pixels can allocate.
     if mime == "image/jpeg" {
         admit_jpeg(&data, w, h, b)?;
@@ -266,19 +273,29 @@ pub(crate) fn decode_referenced(bytes: &[u8], scene: &Scene, b: &mut Budget<'_>)
         b.charge(count.saturating_mul(16), count.checked_mul(24).and_then(|n| n.checked_add(256 << 10)).ok_or_else(ImportError::limit)?)?;
     }
     if !valid(&data, mime, (w, h), b)? {
-                return Ok(());
+        return Ok(None);
     }
     if mime != claimed || file.mime != mime {
         b.note("image_mime_mismatch", id)?;
     }
     b.model(u64::try_from(data.len()).map_err(|_| ImportError::limit())?.saturating_add(2048))?;
-            let part = format!("scene/picture{}.{}", table.len(), if mime == "image/png" { "png" } else { "jpg" });
-            table.insert(id.to_owned(), Some(Arc::new(Media { part: Arc::from(part), content_type: Arc::from(mime), bytes: Arc::from(data) })));
-            Ok(())
-        })
-    })?;
-    Ok(table)
+    let part = format!("scene/picture{index}.{}", if mime == "image/png" { "png" } else { "jpg" });
+    Ok(Some(Media { part: Arc::from(part), content_type: Arc::from(mime), bytes: Arc::from(data) }))
 }
+
+fn caps(w: u32, h: u32, len: usize, totals: &mut Totals, b: &Budget<'_>) -> Result<u64, ImportError> {
+    let count = u64::from(w).checked_mul(u64::from(h)).ok_or_else(pixels)?;
+    totals.pixels = totals.pixels.checked_add(count).ok_or_else(pixels)?;
+    if count > b.limits.max_image_pixels.min(16_777_216) || totals.pixels > b.limits.max_total_image_pixels.min(67_108_864) {
+        return Err(pixels());
+    }
+    totals.bytes = totals.bytes.checked_add(len).ok_or_else(ImportError::limit)?;
+    if totals.bytes > b.limits.max_media_bytes.min(64 << 20) {
+        return Err(ImportError::limit());
+    }
+    Ok(count)
+}
+
 pub(super) fn build(e: &Element, id: u32, place: &PageTransform, table: &MediaTable, b: &mut Budget<'_>) -> Result<Shape, ImportError> {
     let Some(media) = e.file.as_ref().and_then(|id| table.get(id)).and_then(|m| m.as_ref()) else {
         let mut shape = super::shapes::build(e, id, place, b)?;
@@ -315,5 +332,5 @@ pub(super) fn build(e: &Element, id: u32, place: &PageTransform, table: &MediaTa
 }
 
 #[cfg(kani)]
-mod kani_proofs {
-}
+#[path = "../../../../kani-tests/crates/scenejson/src/model/images/kani_proofs.rs"]
+mod kani_proofs;

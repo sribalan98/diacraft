@@ -1,9 +1,11 @@
-//! What each family's masters look like (each spec's M18, our words; (a)): DiaCraft's own drawings, in code. **A position is a group** (owner ruling, 2026-11-29; the position group
-//! contract): the card is the group's own drawing, behind its members (`DisplayMode` 1), and each member is one part: a `look` (a band, a bar, a strip, a rule),
-//! the `frame` where a picture goes, and on a Compact card the `title` and `name` lines.
+//! What each family's masters look like (each spec's M18, our words; (a)): DiaCraft's own drawings, in code. **A position is a group** (the
+//! position group contract): the card is the group's own drawing, behind its members (`DisplayMode` 1), and each member
+//! is one part: a `look` (a band, a bar, a strip, a rule), the `frame` where a picture goes, and on a Compact card the `title` and `name` lines.
 //!
 //! Every coordinate is a share of the width and the height (no fixed length, so a drop at any drawing scale draws the same figure on paper). The accent's strength steps down by rank:
 //! the executive is the strongest, the manager one step lighter, the position the family's plain form, the assistant lighter, the consultant cooler, the vacancy grey, the staff slim.
+
+mod phases;
 
 use std::f64::consts::FRAC_1_SQRT_2;
 
@@ -17,6 +19,7 @@ const SOFT: Rgb = Rgb(89, 89, 89);
 const RULE: Rgb = Rgb(191, 191, 191);
 const GREY: Rgb = Rgb(150, 150, 150);
 const COOL: Rgb = Rgb(70, 110, 170);
+
 /// One line of a position's words, in inches: 8 pt at the default line of 1.2 times the size.
 const LINE: f64 = 8.0 * 1.2 / 72.0;
 
@@ -28,7 +31,6 @@ const ROOM: f64 = 0.04;
 
 /// The room between the name's line and the rule under it, a share of the card's height.
 const RULE_GAP: f64 = 0.02;
-
 
 /// One row of a path: its type and its cells (coordinates, or plain numbers for an arc's angle and ratio).
 #[derive(Clone, Debug, PartialEq)]
@@ -124,7 +126,7 @@ pub(crate) struct Place {
     pub name: (f64, f64),
     /// The title's block: its bottom (the name's top) and its top, two lines up.
     pub title: (f64, f64),
-    /// Where the words stand across the card while it shows no picture: their left and right edges. The owner's ruling of 2026-12-08: the words then take the card, centred, against
+    /// Where the words stand across the card while it shows no picture: their left and right edges. The words then take the card, centred, against
     /// the reference's "No picture" layout, which keeps them beside the empty place of a picture.
     pub wide: (X, X),
     /// Where the words beside a shown picture must end, when the family's drawing ends them before M6's block does: the least left edge and the most right one.
@@ -159,7 +161,7 @@ fn mix(c: Rgb, with: Rgb, t: f64) -> Rgb {
     let m = |a: u8, b: u8| {
         let v = f64::from(a) + (f64::from(b) - f64::from(a)) * t;
         // In 0 to 255 by the clamp: the cast keeps the value.
-        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to a byte's range first")]
+        #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "clamped to a byte's range first")]
         let byte = v.round().clamp(0.0, 255.0) as u8;
         byte
     };
@@ -415,16 +417,13 @@ pub(crate) fn position(look: Look, kind: Kind, size: (f64, f64)) -> Design {
 fn drawn_position(look: Look, kind: Kind, size: (f64, f64)) -> Design {
     let ink = rank_ink(look, kind);
     let words = (INK, SOFT);
-    let plain = group_card(vec![card(true, true)], Fill::Solid(WHITE), Some((ink, weight(kind), 1)), words);
     let slim = kind == Kind::Staff;
-    // The Staff's frame is the square at its left end, the whole height (M4: 0.25 by 0.25 in on a 1 by 0.25 in box).
-    let left_frame = |inset: f64| if slim { square((0.0, 0.0), 0.0, 1.0) } else { square((0.0, inset), inset * 1.6, 1.0 - inset * 3.2) };
     match look {
         Look::Outline => Design {
-            card: plain,
+            card: group_card(vec![card(true, true)], Fill::Solid(WHITE), Some((ink, weight(kind), 1)), words),
             members: vec![
                 look_member(region((0.46, 0.0), (0.0, 0.26), (0.96, 0.0), (0.0, 0.29)), ink),
-                frame_member(kind, left_frame(0.1), false, ink),
+                frame_member(kind, phases::left_frame(kind, 0.1), false, ink),
             ],
         },
         Look::Shaded => {
@@ -434,7 +433,7 @@ fn drawn_position(look: Look, kind: Kind, size: (f64, f64)) -> Design {
                 card: group_card(vec![card(true, false)], Fill::Solid(fill), None, (words, words)),
                 members: vec![
                     look_member(region((0.0, 0.0), (0.0, 0.0), (1.0, 0.0), (0.0, 0.1)), darken(fill, 0.25)),
-                    frame_member(kind, left_frame(0.1), false, words),
+                    frame_member(kind, phases::left_frame(kind, 0.1), false, words),
                 ],
             }
         }
@@ -450,14 +449,9 @@ fn drawn_position(look: Look, kind: Kind, size: (f64, f64)) -> Design {
                 members: vec![look_member(region((0.3, 0.0), (0.0, 0.46), (0.7, 0.0), (0.0, 0.48)), ink), frame_member(kind, frame, !slim, ink)],
             }
         }
-        Look::Tab => {
-        Look::Stack => {
-                (region((0.0, 0.0), (0.0, 0.0), (0.0, 0.08), (0.0, 1.0)), left_frame(0.12))
-        Look::Raised => {
-                    frame_member(kind, left_frame(0.14), false, darken(ink, 0.2)),
-                ],
-            }
-        }
+        Look::Tab => phases::tab_design(kind, ink, words, slim),
+        Look::Stack => phases::stack_design(kind, ink, words, slim, size),
+        Look::Raised => phases::raised_design(kind, ink, words),
         Look::Spacious => {
             let frame = if slim { square((0.0, 0.0), 0.0, 1.0) } else { round_box((0.04, 0.36), (0.0, 0.5), 0.34) };
             Design {
@@ -486,7 +480,7 @@ fn drawn_position(look: Look, kind: Kind, size: (f64, f64)) -> Design {
                 frame_member(kind, if slim { square((0.0, 0.0), 0.0, 1.0) } else { square((1.0 / 6.0, -0.3), 0.2, 0.6) }, false, WHITE),
             ],
         },
-        Look::Compact => {
+        Look::Compact => phases::compact_design(kind, ink, words),
     }
 }
 
@@ -555,5 +549,5 @@ pub(crate) fn line_ink(look: Look) -> Rgb {
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../../../../unit-tests/crates/engine/src/stencil/families/tables/family_business_org/look/tests.rs"]
+mod tests;

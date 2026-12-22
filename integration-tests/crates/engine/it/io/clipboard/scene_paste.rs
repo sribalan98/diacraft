@@ -6,9 +6,9 @@ use diacraft_engine::external::{self, Content, Kind, MAX_SCENE_BYTES, Read};
 use diacraft_testkit::scenejson::{mixed, rect};
 use serde_json::{Value, json};
 
-use crate::drawio_paste::{paste, shapes_of, words_of};
-use crate::edit::{doc, num};
-use crate::external_paste::{cf_html, content};
+use crate::draw::shapes::edit::{doc, num};
+use crate::io::clipboard::external_paste::{cf_html, content};
+use crate::io::formats::drawiofile::drawio_paste::{paste, shapes_of, words_of};
 use crate::{blank_session, run, snapshot};
 
 /// One shape of a drawing: its box, its words and whether it is a line.
@@ -156,6 +156,7 @@ fn the_words_of_a_scene_are_read_on_request() {
 }
 
 /// Every shape of page 1, its place taken from the lowest corner of them all, to a hundredth of an inch.
+#[expect(clippy::cast_possible_truncation, reason = "a place or size rounded to hundredths fits i64")]
 fn shown(d: &Document) -> Vec<Shown> {
     let page = d.page(1).unwrap();
     let hundredths = |v: f64| (v * 100.0).round() as i64;

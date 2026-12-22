@@ -9,34 +9,12 @@ use std::sync::Arc;
 use diacraft_ui_egui::DataPickers;
 use diacraft_ui_egui::ExportPicker;
 use diacraft_ui_egui::FilePicker;
+use diacraft_ui_egui::kinds::{
+    DATA_FILE_EXTENSIONS, DATA_TEXT_EXTENSIONS, DATA_WORKBOOK_EXTENSIONS, DICTIONARY_EXTENSIONS_DESKTOP, EMPLOYEE_TABLE_EXTENSIONS, OPEN_GROUPS,
+    PICTURE_EXTENSIONS, STENCIL_EXTENSIONS,
+};
 use diacraft_ui_egui::{SavePicker, SaveRequest};
 
-/// The extensions of DiaCraft's own files: a drawing, a template and a stencil. The Open dialog lists them first, as "DiaCraft drawings".
-const DIACRAFT_EXTENSIONS: [&str; 3] = ["diacraft", "diacraft-template", "diacraft-stencil"];
-
-/// The extensions of the other formats `file.open` takes: VSDX drawings, stencils and templates, with and without macros, and OpenDocument drawings (`.odg`
-/// part 2: opened and saved as they are, and not yet the type a new drawing is saved as; `.fodg`: a flat drawing, one XML document, which Save writes
-/// back as a flat file, and which Save As does not offer).
-const OTHER_EXTENSIONS: [&str; 9] = ["vsdx", "vsdm", "vssx", "vssm", "vstx", "vstm", "odg", "otg", "fodg"];
-
-/// The extensions of a draw.io diagram: `.drawio` and `.dio` only, as the owner ruled on 2026-11-26. `file.open` reads a diagram by its bytes whatever it is called, a `.xml`
-/// that draw.io's export writes among them, so the dialog does not list that name (it would list every XML file there is), and "All files" shows it.
-const DRAWIO_EXTENSIONS: [&str; 2] = ["drawio", "dio"];
-const SVG_EXTENSIONS: [&str; 2] = ["svg", "svgz"];
-const DOT_EXTENSIONS: [&str; 2] = ["dot", "gv"];
-const GRAPHML_EXTENSIONS: [&str; 1] = ["graphml"];
-const BPMN_EXTENSIONS: [&str; 1] = ["bpmn"];
-const MERMAID_EXTENSIONS: [&str; 2] = ["mmd", "mermaid"];
-const SCENE_EXTENSIONS: [&str; 2] = ["excalidraw", "json"];
-const LEGACY_DRAWING_EXTENSIONS: [&str; 1] = ["vdx"];
-/// Its stencil, which opens as a new stencil.
-const LEGACY_STENCIL_EXTENSIONS: [&str; 1] = ["vsx"];
-/// Its template, which opens as a new drawing.
-const LEGACY_TEMPLATE_EXTENSIONS: [&str; 1] = ["vtx"];
-
-/// The filters of the Open dialog, in the order it lists them, the first the one it selects: DiaCraft's own files, then the other formats as they were before 0.2 (named by
-/// the product of the VSDX types, as the Save dialog's labels are: owner, 2026-11-23), then draw.io diagrams (the label is the owner's, 2026-11-26, once the terms of the name were read),
-/// then SVG, which opens as a new drawing holding one picture, then scene JSON, then DOT graphs, then GraphML graphs, then BPMN process models, then Mermaid flowcharts, then the three types of the legacy XML drawing format under their own labels, then every file so a file with another name can be tried (the window says plainly if it is not a drawing).
 /// The title of the chooser of the file a hyperlink points at ((c)).
 const LINK_FILE_TITLE: &str = "Link to File";
 
@@ -59,14 +37,13 @@ const EXPORT_FILTERS: [(&str, &[&str]); 11] = [
     (diacraft_engine::file::ExcalidrawExport::Svg.label(), &["excalidraw.svg"]),
 ];
 
-/// The chooser for File, Export: a name to start with (the drawing's, as a PNG) and the kinds the engine writes as the filters ([`EXPORT_FILTERS`]). As in [`save_picker`], the dialog gives the name
+/// The filters of the Open dialog, in the order it lists them, the first the one it selects: the groups of [`OPEN_GROUPS`], then every file so a file with another name can be tried
+/// (the window says plainly if it is not a drawing).
 fn open_filters() -> [(&'static str, &'static [&'static str]); 13] {
-    [
-        ("All files", &["*"]),
-    ]
+    std::array::from_fn(|at| OPEN_GROUPS.get(at).copied().unwrap_or(("All files", &["*"])))
 }
 
-/// The chooser for File, Open: DiaCraft's own files first ([`open_filters`]).
+/// The chooser for File, Open: DiaCraft's own files first (`open_filters`).
 pub fn open_picker() -> FilePicker {
     Arc::new(|| {
         let mut dialog = rfd::FileDialog::new().set_title("Open a drawing");
@@ -99,9 +76,6 @@ pub fn compare_results_picker() -> ExportPicker {
     })
 }
 
-/// The extensions of the stencil files `stencil.open` takes.
-const STENCIL_EXTENSIONS: [&str; 3] = ["diacraft-stencil", "vssx", "vssm"];
-
 /// The chooser for More Shapes, Open Stencil: the stencil kinds as the filter, DiaCraft's own first, and every file as a second so that a file with another name can be tried
 /// (the engine says plainly if it is not a stencil).
 pub fn stencil_picker() -> FilePicker {
@@ -109,9 +83,6 @@ pub fn stencil_picker() -> FilePicker {
         rfd::FileDialog::new().set_title("Open a stencil").add_filter("Stencils", &STENCIL_EXTENSIONS).add_filter("All files", &["*"]).pick_file()
     })
 }
-
-/// The extensions of the pictures `insert.picture` takes: PNG, JPEG, GIF, BMP, TIFF, EMF, WMF, SVG and SVGZ. The engine tells a picture by its bytes and not by its name, so the list is the usual names.
-const PICTURE_EXTENSIONS: [&str; 11] = ["png", "jpg", "jpeg", "gif", "bmp", "tif", "tiff", "emf", "wmf", "svg", "svgz"];
 
 /// The chooser for Insert, Pictures: the picture types as the filter, and every file as a second so that a file with another name can be tried (the engine says plainly if it is not a
 /// picture).
@@ -127,7 +98,7 @@ pub fn dictionary_picker() -> FilePicker {
     Arc::new(|| {
         rfd::FileDialog::new()
             .set_title("Add a dictionary")
-            .add_filter("Dictionaries", &["aff", "dic", "zip", "oxt"])
+            .add_filter("Dictionaries", &DICTIONARY_EXTENSIONS_DESKTOP)
             .add_filter("All files", &["*"])
             .pick_file()
     })
@@ -140,16 +111,16 @@ pub fn link_file_picker() -> FilePicker {
 
 /// Choose an employee table for the Organization Chart wizard.
 pub fn employee_picker() -> FilePicker {
-    Arc::new(|| rfd::FileDialog::new().set_title("Import employee data").add_filter("Employee tables", &["csv", "tsv", "txt", "xlsx"]).pick_file())
+    Arc::new(|| rfd::FileDialog::new().set_title("Import employee data").add_filter("Employee tables", &EMPLOYEE_TABLE_EXTENSIONS).pick_file())
 }
 
 /// The choosers of the file a data set is read from (Data, External Data): the Data Selector asks for a workbook or a text file, Quick Import for either.
 /// The older workbook types are not listed: DiaCraft does not read them, and the engine says so when one is chosen from All files.
 pub fn data_pickers() -> DataPickers {
     DataPickers {
-        workbook: data_picker("Choose a workbook", "Excel workbooks (.xlsx, .xlsm)", &["xlsx", "xlsm"]),
-        text: data_picker("Choose a text file", "Text files (.csv, .tsv, .txt)", &["csv", "tsv", "txt"]),
-        any: data_picker("Choose the file to import", "Workbooks and text files", &["xlsx", "xlsm", "csv", "tsv", "txt"]),
+        workbook: data_picker("Choose a workbook", "Excel workbooks (.xlsx, .xlsm)", &DATA_WORKBOOK_EXTENSIONS),
+        text: data_picker("Choose a text file", "Text files (.csv, .tsv, .txt)", &DATA_TEXT_EXTENSIONS),
+        any: data_picker("Choose the file to import", "Workbooks and text files", &DATA_FILE_EXTENSIONS),
     }
 }
 
@@ -185,6 +156,7 @@ pub fn save_picker() -> SavePicker {
     })
 }
 
+/// The chooser for File, Export: a name to start with (the drawing's, as a PNG) and the kinds the engine writes as the filters (`EXPORT_FILTERS`). As in [`save_picker`], the dialog gives the name
 /// the extension of the kind chosen; a name that comes back without an extension gets `.png` from the window, and one with another extension is told so in words.
 pub fn export_picker() -> ExportPicker {
     Arc::new(|suggestion: String| {
@@ -229,9 +201,5 @@ pub fn failure_box(title: &str, body: &str) {
 }
 
 #[cfg(test)]
-mod tests {
-        // The two types of a draw.io diagram are listed and the engine's doc names them; `.xml`, which `file.open` reads by its bytes, is not listed (owner, 2026-11-26).
-        // The owner, 2026-11-23: the filter names the VSDX types by their product, as the Save dialog's labels do.
-        assert_eq!(filters[1].0, "Visio and OpenDocument drawings, stencils and templates");
-        // The owner, 2026-11-26 (done, Q1 settled): the label and its two types, between the other formats and "All files".
-}
+#[path = "../../../unit-tests/apps/diacraft/src/dialogs/tests.rs"]
+mod tests;

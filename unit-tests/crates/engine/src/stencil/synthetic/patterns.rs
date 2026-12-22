@@ -54,6 +54,7 @@ static ZIGZAG_PATH: [PathSpec; 1] = [PathSpec {
     no_show: Flag::Off,
     no_line: Flag::Off,
 }];
+
 static LINE: Dress = Dress { fill_pattern: Some(0), ..Dress::NONE };
 static LINE_MORE: More = More { dress: Some(&LINE), hidden: false, brings: &[] };
 
@@ -63,6 +64,7 @@ static STRETCH_CATALOG: Catalog = Catalog { pattern: Some(Pattern::Fill { tiling
 static SCALED_CATALOG: Catalog = Catalog { pattern: Some(Pattern::Fill { tiling: Tiling::Repeat, scaled: true }), ..Catalog::NONE };
 static ZIGZAG_CATALOG: Catalog = Catalog { pattern: Some(Pattern::Line { mode: LineMode::Deformed, scaled: true }), ..Catalog::NONE };
 static DASHES_CATALOG: Catalog = Catalog { pattern: Some(Pattern::Line { mode: LineMode::Tiled, scaled: false }), ..Catalog::NONE };
+
 fn fill_master(at: u16, id: &'static str, name: &'static str) -> MasterSpec {
     MasterSpec { identity: (SERIES, at), more: &BLUE_MORE, id, name, width: 0.5, height: 0.5, outline: Outline::Polygon(&SQUARE), points: &[] }
 }
@@ -79,7 +81,6 @@ fn line_master(at: u16, id: &'static str, name: &'static str) -> MasterSpec {
         points: &[],
     }
 }
-
 
 fn family() -> &'static Family {
     let masters: &'static [MasterSpec] = Box::leak(Box::new([

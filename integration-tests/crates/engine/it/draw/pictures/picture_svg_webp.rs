@@ -1,4 +1,4 @@
-//! SVG and WebP pictures carried by the `.odg` and VSDX writers with a PNG stand-in, and read back (owner ruling of 2026-12-04).
+//! SVG and WebP pictures carried by the `.odg` and VSDX writers with a PNG stand-in, and read back.
 //! Every file here is built in code.
 
 use std::collections::BTreeMap;
@@ -9,11 +9,11 @@ use diacraft_doc::{Document, Media, Shape};
 use diacraft_engine::{ClipboardOffer, Session};
 use diacraft_testkit::fixtures::blank_session;
 use diacraft_testkit::mxfile::{base64, escape_attr, mxfile, plain_page};
-use diacraft_testkit::picture::{SVG_RED, WEBP_2X2_PIXELS, webp_2x2};
+use diacraft_testkit::picture::{SVG_RED, SVG_SHAPES, WEBP_2X2_PIXELS, webp_2x2};
 use serde_json::json;
 
-use crate::native_common::Dir;
 use crate::run;
+use crate::support::native_common::Dir;
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the drawings
 
@@ -212,6 +212,7 @@ fn the_native_format_keeps_the_bytes_and_a_later_save_writes_the_stand_ins_again
 }
 
 /// A drawing whose pictures are `media`, built as a `.diacraft` so that no importer judges the bytes first.
+#[expect(clippy::cast_precision_loss, reason = "the test's media list holds fewer than a hundred pictures, exact in f64")]
 fn native_with(media: &[(&str, &[u8])]) -> (Session, Dir) {
     let cells: String = (0..media.len()).map(|i| picture_cell(&format!("p{i}"), 100.0 + 300.0 * i as f64, "svg+xml", SVG_RED)).collect();
     let (s, dir) = drawing(&cells);
@@ -457,4 +458,36 @@ fn an_open_of_many_pictures_draws_no_more_than_its_bound_and_a_save_draws_them_a
     let parts = vsdx_parts(&dir.read("many.vsdx"));
     assert_eq!(foreign_data(&parts).len(), 200, "each shape shows a PNG");
     assert_eq!(parts.iter().filter(|(name, _)| name.ends_with(".svg")).count(), 200, "each original once");
+}
+
+/// The PNG stand-in of an SVG picture is held, and the session's count of what it holds counts it (`session/held.rs`, `Held::of`: "the PNG stand-ins of pictures are no content,
+/// and are held all the same", and `held::plan` adds what an edit drew). The count made by walking every document the session holds (`Session::model_held_exact`: "the same count,
+/// made by walking every document the session holds, whole") is the one a save puts in its place (`Session::recount`), so the two must agree while the count says it is exact.
+#[test]
+fn the_count_made_whole_holds_the_stand_ins_the_kept_count_holds() {
+    let dir = Dir::new();
+    let path = dir.write("red.svg", SVG_RED);
+    let mut s = blank_session();
+    run(&mut s, "insert.picture", json!({ "path": path }));
+    let pngs = s.document().map_or(0, |doc| doc.stand_ins.bytes());
+    assert!(pngs > 0, "the SVG picture shows a PNG stand-in");
+    assert_eq!(s.model_held_drifted(), Some(false), "the kept count says it is exact");
+    assert_eq!(s.model_held(), s.model_held_exact(), "the kept count and the count made whole agree ({pngs} bytes of stand-ins)");
+}
+
+/// A second picture gives the drawing a new stand-in cache, a copy of the first one's, while the old cache stays held by the undo step. Both caches are held, so the kept count holds the whole new cache.
+#[test]
+fn a_new_stand_in_cache_is_held_whole_while_the_old_one_stays_in_an_undo_step() {
+    let dir = Dir::new();
+    let red = dir.write("red.svg", SVG_RED);
+    let shapes = dir.write("shapes.svg", SVG_SHAPES);
+    let mut s = blank_session();
+    run(&mut s, "insert.picture", json!({ "path": red, "x": 1.0, "y": 1.0 }));
+    let first = s.document().map_or(0, |doc| doc.stand_ins.bytes());
+    assert!(first > 0, "the first SVG picture shows a PNG stand-in");
+    run(&mut s, "insert.picture", json!({ "path": shapes, "x": 4.0, "y": 1.0 }));
+    let second = s.document().map_or(0, |doc| doc.stand_ins.bytes());
+    assert!(second > first, "the second picture gives the drawing a new stand-in cache");
+    assert_eq!(s.model_held_drifted(), Some(false), "the kept count says it is exact");
+    assert_eq!(s.model_held(), s.model_held_exact(), "the kept count and the count made whole agree after the new cache is drawn");
 }

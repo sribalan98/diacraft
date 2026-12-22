@@ -83,3 +83,5 @@ check-diagram
 export-a-presentation
 export-a-web-page
 shape-data-sets
+export-a-drawing
+page-setup

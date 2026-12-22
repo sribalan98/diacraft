@@ -1,26 +1,13 @@
 //! The sweep: every case on a thread of its own with a wall-clock budget, the count of what got past the reader, and the dump of what failed.
 //!
-//! A [`Door`] is a format's seeds and the pipeline a mutant goes through. [`sweep`] makes `cases` mutants (a seed and a class for each, in a fixed order, from a fixed stream of random
-//! numbers, so the same sweep is the same files on every run) and runs each in a thread of 2 MiB (the stack of a test thread, the one the engine's recursion limits were checked on)
-//! under a budget. A case fails if it panics, if the pipeline says it is a bug ([`Outcome::Failed`]) or if it does not end in its budget; a sweep fails if its mutants never got past the
-//! reader (so that a sweep that only exercises the parser shows up).
+//! A [`Door`] is a format's seeds and the pipeline a mutant goes through. [`sweep`] makes the cases in a fixed order from a fixed stream of random
+//! numbers, so the same sweep is the same files on every run. A case fails if it panics, if the pipeline says it is a bug ([`Outcome::Failed`]) or if
+//! it does not end in its budget. A test also fails a sweep whose mutants never got past the reader ([`Report::assert_door`]).
 //!
-//! **The budget** is for a hang and is no measure of speed: twenty seconds, and two hundred times what the unmutated seeds take on this machine now for each 64 KiB of the
-//! mutant (so a loaded machine is given more, a quick one is not asked to be fast, and a file that is large is given the time a large file takes), never more than eighty seconds,
-//! which is under the 120 seconds nextest allows a test. A case that passes it ends the sweep (its thread
-//! cannot be stopped and would go on using the machine), and so does a run of an unmutated seed that does not end in the eighty seconds it is given: the report is failed at once. The work a reader does is held to its own counted budgets, as before: the sweeps run each reader with its limits as they ship.
-//!
-//! **Parts.** A sweep that is too long for one test is cut into parts, each a test of its own that nextest runs side by side: [`Config::part`] keeps the cases whose number leaves `part` when it is
-//! divided by `of`, so the parts together make the cases of the whole sweep, each once and with the number it has there (a case's seed is its number modulo the count of seeds, so with `of` the
-//! count of seeds, or a multiple of it, a part holds the cases of one seed). The unmutated seeds are still all run first, so the yardstick and the budget are the whole sweep's. A part holds its share of
-//! the classes, so [`Report::assert_classes`] leaves it to [`assert_every_class_is_made`], which makes the mutants of every case and runs none.
-//!
-//! **Environment.** `DIACRAFT_DOOR_CASES=n` makes n cases for each format (the default is a few hundred); `DIACRAFT_DOOR_SEED=n` changes the stream, to look further than the
-//! committed sweep does; `DIACRAFT_DOOR_BIG=1` adds the heavy sizes (nests of 100,000 levels, chains of 20,000 items, floods of 60,000 attributes, bombs of 16 MiB) to the ones a sweep picks from; `DIACRAFT_DOOR_CASE=i` runs case `i` alone (with `DIACRAFT_DOOR_DUMP` its file is kept whatever happens to it, and a step it was refused is given in full; to replay a failure that a sweep named); `DIACRAFT_DOOR_BUDGET=secs` gives each case that many seconds (to let a case that was called a hang run to its end); `DIACRAFT_DOOR_DUMP=name` writes each distinct failure's file and a
-//! note to `$TMPDIR/diacraft-door/name` (with `1` for the folder itself; never under `/tmp`, which is memory on some machines).
+//! docs/testing.md, "Hostile-file sweeps", has the budget, the parts and the environment variables ([`Config`]).
 
 // `assert_clean` fails the test with the failures' words, as an assertion does; the shipped-code ban on panicking (AGENTS.md, Never crash) is for code that runs for users.
-#![allow(clippy::panic)]
+#![allow(clippy::panic, reason = "test support: a broken fixture must fail the test that builds it")]
 
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -34,7 +21,7 @@ use super::pipeline::{Outcome, words_key};
 use super::rng::Rng;
 use super::seeds::Seed;
 
-/// The stack a case runs on: a test thread's.
+/// The stack a case runs on: a test thread's, the one the engine's recursion limits were checked on.
 const CASE_STACK: usize = 2 << 20;
 /// The least a case is given, whatever the machine.
 const BUDGET_FLOOR: Duration = Duration::from_secs(20);
@@ -57,15 +44,26 @@ pub struct Door {
 /// What a sweep is asked to do.
 #[derive(Clone, Debug)]
 pub struct Config {
+    /// The cases for each format (`DIACRAFT_DOOR_CASES`).
     pub cases: usize,
+    /// The stream of random numbers (`DIACRAFT_DOOR_SEED`).
     pub seed: u64,
+    /// The one case to run (`DIACRAFT_DOOR_CASE`), to replay a failure that a sweep named. With a dump its file is kept whatever happens to it, and a
+    /// step it was refused is given in full.
     pub only: Option<usize>,
-    /// The heavy sizes as well (`DIACRAFT_DOOR_BIG=1`): nests, chains, floods, copies and bombs of the sizes that take seconds to read in a sound reader.
+    /// The heavy sizes as well (`DIACRAFT_DOOR_BIG=1`), which take seconds to read in a sound reader: nests of 100,000 levels, chains of 20,000
+    /// items, floods of 60,000 attributes, copies, and bombs of 16 MiB.
     pub big: bool,
+    /// The folder each distinct failure's file and a note go to (`DIACRAFT_DOOR_DUMP`; see [`dump_folder_from_env`]).
     pub dump: Option<PathBuf>,
     /// A budget for a case in seconds in place of the one the machine's speed gives (`DIACRAFT_DOOR_BUDGET`): to let a case that was called a hang run to its end, with its times.
     pub budget_secs: Option<u64>,
-    /// Only the cases of one part of the sweep, as `(part, of)`: the cases whose number leaves `part` when it is divided by `of` (see the module's note on parts).
+    /// Only the cases of one part of the sweep, as `(part, of)`: the cases whose number leaves `part` when it is divided by `of`.
+    ///
+    /// The parts of a sweep are tests of their own that nextest runs side by side. Together they make the cases of the whole sweep, each once and
+    /// with the number it has there. A case's seed is its number modulo the count of seeds, so with `of` a multiple of that count a part holds the
+    /// cases of one seed. The unmutated seeds are all run first in every part, so the yardstick and the budget are the whole sweep's. A part holds
+    /// its share of the classes, so [`Report::assert_classes`] leaves them to [`assert_every_class_is_made`].
     pub part: Option<(usize, usize)>,
 }
 
@@ -118,8 +116,6 @@ enum Trouble {
     Timeout,
 }
 
-/// What a case of `len` bytes is given, with `yardstick` the time the unmutated seeds take: the floor, and `BUDGET_FACTOR` yardsticks for each `BUDGET_UNIT` bytes, never past the
-/// ceiling.
 /// What a mutant is put through: the file's bytes, the extension the file would have, and the number of the case.
 pub type Pipeline = Arc<dyn Fn(&[u8], &str, usize) -> Outcome + Send + Sync>;
 
@@ -352,6 +348,9 @@ pub fn dump_folder_from_env() -> Option<PathBuf> {
     std::env::var("DIACRAFT_DOOR_DUMP").ok().and_then(|asked| dump_folder(&asked))
 }
 
+/// What a case of `len` bytes is given, with `yardstick` the time the unmutated seeds take: the floor, and `BUDGET_FACTOR` yardsticks for each
+/// `BUDGET_UNIT` bytes, never past the ceiling. It is for a hang and is no measure of speed: a loaded machine is given more, and a large file the
+/// time a large file takes. The work a reader does is held to its own counted budgets.
 fn budget_for(yardstick: Duration, len: usize) -> Duration {
     let units = u32::try_from(len / BUDGET_UNIT + 1).unwrap_or(u32::MAX);
     BUDGET_FLOOR.saturating_add(yardstick.saturating_mul(BUDGET_FACTOR).saturating_mul(units)).min(BUDGET_CEILING)
@@ -501,6 +500,9 @@ pub fn assert_every_class_is_made(door: &Door, config: &Config) {
 
 /// Runs the sweep. The seeds are put through the pipeline first, twice (they must pass both times: a sweep of mutants of a seed that does not work means nothing, so a seed that fails
 /// a run, or does not end, fails the sweep and no mutant is made), then `config.cases` mutants.
+///
+/// A case that passes its budget ends the sweep, and so does a run of a seed that does not end: its thread cannot be stopped and would go on using
+/// the machine.
 pub fn sweep(door: &Door, config: &Config) -> Report {
     sweep_with(door, config, BUDGET_CEILING)
 }
@@ -566,14 +568,5 @@ fn sweep_with(door: &Door, config: &Config, control_budget: Duration) -> Report 
 }
 
 #[cfg(test)]
-mod tests {
-            if bytes.len() % 2 == 0 || case >= usize::MAX - 1 {
-                passes()
-            } else {
-                Outcome::Refused(format!("refused for {case} reasons of odd length"))
-            }
-            (
-                "the unmutated seed was refused: first",
-                Box::new(|case| if case == usize::MAX { Outcome::Refused("first".to_owned()) } else { passes() }),
-            ),
-}
+#[path = "../../../../unit-tests/crates/testkit/src/door/run/tests.rs"]
+mod tests;

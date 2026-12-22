@@ -1,5 +1,17 @@
+//! A direction as a command says it.
+
+use super::Flow;
+
 /// A direction as a command says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Way {
+    Flow(Flow),
+    LevelFirst,
+    UprightFirst,
+}
+
+impl Way {
+    pub(super) fn of_word(word: &str) -> Option<Way> {
         Some(match word {
             "top_to_bottom" => Way::Flow(Flow::TopToBottom),
             "left_to_right" => Way::Flow(Flow::LeftToRight),
@@ -19,4 +31,3 @@
         }
     }
 }
-

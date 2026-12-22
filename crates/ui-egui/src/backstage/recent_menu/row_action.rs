@@ -1,3 +1,5 @@
+//! What a row's menu does.
+
 /// What a row's menu does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RowAction {
@@ -48,4 +50,3 @@ impl RowAction {
         }
     }
 }
-

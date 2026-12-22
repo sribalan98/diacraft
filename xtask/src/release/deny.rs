@@ -1,33 +1,17 @@
-//! `cargo xtask deny`: dependency licences, bans, sources and RustSec advisories (`deny.toml`; needs cargo-deny).
+//! `cargo xtask deny`: cargo-deny holds the dependencies to `deny.toml`: licences, bans, sources and RustSec advisories.
 //!
-//! Code dependencies follow the same rule as assets (AGENTS.md): permissive licences only, and no
-//! GPL, AGPL or LGPL code is linked. The advisories check keeps a crate with a known vulnerability
-//! out of the lock, and shows an unmaintained or unsound crate until a dated line of `deny.toml`
-//! says why it stays.
+//! Code dependencies follow the rule for assets (AGENTS.md): permissive licences only, and no GPL, AGPL or LGPL code is linked.
 //!
-//! **Two runs, so the network is only needed by the second.** The licence, ban and source checks read
-//! the lock and the manifests, so they run as they did before, with no network. The advisories check
-//! needs the RustSec database, a git repository that cargo-deny fetches into `~/.cargo/advisory-dbs`
-//! and that changes without a commit here. It runs on its own, so that a failed fetch can be told from
-//! a finding:
-//!
-//! - **a finding** (an `error[...]` diagnostic: a vulnerability, or an unmaintained, unsound or yanked
-//!   crate that `deny.toml` does not ignore) fails the step, and is not run again;
-//! - **a failed fetch** (cargo-deny's `failed to fetch advisory database`, a machine with no network)
-//!   runs the check again with `--offline`, against the copy of the database already on the machine,
-//!   and the step prints that the database was not refreshed. The copy is as old as the last run that
-//!   had a network, and cargo-deny refuses one older than its staleness limit;
-//! - **a failed fetch and no usable copy** fails the step in words, and names `cargo deny fetch`. A
-//!   check that could not look at the database never passes: the step does not skip, as the licence
-//!   check does not skip when cargo-deny is missing;
-//! - **any other failure** of the tool (a broken `deny.toml`) fails the step, with the tool's own words.
+//! The advisories check is a run of its own ([`advisory_gate`]). It alone needs the network, so a failed fetch of the database can be told from a
+//! finding. docs/development.md, "The gate", says what fails the step.
 
 use crate::ci::Outcome;
 
 /// The arguments `cargo` gets for the licence, ban and source checks (no network).
 pub const ARGS: &[&str] = &["deny", "check", "licenses", "bans", "sources"];
 
-/// The arguments `cargo` gets for the advisories check, which fetches the RustSec database.
+/// The arguments `cargo` gets for the advisories check, which fetches the RustSec database: a git repository that cargo-deny keeps in
+/// `~/.cargo/advisory-dbs` and that changes without a commit here.
 pub const ADVISORY_ARGS: &[&str] = &["deny", "check", "advisories"];
 
 /// The same check against the copy of the database on this machine: `--offline` is a flag of `cargo deny`, before the subcommand.
@@ -93,6 +77,12 @@ fn has_finding(output: &str) -> bool {
 }
 
 /// The advisories check, with one run of it (`attempt(offline)`) and the way notices are said passed in, so the tests can set both.
+///
+/// - A finding (an `error[...]` diagnostic) fails the step, and the check is not run again.
+/// - A failed fetch runs the check again with `--offline`, against the copy of the database on the machine, and says that the copy was not refreshed.
+///   cargo-deny refuses a copy older than its staleness limit.
+/// - A failed fetch with no usable copy fails the step and names `cargo deny fetch`: a check that could not look at the database never passes.
+/// - Any other failure of the tool (a broken `deny.toml`) fails the step.
 pub fn advisory_gate(attempt: impl Fn(bool) -> Result<Run, String>, mut say: impl FnMut(&str)) -> Result<Outcome, String> {
     let first = attempt(false)?;
     if first.success {

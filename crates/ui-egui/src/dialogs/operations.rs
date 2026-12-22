@@ -1,17 +1,12 @@
-//! The Offset and Fit Curve dialogs: the two operations that take a number, asked for in the page's
+//! The Offset and Fit Curve dialogs (`shape-operations.md`): the two shape operations that take a number, asked for in the page's
 //! measurement unit.
 //!
-//! **What the specification gives, and what is ours.** R40 says the window asks for one positive distance in the page's measurement units, defaulting to 0.25 inch (6 mm on a
-//! metric page), with OK and Cancel, and that a distance of 0 or less, or one that is not finite, is refused. R43 says Fit Curve's dialog asks for the tolerance in the page's units
-//! and has three boxes for the flags (periodic splines, circular arcs, break at abrupt changes of direction). **No public source describes either dialog**: the
-//! captions, the order and the defaults are ours, as the Zoom dialog's captions are. **Fit Curve's default tolerance is ours**, a hundredth of an inch (a quarter of a millimetre on
-//! a metric page), and its three boxes start unticked, the flags being 0 then.
-//!
-//! **Nothing is sent until OK.** OK works out the number in the cells' own units: the typed length is read in the page's unit as the panes read one (a number with no unit takes the
-//! page's, `measure::parse_length`) and goes through the page's drawing scale as Size & Position's fields do, so a distance typed on a page drawn at a scale is what the person sees on
-//! the page, and the engine gets what its rows hold (`docs/editing-commands.md`, "Offset and Fit Curve"). Then OK runs the window's own `operations.offset {distance}` or
-//! `operations.fitCurve {tolerance, flags}`, which send the engine's `shape.offset` and `shape.fit_curve` on the shapes selected. **A refusal stays in the dialog, in the engine's
-//! words, and the dialog stays open**; Cancel and Escape change nothing, and Enter is OK while no box has the keyboard.
+//! R40 gives Offset's one positive distance, 0.25 inch or 6 mm on a metric page, and R43 Fit Curve's tolerance and its three flags. No
+//! public source describes either dialog, so the captions, the order and Fit Curve's default tolerance are ours. Nothing is sent until OK,
+//! which reads the typed length in the page's unit (`measure::parse_length`) and carries it through the page's drawing scale, as Size &
+//! Position's fields do, into the cells' own units; then it runs the window's `operations.offset {distance}` or `operations.fitCurve
+//! {tolerance, flags}` on the shapes selected. A refusal stays in the dialog in the engine's words, and the dialog stays open; Cancel and
+//! Escape change nothing, and Enter is OK while no box has the keyboard. `docs/commands/window.md` gives the commands.
 
 use diacraft_units::Unit;
 use egui::{Context, Id, Key, Modifiers, RichText, vec2};
@@ -19,8 +14,8 @@ use serde_json::json;
 
 use crate::app::DiacraftApp;
 use crate::canvas::page_drawing::PageSettings;
-use crate::measure::{length_text, parse_length};
-use crate::theme::{self, Tokens, size};
+use crate::panes::measure::{length_text, parse_length};
+use crate::window::theme::{self, Tokens, size};
 
 /// The most characters a number box takes: a length with its unit, and no more than the text of one the window could use.
 const FIELD_CHARS: usize = 40;
@@ -34,7 +29,7 @@ const DEFAULT_TOLERANCE_INCHES: f64 = 0.01;
 const DEFAULT_TOLERANCE_MM: f64 = 0.25;
 
 /// The Offset dialog while it is open.
-pub struct OffsetDialog {
+pub(crate) struct OffsetDialog {
     /// What the box holds.
     text: String,
     /// The page's settings the box is read with, taken when the dialog opened.
@@ -68,12 +63,12 @@ impl DiacraftApp {
     }
 
     /// The distance the Offset dialog is showing (`None`: it is closed). For the window state, tests and agents.
-    pub fn offset_dialog_text(&self) -> Option<&str> {
+    pub(crate) fn offset_dialog_text(&self) -> Option<&str> {
         self.ui.offset_dialog.as_ref().map(|d| d.text.as_str())
     }
 
     /// The tolerance and the flags the Fit Curve dialog is showing (`None`: it is closed).
-    pub fn fit_curve_dialog_state(&self) -> Option<(&str, u32)> {
+    pub(crate) fn fit_curve_dialog_state(&self) -> Option<(&str, u32)> {
         self.ui.fit_dialog.as_ref().map(|d| (d.text.as_str(), d.flags()))
     }
 
@@ -226,7 +221,7 @@ impl DiacraftApp {
         ok: &mut bool,
         cancel: &mut bool,
     ) {
-        crate::ask::keep_centred(ctx, card);
+        crate::dialogs::ask::keep_centred(ctx, card);
         for (name, rect, enabled) in seen {
             self.note(name, rect, enabled);
         }
@@ -234,11 +229,13 @@ impl DiacraftApp {
             if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
                 *cancel = true;
             }
-            if !typing && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter)) {
+            if !typing && crate::window::widgets::take_default_enter(ctx) {
                 *ok = true;
             }
         }
     }
+}
+
 /// Whether the unit is a metric length, for the defaults.
 pub(crate) fn is_metric(unit: Unit) -> bool {
     matches!(unit, Unit::Millimetre | Unit::Centimetre | Unit::Metre | Unit::Kilometre)
@@ -257,8 +254,6 @@ fn shown(inches: f64, unit: Unit) -> String {
     length_text(inches, unit)
 }
 
-}
-
 /// The engine's words when the command was refused, then OK and Cancel, each noted as `<prefix>.ok` and `<prefix>.cancel`.
 fn buttons_and_error(
     ui: &mut egui::Ui,
@@ -275,7 +270,7 @@ fn buttons_and_error(
         ui.add_space(4.0);
     }
     ui.horizontal(|ui| {
-        crate::widgets::dialog_help(ui, help, None);
+        crate::window::widgets::dialog_help(ui, help, None);
         for (label, key, primary) in [("OK", "ok", true), ("Cancel", "cancel", false)] {
             let b = ui.add(egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
             seen.push((format!("{prefix}.{key}"), b.rect, true));
@@ -291,13 +286,5 @@ fn buttons_and_error(
 }
 
 #[cfg(test)]
-mod tests {
-        let dialog = |periodic, circles, abrupt| FitCurveDialog {
-            text: String::new(),
-            settings: PageSettings::default(),
-            periodic,
-            circles,
-            abrupt,
-            error: None,
-        };
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/dialogs/operations/tests.rs"]
+mod tests;

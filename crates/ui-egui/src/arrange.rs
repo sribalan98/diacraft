@@ -1,7 +1,7 @@
 //! Arranging the selection from the window: rotate, flip, bring to front and send to back, align.
 //!
 //! The window's `arrange.*` commands name the selected shapes and the page on view and send the engine's `shape.rotate`, `shape.flip`,
-//! `shape.order` or `shape.align` (`docs/editing-commands.md`). The engine has no shortcut for any of them (one command with a parameter does
+//! `shape.order` or `shape.align` (`docs/commands/shapes.md`). The engine has no shortcut for any of them (one command with a parameter does
 //! the work of several keys), so the window maps the keys (`shortcuts.rs`): Rotate Left is a turn of 90 degrees counterclockwise and Rotate
 //! Right one of -90, which is the engine's convention (a positive angle is leftward). **The first shape selected is the one the others align
 //! to**, which is the order the window keeps its selection in.
@@ -168,5 +168,5 @@ fn renumbered_selection(ids: &[u32], answer: &serde_json::Value) -> Option<Vec<u
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../unit-tests/crates/ui-egui/src/arrange/tests.rs"]
+mod tests;

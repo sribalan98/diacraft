@@ -2,7 +2,8 @@
 
 use std::ffi::OsString;
 
-use diacraft_desktop::args::{Action, DEFAULT_CONTROL_PORT, Options, USAGE, parse, splash_enabled_with};
+use diacraft_desktop::args::{Action, Options, USAGE, parse, splash_enabled_with};
+use diacraft_desktop::test_support::DEFAULT_CONTROL_PORT;
 
 // ---- the automation roots (gaps A2 and A5) ------------------------------------------------------------------------------------------------------
 

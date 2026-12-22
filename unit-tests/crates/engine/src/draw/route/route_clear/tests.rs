@@ -1,3 +1,6 @@
+use super::*;
+
+/// Whether the segment `a` to `b` goes into the box (Cyrus and Beck's clipping against its four sides, each moved in by [`INSET`]).
 fn enters(a: P, b: P, quad: &Quad) -> bool {
     enters_beyond(a, b, quad, 0.0)
 }

@@ -1,13 +1,13 @@
 //! The data graphics of a drawing as the gallery's tile menu changes them: [`rename`], [`duplicate`] and [`delete`].
-//! The commands are `data_graphic.rename`, `data_graphic.duplicate` and `data_graphic.delete` (`cmd/data_graphic_definitions.rs`).
+//! The commands are `data_graphic.rename`, `data_graphic.duplicate` and `data_graphic.delete` (`cmd/data/data_graphic_definitions.rs`).
 //!
-//! * Our rule (the census read the menu's entries, not their rules). A data graphic is renamed in place: its master keeps its place and `UniqueID`, and the shapes that use it
+//! * Our rule (the menu's entries are read, not their rules). A data graphic is renamed in place: its master keeps its place and `UniqueID`, and the shapes that use it
 //!   name it by that `UniqueID`, so they follow. A name another master has is refused, in any letter case; the same name in another letter case is a rename.
-//! * The census: the copy of "Data Graphic" was "Data Graphic.15". A copy has the items and settings of the data graphic and no shape. Its name is the name
+//! * Observed: the copy of "Data Graphic" was "Data Graphic.15". A copy has the items and settings of the data graphic and no shape. Its name is the name
 //!   given, else the data graphic's name, a dot and the number the new master takes (`definition::numbered`); a name that ends in a dot and digits loses them first (not read: kept as for shapes).
-//! * Our rule, the owner's question (a). Delete takes the graphic off every shape that uses it, on every page, as `data_graphic.remove` does (the shapes and
+//! * Our rule. Delete takes the graphic off every shape that uses it, on every page, as `data_graphic.remove` does (the shapes and
 //!   their data stay, a Color by Value shape gets its colours back), and then takes the data graphic out of the drawing. The masters of its styles stay. It is one function,
-//!   [`free_of_users`], so that a rule that refuses a data graphic in use is a change of that function.
+//!   `free_of_users`, so that a rule that refuses a data graphic in use is a change of that function.
 
 use std::sync::Arc;
 
@@ -28,6 +28,8 @@ pub struct Deleted {
     pub name: String,
     /// How many shapes had it, which no longer do.
     pub shapes: usize,
+}
+
 fn same_name(a: &str, b: &str) -> bool {
     a.to_lowercase() == b.to_lowercase()
 }
@@ -131,8 +133,6 @@ fn free_of_users(doc: &mut Document, name: &str) -> Result<usize, Problem> {
         count = count.saturating_add(remove(doc, *page, ids)?.shapes.len());
     }
     Ok(count)
-}
-
 }
 
 /// Deletes the data graphic `name`.

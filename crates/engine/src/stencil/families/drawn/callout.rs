@@ -1,41 +1,21 @@
-//! The shapes of the callout gallery (in `docs/editing-commands.md`).
+//! The shapes of the callout gallery (in `docs/commands/containers.md`):
+//! DiaCraft's own, drawn in code from standard figures, each a shape with no master, as a text box is (`text_box.rs`).
 //!
-//! The specifications give the gallery's look in words (fourteen tiles: text with a line, brackets, speech boxes, a cloud, an oval and a leader line, each showing the word Text) and what a callout does
-//! And no cell of one. So the shapes are **ours**, drawn in code from standard figures, and each is a **shape with no master**, as a text box is (`text_box.rs` says why):
-//!
-//! * *The frame.* `PinX`, `PinY`, `Width` and `Height` are the box the text sits in; `LocPinX` and `LocPinY` are `Width*0.5` and `Height*0.5`; `Angle`, `FlipX` and `FlipY` are 0, and the text block is
-//!   the whole box. The shape is linked to the root style, so its fill, line and text come from the page's theme ("colour comes from the drawing's theme").
-//! * *The leader's end.* `Scratch` row `IX` 0 holds it in the shape's own frame: `X` and `Y` are the tip, and `A`, `B` and `C` the working that finds it from a shape the callout is tied to. A callout
-//!   that is **not tied** holds numbers in all five, and the tip stays where it was put as the callout moves. A callout that **is tied** holds formulas: `A` and `B` are the distance from the
-//!   callout's pin to the target's (`CALLOUTTARGETREF()!PinX`), `C` the share of that distance that lies inside the target's box, so that the leader ends **at the edge of the target nearest the callout**,
-//!   and `X` and `Y` carry the rest of the way into the callout's own frame, through its turn and flips. So a move of the target moves the tip, a move of the callout alone makes the leader longer or
-//!   shorter, and a recalculation does both (`calc` reads `CALLOUTTARGETREF` through the shape's `Relationships` cell).
-//! * *The figure.* One `Geometry` section for each path of the figure, each coordinate a formula of `Width`, `Height` and the tip, so that the figure follows the box and the tip. `Scratch` row `IX` 1
-//!   holds what several of its cells share (the side a speech box's wedge leaves by, the share of a corner that is rounded).
-//! * *Role.* `User.msvStructureType` is `Callout`, and `User.CalloutStyle` is the gallery tile's id.
-//! * *The reference gallery* (`reference.rs`). A basic tile's callout takes the size, the leader's first place, the text and the lock of the reference style it is
-//!   nearest to, and has **no connection point**: a connector glues to the whole of it.
-//! * *The decorative designs* follow the same tie, tip, text and roles, and keep the four middles of their sides as connection points, as a text box has them;
-//!   `decor.rs` says how each is drawn.
+//! The frame is the box the text sits in, its local pin in the middle, linked to the root style so that the theme gives its fill, line and text.
+//! `Scratch` row `IX` 0 holds the leader's end in the shape's frame: numbers while the callout is tied to nothing, formulas of `CALLOUTTARGETREF()`
+//! while it is tied, so that the leader ends at the edge of the target nearest the callout. The figure is one `Geometry` section a path,
+//! each coordinate a formula of `Width`, `Height` and the end, and `Scratch` row `IX` 1 holds what several cells share. `User.msvStructureType` is
+//! `Callout` and `User.CalloutStyle` the tile's id. The reference values are `reference.rs`'s, and the designs `decor.rs`'s.
 
+mod cloud;
 mod decor;
 pub(crate) mod reference;
-#[cfg(test)]
-mod reference_tests;
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, Links, Row, Section, Shape, ShapeType, Sheet, Text, TextPart, Value};
 
-use super::{Units, flagged_section, length, length_formula, number_text, plain, put, row, text_box};
-use crate::stencil::maths::SameMaths;
-
-/// The width of a callout of the default tile, in inches (25 mm).
-pub const CALLOUT_WIDTH: f64 = reference::MM_25;
-/// The height of a callout of the default tile, in inches (8 mm).
-pub const CALLOUT_HEIGHT: f64 = reference::MM_8;
-/// The word a callout holds when it is made (the gallery's tiles show it).
-pub const CALLOUT_TEXT: &str = "Text";
+use crate::stencil::{Units, flagged_section, length, length_formula, number_text, plain, put, row, text_box};
 
 macro_rules! style {
     ($id:literal, $name:literal, $look:ident) => {
@@ -49,11 +29,17 @@ macro_rules! decorative {
     };
 }
 
+/// The width of a callout of the default tile, in inches (25 mm).
+pub(crate) const CALLOUT_WIDTH: f64 = reference::MM_25;
+/// The height of a callout of the default tile, in inches (8 mm).
+pub(crate) const CALLOUT_HEIGHT: f64 = reference::MM_8;
+/// The word a callout holds when it is made (the gallery's tiles show it).
+pub(crate) const CALLOUT_TEXT: &str = "Text";
 
 /// The tip's two cells, as the `Scratch` row `IX` 0 holds them (in the shape's own frame).
-pub const TIP_X: &str = "Scratch.X1";
+pub(crate) const TIP_X: &str = "Scratch.X1";
 /// See [`TIP_X`].
-pub const TIP_Y: &str = "Scratch.Y1";
+pub(crate) const TIP_Y: &str = "Scratch.Y1";
 
 /// The fourteen basic tiles, in the order the gallery shows them (rows of four, four, four and two). The decorative designs are [`CalloutStyle::decorative`], and [`CalloutStyle::all`] is both.
 pub const STYLES: [CalloutStyle; 14] = [
@@ -132,6 +118,7 @@ pub struct CalloutStyle {
     pub name: &'static str,
     figure: Figure,
 }
+
 /// A row of a path of the figure, every coordinate a formula.
 #[derive(Clone, Debug)]
 enum G {
@@ -265,7 +252,7 @@ impl CalloutStyle {
 }
 
 /// The tile with this id, basic or decorative.
-pub fn find_style(id: &str) -> Option<&'static CalloutStyle> {
+pub(crate) fn find_style(id: &str) -> Option<&'static CalloutStyle> {
     CalloutStyle::all().find(|s| s.id == id)
 }
 
@@ -428,8 +415,6 @@ fn rounded_rectangle() -> Vec<G> {
     ]
 }
 
-/// The outline of a cloud: bumps of one length along an ellipse (the box's aspect is the made size's), each an arc through a point pushed out from the middle, as shares of the box.
-fn cloud_rows() -> Vec<G> {
 /// The paths of the figure, in the order they are painted.
 fn paths(look: Look) -> Vec<Path> {
     let (tx, ty) = (TIP_X, TIP_Y);
@@ -474,7 +459,7 @@ fn paths(look: Look) -> Vec<Path> {
             let near = (format!("{x}+({tx}-{x})*0.35"), format!("{y}+({ty}-{y})*0.35"));
             let far = (format!("{x}+({tx}-{x})*0.75"), format!("{y}+({ty}-{y})*0.75"));
             vec![
-                Path { fill: true, rows: cloud_rows() },
+                Path { fill: true, rows: cloud::cloud_rows() },
                 Path { fill: true, rows: vec![circle(&near.0, &near.1, "MIN(Width,Height)*0.08")] },
                 Path { fill: true, rows: vec![circle(&far.0, &far.1, "MIN(Width,Height)*0.05")] },
             ]
@@ -658,13 +643,9 @@ pub(crate) fn callout_shape(id: u32, style: &CalloutStyle, frame: &CalloutFrame,
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/callout/reference_tests.rs"]
+mod reference_tests;
 
-                assert!(
-                    matches!(path.rows.first(), Some(G::Move(..) | G::Ellipse { .. })),
-                    "{}: a path begins with a move or is an ellipse",
-                    style.id
-                );
-            assert_eq!(ids, (8..8 + ids.len() as u32).collect::<Vec<_>>(), "{}", style.id);
-}
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/families/drawn/callout/tests.rs"]
+mod tests;

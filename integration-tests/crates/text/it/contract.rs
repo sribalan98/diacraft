@@ -1,5 +1,5 @@
-//! What Task 8 reads off `Laid`, pinned where a mutation run found it loose: the source range of each glyph, how marks move with
-//! `FontScale`, which size a script's letters draw at, where a soft hyphen is drawn, and the direction of a cluster that holds two.
+//! What the renderer reads off `Laid`, pinned where a mutation run found it loose: the source range of each glyph, how marks move with `FontScale`,
+//! which size a script's letters draw at, where a soft hyphen is drawn, and the direction of a cluster that holds two.
 
 use diacraft_fonts::FontDb;
 use diacraft_fonts::synth::SynthFont;

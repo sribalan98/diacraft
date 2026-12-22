@@ -3,10 +3,13 @@
 //! A flat drawing is built here from the same pieces a package's parts are (`drawing.rs`), laid out in the order, so that the oracle of most cases is
 //! the model **the package of the same pieces gives**: a flat drawing is read as the package that holds the same elements.
 
+pub use diacraft_testkit_base::base64::base64_lines;
+
 use diacraft_doc::Document;
 use diacraft_odg::{Form, Limits, Variant, read, sniff, sniff_form};
+use diacraft_testkit_base::base64::base64;
 
-use crate::drawing::{Drawing, close, cm, only, page, without_package};
+use crate::support::drawing::{Drawing, close, cm, only, page, without_package};
 
 pub const MIME: &str = "application/vnd.oasis.opendocument.graphics";
 
@@ -175,10 +178,10 @@ fn odg_package_a_flat_drawing_reads_as_the_package_that_holds_the_same_elements(
     let (package_doc, _) = d.read();
     let (flat_doc, report) = Flat::of(&d).read();
     let s = only(&flat_doc);
-    assert_eq!(crate::drawing::text(s.sheet.cell("FillForegnd")), "#CC3333", "the local value of gr1");
+    assert_eq!(crate::support::drawing::text(s.sheet.cell("FillForegnd")), "#CC3333", "the local value of gr1");
     let links = s.sheet.links;
     assert!(links.line.is_some_and(|l| l != 0) && links.fill == links.line && links.text == links.line, "three links to Box: {links:?}");
-    close(crate::drawing::num(page(&flat_doc, 0).sheet.cell("PageWidth")), cm(21.0));
+    close(crate::support::drawing::num(page(&flat_doc, 0).sheet.cell("PageWidth")), cm(21.0));
     same_model(&flat_doc, &package_doc);
     assert_eq!(report.warned("style_name_repeated"), 0);
     // The master page's shapes look in the same container.
@@ -189,14 +192,18 @@ fn odg_package_a_flat_drawing_reads_as_the_package_that_holds_the_same_elements(
     let (flat_doc, _) = Flat::of(&m).read();
     let background = flat_doc.pages.iter().find(|p| p.background).expect("the master page that holds a shape is a background page");
     let shape = background.shapes.get(0).expect("its rectangle");
-    assert_eq!(crate::drawing::text(shape.sheet.cell("FillForegnd")), "#112233", "a master page's shape finds its style in the one container");
+    assert_eq!(
+        crate::support::drawing::text(shape.sheet.cell("FillForegnd")),
+        "#112233",
+        "a master page's shape finds its style in the one container"
+    );
     // Two graphic styles of one name in the one container: the first is used, with one warning that names it.
     let mut twice = d.clone();
     twice
         .auto
         .push_str(r##"<style:style style:name="gr1" style:family="graphic"><style:graphic-properties draw:fill-color="#3366aa"/></style:style>"##);
     let (doc, report) = Flat::of(&twice).read();
-    assert_eq!(crate::drawing::text(only(&doc).sheet.cell("FillForegnd")), "#CC3333");
+    assert_eq!(crate::support::drawing::text(only(&doc).sheet.cell("FillForegnd")), "#CC3333");
     assert_eq!(report.warned("style_name_repeated"), 1);
     assert!(report.warnings.iter().any(|w| w.contains("gr1")), "{:?}", report.warnings);
     // One warning for a name, however many times the container holds it again; one for each name held twice.
@@ -216,24 +223,6 @@ fn odg_package_a_flat_drawing_reads_as_the_package_that_holds_the_same_elements(
 
 // ----------------------------------------------------------------------------------------------------------------------------------------
 // Pictures, objects, DiaCraft's extension, limits, macros, order.
-
-/// Base64 (RFC 4648, padded) of `bytes`, in lines of `width` characters joined by `sep`.
-pub fn base64_lines(bytes: &[u8], width: usize, sep: &str) -> String {
-    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut chars = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |acc, (i, b)| acc | (u32::from(*b) << (16 - 8 * i)));
-        for k in 0..4 {
-            if k <= chunk.len() {
-                chars.push(char::from(A[((n >> (18 - 6 * k)) & 63) as usize]));
-            } else {
-                chars.push('=');
-            }
-        }
-    }
-    let lines: Vec<&str> = chars.as_bytes().chunks(width).map(|c| std::str::from_utf8(c).unwrap()).collect();
-    lines.join(sep)
-}
 
 /// A picture of `n` bytes whose first bytes are a PNG's signature.
 pub fn picture(n: usize) -> Vec<u8> {
@@ -288,8 +277,8 @@ fn odg_package_inline_pictures_are_decoded_and_linked_ones_are_counted() {
     assert_eq!((report.linked_pictures, report.warned("linked_picture_not_read")), (0, 0));
     // The same drawing as a package follows the href, as it always has (the rule of R33 is the flat form's).
     let mut p = Drawing::a4().page(&both);
-    p.files.push(("x.png".to_owned(), crate::write_core::PNG.to_vec()));
-    assert_eq!(picture_of(&p.read().0).0.as_deref(), Some(&crate::write_core::PNG[..]));
+    p.files.push(("x.png".to_owned(), crate::write::plan::write_core::PNG.to_vec()));
+    assert_eq!(picture_of(&p.read().0).0.as_deref(), Some(&crate::write::plan::write_core::PNG[..]));
     // Bytes that are no picture the reader draws are kept as the shape's with no type.
     let junk =
         frame(&format!(r#"<draw:image><office:binary-data>{}</office:binary-data></draw:image>"#, base64_lines(b"not a picture at all", 76, "\n")));
@@ -485,8 +474,8 @@ End Sub</ooo:module></ooo:library-embedded>"#
     let in_package = |libraries: &str| {
         let d = Drawing::a4().page("");
         let content = d.content_xml().replace("<office:body>", &format!("{}<office:body>", scripts(libraries)));
-        let package = crate::build::package(
-            crate::build::DRAWING,
+        let package = crate::support::build::package(
+            crate::support::build::DRAWING,
             vec![("content.xml".to_owned(), content.into_bytes()), ("styles.xml".to_owned(), d.styles_xml().into_bytes())],
         );
         read(&package, &Limits::default()).unwrap().1.macros
@@ -563,28 +552,28 @@ fn odg_package_a_tree_of_4000001_items_is_xml_too_complex() {
     assert_eq!(report.kept("foreign_child"), 4_000_000 - items as u64 - 2);
 }
 
-/// What the census found inline beside the drawing's pictures is read and kept: a `draw:fill-image` of `office:styles` and an embedded font's
+/// Inline data beside the drawing's pictures is read and kept: a `draw:fill-image` of `office:styles` and an embedded font's
 /// `svg:font-face-uri`, each holding `office:binary-data`, change nothing of what the drawing reads and are in the document's bytes after a save.
 #[test]
 fn odg_package_inline_data_in_the_styles_and_fonts_is_kept() {
     let data = base64_lines(&picture(80), 76, "\n");
-    let mut d = Drawing::a4().page(&crate::write_core::custom("s1", "1cm"));
+    let mut d = Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm"));
     d.fonts = format!(
         "<style:font-face style:name=\"Embedded\" svg:font-family=\"Embedded\"><svg:font-face-src><svg:font-face-uri><office:binary-data>{data}</office:binary-data></svg:font-face-uri></svg:font-face-src></style:font-face>"
     );
     d.common =
         format!("<draw:fill-image draw:name=\"Bg\" draw:display-name=\"Bg\"><office:binary-data>{data}</office:binary-data></draw:fill-image>");
-    let plain = Drawing::a4().page(&crate::write_core::custom("s1", "1cm"));
+    let plain = Drawing::a4().page(&crate::write::plan::write_core::custom("s1", "1cm"));
     let (doc, report) = Flat::of(&d).read();
     assert_eq!(report.linked_pictures, 0);
     assert_eq!(doc.pages.get(0).map(|p| p.shapes.len()), Some(1));
     // The shape reads as it does without them.
     assert_eq!(only(&doc).sheet, only(&Flat::of(&plain).read().0).sheet);
     // And an edited save keeps them as written.
-    let mut o = crate::write_core::open_bytes(Flat::of(&d).bytes());
-    crate::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
-    let saved = crate::flat_write::save(&o.doc, &o.bytes, &o.index).unwrap();
-    let after = crate::flat_write::text_of(&saved.bytes);
+    let mut o = crate::write::plan::write_core::open_bytes(Flat::of(&d).bytes());
+    crate::write::plan::write_core::move_by(&mut o.doc, 0, 1, 1.0, 0.0);
+    let saved = crate::package::flat_write::save(&o.doc, &o.bytes, &o.index).unwrap();
+    let after = crate::package::flat_write::text_of(&saved.bytes);
     assert_eq!(after.matches(&data).count(), 2);
 }
 
@@ -617,15 +606,16 @@ fn odg_package_the_extension_is_charged_by_its_items_and_bytes() {
 fn odg_package_the_generator_and_the_scale_are_the_first_ones() {
     let items = r#"<config:config-item config:name="ScaleNumerator" config:type="int">1</config:config-item><config:config-item config:name="ScaleDenominator" config:type="int">2</config:config-item>"#;
     let mut d = Drawing::a4().page("");
-    d.settings = Some(crate::drawing::settings(items));
-    d.meta = Some(crate::drawing::meta("First/1"));
+    d.settings = Some(crate::support::drawing::settings(items));
+    d.meta = Some(crate::support::drawing::meta("First/1"));
     let (package_doc, package_report) = d.read();
     let (flat_doc, report) = Flat::of(&d).read();
     same_model(&flat_doc, &package_doc);
     assert_eq!(report.generator.as_deref(), Some("First/1"));
     assert_eq!(report.generator, package_report.generator);
-    let scale =
-        |doc: &Document| crate::drawing::num(page(doc, 0).sheet.cell("PageScale")) / crate::drawing::num(page(doc, 0).sheet.cell("DrawingScale"));
+    let scale = |doc: &Document| {
+        crate::support::drawing::num(page(doc, 0).sheet.cell("PageScale")) / crate::support::drawing::num(page(doc, 0).sheet.cell("DrawingScale"))
+    };
     assert!((scale(&flat_doc) - 0.5).abs() < 1e-9, "the drawing scale 1 to 2 of the settings: {}", scale(&flat_doc));
     // The first `office:meta`'s first generator; a foreign element holding a generator is none, and a second `office:meta` is not looked in.
     let mut meta = Flat::of(&d);
@@ -639,7 +629,8 @@ fn odg_package_the_generator_and_the_scale_are_the_first_ones() {
     assert!(report.warnings.iter().any(|w| w.contains("office:settings")), "{:?}", report.warnings);
     // A package's own scale warning still names `settings.xml`.
     let mut package = d.clone();
-    package.settings = Some(crate::drawing::settings(r#"<config:config-item config:name="ScaleNumerator" config:type="int">1</config:config-item>"#));
+    package.settings =
+        Some(crate::support::drawing::settings(r#"<config:config-item config:name="ScaleNumerator" config:type="int">1</config:config-item>"#));
     assert!(package.read().1.warnings.iter().any(|w| w.contains("settings.xml")));
 }
 
@@ -650,7 +641,7 @@ fn odg_package_the_generator_and_the_scale_are_the_first_ones() {
 #[test]
 fn odg_package_the_meta_and_the_settings_of_a_flat_drawing_are_held_as_a_packages_are() {
     let mut d = Drawing::a4().page("");
-    d.meta = Some(crate::drawing::meta("G/1").replace(
+    d.meta = Some(crate::support::drawing::meta("G/1").replace(
         "<meta:generator>G/1</meta:generator>",
         concat!(
             "<meta:generator>G/1</meta:generator><dc:title>Plan</dc:title><meta:initial-creator>Someone</meta:initial-creator>",
@@ -658,7 +649,8 @@ fn odg_package_the_meta_and_the_settings_of_a_flat_drawing_are_held_as_a_package
             "<meta:user-defined meta:name=\"K\" meta:value-type=\"string\">V</meta:user-defined><meta:document-statistic meta:object-count=\"2\"/>"
         ),
     ));
-    d.settings = Some(crate::drawing::settings(r#"<config:config-item config:name="ZoomFactor" config:type="short">100</config:config-item>"#));
+    d.settings =
+        Some(crate::support::drawing::settings(r#"<config:config-item config:name="ZoomFactor" config:type="short">100</config:config-item>"#));
     let (package_doc, _) = d.read();
     let (flat_doc, report) = Flat::of(&d).read();
     assert_eq!(&*flat_doc.title, "Plan");
@@ -689,16 +681,9 @@ fn odg_package_the_meta_and_the_settings_of_a_flat_drawing_are_held_as_a_package
 #[test]
 fn odg_package_an_inline_picture_is_named_by_no_entry() {
     let picture = |bytes: &[u8]| {
-        let mut text = String::new();
-        let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        for chunk in bytes.chunks(3) {
-            let n = u32::from_be_bytes([0, chunk[0], chunk.get(1).copied().unwrap_or(0), chunk.get(2).copied().unwrap_or(0)]);
-            for k in 0..4usize {
-                text.push(if k <= chunk.len() { char::from(alphabet[((n >> (18 - 6 * k)) & 63) as usize]) } else { '=' });
-            }
-        }
         format!(
-            r#"<draw:frame svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:image draw:mime-type="image/png"><office:binary-data>{text}</office:binary-data></draw:image></draw:frame>"#
+            r#"<draw:frame svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"><draw:image draw:mime-type="image/png"><office:binary-data>{}</office:binary-data></draw:image></draw:frame>"#,
+            base64(bytes)
         )
     };
     // Two pictures of different bytes (PNG signatures, which is all the reader judges a picture by).
@@ -717,8 +702,8 @@ fn odg_package_an_inline_picture_is_named_by_no_entry() {
 #[test]
 fn odg_package_a_regular_document_with_every_child_is_not_out_of_order() {
     let mut d = Drawing::a4().common(r#"<style:style style:name="Standard" style:family="graphic"/>"#).page("");
-    d.meta = Some(crate::drawing::meta("G/1"));
-    d.settings = Some(crate::drawing::settings(""));
+    d.meta = Some(crate::support::drawing::meta("G/1"));
+    d.settings = Some(crate::support::drawing::settings(""));
     d.fonts = r#"<style:font-face style:name="F" svg:font-family="F"/>"#.to_owned();
     let mut flat = Flat::of(&d);
     flat.scripts = "<office:scripts/>".to_owned();

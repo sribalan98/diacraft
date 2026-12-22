@@ -1,3 +1,10 @@
+//! The worker publishes a short status and advertises Stop only during an interruptible phase.
+
+use std::sync::{
+    Mutex,
+    atomic::{AtomicBool, Ordering},
+};
+
 /// The worker publishes a short status and advertises Stop only during an interruptible
 /// phase. Stop asks the builder to return its partial result. Cancel discards the operation.
 #[derive(Default)]

@@ -1,6 +1,7 @@
 use diacraft_doc::{Cell, Shape, ShapeList, Value};
 
 use super::*;
+use crate::HeldMemory;
 use crate::graphpage::cells::put;
 
 fn drawn(text: &str) -> (Document, Imported) {
@@ -36,6 +37,7 @@ fn a_file_with_another_name_is_left_to_the_next_reader() {
 
 /// What is charged for a drawing before it is made is at least what the model is counted to hold, for the nodes, the edges, their labels and their paths.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test drawing's charged and held byte counts are small, exact in f64")]
 fn the_charge_is_at_least_what_the_drawing_holds() {
     let path = format!("1,1 2,2 3,3 4,4 5,5 6,6 7,7 {}", "8,8 9,9 1,2 ".repeat(200));
     let cases = [
@@ -113,5 +115,27 @@ fn a_graph_of_more_shapes_than_a_fit_carries_is_fitted() {
     // The layout is refused, being past the most it places, and the fit after it is not.
     assert!(arranged.refused.as_deref().is_some_and(|why| !why.contains("carried")), "{:?}", arranged.refused);
     let plan = crate::draw::plan_fit(&doc, 1, None).unwrap().unwrap();
-    assert!((plan.moved.0 + 0.5).abs() < 1.0e-6 && (plan.moved.1 + 0.5).abs() < 1.0e-6, "{:?}", plan.moved);
+    // Fit to Drawing keeps the page's quarter inch margins: it takes a quarter of an inch of the half inch of white space from each side.
+    assert!((plan.moved.0 + 0.25).abs() < 1.0e-6 && (plan.moved.1 + 0.25).abs() < 1.0e-6, "{:?}", plan.moved);
+}
+
+/// A DOT file refused because another read holds the budget is refused in words that name what that read holds.
+#[test]
+fn a_refusal_beside_another_read_says_what_that_read_holds() {
+    let budget = crate::memory::Budget::private();
+    let _entered = budget.enter();
+    let running = budget.reserve_read();
+    let before = crate::memory::read_wait();
+    crate::memory::seams::set_read_wait(std::time::Duration::ZERO);
+    struct Restore(std::time::Duration);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            crate::memory::seams::set_read_wait(self.0);
+        }
+    }
+    let _restore = Restore(before);
+    let refused = read_unattended(b"digraph { a }", "a.dot").unwrap_err();
+    assert!(refused.contains("another file is being read"), "{refused}");
+    assert!(refused.contains(&format!("holds {} of the", running.bytes())), "{refused}");
+    drop(running);
 }

@@ -1,4 +1,4 @@
-//! The inside of a hollow line end in a PDF file (the owner's ruling of 2026-11-26): the marks are paths, and the inside of a hollow mark is one more path filled with the
+//! The inside of a hollow line end in a PDF file: the marks are paths, and the inside of a hollow mark is one more path filled with the
 //! shape's fill, under the outline. The pages are 4 by 4 inches at 72 points to the inch, so paper inch `(x, y)` (y up) is at point `(72 x, 288 - 72 y)`.
 
 use diacraft_testkit::build::ShapeBuilder;

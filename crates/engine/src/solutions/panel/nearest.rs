@@ -1,3 +1,4 @@
+//! **The nearest free place**: where a part goes that is put on a space another holds.
 //!
 //! The candidates are the free places of the same enclosure (one space for a single-pole breaker and a filler, two adjacent spaces of one side for a double-pole breaker); the distance
 //! of a place is the straight line from the part's pin, where the person left it, to the pin it would have there, in the drawing's lengths; the nearest wins, and of two as near the one
@@ -23,3 +24,5 @@ pub(super) fn nearest_free(grid: &Grid, pin: P, double: bool, free: impl Fn(Plac
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/solutions/panel/nearest/tests.rs"]
+mod tests;

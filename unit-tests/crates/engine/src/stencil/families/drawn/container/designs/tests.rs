@@ -1,3 +1,7 @@
+use super::*;
+
+/// The most members a design makes: the caps of a page and the budgets count them.
+const MAX_DESIGN_MEMBERS: usize = 16;
 
 #[test]
 fn the_table_holds_fifteen_designs_with_distinct_ids_and_names_in_board_order() {
@@ -23,12 +27,14 @@ fn every_design_has_the_same_parts_for_every_side_and_size_and_the_title_last() 
     for d in &DESIGNS {
         let names = part_names(d);
         assert_eq!(names.last(), Some(&TITLE_PART), "{}", d.id);
+        assert!(names.len() <= MAX_DESIGN_MEMBERS, "{}", d.id);
         let mut unique = names.clone();
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(unique.len(), names.len(), "{}: each part once", d.id);
         for side in Side::AROUND {
             for size in [(0.2, 0.1), (3.0, 2.0), (30.0, 1.0)] {
+                let ids: Vec<u32> = (2..2 + u32::try_from(names.len()).unwrap()).collect();
                 let made = members(&Parts { design: d, group: 1, side, size, scale: 1.0, ids: &ids });
                 assert_eq!(made.len(), names.len(), "{}", d.id);
                 for shape in &made {

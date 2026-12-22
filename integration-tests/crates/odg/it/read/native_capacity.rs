@@ -8,25 +8,19 @@ use diacraft_container::Limits as ContainerLimits;
 use diacraft_container::xml::{El, parse_with, to_bytes};
 use diacraft_odg::{Limits, read};
 use diacraft_sheetxml::model::{Budget, CodecError, MemBlobs, PartRole, PartSource, decode_from, open_limits, save_parts, save_parts_bytes};
+use diacraft_testkit_base::cost;
 
-use crate::drawing::Drawing;
-use crate::flat::Flat;
-use crate::read_hostile::unshared_rects;
+use crate::package::flat::Flat;
+use crate::read::read_hostile::unshared_rects;
+use crate::support::drawing::Drawing;
 
 const SCENARIO: &str = "ODG_NATIVE_CAPACITY_SCENARIO";
 
-/// A line of `/proc/self/status`, in kibibytes.
-fn status_kib(key: &str) -> u64 {
-    let text = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    text.lines()
-        .find_map(|l| l.strip_prefix(key))
-        .and_then(|r| r.trim_start_matches(':').split_whitespace().next().and_then(|x| x.parse().ok()))
-        .unwrap_or(0)
 struct FromBytes<'a> {
     pages: &'a [Vec<u8>],
     limits: &'a ContainerLimits,
-    /// Whether the parts are read as a stream of the children of their root (a source that holds a part as bytes: the default), or as the tree of each (`NATIVE_TREE=1`, which
-    /// is what the save and the open were before a change, for the figures of the report that say "before").
+    /// Whether the parts are read as a stream of the children of their root (a source that holds a part as bytes: the default), or as the tree of
+    /// each (`NATIVE_TREE=1`, for the figures of the report that say "before").
     stream: bool,
 }
 
@@ -45,8 +39,6 @@ impl PartSource for FromBytes<'_> {
     fn page_bytes(&mut self, index: usize, _name: &str) -> Result<Option<std::borrow::Cow<'_, [u8]>>, CodecError> {
         Ok(if self.stream { self.pages.get(index).map(|b| std::borrow::Cow::Borrowed(b.as_slice())) } else { None })
     }
-}
-
 }
 
 /// A flat document of `n` rectangles that share a size (the reader shares what it builds for them), as `fodg_memory.rs` makes it.
@@ -113,13 +105,13 @@ fn native_child() {
     let (doc, report) = match read(&bytes, &Limits::default()) {
         Ok(read) => read,
         Err(e) => {
-            println!("NATIVE {spec} read={} VmPeak {} MiB", e.class(), status_kib("VmPeak") >> 10);
+            println!("NATIVE {spec} read={} VmPeak {} MiB", e.class(), cost::status_kib("VmPeak").unwrap_or(0) >> 10);
             println!("native capacity child: no abort");
             return;
         }
     };
     drop((bytes, report));
-    let read_peak = status_kib("VmPeak") >> 10;
+    let read_peak = cost::status_kib("VmPeak").unwrap_or(0) >> 10;
     let limits = open_limits();
     let held_mib = diacraft_sheetxml::model::held_bytes_of([&doc], u64::MAX) >> 20;
     let stream = std::env::var("NATIVE_TREE").is_err();
@@ -146,7 +138,7 @@ fn native_child() {
             Ok(())
         })
     };
-    let save_peak = status_kib("VmPeak") >> 10;
+    let save_peak = cost::status_kib("VmPeak").unwrap_or(0) >> 10;
     let shapes = doc.pages.iter().map(|p| p.shapes.len()).sum::<usize>();
     let outcome = match &saved {
         Ok(()) => {
@@ -176,14 +168,14 @@ fn native_child() {
     };
     println!(
         "NATIVE {spec} shapes={shapes} read_peak={read_peak} MiB save_peak={save_peak} MiB final_peak={} MiB: {outcome}",
-        status_kib("VmPeak") >> 10
+        cost::status_kib("VmPeak").unwrap_or(0) >> 10
     );
     println!("native capacity child: no abort");
 }
 
 fn child(spec: &str) -> String {
     let exe = std::env::current_exe().expect("the path of this test binary");
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact native_capacity::native_child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact read::native_capacity::native_child --ignored --nocapture --test-threads=1";
     let out = Command::new("/bin/sh").arg("-c").arg(script).arg(exe).env(SCENARIO, spec).output().expect("run /bin/sh");
     let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
     let line = text.lines().find_map(|l| l.find("NATIVE ").map(|at| l[at..].to_owned()));

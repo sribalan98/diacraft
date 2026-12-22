@@ -1,9 +1,54 @@
+//! Every vector of the batch, as data.
+
+use diacraft_calc::CellError::Num;
 use diacraft_calc::{CellAddress, EvalCtx, EvalOptions, Evaluator};
 use diacraft_doc::{Owner, RowKey, ShapeRef, SheetRef};
 use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
+use diacraft_units::Unit::{Degree, DrawingDefault, Inch, Millimetre};
 
 use crate::{E, check_table, check_table_on, eval, eval_on, mismatch, probe_addr};
 
+const TABLE: &str = include_str!("math.tsv");
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_owned().into_boxed_str())
+}
+
+fn vectors(case: &str) -> Vec<(&'static str, &'static str, E)> {
+    diacraft_testkit_base::tsv::rows(TABLE)
+        .into_iter()
+        .filter(|r| r.get("case") == case)
+        .map(|r| {
+            let formula = leak(r.get("formula"));
+            let expected = match r.get("result") {
+                "n" => E::N(r.f64("number")),
+                "u" => E::U(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap()),
+                "d" => E::D(r.f64("number"), diacraft_units::parse_unit(r.get("unit")).unwrap(), i8::try_from(r.i64("dim")).unwrap()),
+                "err" => E::Err(diacraft_calc::CellError::from_text(r.get("text")).unwrap()),
+                other => panic!("math.tsv: unknown result {other:?}"),
+            };
+            (leak(r.id()), formula, expected)
+        })
+        .collect()
+}
+
+fn number_cases(case: &str) -> Vec<(&'static str, f64)> {
+    diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|r| r.get("case") == case).map(|r| (leak(r.get("formula")), r.f64("number"))).collect()
+}
+
+#[test]
+fn all_and_abs() {
+    check_table(&vectors("all_and_abs"));
+}
+
+#[test]
+fn bit_functions() {
+    check_table(&vectors("bit_functions"));
+}
+
+#[test]
+fn bound_vectors() {
+    check_table(&vectors("bound_vectors"));
 }
 
 #[test]
@@ -38,6 +83,7 @@ fn bound_type_1_reads_a_range_from_a_negative_zero_as_from_zero() {
 /// the exact angle, rounded once. The expected numbers are `x` modulo the `f64` turn, worked out outside with rational arithmetic and rounded once.
 #[test]
 fn bound_of_an_angle_lands_in_a_turn_at_any_magnitude() {
+    for (formula, wanted) in number_cases("bound_angles") {
         let got = stored_of(formula);
         assert_eq!(got.to_bits(), wanted.to_bits(), "{formula} = {got:e}, wanted {wanted:e}");
     }
@@ -76,6 +122,7 @@ fn bound_of_an_infinite_angle_is_zero() {
 /// Over a spread of angles of every size: always from 0 up to a turn, never NaN, and congruent to the angle (checked for the
 /// sizes at which a turn's worth of precision is left).
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's numbers are small")]
 fn bound_of_an_angle_never_leaves_the_turn() {
     let mut seed = 0x2545_f491_4f6c_dd1d_u64;
     let mut next = || {
@@ -97,6 +144,7 @@ fn bound_of_an_angle_never_leaves_the_turn() {
 
 #[test]
 fn ceiling_and_floor() {
+    check_table(&vectors("ceiling_and_floor"));
 }
 
 /// A quotient takes the multiple on its own side, however near a whole number it is. Near 2^39 a step of the old rule was more
@@ -112,6 +160,17 @@ fn ceiling_and_floor_of_a_large_number_take_the_multiple_on_their_own_side() {
 
 #[test]
 fn int_and_logs() {
+    check_table(&vectors("int_and_logs"));
+}
+
+#[test]
+fn magnitude_max_min() {
+    check_table(&vectors("magnitude_max_min"));
+}
+
+#[test]
+fn modulus_pi_pow() {
+    check_table(&vectors("modulus_pi_pow"));
 }
 
 #[test]
@@ -138,6 +197,7 @@ fn rand_is_in_range_and_not_constant() {
 
 #[test]
 fn round_sign_sqrt_sum_trunc() {
+    check_table(&vectors("round_sign_sqrt_sum_trunc"));
 }
 
 /// The snap reaches only four units of `f64::EPSILON` relative to the whole number, so TRUNC never goes past the number
@@ -153,6 +213,7 @@ fn trunc_of_a_large_number_never_goes_past_it() {
 
 #[test]
 fn mod_and_underscore_mod_follow_the_community_report() {
+    check_table(&vectors("mod_and_underscore_mod_follow_the_community_report"));
 }
 
 #[test]
@@ -174,6 +235,9 @@ fn a_result_beyond_a_double_keeps_infinity_or_is_an_error_and_never_nan() {
 /// modulo 1 was 1, and so was `-1E-17`: the sum rounds up), and infinity for a divisor far below the number. A remainder is below the
 /// divisor in size: a result that would round to the divisor is the largest number below it, with its sign.
 #[test]
+#[expect(clippy::cast_possible_truncation, clippy::cast_precision_loss, reason = "the test's numbers are small")]
+fn modulus_is_the_exact_remainder_taking_the_divisors_sign() {
+    for (formula, wanted) in number_cases("modulus_exact") {
         let got = stored_of(formula);
         assert_eq!(got.to_bits(), wanted.to_bits(), "{formula} = {got:e}, wanted {wanted:e}");
     }
@@ -194,10 +258,16 @@ fn a_result_beyond_a_double_keeps_infinity_or_is_an_error_and_never_nan() {
     }
 }
 
+/// Our rule, which no sample tests yet: `INT`, `INTUP`, `ROUND`, `TRUNC`, `MODULUS`, `LN`, `LOG10`, `SQRT` and `POW` work on the
 /// number shown in the argument's unit, as `CEILING` does, and internal units for `DL` or no unit. `INT(1.5 ft)` is 1 ft, 12 stored inches, where
 /// the stored reading kept 18 inches and read 1.5 ft. One vector per function at a unit that is not the inch, and the inch where both readings agree.
 #[test]
 fn the_non_linear_functions_work_on_the_number_shown_in_its_unit() {
+    check_table(&vectors("the_non_linear_functions_work_on_the_number_shown_in_its_unit"));
+    let _ = DrawingDefault;
+}
+
+/// The project rules of the reading that no sample tests (check-list rows): a `multiple` that is a reference to a typed length
 /// cell is a quantity in `DL`, which is a unit of its own, so it counts as its stored inches shown in the number's unit; a `multiple` of another measure
 /// than the number's counts as its stored value shown in the number's unit, and is no error.
 #[test]
@@ -210,14 +280,21 @@ fn a_multiple_that_is_a_dl_reference_or_of_another_measure_is_a_labelled_project
     assert_eq!(mismatch(&v, &E::U(58.0 * 1f64.to_radians(), Inch)), None, "{v:?}");
 }
 
+/// The acre and the hectare are area units that already hold square inches (their scale is not raised to the dimension), so a square
 /// root read through the number shown in them gave 6,272,640 stored inches for `SQRT(1 acre)`. A power of a unit reads the same on the stored and the shown
 /// number, and `SQRT` is one: `SQRT(1 acre)` is `POW(1 acre,0.5)`, 2,504.52 inches in `DL` (an acre at a dimension other than 2 is `DL`), and the same
 /// for the hectare (a square 100 m on a side, 3,937.01 inches). One length case so the flag cannot break `SQRT` again.
 #[test]
 fn sqrt_of_an_area_is_the_power_of_the_unit_whatever_the_non_linear_rule() {
+    check_table(&vectors("sqrt_of_an_area_is_the_power_of_the_unit_whatever_the_non_linear_rule"));
+}
+
+/// `CEILING` and `FLOOR` work on the number shown in the unit `number` carries, and a `multiple` with no unit counts in that unit.
 /// `Height` is 0.5 in, in `DL`.
 #[test]
 fn ceiling_and_floor_round_the_number_as_shown_in_its_unit() {
+    check_table_on(|s| s.cell("Height", "0.5"), &vectors("ceiling_and_floor_round_the_number_as_shown_in_its_unit"));
+    check_table(&vectors("ceiling_and_floor_round_the_number_as_shown_in_its_unit_2"));
 }
 
 /// `number` is 0.6 in `DL`, so the multiple is a quarter inch whatever the drawing's unit: a page scale in millimetres

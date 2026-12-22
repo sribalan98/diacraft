@@ -5,6 +5,9 @@
 //! a second divider beside the code's, the trap of a second circuit; masks of whole bytes are proved instead), and `decode_bmp` against `no_visible_pixels` (a bitmap of two by one
 //! pixels in 146 symbolic bytes ran out of 20 GB at every header size, with `channel` stubbed by its laws). Their unit tests hold them.
 use super::*;
+use crate::frames::limits::MAX_PICTURE_PIXELS;
+
+#[expect(dead_code, reason = "the stub's stand-in for `std::fmt::format`: only `kani::stub` names it")]
 fn no_text(_: std::fmt::Arguments<'_>) -> String {
     String::new()
 }
@@ -59,6 +62,7 @@ fn a_channel_of_a_mask_of_one_whole_byte_is_that_byte() {
     kani::cover!(byte == 3, "the highest byte");
 }
 
+/// Where the pixels start for **every** `bfOffBits`, end of the headers and length of the colour table: the larger of
 /// `bfOffBits` and the table's end, so never before either; `None` exactly when the table's end is past what an address holds.
 #[kani::proof]
 fn the_pixels_start_at_the_later_of_bf_off_bits_and_the_end_of_the_colour_table() {
@@ -78,6 +82,7 @@ fn the_pixels_start_at_the_later_of_bf_off_bits_and_the_end_of_the_colour_table(
     }
 }
 
+/// An alpha mask's alpha for **every** mask: none exactly for 0, else the mask itself.
 #[kani::proof]
 fn an_alpha_mask_of_0_says_no_alpha_and_any_other_is_the_mask() {
     let mask: u32 = kani::any();

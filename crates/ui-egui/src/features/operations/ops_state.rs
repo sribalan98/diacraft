@@ -1,10 +1,20 @@
+//! What the window remembers of whether the operations can run: the engine's answers for the last selection it was asked about.
+
+use std::cell::RefCell;
+
+use diacraft_engine::draw::Op;
+
+use super::{Held, Verdict};
+
 /// What the window remembers of whether the operations can run: the engine's answers for the last selection it was asked about.
 #[derive(Default)]
+pub(crate) struct OpsState {
     held: RefCell<Option<Held>>,
 }
 
 impl OpsState {
     /// The answer for `op` for this drawing, revision, page and selection: the one kept, or what `ask` says (once; it is kept).
+    pub(super) fn answer(&self, key: (u64, u64, u32), ids: &[u32], op: Op, ask: impl FnOnce() -> Verdict) -> Verdict {
         let (generation, revision, page) = key;
         if let Ok(held) = self.held.try_borrow()
             && let Some(held) = held.as_ref().filter(|h| h.is_for(generation, revision, page, ids))
@@ -41,3 +51,7 @@ const fn slot(op: Op) -> usize {
         Op::FitCurve => 8,
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/ui-egui/src/features/operations/ops_state/tests.rs"]
+mod tests;

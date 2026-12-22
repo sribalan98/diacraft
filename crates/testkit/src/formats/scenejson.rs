@@ -1,5 +1,5 @@
 //! Original generated scene inputs for format integration tests.
-#![allow(clippy::unwrap_used)]
+#![allow(clippy::unwrap_used, reason = "test support: a broken fixture must fail the test that builds it")]
 use serde_json::{Value, json};
 /// A basic source rectangle, expressed in scene pixels.
 pub fn rect(id: &str, x: f64, y: f64, width: f64, height: f64) -> Value {
@@ -87,7 +87,7 @@ pub fn mixed() -> Vec<u8> {
     caption["text"] = json!("Scene import acceptance");
     caption["fontFamily"] = json!(999);
     elements.push(caption);
-    let png = crate::scenejson_media::b64(&crate::scenejson_media::png());
-    let jpeg = crate::scenejson_media::b64(&crate::scenejson_media::jpeg());
+    let png = diacraft_testkit_base::base64::base64(&crate::formats::scenejson_media::png());
+    let jpeg = diacraft_testkit_base::base64::base64(&crate::formats::scenejson_media::jpeg());
     serde_json::to_vec(&json!({"type":"excalidraw","version":2,"elements":elements,"appState":{"viewBackgroundColor":"#f7f8ff","scrollX":99999,"scrollY":-99999,"zoom":{"value":100}},"files":{"png":{"mimeType":"image/png","dataURL":format!("data:image/png;base64,{png}")},"jpeg":{"mimeType":"image/jpeg","dataURL":format!("data:image/jpeg;base64,{jpeg}")}}})).unwrap()
 }

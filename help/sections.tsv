@@ -29,11 +29,7 @@ Draw and connect	control-handles
 Draw and connect	shape-operations
 Draw and connect	draw-tab
 Draw and connect	copy-and-paste
-Draw and connect	copy-between-drawings
-Draw and connect	copy-to-other-programs
 Draw and connect	paste-from-other-programs
-Draw and connect	paste-special
-Draw and connect	paste-as-hyperlink
 Shapes and stencils	shapes-window
 Shapes and stencils	edit-stencils
 Shapes and stencils	edit-masters
@@ -43,7 +39,6 @@ Shapes and stencils	change-shape
 Shapes and stencils	pictures
 Shapes and stencils	add-hyperlinks
 Shapes and stencils	icons
-Shapes and stencils	software-icons
 Shapes and stencils	drawing-aids
 Shapes and stencils	business-figures
 Shapes and stencils	infographic-shapes
@@ -54,8 +49,6 @@ Shapes and stencils	software-and-web
 Shapes and stencils	wireframes
 Shapes and stencils	uml-and-database
 Shapes and stencils	floor-plans
-Shapes and stencils	building-services
-Shapes and stencils	site-and-map-stencils
 Shapes and stencils	raised-bed-gardens
 Shapes and stencils	garden-and-panel-artwork
 Shapes and stencils	electrical-diagrams
@@ -74,12 +67,10 @@ Pages and layers	the-design-tab
 Pages and layers	page-size-and-orientation
 Pages and layers	page-setup
 Pages and layers	page-tabs
-Pages and layers	page-setup-dialog
 Pages and layers	drawing-scales
 Pages and layers	page-measurement-units
 Pages and layers	page-backgrounds-and-borders
 Pages and layers	layers
-Pages and layers	layer-properties
 Format and themes	quick-styles
 Format and themes	fill-shapes
 Format and themes	format-lines
@@ -88,9 +79,7 @@ Format and themes	format-shape
 Format and themes	more-colors
 Format and themes	themes
 Format and themes	theme-colour-sets
-Format and themes	theme-effect-choices
-Format and themes	theme-embellishment
-Format and themes	theme-new-shapes
+Format and themes	theme-effects
 Format and themes	shape-effects
 Format and themes	hand-drawn
 Format and themes	custom-patterns
@@ -102,10 +91,7 @@ Arrange	rotate-and-flip-shapes
 Arrange	order-and-group-shapes
 Arrange	size-and-position
 Arrange	select-by-type
-Arrange	shapes-that-do-not-move
 Arrange	locked-shapes
-Arrange	protect-shapes
-Arrange	group-members
 Arrange	group-behavior
 Arrange	re-layout-a-page
 Arrange	configure-layout
@@ -136,19 +122,15 @@ Data	shape-reports
 Review	the-review-tab
 Review	check-spelling
 Review	comments
-Review	comments-pane
 Review	compare-drawings
 Review	accessibility-check
-Review	accessibility-assistant
 View and windows	the-view-tab
 View and windows	show-and-hide
 View and windows	zoom-and-pan
 View and windows	touch-screens
-View and windows	ruler-and-grid
 View and windows	use-the-grid
 View and windows	visual-aids
 View and windows	status-bar
-View and windows	customize-the-status-bar
 View and windows	present-a-drawing
 View and windows	windows-of-a-drawing
 View and windows	drawing-explorer
@@ -156,7 +138,6 @@ View and windows	shapesheet-window
 View and windows	options
 Files and formats	open-a-drawing
 Files and formats	reopen-drawings
-Files and formats	manage-the-recent-list
 Files and formats	save-a-drawing
 Files and formats	save-across-formats
 Files and formats	diacraft-files
@@ -164,10 +145,7 @@ Files and formats	vsdx-files
 Files and formats	opendocument-drawings
 Files and formats	open-drawio-diagrams
 Files and formats	open-scene-json
-Files and formats	open-dot-graphs
-Files and formats	open-graphml-files
-Files and formats	open-bpmn-models
-Files and formats	open-mermaid-flowcharts
+Files and formats	open-graph-files
 Files and formats	save-drawio-diagrams
 Files and formats	save-excalidraw-scenes
 Files and formats	make-a-template
@@ -177,9 +155,7 @@ Files and formats	delete-a-drawing-file
 Files and formats	file-formats
 Files and formats	native-format
 Print and export	print-a-drawing
-Print and export	export-a-picture
-Print and export	export-a-web-page
-Print and export	export-a-presentation
+Print and export	export-a-drawing
 Automate	the-developer-tab
 Automate	shapesheet-design-tab
 Automate	use-diacraft-cli

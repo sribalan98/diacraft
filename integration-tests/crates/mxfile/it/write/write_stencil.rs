@@ -1,5 +1,5 @@
 //! An outline as an inline stencil (S-W3, vector V24). The value is decoded by the steps (forgiving Base64, raw
-//! inflate, percent-decoding) and its XML compared; reading the stencil back as `Geometry` is.
+//! inflate, percent-decoding) and its XML compared; reading the stencil back as `Geometry` is the stencil reader's.
 
 use std::io::Read as _;
 
@@ -7,6 +7,8 @@ use diacraft_mxfile::write::{Cell, Shape, style};
 use diacraft_mxfile::write_file::{File, FileCell, FileLimits, Page, Wrapper, write_file};
 use diacraft_mxfile::write_stencil::{Figure, Paint, Part, Segment, Stencil, StencilError, stencil_value, stencil_xml};
 use diacraft_mxfile::{Limits, decode, read};
+
+const V24_XML: &str = r#"<shape name="DiaCraft" w="100" h="50" aspect="variable" strokewidth="inherit"><background><path><move x="0" y="50"/><line x="50" y="0"/><curve x1="60" y1="0" x2="100" y2="20" x3="100" y3="50"/><close/></path></background><foreground><fillstroke/><path><move x="0" y="25"/><arc rx="50" ry="25" x-axis-rotation="0" large-arc-flag="0" sweep-flag="1" x="100" y="25"/></path><stroke/></foreground></shape>"#;
 
 /// The inside of `stencil(…)`, as its XML and its compressed bytes.
 fn unpack(value: &str) -> (Vec<u8>, String) {
@@ -43,8 +45,6 @@ fn second_part() -> Part {
 fn v24() -> Stencil {
     Stencil { width: 100.0, height: 50.0, parts: vec![first_part(), second_part()] }
 }
-
-const V24_XML: &str = r#"<shape name="DiaCraft" w="100" h="50" aspect="variable" strokewidth="inherit"><background><path><move x="0" y="50"/><line x="50" y="0"/><curve x1="60" y1="0" x2="100" y2="20" x3="100" y3="50"/><close/></path></background><foreground><fillstroke/><path><move x="0" y="25"/><arc rx="50" ry="25" x-axis-rotation="0" large-arc-flag="0" sweep-flag="1" x="100" y="25"/></path><stroke/></foreground></shape>"#;
 
 #[test]
 fn v24_a_filled_path_and_a_lined_path_are_written_exactly() {

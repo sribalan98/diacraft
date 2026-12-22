@@ -1,12 +1,36 @@
+//! Opening and walking a kept unknown element, with the declarations its names use and the blobs it names.
+
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 
 use diacraft_container::xml::{El, Node};
+use diacraft_doc::{RawAttrs, RawElement, RawNode};
+
+use super::super::{Ours, limit};
+use super::Dec;
+use crate::model::CodecError;
+use crate::model::cost::{
+    ATTR_BYTES, UNKNOWN_ATTR_BYTES, UNKNOWN_COMMENT_BYTES, UNKNOWN_ELEMENT_BYTES, UNKNOWN_PI_BYTES, UNKNOWN_TEXT_BYTES, text_bytes,
+};
+use crate::model::encode::MAX_KEPT_DEPTH;
+use crate::model::escape::{ATTR_WRITTEN_MAX, attr_written_len, comment_writable, pi_writable};
+use crate::sheet::ns::Scope;
+
+impl Dec<'_> {
+    /// Charges one frame of a kept element and gives its name and attributes, noting every prefix its name and attributes use.
+    pub(super) fn open_kept_frame(&mut self, e: &El, used: &mut BTreeSet<String>) -> Result<(String, RawAttrs), CodecError> {
+        let attrs = u64::try_from(e.attrs.len()).unwrap_or(u64::MAX);
+        self.budget.charge_items(1u64.saturating_add(attrs))?;
+        self.budget.charge_bytes(UNKNOWN_ELEMENT_BYTES.saturating_add(attrs.saturating_mul(UNKNOWN_ATTR_BYTES + ATTR_BYTES)))?;
+        self.budget.charge_text(e.name.len())?;
+        self.charge_children(e.children.len())?;
         used.insert(e.name.split_once(':').map_or(String::new(), |(p, _)| p.to_owned()));
         let mut attrs = RawAttrs::new();
         for (k, v) in &e.attrs {
             if attr_written_len(v) > ATTR_WRITTEN_MAX {
                 return Err(limit("bytes of an unknown attribute as written", ATTR_WRITTEN_MAX));
             }
+            self.budget.charge_text(k.len().saturating_add(v.len()))?;
             if k != "xmlns"
                 && !k.starts_with("xmlns:")
                 && let Some((p, _)) = k.split_once(':')
@@ -14,6 +38,13 @@ use diacraft_container::xml::{El, Node};
             {
                 used.insert(p.to_owned());
             }
+            self.push_attr(&mut attrs, k, v)?;
+        }
+        Ok((e.name.clone(), attrs))
+    }
+
+    /// Walks `root` and all that is in it, keeping every element, text run, comment and instruction in order.
+    pub(super) fn walk_kept(&mut self, root: &El, used: &mut BTreeSet<String>) -> Result<RawElement, CodecError> {
         struct Frame<'a> {
             name: String,
             attrs: RawAttrs,
@@ -31,6 +62,9 @@ use diacraft_container::xml::{El, Node};
                 }
             }
         }
+        let (name, attrs) = self.open_kept_frame(root, used)?;
+        let mut stack: Vec<Frame<'_>> = vec![Frame { name, attrs, children: Vec::new(), text: String::new(), rest: root.children.iter() }];
+        loop {
             let step = match stack.last_mut() {
                 None => return Err(self.bad("an unknown element with no frame")),
                 Some(top) => top.rest.next(),
@@ -40,6 +74,7 @@ use diacraft_container::xml::{El, Node};
                     if stack.len() >= MAX_KEPT_DEPTH {
                         return Err(CodecError::Limit { what: "levels of a kept element", max: u64::try_from(MAX_KEPT_DEPTH).unwrap_or(u64::MAX) });
                     }
+                    let (name, attrs) = self.open_kept_frame(c, used)?;
                     if let Some(top) = stack.last_mut() {
                         top.flush();
                     }
@@ -85,8 +120,19 @@ use diacraft_container::xml::{El, Node};
                     let raw = RawElement { name: Arc::from(done.name.as_str()), attrs: done.attrs, children: done.children };
                     match stack.last_mut() {
                         Some(parent) => parent.children.push(RawNode::Element(raw)),
+                        None => return Ok(raw),
+                    }
+                }
+            }
+        }
+    }
+
+    /// The declarations the names used in a kept element need from `sc` that `root` does not declare itself: the prefixes in the order of their names, and the
+    /// default namespace for a name with no prefix.
+    pub(super) fn declarations_for(&mut self, root: &El, used: &BTreeSet<String>, sc: &Scope<Ours>) -> Result<Vec<(String, String)>, CodecError> {
         let own: HashSet<&str> = root.attrs.iter().map(|(k, _)| k.as_str()).collect();
         let mut declarations: Vec<(String, String)> = Vec::new();
+        for prefix in used {
             let key = if prefix.is_empty() { "xmlns".to_owned() } else { format!("xmlns:{prefix}") };
             if own.contains(key.as_str()) {
                 continue;
@@ -100,3 +146,11 @@ use diacraft_container::xml::{El, Node};
                 declarations.push((key, uri));
             }
         }
+        Ok(declarations)
+    }
+
+    /// Holds every blob that the kept element `done` names.
+    pub(super) fn hold_kept_blobs(&mut self, done: &RawElement) -> Result<(), CodecError> {
+        self.hold_named_by_element(done)
+    }
+}

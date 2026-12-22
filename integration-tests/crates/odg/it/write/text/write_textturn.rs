@@ -4,17 +4,17 @@
 //! The model's `TxtAngle` is the text's own turn, in radians, beside the frame's flips. The file states it in degrees, and
 //! LibreOffice turns the text half a turn more with `FlipY` and the other way round beside one mirror; the writer writes the
 //! inverse, so that a read gives the session's turn back. A title dropped on a container's left strip is a narrow frame with
-//! `TxtAngle` 90 degrees: before this fix the new-shape writer wrote the half turn of `FlipY` only, so a reader that draws
-//! the standard markup stacked the letters in a column instead of turning the word.
+//! `TxtAngle` 90 degrees: the new-shape writer writes the half turn of `FlipY` and the inverse turn, so a reader that draws
+//! the standard markup turns the word and does not stack the letters in a column.
 
 use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Shape, Text, TextPart, Value};
 use diacraft_odg::{WriteOptions, write_with};
 
-use crate::drawing::Drawing;
-use crate::write_core::{custom, num_of, open, open_bytes, part, real};
-use crate::write_new::{push_shape, rectangle};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{custom, num_of, open, open_bytes, part, real};
+use crate::write::shapes::write_new::{push_shape, rectangle};
 
 fn cell(value: f64, unit: Option<&str>) -> Cell {
     Cell::read(None, Some(&value.to_string()), unit, None, &mut 1_000)
@@ -89,7 +89,7 @@ fn a_new_shapes_text_turn_is_written_once_in_both_directions_and_reads_back() {
         let turn = num_of(&read, "TxtAngle").to_degrees();
         assert!((turn - degrees).abs() < 1e-7, "{degrees}: read back {turn}");
         for (cell, want) in [("TxtWidth", 4.0), ("TxtHeight", 1.0), ("TxtPinX", 0.5), ("TxtPinY", 2.0)] {
-            let got = num_of(&read, cell) / crate::drawing::cm(1.0);
+            let got = num_of(&read, cell) / crate::support::drawing::cm(1.0);
             assert!((got - want).abs() < 1e-7, "{degrees}: {cell} is {got} cm, not {want}");
         }
         let chars: String =
@@ -166,7 +166,7 @@ fn a_held_shapes_text_turn_is_written_once_and_follows_the_session() {
     assert_eq!(one_turn(geometry).as_deref(), Some("30"), "{element}");
     // A change of the session's turn is written once and reads back.
     let mut changed = o.doc.clone();
-    let target = crate::write_core::shape_mut(&mut changed, 0, read.id);
+    let target = crate::write::plan::write_core::shape_mut(&mut changed, 0, read.id);
     put_text_turn(target, -90.0);
     let saved = write_with(&changed, None, &WriteOptions::default()).unwrap_or_else(|e| panic!("saved: {e}"));
     let element = text_of(&part(&saved.bytes, "content.xml"));

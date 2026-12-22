@@ -1,3 +1,5 @@
+//! What a shape's sheet changed that the file's own markup cannot say, so that DiaCraft's extension carries it: cells that are new or differ, and the names of those the model lost; sections the same way; and whether the shape's names or its links to a master changed.
+
 /// What a shape's sheet changed that the file's own markup cannot say, so that DiaCraft's extension carries it: cells that are new or differ, and the
 /// names of those the model lost; sections the same way; and whether the shape's names or its links to a master changed.
 #[derive(Clone, Debug, Default)]
@@ -21,3 +23,6 @@ impl Tier2Delta {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/odg/src/write/elements/own/tier2_delta/tests.rs"]
+mod tests;

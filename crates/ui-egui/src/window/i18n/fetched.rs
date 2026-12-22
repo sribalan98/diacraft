@@ -6,7 +6,7 @@ use diacraft_i18n::{has_rows, provide};
 use egui::Context;
 
 use crate::app::DiacraftApp;
-use crate::asset_host::{Asset, Fetch};
+use crate::host::asset_host::{Asset, Fetch};
 
 impl DiacraftApp {
     /// Before a frame: the catalog of the language the window shows is asked for, and put in place when it is here.

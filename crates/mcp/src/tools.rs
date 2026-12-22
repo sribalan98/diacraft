@@ -5,16 +5,15 @@
 //! three look: at the document (`doc_inspect`) and, with the app attached, at its window (`ui_inspect`,
 //! `ui_screenshot`).
 
+mod tool_result;
+
+pub use tool_result::ToolResult;
+
 use diacraft_engine::{MAX_BATCH_STEPS, guard, shown};
 use serde_json::{Map, Value, json};
 
 use crate::backend::Backend;
-
-/// The most characters of a client's text an error repeats.
-const MOST_SHOWN: usize = 64;
-
-/// The most characters of a caught panic's message a reply repeats.
-const MOST_PANIC: usize = 400;
+use crate::protocol::{MOST_PANIC, MOST_SHOWN};
 
 /// Every tool, in the order `tools/list` gives them.
 const TOOLS: &[Tool] = &[
@@ -42,8 +41,14 @@ const TOOLS: &[Tool] = &[
         name: "command_batch",
         title: "Run several commands",
         description: "Run commands in order as one undo step, all or nothing: if a step fails, none of them has any effect and the error names the step \
-                      (counting from 0). At most 256 steps. A batch cannot hold file.new, edit.undo, edit.redo or another batch, and needs a document \
-                      to be open. Results come back in order.",
+                      (counting from 0). At most 256 steps. A batch needs a document to be open, and results come back in order. These are refused in \
+                      a batch, and then none of it has any effect: another batch; edit.undo and edit.redo; file.new, file.open, file.save, \
+                      file.save_as, file.check_compatibility, file.export and file.print; report.export; stencil.save and stencil.save_as; \
+                      drawing.compare with results; master.add_to_my_shapes into a file; the commands that change the person's dictionaries or \
+                      proofing settings (dictionary.add_word, dictionary.remove_word, dictionary.new, dictionary.attach, dictionary.detach, \
+                      dictionary.set_default, dictionary.set_language, dictionary.clear, proofing.options, language.add_dictionary and \
+                      language.remove_dictionary); and any command that has to switch to another document, such as document.activate, document.run, \
+                      master.edit or a master command on an open stencil.",
         read_only: false,
         schema: command_batch_schema,
         run: command_batch,
@@ -131,7 +136,6 @@ pub fn tool_definitions() -> Vec<Value> {
             })
         })
         .collect()
-}
 }
 
 /// Runs `tool` with `args`, which the protocol layer has checked for unknown keys.

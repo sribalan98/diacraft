@@ -10,8 +10,8 @@ use diacraft_doc::{Cell, CellName, Links, Row, Section, Sheet, Style, Value};
 use diacraft_odg::package::Package;
 use diacraft_odg::{Limits, WriteError, read};
 
-use crate::drawing::Drawing;
-use crate::write_core::{Open, custom, open, open_bytes, part, real};
+use crate::support::drawing::Drawing;
+use crate::write::plan::write_core::{Open, custom, open, open_bytes, part, real};
 
 const PATH: &str = "DiaCraft/document.xml";
 

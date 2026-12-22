@@ -172,12 +172,12 @@ impl<'a, 'r> Shaping<'a, 'r> {
     }
 
     /// The entry for a face by name, in the regular weight and slant: for a bullet's mark.
-    pub fn entry_for(&mut self, name: &'r str) -> usize {
+    pub(crate) fn entry_for(&mut self, name: &'r str) -> usize {
         self.entry(name, false, false)
     }
 
     /// The entry for a face found some other way.
-    pub fn entry_for_face(&mut self, face: Face) -> usize {
+    pub(crate) fn entry_for_face(&mut self, face: Face) -> usize {
         self.covering_entry(face, false, false)
     }
 
@@ -384,6 +384,7 @@ fn shapeable(c: &Cluster) -> bool {
 }
 
 /// Shape the stretch of clusters `range` in one face, or measure it from the cmap if the budget of shaper calls is spent.
+#[expect(clippy::cast_possible_truncation, reason = "a glyph's advance in font units saturates at i32's range")]
 fn shape_item(sh: &mut Shaping<'_, '_>, shaped: &mut Shaped, cells: &[Cell], range: Range<usize>, script: Option<ScriptTag>, lang: &str) {
     let Some(first) = shaped.clusters.get(range.start) else { return };
     let (face_idx, level) = (first.face, first.level);

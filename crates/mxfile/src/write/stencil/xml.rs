@@ -1,10 +1,21 @@
+//! The XML as it grows, with the elements it holds.
+
+use std::fmt::Write as _;
+
+use super::{Figure, Paint, Segment, StencilError};
+use crate::limits::{MAX_STENCIL_BYTES, MAX_STENCIL_ELEMENTS};
+use crate::write::number;
+
 /// The XML as it grows, with the elements it holds.
 #[derive(Default)]
+pub(super) struct Xml {
+    pub(super) text: String,
     elements: usize,
 }
 
 impl Xml {
     /// Adds `markup`, which holds `elements` more elements, within the budget.
+    pub(super) fn add(&mut self, markup: std::fmt::Arguments<'_>, elements: usize) -> Result<(), StencilError> {
         // `write!` to a `String` does not fail.
         let _ = self.text.write_fmt(markup);
         self.elements = self.elements.saturating_add(elements);
@@ -14,6 +25,7 @@ impl Xml {
         Ok(())
     }
 
+    pub(super) fn figure(&mut self, figure: &Figure) -> Result<(), StencilError> {
         let n = number;
         match figure {
             Figure::Ellipse { x, y, w, h } => self.add(format_args!(r#"<ellipse x="{}" y="{}" w="{}" h="{}"/>"#, n(*x), n(*y), n(*w), n(*h)), 1),
@@ -51,6 +63,7 @@ impl Xml {
         }
     }
 
+    pub(super) fn paint(&mut self, paint: Paint) -> Result<(), StencilError> {
         let tag = match paint {
             Paint::FillStroke => "<fillstroke/>",
             Paint::Fill => "<fill/>",
@@ -59,4 +72,3 @@ impl Xml {
         self.add(format_args!("{tag}"), 1)
     }
 }
-

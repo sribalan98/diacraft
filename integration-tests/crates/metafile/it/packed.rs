@@ -1,6 +1,15 @@
 //! A packed device-independent bitmap, as the Windows clipboard holds one (`CF_DIB`, `CF_DIBV5`).
 
+#![allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    reason = "the test's bitmap sizes and field values are small and fit the record"
+)]
+
 use diacraft_metafile::packed_dib;
+
+const MASKS: [u32; 4] = [0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0xFF00_0000];
 
 /// A header of `size` bytes with these fields and masks (after a 40-byte header, or inside a later one), then `rows`.
 fn dib(size: u32, (width, height): (i32, i32), bpp: u16, compression: u32, masks: &[u32], rows: &[u8]) -> Vec<u8> {
@@ -24,8 +33,6 @@ fn dib(size: u32, (width, height): (i32, i32), bpp: u16, compression: u32, masks
     out.extend_from_slice(rows);
     out
 }
-
-const MASKS: [u32; 4] = [0x00FF_0000, 0x0000_FF00, 0x0000_00FF, 0xFF00_0000];
 
 #[test]
 fn the_rows_come_top_down_with_the_alpha_the_header_says() {

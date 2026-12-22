@@ -1,3 +1,5 @@
+//! What a delete did to the row or the section.
+
 /// What a delete did to the row or the section.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum How {
@@ -15,4 +17,3 @@ impl How {
         }
     }
 }
-

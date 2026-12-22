@@ -13,8 +13,8 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder};
 use serde_json::{Value, json};
 
-use crate::odg_build::Dir;
-use crate::sheet_files_world::parts_of;
+use crate::support::odg_build::Dir;
+use crate::support::sheet_files_world::parts_of;
 
 const X: &str = r#"xmlns:x="urn:test:unknown""#;
 
@@ -23,6 +23,8 @@ struct Case {
     run: fn(&mut Session),
     steps: usize,
     expect: Vec<String>,
+}
+
 fn box_shape(id: u32) -> String {
     format!(
         r#"<Shape ID="{id}" Type="Shape" NameU="B{id}" Name="B{id}"><Cell N="PinX" V="{id}"/><Cell N="PinY" V="1"/><Cell N="Width" V="1"/><Cell N="Height" V="1"/></Shape>"#
@@ -103,8 +105,6 @@ fn words(items: &[&str]) -> Vec<String> {
 
 fn call(s: &mut Session, command: &str, params: Value) {
     s.execute(command, &params).unwrap_or_else(|e| panic!("{command} {params}: {e}"));
-}
-
 }
 
 /// The page before any command.

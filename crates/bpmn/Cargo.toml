@@ -6,6 +6,7 @@ license.workspace = true
 rust-version.workspace = true
 description = "DiaCraft reader of BPMN 2.0 models and their diagrams, read into plain values: pages of pools, shapes and connectors, within budgets"
 publish = false
+autotests = false
 
 [lints]
 workspace = true
@@ -14,3 +15,10 @@ workspace = true
 # reads.
 [dependencies]
 diacraft-container = { workspace = true }
+
+[dev-dependencies]
+diacraft-testkit-base = { workspace = true }
+
+[[test]]
+name = "it"
+path = "../../integration-tests/crates/bpmn/it/main.rs"

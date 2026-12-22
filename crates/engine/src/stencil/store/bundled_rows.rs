@@ -1,17 +1,17 @@
-//! **Bundled stencils** (to -8): the six clip art stencil files (the crops and the electrical clipart) that a program opens by their ids, as it opens a built-in
+//! **Bundled stencils**: the six clip art stencil files (the crops and the electrical clipart) that a program opens by their ids, as it opens a built-in
 //! stencil (`stencil.open {id}`). What More Shapes, `stencil.list`, a template and a search need before a person opens one comes from the stencil index ([`rows`]): its title, and
-//! each of its masters as opening the file would list it ([`Bundled::listed`]). The file itself is read like the file of any other built-in stencil (`store.rs`), and only
+//! each of its masters as opening the file would list it (`Bundled::listed`). The file itself is read like the file of any other built-in stencil (`store.rs`), and only
 //! when one of its shapes is wanted. A bundled stencil is never saved over, and it is listed as built in, so closing its title closes it as a built-in one.
 
 use std::sync::LazyLock;
 
-use super::icon::{IconFormat, IconInfo};
-use super::index;
-use super::opened::{IconState, MasterEntry};
-use super::tree::{self, Folder};
+use crate::stencil::icon::{IconFormat, IconInfo};
+use crate::stencil::index;
+use crate::stencil::opened::{IconState, MasterEntry};
+use crate::stencil::tree::{self, Folder};
+
 /// The longest id a caller's text is compared as.
 const MAX_ID_BYTES: usize = 128;
-
 
 /// One bundled stencil.
 #[derive(Debug)]
@@ -98,7 +98,7 @@ pub fn find(key: &str) -> Option<&'static Bundled> {
 }
 
 /// What a listing says of a bundled stencil whether or not it is open: `{id, name, builtin: true, bundled: true, category, category_path}`.
-pub(super) fn listing_json(row: &Bundled) -> serde_json::Value {
+pub(in crate::stencil) fn listing_json(row: &Bundled) -> serde_json::Value {
     serde_json::json!({
         "id": row.id,
         "name": row.title,
@@ -110,14 +110,5 @@ pub(super) fn listing_json(row: &Bundled) -> serde_json::Value {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::panic)]
-
-            assert!(!super::super::stencils().iter().any(|s| s.id == row.id || s.name == row.title), "{}: its id and title are its own", row.id);
-            // Nor a title a built-in family keeps for a stencil of its own.
-            assert!(
-                [row.id, row.title].iter().all(|key| super::super::find_stencil(key).is_none()),
-                "{}: no built-in stencil is meant by it",
-                row.id
-            );
-}
+#[path = "../../../../../unit-tests/crates/engine/src/stencil/store/bundled_rows/tests.rs"]
+mod tests;

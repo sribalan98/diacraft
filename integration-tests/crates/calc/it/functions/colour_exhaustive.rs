@@ -1,37 +1,12 @@
-//! The colour conversions of `fn_color.rs` (`to_hls`, `from_hls`, `step`) run over every input, through the functions that
-//! reach them (`HUE`, `SAT`, `LUM`, `HSL`, `TINT`, `SHADE`, `TONE`), because the three are private and the task changes no product code.
+//! The colour conversions of `functions/color.rs` (`to_hls`, `from_hls`, `step`) run over every input, through the functions that reach them (`HUE`,
+//! `SAT`, `LUM`, `HSL`, `TINT`, `SHADE`, `TONE`), as the three are private. The laws: every
+//! output stays on its scale (`H`, `L` and `S` in 0 to 240, a channel in 0 to 255, a stepped component in 0 to 240); nothing divides by zero (the
+//! variable divisors are `both`, `room` and `span`); and RGB to HLS to RGB comes back within [`ROUND_TRIP_MAX_ERROR`].
 //!
-//! **The laws**:
-//!
-//! 1. Every output stays on its scale: `H`, `L` and `S` in 0 to 240, a channel in 0 to 255, and a stepped component in 0 to 240.
-//! 2. Nothing divides by zero. The variable divisors are `both`, `room` and `span`; the rest divide by constants.
-//! 3. RGB, to HLS, to RGB comes back within a bound (measured below).
-//!
-//! **How each is shown.** The product's outputs for the 8-bit channels are bytes, so a result that was clamped into range looks the same as
-//! one that was never out of it. So each law is shown twice. The *model* below is written out from the spec,
-//! in wide integers and with the divisions checked, and the tests run it over its whole domain (every colour, every triple, every value with
-//! every amount): there the ranges, the divisors and the round trip are *measured*, and the clamp the product applies to a channel is shown
-//! never to fire. The *sweeps* then drive the product over the same domain and compare each result with the model's, so what is proved of the
-//! model holds of the product. The two together are a complete proof for these functions, without a change to them.
-//!
-//! **Domains.** `to_hls`: all 2^24 colours. `from_hls`: all 241^3 = 13,997,521 triples in range, inside the 256^3 triples `HSL` accepts (its
-//! arguments keep their low byte, a hue above 240 is held at 240 and `L` and `S` above 240 are held at 240). `step`: every
-//! component 0 to 240 with every amount of `vSignedInt`, -32768 to 32767 (`signed_int` refuses all others: pinned below), which is 241 *
-//! 65,536 = 15,794,176 pairs through `TINT`. A grey carries `L` and the map from `L` to a grey is one to one, so what comes back says which
-//! stepped value the product reached.
-//!
-//! **Run time (measured in this worktree's `cargo test`, 32 threads, opt-level 1).** The model tests run whole, in 0.03 to 0.4 seconds each. The
-//! product sweeps cost 10 to 14 microseconds an input, because each input is a formula to read and work out: the six full sweeps take 13.0,
-//! 5.8, 12.6, 7.0, 6.5 and 7.1 seconds on 32 threads (231, 105, 225, 119, 119 and 124 seconds of cores), which is far past 10 seconds on a
-//! small machine. Under a quota of 8 cores, the six here and the literal sweep of `colour_hex.rs` together take 89 seconds (707 seconds of cores). So each sweep has a strided sample in the normal suite (every 97th input, and the extremes and edges: about 175,000
-//! inputs, 0.1 to 0.3 seconds on 32 threads, 1 to 2.4 seconds of cores) and a full run marked `#[ignore]`, which splits its work across
-//! `std::thread::scope`. Run the full sweeps one at a time, with plain `cargo test` and not nextest, which ends a test at 120 seconds:
-//!
-//! ```text
-//! cargo test -p diacraft-calc --test it colour_exhaustive -- --ignored --test-threads=1
-//! ```
-//!
-//! **Results** are in the `RESULT` lines of the doc comments of the tests; the bound of law 3 is [`ROUND_TRIP_MAX_ERROR`], which a test asserts.
+//! A channel the product clamped looks like one never out of range, so each law is shown twice: the *model* (written out
+//! from the spec in wide integers, the divisions checked) is measured over its whole domain, and the *sweeps* drive the product over the same domain
+//! and compare each result with the model's, so what is proved of the model holds of the product. Each sweep has a strided sample in the normal suite
+//! and a full run marked `#[ignore]`; the `RESULT` lines of the tests' docs hold what was measured.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -50,6 +25,8 @@ const CHUNK: u64 = 2048;
 /// Every 97th input: prime, so it takes every residue of each channel in a colour, and every value and every amount of a step.
 pub(crate) const SAMPLE_STRIDE: u64 = 97;
 pub(crate) const ALL: u64 = 1;
+
+const TRIPLES: u64 = 256 * 256 * 256;
 
 /// Steps are swept over `(value, amount)`: the index is `value * 65536 + (amount + 32768)`.
 const AMOUNTS: u64 = 65_536;
@@ -98,6 +75,7 @@ struct Carriers {
 
 impl Raw {
     /// The colour, each channel clamped to 0 to 255 ("our reasoning clamps each").
+    #[expect(clippy::cast_sign_loss, reason = "the test clamps each channel to 0 to 255")]
     fn rgb(&self) -> Rgb {
         let c = |v: i64| v.clamp(0, 255) as u8;
         Rgb { r: c(self.chan[0]), g: c(self.chan[1]), b: c(self.chan[2]) }
@@ -258,6 +236,7 @@ pub(crate) fn eval_batch(formulas: &[String]) -> Vec<Value> {
 
 /// Works `work` over the inputs `0..n` at `stride` (1 for all of them), plus `extras` and the last one, on every available core. A panic in
 /// `work` fails the test (the scope joins its threads and re-raises it).
+#[expect(clippy::cast_possible_truncation, reason = "the sweep's chunk bounds are small")]
 pub(crate) fn drive(n: u64, stride: u64, extras: &[u64], work: impl Fn(&[u64]) -> Tally + Sync) -> Tally {
     let main = n.div_ceil(stride);
     let main_chunks = main.div_ceil(CHUNK);
@@ -293,6 +272,7 @@ pub(crate) fn drive(n: u64, stride: u64, extras: &[u64], work: impl Fn(&[u64]) -
 
 // ---- the inputs -----------------------------------------------------------------------------------------------------------------
 
+#[expect(clippy::cast_possible_truncation, reason = "a 24-bit colour's low bytes")]
 pub(crate) fn rgb_at(i: u64) -> [u8; 3] {
     [(i >> 16) as u8, (i >> 8) as u8, i as u8]
 }
@@ -316,9 +296,8 @@ pub(crate) fn colour_extras() -> Vec<u64> {
     out
 }
 
-const TRIPLES: u64 = 256 * 256 * 256;
-
 /// A triple of `HSL(h, s, l)` arguments, as bytes: `h` first.
+#[expect(clippy::cast_possible_truncation, reason = "a 24-bit colour's low bytes")]
 fn triple_at(i: u64) -> [u8; 3] {
     [(i >> 16) as u8, (i >> 8) as u8, i as u8]
 }
@@ -352,6 +331,7 @@ fn step_at(i: u64) -> (i64, i64) {
     ((i / AMOUNTS) as i64, (i % AMOUNTS) as i64 - 32_768)
 }
 
+#[expect(clippy::cast_sign_loss, reason = "the delta shifted into 0 to 65535")]
 fn step_extras() -> Vec<u64> {
     let mut out = Vec::new();
     for v in 0..VALUES {
@@ -362,6 +342,7 @@ fn step_extras() -> Vec<u64> {
     out
 }
 
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the HLS scale is 0 to 240")]
 fn carriers() -> &'static Carriers {
     static CARRIERS: OnceLock<Carriers> = OnceLock::new();
     CARRIERS.get_or_init(|| {
@@ -519,11 +500,13 @@ fn hls_formula(c: [u8; 3]) -> String {
     format!("HUE({rgb})*1000000000000+LUM({rgb})*1000000+SAT({rgb})")
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "the test's numbers are small")]
 fn unpack(n: f64) -> (i64, i64, i64) {
     let n = n.round() as i64;
     (n / 1_000_000_000_000, (n / 1_000_000) % 1_000_000, n % 1_000_000)
 }
 
+#[expect(clippy::cast_precision_loss, reason = "the packed components fit in f64")]
 fn to_hls_sweep(stride: u64) -> Tally {
     drive(1 << 24, stride, &colour_extras(), |idx| {
         let cols: Vec<[u8; 3]> = idx.iter().map(|&i| rgb_at(i)).collect();
@@ -588,6 +571,7 @@ fn round_trip_sweep(stride: u64) -> Tally {
 }
 
 /// The carrier of a step: a grey for `L`, a colour with the given `S` for `S`; `None` for an `S` no colour has.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the HLS index is 0 to 240")]
 fn carrier(kind: Kind, v: i64) -> Option<[u8; 3]> {
     let c = carriers();
     match kind {
@@ -635,6 +619,13 @@ fn hue_lum_sat_match_conv_on_a_sample() {
 }
 
 /// The same over all 2^24 colours.
+/// **Run time** (measured with `cargo test`, 32 threads, opt-level 1): the model tests run whole in 0.03 to 0.4 seconds each. The product sweeps cost
+/// 10 to 14 microseconds an input, as each input is a formula to read and work out: the six full sweeps take 13.0, 5.8, 12.6, 7.0, 6.5 and 7.1
+/// seconds on 32 threads (231, 105, 225, 119, 119 and 124 seconds of cores), and under a quota of 8 cores the six and the literal sweep of
+/// `colour_hex.rs` together take 89 seconds (707 seconds of cores). The samples (every 97th input, and the extremes and edges: about 175,000 inputs)
+/// take 0.1 to 0.3 seconds on 32 threads, 1 to 2.4 seconds of cores. A full sweep splits its work across `std::thread::scope`; run them one at a
+/// time, with plain `cargo test` and not nextest, which ends a test at 120 seconds:
+/// `cargo test -p diacraft-calc --test it colour_exhaustive -- --ignored --test-threads=1`.
 #[test]
 #[ignore = "full sweep: with the other 6 sweeps, 89 s together on 8 cores: cargo test -p diacraft-calc --test it colour_exhaustive -- --ignored --test-threads=1"]
 fn hue_lum_sat_match_conv_on_every_colour() {

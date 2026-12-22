@@ -15,8 +15,8 @@ use diacraft_opc::name::{fold, is_rels_part, rels_source};
 use diacraft_testkit::package::{OD, PageSpec, Pkg, VsdxBuilder, cell, shape};
 use diacraft_vsdx::{Limits, OriginalBytes, WriteOptions, Written, compare_content, write_with};
 
-use crate::model_writer::{NOW, package, page_cell};
 use crate::read_ok;
+use crate::write::model::model_writer::{NOW, package, page_cell};
 
 const PNG: [u8; 8] = [0x89, b'P', b'N', b'G', 1, 2, 3, 4];
 const PNG_B: [u8; 8] = [0x89, b'P', b'N', b'G', 5, 6, 7, 8];
@@ -30,14 +30,14 @@ const GROUP: &str = r#"<Shape ID="3" Type="Group"><Cell N="PinX" V="3"/><Shapes>
 /// A picture that is read, naming the row the kept one names.
 const READ: &str = r#"<Shape ID="8" Type="Foreign"><Cell N="PinX" V="8"/><ForeignData ForeignType="Bitmap" CompressionType="PNG"><Rel r:id="rId1"/></ForeignData></Shape>"#;
 
-fn image() -> String {
-    format!("{OD}image")
-}
+const PATHS: [Path; 2] = [Path::Splice, Path::Model];
+
 // ------------------------------------------------------------------------------------------------------------------------------ crafted inputs, counted
 
 /// The relationships namespace, which an `r:id` is in.
 const NS_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
 
+const SCENARIO: &str = "DIACRAFT_KEPT_SCENARIO";
 
 /// Which writer.
 #[derive(Clone, Copy, Debug)]
@@ -46,7 +46,6 @@ enum Path {
     Model,
 }
 
-const PATHS: [Path; 2] = [Path::Splice, Path::Model];
 /// One crafted case and its yardstick: the attributes and the content of the kept `ForeignData` of shape 7, and the same markup made plain (the same size, no declaration and no attribute
 /// that may name a relationship), with the number of declarations the case's markup makes.
 struct Crafted {
@@ -57,6 +56,9 @@ struct Crafted {
     declarations: u64,
 }
 
+fn image() -> String {
+    format!("{OD}image")
+}
 
 fn save(doc: &Document, original: &[u8], baseline: Option<&Document>, path: Path) -> Written {
     let opts = WriteOptions { now: Some(NOW), ..WriteOptions::default() };
@@ -373,8 +375,6 @@ fn kept_markup_that_names_many_ids_or_declares_deep_and_wide_costs_a_walk_of_its
     }
 }
 
-const SCENARIO: &str = "DIACRAFT_KEPT_SCENARIO";
-
 #[test]
 #[ignore = "run by the test below under `ulimit -v`; alone it needs a scenario in the environment"]
 fn child() {
@@ -411,7 +411,7 @@ fn child() {
 #[cfg(target_os = "linux")]
 fn the_crafted_kept_markup_is_saved_by_either_writer_under_the_address_limit_and_does_not_abort() {
     let exe = std::env::current_exe().unwrap();
-    let script = "ulimit -v 3000000 && exec \"$0\" --exact kept_foreign::child --ignored --nocapture --test-threads=1";
+    let script = "ulimit -v 3000000 && exec \"$0\" --exact write::parts::kept_foreign::child --ignored --nocapture --test-threads=1";
     for scenario in ["attributes", "children", "declarations"] {
         let out = std::process::Command::new("/bin/sh").arg("-c").arg(script).arg(&exe).env(SCENARIO, scenario).output().unwrap();
         let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));

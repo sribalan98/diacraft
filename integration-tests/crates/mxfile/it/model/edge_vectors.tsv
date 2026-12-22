@@ -1,0 +1,35 @@
+case	name	filled	hollow	approx_filled	approx_hollow	style	route_style	line_route	what
+marks	classic	5	17	false	false				
+marks	classicThin	5	17	false	false				
+marks	block	4	16	false	false				
+marks	blockThin	4	16	false	false				
+marks	open	1	1	false	false				
+marks	openThin	1	1	false	false				
+marks	oval	10	20	false	false				
+marks	circle	10	20	false	false				
+marks	box	11	21	false	false				
+marks	diamond	22	22	true	false				
+marks	diamondThin	22	22	true	false				
+marks	doubleBlock	39	40	false	false				
+marks	ERone	24	24	false	false				
+marks	ERmandOne	25	25	false	false				
+marks	ERmany	27	27	false	false				
+marks	ERoneToMany	28	28	false	false				
+marks	ERzeroToOne	30	30	false	false				
+marks	ERzeroToMany	29	29	false	false				
+marks	dash	24	24	true	true				
+marks	baseDash	24	24	true	true				
+marks	cross	1	1	true	true				
+marks	circlePlus	1	1	true	true				
+marks	halfCircle	1	1	true	true				
+marks	async	1	1	true	true				
+marks	openAsync	1	1	true	true				
+marks	manyOptional	1	1	true	true				
+marks	none	0	0	false	false				
+marks	banana	0	0	false	false				
+marks		0	0	false	false				
+m_edge_r3_the_route_cells_are_one_and_one_for_right_angle_two_and_one_for_straight_and_one_and_two_for_curved						edgeStyle=orthogonalEdgeStyle;	1.0	1.0	right angle
+m_edge_r3_the_route_cells_are_one_and_one_for_right_angle_two_and_one_for_straight_and_one_and_two_for_curved							2.0	1.0	straight, no style
+m_edge_r3_the_route_cells_are_one_and_one_for_right_angle_two_and_one_for_straight_and_one_and_two_for_curved						edgeStyle=none;	2.0	1.0	straight, none
+m_edge_r3_the_route_cells_are_one_and_one_for_right_angle_two_and_one_for_straight_and_one_and_two_for_curved						curved=1;	1.0	2.0	curved
+m_edge_r3_the_route_cells_are_one_and_one_for_right_angle_two_and_one_for_straight_and_one_and_two_for_curved						edgeStyle=orthogonalEdgeStyle;curved=1;	1.0	2.0	curved over right angle

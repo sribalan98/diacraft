@@ -9,7 +9,7 @@ The crop stencils and **Residential Electrical Clipart** hold pictures made by o
 
 ## Crop stencils
 
-The 250 plants of five stencils under **More Shapes**, **Maps and Floor Plans**, are adaptations of Open Crop Icons by OpenFarm contributors, at https://github.com/openfarmcc/open-crop-icons/tree/d41f1197a14bb82f12037dc47585152ae1e3074f, under CC0-1.0:
+The 250 plants of five stencils under **More Shapes**, **Maps and Floor Plans**, are adaptations of Open Crop Icons by OpenFarm contributors, at https://github.com/openfarmcc/open-crop-icons, under CC0-1.0:
 
 - **Flowers**, 13 plants.
 - **Field and Fibre Crops**, 16 plants.
@@ -17,7 +17,7 @@ The 250 plants of five stencils under **More Shapes**, **Maps and Floor Plans**,
 - **Vegetables**, 103 plants.
 - **Fruit**, 26 plants.
 
-A crop master's comment names its file in Open Crop Icons and CC0-1.0.
+A crop master's comment names its file in Open Crop Icons and CC0-1.0. [DiaCraft's attribution list](https://github.com/intergrado/diacraft/blob/HEAD/ATTRIBUTION.md) names the version of Open Crop Icons that DiaCraft uses.
 
 ## Residential Electrical Clipart
 

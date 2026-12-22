@@ -12,10 +12,10 @@ use diacraft_engine::Session;
 use diacraft_testkit::package::{PageSpec, VsdxBuilder, shape};
 use serde_json::json;
 
-use crate::connect_whole::{box_of, end_at, id_of, num_on, on_outline, opened, reopened};
-use crate::edit::doc;
-use crate::edit_foreign::Dir;
-use crate::odg_build::{Dir as OdgDir, Drawing, id_of as odg_id_of, open_drawing};
+use crate::draw::connect::connectors::connect_whole::{box_of, end_at, id_of, num_on, on_outline, opened, reopened};
+use crate::draw::shapes::edit::doc;
+use crate::draw::shapes::edit_foreign::Dir;
+use crate::support::odg_build::{Dir as OdgDir, Drawing, id_of as odg_id_of, open_drawing};
 use crate::{check_session, run};
 
 /// The formula of the begin's cells and of the end's (the end's own trigger first, then the other end's, then `WalkPreference`).
@@ -36,6 +36,7 @@ const PLAIN_ENDS: [&str; 6] = ["BeginX", "BeginY", "EndX", "EndY", "BegTrigger",
 
 /// The six cells of connector 3 as page `xml` holds them: the formula, the value and the unit of each, or `None` for a cell it does not hold.
 type EndCells = Vec<(&'static str, Option<(Option<String>, Option<String>, Option<String>)>)>;
+
 /// The text of the first page of the VSDX file at `path`.
 pub(crate) fn page_xml(path: &str) -> String {
     page_part(&std::fs::read(path).unwrap())
@@ -323,7 +324,7 @@ fn a_drawing_read_from_an_odg_file_is_saved_to_vsdx_with_the_glue_formulas_and_t
     let d = doc(&back);
     let corners = diacraft_engine::draw::shape_corners(d, page_id, a).unwrap();
     let begin = (num_on(d, page_id, c, "BeginX"), num_on(d, page_id, c, "BeginY"));
-    assert!(crate::connect_whole::on_box(corners, begin), "the begin {begin:?} is on the moved box {corners:?}");
+    assert!(crate::draw::connect::connectors::connect_whole::on_box(corners, begin), "the begin {begin:?} is on the moved box {corners:?}");
     assert_eq!(check_session(&back), Ok(()));
 }
 
@@ -381,8 +382,8 @@ fn a_file_with_plain_end_values_is_not_changed_by_a_save_with_no_edit() {
 #[test]
 fn autoconnect_from_a_group_writes_the_formulas_and_the_triggers_of_both_ends() {
     let mut s = crate::blank_session();
-    let a = crate::edit::drop_shape(&mut s, "rectangle", 2.0, 4.0);
-    let b = crate::edit::drop_shape(&mut s, "ellipse", 3.5, 4.0);
+    let a = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 2.0, 4.0);
+    let b = crate::draw::shapes::edit::drop_shape(&mut s, "ellipse", 3.5, 4.0);
     let group = u32::try_from(run(&mut s, "shape.group", json!({"ids": [a, b]}))["id"].as_u64().unwrap()).unwrap();
     let made = run(&mut s, "connector.autoconnect", json!({"from": group, "direction": "right"}));
     let (connector, copy) = (u32::try_from(made["connector"].as_u64().unwrap()).unwrap(), u32::try_from(made["id"].as_u64().unwrap()).unwrap());
@@ -394,8 +395,8 @@ fn autoconnect_from_a_group_writes_the_formulas_and_the_triggers_of_both_ends() 
 
 #[test]
 fn halving_the_points_of_a_shape_leaves_an_end_glued_to_the_whole_with_the_formulas_and_the_trigger() {
-    use crate::conn_points::act;
-    use crate::conn_points_edges::{page_of, rectangle, session_with};
+    use crate::draw::connect::conn_points::conn_points::act;
+    use crate::draw::connect::conn_points::conn_points_edges::{page_of, rectangle, session_with};
     let mut s = session_with(page_of(vec![rectangle(1, 2.0, 1.0)]));
     act(&mut s, 1, "double", json!({"edge": 2}));
     let c = id_of(&run(&mut s, "connector.add", json!({"from": {"id": 1, "point": 0}, "to": {"x": 5.0, "y": 1.5}})));
@@ -413,8 +414,8 @@ fn halving_the_points_of_a_shape_leaves_an_end_glued_to_the_whole_with_the_formu
 fn reversing_a_connector_turns_the_formulas_and_the_trigger_with_the_end() {
     // From the whole of a group to a free place: reversed, the free place is the begin and the whole of the group the end, and the end's cells hold the end's form of the formula.
     let mut s = crate::blank_session();
-    let a = crate::edit::drop_shape(&mut s, "rectangle", 2.0, 4.0);
-    let b = crate::edit::drop_shape(&mut s, "ellipse", 3.5, 4.0);
+    let a = crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", 2.0, 4.0);
+    let b = crate::draw::shapes::edit::drop_shape(&mut s, "ellipse", 3.5, 4.0);
     let group = u32::try_from(run(&mut s, "shape.group", json!({"ids": [a, b]}))["id"].as_u64().unwrap()).unwrap();
     let c = id_of(&run(&mut s, "connector.add", json!({"page": 1, "from": {"id": group}, "to": {"x": 9.0, "y": 6.0}})));
     run(&mut s, "connector.reverse_ends", json!({"id": c}));
@@ -533,7 +534,6 @@ fn plain_glue_file(marked: bool) -> Vec<u8> {
     let connects = r#"<Connect FromSheet="3" FromCell="BeginX" FromPart="9" ToSheet="1" ToCell="PinX" ToPart="3"/><Connect FromSheet="3" FromCell="EndX" FromPart="12" ToSheet="2" ToCell="PinX" ToPart="3"/>"#;
     VsdxBuilder::new().page(PageSpec::new(1, "Page-1").shapes(&shapes).connects(connects)).build()
 }
-
 
 fn end_cells(xml: &str) -> EndCells {
     PLAIN_ENDS.iter().map(|name| (*name, cell_tag(xml, 3, name).map(|t| (attr(&t, "F"), attr(&t, "V"), attr(&t, "U"))))).collect()

@@ -55,6 +55,7 @@ __attribute__((destructor)) static void said(void) {
 
 /// What to do about it, in the message of a failure.
 const FIX: &str = "a stencil's numbers come from the functions of `stencil::maths` (engine) and `maths` (calc), never from `f64::sin` and its kin";
+
 fn index_files(dir: &Path) -> BTreeSet<String> {
     std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).filter(|name| name.ends_with(".tsv")).collect()
 }
@@ -94,7 +95,6 @@ fn with_other_maths(mode: &str) -> (Vec<String>, Vec<String>) {
     std::fs::remove_dir_all(&dir).unwrap();
     (differ, called)
 }
-
 
 #[test]
 fn the_files_are_the_same_where_hypot_is_made_with_a_fused_multiply_add() {

@@ -1,3 +1,5 @@
+use super::super::super::package::parts::*;
+use crate::Limits;
 
 #[test]
 fn a_flat_document_is_both_parts_and_borrowed() {

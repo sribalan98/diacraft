@@ -1,3 +1,7 @@
+use std::collections::BTreeSet;
+
+use super::*;
+use crate::stencil::fixtures::registered;
 
 #[test]
 fn every_folder_has_its_own_id_a_name_from_the_table_and_a_short_path() {
@@ -61,6 +65,7 @@ fn a_loop_of_parents_ends() {
     assert_eq!(ONE.path().len(), MAX_FOLDER_DEPTH);
 }
 
+/// The folders the stencil batches share are written once, each with the name and the parent it has.
 #[test]
 fn the_folders_the_stencil_batches_share_are_written_once_with_their_parents() {
     let shared: [(&str, &str, Option<&str>); 18] = [

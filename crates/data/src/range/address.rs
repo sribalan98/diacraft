@@ -1,3 +1,4 @@
+//! One-based locations as recorded in the workbook.
 
 /// One-based locations as recorded in the workbook.
 #[derive(Clone, Copy, Debug)]
@@ -22,3 +23,6 @@ impl Address {
     }
 }
 
+#[cfg(kani)]
+#[path = "../../../../kani-tests/crates/data/src/range/address/kani_proofs.rs"]
+mod kani_proofs;

@@ -1,3 +1,6 @@
+use super::super::tests::{A, B, C, doc_with, master};
+use super::Identity;
+
 #[test]
 fn identity_counts_the_ids_of_the_masters_of_a_document() {
     let from = doc_with(vec![
@@ -12,4 +15,3 @@ fn identity_counts_the_ids_of_the_masters_of_a_document() {
     assert_eq!(Identity::within(&from, 3), Identity { unique_is_unique: false, base_is_unique: false }, "no id says nothing");
     assert_eq!(Identity::within(&from, 9), Identity { unique_is_unique: false, base_is_unique: false });
 }
-

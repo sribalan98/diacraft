@@ -1,9 +1,14 @@
+//! Where the files are and which DiaCraft this is.
 
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
 use eframe::wgpu::Backend;
 
 use crate::graphics::{Key, key_of};
+
+use super::{Marker, remove};
 
 /// The first line of both files.
 pub const HEADER: &str = "diacraft-graphics 1";
@@ -304,3 +309,4 @@ fn read_text(file: &mut File) -> Result<String, String> {
         return Err(format!("it is longer than {MOST_FILE_BYTES} bytes"));
     }
     String::from_utf8(bytes).map_err(|_| "it is not text".to_owned())
+}

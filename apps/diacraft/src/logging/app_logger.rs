@@ -1,6 +1,14 @@
+//! The installed logger: a [`Filter`], standard error and a [`Sink`].
+
+use std::fs::File;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::SystemTime;
 
 use diacraft_engine::shown;
+
+use super::{Filter, Sink};
 
 /// The most characters of a record's message one line holds, as in the CLI's logger.
 const MOST_CHARS: usize = 2000;
@@ -16,6 +24,7 @@ pub const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// The installed logger: a [`Filter`], standard error and a [`Sink`].
 pub struct AppLogger {
+    pub(super) filter: Filter,
     stderr: bool,
     sink: Mutex<Sink>,
     /// The log file this run made, for the message of a start that failed (`failure`).
@@ -149,4 +158,3 @@ pub fn format_line(time: &str, level: log::Level, thread: &str, target: &str, me
     let message = shown(message.strip_suffix('\n').unwrap_or(message), MOST_CHARS);
     format!("{time} {level:<5} [{thread}] {target}: {message}\n")
 }
-

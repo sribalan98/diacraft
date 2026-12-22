@@ -1,4 +1,4 @@
-//! The formulas a path drawn with the tools holds (`docs/editing-commands.md`): a share of 0 or 1 written out as `Width*0`, `Width*1`, `Height*0` and
+//! The formulas a path drawn with the tools holds (`docs/commands/draw.md`): a share of 0 or 1 written out as `Width*0`, `Width*1`, `Height*0` and
 //! `Height*1`, and the closing row of a closed path holding `Geometry1.X1` and `Geometry1.Y1`, which a vertex edit, Update Alignment Box and a save keep. Lengths are paper inches
 //! on a page of the default scale, where they are the cells' own.
 
@@ -6,9 +6,9 @@ use diacraft_doc::{CellName, Document};
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::draw_tools::{kinds, near, near_p, on_page, rows, shape_of};
-use crate::edit::{doc, id_of};
-use crate::native_common::{Dir, opened};
+use crate::draw::pen::draw_tools::{kinds, near, near_p, on_page, rows, shape_of};
+use crate::draw::shapes::edit::{doc, id_of};
+use crate::support::native_common::{Dir, opened};
 use crate::{blank_session, check_session, run};
 
 const RELATIVE: [&str; 5] = ["RelMoveTo", "RelLineTo", "RelLineTo", "RelLineTo", "RelLineTo"];
@@ -331,5 +331,5 @@ fn a_saved_rectangle_reads_back_with_the_same_rows() {
 
 /// A cell of shape `id` on the first page, by inheritance.
 fn num(d: &Document, id: u32, cell: &str) -> f64 {
-    crate::draw_tools::num_of(d, id, cell)
+    crate::draw::pen::draw_tools::num_of(d, id, cell)
 }

@@ -1,3 +1,5 @@
+use super::*;
+
 #[test]
 fn a_name_is_cut_at_the_end_of_a_character() {
     // Three-byte characters after a three-byte prefix: byte 128 falls inside one, so the cut is at 126.

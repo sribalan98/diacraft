@@ -1,4 +1,4 @@
-use crate::stencils::{Textures, paint, save_png};
+use crate::stencils::stencils::{Textures, paint, save_png};
 use crate::support::{Rest, TempDir, Window, fast_window_with, press};
 use diacraft_engine::Session;
 use diacraft_ui_egui::{DiacraftApp, canvas::picture::REST_AFTER, render_worker::bundled_drawer};

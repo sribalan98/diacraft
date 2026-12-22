@@ -1,13 +1,14 @@
 //! One file dialog at a time.
 //!
-//! The window has seven ways to ask the person for a file or a name: Open, Save As, Export, a picture to insert, a stencil to open, a PDF to print to and a file for a hyperlink to point at. The desktop shows a
-//! system dialog on a thread of its own for each, and the browser a chooser the page answers later or the window's own card that names a file. Each had a guard against its own
+//! The window has many ways to ask the person for a file or a name: Open, Save As, Export, a picture to insert, a stencil to open, a PDF to print to, a file for a hyperlink to point at, the drawing to
+//! compare with and the file of its results, a data file, an employee file, the file of a report and a dictionary. The desktop shows a system dialog on a thread of its own for
+//! each, and the browser a chooser the page answers later or the window's own card that names a file (`chooser.rs`). Each had a guard against its own
 //! second start and none against the others, so File, Open, then Save As, then Export started three dialogs at once (the desktop's dialog service held six requests).
 //! **While one of them is on the screen, the others are refused**: their buttons are greyed, their keys do nothing but say why, and a program that asks for one through a command is
 //! told which is open. `ui.inspect` names it (`fileDialog` in the window state).
 
 use crate::app::DiacraftApp;
-use crate::file_host::Purpose;
+use crate::host::file_host::Purpose;
 
 /// A file dialog of the window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +27,18 @@ pub enum FileDialog {
     Print,
     /// The Hyperlinks dialog's Local File: the file a link points at.
     LinkFile,
+    /// Compare Drawings, Browse: the other drawing.
+    CompareDrawing,
+    /// The Compare pane's Save Results: the file of the results.
+    CompareResults,
+    /// Quick Import and the Data Selector, Browse: the file of the data.
+    DataFile,
+    /// The Organization Chart Wizard, Browse: the file of the employees.
+    EmployeeTable,
+    /// The report dialog, Browse: the file of the report.
+    ReportFile,
+    /// The Language window, Add Dictionary: the dictionary file.
+    Dictionary,
 }
 
 impl FileDialog {
@@ -39,6 +52,12 @@ impl FileDialog {
             FileDialog::Stencil => "stencil",
             FileDialog::Print => "print",
             FileDialog::LinkFile => "linkFile",
+            FileDialog::CompareDrawing => "compareDrawing",
+            FileDialog::CompareResults => "compareResults",
+            FileDialog::DataFile => "dataFile",
+            FileDialog::EmployeeTable => "employeeTable",
+            FileDialog::ReportFile => "reportFile",
+            FileDialog::Dictionary => "dictionary",
         }
     }
 
@@ -52,6 +71,12 @@ impl FileDialog {
             FileDialog::Stencil => "The dialog that chooses a stencil",
             FileDialog::Print => "The dialog that names the PDF",
             FileDialog::LinkFile => "The Link to File dialog",
+            FileDialog::CompareDrawing => "The dialog that chooses the drawing to compare",
+            FileDialog::CompareResults => "The Save Results dialog",
+            FileDialog::DataFile => "The dialog that chooses a data file",
+            FileDialog::EmployeeTable => "The dialog that chooses an employee file",
+            FileDialog::ReportFile => "The dialog that names the report's file",
+            FileDialog::Dictionary => "The dialog that chooses a dictionary",
         }
     }
 }
@@ -62,7 +87,7 @@ impl DiacraftApp {
     pub fn file_dialog(&self) -> Option<FileDialog> {
         if self.open_dialog_open() {
             Some(FileDialog::Open)
-        } else if self.save_dialog_open() || self.name_card_for(Purpose::Save) {
+        } else if self.save_dialog_open() || self.name_card_for(Purpose::Save) || self.name_card_for(Purpose::SaveStencil) {
             Some(FileDialog::Save)
         } else if self.export_dialog_open() || self.name_card_for(Purpose::Export) {
             Some(FileDialog::Export)
@@ -75,7 +100,8 @@ impl DiacraftApp {
         } else if self.link_file_dialog_open() {
             Some(FileDialog::LinkFile)
         } else {
-            None
+            // A chooser that no field above holds: one of a dialog of the window.
+            self.chooser_up()
         }
     }
 
@@ -117,5 +143,5 @@ fn dialog_change(was: Option<FileDialog>, now: Option<FileDialog>) -> Vec<String
 }
 
 #[cfg(test)]
-mod tests {
-}
+#[path = "../../../../unit-tests/crates/ui-egui/src/files/file_dialog/tests.rs"]
+mod tests;

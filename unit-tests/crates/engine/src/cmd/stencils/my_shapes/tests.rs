@@ -79,3 +79,12 @@ fn a_position_that_is_no_master_is_refused_in_words() {
     assert_eq!(add_copy(&mut target, &picked, "Mine").unwrap_err(), "the stencil has no such master");
     assert!(target.masters.is_empty());
 }
+
+/// A copy is named as the master was: its `Name`, and its `NameU` where the `Name` is blank, as a listing names it. Catches a blank `Name` that is taken before its
+/// `NameU` and gives the copy the name `Master`.
+#[test]
+fn a_copy_of_a_master_with_a_blank_name_takes_its_universal_name() {
+    let master =
+        diacraft_doc::Master { name: Some(std::sync::Arc::from(" ")), name_u: Some(std::sync::Arc::from("Bolt")), ..diacraft_doc::Master::default() };
+    assert_eq!(super::copy::name_of_master(&master), "Bolt");
+}

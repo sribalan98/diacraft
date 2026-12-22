@@ -1,0 +1,11 @@
+case	name	value
+diff_entry	/_rels/.rels	Element
+diff_entry	/docProps/app.xml	Text
+diff_entry	/docProps/core.xml	Text
+diff_entry	/docProps/thumbnail.emf	MissingPart
+diff_entry	PAGE1	Value
+diff_entry	PAGE1	Value
+custom	Name	some text
+custom	Count	007
+custom	Flag	true
+custom	Added	v

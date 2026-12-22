@@ -1,11 +1,11 @@
 //! The fuzz target `paste_data` of `crates/engine/fuzz` run here: the law of its library (`fuzz/src/lib.rs`, included below) held to hand-made hostile inputs
 //! and to random ones: an input is accepted or refused, and nextest's 120-second limit ends a hang.
 
+#[path = "../../../../../../crates/engine/fuzz/src/lib.rs"]
+pub mod law;
+
 use diacraft_engine::external::{self, Kind, MAX_MARKUP_BYTES, Read};
 use proptest::prelude::*;
-
-#[path = "../../fuzz/src/lib.rs"]
-pub mod law;
 
 /// The law over `input`, which ends soon whatever it holds.
 fn bounded(input: &[u8]) {
@@ -18,6 +18,7 @@ fn pick(kind: Kind) -> u8 {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the law's kind table holds fewer than 256 kinds")]
 fn crafted_data_of_every_kind_holds_the_law() {
     let heads: [(Kind, &[u8]); 9] = [
         (Kind::CfHtml, b"Version:0.9\r\nStartHTML:-1\r\nEndHTML:-1\r\nStartFragment:0000000000\r\nEndFragment:0000000099\r\n<p>x"),

@@ -15,6 +15,7 @@ fn titles(prefix: &str, names: &[&str]) -> RawElement {
 
 fn texts(titles: &RawElement) -> Vec<String> {
     let Some(RawNode::Element(vector)) = titles.children.first() else { return Vec::new() };
+    vector.children.iter().filter_map(|n| element_of(n, "lpstr")).map(|e| e.text()).collect()
 }
 
 fn size(titles: &RawElement) -> Option<String> {
@@ -80,6 +81,7 @@ fn counted(heading: &RawElement) -> Vec<String> {
         .iter()
         .filter_map(|n| element_of(n, "variant"))
         .filter_map(|v| v.children.iter().find_map(|c| element_of(c, "i4").or_else(|| element_of(c, "int"))))
+        .map(|e| e.text())
         .collect()
 }
 
@@ -155,6 +157,7 @@ fn lists_that_do_not_agree_with_themselves_are_left_and_lists_that_agree_are_rea
     );
 }
 
+/// The text of a time, chrono to jiff, at the ends of the calendar, pinned before the change (what chrono wrote) and unchanged by it. A year before 1 is a minus
 /// sign and four digits (`-0001`), the way W3CDTF and XML Schema write one.
 #[test]
 fn a_time_is_w3cdtf_text_at_the_ends_of_the_calendar_as_it_was() {

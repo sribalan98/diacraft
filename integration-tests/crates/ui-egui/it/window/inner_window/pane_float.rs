@@ -6,8 +6,8 @@ use serde_json::{Value, json};
 
 use diacraft_ui_egui::Pane;
 
-use crate::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{at, drag_tile_to, edit_window, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, button, click, drag, move_to, run_command};
 
 fn rect_of(w: &Window, name: &str) -> Rect {
@@ -334,7 +334,7 @@ fn a_number_typed_in_a_pane_is_sent_when_the_pane_floats() {
     // No Enter: the box still holds the keyboard when the pane floats.
     run_command(&mut w, "window.paneFloat", json!({"pane": "size_position", "floating": true}));
     w.rest();
-    let width = crate::editing::frame_of(&w, id).2;
+    let width = crate::edit::text::editing::frame_of(&w, id).2;
     assert!((width - 3.0).abs() < 1e-6, "the width typed was sent: {width}");
 }
 
@@ -364,7 +364,7 @@ fn f6_reaches_each_pane_and_alt_space_opens_its_menu() {
 #[test]
 #[ignore = "writes pictures of floating panes to PANE_FLOAT_DUMP, for a person to look at"]
 fn a_look_at_floating_panes() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("PANE_FLOAT_DUMP").expect("PANE_FLOAT_DUMP names the folder to write to"));
     for (size, width) in [([1280.0_f32, 800.0_f32], "wide"), ([480.0, 320.0], "small")] {
         for theme in ["light", "dark"] {

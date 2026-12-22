@@ -1,44 +1,61 @@
 # Scene JSON import
 
-Open a supported scene or saved clipboard JSON file as a new editable drawing. The drawing chooser includes `.excalidraw` and `.json`; recognition uses content, including when another filename is used. The source is never a save baseline. Save offers the Excalidraw type first, with the file's name, and asks before it replaces a file; what a scene keeps of a drawing is in [File format parity](file-format-parity.md#excalidraw-scenes).
+DiaCraft opens an Excalidraw scene, or a saved clipboard envelope, as an untitled drawing of editable shapes. The chooser
+lists `.excalidraw` and `.json`, but the contents decide, whatever the name, the clipboard type
+`excalidraw-api/clipboard` included. The version is not read, as the source editor does not read it, so a scene of any
+version, or of none, opens.
 
-Scenes and clipboard envelopes are recognised by their content, the clipboard type the source editor's programming interface writes (`excalidraw-api/clipboard`) included, and the version is not read, as the source editor does not read it: a scene of any version, or with none, opens. A scene copied in the source editor also pastes into the drawing that is open, as shapes ([Editing commands](editing-commands.md)). Libraries, compressed payloads, wrapped JSON strings and scene-bearing pictures are outside this importer.
+The source file is never the drawing's own file. Save offers the Excalidraw type first, with the file's name, and asks
+before it replaces a file. What a scene keeps of a drawing is in [File format parity](file-format-parity.md#excalidraw-scenes).
+A scene copied in the source editor also pastes into the open drawing as shapes. Libraries, compressed payloads, wrapped
+JSON strings and pictures that carry a scene are not read.
 
 ## Mapping
 
 | Source content | Editable result and limits |
 |---|---|
-| Rectangles, ellipses, diamonds | Native geometry and ShapeSheet cells; saved position and rotation preserved; page fitting includes stroke width. An ellipse with an `arc` of less than a whole turn is the wedge between its centre and the arc, its angles read as seen from the centre; an `arc` that cannot be read leaves the whole ellipse and is counted |
-| Rounded corners | A rectangle or diamond with a `roundness` object gets `Rounding` of the editor's radius: types 1 and 2 take a quarter of the shorter side (a diamond's half width), type 3 its `value` or 32 px, or a quarter of a side too short for it. DiaCraft draws circular arcs where the editor draws curves, counted. An older file's `strokeSharpness` `round`, with no `roundness` object, is read as type 1 on rectangles, pictures and embeds and type 2 otherwise |
-| Text | Editable Unicode text, alignment, line height and saved line breaks. A text with no font family gets family 5 (Excalifont), and one with no line height gets its family's own (1.15 for families 2, 7 and 9, 1.2 for family 3, 1.25 otherwise). An older text's `font` (such as `20px Virgil`) gives its size and family, in place of `fontSize` and `fontFamily`; one that cannot be read is counted. Unavailable fonts use the normal fallback |
-| Appearance | Solid colours in every CSS form (`#rgb`, `#rgba`, `#rrggbb`, `#rrggbbaa`, colour names, `rgb()`, `rgba()`, `hsl()`, `hsla()`); a colour's alpha multiplies the element's opacity and an alpha of 0 is transparent; an unreadable colour takes the default and is counted. A stroke with no colour is `#1e1e1e`, and one with no width, or width 0, is 2 px. Dash patterns are kept, and a dashed or dotted line is 0.5 px wider than its stroke width, as the editor draws it; sketch marks use clean geometry (counted for every element whose roughness is above 0, which it is when left out) and patterned fills use a solid background colour |
-| Groups | Consistent contiguous memberships become native groups; conflicting or interleaved memberships flatten to preserve drawing order |
-| Lines and arrows | Saved path points become native fixed paths and native line ends, the old `crowfoot_*` names included; a `bar` end is counted as approximate, since the native crossbar sits a little back from the end; curves use straight segments through the saved points |
-| Bindings | Only an arrow's bindings attach, as in the source editor; a line's are ignored. Supported targets (rectangles, ellipses, diamonds, texts and pictures) receive native connection points at the saved endpoint, including points outside their outline; missing or unsuitable targets leave free ends |
-| Bound text | One editable label peer follows its owner (a rectangle, ellipse, diamond or arrow, never a line) through native geometry formulas, including shared moves, rotation and ungrouping; along an arrow the label's own `labelPosition` places it. A text with no `containerId` that one of those shapes lists is that shape's label (the first to list it). Orphan or degenerate-route labels stay free text |
-| Freehand and closed line polygons | Editable vector paths with resize formulas and round caps, as wide as the editor draws a stroke: 4.25 times its stroke width, or 1.4 times for a constant-width one; pen taps become editable dots of that diameter using the stroke colour and opacity; pressure and smoothing use a clean fixed-width approximation. A line or stroke of three points or more with a fill colour, ending within 8 px of its start, is closed and filled |
-| Embedded PNG and JPEG pictures | Bounded validated pixels, original encoded media and shared media objects; placement, rotation and flips remain editable |
-| Crops and picture opacity | Crops show the whole embedded picture in its saved frame; separate picture opacity is not applied, while embedded pixel alpha survives |
-| Frames | Editable named boundary shapes drawn in the editor's fixed frame style (`#BBBBBB`, 2 px, no fill), whatever their own stroke fields say; a frame with no name reads "Frame" and a magic frame "AI Frame". Safe contiguous memberships group, while nested, conflicting or interleaved memberships stay separate |
-| Frame clipping | Approximated: all source content remains visible, including outside children and crossing arrows. The name uses native shape text rather than an external frame heading |
-| Page colour | A native background page behind the drawing, in any CSS form and with the colour's alpha, following page size with an independent background for a duplicated page; white makes none; transparent colour uses the normal paper/export settings and is reported |
-| Sticky notes | A filled rectangle, counted as approximated; its label is a text of its own and stays free text (tying it to the note is later work) |
-| Embeds | `iframe` and `embeddable` elements are inert editable boxes retaining the type and available display text; no HTML or embedded program executes |
-| Unknown elements | An element of a type the source editor does not know is left out, as the editor leaves it out, and counted. The old name `draw` is read as a line; the editor's selection helper is ignored |
-| Damaged or unusual input | Opened as the source editor opens it, each repair counted on the card: no `elements` is an empty drawing; a missing or repeated element id gets a new id that no other element of the file has (a reference to a repeated id means the first element); a missing position or size is 0; a negative size is turned positive; a line or arrow with fewer than two points gets two default points and a freehand stroke with none is left out; a label position is held within 0 to 1; a text listed by two shapes keeps the owner it names. A file is refused only when it is not JSON or not an object, has `elements` that is not a list, or passes a budget below |
-| Identity | Each shape keeps its element's `id`, and its `seed` when that is a whole number, in the `User` rows `excalidraw_id` and `excalidraw_seed`, so that a save as a scene gives them back. An id the import made is not kept |
-| Links and locks | Supported HTTP, HTTPS and mail links remain ordinary hyperlinks; unsafe schemes are dropped. Locked shapes get every lock, selection included, as a locked draw.io shape does |
+| Rectangles, ellipses, diamonds | Native geometry and ShapeSheet cells, with the saved position and rotation; page fitting includes the stroke width. An ellipse with an `arc` of less than a whole turn is the wedge between its centre and the arc. |
+| Rounded corners | A `roundness` object gives `Rounding` of the editor's radius: a quarter of the shorter side for types 1 and 2, and `value` or 32 px for type 3. Circular arcs stand in for the editor's curves, counted. |
+| Text | Editable Unicode text, alignment, line height and saved line breaks. A text with no font family gets Excalifont, and one with no line height gets its family's own. Missing fonts use the normal fallback. |
+| Older files | `strokeSharpness: round` reads as rounded corners, a text's `font` (such as `20px Virgil`) as its size and family, the type `draw` as a line and `crowfoot_*` line ends as the native ends. |
+| Colours | Every CSS form of a solid colour; its alpha multiplies the element's opacity. An unreadable colour takes the default and is counted. A stroke with no colour is `#1e1e1e`, and one with no width is 2 px. |
+| Strokes and fills | Dash patterns are kept, a dashed or dotted line 0.5 px wider, as the editor draws it. Sketchy strokes use clean geometry and patterned fills a solid colour, each counted. |
+| Groups | Consistent contiguous memberships become native groups; conflicting or interleaved memberships flatten to keep the drawing order. |
+| Lines and arrows | Saved points become native fixed paths and native line ends; a curve is straight segments through its points. A `bar` end is counted as approximate. |
+| Bindings | Only an arrow's bindings attach, as in the source editor. A rectangle, ellipse, diamond, text or picture gets a native connection point at the saved end; a missing or unsuitable target leaves a free end. |
+| Bound text | One editable label follows its owner, a rectangle, ellipse, diamond or arrow, through moves, rotation and ungrouping; `labelPosition` places it along an arrow. An orphan label stays free text. |
+| Freehand | Editable vector paths with round caps, as wide as the editor draws them; a pen tap is a dot. Pressure and smoothing become a fixed width. A filled line that ends within 8 px of its start is closed. |
+| Pictures | Embedded PNG and JPEG data, validated and bounded; placement, rotation and flips stay editable. A crop shows the whole picture in its saved frame, and a separate picture opacity is not applied. |
+| Frames | A named boundary shape in the editor's frame style (`#BBBBBB`, 2 px, no fill), whose contiguous members group. Clipping is approximated: everything stays visible, children outside the frame included. |
+| Page colour | A native background page in that colour. White makes none, and a transparent colour is reported. |
+| Sticky notes | A filled rectangle, counted as approximated; its label stays free text. |
+| Embeds | `iframe` and `embeddable` elements become inert boxes that keep their type and text; nothing in them runs. |
+| Unknown elements | Left out, as the editor leaves them out, and counted. The editor's selection helper is ignored. |
+| Damaged input | Opened as the source editor opens it, each repair counted: no `elements` is an empty drawing, a missing or repeated id gets one of its own, and a missing position or size is 0. |
+| Identity | Each shape keeps its element's `id` and whole-number `seed` in the `User` rows `excalidraw_id` and `excalidraw_seed`, so a save as a scene gives them back. |
+| Links and locks | HTTP, HTTPS and mail links stay hyperlinks; other schemes are dropped. A locked element gets every lock, selection included. |
 
-The import card and command results count approximations and include bounded escaped examples. Bindings use native editing rules, including the existing fixed-path endpoint-following rules; movement, font metrics, label rotation and line-end dimensions may differ from the source editor. No new router runs during import. Source camera, tool, selection, collaboration and preference state are not imported.
+The import card and the command results count each approximation, with short escaped examples. Bound ends and labels
+follow DiaCraft's own editing rules, so movement, font metrics, label rotation and line ends may differ from the source
+editor. No router runs during the import. The source's camera, tool, selection, collaboration and preference state are
+not read.
 
-## Limits and safety
+## Limits
 
-Inputs are treated as hostile. Admission limits include 64 MiB input, 100,000 elements, 20,000 points per element, one million total points, 64 levels of JSON/group nesting, 1 MiB in each text field of an element (its text, original text, link and name) and 256-byte IDs. Embedded images have individual and total byte/pixel caps. The reader additionally charges temporary memory, native cells, media and deterministic work; an input below one individual cap may still exceed a combined cap. Callers can lower limits. Work and live-memory grants are checked before allocation; temporary buffers and map comparisons are conservatively priced. Source identity comparisons are charged before insertion, and the remaining index work is reserved before media reference tables are constructed. Visible element bounds are computed once and shared by group planning; `bounds_points` counts their point visits. JPEG admission also prices padded coefficient planes, row buffers, metadata and repeated scans before decoding. Unused PNG text and colour-profile metadata are not decoded. Decoder scratch is charged even for tiny pictures, and reused media is charged once. These combined allowances can refuse a drawing whose individual fields are below their caps.
+Input is treated as hostile. A file is refused past 64 MiB, 100,000 elements, 20,000 points in an element or a million in
+all, 64 levels of nesting, 1 MiB in a text field or 256 bytes in an id. It is refused too when it is not JSON or not an
+object, or when its `elements` is not a list. Pictures have caps of their own, by bytes and by pixels.
 
-Only referenced embedded PNG/JPEG data URLs are decoded. Remote image addresses, unsupported codecs and damaged images produce reported placeholders; resource exhaustion refuses the whole import. Reader and engine finish admission happen before replacing the current document. A refused open keeps the existing drawing and history.
+The reader also charges its memory and work as it goes, so a file can be refused for the sum when no single field is
+past its cap. Callers can lower every limit.
 
-## Commands and verification
+Only the PNG and JPEG data the elements refer to is decoded. A remote picture address, another codec or a damaged picture
+becomes a placeholder, reported. The whole import is checked before it replaces the open drawing, so a refused open keeps
+the drawing and its undo history.
 
-Use `file.open` through the UI, engine registry or MCP. Command-line `convert` supports native, VSDX and OpenDocument drawing output; `export` supports PNG, SVG and PDF. The source has no writable baseline, and Save directs the person to Save As. Explicit Save As follows the selected destination and format: scene extensions cannot be written, but an input named with a writable extension can be replaced if selected explicitly.
+## Opening and saving
 
-[Verification evidence](scene-json-import-evidence.md) records generated cases, commands, measured results and remaining acceptance work. Frame clipping, binding movement and appearance limitations require maintainer acceptance before using this feature as issue-closure evidence. Production availability does not imply that a containing build has been deployed.
+`file.open` opens a scene from the window, the engine's command registry or [MCP](mcp.md#files). The command line's
+`convert` and `export` take one too ([command line](cli.md#other-input-types)). A scene is written back one page at a
+time, as [File format parity](file-format-parity.md#excalidraw-scenes) says. [Parity evidence](parity-evidence.md#scene-json-import)
+lists what the tests cover, and [gaps](gaps.md) F238 what remains approximate.

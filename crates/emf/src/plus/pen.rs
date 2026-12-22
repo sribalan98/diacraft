@@ -1,5 +1,10 @@
+//! What a pen object says: its width in pixels, its caps and join, its mitre limit (with a mitre join), its dashes (the dash cap and the lengths in widths of the pen) and its colour.
+
+use crate::plus::{Data, VERSION};
+
 /// `LineCapType` (MS-EMFPLUS §2.1.1.18) and `LineJoinType` (§2.1.1.19).
 pub(crate) const CAP_FLAT: i32 = 0;
+
 /// `PenDataFlags` (MS-EMFPLUS §2.1.2.7): the start cap, the end cap, the join and the mitre limit are given.
 const PEN_START_CAP: u32 = 0x02;
 const PEN_END_CAP: u32 = 0x04;
@@ -15,6 +20,7 @@ const LINE_STYLE_CUSTOM: i32 = 5;
 
 /// `DashedLineCapType` (MS-EMFPLUS §2.1.1.10): flat and round.
 pub(crate) const DASH_CAP_FLAT: i32 = 0;
+
 /// What a pen object says: its width in pixels, its caps and join, its mitre limit (with a mitre join), its dashes (the
 /// dash cap and the lengths in widths of the pen) and its colour.
 #[derive(Clone, Debug, PartialEq)]
@@ -29,6 +35,7 @@ pub(crate) struct Pen {
 }
 
 impl Pen {
+    /// The pen's `PenDataFlags`: the join and `DashOffset` always; the start and end
     /// caps unless both are flat (the default); the mitre limit with a mitre join; and for a dashed pen `LineStyle`, the dash cap when it is
     /// not flat, and the lengths. `0x8E` round, `0x98` flat with a mitre, `0x1B8` and `0x1EE` dashed: the reference app's own values but for
     /// `LineStyle`.
@@ -82,3 +89,7 @@ impl Pen {
         d
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/emf/src/plus/pen/tests.rs"]
+mod tests;

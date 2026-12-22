@@ -19,11 +19,11 @@ const THEME_REL: &str = "http://schemas.openxmlformats.org/officeDocument/2006/r
 /// The first accent of the part below, and the scheme number its five components carry.
 const ACCENT1: &str = "5B9BD5";
 const SCHEME: u32 = 40;
+
 /// A part of the package, by its name inside the format's folder.
 fn at(rest: &str) -> String {
     format!("{DIR}/{rest}")
 }
-
 
 fn theme_bytes() -> Vec<u8> {
     let colours = ["111111", "FEFEFE", "44546A", "E7E6E6", ACCENT1, "ED7D31", "A5A5A5", "FFC000", "4472C4", "70AD47", "0563C1", "954F72"];

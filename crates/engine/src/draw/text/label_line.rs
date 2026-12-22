@@ -1,27 +1,22 @@
-//! **A label laid along its line**. A draw.io connector's label cell whose own `rotation` is within 3 degrees of
-//! the connector's line (taken modulo 180) is laid exactly along the path at its anchor, and follows the path whenever the connector is routed again:
+//! A label laid along its line: a draw.io connector's label whose own `rotation` is within 3 degrees of
+//! its line (modulo 180) is laid along the path at its anchor and follows the path whenever the connector is routed again.
 //!
-//! * the connector's text is given `TxtAngle` = `IF(FlipX=FlipY,0 deg,180 deg)+ANGLEALONGPATH(Geometry1.Path,<t>)+<h> deg`, and keeps its anchor in the four
-//!   `User` rows even where it is the default, so that puts the block back at the share `<t>` that the angle reads;
-//! * a label that is a text shape tied to the route is given `Angle` = `ANGLETOPAR(ANGLEALONGPATH(Sheet.<c>!Geometry1.Path,<t>),Sheet.<c>!PinX,PinX)+<h> deg`;
-//! * a label shape past the page's tied labels is given the value of that heading, which does not follow.
-//!
-//! `<h>` is 0 when the label reads along the path's way and 180 when it reads back, whichever is nearer the file's turn. The test is made **once**, on the path the
-//! finished drawing shows (the engine's route for a right-angle connector with no waypoints), so a later route does not make it again. An anchor within 1/100 px of
-//! a corner is tested against the leg before and the leg after, and takes the nearer (the earlier on a tie). A path of no length has no direction.
-//!
-//! **Cost.** Each label is two to four evaluations on its connector's cached cells, charged to the finish's budget of steps (a path of many rows costs its length for
-//! each), and one write and recalculation for the page. Past the budget the labels left keep the turn the file gave them.
+//! The connector's text is given `TxtAngle` = `IF(FlipX=FlipY,0 deg,180 deg)+ANGLEALONGPATH(Geometry1.Path,<t>)+<h> deg` and keeps its anchor in its
+//! four `User` rows; a text shape tied to the route is given `Angle` =
+//! `ANGLETOPAR(ANGLEALONGPATH(Sheet.<c>!Geometry1.Path,<t>),Sheet.<c>!PinX,PinX)+<h> deg`, and a label past the page's tied labels the value. `<h>`
+//! is 0 along the path's way and 180 back, whichever is nearer the file's turn. The test is made once, on the finished drawing's path, and an anchor
+//! within 1/100 px of a corner takes the nearer leg (the earlier on a tie). Each label costs two to four evaluations charged to the finish's budget,
+//! past which the labels left keep the file's turn.
 
 use diacraft_calc::{Budget, Changes, EvalOptions, EvalResult, OperandMode, Value as Calc, evaluate_text_with};
 use diacraft_doc::{Cell, CellAddr, CellEdit, CellWrite, Document, SheetRef, Value, WriteOrigin};
 
-use super::Problem;
-use super::label::{self, Anchored};
-use super::scan::Located;
-use super::settle::commit_within;
+use crate::draw::Problem;
+use crate::draw::label::{self, Anchored};
+use crate::draw::scan::Located;
+use crate::draw::settle::commit_within;
 
-/// How far a label's turn may be from its line, degrees, 3 included (the owner's ruling).
+/// How far a label's turn may be from its line, degrees, 3 included.
 const NEAR: f64 = 3.0;
 /// What the arithmetic of a turn that is exactly 3 degrees off may be wrong by, degrees.
 const SLACK: f64 = 1e-9;
@@ -135,7 +130,7 @@ fn line_at(doc: &Document, connector: &SheetRef, turn: &TurnedLabel, steps: &mut
 }
 
 /// What `text` works out to on the cached cells of `sheet`, a number, within the steps left.
-pub(super) fn measure(doc: &Document, sheet: &SheetRef, text: &str, steps: &mut u64) -> Option<f64> {
+pub(in crate::draw) fn measure(doc: &Document, sheet: &SheetRef, text: &str, steps: &mut u64) -> Option<f64> {
     let options = EvalOptions { operands: OperandMode::Cached, ..crate::measure::eval_options() };
     let done = evaluate_text_with(doc, sheet, None, text, &options, &Budget { steps: *steps, bytes: Budget::DEFAULT_BYTES });
     *steps = steps.saturating_sub(done.steps);
@@ -167,7 +162,5 @@ fn distance(rotation: f64, direction: f64) -> f64 {
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/text/label_line/tests.rs"]
+mod tests;

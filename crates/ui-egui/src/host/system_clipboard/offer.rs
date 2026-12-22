@@ -1,32 +1,20 @@
 //! The portable half of the system clipboard: the item a copy puts there, the browser's web custom format map, and the read of what is there,
 //! step by step, so that a host whose reads come back later drives it as one that waits for each does.
 //!
-//! **The item** offers, best first: the shapes under their own names (`diacraft_native::fragment`), then the same shapes as the browser's custom format with
-//! its map (`web application/x-diacraft-shapes`), which a web page reads, then the pictures of the copy (`picture.rs`), then the labels' text exactly as it
-//! is, when the copy is text alone. A copy that holds shapes or a picture offers no plain text (the item 6, the owner's ruling of 2026-11-29):
-//! its labels travel in the HTML and in the shapes' own format. No text is made up for shapes with none. **The path of the drawing the shapes came from goes
-//! only under their own names**: the web page's copy is the fragment without it, since any page a person pastes into can read that map.
-//!
-//! **The read** asks the clipboard whether it still holds this program's copy (when the window may take that for its own), else the names of what it holds, and
-//! reads the shapes under their own names or by the map. Everything read is another program's: a map is read within its cap and finds only the numbered names
-//! the Clipboard API gives (`diacraft_clipboard::webmap`), and the shapes are read within the cap of a format.
-//!
-//! **What another program put there**: with no shapes listed, the formats of [`external`](super::external) are tried best first, one at a time,
-//! each within its kind's cap, read and checked by the engine (`diacraft_engine::external`) on the thread that reads. A format that holds nothing lets the next
-//! be tried; a broken or oversized one ends the read with its refusal. **A format that cannot be pasted in the form a paste makes of it** (an SVG with no
-//! editable form) **is passed over**: the next is tried, and its words are said only when nothing is pasted, the first one's of several,
-//! before the note of a format this build does not read. **The Windows metafile handle** (`CF_ENHMETAFILE`, read as the EMF it holds) **gives
-//! way alike when it cannot be pasted** (the owner's ruling of 2026-11-30): when the handle cannot be read, when its EMF is larger than a paste takes, and when
-//! the EMF's check refuses it, the next format is tried (Office's PNG); an EMF or WMF under a registered or MIME name still ends the read with its refusal.
-//! **A list of files that holds a picture** is tried before the plain text and the pictures
-//! (the ruling on Q8, 2026-11-29): it is read first, and taken when one of its files is a picture; a list that holds none keeps its place after the
-//! text, as does a drawing in it. **One snapshot** (ours): the clipboard's change count is taken
-//! before the formats are listed and compared after the one taken, where the system keeps one (Windows, macOS); elsewhere the names listed are compared,
-//! which does not see the same names holding other data. A change refuses the read, and nothing is pasted.
+//! `docs/commands/clipboard.md` gives the rules: "Shapes on the system clipboard" and "The browser build's clipboard" for the item, best first
+//! (a copy that holds shapes or a picture offers no plain text; the drawing's path goes only under DiaCraft's own names),
+//! and "Another program's data" for the read of another program's formats, which ones are passed over, the list of files
+//! that holds a picture and the one snapshot. Everything read is another program's: a map is read within its cap and finds
+//! only the numbered names the Clipboard API gives (`diacraft_clipboard::webmap`), shapes within the cap of a format, and the formats of
+//! [`external`](super::external) within their kind's cap, checked by the engine (`diacraft_engine::external`) on the thread that reads.
+
+mod foreign;
+
 pub use diacraft_clipboard::webmap::{
     MAX_MAP_BYTES, Platform, data_format as web_data_format, find as web_map_find, map_format as web_map_format, write as web_map,
 };
 
+use foreign::Foreign;
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -35,6 +23,7 @@ use diacraft_clipboard::{Backend, ClipboardError, CustomFormat, Format, Item, MA
 use diacraft_engine::draw::ClipboardPicture;
 use diacraft_engine::external::{self, Content, External, Kind, Read};
 use diacraft_engine::native_fragment;
+
 // The clipboard's deadlines are `web_time`'s, which is std's but in the browser, where std's panics.
 use web_time::Instant;
 
@@ -74,22 +63,6 @@ enum Step {
     /// Another program's formats.
     Foreign(Box<Foreign>),
     Done(ShapesOffer),
-}
-
-struct Foreign {
-    /// The formats still to try, best first, without the list of files.
-    candidates: VecDeque<Candidate>,
-    /// The list of files, read before the others and taken only when it holds a picture (the ruling on Q8).
-    probe: Option<Candidate>,
-    /// What the list of files gave, used when no format above it gives content.
-    deferred: Option<Deferred>,
-    /// The names listed when the read began, sorted.
-    listed: Vec<String>,
-    /// Why the formats tried held nothing, or why a format there is not read.
-    why: Option<String>,
-    /// Why the first format passed over could not be pasted, said when nothing is.
-    passed: Option<String>,
-    phase: Phase,
 }
 
 /// What the list of files gave, kept until the formats above it have had their try.
@@ -237,7 +210,7 @@ impl OfferRead {
                 (candidate, false)
             }
         };
-        // The Windows metafile handle gives way to the next format when it cannot be pasted (the owner's ruling of 2026-11-30): an EMF under another name
+        // The Windows metafile handle gives way to the next format when it cannot be pasted: an EMF under another name
         // does not.
         let handle = candidate.format == Format::Emf;
         let mut next = match answer {
@@ -288,7 +261,7 @@ impl OfferRead {
                     None
                 }
                 Ok(Read::Content(content)) => {
-                    // A list of files is taken before the others only when it holds a picture (the ruling on Q8).
+                    // A list of files is taken before the others only when it holds a picture.
                     if probe && !holds_picture(&content) {
                         foreign.deferred = Some(Deferred::Content(Arc::from(content)));
                     } else {
@@ -348,7 +321,7 @@ pub fn shapes_item(fragment: Option<&[u8]>, labels: &str, platform: Platform) ->
 }
 
 /// The item of a copy: the shapes ([`shapes_item`]), then the pictures of `picture` (`picture.rs`), then the labels' text when the copy is text
-/// alone. A copy that holds shapes or a picture offers no plain text (the item 6, the owner's ruling of 2026-11-29). The notes say what could
+/// alone. A copy that holds shapes or a picture offers no plain text (the item 6). The notes say what could
 /// not go in.
 pub fn copy_item(fragment: Option<&[u8]>, labels: &str, picture: Option<&ClipboardPicture>, platform: Platform) -> (Item, Vec<String>) {
     item_of(fragment, labels, picture, platform, false)
@@ -400,6 +373,7 @@ fn item_of(fragment: Option<&[u8]>, labels: &str, picture: Option<&ClipboardPict
 pub fn page_picture_item(picture: &ClipboardPicture, platform: Platform) -> (Item, Vec<String>) {
     item_of(None, "", Some(picture), platform, true)
 }
+
 /// The first step of a read of another program's formats among `names`, the names of a clipboard of `platform`, whose change count before they were listed was `before`.
 fn foreign_step(names: Vec<String>, platform: Platform, before: Option<u64>) -> Step {
     let mut candidates: VecDeque<Candidate> = candidates(&names, platform).into();
@@ -465,8 +439,6 @@ pub(super) fn listed(names: &[String], format: Option<Format>) -> bool {
         names.iter().any(|name| own.contains(&name.as_str()))
     })
 }
-    fn pass(&mut self, why: String) {
-    fn finish(&mut self, before: Option<u64>) -> Option<ShapesOffer> {
 
 /// Reads what the clipboard of `client` holds, every step by `deadline`.
 pub fn read_offer(client: &mut dyn Backend, trust_own: bool, deadline: Instant) -> ShapesOffer {

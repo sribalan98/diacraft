@@ -1,18 +1,11 @@
-//! `cargo fuzz run odg_read`: the drawing reader on any input (a package, or a flat `.fodg`). A first byte of 0 makes the rest the `content.xml` of an otherwise honest
-//! package (with a `styles.xml` of a page layout, a master page and styles), so the fuzzer explores the reader and not only the archive; a first
-//! byte of 1 does the same for a drawing template (`.otg`: the media type of `mimetype` and of the manifest's root row is the template's,
-//! and the read says it is a template); a first byte of 2 or 3 does the same for a flat drawing, a drawing or a template, with the rest as the content of
-//! `office:drawing` of one `office:document` that holds the same styles; a first byte of 4, 5, 6 or 7 puts the rest into the fields of `meta.xml`, the items of
-//! `settings.xml`, the rows of the manifest or the font faces of an otherwise honest package (the model keeps these, and the package's entries beside them); a first byte
-//! of 8 makes the rest the children of up to 64 `office:annotation` elements of one page, with numbers, threads and shapes that repeat and loop; a first byte of 9 makes
-//! the rest the attributes and the children of a `draw:gradient` that a common style and a shape fill with (its stand-in, LibreOffice's `loext:gradient-stop` children, and the
-//! rows a shape of fewer deletes); a first byte of 10 makes the rest the master pages of an honest package, after the one its page is on, and the font faces of both parts (
-//! a master page that holds no shape is kept whole, and what the drawing does not hold is counted for the open's note); a first byte of 11 makes the rest the shapes of a page after a few of
-//! the reader's own; a first byte of 12 makes the rest the language attributes of a text style, of a paragraph style and of the default style, and `dc:language`
-//! (the three triplets, `zxx` and `none`, a script, a full tag), over a text in the three script types, so that every run's language is read from one of them and a
-//! `LangID` that is read is always a language tag or `x-none`; any other first byte reads the bytes as they are. A read gives a
-//! document or an error, and a document holds the model's caps and the
-//! index's promises, **and a read on threads is the read on one**; anything else is a crash the fuzzer reports.
+//! `cargo fuzz run odg_read`: the drawing reader on any input, a package or a flat `.fodg`.
+//!
+//! The first byte picks what the rest is, so that the fuzzer explores the reader and not only the archive: 0 to 3 the page body of an honest package
+//! ([`package`]) or flat drawing ([`flat`]), of a drawing or of a template; 4 to 7 the data of `meta.xml`, `settings.xml`, the manifest or the font
+//! faces ([`package_data`]); 8 comments ([`annotated`]); 9 a gradient ([`package_gradient`]); 10 master pages ([`mastered`]); 11 shapes
+//! ([`package_shapes`]); 12 language attributes ([`package_languages`]); any other byte reads the bytes as they are. A read gives a document or an
+//! error, a document holds the model's caps and the index's promises, and **a read on threads is the read on one**; anything else is a crash the
+//! fuzzer reports.
 #![no_main]
 
 use diacraft_container::zip::{ArchiveWriter, Method};
@@ -77,7 +70,8 @@ const MANIFEST: &str = concat!(
     r#"</manifest:manifest>"#
 );
 
-/// An honest flat drawing around the pages `content`, of a drawing template when `template`: the children in order, the styles of the package's `styles.xml`.
+/// An honest flat drawing around the pages `content`, of a drawing template when `template`: the children in order, the styles of the package's
+/// `styles.xml`, in one `office:document`.
 fn flat(content: &[u8], template: bool) -> Vec<u8> {
     let media = if template { TEMPLATE } else { MEDIA };
     let root = STYLES.replacen("<office:document-styles", "<office:document", 1).replacen(
@@ -93,7 +87,8 @@ fn flat(content: &[u8], template: bool) -> Vec<u8> {
     out
 }
 
-/// An honest package around `content`, of a drawing template when `template`.
+/// An honest package around `content`, with a `styles.xml` of a page layout, a master page and styles. Of a drawing template (`.otg`) when
+/// `template`: the media type of `mimetype` and of the manifest's root row is the template's, and the read says it is a template.
 fn package(content: &[u8], template: bool) -> Option<Vec<u8>> {
     let media = if template { TEMPLATE } else { MEDIA };
     let manifest = MANIFEST.replacen(MEDIA, media, 1);
@@ -108,7 +103,7 @@ fn package(content: &[u8], template: bool) -> Option<Vec<u8>> {
 /// The shapes a visit writes back as they were, as a page's first shapes: a rectangle that holds the id a connector names and a glue point of its own, a second target whose
 /// id is a `draw:id` alone, a connector between them, a group with no name whose own style and glue point are the file's, a polygon whose view box the reader cannot read and a polyline
 /// whose points it cannot, two shapes that claim one id, and two rectangles whose ids are a `draw:id` alone (`n1`, `n2`) with a connector that names them: with the
-/// flag byte of an ODF 1.0 file the input is the vector of that task, which ODF 1.4 takes only as a pair.
+/// flag byte of an ODF 1.0 file the input is that vector, which ODF 1.4 takes only as a pair.
 const SEED_SHAPES: &str = concat!(
     r#"<draw:rect draw:style-name="gr1" xml:id="s1" draw:id="s1" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><draw:glue-point draw:id="5" svg:x="10%" svg:y="-20%" draw:escape-direction="horizontal"/></draw:rect>"#,
     r#"<draw:rect draw:style-name="gr1" draw:id="s2" svg:x="8cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"/>"#,
@@ -143,9 +138,11 @@ fn package_shapes(rest: &[u8]) -> Option<Vec<u8>> {
     w.finish().ok()
 }
 
-/// An honest package whose language attributes are `rest` (the selector byte 12): they are the text properties of a text style `L1`, of a paragraph style `P9` and of the default
-/// paragraph style, and the first line of them is `dc:language`; the page holds a span of `L1` over a text in the three script types (Latin letters, Japanese ones, Arabic ones, digits), a paragraph
-/// of `P9`, and the same text in a span of a span. `None` for text that is not UTF-8 or that the archive's writer refuses.
+/// An honest package whose language attributes are `rest` (the selector byte 12): they are the text properties of a text style `L1`, of
+/// a paragraph style `P9` and of the default paragraph style, and the first line of them is `dc:language`; the page holds a span of `L1` over a text
+/// in the three script types (Latin letters, Japanese ones, Arabic ones, digits), a paragraph of `P9`, and the same text in a span of a span, so that
+/// every run's language is read from one of them. The attributes the fuzzer is to reach are the three triplets, `zxx` and `none`, a script and a full
+/// tag. `None` for text that is not UTF-8 or that the archive's writer refuses.
 fn package_languages(rest: &[u8]) -> Option<Vec<u8>> {
     const NS: &str = concat!(
         r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" "#,
@@ -187,8 +184,9 @@ fn package_languages(rest: &[u8]) -> Option<Vec<u8>> {
     w.finish().ok()
 }
 
-/// An honest package whose `meta.xml`, `settings.xml`, manifest or font faces hold `rest`, by `kind` (4, 5, 6 or 7), and whose other parts are as plain as they can be; it holds
-/// an entry beside them, and a folder. `None` for text that is not UTF-8 or that the archive's writer refuses.
+/// An honest package whose `meta.xml`, `settings.xml`, manifest or font faces hold `rest`, by `kind` (4, 5, 6 or 7), and whose other parts are as
+/// plain as they can be; it holds an entry beside them, and a folder. The model keeps these, and the package's entries beside them. `None` for text
+/// that is not UTF-8 or that the archive's writer refuses.
 fn package_data(kind: u8, rest: &[u8]) -> Option<Vec<u8>> {
     const NS: &str = concat!(
         r#"xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:meta="urn:oasis:names:tc:opendocument:xmlns:meta:1.0" "#,
@@ -262,8 +260,9 @@ fn annotated(rest: &[u8]) -> Option<Vec<u8>> {
     w.finish().ok()
 }
 
-/// An honest package whose master styles hold `rest` after the master page its page is on, and whose two parts' font faces are the same few declarations, one of them repeated and one
-/// name declared otherwise in each part. `None` for text that is not UTF-8 or that the archive's writer refuses.
+/// An honest package whose master styles hold `rest` after the master page its page is on, and whose two parts' font faces are the same few
+/// declarations, one of them repeated and one name declared otherwise in each part. A master page that holds no shape is kept whole,
+/// and what the drawing does not hold is counted for the open's note. `None` for text that is not UTF-8 or that the archive's writer refuses.
 fn mastered(rest: &[u8]) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(rest).ok()?;
     let faces = |generic: &str| {
@@ -288,9 +287,10 @@ fn mastered(rest: &[u8]) -> Option<Vec<u8>> {
     w.finish().ok()
 }
 
-/// An honest package whose `styles.xml` holds a `draw:gradient` named `F` of the attributes and children `rest`, a common style that fills with it, and a page of two shapes: one on
-/// that style, and one on an automatic style under it that names the gradient `GR` (of two rows, where `F` may have up to ten). `None` for text that is not UTF-8 or that the
-/// archive's writer refuses.
+/// An honest package whose `styles.xml` holds a `draw:gradient` named `F` of the attributes and children `rest`, a common style that fills with it,
+/// and a page of two shapes: one on that style, and one on an automatic style under it that names the gradient `GR` (of two rows, where `F` may have
+/// up to ten). `rest` may hold LibreOffice's `loext:gradient-stop` children, and a shape of fewer rows deletes the rest. `None` for text that is not
+/// UTF-8 or that the archive's writer refuses.
 fn package_gradient(rest: &[u8]) -> Option<Vec<u8>> {
     let text = std::str::from_utf8(rest).ok()?;
     let defined = format!(

@@ -1,21 +1,24 @@
-//! Public issue #32: draw.io's cloud icon libraries drawn as DiaCraft's generic cloud masters (
+//! Draw.io's cloud icon libraries drawn as DiaCraft's generic cloud masters (
 //! and the vectors with the older palette's `dynamo_db` and `android`). A cell opens as the master its row names with the file's fill, line and text, an icon found by
 //! the lookup order wins over the shape, a cell with members stays a group, and a save and a reopen keep each. The names in these tests are the keys of the file, as data.
 //!
-//! Adds the rows of and the vector the last section: the icons of the Kubernetes palette and the other cloud libraries, the same four rules.
+//! The rows of and the vector the last section are the icons of the Kubernetes palette and the other cloud libraries, the same four rules.
 
 use std::sync::Arc;
 
 use diacraft_doc::{CellAddr, Document, Owner, Resolver, Shape, ShapeType, SheetRef, TextPart, Value};
 use diacraft_engine::Session;
-use diacraft_engine::draw::{DrawioOptions, save_drawio};
+use diacraft_engine::draw::{DrawioOptions, save_drawio_within};
 use diacraft_mxfile::library;
+use diacraft_mxfile::write_file::FileLimits;
 use diacraft_testkit::mxfile::{mxfile, plain_page};
 use serde_json::{Value as Json, json};
 
-use crate::drawio_save_shapes::{key_of, reopen, style_of};
-use crate::native_common::Dir;
+use crate::io::formats::drawiofile::drawio_save_shapes::{key_of, reopen, style_of};
+use crate::support::native_common::Dir;
 use crate::{check_session, run};
+
+const TABLE: &str = include_str!("drawio_library_cloud.tsv");
 
 /// The marks the reader puts on a shape for the engine's step: none is left in a drawing.
 const MARKS: [&str; 3] = ["library_master", "library_master_points", "library_master_text"];
@@ -25,6 +28,12 @@ const LAMBDA: &str = "shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.lambd
 
 /// The style: an icon of the Kubernetes palette, drawn with a label under it, as the palette's cells are.
 const ROLE: &str = "shape=mxgraph.kubernetes.icon2;prIcon=c_role;fillColor=#2875E2;strokeColor=#ffffff;verticalLabelPosition=bottom;verticalAlign=top;html=1;aspect=fixed;";
+
+fn rows(case: &str, count: usize) -> Vec<diacraft_testkit_base::tsv::Row> {
+    let rows: Vec<_> = diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect();
+    assert_eq!(rows.len(), count, "{case}");
+    rows
+}
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ the files
 
@@ -57,7 +66,7 @@ fn opened(name: &str, bytes: &[u8]) -> (Session, Dir, Json) {
 
 fn saved(doc: &Document) -> String {
     let options = DrawioOptions { compressed: false, agent: "DiaCraft test".to_owned() };
-    String::from_utf8(save_drawio(doc, &options).expect("the drawing is saved").bytes).unwrap()
+    String::from_utf8(save_drawio_within(doc, &options, &FileLimits::default()).expect("the drawing is saved").bytes).unwrap()
 }
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ reading the drawing
@@ -241,11 +250,8 @@ fn dlib_v14_an_icon_with_a_row_is_its_master_and_one_with_none_is_a_stand_in() {
     assert_eq!(counted(&result, "drawio_shape_approximated"), Some(1));
     // Each is saved back by its names and reopens as it was.
     let xml = saved(doc);
-    for (shape, (name, icon)) in all.iter().zip([
-        ("mxgraph.aws4.resourceIcon", Some("mxgraph.aws4.s3")),
-        ("mxgraph.aws4.resourceIcon", Some("mxgraph.aws4.gear")),
-        ("mxgraph.aws4.lambda_function", None),
-    ]) {
+    for (shape, row) in all.iter().zip(rows("saved_icons", 3)) {
+        let (name, icon) = (row.get("shape"), row.option("icon"));
         let id = format!("s{}", shape.id);
         assert_eq!(key_of(&xml, &id, "shape").as_deref(), Some(name), "{}", style_of(&xml, &id));
         assert_eq!(key_of(&xml, &id, "resIcon").as_deref(), icon, "{}", style_of(&xml, &id));
@@ -257,22 +263,23 @@ fn dlib_v14_an_icon_with_a_row_is_its_master_and_one_with_none_is_a_stand_in() {
 
 /// The icon, when it is a library name with a row, wins over the shape's own row, for the resource, product and group icons; an icon that is no library name leaves the shape's.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's six styles are exact in f64")]
 fn dlib_r8_an_icon_found_by_the_lookup_order_wins_over_the_shape() {
-    let styles = [
-        ("shape=mxgraph.aws4.s3;resIcon=mxgraph.aws4.lambda;", "cloud-compute.serverless-functions"),
-        ("shape=mxgraph.aws4.s3;resIcon=lambda;", "cloud-storage.storage"),
-        ("shape=mxgraph.aws4.productIcon;prIcon=mxgraph.aws4.sqs;", "cloud-integration.message-queue-service"),
-        ("shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.eks;", "cloud-containers.managed-container-orchestration"),
-        ("shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_region;", "cloud-groups.region"),
-        ("shape=mxgraph.aws4.groupCenter;grIcon=mxgraph.aws4.group_availability_zone;", "cloud-groups.availability-zone"),
-    ];
-    let cells: String =
-        styles.iter().enumerate().map(|(i, (style, _))| lab(&format!("c{i}"), style, "", i as f64 * 100.0, 0.0, 78.0, 78.0)).collect();
+    let styles = rows("order_rows", 6);
+    let cells: String = styles
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let style = row.get("style");
+            lab(&format!("c{i}"), style, "", i as f64 * 100.0, 0.0, 78.0, 78.0)
+        })
+        .collect();
     let (s, _dir, _) = opened("cloud.drawio", &file_of(&cells));
     let doc = s.document().unwrap();
     let all = named(doc);
     assert_eq!(all.len(), styles.len());
-    for (shape, (style, master)) in all.iter().zip(styles) {
+    for (shape, row) in all.iter().zip(&styles) {
+        let (style, master) = (row.get("style"), row.get("master"));
         assert_master_instance(doc, shape, master, style);
     }
     // A save writes each shape's own keys, and a reopen finds the same master.
@@ -280,10 +287,12 @@ fn dlib_r8_an_icon_found_by_the_lookup_order_wins_over_the_shape() {
     let reopened = reopen(&xml);
     let back = named(&reopened);
     assert_eq!(back.len(), styles.len());
-    for (shape, (style, master)) in back.iter().zip(styles) {
+    for (shape, row) in back.iter().zip(&styles) {
+        let (style, master) = (row.get("style"), row.get("master"));
         assert_master_instance(&reopened, shape, master, style);
     }
-    for (shape, (style, _)) in all.iter().zip(styles) {
+    for (shape, row) in all.iter().zip(&styles) {
+        let style = row.get("style");
         let id = format!("s{}", shape.id);
         for piece in style.split(';').filter(|p| p.starts_with("shape=") || p.contains("Icon=")) {
             let (key, value) = piece.split_once('=').unwrap();
@@ -386,6 +395,7 @@ fn is_cloud_row(key: &str) -> bool {
 /// Every row of the two palettes opens as its master with the file's fill, line and label, is saved back by the names it had, and reopens as the same master. The rows
 /// are read in lots so that the drawing's masters stay within the open's room.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a lot's forty rows are exact in f64")]
 fn every_cloud_row_opens_as_its_master_and_is_saved_back_by_its_names() {
     let rows: Vec<&library::Row> = library::rows().iter().filter(|r| is_cloud_row(r.key)).collect();
     assert!(rows.len() > 500, "{} rows", rows.len());
@@ -425,21 +435,23 @@ fn every_cloud_row_opens_as_its_master_and_is_saved_back_by_its_names() {
 
 /// The hand rows of are the rows of the table: what the spec's table names is what opens.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's six rows are exact in f64")]
 fn the_hand_rows_open_as_the_masters_the_spec_names_for_them() {
-    let rows = [
-        ("shape=mxgraph.aws4.s3;", "cloud-storage.storage"),
-        ("shape=mxgraph.aws4.iot_thing_plc;", "cloud-iot.generic-thing"),
-        ("shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.aws_backup_vault_lock;", "cloud-storage.backup-vault"),
-        ("shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_account;", "cloud-groups.generic-group"),
-        ("shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_aws_cloud_alt;", "cloud-groups.cloud-2"),
-        ("shape=mxgraph.aws3.virtual_private_cloud;", "cloud-networking.virtual-network"),
-    ];
-    let cells: String = rows.iter().enumerate().map(|(i, (style, _))| lab(&format!("c{i}"), style, "", i as f64 * 100.0, 0.0, 78.0, 78.0)).collect();
+    let rows = rows("hand_rows", 6);
+    let cells: String = rows
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let style = row.get("style");
+            lab(&format!("c{i}"), style, "", i as f64 * 100.0, 0.0, 78.0, 78.0)
+        })
+        .collect();
     let (s, _dir, _) = opened("hand.drawio", &file_of(&cells));
     let doc = s.document().unwrap();
     let all = named(doc);
     assert_eq!(all.len(), rows.len());
-    for (shape, (style, master)) in all.iter().zip(rows) {
+    for (shape, row) in all.iter().zip(&rows) {
+        let (style, master) = (row.get("style"), row.get("master"));
         assert_master_instance(doc, shape, master, style);
     }
 }
@@ -486,12 +498,8 @@ fn dlib_v16_a_kubernetes_icon_opens_as_the_master_its_value_names_with_the_files
     assert_eq!(check_session(&s), Ok(()));
     // Saved: each by its names, the first with its colours.
     let xml = saved(doc);
-    for (shape, (name, icon)) in all.iter().zip([
-        ("mxgraph.kubernetes.icon2", Some("c_role")),
-        ("mxgraph.kubernetes.icon", Some("pod")),
-        ("mxgraph.kubernetes.icon", Some("banana")),
-        ("mxgraph.kubernetes.icon2", None),
-    ]) {
+    for (shape, row) in all.iter().zip(rows("saved_kube", 4)) {
+        let (name, icon) = (row.get("shape"), row.option("icon"));
         let id = format!("s{}", shape.id);
         assert_eq!(key_of(&xml, &id, "shape").as_deref(), Some(name), "{}", style_of(&xml, &id));
         assert_eq!(key_of(&xml, &id, "prIcon").as_deref(), icon, "{}", style_of(&xml, &id));
@@ -515,38 +523,14 @@ fn dlib_v16_a_kubernetes_icon_opens_as_the_master_its_value_names_with_the_files
 /// The hand rows: what the spec names for the second and third cloud libraries and the management library opens as the master it gives, with the
 /// file's fill, line and text, and a service the spec leaves out stays a stand-in.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's icon-set rows are exact in f64")]
 fn the_other_icon_sets_rows_open_as_the_masters_the_spec_names_for_them() {
-    let rows = [
-        ("shape=mxgraph.azure.laptop;", Some("computers.laptop")),
-        ("shape=mxgraph.azure.computer;", Some("computers.pc")),
-        ("shape=mxgraph.azure.tablet;", Some("computers.tablet-device")),
-        ("shape=mxgraph.azure.queue_generic;", Some("cloud-integration.queue")),
-        ("shape=mxgraph.azure.storage_table;", Some("cloud-storage.table-storage")),
-        ("shape=mxgraph.azure.user;", Some("cloud.user")),
-        ("shape=mxgraph.azure.virtual_machine;", Some("cloud-compute.virtual-machine")),
-        ("shape=mxgraph.gcp2.hexIcon;prIcon=compute_engine;", Some("cloud-compute.virtual-machines")),
-        ("shape=mxgraph.gcp2.hexIcon;prIcon=cloud_router;", Some("cloud-networking.router")),
-        ("shape=mxgraph.gcp2.hexIcon;prIcon=container_engine;", Some("cloud-containers.managed-container-orchestration")),
-        ("shape=mxgraph.gcp2.hexIcon;prIcon=cloud_run;", Some("cloud-containers.serverless-containers")),
-        ("shape=mxgraph.gcp2.hexIcon;prIcon=container_builder;", Some("cloud-devtools.build-service")),
-        ("shape=mxgraph.gcp2.hexIcon;prIcon=trace;", Some("cloud-devtools.distributed-tracing")),
-        ("shape=mxgraph.gcp2.hexIcon;prIcon=cloud_load_balancing;", Some("cloud-networking.load-balancing")),
-        ("shape=mxgraph.gcp2.hexIcon;prIcon=app_engine;", Some("cloud-compute.application-platform")),
-        ("shape=mxgraph.gcp2.search;", Some("cloud.search")),
-        ("shape=mxgraph.mscae.alerts;", Some("cloud-management.alerts")),
-        ("shape=mxgraph.mscae.solutions;", Some("cloud-management.solutions")),
-        // Services the spec leaves as stand-ins, and an icon-carrying shape that names no icon.
-        ("shape=mxgraph.azure.git_repository;", None),
-        ("shape=mxgraph.azure.cloud_services_configuration_file;", None),
-        ("shape=mxgraph.gcp2.hexIcon;prIcon=firebase;", None),
-        ("shape=mxgraph.gcp2.hexIcon;prIcon=google_cloud_platform;", None),
-        ("shape=mxgraph.gcp2.hexIcon;", None),
-        ("shape=mxgraph.mscae.enterprise.application;", None),
-    ];
+    let rows = rows("icon_sets", 24);
     let cells: String = rows
         .iter()
         .enumerate()
-        .map(|(i, (style, _))| {
+        .map(|(i, row)| {
+            let style = row.get("style");
             lab(
                 &format!("c{i}"),
                 &format!("{style}fillColor=#123456;strokeColor=#abcdef;"),
@@ -562,7 +546,8 @@ fn the_other_icon_sets_rows_open_as_the_masters_the_spec_names_for_them() {
     let doc = s.document().unwrap();
     let all = named(doc);
     assert_eq!(all.len(), rows.len());
-    for (shape, (style, master)) in all.iter().zip(rows) {
+    for (shape, row) in all.iter().zip(&rows) {
+        let (style, master) = (row.get("style"), row.option("master"));
         assert_master_or_stand_in(doc, shape, style, master);
         if master.is_some() {
             assert_eq!(reads(doc, shape.id, "FillForegnd"), "#123456", "{style}");
@@ -570,12 +555,13 @@ fn the_other_icon_sets_rows_open_as_the_masters_the_spec_names_for_them() {
             assert_eq!(text(shape), "Label", "{style}");
         }
     }
-    let drawn = rows.iter().filter(|(_, master)| master.is_some()).count() as u64;
+    let drawn = rows.iter().filter(|row| row.option("master").is_some()).count() as u64;
     assert_eq!(counted(&result, "drawio_library_shape_drawn"), Some(drawn));
     assert_eq!(counted(&result, "drawio_shape_approximated"), Some(rows.len() as u64 - drawn));
     // Each is saved back as the draw.io shape it was (the icon-carrying one with its icon), and a reopen finds the same master.
     let xml = saved(doc);
-    for (shape, (style, _)) in all.iter().zip(rows) {
+    for (shape, row) in all.iter().zip(&rows) {
+        let style = row.get("style");
         let id = format!("s{}", shape.id);
         for piece in style.split(';').filter(|p| p.starts_with("shape=") || p.starts_with("prIcon=")) {
             let (key, value) = piece.split_once('=').unwrap();
@@ -585,7 +571,8 @@ fn the_other_icon_sets_rows_open_as_the_masters_the_spec_names_for_them() {
     let back = reopen(&xml);
     let again = named(&back);
     assert_eq!(again.len(), rows.len());
-    for (shape, (style, master)) in again.iter().zip(rows) {
+    for (shape, row) in again.iter().zip(&rows) {
+        let (style, master) = (row.get("style"), row.option("master"));
         assert_master_or_stand_in(&back, shape, style, master);
     }
 }
@@ -593,29 +580,31 @@ fn the_other_icon_sets_rows_open_as_the_masters_the_spec_names_for_them() {
 /// For these libraries too the icon, when it is a library name with a row, wins over the shape's own row; an icon that is no library name leaves the shape's, and the icon of one
 /// palette is no icon of another.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's six styles are exact in f64")]
 fn dlib_r8_an_icon_of_a_set_found_by_the_lookup_order_wins_over_the_shape() {
-    let styles = [
-        ("shape=mxgraph.azure.laptop;resIcon=mxgraph.azure.user;", Some("cloud.user")),
-        ("shape=mxgraph.azure.laptop;resIcon=user;", Some("computers.laptop")),
-        ("shape=mxgraph.gcp2.hexIcon;prIcon=mxgraph.azure.laptop;", Some("computers.laptop")),
-        ("shape=mxgraph.kubernetes.icon;prIcon=mxgraph.azure.user;", Some("cloud.user")),
-        ("shape=mxgraph.kubernetes.icon;prIcon=compute_engine;", None),
-        ("shape=mxgraph.gcp2.hexIcon;prIcon=pod;", None),
-    ];
-    let cells: String =
-        styles.iter().enumerate().map(|(i, (style, _))| lab(&format!("c{i}"), style, "", i as f64 * 100.0, 0.0, 60.0, 60.0)).collect();
+    let styles = rows("order_sets", 6);
+    let cells: String = styles
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let style = row.get("style");
+            lab(&format!("c{i}"), style, "", i as f64 * 100.0, 0.0, 60.0, 60.0)
+        })
+        .collect();
     let (s, _dir, _) = opened("order.drawio", &file_of(&cells));
     let doc = s.document().unwrap();
     let all = named(doc);
     assert_eq!(all.len(), styles.len());
-    for (shape, (style, master)) in all.iter().zip(styles) {
+    for (shape, row) in all.iter().zip(&styles) {
+        let (style, master) = (row.get("style"), row.option("master"));
         assert_master_or_stand_in(doc, shape, style, master);
     }
     // A save writes each shape's own keys, and a reopen finds the same master.
     let xml = saved(doc);
     let reopened = reopen(&xml);
     let back = named(&reopened);
-    for ((shape, kept), (style, master)) in all.iter().zip(&back).zip(styles) {
+    for ((shape, kept), row) in all.iter().zip(&back).zip(&styles) {
+        let (style, master) = (row.get("style"), row.option("master"));
         let id = format!("s{}", shape.id);
         for piece in style.split(';').filter(|p| p.starts_with("shape=") || p.contains("Icon=")) {
             let (key, value) = piece.split_once('=').unwrap();
@@ -634,11 +623,8 @@ fn top_level(doc: &Document) -> Vec<Arc<Shape>> {
 /// cell with no member is the master its icon names.
 #[test]
 fn a_group_cell_of_an_icon_set_with_members_stays_a_group_and_an_empty_one_is_the_master() {
-    for (style, master) in [
-        ("shape=mxgraph.kubernetes.icon;prIcon=deploy;container=1;", "kubernetes.deploy"),
-        ("shape=mxgraph.gcp2.hexIcon;prIcon=compute_engine;container=1;", "cloud-compute.virtual-machines"),
-        ("shape=mxgraph.azure.virtual_network;container=1;", "cloud-networking.virtual-network"),
-    ] {
+    for row in rows("group_rows", 3) {
+        let (style, master) = (row.get("style"), row.get("master"));
         let full = [lab("g", style, "Tier", 0.0, 0.0, 200.0, 120.0), inside("m1", "g", 10.0, 30.0), inside("m2", "g", 80.0, 30.0)].concat();
         let (s, _dir, result) = opened("group.drawio", &file_of(&full));
         let doc = s.document().unwrap();
@@ -688,6 +674,7 @@ fn is_icon_set_row(key: &str) -> bool {
 /// Every row of these libraries opens as its master with the file's fill, line and label, is saved back by the names it had, and reopens as the same master.
 /// The rows are read in lots so that the drawing's masters stay within the open's room.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "a lot's twenty rows are exact in f64")]
 fn every_icon_set_row_opens_as_its_master_and_is_saved_back_by_its_names() {
     let rows: Vec<&library::Row> = library::rows().iter().filter(|r| is_icon_set_row(r.key)).collect();
     assert_eq!(rows.len(), 112, "78 of the Kubernetes palette, 23 of the second cloud library, 9 of the third and 2 of the last");

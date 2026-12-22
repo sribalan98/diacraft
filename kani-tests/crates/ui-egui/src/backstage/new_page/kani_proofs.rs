@@ -1,5 +1,5 @@
 //! Kani proof harness for the New page of the File view: the width of the template search box (`search_box_width`). Run with `cargo xtask kani`
-//! (`docs/development.md`, Proofs).
+//! (`docs/proofs.md`, "Run them").
 
 use super::{SEARCH_BUTTON, SEARCH_MIN_W, SEARCH_W, search_box_width};
 

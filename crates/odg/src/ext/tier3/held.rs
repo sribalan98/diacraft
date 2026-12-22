@@ -1,7 +1,32 @@
+//! What a tier 2 holds, indexed once for a pass over its fingerprints: a shape may hold thousands of sections, each with a fingerprint, and a search
+//! of the sections for each fingerprint would be a pass over them for each.
+
+use super::super::fingerprint::{Key, is_fingerprinted_cell, is_shadow_cell};
+use super::super::names::Gone;
+use super::super::payload::Tier2;
+use crate::ext::tier3::OUTLINE_SECTION;
+use crate::ext::tier3::TEXT_ROWS;
+use diacraft_doc::{Cells, Section, SectionKey};
+use diacraft_sort::SharedSort as _;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+/// What a tier 2 holds, indexed once for a pass over its fingerprints: a shape may hold thousands of sections, each with a fingerprint, and a search
+/// of the sections for each fingerprint would be a pass over them for each. The sections are by their keys (the first of a key
+/// is the one a search finds), the removals of sections and cells are sets, and the flags say what else is held.
+pub(super) struct Held<'a> {
     t: &'a Tier2,
     text_removed: bool,
     name_removed: bool,
     name_u_removed: bool,
+    pub(super) sections: HashMap<(&'a str, Option<u32>), &'a Arc<Section>>,
+    sections_removed: HashSet<(&'a str, Option<u32>)>,
+    pub(super) cells: &'a Cells,
+    cells_removed: HashSet<&'a str>,
+}
+
+impl<'a> Held<'a> {
+    pub(super) fn of(t: &'a Tier2) -> Held<'a> {
         let mut h = Held {
             t,
             text_removed: false,
@@ -34,6 +59,7 @@
     /// Whether the tier 2 holds the item `key` stands for: the item itself, or the removal of what the markup would give. **The formatting of the text is held by the text, and by the text's rows that
     /// ride without it**: a text the file says in its characters has its `Character`, `Paragraph` and `Field` rows carried when the markup cannot say them whole, and they
     /// were put over the markup's with no judge, so a bold turned on or off in LibreOffice was not seen (12 of 18 files of the VSDX direction).
+    pub(super) fn holds(&self, key: &Key) -> bool {
         match key {
             Key::Text => self.t.text.is_some() || self.text_removed,
             Key::Format => self.t.text.is_some() || self.text_removed || self.t.carries_text_rows(),
@@ -48,6 +74,7 @@
 
     /// The keys of the items it holds that rest on native outputs, each once: the text, the names, the link to a master, each `Geometry` section (carried or
     /// removed), and each cell that is fingerprinted.
+    pub(super) fn keys(&self) -> Vec<Key> {
         let mut keys: Vec<Key> = Vec::new();
         for key in [Key::Text, Key::Format, Key::Name, Key::Master, Key::Vsdx, Key::Foreign] {
             if self.holds(&key) {
@@ -84,6 +111,7 @@
     }
 
     /// Whether the item `key` stands for is not what `was` held.
+    pub(super) fn changed_from(&self, was: &Held<'_>, key: &Key) -> bool {
         let (t, w) = (self.t, was.t);
         match key {
             // The parts only: the `.odg` data in a text's slot is no part of what tier 2 carries.
@@ -112,3 +140,7 @@
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/odg/src/ext/tier3/held/tests.rs"]
+mod tests;

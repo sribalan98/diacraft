@@ -1,7 +1,11 @@
+//! The publication settings of the website (`site/site.json`), and the parts of the pages that `cargo xtask site --write` makes from them.
+
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
+
+use crate::help::site_html::attribute;
 
 /// The downloads a page can link, as `data-download` names them: a system, a CPU and a kind of file, and the web zip, which is one folder for every server. Each has a setting of its own
 /// in `site.json`, the name of its file in the release (`.github/workflows/release.yml` makes them, and `cargo xtask site --release` refuses a draft that leaves one without a name).
@@ -168,7 +172,7 @@ pub(super) fn app_override(raw: &str) -> Result<String, String> {
 
 /// The settings of `site.json` in `dir`, for the release of `version` (the workspace's, which the caller read from the root `Cargo.toml`).
 pub(super) fn load(dir: &Path, version: &str) -> Result<Settings, String> {
-    xtask::version::validate(version).map_err(|e| format!("Cargo.toml: {e}"))?;
+    xtask::release::version::validate(version).map_err(|e| format!("Cargo.toml: {e}"))?;
     let path = dir.join("site.json");
     let data = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let json: serde_json::Value = serde_json::from_str(&data).map_err(|e| format!("site.json: {e}"))?;
@@ -271,9 +275,12 @@ pub(super) fn render_page(mut source: String, settings: &Settings, name: &str, u
             // The link is the file of the release the pages are made for; the percent signs and the letters of the address need no escape in the attribute. A file that
             // came with a later release than the pages' own (the `.rpm`, with 0.2.4) is no file of this one: the link is the page of the release, as a draft's is, and `data-asset`
             // names the file for `download.js`, which links it once a release that has it is out.
-            href =
-                if xtask::version::release_has(&settings.version, download) { direct_address(settings, asset) } else { direct_address(settings, "") };
-            let asset = asset.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
+            href = if xtask::release::version::release_has(&settings.version, download) {
+                direct_address(settings, asset)
+            } else {
+                direct_address(settings, "")
+            };
+            let asset = attribute(asset);
             set_value(&mut extra, r#" data-asset=""#, &asset)?;
         } else if suffix.is_empty() || suffix == "/issues" || suffix.starts_with("/issues/") || suffix.starts_with("/blob/") {
             // The renderer owns the policy it put immediately after an official page's href.
@@ -429,6 +436,10 @@ pub(super) fn apply_with(dir: &Path, settings: &Settings, write: bool, dates: &D
         let route = route(&name).ok_or_else(|| format!("{name}: expected a page filename"))?;
         let url = format!("{}{route}", settings.domain);
         let source = fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        // A redirect page of a merged help topic is whole as `help --write` made it, and no page to read: it is not in the sitemap.
+        if xtask::pages::help::site::is_redirect(&source) {
+            continue;
+        }
         let page = render_page(source, settings, &name, &url).map_err(|e| format!("{}: {e}", path.display()))?;
         outputs.push((path, page));
         if name != "404.html" {
@@ -466,13 +477,5 @@ pub(super) fn apply_with(dir: &Path, settings: &Settings, write: bool, dates: &D
 }
 
 #[cfg(test)]
-mod tests {
-    /// A download that came with a later release (`xtask::version::DOWNLOAD_SINCE`: the `.rpm`, with 0.2.4) is the file of the release only in the pages made for that release or a later one:
-            // The page of the latest release was the link before a change: a click on it opened a page and not a download.
-        let json =
-            |extra: &str| format!(r#"{{"domain":"https://host.example",{extra}"repository":"owner/drawing",{}}}"#, assets_json(|_| "a".into()));
-        fs::write(
-            site.0.join("index.html"),
-            PAGE.replace(r#"<a data-app="" href="old" class="btn">"#, r#"<a href="https://app.example/" class="btn">"#),
-        )
-}
+#[path = "../../../unit-tests/xtask/src/site/settings/tests.rs"]
+mod tests;

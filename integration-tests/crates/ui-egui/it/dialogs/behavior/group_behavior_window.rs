@@ -5,7 +5,7 @@ use diacraft_doc::{CellAddr, Document, Owner, Resolver, SheetRef};
 use egui::{Key, Modifiers};
 use serde_json::{Value as Json, json};
 
-use crate::editing::{at, edit_window, frame_of, key, legacy_drop};
+use crate::edit::text::editing::{at, edit_window, frame_of, key, legacy_drop};
 use crate::support::{Rest, Window, button, elements_named, move_to, press, run_command};
 
 /// A rectangle `width` by `height` inches with its middle at (`x`, `y`).
@@ -254,7 +254,7 @@ fn drag_and_hold(w: &mut Window, from: (f64, f64), to: (f64, f64), modifiers: Mo
     for _ in 0..3 {
         move_to(w, from);
     }
-    crate::editing::hold(w, modifiers);
+    crate::edit::text::editing::hold(w, modifiers);
     button(w, from, true);
     for step in 1..=5 {
         move_to(w, from + (to - from) * (step as f32 / 5.0));
@@ -265,7 +265,7 @@ fn drag_and_hold(w: &mut Window, from: (f64, f64), to: (f64, f64), modifiers: Mo
 
 fn release(w: &mut Window, pos: egui::Pos2) {
     button(w, pos, false);
-    crate::editing::hold(w, Modifiers::NONE);
+    crate::edit::text::editing::hold(w, Modifiers::NONE);
     w.rest();
 }
 
@@ -451,7 +451,7 @@ fn a_connector_end_let_go_on_a_members_point_is_glued_to_the_member_unless_the_g
 #[test]
 #[ignore = "writes pictures of the Behavior dialog and the mark of a group to GROUPBEHAV_SHOTS, for a person to look at"]
 fn a_look_at_the_dialog_and_the_mark() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("GROUPBEHAV_SHOTS").expect("GROUPBEHAV_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     let textures = Textures::default();
@@ -496,31 +496,31 @@ fn pause(w: &mut Window) {
 fn a_click_picks_by_the_groups_select_mode() {
     let (mut w, g, a, b, _) = drawing();
     run_command(&mut w, "shape.set_behavior", json!({"ids": [g], "select": "group_only"}));
-    crate::editing::click_at(&mut w, 2.0, 6.0);
+    crate::edit::text::editing::click_at(&mut w, 2.0, 6.0);
     assert_eq!(w.state().selection(), [g], "group only: the click picks the group");
     pause(&mut w);
-    crate::editing::click_at(&mut w, 2.0, 6.0);
+    crate::edit::text::editing::click_at(&mut w, 2.0, 6.0);
     assert_eq!(w.state().selection(), [g], "group only: no click reaches a member");
     run_command(&mut w, "shape.set_behavior", json!({"ids": [g], "select": "group_first"}));
     select(&mut w, &[]);
     pause(&mut w);
-    crate::editing::click_at(&mut w, 2.0, 6.0);
+    crate::edit::text::editing::click_at(&mut w, 2.0, 6.0);
     assert_eq!(w.state().selection(), [g], "group first: the group");
     pause(&mut w);
-    crate::editing::click_at(&mut w, 2.0, 6.0);
+    crate::edit::text::editing::click_at(&mut w, 2.0, 6.0);
     assert_eq!(w.state().selection(), [a], "group first: a second click, the member");
     run_command(&mut w, "shape.set_behavior", json!({"ids": [g], "select": "members_first"}));
     select(&mut w, &[]);
     pause(&mut w);
-    crate::editing::click_at(&mut w, 5.0, 6.0);
+    crate::edit::text::editing::click_at(&mut w, 5.0, 6.0);
     assert_eq!(w.state().selection(), [b], "members first: the member under the pointer");
     pause(&mut w);
-    crate::editing::click_at(&mut w, 5.0, 6.0);
+    crate::edit::text::editing::click_at(&mut w, 5.0, 6.0);
     assert_eq!(w.state().selection(), [g], "members first: a second click on it, the group");
     // A click where no member is (between the two rectangles of the group's box) picks the group at once.
     select(&mut w, &[]);
     pause(&mut w);
-    crate::editing::click_at(&mut w, 3.5, 6.0);
+    crate::edit::text::editing::click_at(&mut w, 3.5, 6.0);
     assert_eq!(w.state().selection(), [g], "members first: the group's box, at once");
     assert_eq!(w.state().ui_panics(), 0);
 }
@@ -555,7 +555,7 @@ fn masters_named(w: &mut Window, stencil: &str, name: &str) -> Vec<(String, Stri
 #[test]
 #[ignore = "writes pictures of a drag beside shapes whose members are drawn parts to GROUPBEHAV_SHOTS, for a person to look at"]
 fn a_look_at_a_drag_beside_drawn_parts() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("GROUPBEHAV_SHOTS").expect("GROUPBEHAV_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     for (label, stencil, name) in [("bpmn-event", "bpmn", "event"), ("network-shape", "network", ""), ("wireframe-control", "wireframe", "button")] {
@@ -582,7 +582,7 @@ fn a_look_at_a_drag_beside_drawn_parts() {
             continue;
         };
         let members = members(&w, id).len();
-        let reads = crate::editing::frame_of(&w, id);
+        let reads = crate::edit::text::editing::frame_of(&w, id);
         println!("DRAWN PARTS {label}: master {master} of {stencil_id}, {members} members, frame {reads:?}");
         let small = rect(&mut w, 9.0, 3.0, 0.5, 0.5);
         select(&mut w, &[]);
@@ -591,6 +591,6 @@ fn a_look_at_a_drag_beside_drawn_parts() {
         w.step();
         save_png(&dir.join(format!("{label}.png")), paint(&w, &textures));
         release(&mut w, end);
-        println!("DRAWN PARTS {label}: the small rectangle {small} landed at {:?}", crate::editing::frame_of(&w, small));
+        println!("DRAWN PARTS {label}: the small rectangle {small} landed at {:?}", crate::edit::text::editing::frame_of(&w, small));
     }
 }

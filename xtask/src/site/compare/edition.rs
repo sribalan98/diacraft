@@ -1,5 +1,18 @@
+//! Where the vendor's comparison of its plans puts a feature of the reference app.
+
 /// Where the vendor's comparison of its plans puts a feature of the reference app.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Edition {
+    Desktop,
+    Plan1,
+    Plan2,
+    Mixed,
+    Web,
+    None,
+}
+
+impl Edition {
+    pub(super) fn parse(text: &str) -> Option<Self> {
         match text {
             "desktop" => Some(Self::Desktop),
             "plan1" => Some(Self::Plan1),
@@ -12,6 +25,7 @@
     }
 
     /// The caption under a cell of the reference app, and what it means. A feature with no plan mark (`desktop`) and a feature the app lacks (`none`) have none.
+    pub(super) fn caption(self) -> Option<(&'static str, &'static str)> {
         match self {
             Self::Plan1 => Some(("Plans 1 and 2", "the vendor's plan comparison puts the feature in Plan 1 and in Plan 2")),
             Self::Plan2 => {
@@ -23,4 +37,3 @@
         }
     }
 }
-

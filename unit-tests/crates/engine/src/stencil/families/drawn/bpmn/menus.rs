@@ -5,6 +5,7 @@ use super::*;
 const LOOP: (&str, &[&str]) = ("Loop", &["None", "Standard", "Parallel Multi-Instance", "Sequential Multi-Instance"]);
 const ACTIVITY_TYPE: (&str, &[&str]) = ("Activity Type", &["Task", "Collapsed Sub-Process"]);
 const BOUNDARY: (&str, &[&str]) = ("Boundary", &["Default", "Call", "Event", "Transaction"]);
+
 const EVENT_TYPE: (&str, &[&str]) =
     ("Event Type", &["Start", "Start (Non-Interrupting)", "Intermediate", "Intermediate (Non-Interrupting)", "Intermediate (Throwing)", "End"]);
 
@@ -16,6 +17,7 @@ pub(super) const TASK: &Menu = &[
     ("Call", &[]),
     ACTIVITY_TYPE,
 ];
+
 /// M11, the menu of an activity while it is a collapsed sub-process.
 pub(super) const SUB_PROCESS: &Menu = &[LOOP, ("Ad-Hoc", &[]), ("Compensation", &[]), BOUNDARY, ACTIVITY_TYPE];
 
@@ -105,6 +107,7 @@ fn each_master_with_sort_keys_offers_the_menu_of_its_specification() {
 
 /// The keys are cells of the master, so a saved drawing has the same menus when it is opened.
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's menu index is below the few short menus, exact in f64")]
 fn the_menus_are_the_same_after_a_save() {
     let menus = |s: &Session| -> Vec<_> { s.document().unwrap().pages.get(0).unwrap().shapes.iter().map(|shape| menu(s, shape.id)).collect() };
     let mut s = session();

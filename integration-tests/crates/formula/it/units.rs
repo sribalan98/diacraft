@@ -5,6 +5,54 @@ use diacraft_units::{Quantity, Unit};
 
 use crate::{bin, close, err, n, ok, shape};
 
+const TABLE: &str = include_str!("units.tsv");
+
+fn rows_for(case: &str) -> Vec<diacraft_testkit_base::tsv::Row> {
+    diacraft_testkit_base::tsv::rows(TABLE).into_iter().filter(|row| row.get("case") == case).collect()
+}
+
+fn unit(name: &str) -> Unit {
+    match name {
+        "Unitless" => Unit::Unitless,
+        "Inch" => Unit::Inch,
+        "InchFine" => Unit::InchFine,
+        "Foot" => Unit::Foot,
+        "Yard" => Unit::Yard,
+        "Mile" => Unit::Mile,
+        "MileFine" => Unit::MileFine,
+        "NauticalMile" => Unit::NauticalMile,
+        "Millimetre" => Unit::Millimetre,
+        "Centimetre" => Unit::Centimetre,
+        "Metre" => Unit::Metre,
+        "Kilometre" => Unit::Kilometre,
+        "DrawingDefault" => Unit::DrawingDefault,
+        "PageDefault" => Unit::PageDefault,
+        "Point" => Unit::Point,
+        "TypeDefault" => Unit::TypeDefault,
+        "Pica" => Unit::Pica,
+        "Didot" => Unit::Didot,
+        "Cicero" => Unit::Cicero,
+        "Degree" => Unit::Degree,
+        "Radian" => Unit::Radian,
+        "AngleDefault" => Unit::AngleDefault,
+        "ElapsedDay" => Unit::ElapsedDay,
+        "ElapsedHour" => Unit::ElapsedHour,
+        "ElapsedMinute" => Unit::ElapsedMinute,
+        "ElapsedSecond" => Unit::ElapsedSecond,
+        "ElapsedWeek" => Unit::ElapsedWeek,
+        "DurationDefault" => Unit::DurationDefault,
+        "Percent" => Unit::Percent,
+        "Acre" => Unit::Acre,
+        "Hectare" => Unit::Hectare,
+        "FeetInches" => Unit::FeetInches,
+        "DegreesMinutesSeconds" => Unit::DegreesMinutesSeconds,
+        "CiceroDidot" => Unit::CiceroDidot,
+        "PicaPoints" => Unit::PicaPoints,
+        "Date" => Unit::Date,
+        other => panic!("units.tsv: unknown unit {other:?}"),
+    }
+}
+
 /// The number a literal parses to.
 fn number(src: &str) -> Number {
     match ok(src) {
@@ -22,34 +70,10 @@ fn stored(src: &str) -> (f64, Unit) {
 #[test]
 fn every_suffix_in_any_case() {
     // The table, suffix by suffix: the unit, and the stored value that column gives (among them).
-    let table: [(&str, Unit, f64); 25] = [
-        ("IN", Unit::Inch, 1.0),
-        ("FT", Unit::Foot, 12.0),
-        ("YD", Unit::Yard, 36.0),
-        ("MI", Unit::Mile, 63360.0),
-        ("NM", Unit::NauticalMile, 1_852_000.0 / 25.4),
-        ("MM", Unit::Millimetre, 1.0 / 25.4),
-        ("CM", Unit::Centimetre, 1.0 / 2.54),
-        ("M", Unit::Metre, 1000.0 / 25.4),
-        ("KM", Unit::Kilometre, 1_000_000.0 / 25.4),
-        ("DL", Unit::DrawingDefault, 1.0),
-        ("DP", Unit::PageDefault, 1.0),
-        ("PT", Unit::Point, 1.0 / 72.0),
-        ("P", Unit::Pica, 1.0 / 6.0),
-        ("D", Unit::Didot, 0.3759715104 / 25.4),
-        ("C", Unit::Cicero, 12.0 * 0.3759715104 / 25.4),
-        ("DEG", Unit::Degree, std::f64::consts::PI / 180.0),
-        ("RAD", Unit::Radian, 1.0),
-        ("DA", Unit::AngleDefault, 1.0),
-        ("ED", Unit::ElapsedDay, 1.0),
-        ("EH", Unit::ElapsedHour, 1.0 / 24.0),
-        ("EM", Unit::ElapsedMinute, 1.0 / 1440.0),
-        ("ES", Unit::ElapsedSecond, 1.0 / 86400.0),
-        ("EW", Unit::ElapsedWeek, 7.0),
-        ("DE", Unit::DurationDefault, 1.0),
-        ("ACRE", Unit::Acre, 6_272_640.0),
-    ];
-    for (suffix, unit, per) in table {
+    for row in rows_for("every_suffix_in_any_case") {
+        let suffix = row.get("src");
+        let unit = unit(row.get("unit"));
+        let per = row.f64("per");
         for text in [suffix.to_string(), suffix.to_lowercase(), format!("{}{}", &suffix[..1], suffix[1..].to_lowercase())] {
             for src in [format!("2 {text}"), format!("2{text}")] {
                 assert_eq!(number(&src), Number::with_unit(2.0, unit), "{src}");
@@ -65,19 +89,10 @@ fn every_suffix_in_any_case() {
 
 #[test]
 fn stored_values_and_units() {
-    for (src, value, unit) in [
-        ("1 in", 1.0, Unit::Inch),
-        ("2.54 cm", 1.0, Unit::Centimetre),
-        ("1 ft", 12.0, Unit::Foot),
-        ("36 pt", 0.5, Unit::Point),
-        ("180 deg", std::f64::consts::PI, Unit::Degree),
-        ("1 ew", 7.0, Unit::ElapsedWeek),
-        ("12 eh", 0.5, Unit::ElapsedHour),
-        ("7 ed", 7.0, Unit::ElapsedDay),
-        ("168 eh", 7.0, Unit::ElapsedHour),
-        ("2 DL", 2.0, Unit::DrawingDefault),
-        ("1 ACRE", 6_272_640.0, Unit::Acre),
-    ] {
+    for row in rows_for("stored_values_and_units") {
+        let src = row.get("src");
+        let value = row.f64("value");
+        let unit = unit(row.get("unit"));
         let (v, u) = stored(src);
         assert!(close(v, value) && u == unit, "{src}: {v} {u:?}");
     }
@@ -91,20 +106,9 @@ fn stored_values_and_units() {
 
 #[test]
 fn names_the_areas_by_their_longer_spellings() {
-    for (src, unit) in [
-        ("3 ACRES", Unit::Acre),
-        ("3 acres", Unit::Acre),
-        ("3 HECTARE", Unit::Hectare),
-        ("3 hectares", Unit::Hectare),
-        ("3 HA.", Unit::Hectare),
-        ("3 EW.", Unit::ElapsedWeek),
-        ("3 ed.", Unit::ElapsedDay),
-        ("3 eweek", Unit::ElapsedWeek),
-        ("3 eday", Unit::ElapsedDay),
-        ("3 ehour", Unit::ElapsedHour),
-        ("3 eminute", Unit::ElapsedMinute),
-        ("3 esecond", Unit::ElapsedSecond),
-    ] {
+    for row in rows_for("names_the_areas_by_their_longer_spellings") {
+        let src = row.get("src");
+        let unit = unit(row.get("unit"));
         assert_eq!(number(src), Number::with_unit(3.0, unit), "{src}");
     }
 }
@@ -257,7 +261,7 @@ fn implicit_units_22() {
 
 #[test]
 fn m1_ruling_42_a_dt_literal_is_unscaled() {
-    // amended give DT the factor 1: `12 DT` stores 12.
+    // amended give DT the factor 1, by `12 DT` stores 12.
     assert_eq!(number("12 DT"), Number::with_unit(12.0, Unit::TypeDefault));
     assert_eq!(stored("12 DT"), (12.0, Unit::TypeDefault));
     assert_eq!(stored("12DT"), (12.0, Unit::TypeDefault));
@@ -441,18 +445,9 @@ fn the_square_shapes_are_for_length_units() {
 fn the_area_units_are_no_base_of_a_power() {
     // The list of bases (IN to DE, with DATE) leaves out `ACRE` and `HA`, which are areas already: a power straight after one is
     // not a literal's power but the operator `^`, on the literal, in every spelling of the two.
-    for (src, shape_of) in [
-        ("3 ACRE^2", "(^ 3ACRE 2)"),
-        ("3 acre^2", "(^ 3ACRE 2)"),
-        ("3 ACRES^2", "(^ 3ACRE 2)"),
-        ("3 AC^2", "(^ 3ACRE 2)"),
-        ("3 HA^2", "(^ 3HA 2)"),
-        ("3 HECTARE^2", "(^ 3HA 2)"),
-        ("3 HECTARES^2", "(^ 3HA 2)"),
-        ("3 HA.^2", "(^ 3HA 2)"),
-        ("3 ACRE^-1", "(^ 3ACRE (neg 1))"),
-        ("3 HA^2+1", "(+ (^ 3HA 2) 1)"),
-    ] {
+    for row in rows_for("the_area_units_are_no_base_of_a_power") {
+        let src = row.get("src");
+        let shape_of = row.get("expect");
         assert_eq!(shape(src), shape_of, "{src}");
     }
     // The acre and the hectare alone are still literals, and a unit that is a base still takes its power.

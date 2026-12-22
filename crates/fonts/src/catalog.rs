@@ -1,25 +1,30 @@
-//! The catalogue of faces a [`FontDb`](crate::FontDb) knows: what each is called and where its bytes are, read cheaply, with
-//! the face itself parsed the first time it is wanted.
+//! The catalogue of faces a [`FontDb`](crate::FontDb) knows: what each is called and where its bytes are, read cheaply, with the face itself parsed the first time it is wanted.
 //!
-//! A face comes from the binary (the optional craft-fonts faces and the bundled ones), from memory a caller added, or from a file
-//! under a system font folder. Reading a folder costs a few kilobytes a file, since only the `name`, `OS/2` and `head` tables are
-//! read to catalogue it, one read for each. Every size the files can make us read or allocate is capped here, and the folder scan
-//! has a time budget of its own (see [`system`](crate::system)).
+//! A face comes from the binary (the optional craft-fonts faces and the bundled ones), from memory a caller added, or from a file under a system font folder.
+//! Cataloguing a file reads only its `name`, `OS/2` and `head` tables, a few kilobytes; every size a file can make us read or allocate is capped here, and the
+//! folder scan has a time budget of its own ([`system`](crate::system)).
 //!
-//! **What is held in memory.** A file is read whole only when a face of it is wanted to draw with, once for all the faces of a
-//! collection, and is then held for the life of the database; the most a database holds is [`MAX_HELD_BYTES`]. Looking for a face
-//! that has some character (a fallback) never loads a file: each face's `cmap` table alone is read once, into a short list of
-//! ranges ([`Coverage`]), and at most [`MAX_INDEX_BYTES`] of `cmap` tables are read in a database's life.
-//!
-//! The way of reading a face's names out of a font file without loading the file is adapted from DeckCraft's
-//! `crates/fonts/src/fontdb.rs` (`docs/provenance.md`).
+//! **What is held in memory.** A file is read whole only when a face of it is wanted to draw with, once for all the faces of a collection, and is held for the
+//! life of the database, up to [`MAX_HELD_BYTES`](crate::catalog::budgets::MAX_HELD_BYTES). A search for a face that has a character never loads a file: each
+//! face's `cmap` is read once into ranges ([`Coverage`]), at most [`MAX_INDEX_BYTES`](crate::catalog::budgets::MAX_INDEX_BYTES) of them in a database's life.
+//! The way of reading a face's names without loading the file is adapted from DeckCraft's `crates/fonts/src/fontdb.rs` (`docs/provenance.md`).
 
+mod budgets;
+mod coverage;
+mod entry;
 #[cfg(not(target_arch = "wasm32"))]
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, OnceLock};
+mod file_cell;
 #[cfg(not(target_arch = "wasm32"))]
-use std::sync::{Mutex, PoisonError};
+mod file_reads;
+
+pub(crate) use budgets::Budgets;
+pub(crate) use coverage::Coverage;
+pub(crate) use entry::{Cov, Entry};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use file_cell::FileCell;
+#[cfg(not(target_arch = "wasm32"))]
+use file_reads::FileReads;
+use std::sync::Arc;
 
 use skrifa::Font;
 #[cfg(not(target_arch = "wasm32"))]
@@ -29,9 +34,8 @@ use skrifa::font::Blob;
 use skrifa::font::Format;
 use skrifa::raw::TableProvider;
 
-use crate::HANDWRITING_FAMILY;
-use crate::face::{Face, FontBytes, contained, declared_style, face_names, face_upem, legacy_family};
-use crate::standin::{GenericClass, class_of_name, key};
+use crate::face::{FontBytes, contained, declared_style, face_names, face_upem, legacy_family};
+
 /// The most faces one file or collection adds, and the most faces a database holds.
 pub(crate) const MAX_FACES_PER_FILE: u32 = 64;
 pub(crate) const MAX_ENTRIES: usize = 60_000;
@@ -39,34 +43,16 @@ pub(crate) const MAX_ENTRIES: usize = 60_000;
 /// The largest font file read for a face, in bytes (the biggest CJK collections are some hundreds of megabytes).
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const MAX_FONT_FILE: u64 = 512 << 20;
+
 /// The largest `name` table read for cataloguing, the largest `OS/2` and `head`, and the most tables a font directory may claim.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_NAME_TABLE: u32 = 1 << 20;
+
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_SMALL_TABLE: u32 = 1 << 12;
+
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_TABLES: usize = 512;
-    held: AtomicU64,
-    index: AtomicU64,
-    ranges: AtomicU64,
-    ranges_cap: u64,
-    // Only a file has bytes to hold or tables to read, so on `wasm32` these two are never looked at.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    held_cap: u64,
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    index_cap: u64,
-}
-
-    fn take(counter: &AtomicU64, cap: u64, n: u64) -> bool {
-    fn take_ranges(&self, n: u64) -> bool {
-    fn give_back(counter: &AtomicU64, n: u64) {
-    #[cfg(feature = "test-support")]
-    pub fn with_ranges_cap(mut self, ranges_cap: u64) -> Budgets {
-        self.ranges_cap = ranges_cap;
-        self
-    }
-
-    path: PathBuf,
 
 /// Where a face came from, which is also its priority when two faces answer to one name: the nearer the front, the sooner it is used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -87,10 +73,8 @@ pub(crate) enum FileRead {
     Bytes(Arc<Vec<u8>>),
     /// The file can't be read, or isn't a font file: decided once.
     Failed,
-    /// Holding it would pass [`MAX_HELD_BYTES`]. Not decided: a later ask may find room.
+    /// Holding it would pass [`MAX_HELD_BYTES`](crate::catalog::budgets::MAX_HELD_BYTES). Not decided: a later ask may find room.
     OverBudget,
-}
-
 }
 
 #[derive(Clone)]
@@ -130,16 +114,6 @@ pub(crate) struct Info {
     pub ranges: [u32; 4],
 }
 
-    ranges: Vec<(u32, u32)>,
-    fn of_font(font: &Font) -> Coverage {
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    /// a face that has some letter looks at it after every other face, so that no label another face can draw shows a handwritten letter
-    /// (the owner's ruling (a), 2026-12-08).
-    /// if the database already holds [`MAX_HELD_BYTES`] of files, which is not.
-    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
-    pub fn is_system_last_resort(&self) -> bool {
-    pub fn face_failed(&self) -> bool {
-    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
 /// How well a face's declared `OS/2` ranges say it has a glyph for `c`: the order a search for a fallback looks in (the passes of
 /// [`FontDb::explain_cover`](crate::FontDb::explain_cover)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -150,8 +124,6 @@ pub enum Hint {
     Silent,
     /// The face declares ranges and the block's bit is clear.
     Denied,
-}
-
 }
 
 /// What a parsed face says about itself, for the catalogue.
@@ -222,7 +194,7 @@ fn face_indices(data: &[u8]) -> Vec<u32> {
                     && seen.insert(dir)
                 {
                     out.push(i);
-                    if out.len() as u32 >= MAX_FACES_PER_FILE {
+                    if out.len() >= MAX_FACES_PER_FILE as usize {
                         break;
                     }
                 }
@@ -234,14 +206,8 @@ fn face_indices(data: &[u8]) -> Vec<u32> {
     }
 }
 
-struct FileReads {
-    file: std::fs::File,
-    size: u64,
-    cache: std::collections::HashMap<(u64, usize), Option<Vec<u8>>>,
-    spent: u64,
-    fn at(&mut self, offset: u64, len: usize) -> Option<Vec<u8>> {
 /// Entries for the faces of one font file, catalogued from its `name`, `OS/2` and `head` tables alone. The file is not kept in
-/// memory: the face is read from it when first wanted. At most [`MAX_CATALOGUE_BYTES_PER_FILE`] of it is read.
+/// memory: the face is read from it when first wanted. At most `MAX_CATALOGUE_BYTES_PER_FILE` (16 MiB) of it is read.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn entries_from_file(path: &std::path::Path, origin: Origin) -> Vec<Entry> {
     let Ok(file) = std::fs::File::open(path) else { return Vec::new() };
@@ -260,7 +226,7 @@ pub(crate) fn entries_from_file(path: &std::path::Path, origin: Origin) -> Vec<E
         let listed: Vec<u32> = reads.at(12, n * 4).map(|b| b.as_chunks::<4>().0.iter().map(|c| u32::from_be_bytes(*c)).collect()).unwrap_or_default();
         let mut seen = std::collections::HashSet::new();
         let distinct = listed.iter().enumerate().filter(|(_, s)| seen.insert(**s));
-        distinct.map(|(i, s)| (i as u32, *s)).take(MAX_FACES_PER_FILE as usize).collect()
+        distinct.map(|(i, s)| (u32::try_from(i).unwrap_or(u32::MAX), *s)).take(MAX_FACES_PER_FILE as usize).collect()
     } else {
         vec![(0, 0)]
     };
@@ -359,6 +325,3 @@ pub(crate) fn hint(ranges: &[u32; 4], c: char) -> Hint {
     let Some(bit) = range_bit(c) else { return Hint::Declared };
     if ranges.get((bit / 32) as usize).is_none_or(|word| word & (1 << (bit % 32)) != 0) { Hint::Declared } else { Hint::Denied }
 }
-
-#[cfg(kani)]
-mod kani_proofs;

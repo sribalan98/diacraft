@@ -41,6 +41,7 @@ pub struct Done {
 
 /// What `rows_to_write` gives: the section's place in the model, its `IX` and its rows.
 type Puts = Vec<(usize, u32, Vec<Arc<Row>>)>;
+
 /// The box round the paths of the sections, each given as its rows; `None` when they draw nothing.
 fn box_of(sections: &[Vec<CRow>]) -> Option<Rect> {
     sections.iter().filter(|rows| !rows.is_empty()).filter_map(|rows| bounds(rows)).reduce(|a, b| a.union(b))
@@ -146,7 +147,6 @@ fn differs(old: &[Vr], new: &Vr) -> bool {
 fn require_free(model: &Model, section: usize, vr: &Vr) -> Result<(), Problem> {
     model.require_free(section, vr, &WRITTEN)
 }
-
 
 /// The rows each section is written with: the changed rows of the section edited, or every row of every section when the frame is refitted. Each is (section, its `IX`, rows).
 fn rows_to_write(model: &Model, change: &Change, refit: bool, frame: &Frame) -> Result<Puts, Problem> {

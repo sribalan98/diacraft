@@ -5,14 +5,12 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, Row, Shape, Text, TextPart, Value};
 
-use super::build::{Graphic, Letters, Part, Share, Stand, UNITS_PER_INCH, group, member, put, user_formula, user_number};
-use super::{Linked, MAX_ROW, MIN_ROW, SHARE_ROW, linked_rows, range_formula};
+use crate::draw::data_graphic::build::{Graphic, Letters, Part, Share, Stand, UNITS_PER_INCH, group, member, put, user_formula, user_number};
+use crate::draw::data_graphic::{Linked, MAX_ROW, MIN_ROW, SHARE_ROW, linked_rows, range_formula};
 use crate::draw::decor::Ink;
 
-/// A line of words of `points`, in units of 1/96 inch: the letters and a little room over and under them.
-pub(super) fn line_of(points: f64) -> f64 {
 /// An item laid out: its parts and what they read.
-pub(super) struct Board {
+pub(in crate::draw::data_graphic) struct Board {
     /// Its width and height in units of 1/96 inch on paper.
     pub size: (f64, f64),
     /// What it draws, in drawing order.
@@ -37,17 +35,17 @@ pub(super) struct Board {
 
 impl Board {
     /// How many ids its shapes take: the group's and one for each part.
-    pub fn ids(&self) -> usize {
+    pub(crate) fn ids(&self) -> usize {
         self.parts.len() + 1
     }
 
     /// Its size in the drawing units of a page, `k` of them to a paper inch.
-    pub fn size_on(&self, k: f64) -> (f64, f64) {
+    pub(crate) fn size_on(&self, k: f64) -> (f64, f64) {
         (self.size.0 * self.stretch.0 / UNITS_PER_INCH * k, self.size.1 * self.stretch.1 / UNITS_PER_INCH * k)
     }
 
     /// The group `id` that draws it, its parts numbered after it. Its place is the caller's.
-    pub fn shape(&self, id: u32, k: f64) -> Shape {
+    pub(crate) fn shape(&self, id: u32, k: f64) -> Shape {
         let cell_of = |n: usize| format!("Sheet.{id}!User.{}", share_row(n));
         let cells: Vec<(usize, String)> = std::iter::once(1).chain(self.more.iter().map(|(n, _)| *n)).map(|n| (n, cell_of(n))).collect();
         let share = Share { reference: cell_of(1), value: share_now(&self.linked), words: false };
@@ -78,21 +76,25 @@ impl Board {
         }
         group(id, members, size, &Stand::At(0.0, 0.0), rows)
     }
+}
+
+/// A line of words of `points`, in units of 1/96 inch: the letters and a little room over and under them.
+pub(in crate::draw::data_graphic) fn line_of(points: f64) -> f64 {
     points * UNITS_PER_INCH / 72.0 * 1.25
 }
 
 /// The words of a part of an item: its size of `points`, in the ink of an item's words, standing `align` (0 left, 1 centre, 2 right).
-pub(super) fn words(name: &'static str, frame: (f64, f64, f64, f64), points: f64, align: u8) -> Part {
+pub(in crate::draw::data_graphic) fn words(name: &'static str, frame: (f64, f64, f64, f64), points: f64, align: u8) -> Part {
     Part::new(name, frame).rectangle().text(letters(points, align))
 }
 
 /// The letters of the words of an item of `points`, standing `align`.
-pub(super) fn letters(points: f64, align: u8) -> Letters {
+pub(in crate::draw::data_graphic) fn letters(points: f64, align: u8) -> Letters {
     Letters { size: points * UNITS_PER_INCH / 72.0, ink: Ink::Black, align }
 }
 
 /// What an item says of itself by the field it reads: `Default` is the field's name. Empty when the item has no label.
-pub(super) fn label_of<'a>(label: Option<&'a str>, name: &'a str) -> &'a str {
+pub(in crate::draw::data_graphic) fn label_of<'a>(label: Option<&'a str>, name: &'a str) -> &'a str {
     match label {
         None => name,
         Some(text) if text.eq_ignore_ascii_case("Default") || text.eq_ignore_ascii_case("[Default]") => name,
@@ -101,7 +103,7 @@ pub(super) fn label_of<'a>(label: Option<&'a str>, name: &'a str) -> &'a str {
 }
 
 /// The `User` row of the group that holds the share of value `n` (counted from 1) of an item that draws several.
-pub(super) fn share_row(n: usize) -> String {
+pub(in crate::draw::data_graphic) fn share_row(n: usize) -> String {
     if n <= 1 { SHARE_ROW.to_owned() } else { format!("{SHARE_ROW}{n}") }
 }
 
@@ -118,6 +120,4 @@ fn value_rows(n: usize, linked: &Linked) -> Vec<Arc<Row>> {
     let Linked::Number { source, min, max, share, .. } = linked else { return Vec::new() };
     let (low, high) = (format!("{MIN_ROW}{n}"), format!("{MAX_ROW}{n}"));
     vec![user_number(&low, *min), user_number(&high, *max), user_formula(&share_row(n), range_formula(source, &low, &high), *share)]
-}
-
 }

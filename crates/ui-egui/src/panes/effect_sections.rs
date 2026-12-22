@@ -4,12 +4,16 @@
 //! options item of the Effects menu change it, a new drawing keeps it, and a new start of the program begins with Shadow open. A heading is view state of the pane, like
 //! the pane's tabs, so a click on it sends no command.
 
+mod sections;
+
+pub(crate) use sections::Sections;
+
 use egui::{Rect, Response, Ui};
 
 use crate::app::DiacraftApp;
 use crate::panes::effect_fields::Effect;
 use crate::panes::section_folds::heading_row;
-use crate::theme::Tokens;
+use crate::window::theme::Tokens;
 
 /// A section of the Effects tab, top to bottom: the order of the Effects menu, with 3-D Format in Bevel's place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,14 +61,6 @@ impl EffectSection {
     /// Its place from the top, which names its elements (`pane.format.effects.{n}`).
     fn place(self) -> usize {
         self as usize
-    }
-}
-    reveal: Option<EffectSection>,
-}
-
-    fn toggle(&mut self, section: EffectSection) {
-    fn is_open(&self, section: EffectSection) -> bool {
-        self.open.get(section.place()).copied().unwrap_or(false)
     }
 }
 

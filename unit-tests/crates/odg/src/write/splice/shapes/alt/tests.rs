@@ -78,6 +78,7 @@ fn the_rows_that_the_file_says_are_left_out_of_the_comparison_of_a_section() {
     only.rows.push(Arc::new(standard_row(DESCRIPTION_ROW, "Feeds")));
     let mut formula = Section::new("User", None);
     let mut computed = standard_row(TITLE_ROW, "x");
+    computed.cells.insert("Value".into(), diacraft_doc::Cell::with_formula("Prop.Name", Some(diacraft_doc::Value::from_text("x"))).with_unit("STR"));
     formula.rows.push(Arc::new(computed));
     let kept = without_standard_rows(&[Arc::new(mixed), Arc::new(only), Arc::new(formula)]);
     assert_eq!(kept.len(), 2, "a section that holds nothing else is none");
@@ -88,6 +89,7 @@ fn the_rows_that_the_file_says_are_left_out_of_the_comparison_of_a_section() {
 
 #[test]
 fn the_declaration_of_the_svg_prefix_is_found_among_those_made_and_empty_when_it_is_bound() {
+    let pfx = |svg: &str, declare: &str| super::super::super::super::markup::emit::Pfx {
         draw: "draw".to_owned(),
         svg: svg.to_owned(),
         fo: "fo".to_owned(),

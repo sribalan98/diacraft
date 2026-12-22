@@ -3,6 +3,8 @@
 
 use diacraft_opc::xml::{El, Node, parse};
 
+const TABLE: &str = include_str!("xml_tree.tsv");
+
 fn root(text: &str) -> El {
     parse(text.as_bytes()).unwrap_or_else(|e| panic!("{text:?}: {e}"))
 }
@@ -215,58 +217,8 @@ fn bytes_that_are_not_text_are_an_error_and_not_a_lossy_guess() {
 
 #[test]
 fn not_well_formed_input_is_an_error() {
-    for (what, text) in [
-        ("empty", ""),
-        ("blank", "  \n "),
-        ("text only", "hello"),
-        ("no root", "<?xml version=\"1.0\"?>"),
-        ("mismatched end tag", "<a><b></a></b>"),
-        ("wrong end tag", "<a></b>"),
-        ("unclosed at the end", "<a><b>"),
-        ("truncated start tag", "<a b=\"1"),
-        ("truncated comment", "<a><!-- x"),
-        ("two roots", "<a/><b/>"),
-        ("root then root", "<a></a><a></a>"),
-        ("text before the root", "x<a/>"),
-        ("text after the root", "<a/>x"),
-        ("stray end tag", "</a>"),
-        ("duplicate attribute", "<a b=\"1\" b=\"2\"/>"),
-        ("attribute without a value", "<a b/>"),
-        ("unquoted attribute", "<a b=1/>"),
-        ("less-than in an attribute", "<a b=\"<\"/>"),
-        ("ampersand with no semicolon", "<a>fish & chips</a>"),
-        ("ampersand in an attribute with no semicolon", "<a b=\"x & y\"/>"),
-        ("character reference to NUL", "<a>&#0;</a>"),
-        ("character reference to a control character", "<a>&#1;</a>"),
-        ("character reference past Unicode", "<a>&#x110000;</a>"),
-        ("character reference to a surrogate", "<a>&#xD800;</a>"),
-        ("character reference to a non-character", "<a>&#xFFFE;</a>"),
-        ("empty character reference", "<a>&#;</a>"),
-        ("element name starting with a digit", "<1a/>"),
-        ("element name starting with a hyphen", "<-a/>"),
-        ("element name starting with a dot", "<.a/>"),
-        ("element name with a character that is not a name character", "<a\u{1}b/>"),
-        ("attribute name starting with a digit", "<a 1b=\"x\"/>"),
-        ("attribute name starting with a hyphen", "<a -b=\"x\"/>"),
-        ("an empty element name", "<:/>x"),
-        ("a literal control character in text", "<a>x\u{1}y</a>"),
-        ("a literal NUL in text", "<a>x\0y</a>"),
-        ("a literal control character in an attribute", "<a b=\"x\u{8}y\"/>"),
-        ("a literal control character in CDATA", "<a><![CDATA[x\u{1f}y]]></a>"),
-        ("a literal control character in a comment", "<a><!-- x\u{2}y --></a>"),
-        ("a literal control character in an instruction", "<a><?pi x\u{3}y?></a>"),
-        ("the non-character U+FFFE in text", "<a>x\u{fffe}y</a>"),
-        ("the non-character U+FFFF in an attribute", "<a b=\"\u{ffff}\"/>"),
-        ("`]]>` in character data", "<a>x ]]> y</a>"),
-        ("`--` inside a comment", "<a><!-- a -- b --></a>"),
-        ("a comment that ends in a hyphen", "<a><!-- a ---></a>"),
-        ("attributes not separated by white space", "<a b=\"1\"c=\"2\"/>"),
-        ("attributes not separated, single quotes", "<a b='1'c='2'/>"),
-        ("attributes not separated, in a start tag", "<a b=\"1\"c=\"2\"></a>"),
-        ("attributes not separated after other attributes", "<a x=\"0\" b=\"1\"c=\"2\" y=\"3\"/>"),
-        ("a declaration after the root start", "<a><?xml version=\"1.0\"?></a>"),
-        ("a declaration after other content", "<!-- c --><?xml version=\"1.0\"?><a/>"),
-    ] {
+    for row in diacraft_testkit_base::tsv::rows(TABLE) {
+        let (what, text) = (row.get("what"), row.get("text"));
         assert_eq!(bad(text.as_bytes()), "xml_malformed", "{what}: {text:?}");
     }
 }
@@ -339,7 +291,7 @@ fn what_is_well_formed_and_a_strict_reader_might_trip_on_still_reads() {
 
 #[test]
 fn a_character_reference_may_have_leading_zeros_and_zero_itself_is_no_character() {
-    // Review finding 8: `&#0000000065;` is legal XML (it is `A`) and was refused for being nine digits long.
+    // `&#0000000065;` is legal XML (it is `A`) and was refused for being nine digits long.
     assert_eq!(root("<a>&#0000000065;&#x000000041;&#00000000000000000000066;</a>").text(), "AAB");
     assert_eq!(root("<a v=\"&#00065;&#x0041;\"/>").attr("v"), Some("AA"));
     for text in ["<a>&#0000000000;</a>", "<a>&#x0;</a>", "<a>&#00000000;</a>", "<a>&#0001;</a>"] {

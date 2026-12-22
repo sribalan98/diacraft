@@ -1,15 +1,11 @@
-//! ours, on the lead's: the nearest facing connection points, routed round the shapes:
-//! where the ends of a right-angle connector DiaCraft routes go when it is glued to the whole of two shapes whose boxes share a stretch of one axis and no
-//! line of that stretch meets both outlines near their box sides (`on_outline.rs`).
+//! Where the ends of a right-angle connector DiaCraft routes go when it is glued to the whole of two shapes whose boxes share a stretch of one axis
+//! and no line of that stretch meets both outlines near their box sides (after a change;  `docs/commands/connectors.md`, "On a slant or side by side").
 //!
-//! Each end goes to a connection point on the side of its box that faces the other box: of all such pairs, the two nearest each other, the first of equals (the begin's
-//! points in their rows' order, then the end's). No end leaves its shape by a side that faces away from the other, so the route does not turn back across the shape's
-//! own lines. On a BPMN draft, Print beside the inclusive gateway took the four first rows of each shape as LibreOffice's four standard points: the begin
-//! left Print by its left side and its route ran back across the lines of the parallel gateway before it. With this rule it leaves Print's right side.
-//!
-//! A shape with connection points but none on its facing side offers its points that are not on the side facing away; a shape with none offers the place of its facing side
-//! nearest the middle of the other box, on its box, the place gives such a shape. A shape whose points all stand on the side facing away
-//! gives `None`, and the connector's ends take the rules of boxes that overlap.
+//! Each end goes to a connection point on the side of its box that faces the other box: of all such pairs, the two nearest each other, the first of
+//! equals (the begin's points in their rows' order, then the end's). No end leaves by a side that faces away, so the route does not turn back across
+//! the shape's own lines. A shape with points but none on its facing side offers those not on the side facing away; a shape with none offers the
+//! place of its facing side nearest the middle of the other box, where an end on a shape with no point goes. A shape
+//! whose points all stand on the side facing away gives `None`, and the ends take the rules of boxes that overlap.
 
 use super::{Box2, P, shared_pair};
 
@@ -73,4 +69,5 @@ pub(crate) fn facing_pair(a: Box2, b: Box2, points: [&[P]; 2]) -> Option<(P, P)>
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/connect/slant_glue/facing/tests.rs"]
 mod tests;

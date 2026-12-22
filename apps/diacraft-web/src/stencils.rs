@@ -1,7 +1,7 @@
-//! The stencil files the web build fetches (of the stencils-on-demand design): what is decided without a browser.
+//! The stencil files the web build fetches: what is decided without a browser.
 //!
 //! A built-in stencil outside the basic set is one file, `stencils/<id>.<16 hex digits of its SHA-256>.diacraft-stencil`, beside the app. The engine's index says its name, size and SHA-256
-//! (`diacraft_engine::stencil::store::Want`); the page fetches it, bounded and checked, and hands it to the window (`web_stencils`, `wasm32` only). **The address names no domain**: it is
+//! (`diacraft_engine::stencil::store::Want`); the page fetches it, bounded and checked, and hands it to the window (`stencils/web.rs`, `wasm32` only). **The address names no domain**: it is
 //! relative to the page's folder, so the page's content security policy keeps `connect-src 'self'`. What the index says is the program's own, and the name is judged all the same.
 //!
 //! * [`address`] is the file's address, or none when its name is not a plain file name of the folder.
@@ -9,11 +9,14 @@
 //! * [`verdict`] holds a download to the index's size and SHA-256: any difference is the same failure, "from another version of DiaCraft, or damaged" ([`Why::OtherVersion`]), and the bytes are
 //!   dropped.
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) mod web;
+
+pub use diacraft_ui_egui::MOST_AT_ONCE;
+
 use std::collections::VecDeque;
 
 use diacraft_engine::stencil::store::{Want, Why};
-
-pub use diacraft_ui_egui::MOST_AT_ONCE;
 
 /// The folder of the site, beside the app, that holds the stencil files.
 pub const STENCIL_DIR: &str = "stencils/";
@@ -61,6 +64,9 @@ impl Queue {
     /// How many wait for a place.
     pub fn waiting(&self) -> usize {
         self.waiting.len()
+    }
+}
+
 /// Whether `name` is a plain stencil file name: letters, digits, `.`, `-` and `_` and the extension, no folder, no name that starts with a dot, nothing that could leave the folder or name
 /// another site.
 pub fn is_stencil_file(name: &str) -> bool {
@@ -87,8 +93,5 @@ pub fn verdict(want: &Want, got: usize, digest: Option<[u8; 32]>) -> Result<(), 
         (Some(digest), Some(expected)) if digest != expected => Err(Why::OtherVersion),
         (Some(_), None) => Err(Why::OtherVersion),
         _ => Ok(()),
-    }
-}
-
     }
 }

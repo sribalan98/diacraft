@@ -9,8 +9,8 @@ use diacraft_ui_egui::edit::snapping::Mark;
 use egui::Pos2;
 use serde_json::json;
 
-use crate::editing::{at, click_at, edit_window, shape_ids};
-use crate::guides::{bounds, near, page_id, press_and_drag};
+use crate::edit::guides::guides::{bounds, near, page_id, press_and_drag};
+use crate::edit::text::editing::{at, click_at, edit_window, shape_ids};
 use crate::support::{Rest, Window, button, move_to, run_command};
 
 /// Lets go of the button at `at` and lets the window rest.

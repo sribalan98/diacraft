@@ -1,5 +1,4 @@
 //! The `UniqueID` DiaCraft gives a master it makes: the reference app keeps only the first three groups of it, so those must tell every master apart.
-#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -54,7 +53,7 @@ fn every_master_has_a_unique_id_of_its_own_in_its_first_three_groups_and_keeps_i
         if let Some(other) = seen.insert(prefix_key(&unique), spec.id) {
             panic!("{} and {other} have one UniqueID in the reference app's view: {unique}", spec.id);
         }
-        let master = stencil::build_master(spec, 1);
+        let master = stencil::fixtures::build_master(spec, 1);
         assert_eq!(master.unique_id.as_deref(), Some(unique.as_str()), "{}: the master has it", spec.id);
         // A master with a US and a metric size has the BaseID of its US variant in a US drawing; every other master has its one identity.
         assert_eq!(
@@ -79,7 +78,7 @@ fn the_same_master_has_the_same_unique_id_whatever_its_place_and_a_changed_maste
 }
 
 fn unique_with_id(spec: &MasterSpec, id: u32) -> String {
-    stencil::build_master(spec, id).unique_id.as_deref().unwrap().to_owned()
+    stencil::fixtures::build_master(spec, id).unique_id.as_deref().unwrap().to_owned()
 }
 
 #[test]
@@ -146,8 +145,8 @@ fn a_renewed_unique_id_is_unique_in_its_first_three_groups_among_every_master_of
     }
 }
 
-/// The order a master's cells are held in is not what it holds. The codec writes cells in that order, so the stamp behind the `UniqueID` is taken by name: a master keeps the
-/// `UniqueID` earlier builds gave it.
+/// The order a master's cells are held in is not what it holds. The codec writes cells in that order, so the stamp behind the `UniqueID` is taken by name: the `UniqueID`
+/// does not move with the order its cells are held in.
 #[test]
 fn the_unique_id_of_a_master_does_not_move_with_the_order_its_cells_are_held_in() {
     let spec = stencil::all_masters().find(|spec| spec.id == "rectangle").expect("a master");

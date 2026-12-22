@@ -1,16 +1,15 @@
-//! The read's memory, held to its price and to the 3 GB of an address-space limit.
+//! The read's memory, held to its price and to the 3 GB of an address-space limit. **A scenario is a file made in code, read in a process of its
+//! own**: the parent makes the bytes and starts the test binary again as a child (`child`), writing the length of the file and then the file to its
+//! input, under `ulimit -v 3000000` where the case says so; the child prints the peak the read added to its process (`VmHWM` after a reset, less what
+//! was resident before), the address space it reached (`VmPeak`), and the bytes the read charged to its pool at the most (`Stats::memory_peak`).
 //!
-//! **A scenario is a file made in code, and it is read in a process of its own.** The parent makes the bytes (no limit on it) and starts the test binary again as
-//! a child (`child`), writing the length of the file and then the file to its input, under `ulimit -v 3000000` where the case says so; the child reads it and
-//! prints what the read cost. The child's figures are the peak the read added to its process (`VmHWM` after a reset, less what was resident before), the address
-//! space the process reached (`VmPeak`), and the bytes the read charged to its pool at the most (`Stats::memory_peak`). **A read is charged for at least what it
-//! adds** (`the_price_*` below: the bytes charged and the package are never under the growth of the process, for each kind of file that was measured), and **a
-//! read that would pass the pool is refused in words** (`under_the_limit_*`: every hostile case ends as a read or a refusal with its class and never as an
-//! abort, which is a child that did not end well). The cost of each charge, counted, is in `memory_charges.rs`. **What the model keeps is held to its charge in
-//! `memory_counted.rs`, counted by the allocator**: the growth of the process misses a vector's room that nothing has touched and moves with the platform's
-//! allocator, so these hold the peak of a whole read, which no count of what is kept sees, and the counted tests hold each kind.
-//!
-//! The figures printed are the ones the table of `limits.rs` is made from: `probe` runs scenarios by hand, free and under the limit, and prints a line each.
+//! **A read is charged for at least what it adds** (`the_price_*`: for each kind of file measured, the bytes charged and the package are never under
+//! the growth of the process), and **a read that would pass the pool is refused in words** (`under_the_limit_*`: every hostile case ends as a read or
+//! a refusal with its class, never as an abort). The cost of each charge, counted, is in `memory_charges.rs`, and what the model keeps is held to its
+//! charge by the allocator's count in `memory_counted.rs`; these tests hold the peak of a whole read, which no count of what is kept sees. The
+//! figures printed make the table of `limits.rs`: `probe` runs scenarios by hand, free and under the limit, and prints a line each.
+
+mod scenarios;
 
 use std::io::{Read, Write};
 use std::process::{Command, Stdio};
@@ -18,17 +17,13 @@ use std::process::{Command, Stdio};
 use diacraft_testkit::package::{
     CT_MASTER, CT_MASTERS, MasterSpec, NS_2012, NS_R, PageSpec, Pkg, VIS, VsdxBuilder, cell, cell_f, cell_u, nested_shapes, shape, shape_with,
 };
+use diacraft_testkit_base::cost;
 use diacraft_vsdx::{Limits, read_partial};
 
 /// The environment variables of a child run by hand: a file to read in place of the input, and the limits to apply (`field=value,...`).
 const INPUT: &str = "DIACRAFT_VSDX_MEMORY_INPUT";
 const LIMITS: &str = "DIACRAFT_VSDX_MEMORY_LIMITS";
 
-/// A field of `/proc/self/status` in KiB.
-fn status_kib(field: &str) -> u64 {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
-    status.lines().find_map(|l| l.strip_prefix(field)).and_then(|v| v.trim().trim_end_matches("kB").trim().parse().ok()).unwrap_or(0)
-}
 // --------------------------------------------------------------------------------------------------------------- every case under the limit
 
 /// The address space a read may reach, in KiB, and the limit a child is run under.
@@ -36,7 +31,6 @@ const LIMIT_KIB: u64 = 3_000_000;
 
 /// The refusal a read that would pass the pool is.
 const REFUSED_FOR_MEMORY: &str = "refused:too_much_memory";
-
 
 /// What the child prints, parsed.
 #[derive(Debug, Default)]
@@ -70,7 +64,7 @@ impl Outcome {
 pub(crate) fn run_child(name: &str, bytes: &[u8], limit_kib: Option<u64>, limits: &str) -> Outcome {
     let exe = std::env::current_exe().expect("the path of this test binary");
     let ulimit = limit_kib.map_or(String::new(), |kib| format!("ulimit -v {kib} && "));
-    let script = format!("{ulimit}exec \"$0\" --exact memory_price::child --ignored --nocapture --test-threads=1");
+    let script = format!("{ulimit}exec \"$0\" --exact read::cost::memory_price::child --ignored --nocapture --test-threads=1");
     let mut child = Command::new("sh")
         .arg("-c")
         .arg(script)
@@ -133,12 +127,10 @@ fn child() {
         }
     }
     let _ = std::fs::write("/proc/self/clear_refs", "5");
-    let before = status_kib("VmRSS:");
-    let started = std::time::Instant::now();
+    let before = cost::status_kib("VmRSS:").unwrap_or(0);
     let (result, report) = read_partial(&bytes, &limits);
-    let took = started.elapsed();
-    let after_hwm = status_kib("VmHWM:");
-    let peak = status_kib("VmPeak:");
+    let after_hwm = cost::status_kib("VmHWM:").unwrap_or(0);
+    let peak = cost::status_kib("VmPeak:").unwrap_or(0);
     let outcome = match &result {
         Ok(_) => "read".to_owned(),
         Err(e) => format!("refused:{}", e.class()),
@@ -160,7 +152,6 @@ fn child() {
     println!("MEDIA_LEFT_OUT {}", report.warning_count("media_over_budget"));
     println!("HELD_PARTS {}", report.held_parts);
     println!("HELD_BYTES {}", report.held_bytes);
-    println!("MILLIS {}", took.as_millis());
     println!("FORMULA_NODES {}", s.formula_nodes);
     if let Err(e) = &result {
         println!("MESSAGE {e}");
@@ -304,57 +295,46 @@ pub(crate) fn scenario(name: &str) -> Vec<u8> {
         return typical_pages(per_page.parse().expect("a number of shapes"), pages.parse().expect("a number of pages"));
     }
     match name {
-        "unknown_million" => VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shape(1, &"<z/>".repeat(1_000_000)))).build(),
-        "unknown_one_part_of_six_million" => VsdxBuilder::new().page(PageSpec::new(1, "P").shapes(&shape(1, &"<z/>".repeat(5_990_000)))).build(),
-        "unknown_four_parts" => {
-        "empty_cells_million" => {
-        "empty_cells_four_parts" => {
-        "empty_rows_million" => {
-        "valued_cells" => {
-        "kept_attributes" => {
-        "empty_shapes_million" => {
-        "sections" => {
-        "text" => {
-        "connects" => {
-        "pages_sharing_one_part" => super::timing::pages_sharing_one_part(1_000, 1_500),
-        "masters" => VsdxBuilder::new().without_masters_part().with(masters_pkg(30_000)).build(),
-        "master_instances" => {
-        "long_formulas" => {
-        "pictures" => {
-            let one = |k: u32| {
-                format!("<Shape ID=\"{k}\" Type=\"Foreign\"><ForeignData ForeignType=\"Bitmap\"><Rel r:id=\"rId{k}\"/></ForeignData></Shape>")
-            };
-        "long_values_600" | "long_values_900" => {
-        "formula_strings_3" | "formula_strings_8" => {
-        "document_passthrough" => {
-        "cell_extra" => {
-        "deep_groups" => {
-        "styles_65k" => {
-        "foreign_many" => {
-        // The parts of a diagram's shape, each alone in 80,000 shapes (four pages of 20,000), to see which price is high.
-        "typ_bare" | "typ_direct" | "typ_direct_f" | "typ_rows" | "typ_rows_f" | "typ_text" => {
-        // 200,000 cells in 200 shapes, with the formula `f` (or none): what a node of a tree costs is the difference between a file with and a file without.
-        "fn_none" | "fn_refs" | "fn_calls" | "fn_nums" | "fn_names" => {
-        "typical_20k" => typical_pages(5_000, 4),
-        "typical_60k" => typical_pages(20_000, 3),
-        "typical_80k" => typical_pages(20_000, 4),
-        "typical_100k" => typical_pages(20_000, 5),
-        "typical_120k" => typical_pages(20_000, 6),
-        "typical_140k" => typical_pages(20_000, 7),
-        "gigabyte" | "gigabyte_dear_parts" => {
-        "embeddings_three_stored" | "embeddings_five_of_200_stored" => {
-        "pictures_gigabyte" => {
-            let one = |k: u32| {
-                format!("<Shape ID=\"{k}\" Type=\"Foreign\"><ForeignData ForeignType=\"Bitmap\"><Rel r:id=\"rId{k}\"/></ForeignData></Shape>")
-            };
-        "every_budget" => {
-            let picture = |k: u32| {
-                format!("<Shape ID=\"{k}\" Type=\"Foreign\"><ForeignData ForeignType=\"Bitmap\"><Rel r:id=\"rId{k}\"/></ForeignData></Shape>")
-            };
-        "chains_after_unknown_elements" => {
-        "utf16_text_after_cells_2500k" => utf16_text_after_cells(1_250),
-        "utf16_text_after_cells_3500k" => utf16_text_after_cells(1_750),
-        "utf16_text_alone" => utf16_text_page(VsdxBuilder::new().page(PageSpec::new(1, "L").part("<PageContents/>")).pkg(), 1, 125_000_000).build(),
+        "unknown_million" => scenarios::scenario_unknown_million(),
+        "unknown_one_part_of_six_million" => scenarios::scenario_unknown_one_part_of_six_million(),
+        "unknown_four_parts" => scenarios::scenario_unknown_four_parts(),
+        "empty_cells_million" => scenarios::scenario_empty_cells_million(),
+        "empty_cells_four_parts" => scenarios::scenario_empty_cells_four_parts(),
+        "empty_rows_million" => scenarios::scenario_empty_rows_million(),
+        "valued_cells" => scenarios::scenario_valued_cells(),
+        "kept_attributes" => scenarios::scenario_kept_attributes(),
+        "empty_shapes_million" => scenarios::scenario_empty_shapes_million(),
+        "sections" => scenarios::scenario_sections(),
+        "text" => scenarios::scenario_text(),
+        "connects" => scenarios::scenario_connects(),
+        "pages_sharing_one_part" => scenarios::scenario_pages_sharing_one_part(),
+        "masters" => scenarios::scenario_masters(),
+        "master_instances" => scenarios::scenario_master_instances(),
+        "long_formulas" => scenarios::scenario_long_formulas(),
+        "pictures" => scenarios::scenario_pictures(),
+        "long_values_600" | "long_values_900" => scenarios::scenario_long_values(name),
+        "formula_strings_3" | "formula_strings_8" => scenarios::scenario_formula_strings(name),
+        "document_passthrough" => scenarios::scenario_document_passthrough(),
+        "cell_extra" => scenarios::scenario_cell_extra(),
+        "deep_groups" => scenarios::scenario_deep_groups(),
+        "styles_65k" => scenarios::scenario_styles_65k(),
+        "foreign_many" => scenarios::scenario_foreign_many(),
+        "typ_bare" | "typ_direct" | "typ_direct_f" | "typ_rows" | "typ_rows_f" | "typ_text" => scenarios::scenario_typ(name),
+        "fn_none" | "fn_refs" | "fn_calls" | "fn_nums" | "fn_names" => scenarios::scenario_fn(name),
+        "typical_20k" => scenarios::scenario_typical_20k(),
+        "typical_60k" => scenarios::scenario_typical_60k(),
+        "typical_80k" => scenarios::scenario_typical_80k(),
+        "typical_100k" => scenarios::scenario_typical_100k(),
+        "typical_120k" => scenarios::scenario_typical_120k(),
+        "typical_140k" => scenarios::scenario_typical_140k(),
+        "gigabyte" | "gigabyte_dear_parts" => scenarios::scenario_gigabyte(name),
+        "embeddings_three_stored" | "embeddings_five_of_200_stored" => scenarios::scenario_embeddings(name),
+        "pictures_gigabyte" => scenarios::scenario_pictures_gigabyte(),
+        "every_budget" => scenarios::scenario_every_budget(),
+        "chains_after_unknown_elements" => scenarios::scenario_chains_after_unknown_elements(),
+        "utf16_text_after_cells_2500k" => scenarios::scenario_utf16_text_after_cells_2500k(),
+        "utf16_text_after_cells_3500k" => scenarios::scenario_utf16_text_after_cells_3500k(),
+        "utf16_text_alone" => scenarios::scenario_utf16_text_alone(),
         other => panic!("no scenario {other}"),
     }
 }
@@ -379,7 +359,7 @@ fn probe() {
                 }
             };
             println!(
-                "\nPROBE {name} limit={limit:?} outcome={} added={} vmpeak={} file={} package={} charged_peak={} charged_end={} items={} cells={} shapes={} xml_items={} tree={} millis={} nodes={}",
+                "\nPROBE {name} limit={limit:?} outcome={} added={} vmpeak={} file={} package={} charged_peak={} charged_end={} items={} cells={} shapes={} xml_items={} tree={} nodes={}",
                 get("OUTCOME "),
                 get("ADDED "),
                 get("VMPEAK "),
@@ -392,7 +372,6 @@ fn probe() {
                 get("SHAPES "),
                 get("MAX_XML_ITEMS "),
                 get("MAX_TREE_BYTES "),
-                get("MILLIS "),
                 get("FORMULA_NODES "),
             );
         }
@@ -400,7 +379,7 @@ fn probe() {
 }
 
 /// Writes the files of the scenarios named in `DIACRAFT_VSDX_MEMORY_SAVE` to the folder `DIACRAFT_VSDX_MEMORY_DIR`, so that a child can be run on each by hand at
-/// any limit (`DIACRAFT_VSDX_MEMORY_INPUT=file DIACRAFT_VSDX_MEMORY_LIMITS=default ... --exact memory_price::child`).
+/// any limit (`DIACRAFT_VSDX_MEMORY_INPUT=file DIACRAFT_VSDX_MEMORY_LIMITS=default ... --exact read::cost::memory_price::child`).
 #[test]
 #[ignore = "a probe, run by hand in release"]
 fn save_inputs() {
@@ -600,13 +579,12 @@ fn a_file_of_a_gigabyte_of_pictures_is_read_with_the_pictures_the_pool_can_hold_
     // The pool, less the file and the package (1,048,583,071 and 1,048,580,054 bytes) and the 67.1 MB kept back for a list that grows, is 435.7 MB: one picture of
     // 262.1 MB is copied and the other three are not.
     assert_eq!(out.number("MEDIA_LEFT_OUT "), 3, "{}", out.stdout);
-    // The three pictures the model did not copy are parts the document holds, and their bytes are the package's: held, and not counted a second time (F1 of
-    // Before it they were copies, and the file was refused).
+    // The three pictures the model did not copy are parts the document holds, and their bytes are the package's: held, and not counted a second time (F1: before it they were copies, and the file was refused).
     assert_eq!(out.number("HELD_PARTS "), 3, "{}", out.stdout);
     assert!(out.number("HELD_BYTES ") >= 3 * 250 * 1024 * 1024, "{}", out.stdout);
 }
 
-/// Review focus 4 of the native format's plan: after a change the document holds every kept part inflated, and a file near the package cap could have aborted at open.
+/// Review focus 4 of the native format's plan: now the document holds every kept part inflated, and a file near the package cap could have aborted at open.
 /// **The bytes of a held part are the package's, moved into the document and not copied beside it** (F1), so a file main reads is read: three parts of 256 MiB and five of
 /// 200 MiB, stored, end as a read under `ulimit -v 3000000`, with their bytes held once.
 #[test]

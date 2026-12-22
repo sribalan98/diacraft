@@ -1,3 +1,12 @@
+use diacraft_doc::{Cell, Value};
+
+use super::*;
+
+impl<'a> Classifier<'a> {
+    fn colliding() -> Classifier<'a> {
+        Classifier { collide: crate::fault::Collide(true), ..Classifier::new() }
+    }
+}
 
 fn section(y: &str) -> Arc<Section> {
     let mut s = Section::new("Geometry", Some(0));

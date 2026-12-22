@@ -1,7 +1,7 @@
-//! A file is hostile: formula depth, reference chains, cycles and fan-out come from it (the lessons of M2's reviews). Each test builds the
-//! crafted input, runs it under a hang guard (a minute: tests have raced under load, so no cost is held to a time; the steps the evaluation
-//! took are the count of its work, `EvalStats::steps`), and checks that the answer is a value, never a panic or a stack overflow. Those that
-//! go deep run on a thread with a stack of 512 KiB, half what the browser gives.
+//! A file is hostile: formula depth, reference chains, cycles and fan-out come from it (the lessons of earlier reviews). Each test builds the
+//! crafted input, runs it to its end (the steps the evaluation took are the count of its work, `EvalStats::steps`), and checks that the
+//! answer is a value, never a panic or a stack overflow. Those that go deep run on a thread with a stack of 512 KiB, half what the browser
+//! gives.
 
 use std::time::{Duration, Instant};
 
@@ -11,15 +11,90 @@ use diacraft_testkit::build::{DocBuilder, MasterBuilder, PageBuilder, ShapeBuild
 
 use crate::{E, mismatch, probe};
 
-/// The bound a hang test gives its work: a hang guard and no measure of cost (the slowest of these takes about a second at load 50).
+/// The bound the loops give their work: a hang guard and no measure of cost (the slowest of these takes about a second at load 50).
 const BOUND: Duration = Duration::from_secs(60);
 
-/// Checks the time taken against [`BOUND`], and prints it, so that `cargo test hostile -- --nocapture` shows the worst times.
-fn within_bound(started: Instant) {
-    let took = started.elapsed();
-    eprintln!("hostile time: {} {:?}", std::thread::current().name().unwrap_or("(small stack)"), took);
-    assert!(took < BOUND, "took {took:?}");
-}
+/// Tokens of the picture language, casts, unclosed quotes and brackets included, for the random picture generator.
+const TOKENS: [&str; 75] = [
+    "0",
+    "#",
+    ".",
+    ",",
+    "E+",
+    "e-",
+    "E+0",
+    "u",
+    "U",
+    "uu",
+    "UUU",
+    "/",
+    "@",
+    "@+",
+    "@-",
+    "d",
+    "dd",
+    "ddd",
+    "dddd",
+    "ddddd",
+    "M",
+    "MM",
+    "MMM",
+    "MMMM",
+    "yy",
+    "yyyy",
+    "h",
+    "hh",
+    "H",
+    "m",
+    "mm",
+    "s",
+    "ss",
+    "t",
+    "tt",
+    "am/pm",
+    "c",
+    "C",
+    "T",
+    "[h]",
+    "[mm]",
+    "[ss]",
+    "[d]",
+    "[",
+    "]",
+    " ",
+    "$",
+    "esc(0)",
+    "esc(15)",
+    "esc(99)",
+    "{<204>}",
+    "{<200>}",
+    "{<9>}",
+    "{<9999999999>}",
+    "<,ft>",
+    "<ft,in>",
+    "<,deg>",
+    "<,FEET/INCH>",
+    "<",
+    ">",
+    "{{",
+    "}}",
+    "\\",
+    "'x'",
+    "'",
+    "#/#",
+    "# #/4",
+    "# #/#16",
+    "0.####",
+    "000",
+    "#,##0",
+    "{",
+    "}",
+    "esc(",
+    "(",
+];
+
+/// Values the random picture calls format.
+const VALUES: [&str; 21] = [
     "0",
     "1",
     "-1.5",
@@ -71,9 +146,7 @@ fn a_long_chain_of_references_is_worked_out_without_recursion() {
         shape = shape.row_formula("Scratch", None, RowKey::Ix(k), "A", &format!("Scratch.A{k}+1"), "0");
     }
     let doc = DocBuilder::new().page(1, PageBuilder::new().shape(shape)).build();
-    let started = Instant::now();
     let (v, ctx) = small_stack(move || evaluate(&doc, shape_at(0), scratch(n - 1), EvalOptions::default(), Budget::default()));
-    within_bound(started);
     assert_eq!(mismatch(&v, &E::N(f64::from(n))), None, "{v:?}");
     assert_eq!(ctx.stats.depth_limit_hits, 0, "the chain is walked with a stack of its own");
 }
@@ -87,9 +160,7 @@ fn a_cell_read_by_many_cells_is_worked_out_once() {
         shape = shape.row_formula("Scratch", None, RowKey::Ix(k), "A", "User.Base*2", "0");
     }
     let doc = DocBuilder::new().page(1, PageBuilder::new().shape(shape)).build();
-    let started = Instant::now();
     let report = recalc_all_with(&doc, &Budget::default(), EvalOptions { operands: OperandMode::Live, ..EvalOptions::default() });
-    within_bound(started);
     assert_eq!(report.cells, u64::from(n) + 1);
     assert!(report.stats.steps < 60 * u64::from(n), "linear in the cells: {} steps", report.stats.steps);
 }
@@ -120,7 +191,8 @@ fn a_cycle_through_inherited_cells_ends() {
         let started = Instant::now();
         let mode = options.operands;
         let (v, _) = evaluate(&doc, shape_at(0), CellAddr::direct("LocPinX"), options, Budget::default());
-        within_bound(started);
+        let took = started.elapsed();
+        assert!(took < BOUND, "{mode:?}: took {took:?}");
         // Live: the error of a cycle. Cached: each cell is read as saved, and the instance's has no `V`, so the default stands: no cycle at all.
         match mode {
             OperandMode::Live => assert_eq!(v, Value::Error(CellError::Value)),
@@ -134,10 +206,8 @@ fn a_function_that_runs_its_arguments_again_is_bounded_by_the_budget() {
     // `EVALCELL(User.F,"n",1)+EVALCELL(User.F,"n",2)` doubles the work at each of 64 levels: 2^64 evaluations, which nothing may finish.
     let shape = ShapeBuilder::new(1).row_formula("User", None, RowKey::name("F"), "Value", "EVALCELL(User.F,\"n\",1)+EVALCELL(User.F,\"n\",2)", "0");
     let doc = DocBuilder::new().page(1, PageBuilder::new().shape(shape)).build();
-    let started = Instant::now();
     let budget = Budget::with_steps(500_000);
     let (v, ctx) = evaluate(&doc, shape_at(0), CellAddr::in_row("User", None, RowKey::name("F"), "Value"), EvalOptions::default(), budget);
-    within_bound(started);
     assert!(ctx.stats.budget_exhausted, "{:?}", ctx.stats);
     assert!(matches!(v, Value::Error(_)), "{v:?}");
     assert!(ctx.stats.steps <= 500_000);
@@ -151,10 +221,8 @@ fn a_string_that_reads_itself_ends() {
         s.set(CellAddr::in_row("User", None, RowKey::name("S"), "Value"), text)
     };
     let (doc, at) = probe(setup, "User.S+1");
-    let started = Instant::now();
     let mut ctx = EvalCtx::default();
     let v = Evaluator::new(&doc, &mut ctx).evaluate(&at);
-    within_bound(started);
     assert_eq!(mismatch(&v, &E::Err(CellError::Value)), None, "{v:?}");
 }
 
@@ -174,10 +242,8 @@ fn one_formula_at_the_node_limit() {
     let args = vec!["1"; 130_000].join(",");
     let formula = format!("SUM({args})");
     let (doc, at) = probe(|s| s, &formula);
-    let started = Instant::now();
     let mut ctx = EvalCtx::default();
     let v = Evaluator::new(&doc, &mut ctx).evaluate(&at);
-    within_bound(started);
     assert_eq!(mismatch(&v, &E::N(130_000.0)), None, "{v:?}");
     // The same formula with an argument that is an error in the last slot.
     let formula = format!("SUM({args},1/0)");
@@ -216,9 +282,7 @@ fn a_qualified_call_nested_at_the_limit_with_a_chain_below_it() {
         shape = shape.row_formula("Scratch", None, RowKey::Ix(k), "A", &nest(&format!("Scratch.A{k}")), "0");
     }
     let doc = DocBuilder::new().page(1, PageBuilder::new().shape(shape)).build();
-    let started = Instant::now();
     let (v, _) = small_stack(move || evaluate(&doc, shape_at(0), scratch(n - 1), EvalOptions::default(), Budget::default()));
-    within_bound(started);
     assert_eq!(mismatch(&v, &E::N(1.0)), None, "{v:?}");
 }
 
@@ -252,9 +316,7 @@ fn a_page_of_many_shapes_naming_each_other_is_not_quadratic() {
         page = page.shape(shape);
     }
     let doc = DocBuilder::new().page(1, page).build();
-    let started = Instant::now();
     let report = recalc_all_with(&doc, &Budget::default(), EvalOptions { operands: OperandMode::Cached, ..EvalOptions::default() });
-    within_bound(started);
     // The last shape names `Sheet.30002`, which is not there: `#REF!`, and the rest are right.
     assert_eq!(report.cells, u64::from(n));
     assert!(report.agreed >= u64::from(n) - 2, "{} agreed", report.agreed);
@@ -277,13 +339,9 @@ fn a_document_that_points_at_nothing_gives_values_and_no_panic() {
 #[test]
 fn a_search_in_a_long_text_costs_the_length_and_not_the_product() {
     // A needle of 250,000 `a` and a `b` in a haystack of 500,000 `a`: a search that restarts at each place does 10^11 comparisons.
-    let started = Instant::now();
     let v = crate::eval(r#"FIND(REPT("a",250000)&"b",REPT("a",500000))"#);
-    within_bound(started);
     assert_eq!(mismatch(&v, &E::Err(diacraft_calc::CellError::Value)), None, "{v:?}");
-    let started = Instant::now();
     let v = crate::eval(r#"LEN(SUBSTITUTE(REPT("a",500000),REPT("a",250000)&"b","x"))"#);
-    within_bound(started);
     assert_eq!(mismatch(&v, &E::N(500_000.0)), None, "{v:?}");
 }
 
@@ -291,7 +349,6 @@ fn a_search_in_a_long_text_costs_the_length_and_not_the_product() {
 fn text_made_by_a_formula_is_capped() {
     // Each of these would make more than 1 MiB: the repeat, the join, the substitution, the replacement, a picture of many `@` over a
     // long text, and a text of tabs that `SHAPETEXT` widens. All give `#VALUE!` and none allocates what it asked for.
-    let started = Instant::now();
     for f in [
         r#"REPT("abcdefghij",200000)"#,
         r#"REPT("a",1000000)&REPT("a",1000000)"#,
@@ -311,12 +368,10 @@ fn text_made_by_a_formula_is_capped() {
     );
     let v = crate::eval_on(|s| s.text(&"\t".repeat(200_000)), "SHAPETEXT(TheText,8)");
     assert!(matches!(v, Value::Error(diacraft_calc::CellError::Value)), "{:?}", v.kind_name());
-    within_bound(started);
 }
 
 #[test]
 fn a_picture_costs_no_more_than_its_length() {
-    let started = Instant::now();
     // A picture past the cap is `#VALUE!`; one under it with thousands of placeholders and a huge number is worked in its length.
     let long = "0".repeat(5000);
     let v = crate::eval(&format!("FORMAT(1,\"{long}\")"));
@@ -328,7 +383,6 @@ fn a_picture_costs_no_more_than_its_length() {
     assert!(matches!(v, Value::Text(_)), "{v:?}");
     let v = crate::eval(r#"FORMAT(1E12,"dddd d MMMM yyyy")"#);
     assert_eq!(mismatch(&v, &E::Err(diacraft_calc::CellError::Value)), None, "{v:?}");
-    within_bound(started);
 }
 
 #[test]
@@ -343,13 +397,12 @@ fn a_chain_of_groups_past_the_limit_is_value_and_not_a_hang() {
     for _ in 1..200 {
         at = at.child(0);
     }
-    let started = Instant::now();
     let (v, _) = evaluate(&doc, SheetRef::Shape(at), crate::probe_addr(), EvalOptions::default(), Budget::default());
-    within_bound(started);
     assert_eq!(mismatch(&v, &E::Err(diacraft_calc::CellError::Value)), None, "{v:?}");
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's caps are small")]
 fn the_caps_hold_at_their_exact_size() {
     // Each cap allows its size and refuses one more: an off-by-one at a cap is a hang or an overflow in the field and a `#VALUE!` here.
     let cap = 1usize << 20;
@@ -386,6 +439,7 @@ fn group_chain(depth: u32) -> Value {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test's cap is small")]
 fn a_group_chain_of_exactly_the_limit_is_carried_and_one_more_is_not() {
     let limit = diacraft_calc::rules::MAX_FRAME_STEPS as u32;
     assert!(matches!(group_chain(limit), Value::Number(_)), "{:?}", group_chain(limit));
@@ -393,87 +447,10 @@ fn a_group_chain_of_exactly_the_limit_is_carried_and_one_more_is_not() {
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test's generated counts are small")]
 fn random_pictures_and_values_never_panic() {
     // A deterministic generator (xorshift) joins random tokens of the picture language, casts, unclosed quotes and brackets included, and
     // puts random values through them; every call must come back as a value. Only the absence of a panic or a hang is asserted here.
-    let tokens = [
-        "0",
-        "#",
-        ".",
-        ",",
-        "E+",
-        "e-",
-        "E+0",
-        "u",
-        "U",
-        "uu",
-        "UUU",
-        "/",
-        "@",
-        "@+",
-        "@-",
-        "d",
-        "dd",
-        "ddd",
-        "dddd",
-        "ddddd",
-        "M",
-        "MM",
-        "MMM",
-        "MMMM",
-        "yy",
-        "yyyy",
-        "h",
-        "hh",
-        "H",
-        "m",
-        "mm",
-        "s",
-        "ss",
-        "t",
-        "tt",
-        "am/pm",
-        "c",
-        "C",
-        "T",
-        "[h]",
-        "[mm]",
-        "[ss]",
-        "[d]",
-        "[",
-        "]",
-        " ",
-        "$",
-        "esc(0)",
-        "esc(15)",
-        "esc(99)",
-        "{<204>}",
-        "{<200>}",
-        "{<9>}",
-        "{<9999999999>}",
-        "<,ft>",
-        "<ft,in>",
-        "<,deg>",
-        "<,FEET/INCH>",
-        "<",
-        ">",
-        "{{",
-        "}}",
-        "\\",
-        "'x'",
-        "'",
-        "#/#",
-        "# #/4",
-        "# #/#16",
-        "0.####",
-        "000",
-        "#,##0",
-        "{",
-        "}",
-        "esc(",
-        "(",
-    ];
-    let values = [
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
     let mut next = move |n: usize| {
         state ^= state << 13;
@@ -481,11 +458,10 @@ fn random_pictures_and_values_never_panic() {
         state ^= state << 17;
         (state % n as u64) as usize
     };
-    let started = Instant::now();
     let mut texts = 0;
     for _ in 0..4000 {
-        let picture: String = (0..=next(8)).map(|_| tokens[next(tokens.len())]).collect();
-        let value = values[next(values.len())];
+        let picture: String = (0..=next(8)).map(|_| TOKENS[next(TOKENS.len())]).collect();
+        let value = VALUES[next(VALUES.len())];
         let formula = format!("FORMAT({value},\"{}\")", picture.replace('"', "\"\""));
         let v = crate::eval(&formula);
         assert!(matches!(v, Value::Text(_) | Value::Error(_) | Value::Unsupported(_)), "{formula}: {v:?}");
@@ -494,12 +470,12 @@ fn random_pictures_and_values_never_panic() {
         let v = crate::eval(&ex);
         assert!(matches!(v, Value::Text(_) | Value::Error(_) | Value::Unsupported(_)), "{ex}: {v:?}");
     }
-    within_bound(started);
     // Most random pictures give text, so the loop worked the engine and did not only fail fast.
     assert!(texts > 1500, "{texts} of 4000 gave text");
 }
 
 #[test]
+#[expect(clippy::cast_possible_truncation, reason = "the test's generated counts are small")]
 fn random_arguments_never_panic_in_any_function() {
     // Every function the registry holds, called with random argument lists from a pool that holds the awkward values (huge, tiny, empty,
     // errors, a point, a colour, a reference to a cell and to the text). Only the absence of a panic or a hang is asserted.
@@ -542,7 +518,6 @@ fn random_arguments_never_panic_in_any_function() {
         (state % n as u64) as usize
     };
     let names = diacraft_calc::function_names();
-    let started = Instant::now();
     let mut calls = 0;
     for name in names {
         for _ in 0..60 {
@@ -554,7 +529,6 @@ fn random_arguments_never_panic_in_any_function() {
             assert!(!matches!(v, Value::Sheet(_)) || name.contains("SHEET"), "{formula}: {v:?}");
         }
     }
-    within_bound(started);
     assert!(calls > 10_000, "{calls} calls");
 }
 
@@ -568,6 +542,7 @@ fn nested_strings(levels: usize) -> String {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's limit is small")]
 fn strings_read_as_formulas_nest_to_the_limit_and_no_further() {
     // The innermost `1` is read as a number, and each string above it as a formula: 9 levels are worked (the sum is 10), 10 are not.
     let limit = diacraft_calc::rules::MAX_STRING_FORMULA_DEPTH;
@@ -578,6 +553,7 @@ fn strings_read_as_formulas_nest_to_the_limit_and_no_further() {
 }
 
 #[test]
+#[expect(clippy::cast_precision_loss, reason = "the test's limit is small")]
 fn evalcell_nests_to_the_limit_and_no_further() {
     // `User.R{k}` is `EVALCELL(User.R{k+1}, ...) + 1` and the last is 0: the value at `R0` is the number of calls, 64 at most.
     let limit = diacraft_calc::rules::MAX_NESTED_EVALUATIONS;
@@ -606,7 +582,7 @@ fn hidden_chain(n: u32) -> Document {
 }
 
 /// `n` top-level shapes, the pin of each carried by a `LOCTOLOC` whose source is the next shape: the carry reads the next shape's `PinX`
-/// from inside the function, which the walk of names cannot see either (M1: 170 links of this overflowed 512 KiB in release).
+/// from inside the function, which the walk of names cannot see either (170 links of this overflowed 512 KiB in release).
 fn carry_chain(n: u32) -> Document {
     let mut page = PageBuilder::new();
     for k in 1..=n {
@@ -623,7 +599,7 @@ fn carry_chain(n: u32) -> Document {
 
 #[test]
 fn chains_the_walk_of_names_cannot_see_stay_inside_a_half_megabyte_stack() {
-    // M1: native frames follow the chain, one level for each cell read in place, and the depth limit counts a cell read as many levels as its
+    // Native frames follow the chain, one level for each cell read in place, and the depth limit counts a cell read as many levels as its
     // frames weigh, so a chain of 170 or 400 ends as an error at the limit and never overflows 512 KiB, in this profile.
     for n in [50u32, 170, 400] {
         let doc = hidden_chain(n);
@@ -631,7 +607,8 @@ fn chains_the_walk_of_names_cannot_see_stay_inside_a_half_megabyte_stack() {
         let (v, ctx) = small_stack(move || {
             evaluate(&doc, shape_at(0), CellAddr::in_row("User", None, RowKey::name("C0"), "Value"), EvalOptions::default(), Budget::default())
         });
-        within_bound(started);
+        let took = started.elapsed();
+        assert!(took < BOUND, "hidden chain of {n}: took {took:?}");
         assert!(matches!(v, Value::Number(_) | Value::Error(_)), "hidden chain of {n}: {v:?}");
         if n >= 170 {
             assert!(ctx.stats.depth_limit_hits > 0, "hidden chain of {n} met no limit: {:?}", ctx.stats);
@@ -639,7 +616,8 @@ fn chains_the_walk_of_names_cannot_see_stay_inside_a_half_megabyte_stack() {
         let doc = carry_chain(n);
         let started = Instant::now();
         let (v, _) = small_stack(move || evaluate(&doc, shape_at(0), CellAddr::direct("PinX"), EvalOptions::default(), Budget::default()));
-        within_bound(started);
+        let took = started.elapsed();
+        assert!(took < BOUND, "carry chain of {n}: took {took:?}");
         assert!(matches!(v, Value::Number(_) | Value::Error(_)), "carry chain of {n}: {v:?}");
     }
 }

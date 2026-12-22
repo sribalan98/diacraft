@@ -18,11 +18,15 @@ impl super::look::Look {
             _ => None,
         }
     }
+}
+
 const fn s(a: f64, b: f64) -> Span {
     Span::S(a, b)
 }
 
 /// Draws the text or annotation master of `wf`.
+#[expect(clippy::cast_precision_loss, reason = "the size row has four entries, the marks four and the menu three, exact in f64")]
+#[expect(clippy::too_many_lines, reason = "drawing table: one arm per figure")]
 pub(in crate::stencil) fn draw(wf: &Wf, k: &mut Kit) {
     match wf.kind() {
         "bullet-list" => {
@@ -190,6 +194,4 @@ fn form_entry(k: &mut Kit, password: bool) {
     let style = if password { Style::LEFT } else { Style { colour: kit::MUTED, ..Style::LEFT } };
     let field = Member { paths: vec![rect(0.0, 0.0, 1.0, 1.0)], ..field };
     k.worded(field, words, k.wf.look.text_pt, style);
-}
-
 }

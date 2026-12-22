@@ -10,9 +10,9 @@ use diacraft_engine::Session;
 use diacraft_engine::test_support::{add_side_stencil, side_document, side_undo_steps};
 use serde_json::{Value, json};
 
-use crate::document_stencil::drawing;
-use crate::edit::{doc, drop_shape, id_of, num};
-use crate::stencil_open::{Dir, open, refusal, with_stencil};
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, num};
+use crate::stencil::store::document_stencil::drawing;
+use crate::stencil::store::stencil_open::{Dir, open, refusal, with_stencil};
 use crate::{blank_session, run};
 
 // ---------------------------------------------------------------------------------------------------------------------------------- helpers
@@ -308,7 +308,7 @@ fn a_master_from_shapes_on_layers_lists_those_layers() {
 
 // ------------------------------------------------------------------------------------------------------------------------------------ V-D3
 
-/// V-D3. `master.copy_to` of a master of Basic Shapes into an editable stencil adds it, and a second copy adds it again with `.1`, keeping its `BaseID` and taking a `UniqueID` of its own
+/// V-D3. `master.copy_to` of a master of Basic Shapes into an editable stencil adds it, and a second copy adds it again with `.1`, keeping its `BaseID` and taking a `UniqueID` of its own.
 /// Catches a copy that finds the master it added before, a name that is not numbered, and a copy that shares the first one's `UniqueID`.
 #[test]
 fn copying_a_master_from_another_stencil_always_adds_it_and_numbers_the_name() {

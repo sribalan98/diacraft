@@ -1,9 +1,26 @@
+//! Where the two ends of a right-angle connector go when both are glued to the whole of two boxes on a slant or side by side
+//! The callers are in `glue.rs`. The rules are in `docs/commands/connectors.md`, "On a slant or side by side", and they fit the
+//! readings of the reference application.
+//!
+//! On a slant, the begin leaves by the top or the bottom side that faces the other box where the boxes are apart up and down by more than
+//! [`SIDE_GAP`], else by the left or the right side, and the end is at the middle of the side of its box that meets the begin's leg in one bend. Side
+//! by side, the ends are on the facing sides at the middle of the shared stretch, then moved onto the drawn outlines (
+//! `on_outline.rs`), or put at the facing connection points (`facing.rs`). Both rules hold only between two boxes square to the page
+//! with an area: boxes that overlap or touch at a corner keep the nearest places, and a connector of an `.odg` drawing keeps the
+//! places LibreOffice gives.
+
+mod facing;
+mod on_outline;
+
+use crate::draw::route::P;
 pub(crate) use facing::facing_pair;
 pub(crate) use on_outline::{Outlines, Work, on_outlines};
 
 /// Lengths closer than this are equal, as in `glue.rs`.
 const NEAR: f64 = 1.0e-9;
 
+/// Boxes apart up and down by this or less (drawing inches) are left by the side, as boxes that touch: boxes 0.375 in apart are left by the side
+/// and half an inch apart by the bottom, so the edge is a fit within [0.375, 0.5); 0.375 in is the page's default `AvenueSize`.
 const SIDE_GAP: f64 = 0.375;
 
 /// A gap this near [`SIDE_GAP`] is on it: a pin and a width read from cells do not subtract to it exactly.
@@ -93,3 +110,5 @@ pub(crate) fn shared_pair(a: Box2, b: Box2) -> Option<(P, P)> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/connect/slant_glue/tests.rs"]
+mod tests;

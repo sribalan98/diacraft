@@ -1,7 +1,7 @@
 use super::*;
 
 /// A shape with the members `children`.
-fn parent(id: u32, children: Vec<Shape>) -> Shape {
+pub(super) fn parent(id: u32, children: Vec<Shape>) -> Shape {
     let mut shape = Shape::new(id);
     shape.kind = ShapeType::Group;
     shape.edit_members(|members| *members = ShapeList::from_vec(children.into_iter().map(Arc::new).collect()));
@@ -13,13 +13,12 @@ fn member(id: u32, stands_for: u32) -> Shape {
     Shape { master_shape: Some(stands_for), ..Shape::new(id) }
 }
 
-fn list(shapes: Vec<Shape>) -> ShapeList {
+pub(super) fn list(shapes: Vec<Shape>) -> ShapeList {
     ShapeList::from_vec(shapes.into_iter().map(Arc::new).collect())
 }
 
 fn ids(list: &ShapeList) -> Vec<(u32, Option<u32>)> {
     list.iter().map(|shape| (shape.id, shape.master_shape)).collect()
-}
 }
 
 #[test]

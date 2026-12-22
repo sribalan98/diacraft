@@ -9,8 +9,9 @@ use diacraft_testkit::package::{CT_SOLUTION, CT_SOLUTIONS, DIR, NS_2012, NS_R, P
 use diacraft_vsdx::{OriginalBytes, WriteOptions, Written, write_with};
 use proptest::prelude::*;
 
-use crate::model_writer::{DOC, PAGE1, package, parts, text_of};
 use crate::read_ok;
+use crate::write::model::model_writer::{DOC, PAGE1, package, parts, text_of};
+
 /// The document sheet's `User.CPMState`, as the files that hold sets have it.
 const STATE: &str =
     r#"<Section N="User"><Row N="CPMState"><Cell N="Value" V="abcdefghij0123456789" U="STR"/><Cell N="Prompt" V="" U="STR"/></Row></Section>"#;
@@ -70,6 +71,8 @@ proptest! {
         let written = model(&doc);
         let (back, _) = read_ok(&written.bytes);
         prop_assert_eq!(&back.shape_data_sets, &doc.shape_data_sets);
+    }
+}
 
 /// The solutions index of a drawing.
 fn index_name() -> String {
@@ -552,8 +555,5 @@ fn a_solution_row_added_to_such_an_index_binds_the_prefix_it_writes() {
         assert!(bad.is_empty(), "{how}: {bad:?} in {text}");
         let (back, report) = read_ok(&written.bytes);
         assert_eq!(back.shape_data_sets, doc.shape_data_sets, "{how}: {:?}", report.warnings);
-    }
-}
-
     }
 }

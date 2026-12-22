@@ -13,9 +13,9 @@ use diacraft_render::{Rendered, Renderer, View};
 use kurbo::{Affine, BezPath, ParamCurve, ParamCurveNearest, Point, Vec2};
 use serde_json::{Value as Json, json};
 
-use crate::shapeops::{
-    Build, area, assert_near, assert_points, assert_unchanged, at, built, doc, error_of, fill_ring, filled, ids, line, local, local_points, made,
-    near, num, page_points, pose_map, put, rect, same_points, section_count, session_with, top,
+use crate::draw::shapeops::shapeops::{
+    Build, area, assert_near, assert_points, assert_unchanged, at, built, doc, error_of, fill_ring, filled, ids, library_area, library_union, line,
+    local, local_points, made, near, num, page_points, pose_map, put, rect, same_points, section_count, session_with, top,
 };
 use crate::{blank_session, run, snapshot};
 
@@ -24,6 +24,9 @@ use crate::{blank_session, run, snapshot};
 const PX_PER_INCH: f64 = 100.0;
 const PAGE_HEIGHT: f64 = 8.5;
 
+// ---- the file -------------------------------------------------------------------------------------------------------------------
+
+pub(crate) struct Dir(PathBuf);
 
 /// A cell as (where, formula, value, unit).
 pub(crate) type CellFacts = (String, Option<String>, Option<String>, Option<String>);
@@ -47,6 +50,7 @@ impl Drop for Dir {
         let _ = std::fs::remove_dir_all(&self.0);
     }
 }
+
 pub(crate) fn id_of(result: &Json) -> u32 {
     u32::try_from(result["id"].as_u64().unwrap()).unwrap()
 }
@@ -302,13 +306,8 @@ fn a_result_inside_a_turned_group_draws_where_the_originals_did() {
     let after = doc(&s);
     let result = page_ring(after, produced);
     // The union of what the originals drew, on the page.
-    let expected =
-        craft_pathops::try_unite_all(&[(&a_on_page, craft_pathops::FillRule::EvenOdd), (&b_on_page, craft_pathops::FillRule::EvenOdd)]).unwrap();
-    assert_near(
-        "area on the page",
-        craft_pathops::area(&result, craft_pathops::FillRule::EvenOdd),
-        craft_pathops::area(&expected, craft_pathops::FillRule::EvenOdd),
-    );
+    let expected = library_union(&[&a_on_page, &b_on_page]);
+    assert_near("area on the page", library_area(&result), library_area(&expected));
     let probe = Point::new(1.5, 1.5);
     let moved = page_map(&before, 1) * probe;
     assert!(diacraft_geom::even_odd_contains(&result, moved), "a point inside both originals is inside the result");
@@ -668,18 +667,10 @@ fn a_flipped_and_turned_operand_is_carried_as_drawn_by_every_operation() {
         };
         let mut s = session_with(vec![triangle(1).build(), rect(2, (4.0, 4.0, 5.0, 5.0)).build()]);
         let before = doc(&s).clone();
-        let expected = craft_pathops::try_unite_all(&[
-            (&fill_ring(&before, 1), craft_pathops::FillRule::EvenOdd),
-            (&fill_ring(&before, 2), craft_pathops::FillRule::EvenOdd),
-        ])
-        .unwrap();
+        let expected = library_union(&[&fill_ring(&before, 1), &fill_ring(&before, 2)]);
         let id = made(&run(&mut s, "shape.union", json!({"ids": [1, 2]})));
         let got = fill_ring(doc(&s), id);
-        assert_close(
-            &format!("flip {flip_x} {flip_y} turn {degrees}"),
-            craft_pathops::area(&got, craft_pathops::FillRule::EvenOdd),
-            craft_pathops::area(&expected, craft_pathops::FillRule::EvenOdd),
-        );
+        assert_close(&format!("flip {flip_x} {flip_y} turn {degrees}"), library_area(&got), library_area(&expected));
         assert!(max_gap(&got, &expected) < 5.0e-6, "the outlines are one: {}", max_gap(&got, &expected));
     }
 }
@@ -839,11 +830,7 @@ fn combine_carries_each_row_type_exactly_through_every_turn_and_flip() {
             };
             let what = format!("{name}, flip {flip_x} {flip_y}, turn {degrees}");
             assert!(max_gap(&original.0, &carried.0) < 5.0e-6, "{what}: the drawn path moved: {}", max_gap(&original.0, &carried.0));
-            assert_close(
-                &format!("{what}: the filled area"),
-                craft_pathops::area(&carried.1, craft_pathops::FillRule::EvenOdd),
-                craft_pathops::area(&original.1, craft_pathops::FillRule::EvenOdd),
-            );
+            assert_close(&format!("{what}: the filled area"), library_area(&carried.1), library_area(&original.1));
             // The kinds stay: the carried section holds the rows of the same types, the relative moves, lines and elliptical arcs apart, which are written as `MoveTo`, `LineTo` and `EllipticalArcTo` with their shares as formulas.
             let kinds = |sec: &diacraft_doc::Section| {
                 sec.rows
@@ -967,11 +954,7 @@ fn the_produced_shape_of_a_master_instance_has_no_master_and_draws_what_the_inst
     let id = made(&run(&mut s, "shape.union", json!({"ids": [a, b]})));
     let d = doc(&s);
     assert!(d.shape(&at(d, id)).unwrap().master.is_none());
-    let expected = craft_pathops::try_unite_all(&[
-        (&fill_ring(&before, a), craft_pathops::FillRule::EvenOdd),
-        (&fill_ring(&before, b), craft_pathops::FillRule::EvenOdd),
-    ])
-    .unwrap();
+    let expected = library_union(&[&fill_ring(&before, a), &fill_ring(&before, b)]);
     assert!(max_gap(&fill_ring(d, id), &expected) < 5.0e-6);
 }
 
@@ -1169,10 +1152,6 @@ fn a_connector_glued_to_the_refitted_first_shape_ends_where_its_connection_point
     assert_eq!(d.page(1).unwrap().connects.iter().filter(|c| c.to_sheet == a).count(), 1, "still glued to A");
 }
 
-// ---- the file -------------------------------------------------------------------------------------------------------------------
-
-pub(crate) struct Dir(PathBuf);
-
 pub(crate) fn cells_of(d: &Document, id: u32) -> Vec<CellFacts> {
     let shape = d.shape(&at(d, id)).unwrap();
     let mut out = Vec::new();
@@ -1343,7 +1322,7 @@ fn render(s: &Session) -> Rendered {
     let d = doc(s);
     Renderer::new().render(d, 1, &View::fit_page(d, 1, PX_PER_INCH).unwrap())
 }
-
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "pixel coordinates clamp to the frame's width and height")]
 fn px(r: &Rendered, x: f64, y: f64) -> [u8; 4] {
     let (width, height) = (r.width as usize, r.height as usize);
     let col = ((x * PX_PER_INCH) as usize).min(width - 1);

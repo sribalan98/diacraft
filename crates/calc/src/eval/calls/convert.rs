@@ -12,12 +12,12 @@ use std::sync::Arc;
 use diacraft_formula::Expr;
 use diacraft_units::{Quantity, Unit};
 
+use crate::eval::values::ops::Operand;
+use crate::eval::values::store::{encode, serial_to_iso};
+use crate::eval::values::strnum::{format_number, read_quantity};
+use crate::eval::values::value::{CellError, Value};
 use crate::eval::{Env, Evaluator};
-use crate::ops::Operand;
 use crate::rules::{BAD_ARGUMENT_ERROR, LOOP_ERROR, MAX_STRING_FORMULA_DEPTH, UNREADABLE_STRING_IN_ARITHMETIC};
-use crate::store::{encode, serial_to_iso};
-use crate::strnum::{format_number, read_quantity};
-use crate::value::{CellError, Value};
 
 /// The longest string read as a formula. A project rule: the formula parser limits its own input, and a string is usually a few words.
 const MAX_STRING_FORMULA_BYTES: usize = 4096;
@@ -30,7 +30,7 @@ enum Unreadable {
     /// An error, except the empty string, which is 0: a function's argument. **Project rule (`unknown`):**
     /// an empty cell given to `MAX` raises no error in the files, and whether it counts as 0 or as no value at all is not told (the two cached
     /// values that show it, `MAX(2, empty)` and `ROUND(MAX(empty, 1.5), 0)`, are 2 either way). It is 0, the typed empty value of an operand
-    /// that cannot convert (an empty slot). An empty text cell of the data
+    /// that cannot convert (an empty slot). Since an empty text cell of the data
     /// batch is `""`, where the cell, unlisted, read as the number 0 its kind gives, and the files were scored on that 0.
     /// To flip to "no value", skip such an argument in `fn_math::extreme` and `sum` and read it as 0 elsewhere. A word and a string of
     /// spaces stay errors.
@@ -86,7 +86,7 @@ impl Evaluator<'_, '_> {
         if let Some(inner) = self.eval_string_formula(s, env) {
             match inner {
                 // A name that finds nothing: the string is not readable. A function this evaluator does not have is unknown, and so is the
-                // number: the call is handed back as it is (the round: `IF("_ELLIPSE_THETA(1,2)",1,2)` is not 2).
+                // number: the call is handed back as it is (the earlier round: `IF("_ELLIPSE_THETA(1,2)",1,2)` is not 2).
                 Value::Error(CellError::Ref) => {}
                 u @ Value::Unsupported(_) => return Err(u),
                 Value::Error(e) => return Err(Value::Error(e)),
@@ -196,6 +196,8 @@ impl Evaluator<'_, '_> {
         let v = slot(slots, i)?;
         self.read_text(v)
     }
+}
+
 /// A number as text: plain digits for a number with no unit, a date as ISO text, and for one with a unit the number shown in it with
 /// the unit's mark straight after (`25MM`); a multidimensional value shows its power (`3FT^2`).
 pub(crate) fn number_to_text(q: Quantity) -> String {
@@ -226,6 +228,7 @@ pub(crate) fn number_to_text(q: Quantity) -> String {
 }
 
 /// `vSignedLong`: a whole number, fractions cut toward zero; beyond -2147483648 to 2147483647 is not valid.
+#[expect(clippy::cast_possible_truncation, reason = "R44 cuts a long toward zero within i32")]
 pub(crate) fn signed_long(q: Quantity) -> Result<i64, Value> {
     let t = q.stored.trunc();
     if t.is_nan() || !(-2_147_483_648.0..=2_147_483_647.0).contains(&t) {
@@ -245,6 +248,7 @@ pub(crate) fn signed_int(q: Quantity) -> Result<i64, Value> {
 
 /// `vUnsignedInt`: a whole number that wraps modulo 65536. **Project rule (`unknown`):** a negative one wraps
 /// the same way, as sixteen bits of its two's complement, so `BITNOT(-1)` is 0 and the result is always 0 to 65535.
+#[expect(clippy::cast_sign_loss, reason = "the low sixteen bits are 0 to 65535")]
 pub(crate) fn unsigned_int(q: Quantity) -> Result<u16, Value> {
     let n = signed_long(q)?;
     Ok((n & 0xFFFF) as u16)
@@ -264,4 +268,7 @@ pub(crate) fn slot(slots: &[Option<Value>], i: usize) -> Result<&Value, Value> {
     slots.get(i).and_then(Option::as_ref).ok_or(Value::Error(BAD_ARGUMENT_ERROR))
 }
 
+/// The error of a bad argument.
+pub(crate) fn bad_argument() -> Value {
+    Value::Error(BAD_ARGUMENT_ERROR)
 }

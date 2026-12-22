@@ -1,45 +1,27 @@
 //! Page setup: what a page says about its size, orientation, drawing scale, printer paper and Auto Size, and the writes that change them.
+//! `PageWidth` and `PageHeight` are in drawing units, and `PageScale` over `DrawingScale` gives the paper inches of one.
+//! A page has no orientation cell: it is landscape when it is wider than tall, and `PaperKind` and `PrintPageOrientation` say
+//! what it prints on. Every length a command here takes or gives is in paper inches.
 //!
-//! **What is kept in cells**. `PageWidth` and `PageHeight` are in **drawing units** and `PageScale` over `DrawingScale` gives the
-//! paper inches of one, so a page on paper is `PageWidth` times `PageScale` over `DrawingScale`. A page has no orientation
-//! cell: it is landscape when it is wider than tall. `PaperKind` and `PrintPageOrientation` say what it prints on, apart from its
-//! size (of the pages that print sideways, 86 are taller than wide). `DrawingResizeType` says whether the page grows by itself
-//! Every length a command here takes or gives is in **paper inches**, as the other editing commands' are.
-//!
-//! **Project rules** (ours; no specification settles them, and the check list lists them):
-//!
-//! * A named size is portrait here (width at most height); choosing one gives the page that size **in the orientation it has**
-//!   (a landscape page becomes the size turned). A custom size is taken as given. By default no shape moves when the size changes
-//!   (the page grows from its lower-left corner). A custom size with an explicit new origin
-//!   carries the page's contents, so that they stay in place on paper.
-//! * A named size that is a paper of the table (`paper::PAPERS`) also sets `PaperKind` and `PrintPageOrientation`, so that the
-//!   page is one sheet. A custom size, and a named size with no paper (A0, the ARCH sizes), leave the paper alone.
-//! * A page whose sheet names no paper, or a paper the table has no size for, prints on US Letter. A page whose
-//!   `PrintPageOrientation` is absent, 0 (as the printer is set) or not 1 or 2 is held the way its own size is.
-//! * Orientation turns the page, as `PageWidth` and `PageHeight` swapped, and turns the paper (`PrintPageOrientation`). A page that
-//!   already has the orientation and the paper that has it is left alone, and the command is no undo step.
-//! * A change of drawing scale keeps the page's size **on paper**: `PageWidth` and `PageHeight` are worked out again for the new
-//!   scale. The shapes' cells are not touched (they print at a new size).
-//! * `DrawingSizeType` and `DrawingScaleType` are written as the labels they are (they
-//!   decide nothing that draws). Writing `DrawingSizeType` must not turn Auto Size on or off through `DrawingResizeType`'s 0, which defers to it
-//!   So a page whose `DrawingResizeType` is 0 is first given the 1 or 2 its state comes to.
-//! * Auto Size is on when `DrawingResizeType` is 1, or is 0 and `DrawingSizeType` is 0 or absent;
-//!   off when it is 2 or any other number. **A page that holds no `DrawingResizeType` at all, as the pages of a new drawing, has
-//!   it off**: `Page.AutoSize` says off is the default.
-//! * The page's measurement units are `DrawingScale`'s `U`. Setting them writes that `U` and
-//!   keeps the cell's number, so the scale and every length are unchanged; a formula in the cell gives way to the number it gave, so that the unit is not worked back out of the
-//!   formula's (`crate::lengths`).
+//! The rules are in `docs/commands/page.md`, "Page setup": a size in the page's orientation, the paper a
+//! size sets (`paper::PAPERS`) or a page assumes, orientation, the size kept on paper by a new scale
+//! The labels, Auto Size when no cell says it
+//! and the measurement units (`crate::lengths`).
 
+mod values;
+
+use self::values::{is, whole};
 use std::sync::Arc;
 
 use diacraft_calc::Changes;
 use diacraft_doc::{Cell, CellAddr, CellEdit, Document, SheetRef, Value};
+use diacraft_render::print::{Cut, PrintSetup};
 use diacraft_units::{Measure, Unit};
 
-use super::paper::{self, DEFAULT_PAPER, Orientation, Paper, SCALES, ScalePreset, SizePreset};
-use super::read::{Reader, units_per_inch};
-use super::settle::{route_recalculated, settle_kept};
-use super::{MAX_COORD, Problem, write_cells};
+use crate::draw::paper::{self, DEFAULT_PAPER, Orientation, Paper, SCALES, ScalePreset, SizePreset};
+use crate::draw::read::{Reader, units_per_inch};
+use crate::draw::settle::{route_recalculated, settle_kept};
+use crate::draw::{MAX_COORD, Problem, write_cells};
 use crate::stencil::number_text;
 
 /// The smallest page, on paper, a command makes: a tenth of an inch each way. The files hold pages from 0.775 inch.
@@ -114,7 +96,7 @@ pub struct PageSetup {
     /// The units the page's measurements show in: `DrawingScale`'s `U` when it names a length or a unit of time, the inch otherwise (`crate::lengths::page_unit`).
     pub units: Unit,
     pub auto_size: bool,
-    /// How many sheets of the paper the page covers across and down.
+    /// How many sheets of the paper a print of the page takes, across and down.
     pub sheets: (u32, u32),
 }
 
@@ -134,13 +116,6 @@ pub(crate) struct Geometry {
     /// Drawing units to a paper inch.
     pub k: f64,
     pub paper: PaperSetup,
-}
-
-impl Geometry {
-    /// One sheet of the paper, in drawing units.
-    pub fn tile(&self) -> (f64, f64) {
-        (self.paper.width * self.k, self.paper.height * self.k)
-    }
 }
 
 /// The size a page is given.
@@ -170,7 +145,7 @@ pub struct PaperChoice {
 
 /// The drawing scale a page is given.
 #[derive(Clone, Copy, Debug)]
-pub enum ScaleChoice {
+pub(crate) enum ScaleChoice {
     Preset(&'static ScalePreset),
     /// A length on paper and the length in the drawing that it stands for, each a number and its unit.
     Custom {
@@ -204,12 +179,6 @@ impl Put {
 fn number_if_set(reader: &Reader<'_>, sheet: &SheetRef, name: &str) -> Option<f64> {
     let addr = CellAddr::direct(name);
     reader.is_set(sheet, &addr).then(|| reader.addr_number(sheet, &addr))
-}
-
-/// A whole number from 0 to `u32::MAX`, if `v` is one.
-fn whole(v: f64) -> Option<u32> {
-fn is(v: f64, n: f64) -> bool {
-    (v - n).abs() < 0.5
 }
 
 /// Whether a page grows by itself.
@@ -269,7 +238,7 @@ pub(crate) fn measurement_units(reader: &Reader<'_>, page: u32) -> Unit {
 
 /// The code of the unit of length the drawing measures in, which a print header's margin names as its `Unit`: the first
 /// foreground page's measurement unit when it is a length, and the inch otherwise (a unit of time, or a drawing with no page).
-pub fn drawing_length_code(doc: &Document) -> &'static str {
+pub(crate) fn drawing_length_code(doc: &Document) -> &'static str {
     let unit = doc.first_foreground_page().map_or(Unit::Inch, |page| measurement_units(&Reader::new(doc), page.id));
     if unit.measure() == Measure::Length { unit.code() } else { Unit::Inch.code() }
 }
@@ -289,11 +258,14 @@ fn scale_of(reader: &Reader<'_>, sheet: &SheetRef, k: f64) -> ScaleSetup {
     }
 }
 
-/// How many sheets of `tile` it takes to cover `length`, at least one. A page that is the paper's size to within a thousandth of an inch is one sheet
-/// (a file's A4 page is 8.268 by 11.693 inches, and the paper is 8.2677 by 11.6929).
-fn sheets_across(length: f64, tile: f64) -> u32 {
-    let n = ((length - paper::SIZE_TOLERANCE) / tile).ceil();
-    if n.is_finite() && n >= 1.0 { n.min(f64::from(u32::MAX)) as u32 } else { 1 }
+/// The sheets across and down that a print of the page, `size` inches on paper, takes: the print's own rule, on the page's
+/// paper, with its margins and at its print scale. A page that cannot print (margins that leave no room) is still counted, by whole sheets.
+fn sheets_of(doc: &Document, page: u32, size: (f64, f64), paper: &PaperSetup) -> (u32, u32) {
+    let Some(setup) = PrintSetup::of(doc, page) else { return (1, 1) };
+    let cut = Cut::new((paper.width, paper.height), &setup).usable();
+    let (across, down) = cut.sheets(size, cut.scale(size, &setup));
+    let whole = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
+    (whole(across), whole(down))
 }
 
 /// What the cells of page `page` say about its setup.
@@ -315,7 +287,7 @@ pub fn read_setup(doc: &Document, page: u32) -> Result<PageSetup, Problem> {
         units_per_inch: g.k,
         orientation: Orientation::of(g.width, g.height),
         size: paper::size_named(width, height),
-        sheets: (sheets_across(width, g.paper.width), sheets_across(height, g.paper.height)),
+        sheets: sheets_of(doc, page, (width, height), &g.paper),
         units: crate::lengths::page_unit(&unit_of(&reader, &sheet, "DrawingScale")),
         scale: scale_of(&reader, &sheet, g.k),
         auto_size: auto_size_on(&reader, &sheet),
@@ -422,7 +394,7 @@ pub(crate) fn set_size_with_origin(doc: &mut Document, page: u32, choice: SizeCh
     }
     // Size-dependent shapes have already recalculated. Changing the origin carries all of them together,
     // guides and glued ends included, without routing that move twice.
-    let cells = super::page_fit::shift_contents(doc, page, carry)?;
+    let cells = crate::draw::page_fit::shift_contents(doc, page, carry)?;
     let carried = !cells.is_empty();
     if carried {
         settle_kept(doc, page, &Changes { cells, ..Changes::default() })?;
@@ -475,7 +447,7 @@ pub fn length_unit(text: &str) -> Option<Unit> {
 }
 
 /// Gives the page a drawing scale and keeps its size on paper. → whether the document changed.
-pub fn set_scale(doc: &mut Document, page: u32, choice: ScaleChoice) -> Result<bool, Problem> {
+pub(crate) fn set_scale(doc: &mut Document, page: u32, choice: ScaleChoice) -> Result<bool, Problem> {
     let g = geometry(doc, &Reader::new(doc), page)?;
     let ((paper_value, paper_unit), (drawing_value, drawing_unit), family) = match choice {
         ScaleChoice::Preset(p) => (p.paper, p.drawing, p.kind),
@@ -543,7 +515,7 @@ pub fn set_units(doc: &mut Document, page: u32, unit: Unit) -> Result<bool, Prob
 
 /// Turns Auto Size on or off for the page: `DrawingResizeType` 1 or 2. A page that is in the state asked for already is left alone, whatever
 /// cells say so. → whether the document changed.
-pub fn set_auto_size(doc: &mut Document, page: u32, on: bool) -> Result<bool, Problem> {
+pub(crate) fn set_auto_size(doc: &mut Document, page: u32, on: bool) -> Result<bool, Problem> {
     if doc.page(page).is_none() {
         return Err(Problem::bad(format!("there is no page {page}")));
     }
@@ -585,29 +557,17 @@ pub(crate) fn follow_size(doc: &mut Document, to: u32, from: u32) -> Result<bool
 }
 
 /// Gives the page `to` the page setup of the page `from`: its whole page sheet, so size, orientation, scale, units, shadow, ruler and grid.
-pub fn copy_setup(doc: &mut Document, from: u32, to: u32) -> Result<(), Problem> {
+pub(crate) fn copy_setup(doc: &mut Document, from: u32, to: u32) -> Result<(), Problem> {
     let sheet = doc.page(from).map(|p| Arc::clone(&p.sheet)).ok_or_else(|| Problem::bad(format!("there is no page {from}")))?;
-    let target = super::page_mut(doc, to).ok_or_else(|| Problem::bad(format!("there is no page {to}")))?;
+    let target = crate::draw::page_mut(doc, to).ok_or_else(|| Problem::bad(format!("there is no page {to}")))?;
     target.sheet = sheet;
     Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-            doc.write_cell(
-                &SheetRef::Page(1),
-                &CellAddr::direct(name),
-                CellEdit::Value(Value::from_text(value)),
-                diacraft_doc::WriteOrigin::Automation,
-            )
-        assert_eq!(sheets_across(11.0, 11.0), 1);
-        assert_eq!(sheets_across(11.000_5, 11.0), 1);
-        assert_eq!(sheets_across(11.01, 11.0), 2);
-        assert_eq!(sheets_across(33.0, 11.0), 3);
-        assert_eq!(sheets_across(0.5, 11.0), 1);
-}
+#[path = "../../../../../unit-tests/crates/engine/src/draw/page/page_setup/tests.rs"]
+mod tests;
 
 #[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/draw/page/page_setup/kani_proofs.rs"]
 mod kani_proofs;

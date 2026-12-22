@@ -19,6 +19,19 @@ fn a_sheet_reference_to_a_copied_shape_names_the_copy_and_the_rest_of_the_text_i
 }
 
 #[test]
+fn a_sheet_reference_after_a_degrees_literal_is_found_and_rewritten() {
+    let source = "10°15'+Sheet.5!Width";
+    assert_eq!(sheet_refs(source), [(14, 15, 5)]);
+    let map: HashMap<u32, u32> = [(5, 50)].into_iter().collect();
+    assert_eq!(rewrite_refs(source, &map).as_deref(), Some("10°15'+Sheet.50!Width"));
+    assert_eq!(rewrite_refs("10.25°15'+Sheet.5!Width", &map).as_deref(), Some("10.25°15'+Sheet.50!Width"));
+    let seconds = "10°15'30\"+Sheet.5!Width";
+    assert_eq!(sheet_refs(seconds), [(17, 18, 5)]);
+    assert_eq!(rewrite_refs(seconds, &map).as_deref(), Some("10°15'30\"+Sheet.50!Width"));
+    assert_eq!(rewrite_refs("10.25°15'30\"+Sheet.5!Width", &map).as_deref(), Some("10.25°15'30\"+Sheet.50!Width"));
+}
+
+#[test]
 fn a_reference_to_a_shape_that_was_not_copied_or_that_is_not_a_reference_is_left_alone() {
     let map = map();
     for kept in [

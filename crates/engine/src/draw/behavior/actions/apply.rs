@@ -309,7 +309,5 @@ fn restore_default_size(doc: &mut Document, on: On) -> Result<Vec<u32>, Problem>
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/behavior/actions/apply/tests.rs"]
+mod tests;

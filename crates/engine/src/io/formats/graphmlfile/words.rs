@@ -75,4 +75,5 @@ pub(crate) fn sentence(note: &Note) -> Option<String> {
 }
 
 #[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/io/formats/graphmlfile/words/tests.rs"]
 mod tests;

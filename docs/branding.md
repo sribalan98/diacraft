@@ -1,47 +1,70 @@
 # DiaCraft branding artwork
 
-Original artwork for DiaCraft, integrated in and corrected in to the owner's requested placement. The desktop uses the icon for its OS window decoration, and the shared desktop/web File Home displays the cover. The web page declares a local favicon, and the README displays the cover. Feature-parity scores are unchanged.
+DiaCraft's own artwork: the app icon, the cover and the splash picture, how the app shows them, and how they were made.
 
-## Deliverables
+## The files
 
-| File | Dimensions | Use |
+| File | Size | Use |
 |---|---|---|
-| [Icon master](../assets/branding/diacraft-icon-master.png) | 1254 × 1254 px, RGB PNG | Opaque square source for platform icon exports |
-| [Runtime icon](../assets/branding/diacraft-icon-256.png) | 256 × 256 px, RGB PNG | Native window icon and web favicon |
-| [Cover](../assets/branding/diacraft-cover.png) | 1672 × 941 px, RGB PNG | Landscape cover, approximately 16:9; also the background of the splash popup and About DiaCraft above one pixel to the point, where the window has it |
-| [Splash copy](../assets/branding/diacraft-splash.png) | 836 × 470 px, 256-colour PNG, about 206 KB | The cover at half its size, the background of the splash popup and About DiaCraft at one pixel to the point, and in the web build until the cover has come (`crates/ui-egui/src/splash.rs`) |
+| [Icon master](../assets/branding/diacraft-icon-master.png) | 1254 × 1254 px, RGB PNG | The opaque square source of the platform icons |
+| [Runtime icon](../assets/branding/diacraft-icon-256.png) | 256 × 256 px, RGB PNG | The native window icon and the web favicon |
+| [Cover](../assets/branding/diacraft-cover.png) | 1672 × 941 px, RGB PNG | The landscape cover, about 16:9, of the File view's Home and the README; also the splash popup and About DiaCraft above one pixel to the point, where the window has it |
+| [Splash copy](../assets/branding/diacraft-splash.png) | 836 × 470 px, 256-colour PNG, about 206 KB | The cover at half its size: the splash popup and About DiaCraft at one pixel to the point, and the web build's until the cover arrives (`crates/ui-egui/src/window/splash.rs`) |
 
-The octopus coordinates a process rectangle and a decision diamond. Its branching arms connect the creature convention to the application's purpose. The cover pairs the same illustration with the name **DiaCraft** and the factual descriptor **Diagramming software**.
+The octopus coordinates a process rectangle and a decision diamond: its branching arms tie the craft apps' creature convention to
+diagramming. The cover pairs it with the name **DiaCraft** and the words **Diagramming software**. The palette is near-black ink
+`#0b0b0c`, warm paper `#efe9dc` and DiaCraft teal `#007a8c`, the light theme's accent in `crates/ui-egui/src/window/theme.rs`. The
+rasters are antialiased, not three-colour indexed files.
 
-The art direction uses near-black ink `#0b0b0c`, warm paper `#efe9dc` and DiaCraft teal `#007a8c`. Teal comes from the current light-theme accent in `crates/ui-egui/src/theme.rs`. These are target palette values: the generated rasters include antialiasing and tonal variation, and are not exact three-colour indexed files.
+The icon master is opaque and square; there is no SVG master. Rounded clipping, macOS padding, small-size adjustments and the ICO
+and ICNS containers are platform export work. The cover's lettering is generated raster art, made with no font file.
 
-The icon master is opaque and square. Its 256-pixel derivative preserves the approved composition. Platform-specific rounded clipping, macOS padding, small-size optical adjustments, ICO and ICNS packaging remain separate export work. The retained master avoids transparency defects seen in discarded generated drafts. No SVG master is claimed. Cover lettering is rasterized, generated artwork; no font file was used or added.
+## In the app
 
-## App integration
+- `crates/ui-egui/src/window/branding.rs` decodes the bundled artwork under exact size and allocation limits, caches one texture of each
+  per app, and reports load errors. The hostile stencil-image decoder is a separate one.
+- The web build does not bundle the cover or the splash copy. `cargo xtask site --web` copies them into the site's `app/assets/`
+  under hashed names. The window fetches them when it first shows them (`asset_host.rs`), with the same decode and limits, and a
+  picture it cannot get is a placeholder and a notice. The icon is the page's own `<link rel="icon">`, through Trunk's local asset
+  pipeline, with no JavaScript, font or remote request.
+- The cover keeps its aspect ratio and takes at most 30% of the Home body's height, up to 240 points. Home scrolls, and keyboard
+  focus scrolls the Blank drawing tile into view.
+- `apps/diacraft/src/main.rs` gives the native viewport its window icon. The in-app top bar shows no logo.
+- The splash popup is 836 × 470 points on every screen (the owner: "same size on every screen"), scaled down only to fit a small
+  window. The version, git release, year and licence are painted over its lower left corner in the art's two inks (`splash_ink`
+  and `splash_link` in `theme.rs`).
+- Where the popup has more pixels than the copy, it is drawn from the cover, which the desktop app carries; the web build draws the
+  copy scaled up until it has fetched the cover. Both pictures hold the text at the same place, and a test holds the text's corners
+  clear of art in each.
 
-`crates/ui-egui/src/branding.rs` decodes the bundled artwork under exact dimension and allocation limits, caches textures once per app, and reports load errors. **The web build does not bundle the cover or the splash copy**: `cargo xtask site --web` copies them into the site's `app/assets/` under names with their hashes, and the window fetches them when it first shows them (`asset_host.rs`); the decode and its limits are the same, and a picture that could not be had is a placeholder and a notice. The icon is the page's own `<link rel="icon">`. It does not change the hostile stencil-image decoder. The cover keeps its aspect ratio and uses at most 30% of the File Home body height, capped at 240 points. Home scrolls vertically, and keyboard focus scrolls the Blank drawing tile into view.
+## The app id on Linux
 
-`apps/diacraft/src/main.rs` supplies the window icon to the native viewport. The in-app top bar has no application logo. The pinned window library ignores the runtime icon on Wayland, so Linux also needs the app-id-matched desktop entry in `packaging/linux/app.diacraft.desktop` and the icon installed in the user's or system's hicolor theme. macOS bundle icons and Windows executable resources remain packaging work.
-
-For an installed `diacraft` executable on `PATH`, register the Linux identity with:
+The desktop file name, `Icon`, `StartupWMClass`, the runtime app id and the macOS `CFBundleIdentifier`
+(`packaging/macos/Info.plist`) are all `app.diacraft`, from the domain `diacraft.app`. The file namespace is
+`urn:app.diacraft:extension` ([the file format](diacraft-format.md), 3.1). The window library ignores the runtime icon on Wayland,
+so Linux needs the desktop entry `packaging/linux/app.diacraft.desktop` (`Exec=diacraft %F`) and the icon in a hicolor theme. For
+an installed `diacraft` on `PATH`:
 
 ```sh
 install -Dm644 assets/branding/diacraft-icon-256.png "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/256x256/apps/app.diacraft.png"
 install -Dm644 packaging/linux/app.diacraft.desktop "${XDG_DATA_HOME:-$HOME/.local/share}/applications/app.diacraft.desktop"
 ```
 
-On KDE, refresh the application cache with `kbuildsycoca6`. The desktop-entry filename, `Icon`, `StartupWMClass` and runtime app id all use `app.diacraft`, and so does the macOS bundle's `CFBundleIdentifier` (`packaging/macos/Info.plist`). The id comes from the domain `diacraft.app` (the owner, 2026-11-23), and DiaCraft's file namespace is `urn:app.diacraft:extension` ([the file format](diacraft-format.md), 3.1). Before that the id was `io.github.one_bit.diacraft`, which had been registered per-user on the development machine, with the desktop entry's `Exec` pointing to the verified `target/debug/diacraft` executable in this checkout; that registration, being another id, is another entry, and the old files are left where they are (remove them by hand when they are no use). The new id was checked on KDE Plasma under Wayland, with the release build: the two files above were put in the per-user folders and `kbuildsycoca6` was run, the window asked the compositor for the app id `app.diacraft` (`WAYLAND_DEBUG=1` shows the request `set_app_id`) and its title bar showed the octopus icon; with no entry registered the same build's window showed the compositor's generic icon, so the icon is the entry's; and the two files were taken out again. No system-wide files were changed. The portable repository entry keeps `Exec=diacraft %F`.
+On KDE, refresh the application cache with `kbuildsycoca6`. Under KDE Plasma on Wayland, the window asks for the app id
+`app.diacraft` (`WAYLAND_DEBUG=1` shows `set_app_id`), and its title bar shows the octopus only while the entry is installed. An
+entry registered under an earlier app id is a separate entry: remove its files by hand.
 
-The web entry point uses Trunk's local icon asset pipeline. No JavaScript, fonts, dependencies or remote requests were added. The shared UI displays the same artwork on native and WASM builds.
+## Exports
 
-The splash copy is the cover halved with the same filter and written as a palette picture with no dithering, so that the cream the text lies on keeps its exact colour (a dithered palette moved it): it is a mechanical export of the cover and shares its terms. The popup is 836 × 470 points on every screen (the owner, 2026-11-24: "same size on every screen"), scaled down only to fit a small window, with the version, the git release, the year and the licence painted over its lower left corner, in the two inks of the art (`splash_ink`, the near-black of the title, and `splash_link`, the teal of the subtitle, in `crates/ui-egui/src/theme.rs`). At one pixel to the point the copy fills it at its own pixels. Where the popup is more pixels wide than the copy (at its full size, every screen above one pixel to the point) it is drawn from the cover itself where the window has it, so that it is not the copy blown up: the desktop app carries the cover, and the web build, which fetches the cover only when the File view first shows its Home page, draws the copy scaled up until then. The copy is the whole cover resized, so the text lies at the same place on either picture, and a test reads each and holds the text's corners clear of art in both.
+The splash copy is the cover halved with the same filter, as a palette picture with no dithering, so that the cream under the text
+keeps its exact colour. It is a mechanical export of the cover and shares its terms.
 
 ```sh
 magick assets/branding/diacraft-cover.png -filter Lanczos -resize 836x470! -strip -dither None -colors 256 PNG8:splash.png
 zopflipng -y --iterations=15 splash.png assets/branding/diacraft-splash.png
 ```
 
-The 256-pixel export was produced with ImageMagick 7.1.2-35 Q16-HDRI x86_64:
+The runtime icon, with ImageMagick 7.1.2-35 Q16-HDRI x86_64:
 
 ```sh
 magick assets/branding/diacraft-icon-master.png -filter Lanczos -resize 256x256 -strip PNG24:assets/branding/diacraft-icon-256.png
@@ -49,23 +72,31 @@ magick assets/branding/diacraft-icon-master.png -filter Lanczos -resize 256x256 
 
 ## Document and installer artwork
 
-The native drawing icon uses the folded sheet with the octopus stamp (variant A). Drawings, stencils and templates in the VSDX family and OpenDocument drawings have separately lettered sheets for the four supported extensions with approved artwork. Each platform uses its own icon container. The existing application mark continues to identify the running program and its launcher.
+- The drawing files' icon is the folded sheet with the octopus stamp. Drawings, stencils and templates of the VSDX family and
+  OpenDocument drawings have lettered sheets for the four supported extensions, each in its platform's icon container. The app
+  mark stays the running program's and its launcher's.
+- The installer banner uses the app mark. The installer panel, the disk image background and five window illustrations were made
+  for DiaCraft. Inter Bold letters the formats and Inter Medium the disk image caption, as raster.
+- The window pictures fit a 4:3 slot and keep their alpha channel. The browser fetches a small indexed PNG when its illustrated
+  surface shows.
+- [The attribution table](../ATTRIBUTION.md) lists the paths and credits.
 
-The installer banner uses the original DiaCraft application mark. The installer panel, disk image background and five window illustrations were generated for DiaCraft in November 2026. Inter Bold supplies the format lettering and Inter Medium the disk image caption. The lettering is rasterized. The window pictures fit a 4:3 slot and retain their alpha channel. The browser fetches a small indexed PNG when its illustrated surface is visible. Asset paths and credits are in [the attribution table](../ATTRIBUTION.md).
+## Sources of the convention
 
-## Reference evidence
+Public sibling repositories, read on 2026-11-11 from read-only clones, show the craft apps' convention: an engraved creature
+portrait in ink, paper and a product colour, its body running off the tile. Their current functional icons are labelled
+placeholders. The sources are the [GridCraft icon notes](https://github.com/storytold/gridcraft/blob/1f4c67ef0a0200e48d832c7cbbb5570b743b7837/assets/app-icon/README.md), the attributions of
+[WordCraft](https://github.com/storytold/wordcraft/blob/aeae018cfd1c1f0f5bfa09ab45eefc1b4e9ac584/ATTRIBUTION.md) and [DeckCraft](https://github.com/storytold/deckcraft/blob/4c1d77ddce19d75d4cea08da4b61260df250ae31/ATTRIBUTION.md), and the icons of
+[VectorCraft](https://github.com/storytold/vectorcraft/tree/main/assets/app-icon), [DesignCraft](https://github.com/storytold/designcraft/tree/main/assets/app-icon) and [FigCraft](https://github.com/storytold/figcraft/tree/main/assets/app-icon).
 
-Read on 2026-11-11 from local read-only clones of public sibling repositories:
-
-- [GridCraft icon notes](https://github.com/storytold/gridcraft/blob/1f4c67ef0a0200e48d832c7cbbb5570b743b7837/assets/app-icon/README.md): the ledger icon is explicitly a placeholder; the stated finished convention is an engraved creature portrait, with ink, paper and a product colour.
-- [WordCraft attribution](https://github.com/storytold/wordcraft/blob/aeae018cfd1c1f0f5bfa09ab45eefc1b4e9ac584/ATTRIBUTION.md) and [DeckCraft attribution](https://github.com/storytold/deckcraft/blob/4c1d77ddce19d75d4cea08da4b61260df250ae31/ATTRIBUTION.md): their current functional icons are also labelled placeholders.
-- The icon README files and rendered icons in the public [VectorCraft](https://github.com/storytold/vectorcraft/tree/main/assets/app-icon), [DesignCraft](https://github.com/storytold/designcraft/tree/main/assets/app-icon) and [FigCraft](https://github.com/storytold/figcraft/tree/main/assets/app-icon) repositories illustrate the finished convention: engraved creatures, full-bleed product colour, ink and paper, with the body extending off the tile.
-
-The shared standards repository was not accessible, so this is alignment with the conventions restated by the sibling repositories, not a claim of full compliance with unseen guidelines. Sibling images were viewed for context but not supplied to the generator, traced, copied or included. The new octopus artwork was generated from a text prompt; the cover used only DiaCraft's newly generated icon as its image reference.
+The shared standards repository was not reachable, so the art follows the convention as the siblings restate it. Sibling images
+were viewed for context only: none was given to the generator, traced, copied or included.
 
 ## Generation record
 
-Built-in `image_gen` was used, not the fallback CLI. The tool did not expose a model/version identifier. Prompt dimensions were requests; the table above records the measured output dimensions. Discarded drafts are not included.
+The built-in `image_gen` tool made the art, not the fallback command line; it shows no model or version. The prompts' sizes were
+requests, and the table above has the measured sizes. The octopus came from a text prompt alone, and the cover's one image
+reference was the new icon. Discarded drafts are not kept.
 
 ### Initial icon prompt
 
@@ -80,7 +111,7 @@ Composition: square 1024x1024 image, a full-bleed rounded square tile, corner ra
 
 ### Final opaque master prompt
 
-The final pass used the previous original DiaCraft draft as its reference.
+The final pass took the earlier DiaCraft draft as its reference.
 
 ```text
 Create an OPAQUE SQUARE MASTER variant of the supplied original DiaCraft illustration. Keep exactly the same octopus, pose, shapes, engraved detailing and composition. The only change is the background: solid flat teal #007a8c covering EVERY background pixel out to ALL FOUR SQUARE corners, with no corner rounding. This is a full rectangular print, not a cutout. Remove the black smoky area above the octopus and all vignettes or discoloration from the teal field; that area must be flat teal. No transparency anywhere. Only three inks: black #0b0b0c lines, cream #efe9dc figure and shapes, teal #007a8c background. No gradient, texture, lighting, shadows or holes. Preserve original engraved illustration. Square canvas, 1024x1024.
@@ -88,7 +119,7 @@ Create an OPAQUE SQUARE MASTER variant of the supplied original DiaCraft illustr
 
 ### Cover prompt
 
-Reference: the retained opaque DiaCraft icon master.
+Its reference was the opaque icon master.
 
 ```text
 Use case: ads-marketing. Create a polished professional software cover graphic for DiaCraft in a wide 16:9 landscape composition, ideally 2560x1440 or the highest available resolution.
@@ -99,10 +130,9 @@ Exact text, no other text: main wordmark "DiaCraft" in large refined bold modern
 No UI screenshots, no platform/vendor logos, no website address, no fake text, no badges, no gradients, no 3D effects, no paper distress, no decorative borders. The final image should feel like carefully art-directed professional open-source software branding.
 ```
 
-## Verification
+## Tests
 
-Both selected images were visually reviewed for composition, matching creature identity, diagram shapes and cover spelling. PNG dimensions and colour mode were read from their file headers. The File Home cover in light and dark themes, and Home scrolling plus creating a new drawing at the 480 × 320 minimum, were verified. The icon work was built and run on KDE/Wayland: a screenshot including the OS decoration confirms the octopus in the OS title bar and no logo in the in-app top bar. Its local evidence is `plan/brand3/os-window.png`; earlier Home captures are in `plan/brand2/`. Both folders are ignored. Other desktop operating systems remain unverified.
-
-The bundled-image test checks decoding, truncated input and incorrect dimensions. Home tests preserve the cover's aspect ratio and usable drawing action at narrow widths. The in-app top bar paints no application image; the cover has its own cached texture. The web entry-point tests account for Trunk's additional local favicon asset.
-
-`cargo xtask ci` passed all 11 gates again after a change on 2026-11-11: formatting, native Clippy, 6,248 passing tests (43 skipped), doctests, asset attribution, brand names, documentation, dependency licences, parity summary, layers and WASM Clippy for 19 crates. `desktop-file-validate` passed for the portable and installed desktop entries. The native screenshots were visually inspected; browser rendering and other desktop operating systems were not exercised.
+- The bundled-image test checks decoding, truncated input and wrong sizes.
+- The Home tests keep the cover's aspect ratio and a usable drawing action at narrow widths. The top bar paints no app image.
+- The web entry-point tests count Trunk's local favicon asset.
+- `desktop-file-validate` passes for the desktop entry. Of the desktops, only KDE Plasma on Wayland has been checked by eye.

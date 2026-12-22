@@ -1,3 +1,10 @@
+//! The size locks of a two-dimensional shape: `LockWidth`, `LockHeight`, `LockAspect`.
+
+use diacraft_doc::SheetRef;
+
+use super::{Lock, is_on};
+use crate::draw::Problem;
+use crate::draw::read::Reader;
 
 /// Lengths closer than this, relative to the larger, are one length: a size the window sends back unchanged has gone through inches and back.
 const SAME_LENGTH: f64 = 1.0e-9;
@@ -78,6 +85,7 @@ impl SizeLocks {
     /// The box a person's resize of one shape leaves, in the shape's own frame, where the old box is (0, 0) to `old` and `asked` is the box the drag asks for (lower left, upper right)
     /// The rule `shape.resize` with `id` writes, for a window that shows the drag as the release leaves it. **A kept axis keeps the box's place and
     /// length along it** (the cell is not written and the pin is held), the other is as asked; **`LockAspect` alone** sizes both axes by one factor, the side or corner pulled
+    /// moving and an axis the box does not change growing about its middle (`proportional_low`); a size the locks keep whole, or leave nothing to change, is the old box.
     pub fn frame_of(self, old: (f64, f64), asked: ((f64, f64), (f64, f64))) -> ((f64, f64), (f64, f64)) {
         let want = (asked.1.0 - asked.0.0, asked.1.1 - asked.0.1);
         match self.size(old, (Some(want.0), Some(want.1))) {
@@ -117,6 +125,7 @@ impl SizeLocks {
 fn same_length(a: f64, b: f64) -> bool {
     (a - b).abs() <= SAME_LENGTH * a.abs().max(b.abs()).max(1.0)
 }
+
 /// The words for one shape whose size the locks kept whole.
 pub(crate) fn size_refusal(name: &str, locks: SizeLocks) -> Problem {
     Problem::failed(format!(
@@ -139,3 +148,6 @@ pub(crate) fn proportional_low(lo: f64, len: f64, was: f64, new: f64) -> f64 {
     }
 }
 
+#[cfg(test)]
+#[path = "../../../../../unit-tests/crates/engine/src/draw/protect/size_locks/tests.rs"]
+mod tests;

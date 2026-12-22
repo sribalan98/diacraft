@@ -1,8 +1,8 @@
-//! The stamp of a section (`diacraft_doc::stamp_sections`) compares exactly what [`section_same`] compares (and plan
-//! The model path keeps and drops a held value on the edits on which the splice writer keeps and drops the attribute), and the stamp of one section by
+//! The stamp of a section (`diacraft_doc::stamp_sections`) compares exactly what [`section_same`] compares (the model path keeps
+//! and drops a held value on the edits on which the splice writer keeps and drops the attribute), and the stamp of one section by
 //! its `IX` (`stamp_section`) what [`route_same`] compares of a connector's route (`Geometry` section 0). `section_same` is a section's name, place, flag, **`raw` attributes and kept nodes**, and each row's key,
-//! **local name**, type, flag, **`raw` attributes and kept nodes** and cells (each as `cell_same` compares it), row by row in order; the stamp of the first version left
-//! out the five in bold, so a held geometry stayed good beside a section that gained an attribute or a kept node.
+//! **local name**, type, flag, **`raw` attributes and kept nodes** and cells (each as `cell_same` compares it), row by row in order; a stamp without
+//! the five in bold would keep a held geometry good beside a section that gained an attribute or a kept node.
 
 use diacraft_doc::{Cell, CellName, Passthrough, RawAttrs, RawNode, Row, Section, Sheet, Value, stamp_section, stamp_sections};
 
@@ -120,7 +120,7 @@ fn a_stamp_of_a_section_says_what_section_same_says() {
 
 #[test]
 fn a_section_that_gains_an_attribute_or_a_kept_node_is_a_different_section_to_the_stamp() {
-    // The five fields the first version left out, each alone against the base.
+    // The five fields in bold above, each alone against the base.
     let original = base();
     let names = ["Geometry"];
     let before = stamped(&original, &names);

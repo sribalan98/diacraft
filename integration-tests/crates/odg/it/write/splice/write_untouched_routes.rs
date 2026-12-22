@@ -3,7 +3,7 @@
 //!
 //! **W1** rests on the Connectors rows (`svg:d` and `svg:viewBox`: "regenerate both ... when DiaCraft routes the connector anew", the route
 //! kept "until then"; `draw:line-skew`: "remove when DiaCraft routes the connector anew", kept until then) and R9 (an edit touches the connectors glued to the
-//! shapes it changed, and nothing else), and on the engine's rule `docs/editing-commands.md`: a connector no command routed keeps its bytes, and a
+//! shapes it changed, and nothing else), and on the engine's rule `docs/commands/file.md`: a connector no command routed keeps its bytes, and a
 //! hop, which the `.odg` has no place for, is said ("the route could not be written") and the file's own path kept. **W2** rests: a
 //! connector's reference resolves against `xml:id`, else `draw:id`, and a reference that names the wrong shape is never written.
 //!
@@ -14,9 +14,9 @@ use std::sync::Arc;
 use diacraft_doc::{Cell, CellName, Document, Row, Shape, Value};
 use diacraft_odg::{Limits, OriginalPackage, SaveNote, ShapeIndex, WriteOptions, Written, write_with};
 
-use crate::drawing::{Drawing, cm};
-use crate::write_core::{Open, num_of, open, open_bytes, part, real, set_num, shape_mut};
-use crate::write_new::{connector, glue_part, push_shape};
+use crate::support::drawing::{Drawing, cm};
+use crate::write::plan::write_core::{Open, num_of, open, open_bytes, part, real, set_num, shape_mut};
+use crate::write::shapes::write_new::{connector, glue_part, push_shape};
 
 /// The page's height, centimetres (`Drawing::a4`).
 pub(crate) const PAGE_HEIGHT: f64 = 29.7;
@@ -121,8 +121,8 @@ fn skew_and_path(content: &str) -> (bool, bool) {
 }
 
 /// W1, the chain: a hop the rebuild made on K2 (the save keeps the file's path and says so), then K1 moved again and the rebuild took the hop away. K2's
-/// ends and route are where the file has them: no route is written, no skew goes, and no word is said. Before the fix the second save wrote `svg:d` again and
-/// took `draw:line-skew` with it, and the file drew K2's middle leg 6.1 mm elsewhere.
+/// ends and route are where the file has them: no route is written, no skew goes, and no word is said. A second save that wrote `svg:d` again and
+/// took `draw:line-skew` with it would draw K2's middle leg 6.1 mm elsewhere.
 #[test]
 fn w1_a_hop_taken_away_by_a_later_edit_leaves_the_connector_no_edit_touched_as_the_file_has_it() {
     let o = open(&w1_drawing(K2_FILE));
@@ -336,8 +336,8 @@ fn w2_the_first_shape_of_the_page_holds_its_id_before_the_one_that_repeats_it() 
 
 /// The connector rows: a page that grows (`PageHeight` edited) moves every shape down it, a connector's ends among them, but
 /// it is no edit of the connector: no cell of its rows changed, so it keeps its own path, **shifted** by what the page grew, and its skew (it is not routed anew). The rows
-/// being the file's own or the engine's spelling of the same corners (a point on a leg left out) makes no difference. (Before a change the connector was written again
-/// against the new height and its skew went with it.)
+/// being the file's own or the engine's spelling of the same corners (a point on a leg left out) makes no difference. (Written again against the new
+/// height, the connector would lose its skew.)
 #[test]
 fn w1_a_connector_of_a_page_that_grew_keeps_its_own_path_shifted_whatever_its_rows_are() {
     let o = open(&w1_drawing(K2_FILE));
@@ -417,7 +417,7 @@ fn w1_a_connector_whose_ends_are_one_point_is_the_same_route_in_other_rows() {
     assert_eq!(tag_of(&part(&saved.bytes, "content.xml"), "Z"), before);
 }
 
-// ----: the route a save kept is the file's, and the index says so -----------------------------------------------------------------------------
+// ---- the route a save kept is the file's, and the index says so -----------------------------------------------------------------------------
 
 /// The route of K2 in the engine's spelling with its long left leg at `x` cm (the file's is 7.305), and a jump on that leg when `hop` says so.
 pub(crate) fn route_at(x: f64, hop: bool) -> Vec<(&'static str, (f64, f64))> {
@@ -444,9 +444,9 @@ pub(crate) fn is_the_files(tag: &str) -> bool {
     tag.contains("draw:line-skew=\"0cm -0.612cm\"") && tag.contains(&format!("svg:d=\"{K2_FILE}\""))
 }
 
-/// On the writer: a save keeps the file's path for K2 (its route has a hop and corners the file does not), and says so. The index it gives holds
+/// A save keeps the file's path for K2 (its route has a hop and corners the file does not), and says so. The index it gives holds
 /// the model as saved, whose corners are the hop-free route the model has: the next save, once the hop is gone, finds the corners the same as that baseline's. They are not
-/// **the file's**, which are the old ones: the route is written, and the skew goes. (Before the fix nothing was written and nothing said.)
+/// **the file's**, which are the old ones: the route is written, and the skew goes.
 #[test]
 fn w1_a_route_a_save_kept_is_written_by_the_next_save_whose_route_has_no_hop() {
     let o = open(&w1_drawing(K2_FILE));
@@ -468,12 +468,12 @@ fn w1_the_route_a_save_kept_stays_the_files_across_a_save_of_another_shape() {
     let o = open(&w1_drawing(K2_FILE));
     let first = save(&k2_model(&o.doc, &route_at(7.0, true)), &o);
     let mut other = k2_model(&o.doc, &route_at(7.0, true));
-    crate::write_core::move_by(&mut other, 0, 3, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut other, 0, 3, 1.0, 0.0);
     let between = save_again(&other, &first);
     assert!(between.edited && between.notes.is_empty(), "{:?}", between.notes);
     assert!(is_the_files(&k2_of(&between)), "K2 is still the file's");
     let mut gone = k2_model(&o.doc, &route_at(7.0, false));
-    crate::write_core::move_by(&mut gone, 0, 3, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut gone, 0, 3, 1.0, 0.0);
     let last = save_again(&gone, &between);
     assert!(last.edited && !k2_of(&last).contains("draw:line-skew"), "written: {}", k2_of(&last));
 }
@@ -516,7 +516,7 @@ fn w1_a_route_that_was_written_is_no_longer_compared_with_the_route_it_replaced(
     assert_eq!(k2_of(&third), written);
 }
 
-/// On the writer: a glue target whose id is empty (`draw:id=""`, or `xml:id=""` beside a draw:id that is not, which the reader reads as the empty name) is
+/// A glue target whose id is empty (`draw:id=""`, or `xml:id=""` beside a draw:id that is not, which the reader reads as the empty name) is
 /// refused in words, and the first holder of a name is not affected.
 #[test]
 fn w2_a_target_whose_id_is_empty_is_refused_in_words() {
@@ -535,7 +535,7 @@ fn w2_a_target_whose_id_is_empty_is_refused_in_words() {
     assert!(said.contains("whose id is empty"), "{said}");
 }
 
-/// On the writer: the reference is the name the reader gives the target, so the real reader finds the shape again. A literal tab, line feed or
+/// The reference is the name the reader gives the target, so the real reader finds the shape again. A literal tab, line feed or
 /// carriage return in the target's id is a space to the reader; a tab by reference stays one and is written as one.
 #[test]
 fn w2_a_target_whose_id_holds_white_space_is_written_by_the_name_the_reader_gives_it() {
@@ -556,7 +556,7 @@ fn w2_a_target_whose_id_holds_white_space_is_written_by_the_name_the_reader_give
     }
 }
 
-/// A route kept for a hop **after the ends moved too** (the review's Repro 1: U moved, then T, in one save) is the file's as well: the first save writes K2's new ends
+/// A route kept for a hop **after the ends moved too** (the reproducer: U moved, then T, in one save) is the file's as well: the first save writes K2's new ends
 /// and keeps its path, the index holds the corners of the route the file holds, and the save once the hop is gone writes the route the model has.
 #[test]
 fn w1_a_route_kept_in_a_save_that_moved_the_ends_too_is_the_files_route_as_well() {
@@ -602,13 +602,13 @@ fn w1_the_routes_a_save_kept_are_charged_to_the_memory_a_save_may_hold() {
     assert!(said.contains("memory for the routes a save kept"), "{said}");
 }
 
-// ----: the page's height changes while a route is kept -----------------------------------------------------------------------------------------
+// ---- the page's height changes while a route is kept -----------------------------------------------------------------------------------------
 //
-// The file's path is a fixed distance from the page's top (`svg:d` is in hundredths of a millimetre from the top left). (a save
-// that grew the page recorded the old page's corners, and the save after it, with the hop gone, found the model's corners the same as those and wrote nothing, with K2
-// reopening 2.307 inches too high) raised the corners the index keeps by what the page grew, since the path stayed where it was. **Shifts
-// the path instead**: the save moves the file's path down the page with the page's change, so the corners of the route the file holds, measured from the page's bottom, are
-// where they were, and these tests hold the same chains to that rule (`write_pagekeep.rs` holds the vectors).
+// The file's path is a fixed distance from the page's top (`svg:d` is in hundredths of a millimetre from the top left). If a save that grew the page
+// recorded the old page's corners, the save after it, with the hop gone, would find the model's corners the same as those and write nothing, and K2
+// would open 2.307 inches too high. So **the save shifts the path**: it moves the file's path down the page with the page's change, so the corners of
+// the route the file holds, measured from the page's bottom, are where they were, and these tests hold the same chains to that rule
+// (`write_pagekeep.rs` holds the vectors).
 
 /// The model with page 0's height `cm` centimetres taller (shorter when it is below 0).
 pub(crate) fn page_taller(doc: &Document, by_cm: f64) -> Document {
@@ -641,10 +641,10 @@ pub(crate) fn path_start(w: &Written) -> String {
     tag[at..].chars().take_while(|c| *c != 'v' && *c != 'h' && *c != 'l' && *c != 'L' && *c != '"').collect::<String>().trim().to_owned()
 }
 
-/// The re-review's repro, on the writer, under the rule: the first save keeps K2's path for a hop on a page that grew (or shrank), saying so, and
+/// The repro, on the writer, under the rule: the first save keeps K2's path for a hop on a page that grew (or shrank), saying so, and
 /// **shifts it** by what the page grew; the second has the hop gone, the model's corners the file's own as the file was read, and the page as the first save left it. The
 /// file's path is where the model's corners are (measured from the page's bottom, in the page of now), so the route is the file's and **nothing is written and nothing
-/// said**, the skew staying. The file reads back with the model's route. (Before a change the path stayed, the route was written in the page of now and the skew went.)
+/// said**, the skew staying. The file reads back with the model's route.
 #[test]
 fn a_route_kept_on_a_page_that_grew_or_shrank_is_the_files_shifted_and_is_not_written_when_the_hop_goes() {
     for by_cm in [2.0, -3.0, 0.5] {

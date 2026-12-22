@@ -1,7 +1,19 @@
+//! The page names an edit gave another reading: the names that found one page and find another or none (or found none and find one), and the names of the pages that were renamed, added or taken away.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use diacraft_doc::{Document, Page};
+
+use super::{Designator, ListReads};
+
 /// The page names an edit gave another reading: the names that found one page and find another or none (or found none and find one), and the names of the pages that were renamed, added or
 /// taken away. With whether the list of pages changed (its order, its count, which are background pages), which `PAGENAME()`, `PAGENUMBER()` and the like read. **A command that changes the
+/// pages makes it from the document before and the one after** ([`PageNames::between`]) and puts it in [`Changes::page_names`](crate::propagate::changes::Changes::page_names), and [`commit_changed_across`](crate::propagate::pages::commit_changed_across) works out the cells that name them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct PageNames {
+    pub(super) names: Vec<Designator>,
+    pub(crate) list: ListReads,
 }
 
 impl PageNames {
@@ -68,3 +80,4 @@ fn found_by_name(doc: &Document) -> HashMap<Designator, u32> {
         }
     }
     table
+}

@@ -7,9 +7,9 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::shape_corners;
 use serde_json::json;
 
-use crate::edit::{doc, drop_shape, id_of, route};
-use crate::route_around::number_or_zero;
-use crate::{blank_session, check_session, run, snapshot};
+use crate::draw::route::route_around::number_or_zero;
+use crate::draw::shapes::edit::{doc, drop_shape, id_of, route};
+use crate::{blank_session, borderless_session, check_session, run, snapshot};
 
 type P = (f64, f64);
 
@@ -43,6 +43,7 @@ pub(crate) fn page_cell(d: &Document, name: &str) -> Option<f64> {
 }
 
 /// Shapes 1.5 by 1, dropped in a row (x = 2, 5, 8, ... on y = 4), joined each to the next from its right point to the next one's left. → the shapes and the connectors.
+#[expect(clippy::cast_precision_loss, reason = "a chain of at most four shapes is exact in f64")]
 fn chain(s: &mut Session, n: usize) -> (Vec<u32>, Vec<u32>) {
     let shapes: Vec<u32> = (0..n).map(|i| drop_shape(s, "rectangle", 2.0 + 3.0 * i as f64, 4.0)).collect();
     let wires = shapes
@@ -219,7 +220,7 @@ fn a_shape_on_a_locked_layer_is_left_where_it_is_and_said() {
 
 #[test]
 fn a_container_goes_with_what_it_holds_and_its_members_are_not_laid_out_on_their_own() {
-    // The followers: the members ride with the container, so the layout places the container and the shape outside it, and never the members apart from it.
+    // What follows a container: the members ride with the container, so the layout places the container and the shape outside it, and never the members apart from it.
     let mut s = blank_session();
     let a = drop_shape(&mut s, "rectangle", 2.0, 8.0);
     let b = drop_shape(&mut s, "rectangle", 4.0, 8.0);
@@ -342,7 +343,7 @@ fn auto_space_makes_the_gaps_between_columns_equal_to_the_spacing_and_keeps_the_
 #[test]
 fn auto_space_leaves_a_data_graphic_with_its_shape_and_keeps_its_place_formulas() {
     // Three shapes 1 by 0.5 inches with gaps of 0.5 and 2 inches, each with a data graphic, joined by connectors (with nothing
-    // selected only shapes joined by connectors are spaced). The page's spacing is 0.375; each shape is measured together with its graphic (the owner's ruling on Q14),
+    // selected only shapes joined by connectors are spaced). The page's spacing is 0.375; each shape is measured together with its graphic,
     // and each graphic follows its shape by its own formulas, which are not written.
     let mut s = blank_session();
     let shapes: Vec<u32> = [1.0, 2.5, 5.0]
@@ -461,7 +462,7 @@ fn auto_space_spaces_rows_from_the_top_and_leaves_a_shape_on_a_locked_layer() {
     );
 }
 
-// ---- Auto Space with nothing selected: only the shapes joined by connectors (the owner's ruling of 2026-11-29 on Q10) ------------------------------
+// ---- Auto Space with nothing selected: only the shapes joined by connectors ----------------------------------------------------------------------------------------------
 
 /// Three squares of 1 inch centred at x = 2, 3.5 and 6.5 on y = 5, so the gaps are 0.5 and 2 inches (the starting squares).
 fn three_squares(s: &mut Session) -> Vec<u32> {
@@ -630,7 +631,7 @@ fn same_offsets(a: &[P], b: &[P]) -> bool {
 
 #[test]
 fn auto_space_measures_each_shape_with_its_data_graphic_case_c() {
-    // (the owner's ruling of 2026-11-29 on Q14, 14.1) on the case C: the three squares joined in a chain, each graphic reaching 1.3125 inches past its square's right edge
+    // On the case C: the three squares joined in a chain, each graphic reaching 1.3125 inches past its square's right edge
     // and not past its left, nothing selected. The gap goes from each graphic's right end to the next square's left edge: 0.375 + 1.3125 = 1.6875 inches between the squares.
     let mut s = blank_session();
     let squares = three_squares(&mut s);
@@ -699,7 +700,7 @@ fn auto_space_spaces_a_selection_of_unconnected_shapes_as_before() {
     assert_eq!(snapshot(&s).undo_steps, steps + 1, "one undo step");
 }
 
-// ----: a chain keeps its wide gaps, and a part-selected chain is spaced around its selection (the owner's ruling of 2026-11-29 on Q30) ---------
+// ----: a chain keeps its wide gaps, and a part-selected chain is spaced around its selection ---------
 
 /// A blank drawing in US units whose page spacing is pinned to `spacing` inches on both axes: the vectors are in inches at a given spacing, and a new drawing's units and spacing must
 /// not be left to the system the tests run on.
@@ -932,7 +933,7 @@ fn a_page_that_is_one_sheet_has_no_breaks_and_the_box_is_a_setting_that_is_no_un
 /// (`page.breaks`) are the borders of those sheets, and the printer paper and the way it is held (`page.paper`) set where they fall.
 #[test]
 fn auto_size_grows_the_page_by_whole_sheets_and_the_page_breaks_show_their_borders() {
-    let mut s = blank_session();
+    let mut s = borderless_session();
     let one_sheet = run(&mut s, "page.breaks", json!({}));
     assert_eq!(
         (one_sheet["x"].as_array().map(Vec::len), one_sheet["y"].as_array().map(Vec::len)),

@@ -1,16 +1,16 @@
-//! Convert to Group of a metafile picture: that the group shows what the picture showed, what the bitmaps of one become, a page with a drawing scale, and hostile files
+//! Convert to Group of a metafile picture: that the group shows what the picture showed, what the bitmaps of one become, a page with a drawing scale, and hostile files.
 //! The vectors are in `metafile_convert.rs`.
 
 use diacraft_engine::Session;
 use diacraft_render::{Rendered, Renderer, View};
 use serde_json::json;
 
-use crate::edit::doc;
-use crate::emf_build::*;
-use crate::metafile_convert::{
+use crate::draw::group::metafile_convert::{
     convert, group_id, insert_at, inserted, members_of, near, notes, number, polygon, red_brush, refused, shape_of, v30_emf,
 };
-use crate::native_common::Dir;
+use crate::draw::shapes::edit::doc;
+use crate::emf_build::*;
+use crate::support::native_common::Dir;
 use crate::{blank_session, check_session, run};
 
 const PX_PER_INCH: f64 = 60.0;
@@ -21,6 +21,7 @@ fn drawn(s: &Session) -> Rendered {
 }
 
 /// The share of the pixels that differ clearly between two drawings of one page, of those with ink in either.
+#[expect(clippy::cast_precision_loss, reason = "the test's pixel counts are below a million, exact in f64")]
 fn apart(a: &Rendered, b: &Rendered) -> f64 {
     let pixels = |r: &Rendered| r.rgba_premul.as_chunks::<4>().0.iter().map(|p| [p[0], p[1], p[2]]).collect::<Vec<_>>();
     let (a, b) = (pixels(a), pixels(b));

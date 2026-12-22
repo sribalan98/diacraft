@@ -12,6 +12,7 @@ use crate::{TempDir, cli, json_lines, s, text};
 
 /// The pages as they are numbered, page 1 first: `(name, the colour of its own box)`.
 const NUMBERED: [(&str, &str); 3] = [("Main", "#ff0000"), ("Second", "#00ff00"), ("Frame", "#0000ff")];
+
 /// A 4 by 3 inch box of `fill`, [1, 3] x [1, 2] in paper inches.
 fn boxed(fill: &str) -> String {
     shape(
@@ -39,7 +40,6 @@ fn background_then_two() -> Vec<u8> {
         .page(PageSpec::new(3, "Second").attrs(r#" BackPage="1""#).sheet(sheet).shapes(&boxed("#00FF00")))
         .build()
 }
-
 
 /// The name of the page `export` drew, and the SVG it wrote.
 fn exported(drawing: &std::path::Path, out: &std::path::Path, page: Option<&str>) -> (String, String) {

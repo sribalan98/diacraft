@@ -26,6 +26,8 @@ struct Offered {
     rtl: bool,
     scripts: Vec<String>,
     ai: bool,
+}
+
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
     if let Err(message) = run() {
@@ -54,8 +56,6 @@ fn run() -> Result<(), String> {
     offered.sort_by(|a, b| a.code.cmp(&b.code));
     let carried = env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32");
     fs::write(out.join("languages.rs"), generated(&offered, carried)).map_err(|e| format!("cannot write the table: {e}"))
-}
-
 }
 
 fn offered_language(code: &str, language: &Table, tree: &Path) -> Result<Offered, String> {

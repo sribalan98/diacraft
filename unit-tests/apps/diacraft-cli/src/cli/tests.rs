@@ -1,8 +1,10 @@
 //! The command description: that it holds together, that it says what the help page says, and that the app's own options and the types of file are what the programs take.
 
 use std::collections::BTreeSet;
+use std::path::Path;
 
 use clap::ValueHint;
+use diacraft_testkit::sources::module_text;
 
 use super::*;
 use crate::help::{Entry, PAGE};
@@ -125,7 +127,7 @@ fn a_value_is_the_next_word_whatever_it_begins_with_and_an_option_is_given_once(
     assert_eq!(repeatable, ["mcp automation-read-root", "mcp automation-write-root", "run cmd", "run params", "run commands"]);
 }
 
-/// **The roots complete folders** (meets): the two flags of `mcp` and the app's, given again for more folders, name a folder, so the scripts offer folders and no file.
+/// **The roots complete folders**: the two flags of `mcp` and the app's, given again for more folders, name a folder, so the scripts offer folders and no file.
 #[test]
 fn the_root_flags_of_mcp_and_of_the_app_name_folders_and_may_be_given_again() {
     let mcp = built();
@@ -205,24 +207,24 @@ fn quoted(source: &str, name: &str) -> Vec<String> {
     rest[open..open + close].split('"').skip(1).step_by(2).map(str::to_owned).collect()
 }
 
-/// The types a drawing is read as are the types the app's Open dialog lists, which is what `file.open` takes (apps/diacraft/src/dialogs.rs).
+/// The types a drawing is read as are the types the app's Open dialog lists, which is what `file.open` takes (crates/ui-egui/src/files/kinds.rs).
 #[test]
 fn the_drawing_types_are_the_ones_the_apps_open_dialog_lists() {
-    let source = include_str!("../../../diacraft/src/dialogs.rs");
-    let mut dialog = quoted(source, "DIACRAFT_EXTENSIONS");
-    dialog.extend(quoted(source, "OTHER_EXTENSIONS"));
+    let source = module_text(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates/ui-egui/src/files/kinds"), 1);
+    let mut dialog = quoted(&source, "DIACRAFT_EXTENSIONS");
+    dialog.extend(quoted(&source, "OTHER_EXTENSIONS"));
     // The dialog's draw.io diagrams (`.drawio` and `.dio`) are drawings `export` and `convert` read, so the completions list them.
-    dialog.extend(quoted(source, "DRAWIO_EXTENSIONS"));
+    dialog.extend(quoted(&source, "DRAWIO_EXTENSIONS"));
     // `export` and `convert` read an SVG or an SVGZ as `file.open` does.
-    dialog.extend(quoted(source, "SVG_EXTENSIONS"));
-    dialog.extend(quoted(source, "SCENE_EXTENSIONS"));
-    dialog.extend(quoted(source, "DOT_EXTENSIONS"));
+    dialog.extend(quoted(&source, "SVG_EXTENSIONS"));
+    dialog.extend(quoted(&source, "SCENE_EXTENSIONS"));
+    dialog.extend(quoted(&source, "DOT_EXTENSIONS"));
     for legacy in ["LEGACY_DRAWING_EXTENSIONS", "LEGACY_STENCIL_EXTENSIONS", "LEGACY_TEMPLATE_EXTENSIONS"] {
-        dialog.extend(quoted(source, legacy));
+        dialog.extend(quoted(&source, legacy));
     }
-    dialog.extend(quoted(source, "GRAPHML_EXTENSIONS"));
-    dialog.extend(quoted(source, "BPMN_EXTENSIONS"));
-    dialog.extend(quoted(source, "MERMAID_EXTENSIONS"));
+    dialog.extend(quoted(&source, "GRAPHML_EXTENSIONS"));
+    dialog.extend(quoted(&source, "BPMN_EXTENSIONS"));
+    dialog.extend(quoted(&source, "MERMAID_EXTENSIONS"));
     // The dialog lists the template before the stencil; the set is what counts.
     let mut drawings: Vec<String> = DRAWINGS.iter().map(|extension| (*extension).to_owned()).collect();
     drawings.sort();
@@ -239,9 +241,14 @@ fn the_types_convert_writes_are_the_types_its_out_completes() {
     assert_eq!(*listed, written.as_slice());
 }
 
+/// The sources of the module `name` of the desktop app (its file and the folder beside it), which is not a dependency of this crate.
+fn app_module(name: &str) -> String {
+    module_text(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../diacraft/src").join(name), 1)
+}
+
 /// The options in the help text of the app's parser (`apps/diacraft/src/args.rs`): the first word of each row, `--` aside.
 fn app_usage_options() -> BTreeSet<String> {
-    let source = include_str!("../../../diacraft/src/args.rs");
+    let source = app_module("args");
     let start = source.find("pub const USAGE: &str = \"\\").expect("the app's usage text");
     let usage = &source[start..start + source[start..].find("\";\n").expect("its end")];
     usage

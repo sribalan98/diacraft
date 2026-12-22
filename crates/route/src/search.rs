@@ -1,6 +1,8 @@
 //! The search: A\* over (vertex, the way the route arrived) on the Hanan grid of an area, at four clearances, with the limits of every input.
 
-use std::cmp::Ordering;
+mod item;
+mod quantum;
+
 use std::collections::{BinaryHeap, HashMap};
 use std::sync::OnceLock;
 
@@ -10,12 +12,14 @@ use crate::geom::{DIRS, Dir, EPS, Point, Rect, sign};
 use crate::grid::{Clean, Edge, Leave, Sc, Spent, find, merged};
 use crate::work::{Step, Work};
 use crate::{Clearance, Outcome, Request, Settings};
+use item::Item;
+use quantum::quant;
 
 /// The most obstacles in an area, and wires: past either no search is made.
 pub const MAX_AREA_OBSTACLES: usize = 2_048;
 pub const MAX_AREA_WIRES: usize = 4_096;
 /// The most lines on an axis.
-pub const MAX_GRID_LINES: usize = 8_192;
+pub(crate) const MAX_GRID_LINES: usize = 8_192;
 /// The most states one route's searches expand.
 pub const MAX_EXPANSIONS: u64 = 200_000;
 /// The most steps one route takes (and no more than the work it is given).
@@ -25,18 +29,13 @@ pub const MAX_ROUTE_POINTS: usize = 48;
 
 /// How many times an area is grown to take in the obstacles that meet it.
 const GROWTHS: usize = 3;
-/// Costs are compared in units of a billionth, so that sums made in another order are the same cost.
-const QUANTUM: f64 = 1.0e9;
 /// The leg a first try has to be, at most, to be one the search asked about: nothing here, but the refusal's words.
 const BAD_END: &str = "an end is not a finite point within the limit";
 const SAME_POINT: &str = "the two ends are at one point";
 const TOO_MANY_POINTS: &str = "the route has more than 48 points";
 
 /// The most segments the table of forced bends tries.
-const MAX_SEGMENTS: u32 = 6;
-
-fn build_table() -> [u8; 144] {
-    let mut table = [MAX_SEGMENTS as u8; 144];
+const MAX_SEGMENTS: u8 = 6;
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------------------
 // The first try's test.
@@ -89,16 +88,6 @@ struct Found {
     goal: usize,
 }
 
-struct Item {
-    f: i64,
-    g: i64,
-    tie: (i64, i64, i64),
-    seq: u64,
-    id: u32,
-fn quant(x: f64) -> i64 {
-    (x * QUANTUM).round() as i64
-}
-
 struct Search {
     xs: Vec<f64>,
     ys: Vec<f64>,
@@ -131,7 +120,7 @@ impl Search {
     }
 
     fn id(&self, ix: usize, iy: usize, way: Dir) -> Option<u32> {
-        state_index(u32::try_from(ix).ok()?, u32::try_from(iy).ok()?, way.index() as u8, u32::try_from(self.ys.len()).ok()?)
+        state_index(u32::try_from(ix).ok()?, u32::try_from(iy).ok()?, u8::try_from(way.index()).ok()?, u32::try_from(self.ys.len()).ok()?)
     }
 
     fn unpack(&self, id: u32) -> (usize, usize, Dir) {
@@ -347,16 +336,18 @@ fn unpack_id(id: u32, lines: usize) -> (usize, usize, Dir) {
     (cell / ny, cell % ny, Dir::from_index(way))
 }
 
+fn build_table() -> [u8; 144] {
+    let mut table = [MAX_SEGMENTS; 144];
     for h in 0..4usize {
         for a in 0..4usize {
             for sx in -1i32..=1 {
                 for sy in -1i32..=1 {
-                    let mut best = MAX_SEGMENTS as u8;
+                    let mut best = MAX_SEGMENTS;
                     if h == a && sx == 0 && sy == 0 {
                         best = 0;
                     }
                     for m in 1..=MAX_SEGMENTS {
-                        for code in 0..3u32.pow(m) {
+                        for code in 0..3u32.pow(u32::from(m)) {
                             let (mut prev, mut c, mut bends, mut mask) = (h, code, 0u8, 0u8);
                             for _ in 0..m {
                                 let rel = (c % 3) as usize;
@@ -382,7 +373,7 @@ fn unpack_id(id: u32, lines: usize) -> (usize, usize, Dir) {
                             }
                         }
                     }
-                    let i = ((h * 4 + a) * 3 + (sx + 1) as usize) * 3 + (sy + 1) as usize;
+                    let i = ((h * 4 + a) * 3 + usize::try_from(sx + 1).unwrap_or(0)) * 3 + usize::try_from(sy + 1).unwrap_or(0);
                     if let Some(slot) = table.get_mut(i) {
                         *slot = best;
                     }
@@ -398,9 +389,10 @@ fn unpack_id(id: u32, lines: usize) -> (usize, usize, Dir) {
 pub fn forced_bends(from: Dir, arrive: Dir, dx: f64, dy: f64) -> u8 {
     static TABLE: OnceLock<[u8; 144]> = OnceLock::new();
     let table = TABLE.get_or_init(build_table);
-    let i = ((from.index() * 4 + arrive.index()) * 3 + (sign(dx) + 1) as usize) * 3 + (sign(dy) + 1) as usize;
+    let i = ((from.index() * 4 + arrive.index()) * 3 + usize::try_from(sign(dx) + 1).unwrap_or(0)) * 3 + usize::try_from(sign(dy) + 1).unwrap_or(0);
     table.get(i).copied().unwrap_or(0)
 }
+
 /// Whether the leg `a` to `b` goes into the inside of `r` taken in by [`INSET`] (Liang and Barsky's clipping).
 fn clip_enters(a: Point, b: Point, r: &Rect) -> bool {
     let (x0, x1, y0, y1) = (r.x0 + INSET, r.x1 - INSET, r.y0 + INSET, r.y1 - INSET);
@@ -457,6 +449,7 @@ pub fn enters(a: Point, b: Point, o: &Obstacle) -> bool {
     };
     !passes && clip_enters(a, b, &o.rect)
 }
+
 /// Routes `request` round the `obstacles`, keeping off the `wires` as the `settings` say, charging `work`. See the crate's words.
 pub fn route(obstacles: &Obstacles, wires: &Wires, request: &Request, settings: &Settings, work: &mut Work) -> Outcome {
     let (b, e) = (request.begin.at, request.end.at);
@@ -524,11 +517,16 @@ fn attempt(sc: &mut Sc<'_>, area_try: usize, work: &mut Work, expanded: &mut u64
         return Ok(Attempt::NoStart);
     }
     sc.trim(&begins, &ends);
+    let key: Vec<Point> = [req.begin.at, req.end.at].into_iter().chain(begins.iter().chain(&ends).map(|l| l.vertex)).collect();
+    let (area, hits) = area(sc, &key, area_try, work)?;
+    let legs = wires(sc, &area, work)?;
+    let lines = grid_lines(sc, &key, &area, &hits, &legs, work)?;
+    search(sc, &begins, &ends, &hits, lines, work, expanded)
+}
 
+fn area(sc: &mut Sc<'_>, key: &[Point], area_try: usize, work: &mut Work) -> Result<(Rect, Vec<Obstacle>), Spent> {
     // The area: the box round the ends and their stubs, grown, then grown again to take in the obstacles that meet it.
-    let mut key: Vec<Point> = vec![req.begin.at, req.end.at];
-    key.extend(begins.iter().chain(&ends).map(|l| l.vertex));
-    let bbox = round(&key);
+    let bbox = round(key);
     let m = sc.s.margin;
     let mut area = if area_try == 0 { bbox.grown(m, m) } else { bbox.grown(bbox.width() + 3.0 * m, bbox.height() + 3.0 * m) };
     let mut hits: Vec<Obstacle> = Vec::new();
@@ -551,77 +549,72 @@ fn attempt(sc: &mut Sc<'_>, area_try: usize, work: &mut Work, expanded: &mut u64
         }
         area = next;
     }
+    Ok((area, hits))
+}
+
+fn wires(sc: &mut Sc<'_>, area: &Rect, work: &mut Work) -> Result<Vec<Leg>, Spent> {
     let mut legs: Vec<Leg> = Vec::new();
-    let cut = sc.wires.legs_capped(&area, work, &mut legs, MAX_AREA_VISITS);
+    let cut = sc.wires.legs_capped(area, work, &mut legs, MAX_AREA_VISITS);
     let mut ids: Vec<u32> = legs.iter().map(|l| l.wire).collect();
     ids.sort_unstable();
     ids.dedup();
     if work.is_spent() || cut || ids.len() > MAX_AREA_WIRES {
         return Err(Spent);
     }
+    Ok(legs)
+}
 
+fn grid_lines(sc: &Sc<'_>, key: &[Point], area: &Rect, hits: &[Obstacle], legs: &[Leg], work: &mut Work) -> Result<(Vec<f64>, Vec<f64>), Spent> {
     // The lines: those of the ends and their stubs are pinned, so that a route leaves an end exactly.
-    let mut xs: Vec<(f64, bool)> = Vec::new();
-    let mut ys: Vec<(f64, bool)> = Vec::new();
-    let mut walked = 0u64;
-    for p in &key {
-        xs.push((p.x, true));
-        ys.push((p.y, true));
-        walked += 2;
-    }
-    for v in [area.x0, area.x1] {
-        xs.push((v, false));
-        walked += 1;
-    }
-    for v in [area.y0, area.y1] {
-        ys.push((v, false));
-        walked += 1;
-    }
+    let (mut xs, mut ys) = (Vec::new(), Vec::new());
+    xs.extend(key.iter().map(|p| (p.x, true)));
+    ys.extend(key.iter().map(|p| (p.y, true)));
+    xs.extend([area.x0, area.x1].map(|v| (v, false)));
+    ys.extend([area.y0, area.y1].map(|v| (v, false)));
     for o in hits.iter().filter(|o| !sc.is_exempt(o.id) && !(o.pass_level && o.pass_upright)) {
         let z = sc.zone(o);
-        for v in [z.x0, z.x1].into_iter().filter(|v| *v >= area.x0 && *v <= area.x1) {
-            xs.push((v, false));
-            walked += 1;
-        }
-        for v in [z.y0, z.y1].into_iter().filter(|v| *v >= area.y0 && *v <= area.y1) {
-            ys.push((v, false));
-            walked += 1;
-        }
+        xs.extend([z.x0, z.x1].into_iter().filter(|v| *v >= area.x0 && *v <= area.x1).map(|v| (v, false)));
+        ys.extend([z.y0, z.y1].into_iter().filter(|v| *v >= area.y0 && *v <= area.y1).map(|v| (v, false)));
     }
     let (mut wx, mut wy) = (Vec::new(), Vec::new());
-    sc.wire_lines(&legs, &mut wx, &mut wy);
-    for v in wx.into_iter().filter(|v| *v >= area.x0 && *v <= area.x1) {
-        xs.push((v, false));
-        walked += 1;
-    }
-    for v in wy.into_iter().filter(|v| *v >= area.y0 && *v <= area.y1) {
-        ys.push((v, false));
-        walked += 1;
-    }
+    sc.wire_lines(legs, &mut wx, &mut wy);
+    xs.extend(wx.into_iter().filter(|v| *v >= area.x0 && *v <= area.x1).map(|v| (v, false)));
+    ys.extend(wy.into_iter().filter(|v| *v >= area.y0 && *v <= area.y1).map(|v| (v, false)));
     let raw = (xs.len() + ys.len()) as u64;
     if !work.charge_for(Step::Line, raw) {
         return Err(Spent);
     }
-    work.walk(Step::Line, walked);
+    work.walk(Step::Line, raw);
     let (xs, ys) = (merged(xs), merged(ys));
     if xs.len() > MAX_GRID_LINES || ys.len() > MAX_GRID_LINES {
         return Err(Spent);
     }
+    Ok((xs, ys))
+}
 
-    let mut search = Search::new(xs, ys);
-    let Some(found) = search.run(sc, &begins, &ends, work, expanded)? else { return Ok(Attempt::NoRoute) };
+fn search(
+    sc: &mut Sc<'_>,
+    begins: &[Leave],
+    ends: &[Leave],
+    hits: &[Obstacle],
+    lines: (Vec<f64>, Vec<f64>),
+    work: &mut Work,
+    expanded: &mut u64,
+) -> Result<Attempt, Spent> {
+    let mut search = Search::new(lines.0, lines.1);
+    let Some(found) = search.run(sc, begins, ends, work, expanded)? else { return Ok(Attempt::NoRoute) };
     let mut points = search.points(sc, &found);
     let begin_stub = begins.iter().find(|l| l.way == found.begin_way).map_or(0.0, |l| l.stub);
     let end_stub = search.goals.get(found.goal).map_or(0.0, |g| g.leave.stub);
     tidy(&mut points);
-    centre(&mut points, sc, &hits, begin_stub, end_stub, work)?;
+    centre(&mut points, sc, hits, begin_stub, end_stub, work)?;
     tidy(&mut points);
     Ok(Attempt::Found { points, cut: sc.cut })
 }
 
 /// The numbers of the goals as states: `NONE - 1 - k`.
 fn goal_id(k: usize) -> u32 {
-    NONE - 1 - k as u32
+    NONE - 1 - u32::try_from(k).unwrap_or(0)
 }
 
 /// Puts right the one thing the merging of lines can leave: a leg a billionth off level or upright where an end's own line was merged with another's. Legs are classified
@@ -668,4 +661,5 @@ fn square(points: &mut [Point]) {
 }
 
 #[cfg(kani)]
+#[path = "../../../kani-tests/crates/route/src/search/kani_k9.rs"]
 mod kani_k9;

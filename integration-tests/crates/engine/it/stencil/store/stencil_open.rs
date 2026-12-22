@@ -2,6 +2,8 @@
 //! No stencil from another application is used. A saved drawing with shapes dropped from an
 //! opened stencil is checked with LibreOffice by hand and reported, not here.
 
+pub use diacraft_testkit_base::base64::base64;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -445,7 +447,7 @@ fn a_drop_copies_the_master_into_the_document_and_the_instance_holds_only_its_pi
     assert_eq!(m.rel_id, None, "the stencil's relationship is not the document's");
     let page = d.page(1).unwrap();
     let inst = &page.shapes.get(0).unwrap();
-    assert_eq!((inst.id, inst.master), (r["id"].as_u64().unwrap() as u32, Some(m.id)));
+    assert_eq!((inst.id, inst.master), (u32::try_from(r["id"].as_u64().unwrap()).unwrap(), Some(m.id)));
     let held: Vec<&str> = inst.sheet.cells.keys().map(|k| k.as_str()).collect();
     assert_eq!(held, ["PinX", "PinY"], "an instance holds what differs");
     assert_eq!((num(d, 1, inst.id, "PinX"), num(d, 1, inst.id, "PinY")), (3.0, 4.5));
@@ -465,7 +467,7 @@ fn the_centre_goes_where_it_is_asked_whatever_the_masters_pin() {
     open(&mut s, &path);
     let r = run(&mut s, "shape.drop", json!({"master": "Corner", "stencil": "file-1", "page": 1, "x": 5.0, "y": 4.0}));
     let d = s.document().unwrap();
-    let id = r["id"].as_u64().unwrap() as u32;
+    let id = u32::try_from(r["id"].as_u64().unwrap()).unwrap();
     assert!(
         (num(d, 1, id, "PinX") - 5.5).abs() < 1e-9 && (num(d, 1, id, "PinY") - 3.0).abs() < 1e-9,
         "{} {}",
@@ -581,7 +583,7 @@ fn a_master_with_an_element_of_the_file_that_names_a_part_is_refused_too() {
 fn a_one_dimensional_master_is_dropped_with_its_ends_about_the_place() {
     let (mut s, _dir) = with_stencil();
     let r = run(&mut s, "shape.drop", json!({"master": "Link", "stencil": "file-1", "page": 1, "x": 5.0, "y": 3.0}));
-    let id = r["id"].as_u64().unwrap() as u32;
+    let id = u32::try_from(r["id"].as_u64().unwrap()).unwrap();
     let d = s.document().unwrap();
     let want = [("BeginX", 4.0), ("BeginY", 3.0), ("EndX", 6.0), ("EndY", 3.0), ("PinX", 5.0), ("PinY", 3.0), ("Width", 2.0)];
     for (cell, v) in want {
@@ -680,7 +682,7 @@ fn a_master_the_drawing_has_by_its_unique_id_is_reused() {
     assert_eq!((r["master"].as_u64(), r["master_added"].as_bool()), (Some(9), Some(false)));
     let d = s.document().unwrap();
     assert_eq!(d.masters.len(), 1);
-    assert_eq!(num(d, 1, r["id"].as_u64().unwrap() as u32, "Width"), 3.0, "it draws as the drawing's master does");
+    assert_eq!(num(d, 1, u32::try_from(r["id"].as_u64().unwrap()).unwrap(), "Width"), 3.0, "it draws as the drawing's master does");
 }
 
 #[test]
@@ -729,7 +731,7 @@ fn two_masters_of_a_stencil_with_one_unique_id_are_not_merged() {
     let d = s.document().unwrap();
     assert_eq!(d.masters.len(), 2);
     assert_ne!(wide["master"], tall["master"]);
-    assert_eq!(num(d, 1, tall["id"].as_u64().unwrap() as u32, "Width"), 1.0, "the tall one draws as the tall one");
+    assert_eq!(num(d, 1, u32::try_from(tall["id"].as_u64().unwrap()).unwrap(), "Width"), 1.0, "the tall one draws as the tall one");
     // Dropping each again reuses what each got, and adds nothing.
     let w2 = run(&mut s, "shape.drop", json!({"master": "Wide", "stencil": "file-1", "page": 1, "x": 3, "y": 6}));
     let t2 = run(&mut s, "shape.drop", json!({"master": "Tall", "stencil": "file-1", "page": 1, "x": 6, "y": 6}));
@@ -843,7 +845,7 @@ fn custom_colours_and_faces_come_along_and_a_clash_in_the_colour_table_is_renumb
     let m = master_named(d, "Process").unwrap();
     let sheet = SheetRef::Shape(diacraft_doc::ShapeRef::top(Owner::Master(m.id), 0));
     let fore = Resolver::new(d).resolve(&sheet, &CellAddr::direct("FillForegnd")).and_then(|f| f.value.cell?.value.as_ref()?.number()).unwrap();
-    assert_eq!(d.color(fore as i64), Some(diacraft_color::Rgba::from_hex("#3366CC").unwrap()));
+    assert_eq!(fore, f64::from(blue.ix));
     // The face it names comes; the one the drawing had stays, once.
     let faces: Vec<&str> = d.fonts.iter().map(|f| &*f.name_u).collect();
     assert_eq!(faces, ["Arial", "Segoe Script"]);
@@ -907,7 +909,7 @@ fn a_drawing_with_shapes_from_a_stencil_saves_and_reads_back() {
     let (d, e) = (s.document().unwrap(), t.document().unwrap());
     assert_eq!(e.masters.len(), 4);
     assert_eq!(e.page(1).unwrap().shapes.len(), 4);
-    let id = a["id"].as_u64().unwrap() as u32;
+    let id = u32::try_from(a["id"].as_u64().unwrap()).unwrap();
     for cell in ["PinX", "PinY", "Width", "Height"] {
         assert_eq!(num(d, 1, id, cell), num(e, 1, id, cell), "{cell}");
     }
@@ -947,23 +949,6 @@ fn a_masters_icon_is_listed_by_its_kind_and_size_and_answered_as_bytes() {
     assert!(msg.contains("no icon"), "{msg}");
     let msg = refusal(&mut s, "stencil.icon", json!({"stencil": "file-1", "master": "77"}));
     assert!(msg.contains("77"), "{msg}");
-}
-
-/// Standard base64 with padding, for a test's icon.
-pub fn base64(bytes: &[u8]) -> String {
-    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let n = (u32::from(chunk[0]) << 16) | (u32::from(*chunk.get(1).unwrap_or(&0)) << 8) | u32::from(*chunk.get(2).unwrap_or(&0));
-        for k in 0..4 {
-            if k <= chunk.len() {
-                out.push(A[((n >> (18 - 6 * k)) & 63) as usize] as char);
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
 }
 
 #[test]
@@ -1009,8 +994,8 @@ mod drawn {
         let view = View::fit_page(doc, 1, PX_PER_INCH).unwrap();
         Renderer::new().render(doc, 1, &view)
     }
-
     /// The pixel at a place on the page, in inches from its left and bottom edges: premultiplied RGBA.
+    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "pixel coordinates are clamped to the frame's width and height")]
     fn px(r: &Rendered, x: f64, y: f64) -> [u8; 4] {
         let (width, height) = (r.width as usize, r.height as usize);
         let col = ((x * PX_PER_INCH) as usize).min(width - 1);

@@ -6,9 +6,9 @@
 use diacraft_odg::package::Package;
 use diacraft_odg::{Form, Limits, OriginalPackage, SaveNote, Variant, WriteError, WriteOptions, Written, diff_packages, read, write_with};
 
-use crate::build::{DRAWING, TEMPLATE, with_manifest, write};
-use crate::drawing::{Drawing, meta, settings};
-use crate::write_core::PNG;
+use crate::support::build::{DRAWING, TEMPLATE, with_manifest, write};
+use crate::support::drawing::{Drawing, meta, settings};
+use crate::write::plan::write_core::PNG;
 
 /// The picture of a new drawing's one image: any bytes the reader takes as a picture by its signature.
 const PICTURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
@@ -204,7 +204,7 @@ fn lists_a_thumbnail_it_lacks() -> Vec<u8> {
         ("Thumbnails/thumbnail.png", "image/png"),
     ];
     let at = with.len() - 1;
-    with[at] = ("META-INF/manifest.xml".to_owned(), crate::build::manifest(DRAWING, &rows_text).into_bytes());
+    with[at] = ("META-INF/manifest.xml".to_owned(), crate::support::build::manifest(DRAWING, &rows_text).into_bytes());
     write(Some(DRAWING), &with)
 }
 
@@ -218,13 +218,13 @@ fn odg_package_a_manifest_that_lists_the_thumbnail_already_gets_no_second_row() 
     assert_eq!(part_text(&saved.bytes, "META-INF/manifest.xml"), part_text(&listed, "META-INF/manifest.xml"), "the manifest is as it was");
 }
 
-/// **an edited save** does the same: the entry is added and the manifest, which lists it, gets no second row (the edited path wrote
+/// **An edited save** does the same: the entry is added and the manifest, which lists it, gets no second row (the edited path wrote
 /// one, which the first-save path never did). The manifest is the file's own, but for nothing; a second save is no edit.
 #[test]
 fn odg_package_an_edited_save_gives_a_manifest_that_lists_the_thumbnail_no_second_row() {
     let listed = lists_a_thumbnail_it_lacks();
     let (mut doc, report) = read(&listed, &Limits::default()).unwrap();
-    crate::write_core::move_by(&mut doc, 0, 1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut doc, 0, 1, 1.0, 0.0);
     let options = WriteOptions { thumbnail: Some(PNG.to_vec()), ..WriteOptions::default() };
     let saved = write_with(&doc, Some(&OriginalPackage { bytes: &listed, index: &report.index }), &options).unwrap();
     assert!(saved.edited);
@@ -259,7 +259,7 @@ fn odg_package_a_first_save_refuses_a_thumbnail_that_is_not_a_png_or_is_too_larg
 fn odg_package_an_edited_first_save_writes_the_thumbnail_as_an_edited_save_does() {
     let new = new_drawing(DRAWING);
     let (mut doc, report) = read(&new, &Limits::default()).unwrap();
-    crate::write_core::move_by(&mut doc, 0, 1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut doc, 0, 1, 1.0, 0.0);
     let original = OriginalPackage { bytes: &new, index: &report.index };
     let with_flag = write_with(&doc, Some(&original), &first(Some(&PNG))).unwrap();
     let without = write_with(&doc, Some(&original), &WriteOptions { thumbnail: Some(PNG.to_vec()), ..WriteOptions::default() }).unwrap();
@@ -293,7 +293,7 @@ fn odg_package_a_flat_drawing_is_given_no_thumbnail_on_a_first_save() {
     assert!(!saved.edited);
     // Edited, it is the same save with and without the picture.
     let (mut doc, report) = read(&without.bytes, &Limits::default()).unwrap();
-    crate::write_core::move_by(&mut doc, 0, 1, 1.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut doc, 0, 1, 1.0, 0.0);
     let original = OriginalPackage { bytes: &without.bytes, index: &report.index };
     let moved = write_with(&doc, Some(&original), &first(Some(&PNG))).unwrap();
     let moved_plain = write_with(&doc, Some(&original), &WriteOptions::default()).unwrap();

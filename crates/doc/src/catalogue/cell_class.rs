@@ -1,3 +1,7 @@
+//! The class of a cell: where its value is looked for, in order, before the default.
+
+use crate::ValueKind;
+
 /// The three style links, and the family of cells each reaches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Family {
@@ -15,6 +19,11 @@ pub enum CellClass {
     /// `shape-only`: local, master.
     ShapeOnly,
     /// `style-any`: local, master, root style.
+    ///
+    /// The cells of the data and links batch (`Property`, `User`, `Hyperlink`, `MasterSelectors` and `ContentLayout`) are of this class by project
+    /// rule: so they resolved while unlisted, and no spec says which sheets MS-VSDX allows these sections on. So are the cells the table lists of the
+    /// batches `catalogue-pending.txt` names: the 25 of the `Protection` section, plain numbers, so that a person can set a lock, and `NoAlignBox`,
+    /// `NoCtlHandles`, `NoObjHandles` and `UpdateAlignBox`, which turn a selection's marks off or fit its box, so that the ShapeSheet sets them.
     StyleAny,
     /// `fill-family`: local, master, the `FillStyle` chain.
     FillFamily,
@@ -29,6 +38,9 @@ pub enum CellClass {
     StyleFlag(Family),
     /// `HideForApply`: on a style only, and the one cell a based-on style does not take: local only.
     StyleLocal,
+    /// No batch lists the cell: resolved as `style-any` (local, master, root style, default), so a root style that holds such a cell is found, and
+    /// one that does not costs a lookup.
+    Unlisted,
 }
 
 pub(crate) struct DirectEntry {
@@ -49,4 +61,3 @@ impl CellClass {
         }
     }
 }
-

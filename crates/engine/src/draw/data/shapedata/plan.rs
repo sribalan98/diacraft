@@ -1,9 +1,31 @@
+//! What the fields of the shape are as the call begins, and what it has used of them.
+
+use std::collections::{HashMap, HashSet};
+
+use crate::draw::Problem;
+
+use super::{
+    CALENDAR_WORDS, Field, FieldSpec, Final, Kind, LANG_WORDS, Listed, MAX_ITEMS, MAX_TEXT_CHARS, MAX_VALUE_CHARS, Stored, calendar_name, coerce,
+    is_unset_date, items_of, q,
+};
+
 /// The longest a row's name is, in characters.
 pub const MAX_NAME_CHARS: usize = 128;
+
 /// The longest a language tag a field is given is, in characters (ours).
 pub const MAX_LANG_CHARS: usize = 64;
 
 /// What the fields of the shape are as the call begins, and what it has used of them.
+pub(super) struct Plan<'a> {
+    pub(super) current: &'a Listed,
+    pub(super) by_row: HashMap<&'a str, &'a Field>,
+    /// The names of the rows (lower case) that are taken, the shape's own and those the call makes.
+    pub(super) taken: HashSet<String>,
+    /// The rows the list names.
+    pub(super) seen: HashSet<String>,
+    /// Whether the list is the shape's whole list.
+    pub(super) whole: bool,
+    pub(super) notes: Vec<String>,
 }
 
 impl Plan<'_> {
@@ -54,6 +76,7 @@ impl Plan<'_> {
     }
 
     /// A field the list makes: blank, a string.
+    pub(super) fn made(&mut self, spec: &FieldSpec, n: usize) -> Result<Field, Problem> {
         let name = self.new_name(spec, n)?;
         let label = spec.label.as_deref().map(str::trim).filter(|l| !l.is_empty()).map_or_else(|| name.clone(), str::to_owned);
         Ok(Field {
@@ -78,6 +101,7 @@ impl Plan<'_> {
     }
 
     /// The field as the list has it: the row it names, or a new one, and the cells it gives.
+    pub(super) fn field(&mut self, spec: &FieldSpec, n: usize) -> Result<Final, Problem> {
         let said = |p: Problem| Problem { message: format!("field {n}: {}", p.message), ..p };
         check_spec_texts(spec).map_err(said)?;
         let (mut field, is_new) = match &spec.row {
@@ -96,6 +120,7 @@ impl Plan<'_> {
     }
 
     /// The value a field is to be written: the one given, else the one it has read again as a new type.
+    pub(super) fn value(&mut self, field: &Field, spec: &FieldSpec, is_new: bool, was_kind: Kind, n: usize) -> Result<Option<Stored>, Problem> {
         if let Some(text) = &spec.value {
             let stored = coerce(field.kind, text, field.unit.as_deref(), &field.value, &field.items).map_err(|m| {
                 if self.whole {
@@ -141,6 +166,7 @@ pub fn is_language_tag(text: &str) -> bool {
         && first.bytes().all(|b| b.is_ascii_alphabetic())
         && parts.all(|p| (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
+
 /// Whether `c` may not be in a label, a name, a prompt, a format or a sort key: the controls, and the invisible and direction marks that make a text read as another.
 pub(crate) fn is_hidden(c: char) -> bool {
     c.is_control() || matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}' | '\u{2029}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')
@@ -276,3 +302,6 @@ fn join_list(field: &mut Field, value: Option<&Stored>, n: usize) -> Result<(), 
     check_text("format", &field.format, MAX_VALUE_CHARS, false).map_err(|p| Problem { message: format!("field {n}: {}", p.message), ..p })
 }
 
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/data/shapedata/plan/tests.rs"]
+mod tests;

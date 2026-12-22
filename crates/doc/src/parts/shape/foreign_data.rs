@@ -1,3 +1,9 @@
+//! `ForeignData`: what a `Foreign` shape shows.
+
+use crate::parts::package::{Ext, Kept};
+use crate::sheet::raw::{Passthrough, RawAttrs};
+use std::sync::Arc;
+
 /// A picture held by the package, as the reader found it through a relationship, shared by every shape that shows it.
 /// The bytes are the part's, unchanged; the model never decodes them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,6 +30,7 @@ pub struct ForeignData {
     pub text: Option<Arc<str>>,
     pub passthrough: Passthrough,
     /// What the element holds that no field reads, tagged by format (an ODF picture's link type and MIME type, a newer `.diacraft`'s additions); see
+    /// [`crate::package`]. Filled by the `.odg` and `.diacraft` readers.
     pub ext: Ext<Kept>,
 }
 
@@ -33,4 +40,3 @@ impl ForeignData {
         self.attrs.get(name)
     }
 }
-

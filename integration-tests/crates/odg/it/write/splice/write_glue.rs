@@ -13,8 +13,8 @@ use std::sync::Arc;
 
 use diacraft_doc::{Cell, CellName, Connect, Connects, Document, Row, Section, Shape, Value};
 
-use crate::drawing::{Drawing, close, cm};
-use crate::write_core::{Saver, echo, echo_says_edited, num_of, open, open_bytes, part, real, set_num, shape_mut};
+use crate::support::drawing::{Drawing, close, cm};
+use crate::write::plan::write_core::{Saver, echo, echo_says_edited, num_of, open, open_bytes, part, real, set_num, shape_mut};
 
 macro_rules! case_test {
     ($name:ident, $case:ident) => {
@@ -34,9 +34,13 @@ case_test!(reversed_ends_swap_their_glue_their_places_and_their_route, reverse_t
 case_test!(two_connectors_glued_to_a_shape_with_no_id_name_it_by_one_id, two_connectors_to_one_unnamed_shape);
 case_test!(one_end_taken_off_and_the_other_glued_anew_in_one_save, one_end_free_and_the_other_to_a_new_shape_in_one_save);
 
-
 /// The page's height, centimetres.
 const PAGE_H: f64 = 29.7;
+
+const A: u32 = 1;
+const B: u32 = 2;
+const D: u32 = 3;
+const C: u32 = 4;
 
 const FRAME_A: (f64, f64, f64, f64) = (2.0, 3.0, 4.0, 2.0);
 const FRAME_B: (f64, f64, f64, f64) = (12.0, 3.0, 4.0, 2.0);
@@ -52,6 +56,7 @@ const CASES: [Case; 8] = [
     ("two connectors to one shape that has no id", two_connectors_to_one_unnamed_shape),
     ("one end free and the other glued anew", one_end_free_and_the_other_to_a_new_shape_in_one_save),
 ];
+
 /// The figures of one save that the cost of the glue is held to.
 struct Cost {
     attributes: u64,
@@ -108,11 +113,6 @@ fn three() -> Drawing {
         connector("c", Some(("a", Some(1))), Some(("b", Some(3))), (6.0, 4.0, 12.0, 4.0)),
     ))
 }
-
-const A: u32 = 1;
-const B: u32 = 2;
-const D: u32 = 3;
-const C: u32 = 4;
 
 /// A cell with `formula` (when given) and the number `inches`, in the unit of `like`.
 fn cell_like(like: &Cell, formula: Option<&str>, inches: f64) -> Cell {
@@ -245,7 +245,7 @@ fn cms(text: &str) -> f64 {
 }
 
 /// The saved content and the drawing as read from it.
-fn saved(save: &Saver, o: &crate::write_core::Open) -> (String, crate::write_core::Open) {
+fn saved(save: &Saver, o: &crate::write::plan::write_core::Open) -> (String, crate::write::plan::write_core::Open) {
     let written = save(&o.doc, &o.bytes, &o.index).unwrap_or_else(|e| panic!("the save was refused: {e}"));
     assert!(written.edited, "a glue that changed is an edit");
     (part(&written.bytes, "content.xml"), open_bytes(written.bytes))
@@ -420,7 +420,7 @@ fn a_save_that_changes_no_glue_leaves_the_glue_attributes_alone() {
     let unedited = real(&o.doc, &o.bytes, &o.index).unwrap();
     assert!(!unedited.edited && unedited.bytes == o.bytes, "an unedited save is the file");
     let (b_to, c_to) = (point_of((14.0, 3.0, 4.0, 2.0), 3), point_of(FRAME_A, 1));
-    crate::write_core::move_by(&mut o.doc, 0, B, 2.0, 0.0);
+    crate::write::plan::write_core::move_by(&mut o.doc, 0, B, 2.0, 0.0);
     glue_end(&mut o.doc, C, false, Some((B, 101)), b_to);
     straight(&mut o.doc, C, [c_to, b_to]);
     let content = part(&real(&o.doc, &o.bytes, &o.index).unwrap().bytes, "content.xml");
@@ -524,8 +524,10 @@ fn a_connector_inside_a_group_is_glued_to_a_shape_inside_another() {
         rect("D", None, FRAME_D),
     ));
     let mut o = open(&d);
-    let (c, shape_d) =
-        (crate::drawing::shape(&o.doc, 0, 0).children.get(1).unwrap().id, crate::drawing::shape(&o.doc, 0, 1).children.get(0).unwrap().id);
+    let (c, shape_d) = (
+        crate::support::drawing::shape(&o.doc, 0, 0).children.get(1).unwrap().id,
+        crate::support::drawing::shape(&o.doc, 0, 1).children.get(0).unwrap().id,
+    );
     {
         let page = Arc::make_mut(o.doc.pages.get_mut(0).unwrap());
         // The engine glues a member the same way; the places do not matter to the names.
@@ -639,15 +641,15 @@ fn ten_thousand_connectors_reconnected_at_once_cost_their_count_and_not_its_squa
     assert!(big.steps <= 64 * 10_000, "{} steps for 10,000 connectors", big.steps);
 }
 
-/// The same, timed: ignored, since a test of time says what a machine does and not what the writer does.
+/// The same, counted beside the counted case above.
 #[test]
-#[ignore = "a timed run of the 10,000 connectors"]
+#[ignore = "a counted run of the 10,000 connectors"]
 fn timed_ten_thousand_connectors_reconnected_at_once() {
-    let started = std::time::Instant::now();
-    reconnect_all(10_000);
-    let seconds = started.elapsed().as_secs_f64();
-    println!("GLUETIME 10000 connectors: {seconds:.2} s");
-    assert!(seconds < 60.0, "{seconds} s");
+    let (cost, glue) = reconnect_all(10_000);
+    println!("GLUECOUNT 10000 connectors: {} steps, {} attributes, {} edits", cost.steps, cost.attributes, cost.edits);
+    assert_eq!(glue.iter().filter(|g| g.1 == "end" && g.2 == D && g.3 == 101).count(), 10_000);
+    assert!(cost.attributes <= 4 * 10_000 + 8, "{} attributes for 10,000 connectors", cost.attributes);
+    assert!(cost.steps <= 64 * 10_000, "{} steps for 10,000 connectors", cost.steps);
 }
 
 /// A custom shape that lists 4,096 glue points and a connector for each, every one reglued to its own point: the glue ids are the points' (4 on, as the file numbers them), the work is counted, and the file
@@ -872,15 +874,14 @@ fn the_cost_of_rewriting_the_glue_points_of_a_shape_grows_with_their_number_and_
     }
 }
 
-/// **Timed**, beside the counted case above: a shape of 500 elements given 500 rows more is written in a few seconds at the most.
+/// **Counted**, beside the counted case above: a shape of 500 elements given 500 rows more writes its attributes for each point and a few steps each.
 #[test]
-#[ignore = "a timed check, beside the counted one"]
+#[ignore = "a counted check, beside the counted one"]
 fn timed_the_glue_points_of_a_thousand_rows_are_written() {
-    let t = std::time::Instant::now();
     let (steps, attributes, edits) = glue_rewrite_cost(500, 1_004);
-    let seconds = t.elapsed().as_secs_f64();
-    eprintln!("1,000 glue points written in {seconds:.2} s: {steps} steps, {attributes} attributes, {edits} edits");
-    assert!(seconds < 30.0, "{seconds} s");
+    eprintln!("1,000 glue points: {steps} steps, {attributes} attributes, {edits} edits");
+    assert!(steps > 0 && edits > 0, "the work is counted: {steps} steps, {edits} edits");
+    assert!(attributes <= 5 * 1_000 + 8, "{} attributes for 1,000 glue points", attributes);
 }
 
 proptest::proptest! {
@@ -908,12 +909,12 @@ proptest::proptest! {
             let again = real(&o.doc, &written.bytes, &written.index)
                 .map_err(|e| proptest::test_runner::TestCaseError::fail(format!("the second save was refused: {e}")))?;
             proptest::prop_assert!(!again.edited, "the second save of the same model is an edit");
-            o = crate::write_core::Open { bytes: written.bytes, doc: o.doc, index: written.index };
+            o = crate::write::plan::write_core::Open { bytes: written.bytes, doc: o.doc, index: written.index };
         }
     }
 }
 
-// ----: the model writer, and a shape turned or mirrored ---------------------------------------------------------------------------
+// ---- the model writer, and a shape turned or mirrored ---------------------------------------------------------------------------
 
 /// The file the model writer makes of `doc` (no file to splice into: a Save As of a drawing that holds no `.odg`).
 fn from_the_model(doc: &Document) -> Vec<u8> {

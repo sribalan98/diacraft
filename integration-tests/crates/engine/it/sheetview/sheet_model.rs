@@ -1,26 +1,13 @@
-//! **Random sequences of ShapeSheet commands, checked against a model** (design 11, "Property tests").
+//! **Random sequences of ShapeSheet commands, checked against a model.** A sequence is made of the commands of the ShapeSheet (`sheet.add_section`,
+//! `sheet.add_row`, `sheet.set_cell`, `sheet.set_cells`, `sheet.delete_row`, `sheet.delete_section`) on every kind of sheet a drawing holds (a shape
+//! of a page, a page, a master's shape, a master's page, a style and the document), with undo, redo and a save in each of two formats between them,
+//! and junk the commands must refuse. The drawing is generated too (one or two pages, one or two shapes on each, an instance of a master that reads a
+//! style or not). [`chains_keep_the_model`] says what is checked.
 //!
-//! A sequence is made of the commands of the ShapeSheet (`sheet.add_section`, `sheet.add_row`, `sheet.set_cell`, `sheet.set_cells`, `sheet.delete_row`, `sheet.delete_section`) on every kind of
-//! sheet a drawing holds (a shape of a page, a page, a master's shape, a master's page, a style and the document), with undo, redo and a save in each of two formats between them, and
-//! junk the commands must refuse. The drawing is generated too (one or two pages, one or two shapes on each, an instance of a master that reads a style or not).
-//!
-//! **What is checked** (each failure says the sequence, so that it repeats):
-//!
-//! 1. **A refusal changes nothing**: the drawing, the history and the revision are as they were; no command ends in an internal error.
-//! 2. **A command that changed something is one undo step**, and one that changed nothing is none (the drawing, the history and the revision stay).
-//! 3. **The model**: after each command the sections each sheet holds, the rows of each in order, the text of each cell a write made and the value of each constant, and of each cell that names
-//!    a row of Scratch (**the formula follows its row** whatever the rows around it do, R29, and one whose row went keeps the value it had) are what the model says. The model knows the
-//!    refusals the rules predict: a section there once, a row that exists, a name that is taken, a row of a master or a style that would move the rows that others read.
-//! 4. **The drawing is settled**: a full recalculation (`recalc_all`, on the cached operands) finds no cell whose saved value differs from what its formula gives. An edit worked out every cell it
-//!    reached, whichever sheet it was made on.
-//! 5. **Undo and redo are exact**: each step back is the drawing (and the model) of the step before, each step forward the one after, at the end of the sequence and at any point in it.
-//! 6. **Every writer saves it**: a `.vsdx` and a `.diacraft` file are written, read again, and each modelled sheet reads the same (`sheet.read`), the `.diacraft` drawing equal whole; the session
-//!    may go on from the file it read.
-//! 7. **Every `ref` that `sheet.read` gives maps back** to its cell: `sheet.cell` of it is that cell.
-//!
-//! The generator is proptest's, on a fixed seed so that a failure repeats; `cases` is explicit, since an environment variable never beats a `ProptestConfig` that names it. `chains_keep_the_model`
-//! runs in nextest; `a_long_sweep_of_sequences` is the local sweep (`#[ignore]`), which runs many more (`DIACRAFT_SHEET_CASES`, `DIACRAFT_SHEET_SEED`).
-
+//! The generator is proptest's, on a fixed seed so that a failure repeats; `cases` is explicit, since an environment variable never beats a
+//! `ProptestConfig` that names it. `chains_keep_the_model` runs in nextest; `a_long_sweep_of_sequences` is the local sweep (`#[ignore]`), which runs
+//! many more (`DIACRAFT_SHEET_CASES`, `DIACRAFT_SHEET_SEED`).
+#![deny(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -34,8 +21,8 @@ use proptest::test_runner::{Config, RngAlgorithm, TestCaseError, TestRng, TestRu
 use serde_json::{Value, json};
 
 use crate::blank_session;
-use crate::native_common::Dir;
-use crate::save_check_splice::names_nothing;
+use crate::io::check::save_check_splice::names_nothing;
+use crate::support::native_common::Dir;
 
 /// Names a row of User may be given: the same name in two letter cases is one name.
 const NAMES: [&str; 8] = ["Alpha", "Beta", "Gamma", "Delta", "Eps", "Zeta", "Eta", "Theta"];
@@ -400,8 +387,6 @@ impl Model {
         }
         false
     }
-}
-
 }
 
 impl Run {
@@ -887,7 +872,7 @@ impl Run {
         self.at = if forward { self.at + 1 } else { self.at - 1 };
         let (doc, model) = self.trail[self.at].clone();
         // A save is no step of the history: undo and redo keep its time, which is all the drawing of the step may differ in.
-        if !self.s.document().is_some_and(|now| *now == crate::native_common::with_time_of(doc, now)) {
+        if !self.s.document().is_some_and(|now| *now == crate::support::native_common::with_time_of(doc, now)) {
             return Err(format!("{id} did not give the drawing of step {} of the trail", self.at));
         }
         self.model = model;
@@ -1113,7 +1098,9 @@ fn rows_in(read: &Value, section: &str) -> Vec<(Value, BTreeMap<String, Value>)>
             (l["row"]["key"].clone(), cells)
         })
         .collect()
+}
 /// The rows of User a `sheet.read` lists are the model's, with the cells the model knows.
+#[expect(clippy::cast_precision_loss, reason = "the model's numbers are small whole numbers, exact in f64")]
 fn verify_user(w: Which, rows: &[URow], read: &Value) -> Result<(), String> {
     let listed = rows_in(read, "User");
     let names: Vec<String> = listed.iter().map(|(k, _)| key_text(k)).collect();
@@ -1138,8 +1125,8 @@ fn verify_user(w: Which, rows: &[URow], read: &Value) -> Result<(), String> {
     }
     Ok(())
 }
-
 /// The rows of Scratch a `sheet.read` lists hold the tags of the model, in order.
+#[expect(clippy::cast_possible_truncation, reason = "a Scratch tag in the model is a whole number")]
 fn verify_scratch(w: Which, tags: &[Option<i64>], read: &Value) -> Result<(), String> {
     let listed = rows_in(read, "Scratch");
     let held: Vec<Option<i64>> = listed.iter().map(|(_, cells)| cells.get("A").and_then(|c| c["value"].as_f64()).map(|v| v as i64)).collect();
@@ -1194,6 +1181,18 @@ fn sweep(cases: u32, seed: u64) -> Result<(), String> {
     runner.run(&strategy, |(base, ops)| run_case(base, &ops).map_err(TestCaseError::fail)).map_err(|e| e.to_string())
 }
 
+/// **What is checked**, each failure saying the sequence so that it repeats: (1) **a refusal changes nothing**: the drawing, the history and the
+/// revision are as they were, and no command ends in an internal error; (2) **a command that changed something is one undo step**, and one that
+/// changed nothing is none; (3) **the model**: after each command the sections each sheet holds, the rows of each in order, the text of each cell a
+/// write made and the value of each constant, and of each cell that names a row of Scratch (**the formula follows its row** whatever the rows around
+/// it do, R29, and one whose row went keeps the value it had) are what the model says, and the model knows the refusals the rules predict (a
+/// section there once, a row that exists, a name that is taken, a row of a master or a style that would move the rows that others read); (4) **the
+/// drawing is settled**: a full recalculation (`recalc_all`, on the cached operands) finds no cell whose saved value differs from what its formula
+/// gives, as an edit worked out every cell it reached, whichever sheet it was made on; (5) **undo and redo are exact**: each step back is the drawing
+/// (and the model) of the step before, each step forward the one after, at the end of the sequence and at any point in it; (6) **every writer saves
+/// it**: a `.vsdx` and a `.diacraft` file are written, read again, and each modelled sheet reads the same (`sheet.read`), the `.diacraft` drawing
+/// equal whole, and the session may go on from the file it read; (7) **every `ref` that `sheet.read` gives maps back** to its cell: `sheet.cell` of
+/// it is that cell.
 #[test]
 fn chains_keep_the_model() {
     if let Err(why) = sweep(64, 0x5EED_0001) {

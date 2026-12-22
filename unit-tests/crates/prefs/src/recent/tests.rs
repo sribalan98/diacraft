@@ -1,3 +1,4 @@
+use super::*;
 
 /// What a person does to one of a few drawings, two of them favourites of the file.
 #[derive(Clone, Copy, Debug)]
@@ -170,6 +171,7 @@ fn a_mark_before_a_clear_waits_beside_the_unmark_after_it() {
 /// An unmark frees a place on a full list of favourites, which a later mark takes: removing the unmarked drawing does not let the unmark go.
 #[test]
 fn an_unmark_waits_while_a_later_mark_takes_the_place_it_freed() {
+    let disk = on_disk((0..MAX_FAVORITES).map(|n| RecentChange::Favorite { path: plan(&n.to_string()), on: true, at: at("2026-11-29T09:00:00Z") }));
     let mut store = failing(&disk);
     store.set_favorite(&plan("0"), false).unwrap();
     store.set_favorite(&plan("b"), true).unwrap();
@@ -177,6 +179,7 @@ fn an_unmark_waits_while_a_later_mark_takes_the_place_it_freed() {
     assert!(store.favorites().any(|e| e.path == plan("b")), "the window shows the new favourite");
     assert_eq!(merged(&disk, &store), store.list);
 }
+
 fn done() -> impl proptest::strategy::Strategy<Value = Done> {
     use proptest::prelude::*;
     let drawing = 0_u8..6;
@@ -244,6 +247,7 @@ fn a_removal_between_two_openings_waits_for_the_row_the_second_opening_would_pus
 }
 
 proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig { cases: 2_048, failure_persistence: Some(Box::new(proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"))), ..proptest::prelude::ProptestConfig::default() })]
 
     /// While writes fail, whatever a person does, the changes that wait, made on the file's list, give the list the window shows.
     #[test]

@@ -1,3 +1,13 @@
+//! One page of a document: a row of the pages index with its sheet and, when it has a part, its shapes.
+
+use super::{Connects, leave_package_ext};
+use crate::held::odf::OdfPage;
+use crate::parts::package::Ext;
+use crate::parts::shape::ShapeList;
+use crate::sheet::Sheet;
+use crate::sheet::raw::{Passthrough, RawAttrs};
+use std::sync::Arc;
+
 /// One page of a document: a row of the pages index with its sheet and, when it has a part, its shapes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Page {
@@ -24,6 +34,7 @@ pub struct Page {
     pub raw: RawAttrs,
     pub passthrough: Passthrough,
     /// The page's ODF data (master page and layout names and properties, units, the stamp of its cells) and the VSDX elements and unknown `.diacraft`
+    /// content it had no slot for. Filled by the `.odg`, VSDX and `.diacraft` readers.
     pub ext: Ext<OdfPage>,
     /// The name of the page's part in the package it came from, beside [`Page::rel_id`]: a writer gives the part back under it, so relationships from
     /// held parts point at the right part. `None` for a page that came from no package. Filled by the VSDX reader.
@@ -52,7 +63,11 @@ impl Page {
 
     /// The page as the page of a copy: it names no part and no relationship of the package it was read from (`part_name`, `rel_id`, what the `Rel` of its row held, and what the
     /// root of its part held: the spelling of the package it came from), and the package it is written into gives it a part of its own, so that two pages never name one part.
+    /// What is the page's own stays, as for [`Master::leave_package`](crate::parts::part::Master::leave_package): the nodes its `Shapes` and its `Connects` hold beside the shapes, its ODF and unknown `.diacraft`
     /// content, and the prefixes the root of its part declared (an attribute or an element kept below the root may be in one of them).
     pub fn leave_package(&mut self) {
         self.rel_id = None;
         self.part_name = None;
+        leave_package_ext(&mut self.ext, "PageContents");
+    }
+}

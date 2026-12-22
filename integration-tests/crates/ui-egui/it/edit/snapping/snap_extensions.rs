@@ -7,8 +7,8 @@ use diacraft_ui_egui::work;
 use egui::{Color32, Key, Modifiers, Pos2, vec2};
 use serde_json::{Map, Value, json};
 
-use crate::editing::{at, click_at, edit_window, hold, key, shape_ids, type_text};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{at, click_at, edit_window, hold, key, shape_ids, type_text};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, button, move_to, press, run_command};
 
 type P = (f64, f64);
@@ -315,7 +315,7 @@ fn the_box_of_the_isometric_angles_takes_a_list_and_refuses_what_is_none() {
 #[test]
 #[ignore = "writes pictures of the extension lines to SNAP_EXTENSIONS_SHOTS, for a person to look at"]
 fn a_look_at_the_extension_lines() {
-    use crate::stencils::{Textures, paint, save_png};
+    use crate::stencils::stencils::{Textures, paint, save_png};
     let dir = std::path::PathBuf::from(std::env::var_os("SNAP_EXTENSIONS_SHOTS").expect("SNAP_EXTENSIONS_SHOTS names the folder to write to"));
     std::fs::create_dir_all(&dir).unwrap();
     for theme in ["light", "dark"] {

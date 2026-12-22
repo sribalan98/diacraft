@@ -12,6 +12,7 @@ use diacraft_pdf::{PdfOptions, TextMode, export_page};
 use diacraft_render::{Renderer, SkipKind};
 use diacraft_testkit::build::ShapeBuilder;
 
+use crate::readback::read;
 use crate::support::*;
 
 fn red_box() -> ShapeBuilder {
@@ -452,8 +453,6 @@ fn compressed_content_is_smaller_and_reads_the_same() {
     assert!(small.bytes.len() < big.bytes.len() / 2, "{} against {}", small.bytes.len(), big.bytes.len());
     assert_eq!(read(&small.bytes).with_colour([255, 0, 0]).len(), 200);
 }
-
-use crate::readback::read;
 
 /// An EMF of the shape the metafile spec's V3 describes, in its plain form: a blue brush, the null pen, and a rectangle over the left half
 /// of a frame of 80 by 40 device pixels.

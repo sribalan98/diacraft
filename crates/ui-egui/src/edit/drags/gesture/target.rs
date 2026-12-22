@@ -1,6 +1,13 @@
+//! Where a connector end would go if the button were released now.
+
+use serde_json::json;
+
+use crate::edit::geom::P;
+use crate::edit::inch;
 
 /// Where a connector end would go if the button were released now.
 #[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::edit) enum Target {
     /// Nowhere: the end stays free at this place.
     Free(P),
     /// Glued to a shape; the engine takes the point nearest the other end.
@@ -14,6 +21,7 @@
 
 impl Target {
     /// The end as `connector.add` and `connector.reconnect` take it, and as `shape.draw` takes the connection point of a `begin` or an `end`.
+    pub(in crate::edit) fn param(self) -> serde_json::Value {
         match self {
             Target::Free(p) => json!({"x": inch(p.0), "y": inch(p.1)}),
             Target::Shape(id) => json!({"id": id}),
@@ -22,3 +30,7 @@ impl Target {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/ui-egui/src/edit/drags/gesture/target/tests.rs"]
+mod tests;

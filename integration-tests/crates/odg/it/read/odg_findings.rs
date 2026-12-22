@@ -4,8 +4,8 @@
 use diacraft_doc::{Document, HeldGroup, OdfRun, Shape};
 use diacraft_odg::{Limits, WriteOptions, read, write_with};
 
-use crate::build::{DRAWING, package};
-use crate::drawing::Drawing;
+use crate::support::build::{DRAWING, package};
+use crate::support::drawing::Drawing;
 
 const STANDARD: &str = r##"<style:style style:name="standard" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ffd966" svg:stroke-color="#3465a4"/></style:style>"##;
 

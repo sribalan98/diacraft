@@ -24,4 +24,4 @@ From your first flowchart to a conversion you can repeat from a terminal. Each g
 - [Flowcharts and process flows](https://diacraft.dev/flowcharts.html) The 18 flowchart shapes, connectors, swimlanes and automatic layout.
 - [Org charts](https://diacraft.dev/org-charts.html) The Organization Chart template and wizard, eleven families of positions, reporting lines, six layouts and photos.
 - [Architecture diagrams](https://diacraft.dev/architecture-diagrams.html) Systems and data flows drawn with the C4 model’s and UML’s shapes, containers, layers and Shape Data.
-- [Visio files](https://diacraft.dev/vsdx-editor.html) What opens and saves, on which systems and in the browser, and what does not work yet.
+- [Visio files](https://diacraft.dev/vsdx-editor.html) What opens and saves, on which systems and in the browser, and what does not work.

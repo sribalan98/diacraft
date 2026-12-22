@@ -18,7 +18,7 @@ pub const MAX_SHAPE_ITEMS: usize = 4096;
 /// The longest font name read from a run, in characters; a longer name is cut.
 pub const MAX_NAME_CHARS: usize = 256;
 /// A length or size beyond this many inches (about 158 miles), or one that isn't a number, is read as its default: past it the
-/// arithmetic of positions would overflow. It is no clamp on `Size` as means it (no floor at one point): any size a
+/// arithmetic of positions would overflow. It is no clamp on `Size` (no floor at one point): any size a
 /// drawing can really hold is far inside it.
 pub const MAX_LENGTH: f64 = 1.0e7;
 /// The most times one layout searches the whole database for a face that has a cluster's glyphs. Each search may look at every face

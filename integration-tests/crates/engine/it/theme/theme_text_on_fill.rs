@@ -11,7 +11,7 @@ use diacraft_engine::Session;
 use diacraft_engine::formatting::{Rgb, ShapeLook, look_of};
 use serde_json::json;
 
-use crate::edit::id_of;
+use crate::draw::shapes::edit::id_of;
 use crate::run;
 
 macro_rules! start_parts {
@@ -43,6 +43,8 @@ start_parts! {
     part_10 => 9,
     part_11 => 10,
     part_12 => 11,
+}
+
 /// The lowest contrast ratio at which the words count as readable on their fill.
 pub(crate) const READABLE: f64 = 1.5;
 
@@ -52,12 +54,12 @@ const ONE_OF_EACH_STYLE: [(&str, u32); 4] = [("process", 100), ("document", 101)
 /// The five themes of the catalogue.
 const THEMES: [&str; 5] = ["tidepool", "fernwood", "cinderglow", "inkstone", "plumline"];
 
-/// Theme, colour variant, style variant and master of the shapes whose words stay under [`READABLE`] with the theme's lists as the owner ruled them (Q-FLOWTEXT (a)): the pale
-/// tint of style 1 under words of its own colour, on Cinderglow's light yellow (`#efc24f` on `#f9e9d0`, 1.41:1), which only the Opposite colours give a Quick Style 100 shape. It is
-/// left as it is in 0.2.6 and listed for 0.3.1 (the owner's ruling Q-FLOWSWEEP1 (a), 2026-12-08); every other shape must read.
+/// Theme, colour variant, style variant and master of the shapes whose words stay under [`READABLE`] with the theme's lists: the pale
+/// tint of style 1 under words of its own colour, on Cinderglow's light yellow (`#efc24f` on `#f9e9d0`, 1.41:1), which only the Opposite colours give a Quick Style 100 shape. It stays
+/// as it is; every other shape must read.
 const PALE_ON_LIGHT: [(&str, u32, u32, &str); 2] = [("cinderglow", 3, 0, "process"), ("cinderglow", 3, 3, "process")];
 
-#[test]
+/// The stencils whose masters put their words beside or below a dark icon, which the comparison with the first part's fill takes for words on it (the pictures of the
 /// sweep): the floor is not asked of them. Words drawn in exactly their fill's colour are still refused.
 const LABEL_OUTSIDE: [&str; 5] = ["cloud-databases", "legend", "uml-class", "uml-component", "uml-deployment"];
 
@@ -72,7 +74,6 @@ const PAGE: Rgb = Rgb(255, 255, 255);
 /// that the parts together hold each start once.
 const START_PARTS: usize = 12;
 
-/// The owner's sweep of the starts of one part: every master of the stencils each start opens is dropped with a word typed on it, and the words must read on what they
 /// What the sweep found on one start of one template.
 #[derive(Default)]
 struct Sweep {
@@ -90,7 +91,6 @@ struct Start {
     fresh: Vec<&'static str>,
 }
 
-/// The starts of the owner's sweep, in the order of the templates: every bundled template whose page selects a theme, each of its starts in each unit system. A page with no
 /// The relative luminance of WCAG 2 of an sRGB colour.
 fn luminance(c: Rgb) -> f64 {
     let linear = |v: u8| {
@@ -117,6 +117,7 @@ pub(crate) fn in_its_own_fill(look: &ShapeLook) -> bool {
     look.fill == Some(look.color) || look.fx.gradient.iter().any(|g| g.stops.iter().any(|s| s.colour == look.color))
 }
 
+#[expect(clippy::cast_possible_truncation, reason = "the test's colour is six hex digits")]
 fn rgb(hex: u32) -> Rgb {
     Rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8)
 }
@@ -145,7 +146,7 @@ fn the_words_on_start_end_and_decision_of_the_basic_flowchart_are_not_drawn_in_t
         assert_eq!(terminator.fill, Some(rgb(0xA7C957)), "{units}: Start/End's fill");
         assert_eq!(decision.fill, Some(rgb(0xA7C957)), "{units}: Decision's fill");
         assert_eq!(process.fill, Some(rgb(0xD0DED0)), "{units}: Process's fill");
-        // Process's words, which read, keep their colour; the words on the plain colour are the theme's dark colour, `dk1` (the owner's ruling of 2026-12-08, Q-FLOWTEXT (a)).
+        // Process's words, which read, keep their colour; the words on the plain colour are the theme's dark colour, `dk1`.
         assert_eq!(process.color, rgb(0x4C9A52), "{units}: Process's words");
         assert_eq!(terminator.color, rgb(0x1E2A20), "{units}: Start/End's words");
         assert_eq!(decision.color, rgb(0x1E2A20), "{units}: Decision's words");
@@ -194,6 +195,8 @@ fn an_effects_pick_keeps_the_words_on_start_end_and_decision_apart_from_their_fi
     }
 }
 
+#[test]
+#[expect(clippy::cast_precision_loss, reason = "the four quick styles are exact in f64")]
 fn in_every_theme_and_every_pair_of_variants_the_words_of_each_quick_style_read_on_its_fill() {
     let mut unreadable = Vec::new();
     let mut checked = 0;
@@ -236,10 +239,9 @@ fn in_every_theme_and_every_pair_of_variants_the_words_of_each_quick_style_read_
     assert!(unreadable.is_empty(), "{} of {checked} shapes draw their words where they cannot be read:\n{}", unreadable.len(), unreadable.join("\n"));
 }
 
-/// The stencils whose masters put their words beside or below a dark icon, which the comparison with the first part's fill takes for words on it (the pictures
 /// A number a cell of the dropped shape `id` holds, by the cell's name.
 fn number(d: &diacraft_doc::Document, id: u32, name: &str) -> Option<f64> {
-    let at = d.find_shape(diacraft_doc::Owner::Page(crate::figure_scale::first_page(d)), id)?;
+    let at = d.find_shape(diacraft_doc::Owner::Page(crate::stencil::model::figure_scale::first_page(d)), id)?;
     let res = diacraft_doc::Resolver::new(d);
     let found = res.resolve(&diacraft_doc::SheetRef::Shape(at), &diacraft_doc::CellAddr::direct(name))?;
     let value = found.value.cell?.value.as_ref()?;
@@ -288,6 +290,7 @@ fn words_hidden(d: &diacraft_doc::Document, id: u32) -> bool {
 /// Drops every master the `stencils` list on a new drawing from `template` in `units`, types a word on each, and checks that the words read on what they stand on: the shape's
 /// fill (and every gradient stop), or the page where the words stand off the shape (the text block lies off its box and the words cannot grow back over it). Hidden words are not
 /// drawn and are passed over.
+#[expect(clippy::cast_precision_loss, reason = "the catalogue holds far fewer than 2^53 masters")]
 fn sweep_start(template: &str, units: &str, label: &str, stencils: &[&'static str], found: &mut Sweep) {
     let mut s = Session::isolated();
     run(&mut s, "file.new", json!({"template": template, "units": units}));
@@ -339,6 +342,7 @@ fn sweep_start(template: &str, units: &str, label: &str, stencils: &[&'static st
     }
 }
 
+/// The starts of the sweep, in the order of the templates: every bundled template whose page selects a theme, each of its starts in each unit system. A page with no
 /// theme takes no colour from the theme's lists, and a stencil seen with the same theme and variants on an earlier start is not dropped again: the colours are the same. No session is made.
 fn themed_starts() -> Vec<Start> {
     let mut seen = std::collections::BTreeSet::new();
@@ -355,6 +359,7 @@ fn themed_starts() -> Vec<Start> {
     starts
 }
 
+/// The sweep of the starts of one part: every master of the stencils each start opens is dropped with a word typed on it, and the words must read on what they
 /// stand on.
 fn the_words_of_the_masters_of_a_part_read_on_the_shapes_fill(part: usize) {
     let mut found = Sweep::default();
@@ -365,8 +370,6 @@ fn the_words_of_the_masters_of_a_part_read_on_the_shapes_fill(part: usize) {
     assert!(checked > 0, "part {part} opens masters: {checked} checked, {refused} refused");
     assert!(refused * 20 < checked, "most masters drop on a bare page: {refused} refused of {}", checked + refused);
     assert!(unreadable.is_empty(), "{} of {checked} shapes draw their words where they cannot be read:\n{}", unreadable.len(), unreadable.join("\n"));
-}
-
 }
 
 #[test]

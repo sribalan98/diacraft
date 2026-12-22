@@ -1,12 +1,12 @@
-//! Kani proofs of group K2 of the 0.2.6-code Kani survey (task), beside the functions of the parent module; written by that group.
+//! Kani proofs of the guards of every stream the crate inflates, and of the loop that reads the head of a gzip stream.
 //!
-//! The guards of every stream the crate inflates (row 7 of the survey): [`grown`], the growth of the output buffer, never below what must fit
-//! and never past the cap unless what must fit is more; [`ratio_exceeded`], the bomb check, exact for every number and so never wrapping, false
-//! at or below the floor and never false again once true as the output grows; and [`zlib_header`], exactly RFC 1950's rule for the two bytes.
-//! All inputs, no loops: each is proved for every value of its numbers.
+//! The guards: [`grown`], the growth of the output buffer, never below what must fit and never past the cap unless what must fit is more;
+//! [`ratio_exceeded`], the bomb check, exact for every number and so never wrapping, false at or below the floor and never false again once
+//! true as the output grows; and [`zlib_header`], exactly RFC 1950's rule for the two bytes. All inputs, no loops: each is proved for every
+//! value of its numbers.
 //!
-//! And the loop of [`head_of`], the body of `gzip_head` (row 73, optional), with a reader of the harness's own in place of the gzip decoder,
-//! which is out of a proof's reach: at most the bytes wanted, the first ones read and in order, and a loop that ends.
+//! The loop of [`head_of`], the body of `gzip_head`, with a reader of the harness's own in place of the gzip decoder, which is out of a
+//! proof's reach: at most the bytes wanted, the first ones read and in order, and a loop that ends.
 
 use std::io::{ErrorKind, Read};
 
@@ -28,6 +28,8 @@ head_law! {
     a_head_is_the_first_bytes_read_never_more_than_wanted_and_its_loop_ends_for_1_byte_wanted: 1;
     a_head_is_the_first_bytes_read_never_more_than_wanted_and_its_loop_ends_for_2_bytes_wanted: 2;
     a_head_is_the_first_bytes_read_never_more_than_wanted_and_its_loop_ends_for_3_bytes_wanted: 3;
+}
+
 /// A reader of the harness: each read gives any count of bytes the buffer can take, the end (a count of none), a fault, or, at most
 /// `interruptions` times, an interruption, as it picks. The bytes it gives are their own places in what it has given (0, 1, 2, ...), so that
 /// a head that drops, repeats or moves one shows it. It counts its reads.
@@ -158,6 +160,4 @@ fn head_law<const W: usize>() {
     kani::cover!(matches!(&got, Ok(head) if head.len() < W) & (source.reads > 1), "a head that the reader's end cuts short");
     kani::cover!(matches!(&got, Ok(head) if !head.is_empty()) & (source.interruptions == 0), "a read after an interruption");
     kani::cover!(got.is_err(), "a reader that gives nothing but a fault");
-}
-
 }

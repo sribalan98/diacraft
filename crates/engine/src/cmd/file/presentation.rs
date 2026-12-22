@@ -31,8 +31,9 @@ pub(super) fn export(s: &Session, cmd: &str, p: &Value, path: &Path, target: &Pa
         }
     }
     let asked = pages_asked(p, cmd, diacraft_pptx::MAX_SLIDES)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
-    let made = make(doc, &mut export_renderer(), &Request { pick: asked.pick(), at: s.now() }).map_err(|e| refusal(cmd, e))?;
+    let doc = s.document_or(cmd)?;
+    let made = make(doc, &mut export_renderer(), &Request { pick: asked.pick(), at: s.now(), max_time: crate::webpage::MAX_EXPORT_TIME })
+        .map_err(|e| refusal(cmd, e))?;
     write_target(target, &made.bytes).map_err(|e| failed(cmd, format!("the presentation could not be saved: {e}")))?;
     Ok(made.answer(&path.to_string_lossy()))
 }

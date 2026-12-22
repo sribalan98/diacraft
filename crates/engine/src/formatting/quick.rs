@@ -1,30 +1,12 @@
-//! Quick Styles ("applies a ready-made combination of line and fill to the selected shapes; the styles are drawn from
-//! the drawing's theme"): `shape.quick_style` and the gallery's tiles, `shape.quick_styles`.
+//! Quick Styles of the drawing's theme: `shape.quick_style` and the gallery's tiles, `shape.quick_styles`.
 //!
-//! **A Quick Style is two numbers**: an entry of the theme's lists, and a colour. The cells that hold them are
-//! `QuickStyleLineMatrix`, `QuickStyleFillMatrix` and `QuickStyleEffectsMatrix` (the entry: 1 to 6, or 100 to 103 for the first to fourth style of the page's
-//! style variant) and `QuickStyleLineColor`, `QuickStyleFillColor` and `QuickStyleShadowColor` (the colour: 100 to 106 for the first to seventh colour of the page's
-//! colour variant). The theme answers the cells of line, fill and shadow that call `THEMEVAL()` with them. **The gallery is the two grids the reference
-//! application shows** ("Variant Styles" with four tiles, and "Theme Styles" in seven columns and six rows): a Variant Style is entry 100 to 103 in colour 100,
-//! and a Theme Style at row `r` and column `c` is entry `r` in colour `99 + c` (ours: the page says only the seven columns and six rows, and
-//! the seven variant colours and six list entries are what a theme has to fill them).
-//!
-//! **What applying writes** to each shape without members inside the shapes named: the six Quick Style cells, and so that the theme answers them
-//! on this shape and no other: the shape follows the page's `Theme` style for the families that have no style of their own or the root style (as
-//! `theme.apply` and a shape put on a themed page do), and every cell of the line, fill and shadow families (and the stops of the fill's
-//! gradient, and the scheme cells that send a shape to its page) that still does not read the theme's marker is written as the call `THEMEVAL()` with the marker
-//! as its value, as the shapes of files the reference application saved hold them (the formulas replace the colours and weights a person set, which is
-//! what choosing a style does). Cells a shape that follows the `Theme` style already reads from it are not written. **The 21 effect cells a theme answers**
-//! (glow, reflection, soft edges, top bevel and sketch) go back to the theme the same way (`shape-effects.md`,
-//! `hand-drawn.md`), but **only those some sheet of the shape holds**: a cell held nowhere is not added, so a drawing whose styles hold no effect cell
-//! gains none. **A page with no theme** has none to answer: the
-//! command fails in words, and so does a drawing with no `Theme` style (a page that selects a theme and a drawing that holds none).
-//!
-//! **A member reached through a group** keeps the line or the fill it does not draw (its `LinePattern` or `FillPattern` is not written as `THEMEVAL()`), and one filled with
-//! its own line colour keeps its fill cells (`formatting/mod.rs`).
-//!
-//! **Bounded.** At most [`MAX_QUICK_SHAPES`] shapes in one command, each with at most about sixty cells; the gallery makes one copy of the document and one reading
-//! for each of its 46 tiles (a copy of a document is a handful of pointers) and reads one shape.
+//! `docs/commands/format.md`, "Quick Styles", states the rules. **A Quick Style is two numbers**: an entry
+//! of the theme's lists and a colour, held by the six Quick Style cells, and the gallery is two grids. **Applying** writes the
+//! six cells on each shape without members inside the shapes named, makes the shape follow the page's `Theme` style
+//! And writes each cell of the line, fill and shadow families that does not read the theme's marker as the call `THEMEVAL()`
+//! The 21 effect cells a theme answers go back to the theme too, but only those some sheet of the shape holds
+//! (`shape-effects.md`, `hand-drawn.md`). A page with no theme fails in words. A member
+//! reached through a group keeps the line or the fill it does not draw, and one filled with its own line colour its fill cells.
 
 use std::collections::BTreeMap;
 
@@ -38,10 +20,11 @@ use crate::draw::Problem;
 use crate::theme::{follow_page_theme_refs, selection_of, theme_style_id};
 
 /// The most shapes one `shape.quick_style` works on: a style is at most about sixty cells for a shape that does not follow the `Theme` style.
-pub const MAX_QUICK_SHAPES: usize = 4_096;
+pub(crate) const MAX_QUICK_SHAPES: usize = 4_096;
 
 /// The cells of the line and fill families the theme answers for a Quick Style.
 const LINE_CELLS: [&str; 5] = ["LineColor", "LineWeight", "LinePattern", "LineCap", "LineColorTrans"];
+
 const FILL_CELLS: [&str; 8] = [
     "FillForegnd",
     "FillBkgnd",
@@ -52,6 +35,7 @@ const FILL_CELLS: [&str; 8] = [
     "FillGradientAngle",
     "RotateGradientWithShape",
 ];
+
 /// The cells of the shadow family the theme answers for a Quick Style, in the order a shadow's link names them.
 pub const SHADOW_CELLS: [&str; 8] = [
     "ShdwForegnd",
@@ -63,6 +47,7 @@ pub const SHADOW_CELLS: [&str; 8] = [
     "ShapeShdwScaleFactor",
     "ShapeShdwBlur",
 ];
+
 /// The effect cells the theme answers.
 const EFFECT_CELLS: [&str; 21] = [
     "GlowColor",
@@ -87,6 +72,7 @@ const EFFECT_CELLS: [&str; 21] = [
     "BevelLightingType",
     "BevelLightingAngle",
 ];
+
 /// The cells that send a shape to its page's theme: 65534.
 pub(super) const SCHEME_CELLS: [&str; 8] = [
     "ThemeIndex",
@@ -98,6 +84,7 @@ pub(super) const SCHEME_CELLS: [&str; 8] = [
     "VariationColorIndex",
     "VariationStyleIndex",
 ];
+
 /// What the scheme cells hold to read the page's.
 const PAGE_NUMBER: u32 = 65_534;
 
@@ -137,8 +124,6 @@ pub struct QuickLook {
     pub styles: Vec<QuickTile>,
 }
 
-/// The gallery for the shape `ids` name (the first leaf): each tile is that shape **with the style put on it in a copy of the document**, so that a tile shows
-/// what the theme gives it and a program that reads the tiles sees what `shape.quick_style` would make. The document is not changed.
 impl QuickStyle {
     /// The Theme Style at this row (1 to 6) and column (1 to 7) of the gallery.
     pub fn at(row: u32, column: u32) -> Option<QuickStyle> {
@@ -152,8 +137,8 @@ impl QuickStyle {
     }
 }
 
-/// Puts the Quick Style `style` on the shapes `ids` of a page, and the shapes inside them (see the module documentation). → how many shapes were written to. The
-/// document is not touched when that is none.
+/// Puts the Quick Style `style` on the shapes `ids` of a page, and the shapes inside them. → how many
+/// shapes were written to. The document is not touched when that is none.
 pub fn format_quick_style(doc: &mut Document, page: u32, ids: &[u32], style: QuickStyle) -> Result<usize, Problem> {
     require_theme(doc, page)?;
     let targets = targets_reached(doc, page, ids)?;
@@ -226,6 +211,7 @@ pub(super) fn plan_scheme(doc: &Document, reader: &Reader<'_, '_>, sheet: &Sheet
 
 /// What a Quick Style writes for one shape. **A shape reached through a group** (`through_group`) that draws no line or no fill keeps its pattern, and one that is filled with its own line
 /// colour keeps its fill to the line: the style is the figure's, and the box of a name does not become a rectangle of it.
+#[expect(clippy::cast_possible_truncation, reason = "the gradient stop rows are held to MAX_STOP_ROWS")]
 fn plan(doc: &Document, reader: &Reader<'_, '_>, sheet: &SheetRef, style: QuickStyle, through_group: bool, edits: &mut Edits) {
     for name in ["QuickStyleLineMatrix", "QuickStyleFillMatrix", "QuickStyleEffectsMatrix"] {
         edits.put(doc, sheet, direct(name), &New::whole(style.matrix));
@@ -271,6 +257,9 @@ fn plan(doc: &Document, reader: &Reader<'_, '_>, sheet: &SheetRef, style: QuickS
     }
 }
 
+/// The gallery for the shape `ids` name (the first leaf): each tile is that shape **with the style put on it in a copy of the document**, so that a
+/// tile shows what the theme gives it and a program that reads the tiles sees what `shape.quick_style` would make. The document is not changed: one
+/// copy of it (a handful of pointers) and one reading are made for each of the 46 tiles, and one shape is read.
 pub fn quick_tiles(doc: &Document, page: u32, ids: &[u32]) -> Result<QuickLook, Problem> {
     quick_tiles_within(doc, page, ids, &UnsavedBudget::new(diacraft_render::UNSAVED_STEPS))
 }
@@ -278,6 +267,7 @@ pub fn quick_tiles(doc: &Document, page: u32, ids: &[u32]) -> Result<QuickLook, 
 /// [`quick_tiles`] with `budget` for the steps of the cells that hold a formula and no saved value, **one for all the readers the gallery makes** (a reader for the shape and
 /// two for each tile): the first exhaustion ends it for the rest, and a tile that is read after it reads those cells as they were before. The steps of
 /// the themed cells are one budget for the gallery too: one context, lent to each reader in turn and cleared of what it worked out between them.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "a quick style's matrix and colour are whole number cells")]
 pub(super) fn quick_tiles_within(doc: &Document, page: u32, ids: &[u32], budget: &UnsavedBudget) -> Result<QuickLook, Problem> {
     require_theme(doc, page)?;
     let id = ids.first().copied().ok_or_else(|| Problem::bad("name a shape to show the styles of"))?;

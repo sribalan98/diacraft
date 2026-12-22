@@ -253,8 +253,7 @@ fn background_pages_are_followed_nearest_first() {
 
 #[test]
 fn the_root_style_of_a_blank_document_holds_a_basic_line_fill_and_text_look() {
-    // "basic line, fill and text cells". The review found the comment claimed them and the root had no text cell and
-    // no `LineWeight`.
+    // "basic line, fill and text cells". The root of a blank document has them, with a text cell and `LineWeight`.
     let doc = Document::new_blank();
     let resolver = Resolver::new(&doc);
     let root = SheetRef::Style(0);
@@ -339,7 +338,7 @@ fn the_first_foreground_page_is_the_first_that_is_not_a_background_else_the_firs
 }
 
 /// Public issue #19: a page's number counts **the foreground pages first, in the order the file lists them, then the background pages, in theirs**, whatever order the
-/// file lists the two kinds in (the ruling "Tab order"). The model keeps the file's order: numbering does not move a page.
+/// file lists the two kinds in. The model keeps the file's order: numbering does not move a page.
 #[test]
 fn pages_are_numbered_foreground_first_then_background_each_in_the_files_order() {
     let page = |id: u32, background: bool| {
@@ -381,4 +380,85 @@ fn pages_are_numbered_foreground_first_then_background_each_in_the_files_order()
     doc.pages = Default::default();
     assert_eq!(ids(&doc), Vec::<u32>::new());
     assert!(doc.page_numbered(1).is_none(), "no pages, no page");
+}
+
+#[test]
+fn a_header_and_footer_a_command_adds_stands_after_the_document_sheet_and_not_before_the_colour_table() {
+    // A file whose only kept child of its root is another program's element ahead of the colour table (`after` 0: no typed child stood before it). The
+    // `HeaderFooter` an edit makes goes after the typed children: the colour and font tables, the styles and the document sheet.
+    use diacraft_doc::print_header_footer::HeaderFooterEdit;
+    use diacraft_doc::{RawAttrs, RawElement, RawNode};
+    let mut doc = Document::new_blank();
+    let foreign = RawElement { name: Arc::from("x:note"), attrs: RawAttrs::from_pairs([("xmlns:x", "urn:other")]), children: Vec::new() };
+    doc.passthrough.push(0, RawNode::Element(foreign));
+    let mut edit = HeaderFooterEdit::default();
+    edit.text[0][1] = Some("Title".to_owned());
+    assert!(doc.edit_print_header_footer(&edit));
+    let header = doc
+        .passthrough
+        .iter()
+        .find(|placed| matches!(&placed.node, RawNode::Element(el) if &*el.name == "HeaderFooter"))
+        .expect("the edit made a HeaderFooter");
+    assert!(header.after >= 4, "the HeaderFooter stands after {} typed children, ahead of the colour table", header.after);
+}
+
+#[test]
+fn a_header_and_footer_a_command_adds_counts_the_typed_children_the_drawing_is_written_with() {
+    // The colour table and the font table are written only when the drawing has them, so where the typed children end differs.
+    use diacraft_doc::print_header_footer::HeaderFooterEdit;
+    use diacraft_doc::{ColorEntry, Kept, RawAttrs, RawElement, RawNode};
+    let element = |name: &str| RawNode::Element(RawElement { name: Arc::from(name), attrs: RawAttrs::new(), children: Vec::new() });
+    let order = |doc: &mut Document| {
+        let mut edit = HeaderFooterEdit::default();
+        edit.text[0][1] = Some("Title".to_owned());
+        assert!(doc.edit_print_header_footer(&edit));
+        let names = doc.passthrough.iter().filter_map(|placed| match &placed.node {
+            RawNode::Element(el) => Some((el.name.to_string(), placed.after)),
+            _ => None,
+        });
+        names.collect::<Vec<_>>()
+    };
+    let named = |list: &[(&str, u32)]| list.iter().map(|(name, after)| ((*name).to_owned(), *after)).collect::<Vec<_>>();
+    // A file that had no font table: its two typed children are the styles and the document sheet.
+    let mut doc = Document::new_blank();
+    doc.ext.make_mut().vsdx.0.push((Arc::from("NoFaceNames"), Kept::default()));
+    doc.passthrough.push(2, element("EventList"));
+    doc.passthrough.push(2, element("PublishSettings"));
+    assert_eq!(order(&mut doc), named(&[("EventList", 2), ("HeaderFooter", 2), ("PublishSettings", 2)]));
+    // A drawing with a colour table has four, so another program's element after three of them still stands ahead of the document sheet.
+    let mut doc = Document::new_blank();
+    doc.colors = Arc::new(vec![ColorEntry { ix: 24, rgb: Arc::from("#112233") }]);
+    doc.passthrough.push(3, element("x:note"));
+    assert_eq!(order(&mut doc), named(&[("x:note", 3), ("HeaderFooter", 4)]));
+}
+
+#[test]
+fn a_margin_written_after_many_blanks_reads_as_its_number() {
+    // `HeaderMargin` is a number; blanks around it are layout. The reader cut the text to 48 characters before it trimmed it.
+    use diacraft_doc::{RawAttrs, RawElement, RawNode};
+    let margin = RawElement {
+        name: Arc::from("HeaderMargin"),
+        attrs: RawAttrs::new(),
+        children: vec![RawNode::Text(Arc::from(format!("{}0.5", " ".repeat(48)).as_str()))],
+    };
+    let header = RawElement { name: Arc::from("HeaderFooter"), attrs: RawAttrs::new(), children: vec![RawNode::Element(margin)] };
+    let mut doc = Document::new_blank();
+    doc.passthrough.push(4, RawNode::Element(header));
+    assert_eq!(doc.print_header_footer().margins[0], 0.5);
+}
+
+#[test]
+fn shape_data_sets_written_back_keep_the_order_of_the_file_and_the_element_between() {
+    // What has no field is kept at its place. A file that lists `Change_Log`, another program's element, then `Set_Defns` is written so.
+    use diacraft_doc::{RawAttrs, RawElement, RawNode, ShapeDataSets};
+    let el = |name: &str| RawNode::Element(RawElement { name: Arc::from(name), attrs: RawAttrs::new(), children: Vec::new() });
+    let root = RawElement {
+        name: Arc::from("Custom_Property_Sets"),
+        attrs: RawAttrs::from_pairs([("Version", "11.0")]),
+        children: vec![el("Change_Log"), el("x:Other"), el("Set_Defns")],
+    };
+    let sets = ShapeDataSets::from_element(&root).unwrap();
+    let names: Vec<String> =
+        sets.to_element().children.iter().filter_map(|n| if let RawNode::Element(e) = n { Some(e.name.to_string()) } else { None }).collect();
+    assert_eq!(names, ["Change_Log", "x:Other", "Set_Defns"]);
 }

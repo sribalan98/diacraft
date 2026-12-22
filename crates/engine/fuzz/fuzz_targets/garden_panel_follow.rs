@@ -5,15 +5,14 @@
 //! The properties: nothing panics; no command reports a panic it caught; a drawing that holds the model's caps still does after every edit; the answers of the rules are within their limits.
 //! No file is read or written: the drawing is held in memory.
 //!
-//! The recipe of a run by hand is in `docs/development.md` ("How a target is run by hand"); no corpus is committed. The seed files are written by the engine's ignored test
+//! The recipe of a run by hand is in `docs/testing.md` ("How a target is run by hand"); no corpus is committed. The seed files are written by the engine's ignored test
 //! `write_the_seed_files_of_garden_panel_follow` into the folder `GARDEN_PANEL_SEEDS` names.
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
 
 #[path = "../src/follow.rs"]
-// The library is the target's and the engine's tests'; the tests use what a run does not.
-#[allow(dead_code)]
+#[allow(dead_code, reason = "the library is the target's and the engine's tests'; the tests use what a run does not")]
 mod law;
 
 fuzz_target!(

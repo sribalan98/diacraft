@@ -1,3 +1,5 @@
+//! Where a run sits against the baseline: the Font tab's Position (`Pos`).
+
 /// Where a run sits against the baseline: the Font tab's Position (`Pos`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Position {
@@ -34,6 +36,7 @@ impl Position {
     }
 
     /// What a `Pos` holds: 1 raised, 2 lowered, anything else as it is.
+    #[expect(clippy::cast_possible_truncation, reason = "a position cell is rounded to a whole number")]
     pub fn from_cell(n: f64) -> Position {
         match n.round() as i64 {
             1 => Position::Superscript,
@@ -42,4 +45,3 @@ impl Position {
         }
     }
 }
-

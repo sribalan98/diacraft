@@ -1,4 +1,4 @@
-//! The review: each charge the reader makes for the attributes of DiaCraft's extension on a shape's style has a test that
+//! Each charge the reader makes for the attributes of DiaCraft's extension on a shape's style has a test that
 //! fails when the charge is taken out.
 //!
 //! A mutation run that deletes statements found the charges of `ext/payload.rs` (a fragment's bytes, the cells and items its sheet reader spent, the nodes of a
@@ -8,7 +8,7 @@
 
 use diacraft_odg::{Limits, ReadReport, read};
 
-use crate::drawing::Drawing;
+use crate::support::drawing::Drawing;
 
 /// An automatic graphic style `gr1` whose graphic properties carry `attrs`, on a rectangle.
 fn drawing(attrs: &str) -> Drawing {

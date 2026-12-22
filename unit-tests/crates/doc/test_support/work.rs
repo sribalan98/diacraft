@@ -1,3 +1,13 @@
+//! Counts of the work the document model does, for the tests that hold a cost to a count: a count does not move with the load on the machine,
+//! as a time does, and it tells a lookup built once from one built for each read where a time cannot.
+//!
+//! A [`Resolver`](crate::Resolver) keeps its own counts of what it built ([`ResolverStats`](crate::ResolverStats)); these are the totals over
+//! every resolver of the thread, so that a test can count what a write built (a write makes its resolver inside), and the two scans a test
+//! holds to "none": a section looked for among many, and a table of the rows of a large section built.
+//!
+//! Compiled only with the `test-support` feature, which this crate's own tests turn on; shipped code carries no counter, and the calls that
+//! bump one compile to nothing. The counts are of the calling thread.
+
 use std::cell::Cell;
 
 thread_local! {
@@ -12,6 +22,8 @@ thread_local! {
     static PLACES_READ: Cell<u64> = const { Cell::new(0) };
     static FOLLOW_KEYS: Cell<u64> = const { Cell::new(0) };
     static LIST_READS: Cell<u64> = const { Cell::new(0) };
+    static LIST_COPIES: Cell<u64> = const { Cell::new(0) };
+    static CELLS_ORDERED: Cell<u64> = const { Cell::new(0) };
 }
 
 /// Starts every count over.
@@ -27,6 +39,19 @@ pub fn reset() {
     PLACES_READ.with(|c| c.set(0));
     FOLLOW_KEYS.with(|c| c.set(0));
     LIST_READS.with(|c| c.set(0));
+    LIST_COPIES.with(|c| c.set(0));
+    CELLS_ORDERED.with(|c| c.set(0));
+}
+
+/// The cells put into the written lists of places ([`Cells::written`](crate::Cells::written) and its kin): a list holds every cell of its place, so a list made for each new cell of
+/// a run is quadratic, and finding one cell's place makes none.
+#[must_use]
+pub fn cells_ordered() -> u64 {
+    CELLS_ORDERED.with(Cell::get)
+}
+
+pub(crate) fn order_cells(cells: usize) {
+    CELLS_ORDERED.with(|c| c.set(c.get().saturating_add(cells as u64)));
 }
 
 /// The elements read out of shared lists ([`SharedVec`](crate::SharedVec): the shapes of pages, masters and groups, and the other lists of the model): every element an iteration
@@ -38,6 +63,17 @@ pub fn list_reads() -> u64 {
 
 pub(crate) fn list_read() {
     LIST_READS.with(|c| c.set(c.get().saturating_add(1)));
+}
+
+/// The elements copied by `SharedVec::rebuild_from`, which rebuilds the chunks from the chunk holding the edited place to the end of the list.
+#[must_use]
+#[cfg(test)]
+pub(crate) fn list_copies() -> u64 {
+    LIST_COPIES.with(Cell::get)
+}
+
+pub(crate) fn list_copied(elements: usize) {
+    LIST_COPIES.with(|c| c.set(c.get().saturating_add(elements as u64)));
 }
 
 /// The lookups and walks resolvers built, over all resolvers (each is one bump of a [`ResolverStats`](crate::ResolverStats) count).

@@ -9,9 +9,9 @@ use diacraft_engine::stencil::{OpenedStencil, bundled_rows, models_parsed};
 use diacraft_ui_egui::stencils::{MasterInfo, Scratch, parse};
 use serde_json::json;
 
-use crate::editing::{at, edit_window, edit_window_with, key, shape_ids};
-use crate::saving::ctrl;
-use crate::stencil_files::picker;
+use crate::edit::text::editing::{at, edit_window, edit_window_with, key, shape_ids};
+use crate::files::saving::ctrl;
+use crate::stencils::stencil_files::picker;
 use crate::support::{Rest, TempDir, Window, button, move_to, press, run_command};
 
 /// Crops that stay in the bundled stencil whatever it is split into.
@@ -27,7 +27,7 @@ fn alone(name: &str) -> bool {
         return true;
     }
     let out = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &format!("stencil_shared::{name}"), "--nocapture", "--test-threads=1"])
+        .args(["--exact", &format!("stencils::stencil_shared::{name}"), "--nocapture", "--test-threads=1"])
         .env(CHILD, name)
         .output()
         .unwrap();

@@ -237,7 +237,5 @@ pub(super) fn bend(prev: Point, row: &CRow, p: Point, reach: f64) -> Result<CRow
 }
 
 #[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/draw/pen/vertices/geometry/tests.rs"]
+mod tests;

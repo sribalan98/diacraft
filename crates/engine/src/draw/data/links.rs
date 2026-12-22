@@ -1,36 +1,22 @@
-//! The hyperlinks of a shape: Insert, Links, Link (the cells are).
+//! The hyperlinks of a shape: Insert, Links, Link (the cells are). The rules are in
+//! `docs/commands/clipboard.md` "Links".
 //!
-//! **What is kept in cells.** A shape's links are the rows of its `Hyperlink` section, keyed by name ("one row per link on a shape"). A link holds `Description` (the
-//! name the shape's shortcut menu lists), `Address`, `SubAddress`, `ExtraInfo`, `Frame`, `SortKey`, `NewWindow`, `Default` and `Invisible`. The dialog writes `Description`,
-//! `Address` and `SubAddress`, and `NewWindow`, `Default`, `Invisible`, `ExtraInfo` and `Frame` only when they are set or were there. A cell a row lacks reads as empty or off.
+//! A link is a row of the shape's `Hyperlink` section, keyed by name, with `Description`, `Address`, `SubAddress`, `ExtraInfo`, `Frame`, `SortKey`,
+//! `NewWindow`, `Default` and `Invisible`. The dialog writes `Description`, `Address` and `SubAddress`, and `NewWindow`, `Default`, `Invisible`,
+//! `ExtraInfo` and `Frame` only when they are set or were there; a cell a row lacks reads as empty or off. A click follows web, FTP and mail
+//! addresses and the links of this drawing alone, written again from what was checked, so that a drawing cannot start a program.
 //!
-//! **Project rules** (ours; the specs leave them open, and the check list lists them):
-//!
-//! * A new row is named `Row_<n>` with the least `n` from 1 that no row of the shape has now. A row a set names keeps its name.
-//! * A set is the shape's whole list: a row it names is kept (the cells it gives change, the others stay), a row it leaves out is taken away, and a link with no name is a
-//!   new row after the others. A set that changes nothing is no undo step. At most one link is the default, and a link needs an `Address` or a `SubAddress`.
-//! * A link with no `Address` goes to **this drawing**: its `SubAddress` names a page, or a shape of a page as `<page name>/<shape name>` (a shape's `Name` or
-//!   `NameU`) or `<page name>/Sheet.<id>`. The form is ours (only that a page or shape of this drawing is a target; Q8 asks what the dialog's Default does).
-//!   A sub-address that names a page is written as a reference to it, so that the text follows a rename of the page (`link_page_ref`).
-//! * A click follows **web (`http`, `https`), FTP (`ftp`, `ftps`) and mail (`mailto`) addresses, and the links of this drawing, and nothing else**: a `file:`
-//!   address, a path, another program's scheme (`javascript:`, `ms-msdt:`) or a script is refused in words, since a drawing from anywhere must not start a program by a click. Spaces in
-//!   an address go as `%20`. The `SubAddress` of a web address is the fragment, unless the address has one.
-//! * What a click hands to the browser or the mail client is **written again from what was checked**. A web or FTP address **whose percent sequences all decode** (a lone percent sign, or bytes that are no text, refuse it: the browser would read other text than was checked) has the characters no address holds (`"<>\`{}|^\`
-//!   and the space) written as percent sequences, and is refused when it or what its percent sequences stand for holds a control character or an invisible mark. Its sub-address, the fragment,
-//!   is refused for the same, and every character that is not safe in a fragment is written as the percent sequences of its bytes. A mail address passes on its recipients and
-//!   `subject`, `body`, `cc` and `bcc`, read as text and written again; any other parameter (`attach`, `attachment` and the rest) is refused in words, since some mail clients attach a
-//!   file by one. A line break in a body is refused with the rest of the controls (ours: a body of one line is what a link of a drawing needs).
-//! * The link a click follows is the one marked `Default`, else the first that is not `Invisible`, else the first.
-//!
-//! **Hostile input.** A section of more rows than [`MAX_ROWS`] is refused before any row is read, and the text a call reads is charged to a budget of [`MAX_READ_BYTES`], each text cut at
-//! [`MAX_TEXT_CHARS`] characters when it is read.
+//! A section of more than [`MAX_ROWS`] rows is refused before any row is read; the text a call reads is charged to [`MAX_READ_BYTES`], each text cut
+//! at [`MAX_TEXT_CHARS`] characters.
 
-use diacraft_doc::{CellAddr, CellEdit, Document, Owner, Resolver, Row, RowKey, SectionKey, ShapeList, ShapeRef, SheetRef, Value};
+mod set_phases;
+
+use diacraft_doc::{CellAddr, CellEdit, Document, Owner, Resolver, RowKey, SectionKey, ShapeList, ShapeRef, SheetRef, Value};
 use diacraft_sort::SharedSort as _;
 
-use super::link_page_ref::sub_address_edit;
-use super::worked::{RowView, Worked};
-use super::{Problem, require_shape, shape_mut, write_cells};
+use crate::draw::link_page_ref::sub_address_edit;
+use crate::draw::worked::{RowView, Worked};
+use crate::draw::{Problem, require_shape, write_cells};
 
 /// The most links one shape lists or is given, and the most rows of the section that are read.
 pub const MAX_LINKS: usize = 256;
@@ -50,11 +36,17 @@ pub const MAX_OPEN_BYTES: usize = 8_192;
 /// The schemes of an address Paste as Hyperlink takes from text: web, FTP, mail and file.
 const PASTED_SCHEMES: [&str; 5] = ["http", "https", "ftp", "mailto", "file"];
 
+/// The most link rows one [`add_links`] writes over all its shapes: 256 links on each of 256 shapes. Counted before any shape is read.
+const MAX_ADD_ROWS: usize = 65_536;
+/// The most bytes of text one [`add_links`] writes over all its shapes (the text of the links given, once for each shape). Counted before any shape is read.
+const MAX_ADD_BYTES: usize = 64 * 1024 * 1024;
+
 /// The parameters of a mail link a click passes on: the subject, the body and the copies. Anything else, an attachment above all, is not passed.
 const MAIL_PARAMS: [&str; 4] = ["subject", "body", "cc", "bcc"];
 
 /// The most characters of a link's name in the shortcut menu.
 const MENU_LABEL_CHARS: usize = 60;
+
 /// One link of a shape, as its row holds it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Link {
@@ -76,7 +68,7 @@ pub struct Link {
 
 /// What a link is given in a set: the cells it names. A link that names a `name` is that row, and the cells it leaves out stay; a link with no name is a new row.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct LinkSpec {
+pub(crate) struct LinkSpec {
     pub name: Option<String>,
     pub description: Option<String>,
     pub address: Option<String>,
@@ -103,15 +95,14 @@ pub enum Target {
 
 /// What a set made of a shape's links, for the command's answer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SetOutcome {
+pub(crate) struct SetOutcome {
     /// Whether anything changed.
     pub changed: bool,
 }
 
-
 /// What an add made of the shapes it was given ([`add_links`]).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct AddOutcome {
+pub(crate) struct AddOutcome {
     /// The shapes that gained the links, in the order they were named, each once.
     pub linked: Vec<u32>,
     /// The shapes passed over, each with the words that say why: a shape on a locked layer.
@@ -148,6 +139,8 @@ enum InDrawing {
     NoShape { page: u32, why: String },
 }
 
+/// The page a sub-address of this drawing names and what follows the page's name.
+pub(in crate::draw) struct PageNamed<'t> {
     pub page: u32,
     /// The text that names the page: the whole text, or what comes before the slash.
     pub name: &'t str,
@@ -294,36 +287,26 @@ fn address_turns(was: Option<&Link>, link: &Link) -> bool {
 
 /// Sets the links of shape `id` on a page to `specs`. Refused, with the document as it was, for a name the shape has no row of, two links named alike, text a link may not hold,
 /// no address and no sub-address, more than one default, more than [`MAX_LINKS`] links, and a shape that lists more rows than [`MAX_ROWS`].
-pub fn set_links(doc: &mut Document, page: u32, id: u32, specs: &[LinkSpec]) -> Result<SetOutcome, Problem> {
+pub(crate) fn set_links(doc: &mut Document, page: u32, id: u32, specs: &[LinkSpec]) -> Result<SetOutcome, Problem> {
     if specs.len() > MAX_LINKS {
         return Err(Problem::bad(format!("a shape holds at most {MAX_LINKS} hyperlinks")));
     }
     let at = require_shape(doc, page, id)?;
     let current = read_links_at(doc, &at)?;
     let names: Vec<String> = current.iter().map(|l| l.name.clone()).collect();
-    // What each spec makes: the link as the row will hold it, and whether the row is new.
-                let name = fresh_name(&names, &made);
-    let gone: Vec<&String> = names.iter().filter(|n| !finals.iter().any(|(l, _)| l.name == **n)).collect();
-    // The cells that change, in the order of the links.
-    for (link, is_new) in &finals {
-    if writes.is_empty() && gone.is_empty() {
+    let planned = set_phases::plan_links(&current, &names, specs)?;
+    let writes = set_phases::link_writes(doc, &at, &current, &planned.finals);
+    if writes.is_empty() && planned.gone.is_empty() {
         return Ok(SetOutcome { changed: false });
     }
-    // The rows left out go first: the shape's own rows are taken away, and a row it takes from its master is marked deleted here.
-    if !gone.is_empty() {
-        let still: Vec<String> = read_links_at(doc, &at)?.into_iter().map(|l| l.name).collect();
-    }
+    set_phases::remove_gone(doc, page, &at, &planned.gone)?;
     let changed: Vec<(SheetRef, CellAddr)> = writes.iter().map(|(s, a, _)| (s.clone(), a.clone())).collect();
     write_cells(doc, writes)?;
-    // A section left with no row is no section.
-    super::settle::settle_cells(doc, page, changed)?;
+    set_phases::drop_empty_section(doc, page, &at)?;
+    crate::draw::settle::settle_cells(doc, page, changed)?;
     Ok(SetOutcome { changed: true })
 }
 
-/// The most link rows one [`add_links`] writes over all its shapes: 256 links on each of 256 shapes. Counted before any shape is read.
-pub const MAX_ADD_ROWS: usize = 65_536;
-/// The most bytes of text one [`add_links`] writes over all its shapes (the text of the links given, once for each shape). Counted before any shape is read.
-pub const MAX_ADD_BYTES: usize = 64 * 1024 * 1024;
 /// The words of a refusal of the links given to an add, before any shape is read.
 fn check_added(specs: &[LinkSpec], shapes: usize) -> Result<(), Problem> {
     if specs.is_empty() {
@@ -373,7 +356,7 @@ fn check_added(specs: &[LinkSpec], shapes: usize) -> Result<(), Problem> {
     Ok(())
 }
 
-/// Census F379; the brief's provisional rule while is open: adds the links `specs` to
+/// The brief's provisional rule while the question is open: adds the links `specs` to
 /// each of the shapes `ids` of page `page`, after the links each holds, which are kept as they are. Each link is a new row named as [`set_links`] names one (`Row_<n>`),
 /// and a link added as the default clears the `Default` of the rows that were (one link is the default). **A shape on a locked layer is passed over** and named in
 /// [`AddOutcome::skipped`] (it is not edited); when every shape named is, the add is refused in the words of the lock. A shape named twice gains the links once.
@@ -381,10 +364,10 @@ fn check_added(specs: &[LinkSpec], shapes: usize) -> Result<(), Problem> {
 /// Refused, with the document as it was, for no link, a link that names a row, text a link may not hold, a link with no address and no sub-address, more than one default, a
 /// shape that is not on the page, a shape that would hold more than [`MAX_LINKS`] links, and more than [`MAX_ADD_ROWS`] rows or [`MAX_ADD_BYTES`] of text in all (both counted
 /// before any shape is read).
-pub fn add_links(doc: &mut Document, page: u32, ids: &[u32], specs: &[LinkSpec]) -> Result<AddOutcome, Problem> {
-    let ids = super::scan::distinct(ids);
+pub(crate) fn add_links(doc: &mut Document, page: u32, ids: &[u32], specs: &[LinkSpec]) -> Result<AddOutcome, Problem> {
+    let ids = crate::draw::scan::distinct(ids);
     check_added(specs, ids.len())?;
-    super::require_page(doc, page)?;
+    crate::draw::require_page(doc, page)?;
     let (gains, mut outcome) = plan_gains(doc, page, &ids, specs.len())?;
     if outcome.linked.is_empty() {
         let why = outcome.skipped.first().map_or_else(|| "no shape is named".to_owned(), |(_, why)| why.clone());
@@ -398,7 +381,7 @@ pub fn add_links(doc: &mut Document, page: u32, ids: &[u32], specs: &[LinkSpec])
     }
     let changed: Vec<(SheetRef, CellAddr)> = writes.iter().map(|(s, a, _)| (s.clone(), a.clone())).collect();
     write_cells(doc, writes)?;
-    super::settle::settle_cells(doc, page, changed)?;
+    crate::draw::settle::settle_cells(doc, page, changed)?;
     Ok(outcome)
 }
 
@@ -406,9 +389,9 @@ pub fn add_links(doc: &mut Document, page: u32, ids: &[u32], specs: &[LinkSpec])
 /// layer is passed over, and one that would hold more than [`MAX_LINKS`] refuses it. Each shape's links are read one shape at a time, and only their names and defaults are kept.
 fn plan_gains(doc: &Document, page: u32, ids: &[u32], count: usize) -> Result<(Vec<Gain>, AddOutcome), Problem> {
     let wanted: std::collections::HashSet<u32> = ids.iter().copied().collect();
-    let found = super::scan::scan(doc, page, &wanted)?.found;
+    let found = crate::draw::scan::scan(doc, page, &wanted)?.found;
     let worked = Worked::new(doc);
-    let mut locks = super::layers::Locks::default();
+    let mut locks = crate::draw::layers::Locks::default();
     let mut outcome = AddOutcome::default();
     let mut gains: Vec<Gain> = Vec::with_capacity(ids.len());
     for id in ids {
@@ -416,7 +399,7 @@ fn plan_gains(doc: &Document, page: u32, ids: &[u32], count: usize) -> Result<(V
         let at = found.get(id).ok_or_else(missing)?;
         let shape = doc.shape(at).ok_or_else(missing)?;
         if let Some(layer) = locks.of(&worked, page, shape, || SheetRef::Shape(at.clone()))? {
-            outcome.skipped.push((*id, super::layers::locked_words(*id, &layer)));
+            outcome.skipped.push((*id, crate::draw::layers::locked_words(*id, &layer)));
             continue;
         }
         let current = read_links_at(doc, at)?;
@@ -717,7 +700,7 @@ fn follow_address(address: &str, sub_address: &str) -> Result<Target, Problem> {
             if authority.is_empty() {
                 return Err(Problem::failed(format!("the link's address {} names no host, and is not followed", crate::error::shown(address))));
             }
-            // A user part of an http or https address, empty too, shows one name and opens another (RFC 9110, 4.2.4; Q75 (a)). FTP keeps its user name.
+            // A user part of an http or https address, empty too, shows one name and opens another (RFC 9110, 4.2.4). FTP keeps its user name.
             if ["http", "https"].iter().any(|s| scheme.eq_ignore_ascii_case(s)) && authority.contains('@') {
                 return Err(Problem::failed(format!(
                     "the link's address {} has a user part before the host, which hides where it goes, and is not followed",
@@ -752,7 +735,7 @@ fn follow_address(address: &str, sub_address: &str) -> Result<Target, Problem> {
 }
 
 /// The shape of a page that a name or `Sheet.<id>` names.
-pub(super) fn shape_named(doc: &Document, page: u32, text: &str) -> Option<u32> {
+pub(in crate::draw) fn shape_named(doc: &Document, page: u32, text: &str) -> Option<u32> {
     if let Some(number) = text.strip_prefix("Sheet.").and_then(|n| n.parse::<u32>().ok())
         && doc.find_shape(Owner::Page(page), number).is_some()
     {
@@ -790,11 +773,9 @@ fn in_drawing(doc: &Document, sub_address: &str) -> Result<Target, Problem> {
     }
 }
 
-/// The page a sub-address of this drawing names and what follows the page's name.
-pub(super) struct PageNamed<'t> {
 /// The page `text` names: the whole text as the `Name` of the first page that has it, else the text before a slash. Every slash may be the one that ends the page's name, so the
 /// shape is the text after it; a page's name may hold a slash itself.
-pub(super) fn page_in<'t>(doc: &Document, text: &'t str) -> Option<PageNamed<'t>> {
+pub(in crate::draw) fn page_in<'t>(doc: &Document, text: &'t str) -> Option<PageNamed<'t>> {
     let page_named = |name: &str| doc.pages.iter().find(|p| &*p.name == name).map(|p| p.id);
     if let Some(page) = page_named(text) {
         return Some(PageNamed { page, name: text, shape: None });
@@ -905,7 +886,6 @@ pub fn menu_order(links: &[Link]) -> Vec<usize> {
     listed.shared_sort_by(|a, b| a.0.total_cmp(&b.0));
     listed.into_iter().map(|(_, at)| at).collect()
 }
-
 
 /// What the shortcut menu calls a link: its `Description`, or where it goes when it has none (the address, else the sub-address; our reading), with control characters and
 /// invisible marks written out and a long name cut.

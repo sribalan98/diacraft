@@ -1,17 +1,13 @@
-//! The theme colour sets: 24 palettes of DiaCraft's own, one row of the release's two approved palette boards each, which `theme.color_set` gives to pages.
+//! The theme colour sets: 24 palettes of DiaCraft's own, one row of two approved palette boards each, which `theme.color_set` gives to pages
+//! (`docs/commands/themes.md`).
 //!
-//! **A colour set is not a theme.** A theme (`catalogue.rs`) gives a page its formats and fonts and its colours; a set gives it colours only. Each set is nevertheless held as a
-//! theme part ([`CatalogueTheme`]) of its own, because that is what a drawing can keep and every reader knows: its five components carry one number, 1101 to 1124, far from
-//! the themes' 1001 to 1005 and the 33 to 60 of the samples' parts. What a page takes of it is `apply.rs`'s: on a themed page the
-//! colour scheme alone, spliced into a copy of the page's theme part (`composite.rs`), and on a page with no theme the whole part, whose formats are the plain ones of
-//! Fernwood and whose face is Liberation Sans.
+//! A set gives a page colours only, but is held as a theme part ([`CatalogueTheme`]) whose five components carry one number, 1101 to 1124, with the
+//! plain formats of Fernwood and the face Liberation Sans; on a themed page `apply.rs` splices its colour scheme into a copy of the page's part
+//! (`composite.rs`). The two link slots take the two accents that read best on the light background ([`link_colours`]): no colour is
+//! invented.
 //!
-//! **The roles**. A strip has ten colours and a theme part twelve slots: the six accents are `accent1` to `accent6`; `dk1` is the text on light, `lt1` the
-//! light background, `dk2` the dark background, `lt2` the text on dark, and the theme's background the light background. The boards give no link colour, so the two link slots
-//! take the two accents that read best on the light background ([`link_colours`]): no colour is invented.
-//!
-//! **Originals** (`docs/design/decorative-sets/0.2.6/palette-implementation.md`): the names, the values and the motif of each set are those of DiaCraft's own art handoff, typed
-//! here as numbers. Nothing of another application's theme or palette was looked up or copied. The landscape that a set's name tells is the window's (`ui-egui`).
+//! **Originals** (`docs/design/decorative-sets/0.2.6/implementation.md`, "Theme colour sets"): the names, the values and the motif of each set are
+//! DiaCraft's own art handoff, typed here as numbers. Nothing of another application's theme or palette was looked up or copied.
 
 use std::sync::OnceLock;
 
@@ -21,8 +17,7 @@ use super::catalogue::{CatalogueTheme, PLAIN, Recipe, build, rgb};
 use crate::formatting::Rgb;
 
 /// The number of the first set's theme part; the sets' numbers run from it in the order of the boards.
-pub const FIRST_COLOR_SET_SCHEME: u32 = 1101;
-
+const FIRST_COLOR_SET_SCHEME: u32 = 1101;
 
 /// The 24 strips: `palettes-01` then `palettes-02`, each left to right and top to bottom.
 #[rustfmt::skip]
@@ -88,13 +83,14 @@ struct Strip {
     on_light: u32,
     on_dark: u32,
 }
+
 /// A colour set of the catalogue: the theme part it is and what its landscape shows.
 #[derive(Debug)]
 pub struct ColorSet {
     /// The part, with the id (lower case and underscores) and the name of the set. Its number is the colour scheme a page's `ColorSchemeIndex` selects, and its colour scheme is what a
     /// themed page's copy of its theme part takes.
     pub theme: CatalogueTheme,
-    /// What the set's landscape shows, one sentence.
+    /// What the set's landscape shows, one sentence. The window draws the landscape (`ui-egui`).
     pub motif: &'static str,
 }
 
@@ -141,7 +137,7 @@ impl ColorSet {
     }
 
     /// The colour of a hyperlink and of a followed one.
-    pub fn link_colours(&self) -> (Rgb, Rgb) {
+    pub(crate) fn link_colours(&self) -> (Rgb, Rgb) {
         (plain(self.theme.colours()[10]), plain(self.theme.colours()[11]))
     }
 }
@@ -188,6 +184,6 @@ pub fn find_color_set(id: &str) -> Option<&'static ColorSet> {
 }
 
 /// The set whose number a `ColorSchemeIndex` of `scheme` selects.
-pub fn color_set_by_scheme(scheme: u32) -> Option<&'static ColorSet> {
+pub(crate) fn color_set_by_scheme(scheme: u32) -> Option<&'static ColorSet> {
     color_sets().iter().find(|s| s.scheme() == scheme)
 }

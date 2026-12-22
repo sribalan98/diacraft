@@ -1,3 +1,5 @@
+//! Where the External Data window docks.
+
 /// Where the External Data window docks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) enum DataDock {
@@ -10,6 +12,8 @@ pub(crate) enum DataDock {
 
 impl DataDock {
     /// The word the command, the settings and the window state call it.
+    pub(crate) const fn word(self) -> &'static str {
+        match self {
             DataDock::Bottom => "bottom",
             DataDock::Right => "right",
         }
@@ -19,4 +23,3 @@ impl DataDock {
         [DataDock::Bottom, DataDock::Right].into_iter().find(|d| d.word() == word)
     }
 }
-

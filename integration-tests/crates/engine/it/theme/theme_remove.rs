@@ -1,4 +1,4 @@
-//! Remove Theme (`docs/editing-commands.md`): `shape.remove_theme {ids, page?}` takes the theme off the shapes selected. On each it writes eight cells as plain 0, with no
+//! Remove Theme (`docs/commands/themes.md`): `shape.remove_theme {ids, page?}` takes the theme off the shapes selected. On each it writes eight cells as plain 0, with no
 //! unit and no formula, and writes nothing else, so the shape's own `LineWeight` stays, in one undo step "Remove Theme". A later theme, variant, effects or connectors of the page takes the
 //! eight cells away again, so the shape follows its page once more; a colour set takes `ColorSchemeIndex` alone. Everything goes through `Session::execute` as the control channel calls it.
 //! The drawings are made in code.
@@ -8,8 +8,8 @@ use diacraft_engine::formatting::look_of;
 use diacraft_engine::{Session, theme};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, drop_shape};
-use crate::odg_build::Dir;
+use crate::draw::shapes::edit::{doc, drop_shape};
+use crate::support::odg_build::Dir;
 use crate::{blank_session, check_session, run, snapshot};
 
 /// The eight cells Remove Theme writes.
@@ -26,7 +26,7 @@ const REMOVED: [&str; 8] = [
 
 // ---- helpers ----------------------------------------------------------------------------------------------------------------------------
 
-/// A drawing with two rectangles P1 and P2 and Tidepool applied, as the census fixture had Ion.
+/// A drawing with two rectangles P1 and P2 and Tidepool applied.
 fn themed_pair() -> (Session, u32, u32) {
     let mut s = blank_session();
     let p1 = drop_shape(&mut s, "rectangle", 3.0, 6.0);
@@ -323,7 +323,7 @@ fn remove_theme_can_take_off_again_what_a_colour_set_gave_back() {
 fn a_colour_set_takes_the_colour_scheme_from_the_members_of_a_group() {
     let (mut s, p1, p2) = themed_pair();
     let third = drop_shape(&mut s, "rectangle", 3.0, 2.0);
-    let group = run(&mut s, "shape.group", json!({"ids": [p1, third], "page": 1}))["id"].as_u64().unwrap() as u32;
+    let group = u32::try_from(run(&mut s, "shape.group", json!({"ids": [p1, third], "page": 1}))["id"].as_u64().unwrap()).unwrap();
     remove(&mut s, &[group]);
     a_colour_set_choice(&mut s, false);
     for id in [p1, third] {
@@ -441,7 +441,7 @@ fn a_shape_locked_against_formatting_is_passed_over_and_several_shapes_are_one_s
 fn a_group_and_its_members_lose_the_theme_and_a_theme_brings_them_back() {
     let (mut s, p1, p2) = themed_pair();
     let third = drop_shape(&mut s, "rectangle", 3.0, 2.0);
-    let group = run(&mut s, "shape.group", json!({"ids": [p1, third], "page": 1}))["id"].as_u64().unwrap() as u32;
+    let group = u32::try_from(run(&mut s, "shape.group", json!({"ids": [p1, third], "page": 1}))["id"].as_u64().unwrap()).unwrap();
     let r = remove(&mut s, &[group]);
     assert_eq!(r["changed"], 1, "{r}");
     for id in [p1, third] {

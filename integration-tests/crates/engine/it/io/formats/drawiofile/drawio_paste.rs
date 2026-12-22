@@ -11,8 +11,8 @@ use diacraft_engine::{ClipboardOffer, Received, Session};
 use diacraft_testkit::mxfile::{ROOT_CELLS, mxfile, plain_page, uri_encode};
 use serde_json::{Value, json};
 
-use crate::edit::{doc, num, paste_step};
-use crate::external_paste::cf_html;
+use crate::draw::shapes::edit::{doc, num, paste_step};
+use crate::io::clipboard::external_paste::cf_html;
 use crate::{blank_session, run, snapshot};
 
 /// The model, exactly as the spec writes it.
@@ -419,7 +419,7 @@ fn a_diagram_copied_and_pasted_back_is_the_same_shapes() {
     let beta = group.children.iter().nth(1).unwrap().id;
     assert_eq!(addresses(o, 1, beta), vec!["https://example.com/b".to_owned()]);
     // The outlines: an ellipse is an ellipse, a diamond a diamond.
-    let rows = |id: u32| crate::edit::geometry(o, id);
+    let rows = |id: u32| crate::draw::shapes::edit::geometry(o, id);
     assert!(rows(beta).iter().any(|(kind, _, _)| kind == "Ellipse"), "{:?}", rows(beta));
     assert_eq!(rows(made[1]).iter().filter(|(kind, _, _)| kind == "LineTo").count(), 4, "{:?}", rows(made[1]));
     // The connector is glued to the rectangle in the group and to the diamond.
@@ -441,6 +441,7 @@ fn copy_as_a_diagram_with_nothing_named_takes_the_page_and_is_refused_for_an_emp
 /// A copy as a diagram of a page of twenty thousand shapes, and of the most shapes a command names, is linear in them: each shape is found in one walk of the page, its glue in one pass
 /// over the page's rows, and its links by its own sheet; it ends within seconds in a debug build. The cost claim is for this fixture.
 #[test]
+#[ignore = "a timing measure"]
 fn a_copy_of_many_shapes_finds_each_once_and_ends_within_its_time() {
     use diacraft_testkit::build::{DocBuilder, PageBuilder, ShapeBuilder};
     const N: u32 = 20_000;
@@ -476,9 +477,10 @@ fn a_copy_of_many_shapes_finds_each_once_and_ends_within_its_time() {
     assert!(start.elapsed() < std::time::Duration::from_secs(10), "{:?} for 4,096 shapes named", start.elapsed());
 }
 
-// ----: HTML whose text is a diagram longer than the 4 MiB of HTML whose text is taken -------------------------------------------------
+// ---- HTML whose text is a diagram longer than the 4 MiB of HTML whose text is taken -------------------------------------------------
 
 /// A PNG of noise, `side` by `side` pixels of RGB, that deflate cannot shrink: about three bytes a pixel.
+#[expect(clippy::cast_possible_truncation, reason = "a byte is the low bits of the noise generator's state")]
 fn noise_png(side: u32) -> Vec<u8> {
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
     let pixels: Vec<u8> = (0..side as usize * side as usize * 3)
@@ -569,4 +571,15 @@ fn html_that_claims_a_diagram_past_4_mib_is_held_to_the_diagrams_cap() {
     let broken = format!("<span>%3CmxGraphModel%3E%3Croot%3E{}</span>", "%3Cx%2F%3E".repeat(500_000));
     let words = refusal(Kind::Html, broken.as_bytes());
     assert!(words.contains("cannot be pasted") && !words.contains("%3C") && !words.contains("<x"), "{words}");
+}
+
+/// The shapes named in any order are written back to front, as they are drawn.
+#[test]
+fn a_copy_as_a_diagram_keeps_the_drawing_order_whatever_order_names_the_shapes() {
+    let (mut s, ids) = drawing();
+    let drawn: Vec<u32> = doc(&s).page(1).unwrap().shapes.iter().map(|shape| shape.id).filter(|id| ids.contains(id)).collect();
+    let mut turned = drawn.clone();
+    turned.reverse();
+    let (first, second) = (copy_drawio(&mut s, &drawn), copy_drawio(&mut s, &turned));
+    assert_eq!(second["xml"], first["xml"], "the ids {turned:?} and {drawn:?}");
 }

@@ -1,20 +1,11 @@
-//! **The finisher of the generic cloud family**: the tile, the glyph and the name of a service or status master, and the frame, heading and badge of a
+//! The finisher of the generic cloud family: the tile, the glyph and the name of a service or status master, and the frame, heading and badge of a
 //! container.
 //!
-//! * Our rule: the tile is a square with rounded corners that fills the box, written in relative rows (`RelMoveTo`, `RelLineTo`,
-//!   `RelCubBezTo`, each corner a quarter circle of a fifth of the side), so that a resize of any proportion carries it with no formula. It is filled with the
-//!   stencil's hue and has no line; the glyph is one unfilled section of white lines on it. An outline status glyph leaves the tile unfilled
-//!   and draws both in the hue.
-//! * Our rule: the glyph's square (the Tabler icon's whole view box, so that every master's lines are of one weight) is set in the middle of
-//!   the tile at [`GLYPH`] of its side; the line is the icon's stroke at that scale, with round ends. A closed run no wider and no taller than the stroke (a
-//!   dot) is drawn as a line of a thousandth of the tile across its middle, which the round ends draw as a dot.
-//! * Our rule: the name is the master's text, 8 pt, centred in a block 1 in wide that hangs from the middle of the bottom edge
-//!   and is 0.15 in tall for each line of the name, its words at its top; both lengths follow the drop scale. The block's pin is the Reposition Text handle
-//!   (`Controls.TextPosition`), which starts at the middle of the bottom edge.
-//! * Our rule: a container is one shape: the frame (relative rows), a heading band 0.32 in tall along the top (a fixed length
-//!   that follows the drop scale) with its divider, and, but on the two plain containers, a badge 0.24 in square at the band's left holding the glyph drawn
-//!   in the frame's line (its curves as short lines). The first style tints the band with the hue; a master whose name ends in "2" leaves it clear. The
-//!   name is the text, 10 pt bold, in the band right of the badge.
+//! The tile fills the box in relative rows (`RelMoveTo`, `RelLineTo`, `RelCubBezTo`), so a resize of any proportion carries it with no formula. The
+//! glyph's square, the icon's whole view box, sits in its middle at [`GLYPH`] of its side, and a dot is a line a thousandth of the tile long, which
+//! the round ends draw as a dot. The name's block hangs from the middle of the bottom edge, its pin the Reposition Text handle
+//! (`Controls.TextPosition`), and its lengths follow the drop scale. A container is one shape: the frame, a heading band with its divider and, but on
+//! the two plain containers, a badge whose curves are short lines.
 
 use std::sync::Arc;
 
@@ -343,6 +334,7 @@ fn from_top(ix: usize, kind: &str, (x, y): (f64, f64)) -> Arc<Row> {
 }
 
 /// The points of a cubic curve from `p0`, in [`CURVE_STEPS`] pieces: the badge draws its curves as short lines.
+#[expect(clippy::cast_precision_loss, reason = "CURVE_STEPS is 6, exact in f64")]
 fn flattened(p0: (f64, f64), c1: (f64, f64), c2: (f64, f64), p3: (f64, f64)) -> Vec<(f64, f64)> {
     (1..=CURVE_STEPS)
         .map(|i| {
@@ -395,6 +387,7 @@ fn end_of_seg(seg: IconSeg) -> (f64, f64) {
 }
 
 /// A container.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "the tint channel is rounded and clamped to 0 to 255 before the cast")]
 fn container(spec: &MasterSpec, glyph: &Glyph, tinted: bool, badge: bool, shape: &mut Shape) {
     let hue = hue_of(spec);
     let mix = |c: u8| (f64::from(c) + (255.0 - f64::from(c)) * TINT).round().clamp(0.0, 255.0) as u8;

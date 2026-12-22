@@ -1,4 +1,4 @@
-//! The help map covers the window (design §6.3). Every ribbon control that runs a command, every dialog
+//! The help map covers the window. Every ribbon control that runs a command, every dialog
 //! and tab, pane, page of the File view, window area and command no control reaches has a row (a topic, or `none` with a note), or is listed in
 //! `help/not-yet-mapped.txt` while the content tasks write the rows; a row or a line for a place that is gone is refused. Every dialog of the window is in
 //! `DIALOGS`, has its help button, and F1 in it names the page or tab on view.
@@ -14,12 +14,14 @@ use diacraft_ui_egui::{DIALOGS, DiacraftApp, help_places_there, help_places_to_c
 use egui::{Key, Modifiers};
 use serde_json::{Value, json};
 
-use crate::editing::{edit_window, key, shape_ids};
-use crate::saving::ctrl;
+use crate::edit::text::editing::{edit_window, key, shape_ids};
+use crate::files::saving::ctrl;
 use crate::support::{Rest, Window, click, elements_named, fast_window, run_command};
 
 const SIZE: [f32; 2] = [1280.0, 900.0];
 
+/// The dialogs `open` cannot open by a command: the questions of a save, of the File view and of a paste, the cards of drops, the browser's, and the Save as
+/// Web Page card, which follows the Export dialog's answer (`integration-tests/crates/ui-egui/it/files/web_page_export.rs` presses its help button and F1). Each draws its button in a function
 /// the source check above reads.
 const NOT_OPENED_HERE: [&str; 21] = [
     "card_bin",
@@ -35,7 +37,7 @@ const NOT_OPENED_HERE: [&str; 21] = [
     "card_replace",
     "org_arrange",
     "paste_special",
-    // Recover drawings needs a copy that a window left in its store; `tests/it/recovery_start.rs` presses its help button and F1.
+    // Recover drawings needs a copy that a window left in its store; `integration-tests/crates/ui-egui/it/files/recovery_start.rs` presses its help button and F1.
     "recovery",
     "repeat_plants",
     "routing_spacing",
@@ -60,7 +62,7 @@ fn mapped(place: &str) -> bool {
     Place::parse(place).is_some_and(|place| diacraft_help::embedded().map().get(&place).is_some())
 }
 
-/// The coverage test of design §6.3: every place that needs a row has one, or is on the list of those not yet mapped.
+/// The coverage test: every place that needs a row has one, or is on the list of those not yet mapped.
 #[test]
 fn every_place_of_the_window_has_a_row_of_the_help_map() {
     let waiting: BTreeSet<String> = not_yet_mapped().into_iter().collect();
@@ -242,8 +244,29 @@ fn right_press(w: &mut Window, name: &str) {
 
 /// How the dialog `id` is opened, on its tab `tab` when it has tabs. `None` for a card no command opens by itself (a question of a save, of the File view or of a
 /// paste), which the source check above holds to its button.
-fn open(id: &str, tab: Option<&str>) -> Option<Window> {
-    let label = |tab: Option<&str>, tabs: &[(&str, &str)], first: &str| {
+pub(crate) fn open(id: &str, tab: Option<&str>) -> Option<Window> {
+    Some(match id {
+        "add_shape_data_set" => shape_data_dialogs(id)?,
+        "card_data_set_name" => shape_data_dialogs(id)?,
+        "card_break_master" => shape_data_dialogs(id)?,
+        "card_delete_data_set" => shape_data_dialogs(id)?,
+        "card_shape_data_protected" => shape_data_dialogs(id)?,
+        "rename_data_graphic" => data_graphics_dialogs(id)?,
+        "card_delete_data_graphic" => data_graphics_dialogs(id)?,
+        "ask_shape_data" => shape_data_dialogs(id)?,
+        "assign_layer" => layers_dialogs(id)?,
+        "callout_fields" => callout_fields_dialog(),
+        "card_replace_link" => link_dialogs(id)?,
+        "card_change_source" => refresh_dialogs(id)?,
+        "card_refresh_error" => refresh_dialogs(id)?,
+        "card_refresh_trust" => refresh_dialogs(id)?,
+        "configure_refresh" => refresh_dialogs(id)?,
+        "custom_properties" => opened_by("window.customProperties", json!({})),
+        "refresh_data" => refresh_dialogs(id)?,
+        "select_matching_row" => refresh_dialogs(id)?,
+        "card_apply_new_graphic" => data_graphics_dialogs(id)?,
+        "card_unsaved" => unsaved_dialog(),
+        "colors" => colors_dialog(tab),
         "column_settings" => with_a_data_set(),
         "compare" => opened_by("window.compareDrawings", json!({})),
         "data_selector" => opened_by("window.dataSelector", json!({})),
@@ -251,22 +274,41 @@ fn open(id: &str, tab: Option<&str>) -> Option<Window> {
         "field" => opened_by("window.field", json!({})),
         "find" => opened_by("window.find", json!({})),
         "fit_curve" => opened_by("operations.fitCurveDialog", json!({})),
+        "hyperlink_target" => link_dialogs(id)?,
+        "hyperlinks" => link_dialogs(id)?,
+        "layer_properties" => layers_dialogs(id)?,
+        "licenses_window" => opened_by("app.licenses", json!({})),
+        "link_data" => link_dialogs(id)?,
+        "new_layer" => layers_dialogs(id)?,
+        "offset" => opened_by("operations.offsetDialog", json!({})),
+        "options" => options_dialog(tab),
         "custom_dictionaries" => opened_by("window.customDictionaries", json!({})),
         "spelling" => opened_by("window.spelling", json!({})),
-        "page" => {
+        "page" => presentation_dialog(),
+        "page_setup" => page_setup_dialog(tab),
         "protection" => opened_by("window.protection", json!({})),
         "behavior" => opened_by("window.behavior", json!({})),
         "quick_import" => opened_by("window.quickImport", json!({})),
         "relayout" => opened_by("window.relayoutOptions", json!({})),
-        "reorder_pages" => {
+        "reorder_pages" => reorder_pages_dialog(),
+        "reports" => report_dialog(tab),
         "ruler_grid" => opened_by("window.rulerGrid", json!({})),
         "screen_tip" => opened_by("window.screenTip", json!({})),
         "select_by_type" => opened_by("window.selectByType", json!({})),
-        "snap_glue" => opened_by("window.snapGlue", json!({"tab": label(tab, &[("general", "General"), ("advanced", "Advanced")], "General")})),
+        "snap_glue" => opened_by("window.snapGlue", json!({"tab": tab_label(tab, &[("general", "General"), ("advanced", "Advanced")], "General")})),
         "spacing" => opened_by("window.spacingOptions", json!({})),
+        "array_shapes" => arrange_dialogs(id)?,
+        "move_shapes" => arrange_dialogs(id)?,
+        "distribute" => arrange_dialogs(id)?,
         "splash" => opened_by("app.about", json!({})),
         "symbol" => opened_by("window.symbols", json!({})),
-        "text" => {
+        "text" => text_dialog(tab),
+        "data_graphic_edit" => data_graphic_item_dialogs(id)?,
+        "data_graphic_field" => data_graphic_item_dialogs(id)?,
+        "data_graphic_item" => data_graphic_item_dialogs(id)?,
+        "theme_colours" => data_graphic_item_dialogs(id)?,
+        "types_and_units" => external_data_dialogs(id)?,
+        "source_properties" => external_data_dialogs(id)?,
         "zoom" => opened_by("window.zoomDialog", json!({})),
         "language" => opened_by("window.language", json!({})),
         "print_header_footer" => opened_by("window.headerFooter", json!({})),
@@ -274,10 +316,11 @@ fn open(id: &str, tab: Option<&str>) -> Option<Window> {
     })
 }
 
-/// The dialogs `open` cannot open by a command: the questions of a save, of the File view and of a paste, the cards of drops, the browser's, and the Save as
-/// Web Page card, which follows the Export dialog's answer (`tests/it/web_page_export.rs` presses its help button and F1). Each draws its button in a function
+fn tab_label(tab: Option<&str>, tabs: &[(&str, &str)], first: &str) -> String {
     tab.and_then(|t| tabs.iter().find(|(slug, _)| *slug == t).map(|(_, label)| (*label).to_owned())).unwrap_or_else(|| first.to_owned())
-    };
+}
+
+fn shape_data_dialogs(id: &str) -> Option<Window> {
     Some(match id {
         "add_shape_data_set" => opened_by("window.addShapeDataSet", json!({})),
         // OK with the name left blank.
@@ -311,7 +354,15 @@ fn open(id: &str, tab: Option<&str>) -> Option<Window> {
             let mut w = with_a_shape();
             let id = shape_ids(&w)[0];
             run_command(&mut w, "shapedata.define", json!({"id": id, "fields": [{"label": "Owner", "value": "Ada", "ask": true}]}));
+            run_command(&mut w, "window.askShapeData", json!({"id": id}));
+            w
         }
+        _ => return None,
+    })
+}
+
+fn data_graphics_dialogs(id: &str) -> Option<Window> {
+    Some(match id {
         "rename_data_graphic" => {
             let mut w = with_a_shape();
             run_command(&mut w, "data_graphic.define", json!({"name": "Plan", "items": []}));
@@ -342,7 +393,12 @@ fn open(id: &str, tab: Option<&str>) -> Option<Window> {
             press(&mut w, "dgedit.ok");
             w
         }
-        "card_unsaved" => {
+        _ => return None,
+    })
+}
+
+fn layers_dialogs(id: &str) -> Option<Window> {
+    Some(match id {
         // On a page with a layer: on a page with none, New Layer opens over the Layer dialog at once and F1 is New Layer's.
         "assign_layer" => {
             let mut w = with_a_shape();
@@ -350,15 +406,18 @@ fn open(id: &str, tab: Option<&str>) -> Option<Window> {
             run_command(&mut w, "window.assignLayer", json!({}));
             w
         }
-        "callout_fields" => {
+        "layer_properties" => opened_by("window.layerProperties", json!({})),
         // New... of Layer Properties.
         "new_layer" => {
             let mut w = opened_by("window.layerProperties", json!({}));
             press(&mut w, "layers.new");
             w
         }
-        "offset" => opened_by("operations.offsetDialog", json!({})),
-        "options" => opened_by(
+        _ => return None,
+    })
+}
+
+fn callout_fields_dialog() -> Window {
     let mut w = with_a_shape();
     let shape = shape_ids(&w)[0];
     run_command(&mut w, "shapedata.define", json!({"id": shape, "fields": [{"label": "Owner", "value": "Ada"}]}));
@@ -368,26 +427,37 @@ fn open(id: &str, tab: Option<&str>) -> Option<Window> {
     run_command(&mut w, "window.calloutFields", json!({"id": callout}));
     w
 }
-        "card_replace_link" => crate::link_data::question_open(),
+
+fn refresh_dialogs(id: &str) -> Option<Window> {
     // The cards of refreshing and the boxes of Refresh All (`refresh_ui.rs`).
-        "card_change_source" => crate::refresh_ui::change_source_open(),
-        "card_refresh_error" => crate::refresh_ui::error_open(),
-        "card_refresh_trust" => crate::refresh_ui::trust_open(),
-        "configure_refresh" => crate::refresh_ui::configure_open(),
-        "custom_properties" => opened_by("window.customProperties", json!({})),
-        "refresh_data" => crate::refresh_ui::refresh_data_open(),
-        "select_matching_row" => crate::refresh_ui::matching_open(),
+    Some(match id {
+        "card_change_source" => crate::features::data::refresh_ui::change_source_open(),
+        "card_refresh_error" => crate::features::data::refresh_ui::error_open(),
+        "card_refresh_trust" => crate::features::data::refresh_ui::trust_open(),
+        "configure_refresh" => crate::features::data::refresh_ui::configure_open(),
+        "refresh_data" => crate::features::data::refresh_ui::refresh_data_open(),
+        "select_matching_row" => crate::features::data::refresh_ui::matching_open(),
+        _ => return None,
+    })
+}
+
+fn unsaved_dialog() -> Window {
     let mut w = with_a_shape();
     key(&mut w, Key::N, ctrl());
     w
 }
-        "colors" => {
+
+fn colors_dialog(tab: Option<&str>) -> Window {
     let mut w = opened_by("window.colorsDialog", json!({"target": "fill"}));
     if let Some(t) = tab {
         press(&mut w, &format!("colors.tab.{t}"));
     }
     w
 }
+
+fn link_dialogs(id: &str) -> Option<Window> {
+    Some(match id {
+        "card_replace_link" => crate::features::data::link_data::question_open(),
         // Sub-address Browse... of the Hyperlinks dialog.
         "hyperlink_target" => {
             let mut w = opened_by("window.hyperlinks", json!({}));
@@ -395,13 +465,20 @@ fn open(id: &str, tab: Option<&str>) -> Option<Window> {
             w
         }
         "hyperlinks" => opened_by("window.hyperlinks", json!({})),
-        "layer_properties" => opened_by("window.layerProperties", json!({})),
-        "licenses_window" => opened_by("app.licenses", json!({})),
         // The Automatic Link wizard and the question before a link takes another's place need a drawing with a data set (`link_data.rs`).
-        "link_data" => crate::link_data::wizard_open(),
+        "link_data" => crate::features::data::link_data::wizard_open(),
+        _ => return None,
+    })
+}
+
+fn options_dialog(tab: Option<&str>) -> Window {
+    opened_by(
         "window.options",
-            json!({"tab": label(tab, &[("general", "General"), ("proofing", "Proofing"), ("save", "Save"), ("language", "Language"), ("advanced", "Advanced"), ("customize-ribbon", "Customize Ribbon")], "Advanced")}),
-        ),
+        json!({"tab": tab_label(tab, &[("general", "General"), ("proofing", "Proofing"), ("save", "Save"), ("language", "Language"), ("advanced", "Advanced"), ("customize-ribbon", "Customize Ribbon")], "Advanced")}),
+    )
+}
+
+fn presentation_dialog() -> Window {
     // Presentation Mode, with the system's full screen as it answers, then Go To and Page... of its menu.
     let mut w = with_a_shape();
     key(&mut w, Key::F5, Modifiers::NONE);
@@ -415,7 +492,8 @@ fn open(id: &str, tab: Option<&str>) -> Option<Window> {
     press(&mut w, "presentation.menu.goto.dialog");
     w
 }
-        "page_setup" => {
+
+fn page_setup_dialog(tab: Option<&str>) -> Window {
     let tabs = [
         ("print-setup", "Print Setup"),
         ("page-size", "Page Size"),
@@ -424,15 +502,23 @@ fn open(id: &str, tab: Option<&str>) -> Option<Window> {
         ("layout-and-routing", "Layout and Routing"),
         ("alt-text", "Alt Text"),
     ];
-            opened_by("window.pageSetup", json!({"tab": label(tab, &tabs, "Print Setup")}))
-        }
+    opened_by("window.pageSetup", json!({"tab": tab_label(tab, &tabs, "Print Setup")}))
+}
+
+fn reorder_pages_dialog() -> Window {
     let mut w = with_a_shape();
     run_command(&mut w, "page.add", json!({}));
     run_command(&mut w, "window.reorderPages", json!({}));
     w
 }
+
+fn report_dialog(tab: Option<&str>) -> Window {
     // The tab `run` is the Run Report step.
-        "reports" => opened_by("window.shapeReports", if tab == Some("run") { json!({"run": true}) } else { json!({}) }),
+    opened_by("window.shapeReports", if tab == Some("run") { json!({"run": true}) } else { json!({}) })
+}
+
+fn arrange_dialogs(id: &str) -> Option<Window> {
+    Some(match id {
         // Array Shapes and Move Shapes need a shape selected.
         "array_shapes" | "move_shapes" => {
             let mut w = edit_window(SIZE);
@@ -454,6 +540,11 @@ fn open(id: &str, tab: Option<&str>) -> Option<Window> {
             run_command(&mut w, "window.distributeShapes", json!({}));
             w
         }
+        _ => return None,
+    })
+}
+
+fn text_dialog(tab: Option<&str>) -> Window {
     let tabs = [
         ("font", "Font"),
         ("character", "Character"),
@@ -462,8 +553,11 @@ fn open(id: &str, tab: Option<&str>) -> Option<Window> {
         ("tabs", "Tabs"),
         ("bullets", "Bullets"),
     ];
-            opened_by("window.textDialog", json!({"tab": label(tab, &tabs, "Font")}))
-        }
+    opened_by("window.textDialog", json!({"tab": tab_label(tab, &tabs, "Font")}))
+}
+
+fn data_graphic_item_dialogs(id: &str) -> Option<Window> {
+    Some(match id {
         // New Data Graphic, which Edit Data Graphic is the same dialog as.
         "data_graphic_edit" => opened_by("window.newDataGraphic", json!({})),
         "data_graphic_field" => {
@@ -489,6 +583,12 @@ fn open(id: &str, tab: Option<&str>) -> Option<Window> {
             run_command(&mut w, "window.themeColors", json!({}));
             w
         }
+        _ => return None,
+    })
+}
+
+fn external_data_dialogs(id: &str) -> Option<Window> {
+    Some(match id {
         // Data Type... of Column Settings.
         "types_and_units" => {
             let mut w = with_a_data_set();
@@ -501,6 +601,9 @@ fn open(id: &str, tab: Option<&str>) -> Option<Window> {
             run_command(&mut w, "window.sourceProperties", json!({}));
             w
         }
+        _ => return None,
+    })
+}
 /// Every dialog that a command opens has its help button, and F1 names the tab on view; F1 never closes it.
 #[test]
 fn every_dialog_opened_by_a_command_has_a_help_button_and_f1_names_its_tab() {

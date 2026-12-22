@@ -7,7 +7,7 @@ site: no
 ---
 A master is the pattern that the shapes dropped from a stencil are made from. You change a master in a window of its own, and you decide whether the changes go back into the master and into every shape that uses it.
 
-In DiaCraft 0.2.8 these are commands for the command line and for agents. The window's master editor comes in DiaCraft 0.3.1: see [What is not available yet](#not-yet).
+These are commands for the command line and for agents. The window has no menu that opens a master window: see [Run the commands](#not-yet).
 
 ## Open a master {#edit}
 
@@ -56,8 +56,10 @@ A master that is open in a master window is refused. Close the window first. [Re
 
 ## List the shapes of a window {#parts}
 
-[Master Parts](cmd:master.parts) lists the shapes of the active master window as a tree. Each shape has an id, a name and a type, which is shape, group, guide or foreign, and a group lists its members. At most 5,000 rows are listed, and the answer says when more were left out. It is refused when the active document is not a master window.
+[Master Parts](cmd:master.parts) lists the shapes of the active master window as a tree. Each shape has an id, a name and a type, which is shape, group, guide or foreign. A group lists its members.
 
-## What is not available yet {#not-yet}
+At most 5,000 rows are listed, and the answer says when more were left out. It is refused when the active document is not a master window.
 
-The window has no menu that opens a master window, and no control that closes one. Run the commands from the command line, the control channel or an agent: see [Run DiaCraft from the command line](topic:use-diacraft-cli) and [Connect an AI agent over MCP](topic:agents-and-mcp). The window's master editor comes in DiaCraft 0.3.1.
+## Run the commands {#not-yet}
+
+The window has no menu that opens a master window, and no control that closes one. Run the commands from the command line, the control channel or an agent: see [Run DiaCraft from the command line](topic:use-diacraft-cli) and [Connect an AI agent over MCP](topic:agents-and-mcp).

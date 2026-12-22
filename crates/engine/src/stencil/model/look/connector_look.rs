@@ -1,3 +1,9 @@
+//! The look of a one-dimensional master.
+
+use super::LineEnd;
+use diacraft_doc::{Cell, Value};
+
+use crate::stencil::{number_text, plain};
 
 /// The look of a one-dimensional master.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -28,6 +34,7 @@ pub(crate) enum Route {
 
 impl ConnectorLook {
     /// The look the one connector master of before had (the Gane-Sarson Data Flow): no begin end, a solid arrowhead at the end, a solid line, the page's route.
+    #[cfg_attr(not(feature = "test-support"), expect(dead_code, reason = "read by the synthetic catalogue of `test-support`"))]
     pub(crate) const DATA_FLOW: ConnectorLook = ConnectorLook::plain(LineEnd::None, LineEnd::Number(4));
 
     /// A solid line in the page's route with these ends.

@@ -1,3 +1,4 @@
+use diacraft_doc::{Cell, Row, Section, Text, TextPart, Value};
 use diacraft_testkit::build::{DocBuilder, PageBuilder};
 
 use super::*;

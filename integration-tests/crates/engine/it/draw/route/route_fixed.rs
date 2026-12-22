@@ -1,10 +1,10 @@
-//! **A fixed route follows its ends square** (replaces the "the bends
-//! stay in the connector's frame"). A connector set to reroute as needed (1), never (2) or on crossover (3), or one whose path was edited by hand (3), keeps its route when
+//! **A fixed route follows its ends square**. A connector set to reroute as needed (1), never (2) or
+//! on crossover (3), or one whose path was edited by hand (3), keeps its route when
 //! a shape it is glued to moves, unless 1 or 3 find a leg that would pass through a shape it is glued to. The route it keeps has its **interior corners where they were on
 //! the page** and its end legs stretched: each end's neighbouring corner moves across the end's leg, so that the leg stays level or upright, and the leg next to it stretches.
 //!
 //! The numbers are paper inches on a page of the default scale. Box A is at (3, 4) and box B at (9, 4); a rectangle is 1.5 by 1, with its connection points 0 top, 1 left,
-//! 2 bottom and 3 right (`stencil/kit.rs`).
+//! 2 bottom and 3 right (`stencil/model/kit.rs`).
 
 use std::sync::Arc;
 
@@ -13,14 +13,14 @@ use diacraft_engine::Session;
 use diacraft_engine::draw::{Reroute, connector_reroute};
 use serde_json::json;
 
-use crate::connect_style::{cell, z_pair};
-use crate::edit::{doc, drop_shape, geometry, id_of, route};
+use crate::draw::connect::connectors::connect_style::{cell, z_pair};
+use crate::draw::shapes::edit::{doc, drop_shape, geometry, id_of, route};
 use crate::{check_session, run, snapshot};
-
-type P = (f64, f64);
 
 /// The corners stay where they were to a billionth of an inch on a page whose connectors are level (the rows are written to nine places).
 const TIGHT: f64 = 1.0e-9;
+
+type P = (f64, f64);
 
 fn assert_route_within(what: &str, got: &[P], want: &[P], tolerance: f64) {
     let ok = got.len() == want.len() && got.iter().zip(want).all(|(g, w)| (g.0 - w.0).abs() < tolerance && (g.1 - w.1).abs() < tolerance);
@@ -77,7 +77,10 @@ fn route_section(d: &Document, id: u32) -> Arc<Section> {
 }
 
 fn end_cells(d: &Document, id: u32) -> (P, P) {
-    ((crate::edit::num(d, id, "BeginX"), crate::edit::num(d, id, "BeginY")), (crate::edit::num(d, id, "EndX"), crate::edit::num(d, id, "EndY")))
+    (
+        (crate::draw::shapes::edit::num(d, id, "BeginX"), crate::draw::shapes::edit::num(d, id, "BeginY")),
+        (crate::draw::shapes::edit::num(d, id, "EndX"), crate::draw::shapes::edit::num(d, id, "EndY")),
+    )
 }
 
 /// "at 2, expect the interior corners unchanged and only the ends and their neighbouring corners moved". An end moved up an inch takes the corner next to it up
@@ -310,7 +313,7 @@ fn the_rows_written_end_at_the_connectors_end_by_the_width() {
     set(&mut s, c, "never");
     mv(&mut s, b, 2.0, 1.0);
     let rows = geometry(doc(&s), c);
-    let width = crate::edit::num(doc(&s), c, "Width");
+    let width = crate::draw::shapes::edit::num(doc(&s), c, "Width");
     let last = rows.last().unwrap();
     assert!((last.1 - width).abs() < 1.0e-9 && last.2.abs() < 1.0e-9, "the last row is the end, at (Width, 0): {last:?}, width {width}");
     let section = route_section(doc(&s), c);
@@ -363,7 +366,7 @@ fn long_path(s: &mut Session, c: u32) -> Vec<P> {
 /// A path longer than a hand edit makes follows its ends too, whatever its setting, in a drawing read from a file of either kind.
 #[test]
 fn a_long_path_of_an_opened_drawing_follows_its_ends_square() {
-    let dir = crate::native_common::Dir::new();
+    let dir = crate::support::native_common::Dir::new();
     for (extension, word) in
         ["vsdx", "diacraft"].into_iter().flat_map(|extension| ["never", "as_needed", "on_crossover"].map(|word| (extension, word)))
     {

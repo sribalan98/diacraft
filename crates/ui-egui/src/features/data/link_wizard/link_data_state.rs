@@ -1,5 +1,12 @@
+//! The wizard and the question, while they are open.
+
+use super::{Question, Wizard};
+
 /// The wizard and the question, while they are open.
 #[derive(Default)]
+pub(crate) struct LinkDataState {
+    pub(super) wizard: Option<Wizard>,
+    pub(super) question: Option<Question>,
 }
 
 impl LinkDataState {
@@ -8,4 +15,3 @@ impl LinkDataState {
         self.wizard.is_some() || self.question.is_some()
     }
 }
-

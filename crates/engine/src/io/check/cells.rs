@@ -1,12 +1,16 @@
 //! What makes two cells the same for the check: values by their kind (a number is a number in any unit, a colour is a colour in any spelling), formulas by their form, and the class a
 //! cell that differs is told in.
 //!
-//! **The same content, by the rulings** (for a VSDX drawing through an `.odg`, for an `.odg`): a unit is a way a file states a length, so two cells that read as one number are
+//! **The same content**: a unit is a way a file states a length, so two cells that read as one number are
 //! one value; a formula is written in a form the format holds (`Width*1` for `Width`), and two forms that differ only in blanks, case and a multiplication by one are one formula; a cell a
 //! style sheet or a master gives the shape is the same value as the shape holding it. These are told once as a group, `as_values`, and never as a loss. **A formula that does not come
 //! back is a loss, even when its value does**, and is counted; the comparison makes one exception, for a colour of fixed numbers in an `.odg` (`compare`).
 
-use diacraft_doc::{Cell, CellClass, Document, Family, FormulaSlot, ValueKind, cell_info};
+mod face_table;
+
+pub(crate) use face_table::FaceTable;
+
+use diacraft_doc::{Cell, CellClass, Document, FormulaSlot, ValueKind, cell_info};
 
 use super::class::Class;
 
@@ -33,6 +37,8 @@ pub(crate) enum Same {
     No,
 }
 
+/// The colours of a document's table by their `IX`, made in one pass for a walk that looks many cells up: [`diacraft_doc::Document::color`]'s answer
+/// in one probe a cell, where it walks the whole table for each, unpaid. The caller pays for the pass, a step for each colour.
 pub(crate) struct ColourTable<'d> {
     /// The `RGB` of the first entry of each `IX`, the one [`diacraft_doc::Document::color`] finds.
     by_ix: std::collections::HashMap<u32, &'d str>,
@@ -45,8 +51,8 @@ pub(crate) struct Needs {
     pub(crate) colours: (bool, bool),
 }
 
-/// The tables [`same_value`] looks a number up in, for the sides that are made. A side with none names nothing by a number: [`needs`] says which a pair of texts reads, and the caller makes and pays for
-/// them before the comparison (the security scan's findings: the table walked for each cell, unpaid).
+/// The tables [`same_value`] looks a number up in, for the sides that are made. A side with none names nothing by a number: [`needs`] says which a
+/// pair of texts reads, and the caller makes and pays for them before the comparison (else a table would be walked for each cell, unpaid).
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Tables<'t, 'd> {
     pub(crate) faces: (Option<&'t FaceTable<'d>>, Option<&'t FaceTable<'d>>),
@@ -59,15 +65,13 @@ impl<'d> ColourTable<'d> {
         for entry in doc.colors.iter() {
             by_ix.entry(entry.ix).or_insert(entry.rgb.as_ref());
         }
-        #[cfg(test)]
-        probed_colours(doc.colors.len());
+        crate::tally::io::colour_probed(doc.colors.len());
         ColourTable { by_ix }
     }
 
     /// What [`diacraft_doc::Document::color`] answers for an index past the fixed palette.
     fn colour(&self, index: i64) -> Option<diacraft_color::Rgba> {
-        #[cfg(test)]
-        probed_colours(1);
+        crate::tally::io::colour_probed(1);
         let ix = u32::try_from(index).ok()?;
         self.by_ix.get(&ix).and_then(|rgb| diacraft_color::Rgba::from_hex(rgb))
     }
@@ -103,6 +107,7 @@ pub(crate) fn close(a: f64, b: f64) -> bool {
 }
 
 /// The index of the colour table a text names (a colour of the fixed palette, 0 to 23, or an `IX` of the document's table): a whole number from 0 to 100,000, or `None`.
+#[expect(clippy::cast_possible_truncation, reason = "checked to a whole number from 0 to 100,000 just before")]
 fn colour_index(text: &str) -> Option<i64> {
     let index = diacraft_doc::Value::from_text(text.trim()).number()?;
     if index.fract() != 0.0 || !(0.0..=100_000.0).contains(&index) {
@@ -122,51 +127,14 @@ fn colour_of(table: Option<&ColourTable<'_>>, text: &str) -> Option<[u8; 4]> {
     Some([colour.r, colour.g, colour.b, colour.a])
 }
 
-/// The colours of a document's table by their `IX`, made in one pass for a walk that looks many cells up: [`diacraft_doc::Document::color`]'s answer in one probe a cell, where it walks the whole table
-/// for each (the neighbour of the security scan's finding on for the faces). The caller pays for the pass, a step for each colour.
 /// The number a `Font` cell's value names a face by: a whole number from 0 to 1,000,000, or `None`.
+#[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss, reason = "checked to a whole number from 0 to 1,000,000 just before")]
 pub(crate) fn face_number(text: &str) -> Option<u64> {
     let n = diacraft_doc::Value::from_text(text.trim()).number()?;
     if n.fract() != 0.0 || !(0.0..=1_000_000.0).contains(&n) {
         return None;
     }
     Some(n as u64)
-}
-
-/// The faces of a table by their `ID`, made in one pass for a walk that looks many cells up: the face a `Font` cell's value names (the face whose `ID` the value is, else the face at that place of the
-/// table) in one probe a cell (the security scan's findings: a walk of the table for each cell, unpaid). The caller pays for the pass, a step for each face.
-        #[cfg(test)]
-        probed(doc.fonts.len());
-        #[cfg(test)]
-        probed(1);
-        let id = format!("{n}");
-        let face = self.by_id.get(id.as_str()).and_then(|at| self.doc.fonts.get(*at)).or_else(|| self.doc.fonts.get(n as usize));
-        face.map(|f| f.name_u.to_ascii_lowercase())
-    }
-}
-
-#[cfg(test)]
-thread_local! {
-    /// The faces of a table a lookup of a face has looked at in this thread (test support: the security scan's finding, a lookup for each cell that walked the table unpaid).
-    pub(crate) static FACE_PROBES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// Counts `n` faces looked at ([`FACE_PROBES`]).
-#[cfg(test)]
-pub(crate) fn probed(n: usize) {
-    FACE_PROBES.with(|probes| probes.set(probes.get().saturating_add(u64::try_from(n).unwrap_or(u64::MAX))));
-}
-
-#[cfg(test)]
-thread_local! {
-    /// The colours of a table a lookup of a colour has looked at in this thread (test support, as [`FACE_PROBES`]).
-    pub(crate) static COLOUR_PROBES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-/// Counts `n` colours looked at ([`COLOUR_PROBES`]).
-#[cfg(test)]
-pub(crate) fn probed_colours(n: usize) {
-    COLOUR_PROBES.with(|probes| probes.set(probes.get().saturating_add(u64::try_from(n).unwrap_or(u64::MAX))));
 }
 
 /// Whether a text is what a cell of `kind` is when nothing gives it a value: the number 0, black, the empty string, the face `0`.
@@ -231,7 +199,7 @@ pub(crate) fn same_value(tables: Tables<'_, '_>, kind: ValueKind, vb: &str, va: 
     if is_default(kind, vb) && is_default(kind, va) {
         return Same::InAnotherForm;
     }
-    // **A cell a style gives through `THEMEVAL()` has no value of its own** (issue 10 of the demo video): the `Theme` style of the engine holds `THEMEVAL()` in the cells a theme gives
+    // **A cell a style gives through `THEMEVAL()` has no value of its own**: the `Theme` style of the engine holds `THEMEVAL()` in the cells a theme gives
     // (a line end's size, a connector's rounding) with the placeholder `Themed` as their value, and a file writes the value such a cell draws with, as a number (as values, one flag). The placeholder is
     // no number to differ from, so what a file writes for it is the same content; a text cell that says `Themed` is a person's text and is judged as any text.
     if is_theme_placeholder(kind, vb) {
@@ -347,13 +315,10 @@ fn direct_class(name: &str) -> Class {
     }
 }
 
-/// The family of cells that a style link reaches, for the words of a link that differs.
-#[allow(dead_code)]
-pub(crate) fn family_of(name: &str) -> Option<Family> {
-    cell_info(None, name).class.family()
-}
-
 #[cfg(test)]
-mod tests {
-    fn tabled() -> Document {
-}
+#[path = "../../../../../unit-tests/crates/engine/src/io/check/cells/tests.rs"]
+mod tests;
+
+#[cfg(kani)]
+#[path = "../../../../../kani-tests/crates/engine/src/io/check/cells/kani_proofs.rs"]
+mod kani_proofs;

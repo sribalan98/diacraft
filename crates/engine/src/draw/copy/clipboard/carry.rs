@@ -1,4 +1,4 @@
-//! The copy in the shapes format of the clipboard (`diacraft_native::fragment`): what `draw/clipboard.rs` took, as a fragment that holds the shapes
+//! The copy in the shapes format of the clipboard (`diacraft_native::fragment`): what `draw/copy/clipboard.rs` took, as a fragment that holds the shapes
 //! and what they use, and nothing else of their drawing; and the copy a fragment read from another drawing is.
 //!
 //! Our rule. *What goes*: the shapes copied with everything inside them, the `Connect` rows between two of them (an end glued to a shape left behind

@@ -1,8 +1,7 @@
 //! What an edit costs on a large page: one move on a page of 500 shapes and 300 connectors.
 //!
-//! The recalculation of the whole page (`calc::commit_in` with `Scope::Page`) is what an edit cost before it worked out only what it changed, so
-//! its steps are the number the cost of an edit is set against. The cost is counted (`diacraft_calc::work`: the commits an edit makes and the
-//! steps they take), not timed: a time moves with the load on the machine, and a comparison of two times failed this test at a load of 46.
+//! The recalculation of the whole page (`calc::commit_in` with `Scope::Page`) gives the number the cost of an edit is set against. The cost is
+//! counted (`diacraft_calc::work`: the commits an edit makes and the steps they take), not timed: a time moves with the load on the machine.
 
 use diacraft_engine::draw::{End, attach_connector, drop_shape, settle};
 use diacraft_engine::stencil::find_master;

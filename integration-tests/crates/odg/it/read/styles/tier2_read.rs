@@ -1,11 +1,11 @@
-//! Tier 2 on a shape's own automatic style, read (the proposal of for the names).
+//! Tier 2 on a shape's own automatic style, read.
 //!
 //! Every input is written by hand from the specs: a rectangle and the automatic styles that carry DiaCraft's attributes in their
 //! `style:graphic-properties` (the one place a LibreOffice save keeps them).
 
 use diacraft_doc::{CellAddr, RowKey};
 
-use crate::drawing::{Drawing, cell, formula, only, shape, text};
+use crate::support::drawing::{Drawing, cell, formula, only, shape, text};
 
 /// An automatic graphic style `name` whose graphic properties carry `attrs`.
 fn style(name: &str, attrs: &str) -> String {
@@ -190,7 +190,7 @@ fn the_bytes_of_the_attributes_of_a_style_are_charged_as_the_sum_of_their_names_
     assert_eq!(long - empty, 22, "1,280 bytes of a name's value are 1,440 bytes of text, 22 items of 64 bytes beside the style's other bytes");
 }
 
-/// **Of the review.** A file of carries `PinX` with a place `LocPinX` of `Width*0.25` (the shape was 4 cm wide, its left edge at 2 cm: the pin at 3 cm, the place
+/// A file carries `PinX` with a place `LocPinX` of `Width*0.25` (the shape was 4 cm wide, its left edge at 2 cm: the pin at 3 cm, the place
 /// 1 cm), and LibreOffice widened the shape to 8 cm with the left edge kept. The pin is the left edge plus the place the formula gives now (0.25 of 8 cm: 4 cm), not 3 cm,
 /// which would put the left edge at 1 cm.
 #[test]

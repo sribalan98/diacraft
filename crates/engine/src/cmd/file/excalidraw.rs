@@ -14,7 +14,7 @@ use diacraft_doc::{Document, Page};
 use diacraft_scenejson::write::{WriteError, carrier};
 use serde_json::{Value, json};
 
-use super::{Drawing, Made, Picture, Settle, Why, Writer, draw_page, export_renderer, refused_save, skipped_json};
+use super::{Drawing, Made, Picture, Settle, Why, Writer, draw_page, export_renderer, skipped_json};
 use crate::across::{Carried, Options};
 use crate::draw::{SceneMade, SceneRequest, make_scene, scene_refused};
 use crate::error::{bad, failed, macros_not_allowed};
@@ -102,8 +102,8 @@ pub(super) fn export(
     drawing: &Drawing,
 ) -> Result<Value> {
     check_choices(cmd, p, form)?;
-    refuse_a_stencil(s, cmd)?;
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    super::drawio::refuse_a_stencil(s, cmd, Why::StencilToExcalidraw)?;
+    let doc = s.document_or(cmd)?;
     let page = page_of(cmd, doc, page)?;
     let mut made = scene_of(s, cmd, doc, page)?;
     made.written.name = super::drawio::name_of(path);
@@ -156,11 +156,6 @@ fn check_choices(cmd: &str, p: &Value, form: ExcalidrawExport) -> Result<()> {
     }
 }
 
-/// A stencil is not saved as a scene, in a picture or not.
-fn refuse_a_stencil(s: &Session, cmd: &str) -> Result<()> {
-    if s.is_stencil() { Err(refused_save(cmd, Why::StencilToExcalidraw, true)) } else { Ok(()) }
-}
-
 /// The page `page` of the drawing, the first that is not a background when `None`.
 fn page_of<'d>(cmd: &str, doc: &'d Document, page: Option<u32>) -> Result<&'d Page> {
     match page {
@@ -179,7 +174,7 @@ fn scene_of(s: &Session, cmd: &str, doc: &Document, page: &Page) -> Result<Scene
 
 /// The clipboard text of the shapes `only` of a page, or of the whole page.
 pub(in crate::cmd) fn scene_copy(s: &Session, cmd: &str, page: u32, only: Option<&[u32]>) -> Result<SceneCopy> {
-    let doc = s.document().ok_or_else(|| failed(cmd, "no document open"))?;
+    let doc = s.document_or(cmd)?;
     let (mut made, limits) = scene(s, cmd, doc, page, only)?;
     let bytes = made.scene.clipboard().map_err(|e| scene_refused(e).into_engine(cmd))?;
     reads_back(cmd, &bytes, &limits)?;

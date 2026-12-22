@@ -1,3 +1,5 @@
+//! Where the sheet area sits.
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Dock {
     /// Below the drawing (the default).
@@ -22,4 +24,3 @@ impl Dock {
         [Dock::Below, Dock::Beside, Dock::Fill].into_iter().find(|d| d.word().eq_ignore_ascii_case(word.trim()))
     }
 }
-

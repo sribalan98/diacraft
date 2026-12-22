@@ -5,8 +5,8 @@
 use diacraft_engine::Session;
 use serde_json::{Value as Json, json};
 
-use crate::layers::{listed, member_text};
-use crate::odg_build::{Dir, Drawing, part_of};
+use crate::draw::layers::layers::{listed, member_text};
+use crate::support::odg_build::{Dir, Drawing, part_of};
 use crate::{blank_session, run};
 
 /// Opens the file `path` in a session of its own.
@@ -20,7 +20,7 @@ fn reopened(path: &str) -> Session {
 /// (active). The first shape is on `Notes`, the second on `Guides` and `Live`, the third on none. → the shapes.
 fn made() -> (Session, [u32; 3]) {
     let mut s = blank_session();
-    let ids = [(2.0, 3.0), (4.0, 3.0), (6.0, 3.0)].map(|(x, y)| crate::edit::drop_shape(&mut s, "rectangle", x, y));
+    let ids = [(2.0, 3.0), (4.0, 3.0), (6.0, 3.0)].map(|(x, y)| crate::draw::shapes::edit::drop_shape(&mut s, "rectangle", x, y));
     run(&mut s, "layer.add", json!({"name": "Notes", "visible": false, "color": "#ff0000", "transparency": 0.5, "snap": false}));
     run(&mut s, "layer.add", json!({"name": "Guides", "glue": false, "print": false}));
     run(&mut s, "layer.add", json!({"name": "Live", "active": true}));
@@ -133,14 +133,14 @@ fn an_odg_declares_the_layers_a_drawing_has_in_its_layer_set_and_puts_a_new_shap
 #[test]
 fn an_odg_with_no_layer_set_is_not_given_one_by_an_edit_that_uses_no_layer() {
     // A file whose styles hold no `draw:layer-set` (a producer may leave it out: the layer set is optional in the standard).
-    let drawing = Drawing::new().page(&crate::odg_build::rect("A", (1.0, 1.0, 3.0, 2.0), ""));
+    let drawing = Drawing::new().page(&crate::support::odg_build::rect("A", (1.0, 1.0, 3.0, 2.0), ""));
     let bytes = drawing.bytes();
     let stripped = {
         let styles = part_of(&bytes, "styles.xml");
         let start = styles.find("<draw:layer-set>").unwrap();
         let end = styles.find("</draw:layer-set>").unwrap() + "</draw:layer-set>".len();
         let without = format!("{}{}", &styles[..start], &styles[end..]);
-        crate::odg_build::package(
+        crate::support::odg_build::package(
             "application/vnd.oasis.opendocument.graphics",
             vec![
                 ("content.xml".to_owned(), part_of(&bytes, "content.xml").into_bytes()),

@@ -1,4 +1,4 @@
-#[path = "../../fuzz/src/lib.rs"]
+#[path = "../../../../crates/scenejson/fuzz/src/lib.rs"]
 mod recipes;
 #[test]
 fn generated_read_and_relationship_seeds() {

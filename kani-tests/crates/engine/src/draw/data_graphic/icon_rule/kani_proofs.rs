@@ -1,3 +1,6 @@
+//! The icon number an IF of a chain gives, `icon_number`: a number in the icon set's range. The other laws of an icon set's rules
+//! (which rule holds, and the first that holds wins) are in formula text that `page_formula` writes and the formula engine works out, and that
+//! text is out of Kani's reach (O).
 use super::*;
 
 /// How a number stands in the tree: written plain, after a minus, or after a plus.

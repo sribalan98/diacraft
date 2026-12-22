@@ -52,6 +52,8 @@ impl Backend for Holding {
             None => Ok(self.owned),
         }
     }
+}
+
 fn names(format: &Format) -> (String, String, String) {
     let Format::Custom(custom) = format else { panic!("{format:?}") };
     (custom.windows().to_owned(), custom.mac().to_owned(), custom.mime().to_owned())
@@ -103,7 +105,7 @@ fn bytes_that_are_no_fragment_never_reach_the_web_page_s_copy() {
     assert!(notes.iter().any(|n| n.contains("a web page cannot read")), "{notes:?}");
 }
 
-/// A copy that holds shapes offers no plain text (item 6, the owner's ruling of 2026-11-29): the labels travel in the shapes' format and in
+/// A copy that holds shapes offers no plain text (item 6): the labels travel in the shapes' format and in
 /// the HTML, and a program that prefers text does not take them in place of the picture.
 #[test]
 fn a_copy_of_shapes_offers_no_plain_text() {
@@ -178,8 +180,6 @@ fn a_web_map_is_read_only_for_the_numbered_names_and_hostile_maps_find_nothing()
 
 fn key(format: &Format) -> String {
     format.mime_names()[0].to_owned()
-}
-
 }
 
 fn read(holding: &mut Holding, trust_own: bool) -> ShapesOffer {

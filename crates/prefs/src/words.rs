@@ -1,4 +1,4 @@
-//! The text format of a custom dictionary, and the edits that keep two programs' words (design 6.2, design call).
+//! The text format of a custom dictionary, and the edits that keep two programs' words.
 //!
 //! **The file** is UTF-8 text, one word to a line, a line that starts with `#` a comment; UTF-8 with a byte order mark and UTF-16 with one are read too, so that a file another program
 //! made can be attached, and a file edited here is written as UTF-8. A line that is not a word (a space, a control character, an invisible mark or a noncharacter in it, more than 64
@@ -9,8 +9,12 @@
 //!
 //! The checker's own reading of the file (`diacraft-proof`'s dictionary list) takes the same format.
 
-use std::collections::HashSet;
+mod line;
+mod word_file;
 
+pub use word_file::WordFile;
+
+use line::Line;
 use thiserror::Error;
 
 use crate::shown;
@@ -39,6 +43,8 @@ pub enum WordError {
     TooLong,
     #[error("`{0}` is not one word: a word has no space, control character or invisible mark")]
     NotAWord(String),
+    #[error("`{0}` starts with `#`: a line of a word list that starts with `#` is a comment, so the list cannot hold it")]
+    Comment(String),
 }
 
 /// `n` with a comma between thousands.
@@ -54,13 +60,6 @@ fn commas(n: usize) -> String {
     out
 }
 
-enum Line {
-    keys: HashSet<String>,
-    skipped: usize,
-    /// The bytes of the list as [`WordFile::render`] writes it.
-    bytes: usize,
-}
-
 /// Whether `c` is an invisible or direction mark a word never holds: U+200B to U+200F, U+202A to U+202E, U+2066 to U+2069, U+FEFF, and the noncharacters
 /// U+FDD0 to U+FDEF and U+FFFE and U+FFFF at the end of every plane. They draw nothing, a U+FEFF written first would be read as the file's byte order mark and
 /// the word lost, and a U+FFFF written after one came back as a word the first read never held.
@@ -72,7 +71,8 @@ fn is_hidden(c: char) -> bool {
         || (n & 0xfffe) == 0xfffe
 }
 
-/// `text` if it is one word: not empty, at most 64 characters, no space, control character, invisible mark or noncharacter.
+/// `text` if it is one word: not empty, at most 64 characters, no space, control character, invisible mark or noncharacter, and no `#` at its start, which would make its line of
+/// the file a comment.
 pub fn check_word(text: &str) -> Result<&str, WordError> {
     let word = text.trim();
     if word.is_empty() {
@@ -80,6 +80,9 @@ pub fn check_word(text: &str) -> Result<&str, WordError> {
     }
     if word.chars().any(|c| c.is_whitespace() || is_hidden(c)) {
         return Err(WordError::NotAWord(shown(word, 40)));
+    }
+    if word.starts_with('#') {
+        return Err(WordError::Comment(shown(word, 40)));
     }
     if word.chars().count() > MAX_WORD_CHARS {
         return Err(WordError::TooLong);
@@ -144,15 +147,4 @@ pub fn read(bytes: &[u8]) -> Result<WordFile, WordError> {
         }
     }
     Ok(file)
-}
-
-impl Line {
-    fn text(&self) -> &str {
-        let (Line::Word(text) | Line::Other(text)) = self;
-        text
-    }
-}
-
-impl WordFile {
-    fn push(&mut self, line: Line) {
 }

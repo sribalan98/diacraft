@@ -1,16 +1,11 @@
 //! Every limit the reader applies, as a named constant with the id of the rule that sets it, and the [`Limits`] that carry them.
 //!
-//! Two kinds, kept apart on purpose:
-//!
-//! * **The spec's**: what a real package is allowed to be. The spec calls its numbers
-//!   "suggested caps", a project choice made so that no real file is rejected: they sit well above the largest file the census
-//!   saw (its column is quoted beside each constant).
-//! * **Labelled choices**: the spec states no number, so this crate picked one, said why, and made it a field of [`Limits`].
-//!
-//! The caps of the archive and of an XML tree are the container crate's (`diacraft_container::limits`, re-exported here under the names
-//! they always had), since an OpenDocument package has the same ones; the caps of the content types stream and of
-//! relationships are this crate's. A limit is checked *before* anything is allocated for the thing it bounds, and the archive's own claims
-//! about its entries (sizes, counts) are never trusted.
+//! The spec's limits are what a real package is allowed to be: "suggested caps", a project choice
+//! set well above the largest file the census saw, whose column each constant quotes. A labelled choice is a number the spec does not
+//! state, picked here with its reason and made a field of [`Limits`]. The caps of the archive and of an XML tree are
+//! `diacraft_container::limits`, re-exported here, since an OpenDocument package has the same ones; the caps of
+//! the content types stream and of relationships are this crate's. A limit is checked before anything is allocated for what it bounds,
+//! and an archive's own claims about its entries (sizes, counts) are never trusted.
 
 pub use diacraft_container::limits::{
     MAX_PACKAGE_BYTES, MAX_PART_BYTES, MAX_PART_NAME_BYTES, MAX_PARTS, MAX_RATIO, MAX_XML_ATTR_BYTES, MAX_XML_DEPTH, MAX_XML_NODES,
@@ -26,7 +21,7 @@ pub const MAX_PACKAGE_XML_BYTES: u64 = 4 * 1024 * 1024;
 /// The spec states none. A row of either is an element, two attributes and the white space after it, so 100,000 rows (the most
 /// [`MAX_CONTENT_TYPE_ENTRIES`] and [`MAX_RELATIONSHIPS`] allow) are 400,000 items; this is two and a half times that, and a quarter of
 /// what the tree of any other part may be, so that the one tree this crate builds at every open is not the size of the largest.
-pub const MAX_PACKAGE_XML_NODES: usize = 1_000_000;
+pub(crate) const MAX_PACKAGE_XML_NODES: usize = 1_000_000;
 
 /// Labelled choice: relationships in one relationships part. The spec states none (the census's maximum is under 2,000).
 pub const MAX_RELATIONSHIPS: usize = 100_000;
@@ -42,7 +37,7 @@ pub const MAX_CONTENT_TYPE_ENTRIES: usize = 100_000;
 pub struct Limits {
     /// Most parts in the package: [`MAX_PARTS`].
     pub max_parts: usize,
-    /// Most uncompressed bytes over the whole package: [`MAX_PACKAGE_BYTES`] (1 GiB; R23 suggests 8).
+    /// Most uncompressed bytes over the whole package: [`MAX_PACKAGE_BYTES`] (1 GiB).
     pub max_package_bytes: u64,
     /// Most uncompressed bytes in one part: [`MAX_PART_BYTES`].
     pub max_part_bytes: u64,
@@ -52,7 +47,7 @@ pub struct Limits {
     pub max_part_name_bytes: usize,
     /// Largest `[Content_Types].xml` or `.rels` part in bytes: [`MAX_PACKAGE_XML_BYTES`] (labelled choice).
     pub max_package_xml_bytes: u64,
-    /// Most items in the XML tree of `[Content_Types].xml` or of a relationships part: [`MAX_PACKAGE_XML_NODES`] (labelled choice). The
+    /// Most items in the XML tree of `[Content_Types].xml` or of a relationships part: `MAX_PACKAGE_XML_NODES` (labelled choice). The
     /// least of this and `xml.max_nodes` holds.
     pub max_package_xml_nodes: usize,
     /// Most relationships in one relationships part: [`MAX_RELATIONSHIPS`] (labelled choice).
@@ -78,6 +73,10 @@ impl Limits {
             max_ratio: self.max_ratio,
             max_part_name_bytes: self.max_part_name_bytes,
             xml: self.xml.clone(),
+        }
+    }
+}
+
 impl Default for Limits {
     fn default() -> Self {
         Limits {
@@ -91,10 +90,6 @@ impl Default for Limits {
             max_relationships: MAX_RELATIONSHIPS,
             max_content_type_entries: MAX_CONTENT_TYPE_ENTRIES,
             xml: XmlLimits::default(),
-        }
-    }
-}
-
         }
     }
 }

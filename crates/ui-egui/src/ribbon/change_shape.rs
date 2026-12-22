@@ -13,10 +13,10 @@ use serde_json::json;
 use super::controls::{Cx, chosen};
 use crate::app::DiacraftApp;
 use crate::help::ScreenTips as _;
-use crate::shapes_window::paint_art;
 use crate::stencils::MasterInfo;
-use crate::theme::{self, size};
-use crate::widgets::{self, label_colour};
+use crate::stencils::shapes_window::paint_art;
+use crate::window::theme::{self, size};
+use crate::window::widgets::{self, label_colour};
 
 /// The side of a tile, in points.
 const TILE: f32 = 56.0;

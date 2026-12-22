@@ -7,8 +7,8 @@ use diacraft_engine::draw::{DrawioSave, text_block_place};
 use diacraft_engine::template::system_units;
 use serde_json::{Value as Json, json};
 
-use crate::drawio_save_shapes::{key_of, reader_classes, reopen, save, style_of};
-use crate::edit_foreign::Dir;
+use crate::draw::shapes::edit_foreign::Dir;
+use crate::io::formats::drawiofile::drawio_save_shapes::{key_of, reader_classes, reopen, save, style_of};
 use crate::{blank_session, run};
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------ helpers

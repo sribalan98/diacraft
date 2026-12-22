@@ -1,6 +1,6 @@
-//! One rule for a formula that cannot be worked out (a follow-up of public issue 14): a cell with a formula and no saved value is drawn by what its formula works out
-//! to; when the formula gives no value (an error, a function the evaluator lacks, steps that ran out) the picture read the root style's value for a shape's cell that the root style
-//! holds, and the readers of the edit commands (`Worked`) read it as saved, which is no value. A cell could be drawn one way and picked, moved or reported another.
+//! One rule for a formula that cannot be worked out: a cell with a formula and no saved value is drawn by what its formula works out
+//! to; when the formula gives no value (an error, a function the evaluator lacks, steps that ran out) the picture and the readers of the edit commands (`Worked`) read
+//! the root style's value for a shape's cell that the root style holds, or saved (no value).
 //!
 //! These tests hold the two to each other: for every kind of failure, the number the commands' reader gives is the number the renderer reads (`diacraft_render::read_cell`).
 

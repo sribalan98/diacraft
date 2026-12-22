@@ -1,3 +1,10 @@
+//! One row of the central directory: what a [`Judge`](crate::zip::Judge) is shown, and, for a row it keeps, what the [`Archive`](crate::zip::Archive) holds.
+
+use crate::zip::dir as zipdir;
+
+use super::Method;
+
+/// One row of the central directory: what a [`Judge`](crate::zip::Judge) is shown, and, for a row it keeps, what the [`Archive`](crate::zip::Archive) holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
     /// The name. As the row gives it (a Unicode path field's when the field counts, else the name as written, UTF-8 or code page 437)

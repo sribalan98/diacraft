@@ -1,3 +1,23 @@
+//! Insert, Text, Symbol: a character picker.
+//!
+//! R16 gives little: a Symbol button with an arrow, greyed with nothing selected and no text open, and by its ids a gallery and a More Symbols
+//! dialog; no page or image shows either. So the contents are ours: the Symbol menu lists the symbols a drawing's text most often wants, and
+//! More Symbols... opens a dialog of six sets (Common, Currency, Arrows, Math, Greek, Shapes), a grid of characters with the one chosen shown larger
+//! with its code point, and Insert and Close; a double-click inserts a character. The sets hold only what the bundled faces draw (the grid is set in
+//! the monospace family, Hack with Ubuntu Light behind it, and a test holds each character to it), so no character is a box. With a text box open the
+//! characters selected in it are replaced and the box opens again after the symbol; with one shape selected and no box, it goes at the end of its
+//! text. `text.insert` makes the edit (one undo step, "Insert text"), and `shape.set_text` with a range when characters are selected. The window
+//! commands are `window.symbols {close?}` (the dialog) and `window.symbol {text}` (a symbol at once, as a menu row).
+
+use diacraft_engine::Result;
+use egui::{Context, CornerRadius, Id, Key, Modifiers, RichText, Sense, Stroke, StrokeKind, Ui, vec2};
+use serde_json::{Value, json};
+
+use crate::app::DiacraftApp;
+use crate::commands::bad;
+use crate::help::ScreenTips as _;
+use crate::insert::links::{heading, list_row};
+use crate::window::theme::{self, Tokens, size};
 
 /// The sets of the dialog: a name, and the characters.
 pub const SETS: [(&str, &str); 6] = [
@@ -14,6 +34,7 @@ const CELL: f32 = 30.0;
 
 /// The Symbol dialog while it is open.
 #[derive(Clone, Debug)]
+pub(crate) struct SymbolDialog {
     page: u32,
     id: u32,
     /// The characters selected in the text box that was open (`(start, end)`; a caret is `start == end`), which the symbol replaces.
@@ -24,6 +45,11 @@ const CELL: f32 = 30.0;
     error: Option<String>,
 }
 
+/// What a press in the Symbol dialog chose, taken after the card is drawn.
+#[derive(Default)]
+struct Pressed {
+    insert: bool,
+    close: bool,
 }
 
 impl DiacraftApp {
@@ -109,17 +135,51 @@ impl DiacraftApp {
         let Some(mut dialog) = self.ui.insert.symbol.take() else { return };
         let screen = ctx.content_rect();
         let width = (screen.width() - 60.0).clamp(300.0, 520.0);
+        let mut pressed = Pressed::default();
         let mut seen: Vec<(String, egui::Rect, bool)> = Vec::new();
         let modal = egui::Modal::new(Id::unique("symbol_dialog")).backdrop_color(t.scrim).frame(Self::card_frame(&t)).show(ctx, |ui| {
             ui.set_width(width);
             ui.label(RichText::new("Symbol").font(theme::font(size::TAB + 1.0)).color(t.text));
             ui.add_space(8.0);
+            pressed.insert |= symbol_grid_and_list(ui, &t, width, &mut dialog, &mut seen);
+            symbol_font_row(ui, &t, &dialog);
+            symbol_error_and_buttons(ui, &t, &dialog, &mut seen, &mut pressed);
+        });
+        crate::dialogs::ask::keep_centred(ctx, modal.response.rect);
+        self.symbol_note_seen(seen);
+        symbol_escape(ctx, &mut pressed);
+        self.symbol_finish(dialog, pressed);
+    }
+
+    /// Notes the elements the dialog showed, for the tests and `ui.inspect`.
+    fn symbol_note_seen(&mut self, seen: Vec<(String, egui::Rect, bool)>) {
+        for (name, rect, enabled) in seen {
+            self.note(name, rect, enabled);
+        }
+    }
+
+    /// Stores the dialog and applies what was pressed: Close closes it, Insert puts the character in.
+    fn symbol_finish(&mut self, dialog: SymbolDialog, pressed: Pressed) {
+        self.ui.insert.symbol = Some(dialog);
+        if pressed.close {
+            self.close_symbols();
+        } else if pressed.insert {
+            self.apply_symbol();
+        }
+    }
+}
+
+/// The sets list and the character grid. → whether a character was double-clicked to insert it.
+fn symbol_grid_and_list(ui: &mut Ui, t: &Tokens, width: f32, dialog: &mut SymbolDialog, seen: &mut Vec<(String, egui::Rect, bool)>) -> bool {
+    let mut insert = false;
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = 12.0;
         ui.vertical(|ui| {
             ui.set_width(110.0);
+            heading(ui, t, "Set");
             ui.spacing_mut().item_spacing.y = 2.0;
             for (at, (name, _)) in SETS.iter().enumerate() {
+                if list_row(ui, t, name, at == dialog.set, format!("symbol.set.{}", name.to_lowercase()), seen) && at != dialog.set {
                     dialog.set = at;
                     dialog.selected = None;
                     dialog.error = None;
@@ -127,6 +187,7 @@ impl DiacraftApp {
             }
         });
         ui.vertical(|ui| {
+            heading(ui, t, "Characters");
             let chars: Vec<char> = SETS.get(dialog.set).map(|s| s.1.chars().collect()).unwrap_or_default();
             let per_row = (((width - 134.0) / (CELL + 3.0)).floor() as usize).max(4);
             egui::ScrollArea::vertical().id_salt("symbol_grid").max_height(CELL * 5.0 + 16.0).auto_shrink([false, true]).show(ui, |ui| {
@@ -168,19 +229,47 @@ impl DiacraftApp {
             });
         });
     });
+    insert
+}
+
+/// The font row: the character chosen larger with its code point, or a prompt.
+fn symbol_font_row(ui: &mut Ui, t: &Tokens, dialog: &SymbolDialog) {
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         match dialog.selected {
+            Some(c) => ui.label(RichText::new(format!("{c}  U+{:04X}", c as u32)).font(egui::FontId::monospace(size::LABEL + 3.0)).color(t.text)),
             None => ui.label(RichText::new("Choose a character.").font(theme::font(size::LABEL)).color(t.text_disabled)),
         };
     });
+}
+
+/// The error line and the Insert and Close buttons.
+fn symbol_error_and_buttons(ui: &mut Ui, t: &Tokens, dialog: &SymbolDialog, seen: &mut Vec<(String, egui::Rect, bool)>, pressed: &mut Pressed) {
     if let Some(error) = &dialog.error {
         ui.add_space(4.0);
         ui.label(RichText::new(error.as_str()).font(theme::font(size::LABEL)).color(t.notice_text));
     }
     ui.add_space(8.0);
     ui.horizontal(|ui| {
+        crate::window::widgets::dialog_help(ui, "symbol", None);
         for (label, key, is_insert) in [("Insert", "symbol.insert", true), ("Close", "symbol.close", false)] {
             let enabled = !is_insert || dialog.selected.is_some();
+            let b = ui.add_enabled(enabled, egui::Button::new(RichText::new(label).font(theme::font(size::LABEL))).min_size(vec2(84.0, 26.0)));
             seen.push((key.to_owned(), b.rect, enabled));
             if b.clicked() {
+                if is_insert { pressed.insert = true } else { pressed.close = true }
+            }
+        }
+    });
+}
+
+/// Escape is Close while no menu is open.
+fn symbol_escape(ctx: &Context, pressed: &mut Pressed) {
+    if !egui::Popup::is_any_open(ctx) && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        pressed.close = true;
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../../unit-tests/crates/ui-egui/src/insert/symbol/tests.rs"]
+mod tests;

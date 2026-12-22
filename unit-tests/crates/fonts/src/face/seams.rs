@@ -1,3 +1,12 @@
+//! Seams for the tests of this crate and the crates above: a contained read on a face and a face whose tables call back.
+
+use std::sync::Arc;
+
+use skrifa::{Font, Tag};
+
+use super::{Face, FontBytes, contained};
+
+impl Face {
     /// Runs `f` as every read of the font's tables is run: contained, a panic setting the face aside, and nothing run at all on a face
     /// already set aside. For tests of what such a panic does to a face and to a layout, since the reader this crate uses has no known
     /// panic to provoke with a damaged font (`read-fonts` 0.41.0 had one). The panic is raised outside the reader; see
@@ -39,11 +48,13 @@
             tables.push((tag, offset..offset.checked_add(len)?));
         }
         let file = Arc::new(bytes);
+        let lookup: Arc<dyn Fn(Tag) -> Option<skrifa::font::Blob> + Send + Sync> = {
             let file = file.clone();
             Arc::new(move |tag: Tag| {
                 let tag = tag.to_be_bytes();
                 on_table(tag);
                 let range = tables.iter().find(|(t, _)| *t == tag)?.1.clone();
+                Some(skrifa::font::Blob::Shared(Arc::new(Slice { file: file.clone(), range })))
             })
         };
         contained(|| {
@@ -52,3 +63,4 @@
         })
         .flatten()
     }
+}

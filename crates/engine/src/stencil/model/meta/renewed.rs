@@ -1,18 +1,16 @@
-//! The owner's rulings of 2026-12-05 12:15, 14:28 and 14:43 UTC: the 119 masters 0.2.5 shipped that 0.2.6 changed under their identities
-//! write new ones, the next free ordinals of their series. [`RENEWED`] is the whole list, `(master id, new ordinal)`, **in the order of the ids** ([`ordinal_of`] searches it).
+//! The masters that write a new identity: a master changed under its identity writes the next free ordinal of
+//! its series, in its `BaseID` and its `UniqueID` ([`MasterSpec::written_identity`](super::MasterSpec::written_identity)), and keeps none of the old
+//! one.
 //!
-//! **And 21 masters new in 0.2.6** (the owner's ruling Q-NEWIDENT (b) of 2026-12-08), whose text block, sign fill or word colour Q-FLOWSWEEP2 (b) and Q-FLOWSWEEP3 (a)
-//! changed: UML Activity's Initial, Fork, Join and Final node, UML State's Initial and Final state, the TQM marks Fabrication, Move, Store and Inspection, Value Stream's Sequenced pull ball,
-//! Transportation Shapes' Arrow sign, Information and Route number 1 and 2, Process Steps' two coloured chevrons, IDEF0's Node and Decorative's three faces. They too write the next
-//! free ordinals of their series.
-//!
-//! * A descriptor keeps declaring the ordinal 0.2.5 wrote: it is the key the family's catalogue, extras and finisher tables are written under, so none of them moves. The ordinal here is the one
-//!   the master writes, in its `BaseID` and its `UniqueID` ([`MasterSpec::written_identity`](super::MasterSpec::written_identity)).
-//! * **No old identity is kept** (the owner, 2026-12-05 14:43 and 14:47 UTC: no new compatibility with older DiaCraft before 1.0.0). A drawing that holds the master of 0.2.5 holds it as a master of
-//!   its own, and a drop adds the new master beside it.
-//! * An ordinal listed here is taken: no master may declare it (a test holds this, and the whole list against the spec's).
+//! Each table is `(master id, new ordinal)` **in the order of the ids**, and [`ordinal_of`] searches them. A descriptor keeps declaring its first
+//! ordinal: it is the key the family's catalogue, extras and finisher tables are written under, so none of them moves. A drawing that holds a master
+//! under its old identity holds it as a master of its own, and a drop adds the new master beside it. An ordinal listed here is taken: no master may
+//! declare it (a test holds this, and the whole list against the spec's).
 
-/// `(master id, the ordinal of its series it writes)`.
+/// The masters that changed under their identities, and the masters whose text block, sign fill or word colour changed: UML Activity's
+/// Initial, Fork, Join and Final node, UML State's Initial and Final state, the TQM marks Fabrication, Move, Store and Inspection, Value Stream's
+/// Sequenced pull ball, Transportation Shapes' Arrow sign, Information and Route number 1 and 2, Process Steps' two coloured chevrons, IDEF0's Node
+/// and Decorative's three faces. `(master id, the ordinal of its series it writes)`.
 const RENEWED: [(&str, u16); 126] = [
     ("arrows.bent", 36),
     ("arrows.down", 40),
@@ -142,12 +140,13 @@ const RENEWED: [(&str, u16); 126] = [
     ("xfunc.swimlane", 8),
 ];
 
-/// **The masters 0.2.7 and 0.2.8 changed** (a master changed this way takes a new identity and keeps no old one, as rules; the org positions whose
-/// `name` member 0.2.7 unlocked; and the three tangent masters and Circular arrows; Crow's Foot's entities and attributes, which became lists and items; and 17 UML masters whose words moved into the part of the figure the spec names and whose stick figure was redrawn: the Use Case and Communication Actor, the Sequence Actor lifeline, the Loop, Optional, Alternative and Other fragment, the Subsystem, the State, State with internal behavior, Submachine state and Composite state, the three expanded Packages and the Node and Node Instance; and BPMN's Task, Sub-Process and Call Activity, whose plus box follows `BpmnActivityType`; and BPMN's four activities, whose bottom markers stand in the order loop, compensation, plus and ad hoc and whose Shape Data rows follow their kind; and the Alternative fragment, which became a list, the Interaction operand, whose guard moved inside it, and the Node and Node Instance again, which got their keyword line; and the Node and Node Instance a third time with the Artifact, Deployment Spec and Component, their instances and UML Component's Component, which got their keyword lines, names with a field and underlined instance names; and BPMN's flows, Data Association and Message, whose line, ends and fill follow their kind): `(master id, the ordinal of its series it writes)`, the next free ordinals of the series, **in the order of the ids**. A master of [`RENEWED`]
+/// **The masters changed after a change** (a master changed this way takes a new identity and keeps no old one, as rules; the org positions whose
+/// `name` member was unlocked; and the three tangent masters and Circular arrows; Crow's Foot's entities and attributes, which are lists and items; and 17 UML masters whose words lie in the part of the figure the spec names and whose stick figure is redrawn: the Use Case and Communication Actor, the Sequence Actor lifeline, the Loop, Optional, Alternative and Other fragment, the Subsystem, the State, State with internal behavior, Submachine state and Composite state, the three expanded Packages and the Node and Node Instance; and BPMN's Task, Sub-Process and Call Activity, whose plus box follows `BpmnActivityType`; and BPMN's four activities, whose bottom markers stand in the order loop, compensation, plus and ad hoc and whose Shape Data rows follow their kind; and the Alternative fragment, which is a list, the Interaction operand, whose guard lies inside it, and the Node and Node Instance, which hold their keyword line; and the Node and Node Instance with the Artifact, Deployment Spec and Component, their instances and UML Component's Component, which hold their keyword lines, names with a field and underlined instance names; and BPMN's flows, Data Association and Message, whose line, ends and fill follow their kind): `(master id, the ordinal of its series it writes)`, the next free ordinals of the series, **in the order of the ids**. A master of [`RENEWED`]
 /// that is changed again is listed here too, and this ordinal is the one it writes.
 ///
-/// Seven of them write a higher ordinal than 0.2.7's first builds gave them, because 0.2.6's masters hold those and 0.2.6 is published first: IDEF0 connector (11), Process
-/// Steps' two simple captions (34 and 35), TQM's Result and Dynamic connector (57 and 58), Value Stream's Pull arrow 2 (34) and Junction number (34).
+/// Seven of them write a higher ordinal than their first builds gave them, because the 21 masters whose text block or colour changed hold those:
+/// IDEF0 connector (11), Process Steps' two simple captions (34 and 35), TQM's Result and Dynamic connector (57 and 58), Value Stream's Pull arrow 2
+/// (34) and Junction number (34).
 const RESIZED: [(&str, u16); 338] = [
     ("annotations.box-callout", 40),
     ("annotations.break-line", 46),
@@ -489,8 +488,9 @@ const RESIZED: [(&str, u16); 338] = [
     ("workflow-steps-3d.dynamic-connector", 16),
 ];
 
-/// UML Class's classifiers and their items take the quick-style cells, so each writes a new identity, and none of before is kept.
-/// `(master id, the ordinal of its series it writes)`, **in the order of the ids**. The series' ordinals 35 to 41 are not taken here: they are left to another change of this release.
+/// UML Class's classifiers and their items take the quick-style cells, so each writes a new identity
+/// and keeps none of the old. `(master id, the ordinal of its series it writes)`, **in the order of the ids**. The series' ordinals 35 to 41 are not
+/// taken here: they are left to another change of this release.
 const RESTYLED: [(&str, u16); 5] =
     [("uml-class.class", 42), ("uml-class.enumeration", 44), ("uml-class.interface", 43), ("uml-class.member", 45), ("uml-class.separator", 46)];
 
@@ -563,8 +563,6 @@ const NO_OBJTYPE: [(&str, u16); 57] = [
 const KEYED: [(&str, u16); 5] =
     [("bpmn.end-event", 52), ("bpmn.gateway", 50), ("bpmn.intermediate-event", 53), ("bpmn.start-event", 51), ("bpmn.text-annotation", 54)];
 
-/// The ordinal [`RESIZED`] gives the master `id`, if it is one of the masters 0.2.7 changed.
-#[cfg(test)]
 /// The ordinal the master `id` writes, if it is one of the renewed masters.
 pub(super) fn ordinal_of(id: &str) -> Option<u16> {
     let in_list =
@@ -573,8 +571,9 @@ pub(super) fn ordinal_of(id: &str) -> Option<u16> {
 }
 
 #[cfg(test)]
-mod tests {
-            RENEWED
-                .iter()
-                .all(|(id, ordinal)| ordinal_of(id) == Some(RESIZED.iter().find(|(held, _)| held == id).map_or(*ordinal, |(_, later)| *later)))
-}
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/model/meta/renewed/tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "../../../../../../unit-tests/crates/engine/src/stencil/model/meta/renewed/probes.rs"]
+pub(crate) mod probes;

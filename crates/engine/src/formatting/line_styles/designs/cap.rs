@@ -1,3 +1,5 @@
+//! How a stroke's ends and corners are drawn.
+
 /// How a stroke's ends and corners are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cap {
@@ -30,4 +32,3 @@ impl Cap {
         }
     }
 }
-
